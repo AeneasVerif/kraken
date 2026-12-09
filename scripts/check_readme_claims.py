@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -1343,6 +1344,64 @@ def check_manifest_sync(
     return errors
 
 
+_MD_WALK_SKIP_DIRS = frozenset({
+    ".git",
+    ".lake",
+    ".beam",
+    "__pycache__",
+    ".venv",
+    "build",
+    "node_modules",
+})
+
+
+def _iter_repo_markdown_files(root: Path) -> list[Path]:
+    """List non-ignored repository `.md` files via `git ls-files` or pruned `os.walk`."""
+    try:
+        res = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(root),
+                "ls-files",
+                "-z",
+                "--cached",
+                "--others",
+                "--exclude-standard",
+                "--",
+                "*.md",
+            ],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+    except OSError:
+        res = None
+    if res is not None and res.returncode == 0:
+        files: list[Path] = []
+        for raw_rel in res.stdout.split(b"\x00"):
+            if not raw_rel:
+                continue
+            cand = root / raw_rel.decode("utf-8", errors="surrogateescape")
+            if not cand.is_symlink() and cand.is_file():
+                files.append(cand)
+        return sorted(files)
+
+    files = []
+    for cur_dir, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(
+            d
+            for d in dirnames
+            if d not in _MD_WALK_SKIP_DIRS and not (Path(cur_dir) / d).is_symlink()
+        )
+        for fname in sorted(filenames):
+            if fname.endswith(".md"):
+                cand = Path(cur_dir) / fname
+                if not cand.is_symlink() and cand.is_file():
+                    files.append(cand)
+    return files
+
+
 def run_checks(
     root: Path,
     fast: bool,
@@ -1387,13 +1446,13 @@ def run_checks(
             errors.extend(check_doc_lean_paths(root, doc_targets))
             errors.extend(check_forbidden_doc_terms(root, doc_targets))
             errors.extend(check_readme_stack_bounds(root, readme_path, readme_text))
-        docs_dir = root / "docs"
-        if docs_dir.is_dir():
-            for doc_md in sorted(docs_dir.rglob("*.md")):
-                if doc_md.is_file() and doc_md.resolve() != readme_path.resolve():
-                    errors.extend(
-                        check_readme_links(root, doc_md, doc_md.read_text(encoding="utf-8"))
-                    )
+        readme_resolved = readme_path.resolve() if readme_path.exists() else None
+        for md_path in _iter_repo_markdown_files(root):
+            if readme_resolved is not None and md_path.resolve() == readme_resolved:
+                continue
+            errors.extend(
+                check_readme_links(root, md_path, md_path.read_text(encoding="utf-8"))
+            )
         require_v2 = int(manifest.get("schema_version", 1)) >= 2
         errors.extend(check_manifest_claims(root, claims, require_v2_meta=require_v2))
         errors.extend(check_claims_dir_hygiene(root))

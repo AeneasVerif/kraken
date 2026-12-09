@@ -202,6 +202,12 @@ class OptPack64CTests(unittest.TestCase):
         self.assertTrue(stats.has_cold_255)
         self.assertIn("_p64_jt[256]", out)
         self.assertIn("_P64_DISPATCH();", out)
+        out_v6, stats_v6 = opc.transform_pack64_c(
+            c_path.read_text(encoding="utf-8"), mode="v6-zen5", src_path=c_path
+        )
+        self.assertGreaterEqual(stats_v6.num_arms, 128)
+        self.assertEqual(stats_v6.mode, "v6-zen5")
+        self.assertIn("p64_v6_run_safe_fast(", out_v6)
 
     @staticmethod
     def _make_flat_packop_c(
@@ -368,6 +374,93 @@ class OptPack64CTests(unittest.TestCase):
             )
             with self.assertRaisesRegex(ValueError, "expected C ladder"):
                 opc.transform_pack64_c(vm_src, min_arms=64, src_path=vm_p)
+
+    def test_lean_superop_and_rawtag_parity_with_v6_rt(self) -> None:
+        root = Path(__file__).resolve().parent.parent
+        fi_dir = root / "LeanQbe" / "T" / "FastInterp"
+        spec_src = (fi_dir / "SuperOpSpec.lean").read_text(encoding="utf-8")
+        step_src = (fi_dir / "Pack64VMStep.lean").read_text(encoding="utf-8")
+        instr_src = (fi_dir / "Instr.lean").read_text(encoding="utf-8")
+        rt_src = (root / "scripts" / "_opt_pack64_v6_rt.py").read_text(encoding="utf-8")
+
+        m_bk = re.search(
+            r"def BaseKind\.opcode : BaseKind → UInt8(.*?)\n(?:/--|\n?@\[expose\]|\ndef )",
+            spec_src,
+            re.S,
+        )
+        self.assertIsNotNone(m_bk)
+        assert m_bk is not None
+        base_opcodes = {
+            name: int(val)
+            for name, val in re.findall(r"\|\s*\.([A-Za-z0-9_]+)\s*=>\s*([0-9]+)", m_bk.group(1))
+        }
+        self.assertGreaterEqual(len(base_opcodes), 35)
+        for name, op in base_opcodes.items():
+            self.assertIn(op, opc.KNOWN_V6_OPCODES, f"BaseKind .{name} ({op}) missing from KNOWN_V6_OPCODES")
+
+        m_tbl = re.search(r"def superTable : Array SuperDesc := #\[(.*?)\n\]", spec_src, re.S)
+        self.assertIsNotNone(m_tbl)
+        assert m_tbl is not None
+        super_first: dict[int, int] = {}
+        for sop_s, kind1 in re.findall(
+            r"⟨\s*([0-9]+)\s*,\s*\.(?:pair|triple)\s+\.([A-Za-z0-9_]+)\b",
+            m_tbl.group(1),
+        ):
+            sop = int(sop_s)
+            self.assertIn(kind1, base_opcodes)
+            super_first[sop] = base_opcodes[kind1]
+            self.assertIn(sop, opc.KNOWN_V6_OPCODES, f"superTable opcode {sop} missing from KNOWN_V6_OPCODES")
+        self.assertGreaterEqual(len(super_first), 45)
+
+        # Parse C `unsuper_first_op` and `decode_one_raw_op` cases directly from `_opt_pack64_v6_rt.py`.
+        m_unsuper = re.search(r"uint8_t unsuper_first_op\(uint8_t op\) \{(.*?)\n\}", rt_src, re.S)
+        self.assertIsNotNone(m_unsuper)
+        assert m_unsuper is not None
+        unsuper_map: dict[int, int] = {}
+        for cases_s, ret_s in re.findall(r"((?:case\s+[0-9]+\s*:\s*)+)return\s+([0-9]+)\s*;", m_unsuper.group(1)):
+            ret_op = int(ret_s)
+            for sop_s in re.findall(r"case\s+([0-9]+)\s*:", cases_s):
+                unsuper_map[int(sop_s)] = ret_op
+
+        for sop, exp_first in super_first.items():
+            self.assertEqual(
+                unsuper_map.get(sop),
+                exp_first,
+                f"unsuper_first_op({sop}) mismatch vs SuperOpSpec.lean",
+            )
+        self.assertEqual(unsuper_map[15], 11)
+        self.assertEqual(unsuper_map[79], 17)
+        for sop in range(143, 156):
+            self.assertIn(sop, unsuper_map)
+            self.assertIn(sop, opc.KNOWN_V6_OPCODES)
+
+        m_dec = re.search(r"static void decode_one_raw_op\((.*?)\n\}", rt_src, re.S)
+        self.assertIsNotNone(m_dec)
+        assert m_dec is not None
+        dec_cases = {int(c) for c in re.findall(r"\bcase\s+([0-9]+)\s*:", m_dec.group(1))}
+        for sop, first_op in super_first.items():
+            self.assertIn(first_op, dec_cases, f"first_op {first_op} (for super {sop}) missing in decode_one_raw_op")
+
+        # Parse every `stepPackedOp` arm in `Pack64VMStep.lean`.
+        m_step = re.search(r"def stepPackedOp\b(.*?)\n  \| _, _ =>", step_src, re.S)
+        self.assertIsNotNone(m_step)
+        assert m_step is not None
+        step_ops = {int(n) for n in re.findall(r"\|\s*\.op([0-9]+)\s*,", m_step.group(1))}
+        self.assertGreaterEqual(len(step_ops), 120)
+        for op in step_ops:
+            self.assertIn(op, opc.KNOWN_V6_OPCODES, f"stepPackedOp arm .op{op} missing from KNOWN_V6_OPCODES")
+
+        # Verify `inductive Instr` constructor count/indices match `enum RawTag`.
+        m_instr = re.search(r"inductive Instr where(.*?)\n\s*deriving", instr_src, re.S)
+        self.assertIsNotNone(m_instr)
+        assert m_instr is not None
+        instr_ctors = re.findall(r"^\s*\|\s*([A-Za-z0-9_]+)\b", m_instr.group(1), re.M)
+        self.assertEqual(len(instr_ctors), 85)
+        self.assertEqual(instr_ctors[58], "ret")
+        self.assertEqual(instr_ctors[66], "ld8x")
+        self.assertEqual(instr_ctors[72], "jeq")
+        self.assertEqual(instr_ctors[84], "incjlt")
+        self.assertIn("RT_LIMB_KERN = 85, RT_COUNT = 86", rt_src)
 
 
 if __name__ == "__main__":

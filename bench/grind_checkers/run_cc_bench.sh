@@ -31,7 +31,9 @@ echo "== 1. Ensuring CC.Proc, LeanQbeNative, LeanQbeAttest, Common & fi_bench ar
 
 echo "== 2. Extracting verified C0 & building clang -O3 C99 baseline (cc_bench_c) ==" >&2
 python3 -B "$BENCH_DIR/extract_cutsat_c0.py" --suite cc --root "$ROOT" --out "$TMP_DIR/cc_c0.c"
-clang -std=c99 -O3 -fwrapv -fno-strict-aliasing -Wall -Wextra -Werror \
+CC_CMD=()
+leanqbe_resolve_cc_cmd CC_CMD "$ROOT"
+"${CC_CMD[@]}" -std=c99 -O3 -fwrapv -fno-strict-aliasing -Wall -Wextra -Werror \
   -I"$ROOT/LeanQbe/T/Frontend/C0" -I"$BENCH_DIR" \
   "$TMP_DIR/cc_c0.c" "$BENCH_DIR/cc_bench.c" -o "$TMP_DIR/cc_bench_c"
 

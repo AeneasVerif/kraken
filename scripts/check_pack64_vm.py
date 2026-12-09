@@ -36,6 +36,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Sequence
@@ -51,36 +52,38 @@ from _common import (  # noqa: E402
     source_freshness_mtime,
     strip_lean_comments_and_strings,
 )
-
-
-DEFAULT_WARM_IR_DIR = (
-    Path.home()
-    / ".cache"
-    / "lean-qbe"
-    / "warm-main-wt"
-    / ".lake"
-    / "build"
-    / "ir"
-    / "LeanQbe"
-    / "T"
-    / "FastInterp"
+from lean_imports import (  # noqa: E402
+    EXTERN_C_INLINE_POLYFILL_ALLOWLIST,
+    is_allowed_extern_attr,
+    mod_to_rel_path,
+    parse_imports,
+    strip_lean_code,
 )
+
+
+def _default_warm_ir_dir() -> Path:
+    cache_root = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
+    return (
+        cache_root
+        / "lean-qbe"
+        / "warm-main-wt"
+        / ".lake"
+        / "build"
+        / "ir"
+        / "LeanQbe"
+        / "T"
+        / "FastInterp"
+    )
+
+
+_INITIAL_DEFAULT_WARM_IR_DIR = _default_warm_ir_dir()
+DEFAULT_WARM_IR_DIR = _INITIAL_DEFAULT_WARM_IR_DIR
 
 
 PACK64_ARTIFACT_TARGETS: tuple[str, ...] = (
     "Pack64VMStep",
     "Pack64VM",
     "Pack64SuperChain",
-)
-
-PACK64_SUPPORT_SOURCES: tuple[str, ...] = (
-    "Pack64SuperChain.lean",
-    "Pack64Dec.lean",
-    "Pack64VM.lean",
-    "CallBank.lean",
-    "Pack64Mem.lean",
-    "Mem.lean",
-    "VMTypes.lean",
 )
 
 HOT_FUNC_PREFIXES = (
@@ -354,15 +357,96 @@ def _scan_forbidden_lean_constructs(
 def analyze_pack64_support_source(
     text: str,
     source_name: str,
+    *,
+    rel_path: str = "",
 ) -> list[str]:
     """Validate pure-Lean Pack64VM/SuperChain support module has no extern/implemented_by/unsafe."""
-    clean = strip_lean_comments_and_strings(text)
+    if "extern" not in text and "implemented_by" not in text and "unsafe" not in text:
+        return []
+    rel_norm = rel_path.lstrip("./")
+    if rel_norm in EXTERN_C_INLINE_POLYFILL_ALLOWLIST:
+        cleaned = strip_lean_code(text)
+        # Strip only allowlisted `@[expose, extern c inline "..."]` attrs before scanning.
+        clean = re.sub(
+            r"@\[[^\]]*\]",
+            lambda m: "" if is_allowed_extern_attr(rel_norm, m.group(0)) else m.group(0),
+            cleaned,
+        )
+    else:
+        clean = strip_lean_comments_and_strings(text)
     return [
         msg
         for _, msg in _scan_forbidden_lean_constructs(
             clean, source_name, line_start_unsafe=True
         )
     ]
+
+
+def collect_pack64_support_sources(root: Path, lean_src: Path) -> list[Path]:
+    """Transitively collect `LeanQbe.T.FastInterp.*` runtime modules imported by Pack64 VM."""
+    fi_dir = root / "LeanQbe" / "T" / "FastInterp"
+    scan_dir = lean_src.parent if lean_src.is_file() else fi_dir
+    seed_paths: list[Path] = []
+    for cand in (
+        fi_dir / "Pack64VM.lean",
+        scan_dir / "Pack64VM.lean",
+        fi_dir / "Pack64VMStep.lean",
+        scan_dir / "Pack64VMStep.lean",
+        lean_src,
+    ):
+        if cand.is_file():
+            seed_paths.append(cand)
+
+    excluded: set[Path] = set()
+    if lean_src.is_file():
+        excluded.add(lean_src.resolve())
+    for base_dir in (fi_dir, scan_dir):
+        op_src = base_dir / "Pack64Op.lean"
+        if op_src.is_file():
+            excluded.add(op_src.resolve())
+
+    visited: dict[Path, Path] = {}
+    queue: deque[Path] = deque()
+    for seed in seed_paths:
+        res = seed.resolve()
+        if res not in visited:
+            visited[res] = seed
+            queue.append(seed)
+
+    prefix = "LeanQbe.T.FastInterp."
+    while queue:
+        cur = queue.popleft()
+        try:
+            _, imps = parse_imports(cur)
+        except OSError:
+            continue
+        for imp in imps:
+            mod = imp.module
+            if not mod.startswith(prefix):
+                continue
+            rel_mod = mod_to_rel_path(mod)
+            sub_rel = Path(*mod[len(prefix) :].split(".")).with_suffix(".lean")
+            for cand in (root / rel_mod, scan_dir / sub_rel):
+                if cand.is_file():
+                    res = cand.resolve()
+                    if res not in visited:
+                        visited[res] = cand
+                        queue.append(cand)
+                    break
+
+    return sorted(
+        (path for res, path in visited.items() if res not in excluded),
+        key=lambda p: p.as_posix(),
+    )
+
+
+def extract_super_table_opcodes(spec_text: str) -> list[int]:
+    """Extract superinstruction opcodes from `def superTable` in `SuperOpSpec.lean`."""
+    clean = strip_lean_comments_and_strings(spec_text)
+    m = re.search(r"\bdef\s+superTable\b[^=]*:=\s*#\[(.*?)\]", clean, re.S)
+    if not m:
+        return []
+    return [int(s) for s in re.findall(r"⟨\s*([0-9]+)\s*,", m.group(1))]
 
 
 def analyze_pack64_op_source(
@@ -839,7 +923,12 @@ def _find_first_file(root: Path, rels: tuple[str, ...]) -> Path | None:
 
 def resolve_warm_ir_dir(warm_dir: Path | None = None) -> Path | None:
     """Resolve `warm-main-wt` FastInterp IR dir from either a worktree root or IR dir."""
-    cand = warm_dir if warm_dir is not None else DEFAULT_WARM_IR_DIR
+    if warm_dir is not None:
+        cand = warm_dir
+    elif DEFAULT_WARM_IR_DIR != _INITIAL_DEFAULT_WARM_IR_DIR:
+        cand = DEFAULT_WARM_IR_DIR
+    else:
+        cand = _default_warm_ir_dir()
     nested = cand / ".lake/build/ir/LeanQbe/T/FastInterp"
     if nested.is_dir():
         return nested
@@ -978,7 +1067,14 @@ def _expected_sources_for_artifact(
         primary = _resolve_target_primary(root, lean_src, "Pack64SuperChain.lean")
         return _collect_existing_deps(
             primary,
-            ("Pack64Dec.lean", "CallBank.lean", "Pack64Mem.lean", "Mem.lean", "VMTypes.lean"),
+            (
+                "SuperOpSpec.lean",
+                "Pack64Dec.lean",
+                "CallBank.lean",
+                "Pack64Mem.lean",
+                "Mem.lean",
+                "VMTypes.lean",
+            ),
         )
     if "Pack64VMStep" in name:
         primary = lean_src if explicit_src else _resolve_target_primary(
@@ -988,6 +1084,7 @@ def _expected_sources_for_artifact(
             primary,
             (
                 "Pack64Op.lean",
+                "SuperOpSpec.lean",
                 "Pack64SuperChain.lean",
                 "Pack64Dec.lean",
                 "CallBank.lean",
@@ -1008,8 +1105,10 @@ def _expected_sources_for_artifact(
             (
                 "Pack64VMStep.lean",
                 "Pack64Op.lean",
+                "SuperOpSpec.lean",
                 "Pack64SuperChain.lean",
                 "Pack64Dec.lean",
+                "Pack64.lean",
                 "CallBank.lean",
                 "Pack64Mem.lean",
                 "Mem.lean",
@@ -1166,14 +1265,25 @@ def check_pack64_sources(
                     op_src.read_text(encoding="utf-8"), source_name=op_src.name
                 )
             )
-        for sup_name in PACK64_SUPPORT_SOURCES:
-            sup_src = scan_dir / sup_name
-            if sup_src.is_file() and sup_src.resolve() != lean_resolved:
-                support_errors.extend(
-                    analyze_pack64_support_source(
-                        sup_src.read_text(encoding="utf-8"), source_name=sup_src.name
-                    )
-                )
+    root_res = root.resolve()
+    for sup_src in collect_pack64_support_sources(root, lean_src):
+        try:
+            rel_path = sup_src.resolve().relative_to(root_res).as_posix()
+        except ValueError:
+            rel_path = sup_src.name
+        support_errors.extend(
+            analyze_pack64_support_source(
+                sup_src.read_text(encoding="utf-8"),
+                source_name=sup_src.name,
+                rel_path=rel_path,
+            )
+        )
+
+    spec_path = (
+        scan_dir / "SuperOpSpec.lean"
+        if (scan_dir / "SuperOpSpec.lean").is_file()
+        else (root / "LeanQbe/T/FastInterp/SuperOpSpec.lean")
+    )
 
     if lean_src.is_file():
         src_res = analyze_pack64_source(
@@ -1181,6 +1291,19 @@ def check_pack64_sources(
             max_primary_arms=max_primary_arms,
             source_name=lean_src.name,
         )
+        if spec_path.is_file():
+            spec_text = spec_path.read_text(encoding="utf-8")
+            sup_ops = extract_super_table_opcodes(spec_text)
+            if re.search(r"\bdef\s+superTable\b", strip_lean_comments_and_strings(spec_text)) and not sup_ops:
+                support_errors.append(
+                    f"{spec_path.name}: could not extract superTable opcodes"
+                )
+            arm_set = set(src_res.flat_arms)
+            for sup_op in sup_ops:
+                if sup_op not in arm_set:
+                    support_errors.append(
+                        f"{lean_src.name}: stepPackedOp missing arm `.op{sup_op}` declared in SuperOpSpec.lean superTable"
+                    )
         src_res.errors.extend(support_errors)
         if src_res.errors:
             for e in src_res.errors:

@@ -35,21 +35,11 @@ done
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/wasm_sfi_lz4_bench.XXXXXX")"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
-CC_BIN="${CC:-}"
-if [ -z "$CC_BIN" ]; then
-  if ! CC_BIN="$(leanqbe_resolve_clang "$ROOT" 2>/dev/null)"; then
-    CC_BIN="$(command -v gcc || command -v cc || true)"
-  fi
-fi
-if [ -z "$CC_BIN" ]; then
+CC_CMD=()
+if ! leanqbe_resolve_cc_cmd CC_CMD "$ROOT" --fallback-cc; then
   echo "ERROR: no working native C compiler found" >&2
   exit 1
 fi
-CC_EXTRA=()
-while IFS= read -r _flag; do
-  [ -n "$_flag" ] && CC_EXTRA+=("$_flag")
-done < <(leanqbe_clang_extra_flags "$CC_BIN" "$ROOT")
-CC_CMD=("$CC_BIN" "${CC_EXTRA[@]}")
 echo "CC: ${CC_CMD[*]}"
 "${CC_CMD[@]}" --version | head -n 2
 

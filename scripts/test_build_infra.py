@@ -535,6 +535,141 @@ class TestClangResolver(unittest.TestCase):
             self.assertNotEqual(r4.returncode, 0)
             self.assertIn("no clang found", r4.stderr)
 
+    def test_resolve_cc_cmd_export_wrapper_and_clang_probe(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            home = root / "home"
+            repo = root / "repo"
+            tc = home / ".elan" / "toolchains" / "leanprover--lean4-nightly---nightly-2026-11-08"
+            (tc / "bin").mkdir(parents=True)
+            (tc / "include" / "clang").mkdir(parents=True)
+            tc_clang = tc / "bin" / "clang"
+            tc_clang.write_text("#!/usr/bin/env bash\nprintf 'ARGV:%s\\n' \"$*\"\n", encoding="utf-8")
+            tc_clang.chmod(0o755)
+
+            repo.mkdir()
+            (repo / "lean-toolchain").write_text("leanprover/lean4:nightly-2026-11-08\n", encoding="utf-8")
+
+            custom_cc = root / "custom_cc"
+            custom_cc.write_text("#!/usr/bin/env bash\necho CUSTOM\n", encoding="utf-8")
+            custom_cc.chmod(0o755)
+
+            safe_bin = root / "safe_bin"
+            safe_bin.mkdir()
+            for tool in ("awk", "bash", "chmod", "dirname", "ln", "mkdir", "readlink", "rm"):
+                src = shutil.which(tool)
+                if src:
+                    (safe_bin / tool).symlink_to(src)
+            gcc_bin = root / "gcc_bin"
+            gcc_bin.mkdir()
+            fake_gcc = gcc_bin / "gcc"
+            fake_gcc.write_text("#!/usr/bin/env bash\necho FAKE_GCC\n", encoding="utf-8")
+            fake_gcc.chmod(0o755)
+
+            common_sh = SCRIPTS_DIR / "common.sh"
+            base_env = {
+                "HOME": str(home),
+                "ELAN_HOME": str(home / ".elan"),
+                "LEANQBE_NO_LEAN_PROBE": "1",
+            }
+
+            # 1. `leanqbe_resolve_cc_cmd` appends `-isystem <tc>/include/clang` on elan clang.
+            r1 = _run_bash(
+                f'PATH="{safe_bin}"; unset CC CLANG; source "{common_sh}"; '
+                f'leanqbe_resolve_cc_cmd CC_CMD "{repo}"; '
+                'printf "%s\\n" "${CC_CMD[*]}"',
+                env=base_env,
+            )
+            self.assertEqual(r1.returncode, 0, r1.stderr)
+            self.assertEqual(r1.stdout.strip(), f"{tc_clang} -isystem {tc / 'include' / 'clang'}")
+
+            # 2. Explicit `CC` env overrides elan clang and adds no extra flags.
+            r2 = _run_bash(
+                f'PATH="{safe_bin}"; unset CLANG; source "{common_sh}"; '
+                f'leanqbe_resolve_cc_cmd CC_CMD "{repo}"; '
+                'printf "%s\\n" "${CC_CMD[*]}"',
+                env={**base_env, "CC": str(custom_cc)},
+            )
+            self.assertEqual(r2.returncode, 0, r2.stderr)
+            self.assertEqual(r2.stdout.strip(), str(custom_cc))
+
+            # 3. `--fallback-cc` falls back to `gcc` when clang is missing; strict mode fails.
+            no_elan_env = {
+                "HOME": str(root / "empty_home"),
+                "ELAN_HOME": str(root / "empty_home" / ".elan"),
+                "LEANQBE_NO_LEAN_PROBE": "1",
+            }
+            r3_strict = _run_bash(
+                f'PATH="{gcc_bin}:{safe_bin}"; unset CC CLANG; source "{common_sh}"; '
+                f'leanqbe_resolve_cc_cmd CC_CMD "{repo}"',
+                env=no_elan_env,
+            )
+            self.assertNotEqual(r3_strict.returncode, 0)
+            r3_fb = _run_bash(
+                f'PATH="{gcc_bin}:{safe_bin}"; unset CC CLANG; source "{common_sh}"; '
+                f'leanqbe_resolve_cc_cmd CC_CMD "{repo}" --fallback-cc; '
+                'printf "%s\\n" "${CC_CMD[*]}"',
+                env=no_elan_env,
+            )
+            self.assertEqual(r3_fb.returncode, 0, r3_fb.stderr)
+            self.assertEqual(r3_fb.stdout.strip(), str(fake_gcc))
+
+            # 4. `leanqbe_export_cc_with_wrapper` writes an executable wrapper passing `-isystem`.
+            wrap_dir = root / "wrap_bin"
+            r4 = _run_bash(
+                f'PATH="{safe_bin}"; unset CC CLANG; source "{common_sh}"; '
+                f'leanqbe_export_cc_with_wrapper "{wrap_dir}" "{repo}"; '
+                '"$CC" -std=c99 foo.c',
+                env=base_env,
+            )
+            self.assertEqual(r4.returncode, 0, r4.stderr)
+            self.assertTrue((wrap_dir / "clang").is_file())
+            self.assertIn(f"ARGV:-isystem {tc / 'include' / 'clang'} -std=c99 foo.c", r4.stdout)
+
+            # 5. `clang_probe.sh` uses `leanqbe_resolve_clang` + `leanqbe_write_clang_wrapper`.
+            probe_sh = REPO_ROOT / "test" / "common" / "clang_probe.sh"
+            probe_out = root / "probe_out"
+            probe_out.mkdir()
+            r5 = _run_bash(
+                f'PATH="{safe_bin}"; unset CC CLANG; ROOT="{repo}"; '
+                f'source "{common_sh}"; source "{probe_sh}"; '
+                f'leanqbe_probe_clang "{probe_out}" --wrap-path; '
+                'printf "HAS=%s BIN=%s FLAGS=%s\\n" "$HAS_CLANG" "$CLANG_BIN" "${CLANG_STDDEF_FLAGS[*]}"; '
+                '"$CLANG_BIN" -c bar.c',
+                env=base_env,
+            )
+            self.assertEqual(r5.returncode, 0, r5.stderr)
+            self.assertIn(f"HAS=1 BIN={probe_out / 'bin' / 'clang'} FLAGS=-isystem {tc / 'include' / 'clang'}", r5.stdout)
+            self.assertIn(f"ARGV:-isystem {tc / 'include' / 'clang'} -c bar.c", r5.stdout)
+
+            # 6. `clang_probe.sh` without `--wrap-path` exposes CLANG_BIN & CLANG_EXTRA_FLAGS.
+            probe_out2 = root / "probe_out2"
+            probe_out2.mkdir()
+            r6 = _run_bash(
+                f'PATH="{safe_bin}"; unset CC CLANG; ROOT="{repo}"; '
+                f'source "{common_sh}"; source "{probe_sh}"; '
+                f'leanqbe_probe_clang "{probe_out2}"; '
+                'printf "BIN=%s EXTRA=%s\\n" "$CLANG_BIN" "${CLANG_EXTRA_FLAGS[*]}"',
+                env=base_env,
+            )
+            self.assertEqual(r6.returncode, 0, r6.stderr)
+            self.assertIn(f"BIN={tc_clang} EXTRA=-isystem {tc / 'include' / 'clang'}", r6.stdout)
+
+    def test_clang_callers_use_unified_helpers(self) -> None:
+        solvers = (REPO_ROOT / "bench" / "fastinterp" / "solvers.sh").read_text(encoding="utf-8")
+        wasm_bench = (REPO_ROOT / "examples" / "wasm_sfi_lz4" / "run_bench.sh").read_text(encoding="utf-8")
+        cc_bench = (REPO_ROOT / "bench" / "grind_checkers" / "run_cc_bench.sh").read_text(encoding="utf-8")
+        clang_probe = (REPO_ROOT / "test" / "common" / "clang_probe.sh").read_text(encoding="utf-8")
+
+        self.assertIn("leanqbe_export_cc_with_wrapper", solvers)
+        self.assertIn("leanqbe_resolve_cc_cmd", wasm_bench)
+        self.assertIn("leanqbe_resolve_cc_cmd", cc_bench)
+        self.assertNotRegex(cc_bench, r"(?m)^\s*clang\b")
+        self.assertIn("leanqbe_resolve_clang", clang_probe)
+        self.assertIn("leanqbe_clang_extra_flags_array", clang_probe)
+        self.assertIn("leanqbe_write_clang_wrapper", clang_probe)
+        self.assertNotIn("leanqbe_resolve_toolchain_dir \"$ROOT\"", clang_probe)
+
 
 class TestHeavySingleFlight(unittest.TestCase):
     """P0-1: deterministic key, lock acquisition, waiter release, timeout, opt-out."""
