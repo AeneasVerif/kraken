@@ -5,7 +5,7 @@ Compiles standalone static 64-bit ELF executables (`0` `PT_INTERP`, `0` `PT_DYNA
   - `bin/sundance_c`, `bin/sundance_qbe`          (unified self-certifying solver CLI)
   - `bin/sundance_chk_c`, `bin/sundance_chk_qbe`  (standalone verified checker CLI)
   - `bin/remote_sundance_runner`                  (zero-dep C99 DevRez runner for `gcontain`)
-  - Optional pinned static `bin/z3`, `bin/cvc5`, `bin/bitwuzla`
+  - Optional pinned static `bin/z3`, `bin/cvc5`, `bin/bitwuzla`, `bin/sundance_upstream`
 
 Also materializes deterministic benchmark inputs (`smt2/`, `micro/`) and relocatable
 `instances.tsv`, `lanes.tsv`, and `manifest.json` metadata.
@@ -1380,6 +1380,9 @@ def _resolve_arch_subdir(base_dir: pathlib.Path, arch: str, direct_probes: tuple
     return base_dir
 
 
+EXTERNAL_SOLVERS: tuple[str, ...] = ("z3", "cvc5", "bitwuzla", "sundance_upstream")
+
+
 def stage_external_solvers(
     arch: str,
     out_dir: pathlib.Path,
@@ -1391,13 +1394,13 @@ def stage_external_solvers(
     runner_cc_override: str | None = None,
     work_dir: pathlib.Path | None = None,
 ) -> tuple[dict[str, dict[str, Any]], list[str]]:
-    """Stage external reference solvers (`z3`, `cvc5`, `bitwuzla`) into `out_dir`.
+    """Stage external reference solvers (`z3`, `cvc5`, `bitwuzla`, `sundance_upstream`) into `out_dir`.
 
     Static ELFs (e.g. `cvc5`) are copied directly into `bin/`. Dynamically linked
-    ELFs (e.g. `z3`, `bitwuzla`) are staged under `ref/{bin,lib}` with their closed
-    shared-library closure and launched via a static C99 stub in `bin/`.
+    ELFs (e.g. `z3`, `bitwuzla`, `sundance_upstream`) are staged under `ref/{bin,lib}`
+    with their closed shared-library closure and launched via a static C99 stub in `bin/`.
     """
-    eff_ext_dir = _resolve_arch_subdir(external_dir, arch, ("z3", "cvc5", "bitwuzla"))
+    eff_ext_dir = _resolve_arch_subdir(external_dir, arch, EXTERNAL_SOLVERS)
     if not eff_ext_dir.is_dir():
         raise FileNotFoundError(f"External solver directory not found for {arch}: {eff_ext_dir}")
 
@@ -1407,7 +1410,7 @@ def stage_external_solvers(
 
     binaries: dict[str, dict[str, Any]] = {}
     dynamic_solvers: list[tuple[str, pathlib.Path]] = []
-    for ext_name in ("z3", "cvc5", "bitwuzla"):
+    for ext_name in EXTERNAL_SOLVERS:
         cand = eff_ext_dir / ext_name
         if not (cand.is_file() and os.access(cand, os.X_OK)):
             continue
@@ -1425,7 +1428,7 @@ def stage_external_solvers(
     if not dynamic_solvers:
         if ref_dir.exists():
             shutil.rmtree(ref_dir)
-        return binaries, [n for n in ("z3", "cvc5", "bitwuzla") if n in binaries]
+        return binaries, [n for n in EXTERNAL_SOLVERS if n in binaries]
 
     if ref_libs_dir is not None:
         eff_ref_libs = _resolve_arch_subdir(ref_libs_dir, arch, (REF_LD_NAME[arch], "libc.so.6"))
@@ -1503,7 +1506,7 @@ def stage_external_solvers(
     ref_errs = validate_ref_dir(ref_dir, arch)
     if ref_errs:
         raise RuntimeError(f"Ref runtime closure check failed for {arch}:\n  " + "\n  ".join(ref_errs))
-    return binaries, [n for n in ("z3", "cvc5", "bitwuzla") if n in binaries]
+    return binaries, [n for n in EXTERNAL_SOLVERS if n in binaries]
 
 
 def stage_sundance_corpus(
@@ -1907,12 +1910,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--opt-flags", default="", help="Optional LeanQbe --opt-flags spec")
     ap.add_argument("--no-loop-align", action="store_true", help="Disable LeanQbe loop-header alignment")
     ap.add_argument("--emit-bin-cache", type=pathlib.Path, default=None, help="Reusable Lean emitter cache prefix")
-    ap.add_argument("--external-dir", type=pathlib.Path, default=None, help="Optional dir with z3/cvc5/bitwuzla")
+    ap.add_argument("--external-dir", type=pathlib.Path, default=None, help="Optional dir with z3/cvc5/bitwuzla/sundance_upstream")
     ap.add_argument(
         "--ref-libs-dir",
         type=pathlib.Path,
         default=None,
-        help="Optional dir with matched shared libs for dynamic z3/bitwuzla (default: <external-dir>/../ref_libs/<arch>)",
+        help="Optional dir with matched shared libs for dynamic z3/bitwuzla/sundance_upstream (default: <external-dir>/../ref_libs/<arch>)",
     )
     ap.add_argument("--work-dir", type=pathlib.Path, default=None, help="Shared scratch work directory")
     ap.add_argument("--skip-qbe", action="store_true", help="Compile C0/C0++ + C99 runner only (fast CI unit check)")

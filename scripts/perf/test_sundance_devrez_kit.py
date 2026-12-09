@@ -1216,6 +1216,7 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
             (tdir / "stat_cvc5.c").write_text("#include <stdio.h>\nint main(void) { puts(\"sat\"); return 0; }\n", encoding="utf-8")
             subprocess.run([cc_x64, "-shared", "-fPIC", "-Wl,-soname,libdummy_ref.so", str(tdir / "lib.c"), "-o", str(libs_x64 / "libdummy_ref.so")], check=True)
             subprocess.run([cc_x64, str(tdir / "dyn_z3.c"), str(libs_x64 / "libdummy_ref.so"), "-o", str(ext_x64 / "z3")], check=True)
+            subprocess.run([cc_x64, str(tdir / "dyn_z3.c"), str(libs_x64 / "libdummy_ref.so"), "-o", str(ext_x64 / "sundance_upstream")], check=True)
             base_x64, _ = stg8.probe_static_linker(stg8.resolve_cc_for_arch("x86_64"), "x86_64", tdir)
             subprocess.run([*base_x64, str(tdir / "stat_cvc5.c"), "-o", str(ext_x64 / "cvc5")], check=True)
 
@@ -1244,11 +1245,13 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
 
             b_x64 = tdir / "bundle_x64"
             bins_x64, extra_x64 = stg_sun.stage_external_solvers("x86_64", b_x64, ext_x64, work_dir=tdir / "w_x64")
-            self.assertEqual(extra_x64, ["z3", "cvc5"])
+            self.assertEqual(extra_x64, ["z3", "cvc5", "sundance_upstream"])
             self.assertIn("ref_elf", bins_x64["z3"])
+            self.assertIn("ref_elf", bins_x64["sundance_upstream"])
             self.assertNotIn("ref_elf", bins_x64["cvc5"])
             self.assertEqual(bu.validate_static_bundle(b_x64, "x86_64"), [])
             self.assertTrue((b_x64 / "ref/bin/z3.elf").is_file())
+            self.assertTrue((b_x64 / "ref/bin/sundance_upstream.elf").is_file())
             self.assertFalse((b_x64 / "ref/bin/cvc5.elf").exists())
             self.assertTrue((b_x64 / "ref/lib/libdummy_ref.so").is_file())
 
@@ -1262,8 +1265,9 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
 
             # Verify `execv` under `env -i` AND stripped hostile `LD_PRELOAD` / `LD_LIBRARY_PATH`.
             for env_map in ({}, {"LD_PRELOAD": "/nonexistent/preload.so", "LD_LIBRARY_PATH": "/nonexistent/lib"}):
-                run_z3 = subprocess.run([str(b_x64 / "bin/z3"), "probe.smt2"], env=env_map, capture_output=True, text=True, check=True)
-                self.assertEqual(run_z3.stdout.strip(), "magic=73 ld_preload=NULL ld_lib_path=NULL arg1=probe.smt2")
+                for sname in ("z3", "sundance_upstream"):
+                    run_ext = subprocess.run([str(b_x64 / "bin" / sname), "probe.smt2"], env=env_map, capture_output=True, text=True, check=True)
+                    self.assertEqual(run_ext.stdout.strip(), "magic=73 ld_preload=NULL ld_lib_path=NULL arg1=probe.smt2")
 
             # Fail-closed guard checks: missing .so, missing ref_libs, wrong arch.
             (b_x64 / "ref/lib/libdummy_ref.so").unlink()
@@ -1290,13 +1294,15 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
             (tdir / "arm_ld.c").write_text("void _start(void) {}\n", encoding="utf-8")
             subprocess.run([cc_arm, "-shared", "-nostdlib", "-Wno-unused-command-line-argument", "-Wl,-soname,libarm_dummy.so", str(tdir / "arm_lib.c"), "-o", str(libs_arm / "libarm_dummy.so")], check=True)
             subprocess.run([cc_arm, "-nostdlib", "-Wno-unused-command-line-argument", "-Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1", "-Wl,-e,_start", str(tdir / "arm_app.c"), str(libs_arm / "libarm_dummy.so"), "-o", str(ext_arm / "bitwuzla")], check=True)
+            subprocess.run([cc_arm, "-nostdlib", "-Wno-unused-command-line-argument", "-Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1", "-Wl,-e,_start", str(tdir / "arm_app.c"), str(libs_arm / "libarm_dummy.so"), "-o", str(ext_arm / "sundance_upstream")], check=True)
             subprocess.run([cc_arm, "-shared", "-nostdlib", "-Wno-unused-command-line-argument", "-Wl,-soname,ld-linux-aarch64.so.1", str(tdir / "arm_ld.c"), "-o", str(libs_arm / "ld-linux-aarch64.so.1")], check=True)
             subprocess.run([*base_arm, "-Wno-unused-command-line-argument", str(tdir / "stat_cvc5.c"), "-o", str(ext_arm / "cvc5")], check=True)
 
             b_arm = tdir / "bundle_arm64"
             bins_arm, extra_arm = stg_sun.stage_external_solvers("aarch64", b_arm, ext_arm, ref_libs_dir=libs_arm, cc_bin=cc_arm, base_link_cmd=base_arm, work_dir=tdir / "w_arm")
-            self.assertEqual(extra_arm, ["cvc5", "bitwuzla"])
+            self.assertEqual(extra_arm, ["cvc5", "bitwuzla", "sundance_upstream"])
             self.assertIn("ref_elf", bins_arm["bitwuzla"])
+            self.assertIn("ref_elf", bins_arm["sundance_upstream"])
             self.assertEqual(bu.validate_static_bundle(b_arm, "aarch64"), [])
             arm_chk = subprocess.run(["bash", str(run_sh), "--verify-bins-only", "aarch64", str(b_arm / "bin")], capture_output=True, text=True, check=True)
             self.assertIn("0 PT_INTERP", arm_chk.stdout)
@@ -1313,6 +1319,11 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
         ]
         if not all(p.is_file() for p in required):
             self.skipTest(f"Cached ref_solvers/ref_libs not populated under {ref_root}")
+        has_upstream = (
+            (ref_root / "x86_64/sundance_upstream").is_file()
+            and (ref_root / "aarch64/sundance_upstream").is_file()
+        )
+        expected_extra = ["z3", "cvc5", "bitwuzla", "sundance_upstream"] if has_upstream else ["z3", "cvc5", "bitwuzla"]
 
         util_sh = ROOT / "scripts/perf/bench_util.sh"
         with tempfile.TemporaryDirectory(prefix="sun_ref_real_") as td:
@@ -1321,14 +1332,16 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
             for arch in ("x86_64", "aarch64"):
                 bdir = tdir / f"bundle_{arch}"
                 bins, extra = stg_sun.stage_external_solvers(arch, bdir, ref_root, work_dir=tdir / f"w_{arch}")
-                self.assertEqual(extra, ["z3", "cvc5", "bitwuzla"])
-                for s in ("z3", "bitwuzla", "cvc5"):
+                self.assertEqual(extra, expected_extra)
+                for s in expected_extra:
                     info = bu.inspect_elf_static(bdir / "bin" / s)
                     self.assertEqual(info["elf_arch"], arch)
                     self.assertFalse(info["has_pt_interp"])
                     self.assertFalse(info["has_pt_dynamic"])
                 self.assertIn("ref_elf", bins["z3"])
                 self.assertIn("ref_elf", bins["bitwuzla"])
+                if has_upstream:
+                    self.assertIn("ref_elf", bins["sundance_upstream"])
                 self.assertNotIn("ref_elf", bins["cvc5"])
                 self.assertEqual(bu.validate_static_bundle(bdir, arch), [])
                 chk = subprocess.run(
@@ -1341,31 +1354,49 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
 
             # Live x86_64 execution under `env -i` on --version and real .smt2 SAT/UNSAT files.
             bx64 = staged_bundles["x86_64"]
-            for solver, needle in (("z3", "Z3 version"), ("bitwuzla", "0."), ("cvc5", "cvc5")):
+            ver_probes = [("z3", "Z3 version"), ("bitwuzla", "0."), ("cvc5", "cvc5")]
+            if has_upstream:
+                ver_probes.append(("sundance_upstream", "sundance-smt 0.2.0"))
+            for solver, needle in ver_probes:
                 vr = subprocess.run([str(bx64 / "bin" / solver), "--version"], env={}, capture_output=True, text=True, check=True)
                 self.assertIn(needle, vr.stdout)
 
             sat_smt = tdir / "sat.smt2"
             unsat_smt = tdir / "unsat.smt2"
+            lia_sat = tdir / "lia_sat.smt2"
+            lia_unsat = tdir / "lia_unsat.smt2"
             sat_smt.write_text("(set-logic QF_BV)\n(declare-const x (_ BitVec 8))\n(assert (= (bvadd x (_ bv3 8)) (_ bv10 8)))\n(check-sat)\n", encoding="utf-8")
             unsat_smt.write_text("(set-logic QF_BV)\n(declare-const x (_ BitVec 8))\n(declare-const y (_ BitVec 8))\n(assert (not (= (bvadd x y) (bvadd y x))))\n(check-sat)\n", encoding="utf-8")
+            lia_sat.write_text("(set-logic QF_LIA)\n(declare-const x Int)\n(assert (> x 3))\n(check-sat)\n", encoding="utf-8")
+            lia_unsat.write_text("(set-logic QF_LIA)\n(declare-const x Int)\n(assert (= (* 2 x) 1))\n(check-sat)\n", encoding="utf-8")
             for solver in ("z3", "bitwuzla", "cvc5"):
                 rs = subprocess.run([str(bx64 / "bin" / solver), str(sat_smt)], env={}, capture_output=True, text=True, check=True)
                 ru = subprocess.run([str(bx64 / "bin" / solver), str(unsat_smt)], env={}, capture_output=True, text=True, check=True)
                 self.assertEqual(rs.stdout.strip(), "sat", solver)
                 self.assertEqual(ru.stdout.strip(), "unsat", solver)
+            if has_upstream:
+                rs_lia = subprocess.run([str(bx64 / "bin/sundance_upstream"), str(lia_sat)], env={}, capture_output=True, text=True, check=True)
+                ru_lia = subprocess.run([str(bx64 / "bin/sundance_upstream"), str(lia_unsat)], env={}, capture_output=True, text=True, check=True)
+                self.assertEqual(rs_lia.stdout.strip(), "sat")
+                self.assertEqual(ru_lia.stdout.strip(), "unsat")
 
             # End-to-end execution through `remote_sundance_runner` with external_smt2 lanes.
             compile_host_remote_runner(bx64 / "bin/remote_sundance_runner")
-            (bx64 / "instances.tsv").write_text(
+            inst_rows = (
                 f"s1\tQF_BV\tsmt2\t{sat_smt}\tsha_s\tsat\t-\n"
-                f"u1\tQF_BV\tsmt2\t{unsat_smt}\tsha_u\tunsat\t-\n",
-                encoding="utf-8",
+                f"u1\tQF_BV\tsmt2\t{unsat_smt}\tsha_u\tunsat\t-\n"
             )
+            if has_upstream:
+                inst_rows += (
+                    f"ls1\tQF_LIA\tsmt2\t{lia_sat}\tsha_ls\tsat\t-\n"
+                    f"lu1\tQF_LIA\tsmt2\t{lia_unsat}\tsha_lu\tunsat\t-\n"
+                )
+            (bx64 / "instances.tsv").write_text(inst_rows, encoding="utf-8")
+            lane_solvers = ["z3", "bitwuzla", "cvc5", "sundance_upstream"] if has_upstream else ["z3", "bitwuzla", "cvc5"]
             (bx64 / "lanes.tsv").write_text(
                 stg_sun.format_lanes_tsv([
                     {"lane_id": s, "kind": "external_smt2", "solver_bin": f"bin/{s}", "checker_bin": "-", "alt_checker_bin": "-"}
-                    for s in ("z3", "bitwuzla", "cvc5")
+                    for s in lane_solvers
                 ]),
                 encoding="utf-8",
             )
@@ -1380,11 +1411,20 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
                 env={}, capture_output=True, text=True, check=True,
             )
             self.assertIn("integrity_failures=0", res.stderr)
+            self.assertIn("err=0", res.stderr)
             rows = [json.loads(ln) for ln in out_jsonl.read_text(encoding="utf-8").splitlines() if ln.strip()]
-            self.assertEqual(len(rows), 6)
+            expected_n = 16 if has_upstream else 6
+            self.assertEqual(len(rows), expected_n)
             for row in rows:
-                self.assertIsNone(row["error_tag"])
-                self.assertEqual(row["verdict"], "sat" if row["instance_id"] == "s1" else "unsat")
+                if row["lane"] == "sundance_upstream" and row["theory"] == "QF_BV":
+                    self.assertEqual(row["verdict"], "unknown")
+                    self.assertEqual(row["error_tag"], "unsupported_theory")
+                elif row["lane"] == "bitwuzla" and row["theory"] == "QF_LIA":
+                    self.assertEqual(row["verdict"], "unknown")
+                    self.assertEqual(row["error_tag"], "unsupported_theory")
+                else:
+                    self.assertIsNone(row["error_tag"])
+                    self.assertEqual(row["verdict"], "sat" if row["instance_id"] in ("s1", "ls1") else "unsat")
 
 
 if __name__ == "__main__":

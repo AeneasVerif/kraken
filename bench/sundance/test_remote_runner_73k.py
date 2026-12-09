@@ -21,6 +21,7 @@ import lzma
 import os
 import pathlib
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -534,6 +535,201 @@ fi""",
             )
             self.assertEqual(fail_shm.returncode, 4)
             self.assertIn("/dev/shm free space", fail_shm.stderr)
+
+    def test_sundance_upstream_verdicts_nonzero_unsupported_and_run_devrez_autolane(self) -> None:
+        mock_upstream_c = r"""#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+int main(int argc, char **argv) {
+  const char *log_p = getenv("MOCK_UPSTREAM_ARGS_LOG");
+  if (log_p) {
+    FILE *lf = fopen(log_p, "a");
+    if (lf) {
+      fprintf(lf, "argc=%d arg1=%s\n", argc, argc > 1 ? argv[1] : "");
+      fclose(lf);
+    }
+  }
+  if (argc != 2) {
+    fprintf(stderr, "unexpected extra flags: argc=%d\n", argc);
+    return 2;
+  }
+  FILE *f = fopen(argv[1], "rb");
+  if (!f) return 2;
+  char buf[512];
+  size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+  buf[n] = '\0';
+  fclose(f);
+
+  if (strstr(buf, "CASE_BAD_THEN_FAIL")) {
+    puts("sat");
+    fprintf(stderr, "fatal panic after output\n");
+    return 101;
+  }
+  if (strstr(buf, "CASE_SAT")) { puts("sat"); return 0; }
+  if (strstr(buf, "CASE_UNSAT")) { puts("unsat"); return 0; }
+  if (strstr(buf, "CASE_UNK")) { puts("unknown"); return 0; }
+  if (strstr(buf, "CASE_UNSUP_LONG")) {
+    fprintf(stderr, "Error: \"unsupported theory: fixed-size bitvectors. The term `%0300d` has sort (_ BitVec 8).\"\n", 0);
+    return 1;
+  }
+  if (strstr(buf, "CASE_UNSUP")) {
+    fprintf(stderr, "Error: \"Error checking typed commands: Theory QF_FP not defined 0:0-0:17\"\n");
+    return 1;
+  }
+  if (strstr(buf, "CASE_ABORT")) {
+    fprintf(stderr, "thread 'main' panicked at src/main.rs:1:1\n");
+    abort();
+  }
+  return 1;
+}
+"""
+        with tempfile.TemporaryDirectory(prefix="sun_upstream_lane_") as td:
+            tdir = pathlib.Path(td)
+            bundle = tdir / "bundle"
+            (bundle / "bin").mkdir(parents=True)
+            (bundle / "smt2").mkdir(parents=True)
+
+            runner = compile_runner(bundle / "bin/remote_sundance_runner")
+            cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+            assert cc is not None
+            up_c = tdir / "mock_upstream.c"
+            up_c.write_text(mock_upstream_c, encoding="utf-8")
+            res_stat = subprocess.run(
+                [cc, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror", "-static", str(up_c), "-o", str(bundle / "bin/sundance_upstream")],
+                capture_output=True, text=True,
+            )
+            if res_stat.returncode != 0:
+                sys.path.insert(0, str(ROOT / "scripts/perf"))
+                import stage_c0_8suite_static as stg8  # type: ignore
+                cbin = stg8.resolve_cc_for_arch("x86_64")
+                blink, _ = stg8.probe_static_linker(cbin, "x86_64", tdir)
+                subprocess.run([*blink, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror", str(up_c), "-o", str(bundle / "bin/sundance_upstream")], check=True)
+
+            cases = [
+                ("u_sat", "QF_LIA", "smt2/u_sat.smt2", "sat", "CASE_SAT\n"),
+                ("u_unsat", "QF_LIA", "smt2/u_unsat.smt2", "unsat", "CASE_UNSAT\n"),
+                ("u_unk", "QF_LIA", "smt2/u_unk.smt2", "unknown", "CASE_UNK\n"),
+                ("u_unsup", "QF_FP", "smt2/u_unsup.smt2", "unknown", "CASE_UNSUP\n"),
+                ("u_unsup_long", "QF_BV", "smt2/u_unsup_long.smt2", "unknown", "CASE_UNSUP_LONG\n"),
+                ("u_nonzero", "QF_LIA", "smt2/u_nonzero.smt2", "unknown", "CASE_BAD_THEN_FAIL\n"),
+                ("u_abort", "QF_LIA", "smt2/u_abort.smt2", "unknown", "CASE_ABORT\n"),
+            ]
+            inst_lines = ["#id\ttheory\tkind\trel_path\tsha256\texpected\tcert_rel\n"]
+            for cid, th, rel, exp, body in cases:
+                (bundle / rel).write_text(body, encoding="utf-8")
+                inst_lines.append(f"{cid}\t{th}\tsmt2\t{rel}\tsha_{cid}\t{exp}\t-\n")
+            (bundle / "instances.tsv").write_text("".join(inst_lines), encoding="utf-8")
+
+            # Verify both `kind=external_smt2` and `kind=sundance_upstream` invoke `<bin> <file.smt2>`.
+            lanes_tsv = tdir / "lanes_both_kinds.tsv"
+            lanes_tsv.write_text(
+                "sundance_upstream\texternal_smt2\tbin/sundance_upstream\t-\t-\n"
+                "up_kind\tsundance_upstream\tbin/sundance_upstream\t-\t-\n",
+                encoding="utf-8",
+            )
+            args_log = tdir / "up_args.log"
+            out_jsonl = tdir / "up_results.jsonl"
+            env = dict(os.environ, MOCK_UPSTREAM_ARGS_LOG=str(args_log))
+            run = subprocess.run(
+                [
+                    str(runner), "--bundle-dir", str(bundle),
+                    "--instances", str(bundle / "instances.tsv"),
+                    "--lanes", str(lanes_tsv), "--out", str(out_jsonl),
+                    "--jobs", "2", "--no-pin",
+                ],
+                env=env, capture_output=True, text=True, check=True,
+            )
+            self.assertIn("integrity_failures=0", run.stderr)
+            self.assertIn("err=0", run.stderr)
+
+            arg_lines = args_log.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(arg_lines), 14)
+            for aln in arg_lines:
+                self.assertTrue(aln.startswith("argc=2 "), aln)
+
+            rows = [json.loads(ln) for ln in out_jsonl.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            self.assertEqual(len(rows), 14)
+            by_id = {r["instance_id"]: r for r in rows if r["lane"] == "sundance_upstream"}
+            self.assertEqual(by_id["u_sat"]["verdict"], "sat")
+            self.assertIsNone(by_id["u_sat"]["error_tag"])
+            self.assertEqual(by_id["u_unsat"]["verdict"], "unsat")
+            self.assertIsNone(by_id["u_unsat"]["error_tag"])
+            self.assertEqual(by_id["u_unk"]["verdict"], "unknown")
+            self.assertEqual(by_id["u_unsup"]["verdict"], "unknown")
+            self.assertEqual(by_id["u_unsup"]["error_tag"], "unsupported_theory")
+            self.assertEqual(by_id["u_unsup_long"]["verdict"], "unknown")
+            self.assertEqual(by_id["u_unsup_long"]["error_tag"], "unsupported_theory")
+            self.assertEqual(by_id["u_nonzero"]["verdict"], "unknown")
+            self.assertEqual(by_id["u_nonzero"]["error_tag"], "ext_exit_101")
+            self.assertEqual(by_id["u_abort"]["verdict"], "unknown")
+            self.assertEqual(by_id["u_abort"]["error_tag"], f"ext_signal_{signal.SIGABRT}")
+
+            # Verify run_devrez.sh automatically adds `sundance_upstream` when `bin/sundance_upstream`
+            # is present even if bundle/lanes.tsv did not list it (without trailing newline edge case!).
+            (bundle / "lanes.tsv").write_text(
+                "#lane_id\tkind\tsolver_bin\tchecker_bin\talt_checker_bin",
+                encoding="utf-8",
+            )
+            devrez_out = tdir / "devrez_auto"
+            subprocess.run(
+                [
+                    "bash", str(RUN_DEVREZ_SH),
+                    "--tier", "dev", "--arch", "x86_64", "--local-only",
+                    "--shm-min-mb", "0", "--bundle-dir", str(bundle),
+                    "--out-dir", str(devrez_out),
+                ],
+                capture_output=True, text=True, check=True,
+            )
+            auto_rows = [
+                json.loads(ln)
+                for ln in (devrez_out / "x86_64/results.jsonl").read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            self.assertEqual(len(auto_rows), 7)
+            self.assertEqual({r["lane"] for r in auto_rows}, {"sundance_upstream"})
+
+            # Explicit --lanes-tsv stays untouched even when bin/sundance_upstream is present.
+            custom_lanes = tdir / "custom_lanes.tsv"
+            custom_lanes.write_text("custom_up\texternal_smt2\tbin/sundance_upstream\t-\t-\n", encoding="utf-8")
+            cust_out = tdir / "devrez_custom"
+            subprocess.run(
+                [
+                    "bash", str(RUN_DEVREZ_SH),
+                    "--tier", "dev", "--arch", "x86_64", "--local-only",
+                    "--shm-min-mb", "0", "--bundle-dir", str(bundle),
+                    "--lanes-tsv", str(custom_lanes),
+                    "--out-dir", str(cust_out),
+                ],
+                capture_output=True, text=True, check=True,
+            )
+            cust_rows = [
+                json.loads(ln)
+                for ln in (cust_out / "x86_64/results.jsonl").read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            self.assertEqual(len(cust_rows), 7)
+            self.assertEqual({r["lane"] for r in cust_rows}, {"custom_up"})
+
+            # Without bin/sundance_upstream, run_devrez.sh does NOT inject a sundance_upstream lane.
+            (bundle / "bin/sundance_upstream").rename(bundle / "bin/mock_other")
+            (bundle / "lanes.tsv").write_text("other_lane\texternal_smt2\tbin/mock_other\t-\t-\n", encoding="utf-8")
+            no_up_out = tdir / "devrez_no_up"
+            subprocess.run(
+                [
+                    "bash", str(RUN_DEVREZ_SH),
+                    "--tier", "dev", "--arch", "x86_64", "--local-only",
+                    "--shm-min-mb", "0", "--bundle-dir", str(bundle),
+                    "--out-dir", str(no_up_out),
+                ],
+                capture_output=True, text=True, check=True,
+            )
+            no_up_rows = [
+                json.loads(ln)
+                for ln in (no_up_out / "x86_64/results.jsonl").read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            self.assertEqual(len(no_up_rows), 7)
+            self.assertEqual({r["lane"] for r in no_up_rows}, {"other_lane"})
 
 
 if __name__ == "__main__":

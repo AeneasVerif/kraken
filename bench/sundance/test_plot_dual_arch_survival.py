@@ -339,8 +339,9 @@ class TestPlotDualArchSurvival(unittest.TestCase):
             self.assertEqual(txt1, txt2, "2x2 dual-arch SVG must be deterministic")
 
             info = assert_strict_2x2_svg(self, txt1, expect_dual=True, expect_checker=True, max_curve_vertices=400)
-            self.assertEqual(len(info["curve_vertices"]), 16)
+            self.assertEqual(len(info["curve_vertices"]), 18)
             self.assertEqual(info["panels"], {"solver_x64", "solver_arm64", "checker_x64", "checker_arm64"})
+            self.assertIn("Sundance-SMT (upstream)", txt1)
             self.assertIn("0 contradictions", txt1)
 
     def test_auto_sharding_when_payload_exceeds_budget_and_git_ref_roundtrip(self) -> None:
@@ -454,6 +455,62 @@ class TestPlotDualArchSurvival(unittest.TestCase):
             with unittest.mock.patch.object(pda, "sha12_for_id", return_value="0123456789ab"):
                 with self.assertRaises(ValueError):
                     pda.assign_unique_sha12(["inst_a", "inst_b"])
+
+    def test_sundance_upstream_canonical_style_order_and_plotting(self) -> None:
+        self.assertIn("sundance_upstream", pda.CANONICAL_SOLVER_ORDER)
+        st = pda.CANONICAL_SOLVER_STYLES["sundance_upstream"]
+        self.assertEqual(st["label"], "Sundance-SMT (upstream)")
+        colors = [pda.CANONICAL_SOLVER_STYLES[k]["color"] for k in pda.CANONICAL_SOLVER_ORDER]
+        self.assertEqual(len(colors), len(set(colors)), "Canonical solver colors must be unique")
+
+        recs = []
+        for arch, sfx in (("x86_64", "x64"), ("aarch64", "arm64")):
+            bump = 1.0 if arch == "x86_64" else 1.15
+            recs.extend([
+                _mk_sundance_rec(
+                    instance_id="lia_u1", raw_logic="QF_LIA", lane=f"sun_qbe_{sfx}",
+                    verdict="unsat", solve_ms=4.0 * bump, solve_only_ms=4.0 * bump,
+                    solve_emit_ms=4.5 * bump, check_native_ms=0.2, check_c0_ms=0.18,
+                    check_rc=1, arch=arch,
+                ),
+                _mk_sundance_rec(
+                    instance_id="lia_u1", raw_logic="QF_LIA", lane="sundance_upstream",
+                    verdict="unsat", solve_ms=7.0 * bump, solve_only_ms=7.0 * bump,
+                    solve_emit_ms=7.0 * bump, arch=arch, proof_mode="none",
+                ),
+                _mk_sundance_rec(
+                    instance_id="lia_s1", raw_logic="QF_LIA", lane=f"sun_qbe_{sfx}",
+                    verdict="sat", solve_ms=3.0 * bump, solve_only_ms=3.0 * bump,
+                    solve_emit_ms=3.2 * bump, model_ok=True, arch=arch, proof_mode="model_checked",
+                ),
+                _mk_sundance_rec(
+                    instance_id="lia_s1", raw_logic="QF_LIA", lane="sundance_upstream",
+                    verdict="sat", solve_ms=5.5 * bump, solve_only_ms=5.5 * bump,
+                    solve_emit_ms=5.5 * bump, arch=arch, proof_mode="none",
+                ),
+                _mk_sundance_rec(
+                    instance_id="bv_u1", raw_logic="QF_BV", lane=f"sun_qbe_{sfx}",
+                    verdict="unsat", solve_ms=6.0 * bump, solve_only_ms=6.0 * bump,
+                    solve_emit_ms=6.5 * bump, check_native_ms=0.25, check_c0_ms=0.20,
+                    check_rc=1, arch=arch,
+                ),
+                _mk_sundance_rec(
+                    instance_id="bv_u1", raw_logic="QF_BV", lane="sundance_upstream",
+                    verdict="unknown", solve_ms=1.0 * bump, solve_only_ms=1.0 * bump,
+                    solve_emit_ms=1.0 * bump, arch=arch, proof_mode="none",
+                    error_tag="unsupported_theory",
+                ),
+            ])
+        ds = pda.records_to_dual_dataset(recs)
+        self.assertEqual(ds["x64_solvers"], ["sun_qbe", "sun_qbe_cert", "sundance_upstream"])
+        self.assertEqual(ds["arm64_solvers"], ["sun_qbe", "sun_qbe_cert", "sundance_upstream"])
+        up_bv = next(r for r in ds["x64_rows"] if r["id"] == "bv_u1")
+        self.assertNotIn("sundance_upstream", up_bv["times_ms"])
+
+        svg_text, _ = pda.render_dual_arch_svg(ds)
+        assert_strict_2x2_svg(self, svg_text, expect_dual=True, expect_checker=True)
+        self.assertIn("Sundance-SMT (upstream)", svg_text)
+        self.assertIn('data-solver="sundance_upstream"', svg_text)
 
 
 if __name__ == "__main__":
