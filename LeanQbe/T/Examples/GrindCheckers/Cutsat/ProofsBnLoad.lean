@@ -33,15 +33,6 @@ open scoped LeanQbe.T.FC
 
 /-! ## 1. Pure Slot, Splice & Decoder Helpers -/
 
-private theorem list_set01_eq_bn {α : Type _} (xs : List α) (a b : α) (h : 2 ≤ xs.length) :
-    (xs.set 0 a).set 1 b = a :: b :: xs.drop 2 := by
-  cases xs with
-  | nil => simp at h
-  | cons x r =>
-    cases r with
-    | nil => simp at h
-    | cons y t => rfl
-
 private theorem sbnSlotWf_copy_from_wf (src dst : List (BitVec 64)) (maxLimbs : Nat)
     (hsrcWf : sbnSlotWf src 0 maxLimbs) (hdstLen : maxLimbs + 2 ≤ dst.length) :
     let h0 := src.getD 0 0#64
@@ -190,61 +181,29 @@ private theorem decodeBnFact_coeffs_splice (fs ys : List (BitVec 64))
         List.getElem_set_ne (Ne.symm heq)]
       exact (hsp.2.2 (2 + k) (by omega) (hwf (2 + k) (by omega))).2
 
-private theorem decodeBnFact_holds_of_hyp (ctx : Context) (fs : List (BitVec 64))
-    (nVars ss fstr idx : Nat) (h : LiaHyp)
-    (hkind : (fs.getD (idx * fstr) 0#64).toNat = h.kind)
-    (hkindLe : h.kind ≤ 2)
-    (hdivPos : h.kind = 2 → 0 < h.div)
-    (hdiv : decodeSbnAt fs (idx * fstr + 1) = Int.ofNat h.div)
-    (hconst : decodeSbnAt fs (idx * fstr + 1 + ss) = h.const)
-    (hdot : dotEval ctx (decodeBnFact fs nVars ss fstr idx).coeffs =
-      evalTermsList ctx 0 h.terms)
-    (hholds : h.holds ctx) :
-    (decodeBnFact fs nVars ss fstr idx).holds ctx := by
-  have heval : (decodeBnFact fs nVars ss fstr idx).eval ctx =
-      evalTermsList ctx h.const h.terms := by
-    unfold Fact.eval decodeBnFact
-    dsimp only
-    rw [hconst, evalTermsList_add_const ctx h.const h.terms]
-    simpa [decodeBnFact] using congrArg (h.const + ·) hdot
-  unfold Fact.holds
-  unfold LiaHyp.holds at hholds
-  dsimp only at hholds
-  have hk : (decodeBnFact fs nVars ss fstr idx).kind = h.kind := hkind
-  have hd : (decodeBnFact fs nVars ss fstr idx).div = Int.ofNat h.div := hdiv
-  rw [hk, hd, heval]
-  by_cases h0 : h.kind = 0
-  · simp [h0] at hholds ⊢; exact hholds
-  · by_cases h1 : h.kind = 1
-    · simp [h1] at hholds ⊢; exact hholds
-    · have h2 : h.kind = 2 := by omega
-      simp [h2] at hholds ⊢
-      have hp : 0 < h.div := hdivPos h2
-      exact ⟨by omega, hholds⟩
-
 private theorem bn_dslot_addr (facts baseBv : BitVec 64) (base : Nat)
     (hbase : baseBv.toNat = base) :
     facts + baseBv * (8 : BitVec 64) + (1 : BitVec 64) * (8 : BitVec 64) =
       facts + BitVec.ofNat 64 (8 * (base + 1)) := by
-  rw [BitVec.add_assoc]; congr 1
-  apply BitVec.eq_of_toNat_eq
-  have h1 : BitVec.toNat (1 : BitVec 64) = 1 := rfl
-  have h8 : BitVec.toNat (8 : BitVec 64) = 8 := rfl
-  simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, hbase, h1, h8]
-  rw [Nat.one_mul, Nat.mod_eq_of_lt (show 8 < 2 ^ 64 by decide), Nat.mod_add_mod,
-    Nat.mul_add, Nat.mul_one, Nat.mul_comm base 8]
+  rw [BitVec.add_assoc]
+  have hb : baseBv = BitVec.ofNat 64 base :=
+    BitVec.eq_of_toNat_eq (by
+      rw [hbase, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (hbase ▸ baseBv.isLt)])
+  have h1 : (1 : BitVec 64) = BitVec.ofNat 64 1 := rfl
+  have h8 : (8 : BitVec 64) = BitVec.ofNat 64 8 := rfl
+  rw [hb, h1, h8]; simp only [← BitVec.ofNat_add, ← BitVec.ofNat_mul]; congr 2; omega
 
 private theorem bn_slot_addr (facts baseBv idxBv : BitVec 64) (base idx : Nat)
     (hbase : baseBv.toNat = base) (hidx : idxBv.toNat = idx) :
     facts + baseBv * (8 : BitVec 64) + (1 : BitVec 64) * (8 : BitVec 64) +
         idxBv * (8 : BitVec 64) =
       facts + BitVec.ofNat 64 (8 * (base + 1 + idx)) := by
-  rw [bn_dslot_addr facts baseBv base hbase, BitVec.add_assoc]; congr 1
-  apply BitVec.eq_of_toNat_eq
-  have h8 : BitVec.toNat (8 : BitVec 64) = 8 := rfl
-  simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, hidx, h8]
-  rw [Nat.add_mod_mod, Nat.mod_add_mod, Nat.mul_add, Nat.mul_comm idx 8]
-  congr 1; omega
+  rw [bn_dslot_addr facts baseBv base hbase, BitVec.add_assoc]
+  have hi : idxBv = BitVec.ofNat 64 idx :=
+    BitVec.eq_of_toNat_eq (by
+      rw [hidx, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (hidx ▸ idxBv.isLt)])
+  have h8 : (8 : BitVec 64) = BitVec.ofNat 64 8 := rfl
+  rw [hi, h8]; simp only [← BitVec.ofNat_add, ← BitVec.ofNat_mul]; congr 2; omega
 
 /-! ## 2. Factored `d_slot` / `c_slot` Init & Inner Loops -/
 
@@ -387,7 +346,7 @@ private theorem lia_load_prob_bn_init_dc {Γ : Env} {Q : Post [i64]} {X : XPost}
             dsimp only [RC]; framecalc
           clear hmD
           apply wp_call_of_spec; apply hFrom
-          dsimp only [sbnFromI64Spec, vals, Tup.map, Arg.val]
+          dsimp only [vals, Tup.map]; rw [arg_val_var, arg_val_var]; dsimp only [sbnFromI64Spec]
           refine ⟨cSlice, maxLimbs, RC, hmlPos, hmlLe, by omega, by omega, hmDSplit, ?_⟩
           intro retC cSlice' mC hretC hc'Len hmC hCPost
           clear hmDSplit
@@ -632,19 +591,13 @@ private theorem lia_load_prob_bn_zero_loop {Γ : Env} {Q : Post [i64]} {X : XPos
           decodeSbnAt fsV (i.toNat * fstr + 1 + (2 + u) * ss) = 0
   refine wp_while_record_mem id (fun p => nVars - p.1.toNat) I_v
     (fun Jv hJv => hJv (0#64, ()) mC
-      ⟨fsC, hfsCLen, hmC, by bv_omega, hCPres, hCk, hCdWf, hCdDec, hCcWf, hCcDec,
-        fun _ hu => by bv_omega⟩) ?_
+      ⟨fsC, hfsCLen, hmC, Nat.zero_le _, hCPres, hCk, hCdWf, hCdDec, hCcWf, hCcDec,
+        fun _ hu => absurd hu (Nat.not_lt_zero _)⟩) ?_
   rintro Jv ⟨v, ⟨⟩⟩ mV
     ⟨fsV, hfsVLen, hmV, hvLe, hVPres, hVk, hVdWf, hVdDec, hVcWf, hVcDec, hVu⟩ hVRec
-  simp only [Blocks.get, id_eq]
-  change (liftCmp (fun {n} => CmpOp.ult.evalBits) CmpOp.ult.evalBool i64 v nvBv = true → _) ∧
-         (liftCmp (fun {n} => CmpOp.ult.evalBits) CmpOp.ult.evalBool i64 v nvBv = false → _)
-  constructor
-  · intro hvCond
-    have hvLt : v.toNat < nVars := by
-      have h1 : v.toNat < nvBv.toNat := by
-        simpa [liftCmp, CmpOp.evalBits, BitVec.ult] using hvCond
-      omega
+  dsimp only [Blocks.get, id_eq]
+  refine wp_ult_jnz (a := v) (fun hvCond => ?_) (fun hvNotCond => ?_)
+  · have hvLt : v.toNat < nVars := by omega
     let offV := i.toNat * fstr + 1 + (2 + v.toNat) * ss
     have hoffVBnd : offV + ss ≤ fsV.length := by
       have h1 : (2 + v.toNat + 1) * ss ≤ (nVars + 2) * ss := Nat.mul_le_mul_right ss (by omega)
@@ -698,13 +651,14 @@ private theorem lia_load_prob_bn_zero_loop {Γ : Env} {Q : Post [i64]} {X : XPos
           have hd' := hSlot.2.2 0 (by omega)
             (by simpa only [Nat.zero_mul, Nat.add_zero] using hVdWf)
           have hc' := hSlot.2.2 1 (by omega) (by simpa only [Nat.one_mul] using hVcWf)
+          have hv1 : (v + 1).toNat = v.toNat + 1 := bv64_add1_toNat v (by omega)
           sym =>
             fsteps
-            · tactic => bv_omega
+            · tactic => exact Nat.sub_lt_sub_left hvLt (hv1 ▸ Nat.lt_succ_self _)
             · tactic =>
                 refine ⟨fsV',
                   by rw [list_splice_length fsV v2 offV ss hoffVBnd hv2Len]; exact hfsVLen,
-                  hm2Re, by bv_omega,
+                  hm2Re, by omega,
                   fun idx hidx =>
                     let h := hOther.2.2 idx hidx (hVPres idx hidx).1
                     ⟨h.1, h.2.trans (hVPres idx hidx).2⟩,
@@ -714,17 +668,13 @@ private theorem lia_load_prob_bn_zero_loop {Γ : Env} {Q : Post [i64]} {X : XPos
                   by simpa only [Nat.one_mul] using hc'.1,
                   by simpa only [Nat.one_mul, hVcDec] using hc'.2,
                   fun u hu => ?_⟩
-                have hu' : u < v.toNat + 1 := by bv_omega
+                have hu' : u < v.toNat + 1 := by omega
                 by_cases heq : u = v.toNat
                 · subst heq; exact ⟨hSlot.1, by rw [hSlot.2.1]; exact hv2Dec⟩
                 · have huLt : u < v.toNat := by omega
                   have hu'2 := hSlot.2.2 (2 + u) (by omega) (hVu u huLt).1
                   exact ⟨hu'2.1, by rw [hu'2.2]; exact (hVu u huLt).2⟩
-  · intro hvNotCond
-    have hvEq : v.toNat = nVars := by
-      have h1 : decide (v.toNat < nvBv.toNat) = false := by
-        simpa [liftCmp, CmpOp.evalBits, BitVec.ult] using hvNotCond
-      have h2 := of_decide_eq_false h1; omega
+  · have hvEq : v.toNat = nVars := by omega
     have hwfI : bnFactSlotsWf fsV nVars maxLimbs ss fstr i.toNat := by
       intro k hk
       match k with
@@ -798,7 +748,7 @@ private theorem lia_load_prob_bn_copy_back {Γ : Env} {Q : Post [i64]} {X : XPos
         have ht2Get1 : t2'[1]'(by omega) = h1 := by
           simp [h1, List.getD_eq_getElem?_getD, show 1 < t2'.length by omega]
         have hv2Eq : v2 = h0 :: h1 :: vSlice.drop 2 := by
-          rw [v2Eq, v1Eq, list_set01_eq_bn vSlice _ _ (by omega)]
+          rw [v2Eq, v1Eq, list_set01_eq vSlice _ _ (by omega)]
           have : t2'[0 / 8]'(by omega) = h0 := ht2Get0
           have h1' : t2'[8 / 8]'(by omega) = h1 := ht2Get1
           rw [this, h1']
@@ -812,7 +762,8 @@ private theorem lia_load_prob_bn_copy_back {Γ : Env} {Q : Post [i64]} {X : XPos
           rw [h16]; clear hm4; framecalc
         clear hm4
         apply wp_call_of_spec; apply hCopy
-        dsimp only [bnCopySpec, vals, Tup.map, Arg.val]
+        dsimp only [vals, Tup.map]; rw [arg_val_var, arg_val_var, arg_val_var]
+        dsimp only [bnCopySpec]
         have hh1Le : h1.toNat ≤ maxLimbs := ht2Wf.2.2.1
         refine ⟨vSlice.drop 2, t2'.drop 2,
           array64 vsP [h0, h1] ⋆ array64 tmp2 (t2'.take 2) ⋆ R,
@@ -937,27 +888,26 @@ private theorem lia_load_prob_bn_term_step {Γ : Env} {Q : Post [i64]} {X : XPos
       Jt (offT + 2#64, t + 1#64, ()) m') :
     wp Γ Q X
       (eBnLoadTermStep prob facts tmp0 tmp1 tmp2 baseBv nvBv mlBv ssBv offT t Jt) mT := by
-  have h80 : (offT * 8#64).toNat / 8 = offT.toNat := by bv_omega
-  have h81 : ((offT + 1#64) * 8#64).toNat / 8 = offT.toNat + 1 := by bv_omega
-  have hr0 : offT.toNat * (8 % 2 ^ 64) % 2 ^ 64 / 8 = offT.toNat := by bv_omega
+  have ⟨h80, hr0, h81, _⟩ := bv_mul8_div8 (x := offT) rfl (by omega)
   let vr := ps[offT.toNat]'(by omega)
   let cf := ps[offT.toNat + 1]'(by omega)
-  have hvrMatch : ps[(offT * 8#64).toNat / 8]'(by bv_omega) = vr := by simp only [h80]; rfl
-  have hcfMatch : ps[((offT + 1#64) * 8#64).toNat / 8]'(by bv_omega) = cf := by
-    simp only [h81]; rfl
+  have hvrMatch : ps[(offT * 8#64).toNat / 8]'(by rw [h80]; omega) = vr :=
+    getElem_eq_idx64 ps _ _ h80
+  have hcfMatch : ps[((offT + 1#64) * 8#64).toNat / 8]'(by rw [h81]; omega) = cf :=
+    getElem_eq_idx64 ps _ _ h81
   sym =>
     fsteps
     · tactic => exact hFail fsT t0 t1 t2 mT rfl ht0Len ht1Len ht2Len hmT
     · tactic =>
         have hvrLt : vr.toNat < nVars := by
           have h1 : ¬ nvBv.toNat ≤ vr.toNat := by
-            have h0 : ¬ nvBv.toNat ≤ (ps[(offT * 8#64).toNat / 8]'(by bv_omega)).toNat := by
+            have h0 : ¬ nvBv.toNat ≤ (ps[(offT * 8#64).toNat / 8]'(by rw [h80]; omega)).toNat := by
               simpa only [h80, hr0] using hc
             simpa only [hvrMatch] using h0
           omega
         simp only [hvrMatch, hcfMatch]
         apply wp_call_of_spec; apply hFrom
-        dsimp only [sbnFromI64Spec, vals, Tup.map, Arg.val]
+        dsimp only [vals, Tup.map]; rw [arg_val_var, arg_val_var]; dsimp only [sbnFromI64Spec]
         refine ⟨t1, maxLimbs,
           array64 prob ps ⋆ array64 facts fsT ⋆ array64 tmp0 t0 ⋆ array64 tmp2 t2 ⋆ R,
           hmlPos, hmlLe, by omega, by omega, by framecalc, ?_⟩
@@ -1010,7 +960,9 @@ private theorem lia_load_prob_bn_term_step {Γ : Env} {Q : Post [i64]} {X : XPos
                 decodeSbnAt_slice fsT offV maxLimbs ss hssEq hoffVBnd
                   (hfsTWf (2 + vr.toNat) (by omega)).2.2.1
               apply wp_call_of_spec; apply hAdd
-              dsimp only [sbnAddSignedSpec, vals, Tup.map, Arg.val]
+              dsimp only [vals, Tup.map]
+              rw [arg_val_var, arg_val_var, arg_val_var, arg_val_var, arg_val_var]
+              dsimp only [sbnAddSignedSpec]
               refine ⟨vSlice, t1', t2, t0, FRest,
                 by omega, by omega, by rw [hmlBv]; exact hvSliceWf, by rw [hmlBv]; exact ht1Wf,
                 by omega, by omega, by omega, by omega, by omega, by omega, hm1Split, ?_⟩
@@ -1160,20 +1112,16 @@ private theorem lia_load_prob_bn_term_loop {Γ : Env} {Q : Post [i64]} {X : XPos
           evalTermsList ctx 0 (parseTermsW ps (off.toNat + 3) t.toNat)
   refine wp_while_record_mem id (fun p => nTerms.toNat - p.2.1.toNat) I_t
     (fun Jt hJt => hJt (offInit, 0#64, ()) mV
-      ⟨fsV, t0, t1, t2, hfsVLen, ht0Len, ht1Len, ht2Len, hmV, by bv_omega, by bv_omega,
+      ⟨fsV, t0, t1, t2, hfsVLen, ht0Len, ht1Len, ht2Len, hmV, Nat.zero_le _,
+        by change offInit.toNat = off.toNat + 3 + 2 * 0; omega,
         hVPres, hVk, hVwf, hVdDec, hVcDec, rfl, fun ctx => by
           simpa [parseTermsW, evalTermsList] using hVdot ctx⟩) ?_
   rintro Jt ⟨offT, t, ⟨⟩⟩ mT
     ⟨fsT, t0T, t1T, t2T, hfsTLen, ht0TLen, ht1TLen, ht2TLen, hmT, htLe, hoffT,
       hTPres, hTk, hTwf, hTdDec, hTcDec, hTall, hTdot⟩ hTRec
-  simp only [Blocks.get, id_eq]
-  change (liftCmp (fun {n} => CmpOp.ult.evalBits) CmpOp.ult.evalBool i64 t nTerms = true → _) ∧
-         (liftCmp (fun {n} => CmpOp.ult.evalBits) CmpOp.ult.evalBool i64 t nTerms = false → _)
-  constructor
-  · intro htCond
-    have htLt : t.toNat < nTerms.toNat := by
-      simpa [liftCmp, CmpOp.evalBits, BitVec.ult] using htCond
-    refine lia_load_prob_bn_term_step hCopy hFrom hAdd
+  dsimp only [Blocks.get, id_eq]
+  refine wp_ult_jnz (a := t) (fun htLt => ?_) (fun htNotCond => ?_)
+  · refine lia_load_prob_bn_term_step hCopy hFrom hAdd (offT := offT) (t := t)
       hnvBv hmlBv hssBv hmlPos hmlLe hnvLe hssEq hfstrEq htstrLo htstrHi
       ht0TLen ht1TLen ht2TLen hpsLt (by omega) hbaseEq (by omega) hTwf hmT
       (fun fs' t0' t1' t2' m' h1 h2 h3 h4 hm' => hFail fs' t0' t1' t2' m' (by omega) h2 h3 h4 hm')
@@ -1199,12 +1147,14 @@ private theorem lia_load_prob_bn_term_loop {Γ : Env} {Q : Post [i64]} {X : XPos
       · exact (hSlot.2.2 k heq (hTwf k hk)).1
     have hd' := hSlot.2.2 0 (by omega) (hTwf 0 (by omega))
     have hc' := hSlot.2.2 1 (by omega) (hTwf 1 (by omega))
-    have htSucc : (t + 1#64).toNat = t.toNat + 1 := by bv_omega
-    refine hTRec (offT + 2#64, t + 1#64, ()) m' (by bv_omega)
+    have htSucc : (t + 1#64).toNat = t.toNat + 1 :=
+      bv64_add1_toNat t (by have := nTerms.isLt; omega)
+    have hoff2 : (offT + 2#64).toNat = offT.toNat + 2 := bv64_add_k_toNat offT 2 (by omega)
+    refine hTRec (offT + 2#64, t + 1#64, ()) m' (by dsimp only; omega)
       ⟨fsT', t0', t1', t2',
         by rw [list_splice_length fsT vNew offV ss hoffVBnd hvNewLen]; exact hfsTLen,
         ht0'Len, ht1'Len, ht2'Len, hm',
-        by omega, by bv_omega,
+        by omega, by omega,
         fun idx hidx =>
           let h := hOther.2.2 idx hidx (hTPres idx hidx).1
           ⟨h.1, h.2.trans (hTPres idx hidx).2⟩,
@@ -1225,11 +1175,7 @@ private theorem lia_load_prob_bn_term_loop {Γ : Env} {Q : Post [i64]} {X : XPos
       rw [hvNewDec, ← hgetC]
       exact dotEval_set_add ctx (decodeBnFact fsT nVars ss fstr i.toNat).coeffs
         vr.toNat cf.toInt (by simp [decodeBnFact, hvrLt])
-  · intro htNotCond
-    have htEq : t.toNat = nTerms.toNat := by
-      have h1 : decide (t.toNat < nTerms.toNat) = false := by
-        simpa [liftCmp, CmpOp.evalBits, BitVec.ult] using htNotCond
-      have h2 := of_decide_eq_false h1; omega
+  · have htEq : t.toNat = nTerms.toNat := by omega
     exact hExit offT t fsT t0T t1T t2T mT (by omega) hfsTLen ht0TLen ht1TLen ht2TLen hmT
       hTPres hTk hTwf hTdDec hTcDec
       (by rw [← htEq]; exact hTall) (by rw [← htEq]; exact hTdot)
@@ -1356,20 +1302,21 @@ public theorem lia_load_prob_bn_wp (Γ : Env)
         refine wp_while_record_mem id (fun p => nHyps - p.2.1.toNat) I_outer
           (fun J hJ => hJ (2#64, 0#64, ()) m
             ⟨fs, t0Init, t1Init, t2Init, [], rfl, ht0Len, ht1Len, ht2Len, hmInit,
-              by bv_omega, by bv_omega, rfl, rfl,
-              fun _ h => by bv_omega, fun _ _ _ h => by bv_omega⟩) ?_
+              Nat.zero_le _, by change 2 ≤ ps.length; exact hps2, rfl, rfl,
+              fun _ h => absurd h (Nat.not_lt_zero _),
+              fun _ _ _ h => absurd h (Nat.not_lt_zero _)⟩) ?_
         rintro J ⟨off, i, ⟨⟩⟩ mCur
           ⟨fsCur, t0Cur, t1Cur, t2Cur, hypsCur, hfsCurLen, ht0C, ht1C, ht2C, hmCur,
             hiLe, hoffLe, hparse, hhypsLen, hwfCur, hholdsCur⟩ hRec
-        simp only [Blocks.get, id_eq]
+        dsimp only [Blocks.get, id_eq]
         sym =>
           fsteps_nogrp
           · tactic => exact hFail fsCur t0Cur t1Cur t2Cur mCur hfsCurLen ht0C ht1C ht2C hmCur
           · tactic => exact hFail fsCur t0Cur t1Cur t2Cur mCur hfsCurLen ht0C ht1C ht2C hmCur
           · tactic =>
               have hiLt : i.toNat < nHyps := by
-                have : i.toNat < (ms[8 / 8]'(by omega)).toNat := by bv_omega
-                simpa [hms1, nHyps] using this
+                have h1 : i.toNat < (ms[8 / 8]'(by omega)).toNat := by assumption
+                simpa [hms1, nHyps] using h1
               have hiMf : i.toNat < maxFacts := by omega
               have hoff3 : off.toNat + 3 ≤ ps.length := by
                 have h3 : BitVec.toNat (OfNat.ofNat 3 : BitVec 64) = 3 := rfl
@@ -1380,27 +1327,24 @@ public theorem lia_load_prob_bn_wp (Γ : Env)
                     ¬ pwords.toNat <
                       (BitVec.toNat off + BitVec.toNat (OfNat.ofNat 3 : BitVec 64)) % 2 ^ 64)
                 omega
-              have hidx0 : BitVec.toNat off * (8 % 2 ^ 64) % 2 ^ 64 / 8 = off.toNat := by bv_omega
-              have hoff8 : (off * 8#64).toNat / 8 = off.toNat := by bv_omega
-              have hoff18 : ((off + 1#64) * 8#64).toNat / 8 = off.toNat + 1 := by bv_omega
-              have hoff28 : ((off + 2#64) * 8#64).toNat / 8 = off.toNat + 2 := by bv_omega
-              have hps0 : ps[off.toNat]'(by omega) = ps.getD off.toNat 0#64 := by
-                simp [List.getD_eq_getElem?_getD, show off.toNat < ps.length by omega]
-              have hps1 : ps[off.toNat + 1]'(by omega) = ps.getD (off.toNat + 1) 0#64 := by
-                simp [List.getD_eq_getElem?_getD, show off.toNat + 1 < ps.length by omega]
-              have hps2' : ps[off.toNat + 2]'(by omega) = ps.getD (off.toNat + 2) 0#64 := by
-                simp [List.getD_eq_getElem?_getD, show off.toNat + 2 < ps.length by omega]
+              have ⟨hoff8, hidx0, hoff18, hoff28⟩ := bv_mul8_div8 (x := off) rfl (by omega)
+              have hps0 : ps[off.toNat]'(by omega) = ps.getD off.toNat 0#64 :=
+                (getD0_eq_getElem ps _ (by omega)).symm
+              have hps1 : ps[off.toNat + 1]'(by omega) = ps.getD (off.toNat + 1) 0#64 :=
+                (getD0_eq_getElem ps _ (by omega)).symm
+              have hps2' : ps[off.toNat + 2]'(by omega) = ps.getD (off.toNat + 2) 0#64 :=
+                (getD0_eq_getElem ps _ (by omega)).symm
               let hw0 := ps[off.toNat]'(by omega)
               let kind := hw0 &&& 255#64
               let nTerms := hw0 >>> 8#64
               let c := ps[off.toNat + 1]'(by omega)
               let d := ps[off.toNat + 2]'(by omega)
-              have hhw0Match : ps[(off * 8#64).toNat / 8]'(by bv_omega) = hw0 := by
-                simp only [hoff8]; rfl
-              have hcMatch : ps[((off + 1#64) * 8#64).toNat / 8]'(by bv_omega) = c := by
-                simp only [hoff18]; rfl
-              have hdMatch : ps[((off + 2#64) * 8#64).toNat / 8]'(by bv_omega) = d := by
-                simp only [hoff28]; rfl
+              have hhw0Match : ps[(off * 8#64).toNat / 8]'(by rw [hoff8]; omega) = hw0 :=
+                getElem_eq_idx64 ps _ _ hoff8
+              have hcMatch : ps[((off + 1#64) * 8#64).toNat / 8]'(by rw [hoff18]; omega) = c :=
+                getElem_eq_idx64 ps _ _ hoff18
+              have hdMatch : ps[((off + 2#64) * 8#64).toNat / 8]'(by rw [hoff28]; omega) = d :=
+                getElem_eq_idx64 ps _ _ hoff28
               have hkindEq : kind.toNat = (ps.getD off.toNat 0#64).toNat % 256 := by
                 rw [← hps0]
                 have : (hw0 &&& 255#64).toNat = hw0.toNat % 2 ^ 8 := by
@@ -1417,8 +1361,8 @@ public theorem lia_load_prob_bn_wp (Γ : Env)
                     (ps[off.toNat]'(by omega) &&& 255).toNat := by
                   simpa only [hidx0] using (by assumption :
                     ¬ BitVec.toNat (OfNat.ofNat 2 : BitVec 64) <
-                      (ps[BitVec.toNat off * (8 % 2 ^ 64) % 2 ^ 64 / 8]'(by bv_omega) &&&
-                        255).toNat)
+                      (ps[BitVec.toNat off * (8 % 2 ^ 64) % 2 ^ 64 / 8]'(by
+                        rw [hidx0]; omega) &&& 255).toNat)
                 have h2 : BitVec.toNat (OfNat.ofNat 2 : BitVec 64) = 2 := rfl
                 have hk : (ps[off.toNat]'(by omega) &&& 255).toNat = kind.toNat := rfl
                 omega
@@ -1511,7 +1455,8 @@ public theorem lia_load_prob_bn_wp (Γ : Env)
                         (congrArg BitVec.toNat hms6)
                         hmlPos hmlLe hnvLe hssEq hfstrEq
                         (by dsimp only [tstr]; omega) (by dsimp only [tstr]; omega)
-                        ht0C ht1C ht2C hpsLt (by bv_omega) hntBnd hbaseEq hbaseBnd
+                        ht0C ht1C ht2C hpsLt (bv64_add_k_toNat off 3 (by omega))
+                        hntBnd hbaseEq hbaseBnd
                         hfsVLen (by framecalc) hVPres hVk hVwf hVdDec hVcDec hVdot
                         (fun fs' t0' t1' t2' m' h1 h2 h3 h4 hm' =>
                           hFail fs' t0' t1' t2' m' (by omega) h2 h3 h4 (by framecalc))
@@ -1563,14 +1508,15 @@ public theorem lia_load_prob_bn_wp (Γ : Env)
                             (fun h hh => hAll h (List.mem_append_left _ hh)) idx hlt
                         · have heq : idx = i.toNat := by omega
                           rw [heq]
-                          apply decodeBnFact_holds_of_hyp ctx fsT nVars ss fstr
-                            i.toNat hNew
-                            (by dsimp only [hNew]; rw [hTk, hkindEq])
+                          apply fact_holds_of_hyp ctx (decodeBnFact fsT nVars ss fstr i.toNat) hNew
+                            (by unfold decodeBnFact; dsimp only [hNew]; rw [hTk, hkindEq])
                             (by dsimp only [hNew]; rw [← hkindEq]; exact hkindLe)
                             (by dsimp only [hNew]; intro hk2; rw [← hps2'];
                                 exact hdivOk (by rw [hkindEq]; exact hk2))
-                            (by dsimp only [hNew]; rw [hTdDec]; dsimp only [d]; rw [hps2'])
-                            (by dsimp only [hNew]; rw [hTcDec]; dsimp only [c]; rw [hps1])
+                            (by unfold decodeBnFact; dsimp only [hNew]; rw [hTdDec]
+                                dsimp only [d]; rw [hps2'])
+                            (by unfold decodeBnFact; dsimp only [hNew]; rw [hTcDec]
+                                dsimp only [c]; rw [hps1])
                             (by dsimp only [hNew]; rw [← hntEq]; exact hTdot ctx)
                             (hAll hNew (List.mem_append_right _ (by simp)))
               · intro Jsc hJsc
@@ -1580,26 +1526,22 @@ public theorem lia_load_prob_bn_wp (Γ : Env)
                       exact hFail fsCur t0Cur t1Cur t2Cur mCur hfsCurLen ht0C ht1C ht2C hmCur
                   · tactic =>
                       have hdNe : d ≠ 0#64 := by assumption
-                      exact hJsc () mCur ⟨rfl, fun _ => by bv_omega⟩
+                      exact hJsc () mCur ⟨rfl, fun _ =>
+                        Nat.pos_of_ne_zero fun h0 => hdNe (BitVec.eq_of_toNat_eq h0)⟩
                   · tactic =>
                       have hkNe : kind ≠ 2#64 := by assumption
                       exact hJsc () mCur ⟨rfl, fun hk2 => absurd (BitVec.eq_of_toNat_eq hk2) hkNe⟩
           · tactic =>
               have hiEq : i.toNat = nHyps := by
-                have : (ms[8 / 8]'(by omega)).toNat ≤ i.toNat := by bv_omega
-                rw [hms1] at this; omega
+                have h1 : ¬ i.toNat < (ms[8 / 8]'(by omega)).toNat := by assumption
+                rw [hms1] at h1; omega
               obtain ⟨tsEnd, htsEndLen, hmEnd⟩ :=
                 hRejoin fsCur t0Cur t1Cur t2Cur mCur ht0C ht1C ht2C hmCur
               refine hQ 1#64 fsCur tsEnd mCur (Or.inr rfl) hfsCurLen htsEndLen hmEnd (fun _ => ?_)
               refine ⟨hypsCur, ?_, by rw [hhypsLen, hiEq],
                 fun idx hidx => hwfCur idx (by rw [hiEq]; exact hidx),
                 fun ctx hall idx hidx => hholdsCur ctx hall idx (by rw [hiEq]; exact hidx)⟩
-              unfold parseProbW
-              rw [hiEq] at hparse
-              simp only [hps2, ↓reduceIte, hmagic, hnvEq, hnhEq]
-              change (match parseHypsW ps nVars 2 nHyps with
-                | some (hyps, _) => some (nVars, hyps)
-                | none => none) = some (nVars, hypsCur)
-              rw [hparse]
+              exact parseProbW_of_hyps ps nVars nHyps hypsCur off.toNat hps2 hmagic hnvEq hnhEq
+                (hiEq ▸ hparse)
 
 end LeanQbe.T.Examples.GrindCheckers.Cutsat

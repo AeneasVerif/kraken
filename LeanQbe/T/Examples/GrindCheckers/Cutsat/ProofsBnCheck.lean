@@ -34,15 +34,6 @@ open scoped LeanQbe.T.FC
 
 /-! ## 1. 6-Segment Workspace Split/Rejoin & Step-Dispatch Helpers -/
 
-private theorem list_set12_eq (xs : List (BitVec 64))
-    (v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 : BitVec 64) (hlen : 12 ≤ xs.length) :
-    ((((((((((((xs.set 0 v0).set 1 v1).set 2 v2).set 3 v3).set 4 v4).set 5 v5).set 6 v6).set 7
-      v7).set 8 v8).set 9 v9).set 10 v10).set 11 v11) =
-      [v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11] ++ xs.drop 12 := by
-  rcases xs with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_,
-    _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
-  all_goals first | rfl | (simp at hlen)
-
 private theorem lia_check_bn_init_meta {Γ : Env} {Q : Post [i64]} {X : XPost}
     {work v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 : BitVec 64}
     {ms0 : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -230,7 +221,7 @@ private theorem lia_check_bn_acc_call {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hmCfg := cfg.toMetaCfg hval hmat
   rcases hmat with ⟨hml, hm0, hm2, hm4, hm5, hm6, hm7, hm8, hm9⟩
   apply wp_call_of_spec; apply hFn
-  dsimp only [liaStepBnAccSpec, vals, Tup.map, Arg.val]
+  dsimp only [liaStepBnAccSpec, vals, Tup.map]; simp only [arg_val_var]
   refine ⟨cs, mp1, fsW, asW, tsW, array64 bstackP bsW ⋆ R,
     hcw, hcsLt, hmCfg, by rw [hm2]; exact hnf, by omega,
     by rw [hfl, hm2, hm7], by rw [hal, hm0, hm9], by rw [htl, hm8],
@@ -375,7 +366,7 @@ private theorem lia_check_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
           fsteps_nogrp
           · tactic =>
               apply wp_call_of_spec; apply hCeil
-              dsimp only [liaCeilDivBnSpec, vals, Tup.map, Arg.val]
+              dsimp only [liaCeilDivBnSpec, vals, Tup.map]; simp only [arg_val_var]
               refine ⟨cs, mp1, fsW, tsW, array64 bstackP bsW ⋆ array64 accP asW ⋆ R,
                 hcw, hcsLt, hmCfg, by rw [hm2]; exact hnf, by omega,
                 by rw [hfl, hm2, hm7], by rw [htl, hm8],
@@ -417,7 +408,7 @@ private theorem lia_check_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
                             fsteps_nogrp
                             · tactic =>
                                 apply wp_call_of_spec; apply hBranch
-                                dsimp only [liaBranchBnSpec, vals, Tup.map, Arg.val]
+                                dsimp only [liaBranchBnSpec, vals, Tup.map]; simp only [arg_val_var]
                                 refine ⟨cs, mp1, fsW, bsW, tsW, array64 accP asW ⋆ R,
                                   hcw, hcsLt, hmCfg, by rw [hm2]; exact hnf, by rw [hm4]; exact hsp,
                                   by omega, by rw [hfl, hm2, hm7], by rw [hbl, hm4, hm7],
@@ -449,7 +440,7 @@ private theorem lia_check_bn_dispatch {Γ : Env} {Q : Post [i64]} {X : XPost}
                                 rwa [hm7] at h1
                             · tactic =>
                                 apply wp_call_of_spec; apply hUnsat
-                                dsimp only [liaUnsatBnSpec, vals, Tup.map, Arg.val]
+                                dsimp only [liaUnsatBnSpec, vals, Tup.map]; simp only [arg_val_var]
                                 refine ⟨cs, mp1, fsW, bsW, tsW, array64 accP asW ⋆ R,
                                   hcw, hcsLt, hmCfg, by rw [hm2]; exact hnf, by rw [hm4]; exact hsp,
                                   by omega, by rw [hfl, hm2, hm7], by rw [hbl, hm4, hm7],
@@ -676,9 +667,9 @@ private theorem lia_check_bn_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
   rintro Jw offN mW ⟨msW, fsW, bsW, asW, tsW, hmatW, hflW, hblW, halW, htlW, hmW,
     hnfW, hspW, hoffEq, hoffW, hFwfW, hBwfW, hBsW, hInvW⟩ hWRec
   have hmlW : msW.length = 16 := hmatW.1
-  have hmw10 : msW[80 / 8]'(by omega) = msW.getD 10 0#64 := by
-    simp [List.getD_eq_getElem?_getD, hmlW]
-  simp only [Blocks.get]
+  have hmw10 : msW[80 / 8]'(by omega) = msW.getD 10 0#64 :=
+    (getD0_eq_getElem msW 10 (by omega)).symm
+  dsimp only [Blocks.get]
   sym =>
     fsteps_nogrp
     · tactic =>
@@ -689,10 +680,8 @@ private theorem lia_check_bn_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
         have hoffLt58 : (msW.getD 10 0#64).toNat < 2 ^ 58 := Nat.lt_trans hoffLt hcsLt
         have hmp1Eq : mp1' = msW.set 10 (msW.getD 10 0#64 + 1#64) := by rw [mp1'Eq, hmw10]
         have hmp1Len : mp1'.length = 16 := by rw [hmp1Eq]; simp [hmlW]
-        have hgetNe : ∀ k, k < 16 → k ≠ 10 → mp1'.getD k 0#64 = msW.getD k 0#64 := by
-          intro k hk hne
-          rw [hmp1Eq]
-          simp [List.getD_eq_getElem?_getD, hmlW, hk, List.getElem_set_ne (Ne.symm hne)]
+        have hgetNe : ∀ k, k < 16 → k ≠ 10 → mp1'.getD k 0#64 = msW.getD k 0#64 := fun k _ hne => by
+          rw [hmp1Eq, getD0_set_ne _ _ _ _ hne]
         have hmp1Mat : cfg.Matches mp1' := by
           refine ⟨hmp1Len, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
           · rw [hgetNe 0 (by decide) (by decide)]; exact hmatW.2.1
@@ -706,9 +695,8 @@ private theorem lia_check_bn_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
         have hmp1_1 : mp1'.getD 1 0#64 = msW.getD 1 0#64 := hgetNe 1 (by decide) (by decide)
         have hmp1_3 : mp1'.getD 3 0#64 = msW.getD 3 0#64 := hgetNe 3 (by decide) (by decide)
         have hmp1_10 : (mp1'.getD 10 0#64).toNat = offN + 1 := by
-          rw [hmp1Eq]; simp [List.getD_eq_getElem?_getD, hmlW]
-          have h10 : msW[10]'(by omega) = msW.getD 10 0#64 := hmw10
-          rw [h10, hoffEq, Nat.mod_eq_of_lt (by omega)]
+          rw [hmp1Eq, getD0_set_self _ _ _ (by omega)]
+          exact (bv64_add1_toNat _ (by omega)).trans (by rw [hoffEq])
         have hmp1Inv : ∀ ctx, (∀ h ∈ hyps, h.holds ctx) → BnSemInv ctx mp1' fsW bsW := by
           intro ctx hh
           have h0 := hInvW ctx hh
@@ -797,7 +785,7 @@ private theorem lia_check_bn_after_init {Γ : Env} {Q : Post [i64]} {X : XPost}
           (eBnDispatchLoop cert cwords work factsP bstackP accP tmpP)) m12 := by
   have hmp12Cfg := cfg.toMetaCfg hval hmat
   apply wp_call_of_spec; apply hLoad
-  dsimp only [liaLoadProbBnSpec, vals, Tup.map, Arg.val]
+  dsimp only [liaLoadProbBnSpec, vals, Tup.map]; simp only [arg_val_var]
   refine ⟨ps, mp12, fs0, ts0, array64 cert cs ⋆ array64 bstackP bs0 ⋆ array64 accP as0 ⋆ R,
     hpw, hps2, hpsLt, hmagic, by rw [hmat.2.1]; exact hnvDiv, by rw [hmp12_1]; exact hnhEq,
     hmp12Cfg, by rw [hmp12_1, hmat.2.2.1]; exact hnhMf,
@@ -905,19 +893,11 @@ public theorem lia_check_bn_wp (Γ : Env)
         let param := cs[3]'(by omega)
         let maxLimbsBv := param &&& 0xffffffff#64
         let maxDepthBv := param >>> 32#64
-        have hmagic : pw0.toNat % 2 ^ 32 = LIA_PROB_MAGIC := by
-          have h : pw0 &&& (4294967295 : BitVec 64) = (826362188 : BitVec 64) := by assumption
-          have h1 := congrArg BitVec.toNat h
-          have h2 : (pw0 &&& (4294967295 : BitVec 64)).toNat = pw0.toNat % 2 ^ 32 := by
-            rw [BitVec.toNat_and]
-            have hm' : (4294967295 : BitVec 64).toNat = 2 ^ 32 - 1 := by decide
-            rw [hm', Nat.and_two_pow_sub_one_eq_mod]
-          rw [h2] at h1; exact h1
-        have hnvDiv : pw0.toNat / 2 ^ 32 = nVarsBv.toNat := by
-          dsimp only [nVarsBv]; simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-        have hmlPos : 1 ≤ maxLimbsBv.toNat := by
-          have h : maxLimbsBv ≠ 0#64 := by assumption
-          bv_omega
+        obtain ⟨hmagic, hnvDiv0⟩ := prob_magic_div pw0 (by assumption)
+        have hnvDiv : pw0.toNat / 2 ^ 32 = nVarsBv.toNat := hnvDiv0.symm
+        have hmlPos : 1 ≤ maxLimbsBv.toNat :=
+          Nat.pos_of_ne_zero fun h0 =>
+            (by assumption : maxLimbsBv ≠ 0#64) (BitVec.eq_of_toNat_eq h0)
         have hmlLe : maxLimbsBv.toNat ≤ 64 := by
           have h : ¬ (64#64 : BitVec 64).toNat < maxLimbsBv.toNat := by assumption
           have h6 : (64#64 : BitVec 64).toNat = 64 := rfl; omega
@@ -936,26 +916,34 @@ public theorem lia_check_bn_wp (Γ : Env)
         have hnhMf : nHypsBv.toNat ≤ maxFactsBv.toNat := by
           have h : ¬ maxFactsBv.toNat < nHypsBv.toNat := by assumption
           omega
-        have hmfPos : 1 ≤ maxFactsBv.toNat := by
-          have h : maxFactsBv ≠ 0#64 := by assumption
-          bv_omega
-        have hmdPos : 1 ≤ maxDepthBv.toNat := by
-          have h : maxDepthBv ≠ 0#64 := by assumption
-          bv_omega
+        have hmfPos : 1 ≤ maxFactsBv.toNat :=
+          Nat.pos_of_ne_zero fun h0 =>
+            (by assumption : maxFactsBv ≠ 0#64) (BitVec.eq_of_toNat_eq h0)
+        have hmdPos : 1 ≤ maxDepthBv.toNat :=
+          Nat.pos_of_ne_zero fun h0 =>
+            (by assumption : maxDepthBv ≠ 0#64) (BitVec.eq_of_toNat_eq h0)
         let ssBv := maxLimbsBv + 2#64
         let fstrBv := 1#64 + (nVarsBv + 2#64) * ssBv
         let capBv := 2#64 * maxLimbsBv + 2#64
         let astrBv := 2#64 * (capBv + 1#64)
-        have hssNat : ssBv.toNat = maxLimbsBv.toNat + 2 := by dsimp only [ssBv]; bv_omega
+        have hssNat : ssBv.toNat = maxLimbsBv.toNat + 2 := bv64_add_k_toNat maxLimbsBv 2 (by omega)
         have hfstrNat : fstrBv.toNat = 1 + (nVarsBv.toNat + 2) * ssBv.toNat := by
           dsimp only [fstrBv]; rw [BitVec.toNat_add, BitVec.toNat_mul]
           have h1 : (1#64 : BitVec 64).toNat = 1 := rfl
-          have hn2 : (nVarsBv + 2#64).toNat = nVarsBv.toNat + 2 := by bv_omega
+          have hn2 : (nVarsBv + 2#64).toNat = nVarsBv.toNat + 2 :=
+            bv64_add_k_toNat nVarsBv 2 (by omega)
           have hmul : (nVarsBv.toNat + 2) * ssBv.toNat ≤ 4098 * 66 :=
             Nat.mul_le_mul (by omega) (by omega)
           rw [h1, hn2, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-        have hcapNat : capBv.toNat = 2 * maxLimbsBv.toNat + 2 := by dsimp only [capBv]; bv_omega
-        have hastrNat : astrBv.toNat = 2 * (capBv.toNat + 1) := by dsimp only [astrBv]; bv_omega
+        have hcapNat : capBv.toNat = 2 * maxLimbsBv.toNat + 2 := by
+          dsimp only [capBv]
+          rw [BitVec.toNat_add, BitVec.toNat_mul, show (2#64 : BitVec 64).toNat = 2 from rfl,
+            Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+        have hastrNat : astrBv.toNat = 2 * (capBv.toNat + 1) := by
+          dsimp only [astrBv]
+          have hc1 : (capBv + 1#64).toNat = capBv.toNat + 1 := bv64_add1_toNat capBv (by omega)
+          rw [BitVec.toNat_mul, show (2#64 : BitVec 64).toNat = 2 from rfl, hc1,
+            Nat.mod_eq_of_lt (by omega)]
         let cfg : BnCfgBv :=
           ⟨nVarsBv, maxFactsBv, maxDepthBv, maxLimbsBv, ssBv, fstrBv, capBv, astrBv⟩
         have hval : cfg.Valid :=
@@ -976,13 +964,14 @@ public theorem lia_check_bn_wp (Γ : Env)
         have hfwBv : (maxFactsBv * fstrBv).toNat = fWords := by
           rw [BitVec.toNat_mul, Nat.mod_eq_of_lt (by omega)]
         have hbwBv : (maxDepthBv * (fstrBv + 1#64)).toNat = bWords := by
-          have hs1 : (fstrBv + 1#64).toNat = fstrBv.toNat + 1 := by bv_omega
+          have hs1 : (fstrBv + 1#64).toNat = fstrBv.toNat + 1 := bv64_add1_toNat fstrBv (by omega)
           rw [BitVec.toNat_mul, hs1, Nat.mod_eq_of_lt (by omega)]
         have hawBv : ((nVarsBv + 1#64) * astrBv).toNat = aWords := by
-          have hn1 : (nVarsBv + 1#64).toNat = nVarsBv.toNat + 1 := by bv_omega
+          have hn1 : (nVarsBv + 1#64).toNat = nVarsBv.toNat + 1 :=
+            bv64_add1_toNat nVarsBv (by omega)
           rw [BitVec.toNat_mul, hn1, Nat.mod_eq_of_lt (by omega)]
         have htwBv : (6#64 * (capBv + 2#64)).toNat = tWords := by
-          have hc2 : (capBv + 2#64).toNat = capBv.toNat + 2 := by bv_omega
+          have hc2 : (capBv + 2#64).toNat = capBv.toNat + 2 := bv64_add_k_toNat capBv 2 (by omega)
           have h6 : (6#64 : BitVec 64).toNat = 6 := rfl
           rw [BitVec.toNat_mul, h6, hc2, Nat.mod_eq_of_lt (by omega)]
         have htotLe : 16 + fWords + bWords + aWords + tWords ≤ ws.length := by
@@ -1062,30 +1051,12 @@ public theorem lia_check_bn_wp (Γ : Env)
         have ht0Len : ((ws.drop (16 + fWords + bWords + aWords)).take tWords).length = tWords := by
           simp; omega
         have hfpEq : work + (16 : BitVec 64) * (8 : BitVec 64) = factsP := rfl
-        have hbpEq : factsP + maxFactsBv * fstrBv * (8 : BitVec 64) = bstackP := by
-          dsimp only [factsP, bstackP]; rw [BitVec.add_assoc]; congr 1
-          apply BitVec.eq_of_toNat_eq
-          have h8 : BitVec.toNat (8 : BitVec 64) = 8 := rfl
-          simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, hfwBv, h8]
-          rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-            Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-          omega
-        have hapEq : bstackP + maxDepthBv * (fstrBv + 1#64) * (8 : BitVec 64) = accP := by
-          dsimp only [bstackP, accP]; rw [BitVec.add_assoc]; congr 1
-          apply BitVec.eq_of_toNat_eq
-          have h8 : BitVec.toNat (8 : BitVec 64) = 8 := rfl
-          simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, hbwBv, h8]
-          rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-            Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-          omega
-        have htpEq : accP + (nVarsBv + 1#64) * astrBv * (8 : BitVec 64) = tmpP := by
-          dsimp only [accP, tmpP]; rw [BitVec.add_assoc]; congr 1
-          apply BitVec.eq_of_toNat_eq
-          have h8 : BitVec.toNat (8 : BitVec 64) = 8 := rfl
-          simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, hawBv, h8]
-          rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-            Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-          omega
+        have hbpEq : factsP + maxFactsBv * fstrBv * (8 : BitVec 64) = bstackP :=
+          addr_mul8_add work 16 _ fWords (by decide) hfwBv (by omega)
+        have hapEq : bstackP + maxDepthBv * (fstrBv + 1#64) * (8 : BitVec 64) = accP :=
+          addr_mul8_add work (16 + fWords) _ bWords (by omega) hbwBv (by omega)
+        have htpEq : accP + (nVarsBv + 1#64) * astrBv * (8 : BitVec 64) = tmpP :=
+          addr_mul8_add work (16 + fWords + bWords) _ aWords (by omega) hawBv (by omega)
         clear hm
         have hmWork : (array64 work (ws.take 16) ⋆
             (array64 prob ps ⋆ array64 cert cs ⋆
@@ -1243,7 +1214,7 @@ public theorem lia_check_bytes_wp (Γ : Env)
           (bytes prob pb ⋆ bytes cert cb ⋆ R)) m')
       clear hm'; framecalc
     apply wp_call_of_spec; apply hFn
-    dsimp only [liaCheckWordsSpec, vals, Tup.map, Arg.val]
+    dsimp only [liaCheckWordsSpec, vals, Tup.map]; simp only [arg_val_var]
     refine ⟨ps, cs, ws, bytes (work + BitVec.ofNat 64 (8 * (wlen.toNat / 8))) wtail ⋆ R,
       by rw [hpwNat, hpsLen], by rw [hcwNat, hcsLen], by rw [hwwNat, hwsLen],
       by omega, by omega, by omega, hmArr, ?_⟩
