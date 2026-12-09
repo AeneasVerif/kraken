@@ -28,144 +28,106 @@ namespace LeanQbe.T.FC.Ext
 
 public section
 
+section
+open LeanQbe.T (Env Ty Post XPost Tup Cont Blocks Val Expr wp Member
+  wp_join_group wp_loop_group wp_loop_break_group)
+
 /-- Join-point rule for a 0-argument join block `sig := [[]]` with heap predicate
 `P : Mem 64 → Prop`. -/
-theorem wp_join0 {Γ : LeanQbe.T.Env} {rs : List LeanQbe.T.Ty}
-    {Q : LeanQbe.T.Post rs} {X : LeanQbe.T.XPost} {m : Mem 64}
-    {bodies : LeanQbe.T.Tup LeanQbe.T.Cont [[]] →
-      LeanQbe.T.Blocks LeanQbe.T.Val LeanQbe.T.Cont rs [[]]}
-    {entry : LeanQbe.T.Tup LeanQbe.T.Cont [[]] →
-      LeanQbe.T.Expr LeanQbe.T.Val LeanQbe.T.Cont rs}
-    (P : Mem 64 → Prop)
-    (hbody : ∀ (J : LeanQbe.T.Cont []) (m' : Mem 64),
-      P m' → LeanQbe.T.wp Γ Q X ((bodies (J, ())).get LeanQbe.T.Member.here ()) m')
-    (hentry : ∀ (J : LeanQbe.T.Cont []),
-      (∀ (m' : Mem 64), P m' → J () m') → LeanQbe.T.wp Γ Q X (entry (J, ())) m) :
-    LeanQbe.T.wp Γ Q X (LeanQbe.T.Expr.group bodies entry) m :=
-  LeanQbe.T.wp_join_group (fun _ => P)
+theorem wp_join0 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {bodies : Tup Cont [[]] → Blocks Val Cont rs [[]]}
+    {entry : Tup Cont [[]] → Expr Val Cont rs} (P : Mem 64 → Prop)
+    (hbody : ∀ (J : Cont []) (m' : Mem 64),
+      P m' → wp Γ Q X ((bodies (J, ())).get Member.here ()) m')
+    (hentry : ∀ (J : Cont []), (∀ (m' : Mem 64), P m' → J () m') → wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (Expr.group bodies entry) m :=
+  wp_join_group (fun _ => P)
     (fun J _ m' hm' => hbody J m' hm')
     (fun J hJ => hentry J (fun m' hm' => hJ () m' hm'))
 
 /-- Unconditional read-only 0-argument join rule (`sig := [[]]`, memory unchanged `m`). -/
-theorem wp_join0_same_unit {Γ : LeanQbe.T.Env} {rs : List LeanQbe.T.Ty}
-    {Q : LeanQbe.T.Post rs} {X : LeanQbe.T.XPost} {m : Mem 64}
-    {bodies : LeanQbe.T.Tup LeanQbe.T.Cont [[]] →
-      LeanQbe.T.Blocks LeanQbe.T.Val LeanQbe.T.Cont rs [[]]}
-    {entry : LeanQbe.T.Tup LeanQbe.T.Cont [[]] →
-      LeanQbe.T.Expr LeanQbe.T.Val LeanQbe.T.Cont rs}
-    (hbody : ∀ (J : LeanQbe.T.Cont []),
-      LeanQbe.T.wp Γ Q X ((bodies (J, ())).get LeanQbe.T.Member.here ()) m)
-    (hentry : ∀ (J : LeanQbe.T.Cont []),
-      J () m → LeanQbe.T.wp Γ Q X (entry (J, ())) m) :
-    LeanQbe.T.wp Γ Q X (LeanQbe.T.Expr.group bodies entry) m :=
-  LeanQbe.T.wp_join_group (fun _ m' => m' = m)
+theorem wp_join0_same_unit {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {bodies : Tup Cont [[]] → Blocks Val Cont rs [[]]}
+    {entry : Tup Cont [[]] → Expr Val Cont rs}
+    (hbody : ∀ (J : Cont []), wp Γ Q X ((bodies (J, ())).get Member.here ()) m)
+    (hentry : ∀ (J : Cont []), J () m → wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (Expr.group bodies entry) m :=
+  wp_join_group (fun _ m' => m' = m)
     (fun J _ _ hm => hm ▸ hbody J)
     (fun J hJ => hentry J (hJ () m rfl))
 
 /-- Read-only 0-argument join rule (`sig := [[]]`) with pure postcondition `P : Prop`. -/
-theorem wp_join0_same {Γ : LeanQbe.T.Env} {rs : List LeanQbe.T.Ty}
-    {Q : LeanQbe.T.Post rs} {X : LeanQbe.T.XPost} {m : Mem 64}
-    {bodies : LeanQbe.T.Tup LeanQbe.T.Cont [[]] →
-      LeanQbe.T.Blocks LeanQbe.T.Val LeanQbe.T.Cont rs [[]]}
-    {entry : LeanQbe.T.Tup LeanQbe.T.Cont [[]] →
-      LeanQbe.T.Expr LeanQbe.T.Val LeanQbe.T.Cont rs}
-    (P : Prop)
-    (hbody : ∀ (J : LeanQbe.T.Cont []),
-      P → LeanQbe.T.wp Γ Q X ((bodies (J, ())).get LeanQbe.T.Member.here ()) m)
-    (hentry : ∀ (J : LeanQbe.T.Cont []),
-      (P → J () m) → LeanQbe.T.wp Γ Q X (entry (J, ())) m) :
-    LeanQbe.T.wp Γ Q X (LeanQbe.T.Expr.group bodies entry) m :=
-  LeanQbe.T.wp_join_group (fun _ m' => m' = m ∧ P)
+theorem wp_join0_same {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {bodies : Tup Cont [[]] → Blocks Val Cont rs [[]]}
+    {entry : Tup Cont [[]] → Expr Val Cont rs} (P : Prop)
+    (hbody : ∀ (J : Cont []), P → wp Γ Q X ((bodies (J, ())).get Member.here ()) m)
+    (hentry : ∀ (J : Cont []), (P → J () m) → wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (Expr.group bodies entry) m :=
+  wp_join_group (fun _ m' => m' = m ∧ P)
     (fun J _ _ ⟨hm, hp⟩ => hm ▸ hbody J hp)
     (fun J hJ => hentry J fun hp => hJ () m ⟨rfl, hp⟩)
 
 /-- Unconditional read-only `ts`-argument join rule (memory unchanged `m`). -/
-theorem wp_join_same_uncond {Γ : LeanQbe.T.Env} {rs ts : List LeanQbe.T.Ty}
-    {Q : LeanQbe.T.Post rs} {X : LeanQbe.T.XPost} {m : Mem 64}
-    {bodies : LeanQbe.T.Tup LeanQbe.T.Cont [ts] →
-      LeanQbe.T.Blocks LeanQbe.T.Val LeanQbe.T.Cont rs [ts]}
-    {entry : LeanQbe.T.Tup LeanQbe.T.Cont [ts] →
-      LeanQbe.T.Expr LeanQbe.T.Val LeanQbe.T.Cont rs}
-    (hbody : ∀ (J : LeanQbe.T.Cont ts) xs,
-      LeanQbe.T.wp Γ Q X ((bodies (J, ())).get LeanQbe.T.Member.here xs) m)
-    (hentry : ∀ (J : LeanQbe.T.Cont ts),
-      (∀ xs, J xs m) → LeanQbe.T.wp Γ Q X (entry (J, ())) m) :
-    LeanQbe.T.wp Γ Q X (LeanQbe.T.Expr.group bodies entry) m :=
-  LeanQbe.T.wp_join_group (fun _ m' => m' = m)
+theorem wp_join_same_uncond {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
+    {entry : Tup Cont [ts] → Expr Val Cont rs}
+    (hbody : ∀ (J : Cont ts) xs, wp Γ Q X ((bodies (J, ())).get Member.here xs) m)
+    (hentry : ∀ (J : Cont ts), (∀ xs, J xs m) → wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (Expr.group bodies entry) m :=
+  wp_join_group (fun _ m' => m' = m)
     (fun J xs _ hm => hm ▸ hbody J xs)
     (fun J hJ => hentry J fun xs => hJ xs m rfl)
 
 /-- Read-only `ts`-argument join rule with pure predicate `P : Tup Val ts → Prop`. -/
-theorem wp_join_same {Γ : LeanQbe.T.Env} {rs ts : List LeanQbe.T.Ty}
-    {Q : LeanQbe.T.Post rs} {X : LeanQbe.T.XPost} {m : Mem 64}
-    {bodies : LeanQbe.T.Tup LeanQbe.T.Cont [ts] →
-      LeanQbe.T.Blocks LeanQbe.T.Val LeanQbe.T.Cont rs [ts]}
-    {entry : LeanQbe.T.Tup LeanQbe.T.Cont [ts] →
-      LeanQbe.T.Expr LeanQbe.T.Val LeanQbe.T.Cont rs}
-    (P : LeanQbe.T.Tup LeanQbe.T.Val ts → Prop)
-    (hbody : ∀ (J : LeanQbe.T.Cont ts) xs,
-      P xs → LeanQbe.T.wp Γ Q X ((bodies (J, ())).get LeanQbe.T.Member.here xs) m)
-    (hentry : ∀ (J : LeanQbe.T.Cont ts),
-      (∀ xs, P xs → J xs m) → LeanQbe.T.wp Γ Q X (entry (J, ())) m) :
-    LeanQbe.T.wp Γ Q X (LeanQbe.T.Expr.group bodies entry) m :=
-  LeanQbe.T.wp_join_group (fun xs m' => m' = m ∧ P xs)
+theorem wp_join_same {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
+    {entry : Tup Cont [ts] → Expr Val Cont rs} (P : Tup Val ts → Prop)
+    (hbody : ∀ (J : Cont ts) xs, P xs → wp Γ Q X ((bodies (J, ())).get Member.here xs) m)
+    (hentry : ∀ (J : Cont ts), (∀ xs, P xs → J xs m) → wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (Expr.group bodies entry) m :=
+  wp_join_group (fun xs m' => m' = m ∧ P xs)
     (fun J xs _ ⟨hm, hp⟩ => hm ▸ hbody J xs hp)
     (fun J hJ => hentry J fun xs hp => hJ xs m ⟨rfl, hp⟩)
 
 /-- Measure-based loop rule for a 1-block `Expr.group` (`Inv : Tup Val ts → Mem 64 → Prop`,
 `μ : Tup Val ts → Mem 64 → Nat`). -/
-theorem wp_loop_inv {Γ : LeanQbe.T.Env} {rs ts : List LeanQbe.T.Ty}
-    {Q : LeanQbe.T.Post rs} {X : LeanQbe.T.XPost} {m : Mem 64}
-    {bodies : LeanQbe.T.Tup LeanQbe.T.Cont [ts] →
-      LeanQbe.T.Blocks LeanQbe.T.Val LeanQbe.T.Cont rs [ts]}
-    {entry : LeanQbe.T.Tup LeanQbe.T.Cont [ts] →
-      LeanQbe.T.Expr LeanQbe.T.Val LeanQbe.T.Cont rs}
-    (Inv : LeanQbe.T.Tup LeanQbe.T.Val ts → Mem 64 → Prop)
-    (μ : LeanQbe.T.Tup LeanQbe.T.Val ts → Mem 64 → Nat)
-    (hentry : ∀ J : LeanQbe.T.Cont ts,
-      (∀ xs ml, Inv xs ml → J xs ml) → LeanQbe.T.wp Γ Q X (entry (J, ())) m)
-    (hbody : ∀ (J : LeanQbe.T.Cont ts) xs ml, Inv xs ml →
+theorem wp_loop_inv {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
+    {entry : Tup Cont [ts] → Expr Val Cont rs}
+    (Inv : Tup Val ts → Mem 64 → Prop) (μ : Tup Val ts → Mem 64 → Nat)
+    (hentry : ∀ J : Cont ts, (∀ xs ml, Inv xs ml → J xs ml) → wp Γ Q X (entry (J, ())) m)
+    (hbody : ∀ (J : Cont ts) xs ml, Inv xs ml →
       (∀ ys ml', μ ys ml' < μ xs ml → Inv ys ml' → J ys ml') →
-      LeanQbe.T.wp Γ Q X ((bodies (J, ())).get LeanQbe.T.Member.here xs) ml) :
-    LeanQbe.T.wp Γ Q X (LeanQbe.T.Expr.group bodies entry) m :=
-  LeanQbe.T.wp_loop_group (fun n xs ml => Inv xs ml ∧ μ xs ml = n)
+      wp Γ Q X ((bodies (J, ())).get Member.here xs) ml) :
+    wp Γ Q X (Expr.group bodies entry) m :=
+  wp_loop_group (fun n xs ml => Inv xs ml ∧ μ xs ml = n)
     (fun J _ xs ml hJ ⟨hi, hμ⟩ => hbody J xs ml hi fun ys ml' hlt hi' =>
       hJ _ ys ml' (hμ ▸ hlt) ⟨hi', rfl⟩)
     (fun J hJ => hentry J fun xs ml hi => hJ _ xs ml ⟨hi, rfl⟩)
 
 /-- Variant of `wp_loop_inv` with pure measure `μ : Tup Val ts → Nat`. -/
-theorem wp_loop_inv_mu {Γ : LeanQbe.T.Env} {rs ts : List LeanQbe.T.Ty}
-    {Q : LeanQbe.T.Post rs} {X : LeanQbe.T.XPost} {m : Mem 64}
-    {bodies : LeanQbe.T.Tup LeanQbe.T.Cont [ts] →
-      LeanQbe.T.Blocks LeanQbe.T.Val LeanQbe.T.Cont rs [ts]}
-    {entry : LeanQbe.T.Tup LeanQbe.T.Cont [ts] →
-      LeanQbe.T.Expr LeanQbe.T.Val LeanQbe.T.Cont rs}
-    (Inv : LeanQbe.T.Tup LeanQbe.T.Val ts → Mem 64 → Prop)
-    (μ : LeanQbe.T.Tup LeanQbe.T.Val ts → Nat)
-    (hentry : ∀ J : LeanQbe.T.Cont ts,
-      (∀ xs ml, Inv xs ml → J xs ml) → LeanQbe.T.wp Γ Q X (entry (J, ())) m)
-    (hbody : ∀ (J : LeanQbe.T.Cont ts) xs ml, Inv xs ml →
+theorem wp_loop_inv_mu {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
+    {entry : Tup Cont [ts] → Expr Val Cont rs}
+    (Inv : Tup Val ts → Mem 64 → Prop) (μ : Tup Val ts → Nat)
+    (hentry : ∀ J : Cont ts, (∀ xs ml, Inv xs ml → J xs ml) → wp Γ Q X (entry (J, ())) m)
+    (hbody : ∀ (J : Cont ts) xs ml, Inv xs ml →
       (∀ ys ml', μ ys < μ xs → Inv ys ml' → J ys ml') →
-      LeanQbe.T.wp Γ Q X ((bodies (J, ())).get LeanQbe.T.Member.here xs) ml) :
-    LeanQbe.T.wp Γ Q X (LeanQbe.T.Expr.group bodies entry) m :=
+      wp Γ Q X ((bodies (J, ())).get Member.here xs) ml) :
+    wp Γ Q X (Expr.group bodies entry) m :=
   wp_loop_inv Inv (fun xs _ => μ xs) hentry hbody
 
 /-- Read-only variant of `wp_loop_inv` (`Inv : Tup Val ts → Prop`,
 `μ : Tup Val ts → Mem 64 → Nat`, memory unchanged `m`). -/
-theorem wp_loop_inv_same2 {Γ : LeanQbe.T.Env} {rs ts : List LeanQbe.T.Ty}
-    {Q : LeanQbe.T.Post rs} {X : LeanQbe.T.XPost} {m : Mem 64}
-    {bodies : LeanQbe.T.Tup LeanQbe.T.Cont [ts] →
-      LeanQbe.T.Blocks LeanQbe.T.Val LeanQbe.T.Cont rs [ts]}
-    {entry : LeanQbe.T.Tup LeanQbe.T.Cont [ts] →
-      LeanQbe.T.Expr LeanQbe.T.Val LeanQbe.T.Cont rs}
-    (Inv : LeanQbe.T.Tup LeanQbe.T.Val ts → Prop)
-    (μ : LeanQbe.T.Tup LeanQbe.T.Val ts → Mem 64 → Nat)
-    (hentry : ∀ J : LeanQbe.T.Cont ts,
-      (∀ xs, Inv xs → J xs m) → LeanQbe.T.wp Γ Q X (entry (J, ())) m)
-    (hbody : ∀ (J : LeanQbe.T.Cont ts) xs, Inv xs →
+theorem wp_loop_inv_same2 {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
+    {entry : Tup Cont [ts] → Expr Val Cont rs}
+    (Inv : Tup Val ts → Prop) (μ : Tup Val ts → Mem 64 → Nat)
+    (hentry : ∀ J : Cont ts, (∀ xs, Inv xs → J xs m) → wp Γ Q X (entry (J, ())) m)
+    (hbody : ∀ (J : Cont ts) xs, Inv xs →
       (∀ ys, μ ys m < μ xs m → Inv ys → J ys m) →
-      LeanQbe.T.wp Γ Q X ((bodies (J, ())).get LeanQbe.T.Member.here xs) m) :
-    LeanQbe.T.wp Γ Q X (LeanQbe.T.Expr.group bodies entry) m :=
+      wp Γ Q X ((bodies (J, ())).get Member.here xs) m) :
+    wp Γ Q X (Expr.group bodies entry) m :=
   wp_loop_inv (fun xs ml => ml = m ∧ Inv xs) μ
     (fun J hJ => hentry J fun xs hi => hJ xs m ⟨rfl, hi⟩)
     (fun J xs _ ⟨hm, hi⟩ ih =>
@@ -173,52 +135,39 @@ theorem wp_loop_inv_same2 {Γ : LeanQbe.T.Env} {rs ts : List LeanQbe.T.Ty}
 
 /-- Read-only variant of `wp_loop_inv` (`Inv : Tup Val ts → Prop`, `μ : Tup Val ts → Nat`,
 memory unchanged `m`). -/
-theorem wp_loop_inv_same {Γ : LeanQbe.T.Env} {rs ts : List LeanQbe.T.Ty}
-    {Q : LeanQbe.T.Post rs} {X : LeanQbe.T.XPost} {m : Mem 64}
-    {bodies : LeanQbe.T.Tup LeanQbe.T.Cont [ts] →
-      LeanQbe.T.Blocks LeanQbe.T.Val LeanQbe.T.Cont rs [ts]}
-    {entry : LeanQbe.T.Tup LeanQbe.T.Cont [ts] →
-      LeanQbe.T.Expr LeanQbe.T.Val LeanQbe.T.Cont rs}
-    (Inv : LeanQbe.T.Tup LeanQbe.T.Val ts → Prop)
-    (μ : LeanQbe.T.Tup LeanQbe.T.Val ts → Nat)
-    (hentry : ∀ J : LeanQbe.T.Cont ts,
-      (∀ xs, Inv xs → J xs m) → LeanQbe.T.wp Γ Q X (entry (J, ())) m)
-    (hbody : ∀ (J : LeanQbe.T.Cont ts) xs, Inv xs →
+theorem wp_loop_inv_same {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
+    {entry : Tup Cont [ts] → Expr Val Cont rs}
+    (Inv : Tup Val ts → Prop) (μ : Tup Val ts → Nat)
+    (hentry : ∀ J : Cont ts, (∀ xs, Inv xs → J xs m) → wp Γ Q X (entry (J, ())) m)
+    (hbody : ∀ (J : Cont ts) xs, Inv xs →
       (∀ ys, μ ys < μ xs → Inv ys → J ys m) →
-      LeanQbe.T.wp Γ Q X ((bodies (J, ())).get LeanQbe.T.Member.here xs) m) :
-    LeanQbe.T.wp Γ Q X (LeanQbe.T.Expr.group bodies entry) m :=
+      wp Γ Q X ((bodies (J, ())).get Member.here xs) m) :
+    wp Γ Q X (Expr.group bodies entry) m :=
   wp_loop_inv_same2 Inv (fun xs _ => μ xs) hentry hbody
 
 /-- State-indexed loop-with-break rule matching nested break/loop `Expr.group`s without splitting
 spatial invariants from an explicit frame `R`. -/
-theorem wp_while_break_state {Γ : LeanQbe.T.Env} {rs brkTs lpTs : List LeanQbe.T.Ty}
-    {Q : LeanQbe.T.Post rs} {X : LeanQbe.T.XPost} {m : Mem 64}
-    {outerBodies : LeanQbe.T.Tup LeanQbe.T.Cont [brkTs] →
-      LeanQbe.T.Blocks LeanQbe.T.Val LeanQbe.T.Cont rs [brkTs]}
-    {innerBodies : LeanQbe.T.Tup LeanQbe.T.Cont [brkTs] →
-      LeanQbe.T.Tup LeanQbe.T.Cont [lpTs] →
-      LeanQbe.T.Blocks LeanQbe.T.Val LeanQbe.T.Cont rs [lpTs]}
-    {innerEntry : LeanQbe.T.Tup LeanQbe.T.Cont [brkTs] →
-      LeanQbe.T.Tup LeanQbe.T.Cont [lpTs] →
-      LeanQbe.T.Expr LeanQbe.T.Val LeanQbe.T.Cont rs}
-    {β α : Type _} (projBrk : β → LeanQbe.T.Tup LeanQbe.T.Val brkTs)
-    (BrkPost : β → Mem 64 → Prop)
-    (projLp : α → LeanQbe.T.Tup LeanQbe.T.Val lpTs)
-    (μ : α → Nat) (Inv : α → Mem 64 → Prop)
-    (hafter : ∀ (B : LeanQbe.T.Cont brkTs) (bst : β) (m' : Mem 64), BrkPost bst m' →
-      LeanQbe.T.wp Γ Q X ((outerBodies (B, ())).get LeanQbe.T.Member.here (projBrk bst)) m')
-    (hbody : ∀ (B : LeanQbe.T.Cont brkTs) (L : LeanQbe.T.Cont lpTs) (st : α) (m' : Mem 64),
+theorem wp_while_break_state {Γ : Env} {rs brkTs lpTs : List Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64} {outerBodies : Tup Cont [brkTs] → Blocks Val Cont rs [brkTs]}
+    {innerBodies : Tup Cont [brkTs] → Tup Cont [lpTs] → Blocks Val Cont rs [lpTs]}
+    {innerEntry : Tup Cont [brkTs] → Tup Cont [lpTs] → Expr Val Cont rs}
+    {β α : Type _} (projBrk : β → Tup Val brkTs) (BrkPost : β → Mem 64 → Prop)
+    (projLp : α → Tup Val lpTs) (μ : α → Nat) (Inv : α → Mem 64 → Prop)
+    (hafter : ∀ (B : Cont brkTs) (bst : β) (m' : Mem 64), BrkPost bst m' →
+      wp Γ Q X ((outerBodies (B, ())).get Member.here (projBrk bst)) m')
+    (hbody : ∀ (B : Cont brkTs) (L : Cont lpTs) (st : α) (m' : Mem 64),
       (∀ bst m'', BrkPost bst m'' → B (projBrk bst) m'') →
       (∀ st' m'', μ st' < μ st → Inv st' m'' → L (projLp st') m'') →
       Inv st m' →
-      LeanQbe.T.wp Γ Q X ((innerBodies (B, ()) (L, ())).get LeanQbe.T.Member.here (projLp st)) m')
-    (hentry : ∀ (B : LeanQbe.T.Cont brkTs) (L : LeanQbe.T.Cont lpTs),
+      wp Γ Q X ((innerBodies (B, ()) (L, ())).get Member.here (projLp st)) m')
+    (hentry : ∀ (B : Cont brkTs) (L : Cont lpTs),
       (∀ bst m', BrkPost bst m' → B (projBrk bst) m') →
       (∀ st m', Inv st m' → L (projLp st) m') →
-      LeanQbe.T.wp Γ Q X (innerEntry (B, ()) (L, ())) m) :
-    LeanQbe.T.wp Γ Q X (LeanQbe.T.Expr.group (sig := [brkTs]) outerBodies
-      (fun oJs => LeanQbe.T.Expr.group (sig := [lpTs]) (innerBodies oJs) (innerEntry oJs))) m :=
-  LeanQbe.T.wp_loop_break_group
+      wp Γ Q X (innerEntry (B, ()) (L, ())) m) :
+    wp Γ Q X (Expr.group (sig := [brkTs]) outerBodies
+      (fun oJs => Expr.group (sig := [lpTs]) (innerBodies oJs) (innerEntry oJs))) m :=
+  wp_loop_break_group
     (fun xs m' => ∃ bst : β, projBrk bst = xs ∧ BrkPost bst m')
     (fun n xs m' => ∃ st : α, projLp st = xs ∧ μ st = n ∧ Inv st m')
     (fun B _ m' ⟨bst, hEq, hBrk⟩ => hEq ▸ hafter B bst m' hBrk)
@@ -233,10 +182,11 @@ theorem wp_while_break_state {Γ : LeanQbe.T.Env} {rs brkTs lpTs : List LeanQbe.
         (fun st m' hInv => hL (μ st) (projLp st) m' ⟨st, rfl, rfl, hInv⟩))
 
 /-- Transport a continuation predicate along tuple equality `xs = ys`. -/
-theorem cont_of_tup_eq {ts : List LeanQbe.T.Ty} {J : LeanQbe.T.Cont ts}
-    {xs ys : LeanQbe.T.Tup LeanQbe.T.Val ts} {m : Mem 64}
+theorem cont_of_tup_eq {ts : List Ty} {J : Cont ts} {xs ys : Tup Val ts} {m : Mem 64}
     (h : xs = ys) (hJ : J ys m) : J xs m :=
   h ▸ hJ
+
+end
 
 syntax (name := grindFloopInv) "floop_inv"
   ppSpace "(" &"inv" " := " term ")" ppSpace "(" &"μ" " := " term ")" : grind
@@ -363,11 +313,14 @@ private partial def peelWpHead (e : Lean.Expr) (fuel : Nat := 64) : MetaM Lean.E
   let e2 ← withReducible (whnf e1)
   if e2 != e1 then peelWpHead e2 (fuel - 1) else return e1
 
+private def betaProjMatchMethods : Sym.DSimp.Methods := {
+  pre := Sym.DSimp.beta
+  post := Sym.DSimp.beta >> Sym.DSimp.dsimpProj >> Sym.DSimp.dsimpMatch
+}
+
 private def dsimpSmallTerm (e : Lean.Expr) : Sym.SymM Lean.Expr := do
   Sym.dsimp (← Sym.shareCommonWithoutChecks (← Sym.foldProjs e))
-    (methods := { pre := Sym.DSimp.beta
-                  post := Sym.DSimp.beta >> Sym.DSimp.dsimpProj >> Sym.DSimp.dsimpMatch })
-    (config := { maxSteps := 10000 })
+    (methods := betaProjMatchMethods) (config := { maxSteps := 10000 })
 
 private def dsimpGoalWpExpr (m : MVarId) : Sym.SymM MVarId := m.withContext do
   let ty0 ← instantiateMVars (← m.getType)
@@ -394,6 +347,9 @@ private def valBitsStep : Sym.DSimp.DSimproc := fun e => do
       return .step bv (done := true)
   return .rfl
 
+private def localDeclsOf (lctx : LocalContext) : Array LocalDecl :=
+  lctx.foldl (init := #[]) fun acc d => if d.isImplementationDetail then acc else acc.push d
+
 private def dsimpNewDecls (m : MVarId) (parent : LocalContext) : Sym.SymM MVarId :=
   m.withContext do
     let methods : Sym.DSimp.Methods := {
@@ -401,16 +357,19 @@ private def dsimpNewDecls (m : MVarId) (parent : LocalContext) : Sym.SymM MVarId
       post := Sym.DSimp.beta >> Sym.DSimp.zeta >> Sym.DSimp.dsimpProj >>
         Sym.DSimp.dsimpMatch >> valBitsStep
     }
-    let mut cur := m
-    for d in (← cur.getDecl).lctx do
-      if d.isImplementationDetail || parent.contains d.fvarId || d.isLet then continue
-      let ty0 ← instantiateMVars d.type
-      if ty0.isAppOfArity ``LeanQbe.T.wp 6 then continue
-      let shared ← Sym.shareCommonWithoutChecks (← Sym.foldProjs ty0)
-      let ty1 ← Sym.dsimp shared (methods := methods) (config := { maxSteps := 20000 })
-      if ty1 != ty0 then
-        cur ← cur.replaceLocalDeclDefEq d.fvarId ty1
-    return cur
+    let decls := localDeclsOf (← m.getDecl).lctx
+    let rec go : Nat → Nat → MVarId → Sym.SymM MVarId
+      | 0, _, cur => pure cur
+      | k + 1, i, cur => do
+        let some d := decls[i]? | pure cur
+        if parent.contains d.fvarId || d.isLet then return ← go k (i + 1) cur
+        let ty0 ← instantiateMVars d.type
+        if ty0.isAppOfArity ``LeanQbe.T.wp 6 then return ← go k (i + 1) cur
+        let ty1 ← Sym.dsimp (← Sym.shareCommonWithoutChecks (← Sym.foldProjs ty0))
+          (methods := methods) (config := { maxSteps := 20000 })
+        let cur' ← if ty1 != ty0 then cur.replaceLocalDeclDefEq d.fvarId ty1 else pure cur
+        go k (i + 1) cur'
+    go decls.size 0 m
 
 private def exposeGroupGoal (m : MVarId) : MetaM (MVarId × Array Lean.Expr × Lean.Expr) :=
   m.withContext do
@@ -472,23 +431,23 @@ private partial def unwrapParenStx (s : Syntax) : Syntax :=
     unwrapParenStx s[1]
   else s
 
-private def extractFirstBinderTupleNames (termStx : TSyntax `term) : Array Name :=
+private def firstLambdaBinder? (termStx : TSyntax `term) : Option Syntax :=
   let raw := unwrapParenStx termStx.raw
-  if raw.getKind == ``Lean.Parser.Term.fun then
-    let funBody := raw[1]
-    if funBody.getNumArgs ≥ 1 then
-      let binders := funBody[0]
-      if binders.getNumArgs ≥ 1 then
-        let b0 := binders[0]
-        let k0 := b0.getKind
-        if k0 == ``Lean.Parser.Term.ident || k0 == ``Lean.Parser.Term.hole ||
-            k0 == ``Lean.Parser.Term.binderIdent || k0 == ``Lean.Parser.Term.explicitBinder then
-          #[]
-        else
-          collectTuplePatternNames b0
-      else #[]
-    else #[]
-  else #[]
+  if raw.getKind == ``Lean.Parser.Term.fun && raw[1].getNumArgs ≥ 1 &&
+      raw[1][0].getNumArgs ≥ 1 then
+    some raw[1][0][0]
+  else none
+
+private def extractFirstBinderTupleNames (termStx : TSyntax `term) : Array Name :=
+  match firstLambdaBinder? termStx with
+  | some b0 =>
+    let k0 := b0.getKind
+    if k0 == ``Lean.Parser.Term.ident || k0 == ``Lean.Parser.Term.hole ||
+        k0 == ``Lean.Parser.Term.binderIdent || k0 == ``Lean.Parser.Term.explicitBinder then
+      #[]
+    else
+      collectTuplePatternNames b0
+  | none => #[]
 
 private partial def destructTupFVar (m : MVarId) (xsFv : FVarId) (ts : Lean.Expr)
     (names : Array Name) (idx : Nat := 0) : MetaM MVarId := m.withContext do
@@ -505,25 +464,25 @@ private partial def destructTupFVar (m : MVarId) (xsFv : FVarId) (ts : Lean.Expr
     return sg.mvarId
   return m
 
+private def memEqSymm? (mlId : FVarId) (e : Lean.Expr) : Option Bool :=
+  match e.eq? with
+  | some (_, l, r) =>
+    let l := l.consumeMData; let r := r.consumeMData
+    if l == .fvar mlId && !r.containsFVar mlId then some false
+    else if r == .fvar mlId && !l.containsFVar mlId then some true
+    else none
+  | none => none
+
 private def trySubstMemEqFVar (m : MVarId) (parent : LocalContext) (mlId eqId : FVarId) :
     MetaM (Option MVarId) := m.withContext do
   if parent.contains mlId then return none
   let some eqDecl := (← getLCtx).find? eqId | return none
-  let ty ← instantiateMVars eqDecl.type
-  let some (_, lhs, rhs) := ty.eq? | return none
-  let lhs := lhs.consumeMData
-  let rhs := rhs.consumeMData
-  let symm? :=
-    if lhs == .fvar mlId && !rhs.containsFVar mlId then some false
-    else if rhs == .fvar mlId && !lhs.containsFVar mlId then some true
-    else none
-  let some symm := symm? | return none
+  let some symm := memEqSymm? mlId (← instantiateMVars eqDecl.type) | return none
   let saved ← saveState
   try
     let (_, m') ← substCore m eqId (symm := symm)
     let d' ← m'.getDecl
-    let ok := parent.foldl (fun acc x => acc && d'.lctx.contains x.fvarId) true
-    if ok then return some m'
+    if (localDeclsOf parent).all (fun x => d'.lctx.contains x.fvarId) then return some m'
     restoreState saved
     return none
   catch _ =>
@@ -538,31 +497,16 @@ private def autoSubstNewMem (m : MVarId) (parent : LocalContext) (mlId hInvId : 
   let some decl := (← getLCtx).find? hInvId | return m
   let ty ← whnfR (← instantiateMVars decl.type)
   if ty.eq?.isSome then
-    if let some m' ← trySubstMemEqFVar m parent mlId hInvId then
-      return m'
-    return m
+    return (← trySubstMemEqFVar m parent mlId hInvId).getD m
   if ty.isAppOfArity ``And 2 then
-    let cL ← whnfR (ty.getArg! 0)
-    let cR ← whnfR (ty.getArg! 1)
-    let matchesMl (c : Lean.Expr) : Bool :=
-      match c.eq? with
-      | some (_, l, r) =>
-        let l := l.consumeMData; let r := r.consumeMData
-        (l == .fvar mlId && !r.containsFVar mlId) || (r == .fvar mlId && !l.containsFVar mlId)
-      | none => false
-    if matchesMl cL then
+    let idx? ← if (memEqSymm? mlId (← whnfR (ty.getArg! 0))).isSome then pure (some 0)
+      else if (memEqSymm? mlId (← whnfR (ty.getArg! 1))).isSome then pure (some 1)
+      else pure none
+    if let some idx := idx? then
       let saved ← Meta.saveState
       let #[sg] ← m.cases hInvId | do saved.restore; return m
-      if sg.fields.size ≥ 1 then
-        if let .fvar eqId := sg.fields[0]! then
-          if let some m' ← trySubstMemEqFVar sg.mvarId parent mlId eqId then
-            return m'
-      saved.restore
-    else if matchesMl cR then
-      let saved ← Meta.saveState
-      let #[sg] ← m.cases hInvId | do saved.restore; return m
-      if sg.fields.size ≥ 2 then
-        if let .fvar eqId := sg.fields[1]! then
+      if h : idx < sg.fields.size then
+        if let .fvar eqId := sg.fields[idx] then
           if let some m' ← trySubstMemEqFVar sg.mvarId parent mlId eqId then
             return m'
       saved.restore
@@ -579,12 +523,8 @@ private partial def splitSepAtomsList (e : Lean.Expr) (acc : Array Lean.Expr := 
 private def mkSepTree (atoms : Array Lean.Expr) : Lean.Expr :=
   if atoms.isEmpty then mkConst ``Std.ExtHashMap.emp
   else
-    let rec go (i : Nat) : Lean.Expr :=
-      if _ : i + 1 < atoms.size then
-        mkApp2 (mkConst ``Std.ExtHashMap.sep) atoms[i]! (go (i + 1))
-      else atoms[i]!
-    termination_by atoms.size - i
-    go 0
+    let last := atoms[atoms.size - 1]!
+    (atoms.extract 0 (atoms.size - 1)).foldr (mkApp2 (mkConst ``Std.ExtHashMap.sep)) last
 
 private def unfoldMemPredOnce (e0 : Lean.Expr) : MetaM Lean.Expr := do
   let e := e0.consumeMData.headBeta
@@ -625,64 +565,103 @@ private def sepAtomMatches (stFVar : Lean.Expr) (ma a : Lean.Expr) : MetaM Bool 
     return true
   return !ma.containsFVar stFVar.fvarId!
 
+private def mkArrow (dom cod : Lean.Expr) : Lean.Expr :=
+  .forallE `_ dom cod .default
+
+private def propTy : Lean.Expr := .sort .zero
+
+private def memPredTy : Lean.Expr := mkArrow mkMem64Ty propTy
+
+private def mkFun1Stx (x : Ident) (body : TSyntax `term) : TermElabM (TSyntax `term) :=
+  `(term| fun $x => $body)
+
+private def singletonValTy? (tsW : Lean.Expr) : MetaM (Option Lean.Expr) := do
+  if tsW.isAppOfArity ``List.cons 3 && (← whnfR (tsW.getArg! 2)).isAppOfArity ``List.nil 1 then
+    return some (mkApp (mkConst ``LeanQbe.T.Val) (tsW.getArg! 1))
+  return none
+
+@[noinline] private def foldArrMeta {α β : Type} (a : Array α) (init : β)
+    (f : β → α → MetaM β) : MetaM β :=
+  let rec go : Nat → Nat → β → MetaM β
+    | 0, _, acc => pure acc
+    | k + 1, i, acc => do
+      if h : i < a.size then go k (i + 1) (← f acc a[i]) else pure acc
+  go a.size 0 init
+
+private def eachArrMeta {α : Type} (a : Array α) (f : α → MetaM Unit) : MetaM Unit :=
+  foldArrMeta a () fun () x => f x
+
+@[noinline] private def findIdxMeta (n : Nat) (f : Nat → MetaM Bool) : MetaM (Option Nat) :=
+  let rec go : Nat → Nat → MetaM (Option Nat)
+    | 0, _ => pure none
+    | k + 1, i => do if ← f i then pure (some i) else go k (i + 1)
+  go n 0
+
+private def isSameMemDefEq (a b : Lean.Expr) (useNewDepth : Bool := false) : MetaM Bool := do
+  if a == b then return true
+  if useNewDepth then return ← withNewMCtxDepth (isDefEq a b)
+  let s ← saveState
+  let ok ← withDefault (isDefEq a b)
+  restoreState s
+  return ok
+
+private def collectMemSpatialHyps (mTarget : Lean.Expr) (skipAux useNewDepth : Bool) :
+    MetaM (Array (Array Lean.Expr)) := do
+  foldArrMeta (localDeclsOf (← getLCtx)) #[] fun acc d => do
+    if skipAux && d.isAuxDecl then return acc
+    let some (pred, hm) ← FC.spatialView? (← instantiateMVars d.type) | return acc
+    unless ← isSameMemDefEq hm mTarget useNewDepth do return acc
+    return acc.push (splitSepAtomsList (← unfoldMemPredOnce pred))
+
+private def inferLoopFrameFallback (root : MVarId) (mExpr memPred : Lean.Expr) :
+    MetaM (Option Lean.Expr) := root.withContext do
+  let (mAtoms, stFv) ← lambdaTelescope memPred fun xs b =>
+    return (splitSepAtomsList (← unfoldMemPredOnce b), xs.back?.getD (mkConst ``Unit.unit))
+  let hyps ← collectMemSpatialHyps mExpr false true
+  foldArrMeta hyps none fun acc atoms => do
+    if acc.isSome then return acc
+    let (used, matched) ← foldArrMeta mAtoms (Array.replicate atoms.size false, 0)
+      fun (used, matched) ma => do
+        match ← findIdxMeta atoms.size fun i => do
+            if used[i]! then return false
+            sepAtomMatches stFv ma atoms[i]! with
+        | some i => return (used.set! i true, matched + 1)
+        | none => return (used, matched)
+    if matched > 0 then
+      let mut rem : Array Lean.Expr := #[]
+      for h : i in [:atoms.size] do
+        unless used[i]! do rem := rem.push atoms[i]
+      return some (mkSepTree rem)
+    return none
+
+@[noinline] private def failMsg {α : Type} (msg : MessageData) : MetaM α := throwError msg
+
 private def inferLoopFrame (g : Meta.Grind.Goal) (root : MVarId) (mExpr : Lean.Expr)
-    (projStx memStx : TSyntax `term) : GrindTacticM Lean.Expr := do
+    (projStx memStx : TSyntax `term) : GrindTacticM Lean.Expr := root.withContext do
   let saved ← saveState
-  let (memPred, memPredWithSt) ← root.withContext do
-    let proj ← instantiateMVars (← Term.elabTerm projStx none)
-    let .forallE _ αTy _ _ ← whnf (← inferType proj) | throwError "fwhile: bad `proj`"
-    let memTy := Lean.Expr.forallE `m mkMem64Ty (.sort .zero) .default
-    let m ← Term.elabTerm memStx (some (Lean.Expr.forallE `st αTy memTy .default))
-    Term.synthesizeSyntheticMVarsNoPostponing
-    let m ← instantiateMVars m
-    pure (m, αTy)
+  let proj ← instantiateMVars (← Term.elabTerm projStx none)
+  let .forallE _ αTy _ _ ← whnf (← inferType proj) | failMsg "fwhile: bad `proj`"
+  let m ← Term.elabTerm memStx (some (mkArrow αTy memPredTy))
+  Term.synthesizeSyntheticMVarsNoPostponing
+  let memPred ← instantiateMVars m
   try
-    let rPredTy := Lean.Expr.forallE `m mkMem64Ty (.sort .zero) .default
-    let rMv ← root.withContext (mkFreshExprMVar (some rPredTy))
-    let stMv ← root.withContext (mkFreshExprMVar (some memPredWithSt))
+    let rMv ← mkFreshExprMVar (some memPredTy)
+    let stMv ← mkFreshExprMVar (some αTy)
     let goalTy := mkApp (mkApp2 (mkConst ``Std.ExtHashMap.sep)
       (mkApp memPred stMv).headBeta rMv) mExpr
-    let probeMv ← root.withContext (mkFreshExprSyntheticOpaqueMVar goalTy)
-    let res ← FC.runFrame [probeMv.mvarId!] g {}
-    if res.isEmpty then
-      let rVal ← root.withContext (instantiateMVars rMv)
+    let probeMv ← mkFreshExprSyntheticOpaqueMVar goalTy
+    if (← FC.runFrame [probeMv.mvarId!] g {}).isEmpty then
+      let rVal ← instantiateMVars rMv
       if !rVal.hasExprMVar then restoreState saved; return rVal
     restoreState saved
   catch _ => restoreState saved
-  root.withContext do
-    let memAtoms ← lambdaTelescope memPred fun xs b => do
-      let bUnf ← unfoldMemPredOnce b
-      let stFv := xs.back?.getD (mkConst ``Unit.unit)
-      pure (splitSepAtomsList bUnf, stFv)
-    let (mAtoms, stFv) := memAtoms
-    for d in (← getLCtx) do
-      if d.isImplementationDetail then continue
-      let some (pred, hm) ← FC.spatialView? (← instantiateMVars d.type) | continue
-      unless hm == mExpr || (← withNewMCtxDepth (isDefEq hm mExpr)) do continue
-      let predUnf ← unfoldMemPredOnce pred
-      let atoms := splitSepAtomsList predUnf
-      let mut used : Array Bool := Array.replicate atoms.size false
-      let mut matched := 0
-      for ma in mAtoms do
-        for i in [:atoms.size] do
-          if used[i]! then continue
-          if ← sepAtomMatches stFv ma atoms[i]! then
-            used := used.set! i true
-            matched := matched + 1
-            break
-      if matched > 0 then
-        let mut rem : Array Lean.Expr := #[]
-        for i in [:atoms.size] do
-          unless used[i]! do rem := rem.push atoms[i]!
-        return mkSepTree rem
-    throwError "fwhile: could not infer frame `R` from context; pass `(R := ...)`"
+  let some rExpr ← inferLoopFrameFallback root mExpr memPred
+    | failMsg "fwhile: could not infer frame `R` from context; pass `(R := ...)`"
+  return rExpr
 
 private def introAndPeel (m : MVarId) (n : Nat) : Sym.SymM MVarId := do
   let (_, m') ← m.introN n
   dsimpGoalWpExpr m'
-
-private def introEntry (m : MVarId) (n : Nat) : Sym.SymM MVarId :=
-  introAndPeel m n
 
 private def resolveRStx (g : Meta.Grind.Goal) (mGrp : MVarId) (mExpr : Lean.Expr)
     (projStx memStx : TSyntax `term) (rStx? : Option (TSyntax `term)) :
@@ -707,23 +686,15 @@ private partial def firstIdentInSyntax? (stx : Syntax) : Option Name :=
   | _ => none
 
 private def extractFirstLambdaBinderIdent? (termStx : TSyntax `term) : Option Name :=
-  let raw := unwrapParenStx termStx.raw
-  if raw.getKind == ``Lean.Parser.Term.fun then
-    let funBody := raw[1]
-    if funBody.getNumArgs ≥ 1 then
-      let binders := funBody[0]
-      if binders.getNumArgs ≥ 1 then
-        let b0 := binders[0]
-        let k0 := b0.getKind
-        if k0 == ``Lean.Parser.Term.tuple || k0 == ``Lean.Parser.Term.anonymousCtor then
-          none
-        else
-          firstIdentInSyntax? b0
-      else none
-    else none
-  else none
+  match firstLambdaBinder? termStx with
+  | some b0 =>
+    let k0 := b0.getKind
+    if k0 == ``Lean.Parser.Term.tuple || k0 == ``Lean.Parser.Term.anonymousCtor then none
+    else firstIdentInSyntax? b0
+  | none => none
 
-private def elabTermTry? (stx : TSyntax `term) (expectedTy? : Option Lean.Expr) :
+private def elabTermTry? (stx : TSyntax `term) (expectedTy? : Option Lean.Expr)
+    (noPostpone : Bool := true) (promoteMVars : Bool := false) :
     TermElabM (Option Lean.Expr) := do
   let s ← saveState
   let initMsgs ← Core.getMessageLog
@@ -731,16 +702,43 @@ private def elabTermTry? (stx : TSyntax `term) (expectedTy? : Option Lean.Expr) 
   try
     let e ← Term.withoutErrToSorry do
       let e0 ← Term.elabTermEnsuringType stx expectedTy?
-      Term.synthesizeSyntheticMVarsNoPostponing
+      if noPostpone then Term.synthesizeSyntheticMVarsNoPostponing
+      else Term.synthesizeSyntheticMVars (postpone := .partial)
       instantiateMVars e0
     let hasErr := (← Core.getMessageLog).hasErrors
     Core.setMessageLog initMsgs
     if e.hasSyntheticSorry || hasErr then
       restoreState s
       return none
+    if promoteMVars then
+      let ok ← foldArrMeta (← getMVarsNoDelayed e) true fun ok mv => do
+        if !ok || (← mv.isAssigned) then return ok
+        match (← mv.getDecl).kind with
+        | .syntheticOpaque => return false
+        | .synthetic => mv.setKind .natural; return true
+        | .natural => return true
+      if !ok then restoreState s; return none
     return some e
   catch _ =>
     Core.setMessageLog initMsgs
+    restoreState s
+    return none
+
+private def hasTermType (stx : TSyntax `term) (ty : Lean.Expr) : TermElabM Bool :=
+  return (← elabTermTry? stx (some ty)).isSome
+
+private def inferFunDom? (tStx : TSyntax `term) (synth : Bool := false) :
+    TermElabM (Option Lean.Expr) := do
+  let s ← saveState
+  try
+    let p ← Term.withoutErrToSorry do
+      let e0 ← Term.elabTerm tStx none
+      if synth then Term.synthesizeSyntheticMVarsNoPostponing
+      instantiateMVars e0
+    let .forallE _ dom _ _ ← whnf (← inferType p) | do restoreState s; return none
+    if synth && dom.hasExprMVar then restoreState s; return none
+    return some dom
+  catch _ =>
     restoreState s
     return none
 
@@ -753,17 +751,19 @@ private def resolveStateProjStx (αTy ts : Lean.Expr) (projStx? : Option (TSynta
   match projStx? with
   | none =>
     if tsW.isAppOfArity ``List.nil 1 then
-      return (← `(term| fun _ => ()), false)
+      return (← mkFun1Stx (mkIdent `_) (mkCIdent ``Unit.unit), false)
     if ← withNewMCtxDepth (isDefEq αTy tupTy) then
-      return (← `(term| fun xs => xs), true)
-    throwError "expected `(proj := ...)` for non-tuple state type `{αTy}`"
+      let xs := mkIdent `xs
+      return (← mkFun1Stx xs xs, true)
+    failMsg m!"expected `(proj := ...)` for non-tuple state type `{αTy}`"
   | some pStx =>
-    if (← elabTermTry? pStx (some (Lean.Expr.forallE `st αTy tupTy .default))).isSome then
-      return (pStx, false)
-    if tsW.isAppOfArity ``List.cons 3 && (← whnfR (tsW.getArg! 2)).isAppOfArity ``List.nil 1 then
-      let valT := mkApp (mkConst ``LeanQbe.T.Val) (tsW.getArg! 1)
-      if (← elabTermTry? pStx (some (Lean.Expr.forallE `st αTy valT .default))).isSome then
-        return (← `(term| fun st => ($pStx st, ())), false)
+    if ← hasTermType pStx (mkArrow αTy tupTy) then return (pStx, false)
+    if let some valT ← singletonValTy? tsW then
+      if ← hasTermType pStx (mkArrow αTy valT) then
+        let st := mkIdent `st
+        let body := Syntax.mkApp (mkCIdent ``Prod.mk)
+          #[Syntax.mkApp pStx #[st], mkCIdent ``Unit.unit]
+        return (← mkFun1Stx st body, false)
     return (pStx, false)
 
 private partial def etaExpandStructOrProdMVar (mv : MVarId) (fuel : Nat := 3) : MetaM Unit := do
@@ -779,21 +779,17 @@ private partial def etaExpandStructOrProdMVar (mv : MVarId) (fuel : Nat := 3) : 
   let ctor := getStructureCtor env sName
   let ctorVal ← getConstInfoCtor ctor.name
   if ctorVal.numFields == 0 || ctorVal.numFields > 16 then return
-  let params := ty.getAppArgs.take ctorVal.numParams
-  let ctorFn := mkAppN (mkConst ctor.name lvls) params
-  let mut curTy ← inferType ctorFn
-  let mut fArgs : Array Lean.Expr := #[]
-  let mut subMVs : Array MVarId := #[]
-  for _ in [:ctorVal.numFields] do
-    curTy ← whnf curTy
-    let .forallE n d b _ := curTy | return
-    let fv ← mkFreshExprMVar d .natural n
-    fArgs := fArgs.push fv
-    subMVs := subMVs.push fv.mvarId!
-    curTy := b.instantiate1 fv
+  let ctorFn := mkAppN (mkConst ctor.name lvls) (ty.getAppArgs.take ctorVal.numParams)
+  let rec collectFields : Nat → Lean.Expr → Array Lean.Expr → Array MVarId →
+      MetaM (Option (Array Lean.Expr × Array MVarId))
+    | 0, _, fArgs, subMVs => pure (some (fArgs, subMVs))
+    | k + 1, curTy, fArgs, subMVs => do
+      let .forallE n d b _ ← whnf curTy | return none
+      let fv ← mkFreshExprMVar d .natural n
+      collectFields k (b.instantiate1 fv) (fArgs.push fv) (subMVs.push fv.mvarId!)
+  let some (fArgs, subMVs) ← collectFields ctorVal.numFields (← inferType ctorFn) #[] #[] | return
   if ← isDefEq (mkMVar mv) (mkAppN ctorFn fArgs) then
-    for sm in subMVs do
-      etaExpandStructOrProdMVar sm (fuel - 1)
+    eachArrMeta subMVs fun sm => etaExpandStructOrProdMVar sm (fuel - 1)
 
 private partial def collectAndConjuncts (e : Lean.Expr) (acc : Array Lean.Expr := #[]) :
     Array Lean.Expr :=
@@ -803,18 +799,14 @@ private partial def collectAndConjuncts (e : Lean.Expr) (acc : Array Lean.Expr :
   else acc.push e
 
 private def matchSpatialAtomArgs (ta sa : Lean.Expr) : MetaM Bool := do
-  let ta := ta.consumeMData
-  let sa := sa.consumeMData
+  let ta := ta.consumeMData; let sa := sa.consumeMData
   let some tHead := ta.getAppFn.constName? | return false
   let some sHead := sa.getAppFn.constName? | return false
   if tHead != sHead then return false
-  let tArgs := ta.getAppArgs
-  let sArgs := sa.getAppArgs
+  let tArgs := ta.getAppArgs; let sArgs := sa.getAppArgs
   if tArgs.size != sArgs.size then return false
-  for k in [:tArgs.size] do
-    unless ← withDefault (isDefEq tArgs[k]! sArgs[k]!) do
-      return false
-  return true
+  return (← findIdxMeta tArgs.size fun k => do
+    return !(← withDefault (isDefEq tArgs[k]! sArgs[k]!))).isNone
 
 private def probeSpatialAtomArgs (ta sa : Lean.Expr) : MetaM Bool := do
   let s ← saveState
@@ -824,125 +816,67 @@ private def probeSpatialAtomArgs (ta sa : Lean.Expr) : MetaM Bool := do
 
 private def unifySpatialAtomsOnMem (mTarget : Lean.Expr) (propMVars : Array MVarId) :
     MetaM Unit := do
-  let mut srcAtoms : Array Lean.Expr := #[]
-  for d in (← getLCtx) do
-    if d.isImplementationDetail || d.isAuxDecl then continue
-    let dTy ← instantiateMVars d.type
-    let some (pred, hm) ← FC.spatialView? dTy | continue
-    unless hm == mTarget || (← do
-        let s ← saveState; let ok ← withDefault (isDefEq hm mTarget); restoreState s; pure ok) do
-      continue
-    let predU ← unfoldMemPredOnce pred
-    srcAtoms := srcAtoms ++ splitSepAtomsList predU
+  let srcAtoms := (← collectMemSpatialHyps mTarget true false).foldl (· ++ ·) #[]
   if srcAtoms.isEmpty then return
-  for pmv in propMVars do
-    if ← pmv.isAssigned then continue
+  eachArrMeta propMVars fun pmv => do
+    if ← pmv.isAssigned then return
     let pTy := (← instantiateMVars (← pmv.getType)).headBeta
-    for c0 in collectAndConjuncts pTy do
-      let c ← instantiateMVars c0
-      let some (tPred, tm) ← FC.spatialView? c | continue
-      unless tm == mTarget || (← do
-          let s ← saveState; let ok ← withDefault (isDefEq tm mTarget); restoreState s; pure ok) do
-        continue
-      let tPredU ← unfoldMemPredOnce tPred
-      for ta0 in splitSepAtomsList tPredU do
+    eachArrMeta (collectAndConjuncts pTy) fun c0 => do
+      let some (tPred, tm) ← FC.spatialView? (← instantiateMVars c0) | return
+      unless ← isSameMemDefEq tm mTarget do return
+      eachArrMeta (splitSepAtomsList (← unfoldMemPredOnce tPred)) fun ta0 => do
         let ta ← instantiateMVars ta0
-        unless ta.hasExprMVar do continue
-        let mut hit? : Option Lean.Expr := none
-        let mut ambig := false
-        for sa in srcAtoms do
+        unless ta.hasExprMVar do return
+        let (hit?, ambig) ← foldArrMeta srcAtoms (none, false) fun (hit?, ambig) sa => do
+          if ambig then return (hit?, true)
           if ← probeSpatialAtomArgs ta sa then
-            if hit?.isSome then ambig := true; break
-            hit? := some sa
+            return if hit?.isSome then (hit?, true) else (some sa, false)
+          return (hit?, false)
         if !ambig then
           if let some sa := hit? then
             let s ← saveState
-            unless ← matchSpatialAtomArgs ta sa do
-              restoreState s
+            unless ← matchSpatialAtomArgs ta sa do restoreState s
 
-private def fjumpCoreWithOpts (root : MVarId) (stStx? : Option (TSyntax `term)) :
-    Sym.SymM (Option (List MVarId)) := root.withContext do
+private def fjumpPrepMeta (root : MVarId) (stStx? : Option (TSyntax `term)) :
+    MetaM (Option (MVarId × Option Lean.Expr × Option LocalDecl)) := root.withContext do
   let mut cur := root
   if let some (wpArgs, e) ← FC.C0Stepper.wpHead? cur then
     if e.isAppOfArity ``LeanQbe.T.Expr.jump 6 then
       let lblE := FC.Head.reduceSmall (e.getArg! 4)
-      let vsRaw := mkApp2 (mkConst ``LeanQbe.T.vals) (e.getArg! 3) (e.getArg! 5)
-      let vsE := FC.Head.reduceSmall vsRaw
+      let vsE := FC.Head.reduceSmall (mkApp2 (mkConst ``LeanQbe.T.vals) (e.getArg! 3) (e.getArg! 5))
       cur ← cur.replaceTargetDefEq (mkApp2 lblE vsE wpArgs[5]!)
   let curTy0 ← instantiateMVars (← cur.getType)
   let candDecl? : Option LocalDecl ← do
     let .fvar jId := curTy0.getAppFn | pure none
-    let mut cands : Array LocalDecl := #[]
-    for d in (← getLCtx) do
-      if d.isImplementationDetail then continue
+    let cands ← foldArrMeta (localDeclsOf (← getLCtx)) #[] fun acc d => do
       if (← forallTelescopeReducing d.type fun _ c => pure c).getAppFn == .fvar jId then
-        cands := cands.push d
-    match cands with
-    | #[d] => pure (some d)
-    | _ => pure none
-  let pfInfo? ← match stStx? with
-    | none => pure (some (none : Option Lean.Expr))
-    | some stTerm =>
-      let some d := candDecl? | return none
-      let .forallE _ αTy _ _ ← whnf d.type | return none
-      let stVal? ← Term.TermElabM.run' do
-        let tryElab (noPostpone : Bool) : TermElabM (Option Lean.Expr) := do
-          let s ← saveState
-          let initMsgs ← Core.getMessageLog
-          Core.resetMessageLog
-          try
-            let e ← Term.withoutErrToSorry do
-              let e0 ← Term.elabTermEnsuringType stTerm (some αTy)
-              if noPostpone then Term.synthesizeSyntheticMVarsNoPostponing
-              else Term.synthesizeSyntheticMVars (postpone := .partial)
-              instantiateMVars e0
-            let hasErr := (← Core.getMessageLog).hasErrors
-            Core.setMessageLog initMsgs
-            if e.hasSyntheticSorry || hasErr then
-              restoreState s; return none
-            for mv in (← getMVarsNoDelayed e) do
-              unless ← mv.isAssigned do
-                match (← mv.getDecl).kind with
-                | .syntheticOpaque => restoreState s; return none
-                | .synthetic => mv.setKind .natural
-                | .natural => pure ()
-            return some e
-          catch _ =>
-            Core.setMessageLog initMsgs
-            restoreState s
-            return none
-        match ← tryElab true with
-        | some e => return some e
-        | none => tryElab false
-      let some stVal := stVal? | return none
-      pure (some (some (mkApp d.toExpr stVal)))
-  let some pf? := pfInfo? | return none
-  if let some gs ← FC.C0Stepper.applyJoinHypWith? cur pf? true then
-    return some gs
-  -- Atom-aware ghost unification + non-defeq tuple equality fallback
-  let dsimpNoZeta : Sym.DSimp.Methods := {
-    pre := Sym.DSimp.beta
-    post := Sym.DSimp.beta >> Sym.DSimp.dsimpProj >> Sym.DSimp.dsimpMatch
-  }
-  let cleanGoals (gs : List MVarId) : Sym.SymM (List MVarId) :=
-    gs.mapM fun g => g.withContext do
-      let t ← instantiateMVars (← g.getType)
-      let t' ← Sym.dsimp (← Sym.shareCommonWithoutChecks t) (methods := dsimpNoZeta)
-      if t' != t then g.replaceTargetDefEq t' else pure g
-  let some basePf := pf?.orElse (fun _ => candDecl?.map (·.toExpr)) | return none
+        return acc.push d
+      return acc
+    match cands with | #[d] => pure (some d) | _ => pure none
+  match stStx? with
+  | none => return some (cur, none, candDecl?)
+  | some stTerm =>
+    let some d := candDecl? | return none
+    let .forallE _ αTy _ _ ← whnf d.type | return none
+    let stVal? ← Term.TermElabM.run' do
+      match ← elabTermTry? stTerm (some αTy) true true with
+      | some e => return some e
+      | none => elabTermTry? stTerm (some αTy) false true
+    let some stVal := stVal? | return none
+    return some (cur, some (mkApp d.toExpr stVal), candDecl?)
+
+private def fjumpFallbackMeta (cur : MVarId) (basePf : Lean.Expr) :
+    MetaM (Option (List MVarId)) := cur.withContext do
   let saved ← Meta.saveState
   try
     let curTy ← instantiateMVars (← cur.getType)
     if curTy.getAppNumArgs == 2 then
-      let pfTy ← instantiateMVars (← inferType basePf)
-      let (mvars, _, concl) ← forallMetaTelescopeReducing pfTy
-      let mut allMVs : Array MVarId := mvars.map (·.mvarId!)
-      for mv in (← getMVarsNoDelayed basePf) do
-        unless allMVs.contains mv do allMVs := allMVs.push mv
-      for mv in allMVs do
+      let (mvars, _, concl) ← forallMetaTelescopeReducing (← instantiateMVars (← inferType basePf))
+      let allMVs ← foldArrMeta (← getMVarsNoDelayed basePf) (mvars.map (·.mvarId!)) fun acc mv =>
+        pure (if acc.contains mv then acc else acc.push mv)
+      eachArrMeta allMVs fun mv => do
         unless ← mv.isAssigned do
-          let mTy ← instantiateMVars (← mv.getType)
-          unless ← isProp mTy do
+          unless ← isProp (← instantiateMVars (← mv.getType)) do
             etaExpandStructOrProdMVar mv
       if concl.getAppNumArgs == 2 && concl.getAppFn == curTy.getAppFn then
         let mArg := curTy.getArg! 1
@@ -952,35 +886,32 @@ private def fjumpCoreWithOpts (root : MVarId) (stStx? : Option (TSyntax `term)) 
             let sA ← Meta.saveState
             if ← withDefault (isDefEq (concl.getArg! 0) lhs) then pure true
             else sA.restore; pure false
-          let mut propMVs : Array MVarId := #[]
-          for mv in allMVs do
-            unless ← mv.isAssigned do
-              if ← isProp (← instantiateMVars (← mv.getType)) then
-                propMVs := propMVs.push mv
+          let propMVs ← foldArrMeta allMVs #[] fun acc mv => do
+            if !(← mv.isAssigned) && (← isProp (← instantiateMVars (← mv.getType))) then
+              return acc.push mv
+            return acc
           unifySpatialAtomsOnMem mArg propMVs
           let rhs ← instantiateMVars (concl.getArg! 0)
+          let finishResolved (init : Array MVarId) : MetaM (Option (List MVarId)) := do
+            let out ← foldArrMeta mvars init fun acc mv => do
+              return if ← mv.mvarId!.isAssigned then acc else acc.push mv.mvarId!
+            let ok ← foldArrMeta out true fun ok g => do
+              if !ok then return false
+              g.withContext do
+                let gTy ← instantiateMVars (← g.getType)
+                if !(← isProp gTy) then return false
+                foldArrMeta (← getMVarsNoDelayed gTy) true fun ok2 rmv => do
+                  if !ok2 then return false
+                  return (← rmv.isAssigned) || (← isProp (← rmv.getType))
+            return if ok then some out.toList else none
           if defEqArgs then
             cur.assign (mkAppN basePf mvars)
-            let mut out : List MVarId := []
-            for mv in mvars do
-              unless ← mv.mvarId!.isAssigned do
-                out := out ++ [mv.mvarId!]
-            let allResolved ← out.allM fun g => g.withContext do
-              let gTy ← instantiateMVars (← g.getType)
-              if !(← isProp gTy) then return false
-              let rem ← getMVarsNoDelayed gTy
-              rem.allM fun rmv => return (← rmv.isAssigned) || (← isProp (← rmv.getType))
-            if allResolved then
-              return some (← cleanGoals out)
+            if let some gs ← finishResolved #[] then return some gs
           else if !rhs.hasExprMVar then
-            let eqTy ← mkEq lhs rhs
-            let eqMv ← mkFreshExprSyntheticOpaqueMVar eqTy
-            let jFn := curTy.getAppFn
+            let eqMv ← mkFreshExprSyntheticOpaqueMVar (← mkEq lhs rhs)
             let motive ← withLocalDeclD `x (← inferType lhs) fun x =>
-              mkLambdaFVars #[x] (mkApp2 jFn x mArg)
-            let propEq ← mkCongrArg motive (← mkEqSymm eqMv)
-            let contPf ← mkEqMP propEq (mkAppN basePf mvars)
-            cur.assign contPf
+              mkLambdaFVars #[x] (mkApp2 curTy.getAppFn x mArg)
+            cur.assign (← mkEqMP (← mkCongrArg motive (← mkEqSymm eqMv)) (mkAppN basePf mvars))
             let mut eqClosed := false
             let sEq ← Meta.saveState
             try
@@ -995,27 +926,23 @@ private def fjumpCoreWithOpts (root : MVarId) (stStx? : Option (TSyntax `term)) 
                   | grind))
               if gsEq.isEmpty then eqClosed := true else sEq.restore
             catch _ => sEq.restore
-            let mut out : List MVarId := if eqClosed then [] else [eqMv.mvarId!]
-            for mv in mvars do
-              unless ← mv.mvarId!.isAssigned do
-                out := out ++ [mv.mvarId!]
-            let allResolved ← out.allM fun g => g.withContext do
-              let gTy ← instantiateMVars (← g.getType)
-              if !(← isProp gTy) then return false
-              let rem ← getMVarsNoDelayed gTy
-              rem.allM fun rmv => return (← rmv.isAssigned) || (← isProp (← rmv.getType))
-            if allResolved then
-              return some (← cleanGoals out)
+            if let some gs ← finishResolved (if eqClosed then #[] else #[eqMv.mvarId!]) then
+              return some gs
     saved.restore
-  catch _ =>
-    saved.restore
+  catch _ => saved.restore
   return none
 
-private def fjumpCore (root : MVarId) (stStx? : Option (TSyntax `term)) :
-    GrindTacticM (List MVarId) := do
-  let some gs ← Elab.Tactic.Grind.liftGrindM (fjumpCoreWithOpts root stStx?)
-    | throwError "fjump: unresolved state parameter or missing join hypothesis; pass `(st := ...)`"
-  return gs
+private def fjumpCoreWithOpts (root : MVarId) (stStx? : Option (TSyntax `term)) :
+    Sym.SymM (Option (List MVarId)) := do
+  let some (cur, pf?, candDecl?) ← fjumpPrepMeta root stStx? | return none
+  if let some gs ← FC.C0Stepper.applyJoinHypWith? cur pf? true then
+    return some gs
+  let some basePf := pf?.orElse (fun _ => candDecl?.map (·.toExpr)) | return none
+  let some out ← fjumpFallbackMeta cur basePf | return none
+  some <$> out.mapM fun g => g.withContext do
+    let t ← instantiateMVars (← g.getType)
+    let t' ← Sym.dsimp (← Sym.shareCommonWithoutChecks t) (methods := betaProjMatchMethods)
+    if t' != t then g.replaceTargetDefEq t' else pure g
 
 /-- If `m` is a leaf `wp Γ Q X (Expr.jump J args) ml` goal and `fjump` resolves all ghost state
 uniquely, step `m` to its resulting pure VCs (possibly `[]`); otherwise keep `[m]`. -/
@@ -1023,729 +950,470 @@ private def tryAutoFjumpLeaf (m : MVarId) : Sym.SymM (List MVarId) := m.withCont
   let some (_, e) ← FC.C0Stepper.wpHead? m | return [m]
   unless e.isAppOfArity ``LeanQbe.T.Expr.jump 6 do return [m]
   let saved ← Meta.saveState
-  if let some gs ← fjumpCoreWithOpts m none then
-    return gs
+  if let some gs ← fjumpCoreWithOpts m none then return gs
   saved.restore
   return [m]
 
-private def floopInvCore (parent : LocalContext) (root : MVarId)
-    (invStx muStx : TSyntax `term) : GrindTacticM (List MVarId) := do
-  let (mGrp, _, grpE) ← root.withContext (exposeGroupGoal root)
-  let some ts ← mGrp.withContext (extractGroupSingleSigTs? grpE)
-    | throwError "floop_inv: expected 1-block `Expr.group (sig := [ts])`"
-  let names := extractFirstBinderTupleNames invStx
-  mGrp.withContext do
-    let tupTy := mkTupValTy ts
-    let memTy := mkMem64Ty
-    let propTy := Lean.Expr.sort .zero
-    let natTy := mkConst ``Nat
-    let inv2Ty := Lean.Expr.forallE `xs tupTy (Lean.Expr.forallE `m memTy propTy .default) .default
-    let inv1Ty := Lean.Expr.forallE `xs tupTy propTy .default
-    let mu1Ty := Lean.Expr.forallE `xs tupTy natTy .default
-    let hasInv2 := (← elabTermTry? invStx (some inv2Ty)).isSome
-    let hasInv1 ← if hasInv2 then pure false else pure (← elabTermTry? invStx (some inv1Ty)).isSome
-    let hasMu1 := (← elabTermTry? muStx (some mu1Ty)).isSome
-    if !hasInv2 && hasInv1 then
-      let tac ← if hasMu1 then
-          `(tactic| refine _root_.LeanQbe.T.FC.Ext.wp_loop_inv_same $invStx $muStx ?_ ?_)
-        else
-          `(tactic| refine _root_.LeanQbe.T.FC.Ext.wp_loop_inv_same2 $invStx $muStx ?_ ?_)
-      let [gE, gB] ← Tactic.run mGrp (evalTactic tac)
-        | throwError "floop_inv: unexpected subgoals"
-      Elab.Tactic.Grind.liftGrindM do
-        let gE' ← introAndPeel gE 2
-        let (bFvs, gB1) ← gB.introN 2
-        let gB2 ← destructTupFVar gB1 bFvs[1]! ts names
-        let (_, gB3) ← gB2.introN 2
-        let gB4 ← dsimpNewDecls gB3 parent
-        let gB5 ← dsimpGoalWpExpr gB4
-        return [gE', gB5]
-    else
-      let tac ← if hasMu1 then
-          `(tactic| refine _root_.LeanQbe.T.FC.Ext.wp_loop_inv_mu $invStx $muStx ?_ ?_)
-        else
-          `(tactic| refine _root_.LeanQbe.T.FC.Ext.wp_loop_inv $invStx $muStx ?_ ?_)
-      let [gE, gB] ← Tactic.run mGrp (evalTactic tac)
-        | throwError "floop_inv: unexpected subgoals"
-      Elab.Tactic.Grind.liftGrindM do
-        let gE' ← introAndPeel gE 2
-        let (bFvs, gB1) ← gB.introN 2
-        let gB2 ← destructTupFVar gB1 bFvs[1]! ts names
-        let (mFvs, gB3) ← gB2.introN 3
-        let gB4 ← dsimpNewDecls gB3 parent
-        let gB5 ← autoSubstNewMem gB4 parent mFvs[0]! mFvs[1]!
-        let gB6 ← dsimpGoalWpExpr gB5
-        return [gE', gB6]
+private def refineRule (mGrp : MVarId) (ruleName : Name) (args : Array (TSyntax `term))
+    (nHoles : Nat) : TermElabM (List MVarId) := do
+  let hole : TSyntax `term ← `(term| ?_)
+  let appStx : TSyntax `term :=
+    Syntax.mkApp (mkCIdent ruleName) (args ++ Array.replicate nHoles hole)
+  Tactic.run mGrp (evalTactic (← `(tactic| refine $appStx)))
 
-private def fwhileCore (g : Meta.Grind.Goal) (parent : LocalContext) (root : MVarId)
-    (projStx? : Option (TSyntax `term)) (muStx invStx : TSyntax `term)
-    (memStx? rStx? : Option (TSyntax `term)) : GrindTacticM (List MVarId) := do
-  let (mGrp, wpArgs, grpE) ← root.withContext (exposeGroupGoal root)
-  let ts? ← mGrp.withContext (extractGroupSingleSigTs? grpE)
+private def refineRule2 (mGrp : MVarId) (ruleName : Name) (args : Array (TSyntax `term))
+    (tag : String) : TermElabM (MVarId × MVarId) := do
+  match ← refineRule mGrp ruleName args 2 with
+  | [g1, g2] => return (g1, g2)
+  | gs => failMsg m!"{tag}: unexpected subgoal count ({gs.length})"
+
+private def refineRule3 (mGrp : MVarId) (ruleName : Name) (args : Array (TSyntax `term))
+    (tag : String) : TermElabM (MVarId × MVarId × MVarId) := do
+  match ← refineRule mGrp ruleName args 3 with
+  | [g1, g2, g3] => return (g1, g2, g3)
+  | gs => failMsg m!"{tag}: unexpected subgoal count ({gs.length})"
+
+private inductive JoinPost where
+  | introRaw (n : Nat)
+  | body (n : Nat) (dsimp : Bool := false) (subst? : Option (Nat × Nat) := none)
+      (destruct? : Option (Lean.Expr × Array Name × Nat) := none)
+  | stateBranch (pre : List Name) (stName : Name) (isId : Bool)
+      (ts : Lean.Expr) (names : Array Name) (postN invIdx : Nat)
+  | joinPair (gE : MVarId) (bodyN : Nat) (autoJump : Bool)
+      (dsimp : Bool := autoJump) (peelEntry : Bool := autoJump)
+      (subst? : Option (Nat × Nat) := none)
+      (destruct? : Option (Lean.Expr × Array Name × Nat) := none)
+
+private def finishBodyGoal (parent : LocalContext) (gB : MVarId) (bodyN : Nat)
+    (dsimp : Bool) (subst? : Option (Nat × Nat))
+    (destruct? : Option (Lean.Expr × Array Name × Nat)) : Sym.SymM MVarId := do
+  let (fvs, g1) ← match destruct? with
+    | some (ts, names, postN) =>
+      let (fvs1, g0) ← gB.introN 2
+      (← destructTupFVar g0 fvs1[1]! ts names).introN postN
+    | none => gB.introN bodyN
+  let g2 ← if dsimp then dsimpNewDecls g1 parent else pure g1
+  let g3 ← match subst? with
+    | some (i, j) => autoSubstNewMem g2 parent fvs[i]! fvs[j]!
+    | none => pure g2
+  dsimpGoalWpExpr g3
+
+private def applyJoinPost (parent : LocalContext) :
+    List (MVarId × JoinPost) → Sym.SymM (List MVarId)
+  | [] => pure []
+  | (g, step) :: rest => do
+    let hd ← match step with
+      | .introRaw n => pure [(← g.introN n).2]
+      | .body n dsimp subst? destruct? =>
+        pure [← finishBodyGoal parent g n dsimp subst? destruct?]
+      | .stateBranch pre stName isId ts names postN invIdx =>
+        let cur ← pre.foldlM (fun c nm => return (← c.intro nm).2) g
+        let (stFv, cur1) ← cur.intro stName
+        let cur2 ← if isId then destructTupFVar cur1 stFv ts names else pure cur1
+        let (fvs, cur3) ← cur2.introN postN
+        let cur4 ← autoSubstNewMem (← dsimpNewDecls cur3 parent) parent fvs[0]! fvs[invIdx]!
+        pure [← dsimpGoalWpExpr cur4]
+      | .joinPair gE bodyN autoJump dsimp peelEntry subst? destruct? =>
+        let gB' ← finishBodyGoal parent g bodyN dsimp subst? destruct?
+        let gE' ← if peelEntry then introAndPeel gE 2 else pure (← gE.introN 2).2
+        if autoJump then pure ((← tryAutoFjumpLeaf gB') ++ (← tryAutoFjumpLeaf gE'))
+        else pure [gB', gE']
+    return hd ++ (← applyJoinPost parent rest)
+
+private def floopInvPlan (mGrp : MVarId) (grpE : Lean.Expr) (invStx muStx : TSyntax `term) :
+    TermElabM (List (MVarId × JoinPost)) := mGrp.withContext do
+  let some ts ← extractGroupSingleSigTs? grpE
+    | failMsg "floop_inv: expected 1-block `Expr.group (sig := [ts])`"
+  let tupTy := mkTupValTy ts
+  let hasInv2 ← hasTermType invStx (mkArrow tupTy memPredTy)
+  let isSame ← if hasInv2 then pure false else hasTermType invStx (mkArrow tupTy propTy)
+  let hasMu1 ← hasTermType muStx (mkArrow tupTy (mkConst ``Nat))
+  let rule :=
+    if isSame then if hasMu1 then ``wp_loop_inv_same else ``wp_loop_inv_same2
+    else if hasMu1 then ``wp_loop_inv_mu else ``wp_loop_inv
+  let (gE, gB) ← refineRule2 mGrp rule #[invStx, muStx] "floop_inv"
+  return [(gE, .body 2), (gB, .body 0 true (if isSame then none else some (0, 1))
+    (some (ts, extractFirstBinderTupleNames invStx, if isSame then 2 else 3)))]
+
+private def fwhilePurePlan (mGrp : MVarId) (grpE : Lean.Expr)
+    (projStx? : Option (TSyntax `term)) (muStx invStx : TSyntax `term) :
+    TermElabM (List (MVarId × JoinPost)) := mGrp.withContext do
+  let ts? ← extractGroupSingleSigTs? grpE
+  let (projStx, αTy) ← match projStx? with
+    | some pStx =>
+      let some αTy ← inferFunDom? pStx | failMsg "fwhile: bad `proj`"
+      match ts? with
+      | some ts =>
+        let s ← saveState
+        try pure ((← resolveStateProjStx αTy ts (some pStx)).1, αTy)
+        catch _ => restoreState s; pure (pStx, αTy)
+      | none => pure (pStx, αTy)
+    | none =>
+      let some ts := ts? | failMsg "fwhile: expected `(proj := ...)`"
+      let some αTy ← inferFunDom? muStx | failMsg "fwhile: cannot infer state"
+      pure ((← resolveStateProjStx αTy ts none).1, αTy)
+  let inv ← Term.elabTerm invStx (some (mkArrow αTy (← mkFreshTypeMVar)))
+  let invRet ← forallBoundedTelescope (← inferType inv) (some 1) fun _ b => whnf b
+  let isMem := !invRet.isProp
+  let rule := if isMem then ``LeanQbe.T.wp_while_record_mem else ``LeanQbe.T.wp_while_record_pure
+  let (gE, gB) ← refineRule2 mGrp rule #[projStx, muStx, invStx] "fwhile"
+  return [(gE, .body 2),
+    if isMem then (gB, .body 5 true (some (2, 3)) none) else (gB, .body 4)]
+
+private def fwhilePlan (g : Meta.Grind.Goal) (mGrp : MVarId) (wpArgs : Array Lean.Expr)
+    (grpE : Lean.Expr) (projStx? : Option (TSyntax `term)) (muStx invStx : TSyntax `term)
+    (memStx? rStx? : Option (TSyntax `term)) : GrindTacticM (List (MVarId × JoinPost)) := do
   match memStx? with
   | some ms =>
     let some projStx := projStx?
-      | throwError "fwhile: `(proj := ...)` is required with `(mem := ...)`"
+      | failMsg "fwhile: `(proj := ...)` is required with `(mem := ...)`"
     let rs ← resolveRStx g mGrp wpArgs[5]! projStx ms rStx?
-    mGrp.withContext do
-      let [gE, gB] ← Tactic.run mGrp (evalTactic (← `(tactic|
-          refine _root_.LeanQbe.T.wp_while_record $projStx $muStx $invStx $ms $rs ?_ ?_)))
-        | throwError "fwhile: unexpected subgoals from `wp_while_record`"
-      Elab.Tactic.Grind.liftGrindM do pure [(← gE.introN 2).2, ← introAndPeel gB 6]
-  | none =>
-    mGrp.withContext do
-      let (projStx, αTy) ← match projStx?, ts? with
-        | some pStx, some ts =>
-          let s ← saveState
-          try
-            let proj ← instantiateMVars (← Term.elabTerm pStx none)
-            let .forallE _ αTy _ _ ← whnf (← inferType proj) | throwError "bad proj"
-            let (pResolved, _) ← resolveStateProjStx αTy ts (some pStx)
-            pure (pResolved, αTy)
-          catch _ =>
-            restoreState s
-            let proj ← instantiateMVars (← Term.elabTerm pStx none)
-            let .forallE _ αTy _ _ ← whnf (← inferType proj) | throwError "fwhile: bad `proj`"
-            pure (pStx, αTy)
-        | some pStx, none =>
-          let proj ← instantiateMVars (← Term.elabTerm pStx none)
-          let .forallE _ αTy _ _ ← whnf (← inferType proj) | throwError "fwhile: bad `proj`"
-          pure (pStx, αTy)
-        | none, some ts =>
-          let mu ← instantiateMVars (← Term.elabTerm muStx none)
-          let .forallE _ αTy _ _ ← whnf (← inferType mu) | throwError "fwhile: cannot infer state"
-          let (pResolved, _) ← resolveStateProjStx αTy ts none
-          pure (pResolved, αTy)
-        | none, none => throwError "fwhile: expected `(proj := ...)`"
-      let invTy := Lean.Expr.forallE `st αTy (← mkFreshTypeMVar) .default
-      let inv ← Term.elabTerm invStx (some invTy)
-      let invRet ← forallBoundedTelescope (← inferType inv) (some 1) fun _ b => whnf b
-      let isMem := !invRet.isProp
-      let tac ← if isMem then
-          `(tactic| refine _root_.LeanQbe.T.wp_while_record_mem $projStx $muStx $invStx ?_ ?_)
-        else
-          `(tactic| refine _root_.LeanQbe.T.wp_while_record_pure $projStx $muStx $invStx ?_ ?_)
-      let [gE, gB] ← Tactic.run mGrp (evalTactic tac)
-        | throwError "fwhile: unexpected subgoals"
-      Elab.Tactic.Grind.liftGrindM do
-        let gE' ← introAndPeel gE 2
-        if isMem then
-          let (fvs, gB1) ← gB.introN 5
-          let gB2 ← dsimpNewDecls gB1 parent
-          let gB3 ← autoSubstNewMem gB2 parent fvs[2]! fvs[3]!
-          let gB4 ← dsimpGoalWpExpr gB3
-          return [gE', gB4]
-        else
-          return [gE', ← introAndPeel gB 4]
+    let (gE, gB) ← mGrp.withContext <|
+      refineRule2 mGrp ``LeanQbe.T.wp_while_record #[projStx, muStx, invStx, ms, rs] "fwhile"
+    return [(gE, .introRaw 2), (gB, .body 6)]
+  | none => fwhilePurePlan mGrp grpE projStx? muStx invStx
 
-private def fwhileBreakCore (g : Meta.Grind.Goal) (root : MVarId)
+private def fwhileBreakPlan (g : Meta.Grind.Goal) (mGrp : MVarId) (wpArgs : Array Lean.Expr)
     (pbStx biStx bmStx plStx muStx invStx : TSyntax `term)
-    (lpMemStx? rStx? : Option (TSyntax `term)) : GrindTacticM (List MVarId) := do
-  let (mGrp, wpArgs, _) ← root.withContext (exposeGroupGoal root)
+    (lpMemStx? rStx? : Option (TSyntax `term)) : GrindTacticM (List (MVarId × JoinPost)) := do
   let rs ← resolveRStx g mGrp wpArgs[5]! pbStx bmStx rStx?
-  let lpMs := lpMemStx?.getD bmStx
-  mGrp.withContext do
-    let [gA, gB, gE] ← Tactic.run mGrp (evalTactic (← `(tactic|
-        refine _root_.LeanQbe.T.wp_while_record_break
-          $pbStx $biStx $bmStx $plStx $muStx $invStx $lpMs $rs ?_ ?_ ?_)))
-      | throwError "fwhile_break: unexpected subgoals"
-    Elab.Tactic.Grind.liftGrindM do
-      pure [← introAndPeel gA 5, ← introAndPeel gB 8, (← gE.introN 4).2]
+  let (gA, gB, gE) ← mGrp.withContext <| refineRule3 mGrp ``LeanQbe.T.wp_while_record_break
+    #[pbStx, biStx, bmStx, plStx, muStx, invStx, lpMemStx?.getD bmStx, rs] "fwhile_break"
+  return [(gA, .body 5), (gB, .body 8), (gE, .introRaw 4)]
 
 /-- Elaborate a state-indexed memory predicate `Inv : γ → Mem 64 → Prop` (or lift pure
 `Inv₀ : γ → Prop` syntactically to `fun s ml => ml = m ∧ Inv₀ s`). -/
 private def resolveStateMemPredStx (stx : TSyntax `term) (expectedStateTy? : Option Lean.Expr)
     (mStx : TSyntax `term) : TermElabM (Lean.Expr × TSyntax `term) := do
-  let memTy := mkMem64Ty
-  let propTy := Lean.Expr.sort .zero
+  let liftPure : TermElabM (TSyntax `term) := `(term| fun st ml => ml = $mStx ∧ $stx st)
   if let some γTy := expectedStateTy? then
-    let memPredTy := Lean.Expr.forallE `st γTy (Lean.Expr.forallE `m memTy propTy .default) .default
-    if (← elabTermTry? stx (some memPredTy)).isSome then
-      return (γTy, stx)
-    if (← elabTermTry? stx (some (Lean.Expr.forallE `st γTy propTy .default))).isSome then
-      return (γTy, ← `(term| fun st ml => ml = $mStx ∧ $stx st))
+    if ← hasTermType stx (mkArrow γTy memPredTy) then return (γTy, stx)
+    if ← hasTermType stx (mkArrow γTy propTy) then return (γTy, ← liftPure)
   let e ← Term.withoutErrToSorry do
     let e0 ← Term.elabTerm stx none
     Term.synthesizeSyntheticMVarsNoPostponing
     instantiateMVars e0
   forallBoundedTelescope (← inferType e) (some 1) fun xs body => do
     unless xs.size == 1 do
-      throwError
-        "expected state predicate `α → Mem 64 → Prop` (or `α → Prop`), got `{← inferType e}`"
+      failMsg
+        m!"expected state predicate `α → Mem 64 → Prop` (or `α → Prop`), got `{← inferType e}`"
     let γTy ← inferType xs[0]!
-    if (← whnf body).isProp then
-      return (γTy, ← `(term| fun st ml => ml = $mStx ∧ $stx st))
+    if (← whnf body).isProp then return (γTy, ← liftPure)
     return (γTy, stx)
 
-private def fwhileBrkStateCore (parent : LocalContext) (root : MVarId)
+private def fwhileBrkStatePlan (mGrp : MVarId) (wpArgs : Array Lean.Expr) (grpE : Lean.Expr)
     (pbStx? : Option (TSyntax `term)) (ibStx : TSyntax `term)
     (plStx? : Option (TSyntax `term)) (muStx ilStx : TSyntax `term) :
-    GrindTacticM (List MVarId) := do
-  let (mGrp, wpArgs, grpE) ← root.withContext (exposeGroupGoal root)
-  let some (brkTs, lpTs) ← mGrp.withContext (extractNestedBreakSigTs? grpE)
-    | throwError "fwhile_brk_state: expected nested break/loop `Expr.group`s"
-  let mExpr := wpArgs[5]!
-  let bNames := extractFirstBinderTupleNames ibStx
-  let lNames := extractFirstBinderTupleNames ilStx
+    TermElabM (List (MVarId × JoinPost)) := mGrp.withContext do
+  let some (brkTs, lpTs) ← extractNestedBreakSigTs? grpE
+    | failMsg "fwhile_brk_state: expected nested break/loop `Expr.group`s"
   let bstIdent := (extractFirstLambdaBinderIdent? ibStx).orElse
     (fun _ => pbStx?.bind extractFirstLambdaBinderIdent?) |>.getD `bst
   let stIdent := (extractFirstLambdaBinderIdent? ilStx).orElse
     (fun _ => plStx?.bind extractFirstLambdaBinderIdent?) |>.getD `st
-  mGrp.withContext do
-    let mStx ← Term.exprToSyntax mExpr
-    let inferDom? (tStx : TSyntax `term) : TermElabM (Option Lean.Expr) := do
-      let s ← saveState
-      try
-        let p ← Term.withoutErrToSorry do
-          let e0 ← Term.elabTerm tStx none
-          Term.synthesizeSyntheticMVarsNoPostponing
-          instantiateMVars e0
-        let .forallE _ dom _ _ ← whnf (← inferType p) | do restoreState s; return none
-        if dom.hasExprMVar then restoreState s; return none
-        return some dom
-      catch _ =>
-        restoreState s
-        return none
-    let βHint? ← match pbStx? with
-      | some pb => inferDom? pb
-      | none =>
-        if (← whnfR brkTs).isAppOfArity ``List.nil 1 then pure none
-        else pure (some (mkTupValTy brkTs))
-    let (βTy, ibResolved) ← resolveStateMemPredStx ibStx βHint? mStx
-    let (pbResolved, bIsIdTup) ← resolveStateProjStx βTy brkTs pbStx?
-    let αHint? ← match plStx? with
-      | some pl => inferDom? pl
-      | none => inferDom? muStx
-    let (αTy, ilResolved) ← resolveStateMemPredStx ilStx αHint? mStx
-    let (plResolved, lIsIdTup) ← resolveStateProjStx αTy lpTs plStx?
-    let [gA, gB, gE] ← Tactic.run mGrp (evalTactic (← `(tactic|
-        refine _root_.LeanQbe.T.FC.Ext.wp_while_break_state
-          $pbResolved $ibResolved $plResolved $muStx $ilResolved ?_ ?_ ?_)))
-      | throwError "fwhile_brk_state: unexpected subgoals"
-    Elab.Tactic.Grind.liftGrindM do
-      -- 1. Break continuation `hafter`: B, bst, m', hBrk
-      let (_, gA0) ← gA.intro `B
-      let (bstFv, gA1) ← gA0.intro bstIdent
-      let gA2 ← if bIsIdTup then destructTupFVar gA1 bstFv brkTs bNames else pure gA1
-      let (amFvs, gA3) ← gA2.introN 2
-      let gA4 ← dsimpNewDecls gA3 parent
-      let gA5 ← autoSubstNewMem gA4 parent amFvs[0]! amFvs[1]!
-      let gA6 ← dsimpGoalWpExpr gA5
-      -- 2. Loop body `hbody`: B, L, st, m', hB, hL, hInv
-      let (_, gB0a) ← gB.intro `B
-      let (_, gB0b) ← gB0a.intro `L
-      let (stFv, gB1) ← gB0b.intro stIdent
-      let gB2 ← if lIsIdTup then destructTupFVar gB1 stFv lpTs lNames else pure gB1
-      let (bmFvs, gB3) ← gB2.introN 4
-      let gB4 ← dsimpNewDecls gB3 parent
-      let gB5 ← autoSubstNewMem gB4 parent bmFvs[0]! bmFvs[3]!
-      let gB6 ← dsimpGoalWpExpr gB5
-      -- 3. Loop entry `hentry`: B, L, hB, hL
-      let gE' ← introEntry gE 4
-      return [gA6, gB6, gE']
+  let mStx ← Term.exprToSyntax wpArgs[5]!
+  let βHint? ← match pbStx? with
+    | some pb => inferFunDom? pb true
+    | none => pure (if (← whnfR brkTs).isAppOfArity ``List.nil 1 then none
+        else some (mkTupValTy brkTs))
+  let (βTy, ibRes) ← resolveStateMemPredStx ibStx βHint? mStx
+  let (pbRes, bIsId) ← resolveStateProjStx βTy brkTs pbStx?
+  let (αTy, ilRes) ← resolveStateMemPredStx ilStx (← inferFunDom? (plStx?.getD muStx) true) mStx
+  let (plRes, lIsId) ← resolveStateProjStx αTy lpTs plStx?
+  let (gA, gB, gE) ← refineRule3 mGrp ``wp_while_break_state
+    #[pbRes, ibRes, plRes, muStx, ilRes] "fwhile_brk_state"
+  return [(gA, .stateBranch [`B] bstIdent bIsId brkTs (extractFirstBinderTupleNames ibStx) 2 1),
+    (gB, .stateBranch [`B, `L] stIdent lIsId lpTs (extractFirstBinderTupleNames ilStx) 4 3),
+    (gE, .body 4)]
 
-private def fjoinCore (parent : LocalContext) (root : MVarId) (pStx : TSyntax `term)
-    (isIte autoJump : Bool) : GrindTacticM (List MVarId) := do
-  let (mGrp, _, grpE) ← root.withContext (exposeGroupGoal root)
+private inductive FjoinKind where
+  | group | ite | same | zero | zeroSame | pair | seq | state
+
+private structure FjoinOpts where
+  kind : FjoinKind := .group
+  autoJump : Bool := false
+  named : Bool := false
+
+private def fjoinGroupPlan (mGrp : MVarId) (grpE : Lean.Expr) (pStx : TSyntax `term)
+    (autoJump : Bool) : TermElabM (List (MVarId × JoinPost)) := mGrp.withContext do
   let names := extractFirstBinderTupleNames pStx
-  let ts? ← if autoJump || !names.isEmpty then mGrp.withContext (extractGroupSingleSigTs? grpE)
-    else pure none
-  mGrp.withContext do
-    let tac ← if isIte then
-        `(tactic| refine _root_.LeanQbe.T.wp_join_ite $pStx ?_ ?_ ?_)
-      else
-        `(tactic| refine _root_.LeanQbe.T.wp_join_group $pStx ?_ ?_)
-    let gs ← Tactic.run mGrp (evalTactic tac)
-    Elab.Tactic.Grind.liftGrindM do
-      match gs, isIte with
-      | [gB, gE], false =>
-        if !autoJump && names.isEmpty then
-          return [← introAndPeel gB 4, (← gE.introN 2).2]
-        let (fvs1, gB1) ← gB.introN 2
-        let gB2 ← match ts? with
-          | some ts => destructTupFVar gB1 fvs1[1]! ts names
-          | none => pure gB1
-        let (fvs2, gB3) ← gB2.introN 2
-        let gB4 ← dsimpNewDecls gB3 parent
-        let gB5 ← if autoJump then autoSubstNewMem gB4 parent fvs2[0]! fvs2[1]! else pure gB4
-        let gB6 ← dsimpGoalWpExpr gB5
-        if !autoJump then
-          return [gB6, (← gE.introN 2).2]
-        let gsB ← tryAutoFjumpLeaf gB6
-        let gE1 ← introEntry gE 2
-        let gsE ← tryAutoFjumpLeaf gE1
-        return gsB ++ gsE
-      | [gB, gT, gF], true =>
-        return [← introAndPeel gB 4, (← gT.introN 3).2, (← gF.introN 3).2]
-      | _, _ => throwError "fjoin: unexpected subgoal count ({gs.length})"
+  let ts? ← if autoJump || !names.isEmpty then extractGroupSingleSigTs? grpE else pure none
+  let (gB, gE) ← refineRule2 mGrp ``LeanQbe.T.wp_join_group #[pStx] "fjoin"
+  if !autoJump && names.isEmpty then return [(gB, .joinPair gE 4 false)]
+  let subst? := if autoJump then some (if ts?.isSome then (0, 1) else (2, 3)) else none
+  return [(gB, .joinPair gE 4 autoJump true autoJump subst? (ts?.map (·, names, 2)))]
 
-private def fjoinSameCore (parent : LocalContext) (root : MVarId)
-    (pStx? : Option (TSyntax `term)) : GrindTacticM (List MVarId) := do
-  let (mGrp, _, grpE) ← root.withContext (exposeGroupGoal root)
-  let some ts ← mGrp.withContext (extractGroupSingleSigTs? grpE)
-    | throwError "fjoin_same: expected 1-block `Expr.group (sig := [ts])`"
-  let tsW ← mGrp.withContext (whnfR ts)
-  let isZeroAry := tsW.isAppOfArity ``List.nil 1
-  mGrp.withContext do
-    match pStx? with
-    | none =>
-      if isZeroAry then
-        let [gB, gE] ← Tactic.run mGrp (evalTactic (← `(tactic|
-            refine _root_.LeanQbe.T.FC.Ext.wp_join0_same_unit ?_ ?_)))
-          | throwError "fjoin_same: unexpected subgoals"
-        Elab.Tactic.Grind.liftGrindM do
-          let gB' ← introAndPeel gB 1
-          let gE' ← introEntry gE 2
-          return (← tryAutoFjumpLeaf gB') ++ (← tryAutoFjumpLeaf gE')
-      else
-        let [gB, gE] ← Tactic.run mGrp (evalTactic (← `(tactic|
-            refine _root_.LeanQbe.T.FC.Ext.wp_join_same_uncond ?_ ?_)))
-          | throwError "fjoin_same: unexpected subgoals"
-        Elab.Tactic.Grind.liftGrindM do
-          let (bFvs, gB1) ← gB.introN 2
-          let gB2 ← destructTupFVar gB1 bFvs[1]! ts #[]
-          let gB3 ← dsimpGoalWpExpr gB2
-          let gE' ← introEntry gE 2
-          return (← tryAutoFjumpLeaf gB3) ++ (← tryAutoFjumpLeaf gE')
-    | some pStx =>
-      let names := extractFirstBinderTupleNames pStx
-      let singleName? := extractFirstLambdaBinderIdent? pStx
-      let names := if names.isEmpty then
-          match singleName? with | some n => #[n] | none => #[]
-        else names
-      let tupTy := mkTupValTy ts
-      let propTy := Lean.Expr.sort .zero
-      let memTy := mkMem64Ty
-      let pMemInner := Lean.Expr.forallE `m memTy propTy .default
-      let pMemTy := Lean.Expr.forallE `xs tupTy pMemInner .default
-      if (← elabTermTry? pStx (some pMemTy)).isSome then
-        return ← fjoinCore parent root pStx false true
-      if isZeroAry then
-        if (← elabTermTry? pStx (some propTy)).isSome then
-          let [gB, gE] ← Tactic.run mGrp (evalTactic (← `(tactic|
-              refine _root_.LeanQbe.T.FC.Ext.wp_join0_same $pStx ?_ ?_)))
-            | throwError "fjoin_same: unexpected subgoals"
-          return ← Elab.Tactic.Grind.liftGrindM do
-            let gB1 ← introAndPeel gB 2
-            let gB2 ← dsimpNewDecls gB1 parent
-            let gE' ← introEntry gE 2
-            return (← tryAutoFjumpLeaf gB2) ++ (← tryAutoFjumpLeaf gE')
-      let pPureTy := Lean.Expr.forallE `xs tupTy propTy .default
-      let hasPureTup := (← elabTermTry? pStx (some pPureTy)).isSome
-      let pPureStx? ← if hasPureTup then pure (some pStx) else do
-        if tsW.isAppOfArity ``List.cons 3 &&
-            (← whnfR (tsW.getArg! 2)).isAppOfArity ``List.nil 1 then
-          let valT := mkApp (mkConst ``LeanQbe.T.Val) (tsW.getArg! 1)
-          if (← elabTermTry? pStx (some (Lean.Expr.forallE `x valT propTy .default))).isSome then
-            pure (some (← `(term| fun xs => $pStx xs.1)))
-          else pure none
-        else pure none
+private def fjoinZeroPlan (mGrp : MVarId) (pStx : TSyntax `term) (autoJump : Bool) :
+    TermElabM (List (MVarId × JoinPost)) := mGrp.withContext do
+  if ← hasTermType pStx memPredTy then
+    let (gB, gE) ← refineRule2 mGrp ``wp_join0 #[pStx] "fjoin0"
+    return [(gB, .joinPair gE 3 autoJump autoJump autoJump
+      (if autoJump then some (1, 2) else none))]
+  let pTy ← whnf (← inferType (← instantiateMVars (← Term.elabTerm pStx none)))
+  let .forallE _ αTy _ _ := pTy | failMsg m!"fjoin0: invalid predicate type{indentExpr pTy}"
+  let ret ← forallBoundedTelescope pTy (some 1) fun _ b => whnf b
+  if ret.isProp then
+    let unitProj ← withLocalDeclD `st αTy fun st => mkLambdaFVars #[st] (mkConst ``Unit.unit)
+    let (gB, gE) ← refineRule2 mGrp ``LeanQbe.T.wp_join_state_pure
+      #[← Term.exprToSyntax unitProj, pStx] "fjoin0"
+    return [(gB, .joinPair gE 3 autoJump false true)]
+  let (gB, gE) ← refineRule2 mGrp ``LeanQbe.T.wp_join_state0 #[pStx] "fjoin0"
+  return [(gB, .joinPair gE 4 autoJump autoJump autoJump
+    (if autoJump then some (2, 3) else none))]
+
+private def fjoinSamePlan (mGrp : MVarId) (grpE : Lean.Expr) (pStx? : Option (TSyntax `term))
+    (forceZero : Bool) : TermElabM (List (MVarId × JoinPost)) := mGrp.withContext do
+  let tag := if forceZero then "fjoin0_same" else "fjoin_same"
+  let (ts?, isZero) ← if forceZero then pure (none, true) else do
+    let some ts ← extractGroupSingleSigTs? grpE
+      | failMsg "fjoin_same: expected 1-block `Expr.group (sig := [ts])`"
+    let tsW ← whnfR ts
+    pure (some (ts, tsW), tsW.isAppOfArity ``List.nil 1)
+  match pStx? with
+  | none =>
+    if isZero then
+      let (gB, gE) ← refineRule2 mGrp ``wp_join0_same_unit #[] tag
+      return [(gB, .joinPair gE 1 true false)]
+    let some (ts, _) := ts? | failMsg m!"{tag}: missing signature"
+    let (gB, gE) ← refineRule2 mGrp ``wp_join_same_uncond #[] tag
+    return [(gB, .joinPair gE 0 true false true none (some (ts, #[], 0)))]
+  | some pStx =>
+    let memTy := match ts? with
+      | some (ts, _) => mkArrow (mkTupValTy ts) memPredTy
+      | none => memPredTy
+    let fallback := fun () => if forceZero then fjoinZeroPlan mGrp pStx true
+      else fjoinGroupPlan mGrp grpE pStx true
+    if ← hasTermType pStx memTy then return ← fallback ()
+    if isZero && (← hasTermType pStx propTy) then
+      let (gB, gE) ← refineRule2 mGrp ``wp_join0_same #[pStx] tag
+      return [(gB, .joinPair gE 2 true)]
+    if let some (ts, tsW) := ts? then
+      let pPureStx? ← if ← hasTermType pStx (mkArrow (mkTupValTy ts) propTy) then pure (some pStx)
+        else match ← singletonValTy? tsW with
+          | some valT =>
+            if ← hasTermType pStx (mkArrow valT propTy) then
+              let xs := mkIdent `xs
+              let body := Syntax.mkApp pStx #[Syntax.mkApp (mkCIdent ``Prod.fst) #[xs]]
+              pure (some (← mkFun1Stx xs body))
+            else pure none
+          | none => pure none
       if let some pS := pPureStx? then
-        let [gB, gE] ← Tactic.run mGrp (evalTactic (← `(tactic|
-            refine _root_.LeanQbe.T.FC.Ext.wp_join_same $pS ?_ ?_)))
-          | throwError "fjoin_same: unexpected subgoals"
-        return ← Elab.Tactic.Grind.liftGrindM do
-          let (bFvs, gB1) ← gB.introN 2
-          let gB2 ← destructTupFVar gB1 bFvs[1]! ts names
-          let (_, gB3) ← gB2.introN 1
-          let gB4 ← dsimpNewDecls gB3 parent
-          let gB5 ← dsimpGoalWpExpr gB4
-          let gE' ← introEntry gE 2
-          return (← tryAutoFjumpLeaf gB5) ++ (← tryAutoFjumpLeaf gE')
-      fjoinCore parent root pStx false true
+        let names0 := extractFirstBinderTupleNames pStx
+        let names := if names0.isEmpty then
+            (extractFirstLambdaBinderIdent? pStx).elim #[] (#[·])
+          else names0
+        let (gB, gE) ← refineRule2 mGrp ``wp_join_same #[pS] tag
+        return [(gB, .joinPair gE 0 true true true none (some (ts, names, 1)))]
+    fallback ()
 
-private def fjoin0Core (parent : LocalContext) (root : MVarId) (pStx : TSyntax `term)
-    (autoJump : Bool) : GrindTacticM (List MVarId) := do
-  let (mGrp, _, _) ← root.withContext (exposeGroupGoal root)
-  mGrp.withContext do
-    let memTy := mkMem64Ty
-    let mPredTy := Lean.Expr.forallE `m memTy (.sort .zero) .default
-    if (← elabTermTry? pStx (some mPredTy)).isSome then
-      let [gB, gE] ← Tactic.run mGrp (evalTactic (← `(tactic|
-          refine _root_.LeanQbe.T.FC.Ext.wp_join0 $pStx ?_ ?_)))
-        | throwError "fjoin0: unexpected subgoal count"
-      return ← Elab.Tactic.Grind.liftGrindM do
-        if !autoJump then
-          return [← introAndPeel gB 3, (← gE.introN 2).2]
-        let (fvs, gB1) ← gB.introN 3
-        let gB2 ← dsimpNewDecls gB1 parent
-        let gB3 ← autoSubstNewMem gB2 parent fvs[1]! fvs[2]!
-        let gB4 ← dsimpGoalWpExpr gB3
-        let gE' ← introEntry gE 2
-        return (← tryAutoFjumpLeaf gB4) ++ (← tryAutoFjumpLeaf gE')
-    let pExpr ← instantiateMVars (← Term.elabTerm pStx none)
-    let pTy ← whnf (← inferType pExpr)
-    let (isState, isPureState) ← match pTy with
-      | .forallE _ _ _ _ =>
-        let ret ← forallBoundedTelescope pTy (some 1) fun _ b => whnf b
-        pure (true, ret.isProp)
-      | _ => pure (false, false)
-    if isPureState then
-      let .forallE _ αTy _ _ := pTy | unreachable!
-      let unitProj ← withLocalDeclD `st αTy fun st => mkLambdaFVars #[st] (mkConst ``Unit.unit)
-      let projS ← Term.exprToSyntax unitProj
-      let [gB, gE] ← Tactic.run mGrp (evalTactic (← `(tactic|
-          refine _root_.LeanQbe.T.wp_join_state_pure $projS $pStx ?_ ?_)))
-        | throwError "fjoin0: unexpected subgoal count"
-      Elab.Tactic.Grind.liftGrindM do
-        let gB' ← introAndPeel gB 3
-        let gE' ← introEntry gE 2
-        if autoJump then return (← tryAutoFjumpLeaf gB') ++ (← tryAutoFjumpLeaf gE')
-        else return [gB', gE']
-    else if isState then
-      let [gB, gE] ← Tactic.run mGrp (evalTactic (← `(tactic|
-          refine _root_.LeanQbe.T.wp_join_state0 $pStx ?_ ?_)))
-        | throwError "fjoin0: unexpected subgoal count"
-      Elab.Tactic.Grind.liftGrindM do
-        if !autoJump then
-          return [← introAndPeel gB 4, (← gE.introN 2).2]
-        let (fvs, gB1) ← gB.introN 4
-        let gB2 ← dsimpNewDecls gB1 parent
-        let gB3 ← autoSubstNewMem gB2 parent fvs[2]! fvs[3]!
-        let gB4 ← dsimpGoalWpExpr gB3
-        let gE' ← introEntry gE 2
-        return (← tryAutoFjumpLeaf gB4) ++ (← tryAutoFjumpLeaf gE')
-    else
-      throwError "fjoin0: invalid predicate type{indentExpr pTy}"
+private def fjoinStatePlan (mGrp : MVarId) (grpE : Lean.Expr) (projStx invStx : TSyntax `term)
+    (autoJump : Bool) : TermElabM (List (MVarId × JoinPost)) := mGrp.withContext do
+  let ts? ← extractGroupSingleSigTs? grpE
+  let some αTy ← inferFunDom? projStx | failMsg "fjoin_state: bad `proj`"
+  let projRes ← match ts? with
+    | some ts => pure (← resolveStateProjStx αTy ts (some projStx)).1
+    | none => pure projStx
+  let isPure ← if ← hasTermType invStx (mkArrow αTy memPredTy) then pure false
+    else hasTermType invStx (mkArrow αTy propTy)
+  if isPure then
+    let (gB, gE) ← refineRule2 mGrp ``LeanQbe.T.wp_join_state_pure #[projRes, invStx] "fjoin_state"
+    return [(gB, .joinPair gE 3 autoJump true true)]
+  let (gB, gE) ← refineRule2 mGrp ``LeanQbe.T.wp_join_state #[projRes, invStx] "fjoin_state"
+  return [(gB, .joinPair gE 4 autoJump autoJump autoJump (if autoJump then some (2, 3) else none))]
 
-private def fjoin0SameCore (parent : LocalContext) (root : MVarId)
-    (pStx? : Option (TSyntax `term)) : GrindTacticM (List MVarId) := do
-  let (mGrp, _, _) ← root.withContext (exposeGroupGoal root)
-  mGrp.withContext do
-    match pStx? with
-    | none =>
-      let [gB, gE] ← Tactic.run mGrp (evalTactic (← `(tactic|
-          refine _root_.LeanQbe.T.FC.Ext.wp_join0_same_unit ?_ ?_)))
-        | throwError "fjoin0_same: unexpected subgoals"
-      Elab.Tactic.Grind.liftGrindM do
-        let gB' ← introAndPeel gB 1
-        let gE' ← introEntry gE 2
-        return (← tryAutoFjumpLeaf gB') ++ (← tryAutoFjumpLeaf gE')
-    | some pStx =>
-      let mPredTy := Lean.Expr.forallE `m mkMem64Ty (.sort .zero) .default
-      if (← elabTermTry? pStx (some mPredTy)).isSome then
-        return ← fjoin0Core parent root pStx true
-      if (← elabTermTry? pStx (some (Lean.Expr.sort .zero))).isSome then
-        let [gB, gE] ← Tactic.run mGrp (evalTactic (← `(tactic|
-            refine _root_.LeanQbe.T.FC.Ext.wp_join0_same $pStx ?_ ?_)))
-          | throwError "fjoin0_same: unexpected subgoals"
-        return ← Elab.Tactic.Grind.liftGrindM do
-          let gB1 ← introAndPeel gB 2
-          let gB2 ← dsimpNewDecls gB1 parent
-          let gE' ← introEntry gE 2
-          return (← tryAutoFjumpLeaf gB2) ++ (← tryAutoFjumpLeaf gE')
-      fjoin0Core parent root pStx true
+private def fjoinOptsPlan (mGrp : MVarId) (grpE : Lean.Expr) (opts : FjoinOpts)
+    (p1? p2? : Option (TSyntax `term)) : TermElabM (List (MVarId × JoinPost)) :=
+  let triple (rule : Name) (args : Array (TSyntax `term)) (tag : String) (p1 p2 p3 : JoinPost) :=
+    mGrp.withContext do
+      let (g1, g2, g3) ← refineRule3 mGrp rule args tag
+      return [(g1, p1), (g2, p2), (g3, p3)]
+  match opts.kind with
+  | .group => fjoinGroupPlan mGrp grpE p1?.get! opts.autoJump
+  | .ite => triple ``LeanQbe.T.wp_join_ite #[p1?.get!] "fjoin" (.body 4) (.introRaw 3) (.introRaw 3)
+  | .same => fjoinSamePlan mGrp grpE p1? false
+  | .zero => fjoinZeroPlan mGrp p1?.get! opts.autoJump
+  | .zeroSame => fjoinSamePlan mGrp grpE p1? true
+  | .pair => triple ``LeanQbe.T.wp_join2 #[p1?.get!, p2?.get!] "fjoin2"
+      (.body 5) (.body 5) (.introRaw 4)
+  | .seq => triple ``LeanQbe.T.wp_join_seq #[p1?.get!, p2?.get!] "fjoin_seq"
+      (.body 6) (.body 6) (.introRaw 2)
+  | .state => fjoinStatePlan mGrp grpE p1?.get! p2?.get! opts.autoJump
 
-private def fjoin2Core (root : MVarId) (p1 p2 : TSyntax `term) :
-    GrindTacticM (List MVarId) := do
-  let (mGrp, _, _) ← root.withContext (exposeGroupGoal root)
-  mGrp.withContext do
-    let [gB1, gB2, gE] ← Tactic.run mGrp (evalTactic (← `(tactic|
-        refine _root_.LeanQbe.T.wp_join2 $p1 $p2 ?_ ?_ ?_)))
-      | throwError "fjoin2: unexpected subgoal count"
-    Elab.Tactic.Grind.liftGrindM do
-      pure [← introAndPeel gB1 5, ← introAndPeel gB2 5, (← gE.introN 4).2]
+private def optNamedTerm? (opt : Syntax) : Option (TSyntax `term) :=
+  if opt.isNone || opt.getNumArgs < 4 then none else some ⟨opt[3]⟩
 
-private def fjoinSeqCore (root : MVarId) (p1 p2 : TSyntax `term) :
-    GrindTacticM (List MVarId) := do
-  let (mGrp, _, _) ← root.withContext (exposeGroupGoal root)
-  mGrp.withContext do
-    let [gTail, gMid, gEntry] ← Tactic.run mGrp (evalTactic (← `(tactic|
-        refine _root_.LeanQbe.T.wp_join_seq $p1 $p2 ?_ ?_ ?_)))
-      | throwError "fjoin_seq: unexpected subgoal count"
-    Elab.Tactic.Grind.liftGrindM do
-      pure [← introAndPeel gTail 6, ← introAndPeel gMid 6, (← gEntry.introN 2).2]
+private inductive LoopTacSpec where
+  | floop (invIdx muIdx nArgs : Nat)
+  | fwhile
+  | fwhileBreak
+  | fwhileBrkState
+  | fjump
+  | fjoin (opts : FjoinOpts)
 
-private def fjoinStateCore (parent : LocalContext) (root : MVarId)
-    (projStx invStx : TSyntax `term) (autoJump : Bool) : GrindTacticM (List MVarId) := do
-  let (mGrp, _, grpE) ← root.withContext (exposeGroupGoal root)
-  let ts? ← mGrp.withContext (extractGroupSingleSigTs? grpE)
-  mGrp.withContext do
-    let proj0 ← instantiateMVars (← Term.elabTerm projStx none)
-    let .forallE _ αTy _ _ ← whnf (← inferType proj0) | throwError "fjoin_state: bad `proj`"
-    let projResolved ← match ts? with
-      | some ts => pure (← resolveStateProjStx αTy ts (some projStx)).1
-      | none => pure projStx
-    let memTy := mkMem64Ty
-    let propTy := Lean.Expr.sort .zero
-    let memInvTy := Lean.Expr.forallE `st αTy (Lean.Expr.forallE `m memTy propTy .default) .default
-    let pureInvTy := Lean.Expr.forallE `st αTy propTy .default
-    let isPureOnly ← do
-      if (← elabTermTry? invStx (some memInvTy)).isSome then pure false
-      else pure (← elabTermTry? invStx (some pureInvTy)).isSome
-    if isPureOnly then
-      let [gB, gE] ← Tactic.run mGrp (evalTactic (← `(tactic|
-          refine _root_.LeanQbe.T.wp_join_state_pure $projResolved $invStx ?_ ?_)))
-        | throwError "fjoin_state: unexpected subgoal count"
-      return ← Elab.Tactic.Grind.liftGrindM do
-        let gB1 ← introAndPeel gB 3
-        let gB2 ← dsimpNewDecls gB1 parent
-        let gE' ← introEntry gE 2
-        if autoJump then return (← tryAutoFjumpLeaf gB2) ++ (← tryAutoFjumpLeaf gE')
-        else return [gB2, gE']
-    let [gB, gE] ← Tactic.run mGrp (evalTactic (← `(tactic|
-        refine _root_.LeanQbe.T.wp_join_state $projResolved $invStx ?_ ?_)))
-      | throwError "fjoin_state: unexpected subgoal count"
-    Elab.Tactic.Grind.liftGrindM do
-      if !autoJump then
-        return [← introAndPeel gB 4, (← gE.introN 2).2]
-      let (fvs, gB1) ← gB.introN 4
-      let gB2 ← dsimpNewDecls gB1 parent
-      let gB3 ← autoSubstNewMem gB2 parent fvs[2]! fvs[3]!
-      let gB4 ← dsimpGoalWpExpr gB3
-      let gE' ← introEntry gE 2
-      return (← tryAutoFjumpLeaf gB4) ++ (← tryAutoFjumpLeaf gE')
+private def LoopTacSpec.arity : LoopTacSpec → Nat
+  | .floop _ _ n => n
+  | .fwhile => 14
+  | .fwhileBreak => 33
+  | .fwhileBrkState => 18
+  | .fjump => 2
+  | .fjoin opts =>
+    if opts.named then 6
+    else match opts.kind with | .pair | .seq => 3 | .state => 11 | _ => 2
 
-private def runGrindLoop
-    (k : Meta.Grind.Goal → LocalContext → MVarId → GrindTacticM (List MVarId)) :
-    GrindTacticM Unit := do
+private def dispatchLoopTac (spec : LoopTacSpec) (stx : Syntax) (g : Meta.Grind.Goal)
+    (parent : LocalContext) (root : MVarId) : GrindTacticM (List MVarId) := do
+  match spec with
+  | .fjump =>
+    let some gs ← Elab.Tactic.Grind.liftGrindM (fjumpCoreWithOpts root (optNamedTerm? stx[1]))
+      | failMsg "fjump: unresolved state parameter or missing join hypothesis; pass `(st := ...)`"
+    return gs
+  | _ =>
+    let (mGrp, wpArgs, grpE) ← root.withContext (exposeGroupGoal root)
+    let plan : List (MVarId × JoinPost) ← match spec with
+      | .floop invIdx muIdx _ => floopInvPlan mGrp grpE ⟨stx[invIdx]⟩ ⟨stx[muIdx]⟩
+      | .fwhile =>
+        fwhilePlan g mGrp wpArgs grpE (optNamedTerm? stx[1]) ⟨stx[5]⟩ ⟨stx[10]⟩
+          (optNamedTerm? stx[12]) (optNamedTerm? stx[13])
+      | .fwhileBreak =>
+        fwhileBreakPlan g mGrp wpArgs ⟨stx[4]⟩ ⟨stx[9]⟩ ⟨stx[14]⟩ ⟨stx[19]⟩
+          ⟨stx[24]⟩ ⟨stx[29]⟩ (optNamedTerm? stx[31]) (optNamedTerm? stx[32])
+      | .fwhileBrkState =>
+        fwhileBrkStatePlan mGrp wpArgs grpE (optNamedTerm? stx[1]) ⟨stx[5]⟩
+          (optNamedTerm? stx[7]) ⟨stx[11]⟩ ⟨stx[16]⟩
+      | .fjoin opts =>
+        let (p1?, p2?) :=
+          if opts.named then (some ⟨stx[4]⟩, none)
+          else match opts.kind with
+            | .same | .zeroSame => (stx[1].getOptional?.map (⟨·⟩), none)
+            | .pair | .seq => (some ⟨stx[1]⟩, some ⟨stx[2]⟩)
+            | .state => (some ⟨stx[4]⟩, some ⟨stx[9]⟩)
+            | _ => (some ⟨stx[1]⟩, none)
+        fjoinOptsPlan mGrp grpE opts p1? p2?
+      | .fjump => pure []
+    Elab.Tactic.Grind.liftGrindM (applyJoinPost parent plan)
+
+private def mkGrind (spec : LoopTacSpec) : GrindTactic := fun stx => do
+  unless stx.getNumArgs == spec.arity do throwUnsupportedSyntax
   let g ← Elab.Tactic.Grind.getMainGoal
   let parent := (← g.mvarId.getDecl).lctx
-  let gs ← k g parent g.mvarId
+  let gs ← dispatchLoopTac spec stx g parent g.mvarId
   Elab.Tactic.Grind.replaceMainGoal (← FC.C0Stepper.childGoals g parent gs)
 
-private def runTacLoop (k : Meta.Grind.Goal → LocalContext → MVarId → GrindTacticM (List MVarId)) :
-    TacticM Unit := do
+private def mkTac (spec : LoopTacSpec) : Tactic := fun stx => do
+  unless stx.getNumArgs == spec.arity do throwUnsupportedSyntax
   let root ← getMainGoal
   let parent := (← root.getDecl).lctx
-  let gs ← FC.runIsolated root fun g => k g parent root
-  let gs' ← gs.mapM fun m => FC.C0Stepper.splitNew m parent
-  replaceMainGoal gs'
+  let gs ← FC.runIsolated root fun g => dispatchLoopTac spec stx g parent root
+  replaceMainGoal (← gs.mapM fun m => FC.C0Stepper.splitNew m parent)
 
-@[grind_tactic grindFloopInv] public def evalFloopInv : GrindTactic := fun stx => do
-  let `(grind| floop_inv (inv := $invStx) (μ := $muStx)) := stx | throwUnsupportedSyntax
-  runGrindLoop fun _ parent root => floopInvCore parent root invStx muStx
+private def mkGJ (opts : FjoinOpts := {}) : GrindTactic := mkGrind (.fjoin opts)
+private def mkTJ (opts : FjoinOpts := {}) : Tactic := mkTac (.fjoin opts)
 
-@[grind_tactic grindFloopInvMuFirst] public def evalFloopInvMuFirst : GrindTactic := fun stx => do
-  let `(grind| floop_inv (μ := $muStx) (inv := $invStx)) := stx | throwUnsupportedSyntax
-  runGrindLoop fun _ parent root => floopInvCore parent root invStx muStx
+private def isJumpGoal (m : MVarId) : MetaM Bool := m.withContext do
+  if let some (_, e) ← FC.C0Stepper.wpHead? m then
+    return e.isAppOfArity ``LeanQbe.T.Expr.jump 6
+  return (← instantiateMVars (← m.getType)).getAppFn.isFVar
 
-@[grind_tactic grindFloopInvPos] public def evalFloopInvPos : GrindTactic := fun stx => do
-  let `(grind| floop_inv $invStx:term $muStx:term) := stx | throwUnsupportedSyntax
-  runGrindLoop fun _ parent root => floopInvCore parent root invStx muStx
+@[grind_tactic grindFloopInv] public def evalFloopInv : GrindTactic := mkGrind (.floop 4 9 11)
+@[grind_tactic grindFloopInvMuFirst] public def evalFloopInvMuFirst : GrindTactic :=
+  mkGrind (.floop 9 4 11)
+@[grind_tactic grindFloopInvPos] public def evalFloopInvPos : GrindTactic := mkGrind (.floop 1 2 3)
+@[tactic tacFloopInv] public def evalTacFloopInv : Tactic := mkTac (.floop 4 9 11)
+@[tactic tacFloopInvMuFirst] public def evalTacFloopInvMuFirst : Tactic := mkTac (.floop 9 4 11)
+@[tactic tacFloopInvPos] public def evalTacFloopInvPos : Tactic := mkTac (.floop 1 2 3)
 
-@[tactic tacFloopInv] public def evalTacFloopInv : Tactic := fun stx => do
-  let `(tactic| floop_inv (inv := $invStx) (μ := $muStx)) := stx | throwUnsupportedSyntax
-  runTacLoop fun _ parent root => floopInvCore parent root invStx muStx
+@[grind_tactic grindFwhile] public def evalFwhile : GrindTactic := mkGrind .fwhile
+@[tactic tacFwhile] public def evalTacFwhile : Tactic := mkTac .fwhile
+@[grind_tactic grindFwhileBreak] public def evalFwhileBreak : GrindTactic := mkGrind .fwhileBreak
+@[tactic tacFwhileBreak] public def evalTacFwhileBreak : Tactic := mkTac .fwhileBreak
+@[grind_tactic grindFwhileBrkState] public def evalFwhileBrkState : GrindTactic :=
+  mkGrind .fwhileBrkState
+@[tactic tacFwhileBrkState] public def evalTacFwhileBrkState : Tactic := mkTac .fwhileBrkState
 
-@[tactic tacFloopInvMuFirst] public def evalTacFloopInvMuFirst : Tactic := fun stx => do
-  let `(tactic| floop_inv (μ := $muStx) (inv := $invStx)) := stx | throwUnsupportedSyntax
-  runTacLoop fun _ parent root => floopInvCore parent root invStx muStx
+@[grind_tactic grindFjoin] public def evalFjoin : GrindTactic := mkGJ
+@[grind_tactic grindFjoinNamed] public def evalFjoinNamed : GrindTactic := mkGJ { named := true }
+@[tactic tacFjoin] public def evalTacFjoin : Tactic := mkTJ
+@[tactic tacFjoinNamed] public def evalTacFjoinNamed : Tactic := mkTJ { named := true }
 
-@[tactic tacFloopInvPos] public def evalTacFloopInvPos : Tactic := fun stx => do
-  let `(tactic| floop_inv $invStx:term $muStx:term) := stx | throwUnsupportedSyntax
-  runTacLoop fun _ parent root => floopInvCore parent root invStx muStx
+@[grind_tactic grindFjoinBang] public def evalFjoinBang : GrindTactic := mkGJ { autoJump := true }
+@[grind_tactic grindFjoinBangNamed] public def evalFjoinBangNamed : GrindTactic :=
+  mkGJ { autoJump := true, named := true }
+@[tactic tacFjoinBang] public def evalTacFjoinBang : Tactic := mkTJ { autoJump := true }
+@[tactic tacFjoinBangNamed] public def evalTacFjoinBangNamed : Tactic :=
+  mkTJ { autoJump := true, named := true }
 
-@[grind_tactic grindFwhile] public def evalFwhile : GrindTactic := fun stx => do
-  let `(grind| fwhile $[(proj := $projStx)]? (μ := $muStx) (inv := $invStx)
-      $[(mem := $memStx)]? $[(R := $rStx)]?) := stx | throwUnsupportedSyntax
-  runGrindLoop fun g parent root => fwhileCore g parent root projStx muStx invStx memStx rStx
+@[grind_tactic grindFjoinSame] public def evalFjoinSame : GrindTactic := mkGJ { kind := .same }
+@[grind_tactic grindFjoinSameNamed] public def evalFjoinSameNamed : GrindTactic :=
+  mkGJ { kind := .same, named := true }
+@[tactic tacFjoinSame] public def evalTacFjoinSame : Tactic := mkTJ { kind := .same }
+@[tactic tacFjoinSameNamed] public def evalTacFjoinSameNamed : Tactic :=
+  mkTJ { kind := .same, named := true }
 
-@[tactic tacFwhile] public def evalTacFwhile : Tactic := fun stx => do
-  let `(tactic| fwhile $[(proj := $projStx)]? (μ := $muStx) (inv := $invStx)
-      $[(mem := $memStx)]? $[(R := $rStx)]?) := stx | throwUnsupportedSyntax
-  runTacLoop fun g parent root => fwhileCore g parent root projStx muStx invStx memStx rStx
+@[grind_tactic grindFjoinIte] public def evalFjoinIte : GrindTactic := mkGJ { kind := .ite }
+@[grind_tactic grindFjoinIteNamed] public def evalFjoinIteNamed : GrindTactic :=
+  mkGJ { kind := .ite, named := true }
+@[tactic tacFjoinIte] public def evalTacFjoinIte : Tactic := mkTJ { kind := .ite }
+@[tactic tacFjoinIteNamed] public def evalTacFjoinIteNamed : Tactic :=
+  mkTJ { kind := .ite, named := true }
 
-@[grind_tactic grindFwhileBreak] public def evalFwhileBreak : GrindTactic := fun stx => do
-  let `(grind| fwhile_break (projBrk := $pbStx) (brkInv := $biStx) (brkMem := $bmStx)
-      (projLp := $plStx) (μ := $muStx) (inv := $invStx)
-      $[(mem := $lpMemStx?)]? $[(R := $rStx)]?) := stx | throwUnsupportedSyntax
-  runGrindLoop fun g _ root =>
-    fwhileBreakCore g root pbStx biStx bmStx plStx muStx invStx lpMemStx? rStx
+@[grind_tactic grindFjoin0] public def evalFjoin0 : GrindTactic := mkGJ { kind := .zero }
+@[tactic tacFjoin0] public def evalTacFjoin0 : Tactic := mkTJ { kind := .zero }
+@[grind_tactic grindFjoin0Bang] public def evalFjoin0Bang : GrindTactic :=
+  mkGJ { kind := .zero, autoJump := true }
+@[tactic tacFjoin0Bang] public def evalTacFjoin0Bang : Tactic :=
+  mkTJ { kind := .zero, autoJump := true }
 
-@[tactic tacFwhileBreak] public def evalTacFwhileBreak : Tactic := fun stx => do
-  let `(tactic| fwhile_break (projBrk := $pbStx) (brkInv := $biStx) (brkMem := $bmStx)
-      (projLp := $plStx) (μ := $muStx) (inv := $invStx)
-      $[(mem := $lpMemStx?)]? $[(R := $rStx)]?) := stx | throwUnsupportedSyntax
-  runTacLoop fun g _ root =>
-    fwhileBreakCore g root pbStx biStx bmStx plStx muStx invStx lpMemStx? rStx
+@[grind_tactic grindFjoin0Same] public def evalFjoin0Same : GrindTactic :=
+  mkGJ { kind := .zeroSame }
+@[grind_tactic grindFjoin0SameNamed] public def evalFjoin0SameNamed : GrindTactic :=
+  mkGJ { kind := .zeroSame, named := true }
+@[tactic tacFjoin0Same] public def evalTacFjoin0Same : Tactic := mkTJ { kind := .zeroSame }
+@[tactic tacFjoin0SameNamed] public def evalTacFjoin0SameNamed : Tactic :=
+  mkTJ { kind := .zeroSame, named := true }
 
-@[grind_tactic grindFwhileBrkState] public def evalFwhileBrkState : GrindTactic := fun stx => do
-  let `(grind| fwhile_brk_state $[(projB := $pbStx)]? (invB := $ibStx)
-      $[(projL := $plStx)]? (μ := $muStx) (invL := $ilStx)) := stx | throwUnsupportedSyntax
-  runGrindLoop fun _ parent root => fwhileBrkStateCore parent root pbStx ibStx plStx muStx ilStx
+@[grind_tactic grindFjoin2] public def evalFjoin2 : GrindTactic := mkGJ { kind := .pair }
+@[tactic tacFjoin2] public def evalTacFjoin2 : Tactic := mkTJ { kind := .pair }
+@[grind_tactic grindFjoinSeq] public def evalFjoinSeq : GrindTactic := mkGJ { kind := .seq }
+@[tactic tacFjoinSeq] public def evalTacFjoinSeq : Tactic := mkTJ { kind := .seq }
 
-@[tactic tacFwhileBrkState] public def evalTacFwhileBrkState : Tactic := fun stx => do
-  let `(tactic| fwhile_brk_state $[(projB := $pbStx)]? (invB := $ibStx)
-      $[(projL := $plStx)]? (μ := $muStx) (invL := $ilStx)) := stx | throwUnsupportedSyntax
-  runTacLoop fun _ parent root => fwhileBrkStateCore parent root pbStx ibStx plStx muStx ilStx
+@[grind_tactic grindFjoinState] public def evalFjoinState : GrindTactic := mkGJ { kind := .state }
+@[tactic tacFjoinState] public def evalTacFjoinState : Tactic := mkTJ { kind := .state }
+@[grind_tactic grindFjoinStateBang] public def evalFjoinStateBang : GrindTactic :=
+  mkGJ { kind := .state, autoJump := true }
+@[tactic tacFjoinStateBang] public def evalTacFjoinStateBang : Tactic :=
+  mkTJ { kind := .state, autoJump := true }
 
-@[grind_tactic grindFjoin] public def evalFjoin : GrindTactic := fun stx => do
-  let `(grind| fjoin $p:term) := stx | throwUnsupportedSyntax
-  runGrindLoop fun _ parent root => fjoinCore parent root p false false
-
-@[grind_tactic grindFjoinNamed] public def evalFjoinNamed : GrindTactic := fun stx => do
-  let `(grind| fjoin (P := $p:term)) := stx | throwUnsupportedSyntax
-  runGrindLoop fun _ parent root => fjoinCore parent root p false false
-
-@[tactic tacFjoin] public def evalTacFjoin : Tactic := fun stx => do
-  let `(tactic| fjoin $p:term) := stx | throwUnsupportedSyntax
-  runTacLoop fun _ parent root => fjoinCore parent root p false false
-
-@[tactic tacFjoinNamed] public def evalTacFjoinNamed : Tactic := fun stx => do
-  let `(tactic| fjoin (P := $p:term)) := stx | throwUnsupportedSyntax
-  runTacLoop fun _ parent root => fjoinCore parent root p false false
-
-@[grind_tactic grindFjoinBang] public def evalFjoinBang : GrindTactic := fun stx => do
-  let `(grind| fjoin! $p:term) := stx | throwUnsupportedSyntax
-  runGrindLoop fun _ parent root => fjoinCore parent root p false true
-
-@[grind_tactic grindFjoinBangNamed] public def evalFjoinBangNamed : GrindTactic := fun stx => do
-  let `(grind| fjoin! (P := $p:term)) := stx | throwUnsupportedSyntax
-  runGrindLoop fun _ parent root => fjoinCore parent root p false true
-
-@[tactic tacFjoinBang] public def evalTacFjoinBang : Tactic := fun stx => do
-  let `(tactic| fjoin! $p:term) := stx | throwUnsupportedSyntax
-  runTacLoop fun _ parent root => fjoinCore parent root p false true
-
-@[tactic tacFjoinBangNamed] public def evalTacFjoinBangNamed : Tactic := fun stx => do
-  let `(tactic| fjoin! (P := $p:term)) := stx | throwUnsupportedSyntax
-  runTacLoop fun _ parent root => fjoinCore parent root p false true
-
-@[grind_tactic grindFjoinSame] public def evalFjoinSame : GrindTactic := fun stx => do
-  let `(grind| fjoin_same $[$p:term]?) := stx | throwUnsupportedSyntax
-  runGrindLoop fun _ parent root => fjoinSameCore parent root p
-
-@[grind_tactic grindFjoinSameNamed] public def evalFjoinSameNamed : GrindTactic := fun stx => do
-  let `(grind| fjoin_same (P := $p:term)) := stx | throwUnsupportedSyntax
-  runGrindLoop fun _ parent root => fjoinSameCore parent root (some p)
-
-@[tactic tacFjoinSame] public def evalTacFjoinSame : Tactic := fun stx => do
-  let `(tactic| fjoin_same $[$p:term]?) := stx | throwUnsupportedSyntax
-  runTacLoop fun _ parent root => fjoinSameCore parent root p
-
-@[tactic tacFjoinSameNamed] public def evalTacFjoinSameNamed : Tactic := fun stx => do
-  let `(tactic| fjoin_same (P := $p:term)) := stx | throwUnsupportedSyntax
-  runTacLoop fun _ parent root => fjoinSameCore parent root (some p)
-
-@[grind_tactic grindFjoinIte] public def evalFjoinIte : GrindTactic := fun stx => do
-  let `(grind| fjoin_ite $p:term) := stx | throwUnsupportedSyntax
-  runGrindLoop fun _ parent root => fjoinCore parent root p true false
-
-@[grind_tactic grindFjoinIteNamed] public def evalFjoinIteNamed : GrindTactic := fun stx => do
-  let `(grind| fjoin_ite (P := $p:term)) := stx | throwUnsupportedSyntax
-  runGrindLoop fun _ parent root => fjoinCore parent root p true false
-
-@[tactic tacFjoinIte] public def evalTacFjoinIte : Tactic := fun stx => do
-  let `(tactic| fjoin_ite $p:term) := stx | throwUnsupportedSyntax
-  runTacLoop fun _ parent root => fjoinCore parent root p true false
-
-@[tactic tacFjoinIteNamed] public def evalTacFjoinIteNamed : Tactic := fun stx => do
-  let `(tactic| fjoin_ite (P := $p:term)) := stx | throwUnsupportedSyntax
-  runTacLoop fun _ parent root => fjoinCore parent root p true false
-
-@[grind_tactic grindFjoin0] public def evalFjoin0 : GrindTactic := fun stx => do
-  let `(grind| fjoin0 $p:term) := stx | throwUnsupportedSyntax
-  runGrindLoop fun _ parent root => fjoin0Core parent root p false
-
-@[tactic tacFjoin0] public def evalTacFjoin0 : Tactic := fun stx => do
-  let `(tactic| fjoin0 $p:term) := stx | throwUnsupportedSyntax
-  runTacLoop fun _ parent root => fjoin0Core parent root p false
-
-@[grind_tactic grindFjoin0Bang] public def evalFjoin0Bang : GrindTactic := fun stx => do
-  let `(grind| fjoin0! $p:term) := stx | throwUnsupportedSyntax
-  runGrindLoop fun _ parent root => fjoin0Core parent root p true
-
-@[tactic tacFjoin0Bang] public def evalTacFjoin0Bang : Tactic := fun stx => do
-  let `(tactic| fjoin0! $p:term) := stx | throwUnsupportedSyntax
-  runTacLoop fun _ parent root => fjoin0Core parent root p true
-
-@[grind_tactic grindFjoin0Same] public def evalFjoin0Same : GrindTactic := fun stx => do
-  let `(grind| fjoin0_same $[$p:term]?) := stx | throwUnsupportedSyntax
-  runGrindLoop fun _ parent root => fjoin0SameCore parent root p
-
-@[grind_tactic grindFjoin0SameNamed] public def evalFjoin0SameNamed : GrindTactic := fun stx => do
-  let `(grind| fjoin0_same (P := $p:term)) := stx | throwUnsupportedSyntax
-  runGrindLoop fun _ parent root => fjoin0SameCore parent root (some p)
-
-@[tactic tacFjoin0Same] public def evalTacFjoin0Same : Tactic := fun stx => do
-  let `(tactic| fjoin0_same $[$p:term]?) := stx | throwUnsupportedSyntax
-  runTacLoop fun _ parent root => fjoin0SameCore parent root p
-
-@[tactic tacFjoin0SameNamed] public def evalTacFjoin0SameNamed : Tactic := fun stx => do
-  let `(tactic| fjoin0_same (P := $p:term)) := stx | throwUnsupportedSyntax
-  runTacLoop fun _ parent root => fjoin0SameCore parent root (some p)
-
-@[grind_tactic grindFjoin2] public def evalFjoin2 : GrindTactic := fun stx => do
-  let `(grind| fjoin2 $p1:term $p2:term) := stx | throwUnsupportedSyntax
-  runGrindLoop fun _ _ root => fjoin2Core root p1 p2
-
-@[tactic tacFjoin2] public def evalTacFjoin2 : Tactic := fun stx => do
-  let `(tactic| fjoin2 $p1:term $p2:term) := stx | throwUnsupportedSyntax
-  runTacLoop fun _ _ root => fjoin2Core root p1 p2
-
-@[grind_tactic grindFjoinSeq] public def evalFjoinSeq : GrindTactic := fun stx => do
-  let `(grind| fjoin_seq $p1:term $p2:term) := stx | throwUnsupportedSyntax
-  runGrindLoop fun _ _ root => fjoinSeqCore root p1 p2
-
-@[tactic tacFjoinSeq] public def evalTacFjoinSeq : Tactic := fun stx => do
-  let `(tactic| fjoin_seq $p1:term $p2:term) := stx | throwUnsupportedSyntax
-  runTacLoop fun _ _ root => fjoinSeqCore root p1 p2
-
-@[grind_tactic grindFjoinState] public def evalFjoinState : GrindTactic := fun stx => do
-  let `(grind| fjoin_state (proj := $projStx) (inv := $invStx)) := stx | throwUnsupportedSyntax
-  runGrindLoop fun _ parent root => fjoinStateCore parent root projStx invStx false
-
-@[tactic tacFjoinState] public def evalTacFjoinState : Tactic := fun stx => do
-  let `(tactic| fjoin_state (proj := $projStx) (inv := $invStx)) := stx | throwUnsupportedSyntax
-  runTacLoop fun _ parent root => fjoinStateCore parent root projStx invStx false
-
-@[grind_tactic grindFjoinStateBang] public def evalFjoinStateBang : GrindTactic := fun stx => do
-  let `(grind| fjoin_state! (proj := $projStx) (inv := $invStx)) := stx | throwUnsupportedSyntax
-  runGrindLoop fun _ parent root => fjoinStateCore parent root projStx invStx true
-
-@[tactic tacFjoinStateBang] public def evalTacFjoinStateBang : Tactic := fun stx => do
-  let `(tactic| fjoin_state! (proj := $projStx) (inv := $invStx)) := stx | throwUnsupportedSyntax
-  runTacLoop fun _ parent root => fjoinStateCore parent root projStx invStx true
-
-@[grind_tactic grindFjump] public def evalFjump : GrindTactic := fun stx => do
-  let `(grind| fjump $[(st := $stStx)]?) := stx | throwUnsupportedSyntax
-  runGrindLoop fun _ _ root => fjumpCore root stStx
-
-@[tactic tacFjump] public def evalTacFjump : Tactic := fun stx => do
-  let `(tactic| fjump $[(st := $stStx)]?) := stx | throwUnsupportedSyntax
-  runTacLoop fun _ _ root => fjumpCore root stStx
+@[grind_tactic grindFjump] public def evalFjump : GrindTactic := mkGrind .fjump
+@[tactic tacFjump] public def evalTacFjump : Tactic := mkTac .fjump
 
 @[grind_tactic grindFjumps] public def evalFjumps : GrindTactic := fun _ => do
-  let goals ← Elab.Tactic.Grind.getGoals
-  let mut out : List Meta.Grind.Goal := []
-  for g in goals do
-    if ← g.mvarId.isAssigned then continue
-    let isJmp ← g.mvarId.withContext do
-      if let some (_, e) ← FC.C0Stepper.wpHead? g.mvarId then
-        pure (e.isAppOfArity ``LeanQbe.T.Expr.jump 6)
-      else
-        let ty ← instantiateMVars (← g.mvarId.getType)
-        pure ty.getAppFn.isFVar
-    if !isJmp then
-      out := out ++ [g]
-    else
-      let parent := (← g.mvarId.getDecl).lctx
-      let saved ← saveState
-      let gs? ← Elab.Tactic.Grind.liftGrindM (fjumpCoreWithOpts g.mvarId none)
-      match gs? with
-      | some gs => out := out ++ (← FC.C0Stepper.childGoals g parent gs)
-      | none =>
-        restoreState saved
-        out := out ++ [g]
-  Elab.Tactic.Grind.setGoals out
+  let rec go : List Meta.Grind.Goal → GrindTacticM (List Meta.Grind.Goal)
+    | [] => pure []
+    | g :: gs => do
+      if ← g.mvarId.isAssigned then return ← go gs
+      let hd ← if !(← isJumpGoal g.mvarId) then pure [g] else do
+        let parent := (← g.mvarId.getDecl).lctx
+        let saved ← saveState
+        match ← Elab.Tactic.Grind.liftGrindM (fjumpCoreWithOpts g.mvarId none) with
+        | some sub => FC.C0Stepper.childGoals g parent sub
+        | none => restoreState saved; pure [g]
+      return hd ++ (← go gs)
+  Elab.Tactic.Grind.setGoals (← go (← Elab.Tactic.Grind.getGoals))
 
 @[tactic tacFjumps] public def evalTacFjumps : Tactic := fun _ => do
-  let goals ← getGoals
-  let mut out : List MVarId := []
-  for root in goals do
-    if ← root.isAssigned then continue
-    let saved ← saveState
-    try
-      let gs ← FC.runIsolated root fun _ => do
-        let some gs ← Elab.Tactic.Grind.liftGrindM (fjumpCoreWithOpts root none)
-          | throwError "not jump"
-        return gs
-      out := out ++ gs
-    catch _ =>
-      restoreState saved
-      out := out ++ [root]
-  setGoals out
+  let rec go : List MVarId → TacticM (List MVarId)
+    | [] => pure []
+    | root :: rs => do
+      if ← root.isAssigned then return ← go rs
+      let saved ← saveState
+      let hd ← try
+        FC.runIsolated root fun _ => do
+          let some gs ← Elab.Tactic.Grind.liftGrindM (fjumpCoreWithOpts root none)
+            | throwError "not jump"
+          return gs
+      catch _ => restoreState saved; pure [root]
+      return hd ++ (← go rs)
+  setGoals (← go (← getGoals))
 
 @[grind_tactic grindPeelBlocks] public def evalPeelBlocks : GrindTactic := fun _ => do
   let g ← Elab.Tactic.Grind.getMainGoal
@@ -1754,8 +1422,7 @@ private def runTacLoop (k : Meta.Grind.Goal → LocalContext → MVarId → Grin
 
 @[tactic tacPeelBlocks] public def evalTacPeelBlocks : Tactic := fun _ => do
   let root ← getMainGoal
-  let m' ← FC.runIsolated root fun _ =>
-    Elab.Tactic.Grind.liftGrindM (dsimpGoalWpExpr root)
+  let m' ← FC.runIsolated root fun _ => Elab.Tactic.Grind.liftGrindM (dsimpGoalWpExpr root)
   replaceMainGoal [m']
 
 end
