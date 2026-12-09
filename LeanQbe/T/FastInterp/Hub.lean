@@ -93,6 +93,15 @@ public import LeanQbe.T.FastInterp.Pack64VMStep
 public import LeanQbe.T.FastInterp.Pack64VMStepSound
 public import LeanQbe.T.FastInterp.ParallelCompile
 public import LeanQbe.T.FastInterp.ProgClosed
+public import LeanQbe.T.FastInterp.RB64
+public import LeanQbe.T.FastInterp.RB64.Compile
+public import LeanQbe.T.FastInterp.RB64.Emit
+public import LeanQbe.T.FastInterp.RB64.Isa
+public import LeanQbe.T.FastInterp.RB64.Lower
+public import LeanQbe.T.FastInterp.RB64.Sem
+public import LeanQbe.T.FastInterp.RB64.SemLemmas
+public import LeanQbe.T.FastInterp.RB64.Statements
+public import LeanQbe.T.FastInterp.RB64.VM
 public import LeanQbe.T.FastInterp.Realization
 public import LeanQbe.T.FastInterp.RelLemmas
 public import LeanQbe.T.FastInterp.ScanKernel
