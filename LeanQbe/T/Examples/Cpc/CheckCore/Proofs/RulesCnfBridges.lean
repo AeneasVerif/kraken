@@ -47,9 +47,8 @@ public theorem nodeRec?_some_lt {d : DagView} {i : Nat} {nr : NodeRec}
     · simp [hc] at h
 
 private theorem toUInt16_of_stepOpOfUInt16? {u : UInt16} {op : StepOp}
-    (h : StepOp.ofUInt16? u = some op) : op.toUInt16 = u := by
-  unfold StepOp.ofUInt16? at h
-  split at h <;> cases h <;> rfl
+    (h : StepOp.ofUInt16? u = some op) : op.toUInt16 = u :=
+  StepOp.toUInt16_of_ofUInt16? h
 
 private theorem castDynList?_one_loc {R : Type} {U D : Nat → Type} (σ : SmtSort)
     (x : Value R U D σ) : castDynList? σ [(⟨σ, x⟩ : DynVal R U D)] = some [x] := by
@@ -109,12 +108,15 @@ public theorem pureDag_holds_not (hctx : PureDagEvalCtx d tm ev holds) {i : Nat}
   have hopS : NodeOp.ofUInt16? nr.op = some .not := by rw [hop]; rfl
   rcases pureDag_in1_spec hctx hi hr har hopS with ⟨hc0, pref, _, hprefS, hty⟩
   have hc0P : nr.a0.toNat < pref.size := by omega
-  simp only [checkOpTypingB, List.map_cons, List.map_nil, hc0P, ↓reduceDIte,
+  dsimp only [checkOpTypingB] at hty
+  simp only [List.map_cons, List.map_nil, hc0P, ↓reduceDIte,
     Bool.and_eq_true, beq_iff_eq, List.cons.injEq, and_true] at hty
   have hs0 : d.nodeSortExt nr.a0.toNat = .bool := (hprefS _ hc0P).symm.trans hty.1
   have ha0Lt : nr.a0.toNat < d.nNodes := Nat.lt_trans hc0 hi
   have hev := hctx.in1Eq i hi nr .not ⟨.bool, ¬ holds nr.a0.toNat⟩ hr har hopS rfl hc0
-    (by rw [pureDag_ev_bool hctx ha0Lt hs0]; simp [evalTheoryOp?, castDynList?_one_loc]; rfl)
+    (by rw [pureDag_ev_bool hctx ha0Lt hs0]
+        dsimp only [evalTheoryOp?]
+        simp [castDynList?_one_loc]; rfl)
   exact ⟨hi, ha0Lt, hty.2, hs0, (hctx.holdsEq i hi).trans (by rw [hev]; rfl)⟩
 
 public theorem pureDag_unwrapNot_holds (hctx : PureDagEvalCtx d tm ev holds)
@@ -164,40 +166,50 @@ public theorem pureDag_holds_binBool (hctx : PureDagEvalCtx d tm ev holds)
   have hc1P : nr.a1.toNat < pref.size := by omega
   have ha0Lt : nr.a0.toNat < d.nNodes := Nat.lt_trans hc0 hi
   have ha1Lt : nr.a1.toNat < d.nNodes := Nat.lt_trans hc1 hi
-  unfold checkOpTypingB at hty
-  simp only [List.map_cons, List.map_nil, hc0P, hc1P, ↓reduceDIte] at hty
   rcases hdom with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-  · simp only [allEqSort, Bool.and_eq_true, beq_iff_eq, and_true] at hty
+  · dsimp only [checkOpTypingB] at hty
+    simp only [List.map_cons, List.map_nil, hc0P, hc1P, ↓reduceDIte,
+      allEqSort, Bool.and_eq_true, beq_iff_eq, and_true] at hty
     have hs0 := (hprefS _ hc0P).symm.trans hty.1.2.1
     have hs1 := (hprefS _ hc1P).symm.trans hty.1.2.2
     have hev := hctx.in2Eq i hi nr .and ⟨.bool, Core.smtAnd (holds nr.a0.toNat)
       (holds nr.a1.toNat)⟩ hr har hopS hnT rfl hc0 hc1
       (by rw [pureDag_ev_bool hctx ha0Lt hs0, pureDag_ev_bool hctx ha1Lt hs1]
-          simp [evalTheoryOp?, castDynList?_two_loc, foldLeft1_two_loc])
+          dsimp only [evalTheoryOp?]
+          simp [castDynList?_two_loc, foldLeft1_two_loc])
     exact ⟨hi, ha0Lt, ha1Lt, hty.2, hs0, hs1, (hctx.holdsEq i hi).trans (by rw [hev]; rfl)⟩
-  · simp only [allEqSort, Bool.and_eq_true, beq_iff_eq, and_true] at hty
+  · dsimp only [checkOpTypingB] at hty
+    simp only [List.map_cons, List.map_nil, hc0P, hc1P, ↓reduceDIte,
+      allEqSort, Bool.and_eq_true, beq_iff_eq, and_true] at hty
     have hs0 := (hprefS _ hc0P).symm.trans hty.1.2.1
     have hs1 := (hprefS _ hc1P).symm.trans hty.1.2.2
     have hev := hctx.in2Eq i hi nr .or ⟨.bool, Core.smtOr (holds nr.a0.toNat)
       (holds nr.a1.toNat)⟩ hr har hopS hnT rfl hc0 hc1
       (by rw [pureDag_ev_bool hctx ha0Lt hs0, pureDag_ev_bool hctx ha1Lt hs1]
-          simp [evalTheoryOp?, castDynList?_two_loc, foldLeft1_two_loc])
+          dsimp only [evalTheoryOp?]
+          simp [castDynList?_two_loc, foldLeft1_two_loc])
     exact ⟨hi, ha0Lt, ha1Lt, hty.2, hs0, hs1, (hctx.holdsEq i hi).trans (by rw [hev]; rfl)⟩
-  · simp only [Bool.and_eq_true, beq_iff_eq, List.cons.injEq, and_true] at hty
+  · dsimp only [checkOpTypingB] at hty
+    simp only [List.map_cons, List.map_nil, hc0P, hc1P, ↓reduceDIte,
+      Bool.and_eq_true, beq_iff_eq, List.cons.injEq, and_true] at hty
     have hs0 := (hprefS _ hc0P).symm.trans hty.1.1
     have hs1 := (hprefS _ hc1P).symm.trans hty.1.2
     have hev := hctx.in2Eq i hi nr .implies ⟨.bool, Core.smtImp (holds nr.a0.toNat)
       (holds nr.a1.toNat)⟩ hr har hopS hnT rfl hc0 hc1
       (by rw [pureDag_ev_bool hctx ha0Lt hs0, pureDag_ev_bool hctx ha1Lt hs1]
-          simp [evalTheoryOp?, castDynList?_two_loc])
+          dsimp only [evalTheoryOp?]
+          simp [castDynList?_two_loc])
     exact ⟨hi, ha0Lt, ha1Lt, hty.2, hs0, hs1, (hctx.holdsEq i hi).trans (by rw [hev]; rfl)⟩
-  · simp only [allEqSort, Bool.and_eq_true, beq_iff_eq, and_true] at hty
+  · dsimp only [checkOpTypingB] at hty
+    simp only [List.map_cons, List.map_nil, hc0P, hc1P, ↓reduceDIte,
+      allEqSort, Bool.and_eq_true, beq_iff_eq, and_true] at hty
     have hs0 := (hprefS _ hc0P).symm.trans hty.1.2.1
     have hs1 := (hprefS _ hc1P).symm.trans hty.1.2.2
     have hev := hctx.in2Eq i hi nr .xor ⟨.bool, Core.smtXor (holds nr.a0.toNat)
       (holds nr.a1.toNat)⟩ hr har hopS hnT rfl hc0 hc1
       (by rw [pureDag_ev_bool hctx ha0Lt hs0, pureDag_ev_bool hctx ha1Lt hs1]
-          simp [evalTheoryOp?, castDynList?_two_loc, foldLeft1_two_loc])
+          dsimp only [evalTheoryOp?]
+          simp [castDynList?_two_loc, foldLeft1_two_loc])
     exact ⟨hi, ha0Lt, ha1Lt, hty.2, hs0, hs1, (hctx.holdsEq i hi).trans (by rw [hev]; rfl)⟩
 
 public theorem pureDag_binChildren_bool (hctx : PureDagEvalCtx d tm ev holds)
@@ -235,7 +247,8 @@ public theorem pureDag_holds_eq_bool (hctx : PureDagEvalCtx d tm ev holds)
   rcases pureDag_in2_spec hctx hi hr har hopS (by decide) with ⟨hc0, hc1, pref, _, hprefS, hty⟩
   have hc0P : nr.a0.toNat < pref.size := by omega
   have hc1P : nr.a1.toNat < pref.size := by omega
-  simp only [checkOpTypingB, List.map_cons, List.map_nil, hc0P, hc1P, ↓reduceDIte,
+  dsimp only [checkOpTypingB] at hty
+  simp only [List.map_cons, List.map_nil, hc0P, hc1P, ↓reduceDIte,
     allEqSort, Bool.and_eq_true, beq_iff_eq] at hty
   have hs1 : d.nodeSortExt nr.a1.toNat = .bool :=
     (hprefS _ hc1P).symm.trans (hty.1.1.trans ((hprefS _ hc0P).trans hs0))
@@ -243,7 +256,8 @@ public theorem pureDag_holds_eq_bool (hctx : PureDagEvalCtx d tm ev holds)
     hr har hopS (by decide) rfl hc0 hc1
     (by rw [pureDag_ev_bool hctx (Nat.lt_trans hc0 hi) hs0,
             pureDag_ev_bool hctx (Nat.lt_trans hc1 hi) hs1]
-        simp [evalTheoryOp?, castDynList?_two_loc])
+        dsimp only [evalTheoryOp?]
+        simp [castDynList?_two_loc])
   exact (hctx.holdsEq i hi).trans (by rw [hev]; rfl)
 
 private theorem pureDag_holds_ite_bool (hctx : PureDagEvalCtx d tm ev holds)
@@ -276,7 +290,7 @@ private theorem pureDag_holds_ite_bool (hctx : PureDagEvalCtx d tm ev holds)
   have htPS : t.toNat < pref.size := by omega
   have hePS : e.toNat < pref.size := by omega
   rw [hcsEq] at hty
-  unfold checkOpTypingB at hty
+  dsimp only [checkOpTypingB] at hty
   simp only [List.map_cons, List.map_nil, hcPS, htPS, hePS, ↓reduceDIte, hsI] at hty
   cases hsc0 : pref[c.toNat].sort <;> try (rw [hsc0] at hty; cases hty)
   rw [hsc0] at hty
@@ -295,7 +309,7 @@ private theorem pureDag_holds_ite_bool (hctx : PureDagEvalCtx d tm ev holds)
   have hev := hctx.poolEq i hi nr .ite bcs
     ⟨.bool, Core.smtIte (holds c.toNat) (holds t.toNat) (holds e.toNat)⟩
     hr har hopS (by decide) rfl rfl hbcs
-    (by rw [hvals]; simp [evalTheoryOp?, castDynVal?_self])
+    (by rw [hvals]; dsimp only [evalTheoryOp?]; simp [castDynVal?_self])
   exact (hctx.holdsEq i hi).trans (by rw [hev]; rfl)
 
 public theorem pureDag_holds_pooled_and (hctx : PureDagEvalCtx d tm ev holds)
@@ -310,7 +324,8 @@ public theorem pureDag_holds_pooled_and (hctx : PureDagEvalCtx d tm ev holds)
   have hopS : NodeOp.ofUInt16? nr.op = some .and := by rw [hop]; rfl
   rcases pureDag_pooled_spec hctx hi hr har hopS (by decide) rfl with ⟨_, _, _, _, _, hex, hty⟩
   have hsI : d.nodeSortExt i = .bool := by
-    simp only [checkOpTypingB, Bool.and_eq_true, beq_iff_eq] at hty; exact hty.2
+    dsimp only [checkOpTypingB] at hty
+    simp only [Bool.and_eq_true, beq_iff_eq] at hty; exact hty.2
   rcases extractPoolChildren?_map_range (d.poolForNode i) i nr.a1.toNat nr.a0.toNat hex
     with ⟨_, hmemBnd, hpoolGet0, _⟩
   rcases pureDag_pooled_uniform hctx hi hr har hopS (by decide) rfl rfl .bool holds
@@ -363,7 +378,8 @@ public theorem pureDag_holds_pooled_or (hctx : PureDagEvalCtx d tm ev holds)
   have hopS : NodeOp.ofUInt16? nr.op = some .or := by rw [hop]; rfl
   rcases pureDag_pooled_spec hctx hi hr har hopS (by decide) rfl with ⟨_, _, _, _, _, hex, hty⟩
   have hsI : d.nodeSortExt i = .bool := by
-    simp only [checkOpTypingB, Bool.and_eq_true, beq_iff_eq] at hty; exact hty.2
+    dsimp only [checkOpTypingB] at hty
+    simp only [Bool.and_eq_true, beq_iff_eq] at hty; exact hty.2
   rcases extractPoolChildren?_map_range (d.poolForNode i) i nr.a1.toNat nr.a0.toNat hex
     with ⟨_, hmemBnd, hpoolGet0, _⟩
   rcases pureDag_pooled_uniform hctx hi hr har hopS (by decide) rfl rfl .bool holds
@@ -751,6 +767,19 @@ private theorem pureDag_tseitin3Lit_ite (hctx : PureDagEvalCtx d tm ev holds)
     rw [hiff, pureDag_matchNot_holds hctx hk.1, pureDag_matchNot_holds hctx hk.2]
     exact tseitin_rule_prop_valid .cnfIteNeg3 rfl [] _ _ _
 
+private theorem dagTseitin3LitB_op_ok {d : DagView} {op : StepOp} {l0 l1 l2 : UInt32}
+    (h : dagTseitin3LitB d op.toUInt16 l0 l1 l2 = true) :
+    (match op with
+     | .cnfAndNeg | .cnfOrPos | .cnfImpliesPos
+     | .cnfEquivPos1 | .cnfEquivPos2 | .cnfEquivNeg1 | .cnfEquivNeg2
+     | .cnfXorPos1 | .cnfXorPos2 | .cnfXorNeg1 | .cnfXorNeg2
+     | .cnfItePos1 | .cnfItePos2 | .cnfItePos3
+     | .cnfIteNeg1 | .cnfIteNeg2 | .cnfIteNeg3 => true
+     | _ => false) = true := by
+  dsimp only [dagTseitin3LitB] at h
+  rw [StepOp.ofUInt16?_toUInt16] at h
+  cases op <;> first | rfl | cases h
+
 private theorem pureDag_tseitin3Lit_sound (hctx : PureDagEvalCtx d tm ev holds)
     {opc : UInt16} {l0 l1 l2 : UInt32} (hs0 : d.nodeSortExt l0.toNat = .bool)
     (h : dagTseitin3LitB d opc l0 l1 l2 = true) :
@@ -760,7 +789,8 @@ private theorem pureDag_tseitin3Lit_sound (hctx : PureDagEvalCtx d tm ev holds)
   | some op =>
     have hopcCode : opc = op.toUInt16 := (toUInt16_of_stepOpOfUInt16? hopc).symm
     rw [hopcCode] at h
-    cases op <;> try (unfold dagTseitin3LitB at h; rw [StepOp.ofUInt16?_toUInt16] at h; cases h)
+    have hok := dagTseitin3LitB_op_ok h
+    cases op <;> try cases hok
     · unfold dagTseitin3LitB at h; rw [StepOp.ofUInt16?_toUInt16] at h; dsimp only at h
       cases hb : dagBinChildren? d l0.toNat NodeOp.and.toUInt16 with
       | none => rw [hb] at h; cases h
