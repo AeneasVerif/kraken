@@ -6,6 +6,7 @@ module
 
 public import JitCecCore
 public import WholeAttest
+public import Layer4Bridge
 public import LeanQbe.T.Examples.Cec.ShardCoverNative.Cert
 public import LeanQbe.T.Examples.Cec.MulCutNative.Cert
 public import LeanQbeAttest
@@ -15,6 +16,7 @@ meta import Lean
 meta import LeanQbeAttest
 meta import JitCecCore
 meta import WholeAttest
+meta import Layer4Bridge
 meta import LeanQbe.T.Examples.Cec.ShardCoverNative.Cert
 meta import LeanQbe.T.Examples.Cec.MulCutNative.Cert
 meta import LeanQbe.T.Amd64.Examples.NativeShardCover
@@ -37,7 +39,7 @@ test exercising BOTH newly verified Layer-4 native procedures in concert:
      and shell levels: `(x1 ∧ x2) ∧ x3` vs `x3 ∧ (x2 ∧ x1)`).
 3. **In-Kernel End-to-End Stitching (`<= std3` + `5` `_native_obs`):**
    - Composes all `5` live native postconditions in-kernel via
-     `WholeAttest.tgt_evalLit_eq_of_mulCutPosts` +
+     `Layer4Bridge.tgt_evalLit_eq_of_mulCutPosts` +
      `ShardCoverNative.miterEquiv_of_native_trim_cover` into
      **`Layer4ComposeTest.layer4_e2e_miter_equiv : MiterEquiv origProb.toMiter`**,
    - Asserts `loadedImages == 2` (`NativeShardCover` + `NativeMulCut`) and
@@ -59,6 +61,7 @@ open LeanQbe.T.Examples.Cec.ShardCoverNative
 open LeanQbe.T.Examples.Cec.MulCutNative
 open JitCecCore
 open WholeAttest
+open Layer4Bridge
 
 /-! ## 1. Synthetic `2`-Output Miter, COI-Trimmed Shards & Gold/Impl `MulCutProblem`s -/
 
