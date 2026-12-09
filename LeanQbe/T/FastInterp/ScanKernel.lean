@@ -118,6 +118,7 @@ structure ScanU32ShlEqDesc where
   headerOff : Nat
   foundOff : Nat
   exitOff : Nat
+  postInc : Bool := false
   deriving DecidableEq, Repr, BEq, Inhabited
 
 /-- Unified generic `ScanKernel` descriptor for `Pack64` side-table attachment. -/
@@ -1558,7 +1559,8 @@ theorem execScanU32OrEqHi_eq_scan (desc : ScanU32OrEqDesc) (hi mem : ByteArray)
                 i0 lim base target mem with
             | none => none
             | some (found, iFinal) =>
-              let hi1 := Frame.set hi desc.sIdx iFinal hsIdx hhi
+              let iOut := if found && desc.postInc then iFinal + 1 else iFinal
+              let hi1 := Frame.set hi desc.sIdx iOut hsIdx hhi
               some (if found then desc.foundOff else desc.exitOff, hi1))
           (fun _ => none))
         (fun _ => none))
@@ -2211,7 +2213,43 @@ def checkScanU32ShlEqAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Arr
                 some {
                   sIdx := sIdx, sLim := sLim, sBase := sBase, sTarget := sTarget,
                   sh := 0, maskSh := 0xffffffff, idx32 := idx32, isRotated := true,
-                  headerOff := st, foundOff := foundOff, exitOff := exitOff
+                  headerOff := st, foundOff := foundOff, exitOff := exitOff, postInc := false
+                }
+              else none
+            else none
+          | _, _ => none
+        | some (.ld4x t0 sBase sIdx 0 0xffffffff),
+          some (.addI sIdx1d sIdx1s 1 maskIdx),
+          some (.jeq a2 b2 foundPc),
+          some (.jult sIdx3 sLim backPc) =>
+          let idx32? : Option Bool :=
+            if maskIdx == 0xffffffff then some true
+            else if maskIdx == 0xffffffffffffffff then some false
+            else none
+          match idx32?, matchCommArg? a2 b2 t0 with
+          | some idx32, some sTarget =>
+            if e ≤ foundPc.toNat then
+              let foundOff := foundPc.toNat - e
+              let exitOff := st + 4
+              let foundLive := liveIn.getD foundOff #[]
+              let exitLive := liveIn.getD exitOff #[]
+              let core : List Slot := [sIdx, sLim, sBase, sTarget]
+              let pcsOk :=
+                foundOff < slice.size && backPc.toNat == e + st &&
+                foundLive.size == ns && exitLive.size == ns
+              let regsOk := sIdx1d == sIdx && sIdx1s == sIdx && sIdx3 == sIdx
+              let boundsOk := core.all (·.toNat < ns) && t0.toNat < ns
+              let disjointOk :=
+                sIdx != sLim && sIdx != sBase && sIdx != sTarget &&
+                sLim != sBase && sLim != sTarget && sBase != sTarget &&
+                scanSlotNotIn t0 core
+              let deadOk :=
+                !(foundLive.getD t0.toNat false) && !(exitLive.getD t0.toNat false)
+              if pcsOk && regsOk && boundsOk && disjointOk && deadOk then
+                some {
+                  sIdx := sIdx, sLim := sLim, sBase := sBase, sTarget := sTarget,
+                  sh := 0, maskSh := 0xffffffff, idx32 := idx32, isRotated := true,
+                  headerOff := st, foundOff := foundOff, exitOff := exitOff, postInc := true
                 }
               else none
             else none

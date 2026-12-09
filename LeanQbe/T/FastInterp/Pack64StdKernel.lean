@@ -548,7 +548,9 @@ def encodeStdKernelEntry (out : ByteArray) (ent : StdKernelEntry) : ByteArray :=
       (if d.isRotated then 4 else 0) ||| (if d.sDstIdx?.isSome then 8 else 0) |||
       (if hasFix then 16 else 0) ||| (if limIsImm then 32 else 0) |||
       (if d.dst.sOff?.isSome then 64 else 0) ||| (if d.dst.off32 then 128 else 0)
-    let fl2 : UInt8 := (if srcHasOff then 1 else 0) ||| (if srcOff32 then 2 else 0)
+    let fl2 : UInt8 :=
+      (if srcHasOff then 1 else 0) ||| (if srcOff32 then 2 else 0) |||
+      (if d.dstIdxSub1 then 4 else 0)
     let o := (((o.push (encMemWidth d.width)).push opKind).push fl).push fl2
     let o := skPushU16 (skPushU16 (skPushU16 (skPushU16 o d.sIdx) (d.sDstIdx?.getD 0)) sLim) sFix
     let o := skPushU64 (skPushU64 o limImm) fixVal
@@ -597,7 +599,9 @@ def encodeStdKernelEntry (out : ByteArray) (ent : StdKernelEntry) : ByteArray :=
       d.sTarget) d.sAcc
     skPushU32 (skPushU32 o (UInt32.ofNat d.headerOff)) (UInt32.ofNat d.exitOff)
   | .scan (.u32ShlEq d) =>
-    let fl : UInt8 := (if d.idx32 then 1 else 0) ||| (if d.isRotated then 2 else 0)
+    let fl : UInt8 :=
+      (if d.idx32 then 1 else 0) ||| (if d.isRotated then 2 else 0) |||
+      (if d.postInc then 4 else 0)
     let o := ((o.push 5).push fl).push d.sh
     let o := skPushU16 (skPushU16 (skPushU16 (skPushU16 o d.sIdx) d.sLim) d.sBase) d.sTarget
     let o := skPushU64 o d.maskSh
@@ -647,21 +651,38 @@ def encodeStdKernelEntry (out : ByteArray) (ent : StdKernelEntry) : ByteArray :=
     skPushU32 (skPushU32 (skPushU32 o (UInt32.ofNat d.headerOff)) (UInt32.ofNat d.foundOff))
       (UInt32.ofNat d.exitOff)
   | .indirectScan (.i32AbsScan d) =>
-    let o := (o.push 1).push (if d.sUnit?.isSome then 1 else 0)
-    let o := skPushU16 (skPushU16 (skPushU16 (skPushU16 (skPushU16 (skPushU16 (skPushU16 (skPushU16
-      (skPushU16 o d.sP) d.sVb) d.sLit32) d.sLit) d.sSign) d.sIdx) d.sVal) d.sValOut)
-      (d.sUnit?.getD 0)
-    skPushU32 (skPushU32 (skPushU32 (skPushU32 o (UInt32.ofNat d.headerOff))
-      (UInt32.ofNat d.nonNegOff)) (UInt32.ofNat d.zeroOff)) (UInt32.ofNat d.failOff)
+    match d.watchSkip? with
+    | some ws =>
+      let o := skPushU16 (skPushU16 (skPushU16 (skPushU16 (skPushU16 (skPushU16 (skPushU16
+        (skPushU16 (skPushU16 (skPushU16 (o.push 6) ws.sP) ws.sQ) ws.sEnd) ws.sWstk) ws.sVals)
+        ws.sW0) ws.sCref) ws.sBlk) ws.sVptr) ws.sBv
+      let o := skPushU64 (skPushU64 o ws.binMask) ws.litMask
+      skPushU32 (skPushU32 (skPushU32 (skPushU32 o (UInt32.ofNat ws.headerOff))
+        (UInt32.ofNat ws.largeUnsatOff)) (UInt32.ofNat ws.binUnsatOff)) (UInt32.ofNat ws.endOff)
+    | none =>
+      let o := (o.push 1).push (if d.sUnit?.isSome then 1 else 0)
+      let o := skPushU16 (skPushU16 (skPushU16 (skPushU16 (skPushU16 (skPushU16
+        (skPushU16 (skPushU16 (skPushU16 o d.sP) d.sVb) d.sLit32) d.sLit) d.sSign)
+        d.sIdx) d.sVal) d.sValOut) (d.sUnit?.getD 0)
+      skPushU32 (skPushU32 (skPushU32 (skPushU32 o (UInt32.ofNat d.headerOff))
+        (UInt32.ofNat d.nonNegOff)) (UInt32.ofNat d.zeroOff)) (UInt32.ofNat d.failOff)
   | .indirectScan (.i32AbsClear d) =>
     let o := skPushU16 (skPushU16 (skPushU16 (o.push 2) d.sP) d.sEnd) d.sVb
     skPushU32 (skPushU32 o (UInt32.ofNat d.headerOff)) (UInt32.ofNat d.exitOff)
   | .indirectScan (.u32U32Count d) =>
-    let o := skPushU16 (skPushU16 (skPushU16 (skPushU16 (skPushU16 (skPushU16 (skPushU16 (skPushU16
-      (o.push 3) d.sIdx) d.sLim) d.sBase1) d.sOff1) d.sBound) d.sBase2) d.sOff2) d.sAcc
-    let o := skPushU64 (skPushU64 o d.imm) d.maskAcc
-    skPushU32 (skPushU32 (skPushU32 o (UInt32.ofNat d.headerOff)) (UInt32.ofNat d.exitSkipOff))
-      (UInt32.ofNat d.exitHitOff)
+    match d.watchCount? with
+    | some wc =>
+      let o := skPushU16 (skPushU16 (skPushU16 (skPushU16 (o.push 5) wc.sIdx) wc.sLim) wc.sBase)
+        wc.sCnt
+      let o := skPushU64 (skPushU64 o wc.maskBit) wc.maskCnt
+      skPushU32 (skPushU32 o (UInt32.ofNat wc.headerOff)) (UInt32.ofNat wc.exitOff)
+    | none =>
+      let o := skPushU16 (skPushU16 (skPushU16 (skPushU16 (skPushU16 (skPushU16
+        (skPushU16 (skPushU16 (o.push 3) d.sIdx) d.sLim) d.sBase1) d.sOff1) d.sBound)
+        d.sBase2) d.sOff2) d.sAcc
+      let o := skPushU64 (skPushU64 o d.imm) d.maskAcc
+      skPushU32 (skPushU32 (skPushU32 o (UInt32.ofNat d.headerOff)) (UInt32.ofNat d.exitSkipOff))
+        (UInt32.ofNat d.exitHitOff)
   | .indirectScan (.link32U8 d) =>
     let fl : UInt8 :=
       (if d.isTopTested then 1 else 0) ||| (if d.sBv?.isSome then 2 else 0) |||
@@ -699,184 +720,101 @@ def decodeStdKernelEntry (b : ByteArray) (o : Nat) : Option (StdKernelEntry × N
   let (subop, o) ← skRdU8 b o
   match subop.toNat with
   | 0 =>
-    let (wb, o) ← skRdU8 b o
-    let w ← decMemWidth wb
-    let (opKind, o) ← skRdU8 b o
-    let (fl, o) ← skRdU8 b o
-    let (fl2, o) ← skRdU8 b o
-    let (sIdx, o) ← skRdU16 b o
-    let (sDstIdx, o) ← skRdU16 b o
-    let (sLim, o) ← skRdU16 b o
-    let (sFix, o) ← skRdU16 b o
-    let (limImm, o) ← skRdU64 b o
-    let (fixVal, o) ← skRdU64 b o
-    let (dstBase, o) ← skRdU16 b o
-    let (dstOff, o) ← skRdU16 b o
-    let (dstDisp, o) ← skRdU64 b o
-    let (valOrSrcBase, o) ← skRdU16 b o
-    let (srcOff, o) ← skRdU16 b o
-    let (valOrSrcDisp, o) ← skRdU64 b o
-    let (hdr, o) ← skRdU32 b o
-    let (body, o) ← skRdU32 b o
+    let (wb, o) ← skRdU8 b o; let w ← decMemWidth wb
+    let (opKind, o) ← skRdU8 b o; let (fl, o) ← skRdU8 b o; let (fl2, o) ← skRdU8 b o
+    let (sIdx, o) ← skRdU16 b o; let (sDstIdx, o) ← skRdU16 b o; let (sLim, o) ← skRdU16 b o
+    let (sFix, o) ← skRdU16 b o; let (limImm, o) ← skRdU64 b o; let (fixVal, o) ← skRdU64 b o
+    let (dstBase, o) ← skRdU16 b o; let (dstOff, o) ← skRdU16 b o; let (dstDisp, o) ← skRdU64 b o
+    let (valOrSrcBase, o) ← skRdU16 b o; let (srcOff, o) ← skRdU16 b o
+    let (valOrSrcDisp, o) ← skRdU64 b o; let (hdr, o) ← skRdU32 b o; let (body, o) ← skRdU32 b o
     let (ex, o) ← skRdU32 b o
     let op : MemKernelOp ← match opKind.toNat with
       | 0 => some (.memset (.const valOrSrcDisp))
       | 1 => some (.memset (.slot valOrSrcBase))
       | 2 => some (.memcpy {
-          sBase := valOrSrcBase
-          sOff? := if (fl2 &&& 1) != 0 then some srcOff else none
-          off32 := (fl2 &&& 2) != 0
-          disp := valOrSrcDisp
-        })
+          sBase := valOrSrcBase, sOff? := if (fl2 &&& 1) != 0 then some srcOff else none
+          off32 := (fl2 &&& 2) != 0, disp := valOrSrcDisp })
       | _ => none
     let desc : MemKernelDesc := {
-      width := w
-      op := op
-      dst := {
-        sBase := dstBase
-        sOff? := if (fl &&& 64) != 0 then some dstOff else none
-        off32 := (fl &&& 128) != 0
-        disp := dstDisp
-      }
-      sIdx := sIdx
-      sDstIdx? := if (fl &&& 8) != 0 then some sDstIdx else none
+      width := w, op := op
+      dst := { sBase := dstBase, sOff? := if (fl &&& 64) != 0 then some dstOff else none
+               off32 := (fl &&& 128) != 0, disp := dstDisp }
+      sIdx := sIdx, sDstIdx? := if (fl &&& 8) != 0 then some sDstIdx else none
       lim := if (fl &&& 32) != 0 then .imm limImm else .slot sLim
-      inclusive := (fl &&& 1) != 0
-      idx32 := (fl &&& 2) != 0
+      inclusive := (fl &&& 1) != 0, idx32 := (fl &&& 2) != 0
       constFixup? := if (fl &&& 16) != 0 then some (sFix, fixVal) else none
-      headerOff := hdr.toNat
-      bodyOff := body.toNat
-      exitOff := ex.toNat
-      isRotated := (fl &&& 4) != 0
-    }
+      headerOff := hdr.toNat, bodyOff := body.toNat, exitOff := ex.toNat
+      isRotated := (fl &&& 4) != 0, dstIdxSub1 := (fl2 &&& 4) != 0 }
     pure (⟨fnIdx, .mem desc⟩, o)
   | 1 =>
-    let (fl, o) ← skRdU8 b o
-    let (sIdx, o) ← skRdU16 b o
-    let (sLim, o) ← skRdU16 b o
-    let (sAbase, o) ← skRdU16 b o
-    let (sAlen, o) ← skRdU16 b o
-    let (sBbase, o) ← skRdU16 b o
-    let (sBlen, o) ← skRdU16 b o
-    let (sObase, o) ← skRdU16 b o
-    let (sCarry, o) ← skRdU16 b o
-    let (hdr, o) ← skRdU32 b o
-    let (ex, o) ← skRdU32 b o
+    let (fl, o) ← skRdU8 b o; let (sIdx, o) ← skRdU16 b o; let (sLim, o) ← skRdU16 b o
+    let (sAbase, o) ← skRdU16 b o; let (sAlen, o) ← skRdU16 b o; let (sBbase, o) ← skRdU16 b o
+    let (sBlen, o) ← skRdU16 b o; let (sObase, o) ← skRdU16 b o; let (sCarry, o) ← skRdU16 b o
+    let (hdr, o) ← skRdU32 b o; let (ex, o) ← skRdU32 b o
     pure (⟨fnIdx, .limbAdd {
       sIdx := sIdx, sLim := sLim, sAbase := sAbase
       sAlen? := if (fl &&& 1) != 0 then some sAlen else none
-      sBbase := sBbase
-      sBlen? := if (fl &&& 2) != 0 then some sBlen else none
-      sObase := sObase, sCarry := sCarry
-      headerOff := hdr.toNat, exitOff := ex.toNat
-    }⟩, o)
+      sBbase := sBbase, sBlen? := if (fl &&& 2) != 0 then some sBlen else none
+      sObase := sObase, sCarry := sCarry, headerOff := hdr.toNat, exitOff := ex.toNat }⟩, o)
   | 2 =>
     let (sk, o) ← skRdU8 b o
     match sk.toNat with
     | 0 =>
-      let (i32, o) ← skRdU8 b o
-      let (sIdx, o) ← skRdU16 b o
-      let (sLim, o) ← skRdU16 b o
-      let (sBase, o) ← skRdU16 b o
-      let (sMask, o) ← skRdU16 b o
-      let (sVal, o) ← skRdU16 b o
-      let (hdr, o) ← skRdU32 b o
-      let (fnd, o) ← skRdU32 b o
-      let (ex, o) ← skRdU32 b o
+      let (i32, o) ← skRdU8 b o; let (sIdx, o) ← skRdU16 b o; let (sLim, o) ← skRdU16 b o
+      let (sBase, o) ← skRdU16 b o; let (sMask, o) ← skRdU16 b o; let (sVal, o) ← skRdU16 b o
+      let (hdr, o) ← skRdU32 b o; let (fnd, o) ← skRdU32 b o; let (ex, o) ← skRdU32 b o
       pure (⟨fnIdx, .scan (.u64AndNz {
         sIdx := sIdx, sLim := sLim, sBase := sBase, sMask := sMask, sVal := sVal
-        idx32 := i32 != 0, headerOff := hdr.toNat, foundOff := fnd.toNat, exitOff := ex.toNat
-      })⟩, o)
+        idx32 := i32 != 0, headerOff := hdr.toNat, foundOff := fnd.toNat, exitOff := ex.toNat })⟩,
+        o)
     | 1 =>
-      let (fl, o) ← skRdU8 b o
-      let (sP, o) ← skRdU16 b o
-      let (sEnd, o) ← skRdU16 b o
-      let (sC, o) ← skRdU16 b o
-      let (sP1, o) ← skRdU16 b o
-      let (hdr, o) ← skRdU32 b o
-      let (eof, o) ← skRdU32 b o
-      let (nw, o) ← skRdU32 b o
+      let (fl, o) ← skRdU8 b o; let (sP, o) ← skRdU16 b o; let (sEnd, o) ← skRdU16 b o
+      let (sC, o) ← skRdU16 b o; let (sP1, o) ← skRdU16 b o; let (hdr, o) ← skRdU32 b o
+      let (eof, o) ← skRdU32 b o; let (nw, o) ← skRdU32 b o
       pure (⟨fnIdx, .scan (.u8Ws {
-        sP := sP, sEnd := sEnd
-        sC? := if (fl &&& 1) != 0 then some sC else none
+        sP := sP, sEnd := sEnd, sC? := if (fl &&& 1) != 0 then some sC else none
         sP1? := if (fl &&& 2) != 0 then some sP1 else none
-        headerOff := hdr.toNat, eofOff := eof.toNat, nonWsOff := nw.toNat
-      })⟩, o)
+        headerOff := hdr.toNat, eofOff := eof.toNat, nonWsOff := nw.toNat })⟩, o)
     | 2 =>
-      let (rot, o) ← skRdU8 b o
-      let (sP, o) ← skRdU16 b o
-      let (sEnd, o) ← skRdU16 b o
-      let (sVal, o) ← skRdU16 b o
-      let (sC, o) ← skRdU16 b o
-      let (sD, o) ← skRdU16 b o
-      let (lim, o) ← skRdU64 b o
-      let (hdr, o) ← skRdU32 b o
-      let (nd, o) ← skRdU32 b o
-      let (ov, o) ← skRdU32 b o
-      let (eof, o) ← skRdU32 b o
+      let (rot, o) ← skRdU8 b o; let (sP, o) ← skRdU16 b o; let (sEnd, o) ← skRdU16 b o
+      let (sVal, o) ← skRdU16 b o; let (sC, o) ← skRdU16 b o; let (sD, o) ← skRdU16 b o
+      let (lim, o) ← skRdU64 b o; let (hdr, o) ← skRdU32 b o; let (nd, o) ← skRdU32 b o
+      let (ov, o) ← skRdU32 b o; let (eof, o) ← skRdU32 b o
       pure (⟨fnIdx, .scan (.u8Dec {
         sP := sP, sEnd := sEnd, sVal := sVal, sC := sC, sD := sD, lim := lim
         isRotated := rot != 0, headerOff := hdr.toNat, nonDigOff := nd.toNat
-        ovfOff := ov.toNat, eofOff := eof.toNat
-      })⟩, o)
+        ovfOff := ov.toNat, eofOff := eof.toNat })⟩, o)
     | 3 =>
-      let (fl, o) ← skRdU8 b o
-      let (sP, o) ← skRdU16 b o
-      let (sEnd, o) ← skRdU16 b o
-      let (sC, o) ← skRdU16 b o
-      let (sP1, o) ← skRdU16 b o
-      let (hdr, o) ← skRdU32 b o
-      let (eof, o) ← skRdU32 b o
-      let (nw, o) ← skRdU32 b o
+      let (fl, o) ← skRdU8 b o; let (sP, o) ← skRdU16 b o; let (sEnd, o) ← skRdU16 b o
+      let (sC, o) ← skRdU16 b o; let (sP1, o) ← skRdU16 b o; let (hdr, o) ← skRdU32 b o
+      let (eof, o) ← skRdU32 b o; let (nw, o) ← skRdU32 b o
       pure (⟨fnIdx, .scan (.u8WsRot {
-        sP := sP, sEnd := sEnd
-        sC? := if (fl &&& 1) != 0 then some sC else none
+        sP := sP, sEnd := sEnd, sC? := if (fl &&& 1) != 0 then some sC else none
         sP1? := if (fl &&& 2) != 0 then some sP1 else none
-        headerOff := hdr.toNat, eofOff := eof.toNat, nonWsOff := nw.toNat
-      })⟩, o)
+        headerOff := hdr.toNat, eofOff := eof.toNat, nonWsOff := nw.toNat })⟩, o)
     | 4 =>
-      let (i32, o) ← skRdU8 b o
-      let (sIdx, o) ← skRdU16 b o
-      let (sLim, o) ← skRdU16 b o
-      let (sBase, o) ← skRdU16 b o
-      let (sTgt, o) ← skRdU16 b o
-      let (sAcc, o) ← skRdU16 b o
-      let (hdr, o) ← skRdU32 b o
-      let (ex, o) ← skRdU32 b o
+      let (i32, o) ← skRdU8 b o; let (sIdx, o) ← skRdU16 b o; let (sLim, o) ← skRdU16 b o
+      let (sBase, o) ← skRdU16 b o; let (sTgt, o) ← skRdU16 b o; let (sAcc, o) ← skRdU16 b o
+      let (hdr, o) ← skRdU32 b o; let (ex, o) ← skRdU32 b o
       pure (⟨fnIdx, .scan (.u32OrEq {
         sIdx := sIdx, sLim := sLim, sBase := sBase, sTarget := sTgt, sAcc := sAcc
-        idx32 := i32 != 0, headerOff := hdr.toNat, exitOff := ex.toNat
-      })⟩, o)
+        idx32 := i32 != 0, headerOff := hdr.toNat, exitOff := ex.toNat })⟩, o)
     | 5 =>
-      let (fl, o) ← skRdU8 b o
-      let (sh, o) ← skRdU8 b o
-      let (sIdx, o) ← skRdU16 b o
-      let (sLim, o) ← skRdU16 b o
-      let (sBase, o) ← skRdU16 b o
-      let (sTgt, o) ← skRdU16 b o
-      let (maskSh, o) ← skRdU64 b o
-      let (hdr, o) ← skRdU32 b o
-      let (fnd, o) ← skRdU32 b o
+      let (fl, o) ← skRdU8 b o; let (sh, o) ← skRdU8 b o; let (sIdx, o) ← skRdU16 b o
+      let (sLim, o) ← skRdU16 b o; let (sBase, o) ← skRdU16 b o; let (sTgt, o) ← skRdU16 b o
+      let (maskSh, o) ← skRdU64 b o; let (hdr, o) ← skRdU32 b o; let (fnd, o) ← skRdU32 b o
       let (ex, o) ← skRdU32 b o
       pure (⟨fnIdx, .scan (.u32ShlEq {
         sIdx := sIdx, sLim := sLim, sBase := sBase, sTarget := sTgt
         sh := sh, maskSh := maskSh, idx32 := (fl &&& 1) != 0, isRotated := (fl &&& 2) != 0
         headerOff := hdr.toNat, foundOff := fnd.toNat, exitOff := ex.toNat
-      })⟩, o)
+        postInc := (fl &&& 4) != 0 })⟩, o)
     | _ => none
   | 3 =>
-    let (fl, o) ← skRdU8 b o
-    let (sPtr, o) ← skRdU16 b o
-    let (sEnd, o) ← skRdU16 b o
-    let (sAcc, o) ← skRdU16 b o
-    let (sSh, o) ← skRdU16 b o
-    let (sByte, o) ← skRdU16 b o
-    let (sLo, o) ← skRdU16 b o
-    let (sTmp, o) ← skRdU16 b o
-    let (maxSh, o) ← skRdU64 b o
-    let (hdr, o) ← skRdU32 b o
-    let (cont, o) ← skRdU32 b o
-    let (dn, o) ← skRdU32 b o
+    let (fl, o) ← skRdU8 b o; let (sPtr, o) ← skRdU16 b o; let (sEnd, o) ← skRdU16 b o
+    let (sAcc, o) ← skRdU16 b o; let (sSh, o) ← skRdU16 b o; let (sByte, o) ← skRdU16 b o
+    let (sLo, o) ← skRdU16 b o; let (sTmp, o) ← skRdU16 b o; let (maxSh, o) ← skRdU64 b o
+    let (hdr, o) ← skRdU32 b o; let (cont, o) ← skRdU32 b o; let (dn, o) ← skRdU32 b o
     let (flOff, o) ← skRdU32 b o
     pure (⟨fnIdx, .leb128 {
       sPtr := sPtr, sEnd := sEnd, sAcc := sAcc, sSh := sSh
@@ -954,20 +892,11 @@ def decodeStdKernelEntry (b : ByteArray) (o : Nat) : Option (StdKernelEntry × N
         headerOff := hdr.toNat, foundOff := fnd.toNat, exitOff := ex.toNat
       })⟩, o)
     | 1 =>
-      let (fl, o) ← skRdU8 b o
-      let (sP, o) ← skRdU16 b o
-      let (sVb, o) ← skRdU16 b o
-      let (sLit32, o) ← skRdU16 b o
-      let (sLit, o) ← skRdU16 b o
-      let (sSign, o) ← skRdU16 b o
-      let (sIdx, o) ← skRdU16 b o
-      let (sVal, o) ← skRdU16 b o
-      let (sValOut, o) ← skRdU16 b o
-      let (sUnit, o) ← skRdU16 b o
-      let (hdr, o) ← skRdU32 b o
-      let (nn, o) ← skRdU32 b o
-      let (zr, o) ← skRdU32 b o
-      let (flOff, o) ← skRdU32 b o
+      let (fl, o) ← skRdU8 b o; let (sP, o) ← skRdU16 b o; let (sVb, o) ← skRdU16 b o
+      let (sLit32, o) ← skRdU16 b o; let (sLit, o) ← skRdU16 b o; let (sSign, o) ← skRdU16 b o
+      let (sIdx, o) ← skRdU16 b o; let (sVal, o) ← skRdU16 b o; let (sValOut, o) ← skRdU16 b o
+      let (sUnit, o) ← skRdU16 b o; let (hdr, o) ← skRdU32 b o; let (nn, o) ← skRdU32 b o
+      let (zr, o) ← skRdU32 b o; let (flOff, o) ← skRdU32 b o
       pure (⟨fnIdx, .indirectScan (.i32AbsScan {
         sP := sP, sVb := sVb, sLit32 := sLit32, sLit := sLit, sSign := sSign
         sIdx := sIdx, sVal := sVal, sValOut := sValOut
@@ -975,27 +904,16 @@ def decodeStdKernelEntry (b : ByteArray) (o : Nat) : Option (StdKernelEntry × N
         headerOff := hdr.toNat, nonNegOff := nn.toNat, zeroOff := zr.toNat, failOff := flOff.toNat
       })⟩, o)
     | 2 =>
-      let (sP, o) ← skRdU16 b o
-      let (sEnd, o) ← skRdU16 b o
-      let (sVb, o) ← skRdU16 b o
-      let (hdr, o) ← skRdU32 b o
-      let (ex, o) ← skRdU32 b o
+      let (sP, o) ← skRdU16 b o; let (sEnd, o) ← skRdU16 b o; let (sVb, o) ← skRdU16 b o
+      let (hdr, o) ← skRdU32 b o; let (ex, o) ← skRdU32 b o
       pure (⟨fnIdx, .indirectScan (.i32AbsClear {
         sP := sP, sEnd := sEnd, sVb := sVb, headerOff := hdr.toNat, exitOff := ex.toNat
       })⟩, o)
     | 3 =>
-      let (sIdx, o) ← skRdU16 b o
-      let (sLim, o) ← skRdU16 b o
-      let (sB1, o) ← skRdU16 b o
-      let (sO1, o) ← skRdU16 b o
-      let (sBnd, o) ← skRdU16 b o
-      let (sB2, o) ← skRdU16 b o
-      let (sO2, o) ← skRdU16 b o
-      let (sAcc, o) ← skRdU16 b o
-      let (imm, o) ← skRdU64 b o
-      let (maskAcc, o) ← skRdU64 b o
-      let (hdr, o) ← skRdU32 b o
-      let (exS, o) ← skRdU32 b o
+      let (sIdx, o) ← skRdU16 b o; let (sLim, o) ← skRdU16 b o; let (sB1, o) ← skRdU16 b o
+      let (sO1, o) ← skRdU16 b o; let (sBnd, o) ← skRdU16 b o; let (sB2, o) ← skRdU16 b o
+      let (sO2, o) ← skRdU16 b o; let (sAcc, o) ← skRdU16 b o; let (imm, o) ← skRdU64 b o
+      let (maskAcc, o) ← skRdU64 b o; let (hdr, o) ← skRdU32 b o; let (exS, o) ← skRdU32 b o
       let (exH, o) ← skRdU32 b o
       pure (⟨fnIdx, .indirectScan (.u32U32Count {
         sIdx := sIdx, sLim := sLim, sBase1 := sB1, sOff1 := sO1, sBound := sBnd
@@ -1003,26 +921,13 @@ def decodeStdKernelEntry (b : ByteArray) (o : Nat) : Option (StdKernelEntry × N
         headerOff := hdr.toNat, exitSkipOff := exS.toNat, exitHitOff := exH.toNat
       })⟩, o)
     | 4 =>
-      let (fl, o) ← skRdU8 b o
-      let (sW, o) ← skRdU16 b o
-      let (sPrev, o) ← skRdU16 b o
-      let (sVis, o) ← skRdU16 b o
-      let (sLink, o) ← skRdU16 b o
-      let (sTbl, o) ← skRdU16 b o
-      let (sNxt, o) ← skRdU16 b o
-      let (sWb, o) ← skRdU16 b o
-      let (sP0, o) ← skRdU16 b o
-      let (sP1, o) ← skRdU16 b o
-      let (sBv, o) ← skRdU16 b o
-      let (sPv, o) ← skRdU16 b o
-      let (sBvv, o) ← skRdU16 b o
-      let (sSkip, o) ← skRdU16 b o
-      let (mask, o) ← skRdU64 b o
-      let (imm, o) ← skRdU64 b o
-      let (sent, o) ← skRdU64 b o
-      let (hdr, o) ← skRdU32 b o
-      let (brk, o) ← skRdU32 b o
-      let (endOff, o) ← skRdU32 b o
+      let (fl, o) ← skRdU8 b o; let (sW, o) ← skRdU16 b o; let (sPrev, o) ← skRdU16 b o
+      let (sVis, o) ← skRdU16 b o; let (sLink, o) ← skRdU16 b o; let (sTbl, o) ← skRdU16 b o
+      let (sNxt, o) ← skRdU16 b o; let (sWb, o) ← skRdU16 b o; let (sP0, o) ← skRdU16 b o
+      let (sP1, o) ← skRdU16 b o; let (sBv, o) ← skRdU16 b o; let (sPv, o) ← skRdU16 b o
+      let (sBvv, o) ← skRdU16 b o; let (sSkip, o) ← skRdU16 b o; let (mask, o) ← skRdU64 b o
+      let (imm, o) ← skRdU64 b o; let (sent, o) ← skRdU64 b o; let (hdr, o) ← skRdU32 b o
+      let (brk, o) ← skRdU32 b o; let (endOff, o) ← skRdU32 b o
       pure (⟨fnIdx, .indirectScan (.link32U8 {
         sW := sW, sPrev := sPrev, sVis := sVis, sLink := sLink, sTbl := sTbl
         sNxt := sNxt, sWb := sWb, sP0 := sP0, sP1 := sP1
@@ -1033,14 +938,29 @@ def decodeStdKernelEntry (b : ByteArray) (o : Nat) : Option (StdKernelEntry × N
         mask := mask, imm := imm, sent := sent, isTopTested := (fl &&& 1) != 0
         headerOff := hdr.toNat, breakOff := brk.toNat, endOff := endOff.toNat
       })⟩, o)
+    | 5 =>
+      let (sIdx, o) ← skRdU16 b o; let (sLim, o) ← skRdU16 b o; let (sBase, o) ← skRdU16 b o
+      let (sCnt, o) ← skRdU16 b o; let (maskBit, o) ← skRdU64 b o; let (maskCnt, o) ← skRdU64 b o
+      let (hdr, o) ← skRdU32 b o; let (ex, o) ← skRdU32 b o
+      pure (⟨fnIdx, .indirectScan (.u32U32Count (IndU32U32CountDesc.ofWatchCount {
+        sIdx := sIdx, sLim := sLim, sBase := sBase, sCnt := sCnt, maskBit := maskBit
+        maskCnt := maskCnt, headerOff := hdr.toNat, exitOff := ex.toNat }))⟩, o)
+    | 6 =>
+      let (sP, o) ← skRdU16 b o; let (sQ, o) ← skRdU16 b o; let (sEnd, o) ← skRdU16 b o
+      let (sWstk, o) ← skRdU16 b o; let (sVals, o) ← skRdU16 b o; let (sW0, o) ← skRdU16 b o
+      let (sCref, o) ← skRdU16 b o; let (sBlk, o) ← skRdU16 b o; let (sVptr, o) ← skRdU16 b o
+      let (sBv, o) ← skRdU16 b o; let (binMask, o) ← skRdU64 b o; let (litMask, o) ← skRdU64 b o
+      let (hdr, o) ← skRdU32 b o; let (lu, o) ← skRdU32 b o; let (bu, o) ← skRdU32 b o
+      let (en, o) ← skRdU32 b o
+      pure (⟨fnIdx, .indirectScan (.i32AbsScan (IndI32AbsScanDesc.ofWatchSkip {
+        sP := sP, sQ := sQ, sEnd := sEnd, sWstk := sWstk, sVals := sVals, sW0 := sW0
+        sCref := sCref, sBlk := sBlk, sVptr := sVptr, sBv := sBv, binMask := binMask
+        litMask := litMask, headerOff := hdr.toNat, largeUnsatOff := lu.toNat
+        binUnsatOff := bu.toNat, endOff := en.toNat }))⟩, o)
     | _ => none
   | 7 =>
-    let (sh, o) ← skRdU8 b o
-    let (sJ, o) ← skRdU16 b o
-    let (sBase, o) ← skRdU16 b o
-    let (sVal, o) ← skRdU16 b o
-    let (sKey, o) ← skRdU16 b o
-    let (hdr, o) ← skRdU32 b o
+    let (sh, o) ← skRdU8 b o; let (sJ, o) ← skRdU16 b o; let (sBase, o) ← skRdU16 b o
+    let (sVal, o) ← skRdU16 b o; let (sKey, o) ← skRdU16 b o; let (hdr, o) ← skRdU32 b o
     let (ex, o) ← skRdU32 b o
     pure (⟨fnIdx, .sortShift {
       sJ := sJ, sBase := sBase, sVal := sVal, sKey := sKey, sh := sh
@@ -1053,15 +973,9 @@ def decodeStdKernelEntry (b : ByteArray) (o : Nat) : Option (StdKernelEntry × N
     | 1 => pure (⟨fnIdx, .float64 .mul⟩, o)
     | _ => none
   | 9 =>
-    let (fl, o) ← skRdU8 b o
-    let (sIdx, o) ← skRdU16 b o
-    let (sLim, o) ← skRdU16 b o
-    let (sB, o) ← skRdU16 b o
-    let (sO, o) ← skRdU16 b o
-    let (sMul, o) ← skRdU16 b o
-    let (sCarry, o) ← skRdU16 b o
-    let (sZero, o) ← skRdU16 b o
-    let (hdr, o) ← skRdU32 b o
+    let (fl, o) ← skRdU8 b o; let (sIdx, o) ← skRdU16 b o; let (sLim, o) ← skRdU16 b o
+    let (sB, o) ← skRdU16 b o; let (sO, o) ← skRdU16 b o; let (sMul, o) ← skRdU16 b o
+    let (sCarry, o) ← skRdU16 b o; let (sZero, o) ← skRdU16 b o; let (hdr, o) ← skRdU32 b o
     let (ex, o) ← skRdU32 b o
     pure (⟨fnIdx, .addMul {
       sIdx := sIdx, sLim := sLim, sB := sB, sO := sO
@@ -2339,9 +2253,31 @@ Inlines into 6-arg `stepPackLimbStdK` and delegates loops to non-CPS single-retu
       execIndirectScanHi desc hi mem hhi = .fallback hi' mem' → α) : α :=
   match desc with
   | .u32U8 d => execIndU32U8HiCPS d hi mem hhi kOk kFail
-  | .i32AbsScan d => execIndI32AbsScanHiCPS d hi mem hhi kOk kFail
+  | .i32AbsScan d =>
+    match hw : d.watchSkip? with
+    | some ws =>
+      execIndWatchSkipHiCPS ws hi mem hhi
+        (fun exU hi' mem' h => kOk exU hi' mem' (by
+          rcases h with ⟨ex, h1, h2⟩; exact ⟨ex, h1, by simp [execIndirectScanHi, hw, h2]⟩))
+        (fun hi' mem' h => kFail hi' mem' (by simp [execIndirectScanHi, hw, h]))
+    | none =>
+      execIndI32AbsScanHiCPS d hi mem hhi
+        (fun exU hi' mem' h => kOk exU hi' mem' (by
+          rcases h with ⟨ex, h1, h2⟩; exact ⟨ex, h1, by simp [execIndirectScanHi, hw, h2]⟩))
+        (fun hi' mem' h => kFail hi' mem' (by simp [execIndirectScanHi, hw, h]))
   | .i32AbsClear d => execIndI32AbsClearHiCPS d hi mem hhi kOk kFail
-  | .u32U32Count d => execIndU32U32CountHiCPS d hi mem hhi kOk kFail
+  | .u32U32Count d =>
+    match hw : d.watchCount? with
+    | some wc =>
+      execIndWatchCountHiCPS wc hi mem hhi
+        (fun exU hi' mem' h => kOk exU hi' mem' (by
+          rcases h with ⟨ex, h1, h2⟩; exact ⟨ex, h1, by simp [execIndirectScanHi, hw, h2]⟩))
+        (fun hi' mem' h => kFail hi' mem' (by simp [execIndirectScanHi, hw, h]))
+    | none =>
+      execIndU32U32CountHiCPS d hi mem hhi
+        (fun exU hi' mem' h => kOk exU hi' mem' (by
+          rcases h with ⟨ex, h1, h2⟩; exact ⟨ex, h1, by simp [execIndirectScanHi, hw, h2]⟩))
+        (fun hi' mem' h => kFail hi' mem' (by simp [execIndirectScanHi, hw, h]))
   | .link32U8 d => execIndLink32U8HiCPS d hi mem hhi kOk kFail
 
 private theorem dite_eq_const {p : Prop} [Decidable p] {α : Type} {x : α}
@@ -2446,30 +2382,35 @@ public theorem execIndirectScanHiCPS_eq {α : Type} (desc : IndirectScanDesc)
           | some _ => exact dite_eq_const (fun _ => hOk _) (fun _ => hFl _)
   | i32AbsScan d =>
     rcases d with ⟨sP, sVb, sLit32, sLit, sSign, sIdx, sVal, sValOut, sUnit?, hOff, nOff, zOff,
-      fOff⟩
-    dsimp only [execIndirectScanHiCPS]; unfold execIndI32AbsScanHiCPS
-    refine dite_eq_const (fun _ =>
-      withIndSlotU_eq (fun _ => hFl _) fun _ _ _ => withIndSlotU_eq (fun _ => hFl _) fun _ _ _ =>
-      withIndSlotU_eq (fun _ => hFl _) fun _ _ _ =>
-      dite_eq_const (fun _ => dite_eq_const (fun _ => dite_eq_const (fun _ => dite_eq_const
-        (fun _ => ?_) (fun _ => hFl _)) (fun _ => hFl _)) (fun _ => hFl _)) (fun _ => hFl _))
-      (fun _ => hFl _)
-    cases sUnit? with
+      fOff, ws?⟩
+    cases ws? with
+    | some ws =>
+      dsimp only [execIndirectScanHiCPS]
+      exact execIndWatchSkipHiCPS_eq ws hi mem hhi _ _
     | none =>
-      refine dite_eq_const (fun _ => dite_eq_const (fun _ => hFl _) (fun _ =>
-        dite_eq_const (fun _ => dite_eq_const (fun _ => hOk _) (fun _ => hOk _))
-          (fun _ => hOk _))) (fun _ => ?_)
-      split
-      · exact hFl _
-      · next ex _ _ _ _ _ _ _ => cases ex <;> exact hOk _
-    | some _ =>
-      refine withIndSlotU_eq (fun _ => hFl _) fun _ _ _ =>
-        dite_eq_const (fun _ => dite_eq_const (fun _ => hFl _) (fun _ =>
+      dsimp only [execIndirectScanHiCPS]; unfold execIndI32AbsScanHiCPS
+      refine dite_eq_const (fun _ =>
+        withIndSlotU_eq (fun _ => hFl _) fun _ _ _ => withIndSlotU_eq (fun _ => hFl _) fun _ _ _ =>
+        withIndSlotU_eq (fun _ => hFl _) fun _ _ _ =>
+        dite_eq_const (fun _ => dite_eq_const (fun _ => dite_eq_const (fun _ => dite_eq_const
+          (fun _ => ?_) (fun _ => hFl _)) (fun _ => hFl _)) (fun _ => hFl _)) (fun _ => hFl _))
+        (fun _ => hFl _)
+      cases sUnit? with
+      | none =>
+        refine dite_eq_const (fun _ => dite_eq_const (fun _ => hFl _) (fun _ =>
           dite_eq_const (fun _ => dite_eq_const (fun _ => hOk _) (fun _ => hOk _))
             (fun _ => hOk _))) (fun _ => ?_)
-      split
-      · exact hFl _
-      · next ex _ _ _ _ _ _ _ => cases ex <;> exact hOk _
+        split
+        · exact hFl _
+        · next ex _ _ _ _ _ _ _ => cases ex <;> exact hOk _
+      | some _ =>
+        refine withIndSlotU_eq (fun _ => hFl _) fun _ _ _ =>
+          dite_eq_const (fun _ => dite_eq_const (fun _ => hFl _) (fun _ =>
+            dite_eq_const (fun _ => dite_eq_const (fun _ => hOk _) (fun _ => hOk _))
+              (fun _ => hOk _))) (fun _ => ?_)
+        split
+        · exact hFl _
+        · next ex _ _ _ _ _ _ _ => cases ex <;> exact hOk _
   | i32AbsClear d =>
     dsimp only [execIndirectScanHiCPS]; unfold execIndI32AbsClearHiCPS
     exact dite_eq_const (fun _ =>
@@ -2478,15 +2419,21 @@ public theorem execIndirectScanHiCPS_eq {α : Type} (desc : IndirectScanDesc)
       dite_eq_const (fun _ => dite_eq_const (fun _ => hOk _) (fun _ => hFl _)) (fun _ => hFl _))
       (fun _ => hFl _)
   | u32U32Count d =>
-    dsimp only [execIndirectScanHiCPS]; unfold execIndU32U32CountHiCPS
-    refine dite_eq_const (fun _ =>
-      withIndSlotU_eq (fun _ => hFl _) fun _ _ _ => withIndSlotU_eq (fun _ => hFl _) fun _ _ _ =>
-      withIndSlotU_eq (fun _ => hFl _) fun _ _ _ => withIndSlotU_eq (fun _ => hFl _) fun _ _ _ =>
-      withIndSlotU_eq (fun _ => hFl _) fun _ _ _ => withIndSlotU_eq (fun _ => hFl _) fun _ _ _ =>
-      withIndSlotU_eq (fun _ => hFl _) fun _ _ _ => withIndSlotU_eq (fun _ => hFl _) fun _ _ _ =>
-      dite_eq_const (fun _ => dite_eq_const (fun _ => hFl _) (fun _ => hOk _)) (fun _ => ?_))
-      (fun _ => hFl _)
-    split; exact hFl _; exact hOk _
+    rcases d with ⟨sIdx, sLim, sB1, sO1, sBnd, sB2, sO2, sAcc, imm, maskAcc, hOff, exS, exH, wc?⟩
+    cases wc? with
+    | some wc =>
+      dsimp only [execIndirectScanHiCPS]
+      exact execIndWatchCountHiCPS_eq wc hi mem hhi _ _
+    | none =>
+      dsimp only [execIndirectScanHiCPS]; unfold execIndU32U32CountHiCPS
+      refine dite_eq_const (fun _ =>
+        withIndSlotU_eq (fun _ => hFl _) fun _ _ _ => withIndSlotU_eq (fun _ => hFl _) fun _ _ _ =>
+        withIndSlotU_eq (fun _ => hFl _) fun _ _ _ => withIndSlotU_eq (fun _ => hFl _) fun _ _ _ =>
+        withIndSlotU_eq (fun _ => hFl _) fun _ _ _ => withIndSlotU_eq (fun _ => hFl _) fun _ _ _ =>
+        withIndSlotU_eq (fun _ => hFl _) fun _ _ _ => withIndSlotU_eq (fun _ => hFl _) fun _ _ _ =>
+        dite_eq_const (fun _ => dite_eq_const (fun _ => hFl _) (fun _ => hOk _)) (fun _ => ?_))
+        (fun _ => hFl _)
+      split; exact hFl _; exact hOk _
   | link32U8 d => exact execIndLink32U8HiCPS_eq d hi mem hhi kOk kFail
 
 end
