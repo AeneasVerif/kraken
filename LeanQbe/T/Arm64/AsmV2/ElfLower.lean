@@ -78,62 +78,72 @@ public structure LayoutPlan where
     gset := gset.insert g
   pure gset
 
+private def mkRelocStep (err : String) (sym : String) (emit : Bool) (curPc : Nat)
+    (kind : RelocKind) (orig repl : Instr) :
+    Except String (Instr × Option ElfReloc) :=
+  if sym.isEmpty then .error err
+  else if emit then .ok (repl, some { offset := curPc, sym, kind, addend := 0 })
+  else .ok (orig, none)
+
+public def rewriteRelocInstr (isGlobalOrExt : String → Bool) (curPc : Nat)
+    (ins : Instr) : Except String (Instr × Option ElfReloc) :=
+  match ins with
+  | ⟨w, op⟩ =>
+    match op with
+    | .B tgt =>
+      match tgt with
+      | .label sym =>
+        mkRelocStep "B: empty branch target symbol" sym (isGlobalOrExt sym) curPc
+          .aarch64Jump26 ⟨.W64, .B (.label sym)⟩ ⟨.W64, .B (.int64 0)⟩
+      | _ => .ok (⟨.W64, .B tgt⟩, none)
+    | .BL tgt =>
+      match tgt with
+      | .label sym =>
+        mkRelocStep "BL: empty call target symbol" sym (isGlobalOrExt sym) curPc
+          .aarch64Call26 ⟨.W64, .BL (.label sym)⟩ ⟨.W64, .BL (.int64 0)⟩
+      | _ => .ok (⟨.W64, .BL tgt⟩, none)
+    | .ADR dst tgt =>
+      match tgt with
+      | .label sym =>
+        mkRelocStep "ADR: empty target symbol" sym (isGlobalOrExt sym) curPc
+          .aarch64AdrPrelLo21 ⟨.W64, .ADR dst (.label sym)⟩ ⟨.W64, .ADR dst (.int64 0)⟩
+      | _ => .ok (⟨.W64, .ADR dst tgt⟩, none)
+    | .ADRP dst tgt =>
+      match tgt with
+      | .label sym =>
+        mkRelocStep "ADRP: empty target symbol" sym true curPc
+          .aarch64AdrPrelPgHi21 ⟨.W64, .ADRP dst (.label sym)⟩ ⟨.W64, .ADRP dst (.int64 0)⟩
+      | _ => .ok (⟨.W64, .ADRP dst tgt⟩, none)
+    | .ADD_e rd rn rhs =>
+      match rhs with
+      | .imm ⟨.lo12 (.label sym), .S0⟩ =>
+        mkRelocStep "ADD :lo12: empty target symbol" sym true curPc
+          .aarch64AddAbsLo12Nc ⟨w, .ADD_e rd rn (.imm ⟨.lo12 (.label sym), .S0⟩)⟩
+          ⟨w, .ADD_e rd rn (.imm ⟨.int64 0, .S0⟩)⟩
+      | _ => .ok (⟨w, .ADD_e rd rn rhs⟩, none)
+    | _ => .ok (⟨_, op⟩, none)
+
 @[expose] public def rewriteRelocDirs (choices : RelaxChoices)
     (isGlobalOrExt : String → Bool) (curPc : Nat)
     (accDirs : List Directive) (accRelocs : List ElfReloc) :
     List Directive → Except String (List Directive × List ElfReloc × Nat)
   | [] => .ok (accDirs.reverse, accRelocs.reverse, curPc)
-  | d :: rest =>
-    match d with
-    | .label l =>
-      let pc' := curPc + 4 * choices.padNopsBeforeLabel l
-      rewriteRelocDirs choices isGlobalOrExt pc' (.label l :: accDirs) accRelocs rest
-    | .instr ⟨.W64, .B (.label sym)⟩ =>
-      if sym.isEmpty then .error "B: empty branch target symbol"
-      else if isGlobalOrExt sym then
-        let r : ElfReloc := { offset := curPc, sym, kind := .aarch64Jump26, addend := 0 }
-        rewriteRelocDirs choices isGlobalOrExt (curPc + 4)
-          (.instr ⟨.W64, .B (.int64 0)⟩ :: accDirs) (r :: accRelocs) rest
-      else
-        rewriteRelocDirs choices isGlobalOrExt (curPc + 4)
-          (.instr ⟨.W64, .B (.label sym)⟩ :: accDirs) accRelocs rest
-    | .instr ⟨.W64, .BL (.label sym)⟩ =>
-      if sym.isEmpty then .error "BL: empty call target symbol"
-      else if isGlobalOrExt sym then
-        let r : ElfReloc := { offset := curPc, sym, kind := .aarch64Call26, addend := 0 }
-        rewriteRelocDirs choices isGlobalOrExt (curPc + 4)
-          (.instr ⟨.W64, .BL (.int64 0)⟩ :: accDirs) (r :: accRelocs) rest
-      else
-        rewriteRelocDirs choices isGlobalOrExt (curPc + 4)
-          (.instr ⟨.W64, .BL (.label sym)⟩ :: accDirs) accRelocs rest
-    | .instr ⟨.W64, .ADR dst (.label sym)⟩ =>
-      if sym.isEmpty then .error "ADR: empty target symbol"
-      else if isGlobalOrExt sym then
-        let r : ElfReloc := { offset := curPc, sym, kind := .aarch64AdrPrelLo21, addend := 0 }
-        rewriteRelocDirs choices isGlobalOrExt (curPc + 4)
-          (.instr ⟨.W64, .ADR dst (.int64 0)⟩ :: accDirs) (r :: accRelocs) rest
-      else
-        rewriteRelocDirs choices isGlobalOrExt (curPc + 4)
-          (.instr ⟨.W64, .ADR dst (.label sym)⟩ :: accDirs) accRelocs rest
-    | .instr ⟨.W64, .ADRP dst (.label sym)⟩ =>
-      if sym.isEmpty then .error "ADRP: empty target symbol"
-      else
-        let r : ElfReloc := { offset := curPc, sym, kind := .aarch64AdrPrelPgHi21, addend := 0 }
-        rewriteRelocDirs choices isGlobalOrExt (curPc + 4)
-          (.instr ⟨.W64, .ADRP dst (.int64 0)⟩ :: accDirs) (r :: accRelocs) rest
-    | .instr ⟨w, .ADD_e rd rn (.imm ⟨.lo12 (.label sym), .S0⟩)⟩ =>
-      if sym.isEmpty then .error "ADD :lo12: empty target symbol"
-      else
-        let r : ElfReloc := { offset := curPc, sym, kind := .aarch64AddAbsLo12Nc, addend := 0 }
-        rewriteRelocDirs choices isGlobalOrExt (curPc + 4)
-          (.instr ⟨w, .ADD_e rd rn (.imm ⟨.int64 0, .S0⟩)⟩ :: accDirs) (r :: accRelocs) rest
-    | .instr ins =>
+  | .label l :: rest =>
+    let pc' := curPc + 4 * choices.padNopsBeforeLabel l
+    rewriteRelocDirs choices isGlobalOrExt pc' (.label l :: accDirs) accRelocs rest
+  | .instr ins :: rest =>
+    match rewriteRelocInstr isGlobalOrExt curPc ins with
+    | .error e => .error e
+    | .ok (ins', none) =>
       rewriteRelocDirs choices isGlobalOrExt (curPc + 4)
-        (.instr ins :: accDirs) accRelocs rest
-    | .byteArray _ =>
-      .error "ElfLower: .byteArray directive is not supported in AArch64 code stream"
-    | .word _ _ =>
-      .error "ElfLower: .word directive is not supported in AArch64 code stream"
+        (.instr ins' :: accDirs) accRelocs rest
+    | .ok (ins', some r) =>
+      rewriteRelocDirs choices isGlobalOrExt (curPc + 4)
+        (.instr ins' :: accDirs) (r :: accRelocs) rest
+  | .byteArray _ :: _ =>
+    .error "ElfLower: .byteArray directive is not supported in AArch64 code stream"
+  | .word _ _ :: _ =>
+    .error "ElfLower: .word directive is not supported in AArch64 code stream"
 
 /-- Lower `dirs` with exported `.globl` names `globals` into an `ElfLoweredModule` via
 `Arm64/AsmV2.assembleArm64`. When `loopAlign = true`, non-local function entries and
@@ -196,118 +206,58 @@ public def assembleDirectivesToElf64 (globals : List String) (dirs : List Direct
 
 /-! ## Constructive Soundness Theorems (`<= std3`) -/
 
-private theorem rewriteRelocDirs_pc_le (choices : RelaxChoices)
-    (isGlobalOrExt : String → Bool) :
-    ∀ (dirs : List Directive) (curPc : Nat)
-      (accDirs : List Directive) (accRelocs : List ElfReloc)
-      (outDirs : List Directive) (outRelocs : List ElfReloc) (endPc : Nat),
-      rewriteRelocDirs choices isGlobalOrExt curPc accDirs accRelocs dirs =
-        .ok (outDirs, outRelocs, endPc) →
-      curPc ≤ endPc := by
-  intro dirs
-  induction dirs with
-  | nil =>
-    intro curPc accDirs accRelocs outDirs outRelocs endPc h
-    simp only [rewriteRelocDirs, Except.ok.injEq, Prod.mk.injEq] at h
-    omega
-  | cons d rest ih =>
-    intro curPc accDirs accRelocs outDirs outRelocs endPc h
-    cases d with
-    | label l =>
-      simp only [rewriteRelocDirs] at h
-      have := ih _ _ _ outDirs outRelocs endPc h
-      omega
-    | instr ins =>
-      rcases ins with ⟨w, op⟩
-      cases op with
-      | B tgt =>
-        cases tgt with
-        | label sym =>
-          simp only [rewriteRelocDirs] at h
-          by_cases hEmpty : sym.isEmpty = true
-          · simp [hEmpty] at h
-          · simp only [hEmpty, Bool.false_eq_true, ↓reduceIte] at h
-            by_cases hExt : isGlobalOrExt sym = true
-            · simp only [hExt, ↓reduceIte] at h
-              have := ih (curPc + 4) _ _ outDirs outRelocs endPc h; omega
-            · simp only [hExt, Bool.false_eq_true, ↓reduceIte] at h
-              have := ih (curPc + 4) _ _ outDirs outRelocs endPc h; omega
-        | _ =>
-          simp only [rewriteRelocDirs] at h
-          have := ih (curPc + 4) _ accRelocs outDirs outRelocs endPc h; omega
-      | BL tgt =>
-        cases tgt with
-        | label sym =>
-          simp only [rewriteRelocDirs] at h
-          by_cases hEmpty : sym.isEmpty = true
-          · simp [hEmpty] at h
-          · simp only [hEmpty, Bool.false_eq_true, ↓reduceIte] at h
-            by_cases hExt : isGlobalOrExt sym = true
-            · simp only [hExt, ↓reduceIte] at h
-              have := ih (curPc + 4) _ _ outDirs outRelocs endPc h; omega
-            · simp only [hExt, Bool.false_eq_true, ↓reduceIte] at h
-              have := ih (curPc + 4) _ _ outDirs outRelocs endPc h; omega
-        | _ =>
-          simp only [rewriteRelocDirs] at h
-          have := ih (curPc + 4) _ accRelocs outDirs outRelocs endPc h; omega
-      | ADR dst tgt =>
-        cases tgt with
-        | label sym =>
-          simp only [rewriteRelocDirs] at h
-          by_cases hEmpty : sym.isEmpty = true
-          · simp [hEmpty] at h
-          · simp only [hEmpty, Bool.false_eq_true, ↓reduceIte] at h
-            by_cases hExt : isGlobalOrExt sym = true
-            · simp only [hExt, ↓reduceIte] at h
-              have := ih (curPc + 4) _ _ outDirs outRelocs endPc h; omega
-            · simp only [hExt, Bool.false_eq_true, ↓reduceIte] at h
-              have := ih (curPc + 4) _ _ outDirs outRelocs endPc h; omega
-        | _ =>
-          simp only [rewriteRelocDirs] at h
-          have := ih (curPc + 4) _ accRelocs outDirs outRelocs endPc h; omega
-      | ADRP dst tgt =>
-        cases tgt with
-        | label sym =>
-          simp only [rewriteRelocDirs] at h
-          by_cases hEmpty : sym.isEmpty = true
-          · simp [hEmpty] at h
-          · simp only [hEmpty, Bool.false_eq_true, ↓reduceIte] at h
-            have := ih (curPc + 4) _ _ outDirs outRelocs endPc h; omega
-        | _ =>
-          simp only [rewriteRelocDirs] at h
-          have := ih (curPc + 4) _ accRelocs outDirs outRelocs endPc h; omega
-      | ADD_e rd rn rhs =>
-        cases rhs with
-        | imm im =>
-          rcases im with ⟨immE, sh⟩
-          cases immE with
-          | lo12 inner =>
-            cases inner with
-            | label sym =>
-              cases sh with
-              | S0 =>
-                simp only [rewriteRelocDirs] at h
-                by_cases hEmpty : sym.isEmpty = true
-                · simp [hEmpty] at h
-                · simp only [hEmpty, Bool.false_eq_true, ↓reduceIte] at h
-                  have := ih (curPc + 4) _ _ outDirs outRelocs endPc h; omega
-              | S12 =>
-                simp only [rewriteRelocDirs] at h
-                have := ih (curPc + 4) _ accRelocs outDirs outRelocs endPc h; omega
-            | _ =>
-              simp only [rewriteRelocDirs] at h
-              have := ih (curPc + 4) _ accRelocs outDirs outRelocs endPc h; omega
-          | _ =>
-            simp only [rewriteRelocDirs] at h
-            have := ih (curPc + 4) _ accRelocs outDirs outRelocs endPc h; omega
-        | ext _ =>
-          simp only [rewriteRelocDirs] at h
-          have := ih (curPc + 4) _ accRelocs outDirs outRelocs endPc h; omega
-      | _ =>
-        simp only [rewriteRelocDirs] at h
-        have := ih (curPc + 4) _ accRelocs outDirs outRelocs endPc h; omega
-    | byteArray _ => simp [rewriteRelocDirs] at h
-    | word _ _ => simp [rewriteRelocDirs] at h
+private theorem mkRelocStep_offset {err sym : String} {emit : Bool} {curPc : Nat}
+    {kind : RelocKind} {orig repl ins' : Instr} {r? : Option ElfReloc}
+    (h : mkRelocStep err sym emit curPc kind orig repl = .ok (ins', r?)) :
+    ∀ r, r? = some r → r.offset = curPc := by
+  unfold mkRelocStep at h
+  cases he : sym.isEmpty
+  · simp only [he, Bool.false_eq_true, ↓reduceIte] at h
+    cases hem : emit
+    · simp only [hem, Bool.false_eq_true, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h
+      intro _ hr; rw [← h.2] at hr; cases hr
+    · simp only [hem, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h
+      intro r hr; rw [← h.2] at hr; cases hr; rfl
+  · simp only [he, ↓reduceIte] at h; cases h
+
+private theorem rewriteRelocInstr_offset (isGlobalOrExt : String → Bool) (curPc : Nat)
+    (ins ins' : Instr) (r? : Option ElfReloc)
+    (h : rewriteRelocInstr isGlobalOrExt curPc ins = .ok (ins', r?)) :
+    ∀ r, r? = some r → r.offset = curPc := by
+  rcases ins with ⟨w, op⟩
+  unfold rewriteRelocInstr at h
+  cases op with
+  | B tgt =>
+    cases tgt with
+    | label _ => exact mkRelocStep_offset h
+    | _ => cases h; intro _ hr; cases hr
+  | BL tgt =>
+    cases tgt with
+    | label _ => exact mkRelocStep_offset h
+    | _ => cases h; intro _ hr; cases hr
+  | ADR _ tgt =>
+    cases tgt with
+    | label _ => exact mkRelocStep_offset h
+    | _ => cases h; intro _ hr; cases hr
+  | ADRP _ tgt =>
+    cases tgt with
+    | label _ => exact mkRelocStep_offset h
+    | _ => cases h; intro _ hr; cases hr
+  | ADD_e _ _ rhs =>
+    cases rhs with
+    | imm im =>
+      rcases im with ⟨immE, sh⟩
+      cases immE with
+      | lo12 inner =>
+        cases inner with
+        | label _ =>
+          cases sh with
+          | S0 => exact mkRelocStep_offset h
+          | S12 => cases h; intro _ hr; cases hr
+        | _ => cases h; intro _ hr; cases hr
+      | _ => cases h; intro _ hr; cases hr
+    | ext _ => cases h; intro _ hr; cases hr
+  | _ => cases h; intro _ hr; cases hr
 
 private theorem rewriteRelocDirs_relocs_wf (choices : RelaxChoices)
     (isGlobalOrExt : String → Bool) :
@@ -323,169 +273,61 @@ private theorem rewriteRelocDirs_relocs_wf (choices : RelaxChoices)
   induction dirs with
   | nil =>
     intro curPc accDirs accRelocs outDirs outRelocs endPc _ hacc h r hr
-    simp only [rewriteRelocDirs, Except.ok.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨_, rfl, rfl⟩
+    cases h
     exact hacc r (List.mem_reverse.mp hr)
   | cons d rest ih =>
     intro curPc accDirs accRelocs outDirs outRelocs endPc hpc hacc h r hr
     cases d with
     | label l =>
-      simp only [rewriteRelocDirs] at h
       refine ih _ _ _ outDirs outRelocs endPc (by omega) ?_ h r hr
       intro r' hr'
       have ⟨hm, hle⟩ := hacc r' hr'
       exact ⟨hm, by omega⟩
     | instr ins =>
-      rcases ins with ⟨w, op⟩
-      cases op with
-      | B tgt =>
-        cases tgt with
-        | label sym =>
-          simp only [rewriteRelocDirs] at h
-          by_cases hEmpty : sym.isEmpty = true
-          · simp [hEmpty] at h
-          · simp only [hEmpty, Bool.false_eq_true, ↓reduceIte] at h
-            by_cases hExt : isGlobalOrExt sym = true
-            · simp only [hExt, ↓reduceIte] at h
-              refine ih (curPc + 4) _ _ outDirs outRelocs endPc (by omega) ?_ h r hr
-              intro r' hr'
-              rcases List.mem_cons.mp hr' with rfl | hr''
-              · exact ⟨hpc, Nat.le_refl _⟩
-              · have ⟨hm, hle⟩ := hacc r' hr''; exact ⟨hm, by omega⟩
-            · simp only [hExt, Bool.false_eq_true, ↓reduceIte] at h
-              refine ih (curPc + 4) _ _ outDirs outRelocs endPc (by omega) ?_ h r hr
-              intro r' hr'
-              have ⟨hm, hle⟩ := hacc r' hr'; exact ⟨hm, by omega⟩
-        | _ =>
-          simp only [rewriteRelocDirs] at h
+      change (match rewriteRelocInstr isGlobalOrExt curPc ins with
+        | .error e => Except.error e
+        | .ok (ins', none) =>
+          rewriteRelocDirs choices isGlobalOrExt (curPc + 4)
+            (.instr ins' :: accDirs) accRelocs rest
+        | .ok (ins', some r0) =>
+          rewriteRelocDirs choices isGlobalOrExt (curPc + 4)
+            (.instr ins' :: accDirs) (r0 :: accRelocs) rest) =
+        .ok (outDirs, outRelocs, endPc) at h
+      cases hstep : rewriteRelocInstr isGlobalOrExt curPc ins with
+      | error e => rw [hstep] at h; cases h
+      | ok p =>
+        rcases p with ⟨ins', r?⟩
+        rw [hstep] at h
+        cases r? with
+        | none =>
           refine ih (curPc + 4) _ _ outDirs outRelocs endPc (by omega) ?_ h r hr
           intro r' hr'
           have ⟨hm, hle⟩ := hacc r' hr'; exact ⟨hm, by omega⟩
-      | BL tgt =>
-        cases tgt with
-        | label sym =>
-          simp only [rewriteRelocDirs] at h
-          by_cases hEmpty : sym.isEmpty = true
-          · simp [hEmpty] at h
-          · simp only [hEmpty, Bool.false_eq_true, ↓reduceIte] at h
-            by_cases hExt : isGlobalOrExt sym = true
-            · simp only [hExt, ↓reduceIte] at h
-              refine ih (curPc + 4) _ _ outDirs outRelocs endPc (by omega) ?_ h r hr
-              intro r' hr'
-              rcases List.mem_cons.mp hr' with rfl | hr''
-              · exact ⟨hpc, Nat.le_refl _⟩
-              · have ⟨hm, hle⟩ := hacc r' hr''; exact ⟨hm, by omega⟩
-            · simp only [hExt, Bool.false_eq_true, ↓reduceIte] at h
-              refine ih (curPc + 4) _ _ outDirs outRelocs endPc (by omega) ?_ h r hr
-              intro r' hr'
-              have ⟨hm, hle⟩ := hacc r' hr'; exact ⟨hm, by omega⟩
-        | _ =>
-          simp only [rewriteRelocDirs] at h
+        | some r0 =>
+          have hoff : r0.offset = curPc :=
+            rewriteRelocInstr_offset isGlobalOrExt curPc ins ins' (some r0) hstep r0 rfl
           refine ih (curPc + 4) _ _ outDirs outRelocs endPc (by omega) ?_ h r hr
           intro r' hr'
-          have ⟨hm, hle⟩ := hacc r' hr'; exact ⟨hm, by omega⟩
-      | ADR dst tgt =>
-        cases tgt with
-        | label sym =>
-          simp only [rewriteRelocDirs] at h
-          by_cases hEmpty : sym.isEmpty = true
-          · simp [hEmpty] at h
-          · simp only [hEmpty, Bool.false_eq_true, ↓reduceIte] at h
-            by_cases hExt : isGlobalOrExt sym = true
-            · simp only [hExt, ↓reduceIte] at h
-              refine ih (curPc + 4) _ _ outDirs outRelocs endPc (by omega) ?_ h r hr
-              intro r' hr'
-              rcases List.mem_cons.mp hr' with rfl | hr''
-              · exact ⟨hpc, Nat.le_refl _⟩
-              · have ⟨hm, hle⟩ := hacc r' hr''; exact ⟨hm, by omega⟩
-            · simp only [hExt, Bool.false_eq_true, ↓reduceIte] at h
-              refine ih (curPc + 4) _ _ outDirs outRelocs endPc (by omega) ?_ h r hr
-              intro r' hr'
-              have ⟨hm, hle⟩ := hacc r' hr'; exact ⟨hm, by omega⟩
-        | _ =>
-          simp only [rewriteRelocDirs] at h
-          refine ih (curPc + 4) _ _ outDirs outRelocs endPc (by omega) ?_ h r hr
-          intro r' hr'
-          have ⟨hm, hle⟩ := hacc r' hr'; exact ⟨hm, by omega⟩
-      | ADRP dst tgt =>
-        cases tgt with
-        | label sym =>
-          simp only [rewriteRelocDirs] at h
-          by_cases hEmpty : sym.isEmpty = true
-          · simp [hEmpty] at h
-          · simp only [hEmpty, Bool.false_eq_true, ↓reduceIte] at h
-            refine ih (curPc + 4) _ _ outDirs outRelocs endPc (by omega) ?_ h r hr
-            intro r' hr'
-            rcases List.mem_cons.mp hr' with rfl | hr''
-            · exact ⟨hpc, Nat.le_refl _⟩
-            · have ⟨hm, hle⟩ := hacc r' hr''; exact ⟨hm, by omega⟩
-        | _ =>
-          simp only [rewriteRelocDirs] at h
-          refine ih (curPc + 4) _ _ outDirs outRelocs endPc (by omega) ?_ h r hr
-          intro r' hr'
-          have ⟨hm, hle⟩ := hacc r' hr'; exact ⟨hm, by omega⟩
-      | ADD_e rd rn rhs =>
-        cases rhs with
-        | imm im =>
-          rcases im with ⟨immE, sh⟩
-          cases immE with
-          | lo12 inner =>
-            cases inner with
-            | label sym =>
-              cases sh with
-              | S0 =>
-                simp only [rewriteRelocDirs] at h
-                by_cases hEmpty : sym.isEmpty = true
-                · simp [hEmpty] at h
-                · simp only [hEmpty, Bool.false_eq_true, ↓reduceIte] at h
-                  refine ih (curPc + 4) _ _ outDirs outRelocs endPc (by omega) ?_ h r hr
-                  intro r' hr'
-                  rcases List.mem_cons.mp hr' with rfl | hr''
-                  · exact ⟨hpc, Nat.le_refl _⟩
-                  · have ⟨hm, hle⟩ := hacc r' hr''; exact ⟨hm, by omega⟩
-              | S12 =>
-                simp only [rewriteRelocDirs] at h
-                refine ih (curPc + 4) _ _ outDirs outRelocs endPc (by omega) ?_ h r hr
-                intro r' hr'
-                have ⟨hm, hle⟩ := hacc r' hr'; exact ⟨hm, by omega⟩
-            | _ =>
-              simp only [rewriteRelocDirs] at h
-              refine ih (curPc + 4) _ _ outDirs outRelocs endPc (by omega) ?_ h r hr
-              intro r' hr'
-              have ⟨hm, hle⟩ := hacc r' hr'; exact ⟨hm, by omega⟩
-          | _ =>
-            simp only [rewriteRelocDirs] at h
-            refine ih (curPc + 4) _ _ outDirs outRelocs endPc (by omega) ?_ h r hr
-            intro r' hr'
-            have ⟨hm, hle⟩ := hacc r' hr'; exact ⟨hm, by omega⟩
-        | ext _ =>
-          simp only [rewriteRelocDirs] at h
-          refine ih (curPc + 4) _ _ outDirs outRelocs endPc (by omega) ?_ h r hr
-          intro r' hr'
-          have ⟨hm, hle⟩ := hacc r' hr'; exact ⟨hm, by omega⟩
-      | _ =>
-        simp only [rewriteRelocDirs] at h
-        refine ih (curPc + 4) _ _ outDirs outRelocs endPc (by omega) ?_ h r hr
-        intro r' hr'
-        have ⟨hm, hle⟩ := hacc r' hr'; exact ⟨hm, by omega⟩
-    | byteArray _ => simp [rewriteRelocDirs] at h
-    | word _ _ => simp [rewriteRelocDirs] at h
+          rcases List.mem_cons.mp hr' with rfl | hr''
+          · exact ⟨hoff ▸ hpc, hoff ▸ Nat.le_refl _⟩
+          · have ⟨hm, hle⟩ := hacc r' hr''; exact ⟨hm, by omega⟩
+    | byteArray _ => cases h
+    | word _ _ => cases h
 
 private theorem assembleArm64_codeEnd_le_poolStart (dirs : List Directive) (choices : RelaxChoices)
     (blob : Arm64CodeBlob) (h : assembleArm64 dirs choices = .ok blob) :
     blob.codeEnd ≤ blob.poolStart := by
   unfold assembleArm64 at h
-  simp only [bind, Except.bind] at h
+  dsimp only [bind, Except.bind] at h
   cases h1 : pass1Aux choices dirs {} with
-  | error _ => simp [h1] at h
+  | error _ => rw [h1] at h; cases h
   | ok st =>
-    simp only [h1] at h
+    rw [h1] at h; dsimp only at h
     split at h
-    · contradiction
+    · cases h
     · split at h
-      · contradiction
-      · simp only [Except.ok.injEq] at h
-        subst h
+      · cases h
+      · cases h
         dsimp only
         split <;> omega
 
@@ -616,8 +458,7 @@ public theorem toElf64Input_syms_func (lm : ElfLoweredModule)
     induction ls with
     | nil => cases hM
     | cons lbl rest ih =>
-      simp only [computeDefinedSymsAux, List.mem_cons] at hM
-      rcases hM with rfl | hR; · rfl
+      rcases List.mem_cons.mp hM with rfl | hR; · rfl
       · exact ih hR
   · exfalso
     suffices hAux : ∀ (seen : Std.HashSet String) (acc : List ElfSymDef)
@@ -629,13 +470,17 @@ public theorem toElf64Input_syms_func (lm : ElfLoweredModule)
     induction rs generalizing seen acc with
     | nil => exact hacc s (List.mem_reverse.mp hM)
     | cons r rest ih =>
-      simp only [collectExternSymsAux] at hM
-      split at hM
-      · exact ih seen acc hacc hM
-      · exact ih _ _ (fun a ha => by
+      change s ∈ (if seen.contains r.sym then collectExternSymsAux seen acc rest
+        else collectExternSymsAux (seen.insert r.sym)
+          ({ name := r.sym, textOff := 0, isGlobal := true, isDefined := false } :: acc) rest) at hM
+      cases hct : seen.contains r.sym
+      · simp only [hct, Bool.false_eq_true, ↓reduceIte] at hM
+        exact ih _ _ (fun a ha => by
           rcases List.mem_cons.mp ha with rfl | ha'
           · rfl
           · exact hacc a ha') hM
+      · simp only [hct, ↓reduceIte] at hM
+        exact ih seen acc hacc hM
 
 private theorem hashSet_contains_foldl_relocs (rs : List ElfReloc) (s0 : Std.HashSet String)
     (nm : String) (h : s0.contains nm = true ∨ ∃ r ∈ rs, r.sym = nm) :
@@ -674,12 +519,13 @@ private theorem collectExternSymsAux_not_mem_seen (seen : Std.HashSet String)
   | nil => intro s hs; exact hacc s (List.mem_reverse.mp hs)
   | cons r rest ih =>
     intro s hs
-    simp only [collectExternSymsAux] at hs
-    split at hs
-    · exact ih seen acc hseen hacc s hs
-    · rename_i hnot
+    change s ∈ (if seen.contains r.sym then collectExternSymsAux seen acc rest
+      else collectExternSymsAux (seen.insert r.sym)
+        ({ name := r.sym, textOff := 0, isGlobal := true, isDefined := false } :: acc) rest) at hs
+    cases hct : seen.contains r.sym
+    · simp only [hct, Bool.false_eq_true, ↓reduceIte] at hs
       have hne : r.sym ≠ nm := by
-        intro heq; subst heq; exact hnot hseen
+        intro heq; subst heq; rw [hseen] at hct; cases hct
       exact ih (seen.insert r.sym)
         ({ name := r.sym, textOff := 0, isGlobal := true, isDefined := false } :: acc)
         (by simp [Std.HashSet.contains_insert, hseen])
@@ -687,6 +533,8 @@ private theorem collectExternSymsAux_not_mem_seen (seen : Std.HashSet String)
           rcases List.mem_cons.mp ha with rfl | ha'
           · exact hne
           · exact hacc a ha') s hs
+    · simp only [hct, ↓reduceIte] at hs
+      exact ih seen acc hseen hacc s hs
 
 private theorem hashSet_contains_foldl_names (ns : List String) (s0 : Std.HashSet String)
     (nm : String) (h : s0.contains nm = true ∨ nm ∈ ns) :
