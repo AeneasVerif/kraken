@@ -337,7 +337,7 @@ private theorem fs_pass1_post_wp (Γ : Env)
               have hcrv := ArrSet.carve (h := h) (as := congFwdSubsumeArrs) (vs := vsc)
                 [.arena, .tmp_lits] (by decide) congFwdSubsumeArrs_nodup (by decide)
               rw [hcrv] at hmc
-              simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hmc
+              simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hmc
           fsteps_nogrp
           ftactic =>
             let ag' := h.arena_garbage + 3#64 + sz.setWidth 64
@@ -373,7 +373,7 @@ private theorem fs_pass1_post_wp (Γ : Env)
                 [.tmp_lits] (by decide) congFwdSubsumeArrs_nodup (by decide)
               have h1 := hm_d; rw [hc] at h1
               have ht : vsm.tmp_lits = vsc.tmp_lits := rfl
-              simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc, ht] using h1
+              simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc, ht] using h1
             rw [htmp_d_ptr]
             sym =>
               fsteps_nogrp
@@ -694,7 +694,7 @@ private theorem fs_carve_ar_vals (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congFwdSubsumeArrs.filter (· ∉ [.arena, .values])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congFwdSubsumeArrs) (vs := vs)
     [.arena, .values] (by decide) congFwdSubsumeArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 private def fs_swap_slot_expr {V : Ty → Type} {L : List Ty → Type}
     (pArena pVals sp nlits : V i64) (ssz : V i32) (slot : Nat)

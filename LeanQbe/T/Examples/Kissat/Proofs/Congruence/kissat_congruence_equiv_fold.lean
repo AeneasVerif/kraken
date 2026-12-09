@@ -52,7 +52,7 @@ private theorem ef_carve_repr (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congEquivFoldArrs.filter (· ∉ [.repr])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congEquivFoldArrs) (vs := vs) [.repr]
     (by decide) congEquivFoldArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 private theorem ef_carve_values (h : FullHdr) (vs : ArrVals) :
     ArrSet h congEquivFoldArrs vs =
@@ -60,7 +60,7 @@ private theorem ef_carve_values (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congEquivFoldArrs.filter (· ∉ [.values])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congEquivFoldArrs) (vs := vs) [.values]
     (by decide) congEquivFoldArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 private theorem ef_carve_tarjan (h : FullHdr) (vs : ArrVals) :
     ArrSet h congEquivFoldArrs vs =
@@ -68,7 +68,7 @@ private theorem ef_carve_tarjan (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congEquivFoldArrs.filter (· ∉ [.tarjan_mark])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congEquivFoldArrs) (vs := vs) [.tarjan_mark]
     (by decide) congEquivFoldArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 private theorem ef_carve_assignUnit (h : FullHdr) (vs : ArrVals) :
     ArrSet h congEquivFoldArrs vs =

@@ -21,6 +21,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Phase WP Helpers for `kissat_factor` (`Proofs.Factor.FactorTopWp`)
@@ -108,7 +109,7 @@ private theorem fac_unbump_fresh_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
   have hm_h' : (Eq (h_e.At hp) ⋆ array (t := i32) h_e.heap vs_e.heap ⋆
       array (t := i32) h_e.pos vs_e.pos ⋆ array64 h_e.score vs_e.score ⋆ Rh) m_e := by
     rw [← hRh]
-    simpa only [facHeapArrs, ArrSet, ArrSet.sepL, arrAtom, List.map, sep_emp, sep_assoc]
+    simpa only [facHeapArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp, sep_assoc]
       using hm_h
   clear hm_h hm_e
   apply wp_while_state1 (fun x : BitVec 64 => x)
@@ -166,8 +167,8 @@ private theorem fac_unbump_fresh_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
           clear hrec
           let vs_u := facSetHeap vs_e hp_c ps_c sc_c
           have hm_u1 : (Eq (h_e.At hp) ⋆ ArrSet h_e facHeapArrs vs_u ⋆ Rh) mx := by
-            simpa only [facHeapArrs, ArrSet, ArrSet.sepL, arrAtom, List.map, sep_emp,
-              sep_assoc, vs_u, facSetHeap, ArrVals.set] using hmx
+            simpa only [facHeapArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp,
+              sep_assoc, vs_u, facSetHeap] using hmx
           rw [← hRh] at hm_u1
           have hm_u := arrSet_uncarve_sep facHeapArrs_sub factorAllArrs_nodup
             facHeapArrs_nodup (FullHdr.CfgEq.refl h_e)
@@ -322,7 +323,7 @@ private theorem fac_end_ext_save_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     decide ¬x ∈ ([.glue_used] : List ArrayFieldTag)) vs_f ⋆ R = Rgu
   have hm_gu' : (Eq (hf.At hp) ⋆ array (t := i32) hf.glue_used vs_f.glue_used ⋆ Rgu) m'f := by
     rw [← hRgu]
-    simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm_gu
+    simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm_gu
   clear hm_gu hm_all
   sym =>
     fsteps_nogrp
@@ -350,7 +351,7 @@ private theorem fac_end_ext_save_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
           exact h1.trans hgu23_ez
         have hm_s1 : (Eq (hf.At hp) ⋆ ArrSet hf [.glue_used] vs_s ⋆ Rgu) m_set := by
-          simp only [ArrSet.cons, ArrSet.nil, sep_emp, arrAtom, ArrVals.set, vs_s, gu',
+          simp only [ArrSet.cons, ArrSet.nil, sep_emp, arrset_simp, vs_s, gu',
             FullHdr.At]
           rw [show (26#64 : BitVec 64).toNat = 26 from rfl,
             show (24#64 : BitVec 64).toNat = 24 from rfl] at hm_set ⊢
@@ -423,7 +424,7 @@ private theorem fac_stamp_and_flush_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hm_st' : (Eq (h_e.At hp) ⋆ array (t := i32) h_e.q_next vs_ez.q_next ⋆
       array (t := i32) h_e.q_stamp vs_ez.q_stamp ⋆ Rst) mz := by
     rw [← hRst]
-    simpa only [facStampArrs, ArrSet, ArrSet.sepL, arrAtom, List.map,
+    simpa only [facStampArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map,
       sep_emp, sep_assoc] using hm_st
   clear hm_st hm_ez_un
   have hqn_l : vs_ez.q_next.length = h_e.max_vars.toNat := hlen_ez .q_next (by decide)
@@ -489,7 +490,7 @@ private theorem fac_stamp_and_flush_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 have hqsh : hf.q_stamp = h_e.q_stamp := rfl
                 have hqn : vs_f.q_next = vs_ez.q_next := rfl
                 have hqs : vs_f.q_stamp = qs_e := rfl
-                simpa only [facStampArrs, ArrSet, ArrSet.sepL, arrAtom,
+                simpa only [facStampArrs, ArrSet, ArrSet.sepL, arrset_simp,
                   List.map, sep_emp, sep_assoc, hqnh, hqsh, hqn, hqs]
                   using hm'f
               rw [← hRst] at hmf_1
@@ -624,7 +625,7 @@ public theorem fac_end_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hm_ez' : (Eq (h_e.At hp) ⋆ array (t := i32) h_e.tarjan_mark vs_e.tarjan_mark ⋆
       array (t := i32) h_e.tarjan_reach vs_e.tarjan_reach ⋆ Rez) m_e := by
     rw [← hRez]
-    simpa only [facEndZeroArrs, ArrSet, ArrSet.sepL, arrAtom, List.map, sep_emp, sep_assoc]
+    simpa only [facEndZeroArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp, sep_assoc]
       using hm_ez
   clear hm_ez hm_e
   have htm_l : vs_e.tarjan_mark.length = 2 * h_e.max_vars.toNat := hlen_e .tarjan_mark (by decide)
@@ -669,8 +670,8 @@ public theorem fac_end_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   facEndZeroArrs_nodup (FullHdr.CfgEq.refl h_e)
                   (fun a ha hna => facSetTmTr_out a ha hna) (by
                     rw [← hRez] at hmz
-                    simpa only [facEndZeroArrs, ArrSet, ArrSet.sepL, arrAtom, List.map,
-                      sep_emp, sep_assoc, vs_ez0, facSetTmTr, ArrVals.set] using hmz)
+                    simpa only [facEndZeroArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map,
+                      sep_emp, sep_assoc, vs_ez0, facSetTmTr] using hmz)
                 clear hmz hm_ez' hRez Rez
                 have hlen_ez0 : ArrLensOk h_e factorAllArrs vs_ez0 :=
                   facSetTmTr_arrLensOk hlen_e htmz htrz
@@ -840,7 +841,7 @@ public theorem fac_clear_upd_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     rw [← hRcl, hlm_p, hws2_p]
     have hcl1 : (facSetClear vs_t tmk tlits).lit_mark = tmk := rfl
     have hcl2 : (facSetClear vs_t tmk tlits).work_stk2 = tlits := rfl
-    simpa only [facClearArrs, ArrSet, ArrSet.sepL, arrAtom, List.map, sep_emp, sep_assoc,
+    simpa only [facClearArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp, sep_assoc,
       hcl1, hcl2] using hm_cl
   clear hm_cl hm
   apply wp_while_state1 (fun ui : BitVec 64 => ui)
@@ -901,7 +902,7 @@ public theorem fac_clear_upd_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
               (vs := facSetClear vs_t tmk tlits) (vs' := vs_cl)
               (by
                 rw [hlm_p, hws2_p] at hmc
-                simpa only [facClearArrs, ArrSet, ArrSet.sepL, arrAtom, List.map, sep_emp,
+                simpa only [facClearArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp,
                   sep_assoc, hcl1, hcl2] using hmc)
             simpa only [sep_assoc] using h1
           have hlen_cl : ArrLensOk h_t factorAllArrs vs_cl :=
@@ -916,7 +917,7 @@ public theorem fac_clear_upd_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
               (array (t := i32) ws2Ptr tlits ⋆ Ru)) mc := by
             rw [← hRu, hws2_p]
             have hws_eq : vs_cl.work_stk2 = tlits := rfl
-            simpa only [facUpdLoopArrs, factorUpdLitArrs, ArrSet, ArrSet.sepL, arrAtom,
+            simpa only [facUpdLoopArrs, factorUpdLitArrs, ArrSet, ArrSet.sepL, arrset_simp,
               List.map, sep_emp, sep_assoc, hws_eq] using hm_u
           clear hm_u hm_lm
           have hrp_l : vs_cl.repr.length = 2 * h_t.max_vars.toNat := hlen_cl .repr (by decide)
@@ -1007,7 +1008,7 @@ public theorem fac_clear_upd_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
                     have htr : vs_u.tarjan_reach = tr_u := rfl
                     have hws : vs_u.work_stk2 = tlits := rfl
                     rw [hws2_p] at hmu
-                    simpa only [facUpdLoopArrs, factorUpdLitArrs, ArrSet, ArrSet.sepL, arrAtom,
+                    simpa only [facUpdLoopArrs, factorUpdLitArrs, ArrSet, ArrSet.sepL, arrset_simp,
                       List.map, sep_emp, sep_assoc, vs_u, hws] using hmu
                   rw [← hRu] at hm_1
                   have hm_fin := arrSet_uncarve_sep facUpdLoopArrs_sub factorAllArrs_nodup
@@ -1476,7 +1477,7 @@ public theorem fac_touch_scan_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       (array (t := i32) h_t.arena vs_t.arena ⋆ (array (t := i32) h_t.work_stk2 vs_t.work_stk2 ⋆
         (array (t := i32) h_t.scratch_buf vs_t.scratch_buf ⋆ Rt))))) m := by
     rw [← hRt]
-    simpa only [facTouchArrs, ArrSet, ArrSet.sepL, arrAtom, List.map, sep_emp, sep_assoc]
+    simpa only [facTouchArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp, sep_assoc]
       using hm_t
   clear hm_t hm
   have har_l : vs_t.arena.length = h_t.arena_cap.toNat := hlen_t .arena (by decide)
@@ -1561,7 +1562,7 @@ public theorem fac_touch_scan_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
                     have hsb_eq : (facSetClear vs_t tmk_1 tlits_1).scratch_buf =
                         vs_t.scratch_buf := rfl
                     have h2 := fac_touch_uncarve_swap (by simpa only [sep_assoc] using hms)
-                    simpa only [facTouchArrs, ArrSet, ArrSet.sepL, arrAtom, List.map, sep_emp,
+                    simpa only [facTouchArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp,
                       sep_assoc, hlm_eq, har_eq, hws_eq, hsb_eq] using h2
                   have h3 := arrSet_uncarve_sep facTouchArrs_sub factorAllArrs_nodup
                     facTouchArrs_nodup (FullHdr.CfgEq.refl h_t)

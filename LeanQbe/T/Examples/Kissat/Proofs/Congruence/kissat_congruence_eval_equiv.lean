@@ -47,7 +47,7 @@ private theorem ee_carve_repr (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congEvalEquivArrs.filter (· ∉ [.repr])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congEvalEquivArrs) (vs := vs) [.repr]
     (by decide) congEvalEquivArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 private theorem ee_merge_repr (h : FullHdr) (vs : ArrVals) (repr' : List (BitVec 32)) :
     (array (t := i32) h.repr repr' ⋆
@@ -66,7 +66,7 @@ private theorem ee_merge_repr (h : FullHdr) (vs : ArrVals) (repr' : List (BitVec
   change (array (t := i32) h.repr vs'.repr ⋆
     ArrSet h (congEvalEquivArrs.filter (· ∉ [.repr])) vs) = _
   rw [hrem]
-  simpa only [vs', ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm
+  simpa only [vs', ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm
 
 private theorem ee_carve_values (h : FullHdr) (vs : ArrVals) :
     ArrSet h congEvalEquivArrs vs =
@@ -74,7 +74,7 @@ private theorem ee_carve_values (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congEvalEquivArrs.filter (· ∉ [.values])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congEvalEquivArrs) (vs := vs) [.values]
     (by decide) congEvalEquivArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 private theorem ee_carve_equivFold (h : FullHdr) (vs : ArrVals) :
     ArrSet h congEvalEquivArrs vs =

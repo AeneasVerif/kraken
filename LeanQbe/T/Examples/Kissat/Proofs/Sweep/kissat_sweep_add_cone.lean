@@ -1678,10 +1678,10 @@ private theorem cone_exit_swept_wp {Γ : Env}
             by framecalc, ?_⟩
           have href'' : arenaClauseRefs ar' h0.arena_len.toNat =
               arenaClauseRefs vs0.arena h0.arena_len.toNat := by
-            simpa only [vs', ArrVals.set, hcp32] using href'
+            simpa only [vs', arrset_simp, hcp32] using href'
           have ha' : ArenaClausesInv F_cur h0.cur_vars.toNat h0.arena_len.toNat ar' := by
             rw [← hh.cur_vars, ← hh.arena_len]
-            simpa only [vs', ArrVals.set, hcp32] using hd'.witness.arena
+            simpa only [vs', arrset_simp, hcp32] using hd'.witness.arena
           have hnext_le : arenaNextOff ar' h.arena_len.toNat (BitVec.setWidth 32 cp).toNat ≤
               h0.arena_len.toNat := by
             rw [hh.arena_len, hcp32]

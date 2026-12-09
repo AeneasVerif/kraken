@@ -134,7 +134,7 @@ public theorem card_carve {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)
   unfold SearchPrepMem at hm
   rw [ArrSet.carve cardArrs cardArrs_subset_preprocessArrs preprocessArrs_nodup cardArrs_nodup]
     at hm
-  simp only [cardArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm
+  simp only [cardArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm
   rw [tarjan_split_eq (base := h.tarjan_reach) (cv := h.cur_vars) (tr := vs.tarjan_reach)
     (by omega)] at hm
   framecalc using hm
@@ -233,7 +233,7 @@ public theorem card_merge_ret1 {F0 : CNF Nat} {hp : BitVec 64} {h : FullHdr}
       refine cardUpdateVs_get_other vs par csz deg tr' ?_ ?_ ?_ ?_ <;>
         (intro hEq; subst hEq; exact hnc (by decide))
     rw [hrest_eq]
-    simp only [cardArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, vs', cardUpdateVs]
+    simp only [cardArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, vs', cardUpdateVs]
     rw [show tr' = seen ++ pused ++ trTail from rfl,
       tarjan_merge_eq (cv := h.cur_vars) hseen hpused]
     framecalc using hm'
@@ -316,7 +316,7 @@ public theorem card_merge_ret20 {hp : BitVec 64} {h : FullHdr}
     refine cardUpdateVs_get_other vs par csz deg tr' ?_ ?_ ?_ ?_ <;>
       (intro hEq; subst hEq; exact hnc (by decide))
   rw [hrest_eq]
-  simp only [cardArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, vs', cardUpdateVs]
+  simp only [cardArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, vs', cardUpdateVs]
   rw [show tr' = seen ++ pused ++ trTail from rfl, tarjan_merge_eq (cv := h.cur_vars) hseen hpused]
   framecalc using hm'
 

@@ -55,7 +55,7 @@ public theorem exportCarvedMem_eq (hp : BitVec 64) (h : FullHdr)
     SearchPrepMem hp h ext vs = ExportCarvedMem hp h ext vs := by
   unfold SearchPrepMem
   rw [ArrSet.carve hasTernaryArrs preprocessArrs_has_hasTernary preprocessArrs_nodup (by decide)]
-  simp only [hasTernaryArrs, ArrSet.cons, ArrSet.nil, arrAtom]
+  simp only [hasTernaryArrs, ArrSet.cons, ArrSet.nil, arrset_simp]
   funext m; apply propext
   exact ⟨fun hm => by framecalc, fun hm => by framecalc⟩
 

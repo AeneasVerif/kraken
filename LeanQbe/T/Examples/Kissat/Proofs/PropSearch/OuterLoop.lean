@@ -31,6 +31,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Outer Propagation Loop WP Proof (`Proofs.PropSearch.OuterLoop`)
@@ -348,8 +349,7 @@ private theorem outer_carve_twl {hMem h : FullHdr} {hp : BitVec 64} {vs : ArrVal
       (Eq (hMem.At hp) ⋆ ArrSet h (propSearchArrs.filter (· ∉ [.trail, .watch_vec, .level])) vs ⋆
         R)) m := by
   rw [ArrSet.carve [.trail, .watch_vec, .level] (by decide) propSearchArrs_nodup (by decide)] at hm
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.ptr,
-    ArrayFieldTag.elemTy, ArrVals.get] at hm
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp] at hm
   framecalc
 
 private theorem outer_onBrk_wp {Γ : Env} {Q : Post [i64]} {X : XPost}

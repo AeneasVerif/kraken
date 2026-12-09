@@ -49,7 +49,7 @@ private theorem addImp_arr_eq (h : FullHdr) (vs : ArrVals) :
       (array (t := i32) h.work_stk1 vs.work_stk1 ⋆ array (t := i32) h.glue_used vs.glue_used ⋆
         array (t := i32) h.scratch_buf vs.scratch_buf) := by
   unfold sweepAddImportedArrs ArrSet
-  simp only [List.map, ArrSet.sepL, arrAtom, sep_emp, sep_assoc]
+  simp only [List.map, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc]
 
 private theorem addImp_arr_set_eq (h : FullHdr) (vs : ArrVals) (gu' scr' : List (BitVec 32)) :
     ArrSet h sweepAddImportedArrs ((vs.set .glue_used gu').set .scratch_buf scr') =

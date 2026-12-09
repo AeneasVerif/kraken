@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Mode-10 Loop-1 WP Helpers for `kissat_vivify_sort_sift`
@@ -60,7 +61,7 @@ public abbrev RedMem (h : FullHdr) (vs : ArrVals) : Mem 64 → Prop :=
 
 private theorem red_arrset_redmem (h : FullHdr) (vs : ArrVals) :
     ArrSet h vivSortSiftArrs vs = RedMem h vs := by
-  simp only [vivSortSiftArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [vivSortSiftArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 private theorem vivSiftCounts_sub : vivSiftCountsArrs ⊆ vivSortSiftArrs := by decide
 
@@ -123,12 +124,9 @@ private theorem red_arrLens_set_ar_tmp {h : FullHdr} {vs : ArrVals}
     ArrLensOk h vivSortSiftArrs { vs with arena := ar', tmp_lits := tmp' } := by
   intro a ha
   have h' := hlen a ha
-  simp only [ArrVals.get, expectedArrLen] at h' ⊢
   cases a <;> first
     | exact absurd ha (by decide)
-    | exact har.trans h'
-    | exact htmp.trans h'
-    | exact h'
+    | (simp only [arrset_simp] at h' ⊢; first | exact har.trans h' | exact htmp.trans h' | exact h')
 
 public abbrev redCopySortAst (h : FullHdr) (hp : BitVec 64) (cr sz : BitVec 32)
     (after : Expr Val Cont []) : Expr Val Cont [] :=

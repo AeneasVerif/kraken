@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Walk.Deps
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared Memory, Witness & Callee Wrappers for `kissat_warmup`
@@ -68,7 +69,7 @@ private theorem walkWarmupDecArrs_eq (h : FullHdr) (vs : ArrVals) :
         array (t := i8) h.phases_target vs.phases_target ⋆
         array (t := i32) h.frame_trail vs.frame_trail ⋆
         array (t := i32) h.frame_dec vs.frame_dec ⋆ emp) := by
-  simp only [ArrSet, walkWarmupDecArrs, List.map, ArrSet.sepL, arrAtom, sep_emp]
+  simp only [ArrSet, walkWarmupDecArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp]
   ac_rfl
 
 public theorem walk_warmup_enter_dec {h : FullHdr} {hp : BitVec 64} {ext : List (BitVec 64)}

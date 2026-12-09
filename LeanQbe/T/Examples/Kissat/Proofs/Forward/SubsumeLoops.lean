@@ -11,6 +11,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Extracted Loop & Epilogue WP Lemmas for `kissat_forward_subsume_during_elimination`
@@ -96,7 +97,7 @@ public theorem sub_set_flags_from_fl_rr_ar {F : FwdExtraFrame} {F0 : CNF Nat}
         have hnot : a ∉ subFlRrArArrs := by
           simpa [List.mem_filter] using (List.mem_filter.mp ha).2
         cases a <;> first | rfl | exact absurd (by decide) hnot
-    rw [hrest]; simp only [subFlRrArArrs, ArrSet.cons, ArrSet.nil, arrAtom]
+    rw [hrest]; simp only [subFlRrArArrs, ArrSet.cons, ArrSet.nil, arrset_simp]
     exact sub_sep_arr3.mpr hm'
   rw [ArrSet.carve (h := h) (as := forwardSubArrs) (vs := vs') subFlagsArrs
     subFlagsArrs_sub forwardSubArrs_nodup subFlagsArrs_nodup] at hmem1
@@ -106,7 +107,7 @@ public theorem sub_set_flags_from_fl_rr_ar {F : FwdExtraFrame} {F0 : CNF Nat}
       have hnot : a ∉ subFlagsArrs := by
         simpa [List.mem_filter] using (List.mem_filter.mp ha).2
       cases a <;> first | rfl | exact absurd (by decide) hnot
-  rw [hrest2] at hmem1; simp only [subFlagsArrs, ArrSet.cons, ArrSet.nil, arrAtom] at hmem1
+  rw [hrest2] at hmem1; simp only [subFlagsArrs, ArrSet.cons, ArrSet.nil, arrset_simp] at hmem1
   exact sub_set_flags hs hfl' (sub_sep_arr1.mp hmem1)
 
 public theorem sub_finish {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -200,7 +201,7 @@ public theorem sub_clear_flags_inv {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hm := hs.mem
   rw [ArrSet.carve (h := h) (as := forwardSubArrs) (vs := vs) subFlagsArrs
     subFlagsArrs_sub forwardSubArrs_nodup subFlagsArrs_nodup] at hm
-  simp only [subFlagsArrs, ArrSet.cons, ArrSet.nil, arrAtom] at hm
+  simp only [subFlagsArrs, ArrSet.cons, ArrSet.nil, arrset_simp] at hm
   refine sub_clear_flags_wp Γ Q X h.flags h.cur_vars vs.flags _ cont m hcv
     (sub_sep_swap_fl.mp (sub_sep_arr1.mp hm)) ?_
   intro fl' m' hlen' hm'
@@ -815,7 +816,7 @@ public theorem sub_react_arena_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           have hmA_c := hsA.mem
           rw [ArrSet.carve (h := hE) (as := forwardSubArrs) (vs := vsA) subFlArArrs
             subFlArArrs_sub forwardSubArrs_nodup subFlArArrs_nodup] at hmA_c
-          simp only [subFlArArrs, ArrSet.cons, ArrSet.nil, arrAtom] at hmA_c
+          simp only [subFlArArrs, ArrSet.cons, ArrSet.nil, arrset_simp] at hmA_c
           have hmA_2 := sub_sep_arr2.mp hmA_c
           clear hmA hmA_c
           sym =>
@@ -872,7 +873,7 @@ public theorem sub_react_arena_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                           have hmA_c2 := hsA.mem
                           rw [ArrSet.carve (h := hE) (as := forwardSubArrs) (vs := vsA) subFlArArrs
                             subFlArArrs_sub forwardSubArrs_nodup subFlArArrs_nodup] at hmA_c2
-                          simp only [subFlArArrs, ArrSet.cons, ArrSet.nil, arrAtom] at hmA_c2
+                          simp only [subFlArArrs, ArrSet.cons, ArrSet.nil, arrset_simp] at hmA_c2
                           have hmA_2b := sub_sep_arr2.mp hmA_c2
                           clear hmA_c2
                           sym =>
@@ -1074,7 +1075,7 @@ public theorem sub_init_occ_inv {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hm := hs.mem
   rw [ArrSet.carve (h := h) (as := forwardSubArrs) (vs := vs) subOccWvArrs
     subOccWvArrs_sub forwardSubArrs_nodup subOccWvArrs_nodup] at hm
-  simp only [subOccWvArrs, ArrSet.cons, ArrSet.nil, arrAtom] at hm
+  simp only [subOccWvArrs, ArrSet.cons, ArrSet.nil, arrset_simp] at hm
   refine sub_init_occ_wp Γ Q X h.work_stk2 h.watch_vec nlits vs.work_stk2 vs.watch_vec _ cont m
     (by omega) (by omega) (by omega) (sub_sep_occ2.mp (sub_sep_arr2.mp hm)) ?_
   intro occ' m' hlen' hm'
@@ -1215,7 +1216,7 @@ public theorem sub_sync_prop_occ_inv {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hm := hs.mem
   rw [ArrSet.carve (h := h) (as := forwardSubArrs) (vs := vs) subTrlOccWvArrs
     subTrlOccWvArrs_sub forwardSubArrs_nodup subTrlOccWvArrs_nodup] at hm
-  simp only [subTrlOccWvArrs, ArrSet.cons, ArrSet.nil, arrAtom] at hm
+  simp only [subTrlOccWvArrs, ArrSet.cons, ArrSet.nil, arrset_simp] at hm
   refine sub_sync_prop_occ_wp Γ Q X hp h.trail h.work_stk2 h.watch_vec nlits p0_init h
     vs.trail vs.work_stk2 vs.watch_vec _ cont m (by omega) (by omega) (by omega) (by omega)
     (sub_sep_trl3.mp (sub_sep_arr3.mp hm)) ?_

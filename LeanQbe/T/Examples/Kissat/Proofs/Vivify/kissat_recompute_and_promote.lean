@@ -11,6 +11,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_recompute_and_promote`
@@ -55,7 +56,7 @@ private theorem rec_arrSet_eq (h : FullHdr) (vs : ArrVals) :
       (array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.level vs.level ⋆
        array (t := i32) h.frame_trail vs.frame_trail ⋆
        array (t := i32) h.min_clr vs.min_clr) := by
-  simp only [ArrSet, vivRecomputeArrs, List.map, ArrSet.sepL, arrAtom, sep_emp, sep_assoc]
+  simp only [ArrSet, vivRecomputeArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc]
 
 private def RecMarkOk (h : FullHdr) (vs : ArrVals) (ng : Nat)
     (ftrl' mclr' : List (BitVec 32)) : Prop :=

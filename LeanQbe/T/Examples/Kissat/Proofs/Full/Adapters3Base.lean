@@ -21,6 +21,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.Contracts
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.Contracts
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shard 3 Adapter Base Helpers (`Proofs.Full.Adapters3Base`)
@@ -108,7 +109,7 @@ public theorem assignArrs_nodup : assignArrs.Nodup := by decide
 public theorem assignMem_eq_arrSet (hp : BitVec 64) (h : FullHdr) (vs : ArrVals) :
     Spec.Backtrack.AssignMem hp h vs.values vs.phases vs.flags vs.level vs.reason vs.trail
       vs.trail_pos = (Eq (h.At hp) ⋆ ArrSet h assignArrs vs) := by
-  simp only [Spec.Backtrack.AssignMem, assignArrs, ArrSet, List.map, ArrSet.sepL, arrAtom,
+  simp only [Spec.Backtrack.AssignMem, assignArrs, ArrSet, List.map, ArrSet.sepL, arrset_simp,
     sep_emp, sep_assoc]
 
 @[expose] public def assignDeactArrs : List ArrayFieldTag :=
@@ -126,7 +127,7 @@ public theorem backtrackMem_eq_arrSet (hp : BitVec 64) (h : FullHdr) (vs : ArrVa
     Spec.Backtrack.BacktrackMem hp h vs.values vs.phases_target vs.phases_best vs.flags vs.level
       vs.reason vs.trail vs.trail_pos vs.q_stamp vs.frame_trail vs.heap vs.pos vs.score =
     (Eq (h.At hp) ⋆ ArrSet h backtrackArrs vs) := by
-  simp only [Spec.Backtrack.BacktrackMem, backtrackArrs, ArrSet, List.map, ArrSet.sepL, arrAtom,
+  simp only [Spec.Backtrack.BacktrackMem, backtrackArrs, ArrSet, List.map, ArrSet.sepL, arrset_simp,
     sep_emp, sep_assoc]
 
 public theorem watchHdrBounds_of_dense {h : FullHdr} (hb : DenseHdrBounds h) :

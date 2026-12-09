@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Inner Clause Replacement Scan & Pair-Store Helpers (`Proofs.PropSearch.InnerScan`)
@@ -60,7 +61,7 @@ public theorem arrSet_carve_av {hMem h : FullHdr} {ctx : PropStaticCtx} {vs : Ar
         ArrSet h (propSearchArrs.filter (· ∉ [.arena, .values])) vs ⋆ R)) m := by
   rw [ArrSet.carve [.arena, .values] (by decide) propSearchArrs_nodup (by decide)] at hm
   rw [ArrSet.cons, ArrSet.cons, ArrSet.nil, sep_emp] at hm
-  simp only [arrAtom_eq_array, ArrayFieldTag.ptr, ArrayFieldTag.elemTy, ArrVals.get] at hm
+  simp only [arrset_simp] at hm
   rw [← har, ← hvals] at hm
   framecalc
 
@@ -80,7 +81,7 @@ public theorem arrSet_pack_av {hMem h : FullHdr} {ctx : PropStaticCtx} {vs vs' :
       subst heq; exact hm_f (by simp))
   have hval_eq : vs'.values = vs.values := hpres .values (by decide)
   rw [hrem, ArrSet.cons, ArrSet.cons, ArrSet.nil, sep_emp]
-  simp only [arrAtom_eq_array, ArrayFieldTag.ptr, ArrayFieldTag.elemTy, ArrVals.get]
+  simp only [arrset_simp]
   rw [← har, ← hvals, hval_eq]
   framecalc
 
@@ -97,7 +98,7 @@ public theorem arrSet_carve_wav {hMem h : FullHdr} {ctx : PropStaticCtx} {vs : A
   rw [ArrSet.carve [.watch_stk, .arena, .values] (by decide) propSearchArrs_nodup
     (by decide)] at hm
   rw [ArrSet.cons, ArrSet.cons, ArrSet.cons, ArrSet.nil, sep_emp] at hm
-  simp only [arrAtom_eq_array, ArrayFieldTag.ptr, ArrayFieldTag.elemTy, ArrVals.get] at hm
+  simp only [arrset_simp] at hm
   rw [← hwstk, ← har, ← hvals] at hm
   framecalc
 
@@ -113,7 +114,7 @@ public theorem arrSet_pack_wav {hMem h : FullHdr} {ctx : PropStaticCtx} {vs : Ar
     (Eq (hMem.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m := by
   rw [ArrSet.carve [.watch_stk, .arena, .values] (by decide) propSearchArrs_nodup (by decide)]
   rw [ArrSet.cons, ArrSet.cons, ArrSet.cons, ArrSet.nil, sep_emp]
-  simp only [arrAtom_eq_array, ArrayFieldTag.ptr, ArrayFieldTag.elemTy, ArrVals.get]
+  simp only [arrset_simp]
   rw [← hwstk, ← har, ← hvals]
   framecalc
 
@@ -158,7 +159,7 @@ public theorem pack_wav_wstk2 {hMem h : FullHdr} {ctx : PropStaticCtx} (vs vs' :
   have har_eq : vs'.arena = vs.arena := hpres .arena (by decide)
   have hval_eq : vs'.values = vs.values := hpres .values (by decide)
   rw [hrem, ArrSet.cons, ArrSet.cons, ArrSet.cons, ArrSet.nil, sep_emp]
-  simp only [arrAtom_eq_array, ArrayFieldTag.ptr, ArrayFieldTag.elemTy, ArrVals.get]
+  simp only [arrset_simp]
   rw [← hwstk, ← har, ← hvals, har_eq, hval_eq]
   framecalc
 

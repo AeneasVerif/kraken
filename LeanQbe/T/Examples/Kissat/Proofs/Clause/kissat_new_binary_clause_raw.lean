@@ -50,7 +50,7 @@ private theorem arrSet_carve_addBinRaw_mark (h : FullHdr) (vs : ArrVals) :
   have hf : addBinRawArrs.filter (· ∉ [.flags, .glue_used]) =
       [.watch_vec, .watch_stk, .wsort] := by decide
   rw [hf] at h1
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 private theorem addBinRawArrs_lens_push {h h' : FullHdr} {vs : ArrVals}
     (_hlen : ArrLensOk h addBinRawArrs vs)
@@ -66,15 +66,15 @@ private theorem addBinRawArrs_lens_push {h h' : FullHdr} {vs : ArrVals}
   intro a ha
   cases a with
   | flags =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val, hmv] using hfl
+    simpa only [ArrLensOk, arrset_simp, Val, hmv] using hfl
   | glue_used =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val] using hgu
+    simpa only [ArrLensOk, arrset_simp, Val] using hgu
   | watch_vec =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val, hmv] using hwv
+    simpa only [ArrLensOk, arrset_simp, Val, hmv] using hwv
   | watch_stk =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val, hwc] using hws
+    simpa only [ArrLensOk, arrset_simp, Val, hwc] using hws
   | wsort =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val, hmv] using hwo
+    simpa only [ArrLensOk, arrset_simp, Val, hmv] using hwo
   | _ => exact absurd ha (by decide)
 
 private theorem addBinRawHdr_self (h : FullHdr) :

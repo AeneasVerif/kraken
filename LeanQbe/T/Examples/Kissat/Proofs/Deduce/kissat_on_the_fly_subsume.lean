@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_on_the_fly_subsume`
@@ -37,7 +38,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem otfsSubsume_arrSet_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h otfsSubsumeArrs vs = array (t := i32) h.arena vs.arena := by
-  simp only [otfsSubsumeArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp]
+  simp only [otfsSubsumeArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
 
 private theorem setGlue_preserves_cutCore {F0 : CNF Nat} {F_cur : List (List Nat)}
     {cut : Nat} {h h' : FullHdr} {vs : ArrVals} {cref : Nat} {ng : BitVec 32}

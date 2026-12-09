@@ -15,6 +15,7 @@ import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Witness
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Helper Lemmas & Sub-Loop Proofs for `kissat_dense_flush_units`
@@ -55,7 +56,7 @@ public theorem arrSet_carve_denseUnit_dfu (h : FullHdr) (vs : ArrVals) :
       (· ∉ [.trail, .watch_vec, .watch_stk, .arena, .flags, .values]) = DfuRest := by
     decide
   rw [hfilt] at h1
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 public theorem dfu_idx_mul4 (p : BitVec 64) (hp : p.toNat < 2 ^ 61) :
     (p * 4#64).toNat / 4 = p.toNat := by

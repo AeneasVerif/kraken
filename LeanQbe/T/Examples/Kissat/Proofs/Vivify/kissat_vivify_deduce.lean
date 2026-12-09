@@ -17,6 +17,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_vivify_deduce` (`Proofs.Vivify.kissat_vivify_deduce`)
@@ -417,10 +418,10 @@ public theorem kissat_vivify_deduce_wp (Γ : Env)
         by rw [har'.garb hr]; exact hg⟩
     · show (Eq ((dedHdr h asz' rsz').At hp) ⋆ ArrSet (dedHdr h asz' rsz') vivDeduceArrs _ ⋆ R) m'
       rw [← ArrSet.congr_hdr (dedHdr_cfg h asz' rsz')]
-      simp only [ArrSet, vivDeduceArrs, List.map, ArrSet.sepL, arrAtom, sep_emp, sep_assoc]
+      simp only [ArrSet, vivDeduceArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc]
       simp only [DedMem, sep_assoc] at hm'
       framecalc
-  simp only [ArrSet, vivDeduceArrs, List.map, ArrSet.sepL, arrAtom, sep_emp, sep_assoc] at hm
+  simp only [ArrSet, vivDeduceArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc] at hm
   unfold Func.wp kissat_vivify_deduce_body
   sym =>
     fsteps_nogrp

@@ -46,7 +46,7 @@ private theorem ma_arrSet_eq (h : FullHdr) (vs : ArrVals) :
         array (t := i8) h.values vs.values ⋆
         array (t := i32) h.tmp_lits vs.tmp_lits ⋆
         array (t := i8) h.lit_mark vs.lit_mark) := by
-  simp only [congMatchAndArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [congMatchAndArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 private theorem ma_arrSet_upd (h : FullHdr) (vs : ArrVals)
     (repr' : List (BitVec 32)) (lm' : List (BitVec 8)) :

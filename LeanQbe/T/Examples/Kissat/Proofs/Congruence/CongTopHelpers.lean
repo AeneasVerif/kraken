@@ -25,6 +25,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.FwdSubsumeHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Congruence Top-Level Helpers (`Proofs.Congruence.CongTopHelpers`)
@@ -115,7 +116,7 @@ public theorem cg_carve_arena (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congAllArrs.filter (· ∉ [.arena])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congAllArrs) (vs := vs) [.arena]
     (by decide) congAllArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 public theorem cg_carve_repr (h : FullHdr) (vs : ArrVals) :
     ArrSet h congAllArrs vs =
@@ -123,7 +124,7 @@ public theorem cg_carve_repr (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congAllArrs.filter (· ∉ [.repr])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congAllArrs) (vs := vs) [.repr]
     (by decide) congAllArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 public theorem cg_carve_tmk (h : FullHdr) (vs : ArrVals) :
     ArrSet h congAllArrs vs =
@@ -131,7 +132,7 @@ public theorem cg_carve_tmk (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congAllArrs.filter (· ∉ [.tarjan_mark])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congAllArrs) (vs := vs) [.tarjan_mark]
     (by decide) congAllArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 public theorem cg_carve_scr (h : FullHdr) (vs : ArrVals) :
     ArrSet h congAllArrs vs =
@@ -139,7 +140,7 @@ public theorem cg_carve_scr (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congAllArrs.filter (· ∉ [.scratch_buf])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congAllArrs) (vs := vs) [.scratch_buf]
     (by decide) congAllArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 public theorem cg_carve_attach (h : FullHdr) (vs : ArrVals) :
     ArrSet h congAllArrs vs =
@@ -148,7 +149,7 @@ public theorem cg_carve_attach (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congAllArrs.filter (· ∉ [.arena, .values])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congAllArrs) (vs := vs) [.arena, .values]
     (by decide) congAllArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 public theorem cg_carve_flush (h : FullHdr) (vs : ArrVals) :
     ArrSet h congAllArrs vs =
@@ -157,7 +158,7 @@ public theorem cg_carve_flush (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congAllArrs.filter (· ∉ [.watch_vec, .watch_stk])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congAllArrs) (vs := vs) [.watch_vec, .watch_stk]
     (by decide) congAllArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 public theorem cg_carve_vals_repr (h : FullHdr) (vs : ArrVals) :
     ArrSet h congAllArrs vs =
@@ -166,7 +167,7 @@ public theorem cg_carve_vals_repr (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congAllArrs.filter (· ∉ [.values, .repr])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congAllArrs) (vs := vs) [.values, .repr]
     (by decide) congAllArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 public theorem cg_carve_flushBins (h : FullHdr) (vs : ArrVals) :
     ArrSet h congAllArrs vs =

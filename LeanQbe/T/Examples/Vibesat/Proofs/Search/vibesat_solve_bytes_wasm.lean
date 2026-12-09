@@ -177,7 +177,7 @@ private theorem vibesatWasmL30_wp {Γ : Env}
               wasmOptFrame vmCtx memBase memLen1 memCap R)) m := by
           dsimp only [hp]
           rw [ArrSet.cons, ArrSet.cons, ArrSet.cons, ArrSet.nil, sep_emp] at hm
-          simp only [arrAtom] at hm
+          simp only [arrset_simp] at hm
           framecalc using hm
         refine wp_call_of_spec _ _ (hExtend (hp, ()) m _ X
           ⟨h1, vs1.values, vs1.flags, vs1.extend_stk,
@@ -206,7 +206,7 @@ private theorem vibesatWasmL30_wp {Γ : Env}
             ArrayFieldTag.all_nodup
             (by decide : ([.values, .flags, .extend_stk] : List ArrayFieldTag).Nodup)]
           rw [← hrest_eq, ArrSet.cons, ArrSet.cons, ArrSet.cons, ArrSet.nil, sep_emp]
-          simp only [arrAtom]
+          simp only [arrset_simp]
           have hv : vs2.values = vals2 := rfl
           have hf : vs2.flags = vs1.flags := rfl
           have he : vs2.extend_stk = vs1.extend_stk := rfl

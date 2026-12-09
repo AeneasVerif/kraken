@@ -22,6 +22,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Inner Watch-Scan Loop (`Proofs.PropSearch.InnerLoop`)
@@ -219,7 +220,7 @@ private theorem propInnerInv_write_large_other {mode : PropSearchMode} {F0 : CNF
   have hpres : ∀ a, a ≠ .watch_stk → vs'.get a = vs.get a := fun a ha => by
     cases a <;> first | exact False.elim (ha rfl) | rfl
   have hws'_len : ws'.length = expectedArrLen h .watch_stk := by
-    simpa [ws', expectedArrLen, List.length_set] using hwl
+    simpa [ws', arrset_simp, List.length_set] using hwl
   have hl' : ArrLensOk h propSearchArrs vs' := propArrLensOk_set inv.lens hws'_len
   have hew_eq : emptyWatchArrs h vs' = emptyWatchArrs h vs := by
     cases h <;> cases vs <;> rfl
@@ -274,11 +275,11 @@ private theorem propInnerInv_write_large_other {mode : PropSearchMode} {F0 : CNF
     vals_lvl_pres := inv.vals_lvl_pres
     no_large := fun hnol =>
       False.elim (innerNoLarge_large_absurd (inv.no_large hnol) hp_lt2 hp0 hfl)
-    split_w := by simpa only [vs', st', ArrVals.set, hp2_to, hq2_to] using hsw'
-    split_pairs := by simpa only [vs', st', ArrVals.set, hp2_to, hq2_to] using hsp'
-    other_wlp := fun l hl hne => by simpa only [vs', ArrVals.set] using howlp2 l hl hne
+    split_w := by simpa only [vs', st', arrset_simp, hp2_to, hq2_to] using hsw'
+    split_pairs := by simpa only [vs', st', arrset_simp, hp2_to, hq2_to] using hsp'
+    other_wlp := fun l hl hne => by simpa only [vs', arrset_simp] using howlp2 l hl hne
     del_ok := inv.del_ok
-    del_pairs := by simpa only [vs', st', ArrVals.set] using hdel_p'
+    del_pairs := by simpa only [vs', st', arrset_simp] using hdel_p'
     del_zero := inv.del_zero
     not_lt := inv.not_lt
     not_false := inv.not_false
@@ -451,14 +452,14 @@ public theorem innerLargeScanExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m 
               vs_s.arena[cref.toNat + 4]?.getD 0#32 = other) ∨
               (vs_s.arena[cref.toNat + 4]?.getD 0#32 = notLit32 ∧
               vs_s.arena[cref.toNat + 3]?.getD 0#32 = other) := by
-            simp only [vs_s, ArrVals.set]
+            simp only [vs_s, arrset_simp]
             rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
             exact hl01
           have hrep_s : vs_s.arena[cref.toNat + 3 + ri.toNat]? = some repl := by
-            simp only [vs_s, ArrVals.set]
+            simp only [vs_s, arrset_simp]
             rw [List.getElem?_set_ne (by omega)]; exact har_rep
           have hri_bd_s : ri.toNat < arenaClauseSize vs_s.arena cref.toNat := by
-            simp only [vs_s, ArrVals.set, arenaClauseSize]
+            simp only [vs_s, arrset_simp, arenaClauseSize]
             rw [List.getElem?_set_ne (by omega)]; exact hri_lt_sz
           sym =>
             fsteps_nogrp
@@ -893,7 +894,7 @@ public theorem innerLoopExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem
       rw [Blocks.get_here]; dsimp only [PropInnerState.proj, cLet, cLd]
       rw [ArrSet.carve [.watch_stk] (by decide) propSearchArrs_nodup (by decide),
         ArrSet.cons, ArrSet.nil, sep_emp] at hm
-      simp only [arrAtom_eq_array, ArrayFieldTag.ptr, ArrayFieldTag.elemTy, ArrVals.get] at hm
+      simp only [arrset_simp] at hm
       rw [hwstk] at hm
       sym =>
         fsteps_nogrp
@@ -907,7 +908,7 @@ public theorem innerLoopExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem
             have hm_pack : (Eq (hMem'.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m' := by
               rw [ArrSet.carve [.watch_stk] (by decide) propSearchArrs_nodup (by decide),
                 ArrSet.cons, ArrSet.nil, sep_emp]
-              simp only [arrAtom_eq_array, ArrayFieldTag.ptr, ArrayFieldTag.elemTy, ArrVals.get]
+              simp only [arrset_simp]
               rw [hwstk]
               framecalc
             refine innerBinStepExpr_wp hDeact inv hwstk.symm hend_s hp_lt hp0 hbin hnl_s
@@ -938,7 +939,7 @@ public theorem innerLoopExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem
             have hm_pack : (Eq (hMem'.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m' := by
               rw [ArrSet.carve [.watch_stk] (by decide) propSearchArrs_nodup (by decide),
                 ArrSet.cons, ArrSet.nil, sep_emp]
-              simp only [arrAtom_eq_array, ArrayFieldTag.ptr, ArrayFieldTag.elemTy, ArrVals.get]
+              simp only [arrset_simp]
               rw [hwstk]
               framecalc
             have hp_lt2_lp : p.toNat + 2 ≤ end_v.toNat := by
@@ -980,7 +981,7 @@ public theorem innerLoopExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem
             have hm_pack : (Eq (hMem'.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m' := by
               rw [ArrSet.carve [.watch_stk] (by decide) propSearchArrs_nodup (by decide),
                 ArrSet.cons, ArrSet.nil, sep_emp]
-              simp only [arrAtom_eq_array, ArrayFieldTag.ptr, ArrayFieldTag.elemTy, ArrVals.get]
+              simp only [arrset_simp]
               rw [hwstk]
               framecalc
             exact hkEnd hMem' h vs { tend, unass, unfl, ticks, p, q, di } m' inv hc0_m hc1_m

@@ -107,7 +107,7 @@ public theorem elimVar_update_scr_res {F : ElimExtraFrame} {F0 : CNF Nat}
      rfl rfl rfl rfl rfl rfl rfl rfl rfl,
    hs.lm, hs.tmk, hs.nodup, hs.refs_mono, hs.dense, hs.gu23,
    by rw [ArrSet.carve evResWrArrs (by decide) (by decide) (by decide)]
-      simp only [evResWrArrs, ArrSet.cons, ArrSet.nil, arrAtom]; framecalc⟩
+      simp only [evResWrArrs, ArrSet.cons, ArrSet.nil, arrset_simp]; framecalc⟩
 
 public theorem elimVar_unsat_of_empty_clause {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs)
@@ -769,7 +769,7 @@ public theorem elimVar_call_heap_push {Γ : Env} {F : ElimExtraFrame} {F0 : CNF 
        rfl rfl rfl rfl rfl rfl rfl rfl rfl,
      hs.lm, hs.tmk, hs.nodup, hs.refs_mono, hs.dense, hs.gu23,
      by fcarve [.watch_vec, .watch_stk, .q_stamp, .score, .work_stk1, .work_stk2, .sim_sig]
-        simp only [vs', ArrSet.cons, ArrSet.nil, arrAtom]; framecalc⟩
+        simp only [vs', ArrSet.cons, ArrSet.nil, arrset_simp]; framecalc⟩
     rfl rfl rfl rfl rfl rfl
 
 public theorem elimVar_call_assign_l0 {Γ : Env} {F : ElimExtraFrame}
@@ -823,7 +823,7 @@ public theorem elimVar_call_assign_l0 {Γ : Env} {F : ElimExtraFrame}
     by unfold AssignMem AssignDeactExtraMem
        fcarve [.values, .phases, .flags, .level, .reason, .trail, .trail_pos,
                .q_prev, .q_next, .q_stamp, .heap, .pos, .score] at hmem
-       simp only [ArrSet.cons, ArrSet.nil, arrAtom] at hmem; framecalc, ?_⟩
+       simp only [ArrSet.cons, ArrSet.nil, arrset_simp] at hmem; framecalc, ?_⟩
   intro unass' qsi' qss' qf' ql' hl' fl' qp' qn' hp' ps' m'
     hfl_len hqp_len hqn_len hhp_len hps_len hm'
   let h' := assignHdrLvl0Set h unass' qsi' qss' qf' ql' hl'
@@ -874,7 +874,7 @@ public theorem elimVar_call_assign_l0 {Γ : Env} {F : ElimExtraFrame}
      by unfold assignPostLvl0Mem AssignMem AssignDeactExtraMem at hm'
         fcarve [.values, .phases, .flags, .level, .reason, .trail, .trail_pos,
                 .q_prev, .q_next, .q_stamp, .heap, .pos, .score]
-        simp only [vs', ArrSet.cons, ArrSet.nil, arrAtom]; framecalc⟩
+        simp only [vs', ArrSet.cons, ArrSet.nil, arrset_simp]; framecalc⟩
     rfl rfl rfl rfl rfl rfl
 
 public theorem elimVar_call_defrag {Γ : Env} {F : ElimExtraFrame}
@@ -916,7 +916,7 @@ public theorem elimVar_call_defrag {Γ : Env} {F : ElimExtraFrame}
        hs.wit.arena (modeWatchesInv_of_defrag hs.wit.watches hlay' hpres) hs.wit.srch_ok,
      hs.lm, hs.tmk, hs.nodup, hs.refs_mono, hs.dense, hs.gu23,
      by fcarve [.watch_vec, .watch_stk, .wsort]
-        simp only [vs', ArrSet.cons, ArrSet.nil, arrAtom]; framecalc⟩
+        simp only [vs', ArrSet.cons, ArrSet.nil, arrset_simp]; framecalc⟩
     rfl rfl rfl rfl rfl
 
 public theorem elimVar_call_commit {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}

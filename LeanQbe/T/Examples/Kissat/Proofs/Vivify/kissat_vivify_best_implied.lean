@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_vivify_best_implied`
@@ -48,7 +49,7 @@ public theorem kissat_vivify_best_implied_wp (Γ : Env) :
   have htl : vs.tmp_lits.length = h.max_vars.toNat := hlen .tmp_lits (by decide)
   have hvl : vs.values.length = 2 * h.max_vars.toNat := hlen .values (by decide)
   have htpl : vs.trail_pos.length = h.max_vars.toNat := hlen .trail_pos (by decide)
-  simp only [ArrSet, vivBestImpliedArrs, List.map, ArrSet.sepL, arrAtom, sep_emp] at hm
+  simp only [ArrSet, vivBestImpliedArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp] at hm
   unfold Func.wp kissat_vivify_best_implied_body
   sym =>
     fsteps_nogrp

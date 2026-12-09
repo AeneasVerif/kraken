@@ -16,6 +16,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_substitute_eliminate_vars`
@@ -56,7 +57,7 @@ private theorem elim_carve_shrink {F : SubstExtraFrame} {hp : BitVec 64} {h : Fu
       ArrSet h ElimRestShrink vs ⋆ array64 (hp - 2304#64) ext ⋆ F hp h ⋆ R) m := by
   have hm1 := substM6Mem_carve_sub substElimArrs_nodup (sub := [.shrink_stk])
     (by decide) (by decide) hp h ext vs (F hp h ⋆ R) (by simpa only [sep_assoc] using hm)
-  simp only [SubstM6Mem, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm1
+  simp only [SubstM6Mem, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm1
   framecalc using hm1
 
 private theorem elim_uncarve_shrink {F : SubstExtraFrame} {hp : BitVec 64} {h : FullHdr}
@@ -66,7 +67,7 @@ private theorem elim_uncarve_shrink {F : SubstExtraFrame} {hp : BitVec 64} {h : 
     (SubstM6Mem hp h ext substElimArrs vs ⋆ F hp h ⋆ R) m := by
   have hm1 : (SubstM6Mem hp h ext [.shrink_stk] vs ⋆ ArrSet h ElimRestShrink vs ⋆
       (F hp h ⋆ R)) m := by
-    simp only [SubstM6Mem, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+    simp only [SubstM6Mem, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
     framecalc using hm
   have hm2 := substM6Mem_merge_sub substElimArrs_nodup (sub := [.shrink_stk])
     (by decide) (by decide) hp (h := h) (h' := h) rfl (vs := vs) (vs' := vs) hm1
@@ -80,7 +81,7 @@ private theorem elim_carve_fl_repr {F : SubstExtraFrame} {hp : BitVec 64} {h : F
       ArrSet h ElimRestFlRepr vs ⋆ array64 (hp - 2304#64) ext ⋆ F hp h ⋆ R) m := by
   have hm1 := substM6Mem_carve_sub substElimArrs_nodup (sub := [.flags, .repr])
     (by decide) (by decide) hp h ext vs (F hp h ⋆ R) (by simpa only [sep_assoc] using hm)
-  simp only [SubstM6Mem, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm1
+  simp only [SubstM6Mem, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm1
   framecalc using hm1
 
 private theorem elim_uncarve_fl_repr {F : SubstExtraFrame} {hp : BitVec 64} {h : FullHdr}
@@ -90,7 +91,7 @@ private theorem elim_uncarve_fl_repr {F : SubstExtraFrame} {hp : BitVec 64} {h :
     (SubstM6Mem hp h ext substElimArrs vs ⋆ F hp h ⋆ R) m := by
   have hm1 : (SubstM6Mem hp h ext [.flags, .repr] vs ⋆ ArrSet h ElimRestFlRepr vs ⋆
       (F hp h ⋆ R)) m := by
-    simp only [SubstM6Mem, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+    simp only [SubstM6Mem, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
     framecalc using hm
   have hm2 := substM6Mem_merge_sub substElimArrs_nodup (sub := [.flags, .repr])
     (by decide) (by decide) hp (h := h) (h' := h) rfl (vs := vs) (vs' := vs) hm1

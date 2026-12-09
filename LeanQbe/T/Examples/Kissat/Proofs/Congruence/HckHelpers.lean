@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.XorHelpers
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
 public import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Clause Hash-Table & Watch-Scan Helpers (`Proofs.Congruence.HckHelpers`)
@@ -74,7 +75,7 @@ public theorem hckMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ ArrSet h congHasClauseKArrs vs ⋆ R) m) :
     HckMem hp h vs vs.lit_mark R m := by
-  simpa only [HckMem, congHasClauseKArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp,
+  simpa only [HckMem, congHasClauseKArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp,
     sep_assoc] using hm
 
 public theorem hckMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
@@ -89,7 +90,7 @@ public theorem hckMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
         (array (t := i32) h.arena vs.arena ⋆
         (array (t := i8) h.values vs.values ⋆
         array (t := i32) h.scratch_buf vs.scratch_buf)))))) := by
-    simp only [congHasClauseKArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp]; rfl
+    simp only [congHasClauseKArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp]
   rw [harr]
   simpa only [HckMem, sep_assoc] using hm
 

@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared Pure, Arena, Watch & Trail Helpers for `Proofs.Clause` (`Proofs.Clause.Basic`)
@@ -110,7 +111,7 @@ public theorem arrSet_carve_newClause_alloc (h : FullHdr) (vs : ArrVals) :
   have hf : newClauseArrs.filter (· ∉ [.arena]) =
       [.flags, .watch_vec, .watch_stk, .wsort, .tmp_lits, .glue_used] := by decide
   rw [hf] at h1
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 public theorem arrSet_carve_newClause_flags (h : FullHdr) (vs : ArrVals) :
     ArrSet h newClauseArrs vs =
@@ -121,7 +122,7 @@ public theorem arrSet_carve_newClause_flags (h : FullHdr) (vs : ArrVals) :
   have hf : newClauseArrs.filter (· ∉ [.flags, .tmp_lits]) =
       [.watch_vec, .arena, .watch_stk, .wsort, .glue_used] := by decide
   rw [hf] at h1
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 public theorem arrSet_carve_newClause_copy (h : FullHdr) (vs : ArrVals) :
     ArrSet h newClauseArrs vs =
@@ -132,7 +133,7 @@ public theorem arrSet_carve_newClause_copy (h : FullHdr) (vs : ArrVals) :
   have hf : newClauseArrs.filter (· ∉ [.arena, .tmp_lits]) =
       [.flags, .watch_vec, .watch_stk, .wsort, .glue_used] := by decide
   rw [hf] at h1
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 public theorem arrSet_carve_newClause_mark (h : FullHdr) (vs : ArrVals) :
     ArrSet h newClauseArrs vs =
@@ -144,7 +145,7 @@ public theorem arrSet_carve_newClause_mark (h : FullHdr) (vs : ArrVals) :
   have hf : newClauseArrs.filter (· ∉ [.flags, .glue_used, .tmp_lits]) =
       [.watch_vec, .arena, .watch_stk, .wsort] := by decide
   rw [hf] at h1
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 public theorem arrSet_carve_addBin_vals (h : FullHdr) (vs : ArrVals) :
     ArrSet h addBinArrs vs =
@@ -158,7 +159,7 @@ public theorem arrSet_carve_addBin_vals (h : FullHdr) (vs : ArrVals) :
         .phases, .wsort, .glue_used, .q_prev, .q_next, .q_stamp, .heap, .pos, .score] := by
     decide
   rw [hf] at h1
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 public theorem arrSet_carve_addBin_mark (h : FullHdr) (vs : ArrVals) :
     ArrSet h addBinArrs vs =
@@ -172,7 +173,7 @@ public theorem arrSet_carve_addBin_mark (h : FullHdr) (vs : ArrVals) :
         .phases, .wsort, .q_prev, .q_next, .q_stamp, .heap, .pos, .score] := by
     decide
   rw [hf] at h1
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 public theorem arrSet_carve_addBin_flags (h : FullHdr) (vs : ArrVals) :
     ArrSet h addBinArrs vs =
@@ -186,7 +187,7 @@ public theorem arrSet_carve_addBin_flags (h : FullHdr) (vs : ArrVals) :
         .phases, .wsort, .glue_used, .q_prev, .q_next, .q_stamp, .heap, .pos, .score] := by
     decide
   rw [hf] at h1
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 public theorem arrSet_carve_assignUnit_vals (h : FullHdr) (vs : ArrVals) :
     ArrSet h assignUnitArrs vs =
@@ -201,7 +202,7 @@ public theorem arrSet_carve_assignUnit_vals (h : FullHdr) (vs : ArrVals) :
         .phases, .phases_target, .phases_best, .heap, .pos, .q_stamp, .score,
         .q_prev, .q_next] := by decide
   rw [hf] at h1
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 /-! ## 3. Arena Prefix, Rollback & Append Preservation (`Spec.Dense.Base`) -/
 

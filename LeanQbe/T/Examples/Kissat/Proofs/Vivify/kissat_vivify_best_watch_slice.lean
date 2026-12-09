@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_vivify_best_watch_slice`
@@ -37,7 +38,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Dense
 private theorem bws_arrSet_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h vivBestWatchSliceArrs vs =
       (array (t := i8) h.values vs.values ⋆ array (t := i32) h.level vs.level) := by
-  simp only [vivBestWatchSliceArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp]
+  simp only [vivBestWatchSliceArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
 
 private theorem bws_list_count_set_eq {α : Type} [DecidableEq α] (xs : List α)
     {i : Nat} (hi : i < xs.length) (a v : α) :

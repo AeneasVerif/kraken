@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Walk.Basic
 public import LeanQbe.T.Examples.Kissat.Src.Walk
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_walk_break_value` (`Proofs.Walk.kissat_walk_break_value`)
@@ -45,7 +46,7 @@ public theorem kissat_walk_break_value_wp (Γ : Env) :
     hlen .tarjan_reach (by decide)
   have hscr_len : vs.scratch_buf.length = h.scratch_cap.toNat :=
     hlen .scratch_buf (by decide)
-  simp only [walkBreakArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm hQ ⊢
+  simp only [walkBreakArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm hQ ⊢
   sym =>
     fsteps_nogrp
     · ftactic => exact hm

@@ -19,6 +19,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.CompactTrail0
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.CompactPosGuard
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Canonical FrameCalc WP Proof for `kissat_compact` (`Proofs.Compact.kissat_compact`)
@@ -787,7 +788,7 @@ private theorem compact_clear_exit_post
         simp only [List.mem_filter, decide_eq_true_eq] at ha
         obtain ⟨_, hna⟩ := ha
         cases a <;> first | rfl | exact absurd (by decide) hna)]
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp]
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
     dsimp only [vsL]
     have hswp10 : swpSchedRegion h10 = swpSchedRegion h9 := rfl
     rw [hswp10]
@@ -862,7 +863,7 @@ private theorem compact_post_heap_clear_wp {Γ : Env} {Q : Post [i64]} {X : XPos
             swpSchedRegion h9 ⋆ F hp h9 ⋆ R) m9 := by
           have hm9c := hm9'
           rw [ArrSet.carve [.values, .level, .reason] hsubClr compactArrs_nodup (by decide)] at hm9c
-          simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm9c
+          simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm9c
           exact sep_cast hm9c (by ac_rfl)
         clear hm9'
         let ClearInv : { n : Nat // n ≤ ncv.toNat } → Mem 64 → Prop :=

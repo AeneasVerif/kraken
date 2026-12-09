@@ -231,7 +231,7 @@ public theorem cone_rollback_loop_wp {Γ : Env}
     have hcarve := ArrSet.carve (h := h) (as := sweepConeArrs) (vs := vs_r)
       [.work_stk1, .tarjan_mark] (by decide) sweepConeArrs_nodup (by decide)
     rw [hcarve] at hmr
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hmr
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hmr
     sym =>
       fsteps_nogrp
       · ftactic =>
@@ -276,7 +276,7 @@ public theorem cone_rollback_loop_wp {Γ : Env}
                   rw [ArrSet.carve (h := h) (as := sweepConeArrs) (vs := vs')
                       [.work_stk1, .tarjan_mark] (by decide) sweepConeArrs_nodup (by decide),
                     hrest]
-                  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+                  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
                   rw [← hpk_eq]; exact sep_cast hm_st (by ac_rfl)
                 have hnv1' : (nv_r - 1 : BitVec 32).toNat = nv_r.toNat - 1 := hnv1
                 exact ⟨by rw [hnv1']; omega, by rw [hnv1']; omega, vs',
@@ -289,7 +289,7 @@ public theorem cone_rollback_loop_wp {Γ : Env}
           have hnv_eq : nv_r = savedNv := BitVec.eq_of_toNat_eq (by omega)
           have hnv_to : nv_r.toNat = savedNv.toNat := congrArg BitVec.toNat hnv_eq
           have hmr' : (Eq (h.At hp64) ⋆ ArrSet h sweepConeArrs vs_r ⋆ R) mr := by
-            rw [hcarve]; simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+            rw [hcarve]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
             exact hmr
           change wp Γ Q X (k_done nv_r) mr
           rw [hnv_eq]
@@ -378,7 +378,7 @@ public theorem cone_bin_unit_call_wp {Γ : Env}
       apply List.ext_getElem (by simp [List.length_take]; omega)
       intro j hj _
       have hj0 : j = 0 := by simp [List.length_take] at hj; omega
-      subst hj0; simp [vs0_t, ArrVals.set]
+      subst hj0; simp [vs0_t, arrset_simp]
     change (cnfOfClauses F_cur).EntailsClause
       (cnfClause ((vs0_t.tmp_lits.take 1).map fun l => _))
     rw [htake]; simp only [List.map_cons, List.map_nil]
@@ -402,7 +402,7 @@ public theorem cone_bin_unit_call_wp {Γ : Env}
         have hpk_eq : pk_t = vs0_t.tmp_lits := by rw [hpk_t, ham, hap]; rfl
         rw [ArrSet.extract (h := h) (a := .tmp_lits) (by decide : .tmp_lits ∈ sweepConeArrs),
           hrest]
-        simp only [arrAtom, ← hpk_eq]; exact sep_cast hm_raw (by ac_rfl)
+        simp only [arrset_simp, ← hpk_eq]; exact sep_cast hm_raw (by ac_rfl)
       refine wp_join_group (ts := [i32, .bool])
         (fun (nc', lim', ()) m' => ∃ vs' : ArrVals,
           ConeBase F0 F_cur h0 vs0 h vs' cv qi_l nv.toNat sw_n lim' ∧
@@ -737,7 +737,7 @@ public theorem cone_occ_add_clause_block_wp {Γ : Env}
               rw [List.getElem?_eq_getElem hcr_lt, Option.getD_some]
               simp only [hacr]
             rw [ArrSet.extract (h := h) (a := .arena) (by decide : .arena ∈ sweepConeArrs), hrest]
-            simp only [arrAtom, show vs2.arena = ar2 from rfl, ← hpk_eq]
+            simp only [arrset_simp, show vs2.arena = ar2 from rfl, ← hpk_eq]
             exact sep_cast hm2_raw (by ac_rfl)
           refine wp_join_group (ts := [i64, .bool])
             (fun (sw_n', sw_ovf', ()) mS => ∃ vsS : ArrVals,
@@ -822,7 +822,7 @@ public theorem cone_occ_add_clause_block_wp {Γ : Env}
                           change vs2.shrink_stk.set sw_n.toNat aCr.val = _; rw [hacr]
                         rw [ArrSet.extract (h := h) (a := .shrink_stk)
                           (by decide : .shrink_stk ∈ sweepConeArrs), hrest]
-                        simp only [arrAtom, ← hpk_eq]; exact sep_cast hm3_raw (by ac_rfl)
+                        simp only [arrset_simp, ← hpk_eq]; exact sep_cast hm3_raw (by ac_rfl)
                       rw [haswn]
                       exact ⟨vs3, hsb3, hm3⟩
               · ftactic => rw [haswn]; exact ⟨vs2, hsb2, hm2⟩
@@ -1070,11 +1070,11 @@ private theorem cone_bin_watch_add2_wp {Γ : Env}
           ((vs_t.tmp_lits.take (2#32 : BitVec 32).toNat).map fun l =>
             2 * (vs_t.work_stk1[l.toNat / 2]?.getD 0#32).toNat + l.toNat % 2)) := by
         have htake : vs_t.tmp_lits.take 2 = [l0, l1] := by
-          apply List.ext_getElem (by simp [List.length_take, vs_t, ArrVals.set]; omega)
+          apply List.ext_getElem (by simp [List.length_take, vs_t, arrset_simp]; omega)
           intro j hj _
           have hj2 : j = 0 ∨ j = 1 := by
-            simp [List.length_take, vs_t, ArrVals.set] at hj; omega
-          rcases hj2 with rfl | rfl <;> simp [vs_t, ArrVals.set]
+            simp [List.length_take, vs_t, arrset_simp] at hj; omega
+          rcases hj2 with rfl | rfl <;> simp [vs_t, arrset_simp]
         change (cnfOfClauses F_cur).EntailsClause
           (cnfClause ((vs_t.tmp_lits.take 2).map fun l => _))
         rw [htake]; simp only [List.map_cons, List.map_nil]
@@ -1112,7 +1112,7 @@ private theorem cone_bin_watch_add2_wp {Γ : Env}
           rw [hptrs.2.2.1, hptrs.2.2.2.2.2.2.2.2.1, hptrs.2.2.2.2.2.2.2.2.2.1]
           refine cone_add_clause_block_wp hAddImp hb hmin hpK rfl rfl rfl rfl rfl
             hsb_t hqi_w (Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.zero_le _) hqi_w))
-            (by decide) (by simpa [vs_t, ArrVals.set] using hhm_tmp)
+            (by decide) (by simpa [vs_t, arrset_simp] using hhm_tmp)
             hlts_t hent_t rfl hm_t' ?_
           intro nv'' nc'' lim'' vs'' m'' hnw_le hb'' hm''
           exact hAdd2 (le_trans hle_nv hnw_le) hb'' hm''

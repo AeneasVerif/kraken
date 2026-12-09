@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Nested Resolution Loop WP Proof for `kissat_eliminate_variable`
@@ -147,7 +148,7 @@ private theorem ev_set_res_sz_inc_tv {F : ElimExtraFrame} (hF : ElimFrameOk F) {
       (ArrSet h elimVarArrs vs ⋆ (F hp h ⋆ R))) m' := by
     have htv : ArrSet h evTmpValArrs vs =
         array (t := i32) h.tmp_lits vs.tmp_lits ⋆ array (t := i8) h.values vs.values := by
-      simp only [ArrSet, ArrSet.sepL, evTmpValArrs, List.map, arrAtom, sep_emp]
+      simp only [ArrSet, ArrSet.sepL, evTmpValArrs, List.map, arrset_simp, sep_emp]
     rw [ArrSet.carve (h := h) (vs := vs) evTmpValArrs evTmpValArrs_sub
       elimVarArrs_nodup evTmpValArrs_nodup, htv]
     have hre : (Eq (((h.set_res_sz v).set_inconsistent 1#64).At hp) ⋆

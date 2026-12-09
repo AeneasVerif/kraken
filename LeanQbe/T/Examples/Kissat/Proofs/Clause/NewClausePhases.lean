@@ -54,18 +54,18 @@ private theorem newClauseArrs_lens_flags {h h' : FullHdr} {vs : ArrVals}
   intro a ha
   cases a with
   | flags =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val, hmv] using hfl
+    simpa only [ArrLensOk, arrset_simp, Val, hmv] using hfl
   | watch_vec | wsort | tmp_lits =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val, hmv] using
+    simpa only [ArrLensOk, arrset_simp, Val, hmv] using
       hlen _ ha
   | watch_stk =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val, hwc] using
+    simpa only [ArrLensOk, arrset_simp, Val, hwc] using
       hlen _ ha
   | arena =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val, hac] using
+    simpa only [ArrLensOk, arrset_simp, Val, hac] using
       hlen _ ha
   | glue_used =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val] using hlen _ ha
+    simpa only [ArrLensOk, arrset_simp, Val] using hlen _ ha
   | _ => exact absurd ha (by decide)
 
 public theorem newClauseArrs_lens_push {h h' : FullHdr} {vs : ArrVals}
@@ -79,19 +79,19 @@ public theorem newClauseArrs_lens_push {h h' : FullHdr} {vs : ArrVals}
   intro a ha
   cases a with
   | flags | tmp_lits =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val, hmv] using
+    simpa only [ArrLensOk, arrset_simp, Val, hmv] using
       hlen _ ha
   | arena =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val, hac] using
+    simpa only [ArrLensOk, arrset_simp, Val, hac] using
       hlen _ ha
   | watch_vec =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val, hmv] using hwv
+    simpa only [ArrLensOk, arrset_simp, Val, hmv] using hwv
   | watch_stk =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val, hwc] using hws
+    simpa only [ArrLensOk, arrset_simp, Val, hwc] using hws
   | wsort =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val, hmv] using hwo
+    simpa only [ArrLensOk, arrset_simp, Val, hmv] using hwo
   | glue_used =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val] using hlen _ ha
+    simpa only [ArrLensOk, arrset_simp, Val] using hlen _ ha
   | _ => exact absurd ha (by decide)
 
 public theorem newClauseArrs_lens_pop {h h' : FullHdr} {vs : ArrVals}
@@ -103,17 +103,17 @@ public theorem newClauseArrs_lens_pop {h h' : FullHdr} {vs : ArrVals}
   intro a ha
   cases a with
   | flags | wsort | tmp_lits =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val, hmv] using
+    simpa only [ArrLensOk, arrset_simp, Val, hmv] using
       hlen _ ha
   | arena =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val, hac] using
+    simpa only [ArrLensOk, arrset_simp, Val, hac] using
       hlen _ ha
   | watch_vec =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val, hmv] using hwv
+    simpa only [ArrLensOk, arrset_simp, Val, hmv] using hwv
   | watch_stk =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val, hwc] using hws
+    simpa only [ArrLensOk, arrset_simp, Val, hwc] using hws
   | glue_used =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val] using hlen _ ha
+    simpa only [ArrLensOk, arrset_simp, Val] using hlen _ ha
   | _ => exact absurd ha (by decide)
 
 public theorem newClauseArrs_lens_arena {h h' : FullHdr} {vs : ArrVals}
@@ -124,15 +124,15 @@ public theorem newClauseArrs_lens_arena {h h' : FullHdr} {vs : ArrVals}
   intro a ha
   cases a with
   | arena =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val, hac] using har
+    simpa only [ArrLensOk, arrset_simp, Val, hac] using har
   | flags | watch_vec | wsort | tmp_lits =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val, hmv] using
+    simpa only [ArrLensOk, arrset_simp, Val, hmv] using
       hlen _ ha
   | watch_stk =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val, hwc] using
+    simpa only [ArrLensOk, arrset_simp, Val, hwc] using
       hlen _ ha
   | glue_used =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val] using hlen _ ha
+    simpa only [ArrLensOk, arrset_simp, Val] using hlen _ ha
   | _ => exact absurd ha (by decide)
 
 public theorem newClauseArrs_lens_flags_gu {h h' : FullHdr} {vs : ArrVals}
@@ -144,17 +144,17 @@ public theorem newClauseArrs_lens_flags_gu {h h' : FullHdr} {vs : ArrVals}
   intro a ha
   cases a with
   | flags =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val, hmv] using hfl
+    simpa only [ArrLensOk, arrset_simp, Val, hmv] using hfl
   | glue_used =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val] using hgu
+    simpa only [ArrLensOk, arrset_simp, Val] using hgu
   | watch_vec | wsort | tmp_lits =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val, hmv] using
+    simpa only [ArrLensOk, arrset_simp, Val, hmv] using
       hlen _ ha
   | arena =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val, hac] using
+    simpa only [ArrLensOk, arrset_simp, Val, hac] using
       hlen _ ha
   | watch_stk =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val, hwc] using
+    simpa only [ArrLensOk, arrset_simp, Val, hwc] using
       hlen _ ha
   | _ => exact absurd ha (by decide)
 
@@ -487,7 +487,7 @@ private theorem newClauseBinFlagsNb_wp (Γ : Env)
                   have h3_gu : h3.glue_used = h2.glue_used := rfl
                   have h3_tl : h3.tmp_lits = h2.tmp_lits := rfl
                   rw [h3_flg, h3_gu, h3_tl]
-                  simpa only [FullHdr.At, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp,
+                  simpa only [FullHdr.At, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp,
                     sep_assoc] using hm6
 
 private theorem newClauseBin_wp (Γ : Env)
@@ -593,7 +593,7 @@ private theorem newClauseBin_wp (Γ : Env)
     intro h' vs' m' hm'
     rw [ArrSet.carve (h := h') (as := newClauseArrs) (vs := vs') [.tmp_lits]
       (by decide) newClauseArrs_nodup (by decide)] at hm'
-    simpa only [FullHdr.At, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm'
+    simpa only [FullHdr.At, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm'
   have hpack_tl : ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       (Eq (h'.toBytes.At hp) ⋆ array (t := i32) h'.tmp_lits vs'.tmp_lits ⋆
         ArrSet h' (newClauseArrs.filter (· ∉ [.tmp_lits])) vs' ⋆ F hp h' ⋆ R) m' →
@@ -601,7 +601,7 @@ private theorem newClauseBin_wp (Γ : Env)
     intro h' vs' m' hm'
     rw [ArrSet.carve (h := h') (as := newClauseArrs) (vs := vs') [.tmp_lits]
       (by decide) newClauseArrs_nodup (by decide)]
-    simpa only [FullHdr.At, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm'
+    simpa only [FullHdr.At, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm'
   have hm_c := hcarve_tl h vs m hm
   clear hm
   simp only [newClauseBinExpr, eNcToStop, eNcLd64, eNcJnzT, eNcLetSkip,
@@ -1088,7 +1088,7 @@ private theorem newClausePush_wp
     intro h' vs' m' hm'
     rw [ArrSet.carve (h := h') (as := newClauseArrs) (vs := vs') [.tmp_lits]
       (by decide) newClauseArrs_nodup (by decide)] at hm'
-    simpa only [FullHdr.At, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm'
+    simpa only [FullHdr.At, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm'
   have hpack_tl : ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       (Eq (h'.toBytes.At hp) ⋆ array (t := i32) h'.tmp_lits vs'.tmp_lits ⋆
         ArrSet h' (newClauseArrs.filter (· ∉ [.tmp_lits])) vs' ⋆ F hp h' ⋆ R) m' →
@@ -1096,7 +1096,7 @@ private theorem newClausePush_wp
     intro h' vs' m' hm'
     rw [ArrSet.carve (h := h') (as := newClauseArrs) (vs := vs') [.tmp_lits]
       (by decide) newClauseArrs_nodup (by decide)]
-    simpa only [FullHdr.At, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm'
+    simpa only [FullHdr.At, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm'
   have hm_c := hcarve_tl h vs m hm
   clear hm
   simp only [newClausePushExpr, newClauseCopyExpr, eNcGrpBody32, eNcToStop, eNcLd64,
@@ -1430,7 +1430,7 @@ public theorem newClauseCopyLoop
                   fun k hk => by rw [har_nxt_eq]; grind,
                   fun k hk => by rw [har_nxt_eq]; grind, ?_⟩
               simpa only [FullHdr.At, arrSet_carve_newClause_copy h { vs with arena := ar_nxt },
-                ArrSet.cons, ArrSet.nil, arrAtom, sep_assoc] using hm_nxt
+                ArrSet.cons, ArrSet.nil, arrset_simp, sep_assoc] using hm_nxt
       · ftactic =>
           have hi_ge : ¬ i.toNat < sz.toNat := by assumption
           have hi_eq : i.toNat = sz.toNat := by omega

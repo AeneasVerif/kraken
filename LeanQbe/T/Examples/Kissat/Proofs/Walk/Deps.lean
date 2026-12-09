@@ -43,6 +43,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.Contracts
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.Contracts
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.Contracts
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -323,7 +324,7 @@ private theorem walkPushMem_eq_arrSet (hp : BitVec 64) (h : FullHdr) (vs : ArrVa
     (Eq (h.At hp) ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
       array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.wsort vs.wsort ⋆ R) =
     (Eq (h.At hp) ⋆ ArrSet h watchPushArrs vs ⋆ R) := by
-  simp only [ArrSet, watchPushArrs, List.map, ArrSet.sepL, arrAtom, sep_emp]
+  simp only [ArrSet, watchPushArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp]
   ac_rfl
 
 public theorem forwardFlushLargeEnterDenseSpec_of_spec {Γ : Env}
@@ -628,7 +629,7 @@ private theorem walkWatchLargeMem_eq_arrSet (hp : BitVec 64) (h : FullHdr) (vs :
       array (t := i32) h.level vs.level ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
       array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.wsort vs.wsort ⋆ R) =
     (Eq (h.At hp) ⋆ ArrSet h walkWatchLargeArrs vs ⋆ R) := by
-  simp only [ArrSet, walkWatchLargeArrs, List.map, ArrSet.sepL, arrAtom, sep_emp]
+  simp only [ArrSet, walkWatchLargeArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp]
   ac_rfl
 
 public theorem watchLargeWalkRunSpec_of_spec {Γ : Env}
@@ -686,6 +687,6 @@ public theorem watchLargeWalkRunSpec_of_spec {Γ : Env}
       hdr'.wsort = hdr.wsort := by cases hdr; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
   rw [hval_hdr.1, hval_hdr.2.1, hval_hdr.2.2.1, hval_hdr.2.2.2.1, hval_hdr.2.2.2.2.1,
     hval_hdr.2.2.2.2.2]
-  simpa only [vs', ArrVals.set, sep_assoc] using hm'
+  simpa only [vs', arrset_simp, sep_assoc] using hm'
 
 end LeanQbe.T.Examples.Kissat.Proofs.Walk

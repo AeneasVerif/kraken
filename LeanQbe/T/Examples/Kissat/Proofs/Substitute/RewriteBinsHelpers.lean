@@ -10,6 +10,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Pure Helpers, Spatial Carvers & Loop Invariants for `kissat_substitute_binaries`
@@ -127,7 +128,7 @@ public theorem rb_open_scan {F : SubstExtraFrame} (hF : SubstExtraFrameOk F)
   have hr : ArrSet h (substBinsArrs.filter (· ∉ rbScanArrs)) vs = ArrSet h_out rbScanRest vs :=
     ArrSet.congr_hdr hfr.cfg.symm
   rw [hr] at hm1
-  simp only [SubstM6Mem, rbScanArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc,
+  simp only [SubstM6Mem, rbScanArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc,
     h1, h2, h3, h4, h5, h6, h7, h8] at hm1
   unfold RbScanOpen; framecalc using hm1
 
@@ -150,7 +151,7 @@ public theorem rb_close_scan {F : SubstExtraFrame} (hF : SubstExtraFrameOk F)
     ArrSet.congr_hdr hfr.cfg
   have hm1 : (SubstM6Mem hp h ext rbScanArrs vs ⋆ ArrSet h_out rbScanRest vs ⋆
       (F hp h_out ⋆ R)) m := by
-    simp only [SubstM6Mem, rbScanArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc,
+    simp only [SubstM6Mem, rbScanArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc,
       h1, h2, h3, h4, h5, h6, h7, h8]
     unfold RbScanOpen at hm; framecalc using hm
   rw [hr] at hm1

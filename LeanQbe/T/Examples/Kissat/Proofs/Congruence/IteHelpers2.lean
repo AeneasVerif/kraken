@@ -14,6 +14,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 set_option autoImplicit false
 set_option framecalc.check true
@@ -184,7 +185,7 @@ public theorem ite_arrSet_unfold (h : FullHdr) (vs : ArrVals) :
         array (t := i32) h.wsort vs.wsort ⋆
         array (t := i32) h.work_stk1 vs.work_stk1 ⋆
         array (t := i32) h.work_stk2 vs.work_stk2) := by
-  simp only [ArrSet, congExtractItesArrs, List.map, ArrSet.sepL, arrAtom,
+  simp only [ArrSet, congExtractItesArrs, List.map, ArrSet.sepL, arrset_simp,
     Std.ExtHashMap.sep_emp]
   ac_rfl
 
@@ -193,7 +194,7 @@ public theorem ite_arrSet_watchPush_unfold (h : FullHdr) (vs : ArrVals) :
       (array (t := i32) h.watch_vec vs.watch_vec ⋆
         array (t := i32) h.watch_stk vs.watch_stk ⋆
         array (t := i32) h.wsort vs.wsort) := by
-  simp only [ArrSet, watchPushArrs, List.map, ArrSet.sepL, arrAtom,
+  simp only [ArrSet, watchPushArrs, List.map, ArrSet.sepL, arrset_simp,
     Std.ExtHashMap.sep_emp]
   ac_rfl
 
@@ -203,7 +204,7 @@ public theorem ite_arrSet_copyCondbin_unfold (h : FullHdr) (vs : ArrVals) :
         array (t := i32) h.watch_stk vs.watch_stk ⋆
         array (t := i32) h.arena vs.arena ⋆
         array (t := i8) h.values vs.values) := by
-  simp only [ArrSet, congCopyCondbinArrs, List.map, ArrSet.sepL, arrAtom,
+  simp only [ArrSet, congCopyCondbinArrs, List.map, ArrSet.sepL, arrset_simp,
     Std.ExtHashMap.sep_emp]
   ac_rfl
 

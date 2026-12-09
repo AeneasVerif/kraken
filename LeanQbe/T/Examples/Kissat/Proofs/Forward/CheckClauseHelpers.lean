@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared Helpers & Sub-Proofs for `kissat_forward_check_clause`
@@ -108,7 +109,7 @@ public theorem cc_carve_body {F : FwdExtraFrame} {hp : BitVec 64} {h0 h : FullHd
     ccBodyArrs_nodup] at hm
   change (Eq (h.At hp) ⋆ (ArrSet h0 [.arena, .values, .lit_mark, .flags, .watch_vec, .tmp_lits] vs ⋆
     ArrSet h0 ccBodyRest vs) ⋆ F hp h ⋆ R) m at hm
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm
   framecalc
 
 public theorem cc_uncarve_body {F : FwdExtraFrame} {hp : BitVec 64} {h0 h : FullHdr}
@@ -120,7 +121,7 @@ public theorem cc_uncarve_body {F : FwdExtraFrame} {hp : BitVec 64} {h0 h : Full
     ccBodyArrs_nodup]
   change (Eq (h.At hp) ⋆ (ArrSet h0 [.arena, .values, .lit_mark, .flags, .watch_vec, .tmp_lits] vs ⋆
     ArrSet h0 ccBodyRest vs) ⋆ F hp h ⋆ R) m
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
   framecalc
 
 public theorem cc_bodyRest_congr {h0 : FullHdr} {vs vs' : ArrVals}
@@ -148,7 +149,7 @@ public theorem cc_carve_scan {F : FwdExtraFrame} {hp : BitVec 64} {h : FullHdr}
   change (Eq (h.At hp) ⋆
     (ArrSet h [.values, .lit_mark, .flags, .arena, .watch_vec, .watch_stk, .work_stk2] vs ⋆
       ArrSet h ccScanRest vs) ⋆ F hp h ⋆ R) m at hm
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm
   framecalc
 
 public theorem cc_uncarve_scan {F : FwdExtraFrame} {hp : BitVec 64} {h h' : FullHdr}
@@ -177,7 +178,7 @@ public theorem cc_uncarve_scan {F : FwdExtraFrame} {hp : BitVec 64} {h h' : Full
     (ArrSet h [.values, .lit_mark, .flags, .arena, .watch_vec, .watch_stk, .work_stk2] vs'
       ⋆ ArrSet h ccScanRest vs') ⋆ F hp h' ⋆ R) m'
   rw [hrest]
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc, vs']
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc, vs']
   framecalc
 
 @[expose] public def ccWvOccArrs : List ArrayFieldTag := [.watch_vec, .work_stk2]
@@ -194,7 +195,7 @@ public theorem cc_carve_wv_occ {F : FwdExtraFrame} {hp : BitVec 64} {h : FullHdr
   rw [ArrSet.carve ccWvOccArrs ccWvOccArrs_sub checkClauseArrs_nodup ccWvOccArrs_nodup] at hm
   change (Eq (h.At hp) ⋆ (ArrSet h [.watch_vec, .work_stk2] vs ⋆
     ArrSet h (checkClauseArrs.filter (· ∉ ccWvOccArrs)) vs) ⋆ F hp h ⋆ R) m at hm
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm
   framecalc
 
 public theorem cc_uncarve_wv_occ {F : FwdExtraFrame} {hp : BitVec 64} {h : FullHdr}
@@ -215,7 +216,7 @@ public theorem cc_uncarve_wv_occ {F : FwdExtraFrame} {hp : BitVec 64} {h : FullH
   change (Eq (h.At hp) ⋆ (ArrSet h [.watch_vec, .work_stk2] vs' ⋆
     ArrSet h (checkClauseArrs.filter (· ∉ ccWvOccArrs)) vs') ⋆ F hp h ⋆ R) m'
   rw [hrest]
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc, vs']
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc, vs']
   framecalc
 
 public theorem cc_set_occ_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -599,7 +600,7 @@ public theorem cc_call_mark_rem {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
   have hvals_len : vs.values.length = 2 * h.max_vars.toNat := hlen .values (by decide)
   have hfl_len : vs.flags.length = h.max_vars.toNat := hlen .flags (by decide)
   have hcarv := cc_carve_sub ccMarkRemArrs_sub ccMarkRemArrs_nodup hm
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hcarv
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hcarv
   refine wp_call_of_spec _ _ (hMarkRem (hp, cref, ()) m _ X ?_)
   refine ⟨h, vs.arena, vs.values, vs.flags,
     ArrSet h (checkClauseArrs.filter (· ∉ [.arena, .values, .flags])) vs ⋆ R,
@@ -612,7 +613,7 @@ public theorem cc_call_mark_rem {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
   let vs' := { vs with flags := fl' }
   have hm1' : (Eq (h.At hp) ⋆ ArrSet h [.arena, .values, .flags] vs' ⋆ F hp h ⋆
       (ArrSet h (checkClauseArrs.filter (· ∉ [.arena, .values, .flags])) vs ⋆ R)) m1 := by
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc, vs']
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc, vs']
     framecalc
   exact hK fl' m1 hfl' (cc_set_flags_ok hok hfl')
     (cc_uncarve_sub ccMarkRemArrs_sub ccMarkRemArrs_nodup rfl
@@ -661,7 +662,7 @@ public theorem cc_call_mark_added {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
   have hcv_fl : h.cur_vars.toNat ≤ vs.flags.length := by have := hb.cur_vars_le; omega
   have hgu_len : vs.glue_used.length = 64 := hlen .glue_used (by decide)
   have hcarv := cc_carve_sub ccMarkAddArrs_sub ccMarkAddArrs_nodup hm
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hcarv
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hcarv
   refine wp_call_of_spec _ _ (hMarkAdd (hp, lit, ()) m _ X
     ⟨h, vs.flags, vs.glue_used,
      ArrSet h (checkClauseArrs.filter (· ∉ [.flags, .glue_used])) vs ⋆ R,
@@ -701,7 +702,7 @@ public theorem cc_call_mark_added {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       ⟨hok.1, hb, hlen', hw', hok.2.2.2.2.1, hok.2.2.2.2.2.1, hok.2.2.2.2.2.2.1, hgu'_23⟩
     have hm_u' : (Eq (h.At hp) ⋆ ArrSet h [.flags, .glue_used] vs' ⋆ F hp h ⋆
         (ArrSet h (checkClauseArrs.filter (· ∉ [.flags, .glue_used])) vs ⋆ R)) m' := by
-      simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc, vs']
+      simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc, vs']
       framecalc
     exact hK vs' m' hok'
       (fun a h1 h2 => by cases a <;> first | rfl | exact absurd rfl h1 | exact absurd rfl h2)

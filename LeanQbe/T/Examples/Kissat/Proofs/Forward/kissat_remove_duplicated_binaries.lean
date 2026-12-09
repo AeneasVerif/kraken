@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_remove_duplicated_binaries`
@@ -59,7 +60,8 @@ private theorem dedup_carve_direct (h : FullHdr) (vs : ArrVals) :
   have hc := ArrSet.carve (h := h) (as := dedupBinsArrs) (vs := vs)
     dedupDirectArrs dedupDirectArrs_sub dedupBinsArrs_nodup dedupDirectArrs_nodup
   rw [hc]
-  simp only [dedupDirectArrs, dedupRestArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [dedupDirectArrs, dedupRestArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp,
+    sep_assoc]
 
 private theorem dedup_carve_assign (h : FullHdr) (vs : ArrVals) :
     ArrSet h dedupBinsArrs vs = (ArrSet h assignUnitArrs vs ⋆ ArrSet h dedupAssignRest vs) :=
@@ -248,12 +250,12 @@ private theorem dedup_after_shrink_state {F0 : CNF Nat} {F_cur : List (List Nat)
     cases a with
     | watch_vec =>
       have hwv := hlen .watch_vec (by decide)
-      simp only [ArrVals.get, expectedArrLen] at hwv ⊢
+      simp only [arrset_simp] at hwv ⊢
       change wvec'.length = 4 * hL.max_vars.toNat
       rw [hq_eq, List.length_set]; exact hwv
-    | watch_stk => simp only [ArrVals.get, expectedArrLen, hU, vsU]; exact hws_len
-    | lit_mark => simp only [ArrVals.get, expectedArrLen, hU, vsU]; exact hlm_len
-    | flags => simp only [ArrVals.get, expectedArrLen, hU, vsU]; exact hfl_len
+    | watch_stk => simp only [arrset_simp, hU, vsU]; exact hws_len
+    | lit_mark => simp only [arrset_simp, hU, vsU]; exact hlm_len
+    | flags => simp only [arrset_simp, hU, vsU]; exact hfl_len
     | _ => exact hlen _ ha
   have hwU : CoreWitnessInv F0 F_cur hU vsU :=
     coreWitnessInv_update_arena_watches_lvl0 hw hfr.cur_level_zero rfl hfr.cur_level_zero rfl
@@ -299,7 +301,7 @@ private theorem dedup_after_assignUnit {F0 : CNF Nat} {F_cur : List (List Nat)}
       have h0a := hlenU a ha
       have hexp : expectedArrLen h' a = expectedArrLen hU a := by cases a <;> rfl
       rw [hexp, ← h0a]
-      cases a <;> simpa [ArrVals.get] using congrArg List.length heq
+      cases a <;> simpa [arrset_simp] using congrArg List.length heq
   have hw' : CoreWitnessInv F0 F_cur h' vs' :=
     coreWitnessInv_of_clauseTrailOk_lvl0 hpost.ok_post.trail_ok hpost.cur_level_zero
       (by rw [hcv', hal', har']; exact hwU.arena)

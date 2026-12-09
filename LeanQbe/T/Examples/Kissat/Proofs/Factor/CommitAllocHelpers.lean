@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 set_option autoImplicit false
 set_option framecalc.check true
@@ -198,7 +199,7 @@ public theorem commitMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
   have hc := arrSet_carve_sep (sub := commitActiveArrs) (parent := factorCommitArrs)
     (by decide) (by decide) (by decide) hm
   simpa only [CommitMem, commitActiveArrs, commitRestArrs, ArrSet.cons, ArrSet.nil,
-    arrAtom, sep_emp, sep_assoc] using hc
+    arrset_simp, sep_emp, sep_assoc] using hc
 
 public theorem commitMem_to_arrSet {hp : BitVec 64} {h h0 : FullHdr} {vs_rest vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -218,7 +219,7 @@ public theorem commitMem_to_arrSet {hp : BitVec 64} {h h0 : FullHdr} {vs_rest vs
     have h7 : h.flags = h0.flags := congrArg FullHdrCfg.flags hcfg
     have h8 : h.repr = h0.repr := congrArg FullHdrCfg.repr hcfg
     have h9 : h.scratch_buf = h0.scratch_buf := congrArg FullHdrCfg.scratch_buf hcfg
-    simp only [commitActiveArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp,
+    simp only [commitActiveArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp,
       h1, h2, h3, h4, h5, h6, h7, h8, h9, sep_assoc]
     simpa only [CommitMem, sep_assoc] using hm
   exact arrSet_uncarve_sep (sub := commitActiveArrs)

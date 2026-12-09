@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_eliminate_variables`
@@ -694,7 +695,7 @@ private theorem elimVars_occ_init_wp (Γ : Env) (F : ElimExtraFrame) (hF : ElimF
             simp only [List.mem_filter, decide_eq_true_eq] at ha
             cases a <;> first | rfl | exact absurd (by decide) ha.2
         rw [hrest]
-        simp only [elimOccArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp]
+        simp only [elimOccArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
         framecalc
       have hs2a := elimVars_set_scalar (h' := h2.set_ant_sz 1#64) hF hs2o rfl rfl rfl rfl rfl
         rfl rfl rfl rfl (Nat.le_refl _) rfl rfl rfl rfl rfl rfl hmA'

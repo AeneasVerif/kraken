@@ -27,6 +27,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Helpers and Sub-proofs for `kissat_vivify_commit` (`Proofs.Vivify.CommitHelpers`)
@@ -101,7 +102,7 @@ public theorem viv_commit_carve_arena {hp : BitVec 64} {h : FullHdr} {vs : ArrVa
       ArrSet h vivCommitArenaRem vs ⋆ R) m := by
   rw [ArrSet.carve (h := h) (as := vivCommitArrs) (vs := vs) [.arena]
     (by decide) vivCommitArrs_nodup (by decide)] at hm
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm
 
 public theorem viv_commit_merge_arena {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -110,7 +111,7 @@ public theorem viv_commit_merge_arena {hp : BitVec 64} {h : FullHdr} {vs : ArrVa
     (Eq (h.At hp) ⋆ ArrSet h vivCommitArrs vs ⋆ R) m := by
   rw [ArrSet.carve (h := h) (as := vivCommitArrs) (vs := vs) [.arena]
     (by decide) vivCommitArrs_nodup (by decide)]
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm
 
 public theorem viv_commit_carve_arena_ws2 {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -120,7 +121,7 @@ public theorem viv_commit_carve_arena_ws2 {hp : BitVec 64} {h : FullHdr} {vs : A
       ArrSet h vivCommitArenaWs2Rem vs ⋆ R) m := by
   rw [ArrSet.carve (h := h) (as := vivCommitArrs) (vs := vs) [.arena, .work_stk2]
     (by decide) vivCommitArrs_nodup (by decide)] at hm
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm
 
 public theorem viv_commit_merge_arena_ws2 {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -130,7 +131,7 @@ public theorem viv_commit_merge_arena_ws2 {hp : BitVec 64} {h : FullHdr} {vs : A
     (Eq (h.At hp) ⋆ ArrSet h vivCommitArrs vs ⋆ R) m := by
   rw [ArrSet.carve (h := h) (as := vivCommitArrs) (vs := vs) [.arena, .work_stk2]
     (by decide) vivCommitArrs_nodup (by decide)]
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm
 
 public theorem viv_commit_carve_flags_ws2 {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -140,7 +141,7 @@ public theorem viv_commit_carve_flags_ws2 {hp : BitVec 64} {h : FullHdr} {vs : A
       ArrSet h vivCommitFlagsWs2Rem vs ⋆ R) m := by
   rw [ArrSet.carve (h := h) (as := vivCommitArrs) (vs := vs) [.flags, .work_stk2]
     (by decide) vivCommitArrs_nodup (by decide)] at hm
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm
 
 public theorem viv_commit_merge_flags_ws2 {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -150,7 +151,7 @@ public theorem viv_commit_merge_flags_ws2 {hp : BitVec 64} {h : FullHdr} {vs : A
     (Eq (h.At hp) ⋆ ArrSet h vivCommitArrs vs ⋆ R) m := by
   rw [ArrSet.carve (h := h) (as := vivCommitArrs) (vs := vs) [.flags, .work_stk2]
     (by decide) vivCommitArrs_nodup (by decide)]
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm
 
 public theorem viv_commit_carve_arena_flags {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -160,7 +161,7 @@ public theorem viv_commit_carve_arena_flags {hp : BitVec 64} {h : FullHdr} {vs :
       ArrSet h vivCommitArenaFlagsRem vs ⋆ R) m := by
   rw [ArrSet.carve (h := h) (as := vivCommitArrs) (vs := vs) [.arena, .flags]
     (by decide) vivCommitArrs_nodup (by decide)] at hm
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm
 
 public theorem viv_commit_merge_arena_flags {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -170,7 +171,7 @@ public theorem viv_commit_merge_arena_flags {hp : BitVec 64} {h : FullHdr} {vs :
     (Eq (h.At hp) ⋆ ArrSet h vivCommitArrs vs ⋆ R) m := by
   rw [ArrSet.carve (h := h) (as := vivCommitArrs) (vs := vs) [.arena, .flags]
     (by decide) vivCommitArrs_nodup (by decide)]
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm
 
 public abbrev VivCommitPostCond (F0 : CNF Nat) (F_cur : List (List Nat))
     (h0 : FullHdr) (vs0 : ArrVals) (hp : BitVec 64)
@@ -418,7 +419,7 @@ public theorem viv_commit_backtrack_call_wp {Γ : Env}
     have hlen' : ArrLensOk h' vivCommitArrs vs' := by
       have hl_eq : ∀ a ∈ vivCommitArrs, (vs'.get a).length = (vs.get a).length := by
         intro a _
-        cases a <;> simp only [ArrVals.get, vs']
+        cases a <;> simp only [arrset_simp, vs']
         all_goals
           first
           | rfl
@@ -774,7 +775,7 @@ public theorem viv_commit_best_watch_slice_call_wp {Γ : Env}
       (ArrSet h (vivCommitArrs.filter (· ∉ [.values, .level, .work_stk2])) vs ⋆ R)) m := by
     rw [ArrSet.carve (h := h) (as := vivCommitArrs) (vs := vs) [.values, .level, .work_stk2]
       hsub3 vivCommitArrs_nodup (by decide)] at hm
-    simpa only [vivBestWatchSliceArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+    simpa only [vivBestWatchSliceArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
       using hm
   have hlen_bw := viv_arrLensOk_subset vivBestWatchSliceArrs_sub_commit hlen
   have hws2_len : vs.work_stk2.length = 2 * h.max_vars.toNat := hlen .work_stk2 (by decide)
@@ -830,11 +831,11 @@ public theorem viv_commit_best_watch_slice_call_wp {Γ : Env}
       framecalc using hm'
     rw [ArrSet.carve (h := h) (as := vivCommitArrs) (vs := vs') [.values, .level, .work_stk2]
       hsub3 vivCommitArrs_nodup (by decide)]
-    simpa only [vivBestWatchSliceArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+    simpa only [vivBestWatchSliceArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
       using hm1
   have hlen' : ArrLensOk h vivCommitArrs vs' := by
     refine viv_arrLensOk_with_tag hlen fun a _ => ?_
-    cases a <;> simp only [ArrVals.get, vs']
+    cases a <;> simp only [arrset_simp, vs']
     all_goals first | rfl | exact hws2'_len.trans hws2_len.symm
   exact hK ws2' m' hws2'_len hperm' hlen' hm_m
 
@@ -1527,7 +1528,7 @@ public theorem viv_commit_nsz12_wp {Γ : Env}
                 exact viv_commit_merge_arena (h := h4) (vs := vs4) (by framecalc)
               have hlen4 : ArrLensOk h4 vivCommitArrs vs4 := by
                 refine viv_arrLensOk_with_tag (viv_arrLensOk_set_meta hlen3 (by rfl)) fun a _ => ?_
-                cases a <;> simp only [ArrVals.get, vs4, ar_g]
+                cases a <;> simp only [arrset_simp, vs4, ar_g]
                 all_goals first | rfl | exact List.length_set
               have hb4 : DenseHdrBounds h4 :=
                 viv_denseHdrBounds_of_same hb3 rfl rfl rfl rfl rfl rfl rfl rfl
@@ -1584,10 +1585,10 @@ public theorem viv_commit_nsz12_wp {Γ : Env}
                 have hlen5 : ArrLensOk h5 vivCommitArrs vs5 := by
                   refine viv_arrLensOk_with_tag
                     (viv_arrLensOk_set_meta hlen4 (by rfl)) fun a _ => ?_
-                  cases a <;> simp only [ArrVals.get, vs5]
+                  cases a <;> simp only [arrset_simp, vs5]
                   all_goals first | rfl | (
                     have h1 := hlen4 .flags (by decide)
-                    simp only [ArrVals.get, expectedArrLen] at h1
+                    simp only [arrset_simp] at h1
                     exact hfl'.trans h1.symm)
                 have hcw5 : CoreWitnessInv F0 F_cur h5 vs5 :=
                   Forward.coreWitnessInv_congr hcw5_s.2.2.1 rfl rfl rfl rfl rfl rfl
@@ -1662,7 +1663,7 @@ public theorem viv_commit_nsz12_wp {Γ : Env}
                 have hm2_w : (Eq (h2.At hp) ⋆ array (t := i32) h2.work_stk2 vs2.work_stk2 ⋆
                     ArrSet h2 (vivCommitArrs.filter (· ∉ [.work_stk2])) vs2 ⋆ R_ext) m2 := by
                   rw [hcarve_w] at hm2
-                  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm2
+                  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm2
                 clear hm2
                 have hs0 : (BitVec.signExtend 64 (0#32) * 4#64).toNat / 4 = 0 := by decide
                 sym =>
@@ -1670,7 +1671,8 @@ public theorem viv_commit_nsz12_wp {Γ : Env}
                   ftactic =>
                     have hm2_m : (Eq (h2.At hp) ⋆ ArrSet h2 vivCommitArrs vs2 ⋆ R_ext) m2 := by
                       rw [hcarve_w]
-                      simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm2_w
+                      simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp,
+                        sep_assoc] using hm2_w
                     clear hm2_w
                     let u0 := vs2.work_stk2[0]'hws2_0lt
                     have hu0_lt : u0.toNat < 2 * h2.cur_vars.toNat := by
@@ -1741,7 +1743,7 @@ public theorem viv_commit_nsz12_wp {Γ : Env}
                 have hm2_w : (Eq (h2.At hp) ⋆ array (t := i32) h2.work_stk2 vs2.work_stk2 ⋆
                     ArrSet h2 (vivCommitArrs.filter (· ∉ [.work_stk2])) vs2 ⋆ R_ext) m2 := by
                   rw [hcarve_w] at hm2
-                  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm2
+                  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm2
                 clear hm2
                 have hs0 : (BitVec.signExtend 64 (0#32) * 4#64).toNat / 4 = 0 := by decide
                 have hs1 : (BitVec.signExtend 64 (1#32) * 4#64).toNat / 4 = 1 := by decide
@@ -1750,7 +1752,8 @@ public theorem viv_commit_nsz12_wp {Γ : Env}
                   ftactic =>
                     have hm2_m : (Eq (h2.At hp) ⋆ ArrSet h2 vivCommitArrs vs2 ⋆ R_ext) m2 := by
                       rw [hcarve_w]
-                      simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm2_w
+                      simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp,
+                        sep_assoc] using hm2_w
                     clear hm2_w
                     let l0 := vs2.work_stk2[0]'hws2_0lt
                     let l1 := vs2.work_stk2[1]'hws2_1lt

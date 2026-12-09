@@ -26,6 +26,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Call Wrappers & State-Transition Helpers for `kissat_vivify_instantiate`
@@ -71,7 +72,7 @@ private theorem inst_sub4 (h : FullHdr) (vs : ArrVals) :
     ArrSet h [ArrayFieldTag.tmp_lits, .values, .level, .reason] vs =
       (array (t := i32) h.tmp_lits vs.tmp_lits ⋆ array (t := i8) h.values vs.values ⋆
         array (t := i32) h.level vs.level ⋆ array (t := i32) h.reason vs.reason) := by
-  simp only [ArrSet, List.map, ArrSet.sepL, arrAtom, sep_emp, sep_assoc]
+  simp only [ArrSet, List.map, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc]
 
 public theorem inst_view4 {hp : BitVec 64} {hA h : FullHdr} {vs : ArrVals}
     {e : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -102,7 +103,7 @@ private theorem inst_sub3 (h : FullHdr) (vs : ArrVals) :
     ArrSet h [ArrayFieldTag.arena, .values, .level] vs =
       (array (t := i32) h.arena vs.arena ⋆ array (t := i8) h.values vs.values ⋆
         array (t := i32) h.level vs.level) := by
-  simp only [ArrSet, List.map, ArrSet.sepL, arrAtom, sep_emp, sep_assoc]
+  simp only [ArrSet, List.map, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc]
 
 public theorem inst_view3 {hp : BitVec 64} {hA h : FullHdr} {vs : ArrVals}
     {e : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -141,7 +142,7 @@ public theorem inst_view_ar {hp : BitVec 64} {hA h : FullHdr} {vs : ArrVals}
     (Eq (hA.At hp) ⋆ array (t := i32) h.arena vs.arena ⋆
       (array64 (hp - 2304#64) e ⋆ ArrSet h instRestAr vs ⋆ R)) m := by
   rw [ArrSet.carve [ArrayFieldTag.arena] (by decide) vivFullArrs_nodup (by decide)] at hm
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm
   exact sep_cast hm (by ac_rfl)
 
 public theorem inst_fold_ar {hp : BitVec 64} {hA h : FullHdr} {vs : ArrVals}
@@ -158,7 +159,7 @@ public theorem inst_fold_ar {hp : BitVec 64} {hA h : FullHdr} {vs : ArrVals}
     ArrSet h vivFullArrs (vs.set .arena ar) ⋆ R) m
   rw [hrem] at hm
   rw [ArrSet.carve [ArrayFieldTag.arena] (by decide) vivFullArrs_nodup (by decide)]
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp]
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
   exact sep_cast hm (by ac_rfl)
 
 private theorem inst_nodup_len_le {α : Type} [DecidableEq α] {xs ys : List α}
@@ -699,7 +700,7 @@ public theorem inst_bws_call_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
   have hnd_rest : (vivFullArrs.filter (· ∉ vivBestWatchSliceArrs)).Nodup :=
     vivFullArrs_nodup.filter _
   rw [ArrSet.carve [ArrayFieldTag.arena] hrest_sub hnd_rest (by decide)] at hm_c
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm_c
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm_c
   rw [array_slice_focus (t := i32) h.arena vs.arena (off := cref.toNat + 3) (len := new_sz.toNat)
     hbd_c] at hm_c
   let slice0 := (vs.arena.drop (cref.toNat + 3)).take new_sz.toNat
@@ -798,7 +799,7 @@ public theorem inst_bws_call_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     rw [viv_arrSet_congr_unowned (as := vivFullArrs.filter (· ∉ vivBestWatchSliceArrs))
         (sub := [ArrayFieldTag.arena]) (FullHdr.CfgEq.refl h) (fun a ha => hun_ar a ha)] at hm_m1
     rw [ArrSet.carve [ArrayFieldTag.arena] hrest_sub hnd_rest (by decide)]
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp]
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
     exact sep_cast hm_m1 (by ac_rfl)
   have hm_m3 : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) e ⋆
       ArrSet h vivFullArrs { vs with arena := ar' } ⋆ R) m' := by

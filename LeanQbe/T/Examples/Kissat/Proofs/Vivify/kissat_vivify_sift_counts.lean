@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_vivify_sift_counts`
@@ -154,7 +155,7 @@ public theorem kissat_vivify_sift_counts_wp (Γ : Env) :
   unfold dimacsBound at hmv
   have htl : vs.tmp_lits.length = h.max_vars.toNat := hlen .tmp_lits (by decide)
   have htrl : vs.tarjan_reach.length = 2 * h.max_vars.toNat := hlen .tarjan_reach (by decide)
-  simp only [ArrSet, vivSiftCountsArrs, List.map, ArrSet.sepL, arrAtom, sep_emp] at hm
+  simp only [ArrSet, vivSiftCountsArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp] at hm
   unfold Func.wp kissat_vivify_sift_counts_body
   sym =>
     fsteps_nogrp
@@ -265,12 +266,12 @@ public theorem kissat_vivify_sift_counts_wp (Γ : Env) :
                               · ftactic =>
                                   refine hQ tmpL mL htmpL_len hperm htail ?_
                                   simp only [ArrSet, vivSiftCountsArrs, List.map, ArrSet.sepL,
-                                    arrAtom, sep_emp]
+                                    arrset_simp, sep_emp]
                                   exact hmL
                               · ftactic =>
                                   refine hQ tmpL mL htmpL_len hperm htail ?_
                                   simp only [ArrSet, vivSiftCountsArrs, List.map, ArrSet.sepL,
-                                    arrAtom, sep_emp]
+                                    arrset_simp, sep_emp]
                                   exact hmL)
                     (fun _ hJ1 => by
                       sym =>
@@ -317,7 +318,7 @@ public theorem kissat_vivify_sift_counts_wp (Γ : Env) :
                             congr 1; grind (instances := 0))
           · ftactic =>
               refine hQ tmpL mL htmpL_len hperm htail ?_
-              simp only [ArrSet, vivSiftCountsArrs, List.map, ArrSet.sepL, arrAtom, sep_emp]
+              simp only [ArrSet, vivSiftCountsArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp]
               exact hmL
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

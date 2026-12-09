@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_vivify_mark_garbage`
@@ -45,7 +46,7 @@ private theorem mg_arrSet_carve (h : FullHdr) (vs : ArrVals) :
        ArrSet h (vivMarkGarbArrs.filter (· ∉ [.arena, .flags])) vs) := by
   rw [ArrSet.carve (h := h) (as := vivMarkGarbArrs) (vs := vs) [.arena, .flags]
     (by decide) vivMarkGarbArrs_nodup (by decide)]
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 private theorem mg_empty_watchesInv (F_cur : List (List Nat)) (cv al wlen : Nat)
     (dm : BitVec 64) (ar : List (BitVec 32)) :

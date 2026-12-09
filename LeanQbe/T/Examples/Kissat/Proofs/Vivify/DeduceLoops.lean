@@ -15,6 +15,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Loop & Branch WP Building Blocks for `kissat_vivify_deduce` (`Proofs.Vivify.DeduceLoops`)
@@ -547,7 +548,7 @@ public theorem ded_mem_subBin {hp : BitVec 64} {h : FullHdr} {vs : ArrVals} {a r
        array (t := i32) h.frame_trail vs.frame_trail ⋆ array (t := i32) h.min_clr mclr ⋆
        array (t := i32) h.work_stk1 ws1 ⋆ array (t := i32) h.work_stk2 ws2 ⋆ R)) m := by
   rw [← ArrSet.congr_hdr (dedHdr_cfg h a r)]
-  simp only [ArrSet, vivSubsumesBinArrs, List.map, ArrSet.sepL, arrAtom, sep_emp, sep_assoc]
+  simp only [ArrSet, vivSubsumesBinArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc]
     at hm ⊢
   framecalc
 
@@ -563,7 +564,7 @@ public theorem ded_mem_subCl {hp : BitVec 64} {h : FullHdr} {vs : ArrVals} {a r 
        array (t := i32) h.frame_trail vs.frame_trail ⋆ array (t := i32) h.min_clr mclr ⋆
        array (t := i32) h.work_stk1 ws1 ⋆ array (t := i32) h.work_stk2 ws2 ⋆ R)) m := by
   rw [← ArrSet.congr_hdr (dedHdr_cfg h a r)]
-  simp only [ArrSet, vivSubsumesClArrs, List.map, ArrSet.sepL, arrAtom, sep_emp, sep_assoc]
+  simp only [ArrSet, vivSubsumesClArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc]
     at hm ⊢
   framecalc
 
@@ -584,7 +585,7 @@ public theorem ded_mem_rec {hp : BitVec 64} {h : FullHdr} {vs : ArrVals} {a r : 
       ArrSet (dedHdr h a r) vivRecomputeArrs { vs with arena := ar, min_clr := mclr } ⋆
       DedRecRest h vs ws1 ws2 mrk lm R) m := by
   rw [← ArrSet.congr_hdr (dedHdr_cfg h a r)]
-  simp only [ArrSet, vivRecomputeArrs, List.map, ArrSet.sepL, arrAtom, sep_emp, sep_assoc]
+  simp only [ArrSet, vivRecomputeArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc]
     at hm ⊢
   framecalc
 
@@ -599,7 +600,7 @@ public theorem ded_mem_rec_back {hp : BitVec 64} {h : FullHdr} {vs : ArrVals} {a
       DedRecRest h vs ws1 ws2 mrk lm R) m) :
     (DedMem hp h a r vs ar' mclr' ws1 ws2 mrk lm ⋆ R) m := by
   rw [← ArrSet.congr_hdr (dedHdr_cfg h a r)] at hm
-  simp only [ArrSet, vivRecomputeArrs, List.map, ArrSet.sepL, arrAtom, sep_emp, sep_assoc]
+  simp only [ArrSet, vivRecomputeArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc]
     at hm ⊢
   framecalc
 

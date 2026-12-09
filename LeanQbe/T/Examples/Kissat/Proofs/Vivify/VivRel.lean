@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.DeduceBfs
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Deps
 import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared State Relation for `instantiate` / `finish` (`Proofs.Vivify.VivRel`)
@@ -580,7 +581,7 @@ private theorem viv_frame_sub (h : FullHdr) (vs : ArrVals) :
     ArrSet h [ArrayFieldTag.frame_trail, .frame_dec] vs =
       (array (t := i32) h.frame_trail vs.frame_trail ⋆
         array (t := i32) h.frame_dec vs.frame_dec) := by
-  simp only [ArrSet, List.map, ArrSet.sepL, arrAtom, sep_emp]
+  simp only [ArrSet, List.map, ArrSet.sepL, arrset_simp, sep_emp]
 
 /-- Expose `frame_trail` / `frame_dec` out of the full footprint. -/
 public theorem viv_frame_carve {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}

@@ -48,7 +48,7 @@ public theorem otfsBin_arrSet_eq (h : FullHdr) (vs : ArrVals) :
         array (t := i32) h.watch_stk vs.watch_stk ⋆
         array (t := i32) h.wsort vs.wsort ⋆
         array (t := i32) h.glue_used vs.glue_used) := by
-  simp only [otfsBinArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [otfsBinArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 public theorem otfsBin_carve_defrag (h : FullHdr) (vs : ArrVals) :
     ArrSet h otfsBinArrs vs =
@@ -61,7 +61,7 @@ public theorem otfsBin_carve_defrag (h : FullHdr) (vs : ArrVals) :
   have hrest : otfsBinArrs.filter (· ∉ defragArrs) = [.arena, .level, .flags, .glue_used] := by
     decide
   rw [hrest]
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 public theorem otfsBin_carve_unwatch (h : FullHdr) (vs : ArrVals) :
     ArrSet h otfsBinArrs vs =
@@ -75,7 +75,7 @@ public theorem otfsBin_carve_unwatch (h : FullHdr) (vs : ArrVals) :
       [.arena, .level, .flags, .wsort, .glue_used] := by
     decide
   rw [hrest]
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 public theorem otfsBin_carve_arena (h : FullHdr) (vs : ArrVals) :
     ArrSet h otfsBinArrs vs =

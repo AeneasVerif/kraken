@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Walk
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_warmup` (`Proofs.Walk.kissat_warmup`)
@@ -572,7 +573,7 @@ private theorem walk_warmup_dec_step_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
     have hsub : ([.phases, .phases_target] : List ArrayFieldTag) ⊆ walkWarmupArrs := by decide
     have hnd : ([.phases, .phases_target] : List ArrayFieldTag).Nodup := by decide
     have hm_c := walk_carve_x hsub walkWarmupArrs_nodup hnd hm1
-    simp only [ArrSet, List.map, ArrSet.sepL, arrAtom, sep_emp, sep_assoc] at hm_c
+    simp only [ArrSet, List.map, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc] at hm_c
     rw [hph_ptr, hpt_ptr] at hm_c
     exact hm_c
   sym =>
@@ -608,7 +609,7 @@ private theorem walk_warmup_dec_step_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
            (array64 (hp - 2304#64) extL ⋆
              (ArrSet h1 (walkWarmupArrs.filter (· ∉ [.phases, .phases_target])) vs1 ⋆ R)))))
          m1 := by
-       simp only [ArrSet, List.map, ArrSet.sepL, arrAtom, sep_emp, sep_assoc] at hm_dph
+       simp only [ArrSet, List.map, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc] at hm_dph
        rw [hph_ptr, hpt_ptr] at hm_dph
        exact hm_dph
      clear hm_dph

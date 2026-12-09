@@ -195,7 +195,7 @@ public theorem searchPrepMem_carve_tmp (hp : BitVec 64) (h : FullHdr)
           ArrSet h (preprocessArrs.erase .tmp_lits) vs ⋆ swpSchedRegion h)) := by
   unfold SearchPrepMem
   rw [ArrSet.extract (a := .tmp_lits) preprocessArrs_has_tmp_lits]
-  simp only [arrAtom]
+  simp only [arrset_simp]
   funext m; apply propext
   exact ⟨fun hm => by framecalc, fun hm => by framecalc⟩
 

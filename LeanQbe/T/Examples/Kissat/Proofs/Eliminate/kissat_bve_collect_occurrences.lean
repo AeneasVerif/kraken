@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_bve_collect_occurrences`
@@ -66,7 +67,7 @@ private theorem col_arrSet_unpack (h : FullHdr) (vs : ArrVals) :
        array64 h.sim_sig vs.sim_sig ⋆ array (t := i32) h.scratch_buf vs.scratch_buf ⋆
        array (t := i32) h.work_stk2 vs.work_stk2) := by
   simp only [bveCollectArrs, bveElimClauseArrs, List.cons_append, List.nil_append,
-    ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+    ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 private noncomputable abbrev ColHeap (hp : BitVec 64) (h : FullHdr) (vs : ArrVals)
     (R : Mem 64 → Prop) (wu nb : BitVec 64) (fl wvec wstk ws1 ws2 : List (BitVec 32))
@@ -103,7 +104,7 @@ private theorem col_arrLensOk_upd {h : FullHdr} {vs : ArrVals} {wu nb : BitVec 6
       { vs with flags := fl, watch_vec := wvec, watch_stk := wstk, work_stk1 := ws1,
                 work_stk2 := ws2, sim_sig := ss, scratch_buf := scr } := by
   intro a ha; have h0 := hl a ha
-  cases a <;> simp only [ArrVals.get, expectedArrLen, collectHdr, FullHdr.set_wusable,
+  cases a <;> simp only [arrset_simp, collectHdr, FullHdr.set_wusable,
     FullHdr.set_num_binary] at h0 ⊢ <;>
     first | exact h0 | exact hfl | exact hwv | exact hws | exact hws1 | exact hws2 | exact hss |
       exact hscr
@@ -112,7 +113,7 @@ private theorem col_watchBase_arrSet (h : FullHdr) (vs : ArrVals)
     (wvec wstk : List (BitVec 32)) :
     ArrSet h watchBaseArrs ((vs.set .watch_vec wvec).set .watch_stk wstk) =
       (array (t := i32) h.watch_vec wvec ⋆ array (t := i32) h.watch_stk wstk) := by
-  simp only [watchBaseArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, ArrVals.set]
+  simp only [watchBaseArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
 
 private theorem col_watchBase_lens {h : FullHdr} {vs : ArrVals} {wu nb : BitVec 64}
     {wvec wstk : List (BitVec 32)} (hwv : wvec.length = 4 * h.max_vars.toNat)
@@ -123,7 +124,7 @@ private theorem col_watchBase_lens {h : FullHdr} {vs : ArrVals} {wu nb : BitVec 
   cases a <;>
     first
     | exact absurd ha (by decide)
-    | (simp only [ArrVals.get, ArrVals.set, expectedArrLen, collectHdr, FullHdr.set_wusable,
+    | (simp only [arrset_simp, collectHdr, FullHdr.set_wusable,
         FullHdr.set_num_binary]; first | exact hwv | exact hws)
 
 private theorem col_heap_push_arrs {h : FullHdr} {wu nb : BitVec 64}

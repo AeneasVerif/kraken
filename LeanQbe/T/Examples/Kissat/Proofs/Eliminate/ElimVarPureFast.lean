@@ -212,7 +212,7 @@ public theorem ev_set_fl_elim_c {F : ElimExtraFrame} {F0 : CNF Nat}
    coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
      rfl rfl rfl rfl rfl rfl rfl rfl rfl,
    hs.lm, hs.tmk, hs.nodup, hs.refs_mono, hs.dense, hs.gu23,
-   by fcarve [.flags]; simp only [ArrSet.cons, ArrSet.nil, arrAtom]; framecalc⟩
+   by fcarve [.flags]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp]; framecalc⟩
 
 public theorem ev_set_scr_hidx {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -226,7 +226,7 @@ public theorem ev_set_scr_hidx {F : ElimExtraFrame} {F0 : CNF Nat}
    coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
      rfl rfl rfl rfl rfl rfl rfl rfl rfl,
    hs.lm, hs.tmk, hs.nodup, hs.refs_mono, hs.dense, hs.gu23,
-   by fcarve [.scratch_buf]; simp only [ArrSet.cons, ArrSet.nil, arrAtom]; framecalc⟩
+   by fcarve [.scratch_buf]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp]; framecalc⟩
 
 private theorem ev_set_ws2 {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}

@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_factor_match_large`
@@ -117,7 +118,8 @@ public theorem kissat_factor_match_large_wp (Γ : Env) :
   have hd_wf := har_inv.refs_wf d_ref.toNat hd_ref
   have hm0 : (Eq (h.At hp) ⋆ array (t := i8) h.lit_mark vs.lit_mark ⋆
       array (t := i32) h.arena vs.arena ⋆ R) m := by
-    simpa only [factorMatchLargeArrs, ArrSet.cons, ArrSet.nil, sep_emp, arrAtom, sep_assoc] using hm
+    simpa only [factorMatchLargeArrs, ArrSet.cons, ArrSet.nil, sep_emp, arrset_simp,
+      sep_assoc] using hm
   clear hm
   unfold Func.wp kissat_factor_match_large_body
   sym =>

@@ -688,7 +688,7 @@ private theorem and_search_cand_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       hi.cur_vars.toNat := by
                     rw [bveHeapIdx_eq_of_hdrRel hrel_i, hcv_i]; exact hhidx_i
                   have hmi_arr := hmi; unfold GMem at hmi_arr
-                  rw [wsAt_eq_arrSet, bveGateM8Arrs, ArrSet.cons, arrAtom,
+                  rw [wsAt_eq_arrSet, bveGateM8Arrs, ArrSet.cons, arrAtom_lit_mark,
                     show ArrSet hi bveElimClauseArrs (vsi.set .lit_mark lm1) =
                       ArrSet hi bveElimClauseArrs vsi by arr_congr] at hmi_arr
                   dsimp only [ArrVals.set] at hmi_arr
@@ -743,7 +743,7 @@ private theorem and_search_cand_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     hsc'.trans hsc_i, bveFlagsRel_trans hfl_i hfl'_i,
                     hgarb_f, hfr_f, hhidx_f, ?_⟩, fun _ => ⟨hw_cur, hcl_j⟩⟩
                   unfold GMem
-                  rw [wsAt_eq_arrSet, bveGateM8Arrs, ArrSet.cons, arrAtom,
+                  rw [wsAt_eq_arrSet, bveGateM8Arrs, ArrSet.cons, arrAtom_lit_mark,
                     show vs'_m8.set .lit_mark lm1 = vs'.set .lit_mark lm1 from rfl,
                     show ArrSet h' bveElimClauseArrs (vs'.set .lit_mark lm1) =
                       ArrSet h' bveElimClauseArrs vs' by arr_congr,

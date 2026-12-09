@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
 public import LeanQbe.T.Examples.Kissat.Proofs.Walk.Deps
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared Memory, Witness & Callee Wrappers for `kissat_rephase`
@@ -68,7 +69,7 @@ private theorem walkRephaseArrs_eq (h : FullHdr) (vs : ArrVals) :
       (array (t := i8) h.phases vs.phases ⋆
         array (t := i8) h.phases_target vs.phases_target ⋆
         array (t := i8) h.phases_best vs.phases_best ⋆ emp) := by
-  simp only [ArrSet, walkRephaseArrs, List.map, ArrSet.sepL, arrAtom, sep_emp]
+  simp only [ArrSet, walkRephaseArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp]
   ac_rfl
 
 public theorem walk_rephase_enter_arr {h : FullHdr} {hp : BitVec 64} {ext : List (BitVec 64)}

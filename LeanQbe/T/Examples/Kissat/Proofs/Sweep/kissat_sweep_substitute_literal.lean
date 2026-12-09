@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Sweep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_sweep_substitute_literal`
@@ -336,7 +337,8 @@ private theorem elsLit_carve (h : FullHdr) (vs : ArrVals) :
        ArrSet h elsLitRest vs) := by
   have hc := ArrSet.carve (h := h) (as := sweepElsArArrs) (vs := vs)
     elsLitArrs (by decide) sweepElsArArrs_nodup (by decide)
-  rw [hc]; simp only [elsLitArrs, elsLitRest, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  rw [hc]; simp only [elsLitArrs, elsLitRest, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp,
+    sep_assoc]
 
 private theorem elsLit_unpack {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -394,7 +396,7 @@ private theorem elsLit_call_push_watch_def {Γ : Env} {rs : List Ty} {Q : Post r
   have hsub : [.watch_vec, .watch_stk, .wsort] ⊆ sweepElsArArrs := by decide
   have hcarve := ArrSet.carve (h := h) (as := sweepElsArArrs) (vs := vs)
     [.watch_vec, .watch_stk, .wsort] hsub sweepElsArArrs_nodup (by decide)
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hcarve
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hcarve
   rw [hcarve] at hm
   have hne_skip : rl.toNat ≠ 2 * h0.cur_vars.toNat := by omega
   refine wp_call_of_spec _ k (hPush (hp, rl, d0, d1, cnt, ()) m _ X ?_)
@@ -448,7 +450,7 @@ private theorem elsLit_call_push_watch_def {Γ : Env} {rs : List Ty} {Q : Post r
       repr_eq := st.repr_eq, lm_eq := st.lm_eq, gu_other := st.gu_other, refs := st.refs }
   have hcarve' := ArrSet.carve (h := h') (as := sweepElsArArrs) (vs := vs')
     [.watch_vec, .watch_stk, .wsort] hsub sweepElsArArrs_nodup (by decide)
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hcarve'
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hcarve'
   have hrest_eq : ArrSet h' (sweepElsArArrs.filter (· ∉ [.watch_vec, .watch_stk, .wsort])) vs' =
       ArrSet h (sweepElsArArrs.filter (· ∉ [.watch_vec, .watch_stk, .wsort])) vs := by
     rw [ArrSet.congr_hdr (h' := h) rfl]

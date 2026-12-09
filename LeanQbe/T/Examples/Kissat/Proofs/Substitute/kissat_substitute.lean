@@ -16,6 +16,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Canonical FrameCalc WP Proof for `kissat_substitute`
@@ -681,7 +682,7 @@ public theorem kissat_substitute_wp_framed (F : SubstExtraFrame) (hF : SubstExtr
           array64 (hp - 2304#64) ext1 ⋆ F hp h0 ⋆ R) m_wm := by
         have h1 := substM6Mem_carve_sub substArrs_nodup (sub := [.glue_used]) (by decide)
           (by decide) hp h0 ext1 vs0 (F hp h0 ⋆ R) (by simpa only [sep_assoc] using hm_wm)
-        simp only [SubstM6Mem, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at h1
+        simp only [SubstM6Mem, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at h1
         framecalc using h1
       dsimp only [FullHdr.At] at hm_wm_gu
       sym =>
@@ -702,7 +703,7 @@ public theorem kissat_substitute_wp_framed (F : SubstExtraFrame) (hF : SubstExtr
             have hpk_g : pk = vs_g.glue_used := hpk_eq
             have hm1 : (SubstM6Mem hp h0 ext1 [.glue_used] vs_g ⋆
                 ArrSet h0 (substArrs.filter (· ∉ [.glue_used])) vs_g ⋆ (F hp h0 ⋆ R)) m_gu := by
-              simp only [SubstM6Mem, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+              simp only [SubstM6Mem, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
               rw [substM6_arr_rest_gu]
               rw [hpk_g] at hm_gu_raw
               framecalc using hm_gu_raw

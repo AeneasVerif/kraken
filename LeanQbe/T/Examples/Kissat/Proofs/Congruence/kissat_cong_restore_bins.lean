@@ -60,7 +60,7 @@ private theorem rb_carve_values (h : FullHdr) (vs : ArrVals) :
       (array (t := i8) h.values vs.values ⋆ ArrSet h (rbArrs.filter (· ≠ .values)) vs) := by
   have hsub : [.values] ⊆ rbArrs := by decide
   rw [ArrSet.carve [.values] hsub rbArrs_nodup (by decide)]
-  simp only [ArrSet, ArrSet.sepL, List.map, arrAtom, Std.ExtHashMap.sep_emp]
+  simp only [ArrSet, ArrSet.sepL, List.map, arrset_simp, Std.ExtHashMap.sep_emp]
   rfl
 
 private theorem rb_denseHdrBounds_set_nb (h : FullHdr) (nb' : BitVec 64)

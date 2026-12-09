@@ -26,6 +26,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Outer Propagation Loop Expressions, Invariants & Exit Bridge (`Proofs.PropSearch.OuterHelpers`)
@@ -675,8 +676,7 @@ public theorem searchBreakExtDecrExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             rw [← hcarve]; framecalc
           rw [ArrSet.carve [.glue_used] hsub propSearchArrs_nodup hnd1,
             ArrSet.cons, ArrSet.nil, sep_emp] at hm1
-          simp only [arrAtom_eq_array, ArrayFieldTag.ptr, ArrayFieldTag.elemTy,
-            ArrVals.get] at hm1
+          simp only [arrset_simp] at hm1
           c0_hcall hExtGet
           refine ⟨hMem, vs.glue_used, _, hgu_len, by framecalc using hm1, ?_⟩
           refine wp_join0 (fun m2 =>
@@ -697,7 +697,7 @@ public theorem searchBreakExtDecrExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               have hcarve' := ArrSet.congr_hdr hcfg (as := propSearchArrs) (vs := vs')
               rw [hcarve', ArrSet.carve [.glue_used] hsub propSearchArrs_nodup hnd1,
                 hrem, ArrSet.cons, ArrSet.nil, sep_emp]
-              simp only [arrAtom_eq_array, ArrayFieldTag.ptr, ArrayFieldTag.elemTy, ArrVals.get]
+              simp only [arrset_simp]
               have hself : (vs.set .glue_used gu').glue_used = gu' :=
                 ArrVals.get_set_self vs .glue_used gu'
               dsimp only [vs']

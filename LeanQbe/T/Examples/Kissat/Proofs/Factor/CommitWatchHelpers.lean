@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 set_option autoImplicit false
 set_option framecalc.check true
@@ -480,7 +481,7 @@ public theorem commitState_mark_garb {F0 : Std.Sat.CNF Nat} {F_cur : List (List 
   refine ⟨⟨commitHdrRel_trans st.rel hr', factorHdrBounds_set_arena_garbage st.bounds ag',
     hlens', hm.2.1, hm.2.2 st.nodup, mrkZero_hdr hr' st.mrk, st.dense, st.cv_le, st.al_le,
     fun r hr => by
-      simp only [FullHdr.set_arena_garbage, ArrVals.set]; rw [hm.1]; exact st.refs_mono r hr,
+      simp only [FullHdr.set_arena_garbage, arrset_simp]; rw [hm.1]; exact st.refs_mono r hr,
     st.te_le, st.gu23⟩, hm.1⟩
 
 public theorem commitState_to_Q {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
@@ -1218,7 +1219,7 @@ private theorem cw_unwatch_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
         rcases a <;> first | rfl | exact absurd (by decide : _ ∈ [.flags, .arena]) hno) ?_
     have hfa_eq' : ArrSet (h.set_wusable wu_cur) [.flags, .arena] vs1' = (array (t := i32) h.flags
         fl' ⋆ array (t := i32) h.arena vs1.arena) := by
-      cases h; simp only [ArrSet.cons, ArrSet.nil, sep_emp, arrAtom]; rfl
+      cases h; simp only [ArrSet.cons, ArrSet.nil, sep_emp, arrset_simp]; rfl
     rw [hfa_eq']; exact hm_f
   refine FC.Head.head_wp_call (vs := (hp, lit, cref, ())) rfl (hu _ _ _ _ ?_)
   refine ⟨h.set_wusable wu_cur, vs1', R, by decide, by decide,
@@ -1269,7 +1270,7 @@ public theorem phase4_unwatch_large {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     have hj1 : (j + 1#32).toNat = j.toNat + 1 := cw_add32_1 (by have := len.isLt; omega)
     have hm_c := arrSet_carve_sep (by decide : [.flags, .arena] ⊆ factorCommitArrs)
       (by decide) (by decide) hm1
-    simp only [ArrSet.cons, ArrSet.nil, sep_emp, arrAtom, (by cases h; rfl :
+    simp only [ArrSet.cons, ArrSet.nil, sep_emp, arrset_simp, (by cases h; rfl :
       (h.set_wusable wu_cur).flags = h.flags), (by cases h; rfl :
       (h.set_wusable wu_cur).arena = h.arena)] at hm_c; clear hm1
     sym => fsteps_nogrp; ftactic =>

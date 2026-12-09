@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_bve_flush_units_while_connected`
@@ -108,7 +109,7 @@ private theorem flush_arrSet_unpack (h : FullHdr) (vs : ArrVals) :
         array (t := i32) h.q_prev vs.q_prev ⋆ array (t := i32) h.q_next vs.q_next ⋆
         array (t := i32) h.heap vs.heap ⋆ array (t := i32) h.pos vs.pos)) := by
   simp only [bveFlushArrs, densePropArrs, List.cons_append, List.nil_append,
-    ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+    ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
   ac_rfl
 
 private def FlushScrOk (has_heap : Bool) (h : FullHdr) (scr0 scr : List (BitVec 32)) : Prop :=
@@ -313,7 +314,7 @@ private theorem flush_arrLens_upd {h1 : FullHdr} {vs1 : ArrVals}
                  work_stk1 := ws1, work_stk2 := ws2, sim_sig := ss, scratch_buf := scr } := by
   intro a ha
   have h0 := hl a ha
-  cases a <;> simp only [ArrVals.get, expectedArrLen, flushHdr, FullHdr.set_num_irred,
+  cases a <;> simp only [arrset_simp, flushHdr, FullHdr.set_num_irred,
     FullHdr.set_num_redundant, FullHdr.set_arena_garbage, FullHdr.set_wusable] at h0 ⊢ <;>
     first | exact h0 | exact hfl | exact hwv | exact har | exact hws | exact hws1 | exact hws2 |
       exact hss | exact hscr

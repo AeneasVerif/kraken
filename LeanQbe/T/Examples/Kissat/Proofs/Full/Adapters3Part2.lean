@@ -48,6 +48,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Watch.Contracts
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.Contracts
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 import LeanQbe.T.Examples.Kissat.Proofs.Clause.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shard 3 `Spec.Le` Callee-Weakening Adapters — Part 2 (`Proofs.Full.Adapters3Part2`)
@@ -166,14 +167,14 @@ public theorem viv_unwatchLarge_le :
   refine Proofs.Watch.unwatchLargeC_le (hp, lit, cref, ()) m Q X
     ⟨(), h, vs, R, ⟨⟨hmx, hwc, hcv, hwl⟩, by arr_lens_ok, hlay⟩,
       by simp only [Proofs.Watch.unwatchLargeC, Spec.Watch.watchBaseArrs, ArrSet.cons, ArrSet.nil,
-           arrAtom, sep_emp]
+           arrset_simp, sep_emp]
          exact sep_cast hm (by simp only [sep_assoc]; ac_rfl),
       fun _ hf => False.elim hf, ?_⟩
   rintro ⟨⟩ h' vs' m' ⟨_, ⟨wu', rfl⟩, hlen', hlay', hmw, hsubl, hnc⟩ hm'
   refine hQ wu' vs'.watch_vec vs'.watch_stk m'
     (hlen' .watch_vec (by decide)) (hlen' .watch_stk (by decide)) hlay' hmw hsubl hnc ?_
   simp only [Proofs.Watch.unwatchLargeC, Spec.Watch.watchBaseArrs, ArrSet.cons, ArrSet.nil,
-    arrAtom, sep_emp] at hm'
+    arrset_simp, sep_emp] at hm'
   exact sep_cast hm' (by simp only [sep_assoc]; ac_rfl)
 
 /-! ## 8. `Backbone` Adapters (`Proofs.Backbone.deps`) -/

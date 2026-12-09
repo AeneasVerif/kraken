@@ -21,6 +21,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_factor_try_literal`
@@ -340,8 +341,8 @@ private theorem tryLitAfterFilter_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     dsimp only [lm1]; rw [List.length_set]; exact hlm_p_len
   have hlen_f : ArrLensOk h_f factorTryLitArrs vs_f :=
     tryLit_arrLensOk_congr_hdr h_cfg_f
-      (tryLit_arrLensOk_set (by simp only [expectedArrLen]; exact hsb_len)
-        (tryLit_arrLensOk_set (by simp only [expectedArrLen]; exact hlm1_len)
+      (tryLit_arrLensOk_set (by simp only [arrset_simp]; exact hsb_len)
+        (tryLit_arrLensOk_set (by simp only [arrset_simp]; exact hlm1_len)
           hlen_p))
   have hw_f : FactorWitnessInv F0 F_cur h_f vs_f := by
     rw [h_is_f]
@@ -398,10 +399,10 @@ private theorem tryLitAfterFilter_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
         rename_i clr_lm hclr_lm hclr_len lm1_pk hlm1_pk _ hm_clr
         let vs_clr := vs_f.set .lit_mark clr_lm
         have hclr_len' : clr_lm.length = 2 * h_f.max_vars.toNat := by
-          simpa [ArrVals.set, hlm1_len, hlm_p_len,
+          simpa [arrset_simp, hlm1_len, hlm_p_len,
             show h_f.max_vars = h_s.max_vars from by rw [h_is_f]; rfl] using hclr_len
         have hlen_clr : ArrLensOk h_f factorTryLitArrs vs_clr :=
-          tryLit_arrLensOk_set (by simp only [expectedArrLen]; exact hclr_len') hlen_f
+          tryLit_arrLensOk_set (by simp only [arrset_simp]; exact hclr_len') hlen_f
         have hw_clr : FactorWitnessInv F0 F_cur h_f vs_clr :=
           tryLit_witnessInv_congr_ws hw_f hlv_f rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
         have hmrk_clr : MrkZero h_f vs_clr := tryLit_mrkZero_of_eq_arr rfl rfl hmrk_f
@@ -412,11 +413,11 @@ private theorem tryLitAfterFilter_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
         have hcl_clr : TryLitClearInv h_f vs_clr 0 step.toNat := by
           have hlm_p_f : vs_p.lit_mark.length = 2 * h_f.max_vars.toNat := by
             rw [show h_f.max_vars = h_s.max_vars from by rw [h_is_f]; rfl]; exact hlm_p_len
-          have hraw := tryLitClearInv_set_zero hb_f (by simpa [vs_f0, ArrVals.set] using hlm_p_f)
+          have hraw := tryLitClearInv_set_zero hb_f (by simpa [vs_f0, arrset_simp] using hlm_p_f)
             (by rw [hcv_nat]; exact hbest_lt) hcnt_f0
           have hclr_eq : clr_lm = vs_p.lit_mark.set best_lit.toNat 0#8 := by
-            simpa [ArrVals.set, List.set_set] using hclr_lm
-          simpa [vs_clr, vs_f, vs_f0, ArrVals.set, hclr_eq] using hraw
+            simpa [arrset_simp, List.set_set] using hclr_lm
+          simpa [vs_clr, vs_f, vs_f0, arrset_simp, hclr_eq] using hraw
         refine hJs bump_bv step new_qn best_k best_red h_f vs_clr _
           ⟨h_is_ant_f, hb_f, hlen_clr, hw_clr, hnod_f, hmrk_clr, hdm_f, hlv_f, har_f, hgu_f,
             hlmp_f, hscp_f, hscc_f, hstep1, by omega, hblo, by omega, hbk, hcl_clr, hmat_clr,
@@ -502,7 +503,7 @@ private theorem tryLitAfterFilter_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                 hl2.trans (hl1.trans hsb_f_len)
               have hpk1_len : pk_sb1.length = h_f.scratch_cap.toNat := hl1.trans hsb_f_len
               have hlen_next : ArrLensOk h_f factorTryLitArrs vs_next :=
-                tryLit_arrLensOk_set (by simp only [expectedArrLen]; exact hpk4_len) hlen_f
+                tryLit_arrLensOk_set (by simp only [arrset_simp]; exact hpk4_len) hlen_f
               have hw_next : FactorWitnessInv F0 F_cur h_f vs_next :=
                 tryLit_witnessInv_congr_ws hw_f hlv_f rfl rfl rfl rfl rfl rfl rfl rfl rfl
                   rfl rfl rfl rfl
@@ -584,8 +585,8 @@ private theorem tryLitAfterFilter_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                 hp0 hcnt_p
               have hcnt_next : TryLitCountedInv h_f vs_next (step.toNat + 1) :=
                 tryLitCountedInv_congr_scan (vs' := vs_next) hcv_f (by rw [h_is_f]; rfl)
-                  (fun _ _ => by simp [vs_next, vs_f, ArrVals.set])
-                  (by simp [vs_next, vs_f, ArrVals.set, lm1]) hcnt_raw
+                  (fun _ _ => by simp [vs_next, vs_f, arrset_simp])
+                  (by simp [vs_next, vs_f, arrset_simp, lm1]) hcnt_raw
               have hcl_next : TryLitClearInv h_f vs_next 0 (step.toNat + 1) :=
                 tryLitClearInv_of_counted hb_f hcnt_next
               have hcur_next : new_qn =
@@ -770,7 +771,7 @@ private theorem tryLitPickPost_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                       have hlm1_len' : lm1.length = 2 * h_s.max_vars.toNat :=
                         hlm1_len.trans hlm_len
                       have hlen_m : ArrLensOk h_s factorTryLitArrs vs_m :=
-                        tryLit_arrLensOk_set (by simp only [expectedArrLen]; exact hlm1_len') hlen_p
+                        tryLit_arrLensOk_set (by simp only [arrset_simp]; exact hlm1_len') hlen_p
                       have hm_m_tl :
                           (Eq (h_s.At hp) ⋆ ArrSet h_s factorTryLitArrs vs_m ⋆ R) m_m := by
                         rw [tryLit_split_clear_eq]
@@ -787,11 +788,11 @@ private theorem tryLitPickPost_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                         hcnt_p
                       have hpre_flt1 : ∀ l < 2 * h_s.max_vars.toNat,
                           (vs_m.lit_mark[l]?.getD 0#8 &&& 2#8) = 0#8 := by
-                        simpa [vs_m, ArrVals.set, hlm1] using hpre_flt.1
+                        simpa [vs_m, arrset_simp, hlm1] using hpre_flt.1
                       have hpre_flt2 : ∀ r < step.toNat,
                           (vs_m.lit_mark[(vs_m.scratch_buf[r]?.getD 0#32).toNat]?.getD 0#8 &&&
                             1#8) ≠ 0#8 := by
-                        simpa [vs_m, ArrVals.set, hlm1] using hpre_flt.2
+                        simpa [vs_m, arrset_simp, hlm1] using hpre_flt.2
                       refine wp_call_of_spec _ _
                         (hFilter (hp, row_off, bump_bv, par_off, cur_qn, best_lit, ()) _ _ _
                           ⟨F_cur, h_s, vs_m, step.toNat, bump_bv.toNat,
@@ -846,7 +847,7 @@ private theorem tryLitPickPost_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                           have h_it := hnm nm hnm'
                           dsimp only
                           rw [h_qn_nat, h_ro_nat]
-                          simpa only [vs_m, ArrVals.set, par_off, hpar_eq] using h_it)
+                          simpa only [vs_m, arrset_simp, par_off, hpar_eq] using h_it)
                         hm_f_tl hJs hJs1
         · intro Js2 hJs2
           dsimp only
@@ -952,13 +953,13 @@ private theorem tryLitStepBody_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
   have hb_s : FactorHdrBounds h_s := { hb_e with }
   have hlen_s_tl : ArrLensOk h_s factorTryLitArrs vs_s :=
     tryLit_arrLensOk_congr_hdr h_cfg_s (tryLit_arrLensOk_set
-      (by simp only [expectedArrLen]; exact hlen_s .work_stk2 (by decide))
+      (by simp only [arrset_simp]; exact hlen_s .work_stk2 (by decide))
       (tryLit_arrLensOk_set
-        (by simp only [expectedArrLen]; exact hlen_s .work_stk1 (by decide))
+        (by simp only [arrset_simp]; exact hlen_s .work_stk1 (by decide))
         (tryLit_arrLensOk_set
-          (by simp only [expectedArrLen]; exact hlen_s .wsort (by decide))
+          (by simp only [arrset_simp]; exact hlen_s .wsort (by decide))
           (tryLit_arrLensOk_set
-            (by simp only [expectedArrLen]; exact hlen_s .arena (by decide)) hlen_e))))
+            (by simp only [arrset_simp]; exact hlen_s .arena (by decide)) hlen_e))))
   have har_s_len : ar_s.length = h_e.arena_cap.toNat :=
     hlen_s .arena (by decide)
   have ⟨har_refs_es, hw_ar, hnod_ar, hmat_ar⟩ :=
@@ -1020,7 +1021,7 @@ private theorem tryLitStepBody_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       hm_s_p, ?_⟩)
   intro best_lit ws_p m_p vs_p hws_p hbest hm_p
   have hlen_p : ArrLensOk h_s factorTryLitArrs vs_p :=
-    tryLit_arrLensOk_set (by simp only [expectedArrLen]; exact hws_p) hlen_s_tl
+    tryLit_arrLensOk_set (by simp only [arrset_simp]; exact hws_p) hlen_s_tl
   have hw_p : FactorWitnessInv F0 F_cur h_s vs_p :=
     tryLit_witnessInv_congr_ws hw_s hlv_e rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
   have hmrk_p : MrkZero h_s vs_p := tryLit_mrkZero_of_eq_arr rfl rfl hmrk_s
@@ -1262,7 +1263,7 @@ private theorem tryLitPostRow0_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
   have hr0_lm_len : vs_r0.lit_mark.length = 2 * h.max_vars.toNat := hlm_len
   have hr0_ar : vs_r0.arena = vs.arena := rfl
   have hlen_r0 : ArrLensOk h factorTryLitArrs vs_r0 :=
-    tryLit_arrLensOk_set (by simp only [expectedArrLen]; exact hsb_r0_len.trans hsb_len) hlen
+    tryLit_arrLensOk_set (by simp only [arrset_simp]; exact hsb_r0_len.trans hsb_len) hlen
   have hw_r0 : FactorWitnessInv F0 F_cur h vs_r0 :=
     tryLit_witnessInv_congr_ws hw hlv rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
   have hmrk_r0 : MrkZero h vs_r0 := tryLit_mrkZero_of_eq_arr rfl rfl hmrk
@@ -1340,8 +1341,8 @@ private theorem tryLitPostRow0_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                 have hpk4_len : pk_sb4.length = h_0.scratch_cap.toNat := hl4.trans hpk3_len
                 have hlm0_len : pk_lm.length = 2 * h_0.max_vars.toNat := hlm5.trans hlm_len
                 have hlen_0' : ArrLensOk h_0 factorTryLitArrs vs_0 :=
-                  tryLit_arrLensOk_set (by simp only [expectedArrLen]; exact hlm0_len)
-                    (tryLit_arrLensOk_set (by simp only [expectedArrLen]; exact hpk4_len) hlen_0)
+                  tryLit_arrLensOk_set (by simp only [arrset_simp]; exact hlm0_len)
+                    (tryLit_arrLensOk_set (by simp only [arrset_simp]; exact hpk4_len) hlen_0)
                 have h0_ar : vs_0.arena = vs_r0.arena := rfl
                 have h0_sb : vs_0.scratch_buf = pk_sb4 := rfl
                 have h0_lm : vs_0.lit_mark = pk_lm := rfl

@@ -14,6 +14,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_has_binary
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared Binary-Extraction Helpers (`Proofs.Congruence.BinHelpers`)
@@ -187,7 +188,7 @@ public theorem eb_carve_arena (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congExtractBinsArrs.filter (· ∉ [.arena])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congExtractBinsArrs) (vs := vs) [.arena]
     (by decide) congExtractBinsArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 public theorem eb_carve_watchBase (h : FullHdr) (vs : ArrVals) :
     ArrSet h congExtractBinsArrs vs =
@@ -211,7 +212,7 @@ public theorem eb_carve_scr_arena_vals (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congExtractBinsArrs.filter (· ∉ [.scratch_buf, .arena, .values])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congExtractBinsArrs) (vs := vs)
     [.scratch_buf, .arena, .values] (by decide) congExtractBinsArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 public theorem eb_merge_scr (h : FullHdr) (vs : ArrVals) (scr' : List (BitVec 32)) :
     (array (t := i32) h.scratch_buf scr' ⋆
@@ -229,7 +230,7 @@ public theorem eb_merge_scr (h : FullHdr) (vs : ArrVals) (scr' : List (BitVec 32
     array (t := i8) h.values (vs.set .scratch_buf scr').values ⋆
     ArrSet h (congExtractBinsArrs.filter (· ∉ [.scratch_buf, .arena, .values])) vs) = _
   rw [hrem]
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm
 
 public theorem eb_core_with_ws1 {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} {ws1' : List (BitVec 32)}

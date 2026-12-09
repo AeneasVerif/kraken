@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_bve_weaken_clauses`
@@ -54,7 +55,7 @@ private theorem wcls_arrSet_eq (h : FullHdr) (vs : ArrVals) :
        array64 h.sim_sig vs.sim_sig ⋆
        array (t := i32) h.extend_stk vs.extend_stk ⋆
        array (t := i32) h.scratch_buf vs.scratch_buf) := by
-  simp only [bveWeakenArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [bveWeakenArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 private theorem wcls_sep_weakenBin
     {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 P15 : Mem 64 → Prop} {m : Mem 64} :
@@ -180,7 +181,7 @@ private theorem wcls_arrLens_ext {h : FullHdr} {vs : ArrVals} {el' : BitVec 64}
     (hext : ext'.length = vs.extend_stk.length) :
     ArrLensOk (h.set_extend_len el') bveWeakenArrs { vs with extend_stk := ext' } := by
   intro a ha; have h0 := hl a ha
-  cases a <;> simp only [ArrVals.get, expectedArrLen] at h0 ⊢ <;>
+  cases a <;> simp only [arrset_simp] at h0 ⊢ <;>
     first | exact h0 | exact hext.trans h0
 
 private theorem wcls_arrLens_delBin {h : FullHdr} {vs : ArrVals}
@@ -191,7 +192,7 @@ private theorem wcls_arrLens_delBin {h : FullHdr} {vs : ArrVals}
     ArrLensOk ((h.set_wusable wu').set_num_binary nb') bveWeakenArrs
       { vs with flags := fl', watch_vec := wvec', watch_stk := wstk' } := by
   intro a ha; have h0 := hl a ha
-  cases a <;> simp only [ArrVals.get, expectedArrLen] at h0 ⊢ <;>
+  cases a <;> simp only [arrset_simp] at h0 ⊢ <;>
     first | exact h0 | exact hfl | exact hwv | exact hws
 
 private theorem wcls_arrLens_dec {h : FullHdr} {vs : ArrVals} {hdr : BitVec 32}
@@ -207,7 +208,7 @@ private theorem wcls_arrLens_garb {h : FullHdr} {vs : ArrVals} {ag' : BitVec 64}
     (har : ar'.length = vs.arena.length) :
     ArrLensOk (h.set_arena_garbage ag') bveWeakenArrs { vs with arena := ar' } := by
   intro a ha; have h0 := hl a ha
-  cases a <;> simp only [ArrVals.get, expectedArrLen] at h0 ⊢ <;>
+  cases a <;> simp only [arrset_simp] at h0 ⊢ <;>
     first | exact h0 | exact har.trans h0
 
 private theorem wcls_arrLens_ws2 {h : FullHdr} {vs : ArrVals}
@@ -215,7 +216,7 @@ private theorem wcls_arrLens_ws2 {h : FullHdr} {vs : ArrVals}
     (hws2 : ws2'.length = vs.work_stk2.length) :
     ArrLensOk h bveWeakenArrs { vs with work_stk2 := ws2' } := by
   intro a ha; have h0 := hl a ha
-  cases a <;> simp only [ArrVals.get, expectedArrLen] at h0 ⊢ <;>
+  cases a <;> simp only [arrset_simp] at h0 ⊢ <;>
     first | exact h0 | exact hws2.trans h0
 
 private theorem wcls_arrLens_push {h : FullHdr} {vs : ArrVals}
@@ -228,7 +229,7 @@ private theorem wcls_arrLens_push {h : FullHdr} {vs : ArrVals}
     ArrLensOk h bveWeakenArrs
       { vs with flags := fl', work_stk1 := ws1', sim_sig := ss', scratch_buf := scr' } := by
   intro a ha; have h0 := hl a ha
-  cases a <;> simp only [ArrVals.get, expectedArrLen] at h0 ⊢ <;>
+  cases a <;> simp only [arrset_simp] at h0 ⊢ <;>
     first | exact h0 | exact hfl.trans h0 | exact hws1 | exact hss | exact hscr.trans h0
 
 private theorem wcls_frame_ext {h0 hL : FullHdr} {el' : BitVec 64}

@@ -404,7 +404,7 @@ public theorem wl_ext_pushs_wp (Γ : Env)
     · ftactic =>
         rw [← hsc_eq] at hm_scr
         have hm_pack := ev_pack_single_heap (a := .scratch_buf) (by decide)
-          (by simpa only [arrAtom] using hm_scr)
+          (by simpa only [arrset_simp] using hm_scr)
         exact ⟨vss, hoes_lo, by omega, hoes_m3, hpre0_s, hoth_s,
           hc10_s, hc11_s, hok_s, hm_pack⟩
 
@@ -501,7 +501,7 @@ public theorem wl_ext_pushBlock_wp (Γ : Env)
           rw [har_eq]; rw [← hmw_eq]; exact har_le
         rw [← hsc_j] at hm_scr
         have hmj_pack := ev_pack_single_heap (a := .scratch_buf) (by decide)
-          (by simpa only [arrAtom] using hm_scr)
+          (by simpa only [arrset_simp] using hm_scr)
         clear hm_scr
         refine wp_join_group
           (fun (cur_a, ()) ma_p => ma_p = mj ∧ cur_a.toNat = congGateArity mw_j ∧
@@ -887,7 +887,7 @@ private theorem wl_ext_rehash_loop_wp (Γ : Env)
                               · ftactic =>
                                   rw [← hsc_g] at hm_scr
                                   have hmg_pack := ev_pack_single_heap (a := .scratch_buf)
-                                    (by decide) (by simpa only [arrAtom] using hm_scr)
+                                    (by decide) (by simpa only [arrset_simp] using hm_scr)
                                   clear hm_scr
                                   have htk1 : (tk + 1#64).toNat = tk.toNat + 1 := by
                                     have := Nat.lt_of_lt_of_le htk_lt htlim_le; bv_omega
@@ -949,7 +949,7 @@ private theorem wl_ext_rehash_loop_wp (Γ : Env)
                               · ftactic =>
                                   rw [← hsc_g] at hm_scr
                                   have hmg_pack := ev_pack_single_heap (a := .scratch_buf)
-                                    (by decide) (by simpa only [arrAtom] using hm_scr)
+                                    (by decide) (by simpa only [arrset_simp] using hm_scr)
                                   exact ⟨hg, vsg, htk_le, hnxt_in, hc10_g, hc11_g, hin_g,
                                     by rw [hm_mw], hok_g, hmg_pack⟩))
                       (fun _ _ => by

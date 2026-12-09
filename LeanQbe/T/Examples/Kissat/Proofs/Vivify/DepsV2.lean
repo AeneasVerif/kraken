@@ -30,6 +30,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_tier
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Framed V2 Callee Contracts & `ArrSet` Carving Helpers for `Proofs.Vivify` (`Proofs.Vivify.DepsV2`)
@@ -316,7 +317,7 @@ private theorem assignMem_eq_arrSet (hp : BitVec 64) (h : FullHdr) (vs : ArrVals
     (R : Mem 64 → Prop) :
     (AssignMem hp h vs.values vs.phases vs.flags vs.level vs.reason vs.trail vs.trail_pos ⋆ R) =
     (Eq (h.At hp) ⋆ ArrSet h vivAssignArrs vs ⋆ R) := by
-  simp only [AssignMem, ArrSet, vivAssignArrs, List.map, ArrSet.sepL, arrAtom, sep_emp]
+  simp only [AssignMem, ArrSet, vivAssignArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp]
   ac_rfl
 
 public theorem assignArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldTag}
@@ -396,7 +397,7 @@ public theorem vivMarkAddedLitArrSetSpec_of_spec {Γ : Env} {as : List ArrayFiel
   have hm1 := viv_carve hsub hnd vivMarkAddedLitArrs_nodup hm
   have heq : ArrSet hdr vivMarkAddedLitArrs vs =
       (array (t := i32) hdr.flags vs.flags ⋆ array (t := i32) hdr.glue_used vs.glue_used) := by
-    simp only [ArrSet, vivMarkAddedLitArrs, List.map, ArrSet.sepL, arrAtom, sep_emp]
+    simp only [ArrSet, vivMarkAddedLitArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp]
   rw [heq] at hm1
   refine h (hp, lit, ()) m Q X
     ⟨hdr, vs.flags, vs.glue_used,
@@ -420,7 +421,7 @@ public theorem vivMarkAddedLitArrSetSpec_of_spec {Γ : Env} {as : List ArrayFiel
       (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha) ?_
     have heq' : ArrSet hdr vivMarkAddedLitArrs { vs with flags := fl', glue_used := gu' } =
         (array (t := i32) hdr.flags fl' ⋆ array (t := i32) hdr.glue_used gu') := by
-      simp only [ArrSet, vivMarkAddedLitArrs, List.map, ArrSet.sepL, arrAtom, sep_emp]
+      simp only [ArrSet, vivMarkAddedLitArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp]
     rw [heq']
     simpa only [sep_assoc] using hm'
 
@@ -473,7 +474,7 @@ public theorem vivWatchLargeArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldT
       (array (t := i32) hdr.arena vs.arena ⋆ array (t := i8) hdr.values vs.values ⋆
         array (t := i32) hdr.level vs.level ⋆ array (t := i32) hdr.watch_vec vs.watch_vec ⋆
         array (t := i32) hdr.watch_stk vs.watch_stk ⋆ array (t := i32) hdr.wsort vs.wsort) := by
-    simp only [ArrSet, vivWatchLargeArrs, List.map, ArrSet.sepL, arrAtom, sep_emp, sep_assoc]
+    simp only [ArrSet, vivWatchLargeArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc]
   rw [heq] at hm1
   refine h (hp, ()) m Q X
     ⟨hdr, F_cur, vs.arena, vs.values, vs.level, vs.watch_vec, vs.watch_stk, vs.wsort,
@@ -490,7 +491,7 @@ public theorem vivWatchLargeArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldT
       (array (t := i32) hdr.arena ar' ⋆ array (t := i8) hdr.values vs.values ⋆
         array (t := i32) hdr.level vs.level ⋆ array (t := i32) hdr.watch_vec wvec' ⋆
         array (t := i32) hdr.watch_stk wstk' ⋆ array (t := i32) hdr.wsort wsort') := by
-    simp only [ArrSet, vivWatchLargeArrs, List.map, ArrSet.sepL, arrAtom, sep_emp, sep_assoc]
+    simp only [ArrSet, vivWatchLargeArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc]
     rfl
   rw [heq']
   simpa only [sep_assoc] using hm'

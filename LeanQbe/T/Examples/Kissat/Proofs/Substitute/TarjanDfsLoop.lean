@@ -16,6 +16,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Inner Tarjan DFS Loop WP Proof (`Proofs.Substitute.TarjanDfsLoop`)
@@ -70,7 +71,7 @@ public theorem tarjanScc_mem_open {F : SubstExtraFrame} (hF : TarjanExtraFrameOk
   have h8 : h.work_stk2 = h0.work_stk2 := congrArg FullHdrCfg.work_stk2 hfr.cfg
   have h9 : h.tarjan_mark = h0.tarjan_mark := congrArg FullHdrCfg.tarjan_mark hfr.cfg
   have h10 : h.tarjan_reach = h0.tarjan_reach := congrArg FullHdrCfg.tarjan_reach hfr.cfg
-  simp only [SubstMem, tarjanSccArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc,
+  simp only [SubstMem, tarjanSccArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc,
     h1, h2, h3, h4, h5, h6, h7, h8, h9, h10] at hm
   unfold TarjanSccOpen; framecalc using hm
 
@@ -91,7 +92,7 @@ public theorem tarjanScc_mem_close {F : SubstExtraFrame} (hF : TarjanExtraFrameO
   have h8 : h.work_stk2 = h0.work_stk2 := congrArg FullHdrCfg.work_stk2 hfr.cfg
   have h9 : h.tarjan_mark = h0.tarjan_mark := congrArg FullHdrCfg.tarjan_mark hfr.cfg
   have h10 : h.tarjan_reach = h0.tarjan_reach := congrArg FullHdrCfg.tarjan_reach hfr.cfg
-  simp only [SubstMem, tarjanSccArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc,
+  simp only [SubstMem, tarjanSccArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc,
     h1, h2, h3, h4, h5, h6, h7, h8, h9, h10]
   unfold TarjanSccOpen at hm; framecalc using hm
 

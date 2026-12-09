@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Clause Collection Helpers (`Proofs.Walk.CollectHelpers`)
@@ -601,13 +602,13 @@ public theorem collect_arena_loop_wp (Γ : Env)
         fsteps_nogrp
         · ftactic =>
             refine hQ agR niR arR scrR 0#64 mR harR hscrR hpresR ?_
-            simp only [walkCollectArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, ArrVals.set]
+            simp only [walkCollectArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
             have hp := hptr_eq agR niR
             rw [hp.1, hp.2.1, hp.2.2.1, hp.2.2.2.1, hp.2.2.2.2]
             framecalc using hmR
         · ftactic =>
             refine hQ agR niR arR scrR _ mR harR hscrR hpresR ?_
-            simp only [walkCollectArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, ArrVals.set]
+            simp only [walkCollectArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
             have hp := hptr_eq agR niR
             rw [hp.1, hp.2.1, hp.2.2.1, hp.2.2.2.1, hp.2.2.2.2]
             framecalc using hmR)

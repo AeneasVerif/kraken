@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_sweep` (`Proofs.Sweep.kissat_sweep`)
@@ -40,7 +41,7 @@ private theorem sweep_carve_tmk (h : FullHdr) (vs : ArrVals) :
     ArrSet h sweepVarsArrs vs =
       (array (t := i32) h.tarjan_mark vs.tarjan_mark ⋆
        ArrSet h (sweepVarsArrs.erase .tarjan_mark) vs) := by
-  simpa only [arrAtom] using ArrSet.extract (h := h) (as := sweepVarsArrs) (vs := vs)
+  simpa only [arrset_simp] using ArrSet.extract (h := h) (as := sweepVarsArrs) (vs := vs)
     (a := .tarjan_mark) (by decide)
 
 /-- FrameCalc `Func.wp` soundness proof for `kissat_sweep`. -/

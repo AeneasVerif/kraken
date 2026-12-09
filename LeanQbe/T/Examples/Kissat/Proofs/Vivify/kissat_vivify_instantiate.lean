@@ -23,6 +23,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_vivify_instantiate` (`Proofs.Vivify.kissat_vivify_instantiate`)
@@ -314,7 +315,7 @@ private theorem inst_bin_decr_garb_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPos
       viv_denseHdrBounds_of_same hb3c rfl rfl rfl rfl rfl rfl rfl rfl
     have hlen_g : ArrLensOk h_g vivFullArrs vs_f := by
       intro a ha; have h0 := r3c.lens a ha
-      cases a <;> simp only [ArrVals.get, vs_f, vs_g, ar_g] at h0 ⊢
+      cases a <;> simp only [arrset_simp, vs_f, vs_g, ar_g] at h0 ⊢
       all_goals first | exact (List.length_set ..).trans h0 | exact hfl'.trans h0 | exact h0
     have hcw_g : CoreWitnessInv F0 F_cur h_g { vs_f with arena := vs3.arena } :=
       viv_core_congr r3c.core rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
@@ -330,7 +331,7 @@ private theorem inst_bin_decr_garb_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPos
       hcl4_0 (hoom4.trans (by cases h3c; exact hoom3)) hcv4 hal4 hwl4 (hdm4.trans hdm3)
       hprob4 hfl4 htl4 hmcl4 hext4 (by unfold arenaHdr at *; rw [← hhdr0]; exact har4)
       (fun a ha => (hun4 a ha).trans (by
-        cases a <;> simp only [ArrVals.get, vs_f, vs_g]
+        cases a <;> simp only [arrset_simp, vs_f, vs_g]
         all_goals first | exact har4.symm | rfl))
     obtain ⟨r4, _, _, hcw4, _, _, _, hoom4', _⟩ := hcw4_ok
     refine wp_join0 (fun mj => ∃ h5 vs5, VivRel F0 F_cur hp h0 vs0 e0 h5 vs5 e3 ∧
@@ -409,7 +410,7 @@ private theorem inst_bin_decr_garb_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPos
                 ftactic =>
                   have hsub_af : ([.arena, .flags] : List ArrayFieldTag) ⊆ vivFullArrs := by decide
                   have hhm_c := viv_carve_x hsub_af vivFullArrs_nodup (by decide) hmg
-                  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hhm_c
+                  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hhm_c
                   have har_eq_pt : (hag.set_num_irred ni').arena = h3c.arena := by cases h3c; rfl
                   have hfl_eq_pt : (hag.set_num_irred ni').flags = h3c.flags := by cases h3c; rfl
                   rw [har_eq_pt, hfl_eq_pt] at hhm_c
@@ -442,7 +443,7 @@ private theorem inst_bin_decr_garb_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPos
                         { vs_g with flags := fl' } ⋆ R) m' := by
                     rw [ArrSet.carve [ArrayFieldTag.arena, .flags] hsub_af vivFullArrs_nodup
                       (by decide)]
-                    simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+                    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
                     rw [har_eq_pt, hfl_eq_pt, ← hvs_rem]; framecalc using hmo
                   have hc : (hag.set_num_irred ni').set_num_redundant hag.num_redundant =
                       hag.set_num_irred ni' := by cases h3c; rfl
@@ -835,7 +836,7 @@ private theorem inst_shrink_post_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 
   have hb_uw := r_uw.bounds
   have hlen_in : ArrLensOk h_uw vivFullArrs vs_in := by
     intro a ha; have h0 := r_uw.lens a ha
-    cases a <;> simp only [ArrVals.get, vs_in] at h0 ⊢
+    cases a <;> simp only [arrset_simp, vs_in] at h0 ⊢
     all_goals first | exact h0 | exact har_len.trans h0 | exact hfl'.trans h0 | exact hgu'
   have hcw_in : CoreWitnessInv F0 F_cur h_uw { vs_in with arena := vs_uw.arena } :=
     viv_core_congr r_uw.core rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
@@ -1499,7 +1500,7 @@ private theorem inst_branch_shrink_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F
   let vs_uw' := { vs3 with watch_vec := wv4, watch_stk := ws4, flags := fl0' }
   have r_uw : VivRel F0 F_cur hp h0 vs0 e0 h_uw vs_uw' e3 := inst_uw_rel r3c hdw4_ok.1 hb_uw
       (viv_arrLensOk_subset (by decide) (viv_arrLensOk_with_tag hlen_uw fun a _ => by
-        cases a <;> simp only [ArrVals.get] <;> first | rfl | exact hfl0'))
+        cases a <;> simp only [arrset_simp] <;> first | rfl | exact hfl0'))
       hmw_uw hfl0'
   have hm3_uw := inst_view3 hm_uw_full
   clear hm_uw_full
@@ -1585,7 +1586,7 @@ private theorem inst_branch_shrink_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F
               refine inst_mark_added_loop_wp hMarkAdded (h := h_uw) (vs := vs_fin)
                 (cref := cref) (new_sz := new_sz) hb_uw (by
                   intro a ha; have h0 := r_uw.lens a ha
-                  cases a <;> simp only [vs_fin, ArrVals.get] at h0 ⊢
+                  cases a <;> simp only [vs_fin, arrset_simp] at h0 ⊢
                   all_goals first | exact h0 | exact har_fin_len.trans h0)
                 (by dsimp only [vs_fin]; rw [List.length_set, hars_len]
                     have := hbd_c.2.1; rw [← hold_sz_nat] at this; omega)

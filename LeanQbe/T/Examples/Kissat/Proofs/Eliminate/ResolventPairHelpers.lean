@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Pure Helpers for `kissat_generate_resolvent_pair_lit`
@@ -100,7 +101,7 @@ public theorem arrSet_unp (h : FullHdr) (vs : ArrVals) : ArrSet h bveResolvePair
      array (t := i32) h.scratch_buf vs.scratch_buf ⋆ array (t := i32) h.tmp_lits vs.tmp_lits ⋆
      array (t := i32) h.work_stk2 vs.work_stk2) := by
   simp only [bveResolvePairArrs, bveGateM8Arrs, bveElimClauseArrs, List.cons_append,
-    List.nil_append, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+    List.nil_append, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 public noncomputable abbrev ResHeap (hp : B64) (h : FullHdr) (vs : ArrVals) (R : M64)
     (ag ni nr tl : B64) (lm : L8) (fl ar ws1 : L32) (ss : L64) (scr tmp : L32) (m : Mem 64) :
     Prop := (Eq ((resHdr h ag ni nr tl).At hp) ⋆ array (t := i8) h.lit_mark lm ⋆
@@ -218,7 +219,7 @@ public theorem arrLens_upd {h : FullHdr} {vs : ArrVals} {ag ni nr tl : B64} {lm 
     (htmp : tmp.length = h.max_vars.toNat) : ArrLensOk (resHdr h ag ni nr tl) bveResolvePairArrs
       { vs with lit_mark := lm, flags := fl, arena := ar, work_stk1 := ws1, sim_sig := ss,
                 scratch_buf := scr, tmp_lits := tmp } := fun a ha => by
-  have h0 := hl a ha; cases a <;> simp only [ArrVals.get, expectedArrLen, resHdr,
+  have h0 := hl a ha; cases a <;> simp only [arrset_simp, resHdr,
     FullHdr.set_arena_garbage, FullHdr.set_num_irred, FullHdr.set_num_redundant,
     FullHdr.set_tmp_len] at h0 ⊢
   all_goals first

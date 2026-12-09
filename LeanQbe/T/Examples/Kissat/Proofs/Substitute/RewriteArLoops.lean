@@ -98,7 +98,8 @@ private theorem ra_scanMem0_to_ws {F : SubstExtraFrame} {hp : BitVec 64}
   rw [ArrSet.carve (as := substClausesArrs) raScanArrs (by decide) substClausesArrs_nodup
     (by decide)]
   unfold RaScanMem0 at hm; rw [ArrSet.congr_hdr hfr0.cfg.symm] at hm
-  simpa only [raScanArrs, raScanRest, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm
+  simpa only [raScanArrs, raScanRest, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp,
+    sep_assoc] using hm
 
 local macro "ra_focus " t:term " at " h:ident : tactic =>
   `(tactic| (unfold RaWsMem at $h:ident; dsimp only [FullHdr.At] at $h:ident;

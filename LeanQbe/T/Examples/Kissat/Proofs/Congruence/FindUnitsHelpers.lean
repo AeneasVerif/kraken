@@ -507,7 +507,7 @@ public theorem fue_carve_watch (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congFindUnitsArrs.filter (· ∉ fueWatchTags)) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congFindUnitsArrs) (vs := vs) fueWatchTags
     (by decide) congFindUnitsArrs_nodup (by decide)
-  simpa only [fueWatchTags, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [fueWatchTags, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 public theorem fue_merge_watch (h : FullHdr) (vs : ArrVals)
     (lm' : List (BitVec 8)) (tmp' : List (BitVec 32)) :
@@ -529,13 +529,9 @@ public theorem fue_merge_watch (h : FullHdr) (vs : ArrVals)
       rw [ArrVals.get_set_ne _ hnt tmp', ArrVals.get_set_ne _ hnl lm']
   have hm := ArrSet.merge (h := h) (as := congFindUnitsArrs) (vs := vs') fueWatchTags
     (by decide) congFindUnitsArrs_nodup (by decide)
-  change (array (t := i32) h.watch_vec vs'.watch_vec ⋆
-    array (t := i32) h.watch_stk vs'.watch_stk ⋆
-    array (t := i8) h.lit_mark vs'.lit_mark ⋆
-    array (t := i32) h.tmp_lits vs'.tmp_lits ⋆
-    ArrSet h (congFindUnitsArrs.filter (· ∉ fueWatchTags)) vs) = _
   rw [hrem]
-  simpa only [fueWatchTags, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm
+  simpa only [fueWatchTags, ArrSet.cons, ArrSet.nil, vs', arrset_simp, sep_emp, sep_assoc]
+    using hm
 
 public abbrev fue_watch_mem (h0 : FullHdr) (vs : ArrVals)
     (lm' : List (BitVec 8)) (tmp' : List (BitVec 32)) : Mem 64 → Prop :=
@@ -617,7 +613,7 @@ public theorem fue_carve_fv (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congFindUnitsArrs.filter (· ∉ fueFvTags)) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congFindUnitsArrs) (vs := vs) fueFvTags
     (by decide) congFindUnitsArrs_nodup (by decide)
-  simpa only [fueFvTags, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [fueFvTags, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 public theorem fue_carve_assignUnit (h : FullHdr) (vs : ArrVals) :
     ArrSet h congFindUnitsArrs vs =

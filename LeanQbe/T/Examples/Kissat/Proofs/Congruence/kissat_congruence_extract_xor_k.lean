@@ -80,7 +80,7 @@ private theorem exk_carve_ws2 (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congExtractXorKArrs.filter (· ∉ [.work_stk2])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congExtractXorKArrs) (vs := vs) [.work_stk2]
     (by decide) congExtractXorKArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 private theorem exk_carve_p3 (h : FullHdr) (vs : ArrVals) :
     ArrSet h congExtractXorKArrs vs =
@@ -91,7 +91,7 @@ private theorem exk_carve_p3 (h : FullHdr) (vs : ArrVals) :
           (· ∉ [.work_stk2, .work_stk1, .tarjan_reach])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congExtractXorKArrs) (vs := vs)
     [.work_stk2, .work_stk1, .tarjan_reach] (by decide) congExtractXorKArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 private theorem exk_carve_hck (h : FullHdr) (vs : ArrVals) :
     ArrSet h congExtractXorKArrs vs =
@@ -106,7 +106,7 @@ private theorem exk_carve_hck_tmp (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congHasClauseKArrs.filter (· ∉ [.tmp_lits])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congHasClauseKArrs) (vs := vs) [.tmp_lits]
     (by decide) congHasClauseKArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 private theorem exk_merge_hck_tmp (h : FullHdr) (vs : ArrVals) (xs : List (BitVec 32)) :
     (array (t := i32) h.tmp_lits xs ⋆
@@ -120,7 +120,7 @@ private theorem exk_merge_hck_tmp (h : FullHdr) (vs : ArrVals) (xs : List (BitVe
   change (array (t := i32) h.tmp_lits (vs.set .tmp_lits xs).tmp_lits ⋆
     ArrSet h (congHasClauseKArrs.filter (· ∉ [.tmp_lits])) vs) = _
   rw [hrem]
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm
 
 private theorem exk_carve_tmp (h : FullHdr) (vs : ArrVals) :
     ArrSet h congExtractXorKArrs vs =
@@ -128,7 +128,7 @@ private theorem exk_carve_tmp (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congExtractXorKArrs.filter (· ∉ [.tmp_lits])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congExtractXorKArrs) (vs := vs) [.tmp_lits]
     (by decide) congExtractXorKArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 private theorem exk_merge_tmp (h : FullHdr) (vs : ArrVals) (xs : List (BitVec 32)) :
     (array (t := i32) h.tmp_lits xs ⋆
@@ -142,7 +142,7 @@ private theorem exk_merge_tmp (h : FullHdr) (vs : ArrVals) (xs : List (BitVec 32
   change (array (t := i32) h.tmp_lits (vs.set .tmp_lits xs).tmp_lits ⋆
     ArrSet h (congExtractXorKArrs.filter (· ∉ [.tmp_lits])) vs) = _
   rw [hrem]
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm
 
 private theorem exk_carve_scr (h : FullHdr) (vs : ArrVals) :
     ArrSet h congExtractXorKArrs vs =
@@ -150,7 +150,7 @@ private theorem exk_carve_scr (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congExtractXorKArrs.filter (· ∉ [.scratch_buf])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congExtractXorKArrs) (vs := vs) [.scratch_buf]
     (by decide) congExtractXorKArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 private theorem exk_merge_scr (h : FullHdr) (vs : ArrVals) (xs : List (BitVec 32)) :
     (array (t := i32) h.scratch_buf xs ⋆
@@ -164,7 +164,7 @@ private theorem exk_merge_scr (h : FullHdr) (vs : ArrVals) (xs : List (BitVec 32
   change (array (t := i32) h.scratch_buf (vs.set .scratch_buf xs).scratch_buf ⋆
     ArrSet h (congExtractXorKArrs.filter (· ∉ [.scratch_buf])) vs) = _
   rw [hrem]
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm
 
 private theorem exk_arrs_congr_tmp_lm_scr {h : FullHdr} {vs vs' : ArrVals}
     {tmp' : List (BitVec 32)} {lm' : List (BitVec 8)} {scr' : List (BitVec 32)}
@@ -250,7 +250,7 @@ private theorem exk_merge_ws2_rest (h : FullHdr) (vs : ArrVals) :
       ArrSet h (congExtractXorKArrs.filter (· ∉ congHasClauseKArrs)) vs := by
   have hm := ArrSet.merge (h := h) (as := congExtractXorKArrs.filter (· ∉ congHasClauseKArrs))
     (vs := vs) [.work_stk2] (by decide) (congExtractXorKArrs_nodup.filter _) (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm
 
 private theorem exk_carve_hck_tmp_ws2 (h : FullHdr) (vs : ArrVals) :
     ArrSet h congExtractXorKArrs vs =
@@ -271,7 +271,7 @@ private theorem exk_carve_p5 (h : FullHdr) (vs : ArrVals) :
           (· ∉ [.tmp_lits, .scratch_buf, .work_stk2])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congExtractXorKArrs) (vs := vs)
     [.tmp_lits, .scratch_buf, .work_stk2] (by decide) congExtractXorKArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 private theorem exk_merge_p5 (h : FullHdr) (vs : ArrVals)
     (tmp_s scr_q : List (BitVec 32)) :

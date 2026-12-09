@@ -24,6 +24,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Congruence Gate Re-Evaluation ITE-Gate WP (`EvalGateTag2`)
@@ -919,7 +920,7 @@ public theorem ev_tag2_wp (Γ : Env)
         ftactic =>
           rw [← htk0] at hm_tl
           have hm_p0 := ev_pack_single_heap (a := .tmp_lits) (by decide)
-            (by simpa only [arrAtom] using hm_tl)
+            (by simpa only [arrset_simp] using hm_tl)
           clear hm_tl
         fjoin_same (fun (lc, lt, le, ()) =>
           lc.toNat < 2 * h0.cur_vars.toNat ∧ lt.toNat < 2 * h0.cur_vars.toNat ∧

@@ -11,6 +11,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared Memory, Call Wrappers & Exit Helpers for `kissat_walk_run`
@@ -79,7 +80,7 @@ private theorem walkRunLoopArrs_eq (h : FullHdr) (vs : ArrVals) :
         array (t := i32) h.work_stk1 vs.work_stk1 ⋆
         array (t := i32) h.work_stk2 vs.work_stk2 ⋆
         array (t := i32) h.scratch_buf vs.scratch_buf ⋆ emp) := by
-  simp only [ArrSet, walkRunLoopArrs, List.map, ArrSet.sepL, arrAtom, sep_emp]
+  simp only [ArrSet, walkRunLoopArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp]
   ac_rfl
 
 public theorem walk_run_enter_loop {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}

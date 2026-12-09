@@ -17,6 +17,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared Invariants & Factored Tail Helper for `kissat_backbone_round`
@@ -50,7 +51,7 @@ public theorem arrSet_bbRound (h : FullHdr) (vs : ArrVals) :
         array (t := i32) h.watch_vec vs.watch_vec ⋆
         array (t := i32) h.watch_stk vs.watch_stk ⋆
         array (t := i32) h.work_stk1 vs.work_stk1 ⋆ array (t := i32) h.work_stk2 vs.work_stk2) := by
-  simp only [bbRoundArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [bbRoundArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 /-- Header modification envelope maintained inside the `kissat_backbone_round` loop. -/
 @[expose] public def BbRoundLoopHdrRel (h0 h_cur : FullHdr) : Prop :=

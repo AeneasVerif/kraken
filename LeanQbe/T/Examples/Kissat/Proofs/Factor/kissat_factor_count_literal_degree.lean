@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_count_literal_
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.Basic
 public import LeanQbe.T.Examples.Kissat.Src.Factor
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -44,7 +45,7 @@ public theorem kissat_factor_count_literal_degree_wp (Γ : Env) :
   unfold dimacsBound at hmx
   have hwv : vs.watch_vec.length = 4 * h.max_vars.toNat := hlen .watch_vec (by decide)
   have hm' : (Eq (h.At hp) ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆ R) m := by
-    simpa only [factorCountDegArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] using hm
+    simpa only [factorCountDegArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] using hm
   clear hm
   unfold Func.wp kissat_factor_count_literal_degree_body
   sym =>

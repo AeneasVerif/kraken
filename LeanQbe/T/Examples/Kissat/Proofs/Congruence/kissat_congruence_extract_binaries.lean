@@ -173,7 +173,7 @@ private theorem eb_call_addBin {Γ : Env} {hp : BitVec 64} {a b : BitVec 32}
     have hf : congExtractBinsArrs.filter (· ∉ addBinArrs) =
         [.arena, .work_stk1, .scratch_buf] := by decide
     rw [hf]
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom, har, hws1, hscr]; rfl
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, har, hws1, hscr]; rfl
   have hm_out : (Eq (h'.At hp) ⋆ ArrSet h' congExtractBinsArrs vs' ⋆ R) m' := by
     rw [eb_carve_addBin h' vs', hrem]; exact sep_cast hm_p (by ac_rfl)
   exact hcont r te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl' vs' m' hp'

@@ -935,9 +935,7 @@ public theorem eg_mem_eq_scan (h : FullHdr) (vs : ArrVals) :
       [.tmp_lits, .lit_mark, .watch_vec, .watch_stk, .min_clr, .wsort] := by decide
   rw [hf]
   unfold eg_scan_mem
-  simp only [sub, ArrSet.cons, ArrSet.nil, arrAtom_eq_array, sep_emp, ArrayFieldTag.ptr,
-    ArrVals.get]
-  dsimp only [ArrayFieldTag.elemTy]
+  simp only [sub, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
   ac_rfl
 
 @[expose] public def egPass0Inv (hp : BitVec 64) (F0 : CNF Nat) (F_cur : List (List Nat))

@@ -19,6 +19,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Helpers and Sub-proofs for `kissat_vivify_simplify` (`Proofs.Vivify.SimplifyHelpers`)
@@ -844,7 +845,7 @@ public theorem viv_unwatch_one_wp {Γ : Env}
     have hlen' : ArrLensOk h' as vs' := by
       intro tag htag
       have hlen_t := hlen tag htag
-      rcases tag with _ | _ <;> simp only [ArrVals.get, FullHdr.set_wusable, expectedArrLen,
+      rcases tag with _ | _ <;> simp only [arrset_simp, FullHdr.set_wusable,
         vs', h'] at *
       all_goals try exact hlen_t
       · exact hwv'
@@ -904,8 +905,8 @@ public theorem viv_push_watch_one_wp {Γ : Env}
   have hlen' : ArrLensOk h' as vs' := by
     intro tag htag
     have hlen_t := hlen tag htag
-    rcases tag with _ | _ <;> simp only [ArrVals.get, FullHdr.set_wlen, FullHdr.set_wusable,
-      expectedArrLen, vs', h'] at *
+    rcases tag with _ | _ <;> simp only [arrset_simp, FullHdr.set_wlen, FullHdr.set_wusable,
+      vs', h'] at *
     all_goals try exact hlen_t
     · exact hwv'_len
     · exact hws'_len

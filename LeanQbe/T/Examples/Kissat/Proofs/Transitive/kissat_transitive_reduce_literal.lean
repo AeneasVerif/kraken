@@ -1681,7 +1681,7 @@ private theorem tr_lit_uncarve_m0 {hp : BitVec 64} {h0 : FullHdr} {ext0 : List (
       ArrSet h0 (transLitArrs.filter (· ∉ [.values, .watch_vec])) vs0 ⋆ R_ctx0 ⋆ R) m0) :
     (Eq (h0.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆ ArrSet h0 transLitArrs vs0 ⋆ R_ctx0 ⋆ R) m0 := by
   rw [ArrSet.carve [.values, .watch_vec] (by decide) (by decide) (by decide)]
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, FullHdr.At, sep_assoc]
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, FullHdr.At, sep_assoc]
   framecalc
 
 private theorem tr_lit_carved_to_tk_in {hp : BitVec 64} {h0 : FullHdr} {ext0 : List (BitVec 64)}
@@ -1692,7 +1692,7 @@ private theorem tr_lit_carved_to_tk_in {hp : BitVec 64} {h0 : FullHdr} {ext0 : L
     (Eq (h0.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆
       (ArrSet h0 transLitArrs vs0 ⋆ R_ctx0 ⋆ R)) m0 := by
   rw [ArrSet.carve [.values, .watch_vec] (by decide) (by decide) (by decide)]
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, FullHdr.At, sep_assoc]
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, FullHdr.At, sep_assoc]
   framecalc
 
 private theorem tr_lit_ant_to_litMem {hp : BitVec 64} {h0 h_init : FullHdr}
@@ -1732,7 +1732,7 @@ public theorem kissat_transitive_reduce_literal_wp_ctx {Γ : Env}
       array (t := i8) h0.values vs0.values ⋆ array (t := i32) h0.watch_vec vs0.watch_vec ⋆
       ArrSet h0 (transLitArrs.filter (· ∉ [.values, .watch_vec])) vs0 ⋆ R_ctx0 ⋆ R) m0 := by
     rw [ArrSet.carve [.values, .watch_vec] (by decide) (by decide) (by decide)] at hm0
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, FullHdr.At, sep_assoc] at hm0 ⊢
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, FullHdr.At, sep_assoc] at hm0 ⊢
     exact hm0
   clear hm0
   unfold Func.wp kissat_transitive_reduce_literal_body

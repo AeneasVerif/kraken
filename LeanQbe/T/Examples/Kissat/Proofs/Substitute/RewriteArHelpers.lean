@@ -11,6 +11,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Pure Helpers, Spatial Carvers & Loop Invariants for `kissat_substitute_clauses`
@@ -119,7 +120,7 @@ public theorem ra_open_mem0 {F : SubstExtraFrame} (hF : SubstExtraFrameOk F)
   have hr : ArrSet h1 (substClausesArrs.filter (· ∉ raScanArrs)) vs = ArrSet h_out raScanRest vs :=
     ArrSet.congr_hdr hfr.cfg.symm
   rw [hr] at hm1
-  simp only [SubstMem, raScanArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc,
+  simp only [SubstMem, raScanArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc,
     h1a, h1r, h1l, h1v, h1w, h1t, h1f, h1s] at hm1
   unfold RaScanMem0; framecalc using hm1
 
@@ -149,7 +150,7 @@ public theorem ra_close_mem0 {F : SubstExtraFrame} (hF : SubstExtraFrameOk F)
   have hr : ArrSet h_out raScanRest vs = ArrSet h1 (substClausesArrs.filter (· ∉ raScanArrs)) vs :=
     ArrSet.congr_hdr hfr.cfg
   have hm1 : (SubstMem hp h1 raScanArrs vs ⋆ ArrSet h_out raScanRest vs ⋆ (F hp h_out ⋆ R)) m := by
-    simp only [SubstMem, raScanArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc,
+    simp only [SubstMem, raScanArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc,
       h1a, h1r, h1l, h1v, h1w, h1t, h1f, h1s]
     unfold RaScanMem0 at hm; framecalc using hm
   rw [hr] at hm1

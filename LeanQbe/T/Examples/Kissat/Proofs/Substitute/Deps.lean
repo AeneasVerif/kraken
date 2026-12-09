@@ -34,6 +34,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Small-Footprint & Framed Callee Contracts for `Proofs.Substitute` (`Proofs.Substitute.Deps`)
@@ -769,7 +770,8 @@ public theorem arenaNextSpecWith_of_spec {as : List ArrayFieldTag}
   have hsub : ([.arena] : List ArrayFieldTag) ⊆ as := by intro a ha; simp at ha; subst ha; exact har
   have hm1 := substMem_carve_sub hnd hsub (by decide) hp h vs (substEmpFrame hp h ⋆ R)
     (by simpa only [sep_assoc] using hm)
-  simp only [SubstMem, ArrSet.cons, ArrSet.nil, arrAtom, substEmpFrame, sep_emp, sep_assoc] at hm1
+  simp only [SubstMem, ArrSet.cons, ArrSet.nil, arrset_simp, substEmpFrame, sep_emp,
+    sep_assoc] at hm1
   have hac := hb.arena_cap_lt; unfold dimacsBound at hac
   refine ⟨h, vs.arena, ArrSet h (as.filter (· ∉ [.arena])) vs ⋆ R,
     ⟨hb.arena_len_le, hlen .arena har, by omega⟩, sep_cast hm1 (by ac_rfl), hQ⟩
@@ -782,7 +784,7 @@ public theorem weakenBinarySpecWith_of_spec :
   have hsub_eq : ∀ h0 vs0, ArrSet h0 weakenBinArrs vs0 =
       (array (t := i8) h0.values vs0.values ⋆ array (t := i32) h0.level vs0.level ⋆
         array (t := i32) h0.extend_stk vs0.extend_stk) := fun h0 vs0 => by
-    simp only [weakenBinArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+    simp only [weakenBinArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
   unfold SubstMem substEmpFrame at hm1
   rw [hsub_eq] at hm1; simp only [emp_sep] at hm1
   have hmx := hb.dense.max_vars_lt; have hec := hb.extend_cap_lt
@@ -827,7 +829,7 @@ public theorem deactivateVarSpecWith_of_spec :
        array (t := i32) h0.q_prev vs0.q_prev ⋆ array (t := i32) h0.q_next vs0.q_next ⋆
        array (t := i32) h0.q_stamp vs0.q_stamp ⋆ array (t := i32) h0.heap vs0.heap ⋆
        array (t := i32) h0.pos vs0.pos ⋆ array64 h0.score vs0.score) := fun h0 vs0 => by
-    simp only [deactivateArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+    simp only [deactivateArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
   unfold SubstMem substEmpFrame at hm1
   rw [hsub_eq] at hm1; simp only [emp_sep] at hm1
   have hmx := hb.dense.max_vars_lt; unfold dimacsBound at hmx
@@ -1241,7 +1243,7 @@ public theorem substWatchLargeSpecWith_of_spec :
        array (t := i32) h0.level vs0.level ⋆ array (t := i32) h0.watch_vec vs0.watch_vec ⋆
        array (t := i32) h0.watch_stk vs0.watch_stk ⋆ array (t := i32) h0.wsort vs0.wsort) :=
     fun h0 vs0 => by
-      simp only [watchLargeArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+      simp only [watchLargeArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
   rw [hwl_eq] at hm1; simp only [emp_sep] at hm1
   refine ⟨h, F_cur, vs.arena, vs.values, vs.level, vs.watch_vec, vs.watch_stk, vs.wsort,
     ArrSet h (substArrs.filter (· ∉ watchLargeArrs)) vs ⋆ R,

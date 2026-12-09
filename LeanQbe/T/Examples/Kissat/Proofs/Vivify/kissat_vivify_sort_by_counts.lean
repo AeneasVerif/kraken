@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_vivify_sort_by_counts`
@@ -209,7 +210,7 @@ public theorem kissat_vivify_sort_by_counts_wp (Γ : Env)
   unfold dimacsBound at hmv
   have htl : vs.tmp_lits.length = h.max_vars.toNat := hlen .tmp_lits (by decide)
   have htrl : vs.tarjan_reach.length = 2 * h.max_vars.toNat := hlen .tarjan_reach (by decide)
-  simp only [ArrSet, vivSiftCountsArrs, List.map, ArrSet.sepL, arrAtom, sep_emp] at hm
+  simp only [ArrSet, vivSiftCountsArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp] at hm
   let SortInv (tmpL : List (BitVec 32)) (mL : Mem 64) : Prop :=
     tmpL.length = h.max_vars.toNat ∧
     (tmpL.take sz.toNat).Perm (vs.tmp_lits.take sz.toNat) ∧
@@ -221,7 +222,7 @@ public theorem kissat_vivify_sort_by_counts_wp (Γ : Env)
     fsteps_nogrp
     · ftactic =>
         refine hQ vs.tmp_lits m htl (List.Perm.refl _) (fun _ _ _ => rfl) ?_
-        simp only [ArrSet, vivSiftCountsArrs, List.map, ArrSet.sepL, arrAtom, sep_emp]
+        simp only [ArrSet, vivSiftCountsArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp]
         exact hm
     · ftactic =>
         have hsz_gt1 : 1 < sz.toNat := by grind (instances := 0)
@@ -348,7 +349,7 @@ public theorem kissat_vivify_sort_by_counts_wp (Γ : Env)
                           exact hJbrk (j, tmpJ) mJ ⟨hj_le, htmpJ_len, hpermJ, htailJ, hmJ⟩
           · ftactic =>
               refine hQ tmpI mI htmpI_len hpermI htailI ?_
-              simp only [ArrSet, vivSiftCountsArrs, List.map, ArrSet.sepL, arrAtom, sep_emp]
+              simp only [ArrSet, vivSiftCountsArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp]
               exact hmI
     · ftactic =>
         have hsz_gt1 : 1 < sz.toNat := by grind (instances := 0)
@@ -378,9 +379,9 @@ public theorem kissat_vivify_sort_by_counts_wp (Γ : Env)
                   · rw [List.mem_singleton.mp ha]; exact htrl,
                 by grind (instances := 0), hsz_le, by grind (instances := 0), hbd, ?_,
                 fun tmp' m' hlen' hperm' htail' hm' => ?_⟩
-              · simp only [ArrSet, vivSiftCountsArrs, List.map, ArrSet.sepL, arrAtom, sep_emp]
+              · simp only [ArrSet, vivSiftCountsArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp]
                 exact hmL
-              · simp only [ArrSet, vivSiftCountsArrs, List.map, ArrSet.sepL, arrAtom,
+              · simp only [ArrSet, vivSiftCountsArrs, List.map, ArrSet.sepL, arrset_simp,
                   sep_emp] at hm'
                 refine hLoop (k - 1#64, tmp') m' (by grind (instances := 0))
                   ⟨by grind (instances := 0), hlen', hperm'.trans hperm,
@@ -446,12 +447,12 @@ public theorem kissat_vivify_sort_by_counts_wp (Γ : Env)
                             · rw [List.mem_singleton.mp ha]; exact htrl,
                           by grind (instances := 0), hsz_le, by grind (instances := 0), hbd', ?_,
                           fun tmp'' m'' hlen'' hperm'' htail'' hm'' => ?_⟩
-                        · simp only [ArrSet, vivSiftCountsArrs, List.map, ArrSet.sepL, arrAtom,
+                        · simp only [ArrSet, vivSiftCountsArrs, List.map, ArrSet.sepL, arrset_simp,
                             sep_emp]
                           dsimp only [tmp2', v0, vm]
                           rw [← hpk1, ← hpk2]
                           framecalc
-                        · simp only [ArrSet, vivSiftCountsArrs, List.map, ArrSet.sepL, arrAtom,
+                        · simp only [ArrSet, vivSiftCountsArrs, List.map, ArrSet.sepL, arrset_simp,
                             sep_emp] at hm''
                           refine hLoop2 (mIdx - 1#64, tmp'') m'' (by grind (instances := 0))
                             ⟨by grind (instances := 0), hlen'', hperm''.trans hperm',
@@ -459,7 +460,8 @@ public theorem kissat_vivify_sort_by_counts_wp (Γ : Env)
                              sort_perm_lt_bound hlen'' hlen' hsz_le hperm'' hbd', hm''⟩
                 · ftactic =>
                     refine hQ tmp2 m2 htmp2_len hperm2 htail2 ?_
-                    simp only [ArrSet, vivSiftCountsArrs, List.map, ArrSet.sepL, arrAtom, sep_emp]
+                    simp only [ArrSet, vivSiftCountsArrs, List.map, ArrSet.sepL, arrset_simp,
+                      sep_emp]
                     exact hm2
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

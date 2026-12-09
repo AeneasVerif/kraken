@@ -16,6 +16,7 @@ public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared Pure Helpers, `ArrSet` Splits & Callee Specs for `Proofs.Transitive`
@@ -560,7 +561,7 @@ public theorem arrSet_transLit_split (h : FullHdr) (vs : ArrVals) :
     transLitActiveArrs_nodup]
   change (ArrSet h [.values, .flags, .trail, .watch_vec, .watch_stk] vs ⋆
     ArrSet h transLitRestArrs vs) = _
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 public theorem arrSet_transReduction_eq_lit_extra (h : FullHdr) (vs : ArrVals) :
     ArrSet h transReductionArrs vs =
@@ -576,7 +577,7 @@ public theorem arrSet_transRedExtra_eq (h : FullHdr) (vs : ArrVals) :
        array (t := i32) h.glue_used vs.glue_used ⋆
        array (t := i32) h.delayed vs.delayed ⋆
        array (t := i32) h.scratch_buf vs.scratch_buf) := by
-  simp only [transRedExtraArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [transRedExtraArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 public theorem arrSet_transRed_split_sort (h : FullHdr) (vs : ArrVals) :
     ArrSet h transReductionArrs vs =
@@ -590,7 +591,7 @@ public theorem arrSet_transRed_split_sort (h : FullHdr) (vs : ArrVals) :
     transReductionArrs_nodup transSortArrs_nodup]
   change (ArrSet h [.work_stk1, .work_stk2, .flags, .score, .q_stamp] vs ⋆
     ArrSet h (transReductionArrs.filter (· ∉ transSortArrs)) vs) = _
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 /-! ## 5. Context-Parameterized Extern Callee Specifications -/
 

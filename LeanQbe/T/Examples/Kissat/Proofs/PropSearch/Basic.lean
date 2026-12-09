@@ -19,6 +19,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared Pure Arithmetic, `ArrSet` Carve/Merge & Bounds Helpers (`Proofs.PropSearch.Basic`)
@@ -167,7 +168,7 @@ public theorem arrSet_watchPush_eq (h : FullHdr) (vs : ArrVals) :
       (array (t := i32) h.watch_vec vs.watch_vec ⋆
         array (t := i32) h.watch_stk vs.watch_stk ⋆
         array (t := i32) h.wsort vs.wsort) := by
-  simp only [ArrSet, watchPushArrs, List.map, ArrSet.sepL, arrAtom, sep_emp, sep_assoc]
+  simp only [ArrSet, watchPushArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc]
 
 /-- Unfold `ArrSet h delayedFlushArrs vs` into `WatchPush` + `delayed`. -/
 public theorem arrSet_delayedFlush_split_watchPush (h : FullHdr) (vs : ArrVals) :
@@ -178,7 +179,7 @@ public theorem arrSet_delayedFlush_split_watchPush (h : FullHdr) (vs : ArrVals) 
         array (t := i32) h.watch_stk vs.watch_stk ⋆
         array (t := i32) h.wsort vs.wsort ⋆
         array (t := i32) h.delayed vs.delayed) := by
-    simp only [ArrSet, delayedFlushArrs, List.map, ArrSet.sepL, arrAtom, sep_emp, sep_assoc]
+    simp only [ArrSet, delayedFlushArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc]
   rw [heq1, arrSet_watchPush_eq]
 
 /-- Carve `delayedFlushArrs` (`4` arrays) out of `propSearchArrs` (`12` arrays). -/
@@ -219,7 +220,7 @@ public theorem backtrackMem_eq_arrSet (hp : BitVec 64) (h : FullHdr) (vs : ArrVa
        array (t := i32) h.q_stamp vs.q_stamp ⋆ array (t := i32) h.frame_trail vs.frame_trail ⋆
        array (t := i32) h.heap vs.heap ⋆ array (t := i32) h.pos vs.pos ⋆
        array64 h.score vs.score) := by
-    simp only [ArrSet, backtrackArrs, List.map, ArrSet.sepL, arrAtom, sep_emp, sep_assoc]
+    simp only [ArrSet, backtrackArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc]
   unfold BacktrackMem
   rw [heq]
   ac_rfl
@@ -245,7 +246,7 @@ public theorem arrSet_propSearch_unfold (h : FullHdr) (vs : ArrVals) :
        array (t := i32) h.pos vs.pos ⋆ array64 h.score vs.score ⋆
        array (t := i32) h.glue_used vs.glue_used ⋆ array (t := i32) h.wsort vs.wsort ⋆
        array (t := i32) h.delayed vs.delayed) := by
-  simp only [ArrSet, propSearchArrs, List.map, ArrSet.sepL, arrAtom, sep_emp, sep_assoc]
+  simp only [ArrSet, propSearchArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc]
 
 /-! ## 3. `ArrLensOk`, `PropSearchHdrBounds` & Header Update Maintenance -/
 

@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Walk.kissat_walk_flip_literal
 public import LeanQbe.T.Examples.Kissat.Proofs.Walk.Basic
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared Memory & Stepper Helpers for `kissat_walk_flip_literal`
@@ -74,7 +75,7 @@ public theorem flip_ret_apply {h : FullHdr} {hp ncl r : BitVec 64} {vs : ArrVals
       Q (r, ()) m') :
     Q (r, ()) m := by
   refine hQ wv scr r m hwv hscr hpres hr ?_
-  simp only [walkFlipArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, ArrVals.set]
+  simp only [walkFlipArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
   unfold FlipMem at hm
   exact by framecalc using hm
 

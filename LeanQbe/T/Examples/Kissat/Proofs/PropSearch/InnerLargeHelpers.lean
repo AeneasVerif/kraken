@@ -14,6 +14,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerState
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared Inner Large-Watch Helpers & Invariant Updates (`Proofs.PropSearch.InnerLargeHelpers`)
@@ -823,8 +824,7 @@ public theorem arrSet_carve_ar_del {ctx : PropStaticCtx} {hMem h : FullHdr} {vs 
       (Eq (hMem.At ctx.hp) ⋆ ArrSet h (propSearchArrs.filter (· ∉ [.arena, .delayed])) vs ⋆
         R)) m := by
   rw [ArrSet.carve [.arena, .delayed] (by decide) propSearchArrs_nodup (by decide)] at hm
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.ptr,
-    ArrayFieldTag.elemTy, ArrVals.get] at hm
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp] at hm
   rw [← har, ← hdel] at hm
   framecalc
 
@@ -849,8 +849,7 @@ public theorem pack_ar3_del3 {ctx : PropStaticCtx} {hMem h : FullHdr} (vs vs' : 
   have hrem := ArrSet.congr_vals (h := h) (as := propSearchArrs.filter (· ∉ [.arena, .delayed]))
     fun a ha => hpres a (of_decide_eq_true (List.mem_filter.mp ha).2)
   rw [hrem]
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.ptr,
-    ArrayFieldTag.elemTy, ArrVals.get]
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp]
   rw [← har, ← hdel]
   framecalc
 
@@ -861,8 +860,7 @@ public theorem arrSet_carve_wstk {hMem h : FullHdr} {ctx : PropStaticCtx} {vs : 
     (array (t := i32) wstkPtr vs.watch_stk ⋆
       (Eq (hMem.At ctx.hp) ⋆ ArrSet h (propSearchArrs.filter (· ∉ [.watch_stk])) vs ⋆ R)) m := by
   rw [ArrSet.carve [.watch_stk] (by decide) propSearchArrs_nodup (by decide)] at hm
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.ptr,
-    ArrayFieldTag.elemTy, ArrVals.get] at hm
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp] at hm
   rw [← hwstk] at hm
   framecalc
 
@@ -881,8 +879,7 @@ public theorem pack_wstk2_only {hMem h : FullHdr} {ctx : PropStaticCtx} (vs vs' 
   have hrem := ArrSet.congr_vals (h := h) (as := propSearchArrs.filter (· ∉ [.watch_stk]))
     fun a ha => hpres a (of_decide_eq_true (List.mem_filter.mp ha).2)
   rw [hrem]
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.ptr,
-    ArrayFieldTag.elemTy, ArrVals.get]
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp]
   rw [← hwstk]
   framecalc
 
@@ -906,8 +903,7 @@ public theorem arrSet_carve_ar_lvl {ctx : PropStaticCtx} {h : FullHdr} {vs : Arr
     (array (t := i32) ctx.arenaPtr vs.arena ⋆ array (t := i32) ctx.lvlPtr vs.level ⋆
       (ArrSet h (propSearchArrs.filter (· ∉ [.arena, .level])) vs ⋆ R)) m := by
   rw [ArrSet.carve [.arena, .level] (by decide) propSearchArrs_nodup (by decide)] at hm
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.ptr,
-    ArrayFieldTag.elemTy, ArrVals.get] at hm
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp] at hm
   rw [← har, ← hlvl] at hm
   framecalc
 
@@ -918,8 +914,7 @@ public theorem arrSet_pack_ar_lvl {ctx : PropStaticCtx} {h : FullHdr} {vs : ArrV
       (ArrSet h (propSearchArrs.filter (· ∉ [.arena, .level])) vs ⋆ R)) m) :
     (ArrSet h propSearchArrs vs ⋆ R) m := by
   rw [ArrSet.carve [.arena, .level] (by decide) propSearchArrs_nodup (by decide)]
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.ptr,
-    ArrayFieldTag.elemTy, ArrVals.get]
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp]
   rw [← har, ← hlvl]
   framecalc
 

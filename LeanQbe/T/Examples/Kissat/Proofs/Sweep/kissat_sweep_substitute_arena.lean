@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_sweep_substitute_arena`
@@ -750,7 +751,7 @@ private theorem elsAr_carve_scan (h : FullHdr) (vs : ArrVals) :
   have hc := ArrSet.carve (h := h) (as := sweepElsArArrs) (vs := vs)
     elsArScanArrs (by decide) sweepElsArArrs_nodup (by decide)
   rw [hc]
-  simp only [elsArScanArrs, elsArScanRest, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [elsArScanArrs, elsArScanRest, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 private theorem elsAr_unpack_scan {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -780,7 +781,7 @@ private theorem elsAr_carve_one (h : FullHdr) (vs : ArrVals) :
       (array (t := i32) h.arena vs.arena ⋆ ArrSet h elsArOneRest vs) := by
   have hc := ArrSet.carve (h := h) (as := sweepElsArArrs) (vs := vs)
     elsArOneArr (by decide) sweepElsArArrs_nodup (by decide)
-  rw [hc]; simp only [elsArOneArr, elsArOneRest, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp]
+  rw [hc]; simp only [elsArOneArr, elsArOneRest, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
 
 private theorem elsAr_unpack_one {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -812,7 +813,7 @@ private theorem elsAr_carve_wat (h : FullHdr) (vs : ArrVals) :
   have hc := ArrSet.carve (h := h) (as := sweepElsArArrs) (vs := vs)
     elsArWatArrs (by decide) sweepElsArArrs_nodup (by decide)
   rw [hc]
-  simp only [elsArWatArrs, elsArWatRest, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [elsArWatArrs, elsArWatRest, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 private theorem elsAr_unpack_wat {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -849,7 +850,7 @@ private theorem elsAr_carve_rw (h : FullHdr) (vs : ArrVals) :
   have hc := ArrSet.carve (h := h) (as := sweepElsArArrs) (vs := vs)
     elsArRwArrs (by decide) sweepElsArArrs_nodup (by decide)
   rw [hc]
-  simp only [elsArRwArrs, elsArRwRest, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [elsArRwArrs, elsArRwRest, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 private theorem elsAr_unpack_rw {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -890,7 +891,7 @@ private theorem elsAr_call_mark_added_raw {Γ : Env} {rs : List Ty} {Q : Post rs
   have hsub : [.flags, .glue_used] ⊆ sweepElsArArrs := by decide
   have hcarve := ArrSet.carve (h := h) (as := sweepElsArArrs) (vs := vs)
     [.flags, .glue_used] hsub sweepElsArArrs_nodup (by decide)
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hcarve
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hcarve
   rw [hcarve] at hm
   refine wp_call_of_spec _ k (hMarkAdd (hp, lit, ()) m _ X ?_)
   refine ⟨h, vs.flags, vs.glue_used,
@@ -919,7 +920,7 @@ private theorem elsAr_call_mark_added_raw {Γ : Env} {rs : List Ty} {Q : Post rs
       exact heq.trans (hgu_oth0 i hi h24 h25)
     have hcarve' := ArrSet.carve (h := h) (as := sweepElsArArrs) (vs := vs')
       [.flags, .glue_used] hsub sweepElsArArrs_nodup (by decide)
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hcarve'
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hcarve'
     have hrest_eq : ArrSet h (sweepElsArArrs.filter (· ∉ [.flags, .glue_used])) vs' =
         ArrSet h (sweepElsArArrs.filter (· ∉ [.flags, .glue_used])) vs := by
       refine ArrSet.congr_vals fun a ha => ?_

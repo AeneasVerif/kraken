@@ -8,6 +8,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Kissat Parse `kissat_parse_clause` Inner Loop WPs
@@ -891,7 +892,7 @@ public theorem ingest_loop0_tumble_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m
             have hnv : a ≠ .values := fun e => ha (by simp [loop0Arrs, e])
             have hnf : a ≠ .frame_dec := fun e => ha (by simp [loop0Arrs, e])
             have hnw : a ≠ .watch_vec := fun e => ha (by simp [loop0Arrs, e])
-            cases a <;> simp only [Spec.ArrVals.get] <;>
+            cases a <;> simp only [arrset_simp] <;>
               first | rfl | exact absurd rfl hnv | exact absurd rfl hnf | exact absurd rfl hnw
           refine hJs2 _ _ _ _ m9 hcs' hcfg
             ⟨rfl, hvp, hfdp, hwvp, rfl, rfl⟩ rfl rfl hoth_t (fun _ => hfd_ne) hilit' hiv_eq ?_

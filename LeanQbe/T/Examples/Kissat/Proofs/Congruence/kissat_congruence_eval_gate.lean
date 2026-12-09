@@ -860,7 +860,7 @@ private theorem ev_raw_ext_tag2_wp (Γ : Env)
     fsteps_nogrp
     ftactic =>
       have hm_p := ev_pack_single_heap (a := .tmp_lits) (by decide)
-        (by simpa only [arrAtom] using hm_tl)
+        (by simpa only [arrset_simp] using hm_tl)
       clear hm_tl
       refine wp_join_group P_out
         (fun _ ⟨lhs', nh', ch', _, _, _, _⟩ mj ⟨hj, vsj, ht, hf, hmj⟩ => by
@@ -1842,7 +1842,7 @@ private theorem ev_normal_mode_wp (Γ : Env)
           fsteps_nogrp
           · ftactic =>
               have hm_p := ev_pack_single_heap (a := .values) (by decide)
-                (by simpa only [arrAtom] using hm_vl)
+                (by simpa only [arrset_simp] using hm_vl)
               exact ev_ht_remove_garb_call_wp Γ hHtRemove rfl rfl hg_ht
                 ((ev_tag_arity_lo gtype eff_a) ▸
                   Nat.le_trans (heff_eq ▸ heff_le) (Nat.le_trans har_cv0 hcv_le0))
@@ -1937,7 +1937,7 @@ public theorem kissat_congruence_eval_gate_wp (Γ : Env)
         have hng : (mword &&& congGarbFlag) = 0#32 := by
           simpa [hst_g1, congGarbFlag] using hc
         have hm_p0 := ev_pack_single_heap (a := .scratch_buf) (by decide)
-          (by simpa only [arrAtom] using hm_init)
+          (by simpa only [arrset_simp] using hm_init)
         clear hm_init
         refine wp_join_group (ts := [i32])
           (fun (arity, ()) ma => ma = m ∧
@@ -1966,7 +1966,7 @@ public theorem kissat_congruence_eval_gate_wp (Γ : Env)
                   · ftactic => exact hQ0
                   · ftactic =>
                       have hm_p1 := ev_pack_single_heap (a := .scratch_buf) (by decide)
-                        (by simpa only [arrAtom] using hm_sc)
+                        (by simpa only [arrset_simp] using hm_sc)
                       clear hm_sc
                       let mode := vs0.scratch_buf[ctrl_off.toNat + 10]'hc10
                       let dst_lit := vs0.scratch_buf[ctrl_off.toNat + 11]'hc11

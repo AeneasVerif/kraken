@@ -23,6 +23,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # V2 Cone Extraction Invariants & Pure Transitions (`Proofs.Sweep.ConeBase`)
@@ -222,7 +223,7 @@ public theorem cone_arrSet_unfold (h : FullHdr) (vs : ArrVals) :
        array (t := i32) h.work_stk1 vs.work_stk1 ⋆ array (t := i32) h.tarjan_mark vs.tarjan_mark ⋆
        array (t := i32) h.glue_used vs.glue_used ⋆
        array (t := i32) h.scratch_buf vs.scratch_buf) := by
-  simp only [sweepConeArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [sweepConeArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 public theorem cone_arrSet_carve_addImp (h : FullHdr) (vs : ArrVals) :
     ArrSet h sweepConeArrs vs =
@@ -235,7 +236,8 @@ public theorem cone_arrSet_carve_addImp (h : FullHdr) (vs : ArrVals) :
       [.values, .flags, .watch_vec, .repr, .arena, .watch_stk, .shrink_stk, .tarjan_mark] := by
     decide
   rw [hf] at h1
-  simpa only [sweepAddImportedArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [sweepAddImportedArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp,
+    sep_assoc] using h1
 
 public theorem cone_arrSet_carve_init (h : FullHdr) (vs : ArrVals) :
     ArrSet h sweepConeArrs vs =
@@ -248,7 +250,7 @@ public theorem cone_arrSet_carve_init (h : FullHdr) (vs : ArrVals) :
       [.values, .flags, .tmp_lits, .watch_vec, .repr, .arena, .watch_stk,
        .shrink_stk, .work_stk1, .tarjan_mark] := by decide
   rw [hf] at h1
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 public theorem cone_arrSet_carve_fwdMark (h : FullHdr) (vs : ArrVals) :
     ArrSet h sweepConeArrs vs =
@@ -262,7 +264,7 @@ public theorem cone_arrSet_carve_fwdMark (h : FullHdr) (vs : ArrVals) :
       [.tmp_lits, .watch_vec, .repr, .watch_stk, .shrink_stk,
        .work_stk1, .tarjan_mark, .glue_used, .scratch_buf] := by decide
   rw [hf] at h1
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 /-! ## 2. V2 Cone Invariants (`ConeSwRefsOk`, `ConeGuOk`, `ConeInv`, `ConeBase`, `ConeSavedBase`) -/
 

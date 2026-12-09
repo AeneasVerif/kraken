@@ -27,6 +27,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_factor` (`Proofs.Factor.kissat_factor`)
@@ -360,8 +361,8 @@ private theorem fac_try_scan_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
               array (t := i32) h_m.flags vs_m.flags ⋆
               array (t := i32) h_m.repr vs_m.repr ⋆ Rf) m := by
             rw [← hRf]
-            simpa only [facFilterArrs, ArrSet, ArrSet.sepL, arrAtom, List.map, sep_emp, sep_assoc]
-              using hmf
+            simpa only [facFilterArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp,
+              sep_assoc] using hmf
           clear hmf
           sym =>
             fsteps_nogrp
@@ -379,8 +380,8 @@ private theorem fac_try_scan_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
                     cases a <;> first | rfl | exact hpk_len
                 have hm_f : (Eq (h_m.At hp) ⋆ ArrSet h_m factorAllArrs vs_f ⋆ R) mf := by
                   have h1 : (Eq (h_m.At hp) ⋆ ArrSet h_m facFilterArrs vs_f ⋆ Rf) mf := by
-                    simpa only [facFilterArrs, ArrSet, ArrSet.sepL, arrAtom, List.map, sep_emp,
-                      sep_assoc, vs_f, ArrVals.set, FullHdr.At] using hmf_out
+                    simpa only [facFilterArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp,
+                      sep_assoc, vs_f, FullHdr.At] using hmf_out
                   rw [← hRf] at h1
                   have h2 := arrSet_uncarve_sep facFilterArrs_sub factorAllArrs_nodup
                     facFilterArrs_nodup (FullHdr.CfgEq.refl h_m)
@@ -655,7 +656,7 @@ private theorem fac_pop_step_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
           have hm_c' : MainMem hp h_m vs_m.values vs_m.flags vs_m.repr
               vs_m.tarjan_mark vs_m.tarjan_reach Rm m := by
             rw [← hRm]
-            simpa only [MainMem, facMainArrs, ArrSet, ArrSet.sepL, arrAtom, List.map, sep_emp,
+            simpa only [MainMem, facMainArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp,
               sep_assoc] using hm_c
           clear hm_c
           dsimp only [MainMem] at hm_c'
@@ -712,9 +713,8 @@ private theorem fac_pop_step_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
                                 (Eq (h_m.At hp) ⋆ ArrSet h_m factorAllArrs vs_1 ⋆ R) m'' := by
                               have h1 :
                                   (Eq (h_m.At hp) ⋆ ArrSet h_m facMainArrs vs_1 ⋆ Rm) m'' := by
-                                simpa only [facMainArrs, ArrSet, ArrSet.sepL, arrAtom, List.map,
-                                  sep_emp, sep_assoc, vs_1, FullHdr.At, facSetMain,
-                                  ArrVals.set] using hm''
+                                simpa only [facMainArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map,
+                                  sep_emp, sep_assoc, vs_1, FullHdr.At, facSetMain] using hm''
                               rw [← hRm] at h1
                               have h2 := arrSet_uncarve_sep facMainArrs_sub factorAllArrs_nodup
                                 facMainArrs_nodup (FullHdr.CfgEq.refl h_m)
@@ -879,7 +879,7 @@ private theorem fac_main_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             have hm_ez' : (Eq (h_m.At hp) ⋆ array (t := i32) h_m.tarjan_mark vs_m.tarjan_mark ⋆
                 array (t := i32) h_m.tarjan_reach vs_m.tarjan_reach ⋆ Re) mx := by
               rw [← hRe]
-              simpa only [facEndZeroArrs, ArrSet, ArrSet.sepL, arrAtom, List.map, sep_emp,
+              simpa only [facEndZeroArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp,
                 sep_assoc] using hm_ez
             clear hm_ez
             have htm0_lt : (vs_m.tarjan_mark[0]).toNat < 2 * h_m.cur_vars.toNat := by
@@ -899,8 +899,8 @@ private theorem fac_main_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   have hlen_1 := facSetTmTr_arrLensOk hlen_m htm_l hpk_tr_len
                   have hm_1 : (Eq (h_m.At hp) ⋆ ArrSet h_m factorAllArrs vs_1 ⋆ R) m1 := by
                     have h1 : (Eq (h_m.At hp) ⋆ ArrSet h_m facEndZeroArrs vs_1 ⋆ Re) m1 := by
-                      simpa only [facEndZeroArrs, ArrSet, ArrSet.sepL, arrAtom, List.map, sep_emp,
-                        sep_assoc, vs_1, FullHdr.At, facSetTmTr, ArrVals.set] using hm1
+                      simpa only [facEndZeroArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map,
+                        sep_emp, sep_assoc, vs_1, FullHdr.At, facSetTmTr] using hm1
                     rw [← hRe] at h1
                     have h2 := arrSet_uncarve_sep facEndZeroArrs_sub factorAllArrs_nodup
                       facEndZeroArrs_nodup (FullHdr.CfgEq.refl h_m)
@@ -1027,7 +1027,7 @@ public theorem kissat_factor_wp (Γ : Env)
                 decide ¬x ∈ facZeroArrs) vs1 ⋆ R = Rz
               have hm_z' : ZeroMem hp h1a vs1.wsort vs1.tarjan_mark vs1.tarjan_reach Rz m1a := by
                 rw [← hRz]
-                simpa only [ZeroMem, facZeroArrs, ArrSet, ArrSet.sepL, arrAtom, List.map,
+                simpa only [ZeroMem, facZeroArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map,
                   sep_emp, sep_assoc] using hm_z
               clear hm_z
               have hmx_eq : h1.max_vars = h.max_vars := by rw [hh1_eq]; rfl
@@ -1096,8 +1096,8 @@ public theorem kissat_factor_wp (Γ : Env)
                       have hm_b' : MainMem hp h1a vs_z.values vs_z.flags vs_z.repr
                           vs_z.tarjan_mark vs_z.tarjan_reach Rb mz := by
                         rw [← hRb]
-                        simpa only [MainMem, facMainArrs, ArrSet, ArrSet.sepL, arrAtom, List.map,
-                          sep_emp, sep_assoc] using hm_b
+                        simpa only [MainMem, facMainArrs, ArrSet, ArrSet.sepL, arrset_simp,
+                          List.map, sep_emp, sep_assoc] using hm_b
                       clear hm_b
                       have hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat := hmx_eq ▸ hb1.cur_vars_le
                       have hv8_l : vs_z.values.length = 2 * h.max_vars.toNat := by
@@ -1252,9 +1252,9 @@ public theorem kissat_factor_wp (Γ : Env)
                                 have h1 :
                                     (Eq (h1a.At hp) ⋆ ArrSet h1a facMainArrs vs_m ⋆ Rb)
                                       mb := by
-                                  simpa only [facMainArrs, MainMem, ArrSet, ArrSet.sepL, arrAtom,
-                                    List.map, sep_emp, sep_assoc, vs_m, FullHdr.At,
-                                    facSetMain, ArrVals.set] using hmb
+                                  simpa only [facMainArrs, MainMem, ArrSet, ArrSet.sepL,
+                                    arrset_simp, List.map, sep_emp, sep_assoc, vs_m, FullHdr.At,
+                                    facSetMain] using hmb
                                 rw [← hRb] at h1
                                 have h2 := arrSet_uncarve_sep facMainArrs_sub factorAllArrs_nodup
                                   facMainArrs_nodup (FullHdr.CfgEq.refl h1a)

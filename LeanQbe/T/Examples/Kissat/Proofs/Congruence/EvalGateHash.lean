@@ -483,7 +483,7 @@ private theorem ev_hash_match_body_wp (Γ : Env)
             fsteps_nogrp
             ftactic =>
               have hm_p0 := ev_pack_single_heap (a := .scratch_buf) (by decide)
-                (by simpa only [arrAtom] using hm_scr)
+                (by simpa only [arrset_simp] using hm_scr)
               clear hm_scr
               refine wp_join_group MatchP ?_ ?_
               · rintro _ ⟨matched, mlhs, _⟩ mm ⟨hm_m, vs_m, hcfgm, htm_m, hokm, heqvm, hmm⟩
@@ -839,7 +839,7 @@ public theorem ev_hash_wp (Γ : Env)
                                         let pack0 : Unit → EvHeap hp' hp vsp R mp := fun () =>
                                           ev_pack_single_heap (a := .scratch_buf) (by decide)
                                             (by rw [← hsc_p_eq] at hm_scr
-                                                simpa only [arrAtom] using hm_scr)
+                                                simpa only [arrset_simp] using hm_scr)
                                         let InsP : Tup Val [] → Mem 64 → Prop :=
                                           fun () mins => ∃ h_ins vs_ins,
                                             vs_ins.tmp_lits = vsi0.tmp_lits ∧
@@ -973,7 +973,7 @@ public theorem ev_hash_wp (Γ : Env)
                                     · ftactic =>
                                         have hm_p0 := ev_pack_single_heap (a := .scratch_buf)
                                           (by decide) (by rw [← hsc_p_eq] at hm_scr
-                                                          simpa only [arrAtom] using hm_scr)
+                                                          simpa only [arrset_simp] using hm_scr)
                                         have hslot_n : ((slot + 1#64) &&& (ht_sz64 - 1#64)).toNat <
                                             ht_sz64.toNat := ev_ht_slot_lt hht_pos
                                         have hpr1 : (probes + 1#64).toNat = probes.toNat + 1 := by
@@ -1000,7 +1000,7 @@ public theorem ev_hash_wp (Γ : Env)
                                     · ftactic =>
                                         have hm_p0 := ev_pack_single_heap (a := .scratch_buf)
                                           (by decide) (by rw [← hsc_p_eq] at hm_scr
-                                                          simpa only [arrAtom] using hm_scr)
+                                                          simpa only [arrset_simp] using hm_scr)
                                         have hslot_n : ((slot + 1#64) &&& (ht_sz64 - 1#64)).toNat <
                                             ht_sz64.toNat := ev_ht_slot_lt hht_pos
                                         have hpr1 : (probes + 1#64).toNat = probes.toNat + 1 := by
@@ -1083,7 +1083,8 @@ public theorem ev_hash_wp (Γ : Env)
                                           · ftactic =>
                                               have hm_p0 := ev_pack_single_heap (a := .scratch_buf)
                                                 (by decide) (by rw [← hsc_p_eq] at hm_scr
-                                                                simpa only [arrAtom] using hm_scr)
+                                                                simpa only [arrset_simp] using
+                                                                  hm_scr)
                                               clear hm_scr
                                               have hng : (emword &&& congGarbFlag) = 0#32 := by
                                                 have h1 : vsp.scratch_buf[(vsp.scratch_buf[

@@ -50,6 +50,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Clause.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Internal.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Internal.InitHelpers
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shard 3 `Spec.Le` Callee-Weakening Adapters (`Proofs.Full.Adapters3`)
@@ -757,7 +758,7 @@ private theorem init_arrs_mem_to_arrSet {hd : FullHdr} {avail : Nat}
     Spec.Internal.initPadU32C at hm
   unfold ArrSet ArrayFieldTag.all ArrayFieldTag.coreArrays ArrayFieldTag.scratchArrays
   simp only [List.cons_append, List.nil_append, List.map_cons, List.map_nil, ArrSet.sepL,
-    sep_emp, arrAtom, initVsOfDynArrs, i8, i32, array64_eq_array] at hm ⊢
+    sep_emp, arrset_simp, initVsOfDynArrs, i8, i32, array64_eq_array] at hm ⊢
   dsimp only [Spec.Internal.initPad, Spec.Internal.initPadBytes, Spec.Internal.initPadU32A,
     Spec.Internal.initPadU32B, Spec.Internal.initPadU32C]
   framecalc using hm

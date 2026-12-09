@@ -41,7 +41,7 @@ private theorem mt_arrSet_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h congMarkTrailArrs vs =
       (array (t := i32) h.trail vs.trail ⋆ array (t := i32) h.repr vs.repr ⋆
         array (t := i32) h.tarjan_mark vs.tarjan_mark) := by
-  simp only [congMarkTrailArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [congMarkTrailArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 private theorem mt_arrSet_upd (h : FullHdr) (vs : ArrVals) (repr' tmk' : List (BitVec 32)) :
     ArrSet h congMarkTrailArrs ((vs.set .repr repr').set .tarjan_mark tmk') =

@@ -238,7 +238,7 @@ public theorem elimVars_update_mclr {F : ElimExtraFrame} {F0 : CNF Nat}
    coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
      rfl rfl rfl rfl rfl rfl rfl rfl rfl,
    hs.lm, hs.tmk, hs.nodup, hs.ll, hs.dense, hs.gu23,
-   by fcarve [.min_clr]; simp only [ArrSet.cons, ArrSet.nil, arrAtom]; framecalc⟩
+   by fcarve [.min_clr]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp]; framecalc⟩
 
 public theorem elimVars_update_ws1 {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -252,7 +252,7 @@ public theorem elimVars_update_ws1 {F : ElimExtraFrame} {F0 : CNF Nat}
    coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
      rfl rfl rfl rfl rfl rfl rfl rfl rfl,
    hs.lm, hs.tmk, hs.nodup, hs.ll, hs.dense, hs.gu23,
-   by fcarve [.work_stk1]; simp only [ArrSet.cons, ArrSet.nil, arrAtom]; framecalc⟩
+   by fcarve [.work_stk1]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp]; framecalc⟩
 
 public theorem elimVars_update_ws2 {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -269,7 +269,7 @@ public theorem elimVars_update_ws2 {F : ElimExtraFrame} {F0 : CNF Nat}
      rfl rfl rfl rfl rfl rfl rfl rfl rfl,
    hs.lm, hs.tmk, hs.nodup, hs.ll, hs.dense, hs.gu23,
    by fcarve [.watch_vec, .watch_stk, .work_stk2]
-      simp only [ArrSet.cons, ArrSet.nil, arrAtom]; framecalc⟩
+      simp only [ArrSet.cons, ArrSet.nil, arrset_simp]; framecalc⟩
 
 public theorem elimVars_update_flags {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -283,7 +283,7 @@ public theorem elimVars_update_flags {F : ElimExtraFrame} {F0 : CNF Nat}
    coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
      rfl rfl rfl rfl rfl rfl rfl rfl rfl,
    hs.lm, hs.tmk, hs.nodup, hs.ll, hs.dense, hs.gu23,
-   by fcarve [.flags]; simp only [ArrSet.cons, ArrSet.nil, arrAtom]; framecalc⟩
+   by fcarve [.flags]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp]; framecalc⟩
 
 public theorem elimVars_update_scr {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -298,7 +298,7 @@ public theorem elimVars_update_scr {F : ElimExtraFrame} {F0 : CNF Nat}
    coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
      rfl rfl rfl rfl rfl rfl rfl rfl rfl,
    hs.lm, hs.tmk, hs.nodup, hs.ll, hs.dense, hs.gu23,
-   by fcarve [.scratch_buf]; simp only [ArrSet.cons, ArrSet.nil, arrAtom]; framecalc⟩
+   by fcarve [.scratch_buf]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp]; framecalc⟩
 
 public theorem elimVars_update_flags_fuel {F : ElimExtraFrame} (hF : ElimFrameOk F)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr}
@@ -326,7 +326,7 @@ public theorem elimVars_update_flags_fuel {F : ElimExtraFrame} (hF : ElimFrameOk
       rfl rfl rfl rfl rfl rfl rfl rfl rfl,
     hs.lm, hs.tmk, hs.nodup, hs.ll, hs.dense, hs.gu23,
     by rw [← hF hp h h' hcfg]; fcarve [.flags, .values]
-       simp only [ArrSet.cons, ArrSet.nil, arrAtom]; framecalc⟩
+       simp only [ArrSet.cons, ArrSet.nil, arrset_simp]; framecalc⟩
 
 /-! ## 4. Callee Transition Bridges on `ElimVarsInv` -/
 
@@ -470,7 +470,7 @@ public theorem elimVars_call_push {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
      hs.lm, hs.tmk, hs.nodup, hs.ll, hs.dense, hs.gu23,
      by dsimp only [bveOccFrame] at hm'
         fcarve [.watch_vec, .watch_stk, .q_stamp, .score, .work_stk1, .work_stk2, .sim_sig]
-        simp only [vs', ArrVals.set, ArrSet.cons, ArrSet.nil, arrAtom]; framecalc⟩ rfl
+        simp only [vs', arrset_simp, ArrSet.cons, ArrSet.nil]; framecalc⟩ rfl
 
 public theorem elimVars_call_pop {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp hlen : BitVec 64}
@@ -496,7 +496,7 @@ public theorem elimVars_call_pop {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
        rfl rfl rfl rfl rfl rfl rfl rfl rfl,
      hs.lm, hs.tmk, hs.nodup, hs.ll, hs.dense, hs.gu23,
      by fcarve [.work_stk1, .sim_sig]
-        simp only [ArrVals.set, ArrSet.cons, ArrSet.nil, arrAtom]; framecalc⟩
+        simp only [arrset_simp, ArrSet.cons, ArrSet.nil]; framecalc⟩
 
 public theorem elimVars_call_elimVar {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {v : BitVec 32}

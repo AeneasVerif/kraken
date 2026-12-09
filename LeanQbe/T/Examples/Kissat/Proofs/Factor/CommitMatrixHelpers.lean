@@ -220,8 +220,7 @@ public theorem arrLensOk_set_same_len {h : FullHdr} {arrs : List ArrayFieldTag}
   intro b hb
   by_cases hba : b = a
   · subst hba; simpa [ArrVals.get_set_self, hlen] using hl b hb
-  · cases a <;> cases b <;>
-      first | exact absurd rfl hba | simpa [ArrVals.get, ArrVals.set] using hl _ hb
+  · rw [ArrVals.get_set_ne vs hba]; exact hl b hb
 
 public theorem arrLensOk_set_elem {h : FullHdr} {arrs : List ArrayFieldTag}
     {vs : ArrVals} (hl : ArrLensOk h arrs vs) {a : ArrayFieldTag}

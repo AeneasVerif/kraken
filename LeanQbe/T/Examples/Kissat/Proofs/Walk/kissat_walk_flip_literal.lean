@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Walk.PickTailHelpers
 public import LeanQbe.T.Examples.Kissat.Src.Walk
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_walk_flip_literal`
@@ -871,7 +872,7 @@ public theorem kissat_walk_flip_literal_wp (Γ : Env) :
   have htmk_len : vs.tarjan_mark.length = 2 * h.max_vars.toNat := hlen .tarjan_mark (by decide)
   have htrc_len : vs.tarjan_reach.length = 2 * h.max_vars.toNat := hlen .tarjan_reach (by decide)
   have hscr_len : vs.scratch_buf.length = h.scratch_cap.toNat := hlen .scratch_buf (by decide)
-  simp only [walkFlipArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm
+  simp only [walkFlipArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm
   have hret_early : ∀ r : BitVec 64, r.toNat ≤ ncl.toNat → Q (r, ()) m := fun r hr => by
     have hlow : (r &&& 0xFFFFFFFF#64).toNat ≤ ncl.toNat := by
       have : (r &&& 0xFFFFFFFF#64).toNat ≤ r.toNat := by
@@ -880,7 +881,7 @@ public theorem kissat_walk_flip_literal_wp (Γ : Env) :
         exact Nat.mod_le _ _
       omega
     exact hQ vs.walk_vals vs.scratch_buf r m rfl rfl (walkScrPrefixPres_refl _) hlow
-      (by simpa only [walkFlipArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, ArrVals.set]
+      (by simpa only [walkFlipArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
         using hm)
   have hm_box : Unit → (Eq (h.At hp) ⋆ array (t := i8) h.walk_vals vs.walk_vals ⋆
       array (t := i32) h.tarjan_mark vs.tarjan_mark ⋆

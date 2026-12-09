@@ -11,6 +11,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_walk_connect_occurrences`
@@ -52,11 +53,11 @@ public theorem kissat_walk_connect_occurrences_wp (Γ : Env) :
   have htmk_len : vs.tarjan_mark.length = 2 * h.max_vars.toNat := hlen .tarjan_mark (by decide)
   have htrc_len : vs.tarjan_reach.length = 2 * h.max_vars.toNat := hlen .tarjan_reach (by decide)
   have hscr_len : vs.scratch_buf.length = h.scratch_cap.toNat := hlen .scratch_buf (by decide)
-  simp only [walkConnectArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm
+  simp only [walkConnectArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm
   have hret0 : Q (0#64, ()) m := by
     refine hQ vs.wsort vs.tarjan_mark vs.tarjan_reach vs.scratch_buf 0#64 m
       rfl rfl rfl rfl (walkScrPrefixPres_refl _) (Nat.zero_le _) ?_
-    simpa only [walkConnectArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, ArrVals.set] using hm
+    simpa only [walkConnectArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] using hm
   sym =>
     fsteps_nogrp
     · ftactic => exact hret0
@@ -324,8 +325,7 @@ public theorem kissat_walk_connect_occurrences_wp (Γ : Env) :
                                     · ftactic => exact ⟨ws3, scr3, hws3, hscr3, hpre3, hm3⟩
                 · ftactic =>
                     refine hQ ws3 tmk2 trc2 scr3 ulen m3 hws3 htmk2 htrc2 hscr3 hpre3 hulen_le ?_
-                    simp only [walkConnectArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp,
-                      ArrVals.set]
+                    simp only [walkConnectArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
                     exact by framecalc using hm3)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Walk

@@ -118,7 +118,7 @@ public theorem arenaArrSet_loopHdr {h : FullHdr} {wl wu nb oom : BitVec 64}
       array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.last_learned ll ⋆
       array (t := i32) h.wsort ws) := by
   simp only [compactArenaArrs, arenaArrVals, arenaLoopHdr, ArrSet.cons, ArrSet.nil,
-    arrAtom, sep_emp, sep_assoc]
+    arrset_simp, sep_emp, sep_assoc]
 
 @[reducible] private def arenaLens (h : FullHdr) :=
   (arrSetLens h compactArenaArrs compactArenaArrs_nodup).toStateLens
@@ -126,7 +126,7 @@ public theorem arenaArrSet_loopHdr {h : FullHdr} {wl wu nb oom : BitVec 64}
 private theorem arenaArrSet_eq_ws {h : FullHdr} {wl wu nb oom : BitVec 64} {vs : ArrVals} :
     ArrSet (arenaLoopHdr h wl wu nb oom) compactArenaArrs vs = Ws.At (arenaLens h) vs :=
   (show ArrSet (arenaLoopHdr h wl wu nb oom) compactArenaArrs vs = ArrSet h compactArenaArrs vs by
-    simp only [compactArenaArrs, arenaLoopHdr, ArrSet.cons, ArrSet.nil, arrAtom]).trans
+    simp only [compactArenaArrs, arenaLoopHdr, ArrSet.cons, ArrSet.nil, arrset_simp]).trans
     (arrSet_eq_wsAt h compactArenaArrs compactArenaArrs_nodup vs)
 
 private theorem ws_eq_arenaArrSet {h : FullHdr} (wl wu nb oom : BitVec 64) {vs : ArrVals} :
@@ -182,7 +182,7 @@ private theorem arena_frame_upd_arr {F : BitVec 64 → FullHdr → Mem 64 → Pr
     have h6 := hcfg .watch_stk (by decide); have h7 := hcfg .last_learned (by decide)
     have h8 := hcfg .wsort (by decide)
     dsimp only [ArrayFieldTag.ptr] at h0 h1' h2' h3 h4 h5 h6 h7 h8
-    simp only [compactArenaArrs, ArrSet.cons, ArrSet.nil, arrAtom,
+    simp only [compactArenaArrs, ArrSet.cons, ArrSet.nil, arrset_simp,
       h0, h1', h2', h3, h4, h5, h6, h7, h8]
   rw [harr] at hm
   have hm' : (Eq (h2.At hp) ⋆ (ArrSet h2 compactArenaArrs vs ⋆ (F hp h2 ⋆ R))) m :=

@@ -18,6 +18,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_vivify_collect` (`Proofs.Vivify.kissat_vivify_collect`)
@@ -64,25 +65,25 @@ private abbrev collectRestArRr : List ArrayFieldTag :=
 private theorem collect_sub_tr (h : FullHdr) (vs : ArrVals) :
     ArrSet h [ArrayFieldTag.tarjan_reach] vs =
       array (t := i32) h.tarjan_reach vs.tarjan_reach := by
-  simp only [ArrSet, List.map, ArrSet.sepL, arrAtom, sep_emp]
+  simp only [ArrSet, List.map, ArrSet.sepL, arrset_simp, sep_emp]
 
 private theorem collect_sub_ar (h : FullHdr) (vs : ArrVals) :
     ArrSet h [ArrayFieldTag.arena] vs = array (t := i32) h.arena vs.arena := by
-  simp only [ArrSet, List.map, ArrSet.sepL, arrAtom, sep_emp]
+  simp only [ArrSet, List.map, ArrSet.sepL, arrset_simp, sep_emp]
 
 private theorem collect_sub_rr (h : FullHdr) (vs : ArrVals) :
     ArrSet h [ArrayFieldTag.red_refs] vs = array (t := i32) h.red_refs vs.red_refs := by
-  simp only [ArrSet, List.map, ArrSet.sepL, arrAtom, sep_emp]
+  simp only [ArrSet, List.map, ArrSet.sepL, arrset_simp, sep_emp]
 
 private theorem collect_sub_ar_tr (h : FullHdr) (vs : ArrVals) :
     ArrSet h [ArrayFieldTag.arena, .tarjan_reach] vs =
       (array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.tarjan_reach vs.tarjan_reach) := by
-  simp only [ArrSet, List.map, ArrSet.sepL, arrAtom, sep_emp]
+  simp only [ArrSet, List.map, ArrSet.sepL, arrset_simp, sep_emp]
 
 private theorem collect_sub_ar_rr (h : FullHdr) (vs : ArrVals) :
     ArrSet h [ArrayFieldTag.arena, .red_refs] vs =
       (array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.red_refs vs.red_refs) := by
-  simp only [ArrSet, List.map, ArrSet.sepL, arrAtom, sep_emp]
+  simp only [ArrSet, List.map, ArrSet.sepL, arrset_simp, sep_emp]
 
 private theorem collect_carve_tr {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
