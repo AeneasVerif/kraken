@@ -924,6 +924,7 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Cc
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.CcLfk
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Crp
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.CrpCheck
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.CrpMatch
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Cutsat
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Lfk1
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Lfk2
