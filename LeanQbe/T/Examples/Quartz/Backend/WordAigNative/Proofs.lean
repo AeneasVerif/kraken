@@ -53,7 +53,7 @@ private theorem wordAigOk_of_checks {aigBs wordBs witBs : List UInt8}
           (rdU32At wordBs 12).toNat (rdU32At wordBs 20).toNat
           (rdU32At witBs 4).toNat (rdU32At witBs 8).toNat (rdU32At witBs 12).toNat s) :
     WordAigOk aigBs wordBs witBs := by
-  rcases hAWf with ⟨_, _, hNodes, _, _⟩
+  rcases hAWf with ⟨_, _, hNodes, _, _, _⟩
   rcases hWWf with ⟨_, _, hWInB, hWRegB, _, _, _, _, _, _⟩
   rcases hWitWf with ⟨_, _, hSlotsEq, _⟩
   rcases hTopo with ⟨hAnds, hNext, hOuts⟩
@@ -155,7 +155,8 @@ theorem checkWordAig_wp (Γ : Env)
     have h := of_decide_eq_false hwit16; change ¬ witBs.length < 16 at h; omega
   wa_step_straight
   refine ⟨_, loadVal_u32_At_zero (by omega) hA64 hmA, ?_⟩
-  refine wp_jnz_eq32_split (fun _ => ?_) (fun _ => by t_wp_unfold; exact hRet0)
+  refine wp_jnz_eq32_split (fun hAMagBv => ?_) (fun _ => by t_wp_unfold; exact hRet0)
+  have hAMag : rdU32At aigBs 0 = wag1Magic := (bv32_eq_iff _ wag1Magic).mp hAMagBv
   wa_step_straight
   refine ⟨_, loadVal_u32_At_zero (by omega) hW64 hmW, ?_⟩
   refine wp_jnz_eq32_split (fun _ => ?_) (fun _ => by t_wp_unfold; exact hRet0)
@@ -194,7 +195,7 @@ theorem checkWordAig_wp (Γ : Env)
   refine wp_jnz_eq_split (fun hALenOk => ?_) (fun _ => by t_wp_unfold; exact hRet0)
   have hALen : aigBs.length = 20 + 8 * nG + 4 * nL + 4 * nO := by
     have := (bv64_ofNat_eq_iff hALt64 (by omega)).mp hALenOk; omega
-  have hAWf : AigBufWf aigBs := ⟨hA20, hA64, hATot, hAOBd, hALen⟩
+  have hAWf : AigBufWf aigBs := ⟨hA20, hA64, hATot, hAOBd, hALen, hAMag⟩
   wa_step_straight
   refine ⟨_, loadVal_u32_At (off := 4) (by omega) hW64 hmW, ?_⟩
   refine ⟨_, loadVal_u32_At (off := 8) (by omega) hW64 hmW, ?_⟩

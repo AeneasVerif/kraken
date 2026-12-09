@@ -31,6 +31,8 @@ namespace LeanQbe.T.Examples.Quartz.Backend.WordAigNative
 
 open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.Native
+open LeanQbe.T.Examples.Bitblast.Ref
+open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Seq
 open LeanQbe.T.Examples.Cec.ShardCoverNative
 
@@ -229,9 +231,26 @@ theorem stepCall {Γ : Env} {as bs rs : List Ty} {Q : Post rs} {X : XPost} {m : 
     wp Γ Q X (.call f (as := as) (bs := bs) args k) m :=
   ⟨P, X, hcall, hk, fun _ _ _ _ hx => hx⟩
 
-/-! ## 2. Raw Byte-Level `WAG1` Gate Predicates & Bridge to `Check*Lit` -/
+/-! ## 2. Raw Byte-Level `WAG1` / `CEC2` Gate Predicates & Bridge to `Check*Lit` -/
 
-/-- Well-formed `WAG1` header + exact length invariant shared across all checkers. -/
+/-- Number of non-gate AIG nodes (`nPi + 1` for `CEC2`, `nI + nL + 1` for `WAG1`). -/
+@[expose] def aigHdrAtoms (aigBs : List UInt8) : Nat :=
+  if rdU32At aigBs 0 = cec2Magic then (rdU32At aigBs 8).toNat + 1
+  else (rdU32At aigBs 4).toNat + (rdU32At aigBs 8).toNat + 1
+
+/-- Number of AIG AND gates (`nGates` at offset `12` for `CEC2`, `16` for `WAG1`). -/
+@[expose] def aigHdrGates (aigBs : List UInt8) : Nat :=
+  if rdU32At aigBs 0 = cec2Magic then (rdU32At aigBs 12).toNat
+  else (rdU32At aigBs 16).toNat
+
+/-- Unified gate-array well-formedness supporting BOTH `WAG1` and `CEC2` buffers. -/
+@[expose] def AigGatesWf (aigBs : List UInt8) : Prop :=
+  20 ≤ aigBs.length ∧
+  aigBs.length ≤ 2 ^ 64 ∧
+  aigHdrAtoms aigBs + aigHdrGates aigBs < 0x04000000 ∧
+  20 + 8 * aigHdrGates aigBs ≤ aigBs.length
+
+/-- Well-formed `WAG1` header + exact length invariant. -/
 @[expose] def AigBufWf (aigBs : List UInt8) : Prop :=
   20 ≤ aigBs.length ∧
   aigBs.length ≤ 2 ^ 64 ∧
@@ -241,15 +260,37 @@ theorem stepCall {Γ : Env} {as bs rs : List Ty} {Q : Post rs} {X : XPost} {m : 
   let nG := (rdU32At aigBs 16).toNat
   nI + nL + 1 + nG < 0x04000000 ∧
   nO ≤ 1048576 ∧
-  aigBs.length = 20 + 8 * nG + 4 * nL + 4 * nO
+  aigBs.length = 20 + 8 * nG + 4 * nL + 4 * nO ∧
+  rdU32At aigBs 0 = wag1Magic
 
-/-- Raw byte-level `CheckAndLit` over `aigBs`. -/
+theorem wag1Magic_ne_cec2Magic : wag1Magic ≠ cec2Magic := by decide
+
+theorem aigHdrAtoms_wag1 {aigBs : List UInt8} (h : rdU32At aigBs 0 = wag1Magic) :
+    aigHdrAtoms aigBs = (rdU32At aigBs 4).toNat + (rdU32At aigBs 8).toNat + 1 := by
+  unfold aigHdrAtoms; rw [h, ite_eq_right wag1Magic_ne_cec2Magic]
+
+theorem aigHdrGates_wag1 {aigBs : List UInt8} (h : rdU32At aigBs 0 = wag1Magic) :
+    aigHdrGates aigBs = (rdU32At aigBs 16).toNat := by
+  unfold aigHdrGates; rw [h, ite_eq_right wag1Magic_ne_cec2Magic]
+
+theorem aigHdrAtoms_cec2 {aigBs : List UInt8} (h : rdU32At aigBs 0 = cec2Magic) :
+    aigHdrAtoms aigBs = (rdU32At aigBs 8).toNat + 1 := by
+  unfold aigHdrAtoms; rw [ite_eq_left h]
+
+theorem aigHdrGates_cec2 {aigBs : List UInt8} (h : rdU32At aigBs 0 = cec2Magic) :
+    aigHdrGates aigBs = (rdU32At aigBs 12).toNat := by
+  unfold aigHdrGates; rw [ite_eq_left h]
+
+theorem AigBufWf.toAigGatesWf {aigBs : List UInt8} (h : AigBufWf aigBs) : AigGatesWf aigBs := by
+  rcases h with ⟨h20, h64, hTot, _, hLen, hMag⟩
+  refine ⟨h20, h64, ?_, ?_⟩
+  · rw [aigHdrAtoms_wag1 hMag, aigHdrGates_wag1 hMag]; exact hTot
+  · rw [aigHdrGates_wag1 hMag]; omega
+
+/-- Raw byte-level `CheckAndLit` over either `WAG1` or `CEC2` `aigBs`. -/
 @[expose] def CheckAndRaw (aigBs : List UInt8) (res a b : UInt32) : Prop :=
-  let nI := (rdU32At aigBs 4).toNat
-  let nL := (rdU32At aigBs 8).toNat
-  let nG := (rdU32At aigBs 16).toNat
-  let nAtoms := nI + nL + 1
-  let total := nAtoms + nG
+  let nAtoms := aigHdrAtoms aigBs
+  let total := nAtoms + aigHdrGates aigBs
   (a >>> 1).toNat < total ∧
   (b >>> 1).toNat < total ∧
   if a = 0 ∨ b = 0 then res = 0
@@ -276,10 +317,7 @@ theorem stepCall {Γ : Env} {as bs rs : List Ty} {Q : Post rs} {X : XPost} {m : 
 
 /-- Raw byte-level `CheckIteLit` over `aigBs`. -/
 @[expose] def CheckIteRaw (aigBs : List UInt8) (res c t f w1 w2 : UInt32) : Prop :=
-  let nI := (rdU32At aigBs 4).toNat
-  let nL := (rdU32At aigBs 8).toNat
-  let nG := (rdU32At aigBs 16).toNat
-  (t = f ∧ res = t ∧ (t >>> 1).toNat < nI + nL + 1 + nG) ∨
+  (t = f ∧ res = t ∧ (t >>> 1).toNat < aigHdrAtoms aigBs + aigHdrGates aigBs) ∨
   (CheckAndRaw aigBs w1 c t ∧ CheckAndRaw aigBs w2 (c ^^^ 1) f ∧ CheckOrRaw aigBs res w1 w2)
 
 /-- Raw byte-level `CheckFaLit` over `aigBs`. -/
@@ -295,6 +333,7 @@ theorem checkAndRaw_to_lit {aigBs : List UInt8} {g : AigerSeq} (hv : WagAigView 
     {res a b : UInt32} (h : CheckAndRaw aigBs res a b) :
     CheckAndLit g.toAig res a b := by
   dsimp only [CheckAndRaw] at h
+  rw [aigHdrAtoms_wag1 hv.magic_eq, aigHdrGates_wag1 hv.magic_eq] at h
   dsimp only [CheckAndLit, AigerSeq.toAig]
   have hA : g.I + g.L + 1 = (rdU32At aigBs 4).toNat + (rdU32At aigBs 8).toNat + 1 := by
     rw [hv.i_eq, hv.l_eq]
@@ -338,6 +377,7 @@ theorem checkIteRaw_to_lit {aigBs : List UInt8} {g : AigerSeq} (hv : WagAigView 
     CheckIteLit g.toAig res c t f w1 w2 := by
   rcases h with ⟨h1, h2, h3⟩ | ⟨h1, h2, h3⟩
   · left
+    rw [aigHdrAtoms_wag1 hv.magic_eq, aigHdrGates_wag1 hv.magic_eq] at h3
     refine ⟨h1, h2, ?_⟩
     dsimp only [AigerSeq.toAig]
     rw [hv.ands_sz, ← hv.i_eq, ← hv.l_eq, ← hv.a_eq]; exact h3
@@ -351,12 +391,80 @@ theorem checkFaRaw_to_lit {aigBs : List UInt8} {g : AigerSeq} (hv : WagAigView a
   ⟨checkXorRaw_to_lit hv h.1, checkXorRaw_to_lit hv h.2.1, checkAndRaw_to_lit hv h.2.2.1,
    checkAndRaw_to_lit hv h.2.2.2.1, checkOrRaw_to_lit hv h.2.2.2.2⟩
 
+/-- Lift `CheckAndRaw` on a `CEC2` buffer directly to `CheckAndLit origProb.orig`. -/
+theorem checkAndRaw_to_cec_lit {cecBs : List UInt8} {p : CecProb}
+    (hParse : parseCecProb cecBs = some p) {res a b : UInt32} (h : CheckAndRaw cecBs res a b) :
+    CheckAndLit p.orig res a b := by
+  have hL := parseCecProb_layout hParse
+  dsimp only [CheckAndRaw] at h
+  rw [aigHdrAtoms_cec2 hL.magic_eq, aigHdrGates_cec2 hL.magic_eq] at h
+  dsimp only [CheckAndLit]
+  have hA : p.orig.A + 1 = (rdU32At cecBs 8).toNat + 1 := by rw [hL.nPi_eq]
+  have hG : p.orig.nodes.size = (rdU32At cecBs 12).toNat := hL.nGates_eq.symm
+  refine ⟨by rw [hA, hG]; exact h.1, by rw [hA, hG]; exact h.2.1, ?_⟩
+  have hb := h.2.2
+  by_cases h0 : a = 0 ∨ b = 0
+  · simp only [h0, ↓reduceIte] at hb ⊢; exact hb
+  · simp only [h0, ↓reduceIte] at hb ⊢
+    by_cases ha1 : a = 1
+    · simp only [ha1, ↓reduceIte] at hb ⊢; exact hb
+    · simp only [ha1, ↓reduceIte] at hb ⊢
+      by_cases hb1 : b = 1
+      · simp only [hb1, ↓reduceIte] at hb ⊢; exact hb
+      · simp only [hb1, ↓reduceIte] at hb ⊢
+        by_cases hab : a = b
+        · simp only [hab, ↓reduceIte] at hb ⊢; exact hb
+        · simp only [hab, ↓reduceIte] at hb ⊢
+          by_cases hinv : a = (b ^^^ 1)
+          · simp only [hinv, ↓reduceIte] at hb ⊢; exact hb
+          · simp only [hinv, ↓reduceIte] at hb ⊢
+            rcases hb with ⟨heven, hge, hlt, hpair⟩
+            have hidx : (res >>> 1).toNat - (p.orig.A + 1) < p.orig.nodes.size := by
+              rw [hA, hG]; omega
+            refine ⟨heven, by rw [hA]; exact hge, hidx, ?_⟩
+            rw [hL.gates_eq _ hidx]; simpa [← hA] using hpair
+
+theorem checkOrRaw_to_cec_lit {cecBs : List UInt8} {p : CecProb}
+    (hParse : parseCecProb cecBs = some p) {res a b : UInt32} (h : CheckOrRaw cecBs res a b) :
+    CheckOrLit p.orig res a b :=
+  checkAndRaw_to_cec_lit hParse h
+
+theorem checkXorRaw_to_cec_lit {cecBs : List UInt8} {p : CecProb}
+    (hParse : parseCecProb cecBs = some p) {res a b w1 w2 : UInt32}
+    (h : CheckXorRaw cecBs res a b w1 w2) :
+    CheckXorLit p.orig res a b w1 w2 :=
+  ⟨checkAndRaw_to_cec_lit hParse h.1, checkAndRaw_to_cec_lit hParse h.2.1,
+   checkAndRaw_to_cec_lit hParse h.2.2⟩
+
+theorem checkIteRaw_to_cec_lit {cecBs : List UInt8} {p : CecProb}
+    (hParse : parseCecProb cecBs = some p) {res c t f w1 w2 : UInt32}
+    (h : CheckIteRaw cecBs res c t f w1 w2) :
+    CheckIteLit p.orig res c t f w1 w2 := by
+  rcases h with ⟨h1, h2, h3⟩ | ⟨h1, h2, h3⟩
+  · left
+    have hL := parseCecProb_layout hParse
+    rw [aigHdrAtoms_cec2 hL.magic_eq, aigHdrGates_cec2 hL.magic_eq] at h3
+    refine ⟨h1, h2, ?_⟩
+    rw [← hL.nPi_eq, ← hL.nGates_eq]; exact h3
+  · right
+    exact ⟨checkAndRaw_to_cec_lit hParse h1, checkAndRaw_to_cec_lit hParse h2,
+      checkOrRaw_to_cec_lit hParse h3⟩
+
+theorem checkFaRaw_to_cec_lit {cecBs : List UInt8} {p : CecProb}
+    (hParse : parseCecProb cecBs = some p)
+    {sum cout a b cin w1 w2 axb w3 w4 ab cAxb : UInt32}
+    (h : CheckFaRaw cecBs sum cout a b cin w1 w2 axb w3 w4 ab cAxb) :
+    CheckFaLit p.orig sum cout a b cin w1 w2 axb w3 w4 ab cAxb :=
+  ⟨checkXorRaw_to_cec_lit hParse h.1, checkXorRaw_to_cec_lit hParse h.2.1,
+   checkAndRaw_to_cec_lit hParse h.2.2.1, checkAndRaw_to_cec_lit hParse h.2.2.2.1,
+   checkOrRaw_to_cec_lit hParse h.2.2.2.2⟩
+
 /-! ## 3. `wa_check_and`, `wa_check_xor`, `wa_check_ite`, `wa_check_fa` -/
 
 @[expose] def waCheckAndSpec : Spec [i64, i32, i32, i32] [i64] :=
   fun (aig, res, a, b, ()) m Q _ =>
     ∃ (aigBs : List UInt8) (R : Mem 64 → Prop),
-      AigBufWf aigBs ∧
+      AigGatesWf aigBs ∧
       (Eq (aigBs.At aig) ⋆ R) m ∧
       (∀ rc : BitVec 64,
         (rc = 0#64 ∨ (rc = 1#64 ∧
@@ -366,12 +474,9 @@ theorem checkFaRaw_to_lit {aigBs : List UInt8} {g : AigerSeq} (hv : WagAigView a
 theorem waCheckAnd_wp (Γ : Env) :
     ∀ xs m Q X, waCheckAndSpec xs m Q X → Func.wp Γ waCheckAndBody xs m Q X := by
   rintro ⟨aig, res, a, b, ⟨⟩⟩ m Q X ⟨aigBs, R, hWf, hm, hQ⟩
-  rcases hWf with ⟨h20, h64, hTot, hOBd, hLen⟩
-  let nI := (rdU32At aigBs 4).toNat
-  let nL := (rdU32At aigBs 8).toNat
-  let nO := (rdU32At aigBs 12).toNat
-  let nG := (rdU32At aigBs 16).toNat
-  let nAtoms := nI + nL + 1
+  rcases hWf with ⟨h20, h64, hTot, hLen⟩
+  let nAtoms := aigHdrAtoms aigBs
+  let nG := aigHdrGates aigBs
   let total := nAtoms + nG
   let rU := UInt32.ofBitVec res
   let aU := UInt32.ofBitVec a
@@ -380,13 +485,40 @@ theorem waCheckAnd_wp (Γ : Env) :
   have haEq : aU.toBitVec = a := rfl
   have hbEq : bU.toBitVec = b := rfl
   dsimp only [Func.wp, waCheckAndBody]; t_wp_unfold
+  refine ⟨_, loadVal_u32_At_zero (by omega) h64 hm, ?_⟩
   refine ⟨_, loadVal_u32_At (off := 4) (by omega) h64 hm, ?_⟩
   refine ⟨_, loadVal_u32_At (off := 8) (by omega) h64 hm, ?_⟩
+  refine ⟨_, loadVal_u32_At (off := 12) (by omega) h64 hm, ?_⟩
   refine ⟨_, loadVal_u32_At (off := 16) (by omega) h64 hm, ?_⟩
-  simp only [extuw_toBitVec]
-  rw [bv64_ofNat_add (by omega : nI + nL < 2 ^ 64),
-    bv64_ofNat_add_lit (nI + nL) 1 (by omega),
-    bv64_ofNat_add (by omega : nAtoms + nG < 2 ^ 64)]
+  have hSel :
+      (if (rdU32At aigBs 0).toBitVec = 843269443 then (0 : BitVec 32)
+        else (rdU32At aigBs 4).toBitVec).setWidth 64 +
+      (rdU32At aigBs 8).toBitVec.setWidth 64 + 1 = BitVec.ofNat 64 nAtoms ∧
+      (if (rdU32At aigBs 0).toBitVec = 843269443 then (rdU32At aigBs 12).toBitVec
+        else (rdU32At aigBs 16).toBitVec).setWidth 64 = BitVec.ofNat 64 nG := by
+    by_cases hC : rdU32At aigBs 0 = cec2Magic
+    · have hEq : (rdU32At aigBs 0).toBitVec = 843269443 := by rw [hC]; rfl
+      simp only [hEq, ↓reduceIte, extuw_toBitVec]
+      have hA : nAtoms = (rdU32At aigBs 8).toNat + 1 := aigHdrAtoms_cec2 hC
+      have hG : nG = (rdU32At aigBs 12).toNat := aigHdrGates_cec2 hC
+      have h8Lt : (rdU32At aigBs 8).toNat < 2 ^ 32 := (rdU32At aigBs 8).toNat_lt
+      constructor
+      · rw [show (0 : BitVec 32).setWidth 64 = 0#64 from rfl, BitVec.zero_add,
+          bv64_ofNat_add_lit _ 1 (by omega), hA]
+      · rw [hG]
+    · have hNe : (rdU32At aigBs 0).toBitVec ≠ 843269443 := fun h =>
+        hC ((bv32_eq_iff _ cec2Magic).mp h)
+      simp only [hNe, ↓reduceIte, extuw_toBitVec]
+      have hA : nAtoms = (rdU32At aigBs 4).toNat + (rdU32At aigBs 8).toNat + 1 := by
+        unfold nAtoms aigHdrAtoms; rw [ite_eq_right hC]
+      have hG : nG = (rdU32At aigBs 16).toNat := by
+        unfold nG aigHdrGates; rw [ite_eq_right hC]
+      have h4Lt : (rdU32At aigBs 4).toNat < 2 ^ 32 := (rdU32At aigBs 4).toNat_lt
+      have h8Lt : (rdU32At aigBs 8).toNat < 2 ^ 32 := (rdU32At aigBs 8).toNat_lt
+      constructor
+      · rw [bv64_ofNat_add (by omega), bv64_ofNat_add_lit _ 1 (by omega), hA]
+      · rw [hG]
+  simp only [hSel.1, hSel.2, bv64_ofNat_add (by omega : nAtoms + nG < 2 ^ 64)]
   rw [← haEq, bv32_ushr1_eq aU, extuw_toBitVec (aU >>> 1)]
   have hvaLt : (aU >>> 1).toNat < 2 ^ 32 := (aU >>> 1).toNat_lt
   have hvbLt : (bU >>> 1).toNat < 2 ^ 32 := (bU >>> 1).toNat_lt
@@ -503,7 +635,7 @@ theorem waCheckAnd_wp (Γ : Env) :
 @[expose] def waCheckXorSpec : Spec [i64, i32, i32, i32, i32, i32] [i64] :=
   fun (aig, res, a, b, w1, w2, ()) m Q _ =>
     ∃ (aigBs : List UInt8) (R : Mem 64 → Prop),
-      AigBufWf aigBs ∧
+      AigGatesWf aigBs ∧
       (Eq (aigBs.At aig) ⋆ R) m ∧
       (∀ rc : BitVec 64,
         (rc = 0#64 ∨ (rc = 1#64 ∧
@@ -547,7 +679,7 @@ theorem waCheckXor_wp (Γ : Env)
 @[expose] def waCheckIteSpec : Spec [i64, i32, i32, i32, i32, i64] [i64] :=
   fun (aig, c, t, f, res, aux, ()) m Q _ =>
     ∃ (aigBs witBs : List UInt8) (wit : BitVec 64) (auxOff : Nat) (R1 R2 : Mem 64 → Prop),
-      AigBufWf aigBs ∧
+      AigGatesWf aigBs ∧
       witBs.length ≤ 2 ^ 64 ∧
       auxOff + 8 ≤ witBs.length ∧
       aux = wit + BitVec.ofNat 64 auxOff ∧
@@ -573,21 +705,44 @@ theorem waCheckIte_wp (Γ : Env)
   · have htfU : tU = fU := (bv32_eq_iff tU fU).mp htf
     refine ⟨fun hrt => ?_, fun _ => hQ 0#64 (Or.inl rfl)⟩
     have hrtU : rU = tU := (bv32_eq_iff rU tU).mp hrt
-    rcases hWf with ⟨h20, h64, hTot, _, _⟩
-    let nI := (rdU32At aigBs 4).toNat
-    let nL := (rdU32At aigBs 8).toNat
-    let nG := (rdU32At aigBs 16).toNat
+    rcases hWf with ⟨h20, h64, hTot, _⟩
+    let nAtoms := aigHdrAtoms aigBs
+    let nG := aigHdrGates aigBs
+    refine ⟨_, loadVal_u32_At_zero (by omega) h64 hm1, ?_⟩
     refine ⟨_, loadVal_u32_At (off := 4) (by omega) h64 hm1, ?_⟩
     refine ⟨_, loadVal_u32_At (off := 8) (by omega) h64 hm1, ?_⟩
+    refine ⟨_, loadVal_u32_At (off := 12) (by omega) h64 hm1, ?_⟩
     refine ⟨_, loadVal_u32_At (off := 16) (by omega) h64 hm1, ?_⟩
-    simp only [extuw_toBitVec]
-    rw [bv64_ofNat_add (by omega : nI + nL < 2 ^ 64),
-      bv64_ofNat_add_lit (nI + nL) 1 (by omega),
-      bv64_ofNat_add (by omega : nI + nL + 1 + nG < 2 ^ 64),
-      show t = tU.toBitVec from rfl, bv32_ushr1_eq tU, extuw_toBitVec (tU >>> 1)]
+    have hSel :
+        (if (rdU32At aigBs 0).toBitVec = 843269443 then (0 : BitVec 32)
+          else (rdU32At aigBs 4).toBitVec).setWidth 64 +
+        (rdU32At aigBs 8).toBitVec.setWidth 64 + 1 = BitVec.ofNat 64 nAtoms ∧
+        (if (rdU32At aigBs 0).toBitVec = 843269443 then (rdU32At aigBs 12).toBitVec
+          else (rdU32At aigBs 16).toBitVec).setWidth 64 = BitVec.ofNat 64 nG := by
+      by_cases hC : rdU32At aigBs 0 = cec2Magic
+      · have hEq : (rdU32At aigBs 0).toBitVec = 843269443 := by rw [hC]; rfl
+        simp only [hEq, ↓reduceIte, extuw_toBitVec]
+        have hA : nAtoms = (rdU32At aigBs 8).toNat + 1 := aigHdrAtoms_cec2 hC
+        have hG : nG = (rdU32At aigBs 12).toNat := aigHdrGates_cec2 hC
+        have h8Lt : (rdU32At aigBs 8).toNat < 2 ^ 32 := (rdU32At aigBs 8).toNat_lt
+        exact ⟨by rw [show (0 : BitVec 32).setWidth 64 = 0#64 from rfl, BitVec.zero_add,
+            bv64_ofNat_add_lit _ 1 (by omega), hA], by rw [hG]⟩
+      · have hNe : (rdU32At aigBs 0).toBitVec ≠ 843269443 := fun h =>
+          hC ((bv32_eq_iff _ cec2Magic).mp h)
+        simp only [hNe, ↓reduceIte, extuw_toBitVec]
+        have hA : nAtoms = (rdU32At aigBs 4).toNat + (rdU32At aigBs 8).toNat + 1 := by
+          unfold nAtoms aigHdrAtoms; rw [ite_eq_right hC]
+        have hG : nG = (rdU32At aigBs 16).toNat := by
+          unfold nG aigHdrGates; rw [ite_eq_right hC]
+        have h4Lt : (rdU32At aigBs 4).toNat < 2 ^ 32 := (rdU32At aigBs 4).toNat_lt
+        have h8Lt : (rdU32At aigBs 8).toNat < 2 ^ 32 := (rdU32At aigBs 8).toNat_lt
+        exact ⟨by rw [bv64_ofNat_add (by omega), bv64_ofNat_add_lit _ 1 (by omega), hA],
+          by rw [hG]⟩
     have hvtLt : (tU >>> 1).toNat < 2 ^ 32 := (tU >>> 1).toNat_lt
-    rw [bv64_ult_ofNat (by omega) (by omega)]
-    by_cases hbd : (tU >>> 1).toNat < nI + nL + 1 + nG
+    simp only [hSel.1, hSel.2, bv64_ofNat_add (by omega : nAtoms + nG < 2 ^ 64),
+      show t = tU.toBitVec from rfl, bv32_ushr1_eq tU, extuw_toBitVec (tU >>> 1)]
+    rw [bv64_ult_ofNat (x := (tU >>> 1).toNat) (y := nAtoms + nG) (by omega) (by omega)]
+    by_cases hbd : (tU >>> 1).toNat < nAtoms + nG
     · simp only [decide_eq_true hbd, ↓reduceIte]
       exact hQ 1#64 (Or.inr ⟨rfl, Or.inl ⟨htfU, hrtU, hbd⟩⟩)
     · simp only [decide_eq_false hbd, Bool.false_eq_true, ↓reduceIte]
@@ -628,7 +783,7 @@ theorem waCheckIte_wp (Γ : Env)
 @[expose] def waCheckFaSpec : Spec [i64, i32, i32, i32, i32, i64] [i64] :=
   fun (aig, a, b, cin, sum, aux, ()) m Q _ =>
     ∃ (aigBs witBs : List UInt8) (wit : BitVec 64) (auxOff : Nat) (R1 R2 : Mem 64 → Prop),
-      AigBufWf aigBs ∧
+      AigGatesWf aigBs ∧
       witBs.length ≤ 2 ^ 64 ∧
       auxOff + 32 ≤ witBs.length ∧
       aux = wit + BitVec.ofNat 64 auxOff ∧
@@ -727,7 +882,7 @@ theorem waCheckFa_wp (Γ : Env)
   fun (aig, aPtr, bPtr, outPtr, aux, wAndSub, ()) m Q _ =>
     ∃ (aigBs witBs : List UInt8) (wit : BitVec 64)
       (aOff bOff outOff auxOff w : Nat) (isSub : Bool) (R1 R2 : Mem 64 → Prop),
-      AigBufWf aigBs ∧
+      AigGatesWf aigBs ∧
       witBs.length ≤ 2 ^ 64 ∧
       w < 2 ^ 32 ∧
       aOff + 4 * w ≤ witBs.length ∧
@@ -868,7 +1023,7 @@ theorem waCheckAddSub_wp (Γ : Env)
   fun (aig, aPtr, bPtr, outPtr, aux, wAndSlt, ()) m Q _ =>
     ∃ (aigBs witBs : List UInt8) (wit : BitVec 64)
       (aOff bOff outOff auxOff w : Nat) (isSlt : Bool) (R1 R2 : Mem 64 → Prop),
-      AigBufWf aigBs ∧
+      AigGatesWf aigBs ∧
       witBs.length ≤ 2 ^ 64 ∧
       w < 2 ^ 32 ∧
       aOff + 4 * w ≤ witBs.length ∧
@@ -1079,7 +1234,7 @@ theorem waCheckCmp_wp (Γ : Env)
   fun (aig, aPtr, bPtr, outPtr, aux, wv, ()) m Q _ =>
     ∃ (aigBs witBs : List UInt8) (wit : BitVec 64)
       (aOff bOff outOff auxOff w : Nat) (R1 R2 : Mem 64 → Prop),
-      AigBufWf aigBs ∧
+      AigGatesWf aigBs ∧
       witBs.length ≤ 2 ^ 64 ∧
       w < 2 ^ 32 ∧
       aOff + 4 * w ≤ witBs.length ∧
@@ -1214,7 +1369,7 @@ theorem waCheckEq_wp (Γ : Env)
   fun (aig, aPtr, sPtr, outPtr, aux, packed, ()) m Q _ =>
     ∃ (aigBs witBs : List UInt8) (wit : BitVec 64)
       (aOff sOff outOff auxOff w nw kind : Nat) (R1 R2 : Mem 64 → Prop),
-      AigBufWf aigBs ∧
+      AigGatesWf aigBs ∧
       witBs.length ≤ 2 ^ 64 ∧
       w < 2 ^ 24 ∧ nw < 2 ^ 24 ∧ kind < 3 ∧
       aOff + 4 * w ≤ witBs.length ∧
@@ -1615,7 +1770,7 @@ theorem waCheckShift_wp (Γ : Env)
   fun (aig, aPtr, bPtr, outPtr, aux, wv, ()) m Q _ =>
     ∃ (aigBs witBs : List UInt8) (wit : BitVec 64)
       (aOff bOff outOff auxOff w : Nat) (R1 R2 : Mem 64 → Prop),
-      AigBufWf aigBs ∧
+      AigGatesWf aigBs ∧
       witBs.length ≤ 2 ^ 64 ∧
       w ≤ 1048576 ∧
       aOff + 4 * w ≤ witBs.length ∧

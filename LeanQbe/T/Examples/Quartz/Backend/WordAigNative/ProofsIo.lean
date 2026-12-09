@@ -98,6 +98,7 @@ theorem trunc_ofNat_2mul (x : Nat) (hx : 2 * x < 2 ^ 32) :
   rw [Nat.mod_eq_of_lt (by omega : 2 * x < 2 ^ 64)]
 
 theorem checkAndRaw_to_aig {aigBs : List UInt8} {g : Aig}
+    (hMag : rdU32At aigBs 0 = wag1Magic)
     (hA : g.A = (rdU32At aigBs 4).toNat + (rdU32At aigBs 8).toNat)
     (hSz : g.nodes.size = (rdU32At aigBs 16).toNat)
     (hNd : ∀ i (hi : i < (rdU32At aigBs 16).toNat),
@@ -105,6 +106,7 @@ theorem checkAndRaw_to_aig {aigBs : List UInt8} {g : Aig}
     {res a b : UInt32} (h : CheckAndRaw aigBs res a b) :
     CheckAndLit g res a b := by
   dsimp only [CheckAndRaw] at h
+  rw [aigHdrAtoms_wag1 hMag, aigHdrGates_wag1 hMag] at h
   dsimp only [CheckAndLit]
   refine ⟨by rw [hA, hSz]; exact h.1, by rw [hA, hSz]; exact h.2.1, ?_⟩
   have hb := h.2.2
@@ -130,25 +132,28 @@ theorem checkAndRaw_to_aig {aigBs : List UInt8} {g : Aig}
             rw [hNd _ hidx]; simpa [← hA] using hpair
 
 theorem checkOrRaw_to_aig {aigBs : List UInt8} {g : Aig}
+    (hMag : rdU32At aigBs 0 = wag1Magic)
     (hA : g.A = (rdU32At aigBs 4).toNat + (rdU32At aigBs 8).toNat)
     (hSz : g.nodes.size = (rdU32At aigBs 16).toNat)
     (hNd : ∀ i (hi : i < (rdU32At aigBs 16).toNat),
       g.nodes[i]'(by omega) = (rdU32At aigBs (20 + 8 * i), rdU32At aigBs (20 + 8 * i + 4)))
     {res a b : UInt32} (h : CheckOrRaw aigBs res a b) :
     CheckOrLit g res a b :=
-  checkAndRaw_to_aig hA hSz hNd h
+  checkAndRaw_to_aig hMag hA hSz hNd h
 
 theorem checkXorRaw_to_aig {aigBs : List UInt8} {g : Aig}
+    (hMag : rdU32At aigBs 0 = wag1Magic)
     (hA : g.A = (rdU32At aigBs 4).toNat + (rdU32At aigBs 8).toNat)
     (hSz : g.nodes.size = (rdU32At aigBs 16).toNat)
     (hNd : ∀ i (hi : i < (rdU32At aigBs 16).toNat),
       g.nodes[i]'(by omega) = (rdU32At aigBs (20 + 8 * i), rdU32At aigBs (20 + 8 * i + 4)))
     {res a b w1 w2 : UInt32} (h : CheckXorRaw aigBs res a b w1 w2) :
     CheckXorLit g res a b w1 w2 :=
-  ⟨checkAndRaw_to_aig hA hSz hNd h.1, checkAndRaw_to_aig hA hSz hNd h.2.1,
-   checkAndRaw_to_aig hA hSz hNd h.2.2⟩
+  ⟨checkAndRaw_to_aig hMag hA hSz hNd h.1, checkAndRaw_to_aig hMag hA hSz hNd h.2.1,
+   checkAndRaw_to_aig hMag hA hSz hNd h.2.2⟩
 
 theorem checkIteRaw_to_aig {aigBs : List UInt8} {g : Aig}
+    (hMag : rdU32At aigBs 0 = wag1Magic)
     (hA : g.A = (rdU32At aigBs 4).toNat + (rdU32At aigBs 8).toNat)
     (hSz : g.nodes.size = (rdU32At aigBs 16).toNat)
     (hNd : ∀ i (hi : i < (rdU32At aigBs 16).toNat),
@@ -156,11 +161,13 @@ theorem checkIteRaw_to_aig {aigBs : List UInt8} {g : Aig}
     {res c t f w1 w2 : UInt32} (h : CheckIteRaw aigBs res c t f w1 w2) :
     CheckIteLit g res c t f w1 w2 := by
   rcases h with ⟨h1, h2, h3⟩ | ⟨h1, h2, h3⟩
-  · exact Or.inl ⟨h1, h2, by rw [hA, hSz]; exact h3⟩
-  · exact Or.inr ⟨checkAndRaw_to_aig hA hSz hNd h1, checkAndRaw_to_aig hA hSz hNd h2,
-      checkOrRaw_to_aig hA hSz hNd h3⟩
+  · rw [aigHdrAtoms_wag1 hMag, aigHdrGates_wag1 hMag] at h3
+    exact Or.inl ⟨h1, h2, by rw [hA, hSz]; exact h3⟩
+  · exact Or.inr ⟨checkAndRaw_to_aig hMag hA hSz hNd h1, checkAndRaw_to_aig hMag hA hSz hNd h2,
+      checkOrRaw_to_aig hMag hA hSz hNd h3⟩
 
 theorem checkFaRaw_to_aig {aigBs : List UInt8} {g : Aig}
+    (hMag : rdU32At aigBs 0 = wag1Magic)
     (hA : g.A = (rdU32At aigBs 4).toNat + (rdU32At aigBs 8).toNat)
     (hSz : g.nodes.size = (rdU32At aigBs 16).toNat)
     (hNd : ∀ i (hi : i < (rdU32At aigBs 16).toNat),
@@ -168,9 +175,9 @@ theorem checkFaRaw_to_aig {aigBs : List UInt8} {g : Aig}
     {sum cout a b cin w1 w2 axb w3 w4 ab cAxb : UInt32}
     (h : CheckFaRaw aigBs sum cout a b cin w1 w2 axb w3 w4 ab cAxb) :
     CheckFaLit g sum cout a b cin w1 w2 axb w3 w4 ab cAxb :=
-  ⟨checkXorRaw_to_aig hA hSz hNd h.1, checkXorRaw_to_aig hA hSz hNd h.2.1,
-   checkAndRaw_to_aig hA hSz hNd h.2.2.1, checkAndRaw_to_aig hA hSz hNd h.2.2.2.1,
-   checkOrRaw_to_aig hA hSz hNd h.2.2.2.2⟩
+  ⟨checkXorRaw_to_aig hMag hA hSz hNd h.1, checkXorRaw_to_aig hMag hA hSz hNd h.2.1,
+   checkAndRaw_to_aig hMag hA hSz hNd h.2.2.1, checkAndRaw_to_aig hMag hA hSz hNd h.2.2.2.1,
+   checkOrRaw_to_aig hMag hA hSz hNd h.2.2.2.2⟩
 
 /-! ## 2. `wa_check_aig_wf` Specification & WP Proof -/
 
@@ -273,7 +280,7 @@ private theorem wp_check_lit_array_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
 theorem waCheckAigWf_wp (Γ : Env) :
     ∀ xs m Q X, waCheckAigWfSpec xs m Q X → Func.wp Γ waCheckAigWfBody xs m Q X := by
   rintro ⟨aig, ⟨⟩⟩ m Q X ⟨aigBs, R, hWf, hm, hQ⟩
-  rcases hWf with ⟨h20, h64, hTot, hOBd, hLen⟩
+  rcases hWf with ⟨h20, h64, hTot, hOBd, hLen, _⟩
   let nI := (rdU32At aigBs 4).toNat
   let nL := (rdU32At aigBs 8).toNat
   let nO := (rdU32At aigBs 12).toNat
@@ -453,7 +460,7 @@ theorem waCheckInSlots_wp (Γ : Env) :
   have hmA : (Eq (aigBs.At aig) ⋆ (Eq (wordBs.At word) ⋆ Eq (witBs.At wit) ⋆ R)) m := sep_ac hm
   have hmW : (Eq (wordBs.At word) ⋆ (Eq (aigBs.At aig) ⋆ Eq (witBs.At wit) ⋆ R)) m := sep_ac hm
   have hmWit : (Eq (witBs.At wit) ⋆ (Eq (aigBs.At aig) ⋆ Eq (wordBs.At word) ⋆ R)) m := sep_ac hm
-  rcases hAWf with ⟨hA20, hA64, hATot, hAOBd, hALen⟩
+  rcases hAWf with ⟨hA20, hA64, hATot, hAOBd, hALen, _⟩
   rcases hWWf with ⟨hW32, hW64, _, _, hInSBd, hRegSBd, hOutSBd, hStBd, hCBd, hWLen⟩
   rcases hWitWf with ⟨hWit16, hWit64, hSlotsEq, hWitLen⟩
   let nI := (rdU32At aigBs 4).toNat
@@ -660,7 +667,7 @@ theorem waCheckRegSlots_wp (Γ : Env) :
   have hmA : (Eq (aigBs.At aig) ⋆ (Eq (wordBs.At word) ⋆ Eq (witBs.At wit) ⋆ R)) m := sep_ac hm
   have hmW : (Eq (wordBs.At word) ⋆ (Eq (aigBs.At aig) ⋆ Eq (witBs.At wit) ⋆ R)) m := sep_ac hm
   have hmWit : (Eq (witBs.At wit) ⋆ (Eq (aigBs.At aig) ⋆ Eq (wordBs.At word) ⋆ R)) m := sep_ac hm
-  rcases hAWf with ⟨hA20, hA64, hATot, hAOBd, hALen⟩
+  rcases hAWf with ⟨hA20, hA64, hATot, hAOBd, hALen, _⟩
   rcases hWWf with ⟨hW32, hW64, _, _, hInSBd, hRegSBd, hOutSBd, hStBd, hCBd, hWLen⟩
   rcases hWitWf with ⟨hWit16, hWit64, hSlotsEq, hWitLen⟩
   let nI := (rdU32At aigBs 4).toNat
@@ -941,7 +948,7 @@ theorem waCheckOutSlots_wp (Γ : Env) :
   have hmA : (Eq (aigBs.At aig) ⋆ (Eq (wordBs.At word) ⋆ Eq (witBs.At wit) ⋆ R)) m := sep_ac hm
   have hmW : (Eq (wordBs.At word) ⋆ (Eq (aigBs.At aig) ⋆ Eq (witBs.At wit) ⋆ R)) m := sep_ac hm
   have hmWit : (Eq (witBs.At wit) ⋆ (Eq (aigBs.At aig) ⋆ Eq (wordBs.At word) ⋆ R)) m := sep_ac hm
-  rcases hAWf with ⟨hA20, hA64, hATot, hAOBd, hALen⟩
+  rcases hAWf with ⟨hA20, hA64, hATot, hAOBd, hALen, _⟩
   rcases hWWf with ⟨hW32, hW64, _, _, hInSBd, hRegSBd, hOutSBd, hStBd, hCBd, hWLen⟩
   rcases hWitWf with ⟨hWit16, hWit64, hSlotsEq, hWitLen⟩
   let nL := (rdU32At aigBs 8).toNat
