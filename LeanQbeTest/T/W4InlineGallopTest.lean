@@ -36,8 +36,8 @@ Covers:
    `ar_gallop`), while real `Cec` (`cecCoreModule`) keeps `cec_sim_chunk` out of line.
 3. Real `Kissat.Src.PropSearch`: across all `3` watch-propagation loops
    (`kissat_search_propagate`, `kissat_propagate_ignore_hot`,
-   `kissat_propagate_beyond_conflicts`), `OpCode.prefetch .t1` is sunk strictly inside the
-   non-blocking-literal else-branch (never executed on the blocking-literal hit fast path).
+   `kissat_propagate_beyond_conflicts`), all `5` prefetches use `OpCode.prefetch .t0` (`0` `.t1`),
+   `0` execute on `> 0` blocking-literal hit fast paths, and `3` stay inside `> 0` else-arms.
 4. Standard-axiom soundness (`<= std3`) for `Module.optInlineGeneric` and
    `Kissat.Proofs.PropSearch.cert`.
 -/
@@ -121,51 +121,72 @@ private def cecInl : Module :=
 #guard hasCall "ar_munion" (findFn ariscaInl.fns "ar_apply") == false
 #guard hasCall "cec_sim_chunk" (findFn cecInl.fns "cec_check_equiv_sim") == true
 
-/-! ## 3. `PropSearch` `OpCode.prefetch .t1` Sunk Below `vals[w0] > 0` Branch -/
+/-! ## 3. `PropSearch` `OpCode.prefetch .t0` Sunk Below `vals[w0] > 0` Branch -/
 
--- Walk PHOAS `Expr` checking that every `OpCode.prefetch .t1` sits inside a `jnz` false-arm
--- of an `sgt` (`vals[w0] > 0`) comparison rather than directly before that branch.
+private def isPrefetchT0 : {sig rs : List Ty} → OpCode sig rs → Bool
+  | _, _, .prefetch .t0 => true
+  | _, _, _ => false
+
 private def isPrefetchT1 : {sig rs : List Ty} → OpCode sig rs → Bool
   | _, _, .prefetch .t1 => true
   | _, _, _ => false
 
-mutual
-private def countPrefetchT1 {rs : List Ty} :
-    Bool → Expr (fun _ => Unit) (fun _ => Unit) rs → Nat × Nat
-  | inElse, .let_ op k =>
-      let (ok1, bad1) :=
-        if isPrefetchT1 op.code then (if inElse then (1, 0) else (0, 1)) else (0, 0)
-      let (ok2, bad2) := countPrefetchT1 inElse (k (Tup.units _))
-      (ok1 + ok2, bad1 + bad2)
-  | inElse, .load _ _ k => countPrefetchT1 inElse (k ())
-  | inElse, .store _ _ k => countPrefetchT1 inElse k
-  | inElse, .call _ (bs := bs) _ k => countPrefetchT1 inElse (k (Tup.units bs))
-  | _, .jnz _ t e =>
-      -- True arm is the blocking-literal hit fast path (must have `0` `prefetch .t1`);
-      -- false arm is the clause-inspection slow path (`inElse := true`).
-      let (okT, badT) := countPrefetchT1 false t
-      let (okE, badE) := countPrefetchT1 true e
-      (okT + okE, badT + badE)
-  | _, .jump _ _ | _, .ret _ | _, .exit _ _ | _, .hlt => (0, 0)
-  | inElse, .group (sig := sig) bodies k =>
-      let (okB, badB) := countPrefetchT1Blocks inElse (bodies (Tup.units sig))
-      let (okK, badK) := countPrefetchT1 inElse (k (Tup.units sig))
-      (okB + okK, badB + badK)
+private def isSgtCmp : {sig rs : List Ty} → OpCode sig rs → Bool
+  | _, _, .cmp .sgt _ _ _ => true
+  | _, _, _ => false
 
-private def countPrefetchT1Blocks {rs : List Ty} :
-    {sig : List (List Ty)} → Bool → Blocks (fun _ => Unit) (fun _ => Unit) rs sig → Nat × Nat
-  | _, _, .nil => (0, 0)
-  | _, inElse, .cons b bs =>
-      let (ok1, bad1) := countPrefetchT1 inElse (b (Tup.units _))
-      let (ok2, bad2) := countPrefetchT1Blocks inElse bs
-      (ok1 + ok2, bad1 + bad2)
+private def argVarIdx : {t : Ty} → Arg K t → Option Nat
+  | _, .var i => some i
+  | _, .imm _ => none
+
+-- Walk `TFlat` counting `(totalT0, inSgtTrueT0, inSgtFalseT0, totalT1)` relative to `.sgt`
+-- (`vals[...] > 0`) branches: all `5` prefetches use `.t0` (`0` `.t1`), `0` execute on any
+-- `> 0` blocking-literal hit fast path, and `3` (`blk^1`, lookahead `ar[next_cref]`,
+-- `other^1`) sit strictly inside `> 0` else-arms.
+mutual
+private def countPrefetchT0 {rs : List Ty} (nv : Nat) (sgtLvls : List Nat)
+    (inSgtT inSgtF : Bool) : TFlat rs → Nat × Nat × Nat × Nat
+  | .let_ (ts := ts) op k =>
+      let sgtLvls' := if isSgtCmp op.code then nv :: sgtLvls else sgtLvls
+      let (t0, st, sf, t1) :=
+        if isPrefetchT0 op.code then
+          (1, if inSgtT then 1 else 0, if inSgtF then 1 else 0, 0)
+        else if isPrefetchT1 op.code then (0, 0, 0, 1)
+        else (0, 0, 0, 0)
+      let (a, b, c, e) := countPrefetchT0 (nv + ts.length) sgtLvls' inSgtT inSgtF k
+      (t0 + a, st + b, sf + c, t1 + e)
+  | .load _ _ k => countPrefetchT0 (nv + 1) sgtLvls inSgtT inSgtF k
+  | .store _ _ k => countPrefetchT0 nv sgtLvls inSgtT inSgtF k
+  | .call _ (bs := bs) _ k => countPrefetchT0 (nv + bs.length) sgtLvls inSgtT inSgtF k
+  | .jnz c t e =>
+      let isSgtCond := match argVarIdx c with
+        | some i => i < nv && sgtLvls.contains (nv - 1 - i)
+        | none => false
+      let (tInT, tInF) := if isSgtCond then (true, false) else (inSgtT, inSgtF)
+      let (eInT, eInF) := if isSgtCond then (false, true) else (inSgtT, inSgtF)
+      let (a1, b1, c1, e1) := countPrefetchT0 nv sgtLvls tInT tInF t
+      let (a2, b2, c2, e2) := countPrefetchT0 nv sgtLvls eInT eInF e
+      (a1 + a2, b1 + b2, c1 + c2, e1 + e2)
+  | .jump _ _ | .ret _ | .exit _ _ | .hlt => (0, 0, 0, 0)
+  | .group bodies k =>
+      let (a1, b1, c1, e1) := countPrefetchT0Blocks nv sgtLvls inSgtT inSgtF bodies
+      let (a2, b2, c2, e2) := countPrefetchT0 nv sgtLvls inSgtT inSgtF k
+      (a1 + a2, b1 + b2, c1 + c2, e1 + e2)
+
+private def countPrefetchT0Blocks {rs : List Ty} (nv : Nat) (sgtLvls : List Nat)
+    (inSgtT inSgtF : Bool) : {sig : List (List Ty)} → TBlocks rs sig → Nat × Nat × Nat × Nat
+  | [], .nil => (0, 0, 0, 0)
+  | ts :: _, .cons b bs =>
+      let (a1, b1, c1, e1) := countPrefetchT0 (nv + ts.length) sgtLvls inSgtT inSgtF b
+      let (a2, b2, c2, e2) := countPrefetchT0Blocks nv sgtLvls inSgtT inSgtF bs
+      (a1 + a2, b1 + b2, c1 + c2, e1 + e2)
 end
 
 private def propFnPrefetchOk (nm : Sym) : Bool :=
   let fn := findFn LeanQbe.T.Examples.Kissat.Src.PropSearch.fns nm
-  let (inElse, notInElse) :=
-    countPrefetchT1 false (fn.body (fun _ => Unit) (fun _ => Unit) (Tup.units fn.as))
-  inElse == 1 && notInElse == 0
+  let (totalT0, inSgtTrue, inSgtFalse, totalT1) :=
+    countPrefetchT0 fn.as.length [] false false (reifyFunc fn.body)
+  totalT0 == 5 && inSgtTrue == 0 && inSgtFalse == 3 && totalT1 == 0
 
 #guard propFnPrefetchOk "kissat_search_propagate" == true
 #guard propFnPrefetchOk "kissat_propagate_ignore_hot" == true
