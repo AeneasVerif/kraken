@@ -15,7 +15,7 @@ import LeanQbe.T.WfLemmas
 
 Portable, ISA-free (`0` Amd64/Arm64 imports, `<= std3`) byte-buffer wrappers and `QbeUnit`
 packaging for `p256_add`, `p256_sub`, `p256_opp`, and `p256_selectznz`, rebased onto
-`LeanQbe.T.Exec.Abi`, `FiatCrypto.Kit.LimbNative`, and `ArchClaimBundle.DualArchCert`.
+`LeanQbe.T.Exec.Abi`, `FiatCrypto.Kit.LimbNative`, and `Kit.DualArchCert`.
 -/
 
 set_option autoImplicit false
@@ -78,62 +78,21 @@ def p256SelectznzDom : NativeDom :=
     decide ((ins.toList.map List.length).sum + 32 ≤ maxNativeArenaBytes) &&
     decide (ins[0]?.map List.length == some 8)
 
-def p256AddPost : NativePost := fun ins obs =>
-  obs.outs.size = 1 ∧ obs.outs[0]!.length = 32 ∧
-  (obs.rc = 0#64 ∨ obs.rc = 1#64) ∧
-  (obs.rc = 0#64 → obs.outs[0]! = List.replicate 32 0) ∧
-  ((h : 1 < ins.size) →
-    (obs.rc = 1#64 ↔
-      ins[0].length = 32 ∧ ins[1].length = 32 ∧
-      littleEndian ins[0] < P256AddSubMath.p256 ∧ littleEndian ins[1] < P256AddSubMath.p256)) ∧
-  (obs.rc = 1#64 → (h : 1 < ins.size) →
-    ins[0].length = 32 ∧ ins[1].length = 32 ∧
-    littleEndian ins[0] < P256AddSubMath.p256 ∧ littleEndian ins[1] < P256AddSubMath.p256 ∧
-    littleEndian obs.outs[0]! =
-      (littleEndian ins[0] + littleEndian ins[1]) % P256AddSubMath.p256 ∧
-    littleEndian obs.outs[0]! < P256AddSubMath.p256 ∧
-    bvVals (decodeLimbs64 4 obs.outs[0]!) =
-      P256AddSubMath.p256_add (bvVals (decodeLimbs64 4 ins[0]))
-        (bvVals (decodeLimbs64 4 ins[1])))
+def p256AddPost : NativePost :=
+  fiatBinPost 4 (fun xs => limbsVal xs < P256AddSubMath.p256) p256AddRel
 
-def p256SubPost : NativePost := fun ins obs =>
-  obs.outs.size = 1 ∧ obs.outs[0]!.length = 32 ∧
-  (obs.rc = 0#64 ∨ obs.rc = 1#64) ∧
-  (obs.rc = 0#64 → obs.outs[0]! = List.replicate 32 0) ∧
-  ((h : 1 < ins.size) →
-    (obs.rc = 1#64 ↔
-      ins[0].length = 32 ∧ ins[1].length = 32 ∧
-      littleEndian ins[0] < P256AddSubMath.p256 ∧ littleEndian ins[1] < P256AddSubMath.p256)) ∧
-  (obs.rc = 1#64 → (h : 1 < ins.size) →
-    ins[0].length = 32 ∧ ins[1].length = 32 ∧
-    littleEndian ins[0] < P256AddSubMath.p256 ∧ littleEndian ins[1] < P256AddSubMath.p256 ∧
-    (littleEndian obs.outs[0]! : Int) =
-      ((littleEndian ins[0] : Int) - (littleEndian ins[1] : Int)) % (P256AddSubMath.p256 : Int) ∧
-    littleEndian obs.outs[0]! < P256AddSubMath.p256 ∧
-    bvVals (decodeLimbs64 4 obs.outs[0]!) =
-      P256AddSubMath.p256_sub (bvVals (decodeLimbs64 4 ins[0]))
-        (bvVals (decodeLimbs64 4 ins[1])))
+def p256SubPost : NativePost :=
+  fiatBinPost 4 (fun xs => limbsVal xs < P256AddSubMath.p256) p256SubRel
 
-def p256OppPost : NativePost := fun ins obs =>
-  obs.outs.size = 1 ∧ obs.outs[0]!.length = 32 ∧
-  (obs.rc = 0#64 ∨ obs.rc = 1#64) ∧
-  (obs.rc = 0#64 → obs.outs[0]! = List.replicate 32 0) ∧
-  ((h : 0 < ins.size) →
-    (obs.rc = 1#64 ↔ ins[0].length = 32 ∧ littleEndian ins[0] < P256AddSubMath.p256)) ∧
-  (obs.rc = 1#64 → (h : 0 < ins.size) →
-    ins[0].length = 32 ∧ littleEndian ins[0] < P256AddSubMath.p256 ∧
-    littleEndian obs.outs[0]! =
-      (P256AddSubMath.p256 - littleEndian ins[0]) % P256AddSubMath.p256 ∧
-    littleEndian obs.outs[0]! < P256AddSubMath.p256 ∧
-    bvVals (decodeLimbs64 4 obs.outs[0]!) =
-      P256AddSubMath.p256_opp (bvVals (decodeLimbs64 4 ins[0])))
+def p256OppPost : NativePost :=
+  fiatUnaryPost 4 (fun xs => limbsVal xs < P256AddSubMath.p256) p256OppRel
 
 def p256SelectznzPost : NativePost := fun ins obs =>
   obs.outs.size = 1 ∧ obs.outs[0]!.length = 32 ∧
   (obs.rc = 0#64 ∨ obs.rc = 1#64) ∧
   (obs.rc = 0#64 → obs.outs[0]! = List.replicate 32 0) ∧
-  ((h : 2 < ins.size) → (obs.rc = 1#64 ↔ ins[1].length = 32 ∧ ins[2].length = 32)) ∧
-  (obs.rc = 1#64 → (h : 2 < ins.size) →
+  ((_ : 2 < ins.size) → (obs.rc = 1#64 ↔ ins[1].length = 32 ∧ ins[2].length = 32)) ∧
+  (obs.rc = 1#64 → (_ : 2 < ins.size) →
     ins[0].length = 8 ∧ ins[1].length = 32 ∧ ins[2].length = 32 ∧
     obs.outs[0]! = (if littleEndian ins[0] = 0 then ins[1] else ins[2]) ∧
     bvVals (decodeLimbs64 4 obs.outs[0]!) =
@@ -141,61 +100,13 @@ def p256SelectznzPost : NativePost := fun ins obs =>
         (bvVals (decodeLimbs64 4 ins[1])) (bvVals (decodeLimbs64 4 ins[2])))
 
 def p256AddLimbsEnvSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
-  fun (out, pa, alen, pb, blen, ()) m Q _ =>
-    ∃ (in0 in1 : List UInt8) (R : Mem 64 → Prop),
-      in0.length ≤ maxNativeArenaBytes ∧ in1.length ≤ maxNativeArenaBytes ∧
-      (Eq (in0.At pa) ⋆ Eq (in1.At pb) ⋆ Eq ((List.replicate 32 0).At out) ⋆ R) m ∧
-      alen = BitVec.ofNat 64 in0.length ∧ blen = BitVec.ofNat 64 in1.length ∧
-      ∀ (rc : BitVec 64) (outBs : List UInt8) (m' : Mem 64),
-        outBs.length = 32 → (rc = 0#64 ∨ rc = 1#64) →
-        (rc = 0#64 → outBs = List.replicate 32 0) →
-        (rc = 1#64 ↔
-          in0.length = 32 ∧ in1.length = 32 ∧
-          littleEndian in0 < P256AddSubMath.p256 ∧ littleEndian in1 < P256AddSubMath.p256) →
-        (rc = 1#64 →
-          littleEndian outBs = (littleEndian in0 + littleEndian in1) % P256AddSubMath.p256 ∧
-          littleEndian outBs < P256AddSubMath.p256 ∧
-          bvVals (decodeLimbs64 4 outBs) =
-            P256AddSubMath.p256_add (bvVals (decodeLimbs64 4 in0))
-              (bvVals (decodeLimbs64 4 in1))) →
-        (Eq (outBs.At out) ⋆ Eq (in0.At pa) ⋆ Eq (in1.At pb) ⋆ R) m' → Q (rc, ()) m'
+  fiatBinLimbsEnvSpec 4 (fun xs => limbsVal xs < P256AddSubMath.p256) p256AddRel
 
 def p256SubLimbsEnvSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
-  fun (out, pa, alen, pb, blen, ()) m Q _ =>
-    ∃ (in0 in1 : List UInt8) (R : Mem 64 → Prop),
-      in0.length ≤ maxNativeArenaBytes ∧ in1.length ≤ maxNativeArenaBytes ∧
-      (Eq (in0.At pa) ⋆ Eq (in1.At pb) ⋆ Eq ((List.replicate 32 0).At out) ⋆ R) m ∧
-      alen = BitVec.ofNat 64 in0.length ∧ blen = BitVec.ofNat 64 in1.length ∧
-      ∀ (rc : BitVec 64) (outBs : List UInt8) (m' : Mem 64),
-        outBs.length = 32 → (rc = 0#64 ∨ rc = 1#64) →
-        (rc = 0#64 → outBs = List.replicate 32 0) →
-        (rc = 1#64 ↔
-          in0.length = 32 ∧ in1.length = 32 ∧
-          littleEndian in0 < P256AddSubMath.p256 ∧ littleEndian in1 < P256AddSubMath.p256) →
-        (rc = 1#64 →
-          (littleEndian outBs : Int) =
-            ((littleEndian in0 : Int) - (littleEndian in1 : Int)) % (P256AddSubMath.p256 : Int) ∧
-          littleEndian outBs < P256AddSubMath.p256 ∧
-          bvVals (decodeLimbs64 4 outBs) =
-            P256AddSubMath.p256_sub (bvVals (decodeLimbs64 4 in0))
-              (bvVals (decodeLimbs64 4 in1))) →
-        (Eq (outBs.At out) ⋆ Eq (in0.At pa) ⋆ Eq (in1.At pb) ⋆ R) m' → Q (rc, ()) m'
+  fiatBinLimbsEnvSpec 4 (fun xs => limbsVal xs < P256AddSubMath.p256) p256SubRel
 
 def p256OppLimbsEnvSpec : Spec [i64, i64, i64] [i64] :=
-  fun (out, pa, alen, ()) m Q _ =>
-    ∃ (in0 : List UInt8) (R : Mem 64 → Prop),
-      in0.length ≤ maxNativeArenaBytes ∧
-      (Eq (in0.At pa) ⋆ Eq ((List.replicate 32 0).At out) ⋆ R) m ∧
-      alen = BitVec.ofNat 64 in0.length ∧
-      ∀ (rc : BitVec 64) (outBs : List UInt8) (m' : Mem 64),
-        outBs.length = 32 → (rc = 0#64 ∨ rc = 1#64) →
-        (rc = 0#64 → outBs = List.replicate 32 0) →
-        (rc = 1#64 ↔ in0.length = 32 ∧ littleEndian in0 < P256AddSubMath.p256) →
-        (rc = 1#64 →
-          littleEndian outBs = (P256AddSubMath.p256 - littleEndian in0) % P256AddSubMath.p256 ∧
-          littleEndian outBs < P256AddSubMath.p256 ∧
-          bvVals (decodeLimbs64 4 outBs) = P256AddSubMath.p256_opp (bvVals (decodeLimbs64 4 in0))) →
-        (Eq (outBs.At out) ⋆ Eq (in0.At pa) ⋆ R) m' → Q (rc, ()) m'
+  fiatUnaryLimbsEnvSpec 4 (fun xs => limbsVal xs < P256AddSubMath.p256) p256OppRel
 
 def p256SelectznzLimbsEnvSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (out, pcond, pa, alen, pb, blen, ()) m Q _ =>
@@ -216,20 +127,14 @@ def p256SelectznzLimbsEnvSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
         (Eq (outBs.At out) ⋆ Eq (in0.At pcond) ⋆ Eq (in1.At pa) ⋆ Eq (in2.At pb) ⋆ R) m' →
         Q (rc, ()) m'
 
-def p256AddSubNativeEnv : Env
-  | "p256_add", [.bits 64, .bits 64, .bits 64], [] => p256AddSpec
-  | "p256_sub", [.bits 64, .bits 64, .bits 64], [] => p256SubSpec
-  | "p256_opp", [.bits 64, .bits 64],           [] => p256OppSpec
-  | "p256_selectznz", [.bits 64, .bits 64, .bits 64, .bits 64], [] => p256SelectznzSpec
-  | "p256_add_limbs", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-      p256AddLimbsEnvSpec
-  | "p256_sub_limbs", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-      p256SubLimbsEnvSpec
-  | "p256_opp_limbs", [.bits 64, .bits 64, .bits 64], [.bits 64] => p256OppLimbsEnvSpec
-  | "p256_selectznz_limbs",
-      [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-      p256SelectznzLimbsEnvSpec
-  | _, _, _ => fun _ _ _ _ => False
+def p256AddSubNativeEnv : Env :=
+  fiatNativeEnv
+    [("p256_add", p256AddSpec), ("p256_sub", p256SubSpec)]
+    [("p256_opp", p256OppSpec)]
+    [("p256_add_limbs", p256AddLimbsEnvSpec), ("p256_sub_limbs", p256SubLimbsEnvSpec)]
+    [("p256_opp_limbs", p256OppLimbsEnvSpec)]
+    [("p256_selectznz", p256SelectznzSpec)]
+    [("p256_selectznz_limbs", p256SelectznzLimbsEnvSpec)]
 
 end
 
@@ -240,57 +145,6 @@ public section
 private theorem limbsVal_p256_bv :
     limbsVal [P256ADX.p256_0, P256ADX.p256_1, P256ADX.p256_2, P256ADX.p256_3] =
       P256AddSubMath.p256 := by decide
-
-private theorem p256AddLimbs_wp (Γ : Env)
-    (hAdd : ∀ args m Q X, p256AddSpec args m Q X → Γ "p256_add" [i64, i64, i64] [] args m Q X) :
-    ∀ args m Q X, p256AddLimbsEnvSpec args m Q X →
-      Func.wp Γ p256AddLimbsFn.body args m Q X := by
-  rintro ⟨out, pa, alen, pb, blen, ⟨⟩⟩ m Q X ⟨in0, in1, R, hle0, hle1, hm, halen, hblen, hQ⟩
-  refine fiatBinLt4Limbs_wp Γ limbsVal_p256_bv "p256_add" p256AddRel
-    (fun as bs out0 R out pa pb m Q has hbs hout0 haLt hbLt hm' hk =>
-      hAdd (out, pa, pb, ()) m Q (fun _ _ _ _ => False)
-        (Or.inl ⟨as, bs, out0, R, has, hbs, hout0, ⟨haLt, hbLt⟩, hm', hk⟩))
-    hle0 hle1 hm halen hblen fun rc outBs m' hlen h01 h0eq hiff hrel hmOut =>
-      hQ rc outBs m' hlen h01 h0eq hiff (fun hrc => by
-        have ⟨hl0, hl1, _, _⟩ := hiff.mp hrc
-        have ⟨hbv, hmod, hlt⟩ := hrel hrc
-        rw [limbsVal_decodeLimbs64 (n := 4) hlen] at hmod hlt
-        rw [limbsVal_decodeLimbs64 (n := 4) hl0, limbsVal_decodeLimbs64 (n := 4) hl1] at hmod
-        exact ⟨hmod, hlt, hbv⟩) hmOut
-
-private theorem p256SubLimbs_wp (Γ : Env)
-    (hSub : ∀ args m Q X, p256SubSpec args m Q X → Γ "p256_sub" [i64, i64, i64] [] args m Q X) :
-    ∀ args m Q X, p256SubLimbsEnvSpec args m Q X →
-      Func.wp Γ p256SubLimbsFn.body args m Q X := by
-  rintro ⟨out, pa, alen, pb, blen, ⟨⟩⟩ m Q X ⟨in0, in1, R, hle0, hle1, hm, halen, hblen, hQ⟩
-  refine fiatBinLt4Limbs_wp Γ limbsVal_p256_bv "p256_sub" p256SubRel
-    (fun as bs out0 R out pa pb m Q has hbs hout0 haLt hbLt hm' hk =>
-      hSub (out, pa, pb, ()) m Q (fun _ _ _ _ => False)
-        (Or.inl ⟨as, bs, out0, R, has, hbs, hout0, ⟨haLt, hbLt⟩, hm', hk⟩))
-    hle0 hle1 hm halen hblen fun rc outBs m' hlen h01 h0eq hiff hrel hmOut =>
-      hQ rc outBs m' hlen h01 h0eq hiff (fun hrc => by
-        have ⟨hl0, hl1, _, _⟩ := hiff.mp hrc
-        have ⟨hbv, hint, hlt⟩ := hrel hrc
-        rw [limbsVal_decodeLimbs64 (n := 4) hlen] at hint hlt
-        rw [limbsVal_decodeLimbs64 (n := 4) hl0, limbsVal_decodeLimbs64 (n := 4) hl1] at hint
-        exact ⟨hint, hlt, hbv⟩) hmOut
-
-private theorem p256OppLimbs_wp (Γ : Env)
-    (hOpp : ∀ args m Q X, p256OppSpec args m Q X → Γ "p256_opp" [i64, i64] [] args m Q X) :
-    ∀ args m Q X, p256OppLimbsEnvSpec args m Q X →
-      Func.wp Γ p256OppLimbsFn.body args m Q X := by
-  rintro ⟨out, pa, alen, ⟨⟩⟩ m Q X ⟨in0, R, hle0, hm, halen, hQ⟩
-  refine fiatUnaryLt4Limbs_wp Γ limbsVal_p256_bv "p256_opp" p256OppRel
-    (fun as out0 R out pa m Q has hout0 haLt hm' hk =>
-      hOpp (out, pa, ()) m Q (fun _ _ _ _ => False)
-        (Or.inl ⟨as, out0, R, has, hout0, haLt, hm', hk⟩))
-    hle0 hm halen fun rc outBs m' hlen h01 h0eq hiff hrel hmOut =>
-      hQ rc outBs m' hlen h01 h0eq hiff (fun hrc => by
-        have ⟨hl0, _⟩ := hiff.mp hrc
-        have ⟨hbv, hmod, hlt⟩ := hrel hrc
-        rw [limbsVal_decodeLimbs64 (n := 4) hlen] at hmod hlt
-        rw [limbsVal_decodeLimbs64 (n := 4) hl0] at hmod
-        exact ⟨hmod, hlt, hbv⟩) hmOut
 
 private theorem p256SelectznzLimbs_wp (Γ : Env)
     (hSel : ∀ args m Q X, p256SelectznzSpec args m Q X →
@@ -387,9 +241,12 @@ theorem p256AddSubNativeMod_ok : ModuleOk p256AddSubNativeEnv p256AddSubNativeMo
       · exact p256_sub_correct p256AddSubNativeEnv xs m Q X hc
       · exact p256_opp_correct p256AddSubNativeEnv xs m Q X hc
       · exact p256_selectznz_correct p256AddSubNativeEnv xs m Q X hc
-      · exact p256AddLimbs_wp p256AddSubNativeEnv (fun _ _ _ _ h => h) xs m Q X hc
-      · exact p256SubLimbs_wp p256AddSubNativeEnv (fun _ _ _ _ h => h) xs m Q X hc
-      · exact p256OppLimbs_wp p256AddSubNativeEnv (fun _ _ _ _ h => h) xs m Q X hc
+      · exact fiatBinLt4Limbs_envWp p256AddSubNativeEnv limbsVal_p256_bv "p256_add" p256AddRel
+          (fun _ _ _ h => Or.inl h) xs m Q X hc
+      · exact fiatBinLt4Limbs_envWp p256AddSubNativeEnv limbsVal_p256_bv "p256_sub" p256SubRel
+          (fun _ _ _ h => Or.inl h) xs m Q X hc
+      · exact fiatUnaryLt4Limbs_envWp p256AddSubNativeEnv limbsVal_p256_bv "p256_opp" p256OppRel
+          (fun _ _ _ h => Or.inl h) xs m Q X hc
       · exact p256SelectznzLimbs_wp p256AddSubNativeEnv (fun _ _ _ _ h => h) xs m Q X hc)
 
 end
@@ -405,36 +262,18 @@ public section
 
 theorem p256Add_callSpec :
     QbeCallSpec p256AddSubUnit "p256_add_limbs" p256ASBinAbi p256ASBinDom p256AddPost :=
-  fiatBinCallSpec (body := p256AddLimbsFn.body)
-    (by simp [p256AddSubUnit, p256AddSubNativeMod, p256AddLimbsFn]) fun _ _ _ _ R m hle0 hle1 hm =>
-      p256AddLimbs_wp p256AddSubNativeEnv (fun _ _ _ _ h => h) _ m _ _
-        ⟨_, _, R, hle0, hle1, hm, rfl, rfl, fun _ outBs _ hlen h01 h0eq hiff hval hmOut =>
-          ⟨outBs, hlen, hmOut, rfl, hlen, h01, h0eq, fun _ => hiff, fun hrc _ =>
-            let ⟨h1, h2, h3, h4⟩ := hiff.mp hrc
-            let ⟨h5, h6, h7⟩ := hval hrc
-            ⟨h1, h2, h3, h4, h5, h6, h7⟩⟩⟩
+  fiatBinLimbs_callSpec_of_unit 4 p256AddLimbsFn.body
+    (by simp [p256AddSubUnit, p256AddSubNativeMod, p256AddLimbsFn]) (fun _ _ _ _ h => h)
 
 theorem p256Sub_callSpec :
     QbeCallSpec p256AddSubUnit "p256_sub_limbs" p256ASBinAbi p256ASBinDom p256SubPost :=
-  fiatBinCallSpec (body := p256SubLimbsFn.body)
-    (by simp [p256AddSubUnit, p256AddSubNativeMod, p256SubLimbsFn]) fun _ _ _ _ R m hle0 hle1 hm =>
-      p256SubLimbs_wp p256AddSubNativeEnv (fun _ _ _ _ h => h) _ m _ _
-        ⟨_, _, R, hle0, hle1, hm, rfl, rfl, fun _ outBs _ hlen h01 h0eq hiff hval hmOut =>
-          ⟨outBs, hlen, hmOut, rfl, hlen, h01, h0eq, fun _ => hiff, fun hrc _ =>
-            let ⟨h1, h2, h3, h4⟩ := hiff.mp hrc
-            let ⟨h5, h6, h7⟩ := hval hrc
-            ⟨h1, h2, h3, h4, h5, h6, h7⟩⟩⟩
+  fiatBinLimbs_callSpec_of_unit 4 p256SubLimbsFn.body
+    (by simp [p256AddSubUnit, p256AddSubNativeMod, p256SubLimbsFn]) (fun _ _ _ _ h => h)
 
 theorem p256Opp_callSpec :
     QbeCallSpec p256AddSubUnit "p256_opp_limbs" p256ASUnaryAbi p256ASUnaryDom p256OppPost :=
-  fiatUnaryCallSpec (by decide) (body := p256OppLimbsFn.body)
-    (by simp [p256AddSubUnit, p256AddSubNativeMod, p256OppLimbsFn]) fun _ _ _ R m hle0 hm =>
-      p256OppLimbs_wp p256AddSubNativeEnv (fun _ _ _ _ h => h) _ m _ _
-        ⟨_, R, hle0, hm, rfl, fun _ outBs _ hlen h01 h0eq hiff hval hmOut =>
-          ⟨outBs, hlen, hmOut, rfl, hlen, h01, h0eq, fun _ => hiff, fun hrc _ =>
-            let ⟨h1, h2⟩ := hiff.mp hrc
-            let ⟨h3, h4, h5⟩ := hval hrc
-            ⟨h1, h2, h3, h4, h5⟩⟩⟩
+  fiatUnaryLimbs_callSpec_of_unit 4 (by decide) p256OppLimbsFn.body
+    (by simp [p256AddSubUnit, p256AddSubNativeMod, p256OppLimbsFn]) (fun _ _ _ _ h => h)
 
 theorem p256Selectznz_callSpec :
     QbeCallSpec p256AddSubUnit "p256_selectznz_limbs"
@@ -506,7 +345,7 @@ def p256SelectznzProc : NativeProc where
   dom := p256SelectznzDom; post := p256SelectznzPost; spec := p256Selectznz_callSpec
 
 /-- Arch-parametric dual-ISA (`x86-64` & `AArch64`) `Realization byteSem` certificate bundle for
-`p256AddSubUnit`, extending `ArchClaimBundle.DualArchCert`. -/
+`p256AddSubUnit`, extending `Kit.DualArchCert`. -/
 structure DualArchP256AddSubCert (x64Sem arm64Sem : NativeSem) extends
     DualArchCert x64Sem arm64Sem p256AddSubUnit where
   hx64Add : "p256_add_limbs" ∈ x64Real.exports
@@ -570,14 +409,8 @@ theorem DualArchP256AddSubCert.add_cross_arch_eq {x64Sem arm64Sem : NativeSem}
     (hrX : c.x64Real.image.Returns x64Sem "p256_add_limbs" p256ASBinAbi ins obsX)
     (hrA : c.arm64Real.image.Returns arm64Sem "p256_add_limbs" p256ASBinAbi ins obsA) :
     obsX = obsA ∧ p256AddPost ins obsX :=
-  let hpX := CodeImage.post_of_returns c.add_dual_spec.1 hdom hrX
-  let hpA := CodeImage.post_of_returns c.add_dual_spec.2 hdom hrA
-  let hins2 := fiatBinDom_ins_gt1 hdom
-  ⟨DualArchCert.obs_eq_of_single_out hpX.1 hpA.1 hpX.2.2.1 hpA.2.2.1 hpX.2.2.2.1 hpA.2.2.2.1
-    (hpX.2.2.2.2.1 hins2) (hpA.2.2.2.2.1 hins2) fun hx ha =>
-      out_bytes_unique_toNat 4 hpX.2.1 hpA.2.1
-        ((hpX.2.2.2.2.2 hx hins2).2.2.2.2.2.2.trans
-          (hpA.2.2.2.2.2 ha hins2).2.2.2.2.2.2.symm), hpX⟩
+  DualArchCert.fiatBin_cross_arch_eq 4 c.add_dual_spec hdom hrX hrA
+    (fun _ _ _ _ _ _ h1 h2 _ _ => limbs_eq_of_map_toNat (h1.1.trans h2.1.symm))
 
 theorem DualArchP256AddSubCert.sub_cross_arch_eq {x64Sem arm64Sem : NativeSem}
     (c : DualArchP256AddSubCert x64Sem arm64Sem) {ins : NativeInputs}
@@ -585,14 +418,8 @@ theorem DualArchP256AddSubCert.sub_cross_arch_eq {x64Sem arm64Sem : NativeSem}
     (hrX : c.x64Real.image.Returns x64Sem "p256_sub_limbs" p256ASBinAbi ins obsX)
     (hrA : c.arm64Real.image.Returns arm64Sem "p256_sub_limbs" p256ASBinAbi ins obsA) :
     obsX = obsA ∧ p256SubPost ins obsX :=
-  let hpX := CodeImage.post_of_returns c.sub_dual_spec.1 hdom hrX
-  let hpA := CodeImage.post_of_returns c.sub_dual_spec.2 hdom hrA
-  let hins2 := fiatBinDom_ins_gt1 hdom
-  ⟨DualArchCert.obs_eq_of_single_out hpX.1 hpA.1 hpX.2.2.1 hpA.2.2.1 hpX.2.2.2.1 hpA.2.2.2.1
-    (hpX.2.2.2.2.1 hins2) (hpA.2.2.2.2.1 hins2) fun hx ha =>
-      out_bytes_unique_toNat 4 hpX.2.1 hpA.2.1
-        ((hpX.2.2.2.2.2 hx hins2).2.2.2.2.2.2.trans
-          (hpA.2.2.2.2.2 ha hins2).2.2.2.2.2.2.symm), hpX⟩
+  DualArchCert.fiatBin_cross_arch_eq 4 c.sub_dual_spec hdom hrX hrA
+    (fun _ _ _ _ _ _ h1 h2 _ _ => limbs_eq_of_map_toNat (h1.1.trans h2.1.symm))
 
 theorem DualArchP256AddSubCert.opp_cross_arch_eq {x64Sem arm64Sem : NativeSem}
     (c : DualArchP256AddSubCert x64Sem arm64Sem) {ins : NativeInputs}
@@ -600,13 +427,8 @@ theorem DualArchP256AddSubCert.opp_cross_arch_eq {x64Sem arm64Sem : NativeSem}
     (hrX : c.x64Real.image.Returns x64Sem "p256_opp_limbs" p256ASUnaryAbi ins obsX)
     (hrA : c.arm64Real.image.Returns arm64Sem "p256_opp_limbs" p256ASUnaryAbi ins obsA) :
     obsX = obsA ∧ p256OppPost ins obsX :=
-  let hpX := CodeImage.post_of_returns c.opp_dual_spec.1 hdom hrX
-  let hpA := CodeImage.post_of_returns c.opp_dual_spec.2 hdom hrA
-  let hins1 := fiatUnaryDom_ins_gt0 hdom
-  ⟨DualArchCert.obs_eq_of_single_out hpX.1 hpA.1 hpX.2.2.1 hpA.2.2.1 hpX.2.2.2.1 hpA.2.2.2.1
-    (hpX.2.2.2.2.1 hins1) (hpA.2.2.2.2.1 hins1) fun hx ha =>
-      out_bytes_unique_toNat 4 hpX.2.1 hpA.2.1
-        ((hpX.2.2.2.2.2 hx hins1).2.2.2.2.trans (hpA.2.2.2.2.2 ha hins1).2.2.2.2.symm), hpX⟩
+  DualArchCert.fiatUnary_cross_arch_eq 4 c.opp_dual_spec hdom hrX hrA
+    (fun _ _ _ _ h1 h2 _ _ => limbs_eq_of_map_toNat (h1.1.trans h2.1.symm))
 
 theorem DualArchP256AddSubCert.selectznz_cross_arch_eq {x64Sem arm64Sem : NativeSem}
     (c : DualArchP256AddSubCert x64Sem arm64Sem) {ins : NativeInputs}
