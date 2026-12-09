@@ -105,7 +105,7 @@ private def RsnUnmInv (h : FullHdr) (vs : ArrVals) (hp : BitVec 64) (ext : List 
     RsnArrsMem h vs.arena vs.level ftrl2 mclr1 vs.mark vs.tmp_lits vs.work_stk1 ⋆ R) mu
 
 private def rsnGlueLoopsAst {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-  (hp pAr pLvl pFtrl pMclr pCv glue0 : V i64) (rsn hdr0 szv : V i32)
+  (pAr pLvl pFtrl pMclr pCv pClvl glue0 : V i64) (rsn hdr0 szv : V i32)
   (Js : Tup L [[i32, i64]]) : Expr V L rs :=
   Expr.group (sig := [[i64, i32]]) (fun _ => Blocks.cons (fun p_32 =>
     rsnUnmarkLoopsAst pAr pFtrl pMclr glue0 rsn hdr0 p_32.fst Js) Blocks.nil)
@@ -145,11 +145,8 @@ private def rsnGlueLoopsAst {V : Ty → Type} {L : List Ty → Type} {rs : List 
     Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var ld, ()) } fun p_45 =>
     Expr.group (sig := [[i64]]) (fun _ => Blocks.cons (fun p =>
     Expr.jump Js_2.fst (Arg.var p.fst, ())) Blocks.nil) fun Js_3 =>
-    Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                 args := (Arg.var hp, Arg.imm 160, ()) } fun p =>
-    Expr.load i64 (Arg.var p.fst) fun ld =>
     Expr.let_ { sig := [i64, i64], code := OpCode.cmp .ule i64 Ty.bool rfl,
-                args := (Arg.var p_45.fst, Arg.var ld, ()) } fun p =>
+                args := (Arg.var p_45.fst, Arg.var pClvl, ()) } fun p =>
     Expr.jnz (Arg.var p.fst)
     (Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
                  args := (Arg.var p_45.fst, Arg.imm 4, ()) } fun p =>
@@ -329,7 +326,7 @@ private theorem rsn_glue_loops_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     let hdr0 := arenaHdr vs.arena rsn.toNat
     let szv := BitVec.ofNat 32 (arenaClauseSize vs.arena rsn.toNat)
     let glue0 := (hdr0 &&& phGlueMask).setWidth 64
-    wp Γ Q X (rsnGlueLoopsAst hp h.arena h.level h.frame_trail h.min_clr h.cur_vars
+    wp Γ Q X (rsnGlueLoopsAst h.arena h.level h.frame_trail h.min_clr h.cur_vars h.cur_level
       glue0 rsn hdr0 szv (J, ())) m := by
   intro hdr0 szv glue0
   have hwf := hw.arena.refs_wf rsn.toNat href
@@ -609,7 +606,10 @@ private def rsnRedBlockAst {V : Ty → Type} {L : List Ty → Type} {rs : List T
     Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
                 args := (Arg.var hp, Arg.imm 776, ()) } fun p_31 =>
     Expr.load i64 (Arg.var p_31.fst) fun ld_8 =>
-    rsnGlueLoopsAst hp pAr ld_5 ld_6 ld_7 ld_8 p_26.fst rsn hdr0 szv Js)
+    Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
+                args := (Arg.var hp, Arg.imm 160, ()) } fun p_32 =>
+    Expr.load i64 (Arg.var p_32.fst) fun ld_9 =>
+    rsnGlueLoopsAst pAr ld_5 ld_6 ld_7 ld_8 ld_9 p_26.fst rsn hdr0 szv Js)
     (Expr.jump Js.fst (Arg.var hdr0, Arg.var p_26.fst, ())))
     (Expr.jump Js.fst (Arg.var hdr0, ()))
 

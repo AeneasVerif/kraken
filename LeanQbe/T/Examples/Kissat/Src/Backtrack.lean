@@ -150,45 +150,65 @@ void kissat_update_target_and_best_phases(FullHdr *h) {
 
 void kissat_backtrack_without_updating_phases(FullHdr *h, u64 target_lvl) {
   if (h->cur_level <= target_lvl) { return; }
-  i8 *vals = (i8 *)h->values;
-  u32 *lvl = (u32 *)h->level;
-  u32 *rsns = (u32 *)h->reason;
-  u32 *trl = (u32 *)h->trail;
-  u32 *tpos = (u32 *)h->trail_pos;
-  u32 *qs = (u32 *)h->q_stamp;
-  u32 *fl = (u32 *)h->flags;
   u32 *ftrl = (u32 *)h->frame_trail;
-  u64 cv = h->cur_vars;
   u64 tend = h->trail_end;
-  u64 stable = h->stable;
-  u64 q_stamp = h->q_search_stamp;
-  u64 q_idx = h->q_search_idx;
-  u64 unass_add = 0ULL;
   u64 q = (u64)ftrl[target_lvl + 1ULL];
   if (q > tend) { q = tend; }
   u64 q_start = q;
   u64 p = q;
-  while (p < tend) {
-    u32 lit = trl[p];
-    u32 v = lit >> 1;
-    if ((u64)v < cv && (u64)lvl[v] <= target_lvl) {
-      trl[q] = lit; tpos[v] = (u32)q; q = q + 1ULL;
-    } else if ((u64)v < cv) {
-      vals[lit] = (i8)0; vals[lit ^ 1u] = (i8)0;
-      lvl[v] = 0u; rsns[v] = 0xFFFFFFFFu;
-      if ((fl[v] & FL_ACTIVE) != 0u) { unass_add = unass_add + 1ULL; }
-      if (stable != 0ULL) { kissat_push_heap(h, v); }
-      else if ((u64)qs[v] > q_stamp) {
-        q_idx = (u64)v; q_stamp = (u64)qs[v];
+  u64 unass_add = 0ULL;
+  if (h->stable != 0ULL) {
+    i8 *vals = (i8 *)h->values;
+    u32 *lvl = (u32 *)h->level;
+    u32 *rsns = (u32 *)h->reason;
+    u32 *trl = (u32 *)h->trail;
+    u32 *tpos = (u32 *)h->trail_pos;
+    u32 *fl = (u32 *)h->flags;
+    u64 cv = h->cur_vars;
+    while (p < tend) {
+      u32 lit = trl[p];
+      u32 v = lit >> 1;
+      if ((u64)v < cv && (u64)lvl[v] <= target_lvl) {
+        trl[q] = lit; tpos[v] = (u32)q; q = q + 1ULL;
+      } else if ((u64)v < cv) {
+        vals[lit] = (i8)0; vals[lit ^ 1u] = (i8)0;
+        lvl[v] = 0u; rsns[v] = 0xFFFFFFFFu;
+        if ((fl[v] & FL_ACTIVE) != 0u) { unass_add = unass_add + 1ULL; }
+        kissat_push_heap(h, v);
       }
+      p = p + 1ULL;
     }
-    p = p + 1ULL;
-  }
-  h->unassigned = h->unassigned + unass_add;
-  if (stable == 0ULL) {
+  } else {
+    i8 *vals = (i8 *)h->values;
+    u32 *lvl = (u32 *)h->level;
+    u32 *rsns = (u32 *)h->reason;
+    u32 *trl = (u32 *)h->trail;
+    u32 *tpos = (u32 *)h->trail_pos;
+    u32 *qs = (u32 *)h->q_stamp;
+    u32 *fl = (u32 *)h->flags;
+    u64 cv = h->cur_vars;
+    u64 q_stamp = h->q_search_stamp;
+    u64 q_idx = h->q_search_idx;
+    while (p < tend) {
+      u32 lit = trl[p];
+      u32 v = lit >> 1;
+      if ((u64)v < cv && (u64)lvl[v] <= target_lvl) {
+        trl[q] = lit; tpos[v] = (u32)q; q = q + 1ULL;
+      } else if ((u64)v < cv) {
+        vals[lit] = (i8)0; vals[lit ^ 1u] = (i8)0;
+        lvl[v] = 0u; rsns[v] = 0xFFFFFFFFu;
+        if ((fl[v] & FL_ACTIVE) != 0u) { unass_add = unass_add + 1ULL; }
+        u64 sv = (u64)qs[v];
+        if (sv > q_stamp) {
+          q_idx = (u64)v; q_stamp = sv;
+        }
+      }
+      p = p + 1ULL;
+    }
     h->q_search_idx = q_idx;
     h->q_search_stamp = q_stamp;
   }
+  h->unassigned = h->unassigned + unass_add;
   h->trail_end = q;
   if (h->propagated > q_start) { h->propagated = q_start; }
   if (h->propagated > q) { h->propagated = q; }

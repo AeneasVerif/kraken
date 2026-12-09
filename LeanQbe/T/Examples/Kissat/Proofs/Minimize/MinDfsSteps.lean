@@ -1029,14 +1029,12 @@ public theorem dfs_bin_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr}
        fun Js => dfsCdExpr cd pword Js.fst)
 
 @[expose] public def dfsBigTickExpr {V : Ty → Type} {C : List Ty → Type}
-    (hp : V i64) (pos : V i32) (Jtk : C []) : Expr V C [.bool] :=
+    (hp is_prob : V i64) (pos : V i32) (Jtk : C []) : Expr V C [.bool] :=
   let op64 (c : OpCode [i64, i64] [i64]) (a b : Arg V i64) := Op.mk c (a, b, ())
-  .let_ (op64 (.add i64) (.var hp) (.imm 520)) fun pr_a =>
-  .load i64 (.var pr_a.fst) fun pr =>
-  .let_ (Op.mk (.cmp .eq i64 .bool rfl) (.var pr, .imm 0, ())) fun c_pr =>
-  .jnz (.var c_pr.fst)
-    (.let_ (Op.mk (.cmp .eq i32 .bool rfl) (.var pos, .imm 0, ())) fun c_p0 =>
-     .jnz (.var c_p0.fst)
+  .let_ (Op.mk (.cmp .eq i32 .bool rfl) (.var pos, .imm 0, ())) fun c_p0 =>
+  .jnz (.var c_p0.fst)
+    (.let_ (Op.mk (.cmp .eq i64 .bool rfl) (.var is_prob, .imm 0, ())) fun c_pr =>
+     .jnz (.var c_pr.fst)
        (.let_ (op64 (.add i64) (.var hp) (.imm 600)) fun tk_a =>
         .load i64 (.var tk_a.fst) fun tk =>
         .let_ (op64 (.add i64) (.var tk) (.imm 1)) fun tk1 =>
@@ -1046,7 +1044,8 @@ public theorem dfs_bin_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr}
     (.jump Jtk ())
 
 @[expose] public def dfsBigExpr {V : Ty → Type} {C : List Ty → Type}
-    (hp pArena pRsns pMark pLvl pWsort pShrinkStk sp cd steps alen cur_vars mv mdepth clvl : V i64)
+    (hp pArena pRsns pMark pLvl pWsort pShrinkStk sp cd steps
+      alen cur_vars mv mdepth clvl is_prob : V i64)
     (v pword pos rsn : V i32) (check_used : V .bool)
     (B : C [i64, i64, .bool, i64]) (L : C [i64, i64, i64]) : Expr V C [.bool] :=
   let op64 (c : OpCode [i64, i64] [i64]) (a b : Arg V i64) := Op.mk c (a, b, ())
@@ -1096,7 +1095,7 @@ public theorem dfs_bin_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr}
                        v u.fst check_used B L
                        (dfsBigPushExpr pWsort sp cd steps mv mdepth u.fst B L))))
                (dfsBigPopExpr hp sp cd steps v pword B L)) .nil)
-             fun Jtk => dfsBigTickExpr hp pos Jtk.fst)))
+             fun Jtk => dfsBigTickExpr hp is_prob pos Jtk.fst)))
 
 private theorem dfs_big_tick_wp {Γ : Env} {h : FullHdr} {d : DfsScratch}
     {rsns lvl ar ws2 : List (BitVec 32)} {hp : Val i64} {pos : Val i32}
@@ -1104,7 +1103,7 @@ private theorem dfs_big_tick_wp {Γ : Env} {h : FullHdr} {d : DfsScratch}
     (hJtk : ∀ ticks2 m_tk,
       DfsMem hp h { d with ticks := ticks2 } rsns lvl ar ws2 R m_tk → Jtk () m_tk)
     (hm' : DfsMem hp h d rsns lvl ar ws2 R m') :
-    wp Γ Q X (dfsBigTickExpr hp pos Jtk) m' := by
+    wp Γ Q X (dfsBigTickExpr hp h.probing pos Jtk) m' := by
   dsimp only [DfsMem, DfsScratch.hdr, minDfsHdrUpd] at hm'
   dsimp only [dfsBigTickExpr]
   sym =>
@@ -1230,7 +1229,7 @@ public theorem dfs_big_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr}
     (hbin_f : ¬ (rsn &&& 0x80000000#32) ≠ 0#32)
     (hm' : DfsMem hp h d rsns lvl ar ws2 R m') :
     wp Γ Q X (dfsBigExpr hp h.arena h.reason h.mark h.level h.wsort h.work_stk2 sp cd
-      (steps + 1) h.arena_len h.cur_vars h.max_vars h.min_depth h.cur_level
+      (steps + 1) h.arena_len h.cur_vars h.max_vars h.min_depth h.cur_level h.probing
       v pword pos rsn check_used B L) m' := by
   have hmv := hb.mv_lt
   have hcv := hb.cv_le
