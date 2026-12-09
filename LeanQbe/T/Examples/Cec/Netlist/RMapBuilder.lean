@@ -8,13 +8,13 @@ public import Std.Data.HashMap
 public import Std.Data.HashSet
 public import LeanQbe.T.Examples.Quartz.Syntax
 public import LeanQbe.T.Examples.Cec.Seq.AigerMiter
-public import LeanQbe.T.Examples.Quartz.Bao1x.Silicon.WholeChipInfra
+public import LeanQbe.T.Examples.Cec.Netlist.SiliconAlign
 
 @[expose] public section
 
 /-!
 # Path-Keyed Mechanical `RMap` Builder & `QType` Bit-Range Introspector
-  (`LeanQbe.T.Examples.Quartz.Bao1x.Silicon.RMapBuilder`)
+  (`LeanQbe.T.Examples.Cec.Netlist.RMapBuilder`)
 
 Introspects Quartz `QType` values respecting `Transform.lean` / `FastLower.lean`'s exact
 bit-packing conventions:
@@ -24,24 +24,22 @@ bit-packing conventions:
 - `QType.array elem len`: element `0` LOW (`[0, elem.size)`), element `len - 1` HIGH
 
 Provides:
-  - `pathBitRange`: `(ty : QType) → (path : List String) → Option (Nat × Nat)` returning `(lsb,
-  width)`.
+- `pathBitRange`: `(ty : QType) → (path : List String) → Option (Nat × Nat)` returning
+  `(lsb, width)`.
 - `flattenLeafBitPaths`: `(ty : QType) → List (List String × Nat)` returning every leaf bit in exact
   LSB-first order (`0 .. ty.size - 1`).
-  - `buildPermFromNetlistFlops` & `buildPermFromRules`: declarative `(quartzFieldPath, bitIdx) ↔
-  netlistFlop`
-  `RMap` builders that return `(perm : Array Nat, rm : RMap)` and enforce
-  `WholeChipInfra.checkBijectivePermRMap rm ty.size == true` — eliminating fragile manual bit-offset
-  arithmetic across `[S]` state regroupings and `Ways4`/`Pair2` → `.array` migrations.
+- `buildPermFromNetlistFlops` & `buildPermFromRules`: declarative `(quartzFieldPath, bitIdx) ↔
+  netlistFlop` `RMap` builders returning `(perm : Array Nat, rm : RMap)` and enforcing
+  `SiliconAlign.checkBijectivePermRMap rm ty.size == true`.
 -/
 
 set_option autoImplicit false
 
-namespace LeanQbe.T.Examples.Quartz.Bao1x.Silicon.RMapBuilder
+namespace LeanQbe.T.Examples.Cec.Netlist.RMapBuilder
 
 open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Cec.Seq
-open LeanQbe.T.Examples.Quartz.Bao1x.Silicon.WholeChipInfra
+open LeanQbe.T.Examples.Cec.Netlist.SiliconAlign
 
 /-! ## 1. `QType` Bit-Range & Leaf-Path Introspection -/
 
@@ -61,8 +59,8 @@ def structFieldRange (fieldName : String) : QStruct → Option (Nat × Nat)
 
 /-- Locate the `(lsbOffset, width)` of a nested `QType` field path.
 - For `.struct`, path segments are field names (head HIGH, tail LOW).
-  - For `.array elem len`, path segments are decimal element indices `"0"` .. `"{len - 1}"` (elem
-  `0` LOW).
+- For `.array elem len`, path segments are decimal element indices `"0"` .. `"{len - 1}"`
+  (elem `0` LOW).
 - For `.pair a b`, path segments are `"fst"` (HIGH) or `"snd"` (LOW).
 - Empty path `[]` returns `some (0, ty.size)`. -/
 def pathBitRange (ty : QType) (path : List String) : Option (Nat × Nat) :=
@@ -159,8 +157,7 @@ def flattenLeafBitPaths (ty : QType) : List (List String × Nat) :=
   (flattenLeafBitPathsAux [] ty).toList
 
 /-- Flatten all leaf bit positions of `ty` as an `Array (List String × Nat)` in exact LSB-first
-  order.
--/
+order. -/
 def flattenLeafBitPathsArr (ty : QType) : Array (List String × Nat) :=
   flattenLeafBitPathsAux [] ty
 
@@ -181,7 +178,7 @@ def selectPathBitIndices (ty : QType) (pred : List String → Bool) : Array Nat 
   return out
 
 /-- Return the exact contiguous Gold bit-index range `#[lsb, lsb + 1, ..., lsb + width - 1]` for
-  `path`. -/
+`path`. -/
 def selectPathRangeIndices (ty : QType) (path : List String) : Except String (Array Nat) :=
   match pathBitRange ty path with
   | some (lsb, w) => .ok ((Array.range w).map (lsb + ·))
@@ -195,7 +192,7 @@ def selectPathRangeIndices (ty : QType) (path : List String) : Except String (Ar
 Enforces:
 1. `netlistFlops.size == ty.size`,
 2. Every resolved `(path, bitIdx)` exists in `ty`,
-3. `WholeChipInfra.verifyBijectivePermRMap rm ty.size allowInv` succeeds (so
+3. `SiliconAlign.verifyBijectivePermRMap rm ty.size allowInv` succeeds (so
    `checkBijectivePermRMap rm ty.size == true` is guaranteed). -/
 def buildPermFromNetlistFlops {α : Type} (ty : QType) (netlistFlops : Array α)
     (resolve : α → Except String (List String × Nat × Bool))
@@ -227,26 +224,6 @@ def buildPermFromRules (ty : QType) (netlistNames : Array String)
     | some hit => .ok hit
     | none => .error s!"RMapBuilder: no rule matched netlist flop `{nm}`") allowInv
 
-/-! ## 3. Compile-Time Self-Tests (`#guard`) -/
-
-section SelfTests
-
-private abbrev TestSub : QType := .struct "TestSub"
-  [ ("hi", .bits 3), ("lo", .bits 2) ]
-
-private abbrev TestTop : QType := .struct "TestTop"
-  [ ("head", TestSub)
-  , ("arr", .array (.bits 2) 3)
-  , ("tail", .pair (.bits 4) (.bits 1)) ]
-
--- Layout of `TestTop` (total 16 bits):
--- tail.snd: [0, 1) tail.fst: [1, 5)
--- arr[0]: [5, 7) arr[1]: [7, 9) arr[2]: [9, 11)
--- head.lo: [11, 13) head.hi: [13, 16)
-
-
-end SelfTests
-
-end LeanQbe.T.Examples.Quartz.Bao1x.Silicon.RMapBuilder
+end LeanQbe.T.Examples.Cec.Netlist.RMapBuilder
 
 end

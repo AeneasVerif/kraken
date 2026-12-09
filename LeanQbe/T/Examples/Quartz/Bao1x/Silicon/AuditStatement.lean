@@ -18,9 +18,8 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit
 
 Definitive, self-contained, minimal-TCB auditor entrypoint for the canonical Baochip-1x
 whole-chip specification (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x`, **`11,548` flip-flops**
-= `4,625`
-`VexRiscvCore` + `1,120` `VexCacheSrams` + `5,803` `CramAxiSoc`) and its formal
-multi-cycle silicon trace-equivalence & direct-to-silicon Native CEC verification chain:
+= `4,625` `VexRiscvCore` + `1,120` `VexCacheSrams` + `5,803` `CramAxiSoc`) and its formal
+multi-cycle silicon trace-equivalence chain:
 
 1. **Minimal-TCB Netlist & Cell-Library Root (`Silicon.CellLibAudit`):**
    - Re-exports all `6` disk-verified SHA-256 digests (`vex-redacted-clean.v`,
@@ -40,13 +39,11 @@ multi-cycle silicon trace-equivalence & direct-to-silicon Native CEC verificatio
      plus `baochip1x_exact_11548_flops`, `baochip1x_schemas_wf_noPadding`,
      `qBaochip1x_wf`, `qBaochip1xSiliconWrap_wf`, and
      `qBaochip1xSiliconWrap_functional_transparent`.
-4. **Direct-to-Silicon Native CEC Verification Ledger (`verifiedNativeCecSuites`):**
-   - All `6` canonical direct-to-silicon Native CEC suites (`143/143` positive + `30/30` mutants =
-     `173/173` checks directly against taped-out `vex-redacted-clean.v`), headed by closed-loop
-     `Baochip1xWholeCec` (`58/58`: `11,548/11,548` FF + `2,319/2,319` connected POs + `6/6`
-     mutants),
-     `VexCoreWholeCec` (`32/32`: `4,625/4,625` FF + `1,077` POs), and `CramAxiSocCec` (`27/27`:
-     `5,803/5,803` FF + `663` POs).
+4. **Canonical Zero-CLI `52`-Shard Whole-Chip Attestation Plan (`Baochip1xWholeShardPlan`):**
+   - Kernel-checked accounting of the `52`-shard whole-chip attestation partition (`31` non-Mul1 FF
+     shards = `11,416` FF, `16` PO shards = `2,319` connected POs, `1` unconditional `MulStage1`
+     shell = `132` FF, `4` ARiSCA `16×16` lanes; `48` `cecFd` + `4` `arisca` = `52` total shards,
+     `11,548` total flip-flops).
 5. **Axiom Hygiene (`audit_axioms`):**
    - Enforces strictly `<= std3` (`propext`, `Classical.choice`, `Quot.sound`; `0` `sorry`,
      `0` `native_decide`, `0` `bv_decide`, `0` custom axioms, `0` warnings) across every audited
@@ -123,8 +120,8 @@ theorem canonicalAssumptions_and_caveats_valid :
 /-! ## 3. Re-Exported Whole-Chip `11,548`-FF Architectural & `TraceEquiv` Theorems -/
 
 /-- Exact `11,548`-FF whole-chip partition (`4,625 + 1,120 + 5,803 = 11,548`),
-    5-clock partition (`8,853 + 1,362 + 1,248 + 84 + 1`), and 3-reset partition (`10,335 + 1,210 +
-    3`). -/
+5-clock partition (`8,853 + 1,362 + 1,248 + 84 + 1`), and 3-reset partition (`10,335 + 1,210 + 3`).
+-/
 abbrev whole_chip_11548_flops :=
   @LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x.baochip1x_exact_11548_flops
 
@@ -160,83 +157,65 @@ abbrev whole_chip_functional_traceEquiv :=
 abbrev whole_chip_sram_wrappers_obs_irrelevant :=
   @qBaochip1x_sram_wrappers_obs_irrelevant
 
-/-! ## 4. Direct-to-Silicon Native CEC Verification Ledger (`NativeCecSuiteCert`) -/
+/-! ## 4. Canonical Zero-CLI `52`-Shard Whole-Chip Attestation Plan -/
 
-/-- Certificate record for one direct-to-silicon Native CEC verification suite
-    (`cec_pair_cli` / `cec_pair_fd_cli` against taped-out `vex-redacted-clean.v`). -/
-structure NativeCecSuiteCert where
-  suiteName      : String
-  targetScope    : String
-  verifiedFlops  : Nat
-  positivePassed : Nat
-  positiveTotal  : Nat
-  mutantCaught   : Nat
-  mutantTotal    : Nat
-  resultArtifact : String
+/-- Canonical partition accounting for the zero-CLI whole-chip Baochip-1x attestation plan
+(`Baochip1xWholeAttest`): `31` non-Mul1 FF shards (`11,416` FF), `16` PO shards (`2,319` connected
+POs), `1` unconditional `MulStage1` shell (`132` FF), and `4` ARiSCA `16×16` multiplier lanes. -/
+structure Baochip1xWholeShardPlan where
+  nonMul1FfShards  : Nat
+  nonMul1Flops     : Nat
+  poShards         : Nat
+  connectedPos     : Nat
+  mul1ShellShards  : Nat
+  mul1Flops        : Nat
+  ariscaLaneShards : Nat
+  cecFdShards      : Nat
+  ariscaShards     : Nat
+  totalShards      : Nat
+  totalFlops       : Nat
   deriving DecidableEq, Repr
 
-/-- Complete ground-truth direct-to-silicon Native CEC verification ledger (`6` canonical suites).
--/
-def verifiedNativeCecSuites : List NativeCecSuiteCert :=
-  [ { suiteName := "LeanQbe.T.Examples.Quartz.Bao1x.Silicon.Baochip1xWholeCec"
-    , targetScope :=
-      "Whole-chip closed-loop Baochip1x (11,548 FF: 31 non-Mul1 + 5 Mul1 + 16 PO shards " ++
-        "covering 2,319 connected POs)"
-    , verifiedFlops := 11548, positivePassed := 52, positiveTotal := 52
-    , mutantCaught := 6, mutantTotal := 6
-    , resultArtifact := "native_cec/results/baochip1x_whole_cec_summary.json" }
-  , { suiteName := "LeanQbe.T.Examples.Quartz.Bao1x.Silicon.VexCoreWholeCec"
-    , targetScope :=
-      "Closed-loop VexRiscvCore (4,625 FF: 19 FF + 7 PO shards covering 1,077 external POs)"
-    , verifiedFlops := 4625, positivePassed := 26, positiveTotal := 26
-    , mutantCaught := 6, mutantTotal := 6
-    , resultArtifact := "native_cec/results/vex_core_whole_cec_summary.json" }
-  , { suiteName := "LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CramAxiSocCec"
-    , targetScope :=
-      "Closed-loop CramAxiSoc (5,803 FF: 17 FF + 4 PO shards covering 663 connected POs)"
-    , verifiedFlops := 5803, positivePassed := 21, positiveTotal := 21
-    , mutantCaught := 6, mutantTotal := 6
-    , resultArtifact := "native_cec/results/cram_axi_soc_cec_summary.json" }
-  , { suiteName := "LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CsrSubsysCec"
-    , targetScope := "CsrSubsys (4,424 FF, 2 clock domains, 82 connected POs)"
-    , verifiedFlops := 4424, positivePassed := 13, positiveTotal := 13
-    , mutantCaught := 4, mutantTotal := 4
-    , resultArtifact := "native_cec/results/csr_subsys_cec_summary.json" }
-  , { suiteName := "LeanQbe.T.Examples.Quartz.Bao1x.Silicon.MemMmuCec"
-    , targetScope :=
-      "Mmu (831) + ICache (114) + DataCache (264) + DbusAxi (188) + SramWrappers (1,249)"
-    , verifiedFlops := 2646, positivePassed := 27, positiveTotal := 27
-    , mutantCaught := 5, mutantTotal := 5
-    , resultArtifact := "native_cec/results/mem_mmu_cec_summary.json" }
-  , { suiteName := "LeanQbe.T.Examples.Quartz.Bao1x.Silicon.AxiFabricCec"
-    , targetScope := "AxiFabric / AxiCrossbar / AddrMap (1,250 FF)"
-    , verifiedFlops := 1250, positivePassed := 4, positiveTotal := 4
-    , mutantCaught := 3, mutantTotal := 3
-    , resultArtifact := "native_cec/results/axi_fabric_cec_summary.json" } ]
+/-- Canonical `52`-shard whole-chip attestation plan (`48` `cecFd` + `4` `arisca`, `11,548` FF). -/
+def canonicalWholeShardPlan : Baochip1xWholeShardPlan :=
+  { nonMul1FfShards  := 31
+  , nonMul1Flops     := 11416
+  , poShards         := 16
+  , connectedPos     := 2319
+  , mul1ShellShards  := 1
+  , mul1Flops        := 132
+  , ariscaLaneShards := 4
+  , cecFdShards      := 48
+  , ariscaShards     := 4
+  , totalShards      := 52
+  , totalFlops       := 11548 }
 
-/-- Total passing positive direct-to-silicon CEC checks across all `6` canonical suites. -/
-def totalNativeCecPositive : Nat :=
-  verifiedNativeCecSuites.foldl (fun acc s => acc + s.positivePassed) 0
-
-/-- Total negative-control wiring mutants caught across all `6` canonical suites. -/
-def totalNativeCecMutants : Nat :=
-  verifiedNativeCecSuites.foldl (fun acc s => acc + s.mutantCaught) 0
-
-/-- Total direct-to-silicon CEC checks (positive + negative-control mutants). -/
-def totalNativeCecChecks : Nat :=
-  totalNativeCecPositive + totalNativeCecMutants
-
-/-- Kernel-checked accounting confirming all `6` direct-to-silicon CEC suites (`143/143` positive
-+ `30/30` mutants = `173/173` total checks) passed. -/
-theorem verifiedNativeCecSuites_all_passed :
-    verifiedNativeCecSuites.length = 6 ∧
-    verifiedNativeCecSuites.all (fun s =>
-      s.positivePassed == s.positiveTotal && s.mutantCaught == s.mutantTotal) = true ∧
-    totalNativeCecPositive = 143 ∧
-    totalNativeCecMutants = 30 ∧
-    totalNativeCecChecks = 173 := by
+/-- Kernel-checked accounting confirming the canonical `52`-shard whole-chip plan covers all
+`11,548` `Baochip1xState` flip-flops (`11,416 + 132 = 11,548`) and all `2,319` connected POs across
+`48` `cecFd` + `4` `arisca` shards. -/
+theorem canonicalWholeShardPlan_valid :
+    canonicalWholeShardPlan.nonMul1FfShards = 31 ∧
+    canonicalWholeShardPlan.nonMul1Flops = 11416 ∧
+    canonicalWholeShardPlan.poShards = 16 ∧
+    canonicalWholeShardPlan.connectedPos = 2319 ∧
+    canonicalWholeShardPlan.mul1ShellShards = 1 ∧
+    canonicalWholeShardPlan.mul1Flops = 132 ∧
+    canonicalWholeShardPlan.ariscaLaneShards = 4 ∧
+    canonicalWholeShardPlan.cecFdShards =
+      canonicalWholeShardPlan.nonMul1FfShards +
+      canonicalWholeShardPlan.poShards +
+      canonicalWholeShardPlan.mul1ShellShards ∧
+    canonicalWholeShardPlan.cecFdShards = 48 ∧
+    canonicalWholeShardPlan.ariscaShards = canonicalWholeShardPlan.ariscaLaneShards ∧
+    canonicalWholeShardPlan.ariscaShards = 4 ∧
+    canonicalWholeShardPlan.totalShards =
+      canonicalWholeShardPlan.cecFdShards + canonicalWholeShardPlan.ariscaShards ∧
+    canonicalWholeShardPlan.totalShards = 52 ∧
+    canonicalWholeShardPlan.totalFlops =
+      canonicalWholeShardPlan.nonMul1Flops + canonicalWholeShardPlan.mul1Flops ∧
+    canonicalWholeShardPlan.totalFlops = 11548 ∧
+    canonicalWholeShardPlan.totalFlops = Baochip1xState.size := by
   decide
-
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Silicon.AuditStatement
 

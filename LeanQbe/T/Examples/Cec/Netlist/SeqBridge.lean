@@ -1,3 +1,7 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
 module
 
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
@@ -8,6 +12,7 @@ public import LeanQbe.T.Examples.Cec.Seq.Model
 public import LeanQbe.T.Examples.Cec.Seq.StepMiter
 public import LeanQbe.T.Examples.Cec.Seq.Aiger
 public import LeanQbe.T.Examples.Cec.Seq.AigerMiter
+public import LeanQbe.T.Examples.Cec.Seq.AigerEncode
 public import LeanQbe.T.Examples.Cec.Netlist.AigLower
 public import LeanQbe.T.Examples.Cec.Netlist.Lower
 public import LeanQbe.T.Examples.Quartz.Syntax
@@ -17,6 +22,7 @@ public import LeanQbe.T.Examples.Quartz.Backend.BitsPack
 public import LeanQbe.T.Examples.Quartz.Backend.WordNetlist
 public import LeanQbe.T.Examples.Quartz.Backend.Bitblast
 public import LeanQbe.T.Examples.Quartz.Backend.BitblastLemmas
+public import LeanQbe.T.Examples.Quartz.Backend.FastEncode
 public import LeanQbe.T.Examples.Quartz.Backend.FastLower
 public import LeanQbe.T.Examples.Quartz.Backend.CecBridge
 public import LeanQbe.T.Examples.Quartz.Backend.Flatten
@@ -24,9 +30,9 @@ public import LeanQbe.T.Examples.Quartz.Backend.FlattenLemmas
 public import LeanQbe.T.Examples.Quartz.Backend.QuartzCec
 
 /-!
-# Sequential Silicon Bridge Kit (`LeanQbe.T.Examples.Quartz.Bao1x.Silicon.SeqBridge`)
+# Sequential Silicon Bridge Kit (`LeanQbe.T.Examples.Cec.Netlist.SeqBridge`)
 
-Wave 2 (`TASK BQ-1s`, Deliverable 1) pure `<= std3` sequential verification bridge connecting
+Pure `<= std3` sequential verification bridge and linear-time binary wire encoders connecting
 readable `Quartz` `QSeqModule` specifications (`flattenQSeq m`) and sibling structural gate-level
 `ElabNetlist`s under:
 1. **Multi-Domain Ticks-as-Enables (`ticksToEnables`):** rewrites per-domain clock ticks into
@@ -44,7 +50,7 @@ readable `Quartz` `QSeqModule` specifications (`flattenQSeq m`) and sibling stru
 
 set_option autoImplicit false
 
-namespace LeanQbe.T.Examples.Quartz.Bao1x.Silicon.SeqBridge
+namespace LeanQbe.T.Examples.Cec.Netlist.SeqBridge
 
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Ref.BVProg (u32Bound)
@@ -1486,6 +1492,114 @@ theorem elabNetlist_sibling_step_refuted
       · simp [hA] at hMis
   · simp [hB] at hMis
 
+/-! ## 8. Linear-Time `ByteArray` Wire Encoders (AIGER 1.0, `RMAP1`, `CEC2`, `FDP1`) -/
+
+/-- Append an ASCII/UTF-8 string to a `ByteArray`. -/
+def pushAsciiStr (ba : ByteArray) (s : String) : ByteArray :=
+  ba ++ s.toUTF8
+
+/-- Append the decimal ASCII representation of `n` to a `ByteArray`. -/
+def pushDecNat (ba : ByteArray) (n : Nat) : ByteArray :=
+  pushAsciiStr ba (toString n)
+
+/-- Append a 32-bit unsigned integer in little-endian byte order. -/
+def pushU32LE (ba : ByteArray) (w : UInt32) : ByteArray :=
+  let b0 := UInt8.ofNat (w.toNat &&& 0xFF)
+  let b1 := UInt8.ofNat ((w.toNat >>> 8) &&& 0xFF)
+  let b2 := UInt8.ofNat ((w.toNat >>> 16) &&& 0xFF)
+  let b3 := UInt8.ofNat ((w.toNat >>> 24) &&& 0xFF)
+  (((ba.push b0).push b1).push b2).push b3
+
+/-- Append a 64-bit unsigned integer in little-endian byte order. -/
+def pushU64LE (ba : ByteArray) (w : UInt64) : ByteArray :=
+  let lo : UInt32 := UInt32.ofNat (w.toNat &&& 0xFFFFFFFF)
+  let hi : UInt32 := UInt32.ofNat ((w.toNat >>> 32) &&& 0xFFFFFFFF)
+  pushU32LE (pushU32LE ba lo) hi
+
+/-- Append a 7-bit LEB128 unsigned varint to a `ByteArray`. -/
+partial def pushVarint (ba : ByteArray) (x : Nat) : ByteArray :=
+  if x < 128 then
+    ba.push (UInt8.ofNat x)
+  else
+    pushVarint (ba.push (UInt8.ofNat ((x &&& 0x7F) + 128))) (x >>> 7)
+
+/-- `O(N)` linear-time canonical binary AIGER 1.0 encoder matching `Cec.Seq.encodeAigerSeq`
+byte-for-byte on every well-formed `AigerSeq`. -/
+def fastEncodeAigerSeqBA (g : AigerSeq) : ByteArray := Id.run do
+  let capEst := 64 + 16 * (g.L + g.O) + 3 * g.A
+  let mut ba := ByteArray.emptyWithCapacity capEst
+  ba := pushAsciiStr ba s!"aig {g.M} {g.I} {g.L} {g.O} {g.A}\n"
+  for idx in [0:g.L] do
+    let nxt := g.latchNext.getD idx 0
+    let rst := g.latchReset.getD idx .zero
+    ba := pushDecNat ba nxt.toNat
+    match rst with
+    | .zero => ba := ba.push 10
+    | .one =>
+      ba := ba.push 32
+      ba := ba.push 49
+      ba := ba.push 10
+    | .undef =>
+      ba := ba.push 32
+      ba := pushDecNat ba (2 * (g.I + 1 + idx))
+      ba := ba.push 10
+  for j in [0:g.O] do
+    let lit := g.outs.getD j 0
+    ba := pushDecNat ba lit.toNat
+    ba := ba.push 10
+  for j in [0:g.A] do
+    let (a, b) := g.ands.getD j (0, 0)
+    let hi := if a.toNat ≤ b.toNat then b.toNat else a.toNat
+    let lo := if a.toNat ≤ b.toNat then a.toNat else b.toNat
+    let lhs := 2 * (g.I + g.L + 1 + j)
+    ba := pushVarint ba (lhs - hi)
+    ba := pushVarint ba (hi - lo)
+  return ba
+
+/-- `O(N)` linear-time canonical `RMAP1` encoder matching `Cec.Seq.encodeRMapFull` byte-for-byte. -/
+def fastEncodeRMapBA (rm : RMap) : ByteArray := Id.run do
+  let cap := 16 + 4 * rm.entries.size + 8 * rm.piConsts.length
+  let mut ba := ByteArray.emptyWithCapacity cap
+  ba := pushU32LE ba rmapMagic
+  ba := pushU32LE ba rmapVersion
+  ba := pushU32LE ba (UInt32.ofNat rm.entries.size)
+  ba := pushU32LE ba (UInt32.ofNat rm.piConsts.length)
+  for e in rm.entries do
+    ba := pushU32LE ba (UInt32.ofNat (encodeRMapEntryWord e))
+  for (piIdx, val) in rm.piConsts do
+    ba := pushU32LE ba (UInt32.ofNat piIdx)
+    ba := pushU32LE ba (if val then 1 else 0)
+  return ba
+
+/-- `O(N)` linear-time canonical `CEC2` encoder matching `FastEncode.encodeCecProbSized`
+byte-for-byte. -/
+def fastEncodeCecProbBA (p : CecProb) : ByteArray := Id.run do
+  let cap := 20 + 8 * (p.orig.nodes.size + p.outs.length)
+  let mut ba := ByteArray.emptyWithCapacity cap
+  ba := pushU32LE ba cec2Magic
+  ba := pushU32LE ba cec2Version
+  ba := pushU32LE ba (UInt32.ofNat p.orig.A)
+  ba := pushU32LE ba (UInt32.ofNat p.orig.nodes.size)
+  ba := pushU32LE ba (UInt32.ofNat p.outs.length)
+  for (l0, l1) in p.orig.nodes do
+    ba := pushU32LE ba l0
+    ba := pushU32LE ba l1
+  for (o0, o1) in p.outs do
+    ba := pushU32LE ba o0
+    ba := pushU32LE ba o1
+  return ba
+
+/-- `O(N)` linear-time `FDP1` pair-pack encoder (`32`-byte header + `aig0Bs` + `aig1Bs` + `rmapBs`)
+matching `CecFrontDoorProc.encodeFdPairPack` byte-for-byte. -/
+def fastEncodeFdPairPackBA (aig0Bs aig1Bs rmapBs : ByteArray) : ByteArray :=
+  let cap := 32 + aig0Bs.size + aig1Bs.size + rmapBs.size
+  let ba0 := ByteArray.emptyWithCapacity cap
+  let ba1 := pushU64LE ba0 0x0000000131504446
+  let ba2 := pushU64LE ba1 (UInt64.ofNat aig0Bs.size)
+  let ba3 := pushU64LE ba2 (UInt64.ofNat aig1Bs.size)
+  let ba4 := pushU64LE ba3 (UInt64.ofNat rmapBs.size)
+  ((ba4 ++ aig0Bs) ++ aig1Bs) ++ rmapBs
+
 end
 
-end LeanQbe.T.Examples.Quartz.Bao1x.Silicon.SeqBridge
+end LeanQbe.T.Examples.Cec.Netlist.SeqBridge
