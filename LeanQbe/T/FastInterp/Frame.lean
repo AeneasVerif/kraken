@@ -1080,10 +1080,8 @@ public theorem copyRetFast_eq (srcHi : ByteArray) (srcBase : UInt16)
         simp only [hb2, Bool.false_eq_true, ↓reduceDIte]
         exact copySliceU_eq srcHi srcBase dstHi dstBase count hsrc hdst hsrcSz hdstSz
 
-/-! ## 6. Byte-Prefix Refinement & Frame-Pool Equivalence (`BytePrefix`) -/
+/-! ## 6. Byte-Prefix Refinement (`BytePrefix`) -/
 
-/-- Byte-level prefix relation `a ≤ b` allowing pooled frames `b` to exceed `a.size`
-(`b.size ≥ numSlots * 8`) while agreeing byte-for-byte on `[0 .. a.size)`. -/
 @[expose] public def BytePrefix (a b : ByteArray) : Prop :=
   a.size ≤ b.size ∧ b.size < USize.size ∧
     ∀ (i : Nat) (ha : i < a.size) (hb : i < b.size), a[i]'ha = b[i]'hb
@@ -1099,16 +1097,6 @@ public theorem BytePrefix.lt_usize {a b : ByteArray} (hp : BytePrefix a b) :
 public theorem BytePrefix.a_lt_usize {a b : ByteArray} (hp : BytePrefix a b) :
     a.size < USize.size :=
   Nat.lt_of_le_of_lt hp.1 hp.2.1
-
-public theorem BytePrefix.slotOk {a b : ByteArray} (hp : BytePrefix a b) {s : Slot}
-    (hs : SlotOk a s) : SlotOk b s := by
-  unfold SlotOk at hs ⊢
-  have := hp.1
-  omega
-
-public theorem BytePrefix.sliceOk {a b : ByteArray} (hp : BytePrefix a b) {base count : UInt16}
-    (hs : SliceOk a base count) : SliceOk b base count :=
-  ⟨hs.1, fun i hi => by have := hp.1; have := hs.2 i hi; omega⟩
 
 public theorem BytePrefix.get_eq {a b : ByteArray} (hp : BytePrefix a b) {s : Slot}
     (ha : SlotOk a s) (hb : SlotOk b s)
@@ -1126,310 +1114,24 @@ public theorem BytePrefix.get_eq {a b : ByteArray} (hp : BytePrefix a b) {s : Sl
   rw [heq0, heq 1 (by omega), heq 2 (by omega), heq 3 (by omega),
     heq 4 (by omega), heq 5 (by omega), heq 6 (by omega), heq 7 (by omega)]
 
-public theorem BytePrefix.set_pres {a b : ByteArray} (hp : BytePrefix a b) {s : Slot}
-    (v : UInt64) (ha : SlotOk a s) (hb : SlotOk b s)
-    (hsza : a.size < USize.size) (hszb : b.size < USize.size) :
-    BytePrefix (slotSet a s v ha hsza) (slotSet b s v hb hszb) := by
-  unfold slotSet st8
-  refine ⟨?_, ?_, fun j hj1 hj2 => ?_⟩
-  · rw [ByteArray.size_usetUInt64LE, ByteArray.size_usetUInt64LE]; exact hp.1
-  · rw [ByteArray.size_usetUInt64LE]; exact hp.2.1
-  · rw [ByteArray.getElem_usetUInt64LE, ByteArray.getElem_usetUInt64LE]
-    split
-    · rfl
-    · exact hp.2.2 j _ _
-
-private theorem readSliceAux_of_prefix {a b : ByteArray} (hp : BytePrefix a b)
-    (base count i rem : UInt16)
-    (ha : SliceOk a base count) (hb : SliceOk b base count)
-    (hsza : a.size < USize.size) (hszb : b.size < USize.size)
-    (hir : i.toNat + rem.toNat = count.toNat) :
-    readSliceAux b base count i rem hb hszb hir =
-      readSliceAux a base count i rem ha hsza hir := by
-  unfold readSliceAux
-  split
-  · rfl
-  · next hrem =>
-    have hne : rem ≠ 0 := by simpa using hrem
-    have hpos : 0 < rem.toNat := Nat.pos_of_ne_zero fun h0 => hne (by
-      apply UInt16.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq; exact h0)
-    have hrem1 : (rem - 1).toNat = rem.toNat - 1 := u16_sub_one_toNat hne
-    dsimp only
-    congr 1
-    · exact hp.get_eq _ _ hsza hszb
-    · exact readSliceAux_of_prefix hp base count (i + 1) (rem - 1) ha hb hsza hszb _
-termination_by rem.toNat
-decreasing_by omega
-
-public theorem BytePrefix.readSlice_eq {a b : ByteArray} (hp : BytePrefix a b)
-    (base count : UInt16) (ha : SliceOk a base count) (hb : SliceOk b base count)
-    (hsza : a.size < USize.size) (hszb : b.size < USize.size) :
-    readSlice b base count hb hszb = readSlice a base count ha hsza :=
-  readSliceAux_of_prefix hp base count 0 count ha hb hsza hszb (by simp)
-
-private theorem copyAt_prefix {srcA srcB dstA dstB : ByteArray}
-    (hsrcP : BytePrefix srcA srcB) (hdstP : BytePrefix dstA dstB)
-    (srcBase dstBase count k : UInt16)
-    (hsrcA : SliceOk srcA srcBase count) (hsrcB : SliceOk srcB srcBase count)
-    (hdstA : SliceOk dstA dstBase count) (hdstB : SliceOk dstB dstBase count)
-    (hsrcSzA : srcA.size < USize.size) (hsrcSzB : srcB.size < USize.size)
-    (hdstSzA : dstA.size < USize.size) (hdstSzB : dstB.size < USize.size)
-    (hk : k.toNat < count.toNat) :
-    BytePrefix
-      (copyAt srcA srcBase dstA dstBase count k hsrcA hdstA hsrcSzA hdstSzA hk)
-      (copyAt srcB srcBase dstB dstBase count k hsrcB hdstB hsrcSzB hdstSzB hk) := by
-  unfold copyAt
-  rw [hsrcP.get_eq (slice_slotOk hsrcA hk) (slice_slotOk hsrcB hk) hsrcSzA hsrcSzB]
-  exact hdstP.set_pres _ _ _ hdstSzA hdstSzB
-
-private theorem copySliceAux_prefix {srcA srcB dstA dstB : ByteArray}
-    (hsrcP : BytePrefix srcA srcB) (hdstP : BytePrefix dstA dstB)
-    (srcBase dstBase count i rem : UInt16)
-    (hsrcA : SliceOk srcA srcBase count) (hsrcB : SliceOk srcB srcBase count)
-    (hdstA : SliceOk dstA dstBase count) (hdstB : SliceOk dstB dstBase count)
-    (hsrcSzA : srcA.size < USize.size) (hsrcSzB : srcB.size < USize.size)
-    (hdstSzA : dstA.size < USize.size) (hdstSzB : dstB.size < USize.size)
-    (hir : i.toNat + rem.toNat = count.toNat) :
-    BytePrefix
-      (copySliceAux srcA srcBase dstA dstBase count i rem hsrcA hdstA hsrcSzA hdstSzA hir)
-      (copySliceAux srcB srcBase dstB dstBase count i rem hsrcB hdstB hsrcSzB hdstSzB hir) := by
-  unfold copySliceAux
-  split
-  · exact hdstP
-  · next hrem =>
-    have hne : rem ≠ 0 := by simpa using hrem
-    have hpos : 0 < rem.toNat := Nat.pos_of_ne_zero fun h0 => hne (by
-      apply UInt16.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq; exact h0)
-    have hlt : i.toNat < count.toNat := by omega
-    have hrem1 : (rem - 1).toNat = rem.toNat - 1 := u16_sub_one_toNat hne
-    dsimp only
-    have hdstP' := copyAt_prefix hsrcP hdstP srcBase dstBase count i
-      hsrcA hsrcB hdstA hdstB hsrcSzA hsrcSzB hdstSzA hdstSzB hlt
-    exact copySliceAux_prefix hsrcP hdstP' srcBase dstBase count (i + 1) (rem - 1)
-      hsrcA hsrcB _ _ hsrcSzA hsrcSzB _ _ _
-termination_by rem.toNat
-decreasing_by omega
-
-public theorem BytePrefix.copySlice_pres {srcA srcB dstA dstB : ByteArray}
-    (hsrcP : BytePrefix srcA srcB) (hdstP : BytePrefix dstA dstB)
-    (srcBase dstBase count : UInt16)
-    (hsrcA : SliceOk srcA srcBase count) (hsrcB : SliceOk srcB srcBase count)
-    (hdstA : SliceOk dstA dstBase count) (hdstB : SliceOk dstB dstBase count)
-    (hsrcSzA : srcA.size < USize.size) (hsrcSzB : srcB.size < USize.size)
-    (hdstSzA : dstA.size < USize.size) (hdstSzB : dstB.size < USize.size) :
-    BytePrefix
-      (copySlice srcA srcBase dstA dstBase count hsrcA hdstA hsrcSzA hdstSzA)
-      (copySlice srcB srcBase dstB dstBase count hsrcB hdstB hsrcSzB hdstSzB) := by
-  unfold copySlice
-  exact copySliceAux_prefix hsrcP hdstP srcBase dstBase count 0 count
-    hsrcA hsrcB hdstA hdstB hsrcSzA hsrcSzB hdstSzA hdstSzB (by simp)
-
-/-! ## 7. Free-List `ByteArray` Frame Pool (`allocFromPool`) -/
-
-/-- Result of frame-pool lookup on `call` (`hit` decrements `poolLen`, `miss` keeps it). -/
 public inductive AllocRes where
-  | hit (buf : ByteArray) (pool : List ByteArray)
   | miss (buf : ByteArray) (pool : List ByteArray)
 
 @[expose] public def AllocRes.buf : AllocRes → ByteArray
-  | .hit b _ | .miss b _ => b
+  | .miss b _ => b
 
 @[expose] public def AllocRes.pool : AllocRes → List ByteArray
-  | .hit _ p | .miss _ p => p
+  | .miss _ p => p
 
-/-- Borrowed scan checking whether `pool` contains any buffer with `need ≤ b.usize`. -/
-@[expose] public def hasFitBuf (need : USize) : List ByteArray → Bool
-  | [] => false
-  | b :: bs => if need ≤ b.usize then true else hasFitBuf need bs
-
-/-- Pop the first buffer with `need ≤ b.usize` from `pool`. -/
-@[expose] public def takeFitBuf (need : USize) :
-    (pool : List ByteArray) → hasFitBuf need pool = true → ByteArray × List ByteArray
-  | [], h => by cases h
-  | b :: bs, h =>
-    if hfit : need ≤ b.usize then
-      (b, bs)
-    else
-      have h' : hasFitBuf need bs = true := by
-        unfold hasFitBuf at h
-        simp only [hfit, ↓reduceIte] at h
-        exact h
-      let res := takeFitBuf need bs h'
-      (res.1, b :: res.2)
-
-/-- Allocate or recycle a zeroed flat `ByteArray` frame for `numSlots` 64-bit slots.
-Recycled buffers (`numSlots ≤ 256`, `size ≥ numSlots * 8`) are zeroed in-place across
-`[0 .. numSlots * 8)` via `regsZeros.copySlice 0 b 0 need false` (`1` C `memcpy`, `RC = 1`). -/
 @[expose, inline] public def allocFromPool (pool : List ByteArray) (numSlots : UInt16) :
     AllocRes :=
-  if numSlots == 0 then
-    .miss ByteArray.empty pool
-  else if numSlots ≤ 256 then
-    let needU := slotOff numSlots
-    let need := (numSlots.toUInt32 <<< 3).toNat
-    match pool with
-    | [] => .miss (initRegs numSlots) []
-    | b :: rest =>
-      if needU ≤ b.usize then
-        .hit (regsZeros.copySlice 0 b 0 need false) rest
-      else if hfit : hasFitBuf needU rest then
-        let res := takeFitBuf needU rest hfit
-        .hit (regsZeros.copySlice 0 res.1 0 need false) (b :: res.2)
-      else
-        .miss (initRegs numSlots) (b :: rest)
-  else
-    .miss (initRegs numSlots) pool
-
-public theorem allocFromPool_nil (numSlots : UInt16) :
-    (allocFromPool [] numSlots).buf = initRegs numSlots ∧
-    (allocFromPool [] numSlots).pool = [] := by
-  unfold allocFromPool
-  by_cases h0 : numSlots = 0
-  · subst h0; simp [AllocRes.buf, AllocRes.pool]; rfl
-  · have hb0 : (numSlots == 0) = false := beq_false_of_ne h0
-    simp only [hb0, Bool.false_eq_true, ↓reduceIte]
-    split <;> simp [AllocRes.buf, AllocRes.pool]
-
-private theorem copySlice_regsZeros_size (b : ByteArray) (need : Nat)
-    (hnz : need ≤ regsZeros.size) (hnb : need ≤ b.size) :
-    (regsZeros.copySlice 0 b 0 need false).size = b.size := by
-  rw [ByteArray.copySlice_eq_append, ByteArray.size_append, ByteArray.size_append,
-    ByteArray.size_extract, ByteArray.size_extract, ByteArray.size_extract]
-  change min 0 b.size - 0 + (min (0 + need) regsZeros.size - 0) +
-    (min b.size b.size - (0 + min need (regsZeros.data.size - 0))) = b.size
-  have hds : regsZeros.data.size = regsZeros.size := rfl
-  omega
-
-private theorem copySlice_regsZeros_zero (b : ByteArray) (need : Nat)
-    (hnz : need ≤ regsZeros.size) (hnb : need ≤ b.size) :
-    ∀ i (hi : i < need),
-      (regsZeros.copySlice 0 b 0 need false)[i]'(by
-        rw [copySlice_regsZeros_size b need hnz hnb]; omega) = 0 := by
-  intro i hi
-  have heq : regsZeros.copySlice 0 b 0 need false =
-      b.extract 0 0 ++ regsZeros.extract 0 (0 + need) ++
-        b.extract (0 + min need (regsZeros.data.size - 0)) b.data.size :=
-    ByteArray.copySlice_eq_append (src := regsZeros) (srcOff := 0) (dest := b)
-      (destOff := 0) (len := need) (exact := false)
-  have hsz0 : (b.extract 0 0).size = 0 := by rw [ByteArray.size_extract]; omega
-  have hsz1 : (regsZeros.extract 0 (0 + need)).size = need := by
-    rw [ByteArray.size_extract]; omega
-  have hsz01 : (b.extract 0 0 ++ regsZeros.extract 0 (0 + need)).size = need := by
-    rw [ByteArray.size_append, hsz0, hsz1, Nat.zero_add]
-  have hi_app : i < (b.extract 0 0 ++ regsZeros.extract 0 (0 + need) ++
-      b.extract (0 + min need (regsZeros.data.size - 0)) b.data.size).size := by
-    rw [← heq, copySlice_regsZeros_size b need hnz hnb]; omega
-  have hi01 : i < (b.extract 0 0 ++ regsZeros.extract 0 (0 + need)).size := by omega
-  simp only [heq]
-  rw [ByteArray.getElem_append_left hi01]
-  rw [ByteArray.getElem_append_right (by omega)]
-  simp only [hsz0, Nat.sub_zero, ByteArray.getElem_extract, Nat.zero_add]
-  exact regsZeros_zero _ (by omega)
-
-private theorem takeFitBuf_spec (need : USize) :
-    ∀ (pool : List ByteArray) (h : hasFitBuf need pool = true),
-      (∀ x ∈ pool, x.size < USize.size) →
-      need.toNat ≤ (takeFitBuf need pool h).1.size ∧
-      (takeFitBuf need pool h).1.size < USize.size ∧
-      ∀ x ∈ (takeFitBuf need pool h).2, x.size < USize.size
-  | [], h, _ => by cases h
-  | b :: bs, h, hok => by
-    unfold takeFitBuf
-    split
-    · next hfit =>
-      have hb_sz : b.size < USize.size := hok b (by simp)
-      have hbu : b.usize.toNat = b.size := by
-        simp [ByteArray.usize, Nat.mod_eq_of_lt hb_sz]
-      have hle : need.toNat ≤ b.size := by
-        rw [← hbu]; exact USize.le_iff_toNat_le.mp hfit
-      exact ⟨hle, hb_sz, fun x hx => hok x (List.mem_cons_of_mem b hx)⟩
-    · next hfit =>
-      dsimp only
-      have ih := takeFitBuf_spec need bs (by
-        unfold hasFitBuf at h; simp only [hfit, ↓reduceIte] at h; exact h)
-        fun x hx => hok x (List.mem_cons_of_mem b hx)
-      refine ⟨ih.1, ih.2.1, fun x hx => ?_⟩
-      rcases List.mem_cons.mp hx with rfl | hx'
-      · exact hok x (by simp)
-      · exact ih.2.2 x hx'
-
-private theorem copySlice_zeros_prefix (b : ByteArray) (numSlots : UInt16)
-    (hle256 : numSlots ≤ 256) (hsz : b.size < USize.size)
-    (hfit : (slotOff numSlots).toNat ≤ b.size) :
-    BytePrefix (initRegs numSlots)
-      (regsZeros.copySlice 0 b 0 (numSlots.toUInt32 <<< 3).toNat false) := by
-  have hnb : (numSlots.toUInt32 <<< 3).toNat = numSlots.toNat * 8 := u16_shl3_toNat numSlots
-  have h256 : numSlots.toNat ≤ 256 := hle256
-  have hnz : (numSlots.toUInt32 <<< 3).toNat ≤ regsZeros.size := by
-    rw [regsZeros_size, hnb]; omega
-  have hle_b : (numSlots.toUInt32 <<< 3).toNat ≤ b.size := by
-    rw [hnb]; rw [slotOff_toNat] at hfit; exact hfit
-  have hres_sz : (regsZeros.copySlice 0 b 0 (numSlots.toUInt32 <<< 3).toNat false).size = b.size :=
-    copySlice_regsZeros_size b _ hnz hle_b
-  refine ⟨?_, ?_, fun i hi1 hi2 => ?_⟩
-  · rw [initRegs_size, hres_sz]; rw [slotOff_toNat] at hfit; exact hfit
-  · rw [hres_sz]; exact hsz
-  · have hi_nb : i < (numSlots.toUInt32 <<< 3).toNat := by
-      rw [hnb, ← initRegs_size numSlots]; exact hi1
-    have hinit0 : (initRegs numSlots)[i]'hi1 = 0 := by
-      have heq : (initRegs numSlots).data = (zeroBytes (numSlots.toNat * 8)).data :=
-        congrArg ByteArray.data (initRegs_eq_zeroBytes numSlots)
-      have hhi : i < (zeroBytes (numSlots.toNat * 8)).data.size := by
-        rw [← heq]; exact hi1
-      have h0 : (zeroBytes (numSlots.toNat * 8)).data[i]'hhi = 0 := Array.getElem_replicate ..
-      have hsame : ∀ (xs ys : Array UInt8) (_ : xs = ys) (h1 : i < xs.size) (h2 : i < ys.size),
-          xs[i]'h1 = ys[i]'h2 := by
-        intro xs ys hxy h1 h2; subst hxy; rfl
-      exact (hsame _ _ heq hi1 hhi).trans h0
-    rw [hinit0]
-    exact (copySlice_regsZeros_zero b _ hnz hle_b i hi_nb).symm
+  .miss (initRegs numSlots) pool
 
 public theorem allocFromPool_spec {pool : List ByteArray}
     (hok : ∀ x ∈ pool, x.size < USize.size) (numSlots : UInt16) :
     BytePrefix (initRegs numSlots) (allocFromPool pool numSlots).buf ∧
-    ∀ x ∈ (allocFromPool pool numSlots).pool, x.size < USize.size := by
-  unfold allocFromPool
-  by_cases h0 : numSlots = 0
-  · subst h0
-    simp only [beq_self_eq_true, ↓reduceIte, AllocRes.buf, AllocRes.pool]
-    have hinit0 : initRegs 0 = ByteArray.empty := by unfold initRegs; rfl
-    rw [hinit0]
-    have hempty_sz : ByteArray.empty.size = 0 := rfl
-    have h32 : 2 ^ 32 ≤ USize.size := USize.le_size
-    exact ⟨BytePrefix.refl (by rw [hempty_sz]; omega), hok⟩
-  · have hb0 : (numSlots == 0) = false := beq_false_of_ne h0
-    simp only [hb0, Bool.false_eq_true, ↓reduceIte]
-    by_cases h256 : numSlots ≤ 256
-    · simp only [h256, ↓reduceIte]
-      cases pool with
-      | nil =>
-        simp only [AllocRes.buf, AllocRes.pool]
-        exact ⟨BytePrefix.refl (initRegs_lt_usize numSlots), fun _ hx => by cases hx⟩
-      | cons b rest =>
-        dsimp only
-        by_cases hfit1 : slotOff numSlots ≤ b.usize
-        · simp only [hfit1, ↓reduceIte, AllocRes.buf, AllocRes.pool]
-          have hbsz : b.size < USize.size := hok b (by simp)
-          have hbu : b.usize.toNat = b.size := by
-            simp [ByteArray.usize, Nat.mod_eq_of_lt hbsz]
-          have hle : (slotOff numSlots).toNat ≤ b.size := by
-            rw [← hbu]; exact USize.le_iff_toNat_le.mp hfit1
-          exact ⟨copySlice_zeros_prefix b numSlots h256 hbsz hle,
-            fun x hx => hok x (List.mem_cons_of_mem b hx)⟩
-        · simp only [hfit1, ↓reduceIte]
-          by_cases hfit2 : hasFitBuf (slotOff numSlots) rest = true
-          · simp only [hfit2, ↓reduceDIte, AllocRes.buf, AllocRes.pool]
-            have hrest_ok : ∀ x ∈ rest, x.size < USize.size :=
-              fun x hx => hok x (List.mem_cons_of_mem b hx)
-            have ht := takeFitBuf_spec (slotOff numSlots) rest hfit2 hrest_ok
-            refine ⟨copySlice_zeros_prefix _ numSlots h256 ht.2.1 ht.1, fun x hx => ?_⟩
-            rcases List.mem_cons.mp hx with rfl | hx'
-            · exact hok x (by simp)
-            · exact ht.2.2 x hx'
-          · simp only [hfit2, Bool.false_eq_true, ↓reduceDIte, AllocRes.buf, AllocRes.pool]
-            exact ⟨BytePrefix.refl (initRegs_lt_usize numSlots), hok⟩
-    · simp only [h256, ↓reduceIte, AllocRes.buf, AllocRes.pool]
-      exact ⟨BytePrefix.refl (initRegs_lt_usize numSlots), hok⟩
+    ∀ x ∈ (allocFromPool pool numSlots).pool, x.size < USize.size :=
+  ⟨BytePrefix.refl (initRegs_lt_usize numSlots), hok⟩
 
 end Frame
 

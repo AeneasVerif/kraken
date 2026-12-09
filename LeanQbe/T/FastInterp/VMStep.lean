@@ -7,10 +7,10 @@ module
 public import LeanQbe.T.FastInterp.VMTypes
 
 /-!
-# Concrete VM Stepper & Pool-Safe Halting (`LeanQbe.T.FastInterp.VMStep`)
+# Concrete VM Stepper & Safe Halting (`LeanQbe.T.FastInterp.VMStep`)
 
-Hot inline word helpers, cold call/ret/op helpers, `stepSafeAux`, `stepSafe`, `runSafeSlow`,
-`LoopCfg`, `PoolSafe`, `stepLoop`, and `PoolHalts` / `PoolRel` well-foundedness.
+Hot inline word helpers, call/ret/cold op helpers, `stepSafeAux`, `stepSafe`,
+and `SafeHalts` / `SafeRel` fuel-free `runSafeSlow`.
 -/
 
 set_option autoImplicit false
@@ -208,21 +208,6 @@ public theorem callee_slice_ok (callee : FnInfo)
   callee_slice_ok_of_size (Frame.initRegs callee.numSlots) callee
     (Nat.le_of_eq (Frame.initRegs_size callee.numSlots).symm) har
 
-public theorem allocFromPool_nil_miss (n : UInt16) :
-    Frame.allocFromPool [] n = .miss (Frame.initRegs n) [] := by
-  unfold Frame.allocFromPool
-  split
-  · next h0 =>
-    have hn : n = 0 := beq_iff_eq.mp h0
-    subst hn
-    unfold Frame.initRegs
-    rfl
-  · split <;> rfl
-
-@[expose, inline] public def nextPoolLen (poolLen : UInt16) : Frame.AllocRes → UInt16
-  | .hit _ _ => if poolLen == 0 then 0 else poolLen - 1
-  | .miss _ _ => poolLen
-
 @[expose, inline] public def finishAlloc (callee : FnInfo)
     (pc : USize) (hi mem : ByteArray) (stk : List SavedFrame)
     (argBase retBase : Slot) (retCount poolLen : UInt16)
@@ -231,41 +216,19 @@ public theorem allocFromPool_nil_miss (n : UInt16) :
     (har : callee.arity.toNat ≤ callee.numSlots.toNat)
     (res : Frame.AllocRes)
     (hbp : Frame.BytePrefix (Frame.initRegs callee.numSlots) res.buf) : LoopOut :=
-  let next (buf : ByteArray) (pool' : List ByteArray) (poolLen' : UInt16)
-      (hbp' : Frame.BytePrefix (Frame.initRegs callee.numSlots) buf) : LoopOut :=
+  match res with
+  | .miss buf pool' =>
+    have hbp' : Frame.BytePrefix (Frame.initRegs callee.numSlots) buf := by
+      simpa [Frame.AllocRes.buf] using hbp
     have hmin : callee.numSlots.toNat * 8 ≤ buf.size := by
       rw [← Frame.initRegs_size callee.numSlots]; exact hbp'.1
     have hdst : Frame.SliceOk buf 0 callee.arity :=
       callee_slice_ok_of_size buf callee hmin har
     let hi' := Frame.copyArgsFast hi argBase buf 0 callee.arity harg hdst hhi hbp'.2.1
-    let saved : SavedFrame := ⟨pc + 1, hi, retBase, retCount⟩
     .next callee.entry.toUSize hi' mem
-      ⟨saved :: stk, pool', callee.retCount, poolLen'⟩
-  match hres : res with
-  | .hit buf pool' =>
-    next buf pool' (if poolLen == 0 then 0 else poolLen - 1)
-      (by simp only [Frame.AllocRes.buf] at hbp; exact hbp)
-  | .miss buf pool' =>
-    next buf pool' poolLen
-      (by simp only [Frame.AllocRes.buf] at hbp; exact hbp)
+      ⟨⟨pc + 1, hi, retBase, retCount⟩ :: stk, pool', callee.retCount, poolLen⟩
 
-public theorem finishAlloc_eq_of_eq (callee : FnInfo) (pc : USize) (hi mem : ByteArray)
-    (stk : List SavedFrame) (argBase retBase : Slot) (retCount poolLen : UInt16)
-    (hhi : hi.size < USize.size) (harg : Frame.SliceOk hi argBase callee.arity)
-    (har : callee.arity.toNat ≤ callee.numSlots.toNat)
-    (r : Frame.AllocRes) (hr : r = .miss (Frame.initRegs callee.numSlots) [])
-    (hbp1 : Frame.BytePrefix (Frame.initRegs callee.numSlots) r.buf) :
-    finishAlloc callee pc hi mem stk argBase retBase retCount poolLen hhi harg har r hbp1 =
-    let hi' := Frame.copyArgsFast hi argBase (Frame.initRegs callee.numSlots) 0 callee.arity
-      harg (callee_slice_ok callee har) hhi (Frame.initRegs_lt_usize callee.numSlots)
-    .next callee.entry.toUSize hi' mem
-      ⟨⟨pc + 1, hi, retBase, retCount⟩ :: stk, [], callee.retCount, poolLen⟩ := by
-  subst hr
-  rfl
-
-/-- Cold `call` transition helper: recycles a pooled `ByteArray` frame (`size >= numSlots * 8`)
-zeroed in-place via `regsZeros.copySlice` (`RC=1` C `memcpy`), specializes fixed-arity `0..4`
-arg copies, and falls back to `Frame.initRegs` on pool miss. -/
+/-- Cold `call` transition helper allocating a zeroed `Frame.initRegs` frame and copying args. -/
 @[expose, noinline] public def execCall (fns : Array FnInfo)
     (pc : USize) (hi mem : ByteArray) (ctl : CallStk)
     (fnIdx : UInt32) (argBase retBase : Slot)
@@ -305,9 +268,7 @@ public theorem execCall_nil_toStepOut (fns : Array FnInfo)
       harg (callee_slice_ok callee har) hhi (Frame.initRegs_lt_usize callee.numSlots)
     let saved : SavedFrame := ⟨pc + 1, hi, retBase, retCount⟩
     .next ⟨callee.entry.toUSize, hi', mem, saved :: stk, callee.retCount⟩ := by
-  unfold execCall
-  dsimp only
-  rw [finishAlloc_eq_of_eq _ _ _ _ _ _ _ _ _ _ _ _ _ (allocFromPool_nil_miss _)]
+  unfold execCall Frame.allocFromPool finishAlloc
   simp only [LoopOut.toStepOut, Frame.copyArgsFast_eq]
   have hfn' : fnIdx.toUSize.toNat < fns.size := by rw [u32_toUSize_toNat]; exact hfn
   have hu : fns.uget fnIdx.toUSize hfn' = fns[fnIdx.toNat] := fns_uget_eq fns fnIdx hfn hfn'
@@ -325,8 +286,7 @@ public theorem execCall_nil_toStepOut (fns : Array FnInfo)
     intro c1 c2 hc ha1 ha2 hs1 hs2; subst hc; rfl
   exact hcongr _ _ hu _ harg (fns_uget_eq fns fnIdx hfn hfn' ▸ har) har
 
-/-- Cold `ret` transition helper: specializes fixed-arity `0..1` return copies and pushes the
-dead callee frame `hi` back onto `pool` (capped at `poolLen < 64`, `0 < hi.size ≤ 2048`). -/
+/-- Cold `ret` transition helper copying return values back to the caller frame. -/
 @[expose, noinline] public def execRet
     (hi mem : ByteArray) (ctl : CallStk) (resBase : Slot)
     (hhi : hi.size < USize.size)
@@ -343,10 +303,7 @@ dead callee frame `hi` back onto `pool` (capped at `poolLen < 64`, `0 < hi.size 
   | ⟨saved :: rest, pool, retCount, poolLen⟩, hres', hstk' =>
     let hi' := Frame.copyRetFast hi resBase saved.hi saved.retBase retCount
       hres' hstk'.2 hhi hstk'.1
-    let push := poolLen < 64 && 0 < hi.usize && hi.usize ≤ 2048
-    let pool' := if push then hi :: pool else pool
-    let poolLen' := if push then poolLen + 1 else poolLen
-    .next saved.pc hi' mem ⟨rest, pool', saved.retCount, poolLen'⟩
+    .next saved.pc hi' mem ⟨rest, pool, saved.retCount, poolLen⟩
 
 public theorem execRet_nil_toStepOut
     (hi mem : ByteArray) (stk : List SavedFrame) (retCount : UInt16) (resBase : Slot)
@@ -452,14 +409,13 @@ allocates a boxed `VM.State` or `LoopOut` on the hot dispatch path. -/
   | _, _ => .next pc hi mem ctl
 
 /-- Flat instruction dispatch on an already-fetched `Instr` (keeps `Instr` non-dependent for proofs
-and inlines cleanly into `stepSafe` / `runSafeLoop`, routing rare cold ops through
-`@[noinline] stepCold`, keeping `addc`/`subb`/`umulw`/`smulw` hot & unboxed, sharing `set1`/`set2`
-and `doSt4`/`doSt8` join points, and applying the 40-bit BasicAA store mask when
-`mask40 = true`). -/
+and inlines cleanly into `stepSafe`, routing rare cold ops through `@[noinline] stepCold`, keeping
+`addc`/`subb`/`umulw`/`smulw` hot & unboxed, and sharing `set1`/`set2` and `doSt4`/`doSt8` join
+points). -/
 @[expose, always_inline] public def stepSafeAux (P : Prog) (fns : Array FnInfo)
     (hfns : fns = P.fns) (pc : USize) (hi mem : ByteArray) (ctl : CallStk)
     (hmem : mem.size < USize.size) (hhi : hi.size < USize.size) (hpool : PoolOk ctl.pool)
-    (mask40 : Bool) (h40 : mask40 = true → mem.size < 2 ^ 40)
+    (_mask40 : Bool) (_h40 : _mask40 = true → mem.size < 2 ^ 40)
     (ins : Instr) (hins : InstrSafe P ⟨pc, hi, mem, ctl.stk, ctl.retCount⟩ ins) : LoopOut :=
   let set1 (d : Slot) (v : UInt64) (hd : Frame.SlotOk hi d) : LoopOut :=
     let hi' := Frame.set hi d v hd hhi
@@ -473,17 +429,17 @@ and `doSt4`/`doSt8` join points, and applying the 40-bit BasicAA store mask when
     .next (pc + 1) hi2 mem ctl
   let doSt2 (addr v : UInt64) (hm : addr.toUSize.toNat + 1 < mem.size) : LoopOut :=
     let mem' :=
-      if h : mask40 = true then st2Mask40 mem addr.toUSize v hm hmem (h40 h)
+      if _ : _mask40 = true then st2 mem addr.toUSize v hm hmem
       else st2 mem addr.toUSize v hm hmem
     .next (pc + 1) hi mem' ctl
   let doSt4 (addr v : UInt64) (hm : addr.toUSize.toNat + 3 < mem.size) : LoopOut :=
     let mem' :=
-      if h : mask40 = true then st4Mask40 mem addr.toUSize v hm hmem (h40 h)
+      if _ : _mask40 = true then st4 mem addr.toUSize v hm hmem
       else st4 mem addr.toUSize v hm hmem
     .next (pc + 1) hi mem' ctl
   let doSt8 (addr v : UInt64) (hm : addr.toUSize.toNat + 7 < mem.size) : LoopOut :=
     let mem' :=
-      if h : mask40 = true then st8Mask40 mem addr.toUSize v hm hmem (h40 h)
+      if _ : _mask40 = true then st8 mem addr.toUSize v hm hmem
       else st8 mem addr.toUSize v hm hmem
     .next (pc + 1) hi mem' ctl
   match ins, hins with
@@ -798,9 +754,7 @@ and `doSt4`/`doSt8` join points, and applying the 40-bit BasicAA store mask when
     .next (if vi < vlim then tgt.toUSize else pc + 1) hi' mem ctl
   | ins, h => stepCold P pc hi mem ctl hmem hhi ins h
 
-/-- Flat single-step VM transition (`@[noinline]`, used in proofs and the cold `≥ 1 TiB` fallback;
-the hot `runSafeLoop` inlines `stepSafeAux` directly with `mask40 := true` and unpacked
-`code := P.code`, `fns := P.fns`). -/
+/-- Flat single-step VM transition (`@[noinline]`, used in proofs and `runSafeSlow`). -/
 @[expose, noinline] public def stepSafe (P : Prog) (s : State) (hs : SafeStep P s) : StepOut :=
   (stepSafeAux P P.fns rfl s.pc s.hi s.mem ⟨s.stk, [], s.retCount, 0⟩ hs.hmem hs.hhi
     (fun _ hx => by cases hx) false (fun h => Bool.noConfusion h)
@@ -829,18 +783,6 @@ private theorem stepCold_mem_size (P : Prog) (pc : USize) (hi mem : ByteArray) (
     | .next _ _ mem' _ => mem'.size = mem.size := by
   cases ins <;> rfl
 
-private theorem finishAlloc_mem_size (callee : FnInfo) (pc : USize) (hi mem : ByteArray)
-    (stk : List SavedFrame) (argBase retBase : Slot) (retCount poolLen : UInt16)
-    (hhi : hi.size < USize.size) (harg : Frame.SliceOk hi argBase callee.arity)
-    (har : callee.arity.toNat ≤ callee.numSlots.toNat)
-    (res : Frame.AllocRes) (hbp : Frame.BytePrefix (Frame.initRegs callee.numSlots) res.buf) :
-    match finishAlloc callee pc hi mem stk argBase retBase retCount poolLen
-        hhi harg har res hbp with
-    | .done _ mem' => mem'.size = mem.size
-    | .next _ _ mem' _ => mem'.size = mem.size := by
-  unfold finishAlloc
-  cases res <;> rfl
-
 private theorem execCall_mem_size (fns : Array FnInfo) (pc : USize) (hi mem : ByteArray)
     (ctl : CallStk) (fnIdx : UInt32) (argBase retBase : Slot)
     (hhi : hi.size < USize.size) (hpool : PoolOk ctl.pool) (hfn : fnIdx.toNat < fns.size)
@@ -849,10 +791,8 @@ private theorem execCall_mem_size (fns : Array FnInfo) (pc : USize) (hi mem : By
     match execCall fns pc hi mem ctl fnIdx argBase retBase hhi hpool hfn harg har with
     | .done _ mem' => mem'.size = mem.size
     | .next _ _ mem' _ => mem'.size = mem.size := by
-  have hfn' : fnIdx.toUSize.toNat < fns.size := by rw [u32_toUSize_toNat]; exact hfn
-  have hu := fns_uget_eq fns fnIdx hfn hfn'
-  exact finishAlloc_mem_size _ pc hi mem ctl.stk argBase retBase ctl.retCount ctl.poolLen
-    hhi (hu ▸ harg) (hu ▸ har) _ _
+  rcases ctl with ⟨stk, pool, retCount, poolLen⟩
+  rfl
 
 private theorem execRet_mem_size (hi mem : ByteArray) (ctl : CallStk) (resBase : Slot)
     (hhi : hi.size < USize.size) (hpool : PoolOk ctl.pool)
@@ -919,24 +859,7 @@ public theorem stepSafe_mem_size (P : Prog) (s : State) (hs : SafeStep P s) :
   | done rs mem' => rw [hres] at hmem; exact hmem
   | next pc' hi' mem' ctl' => rw [hres] at hmem; exact hmem
 
-private theorem stepSafeAux_mask40_eq (P : Prog) (fns : Array FnInfo) (hfns : fns = P.fns)
-    (pc : USize) (hi mem : ByteArray) (ctl : CallStk)
-    (hmem : mem.size < USize.size) (hhi : hi.size < USize.size) (hpool : PoolOk ctl.pool)
-    (h40 : mem.size < 2 ^ 40)
-    (ins : Instr) (hins : InstrSafe P ⟨pc, hi, mem, ctl.stk, ctl.retCount⟩ ins) :
-    stepSafeAux P fns hfns pc hi mem ctl hmem hhi hpool true (fun _ => h40) ins hins =
-    stepSafeAux P fns hfns pc hi mem ctl hmem hhi hpool false
-      (fun h => Bool.noConfusion h) ins hins := by
-  cases ins <;> dsimp only [stepSafeAux] <;>
-    simp only [↓reduceDIte, Bool.false_eq_true] <;>
-    first
-    | rfl
-    | exact False.elim hins
-    | (rw [st2Mask40_eq_st2])
-    | (rw [st4Mask40_eq_st4])
-    | (rw [st8Mask40_eq_st8])
-
-/-! ## 4. Constructive Halting Predicate, Pool Equivalence & Fuel-Free `runSafeLoop` / `runSafe` -/
+/-! ## 4. Constructive Halting Predicate & Fuel-Free `runSafeSlow` -/
 
 /-- Constructive `n`-step safe halting predicate for `stepSafe`. -/
 public inductive SafeHaltsIn (P : Prog) : Nat → State → Prop where
@@ -997,9 +920,7 @@ public theorem safeRel_wf (P : Prog) : WellFounded (SafeRel P) := by
 public instance instSafeRelWF {P : Prog} : WellFoundedRelation { s : State // SafeHalts P s } :=
   ⟨SafeRel P, safeRel_wf P⟩
 
-/-- Cold fallback loop for linear memories `≥ 2^40` bytes (`1 TiB`), delegating to
-`@[noinline] stepSafe` so `VM.c` stays compact while `VM.runSafe` remains total for all
-`< USize.size`. -/
+/-- Fuel-free specification & fallback loop delegating to `@[noinline] stepSafe`. -/
 @[expose, noinline] public def runSafeSlow (P : Prog) (pc : USize) (hi mem : ByteArray)
     (stk : List SavedFrame) (retCount : UInt16)
     (h : SafeHalts P ⟨pc, hi, mem, stk, retCount⟩) : List UInt64 × ByteArray :=
@@ -1009,103 +930,6 @@ public instance instSafeRelWF {P : Prog} : WellFoundedRelation { s : State // Sa
     runSafeSlow P pc' hi' mem' stk' retCount' (h.next hres)
 termination_by (⟨⟨pc, hi, mem, stk, retCount⟩, h⟩ : { s : State // SafeHalts P s })
 decreasing_by exact hres
-
-/-- Erased configuration bundle for pool-carrying `runSafeLoop` termination proofs. -/
-public structure LoopCfg where
-  pc : USize
-  hi : ByteArray
-  mem : ByteArray
-  ctl : CallStk
-
-/-- Erased single-step safety certificate for a pool-carrying loop configuration `c`. -/
-public structure PoolSafe (P : Prog) (c : LoopCfg) : Prop where
-  hpc : c.pc.toNat < P.code.size
-  hmem : c.mem.size < USize.size
-  hhi : c.hi.size < USize.size
-  hpool : PoolOk c.ctl.pool
-  hins : InstrSafe P ⟨c.pc, c.hi, c.mem, c.ctl.stk, c.ctl.retCount⟩ (P.code.uget c.pc hpc)
-
-@[expose, noinline] public def stepLoop (P : Prog) (c : LoopCfg) (h : PoolSafe P c) : LoopOut :=
-  stepSafeAux P P.fns rfl c.pc c.hi c.mem c.ctl h.hmem h.hhi h.hpool false
-    (fun hb => Bool.noConfusion hb) (P.code.uget c.pc h.hpc) h.hins
-
-public theorem stepLoop_mem_size (P : Prog) (c : LoopCfg) (hs : PoolSafe P c) :
-    match stepLoop P c hs with
-    | .done _ mem' => mem'.size = c.mem.size
-    | .next _ _ mem' _ => mem'.size = c.mem.size :=
-  stepSafeAux_mem_size P P.fns rfl c.pc c.hi c.mem c.ctl hs.hmem hs.hhi hs.hpool
-    (P.code.uget c.pc hs.hpc) hs.hins
-
-public theorem stepLoop40_eq_stepLoop (P : Prog) (code : Array Instr) (hcode : code = P.code)
-    (fns : Array FnInfo) (hfns : fns = P.fns)
-    (c : LoopCfg) (hs : PoolSafe P c) (h40 : c.mem.size < 2 ^ 40)
-    (hpc : c.pc.toNat < code.size)
-    (hins : InstrSafe P ⟨c.pc, c.hi, c.mem, c.ctl.stk, c.ctl.retCount⟩ (code.uget c.pc hpc)) :
-    stepSafeAux P fns hfns c.pc c.hi c.mem c.ctl hs.hmem hs.hhi hs.hpool true (fun _ => h40)
-      (code.uget c.pc hpc) hins =
-    stepLoop P c hs := by
-  subst hcode
-  subst hfns
-  exact stepSafeAux_mask40_eq P P.fns rfl c.pc c.hi c.mem c.ctl hs.hmem hs.hhi hs.hpool h40
-    (P.code.uget c.pc hs.hpc) hs.hins
-
-public inductive PoolHaltsIn (P : Prog) : Nat → LoopCfg → Prop where
-  | zero {c : LoopCfg} (hc : PoolSafe P c)
-      (hdone : ∃ rs mem, stepLoop P c hc = .done rs mem) :
-      PoolHaltsIn P 0 c
-  | succ {n : Nat} {c : LoopCfg} (hc : PoolSafe P c)
-      (hnext : ∀ pc' hi' mem' ctl',
-        stepLoop P c hc = .next pc' hi' mem' ctl' → PoolHaltsIn P n ⟨pc', hi', mem', ctl'⟩) :
-      PoolHaltsIn P (n + 1) c
-
-@[expose] public def PoolHalts (P : Prog) (c : LoopCfg) : Prop :=
-  ∃ n, PoolHaltsIn P n c
-
-public theorem PoolHalts.poolSafe {P : Prog} {c : LoopCfg} (h : PoolHalts P c) :
-    PoolSafe P c := by
-  obtain ⟨n, hn⟩ := h
-  cases hn with
-  | zero hc _ => exact hc
-  | succ hc _ => exact hc
-
-public theorem PoolHalts.next {P : Prog} {c : LoopCfg} (h : PoolHalts P c)
-    {pc' : USize} {hi' mem' : ByteArray} {ctl' : CallStk}
-    (hstep : stepLoop P c h.poolSafe = .next pc' hi' mem' ctl') :
-    PoolHalts P ⟨pc', hi', mem', ctl'⟩ := by
-  obtain ⟨n, hn⟩ := h
-  cases hn with
-  | zero hc hdone =>
-    obtain ⟨rs, mem, hd⟩ := hdone
-    rw [hd] at hstep
-    cases hstep
-  | succ hc hnext =>
-    exact ⟨_, hnext pc' hi' mem' ctl' hstep⟩
-
-@[expose] public def PoolRel (P : Prog) (a b : { c : LoopCfg // PoolHalts P c }) : Prop :=
-  stepLoop P b.1 b.2.poolSafe = .next a.1.pc a.1.hi a.1.mem a.1.ctl
-
-public theorem poolRel_wf (P : Prog) : WellFounded (PoolRel P) := by
-  refine ⟨fun x => ?_⟩
-  obtain ⟨n, hn⟩ := x.2
-  induction n generalizing x with
-  | zero =>
-    refine Acc.intro x fun y hy => ?_
-    cases hn with
-    | zero hc hdone =>
-      obtain ⟨rs, mem, hd⟩ := hdone
-      change stepLoop P x.1 x.2.poolSafe = .next y.1.pc y.1.hi y.1.mem y.1.ctl at hy
-      rw [hd] at hy
-      cases hy
-  | succ k ih =>
-    refine Acc.intro x fun y hy => ?_
-    cases hn with
-    | succ hc hnext =>
-      change stepLoop P x.1 x.2.poolSafe = .next y.1.pc y.1.hi y.1.mem y.1.ctl at hy
-      exact ih y (hnext y.1.pc y.1.hi y.1.mem y.1.ctl hy)
-
-public instance instPoolRelWF {P : Prog} : WellFoundedRelation { c : LoopCfg // PoolHalts P c } :=
-  ⟨PoolRel P, poolRel_wf P⟩
-
 
 end VM
 

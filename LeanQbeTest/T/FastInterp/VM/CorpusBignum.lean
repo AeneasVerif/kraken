@@ -270,13 +270,41 @@ private theorem mul4x4_halts :
 
 /-! ## 4. Axiom Cleanliness Check (`<= std3`) -/
 
-#assert_std3 LeanQbe.T.FastInterp.vm_refines
-#assert_std3 LeanQbe.T.FastInterp.stepSafe_eq_dstep
-#assert_std3 LeanQbe.T.FastInterp.stepSafe_sim
+/-- info: 'LeanQbe.T.FastInterp.vm_refines' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.vm_refines
+
+/-- info: 'LeanQbe.T.FastInterp.stepSafe_eq_dstep' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.stepSafe_eq_dstep
+
+/-- info: 'LeanQbe.T.FastInterp.stepSafe_sim' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.stepSafe_sim
+
 #assert_std3 LeanQbe.T.FastInterp.Frame.initRegs_eq_zeroBytes
-#assert_std3 LeanQbe.T.FastInterp.Frame.get_set_same
-#assert_std3 LeanQbe.T.FastInterp.Frame.get_set_other
-#assert_std3 LeanQbe.T.FastInterp.VM.runSafeLoop
-#assert_std3 LeanQbe.T.FastInterp.stateRel_of_init
+
+/-- info: 'LeanQbe.T.FastInterp.Frame.get_set_same' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.Frame.get_set_same
+
+/-- info: 'LeanQbe.T.FastInterp.Frame.get_set_other' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.Frame.get_set_other
+
+/-- info: 'LeanQbe.T.FastInterp.VM.runSafe' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.VM.runSafe
+
+/-- info: 'LeanQbe.T.FastInterp.stateRel_of_init' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.stateRel_of_init
 
 end LeanQbeTest.T.FastInterp.VM.CorpusBignum
