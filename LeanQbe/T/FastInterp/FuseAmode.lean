@@ -550,9 +550,9 @@ def memAddrSlot? : Instr → Option Slot
   | .ld1 _ p _ | .st1 _ p | .ld1d _ p _ _ | .st1d _ p _ => some p
   | _ => none
 
-/-- Check whether a folded address-mode instruction packs inline into a single-dispatch primary-42
-`Pack64` opcode (`ld8x` = 137, `st8x` = 138, `ld4x` = 4, `st4x` = 22, `ld4d` = 139) with zero
-`coldOpcode` (`255`) escape and zero `stepPackSecondary` downgrade. -/
+/-- Check whether a folded address-mode instruction packs inline into `Pack64` without `coldOpcode`
+(`255`) escape (`st8x` = 138, `ld4x` = 4, `st4x` = 22, `ld4d` = 139 are primary-42; `ld8x` = 137 is
+secondary in `stepPackSecondary` and guarded below against cannibalizing chained superops). -/
 def isPrimaryPackableAmode : Instr → Bool
   | .ld8x d b i disp m =>
     d.toNat < 256 && b.toNat < 256 && i.toNat < 256 &&
@@ -568,18 +568,69 @@ def isPrimaryPackableAmode : Instr → Bool
     d.toNat < 256 && b.toNat < 256 && disp.toNat < 2 ^ 32 && m == 0xffffffff
   | _ => false
 
+/-- True iff `slice[k0..k0+2]` forms a non-target `Pack64` `op 60` (`addM64 + ld8 + subb`,
+`triAddLdSubb`) single-dispatch chained superop. -/
+def isOp60SuperAt (slice : Array Instr) (targets : Array Bool) (k0 : Nat) : Bool :=
+  k0 + 2 < slice.size && !(targets.getD (k0 + 1) false) && !(targets.getD (k0 + 2) false) &&
+    match slice.getD k0 .trap, slice.getD (k0 + 1) .trap, slice.getD (k0 + 2) .trap with
+    | .addM d1 a1 a2 m1, .ld8 d2 p m2, .subb s1 s2 a b c m3 =>
+      m1 == amodeFullMask64 && m2 == amodeFullMask64 && m3 == amodeFullMask64 &&
+        amodeRegOk d1 && amodeRegOk a1 && amodeRegOk a2 &&
+        amodeRegOk d2 && amodeRegOk s1 && amodeRegOk s2 &&
+        amodeRegOk a && amodeRegOk b && amodeRegOk c &&
+        d1 == p && d2 == a && d2 != b && d2 != c && d1 != b && d1 != c
+    | _, _, _ => false
+
+/-- Syntactic check for a non-target `op 38` (`addM64 + ld8 + st8`, `triAddLdSt8`) triple. -/
+def isOp38ShapeAt (slice : Array Instr) (targets : Array Bool) (k0 : Nat) : Bool :=
+  k0 + 3 < slice.size && !(targets.getD (k0 + 1) false) && !(targets.getD (k0 + 2) false) &&
+    match slice.getD k0 .trap, slice.getD (k0 + 1) .trap, slice.getD (k0 + 2) .trap with
+    | .addM d1 a1 a2 m1, .ld8 d2 p m2, .st8 v dst =>
+      m1 == amodeFullMask64 && m2 == amodeFullMask64 &&
+        amodeRegOk d1 && amodeRegOk a1 && amodeRegOk a2 &&
+        amodeRegOk d2 && amodeRegOk v && amodeRegOk dst &&
+        d1 == p && d2 == v && d2 != dst && d1 != dst
+    | _, _, _ => false
+
+/-- Exact `skipDead = 3` liveness-verified check for primary `op 38` (`addM64 + ld8 + st8`). -/
+def isOp38SuperAt (slice : Array Instr) (targets : Array Bool)
+    (origLive : Array (Array UInt64)) (k0 : Nat) : Bool :=
+  isOp38ShapeAt slice targets k0 &&
+    match slice.getD k0 .trap, slice.getD (k0 + 1) .trap with
+    | .addM d1 .., .ld8 d2 .. =>
+      !(liveBitGet (origLive.getD (k0 + 3) #[]) d1.toNat) &&
+        !(liveBitGet (origLive.getD (k0 + 3) #[]) d2.toNat)
+    | _, _ => false
+
+/-- True iff folding `ins` at `k` into `fIns` (`ld8x`/`st8x`) would cannibalize an `op 60`
+(`addM64 + ld8 + subb`) or primary `op 38` (`addM64 + ld8 + st8`, `skipDead = 3`) superop. -/
+def blocksChainedSuperOp (slice : Array Instr) (targets : Array Bool)
+    (origLive : Array (Array UInt64)) (k : Nat) (ins fIns : Instr) : Bool :=
+  match ins, fIns with
+  | .ld8 .., .ld8x .. =>
+    k > 0 && (isOp60SuperAt slice targets (k - 1) || isOp38SuperAt slice targets origLive (k - 1))
+  | .st8 .., .st8x .. =>
+    k ≥ 2 && isOp38SuperAt slice targets origLive (k - 2)
+  | _, _ => false
+
 /-- Compute profitability-filtered Stage-1 folded slice for a single function:
-only keeps a folded load/store if (a) the folded instruction packs inline into a primary-42
-opcode (`isPrimaryPackableAmode`), (b) its address register's defining op in the same basic block
-is unprotected and becomes dead after folding, and (c) if that `addM` immediately follows a
-`shlI` defining one of its operands (which `Pack64` already fuses into `op 2`/`op 5`/`op 7`),
-the `shlI` temporary also becomes dead. -/
+only keeps a folded load/store if (a) the folded instruction packs inline without `coldOpcode`
+escape (`isPrimaryPackableAmode`) and does not cannibalize an `op 60` (`addM64 + ld8 + subb`)
+or primary `op 38` (`addM64 + ld8 + st8`) superop (`blocksChainedSuperOp`), (b) its address
+register's defining op in the same basic block is unprotected and becomes dead after folding,
+and (c) if that `addM` immediately follows a `shlI` defining one of its operands (which `Pack64`
+already fuses into `op 2`/`op 5`/`op 7`), the `shlI` temporary also becomes dead. -/
 def foldAmodeSliceRaw (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
     (prot : Array Bool) : Array Instr × Bool :=
   let n := slice.size
   let ns := fn.numSlots.toNat
   let targets := computeTargets fn.entry.toNat slice
   let envs := computeAmodeEnvs fns fn slice
+  let hasOp38Cand : Bool := Id.run do
+    for k0 in [:n] do
+      if isOp38ShapeAt slice targets k0 then return true
+    return false
+  let origLive := if hasOp38Cand then computeLiveHintsBits fns fn slice else #[]
   -- Tentative fold of every non-protected eligible memory op, tracking last-def PC of each slot.
   let (tent, defPc, anyTent) := Id.run do
     let mut out : Array Instr := Array.mkEmpty n
@@ -594,7 +645,11 @@ def foldAmodeSliceRaw (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
         if prot.getD k false then none
         else
           match foldInstrWithEnv (envs.getD k #[]) ins with
-          | some fIns => if isPrimaryPackableAmode fIns then some fIns else none
+          | some fIns =>
+            if isPrimaryPackableAmode fIns &&
+                !(blocksChainedSuperOp slice targets origLive k ins fIns) then
+              some fIns
+            else none
           | none => none
       match folded? with
       | some fIns =>

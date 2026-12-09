@@ -601,7 +601,7 @@ private def stageAriscaMod : Module :=
       db.cRb.stdSubops.getD 2 0 == 6 &&
       db.cRb.stdSubops.getD 4 0 == 4 &&
       db.cFi.coldOp255 == 10 && db.cRb.coldOp255 == 0 &&
-      db.cRb.superSkipDead > 0 && db.cRb.amodeWords == 359 &&
+      db.cRb.superSkipDead > 0 && db.cRb.amodeWords == db.cFi.amodeWords &&
       diffParity6 db "arisca_check_fi" bs1 bs2 65536 500000 (some 20)
 
 -- Suite 6: Bitblast (`stageBvMod`, `coldOp255: 214 -> 25`, `trivUnsat -> 20`)
@@ -736,6 +736,49 @@ private def rtR0R1Mod : Module :=
       diffParityArgs dbSf "sf_of_sci_u64" [16525611975952477901, 1, 55] ByteArray.empty 40000
         (some [0x388192B3118A57C8])
   | _, _, _, _ => false
+
+-- `FuseAmode` profitability guard (`A9`): preserve `op 60` (`addM64+ld8+subb`) and primary
+-- `skipDead=3` `op 38` (`addM64+ld8+st8`), while still folding when `d2` is live (`UnionFind`).
+#guard
+  let m64 : UInt64 := 0xffffffffffffffff
+  -- (a) `op 60` (`addM64+ld8+subb`) + trailing `st8` on same address: keep `op 60` + `st8`.
+  let pOp60 : FastInterp.Prog := {
+    code := #[
+      .shlI 8 0 3 m64,
+      .addM 2 6 8 m64,
+      .ld8 9 2 m64,
+      .subb 11 10 9 1 3 m64,
+      .st8 11 2,
+      .ret 10]
+    fns := #[⟨0, 6, 7, 1, 12⟩]
+    fnNames := #["keep_op60"] }
+  let pp60 := packProg (fuseAmode pOp60)
+  -- (b) Primary `op 38` (`addM64+ld8+st8`) with dead `d1, d2`: keep `op 38`.
+  let pOp38 : FastInterp.Prog := {
+    code := #[
+      .shlI 6 1 3 m64,
+      .addM 4 5 6 m64,
+      .addM 2 0 6 m64,
+      .ld8 2 2 m64,
+      .st8 2 4,
+      .ret 1]
+    fns := #[⟨0, 6, 6, 1, 7⟩]
+    fnNames := #["keep_op38"] }
+  let pp38 := packProg (fuseAmode pOp38)
+  -- (c) Live `d2` after `st8` (`UnionFind` path-halving): `op 38` ineligible, so fold to `ld8x`.
+  let pLiveD2 : FastInterp.Prog := {
+    code := #[
+      .shlI 1 3 3 m64,
+      .addM 1 0 1 m64,
+      .ld8 1 1 m64,
+      .st8 1 2,
+      .ret 1]
+    fns := #[⟨0, 5, 4, 1, 4⟩]
+    fnNames := #["fold_live_d2"] }
+  let pfLiveD2 := fuseAmode pLiveD2
+  checkPacked (fuseAmode pOp60) pp60 && pp60.words[8]! == 60 && pp60.words[32]! == 42 &&
+    checkPacked (fuseAmode pOp38) pp38 && pp38.words[16]! == 38 &&
+    pfLiveD2.code.size == 3 && pfLiveD2.code[0]! == .ld8x 1 0 3 0 m64
 
 /-! ## 5. Strict `<= std3` Axiom Hygiene Audit -/
 
