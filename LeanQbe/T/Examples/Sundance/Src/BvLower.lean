@@ -426,6 +426,9 @@ struct BvLowerCtx {
   u32 cached_btrue;
   u32 cached_bv1_0;
   u32 cached_bv1_1;
+  u32 allow_th_vars;
+  u32 n_extra_conjs;
+  const u32 *extra_conjs;
 
   inline expected<u32, BvLowerErr> add_sym_var(u32 sym_id, u32 tid, u32 width) {
     if (width == 0u || width > MAX_BV_WIDTH) {
@@ -1210,6 +1213,17 @@ expected<u32, BvLowerErr> lower_bool_node(BvLowerCtx & ctx, u32 tid) {
   return expected<u32, BvLowerErr>::err(BvLowerErr::UNSUPPORTED_OP);
 }
 
+static inline bool is_bv_th_leaf(ProbView const & pv, u32 idx) {
+  u32 op = pv.node_op(idx);
+  u32 ar = pv.node_ar(idx);
+  if (op == 0x0080u || op == 0x0094u || ar == AR_SYMAPP) { return true; }
+  if ((op == NOP_EQ || op == NOP_DISTINCT) && pv.child_count(idx) == 2u &&
+      pv.node_sort_kind(pv.child_at(idx, 0u)) == 4u) {
+    return true;
+  }
+  return false;
+}
+
 u64 run_lower_pipeline(BvLowerCtx & ctx, u8 *out_ptr, u64 out_cap, bool emit_tail) {
   u32 n_nodes = ctx.pv.n_nodes;
   for (u32 i = 0u; i < n_nodes; i = i + 1u) {
@@ -1220,10 +1234,16 @@ u64 run_lower_pipeline(BvLowerCtx & ctx, u8 *out_ptr, u64 out_cap, bool emit_tai
   for (u32 a = 0u; a < ctx.pv.n_asserts; a = a + 1u) {
     ctx.need_flags[ctx.pv.get_assert(a)] = NEED_VAL;
   }
+  for (u32 e = 0u; e < ctx.n_extra_conjs; e = e + 1u) {
+    u32 etid = ctx.extra_conjs[e];
+    if (etid >= n_nodes || ctx.pv.node_sort_kind(etid) != SORT_BOOL) { return 0ULL; }
+    ctx.need_flags[etid] = NEED_VAL;
+  }
   u32 idx = n_nodes;
   while (idx > 0u) {
     idx = idx - 1u;
     if (ctx.need_flags[idx] == 0u) { continue; }
+    if (ctx.allow_th_vars != 0u && is_bv_th_leaf(ctx.pv, idx)) { continue; }
     u32 nc = ctx.pv.child_count(idx);
     for (u32 k = 0u; k < nc; k = k + 1u) {
       ctx.need_flags[ctx.pv.child_at(idx, k)] = NEED_VAL;
@@ -1232,15 +1252,28 @@ u64 run_lower_pipeline(BvLowerCtx & ctx, u8 *out_ptr, u64 out_cap, bool emit_tai
   for (u32 i = 0u; i < n_nodes; i = i + 1u) {
     if (ctx.need_flags[i] == 0u) { continue; }
     u32 sk = ctx.pv.node_sort_kind(i);
-    if (sk == SORT_INT) { continue; }
+    if (sk == SORT_INT || (ctx.allow_th_vars != 0u && sk == 4u)) { continue; }
     if (sk == SORT_BV) {
-      auto res = lower_bv_term_node(ctx, i, ctx.pv.node_bv_width(i));
+      u32 bw = ctx.pv.node_bv_width(i);
+      auto res = (ctx.allow_th_vars != 0u && is_bv_th_leaf(ctx.pv, i))
+                   ? ctx.add_def_var(i, bw)
+                   : lower_bv_term_node(ctx, i, bw);
       if (!res.is_ok()) { return 0ULL; }
       ctx.val_map[i] = res.value_unchecked();
     } else if (sk == SORT_BOOL) {
-      auto res = lower_bool_node(ctx, i);
-      if (!res.is_ok()) { return 0ULL; }
-      ctx.val_map[i] = res.value_unchecked();
+      u32 bn = CPC_NONE_ID;
+      if (ctx.allow_th_vars != 0u && is_bv_th_leaf(ctx.pv, i)) {
+        auto vn = ctx.add_def_var(i, 1u);
+        if (!vn.is_ok()) { return 0ULL; }
+        auto gn = ctx.emit_node(BB_OP_GETLSBD, 1u, vn.value_unchecked(), 0u, 0u);
+        if (!gn.is_ok()) { return 0ULL; }
+        bn = gn.value_unchecked();
+      } else {
+        auto res = lower_bool_node(ctx, i);
+        if (!res.is_ok()) { return 0ULL; }
+        bn = res.value_unchecked();
+      }
+      ctx.val_map[i] = bn;
     } else {
       return 0ULL;
     }
@@ -1251,6 +1284,12 @@ u64 run_lower_pipeline(BvLowerCtx & ctx, u8 *out_ptr, u64 out_cap, bool emit_tai
   for (u32 a = 0u; a < ctx.pv.n_asserts; a = a + 1u) {
     auto g = ctx.emit_node(BB_OP_GATE_AND, 1u, root_bb,
                            ctx.val_map[ctx.pv.get_assert(a)], 0u);
+    if (!g.is_ok()) { return 0ULL; }
+    root_bb = g.value_unchecked();
+  }
+  for (u32 e = 0u; e < ctx.n_extra_conjs; e = e + 1u) {
+    auto g = ctx.emit_node(BB_OP_GATE_AND, 1u, root_bb,
+                           ctx.val_map[ctx.extra_conjs[e]], 0u);
     if (!g.is_ok()) { return 0ULL; }
     root_bb = g.value_unchecked();
   }
@@ -1309,19 +1348,16 @@ u64 run_lower_pipeline(BvLowerCtx & ctx, u8 *out_ptr, u64 out_cap, bool emit_tai
   return total_bytes;
 }
 
-u64 bv_lower_prob_core(const u8 *prob_ptr, u64 prob_len_and_mode,
-                       u8 *out_ptr, u64 out_cap,
-                       u8 *work_ptr, u64 work_cap) {
-  bool emit_tail = (prob_len_and_mode >> 62) != 0ULL;
-  u64 prob_len = prob_len_and_mode & 0x3FFFFFFFFFFFFFFFULL;
-  if (work_ptr == nullptr || out_ptr == nullptr) { return 0ULL; }
+static BvLowerCtx *init_bv_lower_ctx(const u8 *prob_ptr, u64 prob_len,
+                                     u8 *work_ptr, u64 work_cap) {
+  if (work_ptr == nullptr) { return nullptr; }
   u64 waddr = reinterpret_cast<u64>(work_ptr);
   u64 pad = (8ULL - (waddr & 7ULL)) & 7ULL;
-  if (work_cap < pad + static_cast<u64>(sizeof(BvLowerCtx)) + 256ULL) { return 0ULL; }
+  if (work_cap < pad + static_cast<u64>(sizeof(BvLowerCtx)) + 256ULL) { return nullptr; }
   u8 *wbase = work_ptr + pad;
   u64 avail = work_cap - pad;
   BvLowerCtx *ctx = reinterpret_cast<BvLowerCtx *>(wbase);
-  if (!parse_and_validate_prob(prob_ptr, prob_len, ctx->pv)) { return 0ULL; }
+  if (!parse_and_validate_prob(prob_ptr, prob_len, ctx->pv)) { return nullptr; }
   u64 off = align8_u64(static_cast<u64>(sizeof(BvLowerCtx)));
   u32 n_syms = ctx->pv.n_syms;
   u32 n_nodes = ctx->pv.n_nodes;
@@ -1333,7 +1369,7 @@ u64 bv_lower_prob_core(const u8 *prob_ptr, u64 prob_len_and_mode,
   u64 val_map_b = align8_u64(static_cast<u64>(n_nodes + 1u) * 4ULL);
   u64 need_fl_b = align8_u64(static_cast<u64>(n_nodes + 1u));
   u64 fixed = off + sym_map_b + var_tid_b + var_wid_b + def_cj_b + val_map_b + need_fl_b;
-  if (avail <= fixed || avail - fixed < 256ULL) { return 0ULL; }
+  if (avail <= fixed || avail - fixed < 256ULL) { return nullptr; }
   ctx->sym_to_var = reinterpret_cast<u32 *>(wbase + off); off = off + sym_map_b;
   ctx->var_tids   = reinterpret_cast<u32 *>(wbase + off); off = off + var_tid_b;
   ctx->var_widths = reinterpret_cast<u32 *>(wbase + off); off = off + var_wid_b;
@@ -1342,7 +1378,7 @@ u64 bv_lower_prob_core(const u8 *prob_ptr, u64 prob_len_and_mode,
   ctx->need_flags = wbase + off;                          off = off + need_fl_b;
   u64 rem = avail - off;
   u64 cw_bytes = align8_u64(rem >> 3);
-  if (cw_bytes < 64ULL || rem <= cw_bytes + 64ULL) { return 0ULL; }
+  if (cw_bytes < 64ULL || rem <= cw_bytes + 64ULL) { return nullptr; }
   u64 nd_bytes = rem - cw_bytes;
   ctx->cwords = reinterpret_cast<u32 *>(wbase + off);
   ctx->bb_nodes = reinterpret_cast<u32 *>(wbase + off + cw_bytes);
@@ -1361,6 +1397,20 @@ u64 bv_lower_prob_core(const u8 *prob_ptr, u64 prob_len_and_mode,
   ctx->cached_btrue  = CPC_NONE_ID;
   ctx->cached_bv1_0  = CPC_NONE_ID;
   ctx->cached_bv1_1  = CPC_NONE_ID;
+  ctx->allow_th_vars = 0u;
+  ctx->n_extra_conjs = 0u;
+  ctx->extra_conjs   = nullptr;
+  return ctx;
+}
+
+u64 bv_lower_prob_core(const u8 *prob_ptr, u64 prob_len_and_mode,
+                       u8 *out_ptr, u64 out_cap,
+                       u8 *work_ptr, u64 work_cap) {
+  bool emit_tail = (prob_len_and_mode >> 62) != 0ULL;
+  u64 prob_len = prob_len_and_mode & 0x3FFFFFFFFFFFFFFFULL;
+  if (out_ptr == nullptr) { return 0ULL; }
+  BvLowerCtx *ctx = init_bv_lower_ctx(prob_ptr, prob_len, work_ptr, work_cap);
+  if (ctx == nullptr) { return 0ULL; }
   return run_lower_pipeline(*ctx, out_ptr, out_cap, emit_tail);
 }
 
@@ -1377,6 +1427,23 @@ extern \"C\" u64 sundance_bv_lower_sub_art(const u8 *prob_ptr, u64 prob_len,
   if (prob_len > 0xFFFFFFFFULL) { return 0ULL; }
   return bv_lower_prob_core(prob_ptr, prob_len | (1ULL << 62), out_ptr, out_cap,
                             work_ptr, work_cap);
+}
+
+extern \"C\" u64 sundance_bv_lower_sub_art_ext(const u8 *prob_ptr, u64 prob_len_and_n_extra,
+                                               const u32 *extra_conjs, u8 *out_ptr,
+                                               u64 out_cap, const u64 *work_pair2) {
+  if (out_ptr == nullptr || work_pair2 == nullptr) { return 0ULL; }
+  u64 prob_len = prob_len_and_n_extra & 0xFFFFFFFFULL;
+  u32 n_extra  = static_cast<u32>(prob_len_and_n_extra >> 32);
+  if (n_extra > 0u && extra_conjs == nullptr) { return 0ULL; }
+  u8 *work_ptr = reinterpret_cast<u8 *>(work_pair2[0]);
+  u64 work_cap = work_pair2[1];
+  BvLowerCtx *ctx = init_bv_lower_ctx(prob_ptr, prob_len, work_ptr, work_cap);
+  if (ctx == nullptr) { return 0ULL; }
+  ctx->allow_th_vars = 1u;
+  ctx->n_extra_conjs = n_extra;
+  ctx->extra_conjs   = extra_conjs;
+  return run_lower_pipeline(*ctx, out_ptr, out_cap, true);
 }
 
 } // namespace sundance::bv
