@@ -676,12 +676,9 @@ private theorem execScanU32OrEqHiLin_match (desc : ScanU32OrEqDesc) (hi mem : By
           let lim := Frame.get hi desc.sLim hsLim hhi
           let base := Frame.get hi desc.sBase hsBase hhi
           let target := Frame.get hi desc.sTarget hsTgt hhi
-          match scanU32ShlEq desc.idx32 desc.isRotated desc.sh desc.maskSh
-              i0 lim base target mem with
+          match execScanU32ShlEqStep desc hi mem hhi hsIdx i0 lim base target with
           | none => .fallback hi mem
-          | some (found, iFinal) =>
-            let iOut := if found && desc.postInc then iFinal + 1 else iFinal
-            let hi1 := Frame.set hi desc.sIdx iOut hsIdx hhi
+          | some (found, hi1) =>
             .ok (if found then desc.foundOff else desc.exitOff) hi1 mem
         else .fallback hi mem
       else .fallback hi mem
@@ -703,7 +700,7 @@ private theorem execScanU32ShlEqHiLin_match (desc : ScanU32ShlEqDesc) (hi mem : 
       · simp only [dite_eq_left hsBase]
         by_cases hsTgt : desc.sTarget.toNat * 8 + 7 < hi.size
         · simp only [dite_eq_left hsTgt]
-          cases scanU32ShlEq .. <;> rfl
+          cases execScanU32ShlEqStep .. <;> rfl
         · simp only [dite_eq_right hsTgt]
       · simp only [dite_eq_right hsBase]
     · simp only [dite_eq_right hsLim]
@@ -1734,6 +1731,70 @@ decreasing_by exact scan_dec_lt hlt
     (fun h => kFail hi mem (by
       unfold execScanU32ShlEqHiLin; simp only [hsIdx, hsLim, hsBase, h, ↓reduceDIte]))
     fun target hsTgt htgt =>
+  if hand : desc.isAndNz then
+    let sVal := desc.andNzValSlot
+    if hsValU : scanSlotByteOkU hi.usize sVal then
+      have hsVal : desc.andNzValSlot.toNat * 8 + 7 < hi.size :=
+        (scanSlotByteOkU_iff hhi desc.andNzValSlot).mp hsValU
+      if hchk : checkScanU32AndNzBounds desc.idx32 desc.andNzStride i0 lim base mem then
+        have hsz : mem.size < USize.size := by
+          by_cases h : mem.size < USize.size; exact h
+          simp [checkScanU32AndNzBounds, h] at hchk
+        have hparts : scanStrideNoWrapB desc.idx32 desc.andNzStride i0 lim = true ∧
+            scanAddr4OkU64 mem.size.toUInt64 (scanU32Addr base i0) = true ∧
+            scanRange4OkU64 mem.size.toUInt64 (i0 + desc.andNzStride) lim base = true := by
+          simpa [checkScanU32AndNzBounds, hsz, scanMemU64Size_eq_toUInt64 hsz,
+            Bool.and_eq_true, and_assoc] using hchk
+        have hsw := scanStrideNoWrapB_bounds hparts.1
+        let finishAnd (found : Bool) (iF vF : UInt64)
+            (hres : scanU32AndNz desc.idx32 desc.andNzStride desc.andNzMask i0 lim base mem =
+              some (found, iF, vF)) : α :=
+          let r1 := frameSetSzHi hi.size hhi hi rfl desc.sIdx iF hsIdx
+          let hi1 := if found then (frameSetSzHi hi.size hhi r1.1 r1.2 sVal vF hsVal).1 else r1.1
+          let ex := if found then desc.foundOff else desc.exitOff
+          kOk (USize.ofNat ex) hi1 mem ⟨ex, rfl, by
+            unfold execScanU32ShlEqHiLin execScanU32ShlEqStep; dsimp only
+            simp only [hsIdx, hsLim, hsBase, hsTgt, hand, hsVal, ↓reduceDIte, ↓reduceIte,
+              ← hi0, ← hlim, ← hbase, hres]
+            cases found <;> rfl⟩
+        let v0 := ld4 mem (scanU32Addr base i0).toUSize (scanAddr4OkU64_lt hsz hparts.2.1) hsz
+        if hv0 : (v0 &&& desc.andNzMask) != 0 then
+          finishAnd true i0 v0 (by
+            unfold scanU32AndNz; rw [dite_eq_left hchk]; exact ite_eq_left hv0)
+        else
+          let i1 := i0 + desc.andNzStride
+          if hlt1 : i1 < lim then
+            let hfit := scanRange4OkU64_fit hsz hlt1 hparts.2.2
+            let iF := scanU32AndNzIdxFast base desc.andNzMask desc.andNzStride lim
+              hsw.1 hsw.2.2.2.1 mem hsz hfit i1
+            if hltF : iF < lim then
+              let vF := ld4 mem (scanU32Addr base iF).toUSize
+                (scanRange4_addr_ok hfit hsz hltF) hsz
+              finishAnd true iF vF (by
+                unfold scanU32AndNz
+                rw [dite_eq_left hchk, ite_eq_right hv0, dite_eq_left hlt1, dite_eq_left hltF])
+            else
+              finishAnd false iF 0 (by
+                unfold scanU32AndNz
+                rw [dite_eq_left hchk, ite_eq_right hv0, dite_eq_left hlt1, dite_eq_right hltF])
+          else
+            finishAnd false i1 0 (by
+              unfold scanU32AndNz
+              rw [dite_eq_left hchk, ite_eq_right hv0, dite_eq_right hlt1])
+      else kFail hi mem (by
+        unfold execScanU32ShlEqHiLin execScanU32ShlEqStep; dsimp only
+        simp only [hsIdx, hsLim, hsBase, hsTgt, hand, hsVal, ↓reduceDIte, ↓reduceIte,
+          ← hi0, ← hlim, ← hbase]
+        have hn : scanU32AndNz desc.idx32 desc.andNzStride desc.andNzMask i0 lim base mem =
+            none := by
+          unfold scanU32AndNz; exact dite_eq_right_of_eq_false (eq_false hchk)
+        rw [hn])
+    else kFail hi mem (by
+      have hnVal : ¬ desc.andNzValSlot.toNat * 8 + 7 < hi.size :=
+        fun h => hsValU ((scanSlotByteOkU_iff hhi desc.andNzValSlot).mpr h)
+      unfold execScanU32ShlEqHiLin execScanU32ShlEqStep; dsimp only
+      simp only [hsIdx, hsLim, hsBase, hsTgt, hand, hnVal, ↓reduceDIte, ↓reduceIte])
+  else
   if hchk : checkScanU32ShlEqBounds desc.idx32 desc.isRotated i0 lim base mem then
     have hsz : mem.size < USize.size := by
       by_cases h : mem.size < USize.size; exact h
@@ -1745,9 +1806,9 @@ decreasing_by exact scan_dec_lt hlt
       let hi1 := Frame.set hi desc.sIdx iOut hsIdx hhi
       let ex := if found then desc.foundOff else desc.exitOff
       kOk (USize.ofNat ex) hi1 mem ⟨ex, rfl, by
-        unfold execScanU32ShlEqHiLin
-        simp only [hsIdx, hsLim, hsBase, hsTgt, ↓reduceDIte, ← hi0, ← hlim, ← hbase, ← htgt, hres]
-        rfl⟩
+        unfold execScanU32ShlEqHiLin execScanU32ShlEqStep
+        simp only [hsIdx, hsLim, hsBase, hsTgt, hand, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte,
+          ← hi0, ← hlim, ← hbase, ← htgt, hres]; rfl⟩
     if hrot : desc.isRotated then
       have hparts : scanIdxNoWrapB desc.idx32 i0 lim = true ∧
           scanAddr4OkU64 mem.size.toUInt64 (scanU32Addr base i0) = true ∧
@@ -1802,8 +1863,9 @@ decreasing_by exact scan_dec_lt hlt
         finishShl false i0 (by
           unfold scanU32ShlEq; rw [dite_eq_left hchk, dite_eq_right hrot, dite_eq_right hlt])
   else kFail hi mem (by
-    unfold execScanU32ShlEqHiLin
-    simp only [hsIdx, hsLim, hsBase, hsTgt, ↓reduceDIte, ← hi0, ← hlim, ← hbase, ← htgt]
+    unfold execScanU32ShlEqHiLin execScanU32ShlEqStep
+    simp only [hsIdx, hsLim, hsBase, hsTgt, hand, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte,
+      ← hi0, ← hlim, ← hbase, ← htgt]
     have hn : scanU32ShlEq desc.idx32 desc.isRotated desc.sh desc.maskSh i0 lim base target mem =
         none := by
       unfold scanU32ShlEq; exact dite_eq_right_of_eq_false (eq_false hchk)
@@ -1913,12 +1975,22 @@ public theorem execScanKernelHiCPS_eq {α : Type} (desc : ScanKernelDesc)
       withScanSlotU_eq (fun _ => hFl _) fun _ _ _ =>
       withScanSlotU_eq (fun _ => hFl _) fun _ _ _ => ?_
     split
-    · extract_lets; split
+    · dsimp only; split
+      · split
+        · split
+          · exact hOk _
+          · split
+            · split <;> exact hOk _
+            · exact hOk _
+        · exact hFl _
+      · exact hFl _
+    · split
       · extract_lets; split
-        · exact hOk _
+        · extract_lets; split
+          · exact hOk _
+          · split <;> exact hOk _
         · split <;> exact hOk _
-      · split <;> exact hOk _
-    · exact hFl _
+      · exact hFl _
 
 
 end

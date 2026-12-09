@@ -639,6 +639,7 @@ globs = [
   "LeanQbe.T.FastInterp.MemBitKernelBase",
   "LeanQbe.T.FastInterp.MemBitKernelLemmas",
   "LeanQbe.T.FastInterp.MemBitKernelStepLemmas",
+  "LeanQbe.T.FastInterp.MemKernelBaseLemmas",
   "LeanQbe.T.FastInterp.MemKernelLemmas",
   "LeanQbe.T.FastInterp.Pack64Float64CommonLemmas",
   "LeanQbe.T.FastInterp.Pack64Float64LegacyLemmas",

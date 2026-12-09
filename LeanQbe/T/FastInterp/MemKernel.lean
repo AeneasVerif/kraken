@@ -115,6 +115,12 @@ structure MemKernelDesc where
   isRotated : Bool := false
   dstIdxSub1 : Bool := false
   deriving DecidableEq, Repr, BEq, Inhabited
+/-- True iff `d` encodes a rotated indirect `u32` scatter-fill loop (`dst32[src32[i]] = val32`),
+flagged by `width = .w4` and `op = .memcpy src` with `src.sOff?.isNone && src.off32`. -/
+@[inline] def MemKernelDesc.isIndScatter4 (d : MemKernelDesc) : Bool :=
+  match d.width, d.op with
+  | .w4, .memcpy src => src.sOff?.isNone && src.off32
+  | _, _ => false
 /-- Classify a `MemKernelDesc` into one of the 9 standard kernel kinds. -/
 @[inline] def MemKernelDesc.kind (d : MemKernelDesc) : MemKernelKind :=
   match d.width, d.op with
@@ -236,7 +242,7 @@ public theorem u64_toUSize_toNat_of_lt {x : UInt64} {bound : Nat}
     (hsz : bound < USize.size) (hle : x.toNat ≤ bound) : x.toUSize.toNat = x.toNat := by
   have hsz2 : bound < 2 ^ System.Platform.numBits := hsz
   rw [UInt64.toNat_toUSize, Nat.mod_eq_of_lt (by omega)]
-private theorem memWidth_bytesUSize_toNat (w : MemWidth) : w.bytesUSize.toNat = w.bytes := by
+public theorem memWidth_bytesUSize_toNat (w : MemWidth) : w.bytesUSize.toNat = w.bytes := by
   have husz : 2 ^ 32 ≤ USize.size := USize.le_size
   cases w
   · change (USize.ofNat 1).toNat = 1
@@ -246,10 +252,11 @@ private theorem memWidth_bytesUSize_toNat (w : MemWidth) : w.bytesUSize.toNat = 
   · change (USize.ofNat 8).toNat = 8
     rw [USize.toNat_ofNat', ← USize.size_eq_two_pow, Nat.mod_eq_of_lt (by omega)]
 
-private theorem usize_one_toNat : (1 : USize).toNat = 1 := by
+public theorem usize_one_toNat : (1 : USize).toNat = 1 := by
   have husz : 2 ^ 32 ≤ USize.size := USize.le_size
   change (USize.ofNat 1).toNat = 1
   rw [USize.toNat_ofNat', ← USize.size_eq_two_pow, Nat.mod_eq_of_lt (by omega)]
+public theorem usize_four_toNat : (4 : USize).toNat = 4 := memWidth_bytesUSize_toNat .w4
 
 /-- Zero-bounds-check tail-recursive `USize` `memset` loop over `ByteArray` for widths `1`, `4`,
 `8`. -/
@@ -400,6 +407,58 @@ via pure-Lean `memcpyLoopCore` (`m_rc == 1`, zero self-`copySlice` COW). -/
     runMemCpyU w dstStart srcStart (UInt64.ofNat n) mem h.1
       (by rw [hn64]; exact h.2.1) (by rw [hn64]; exact h.2.2)
   else mem
+
+@[inline] def memScatterDstAddr (dstBase k : UInt64) : UInt64 :=
+  dstBase + (k <<< 2)
+
+@[inline] def memScatterDstOk (sz dstBase k : UInt64) : Bool :=
+  let pa := memScatterDstAddr dstBase k
+  pa ≤ sz && 4 ≤ sz - pa
+
+/-- Read-only pre-validation loop for indirect `u32` scatter (`mem` borrowed, `0` RC bump):
+verifies `dstBase + (src32[i] <<< 2)` fits in `mem` and is disjoint from `[srcOff + 4, srcEndU)`.
+-/
+def memIndScatter4Check (sz dstBase : UInt64) (srcOff srcEndU rem : USize)
+    (mem : @& ByteArray) (hsz : mem.size < USize.size)
+    (hfitS : srcOff.toNat + rem.toNat * 4 ≤ mem.size) : Bool :=
+  if hrem : rem == 0 then true
+  else
+    have hremPos : 0 < rem.toNat :=
+      Nat.pos_of_ne_zero fun hz => hrem (beq_iff_eq.mpr (by rw [← @USize.ofNat_toNat rem, hz]; rfl))
+    have hstepLe : 4 ≤ rem.toNat * 4 := Nat.le_mul_of_pos_left 4 hremPos
+    let k := ld4 mem srcOff (by omega) hsz
+    if memScatterDstOk sz dstBase k then
+      let paU := (memScatterDstAddr dstBase k).toUSize
+      let nextOff := srcOff + 4
+      have haddS : nextOff.toNat = srcOff.toNat + 4 := by
+        have hsz2 : mem.size < 2 ^ System.Platform.numBits := hsz
+        rw [USize.toNat_add, usize_four_toNat]; exact Nat.mod_eq_of_lt (by omega)
+      have hsub : (rem - 1).toNat = rem.toNat - 1 := by
+        rw [USize.toNat_sub_of_le _ _
+          (by rw [USize.le_iff_toNat_le, usize_one_toNat]; exact hremPos), usize_one_toNat]
+      if paU + 4 ≤ nextOff || srcEndU ≤ paU then
+        memIndScatter4Check sz dstBase nextOff srcEndU (rem - 1) mem hsz (by omega)
+      else false
+    else false
+termination_by rem.toNat
+decreasing_by
+  have _hsub : (rem - 1).toNat = rem.toNat - 1 := by
+    rw [USize.toNat_sub_of_le _ _ (by rw [USize.le_iff_toNat_le, usize_one_toNat]; exact hremPos),
+      usize_one_toNat]
+  omega
+
+@[inline] def checkMemIndScatter4U (sz dstBase srcStart nU64 : UInt64)
+    (mem : @& ByteArray) (hsz : mem.size < USize.size)
+    (hfitS : srcStart.toNat + nU64.toNat * 4 ≤ mem.size) : Bool :=
+  let srcOff := srcStart.toUSize
+  let rem := nU64.toUSize
+  have hsU : srcOff.toNat = srcStart.toNat := u64_toUSize_toNat_of_lt hsz (by omega)
+  have hnLt : nU64.toNat < USize.size := by
+    have := Nat.le_mul_of_pos_right nU64.toNat (by decide : 0 < 4); omega
+  have hnU : rem.toNat = nU64.toNat := by
+    dsimp only [rem]; rw [UInt64.toNat_toUSize, ← USize.size_eq_two_pow, Nat.mod_eq_of_lt hnLt]
+  memIndScatter4Check sz dstBase srcOff (srcOff + rem * 4) rem mem hsz
+    (by rw [hsU, hnU]; exact hfitS)
 
 /-! ## 3. `O(1)` Runtime Bounds / Wrap / Non-Overlap Guards & Execution -/
 /-- Compute `(nU64, iEnd)` for a counted loop from `i0` up to `limVal`, returning `none` if
@@ -604,6 +663,64 @@ public theorem checkAddrRangeU64_fit {memSize : Nat} {w : MemWidth}
     by rw [heEnd, Nat.add_mul]
   omega
 
+public theorem memScatterDstOk_fit {memSize : Nat} {dstBase k : UInt64}
+    (hsz : memSize < USize.size) (hok : memScatterDstOk memSize.toUInt64 dstBase k = true) :
+    (memScatterDstAddr dstBase k).toNat + 4 ≤ memSize ∧
+    (memScatterDstAddr dstBase k).toUSize.toNat = (memScatterDstAddr dstBase k).toNat := by
+  have husz : USize.size ≤ 2 ^ 64 := USize.size_le
+  have hszNat : memSize.toUInt64.toNat = memSize := by
+    rw [Nat.toUInt64, UInt64.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
+  unfold memScatterDstOk at hok; simp only [Bool.and_eq_true, decide_eq_true_eq] at hok
+  have h1 : (memScatterDstAddr dstBase k).toNat ≤ memSize := by rw [← hszNat]; exact hok.1
+  have h2 : 4 ≤ (memSize.toUInt64 - memScatterDstAddr dstBase k).toNat := hok.2
+  rw [UInt64.toNat_sub_of_le _ _ hok.1, hszNat] at h2
+  exact ⟨by omega, u64_toUSize_toNat_of_lt hsz (by omega)⟩
+
+@[expose] public section
+/-- Zero-COW in-place mutating loop for indirect `u32` scatter (`m_rc == 1`, `usetUInt32LE`). -/
+def memIndScatter4Exec (sz dstBase val : UInt64) (srcOff rem : USize)
+    (mem : ByteArray) (hsz : mem.size < USize.size) (hszEq : sz = mem.size.toUInt64)
+    (hfitS : srcOff.toNat + rem.toNat * 4 ≤ mem.size) : ByteArray :=
+  if hrem : rem == 0 then mem
+  else
+    have hremPos : 0 < rem.toNat :=
+      Nat.pos_of_ne_zero fun hz => hrem (beq_iff_eq.mpr (by rw [← @USize.ofNat_toNat rem, hz]; rfl))
+    have hstepLe : 4 ≤ rem.toNat * 4 := Nat.le_mul_of_pos_left 4 hremPos
+    let k := ld4 mem srcOff (by omega) hsz
+    if hok : memScatterDstOk sz dstBase k then
+      have hpa := memScatterDstOk_fit hsz (by rw [← hszEq]; exact hok)
+      let paU := (memScatterDstAddr dstBase k).toUSize
+      let mem' := st4 mem paU val (by rw [hpa.2]; omega) hsz
+      have hmem' : mem'.size = mem.size := by unfold mem' st4; exact ByteArray.size_usetUInt32LE ..
+      have haddS : (srcOff + 4).toNat = srcOff.toNat + 4 := by
+        have hsz2 : mem.size < 2 ^ System.Platform.numBits := hsz
+        rw [USize.toNat_add, usize_four_toNat]; exact Nat.mod_eq_of_lt (by omega)
+      have hsub : (rem - 1).toNat = rem.toNat - 1 := by
+        rw [USize.toNat_sub_of_le _ _
+          (by rw [USize.le_iff_toNat_le, usize_one_toNat]; exact hremPos), usize_one_toNat]
+      memIndScatter4Exec sz dstBase val (srcOff + 4) (rem - 1) mem'
+        (by rw [hmem']; exact hsz) (by rw [hmem']; exact hszEq) (by rw [haddS, hmem']; omega)
+    else mem
+termination_by rem.toNat
+decreasing_by
+  have _hsub : (rem - 1).toNat = rem.toNat - 1 := by
+    rw [USize.toNat_sub_of_le _ _ (by rw [USize.le_iff_toNat_le, usize_one_toNat]; exact hremPos),
+      usize_one_toNat]
+  omega
+
+@[inline] def runMemIndScatter4U (sz dstBase val srcStart nU64 : UInt64)
+    (mem : ByteArray) (hsz : mem.size < USize.size) (hszEq : sz = mem.size.toUInt64)
+    (hfitS : srcStart.toNat + nU64.toNat * 4 ≤ mem.size) : ByteArray :=
+  let srcOff := srcStart.toUSize
+  let rem := nU64.toUSize
+  have hsU : srcOff.toNat = srcStart.toNat := u64_toUSize_toNat_of_lt hsz (by omega)
+  have hnLt : nU64.toNat < USize.size := by
+    have := Nat.le_mul_of_pos_right nU64.toNat (by decide : 0 < 4); omega
+  have hnU : rem.toNat = nU64.toNat := by
+    dsimp only [rem]; rw [UInt64.toNat_toUSize, ← USize.size_eq_two_pow, Nat.mod_eq_of_lt hnLt]
+  memIndScatter4Exec sz dstBase val srcOff rem mem hsz hszEq (by rw [hsU, hnU]; exact hfitS)
+end
+
 @[expose] public section
 /-- Execute a `MemKernelDesc` directly on an abstract frame `List UInt64` and `ByteArray`
 (matching `execLimbKernelFrame`'s interface for testing and `AVM` wrappers). -/
@@ -635,43 +752,57 @@ public theorem checkAddrRangeU64_fit {memSize : Nat} {w : MemWidth}
         match dstIdxOk with
         | none => none
         | some (dstIdx0, dstUpd?) =>
-          if desc.dstIdxSub1 && dstIdx0 == 0 then none
-          else
-          let dstEff := if desc.dstIdxSub1 then dstIdx0 - 1 else dstIdx0
-          match hdst : checkAddrRangeU64 sz desc.width dstEff nU64 dstBase dstOff
-              desc.dst.disp desc.dst.sOff?.isSome desc.dst.off32 with
-          | none => none
-          | some dstStart =>
-            have hfitD : dstStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
-              checkAddrRangeU64_fit hmem hdst
-            let memOpt? : Option ByteArray :=
+          let memOpt? : Option ByteArray :=
+            if desc.isIndScatter4 then
               match desc.op with
-              | .memset valSrc =>
-                let v := match valSrc with
-                  | .const c => c
-                  | .slot sV => AVM.frameGet f sV
-                some (runMemSet desc.width v dstStart nU64.toNat mem hmem hfitD)
               | .memcpy src =>
                 let srcBase := AVM.frameGet f src.sBase
-                let srcOff := match src.sOff? with
-                  | none => 0
-                  | some s => AVM.frameGet f s
-                match checkAddrRangeU64 sz desc.width i0 nU64 srcBase srcOff
-                    src.disp src.sOff?.isSome src.off32 with
+                match hsrc : checkAddrRangeU64 sz .w4 i0 nU64 srcBase 0 0 false false with
                 | none => none
                 | some srcStart =>
-                  some (runMemCpy desc.width dstStart srcStart nU64.toNat mem)
-            match memOpt? with
-            | none => none
-            | some mem' =>
-              let f1 := AVM.frameSet f desc.sIdx iEnd
-              let f2 := match dstUpd? with
-                | none => f1
-                | some (sO, oEnd) => AVM.frameSet f1 sO oEnd
-              let f3 := match desc.constFixup? with
-                | none => f2
-                | some (sC, cVal) => AVM.frameSet f2 sC cVal
-              some (f3, mem')
+                  have hfitS : srcStart.toNat + nU64.toNat * 4 ≤ mem.size :=
+                    checkAddrRangeU64_fit hmem hsrc
+                  if checkMemIndScatter4U sz dstBase srcStart nU64 mem hmem hfitS then
+                    let val := if desc.dst.sOff?.isSome then dstOff else src.disp
+                    some (runMemIndScatter4U sz dstBase val srcStart nU64 mem hmem rfl hfitS)
+                  else none
+              | .memset _ => none
+            else if desc.dstIdxSub1 && dstIdx0 == 0 then none
+            else
+              let dstEff := if desc.dstIdxSub1 then dstIdx0 - 1 else dstIdx0
+              match hdst : checkAddrRangeU64 sz desc.width dstEff nU64 dstBase dstOff
+                  desc.dst.disp desc.dst.sOff?.isSome desc.dst.off32 with
+              | none => none
+              | some dstStart =>
+                have hfitD : dstStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
+                  checkAddrRangeU64_fit hmem hdst
+                match desc.op with
+                | .memset valSrc =>
+                  let v := match valSrc with
+                    | .const c => c
+                    | .slot sV => AVM.frameGet f sV
+                  some (runMemSet desc.width v dstStart nU64.toNat mem hmem hfitD)
+                | .memcpy src =>
+                  let srcBase := AVM.frameGet f src.sBase
+                  let srcOff := match src.sOff? with
+                    | none => 0
+                    | some s => AVM.frameGet f s
+                  match checkAddrRangeU64 sz desc.width i0 nU64 srcBase srcOff
+                      src.disp src.sOff?.isSome src.off32 with
+                  | none => none
+                  | some srcStart =>
+                    some (runMemCpy desc.width dstStart srcStart nU64.toNat mem)
+          match memOpt? with
+          | none => none
+          | some mem' =>
+            let f1 := AVM.frameSet f desc.sIdx iEnd
+            let f2 := match dstUpd? with
+              | none => f1
+              | some (sO, oEnd) => AVM.frameSet f1 sO oEnd
+            let f3 := match desc.constFixup? with
+              | none => f2
+              | some (sC, cVal) => AVM.frameSet f2 sC cVal
+            some (f3, mem')
   else none
 
 /-! ## 4. Symbolic Straight-Line Loop Recognizer & Decidable Validator -/
@@ -1114,7 +1245,7 @@ def findMemRotLatchAux (fnEntry : Nat) (slice : Array Instr) (hdr : Nat) :
 def memAddrInvariant (addr : MemAddrSpec) (written : Array Bool) (ns : Nat) : Bool :=
   addr.sBase.toNat < ns && !(written.getD addr.sBase.toNat false) &&
     match addr.sOff? with
-    | none => true
+    | none => !addr.off32
     | some sO => sO.toNat < ns && !(written.getD sO.toNat false)
 /-- Check that `lim`'s slot (if any) is `< ns` and unwritten in `written`. -/
 def memLimInvariant (lim : MemLim) (written : Array Bool) (ns : Nat) : Bool :=
@@ -1245,6 +1376,92 @@ def tryMemHeaders (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Boo
       | some desc => some desc
       | none => tryMemHeaders fn slice liveIn hdr rest
     | none => tryMemHeaders fn slice liveIn hdr rest
+/-- Recognize rotated `addI`+`jult` indirect `u32` scatter-fill loops (`dst32[src32[i]] = val32`),
+covering Form A (`ld4x ; st4x ; addI ; jult`) and Form B (`ld4x ; shlI 2 ; addM ; movI ; st4 ;
+addI ; jult`). -/
+def checkMemIndScatter4At (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
+    (hdr : Nat) : Option MemKernelDesc :=
+  let ns := fn.numSlots.toNat
+  let formA? : Option MemKernelDesc :=
+    if hdr + 4 < slice.size then
+      match slice[hdr]?, slice[hdr + 1]?, slice[hdr + 2]?, slice[hdr + 3]? with
+      | some (.ld4x tmp sSrc sIdx 0 0xffffffff),
+        some (.st4x sVal sDst tmp1 0),
+        some (.addI d2 s2 1 maskIdx),
+        some (.jult i3 sLim backPc) =>
+        let idx32? := if maskIdx == 0xffffffff then some true
+          else if maskIdx == 0xffffffffffffffff then some false else none
+        match idx32? with
+        | none => none
+        | some idx32 =>
+          let hdrLive := liveIn.getD hdr #[]
+          let exitOff := hdr + 4
+          let exitLive := liveIn.getD exitOff #[]
+          if tmp1 == tmp && d2 == sIdx && s2 == sIdx && i3 == sIdx &&
+              backPc.toNat == fn.entry.toNat + hdr &&
+              hdrLive.size == ns && exitLive.size == ns &&
+              sIdx.toNat < ns && sLim.toNat < ns && sSrc.toNat < ns &&
+              sDst.toNat < ns && sVal.toNat < ns && tmp.toNat < ns &&
+              sIdx != sLim && sIdx != sSrc && sIdx != sDst && sIdx != sVal &&
+              tmp != sIdx && tmp != sLim && tmp != sSrc && tmp != sDst && tmp != sVal &&
+              !(hdrLive.getD tmp.toNat false) && !(exitLive.getD tmp.toNat false) then
+            some {
+              width := .w4
+              op := .memcpy { sBase := sSrc, sOff? := none, off32 := true, disp := 0 }
+              dst := { sBase := sDst, sOff? := some sVal, off32 := false, disp := 0 }
+              sIdx := sIdx, sDstIdx? := none, lim := .slot sLim
+              inclusive := false, idx32 := idx32, constFixup? := none
+              headerOff := hdr, bodyOff := hdr, exitOff := exitOff
+              isRotated := true, dstIdxSub1 := false }
+          else none
+      | _, _, _, _ => none
+    else none
+  match formA? with
+  | some d => some d
+  | none =>
+    if hdr + 7 < slice.size then
+      match slice[hdr]?, slice[hdr + 1]?, slice[hdr + 2]?, slice[hdr + 3]?,
+          slice[hdr + 4]?, slice[hdr + 5]?, slice[hdr + 6]? with
+      | some (.ld4x tmp sSrc sIdx 0 0xffffffff),
+        some (.shlI t1d t1s 2 0xffffffffffffffff),
+        some (.addM t2d a2 b2 0xffffffffffffffff),
+        some (.movI sC cVal),
+        some (.st4 sC4 t4),
+        some (.addI d5 s5 1 maskIdx),
+        some (.jult i6 sLim backPc) =>
+        let idx32? := if maskIdx == 0xffffffff then some true
+          else if maskIdx == 0xffffffffffffffff then some false else none
+        let sDst? := if a2 == tmp && b2 != tmp then some b2
+          else if b2 == tmp && a2 != tmp then some a2 else none
+        match idx32?, sDst? with
+        | some idx32, some sDst =>
+          let hdrLive := liveIn.getD hdr #[]
+          let exitOff := hdr + 7
+          let exitLive := liveIn.getD exitOff #[]
+          if t1d == tmp && t1s == tmp && t2d == tmp && sC4 == sC && t4 == tmp &&
+              d5 == sIdx && s5 == sIdx && i6 == sIdx &&
+              backPc.toNat == fn.entry.toNat + hdr &&
+              hdrLive.size == ns && exitLive.size == ns &&
+              sIdx.toNat < ns && sLim.toNat < ns && sSrc.toNat < ns &&
+              sDst.toNat < ns && sC.toNat < ns && tmp.toNat < ns &&
+              sIdx != sLim && sIdx != sSrc && sIdx != sDst && sIdx != sC &&
+              tmp != sIdx && tmp != sLim && tmp != sSrc && tmp != sDst && tmp != sC &&
+              sC != sLim && sC != sSrc && sDst != sC &&
+              !(hdrLive.getD tmp.toNat false) && !(exitLive.getD tmp.toNat false) &&
+              !(hdrLive.getD sC.toNat false) then
+            let cFix? := if exitLive.getD sC.toNat false then some (sC, cVal) else none
+            some {
+              width := .w4
+              op := .memcpy { sBase := sSrc, sOff? := none, off32 := true, disp := cVal }
+              dst := { sBase := sDst, sOff? := none, off32 := false, disp := 0 }
+              sIdx := sIdx, sDstIdx? := none, lim := .slot sLim
+              inclusive := false, idx32 := idx32, constFixup? := cFix?
+              headerOff := hdr, bodyOff := hdr, exitOff := exitOff
+              isRotated := true, dstIdxSub1 := false }
+          else none
+        | _, _ => none
+      | _, _, _, _, _, _, _ => none
+    else none
 /-- Decidable recognizer & validator for a candidate memory-loop header at offset `hdr` inside `fn`
 (supports both top-tested unrotated loops and bottom-tested rotated loops). -/
 def checkMemKernelAt (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
@@ -1257,19 +1474,23 @@ def checkMemKernelAt (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
     match tryMemHeaders fn slice liveIn hdr cands with
     | some desc => some desc
     | none =>
-      match findMemRotLatchAux fn.entry.toNat slice hdr (slice.size - hdr) hdr with
-      | none => none
-      | some linfo =>
-        let initSt := initMemSymState ns none
-        match evalMemBody fn.entry.toNat slice linfo.sIdx linfo.latchOff true
-            slice.size hdr initSt with
+      let stdRot? : Option MemKernelDesc :=
+        match findMemRotLatchAux fn.entry.toNat slice hdr (slice.size - hdr) hdr with
         | none => none
-        | some stBody =>
-          match stepMemRotLatchSym linfo stBody with
+        | some linfo =>
+          let initSt := initMemSymState ns none
+          match evalMemBody fn.entry.toNat slice linfo.sIdx linfo.latchOff true
+              slice.size hdr initSt with
           | none => none
-          | some stEnd =>
-            validateMemState fn liveIn hdr hdr linfo.exitOff linfo.sIdx
-              linfo.lim linfo.inclusive true linfo.hCmp? stEnd
+          | some stBody =>
+            match stepMemRotLatchSym linfo stBody with
+            | none => none
+            | some stEnd =>
+              validateMemState fn liveIn hdr hdr linfo.exitOff linfo.sIdx
+                linfo.lim linfo.inclusive true linfo.hCmp? stEnd
+      match stdRot? with
+      | some desc => some desc
+      | none => checkMemIndScatter4At fn slice liveIn hdr
 /-- Fast linear filter checking whether an instruction is a supported memory store. -/
 @[inline] def isMemStoreInstr : Instr → Bool
   | .st1 .. | .st4 .. | .st8 .. | .st1x .. | .st4x .. | .st8d .. => true
@@ -2248,76 +2469,9 @@ public theorem memWidth_eq_of_beq {a b : MemWidth} (h : (a == b) = true) : a = b
   cases a <;> cases b <;> first | rfl | cases h
 
 /-! ## 9. Pure Descriptor, `UInt64`, and Validator Unpacking Lemmas -/
-public theorem u64_and_all1 (x : UInt64) : x &&& 0xffffffffffffffff = x :=
-  UInt64.toNat.inj (by rw [UInt64.toNat_and]; change x.toNat &&& (2 ^ 64 - 1) = x.toNat
-                       rw [Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt x.toNat_lt])
-public theorem u64_shl0 (x : UInt64) : x <<< 0 = x :=
-  UInt64.toNat.inj (by rw [UInt64.toNat_shiftLeft]; change (x.toNat <<< 0) % 2 ^ 64 = x.toNat
-                       rw [Nat.shiftLeft_zero, Nat.mod_eq_of_lt x.toNat_lt])
-public theorem u64_mul4_eq_shl2 (x : UInt64) : x * (4 : UInt64) = x <<< 2 :=
-  UInt64.toNat.inj (by
-    rw [UInt64.toNat_mul, UInt64.toNat_shiftLeft]
-    change (x.toNat * 4) % 2 ^ 64 = (x.toNat <<< 2) % 2 ^ 64; rw [Nat.shiftLeft_eq])
-public theorem u64_mul8_eq_shl3 (x : UInt64) : x * (8 : UInt64) = x <<< 3 :=
-  UInt64.toNat.inj (by
-    rw [UInt64.toNat_mul, UInt64.toNat_shiftLeft]
-    change (x.toNat * 8) % 2 ^ 64 = (x.toNat <<< 3) % 2 ^ 64; rw [Nat.shiftLeft_eq])
-public theorem u64_not_lt_iff_le (a b : UInt64) : ¬ (a < b) ↔ b ≤ a := by
-  rw [UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le]; omega
-public theorem u64_not_le_iff_lt (a b : UInt64) : ¬ (a ≤ b) ↔ b < a := by
-  rw [UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le]; omega
 public theorem u64_shl_width_eq (w : MemWidth) (n : UInt64) (h : n.toNat * w.bytes < 2 ^ 64) :
     n <<< w.shift.toUInt64 = UInt64.ofNat (n.toNat * w.bytes) := by
   apply UInt64.toNat.inj
   rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt h, u64_shl_width_toNat n w h]
-public theorem loadWidthBA_mask {w : MemWidth} {mem : ByteArray} {off : USize}
-    (hfit : off.toNat + w.bytes ≤ mem.size) (hsz : mem.size < USize.size) :
-    loadWidthBA w mem off hfit hsz &&& w.loadMask = loadWidthBA w mem off hfit hsz := by
-  cases w with
-  | w1 =>
-    have hlt : (loadWidthBA .w1 mem off hfit hsz).toNat < 2 ^ 8 := by
-      unfold loadWidthBA ld1; rw [UInt8.toNat_toUInt64]
-      exact (mem.uget off (by simp [MemWidth.bytes] at hfit; omega)).toBitVec.isLt
-    apply UInt64.toNat.inj; rw [UInt64.toNat_and]
-    change _ &&& (2 ^ 8 - 1) = _; rw [Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hlt]
-  | w4 =>
-    have hlt : (loadWidthBA .w4 mem off hfit hsz).toNat < 2 ^ 32 := by
-      unfold loadWidthBA ld4; rw [UInt32.toNat_toUInt64]
-      exact (mem.ugetUInt32LE off (by simp [MemWidth.bytes] at hfit; omega)).toBitVec.isLt
-    apply UInt64.toNat.inj; rw [UInt64.toNat_and]
-    change _ &&& (2 ^ 32 - 1) = _; rw [Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hlt]
-  | w8 => exact u64_and_all1 _
-public theorem getD_ne_unk_lt {a : Array MemSymVal} {s : Slot}
-    (hne : a.getD s.toNat .unk ≠ .unk) : s.toNat < a.size :=
-  Nat.lt_of_not_ge fun h => hne (by simp [Array.getD, show ¬ s.toNat < a.size by omega])
-public theorem ite_some_eq_some {α : Type} {c : Bool} {a b : α}
-    (h : (if c = true then some a else none) = some b) : c = true ∧ a = b := by
-  cases c <;> simp at h; exact ⟨rfl, h⟩
-public theorem findMemRotLatchAux_sound {fnEntry hdr fuel cur : Nat} {slice : Array Instr}
-    {linfo : MemRotLatchInfo} (hf : findMemRotLatchAux fnEntry slice hdr fuel cur = some linfo) :
-    ∃ latch, matchMemRotLatch? fnEntry slice hdr latch = some linfo := by
-  induction fuel generalizing cur with
-  | zero => simp [findMemRotLatchAux] at hf
-  | succ _ ih =>
-    unfold findMemRotLatchAux at hf; cases hm : matchMemRotLatch? fnEntry slice hdr cur with
-    | some _ => simp [hm] at hf; subst hf; exact ⟨cur, hm⟩
-    | none => simp only [hm] at hf; exact ih hf
-public theorem matchMemRotLatch?_latch_lt {fnEntry hdr latch : Nat} {slice : Array Instr}
-    {linfo : MemRotLatchInfo} (hm : matchMemRotLatch? fnEntry slice hdr latch = some linfo) :
-    linfo.latchOff < slice.size := by
-  unfold matchMemRotLatch? at hm; split at hm; rotate_left; cases hm
-  split at hm <;> try cases hm
-  all_goals
-    split at hm; rotate_left; cases hm; rename_i hc
-    first
-    | (cases Option.some.inj hm
-       simp only [Bool.and_eq_true, decide_eq_true_eq] at hc; dsimp only; omega)
-    | (split at hm; rotate_left; cases hm; split at hm; rotate_left; cases hm
-       cases Option.some.inj hm
-       simp only [Bool.and_eq_true, decide_eq_true_eq] at hc; dsimp only; omega)
-public theorem memLim_eq_of_beq {a b : MemLim} (h : (a == b) = true) : a = b := by
-  cases a <;> cases b <;> try cases h
-  · change (_ == _) = true at h; exact congrArg MemLim.slot (beq_iff_eq.mp h)
-  · change (_ == _) = true at h; exact congrArg MemLim.imm (beq_iff_eq.mp h)
 
 end LeanQbe.T.FastInterp
