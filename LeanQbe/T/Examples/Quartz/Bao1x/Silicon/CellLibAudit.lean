@@ -17,9 +17,10 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Silicon.StdCellsSeq
 
 Self-contained, top-to-bottom auditor module for the lowest layer of the Baochip-1x
 silicon-equivalence TCB:
-1. **Pinned SHA-256 digests** of `vex-redacted-clean.v`, `Cells/tsmc_seq_wrappers.v`
-   (and negative-control `tsmc_seq_wrappers_vendor_sync.v`), `StdCells51.lean`,
-   `stdcells_rtl.v`, and `mbdff.v` (verified against disk via `sha256sum`).
+1. **Pinned SHA-256 digests** of `vex-redacted-clean.v`, `Silicon/Cells/tsmc_seq_wrappers.v`
+   (and negative-control `Silicon/Cells/tsmc_seq_wrappers_vendor_sync.v`),
+   `Silicon/StdCells51.lean`, `stdcells_rtl.v`, and `mbdff.v` (verified against disk via
+   `sha256sum`).
 2. **Explicit cell-inventory & well-formedness theorems** covering all `114` `tsmcLib`
    entries (`87` `StdCells51` combinational cells across `51` equations + `24` one-bit
    sequential/ICG/latch primitives across `12` archetypes + `3` SRAM blackboxes) and all
@@ -28,7 +29,7 @@ silicon-equivalence TCB:
    zero `native_decide`, zero custom axioms) for key combinational gates and sequential
    primitives/wrappers (`CKLNQD` ICG, `SDFQD`, `SDFKCSND`, `MB2`/`MB4` scan daisy chain,
    `D-MB-CDN` async-clear vs vendor-sync, `SDFSNQOPPSBD` async-set, `SDFND` negedge).
-4. **Compile-time `Lean.collectAxioms` gate** enforcing safe declarations & `<= std3`.
+4. **Axiom hygiene (`audit_axioms`):** all exported theorems are verified safe & `<= std3`.
 -/
 
 set_option autoImplicit false
@@ -47,19 +48,25 @@ def sha256_tsmcSeqWrappers           : String :=
 def sha256_tsmcSeqWrappersVendorSync : String :=
   "3d3c02931891ef1fc501455935ad40f2ab39cf51d2c5ba00d06c63f6deb93e8f"
 def sha256_stdCells51Lean            : String :=
-  "acfd9d80cf90bc392820e392b9f3f19c5e0ea0cbbd449bafa27b39c1b3888509"
+  "da4a49fd43f2b7aa9f69e60eedd01fc3c4c226ec4a309e933b2e0a8074dcfd74"
 def sha256_stdcellsRtlV              : String :=
   "652d02b7e98376548dd9667f84f8e8db67ab172d66d1fbc15d7187b990458531"
 def sha256_mbdffV                    : String :=
   "a112c50daf1200892447ef9d132be9ebb1ec6acab0b13642d13575e97b4c4cff"
 
 def pinnedArtifactDigests : List (String × String) :=
-  [ ("vex-redacted-clean.v",                  sha256_vexRedactedClean)
-  , ("Cells/tsmc_seq_wrappers.v",             sha256_tsmcSeqWrappers)
-  , ("Cells/tsmc_seq_wrappers_vendor_sync.v", sha256_tsmcSeqWrappersVendorSync)
-  , ("StdCells51.lean",                       sha256_stdCells51Lean)
-  , ("vex-sim/lib/netlist/stdcells_rtl.v",    sha256_stdcellsRtlV)
-  , ("vex-sim/lib/netlist/mbdff.v",           sha256_mbdffV) ]
+  [ ("vex-redacted-clean.v",
+      sha256_vexRedactedClean)
+  , ("LeanQbe/T/Examples/Quartz/Bao1x/Silicon/Cells/tsmc_seq_wrappers.v",
+      sha256_tsmcSeqWrappers)
+  , ("LeanQbe/T/Examples/Quartz/Bao1x/Silicon/Cells/tsmc_seq_wrappers_vendor_sync.v",
+      sha256_tsmcSeqWrappersVendorSync)
+  , ("LeanQbe/T/Examples/Quartz/Bao1x/Silicon/StdCells51.lean",
+      sha256_stdCells51Lean)
+  , ("vex-sim/lib/netlist/stdcells_rtl.v",
+      sha256_stdcellsRtlV)
+  , ("vex-sim/lib/netlist/mbdff.v",
+      sha256_mbdffV) ]
 
 def isHex64 (s : String) : Bool :=
   s.length == 64 && s.toList.all fun c => ('0' ≤ c && c ≤ '9') || ('a' ≤ c && c ≤ 'f')

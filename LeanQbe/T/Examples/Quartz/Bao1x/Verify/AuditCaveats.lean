@@ -13,7 +13,7 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.AuditCaveats
 /-! ## 3. Confirmed Silicon Caveats (`AuditCaveats`, §0.3 of Verification Blueprint) -/
 
 /-- Explicit, auditor-visible bundle of the 4 confirmed Baochip-1x silicon caveats
-(never hidden inside proofs; surfaced directly by `BaochipArch.AuditStatement`). -/
+(never hidden inside proofs; surfaced directly by `Bao1x.Silicon.AuditStatement`). -/
 structure AuditCaveats where
   /-- **Caveat 1 (`NoAesMemStall`):** No MEM-stage stall while an AES instruction occupies MEM
       (`aes.romOut` has unconditional `.en(1'h1)` in silicon). -/
