@@ -945,6 +945,7 @@ public import LeanQbe.T.Examples.Cpc.Rare.BytecodeLemmas
 public import LeanQbe.T.Examples.Cpc.Rare.DecodeK
 public import LeanQbe.T.Examples.Cpc.Rare.Dsl
 public import LeanQbe.T.Examples.Cpc.Rare.Lib.Arith
+public import LeanQbe.T.Examples.Cpc.Rare.Lib.ArithRingKit
 public import LeanQbe.T.Examples.Cpc.Rare.Lib.Bool
 public import LeanQbe.T.Examples.Cpc.Rare.Lib.BvAll
 public import LeanQbe.T.Examples.Cpc.Rare.Lib.BvArith
