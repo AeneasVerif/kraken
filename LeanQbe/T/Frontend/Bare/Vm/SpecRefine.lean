@@ -75,6 +75,241 @@ namespace LeanQbe.T.Frontend.Bare.Vm
 
 open LeanQbe.T.Frontend.Bare
 
+private theorem encodeTapeNodes_nil_extract (wire : ByteArray) (p : Nat) :
+    encodeTapeNodes wire [] = some (wire.extract p p) := by
+  dsimp only [encodeTapeNodes]
+  simp
+
+private theorem encodeTapeNodes_singleton {wire : ByteArray} {tn : TapeNode} {bs : ByteArray}
+    (h : encodeTapeNode wire tn = some bs) :
+    encodeTapeNodes wire [tn] = some bs := by
+  dsimp only [encodeTapeNodes]
+  rw [h]
+  simp only []
+  exact congrArg some ByteArray.append_empty
+
+private theorem encodeTapeNodes_cons {wire : ByteArray} {tn : TapeNode} {tl : List TapeNode}
+    {b1 b2 : ByteArray}
+    (h1 : encodeTapeNode wire tn = some b1) (h2 : encodeTapeNodes wire tl = some b2) :
+    encodeTapeNodes wire (tn :: tl) = some (b1 ++ b2) := by
+  dsimp only [encodeTapeNodes]
+  rw [h1, h2]
+
+private theorem vmRunFuel_step_none {r : BareRom} {wire : ByteArray}
+    {fuel pos : Nat} {ks : List (Nat × Nat)} {f : VmFrame} {rest : List VmFrame}
+    (hstep : vmStep r wire pos ks (f :: rest) = none) :
+    vmRunFuel r wire (fuel + 1) pos ks (f :: rest) = none := by
+  dsimp only [vmRunFuel]
+  rw [hstep]
+
+private theorem dite_bool_true' {P : Prop} [Decidable P] {f : P → Bool}
+    (h : (if hp : P then f hp else false) = true) : ∃ hp : P, f hp = true := by
+  by_cases hp : P
+  · rw [dite_eq_left hp] at h; exact ⟨hp, h⟩
+  · rw [dite_eq_right hp] at h; exact Bool.noConfusion h
+
+private theorem romNodeWfB_optOrList {nodes : Array RomNode} {tags : Array UInt64}
+    {fields : Array UInt32} {tid : Nat} (htid : tid < nodes.size)
+    (hnode : romNodeWfB nodes tags fields tid nodes[tid] = true)
+    (hopc : nodes[tid].opc = opOpt ∨ nodes[tid].opc = opListVar ∨
+      nodes[tid].opc = opListFixed) :
+    nodes[tid].a.toNat < tid ∧ ∃ habd : nodes[tid].a.toNat < nodes.size,
+      (nodes[nodes[tid].a.toNat]'habd).opc ≠ opVoid := by
+  dsimp only [romNodeWfB] at hnode
+  rcases hopc with h | h | h <;>
+    (rw [h] at hnode; (repeat rw [ite_eq_right (by decide)] at hnode);
+     rw [ite_eq_left (by decide)] at hnode)
+  all_goals
+    simp only [Bool.and_eq_true] at hnode
+    obtain ⟨halt, hopt2⟩ := dite_bool_true' hnode.2
+    obtain ⟨habd, hnv⟩ := dite_bool_true' hopt2
+    exact ⟨halt, habd, bne_iff_ne.mp hnv⟩
+
+private theorem romNodeWfB_map_props {nodes : Array RomNode} {tags : Array UInt64}
+    {fields : Array UInt32} {tid : Nat} (htid : tid < nodes.size)
+    (hnode : romNodeWfB nodes tags fields tid nodes[tid] = true)
+    (hMap : nodes[tid].opc = opMap) :
+    ∃ hbd : nodes[tid].a.toNat + 2 ≤ fields.size,
+      (fields[nodes[tid].a.toNat]'(by omega)).toNat < tid ∧
+      (fields[nodes[tid].a.toNat + 1]'(by omega)).toNat < tid ∧
+      ∃ hkbd : (fields[nodes[tid].a.toNat]'(by omega)).toNat < nodes.size,
+        nodeIsKeyB (nodes[(fields[nodes[tid].a.toNat]'(by omega)).toNat]'hkbd) = true ∧
+        ∃ hvbd : (fields[nodes[tid].a.toNat + 1]'(by omega)).toNat < nodes.size,
+          (nodes[(fields[nodes[tid].a.toNat + 1]'(by omega)).toNat]'hvbd).opc ≠ opVoid := by
+  dsimp only [romNodeWfB] at hnode
+  rw [hMap] at hnode
+  (repeat rw [ite_eq_right (by decide)] at hnode); rw [ite_eq_left (by decide)] at hnode
+  simp only [Bool.and_eq_true] at hnode
+  obtain ⟨hbd, hm1⟩ := dite_bool_true' hnode.2
+  obtain ⟨hklt, hm2⟩ := dite_bool_true' hm1
+  obtain ⟨hvlt, hm3⟩ := dite_bool_true' hm2
+  obtain ⟨hkbd, hm4⟩ := dite_bool_true' hm3
+  obtain ⟨hvbd, hm5⟩ := dite_bool_true' hm4
+  simp only [Bool.and_eq_true, bne_iff_ne] at hm5
+  exact ⟨hbd, hklt, hvlt, hkbd, hm5.1, hvbd, hm5.2⟩
+
+private theorem romNodeWfB_union_props {nodes : Array RomNode} {tags : Array UInt64}
+    {fields : Array UInt32} {tid : Nat} (htid : tid < nodes.size)
+    (hnode : romNodeWfB nodes tags fields tid nodes[tid] = true)
+    (hUni : nodes[tid].opc = opUnion) :
+    1 ≤ nodes[tid].b.toNat ∧
+    nodes[tid].a.toNat + 2 * nodes[tid].b.toNat ≤ tags.size ∧
+    (∀ j, j < nodes[tid].b.toNat → (h2 : nodes[tid].a.toNat + 2 * j + 1 < tags.size) →
+      tags[nodes[tid].a.toNat + 2 * j + 1]'h2 >>> 32 = 0 ∧
+      (tags[nodes[tid].a.toNat + 2 * j + 1]'h2 &&& 0xFFFFFFFF).toNat < tid) ∧
+    (∀ i j, i < j → j < nodes[tid].b.toNat →
+      (hi : nodes[tid].a.toNat + 2 * i < tags.size) →
+      (hj : nodes[tid].a.toNat + 2 * j < tags.size) →
+      tags[nodes[tid].a.toNat + 2 * i]'hi < tags[nodes[tid].a.toNat + 2 * j]'hj) := by
+  dsimp only [romNodeWfB] at hnode
+  rw [hUni] at hnode
+  (repeat rw [ite_eq_right (by decide)] at hnode); rw [ite_eq_left (by decide)] at hnode
+  simp only [Bool.and_eq_true] at hnode
+  exact unionArmsSliceB_props hnode.2
+
+private theorem romNodeWfB_struct_props {nodes : Array RomNode} {tags : Array UInt64}
+    {fields : Array UInt32} {tid : Nat} (htid : tid < nodes.size)
+    (hnode : romNodeWfB nodes tags fields tid nodes[tid] = true)
+    (hStr : nodes[tid].opc = opStruct) :
+    1 ≤ nodes[tid].b.toNat ∧
+    nodes[tid].a.toNat + nodes[tid].b.toNat ≤ fields.size ∧
+    (∀ j, j < nodes[tid].b.toNat → (hj : nodes[tid].a.toNat + j < fields.size) →
+      (fields[nodes[tid].a.toNat + j]'hj).toNat < tid ∧
+      ∃ hn : (fields[nodes[tid].a.toNat + j]'hj).toNat < nodes.size,
+        nodes[(fields[nodes[tid].a.toNat + j]'hj).toNat].opc ≠ opVoid) := by
+  dsimp only [romNodeWfB] at hnode
+  rw [hStr] at hnode
+  (repeat rw [ite_eq_right (by decide)] at hnode); rw [ite_eq_left (by decide)] at hnode
+  simp only [Bool.and_eq_true] at hnode
+  exact structFieldsSliceB_props hnode.2
+
+private theorem nodeDepth_optOrList {r : BareRom} {tid : Nat} (htid : tid < r.nodes.size)
+    (hopc : r.nodes[tid].opc = opOpt ∨ r.nodes[tid].opc = opListVar ∨
+      r.nodes[tid].opc = opListFixed)
+    (halt : r.nodes[tid].a.toNat < tid) :
+    nodeDepth r tid = 1 + nodeDepth r r.nodes[tid].a.toNat := by
+  dsimp only [nodeDepth]
+  rw [romNodeDepth.eq_def]
+  simp only [htid, ↓reduceDIte]
+  have hcond : (r.nodes[tid].opc == opOpt || r.nodes[tid].opc == opListVar ||
+      r.nodes[tid].opc == opListFixed) = true := by
+    rcases hopc with h | h | h <;> rw [h] <;> rfl
+  rw [ite_eq_left (by rw [hcond])]
+  simp only [halt, ↓reduceDIte]
+
+private theorem nodeDepth_map {r : BareRom} {tid : Nat} (htid : tid < r.nodes.size)
+    (hMap : r.nodes[tid].opc = opMap)
+    (hbd1 : r.nodes[tid].a.toNat + 1 < r.fields.size)
+    (hklt : (r.fields[r.nodes[tid].a.toNat]'(by omega)).toNat < tid)
+    (hvlt : r.fields[r.nodes[tid].a.toNat + 1].toNat < tid) :
+    nodeDepth r tid =
+      1 + max (nodeDepth r (r.fields[r.nodes[tid].a.toNat]'(by omega)).toNat)
+              (nodeDepth r (r.fields[r.nodes[tid].a.toNat + 1]'hbd1).toNat) := by
+  dsimp only [nodeDepth]
+  rw [romNodeDepth.eq_def]
+  simp only [htid, ↓reduceDIte]
+  rw [hMap, ite_eq_right (by decide), ite_eq_left (by decide)]
+  simp only [hbd1, hklt, hvlt, ↓reduceDIte]
+
+private theorem nodeDepth_union {r : BareRom} {tid : Nat} (htid : tid < r.nodes.size)
+    (hUni : r.nodes[tid].opc = opUnion) :
+    nodeDepth r tid =
+      1 + maxUnionDepth r.nodes r.tags r.fields tid
+        r.nodes[tid].a.toNat r.nodes[tid].b.toNat := by
+  dsimp only [nodeDepth]
+  rw [romNodeDepth.eq_def]
+  simp only [htid, ↓reduceDIte]
+  rw [hUni]; (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
+
+private theorem nodeDepth_struct {r : BareRom} {tid : Nat} (htid : tid < r.nodes.size)
+    (hStr : r.nodes[tid].opc = opStruct) :
+    nodeDepth r tid =
+      1 + maxStructDepth r.nodes r.tags r.fields tid
+        r.nodes[tid].a.toNat r.nodes[tid].b.toNat := by
+  dsimp only [nodeDepth]
+  rw [romNodeDepth.eq_def]
+  simp only [htid, ↓reduceDIte]
+  rw [hStr]; (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
+
+private theorem romToResolvedTy?_fixed_step {r : BareRom} {tid : Nat} (htid : tid < r.nodes.size)
+    (h2 : r.nodes[tid].opc = opFixed) :
+    romToResolvedTy? r tid =
+      if r.nodes[tid].flags == fixedFlagUint then
+        if r.nodes[tid].b == 1 then some .u8 else if r.nodes[tid].b == 2 then some .u16
+        else if r.nodes[tid].b == 4 then some .u32
+        else if r.nodes[tid].b == 8 then some .u64 else none
+      else if r.nodes[tid].flags == fixedFlagSint then
+        if r.nodes[tid].b == 1 then some .i8 else if r.nodes[tid].b == 2 then some .i16
+        else if r.nodes[tid].b == 4 then some .i32
+        else if r.nodes[tid].b == 8 then some .i64 else none
+      else if r.nodes[tid].flags == fixedFlagFloat then
+        if r.nodes[tid].b == 4 then some .f32 else if r.nodes[tid].b == 8 then some .f64 else none
+      else if r.nodes[tid].flags == fixedFlagData then
+        some (.data (some r.nodes[tid].b)) else none := by
+  rw [romToResolvedTy?.eq_def]; simp only [htid, ↓reduceDIte]
+  rw [h2]; (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
+
+private theorem romToResolvedTy?_opt_inv {r : BareRom} {tid : Nat} {ty : ResolvedTy}
+    (htid : tid < r.nodes.size) (hOpt : r.nodes[tid].opc = opOpt)
+    (halt : r.nodes[tid].a.toNat < tid) (hty : romToResolvedTy? r tid = some ty) :
+    ∃ ity, romToResolvedTy? r r.nodes[tid].a.toNat = some ity ∧ ty = .optional ity := by
+  rw [romToResolvedTy?.eq_def] at hty; simp only [htid, ↓reduceDIte] at hty
+  rw [hOpt] at hty; (repeat rw [ite_eq_right (by decide)] at hty)
+  rw [ite_eq_left (by decide)] at hty
+  simp only [halt, ↓reduceDIte] at hty
+  cases h : romToResolvedTy? r r.nodes[tid].a.toNat with
+  | none => rw [h] at hty; cases hty
+  | some ity => rw [h] at hty; cases hty; exact ⟨ity, rfl, rfl⟩
+
+private theorem romToResolvedTy?_listVar_inv {r : BareRom} {tid : Nat} {ty : ResolvedTy}
+    (htid : tid < r.nodes.size) (hLV : r.nodes[tid].opc = opListVar)
+    (halt : r.nodes[tid].a.toNat < tid) (hty : romToResolvedTy? r tid = some ty) :
+    ∃ ety, romToResolvedTy? r r.nodes[tid].a.toNat = some ety ∧ ty = .list ety none := by
+  rw [romToResolvedTy?.eq_def] at hty; simp only [htid, ↓reduceDIte] at hty
+  rw [hLV] at hty; (repeat rw [ite_eq_right (by decide)] at hty)
+  rw [ite_eq_left (by decide)] at hty
+  simp only [halt, ↓reduceDIte] at hty
+  cases h : romToResolvedTy? r r.nodes[tid].a.toNat with
+  | none => rw [h] at hty; cases hty
+  | some ety => rw [h] at hty; cases hty; exact ⟨ety, rfl, rfl⟩
+
+private theorem romToResolvedTy?_listFixed_inv {r : BareRom} {tid : Nat} {ty : ResolvedTy}
+    (htid : tid < r.nodes.size) (hLF : r.nodes[tid].opc = opListFixed)
+    (halt : r.nodes[tid].a.toNat < tid) (hty : romToResolvedTy? r tid = some ty) :
+    ∃ ety, romToResolvedTy? r r.nodes[tid].a.toNat = some ety ∧
+      ty = .list ety (some r.nodes[tid].b) := by
+  rw [romToResolvedTy?.eq_def] at hty; simp only [htid, ↓reduceDIte] at hty
+  rw [hLF] at hty; (repeat rw [ite_eq_right (by decide)] at hty)
+  rw [ite_eq_left (by decide)] at hty
+  simp only [halt, ↓reduceDIte] at hty
+  cases h : romToResolvedTy? r r.nodes[tid].a.toNat with
+  | none => rw [h] at hty; cases hty
+  | some ety => rw [h] at hty; cases hty; exact ⟨ety, rfl, rfl⟩
+
+private theorem romToResolvedTy?_union_inv {r : BareRom} {tid : Nat} {ty : ResolvedTy}
+    (htid : tid < r.nodes.size) (hUni : r.nodes[tid].opc = opUnion)
+    (hty : romToResolvedTy? r tid = some ty) :
+    ∃ arms, collectUnionArms r tid r.nodes[tid].a.toNat r.nodes[tid].b.toNat 0 = some arms ∧
+      ty = .union arms := by
+  rw [romToResolvedTy?.eq_def] at hty; simp only [htid, ↓reduceDIte] at hty
+  rw [hUni] at hty; (repeat rw [ite_eq_right (by decide)] at hty)
+  rw [ite_eq_left (by decide)] at hty
+  cases h : collectUnionArms r tid r.nodes[tid].a.toNat r.nodes[tid].b.toNat 0 with
+  | none => rw [h] at hty; cases hty
+  | some arms => rw [h] at hty; cases hty; exact ⟨arms, rfl, rfl⟩
+
+private theorem romToResolvedTy?_struct_inv {r : BareRom} {tid : Nat} {ty : ResolvedTy}
+    (htid : tid < r.nodes.size) (hStr : r.nodes[tid].opc = opStruct)
+    (hty : romToResolvedTy? r tid = some ty) :
+    ∃ fs, collectStructFields r tid r.nodes[tid].a.toNat r.nodes[tid].b.toNat 0 = some fs ∧
+      ty = .struct fs := by
+  rw [romToResolvedTy?.eq_def] at hty; simp only [htid, ↓reduceDIte] at hty
+  rw [hStr] at hty; (repeat rw [ite_eq_right (by decide)] at hty)
+  rw [ite_eq_left (by decide)] at hty
+  cases h : collectStructFields r tid r.nodes[tid].a.toNat r.nodes[tid].b.toNat 0 with
+  | none => rw [h] at hty; cases hty
+  | some fs => rw [h] at hty; cases hty; exact ⟨fs, rfl, rfl⟩
+
 /-! ## 1. Leaf Opcode Refinement (`vmEvalLeaf_refines_decodeAt`) -/
 
 private theorem vmEvalLeaf_fixed_scalar {r : BareRom} {tid k : Nat} {ty : ResolvedTy}
@@ -96,12 +331,10 @@ private theorem vmEvalLeaf_fixed_scalar {r : BareRom} {tid k : Nat} {ty : Resolv
         | some (v, ep) => some (ep, ⟨tapeKindFixedScalar, r.nodes[tid].b, UInt64.ofNat v⟩)
         | none => none
       else none := by
-    unfold vmEvalLeaf
-    simp only [h2, hkb, beq_false_of_ne hnfd]
-    have h0 : (opFixed == opUint) = false := by decide
-    have h1 : (opFixed == opInt) = false := by decide
-    have h3 : (opFixed == opFixed) = true := by decide
-    simp only [h0, h1, h3, Bool.false_eq_true, ↓reduceIte]
+    dsimp only [vmEvalLeaf]
+    rw [h2, ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_left (by decide)]
+    rw [hkb, beq_false_of_ne hnfd]
+    simp only [Bool.false_eq_true, ↓reduceIte]
     rfl
   rw [hvmEq]
   constructor
@@ -122,10 +355,22 @@ private theorem vmEvalLeaf_fixed_scalar {r : BareRom} {tid k : Nat} {ty : Resolv
         have hv64 : (UInt64.ofNat v).toNat = v := by
           rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt]
           rcases hk with rfl | rfl | rfl | rfl <;> omega
-        unfold encodeTapeNode
+        dsimp only [encodeTapeNode]
+        (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
+        rw [hnb, hv64]
         rcases hk with rfl | rfl | rfl | rfl <;>
-          simp [hnb, hv64, hex, Nat.mod_eq_of_lt hvlt,
-            tapeKindFixedScalar, tapeKindUint, tapeKindInt]
+          simp only [Nat.mod_eq_of_lt hvlt, hex, ↓reduceIte,
+            show (UInt64.ofNat 1 == 1) = true from rfl,
+            show (UInt64.ofNat 2 == 1) = false from rfl,
+            show (UInt64.ofNat 2 == 2) = true from rfl,
+            show (UInt64.ofNat 4 == 1) = false from rfl,
+            show (UInt64.ofNat 4 == 2) = false from rfl,
+            show (UInt64.ofNat 4 == 4) = true from rfl,
+            show (UInt64.ofNat 8 == 1) = false from rfl,
+            show (UInt64.ofNat 8 == 2) = false from rfl,
+            show (UInt64.ofNat 8 == 4) = false from rfl,
+            show (UInt64.ofNat 8 == 8) = true from rfl,
+            Bool.false_eq_true]
     · simp [hbd] at hvm
   · intro hvm
     by_cases hbd : pos + k ≤ wire.size
@@ -151,124 +396,129 @@ private theorem vmEvalLeaf_fixed_refines {r : BareRom} (hwf : r.Wf) {tid : Nat}
       ∃ v, decodeAt ty wire pos = some (v, ep)) ∧
     (vmEvalLeaf r r.nodes[tid] wire pos = none → decodeAt ty wire pos = none) := by
   have hnode := romWf_node hwf htid
-  unfold romNodeWfB at hnode
-  simp [h2, opFixed, opUint, opInt, opBool, opStr, opDataVar, opVoid] at hnode
+  dsimp only [romNodeWfB] at hnode
+  rw [h2] at hnode; (repeat rw [ite_eq_right (by decide)] at hnode)
+  rw [ite_eq_left (by decide)] at hnode
+  simp only [Bool.and_eq_true] at hnode
   rcases hnode with ⟨_, hfl⟩
   by_cases hfu : r.nodes[tid].flags = fixedFlagUint
-  · simp [hfu, fixedFlagUint] at hfl
+  · simp only [hfu, beq_self_eq_true, Bool.true_or, ↓reduceIte, Bool.or_eq_true,
+      beq_iff_eq] at hfl
     have hnfd : r.nodes[tid].flags ≠ fixedFlagData := by rw [hfu]; decide
     rcases hfl with ((hb | hb) | hb) | hb
     · have htyEq : ty = .u8 := by
-        unfold romToResolvedTy? at hty
-        simp [htid, h2, hfu, hb, opFixed, opUint, opInt, opBool, opVoid, opStr, opDataVar,
-          fixedFlagUint] at hty; exact hty.symm
+        rw [romToResolvedTy?_fixed_step htid h2, hfu, hb] at hty; cases hty; rfl
       subst htyEq
       exact vmEvalLeaf_fixed_scalar htid h2 (by simp [hb]) (Or.inl rfl) hnfd wire pos
-        (fun _ v hd => ⟨.u8 (UInt8.ofNat v), by simp [decodeAt, decodeKeyAt, decodeU8At, hd]⟩)
-        (fun hd => by simp [decodeAt, decodeKeyAt, decodeU8At, hd])
+        (fun _ v hd => ⟨.u8 (UInt8.ofNat v),
+          by rw [decodeAt.eq_def]; dsimp only [decodeKeyAt, decodeU8At]; rw [hd]; rfl⟩)
+        (fun hd => by rw [decodeAt.eq_def]; dsimp only [decodeKeyAt, decodeU8At]; rw [hd]; rfl)
     · have htyEq : ty = .u16 := by
-        unfold romToResolvedTy? at hty
-        simp [htid, h2, hfu, hb, opFixed, opUint, opInt, opBool, opVoid, opStr, opDataVar,
-          fixedFlagUint] at hty; exact hty.symm
+        rw [romToResolvedTy?_fixed_step htid h2, hfu, hb] at hty; cases hty; rfl
       subst htyEq
       exact vmEvalLeaf_fixed_scalar htid h2 (by simp [hb]) (Or.inr (Or.inl rfl)) hnfd wire pos
-        (fun _ v hd => ⟨.u16 (UInt16.ofNat v), by simp [decodeAt, decodeKeyAt, decodeU16At, hd]⟩)
-        (fun hd => by simp [decodeAt, decodeKeyAt, decodeU16At, hd])
+        (fun _ v hd => ⟨.u16 (UInt16.ofNat v),
+          by rw [decodeAt.eq_def]; dsimp only [decodeKeyAt, decodeU16At]; rw [hd]; rfl⟩)
+        (fun hd => by rw [decodeAt.eq_def]; dsimp only [decodeKeyAt, decodeU16At]; rw [hd]; rfl)
     · have htyEq : ty = .u32 := by
-        unfold romToResolvedTy? at hty
-        simp [htid, h2, hfu, hb, opFixed, opUint, opInt, opBool, opVoid, opStr, opDataVar,
-          fixedFlagUint] at hty; exact hty.symm
+        rw [romToResolvedTy?_fixed_step htid h2, hfu, hb] at hty; cases hty; rfl
       subst htyEq
       exact vmEvalLeaf_fixed_scalar htid h2 (by simp [hb]) (Or.inr (Or.inr (Or.inl rfl))) hnfd
         wire pos
-        (fun _ v hd => ⟨.u32 (UInt32.ofNat v), by simp [decodeAt, decodeKeyAt, decodeU32At, hd]⟩)
-        (fun hd => by simp [decodeAt, decodeKeyAt, decodeU32At, hd])
+        (fun _ v hd => ⟨.u32 (UInt32.ofNat v),
+          by rw [decodeAt.eq_def]; dsimp only [decodeKeyAt, decodeU32At]; rw [hd]; rfl⟩)
+        (fun hd => by rw [decodeAt.eq_def]; dsimp only [decodeKeyAt, decodeU32At]; rw [hd]; rfl)
     · have htyEq : ty = .u64 := by
-        unfold romToResolvedTy? at hty
-        simp [htid, h2, hfu, hb, opFixed, opUint, opInt, opBool, opVoid, opStr, opDataVar,
-          fixedFlagUint] at hty; exact hty.symm
+        rw [romToResolvedTy?_fixed_step htid h2, hfu, hb] at hty; cases hty; rfl
       subst htyEq
       exact vmEvalLeaf_fixed_scalar htid h2 (by simp [hb]) (Or.inr (Or.inr (Or.inr rfl))) hnfd
         wire pos
-        (fun _ v hd => ⟨.u64 (UInt64.ofNat v), by simp [decodeAt, decodeKeyAt, decodeU64At, hd]⟩)
-        (fun hd => by simp [decodeAt, decodeKeyAt, decodeU64At, hd])
+        (fun _ v hd => ⟨.u64 (UInt64.ofNat v),
+          by rw [decodeAt.eq_def]; dsimp only [decodeKeyAt, decodeU64At]; rw [hd]; rfl⟩)
+        (fun hd => by rw [decodeAt.eq_def]; dsimp only [decodeKeyAt, decodeU64At]; rw [hd]; rfl)
   · by_cases hfs : r.nodes[tid].flags = fixedFlagSint
-    · simp [hfs, fixedFlagSint, fixedFlagUint] at hfl
+    · simp only [hfs, beq_self_eq_true, Bool.or_true, ↓reduceIte, Bool.or_eq_true,
+        beq_iff_eq] at hfl
       have hnfd : r.nodes[tid].flags ≠ fixedFlagData := by rw [hfs]; decide
       rcases hfl with ((hb | hb) | hb) | hb
       · have htyEq : ty = .i8 := by
-          unfold romToResolvedTy? at hty
-          simp [htid, h2, hfs, hb, opFixed, opUint, opInt, opBool, opVoid, opStr, opDataVar,
-            fixedFlagUint, fixedFlagSint] at hty; exact hty.symm
+          rw [romToResolvedTy?_fixed_step htid h2, hfs, hb] at hty; cases hty; rfl
         subst htyEq
         exact vmEvalLeaf_fixed_scalar htid h2 (by simp [hb]) (Or.inl rfl) hnfd wire pos
           (fun _ v hd => ⟨.i8 (Int8.ofUInt8 (UInt8.ofNat v)),
-            by simp [decodeAt, decodeKeyAt, decodeI8At, decodeU8At, hd]⟩)
-          (fun hd => by simp [decodeAt, decodeKeyAt, decodeI8At, decodeU8At, hd])
+            by rw [decodeAt.eq_def]; dsimp only [decodeKeyAt, decodeI8At, decodeU8At]
+               rw [hd]; rfl⟩)
+          (fun hd => by rw [decodeAt.eq_def]; dsimp only [decodeKeyAt, decodeI8At, decodeU8At]
+                        rw [hd]; rfl)
       · have htyEq : ty = .i16 := by
-          unfold romToResolvedTy? at hty
-          simp [htid, h2, hfs, hb, opFixed, opUint, opInt, opBool, opVoid, opStr, opDataVar,
-            fixedFlagUint, fixedFlagSint] at hty; exact hty.symm
+          rw [romToResolvedTy?_fixed_step htid h2, hfs, hb] at hty; cases hty; rfl
         subst htyEq
         exact vmEvalLeaf_fixed_scalar htid h2 (by simp [hb]) (Or.inr (Or.inl rfl)) hnfd wire pos
           (fun _ v hd => ⟨.i16 (Int16.ofUInt16 (UInt16.ofNat v)),
-            by simp [decodeAt, decodeKeyAt, decodeI16At, decodeU16At, hd]⟩)
-          (fun hd => by simp [decodeAt, decodeKeyAt, decodeI16At, decodeU16At, hd])
+            by rw [decodeAt.eq_def]; dsimp only [decodeKeyAt, decodeI16At, decodeU16At]
+               rw [hd]; rfl⟩)
+          (fun hd => by rw [decodeAt.eq_def]; dsimp only [decodeKeyAt, decodeI16At, decodeU16At]
+                        rw [hd]; rfl)
       · have htyEq : ty = .i32 := by
-          unfold romToResolvedTy? at hty
-          simp [htid, h2, hfs, hb, opFixed, opUint, opInt, opBool, opVoid, opStr, opDataVar,
-            fixedFlagUint, fixedFlagSint] at hty; exact hty.symm
+          rw [romToResolvedTy?_fixed_step htid h2, hfs, hb] at hty; cases hty; rfl
         subst htyEq
         exact vmEvalLeaf_fixed_scalar htid h2 (by simp [hb]) (Or.inr (Or.inr (Or.inl rfl))) hnfd
           wire pos
           (fun _ v hd => ⟨.i32 (Int32.ofUInt32 (UInt32.ofNat v)),
-            by simp [decodeAt, decodeKeyAt, decodeI32At, decodeU32At, hd]⟩)
-          (fun hd => by simp [decodeAt, decodeKeyAt, decodeI32At, decodeU32At, hd])
+            by rw [decodeAt.eq_def]; dsimp only [decodeKeyAt, decodeI32At, decodeU32At]
+               rw [hd]; rfl⟩)
+          (fun hd => by rw [decodeAt.eq_def]; dsimp only [decodeKeyAt, decodeI32At, decodeU32At]
+                        rw [hd]; rfl)
       · have htyEq : ty = .i64 := by
-          unfold romToResolvedTy? at hty
-          simp [htid, h2, hfs, hb, opFixed, opUint, opInt, opBool, opVoid, opStr, opDataVar,
-            fixedFlagUint, fixedFlagSint] at hty; exact hty.symm
+          rw [romToResolvedTy?_fixed_step htid h2, hfs, hb] at hty; cases hty; rfl
         subst htyEq
         exact vmEvalLeaf_fixed_scalar htid h2 (by simp [hb]) (Or.inr (Or.inr (Or.inr rfl))) hnfd
           wire pos
           (fun _ v hd => ⟨.i64 (Int64.ofUInt64 (UInt64.ofNat v)),
-            by simp [decodeAt, decodeKeyAt, decodeI64At, decodeU64At, hd]⟩)
-          (fun hd => by simp [decodeAt, decodeKeyAt, decodeI64At, decodeU64At, hd])
-    · simp [hfu, hfs] at hfl
+            by rw [decodeAt.eq_def]; dsimp only [decodeKeyAt, decodeI64At, decodeU64At]
+               rw [hd]; rfl⟩)
+          (fun hd => by rw [decodeAt.eq_def]; dsimp only [decodeKeyAt, decodeI64At, decodeU64At]
+                        rw [hd]; rfl)
+    · simp only [beq_false_of_ne hfu, beq_false_of_ne hfs, Bool.or_self,
+        Bool.false_eq_true, ↓reduceIte] at hfl
       by_cases hff : r.nodes[tid].flags = fixedFlagFloat
-      · simp [hff, fixedFlagFloat] at hfl
+      · simp only [hff, beq_self_eq_true, ↓reduceIte, Bool.or_eq_true, beq_iff_eq] at hfl
         have hnfd : r.nodes[tid].flags ≠ fixedFlagData := by rw [hff]; decide
         rcases hfl with hb | hb
         · have htyEq : ty = .f32 := by
-            unfold romToResolvedTy? at hty
-            simp [htid, h2, hff, hb, opFixed, opUint, opInt, opBool, opVoid, opStr, opDataVar,
-              fixedFlagUint, fixedFlagSint, fixedFlagFloat] at hty; exact hty.symm
+            rw [romToResolvedTy?_fixed_step htid h2, beq_false_of_ne hfu, beq_false_of_ne hfs,
+              hff, hb] at hty
+            cases hty; rfl
           subst htyEq
           exact vmEvalLeaf_fixed_scalar htid h2 (by simp [hb]) (Or.inr (Or.inr (Or.inl rfl))) hnfd
             wire pos
-            (fun _ v hd => ⟨.f32 (UInt32.ofNat v), by simp [decodeAt, decodeU32At, hd]⟩)
-            (fun hd => by simp [decodeAt, decodeU32At, hd])
+            (fun _ v hd => ⟨.f32 (UInt32.ofNat v),
+              by rw [decodeAt.eq_def]; dsimp only [decodeU32At]; rw [hd]; rfl⟩)
+            (fun hd => by rw [decodeAt.eq_def]; dsimp only [decodeU32At]; rw [hd]; rfl)
         · have htyEq : ty = .f64 := by
-            unfold romToResolvedTy? at hty
-            simp [htid, h2, hff, hb, opFixed, opUint, opInt, opBool, opVoid, opStr, opDataVar,
-              fixedFlagUint, fixedFlagSint, fixedFlagFloat] at hty; exact hty.symm
+            rw [romToResolvedTy?_fixed_step htid h2, beq_false_of_ne hfu, beq_false_of_ne hfs,
+              hff, hb] at hty
+            cases hty; rfl
           subst htyEq
           exact vmEvalLeaf_fixed_scalar htid h2 (by simp [hb]) (Or.inr (Or.inr (Or.inr rfl))) hnfd
             wire pos
-            (fun _ v hd => ⟨.f64 (UInt64.ofNat v), by simp [decodeAt, decodeU64At, hd]⟩)
-            (fun hd => by simp [decodeAt, decodeU64At, hd])
-      · simp [hff] at hfl
+            (fun _ v hd => ⟨.f64 (UInt64.ofNat v),
+              by rw [decodeAt.eq_def]; dsimp only [decodeU64At]; rw [hd]; rfl⟩)
+            (fun hd => by rw [decodeAt.eq_def]; dsimp only [decodeU64At]; rw [hd]; rfl)
+      · simp only [beq_false_of_ne hff, Bool.false_eq_true, ↓reduceIte] at hfl
         have htyEq : ty = .data (some r.nodes[tid].b) := by
-          unfold romToResolvedTy? at hty
-          simp [htid, h2, hfl, opFixed, opUint, opInt, opBool, opVoid, opStr, opDataVar,
-            fixedFlagUint, fixedFlagSint, fixedFlagFloat, fixedFlagData] at hty; exact hty.symm
+          rw [romToResolvedTy?_fixed_step htid h2, beq_false_of_ne hfu, beq_false_of_ne hfs,
+            beq_false_of_ne hff, hfl] at hty
+          cases hty; rfl
         subst htyEq
         have hvmEq : vmEvalLeaf r r.nodes[tid] wire pos =
             if pos + r.nodes[tid].b.toNat ≤ wire.size then
               some (pos + r.nodes[tid].b.toNat,
                 ⟨tapeKindDataFixed, UInt64.ofNat pos, r.nodes[tid].b⟩)
             else none := by
-          unfold vmEvalLeaf; simp [h2, hfl, opFixed, opUint, opInt]
+          dsimp only [vmEvalLeaf]
+          rw [h2, ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_left (by decide)]
+          simp only [hfl, ↓reduceIte]
         rw [hvmEq]
         constructor
         · intro ep tn hvm
@@ -278,14 +528,16 @@ private theorem vmEvalLeaf_fixed_refines {r : BareRom} (hwf : r.Wf) {tid : Nat}
             have hpos64 : (UInt64.ofNat pos).toNat = pos := by
               rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
             refine ⟨by omega, hbd, ?_,
-              ⟨.data (wire.extract pos (pos + r.nodes[tid].b.toNat)), by simp [decodeAt, hbd]⟩⟩
-            simp [encodeTapeNode, hpos64, hbd, tapeKindDataFixed, tapeKindUint, tapeKindInt,
-              tapeKindFixedScalar, tapeKindBool, tapeKindVoid, tapeKindStr, tapeKindDataVar]
+              ⟨.data (wire.extract pos (pos + r.nodes[tid].b.toNat)),
+                by rw [decodeAt.eq_def]; dsimp only; simp only [hbd, ↓reduceIte]⟩⟩
+            dsimp only [encodeTapeNode]
+            (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
+            simp only [hpos64, hbd, ↓reduceIte]
           · simp [hbd] at hvm
         · intro hvm
           by_cases hbd : pos + r.nodes[tid].b.toNat ≤ wire.size
           · simp [hbd] at hvm
-          · simp [decodeAt, hbd]
+          · rw [decodeAt.eq_def]; dsimp only; simp only [hbd, ↓reduceIte]
 
 theorem vmEvalLeaf_refines_decodeAt {r : BareRom} (hwf : r.Wf) {tid : Nat}
     (htid : tid < r.nodes.size) {ty : ResolvedTy} (hty : romToResolvedTy? r tid = some ty)
@@ -302,56 +554,65 @@ theorem vmEvalLeaf_refines_decodeAt {r : BareRom} (hwf : r.Wf) {tid : Nat}
   rcases hleaf with ⟨hnOpt, hnLV, hnLF, hnMap, hnUni, hnStr⟩
   by_cases h0 : r.nodes[tid].opc = opUint
   · have htyEq : ty = .uint := by
-      unfold romToResolvedTy? at hty; simp [htid, h0] at hty; exact hty.symm
+      rw [romToResolvedTy?.eq_def] at hty; simp only [htid, ↓reduceDIte] at hty
+      rw [h0, ite_eq_left (by decide)] at hty; cases hty; rfl
     subst htyEq
     constructor
     · intro ep tn hvm
-      unfold vmEvalLeaf at hvm; simp only [h0, beq_self_eq_true, ↓reduceIte] at hvm
+      dsimp only [vmEvalLeaf] at hvm; rw [h0, ite_eq_left (by decide)] at hvm
       cases hd : decodeUintAt wire pos with
-      | none => simp [hd] at hvm
+      | none => rw [hd] at hvm; cases hvm
       | some p =>
         rcases p with ⟨v, ep'⟩
-        simp only [hd, Option.some.injEq, Prod.mk.injEq] at hvm; rcases hvm with ⟨rfl, rfl⟩
+        rw [hd] at hvm; dsimp only at hvm
+        simp only [Option.some.injEq, Prod.mk.injEq] at hvm; rcases hvm with ⟨rfl, rfl⟩
         obtain ⟨hlt, hle, hex⟩ := encodeUint_of_decodeUintAt hd
-        exact ⟨by omega, hle, by simp [encodeTapeNode, tapeKindUint, hex],
-          ⟨.uint v, by simp [decodeAt, decodeKeyAt, hd]⟩⟩
+        exact ⟨by omega, hle,
+          by dsimp only [encodeTapeNode]; rw [ite_eq_left (by decide), hex],
+          ⟨.uint v, by rw [decodeAt.eq_def]; dsimp only [decodeKeyAt]; rw [hd]; rfl⟩⟩
     · intro hvm
-      unfold vmEvalLeaf at hvm; simp only [h0, beq_self_eq_true, ↓reduceIte] at hvm
+      dsimp only [vmEvalLeaf] at hvm; rw [h0, ite_eq_left (by decide)] at hvm
       cases hd : decodeUintAt wire pos with
-      | none => simp [decodeAt, decodeKeyAt, hd]
-      | some p => simp [hd] at hvm
+      | none => rw [decodeAt.eq_def]; dsimp only [decodeKeyAt]; rw [hd]; rfl
+      | some p => rw [hd] at hvm; cases hvm
   · by_cases h1 : r.nodes[tid].opc = opInt
     · have htyEq : ty = .int := by
-        unfold romToResolvedTy? at hty; simp [htid, h1, opInt, opUint] at hty; exact hty.symm
+        rw [romToResolvedTy?.eq_def] at hty; simp only [htid, ↓reduceDIte] at hty
+        rw [h1, ite_eq_right (by decide), ite_eq_left (by decide)] at hty; cases hty; rfl
       subst htyEq
       constructor
       · intro ep tn hvm
-        unfold vmEvalLeaf at hvm
-        simp [h1, opInt, opUint] at hvm
+        dsimp only [vmEvalLeaf] at hvm
+        rw [h1, ite_eq_right (by decide), ite_eq_left (by decide)] at hvm
         cases hd : decodeUintAt wire pos with
-        | none => simp [hd] at hvm
+        | none => rw [hd] at hvm; cases hvm
         | some p =>
           rcases p with ⟨u, ep'⟩
-          simp only [hd] at hvm; rcases hvm with ⟨rfl, rfl⟩
+          rw [hd] at hvm; dsimp only at hvm
+          simp only [Option.some.injEq, Prod.mk.injEq] at hvm; rcases hvm with ⟨rfl, rfl⟩
           obtain ⟨hlt, hle, hex⟩ := encodeUint_of_decodeUintAt hd
           have hzz : encodeInt (Int64.ofUInt64 (zigzagDecode u).toUInt64) = encodeUint u := by
             have hof : Int64.ofUInt64 (zigzagDecode u).toUInt64 = zigzagDecode u := by
               cases zigzagDecode u; rfl
             rw [hof, encodeInt, zigzagEncode_zigzagDecode]
-          exact ⟨by omega, hle, by simp [encodeTapeNode, tapeKindInt, tapeKindUint, hzz, hex],
-            ⟨.int (zigzagDecode u), by simp [decodeAt, decodeKeyAt, decodeIntAt, hd]⟩⟩
+          exact ⟨by omega, hle,
+            by dsimp only [encodeTapeNode]
+               rw [ite_eq_right (by decide), ite_eq_left (by decide), hzz, hex],
+            ⟨.int (zigzagDecode u),
+              by rw [decodeAt.eq_def]; dsimp only [decodeKeyAt, decodeIntAt]; rw [hd]; rfl⟩⟩
       · intro hvm
-        unfold vmEvalLeaf at hvm
-        simp [h1, opInt, opUint] at hvm
+        dsimp only [vmEvalLeaf] at hvm
+        rw [h1, ite_eq_right (by decide), ite_eq_left (by decide)] at hvm
         cases hd : decodeUintAt wire pos with
-        | none => simp [decodeAt, decodeKeyAt, decodeIntAt, hd]
-        | some p => simp [hd] at hvm
+        | none => rw [decodeAt.eq_def]; dsimp only [decodeKeyAt, decodeIntAt]; rw [hd]; rfl
+        | some p => rw [hd] at hvm; cases hvm
     · by_cases h2 : r.nodes[tid].opc = opFixed
       · exact vmEvalLeaf_fixed_refines hwf htid hty h2 wire hw64 pos
       · by_cases h3 : r.nodes[tid].opc = opBool
         · have htyEq : ty = .bool := by
-            unfold romToResolvedTy? at hty
-            simp [htid, h3, opBool, opUint, opInt] at hty; exact hty.symm
+            rw [romToResolvedTy?.eq_def] at hty; simp only [htid, ↓reduceDIte] at hty
+            rw [h3] at hty; (repeat rw [ite_eq_right (by decide)] at hty)
+            rw [ite_eq_left (by decide)] at hty; cases hty; rfl
           subst htyEq
           have hvmEq : vmEvalLeaf r r.nodes[tid] wire pos =
               if h : pos < wire.size then
@@ -359,13 +620,8 @@ theorem vmEvalLeaf_refines_decodeAt {r : BareRom} (hwf : r.Wf) {tid : Nat}
                 else if wire[pos] == 1 then some (pos + 1, ⟨tapeKindBool, 0, 1⟩)
                 else none
               else none := by
-            unfold vmEvalLeaf
-            simp only [h3]
-            have c0 : (opBool == opUint) = false := by decide
-            have c1 : (opBool == opInt) = false := by decide
-            have c2 : (opBool == opFixed) = false := by decide
-            have c3 : (opBool == opBool) = true := by decide
-            simp only [c0, c1, c2, c3, Bool.false_eq_true, ↓reduceIte]
+            dsimp only [vmEvalLeaf]
+            rw [h3]; (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
           constructor
           · intro ep tn hvm
             rw [hvmEq] at hvm
@@ -374,20 +630,26 @@ theorem vmEvalLeaf_refines_decodeAt {r : BareRom} (hwf : r.Wf) {tid : Nat}
               by_cases hb0 : wire[pos] = 0
               · simp only [beq_iff_eq.mpr hb0, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hvm
                 rcases hvm with ⟨rfl, rfl⟩
-                refine ⟨by omega, hpos, ?_,
-                  ⟨.bool false, by simp [decodeAt, decodeKeyAt, hpos, hb0]⟩⟩
+                refine ⟨by omega, hpos, ?_, ⟨.bool false, by
+                  rw [decodeAt.eq_def]; dsimp only [decodeKeyAt]
+                  simp only [hpos, ↓reduceDIte, hb0, beq_self_eq_true, ↓reduceIte]⟩⟩
                 rw [ByteArray.extract_add_one hpos, hb0]
-                simp [encodeTapeNode, tapeKindBool, tapeKindUint, tapeKindInt, tapeKindFixedScalar]
+                dsimp only [encodeTapeNode]
+                (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
+                rfl
               · simp only [beq_false_of_ne hb0, Bool.false_eq_true, ↓reduceIte] at hvm
                 by_cases hb1 : wire[pos] = 1
                 · simp only [beq_iff_eq.mpr hb1, ↓reduceIte, Option.some.injEq,
                     Prod.mk.injEq] at hvm
                   rcases hvm with ⟨rfl, rfl⟩
-                  refine ⟨by omega, hpos, ?_,
-                    ⟨.bool true, by simp [decodeAt, decodeKeyAt, hpos, hb1]⟩⟩
+                  refine ⟨by omega, hpos, ?_, ⟨.bool true, by
+                    rw [decodeAt.eq_def]; dsimp only [decodeKeyAt]
+                    simp only [hpos, ↓reduceDIte, hb1]
+                    rw [ite_eq_right (by decide), ite_eq_left (by decide)]⟩⟩
                   rw [ByteArray.extract_add_one hpos, hb1]
-                  simp [encodeTapeNode, tapeKindBool, tapeKindUint, tapeKindInt,
-                    tapeKindFixedScalar]
+                  dsimp only [encodeTapeNode]
+                  (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
+                  rfl
                 · simp [beq_false_of_ne hb1] at hvm
             · simp [hpos] at hvm
           · intro hvm
@@ -398,55 +660,57 @@ theorem vmEvalLeaf_refines_decodeAt {r : BareRom} (hwf : r.Wf) {tid : Nat}
               · simp [beq_iff_eq.mpr hb0] at hvm
               · by_cases hb1 : wire[pos] = 1
                 · simp [beq_false_of_ne hb0, beq_iff_eq.mpr hb1] at hvm
-                · simp [decodeAt, decodeKeyAt, hpos, beq_false_of_ne hb0, beq_false_of_ne hb1]
-            · simp [decodeAt, decodeKeyAt, hpos]
+                · rw [decodeAt.eq_def]; dsimp only [decodeKeyAt]
+                  simp only [hpos, ↓reduceDIte, beq_false_of_ne hb0, beq_false_of_ne hb1,
+                    Bool.false_eq_true, ↓reduceIte]
+            · rw [decodeAt.eq_def]; dsimp only [decodeKeyAt]
+              simp only [hpos, ↓reduceDIte]
         · by_cases h4 : r.nodes[tid].opc = opVoid
           · have htyEq : ty = .void := by
-              unfold romToResolvedTy? at hty
-              simp [htid, h4, opVoid, opUint, opInt, opBool] at hty; exact hty.symm
+              rw [romToResolvedTy?.eq_def] at hty; simp only [htid, ↓reduceDIte] at hty
+              rw [h4] at hty; (repeat rw [ite_eq_right (by decide)] at hty)
+              rw [ite_eq_left (by decide)] at hty; cases hty; rfl
             subst htyEq
             have hvmEq : vmEvalLeaf r r.nodes[tid] wire pos =
                 if pos ≤ wire.size then some (pos, ⟨tapeKindVoid, 0, 0⟩) else none := by
-              unfold vmEvalLeaf
-              simp only [h4]
-              have c0 : (opVoid == opUint) = false := by decide
-              have c1 : (opVoid == opInt) = false := by decide
-              have c2 : (opVoid == opFixed) = false := by decide
-              have c3 : (opVoid == opBool) = false := by decide
-              have c4 : (opVoid == opVoid) = true := by decide
-              simp only [c0, c1, c2, c3, c4, Bool.false_eq_true, ↓reduceIte]
+              dsimp only [vmEvalLeaf]
+              rw [h4]; (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
             constructor
             · intro ep tn hvm
               rw [hvmEq] at hvm
               by_cases hle : pos ≤ wire.size
               · simp only [hle, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hvm
                 rcases hvm with ⟨rfl, rfl⟩
-                refine ⟨Nat.le_refl _, hle, ?_, ⟨.void, by simp [decodeAt, hle]⟩⟩
-                simp [encodeTapeNode, tapeKindVoid, tapeKindUint, tapeKindInt, tapeKindFixedScalar,
-                  tapeKindBool]
+                refine ⟨Nat.le_refl _, hle, ?_, ⟨.void, by
+                  rw [decodeAt.eq_def]; dsimp only; simp only [hle, ↓reduceIte]⟩⟩
+                dsimp only [encodeTapeNode]
+                (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
+                simp
               · simp [hle] at hvm
             · intro hvm
               rw [hvmEq] at hvm
               by_cases hle : pos ≤ wire.size
               · simp [hle] at hvm
-              · simp [decodeAt, hle]
+              · rw [decodeAt.eq_def]; dsimp only; simp only [hle, ↓reduceIte]
           · by_cases h5 : r.nodes[tid].opc = opStr
             · have htyEq : ty = .str := by
-                unfold romToResolvedTy? at hty
-                simp [htid, h5, opStr, opUint, opInt, opBool, opVoid] at hty; exact hty.symm
+                rw [romToResolvedTy?.eq_def] at hty; simp only [htid, ↓reduceDIte] at hty
+                rw [h5] at hty; (repeat rw [ite_eq_right (by decide)] at hty)
+                rw [ite_eq_left (by decide)] at hty; cases hty; rfl
               subst htyEq
               constructor
               · intro ep tn hvm
-                unfold vmEvalLeaf at hvm
-                simp [h5, opStr, opUint, opInt, opFixed, opBool, opVoid] at hvm
+                dsimp only [vmEvalLeaf] at hvm
+                rw [h5] at hvm; (repeat rw [ite_eq_right (by decide)] at hvm)
+                rw [ite_eq_left (by decide)] at hvm
                 cases hd : decodeUintAt wire pos with
-                | none => simp [hd] at hvm
+                | none => rw [hd] at hvm; cases hvm
                 | some p =>
-                  rcases p with ⟨len, dp⟩; simp only [hd] at hvm
+                  rcases p with ⟨len, dp⟩; rw [hd] at hvm; dsimp only at hvm
                   by_cases hbd : dp + len.toNat ≤ wire.size
                   · simp only [hbd, ↓reduceIte] at hvm
                     by_cases hu : utf8ValidSlice wire dp len.toNat = true
-                    · simp only [hu, ↓reduceIte] at hvm
+                    · simp only [hu, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hvm
                       rcases hvm with ⟨rfl, rfl⟩
                       obtain ⟨hlt, _, hexLen⟩ := encodeUint_of_decodeUintAt hd
                       have hdp64 : (UInt64.ofNat dp).toNat = dp := by
@@ -455,25 +719,30 @@ theorem vmEvalLeaf_refines_decodeAt {r : BareRom} (hwf : r.Wf) {tid : Nat}
                         simp only [utf8ValidSlice, Bool.and_eq_true] at hu; exact hu.2
                       rw [utf8ValidBytes_eq_isSome_fromUTF8?] at hvb
                       cases hs : String.fromUTF8? (wire.extract dp (dp + len.toNat)) with
-                      | none => simp [hs] at hvb
+                      | none => rw [hs] at hvb; cases hvb
                       | some s =>
-                        refine ⟨by omega, hbd, ?_,
-                          ⟨.str s, by simp [decodeAt, decodeKeyAt, hd, hbd, hs]⟩⟩
+                        refine ⟨by omega, hbd, ?_, ⟨.str s, by
+                          rw [decodeAt.eq_def]; dsimp only [decodeKeyAt]
+                          rw [hd]; dsimp only
+                          simp only [hbd, ↓reduceIte]
+                          rw [hs]⟩⟩
                         rw [ByteArray.extract_eq_extract_append_extract dp (by omega) (by omega),
                           hexLen]
-                        simp [encodeTapeNode, hdp64, hbd, tapeKindStr, tapeKindUint, tapeKindInt,
-                          tapeKindFixedScalar, tapeKindBool, tapeKindVoid]
+                        dsimp only [encodeTapeNode]
+                        (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
+                        simp only [hdp64, hbd, ↓reduceIte]
                     · have huf : utf8ValidSlice wire dp len.toNat = false :=
                         Bool.eq_false_iff.mpr hu
                       simp [huf] at hvm
                   · simp [hbd] at hvm
               · intro hvm
-                unfold vmEvalLeaf at hvm
-                simp [h5, opStr, opUint, opInt, opFixed, opBool, opVoid] at hvm
+                dsimp only [vmEvalLeaf] at hvm
+                rw [h5] at hvm; (repeat rw [ite_eq_right (by decide)] at hvm)
+                rw [ite_eq_left (by decide)] at hvm
                 cases hd : decodeUintAt wire pos with
-                | none => simp [decodeAt, decodeKeyAt, hd]
+                | none => rw [decodeAt.eq_def]; dsimp only [decodeKeyAt]; rw [hd]
                 | some p =>
-                  rcases p with ⟨len, dp⟩; simp only [hd] at hvm
+                  rcases p with ⟨len, dp⟩; rw [hd] at hvm; dsimp only at hvm
                   by_cases hbd : dp + len.toNat ≤ wire.size
                   · simp only [hbd, ↓reduceIte] at hvm
                     by_cases hu : utf8ValidSlice wire dp len.toNat = true
@@ -488,110 +757,122 @@ theorem vmEvalLeaf_refines_decodeAt {r : BareRom} (hwf : r.Wf) {tid : Nat}
                           (wire.extract dp (dp + len.toNat))
                         rw [hvbf] at this
                         cases hs : String.fromUTF8? (wire.extract dp (dp + len.toNat)) with
-                        | none => rfl | some s => simp [hs] at this
-                      simp [decodeAt, decodeKeyAt, hd, hbd, hnone]
-                  · simp [decodeAt, decodeKeyAt, hd, hbd]
+                        | none => rfl | some s => rw [hs] at this; cases this
+                      rw [decodeAt.eq_def]; dsimp only [decodeKeyAt]; rw [hd]; dsimp only
+                      simp only [hbd, ↓reduceIte]; rw [hnone]
+                  · rw [decodeAt.eq_def]; dsimp only [decodeKeyAt]; rw [hd]; dsimp only
+                    simp only [hbd, ↓reduceIte]
             · by_cases h6 : r.nodes[tid].opc = opDataVar
               · have htyEq : ty = .data none := by
-                  unfold romToResolvedTy? at hty
-                  simp [htid, h6, opDataVar, opUint, opInt, opBool, opVoid, opStr] at hty
-                  exact hty.symm
+                  rw [romToResolvedTy?.eq_def] at hty; simp only [htid, ↓reduceDIte] at hty
+                  rw [h6] at hty; (repeat rw [ite_eq_right (by decide)] at hty)
+                  rw [ite_eq_left (by decide)] at hty; cases hty; rfl
                 subst htyEq
                 constructor
                 · intro ep tn hvm
-                  unfold vmEvalLeaf at hvm
-                  simp [h6, opDataVar, opUint, opInt, opFixed, opBool, opVoid, opStr] at hvm
+                  dsimp only [vmEvalLeaf] at hvm
+                  rw [h6] at hvm; (repeat rw [ite_eq_right (by decide)] at hvm)
+                  rw [ite_eq_left (by decide)] at hvm
                   cases hd : decodeUintAt wire pos with
-                  | none => simp [hd] at hvm
+                  | none => rw [hd] at hvm; cases hvm
                   | some p =>
-                    rcases p with ⟨len, dp⟩; simp only [hd] at hvm
+                    rcases p with ⟨len, dp⟩; rw [hd] at hvm; dsimp only at hvm
                     by_cases hbd : dp + len.toNat ≤ wire.size
-                    · simp only [hbd, ↓reduceIte] at hvm
+                    · simp only [hbd, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hvm
                       rcases hvm with ⟨rfl, rfl⟩
                       obtain ⟨hlt, _, hexLen⟩ := encodeUint_of_decodeUintAt hd
                       have hdp64 : (UInt64.ofNat dp).toNat = dp := by
                         rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
-                      refine ⟨by omega, hbd, ?_,
-                        ⟨.data (wire.extract dp (dp + len.toNat)), by simp [decodeAt, hd, hbd]⟩⟩
+                      refine ⟨by omega, hbd, ?_, ⟨.data (wire.extract dp (dp + len.toNat)), by
+                        rw [decodeAt.eq_def]; dsimp only; rw [hd]; dsimp only
+                        simp only [hbd, ↓reduceIte]⟩⟩
                       rw [ByteArray.extract_eq_extract_append_extract dp (by omega) (by omega),
                         hexLen]
-                      simp [encodeTapeNode, hdp64, hbd, tapeKindDataVar, tapeKindUint, tapeKindInt,
-                        tapeKindFixedScalar, tapeKindBool, tapeKindVoid, tapeKindStr]
+                      dsimp only [encodeTapeNode]
+                      (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
+                      simp only [hdp64, hbd, ↓reduceIte]
                     · simp [hbd] at hvm
                 · intro hvm
-                  unfold vmEvalLeaf at hvm
-                  simp [h6, opDataVar, opUint, opInt, opFixed, opBool, opVoid, opStr] at hvm
+                  dsimp only [vmEvalLeaf] at hvm
+                  rw [h6] at hvm; (repeat rw [ite_eq_right (by decide)] at hvm)
+                  rw [ite_eq_left (by decide)] at hvm
                   cases hd : decodeUintAt wire pos with
-                  | none => simp [decodeAt, hd]
+                  | none => rw [decodeAt.eq_def]; dsimp only; rw [hd]
                   | some p =>
-                    rcases p with ⟨len, dp⟩; simp only [hd] at hvm
+                    rcases p with ⟨len, dp⟩; rw [hd] at hvm; dsimp only at hvm
                     by_cases hbd : dp + len.toNat ≤ wire.size
                     · simp [hbd] at hvm
-                    · simp [decodeAt, hd, hbd]
+                    · rw [decodeAt.eq_def]; dsimp only; rw [hd]; dsimp only
+                      simp only [hbd, ↓reduceIte]
               · by_cases h7 : r.nodes[tid].opc = opEnum
-                · unfold romNodeWfB at hnode
-                  simp [h7, opEnum, opUint, opInt, opBool, opStr, opDataVar, opVoid,
-                    opFixed] at hnode
+                · dsimp only [romNodeWfB] at hnode
+                  rw [h7] at hnode; (repeat rw [ite_eq_right (by decide)] at hnode)
+                  rw [ite_eq_left (by decide)] at hnode
+                  simp only [Bool.and_eq_true] at hnode
                   obtain ⟨_, hbd, _⟩ := strictlySortedU64SliceB_props hnode.2
                   have htyEq : ty = .enum (collectEnumTags r.tags r.nodes[tid].a.toNat
                       r.nodes[tid].b.toNat 0) := by
-                    unfold romToResolvedTy? at hty
-                    simp [htid, h7, hbd, opEnum, opUint, opInt, opBool, opVoid, opStr, opDataVar,
-                      opFixed] at hty; exact hty.symm
+                    rw [romToResolvedTy?.eq_def] at hty; simp only [htid, ↓reduceDIte] at hty
+                    rw [h7] at hty; (repeat rw [ite_eq_right (by decide)] at hty)
+                    rw [ite_eq_left (by decide)] at hty
+                    simp only [hbd, ↓reduceIte, Option.some.injEq] at hty; exact hty.symm
                   subst htyEq
                   have heqTag := fun tag => romEnumHasTagB_iff_collect h7 hnode.2 (tag := tag)
                   constructor
                   · intro ep tn hvm
-                    unfold vmEvalLeaf at hvm
-                    simp [h7, opEnum, opUint, opInt, opFixed, opBool, opVoid, opStr,
-                      opDataVar] at hvm
+                    dsimp only [vmEvalLeaf] at hvm
+                    rw [h7] at hvm; (repeat rw [ite_eq_right (by decide)] at hvm)
+                    rw [ite_eq_left (by decide)] at hvm
                     cases hd : decodeUintAt wire pos with
-                    | none => simp [hd] at hvm
+                    | none => rw [hd] at hvm; cases hvm
                     | some p =>
-                      rcases p with ⟨tag, ep'⟩; simp only [hd] at hvm
+                      rcases p with ⟨tag, ep'⟩; rw [hd] at hvm; dsimp only at hvm
                       by_cases hhas : romEnumHasTagB r r.nodes[tid] tag = true
-                      · simp only [hhas, ↓reduceIte] at hvm
+                      · simp only [hhas, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hvm
                         rcases hvm with ⟨rfl, rfl⟩
                         obtain ⟨hlt, hle, hex⟩ := encodeUint_of_decodeUintAt hd
                         have hany : (collectEnumTags r.tags r.nodes[tid].a.toNat
                             r.nodes[tid].b.toNat 0).any (fun p => p.2 == tag) = true := by
                           rw [← heqTag tag]; exact hhas
-                        refine ⟨by omega, hle, ?_,
-                          ⟨.enum tag, by simp [decodeAt, decodeKeyAt, hd, hany]⟩⟩
-                        simp [encodeTapeNode, hex, tapeKindEnum, tapeKindUint, tapeKindInt,
-                          tapeKindFixedScalar, tapeKindBool, tapeKindVoid, tapeKindStr,
-                          tapeKindDataVar, tapeKindDataFixed]
+                        refine ⟨by omega, hle, ?_, ⟨.enum tag, by
+                          rw [decodeAt.eq_def]; dsimp only [decodeKeyAt]; rw [hd]; dsimp only
+                          simp only [hany, ↓reduceIte]⟩⟩
+                        dsimp only [encodeTapeNode]
+                        (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
+                        rw [hex]
                       · simp [Bool.eq_false_iff.mpr hhas] at hvm
                   · intro hvm
-                    unfold vmEvalLeaf at hvm
-                    simp [h7, opEnum, opUint, opInt, opFixed, opBool, opVoid, opStr,
-                      opDataVar] at hvm
+                    dsimp only [vmEvalLeaf] at hvm
+                    rw [h7] at hvm; (repeat rw [ite_eq_right (by decide)] at hvm)
+                    rw [ite_eq_left (by decide)] at hvm
                     cases hd : decodeUintAt wire pos with
-                    | none => simp [decodeAt, decodeKeyAt, hd]
+                    | none => rw [decodeAt.eq_def]; dsimp only [decodeKeyAt]; rw [hd]
                     | some p =>
-                      rcases p with ⟨tag, ep'⟩; simp only [hd] at hvm
+                      rcases p with ⟨tag, ep'⟩; rw [hd] at hvm; dsimp only at hvm
                       by_cases hhas : romEnumHasTagB r r.nodes[tid] tag = true
                       · simp [hhas] at hvm
                       · have hanyf : (collectEnumTags r.tags r.nodes[tid].a.toNat
                             r.nodes[tid].b.toNat 0).any (fun p => p.2 == tag) = false := by
                           rw [← heqTag tag]; exact Bool.eq_false_iff.mpr hhas
-                        simp [decodeAt, decodeKeyAt, hd, hanyf]
-                · unfold romNodeWfB at hnode
-                  simp [beq_false_of_ne h0, beq_false_of_ne h1, beq_false_of_ne h2,
+                        rw [decodeAt.eq_def]; dsimp only [decodeKeyAt]; rw [hd]; dsimp only
+                        simp only [hanyf, Bool.false_eq_true, ↓reduceIte]
+                · dsimp only [romNodeWfB] at hnode
+                  simp only [beq_false_of_ne h0, beq_false_of_ne h1, beq_false_of_ne h2,
                     beq_false_of_ne h3, beq_false_of_ne h4, beq_false_of_ne h5,
                     beq_false_of_ne h6, beq_false_of_ne h7,
                     beq_false_of_ne hnOpt, beq_false_of_ne hnLV, beq_false_of_ne hnLF,
-                    beq_false_of_ne hnMap, beq_false_of_ne hnUni, beq_false_of_ne hnStr] at hnode
+                    beq_false_of_ne hnMap, beq_false_of_ne hnUni, beq_false_of_ne hnStr,
+                    Bool.false_or, Bool.false_eq_true, ↓reduceIte] at hnode
 
 /-! ## 2. Aggregate Step Helpers & Full `vmRunFuel` Refinement (`<= std3`) -/
 
 private theorem decodeKeyAt_eq_decodeAt_toResolvedTy (k : KeyTy) (bs : ByteArray) (pos : Nat) :
     decodeAt k.toResolvedTy bs pos = decodeKeyAt k bs pos := by
-  cases k <;> simp [KeyTy.toResolvedTy, decodeAt.eq_def]
+  cases k <;> (rw [decodeAt.eq_def]; rfl)
 
 private theorem asKeyTy?_toResolvedTy {t : ResolvedTy} {k : KeyTy} (h : t.asKeyTy? = some k) :
     k.toResolvedTy = t := by
-  cases t <;> simp [ResolvedTy.asKeyTy?] at h <;> subst h <;> rfl
+  cases t <;> dsimp only [ResolvedTy.asKeyTy?] at h <;> cases h <;> rfl
 
 private theorem romUnion_decodeArms_iff {r : BareRom} {tid off cnt : Nat} {tag : UInt64}
     (hbd : off + 2 * cnt ≤ r.tags.size)
@@ -619,7 +900,7 @@ private theorem romUnion_decodeArms_iff {r : BareRom} {tid off cnt : Nat} {tag :
     intro k xs hk hx
     induction hdiff : cnt - k using Nat.strongRecOn generalizing k xs with
     | ind d ih =>
-      unfold collectUnionArms at hx
+      rw [collectUnionArms.eq_def] at hx
       by_cases hlt : k < cnt
       · have hidx : off + 2 * k + 1 < r.tags.size := by omega
         simp only [hlt, hidx, ↓reduceDIte] at hx
@@ -631,12 +912,12 @@ private theorem romUnion_decodeArms_iff {r : BareRom} {tid off cnt : Nat} {tag :
             cases ht2 : collectUnionArms r tid off cnt (k + 1) with
             | none => rw [ht1, ht2] at hx; cases hx
             | some rest =>
-              rw [ht1, ht2] at hx; simp only [Option.some.injEq] at hx; subst hx
+              rw [ht1, ht2] at hx; dsimp only at hx; simp only [Option.some.injEq] at hx; subst hx
               obtain ⟨ihHit, ihMiss⟩ :=
                 ih (cnt - (k + 1)) (by omega) (k + 1) rest (by omega) ht2 rfl
               constructor
               · intro idx armTid hkidx hidxlt h1 h2 htag harm
-                unfold decodeUnionArms
+                rw [decodeUnionArms.eq_def]
                 by_cases heq : idx = k
                 · subst heq
                   simp only [htag, beq_self_eq_true, ↓reduceIte]
@@ -649,13 +930,13 @@ private theorem romUnion_decodeArms_iff {r : BareRom} {tid off cnt : Nat} {tag :
                   simp only [beq_false_of_ne hneTag, Bool.false_eq_true, ↓reduceIte]
                   exact ihHit idx armTid (by omega) hidxlt h1 h2 htag harm
               · intro hnone
-                unfold decodeUnionArms
+                rw [decodeUnionArms.eq_def]
                 have hneTag := hnone k (Nat.le_refl _) hlt (by omega)
                 simp only [beq_false_of_ne hneTag, Bool.false_eq_true, ↓reduceIte]
                 exact ihMiss fun idx h1 h2 h3 => hnone idx (by omega) h2 h3
         · rw [dite_eq_right (fun h => absurd h hlt')] at hx; cases hx
       · simp only [hlt, ↓reduceDIte, Option.some.injEq] at hx; subst hx
-        exact ⟨fun _ _ _ _ _ _ _ _ => by omega, fun _ => by rw [decodeUnionArms]⟩
+        exact ⟨fun _ _ _ _ _ _ _ _ => by omega, fun _ => by rw [decodeUnionArms.eq_def]⟩
   obtain ⟨hHit, hMiss⟩ := hwalk 0 arms (Nat.zero_le _) hcoll
   constructor
   · intro armTid hsearch
@@ -721,14 +1002,17 @@ private theorem vmRunFuel_step_continue {r : BareRom} {wire : ByteArray}
   cases fs with
   | nil => exact absurd rfl hne
   | cons f rest =>
-    simp only [vmRunFuel, hstep]
+    dsimp only [vmRunFuel]
+    simp only [hstep]
     cases vmRunFuel r wire fuel pos' ks' fs' with
     | none => rfl | some p => cases tn? <;> rfl
 
 private theorem romNode_list_weight_lt (B : Nat) {r : BareRom} {tid elemTid cnt : Nat}
     (hdep : nodeDepth r tid = 1 + nodeDepth r elemTid) (hcnt : cnt ≤ B) :
     frameWeight B r (.list elemTid cnt) < depthWeight B (nodeDepth r tid) := by
-  simp only [frameWeight, hdep, Nat.add_comm 1, depthWeight]
+  dsimp only [frameWeight]
+  rw [hdep, Nat.add_comm 1]
+  dsimp only [depthWeight]
   have hmul : cnt * (depthWeight B (nodeDepth r elemTid) + 1) ≤
       B * (depthWeight B (nodeDepth r elemTid) + 1) := Nat.mul_le_mul_right _ hcnt
   have hdist : (B + 2) * (depthWeight B (nodeDepth r elemTid) + 1) =
@@ -741,8 +1025,8 @@ private theorem romNode_struct_weight_lt (B : Nat) {r : BareRom} {tid off cnt : 
     (hdep : 1 ≤ nodeDepth r tid) (hcnt : cnt ≤ B) :
     frameWeight B r (.struct_ tid off cnt) < depthWeight B (nodeDepth r tid) := by
   have hd : nodeDepth r tid = (nodeDepth r tid - 1) + 1 := by omega
-  simp only [frameWeight]
-  conv => rhs; rw [hd]; unfold depthWeight
+  dsimp only [frameWeight]
+  conv => rhs; rw [hd]; dsimp only [depthWeight]
   have hmul : cnt * (depthWeight B (nodeDepth r tid - 1) + 1) ≤
       B * (depthWeight B (nodeDepth r tid - 1) + 1) := Nat.mul_le_mul_right _ hcnt
   have hdist : (B + 2) * (depthWeight B (nodeDepth r tid - 1) + 1) =
@@ -755,8 +1039,8 @@ private theorem romNode_map_weight_lt (B : Nat) {r : BareRom} {tid off cnt kbase
     (hdep : 1 ≤ nodeDepth r tid) (hcnt : cnt ≤ B) :
     frameWeight B r (.map tid off cnt kbase) < depthWeight B (nodeDepth r tid) := by
   have hd : nodeDepth r tid = (nodeDepth r tid - 1) + 1 := by omega
-  simp only [frameWeight]
-  conv => rhs; rw [hd]; unfold depthWeight
+  dsimp only [frameWeight]
+  conv => rhs; rw [hd]; dsimp only [depthWeight]
   have hmul : cnt * (depthWeight B (nodeDepth r tid - 1) + 1) ≤
       B * (depthWeight B (nodeDepth r tid - 1) + 1) := Nat.mul_le_mul_right _ hcnt
   have hdist : (B + 2) * (depthWeight B (nodeDepth r tid - 1) + 1) =
@@ -792,13 +1076,14 @@ private theorem vmRunFuel_list_aux {r : BareRom} {wire : ByteArray} {elemTid : N
   induction cnt with
   | zero =>
     intro p f hple hf
-    have hf1 : 1 ≤ f := by simp [stackWeight, frameWeight] at hf; omega
+    have hf1 : 1 ≤ f := by dsimp only [stackWeight, frameWeight] at hf; omega
     obtain ⟨f1, rfl⟩ : ∃ f1, f = f1 + 1 := ⟨f - 1, by omega⟩
     have hstep : vmStep r wire p ks (.list elemTid 0 :: rest) = some (p, ks, rest, none) := rfl
-    have hdec0 : decodeListAt ety 0 wire p = some ([], p) := by rw [decodeListAt]; simp [hple]
+    have hdec0 : decodeListAt ety 0 wire p = some ([], p) := by
+      rw [decodeListAt.eq_def]; simp only [hple, ↓reduceIte]
     rw [hdec0]
-    refine ⟨[], Nat.le_refl _, hple, by simp [encodeTapeNodes], f1, by omega,
-      by simp [stackWeight, frameWeight] at hf; omega, ?_⟩
+    refine ⟨[], Nat.le_refl _, hple, encodeTapeNodes_nil_extract wire p, f1, by omega,
+      by dsimp only [stackWeight, frameWeight] at hf; omega, ?_⟩
     rw [vmRunFuel_step_continue (List.cons_ne_nil _ _) hstep]
     cases vmRunFuel r wire f1 p ks rest <;> rfl
   | succ k ihk =>
@@ -806,27 +1091,27 @@ private theorem vmRunFuel_list_aux {r : BareRom} {wire : ByteArray} {elemTid : N
     have hswNext : stackWeight (wire.size + r.fields.size + 2) r
         (.val elemTid :: .list elemTid k :: rest) + 1 =
         stackWeight (wire.size + r.fields.size + 2) r (.list elemTid (k + 1) :: rest) := by
-      simp only [stackWeight, frameWeight, Nat.add_mul, Nat.one_mul]; omega
+      dsimp only [stackWeight, frameWeight]; rw [Nat.add_mul, Nat.one_mul]; omega
     have hf1 : 1 ≤ f := by omega
     obtain ⟨f1, rfl⟩ : ∃ f1, f = f1 + 1 := ⟨f - 1, by omega⟩
     have hstep : vmStep r wire p ks (.list elemTid (k + 1) :: rest) =
         some (p, ks, .val elemTid :: .list elemTid k :: rest, none) := rfl
     have hhead := hElem p hple (.list elemTid k :: rest) f1 (by omega)
-    rw [decodeListAt]
+    rw [decodeListAt.eq_def]
     cases hd1 : decodeAt ety wire p with
     | none =>
-      rw [hd1] at hhead; simp only
+      rw [hd1] at hhead; dsimp only at hhead ⊢
       rw [vmRunFuel_step_continue (List.cons_ne_nil _ _) hstep, hhead]
     | some p1 =>
-      rcases p1 with ⟨x, mid⟩; rw [hd1] at hhead; simp only
+      rcases p1 with ⟨x, mid⟩; rw [hd1] at hhead; dsimp only at hhead ⊢
       obtain ⟨em1, hle1, hmidLe, henc1, f2, hf2le, hf2sw, hrun1⟩ := hhead
       have htail := ihk mid f2 hmidLe hf2sw
       cases hd2 : decodeListAt ety k wire mid with
       | none =>
-        rw [hd2] at htail; simp only
+        rw [hd2] at htail; dsimp only at htail ⊢
         rw [vmRunFuel_step_continue (List.cons_ne_nil _ _) hstep, hrun1, htail]; rfl
       | some p2 =>
-        rcases p2 with ⟨xs, ep⟩; rw [hd2] at htail; simp only
+        rcases p2 with ⟨xs, ep⟩; rw [hd2] at htail; dsimp only at htail ⊢
         obtain ⟨em2, hle2, hepLe, henc2, f3, hf3le, hf3sw, hrun2⟩ := htail
         refine ⟨em1 ++ em2, by omega, hepLe, ?_, f3, by omega, hf3sw, ?_⟩
         · rw [encodeTapeNodes_append, henc1, henc2,
@@ -884,11 +1169,12 @@ private theorem vmRunFuel_map_aux {r : BareRom} (hwf : r.Wf) {wire : ByteArray}
   induction cnt with
   | zero =>
     intro p acc f hple hf
-    have hf1 : 1 ≤ f := by simp [stackWeight, frameWeight] at hf; omega
+    have hf1 : 1 ≤ f := by dsimp only [stackWeight, frameWeight] at hf; omega
     obtain ⟨f1, rfl⟩ : ∃ f1, f = f1 + 1 := ⟨f - 1, by omega⟩
-    have hdec0 : decodeMapAt k vty 0 wire p = some ([], p) := by rw [decodeMapAt]; simp [hple]
+    have hdec0 : decodeMapAt k vty 0 wire p = some ([], p) := by
+      rw [decodeMapAt.eq_def]; simp only [hple, ↓reduceIte]
     rw [hdec0]
-    refine ⟨[], [], Nat.le_refl _, hple, by simp [encodeTapeNodes], rfl,
+    refine ⟨[], [], Nat.le_refl _, hple, encodeTapeNodes_nil_extract wire p, rfl,
       fun _ hi _ => by simp at hi, ?_⟩
     have hdrop : (ks ++ acc).drop ks.length = acc := List.drop_left
     have htake : (ks ++ acc).take ks.length = ks := List.take_left
@@ -896,15 +1182,16 @@ private theorem vmRunFuel_map_aux {r : BareRom} (hwf : r.Wf) {wire : ByteArray}
     by_cases hnd : hasNoDupsB (acc.map (wireSlice wire)) = true
     · simp only [hnd, ↓reduceIte]
       have hstep : vmStep r wire p (ks ++ acc) (.map tid foff 0 ks.length :: rest) =
-          some (p, ks, rest, none) := by unfold vmStep; simp [hdrop, htake, hnd]
-      refine ⟨f1, by omega, by simp [stackWeight, frameWeight] at hf; omega, ?_⟩
+          some (p, ks, rest, none) := by
+        dsimp only [vmStep]; simp only [hdrop, htake, hnd, ↓reduceIte]
+      refine ⟨f1, by omega, by dsimp only [stackWeight, frameWeight] at hf; omega, ?_⟩
       rw [vmRunFuel_step_continue (List.cons_ne_nil _ _) hstep]
       cases vmRunFuel r wire f1 p ks rest <;> rfl
     · have hndf := Bool.eq_false_iff.mpr hnd
       simp only [hndf, Bool.false_eq_true, ↓reduceIte]
       have hstep : vmStep r wire p (ks ++ acc) (.map tid foff 0 ks.length :: rest) = none := by
-        unfold vmStep; simp [hdrop, hndf]
-      unfold vmRunFuel; rw [hstep]
+        dsimp only [vmStep]; simp only [hdrop, hndf, Bool.false_eq_true, ↓reduceIte]
+      exact vmRunFuel_step_none hstep
   | succ m ihm =>
     intro p acc f hple hf
     have hWle := depthWeight_mono (wire.size + r.fields.size + 2) hvdep
@@ -912,50 +1199,54 @@ private theorem vmRunFuel_map_aux {r : BareRom} (hwf : r.Wf) {wire : ByteArray}
         (.val vtid :: .map tid foff m ks.length :: rest) + 1 ≤
         stackWeight (wire.size + r.fields.size + 2) r
           (.map tid foff (m + 1) ks.length :: rest) := by
-      simp only [stackWeight, frameWeight, Nat.add_mul, Nat.one_mul]; omega
+      dsimp only [stackWeight, frameWeight]; rw [Nat.add_mul, Nat.one_mul]; omega
     have hf1 : 1 ≤ f := by omega
     obtain ⟨f1, rfl⟩ : ∃ f1, f = f1 + 1 := ⟨f - 1, by omega⟩
     obtain ⟨hlSome, hlNone⟩ := vmEvalLeaf_refines_decodeAt hwf hkbd hkty hkLeaf wire hw64 p
-    rw [decodeMapAt]
+    rw [decodeMapAt.eq_def]
     cases hkl : vmEvalLeaf r r.nodes[ktid] wire p with
     | none =>
       have hkd : decodeKeyAt k wire p = none := by rw [← hkRes p]; exact hlNone hkl
-      rw [hkd]; simp only
+      rw [hkd]; dsimp only
       have hstep : vmStep r wire p (ks ++ acc)
           (.map tid foff (m + 1) ks.length :: rest) = none := by
-        unfold vmStep; simp [hbd1, hktid, hkbd, hkl]
-      unfold vmRunFuel; rw [hstep]
+        dsimp only [vmStep]; simp only [hbd1, hktid, hkbd, hkl, ↓reduceDIte]
+      exact vmRunFuel_step_none hstep
     | some pk =>
       rcases pk with ⟨kend, ktn⟩
       obtain ⟨hpke, hkeLe, hencK, kv, hkd0⟩ := hlSome kend ktn hkl
       have hkd : decodeKeyAt k wire p = some (kv, kend) := by rw [← hkRes p]; exact hkd0
-      rw [hkd]; simp only
+      rw [hkd]; dsimp only
       have hstep : vmStep r wire p (ks ++ acc) (.map tid foff (m + 1) ks.length :: rest) =
           some (kend, ks ++ (acc ++ [(p, kend - p)]),
             .val vtid :: .map tid foff m ks.length :: rest, some ktn) := by
-        unfold vmStep; simp [hbd1, hktid, hvtid, hkbd, hkl, List.append_assoc]
+        dsimp only [vmStep]
+        simp only [hbd1, hktid, hvtid, hkbd, hkl, ↓reduceDIte, List.append_assoc]
       have hval := hVal kend hkeLe (ks ++ (acc ++ [(p, kend - p)]))
         (.map tid foff m ks.length :: rest) f1 (by omega)
       cases hdv : decodeAt vty wire kend with
       | none =>
-        rw [hdv] at hval; simp only
+        rw [hdv] at hval; dsimp only at hval ⊢
         rw [vmRunFuel_step_continue (List.cons_ne_nil _ _) hstep, hval]
       | some pv =>
-        rcases pv with ⟨vv, mid2⟩; rw [hdv] at hval; simp only
+        rcases pv with ⟨vv, mid2⟩; rw [hdv] at hval; dsimp only at hval ⊢
         obtain ⟨emV, hleV, hmid2Le, hencV, f2, hf2le, hf2sw, hrunV⟩ := hval
         have htail := ihm mid2 (acc ++ [(p, kend - p)]) f2 hmid2Le hf2sw
         cases hdm : decodeMapAt k vty m wire mid2 with
         | none =>
-          rw [hdm] at htail; simp only
+          rw [hdm] at htail; dsimp only at htail ⊢
           rw [vmRunFuel_step_continue (List.cons_ne_nil _ _) hstep, hrunV, htail]; rfl
         | some pm =>
-          rcases pm with ⟨restKvs, ep⟩; rw [hdm] at htail; simp only
+          rcases pm with ⟨restKvs, ep⟩; rw [hdm] at htail; dsimp only at htail ⊢
           obtain ⟨emR, newKsR, hleR, hepLe, hencR, hlenR, hdecR, htailRun⟩ := htail
           refine ⟨ktn :: (emV ++ emR), (p, kend - p) :: newKsR, by omega, hepLe, ?_,
             by simp [hlenR], ?_, ?_⟩
           · rw [ByteArray.extract_eq_extract_append_extract kend hpke (by omega),
               ByteArray.extract_eq_extract_append_extract mid2 hleV hleR]
-            simp [encodeTapeNodes, encodeTapeNodes_append, hencK, hencV, hencR]
+            have hvr : encodeTapeNodes wire (emV ++ emR) =
+                some (wire.extract kend mid2 ++ wire.extract mid2 ep) := by
+              rw [encodeTapeNodes_append, hencV, hencR]
+            exact encodeTapeNodes_cons hencK hvr
           · intro i hi hnk
             cases i with
             | zero => simp only [List.getElem_cons_zero]; exact ⟨kend, hkd, by omega⟩
@@ -1015,17 +1306,17 @@ private theorem vmRunFuel_struct_aux {r : BareRom} {wire : ByteArray} {tid : Nat
   | zero =>
     intro k fs' p f hkr hple hcf hf
     have hnk : ¬ (k < r.nodes[tid].b.toNat) := by omega
-    unfold collectStructFields at hcf; simp only [hnk, ↓reduceDIte, Option.some.injEq] at hcf
+    rw [collectStructFields.eq_def] at hcf; simp only [hnk, ↓reduceDIte, Option.some.injEq] at hcf
     subst hcf
-    have hf1 : 1 ≤ f := by simp [stackWeight, frameWeight] at hf; omega
+    have hf1 : 1 ≤ f := by dsimp only [stackWeight, frameWeight] at hf; omega
     obtain ⟨f1, rfl⟩ : ∃ f1, f = f1 + 1 := ⟨f - 1, by omega⟩
     have hstep : vmStep r wire p ks (.struct_ tid (r.nodes[tid].a.toNat + k) 0 :: rest) =
         some (p, ks, rest, none) := rfl
     have hdec0 : decodeStructFields [] wire p = some ([], p) := by
-      rw [decodeStructFields]; simp [hple]
+      rw [decodeStructFields.eq_def]; simp only [hple, ↓reduceIte]
     rw [hdec0]
-    refine ⟨[], Nat.le_refl _, hple, by simp [encodeTapeNodes], f1, by omega,
-      by simp [stackWeight, frameWeight] at hf; omega, ?_⟩
+    refine ⟨[], Nat.le_refl _, hple, encodeTapeNodes_nil_extract wire p, f1, by omega,
+      by dsimp only [stackWeight, frameWeight] at hf; omega, ?_⟩
     rw [vmRunFuel_step_continue (List.cons_ne_nil _ _) hstep]
     cases vmRunFuel r wire f1 p ks rest <;> rfl
   | succ m ihm =>
@@ -1038,17 +1329,17 @@ private theorem vmRunFuel_struct_aux {r : BareRom} {wire : ByteArray} {tid : Nat
       rw [hdep]
       have hge := maxStructDepth_ge (nodes := r.nodes) (tags := r.tags) (fields := r.fields)
         (tid := tid) (off := r.nodes[tid].a.toNat) r.nodes[tid].b.toNat k hklt hfidx flt
-      simp only [nodeDepth] at hge ⊢; omega
+      dsimp only [nodeDepth] at hge ⊢; omega
     have hWle := depthWeight_mono (wire.size + r.fields.size + 2) hfdep
     have hswNext : stackWeight (wire.size + r.fields.size + 2) r
         (.val (r.fields[r.nodes[tid].a.toNat + k]'hfidx).toNat ::
           .struct_ tid (r.nodes[tid].a.toNat + k + 1) m :: rest) + 1 ≤
         stackWeight (wire.size + r.fields.size + 2) r
           (.struct_ tid (r.nodes[tid].a.toNat + k) (m + 1) :: rest) := by
-      simp only [stackWeight, frameWeight, Nat.add_mul, Nat.one_mul]; omega
+      dsimp only [stackWeight, frameWeight]; rw [Nat.add_mul, Nat.one_mul]; omega
     have hf1 : 1 ≤ f := by omega
     obtain ⟨f1, rfl⟩ : ∃ f1, f = f1 + 1 := ⟨f - 1, by omega⟩
-    unfold collectStructFields at hcf
+    rw [collectStructFields.eq_def] at hcf
     simp only [hklt, hfidx, flt, ↓reduceDIte] at hcf
     cases hft : romToResolvedTy? r (r.fields[r.nodes[tid].a.toNat + k]'hfidx).toNat with
     | none => rw [hft] at hcf; cases hcf
@@ -1056,20 +1347,20 @@ private theorem vmRunFuel_struct_aux {r : BareRom} {wire : ByteArray} {tid : Nat
       cases hfr : collectStructFields r tid r.nodes[tid].a.toNat r.nodes[tid].b.toNat (k + 1) with
       | none => rw [hft, hfr] at hcf; cases hcf
       | some restFs =>
-        rw [hft, hfr] at hcf; simp only [Option.some.injEq] at hcf; subst hcf
+        rw [hft, hfr] at hcf; dsimp only at hcf; simp only [Option.some.injEq] at hcf; subst hcf
         have hstep : vmStep r wire p ks (.struct_ tid (r.nodes[tid].a.toNat + k) (m + 1) :: rest) =
             some (p, ks, .val (r.fields[r.nodes[tid].a.toNat + k]'hfidx).toNat ::
               .struct_ tid (r.nodes[tid].a.toNat + k + 1) m :: rest, none) := by
-          unfold vmStep; simp [hfidx]
+          dsimp only [vmStep]; simp only [hfidx, ↓reduceDIte]
         have hhead := ih _ flt fbd hft p hple
           (.struct_ tid (r.nodes[tid].a.toNat + k + 1) m :: rest) f1 (by omega)
-        rw [decodeStructFields]
+        rw [decodeStructFields.eq_def]; dsimp only
         cases hd1 : decodeAt fty wire p with
         | none =>
-          rw [hd1] at hhead; simp only
+          rw [hd1] at hhead; dsimp only at hhead ⊢
           rw [vmRunFuel_step_continue (List.cons_ne_nil _ _) hstep, hhead]
         | some p1 =>
-          rcases p1 with ⟨fv, mid⟩; rw [hd1] at hhead; simp only
+          rcases p1 with ⟨fv, mid⟩; rw [hd1] at hhead; dsimp only at hhead ⊢
           obtain ⟨em1, hle1, hmidLe, henc1, f2, hf2le, hf2sw, hrun1⟩ := hhead
           have hadd : r.nodes[tid].a.toNat + (k + 1) = r.nodes[tid].a.toNat + k + 1 := by omega
           have htail := ihm (k + 1) restFs mid f2 (by omega) hmidLe hfr
@@ -1077,10 +1368,10 @@ private theorem vmRunFuel_struct_aux {r : BareRom} {wire : ByteArray} {tid : Nat
           rw [hadd] at htail
           cases hd2 : decodeStructFields restFs wire mid with
           | none =>
-            rw [hd2] at htail; simp only
+            rw [hd2] at htail; dsimp only at htail ⊢
             rw [vmRunFuel_step_continue (List.cons_ne_nil _ _) hstep, hrun1, htail]; rfl
           | some p2 =>
-            rcases p2 with ⟨vs, ep⟩; rw [hd2] at htail; simp only
+            rcases p2 with ⟨vs, ep⟩; rw [hd2] at htail; dsimp only at htail ⊢
             obtain ⟨em2, hle2, hepLe, henc2, f3, hf3le, hf3sw, hrun2⟩ := htail
             refine ⟨em1 ++ em2, by omega, hepLe, ?_, f3, by omega, hf3sw, ?_⟩
             · rw [encodeTapeNodes_append, henc1, henc2,
@@ -1121,32 +1412,27 @@ private theorem vmRunFuel_val_map_case {r : BareRom} (hwf : r.Wf) {wire : ByteAr
     | none => vmRunFuel r wire (fuel' + 1) pos ks (.val tid :: rest) = none := by
   let B := wire.size + r.fields.size + 2
   have hnode := romWf_node hwf htid
-  unfold romNodeWfB at hnode
-  simp [hMap, opMap, opUint, opInt, opBool, opStr, opDataVar, opVoid, opFixed, opEnum,
-    opOpt, opListVar, opListFixed] at hnode
-  obtain ⟨hfbd, hklt, hvlt, ⟨hkbd, hkIs⟩, ⟨hvbd, _⟩⟩ := hnode.2
+  obtain ⟨hfbd, hklt, hvlt, hkbd, hkIs, hvbd, _⟩ := romNodeWfB_map_props htid hnode hMap
   have hbd1 : r.nodes[tid].a.toNat + 1 < r.fields.size := by omega
-  have hdep : nodeDepth r tid =
-      1 + max (nodeDepth r (r.fields[r.nodes[tid].a.toNat]'(by omega)).toNat)
-              (nodeDepth r (r.fields[r.nodes[tid].a.toNat + 1]'hbd1).toNat) := by
-    unfold nodeDepth; rw [romNodeDepth]
-    simp [htid, hMap, hbd1, hklt, hvlt, opMap, opOpt, opListVar, opListFixed]
+  have hdep := nodeDepth_map htid hMap hbd1 hklt hvlt
   have htyUnfold : ∃ k kty vty,
       romToResolvedTy? r (r.fields[r.nodes[tid].a.toNat]'(by omega)).toNat = some kty ∧
       romToResolvedTy? r (r.fields[r.nodes[tid].a.toNat + 1]'hbd1).toNat = some vty ∧
       kty.asKeyTy? = some k ∧ ty = .map k vty := by
-    unfold romToResolvedTy? at hty
-    simp [htid, hMap, hbd1, hklt, hvlt, opMap, opUint, opInt, opBool, opVoid, opStr,
-      opDataVar, opFixed, opEnum, opOpt, opListVar, opListFixed] at hty
+    rw [romToResolvedTy?.eq_def] at hty; simp only [htid, ↓reduceDIte] at hty
+    rw [hMap] at hty; (repeat rw [ite_eq_right (by decide)] at hty)
+    rw [ite_eq_left (by decide)] at hty
+    simp only [hbd1, hklt, hvlt, ↓reduceDIte] at hty
     cases hkr : romToResolvedTy? r (r.fields[r.nodes[tid].a.toNat]'(by omega)).toNat with
-    | none => simp [hkr] at hty
+    | none => rw [hkr] at hty; cases hty
     | some kty =>
       cases hvr : romToResolvedTy? r (r.fields[r.nodes[tid].a.toNat + 1]'hbd1).toNat with
-      | none => simp [hkr, hvr] at hty
+      | none => rw [hkr, hvr] at hty; cases hty
       | some vty =>
-        simp [hkr, hvr] at hty
-        rcases hty with ⟨k, hka, rfl⟩
-        exact ⟨k, kty, vty, rfl, rfl, hka, rfl⟩
+        rw [hkr, hvr] at hty; dsimp only at hty
+        cases hka : kty.asKeyTy? with
+        | none => rw [hka] at hty; cases hty
+        | some k => rw [hka] at hty; cases hty; exact ⟨k, kty, vty, rfl, rfl, hka, rfl⟩
   obtain ⟨k, kty, vty, hkty, hvty, hkas, rfl⟩ := htyUnfold
   have hkLeaf : r.nodes[(r.fields[r.nodes[tid].a.toNat]'(by omega)).toNat].opc ≠ opOpt ∧
       r.nodes[(r.fields[r.nodes[tid].a.toNat]'(by omega)).toNat].opc ≠ opListVar ∧
@@ -1154,25 +1440,29 @@ private theorem vmRunFuel_val_map_case {r : BareRom} (hwf : r.Wf) {wire : ByteAr
       r.nodes[(r.fields[r.nodes[tid].a.toNat]'(by omega)).toNat].opc ≠ opMap ∧
       r.nodes[(r.fields[r.nodes[tid].a.toNat]'(by omega)).toNat].opc ≠ opUnion ∧
       r.nodes[(r.fields[r.nodes[tid].a.toNat]'(by omega)).toNat].opc ≠ opStruct := by
-    unfold nodeIsKeyB at hkIs
+    dsimp only [nodeIsKeyB] at hkIs
     simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hkIs
     rcases hkIs with (((((he | he) | he) | he) | he) | ⟨⟨he, _⟩, _⟩) <;> rw [he] <;> decide
-  rw [decodeAt]
+  rw [decodeAt.eq_def]; dsimp only
   cases hd : decodeUintAt wire pos with
   | none =>
-    simp only
+    dsimp only
     have hstep : vmStep r wire pos ks (.val tid :: rest) = none := by
-      unfold vmStep; simp [htid, hMap, opMap, opOpt, opListVar, opListFixed, hd]
-    unfold vmRunFuel; rw [hstep]
+      dsimp only [vmStep]; simp only [htid, ↓reduceDIte]
+      rw [hMap]; (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
+      rw [hd]
+    exact vmRunFuel_step_none hstep
   | some p =>
-    rcases p with ⟨cnt, ip⟩; simp only
+    rcases p with ⟨cnt, ip⟩; dsimp only
     obtain ⟨hlt, hipLe, hexCnt⟩ := encodeUint_of_decodeUintAt hd
     by_cases hbd : cnt.toNat ≤ wire.size - ip
     · simp only [hbd, ↓reduceIte]
       have hstep : vmStep r wire pos ks (.val tid :: rest) =
           some (ip, ks, .map tid r.nodes[tid].a.toNat cnt.toNat ks.length :: rest,
             some ⟨tapeKindMap, 0, cnt⟩) := by
-        unfold vmStep; simp [htid, hMap, opMap, opOpt, opListVar, opListFixed, hd, hbd]
+        dsimp only [vmStep]; simp only [htid, ↓reduceDIte]
+        rw [hMap]; (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
+        rw [hd]; simp only [hbd, ↓reduceIte]
       have hWlt := romNode_map_weight_lt B (tid := tid) (off := r.nodes[tid].a.toNat)
         (cnt := cnt.toNat) (kbase := ks.length) (by rw [hdep]; omega) (by dsimp [B]; omega)
       have hM := vmRunFuel_map_aux hwf hw64 hbd1 rfl rfl hkbd hkty hkas hkLeaf
@@ -1181,14 +1471,14 @@ private theorem vmRunFuel_val_map_case {r : BareRom} (hwf : r.Wf) {wire : ByteAr
         (by change stackWeight B r (.val tid :: rest) ≤ _ at hfuel
             change stackWeight B r
               (.map tid r.nodes[tid].a.toNat cnt.toNat ks.length :: rest) ≤ fuel'
-            simp only [stackWeight] at hfuel ⊢; rw [frameWeight] at hfuel; omega)
+            dsimp only [stackWeight] at hfuel ⊢; dsimp only [frameWeight] at hfuel; omega)
       simp only [List.append_nil, List.nil_append] at hM
       cases hdm : decodeMapAt k vty cnt.toNat wire ip with
       | none =>
-        rw [hdm] at hM; simp only
+        rw [hdm] at hM; dsimp only at hM ⊢
         rw [vmRunFuel_step_continue (List.cons_ne_nil _ _) hstep, hM]
       | some q =>
-        rcases q with ⟨kvs, ep⟩; rw [hdm] at hM; simp only
+        rcases q with ⟨kvs, ep⟩; rw [hdm] at hM; dsimp only at hM ⊢
         obtain ⟨em, newKs, hle1, hepLe, henc, hlen, hdecKs, hMrun⟩ := hM
         rw [hasNoDupsB_keys_iff_slices kvs newKs hlen hdecKs] at hMrun
         by_cases hnd : hasNoDupsB (kvs.map Prod.fst) = true
@@ -1196,18 +1486,20 @@ private theorem vmRunFuel_val_map_case {r : BareRom} (hwf : r.Wf) {wire : ByteAr
           obtain ⟨f2, hf2le, hf2sw, hrun⟩ := hMrun
           refine ⟨⟨tapeKindMap, 0, cnt⟩ :: em, by omega, hepLe, ?_, f2, by omega, hf2sw, ?_⟩
           · rw [ByteArray.extract_eq_extract_append_extract ip (by omega) hle1, hexCnt]
-            simp [encodeTapeNodes, encodeTapeNode, henc, tapeKindMap, tapeKindUint,
-              tapeKindInt, tapeKindFixedScalar, tapeKindBool, tapeKindVoid, tapeKindStr,
-              tapeKindDataVar, tapeKindDataFixed, tapeKindEnum, tapeKindOpt,
-              tapeKindListVar, tapeKindListFixed]
+            have htn : encodeTapeNode wire ⟨tapeKindMap, 0, cnt⟩ = some (encodeUint cnt) := by
+              dsimp only [encodeTapeNode]
+              (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
+            exact encodeTapeNodes_cons htn henc
           · rw [vmRunFuel_step_continue (List.cons_ne_nil _ _) hstep, hrun]
             cases vmRunFuel r wire f2 ep ks rest <;> rfl
         · simp only [Bool.eq_false_iff.mpr hnd, Bool.false_eq_true, ↓reduceIte] at hMrun ⊢
           rw [vmRunFuel_step_continue (List.cons_ne_nil _ _) hstep, hMrun]
     · simp only [hbd, ↓reduceIte]
       have hstep : vmStep r wire pos ks (.val tid :: rest) = none := by
-        unfold vmStep; simp [htid, hMap, opMap, opOpt, opListVar, opListFixed, hd, hbd]
-      unfold vmRunFuel; rw [hstep]
+        dsimp only [vmStep]; simp only [htid, ↓reduceDIte]
+        rw [hMap]; (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
+        rw [hd]; simp only [hbd, ↓reduceIte]
+      exact vmRunFuel_step_none hstep
 
 /-- Core compositional refinement of `vmRunFuel` against `Bare.Denote.decodeAt` (`<= std3`). -/
 theorem vmRunFuel_val_refines {r : BareRom} (hwf : r.Wf) (wire : ByteArray)
@@ -1240,19 +1532,9 @@ theorem vmRunFuel_val_refines {r : BareRom} (hwf : r.Wf) (wire : ByteArray)
     have hfuel1 : 1 ≤ fuel := by change stackWeight B r (.val tid :: rest) ≤ fuel at hfuel; omega
     obtain ⟨fuel', rfl⟩ : ∃ f', fuel = f' + 1 := ⟨fuel - 1, by omega⟩
     by_cases hOpt : r.nodes[tid].opc = opOpt
-    · unfold romNodeWfB at hnode
-      simp [hOpt, opOpt, opUint, opInt, opBool, opStr, opDataVar, opVoid, opFixed, opEnum] at hnode
-      obtain ⟨halt, habd, _⟩ := hnode.2
-      have hdep : nodeDepth r tid = 1 + nodeDepth r r.nodes[tid].a.toNat := by
-        unfold nodeDepth; rw [romNodeDepth]; simp [htid, hOpt, halt, opOpt]
-      have htyUnfold : ∃ ity, romToResolvedTy? r r.nodes[tid].a.toNat = some ity ∧
-          ty = .optional ity := by
-        unfold romToResolvedTy? at hty
-        simp [htid, hOpt, halt, opOpt, opUint, opInt, opBool, opVoid, opStr, opDataVar,
-          opFixed, opEnum] at hty
-        rcases hty with ⟨ity, hity, rfl⟩
-        exact ⟨ity, hity, rfl⟩
-      obtain ⟨ity, hity, rfl⟩ := htyUnfold
+    · obtain ⟨halt, habd, _⟩ := romNodeWfB_optOrList htid hnode (Or.inl hOpt)
+      have hdep := nodeDepth_optOrList htid (Or.inl hOpt) halt
+      obtain ⟨ity, hity, rfl⟩ := romToResolvedTy?_opt_inv htid hOpt halt hty
       have hWlt : depthWeight B (nodeDepth r r.nodes[tid].a.toNat) + 1 ≤
           depthWeight B (nodeDepth r tid) := by
         rw [hdep]
@@ -1263,86 +1545,94 @@ theorem vmRunFuel_val_refines {r : BareRom} (hwf : r.Wf) (wire : ByteArray)
       · by_cases hb0 : wire[pos] = 0
         · have hstep : vmStep r wire pos ks (.val tid :: rest) =
               some (pos + 1, ks, rest, some ⟨tapeKindOpt, 0, 0⟩) := by
-            unfold vmStep; simp [htid, hOpt, hpos, hb0]
+            dsimp only [vmStep]; simp only [htid, ↓reduceDIte]
+            rw [hOpt, ite_eq_left (by decide)]
+            simp only [hpos, ↓reduceDIte, hb0, beq_self_eq_true, ↓reduceIte]
           have hdec : decodeAt (.optional ity) wire pos = some (.optional none, pos + 1) := by
-            rw [decodeAt]; simp [hpos, hb0]
+            rw [decodeAt.eq_def]; dsimp only
+            simp only [hpos, ↓reduceDIte, hb0, beq_self_eq_true, ↓reduceIte]
           rw [hdec]
           refine ⟨[⟨tapeKindOpt, 0, 0⟩], by omega, hpos, ?_, fuel', by omega,
             by change stackWeight B r (.val tid :: rest) ≤ _ at hfuel
                change stackWeight B r rest ≤ fuel'
                rw [hSW] at hfuel; omega, ?_⟩
           · rw [ByteArray.extract_add_one hpos, hb0]
-            simp [encodeTapeNodes, encodeTapeNode, tapeKindOpt, tapeKindUint, tapeKindInt,
-              tapeKindFixedScalar, tapeKindBool, tapeKindVoid, tapeKindStr, tapeKindDataVar,
-              tapeKindDataFixed, tapeKindEnum]
+            have htn : encodeTapeNode wire ⟨tapeKindOpt, 0, 0⟩ = some [0].toByteArray := by
+              dsimp only [encodeTapeNode]
+              (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]; rfl
+            exact encodeTapeNodes_singleton htn
           · rw [vmRunFuel_step_continue (List.cons_ne_nil _ _) hstep]
             cases vmRunFuel r wire fuel' (pos + 1) ks rest <;> rfl
         · by_cases hb1 : wire[pos] = 1
           · have hstep : vmStep r wire pos ks (.val tid :: rest) =
                 some (pos + 1, ks, .val r.nodes[tid].a.toNat :: rest,
                   some ⟨tapeKindOpt, 1, 0⟩) := by
-              unfold vmStep; simp [htid, hOpt, hpos, hb1]
+              dsimp only [vmStep]; simp only [htid, ↓reduceDIte]
+              rw [hOpt, ite_eq_left (by decide)]
+              simp only [hpos, ↓reduceDIte, hb1]
+              rw [ite_eq_right (by decide), ite_eq_left (by decide)]
             have hinner := ih r.nodes[tid].a.toNat halt habd hity (pos + 1) hpos ks rest fuel'
               (by change stackWeight B r (.val tid :: rest) ≤ _ at hfuel
                   change stackWeight B r (.val r.nodes[tid].a.toNat :: rest) ≤ fuel'
-                  rw [hSW] at hfuel; simp only [stackWeight, frameWeight]; omega)
-            rw [decodeAt]; simp only [hpos, ↓reduceDIte, beq_false_of_ne hb0, Bool.false_eq_true,
+                  rw [hSW] at hfuel; dsimp only [stackWeight, frameWeight]; omega)
+            rw [decodeAt.eq_def]; dsimp only
+            simp only [hpos, ↓reduceDIte, beq_false_of_ne hb0, Bool.false_eq_true,
               ↓reduceIte, beq_iff_eq.mpr hb1]
             cases hd : decodeAt ity wire (pos + 1) with
             | none =>
-              rw [hd] at hinner; simp only
+              rw [hd] at hinner; dsimp only at hinner ⊢
               rw [vmRunFuel_step_continue (List.cons_ne_nil _ _) hstep, hinner]
             | some p =>
-              rcases p with ⟨v, midPos⟩; rw [hd] at hinner; simp only
+              rcases p with ⟨v, midPos⟩; rw [hd] at hinner; dsimp only at hinner ⊢
               obtain ⟨em, hle1, hle2, henc, f2, hf2le, hf2sw, hrun⟩ := hinner
               refine ⟨⟨tapeKindOpt, 1, 0⟩ :: em, by omega, hle2, ?_, f2, by omega, hf2sw, ?_⟩
               · rw [ByteArray.extract_eq_extract_append_extract (pos + 1) (by omega) hle1,
                   ByteArray.extract_add_one hpos, hb1]
-                simp [encodeTapeNodes, encodeTapeNode, henc, tapeKindOpt, tapeKindUint,
-                  tapeKindInt, tapeKindFixedScalar, tapeKindBool, tapeKindVoid, tapeKindStr,
-                  tapeKindDataVar, tapeKindDataFixed, tapeKindEnum]
+                have htn : encodeTapeNode wire ⟨tapeKindOpt, 1, 0⟩ = some [1].toByteArray := by
+                  dsimp only [encodeTapeNode]
+                  (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]; rfl
+                exact encodeTapeNodes_cons htn henc
               · rw [vmRunFuel_step_continue (List.cons_ne_nil _ _) hstep, hrun]
                 cases vmRunFuel r wire f2 midPos ks rest <;> rfl
           · have hstep : vmStep r wire pos ks (.val tid :: rest) = none := by
-              unfold vmStep; simp [htid, hOpt, hpos, beq_false_of_ne hb0, beq_false_of_ne hb1]
+              dsimp only [vmStep]; simp only [htid, ↓reduceDIte]
+              rw [hOpt, ite_eq_left (by decide)]
+              simp only [hpos, ↓reduceDIte, beq_false_of_ne hb0, beq_false_of_ne hb1,
+                Bool.false_eq_true, ↓reduceIte]
             rw [show decodeAt (.optional ity) wire pos = none by
-              rw [decodeAt]; simp [hpos, beq_false_of_ne hb0, beq_false_of_ne hb1]]
-            unfold vmRunFuel; rw [hstep]
+              rw [decodeAt.eq_def]; dsimp only
+              simp only [hpos, ↓reduceDIte, beq_false_of_ne hb0, beq_false_of_ne hb1,
+                Bool.false_eq_true, ↓reduceIte]]
+            exact vmRunFuel_step_none hstep
       · have hstep : vmStep r wire pos ks (.val tid :: rest) = none := by
-          unfold vmStep; simp [htid, hOpt, hpos]
-        rw [show decodeAt (.optional ity) wire pos = none by rw [decodeAt]; simp [hpos]]
-        unfold vmRunFuel; rw [hstep]
+          dsimp only [vmStep]; simp only [htid, ↓reduceDIte]
+          rw [hOpt, ite_eq_left (by decide)]; simp only [hpos, ↓reduceDIte]
+        rw [show decodeAt (.optional ity) wire pos = none by
+          rw [decodeAt.eq_def]; dsimp only; simp only [hpos, ↓reduceDIte]]
+        exact vmRunFuel_step_none hstep
     · by_cases hLV : r.nodes[tid].opc = opListVar
-      · unfold romNodeWfB at hnode
-        simp [hLV, opListVar, opUint, opInt, opBool, opStr, opDataVar, opVoid, opFixed, opEnum,
-          opOpt] at hnode
-        obtain ⟨halt, habd, _⟩ := hnode.2
-        have hdep : nodeDepth r tid = 1 + nodeDepth r r.nodes[tid].a.toNat := by
-          unfold nodeDepth; rw [romNodeDepth]; simp [htid, hLV, halt, opListVar, opOpt]
-        have htyUnfold : ∃ ety, romToResolvedTy? r r.nodes[tid].a.toNat = some ety ∧
-            ty = .list ety none := by
-          unfold romToResolvedTy? at hty
-          simp [htid, hLV, halt, opListVar, opUint, opInt, opBool, opVoid, opStr, opDataVar,
-            opFixed, opEnum, opOpt] at hty
-          rcases hty with ⟨ety, hety, rfl⟩
-          exact ⟨ety, hety, rfl⟩
-        obtain ⟨ety, hety, rfl⟩ := htyUnfold
-        rw [decodeAt]
+      · obtain ⟨halt, habd, _⟩ := romNodeWfB_optOrList htid hnode (Or.inr (Or.inl hLV))
+        have hdep := nodeDepth_optOrList htid (Or.inr (Or.inl hLV)) halt
+        obtain ⟨ety, hety, rfl⟩ := romToResolvedTy?_listVar_inv htid hLV halt hty
+        rw [decodeAt.eq_def]; dsimp only
         cases hd : decodeUintAt wire pos with
         | none =>
-          simp only
+          dsimp only
           have hstep : vmStep r wire pos ks (.val tid :: rest) = none := by
-            unfold vmStep; simp [htid, hLV, opListVar, opOpt, hd]
-          unfold vmRunFuel; rw [hstep]
+            dsimp only [vmStep]; simp only [htid, ↓reduceDIte]
+            rw [hLV, ite_eq_right (by decide), ite_eq_left (by decide)]; rw [hd]
+          exact vmRunFuel_step_none hstep
         | some p =>
-          rcases p with ⟨cnt, ip⟩; simp only
+          rcases p with ⟨cnt, ip⟩; dsimp only
           obtain ⟨hlt, hipLe, hexCnt⟩ := encodeUint_of_decodeUintAt hd
           by_cases hbd : cnt.toNat ≤ wire.size - ip
           · simp only [hbd, ↓reduceIte]
             have hstep : vmStep r wire pos ks (.val tid :: rest) =
                 some (ip, ks, .list r.nodes[tid].a.toNat cnt.toNat :: rest,
                   some ⟨tapeKindListVar, 0, cnt⟩) := by
-              unfold vmStep; simp [htid, hLV, opListVar, opOpt, hd, hbd]
+              dsimp only [vmStep]; simp only [htid, ↓reduceDIte]
+              rw [hLV, ite_eq_right (by decide), ite_eq_left (by decide)]
+              rw [hd]; simp only [hbd, ↓reduceIte]
             have hWlt := romNode_list_weight_lt B hdep (cnt := cnt.toNat) (by dsimp [B]; omega)
             have hL := vmRunFuel_list_aux (r := r) (wire := wire) (elemTid := r.nodes[tid].a.toNat)
               (ety := ety) (ks := ks) (rest := rest)
@@ -1350,49 +1640,44 @@ theorem vmRunFuel_val_refines {r : BareRom} (hwf : r.Wf) (wire : ByteArray)
               cnt.toNat ip fuel' hipLe
               (by change stackWeight B r (.val tid :: rest) ≤ _ at hfuel
                   change stackWeight B r (.list r.nodes[tid].a.toNat cnt.toNat :: rest) ≤ fuel'
-                  simp only [stackWeight] at hfuel ⊢; rw [frameWeight] at hfuel; omega)
+                  dsimp only [stackWeight] at hfuel ⊢; dsimp only [frameWeight] at hfuel; omega)
             cases hdl : decodeListAt ety cnt.toNat wire ip with
             | none =>
-              rw [hdl] at hL; simp only
+              rw [hdl] at hL; dsimp only at hL ⊢
               rw [vmRunFuel_step_continue (List.cons_ne_nil _ _) hstep, hL]
             | some q =>
-              rcases q with ⟨xs, ep⟩; rw [hdl] at hL; simp only
+              rcases q with ⟨xs, ep⟩; rw [hdl] at hL; dsimp only at hL ⊢
               obtain ⟨em, hle1, hepLe, henc, f2, hf2le, hf2sw, hrun⟩ := hL
               refine ⟨⟨tapeKindListVar, 0, cnt⟩ :: em, by omega, hepLe, ?_, f2, by omega,
                 hf2sw, ?_⟩
               · rw [ByteArray.extract_eq_extract_append_extract ip (by omega) hle1, hexCnt]
-                simp [encodeTapeNodes, encodeTapeNode, henc, tapeKindListVar, tapeKindUint,
-                  tapeKindInt, tapeKindFixedScalar, tapeKindBool, tapeKindVoid, tapeKindStr,
-                  tapeKindDataVar, tapeKindDataFixed, tapeKindEnum, tapeKindOpt]
+                have htn : encodeTapeNode wire ⟨tapeKindListVar, 0, cnt⟩ =
+                    some (encodeUint cnt) := by
+                  dsimp only [encodeTapeNode]
+                  (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
+                exact encodeTapeNodes_cons htn henc
               · rw [vmRunFuel_step_continue (List.cons_ne_nil _ _) hstep, hrun]
                 cases vmRunFuel r wire f2 ep ks rest <;> rfl
           · simp only [hbd, ↓reduceIte]
             have hstep : vmStep r wire pos ks (.val tid :: rest) = none := by
-              unfold vmStep; simp [htid, hLV, opListVar, opOpt, hd, hbd]
-            unfold vmRunFuel; rw [hstep]
+              dsimp only [vmStep]; simp only [htid, ↓reduceDIte]
+              rw [hLV, ite_eq_right (by decide), ite_eq_left (by decide)]
+              rw [hd]; simp only [hbd, ↓reduceIte]
+            exact vmRunFuel_step_none hstep
       · by_cases hLF : r.nodes[tid].opc = opListFixed
-        · unfold romNodeWfB at hnode
-          simp [hLF, opListFixed, opUint, opInt, opBool, opStr, opDataVar, opVoid, opFixed,
-            opEnum, opOpt, opListVar] at hnode
-          obtain ⟨halt, habd, _⟩ := hnode.2
-          have hdep : nodeDepth r tid = 1 + nodeDepth r r.nodes[tid].a.toNat := by
-            unfold nodeDepth; rw [romNodeDepth]
-            simp [htid, hLF, halt, opListFixed, opOpt, opListVar]
-          have htyUnfold : ∃ ety, romToResolvedTy? r r.nodes[tid].a.toNat = some ety ∧
-              ty = .list ety (some r.nodes[tid].b) := by
-            unfold romToResolvedTy? at hty
-            simp [htid, hLF, halt, opListFixed, opUint, opInt, opBool, opVoid, opStr,
-              opDataVar, opFixed, opEnum, opOpt, opListVar] at hty
-            rcases hty with ⟨ety, hety, rfl⟩
-            exact ⟨ety, hety, rfl⟩
-          obtain ⟨ety, hety, rfl⟩ := htyUnfold
-          rw [decodeAt]
+        · obtain ⟨halt, habd, _⟩ := romNodeWfB_optOrList htid hnode (Or.inr (Or.inr hLF))
+          have hdep := nodeDepth_optOrList htid (Or.inr (Or.inr hLF)) halt
+          obtain ⟨ety, hety, rfl⟩ := romToResolvedTy?_listFixed_inv htid hLF halt hty
+          rw [decodeAt.eq_def]; dsimp only
           by_cases hbd : r.nodes[tid].b.toNat ≤ wire.size - pos
           · simp only [hbd, ↓reduceIte]
             have hstep : vmStep r wire pos ks (.val tid :: rest) =
                 some (pos, ks, .list r.nodes[tid].a.toNat r.nodes[tid].b.toNat :: rest,
                   some ⟨tapeKindListFixed, 0, r.nodes[tid].b⟩) := by
-              unfold vmStep; simp [htid, hLF, opListFixed, opOpt, opListVar, hbd]
+              dsimp only [vmStep]; simp only [htid, ↓reduceDIte]
+              rw [hLF, ite_eq_right (by decide), ite_eq_right (by decide),
+                ite_eq_left (by decide)]
+              simp only [hbd, ↓reduceIte]
             have hWlt := romNode_list_weight_lt B hdep (cnt := r.nodes[tid].b.toNat)
               (by dsimp [B]; omega)
             have hL := vmRunFuel_list_aux (r := r) (wire := wire) (elemTid := r.nodes[tid].a.toNat)
@@ -1402,70 +1687,61 @@ theorem vmRunFuel_val_refines {r : BareRom} (hwf : r.Wf) (wire : ByteArray)
               (by change stackWeight B r (.val tid :: rest) ≤ _ at hfuel
                   change stackWeight B r (.list r.nodes[tid].a.toNat
                     r.nodes[tid].b.toNat :: rest) ≤ fuel'
-                  simp only [stackWeight] at hfuel ⊢; rw [frameWeight] at hfuel; omega)
+                  dsimp only [stackWeight] at hfuel ⊢; dsimp only [frameWeight] at hfuel; omega)
             cases hdl : decodeListAt ety r.nodes[tid].b.toNat wire pos with
             | none =>
-              rw [hdl] at hL; simp only
+              rw [hdl] at hL; dsimp only at hL ⊢
               rw [vmRunFuel_step_continue (List.cons_ne_nil _ _) hstep, hL]
             | some q =>
-              rcases q with ⟨xs, ep⟩; rw [hdl] at hL; simp only
+              rcases q with ⟨xs, ep⟩; rw [hdl] at hL; dsimp only at hL ⊢
               obtain ⟨em, hle1, hepLe, henc, f2, hf2le, hf2sw, hrun⟩ := hL
               refine ⟨⟨tapeKindListFixed, 0, r.nodes[tid].b⟩ :: em, hle1, hepLe, ?_, f2,
                 by omega, hf2sw, ?_⟩
-              · simp [encodeTapeNodes, encodeTapeNode, henc, tapeKindListFixed, tapeKindUint,
-                  tapeKindInt, tapeKindFixedScalar, tapeKindBool, tapeKindVoid, tapeKindStr,
-                  tapeKindDataVar, tapeKindDataFixed, tapeKindEnum, tapeKindOpt, tapeKindListVar]
+              · have htn : encodeTapeNode wire ⟨tapeKindListFixed, 0, r.nodes[tid].b⟩ =
+                    some ByteArray.empty := by
+                  dsimp only [encodeTapeNode]
+                  (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
+                rw [encodeTapeNodes_cons htn henc, ByteArray.empty_append]
               · rw [vmRunFuel_step_continue (List.cons_ne_nil _ _) hstep, hrun]
                 cases vmRunFuel r wire f2 ep ks rest <;> rfl
           · simp only [hbd, ↓reduceIte]
             have hstep : vmStep r wire pos ks (.val tid :: rest) = none := by
-              unfold vmStep; simp [htid, hLF, opListFixed, opOpt, opListVar, hbd]
-            unfold vmRunFuel; rw [hstep]
+              dsimp only [vmStep]; simp only [htid, ↓reduceDIte]
+              rw [hLF, ite_eq_right (by decide), ite_eq_right (by decide),
+                ite_eq_left (by decide)]
+              simp only [hbd, ↓reduceIte]
+            exact vmRunFuel_step_none hstep
         · by_cases hMap : r.nodes[tid].opc = opMap
           · exact vmRunFuel_val_map_case hwf hw64 htid hty hMap pos ks rest fuel' hfuel ih
           · by_cases hUni : r.nodes[tid].opc = opUnion
-            · unfold romNodeWfB at hnode
-              simp [hUni, opUnion, opUint, opInt, opBool, opStr, opDataVar, opVoid, opFixed,
-                opEnum, opOpt, opListVar, opListFixed, opMap] at hnode
-              obtain ⟨hcnt1, hbd, harms, hmono⟩ := unionArmsSliceB_props hnode.2
-              have htyUnfold : ∃ arms,
-                  collectUnionArms r tid r.nodes[tid].a.toNat r.nodes[tid].b.toNat 0 = some arms ∧
-                  ty = .union arms := by
-                unfold romToResolvedTy? at hty
-                simp [htid, hUni, opUnion, opUint, opInt, opBool, opVoid, opStr, opDataVar,
-                  opFixed, opEnum, opOpt, opListVar, opListFixed, opMap] at hty
-                rcases hty with ⟨arms, hcoll, rfl⟩
-                exact ⟨arms, hcoll, rfl⟩
-              obtain ⟨arms, hcoll, rfl⟩ := htyUnfold
-              have hdep : nodeDepth r tid =
-                  1 + maxUnionDepth r.nodes r.tags r.fields tid
-                    r.nodes[tid].a.toNat r.nodes[tid].b.toNat := by
-                unfold nodeDepth; rw [romNodeDepth]
-                simp [htid, hUni, opUnion, opOpt, opListVar, opListFixed, opMap]
-              rw [decodeAt]
+            · obtain ⟨hcnt1, hbd, harms, hmono⟩ := romNodeWfB_union_props htid hnode hUni
+              obtain ⟨arms, hcoll, rfl⟩ := romToResolvedTy?_union_inv htid hUni hty
+              have hdep := nodeDepth_union htid hUni
+              rw [decodeAt.eq_def]; dsimp only
               cases hd : decodeUintAt wire pos with
               | none =>
-                simp only
+                dsimp only
                 have hstep : vmStep r wire pos ks (.val tid :: rest) = none := by
-                  unfold vmStep
-                  simp [htid, hUni, opUnion, opOpt, opListVar, opListFixed, opMap, hd]
-                unfold vmRunFuel; rw [hstep]
+                  dsimp only [vmStep]; simp only [htid, ↓reduceDIte]
+                  rw [hUni]; (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
+                  rw [hd]
+                exact vmRunFuel_step_none hstep
               | some p =>
-                rcases p with ⟨tag, ap⟩; simp only
+                rcases p with ⟨tag, ap⟩; dsimp only
                 obtain ⟨hlt, hapLe, hexTag⟩ := encodeUint_of_decodeUintAt hd
                 obtain ⟨hHit, hMiss⟩ := romUnion_decodeArms_iff hbd hmono hcoll wire ap
                 have hfindEq : romUnionFindTag? r r.nodes[tid] tag =
                     romUnionSearch r.tags r.nodes[tid].a.toNat tag 0 r.nodes[tid].b.toNat := by
-                  simp [romUnionFindTag?, hUni]
+                  dsimp only [romUnionFindTag?]; rw [hUni, ite_eq_left (by decide)]
                 cases hs : romUnionSearch r.tags r.nodes[tid].a.toNat tag 0
                     r.nodes[tid].b.toNat with
                 | none =>
-                  rw [hMiss hs]; simp only
+                  rw [hMiss hs]; dsimp only
                   have hstep : vmStep r wire pos ks (.val tid :: rest) = none := by
-                    unfold vmStep
-                    simp [htid, hUni, opUnion, opOpt, opListVar, opListFixed, opMap,
-                      hd, hfindEq, hs]
-                  unfold vmRunFuel; rw [hstep]
+                    dsimp only [vmStep]; simp only [htid, ↓reduceDIte]
+                    rw [hUni]; (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
+                    rw [hd]; dsimp only; rw [hfindEq, hs]
+                  exact vmRunFuel_step_none hstep
                 | some armTid =>
                   obtain ⟨idx, _, hidxlt, _, hbd2, _, harmEq⟩ :=
                     (romUnionSearch_eq_some_iff hbd hmono 0 r.nodes[tid].b.toNat armTid
@@ -1477,60 +1753,48 @@ theorem vmRunFuel_val_refines {r : BareRom} (hwf : r.Wf) (wire : ByteArray)
                     have hge := maxUnionDepth_ge (nodes := r.nodes) (tags := r.tags)
                       (fields := r.fields) (tid := tid) (off := r.nodes[tid].a.toNat)
                       r.nodes[tid].b.toNat idx hidxlt hbd2 (by rw [harmEq]; exact harmLt)
-                    simp only [nodeDepth, ← harmEq] at hge ⊢; omega
+                    dsimp only [nodeDepth] at hge ⊢; rw [harmEq] at hge; omega
                   have hWlt := depthWeight_lt_of_lt B harmDep
                   obtain ⟨aty, haty, hdecArm⟩ := hHit armTid hs
                   rw [hdecArm]
                   have hstep : vmStep r wire pos ks (.val tid :: rest) =
                       some (ap, ks, .val armTid :: rest,
                         some ⟨tapeKindUnion, UInt64.ofNat armTid, tag⟩) := by
-                    unfold vmStep
-                    simp [htid, hUni, opUnion, opOpt, opListVar, opListFixed, opMap,
-                      hd, hfindEq, hs]
+                    dsimp only [vmStep]; simp only [htid, ↓reduceDIte]
+                    rw [hUni]; (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
+                    rw [hd]; dsimp only; rw [hfindEq, hs]
                   have hA := ih armTid harmLt harmBd haty ap hapLe ks rest fuel'
                     (by change stackWeight B r (.val tid :: rest) ≤ _ at hfuel
                         change stackWeight B r (.val armTid :: rest) ≤ fuel'
-                        rw [hSW] at hfuel; simp only [stackWeight, frameWeight]; omega)
+                        rw [hSW] at hfuel; dsimp only [stackWeight, frameWeight]; omega)
                   cases hda : decodeAt aty wire ap with
                   | none =>
-                    rw [hda] at hA; simp only [Option.map_none]
+                    rw [hda] at hA; dsimp only at hA; simp only [Option.map_none]
                     rw [vmRunFuel_step_continue (List.cons_ne_nil _ _) hstep, hA]
                   | some q =>
-                    rcases q with ⟨pay, ep⟩; rw [hda] at hA; simp only [Option.map_some]
+                    rcases q with ⟨pay, ep⟩; rw [hda] at hA; dsimp only at hA
+                    simp only [Option.map_some]
                     obtain ⟨em, hle1, hepLe, henc, f2, hf2le, hf2sw, hrun⟩ := hA
                     refine ⟨⟨tapeKindUnion, UInt64.ofNat armTid, tag⟩ :: em, by omega, hepLe,
                       ?_, f2, by omega, hf2sw, ?_⟩
                     · rw [ByteArray.extract_eq_extract_append_extract ap (by omega) hle1, hexTag]
-                      simp [encodeTapeNodes, encodeTapeNode, henc, tapeKindUnion, tapeKindUint,
-                        tapeKindInt, tapeKindFixedScalar, tapeKindBool, tapeKindVoid, tapeKindStr,
-                        tapeKindDataVar, tapeKindDataFixed, tapeKindEnum, tapeKindOpt,
-                        tapeKindListVar, tapeKindListFixed, tapeKindMap]
+                      have htn : encodeTapeNode wire ⟨tapeKindUnion, UInt64.ofNat armTid, tag⟩ =
+                          some (encodeUint tag) := by
+                        dsimp only [encodeTapeNode]
+                        (repeat rw [ite_eq_right (by decide)]); rw [ite_eq_left (by decide)]
+                      exact encodeTapeNodes_cons htn henc
                     · rw [vmRunFuel_step_continue (List.cons_ne_nil _ _) hstep, hrun]
                       cases vmRunFuel r wire f2 ep ks rest <;> rfl
             · by_cases hStr : r.nodes[tid].opc = opStruct
-              · unfold romNodeWfB at hnode
-                simp [hStr, opStruct, opUint, opInt, opBool, opStr, opDataVar, opVoid, opFixed,
-                  opEnum, opOpt, opListVar, opListFixed, opMap, opUnion] at hnode
-                obtain ⟨hcnt1, hbd, hfs⟩ := structFieldsSliceB_props hnode.2
-                have htyUnfold : ∃ fs,
-                    collectStructFields r tid r.nodes[tid].a.toNat r.nodes[tid].b.toNat 0 =
-                      some fs ∧ ty = .struct fs := by
-                  unfold romToResolvedTy? at hty
-                  simp [htid, hStr, opStruct, opUint, opInt, opBool, opVoid, opStr, opDataVar,
-                    opFixed, opEnum, opOpt, opListVar, opListFixed, opMap, opUnion] at hty
-                  rcases hty with ⟨fs, hcoll, rfl⟩
-                  exact ⟨fs, hcoll, rfl⟩
-                obtain ⟨fs, hcoll, rfl⟩ := htyUnfold
-                have hdep : nodeDepth r tid =
-                    1 + maxStructDepth r.nodes r.tags r.fields tid
-                      r.nodes[tid].a.toNat r.nodes[tid].b.toNat := by
-                  unfold nodeDepth; rw [romNodeDepth]
-                  simp [htid, hStr, opStruct, opOpt, opListVar, opListFixed, opMap, opUnion]
+              · obtain ⟨hcnt1, hbd, hfs⟩ := romNodeWfB_struct_props htid hnode hStr
+                obtain ⟨fs, hcoll, rfl⟩ := romToResolvedTy?_struct_inv htid hStr hty
+                have hdep := nodeDepth_struct htid hStr
                 have hstep : vmStep r wire pos ks (.val tid :: rest) =
                     some (pos, ks, .struct_ tid r.nodes[tid].a.toNat r.nodes[tid].b.toNat :: rest,
                       some ⟨tapeKindStruct, 0, r.nodes[tid].b⟩) := by
-                  unfold vmStep
-                  simp [htid, hStr, opStruct, opOpt, opListVar, opListFixed, opMap, opUnion]
+                  dsimp only [vmStep]; simp only [htid, ↓reduceDIte]
+                  rw [hStr]; (repeat rw [ite_eq_right (by decide)])
+                  try rw [ite_eq_left (by decide)]
                 have hWlt := romNode_struct_weight_lt B (tid := tid) (off := r.nodes[tid].a.toNat)
                   (cnt := r.nodes[tid].b.toNat) (by rw [hdep]; omega) (by dsimp [B]; omega)
                 have hS := vmRunFuel_struct_aux htid hdep hbd hfs
@@ -1540,23 +1804,25 @@ theorem vmRunFuel_val_refines {r : BareRom} (hwf : r.Wf) (wire : ByteArray)
                       change stackWeight B r
                         (.struct_ tid (r.nodes[tid].a.toNat + 0) r.nodes[tid].b.toNat :: rest) ≤
                         fuel'
-                      simp only [Nat.add_zero, stackWeight] at hfuel ⊢; rw [frameWeight] at hfuel
+                      simp only [Nat.add_zero]
+                      dsimp only [stackWeight] at hfuel ⊢; dsimp only [frameWeight] at hfuel
                       omega)
                 simp only [Nat.add_zero] at hS
-                rw [decodeAt]
+                rw [decodeAt.eq_def]; dsimp only
                 cases hds : decodeStructFields fs wire pos with
                 | none =>
-                  rw [hds] at hS; simp only
+                  rw [hds] at hS; dsimp only at hS ⊢
                   rw [vmRunFuel_step_continue (List.cons_ne_nil _ _) hstep, hS]
                 | some q =>
-                  rcases q with ⟨vs, ep⟩; rw [hds] at hS; simp only
+                  rcases q with ⟨vs, ep⟩; rw [hds] at hS; dsimp only at hS ⊢
                   obtain ⟨em, hle1, hepLe, henc, f2, hf2le, hf2sw, hrun⟩ := hS
                   refine ⟨⟨tapeKindStruct, 0, r.nodes[tid].b⟩ :: em, hle1, hepLe, ?_, f2,
                     by omega, hf2sw, ?_⟩
-                  · simp [encodeTapeNodes, encodeTapeNode, henc, tapeKindStruct, tapeKindUint,
-                      tapeKindInt, tapeKindFixedScalar, tapeKindBool, tapeKindVoid, tapeKindStr,
-                      tapeKindDataVar, tapeKindDataFixed, tapeKindEnum, tapeKindOpt,
-                      tapeKindListVar, tapeKindListFixed, tapeKindMap, tapeKindUnion]
+                  · have htn : encodeTapeNode wire ⟨tapeKindStruct, 0, r.nodes[tid].b⟩ =
+                        some ByteArray.empty := by
+                      dsimp only [encodeTapeNode]
+                      (repeat rw [ite_eq_right (by decide)]); try rw [ite_eq_left (by decide)]
+                    rw [encodeTapeNodes_cons htn henc, ByteArray.empty_append]
                   · rw [vmRunFuel_step_continue (List.cons_ne_nil _ _) hstep, hrun]
                     cases vmRunFuel r wire f2 ep ks rest <;> rfl
               · have hleaf : r.nodes[tid].opc ≠ opOpt ∧ r.nodes[tid].opc ≠ opListVar ∧
@@ -1567,24 +1833,24 @@ theorem vmRunFuel_val_refines {r : BareRom} (hwf : r.Wf) (wire : ByteArray)
                   vmEvalLeaf_refines_decodeAt hwf htid hty hleaf wire hw64 pos
                 cases hlv : vmEvalLeaf r r.nodes[tid] wire pos with
                 | none =>
-                  rw [hlNone hlv]; simp only
+                  rw [hlNone hlv]; dsimp only
                   have hstep : vmStep r wire pos ks (.val tid :: rest) = none := by
-                    unfold vmStep
-                    simp [htid, beq_false_of_ne hOpt, beq_false_of_ne hLV,
+                    dsimp only [vmStep]
+                    simp only [htid, ↓reduceDIte, beq_false_of_ne hOpt, beq_false_of_ne hLV,
                       beq_false_of_ne hLF, beq_false_of_ne hMap, beq_false_of_ne hUni,
-                      beq_false_of_ne hStr, hlv]
-                  unfold vmRunFuel; rw [hstep]
+                      beq_false_of_ne hStr, Bool.false_eq_true, ↓reduceIte, hlv]
+                  exact vmRunFuel_step_none hstep
                 | some pl =>
                   rcases pl with ⟨ep, tn⟩
                   obtain ⟨hle, hepLe, henc, v, hdec⟩ := hlSome ep tn hlv
-                  rw [hdec]; simp only
+                  rw [hdec]; dsimp only
                   have hstep : vmStep r wire pos ks (.val tid :: rest) =
                       some (ep, ks, rest, some tn) := by
-                    unfold vmStep
-                    simp [htid, beq_false_of_ne hOpt, beq_false_of_ne hLV,
+                    dsimp only [vmStep]
+                    simp only [htid, ↓reduceDIte, beq_false_of_ne hOpt, beq_false_of_ne hLV,
                       beq_false_of_ne hLF, beq_false_of_ne hMap, beq_false_of_ne hUni,
-                      beq_false_of_ne hStr, hlv]
-                  refine ⟨[tn], hle, hepLe, by simp [encodeTapeNodes, henc], fuel', by omega,
+                      beq_false_of_ne hStr, Bool.false_eq_true, ↓reduceIte, hlv]
+                  refine ⟨[tn], hle, hepLe, encodeTapeNodes_singleton henc, fuel', by omega,
                     by change stackWeight B r (.val tid :: rest) ≤ _ at hfuel
                        change stackWeight B r rest ≤ fuel'
                        rw [hSW] at hfuel; omega, ?_⟩
@@ -1609,17 +1875,17 @@ theorem vmRunAt_refines_decodeAt {r : BareRom} (hwf : r.Wf) {tid : Nat}
   rw [hty, Option.some.injEq] at hty'; subst hty'
   have href := vmRunFuel_val_refines hwf wire hw64 tid htid hty pos hposLe [] []
     (stackWeight (wire.size + r.fields.size + 2) r [.val tid] + 1) (Nat.le_succ _)
-  unfold vmRunAt
+  dsimp only [vmRunAt]
   cases hd : decodeAt ty wire pos with
   | none =>
-    rw [hd] at href
+    rw [hd] at href; dsimp only at href
     exact ⟨fun _ _ h => (by rw [href] at h; cases h), ⟨fun _ => rfl, fun _ => href⟩⟩
   | some p =>
-    rcases p with ⟨v, ep⟩; rw [hd] at href
+    rcases p with ⟨v, ep⟩; rw [hd] at href; dsimp only at href
     obtain ⟨em, hle, hepLe, henc, f2, _, _, hrun⟩ := href
     have hvm : vmRunFuel r wire (stackWeight (wire.size + r.fields.size + 2) r [.val tid] + 1)
         pos [] [.val tid] = some (ep, em) := by
-      rw [hrun]; cases f2 <;> simp [vmRunFuel]
+      rw [hrun]; cases f2 <;> dsimp only [vmRunFuel] <;> simp
     obtain ⟨_, _, _, hexEnc⟩ := encode_of_decodeAt ty wire pos ep v htyWf hd
     constructor
     · intro endPos tape hEq
@@ -1640,14 +1906,14 @@ theorem vmRunExact_refines_decodeExact {r : BareRom} (hwf : r.Wf) {tid : Nat}
   obtain ⟨ty', hty', htyWf, _, _⟩ := romToResolvedTy?_wf hwf tid htid
   rw [hty, Option.some.injEq] at hty'; subst hty'
   obtain ⟨hSome, hNone⟩ := vmRunAt_refines_decodeAt hwf htid hty wire hw64 0 (Nat.zero_le _)
-  unfold vmRunExact decodeExact
+  dsimp only [vmRunExact, decodeExact]
   cases hvm : vmRunAt r wire tid 0 with
   | none =>
     rw [hNone.mp hvm]; exact ⟨fun _ h => (by cases h), ⟨fun _ => rfl, fun _ => rfl⟩⟩
   | some p =>
     rcases p with ⟨ep, tape⟩
     obtain ⟨_, hepLe, henc, v, hd, _⟩ := hSome ep tape hvm
-    rw [hd]
+    rw [hd]; dsimp only
     by_cases heq : ep = wire.size
     · subst heq
       have hexFull : wire.extract 0 wire.size = wire := by simp
@@ -1678,7 +1944,8 @@ private theorem vmEvalLeaf_pos_le {r : BareRom} (hwf : r.Wf) {tid : Nat}
     rw [hty, Option.some.injEq] at hty'; exact hty' ▸ hw'
   obtain ⟨hwt, _, _, hex⟩ := encode_of_decodeAt ty wire pos ep v tyWf hdec
   have hneVoid : ty ≠ .void := by
-    intro hv; subst hv; simp [ResolvedTy.isVoidB] at hvoid; exact hnv hvoid
+    intro hv; subst hv; dsimp only [ResolvedTy.isVoidB] at hvoid
+    exact hnv (beq_iff_eq.mp hvoid.symm)
   have hmpos : 1 ≤ ty.minWireBytes := minWireBytes_pos_of_ne_void tyWf hneVoid
   have hmle : ty.minWireBytes ≤ (encode ty v).size := minWireBytes_le_encode ty v tyWf hwt
   rw [← hex, ByteArray.size_extract] at hmle
@@ -1704,7 +1971,7 @@ theorem vmStep_wf_and_weight {r : BareRom} (hwf : r.Wf) {wire : ByteArray}
       StackDepthOk r (f1 :: tl) := fun _ _ tl h hle => by
     cases tl with | nil => trivial | cons _ _ => exact ⟨Nat.lt_of_le_of_lt hle h.1, h.2⟩
   cases fs with
-  | nil => simp [vmStep] at hstep
+  | nil => dsimp only [vmStep] at hstep; cases hstep
   | cons f rest =>
     have hfWf := (hfsWf f List.mem_cons_self).1
     have hfDepLe := (hfsWf f List.mem_cons_self).2
@@ -1715,16 +1982,12 @@ theorem vmStep_wf_and_weight {r : BareRom} (hwf : r.Wf) {wire : ByteArray}
       have htid : tid < r.nodes.size := hfWf
       have hnode := romWf_node hwf htid
       have hWpos := depthWeight_pos B (nodeDepth r tid)
-      unfold vmStep at hstep
+      dsimp only [vmStep] at hstep
       simp only [htid, ↓reduceDIte] at hstep
       by_cases hOpt : r.nodes[tid].opc = opOpt
-      · unfold romNodeWfB at hnode
-        simp [hOpt, opOpt, opUint, opInt, opBool, opStr, opDataVar, opVoid, opFixed,
-          opEnum] at hnode
-        obtain ⟨halt, habd, _⟩ := hnode.2
-        have hdep : nodeDepth r tid = 1 + nodeDepth r r.nodes[tid].a.toNat := by
-          unfold nodeDepth; rw [romNodeDepth]; simp [htid, hOpt, halt, opOpt]
-        simp only [hOpt, beq_self_eq_true, ↓reduceIte] at hstep
+      · obtain ⟨halt, habd, _⟩ := romNodeWfB_optOrList htid hnode (Or.inl hOpt)
+        have hdep := nodeDepth_optOrList htid (Or.inl hOpt) halt
+        rw [hOpt, ite_eq_left (by decide)] at hstep
         by_cases hpos : pos < wire.size
         · simp only [hpos, ↓reduceDIte] at hstep
           by_cases hb0 : wire[pos] = 0
@@ -1733,7 +1996,7 @@ theorem vmStep_wf_and_weight {r : BareRom} (hwf : r.Wf) {wire : ByteArray}
             refine ⟨⟨hpos, by omega, fun d hd => by have := hksBd d hd; omega,
               htailDepth _ _ hdepOk, hkeysOk, hrestWf⟩, ?_⟩
             change stackWeight B r rest < stackWeight B r (.val tid :: rest)
-            simp only [stackWeight, frameWeight]; omega
+            dsimp only [stackWeight, frameWeight]; omega
           · simp only [beq_false_of_ne hb0, Bool.false_eq_true, ↓reduceIte] at hstep
             by_cases hb1 : wire[pos] = 1
             · simp only [beq_iff_eq.mpr hb1, ↓reduceIte, Option.some.injEq,
@@ -1742,88 +2005,75 @@ theorem vmStep_wf_and_weight {r : BareRom} (hwf : r.Wf) {wire : ByteArray}
               have hWlt := depthWeight_lt_of_lt B
                 (show nodeDepth r r.nodes[tid].a.toNat < nodeDepth r tid by omega)
               refine ⟨⟨hpos, by omega, fun d hd => by have := hksBd d hd; omega,
-                hreplaceDepth _ _ _ hdepOk (by simp [frameDepthBound]; omega), hkeysOk, ?_⟩, ?_⟩
+                hreplaceDepth _ _ _ hdepOk (by dsimp only [frameDepthBound]; omega), hkeysOk,
+                ?_⟩, ?_⟩
               · intro g hg
                 rcases List.mem_cons.mp hg with rfl | hgr
-                · exact ⟨habd, by simp [frameDepthBound] at hfDepLe ⊢; omega⟩
+                · exact ⟨habd, by dsimp only [frameDepthBound] at hfDepLe ⊢; omega⟩
                 · exact hrestWf g hgr
               · change stackWeight B r (.val r.nodes[tid].a.toNat :: rest) <
                   stackWeight B r (.val tid :: rest)
-                simp only [stackWeight, frameWeight]; omega
+                dsimp only [stackWeight, frameWeight]; omega
             · simp [beq_false_of_ne hb1] at hstep
         · simp [hpos] at hstep
-      · simp only [beq_false_of_ne hOpt, Bool.false_eq_true, ↓reduceIte] at hstep
+      · rw [beq_false_of_ne hOpt, ite_eq_right (by decide)] at hstep
         by_cases hLV : r.nodes[tid].opc = opListVar
-        · unfold romNodeWfB at hnode
-          simp [hLV, opListVar, opUint, opInt, opBool, opStr, opDataVar, opVoid, opFixed, opEnum,
-            opOpt] at hnode
-          obtain ⟨halt, habd, hnv⟩ := hnode.2
-          have hdep : nodeDepth r tid = 1 + nodeDepth r r.nodes[tid].a.toNat := by
-            unfold nodeDepth; rw [romNodeDepth]; simp [htid, hLV, halt, opListVar, opOpt]
-          simp only [hLV, beq_self_eq_true, ↓reduceIte] at hstep
+        · obtain ⟨halt, habd, hnv⟩ := romNodeWfB_optOrList htid hnode (Or.inr (Or.inl hLV))
+          have hdep := nodeDepth_optOrList htid (Or.inr (Or.inl hLV)) halt
+          rw [hLV, ite_eq_left (by decide)] at hstep
           cases hd : decodeUintAt wire pos with
-          | none => simp [hd] at hstep
+          | none => rw [hd] at hstep; cases hstep
           | some p =>
-            rcases p with ⟨cnt, ip⟩; simp only [hd] at hstep
+            rcases p with ⟨cnt, ip⟩; rw [hd] at hstep; dsimp only at hstep
             obtain ⟨hlt, hipLe, _⟩ := encodeUint_of_decodeUintAt hd
             by_cases hbd : cnt.toNat ≤ wire.size - ip
             · simp only [hbd, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hstep
               rcases hstep with ⟨rfl, rfl, rfl, _⟩
               have hWlt := romNode_list_weight_lt B hdep (cnt := cnt.toNat) (by dsimp [B]; omega)
               refine ⟨⟨hipLe, by omega, fun d hd => by have := hksBd d hd; omega,
-                hreplaceDepth _ _ _ hdepOk (by simp [frameDepthBound, hdep]; omega), hkeysOk,
+                hreplaceDepth _ _ _ hdepOk (by dsimp only [frameDepthBound] at *; omega), hkeysOk,
                 ?_⟩, ?_⟩
               · intro g hg
                 rcases List.mem_cons.mp hg with rfl | hgr
-                · exact ⟨⟨habd, hnv, by omega⟩, by simp [frameDepthBound, hdep] at hfDepLe ⊢; omega⟩
+                · exact ⟨⟨habd, hnv, by omega⟩,
+                    by dsimp only [frameDepthBound] at hfDepLe ⊢; omega⟩
                 · exact hrestWf g hgr
               · change frameWeight B r _ + stackWeight B r rest <
                   depthWeight B (nodeDepth r tid) + stackWeight B r rest
                 omega
             · simp [hbd] at hstep
-        · simp only [beq_false_of_ne hLV, Bool.false_eq_true, ↓reduceIte] at hstep
+        · rw [beq_false_of_ne hLV, ite_eq_right (by decide)] at hstep
           by_cases hLF : r.nodes[tid].opc = opListFixed
-          · unfold romNodeWfB at hnode
-            simp [hLF, opListFixed, opUint, opInt, opBool, opStr, opDataVar, opVoid, opFixed,
-              opEnum, opOpt, opListVar] at hnode
-            obtain ⟨halt, habd, hnv⟩ := hnode.2
-            have hdep : nodeDepth r tid = 1 + nodeDepth r r.nodes[tid].a.toNat := by
-              unfold nodeDepth; rw [romNodeDepth]
-              simp [htid, hLF, halt, opListFixed, opOpt, opListVar]
-            simp only [hLF, beq_self_eq_true, ↓reduceIte] at hstep
+          · obtain ⟨halt, habd, hnv⟩ := romNodeWfB_optOrList htid hnode (Or.inr (Or.inr hLF))
+            have hdep := nodeDepth_optOrList htid (Or.inr (Or.inr hLF)) halt
+            rw [hLF, ite_eq_left (by decide)] at hstep
             by_cases hbd : r.nodes[tid].b.toNat ≤ wire.size - pos
             · simp only [hbd, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hstep
               rcases hstep with ⟨rfl, rfl, rfl, _⟩
               have hWlt := romNode_list_weight_lt B hdep (cnt := r.nodes[tid].b.toNat)
                 (by dsimp [B]; omega)
               refine ⟨⟨hposLe, hksLen, hksBd,
-                hreplaceDepth _ _ _ hdepOk (by simp [frameDepthBound, hdep]; omega), hkeysOk,
+                hreplaceDepth _ _ _ hdepOk (by dsimp only [frameDepthBound] at *; omega), hkeysOk,
                 ?_⟩, ?_⟩
               · intro g hg
                 rcases List.mem_cons.mp hg with rfl | hgr
-                · exact ⟨⟨habd, hnv, by omega⟩, by simp [frameDepthBound, hdep] at hfDepLe ⊢; omega⟩
+                · exact ⟨⟨habd, hnv, by omega⟩,
+                    by dsimp only [frameDepthBound] at hfDepLe ⊢; omega⟩
                 · exact hrestWf g hgr
               · change frameWeight B r _ + stackWeight B r rest <
                   depthWeight B (nodeDepth r tid) + stackWeight B r rest
                 omega
             · simp [hbd] at hstep
-          · simp only [beq_false_of_ne hLF, Bool.false_eq_true, ↓reduceIte] at hstep
+          · rw [beq_false_of_ne hLF, ite_eq_right (by decide)] at hstep
             by_cases hMap : r.nodes[tid].opc = opMap
-            · unfold romNodeWfB at hnode
-              simp [hMap, opMap, opUint, opInt, opBool, opStr, opDataVar, opVoid, opFixed, opEnum,
-                opOpt, opListVar, opListFixed] at hnode
-              obtain ⟨hfbd, hklt, hvlt, ⟨hkbd, _⟩, ⟨hvbd, _⟩⟩ := hnode.2
+            · obtain ⟨hfbd, hklt, hvlt, hkbd, _, hvbd, _⟩ := romNodeWfB_map_props htid hnode hMap
               have hbd1 : r.nodes[tid].a.toNat + 1 < r.fields.size := by omega
-              have hdep : nodeDepth r tid =
-                  1 + max (nodeDepth r (r.fields[r.nodes[tid].a.toNat]'(by omega)).toNat)
-                          (nodeDepth r (r.fields[r.nodes[tid].a.toNat + 1]'hbd1).toNat) := by
-                unfold nodeDepth; rw [romNodeDepth]
-                simp [htid, hMap, hbd1, hklt, hvlt, opMap, opOpt, opListVar, opListFixed]
-              simp only [hMap, beq_self_eq_true, ↓reduceIte] at hstep
+              have hdep := nodeDepth_map htid hMap hbd1 hklt hvlt
+              rw [hMap, ite_eq_left (by decide)] at hstep
               cases hd : decodeUintAt wire pos with
-              | none => simp [hd] at hstep
+              | none => rw [hd] at hstep; cases hstep
               | some p =>
-                rcases p with ⟨cnt, ip⟩; simp only [hd] at hstep
+                rcases p with ⟨cnt, ip⟩; rw [hd] at hstep; dsimp only at hstep
                 obtain ⟨hlt, hipLe, _⟩ := encodeUint_of_decodeUintAt hd
                 by_cases hbd : cnt.toNat ≤ wire.size - ip
                 · simp only [hbd, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hstep
@@ -1832,40 +2082,36 @@ theorem vmStep_wf_and_weight {r : BareRom} (hwf : r.Wf) {wire : ByteArray}
                     (cnt := cnt.toNat) (kbase := ks.length) (by rw [hdep]; omega)
                     (by dsimp [B]; omega)
                   refine ⟨⟨hipLe, by omega, fun d hd => by have := hksBd d hd; omega,
-                    hreplaceDepth _ _ _ hdepOk (by simp [frameDepthBound]),
+                    hreplaceDepth _ _ _ hdepOk
+                      (by dsimp only [frameDepthBound]; exact Nat.le_refl _),
                     ⟨Nat.le_refl _, hkeysOk⟩, ?_⟩, ?_⟩
                   · intro g hg
                     rcases List.mem_cons.mp hg with rfl | hgr
                     · exact ⟨⟨htid, hMap, rfl, hfbd, by omega⟩,
-                        by simpa [frameDepthBound] using hfDepLe⟩
+                        by dsimp only [frameDepthBound] at hfDepLe ⊢; exact hfDepLe⟩
                     · exact hrestWf g hgr
                   · change frameWeight B r _ + stackWeight B r rest <
                       depthWeight B (nodeDepth r tid) + stackWeight B r rest
                     omega
                 · simp [hbd] at hstep
-            · simp only [beq_false_of_ne hMap, Bool.false_eq_true, ↓reduceIte] at hstep
+            · rw [beq_false_of_ne hMap, ite_eq_right (by decide)] at hstep
               by_cases hUni : r.nodes[tid].opc = opUnion
-              · unfold romNodeWfB at hnode
-                simp [hUni, opUnion, opUint, opInt, opBool, opStr, opDataVar, opVoid, opFixed,
-                  opEnum, opOpt, opListVar, opListFixed, opMap] at hnode
-                obtain ⟨_, hbd, harms, hmono⟩ := unionArmsSliceB_props hnode.2
-                have hdep : nodeDepth r tid =
-                    1 + maxUnionDepth r.nodes r.tags r.fields tid
-                      r.nodes[tid].a.toNat r.nodes[tid].b.toNat := by
-                  unfold nodeDepth; rw [romNodeDepth]
-                  simp [htid, hUni, opUnion, opOpt, opListVar, opListFixed, opMap]
-                simp only [hUni, beq_self_eq_true, ↓reduceIte] at hstep
+              · obtain ⟨_, hbd, harms, hmono⟩ := romNodeWfB_union_props htid hnode hUni
+                have hdep := nodeDepth_union htid hUni
+                rw [hUni, ite_eq_left (by decide)] at hstep
                 cases hd : decodeUintAt wire pos with
-                | none => simp [hd] at hstep
+                | none => rw [hd] at hstep; cases hstep
                 | some p =>
-                  rcases p with ⟨tag, ap⟩; simp only [hd] at hstep
+                  rcases p with ⟨tag, ap⟩; rw [hd] at hstep; dsimp only at hstep
                   obtain ⟨hlt, hapLe, _⟩ := encodeUint_of_decodeUintAt hd
                   cases hf : romUnionFindTag? r r.nodes[tid] tag with
-                  | none => simp [hf] at hstep
+                  | none => rw [hf] at hstep; cases hstep
                   | some armTid =>
-                    simp only [hf, Option.some.injEq, Prod.mk.injEq] at hstep
+                    rw [hf] at hstep; dsimp only at hstep
+                    simp only [Option.some.injEq, Prod.mk.injEq] at hstep
                     rcases hstep with ⟨rfl, rfl, rfl, _⟩
-                    simp only [romUnionFindTag?, hUni, beq_self_eq_true, ↓reduceIte] at hf
+                    dsimp only [romUnionFindTag?] at hf
+                    rw [hUni, ite_eq_left (by decide)] at hf
                     obtain ⟨idx, _, hidxlt, _, hbd2, _, harmEq⟩ :=
                       (romUnionSearch_eq_some_iff hbd hmono 0 r.nodes[tid].b.toNat armTid
                         (Nat.zero_le _) (Nat.le_refl _)).mp hf
@@ -1876,102 +2122,96 @@ theorem vmStep_wf_and_weight {r : BareRom} (hwf : r.Wf) {wire : ByteArray}
                       have hge := maxUnionDepth_ge (nodes := r.nodes) (tags := r.tags)
                         (fields := r.fields) (tid := tid) (off := r.nodes[tid].a.toNat)
                         r.nodes[tid].b.toNat idx hidxlt hbd2 (by rw [harmEq]; exact harmLt)
-                      simp only [nodeDepth, ← harmEq] at hge ⊢; omega
+                      dsimp only [nodeDepth] at hge ⊢; rw [harmEq] at hge; omega
                     have hWlt := depthWeight_lt_of_lt B harmDep
                     refine ⟨⟨hapLe, by omega, fun d hd => by have := hksBd d hd; omega,
-                      hreplaceDepth _ _ _ hdepOk (by simp [frameDepthBound]; omega), hkeysOk,
+                      hreplaceDepth _ _ _ hdepOk (by dsimp only [frameDepthBound]; omega), hkeysOk,
                       ?_⟩, ?_⟩
                     · intro g hg
                       rcases List.mem_cons.mp hg with rfl | hgr
-                      · exact ⟨harmBd, by simp [frameDepthBound] at hfDepLe ⊢; omega⟩
+                      · exact ⟨harmBd, by dsimp only [frameDepthBound] at hfDepLe ⊢; omega⟩
                       · exact hrestWf g hgr
                     · change stackWeight B r (.val armTid :: rest) <
                         stackWeight B r (.val tid :: rest)
-                      simp only [stackWeight, frameWeight]; omega
-              · simp only [beq_false_of_ne hUni, Bool.false_eq_true, ↓reduceIte] at hstep
+                      dsimp only [stackWeight, frameWeight]; omega
+              · rw [beq_false_of_ne hUni, ite_eq_right (by decide)] at hstep
                 by_cases hStr : r.nodes[tid].opc = opStruct
-                · unfold romNodeWfB at hnode
-                  simp [hStr, opStruct, opUint, opInt, opBool, opStr, opDataVar, opVoid, opFixed,
-                    opEnum, opOpt, opListVar, opListFixed, opMap, opUnion] at hnode
-                  obtain ⟨_, hbd, _⟩ := structFieldsSliceB_props hnode.2
-                  have hdep : nodeDepth r tid =
-                      1 + maxStructDepth r.nodes r.tags r.fields tid
-                        r.nodes[tid].a.toNat r.nodes[tid].b.toNat := by
-                    unfold nodeDepth; rw [romNodeDepth]
-                    simp [htid, hStr, opStruct, opOpt, opListVar, opListFixed, opMap, opUnion]
-                  simp only [hStr, beq_self_eq_true, ↓reduceIte, Option.some.injEq,
-                    Prod.mk.injEq] at hstep
+                · obtain ⟨_, hbd, _⟩ := romNodeWfB_struct_props htid hnode hStr
+                  have hdep := nodeDepth_struct htid hStr
+                  rw [hStr, ite_eq_left (by decide)] at hstep
+                  simp only [Option.some.injEq, Prod.mk.injEq] at hstep
                   rcases hstep with ⟨rfl, rfl, rfl, _⟩
                   have hWlt := romNode_struct_weight_lt B (tid := tid) (off := r.nodes[tid].a.toNat)
                     (cnt := r.nodes[tid].b.toNat) (by rw [hdep]; omega) (by dsimp [B]; omega)
                   refine ⟨⟨hposLe, hksLen, hksBd,
-                    hreplaceDepth _ _ _ hdepOk (by simp [frameDepthBound]), hkeysOk, ?_⟩, ?_⟩
+                    hreplaceDepth _ _ _ hdepOk
+                      (by dsimp only [frameDepthBound]; exact Nat.le_refl _),
+                    hkeysOk, ?_⟩, ?_⟩
                   · intro g hg
                     rcases List.mem_cons.mp hg with rfl | hgr
                     · exact ⟨⟨htid, hStr, Nat.le_refl _, rfl, hbd⟩,
-                        by simpa [frameDepthBound] using hfDepLe⟩
+                        by dsimp only [frameDepthBound] at hfDepLe ⊢; exact hfDepLe⟩
                     · exact hrestWf g hgr
                   · change frameWeight B r _ + stackWeight B r rest <
                       depthWeight B (nodeDepth r tid) + stackWeight B r rest
                     omega
-                · simp only [beq_false_of_ne hStr, Bool.false_eq_true, ↓reduceIte] at hstep
+                · rw [beq_false_of_ne hStr, ite_eq_right (by decide)] at hstep
                   have hleaf : r.nodes[tid].opc ≠ opOpt ∧ r.nodes[tid].opc ≠ opListVar ∧
                       r.nodes[tid].opc ≠ opListFixed ∧ r.nodes[tid].opc ≠ opMap ∧
                       r.nodes[tid].opc ≠ opUnion ∧ r.nodes[tid].opc ≠ opStruct :=
                     ⟨hOpt, hLV, hLF, hMap, hUni, hStr⟩
                   cases hlv : vmEvalLeaf r r.nodes[tid] wire pos with
-                  | none => simp [hlv] at hstep
+                  | none => rw [hlv] at hstep; cases hstep
                   | some pl =>
                     rcases pl with ⟨ep, tn⟩
-                    simp only [hlv, Option.some.injEq, Prod.mk.injEq] at hstep
+                    rw [hlv] at hstep; dsimp only at hstep
+                    simp only [Option.some.injEq, Prod.mk.injEq] at hstep
                     rcases hstep with ⟨rfl, rfl, rfl, _⟩
                     obtain ⟨hle, hepLe, _⟩ := vmEvalLeaf_pos_le hwf htid hw64 hleaf hlv
                     refine ⟨⟨hepLe, by omega, fun d hd => by have := hksBd d hd; omega,
                       htailDepth _ _ hdepOk, hkeysOk, hrestWf⟩, ?_⟩
                     change stackWeight B r rest < stackWeight B r (.val tid :: rest)
-                    simp only [stackWeight, frameWeight]; omega
+                    dsimp only [stackWeight, frameWeight]; omega
     | list elemTid rem =>
       obtain ⟨hebd, hnv, hremLe⟩ := hfWf
       cases rem with
       | zero =>
-        simp only [vmStep, Option.some.injEq, Prod.mk.injEq] at hstep
+        dsimp only [vmStep] at hstep
+        simp only [Option.some.injEq, Prod.mk.injEq] at hstep
         rcases hstep with ⟨rfl, rfl, rfl, _⟩
         refine ⟨⟨hposLe, hksLen, hksBd, htailDepth _ _ hdepOk, hkeysOk, hrestWf⟩, ?_⟩
-        simp only [stackWeight, frameWeight]; omega
+        dsimp only [stackWeight, frameWeight]; omega
       | succ k =>
-        simp only [vmStep, Option.some.injEq, Prod.mk.injEq] at hstep
+        dsimp only [vmStep] at hstep
+        simp only [Option.some.injEq, Prod.mk.injEq] at hstep
         rcases hstep with ⟨rfl, rfl, rfl, _⟩
         refine ⟨⟨hposLe, hksLen, hksBd,
-          ⟨by simp [frameDepthBound], hreplaceDepth _ _ _ hdepOk (by simp [frameDepthBound])⟩,
+          ⟨by dsimp only [frameDepthBound]; exact Nat.le_refl _,
+            hreplaceDepth _ _ _ hdepOk (by dsimp only [frameDepthBound]; exact Nat.le_refl _)⟩,
           hkeysOk, ?_⟩, ?_⟩
         · intro g hg
           rcases List.mem_cons.mp hg with rfl | hg1
-          · exact ⟨hebd, by simp [frameDepthBound] at hfDepLe ⊢; omega⟩
+          · exact ⟨hebd, by dsimp only [frameDepthBound] at hfDepLe ⊢; omega⟩
           · rcases List.mem_cons.mp hg1 with rfl | hgr
             · exact ⟨⟨hebd, hnv, by omega⟩, hfDepLe⟩
             · exact hrestWf g hgr
-        · simp only [stackWeight, frameWeight, Nat.add_mul, Nat.one_mul]; omega
+        · dsimp only [stackWeight, frameWeight]; rw [Nat.add_mul, Nat.one_mul]; omega
     | struct_ stid foff rem =>
       obtain ⟨hst, hStr, hfoGe, hsum, hbd⟩ := hfWf
       have hnode := romWf_node hwf hst
-      unfold romNodeWfB at hnode
-      simp [hStr, opStruct, opUint, opInt, opBool, opStr, opDataVar, opVoid, opFixed, opEnum,
-        opOpt, opListVar, opListFixed, opMap, opUnion] at hnode
-      obtain ⟨_, hbdS, hfs⟩ := structFieldsSliceB_props hnode.2
-      have hdep : nodeDepth r stid =
-          1 + maxStructDepth r.nodes r.tags r.fields stid
-            r.nodes[stid].a.toNat r.nodes[stid].b.toNat := by
-        unfold nodeDepth; rw [romNodeDepth]
-        simp [hst, hStr, opStruct, opOpt, opListVar, opListFixed, opMap, opUnion]
+      obtain ⟨_, hbdS, hfs⟩ := romNodeWfB_struct_props hst hnode hStr
+      have hdep := nodeDepth_struct hst hStr
       cases rem with
       | zero =>
-        simp only [vmStep, Option.some.injEq, Prod.mk.injEq] at hstep
+        dsimp only [vmStep] at hstep
+        simp only [Option.some.injEq, Prod.mk.injEq] at hstep
         rcases hstep with ⟨rfl, rfl, rfl, _⟩
         refine ⟨⟨hposLe, hksLen, hksBd, htailDepth _ _ hdepOk, hkeysOk, hrestWf⟩, ?_⟩
-        simp only [stackWeight, frameWeight]; omega
+        dsimp only [stackWeight, frameWeight]; omega
       | succ k =>
         have hfidx : foff < r.fields.size := by omega
-        simp only [vmStep, hfidx, ↓reduceDIte, Option.some.injEq, Prod.mk.injEq] at hstep
+        dsimp only [vmStep] at hstep
+        simp only [hfidx, ↓reduceDIte, Option.some.injEq, Prod.mk.injEq] at hstep
         rcases hstep with ⟨rfl, rfl, rfl, _⟩
         have hjlt : foff - r.nodes[stid].a.toNat < r.nodes[stid].b.toNat := by omega
         have hjEq : r.nodes[stid].a.toNat + (foff - r.nodes[stid].a.toNat) = foff := by omega
@@ -1982,46 +2222,39 @@ theorem vmStep_wf_and_weight {r : BareRom} (hwf : r.Wf) {wire : ByteArray}
           have hge := maxStructDepth_ge (nodes := r.nodes) (tags := r.tags) (fields := r.fields)
             (tid := stid) (off := r.nodes[stid].a.toNat) r.nodes[stid].b.toNat
             (foff - r.nodes[stid].a.toNat) hjlt (by omega) flt
-          simp only [hjEq, nodeDepth] at hge ⊢; omega
+          dsimp only [nodeDepth] at hge ⊢; simp only [hjEq] at hge; omega
         have hWle := depthWeight_mono B (show nodeDepth r (r.fields[foff]'hfidx).toNat ≤
           nodeDepth r stid - 1 by omega)
         refine ⟨⟨hposLe, hksLen, hksBd,
-          ⟨by simp [frameDepthBound]; exact hfdep,
-            hreplaceDepth _ _ _ hdepOk (by simp [frameDepthBound])⟩,
+          ⟨by dsimp only [frameDepthBound]; exact hfdep,
+            hreplaceDepth _ _ _ hdepOk (by dsimp only [frameDepthBound]; exact Nat.le_refl _)⟩,
           hkeysOk, ?_⟩, ?_⟩
         · intro g hg
           rcases List.mem_cons.mp hg with rfl | hg1
-          · exact ⟨hfbd', by simp [frameDepthBound] at hfDepLe ⊢; omega⟩
+          · exact ⟨hfbd', by dsimp only [frameDepthBound] at hfDepLe ⊢; omega⟩
           · rcases List.mem_cons.mp hg1 with rfl | hgr
             · exact ⟨⟨hst, hStr, by omega, by omega, by omega⟩, hfDepLe⟩
             · exact hrestWf g hgr
         · change stackWeight B r _ < stackWeight B r _
-          simp only [stackWeight, frameWeight, Nat.add_mul, Nat.one_mul]; omega
+          dsimp only [stackWeight, frameWeight]; rw [Nat.add_mul, Nat.one_mul]; omega
     | map mtid foff rem kbase =>
       obtain ⟨hmt, hMap, hfoEq, hbd2, hremLe⟩ := hfWf
       rcases hkeysOk with ⟨hkbLe, hkeysRest⟩
       have hnode := romWf_node hwf hmt
-      unfold romNodeWfB at hnode
-      simp [hMap, opMap, opUint, opInt, opBool, opStr, opDataVar, opVoid, opFixed, opEnum,
-        opOpt, opListVar, opListFixed] at hnode
-      obtain ⟨_, hklt, hvlt, ⟨hkbd, hkIs⟩, ⟨hvbd, _⟩⟩ := hnode.2
+      obtain ⟨_, hklt, hvlt, hkbd, hkIs, hvbd, _⟩ := romNodeWfB_map_props hmt hnode hMap
       have hbd1 : foff + 1 < r.fields.size := by omega
-      have hdep : nodeDepth r mtid =
-          1 + max (nodeDepth r (r.fields[r.nodes[mtid].a.toNat]'(by omega)).toNat)
-                  (nodeDepth r (r.fields[r.nodes[mtid].a.toNat + 1]'(by omega)).toNat) := by
-        unfold nodeDepth; rw [romNodeDepth]
-        simp [hmt, hMap, show r.nodes[mtid].a.toNat + 1 < r.fields.size by omega, hklt, hvlt,
-          opMap, opOpt, opListVar, opListFixed]
+      have hbd1m : r.nodes[mtid].a.toNat + 1 < r.fields.size := by omega
+      have hdep := nodeDepth_map hmt hMap hbd1m hklt hvlt
       cases rem with
       | zero =>
-        unfold vmStep at hstep
+        dsimp only [vmStep] at hstep
         by_cases hnd : hasNoDupsB ((ks.drop kbase).map (wireSlice wire)) = true
         · simp only [hnd, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hstep
           rcases hstep with ⟨rfl, rfl, rfl, _⟩
           have htakeLen : (ks.take kbase).length = kbase := List.length_take_of_le hkbLe
           refine ⟨⟨hposLe, by omega, fun d hd => hksBd d (List.mem_of_mem_take hd),
             htailDepth _ _ hdepOk, by rw [htakeLen]; exact hkeysRest, hrestWf⟩, ?_⟩
-          simp only [stackWeight, frameWeight]; omega
+          dsimp only [stackWeight, frameWeight]; omega
         · have hndf := Bool.eq_false_iff.mpr hnd
           simp only [hndf, Bool.false_eq_true, ↓reduceIte] at hstep; cases hstep
       | succ k =>
@@ -2035,22 +2268,23 @@ theorem vmStep_wf_and_weight {r : BareRom} (hwf : r.Wf) {wire : ByteArray}
             r.nodes[(r.fields[foff]'(by omega)).toNat].opc ≠ opStruct := by
           have hkIs' : nodeIsKeyB r.nodes[(r.fields[foff]'(by omega)).toNat] = true := by
             simpa [hfoEq] using hkIs
-          unfold nodeIsKeyB at hkIs'
+          dsimp only [nodeIsKeyB] at hkIs'
           simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hkIs'
           rcases hkIs' with (((((he | he) | he) | he) | he) | ⟨⟨he, _⟩, _⟩) <;> rw [he] <;> decide
         have hkNv : r.nodes[(r.fields[foff]'(by omega)).toNat].opc ≠ opVoid := by
           have hkIs' : nodeIsKeyB r.nodes[(r.fields[foff]'(by omega)).toNat] = true := by
             simpa [hfoEq] using hkIs
-          unfold nodeIsKeyB at hkIs'
+          dsimp only [nodeIsKeyB] at hkIs'
           simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hkIs'
           rcases hkIs' with (((((he | he) | he) | he) | he) | ⟨⟨he, _⟩, _⟩) <;> rw [he] <;> decide
-        unfold vmStep at hstep
+        dsimp only [vmStep] at hstep
         simp only [hbd1, hkbd', ↓reduceDIte] at hstep
         cases hlv : vmEvalLeaf r r.nodes[(r.fields[foff]'(by omega)).toNat] wire pos with
-        | none => simp [hlv] at hstep
+        | none => rw [hlv] at hstep; cases hstep
         | some pk =>
           rcases pk with ⟨kend, ktn⟩
-          simp only [hlv, Option.some.injEq, Prod.mk.injEq] at hstep
+          rw [hlv] at hstep; dsimp only at hstep
+          simp only [Option.some.injEq, Prod.mk.injEq] at hstep
           rcases hstep with ⟨rfl, rfl, rfl, _⟩
           obtain ⟨hle, hkeLe, hltPos⟩ := vmEvalLeaf_pos_le hwf hkbd' hw64 hkLeaf hlv
           have hposLt : pos < kend := hltPos hkNv
@@ -2059,8 +2293,8 @@ theorem vmStep_wf_and_weight {r : BareRom} (hwf : r.Wf) {wire : ByteArray}
           have hWle := depthWeight_mono B
             (show nodeDepth r (r.fields[foff + 1]'hbd1).toNat ≤ nodeDepth r mtid - 1 by omega)
           refine ⟨⟨hkeLe, by simp; omega, ?_,
-            ⟨by simp [frameDepthBound]; exact hvdep,
-              hreplaceDepth _ _ _ hdepOk (by simp [frameDepthBound])⟩,
+            ⟨by dsimp only [frameDepthBound]; exact hvdep,
+              hreplaceDepth _ _ _ hdepOk (by dsimp only [frameDepthBound]; exact Nat.le_refl _)⟩,
             ⟨by simp; omega, hkeysRest⟩, ?_⟩, ?_⟩
           · intro d hd
             rcases List.mem_append.mp hd with hdk | hds
@@ -2068,12 +2302,12 @@ theorem vmStep_wf_and_weight {r : BareRom} (hwf : r.Wf) {wire : ByteArray}
             · simp only [List.mem_singleton] at hds; subst hds; omega
           · intro g hg
             rcases List.mem_cons.mp hg with rfl | hg1
-            · exact ⟨hvbd', by simp [frameDepthBound] at hfDepLe ⊢; omega⟩
+            · exact ⟨hvbd', by dsimp only [frameDepthBound] at hfDepLe ⊢; omega⟩
             · rcases List.mem_cons.mp hg1 with rfl | hgr
               · exact ⟨⟨hmt, hMap, hfoEq, hbd2, by omega⟩, hfDepLe⟩
               · exact hrestWf g hgr
           · change stackWeight B r _ < stackWeight B r _
-            simp only [stackWeight, frameWeight, Nat.add_mul, Nat.one_mul]; omega
+            dsimp only [stackWeight, frameWeight]; rw [Nat.add_mul, Nat.one_mul]; omega
 
 end LeanQbe.T.Frontend.Bare.Vm
 
