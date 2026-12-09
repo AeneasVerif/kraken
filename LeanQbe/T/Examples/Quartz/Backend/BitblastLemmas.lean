@@ -220,7 +220,7 @@ theorem compileWordRange_append :
         (compileWordRange xs g env).bind fun (g1, env1) => compileWordRange ys g1 env1
   | [], _, _, _ => rfl
   | op :: xs, ys, g, env => by
-    simp only [List.cons_append, compileWordRange]
+    dsimp only [List.cons_append, compileWordRange]
     cases compileWordOp g env op with
     | none => rfl
     | some p => exact compileWordRange_append xs ys p.1 (env.push ⟨op.outWidth, p.2⟩)
@@ -390,11 +390,11 @@ theorem compileWordRange_sound :
       compileWordRange ops g envLit = some (g', envLit') →
       g ≤ g' ∧ BlastAigWf g' ∧ EnvCompileOk g' ρ (evalWordOps envBv ops) envLit'
   | [], g, _, _, _, _, _, hg, hok, hc => by
-    simp only [compileWordRange, Option.some.injEq, Prod.mk.injEq] at hc
-    rcases hc with ⟨rfl, rfl⟩
+    dsimp only [compileWordRange] at hc
+    rcases Option.some.inj hc with ⟨rfl, rfl⟩
     exact ⟨Aig.extends_rfl g, hg, hok⟩
   | op :: rest, g, _, _, envBv, envLit, _, hg, hok, hc => by
-    unfold compileWordRange at hc
+    dsimp only [compileWordRange] at hc
     rcases h1 : compileWordOp g envLit op with _ | ⟨g1, lv⟩
     · rw [h1] at hc; cases hc
     rw [h1] at hc; dsimp only at hc
@@ -449,13 +449,16 @@ private theorem flattenHVecLits_ok {g : Aig} {ρ : Nat → Bool} :
   | [], (), (), _ => ⟨rfl, fun _ h => by simp at h, fun i => Fin.elim0 i⟩
   | w :: ws, (_, _), (_, _), ⟨⟨hwf, hev⟩, htail⟩ => by
     obtain ⟨hsz, hbd, hevt⟩ := flattenHVecLits_ok htail
-    refine ⟨by simp [flattenHVecLits, hwf.sz, hsz, List.sum_cons], fun i hi => ?_, fun i => ?_⟩
+    refine ⟨by dsimp only [flattenHVecLits]; simp [hwf.sz, hsz, List.sum_cons],
+      fun i hi => ?_, fun i => ?_⟩
     · simp only [List.sum_cons] at hi
-      rw [flattenHVecLits, array_append_getD, hwf.sz]
+      dsimp only [flattenHVecLits]
+      rw [array_append_getD, hwf.sz]
       split
       · exact hwf.bd i (by assumption)
       · exact hbd (i - w) (by omega)
-    · rw [flattenHVecLits, array_append_getD, hwf.sz]
+    · dsimp only [flattenHVecLits]
+      rw [array_append_getD, hwf.sz]
       simp only [packBits]
       split
       · next hlt => exact hev i.val hlt
@@ -526,10 +529,10 @@ theorem compileWordToAigSeq_sound {In Reg Out : List Nat}
     g.Wf ∧ g.I = In.sum ∧ g.L = Reg.sum ∧ g.O = Out.sum ∧
     g.latchReset = m.latchReset ∧
     (∀ pc : List (Nat × Bool), g.toSeqCircuit pc = m.toSeqCircuit pc) := by
-  unfold compileWordToAigSeq at hc
+  dsimp only [compileWordToAigSeq] at hc
   rcases hcore : compileWordCore m with _ | ⟨g', env'⟩
-  · simp [hcore] at hc
-  simp only [hcore, Option.some.injEq] at hc; subst hc
+  · rw [hcore] at hc; cases hc
+  rw [hcore] at hc; dsimp only at hc; cases Option.some.inj hc
   obtain ⟨hg'A, hg', hEnv⟩ := compileWordCore_sound m hcore
   have hEnv0 := hEnv (unpackBits (Bits.zero In.sum)) (unpackBits (Bits.zero Reg.sum))
   obtain ⟨hnr_sz, hnr_bd, _⟩ := flattenHVecLits_ok (readHVecLits_ok hEnv0 m.nextRegSlots Reg 0)
@@ -557,7 +560,7 @@ theorem compileWordToAigSeq_sound {In Reg Out : List Nat}
   refine ⟨hwfSeq, rfl, rfl, rfl, rfl, fun pc => ?_⟩
   have hToAig : ({ A := In.sum + Reg.sum, nodes := g'.nodes } : Aig) = g' := by
     cases g'; cases hg'A; rfl
-  simp only [AigerSeq.toSeqCircuit, WordModule.toSeqCircuit, mkAigerSeqOfEnv, latchResetsMatch]
+  dsimp only [AigerSeq.toSeqCircuit, WordModule.toSeqCircuit, mkAigerSeqOfEnv, latchResetsMatch]
   congr 1 <;> funext inp st k
   · simpa [AigerSeq.evalLit, AigerSeq.toAig, hToAig, packBits_unpackBits, WordModule.step] using
       (flattenHVecLits_ok (readHVecLits_ok (hEnv (unpackBits inp) (unpackBits st))
@@ -597,18 +600,21 @@ theorem compileWordToAig19_base {In Reg Out : List Nat}
     (m : WordModule In Reg Out) {h : Aiger19}
     (hc : compileWordToAig19 m = some h) :
     compileWordToAigSeq m = some h.base := by
-  unfold compileWordToAig19 at hc; unfold compileWordToAigSeq
+  dsimp only [compileWordToAig19] at hc; dsimp only [compileWordToAigSeq]
   rcases hcore : compileWordCore m with _ | ⟨g', env'⟩
-  · simp [hcore] at hc
-  simp only [hcore, Option.some.injEq] at hc ⊢; rw [← hc]
+  · rw [hcore] at hc; cases hc
+  rw [hcore] at hc; dsimp only at hc; cases Option.some.inj hc; rfl
 
 /-- When `m.badSlots = #[]`, `compileWordToAig19 m` equals
 `(compileWordToAigSeq m).map Aiger19.ofSeq`. -/
 theorem compileWordToAig19_of_badSlots_empty {In Reg Out : List Nat}
     (m : WordModule In Reg Out) (hb : m.badSlots = #[]) :
     compileWordToAig19 m = (compileWordToAigSeq m).map Aiger19.ofSeq := by
-  unfold compileWordToAig19 compileWordToAigSeq
-  rcases compileWordCore m with _ | ⟨g', env'⟩ <;> simp [hb, readBadLits, Aiger19.ofSeq]
+  dsimp only [compileWordToAig19, compileWordToAigSeq]
+  rcases compileWordCore m with _ | ⟨g', env'⟩
+  · rfl
+  · dsimp only [Option.map, Aiger19.ofSeq]
+    simp [hb, readBadLits]
 
 /-- Full soundness of `compileWordToAig19`: `Aiger19.Wf`, `h.cons.size = 0`,
 `h.bad.size = m.badSlots.size`, exact `SeqCircuit` agreement, direct `packBits` step evaluation,
@@ -634,15 +640,17 @@ theorem compileWordToAig19_sound {In Reg Out : List Nat}
         h.base.evalLit (Bits.cast hI.symm (packBits ins))
           (Bits.cast hL.symm (packBits regs))
           (h.bad[prop]'(by
-            rcases h1 : compileWordCore m with _ | ⟨_, _⟩ <;>
-              simp [compileWordToAig19, h1] at hc
-            rw [← hc]; simpa [readBadLits] using hp)) =
+            dsimp only [compileWordToAig19] at hc
+            rcases h1 : compileWordCore m with _ | ⟨_, _⟩
+            · rw [h1] at hc; cases hc
+            rw [h1] at hc; dsimp only at hc; cases Option.some.inj hc
+            simpa [readBadLits] using hp)) =
           m.evalBad ins regs prop) := by
   have hbase := compileWordToAig19_base m hc
-  unfold compileWordToAig19 at hc
+  dsimp only [compileWordToAig19] at hc
   rcases hcore : compileWordCore m with _ | ⟨g', env'⟩
-  · simp [hcore] at hc
-  simp only [hcore, Option.some.injEq] at hc; subst hc
+  · rw [hcore] at hc; cases hc
+  rw [hcore] at hc; dsimp only at hc; cases Option.some.inj hc
   obtain ⟨hwfG, _, _, _, _, hcirc⟩ := compileWordToAigSeq_sound m hwf hbase
   obtain ⟨hI', hL', hO', heval⟩ := compileWordToAigSeq_eval_eq m hwf hbase
   rw [Subsingleton.elim hI' rfl, Subsingleton.elim hL' rfl, Subsingleton.elim hO' rfl] at heval
