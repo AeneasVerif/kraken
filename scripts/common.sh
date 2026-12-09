@@ -155,6 +155,81 @@ leanqbe_clang_extra_flags() {
   fi
 }
 
+leanqbe_clang_extra_flags_array() {
+  local arr_name="${1:-}"
+  local clang_bin="${2:-}"
+  local root="${3:-}"
+  [[ "$arr_name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || {
+    echo "leanqbe_clang_extra_flags_array: invalid array name '$arr_name'" >&2
+    return 2
+  }
+  eval "${arr_name}=()"
+  local _flag=""
+  while IFS= read -r _flag; do
+    [ -n "$_flag" ] && eval "${arr_name}+=(\"\$_flag\")"
+  done < <(leanqbe_clang_extra_flags "$clang_bin" "$root")
+}
+
+leanqbe_write_clang_wrapper() {
+  local wrapper_path="${1:?leanqbe_write_clang_wrapper: missing wrapper_path}"
+  local clang_bin="${2:?leanqbe_write_clang_wrapper: missing clang_bin}"
+  shift 2
+  mkdir -p "$(dirname "$wrapper_path")"
+  {
+    printf '#!/usr/bin/env bash\nexec %q' "$clang_bin"
+    local _arg=""
+    for _arg in "$@"; do
+      printf ' %q' "$_arg"
+    done
+    printf ' "$@"\n'
+  } > "$wrapper_path"
+  chmod +x "$wrapper_path"
+}
+
+leanqbe_resolve_cc_cmd() {
+  local arr_name="${1:-}"
+  local root="${2:-}"
+  local mode="${3:-}"
+  [[ "$arr_name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || {
+    echo "leanqbe_resolve_cc_cmd: invalid array name '$arr_name'" >&2
+    return 2
+  }
+  local _cc_bin="${CC:-}"
+  if [ -z "$_cc_bin" ]; then
+    if ! _cc_bin="$(leanqbe_resolve_clang "$root" 2>/dev/null)"; then
+      if [ "$mode" = "--fallback-cc" ]; then
+        _cc_bin="$(command -v gcc || command -v cc || true)"
+      fi
+    fi
+  fi
+  if [ -z "$_cc_bin" ]; then
+    echo "leanqbe_resolve_cc_cmd: no C compiler found (checked CC, CLANG, PATH, elan toolchain)" >&2
+    return 1
+  fi
+  local -a _cc_extra=()
+  leanqbe_clang_extra_flags_array _cc_extra "$_cc_bin" "$root"
+  eval "${arr_name}=(\"\$_cc_bin\")"
+  local _flag=""
+  for _flag in "${_cc_extra[@]+"${_cc_extra[@]}"}"; do
+    eval "${arr_name}+=(\"\$_flag\")"
+  done
+}
+
+leanqbe_export_cc_with_wrapper() {
+  local wrapper_dir="${1:?leanqbe_export_cc_with_wrapper: missing wrapper_dir}"
+  local root="${2:-}"
+  local -a _cc_cmd=()
+  leanqbe_resolve_cc_cmd _cc_cmd "$root" || return 1
+  if [ "${#_cc_cmd[@]}" -gt 1 ]; then
+    local _wrapper="${wrapper_dir%/}/clang"
+    leanqbe_write_clang_wrapper "$_wrapper" "${_cc_cmd[@]}"
+    CC="$_wrapper"
+  else
+    CC="${_cc_cmd[0]}"
+  fi
+  export CC
+}
+
 leanqbe_mem_total_mib() {
   if [ -n "${LEANQBE_TEST_MEM_TOTAL_MIB:-}" ]; then
     printf '%s\n' "$LEANQBE_TEST_MEM_TOTAL_MIB"

@@ -70,7 +70,7 @@ DEFAULT_LEANC_ARGS = [
 ]
 V6_LEANC_ARGS = ["-Os", "-DNDEBUG"]
 
-KNOWN_V6_OPCODES: frozenset[int] = frozenset([*range(127), *range(128, 143), 255])
+KNOWN_V6_OPCODES: frozenset[int] = frozenset([*range(127), *range(128, 156), 255])
 
 FUNC_DEF_RE = re.compile(
     r"LEAN_EXPORT\s+lean_object\*\s+"

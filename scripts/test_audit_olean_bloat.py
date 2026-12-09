@@ -12,6 +12,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS_DIR))
@@ -1622,6 +1623,46 @@ theorem t1 : True := by
             [(h.line, h.tactic, h.root) for h in dual_hits],
             [(5, "simp", "LeanQbe.T.Amd64.Native.opClean")],
         )
+
+    def test_scandir_olean_skips_symlinks_and_collects_modules(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            lib_dir = root / "lib"
+            sub = lib_dir / "LeanQbe" / "T"
+            sub.mkdir(parents=True)
+            f1 = sub / "Alpha.olean"
+            f2 = sub / "Beta.olean"
+            f1.write_bytes(b"")
+            f2.write_bytes(b"")
+            (sub / "Alpha.olean.private").write_bytes(b"")
+
+            outside = root / "outside"
+            outside.mkdir()
+            (outside / "Leaked.olean").write_bytes(b"")
+            (lib_dir / "SymDir").symlink_to(outside, target_is_directory=True)
+            (sub / "SymFile.olean").symlink_to(outside / "Leaked.olean")
+
+            self.assertTrue(aob._dir_has_olean(lib_dir))
+            found = {p.relative_to(lib_dir).as_posix() for p in aob._iter_olean_files(lib_dir)}
+            self.assertEqual(found, {"LeanQbe/T/Alpha.olean", "LeanQbe/T/Beta.olean"})
+            empty_dir = root / "empty"
+            empty_dir.mkdir()
+            (empty_dir / "SymOnly").symlink_to(outside, target_is_directory=True)
+            self.assertFalse(aob._dir_has_olean(empty_dir))
+
+    def test_warm_olean_dir_honors_xdg_cache_home(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            repo = root / "repo"
+            repo.mkdir()
+            xdg_cache = root / "xdg_cache"
+            warm_lib = xdg_cache / "lean-qbe" / "warm-main-wt" / ".lake" / "build" / "lib" / "lean"
+            warm_lib.mkdir(parents=True)
+            (warm_lib / "Mod.olean").write_bytes(b"")
+            with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(xdg_cache)}):
+                self.assertEqual(aob._default_warm_olean_dir(), warm_lib)
+                self.assertEqual(aob.resolve_olean_dirs(repo), [("warm", warm_lib)])
+                self.assertEqual(aob.build_arg_parser().parse_args([]).warm_dir, warm_lib)
 
 
 if __name__ == "__main__":

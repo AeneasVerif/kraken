@@ -583,6 +583,123 @@ int main(void) {
 """
         self._run_v6_c_harness(main_body_c)
 
+    def test_behavioral_v6_unsuper_fixes_15_79_and_superops_143_to_155(self) -> None:
+        """Execute fixed `unsuper_first_op` cases (15->11, 79->17) and superops 143..155 via V6."""
+        main_body_c = r"""
+int main(void) {
+  lean_object *words = lean_alloc_sarray(1, 50 * 8, 50 * 8);
+  uint8_t *wb = lean_sarray_cptr(words);
+  memset(wb, 0, 50 * 8);
+
+  /* 146 (st4x + st4x), 148 (st4x + addI64) */
+  /*  0 */ put_word5(wb, 0, 146, 4, 1, 2, 0, 4);        /* st4x [16 + (1<<2) + 4 = 24] = s4 */
+  /*  1 */ put_word5(wb, 1, 22, 7, 1, 2, 0, 8);         /* st4x [28] = s7 */
+  /*  2 */ put_word5(wb, 2, 148, 4, 1, 2, 0, 12);       /* st4x [32] = s4 */
+  /*  3 */ put_word5(wb, 3, 11, 8, 0, 0, 0, 9);         /* addI64 s8 = s0 + 9 */
+
+  /* 143 (ld4x + jtstC8) */
+  /*  4 */ put_word5(wb, 4, 143, 9, 1, 2, 0, 4);        /* ld4x s9 = [24] (0x11223344) */
+  /*  5 */ put_word5(wb, 5, 50, 9, 0, 0, 0, 7 * 8);     /* jtstC8 s9 & consts[0](0x200000) -> 7 */
+  /*  6 */ put_word5(wb, 6, 255, 0, 0, 0, 0, 0);        /* TRAP */
+
+  /* 144 (ld4x + jtst8) */
+  /*  7 */ put_word5(wb, 7, 144, 10, 1, 2, 0, 8);       /* ld4x s10 = [28] (0x55667788) */
+  /*  8 */ put_word5(wb, 8, 61, 10, 8, 0, 0, 10 * 8);   /* jtst8 s10 & 8 -> 10 */
+  /*  9 */ put_word5(wb, 9, 255, 0, 0, 0, 0, 0);        /* TRAP */
+
+  /* 145 (ld1x + jntst8) */
+  /* 10 */ put_word5(wb, 10, 145, 11, 1, 3, 0, 4);      /* ld1x s11 = [16 + 4 + 4 = 24] (0x44) */
+  /* 11 */ put_word5(wb, 11, 72, 11, 1, 0, 0, 13 * 8); /* jntst8 (s11 & 1)==0 -> 13 */
+  /* 12 */ put_word5(wb, 12, 255, 0, 0, 0, 0, 0);       /* TRAP */
+
+  /* 147 (ld4x + jne) */
+  /* 13 */ put_word5(wb, 13, 147, 12, 1, 2, 0, 12);     /* ld4x s12 = [32] (0x11223344) */
+  /* 14 */ put_word5(wb, 14, 46, 12, 7, 0, 0, 16 * 8); /* jne s12 != s7 -> 16 */
+  /* 15 */ put_word5(wb, 15, 255, 0, 0, 0, 0, 0);       /* TRAP */
+
+  /* 15 (addI64 + jult), NOT 12 (lshrI); 79 (addI32 + jult), NOT 66 (ld1x) */
+  /* 16 */ put_word5(wb, 16, 15, 13, 0, 0, 0, 5);       /* s13 = s0 + 5 = 0x100000005ULL */
+  /* 17 */ put_word5(wb, 17, 0, 13, 6, 0, 0, 6 * 8);    /* jult s13 < s6 (false) */
+  /* 18 */ put_word5(wb, 18, 79, 14, 0, 0, 0, 7);       /* s14 = (uint32_t)(s0 + 7) = 7ULL */
+  /* 19 */ put_word5(wb, 19, 0, 14, 6, 0, 0, 21 * 8);   /* jult s14 < s6 (7 < 10 -> 21) */
+  /* 20 */ put_word5(wb, 20, 255, 0, 0, 0, 0, 0);       /* TRAP */
+
+  /* 149..155 (cmp* + select) */
+  /* 21 */ put_word5(wb, 21, 149, 17, 5, 6, 0, 0);      /* cmpUgt: 20 > 10 = 1 */
+  /* 22 */ put_word5(wb, 22, 136, 18, 17, 15, 16, 0);   /* s18 = 111 */
+  /* 23 */ put_word5(wb, 23, 150, 19, 5, 6, 0, 0);      /* cmpUlt: 20 < 10 = 0 */
+  /* 24 */ put_word5(wb, 24, 136, 20, 19, 15, 16, 0);   /* s20 = 222 */
+  /* 25 */ put_word5(wb, 25, 151, 21, 5, 0, 0, 10);     /* cmpIne32: 20 != 10 = 1 */
+  /* 26 */ put_word5(wb, 26, 136, 22, 21, 15, 16, 0);   /* s22 = 111 */
+  /* 27 */ put_word5(wb, 27, 152, 23, 6, 0, 0, 10);     /* cmpIeq32: 10 == 10 = 1 */
+  /* 28 */ put_word5(wb, 28, 136, 24, 23, 15, 16, 0);   /* s24 = 111 */
+  /* 29 */ put_word5(wb, 29, 153, 25, 6, 5, 0, 0);      /* cmpUge: 10 >= 20 = 0 */
+  /* 30 */ put_word5(wb, 30, 136, 26, 25, 15, 16, 0);   /* s26 = 222 */
+  /* 31 */ put_word5(wb, 31, 154, 27, 6, 0, 0, 10);     /* cmpIuge32: 10 >= 10 = 1 */
+  /* 32 */ put_word5(wb, 32, 136, 28, 27, 15, 16, 0);   /* s28 = 111 */
+  /* 33 */ put_word5(wb, 33, 155, 29, 5, 5, 0, 0);      /* cmpEq: 20 == 20 = 1 */
+  /* 34 */ put_word5(wb, 34, 136, 30, 29, 15, 16, 0);   /* s30 = 111 */
+
+  const uint8_t out_slots[14] = {8, 9, 10, 11, 12, 13, 14, 18, 20, 22, 24, 26, 28, 30};
+  for (size_t k = 0; k < 14; k++) {
+    put_word5(wb, 35 + k, 95, out_slots[k], 1, 0, 0, (uint32_t)(112 + k * 8));
+  }
+  /* 49 */ put_word5(wb, 49, 68, 13, 0, 0, 0, 0);       /* RET s13 */
+
+  lean_object *consts = lean_alloc_sarray(1, 8, 8);
+  uint64_t c0 = 0x200000ULL;
+  memcpy(lean_sarray_cptr(consts), &c0, 8);
+  lean_object *cold = lean_alloc_array(1, 1);
+  lean_array_cptr(cold)[0] = lean_alloc_ctor(59, 0, 0); /* RT_TRAP = 59 */
+  lean_object *fns = lean_alloc_array(1, 1);
+  lean_array_cptr(fns)[0] = mk_fn_info(0, 50, 17, 1, 32);
+  lean_object *empty_arr = lean_alloc_array(0, 0);
+
+  lean_object *pp = lean_alloc_ctor(0, 7, 0);
+  lean_ctor_set(pp, 0, words); lean_ctor_set(pp, 1, consts); lean_ctor_set(pp, 2, cold);
+  lean_ctor_set(pp, 3, fns); lean_ctor_set(pp, 4, empty_arr);
+  lean_inc_ref(empty_arr); lean_ctor_set(pp, 5, empty_arr);
+  lean_inc_ref(empty_arr); lean_ctor_set(pp, 6, empty_arr);
+  pp->m_rc = 0;
+
+  lean_object *hi = lean_alloc_sarray(1, 256, 256);
+  memset(lean_sarray_cptr(hi), 0, 256);
+  const uint64_t init_vals[17] = {
+    0x100000000ULL, 16ULL, 1ULL, 4ULL, 0x11223344ULL, 20ULL, 10ULL, 0x55667788ULL,
+    0, 0, 0, 0, 0, 0, 0, 111ULL, 222ULL
+  };
+  memcpy(lean_sarray_cptr(hi), init_vals, sizeof(init_vals));
+
+  lean_object *mem = lean_alloc_sarray(1, 256, 256);
+  memset(lean_sarray_cptr(mem), 0, 256);
+
+  lean_object *res = lp_LeanQbe_LeanQbe_T_FastInterp_runPackedSafe___redArg(pp, 0, hi, mem, lean_box(0), 1);
+  lean_object *lst = lean_ctor_get(res, 0);
+  lean_object *mout = lean_ctor_get(res, 1);
+  if (lean_is_scalar(lst)) abort();
+  if (lean_unbox_uint64(lean_ctor_get(lst, 0)) != 0x100000005ULL) abort();
+
+  const uint8_t *mp = lean_sarray_cptr(mout);
+  uint32_t st0 = 0, st1 = 0, st2 = 0;
+  memcpy(&st0, mp + 24, 4); memcpy(&st1, mp + 28, 4); memcpy(&st2, mp + 32, 4);
+  if (st0 != 0x11223344U || st1 != 0x55667788U || st2 != 0x11223344U) abort();
+
+  uint64_t got[14] = {0};
+  memcpy(got, mp + 128, sizeof(got));
+  const uint64_t exp[14] = {
+    0x100000009ULL, 0x11223344ULL, 0x55667788ULL, 0x44ULL,
+    0x11223344ULL, 0x100000005ULL, 7ULL,
+    111ULL, 222ULL, 111ULL, 111ULL, 222ULL, 111ULL, 111ULL
+  };
+  for (size_t k = 0; k < 14; k++) {
+    if (got[k] != exp[k]) abort();
+  }
+  lean_dec_ref(res);
+  return 0;
+}
+"""
+        self._run_v6_c_harness(main_body_c)
+
 
 if __name__ == "__main__":
     unittest.main()
