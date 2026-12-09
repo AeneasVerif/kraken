@@ -20,7 +20,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 @[expose] def _locs : Array (Loc x64Isa.Reg x64Isa.VReg x64Isa.Cond) := #[
   (.vec RegMm.mm0), (.gpr Reg64.rax), (.flag CondCode.c), (.gpr Reg64.rdi), (.flag CondCode.nz),
   (.gpr Reg64.rbx), (.gpr Reg64.r12), (.gpr Reg64.rcx), (.gpr Reg64.r15), (.gpr Reg64.rbp),
-  (.flag CondCode.z), (.gpr Reg64.rdx), (.flag CondCode.nc), (.gpr Reg64.rsi), (.gpr Reg64.r8),
+  (.flag CondCode.z), (.gpr Reg64.rdx), (.gpr Reg64.rsi), (.flag CondCode.nc), (.gpr Reg64.r8),
   (.gpr Reg64.r9), (.gpr Reg64.r14)]
 
 @[expose] def _decH (chunks : Array String) : x64Isa.Hints :=
@@ -47,29 +47,30 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   [(("kissat_tiers_init", [i64], []), 0)]
 
 @[expose] def hint_kissat_compute_tier_limits_mode : x64Isa.Hints := _decH #[
-  "XQ281404090A050505470B0C0B030102440627020B0C01010D0307010C0317010E0C6D0F0C0F070C0D0F0E",
-  "0D0F010C0B024B0E0B220B74111702078034G68550300014E54G68A9134010044GA9E5682314020134G68A",
-  "92EB3020154G68A9V6E5135010234G68A94EB173040064G68A9XE3V6E54BE716040314G010001040210430",
-  "XeqYzuWWWWZWWWWWWkWXmW20eWWWeWWWWWWWWYWeWWW80aWWWamWWYWWXaXWaWWW40iuWWWXfWWYmWWcWqoW00",
-  "dx/t/x/o/alu/lytz/od+dN000052045600"]
+  "YJ281404090A0607074B0C0D0C0C1B0E0D0E0B1C0E0D0E0E1C0B0D03030102024B0C0D0C03010244052702",
+  "0B0D01010C0307010D03160607010E0D6C0F0D0F070D0C0F0E0C0F010D0B024B0E0B220B74111702079034",
+  "G6855030001468C64GA9134010054GA9E768C62315020054GA9E768C62315020334G68A92EB3020154G68A",
+  "9XT5C6135010234G68A94EB173040064G68A9YC3XT5YE64BE716040314G010001040210430XeqYzuWWWWZW",
+  "WWWWWZmWiWWeaYXmW20eWWWeWWWWWWWWWmYWWgWWWWWWW80aWWWamWWYWWWfWeXWWbWWWWWWW40iuWWWXfWYWq",
+  "WWXmbaWbYneqoW00dx/t/x/o/alu/x/b/lyn/mnuykd+dN000052045600"]
 @[expose] def ext_kissat_compute_tier_limits_mode : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0),
    (("f64u_from_u64", [i64], [i64]), 16),
    (("f64u_mul", [i64, i64], [i64]), 80)]
 
 @[expose] def hint_kissat_compute_and_set_tier_limits : x64Isa.Hints := _decH #[
-  "2340D00030000000XN0000000"]
+  "2340C00030000000XN0000000"]
 @[expose] def ext_kissat_compute_and_set_tier_limits : List (SigEntry × Nat) :=
   [(("kissat_compute_tier_limits_mode", [i64, i64], []), 128)]
 
 @[expose] def hint_kissat_update_tier_limits : x64Isa.Hints := _decH #[
-  "C343102240D110702070A0717200000000145010001020230aWnmy30aW80YW4000Z+dxx/N00001200"]
+  "C343102240C110702070A0717200000000145010001020230aWnmy30aW80YW4000Z+dxx/N00001200"]
 @[expose] def ext_kissat_update_tier_limits : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0),
    (("kissat_compute_tier_limits_mode", [i64, i64], []), 128)]
 
 @[expose] def hint_kissat_record_glue_used : x64Isa.Hints := _decH #[
-  "E4421070C0601010621020131020130000000024556020001245C7020001040010230dWcWi30XWXWWW80mW",
+  "E4421070D0601010621020131020130000000024556020001245C7020001040010230dWcWi30XWXWWW80mW",
   "mWW40ZWZWW00X+/+/x/N000022000"]
 @[expose] def ext_kissat_record_glue_used : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0)]
@@ -85,27 +86,27 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   [(("kissat_tiers_init", [i64], []), 0)]
 
 @[expose] def hint_kissat_delaying : x64Isa.Hints := _decH #[
-  "52C243104013001100100000000124556020001040010230ZmC0mX00eWH0Xm00Z/l+T000022000"]
+  "52D243104013001100100000000124556020001040010230ZmC0mX00eWH0Xm00Z/l+T000022000"]
 @[expose] def ext_kissat_delaying : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0)]
 
 @[expose] def hint_kissat_bump_delay : x64Isa.Hints := _decH #[
-  "62C243102070120000000124556020001040010231E51yZmC0X00H0inm00l+l+T000022000"]
+  "62D243102070120000000124556020001040010231E51yZmC0X00H0inm00l+l+T000022000"]
 @[expose] def ext_kissat_bump_delay : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0)]
 
 @[expose] def hint_kissat_reduce_delay : x64Isa.Hints := _decH #[
-  "42C24310120000000124556020001040010230dZmC0X00H0ZXm00Z//+T000022000"]
+  "42D24310120000000124556020001040010230dZmC0X00H0ZXm00Z//+T000022000"]
 @[expose] def ext_kissat_reduce_delay : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0)]
 
 @[expose] def hint_kissat_get_watermark : x64Isa.Hints := _decH #[
-  "32C2431200110010124556020001040010230ZmC0X00H0Xm00X/+T000022000"]
+  "32D2431200110010124556020001040010230ZmC0X00H0Xm00X/+T000022000"]
 @[expose] def ext_kissat_get_watermark : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0)]
 
 @[expose] def hint_kissat_set_watermark : x64Isa.Hints := _decH #[
-  "23C2420000000136B45560300030400102362307022700ZmC0X00H0Xm00X/+T000122000"]
+  "23D2420000000136B45560300030400102362307022700ZmC0X00H0Xm00X/+T000122000"]
 @[expose] def ext_kissat_set_watermark : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0)]
 
@@ -115,8 +116,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   [(("kissat_tiers_init", [i64], []), 0)]
 
 @[expose] def hint_kissat_decision_rate_update : x64Isa.Hints := _decH #[
-  "YB3411010411010101870307071101240604010101310703034G380C5C030G07010A0C010C0303030G0G0G",
-  "0D0D11040B01010B0D0B0D0C01070B010D010C010B0C010B070G0B0G0C0G341A0150000000014501000014",
+  "YB3411010411010101870307071101240604010101310703034G380D5D030G07010A0D010D0303030G0G0G",
+  "0C0C11040B01010B0C0B0C0D01070B010C010D010B0D010B070G0B0G0D0G341A0150000000014501000014",
   "5010002345X36Q3030001345X36XN81G3010402023YA2048XM2048120480eWWWWWkyXuWceigreaa30YWWWW",
   "WWWW80eWWWWWWWWfeWXWWWWXWWWWWWXW40mWWcWWWWWcimueWWWWWXWW00+/lz/a+lz//bklz////zl/////z/",
   "N00004204500"]
@@ -128,7 +129,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
    (("f64u_add_slow", [i64, i64], [i64]), 48)]
 
 @[expose] def hint_kissat_decision_rate_allow : x64Isa.Hints := _decH #[
-  "C3411010A2401333D04021A123001100100000000014501000202023R23030dkia3080mmWXW40ZcWW00dsw",
+  "C3411010A2401333C04021A123001100100000000014501000202023R23030dkia3080mmWXW40ZcWW00dsw",
   "/+z/N00011200"]
 @[expose] def ext_kissat_decision_rate_allow : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0),

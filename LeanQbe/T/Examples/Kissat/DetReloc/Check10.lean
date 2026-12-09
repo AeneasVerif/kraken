@@ -29,16 +29,16 @@ public section
 @[expose] def shard10Hints (_ : Sym) : BlockHints := .empty
 
 private theorem s10_0_0 :
-    fnsRelocChecked kissatRelocCfg kissatPhaseTbl shard10Hints (Forward.fns.take 7) = true := by
+    fnsRelocChecked kissatRelocCfg kissatPhaseTbl shard10Hints (Forward.fns.take 6) = true := by
   t_kernel_rfl
 
 private theorem s10_0_1 :
-    fnsRelocChecked kissatRelocCfg kissatPhaseTbl shard10Hints (Forward.fns.drop 7) = true := by
+    fnsRelocChecked kissatRelocCfg kissatPhaseTbl shard10Hints (Forward.fns.drop 6) = true := by
   t_kernel_rfl
 
 private theorem s10_0 :
     fnsRelocChecked kissatRelocCfg kissatPhaseTbl shard10Hints Forward.fns = true :=
-  fnsRelocChecked_take_drop 7 s10_0_0 s10_0_1
+  fnsRelocChecked_take_drop 6 s10_0_0 s10_0_1
 
 private theorem s10_1_0 :
     fnsRelocChecked kissatRelocCfg kissatPhaseTbl shard10Hints (Gates.fns.take 7) = true := by

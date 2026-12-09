@@ -44,7 +44,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Clause
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Clause
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Tiers
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Tiers
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Tiers.KissatDecisionRateUpdate
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Tiers.KissatComputeTierLimitsMode
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Bump
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Bump
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Bump.KissatSortBumpQueue
@@ -480,9 +480,17 @@ theorem h_sub_Clause :
 private theorem h_Tiers_0 :
     [Oracle.Arm64.Tiers.hint_kissat_tiers_init,
       Oracle.Arm64.Tiers.hint_kissat_tiers_ensure_init,
-      Oracle.Arm64.Tiers.hint_kissat_add_ticks, Oracle.Arm64.Tiers.hint_kissat_sync_tier_limits,
-      Oracle.Arm64.Tiers.hint_kissat_compute_tier_limits_mode,
-      Oracle.Arm64.Tiers.hint_kissat_compute_and_set_tier_limits,
+      Oracle.Arm64.Tiers.hint_kissat_add_ticks, Oracle.Arm64.Tiers.hint_kissat_sync_tier_limits] =
+      chunksHints Arm64.Tiers.cert.part0.chunks := by
+  t_kernel_rfl
+
+private theorem h_Tiers_1 :
+    [Oracle.Arm64.Tiers.hint_kissat_compute_tier_limits_mode] =
+      chunksHints Arm64.Tiers.KissatComputeTierLimitsMode.cert.chunks := by
+  t_kernel_rfl
+
+private theorem h_Tiers_2 :
+    [Oracle.Arm64.Tiers.hint_kissat_compute_and_set_tier_limits,
       Oracle.Arm64.Tiers.hint_kissat_update_tier_limits,
       Oracle.Arm64.Tiers.hint_kissat_record_glue_used,
       Oracle.Arm64.Tiers.hint_kissat_get_tier1_limit,
@@ -490,32 +498,24 @@ private theorem h_Tiers_0 :
       Oracle.Arm64.Tiers.hint_kissat_bump_delay, Oracle.Arm64.Tiers.hint_kissat_reduce_delay,
       Oracle.Arm64.Tiers.hint_kissat_get_watermark,
       Oracle.Arm64.Tiers.hint_kissat_set_watermark,
-      Oracle.Arm64.Tiers.hint_kissat_decision_rate_init] =
-      chunksHints Arm64.Tiers.cert.part0.chunks := by
-  t_kernel_rfl
-
-private theorem h_Tiers_1 :
-    [Oracle.Arm64.Tiers.hint_kissat_decision_rate_update] =
-      chunksHints Arm64.Tiers.KissatDecisionRateUpdate.cert.chunks := by
-  t_kernel_rfl
-
-private theorem h_Tiers_2 :
-    [Oracle.Arm64.Tiers.hint_kissat_decision_rate_allow] =
+      Oracle.Arm64.Tiers.hint_kissat_decision_rate_init,
+      Oracle.Arm64.Tiers.hint_kissat_decision_rate_update,
+      Oracle.Arm64.Tiers.hint_kissat_decision_rate_allow] =
       chunksHints Arm64.Tiers.cert.part1.chunks := by
   t_kernel_rfl
 
 theorem h_sub_Tiers :
     Oracle.Arm64.Tiers.hints =
       chunksHints (SegChunks.allChunks
-      [Arm64.Tiers.cert.part0, Arm64.Tiers.KissatDecisionRateUpdate.cert,
+      [Arm64.Tiers.cert.part0, Arm64.Tiers.KissatComputeTierLimitsMode.cert,
         Arm64.Tiers.cert.part1]) := by
   change
     [Oracle.Arm64.Tiers.hint_kissat_tiers_init,
       Oracle.Arm64.Tiers.hint_kissat_tiers_ensure_init,
       Oracle.Arm64.Tiers.hint_kissat_add_ticks,
-      Oracle.Arm64.Tiers.hint_kissat_sync_tier_limits,
-      Oracle.Arm64.Tiers.hint_kissat_compute_tier_limits_mode,
-      Oracle.Arm64.Tiers.hint_kissat_compute_and_set_tier_limits,
+      Oracle.Arm64.Tiers.hint_kissat_sync_tier_limits] ++
+    ([Oracle.Arm64.Tiers.hint_kissat_compute_tier_limits_mode] ++
+    [Oracle.Arm64.Tiers.hint_kissat_compute_and_set_tier_limits,
       Oracle.Arm64.Tiers.hint_kissat_update_tier_limits,
       Oracle.Arm64.Tiers.hint_kissat_record_glue_used,
       Oracle.Arm64.Tiers.hint_kissat_get_tier1_limit,
@@ -524,9 +524,9 @@ theorem h_sub_Tiers :
       Oracle.Arm64.Tiers.hint_kissat_reduce_delay,
       Oracle.Arm64.Tiers.hint_kissat_get_watermark,
       Oracle.Arm64.Tiers.hint_kissat_set_watermark,
-      Oracle.Arm64.Tiers.hint_kissat_decision_rate_init] ++
-    ([Oracle.Arm64.Tiers.hint_kissat_decision_rate_update] ++
-    [Oracle.Arm64.Tiers.hint_kissat_decision_rate_allow]
+      Oracle.Arm64.Tiers.hint_kissat_decision_rate_init,
+      Oracle.Arm64.Tiers.hint_kissat_decision_rate_update,
+      Oracle.Arm64.Tiers.hint_kissat_decision_rate_allow]
     ) = _
   refine hints_cons_eq (T := armTarget) ?_ ?_
   · exact h_Tiers_0

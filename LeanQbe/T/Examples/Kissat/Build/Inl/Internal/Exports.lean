@@ -86,8 +86,8 @@ open LeanQbe.T
     TFlat.jnz (.var 0)
       (TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 6, .imm (BitVec.ofNat 64 504), ())⟩ <|
       TFlat.load i64 (.var 0) <|
-      TFlat.let_ (ts := [i64]) ⟨.mul i64, (.var 0, .imm (BitVec.ofNat 64 1000), ())⟩ <|
-      TFlat.let_ (ts := [i64]) ⟨.mul i64, (.var 4, .imm (BitVec.ofNat 64 990), ())⟩ <|
+      TFlat.let_ (ts := [i64]) ⟨.mul i64, (.var 0, .imm (BitVec.ofNat 64 10000), ())⟩ <|
+      TFlat.let_ (ts := [i64]) ⟨.mul i64, (.var 4, .imm (BitVec.ofNat 64 99), ())⟩ <|
       TFlat.let_ (ts := [.bool]) ⟨.cmp .uge i64 .bool rfl, (.var 1, .var 0, ())⟩ <|
       TFlat.jnz (.var 0)
         (TFlat.jump (ts := [.bool]) 0 (.imm true, ())) <|

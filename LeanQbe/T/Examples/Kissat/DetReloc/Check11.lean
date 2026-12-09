@@ -29,12 +29,12 @@ public section
 
 private theorem s11_0_0 :
     fnsRelocChecked kissatRelocCfg kissatPhaseTbl shard11Hints
-      (Eliminate.fns.take 5) = true := by
+      (Eliminate.fns.take 4) = true := by
   t_kernel_rfl
 
 private theorem s11_0_1 :
     fnsRelocChecked kissatRelocCfg kissatPhaseTbl shard11Hints
-      ((Eliminate.fns.drop 5).take 3) = true := by
+      ((Eliminate.fns.drop 4).take 4) = true := by
   t_kernel_rfl
 
 private theorem s11_0_2 :
@@ -49,8 +49,8 @@ private theorem s11_0_3 :
 
 private theorem s11_0 :
     fnsRelocChecked kissatRelocCfg kissatPhaseTbl shard11Hints Eliminate.fns = true :=
-  fnsRelocChecked_take_drop 5 s11_0_0 <|
-  fnsRelocChecked_drop_split 5 3 s11_0_1 <|
+  fnsRelocChecked_take_drop 4 s11_0_0 <|
+  fnsRelocChecked_drop_split 4 4 s11_0_1 <|
   fnsRelocChecked_drop_split 8 2 s11_0_2 s11_0_3
 
 private theorem s11_1_0 :

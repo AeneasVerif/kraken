@@ -76,34 +76,45 @@ If you are new to the repository, start with the small standalone packages under
 
 ---
 
-## Dual-Architecture Native Performance (`644fdcc59`)
+## Dual-Architecture Native Performance (`05e693bb3`)
 
 Measured on dedicated **AMD EPYC Zen 5** (`x86-64`, `AMD EPYC 9B45`) and **Arm Neoverse-V2**
 (`AArch64`) servers with `0` parity errors, `0` cross-solver or cross-ISA disagreements, and
-`102/102` 36-key Kissat telemetry parity across both ISAs (lower ratios are faster):
+`102/102` 48-key Kissat telemetry parity across both ISAs (lower ratios are faster):
 
-- **8-Suite Verified C0 (`LeanQbe` vs. `clang -O3`, `29` workloads, `5×` ABBA medians):**
-  `0.960×` `Med GM` (`0.839×` `.text`) on AMD EPYC Zen 5 (`Collatz 0.917×`, `BigNum 0.732×`,
-  `Cec 0.990×`, `Kissat 1.006×`); `1.006×` `Med GM` (`0.926×` `.text`) on Arm Neoverse-V2
-  (`BigNum 0.839×`, `UnionFind 0.917×`, `LRAT 1.003×`, `Kissat 1.037×`).
-- **Kissat 4.0.4 (`obj-certified`, `418` fns, `relocs = []`):**
-  - *Suite A Reconciled (`N = 1,120 @ 30.0 s`):* on AMD EPYC Zen 5, `C4 obj-certified` (`320,065 B`
-    `.text`) solves `1,044/1,120` (`PAR-2 6.098 s`), matching `C0-direct` (`clang -O3`, `1,044`,
-    `6.097 s`) at `1.0098× W-GM / 1.0007× W-AM` (`1.0494× W-GM / 1.1737× W-AM` vs. upstream Kissat
-    4.0.4 `C1`). On Arm Neoverse-V2, `C4 obj-certified` (`290,628 B` `.text`) solves `1,040/1,120`
-    (`PAR-2 6.375 s`) at `0.9981× W-GM / 1.0930× W-AM` vs. `C1` (`1.0654× W-GM / 1.0582× W-AM` vs.
-    `C0-direct`).
-  - *107-CNF `3×` Median Suite (`@ 30.0 s`):* `C4 obj-certified` solves `102/107` on both ISAs —
-    `1.0005× W-GM / 0.9907× W-AM` vs. `C0-direct` and `1.0020× W-GM / 0.9897× W-AM` vs. `C1` on AMD
-    EPYC Zen 5 (`PAR-2 3.462 s`); `1.0173× W-GM / 1.0312× W-AM` vs. `C0-direct` and
-    `0.9798× W-GM / 0.9157× W-AM` vs. `C1` (`101/107`, `PAR-2 3.833 s`) on Arm Neoverse-V2.
+- **8-Suite Verified C0 (`LeanQbe` vs. `clang -O3`, `29` workloads, `5×` ABBA medians, + 9th `SundanceCheck` C0 gate):**
+  `0.955×` `Med GM` (`0.809×` `.text`) on AMD EPYC Zen 5 (`BigNum 0.705×`, `Collatz 0.894×`,
+  `Bitblast 0.999×`, `Cec 1.004×`, `Kissat 1.006×`; `0.945×` `9`-suite `Med GM` with
+  `SundanceCheck 0.870×`); `0.993×` `Med GM` (`0.884×` `.text`, `0` Arm64 `FallNOP` bytes) on Arm
+  Neoverse-V2 (`BigNum 0.821×`, `UnionFind 0.912×`, `LRAT 1.018×`, `Bitblast 1.042×`, `Arisca
+  1.044×`, `Kissat 1.046×`; `0.981×` `9`-suite `Med GM` with `SundanceCheck 0.886×`).
+- **Kissat 4.0.4 (`obj-certified`, `418` fns, `relocs = []`, `512 MiB` adaptive workspace):**
+  - *Suite A Reconciled (`N = 1,120 @ 30.0 s`):* on AMD EPYC Zen 5, `C4 obj-certified` (`305,169 B`
+    `.text`) solves `1,070/1,120` (`PAR-2 4.258 s`, `+26` solves vs. `644fdcc59`), matching
+    `C0-direct` (`clang -O3`, `1,070`, `4.259 s`) at `1.0038× W-GM / 0.9991× W-AM` (`1.0062× W-GM /
+    1.0446× W-AM` vs. upstream Kissat 4.0.4 `C1`, `1,075`, `4.037 s`). On Arm Neoverse-V2,
+    `C4 obj-certified` (`267,044 B` `.text`) solves `1,069/1,120` (`PAR-2 4.631 s`, `+29` solves vs.
+    `644fdcc59`), surpassing `C1` (`1,068`, `4.794 s`) at `0.9349× W-GM / 0.9393× W-AM` (`1.0498×
+    W-GM / 1.0503× W-AM` vs. `C0-direct`).
+  - *107-CNF `3×` Median Suite (`@ 30.0 s`):* `C4 obj-certified` solves `102/107` on both ISAs
+    (`C4_obj_bm` `103/107`, `PAR-2 3.173 s` on Zen 5) — `1.0009× W-GM / 0.9867× W-AM` vs.
+    `C0-direct` and `1.0014× W-GM / 0.9830× W-AM` vs. `C1` on AMD EPYC Zen 5 (`PAR-2 3.458 s`);
+    `1.0161× W-GM / 1.0262× W-AM` vs. `C0-direct` and `0.9791× W-GM / 0.9056× W-AM` vs. `C1`
+    (`101/107`, `PAR-2 3.832 s`) on Arm Neoverse-V2.
+- **Sundance `dev` 4-Stage Self-Certifying SMT Proof Overhead (`320` SMT2 + `4` CPC1, `56` certified UNSAT proofs):**
+  `162/320` solved identically by `LeanQbe` and `clang -O3` (`0` contradictions, `100%` checked
+  SAT models & UNSAT CPCP certificates); standalone `sundance_check_bytes` (`sun_chk_qbe`) median
+  check time is `0.021 ms` (`32.69 MB/s`, `9.8%` median share of certified runtime, `1.369×`
+  geomean `total_certified / solve_only`) on AMD EPYC Zen 5 and `0.018 ms` (`31.52 MB/s`, `8.5%`
+  median share, `1.394×` geomean `total_certified / solve_only`) on Arm Neoverse-V2.
 
 ![Verified Kissat Dual-Architecture Survival Curves (N = 1,120)](img/kissat_dual_arch_survival.svg)
 
-Full dual-arch tables (8-suite C0, Kissat `obj-certified` & historical `76,239`-CNF archive,
-`64×64` multipliers, CEC scaling, and Yosys/ABC fuzzing) are in
-[docs/details_and_claims.md](docs/details_and_claims.md) with raw commit pins and `.text` SHA-256
-digests in [docs/benchmark_provenance.md](docs/benchmark_provenance.md).
+Full per-suite, per-bucket, and 4-stage proof-overhead tables and certified `.text` SHA-256 digests
+are in [docs/reports/devrez6_dual_arch.md](docs/reports/devrez6_dual_arch.md); historical tables
+(`76,239`-CNF archive, `64×64` multipliers, CEC scaling, and Yosys/ABC fuzzing) are in
+[docs/details_and_claims.md](docs/details_and_claims.md) and
+[docs/benchmark_provenance.md](docs/benchmark_provenance.md).
 
 ---
 

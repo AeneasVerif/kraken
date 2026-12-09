@@ -31,9 +31,9 @@ seg_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean
   (maxBound := 2048) (pruneExt := true)
   (exclude := [
     "kissat_find_equivalence_gate_dir",
+    "kissat_eliminate_variable_score",
     "kissat_elim_heap_push",
     "kissat_find_and_gate",
-    "kissat_match_ternary_clause",
     "kissat_find_ite_gate_side"])
 
 end LeanQbe.T.Examples.Kissat.Build.Amd64.Gates

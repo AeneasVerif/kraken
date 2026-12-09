@@ -5,7 +5,6 @@ public import LeanQbe.T.Examples.Kissat.Src.Forward
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Forward
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Limits.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports
-public import LeanQbe.T.Examples.Kissat.Build.Inl.Backbone.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Clause.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Forward.Exports
 import LeanQbe.T.MainCertSegElab
@@ -14,7 +13,6 @@ meta import LeanQbe.T.Examples.Kissat.Src.Forward
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Forward
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Limits.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports
-meta import LeanQbe.T.Examples.Kissat.Build.Inl.Backbone.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Clause.Exports
 
 /-!
@@ -38,7 +36,6 @@ inline_seg! inl LeanQbe.T.Examples.Kissat.Src.Forward.fns
   (deps :=
     LeanQbe.T.Examples.Kissat.Build.Inl.Limits.Exports.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports.fns
-    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Backbone.Exports.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Clause.Exports.fns)
   (exports := LeanQbe.T.Examples.Kissat.Build.Inl.Forward.Exports.fns)
 

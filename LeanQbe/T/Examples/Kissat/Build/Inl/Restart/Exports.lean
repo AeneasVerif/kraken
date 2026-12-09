@@ -109,20 +109,40 @@ open LeanQbe.T
           (TBlocks.cons (ts := [i64])
             (TFlat.group (sig := [[i64]])
             (TBlocks.cons (ts := [i64])
-            (TFlat.let_ (ts := [.bool]) ⟨.cmp .eq i64 .bool rfl,
-            (.var 1, .imm (BitVec.ofNat 64 0), ())⟩ <|
+            (TFlat.group (sig := [[.bool]])
+            (TBlocks.cons (ts := [.bool])
+            (TFlat.jump (ts := [.bool]) 4 (.var 0, ())) <|
+            TBlocks.nil) <|
+            TFlat.group (sig := [[]])
+            (TBlocks.cons (ts := [])
+            (TFlat.group (sig := [[.bool]])
+            (TBlocks.cons (ts := [.bool])
+            (TFlat.jump (ts := [.bool]) 2 (.var 0, ())) <|
+            TBlocks.nil) <|
+            TFlat.let_ (ts := [.bool]) ⟨.cmp .eq i64 .bool rfl,
+            (.var 0, .imm (BitVec.ofNat 64 0), ())⟩ <|
             TFlat.jnz (.var 0)
-            (TFlat.ret (.imm (BitVec.ofNat 64 0), ())) <|
+            (TFlat.jump (ts := [.bool]) 0 (.imm true, ())) <|
+            TFlat.let_ (ts := [.bool]) ⟨.cmp .eq i64 .bool rfl,
+            (.var 3, .imm (BitVec.ofNat 64 0), ())⟩ <|
+            TFlat.jnz (.var 0)
+            (TFlat.jump (ts := [.bool]) 0 (.imm true, ())) <|
+            TFlat.jump (ts := [.bool]) 0 (.imm false, ())) <|
+            TBlocks.nil) <|
             TFlat.let_ (ts := [.bool]) ⟨.cmp .eq i64 .bool rfl,
             (.var 1, .imm (BitVec.ofNat 64 0), ())⟩ <|
             TFlat.jnz (.var 0)
-            (TFlat.ret (.imm (BitVec.ofNat 64 0), ())) <|
+            (TFlat.jump (ts := []) 0 ()) <|
+            TFlat.let_ (ts := [.bool]) ⟨.cmp .eq i64 .bool rfl,
+            (.var 1, .imm (BitVec.ofNat 64 0), ())⟩ <|
+            TFlat.jnz (.var 0)
+            (TFlat.jump (ts := []) 0 ()) <|
             TFlat.call "f64u_mul" (as := [i64, i64]) [i64]
             (.imm (BitVec.ofNat 64 4607632778762754458), .var 4, ()) <|
             TFlat.call "f64u_mul" (as := [i64, i64]) [i64] (.var 0, .var 4, ()) <|
             TFlat.call "f64u_mul" (as := [i64, i64]) [i64] (.var 8, .var 4, ()) <|
             TFlat.let_ (ts := [.bool]) ⟨.cmp .ule i64 .bool rfl, (.var 1, .var 0, ())⟩ <|
-            TFlat.jump (ts := [.bool]) 3 (.var 0, ())) <|
+            TFlat.jump (ts := [.bool]) 1 (.var 0, ())) <|
             TBlocks.nil) <|
             TFlat.let_ (ts := [.bool]) ⟨.cmp .eq i64 .bool rfl,
             (.var 5, .imm (BitVec.ofNat 64 0), ())⟩ <|

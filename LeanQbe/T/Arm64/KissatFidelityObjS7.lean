@@ -13,9 +13,9 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatBveFlushUnit
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatBveCollectOccurrences
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatBveWeakenClauses
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatBveCommitResolvents
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatBveWeakenUnit
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatEliminateVariable
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatEliminateVariables
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatEliminate
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Factor
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Factor
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Factor.KissatFactorConnectClauses
@@ -132,34 +132,34 @@ private theorem h_Eliminate_5 :
   t_kernel_rfl
 
 private theorem h_Eliminate_6 :
-    [Oracle.Arm64.Eliminate.hint_kissat_bve_extend_need,
-      Oracle.Arm64.Eliminate.hint_kissat_bve_weaken_unit] =
+    [Oracle.Arm64.Eliminate.hint_kissat_bve_extend_need] =
       chunksHints Arm64.Eliminate.cert.part1.chunks := by
   t_kernel_rfl
 
 private theorem h_Eliminate_7 :
+    [Oracle.Arm64.Eliminate.hint_kissat_bve_weaken_unit] =
+      chunksHints Arm64.Eliminate.KissatBveWeakenUnit.cert.chunks := by
+  t_kernel_rfl
+
+private theorem h_Eliminate_8 :
     [Oracle.Arm64.Eliminate.hint_kissat_eliminate_variable] =
       chunksHints Arm64.Eliminate.KissatEliminateVariable.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Eliminate_8 :
+private theorem h_Eliminate_9 :
     [Oracle.Arm64.Eliminate.hint_kissat_elim_heap_pop] =
       chunksHints Arm64.Eliminate.cert.part2.chunks := by
   t_kernel_rfl
 
-private theorem h_Eliminate_9 :
+private theorem h_Eliminate_10 :
     [Oracle.Arm64.Eliminate.hint_kissat_eliminate_variables] =
       chunksHints Arm64.Eliminate.KissatEliminateVariables.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Eliminate_10 :
-    [Oracle.Arm64.Eliminate.hint_kissat_has_elim_candidates] =
-      chunksHints Arm64.Eliminate.cert.part3.chunks := by
-  t_kernel_rfl
-
 private theorem h_Eliminate_11 :
-    [Oracle.Arm64.Eliminate.hint_kissat_eliminate] =
-      chunksHints Arm64.Eliminate.KissatEliminate.cert.chunks := by
+    [Oracle.Arm64.Eliminate.hint_kissat_has_elim_candidates,
+      Oracle.Arm64.Eliminate.hint_kissat_eliminate] =
+      chunksHints Arm64.Eliminate.cert.part3.chunks := by
   t_kernel_rfl
 
 theorem h_sub_Eliminate :
@@ -170,9 +170,9 @@ theorem h_sub_Eliminate :
         Arm64.Eliminate.KissatBveCollectOccurrences.cert,
         Arm64.Eliminate.KissatBveWeakenClauses.cert,
         Arm64.Eliminate.KissatBveCommitResolvents.cert, Arm64.Eliminate.cert.part1,
+        Arm64.Eliminate.KissatBveWeakenUnit.cert,
         Arm64.Eliminate.KissatEliminateVariable.cert, Arm64.Eliminate.cert.part2,
-        Arm64.Eliminate.KissatEliminateVariables.cert, Arm64.Eliminate.cert.part3,
-        Arm64.Eliminate.KissatEliminate.cert]) := by
+        Arm64.Eliminate.KissatEliminateVariables.cert, Arm64.Eliminate.cert.part3]) := by
   change
     [Oracle.Arm64.Eliminate.hint_kissat_elim_heap_update] ++
     ([Oracle.Arm64.Eliminate.hint_kissat_generate_resolvent_pair_lit] ++
@@ -180,13 +180,13 @@ theorem h_sub_Eliminate :
     ([Oracle.Arm64.Eliminate.hint_kissat_bve_collect_occurrences] ++
     ([Oracle.Arm64.Eliminate.hint_kissat_bve_weaken_clauses] ++
     ([Oracle.Arm64.Eliminate.hint_kissat_bve_commit_resolvents] ++
-    ([Oracle.Arm64.Eliminate.hint_kissat_bve_extend_need,
-      Oracle.Arm64.Eliminate.hint_kissat_bve_weaken_unit] ++
+    ([Oracle.Arm64.Eliminate.hint_kissat_bve_extend_need] ++
+    ([Oracle.Arm64.Eliminate.hint_kissat_bve_weaken_unit] ++
     ([Oracle.Arm64.Eliminate.hint_kissat_eliminate_variable] ++
     ([Oracle.Arm64.Eliminate.hint_kissat_elim_heap_pop] ++
     ([Oracle.Arm64.Eliminate.hint_kissat_eliminate_variables] ++
-    ([Oracle.Arm64.Eliminate.hint_kissat_has_elim_candidates] ++
-    [Oracle.Arm64.Eliminate.hint_kissat_eliminate]
+    [Oracle.Arm64.Eliminate.hint_kissat_has_elim_candidates,
+      Oracle.Arm64.Eliminate.hint_kissat_eliminate]
     )))))))))) = _
   refine hints_cons_eq (T := armTarget) ?_ ?_
   · exact h_Eliminate_0
