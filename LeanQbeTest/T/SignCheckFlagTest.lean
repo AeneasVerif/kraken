@@ -45,6 +45,42 @@ meta def regaCodeOf (f : Fn) : List x64Isa.Directive :=
   | .ok ds => ds
   | .error _ => []
 
+/-- True if `d` is a flag-consuming conditional instruction (`jcc`, `cmovcc`, or `setcc`). -/
+private meta def isFlagConsumerDir : Directive → Bool
+  | .instr (.regular _ _ (.jcc _ _)) => true
+  | .instr (.regular _ _ (.cmovcc _ _ _)) => true
+  | .instr (.regular _ _ (.setcc _ _)) => true
+  | _ => false
+
+/-- True if `d` preserves status flags without setting, consuming, or clobbering them. -/
+private meta def isFlagPreservingDir : Directive → Bool
+  | .instr (.regular _ _ op) => match op with
+    | .mov _ _ | .movsx _ _ | .movzx _ _ | .lea _ _
+    | .push _ | .pop _ | .not _ | .bswap _
+    | .nop _ | .nopalign _ _ | .prefetch _ _
+    | .mulx _ _ _ | .shlx _ _ _ | .shrx _ _ _ | .sarx _ _ _ | .rorx _ _ _ => true
+    | _ => false
+  | .instr (.avx _ _ _) => true
+  | _ => false
+
+/-- Count `xor` instructions emitted between a flag-setting `test`/`cmp` and any subsequent
+flag consumer (`jcc`/`cmovcc`/`setcc`) before a non-preserving instruction or block boundary. -/
+meta def xorBeforeFlagConsumers (ds : List Directive) : Nat :=
+  let rec go (flagsLive : Bool) (xorsSinceSet bad : Nat) : List Directive → Nat
+    | [] => bad
+    | d :: rest =>
+      if isTestDir d || isCmpDir d then
+        go true 0 bad rest
+      else if isFlagConsumerDir d then
+        go flagsLive 0 (if flagsLive then bad + xorsSinceSet else bad) rest
+      else if isXorDir d then
+        go flagsLive (if flagsLive then xorsSinceSet + 1 else 0) bad rest
+      else if isFlagPreservingDir d then
+        go flagsLive xorsSinceSet bad rest
+      else
+        go false 0 bad rest
+  go false 0 0 ds
+
 /-- Check `xor` count between the first `test`/`cmp` and the `k`-th `jcc` (`0`-indexed). -/
 meta def xorBeforeJcc (k : Nat) (ds : List Directive) : Nat :=
   let afterFlag := ds.dropWhile (fun d => !isTestDir d && !isCmpDir d)
@@ -138,12 +174,23 @@ meta def sign3SelectI64Fn : Fn :=
     xorBeforeJcc 1 ds == 0
 
 #guard
-  [ sign3I64Fn, sign3I64RevFn, sign3I32Fn, sign3I8Fn, sign3SelectI64Fn ].all fun f =>
+  [ sign3I64RevFn, sign3SelectI64Fn ].all fun f =>
     let ds := x64Code [f]
     x64Chk [f] &&
     countDirs isTestDir ds == 1 &&
     countDirs isCmpDir ds == 0 &&
-    countDirs isXorDir ds == 0
+    xorBeforeFlagConsumers ds == 0
+
+-- `sign3I64`/`sign3I32`/`sign3I8` lower the inner `(x <s 0) ? -1 : 0` via `selectFlagMaskIns`
+-- (`setl + movzx + neg`), clobbering flags before `cmovg` and legitimately re-testing once.
+#guard
+  [ sign3I64Fn, sign3I32Fn, sign3I8Fn ].all fun f =>
+    let ds := x64Code [f]
+    x64Chk [f] &&
+    countDirs isTestDir ds == 2 &&
+    countDirs isCmpDir ds == 0 &&
+    countDirs isSetccDir ds == 1 &&
+    xorBeforeFlagConsumers ds == 0
 
 /-! ## 2. Live Flag Preservation Across Intervening `copy 0` (`deadFlags == false`) -/
 

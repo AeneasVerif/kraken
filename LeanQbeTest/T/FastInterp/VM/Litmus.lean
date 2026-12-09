@@ -10,13 +10,13 @@ import LeanQbe.T.FastInterp.VM
 import LeanQbe.T.Examples.Native.Collatz
 import LeanQbe.T.Examples.LitmusProgs
 import LeanQbeTest.T.FastInterp.BsHarness
-import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.FastInterp.Instr
 meta import LeanQbe.T.FastInterp.Mem
 meta import LeanQbe.T.FastInterp.VM
 meta import LeanQbe.T.Examples.Native.Collatz
 meta import LeanQbe.T.Examples.LitmusProgs
 meta import LeanQbeTest.T.FastInterp.BsHarness
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # End-to-End Safe Concrete VM Execution: Collatz & Litmus (`VM.Litmus`)
@@ -170,6 +170,14 @@ private theorem tracer_halts :
   let res := runSafeWith tracerP tracerFn [13, 29, 0] tracerMem tracer_halts
   res.1 == [42] && ld8Spec res.2 0 == 42
 
-#assert_std3 collatz_6_halts
+/-- info:
+'_private.LeanQbeTest.T.FastInterp.VM.Litmus.0.LeanQbeTest.T.FastInterp.VM.Litmus.collatz_6_halts'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms collatz_6_halts
+
+#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
+  ``collatz_6_halts, ``ifelse_halts, ``sumto_halts, ``evenodd_halts, ``nested_halts,
+  ``swap_halts, ``spill10_halts, ``callinc_halts, ``sumcall_halts, ``tracer_halts]
 
 end LeanQbeTest.T.FastInterp.VM.Litmus
