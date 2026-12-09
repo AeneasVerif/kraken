@@ -52,23 +52,15 @@ public theorem writeBytesAt_getElem {bs patch : List UInt8} {bOff k : Nat}
       (bs.take bOff ++ patch ++ bs.drop (bOff + patch.length))[k]'(hlt3.symm ▸ hk) := rfl
   rw [heq]
   by_cases h1 : k < bOff
-  · have hnot : ¬(bOff ≤ k ∧ k < bOff + patch.length) := by omega
-    split
-    · contradiction
-    · rw [List.getElem_append_left (by simp [hlt2]; omega),
-        List.getElem_append_left (by simp [hlt1]; omega), List.getElem_take]
+  · rw [dite_eq_right (by omega), List.getElem_append_left (by simp [hlt2]; omega),
+      List.getElem_append_left (by simp [hlt1]; omega), List.getElem_take]
   · by_cases h2 : k < bOff + patch.length
-    · have hok : bOff ≤ k ∧ k < bOff + patch.length := by omega
-      split
-      · rw [List.getElem_append_left (by simp [hlt2]; omega),
-          List.getElem_append_right (by simp [hlt1]; omega)]
-        simp [hlt1]
-      · contradiction
-    · have hnot : ¬(bOff ≤ k ∧ k < bOff + patch.length) := by omega
-      split
-      · contradiction
-      · rw [List.getElem_append_right (by simp [hlt2]; omega), List.getElem_drop]
-        congr 1; rw [hlt2]; omega
+    · rw [dite_eq_left (by omega), List.getElem_append_left (by simp [hlt2]; omega),
+        List.getElem_append_right (by simp [hlt1]; omega)]
+      simp [hlt1]
+    · rw [dite_eq_right (by omega), List.getElem_append_right (by simp [hlt2]; omega),
+        List.getElem_drop]
+      congr 1; rw [hlt2]; omega
 
 public theorem initScalarBytes_lookup_ne {sm : List (Nat × Nat × List Bool)}
     {x y n off nb : Nat} (hne : y ≠ x) :
@@ -111,14 +103,14 @@ private theorem initScalarBytes_none_of_none {sm : List (Nat × Nat × List Bool
     {x n off nb : Nat} (hnone : sm.find? (·.1 == x) = none) :
     (initScalarBytes sm x n off nb).find? (·.1 == x) = none := by
   induction sm with
-  | nil => simp [initScalarBytes]
+  | nil => rfl
   | cons e rest ih =>
     rcases e with ⟨k, sz, m⟩
     simp only [List.find?_cons] at hnone
     cases hkx : k == x
     · simp only [hkx] at hnone
-      simp only [initScalarBytes, List.filterMap_cons, hkx, Bool.false_eq_true, ite_false,
-        List.find?_cons]
+      dsimp only [initScalarBytes]
+      simp only [List.filterMap_cons, hkx, Bool.false_eq_true, ite_false, List.find?_cons]
       exact ih hnone
     · simp only [hkx] at hnone; cases hnone
 
@@ -137,11 +129,12 @@ private theorem initScalarBytes_some_eq {sm : List (Nat × Nat × List Bool)}
     simp only [List.find?_cons] at hsome
     cases hkx : k == x
     · simp only [hkx] at hsome
-      simp only [initScalarBytes, List.filterMap_cons, hkx, Bool.false_eq_true, ite_false,
-        List.find?_cons]
+      dsimp only [initScalarBytes]
+      simp only [List.filterMap_cons, hkx, Bool.false_eq_true, ite_false, List.find?_cons]
       exact ih hsm.2 hsome
     · simp only [hkx] at hsome; cases hsome
-      simp only [initScalarBytes, List.filterMap_cons, beq_self_eq_true, ite_true]
+      dsimp only [initScalarBytes]
+      simp only [List.filterMap_cons, beq_self_eq_true, ite_true]
       by_cases hall : m'.all id = true
       · have hall' : (setBytesTrue m (8 * (n - sz) + off) nb).all id = true := hall
         simp only [m', hall', ite_true]
@@ -167,7 +160,7 @@ public theorem shadowOk_evalArg {sm : List (Nat × Nat × List Bool)} {ctx : RcC
   | var y =>
     obtain ⟨v, hv, rfl, hvl⟩ := hlive
     have hs := hshd v hv hvl
-    simp only [argScalarInit] at hinit
+    dsimp only [argScalarInit] at hinit
     simp only [hinit, ite_true] at hs
     simp [PValEnv.evalArg, hs]
 
@@ -190,7 +183,7 @@ public theorem shadowOk_consumeArg {sm : List (Nat × Nat × List Bool)} {ctx ct
     (hshd : ShadowOk sm ctx ρP envP) :
     ShadowOk sm ctx1 ρP envP := by
   cases y with
-  | erased => simp [RcCtx.consumeArg, pure, Except.pure] at hcons; subst hcons; exact hshd
+  | erased => dsimp only [RcCtx.consumeArg, pure, Except.pure] at hcons; cases hcons; exact hshd
   | var _ => exact shadowOk_consumeVar hnd hclean hcons hshd
 
 public theorem shadowOk_update_same_shape {sm : List (Nat × Nat × List Bool)} {ctx : RcCtx}
@@ -267,43 +260,34 @@ public theorem shadowOk_update_scalarBytes {sm : List (Nat × Nat × List Bool)}
           rw [writeBytesAt_length hbdP]; exact hikP
         have hkH : i < (writeBytesAt hscal bOff patch).length := by
           rw [writeBytesAt_length hbdH]; exact hikH
-        rw [List.getElem?_eq_getElem hkP, List.getElem?_eq_getElem hkH]
-        rw [writeBytesAt_getElem hbdP hikP, writeBytesAt_getElem hbdH hikH]
+        rw [List.getElem?_eq_getElem hkP, List.getElem?_eq_getElem hkH,
+          writeBytesAt_getElem hbdP hikP, writeBytesAt_getElem hbdH hikH]
         by_cases hin : bOff ≤ i ∧ i < bOff + patch.length
-        · split
-          · rfl
-          · contradiction
-        · split
-          · contradiction
-          · simp only [m', hmget, hin, ite_false] at hmi'
-            have hagr := hagree i him_m (by simpa [getElem!_pos, him_m] using hmi')
-            rw [List.getElem?_eq_getElem hikP, List.getElem?_eq_getElem hikH] at hagr
-            exact hagr
+        · rw [dite_eq_left hin, dite_eq_left hin]
+        · rw [dite_eq_right hin, dite_eq_right hin]
+          simp only [m', hmget, hin, ite_false] at hmi'
+          have hagr := hagree i him_m (by simpa [getElem!_pos, him_m] using hmi')
+          rwa [List.getElem?_eq_getElem hikP, List.getElem?_eq_getElem hikH] at hagr
       by_cases hall : m'.all id = true
       · simp only [hall, ite_true] at hfind''
-        have hinit' : isVarScalarInit sm' x = true :=
-          (isVarScalarInit_iff_find_none x).mpr hfind''
+        have hinit' : isVarScalarInit sm' x = true := (isVarScalarInit_iff_find_none x).mpr hfind''
         simp only [hinit', ite_true, PValEnv.set]
         have heq_sc : writeBytesAt pscal bOff patch = writeBytesAt hscal bOff patch := by
           apply List.ext_getElem (hlP'.trans hlH'.symm)
           intro i hi1 hi2
           have him : i < m'.length := hlP' ▸ hi1
           have hall_i : m'[i]! = true := by
-            have := List.all_eq_true.mp hall (m'[i]) (List.getElem_mem him)
-            simpa [getElem!_pos, him] using this
+            simpa [getElem!_pos, him] using List.all_eq_true.mp hall (m'[i]) (List.getElem_mem him)
           have hq := hagree' i him hall_i
           rw [List.getElem?_eq_getElem hi1, List.getElem?_eq_getElem hi2] at hq
           exact Option.some.inj hq
         rw [heq_sc]
       · have hinit' : isVarScalarInit sm' x = false := by
-          by_cases ht : isVarScalarInit sm' x = true
-          · rw [isVarScalarInit_iff_find_none, hfind''] at ht
-            simp only [hall] at ht; cases ht
-          · cases h : isVarScalarInit sm' x <;> simp_all
+          cases ht : isVarScalarInit sm' x
+          · rfl
+          · rw [isVarScalarInit_iff_find_none, hfind''] at ht; simp [hall] at ht
         simp only [hinit', Bool.false_eq_true, ite_false]
-        have hfind''' : sm'.find? (·.1 == x) = some (x, sz, m') := by
-          simpa [hall] using hfind''
-        exact ⟨sz, m', hfind''', cidx, fs, writeBytesAt pscal bOff patch,
+        exact ⟨sz, m', by simpa [hall] using hfind'', cidx, fs, writeBytesAt pscal bOff patch,
           writeBytesAt hscal bOff patch, by simp [PValEnv.set], by simp [PValEnv.set],
           hlP', hlH', hfs, hagree'⟩
     · simp only [hi, ite_true] at hx
@@ -335,7 +319,7 @@ public theorem exclCtorHeap_consumeArg {rf : RcFrame} {ctx1 : RcCtx} {y : LcArg}
     (hcons : rf.ctx.consumeArg y = .ok ctx1) (hexcl : ExclCtorHeap rf) :
     ExclCtorHeap { rf with ctx := ctx1 } := by
   cases y with
-  | erased => simp [RcCtx.consumeArg, pure, Except.pure] at hcons; subst hcons; exact hexcl
+  | erased => dsimp only [RcCtx.consumeArg, pure, Except.pure] at hcons; cases hcons; exact hexcl
   | var _ => exact exclCtorHeap_consumeVar hnd hclean hcons hexcl
 
 end MutHelpers
@@ -390,39 +374,28 @@ public theorem checkExcl_facts {ctx : RcCtx} {x : Nat} {op : String}
     (hchk : ctx.checkExcl x op = .ok ()) :
     ∃ vx, ctx.get? x = some vx ∧ vx.noRc = false ∧ vx.persistent = false ∧
       vx.resetTok = false ∧ vx.owned = 1 ∧ vx.excl = true ∧ vx.isLive = true := by
-  simp only [RcCtx.checkExcl] at hchk
+  unfold RcCtx.checkExcl at hchk
   cases hget : ctx.get? x with
-  | none => simp [hget] at hchk
+  | none => rw [hget] at hchk; cases hchk
   | some vx =>
-    simp only [hget] at hchk
-    by_cases hno : vx.noRc = true
-    · simp [hno] at hchk
-    have hnof : vx.noRc = false := by cases h : vx.noRc <;> simp_all
-    by_cases hpers : vx.persistent = true
-    · simp [hnof, hpers] at hchk
-    have hpersf : vx.persistent = false := by cases h : vx.persistent <;> simp_all
-    by_cases hrt : vx.resetTok = true
-    · simp [hnof, hpersf, hrt] at hchk
-    have hrtf : vx.resetTok = false := by cases h : vx.resetTok <;> simp_all
-    by_cases hown : vx.owned = 1
-    · by_cases hex : vx.excl = true
-      · exact ⟨vx, rfl, hnof, hpersf, hrtf, hown, hex, by simp [RcVar.isLive, hown]⟩
-      · have hexf : vx.excl = false := by cases h : vx.excl <;> simp_all
-        simp [hnof, hpersf, hrt, hown, hexf] at hchk
-    · have hne : (vx.owned != 1) = true := by simp [hown]
-      simp [hnof, hpersf, hrtf, hne] at hchk
+    rw [hget] at hchk; dsimp only at hchk
+    cases hno : vx.noRc <;> cases hps : vx.persistent <;> cases hrt : vx.resetTok <;>
+      cases hown : (vx.owned != 1) <;> cases hex : vx.excl <;>
+      simp only [hno, hps, hrt, hown, hex, Bool.not_false, Bool.false_eq_true, ↓reduceIte,
+        pure, Except.pure] at hchk <;> try cases hchk
+    have ho1 : vx.owned = 1 := by simpa [bne] using hown
+    exact ⟨vx, rfl, hno, hps, hrt, ho1, hex, by simp [RcVar.isLive, ho1]⟩
 
 public theorem checkLive_facts {ctx : RcCtx} {x : Nat} (hl : ctx.checkLive x = .ok ()) :
     ∃ vx, ctx.get? x = some vx ∧ vx.isLive = true := by
-  simp only [RcCtx.checkLive] at hl
+  unfold RcCtx.checkLive at hl
   cases hget : ctx.get? x with
-  | none => simp [hget] at hl
+  | none => rw [hget] at hl; cases hl
   | some vx =>
-    simp only [hget] at hl
-    by_cases hlive : vx.isLive = true
-    · exact ⟨vx, rfl, hlive⟩
-    · have hf : vx.isLive = false := by cases h : vx.isLive <;> simp_all
-      simp [hf] at hl
+    rw [hget] at hl; dsimp only at hl
+    cases hlv : vx.isLive
+    · rw [hlv] at hl; simp at hl
+    · exact ⟨vx, rfl, hlv⟩
 
 public theorem not_isScalar_of_check {v : RcVar} (hcv : CleanVar v) (hno : v.noRc = false) :
     ¬v.ty.isScalar = true :=
@@ -510,7 +483,7 @@ public theorem exclDataTagMut_rcInv {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 
           have hh_bv := hwu ▸ hh0
           rw [hh_bv] at hw; cases hw
           have hbveq : bvu = bv := by
-            simp only [Word.toBV64?, Word.i64, Option.some.injEq] at heq; exact heq
+            dsimp only [Word.toBV64?, Word.i64] at heq; cases heq; rfl
           exact hlive_ne u hu (fun h => hux (h.trans hxid)) hulive hnsb bvu hh_bv hbveq)
         hulive
   have hsp' : SharedPredInv rf' σ'.objs := by
@@ -638,9 +611,9 @@ private theorem scalar_toTTy_bytes_pos {ty : LcTy} (h : ty.isScalar = true) :
 private theorem scalarRep_toNat_eq {w : Nat} {pv : PVal} {wd : Word}
     (hsr : ScalarRep w pv wd) : wd.1 = Ty.bits w ∧ wd.toNat? = pv.toNat? := by
   rcases hsr with ⟨bv, rfl, rfl⟩ | ⟨cidx, rfl, hlt, rfl⟩ | ⟨rfl, rfl⟩
-  · simp [Word.toNat?, PVal.toNat?]
-  · simp [Word.toNat?, PVal.toNat?]
-  · simp [Word.toNat?, PVal.toNat?]
+  · exact ⟨rfl, rfl⟩
+  · dsimp only [Word.toNat?, PVal.toNat?]; simp
+  · exact ⟨rfl, rfl⟩
 
 private theorem scalarTy_toTTy_eq_bits {ty : LcTy} (h : ty.isScalar = true) :
     ty.toTTy = Ty.bits ty.width := by
@@ -719,6 +692,75 @@ public theorem ctor_excl_obj_facts {rt : BitVec 64} {rf : RcFrame} {σ : HState}
       hget_idx ▸ howf, hget_idx ▸ hotag, hget_idx ▸ hotle,
       hget_idx ▸ (objFieldsRep_length hof).symm, hget_idx ▸ hosc, horc1, hget_idx ▸ hof⟩
 
+private theorem mut_ctor_step_core {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 : HState}
+    (hinv : RcInv rt rf σ) (hclean : CleanVars rf.ctx) (hpo : ParentsOwned rf.ctx)
+    (hnorc : NoRcCorrect rf.ctx) (hpcb : ParentChildBacked rf σ.objs)
+    (hsth : SharedTargetsHeap rf) (hhih : HandlesInHeap (rf.extH ++ rf.ghostH) σ.objs)
+    (hepres : EntryPres rf0 σ0 rf σ) (hsbv : SharedBoolVars rf.ctx) (hexcl : ExclCtorHeap rf)
+    {rem wr rcr : Nat}
+    {x : Nat} {vx : RcVar} (hgx : rf.ctx.get? x = some vx)
+    (hno : vx.noRc = false) (hpers : vx.persistent = false) (hrt : vx.resetTok = false)
+    (hown1 : vx.owned = 1) (hex : vx.excl = true)
+    (hvx_ns : vx.ty.isScalar = false) (hvx_nt : (vx.ty != .tagged) = true)
+    {addr : BitVec 64} (henvh_x : rf.envH x = some (vx.ty, .i64 addr))
+    (hev : addr &&& 1#64 = 0#64) {idx : Nat} (hidx : idx < σ.objs.length)
+    (haddr : σ.objs[idx].addr = addr) (howf : σ.objs[idx].Wf)
+    (cidx' : Nat) {fs : List PVal} (hscal : List UInt8)
+    (hotle : σ.objs[idx].tag ≤ 244) (horc1 : σ.objs[idx].rc = 1#32)
+    (hof : objFieldsRep fs σ.objs[idx].fields σ.objs)
+    (hres : ResStateInv σ rem wr rcr)
+    (o' : LcnfObj) (ho'w : o'.Wf) (ho'a : o'.addr = addr) (ho'rc : o'.rc = 1#32)
+    (ho'ch : o'.childFields = σ.objs[idx].childFields) (ho'mem : o' ∈ σ.objs.set idx o')
+    (ho'tag : o'.tag = cidx') (ho'tle : o'.tag ≤ 244)
+    (ho'f : o'.fields = σ.objs[idx].fields) (ho'sc : o'.scalarData = hscal)
+    (hne_fs : ¬(fs = [] ∧ hscal = [])) :
+    let σ' : HState := { σ with objs := σ.objs.set idx o' }
+    let rf' : RcFrame := { rf with envP := rf.envP.set x (.ctor cidx' fs hscal) }
+    RcInv rt rf' σ' ∧ CleanVars rf'.ctx ∧ ParentsOwned rf'.ctx ∧ NoRcCorrect rf'.ctx ∧
+      ParentChildBacked rf' σ'.objs ∧ SharedTargetsHeap rf' ∧
+      HandlesInHeap (rf'.extH ++ rf'.ghostH) σ'.objs ∧ EntryPres rf0 σ0 rf' σ' ∧
+      SharedBoolVars rf'.ctx ∧ ExclCtorHeap rf' ∧ ResStateInv σ' rem wr rcr := by
+  intro σ' rf'
+  have hvx_m := (RcCtx.get?_mem hgx).1
+  have hdisj := excl_disjoint_facts hinv hclean hpo hpcb hvx_m hno hpers hrt hown1
+    ((RcCtx.get?_mem hgx).2 ▸ henvh_x) (List.getElem_mem hidx) howf haddr horc1
+  obtain ⟨_, _, hnot_self, _, hchild_ne, _⟩ := hdisj
+  have hpres_p : ∀ q ∈ σ.objs, q.Wf → q.addr ≠ addr → ∃ q' ∈ σ'.objs, ObjDataEq q q' :=
+    fun q hq hqwf hqne => obj_set_pres_of_ne hidx o' q hq hqwf (haddr ▸ hqne)
+  have hrep' : ValRep vx.ty (.ctor cidx' fs hscal) (.i64 addr) σ'.objs := by
+    have hnonsc : ¬vx.ty.isScalar = true := by simp [hvx_ns]
+    simp only [ValRep, hnonsc]
+    refine ⟨addr, rfl, Or.inr ⟨hne_fs, o', ho'mem, ho'a, ho'w, ho'tag, ho'tle, ho'sc, ?_⟩,
+      fun _ => hev, fun ht => by rw [ht] at hvx_nt; exact absurd hvx_nt (by decide)⟩
+    refine ho'f ▸ objFieldsRep_mono_pred (P := fun a => a ≠ addr) hpres_p hchild_ne hof
+      (fun f hf _ heq => ?_)
+    apply hnot_self
+    have hcf : σ.objs[idx].childFields = σ.objs[idx].fields := by
+      simp [LcnfObj.childFields, hotle]
+    rw [hcf]; exact heq ▸ hf
+  have hcore := exclDataTagMut_rcInv hinv hclean hpo hnorc hpcb hsth hhih hepres hsbv hexcl
+    hgx hno hpers hrt hown1 hex henvh_x hev hidx haddr horc1 o' ho'w ho'a ho'rc ho'ch
+    (.ctor cidx' fs hscal) hrep'
+  refine ⟨hcore.1, hcore.2.1, hcore.2.2.1, hcore.2.2.2.1, hcore.2.2.2.2.1, hcore.2.2.2.2.2.1,
+    hcore.2.2.2.2.2.2.1, hcore.2.2.2.2.2.2.2.1, hcore.2.2.2.2.2.2.2.2.1,
+    hcore.2.2.2.2.2.2.2.2.2, resStateInv_set_le_rc hres hidx (by simp [ho'rc, horc1])⟩
+
+private theorem scalar_y_env_facts {rt : BitVec 64} {rf : RcFrame} {σ : HState}
+    (hinv : RcInv rt rf σ) {sm : List (Nat × Nat × List Bool)} {ρP : PValEnv}
+    (hshd : ShadowOk sm rf.ctx ρP rf.envP)
+    {y : Nat} {vy : RcVar} (hgy : rf.ctx.get? y = some vy) (hly_live : vy.isLive = true)
+    (hy_init : isVarScalarInit sm y = true) (hvy_sc : vy.ty.isScalar = true)
+    {w : Nat} (hvw : vy.ty.width = w) {yv : PVal} (hρy : ρP y = some yv) :
+    ∃ wy0, rf.envH vy.id = some (vy.ty, wy0) ∧ ScalarRep w yv wy0 := by
+  have ⟨hvy_m, hyid⟩ := RcCtx.get?_mem hgy
+  have hy_shd := hshd vy hvy_m hly_live
+  simp only [hyid, hy_init, ite_true] at hy_shd
+  have hE_y : rf.envP y = some yv := hy_shd ▸ hρy
+  obtain ⟨py0, wy0, hpy0, hwy0, hrep_y, _⟩ := hinv.2.2.2.1 vy hvy_m hly_live
+  rw [hyid, hE_y] at hpy0; cases hpy0
+  simp only [ValRep, hvy_sc, ite_true, hvw] at hrep_y
+  exact ⟨wy0, hwy0, hrep_y⟩
+
 /-- Shared step simulation for scalar constructor field writes (`uset` and `sset`). -/
 private theorem scalarMut_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr : PResEnv}
     {Δh : HEnv} {rt : BitVec 64} {J : HJEnv} {Jp : PResJEnv}
@@ -726,8 +768,8 @@ private theorem scalarMut_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {�
     {jps : List RcJpInfo} {rf rf0 : RcFrame} {σ σ0 : HState}
     {sm : List (Nat × Nat × List Bool)} {ρP : PValEnv} {rem wr rcr : Nat}
     {x n off cidx : Nat} {fs : List PVal} {pscal : List UInt8}
-    {patch : List UInt8} {op : String} {k : LcCode}
-    (hwf_k : perceusCodeWf env retTy jps rf.ctx (initScalarBytes sm x n off patch.length) k = true)
+    {patch : List UInt8} {op : String} {k : LcCode} (nb : Nat) (hpat_len : patch.length = nb)
+    (hwf_k : perceusCodeWf env retTy jps rf.ctx (initScalarBytes sm x n off nb) k = true)
     (hchk : rf.ctx.checkExcl x op = .ok ())
     (hpr_k : PRWp m env retTy Δr jps rf.ctx Jp
       (ρP.set x (.ctor cidx fs (writeBytesAt pscal (8 * (n - fs.length) + off) patch)))
@@ -741,17 +783,17 @@ private theorem scalarMut_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {�
     {vx : RcVar} (hgx : rf.ctx.get? x = some vx) (hvx_ns : vx.ty.isScalar = false)
     (hvx_nt : (vx.ty != .tagged) = true)
     (hρx : ρP x = some (.ctor cidx fs pscal)) (hfs_le : fs.length ≤ n)
-    (hpat_pos : 0 < patch.length)
-    (hbd_p : 8 * (n - fs.length) + off + patch.length ≤ pscal.length)
+    (hpat_pos : 0 < nb)
+    (hbd_p : 8 * (n - fs.length) + off + nb ≤ pscal.length)
     (hk : ∀ {rf' : RcFrame} {σ' : HState} {ρP' : PValEnv},
-      perceusCodeWf env retTy jps rf'.ctx (initScalarBytes sm x n off patch.length) k = true →
+      perceusCodeWf env retTy jps rf'.ctx (initScalarBytes sm x n off nb) k = true →
       PRWp m env retTy Δr jps rf'.ctx Jp ρP' rem wr rcr Q Xp k →
       RcInv rt rf' σ' → CleanVars rf'.ctx → ParentsOwned rf'.ctx → NoRcCorrect rf'.ctx →
       ParentChildBacked rf' σ'.objs → SharedTargetsHeap rf' →
       HandlesInHeap (rf'.extH ++ rf'.ghostH) σ'.objs → EntryPres rf0 σ0 rf' σ' →
       SharedBoolVars rf'.ctx → ExclCtorHeap rf' →
-      ShadowSmWf (initScalarBytes sm x n off patch.length) →
-      ShadowOk (initScalarBytes sm x n off patch.length) rf'.ctx ρP' rf'.envP →
+      ShadowSmWf (initScalarBytes sm x n off nb) →
+      ShadowOk (initScalarBytes sm x n off nb) rf'.ctx ρP' rf'.envP →
       ResStateInv σ' rem wr rcr →
       rf'.ctx = rf.ctx ∧ rf'.extH = rf.extH ∧
         rf'.envH = rf.envH ∧ (∀ z ≠ x, ρP' z = ρP z ∧ rf'.envP z = rf.envP z) →
@@ -761,10 +803,11 @@ private theorem scalarMut_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {�
       rf.envH.getBV64? x = some addr ∧
       o.addr = addr ∧ o.tag ≤ 244 ∧ o.fields.length ≤ n ∧
       let bOff := 8 * (n - o.fields.length) + off
-      bOff + patch.length ≤ o.scalarData.length ∧
+      bOff + nb ≤ o.scalarData.length ∧
       let scal' := writeBytesAt o.scalarData bOff patch
       HWp Δh rt retTy J rf.envH Qh Xh k
         { σ with objs := σ.objs.set idx { o with scalarData := scal' } } := by
+  subst hpat_len
   obtain ⟨vx', hgx', hno, hpers, hrt, hown1, hex, hlx⟩ := checkExcl_facts hchk
   rw [hgx'] at hgx; cases hgx
   have hne_p : ¬(fs = [] ∧ pscal = []) := fun ⟨_, hs0⟩ => by
@@ -783,32 +826,13 @@ private theorem scalarMut_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {�
   have ho'ch : o'.childFields = σ.objs[idx].childFields := by
     simp [o', LcnfObj.childFields, hotle]
   let σ' : HState := { σ with objs := σ.objs.set idx o' }
-  have hnodup_objs := hinv.1.2
-  have hvx_m := (RcCtx.get?_mem hgx').1
-  have hpres_p : ∀ q ∈ σ.objs, q.Wf → q.addr ≠ addr → ∃ q' ∈ σ'.objs, ObjDataEq q q' :=
-    fun q hq hqwf hqne => obj_set_pres_of_ne hidx o' q hq hqwf (haddr ▸ hqne)
-  have hdisj := excl_disjoint_facts hinv hclean hpo hpcb hvx_m hno hpers hrt hown1
-    ((RcCtx.get?_mem hgx').2 ▸ henvh_x) (List.getElem_mem hidx) howf haddr horc1
-  obtain ⟨_, _, hnot_self, _, hchild_ne, _⟩ := hdisj
-  have hrep' : ValRep vx.ty (.ctor cidx fs scal') (.i64 addr) σ'.objs := by
-    have hnonsc : ¬vx.ty.isScalar = true := by simp [hvx_ns]
-    simp only [ValRep, hnonsc]
-    refine ⟨addr, rfl, Or.inr ⟨fun ⟨_, hs0⟩ => by
-      have := hsc_len; rw [hs0, hosc] at this; simp at this; omega,
-      o', (list_mem_set_iff hidx).mpr (Or.inl rfl), haddr, ho'w, hotag, hotle, rfl, ?_⟩,
-      fun _ => hev, fun ht => by rw [ht] at hvx_nt; exact absurd hvx_nt (by decide)⟩
-    refine objFieldsRep_mono_pred (P := fun a => a ≠ addr) hpres_p hchild_ne hof
-      (fun f hf _ heq => ?_)
-    apply hnot_self
-    have hcf : σ.objs[idx].childFields = σ.objs[idx].fields := by
-      simp [LcnfObj.childFields, hotle]
-    rw [hcf]; exact heq ▸ hf
-  have hcore := exclDataTagMut_rcInv hinv hclean hpo hnorc hpcb hsth hhih hepres hsbv hexcl
-    hgx' hno hpers hrt hown1 hex henvh_x hev hidx haddr horc1 o' ho'w haddr horc1 ho'ch
-    (.ctor cidx fs scal') hrep'
-  obtain ⟨hinv', hclean', hpo', hnorc', hpcb', hsth', hhih', hepres', hsbv', hexcl'⟩ := hcore
-  have hres' : ResStateInv σ' rem wr rcr :=
-    resStateInv_set_le_rc hres hidx (by simp [o', horc1])
+  have hne_s' : ¬(fs = [] ∧ scal' = []) := fun ⟨_, hs0⟩ => by
+    have := hsc_len; rw [hs0, hosc] at this; simp at this; omega
+  obtain ⟨hinv', hclean', hpo', hnorc', hpcb', hsth', hhih', hepres', hsbv', hexcl', hres'⟩ :=
+    mut_ctor_step_core hinv hclean hpo hnorc hpcb hsth hhih hepres hsbv hexcl hgx'
+      hno hpers hrt hown1 hex hvx_ns hvx_nt henvh_x hev hidx haddr howf
+      cidx scal' hotle horc1 hof hres o' ho'w haddr horc1 ho'ch
+      ((list_mem_set_iff hidx).mpr (Or.inl rfl)) hotag hotle rfl rfl hne_s'
   have hsm' := shadowSmWf_initScalarBytes hsm x n off patch.length
   have hshd' := shadowOk_update_scalarBytes hsm hshd hgx' hlx hρx hE_x hbd_p hbd_h
   have hstep_k := hk
@@ -850,76 +874,64 @@ public theorem uset_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr : P
         rf'.envH = rf.envH ∧ (∀ z ≠ x, ρP' z = ρP z ∧ rf'.envP z = rf.envP z) →
       HWp Δh rt retTy J rf'.envH Qh Xh k σ') :
     HWp Δh rt retTy J rf.envH Qh Xh (LcCode.uset x i y k) σ := by
-  rw [perceusCodeWf.eq_12] at hwf
-  rw [PRWp.eq_8] at hpr
-  rw [HWp.eq_8]
+  dsimp only [perceusCodeWf] at hwf
+  dsimp only [PRWp] at hpr
+  dsimp only [HWp]
   obtain ⟨vx, hgx, _, _, _, _, _, _⟩ := checkExcl_facts hchk
   obtain ⟨vy, hgy, hly_live⟩ := checkLive_facts hly
-  simp only [Bool.and_eq_true, hgx, hgy] at hwf
+  rw [hgx, hgy] at hwf; dsimp only at hwf
+  simp only [Bool.and_eq_true] at hwf
   rcases hwf with ⟨⟨⟨_, hy_init⟩, hxy_ty⟩, hwf_k⟩
   simp only [Bool.not_eq_true', beq_iff_eq] at hxy_ty
   obtain ⟨⟨⟨hvx_ns, hvx_nt⟩, hvy_sc⟩, hvy_w⟩ := hxy_ty
   cases hρx : ρP x with
-  | none => simp [hρx] at hpr
+  | none => rw [hρx] at hpr; cases hpr
   | some xv =>
     cases hρy : ρP y with
-    | none => simp [hρx, hρy] at hpr
+    | none => rw [hρx, hρy] at hpr; cases hpr
     | some yv =>
-      simp only [hρx, hρy] at hpr
+      rw [hρx, hρy] at hpr; dsimp only at hpr
       cases hset : xv.setUsize i yv with
-      | none => simp [hset] at hpr
+      | none => rw [hset] at hpr; cases hpr
       | some xv' =>
-        simp only [hset] at hpr
+        rw [hset] at hpr; dsimp only at hpr
         cases yv with
         | bits w bv_y =>
           cases hvty_w : w == 64 with
           | false =>
-            have hwn : w ≠ 64 := fun h => by subst h; cases hvty_w
-            simp [PVal.setUsize, PVal.toBits?, hwn] at hset
+            dsimp only [PVal.setUsize, PVal.toBits?] at hset
+            rw [dite_eq_right (fun h => by subst h; cases hvty_w)] at hset; cases xv <;> cases hset
           | true =>
-            have hw64 : w = 64 := eq_of_beq hvty_w
-            subst hw64
+            cases eq_of_beq hvty_w
             cases xv with
             | ctor cidx fs pscal =>
-              have hbits64 : PVal.toBits? 64 (PVal.bits 64 bv_y) = some bv_y := rfl
-              simp only [PVal.setUsize, hbits64] at hset
+              dsimp only [PVal.setUsize, PVal.toBits?] at hset
+              rw [dite_eq_left rfl] at hset; dsimp only at hset
               by_cases hfs_le : fs.length ≤ i
               · simp only [hfs_le, ite_true] at hset
                 by_cases hbd_p : 8 * (i - fs.length) + 8 ≤ pscal.length
                 · simp only [hbd_p, ite_true] at hset; cases hset
-                  have ⟨hvy_m, hyid⟩ := RcCtx.get?_mem hgy
-                  have hy_shd := hshd vy hvy_m hly_live
-                  simp only [hyid, hy_init, ite_true] at hy_shd
-                  have hE_y : rf.envP y = some (.bits 64 bv_y) := hy_shd ▸ hρy
-                  obtain ⟨py0, wy0, hpy0, hwy0, hrep_y, _⟩ := hinv.2.2.2.1 vy hvy_m hly_live
-                  rw [hyid, hE_y] at hpy0; cases hpy0
-                  simp only [ValRep, hvy_sc, ite_true, hvy_w] at hrep_y
+                  obtain ⟨wy0, hwy0, hrep_y⟩ :=
+                    scalar_y_env_facts hinv hshd hgy hly_live hy_init hvy_sc hvy_w hρy
                   rcases hrep_y with ⟨bv0, hbv0, rfl⟩ | ⟨_, hc0, _⟩ | ⟨hc0, _⟩
                   · cases hbv0
                     have hgbv_y : rf.envH.getBV64? y = some bv_y := by
-                      simp [HValEnv.getBV64?, HValEnv.evalArgOwn, hyid ▸ hwy0]; rfl
+                      simp [HValEnv.getBV64?, HValEnv.evalArgOwn,
+                        (RcCtx.get?_mem hgy).2 ▸ hwy0]; rfl
                     let patch := writeNatLE bv_y.toNat 8
-                    have hpat_len : patch.length = 8 := writeNatLE_length _ 8
-                    have hstep := scalarMut_step (Δh := Δh) (J := J) (Qh := Qh) (Xh := Xh)
-                      (x := x) (n := i) (off := 0) (patch := patch)
-                      (by simpa [hpat_len] using hwf_k) hchk
-                      (by simpa [writeNatLE_eq_pval, writeBytesAt_eq_pval, patch] using hpr)
-                      hinv hclean hpo hnorc hpcb hsth hhih hepres hsbv hexcl hsm hshd hres
-                      hgx hvx_ns hvx_nt hρx hfs_le (by omega) (by simpa [hpat_len] using hbd_p)
-                      (fun hw' hp' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 => by
-                        rw [hpat_len] at hw' h11 h12
-                        exact hk hw' hp' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14)
-                    obtain ⟨addr, idx, hidx, hgx_bv, haddr, hotle, hflen_le, hbd_o, hwp_k⟩ := hstep
-                    rw [hgx_bv, hgbv_y]
-                    refine ⟨idx, hidx, haddr, hotle, hflen_le, ?_, ?_⟩
-                    · simpa [patch, hpat_len] using hbd_o
-                    · simpa [patch] using hwp_k
+                    obtain ⟨addr, idx, hidx, hgx_bv, haddr, hotle, hflen_le, hbd_o, hwp_k⟩ :=
+                      scalarMut_step 8 (writeNatLE_length _ 8) hwf_k hchk
+                        (by simpa [writeNatLE_eq_pval, writeBytesAt_eq_pval, patch] using hpr)
+                        hinv hclean hpo hnorc hpcb hsth hhih hepres hsbv hexcl hsm hshd hres
+                        hgx hvx_ns hvx_nt hρx hfs_le (by omega) hbd_p hk
+                    rw [hgx_bv, hgbv_y]; dsimp only
+                    exact ⟨idx, hidx, haddr, hotle, hflen_le, hbd_o, hwp_k⟩
                   · cases hc0
                   · cases hc0
                 · simp [hbd_p] at hset
               · simp [hfs_le] at hset
-            | _ => simp [PVal.setUsize] at hset
-        | _ => simp [PVal.setUsize, PVal.toBits?] at hset
+            | _ => dsimp only [PVal.setUsize, PVal.toBits?] at hset; cases hset
+        | _ => dsimp only [PVal.setUsize, PVal.toBits?] at hset; cases xv <;> cases hset
 
 /-- Stepwise simulation for `LcCode.sset`: advances `HWp`, `RcInv`, and `ShadowOk`. -/
 public theorem sset_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr : PResEnv}
@@ -952,72 +964,57 @@ public theorem sset_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr : P
         rf'.envH = rf.envH ∧ (∀ z ≠ x, ρP' z = ρP z ∧ rf'.envP z = rf.envP z) →
       HWp Δh rt retTy J rf'.envH Qh Xh k σ') :
     HWp Δh rt retTy J rf.envH Qh Xh (LcCode.sset x n off y ty k) σ := by
-  rw [perceusCodeWf.eq_13] at hwf
-  rw [PRWp.eq_9] at hpr
-  rw [HWp.eq_9]
+  dsimp only [perceusCodeWf] at hwf
+  dsimp only [PRWp] at hpr
+  dsimp only [HWp]
   obtain ⟨vx, hgx, _, _, _, _, _, _⟩ := checkExcl_facts hchk
   obtain ⟨vy, hgy, hly_live⟩ := checkLive_facts hly
-  simp only [Bool.and_eq_true, hgx, hgy] at hwf
+  rw [hgx, hgy] at hwf; dsimp only at hwf
+  simp only [Bool.and_eq_true] at hwf
   rcases hwf with ⟨⟨⟨⟨hty_sc, _⟩, hy_init⟩, hxy_ty⟩, hwf_k⟩
   simp only [Bool.not_eq_true', beq_iff_eq] at hxy_ty
   obtain ⟨⟨⟨hvx_ns, hvx_nt⟩, hvy_sc⟩, hvy_w⟩ := hxy_ty
   cases hρx : ρP x with
-  | none => simp [hρx] at hpr
+  | none => rw [hρx] at hpr; cases hpr
   | some xv =>
     cases hρy : ρP y with
-    | none => simp [hρx, hρy] at hpr
+    | none => rw [hρx, hρy] at hpr; cases hpr
     | some yv =>
-      simp only [hρx, hρy] at hpr
+      rw [hρx, hρy] at hpr; dsimp only at hpr
       cases hset : xv.setScalar n off ty yv with
-      | none => simp [hset] at hpr
+      | none => rw [hset] at hpr; cases hpr
       | some xv' =>
-        simp only [hset] at hpr
+        rw [hset] at hpr; dsimp only at hpr
         cases hynat : yv.toNat? with
-        | none => simp [PVal.setScalar, hynat] at hset
+        | none => dsimp only [PVal.setScalar] at hset; rw [hynat] at hset; cases xv <;> cases hset
         | some yNat =>
           cases xv with
           | ctor cidx fs pscal =>
-            simp only [PVal.setScalar, hynat] at hset
+            dsimp only [PVal.setScalar] at hset; rw [hynat] at hset; dsimp only at hset
             by_cases hfs_le : fs.length ≤ n
             · simp only [hfs_le, ite_true] at hset
               by_cases hbd_p : 8 * (n - fs.length) + off + ty.toTTy.bytes ≤ pscal.length
               · simp only [hbd_p, ite_true] at hset; cases hset
-                have ⟨hvy_m, hyid⟩ := RcCtx.get?_mem hgy
-                have hy_shd := hshd vy hvy_m hly_live
-                simp only [hyid, hy_init, ite_true] at hy_shd
-                have hE_y : rf.envP y = some yv := hy_shd ▸ hρy
-                obtain ⟨py0, wy0, hpy0, hwy0, hrep_y, _⟩ := hinv.2.2.2.1 vy hvy_m hly_live
-                rw [hyid, hE_y] at hpy0; cases hpy0
-                simp only [ValRep, hvy_sc, ite_true, hvy_w] at hrep_y
+                obtain ⟨wy0, hwy0, hrep_y⟩ :=
+                  scalar_y_env_facts hinv hshd hgy hly_live hy_init hvy_sc hvy_w hρy
                 obtain ⟨hwy1, hnat_eq⟩ := scalarRep_toNat_eq hrep_y
                 have heval_y : (rf.envH.evalArgAt (.var y) ty).bind Word.toNat? = some yNat := by
                   have hty1 : wy0.1 = ty.toTTy := by
                     rw [hwy1, scalarTy_toTTy_eq_bits hty_sc]
-                  simp [HValEnv.evalArgAt, hyid ▸ hwy0, hty1, hnat_eq, hynat]
+                  simp [HValEnv.evalArgAt, (RcCtx.get?_mem hgy).2 ▸ hwy0, hty1, hnat_eq, hynat]
                 let nbytes := ty.toTTy.bytes
                 let patch := writeNatLE yNat nbytes
-                have hpat_len : patch.length = nbytes := writeNatLE_length _ nbytes
-                have hnb_pos : 0 < nbytes := scalar_toTTy_bytes_pos hty_sc
-                have hstep := scalarMut_step (Δh := Δh) (J := J) (Qh := Qh) (Xh := Xh)
-                  (x := x) (n := n) (off := off) (patch := patch)
-                  (by simpa only [hpat_len, nbytes] using hwf_k) hchk
-                  (by simpa only [writeNatLE_eq_pval, writeBytesAt_eq_pval, patch, nbytes]
+                obtain ⟨addr, idx, hidx, hgx_bv, haddr, hotle, hflen_le, hbd_o, hwp_k⟩ :=
+                  scalarMut_step nbytes (writeNatLE_length _ nbytes) hwf_k hchk
+                    (by simpa only [writeNatLE_eq_pval, writeBytesAt_eq_pval, patch, nbytes]
                       using hpr)
-                  hinv hclean hpo hnorc hpcb hsth hhih hepres hsbv hexcl hsm hshd hres
-                  hgx hvx_ns hvx_nt hρx hfs_le (hpat_len ▸ hnb_pos)
-                  (by simpa [hpat_len, nbytes] using hbd_p)
-                  (fun hw' hp' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 => by
-                    have hpat_eq : patch.length = ty.toTTy.bytes := hpat_len
-                    rw [hpat_eq] at hw' h11 h12
-                    exact hk hw' hp' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14)
-                obtain ⟨addr, idx, hidx, hgx_bv, haddr, hotle, hflen_le, hbd_o, hwp_k⟩ := hstep
-                rw [hgx_bv, heval_y]
-                refine ⟨idx, hidx, haddr, hotle, hflen_le, ?_, ?_⟩
-                · simpa [patch, hpat_len, nbytes] using hbd_o
-                · simpa [patch, nbytes] using hwp_k
+                    hinv hclean hpo hnorc hpcb hsth hhih hepres hsbv hexcl hsm hshd hres
+                    hgx hvx_ns hvx_nt hρx hfs_le (scalar_toTTy_bytes_pos hty_sc) hbd_p hk
+                rw [hgx_bv, heval_y]; dsimp only
+                exact ⟨idx, hidx, haddr, hotle, hflen_le, hbd_o, hwp_k⟩
               · simp [hbd_p] at hset
             · simp [hfs_le] at hset
-          | _ => simp [PVal.setScalar] at hset
+          | _ => dsimp only [PVal.setScalar] at hset; cases hset
 
 /-- Stepwise simulation for `LcCode.setTag`: advances `HWp`, `RcInv`, and `ShadowOk`. -/
 public theorem setTag_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr : PResEnv}
@@ -1047,18 +1044,19 @@ public theorem setTag_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr :
         rf'.envH = rf.envH ∧ (∀ z ≠ x, ρP' z = ρP z ∧ rf'.envP z = rf.envP z) →
       HWp Δh rt retTy J rf'.envH Qh Xh k σ') :
     HWp Δh rt retTy J rf.envH Qh Xh (LcCode.setTag x cidx k) σ := by
-  rw [perceusCodeWf.eq_14] at hwf
-  rw [PRWp.eq_10] at hpr
-  rw [HWp.eq_10]
+  dsimp only [perceusCodeWf] at hwf
+  dsimp only [PRWp] at hpr
+  dsimp only [HWp]
   obtain ⟨vx, hgx, hno, hpers, hrt, hown1, hex, hlx⟩ := checkExcl_facts hchk
-  simp only [Bool.and_eq_true, decide_eq_true_eq, hgx, Bool.not_eq_true'] at hwf
+  rw [hgx] at hwf; dsimp only at hwf
+  simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hwf
   rcases hwf with ⟨⟨hcidx_le, hvx_ns, hvx_nt⟩, hwf_k⟩
   cases hρx : ρP x with
-  | none => simp [hρx] at hpr
+  | none => rw [hρx] at hpr; cases hpr
   | some xv =>
     cases xv with
     | ctor oldTag fs pscal =>
-      simp only [hρx, Option.bind_some, PVal.setTag] at hpr
+      rw [hρx] at hpr; dsimp only [Option.bind, PVal.setTag] at hpr
       obtain ⟨hscal, addr, idx, hidx, hE_x, hlen_eq, henvh_x, hgbv_x, hev, haddr, howf, _,
         hotle, _, hosc, horc1, hof⟩ := ctor_excl_obj_facts hinv hclean hshd hexcl hgx
         hno hpers hrt hown1 hex hlx hvx_ns hρx (Or.inr trivial)
@@ -1067,40 +1065,22 @@ public theorem setTag_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr :
       have ho'ch : o'.childFields = σ.objs[idx].childFields := by
         simp [o', LcnfObj.childFields, hotle, hcidx_le]
       let σ' : HState := { σ with objs := σ.objs.set idx o' }
-      have hnodup_objs := hinv.1.2
       have hvx_m := (RcCtx.get?_mem hgx).1
-      have hdisj := excl_disjoint_facts hinv hclean hpo hpcb hvx_m hno hpers hrt hown1
-        ((RcCtx.get?_mem hgx).2 ▸ henvh_x) (List.getElem_mem hidx) howf haddr horc1
-      obtain ⟨_, _, hnot_self, _, hchild_ne, _⟩ := hdisj
-      have hpres_p : ∀ q ∈ σ.objs, q.Wf → q.addr ≠ addr → ∃ q' ∈ σ'.objs, ObjDataEq q q' :=
-        fun q hq hqwf hqne => obj_set_pres_of_ne hidx o' q hq hqwf (haddr ▸ hqne)
-      have hrep' : ValRep vx.ty (.ctor cidx fs hscal) (.i64 addr) σ'.objs := by
+      have hne_fs : ¬(fs = [] ∧ hscal = []) := by
+        obtain ⟨_, _, hpx, hwx, hrx, _⟩ := hinv.2.2.2.1 vx hvx_m hlx
+        have h1 := ((RcCtx.get?_mem hgx).2 ▸ henvh_x).symm.trans hwx; cases h1
+        have h2 := ((RcCtx.get?_mem hgx).2 ▸ hE_x).symm.trans hpx; cases h2
         have hnonsc : ¬vx.ty.isScalar = true := by simp [hvx_ns]
-        simp only [ValRep, hnonsc]
-        have hne_fs : ¬(fs = [] ∧ hscal = []) := by
-          obtain ⟨_, _, hpx, hwx, hrx, _⟩ := hinv.2.2.2.1 vx hvx_m hlx
-          have h1 := ((RcCtx.get?_mem hgx).2 ▸ henvh_x).symm.trans hwx; cases h1
-          have h2 := ((RcCtx.get?_mem hgx).2 ▸ hE_x).symm.trans hpx; cases h2
-          simp only [ValRep, hnonsc] at hrx
-          obtain ⟨bvp, hwbp, hox, _⟩ := hrx; cases hwbp
-          rcases hox with ⟨_, _, _, htb⟩ | ⟨hne, _⟩
-          · rw [htb] at hev; exact absurd hev (boxNat_and1_ne_zero _)
-          · exact hne
-        refine ⟨addr, rfl, Or.inr ⟨hne_fs, o', (list_mem_set_iff hidx).mpr (Or.inl rfl),
-          haddr, ho'w, rfl, hcidx_le, hosc, ?_⟩, fun _ => hev,
-          fun ht => by rw [ht] at hvx_nt; exact absurd hvx_nt (by decide)⟩
-        refine objFieldsRep_mono_pred (P := fun a => a ≠ addr) hpres_p hchild_ne hof
-          (fun f hf _ heq => ?_)
-        apply hnot_self
-        have hcf : σ.objs[idx].childFields = σ.objs[idx].fields := by
-          simp [LcnfObj.childFields, hotle]
-        rw [hcf]; exact heq ▸ hf
-      have hcore := exclDataTagMut_rcInv hinv hclean hpo hnorc hpcb hsth hhih hepres hsbv hexcl
-        hgx hno hpers hrt hown1 hex henvh_x hev hidx haddr horc1 o' ho'w haddr horc1 ho'ch
-        (.ctor cidx fs hscal) hrep'
-      obtain ⟨hinv', hclean', hpo', hnorc', hpcb', hsth', hhih', hepres', hsbv', hexcl'⟩ := hcore
-      have hres' : ResStateInv σ' rem wr rcr :=
-        resStateInv_set_le_rc hres hidx (by simp [o', horc1])
+        simp only [ValRep, hnonsc] at hrx
+        obtain ⟨bvp, hwbp, hox, _⟩ := hrx; cases hwbp
+        rcases hox with ⟨_, _, _, htb⟩ | ⟨hne, _⟩
+        · rw [htb] at hev; exact absurd hev (boxNat_and1_ne_zero _)
+        · exact hne
+      obtain ⟨hinv', hclean', hpo', hnorc', hpcb', hsth', hhih', hepres', hsbv', hexcl', hres'⟩ :=
+        mut_ctor_step_core hinv hclean hpo hnorc hpcb hsth hhih hepres hsbv hexcl hgx
+          hno hpers hrt hown1 hex hvx_ns hvx_nt henvh_x hev hidx haddr howf
+          cidx hscal hotle horc1 hof hres o' ho'w haddr horc1 ho'ch
+          ((list_mem_set_iff hidx).mpr (Or.inl rfl)) rfl hcidx_le rfl hosc hne_fs
       have hshd' : ShadowOk sm rf.ctx (ρP.set x (.ctor cidx fs pscal))
           (rf.envP.set x (.ctor cidx fs hscal)) := by
         refine shadowOk_update_same_shape hshd ?_ ?_
@@ -1120,14 +1100,14 @@ public theorem setTag_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr :
           rw [hρx] at hρ0; cases hρ0
           rw [hE_x] at hE0; cases hE0
           exact ⟨cidx, fs, pscal, hscal, rfl, rfl, hl1, hl2, hsz, hag⟩
-      rw [hgbv_x]
+      rw [hgbv_x]; dsimp only
       refine ⟨idx, hidx, haddr, hotle, hcidx_le, ?_⟩
       exact hk
         (rf' := { rf with envP := rf.envP.set x (.ctor cidx fs hscal) }) (σ' := σ')
         (ρP' := ρP.set x (.ctor cidx fs pscal))
         hwf_k hpr hinv' hclean' hpo' hnorc' hpcb' hsth' hhih' hepres' hsbv' hexcl' hsm hshd' hres'
         ⟨rfl, rfl, rfl, fun z hzx => ⟨by simp [PValEnv.set, hzx], by simp [PValEnv.set, hzx]⟩⟩
-    | _ => simp [hρx, PVal.setTag] at hpr
+    | _ => rw [hρx] at hpr; cases hpr
 
 end ScalarAndTagSteps
 

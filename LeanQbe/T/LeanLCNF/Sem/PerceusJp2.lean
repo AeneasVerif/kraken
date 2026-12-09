@@ -142,7 +142,8 @@ public theorem jpBaseCtx_eq_of_check {env : RcModEnv} {retTy : LcTy} {jps : List
   unfold jpBaseCtx
   dsimp only
   rw [hK]
-  simp only [hm]
+  dsimp only
+  rw [hm]
   cases optC <;> rfl
 
 /-- Core invariants of `jpBaseCtx` derived from static invariants on `jumpsK`. -/
@@ -161,7 +162,7 @@ public theorem jpBaseCtx_invs_of_jumps {ctx : RcCtx} {optC : Option RcCtx}
       (∀ p, p ∈ baseCtx.sharedPreds → p ∈ c0.sharedPreds)) := by
   cases myJumps with
   | nil =>
-    simp [mergeJpList, pure, Except.pure] at hm
+    dsimp only [mergeJpList, pure, Except.pure] at hm
     cases hm
     dsimp only [Option.getD]
     exact ⟨hs, List.Perm.refl _, fun _ h => h,
@@ -200,6 +201,26 @@ end HelpersAndBaseCtx
 
 section UnwrapHelpers
 
+private theorem checkAlts_pair_ok {env : RcModEnv} {retTy : LcTy} {jps : List RcJpInfo}
+    {ctx ctxB : RcCtx} {sm : List (Nat × Nat × List Bool)} {scru : Nat} {scruTy : LcTy}
+    {tgt? : Option Nat} {b : LcCode} {rest : List (LcPat × LcCode)} {jumps : List (Nat × RcCtx)}
+    {wf0 : Bool}
+    (hchk : (do let j1 ← checkCode env retTy jps ctxB b
+                let j2 ← checkAlts env retTy jps ctx scru tgt? rest
+                pure (j1 ++ j2)) = Except.ok jumps)
+    (hwf : (wf0 && perceusCodeWf env retTy jps ctxB sm b &&
+      perceusAltsWf env retTy jps ctx sm scru scruTy tgt? rest) = true) :
+    ∃ j1 j2, jumps = j1 ++ j2 ∧
+      checkCode env retTy jps ctxB b = Except.ok j1 ∧
+      checkAlts env retTy jps ctx scru tgt? rest = Except.ok j2 ∧
+      perceusCodeWf env retTy jps ctxB sm b = true ∧
+      perceusAltsWf env retTy jps ctx sm scru scruTy tgt? rest = true := by
+  obtain ⟨j1, h1, hrest⟩ := except_bind_ok hchk
+  obtain ⟨j2, h2, hj⟩ := except_bind_ok hrest
+  simp only [pure, Except.pure, Except.ok.injEq] at hj
+  have ha1 := Bool.and_eq_true _ _ |>.mp hwf
+  exact ⟨j1, j2, hj.symm, h1, h2, (Bool.and_eq_true _ _ |>.mp ha1.1).2, ha1.2⟩
+
 /-- Unwrap `let_` across both `checkCode` and `perceusCodeWf`. -/
 public theorem checkCode_let_unwrap {env : RcModEnv} {retTy : LcTy} {jps : List RcJpInfo}
     {ctx : RcCtx} {sm : List (Nat × Nat × List Bool)} {x : Nat} {ty : LcTy} {v : LcVal}
@@ -210,22 +231,22 @@ public theorem checkCode_let_unwrap {env : RcModEnv} {retTy : LcTy} {jps : List 
       perceusValWf env ctx x ty v = true ∧ valScalarWf sm ty v = true ∧
       checkCode env retTy jps ctx' k = Except.ok jumps ∧
       perceusCodeWf env retTy jps ctx' sm' k = true := by
-  rw [checkCode.eq_1] at hchk
+  dsimp only [checkCode] at hchk
   obtain ⟨ctx', hcv, hrest⟩ := except_bind_ok hchk
+  dsimp only [perceusCodeWf] at hwf
   cases v with
   | ctor ci args =>
-    rw [perceusCodeWf.eq_1] at hwf
+    dsimp only at hwf
+    rw [hcv] at hwf; dsimp only at hwf
     have ha1 := Bool.and_eq_true _ _ |>.mp hwf
     have ha2 := Bool.and_eq_true _ _ |>.mp ha1.1
-    simp only [hcv] at hwf
-    exact ⟨ctx', ctorBindMask x ci sm, hcv, ha2.1, ha2.2, hrest, (Bool.and_eq_true _ _ |>.mp hwf).2⟩
+    exact ⟨ctx', ctorBindMask x ci sm, hcv, ha2.1, ha2.2, hrest, ha1.2⟩
   | _ =>
-    rw [perceusCodeWf.eq_2 _ _ _ _ _ _ _ _ _ (fun _ _ h => by cases h)] at hwf
+    dsimp only at hwf
+    rw [hcv] at hwf; dsimp only at hwf
     have ha1 := Bool.and_eq_true _ _ |>.mp hwf
     have ha2 := Bool.and_eq_true _ _ |>.mp ha1.1
-    simp only [hcv] at hwf
-    exact ⟨ctx', sm.filter (·.1 != x), hcv, ha2.1, ha2.2, hrest,
-      (Bool.and_eq_true _ _ |>.mp hwf).2⟩
+    exact ⟨ctx', sm.filter (·.1 != x), hcv, ha2.1, ha2.2, hrest, ha1.2⟩
 
 /-- Unwrap `oset` across both `checkCode` and `perceusCodeWf`. -/
 public theorem checkCode_oset_unwrap {env : RcModEnv} {retTy : LcTy} {jps : List RcJpInfo}
@@ -236,7 +257,7 @@ public theorem checkCode_oset_unwrap {env : RcModEnv} {retTy : LcTy} {jps : List
     ∃ ctx1, ctx.checkExcl x "oset" = Except.ok () ∧ ctx.consumeArg y = Except.ok ctx1 ∧
       checkCode env retTy jps ctx1 k = Except.ok jumps ∧
       perceusCodeWf env retTy jps ctx1 sm k = true := by
-  rw [checkCode.eq_7] at hchk
+  dsimp only [checkCode] at hchk
   obtain ⟨u, hexcl, hrest1⟩ := except_bind_ok hchk
   cases u
   obtain ⟨ctx1, hca, hrest2⟩ := except_bind_ok hrest1
@@ -246,15 +267,11 @@ public theorem checkCode_oset_unwrap {env : RcModEnv} {retTy : LcTy} {jps : List
     | none => rw [hg] at hexcl; cases hexcl
     | some vx => exact ⟨vx, rfl⟩
   obtain ⟨vx, hgx⟩ := hgx
-  cases y with
-  | erased =>
-    rw [perceusCodeWf.eq_10 _ _ _ _ _ _ _ _ vx hgx] at hwf
-    simp only [hca] at hwf
-    exact ⟨ctx1, hexcl, hca, hrest2, (Bool.and_eq_true _ _ |>.mp hwf).2⟩
-  | var yid =>
-    rw [perceusCodeWf.eq_9 _ _ _ _ _ _ _ _ vx yid hgx] at hwf
-    simp only [hca] at hwf
-    exact ⟨ctx1, hexcl, hca, hrest2, (Bool.and_eq_true _ _ |>.mp hwf).2⟩
+  dsimp only [perceusCodeWf] at hwf
+  rw [hgx] at hwf
+  cases y <;>
+    (dsimp only at hwf; rw [hca] at hwf; dsimp only at hwf
+     exact ⟨ctx1, hexcl, hca, hrest2, (Bool.and_eq_true _ _ |>.mp hwf).2⟩)
 
 /-- Unwrap `inc` across both `checkCode` and `perceusCodeWf`. -/
 public theorem checkCode_inc_unwrap {env : RcModEnv} {retTy : LcTy} {jps : List RcJpInfo}
@@ -271,8 +288,8 @@ public theorem checkCode_inc_unwrap {env : RcModEnv} {retTy : LcTy} {jps : List 
             resetTok := v.resetTok })) ∧
       checkCode env retTy jps ctx1 k = Except.ok jumps ∧
       perceusCodeWf env retTy jps ctx1 sm k = true := by
-  rw [checkCode.eq_11] at hchk
-  rw [perceusCodeWf.eq_15] at hwf
+  dsimp only [checkCode] at hchk
+  dsimp only [perceusCodeWf] at hwf
   cases hg : ctx.get? x with
   | none => rw [hg] at hchk; cases hchk
   | some v =>
@@ -301,13 +318,13 @@ public theorem checkCode_dec_unwrap {env : RcModEnv} {retTy : LcTy} {jps : List 
     ∃ ctx1, ctx.consumeVar x n = Except.ok ctx1 ∧
       checkCode env retTy jps ctx1 k = Except.ok jumps ∧
       perceusCodeWf env retTy jps ctx1 sm k = true := by
-  rw [checkCode.eq_12] at hchk
-  rw [perceusCodeWf.eq_16] at hwf
+  dsimp only [checkCode] at hchk
+  dsimp only [perceusCodeWf] at hwf
   obtain ⟨ctx1, hcons, hrest⟩ := except_bind_ok hchk
   cases hg : ctx.get? x with
   | none => rw [hg] at hwf; simp at hwf
   | some v =>
-    rw [hg] at hwf; simp only [hcons] at hwf
+    rw [hg] at hwf; dsimp only at hwf; rw [hcons] at hwf; dsimp only at hwf
     exact ⟨ctx1, hcons, hrest, (Bool.and_eq_true _ _ |>.mp hwf).2⟩
 
 /-- Unwrap `del` across both `checkCode` and `perceusCodeWf`. -/
@@ -319,12 +336,12 @@ public theorem checkCode_del_unwrap {env : RcModEnv} {retTy : LcTy} {jps : List 
     ∃ ctx1, ctx.checkExcl x "del" = Except.ok () ∧ ctx.consumeVar x 1 = Except.ok ctx1 ∧
       checkCode env retTy jps ctx1 k = Except.ok jumps ∧
       perceusCodeWf env retTy jps ctx1 (sm.filter (·.1 != x)) k = true := by
-  rw [checkCode.eq_13] at hchk
-  rw [perceusCodeWf.eq_17] at hwf
+  dsimp only [checkCode] at hchk
+  dsimp only [perceusCodeWf] at hwf
   obtain ⟨u, hexcl, hrest1⟩ := except_bind_ok hchk
   cases u
   obtain ⟨ctx1, hcons, hrest2⟩ := except_bind_ok hrest1
-  simp only [hcons] at hwf
+  rw [hcons] at hwf; dsimp only at hwf
   exact ⟨ctx1, hexcl, hcons, hrest2, hwf⟩
 
 /-- Unwrap `checkAlts`/`perceusAltsWf` on a cons alternative list. -/
@@ -341,16 +358,14 @@ public theorem checkAlts_cons_unwrap {env : RcModEnv} {retTy : LcTy} {jps : List
       perceusAltsWf env retTy jps ctx sm scru scruTy tgt? rest = true ∧
       (∃ ctx1, (ctxBranch = ctx1 ∨ ∃ tgt, tgt? = some tgt ∧ ctxBranch = ctx1.markExcl tgt) ∧
         (ctx1 = ctx ∨ ctx1 = ctx.markScalarBranch scru)) := by
+  dsimp only [checkAlts] at hchk
+  dsimp only [perceusAltsWf] at hwf
   cases pat with
   | dflt =>
-    rw [checkAlts.eq_4 _ _ _ _ _ _ _ _ (fun _ _ _ h => by cases h)] at hchk
-    rw [perceusAltsWf.eq_4 _ _ _ _ _ _ _ _ _ _ (fun _ _ _ h => by cases h)] at hwf
-    obtain ⟨j1, h1, hrest⟩ := except_bind_ok hchk
-    obtain ⟨j2, h2, hj⟩ := except_bind_ok hrest
-    simp only [pure, Except.pure, Except.ok.injEq] at hj
-    have ha1 := Bool.and_eq_true _ _ |>.mp hwf
-    have ha2 := Bool.and_eq_true _ _ |>.mp ha1.1
-    exact ⟨j1, j2, ctx, hj.symm, h1, h2, ha2.2, ha1.2, ⟨ctx, Or.inl rfl, Or.inl rfl⟩⟩
+    cases tgt? <;>
+      (dsimp only at hchk hwf
+       obtain ⟨j1, j2, hjeq, h1, h2, hwf1, hwf2⟩ := checkAlts_pair_ok hchk hwf
+       exact ⟨j1, j2, ctx, hjeq, h1, h2, hwf1, hwf2, ⟨ctx, Or.inl rfl, Or.inl rfl⟩⟩)
   | ctor cidx cname =>
     have hctx1 : ∀ (c1 : RcCtx),
         c1 = (if env.scalarCtors.contains cname = true then ctx.markScalarBranch scru else ctx) →
@@ -362,33 +377,18 @@ public theorem checkAlts_cons_unwrap {env : RcModEnv} {retTy : LcTy} {jps : List
     | zero =>
       cases tgt? with
       | none =>
-        rw [checkAlts.eq_3 _ _ _ _ _ _ _ _ _ _ (fun _ _ hs _ => by cases hs)] at hchk
-        rw [perceusAltsWf.eq_3 _ _ _ _ _ _ _ _ _ _ _ _ (fun _ _ hs _ => by cases hs)] at hwf
-        obtain ⟨j1, h1, hrest⟩ := except_bind_ok hchk
-        obtain ⟨j2, h2, hj⟩ := except_bind_ok hrest
-        simp only [pure, Except.pure, Except.ok.injEq] at hj
-        have ha1 := Bool.and_eq_true _ _ |>.mp hwf
-        have ha2 := Bool.and_eq_true _ _ |>.mp ha1.1
-        exact ⟨j1, j2, _, hj.symm, h1, h2, ha2.2, ha1.2, ⟨_, Or.inl rfl, hctx1 _ rfl⟩⟩
+        dsimp only at hchk hwf
+        obtain ⟨j1, j2, hjeq, h1, h2, hwf1, hwf2⟩ := checkAlts_pair_ok hchk hwf
+        exact ⟨j1, j2, _, hjeq, h1, h2, hwf1, hwf2, ⟨_, Or.inl rfl, hctx1 _ rfl⟩⟩
       | some tgt =>
-        rw [checkAlts.eq_2 _ _ _ _ _ _ _ _ _ _ cname rfl] at hchk
-        rw [perceusAltsWf.eq_2 _ _ _ _ _ _ _ _ _ _ _ _ cname rfl] at hwf
-        obtain ⟨j1, h1, hrest⟩ := except_bind_ok hchk
-        obtain ⟨j2, h2, hj⟩ := except_bind_ok hrest
-        simp only [pure, Except.pure, Except.ok.injEq] at hj
-        have ha1 := Bool.and_eq_true _ _ |>.mp hwf
-        have ha2 := Bool.and_eq_true _ _ |>.mp ha1.1
-        exact ⟨j1, j2, _, hj.symm, h1, h2, ha2.2, ha1.2,
-          ⟨_, Or.inr ⟨tgt, rfl, rfl⟩, hctx1 _ rfl⟩⟩
+        dsimp only at hchk hwf
+        obtain ⟨j1, j2, hjeq, h1, h2, hwf1, hwf2⟩ := checkAlts_pair_ok hchk hwf
+        exact ⟨j1, j2, _, hjeq, h1, h2, hwf1, hwf2, ⟨_, Or.inr ⟨tgt, rfl, rfl⟩, hctx1 _ rfl⟩⟩
     | succ cidx' =>
-      rw [checkAlts.eq_3 _ _ _ _ _ _ _ _ _ _ (fun _ _ _ hc => by cases hc)] at hchk
-      rw [perceusAltsWf.eq_3 _ _ _ _ _ _ _ _ _ _ _ _ (fun _ _ _ hc => by cases hc)] at hwf
-      obtain ⟨j1, h1, hrest⟩ := except_bind_ok hchk
-      obtain ⟨j2, h2, hj⟩ := except_bind_ok hrest
-      simp only [pure, Except.pure, Except.ok.injEq] at hj
-      have ha1 := Bool.and_eq_true _ _ |>.mp hwf
-      have ha2 := Bool.and_eq_true _ _ |>.mp ha1.1
-      exact ⟨j1, j2, _, hj.symm, h1, h2, ha2.2, ha1.2, ⟨_, Or.inl rfl, hctx1 _ rfl⟩⟩
+      cases tgt? <;>
+        (dsimp only at hchk hwf
+         obtain ⟨j1, j2, hjeq, h1, h2, hwf1, hwf2⟩ := checkAlts_pair_ok hchk hwf
+         exact ⟨j1, j2, _, hjeq, h1, h2, hwf1, hwf2, ⟨_, Or.inl rfl, hctx1 _ rfl⟩⟩)
 
 end UnwrapHelpers
 
@@ -410,14 +410,17 @@ private def StaticAltsProp (alts : List (LcPat × LcCode)) : Prop :=
     ∀ jc ∈ jumps, CtxStaticInv jc.2 ∧ ∃ info ∈ jps,
       info.id = jc.1 ∧ (jc.2.vars.map RcVar.id).Perm info.scopeIds
 
-private theorem staticCode_jp {j : Nat} {ps : List LcParam} {body k : LcCode}
-    (ihBody : StaticCodeProp body) (ihK : StaticCodeProp k) :
-    StaticCodeProp (LcCode.jp j ps body k) := by
-  intro env retTy jps ctx sm jumps hs hjps hchk hwf jc hjc
-  rw [checkCode.eq_2] at hchk
-  rw [perceusCodeWf.eq_3] at hwf
-  dsimp only at hchk hwf
-  let jInfo : RcJpInfo := { id := j, params := ps, scopeIds := ctx.vars.map (·.id) }
+private theorem jp_wf_facts {env : RcModEnv} {retTy : LcTy} {jps : List RcJpInfo}
+    {ctx : RcCtx} {sm : List (Nat × Nat × List Bool)} {j : Nat} {ps : List LcParam}
+    {body k : LcCode} (hs : CtxStaticInv ctx) (hjps : JpsScopeIn jps ctx)
+    (hwf : perceusCodeWf env retTy jps ctx sm (LcCode.jp j ps body k) = true) :
+    let jInfo : RcJpInfo := { id := j, params := ps, scopeIds := ctx.vars.map (·.id) }
+    j ∉ jps.map RcJpInfo.id ∧ JpsScopeIn (jInfo :: jps) ctx ∧
+    (ps.map (·.id)).Nodup ∧ perceusCodeWf env retTy (jInfo :: jps) ctx sm k = true ∧
+    ps.all (binderFreshOwned (jpBaseCtx env retTy jps ctx j ps k) ·.id) = true ∧
+    perceusCodeWf env retTy jps ((jpBaseCtx env retTy jps ctx j ps k).bindParams ps) [] body =
+      true := by
+  dsimp only [perceusCodeWf] at hwf
   have ha1 := Bool.and_eq_true _ _ |>.mp hwf
   have ha2 := Bool.and_eq_true _ _ |>.mp ha1.1
   have ha3 := Bool.and_eq_true _ _ |>.mp ha2.1
@@ -428,70 +431,70 @@ private theorem staticCode_jp {j : Nat} {ps : List LcParam} {body k : LcCode}
     obtain ⟨info, hi, hid⟩ := List.mem_map.mp hm
     have hne := List.all_eq_true.mp ha6.1 info hi
     simp [hid] at hne
-  have hjpsK : JpsScopeIn (jInfo :: jps) ctx := by
-    refine ⟨List.nodup_cons.mpr ⟨hnotJ, hjps.1⟩, fun info hi => ?_⟩
-    rcases List.mem_cons.mp hi with rfl | hi'
-    · exact ⟨decide_eq_true_iff.mp ha6.2, hs.1,
-        fun id hid => (get?_isSome_iff_mem_map_id ctx id).mpr hid⟩
-    · exact hjps.2 info hi'
+  refine ⟨hnotJ, ⟨List.nodup_cons.mpr ⟨hnotJ, hjps.1⟩, fun info hi => ?_⟩,
+    decide_eq_true_iff.mp ha6.2, ha2.2, ha5.2, ha1.2⟩
+  rcases List.mem_cons.mp hi with rfl | hi'
+  · exact ⟨decide_eq_true_iff.mp ha6.2, hs.1,
+      fun id hid => (get?_isSome_iff_mem_map_id ctx id).mpr hid⟩
+  · exact hjps.2 info hi'
+
+private theorem jp_my_jumps_spec {jps : List RcJpInfo} {ctx : RcCtx} {j : Nat}
+    {ps : List LcParam} {jumpsK : List (Nat × RcCtx)} (hnotJ : j ∉ jps.map RcJpInfo.id)
+    (hResK : ∀ jc ∈ jumpsK, CtxStaticInv jc.2 ∧
+      ∃ info ∈ ({ id := j, params := ps, scopeIds := ctx.vars.map (·.id) } :: jps : List RcJpInfo),
+        info.id = jc.1 ∧ (jc.2.vars.map RcVar.id).Perm info.scopeIds) :
+    ∀ c ∈ (jumpsK.filter (·.1 == j)).map Prod.snd,
+      CtxStaticInv c ∧ (c.vars.map RcVar.id).Perm (ctx.vars.map RcVar.id) := by
+  intro c hc
+  obtain ⟨jc', hjc', rfl⟩ := List.mem_map.mp hc
+  have hjeq : jc'.1 = j := beq_iff_eq.mp (List.mem_filter.mp hjc').2
+  obtain ⟨hsc, info, hi, hid, hperm⟩ := hResK jc' (List.mem_filter.mp hjc').1
+  rcases List.mem_cons.mp hi with rfl | hi'
+  · exact ⟨hsc, hperm⟩
+  · exact absurd (hid.trans hjeq) fun heq =>
+      hnotJ (heq ▸ List.mem_map.mpr ⟨info, hi', rfl⟩)
+
+private theorem staticCode_jp {j : Nat} {ps : List LcParam} {body k : LcCode}
+    (ihBody : StaticCodeProp body) (ihK : StaticCodeProp k) :
+    StaticCodeProp (LcCode.jp j ps body k) := by
+  intro env retTy jps ctx sm jumps hs hjps hchk hwf jc hjc
+  dsimp only [checkCode] at hchk
+  let jInfo : RcJpInfo := { id := j, params := ps, scopeIds := ctx.vars.map (·.id) }
+  obtain ⟨hnotJ, hjpsK, hndP, hwfK, hfr0, hwf0⟩ := jp_wf_facts hs hjps hwf
   obtain ⟨jumpsK, hK, hrest1⟩ := except_bind_ok hchk
   obtain ⟨optC, hmerge, hrest2⟩ := except_bind_ok hrest1
-  have hResK := ihK env retTy (jInfo :: jps) ctx sm jumpsK hs hjpsK hK ha2.2
-  have hmy : ∀ c ∈ (jumpsK.filter (·.1 == j)).map Prod.snd,
-      CtxStaticInv c ∧ (c.vars.map RcVar.id).Perm (ctx.vars.map RcVar.id) := by
-    intro c hc
-    obtain ⟨jc', hjc', rfl⟩ := List.mem_map.mp hc
-    have hmem := (List.mem_filter.mp hjc').1
-    have hjeq : jc'.1 = j := beq_iff_eq.mp (List.mem_filter.mp hjc').2
-    obtain ⟨hsc, info, hi, hid, hperm⟩ := hResK jc' hmem
-    have hinfo : info = jInfo := by
-      rcases List.mem_cons.mp hi with rfl | hi'
-      · rfl
-      · exact absurd (hid.trans hjeq) fun heq =>
-          hnotJ (heq ▸ List.mem_map.mpr ⟨info, hi', rfl⟩)
-    subst hinfo
-    exact ⟨hsc, hperm⟩
-  obtain ⟨hsB, _, hkeepB, _, _⟩ := jpBaseCtx_invs_of_jumps hs hmerge hmy
+  have hResK := ihK env retTy (jInfo :: jps) ctx sm jumpsK hs hjpsK hK hwfK
+  obtain ⟨hsB, _, hkeepB, _, _⟩ :=
+    jpBaseCtx_invs_of_jumps hs hmerge (jp_my_jumps_spec hnotJ hResK)
   have hbase_eq : jpBaseCtx env retTy jps ctx j ps k = optC.getD ctx :=
     jpBaseCtx_eq_of_check hK hmerge
-  have hfrB : ps.all (binderFreshOwned (optC.getD ctx) ·.id) = true := by
-    simpa [hbase_eq] using ha5.2
-  have hwfB : perceusCodeWf env retTy jps ((optC.getD ctx).bindParams ps) [] body = true := by
-    simpa [hbase_eq] using ha1.2
-  obtain ⟨hsBP, hkeepBP⟩ := bindParams_static_invs hsB (decide_eq_true_iff.mp ha6.2) hfrB
+  obtain ⟨hsBP, hkeepBP⟩ := bindParams_static_invs hsB hndP (hbase_eq ▸ hfr0)
   have hjpsB : JpsScopeIn jps ((optC.getD ctx).bindParams ps) :=
     jpsScopeIn_mono hjps fun id hid => hkeepBP id (hkeepB id hid)
   have hbody_eq : ∃ jumpsBody,
       checkCode env retTy jps ((optC.getD ctx).bindParams ps) body = Except.ok jumpsBody ∧
       jumps = jumpsK.filter (·.1 != j) ++ jumpsBody := by
-    cases optC with
-    | none =>
-      simp only [bind, Except.bind, pure, Except.pure] at hrest2
+    cases optC <;> (
+      dsimp only [bind, Except.bind, pure, Except.pure] at hrest2
       obtain ⟨jb, hjb, hj⟩ := except_bind_ok hrest2
       simp only [Except.ok.injEq] at hj
-      exact ⟨jb, hjb, hj.symm⟩
-    | some c =>
-      simp only [bind, Except.bind, pure, Except.pure] at hrest2
-      obtain ⟨jb, hjb, hj⟩ := except_bind_ok hrest2
-      simp only [Except.ok.injEq] at hj
-      exact ⟨jb, hjb, hj.symm⟩
+      exact ⟨jb, hjb, hj.symm⟩)
   obtain ⟨jumpsBody, hB, hjeq⟩ := hbody_eq
   rw [hjeq] at hjc
   rcases List.mem_append.mp hjc with hOut | hInB
   · have hmem := (List.mem_filter.mp hOut).1
-    have hne : jc.1 ≠ j := by
-      simpa using (List.mem_filter.mp hOut).2
+    have hne : jc.1 ≠ j := by simpa using (List.mem_filter.mp hOut).2
     obtain ⟨hsc, info, hi, hid, hperm⟩ := hResK jc hmem
     rcases List.mem_cons.mp hi with rfl | hi'
     · exact absurd hid.symm hne
     · exact ⟨hsc, info, hi', hid, hperm⟩
   · exact ihBody env retTy jps ((optC.getD ctx).bindParams ps) [] jumpsBody
-      hsBP hjpsB hB hwfB jc hInB
+      hsBP hjpsB hB (hbase_eq ▸ hwf0) jc hInB
 
 private theorem staticCode_jmp {j : Nat} {as : List LcArg} :
     StaticCodeProp (LcCode.jmp j as) := by
   intro env retTy jps ctx sm jumps hs hjps hchk _ jc hjc
-  rw [checkCode.eq_3] at hchk
+  dsimp only [checkCode] at hchk
   cases hf : jps.find? (·.id == j) with
   | none => rw [hf] at hchk; cases hchk
   | some info =>
@@ -525,18 +528,17 @@ private theorem static_rec_all (code : LcCode) : StaticCodeProp code := by
   · intro j as; exact staticCode_jmp
   · intro x alts ihA
     intro env retTy jps ctx sm jumps hs hjps hchk hwf jc hjc
-    rw [checkCode.eq_4] at hchk
-    rw [perceusCodeWf.eq_5] at hwf
+    dsimp only [checkCode] at hchk
+    dsimp only [perceusCodeWf] at hwf
     obtain ⟨u, _, hA⟩ := except_bind_ok hchk
     cases u
     cases hg : ctx.get? x with
     | none => rw [hg] at hwf; simp at hwf
     | some vx =>
-      rw [hg] at hwf
+      rw [hg] at hwf; dsimp only at hwf
       exact ihA env retTy jps ctx sm x vx.ty _ jumps hs hjps hA hwf jc hjc
   · intro a env retTy jps ctx sm jumps hs hjps hchk _ jc hjc
-    rw [checkCode.eq_5] at hchk
-    dsimp only at hchk
+    dsimp only [checkCode] at hchk
     by_cases hrc : retTy.needsRc = true
     · simp only [hrc, ↓reduceIte] at hchk
       obtain ⟨_, _, hres⟩ := except_bind_ok hchk
@@ -550,7 +552,7 @@ private theorem static_rec_all (code : LcCode) : StaticCodeProp code := by
       simp only [pure, Except.pure, Except.ok.injEq] at hj
       subst hj; cases hjc
   · intro env retTy jps ctx sm jumps _ _ hchk _ jc hjc
-    rw [checkCode.eq_6] at hchk
+    dsimp only [checkCode] at hchk
     simp only [pure, Except.pure, Except.ok.injEq] at hchk
     subst hchk; cases hjc
   · intro x i y k ih env retTy jps ctx sm jumps hs hjps hchk hwf jc hjc
@@ -565,20 +567,20 @@ private theorem static_rec_all (code : LcCode) : StaticCodeProp code := by
         exact ⟨ctxStaticInv_consumeVar hs hca, fun id hid => get?_isSome_consumeVar hca id hid⟩
     exact ih env retTy jps ctx1 sm jumps hcons.1 (jpsScopeIn_mono hjps hcons.2) hk hwfk jc hjc
   · intro x i y k ih env retTy jps ctx sm jumps hs hjps hchk hwf jc hjc
-    rw [checkCode.eq_8] at hchk
-    rw [perceusCodeWf.eq_12] at hwf
+    dsimp only [checkCode] at hchk
+    dsimp only [perceusCodeWf] at hwf
     obtain ⟨_, _, h1⟩ := except_bind_ok hchk
     obtain ⟨_, _, hk⟩ := except_bind_ok h1
     exact ih env retTy jps ctx _ jumps hs hjps hk (Bool.and_eq_true _ _ |>.mp hwf).2 jc hjc
   · intro x n off y ty k ih env retTy jps ctx sm jumps hs hjps hchk hwf jc hjc
-    rw [checkCode.eq_9] at hchk
-    rw [perceusCodeWf.eq_13] at hwf
+    dsimp only [checkCode] at hchk
+    dsimp only [perceusCodeWf] at hwf
     obtain ⟨_, _, h1⟩ := except_bind_ok hchk
     obtain ⟨_, _, hk⟩ := except_bind_ok h1
     exact ih env retTy jps ctx _ jumps hs hjps hk (Bool.and_eq_true _ _ |>.mp hwf).2 jc hjc
   · intro x cidx k ih env retTy jps ctx sm jumps hs hjps hchk hwf jc hjc
-    rw [checkCode.eq_10] at hchk
-    rw [perceusCodeWf.eq_14] at hwf
+    dsimp only [checkCode] at hchk
+    dsimp only [perceusCodeWf] at hwf
     obtain ⟨_, _, hk⟩ := except_bind_ok hchk
     exact ih env retTy jps ctx sm jumps hs hjps hk (Bool.and_eq_true _ _ |>.mp hwf).2 jc hjc
   · intro x n chk k ih env retTy jps ctx sm jumps hs hjps hchk hwf jc hjc
@@ -598,7 +600,7 @@ private theorem static_rec_all (code : LcCode) : StaticCodeProp code := by
     exact ih env retTy jps ctx1 _ jumps hs1
       (jpsScopeIn_mono hjps (fun id hid => get?_isSome_consumeVar hcons id hid)) hk hwfk jc hjc
   · intro env retTy jps ctx sm scru scruTy tgt? jumps _ _ hchk _ jc hjc
-    rw [checkAlts.eq_1] at hchk
+    dsimp only [checkAlts] at hchk
     simp only [pure, Except.pure, Except.ok.injEq] at hchk
     subst hchk; cases hjc
   · intro hd tl ihB ihR env retTy jps ctx sm scru scruTy tgt? jumps hs hjps hchk hwf jc hjc
@@ -649,37 +651,9 @@ public theorem jpBaseCtx_static_invs {env : RcModEnv} {retTy : LcTy} {jps : List
       baseCtx.vars.map RcVar.id = c0.vars.map RcVar.id ∧
       (∀ w ∈ baseCtx.vars, ∃ v ∈ c0.vars, w.id = v.id ∧ w.ty = v.ty) ∧
       (∀ p, p ∈ baseCtx.sharedPreds → p ∈ c0.sharedPreds)) := by
-  rw [perceusCodeWf.eq_3] at hwf; dsimp only at hwf
-  let jInfo : RcJpInfo := { id := j, params := ps, scopeIds := ctx.vars.map (·.id) }
-  have ha1 := Bool.and_eq_true _ _ |>.mp hwf
-  have ha2 := Bool.and_eq_true _ _ |>.mp ha1.1
-  have ha3 := Bool.and_eq_true _ _ |>.mp ha2.1
-  have ha4 := Bool.and_eq_true _ _ |>.mp ha3.1
-  have ha5 := Bool.and_eq_true _ _ |>.mp ha4.1
-  have ha6 := Bool.and_eq_true _ _ |>.mp ha5.1
-  have hnotJ : j ∉ jps.map RcJpInfo.id := fun hmem => by
-    obtain ⟨info, hi, hid⟩ := List.mem_map.mp hmem
-    have hne := List.all_eq_true.mp ha6.1 info hi
-    simp [hid] at hne
-  have hjpsK : JpsScopeIn (jInfo :: jps) ctx := by
-    refine ⟨List.nodup_cons.mpr ⟨hnotJ, hjps.1⟩, fun info hi => ?_⟩
-    rcases List.mem_cons.mp hi with rfl | hi'
-    · exact ⟨decide_eq_true_iff.mp ha6.2, hs.1,
-        fun id hid => (get?_isSome_iff_mem_map_id ctx id).mpr hid⟩
-    · exact hjps.2 info hi'
-  have hResK := checkCode_static_invs hs hjpsK hK ha2.2
-  refine jpBaseCtx_invs_of_jumps hs hm fun c hc => ?_
-  obtain ⟨jc, hjc, rfl⟩ := List.mem_map.mp hc
-  have hmem := (List.mem_filter.mp hjc).1
-  have hjeq : jc.1 = j := beq_iff_eq.mp (List.mem_filter.mp hjc).2
-  obtain ⟨hsc, info, hi, hid, hperm⟩ := hResK jc hmem
-  have hinfo : info = jInfo := by
-    rcases List.mem_cons.mp hi with rfl | hi'
-    · rfl
-    · exact absurd (hid.trans hjeq) fun heq =>
-        hnotJ (heq ▸ List.mem_map.mpr ⟨info, hi', rfl⟩)
-  subst hinfo
-  exact ⟨hsc, hperm⟩
+  obtain ⟨hnotJ, hjpsK, _, hwfK, _, _⟩ := jp_wf_facts hs hjps hwf
+  exact jpBaseCtx_invs_of_jumps hs hm
+    (jp_my_jumps_spec hnotJ (checkCode_static_invs hs hjpsK hK hwfK))
 
 end StaticCheckCode
 
