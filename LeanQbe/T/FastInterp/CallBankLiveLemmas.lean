@@ -36,6 +36,18 @@ public theorem FrameLiveAgree.hiB_lt {numSlots : UInt16} {row : Array Bool}
     {hiA hiB : ByteArray} (hag : FrameLiveAgree numSlots row hiA hiB) :
     hiB.size < USize.size := hag.2.2.2.2.1
 
+public theorem FrameLiveAgree.congr_right {numSlots : UInt16} {row : Array Bool}
+    {hiA hiB hiB' : ByteArray} (hag : FrameLiveAgree numSlots row hiA hiB)
+    (hsz : hiB'.size = hiB.size)
+    (hget : ∀ (s : Slot), s.toNat < numSlots.toNat → row.getD s.toNat false = true →
+      ∀ (h1 : Frame.SlotOk hiB s) (h2 : Frame.SlotOk hiB' s),
+        Frame.get hiB' s h2 (hsz ▸ hag.hiB_lt) = Frame.get hiB s h1 hag.hiB_lt) :
+    FrameLiveAgree numSlots row hiA hiB' := by
+  refine ⟨hag.1, hag.2.1, hag.2.2.1, hsz ▸ hag.2.2.2.1, hsz ▸ hag.2.2.2.2.1,
+    fun s hs hlv ha hb' hza hzb' => ?_⟩
+  have hb : Frame.SlotOk hiB s := by unfold Frame.SlotOk at hb' ⊢; omega
+  exact (hget s hs hlv hb hb').trans (hag.2.2.2.2.2 s hs hlv ha hb hza hag.hiB_lt)
+
 /-! ## 1. `ProgLiveGate` & Per-PC Liveness Extraction -/
 
 /-- Program-level soundness gate enabling unzeroed dirty recycled frames in `CallBank`. -/
@@ -345,6 +357,27 @@ public theorem ProgLiveGate.row_sz {P : Prog} (hg : ProgLiveGate P) {idx : Nat}
   have hc := hg.checkInst_at hidx hk
   simp only [checkInstLive, Bool.and_eq_true, beq_iff_eq] at hc
   exact hc.1.1
+
+public theorem ProgLiveGate.fnLiveRow_getD_eq_liveBitGet {P : Prog} (hg : ProgLiveGate P)
+    {idx : Nat} (hidx : idx < P.fns.size) {k : Nat} (hk : k < P.fns[idx].codeLen.toNat)
+    {u : Nat} (hu : u < P.fns[idx].numSlots.toNat) :
+    (fnLiveRow P idx k).getD u false =
+      liveBitGet
+        ((computeLiveHintsBits P.fns P.fns[idx]
+          (extractSlice P.code P.fns[idx])).getD k #[]) u := by
+  have hl := (hg.fn_live_entry hidx).1
+  simp only [checkFnLive, Bool.and_eq_true, beq_iff_eq] at hl
+  have htab : fnLiveTable P idx =
+      (computeLiveHintsBits P.fns P.fns[idx] (extractSlice P.code P.fns[idx])).map
+        (bitsToRow P.fns[idx].numSlots.toNat) := by
+    simp [fnLiveTable, Array.getElem?_eq_getElem hidx]
+  have hsz : (computeLiveHintsBits P.fns P.fns[idx] (extractSlice P.code P.fns[idx])).size =
+      P.fns[idx].codeLen.toNat := by
+    have h1 := hl.1
+    rw [htab, Array.size_map, extractSlice_size] at h1
+    exact h1
+  unfold fnLiveRow
+  rw [htab, map_bitsToRow_getD _ _ (by omega), bitsToRow_getD _ hu]
 
 public theorem ProgLiveGate.live_use {P : Prog} (hg : ProgLiveGate P) {idx : Nat}
     (hidx : idx < P.fns.size) {k : Nat} (hk : k < P.fns[idx].codeLen.toNat) :
@@ -1469,6 +1502,79 @@ public theorem stepBank_preserves_live {P : Prog} (hg : ProgLiveGate P)
   exact stepBankAux_preserves_live hg pc hiA hiB mem stkA rc bank hs.hmem hs.hhi hc.hhi
     hrc_eq hbankOk hstk hidx hk hpc_k hfn_rc hag (P.code[pc.toNat]'hs.hpc) hcode_eq hs.hins hc.hins
 
+/-- Single-step lockstep simulation for a non-call/non-ret instruction in dirty-frame mode,
+preserving the exact function index `idx` inside `LiveStateRel`. -/
+public theorem stepBank_preserves_live_nonCallRet {P : Prog} (hg : ProgLiveGate P)
+    {s : VM.State} {c : BankCfg} (hs : VM.SafeStep P s)
+    (hpc_eq : c.pc = s.pc) (hmem_eq : c.mem = s.mem) (hrc_eq : c.bank.retCount = s.retCount)
+    (hbankOk : CallBankOk c.bank) (hstk : LiveStackRel P s.retCount s.stk c.bank.toStack)
+    {idx : Nat} (hidx : idx < P.fns.size)
+    (hge : P.fns[idx].entry.toNat ≤ s.pc.toNat)
+    (hlt : s.pc.toNat < P.fns[idx].entry.toNat + P.fns[idx].codeLen.toNat)
+    (hfn_rc : s.retCount = P.fns[idx].retCount)
+    (hag : FrameLiveAgree P.fns[idx].numSlots
+      (fnLiveRow P idx (s.pc.toNat - P.fns[idx].entry.toNat)) s.hi c.hi)
+    (hcr : isCallOrRet (P.code[s.pc.toNat]'hs.hpc) = false) :
+    ∃ (hc : BankSafe P c),
+      match VM.stepSafe P s hs, stepBank P c hc with
+      | .next s', .next pc' hi' mem' bank' =>
+        pc' = s'.pc ∧ mem' = s'.mem ∧ bank'.retCount = s'.retCount ∧ CallBankOk bank' ∧
+        LiveStackRel P s'.retCount s'.stk bank'.toStack ∧
+        P.fns[idx].entry.toNat ≤ s'.pc.toNat ∧
+        s'.pc.toNat < P.fns[idx].entry.toNat + P.fns[idx].codeLen.toNat ∧
+        s'.retCount = P.fns[idx].retCount ∧
+        FrameLiveAgree P.fns[idx].numSlots
+          (fnLiveRow P idx (s'.pc.toNat - P.fns[idx].entry.toNat)) s'.hi hi'
+      | _, _ => False := by
+  let k := s.pc.toNat - P.fns[idx].entry.toNat
+  have hk : k < P.fns[idx].codeLen.toNat := by omega
+  have hpc_k : s.pc.toNat = P.fns[idx].entry.toNat + k := by omega
+  obtain ⟨hcode_some, hwf_ins⟩ := hg.code_get hidx hk
+  have huse_ins := hg.live_use hidx hk
+  let ins0 := (extractSlice P.code P.fns[idx])[k]'(by rw [extractSlice_size]; exact hk)
+  have hcode_eq : P.code[s.pc.toNat]'hs.hpc = ins0 := by
+    have hge_c : P.code[P.fns[idx].entry.toNat + k]? = some (P.code[s.pc.toNat]'hs.hpc) := by
+      rw [← hpc_k]; exact Array.getElem?_eq_getElem hs.hpc
+    rw [hge_c] at hcode_some
+    exact Option.some.inj hcode_some
+  have hc : BankSafe P c :=
+    ⟨hpc_eq.symm ▸ hs.hpc, hmem_eq.symm ▸ hs.hmem, hag.hiB_lt, hbankOk,
+      by
+        have hce : P.code[c.pc.toNat]'(hpc_eq.symm ▸ hs.hpc) = ins0 := by
+          have : P.code[c.pc.toNat]'(hpc_eq.symm ▸ hs.hpc) = P.code[s.pc.toNat]'hs.hpc := by
+            congr 1; exact congrArg USize.toNat hpc_eq
+          exact this.trans hcode_eq
+        rw [hce]
+        exact instrSafe_of_live hidx hpc_eq hmem_eq hrc_eq hfn_rc hstk hag ins0
+          hwf_ins huse_ins (hcode_eq ▸ hs.hins)⟩
+  refine ⟨hc, ?_⟩
+  rcases s with ⟨pc, hiA, mem, stkA, rc⟩
+  rcases c with ⟨pcB, hiB, memB, bank⟩
+  dsimp only [BankCfg.toState] at hpc_eq hmem_eq hrc_eq hbankOk hstk hge hlt hfn_rc hag hc hcr
+  dsimp only [BankCfg.toState] at hcode_eq ⊢
+  subst pcB; subst memB
+  unfold VM.stepSafe stepBank stepBankAux
+  dsimp only [Array.uget]
+  simp only [hcr, ↓reduceDIte]
+  have h1 : VM.InstrSafe P ⟨pc, hiA, mem, [], 0⟩ (P.code[pc.toNat]'hs.hpc) :=
+    instrSafe_nonCallRet_irrel hcr hs.hins
+  have h2 : VM.InstrSafe P ⟨pc, hiB, mem, [], 0⟩ (P.code[pc.toNat]'hs.hpc) :=
+    instrSafe_nonCallRet_irrel hcr hc.hins
+  obtain ⟨pcA, hiA', memA, hA1, hA2⟩ := stepSafeAux_nonCallRet_next pc hiA mem
+    ⟨stkA, [], rc, 0⟩ ⟨[], [], 0, 0⟩ hs.hmem hs.hhi
+    (fun _ hx => by cases hx) (fun _ hx => by cases hx)
+    (P.code[pc.toNat]'hs.hpc) hcr hs.hins h1
+  obtain ⟨pcB', hiB', memB', hB1, _⟩ := stepSafeAux_nonCallRet_next pc hiB mem
+    ⟨[], [], 0, 0⟩ ⟨[], [], 0, 0⟩ hs.hmem hc.hhi (fun _ hx => by cases hx) (fun _ hx => by cases hx)
+    (P.code[pc.toNat]'hs.hpc) hcr h2 h2
+  have hlive_step := stepSafeAux_nonCallRet_live hg hidx hk hpc_k hiA hiB mem hs.hmem
+    hag (P.code[pc.toNat]'hs.hpc) hcr hcode_eq h1 h2
+  unfold LiveStepGoal at hlive_step
+  rw [hA2, hB1] at hlive_step
+  rw [hA1, hB1]
+  exact ⟨hlive_step.1, hlive_step.2.1, hrc_eq, hbankOk, hstk,
+    hlive_step.2.2.1, hlive_step.2.2.2.1, hfn_rc, hlive_step.2.2.2.2⟩
+
 public theorem bankHaltsIn_of_safeHaltsIn_live {P : Prog} (hg : ProgLiveGate P) :
     ∀ {n : Nat} {s : VM.State} {c : BankCfg},
       VM.SafeHaltsIn P n s → LiveStateRel P s c → BankHaltsIn P n c
@@ -1530,7 +1636,7 @@ public theorem BankHalts.of_safeHalts_live {P : Prog} (hg : ProgLiveGate P)
   if c.bank.dirtyOk = true then ProgLiveGate P ∧ LiveStateRel P s c
   else BankPrefixRel s c
 
-private theorem stepBank_dirtyOk {P : Prog} {c : BankCfg} {hc : BankSafe P c}
+public theorem stepBank_dirtyOk {P : Prog} {c : BankCfg} {hc : BankSafe P c}
     {pc' : USize} {hi' mem' : ByteArray} {bank' : CallBank}
     (hstep : stepBank P c hc = .next pc' hi' mem' bank') :
     bank'.dirtyOk = c.bank.dirtyOk := by

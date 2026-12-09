@@ -136,7 +136,8 @@ private theorem pack_k_inr {P : Prog} {env : PackEnv} {w : ByteArray}
         hbank (pimm w pcByte hf hz) hidx hsafe with
     | .done rs mem'' => (rs, mem'')
     | .next pcByte' hi'' mem'' bank' =>
-      have hn' := packLoopInv_step_next inv fun P pp hchk henv hw hpB => by
+      have hn' := packLoopInv_step_next inv (stepPackColdInv_dirtyOk hres)
+        fun P pp hchk henv hw hpB _ => by
         have hso := stepPackLimb_sound P pp hchk env henv w hw pcByte hi mem bank hpB hf hOp
         rw [← hEqOut P pp hchk henv hw hpB, hres] at hso; exact hso
       k env w pcByte' hi'' mem'' bank' hn'.1 hn'.2
@@ -144,7 +145,7 @@ private theorem pack_k_inr {P : Prog} {env : PackEnv} {w : ByteArray}
     let lIdxU := (pb1 w pcByte hf hz).toUSize
     let fIdxU := (pfn23 w pcByte hf hz).toUSize
     have hl : lIdxU.toNat < env.limbs.size := by
-      obtain ⟨P, pp, hchk, henv, hw, hpB⟩ := inv
+      obtain ⟨P, pp, hchk, henv, hw, hpB, _⟩ := inv
       have hm := (checkPacked_sound hchk).1
       have hpcB := packHaltsByte_pcByte hm hpB
       have hs := packHaltsByte_bankSafe hm hpB
@@ -156,7 +157,7 @@ private theorem pack_k_inr {P : Prog} {env : PackEnv} {w : ByteArray}
         subst henv; subst hw; rw [pb1_off_eq hpcB hf hf' hz]; exact hlim.2.2.2.1
       simpa [lIdxU, UInt8.toNat_toUSize] using h1
     have hfn : fIdxU.toNat < env.fns.size := by
-      obtain ⟨P, pp, hchk, henv, hw, hpB⟩ := inv
+      obtain ⟨P, pp, hchk, henv, hw, hpB, _⟩ := inv
       have hm := (checkPacked_sound hchk).1
       have hpcB := packHaltsByte_pcByte hm hpB
       have hs := packHaltsByte_bankSafe hm hpB
@@ -173,7 +174,7 @@ private theorem pack_k_inr {P : Prog} {env : PackEnv} {w : ByteArray}
     match hrun : execLimbKernelHiLin desc hi mem hhi with
     | .ok _ hi' mem' =>
       let pcByte' := (fn.entry + (USize.ofNat desc.exitOff).toUInt32).toUSize <<< 3
-      have hn' := packLoopInv_step_next inv fun P pp hchk henv hw hpB => by
+      have hn' := packLoopInv_step_next inv rfl fun P pp hchk henv hw hpB _ => by
         have hso := stepPackLimb_sound P pp hchk env henv w hw pcByte hi mem bank hpB hf hOp
         rw [← stepPackLimbInv_eq hchk env henv w hw pcByte hi mem bank hpB inv hf hOp] at hso
         unfold stepPackLimbInv at hso
@@ -252,6 +253,24 @@ public theorem stepPackLimbK_spec
     · next pc' hi'' mem'' bank' hres =>
       rw [hres] at hso; exact pack_k_inr _ _ hso
 
+public theorem natDivModBankStep_dirtyOk {hi mem : ByteArray} {bank : CallBank}
+    {hhi : hi.size < USize.size} {hmem : mem.size < USize.size} {hbank : CallBankOk bank}
+    {hstk : match bank.toStack with
+      | [] => True
+      | s :: _ => s.hi.size < USize.size ∧ Frame.SliceOk s.hi s.retBase bank.retCount}
+    {pc' : USize} {hi' mem' : ByteArray} {bank' : CallBank}
+    (hrun : natDivModBankStep hi mem bank hhi hmem hbank hstk = some (.next pc' hi' mem' bank')) :
+    bank'.dirtyOk = bank.dirtyOk := by
+  unfold natDivModBankStep at hrun
+  split at hrun
+  · split at hrun
+    · dsimp only at hrun
+      split at hrun
+      · cases hrun
+      · exact execRet_dirtyOk (Option.some.inj hrun)
+    · cases hrun
+  · cases hrun
+
 /-- Zero-alloc 6-arg CPS tail-call handler for `NatDivKernel` (`opcode 129`). -/
 @[expose, specialize, noinline] public def stepPackNatDivK
     (env : PackEnv) (w : ByteArray) (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
@@ -290,7 +309,8 @@ public theorem stepPackLimbK_spec
         (pimm w pcByte hf hz) hidx hsafe with
     | .done rs mem' => (rs, mem')
     | .next pcByte' hi' mem' bank' =>
-      have hn' := packLoopInv_step_next inv fun P pp hchk henv hw hpB => by
+      have hn' := packLoopInv_step_next inv (stepPackColdInv_dirtyOk hres)
+        fun P pp hchk henv hw hpB _ => by
         have hso := stepPackNatDiv_sound P pp hchk env henv w hw pcByte hi mem bank hpB hf hOp
         rw [← hEqOut P pp hchk henv hw hpB, hres] at hso; exact hso
       k env w pcByte' hi' mem' bank' hn'.1 hn'.2
@@ -298,7 +318,8 @@ public theorem stepPackLimbK_spec
     match hrun : natDivModBankStep hi mem bank hhi hmem hbank (callBankOk_head_ret0 hbank hrc) with
     | some (.done rs mem') => (rs, mem')
     | some (.next pc' hi' mem' bank') =>
-      have hn' := packLoopInv_step_next inv fun P pp hchk henv hw hpB => by
+      have hn' := packLoopInv_step_next inv (natDivModBankStep_dirtyOk hrun)
+        fun P pp hchk henv hw hpB _ => by
         have hso := stepPackNatDiv_sound P pp hchk env henv w hw pcByte hi mem bank hpB hf hOp
         rw [← stepPackNatDivInv_eq hchk env henv w hw pcByte hi mem bank hpB inv hf hOp] at hso
         unfold stepPackNatDivInv at hso; simp only [hrc, ↓reduceDIte, hrun] at hso; exact hso
@@ -394,7 +415,8 @@ from `stepPackLimbStdK` to `stepPackStdColdK` and back to `runPackedLoop` (`O(1)
       (pimm w pcByte hf hz) hidx hsafe with
   | .done rs mem'' => (rs, mem'')
   | .next pcByte' hi'' mem'' bank' =>
-    have hn' := packLoopInv_step_next inv fun P pp hchk henv hw hpB => by
+    have hn' := packLoopInv_step_next inv (stepPackColdInv_dirtyOk hres)
+      fun P pp hchk henv hw hpB _ => by
       have hcs := pack_cold_stdKernel_spec hchk henv hw hpB hOp hmem hhi hbank hz hidx hsafe
       rw [hres] at hcs; exact hcs
     k env w pcByte' hi'' mem'' bank' hn'.1 hn'.2
@@ -434,7 +456,7 @@ from `stepPackLimbStdK` to `stepPackStdColdK` and back to `runPackedLoop` (`O(1)
         ⟨env, w, pcByte, hi, mem, bank, inv⟩ →
       List UInt64 × ByteArray) : List UInt64 × ByteArray :=
   let pcByte' := (fnEntry + exitOffU.toUInt32).toUSize <<< 3
-  have hn' := packLoopInv_step_next inv fun P pp hchk henv hw hpB => by
+  have hn' := packLoopInv_step_next inv rfl fun P pp hchk henv hw hpB _ => by
     rcases hOk with ⟨ex, rfl, hrun⟩
     have hso := stepPackLimbStd_sound P pp hchk env henv w hw pcByte hi mem bank hpB
       hOpEx.1 hOpEx.2
@@ -456,7 +478,7 @@ public theorem stepPackStd_hk {env : PackEnv} {w : ByteArray} {pcByte : USize}
     (inv : PackLoopInv env w pcByte hi mem bank)
     {hf : pcByte.toNat + 8 ≤ w.size} (hOp : pb0 w hf = stdKernelOpcode) :
     (pfn23 w pcByte hf (packLoopInv_props inv).2.2.2.1).toUSize.toNat < env.stdKernels.size := by
-  obtain ⟨P, pp, hchk, henv, hw, hpB⟩ := inv
+  obtain ⟨P, pp, hchk, henv, hw, hpB, hdir⟩ := inv
   have hm := (checkPacked_sound hchk).1
   have hpcB := packHaltsByte_pcByte hm hpB
   have hs := packHaltsByte_bankSafe hm hpB
@@ -464,7 +486,8 @@ public theorem stepPackStd_hk {env : PackEnv} {w : ByteArray} {pcByte : USize}
   have hOp' : @pb0 pp.words ((pcByte >>> 3) * 8) hf' = stdKernelOpcode := by
     subst hw; exact (pb0_off_eq hpcB.symm hf' hf).trans hOp
   have hstd := checkPacked_stdKernel_sound hchk hs.hpc hOp'
-  have h1 : (pfn23 w pcByte hf (packLoopInv_props ⟨P, pp, hchk, henv, hw, hpB⟩).2.2.2.1).toNat <
+  have h1 :
+      (pfn23 w pcByte hf (packLoopInv_props ⟨P, pp, hchk, henv, hw, hpB, hdir⟩).2.2.2.1).toNat <
       env.stdKernels.size := by
     subst henv; subst hw; rw [pfn23_off_eq hpcB hf hf' _]; exact hstd.1
   simpa [UInt16.toNat_toUSize] using h1
@@ -478,7 +501,7 @@ public theorem stepPackStd_hfn {env : PackEnv} {w : ByteArray} {pcByte : USize}
     (UInt32.toUSize
       (env.stdKernels.uget (pfn23 w pcByte hf (packLoopInv_props inv).2.2.2.1).toUSize hk).fnIdx
     ).toNat < env.fns.size := by
-  obtain ⟨P, pp, hchk, henv, hw, hpB⟩ := inv
+  obtain ⟨P, pp, hchk, henv, hw, hpB, hdir⟩ := inv
   have hm := (checkPacked_sound hchk).1
   have hpcB := packHaltsByte_pcByte hm hpB
   have hs := packHaltsByte_bankSafe hm hpB
@@ -488,7 +511,8 @@ public theorem stepPackStd_hfn {env : PackEnv} {w : ByteArray} {pcByte : USize}
     subst hw; exact (pb0_off_eq hpcB.symm hf' hf).trans hOp
   have hstd := checkPacked_stdKernel_sound hchk hs.hpc hOp'
   have hentEq : env.stdKernels.uget
-      (pfn23 w pcByte hf (packLoopInv_props ⟨P, pp, hchk, henv, hw, hpB⟩).2.2.2.1).toUSize hk =
+      (pfn23 w pcByte hf
+        (packLoopInv_props ⟨P, pp, hchk, henv, hw, hpB, hdir⟩).2.2.2.1).toUSize hk =
       pp.stdKernels[(pfn23 pp.words ((pcByte >>> 3) * 8) hf'
         (checkMeta_words_lt hm)).toNat]'hstd.1 := by
     subst henv; subst hw
@@ -757,6 +781,22 @@ private theorem stepPackStdOkK_goal
         stepPackStdColdKEq env w pcByte hi' mem' bank hEq.1 hEq.2 inv hOpEx k)
   | _ => stepPackStdColdK env w pcByte hi mem bank inv hOpEx k
 
+public theorem float64BankStep_dirtyOk {op : Float64Op} {hi mem : ByteArray} {bank : CallBank}
+    {hhi : hi.size < USize.size} {hbank : CallBankOk bank}
+    {hstk : match bank.toStack with
+      | [] => True
+      | s :: _ => s.hi.size < USize.size ∧ Frame.SliceOk s.hi s.retBase bank.retCount}
+    {pc' : USize} {hi' mem' : ByteArray} {bank' : CallBank}
+    (hEq : float64BankStep op hi mem bank hhi hbank hstk = some (.next pc' hi' mem' bank')) :
+    bank'.dirtyOk = bank.dirtyOk := by
+  unfold float64BankStep at hEq
+  split at hEq
+  · split at hEq
+    · dsimp only at hEq
+      exact execRet_dirtyOk (Option.some.inj hEq)
+    · cases hEq
+  · cases hEq
+
 /-- Zero-alloc 6-arg CPS handler for `.float64` (`opcode 130`, `subop = 8`, bit-exact IEEE 754).
 Isolated from other subops so `CallBank` fields are only unpacked on `float64` calls. -/
 @[expose, specialize, noinline] public def stepPackStdFloat64K
@@ -776,7 +816,7 @@ Isolated from other subops so `CallBank` fields are only unpacked on `float64` c
   | .float64 op =>
     float64BankStepCPS op hi mem bank hp.2.1 hp.2.2.1
       (fun h16 hrcB => by
-        obtain ⟨P, pp, hchk, henv, hw, hpB⟩ := inv
+        obtain ⟨P, pp, hchk, henv, hw, hpB, _⟩ := inv
         have hkP : kIdxU.toNat < pp.stdKernels.size := by subst henv; exact hk
         have hdescP : (pp.stdKernels[kIdxU.toNat]'hkP).desc = .float64 op := by
           subst henv; exact hdesc
@@ -785,7 +825,8 @@ Isolated from other subops so `CallBank` fields are only unpacked on `float64` c
       (fun _ => stepPackStdColdK env w pcByte hi mem bank inv hOpEx k)
       (fun rs mem' _ _ _ => (rs, mem'))
       (fun pc' hi' mem' bank' h16 hrcB hEq =>
-        have hn' := packLoopInv_step_next inv fun P pp hchk henv hw hpB => by
+        have hn' := packLoopInv_step_next inv (float64BankStep_dirtyOk hEq)
+          fun P pp hchk henv hw hpB _ => by
           have hkP : kIdxU.toNat < pp.stdKernels.size := by subst henv; exact hk
           have hdescP : (pp.stdKernels[kIdxU.toNat]'hkP).desc = .float64 op := by
             subst henv; exact hdesc
@@ -1234,7 +1275,8 @@ private theorem pack_cold_255_spec {P : Prog} {pp : PackedProg}
       (pimm w pcByte hf hz) hidx hsafe with
   | .done rs mem'' => (rs, mem'')
   | .next pcByte' hi'' mem'' bank' =>
-    have hn' := packLoopInv_step_next inv fun P pp hchk henv hw hpB => by
+    have hn' := packLoopInv_step_next inv (stepPackColdInv_dirtyOk hres)
+      fun P pp hchk henv hw hpB _ => by
       have hcs := pack_cold_255_spec hchk henv hw hpB hOp hmem hhi hbank hz hidx hsafe
       rw [hres] at hcs; exact hcs
     k env w pcByte' hi'' mem'' bank' hn'.1 hn'.2
@@ -1361,24 +1403,25 @@ public theorem stepPackLimbDispatchK_spec
   match hres : stepPacked env w pcByte hi mem bank inv with
   | .done rs mem' => (rs, mem')
   | .next pcByte' hi' mem' bank' =>
-    have hn' := packLoopInv_step_next inv fun P pp hchk henv hw hpB => by
-      have hso := stepPacked_sound P pp hchk env henv w hw pcByte hi mem bank hpB inv
+    have hn' := packLoopInv_step_next inv (congrArg CallBank.dirtyOk (stepPacked_bank_eq hres))
+      fun P pp hchk henv hw hpB hdir => by
+      have hso := stepPacked_sound P pp hchk env henv w hw pcByte hi mem bank hpB hdir inv
       rw [hres] at hso; exact hso
     runPackedLoop env w pcByte' hi' mem' bank' hn'.1
   | .doCall =>
     have hOp : ∃ hf : pcByte.toNat + 8 ≤ w.size, pb0 w hf = 70 := by
-      obtain ⟨P, pp, hchk, henv, hw, hpB⟩ := inv
-      have hso := stepPacked_sound P pp hchk env henv w hw pcByte hi mem bank hpB
-        ⟨P, pp, hchk, henv, hw, hpB⟩
+      obtain ⟨P, pp, hchk, henv, hw, hpB, hdir⟩ := inv
+      have hso := stepPacked_sound P pp hchk env henv w hw pcByte hi mem bank hpB hdir
+        ⟨P, pp, hchk, henv, hw, hpB, hdir⟩
       rw [hres] at hso; exact hso
     CallBank.execCallK env w pcByte hi mem bank inv hOp
       fun env' w' pcByte' hi' mem' bank' inv' _hlt =>
         runPackedLoop env' w' pcByte' hi' mem' bank' inv'
   | .doRet =>
     have hOp : ∃ hf : pcByte.toNat + 8 ≤ w.size, pb0 w hf = 68 := by
-      obtain ⟨P, pp, hchk, henv, hw, hpB⟩ := inv
-      have hso := stepPacked_sound P pp hchk env henv w hw pcByte hi mem bank hpB
-        ⟨P, pp, hchk, henv, hw, hpB⟩
+      obtain ⟨P, pp, hchk, henv, hw, hpB, hdir⟩ := inv
+      have hso := stepPacked_sound P pp hchk env henv w hw pcByte hi mem bank hpB hdir
+        ⟨P, pp, hchk, henv, hw, hpB, hdir⟩
       rw [hres] at hso; exact hso
     CallBank.execRetK env w pcByte hi mem bank inv hOp
       fun env' w' pcByte' hi' mem' bank' inv' _hlt =>
@@ -1387,9 +1430,9 @@ public theorem stepPackLimbDispatchK_spec
     have hOp : ∃ hf : pcByte.toNat + 8 ≤ w.size,
         pb0 w hf = limbOpcode ∨ pb0 w hf = natDivOpcode ∨ pb0 w hf = stdKernelOpcode ∨
           pb0 w hf = 255 := by
-      obtain ⟨P, pp, hchk, henv, hw, hpB⟩ := inv
-      have hso := stepPacked_sound P pp hchk env henv w hw pcByte hi mem bank hpB
-        ⟨P, pp, hchk, henv, hw, hpB⟩
+      obtain ⟨P, pp, hchk, henv, hw, hpB, hdir⟩ := inv
+      have hso := stepPacked_sound P pp hchk env henv w hw pcByte hi mem bank hpB hdir
+        ⟨P, pp, hchk, henv, hw, hpB, hdir⟩
       rw [hres] at hso; exact hso
     stepPackLimbDispatchK env w pcByte hi mem bank inv hOp
       fun env' w' pcByte' hi' mem' bank' inv' _hlt =>
@@ -1463,6 +1506,120 @@ public theorem packHaltsByte_of_packStateRel {P : Prog} {s : VM.State}
   obtain ⟨n, hn⟩ := h
   exact ⟨pc, n, pack_pc_shl3_u pc, s, hn, hsr⟩
 
+/-- Single-instruction packed decoder for `runPackedCleanLoop` (zero `superTable` reference,
+zero runtime `P` use). -/
+@[expose, always_inline] public def decodeCleanWord (P : Prog) (pp : PackedProg)
+    (hchk : checkPacked P pp = true) (pc : USize) (hpc : pc.toNat < P.code.size) : Instr :=
+  have hm := (checkPacked_sound hchk).1
+  have hf : (pc * 8).toNat + 8 ≤ pp.words.size := by
+    rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega
+  have hz : pp.words.size < packWordsLimit := checkMeta_words_lt hm
+  match hsk : superFirstKind? (pb0 pp.words hf) with
+  | some k => decodeBaseWord k pp.words (pc * 8) hf hz
+  | none =>
+    match hdw : decodeWord pp.words pp.consts pp.cold (pc * 8) hf hz with
+    | some i => i
+    | none =>
+      False.elim (by
+        have hns : superDescOfOp? (pb0 pp.words hf) = none := by
+          cases hd : superDescOfOp? (pb0 pp.words hf) with
+          | none => rfl
+          | some d =>
+            have heq := superFirstKind?_eq (pb0 pp.words hf)
+            rw [hsk, hd] at heq; cases heq
+        have hdec := decodeWord_of_checkPacked_base hchk hpc hns
+        rw [hdw] at hdec; cases hdec)
+
+public theorem decodeCleanWord_eq (P : Prog) (pp : PackedProg)
+    (hchk : checkPacked P pp = true) (pc : USize) (hpc : pc.toNat < P.code.size) :
+    decodeCleanWord P pp hchk pc hpc = P.code.uget pc hpc := by
+  have hm := (checkPacked_sound hchk).1
+  have hf : (pc * 8).toNat + 8 ≤ pp.words.size := by
+    rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega
+  unfold decodeCleanWord
+  dsimp only
+  split
+  · next k hsk =>
+    have heq := superFirstKind?_eq (pb0 pp.words hf)
+    rw [hsk] at heq
+    cases hd : superDescOfOp? (pb0 pp.words hf) with
+    | none => rw [hd] at heq; cases heq
+    | some d =>
+      rw [hd] at heq
+      have hk : k = d.shape.firstKind := Option.some.inj heq
+      subst hk
+      exact decodeBaseWord_of_checkPacked hchk hpc hd
+  · next hsk =>
+    split
+    · next i hdw =>
+      have hns : superDescOfOp? (pb0 pp.words hf) = none := by
+        cases hd : superDescOfOp? (pb0 pp.words hf) with
+        | none => rfl
+        | some d =>
+          have heq := superFirstKind?_eq (pb0 pp.words hf)
+          rw [hsk, hd] at heq; cases heq
+      have hdec := decodeWord_of_checkPacked_base hchk hpc hns
+      rw [hdw] at hdec; exact Option.some.inj hdec
+    · next hdw =>
+      exfalso
+      have hns : superDescOfOp? (pb0 pp.words hf) = none := by
+        cases hd : superDescOfOp? (pb0 pp.words hf) with
+        | none => rfl
+        | some d =>
+          have heq := superFirstKind?_eq (pb0 pp.words hf)
+          rw [hsk, hd] at heq; cases heq
+      have hdec := decodeWord_of_checkPacked_base hchk hpc hns
+      rw [hdw] at hdec; cases hdec
+
+/-- Single-instruction packed stepper for `runPackedCleanLoop` (zero `superTable` reference,
+zero runtime `P` use). -/
+@[expose, always_inline] public def cleanStepWord (P : Prog) (pp : PackedProg)
+    (hchk : checkPacked P pp = true) (pc : USize) (hi mem : ByteArray) (bank : CallBank)
+    (hs : BankSafe P ⟨pc, hi, mem, bank⟩) : BankOut :=
+  have hm := (checkPacked_sound hchk).1
+  have hfns := checkMeta_fns_eq hm
+  let ins := decodeCleanWord P pp hchk pc hs.hpc
+  have hinsEq : ins = P.code.uget pc hs.hpc := decodeCleanWord_eq P pp hchk pc hs.hpc
+  have hinsSafe : VM.InstrSafe ⟨#[], pp.fns, #[]⟩ ⟨pc, hi, mem, bank.toStack, bank.retCount⟩ ins :=
+    instrSafe_congr_fns hfns.symm (hinsEq.symm ▸ hs.hins)
+  stepBankAux ⟨#[], pp.fns, #[]⟩ pp.fns rfl pc hi mem bank hs.hmem hs.hhi hs.hbank ins hinsSafe
+
+public theorem cleanStepWord_eq (P : Prog) (pp : PackedProg)
+    (hchk : checkPacked P pp = true) (pc : USize) (hi mem : ByteArray) (bank : CallBank)
+    (hs : BankSafe P ⟨pc, hi, mem, bank⟩) :
+    cleanStepWord P pp hchk pc hi mem bank hs = stepBank P ⟨pc, hi, mem, bank⟩ hs := by
+  have hm := (checkPacked_sound hchk).1
+  have hfns := checkMeta_fns_eq hm
+  unfold cleanStepWord
+  dsimp only
+  have hinsEq : decodeCleanWord P pp hchk pc hs.hpc = P.code.uget pc hs.hpc :=
+    decodeCleanWord_eq P pp hchk pc hs.hpc
+  rw [stepBank_of_instr_eq hs hinsEq.symm (hinsEq.symm ▸ hs.hins)]
+  have hcongr := stepBankAux_congr_prog (P1 := ⟨#[], pp.fns, #[]⟩) (P2 := P)
+    rfl hfns pc hi mem bank hs.hmem hs.hhi hs.hbank (decodeCleanWord P pp hchk pc hs.hpc)
+    (instrSafe_congr_fns hfns.symm (hinsEq.symm ▸ hs.hins)) (hinsEq.symm ▸ hs.hins)
+  have hfnEq : ∀ (fns : Array FnInfo) (hf : fns = P.fns),
+      stepBankAux P fns hf pc hi mem bank hs.hmem hs.hhi hs.hbank
+        (decodeCleanWord P pp hchk pc hs.hpc) (hinsEq.symm ▸ hs.hins) =
+      stepBankAux P P.fns rfl pc hi mem bank hs.hmem hs.hhi hs.hbank
+        (decodeCleanWord P pp hchk pc hs.hpc) (hinsEq.symm ▸ hs.hins) := by
+    intro fns hf; subst hf; rfl
+  exact hcongr.trans (hfnEq pp.fns hfns)
+
+/-- Out-of-line single-instruction clean-frame fallback loop for the synthetic
+`pp.dirtyOk = true ∧ (stk ≠ [] ∨ findEntryFnIdx = none)` branch of `runPackedSafe`. -/
+@[expose, noinline] public def runPackedCleanLoop (P : Prog) (pp : PackedProg)
+    (hchk : checkPacked P pp = true) (pc : USize) (hi mem : ByteArray) (bank : CallBank)
+    (hbh : BankHalts P ⟨pc, hi, mem, bank⟩) : List UInt64 × ByteArray :=
+  match hres : cleanStepWord P pp hchk pc hi mem bank hbh.bankSafe with
+  | .done rs mem' => (rs, mem')
+  | .next pc' hi' mem' bank' =>
+    have hsb : stepBank P ⟨pc, hi, mem, bank⟩ hbh.bankSafe = .next pc' hi' mem' bank' :=
+      (cleanStepWord_eq P pp hchk pc hi mem bank hbh.bankSafe).symm.trans hres
+    runPackedCleanLoop P pp hchk pc' hi' mem' bank' (hbh.next hsb)
+termination_by (⟨⟨pc, hi, mem, bank⟩, hbh⟩ : { c : BankCfg // BankHalts P c })
+decreasing_by exact hsb
+
 /-- Fuel-free packed VM entrypoint taking `checkPacked P pp = true` and `VM.SafeHalts P s`,
 matching `VM.runSafe`'s signature (zero fuel, zero heap instruction boxes). Enables unzeroed
 dirty-frame `CallBank` reuse automatically whenever `pp.dirtyOk = true` and `stk = []`. -/
@@ -1496,18 +1653,23 @@ dirty-frame `CallBank` reuse automatically whenever `pp.dirtyOk = true` and `stk
             h0.safeStep.hhi⟩
         runPackedLoop env pp.words pcByte hi mem
           (CallBank.initEmpty retCount true)
-          ⟨P, pp, hchk, rfl, rfl, packHaltsByte_of_packStateRel h0 hrel⟩
+          ⟨P, pp, hchk, rfl, rfl, packHaltsByte_of_packStateRel h0 hrel, fun _ => rfl⟩
       | none =>
-        runPackedLoop env pp.words pcByte hi mem
-          (CallBank.ofSavedFrames [] retCount false)
-          ⟨P, pp, hchk, rfl, rfl, packHaltsByte_of_packStateRel h0 (packStateRel_of_prefix_init h0)⟩
+        runPackedCleanLoop P pp hchk pc hi mem (CallBank.ofSavedFrames [] retCount false)
+          (packHaltsByte_bankHalts (checkPacked_sound hchk).1
+            (packHaltsByte_of_packStateRel h0 (packStateRel_of_prefix_init h0)) |> fun hb =>
+              by simpa [pack_pc_shl3_u,
+                pack_pcByte_shr3 (checkPacked_sound hchk).1 h0.safeStep.hpc] using hb)
     | s0 :: rest, h0 =>
-      runPackedLoop env pp.words pcByte hi mem
-        (CallBank.ofSavedFrames (s0 :: rest) retCount false)
-        ⟨P, pp, hchk, rfl, rfl, packHaltsByte_of_packStateRel h0 (packStateRel_of_prefix_init h0)⟩
+      runPackedCleanLoop P pp hchk pc hi mem (CallBank.ofSavedFrames (s0 :: rest) retCount false)
+        (packHaltsByte_bankHalts (checkPacked_sound hchk).1
+          (packHaltsByte_of_packStateRel h0 (packStateRel_of_prefix_init h0)) |> fun hb =>
+            by simpa [pack_pc_shl3_u,
+              pack_pcByte_shr3 (checkPacked_sound hchk).1 h0.safeStep.hpc] using hb)
   else
     runPackedLoop env pp.words pcByte hi mem
       (CallBank.ofSavedFrames stk retCount false)
-      ⟨P, pp, hchk, rfl, rfl, packHaltsByte_of_packStateRel h (packStateRel_of_prefix_init h)⟩
+      ⟨P, pp, hchk, rfl, rfl, packHaltsByte_of_packStateRel h (packStateRel_of_prefix_init h),
+        fun hd => absurd hd hdir⟩
 
 end LeanQbe.T.FastInterp
