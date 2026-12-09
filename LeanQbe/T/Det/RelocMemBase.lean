@@ -21,30 +21,164 @@ namespace LeanQbe.T
 open Std
 open Std.ExtHashMap
 
-public section
-
 /-! ## 1. Symmetry & Transitivity of `ValRel`, `TupValRel`, and `MemRel` -/
 
-theorem ValRel.symm {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+private theorem scalRel_of_ne_i64 {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+    {s : ScalInfo} {t : Ty} (ht : t ≠ i64) {v : Val t}
+    (hs : ScalRel cfg ρ₁ ρ₂ s t v) (ρ₁' ρ₂' : Placement) :
+    ScalRel cfg ρ₁' ρ₂' s t v := by
+  cases t with
+  | bool | float _ | pair _ _ => cases s <;> exact hs
+  | bits n =>
+    have hn : n ≠ 64 := fun h => ht (h ▸ rfl)
+    cases s with
+    | any | range _ _ _ => exact hs
+    | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ =>
+      delta ScalRel ScalRel.match_1 ScalRel._sparseCasesOn_1
+      dsimp only; simp only [hn, ↓reduceDIte]
+
+private theorem scalRel_regCap_iff {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {r lo : Nat}
+    {v : BitVec 64} :
+    ScalRel cfg ρ₁ ρ₂ (.regCap r lo) i64 v ↔
+      r < cfg.numRegions ∧ lo ≤ v.toNat ∧ v.toNat ≤ ρ₁.size r := Iff.rfl
+
+private theorem scalRel_totalCap_iff {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {lo : Nat}
+    {v : BitVec 64} :
+    ScalRel cfg ρ₁ ρ₂ (.totalCap lo) i64 v ↔
+      lo ≤ v.toNat ∧ v.toNat ≤ totalRegionSize cfg ρ₁ ∧
+      (∀ r < cfg.numRegions, (ρ₁.base r).toNat + v.toNat + 1 < 2 ^ 64) ∧
+      (∀ r < cfg.numRegions, (ρ₂.base r).toNat + v.toNat + 1 < 2 ^ 64) := Iff.rfl
+
+private theorem scalRel_invTotalCap_iff {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {v : BitVec 64} :
+    ScalRel cfg ρ₁ ρ₂ .invTotalCap i64 v ↔
+      ∃ x : Nat, x ≤ totalRegionSize cfg ρ₁ ∧ v.toNat = 2 ^ 64 - 1 - x ∧
+        (∀ r < cfg.numRegions, (ρ₁.base r).toNat + x + 1 < 2 ^ 64) ∧
+        (∀ r < cfg.numRegions, (ρ₂.base r).toNat + x + 1 < 2 ^ 64) := Iff.rfl
+
+private theorem scalRel_baseCap_iff {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {r lo : Nat}
+    {v : BitVec 64} :
+    ScalRel cfg ρ₁ ρ₂ (.baseCap r lo) i64 v ↔
+      r < cfg.numRegions ∧ lo ≤ v.toNat ∧ v.toNat ≤ totalRegionSize cfg ρ₁ ∧
+      (ρ₁.base r).toNat + v.toNat + 1 < 2 ^ 64 ∧
+      (ρ₂.base r).toNat + v.toNat + 1 < 2 ^ 64 := Iff.rfl
+
+private theorem scalRel_invBaseCap_iff {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {r : Nat}
+    {v : BitVec 64} :
+    ScalRel cfg ρ₁ ρ₂ (.invBaseCap r) i64 v ↔
+      r < cfg.numRegions ∧
+      ∃ x : Nat, x ≤ totalRegionSize cfg ρ₁ ∧ v.toNat = 2 ^ 64 - 1 - x ∧
+        (ρ₁.base r).toNat + x + 1 < 2 ^ 64 ∧
+        (ρ₂.base r).toNat + x + 1 < 2 ^ 64 := Iff.rfl
+
+private theorem scalRel_symm {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+    (hsz : ∀ r < cfg.numRegions, ρ₁.size r = ρ₂.size r)
+    {s : ScalInfo} {t : Ty} {v : Val t}
+    (hs : ScalRel cfg ρ₁ ρ₂ s t v) :
+    ScalRel cfg ρ₂ ρ₁ s t v := by
+  by_cases ht : t = i64
+  · subst ht
+    cases s with
+    | any | range _ _ _ => exact hs
+    | regCap r lo =>
+      rw [scalRel_regCap_iff] at hs ⊢
+      exact ⟨hs.1, hs.2.1, (hsz _ hs.1) ▸ hs.2.2⟩
+    | totalCap lo =>
+      rw [scalRel_totalCap_iff] at hs ⊢
+      exact ⟨hs.1, (totalRegionSize_eq_of_sameSize hsz) ▸ hs.2.1, hs.2.2.2, hs.2.2.1⟩
+    | invTotalCap =>
+      rw [scalRel_invTotalCap_iff] at hs ⊢
+      rcases hs with ⟨x, hx, hv, hf1, hf2⟩
+      exact ⟨x, (totalRegionSize_eq_of_sameSize hsz) ▸ hx, hv, hf2, hf1⟩
+    | baseCap r lo =>
+      rw [scalRel_baseCap_iff] at hs ⊢
+      rcases hs with ⟨hr, hlo, hhi, hf1, hf2⟩
+      exact ⟨hr, hlo, (totalRegionSize_eq_of_sameSize hsz) ▸ hhi, hf2, hf1⟩
+    | invBaseCap r =>
+      rw [scalRel_invBaseCap_iff] at hs ⊢
+      rcases hs with ⟨hr, x, hx, hv, hf1, hf2⟩
+      exact ⟨hr, x, (totalRegionSize_eq_of_sameSize hsz) ▸ hx, hv, hf2, hf1⟩
+  · exact scalRel_of_ne_i64 ht hs ρ₂ ρ₁
+
+private theorem sub_eq_inj_of_lt {a m x₁ x₂ : Nat}
+    (hx1 : x₁ ≤ a) (hx2 : x₂ ≤ a) (ha : a < m) (hm : m < 2 ^ 64)
+    (heq : 2 ^ 64 - 1 - x₁ = 2 ^ 64 - 1 - x₂) : x₁ = x₂ := by
+  have h1 : x₁ ≤ 2 ^ 64 - 1 := Nat.le_sub_one_of_lt (Nat.lt_of_le_of_lt hx1 (Nat.lt_trans ha hm))
+  have h2 : x₂ ≤ 2 ^ 64 - 1 := Nat.le_sub_one_of_lt (Nat.lt_of_le_of_lt hx2 (Nat.lt_trans ha hm))
+  exact (Nat.sub_sub_self h1).symm.trans
+    ((congrArg (2 ^ 64 - 1 - ·) heq).trans (Nat.sub_sub_self h2))
+
+private theorem base_add_le_lt {b v T s M : Nat} (hv : v ≤ T) (h1 : 1 < s)
+    (htot : b + T + s < M) : b + v + 1 < M :=
+  Nat.lt_of_le_of_lt (Nat.add_le_add (Nat.add_le_add_left hv b) (Nat.le_of_lt h1)) htot
+
+private theorem scalRel_trans {cfg : RelocCfg} {ρ₁ ρm ρ₂ : Placement}
+    (hVm : ValidPlacement cfg ρm)
+    (hsz1m : ∀ r < cfg.numRegions, ρ₁.size r = ρm.size r)
+    {s : ScalInfo} {t : Ty} {v : Val t}
+    (hs1 : ScalRel cfg ρ₁ ρm s t v) (hs2 : ScalRel cfg ρm ρ₂ s t v) :
+    ScalRel cfg ρ₁ ρ₂ s t v := by
+  by_cases ht : t = i64
+  · subst ht
+    have hmax : relocMaxTotalSize < 2 ^ 64 := by decide
+    have htot : totalRegionSize cfg ρm < relocMaxTotalSize := hVm.totalSize
+    have htot_eq : totalRegionSize cfg ρ₁ = totalRegionSize cfg ρm :=
+      totalRegionSize_eq_of_sameSize hsz1m
+    cases s with
+    | any | range _ _ _ | regCap _ _ => exact hs1
+    | totalCap lo =>
+      rw [scalRel_totalCap_iff] at hs1 hs2 ⊢
+      exact ⟨hs1.1, hs1.2.1, hs1.2.2.1, hs2.2.2.2⟩
+    | invTotalCap =>
+      rw [scalRel_invTotalCap_iff] at hs1 hs2 ⊢
+      rcases hs1 with ⟨x₁, hx1, hv1, hf1, _⟩; rcases hs2 with ⟨x₂, hx2, hv2, _, hf2⟩
+      obtain rfl : x₁ = x₂ := sub_eq_inj_of_lt (htot_eq ▸ hx1) hx2 htot hmax (hv1.symm.trans hv2)
+      exact ⟨x₁, hx1, hv1, hf1, hf2⟩
+    | baseCap r lo =>
+      rw [scalRel_baseCap_iff] at hs1 hs2 ⊢
+      exact ⟨hs1.1, hs1.2.1, hs1.2.2.1, hs1.2.2.2.1, hs2.2.2.2.2⟩
+    | invBaseCap r =>
+      rw [scalRel_invBaseCap_iff] at hs1 hs2 ⊢
+      rcases hs1 with ⟨hr, x₁, hx1, hv1, hf1, _⟩; rcases hs2 with ⟨_, x₂, hx2, hv2, _, hf2⟩
+      obtain rfl : x₁ = x₂ := sub_eq_inj_of_lt (htot_eq ▸ hx1) hx2 htot hmax (hv1.symm.trans hv2)
+      exact ⟨hr, x₁, hx1, hv1, hf1, hf2⟩
+  · exact scalRel_of_ne_i64 ht hs1 ρ₁ ρ₂
+
+private theorem scalRel_relocVal {cfg : RelocCfg} {ρ₁ ρ₂ ρm : Placement}
+    (hTotm : TotalFit cfg ρm)
+    (hsz1m : ∀ r < cfg.numRegions, ρ₁.size r = ρm.size r)
+    {s : ScalInfo} {t : Ty} {v₁ : Val t}
+    (hs : ScalRel cfg ρ₁ ρ₂ s t v₁) :
+    ScalRel cfg ρ₁ ρm s t v₁ := by
+  by_cases ht : t = i64
+  · subst ht
+    have h1 : 1 < relocSlack := by decide
+    have hteq := totalRegionSize_eq_of_sameSize hsz1m
+    cases s with
+    | any | range _ _ _ | regCap _ _ => exact hs
+    | totalCap lo =>
+      rw [scalRel_totalCap_iff] at hs ⊢
+      exact ⟨hs.1, hs.2.1, hs.2.2.1, fun r hr => base_add_le_lt (hteq ▸ hs.2.1) h1 (hTotm r hr)⟩
+    | invTotalCap =>
+      rw [scalRel_invTotalCap_iff] at hs ⊢
+      rcases hs with ⟨x, hx, hv, hf1, _⟩
+      exact ⟨x, hx, hv, hf1, fun r hr => base_add_le_lt (hteq ▸ hx) h1 (hTotm r hr)⟩
+    | baseCap r lo =>
+      rw [scalRel_baseCap_iff] at hs ⊢
+      rcases hs with ⟨hr, hlo, hhi, hf1, _⟩
+      exact ⟨hr, hlo, hhi, hf1, base_add_le_lt (hteq ▸ hhi) h1 (hTotm _ hr)⟩
+    | invBaseCap r =>
+      rw [scalRel_invBaseCap_iff] at hs ⊢
+      rcases hs with ⟨hr, x, hx, hv, hf1, _⟩
+      exact ⟨hr, x, hx, hv, hf1, base_add_le_lt (hteq ▸ hx) h1 (hTotm _ hr)⟩
+  · exact scalRel_of_ne_i64 ht hs ρ₁ ρm
+
+public theorem ValRel.symm {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     (hsz : ∀ r < cfg.numRegions, ρ₁.size r = ρ₂.size r)
     {k : RKind} {t : Ty} {v₁ v₂ : Val t}
     (h : ValRel cfg ρ₁ ρ₂ k t v₁ v₂) :
     ValRel cfg ρ₂ ρ₁ k t v₂ v₁ := by
   cases k with
-  | scal s =>
-    rcases h with ⟨rfl, hs⟩
-    refine ⟨rfl, ?_⟩
-    unfold ScalRel at hs ⊢
-    split <;> ((try dsimp only at hs); try exact True.intro)
-    · exact hs
-    · exact ⟨hs.1, hs.2.1, (hsz _ hs.1) ▸ hs.2.2⟩
-    · exact ⟨hs.1, (totalRegionSize_eq_of_sameSize hsz) ▸ hs.2.1, hs.2.2.2, hs.2.2.1⟩
-    · rcases hs with ⟨x, hx, hv, hf1, hf2⟩
-      exact ⟨x, (totalRegionSize_eq_of_sameSize hsz) ▸ hx, hv, hf2, hf1⟩
-    · rcases hs with ⟨hr, hlo, hhi, hf1, hf2⟩
-      exact ⟨hr, hlo, (totalRegionSize_eq_of_sameSize hsz) ▸ hhi, hf2, hf1⟩
-    · rcases hs with ⟨hr, x, hx, hv, hf1, hf2⟩
-      exact ⟨hr, x, (totalRegionSize_eq_of_sameSize hsz) ▸ hx, hv, hf2, hf1⟩
+  | scal s => exact ⟨h.1.symm, scalRel_symm hsz (h.1 ▸ h.2)⟩
   | ptr r bnd =>
     have ht := valRel_bits64_of_nonScal rfl h; subst ht
     cases bnd with
@@ -82,7 +216,22 @@ theorem ValRel.symm {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     have ht := valRel_bits64_of_nonScal rfl h; subst ht
     exact ⟨h.1, h.2.2, h.2.1⟩
 
-theorem ValRel.trans {cfg : RelocCfg} {ρ₁ ρm ρ₂ : Placement}
+private theorem le_add_slack_of_if {o sz : Nat} {bnd : Bool}
+    (ho : o ≤ sz + (if bnd then 0 else relocSlack)) : o ≤ sz + relocSlack :=
+  Nat.le_trans ho (Nat.add_le_add_left
+    (by cases bnd with | false => exact Nat.le_refl _ | true => exact Nat.zero_le _) sz)
+
+private theorem lt_sz_le_add_slack {a sz1 sz2 : Nat} (ha : a < sz1) (heq : sz1 = sz2) :
+    a ≤ sz2 + relocSlack :=
+  Nat.le_trans (Nat.le_of_lt (heq ▸ ha)) (Nat.le_add_right sz2 relocSlack)
+
+private theorem not_slot_end_le_of_not_lt {off sz : Nat} (hn : ¬ off < sz) :
+    ¬ (8 * (off / 8) + 8 ≤ sz) := fun h =>
+  hn (Nat.lt_of_lt_of_le
+    (Nat.lt_of_le_of_lt (Nat.le_of_eq (Nat.div_add_mod off 8).symm)
+      (Nat.add_lt_add_left (Nat.mod_lt off (Nat.zero_lt_succ 7)) _)) h)
+
+public theorem ValRel.trans {cfg : RelocCfg} {ρ₁ ρm ρ₂ : Placement}
     (hVm : ValidPlacement cfg ρm)
     (hsz1m : ∀ r < cfg.numRegions, ρ₁.size r = ρm.size r)
     {k : RKind} (htr : k.isTransitive = true) {t : Ty} {v₁ vm v₂ : Val t}
@@ -91,23 +240,7 @@ theorem ValRel.trans {cfg : RelocCfg} {ρ₁ ρm ρ₂ : Placement}
   cases k with
   | scal s =>
     rcases h1 with ⟨rfl, hs1⟩; rcases h2 with ⟨rfl, hs2⟩
-    refine ⟨rfl, ?_⟩
-    have hmax : relocMaxTotalSize < 2 ^ 64 := by decide
-    have htot : totalRegionSize cfg ρm < relocMaxTotalSize := hVm.totalSize
-    have htot_eq : totalRegionSize cfg ρ₁ = totalRegionSize cfg ρm :=
-      totalRegionSize_eq_of_sameSize hsz1m
-    unfold ScalRel at hs1 hs2 ⊢
-    split <;> ((try dsimp only at hs1 hs2); try exact True.intro)
-    · exact hs1
-    · exact hs1
-    · exact ⟨hs1.1, hs1.2.1, hs1.2.2.1, hs2.2.2.2⟩
-    · rcases hs1 with ⟨x₁, hx1, hv1, hf1, _⟩; rcases hs2 with ⟨x₂, hx2, hv2, _, hf2⟩
-      obtain rfl : x₁ = x₂ := by omega
-      exact ⟨x₁, hx1, hv1, hf1, hf2⟩
-    · exact ⟨hs1.1, hs1.2.1, hs1.2.2.1, hs1.2.2.2.1, hs2.2.2.2.2⟩
-    · rcases hs1 with ⟨hr, x₁, hx1, hv1, hf1, _⟩; rcases hs2 with ⟨_, x₂, hx2, hv2, _, hf2⟩
-      obtain rfl : x₁ = x₂ := by omega
-      exact ⟨hr, x₁, hx1, hv1, hf1, hf2⟩
+    exact ⟨rfl, scalRel_trans hVm hsz1m hs1 hs2⟩
   | ptr r bnd =>
     have ht := valRel_bits64_of_nonScal rfl h1; subst ht
     cases bnd with
@@ -119,14 +252,16 @@ theorem ValRel.trans {cfg : RelocCfg} {ρ₁ ρm ρ₂ : Placement}
       rcases h1 with ⟨hr, hsl, o1, hlo1, hhi1, rfl, hvm1⟩
       rcases h2 with ⟨_, _, o2, _, hhi2, hvm2, rfl⟩
       have ho : o1 = o2 := hVm.add_ofNat_inj hr
-        (by rw [← hsz1m r hr]; omega) (by omega) (hvm1.symm.trans hvm2)
+        (Nat.le_trans ((hsz1m r hr) ▸ hhi1) (Nat.add_le_add_left hsl _))
+        (Nat.le_trans hhi2 (Nat.add_le_add_left hsl _)) (hvm1.symm.trans hvm2)
       subst ho
       exact ⟨hr, hsl, o1, hlo1, hhi1, rfl, rfl⟩
     | strictInReg =>
       rcases h1 with ⟨hr, o1, ho1, rfl, hvm1⟩
       rcases h2 with ⟨_, o2, ho2, hvm2, rfl⟩
       have ho : o1 = o2 := hVm.add_ofNat_inj hr
-        (by rw [← hsz1m r hr]; omega) (by omega) (hvm1.symm.trans hvm2)
+        (Nat.le_trans (Nat.le_of_lt ((hsz1m r hr) ▸ ho1)) (Nat.le_add_right _ _))
+        (Nat.le_trans (Nat.le_of_lt ho2) (Nat.le_add_right _ _)) (hvm1.symm.trans hvm2)
       subst ho
       exact ⟨hr, o1, ho1, rfl, rfl⟩
   | hdr r lo hi step =>
@@ -143,16 +278,13 @@ theorem ValRel.trans {cfg : RelocCfg} {ρ₁ ρm ρ₂ : Placement}
     · rcases h2 with ⟨_, ⟨_, rfl⟩ | ⟨o2, ho2, hvm2, rfl⟩⟩
       · exact ⟨hr, Or.inl ⟨rfl, rfl⟩⟩
       · exfalso
-        exact hVm.add_ofNat_ne_zero hr (by cases bnd <;> simp at ho2 <;> omega) hvm2.symm
+        exact hVm.add_ofNat_ne_zero hr (le_add_slack_of_if ho2) hvm2.symm
     · rcases h2 with ⟨_, ⟨hvm2, _⟩ | ⟨o2, ho2, hvm2, rfl⟩⟩
       · exfalso
-        have ho1' : o1 ≤ ρm.size r + relocSlack := by
-          rw [← hsz1m r hr]; cases bnd <;> simp at ho1 <;> omega
-        exact hVm.add_ofNat_ne_zero hr ho1' (hvm1.symm.trans hvm2)
-      · have ho1' : o1 ≤ ρm.size r + relocSlack := by
-          rw [← hsz1m r hr]; cases bnd <;> simp at ho1 <;> omega
-        have ho2' : o2 ≤ ρm.size r + relocSlack := by
-          cases bnd <;> simp at ho2 <;> omega
+        exact hVm.add_ofNat_ne_zero hr (le_add_slack_of_if ((hsz1m r hr) ▸ ho1))
+          (hvm1.symm.trans hvm2)
+      · have ho1' : o1 ≤ ρm.size r + relocSlack := le_add_slack_of_if ((hsz1m r hr) ▸ ho1)
+        have ho2' : o2 ≤ ρm.size r + relocSlack := le_add_slack_of_if ho2
         have ho : o1 = o2 := hVm.add_ofNat_inj hr ho1' ho2' (hvm1.symm.trans hvm2)
         subst ho
         exact ⟨hr, Or.inr ⟨o1, ho1, rfl, rfl⟩⟩
@@ -170,7 +302,7 @@ theorem ValRel.trans {cfg : RelocCfg} {ρ₁ ρm ρ₂ : Placement}
     have ht := valRel_bits64_of_nonScal rfl h1; subst ht
     exact ⟨h1.1, h1.2.1, h2.2.2⟩
 
-theorem TupValRel.symm {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+public theorem TupValRel.symm {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     (hsz : ∀ r < cfg.numRegions, ρ₁.size r = ρ₂.size r) :
     ∀ {ks : List RKind} {ts : List Ty} {xs₁ xs₂ : Tup Val ts},
       TupValRel cfg ρ₁ ρ₂ ks ts xs₁ xs₂ → TupValRel cfg ρ₂ ρ₁ ks ts xs₂ xs₁
@@ -178,7 +310,7 @@ theorem TupValRel.symm {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
   | _ :: _, _ :: _, (_, _), (_, _), ⟨hv, htl⟩ =>
       ⟨ValRel.symm hsz hv, TupValRel.symm hsz htl⟩
 
-theorem TupValRel.trans {cfg : RelocCfg} {ρ₁ ρm ρ₂ : Placement}
+public theorem TupValRel.trans {cfg : RelocCfg} {ρ₁ ρm ρ₂ : Placement}
     (hVm : ValidPlacement cfg ρm)
     (hsz1m : ∀ r < cfg.numRegions, ρ₁.size r = ρm.size r) :
     ∀ {ks : List RKind} {ts : List Ty} {xs₁ xsm xs₂ : Tup Val ts},
@@ -190,7 +322,7 @@ theorem TupValRel.trans {cfg : RelocCfg} {ρ₁ ρm ρ₂ : Placement}
       simp only [List.all_cons, Bool.and_eq_true] at htr
       exact ⟨ValRel.trans hVm hsz1m htr.1 h1 h2, TupValRel.trans hVm hsz1m htr.2 ht1 ht2⟩
 
-theorem MemRel.symm {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+public theorem MemRel.symm {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     (hsz : ∀ r < cfg.numRegions, ρ₁.size r = ρ₂.size r)
     {m₁ m₂ : Mem 64} (h : MemRel cfg ρ₁ ρ₂ m₁ m₂) :
     MemRel cfg ρ₂ ρ₁ m₂ m₁ where
@@ -204,7 +336,7 @@ theorem MemRel.symm {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
   fieldRanges₁ := h.fieldRanges₂
   fieldRanges₂ := h.fieldRanges₁
 
-theorem loadBytes_mapped_isSome {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+public theorem loadBytes_mapped_isSome {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     {m₁ m₂ : Mem 64} (hm : MemRel cfg ρ₁ ρ₂ m₁ m₂)
     {r : RegionId} (hr : r < cfg.numRegions) {off n : Nat} (hbd : off + n ≤ ρ₁.size r)
     {bs₁ : List UInt8} (hbs₁ : m₁.loadBytes (ρ₁.base r + BitVec.ofNat 64 off) n = some bs₁) :
@@ -214,11 +346,12 @@ theorem loadBytes_mapped_isSome {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
   rw [loadBytes_isSome_iff]
   intro i hi
   have h1i : (m₁.get? (ρ₁.base r + BitVec.ofNat 64 (off + i))).isSome := by
-    rw [BitVec.ofNat_add, ← BitVec.add_assoc, hget i hi, List.getElem?_eq_getElem (by omega)]; rfl
+    rw [BitVec.ofNat_add, ← BitVec.add_assoc, hget i hi, List.getElem?_eq_getElem (hlen ▸ hi)]
+    rfl
   rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-  exact (hm.mappedEq r hr (off + i) (by omega)).mp h1i
+  exact (hm.mappedEq r hr (off + i) (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hi off) hbd)).mp h1i
 
-theorem MemRel.trans {cfg : RelocCfg} {ρ₁ ρm ρ₂ : Placement}
+public theorem MemRel.trans {cfg : RelocCfg} {ρ₁ ρm ρ₂ : Placement}
     (hVm : ValidPlacement cfg ρm)
     (hsz1m : ∀ r < cfg.numRegions, ρ₁.size r = ρm.size r)
     {m₁ mm m₂ : Mem 64}
@@ -235,7 +368,7 @@ theorem MemRel.trans {cfg : RelocCfg} {ρ₁ ρm ρ₂ : Placement}
     have hsd_le := hVm.structSize r hr sd hsd
     obtain ⟨bs₁, hbs₁⟩ := loadVal_some_loadBytes hl₁
     obtain ⟨bsm, hbsm⟩ := loadBytes_mapped_isSome h1 hr
-      (by simp [Ty.bytes, Ty.size]; rw [hsz1m r hr]; omega) hbs₁
+      ((hsz1m r hr) ▸ Nat.le_trans hq_bd hsd_le) hbs₁
     let vm := BitVec.ofInt 64 (Int.ofBytes bsm)
     have hlm : loadVal mm i64 (ρm.base r + BitVec.ofNat 64 (8 * q)) = some vm :=
       loadVal_i64_of_loadBytes hbsm
@@ -249,7 +382,12 @@ theorem MemRel.trans {cfg : RelocCfg} {ρ₁ ρm ρ₂ : Placement}
 
 /-! ## 2. Explicit State Relocation (`relocVal`, `relocTup`, `relocMem`) into `V_mid` -/
 
-theorem relocVal_rel {cfg : RelocCfg} {ρ₁ ρ₂ ρm : Placement}
+private theorem ite_beq_zero_shift (b1 b2 off : BitVec 64) (hne : b1 + off ≠ 0#64) :
+    (if (b1 + off == 0#64) = true then 0#64 else (b1 + off) + (b2 - b1)) = b2 + off := by
+  rw [ite_eq_right (fun hc => absurd (beq_iff_eq.mp hc) hne)]
+  exact bv64_shift_add b1 b2 off
+
+public theorem relocVal_rel {cfg : RelocCfg} {ρ₁ ρ₂ ρm : Placement}
     (hV₁ : ValidPlacement cfg ρ₁) (hTotm : TotalFit cfg ρm)
     (hsz1m : ∀ r < cfg.numRegions, ρ₁.size r = ρm.size r)
     {k : RKind} (htr : k.isTransitive = true) {t : Ty} {v₁ v₂ : Val t}
@@ -258,20 +396,7 @@ theorem relocVal_rel {cfg : RelocCfg} {ρ₁ ρ₂ ρm : Placement}
   cases k with
   | scal s =>
     rcases h with ⟨rfl, hs⟩
-    refine ⟨rfl, ?_⟩
-    have h1 : 1 < relocSlack := by decide
-    have hteq := totalRegionSize_eq_of_sameSize hsz1m
-    unfold ScalRel at hs ⊢
-    split <;> ((try dsimp only at hs); try exact True.intro)
-    · exact hs
-    · exact hs
-    · exact ⟨hs.1, hs.2.1, hs.2.2.1, fun r hr => by have := hs.2.1; have := hTotm r hr; omega⟩
-    · rcases hs with ⟨x, hx, hv, hf1, _⟩
-      exact ⟨x, hx, hv, hf1, fun r hr => by have := hTotm r hr; omega⟩
-    · rcases hs with ⟨hr, hlo, hhi, hf1, _⟩
-      exact ⟨hr, hlo, hhi, hf1, by have := hTotm _ hr; omega⟩
-    · rcases hs with ⟨hr, x, hx, hv, hf1, _⟩
-      exact ⟨hr, x, hx, hv, hf1, by have := hTotm _ hr; omega⟩
+    exact ⟨rfl, scalRel_relocVal hTotm hsz1m hs⟩
   | ptr r bnd =>
     have ht := valRel_bits64_of_nonScal rfl h; subst ht
     cases bnd with
@@ -292,23 +417,19 @@ theorem relocVal_rel {cfg : RelocCfg} {ρ₁ ρ₂ ρm : Placement}
   | optPtr r bnd =>
     have ht := valRel_bits64_of_nonScal rfl h; subst ht
     rcases h with ⟨hr, ⟨rfl, _⟩ | ⟨off, hoff, rfl, _⟩⟩
-    · exact ⟨hr, Or.inl ⟨rfl, by simp [relocVal]⟩⟩
+    · exact ⟨hr, Or.inl ⟨rfl, rfl⟩⟩
     · have hne : ρ₁.base r + BitVec.ofNat 64 off ≠ 0#64 :=
-        hV₁.add_ofNat_ne_zero hr (by cases bnd <;> simp at hoff <;> omega)
-      have hbeq : (ρ₁.base r + BitVec.ofNat 64 off == 0#64) = false := beq_false_of_ne hne
-      refine ⟨hr, Or.inr ⟨off, hoff, rfl, ?_⟩⟩
-      simp only [relocVal, hbeq, Bool.false_eq_true, ↓reduceIte]
-      exact bv64_shift_add (ρ₁.base r) (ρm.base r) (BitVec.ofNat 64 off)
+        hV₁.add_ofNat_ne_zero hr (le_add_slack_of_if hoff)
+      exact ⟨hr, Or.inr ⟨off, hoff, rfl,
+        ite_beq_zero_shift (ρ₁.base r) (ρm.base r) (BitVec.ofNat 64 off) hne⟩⟩
   | optHdr r off =>
     have ht := valRel_bits64_of_nonScal rfl h; subst ht
     rcases h with ⟨hr, ⟨rfl, _⟩ | ⟨hoff, rfl, _⟩⟩
-    · exact ⟨hr, Or.inl ⟨rfl, by simp [relocVal]⟩⟩
+    · exact ⟨hr, Or.inl ⟨rfl, rfl⟩⟩
     · have hne : ρ₁.base r + BitVec.ofNat 64 off ≠ 0#64 :=
         hV₁.add_ofNat_ne_zero hr hoff
-      have hbeq : (ρ₁.base r + BitVec.ofNat 64 off == 0#64) = false := beq_false_of_ne hne
-      refine ⟨hr, Or.inr ⟨hoff, rfl, ?_⟩⟩
-      simp only [relocVal, hbeq, Bool.false_eq_true, ↓reduceIte]
-      exact bv64_shift_add (ρ₁.base r) (ρm.base r) (BitVec.ofNat 64 off)
+      exact ⟨hr, Or.inr ⟨hoff, rfl,
+        ite_beq_zero_shift (ρ₁.base r) (ρm.base r) (BitVec.ofNat 64 off) hne⟩⟩
   | optPtrOff _ => cases htr
   | wrapLimit r =>
     have ht := valRel_bits64_of_nonScal rfl h; subst ht
@@ -334,15 +455,13 @@ private theorem relocVal_rel_ofCellKind {cfg : RelocCfg} {ρ₁ ρ₂ ρm : Plac
       bv64_shift_add (ρ₁.base r) (ρm.base r) (BitVec.ofNat 64 off)⟩
   | optPtr r b =>
     rcases h with ⟨hr, ⟨rfl, _⟩ | ⟨off, hoff, rfl, _⟩⟩
-    · exact ⟨hr, Or.inl ⟨rfl, by simp [RKind.ofCellKind, relocVal]⟩⟩
+    · exact ⟨hr, Or.inl ⟨rfl, rfl⟩⟩
     · have hne : ρ₁.base r + BitVec.ofNat 64 off ≠ 0#64 :=
-        hV₁.add_ofNat_ne_zero hr (by cases b <;> simp at hoff <;> omega)
-      have hbeq : (ρ₁.base r + BitVec.ofNat 64 off == 0#64) = false := beq_false_of_ne hne
-      refine ⟨hr, Or.inr ⟨off, hoff, rfl, ?_⟩⟩
-      simp only [RKind.ofCellKind, relocVal, hbeq, Bool.false_eq_true, ↓reduceIte]
-      exact bv64_shift_add (ρ₁.base r) (ρm.base r) (BitVec.ofNat 64 off)
+        hV₁.add_ofNat_ne_zero hr (le_add_slack_of_if hoff)
+      exact ⟨hr, Or.inr ⟨off, hoff, rfl,
+        ite_beq_zero_shift (ρ₁.base r) (ρm.base r) (BitVec.ofNat 64 off) hne⟩⟩
 
-theorem relocTup_rel {cfg : RelocCfg} {ρ₁ ρ₂ ρm : Placement}
+public theorem relocTup_rel {cfg : RelocCfg} {ρ₁ ρ₂ ρm : Placement}
     (hV₁ : ValidPlacement cfg ρ₁) (hTotm : TotalFit cfg ρm)
     (hsz1m : ∀ r < cfg.numRegions, ρ₁.size r = ρm.size r) :
     ∀ {ks : List RKind} {ts : List Ty} {xs₁ xs₂ : Tup Val ts},
@@ -429,9 +548,9 @@ private theorem relocMem_get?_spec {cfg : RelocCfg} {ρ₁ ρm : Placement}
               subst hm'
               refine beq_false_of_ne fun heq => ?_
               have ho_eq := hVm.add_ofNat_inj hr
-                (by rw [← hsz r hr]; omega) (by rw [← hsz r hr]; have := hbd_os o' ho'; omega) heq
-              have := hlt o' ho'
-              omega
+                (lt_sz_le_add_slack hbd_o (hsz r hr))
+                (lt_sz_le_add_slack (hbd_os o' ho') (hsz r hr)) heq
+              exact Nat.ne_of_lt (hlt o' ho') ho_eq
       exact haux (List.range (ρ₁.size r)) (fun _ ho => List.mem_range.mp ho) hpw_range
     have hflat_pw : ∀ (rs : List Nat),
         (∀ r ∈ rs, r < cfg.numRegions) → rs.Pairwise (· ≠ ·) →
@@ -485,7 +604,8 @@ private theorem relocMem_get?_spec {cfg : RelocCfg} {ρ₁ ρm : Placement}
       by_cases hrr : r = r'
       · subst hrr
         have ho := hVm.add_ofNat_inj hr
-          (by rw [← hsz r hr]; omega) (by rw [← hsz r hr]; omega) (hp.symm.trans hp')
+          (lt_sz_le_add_slack hoff (hsz r hr)) (lt_sz_le_add_slack hoff' (hsz r hr))
+          (hp.symm.trans hp')
         subst ho
         rw [hb] at hrb'; cases hrb'
       · exact hVm.disjoint r hr r' hr' hrr p
@@ -502,7 +622,7 @@ private theorem relocMem_get?_spec {cfg : RelocCfg} {ρ₁ ρm : Placement}
     obtain ⟨r, hr, off, hoff, _, hp⟩ := (hmem_iff p bx).mp hpx
     exact hnot ⟨r, hr, off, (hsz r hr) ▸ hoff, hp⟩
 
-theorem checkScalarSpan_sound {sd : StructDesc} {lo hi w : Nat}
+public theorem checkScalarSpan_sound {sd : StructDesc} {lo hi w : Nat}
     (h : sd.checkScalarSpan lo hi w = true) :
     lo ≤ hi ∧ 0 < w ∧ hi + w ≤ sd.size ∧
       ∀ off, lo ≤ off → off < hi + w → sd.isScalarByte off = true := by
@@ -521,22 +641,22 @@ theorem checkScalarSpan_sound {sd : StructDesc} {lo hi w : Nat}
         cases k with
         | zero => simpa using hall.1
         | succ k' =>
-          have := ihc (q + 1) hall.2 k' (by omega)
+          have := ihc (q + 1) hall.2 k' (Nat.lt_of_succ_lt_succ hk)
           simpa [Nat.add_assoc, Nat.add_comm 1 k'] using this
     refine ⟨hc.1.1, hc.1.2, hc.2, fun off hlo hhi => ?_⟩
     unfold StructDesc.isScalarByte
-    have hlt : off < sd.size := by omega
+    have hlt : off < sd.size := Nat.lt_of_lt_of_le hhi hc.2
     simp only [hlt, ↓reduceIte]
     have hq_ge : lo / 8 ≤ off / 8 := Nat.div_le_div_right hlo
-    have hq_le : off / 8 ≤ (hi + w - 1) / 8 := Nat.div_le_div_right (by omega)
+    have hq_le : off / 8 ≤ (hi + w - 1) / 8 := Nat.div_le_div_right (Nat.le_sub_one_of_lt hhi)
     have hres := hall ((hi + w - 1) / 8 - lo / 8 + 1) (lo / 8) h
-      (off / 8 - lo / 8) (by omega)
+      (off / 8 - lo / 8) (Nat.lt_succ_of_le (Nat.sub_le_sub_right hq_le (lo / 8)))
     simpa [Nat.add_sub_of_le hq_ge] using hres
   · cases h
 
 /-- Explicit relocated memory `relocMem cfg ρ₁ ρm m₁` satisfies `MemRel cfg ρ₁ ρm` whenever `m₁`
 participates in some valid `MemRel cfg ρ₁ ρ₂ m₁ m₂` and `cfg.fieldRangesScalar = true`. -/
-theorem relocMem_rel {cfg : RelocCfg} {ρ₁ ρ₂ ρm : Placement}
+public theorem relocMem_rel {cfg : RelocCfg} {ρ₁ ρ₂ ρm : Placement}
     (hV₁ : ValidPlacement cfg ρ₁) (hVm : ValidPlacement cfg ρm)
     (hsz1m : ∀ r < cfg.numRegions, ρ₁.size r = ρm.size r)
     (hfrs : cfg.fieldRangesScalar = true)
@@ -564,8 +684,7 @@ theorem relocMem_rel {cfg : RelocCfg} {ρ₁ ρ₂ ρm : Placement}
         rw [hsc]
       · have hslot : sd.slotKind (off / 8) = .scal := by
           unfold StructDesc.slotKind
-          have : ¬ (8 * (off / 8) + 8 ≤ sd.size) := by omega
-          simp [this]
+          exact dite_eq_right (not_slot_end_le_of_not_lt hlt)
         rw [hslot]
   refine {
     dom₁ := hm.dom₁
@@ -597,7 +716,7 @@ theorem relocMem_rel {cfg : RelocCfg} {ρ₁ ρ₂ ρm : Placement}
               rw [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.div_add_mod]
             have hm1 := hget_bs (off % 8) hrem
             rw [heq] at hm1
-            rw [hm1, List.getElem?_eq_getElem (by omega)]; simp
+            rw [hm1, List.getElem?_eq_getElem (hbs_len ▸ hrem)]; rfl
     scalarBytes := fun r hr off hoff hsc => by
       rw [hget r hr off hoff, hsc_byte r hr off hoff hsc]
     ptrSlots := fun r hr sd hsd q hq v₁ vm hl₁ hlm => by
@@ -611,11 +730,14 @@ theorem relocMem_rel {cfg : RelocCfg} {ρ₁ ρ₂ ρm : Placement}
         have heq : ρm.base r + BitVec.ofNat 64 (8 * q) + BitVec.ofNat 64 i =
             ρm.base r + BitVec.ofNat 64 (8 * q + i) := by
           rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-        rw [heq, hget r hr (8 * q + i) (by omega)]
+        rw [heq, hget r hr (8 * q + i)
+          (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hi (8 * q)) (Nat.le_trans hq_bd hsd_le))]
         unfold relocByteAt
         rw [hsd]; dsimp only
-        have hdiv : (8 * q + i) / 8 = q := by omega
-        have hmod : (8 * q + i) % 8 = i := by omega
+        have hdiv : (8 * q + i) / 8 = q := by
+          rw [Nat.mul_add_div (Nat.zero_lt_succ 7) q i, Nat.div_eq_of_lt hi, Nat.add_zero]
+        have hmod : (8 * q + i) % 8 = i := by
+          rw [Nat.mul_add_mod 8 q i, Nat.mod_eq_of_lt hi]
         rw [hdiv, hmod]
         cases hsk : sd.slotKind q with
         | scal => exact absurd hsk hq
@@ -624,8 +746,7 @@ theorem relocMem_rel {cfg : RelocCfg} {ρ₁ ρ₂ ρm : Placement}
       rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl _] at hlm'
       rw [hlm'] at hlm; cases hlm
       obtain ⟨bs₁, hbs₁⟩ := loadVal_some_loadBytes hl₁
-      obtain ⟨bs₂, hbs₂⟩ := loadBytes_mapped_isSome hm hr
-        (by simp [Ty.bytes, Ty.size]; omega) hbs₁
+      obtain ⟨bs₂, hbs₂⟩ := loadBytes_mapped_isSome hm hr (Nat.le_trans hq_bd hsd_le) hbs₁
       let v₂ := BitVec.ofInt 64 (Int.ofBytes bs₂)
       have hl₂ : loadVal m₂ i64 (ρ₂.base r + BitVec.ofNat 64 (8 * q)) = some v₂ :=
         loadVal_i64_of_loadBytes hbs₂
@@ -665,15 +786,15 @@ theorem relocMem_rel {cfg : RelocCfg} {ρ₁ ρ₂ ρm : Placement}
         have heqm : ρm.base r + BitVec.ofNat 64 fr.off + BitVec.ofNat 64 i =
             ρm.base r + BitVec.ofNat 64 (fr.off + i) := by
           rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-        rw [heq1, heqm, hget r hr (fr.off + i) (by omega)]
+        have hfi_lt : fr.off + i < ρ₁.size r :=
+          Nat.lt_of_lt_of_le (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hi _) hfr_sz) hsd_le
+        rw [heq1, heqm, hget r hr (fr.off + i) hfi_lt]
         have hsb : cfg.isScalarByte r (fr.off + i) = true := by
           unfold RelocCfg.isScalarByte
           rw [show cfg.struct? r = some sd from hsd]
-          exact hfr_sc_all (fr.off + i) (by omega) (by omega)
-        exact (hsc_byte r hr (fr.off + i) (by omega) hsb).symm
+          exact hfr_sc_all (fr.off + i) (Nat.le_add_right _ _) (Nat.add_lt_add_left hi _)
+        exact (hsc_byte r hr (fr.off + i) hfi_lt hsb).symm
       exact hm.fieldRanges₁ r hr sd hsd fr hfr hfr_bd bs hbs1
   }
-
-end
 
 end LeanQbe.T

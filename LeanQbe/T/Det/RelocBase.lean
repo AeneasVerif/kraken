@@ -35,6 +35,11 @@ namespace LeanQbe.T
 
 /-! ## 1. Region Configuration, Struct Layouts, and Relocation Kinds -/
 
+@[inline] def decEqOfBeq {α : Type} (beq : α → α → Bool)
+    (hself : ∀ a, beq a a = true) (heq : ∀ a b, beq a b = true → a = b)
+    (a b : α) : Decidable (a = b) :=
+  if h : beq a b then isTrue (heq a b h) else isFalse (fun e => h (e ▸ hself a))
+
 /-- Upper slack budget (`2^40` bytes) for wrap-free bounded pointer arithmetic (Ext-4). -/
 def relocSlack : Nat := 2 ^ 40
 
@@ -54,7 +59,41 @@ inductive CellKind where
   | ptrSlack (r : RegionId) (sl : Nat)
   /-- Nullable 8-byte pointer into region `r` (`0` or bounded pointer into `r`). -/
   | optPtr (r : RegionId) (bnd : Bool := false)
-  deriving DecidableEq, Repr, Inhabited
+  deriving Inhabited
+
+def CellKind.beq (a b : CellKind) : Bool :=
+  match a with
+  | .scal => b.ctorIdx == 0
+  | .ptr r1 b1 =>
+    if h : b.ctorIdx = 1 then
+      CellKind.ptr.elim b h fun r2 b2 => r1 == r2 && b1 == b2
+    else false
+  | .ptrSlack r1 s1 =>
+    if h : b.ctorIdx = 2 then
+      CellKind.ptrSlack.elim b h fun r2 s2 => r1 == r2 && s1 == s2
+    else false
+  | .optPtr r1 b1 =>
+    if h : b.ctorIdx = 3 then
+      CellKind.optPtr.elim b h fun r2 b2 => r1 == r2 && b1 == b2
+    else false
+
+theorem CellKind.beq_self : (a : CellKind) → a.beq a = true
+  | .scal => rfl
+  | .ptr _ _ | .ptrSlack _ _ | .optPtr _ _ => by
+    dsimp only [CellKind.beq]
+    simp only [CellKind.ctorIdx, ↓reduceDIte, beq_self_eq_true, Bool.and_self]
+
+theorem CellKind.eq_of_beq (a b : CellKind) (h : a.beq b = true) : a = b := by
+  cases a <;> cases b <;>
+    first
+    | rfl
+    | exact False.elim (Bool.false_ne_true h)
+    | (dsimp only [CellKind.beq] at h
+       simp only [CellKind.ctorIdx, ↓reduceDIte, Bool.and_eq_true, beq_iff_eq] at h
+       rw [h.1, h.2])
+
+@[instance_reducible] instance : DecidableEq CellKind :=
+  decEqOfBeq CellKind.beq CellKind.beq_self CellKind.eq_of_beq
 
 /-- Ext-2 scalar field value-range invariant on bytes `[off, off + width)` of a struct block. -/
 structure FieldRange where
@@ -62,14 +101,44 @@ structure FieldRange where
   width : Nat
   lo : Nat
   hi : Nat
-  deriving DecidableEq, Repr, Inhabited
+  deriving Inhabited
+
+def FieldRange.beq (a b : FieldRange) : Bool :=
+  a.off == b.off && a.width == b.width && a.lo == b.lo && a.hi == b.hi
+
+theorem FieldRange.beq_self (a : FieldRange) : a.beq a = true := by
+  dsimp only [FieldRange.beq]; simp only [beq_self_eq_true, Bool.and_self]
+
+theorem FieldRange.eq_of_beq : (a b : FieldRange) → a.beq b = true → a = b
+  | ⟨_, _, _, _⟩, ⟨_, _, _, _⟩, h => by
+    dsimp only [FieldRange.beq] at h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    rw [h.1.1.1, h.1.1.2, h.1.2, h.2]
+
+@[instance_reducible] instance : DecidableEq FieldRange :=
+  decEqOfBeq FieldRange.beq FieldRange.beq_self FieldRange.eq_of_beq
 
 /-- Layout of a typed struct region (`ptrCells` keyed by 8-byte slot index `q = off / 8`). -/
 structure StructDesc where
   size : Nat
   ptrCells : Trie CellKind := .empty
   fieldRanges : List FieldRange := []
-  deriving DecidableEq, Repr, Inhabited
+  deriving Inhabited
+
+def StructDesc.beq (a b : StructDesc) : Bool :=
+  a.size == b.size && a.ptrCells == b.ptrCells && a.fieldRanges == b.fieldRanges
+
+theorem StructDesc.beq_self (a : StructDesc) : a.beq a = true := by
+  dsimp only [StructDesc.beq]; simp only [beq_self_eq_true, Bool.and_self]
+
+theorem StructDesc.eq_of_beq : (a b : StructDesc) → a.beq b = true → a = b
+  | ⟨_, _, _⟩, ⟨_, _, _⟩, h => by
+    dsimp only [StructDesc.beq] at h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    rw [h.1.1, h.1.2, h.2]
+
+@[instance_reducible] instance : DecidableEq StructDesc :=
+  decEqOfBeq StructDesc.beq StructDesc.beq_self StructDesc.eq_of_beq
 
 /-- Kind of 8-byte slot `q` in `sd`; out-of-range slots are always `.scal`. -/
 def StructDesc.slotKind (sd : StructDesc) (q : Nat) : CellKind :=
@@ -89,12 +158,39 @@ structure RegionSpec where
   alignLog2 : Nat := 0
   /-- Optional typed struct prefix (`none` = pure scalar buffer). -/
   struct? : Option StructDesc := none
-  deriving DecidableEq, Repr, Inhabited
+  deriving Inhabited
+
+def RegionSpec.beq (a b : RegionSpec) : Bool :=
+  a.alignLog2 == b.alignLog2 && a.struct? == b.struct?
+
+theorem RegionSpec.beq_self (a : RegionSpec) : a.beq a = true := by
+  dsimp only [RegionSpec.beq]; simp only [beq_self_eq_true, Bool.and_self]
+
+theorem RegionSpec.eq_of_beq : (a b : RegionSpec) → a.beq b = true → a = b
+  | ⟨_, _⟩, ⟨_, _⟩, h => by
+    dsimp only [RegionSpec.beq] at h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    rw [h.1, h.2]
+
+@[instance_reducible] instance : DecidableEq RegionSpec :=
+  decEqOfBeq RegionSpec.beq RegionSpec.beq_self RegionSpec.eq_of_beq
 
 /-- Static region structure configuration shared by checker and lock-step semantics. -/
 structure RelocCfg where
   regions : List RegionSpec
-  deriving DecidableEq, Repr, Inhabited
+  deriving Inhabited
+
+def RelocCfg.beq (a b : RelocCfg) : Bool :=
+  a.regions == b.regions
+
+theorem RelocCfg.beq_self (a : RelocCfg) : a.beq a = true :=
+  beq_self_eq_true _
+
+theorem RelocCfg.eq_of_beq : (a b : RelocCfg) → a.beq b = true → a = b
+  | ⟨_⟩, ⟨_⟩, h => congrArg RelocCfg.mk (beq_iff_eq.mp h)
+
+@[instance_reducible] instance : DecidableEq RelocCfg :=
+  decEqOfBeq RelocCfg.beq RelocCfg.beq_self RelocCfg.eq_of_beq
 
 def RelocCfg.numRegions (cfg : RelocCfg) : Nat := cfg.regions.length
 
@@ -133,7 +229,46 @@ inductive ScalInfo where
   | baseCap (r : RegionId) (lo : Nat := 0)
   /-- Unsigned `i64` complement `~0 - x` of a `baseCap r` value. -/
   | invBaseCap (r : RegionId)
-  deriving DecidableEq, Repr, Inhabited
+  deriving Inhabited
+
+def ScalInfo.beq (a b : ScalInfo) : Bool :=
+  match a with
+  | .any => b.ctorIdx == 0
+  | .range l1 h1 s1 =>
+    if h : b.ctorIdx = 1 then
+      ScalInfo.range.elim b h fun l2 h2 s2 => l1 == l2 && h1 == h2 && s1 == s2
+    else false
+  | .regCap r1 l1 =>
+    if h : b.ctorIdx = 2 then
+      ScalInfo.regCap.elim b h fun r2 l2 => r1 == r2 && l1 == l2
+    else false
+  | .totalCap l1 =>
+    if h : b.ctorIdx = 3 then ScalInfo.totalCap.elim b h (l1 == ·) else false
+  | .invTotalCap => b.ctorIdx == 4
+  | .baseCap r1 l1 =>
+    if h : b.ctorIdx = 5 then
+      ScalInfo.baseCap.elim b h fun r2 l2 => r1 == r2 && l1 == l2
+    else false
+  | .invBaseCap r1 =>
+    if h : b.ctorIdx = 6 then ScalInfo.invBaseCap.elim b h (r1 == ·) else false
+
+theorem ScalInfo.beq_self : (a : ScalInfo) → a.beq a = true
+  | .any | .invTotalCap => rfl
+  | .range _ _ _ | .regCap _ _ | .totalCap _ | .baseCap _ _ | .invBaseCap _ => by
+    dsimp only [ScalInfo.beq]
+    simp only [ScalInfo.ctorIdx, ↓reduceDIte, beq_self_eq_true, Bool.and_self]
+
+theorem ScalInfo.eq_of_beq (a b : ScalInfo) (h : a.beq b = true) : a = b := by
+  cases a <;> cases b <;>
+    first
+    | rfl
+    | exact False.elim (Bool.false_ne_true h)
+    | (dsimp only [ScalInfo.beq] at h
+       simp only [ScalInfo.ctorIdx, ↓reduceDIte, Bool.and_eq_true, beq_iff_eq] at h
+       first | rw [h] | rw [h.1, h.2] | rw [h.1.1, h.1.2, h.2])
+
+@[instance_reducible] instance : DecidableEq ScalInfo :=
+  decEqOfBeq ScalInfo.beq ScalInfo.beq_self ScalInfo.eq_of_beq
 
 /-- Boundedness level for a pointer into region `r`. -/
 inductive PtrBnd where
@@ -143,7 +278,34 @@ inductive PtrBnd where
   | bnd (lo slack : Nat)
   /-- Strictly inside region: `0 ≤ off < ρ.size r`. -/
   | strictInReg
-  deriving DecidableEq, Repr, Inhabited
+  deriving Inhabited
+
+def PtrBnd.beq (a b : PtrBnd) : Bool :=
+  match a with
+  | .unbnd => b.ctorIdx == 0
+  | .bnd lo1 sl1 =>
+    if h : b.ctorIdx = 1 then
+      PtrBnd.bnd.elim b h fun lo2 sl2 => lo1 == lo2 && sl1 == sl2
+    else false
+  | .strictInReg => b.ctorIdx == 2
+
+theorem PtrBnd.beq_self : (a : PtrBnd) → a.beq a = true
+  | .unbnd | .strictInReg => rfl
+  | .bnd _ _ => by
+    dsimp only [PtrBnd.beq]
+    simp only [PtrBnd.ctorIdx, ↓reduceDIte, beq_self_eq_true, Bool.and_self]
+
+theorem PtrBnd.eq_of_beq (a b : PtrBnd) (h : a.beq b = true) : a = b := by
+  cases a <;> cases b <;>
+    first
+    | rfl
+    | exact False.elim (Bool.false_ne_true h)
+    | (dsimp only [PtrBnd.beq] at h
+       simp only [PtrBnd.ctorIdx, ↓reduceDIte, Bool.and_eq_true, beq_iff_eq] at h
+       rw [h.1, h.2])
+
+@[instance_reducible] instance : DecidableEq PtrBnd :=
+  decEqOfBeq PtrBnd.beq PtrBnd.beq_self PtrBnd.eq_of_beq
 
 /-- Abstract relocation kind of an SSA value. -/
 inductive RKind where
@@ -160,7 +322,50 @@ inductive RKind where
   | optPtrOff (r : RegionId)
   /-- Canonical wrap-guard limit `BitVec.allOnes 64 - base r`. -/
   | wrapLimit (r : RegionId)
-  deriving DecidableEq, Repr, Inhabited
+  deriving Inhabited
+
+def RKind.beq (a b : RKind) : Bool :=
+  match a with
+  | .scal s1 =>
+    if h : b.ctorIdx = 0 then RKind.scal.elim b h (s1 == ·) else false
+  | .ptr r1 b1 =>
+    if h : b.ctorIdx = 1 then
+      RKind.ptr.elim b h fun r2 b2 => r1 == r2 && b1 == b2
+    else false
+  | .hdr r1 lo1 hi1 st1 =>
+    if h : b.ctorIdx = 2 then
+      RKind.hdr.elim b h fun r2 lo2 hi2 st2 =>
+        r1 == r2 && lo1 == lo2 && hi1 == hi2 && st1 == st2
+    else false
+  | .optPtr r1 b1 =>
+    if h : b.ctorIdx = 3 then
+      RKind.optPtr.elim b h fun r2 b2 => r1 == r2 && b1 == b2
+    else false
+  | .optHdr r1 o1 =>
+    if h : b.ctorIdx = 4 then
+      RKind.optHdr.elim b h fun r2 o2 => r1 == r2 && o1 == o2
+    else false
+  | .optPtrOff r1 =>
+    if h : b.ctorIdx = 5 then RKind.optPtrOff.elim b h (r1 == ·) else false
+  | .wrapLimit r1 =>
+    if h : b.ctorIdx = 6 then RKind.wrapLimit.elim b h (r1 == ·) else false
+
+theorem RKind.beq_self : (a : RKind) → a.beq a = true
+  | .scal _ | .ptr _ _ | .hdr _ _ _ _ | .optPtr _ _
+  | .optHdr _ _ | .optPtrOff _ | .wrapLimit _ => by
+    dsimp only [RKind.beq]
+    simp only [RKind.ctorIdx, ↓reduceDIte, beq_self_eq_true, Bool.and_self]
+
+theorem RKind.eq_of_beq (a b : RKind) (h : a.beq b = true) : a = b := by
+  cases a <;> cases b <;>
+    first
+    | exact False.elim (Bool.false_ne_true h)
+    | (dsimp only [RKind.beq] at h
+       simp only [RKind.ctorIdx, ↓reduceDIte, Bool.and_eq_true, beq_iff_eq] at h
+       first | rw [h] | rw [h.1, h.2] | rw [h.1.1.1, h.1.1.2, h.1.2, h.2])
+
+@[instance_reducible] instance : DecidableEq RKind :=
+  decEqOfBeq RKind.beq RKind.beq_self RKind.eq_of_beq
 
 /-- Convert a struct `CellKind` into the corresponding SSA `RKind`. -/
 def RKind.ofCellKind : CellKind → RKind
@@ -309,7 +514,22 @@ def RKind.join : RKind → RKind → Option RKind
 structure RelocSig where
   argKinds : List RKind
   retKinds : List RKind
-  deriving DecidableEq, Repr, Inhabited
+  deriving Inhabited
+
+def RelocSig.beq (a b : RelocSig) : Bool :=
+  a.argKinds == b.argKinds && a.retKinds == b.retKinds
+
+theorem RelocSig.beq_self (a : RelocSig) : a.beq a = true := by
+  dsimp only [RelocSig.beq]; simp only [beq_self_eq_true, Bool.and_self]
+
+theorem RelocSig.eq_of_beq : (a b : RelocSig) → a.beq b = true → a = b
+  | ⟨_, _⟩, ⟨_, _⟩, h => by
+    dsimp only [RelocSig.beq] at h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    rw [h.1, h.2]
+
+@[instance_reducible] instance : DecidableEq RelocSig :=
+  decEqOfBeq RelocSig.beq RelocSig.beq_self RelocSig.eq_of_beq
 
 /-! ## 2. Placements, `ValidPlacement`, and `GoodPair` -/
 
@@ -377,9 +597,18 @@ structure GoodPair (cfg : RelocCfg) (ρ₁ ρ₂ : Placement) : Prop where
   null_disj : ∀ r < cfg.numRegions, ρ₁.delta ρ₂ r ≠ 0 →
     ∀ p : BitVec 64, inDom cfg ρ₁ p → ¬ inDom cfg ρ₂ p
 
-theorem GoodPair.toValidPair {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+end
+
+public theorem GoodPair.toValidPair {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     (hg : GoodPair cfg ρ₁ ρ₂) : ValidPair cfg ρ₁ ρ₂ :=
   ⟨hg.valid₁, hg.valid₂, hg.sameSize⟩
+
+-- Retained solely for `VarInfo` (`deriving Repr`) in `RelocCheck.lean`; kept outside `@[expose]`.
+public section
+deriving instance Repr for ScalInfo, PtrBnd, RKind
+end
+
+@[expose] public section
 
 /-! ## 3. Value, Tuple, and Memory Relocation Relations -/
 

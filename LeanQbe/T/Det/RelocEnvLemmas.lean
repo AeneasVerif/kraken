@@ -89,26 +89,54 @@ structure RelocEnvRel (cfg : RelocCfg) (ρ₁ ρ₂ : Placement) (nv : Nat)
 
 end
 
-public section
-
 /-! ## 2. Basic Stack, `castTy`, and `RelocEnvRel` Structural Lemmas -/
 
-theorem castTy_eq_some_iff {f : Ty → Type} {a b : Ty} {x : f a} {y : f b} :
-    castTy a b x = some y ↔ ∃ h : a = b, h ▸ x = y := by
-  by_cases hab : a = b
-  · subst hab
-    have hself : castTy a a x = some x := by
-      cases a with
-      | pair a1 b1 =>
-        dsimp only [castTy]
-        cases tyDecEq a1 a1 <;> cases tyDecEq b1 b1 <;> first | contradiction | rfl
-      | _ => simp [castTy]
-    rw [hself]; exact ⟨fun h => ⟨rfl, Option.some.inj h⟩, fun ⟨_, h⟩ => congrArg some h⟩
-  · refine ⟨fun h => False.elim ?_, fun ⟨e, _⟩ => absurd e hab⟩
-    cases a <;> cases b <;> dsimp only [castTy] at h <;> (try split at h) <;> simp_all
+private theorem castTy_self {f : Ty → Type} : ∀ (t : Ty) (x : f t), castTy t t x = some x
+  | .bool, _ => rfl
+  | .bits _, _ => by dsimp only [castTy]; exact dite_eq_left rfl
+  | .float _, _ => by dsimp only [castTy]; exact dite_eq_left rfl
+  | .pair a1 b1, _ => by
+    dsimp only [castTy]
+    cases tyDecEq a1 a1 <;> cases tyDecEq b1 b1 <;> first | contradiction | rfl
 
-private theorem castTy_self {f : Ty → Type} (t : Ty) (x : f t) : castTy t t x = some x :=
-  castTy_eq_some_iff.mpr ⟨rfl, rfl⟩
+public theorem castTy_eq_some_iff {f : Ty → Type} {a b : Ty} {x : f a} {y : f b} :
+    castTy a b x = some y ↔ ∃ h : a = b, h ▸ x = y := by
+  constructor
+  · intro h
+    cases a with
+    | bool =>
+      cases b with
+      | bool => cases h; exact ⟨rfl, rfl⟩
+      | bits _ | float _ | pair _ _ => cases h
+    | bits m =>
+      cases b with
+      | bits n =>
+        dsimp only [castTy] at h
+        by_cases hmn : m = n
+        · subst hmn; rw [dite_eq_left rfl] at h; cases h; exact ⟨rfl, rfl⟩
+        · rw [dite_eq_right hmn] at h; cases h
+      | bool | float _ | pair _ _ => cases h
+    | float f1 =>
+      cases b with
+      | float f2 =>
+        dsimp only [castTy] at h
+        by_cases hfg : f1 = f2
+        · subst hfg; rw [dite_eq_left rfl] at h; cases h; exact ⟨rfl, rfl⟩
+        · rw [dite_eq_right hfg] at h; cases h
+      | bool | bits _ | pair _ _ => cases h
+    | pair a1 b1 =>
+      cases b with
+      | pair a2 b2 =>
+        dsimp only [castTy] at h
+        cases h1 : tyDecEq a1 a2 with
+        | isFalse _ => rw [h1] at h; cases h
+        | isTrue ha =>
+          cases h2 : tyDecEq b1 b2 with
+          | isFalse _ => rw [h1, h2] at h; cases h
+          | isTrue hb =>
+            subst ha hb; rw [h1, h2] at h; cases h; exact ⟨rfl, rfl⟩
+      | bool | bits _ | float _ => cases h
+  · rintro ⟨rfl, rfl⟩; exact castTy_self a x
 
 private theorem lookupV_of_listGet? {vs : List ((t : Ty) × Val t)} {t : Ty} {idx : Nat}
     {v : Val t} (h : listGet? vs idx = some ⟨t, v⟩) : lookupV vs t idx = some v := by
@@ -120,24 +148,34 @@ private theorem lookupV_some_of_listGet? {vs : List ((t : Ty) × Val t)} {t t' :
   unfold lookupV at hl; rw [hg] at hl
   exact castTy_eq_some_iff.mp hl
 
-theorem lookupLvl_cons_lt {vs : List ((t : Ty) × Val t)} {nv : Nat} {x : (t : Ty) × Val t}
+private theorem succ_sub_sub_eq {nv lvl : Nat} (hl : lvl < nv) :
+    nv + 1 - 1 - lvl = (nv - 1 - lvl) + 1 := by
+  rw [Nat.add_sub_cancel, Nat.sub_right_comm]
+  exact (Nat.sub_add_cancel (Nat.sub_pos_of_lt hl)).symm
+
+private theorem idx_sub_lt_and_inv {nv i : Nat} (hi : i < nv) :
+    nv - 1 - i < nv ∧ nv - 1 - (nv - 1 - i) = i :=
+  ⟨Nat.lt_of_le_of_lt (Nat.sub_le (nv - 1) i)
+    (Nat.sub_lt (Nat.lt_of_le_of_lt (Nat.zero_le _) hi) (Nat.zero_lt_succ 0)),
+   Nat.sub_sub_self (Nat.le_sub_one_of_lt hi)⟩
+
+public theorem lookupLvl_cons_lt {vs : List ((t : Ty) × Val t)} {nv : Nat} {x : (t : Ty) × Val t}
     {t : Ty} {lvl : Nat} (hl : lvl < nv) :
     lookupLvl (x :: vs) (nv + 1) t lvl = lookupLvl vs nv t lvl := by
   unfold lookupLvl lookupV
-  have heq : nv + 1 - 1 - lvl = (nv - 1 - lvl) + 1 := by omega
-  rw [heq]; rfl
+  rw [succ_sub_sub_eq hl]; rfl
 
-theorem BranchRefHolds.push {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
+public theorem BranchRefHolds.push {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
     {vs₁ vs₂ : List ((t : Ty) × Val t)} {x₁ x₂ : (t : Ty) × Val t} {ref : BranchRef}
     (h : BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref) :
     BranchRefHolds cfg ρ₁ ρ₂ (nv + 1) (x₁ :: vs₁) (x₂ :: vs₂) ref := by
-  cases ref <;> (have hlt := h.1; refine ⟨by omega, ?_⟩)
+  cases ref <;> (have hlt := h.1; refine ⟨Nat.lt_succ_of_lt hlt, ?_⟩)
   · intro n v₁ v₂ h1 h2; rw [lookupLvl_cons_lt hlt] at h1 h2; exact h.2 n v₁ v₂ h1 h2
   · intro n v₁ v₂ h1 h2; rw [lookupLvl_cons_lt hlt] at h1 h2; exact h.2 n v₁ v₂ h1 h2
   all_goals
     intro v₁ v₂ h1 h2; rw [lookupLvl_cons_lt hlt] at h1 h2; exact h.2 v₁ v₂ h1 h2
 
-theorem RelocEnvRel.push {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat} {env : Trie VarInfo}
+public theorem RelocEnvRel.push {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat} {env : Trie VarInfo}
     {vs₁ vs₂ : List ((t : Ty) × Val t)} (henv : RelocEnvRel cfg ρ₁ ρ₂ nv env vs₁ vs₂)
     {t : Ty} {v₁ v₂ : Val t} {vi : VarInfo}
     (hval : ValRel cfg ρ₁ ρ₂ vi.kind t v₁ v₂)
@@ -156,67 +194,76 @@ theorem RelocEnvRel.push {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat} {
     · subst lvl
       simp only [↓reduceIte, Option.some.injEq] at hfind
       subst hfind
-      have h0 : nv + 1 - 1 - nv = 0 := by omega
-      rw [h0]
+      rw [Nat.add_sub_cancel, Nat.sub_self]
       refine ⟨t, v₁, v₂, rfl, rfl, hval, fun hb => ?_⟩
       exact ⟨fun ht ref hr => (hrefs hb).1 ht ref hr |>.push,
         fun hf ref hr => (hrefs hb).2.1 hf ref hr |>.push,
         (hrefs hb).2.2⟩
     · simp only [heq, ↓reduceIte] at hfind
-      have hlt : lvl < nv := by omega
+      have hlt : lvl < nv := Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hlvl) heq
       obtain ⟨t', x₁, x₂, hg1, hg2, hvr, hbr⟩ := henv.entry lvl hlt vi' hfind
-      have hidx : nv + 1 - 1 - lvl = (nv - 1 - lvl) + 1 := by omega
-      rw [hidx]
+      rw [succ_sub_sub_eq hlt]
       refine ⟨t', x₁, x₂, hg1, hg2, hvr, fun hb => ?_⟩
       exact ⟨fun ht ref hr => (hbr hb).1 ht ref hr |>.push,
         fun hf ref hr => (hbr hb).2.1 hf ref hr |>.push,
         (hbr hb).2.2⟩
 
-theorem RelocEnvRel.push_ofKind {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat} {env : Trie VarInfo}
+public theorem RelocEnvRel.push_ofKind {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+    {nv : Nat} {env : Trie VarInfo}
     {vs₁ vs₂ : List ((t : Ty) × Val t)} (henv : RelocEnvRel cfg ρ₁ ρ₂ nv env vs₁ vs₂)
     {t : Ty} {v₁ v₂ : Val t} {k : RKind} (hval : ValRel cfg ρ₁ ρ₂ k t v₁ v₂) :
     RelocEnvRel cfg ρ₁ ρ₂ (nv + 1) (env.insert nv (.ofKind k)) (⟨t, v₁⟩ :: vs₁) (⟨t, v₂⟩ :: vs₂) :=
   henv.push hval (fun _ => ⟨(fun _ _ h => by cases h), (fun _ _ h => by cases h),
     (fun _ h => by cases h)⟩)
 
-theorem RelocEnvRel.pushRKinds {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} :
+public theorem RelocEnvRel.pushRKinds {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} :
     ∀ {ts : List Ty} {ks : List RKind} {nv : Nat} {env : Trie VarInfo}
       {vs₁ vs₂ : List ((t : Ty) × Val t)} {xs₁ xs₂ : Tup Val ts},
       RelocEnvRel cfg ρ₁ ρ₂ nv env vs₁ vs₂ →
       TupValRel cfg ρ₁ ρ₂ ks ts xs₁ xs₂ →
       RelocEnvRel cfg ρ₁ ρ₂ (nv + ts.length) (insertRKinds env nv ks)
         (pushTup xs₁ vs₁) (pushTup xs₂ vs₂)
-  | [], [], _, _, _, _, (), (), henv, _ => by simpa [insertRKinds, pushTup] using henv
+  | [], [], _, _, _, _, (), (), henv, _ => henv
   | _ :: ts, k :: ks, nv, env, vs₁, vs₂, (x₁, xs₁), (x₂, xs₂), henv, ⟨hv, htl⟩ => by
       have hstep := henv.push_ofKind hv
       have hrec := RelocEnvRel.pushRKinds hstep htl
-      have hlen : nv + 1 + ts.length = nv + (ts.length + 1) := by omega
-      simpa [insertRKinds, pushTup, List.length_cons, hlen] using hrec
+      have hlen : nv + 1 + ts.length = nv + (ts.length + 1) :=
+        (Nat.add_right_comm nv 1 ts.length).trans (Nat.add_assoc nv ts.length 1)
+      dsimp only [insertRKinds, pushTup, List.length_cons]
+      rw [← hlen]
+      exact hrec
 
-theorem RelocEnvRel.init {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {ts : List Ty} {ks : List RKind}
+public theorem RelocEnvRel.init {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+    {ts : List Ty} {ks : List RKind}
     {args₁ args₂ : Tup Val ts} (hargs : TupValRel cfg ρ₁ ρ₂ ks ts args₁ args₂) :
     RelocEnvRel cfg ρ₁ ρ₂ ts.length (insertRKinds .empty 0 ks)
       (pushTup args₁ []) (pushTup args₂ []) := by
   have hempty : RelocEnvRel cfg ρ₁ ρ₂ 0 .empty [] [] :=
     ⟨rfl, rfl, fun lvl h => absurd h (Nat.not_lt_zero _)⟩
-  simpa using RelocEnvRel.pushRKinds hempty hargs
+  have h := RelocEnvRel.pushRKinds hempty hargs
+  rw [Nat.zero_add] at h
+  exact h
 
-theorem RelocEnvRel.pushVarInfos_ofKind {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} :
+public theorem RelocEnvRel.pushVarInfos_ofKind {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} :
     ∀ {ts : List Ty} {nv : Nat} {env : Trie VarInfo}
       {vs₁ vs₂ : List ((t : Ty) × Val t)} {xs : Tup Val ts},
       RelocEnvRel cfg ρ₁ ρ₂ nv env vs₁ vs₂ →
       RelocEnvRel cfg ρ₁ ρ₂ (nv + ts.length)
         (insertVarInfos env nv (ts.map fun _ => .ofKind (.scal .any)))
         (pushTup xs vs₁) (pushTup xs vs₂)
-  | [], _, _, _, _, (), henv => by simpa [insertVarInfos, pushTup] using henv
+  | [], _, _, _, _, (), henv => henv
   | t :: ts, nv, env, vs₁, vs₂, (x, xs), henv => by
       have hval : ValRel cfg ρ₁ ρ₂ (.scal .any) t x x := ⟨rfl, by cases t <;> trivial⟩
       have hstep := henv.push_ofKind hval
       have hrec := RelocEnvRel.pushVarInfos_ofKind hstep (xs := xs)
-      have hlen : nv + 1 + ts.length = nv + (ts.length + 1) := by omega
-      simpa [insertVarInfos, pushTup, List.length_cons, hlen] using hrec
+      have hlen : nv + 1 + ts.length = nv + (ts.length + 1) :=
+        (Nat.add_right_comm nv 1 ts.length).trans (Nat.add_assoc nv ts.length 1)
+      dsimp only [List.map_cons, insertVarInfos, pushTup, List.length_cons]
+      rw [← hlen]
+      exact hrec
 
-theorem evalArg_some_of_argInfo {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat} {env : Trie VarInfo}
+public theorem evalArg_some_of_argInfo {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+    {nv : Nat} {env : Trie VarInfo}
     {vs₁ vs₂ : List ((t : Ty) × Val t)} (henv : RelocEnvRel cfg ρ₁ ρ₂ nv env vs₁ vs₂)
     {t : Ty} {a : Arg K t} {vi : VarInfo} (hai : argInfo nv env t a = some vi)
     {v₁ : Val t} (he₁ : evalArg vs₁ a = some v₁) :
@@ -227,9 +274,7 @@ theorem evalArg_some_of_argInfo {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv :
     dsimp only [argInfo] at hai
     by_cases hlt : (idx : Nat) < nv
     · simp only [hlt, ↓reduceIte] at hai
-      have hidx_lt : ∀ (i : Nat), i < nv → nv - 1 - i < nv ∧ nv - 1 - (nv - 1 - i) = i :=
-        fun _ hi => ⟨by omega, by omega⟩
-      obtain ⟨hlvl, hidx_eq⟩ := hidx_lt idx hlt
+      obtain ⟨hlvl, hidx_eq⟩ := idx_sub_lt_and_inv hlt
       obtain ⟨t', x₁, x₂, hg1, hg2, _, _⟩ := henv.entry (nv - 1 - idx) hlvl vi hai
       rw [hidx_eq] at hg1 hg2
       obtain ⟨ht1, _⟩ := lookupV_some_of_listGet? hg1 he₁
@@ -237,7 +282,7 @@ theorem evalArg_some_of_argInfo {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv :
       exact ⟨x₂, lookupV_of_listGet? hg2⟩
     · simp only [hlt, ↓reduceIte] at hai; cases hai
 
-theorem evalArgs_some_of_checkArgSubtypes {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
+public theorem evalArgs_some_of_checkArgSubtypes {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
     {env : Trie VarInfo} {vs₁ vs₂ : List ((t : Ty) × Val t)}
     (henv : RelocEnvRel cfg ρ₁ ρ₂ nv env vs₁ vs₂) :
     ∀ {ts : List Ty} {args : Tup (Arg K) ts} {ks : List RKind} {v₁ : Tup Val ts},
@@ -257,7 +302,7 @@ theorem evalArgs_some_of_checkArgSubtypes {cfg : RelocCfg} {ρ₁ ρ₂ : Placem
       obtain ⟨as₂, has2⟩ := evalArgs_some_of_checkArgSubtypes henv hchk.2 has1
       exact ⟨(a₂, as₂), by simp [ha2, has2]⟩
 
-theorem evalArgs_some_of_checkAllScalArgs {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
+public theorem evalArgs_some_of_checkAllScalArgs {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
     {env : Trie VarInfo} {vs₁ vs₂ : List ((t : Ty) × Val t)}
     (henv : RelocEnvRel cfg ρ₁ ρ₂ nv env vs₁ vs₂) :
     ∀ {ts : List Ty} {args : Tup (Arg K) ts} {v₁ : Tup Val ts},
@@ -275,7 +320,7 @@ theorem evalArgs_some_of_checkAllScalArgs {cfg : RelocCfg} {ρ₁ ρ₂ : Placem
       obtain ⟨as₂, has2⟩ := evalArgs_some_of_checkAllScalArgs henv hchk.2 has1
       exact ⟨(a₂, as₂), by simp [ha2, has2]⟩
 
-theorem argInfo_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat} {env : Trie VarInfo}
+public theorem argInfo_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat} {env : Trie VarInfo}
     {vs₁ vs₂ : List ((t : Ty) × Val t)} (henv : RelocEnvRel cfg ρ₁ ρ₂ nv env vs₁ vs₂)
     {t : Ty} {a : Arg K t} {vi : VarInfo} (hai : argInfo nv env t a = some vi)
     {v₁ v₂ : Val t} (he₁ : evalArg vs₁ a = some v₁) (he₂ : evalArg vs₂ a = some v₂) :
@@ -293,9 +338,7 @@ theorem argInfo_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat} {env
     dsimp only [argInfo] at hai
     by_cases hlt : (idx : Nat) < nv
     · simp only [hlt, ↓reduceIte] at hai
-      have hidx_lt : ∀ (i : Nat), i < nv → nv - 1 - i < nv ∧ nv - 1 - (nv - 1 - i) = i :=
-        fun _ hi => ⟨by omega, by omega⟩
-      obtain ⟨hlvl, hidx_eq⟩ := hidx_lt idx hlt
+      obtain ⟨hlvl, hidx_eq⟩ := idx_sub_lt_and_inv hlt
       obtain ⟨t', x₁, x₂, hg1, hg2, hvr, hbr⟩ := henv.entry (nv - 1 - idx) hlvl vi hai
       rw [hidx_eq] at hg1 hg2
       obtain ⟨ht1, hx1⟩ := lookupV_some_of_listGet? hg1 he₁
@@ -326,7 +369,8 @@ theorem argInfo_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat} {env
       dsimp only [argInfo] at hai; cases hai
       exact ⟨⟨rfl, trivial⟩, (fun _ h => by cases h), (fun h => by cases h)⟩
 
-theorem checkArgSubtypes_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat} {env : Trie VarInfo}
+public theorem checkArgSubtypes_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+    {nv : Nat} {env : Trie VarInfo}
     {vs₁ vs₂ : List ((t : Ty) × Val t)} (henv : RelocEnvRel cfg ρ₁ ρ₂ nv env vs₁ vs₂) :
     ∀ {ts : List Ty} {args : Tup (Arg K) ts} {ks : List RKind} {v₁ v₂ : Tup Val ts},
       checkArgSubtypes cfg nv env args ks = true →
@@ -351,7 +395,8 @@ theorem checkArgSubtypes_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : 
       exact ⟨ValRel.le_sound hchk.1 hv,
         checkArgSubtypes_sound henv hchk.2 has1 has2⟩
 
-theorem checkAllScalArgs_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat} {env : Trie VarInfo}
+public theorem checkAllScalArgs_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+    {nv : Nat} {env : Trie VarInfo}
     {vs₁ vs₂ : List ((t : Ty) × Val t)} (henv : RelocEnvRel cfg ρ₁ ρ₂ nv env vs₁ vs₂) :
     ∀ {ts : List Ty} {args : Tup (Arg K) ts} {v₁ v₂ : Tup Val ts},
       checkAllScalArgs nv env args = true →
@@ -377,72 +422,113 @@ theorem checkAllScalArgs_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : 
       have heq_as := checkAllScalArgs_sound henv hchk.2 has1 has2
       rw [heq_a, heq_as]
 
-theorem refineKind_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
+public theorem refineKind_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
     {vs₁ vs₂ : List ((t : Ty) × Val t)} {ref : BranchRef}
     (href : BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref) {t : Ty} {v₁ v₂ : Val t}
     (hl1 : lookupLvl vs₁ nv t ref.lvl = some v₁) (hl2 : lookupLvl vs₂ nv t ref.lvl = some v₂)
     {k : RKind} (hv : ValRel cfg ρ₁ ρ₂ k t v₁ v₂) :
     ValRel cfg ρ₁ ρ₂ (refineKind k ref) t v₁ v₂ := by
-  unfold refineKind; split <;> try exact hv
-  · cases k <;> try exact hv
-    rename_i hi s; cases s <;> try exact hv
-    · refine ⟨hv.1, ?_⟩; cases t <;> try trivial
-      exact ⟨Nat.zero_le _, href.2 _ v₁ v₂ hl1 hl2, Nat.one_dvd _⟩
-    · rename_i lo' hi' st
-      dsimp only; split <;> try exact hv
-      refine ⟨hv.1, ?_⟩; cases t <;> try trivial
-      have hhi := href.2 _ v₁ v₂ hl1 hl2
-      rcases hv.2 with ⟨hlo, hhi', hdvd⟩
-      refine ⟨hlo, Nat.le_min.mpr ⟨hhi', hhi⟩, ?_⟩
-      split
-      · next heq =>
-        simp only [beq_iff_eq] at heq
-        rw [show v₁.toNat = lo' by omega, Nat.sub_self]; exact Nat.dvd_refl 0
-      · exact hdvd
-  · cases k <;> try exact hv
-    rename_i lo s; cases s <;> try exact hv
-    · rename_i lo' hi' st
-      dsimp only; split <;> try exact hv
-      refine ⟨hv.1, ?_⟩; cases t <;> try trivial
-      have hlo := href.2 _ v₁ v₂ hl1 hl2
-      rcases hv.2 with ⟨hlo', hhi, hdvd⟩
-      refine ⟨Nat.max_le.mpr ⟨hlo', hlo⟩, hhi, ?_⟩
-      split
-      · next heq =>
-        simp only [beq_iff_eq] at heq
-        rw [show v₁.toNat = max lo' lo by omega, Nat.sub_self]; exact Nat.dvd_refl 0
-      · split
-        · next hle' => rw [Nat.max_eq_left hle']; exact hdvd
-        · exact Nat.one_dvd _
-    all_goals
-      rcases hv with ⟨rfl, hsv⟩
-      refine ⟨rfl, ?_⟩
-      cases t with
-      | bits n =>
-        by_cases hn : n = 64
-        · subst hn
-          have hlo := href.2 64 v₁ v₁ hl1 hl2
-          dsimp only [ScalRel] at hsv ⊢
-          first
-          | exact ⟨hsv.1, Nat.max_le.mpr ⟨hsv.2.1, hlo⟩, hsv.2.2⟩
-          | exact ⟨Nat.max_le.mpr ⟨hsv.1, hlo⟩, hsv.2⟩
-        · unfold ScalRel; split <;> first | trivial | simp_all
-      | _ => trivial
-  all_goals
+  cases ref with
+  | scalLe _ hi =>
+    cases k with
+    | scal s =>
+      cases s with
+      | any =>
+        refine ⟨hv.1, ?_⟩; cases t <;> try trivial
+        exact ⟨Nat.zero_le _, href.2 _ v₁ v₂ hl1 hl2, Nat.one_dvd _⟩
+      | range lo' hi' st =>
+        dsimp only [refineKind]
+        by_cases hle : lo' ≤ min hi' hi
+        · rw [ite_eq_left hle]
+          refine ⟨hv.1, ?_⟩; cases t <;> try trivial
+          have hhi := href.2 _ v₁ v₂ hl1 hl2
+          rcases hv.2 with ⟨hlo, hhi', hdvd⟩
+          refine ⟨hlo, Nat.le_min.mpr ⟨hhi', hhi⟩, ?_⟩
+          by_cases heq : lo' = min hi' hi
+          · rw [heq, beq_self_eq_true, ite_eq_left (rfl : true = true)]
+            rw [Nat.sub_eq_zero_of_le (Nat.le_min.mpr ⟨hhi', hhi⟩)]; exact Nat.dvd_refl 0
+          · rw [ite_eq_right (fun hc => absurd (beq_iff_eq.mp hc) heq)]
+            exact hdvd
+        · rw [ite_eq_right hle]; exact hv
+      | _ => exact hv
+    | _ => exact hv
+  | scalGe _ lo =>
+    cases k with
+    | scal s =>
+      cases s with
+      | range lo' hi' st =>
+        dsimp only [refineKind]
+        by_cases hle : max lo' lo ≤ hi'
+        · rw [ite_eq_left hle]
+          refine ⟨hv.1, ?_⟩; cases t <;> try trivial
+          have hlo := href.2 _ v₁ v₂ hl1 hl2
+          rcases hv.2 with ⟨hlo', hhi, hdvd⟩
+          refine ⟨Nat.max_le.mpr ⟨hlo', hlo⟩, hhi, ?_⟩
+          by_cases heq : max lo' lo = hi'
+          · rw [heq, beq_self_eq_true, ite_eq_left (rfl : true = true)]
+            rw [Nat.sub_eq_zero_of_le hhi]; exact Nat.dvd_refl 0
+          · rw [ite_eq_right (fun hc => absurd (beq_iff_eq.mp hc) heq)]
+            by_cases hle' : lo ≤ lo'
+            · rw [ite_eq_left hle', Nat.max_eq_left hle']; exact hdvd
+            · rw [ite_eq_right hle']; exact Nat.one_dvd _
+        · rw [ite_eq_right hle]; exact hv
+      | regCap _ _ | totalCap _ | baseCap _ _ =>
+        rcases hv with ⟨rfl, hsv⟩
+        refine ⟨rfl, ?_⟩
+        cases t with
+        | bits n =>
+          by_cases hn : n = 64
+          · subst hn
+            have hlo := href.2 64 v₁ v₁ hl1 hl2
+            delta ScalRel ScalRel.match_1 ScalRel._sparseCasesOn_1 at hsv ⊢
+            dsimp only at hsv ⊢; simp only [↓reduceDIte] at hsv ⊢
+            first
+            | exact ⟨hsv.1, Nat.max_le.mpr ⟨hsv.2.1, hlo⟩, hsv.2.2⟩
+            | exact ⟨Nat.max_le.mpr ⟨hsv.1, hlo⟩, hsv.2⟩
+          · delta ScalRel ScalRel.match_1 ScalRel._sparseCasesOn_1 at ⊢
+            dsimp only at ⊢; simp only [hn, ↓reduceDIte]
+        | _ => trivial
+      | _ => exact hv
+    | _ => exact hv
+  | ptrNonNull _ r bnd =>
     cases k <;> try exact hv
-    (try cases ‹PtrBnd›) <;> dsimp only <;> (try split) <;> try exact hv
-  all_goals
+    dsimp only [refineKind]
+    split <;> try exact hv
     next hcond =>
       simp only [Bool.and_eq_true, beq_iff_eq] at hcond
-      (try rcases hcond with ⟨rfl, rfl⟩) <;> (try subst hcond)
+      rcases hcond with ⟨rfl, rfl⟩
       obtain rfl := valRel_bits64_of_nonScal rfl hv
-      first
-      | exact hv
-      | exact href.2 v₁ v₂ hl1 hl2 hv
-      | exact href.2 v₁ v₂ hl1 hl2 ⟨_, hv⟩
-      | exact href.2 v₁ v₂ hl1 hl2 _ _ hv
+      exact href.2 v₁ v₂ hl1 hl2 hv
+  | hdrNonNull _ r off =>
+    cases k <;> try exact hv
+    dsimp only [refineKind]
+    split <;> try exact hv
+    next hcond =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at hcond
+      rcases hcond with ⟨rfl, rfl⟩
+      obtain rfl := valRel_bits64_of_nonScal rfl hv
+      exact href.2 v₁ v₂ hl1 hl2 hv
+  | ptrStrictInReg _ r =>
+    cases k <;> try exact hv
+    dsimp only [refineKind]
+    split <;> try exact hv
+    next hcond =>
+      simp only [beq_iff_eq] at hcond
+      subst hcond
+      obtain rfl := valRel_bits64_of_nonScal rfl hv
+      exact href.2 v₁ v₂ hl1 hl2 ⟨_, hv⟩
+  | ptrGeLo _ r lo =>
+    cases k <;> try exact hv
+    cases ‹PtrBnd› <;> try exact hv
+    dsimp only [refineKind]
+    split <;> try exact hv
+    next hcond =>
+      simp only [beq_iff_eq] at hcond
+      subst hcond
+      obtain rfl := valRel_bits64_of_nonScal rfl hv
+      exact href.2 v₁ v₂ hl1 hl2 _ _ hv
 
-theorem RelocEnvRel.refineBranchRef {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
+public theorem RelocEnvRel.refineBranchRef {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
     {env : Trie VarInfo} {vs₁ vs₂ : List ((t : Ty) × Val t)}
     (henv : RelocEnvRel cfg ρ₁ ρ₂ nv env vs₁ vs₂) {ref : BranchRef}
     (href : BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref) :
@@ -463,7 +549,7 @@ theorem RelocEnvRel.refineBranchRef {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {
     · simp only [heq, ↓reduceIte] at hfind
       exact henv.entry lvl hlvl vi hfind
 
-theorem RelocEnvRel.refineBranchRefs {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
+public theorem RelocEnvRel.refineBranchRefs {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
     {vs₁ vs₂ : List ((t : Ty) × Val t)} :
     ∀ {env : Trie VarInfo} {refs : List BranchRef},
       RelocEnvRel cfg ρ₁ ρ₂ nv env vs₁ vs₂ →
@@ -475,7 +561,7 @@ theorem RelocEnvRel.refineBranchRefs {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} 
         (henv.refineBranchRef (hall ref List.mem_cons_self))
         (fun r hr => hall r (List.mem_cons_of_mem _ hr))
 
-theorem RelocEnvRel.refineAddrRef {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
+public theorem RelocEnvRel.refineAddrRef {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
     {env : Trie VarInfo} {vs₁ vs₂ : List ((t : Ty) × Val t)}
     (henv : RelocEnvRel cfg ρ₁ ρ₂ nv env vs₁ vs₂) {a : Arg K i64} {a₁ a₂ : BitVec 64}
     {refK? : Option RKind}
@@ -507,9 +593,8 @@ theorem RelocEnvRel.refineAddrRef {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv
             split at hl
             · next hidx_lt =>
               simp only [Option.some.injEq] at hl
-              have hinv : ∀ (i : Nat), i < nv → nv - 1 - i = l → nv - 1 - l = i :=
-                fun _ _ _ => by omega
-              have hidx_eq := hinv idx hidx_lt hl
+              have hidx_eq : nv - 1 - l = idx :=
+                hl ▸ Nat.sub_sub_self (Nat.le_sub_one_of_lt hidx_lt)
               rw [hidx_eq] at hg1 hg2
               obtain ⟨ht1, hv1⟩ := lookupV_some_of_listGet? hg1 ha1
               subst ht1
@@ -524,54 +609,52 @@ theorem RelocEnvRel.refineAddrRef {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv
 
 /-! ## 3. BitVec, Divisibility, and Ext-4 Alignment-Mask Helpers -/
 
-theorem findLowMaskLog2_sound {m maxK k : Nat} (h : findLowMaskLog2 m maxK = some k) :
-    k ≤ maxK ∧ m = 2 ^ k - 1 := by
-  have aux : ∀ fuel base, findLowMaskLog2Aux m fuel base = some k →
-      base ≤ k ∧ k < base + fuel ∧ m = 2 ^ k - 1 := by
+private theorem findMaskLog2Aux_sound {m : Nat} (aux : Nat → Nat → Option Nat) (target : Nat → Nat)
+    (h0 : ∀ base, aux 0 base = none)
+    (hstep : ∀ f base, aux (f + 1) base =
+      if (m == target base) = true then some base else aux f (base + 1))
+    {maxK k : Nat} (h : aux (maxK + 1) 0 = some k) :
+    k ≤ maxK ∧ m = target k := by
+  have go : ∀ fuel base, aux fuel base = some k →
+      base ≤ k ∧ k < base + fuel ∧ m = target k := by
     intro fuel
     induction fuel with
-    | zero => intro _ h0; cases h0
+    | zero => intro base hb; rw [h0] at hb; cases hb
     | succ f ih =>
       intro base hf
-      unfold findLowMaskLog2Aux at hf
-      split at hf
-      · next heq =>
-        simp only [beq_iff_eq] at heq; cases hf
-        exact ⟨Nat.le_refl _, by omega, heq⟩
-      · obtain ⟨h1, h2, h3⟩ := ih (base + 1) hf
-        exact ⟨by omega, by omega, h3⟩
-  obtain ⟨_, hlt, heq⟩ := aux (maxK + 1) 0 h
-  exact ⟨by omega, heq⟩
+      rw [hstep] at hf
+      by_cases hhit : m = target base
+      · rw [hhit, beq_self_eq_true, ite_eq_left (rfl : true = true)] at hf
+        cases hf; exact ⟨Nat.le_refl _, Nat.lt_add_of_pos_right (Nat.zero_lt_succ f), hhit⟩
+      · rw [ite_eq_right (fun hc => absurd (beq_iff_eq.mp hc) hhit)] at hf
+        obtain ⟨h1, h2, h3⟩ := ih (base + 1) hf
+        exact ⟨Nat.le_trans (Nat.le_succ base) h1,
+          (Nat.add_right_comm base 1 f).trans (Nat.add_assoc base f 1) ▸ h2, h3⟩
+  obtain ⟨_, hlt, heq⟩ := go (maxK + 1) 0 h
+  rw [Nat.zero_add] at hlt
+  exact ⟨Nat.le_of_lt_succ hlt, heq⟩
 
-theorem findHighAlignLog2_sound {m maxK k : Nat} (h : findHighAlignLog2 m maxK = some k) :
-    k ≤ maxK ∧ m = u64MaxNat - (2 ^ k - 1) := by
-  have aux : ∀ fuel base, findHighAlignLog2Aux m fuel base = some k →
-      base ≤ k ∧ k < base + fuel ∧ m = u64MaxNat - (2 ^ k - 1) := by
-    intro fuel
-    induction fuel with
-    | zero => intro _ h0; cases h0
-    | succ f ih =>
-      intro base hf
-      unfold findHighAlignLog2Aux at hf
-      split at hf
-      · next heq =>
-        simp only [beq_iff_eq] at heq; cases hf
-        exact ⟨Nat.le_refl _, by omega, heq⟩
-      · obtain ⟨h1, h2, h3⟩ := ih (base + 1) hf
-        exact ⟨by omega, by omega, h3⟩
-  obtain ⟨_, hlt, heq⟩ := aux (maxK + 1) 0 h
-  exact ⟨by omega, heq⟩
+public theorem findLowMaskLog2_sound {m maxK k : Nat} (h : findLowMaskLog2 m maxK = some k) :
+    k ≤ maxK ∧ m = 2 ^ k - 1 :=
+  findMaskLog2Aux_sound (findLowMaskLog2Aux m) (fun b => 2 ^ b - 1)
+    (fun _ => rfl) (fun _ _ => rfl) h
 
-theorem bv64_toNat_and_lowMask (x : BitVec 64) {k : Nat} (hk : k ≤ 64) :
+public theorem findHighAlignLog2_sound {m maxK k : Nat} (h : findHighAlignLog2 m maxK = some k) :
+    k ≤ maxK ∧ m = u64MaxNat - (2 ^ k - 1) :=
+  findMaskLog2Aux_sound (findHighAlignLog2Aux m) (fun b => u64MaxNat - (2 ^ b - 1))
+    (fun _ => rfl) (fun _ _ => rfl) h
+
+private theorem two_pow_sub_one_lt_u64 {k : Nat} (hk : k ≤ 64) : 2 ^ k - 1 < 2 ^ 64 :=
+  Nat.lt_of_lt_of_le (Nat.sub_lt (Nat.pow_pos (Nat.zero_lt_succ 1)) (Nat.zero_lt_succ 0))
+    (Nat.pow_le_pow_right (Nat.zero_lt_succ 1) hk)
+
+public theorem bv64_toNat_and_lowMask (x : BitVec 64) {k : Nat} (hk : k ≤ 64) :
     (x &&& BitVec.ofNat 64 (2 ^ k - 1)).toNat = x.toNat % 2 ^ k := by
-  have hlt : 2 ^ k - 1 < 2 ^ 64 := by
-    have hpow : 2 ^ k ≤ 2 ^ 64 := Nat.pow_le_pow_right (by decide) hk
-    have hpos : 0 < 2 ^ k := Nat.pow_pos (by decide)
-    omega
+  have hlt := two_pow_sub_one_lt_u64 hk
   rw [BitVec.toNat_and, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt,
     Nat.and_two_pow_sub_one_eq_mod]
 
-theorem bv64_and_lowMask_add_dvd (x d : BitVec 64) {k : Nat} (hk : k ≤ 64)
+public theorem bv64_and_lowMask_add_dvd (x d : BitVec 64) {k : Nat} (hk : k ≤ 64)
     (hdvd : 2 ^ k ∣ d.toNat) :
     (x + d) &&& BitVec.ofNat 64 (2 ^ k - 1) = x &&& BitVec.ofNat 64 (2 ^ k - 1) := by
   apply BitVec.eq_of_toNat_eq
@@ -581,17 +664,17 @@ theorem bv64_and_lowMask_add_dvd (x d : BitVec 64) {k : Nat} (hk : k ≤ 64)
   rcases hdvd with ⟨q, hq⟩
   rw [hq, Nat.add_mul_mod_self_left]
 
-theorem bv64_and_highAlign_add_lowMask (x : BitVec 64) {k : Nat} (hk : k ≤ 64) :
+public theorem bv64_and_highAlign_add_lowMask (x : BitVec 64) {k : Nat} (hk : k ≤ 64) :
     (x &&& BitVec.ofNat 64 (u64MaxNat - (2 ^ k - 1))) +
       (x &&& BitVec.ofNat 64 (2 ^ k - 1)) = x := by
-  have hpow : 2 ^ k ≤ 2 ^ 64 := Nat.pow_le_pow_right (by decide) hk
-  have hpos : 0 < 2 ^ k := Nat.pow_pos (by decide)
-  have hlow_lt : 2 ^ k - 1 < 2 ^ 64 := by omega
+  have hlow_lt := two_pow_sub_one_lt_u64 hk
   have hhi_eq : BitVec.ofNat 64 (u64MaxNat - (2 ^ k - 1)) = ~~~(BitVec.ofNat 64 (2 ^ k - 1)) := by
     apply BitVec.eq_of_toNat_eq
     rw [BitVec.toNat_ofNat, BitVec.toNat_not, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlow_lt]
     have hm : u64MaxNat = 2 ^ 64 - 1 := rfl
-    rw [hm, Nat.mod_eq_of_lt (by omega)]
+    have hhi_lt : 2 ^ 64 - 1 - (2 ^ k - 1) < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.sub_le _ _)
+      (Nat.sub_lt (Nat.pow_pos (Nat.zero_lt_succ 1)) (Nat.zero_lt_succ 0))
+    rw [hm, Nat.mod_eq_of_lt hhi_lt]
   rw [hhi_eq]
   have hdisj : (x &&& ~~~(BitVec.ofNat 64 (2 ^ k - 1))) &&&
       (x &&& BitVec.ofNat 64 (2 ^ k - 1)) = 0#64 := by bv_bit_grind
@@ -599,7 +682,7 @@ theorem bv64_and_highAlign_add_lowMask (x : BitVec 64) {k : Nat} (hk : k ≤ 64)
       (x &&& BitVec.ofNat 64 (2 ^ k - 1)) = x := by bv_bit_grind
   exact (BitVec.add_eq_or_of_and_eq_zero _ _ hdisj).trans hor
 
-theorem bv64_and_highAlign_eq_sub_lowMask (x : BitVec 64) {k : Nat} (hk : k ≤ 64) :
+public theorem bv64_and_highAlign_eq_sub_lowMask (x : BitVec 64) {k : Nat} (hk : k ≤ 64) :
     x &&& BitVec.ofNat 64 (u64MaxNat - (2 ^ k - 1)) =
       x - (x &&& BitVec.ofNat 64 (2 ^ k - 1)) := by
   have h := bv64_and_highAlign_add_lowMask x hk
@@ -609,7 +692,7 @@ theorem bv64_and_highAlign_eq_sub_lowMask (x : BitVec 64) {k : Nat} (hk : k ≤ 
           (x &&& BitVec.ofNat 64 (2 ^ k - 1)) := (BitVec.add_sub_cancel _ _).symm
     _ = x - (x &&& BitVec.ofNat 64 (2 ^ k - 1)) := by rw [h]
 
-theorem bv64_and_highAlign_add_dvd (x d : BitVec 64) {k : Nat} (hk : k ≤ 64)
+public theorem bv64_and_highAlign_add_dvd (x d : BitVec 64) {k : Nat} (hk : k ≤ 64)
     (hdvd : 2 ^ k ∣ d.toNat) :
     (x + d) &&& BitVec.ofNat 64 (u64MaxNat - (2 ^ k - 1)) =
       (x &&& BitVec.ofNat 64 (u64MaxNat - (2 ^ k - 1))) + d := by
@@ -618,14 +701,12 @@ theorem bv64_and_highAlign_add_dvd (x d : BitVec 64) {k : Nat} (hk : k ≤ 64)
     bv64_and_lowMask_add_dvd x d hk hdvd]
   simp only [BitVec.sub_eq_add_neg]; ac_rfl
 
-theorem sub_mod_mono {a b p : Nat} (hab : a ≤ b) :
+public theorem sub_mod_mono {a b p : Nat} (hab : a ≤ b) :
     a - a % p ≤ b - b % p := by
-  have ha : a - a % p = p * (a / p) := by have := Nat.div_add_mod a p; omega
-  have hb : b - b % p = p * (b / p) := by have := Nat.div_add_mod b p; omega
+  have ha : a - a % p = p * (a / p) := Nat.sub_eq_of_eq_add (Nat.div_add_mod a p).symm
+  have hb : b - b % p = p * (b / p) := Nat.sub_eq_of_eq_add (Nat.div_add_mod b p).symm
   rw [ha, hb]
   exact Nat.mul_le_mul_left p (Nat.div_le_div_right hab)
 
-
-end
 
 end LeanQbe.T
