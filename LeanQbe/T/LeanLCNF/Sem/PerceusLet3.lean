@@ -119,7 +119,7 @@ theorem evalArgOwn_var_eq {envH : HValEnv} {x : Nat} {ty : LcTy} {w : Word}
 theorem getBV64_of_envH {envH : HValEnv} {x : Nat} {ty : LcTy} {bv : BitVec 64}
     (h : envH x = some (ty, Word.i64 bv)) :
     envH.getBV64? x = some bv := by
-  simp [HValEnv.getBV64?, evalArgOwn_var_eq h, Word.toBV64?, Word.i64]
+  rw [HValEnv.getBV64?, evalArgOwn_var_eq h]; rfl
 
 theorem obj_addr_inj_nodup {objs : List LcnfObj}
     (hnd : (objs.map LcnfObj.addr).Nodup)
@@ -865,6 +865,45 @@ theorem mkRcModEnv_find_decl {m : LcModule} {f nm : String}
           (nonScalarWords d.params ws) σ σ' rw P) ∧
       (∀ c σ', Eh c σ' → CallExcOk rt σ' c E)
 
+private theorem HVal_wp_fap_decl {Δ : HEnv} {rt : BitVec 64} {ρ : HValEnv} {ty : LcTy}
+    {f : String} {as : List LcArg} {ws : List Word} {K : HPost} {X : HXPost} {σ : HState}
+    (hev : ρ.evalArgsOwn as = some ws) (hp : isPrimName f = false) :
+    HVal.wp Δ rt ρ ty (.fap f as) K X σ =
+      if as.length ≤ regArgs then
+        ∃ (P : HPost) (E : HXPost),
+          Δ f ws σ P E ∧
+          (∀ r σ', P r σ' → ∃ r', r.toWidth ty.width = some r' ∧ K r' σ') ∧
+          (∀ c σ', E c σ' → X c σ')
+      else
+        ∀ (extraArgs' : List (BitVec 64)) (hlen : extraArgs'.length = rtExtraSlots),
+          let σ_call : HState :=
+            { σ with st := { σ.st with extraArgs := extraArgs', extraLen := hlen } }
+          ∃ (P : HPost) (E : HXPost),
+            Δ f ws σ_call P E ∧
+            (∀ r σ', P r σ' → ∃ r', r.toWidth ty.width = some r' ∧ K r' σ') ∧
+            (∀ c σ', E c σ' → X c σ') := by
+  have hdef : HVal.wp Δ rt ρ ty (.fap f as) K X σ =
+      match ρ.evalArgsOwn as with
+      | none => False
+      | some ws =>
+        if isPrimName f then HPrim.wp rt f ws K X σ
+        else if as.length ≤ regArgs then
+          ∃ (P : HPost) (E : HXPost),
+            Δ f ws σ P E ∧
+            (∀ r σ', P r σ' → ∃ r', r.toWidth ty.width = some r' ∧ K r' σ') ∧
+            (∀ c σ', E c σ' → X c σ')
+        else
+          ∀ (extraArgs' : List (BitVec 64)) (hlen : extraArgs'.length = rtExtraSlots),
+            let σ_call : HState :=
+              { σ with st := { σ.st with extraArgs := extraArgs', extraLen := hlen } }
+            ∃ (P : HPost) (E : HXPost),
+              Δ f ws σ_call P E ∧
+              (∀ r σ', P r σ' → ∃ r', r.toWidth ty.width = some r' ∧ K r' σ') ∧
+              (∀ c σ', E c σ' → X c σ') := rfl
+  rw [hdef, hev]
+  dsimp only
+  rw [ite_eq_right (by simp [hp])]
+
 theorem fap_decl_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
     {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState} {sm : List (Nat × Nat × List Bool)}
     {ρP : PValEnv} {rem wr rcr x : Nat} {ty : LcTy} {f : String} {as : List LcArg}
@@ -1052,10 +1091,11 @@ theorem fap_decl_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
             hsb_p.1 hsb_p.2 hex_p hsh_p' hres'⟩
         · obtain ⟨cn, rem', wr', rcr', hE, rfl⟩ := hEh c σ' heh
           exact hx (hEX cn rem' wr' rcr' hE)
+      rw [HVal_wp_fap_decl hevh_var hprim_f]
       by_cases hle : as.length ≤ regArgs
-      · simp only [HVal.wp, hevh_var, hprim_f, Bool.false_eq_true, ↓reduceIte, hle]
+      · rw [ite_eq_left hle]
         exact hbody σ hrc_c hhih_c hres (fun _ h => h)
-      · simp only [HVal.wp, hevh_var, hprim_f, Bool.false_eq_true, ↓reduceIte, hle]
+      · rw [ite_eq_right hle]
         intro extraArgs' hlen
         let σ_call : HState :=
           { σ with st := { σ.st with extraArgs := extraArgs', extraLen := hlen } }
