@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Frontend.Hare.Std.Bytes
+public import LeanQbe.T.Frontend.Hare.Std.Asn1.Spec
 
 /-!
 # Verified Hare Standard Library: Strict ITU-T X.690 DER ASN.1 (`Hare.Std.Asn1`)
@@ -30,275 +30,7 @@ open scoped LeanQbe.T.Frontend.Hare.Notation
 
 @[expose] public section
 
-/-! ## 1. Pure ITU-T X.690 §10 Strict Canonical DER Specifications -/
-
-/-- Tri-state DER parsing outcome matching Hare's `(T | der_invalid | der_truncated)`. -/
-inductive DerResult (α : Type) where
-  | ok (v : α)
-  | invalid
-  | truncated
-  deriving DecidableEq, Repr
-
-/-- Decoded single DER TLV header & payload offsets within the input slice. -/
-structure DerTlvSpec where
-  tag : UInt8
-  valOff : Nat
-  valLen : Nat
-  nextOff : Nat
-  deriving DecidableEq, Repr
-
-/-- Decoded DER value span offsets (`valOff`, `valLen`, `nextOff`). -/
-structure DerSpanSpec where
-  valOff : Nat
-  valLen : Nat
-  nextOff : Nat
-  deriving DecidableEq, Repr
-
-/-- Decoded DER BIT STRING offsets (`unusedBits`, `dataOff`, `dataLen`, `nextOff`). -/
-structure DerBitStrSpec where
-  unusedBits : UInt8
-  dataOff : Nat
-  dataLen : Nat
-  nextOff : Nat
-  deriving DecidableEq, Repr
-
-/-- Decoded X.509 SPKI public key (`algKind`: `1` = Ed25519 32B, `2` = EC P-256 65B). -/
-structure SpkiKeySpec where
-  algKind : UInt8
-  keyOff : Nat
-  keyLen : Nat
-  deriving DecidableEq, Repr
-
-/-- Big-endian base-256 natural-number fold over a byte slice. -/
-def foldBeNat : List UInt8 → Nat → Nat
-  | [], acc => acc
-  | b :: rest, acc => foldBeNat rest (acc * 256 + b.toNat)
-
-/-- Big-endian base-256 `UInt64` fold over a byte list. -/
-def foldBeU64 : List UInt8 → UInt64 → UInt64
-  | [], acc => acc
-  | b :: rest, acc => foldBeU64 rest (acc * 256 + b.toUInt64)
-
-/-- Strict canonical X.690 §10.1 definite length encoder (`n < 2^32`). -/
-def derEncodeLen (n : Nat) : List UInt8 :=
-  if n < 128 then [UInt8.ofNat n]
-  else if n < 256 then [0x81, UInt8.ofNat n]
-  else if n < 65536 then [0x82, UInt8.ofNat (n / 256), UInt8.ofNat (n % 256)]
-  else if n < 16777216 then
-    [0x83, UInt8.ofNat (n / 65536), UInt8.ofNat ((n / 256) % 256), UInt8.ofNat (n % 256)]
-  else
-    [0x84, UInt8.ofNat (n / 16777216), UInt8.ofNat ((n / 65536) % 256),
-     UInt8.ofNat ((n / 256) % 256), UInt8.ofNat (n % 256)]
-
-/-- Strict canonical X.690 DER TLV encoder. -/
-def derEncodeTlv (tag : UInt8) (val : List UInt8) : List UInt8 :=
-  tag :: derEncodeLen val.length ++ val
-
-/-- Pure ITU-T X.690 §10.1 strict canonical DER TLV parser. -/
-def derNextTlvSpec (bs : List UInt8) : DerResult DerTlvSpec :=
-  if h2 : bs.length < 2 then .truncated
-  else
-    let tag := bs[0]
-    if (tag &&& 0x1F) == 0x1F then .invalid
-    else
-      let b1 := bs[1]
-      if b1 < 0x80 then
-        let vlen := b1.toNat
-        if bs.length - 2 < vlen then .truncated
-        else .ok ⟨tag, 2, vlen, 2 + vlen⟩
-      else if b1 == 0x80 then .invalid
-      else
-        let nOct := (b1 &&& 0x7F).toNat
-        if hno : nOct == 0 || nOct > 4 then .invalid
-        else if hhdr : bs.length < 2 + nOct then .truncated
-        else
-          have hno' : nOct ≠ 0 ∧ nOct ≤ 4 := by
-            simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at hno; omega
-          let firstLen := bs[2]'(by omega)
-          if firstLen == 0 then .invalid
-          else
-            let vlen := foldBeNat (subBytes bs 2 (2 + nOct)) 0
-            if vlen < 128 then .invalid
-            else if bs.length - (2 + nOct) < vlen then .truncated
-            else .ok ⟨tag, 2 + nOct, vlen, 2 + nOct + vlen⟩
-
-/-- X.690 §8.3 minimal two's-complement DER INTEGER content predicate. -/
-def derIntValidBytes : List UInt8 → Bool
-  | [] => false
-  | [_] => true
-  | b0 :: b1 :: _ => !((b0 == 0x00 && b1 < 0x80) || (b0 == 0xFF && b1 ≥ 0x80))
-
-/-- Pure strict DER INTEGER validator (`tag == 0x02`). -/
-def derValidateIntSpec (bs : List UInt8) : DerResult DerSpanSpec :=
-  match derNextTlvSpec bs with
-  | .invalid => .invalid
-  | .truncated => .truncated
-  | .ok t =>
-      if t.tag != 0x02 then .invalid
-      else if derIntValidBytes (subBytes bs t.valOff (t.valOff + t.valLen)) then
-        .ok ⟨t.valOff, t.valLen, t.nextOff⟩
-      else .invalid
-
-/-- Pure strict non-negative DER INTEGER `u64` decoder. -/
-def derReadU64Spec (bs : List UInt8) : DerResult (UInt64 × Nat) :=
-  match derValidateIntSpec bs with
-  | .invalid => .invalid
-  | .truncated => .truncated
-  | .ok sp =>
-      let val := subBytes bs sp.valOff (sp.valOff + sp.valLen)
-      match val with
-      | [] => .invalid
-      | b0 :: _ =>
-          if b0 ≥ 0x80 || sp.valLen > 9 || (sp.valLen == 9 && b0 != 0x00) then .invalid
-          else .ok (foldBeU64 val 0, sp.nextOff)
-
-/-- Pure X.690 §8.19 base-128 VLQ OID content validation loop. -/
-def derOidValidLoop (bs : List UInt8) (atStart : Bool) (arcBytes : Nat) : Nat → Bool
-  | 0 => atStart
-  | k + 1 =>
-      let b := bs.getD (bs.length - (k + 1)) 0
-      if atStart && b == 0x80 then false
-      else if (b &&& 0x80) != 0 then
-        if arcBytes ≥ 8 then false else derOidValidLoop bs false (arcBytes + 1) k
-      else derOidValidLoop bs true 0 k
-
-/-- Pure X.690 §8.19 canonical DER OID content predicate. -/
-def derOidValidBytes (val : List UInt8) : Bool :=
-  !val.isEmpty && derOidValidLoop val true 0 val.length
-
-/-- Pure strict DER OID validator (`tag == 0x06`). -/
-def derValidateOidSpec (bs : List UInt8) : DerResult DerSpanSpec :=
-  match derNextTlvSpec bs with
-  | .invalid => .invalid
-  | .truncated => .truncated
-  | .ok t =>
-      if t.tag != 0x06 then .invalid
-      else if derOidValidBytes (subBytes bs t.valOff (t.valOff + t.valLen)) then
-        .ok ⟨t.valOff, t.valLen, t.nextOff⟩
-      else .invalid
-
-/-- Pure X.690 §8.6 canonical DER BIT STRING content predicate. -/
-def derBitStrValidBytes (val : List UInt8) : Bool :=
-  if h : 0 < val.length then
-    let unused := val[0]
-    if unused > 7 then false
-    else if val.length == 1 then unused == 0
-    else if unused == 0 then true
-    else (val[val.length - 1] &&& ((1 <<< unused) - 1)) == 0
-  else false
-
-/-- Pure strict DER BIT STRING validator (`tag == 0x03`). -/
-def derValidateBitStrSpec (bs : List UInt8) : DerResult DerBitStrSpec :=
-  match derNextTlvSpec bs with
-  | .invalid => .invalid
-  | .truncated => .truncated
-  | .ok t =>
-      if t.tag != 0x03 then .invalid
-      else
-        let val := subBytes bs t.valOff (t.valOff + t.valLen)
-        if derBitStrValidBytes val then
-          .ok ⟨val.getD 0 0, t.valOff + 1, t.valLen - 1, t.nextOff⟩
-        else .invalid
-
-/-- Pure strict DER OCTET STRING validator (`tag == 0x04`). -/
-def derValidateOctetStrSpec (bs : List UInt8) : DerResult DerSpanSpec :=
-  match derNextTlvSpec bs with
-  | .invalid => .invalid
-  | .truncated => .truncated
-  | .ok t =>
-      if t.tag != 0x04 then .invalid
-      else .ok ⟨t.valOff, t.valLen, t.nextOff⟩
-
-/-- RFC 8410 Ed25519 OID content bytes (`1.3.101.112`). -/
-def oidEd25519 : List UInt8 := [0x2B, 0x65, 0x70]
-
-/-- X9.62 `id-ecPublicKey` OID content bytes (`1.2.840.10045.2.1`). -/
-def oidEcPubKey : List UInt8 := [0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01]
-
-/-- NIST P-256 `prime256v1` OID content bytes (`1.2.840.10045.3.1.7`). -/
-def oidPrime256v1 : List UInt8 := [0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07]
-
-/-- Pure composite X.509 SubjectPublicKeyInfo (SPKI) parser for Ed25519 and EC P-256. -/
-def derParseSpkiSpec (bs : List UInt8) : DerResult SpkiKeySpec :=
-  match derNextTlvSpec bs with
-  | .invalid => .invalid
-  | .truncated => .truncated
-  | .ok tSeq =>
-      if tSeq.tag != 0x30 || tSeq.nextOff != bs.length then .invalid
-      else
-        let seqBody := subBytes bs tSeq.valOff tSeq.nextOff
-        match derNextTlvSpec seqBody with
-        | .invalid => .invalid
-        | .truncated => .truncated
-        | .ok tAlg =>
-            if tAlg.tag != 0x30 then .invalid
-            else
-              let algBody := subBytes seqBody tAlg.valOff (tAlg.valOff + tAlg.valLen)
-              match derValidateOidSpec algBody with
-              | .invalid => .invalid
-              | .truncated => .truncated
-              | .ok oid1 =>
-                  let oid1Bytes := subBytes algBody oid1.valOff (oid1.valOff + oid1.valLen)
-                  let keyRest := subBytes seqBody tAlg.nextOff seqBody.length
-                  match derValidateBitStrSpec keyRest with
-                  | .invalid => .invalid
-                  | .truncated => .truncated
-                  | .ok kbs =>
-                      if kbs.nextOff != keyRest.length || kbs.unusedBits != 0 then .invalid
-                      else
-                        let keyOff := tSeq.valOff + tAlg.nextOff + kbs.dataOff
-                        if oid1Bytes == oidEd25519 then
-                          if oid1.nextOff != algBody.length || kbs.dataLen != 32 then .invalid
-                          else .ok ⟨1, keyOff, 32⟩
-                        else if oid1Bytes == oidEcPubKey then
-                          let paramRest := subBytes algBody oid1.nextOff algBody.length
-                          match derValidateOidSpec paramRest with
-                          | .invalid => .invalid
-                          | .truncated => .truncated
-                          | .ok oid2 =>
-                              let oid2Bytes :=
-                                subBytes paramRest oid2.valOff (oid2.valOff + oid2.valLen)
-                              if oid2.nextOff != paramRest.length || oid2Bytes != oidPrime256v1 ||
-                                  kbs.dataLen != 65 then .invalid
-                              else if bs.getD keyOff 0 != 0x04 then .invalid
-                              else .ok ⟨2, keyOff, 65⟩
-                        else .invalid
-
-/-- Structured canonical DER value (for bijective `der_decode_canonical` theorem). -/
-inductive DerCanonVal where
-  | integer (bytes : List UInt8)
-  | oid (bytes : List UInt8)
-  | bitString (unused : UInt8) (data : List UInt8)
-  | octetString (bytes : List UInt8)
-  | raw (tag : UInt8) (val : List UInt8)
-  deriving DecidableEq, Repr
-
-/-- Canonical DER re-encoder matching `DerCanonVal`. -/
-def derEncodeVal : DerCanonVal → List UInt8
-  | .integer bs => derEncodeTlv 0x02 bs
-  | .oid bs => derEncodeTlv 0x06 bs
-  | .bitString u data => derEncodeTlv 0x03 (u :: data)
-  | .octetString bs => derEncodeTlv 0x04 bs
-  | .raw tag bs => derEncodeTlv tag bs
-
-/-- Full-buffer strict canonical DER decoder dispatching across all validated primitives. -/
-def derDecodeFull (bs : List UInt8) : DerResult DerCanonVal :=
-  match derNextTlvSpec bs with
-  | .invalid => .invalid
-  | .truncated => .truncated
-  | .ok t =>
-      if t.nextOff != bs.length then .invalid
-      else
-        let val := subBytes bs t.valOff t.nextOff
-        if t.tag == 0x02 then if derIntValidBytes val then .ok (.integer val) else .invalid
-        else if t.tag == 0x06 then if derOidValidBytes val then .ok (.oid val) else .invalid
-        else if t.tag == 0x03 then
-          if derBitStrValidBytes val then .ok (.bitString (val.getD 0 0) (val.drop 1))
-          else .invalid
-        else if t.tag == 0x04 then .ok (.octetString val)
-        else .ok (.raw t.tag val)
-
-/-! ## 2. Hare Core Types & PHOAS Definitions (`asn1Mod`, Using Native `Expr.tryProp` `?`) -/
+/-! ## 1. Hare Core Types & PHOAS Definitions (`asn1Mod`, Using Native `Expr.tryProp` `?`) -/
 
 abbrev errDerInvalid : HareTy := .alias "der_invalid" (.err .void)
 abbrev errDerTruncated : HareTy := .alias "der_truncated" (.err .void)
@@ -581,7 +313,7 @@ def asn1Mod : ClosedModule asn1Exports :=
 /-- Compiled `LeanQbe.T.Module` for `asn1Mod`. -/
 def asn1TMod : LeanQbe.T.Module := asn1Mod.toT
 
-/-! ## 3. Exported Function Specifications (Total Abort-Freedom `A := False`) -/
+/-! ## 2. Exported Function Specifications (Total Abort-Freedom `A := False`) -/
 
 def derTlvToVal (t : DerTlvSpec) : Val DerTlvTy :=
   (t.tag.toBitVec, BitVec.ofNat 64 t.valOff, BitVec.ofNat 64 t.valLen,
@@ -600,12 +332,12 @@ def derBitStrToVal (b : DerBitStrSpec) : Val DerBitStrTy :=
 def spkiKeyToVal (k : SpkiKeySpec) : Val SpkiKeyTy :=
   (k.algKind.toBitVec, BitVec.ofNat 64 k.keyOff, BitVec.ofNat 64 k.keyLen, ())
 
-def derResultToVal {α : Type} {okTy : HareTy} (toVal : α → Val okTy) :
-    DerResult α → Val (.tagged [okTy, errDerInvalid, errDerTruncated])
-  | .ok v => ValTagged.inj (ts := [okTy, errDerInvalid, errDerTruncated]) .here (toVal v)
-  | .invalid => ValTagged.inj (ts := [okTy, errDerInvalid, errDerTruncated]) (.there .here) ()
-  | .truncated =>
-      ValTagged.inj (ts := [okTy, errDerInvalid, errDerTruncated]) (.there (.there .here)) ()
+def derResultToVal {α : Type} {okTy : HareTy} (toVal : α → Val okTy)
+    (r : DerResult α) : Val (.tagged [okTy, errDerInvalid, errDerTruncated]) :=
+  DerResult.casesOn r
+    (fun v => ValTagged.inj (ts := [okTy, errDerInvalid, errDerTruncated]) .here (toVal v))
+    (ValTagged.inj (ts := [okTy, errDerInvalid, errDerTruncated]) (.there .here) ())
+    (ValTagged.inj (ts := [okTy, errDerInvalid, errDerTruncated]) (.there (.there .here)) ())
 
 def derFnSpec {α : Type} {okTy : HareTy} (spec : List UInt8 → DerResult α) (toVal : α → Val okTy) :
     FnSpec [.slice .u8] (.tagged [okTy, errDerInvalid, errDerTruncated]) :=
@@ -628,328 +360,7 @@ def asn1Specs : Tup (fun sig : FnSig => FnSpec sig.1 sig.2) asn1Exports :=
 
 end
 
-/-! ## 4. Mathematical Canonicality & Bijection Theorems (`<= std3`) -/
-
-public section
-
-private theorem u8_ofNat_toNat_eq (b : UInt8) : UInt8.ofNat b.toNat = b :=
-  UInt8.ofNat_toNat
-
-private theorem u8_ofNat_eq_of_toNat {n : Nat} {b : UInt8} (h : n = b.toNat) :
-    UInt8.ofNat n = b := by
-  rw [h]; exact UInt8.ofNat_toNat
-
-private theorem der_len_fold_canon (bs : List UInt8) (nOct : Nat) (h1 : 1 ≤ nOct) (h4 : nOct ≤ 4)
-    (hlen : 2 + nOct ≤ bs.length) (hnz : bs[2]'(by omega) ≠ 0)
-    (hge128 : 128 ≤ foldBeNat (subBytes bs 2 (2 + nOct)) 0) :
-    derEncodeLen (foldBeNat (subBytes bs 2 (2 + nOct)) 0) =
-      UInt8.ofNat (0x80 + nOct) :: subBytes bs 2 (2 + nOct) := by
-  have sub1 : ∀ i (hi : i < bs.length), subBytes bs i (i + 1) = [bs[i]] := fun i hi => by
-    rw [subBytes_cons_split (by omega) (by omega)]; simp [subBytes]
-  have h0p : 0 < (bs[2]'(by omega)).toNat :=
-    Nat.pos_of_ne_zero fun h => hnz (by rw [← u8_ofNat_toNat_eq (bs[2]'(by omega)), h]; rfl)
-  have h0l := (bs[2]'(by omega)).toNat_lt
-  have hcases : nOct = 1 ∨ nOct = 2 ∨ nOct = 3 ∨ nOct = 4 := by omega
-  rcases hcases with rfl | rfl | rfl | rfl
-  · rw [sub1 2 (by omega)] at hge128 ⊢
-    simp only [foldBeNat, Nat.zero_mul, Nat.zero_add] at hge128 ⊢
-    unfold derEncodeLen
-    simp only [show ¬ bs[2].toNat < 128 by omega, h0l, ↓reduceIte, u8_ofNat_toNat_eq]; rfl
-  · have hs : subBytes bs 2 4 = [bs[2]'(by omega), bs[3]'(by omega)] := by
-      rw [subBytes_cons_split (by omega) (by omega), sub1 3 (by omega)]
-    rw [hs]; simp only [foldBeNat, Nat.zero_mul, Nat.zero_add]
-    have h1l := (bs[3]'(by omega)).toNat_lt; let n := bs[2].toNat * 256 + bs[3].toNat
-    change derEncodeLen n = _; unfold derEncodeLen
-    simp only [show ¬ n < 128 by omega, show ¬ n < 256 by omega,
-      show n < 65536 by omega, ↓reduceIte]
-    rw [u8_ofNat_eq_of_toNat (by omega : n / 256 = bs[2].toNat),
-      u8_ofNat_eq_of_toNat (by omega : n % 256 = bs[3].toNat)]; rfl
-  · have hs : subBytes bs 2 5 = [bs[2]'(by omega), bs[3]'(by omega), bs[4]'(by omega)] := by
-      rw [subBytes_cons_split (by omega) (by omega),
-        subBytes_cons_split (by omega) (by omega), sub1 4 (by omega)]
-    rw [hs]; simp only [foldBeNat, Nat.zero_mul, Nat.zero_add]
-    have h1l := (bs[3]'(by omega)).toNat_lt; have h2l := (bs[4]'(by omega)).toNat_lt
-    let n := (bs[2].toNat * 256 + bs[3].toNat) * 256 + bs[4].toNat
-    change derEncodeLen n = _; unfold derEncodeLen
-    simp only [show ¬ n < 128 by omega, show ¬ n < 256 by omega, show ¬ n < 65536 by omega,
-      show n < 16777216 by omega, ↓reduceIte]
-    rw [u8_ofNat_eq_of_toNat (by omega : n / 65536 = bs[2].toNat),
-      u8_ofNat_eq_of_toNat (by omega : (n / 256) % 256 = bs[3].toNat),
-      u8_ofNat_eq_of_toNat (by omega : n % 256 = bs[4].toNat)]; rfl
-  · have hs : subBytes bs 2 6 =
-        [bs[2]'(by omega), bs[3]'(by omega), bs[4]'(by omega), bs[5]'(by omega)] := by
-      rw [subBytes_cons_split (by omega) (by omega), subBytes_cons_split (by omega) (by omega),
-        subBytes_cons_split (by omega) (by omega), sub1 5 (by omega)]
-    rw [hs]; simp only [foldBeNat, Nat.zero_mul, Nat.zero_add]
-    have h1l := (bs[3]'(by omega)).toNat_lt; have h2l := (bs[4]'(by omega)).toNat_lt
-    have h3l := (bs[5]'(by omega)).toNat_lt
-    let n := ((bs[2].toNat * 256 + bs[3].toNat) * 256 + bs[4].toNat) * 256 + bs[5].toNat
-    change derEncodeLen n = _; unfold derEncodeLen
-    simp only [show ¬ n < 128 by omega, show ¬ n < 256 by omega, show ¬ n < 65536 by omega,
-      show ¬ n < 16777216 by omega, ↓reduceIte]
-    rw [u8_ofNat_eq_of_toNat (by omega : n / 16777216 = bs[2].toNat),
-      u8_ofNat_eq_of_toNat (by omega : (n / 65536) % 256 = bs[3].toNat),
-      u8_ofNat_eq_of_toNat (by omega : (n / 256) % 256 = bs[4].toNat),
-      u8_ofNat_eq_of_toNat (by omega : n % 256 = bs[5].toNat)]; rfl
-
-private theorem u8_long_len_header (b : UInt8) (hge : ¬ b < 0x80) (hne : b ≠ 0x80) :
-    1 ≤ (b &&& 0x7F).toNat ∧ UInt8.ofNat (0x80 + (b &&& 0x7F).toNat) = b := by
-  cases b with | ofBitVec b => revert hne hge b; decide
-
-private theorem take_split_subBytes (bs : List UInt8) (a b : Nat) (hab : a ≤ b)
-    (hb : b ≤ bs.length) : bs.take a ++ subBytes bs a b = bs.take b := by
-  refine List.ext_getElem (by rw [List.length_append, List.length_take_of_le (by omega),
-    subBytes_length hab hb, List.length_take_of_le hb]; omega) ?_
-  intro k hk1 hk2; rw [List.getElem_take]
-  by_cases hka : k < a
-  · rw [List.getElem_append_left (by rw [List.length_take_of_le (by omega)]; exact hka),
-      List.getElem_take]
-  · rw [List.getElem_append_right (by rw [List.length_take_of_le (by omega)]; omega)]
-    rw [subBytes_getElem hab hb]; congr 1
-    rw [List.length_take_of_le (by omega)]; omega
-
-/-- **Headline ITU-T X.690 DER TLV canonicality theorem (`<= std3`):** every accepted TLV header
-and payload is bit-for-bit identical to its canonical re-encoding. -/
-theorem der_tlv_canonical {bs : List UInt8} {t : DerTlvSpec}
-    (h : derNextTlvSpec bs = .ok t) :
-    t.valOff + t.valLen = t.nextOff ∧ t.nextOff ≤ bs.length ∧
-    derEncodeTlv t.tag (subBytes bs t.valOff t.nextOff) = bs.take t.nextOff := by
-  unfold derNextTlvSpec at h
-  split at h; · cases h
-  rename_i hge2; dsimp only at h
-  have htake2 : [bs[0]'(by omega), bs[1]'(by omega)] = bs.take 2 := by
-    refine List.ext_getElem (by rw [List.length_take_of_le (by omega)]; rfl) fun k hk1 _ => ?_
-    rw [List.getElem_take]; have hk : k < 2 := by simpa using hk1
-    match k, hk with | 0, _ | 1, _ => rfl
-  split at h; · cases h
-  split at h
-  · rename_i hlt80; split at h; · cases h
-    rename_i hfit; cases h; dsimp only; refine ⟨rfl, by omega, ?_⟩
-    unfold derEncodeTlv
-    rw [subBytes_length (by omega) (by omega), show 2 + bs[1].toNat - 2 = bs[1].toNat by omega]
-    have hlt128 : bs[1].toNat < 128 := hlt80
-    unfold derEncodeLen; simp only [hlt128, ↓reduceIte, u8_ofNat_toNat_eq]
-    simpa [List.cons_append, htake2] using
-      take_split_subBytes bs 2 (2 + bs[1].toNat) (by omega) (by omega)
-  · rename_i hge80; split at h; · cases h
-    rename_i hne80; split at h; · cases h
-    rename_i hle4; split at h; · cases h
-    rename_i hhdr; split at h; · cases h
-    rename_i hnz; split at h; · cases h
-    rename_i hge128; split at h; · cases h
-    rename_i hfit; cases h; dsimp only
-    let nOct := (bs[1] &&& 0x7F).toNat; let vlen := foldBeNat (subBytes bs 2 (2 + nOct)) 0
-    have hn4 : nOct ≤ 4 := by
-      have : ¬ (nOct = 0 ∨ nOct > 4) := by simpa [nOct] using hle4
-      omega
-    have hv128 : 128 ≤ vlen := by dsimp only [vlen, nOct]; omega
-    have hvfit : vlen ≤ bs.length - (2 + nOct) := by dsimp only [vlen, nOct]; omega
-    refine ⟨rfl, by omega, ?_⟩
-    have ⟨h1, hhdrByte⟩ := u8_long_len_header (bs[1]'(by omega)) hge80 (by simpa using hne80)
-    have hlenCanon := der_len_fold_canon bs nOct h1 hn4 (by omega) (by simpa using hnz) hv128
-    unfold derEncodeTlv
-    rw [subBytes_length (by omega) (by omega), show 2 + nOct + vlen - (2 + nOct) = vlen by omega,
-      hlenCanon, hhdrByte]
-    have htakeHdr : bs[0] :: bs[1] :: subBytes bs 2 (2 + nOct) = bs.take (2 + nOct) := by
-      simpa [← htake2, List.cons_append] using
-        take_split_subBytes bs 2 (2 + nOct) (by omega) (by omega)
-    have hfull := take_split_subBytes bs (2 + nOct) (2 + nOct + vlen) (by omega) (by omega)
-    dsimp only [vlen, nOct] at htakeHdr hfull ⊢; rw [htakeHdr]; exact hfull
-
-/-- **Headline DER INTEGER canonicality theorem (`<= std3`).** -/
-theorem der_int_canonical {bs : List UInt8} {sp : DerSpanSpec}
-    (h : derValidateIntSpec bs = .ok sp) :
-    sp.valOff + sp.valLen = sp.nextOff ∧ sp.nextOff ≤ bs.length ∧
-    derIntValidBytes (subBytes bs sp.valOff sp.nextOff) = true ∧
-    derEncodeTlv 0x02 (subBytes bs sp.valOff sp.nextOff) = bs.take sp.nextOff := by
-  unfold derValidateIntSpec at h
-  cases ht : derNextTlvSpec bs with
-  | invalid | truncated => rw [ht] at h; cases h
-  | ok t =>
-      rw [ht] at h; dsimp only at h; split at h; · cases h
-      rename_i htag; split at h
-      · rename_i hv; cases h; obtain ⟨hsum, hle, henc⟩ := der_tlv_canonical ht
-        rw [hsum] at hv; rw [show t.tag = 0x02 by simpa using htag] at henc
-        exact ⟨hsum, hle, hv, henc⟩
-      · cases h
-
-/-- **Headline DER OID canonicality theorem (`<= std3`).** -/
-theorem der_oid_canonical {bs : List UInt8} {sp : DerSpanSpec}
-    (h : derValidateOidSpec bs = .ok sp) :
-    sp.valOff + sp.valLen = sp.nextOff ∧ sp.nextOff ≤ bs.length ∧
-    derOidValidBytes (subBytes bs sp.valOff sp.nextOff) = true ∧
-    derEncodeTlv 0x06 (subBytes bs sp.valOff sp.nextOff) = bs.take sp.nextOff := by
-  unfold derValidateOidSpec at h
-  cases ht : derNextTlvSpec bs with
-  | invalid | truncated => rw [ht] at h; cases h
-  | ok t =>
-      rw [ht] at h; dsimp only at h; split at h; · cases h
-      rename_i htag; split at h
-      · rename_i hv; cases h; obtain ⟨hsum, hle, henc⟩ := der_tlv_canonical ht
-        rw [hsum] at hv; rw [show t.tag = 0x06 by simpa using htag] at henc
-        exact ⟨hsum, hle, hv, henc⟩
-      · cases h
-
-private theorem derBitStrValid_decomp {val : List UInt8} (hv : derBitStrValidBytes val = true) :
-    0 < val.length ∧ val.getD 0 0 ≤ 7 ∧ val.getD 0 0 :: val.drop 1 = val := by
-  cases val with
-  | nil => simp [derBitStrValidBytes] at hv
-  | cons u rest =>
-      unfold derBitStrValidBytes at hv
-      simp only [List.length_cons, Nat.zero_lt_succ, ↓reduceDIte, List.getElem_cons_zero] at hv
-      split at hv
-      · cases hv
-      · rename_i hle7
-        exact ⟨Nat.zero_lt_succ _, Nat.le_of_not_lt hle7, rfl⟩
-
-/-- **Headline DER BIT STRING canonicality theorem (`<= std3`).** -/
-theorem der_bitstring_canonical {bs : List UInt8} {b : DerBitStrSpec}
-    (h : derValidateBitStrSpec bs = .ok b) :
-    b.dataOff + b.dataLen = b.nextOff ∧ b.nextOff ≤ bs.length ∧
-    b.unusedBits ≤ 7 ∧
-    derEncodeTlv 0x03 (b.unusedBits :: subBytes bs b.dataOff b.nextOff) = bs.take b.nextOff := by
-  unfold derValidateBitStrSpec at h
-  cases ht : derNextTlvSpec bs with
-  | invalid | truncated => rw [ht] at h; cases h
-  | ok t =>
-      rw [ht] at h; dsimp only at h; split at h; · cases h
-      rename_i htag; split at h
-      · rename_i hv; cases h; obtain ⟨hsum, hle, henc⟩ := der_tlv_canonical ht
-        rw [hsum] at hv; rw [show t.tag = 0x03 by simpa using htag] at henc
-        obtain ⟨hpos, hu7, hcons⟩ := derBitStrValid_decomp hv
-        have hvlen : 1 ≤ t.valLen := by rw [subBytes_length (by omega) hle] at hpos; omega
-        have hdrop : (subBytes bs t.valOff t.nextOff).drop 1 =
-            subBytes bs (t.valOff + 1) t.nextOff := by
-          rw [subBytes_cons_split (by omega) hle]; rfl
-        rw [hdrop] at hcons; dsimp only; rw [hsum]
-        exact ⟨by omega, hle, hu7, by rw [hcons]; exact henc⟩
-      · cases h
-
-/-- **Headline ITU-T X.690 Strict Canonical DER Non-Malleability Theorem (`<= std3`):**
-every byte slice accepted by `derDecodeFull` equals its canonical re-encoding `derEncodeVal v`. -/
-theorem der_decode_canonical {bs : List UInt8} {v : DerCanonVal}
-    (h : derDecodeFull bs = .ok v) : derEncodeVal v = bs := by
-  unfold derDecodeFull at h
-  cases ht : derNextTlvSpec bs with
-  | invalid | truncated => rw [ht] at h; cases h
-  | ok t =>
-      rw [ht] at h; dsimp only at h; split at h; · cases h
-      rename_i hlen; have hne : t.nextOff = bs.length := by simpa using hlen
-      obtain ⟨_, _, henc⟩ := der_tlv_canonical ht; rw [hne, List.take_length] at henc
-      split at h
-      · rename_i h2; split at h
-        · cases h; dsimp only [derEncodeVal]; rw [hne]
-          rwa [show t.tag = 0x02 from eq_of_beq h2] at henc
-        · cases h
-      · split at h
-        · rename_i h6; split at h
-          · cases h; dsimp only [derEncodeVal]; rw [hne]
-            rwa [show t.tag = 0x06 from eq_of_beq h6] at henc
-          · cases h
-        · split at h
-          · rename_i h3; split at h
-            · rename_i hv; cases h
-              obtain ⟨_, _, hcons⟩ := derBitStrValid_decomp hv
-              dsimp only [derEncodeVal]; rw [hcons, hne]
-              rwa [show t.tag = 0x03 from eq_of_beq h3] at henc
-            · cases h
-          · split at h
-            · rename_i h4; cases h; dsimp only [derEncodeVal]; rw [hne]
-              rwa [show t.tag = 0x04 from eq_of_beq h4] at henc
-            · cases h; dsimp only [derEncodeVal]; rw [hne]; exact henc
-
-/-- **Corollary (DER Decoder Injectivity / Non-Malleability, `<= std3`):**
-two distinct byte strings can never decode to the same canonical DER value. -/
-theorem der_decode_injective {bs₁ bs₂ : List UInt8} {v : DerCanonVal}
-    (h₁ : derDecodeFull bs₁ = .ok v) (h₂ : derDecodeFull bs₂ = .ok v) : bs₁ = bs₂ := by
-  rw [← der_decode_canonical h₁, ← der_decode_canonical h₂]
-
-private theorem derNextTlv_long_ok (tag hdr b0 : UInt8) (lrest val rest : List UInt8)
-    (htag : ((tag &&& 0x1F) == 0x1F) = false) (hhdr1 : ¬ hdr < 0x80) (hhdr2 : (hdr == 0x80) = false)
-    (hno : (hdr &&& 0x7F).toNat = lrest.length + 1) (hle4 : lrest.length + 1 ≤ 4)
-    (hb0 : (b0 == 0) = false) (hfold : foldBeNat (b0 :: lrest) 0 = val.length)
-    (h128 : ¬ val.length < 128) :
-    derNextTlvSpec (tag :: hdr :: (b0 :: lrest ++ val ++ rest)) =
-      .ok ⟨tag, 2 + (lrest.length + 1), val.length, 2 + (lrest.length + 1) + val.length⟩ := by
-  rw [List.cons_append, List.cons_append]; unfold derNextTlvSpec
-  have hsub : subBytes (tag :: hdr :: b0 :: (lrest ++ val ++ rest)) 2 (2 + (lrest.length + 1)) =
-      b0 :: lrest := by
-    simp only [subBytes, List.drop_succ_cons, List.drop_zero,
-      show 2 + (lrest.length + 1) - 2 = (b0 :: lrest).length by simp]
-    rw [List.append_assoc, ← List.cons_append, List.take_left]
-  have hnoF : ((lrest.length + 1) == 0 || (lrest.length + 1) > 4) = false :=
-    bool_eq_false_of_imp _ fun h => by
-      simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at h; omega
-  have hge2 : ¬ (tag :: hdr :: b0 :: (lrest ++ val ++ rest)).length < 2 := by simp
-  have hhdr : ¬ (tag :: hdr :: b0 :: (lrest ++ val ++ rest)).length < 2 + (lrest.length + 1) := by
-    simp; omega
-  have hfit : ¬ (tag :: hdr :: b0 :: (lrest ++ val ++ rest)).length - (2 + (lrest.length + 1)) <
-      val.length := by simp; omega
-  simp only [hge2, ↓reduceDIte, List.getElem_cons_zero, List.getElem_cons_succ, htag,
-    Bool.false_eq_true, ↓reduceIte, hhdr1, hhdr2, hno, hnoF, hhdr, hb0, hsub, hfold, h128, hfit]
-
-/-- **Headline DER TLV Round-Trip Theorem (`<= std3`):** canonical TLV encoding followed by
-`derNextTlvSpec` recovers the exact tag, header offset, value length, and next offset. -/
-theorem der_tlv_roundtrip (tag : UInt8) (val rest : List UInt8)
-    (htag : (tag &&& 0x1F) ≠ 0x1F) (hlen : val.length < 2 ^ 32) :
-    let hdrLen := 1 + (derEncodeLen val.length).length
-    derNextTlvSpec (derEncodeTlv tag val ++ rest) =
-      .ok ⟨tag, hdrLen, val.length, hdrLen + val.length⟩ := by
-  dsimp only [derEncodeTlv, derEncodeLen]
-  have htagF : ((tag &&& 0x1F) == 0x1F) = false :=
-    bool_eq_false_of_imp _ fun h => htag (eq_of_beq h)
-  have hb0 : ∀ (x : Nat), x < 256 → (UInt8.ofNat x).toNat = x := fun x hx => by
-    rw [UInt8.toNat_ofNat', Nat.mod_eq_of_lt hx]
-  have hnzOf : ∀ (x : Nat), 0 < x → x < 256 → (UInt8.ofNat x == 0) = false := fun x h0 hlt =>
-    bool_eq_false_of_imp _ fun h => by
-      have h1 := congrArg UInt8.toNat (eq_of_beq h)
-      have h2 : (0 : UInt8).toNat = 0 := rfl; rw [hb0 x hlt, h2] at h1; omega
-  by_cases h128 : val.length < 128
-  · simp only [h128, ↓reduceIte, List.cons_append, List.nil_append, List.length_singleton]
-    unfold derNextTlvSpec
-    have hbl : (UInt8.ofNat val.length).toNat = val.length := hb0 _ (by omega)
-    have hb1lt : UInt8.ofNat val.length < 0x80 := by
-      show (UInt8.ofNat val.length).toNat < 128; omega
-    simp only [show ¬ (tag :: UInt8.ofNat val.length :: (val ++ rest)).length < 2 by simp,
-      ↓reduceDIte, List.getElem_cons_zero, List.getElem_cons_succ, htagF, Bool.false_eq_true,
-      ↓reduceIte, hb1lt, hbl,
-      show ¬ (tag :: UInt8.ofNat val.length :: (val ++ rest)).length - 2 < val.length by simp]
-  · by_cases h256 : val.length < 256
-    · simp only [h128, h256, ↓reduceIte, List.cons_append, List.nil_append, List.length_cons,
-        List.length_nil]
-      exact derNextTlv_long_ok tag 0x81 (UInt8.ofNat val.length) [] val rest htagF (by decide)
-        (by decide) (by decide) (by decide) (hnzOf _ (by omega) h256)
-        (by simp [foldBeNat, hb0 _ h256]) h128
-    · by_cases h65k : val.length < 65536
-      · simp only [h128, h256, h65k, ↓reduceIte, List.cons_append, List.nil_append,
-          List.length_cons, List.length_nil]
-        exact derNextTlv_long_ok tag 0x82 (UInt8.ofNat (val.length / 256))
-          [UInt8.ofNat (val.length % 256)] val rest htagF (by decide) (by decide) (by simp)
-          (by simp) (hnzOf _ (by omega) (by omega))
-          (by simp only [foldBeNat, Nat.zero_mul, Nat.zero_add,
-                hb0 (val.length / 256) (by omega), hb0 (val.length % 256) (by omega)]; omega) h128
-      · by_cases h16m : val.length < 16777216
-        · simp only [h128, h256, h65k, h16m, ↓reduceIte, List.cons_append, List.nil_append,
-            List.length_cons, List.length_nil]
-          exact derNextTlv_long_ok tag 0x83 (UInt8.ofNat (val.length / 65536))
-            [UInt8.ofNat ((val.length / 256) % 256), UInt8.ofNat (val.length % 256)] val rest
-            htagF (by decide) (by decide) (by simp) (by simp) (hnzOf _ (by omega) (by omega))
-            (by simp only [foldBeNat, Nat.zero_mul, Nat.zero_add,
-                  hb0 (val.length / 65536) (by omega), hb0 ((val.length / 256) % 256) (by omega),
-                  hb0 (val.length % 256) (by omega)]; omega) h128
-        · simp only [h128, h256, h65k, h16m, ↓reduceIte, List.cons_append, List.nil_append,
-            List.length_cons, List.length_nil]
-          exact derNextTlv_long_ok tag 0x84 (UInt8.ofNat (val.length / 16777216))
-            [UInt8.ofNat ((val.length / 65536) % 256), UInt8.ofNat ((val.length / 256) % 256),
-             UInt8.ofNat (val.length % 256)] val rest htagF (by decide) (by decide) (by simp)
-            (by simp) (hnzOf _ (by omega) (by omega))
-            (by simp only [foldBeNat, Nat.zero_mul, Nat.zero_add,
-                  hb0 (val.length / 16777216) (by omega),
-                  hb0 ((val.length / 65536) % 256) (by omega),
-                  hb0 ((val.length / 256) % 256) (by omega),
-                  hb0 (val.length % 256) (by omega)]; omega) h128
-
-/-! ## 5. Well-Formedness (`asn1Mod_wf`) -/
+/-! ## 3. Well-Formedness (`asn1Mod_wf`) -/
 
 local macro "hare_wf_asn1" : tactic =>
   `(tactic| (
@@ -957,7 +368,8 @@ local macro "hare_wf_asn1" : tactic =>
       derMkInv, derMkTr])
     repeat
       first
-      | exact sliceEqConstExpr_wf (by simp [Tup.zip]) _
+      | exact sliceEqConstExpr_wf
+          (by dsimp only [Tup.zip]; repeat (first | exact .head _ | apply List.Mem.tail)) _
       | exact ExprList.Wf.nil
       | refine ExprList.Wf.cons ?_ ?_
       | exact ExprFields.Wf.nil
@@ -977,11 +389,12 @@ local macro "hare_wf_asn1" : tactic =>
       | refine Expr.Wf.let_ ?_ (fun _ _ => ?_)
       | refine Expr.Wf.if_ ?_ ?_ ?_
       | refine Expr.Wf.loop ?_ (fun _ _ _ _ _ _ => ?_)
-      | refine Expr.Wf.jump (by simp) ?_
-      | refine Expr.Wf.call (by simp) ?_
-      | (refine Expr.Wf.var ?_; simp [Tup.zip])))
+      | refine Expr.Wf.jump (by repeat (first | exact .head _ | apply List.Mem.tail)) ?_
+      | refine Expr.Wf.call (by repeat (first | exact .head _ | apply List.Mem.tail)) ?_
+      | (refine Expr.Wf.var ?_;
+         dsimp only [Tup.zip]; repeat (first | exact .head _ | apply List.Mem.tail))))
 
-theorem asn1Mod_wf : asn1Mod.Wf := by
+public theorem asn1Mod_wf : asn1Mod.Wf := by
   intro V₁ V₂ L₁ L₂ F₁ F₂; unfold asn1Mod
   refine Module.Wf.letFn _ (fun ⟨_, ⟨⟩⟩ ⟨_, ⟨⟩⟩ => by unfold derNextTlvBody; hare_wf_asn1)
       fun _ _ =>
@@ -995,11 +408,15 @@ theorem asn1Mod_wf : asn1Mod.Wf := by
     Module.Wf.letFn _ (fun ⟨_, ⟨⟩⟩ ⟨_, ⟨⟩⟩ => by unfold derValidateOctetStrBody; hare_wf_asn1)
       fun _ _ =>
     Module.Wf.letFn _ (fun ⟨_, ⟨⟩⟩ ⟨_, ⟨⟩⟩ => by unfold derParseSpkiBody; hare_wf_asn1) fun _ _ =>
-    Module.Wf.export_ (TRel.cons (by simp) (TRel.cons (by simp) (TRel.cons (by simp)
-      (TRel.cons (by simp) (TRel.cons (by simp) (TRel.cons (by simp)
-        (TRel.cons (by simp) .nil)))))))
+    Module.Wf.export_ (TRel.cons (by repeat (first | exact .head _ | apply List.Mem.tail))
+      (TRel.cons (by repeat (first | exact .head _ | apply List.Mem.tail))
+      (TRel.cons (by repeat (first | exact .head _ | apply List.Mem.tail))
+      (TRel.cons (by repeat (first | exact .head _ | apply List.Mem.tail))
+      (TRel.cons (by repeat (first | exact .head _ | apply List.Mem.tail))
+      (TRel.cons (by repeat (first | exact .head _ | apply List.Mem.tail))
+      (TRel.cons (by repeat (first | exact .head _ | apply List.Mem.tail)) .nil)))))))
 
-/-! ## 6. Shared WP Helpers & Per-Function WP Proofs (`A := False`, `<= std3`) -/
+/-! ## 4. Shared WP Helpers & Per-Function WP Proofs (`A := False`, `<= std3`) -/
 
 private theorem derTryProp_wp {okTy outTy : HareTy} (hok : okTy.isError = false)
     {α : Type} (toVal : α → Val okTy)
@@ -1018,8 +435,9 @@ private theorem derTryProp_wp {okTy outTy : HareTy} (hok : okTy.isError = false)
         (.there (.there .here)) ()) m)
     (hOk : ∀ v, res = .ok v → Expr.Wp [] Q Q A (K (toVal v)) m) :
     Expr.Wp [] Q Q A (.let_ (Expr.tryProp (derErrPart okTy outTy hok) e) K) m := by
-  dsimp only [Expr.tryProp, derErrPart, Expr.tryPropArms, Expr.injectUnwrap, Expr.errInjectExpr]
-  rw [Expr.Wp, Expr.Wp]; refine he _ ?_
+  dsimp only [Expr.tryProp, derErrPart, Expr.tryPropArms, Expr.injectUnwrap, Expr.errInjectExpr,
+    Expr.Wp]
+  refine he _ ?_
   cases res with
   | ok v =>
       dsimp only [derResultToVal, MatchArms.Wp, ValTagged.inj, Expr.Wp]
@@ -1088,14 +506,12 @@ private theorem derTagNonEmpty_wp {outTy : HareTy} (tagExp : UInt8) (tagBv : Bit
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hvlenNat : (BitVec.ofNat 64 t.valLen).toNat = t.valLen := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp,
-    Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]
-  simp only [derTlvToVal, vs_get_here, vs_get_there]
   refine ifOr_wp (b1 := (t.tag != tagExp)) (b2 := (t.valLen == 0))
     (fun P hP => by
-      dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]; rwa [u8_bne_bv t.tag tagExp tagBv htagBv])
+      dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits, derTlvToVal, vs_get_here, vs_get_there]
+      rwa [u8_bne_bv t.tag tagExp tagBv htagBv])
     (fun P hP => by
-      dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
+      dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits, derTlvToVal, vs_get_here, vs_get_there]
       rwa [bv64_eq_nat t.valLen 0 (by omega) (by decide)])
     (fun hbad => by dsimp only [derMkInv, Expr.Wp, Expr.mkTagged, CastOp.wp]; exact hBad t ht hbad)
     (fun hok => hOk t ht hsum hle (bool_eq_false_of_imp _ fun h => by simp [h] at hok)
@@ -1104,9 +520,9 @@ private theorem derTagNonEmpty_wp {outTy : HareTy} (tagExp : UInt8) (tagBv : Bit
 private theorem foldBeNat_bound (l : List UInt8) (a : Nat) :
     foldBeNat l a < (a + 1) * 256 ^ l.length := by
   induction l generalizing a with
-  | nil => simp [foldBeNat]
+  | nil => simp [foldBeNat, List.foldl]
   | cons x xs ih =>
-      simp only [foldBeNat, List.length_cons]
+      simp only [foldBeNat, List.foldl, List.length_cons]
       have hx := x.toNat_lt; have := ih (a * 256 + x.toNat)
       calc foldBeNat xs (a * 256 + x.toNat)
           < (a * 256 + x.toNat + 1) * 256 ^ xs.length := this
@@ -1122,8 +538,7 @@ private theorem derNextTlvBody_wp :
   have hNult : ∀ a b : BitVec 64, a.ult b = false → ¬ a.toNat < b.toNat := fun a b h => by
     simpa [BitVec.ult] using h
   unfold Func.wpBody derNextTlvBody
-  rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]
-  dsimp only [BinOp.wp, HareCmp.evalBits]
+  dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
   constructor
   · intro hlt2
     have h2 : bs.length < 2 := by have := hUlt _ _ hlt2; simp at this; omega
@@ -1132,14 +547,12 @@ private theorem derNextTlvBody_wp :
   · intro hge2
     have h2 : ¬ bs.length < 2 := by have := hNult _ _ hge2; simp at this; omega
     unfold derNextTlvSpec at hQ; simp only [h2, ↓reduceDIte] at hQ
-    rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]
     have h0lt : (0#64 : BitVec 64).toNat < src.len.toNat := by simp; omega
     simp only [h0lt, ↓reduceIte]; obtain ⟨p0, hp0, hload0⟩ := sliceBytes_load hs h0lt
     refine ⟨p0, _, hp0, hload0, ?_⟩
     let tag := bs[0]'(by omega)
     have h0eq : bs[(0#64 : BitVec 64).toNat]'(by omega) = tag := rfl
-    rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]; dsimp only [BinOp.wp]
-    rw [Expr.Wp]; dsimp only [BinOp.wp, HareCmp.evalBits]; rw [h0eq]
+    rw [h0eq]
     change (((tag &&& 0x1F).toBitVec == 0x1F#8) = true → _) ∧
       (((tag &&& 0x1F).toBitVec == 0x1F#8) = false → _)
     rw [u8_beq_bv (tag &&& 0x1F) 0x1F 0x1F#8]
@@ -1151,13 +564,11 @@ private theorem derNextTlvBody_wp :
     · intro hnht
       simp only [show ((bs[0]'(by omega) &&& 0x1F) == 0x1F) = false from hnht,
         Bool.false_eq_true, ↓reduceIte] at hQ
-      rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]
       have h1lt : (1#64 : BitVec 64).toNat < src.len.toNat := by simp; omega
       simp only [h1lt, ↓reduceIte]; obtain ⟨p1, hp1, hload1⟩ := sliceBytes_load hs h1lt
       refine ⟨p1, _, hp1, hload1, ?_⟩
       let b1 := bs[1]'(by omega)
       have h1eq : bs[(1#64 : BitVec 64).toNat]'(by omega) = b1 := rfl
-      rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]; dsimp only [BinOp.wp, HareCmp.evalBits]
       rw [h1eq, u8_lt_bv b1 0x80 0x80#8]
       constructor
       · intro hshort
@@ -1188,7 +599,6 @@ private theorem derNextTlvBody_wp :
       · intro hnshort
         have hsF : ¬ b1 < 0x80 := fun h => absurd (decide_eq_true h) (by simp [hnshort])
         simp only [show ¬ bs[1]'(by omega) < 0x80 from hsF, ↓reduceIte] at hQ
-        rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]; dsimp only [BinOp.wp, HareCmp.evalBits]
         rw [u8_beq_bv b1 0x80 0x80#8]
         constructor
         · intro hindef
@@ -1198,12 +608,11 @@ private theorem derNextTlvBody_wp :
         · intro hndef
           simp only [show (bs[1]'(by omega) == 0x80) = false from hndef,
             Bool.false_eq_true, ↓reduceIte] at hQ
-          rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]; dsimp only [BinOp.wp, CastOp.wp]
+          dsimp only [CastOp.wp]
           let nOctBv : BitVec 64 := evalIntCast .u8 .size (b1.toBitVec &&& 0x7F#8)
           have hnOctNat : nOctBv.toNat = (b1 &&& 0x7F).toNat :=
             evalIntCast_u8_toNat .size rfl (b1 &&& 0x7F)
           have ⟨hn1, _⟩ := u8_long_len_header b1 hsF (by simpa using hndef)
-          rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]; dsimp only [BinOp.wp, HareCmp.evalBits]
           constructor
           · intro hgt4
             have hgt4N : (b1 &&& 0x7F).toNat > 4 := by
@@ -1224,8 +633,6 @@ private theorem derNextTlvBody_wp :
             have h2pN : (2#64 + nOctBv).toNat = 2 + (b1 &&& 0x7F).toNat := by
               rw [BitVec.toNat_add, hnOctNat]; simp only [BitVec.toNat_ofNat]
               rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by decide)]
-            rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]; dsimp only [BinOp.wp]
-            rw [Expr.Wp]; dsimp only [BinOp.wp, HareCmp.evalBits]
             constructor
             · intro hhdrTr
               have htr : bs.length < 2 + (b1 &&& 0x7F).toNat := by
@@ -1243,8 +650,6 @@ private theorem derNextTlvBody_wp :
               simp only [show ¬ bs.length < 2 + (bs[1]'(by omega) &&& 0x7F).toNat from hok,
                 ↓reduceDIte] at hQ
               have h2lt : (2#64 : BitVec 64).toNat < src.len.toNat := by simp; omega
-              rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]
-              dsimp only [BinOp.wp, HareCmp.evalBits]
               simp only [h2lt, ↓reduceIte]; obtain ⟨p2, hp2, hload2⟩ := sliceBytes_load hs h2lt
               refine ⟨p2, _, hp2, hload2, ?_, ?_⟩
               · intro hz
@@ -1257,8 +662,7 @@ private theorem derNextTlvBody_wp :
                   (by simpa [IntTy.width] using hnz : (bs[2]'(by omega)).toBitVec ≠ 0#8)
                     (congrArg UInt8.toBitVec (eq_of_beq h))
                 simp only [hnzB, Bool.false_eq_true, ↓reduceIte] at hQ
-                rw [Expr.Wp, Expr.Wp, Expr.Wp, ExprList.Wp, Expr.Wp, ExprList.Wp, Expr.Wp,
-                  ExprList.Wp]; dsimp only [ValTuple.ofTup]
+                dsimp only [ExprList.Wp, ValTuple.ofTup]
                 intro Inv hclosed
                 let nOct := (b1 &&& 0x7F).toNat
                 let vlenSpec := foldBeNat (subBytes bs 2 (2 + nOct)) 0
@@ -1318,23 +722,22 @@ private theorem derNextTlvBody_wp :
                   intro d; induction d with
                   | zero =>
                       intro k acc hkd _ hfeq; apply hclosed
-                      dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits, List.length_nil]
-                      simp only [vt_get_here, vt_get_there]
+                      dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits, List.length_nil,
+                        vt_get_here, vt_get_there]
                       have hult : k.ult nOctBv = false := by
                         simpa [BitVec.ult] using (by omega : ¬ k.toNat < nOctBv.toNat)
                       dsimp only [nOctBv] at hult
                       refine ⟨fun h => absurd h (by simp [hult]), fun _ => ?_⟩
                       rw [show subBytes bs (2 + k.toNat) (2 + nOct) = [] by
                         rw [show 2 + k.toNat = 2 + nOct by omega]; simp [subBytes]] at hfeq
-                      simp only [foldBeNat] at hfeq
+                      simp only [foldBeNat, List.foldl] at hfeq
                       rw [show acc = BitVec.ofNat 64 vlenSpec from BitVec.eq_of_toNat_eq (by
                         rw [hfeq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)])]
                       exact hAfterLoop
                   | succ d ih =>
                       intro k acc hkd haccLt hfeq; apply hclosed
                       dsimp only [Expr.Wp, ExprList.Wp, BinOp.wp, HareCmp.evalBits, CastOp.wp,
-                        ValTuple.ofTup, List.length_nil]
-                      simp only [vt_get_here, vt_get_there]
+                        ValTuple.ofTup, List.length_nil, vt_get_here, vt_get_there]
                       have hult : k.ult nOctBv = true := by
                         simpa [BitVec.ult] using (by omega : k.toNat < nOctBv.toNat)
                       dsimp only [nOctBv] at hult
@@ -1361,7 +764,7 @@ private theorem derNextTlvBody_wp :
                       · rw [hk'Nat, hacc'Nat, Nat.pow_succ]; have := bk.toNat_lt; omega
                       · rw [hk'Nat, hacc'Nat, hbkEq]
                         rw [subBytes_cons_split (by omega) (by omega)] at hfeq
-                        simpa [foldBeNat, Nat.add_assoc] using hfeq
+                        simpa [foldBeNat, List.foldl, Nat.add_assoc] using hfeq
                 exact hinv nOct 0#64 0#64 (by simp) (by simp) (by simp [vlenSpec])
 
 private theorem derValidateIntBody_wp :
@@ -1381,7 +784,7 @@ private theorem derValidateIntBody_wp :
         by_cases htg : (t.tag != 0x02) = true <;> (simp_all [derIntValidBytes]; exact hQ))
     fun t ht hsum hle htgF hvpos hvoffNat _ => ?_
   rw [ht] at hQ; simp only [htgF, Bool.false_eq_true, ↓reduceIte] at hQ
-  rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]; dsimp only [BinOp.wp, HareCmp.evalBits]
+  dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
   rw [bv64_eq_nat t.valLen 1 (by omega) (by decide)]
   constructor
   · intro h1
@@ -1397,10 +800,8 @@ private theorem derValidateIntBody_wp :
     have h1Nat : (BitVec.ofNat 64 t.valOff + 1#64).toNat = t.valOff + 1 := by
       rw [BitVec.toNat_add, hvoffNat]; simp; omega
     have h1lt : (BitVec.ofNat 64 t.valOff + 1#64).toNat < src.len.toNat := by omega
-    rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]
     simp only [h0lt, ↓reduceIte]; obtain ⟨p0, hp0, hload0⟩ := sliceBytes_load hs h0lt
     refine ⟨p0, _, hp0, hload0, ?_⟩
-    rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]; dsimp only [BinOp.wp]; rw [Expr.Wp]
     simp only [h1lt, ↓reduceIte]; obtain ⟨p1, hp1, hload1⟩ := sliceBytes_load hs h1lt
     refine ⟨p1, _, hp1, hload1, ?_⟩
     let b0 := bs[t.valOff]'(by omega); let b1 := bs[t.valOff + 1]'(by omega)
@@ -1411,18 +812,53 @@ private theorem derValidateIntBody_wp :
         b0 :: b1 :: subBytes bs (t.valOff + 2) (t.valOff + t.valLen) := by
       rw [subBytes_cons_split (by omega) (by omega), subBytes_cons_split (by omega) (by omega)]
     rw [hsub2] at hQ; dsimp only [derIntValidBytes] at hQ
-    have hcond : ∀ (x y : UInt8),
-        ((x.toBitVec == 0x00#8) = (x == 0x00)) ∧ (y.toBitVec.ult 0x80#8 = decide (y < 0x80)) ∧
-        ((x.toBitVec == 0xFF#8) = (x == 0xFF)) ∧ ((0x80#8).ule y.toBitVec = decide (y ≥ 0x80)) :=
-      fun ⟨x⟩ ⟨y⟩ =>
-        ⟨by revert x; decide, by revert y; decide, by revert x; decide, by revert y; decide⟩
-    have ⟨hc1, hc2, hc3, hc4⟩ := hcond b0 b1
     dsimp only [derMkInv, Expr.Wp, ExprFields.Wp, Expr.or_, Expr.and_, BinOp.wp, HareCmp.evalBits,
       Expr.mkTagged, CastOp.wp]
-    rw [hc1, hc2, hc3, hc4]
+    rw [u8_beq_bv b0 0x00 0x00#8, u8_lt_bv b1 0x80 0x80#8,
+      u8_beq_bv b0 0xFF 0xFF#8, u8_ule_bv b1 0x80 0x80#8]
     cases h1 : (b0 == 0x00) <;> cases h2 : decide (b1 < 0x80) <;>
       cases h3 : (b0 == 0xFF) <;> cases h4 : decide (b1 ≥ 0x80) <;>
       simp_all [derResultToVal, derSpanToVal]
+
+private theorem wp_let_u8_sliceIndex {σ : HareTy}
+    {Q : Post σ} {A : AbortPost} {m : Mem 64} {s : Val HareTy.u8.slice}
+    {idx : Val HareTy.size} {K : Val HareTy.u8 → Expr Val Label FnSpec σ σ}
+    (h : if idx.toNat < s.len.toNat then
+      ∃ p v, s.data = some p ∧
+        loadHare m HareTy.u8 (p.addr + BitVec.ofNat 64 (idx.toNat * HareTy.u8.stride)) = some v ∧
+        Expr.Wp [] Q Q A (K v) m
+      else A AbortReason.indexOob m) :
+    Expr.Wp [] Q Q A (((Expr.var s).sliceIndex (Expr.var idx)).let_ K) m := by
+  dsimp only [Expr.Wp]; exact h
+
+private theorem wp_if {σ : HareTy} {Q : Post σ} {A : AbortPost} {m : Mem 64}
+    {c : Expr Val Label FnSpec σ .bool} {eT eF : Expr Val Label FnSpec σ σ} {b : Bool}
+    (hc : ∀ P : Post .bool, P b m → Expr.Wp [] P Q A c m)
+    (hT : b = true → Expr.Wp [] Q Q A eT m)
+    (hF : b = false → Expr.Wp [] Q Q A eF m) :
+    Expr.Wp [] Q Q A (c.if_ eT eF) m := by
+  dsimp only [Expr.Wp]
+  exact hc _ ⟨fun ht => by cases ht; exact hT rfl, fun hf => by cases hf; exact hF rfl⟩
+
+private theorem wp_if_sliceEq {σ : HareTy} {Q : Post σ} {A : AbortPost} {m : Mem 64}
+    {s : Val HareTy.u8.slice} {bs : List UInt8} {R : Mem 64 → Prop}
+    (hs : sliceBytes s bs R m) (pat : List UInt8) (hpat : pat.length < 2 ^ 64)
+    {eT eF : Expr Val Label FnSpec σ σ}
+    (hT : (bs == pat) = true → Expr.Wp [] Q Q A eT m)
+    (hF : (bs == pat) = false → Expr.Wp [] Q Q A eF m) :
+    Expr.Wp [] Q Q A ((sliceEqConstExpr s pat).if_ eT eF) m :=
+  wp_if (fun _ hP => sliceEqConstExpr_wp hs pat hpat hP) hT hF
+
+private theorem wp_if_not_sliceEq {σ : HareTy} {Q : Post σ} {A : AbortPost} {m : Mem 64}
+    {s : Val HareTy.u8.slice} {bs : List UInt8} {R : Mem 64 → Prop}
+    (hs : sliceBytes s bs R m) (pat : List UInt8) (hpat : pat.length < 2 ^ 64)
+    {eT eF : Expr Val Label FnSpec σ σ}
+    (hT : (bs != pat) = true → Expr.Wp [] Q Q A eT m)
+    (hF : (bs != pat) = false → Expr.Wp [] Q Q A eF m) :
+    Expr.Wp [] Q Q A ((!ₕ sliceEqConstExpr s pat).if_ eT eF) m :=
+  wp_if (b := (bs != pat)) (fun _ hP => by
+    dsimp only [Expr.Wp, UnOp.wp, UnOp.eval]
+    exact sliceEqConstExpr_wp hs pat hpat hP) hT hF
 
 private theorem derReadU64Body_wp :
     ∀ args m Q A, derReadU64SpecFn args m Q A →
@@ -1444,8 +880,8 @@ private theorem derReadU64Body_wp :
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hvlenNat : (BitVec.ofNat 64 sp.valLen).toNat = sp.valLen := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]
-  simp only [derSpanToVal, vs_get_here, vs_get_there]; rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]
+  refine wp_let_u8_sliceIndex ?_
+  dsimp only [derSpanToVal, vs_get_here, vs_get_there]
   have h0lt : (BitVec.ofNat 64 sp.valOff).toNat < src.len.toNat := by omega
   simp only [h0lt, ↓reduceIte]; obtain ⟨p0, hp0, hload0⟩ := sliceBytes_load hs h0lt
   refine ⟨p0, _, hp0, hload0, ?_⟩
@@ -1459,8 +895,11 @@ private theorem derReadU64Body_wp :
     Bool.eq_iff_iff.mpr <| by simp only [BitVec.ult, decide_eq_true_eq, hvlenNat]; simp
   refine ifOr_wp (b1 := decide (b0 ≥ 0x80)) (b2 := decide (sp.valLen > 9))
     (fun P hP => by
-      dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]; rwa [u8_ule_bv b0 0x80 0x80#8])
-    (fun P hP => by dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]; rwa [hgt9])
+      dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits, derSpanToVal, vs_get_here, vs_get_there]
+      rwa [u8_ule_bv b0 0x80 0x80#8])
+    (fun P hP => by
+      dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits, derSpanToVal, vs_get_here, vs_get_there]
+      rwa [hgt9])
     (fun hbad => by
       dsimp only [derMkInv, Expr.Wp, Expr.mkTagged, CastOp.wp]
       simp only [hbad, Bool.true_or, ↓reduceIte] at hQ; exact hQ)
@@ -1468,17 +907,17 @@ private theorem derReadU64Body_wp :
   simp only [hok, Bool.false_or] at hQ
   refine ifAnd_wp (b1 := (sp.valLen == 9)) (b2 := (b0 != 0x00))
     (fun P hP => by
-      dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
+      dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits, derSpanToVal, vs_get_here, vs_get_there]
       rwa [bv64_eq_nat sp.valLen 9 (by omega) (by decide)])
     (fun P hP => by
-      dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]; rwa [u8_bne_bv b0 0x00 0x00#8])
+      dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits, derSpanToVal, vs_get_here, vs_get_there]
+      rwa [u8_bne_bv b0 0x00 0x00#8])
     (fun hbad9 => by
       dsimp only [derMkInv, Expr.Wp, Expr.mkTagged, CastOp.wp]
       simp only [hbad9, ↓reduceIte] at hQ; exact hQ)
     fun hok9 => ?_
   simp only [hok9, Bool.false_eq_true, ↓reduceIte] at hQ
-  rw [Expr.Wp, Expr.Wp, Expr.Wp, ExprList.Wp, Expr.Wp, ExprList.Wp, Expr.Wp, ExprList.Wp]
-  dsimp only [ValTuple.ofTup]; intro Inv hclosed
+  intro Inv hclosed
   let targetVal : UInt64 := foldBeU64 (b0 :: subBytes bs (sp.valOff + 1) (sp.valOff + sp.valLen)) 0
   have hinv : ∀ d (k : BitVec 64) (acc : UInt64),
       k.toNat + d = sp.valLen →
@@ -1488,20 +927,18 @@ private theorem derReadU64Body_wp :
     | zero =>
         intro k acc hkd hfeq; apply hclosed
         dsimp only [Expr.Wp, ExprFields.Wp, BinOp.wp, HareCmp.evalBits, Expr.mkTagged, CastOp.wp,
-          List.length_nil, Nat.sub_self, unwind]
-        simp only [vt_get_here, vt_get_there]
+          List.length_nil, Nat.sub_self, unwind, vt_get_here, vt_get_there]
         have hult : k.ult (BitVec.ofNat 64 sp.valLen) = false := by
           simpa [BitVec.ult, hvlenNat] using (by omega : ¬ k.toNat < sp.valLen)
         refine ⟨fun h => absurd h (by simp [hult]), fun _ => ?_⟩
         rw [show subBytes bs (sp.valOff + k.toNat) (sp.valOff + sp.valLen) = [] by
           rw [show sp.valOff + k.toNat = sp.valOff + sp.valLen by omega]; simp [subBytes]] at hfeq
-        simp only [foldBeU64] at hfeq; rw [hfeq]
+        simp only [foldBeU64, List.foldl] at hfeq; rw [hfeq]
         change Q _ m; simpa [derResultToVal, derU64ToVal] using hQ
     | succ d ih =>
         intro k acc hkd hfeq; apply hclosed
         dsimp only [Expr.Wp, ExprList.Wp, BinOp.wp, HareCmp.evalBits, CastOp.wp, ValTuple.ofTup,
-          List.length_nil, Nat.sub_self, unwind]
-        simp only [vt_get_here, vt_get_there]
+          List.length_nil, Nat.sub_self, unwind, vt_get_here, vt_get_there]
         have hult : k.ult (BitVec.ofNat 64 sp.valLen) = true := by
           simpa [BitVec.ult, hvlenNat] using (by omega : k.toNat < sp.valLen)
         refine ⟨fun _ => ?_, fun h => absurd h (by simp [hult])⟩
@@ -1519,7 +956,7 @@ private theorem derReadU64Body_wp :
         have hk' : (k + 1#64).toNat = k.toNat + 1 := by rw [BitVec.toNat_add]; simp; omega
         rw [hstepBv]; refine ih (k + 1#64) (acc * 256 + bk.toUInt64) (by omega) ?_
         rw [hk', hbkEq]; rw [subBytes_cons_split (by omega) (by omega)] at hfeq
-        simpa [foldBeU64, Nat.add_assoc] using hfeq
+        simpa [foldBeU64, List.foldl, Nat.add_assoc] using hfeq
   exact hinv sp.valLen 0#64 0 (by simp) (by dsimp only [targetVal]; rw [← hsubCons]; simp)
 
 private theorem derValidateOidBody_wp :
@@ -1546,8 +983,7 @@ private theorem derValidateOidBody_wp :
   simp only [derOidValidBytes, show (subBytes bs t.valOff (t.valOff + t.valLen)).isEmpty = false
     from hvalNe, Bool.not_false, Bool.true_and,
     show (subBytes bs t.valOff (t.valOff + t.valLen)).length = t.valLen from hvalLen] at hQ
-  rw [Expr.Wp, Expr.Wp, Expr.Wp, ExprList.Wp, Expr.Wp, ExprList.Wp, Expr.Wp, ExprList.Wp,
-    Expr.Wp, ExprList.Wp]; dsimp only [ValTuple.ofTup]; intro Inv hclosed
+  intro Inv hclosed
   have hAfter : ∀ okB : Bool, okB = derOidValidLoop val true 0 t.valLen →
       Expr.Wp [] Q Q A (ifₕ .var okB thenₕ
         .mkTagged .here (.mkStruct "der_span" false
@@ -1566,8 +1002,8 @@ private theorem derValidateOidBody_wp :
     intro d; induction d with
     | zero =>
         intro k arcB atStart hkd _ hrel; apply hclosed
-        dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits, List.length_nil, Nat.sub_self, unwind]
-        simp only [vt_get_here, vt_get_there]
+        dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits, List.length_nil, Nat.sub_self, unwind,
+          vt_get_here, vt_get_there]
         have hult : k.ult (BitVec.ofNat 64 t.valLen) = false := by
           simpa [BitVec.ult, hvlenNat] using (by omega : ¬ k.toNat < t.valLen)
         refine ⟨fun h => absurd h (by simp [hult]), fun _ => ?_⟩
@@ -1576,8 +1012,7 @@ private theorem derValidateOidBody_wp :
     | succ d ih =>
         intro k arcB atStart hkd harc hrel; apply hclosed
         dsimp only [Expr.Wp, ExprList.Wp, BinOp.wp, HareCmp.evalBits, Expr.and_, ValTuple.ofTup,
-          List.length_nil]
-        simp only [vt_get_here, vt_get_there]
+          List.length_nil, vt_get_here, vt_get_there]
         have hult : k.ult (BitVec.ofNat 64 t.valLen) = true := by
           simpa [BitVec.ult, hvlenNat] using (by omega : k.toNat < t.valLen)
         refine ⟨fun _ => ?_, fun h => absurd h (by simp [hult])⟩
@@ -1660,7 +1095,7 @@ private theorem derValidateBitStrBody_wp :
   have hvalLen : val.length = t.valLen := by rw [subBytes_length (by omega) (by omega)]; omega
   have hvalPos : 0 < val.length := by omega
   have h0lt : (BitVec.ofNat 64 t.valOff).toNat < src.len.toNat := by omega
-  rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]
+  dsimp only [Expr.Wp]
   simp only [h0lt, ↓reduceIte]; obtain ⟨p0, hp0, hload0⟩ := sliceBytes_load hs h0lt
   refine ⟨p0, _, hp0, hload0, ?_⟩
   let u := bs[t.valOff]'(by omega)
@@ -1671,7 +1106,7 @@ private theorem derValidateBitStrBody_wp :
   unfold derBitStrValidBytes at hQ
   simp only [show 0 < (subBytes bs t.valOff (t.valOff + t.valLen)).length from hvalPos,
     ↓reduceDIte, show (subBytes bs t.valOff (t.valOff + t.valLen))[0]'hvalPos = u from hval0] at hQ
-  rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]; dsimp only [BinOp.wp, HareCmp.evalBits]
+  dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
   rw [u8_ult_bv u 7 7#8]
   constructor
   · intro huGt; dsimp only [derMkInv, Expr.Wp, Expr.mkTagged, CastOp.wp]
@@ -1685,7 +1120,6 @@ private theorem derValidateBitStrBody_wp :
       BitVec.eq_of_toNat_eq (by
         rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by simp [hvlenNat]; omega)), hvlenNat]
         simp; omega)
-    rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]; dsimp only [BinOp.wp, HareCmp.evalBits]
     rw [bv64_eq_nat t.valLen 1 (by omega) (by decide)]
     constructor
     · intro h1; have h1n : t.valLen = 1 := eq_of_beq h1
@@ -1704,7 +1138,6 @@ private theorem derValidateBitStrBody_wp :
       have hge2 : 2 ≤ t.valLen := by have : t.valLen ≠ 1 := (fun h => by simp [h] at hn1); omega
       simp only [show (subBytes bs t.valOff (t.valOff + t.valLen)).length = t.valLen from hvalLen,
         hn1, Bool.false_eq_true, ↓reduceIte] at hQ
-      rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]; dsimp only [BinOp.wp, HareCmp.evalBits]
       rw [u8_beq_bv u 0 0#8]
       constructor
       · intro hu0
@@ -1752,8 +1185,7 @@ private theorem derValidateOctetStrBody_wp :
     (fun h => by rw [h] at hQ; exact hQ) (fun h => by rw [h] at hQ; exact hQ) fun t ht => ?_
   rw [ht] at hQ; dsimp only at hQ
   dsimp only [derMkInv, Expr.Wp, ExprFields.Wp, BinOp.wp, HareCmp.evalBits, Expr.mkTagged,
-    CastOp.wp]
-  simp only [derTlvToVal, vs_get_here, vs_get_there]
+    CastOp.wp, derTlvToVal, vs_get_here, vs_get_there]
   rw [u8_bne_bv t.tag 0x04 0x04#8]
   constructor
   · intro hne; simp only [hne, ↓reduceIte] at hQ; exact hQ
@@ -1775,17 +1207,15 @@ private theorem derParseSpkiBody_wp :
       BitVec.eq_of_toNat_eq (by rw [hbv _ hbd, hl])]
     exact bv64_ne_nat _ _ (by omega) hbd
   unfold Func.wpBody derParseSpkiBody; unfold derParseSpkiSpec at hQ
-  rw [Expr.Wp, Expr.Wp, Expr.Wp]
   refine derCallTryProp_wp rfl derNextTlvSpec derTlvToVal hs
     (fun h => by rw [h] at hQ; exact hQ) (fun h => by rw [h] at hQ; exact hQ) fun tSeq htSeq => ?_
   rw [htSeq] at hQ; dsimp only at hQ; obtain ⟨hSeqSum, hSeqLe, _⟩ := der_tlv_canonical htSeq
-  rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]
-  simp only [derTlvToVal, vs_get_here, vs_get_there]
   refine ifOr_wp (b1 := (tSeq.tag != 0x30)) (b2 := (tSeq.nextOff != bs.length))
     (fun P hP => by
-      dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]; rwa [u8_bne_bv tSeq.tag 0x30 0x30#8])
+      dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits, derTlvToVal, vs_get_here, vs_get_there]
+      rwa [u8_bne_bv tSeq.tag 0x30 0x30#8])
     (fun P hP => by
-      dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
+      dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits, derTlvToVal, vs_get_here, vs_get_there]
       rwa [hEndNe src bs _ hlenS hbound hSeqLe])
     (fun hbad => by
       dsimp only [derMkInv, Expr.Wp, Expr.mkTagged, CastOp.wp]
@@ -1798,20 +1228,18 @@ private theorem derParseSpkiBody_wp :
   rw [hSeqOffNat, hSeqNextNat] at hseq
   let seqBs := subBytes bs tSeq.valOff tSeq.nextOff
   have hSeqLen := hseq.1; have hSeqBound := sliceBytes_len_lt hseq
-  rw [Expr.Wp, Expr.Wp, Expr.Wp]
   refine derCallTryProp_wp rfl derNextTlvSpec derTlvToVal hseq
     (fun h => by rw [h] at hQ; exact hQ) (fun h => by rw [h] at hQ; exact hQ) fun tAlg htAlg => ?_
   rw [htAlg] at hQ; dsimp only at hQ; obtain ⟨hAlgSum, hAlgLe, _⟩ := der_tlv_canonical htAlg
-  rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp,
-    Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]
-  simp only [derTlvToVal, vs_get_here, vs_get_there]
-  rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]; dsimp only [BinOp.wp, HareCmp.evalBits]
-  rw [u8_bne_bv tAlg.tag 0x30 0x30#8]
-  constructor
-  · intro hne; dsimp only [derMkInv, Expr.Wp, Expr.mkTagged, CastOp.wp]
-    simp only [hne, ↓reduceIte] at hQ; exact hQ
-  · intro hAlgOk
-    simp only [hAlgOk, Bool.false_eq_true, ↓reduceIte] at hQ
+  refine wp_if (b := (tAlg.tag != 0x30))
+    (fun P hP => by
+      dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits, derTlvToVal, vs_get_here, vs_get_there]
+      rwa [u8_bne_bv tAlg.tag 0x30 0x30#8])
+    (fun hne => by
+      dsimp only [derMkInv, Expr.Wp, Expr.mkTagged, CastOp.wp]
+      simp only [hne, ↓reduceIte] at hQ; exact hQ)
+    fun hAlgOk => ?_
+  · simp only [hAlgOk, Bool.false_eq_true, ↓reduceIte] at hQ
     have hAlgOffNat := hbv tAlg.valOff (by omega); have hAlgLenNat := hbv tAlg.valLen (by omega)
     have hAlgNextNat := hbv tAlg.nextOff (by omega)
     refine subslice_add_wp_elim hseq (lo := BitVec.ofNat 64 tAlg.valOff)
@@ -1819,12 +1247,9 @@ private theorem derParseSpkiBody_wp :
     rw [hAlgOffNat, hAlgLenNat] at halg
     let algBs := subBytes seqBs tAlg.valOff (tAlg.valOff + tAlg.valLen)
     have hAlgBLen := halg.1; have hAlgBBound := sliceBytes_len_lt halg
-    rw [Expr.Wp, Expr.Wp, Expr.Wp]
     refine derCallTryProp_wp rfl derValidateOidSpec derSpanToVal halg
       (fun h => by rw [h] at hQ; exact hQ) (fun h => by rw [h] at hQ; exact hQ) fun oid1 hoid1 => ?_
     rw [hoid1] at hQ; dsimp only at hQ; obtain ⟨hOid1Sum, hOid1Le, _, _⟩ := der_oid_canonical hoid1
-    rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]
-    simp only [derSpanToVal, vs_get_here, vs_get_there]
     have hO1OffNat := hbv oid1.valOff (by omega); have hO1LenNat := hbv oid1.valLen (by omega)
     have hO1NextNat := hbv oid1.nextOff (by omega)
     refine subslice_add_wp_elim halg (lo := BitVec.ofNat 64 oid1.valOff)
@@ -1837,26 +1262,22 @@ private theorem derParseSpkiBody_wp :
     rw [hAlgNextNat, hSeqLen] at hkr
     let keyRestBs := subBytes seqBs tAlg.nextOff seqBs.length
     have hKrLen := hkr.1; have hKrBound := sliceBytes_len_lt hkr
-    rw [Expr.Wp, Expr.Wp, Expr.Wp]
     refine derCallTryProp_wp rfl derValidateBitStrSpec derBitStrToVal hkr
       (fun h => by rw [h] at hQ; exact hQ) (fun h => by rw [h] at hQ; exact hQ) fun kbs hkbs => ?_
     rw [hkbs] at hQ; dsimp only at hQ
     obtain ⟨hKbsSum, hKbsLe, _, _⟩ := der_bitstring_canonical hkbs
-    rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp,
-      Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]
-    simp only [derBitStrToVal, vs_get_here, vs_get_there]
     refine ifOr_wp (b1 := (kbs.nextOff != keyRestBs.length)) (b2 := (kbs.unusedBits != 0))
       (fun P hP => by
-        dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
+        dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits, derBitStrToVal, vs_get_here, vs_get_there]
         rwa [hEndNe keyRest keyRestBs _ hKrLen hKrBound hKbsLe])
       (fun P hP => by
-        dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]; rwa [u8_bne_bv kbs.unusedBits 0 0#8])
+        dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits, derBitStrToVal, vs_get_here, vs_get_there]
+        rwa [u8_bne_bv kbs.unusedBits 0 0#8])
       (fun hbad => by
         dsimp only [derMkInv, Expr.Wp, Expr.mkTagged, CastOp.wp]
         dsimp only [keyRestBs, seqBs] at hbad; simp only [hbad, ↓reduceIte] at hQ; exact hQ)
       fun hokK => ?_
     dsimp only [keyRestBs, seqBs] at hokK; simp only [hokK, Bool.false_eq_true, ↓reduceIte] at hQ
-    rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]; dsimp only [BinOp.wp]; rw [Expr.Wp]
     have hSeqBsLen : seqBs.length = tSeq.nextOff - tSeq.valOff :=
       subBytes_length (by omega) hSeqLe
     have hKrBsLen : keyRestBs.length = seqBs.length - tAlg.nextOff :=
@@ -1870,25 +1291,26 @@ private theorem derParseSpkiBody_wp :
     have hKeyOffBv : (BitVec.ofNat 64 tSeq.valOff + BitVec.ofNat 64 tAlg.nextOff) +
         BitVec.ofNat 64 kbs.dataOff = BitVec.ofNat 64 (tSeq.valOff + tAlg.nextOff + kbs.dataOff) :=
       BitVec.eq_of_toNat_eq (by rw [hKeyOffNat, hbv _ (by omega)])
-    rw [Expr.Wp]
-    refine sliceEqConstExpr_wp hoid1S oidEd25519 (by decide) ⟨fun hEd => ?_, fun hnEd => ?_⟩
+    refine wp_if_sliceEq hoid1S oidEd25519 (by decide) (fun hEd => ?_) (fun hnEd => ?_)
     · simp only [hEd, ↓reduceIte] at hQ
       refine ifOr_wp (b1 := (oid1.nextOff != algBs.length)) (b2 := (kbs.dataLen != 32))
         (fun P hP => by
-          dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
+          dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits, derSpanToVal, vs_get_here, vs_get_there]
           rwa [hEndNe algBody algBs _ hAlgBLen hAlgBBound hOid1Le])
         (fun P hP => by
-          dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
+          dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits, derBitStrToVal, vs_get_here,
+            vs_get_there]
           rwa [bv64_ne_nat kbs.dataLen 32 (by omega) (by decide)])
         (fun hbad => by
           dsimp only [derMkInv, Expr.Wp, Expr.mkTagged, CastOp.wp]
           dsimp only [algBs, seqBs] at hbad; simp only [hbad, ↓reduceIte] at hQ; exact hQ)
         fun hokE => by
           dsimp only [algBs, seqBs] at hokE; simp only [hokE, Bool.false_eq_true, ↓reduceIte] at hQ
-          dsimp only [Expr.Wp, ExprFields.Wp, Expr.mkTagged, CastOp.wp]
+          dsimp only [Expr.Wp, ExprFields.Wp, Expr.mkTagged, CastOp.wp, derTlvToVal,
+            derBitStrToVal, vs_get_here, vs_get_there]
           simpa [derResultToVal, spkiKeyToVal, hKeyOffBv] using hQ
-    · simp only [hnEd, Bool.false_eq_true, ↓reduceIte] at hQ; rw [Expr.Wp]
-      refine sliceEqConstExpr_wp hoid1S oidEcPubKey (by decide) ⟨fun hEc => ?_, fun hnEc => ?_⟩
+    · simp only [hnEd, Bool.false_eq_true, ↓reduceIte] at hQ
+      refine wp_if_sliceEq hoid1S oidEcPubKey (by decide) (fun hEc => ?_) (fun hnEc => ?_)
       · simp only [hEc, ↓reduceIte] at hQ
         refine subslice_wp_elim halg (lo := BitVec.ofNat 64 oid1.nextOff) (hi := algBody.len)
           (by rw [hO1NextNat, hAlgBLen]; exact hOid1Le) (by rw [hAlgBLen]; exact Nat.le_refl _)
@@ -1896,14 +1318,11 @@ private theorem derParseSpkiBody_wp :
         rw [hO1NextNat, hAlgBLen] at hpr
         let paramBs := subBytes algBs oid1.nextOff algBs.length
         have hPrLen := hpr.1; have hPrBound := sliceBytes_len_lt hpr
-        rw [Expr.Wp, Expr.Wp, Expr.Wp]
         refine derCallTryProp_wp rfl derValidateOidSpec derSpanToVal hpr
           (fun h => by rw [h] at hQ; exact hQ) (fun h => by rw [h] at hQ; exact hQ)
           fun oid2 hoid2 => ?_
         rw [hoid2] at hQ; dsimp only at hQ
         obtain ⟨hOid2Sum, hOid2Le, _, _⟩ := der_oid_canonical hoid2
-        rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]
-        simp only [derSpanToVal, vs_get_here, vs_get_there]
         have hO2OffNat := hbv oid2.valOff (by omega); have hO2LenNat := hbv oid2.valLen (by omega)
         refine subslice_add_wp_elim hpr (lo := BitVec.ofNat 64 oid2.valOff)
           (len := BitVec.ofNat 64 oid2.valLen) (by omega) fun oid2S ⟨Ro2, hoid2S⟩ => ?_
@@ -1911,10 +1330,12 @@ private theorem derParseSpkiBody_wp :
         let oid2Bs := subBytes paramBs oid2.valOff (oid2.valOff + oid2.valLen)
         refine ifOr_wp (b1 := (oid2.nextOff != paramBs.length)) (b2 := (kbs.dataLen != 65))
           (fun P hP => by
-            dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
+            dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits, derSpanToVal, vs_get_here,
+              vs_get_there]
             rwa [hEndNe paramRest paramBs _ hPrLen hPrBound hOid2Le])
           (fun P hP => by
-            dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
+            dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits, derBitStrToVal, vs_get_here,
+              vs_get_there]
             rwa [bv64_ne_nat kbs.dataLen 65 (by omega) (by decide)])
           (fun hbad => by
             dsimp only [derMkInv, Expr.Wp, Expr.mkTagged, CastOp.wp]
@@ -1930,9 +1351,8 @@ private theorem derParseSpkiBody_wp :
         have hK65Eq : kbs.dataLen = 65 := by simpa using hK65F
         dsimp only [paramBs, algBs, seqBs] at hO2F
         simp only [hO2F, hK65F, Bool.false_or, Bool.or_false] at hQ
-        rw [Expr.Wp, Expr.Wp]; dsimp only [UnOp.wp, UnOp.eval]
-        refine sliceEqConstExpr_wp hoid2S oidPrime256v1 (by decide)
-          ⟨fun hnP256 => ?_, fun hP256 => ?_⟩
+        refine wp_if_not_sliceEq hoid2S oidPrime256v1 (by decide)
+          (fun hnP256 => ?_) (fun hP256 => ?_)
         · have hP256Ne : (oid2Bs != oidPrime256v1) = true := hnP256
           dsimp only [oid2Bs, paramBs, algBs, seqBs] at hP256Ne
           simp only [hP256Ne, ↓reduceIte] at hQ
@@ -1943,7 +1363,7 @@ private theorem derParseSpkiBody_wp :
           have hKeyLt : ((BitVec.ofNat 64 tSeq.valOff + BitVec.ofNat 64 tAlg.nextOff) +
               BitVec.ofNat 64 kbs.dataOff).toNat < src.len.toNat := by omega
           dsimp only [derMkInv, Expr.Wp, ExprFields.Wp, BinOp.wp, HareCmp.evalBits, Expr.mkTagged,
-            CastOp.wp]
+            CastOp.wp, derTlvToVal, derBitStrToVal, derSpanToVal, vs_get_here, vs_get_there]
           simp only [hKeyLt, ↓reduceIte]; obtain ⟨pk, hpk, hloadk⟩ := sliceBytes_load hs hKeyLt
           refine ⟨pk, _, hpk, hloadk, ?_⟩
           let k0 := bs[tSeq.valOff + tAlg.nextOff + kbs.dataOff]'(by omega)
@@ -1960,7 +1380,7 @@ private theorem derParseSpkiBody_wp :
       · simp only [hnEc, Bool.false_eq_true, ↓reduceIte] at hQ
         dsimp only [derMkInv, Expr.Wp, Expr.mkTagged, CastOp.wp]; exact hQ
 
-theorem asn1Mod_wp : asn1Mod.Wp asn1Specs := by
+public theorem asn1Mod_wp : asn1Mod.Wp asn1Specs := by
   unfold ClosedModule.Wp asn1Mod asn1Specs
   exact ⟨derNextTlvSpecFn, derNextTlvBody_wp,
     derValidateIntSpecFn, derValidateIntBody_wp,
@@ -1972,13 +1392,11 @@ theorem asn1Mod_wp : asn1Mod.Wp asn1Specs := by
     trel_fnSpec_refl _⟩
 
 /-- **Headline `ClosedModule.toT_ok` theorem for `Hare.Std.Asn1` (`<= std3`, abort-free).** -/
-theorem asn1Mod_toT_ok :
+public theorem asn1Mod_toT_ok :
     ∃ Γ : LeanQbe.T.Env,
       ModuleOk Γ asn1TMod ∧
       TRel (fun sig spec sym => FnOk Γ sig.1 sig.2 spec sym)
         asn1Specs asn1Mod.exportSyms :=
   asn1Mod.toT_ok asn1Mod_wf asn1Mod_wp
-
-end
 
 end LeanQbe.T.Frontend.Hare.Std.Asn1
