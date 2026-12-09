@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FbCallees
 public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_certify_unit
 import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_max_vars
 import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_add_ticks
@@ -42,6 +43,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Definition
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Src.Definition
 open LeanQbe.T.Examples.Kissat.Spec.Definition
 open LeanQbe.T.Examples.Kissat.Spec.Kitten
@@ -80,94 +82,54 @@ public theorem deps_nodup :
 public theorem cert : SegCert deps Src.Definition.fns Spec.Definition.specs := by
   intro Γ hDeps hOwn
   have hKMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec :=
-    hDeps.has (e := ⟨"kitten_max_vars", [i64], [i64], kittenMaxVarsSpec, true⟩)
-      (by simp [deps]) (by unfold kittenMaxVarsSpec; xfree)
+    SpecTable.has_at hDeps 0 rfl (by unfold kittenMaxVarsSpec; xfree)
   have hAssignLvl0 : Γ.Has "kissat_assign_at_level" assignAtLevel0Spec :=
-    hDeps.has (e := ⟨"kissat_assign_at_level", [i64, i32, i32, i32], [],
-        assignAtLevel0Spec, true⟩)
-      (by simp [deps]) (by unfold assignAtLevel0Spec; xfree)
+    SpecTable.has_at hDeps 1 rfl (by unfold assignAtLevel0Spec; xfree)
   have hKInit : Γ.Has "kitten_init" kittenInitUnitSpec :=
-    hDeps.has (e := ⟨"kitten_init", [i64, i32], [], kittenInitUnitSpec, true⟩)
-      (by simp [deps]) (by unfold kittenInitUnitSpec; xfree)
+    SpecTable.has_at hDeps 2 rfl (by unfold kittenInitUnitSpec; xfree)
   have hKAdd : Γ.Has "kitten_add_clause" kittenAddClauseUnitSpec :=
-    hDeps.has (e := ⟨"kitten_add_clause", [i64, i64, i32], [.bool],
-        kittenAddClauseUnitSpec, true⟩)
-      (by simp [deps]) (by unfold kittenAddClauseUnitSpec; xfree)
+    SpecTable.has_at hDeps 3 rfl (by unfold kittenAddClauseUnitSpec; xfree)
   have hKSolve : Γ.Has "kitten_solve" kittenSolveUnitSpec :=
-    hDeps.has (e := ⟨"kitten_solve", [i64, i64], [i64], kittenSolveUnitSpec, true⟩)
-      (by simp [deps]) (by unfold kittenSolveUnitSpec; xfree)
+    SpecTable.has_at hDeps 4 rfl (by unfold kittenSolveUnitSpec; xfree)
   have hEqDir : Γ.Has "kissat_find_equivalence_gate_dir"
       (findEquivGateDirM8SpecWith defGatesEmpFrame) :=
-    hDeps.has (e := ⟨"kissat_find_equivalence_gate_dir", [i64, i32, i32, .bool], [.bool],
-        findEquivGateDirM8SpecWith defGatesEmpFrame, true⟩)
-      (by simp [deps]) (findEquivGateDirM8SpecWith_xfree _)
+    SpecTable.has_at hDeps 5 rfl (findEquivGateDirM8SpecWith_xfree _)
   have hAnd : Γ.Has "kissat_find_and_gate" (findAndGateM8BveSpecWith defGatesEmpFrame) :=
-    hDeps.has (e := ⟨"kissat_find_and_gate", [i64, i32, i32, i32], [.bool],
-        findAndGateM8BveSpecWith defGatesEmpFrame, true⟩)
-      (by simp [deps]) (findAndGateM8BveSpecWith_xfree _)
+    SpecTable.has_at hDeps 6 rfl (findAndGateM8BveSpecWith_xfree _)
   have hIte : Γ.Has "kissat_find_ite_gate_side"
       (findIteGateSideM8SpecWith defGatesEmpFrame) :=
-    hDeps.has (e := ⟨"kissat_find_ite_gate_side", [i64, i32, i32, i32, .bool], [.bool],
-        findIteGateSideM8SpecWith defGatesEmpFrame, true⟩)
-      (by simp [deps]) (findIteGateSideM8SpecWith_xfree _)
+    SpecTable.has_at hDeps 7 rfl (findIteGateSideM8SpecWith_xfree _)
   have hDefMaxV : Γ.Has "kissat_def_kitten_max_vars" defKittenMaxVarsSpec :=
-    hOwn.has (e := ⟨"kissat_def_kitten_max_vars", [i64], [i64],
-        defKittenMaxVarsSpec, true⟩)
-      (by simp [Spec.Definition.specs]) (by unfold defKittenMaxVarsSpec; xfree)
+    SpecTable.has_at hOwn 1 rfl (by unfold defKittenMaxVarsSpec; xfree)
   have hTicks : Γ.Has "kissat_def_kitten_add_ticks" defKittenAddTicksSpec :=
-    hOwn.has (e := ⟨"kissat_def_kitten_add_ticks", [i64, i64], [],
-        defKittenAddTicksSpec, true⟩)
-      (by simp [Spec.Definition.specs]) (by unfold defKittenAddTicksSpec; xfree)
+    SpecTable.has_at hOwn 2 rfl (by unfold defKittenAddTicksSpec; xfree)
   have hWatch : Γ.Has "kissat_def_kitten_watch" defKittenWatchSpec :=
-    hOwn.has (e := ⟨"kissat_def_kitten_watch", [i64, i32, i32, i32, i32], [],
-        defKittenWatchSpec, true⟩)
-      (by simp [Spec.Definition.specs]) (by unfold defKittenWatchSpec; xfree)
+    SpecTable.has_at hOwn 3 rfl (by unfold defKittenWatchSpec; xfree)
   have hAssign : Γ.Has "kissat_def_kitten_assign" defKittenAssignSpec :=
-    hOwn.has (e := ⟨"kissat_def_kitten_assign", [i64, i32, i32], [],
-        defKittenAssignSpec, true⟩)
-      (by simp [Spec.Definition.specs]) (by unfold defKittenAssignSpec; xfree)
+    SpecTable.has_at hOwn 4 rfl (by unfold defKittenAssignSpec; xfree)
   have hMtf : Γ.Has "kissat_def_kitten_mtf" defKittenMtfSpec :=
-    hOwn.has (e := ⟨"kissat_def_kitten_mtf", [i64, i32], [], defKittenMtfSpec, true⟩)
-      (by simp [Spec.Definition.specs]) (by unfold defKittenMtfSpec; xfree)
+    SpecTable.has_at hOwn 5 rfl (by unfold defKittenMtfSpec; xfree)
   have hBt : Γ.Has "kissat_def_kitten_backtrack" defKittenBacktrackSpec :=
-    hOwn.has (e := ⟨"kissat_def_kitten_backtrack", [i64, i32], [],
-        defKittenBacktrackSpec, true⟩)
-      (by simp [Spec.Definition.specs]) (by unfold defKittenBacktrackSpec; xfree)
+    SpecTable.has_at hOwn 6 rfl (by unfold defKittenBacktrackSpec; xfree)
   have hProp : Γ.Has "kissat_def_kitten_propagate" defKittenPropagateSpec :=
-    hOwn.has (e := ⟨"kissat_def_kitten_propagate", [i64], [i32],
-        defKittenPropagateSpec, true⟩)
-      (by simp [Spec.Definition.specs]) (by unfold defKittenPropagateSpec; xfree)
+    SpecTable.has_at hOwn 7 rfl (by unfold defKittenPropagateSpec; xfree)
   have hAnaCl : Γ.Has "kissat_def_kitten_analyze_clause" defKittenAnalyzeClauseSpec :=
-    hOwn.has (e := ⟨"kissat_def_kitten_analyze_clause", [i64, i32, i32], [],
-        defKittenAnalyzeClauseSpec, true⟩)
-      (by simp [Spec.Definition.specs]) (by unfold defKittenAnalyzeClauseSpec; xfree)
+    SpecTable.has_at hOwn 8 rfl (by unfold defKittenAnalyzeClauseSpec; xfree)
   have hAna : Γ.Has "kissat_def_kitten_analyze" defKittenAnalyzeSpec :=
-    hOwn.has (e := ⟨"kissat_def_kitten_analyze", [i64, i32], [.bool],
-        defKittenAnalyzeSpec, true⟩)
-      (by simp [Spec.Definition.specs]) (by unfold defKittenAnalyzeSpec; xfree)
+    SpecTable.has_at hOwn 9 rfl (by unfold defKittenAnalyzeSpec; xfree)
   have hSolve : Γ.Has "kissat_def_kitten_solve" defKittenSolveSpec :=
-    hOwn.has (e := ⟨"kissat_def_kitten_solve", [i64, i32], [i64],
-        defKittenSolveSpec, true⟩)
-      (by simp [Spec.Definition.specs]) (by unfold defKittenSolveSpec; xfree)
+    SpecTable.has_at hOwn 10 rfl (by unfold defKittenSolveSpec; xfree)
   have hCore : Γ.Has "kissat_def_kitten_core" defKittenCoreSpec :=
-    hOwn.has (e := ⟨"kissat_def_kitten_core", [i64], [], defKittenCoreSpec, true⟩)
-      (by simp [Spec.Definition.specs]) (by unfold defKittenCoreSpec; xfree)
+    SpecTable.has_at hOwn 11 rfl (by unfold defKittenCoreSpec; xfree)
   have hRand : Γ.Has "kissat_def_pick_random" defPickRandomSpec :=
-    hOwn.has (e := ⟨"kissat_def_pick_random", [i64, i32], [i32], defPickRandomSpec, true⟩)
-      (by simp [Spec.Definition.specs]) (by unfold defPickRandomSpec; xfree)
+    SpecTable.has_at hOwn 12 rfl (by unfold defPickRandomSpec; xfree)
   have hShrink : Γ.Has "kissat_def_kitten_shrink_and_shuffle" defKittenShrinkAndShuffleSpec :=
-    hOwn.has (e := ⟨"kissat_def_kitten_shrink_and_shuffle", [i64, i32], [.bool],
-        defKittenShrinkAndShuffleSpec, true⟩)
-      (by simp [Spec.Definition.specs]) (by unfold defKittenShrinkAndShuffleSpec; xfree)
+    SpecTable.has_at hOwn 13 rfl (by unfold defKittenShrinkAndShuffleSpec; xfree)
   have hExtract :
       Γ.Has "kissat_def_kitten_extract_and_solve" defKittenExtractAndSolveSpec :=
-    hOwn.has (e := ⟨"kissat_def_kitten_extract_and_solve", [i64, i32, i32, i32, i32, i32],
-        [i64], defKittenExtractAndSolveSpec, true⟩)
-      (by simp [Spec.Definition.specs]) (by unfold defKittenExtractAndSolveSpec; xfree)
+    SpecTable.has_at hOwn 14 rfl (by unfold defKittenExtractAndSolveSpec; xfree)
   have hFindDefDir : Γ.Has "kissat_find_definition_dir" findDefinitionDirSpec :=
-    hOwn.has (e := ⟨"kissat_find_definition_dir", [i64, i32, i32, i32, .bool], [],
-        findDefinitionDirSpec, true⟩)
-      (by simp [Spec.Definition.specs]) (by unfold findDefinitionDirSpec; xfree)
+    SpecTable.has_at hOwn 15 rfl (by unfold findDefinitionDirSpec; xfree)
   simp only [Src.Definition.fns, Spec.Definition.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,

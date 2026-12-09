@@ -22,6 +22,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Eliminate
 public import LeanQbe.T.Examples.Kissat.Src.Eliminate
 public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_elim_heap_update
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_generate_resolvent_pair_lit
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_bve_flush_units_while_connected
@@ -49,6 +50,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Kissat.Proofs.Eliminate
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Src.Eliminate
 
 /-- Small-footprint upstream specification table covering all `extern` callees of
@@ -68,54 +70,50 @@ public theorem specs_sigs :
 
 public theorem cert : SegCert deps Src.Eliminate.fns Spec.Eliminate.specs := by
   intro Γ hDeps hOwn
-  have hAr : Γ.Sat Spec.Arena.specs := fun e he => hDeps e (by simp [deps, he])
-  have hBt : Γ.Sat Spec.Backtrack.specs := fun e he => hDeps e (by simp [deps, he])
-  have hCl : Γ.Sat Spec.Clause.specs := fun e he => hDeps e (by simp [deps, he])
-  have hColMod : Γ.Sat Spec.Collect.specs := fun e he => hDeps e (by simp [deps, he])
-  have hDef : Γ.Sat Spec.Definition.specs := fun e he => hDeps e (by simp [deps, he])
-  have hDn : Γ.Sat Spec.Dense.specs := fun e he => hDeps e (by simp [deps, he])
-  have hEx : Γ.Sat Spec.Extend.specs := fun e he => hDeps e (by simp [deps, he])
-  have hFl64 : Γ.Sat Spec.Float64.specs := fun e he => hDeps e (by simp [deps, he])
-  have hFwd : Γ.Sat Spec.Forward.specs := fun e he => hDeps e (by simp [deps, he])
-  have hGt : Γ.Sat Spec.Gates.specs := fun e he => hDeps e (by simp [deps, he])
-  have hInt : Γ.Sat Spec.Internal.specs := fun e he => hDeps e (by simp [deps, he])
-  have hLim : Γ.Sat Spec.Limits.specs := fun e he => hDeps e (by simp [deps, he])
-  have hTi : Γ.Sat Spec.Tiers.specs := fun e he => hDeps e (by simp [deps, he])
-  have hWa : Γ.Sat Spec.Watch.specs := fun e he => hDeps e (by simp [deps, he])
+  have hAr : Γ.Sat Spec.Arena.specs :=
+    hDeps.left.left.left.left.left.left.left.left.left.left.left.left.left.left
+  have hBt : Γ.Sat Spec.Backtrack.specs :=
+    hDeps.left.left.left.left.left.left.left.left.left.left.left.left.left.right
+  have hCl : Γ.Sat Spec.Clause.specs :=
+    hDeps.left.left.left.left.left.left.left.left.left.left.left.left.right
+  have hColMod : Γ.Sat Spec.Collect.specs :=
+    hDeps.left.left.left.left.left.left.left.left.left.left.left.right
+  have hDef : Γ.Sat Spec.Definition.specs :=
+    hDeps.left.left.left.left.left.left.left.left.left.left.right
+  have hDn : Γ.Sat Spec.Dense.specs :=
+    hDeps.left.left.left.left.left.left.left.left.left.right
+  have hEx : Γ.Sat Spec.Extend.specs :=
+    hDeps.left.left.left.left.left.left.left.left.right
+  have hFl64 : Γ.Sat Spec.Float64.specs :=
+    hDeps.left.left.left.left.left.left.left.right
+  have hFwd : Γ.Sat Spec.Forward.specs :=
+    hDeps.left.left.left.left.left.left.right
+  have hGt : Γ.Sat Spec.Gates.specs :=
+    hDeps.left.left.left.left.left.right
+  have hInt : Γ.Sat Spec.Internal.specs :=
+    hDeps.left.left.left.left.right
+  have hLim : Γ.Sat Spec.Limits.specs :=
+    hDeps.left.left.left.right
+  have hTi : Γ.Sat Spec.Tiers.specs :=
+    hDeps.left.left.right
+  have hWa : Γ.Sat Spec.Watch.specs :=
+    hDeps.left.right
+  have hExt := hDeps.right
   have hAlloc := Spec.Arena.has_kissat_allocate_clause hAr
   have hDeact : Γ.Has "kissat_deactivate_variable" Spec.Backtrack.kissatDeactivateVariableSpec :=
-    Env.Sat.has hBt
-      (e := ⟨"kissat_deactivate_variable", [i64, i32, i32], [],
-        Spec.Backtrack.kissatDeactivateVariableSpec, true⟩)
-      (by simp [Spec.Backtrack.specs]) (by xfree)
+    SpecTable.has_at hBt 0 rfl (by xfree)
   have hAsn : Γ.Has "kissat_assign_at_level" Spec.Backtrack.assignAtLevelSpec :=
-    Env.Sat.has hBt
-      (e := ⟨"kissat_assign_at_level", [i64, i32, i32, i32], [],
-        Spec.Backtrack.assignAtLevelSpec, true⟩)
-      (by simp [Spec.Backtrack.specs]) (by xfree)
+    SpecTable.has_at hBt 1 rfl (by xfree)
   have hUnit : Γ.Has "kissat_assign_unit" Spec.Clause.assignUnitSpec :=
-    Env.Sat.has hCl
-      (e := ⟨"kissat_assign_unit", [i64, i32], [.bool], Spec.Clause.assignUnitSpec, true⟩)
-      (by simp [Spec.Clause.specs]) (by xfree)
+    SpecTable.has_at hCl 4 rfl (by xfree)
   have hBin : Γ.Has "kissat_new_binary_clause" Spec.Clause.addBinTopSpec :=
-    Env.Sat.has hCl
-      (e := ⟨"kissat_new_binary_clause", [i64, i32, i32], [i64],
-        Spec.Clause.addBinTopSpec, true⟩)
-      (by simp [Spec.Clause.specs]) (by xfree)
+    SpecTable.has_at hCl 3 rfl (by xfree)
   have hFlL : Γ.Has "kissat_flush_large_connected" Spec.Collect.flushLargeConnectedSpec :=
-    Env.Sat.has hColMod
-      (e := ⟨"kissat_flush_large_connected", [i64], [],
-        Spec.Collect.flushLargeConnectedSpec, true⟩)
-      (by simp [Spec.Collect.specs]) (by xfree)
+    SpecTable.has_at hColMod 5 rfl (by xfree)
   have hDCol : Γ.Has "kissat_dense_collect" Spec.Collect.denseCollectSpec :=
-    Env.Sat.has hColMod
-      (e := ⟨"kissat_dense_collect", [i64], [], Spec.Collect.denseCollectSpec, true⟩)
-      (by simp [Spec.Collect.specs]) (by xfree)
+    SpecTable.has_at hColMod 19 rfl (by xfree)
   have hFGD : Γ.Has "kissat_find_gates_dir" Spec.Definition.findGatesDirSpec :=
-    Env.Sat.has hDef
-      (e := ⟨"kissat_find_gates_dir", [i64, i32, i32, i32, .bool], [],
-        Spec.Definition.findGatesDirSpec, true⟩)
-      (by simp [Spec.Definition.specs]) (by xfree)
+    SpecTable.has_at hDef 16 rfl (by xfree)
   have hDProp := Spec.Dense.has_kissat_dense_propagate hDn
   have hEnter := Spec.Dense.has_kissat_enter_dense_mode_extended hDn
   have hResume := Spec.Dense.has_kissat_resume_sparse_mode hDn
@@ -126,66 +124,34 @@ public theorem cert : SegCert deps Src.Eliminate.fns Spec.Eliminate.specs := by
   have hNlog := Spec.Float64.has_kissat_nlogpown hFl64
   have hFwdSub := Spec.Forward.has_kissat_forward_subsume_during_elimination hFwd
   have hScore : Γ.Has "kissat_eliminate_variable_score" Spec.Gates.eliminateVariableScoreSpec :=
-    Env.Sat.has hGt
-      (e := ⟨"kissat_eliminate_variable_score", [i64, i32], [i64],
-        Spec.Gates.eliminateVariableScoreSpec, true⟩)
-      (by simp [Spec.Gates.specs]) (by xfree)
+    SpecTable.has_at hGt 1 rfl (by xfree)
   have hUp : Γ.Has "kissat_elim_heap_up" Spec.Gates.elimHeapUpSpec :=
-    Env.Sat.has hGt
-      (e := ⟨"kissat_elim_heap_up", [i64, i64, i32], [], Spec.Gates.elimHeapUpSpec, true⟩)
-      (by simp [Spec.Gates.specs]) (by xfree)
+    SpecTable.has_at hGt 2 rfl (by xfree)
   have hDown : Γ.Has "kissat_elim_heap_down" Spec.Gates.elimHeapDownSpec :=
-    Env.Sat.has hGt
-      (e := ⟨"kissat_elim_heap_down", [i64, i64, i32], [], Spec.Gates.elimHeapDownSpec, true⟩)
-      (by simp [Spec.Gates.specs]) (by xfree)
+    SpecTable.has_at hGt 3 rfl (by xfree)
   have hHPush : Γ.Has "kissat_elim_heap_push" Spec.Gates.elimHeapPushSpec :=
-    Env.Sat.has hGt
-      (e := ⟨"kissat_elim_heap_push", [i64, i64, i32], [i64], Spec.Gates.elimHeapPushSpec, true⟩)
-      (by simp [Spec.Gates.specs]) (by xfree)
+    SpecTable.has_at hGt 4 rfl (by xfree)
   have hCls : Γ.Has "kissat_classify" Spec.Internal.kissatClassifySpec :=
-    Env.Sat.has hInt
-      (e := ⟨"kissat_classify", [i64], [], Spec.Internal.kissatClassifySpec, true⟩)
-      (by simp [Spec.Internal.specs]) (by xfree)
+    SpecTable.has_at hInt 13 rfl (by xfree)
   have hDticks : Γ.Has "kissat_elim_delta_ticks" Spec.Limits.elimDeltaTicksSpec :=
-    Env.Sat.has hLim
-      (e := ⟨"kissat_elim_delta_ticks", [i64, .bool], [i64],
-        Spec.Limits.elimDeltaTicksSpec, true⟩)
-      (by simp [Spec.Limits.specs]) (by xfree)
+    SpecTable.has_at hLim 9 rfl (by xfree)
   have hScale : Γ.Has "kissat_scale_delta" Spec.Limits.scaleDeltaSpec :=
-    Env.Sat.has hLim
-      (e := ⟨"kissat_scale_delta", [i64, i64], [i64], Spec.Limits.scaleDeltaSpec, true⟩)
-      (by simp [Spec.Limits.specs]) (by xfree)
+    SpecTable.has_at hLim 5 rfl (by xfree)
   have hDec : Γ.Has "kissat_dec_clause_count" Spec.Limits.decClauseCountSpec :=
-    Env.Sat.has hLim
-      (e := ⟨"kissat_dec_clause_count", [i64, i32], [], Spec.Limits.decClauseCountSpec, true⟩)
-      (by simp [Spec.Limits.specs]) (by xfree)
+    SpecTable.has_at hLim 13 rfl (by xfree)
   have hMark : Γ.Has "kissat_mark_added_literal" Spec.Limits.markAddedLiteralSpec :=
-    Env.Sat.has hLim
-      (e := ⟨"kissat_mark_added_literal", [i64, i32], [],
-        Spec.Limits.markAddedLiteralSpec, true⟩)
-      (by simp [Spec.Limits.specs]) (by xfree)
+    SpecTable.has_at hLim 14 rfl (by xfree)
   have hSetWm := Spec.Tiers.has_kissat_set_watermark hTi
   have hRemBinW : Γ.Has "kissat_remove_binary_watch" Spec.Watch.removeBinaryWatchSpec :=
-    Env.Sat.has hWa
-      (e := ⟨"kissat_remove_binary_watch", [i64, i32, i32], [],
-        Spec.Watch.removeBinaryWatchSpec, true⟩)
-      (by simp [Spec.Watch.specs]) (by xfree)
+    SpecTable.has_at hWa 10 rfl (by xfree)
   have hDefrag : Γ.Has "kissat_defrag_vectors" defragVectorsSpec :=
-    Env.Sat.has hDeps
-      (e := ⟨"kissat_defrag_vectors", [i64], [], defragVectorsSpec, true⟩)
-      (by simp [deps]) defragVectorsSpec_xfree
+    SpecTable.has_at hExt 0 rfl defragVectorsSpec_xfree
   have hPushW : Γ.Has "kissat_push_watch" pushWatchSpec :=
-    Env.Sat.has hDeps
-      (e := ⟨"kissat_push_watch", [i64, i32, i32, i32, i32], [.bool], pushWatchSpec, true⟩)
-      (by simp [deps]) pushWatchSpec_xfree
+    SpecTable.has_at hExt 1 rfl pushWatchSpec_xfree
   have hDelBin : Γ.Has "kissat_delete_binary" deleteBinarySpec :=
-    Env.Sat.has hDeps
-      (e := ⟨"kissat_delete_binary", [i64, i32, i32], [], deleteBinarySpec, true⟩)
-      (by simp [deps]) deleteBinarySpec_xfree
+    SpecTable.has_at hExt 2 rfl deleteBinarySpec_xfree
   have hRemBin : Γ.Has "kissat_remove_binary_watch" removeBinaryWatchSpec :=
-    Env.Sat.has hDeps
-      (e := ⟨"kissat_remove_binary_watch", [i64, i32, i32], [], removeBinaryWatchSpec, true⟩)
-      (by simp [deps]) removeBinaryWatchSpec_xfree
+    SpecTable.has_at hExt 3 rfl removeBinaryWatchSpec_xfree
   have hHUpd := Spec.Eliminate.has_kissat_elim_heap_update hOwn
   have hGPLit := Spec.Eliminate.has_kissat_generate_resolvent_pair_lit hOwn
   have hBveFl := Spec.Eliminate.has_kissat_bve_flush_units_while_connected hOwn

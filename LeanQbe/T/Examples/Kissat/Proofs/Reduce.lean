@@ -12,6 +12,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_set_watermark
 public import LeanQbe.T.Examples.Kissat.Spec.Reduce
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 import LeanQbe.T.Examples.Kissat.Proofs.Reduce.kissat_reducible_less
 import LeanQbe.T.Examples.Kissat.Proofs.Reduce.kissat_reducible_sift
 import LeanQbe.T.Examples.Kissat.Proofs.Reduce.kissat_sort_reducibles
@@ -32,6 +33,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Reduce
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Src.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Compact
@@ -77,62 +79,44 @@ public theorem deps_nodup :
 /-- Top-level segmented soundness certificate for `Src.Reduce` (`5` functions, `17` deps). -/
 public theorem cert : SegCert deps Src.Reduce.fns Spec.Reduce.specs := by
   intro Γ hDeps hOwn
-  have hArena : Γ.Sat Spec.Arena.specs := fun e he => hDeps e (by simp [deps, he])
-  have hCompact : Γ.Sat Spec.Compact.specs := fun e he => hDeps e (by simp [deps, he])
+  have hArena : Γ.Sat Spec.Arena.specs := hDeps.left.left
+  have hCompact : Γ.Sat Spec.Compact.specs := hDeps.left.right
+  have hExt := hDeps.right
   have hNext := has_kissat_arena_next hArena
   have hCmpNeed := has_kissat_compacting hCompact
   have hCmp := has_kissat_compact hCompact
   have hMark : Γ.Has "kissat_mark_reason_clauses" Spec.Collect.markReasonsSpec :=
-    hDeps.has (e := ⟨"kissat_mark_reason_clauses", [i64, .bool], [],
-        Spec.Collect.markReasonsSpec, true⟩)
-      (by simp [deps]) Spec.Collect.markReasonsSpec_xfree
+    SpecTable.has_at hExt 0 rfl Spec.Collect.markReasonsSpec_xfree
   have hSetWm : Γ.Has "kissat_set_watermark" Spec.Tiers.wmSetSpec :=
-    hDeps.has (e := ⟨"kissat_set_watermark", [i64, i64, i64], [],
-        Spec.Tiers.wmSetSpec, true⟩)
-      (by simp [deps]) (by unfold Spec.Tiers.wmSetSpec; xfree)
+    SpecTable.has_at hExt 1 rfl (by unfold Spec.Tiers.wmSetSpec; xfree)
   have hIsqrt : Γ.Has "kissat_isqrt" pure1Spec :=
-    hDeps.has (e := ⟨"kissat_isqrt", [i64], [i64], pure1Spec, true⟩)
-      (by simp [deps]) pure1Spec_xfree
+    SpecTable.has_at hExt 3 rfl pure1Spec_xfree
   have hBt : Γ.Has "kissat_backtrack" backtrackSpec :=
-    hDeps.has (e := ⟨"kissat_backtrack", [i64, i64], [], backtrackSpec, true⟩)
-      (by simp [deps]) (by unfold backtrackSpec; xfree)
+    SpecTable.has_at hExt 4 rfl (by unfold backtrackSpec; xfree)
   have hProp : Γ.Has "kissat_search_propagate" searchPropagateSpec :=
-    hDeps.has (e := ⟨"kissat_search_propagate", [i64], [i64], searchPropagateSpec, true⟩)
-      (by simp [deps]) (by unfold searchPropagateSpec; xfree)
+    SpecTable.has_at hExt 5 rfl (by unfold searchPropagateSpec; xfree)
   have hTier : Γ.Has "kissat_compute_and_set_tier_limits" tierLimitsSpec :=
-    hDeps.has (e := ⟨"kissat_compute_and_set_tier_limits", [i64], [], tierLimitsSpec, true⟩)
-      (by simp [deps]) (by unfold tierLimitsSpec; xfree)
+    SpecTable.has_at hExt 6 rfl (by unfold tierLimitsSpec; xfree)
   have hLog10 : Γ.Has "f64u_log10_u64" pure1Spec :=
-    hDeps.has (e := ⟨"f64u_log10_u64", [i64], [i64], pure1Spec, true⟩)
-      (by simp [deps]) pure1Spec_xfree
+    SpecTable.has_at hExt 7 rfl pure1Spec_xfree
   have hSub : Γ.Has "f64u_sub" pure2Spec :=
-    hDeps.has (e := ⟨"f64u_sub", [i64, i64], [i64], pure2Spec, true⟩)
-      (by simp [deps]) pure2Spec_xfree
+    SpecTable.has_at hExt 8 rfl pure2Spec_xfree
   have hDiv : Γ.Has "f64u_div" pure2Spec :=
-    hDeps.has (e := ⟨"f64u_div", [i64, i64], [i64], pure2Spec, true⟩)
-      (by simp [deps]) pure2Spec_xfree
+    SpecTable.has_at hExt 9 rfl pure2Spec_xfree
   have hToU : Γ.Has "f64u_to_u64" pure1Spec :=
-    hDeps.has (e := ⟨"f64u_to_u64", [i64], [i64], pure1Spec, true⟩)
-      (by simp [deps]) pure1Spec_xfree
+    SpecTable.has_at hExt 10 rfl pure1Spec_xfree
   have hMul : Γ.Has "f64u_mul" pure2Spec :=
-    hDeps.has (e := ⟨"f64u_mul", [i64, i64], [i64], pure2Spec, true⟩)
-      (by simp [deps]) pure2Spec_xfree
+    SpecTable.has_at hExt 11 rfl pure2Spec_xfree
   have hFromU : Γ.Has "f64u_from_u64" pure1Spec :=
-    hDeps.has (e := ⟨"f64u_from_u64", [i64], [i64], pure1Spec, true⟩)
-      (by simp [deps]) pure1Spec_xfree
+    SpecTable.has_at hExt 12 rfl pure1Spec_xfree
   have hDec : Γ.Has "kissat_dec_clause_count" decClauseCountSpec :=
-    hDeps.has (e := ⟨"kissat_dec_clause_count", [i64, i32], [], decClauseCountSpec, true⟩)
-      (by simp [deps]) (by unfold decClauseCountSpec; xfree)
+    SpecTable.has_at hExt 2 rfl (by unfold decClauseCountSpec; xfree)
   have hSweepReduce : Γ.Has "kissat_sparse_collect_reduce" sparseCollectReduceSpec :=
-    hDeps.has (e := ⟨"kissat_sparse_collect_reduce", [i64, .bool], [i64],
-        sparseCollectReduceSpec, true⟩)
-      (by simp [deps]) (by unfold sparseCollectReduceSpec; xfree)
+    SpecTable.has_at hExt 13 rfl (by unfold sparseCollectReduceSpec; xfree)
   have hSweep : Γ.Has "kissat_sparse_collect" sparseCollectSpec :=
-    hDeps.has (e := ⟨"kissat_sparse_collect", [i64], [i64], sparseCollectSpec, true⟩)
-      (by simp [deps]) (by unfold sparseCollectSpec; xfree)
+    SpecTable.has_at hExt 14 rfl (by unfold sparseCollectSpec; xfree)
   have hCls : Γ.Has "kissat_classify" classifySpec :=
-    hDeps.has (e := ⟨"kissat_classify", [i64], [], classifySpec, true⟩)
-      (by simp [deps]) (by unfold classifySpec; xfree)
+    SpecTable.has_at hExt 15 rfl (by unfold classifySpec; xfree)
   have hLess := has_kissat_reducible_less hOwn
   have hSift := has_kissat_reducible_sift hOwn
   have hSort := has_kissat_sort_reducibles hOwn

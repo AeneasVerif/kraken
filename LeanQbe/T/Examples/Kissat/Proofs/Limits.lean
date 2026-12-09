@@ -76,69 +76,69 @@ public theorem specs_sigs :
   decide
 
 public theorem mem_kissat_max_u64 :
-    ⟨"kissat_max_u64", [i64, i64], [i64], maxU64Spec, true⟩ ∈ Spec.Limits.specs := by
-  simp [Spec.Limits.specs]
+    ⟨"kissat_max_u64", [i64, i64], [i64], maxU64Spec, true⟩ ∈ Spec.Limits.specs :=
+  List.mem_of_getElem? (i := 8) rfl
 
 public theorem mem_kissat_elim_delta_ticks :
     ⟨"kissat_elim_delta_ticks", [i64, Ty.bool], [i64], elimDeltaTicksSpec, true⟩ ∈
-      Spec.Limits.specs := by
-  simp [Spec.Limits.specs]
+      Spec.Limits.specs :=
+  List.mem_of_getElem? (i := 9) rfl
 
 public theorem mem_kissat_isqrt :
-    ⟨"kissat_isqrt", [i64], [i64], isqrtSpec, true⟩ ∈ Spec.Limits.specs := by
-  simp [Spec.Limits.specs]
+    ⟨"kissat_isqrt", [i64], [i64], isqrtSpec, true⟩ ∈ Spec.Limits.specs :=
+  List.mem_of_getElem? (i := 0) rfl
 
 public theorem mem_kissat_ilog10 :
-    ⟨"kissat_ilog10", [i64], [i64], ilog10Spec, true⟩ ∈ Spec.Limits.specs := by
-  simp [Spec.Limits.specs]
+    ⟨"kissat_ilog10", [i64], [i64], ilog10Spec, true⟩ ∈ Spec.Limits.specs :=
+  List.mem_of_getElem? (i := 1) rfl
 
 public theorem mem_kissat_lcg_next :
-    ⟨"kissat_lcg_next", [i64], [i64], lcgNextSpec, true⟩ ∈ Spec.Limits.specs := by
-  simp [Spec.Limits.specs]
+    ⟨"kissat_lcg_next", [i64], [i64], lcgNextSpec, true⟩ ∈ Spec.Limits.specs :=
+  List.mem_of_getElem? (i := 10) rfl
 
 public theorem mem_kissat_tick_reluctant :
-    ⟨"kissat_tick_reluctant", [i64], [], tickReluctantSpec, true⟩ ∈ Spec.Limits.specs := by
-  simp [Spec.Limits.specs]
+    ⟨"kissat_tick_reluctant", [i64], [], tickReluctantSpec, true⟩ ∈ Spec.Limits.specs :=
+  List.mem_of_getElem? (i := 2) rfl
 
 public theorem mem_kissat_fill_u64 :
-    ⟨"kissat_fill_u64", [i64, i64, i64], [], fillU64Spec, true⟩ ∈ Spec.Limits.specs := by
-  simp [Spec.Limits.specs]
+    ⟨"kissat_fill_u64", [i64, i64, i64], [], fillU64Spec, true⟩ ∈ Spec.Limits.specs :=
+  List.mem_of_getElem? (i := 6) rfl
 
 public theorem mem_kissat_sort_u32 :
-    ⟨"kissat_sort_u32", [i64, i32], [], sortU32Spec, true⟩ ∈ Spec.Limits.specs := by
-  simp [Spec.Limits.specs]
+    ⟨"kissat_sort_u32", [i64, i32], [], sortU32Spec, true⟩ ∈ Spec.Limits.specs :=
+  List.mem_of_getElem? (i := 7) rfl
 
 public theorem mem_kissat_scale_delta_probe :
     ⟨"kissat_scale_delta_probe", [i64, i64], [i64], scaleDeltaProbeSpec, true⟩ ∈
-      Spec.Limits.specs := by
-  simp [Spec.Limits.specs]
+      Spec.Limits.specs :=
+  List.mem_of_getElem? (i := 3) rfl
 
 public theorem mem_kissat_update_smooth :
     ⟨"kissat_update_smooth", [i64, i64], [], updateSmoothSpec, true⟩ ∈
-      Spec.Limits.specs := by
-  simp [Spec.Limits.specs]
+      Spec.Limits.specs :=
+  List.mem_of_getElem? (i := 4) rfl
 
 public theorem mem_kissat_scale_delta :
     ⟨"kissat_scale_delta", [i64, i64], [i64], scaleDeltaSpec, true⟩ ∈
-      Spec.Limits.specs := by
-  simp [Spec.Limits.specs]
+      Spec.Limits.specs :=
+  List.mem_of_getElem? (i := 5) rfl
 
 public theorem mem_kissat_ext_get64 :
-    ⟨"kissat_ext_get64", [i64, i64], [i64], extGet64Spec, true⟩ ∈ Spec.Limits.specs := by
-  simp [Spec.Limits.specs]
+    ⟨"kissat_ext_get64", [i64, i64], [i64], extGet64Spec, true⟩ ∈ Spec.Limits.specs :=
+  List.mem_of_getElem? (i := 11) rfl
 
 public theorem mem_kissat_ext_set64 :
-    ⟨"kissat_ext_set64", [i64, i64, i64], [], extSet64Spec, true⟩ ∈ Spec.Limits.specs := by
-  simp [Spec.Limits.specs]
+    ⟨"kissat_ext_set64", [i64, i64, i64], [], extSet64Spec, true⟩ ∈ Spec.Limits.specs :=
+  List.mem_of_getElem? (i := 12) rfl
 
 public theorem mem_kissat_mode_state_init :
-    ⟨"kissat_mode_state_init", [i64], [], modeStateInitSpec, true⟩ ∈ Spec.Limits.specs := by
-  simp [Spec.Limits.specs]
+    ⟨"kissat_mode_state_init", [i64], [], modeStateInitSpec, true⟩ ∈ Spec.Limits.specs :=
+  List.mem_of_getElem? (i := 15) rfl
 
 public theorem mem_kissat_swap_averages :
     ⟨"kissat_swap_averages", [i64, i64, i64], [], swapAveragesSpec, true⟩ ∈
-      Spec.Limits.specs := by
-  simp [Spec.Limits.specs]
+      Spec.Limits.specs :=
+  List.mem_of_getElem? (i := 16) rfl
 
 public theorem has_kissat_max_u64 {Γ : Env} (h : Γ.Sat Spec.Limits.specs) :
     Γ.Has "kissat_max_u64" maxU64Spec :=

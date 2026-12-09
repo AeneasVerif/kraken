@@ -18,6 +18,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Substitute
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Substitute.kissat_tarjan_pop_scc
 import LeanQbe.T.Examples.Kissat.Proofs.Substitute.kissat_determine_representatives
@@ -43,6 +44,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Substitute
 
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
@@ -254,43 +256,34 @@ private theorem substClausesCall_of_spec :
 
 public theorem cert : SegCert deps Src.Substitute.fns Spec.Substitute.specs := by
   intro Γ hDeps hOwn
-  have hArena : Γ.Sat Spec.Arena.specs := fun e he => hDeps e (by simp [deps, he])
-  have hExtend : Γ.Sat Spec.Extend.specs := fun e he => hDeps e (by simp [deps, he])
-  have hPropSearch : Γ.Sat Spec.PropSearch.specs := fun e he => hDeps e (by simp [deps, he])
-  have hFloat64 : Γ.Sat Spec.Float64.specs := fun e he => hDeps e (by simp [deps, he])
-  have hTiers : Γ.Sat Spec.Tiers.specs := fun e he => hDeps e (by simp [deps, he])
+  have hArena : Γ.Sat Spec.Arena.specs := hDeps.left.left.left.left.left.left.left.left
+  have hExtend : Γ.Sat Spec.Extend.specs := hDeps.left.left.left.left.left.left.left.right
+  have hClause : Γ.Sat Spec.Clause.specs := hDeps.left.left.left.left.left.left.right
+  have hWatch : Γ.Sat Spec.Watch.specs := hDeps.left.left.left.left.left.right
+  have hCollect : Γ.Sat Spec.Collect.specs := hDeps.left.left.left.left.right
+  have hPropSearch : Γ.Sat Spec.PropSearch.specs := hDeps.left.left.left.right
+  have hFloat64 : Γ.Sat Spec.Float64.specs := hDeps.left.left.right
+  have hTiers : Γ.Sat Spec.Tiers.specs := hDeps.left.right
+  have hExt := hDeps.right
   have hArenaNext : Γ.Has "kissat_arena_next" arenaNextSpec :=
     Spec.Arena.has_kissat_arena_next hArena
   have hWeakenBin : Γ.Has "kissat_weaken_binary" weakenBinarySpec :=
     hExtend.has (e := ⟨"kissat_weaken_binary", [i64, i32, i32], [.bool], weakenBinarySpec, true⟩)
       Spec.Extend.mem_kissat_weaken_binary weakenBinarySpec_xfree
   have hDeact : Γ.Has "kissat_deactivate_variable" Spec.Backtrack.kissatDeactivateVariableSpec :=
-    hDeps.has (e := ⟨"kissat_deactivate_variable", [i64, i32, i32], [],
-        Spec.Backtrack.kissatDeactivateVariableSpec, true⟩)
-      (by simp [deps]) (by xfree)
+    SpecTable.has_at hExt 0 rfl (by xfree)
   have hAssignUnit : Γ.Has "kissat_assign_unit" Spec.Clause.assignUnitSpec :=
-    hDeps.has (e := ⟨"kissat_assign_unit", [i64, i32], [.bool],
-        Spec.Clause.assignUnitSpec, true⟩)
-      (by simp [deps, Spec.Clause.specs]) (by xfree)
+    SpecTable.has_at hClause 4 rfl (by xfree)
   have hAddBinRaw : Γ.Has "kissat_new_binary_clause_raw" Spec.Clause.addBinRawSpec :=
-    hDeps.has (e := ⟨"kissat_new_binary_clause_raw", [i64, i32, i32], [i64],
-        Spec.Clause.addBinRawSpec, true⟩)
-      (by simp [deps, Spec.Clause.specs]) (by xfree)
+    SpecTable.has_at hClause 2 rfl (by xfree)
   have hPushWatch : Γ.Has "kissat_push_watch" Spec.Watch.pushWatchSpec :=
-    hDeps.has (e := ⟨"kissat_push_watch", [i64, i32, i32, i32, i32], [.bool],
-        Spec.Watch.pushWatchSpec, true⟩)
-      (by simp [deps, Spec.Watch.specs]) (by xfree)
+    SpecTable.has_at hWatch 6 rfl (by xfree)
   have hDefrag : Γ.Has "kissat_defrag_vectors" Spec.Watch.defragVectorsSpec :=
-    hDeps.has (e := ⟨"kissat_defrag_vectors", [i64], [],
-        Spec.Watch.defragVectorsSpec, true⟩)
-      (by simp [deps, Spec.Watch.specs]) (by xfree)
+    SpecTable.has_at hWatch 5 rfl (by xfree)
   have hBacktrack : Γ.Has "kissat_backtrack" substBacktrackSpec :=
-    hDeps.has (e := ⟨"kissat_backtrack", [i64, i64], [], substBacktrackSpec, true⟩)
-      (by simp [deps]) substBacktrackSpec_xfree
+    SpecTable.has_at hExt 1 rfl substBacktrackSpec_xfree
   have hWatchLarge : Γ.Has "kissat_watch_large_clauses" Spec.Collect.watchLargeClausesSpec :=
-    hDeps.has (e := ⟨"kissat_watch_large_clauses", [i64], [],
-        Spec.Collect.watchLargeClausesSpec, true⟩)
-      (by simp [deps, Spec.Collect.specs]) Spec.Collect.watchLargeClausesSpec_xfree
+    SpecTable.has_at hCollect 4 rfl Spec.Collect.watchLargeClausesSpec_xfree
   have hProp := Spec.PropSearch.has_kissat_search_propagate hPropSearch
   have hFlushTrail := Spec.PropSearch.has_kissat_flush_trail hPropSearch
   have hGetWm4 := Spec.Float64.has_kissat_get_watermark4 hFloat64
@@ -300,22 +293,15 @@ public theorem cert : SegCert deps Src.Substitute.fns Spec.Substitute.specs := b
   have hF64To := Spec.Float64.has_f64u_to_u64 hFloat64
   have hGetWm := Spec.Tiers.has_kissat_get_watermark hTiers
   have hPop : Γ.Has "kissat_tarjan_pop_scc" tarjanPopSccSpec :=
-    hOwn.has (e := ⟨"kissat_tarjan_pop_scc", [i64, i32, i32, i32], [.bool],
-        tarjanPopSccSpec, true⟩)
-      (by simp [Spec.Substitute.specs]) tarjanPopSccSpec_xfree
+    SpecTable.has_at hOwn 0 rfl tarjanPopSccSpec_xfree
   have hTarjan : Γ.Has "kissat_determine_representatives" tarjanSccSpec :=
-    hOwn.has (e := ⟨"kissat_determine_representatives", [i64], [i64], tarjanSccSpec, true⟩)
-      (by simp [Spec.Substitute.specs]) tarjanSccSpec_xfree
+    SpecTable.has_at hOwn 1 rfl tarjanSccSpec_xfree
   have hElim : Γ.Has "kissat_substitute_eliminate_vars" substElimVarsSpec :=
-    hOwn.has (e := ⟨"kissat_substitute_eliminate_vars", [i64, i64], [.bool],
-        substElimVarsSpec, true⟩)
-      (by simp [Spec.Substitute.specs]) substElimVarsSpec_xfree
+    SpecTable.has_at hOwn 2 rfl substElimVarsSpec_xfree
   have hBins : Γ.Has "kissat_substitute_binaries" substBinsSpec :=
-    hOwn.has (e := ⟨"kissat_substitute_binaries", [i64], [.bool], substBinsSpec, true⟩)
-      (by simp [Spec.Substitute.specs]) substBinsSpec_xfree
+    SpecTable.has_at hOwn 3 rfl substBinsSpec_xfree
   have hClauses : Γ.Has "kissat_substitute_clauses" substClausesSpec :=
-    hOwn.has (e := ⟨"kissat_substitute_clauses", [i64], [.bool], substClausesSpec, true⟩)
-      (by simp [Spec.Substitute.specs]) substClausesSpec_xfree
+    SpecTable.has_at hOwn 4 rfl substClausesSpec_xfree
   simp only [Src.Substitute.fns, Spec.Substitute.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_tarjan_pop_scc_wp Γ⟩

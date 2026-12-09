@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Collect
 public import LeanQbe.T.Examples.Kissat.Src.Collect
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_collect_lit_rank
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_flush_binary_watches_range
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_rewatch_clauses_range
@@ -47,6 +48,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Collect
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Backtrack
 open LeanQbe.T.Examples.Kissat.Spec.Watch
@@ -99,117 +101,73 @@ public theorem specs_xfree : ∀ e ∈ Spec.Collect.specs, Spec.XFree e.spec := 
 
 public theorem has_collect_lit_rank {Γ : Env} (h : Γ.Sat Spec.Collect.specs) :
     Γ.Has "kissat_collect_lit_rank" collectLitRankSpec :=
-  Env.Sat.has h
-    (e := ⟨"kissat_collect_lit_rank", [i64, i64, i32], [i64], collectLitRankSpec, true⟩)
-    (by simp [Spec.Collect.specs]) collectLitRankSpec_xfree
+  SpecTable.has_at h 0 rfl collectLitRankSpec_xfree
 
 public theorem has_flush_binary_watches_range {Γ : Env} (h : Γ.Sat Spec.Collect.specs) :
     Γ.Has "kissat_flush_binary_watches_range" flushBinaryWatchesRangeSpec :=
-  Env.Sat.has h
-    (e := ⟨"kissat_flush_binary_watches_range", [i64, i64], [],
-      flushBinaryWatchesRangeSpec, true⟩)
-    (by simp [Spec.Collect.specs]) flushBinaryWatchesRangeSpec_xfree
+  SpecTable.has_at h 1 rfl flushBinaryWatchesRangeSpec_xfree
 
 public theorem has_rewatch_clauses_range {Γ : Env} (h : Γ.Sat Spec.Collect.specs) :
     Γ.Has "kissat_rewatch_clauses_range" rewatchClausesRangeSpec :=
-  Env.Sat.has h
-    (e := ⟨"kissat_rewatch_clauses_range", [i64, i64, i64], [.bool],
-      rewatchClausesRangeSpec, true⟩)
-    (by simp [Spec.Collect.specs]) rewatchClausesRangeSpec_xfree
+  SpecTable.has_at h 2 rfl rewatchClausesRangeSpec_xfree
 
 public theorem has_rewatch_arena_impl {Γ : Env} (h : Γ.Sat Spec.Collect.specs) :
     Γ.Has "kissat_rewatch_arena_impl" rewatchArenaImplSpec :=
-  Env.Sat.has h
-    (e := ⟨"kissat_rewatch_arena_impl", [i64, i64], [.bool], rewatchArenaImplSpec, true⟩)
-    (by simp [Spec.Collect.specs]) rewatchArenaImplSpec_xfree
+  SpecTable.has_at h 3 rfl rewatchArenaImplSpec_xfree
 
 public theorem has_flush_binary_watches_impl {Γ : Env} (h : Γ.Sat Spec.Collect.specs) :
     Γ.Has "kissat_flush_binary_watches_impl" flushBinaryWatchesImplSpec :=
-  Env.Sat.has h
-    (e := ⟨"kissat_flush_binary_watches_impl", [i64], [], flushBinaryWatchesImplSpec, true⟩)
-    (by simp [Spec.Collect.specs]) flushBinaryWatchesImplSpec_xfree
+  SpecTable.has_at h 8 rfl flushBinaryWatchesImplSpec_xfree
 
 public theorem has_sparse_sweep_clause {Γ : Env} (h : Γ.Sat Spec.Collect.specs) :
     Γ.Has "kissat_sparse_sweep_clause" sparseSweepClauseSpec :=
-  Env.Sat.has h
-    (e := ⟨"kissat_sparse_sweep_clause", [i64, i64, i64, i32, .bool], [i64],
-      sparseSweepClauseSpec, true⟩)
-    (by simp [Spec.Collect.specs]) sparseSweepClauseSpec_xfree
+  SpecTable.has_at h 10 rfl sparseSweepClauseSpec_xfree
 
 public theorem has_move_redundant_pass2 {Γ : Env} (h : Γ.Sat Spec.Collect.specs) :
     Γ.Has "kissat_move_redundant_pass2" movePass2Spec :=
-  Env.Sat.has h
-    (e := ⟨"kissat_move_redundant_pass2", [i64, i64, i64, i64, i64], [], movePass2Spec, true⟩)
-    (by simp [Spec.Collect.specs]) movePass2Spec_xfree
+  SpecTable.has_at h 12 rfl movePass2Spec_xfree
 
 public theorem has_move_redundant_buffered {Γ : Env} (h : Γ.Sat Spec.Collect.specs) :
     Γ.Has "kissat_move_redundant_buffered" moveBufSpec :=
-  Env.Sat.has h
-    (e := ⟨"kissat_move_redundant_buffered", [i64, i64, i64, i64], [], moveBufSpec, true⟩)
-    (by simp [Spec.Collect.specs]) moveBufSpec_xfree
+  SpecTable.has_at h 13 rfl moveBufSpec_xfree
 
 public theorem has_move_redundant_clauses_to_end {Γ : Env} (h : Γ.Sat Spec.Collect.specs) :
     Γ.Has "kissat_move_redundant_clauses_to_end" moveEndSpec :=
-  Env.Sat.has h
-    (e := ⟨"kissat_move_redundant_clauses_to_end", [i64, i64, i64], [], moveEndSpec, true⟩)
-    (by simp [Spec.Collect.specs]) moveEndSpec_xfree
+  SpecTable.has_at h 14 rfl moveEndSpec_xfree
 
 public theorem has_sparse_collect_impl {Γ : Env} (h : Γ.Sat Spec.Collect.specs) :
     Γ.Has "kissat_sparse_collect_impl" sparseCollectImplSpec :=
-  Env.Sat.has h
-    (e := ⟨"kissat_sparse_collect_impl", [i64, .bool], [i64], sparseCollectImplSpec, true⟩)
-    (by simp [Spec.Collect.specs]) sparseCollectImplSpec_xfree
+  SpecTable.has_at h 15 rfl sparseCollectImplSpec_xfree
 
 public theorem has_mark_reason_clauses_impl {Γ : Env} (h : Γ.Sat Spec.Collect.specs) :
     Γ.Has "kissat_mark_reason_clauses_impl" markReasonsSpec :=
-  Env.Sat.has h
-    (e := ⟨"kissat_mark_reason_clauses_impl", [i64, .bool], [], markReasonsSpec, true⟩)
-    (by simp [Spec.Collect.specs]) markReasonsSpec_xfree
+  SpecTable.has_at h 16 rfl markReasonsSpec_xfree
 
 /-! ## 3. Canonical `21`-Function `SegCert` Assembly -/
 
 /-- Upward-only `SegCert` covering all `21` functions in `Src.Collect.fns`. -/
 public theorem cert : SegCert deps Src.Collect.fns Spec.Collect.specs := by
   intro Γ hDeps hOwn
-  have hAr : Γ.Sat Spec.Arena.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inl (Or.inl he))
-  have hBk : Γ.Sat Spec.Backtrack.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inl (Or.inr he))
-  have hWt : Γ.Sat Spec.Watch.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inr he)
+  have hAr : Γ.Sat Spec.Arena.specs := hDeps.left.left
+  have hBk : Γ.Sat Spec.Backtrack.specs := hDeps.left.right
+  have hWt : Γ.Sat Spec.Watch.specs := hDeps.right
   have hNext := Spec.Arena.has_kissat_arena_next hAr
   have hAssign : Γ.Has "kissat_assign_at_level" assignAtLevelSpec :=
-    Env.Sat.has hBk
-      (e := ⟨"kissat_assign_at_level", [i64, i32, i32, i32], [], assignAtLevelSpec, true⟩)
-      (by simp [Spec.Backtrack.specs]) assignAtLevelSpec_xfree
+    SpecTable.has_at hBk 1 rfl assignAtLevelSpec_xfree
   have hBt : Γ.Has "kissat_backtrack" backtrackSpec :=
-    Env.Sat.has hBk (e := ⟨"kissat_backtrack", [i64, i64], [], backtrackSpec, true⟩)
-      (by simp [Spec.Backtrack.specs]) backtrackSpec_xfree
+    SpecTable.has_at hBk 5 rfl backtrackSpec_xfree
   have hDefragImpl : Γ.Has "kissat_defrag_vectors_impl" defragVectorsImplSpec :=
-    Env.Sat.has hWt
-      (e := ⟨"kissat_defrag_vectors_impl", [i64], [], defragVectorsImplSpec, true⟩)
-      (by simp [Spec.Watch.specs]) defragVectorsImplSpec_xfree
+    SpecTable.has_at hWt 2 rfl defragVectorsImplSpec_xfree
   have hPushImpl : Γ.Has "kissat_push_watch_impl" pushWatchImplSpec :=
-    Env.Sat.has hWt
-      (e := ⟨"kissat_push_watch_impl", [i64, i32, i32, i32, i32], [.bool],
-        pushWatchImplSpec, true⟩)
-      (by simp [Spec.Watch.specs]) pushWatchImplSpec_xfree
+    SpecTable.has_at hWt 4 rfl pushWatchImplSpec_xfree
   have hDefrag : Γ.Has "kissat_defrag_vectors" defragVectorsSpec :=
-    Env.Sat.has hWt
-      (e := ⟨"kissat_defrag_vectors", [i64], [], defragVectorsSpec, true⟩)
-      (by simp [Spec.Watch.specs]) defragVectorsSpec_xfree
+    SpecTable.has_at hWt 5 rfl defragVectorsSpec_xfree
   have hPush : Γ.Has "kissat_push_watch" pushWatchSpec :=
-    Env.Sat.has hWt
-      (e := ⟨"kissat_push_watch", [i64, i32, i32, i32, i32], [.bool], pushWatchSpec, true⟩)
-      (by simp [Spec.Watch.specs]) pushWatchSpec_xfree
+    SpecTable.has_at hWt 6 rfl pushWatchSpec_xfree
   have hPop : Γ.Has "kissat_pop_watch" popWatchSpec :=
-    Env.Sat.has hWt
-      (e := ⟨"kissat_pop_watch", [i64, i32, i32], [], popWatchSpec, true⟩)
-      (by simp [Spec.Watch.specs]) popWatchSpec_xfree
+    SpecTable.has_at hWt 7 rfl popWatchSpec_xfree
   have hFactorFlush : Γ.Has "kissat_factor_flush_large" factorFlushLargeSpec :=
-    Env.Sat.has hWt
-      (e := ⟨"kissat_factor_flush_large", [i64], [], factorFlushLargeSpec, true⟩)
-      (by simp [Spec.Watch.specs]) (by unfold factorFlushLargeSpec; xfree)
+    SpecTable.has_at hWt 16 rfl (by unfold factorFlushLargeSpec; xfree)
   have hRank := has_collect_lit_rank hOwn
   have hFlushRange := has_flush_binary_watches_range hOwn
   have hRewRange := has_rewatch_clauses_range hOwn
