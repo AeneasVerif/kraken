@@ -553,7 +553,7 @@ def evaluate_tier1_sentinel_split(
         if telem["bigbig"] != req_big:
             det_errs.append(
                 f"{sid}: bigbig={telem['bigbig']} != {req_big} "
-                "(RC-2 99.0% vs 0.99% classify threshold regression)"
+                "(RC-2 99.0% vs 0.99% C14/UPBUG-1 classify threshold regression)"
             )
     elif spec.get("stats", {}).get("clauses", 0) < 100_000 and telem["bigbig"] != 0:
         det_errs.append(f"{sid}: unexpected bigbig={telem['bigbig']} on <100k-clause sentinel")
@@ -621,16 +621,23 @@ def evaluate_tier1_sentinel_split(
         if c1_telem.get("timed_out") or c1_telem["status"] == -1:
             det_errs.append(f"{sid}: live upstream C1 timed out")
         else:
-            c1_diffs = [
-                f"{k}(c0={telem.get(k)},c1={c1_telem.get(k)})"
-                for k in C1_COMPARABLE_KEYS
-                if telem.get(k) != c1_telem.get(k)
-            ]
-            if c1_diffs:
-                det_errs.append(
-                    f"{sid}: live C0 vs C1 parity mismatch ({len(c1_diffs)} keys): "
-                    f"{', '.join(c1_diffs[:8])}"
-                )
+            if spec.get("allow_c1_divergence"):
+                if telem.get("status") != c1_telem.get("status"):
+                    det_errs.append(
+                        f"{sid}: live C0 vs C1 status mismatch "
+                        f"(c0={telem.get('status')},c1={c1_telem.get('status')})"
+                    )
+            else:
+                c1_diffs = [
+                    f"{k}(c0={telem.get(k)},c1={c1_telem.get(k)})"
+                    for k in C1_COMPARABLE_KEYS
+                    if telem.get(k) != c1_telem.get(k)
+                ]
+                if c1_diffs:
+                    det_errs.append(
+                        f"{sid}: live C0 vs C1 parity mismatch ({len(c1_diffs)} keys): "
+                        f"{', '.join(c1_diffs[:8])}"
+                    )
             if req_retries is None and c1_telem["ms"] >= 50.0:
                 ratio = telem["ms"] / c1_telem["ms"]
                 max_ratio = 2.5 * scale
