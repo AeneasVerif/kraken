@@ -796,6 +796,7 @@ SUNDANCE_SRC_LEAN_FILES: list[str] = [
     "LeanQbe/T/Examples/Sundance/Src/ProofForest.lean",
     "LeanQbe/T/Examples/Sundance/Src/Ematch.lean",
     "LeanQbe/T/Examples/Sundance/Src/DtQuant.lean",
+    "LeanQbe/T/Examples/Sundance/Src/ArrayTheory.lean",
     "LeanQbe/T/Examples/Sundance/Src/CdclTBase.lean",
     "LeanQbe/T/Examples/Sundance/Src/CdclT.lean",
     "LeanQbe/T/Examples/Sundance/Src/LiraTableau.lean",
@@ -939,6 +940,200 @@ def extract_sundance_c0_sources(
     }
 
 
+_CHK_KEEP_OUT_OF_LINE: tuple[str, ...] = (
+    "cpc_check_sub_lia_cutsat",
+    "cpc_check_sub_crp",
+    "cpc_check_sub_ac",
+    "cpc_check_sub_bvp",
+    "cpc_check_sub_lrat",
+    "cpc_check_sub_cc",
+)
+_SOL_KEEP_OUT_OF_LINE: tuple[str, ...] = (
+    "lira_tab_ensure_merge",
+    "lira_ensure_bipool",
+    "grow_arr",
+    "c0_realloc",
+    "eg_backtrack",
+)
+
+
+def _lean_str_list(items: tuple[str, ...]) -> str:
+    return "[" + ", ".join(f'"{s}"' for s in items) + "]"
+
+
+def _build_emit_sundance_lean_source(arch: str, checker: str = "checkcore") -> str:
+    """Build Lean source for `EmitSundance_<checker>_<arch>.lean`."""
+    if arch not in ("x86_64", "aarch64"):
+        raise ValueError(f"Unsupported arch '{arch}' (expected x86_64|aarch64)")
+    if checker not in ("checkcore", "legacy"):
+        raise ValueError(f"Unsupported checker '{checker}' (expected checkcore|legacy)")
+
+    isa_mod = "LeanQbe.T.Amd64.Isa" if arch == "x86_64" else "LeanQbe.T.Arm64.Isa"
+    pr_mod = "LeanQbe.T.Amd64.PrintATTAlign" if arch == "x86_64" else "LeanQbe.T.Arm64.PrintAlign"
+    arch_ns = "LeanQbe.T.Amd64" if arch == "x86_64" else "LeanQbe.T.Arm64"
+    isa_expr = "x64Isa" if arch == "x86_64" else "armIsa"
+    legal_expr = "x64LegalTarget" if arch == "x86_64" else "armLegalTarget"
+    aligned_fn = "toATTAligned" if arch == "x86_64" else '(fun c => ".p2align 2\\n" ++ toAsmAligned c)'
+    unaligned_fn = (
+        "toATTWithAlign none c (some entryAlignDirective) none"
+        if arch == "x86_64"
+        else '".p2align 2\\n" ++ toAsmWithAlign none c (some entryAlignDirective)'
+    )
+    is_arm = "true" if arch == "aarch64" else "false"
+
+    if checker == "checkcore":
+        chk_imp = "import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia"
+        chk_open = "open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia (checkCoreExtMod)"
+        chk_keep_lit = _lean_str_list(_CHK_KEEP_OUT_OF_LINE)
+        sol_keep_lit = _lean_str_list((*_SOL_KEEP_OUT_OF_LINE, *_CHK_KEEP_OUT_OF_LINE))
+        chk_block = f"""  let chkPol : InlinePolicy := {{
+    InlinePolicy.generic with
+    keepOutOfLine := {chk_keep_lit}
+  }}
+  let chkFns := (checkCoreExtMod.optInlinePolicy chkPol).fns
+  emitParallel cfg alignFlag "CheckCoreExt" s!"{{outDir}}/sundance_chk_qbe.s" nw chkFns"""
+        sol_base = """  let dropNames := (checkCoreExtMod.fns.map Fn.name) ++
+    (LeanQbe.T.Examples.Sundance.Check.sundanceCheckNewFns.map Fn.name)
+  let baseSolFns := checkCoreExtMod.fns ++
+    (sundanceSolverMod.fns.filter fun f => !dropNames.contains f.name)
+  let solMod : Module := { fns := baseSolFns, externs := [], exits := [] }"""
+    else:
+        chk_imp = "import LeanQbe.T.Examples.Sundance.Check.Full"
+        chk_open = "open LeanQbe.T.Examples.Sundance.Check"
+        sol_keep_lit = _lean_str_list(_SOL_KEEP_OUT_OF_LINE)
+        chk_block = """  let chkFns := (sundanceCheckModule.optInlinePolicy InlinePolicy.generic).fns
+  emitParallel cfg alignFlag "SundanceCheck" s!"{outDir}/sundance_chk_qbe.s" nw chkFns"""
+        sol_base = "  let solMod : Module := sundanceSolverMod"
+
+    main_body = f"""{chk_block}
+{sol_base}
+  let bigNames := solMod.fns.filterMap fun f =>
+    if f.as.length > 6 then some f.name else none
+  let abiPol : InlinePolicy := {{
+    budget := fun s => if bigNames.contains s then 1000000 else 0
+  }}
+  let abiMod : Module := {{
+    fns := (solMod.optInlinePolicy abiPol).fns.filter (fun f => f.as.length <= 6)
+    externs := []
+    exits := []
+  }}
+  let solPol : InlinePolicy := {{
+    InlinePolicy.generic with
+    keepOutOfLine := {sol_keep_lit}
+  }}
+  let solFns := (abiMod.optInlinePolicy solPol).fns.map (prepareArchFn {is_arm})
+  emitParallel cfg alignFlag "SundanceSolver" s!"{{outDir}}/sundance_solver_qbe.s" nw solFns"""
+
+    return "\n".join([
+        "import LeanQbe.T.MainInline",
+        "import LeanQbe.T.Driver",
+        f"import {isa_mod}",
+        f"import {pr_mod}",
+        chk_imp,
+        "import LeanQbe.T.Examples.Sundance.Src.Driver",
+        "",
+        "set_option autoImplicit false",
+        "",
+        f"open LeanQbe.T {arch_ns}",
+        chk_open,
+        "open LeanQbe.T.Examples.Sundance.Src.Driver",
+        "",
+        """mutual
+private def lowerPopcnt64Expr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
+    Expr V L rs → Expr V L rs
+  | .let_ ⟨.popcnt 64, (a, ())⟩ k =>
+    .let_ (op2 (.lshr i64) a (.imm 1#64)) fun (s1, ()) =>
+    .let_ (op2 (.and i64) (.var s1) (.imm 0x5555555555555555#64)) fun (m1, ()) =>
+    .let_ (op2 (.sub i64) a (.var m1)) fun (x1, ()) =>
+    .let_ (op2 (.and i64) (.var x1) (.imm 0x3333333333333333#64)) fun (l2, ()) =>
+    .let_ (op2 (.lshr i64) (.var x1) (.imm 2#64)) fun (s2, ()) =>
+    .let_ (op2 (.and i64) (.var s2) (.imm 0x3333333333333333#64)) fun (r2, ()) =>
+    .let_ (op2 (.add i64) (.var l2) (.var r2)) fun (x2, ()) =>
+    .let_ (op2 (.lshr i64) (.var x2) (.imm 4#64)) fun (s3, ()) =>
+    .let_ (op2 (.add i64) (.var x2) (.var s3)) fun (a3, ()) =>
+    .let_ (op2 (.and i64) (.var a3) (.imm 0x0F0F0F0F0F0F0F0F#64)) fun (x3, ()) =>
+    .let_ (op2 (.mul i64) (.var x3) (.imm 0x0101010101010101#64)) fun (p4, ()) =>
+    .let_ (op2 (.lshr i64) (.var p4) (.imm 56#64)) fun (res, ()) =>
+    lowerPopcnt64Expr (k (res, ()))
+  | .let_ op k => .let_ op fun xs => lowerPopcnt64Expr (k xs)
+  | .load t a k => .load t a fun v => lowerPopcnt64Expr (k v)
+  | .store v a k => .store v a (lowerPopcnt64Expr k)
+  | .call f args k => .call f args fun xs => lowerPopcnt64Expr (k xs)
+  | .jnz c t e => .jnz c (lowerPopcnt64Expr t) (lowerPopcnt64Expr e)
+  | .jump j args => .jump j args
+  | .ret vs => .ret vs
+  | .exit f args => .exit f args
+  | .hlt => .hlt
+  | .group bodies k =>
+    .group (fun ls => lowerPopcnt64Blocks (bodies ls)) (fun ls => lowerPopcnt64Expr (k ls))
+
+private def lowerPopcnt64Blocks {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
+    {sig : List (List Ty)} → Blocks V L rs sig → Blocks V L rs sig
+  | _, .nil => .nil
+  | _, .cons b bs => .cons (fun xs => lowerPopcnt64Expr (b xs)) (lowerPopcnt64Blocks bs)
+end
+
+private def prepareArchFn (isArm64 : Bool) (fn : Fn) : Fn :=
+  if isArm64 && (fn.name == "c0_slab_alloc" || fn.name == "c0_slab_free") then
+    { fn with body := fun V L xs => lowerPopcnt64Expr (fn.body V L xs) }
+  else fn
+""",
+        f"""private def emitParallel (cfg : OptConfig) (alignFlag label outPath : String)
+    (nWorkers : Nat) (fns : List Fn) : IO Unit := do
+  let t0 ← IO.monoMsNow
+  let arr := fns.toArray
+  let total := arr.size
+  let w := Nat.max 1 (Nat.min nWorkers (Nat.max 1 total))
+  let pr := if alignFlag == "no-loop-align" then
+    (fun c => ({unaligned_fn}) ++ "\\n")
+  else
+    (fun c => ({aligned_fn} c) ++ "\\n")
+  let mut tasks : Array (Task (Except IO.Error (Except String (Array (Nat × String))))) := #[]
+  for wi in [0:w] do
+    let t ← IO.asTask (prio := .dedicated) do
+      let mut out : Array (Nat × String) := #[]
+      let mut idx := wi
+      while h : idx < total do
+        let fn := arr[idx]
+        -- `sundance__build_bv_op` (`size=1563`) has a 35-arm `if/else` ladder that blows up `lateOpt`.
+        let fnCfg := if fn.size > 4000 || fn.name == "sundance__build_bv_op" then
+          {{ cfg with enableLate := false }}
+        else cfg
+        let compiled := match Driver.compileFnFlatWith fnCfg {isa_expr} {legal_expr} fn with
+          | .ok dirs => Except.ok dirs
+          | .error _ =>
+            Driver.compileFnFlatWith {{ fnCfg with enableLate := !fnCfg.enableLate }} {isa_expr} {legal_expr} fn
+        match compiled with
+        | .ok dirs => out := out.push (idx, pr dirs)
+        | .error e => return (.error e : Except String (Array (Nat × String)))
+        idx := idx + w
+      return (.ok out : Except String (Array (Nat × String)))
+    tasks := tasks.push t
+  let mut ordered : Array String := Array.replicate total ""
+  for t in tasks do
+    match ← IO.wait t with
+    | .error ioe => throw ioe
+    | .ok (.error ce) => throw (IO.userError s!"compileFnFlat {arch}/{{label}}: {{ce}}")
+    | .ok (.ok pairs) =>
+      for (idx, s) in pairs do
+        ordered := ordered.set! idx s
+  let header := ".text\\n" ++ String.join (fns.map fun f => s!".globl {{f.name}}\\n")
+  IO.FS.writeFile outPath (header ++ String.join ordered.toList)
+  IO.println s!"  emitted {arch}/{{label}} ({{total}} fns, {{tasks.size}} workers) in {{(← IO.monoMsNow) - t0}} ms"
+
+def main (args : List String) : IO Unit := do
+  let [optSpec, alignFlag, workersStr, outDir] := args
+    | throw (IO.userError "usage: EmitSundance <optSpec> <align> <workers> <outDir>")
+  let cfg ← if optSpec == "default" then pure {{}} else
+    match Driver.parseOptFlags {{}} optSpec with
+    | .ok c => pure c
+    | .error e => throw (IO.userError e)
+  let nw := workersStr.toNat?.getD 32
+{main_body}
+""",
+    ])
+
+
 def emit_sundance_leanqbe_asm(
     root: pathlib.Path,
     arches: list[str],
@@ -1007,160 +1202,7 @@ def emit_sundance_leanqbe_asm(
 
         if not emit_bin.is_file():
             emit_lean = work_dir / f"EmitSundance_{checker}_{arch}.lean"
-            isa_mod = "LeanQbe.T.Amd64.Isa" if arch == "x86_64" else "LeanQbe.T.Arm64.Isa"
-            pr_mod = "LeanQbe.T.Amd64.PrintATTAlign" if arch == "x86_64" else "LeanQbe.T.Arm64.PrintAlign"
-            arch_ns = "LeanQbe.T.Amd64" if arch == "x86_64" else "LeanQbe.T.Arm64"
-            isa_expr = "x64Isa" if arch == "x86_64" else "armIsa"
-            legal_expr = "x64LegalTarget" if arch == "x86_64" else "armLegalTarget"
-            aligned_fn = "toATTAligned" if arch == "x86_64" else '(fun c => ".p2align 2\\n" ++ toAsmAligned c)'
-            unaligned_fn = (
-                "toATTWithAlign none c (some entryAlignDirective) none"
-                if arch == "x86_64"
-                else '".p2align 2\\n" ++ toAsmWithAlign none c (some entryAlignDirective)'
-            )
-            if checker == "checkcore":
-                chk_imp = "import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia"
-                chk_open = "open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia (checkCoreExtMod)"
-                is_arm = "true" if arch == "aarch64" else "false"
-                main_body = f"""  let chkFns := (checkCoreExtMod.optInlinePolicy InlinePolicy.generic).fns
-  emitParallel cfg alignFlag "CheckCoreExt" s!"{{outDir}}/sundance_chk_qbe.s" nw chkFns
-  let dropNames := (checkCoreExtMod.fns.map Fn.name) ++
-    (LeanQbe.T.Examples.Sundance.Check.sundanceCheckNewFns.map Fn.name)
-  let baseSolFns := checkCoreExtMod.fns ++
-    (sundanceSolverMod.fns.filter fun f => !dropNames.contains f.name)
-  let solMod : Module := {{ fns := baseSolFns, externs := [], exits := [] }}
-  let bigSet := (solMod.fns.filter (fun f => f.as.length > 6)).map
-    (fun f => (f.name, f.size + 4096))
-  let solPol : InlinePolicy := {{
-    budget := fun s => match bigSet.find? (fun p => p.1 == s) with
-      | some (_, b) => b
-      | none => 20
-  }}
-  let solFns := ((solMod.optInlinePolicy solPol).fns.filter
-    (fun f => f.as.length <= 6)).map (prepareArchFn {is_arm})
-  emitParallel cfg alignFlag "SundanceSolver" s!"{{outDir}}/sundance_solver_qbe.s" nw solFns"""
-            else:
-                chk_imp = "import LeanQbe.T.Examples.Sundance.Check.Full"
-                chk_open = "open LeanQbe.T.Examples.Sundance.Check"
-                is_arm = "true" if arch == "aarch64" else "false"
-                main_body = f"""  let chkFns := (sundanceCheckModule.optInlinePolicy InlinePolicy.generic).fns
-  emitParallel cfg alignFlag "SundanceCheck" s!"{{outDir}}/sundance_chk_qbe.s" nw chkFns
-  let bigSet := (sundanceSolverMod.fns.filter (fun f => f.as.length > 6)).map
-    (fun f => (f.name, f.size + 4096))
-  let solPol : InlinePolicy := {{
-    budget := fun s => match bigSet.find? (fun p => p.1 == s) with
-      | some (_, b) => b
-      | none => 20
-  }}
-  let solFns := ((sundanceSolverMod.optInlinePolicy solPol).fns.filter
-    (fun f => f.as.length <= 6)).map (prepareArchFn {is_arm})
-  emitParallel cfg alignFlag "SundanceSolver" s!"{{outDir}}/sundance_solver_qbe.s" nw solFns"""
-
-            emit_src = "\n".join([
-                "import LeanQbe.T.MainInline",
-                "import LeanQbe.T.Driver",
-                f"import {isa_mod}",
-                f"import {pr_mod}",
-                chk_imp,
-                "import LeanQbe.T.Examples.Sundance.Src.Driver",
-                "",
-                "set_option autoImplicit false",
-                "",
-                f"open LeanQbe.T {arch_ns}",
-                chk_open,
-                "open LeanQbe.T.Examples.Sundance.Src.Driver",
-                "",
-                """mutual
-private def lowerPopcnt64Expr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
-    Expr V L rs → Expr V L rs
-  | .let_ ⟨.popcnt 64, (a, ())⟩ k =>
-    .let_ (op2 (.lshr i64) a (.imm 1#64)) fun (s1, ()) =>
-    .let_ (op2 (.and i64) (.var s1) (.imm 0x5555555555555555#64)) fun (m1, ()) =>
-    .let_ (op2 (.sub i64) a (.var m1)) fun (x1, ()) =>
-    .let_ (op2 (.and i64) (.var x1) (.imm 0x3333333333333333#64)) fun (l2, ()) =>
-    .let_ (op2 (.lshr i64) (.var x1) (.imm 2#64)) fun (s2, ()) =>
-    .let_ (op2 (.and i64) (.var s2) (.imm 0x3333333333333333#64)) fun (r2, ()) =>
-    .let_ (op2 (.add i64) (.var l2) (.var r2)) fun (x2, ()) =>
-    .let_ (op2 (.lshr i64) (.var x2) (.imm 4#64)) fun (s3, ()) =>
-    .let_ (op2 (.add i64) (.var x2) (.var s3)) fun (a3, ()) =>
-    .let_ (op2 (.and i64) (.var a3) (.imm 0x0F0F0F0F0F0F0F0F#64)) fun (x3, ()) =>
-    .let_ (op2 (.mul i64) (.var x3) (.imm 0x0101010101010101#64)) fun (p4, ()) =>
-    .let_ (op2 (.lshr i64) (.var p4) (.imm 56#64)) fun (res, ()) =>
-    lowerPopcnt64Expr (k (res, ()))
-  | .let_ op k => .let_ op fun xs => lowerPopcnt64Expr (k xs)
-  | .load t a k => .load t a fun v => lowerPopcnt64Expr (k v)
-  | .store v a k => .store v a (lowerPopcnt64Expr k)
-  | .call f args k => .call f args fun xs => lowerPopcnt64Expr (k xs)
-  | .jnz c t e => .jnz c (lowerPopcnt64Expr t) (lowerPopcnt64Expr e)
-  | .jump j args => .jump j args
-  | .ret vs => .ret vs
-  | .exit f args => .exit f args
-  | .hlt => .hlt
-  | .group bodies k =>
-    .group (fun ls => lowerPopcnt64Blocks (bodies ls)) (fun ls => lowerPopcnt64Expr (k ls))
-
-private def lowerPopcnt64Blocks {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
-    {sig : List (List Ty)} → Blocks V L rs sig → Blocks V L rs sig
-  | _, .nil => .nil
-  | _, .cons b bs => .cons (fun xs => lowerPopcnt64Expr (b xs)) (lowerPopcnt64Blocks bs)
-end
-
-private def prepareArchFn (isArm64 : Bool) (fn : Fn) : Fn :=
-  if isArm64 && (fn.name == "c0_slab_alloc" || fn.name == "c0_slab_free") then
-    { fn with body := fun V L xs => lowerPopcnt64Expr (fn.body V L xs) }
-  else fn
-""",
-                f"""private def emitParallel (cfg : OptConfig) (alignFlag label outPath : String)
-    (nWorkers : Nat) (fns : List Fn) : IO Unit := do
-  let t0 ← IO.monoMsNow
-  let arr := fns.toArray
-  let total := arr.size
-  let w := Nat.max 1 (Nat.min nWorkers (Nat.max 1 total))
-  let pr := if alignFlag == "no-loop-align" then
-    (fun c => ({unaligned_fn}) ++ "\\n")
-  else
-    (fun c => ({aligned_fn} c) ++ "\\n")
-  let mut tasks : Array (Task (Except IO.Error (Except String (Array (Nat × String))))) := #[]
-  for wi in [0:w] do
-    let t ← IO.asTask (prio := .dedicated) do
-      let mut out : Array (Nat × String) := #[]
-      let mut idx := wi
-      while h : idx < total do
-        let fn := arr[idx]
-        let fnCfg := if fn.size > 1500 then {{ cfg with enableLate := false }} else cfg
-        let compiled := match Driver.compileFnFlatWith fnCfg {isa_expr} {legal_expr} fn with
-          | .ok dirs => Except.ok dirs
-          | .error _ =>
-            Driver.compileFnFlatWith {{ fnCfg with enableLate := !fnCfg.enableLate }} {isa_expr} {legal_expr} fn
-        match compiled with
-        | .ok dirs => out := out.push (idx, pr dirs)
-        | .error e => return (.error e : Except String (Array (Nat × String)))
-        idx := idx + w
-      return (.ok out : Except String (Array (Nat × String)))
-    tasks := tasks.push t
-  let mut ordered : Array String := Array.replicate total ""
-  for t in tasks do
-    match ← IO.wait t with
-    | .error ioe => throw ioe
-    | .ok (.error ce) => throw (IO.userError s!"compileFnFlat {arch}/{{label}}: {{ce}}")
-    | .ok (.ok pairs) =>
-      for (idx, s) in pairs do
-        ordered := ordered.set! idx s
-  let header := ".text\\n" ++ String.join (fns.map fun f => s!".globl {{f.name}}\\n")
-  IO.FS.writeFile outPath (header ++ String.join ordered.toList)
-  IO.println s!"  emitted {arch}/{{label}} ({{total}} fns, {{tasks.size}} workers) in {{(← IO.monoMsNow) - t0}} ms"
-
-def main (args : List String) : IO Unit := do
-  let [optSpec, alignFlag, workersStr, outDir] := args
-    | throw (IO.userError "usage: EmitSundance <optSpec> <align> <workers> <outDir>")
-  let cfg ← if optSpec == "default" then pure {{}} else
-    match Driver.parseOptFlags {{}} optSpec with
-    | .ok c => pure c
-    | .error e => throw (IO.userError e)
-  let nw := workersStr.toNat?.getD 32
-{main_body}
-""",
-            ])
+            emit_src = _build_emit_sundance_lean_source(arch, checker=checker)
             emit_lean.write_text(emit_src, encoding="utf-8")
             link_native.link_executables(
                 root,
