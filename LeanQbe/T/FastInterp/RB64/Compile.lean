@@ -11,12 +11,9 @@ public import LeanQbe.T.FastInterp.RB64.Emit
 
 Single-pass pure compiler from `LeanQbe.T.Module` (`TFlat`) directly to `RB64.Prog` with zero
 label back-patching:
-* `size` / `sizeBlocks` compute exact emitted RB64 instruction counts independent of PCs and
-  `privBase`.
-* `reqSlotsTFlat` / `reqSlotsTBlocks` / `fnReqNormalSlots` compute a pure `Nat` upper bound on
-  all normal `< privBase` slots before any `UInt16.ofNat` call (`fnReqNormalSlots fn + 2 < 65536`).
-* `compileTFlatStep` sets `privBase := normalSlots` and `numSlots := normalSlots + 2`, reserving
-  two window-private scratch slots `[privBase, numSlots)` strictly above all normal SSA/temp slots.
+* `size` / `sizeBlocks` compute exact emitted RB64 instruction counts independent of PCs.
+* `reqSlotsTFlat` / `reqSlotsTBlocks` / `fnReqSlots` compute a pure `Nat` upper bound on
+  all slots before any `UInt16.ofNat` call (`fnReqSlots fn < 65536`).
 * `compileModule` and certified `Task.spawn`-parallel `compileModulePar` validate `M`, emit all
   functions, and assemble `RB64.Prog` with `code.size < 2^32` and `fns.size < 2^32` guards.
 -/
@@ -32,8 +29,7 @@ open LeanQbe.T.FastInterp
 open LeanQbe.T.FastInterp.RB64
 
 mutual
-/-- Exact emitted RB64 instruction count for `TFlat rs` under `dctx` (independent of PCs and
-`privBase`). -/
+/-- Exact emitted RB64 instruction count for `TFlat rs` under `dctx` (independent of PCs). -/
 def size (dctx : DepthCtx) {rs : List Ty} : TFlat rs → Nat
   | .let_ (ts := ts) op k => sizeOp op + size (dctx.pushDepth ts.length) k
   | .load t a k => sizeLoad t a + size (dctx.pushDepth 1) k
@@ -61,7 +57,7 @@ def sizeBlocks (dctx : DepthCtx) {rs : List Ty} : {sig : List (List Ty)} → TBl
 end
 
 mutual
-/-- Pure `Nat` upper bound on all normal (`< privBase`) slots touched while compiling `TFlat rs`. -/
+/-- Pure `Nat` upper bound on all slots touched while compiling `TFlat rs`. -/
 def reqSlotsTFlat (dctx : DepthCtx) {rs : List Ty} : TFlat rs → Nat
   | .let_ (ts := ts) op k =>
     max (opReqSlots dctx.depth op) (reqSlotsTFlat (dctx.pushDepth ts.length) k)
@@ -86,24 +82,16 @@ def reqSlotsTFlat (dctx : DepthCtx) {rs : List Ty} : TFlat rs → Nat
       { depth := dctx.depth, lbls := pushGroupDepths dctx.depth sig dctx.lbls }
     max (reqSlotsTFlat dctx' k) (reqSlotsTBlocks dctx' bodies)
 
-/-- Pure `Nat` upper bound on normal slots touched by `TBlocks rs sig`. -/
+/-- Pure `Nat` upper bound on slots touched by `TBlocks rs sig`. -/
 def reqSlotsTBlocks (dctx : DepthCtx) {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
   | _, .nil => dctx.depth
   | _, .cons (ts := ts) b bs =>
     max (reqSlotsTFlat (dctx.pushDepth ts.length) b) (reqSlotsTBlocks dctx bs)
 end
 
-/-- Number of reserved window-private scratch slots `[privBase, privBase + privSlotCount)`. -/
-def privSlotCount : Nat := 2
-
-/-- Pure `Nat` upper bound on normal (`< privBase`) slots for `fn`. -/
-def fnReqNormalSlots (fn : TFlatFn) : Nat :=
-  max fn.as.length (max fn.rs.length (reqSlotsTFlat { depth := fn.as.length, lbls := [] } fn.body))
-
-/-- Pure `Nat` total slot requirement (`normalSlots + privSlotCount`) checked `< 65536` before
-any `UInt16.ofNat` call. -/
+/-- Pure `Nat` slot requirement for `fn`, checked `< 65536` before any `UInt16.ofNat` call. -/
 def fnReqSlots (fn : TFlatFn) : Nat :=
-  fnReqNormalSlots fn + privSlotCount
+  max fn.as.length (max fn.rs.length (reqSlotsTFlat { depth := fn.as.length, lbls := [] } fn.body))
 
 /-- Collect label PCs for a `group` block list starting at `pc`. -/
 def collectGroupLbls {rs : List Ty} (dctx' : DepthCtx) (savedDepth : Nat) :
@@ -115,29 +103,29 @@ def collectGroupLbls {rs : List Ty} (dctx' : DepthCtx) (savedDepth : Nat) :
     collectGroupLbls dctx' savedDepth bs (pc + sz) (info :: acc)
 
 mutual
-/-- Emit RB64 bytecode for `TFlat rs` starting at PC `base` with private scratch base `privBase`. -/
-def emit (base privBase : Nat) (ctx : Ctx) {rs : List Ty} : TFlat rs → List RB64.Instr
+/-- Emit RB64 bytecode for `TFlat rs` starting at PC `base`. -/
+def emit (base : Nat) (ctx : Ctx) {rs : List Ty} : TFlat rs → List RB64.Instr
   | .let_ (ts := ts) op k =>
-    let codeOp := emitOp ctx.depth privBase op
-    codeOp ++ emit (base + codeOp.length) privBase (ctx.pushDepth ts.length) k
+    let codeOp := emitOp ctx.depth op
+    codeOp ++ emit (base + codeOp.length) (ctx.pushDepth ts.length) k
   | .load t a k =>
     let codeLd := emitLoad ctx.depth t a
-    codeLd ++ emit (base + codeLd.length) privBase (ctx.pushDepth 1) k
+    codeLd ++ emit (base + codeLd.length) (ctx.pushDepth 1) k
   | .store v a k =>
     let codeSt := emitStore ctx.depth v a
-    codeSt ++ emit (base + codeSt.length) privBase ctx k
+    codeSt ++ emit (base + codeSt.length) ctx k
   | .call f (as := as) bs args k =>
     let pre := emitArgsTo ctx.depth ctx.depth args
     let callIns : RB64.Instr := match lookupFnIdx ctx.fnTable f as bs with
       | some idx => .bcall (UInt32.ofNat idx) (UInt16.ofNat ctx.depth) (UInt16.ofNat ctx.depth)
       | none => .trap
-    pre ++ [callIns] ++ emit (base + pre.length + 1) privBase (ctx.pushDepth bs.length) k
-  | .jnz (.imm true) t _ => emit base privBase ctx t
-  | .jnz (.imm false) _ e => emit base privBase ctx e
+    pre ++ [callIns] ++ emit (base + pre.length + 1) (ctx.pushDepth bs.length) k
+  | .jnz (.imm true) t _ => emit base ctx t
+  | .jnz (.imm false) _ e => emit base ctx e
   | .jnz (.var i) t e =>
     let szE := size ctx.toDepth e
     let brIns := RB64.Instr.bnez (slotOf ctx.depth i) (UInt32.ofNat (base + 1 + szE))
-    [brIns] ++ emit (base + 1) privBase ctx e ++ emit (base + 1 + szE) privBase ctx t
+    [brIns] ++ emit (base + 1) ctx e ++ emit (base + 1 + szE) ctx t
   | .jump j args =>
     match listLblGet? ctx.lbls j with
     | none => [.trap]
@@ -151,29 +139,28 @@ def emit (base privBase : Nat) (ctx : Ctx) {rs : List Ty} : TFlat rs → List RB
     let kSize := size dctx' k
     let lbls' := collectGroupLbls dctx' ctx.depth bodies (base + kSize) ctx.lbls
     let ctx' := { ctx with lbls := lbls' }
-    emit base privBase ctx' k ++ emitBlocks (base + kSize) privBase ctx' bodies
+    emit base ctx' k ++ emitBlocks (base + kSize) ctx' bodies
 
 /-- Emit RB64 bytecode for `TBlocks rs sig` starting at PC `base`. -/
-def emitBlocks (base privBase : Nat) (ctx : Ctx) {rs : List Ty} :
+def emitBlocks (base : Nat) (ctx : Ctx) {rs : List Ty} :
     {sig : List (List Ty)} → TBlocks rs sig → List RB64.Instr
   | _, .nil => []
   | _, .cons (ts := ts) b bs =>
     let bodyCtx := ctx.pushDepth ts.length
-    let codeB := emit base privBase bodyCtx b
-    codeB ++ emitBlocks (base + codeB.length) privBase ctx bs
+    let codeB := emit base bodyCtx b
+    codeB ++ emitBlocks (base + codeB.length) ctx bs
 end
 
 /-- Emit RB64 bytecode and `RB64.FnInfo` for one `TFlatFn` at PC offset `entry`.
 Checks `fnReqSlots fn < 65536` prior to any `UInt16.ofNat` conversion. -/
 def compileTFlatStep (fnTable : List FnEntry) (entry : Nat) (fn : TFlatFn) :
     Except CompileError (Array RB64.Instr × RB64.FnInfo × String) :=
-  let normalSlots := fnReqNormalSlots fn
-  let numSlots := normalSlots + privSlotCount
+  let numSlots := fnReqSlots fn
   if !(numSlots < 65536) then
     .error (.slotOverflow fn.name)
   else
     let ctx : Ctx := { depth := fn.as.length, lbls := [], fnTable := fnTable }
-    let fnCode := emit entry normalSlots ctx fn.body
+    let fnCode := emit entry ctx fn.body
     if !(entry + fnCode.length < 2 ^ 32) then
       .error .codeOverflow
     else
@@ -183,7 +170,6 @@ def compileTFlatStep (fnTable : List FnEntry) (entry : Nat) (fn : TFlatFn) :
         arity := UInt16.ofNat fn.as.length
         retCount := UInt16.ofNat fn.rs.length
         numSlots := UInt16.ofNat numSlots
-        privBase := UInt16.ofNat normalSlots
       }
       .ok (fnCode.toArray, info, fn.name)
 

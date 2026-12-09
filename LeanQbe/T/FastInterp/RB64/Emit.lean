@@ -14,16 +14,15 @@ public import LeanQbe.T.FastInterp.FrontendCommon
 Lowers scalar `LeanQbe.T.Op`, `load`, `store`, `ret`, and parallel `jump` moves directly into
 `RB64.Instr` sequences obeying the analysis-free lowering conventions:
 * Single-result expansions are strictly in-place on destination slot `depth`.
-* Window-private scratch slots (`privBase`) are used **only** for recognized `W2'` sub-64 signed
-  reg-reg comparisons (`w ∈ {8, 16, 32}`). All other temporaries (`smulw`, `addc`, `rotl`, `rotr`,
-  exotic signed comparisons, `materializeArg`) live in normal `< privBase` SSA slots.
-* Division/remainder ops map 1:1 onto RB64's 6 FI-aligned division intrinsics (`udivt`, `uremt`,
-  `sdivt`, `sremt`, `udivz`, `sdivz`), preserving `.udiv` for `Pack64NatDiv`/`Pack64NatGcd` and
-  single-op `sdiv0 n` for all widths `n ∈ [1, 64]`.
+* All temporaries (`emitCmpRR` signed sub-64, `smulw`, `addc`, `rotl`, `rotr`, exotic signed div,
+  `materializeArg`) live in ordinary SSA temp slots (`depth + 1`, ...).
+* Division/remainder ops map standard widths `{8, 16, 32, 64}` 1:1 onto RB64's 6 FI-aligned
+  division intrinsics (`udivt`, `uremt`, `sdivt`, `sremt`, `udivz`, `sdivz`) using `RB64.Width`,
+  and sign-extend exotic widths `n ∉ {8, 16, 32, 64}` via `.w64` + `andi`.
 * `.load .bool` emits `.lbu` (zero cold-escape penalty; sound for forward simulation because
   source `loadVal .bool` traps on byte `≥ 2`).
-* `opReqSlots` computes a pure `Nat` upper bound on all normal slots `< privBase` used by
-  `emitOp`, checked `< 65536` prior to any `UInt16.ofNat`.
+* `opReqSlots` computes a pure `Nat` upper bound on all slots used by `emitOp`, checked `< 65536`
+  prior to any `UInt16.ofNat`.
 -/
 
 set_option autoImplicit false
@@ -220,10 +219,9 @@ def emitCmpRI (depth : Nat) (o : CmpOp) (w : Nat) (sa : Slot) (rawImm : UInt64) 
     | _ => [.trap]
 
 /-- Emit register-register comparison writing to `depth`.
-For signed `w ∈ {8, 16, 32}`, places the second sign-extended operand in `privBase` so lowering
-window `W2'` fuses `sextX d a; sextX privBase b; slt ... [+ xori 1]` into a single FI `.cmp`.
-For exotic signed widths (`w ∉ {0, 8, 16, 32, 64}`), uses normal SSA slot `depth + 1 < privBase`. -/
-def emitCmpRR (depth privBase : Nat) (o : CmpOp) (w : Nat) (sa sb : Slot) : List RB64.Instr :=
+Uses ordinary temporary slot `depth + 1` for the second sign-extended operand on every signed
+width. -/
+def emitCmpRR (depth : Nat) (o : CmpOp) (w : Nat) (sa sb : Slot) : List RB64.Instr :=
   let d := UInt16.ofNat depth
   if !(isSignedCmp o) then
     match o with
@@ -238,9 +236,7 @@ def emitCmpRR (depth privBase : Nat) (o : CmpOp) (w : Nat) (sa sb : Slot) : List
     let v : UInt64 := match o with | .sle | .sge => 1 | _ => 0
     [.movi d v]
   else
-    let t1 :=
-      if w == 8 || w == 16 || w == 32 then UInt16.ofNat privBase
-      else UInt16.ofNat (depth + 1)
+    let t1 := UInt16.ofNat (depth + 1)
     let (p1, ta) := emitSextFixed d sa w
     let (p2, tb) := emitSextFixed t1 sb w
     let body : List RB64.Instr := match o with
@@ -252,7 +248,7 @@ def emitCmpRR (depth privBase : Nat) (o : CmpOp) (w : Nat) (sa sb : Slot) : List
     p1 ++ p2 ++ body
 
 /-- Emit integer comparison of width `w` (`1` for `.bool`, `n` for `.bits n`). -/
-def emitCmp (depth privBase : Nat) (o : CmpOp) (w : Nat) {t : Ty}
+def emitCmp (depth : Nat) (o : CmpOp) (w : Nat) {t : Ty}
     (a b : Arg K t) : List RB64.Instr :=
   let d := UInt16.ofNat depth
   let sh : UInt8 := if w == 0 then 0 else UInt8.ofNat (64 - w)
@@ -260,7 +256,7 @@ def emitCmp (depth privBase : Nat) (o : CmpOp) (w : Nat) {t : Ty}
   | .var i, .imm c => emitCmpRI depth o w (slotOf depth i) (encVal c)
   | .imm c, .var j => emitCmpRI depth o.swap w (slotOf depth j) (encVal c)
   | .imm c1, .imm c2 => [.movi d (evalCmp (cmpCode o) sh (encVal c1) (encVal c2))]
-  | .var i, .var j => emitCmpRR depth privBase o w (slotOf depth i) (slotOf depth j)
+  | .var i, .var j => emitCmpRR depth o w (slotOf depth i) (slotOf depth j)
 
 /-- Emit in-place masking of `d` to width `n` (`n ≤ 64`). -/
 def emitMaskTo (d : Slot) (n : Nat) : List RB64.Instr :=
@@ -269,8 +265,37 @@ def emitMaskTo (d : Slot) (n : Nat) : List RB64.Instr :=
   else if n == 16 then [.zexth d d]
   else [.andi d d (widthMask n)]
 
-/-- Lower one supported `Op K ts` at value depth `depth` with private base `privBase`. -/
-def emitOp (depth privBase : Nat) : {ts : List Ty} → Op K ts → List RB64.Instr
+/-- Map standard bit widths `{8, 16, 32, 64}` to `RB64.Width`. -/
+def widthOfNat? : Nat → Option RB64.Width
+  | 8 => some .w8
+  | 16 => some .w16
+  | 32 => some .w32
+  | 64 => some .w64
+  | _ => none
+
+/-- Emit signed division/remainder/total-division for width `1 ≤ n ≤ 64`.
+Standard widths `{8, 16, 32, 64}` emit a single `RB64` op with `RB64.Width`; exotic widths
+sign-extend to 64 bits, execute `.w64`, and mask back to `widthMask n`. -/
+def emitSignedDiv (depth n : Nat) (a b : Arg K (.bits n))
+    (mk : Slot → Slot → Slot → RB64.Width → RB64.Instr) : List RB64.Instr :=
+  match widthOfNat? n with
+  | some w => emitBinNoImm depth a b (fun d sa sb => mk d sa sb w)
+  | none =>
+    let d := UInt16.ofNat depth
+    let sh := UInt8.ofNat (64 - n)
+    let (pre1, sa0, sc1) := materializeArg depth (depth + 1) a
+    let (pre2, sb0, sc2) := materializeArg depth sc1 b
+    let tsa := UInt16.ofNat sc2
+    let tsb := UInt16.ofNat (sc2 + 1)
+    pre1 ++ pre2 ++ [
+      .slli tsa sa0 sh, .srai tsa tsa sh,
+      .slli tsb sb0 sh, .srai tsb tsb sh,
+      mk d tsa tsb .w64,
+      .andi d d (widthMask n)
+    ]
+
+/-- Lower one supported `Op K ts` at value depth `depth`. -/
+def emitOp (depth : Nat) : {ts : List Ty} → Op K ts → List RB64.Instr
   | _, ⟨.copy _, (a, ())⟩ => emitMoveArg depth a
   | _, ⟨.add .bool, (a, b, ())⟩ => emitBinComm depth a b .xor .xori
   | _, ⟨.add (.bits n), (a, b, ())⟩ =>
@@ -333,7 +358,7 @@ def emitOp (depth privBase : Nat) : {ts : List Ty} → Op K ts → List RB64.Ins
     let d := UInt16.ofNat depth
     if n == 0 then [.movi d 0]
     else if n == 64 then emitShiftFixed depth n a b .srl .srli
-    else if n == 32 then emitShiftFixed depth n a b .srlzw .srlizw
+    else if n == 32 then emitShiftFixed depth n a b .srlzw .srli
     else
       match b with
       | .imm c =>
@@ -349,7 +374,14 @@ def emitOp (depth privBase : Nat) : {ts : List Ty} → Op K ts → List RB64.Ins
     let d := UInt16.ofNat depth
     if n == 0 then [.movi d 0]
     else if n == 64 then emitShiftFixed depth n a b .sra .srai
-    else if n == 32 then emitShiftFixed depth n a b .srazw .sraizw
+    else if n == 32 then
+      match a, b with
+      | .var i, .imm c =>
+        [.sraiw d (slotOf depth i) (UInt8.ofNat (c.toNat % 32)), .zextw d d]
+      | .imm c1, .imm c2 =>
+        [.movi d (encVal c1), .sraiw d d (UInt8.ofNat (c2.toNat % 32)), .zextw d d]
+      | .imm c, .var j => [.movi d (encVal c), .srazw d d (slotOf depth j)]
+      | .var i, .var j => [.srazw d (slotOf depth i) (slotOf depth j)]
     else
       let sh := UInt8.ofNat (64 - n)
       match b with
@@ -464,8 +496,8 @@ def emitOp (depth privBase : Nat) : {ts : List Ty} → Op K ts → List RB64.Ins
   | _, ⟨.popcnt n, (a, ())⟩ =>
     if n == 0 then [.movi (UInt16.ofNat depth) 0]
     else emitUnary depth a .cpop
-  | _, ⟨.cmp o .bool _ _, (a, b, ())⟩ => emitCmp depth privBase o 1 a b
-  | _, ⟨.cmp o (.bits n) _ _, (a, b, ())⟩ => emitCmp depth privBase o n a b
+  | _, ⟨.cmp o .bool _ _, (a, b, ())⟩ => emitCmp depth o 1 a b
+  | _, ⟨.cmp o (.bits n) _ _, (a, b, ())⟩ => emitCmp depth o n a b
   | _, ⟨.select _, (c, a, b, ())⟩ => emitTern depth c a b .select
   | _, ⟨.zext m n, (a, ())⟩ =>
     if m ≤ n then emitMoveArg depth a else [.trap]
@@ -573,35 +605,22 @@ def emitOp (depth privBase : Nat) : {ts : List Ty} → Op K ts → List RB64.Ins
   | _, ⟨.urem n, (a, b, ())⟩ =>
     if n == 0 then [.trap] else emitBinNoImm depth a b .uremt
   | _, ⟨.sdiv n, (a, b, ())⟩ =>
-    if n == 0 then [.trap]
-    else
-      let sh := UInt8.ofNat (64 - n)
-      let m := widthMask n
-      emitBinNoImm depth a b (fun d sa sb => .sdivt d sa sb sh m)
+    if n == 0 then [.trap] else emitSignedDiv depth n a b .sdivt
   | _, ⟨.srem n, (a, b, ())⟩ =>
-    if n == 0 then [.trap]
-    else
-      let sh := UInt8.ofNat (64 - n)
-      let m := widthMask n
-      emitBinNoImm depth a b (fun d sa sb => .sremt d sa sb sh m)
+    if n == 0 then [.trap] else emitSignedDiv depth n a b .sremt
   | _, ⟨.udiv0 n, (a, b, ())⟩ =>
     if n == 0 then [.movi (UInt16.ofNat depth) 0] else emitBinNoImm depth a b .udivz
   | _, ⟨.sdiv0 n, (a, b, ())⟩ =>
-    if n == 0 then [.movi (UInt16.ofNat depth) 0]
-    else
-      let sh := UInt8.ofNat (64 - n)
-      let m := widthMask n
-      emitBinNoImm depth a b (fun d sa sb => .sdivz d sa sb sh m)
+    if n == 0 then [.movi (UInt16.ofNat depth) 0] else emitSignedDiv depth n a b .sdivz
   | _, ⟨.bitcast _ _ _, (a, ())⟩ => emitMoveArg depth a
   | _, ⟨.prefetch _, _⟩ => []
   | _, _ => [.trap]
 
-/-- Number of instructions emitted by `emitOp depth privBase op`
-(independent of `depth`/`privBase`). -/
+/-- Number of instructions emitted by `emitOp depth op` (independent of `depth`). -/
 def sizeOp {ts : List Ty} (op : Op K ts) : Nat :=
-  (emitOp 0 0 op).length
+  (emitOp 0 op).length
 
-/-- Pure `Nat` upper bound on all normal slots (`< privBase`) touched by `emitOp depth privBase op`.
+/-- Pure `Nat` upper bound on all slots touched by `emitOp depth op`.
 Checked `< 65536` prior to any `UInt16.ofNat` call in `compileModule`. -/
 def opReqSlots (depth : Nat) : {ts : List Ty} → Op K ts → Nat
   | _, ⟨.prefetch _, _⟩ => depth
@@ -614,8 +633,10 @@ def opReqSlots (depth : Nat) : {ts : List Ty} → Op K ts → Nat
     if n == 0 || n == 32 || n == 64 then depth + 1 else depth + 3
   | _, ⟨.rotl (.bits n), _⟩ | _, ⟨.rotr (.bits n), _⟩ =>
     if n == 0 then depth + 1 else if n == 64 then depth + 2 else depth + 6
-  | _, ⟨.mul _, _⟩ | _, ⟨.udiv _, _⟩ | _, ⟨.urem _, _⟩ | _, ⟨.sdiv _, _⟩ | _, ⟨.srem _, _⟩
-  | _, ⟨.udiv0 _, _⟩ | _, ⟨.sdiv0 _, _⟩ | _, ⟨.cmp _ _ _ _, _⟩ =>
+  | _, ⟨.sdiv n, _⟩ | _, ⟨.srem n, _⟩ | _, ⟨.sdiv0 n, _⟩ =>
+    if n == 0 || (widthOfNat? n).isSome then depth + 2 else depth + 5
+  | _, ⟨.mul _, _⟩ | _, ⟨.udiv _, _⟩ | _, ⟨.urem _, _⟩
+  | _, ⟨.udiv0 _, _⟩ | _, ⟨.cmp _ _ _ _, _⟩ =>
     depth + 2
   | _, _ => depth + 1
 

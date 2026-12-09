@@ -18,8 +18,7 @@ PR2 (`Op*Lemmas`), and PR3 (`Code/Wf/Rel/Sound*Lemmas`):
 * `CodeSliceAt` algebra (`codeSliceAt_append`, `codeSliceAt_getElem?`, `codeSliceAt_cons`)
 * `Prog.wf` / `wfRange` / `Prog.closed` extraction (`prog_wf_fn_props`, `wfRange_getElem`,
   `closed_next_in_range`)
-* `FrameAgreeBelow` frame-agreement lemmas for window-private scratch slots `[privBase, numSlots)`
-* Per-instruction `step_of_codeAt_*` unfolding lemmas across all 81 `RB64.Instr` constructors.
+* Per-instruction `step_of_codeAt_*` unfolding lemmas across all 75 `RB64.Instr` constructors.
 -/
 
 set_option autoImplicit false
@@ -218,18 +217,16 @@ theorem prog_wf_fn_props {P : Prog} {fn : FnInfo}
     P.code.size < 2 ^ 32 ∧
     0 < fn.codeLen.toNat ∧
     fn.entry.toNat + fn.codeLen.toNat ≤ P.code.size ∧
-    fn.arity.toNat ≤ fn.privBase.toNat ∧
-    fn.privBase.toNat ≤ fn.numSlots.toNat ∧
+    fn.arity.toNat ≤ fn.numSlots.toNat ∧
     wfRange P.code P.fns fn fn.entry.toNat fn.codeLen.toNat = true := by
   unfold Prog.wf at hwf
   simp only [Bool.and_eq_true] at hwf
   obtain ⟨⟨⟨⟨_, hcsz⟩, _⟩, _⟩, hall⟩ := hwf
   have hfn_wf := array_all_mem_rb64 hall hfn
   simp only [Bool.and_eq_true] at hfn_wf
-  obtain ⟨⟨⟨⟨hlen, hbound⟩, har⟩, hpb⟩, hwfr⟩ := hfn_wf
+  obtain ⟨⟨⟨hlen, hbound⟩, har⟩, hwfr⟩ := hfn_wf
   exact ⟨decide_eq_true_eq.mp hcsz, decide_eq_true_eq.mp hlen,
-    decide_eq_true_eq.mp hbound, decide_eq_true_eq.mp har,
-    decide_eq_true_eq.mp hpb, hwfr⟩
+    decide_eq_true_eq.mp hbound, decide_eq_true_eq.mp har, hwfr⟩
 
 theorem prog_closed_fn {P : Prog} {fn : FnInfo}
     (hclosed : P.closed = true) (hfn : fn ∈ P.fns.toList) :
@@ -265,100 +262,7 @@ theorem closed_next_in_range {P : Prog} {fn : FnInfo} {pc : Nat} {ins : Instr}
     rw [← heq, hget] at hclosed
     simp [hnot] at hclosed
 
-/-! ## 4. `FrameAgreeBelow` Lemmas (Window-Private Scratch Support) -/
-
-theorem frameAgreeBelow_refl {b : Nat} {f : List UInt64} (hle : b ≤ f.length) :
-    FrameAgreeBelow b f f :=
-  ⟨hle, hle, fun _ _ => rfl⟩
-
-theorem frameAgreeBelow_symm {b : Nat} {f1 f2 : List UInt64}
-    (h : FrameAgreeBelow b f1 f2) : FrameAgreeBelow b f2 f1 :=
-  ⟨h.2.1, h.1, fun i hi => (h.2.2 i hi).symm⟩
-
-theorem frameAgreeBelow_trans {b : Nat} {f1 f2 f3 : List UInt64}
-    (h12 : FrameAgreeBelow b f1 f2) (h23 : FrameAgreeBelow b f2 f3) :
-    FrameAgreeBelow b f1 f3 :=
-  ⟨h12.1, h23.2.1, fun i hi => (h12.2.2 i hi).trans (h23.2.2 i hi)⟩
-
-theorem frameAgreeBelow_frameGet {b : Nat} {f1 f2 : List UInt64}
-    (h : FrameAgreeBelow b f1 f2) {s : Slot} (hs : s.toNat < b) :
-    AVM.frameGet f1 s = AVM.frameGet f2 s := by
-  simp only [AVM.frameGet, List.getD_eq_getElem?_getD, h.2.2 s.toNat hs]
-
-theorem frameAgreeBelow_frameSet_both {b : Nat} {f1 f2 : List UInt64}
-    (h : FrameAgreeBelow b f1 f2) (d : Slot) (v : UInt64) :
-    FrameAgreeBelow b (AVM.frameSet f1 d v) (AVM.frameSet f2 d v) := by
-  have hlen1 := h.1
-  have hlen2 := h.2.1
-  refine ⟨by rw [frameSet_length]; exact hlen1, by rw [frameSet_length]; exact hlen2,
-    fun i hi => ?_⟩
-  simp only [AVM.frameSet]
-  by_cases hdi : d.toNat = i
-  · subst hdi
-    rw [List.getElem?_set_self (by omega), List.getElem?_set_self (by omega)]
-  · rw [List.getElem?_set_ne hdi, List.getElem?_set_ne hdi]
-    exact h.2.2 i hi
-
-theorem frameAgreeBelow_frameSet_ge_left {b : Nat} {f1 f2 : List UInt64}
-    (h : FrameAgreeBelow b f1 f2) {s : Slot} (hs : b ≤ s.toNat) (v : UInt64) :
-    FrameAgreeBelow b (AVM.frameSet f1 s v) f2 := by
-  refine ⟨by rw [frameSet_length]; exact h.1, h.2.1, fun i hi => ?_⟩
-  simp only [AVM.frameSet]
-  rw [List.getElem?_set_ne (by omega)]
-  exact h.2.2 i hi
-
-theorem frameAgreeBelow_frameSet_ge_right {b : Nat} {f1 f2 : List UInt64}
-    (h : FrameAgreeBelow b f1 f2) {s : Slot} (hs : b ≤ s.toNat) (v : UInt64) :
-    FrameAgreeBelow b f1 (AVM.frameSet f2 s v) :=
-  frameAgreeBelow_symm (frameAgreeBelow_frameSet_ge_left (frameAgreeBelow_symm h) hs v)
-
-theorem frameAgreeBelow_readSlice {b : Nat} {f1 f2 : List UInt64}
-    (h : FrameAgreeBelow b f1 f2) :
-    ∀ (base count : Nat), base + count ≤ b →
-      AVM.readSlice f1 base count = AVM.readSlice f2 base count
-  | _, 0, _ => rfl
-  | base, k + 1, hle => by
-    simp only [AVM.readSlice]
-    congr 1
-    · simp only [List.getD_eq_getElem?_getD, h.2.2 base (by omega)]
-    · exact frameAgreeBelow_readSlice h (base + 1) k (by omega)
-
-theorem frameAgreeBelow_writeSlice {b : Nat} :
-    ∀ (xs : List UInt64) {f1 f2 : List UInt64} (base : Nat),
-      FrameAgreeBelow b f1 f2 →
-      FrameAgreeBelow b (AVM.writeSlice f1 base xs) (AVM.writeSlice f2 base xs)
-  | [], _, _, _, h => h
-  | v :: vs, f1, f2, base, h => by
-    have hlen1 := h.1
-    have hlen2 := h.2.1
-    simp only [AVM.writeSlice]
-    apply frameAgreeBelow_writeSlice vs (base + 1)
-    refine ⟨by rw [List.length_set]; exact hlen1, by rw [List.length_set]; exact hlen2, ?_⟩
-    intro i hi
-    by_cases hbi : base = i
-    · subst hbi
-      rw [List.getElem?_set_self (by omega), List.getElem?_set_self (by omega)]
-    · rw [List.getElem?_set_ne hbi, List.getElem?_set_ne hbi]
-      exact h.2.2 i hi
-
-theorem frameAgreeBelow_initFrame {b n1 n2 : Nat} (args : List UInt64)
-    (h1 : b ≤ n1) (h2 : b ≤ n2) :
-    FrameAgreeBelow b (AVM.initFrame n1 args) (AVM.initFrame n2 args) := by
-  refine ⟨by rw [initFrame_length]; exact h1, by rw [initFrame_length]; exact h2, fun i hi => ?_⟩
-  simp only [AVM.initFrame]
-  by_cases hlt : i < args.length
-  · rw [List.getElem?_append_left (by simp; omega), List.getElem?_append_left (by simp; omega),
-      List.getElem?_take_of_lt (by omega), List.getElem?_take_of_lt (by omega)]
-  · have hge : args.length ≤ i := Nat.le_of_not_lt hlt
-    rw [List.getElem?_append_right (by simp; omega),
-      List.getElem?_append_right (by simp; omega),
-      List.getElem?_replicate, List.getElem?_replicate]
-    simp only [List.length_take]
-    have hlt1 : i - min n1 args.length < n1 - args.length := by omega
-    have hlt2 : i - min n2 args.length < n2 - args.length := by omega
-    simp [hlt1, hlt2]
-
-/-! ## 5. Single-Step Unfolding Lemmas (`step_of_codeAt_*`) -/
+/-! ## 4. Single-Step Unfolding Lemmas (`step_of_codeAt_*`) -/
 
 theorem step_of_codeAt_none {P : Prog} {s : AVM.State}
     (h : P.code[s.pc]? = none) : step P s = .trap := by
@@ -535,18 +439,13 @@ theorem step_of_codeAt_srazw {P : Prog} {s : AVM.State} {d a b : Slot}
         (evalSrazw (AVM.frameGet s.frame a) (AVM.frameGet s.frame b)) } := by
   simp [step, h]
 
-theorem step_of_codeAt_srlzw_ok {P : Prog} {s : AVM.State} {d a b : Slot}
-    (h : P.code[s.pc]? = some (.srlzw d a b)) (hcan : AVM.frameGet s.frame a ≤ mask32) :
+theorem step_of_codeAt_srlzw {P : Prog} {s : AVM.State} {d a b : Slot}
+    (h : P.code[s.pc]? = some (.srlzw d a b)) :
     step P s = .next { s with
       pc := s.pc + 1
       frame := AVM.frameSet s.frame d
         (AVM.frameGet s.frame a >>> (AVM.frameGet s.frame b &&& 31)) } := by
-  simp [step, h, hcan]
-
-theorem step_of_codeAt_srlzw_trap {P : Prog} {s : AVM.State} {d a b : Slot}
-    (h : P.code[s.pc]? = some (.srlzw d a b)) (hbad : ¬ AVM.frameGet s.frame a ≤ mask32) :
-    step P s = .trap := by
-  simp [step, h, hbad]
+  simp [step, h]
 
 theorem step_of_codeAt_addi {P : Prog} {s : AVM.State} {d a : Slot} {imm : UInt64}
     (h : P.code[s.pc]? = some (.addi d a imm)) :
@@ -602,24 +501,12 @@ theorem step_of_codeAt_sllizw {P : Prog} {s : AVM.State} {d a : Slot} {amt : UIn
         ((AVM.frameGet s.frame a <<< (amt &&& 31).toUInt64) &&& mask32) } := by
   simp [step, h]
 
-theorem step_of_codeAt_sraizw {P : Prog} {s : AVM.State} {d a : Slot} {amt : UInt8}
-    (h : P.code[s.pc]? = some (.sraizw d a amt)) :
+theorem step_of_codeAt_sraiw {P : Prog} {s : AVM.State} {d a : Slot} {amt : UInt8}
+    (h : P.code[s.pc]? = some (.sraiw d a amt)) :
     step P s = .next { s with
       pc := s.pc + 1
-      frame := AVM.frameSet s.frame d (evalSraizw amt (AVM.frameGet s.frame a)) } := by
+      frame := AVM.frameSet s.frame d (evalSraiw amt (AVM.frameGet s.frame a)) } := by
   simp [step, h]
-
-theorem step_of_codeAt_srlizw_ok {P : Prog} {s : AVM.State} {d a : Slot} {amt : UInt8}
-    (h : P.code[s.pc]? = some (.srlizw d a amt)) (hcan : AVM.frameGet s.frame a ≤ mask32) :
-    step P s = .next { s with
-      pc := s.pc + 1
-      frame := AVM.frameSet s.frame d (AVM.frameGet s.frame a >>> (amt &&& 31).toUInt64) } := by
-  simp [step, h, hcan]
-
-theorem step_of_codeAt_srlizw_trap {P : Prog} {s : AVM.State} {d a : Slot} {amt : UInt8}
-    (h : P.code[s.pc]? = some (.srlizw d a amt)) (hbad : ¬ AVM.frameGet s.frame a ≤ mask32) :
-    step P s = .trap := by
-  simp [step, h, hbad]
 
 theorem step_of_codeAt_slli {P : Prog} {s : AVM.State} {d a : Slot} {amt : UInt8}
     (h : P.code[s.pc]? = some (.slli d a amt)) :
@@ -734,22 +621,22 @@ theorem step_of_codeAt_uremt {P : Prog} {s : AVM.State} {d a b : Slot}
   simp [step, h]
 
 theorem step_of_codeAt_sdivt {P : Prog} {s : AVM.State} {d a b : Slot}
-    {sh : UInt8} {m : UInt64} (h : P.code[s.pc]? = some (.sdivt d a b sh m)) :
+    {w : Width} (h : P.code[s.pc]? = some (.sdivt d a b w)) :
     step P s =
-      match evalSdiv sh m (AVM.frameGet s.frame a) (AVM.frameGet s.frame b) with
+      match evalSdiv w.shift w.mask (AVM.frameGet s.frame a) (AVM.frameGet s.frame b) with
       | none => .trap
       | some v => .next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame d v } := by
   simp only [step, h]
-  cases evalSdiv sh m (AVM.frameGet s.frame a) (AVM.frameGet s.frame b) <;> rfl
+  cases evalSdiv w.shift w.mask (AVM.frameGet s.frame a) (AVM.frameGet s.frame b) <;> rfl
 
 theorem step_of_codeAt_sremt {P : Prog} {s : AVM.State} {d a b : Slot}
-    {sh : UInt8} {m : UInt64} (h : P.code[s.pc]? = some (.sremt d a b sh m)) :
+    {w : Width} (h : P.code[s.pc]? = some (.sremt d a b w)) :
     step P s =
-      match evalSrem sh m (AVM.frameGet s.frame a) (AVM.frameGet s.frame b) with
+      match evalSrem w.shift w.mask (AVM.frameGet s.frame a) (AVM.frameGet s.frame b) with
       | none => .trap
       | some v => .next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame d v } := by
   simp only [step, h]
-  cases evalSrem sh m (AVM.frameGet s.frame a) (AVM.frameGet s.frame b) <;> rfl
+  cases evalSrem w.shift w.mask (AVM.frameGet s.frame a) (AVM.frameGet s.frame b) <;> rfl
 
 theorem step_of_codeAt_udivz {P : Prog} {s : AVM.State} {d a b : Slot}
     (h : P.code[s.pc]? = some (.udivz d a b)) :
@@ -761,11 +648,11 @@ theorem step_of_codeAt_udivz {P : Prog} {s : AVM.State} {d a b : Slot}
   simp [step, h]
 
 theorem step_of_codeAt_sdivz {P : Prog} {s : AVM.State} {d a b : Slot}
-    {sh : UInt8} {m : UInt64} (h : P.code[s.pc]? = some (.sdivz d a b sh m)) :
+    {w : Width} (h : P.code[s.pc]? = some (.sdivz d a b w)) :
     step P s = .next { s with
       pc := s.pc + 1
       frame := AVM.frameSet s.frame d
-        (evalSdiv0 sh m (AVM.frameGet s.frame a) (AVM.frameGet s.frame b)) } := by
+        (evalSdiv0 w.shift w.mask (AVM.frameGet s.frame a) (AVM.frameGet s.frame b)) } := by
   simp [step, h]
 
 theorem step_of_codeAt_lbu {P : Prog} {s : AVM.State} {d b : Slot} {disp : UInt64}
@@ -803,33 +690,6 @@ theorem step_of_codeAt_ld {P : Prog} {s : AVM.State} {d b : Slot} {disp : UInt64
       | some v => .next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame d v } := by
   simp only [step, h]
   cases AVM.memLoad s.mem 8 false (AVM.frameGet s.frame b + disp) mask64 <;> rfl
-
-theorem step_of_codeAt_lb {P : Prog} {s : AVM.State} {d b : Slot} {disp : UInt64}
-    (h : P.code[s.pc]? = some (.lb d b disp)) :
-    step P s =
-      match AVM.memLoad s.mem 1 false (AVM.frameGet s.frame b + disp) 0xff with
-      | none => .trap
-      | some v => .next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame d (sext8U v) } := by
-  simp only [step, h]
-  cases AVM.memLoad s.mem 1 false (AVM.frameGet s.frame b + disp) 0xff <;> rfl
-
-theorem step_of_codeAt_lh {P : Prog} {s : AVM.State} {d b : Slot} {disp : UInt64}
-    (h : P.code[s.pc]? = some (.lh d b disp)) :
-    step P s =
-      match AVM.memLoad s.mem 2 false (AVM.frameGet s.frame b + disp) 0xffff with
-      | none => .trap
-      | some v => .next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame d (sext16U v) } := by
-  simp only [step, h]
-  cases AVM.memLoad s.mem 2 false (AVM.frameGet s.frame b + disp) 0xffff <;> rfl
-
-theorem step_of_codeAt_lw {P : Prog} {s : AVM.State} {d b : Slot} {disp : UInt64}
-    (h : P.code[s.pc]? = some (.lw d b disp)) :
-    step P s =
-      match AVM.memLoad s.mem 4 false (AVM.frameGet s.frame b + disp) mask32 with
-      | none => .trap
-      | some v => .next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame d (sext32U v) } := by
-  simp only [step, h]
-  cases AVM.memLoad s.mem 4 false (AVM.frameGet s.frame b + disp) mask32 <;> rfl
 
 theorem step_of_codeAt_sb {P : Prog} {s : AVM.State} {v b : Slot} {disp : UInt64}
     (h : P.code[s.pc]? = some (.sb v b disp)) :
@@ -894,20 +754,6 @@ theorem step_of_codeAt_bne {P : Prog} {s : AVM.State} {a b : Slot} {tgt : UInt32
     (h : P.code[s.pc]? = some (.bne a b tgt)) :
     step P s = .next { s with
       pc := if AVM.frameGet s.frame a != AVM.frameGet s.frame b then tgt.toNat else s.pc + 1 } := by
-  simp [step, h]
-
-theorem step_of_codeAt_blt {P : Prog} {s : AVM.State} {a b : Slot} {tgt : UInt32}
-    (h : P.code[s.pc]? = some (.blt a b tgt)) :
-    step P s = .next { s with
-      pc := if (AVM.frameGet s.frame a).toInt64 < (AVM.frameGet s.frame b).toInt64
-            then tgt.toNat else s.pc + 1 } := by
-  simp [step, h]
-
-theorem step_of_codeAt_bge {P : Prog} {s : AVM.State} {a b : Slot} {tgt : UInt32}
-    (h : P.code[s.pc]? = some (.bge a b tgt)) :
-    step P s = .next { s with
-      pc := if (AVM.frameGet s.frame a).toInt64 ≥ (AVM.frameGet s.frame b).toInt64
-            then tgt.toNat else s.pc + 1 } := by
   simp [step, h]
 
 theorem step_of_codeAt_bltu {P : Prog} {s : AVM.State} {a b : Slot} {tgt : UInt32}

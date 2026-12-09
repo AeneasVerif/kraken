@@ -78,9 +78,8 @@ private theorem rb64_reachIn_call {M : Module} {R : RB64.Prog}
     {info : RB64.FnInfo} {vs : List ((t : Ty) × Val t)}
     {fn : Fn} {idx : Nat} {vargs : Tup Val fn.as} {rets : Tup Val fn.rs}
     {m m1 : Mem 64} {s : AVM.State} {args : Tup (Arg K) fn.as}
-    (hpriv : info.privBase.toNat < info.numSlots.toNat)
     (h65 : info.numSlots.toNat < 65536)
-    (hreq : vs.length + max fn.as.length fn.rs.length ≤ info.privBase.toNat)
+    (hreq : vs.length + max fn.as.length fn.rs.length ≤ info.numSlots.toNat)
     (hlen : s.frame.length = info.numSlots.toNat)
     (hmem : s.mem = m) (hrel : EnvRel vs s.frame)
     (heva : evalArgs vs args = some vargs)
@@ -93,11 +92,11 @@ private theorem rb64_reachIn_call {M : Module} {R : RB64.Prog}
       RB64.ReachIn R kTot s
         { s with pc := s.pc + fn.as.length + 1, frame := retFrame, mem := m1 } ∧
       retFrame.length = info.numSlots.toNat ∧
-      vs.length + fn.rs.length ≤ info.privBase.toNat ∧
+      vs.length + fn.rs.length ≤ info.numSlots.toNat ∧
       EnvRel (pushTup rets vs) retFrame ∧
       (∀ j, j < vs.length → retFrame[j]? = s.frame[j]?) := by
   rcases compileModule_fn_info hc hfnMem with
-    ⟨idx', calleeInfo, hfnIdx', hrfns', _, _, _, _, _, _, harEq, hrcEq, _, _, _, _, _⟩
+    ⟨idx', calleeInfo, hfnIdx', hrfns', _, _, _, _, _, _, harEq, hrcEq, _, _, _, _⟩
   have hidxEq : idx = idx' := nodup_getElem?_inj (compileModule_namesNodup hc)
     (by rw [List.getElem?_map, hfnIdx]; rfl)
     (by rw [List.getElem?_map, hfnIdx']; rfl)
@@ -176,12 +175,11 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
       info.retCount.toNat = rs.length →
       RB64.wfRange R.code R.fns info info.entry.toNat info.codeLen.toNat = true →
       info.entry.toNat + info.codeLen.toNat < 2 ^ 32 →
-      info.privBase.toNat < info.numSlots.toNat →
       info.numSlots.toNat < 65536 →
       info.entry.toNat ≤ s.pc →
       s.pc + QbeToRB64.size ctx.toDepth tf ≤ info.entry.toNat + info.codeLen.toNat →
       vs.length = ctx.depth →
-      QbeToRB64.reqSlotsTFlat ctx.toDepth tf ≤ info.privBase.toNat →
+      QbeToRB64.reqSlotsTFlat ctx.toDepth tf ≤ info.numSlots.toNat →
       s.frame.length = info.numSlots.toNat →
       s.mem = m →
       EnvRel vs s.frame →
@@ -190,17 +188,17 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
         (M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)) ls ctx.lbls →
       (∀ f ∈ ls, EnvRel f.vs s.frame) →
       ctx.fnTable = (M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)) →
-      RB64CodeAt R s.pc info.privBase.toNat ctx tf →
+      RB64CodeAt R s.pc ctx tf →
       tflatFiSupported (M.fns.map Fn.sig) tf = true →
       interpFlat M fuel ls vs tf m = .ok res m' →
       RB64SimCont R s res m'
-  | 0 => fun _ _ {_} _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hinterp => by
+  | 0 => fun _ _ {_} _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hinterp => by
     simp [interpFlat] at hinterp
   | fuel' + 1 => fun hfb info {rs} ls vs tf m m' res ctx s
-      hretc hretLen hwf h32 hpriv h65 hlo hhi hdepth hreq hlen hmem hrel hls hlbl hallRel hfnt
+      hretc hretLen hwf h32 h65 hlo hhi hdepth hreq hlen hmem hrel hls hlbl hallRel hfnt
       hcode hsup hinterp => by
     have ih := rb64_interpFlat_simCont_of hBundle M R hc fuelBound hcall fuel' (by omega)
-    have hdepLe : vs.length ≤ info.privBase.toNat := by
+    have hdepLe : vs.length ≤ info.numSlots.toNat := by
       have hge := reqSlotsTFlat_ge_depth ctx.toDepth tf
       change ctx.depth ≤ _ at hge; omega
     cases tf with
@@ -213,24 +211,24 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
         rw [hev] at hinterp; dsimp only at hinterp
         simp only [tflatFiSupported, Bool.and_eq_true] at hsup
         have hca := rb64CodeAt_let hcode; rw [← hdepth] at hca
-        have hlenOp := rb64_emitOp_length vs.length info.privBase.toNat op
+        have hlenOp := rb64_emitOp_length vs.length op
         have hszLet : QbeToRB64.size ctx.toDepth (.let_ op k) =
             QbeToRB64.sizeOp op + QbeToRB64.size (ctx.toDepth.pushDepth ts.length) k := rfl
         have hreq' : max (QbeToRB64.opReqSlots vs.length op)
             (QbeToRB64.reqSlotsTFlat (ctx.toDepth.pushDepth ts.length) k) ≤
-            info.privBase.toNat := by
+            info.numSlots.toNat := by
           change max (QbeToRB64.opReqSlots ctx.depth op)
             (QbeToRB64.reqSlotsTFlat (ctx.toDepth.pushDepth ts.length) k) ≤ _ at hreq
           rwa [← hdepth] at hreq
-        have hop := hBundle.1 hwf hpriv h65 s vs op r hsup.1 hca.1 hlo
+        have hop := hBundle.1 hwf h65 s vs op r hsup.1 hca.1 hlo
           (by have := rb64_size_pos (ctx.toDepth.pushDepth ts.length) k; omega)
           hrel (by omega) hlen hev
         rcases hop with ⟨frame', hr, hflen', _, hrel', hpres⟩
         let s' : AVM.State :=
-          { s with pc := s.pc + (QbeToRB64.emitOp vs.length info.privBase.toNat op).length
+          { s with pc := s.pc + (QbeToRB64.emitOp vs.length op).length
                    frame := frame' }
         have hsim' := ih info ls (pushTup r vs) k m m' res (ctx.pushDepth ts.length) s'
-          hretc hretLen hwf h32 hpriv h65 (by dsimp only [s']; omega)
+          hretc hretLen hwf h32 h65 (by dsimp only [s']; omega)
           (by dsimp only [s']; rw [hlenOp, ctx_pushDepth_toDepth]; omega)
           (by simp only [Ctx.pushDepth, pushTup_length, hdepth])
           (by rw [ctx_pushDepth_toDepth]; omega) hflen' hmem hrel'
@@ -255,18 +253,18 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
           have hszLd : QbeToRB64.size ctx.toDepth (.load t a k) =
               QbeToRB64.sizeLoad t a + QbeToRB64.size (ctx.toDepth.pushDepth 1) k := rfl
           have hreq' : max (vs.length + 1)
-              (QbeToRB64.reqSlotsTFlat (ctx.toDepth.pushDepth 1) k) ≤ info.privBase.toNat := by
+              (QbeToRB64.reqSlotsTFlat (ctx.toDepth.pushDepth 1) k) ≤ info.numSlots.toNat := by
             change max (ctx.depth + 1)
               (QbeToRB64.reqSlotsTFlat (ctx.toDepth.pushDepth 1) k) ≤ _ at hreq
             rwa [← hdepth] at hreq
           have hload := hBundle.2.1 hwf h65 s vs t a aVal v hsup.1 hca.1 hlo
             (by have := rb64_size_pos (ctx.toDepth.pushDepth 1) k; omega)
-            hrel (by omega) (Nat.le_of_lt hpriv) hlen heva (by rw [hmem]; exact hld)
+            hrel (by omega) hlen heva (by rw [hmem]; exact hld)
           rcases hload with ⟨frame', hr, hflen', hrel', hpres⟩
           let s' : AVM.State :=
             { s with pc := s.pc + (QbeToRB64.emitLoad vs.length t a).length, frame := frame' }
           have hsim' := ih info ls (⟨t, v⟩ :: vs) k m m' res (ctx.pushDepth 1) s'
-            hretc hretLen hwf h32 hpriv h65 (by dsimp only [s']; omega)
+            hretc hretLen hwf h32 h65 (by dsimp only [s']; omega)
             (by dsimp only [s']; rw [hlenLd, ctx_pushDepth_toDepth]; omega)
             (by simp only [Ctx.pushDepth, List.length_cons, hdepth])
             (by rw [ctx_pushDepth_toDepth]; omega) hflen' hmem hrel'
@@ -295,20 +293,20 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
             have hszSt : QbeToRB64.size ctx.toDepth (.store v a k) =
                 QbeToRB64.sizeStore v a + QbeToRB64.size ctx.toDepth k := rfl
             have hreq' : max (vs.length + 2) (QbeToRB64.reqSlotsTFlat ctx.toDepth k) ≤
-                info.privBase.toNat := by
+                info.numSlots.toNat := by
               change max (ctx.depth + 2) (QbeToRB64.reqSlotsTFlat ctx.toDepth k) ≤ _ at hreq
               rwa [← hdepth] at hreq
             have hok : storeOk s.mem _ aVal = true :=
               propext ⟨fun _ => rfl, fun _ => ⟨li, by rw [hmem]; exact hli⟩⟩
             have hst := hBundle.2.2.1 hwf h65 s vs v a vVal aVal hsup.1 hca.1 hlo
               (by have := rb64_size_pos ctx.toDepth k; omega)
-              hrel (by omega) (Nat.le_of_lt hpriv) hlen hevv heva hok
+              hrel (by omega) hlen hevv heva hok
             rcases hst with ⟨frame', hr, hflen', hrel', hpres⟩
             let s' : AVM.State :=
               { s with pc := s.pc + (QbeToRB64.emitStore vs.length v a).length
                        frame := frame', mem := storeMem s.mem _ aVal vVal }
             have hsim' := ih info ls vs k (storeMem m _ aVal vVal) m' res ctx s'
-              hretc hretLen hwf h32 hpriv h65 (by dsimp only [s']; omega)
+              hretc hretLen hwf h32 h65 (by dsimp only [s']; omega)
               (by dsimp only [s']; rw [hlenSt]; omega)
               hdepth (by omega) hflen' (by dsimp only [s']; rw [hmem]) hrel' hls hlbl
               (fun f hf => envRel_of_agree (hallRel f hf) (by dsimp only [s']; omega)
@@ -338,19 +336,19 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
           rw [rb64_emitArgsTo_length] at hkCode
           have hreq' : max (vs.length + max fn.as.length fn.rs.length)
               (QbeToRB64.reqSlotsTFlat (ctx.toDepth.pushDepth fn.rs.length) k) ≤
-              info.privBase.toNat := by
+              info.numSlots.toNat := by
             change max (ctx.depth + max fn.as.length fn.rs.length)
               (QbeToRB64.reqSlotsTFlat (ctx.toDepth.pushDepth fn.rs.length) k) ≤ _ at hreq
             rwa [← hdepth] at hreq
           have hszCall : QbeToRB64.size ctx.toDepth (.call f fn.rs args k) =
               fn.as.length + 1 + QbeToRB64.size (ctx.toDepth.pushDepth fn.rs.length) k := rfl
-          rcases rb64_reachIn_call hc hcall (by omega) hpriv h65 (by omega) hlen hmem hrel heva
+          rcases rb64_reachIn_call hc hcall (by omega) h65 (by omega) hlen hmem hrel heva
               hfnMem hfnIdx hpreCode hcallGet hcallee with
             ⟨kTot, retFrame, hrTot, hretLenF, _, hretRel, hpresRet⟩
           let sRet : AVM.State :=
             { s with pc := s.pc + fn.as.length + 1, frame := retFrame, mem := m1 }
           have hsimK := ih info ls (pushTup rets vs) k m1 m' res (ctx.pushDepth fn.rs.length) sRet
-            hretc hretLen hwf h32 hpriv h65 (by dsimp only [sRet]; omega)
+            hretc hretLen hwf h32 h65 (by dsimp only [sRet]; omega)
             (by dsimp only [sRet]; rw [ctx_pushDepth_toDepth]; omega)
             (by simp only [Ctx.pushDepth, pushTup_length, hdepth])
             (by rw [ctx_pushDepth_toDepth]; omega) hretLenF rfl hretRel
@@ -367,11 +365,11 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
         cases b with
         | true =>
           dsimp only [interpFlat, evalArg] at hinterp
-          exact ih info ls vs t m m' res ctx s hretc hretLen hwf h32 hpriv h65 hlo hhi hdepth
+          exact ih info ls vs t m m' res ctx s hretc hretLen hwf h32 h65 hlo hhi hdepth
             hreq hlen hmem hrel hls hlbl hallRel hfnt (rb64CodeAt_jnz_imm_true hcode) hsup.1 hinterp
         | false =>
           dsimp only [interpFlat, evalArg] at hinterp
-          exact ih info ls vs e m m' res ctx s hretc hretLen hwf h32 hpriv h65 hlo hhi hdepth
+          exact ih info ls vs e m m' res ctx s hretc hretLen hwf h32 h65 hlo hhi hdepth
             hreq hlen hmem hrel hls hlbl hallRel hfnt (rb64CodeAt_jnz_imm_false hcode) hsup.2
             hinterp
       | var i =>
@@ -387,7 +385,7 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
               1 + QbeToRB64.size ctx.toDepth e + QbeToRB64.size ctx.toDepth t := rfl
           have hreq' : max ctx.depth
               (max (QbeToRB64.reqSlotsTFlat ctx.toDepth e)
-                (QbeToRB64.reqSlotsTFlat ctx.toDepth t)) ≤ info.privBase.toNat := hreq
+                (QbeToRB64.reqSlotsTFlat ctx.toDepth t)) ≤ info.numSlots.toNat := hreq
           cases b with
           | true =>
             have hlt32 : s.pc + 1 + QbeToRB64.size ctx.toDepth e < 2 ^ 32 := by omega
@@ -395,7 +393,7 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
             rw [hfg, encVal_bne_zero_iff_bool true] at hstep
             simp only [↓reduceIte, UInt32.toNat_ofNat', Nat.mod_eq_of_lt hlt32] at hstep
             let s' : AVM.State := { s with pc := s.pc + 1 + QbeToRB64.size ctx.toDepth e }
-            have hsim' := ih info ls vs t m m' res ctx s' hretc hretLen hwf h32 hpriv h65
+            have hsim' := ih info ls vs t m m' res ctx s' hretc hretLen hwf h32 h65
               (by dsimp only [s']; omega) (by dsimp only [s']; omega) hdepth (by omega) hlen hmem
               hrel hls hlbl hallRel hfnt htCode hsup.1 hinterp
             exact rb64SimCont_of_reachIn (RB64.reachIn_step hstep) rfl hsim'
@@ -404,7 +402,7 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
             rw [hfg, encVal_bne_zero_iff_bool false] at hstep
             simp only [Bool.false_eq_true, ↓reduceIte] at hstep
             let s' : AVM.State := { s with pc := s.pc + 1 }
-            have hsim' := ih info ls vs e m m' res ctx s' hretc hretLen hwf h32 hpriv h65
+            have hsim' := ih info ls vs e m m' res ctx s' hretc hretLen hwf h32 h65
               (by dsimp only [s']; omega) (by dsimp only [s']; omega) hdepth (by omega) hlen hmem
               hrel hls hlbl hallRel hfnt heCode hsup.2 hinterp
             exact rb64SimCont_of_reachIn (RB64.reachIn_step hstep) rfl hsim'
@@ -441,7 +439,7 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
               rw [← hfv]; exact rb64LsDepthOk_mem_le hls fTgt hfTgtMem
             have hbPos := rb64_size_pos
               { depth := vs_tgt.length + ts.length, lbls := lbls_tgt.map (·.savedDepth) } b
-            rcases rb64_reachIn_emitJumpMoves (Nat.le_of_lt hpriv) h65 h32 s vs vs_tgt infoLbl.pc
+            rcases rb64_reachIn_emitJumpMoves h65 h32 s vs vs_tgt infoLbl.pc
                 args vargs hcode (by omega) hrel hrelTgt hsdLe hreq hlen heva with
               ⟨frame', hr, hflen', _, hrel', hpres⟩
             let s' : AVM.State := { s with pc := infoLbl.pc, frame := frame' }
@@ -450,7 +448,7 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
                 lbls := lbls_tgt
                 fnTable := M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs) }
             have hsim' := ih info ls_tgt (pushTup vargs vs_tgt) b m m' res ctxTgt s'
-              hretc hretLen hwf h32 hpriv h65 hloLbl hhiLbl
+              hretc hretLen hwf h32 h65 hloLbl hhiLbl
               (by simp only [ctxTgt, pushTup_length]) hreqLbl hflen' hmem hrel'
               (rb64LsDepthOk_mono (by rw [pushTup_length]; exact Nat.le_add_right _ _) hlsTgt)
               (by dsimp only [ctxTgt]; rw [← hfnt]; exact hlblTgt)
@@ -476,7 +474,7 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
         rw [← hdepth] at hreq
         rw [← hmem]
         have hret := hBundle.2.2.2 hwf h65 s vs vs' rets hcode hlo hhi hrel hreq
-          (Nat.le_of_lt hpriv) hlen (hretc.trans hretLen) heva
+          hlen (hretc.trans hretLen) heva
         dsimp only [RB64SimCont]
         cases hstk : s.stk with
         | nil => exact ⟨_, hret.1 hstk⟩
@@ -497,7 +495,7 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
           QbeToRB64.size ctx'.toDepth k + QbeToRB64.sizeBlocks ctx'.toDepth bodies := by
         dsimp only [QbeToRB64.size]; rw [hto]; rfl
       have hreqGrp : max (QbeToRB64.reqSlotsTFlat ctx'.toDepth k)
-          (QbeToRB64.reqSlotsTBlocks ctx'.toDepth bodies) ≤ info.privBase.toNat := by
+          (QbeToRB64.reqSlotsTBlocks ctx'.toDepth bodies) ≤ info.numSlots.toNat := by
         dsimp only [QbeToRB64.reqSlotsTFlat, Ctx.toDepth] at hreq; rwa [← hto] at hreq
       have hlbl' := rb64LblRel_group (hfnt ▸ hlbl) hcode hlo hhi hdepth hdepLe
         (by rw [← hto]; exact Nat.le_trans (Nat.le_max_right _ _) hreqGrp) hsup.1
@@ -508,7 +506,7 @@ private theorem rb64_interpFlat_simCont_of (hBundle : EmitSoundBundle)
         · exact hrel
         · exact hallRel f hf
       exact ih info (GroupFrame.ofTBlocks bodies vs :: ls) vs k m m' res ctx' s
-        hretc hretLen hwf h32 hpriv h65 hlo (by omega) hdepth (by omega) hlen hmem hrel
+        hretc hretLen hwf h32 h65 hlo (by omega) hdepth (by omega) hlen hmem hrel
         ⟨Nat.le_refl _, hls⟩ hlbl' hallRel' hfnt hca.1 hsup.2 hinterp
 
 /-! ## 3. Function-Call Closure & Top-Level Module Soundness Headlines -/
@@ -525,7 +523,7 @@ private theorem rb64_callOk_all (hBundle : EmitSoundBundle)
       hfnMem hfnIdx hrfns hpc hframe hrc hmem hinterp
     rcases compileModule_fn_info hc hfnMem with
       ⟨idx', info', hfnIdx', hrfns', _, _, hsupFn, hcodeLenEq, _, h32,
-        harEq, hrcEq, harLe, hpriv, h65, hreqFn, hcode⟩
+        harEq, hrcEq, harLe, h65, hreqFn, hcode⟩
     have hidxEq : idx = idx' := nodup_getElem?_inj (compileModule_namesNodup hc)
       (by rw [List.getElem?_map, hfnIdx]; rfl)
       (by rw [List.getElem?_map, hfnIdx']; rfl)
@@ -544,7 +542,7 @@ private theorem rb64_callOk_all (hBundle : EmitSoundBundle)
       rw [hframe]; exact envRel_initFrame vargs (by omega) h65
     exact rb64_interpFlat_simCont_of hBundle M R hc fb ihCall ffuel hfb
       calleeInfo [] (pushTup vargs []) (reifyFunc fn.body) m m' rets ctx s
-      hrc hrcEq hwfr h32 hpriv h65 (by omega) hhi
+      hrc hrcEq hwfr h32 h65 (by omega) hhi
       (by simp only [ctx, pushTup_length, List.length_nil, Nat.zero_add])
       hreqFn hlenF hmem hrel trivial trivial (fun _ hm => by cases hm) rfl
       (by rw [hpc]; exact hcode) hsupFn hinterp
@@ -553,7 +551,7 @@ private theorem rb64_callOk_all (hBundle : EmitSoundBundle)
 theorem compileModule_sound_of_bundle : CompileModuleSoundOfBundle := by
   intro hBundle M R hc g fuel args m m' res hg hinterp
   rcases compileModule_fn_info hc hg with
-    ⟨idx, info, hfnIdx, hrfns, _, hfind, _, _, _, _, _, _, _, _, _, _, _⟩
+    ⟨idx, info, hfnIdx, hrfns, _, hfind, _, _, _, _, _, _, _, _, _, _⟩
   let s0 := RB64.init R g.name (encTup args) m
   have hs0 : s0 =
       { pc := info.entry.toNat
@@ -648,12 +646,11 @@ private theorem rb64_checkPass1Seq_ok (sigs : List SigEntry) :
           split at hStep; · cases hStep
           split at hStep; · cases hStep
           obtain ⟨rfl, rfl, rfl⟩ := Except.ok.inj hStep
-          have hNewSz : (codeAcc ++ (QbeToRB64.emit cur (QbeToRB64.fnReqNormalSlots ff)
+          have hNewSz : (codeAcc ++ (QbeToRB64.emit cur
               { depth := ff.as.length, lbls := [], fnTable := fnTable } ff.body).toArray).size =
               cur + QbeToRB64.size { depth := ff.as.length, lbls := [] } ff.body := by
             rw [Array.size_append, hSzAcc, List.size_toArray]
-            exact congrArg (cur + ·)
-              (rb64_emit_length cur (QbeToRB64.fnReqNormalSlots ff) _ ff.body)
+            exact congrArg (cur + ·) (rb64_emit_length cur _ ff.body)
           exact hLoopRest fnTable _ _ _ hNewSz
 
 private theorem array_mkEmpty_eq_empty {α : Type} (n : Nat) :

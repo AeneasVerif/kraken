@@ -19,7 +19,7 @@ import LeanQbe.T.FastInterp.WordLemmas
 Provides the simulation relations and non-op instruction execution lemmas over `RB64.Sem`:
 * `RB64SimCont`: continuation relation over `RB64.run` / `RB64.ReachIn`.
 * `RB64LsDepthOk`, `RB64LblFrameOk`, `RB64LblRel`: lexical group depth and label-to-PC invariants
-  carrying `reqSlotsTFlat ... ≤ fnInfo.privBase.toNat`.
+  carrying `reqSlotsTFlat ... ≤ fnInfo.numSlots.toNat`.
 * `rb64_reachIn_materializeArg`, `rb64_reachIn_emitArgsTo`, `rb64_reachIn_emitJumpMoves`.
 * `compileEmitLoad_sound : EmitLoadSound`, `compileEmitStore_sound : EmitStoreSound`,
   `compileEmitRet_sound : EmitRetSound` matching `RB64.Statements`.
@@ -136,7 +136,7 @@ theorem rb64LsDepthOk_lookupLabel {rs : List Ty} :
     (fnTable : List FnEntry) {rs : List Ty} (frame : GroupFrame rs)
     (lblsPrefix fullLbls : List LblInfo) : Prop :=
   lblsPrefix.length = frame.entries.length ∧
-  frame.vs.length ≤ fnInfo.privBase.toNat ∧
+  frame.vs.length ≤ fnInfo.numSlots.toNat ∧
   (∀ idx, idx < frame.entries.length →
     ∃ ts b infoLbl,
       frame.entries[idx]? = some ⟨ts, b⟩ ∧
@@ -149,8 +149,8 @@ theorem rb64LsDepthOk_lookupLabel {rs : List Ty} :
         fnInfo.entry.toNat + fnInfo.codeLen.toNat ∧
       QbeToRB64.reqSlotsTFlat
         { depth := frame.vs.length + ts.length, lbls := fullLbls.map (·.savedDepth) } b ≤
-        fnInfo.privBase.toNat ∧
-      RB64CodeAt R infoLbl.pc fnInfo.privBase.toNat
+        fnInfo.numSlots.toNat ∧
+      RB64CodeAt R infoLbl.pc
         { depth := frame.vs.length + ts.length, lbls := fullLbls, fnTable := fnTable } b ∧
       tflatFiSupported sigs b = true)
 
@@ -186,14 +186,14 @@ theorem rb64LblRel_group {R : RB64.Prog} {sigs : List SigEntry} {fnInfo : RB64.F
     {ls : List (GroupFrame rs)} {vs : List ((t : Ty) × Val t)}
     {bodies : TBlocks rs sig} {k : TFlat rs}
     (hlbl : RB64LblRel R sigs fnInfo ctx.fnTable ls ctx.lbls)
-    (hcode : RB64CodeAt R pc fnInfo.privBase.toNat ctx (.group bodies k))
+    (hcode : RB64CodeAt R pc ctx (.group bodies k))
     (hlo : fnInfo.entry.toNat ≤ pc)
     (hhi : pc + QbeToRB64.size ctx.toDepth (.group bodies k) ≤
       fnInfo.entry.toNat + fnInfo.codeLen.toNat)
-    (hdepth : vs.length = ctx.depth) (hvsLe : vs.length ≤ fnInfo.privBase.toNat)
+    (hdepth : vs.length = ctx.depth) (hvsLe : vs.length ≤ fnInfo.numSlots.toNat)
     (hreq : QbeToRB64.reqSlotsTBlocks
       { depth := ctx.depth, lbls := pushGroupDepths ctx.depth sig (ctx.lbls.map (·.savedDepth)) }
-      bodies ≤ fnInfo.privBase.toNat)
+      bodies ≤ fnInfo.numSlots.toNat)
     (hsup : tblocksFiSupported sigs bodies = true) :
     RB64LblRel R sigs fnInfo ctx.fnTable (GroupFrame.ofTBlocks bodies vs :: ls)
       (rb64GroupInnerCtx pc ctx bodies k).lbls := by
@@ -217,9 +217,9 @@ theorem rb64LblRel_group {R : RB64.Prog} {sigs : List SigEntry} {fnInfo : RB64.F
   have hidxSig : idx < sig.length := by omega
   have hblocks := (rb64CodeAt_group hcode).2
   have hblocks' : RB64.CodeSliceAt R.code (pc + QbeToRB64.size dctx' k)
-      (QbeToRB64.emitBlocks (pc + QbeToRB64.size dctx' k) fnInfo.privBase.toNat ctx' bodies) := by
+      (QbeToRB64.emitBlocks (pc + QbeToRB64.size dctx' k) ctx' bodies) := by
     rw [← hto]; exact hblocks
-  have hlu := rb64CodeSliceAt_blocks_lookup fnInfo.privBase.toNat ctx' ctx.depth bodies
+  have hlu := rb64CodeSliceAt_blocks_lookup ctx' ctx.depth bodies
     (pc + QbeToRB64.size dctx' k) hblocks' idx hidxSig
   rw [hto, listGet?_eq_getElem?, listLblGet?_eq_getElem?] at hlu
   cases he : (pushTBlocks bodies [])[idx]? with
@@ -242,8 +242,8 @@ theorem rb64LblRel_group {R : RB64.Prog} {sigs : List SigEntry} {fnInfo : RB64.F
         pushTBlocks_mem_supported sigs bodies [] hsup (fun _ hm => by cases hm)
           ⟨ts, b⟩ (List.mem_of_getElem? he)
       have hreqB : QbeToRB64.reqSlotsTFlat (dctx'.pushDepth ts.length) b ≤
-          fnInfo.privBase.toNat :=
-        pushTBlocks_mem_reqSlots dctx' bodies [] fnInfo.privBase.toNat hreq
+          fnInfo.numSlots.toNat :=
+        pushTBlocks_mem_reqSlots dctx' bodies [] fnInfo.numSlots.toNat hreq
           (fun _ hm => by cases hm) ⟨ts, b⟩ (List.mem_of_getElem? he)
       have hszGrp : QbeToRB64.size ctx.toDepth (.group bodies k) =
           QbeToRB64.size dctx' k + QbeToRB64.sizeBlocks dctx' bodies := rfl
@@ -270,7 +270,7 @@ theorem rb64LblRel_lookupLabel {R : RB64.Prog} {sigs : List SigEntry} {fnInfo : 
     ∃ infoLbl lbls_tgt,
       listLblGet? lbls j = some infoLbl ∧
       infoLbl.savedDepth = vs_tgt.length ∧
-      vs_tgt.length ≤ fnInfo.privBase.toNat ∧
+      vs_tgt.length ≤ fnInfo.numSlots.toNat ∧
       infoLbl.arity = ts'.length ∧
       fnInfo.entry.toNat ≤ infoLbl.pc ∧
       infoLbl.pc + QbeToRB64.size
@@ -278,8 +278,8 @@ theorem rb64LblRel_lookupLabel {R : RB64.Prog} {sigs : List SigEntry} {fnInfo : 
         fnInfo.entry.toNat + fnInfo.codeLen.toNat ∧
       QbeToRB64.reqSlotsTFlat
         { depth := vs_tgt.length + ts'.length, lbls := lbls_tgt.map (·.savedDepth) } b ≤
-        fnInfo.privBase.toNat ∧
-      RB64CodeAt R infoLbl.pc fnInfo.privBase.toNat
+        fnInfo.numSlots.toNat ∧
+      RB64CodeAt R infoLbl.pc
         { depth := vs_tgt.length + ts'.length, lbls := lbls_tgt, fnTable := fnTable } b ∧
       tflatFiSupported sigs b = true ∧
       RB64LblRel R sigs fnInfo fnTable ls_tgt lbls_tgt
@@ -793,7 +793,6 @@ private theorem rb64_reachIn_jumpPhase2_take {R : RB64.Prog} (s : AVM.State)
       exact hnotK idx hidx (fun j hj m hm => hnot j (by omega) m hm)
 
 theorem rb64_reachIn_emitJumpMoves {R : RB64.Prog} {info : RB64.FnInfo}
-    (hpriv : info.privBase.toNat ≤ info.numSlots.toNat)
     (h65 : info.numSlots.toNat < 65536) (h32 : info.entry.toNat + info.codeLen.toNat < 2 ^ 32)
     (s : AVM.State) (vs : List ((t : Ty) × Val t))
     {ts : List Ty} (vs_tgt : List ((t : Ty) × Val t)) (tgtPc : Nat)
@@ -803,17 +802,17 @@ theorem rb64_reachIn_emitJumpMoves {R : RB64.Prog} {info : RB64.FnInfo}
     (htgtHi : tgtPc < info.entry.toNat + info.codeLen.toNat)
     (hrel : EnvRel vs s.frame) (hrelTgt : EnvRel vs_tgt s.frame)
     (hsd : vs_tgt.length ≤ vs.length)
-    (hreq : max vs.length (vs_tgt.length + ts.length) + ts.length ≤ info.privBase.toNat)
+    (hreq : max vs.length (vs_tgt.length + ts.length) + ts.length ≤ info.numSlots.toNat)
     (hlen : s.frame.length = info.numSlots.toNat)
     (hev : evalArgs vs args = some vargs) :
     ∃ frame',
       RB64.ReachIn R (QbeToRB64.emitJumpMoves vs.length vs_tgt.length tgtPc args).length s
         { s with pc := tgtPc, frame := frame' } ∧
       frame'.length = info.numSlots.toNat ∧
-      vs_tgt.length + ts.length ≤ info.privBase.toNat ∧
+      vs_tgt.length + ts.length ≤ info.numSlots.toNat ∧
       EnvRel (pushTup vargs vs_tgt) frame' ∧
       (∀ k, k < vs_tgt.length → frame'[k]? = s.frame[k]?) := by
-  have hsdLe : vs_tgt.length + ts.length ≤ info.privBase.toNat := by omega
+  have hsdLe : vs_tgt.length + ts.length ≤ info.numSlots.toNat := by omega
   have hdepth : vs.length ≤ info.numSlots.toNat := by omega
   have hslotP := rb64_collectJumpMoves_props (vs := vs) (by omega) vs_tgt.length args vargs hev
     (by omega)
@@ -969,7 +968,7 @@ private theorem memLoad_bits_mask_split {m : Mem 64} {n b : Nat} (hn : n ≤ 64)
 
 /-- Soundness of `QbeToRB64.emitLoad` matching the frozen `EmitLoadSound` contract. -/
 theorem compileEmitLoad_sound : EmitLoadSound := by
-  intro R info _ h65 s vs t a addr v hsup hcode _ _ hrel hreq hpriv hlen ha hld
+  intro R info _ h65 s vs t a addr v hsup hcode _ _ hrel hreq hlen ha hld
   dsimp only [QbeToRB64.emitLoad] at hcode ⊢
   have hmat := rb64_reachIn_materializeArg (R := R) (numSlots := info.numSlots.toNat)
     (rb64CodeSliceAt_append_left hcode) hrel ha (Nat.le_refl _)
@@ -1078,7 +1077,7 @@ theorem compileEmitLoad_sound : EmitLoadSound := by
 
 /-- Soundness of `QbeToRB64.emitStore` matching the frozen `EmitStoreSound` contract. -/
 theorem compileEmitStore_sound : EmitStoreSound := by
-  intro R info _ h65 s vs t v a vv addr hsup hcode _ _ hrel hreq hpriv hlen hv ha hok
+  intro R info _ h65 s vs t v a vv addr hsup hcode _ _ hrel hreq hlen hv ha hok
   have hstoreOk : storeOk s.mem t addr := Eq.mp hok.symm rfl
   rcases hstoreOk with ⟨li, hload⟩
   dsimp only [QbeToRB64.emitStore] at hcode
@@ -1174,7 +1173,7 @@ theorem compileEmitStore_sound : EmitStoreSound := by
 
 /-- Soundness of `QbeToRB64.emitRet` matching the frozen `EmitRetSound` contract. -/
 theorem compileEmitRet_sound : EmitRetSound := by
-  intro R info _ h65 s vs rs args r hcode _ _ hrel hreq hpriv hlen hrc heval
+  intro R info _ h65 s vs rs args r hcode _ _ hrel hreq hlen hrc heval
   cases rs with
   | nil =>
     rcases args with ⟨⟩; rcases r with ⟨⟩

@@ -325,7 +325,7 @@ private def diffParityArgs (db : DualBuild) (entry : String)
   | _, _, _, _, _ => false
 
 /-- Core static parity gate checked across every corpus module:
-`R.wf`, `R.closed`, `R.privOk`, post-6b `checkPacked` (`verifySuperDead`), `dirtyOk == true`,
+`R.wf`, `R.closed`, post-6b `checkPacked` (`verifySuperDead`), `dirtyOk == true`,
 `coldLdBool == 0`, `coldOp255 <= legacy`, exact `op 128` & `op 129`, and exact `op 130` subops
 `{0, 1, 2, 3, 4, 6, 7, 9}` (subops `5` `natGcd` and `8` `float64` are tracked explicitly pending
 `RB64-PR4` canonical templates). -/
@@ -333,7 +333,7 @@ private def coreStaticGate (db : DualBuild) : Bool :=
   let r := db.cRb
   let f := db.cFi
   let subEq (k : Nat) := r.stdSubops.getD k 0 == f.stdSubops.getD k 0
-  db.rProg.wf && db.rProg.closed && db.rProg.privOk &&
+  db.rProg.wf && db.rProg.closed &&
   r.packedValid && f.packedValid &&
   r.dirtyOk && f.dirtyOk &&
   r.fns == f.fns &&

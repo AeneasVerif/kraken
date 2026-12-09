@@ -97,8 +97,7 @@ private theorem reachIn_load_body {R : RB64.Prog} {info : RB64.FnInfo}
     (hflen1 : f1.length = info.numSlots.toNat)
     (hpres1 : ∀ k, k < vs.length → f1[k]? = s.frame[k]?)
     (hget1 : AVM.frameGet f1 sa = encVal (t := .bits 64) addr)
-    (hrel : EnvRel vs s.frame) (hreq : vs.length + 1 ≤ info.privBase.toNat)
-    (hpriv : info.privBase.toNat ≤ info.numSlots.toNat) (hlen : s.frame.length =
+    (hrel : EnvRel vs s.frame) (hreq : vs.length + 1 ≤ info.numSlots.toNat) (hlen : s.frame.length =
       info.numSlots.toNat)
     (hld : loadVal s.mem (.bits n) addr = some v)
     (hc2 : RB64.CodeSliceAt R.code (s.pc + pre.length)
@@ -178,7 +177,7 @@ private theorem reachIn_load_body {R : RB64.Prog} {info : RB64.FnInfo}
 /-! ## `emitLoad_sound`, `emitStore_sound`, `emitRet_sound` -/
 
 theorem emitLoad_sound : EmitLoadSound := by
-  intro R info _hwf h65 s vs t a addr v hsup hcode _hlo _hhi hrel hreq hpriv hlen ha hld
+  intro R info _hwf h65 s vs t a addr v hsup hcode _hlo _hhi hrel hreq hlen ha hld
   dsimp only [QbeToRB64.emitLoad] at hcode ⊢
   have hca : argImmCost a ≤ 1 := argImmCost_le_one a
   rcases reachIn_materializeArg (codeSliceAt_append_left hcode) hrel ha (Nat.le_refl _)
@@ -210,26 +209,26 @@ theorem emitLoad_sound : EmitLoadSound := by
       exact reachIn_load_body h65 s vs hb1 (by omega) (by decide)
         (.lbu (UInt16.ofNat vs.length) m1.2.1 0) 0xff (by decide)
         (fun st hg raw hraw => by have hs := step_of_codeAt_lbu hg; rw [hraw] at hs; exact hs)
-        hr1 hflen1 hpres1 hget1 hrel hreq hpriv hlen hld hc2
+        hr1 hflen1 hpres1 hget1 hrel hreq hlen hld hc2
     · dsimp only at hc2 ⊢; rw [hb2] at hc2 ⊢
       exact reachIn_load_body h65 s vs hb2 (by omega) (by decide)
         (.lhu (UInt16.ofNat vs.length) m1.2.1 0) 0xffff (by decide)
         (fun st hg raw hraw => by have hs := step_of_codeAt_lhu hg; rw [hraw] at hs; exact hs)
-        hr1 hflen1 hpres1 hget1 hrel hreq hpriv hlen hld hc2
+        hr1 hflen1 hpres1 hget1 hrel hreq hlen hld hc2
     · dsimp only at hc2 ⊢; rw [hb4] at hc2 ⊢
       exact reachIn_load_body h65 s vs hb4 (by omega) (by decide)
         (.lwu (UInt16.ofNat vs.length) m1.2.1 0) RB64.mask32 (by decide)
         (fun st hg raw hraw => by have hs := step_of_codeAt_lwu hg; rw [hraw] at hs; exact hs)
-        hr1 hflen1 hpres1 hget1 hrel hreq hpriv hlen hld hc2
+        hr1 hflen1 hpres1 hget1 hrel hreq hlen hld hc2
     · dsimp only at hc2 ⊢; rw [hb8] at hc2 ⊢
       exact reachIn_load_body h65 s vs hb8 (by omega) (by decide)
         (.ld (UInt16.ofNat vs.length) m1.2.1 0) RB64.mask64 (by decide)
         (fun st hg raw hraw => by have hs := step_of_codeAt_ld hg; rw [hraw] at hs; exact hs)
-        hr1 hflen1 hpres1 hget1 hrel hreq hpriv hlen hld hc2
+        hr1 hflen1 hpres1 hget1 hrel hreq hlen hld hc2
   | float _ | pair _ _ => simp [tyFiMemSupported] at hsup
 
 theorem emitStore_sound : EmitStoreSound := by
-  intro R info _hwf h65 s vs t v a vv addr hsup hcode _hlo _hhi hrel hreq hpriv hlen hv ha hok
+  intro R info _hwf h65 s vs t v a vv addr hsup hcode _hlo _hhi hrel hreq hlen hv ha hok
   have ⟨li, hli⟩ : storeOk s.mem t addr := of_eq_true (by simpa using hok)
   have hms := memStore_eq_storeMem s.mem hsup vv addr
   rw [hli, Option.map_some] at hms
@@ -346,7 +345,7 @@ private theorem ret_step_done_or_reach {R : RB64.Prog} {s : AVM.State} {rs : Lis
     exact reachIn_step hs
 
 theorem emitRet_sound : EmitRetSound := by
-  intro R info _hwf h65 s vs rs args r hcode _hlo _hhi hrel hreq hpriv hlen hrc heval
+  intro R info _hwf h65 s vs rs args r hcode _hlo _hhi hrel hreq hlen hrc heval
   cases rs with
   | nil =>
     rcases args with ⟨⟩; rcases r with ⟨⟩

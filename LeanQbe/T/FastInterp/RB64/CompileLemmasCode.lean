@@ -34,11 +34,10 @@ open LeanQbe.T.FastInterp.QbeToRB64
 
 /-! ## 1. `RB64CodeAt` and `CodeSliceAt` Helpers -/
 
-/-- Compiled `TFlat rs` term `tf` sits at `pc` under context `ctx` and private scratch base
-`privBase` in `R.code`. -/
-@[expose] def RB64CodeAt (R : RB64.Prog) (pc privBase : Nat) (ctx : Ctx) {rs : List Ty}
+/-- Compiled `TFlat rs` term `tf` sits at `pc` under context `ctx` in `R.code`. -/
+@[expose] def RB64CodeAt (R : RB64.Prog) (pc : Nat) (ctx : Ctx) {rs : List Ty}
     (tf : TFlat rs) : Prop :=
-  RB64.CodeSliceAt R.code pc (QbeToRB64.emit pc privBase ctx tf)
+  RB64.CodeSliceAt R.code pc (QbeToRB64.emit pc ctx tf)
 
 theorem rb64CodeSliceAt_append_left {code : Array RB64.Instr} {pc : Nat}
     {xs ys : List RB64.Instr} (h : RB64.CodeSliceAt code pc (xs ++ ys)) :
@@ -165,10 +164,10 @@ private theorem emitCmpRI_length (depth : Nat) (o : CmpOp) (w : Nat) (sa sb : Sl
       all_goals try (split <;> simp only [List.length_append, List.length_cons, List.length_nil,
         emitSextFixed_length])
 
-private theorem emitCmpRR_length (depth privBase : Nat) (o : CmpOp) (w : Nat)
+private theorem emitCmpRR_length (depth : Nat) (o : CmpOp) (w : Nat)
     (sa sb sa0 sb0 : Slot) :
-    (QbeToRB64.emitCmpRR depth privBase o w sa sb).length =
-      (QbeToRB64.emitCmpRR 0 0 o w sa0 sb0).length := by
+    (QbeToRB64.emitCmpRR depth o w sa sb).length =
+      (QbeToRB64.emitCmpRR 0 o w sa0 sb0).length := by
   dsimp only [QbeToRB64.emitCmpRR]
   split
   · cases o <;> rfl
@@ -177,19 +176,29 @@ private theorem emitCmpRR_length (depth privBase : Nat) (o : CmpOp) (w : Nat)
     · cases o <;>
         simp only [List.length_append, List.length_cons, List.length_nil, emitSextFixed_length]
 
-private theorem emitCmp_length (depth privBase : Nat) (o : CmpOp) (w : Nat) {t : Ty}
+private theorem emitCmp_length (depth : Nat) (o : CmpOp) (w : Nat) {t : Ty}
     (a b : Arg K t) :
-    (QbeToRB64.emitCmp depth privBase o w a b).length =
-      (QbeToRB64.emitCmp 0 0 o w a b).length := by
+    (QbeToRB64.emitCmp depth o w a b).length =
+      (QbeToRB64.emitCmp 0 o w a b).length := by
   cases a <;> cases b <;> dsimp only [QbeToRB64.emitCmp]
-  · exact emitCmpRR_length depth privBase o w _ _ _ _
+  · exact emitCmpRR_length depth o w _ _ _ _
   · exact emitCmpRI_length depth o w _ _ _
   · exact emitCmpRI_length depth o.swap w _ _ _
   · rfl
 
-private theorem emitOp_length_aux (depth privBase : Nat) :
+private theorem emitSignedDiv_length (depth n : Nat) (a b : Arg K (.bits n))
+    (mk : Slot → Slot → Slot → RB64.Width → RB64.Instr) :
+    (QbeToRB64.emitSignedDiv depth n a b mk).length =
+      (QbeToRB64.emitSignedDiv 0 n a b mk).length := by
+  dsimp only [QbeToRB64.emitSignedDiv]
+  cases QbeToRB64.widthOfNat? n with
+  | some w => exact (emitBinNoImm_length depth a b _).trans (emitBinNoImm_length 0 a b _).symm
+  | none =>
+    simp only [List.length_append, List.length_cons, List.length_nil, rb64_materializeArg_length]
+
+private theorem emitOp_length_aux (depth : Nat) :
     {ts : List Ty} → (op : Op K ts) →
-    (QbeToRB64.emitOp depth privBase op).length = (QbeToRB64.emitOp 0 0 op).length
+    (QbeToRB64.emitOp depth op).length = (QbeToRB64.emitOp 0 op).length
   | _, ⟨.copy _, (_, ())⟩ => rfl
   | _, ⟨.add t, (a, b, ())⟩ => by
     cases t with
@@ -247,7 +256,7 @@ private theorem emitOp_length_aux (depth privBase : Nat) :
       split; · rfl
       split <;> exact (emitUnary_length depth a _).trans (emitUnary_length 0 a _).symm
     | float _ | pair _ _ => rfl
-  | _, ⟨.shl t, (a, b, ())⟩ | _, ⟨.lshr t, (a, b, ())⟩ | _, ⟨.ashr t, (a, b, ())⟩ => by
+  | _, ⟨.shl t, (a, b, ())⟩ | _, ⟨.lshr t, (a, b, ())⟩ => by
     cases t with
     | bool => rfl
     | bits n =>
@@ -258,6 +267,21 @@ private theorem emitOp_length_aux (depth privBase : Nat) :
       · exact (emitShiftFixed_length depth n a b _ _).trans (emitShiftFixed_length 0 n a b _ _).symm
       split
       · exact (emitShiftFixed_length depth n a b _ _).trans (emitShiftFixed_length 0 n a b _ _).symm
+      cases b <;>
+        simp only [List.length_append, List.length_cons, List.length_nil,
+          rb64_materializeArg_length]
+    | float _ | pair _ _ => rfl
+  | _, ⟨.ashr t, (a, b, ())⟩ => by
+    cases t with
+    | bool => rfl
+    | bits n =>
+      change List.length (if n == 0 then _ else if n == 64 then _ else if n == 32 then _ else _) =
+        List.length (if n == 0 then _ else if n == 64 then _ else if n == 32 then _ else _)
+      split; · rfl
+      split
+      · exact (emitShiftFixed_length depth n a b _ _).trans (emitShiftFixed_length 0 n a b _ _).symm
+      split
+      · cases a <;> cases b <;> rfl
       cases b <;>
         simp only [List.length_append, List.length_cons, List.length_nil,
           rb64_materializeArg_length]
@@ -320,8 +344,8 @@ private theorem emitOp_length_aux (depth privBase : Nat) :
     exact (emitUnary_length depth a _).trans (emitUnary_length 0 a _).symm
   | _, ⟨.cmp o t _ rfl, (a, b, ())⟩ => by
     cases t with
-    | bool => exact emitCmp_length depth privBase o 1 a b
-    | bits n => exact emitCmp_length depth privBase o n a b
+    | bool => exact emitCmp_length depth o 1 a b
+    | bits n => exact emitCmp_length depth o n a b
     | float _ | pair _ _ => rfl
   | _, ⟨.select t, (c, a, b, ())⟩ => by
     cases t <;> cases c <;> cases a <;> cases b <;> rfl
@@ -384,12 +408,14 @@ private theorem emitOp_length_aux (depth privBase : Nat) :
     simp only [List.length_append, List.length_cons, List.length_nil,
       rb64_materializeArg_length, emitSextFixed_length]
     split <;> rfl
-  | _, ⟨.udiv n, (a, b, ())⟩ | _, ⟨.urem n, (a, b, ())⟩
-  | _, ⟨.sdiv n, (a, b, ())⟩ | _, ⟨.srem n, (a, b, ())⟩
-  | _, ⟨.udiv0 n, (a, b, ())⟩ | _, ⟨.sdiv0 n, (a, b, ())⟩ => by
+  | _, ⟨.udiv n, (a, b, ())⟩ | _, ⟨.urem n, (a, b, ())⟩ | _, ⟨.udiv0 n, (a, b, ())⟩ => by
     change List.length (if n == 0 then _ else _) = List.length (if n == 0 then _ else _)
     split; · rfl
     exact (emitBinNoImm_length depth a b _).trans (emitBinNoImm_length 0 a b _).symm
+  | _, ⟨.sdiv n, (a, b, ())⟩ | _, ⟨.srem n, (a, b, ())⟩ | _, ⟨.sdiv0 n, (a, b, ())⟩ => by
+    change List.length (if n == 0 then _ else _) = List.length (if n == 0 then _ else _)
+    split; · rfl
+    exact emitSignedDiv_length depth n a b _
   | _, ⟨.bitcast _ _ _, (_, ())⟩ => rfl
   | _, ⟨.prefetch _, _⟩ => rfl
   | _, ⟨.blend t _ h, _⟩ => by cases h; cases t <;> rfl
@@ -406,9 +432,9 @@ private theorem emitOp_length_aux (depth privBase : Nat) :
   | _, ⟨.uitofp _ _, _⟩ | _, ⟨.sitofp _ _, _⟩ | _, ⟨.fcvt _ _, _⟩
   | _, ⟨.urem0 _, _⟩ | _, ⟨.srem0 _, _⟩ => rfl
 
-theorem rb64_emitOp_length (depth privBase : Nat) {ts : List Ty} (op : Op K ts) :
-    (QbeToRB64.emitOp depth privBase op).length = QbeToRB64.sizeOp op :=
-  emitOp_length_aux depth privBase op
+theorem rb64_emitOp_length (depth : Nat) {ts : List Ty} (op : Op K ts) :
+    (QbeToRB64.emitOp depth op).length = QbeToRB64.sizeOp op :=
+  emitOp_length_aux depth op
 
 theorem rb64_emitLoad_length (depth : Nat) (t : Ty) (a : Arg K i64) :
     (QbeToRB64.emitLoad depth t a).length = QbeToRB64.sizeLoad t a := by
@@ -500,33 +526,33 @@ theorem rb64_collectGroupLbls_length {rs : List Ty} (dctx' : DepthCtx) (savedDep
     simp; omega
 
 mutual
-theorem rb64_emit_length (base privBase : Nat) (ctx : Ctx) {rs : List Ty} :
+theorem rb64_emit_length (base : Nat) (ctx : Ctx) {rs : List Ty} :
     (tf : TFlat rs) →
-    (QbeToRB64.emit base privBase ctx tf).length = QbeToRB64.size ctx.toDepth tf
+    (QbeToRB64.emit base ctx tf).length = QbeToRB64.size ctx.toDepth tf
   | .let_ op k => by
     dsimp only [QbeToRB64.emit, QbeToRB64.size]
     rw [List.length_append, rb64_emitOp_length,
-      rb64_emit_length _ privBase (ctx.pushDepth _) k]
+      rb64_emit_length _ (ctx.pushDepth _) k]
     rfl
   | .load t a k => by
     dsimp only [QbeToRB64.emit, QbeToRB64.size]
     rw [List.length_append, rb64_emitLoad_length,
-      rb64_emit_length _ privBase (ctx.pushDepth 1) k]
+      rb64_emit_length _ (ctx.pushDepth 1) k]
     rfl
   | .store v a k => by
     dsimp only [QbeToRB64.emit, QbeToRB64.size]
-    rw [List.length_append, rb64_emitStore_length, rb64_emit_length _ privBase ctx k]
+    rw [List.length_append, rb64_emitStore_length, rb64_emit_length _ ctx k]
   | .call _ bs args k => by
     dsimp only [QbeToRB64.emit, QbeToRB64.size]
     simp only [List.length_append, List.length_singleton, rb64_emitArgsTo_length]
-    rw [rb64_emit_length _ privBase (ctx.pushDepth bs.length) k]
+    rw [rb64_emit_length _ (ctx.pushDepth bs.length) k]
     rfl
-  | .jnz (.imm true) t _ => rb64_emit_length base privBase ctx t
-  | .jnz (.imm false) _ e => rb64_emit_length base privBase ctx e
+  | .jnz (.imm true) t _ => rb64_emit_length base ctx t
+  | .jnz (.imm false) _ e => rb64_emit_length base ctx e
   | .jnz (.var _) t e => by
     dsimp only [QbeToRB64.emit, QbeToRB64.size]
     simp only [List.length_append, List.length_singleton]
-    rw [rb64_emit_length _ privBase ctx e, rb64_emit_length _ privBase ctx t]
+    rw [rb64_emit_length _ ctx e, rb64_emit_length _ ctx t]
   | .jump j args => by
     dsimp only [QbeToRB64.emit, QbeToRB64.size, Ctx.toDepth]
     rw [listNatGet?_map_savedDepth]
@@ -546,18 +572,18 @@ theorem rb64_emit_length (base privBase : Nat) (ctx : Ctx) {rs : List Ty} :
     have hto : ctx'.toDepth = dctx' := by
       dsimp only [Ctx.toDepth, ctx', lbls']
       rw [rb64_collectGroupLbls_map_savedDepth]
-    rw [List.length_append, rb64_emit_length _ privBase ctx' k,
-      rb64_emitBlocks_length _ privBase ctx' bodies, hto]
+    rw [List.length_append, rb64_emit_length _ ctx' k,
+      rb64_emitBlocks_length _ ctx' bodies, hto]
 
-theorem rb64_emitBlocks_length (base privBase : Nat) (ctx : Ctx) {rs : List Ty} :
+theorem rb64_emitBlocks_length (base : Nat) (ctx : Ctx) {rs : List Ty} :
     {sig : List (List Ty)} → (bodies : TBlocks rs sig) →
-    (QbeToRB64.emitBlocks base privBase ctx bodies).length =
+    (QbeToRB64.emitBlocks base ctx bodies).length =
       QbeToRB64.sizeBlocks ctx.toDepth bodies
   | _, .nil => rfl
   | _, .cons (ts := ts) b bs => by
     dsimp only [QbeToRB64.emitBlocks, QbeToRB64.sizeBlocks]
-    rw [List.length_append, rb64_emit_length _ privBase (ctx.pushDepth ts.length) b,
-      rb64_emitBlocks_length _ privBase ctx bs]
+    rw [List.length_append, rb64_emit_length _ (ctx.pushDepth ts.length) b,
+      rb64_emitBlocks_length _ ctx bs]
     rfl
 end
 
@@ -589,40 +615,40 @@ theorem rb64_size_pos (dctx : DepthCtx) {rs : List Ty} :
 
 /-! ## 4. Sub-Term `RB64CodeAt` and Group Label Layout Lemmas -/
 
-theorem rb64CodeAt_let {R : RB64.Prog} {pc privBase : Nat} {ctx : Ctx} {rs ts : List Ty}
-    {op : Op K ts} {k : TFlat rs} (h : RB64CodeAt R pc privBase ctx (.let_ op k)) :
-    RB64.CodeSliceAt R.code pc (QbeToRB64.emitOp ctx.depth privBase op) ∧
-      RB64CodeAt R (pc + (QbeToRB64.emitOp ctx.depth privBase op).length) privBase
+theorem rb64CodeAt_let {R : RB64.Prog} {pc : Nat} {ctx : Ctx} {rs ts : List Ty}
+    {op : Op K ts} {k : TFlat rs} (h : RB64CodeAt R pc ctx (.let_ op k)) :
+    RB64.CodeSliceAt R.code pc (QbeToRB64.emitOp ctx.depth op) ∧
+      RB64CodeAt R (pc + (QbeToRB64.emitOp ctx.depth op).length)
         (ctx.pushDepth ts.length) k := by
   dsimp only [RB64CodeAt, QbeToRB64.emit] at h ⊢
   exact RB64.codeSliceAt_append.mp h
 
-theorem rb64CodeAt_load {R : RB64.Prog} {pc privBase : Nat} {ctx : Ctx} {rs : List Ty}
-    {t : Ty} {a : Arg K i64} {k : TFlat rs} (h : RB64CodeAt R pc privBase ctx (.load t a k)) :
+theorem rb64CodeAt_load {R : RB64.Prog} {pc : Nat} {ctx : Ctx} {rs : List Ty}
+    {t : Ty} {a : Arg K i64} {k : TFlat rs} (h : RB64CodeAt R pc ctx (.load t a k)) :
     RB64.CodeSliceAt R.code pc (QbeToRB64.emitLoad ctx.depth t a) ∧
-      RB64CodeAt R (pc + (QbeToRB64.emitLoad ctx.depth t a).length) privBase
+      RB64CodeAt R (pc + (QbeToRB64.emitLoad ctx.depth t a).length)
         (ctx.pushDepth 1) k := by
   dsimp only [RB64CodeAt, QbeToRB64.emit] at h ⊢
   exact RB64.codeSliceAt_append.mp h
 
-theorem rb64CodeAt_store {R : RB64.Prog} {pc privBase : Nat} {ctx : Ctx} {rs : List Ty}
+theorem rb64CodeAt_store {R : RB64.Prog} {pc : Nat} {ctx : Ctx} {rs : List Ty}
     {t : Ty} {v : Arg K t} {a : Arg K i64} {k : TFlat rs}
-    (h : RB64CodeAt R pc privBase ctx (.store v a k)) :
+    (h : RB64CodeAt R pc ctx (.store v a k)) :
     RB64.CodeSliceAt R.code pc (QbeToRB64.emitStore ctx.depth v a) ∧
-      RB64CodeAt R (pc + (QbeToRB64.emitStore ctx.depth v a).length) privBase ctx k := by
+      RB64CodeAt R (pc + (QbeToRB64.emitStore ctx.depth v a).length) ctx k := by
   dsimp only [RB64CodeAt, QbeToRB64.emit] at h ⊢
   exact RB64.codeSliceAt_append.mp h
 
-theorem rb64CodeAt_call {R : RB64.Prog} {pc privBase : Nat} {ctx : Ctx} {rs : List Ty}
+theorem rb64CodeAt_call {R : RB64.Prog} {pc : Nat} {ctx : Ctx} {rs : List Ty}
     {f : Sym} {as bs : List Ty} {args : Tup (Arg K) as} {k : TFlat rs}
-    (h : RB64CodeAt R pc privBase ctx (.call f bs args k)) :
+    (h : RB64CodeAt R pc ctx (.call f bs args k)) :
     let pre := QbeToRB64.emitArgsTo ctx.depth ctx.depth args
     let callIns : RB64.Instr := match lookupFnIdx ctx.fnTable f as bs with
       | some idx => .bcall (UInt32.ofNat idx) (UInt16.ofNat ctx.depth) (UInt16.ofNat ctx.depth)
       | none => .trap
     RB64.CodeSliceAt R.code pc pre ∧
       R.code[pc + pre.length]? = some callIns ∧
-      RB64CodeAt R (pc + pre.length + 1) privBase (ctx.pushDepth bs.length) k := by
+      RB64CodeAt R (pc + pre.length + 1) (ctx.pushDepth bs.length) k := by
   dsimp only [RB64CodeAt, QbeToRB64.emit] at h ⊢
   have h12 := rb64CodeSliceAt_append_left h
   have h3 := rb64CodeSliceAt_append_right h
@@ -631,20 +657,20 @@ theorem rb64CodeAt_call {R : RB64.Prog} {pc privBase : Nat} {ctx : Ctx} {rs : Li
   simp only [List.length_append, List.length_singleton] at h3
   exact ⟨h1, rb64CodeSliceAt_singleton_get h2, h3⟩
 
-theorem rb64CodeAt_jnz_imm_true {R : RB64.Prog} {pc privBase : Nat} {ctx : Ctx} {rs : List Ty}
-    {t e : TFlat rs} (h : RB64CodeAt R pc privBase ctx (.jnz (.imm true) t e)) :
-    RB64CodeAt R pc privBase ctx t := h
+theorem rb64CodeAt_jnz_imm_true {R : RB64.Prog} {pc : Nat} {ctx : Ctx} {rs : List Ty}
+    {t e : TFlat rs} (h : RB64CodeAt R pc ctx (.jnz (.imm true) t e)) :
+    RB64CodeAt R pc ctx t := h
 
-theorem rb64CodeAt_jnz_imm_false {R : RB64.Prog} {pc privBase : Nat} {ctx : Ctx} {rs : List Ty}
-    {t e : TFlat rs} (h : RB64CodeAt R pc privBase ctx (.jnz (.imm false) t e)) :
-    RB64CodeAt R pc privBase ctx e := h
+theorem rb64CodeAt_jnz_imm_false {R : RB64.Prog} {pc : Nat} {ctx : Ctx} {rs : List Ty}
+    {t e : TFlat rs} (h : RB64CodeAt R pc ctx (.jnz (.imm false) t e)) :
+    RB64CodeAt R pc ctx e := h
 
-theorem rb64CodeAt_jnz_var {R : RB64.Prog} {pc privBase : Nat} {ctx : Ctx} {rs : List Ty}
-    {i : Nat} {t e : TFlat rs} (h : RB64CodeAt R pc privBase ctx (.jnz (.var i) t e)) :
+theorem rb64CodeAt_jnz_var {R : RB64.Prog} {pc : Nat} {ctx : Ctx} {rs : List Ty}
+    {i : Nat} {t e : TFlat rs} (h : RB64CodeAt R pc ctx (.jnz (.var i) t e)) :
     let szE := QbeToRB64.size ctx.toDepth e
     R.code[pc]? = some (.bnez (slotOf ctx.depth i) (UInt32.ofNat (pc + 1 + szE))) ∧
-      RB64CodeAt R (pc + 1) privBase ctx e ∧
-      RB64CodeAt R (pc + 1 + szE) privBase ctx t := by
+      RB64CodeAt R (pc + 1) ctx e ∧
+      RB64CodeAt R (pc + 1 + szE) ctx t := by
   dsimp only [RB64CodeAt, QbeToRB64.emit] at h ⊢
   have h12 := rb64CodeSliceAt_append_left h
   have h3 := rb64CodeSliceAt_append_right h
@@ -671,33 +697,33 @@ theorem rb64GroupInnerCtx_toDepth (pc : Nat) (ctx : Ctx) {rs : List Ty} {sig : L
   dsimp only [rb64GroupInnerCtx, Ctx.toDepth]
   rw [rb64_collectGroupLbls_map_savedDepth]
 
-theorem rb64CodeAt_group {R : RB64.Prog} {pc privBase : Nat} {ctx : Ctx} {rs : List Ty}
+theorem rb64CodeAt_group {R : RB64.Prog} {pc : Nat} {ctx : Ctx} {rs : List Ty}
     {sig : List (List Ty)} {bodies : TBlocks rs sig} {k : TFlat rs}
-    (h : RB64CodeAt R pc privBase ctx (.group bodies k)) :
+    (h : RB64CodeAt R pc ctx (.group bodies k)) :
     let ctx' := rb64GroupInnerCtx pc ctx bodies k
     let kSize := QbeToRB64.size ctx'.toDepth k
-    RB64CodeAt R pc privBase ctx' k ∧
+    RB64CodeAt R pc ctx' k ∧
       RB64.CodeSliceAt R.code (pc + kSize)
-        (QbeToRB64.emitBlocks (pc + kSize) privBase ctx' bodies) := by
+        (QbeToRB64.emitBlocks (pc + kSize) ctx' bodies) := by
   dsimp only [RB64CodeAt, QbeToRB64.emit] at h
   let dctx' : DepthCtx :=
     { depth := ctx.depth, lbls := pushGroupDepths ctx.depth sig (ctx.lbls.map (·.savedDepth)) }
-  have hk : RB64CodeAt R pc privBase (rb64GroupInnerCtx pc ctx bodies k) k :=
+  have hk : RB64CodeAt R pc (rb64GroupInnerCtx pc ctx bodies k) k :=
     rb64CodeSliceAt_append_left h
   have hb := rb64CodeSliceAt_append_right h
   change RB64.CodeSliceAt R.code
-    (pc + (QbeToRB64.emit pc privBase (rb64GroupInnerCtx pc ctx bodies k) k).length)
-    (QbeToRB64.emitBlocks (pc + QbeToRB64.size dctx' k) privBase
+    (pc + (QbeToRB64.emit pc (rb64GroupInnerCtx pc ctx bodies k) k).length)
+    (QbeToRB64.emitBlocks (pc + QbeToRB64.size dctx' k)
       (rb64GroupInnerCtx pc ctx bodies k) bodies) at hb
   have hto : (rb64GroupInnerCtx pc ctx bodies k).toDepth = dctx' :=
     rb64GroupInnerCtx_toDepth pc ctx bodies k
   rw [← hto, rb64_emit_length] at hb
   exact ⟨hk, hb⟩
 
-theorem rb64CodeSliceAt_blocks_lookup {R : RB64.Prog} {rs : List Ty} (privBase : Nat) (ctx' : Ctx)
+theorem rb64CodeSliceAt_blocks_lookup {R : RB64.Prog} {rs : List Ty} (ctx' : Ctx)
     (savedDepth : Nat) :
     {sig : List (List Ty)} → (bodies : TBlocks rs sig) → (curPc : Nat) →
-    RB64.CodeSliceAt R.code curPc (QbeToRB64.emitBlocks curPc privBase ctx' bodies) →
+    RB64.CodeSliceAt R.code curPc (QbeToRB64.emitBlocks curPc ctx' bodies) →
     ∀ idx, idx < sig.length →
       match listGet? (pushTBlocks bodies []) idx,
             listLblGet?
@@ -708,7 +734,7 @@ theorem rb64CodeSliceAt_blocks_lookup {R : RB64.Prog} {rs : List Ty} (privBase :
         curPc ≤ info.pc ∧
         info.pc + QbeToRB64.size (ctx'.toDepth.pushDepth ts.length) b ≤
           curPc + QbeToRB64.sizeBlocks ctx'.toDepth bodies ∧
-        RB64CodeAt R info.pc privBase (ctx'.pushDepth ts.length) b
+        RB64CodeAt R info.pc (ctx'.pushDepth ts.length) b
       | _, _ => False
   | _, .nil, _, _, _, hlt => by simp at hlt
   | _, .cons (ts := ts) (sig := sig') b bs, curPc, hcode, idx, hlt => by
@@ -716,7 +742,7 @@ theorem rb64CodeSliceAt_blocks_lookup {R : RB64.Prog} {rs : List Ty} (privBase :
     have hb := rb64CodeSliceAt_append_left hcode
     have hbs := rb64CodeSliceAt_append_right hcode
     rw [rb64_emit_length, ctx_pushDepth_toDepth] at hbs
-    have ih := rb64CodeSliceAt_blocks_lookup privBase ctx' savedDepth bs
+    have ih := rb64CodeSliceAt_blocks_lookup ctx' savedDepth bs
       (curPc + QbeToRB64.size (ctx'.toDepth.pushDepth ts.length) b) hbs
     have hp : pushTBlocks (.cons (ts := ts) b bs) [] = pushTBlocks bs [] ++ [⟨ts, b⟩] := by
       change pushTBlocks bs [⟨ts, b⟩] = pushTBlocks bs [] ++ [⟨ts, b⟩]
@@ -759,7 +785,7 @@ theorem rb64CodeSliceAt_blocks_lookup {R : RB64.Prog} {rs : List Ty} (privBase :
         hlen1, hlen2]
       simp only [Nat.sub_self, List.getElem?_cons_zero]
       have hsz : QbeToRB64.size (ctx'.toDepth.pushDepth ts.length) b =
-          (QbeToRB64.emit curPc privBase (ctx'.pushDepth ts.length) b).length := by
+          (QbeToRB64.emit curPc (ctx'.pushDepth ts.length) b).length := by
         rw [rb64_emit_length, ctx_pushDepth_toDepth]
       exact ⟨trivial, trivial, Nat.le_refl _, by omega, hb⟩
 
@@ -778,8 +804,10 @@ theorem rb64CodeSliceAt_blocks_lookup {R : RB64.Prog} {rs : List Ty} (privBase :
     if n == 0 || n == 32 || n == 64 then depth + 1 else depth + 3
   | _, _, .rotl (.bits n) | _, _, .rotr (.bits n) =>
     if n == 0 then depth + 1 else if n == 64 then depth + 2 else depth + 6
-  | _, _, .mul _ | _, _, .udiv _ | _, _, .urem _ | _, _, .sdiv _ | _, _, .srem _
-  | _, _, .udiv0 _ | _, _, .sdiv0 _ | _, _, .cmp _ _ _ _ => depth + 2
+  | _, _, .sdiv n | _, _, .srem n | _, _, .sdiv0 n =>
+    if n == 0 || (QbeToRB64.widthOfNat? n).isSome then depth + 2 else depth + 5
+  | _, _, .mul _ | _, _, .udiv _ | _, _, .urem _
+  | _, _, .udiv0 _ | _, _, .cmp _ _ _ _ => depth + 2
   | _, _, _ => depth + 1
 
 private theorem opReqSlots_eq_norm_arith (depth : Nat) {as ts : List Ty} (c : OpCode as ts)
@@ -946,7 +974,7 @@ theorem opReqSlots_ge_depth (depth : Nat) {ts : List Ty} (op : Op K ts) :
   rw [opReqSlots_eq_norm]
   rcases op with ⟨c, _⟩
   cases c with
-  | addc n | umulw n | smulw n =>
+  | addc n | umulw n | smulw n | sdiv n | srem n | sdiv0 n =>
     dsimp only [opReqSlotsNorm]; split <;> omega
   | shl t | lshr t | ashr t =>
     cases t <;> dsimp only [opReqSlotsNorm] <;> first | omega | (split <;> omega)

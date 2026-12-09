@@ -60,7 +60,6 @@ theorem compileModulePar_wf {M : Module} {R : RB64.Prog} {workers threshold : Na
     (hc : QbeToRB64.compileModulePar M workers threshold = .ok R) :
     R.wf = true ∧
     R.closed = true ∧
-    R.privOk = true ∧
     R.fnNames = (M.fns.map (·.name)).toArray ∧
     ∀ {g : Fn}, g ∈ M.fns →
       ∃ (idx : Nat) (info : RB64.FnInfo),
@@ -68,7 +67,6 @@ theorem compileModulePar_wf {M : Module} {R : RB64.Prog} {workers threshold : Na
         R.fns[idx]? = some info ∧
         info.arity.toNat = g.as.length ∧
         info.retCount.toNat = g.rs.length ∧
-        info.privBase.toNat < info.numSlots.toNat ∧
         info.numSlots.toNat < 65536 := by
   rw [compileModulePar_eq] at hc
   exact compileModule_wf hc
@@ -387,7 +385,7 @@ theorem compileModuleToVM_runPackedSafe_sound {M : Module} {cp : CompiledProg}
     | ok cp' =>
       simp only [hV] at hc
       cases hc
-      obtain ⟨hRwf, hRcl, _, _, hRfn⟩ := compileModule_wf hC
+      obtain ⟨hRwf, hRcl, _, hRfn⟩ := compileModule_wf hC
       obtain ⟨idx, rInfo, hRfind, hRget, hRar, _⟩ := hRfn hg
       obtain ⟨rbSteps, hrbRun⟩ := compileModule_sound hC hg hinterp
       have hsrc : cp.src = R := (compileVM_shape hRwf hRcl hV).1
