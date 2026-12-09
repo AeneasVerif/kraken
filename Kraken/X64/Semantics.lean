@@ -391,9 +391,7 @@ instance (w : AvxWidth) : NondetSupportingType w.type := .avx_bitvec w
 instance : NondetSupportingType Bool := .bool
 instance : NondetSupportingType StatusFlags := .statusFlags
 
-structure MachineState where
-  data : MachineData
-  pc : Int64
+abbrev MachineState := Kraken.MachineState MachineData
 
 abbrev AddressBound := Fin (UInt64.size + 1)
 
@@ -487,7 +485,6 @@ def MachineData.storeAvx (s : MachineData) (addr : BitVec 64) {w : AvxWidth} (v 
       | .none => unimplemented "AVX nonmem store not supported")
 
 open Kraken (Labels label!)
-
 @[kstep] def ConstExpr.interp! [Labels] : ConstExpr → Std.Rco _root_.Int64 → _root_.Int64
   | .label l, _ => label! l
   | .int64 i, _ => i

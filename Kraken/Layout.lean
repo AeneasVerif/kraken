@@ -74,6 +74,10 @@ structure Executable (Instr Const : Type) where
   startAddr : Int64
   program : List (Sized (Directive Instr Const))
 
+structure MachineState (Data : Type) where
+  data : Data
+  pc : Int64
+
 variable {Instr Const : Type}
 
 /-- A placement of a program in memory. We have `instrSize` implemented as a `Nat → Nat` because on X64 the same directive might be encoded in different ways in different parts of the program. -/
