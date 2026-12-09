@@ -449,26 +449,51 @@ def _run_c1_once(c1_bin: str, cnf_path: Path, timeout_s: float) -> dict[str, Any
     return rec
 
 
-def evaluate_tier1_sentinel(
+def resolve_timing_scale(override: float | None = None) -> float:
+    """Resolve and validate `KISSAT_FID_TIMING_SCALE` (default `1.0`, must be `>= 1.0`)."""
+    if override is None:
+        raw = os.environ.get("KISSAT_FID_TIMING_SCALE", "").strip()
+        if not raw:
+            return 1.0
+        try:
+            scale = float(raw)
+        except ValueError as exc:
+            raise ValueError(
+                f"Invalid KISSAT_FID_TIMING_SCALE={raw!r}: expected float >= 1.0"
+            ) from exc
+    else:
+        scale = float(override)
+    if not math.isfinite(scale) or scale < 1.0:
+        raise ValueError(
+            f"Invalid KISSAT_FID_TIMING_SCALE={scale!r}: must be finite and >= 1.0"
+        )
+    return scale
+
+
+def evaluate_tier1_sentinel_split(
     spec: dict[str, Any],
     telem: dict[str, Any],
     golden_entry: dict[str, Any] | None = None,
     c1_telem: dict[str, Any] | None = None,
     unretried_telem: dict[str, Any] | None = None,
-) -> list[str]:
-    """Validate all Tier-1 anti-degradation invariants, golden parity, and live C1 parity."""
+    *,
+    timing_scale: float | None = None,
+) -> tuple[list[str], list[str]]:
+    """Validate Tier-1 invariants, returning `(deterministic_errors, timing_errors)`."""
     sid = spec["id"]
-    errs: list[str] = []
+    scale = resolve_timing_scale(timing_scale)
+    det_errs: list[str] = []
+    time_errs: list[str] = []
 
     if telem.get("timed_out") or telem["status"] == -1:
-        return [f"{sid}: TIMEOUT after {telem.get('ms', 0.0):.1f} ms"]
+        return [f"{sid}: TIMEOUT after {telem.get('ms', 0.0):.1f} ms"], []
 
     exp_status = spec["expected_status"]
     if telem["status"] != exp_status:
-        errs.append(f"{sid}: verdict status={telem['status']} != expected {exp_status}")
+        det_errs.append(f"{sid}: verdict status={telem['status']} != expected {exp_status}")
 
     if telem["inproc_aborts"] != 0:
-        errs.append(
+        det_errs.append(
             f"{sid}: silent inprocessing abort detected "
             f"(oom={telem['oom']}, ext_cap={telem['ext_cap']}, scr_cap={telem['scr_cap']})"
         )
@@ -476,90 +501,91 @@ def evaluate_tier1_sentinel(
     w_init = telem["work_init_bytes"]
     w_final = telem["work_final_bytes"]
     if w_final < w_init:
-        errs.append(f"{sid}: work_final_bytes={w_final} < work_init_bytes={w_init}")
+        det_errs.append(f"{sid}: work_final_bytes={w_final} < work_init_bytes={w_init}")
     if w_final >= (16 << 20) and (telem["ext_cap"] <= 0 or telem["scr_cap"] <= 0):
-        errs.append(
+        det_errs.append(
             f"{sid}: zero scratch/extend capacity at {w_final >> 20} MiB "
             f"(ext_cap={telem['ext_cap']}, scr_cap={telem['scr_cap']})"
         )
     if telem["wcap"] <= 0 or telem["arena_cap"] <= 0:
-        errs.append(
+        det_errs.append(
             f"{sid}: zero watch/arena pool (wcap={telem['wcap']}, arena_cap={telem['arena_cap']})"
         )
 
     req_retries = spec.get("require_oom_retries")
     if req_retries is not None:
         if telem["oom_retries"] < req_retries:
-            errs.append(
+            det_errs.append(
                 f"{sid}: expected oom_retries >= {req_retries}, got {telem['oom_retries']} "
                 "(silent OOM swallowing)"
             )
         if w_final <= w_init:
-            errs.append(
+            det_errs.append(
                 f"{sid}: expected OOM growth work_final_bytes ({w_final}) > work_init_bytes ({w_init})"
             )
     else:
         if telem["oom_retries"] != 0:
-            errs.append(f"{sid}: unexpected oom_retries={telem['oom_retries']} on normal sizing")
+            det_errs.append(f"{sid}: unexpected oom_retries={telem['oom_retries']} on normal sizing")
 
     min_wi_mb = spec.get("min_work_init_mb")
     if min_wi_mb is not None and w_init < (min_wi_mb << 20):
-        errs.append(
+        det_errs.append(
             f"{sid}: work_init_bytes={w_init >> 20} MiB < required {min_wi_mb} MiB "
             "(RC-1 workspace cap regression)"
         )
     max_wi_mb = spec.get("max_work_init_mb")
     if max_wi_mb is not None and w_init > (max_wi_mb << 20):
-        errs.append(
+        det_errs.append(
             f"{sid}: work_init_bytes={w_init >> 20} MiB > max {max_wi_mb} MiB "
             "(small-CNF sizing regression)"
         )
     min_wf_mb = spec.get("min_work_final_mb")
     if min_wf_mb is not None and w_final < (min_wf_mb << 20):
-        errs.append(f"{sid}: work_final_bytes={w_final >> 20} MiB < required {min_wf_mb} MiB")
+        det_errs.append(f"{sid}: work_final_bytes={w_final >> 20} MiB < required {min_wf_mb} MiB")
 
     if "min_cnf_bytes" in spec and spec.get("bytes", 0) < spec["min_cnf_bytes"]:
-        errs.append(f"{sid}: generated CNF size {spec.get('bytes')} < {spec['min_cnf_bytes']} B")
+        det_errs.append(f"{sid}: generated CNF size {spec.get('bytes')} < {spec['min_cnf_bytes']} B")
     if "max_cnf_bytes" in spec and spec.get("bytes", 0) > spec["max_cnf_bytes"]:
-        errs.append(f"{sid}: generated CNF size {spec.get('bytes')} > {spec['max_cnf_bytes']} B")
+        det_errs.append(f"{sid}: generated CNF size {spec.get('bytes')} > {spec['max_cnf_bytes']} B")
 
     req_big = spec.get("require_bigbig")
     if req_big is not None:
         if telem["bigbig"] != req_big:
-            errs.append(
+            det_errs.append(
                 f"{sid}: bigbig={telem['bigbig']} != {req_big} "
                 "(RC-2 99.0% vs 0.99% classify threshold regression)"
             )
     elif spec.get("stats", {}).get("clauses", 0) < 100_000 and telem["bigbig"] != 0:
-        errs.append(f"{sid}: unexpected bigbig={telem['bigbig']} on <100k-clause sentinel")
+        det_errs.append(f"{sid}: unexpected bigbig={telem['bigbig']} on <100k-clause sentinel")
 
     if spec.get("require_compacted"):
         orig_vars = spec.get("stats", {}).get("vars", telem["max_vars"])
         if not (telem["cur_vars"] < telem["max_vars"] and telem["cur_vars"] < orig_vars):
-            errs.append(
+            det_errs.append(
                 f"{sid}: expected variable compaction cur_vars={telem['cur_vars']} < "
                 f"orig_vars={orig_vars} (max_vars={telem['max_vars']})"
             )
 
     for k, want in (spec.get("exact_counters") or {}).items():
         if telem.get(k) != want:
-            errs.append(f"{sid}: counter {k}={telem.get(k)} != required {want}")
+            det_errs.append(f"{sid}: counter {k}={telem.get(k)} != required {want}")
 
     for k, lo in (spec.get("min_counters") or {}).items():
         if telem.get(k, 0) < lo:
-            errs.append(f"{sid}: counter {k}={telem.get(k, 0)} < required minimum {lo}")
+            det_errs.append(f"{sid}: counter {k}={telem.get(k, 0)} < required minimum {lo}")
 
     max_bve_rate = spec.get("max_ms_per_1k_bve")
     if max_bve_rate is not None and telem.get("ms_per_1k_bve") is not None:
-        if telem["ms_per_1k_bve"] > max_bve_rate:
-            errs.append(
-                f"{sid}: ms_per_1k_bve={telem['ms_per_1k_bve']:.1f} > ceiling {max_bve_rate:.1f} "
+        scaled_bve_rate = float(max_bve_rate) * scale
+        if telem["ms_per_1k_bve"] > scaled_bve_rate:
+            time_errs.append(
+                f"{sid}: ms_per_1k_bve={telem['ms_per_1k_bve']:.1f} > ceiling {scaled_bve_rate:.1f} "
                 "(RC-4 O(occ) BVE score scan regression)"
             )
 
     if unretried_telem is not None:
         if unretried_telem.get("timed_out"):
-            errs.append(f"{sid}: unretried reference run timed out")
+            det_errs.append(f"{sid}: unretried reference run timed out")
         else:
             diffs = [
                 f"{k}({telem[k]}!={unretried_telem[k]})"
@@ -567,7 +593,7 @@ def evaluate_tier1_sentinel(
                 if telem.get(k) != unretried_telem.get(k)
             ]
             if diffs:
-                errs.append(
+                det_errs.append(
                     f"{sid}: forced-OOM retry diverged from unretried run: {', '.join(diffs[:8])}"
                 )
 
@@ -579,21 +605,21 @@ def evaluate_tier1_sentinel(
             if k in g_telem and telem.get(k) != g_telem.get(k)
         ]
         if g_diffs:
-            errs.append(
+            det_errs.append(
                 f"{sid}: golden telemetry mismatch ({len(g_diffs)} keys): {', '.join(g_diffs[:8])}"
             )
         ref_ms = float(golden_entry.get("ref_ms", 0.0))
         if ref_ms > 0.0 and req_retries is None:
-            wall_ceil = max(4.5 * ref_ms, ref_ms + 300.0)
+            wall_ceil = max(4.5 * ref_ms, ref_ms + 300.0) * scale
             if telem["ms"] > wall_ceil:
-                errs.append(
+                time_errs.append(
                     f"{sid}: solve time {telem['ms']:.1f} ms exceeded complexity ceiling "
                     f"{wall_ceil:.1f} ms (ref_ms={ref_ms:.1f} ms)"
                 )
 
     if c1_telem is not None:
         if c1_telem.get("timed_out") or c1_telem["status"] == -1:
-            errs.append(f"{sid}: live upstream C1 timed out")
+            det_errs.append(f"{sid}: live upstream C1 timed out")
         else:
             c1_diffs = [
                 f"{k}(c0={telem.get(k)},c1={c1_telem.get(k)})"
@@ -601,19 +627,41 @@ def evaluate_tier1_sentinel(
                 if telem.get(k) != c1_telem.get(k)
             ]
             if c1_diffs:
-                errs.append(
+                det_errs.append(
                     f"{sid}: live C0 vs C1 parity mismatch ({len(c1_diffs)} keys): "
                     f"{', '.join(c1_diffs[:8])}"
                 )
             if req_retries is None and c1_telem["ms"] >= 50.0:
                 ratio = telem["ms"] / c1_telem["ms"]
-                if ratio > 2.5:
-                    errs.append(
-                        f"{sid}: live C0/C1 wall ratio {ratio:.2f}x > 2.50x "
+                max_ratio = 2.5 * scale
+                if ratio > max_ratio:
+                    time_errs.append(
+                        f"{sid}: live C0/C1 wall ratio {ratio:.2f}x > {max_ratio:.2f}x "
                         f"(c0={telem['ms']:.1f}ms, c1={c1_telem['ms']:.1f}ms)"
                     )
 
-    return errs
+    return det_errs, time_errs
+
+
+def evaluate_tier1_sentinel(
+    spec: dict[str, Any],
+    telem: dict[str, Any],
+    golden_entry: dict[str, Any] | None = None,
+    c1_telem: dict[str, Any] | None = None,
+    unretried_telem: dict[str, Any] | None = None,
+    *,
+    timing_scale: float | None = None,
+) -> list[str]:
+    """Validate all Tier-1 anti-degradation invariants, golden parity, and live C1 parity."""
+    det_errs, time_errs = evaluate_tier1_sentinel_split(
+        spec,
+        telem,
+        golden_entry=golden_entry,
+        c1_telem=c1_telem,
+        unretried_telem=unretried_telem,
+        timing_scale=timing_scale,
+    )
+    return det_errs + time_errs
 
 
 def format_golden_json(doc: dict[str, Any]) -> str:
@@ -651,6 +699,7 @@ def run_tier1(
     timeout_s: float,
 ) -> tuple[int, dict[str, Any], str]:
     t_start = time.perf_counter()
+    timing_scale = resolve_timing_scale()
     if update_golden:
         if not c1_bin:
             raise ValueError("--update-golden requires --c1 <kissat-4.0.4-binary>")
@@ -734,26 +783,62 @@ def run_tier1(
         outcomes = list(ex.map(_exec_one, specs))
 
     all_errors: list[str] = []
+    retry_notes: list[str] = []
     per_sentinel: list[dict[str, Any]] = []
     live_pairs_40ms: list[tuple[float, float]] = []
 
-    for item in outcomes:
+    for idx, item in enumerate(outcomes):
         sp = item["spec"]
         sid = sp["id"]
         telem = item["telem"]
         c1_res = item["c1"]
         g_entry = None if golden_doc is None else golden_doc.get("sentinels", {}).get(sid)
-        if not update_golden and g_entry is None:
-            all_errors.append(f"{sid}: missing entry in {golden_path.name}")
-        errs = evaluate_tier1_sentinel(
+        missing_golden_err = (
+            [f"{sid}: missing entry in {golden_path.name}"]
+            if (not update_golden and g_entry is None)
+            else []
+        )
+        det_errs, time_errs = evaluate_tier1_sentinel_split(
             sp,
             telem,
             golden_entry=g_entry,
             c1_telem=c1_res,
             unretried_telem=item["unretried"],
+            timing_scale=timing_scale,
         )
+        det_errs = [*missing_golden_err, *det_errs]
         if item["asan_err"]:
-            errs.append(item["asan_err"])
+            det_errs.append(item["asan_err"])
+
+        retried = False
+        if not det_errs and time_errs:
+            # Retry timing-only contention failures once sequentially outside the worker pool.
+            retried = True
+            first_time_errs = list(time_errs)
+            item = _exec_one(sp)
+            outcomes[idx] = item
+            telem = item["telem"]
+            c1_res = item["c1"]
+            det_errs, time_errs = evaluate_tier1_sentinel_split(
+                sp,
+                telem,
+                golden_entry=g_entry,
+                c1_telem=c1_res,
+                unretried_telem=item["unretried"],
+                timing_scale=timing_scale,
+            )
+            det_errs = [*missing_golden_err, *det_errs]
+            if item["asan_err"]:
+                det_errs.append(item["asan_err"])
+            if not det_errs and not time_errs:
+                note = (
+                    f"[retry-ok] {sid}: passed sequential retry after initial contention "
+                    f"({'; '.join(first_time_errs)}; retry_ms={float(telem.get('ms', 0.0)):.1f})"
+                )
+                retry_notes.append(note)
+                print(note, file=sys.stderr)
+
+        errs = [*det_errs, *time_errs]
         all_errors.extend(errs)
         if (
             c1_res is not None
@@ -766,6 +851,7 @@ def run_tier1(
             "id": sid,
             "name": sp["name"],
             "ok": len(errs) == 0,
+            "retried": retried,
             "status": telem.get("status"),
             "ms": round(float(telem.get("ms", 0.0)), 3),
             "c1_ms": round(float(c1_res["ms"]), 3) if c1_res else None,
@@ -780,9 +866,10 @@ def run_tier1(
         })
 
     live_w_gm = compute_w_gm(live_pairs_40ms, floor_ms=40.0)
-    if c1_bin is not None and live_w_gm is not None and live_w_gm > 1.25:
+    max_live_w_gm = 1.25 * timing_scale
+    if c1_bin is not None and live_w_gm is not None and live_w_gm > max_live_w_gm:
         all_errors.append(
-            f"live C0/C1 W-GM ({live_w_gm:.3f}x) exceeded 1.250x ceiling across >=40ms sentinels"
+            f"live C0/C1 W-GM ({live_w_gm:.3f}x) exceeded {max_live_w_gm:.3f}x ceiling across >=40ms sentinels"
         )
 
     if update_golden:
@@ -826,9 +913,11 @@ def run_tier1(
         "ok": ok,
         "mode": mode_desc,
         "wall_s": round(wall_s, 3),
+        "timing_scale": timing_scale,
         "passed": passed_n,
         "total": len(per_sentinel),
         "live_w_gm_40ms": round(live_w_gm, 4) if live_w_gm is not None else None,
+        "retry_notes": retry_notes,
         "errors": all_errors,
         "sentinels": per_sentinel,
     }
@@ -840,6 +929,9 @@ def run_tier1(
     ]
     if live_w_gm is not None:
         md_lines.append(f"- Live C0/C1 W-GM (`>= 40 ms`): `{live_w_gm:.4f}x`")
+    if retry_notes:
+        md_lines.extend(["", "## Contention Retries", ""])
+        md_lines.extend(f"- {note}" for note in retry_notes)
     if all_errors:
         md_lines.extend(["", "## Failures", ""])
         md_lines.extend(f"- {e}" for e in all_errors)

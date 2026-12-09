@@ -50,8 +50,11 @@ import stage_fi_8suite_static as stg_fi  # noqa: E402
 from _common import find_lean_toolchain_dir  # noqa: E402
 
 DEFAULT_ARCHIVE_STAGING = pathlib.Path(
-    "/usr/local/google/home/andreser/.gemini/jetski/brain/"
-    "ad74adeb-c945-4c68-8e5a-2fcbac9e36e8/scratch/archive_76k/staging"
+    os.environ.get("LEANQBE_ARCHIVE_STAGING")
+    or (
+        pathlib.Path(os.environ.get("XDG_CACHE_HOME") or pathlib.Path.home() / ".cache")
+        / "lean-qbe/archive_76k/staging"
+    )
 )
 DEFAULT_GRTE_ARM_SYSROOT = pathlib.Path(
     "/google/src/head/depot/google3/third_party/grte/v5_arm/release/usr/grte/v5"

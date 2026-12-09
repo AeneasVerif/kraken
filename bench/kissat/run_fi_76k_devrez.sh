@@ -25,7 +25,7 @@ case "$HOST_UNAME" in
   *) ARCH="x86_64" ;;
 esac
 
-DEFAULT_STAGING="/usr/local/google/home/andreser/.gemini/jetski/brain/ad74adeb-c945-4c68-8e5a-2fcbac9e36e8/scratch/archive_76k/staging"
+DEFAULT_STAGING="${LEANQBE_ARCHIVE_STAGING:-${XDG_CACHE_HOME:-$HOME/.cache}/lean-qbe/archive_76k/staging}"
 
 MODE="B1"
 SAMPLE_N=0
