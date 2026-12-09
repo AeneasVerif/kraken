@@ -1673,134 +1673,131 @@ def wnfGrindConfig (base : Lean.Grind.Config := {}) : Lean.Grind.Config :=
     funext := false
     mbtc := false }
 
-/-- Focused `Sym.Simp.Discharger` for `@[wnf_wrap]` conditional rules:
-1. Tier 1: certified structural interval arithmetic (`natIntervalOf`, `proveLeTier1?`,
-   `intIntervalOf?`).
-2. Tier 2: bounded `SymM` `grind` on the ambient/local `Grind.Goal`.
-3. Diagnostics: records undischarged wrap obligations against `curRedexRef`. -/
-def mkWnfDischarger (env : IntervalEnv) (tier2 : Expr → Sym.SymM (Option Expr))
-    (curRedexRef : IO.Ref Expr) (retainedRef : IO.Ref (Array RetainedWrap))
+/-- Focused `Sym.Simp.Discharger` for `@[wnf_wrap]` conditional rules (Tier 1 structural intervals,
+Tier 2 bounded `SymM` `grind`, and optional wrap diagnostics when `diagRefs?` is `some`). -/
+private def mkWnfDischargerOpt (env : IntervalEnv) (tier2 : Expr → Sym.SymM (Option Expr))
+    (diagRefs? : Option (IO.Ref Expr × IO.Ref (Array RetainedWrap)))
     (extended : Bool := false) : Sym.Simp.Discharger := fun prop => do
+  let recordDiag (mkW : Expr → MetaM RetainedWrap) : MetaM Unit := do
+    if let some (curRedexRef, retainedRef) := diagRefs? then
+      let redex ← curRedexRef.get; let w ← mkW redex
+      retainedRef.modify fun arr => if arr.any (·.expr == redex) then arr else arr.push w
   let prop ← Sym.instantiateMVarsS prop
   if let some (t, m) := natLtArgs? prop then
     if let some mv := evalConstNat? m then
       let iv ← natIntervalOf env t extended
       if let some (hi, pfHi) := iv.hi? then
         if hi < mv then
-          let pf := mkApp5 (mkConst ``LeanQbe.T.FC.Wnf.nat_lt_of_le_of_ble)
-            t (mkNatLit hi) m pfHi mkBoolTrueRefl
-          return .solved pf (contextDependent := true)
-      if let some pf ← tier2 prop then
-        return .solved pf (contextDependent := true)
-      let redex ← curRedexRef.get
-      let interval? := iv.hi?.map fun (hi, _) => (iv.lo, hi)
-      let hint ← mkWrapHint env t extended
-      retainedRef.modify fun arr =>
-        if arr.any (·.expr == redex) then arr
-        else arr.push { expr := redex, missing := prop, interval?, limit? := some (mv - 1), hint }
+          return .solved (mkApp5 (mkConst ``LeanQbe.T.FC.Wnf.nat_lt_of_le_of_ble)
+            t (mkNatLit hi) m pfHi mkBoolTrueRefl) (contextDependent := true)
+      if let some pf ← tier2 prop then return .solved pf (contextDependent := true)
+      recordDiag fun redex => do
+        return { expr := redex, missing := prop, interval? := iv.hi?.map fun (hi, _) => (iv.lo, hi)
+                 limit? := some (mv - 1), hint := ← mkWrapHint env t extended }
       return .failed (contextDependent := true)
   if let some (b, a) := natLeArgs? prop then
     if let some pf ← proveLeTier1? env b a extended then
       return .solved pf (contextDependent := true)
-    if let some pf ← tier2 prop then
-      return .solved pf (contextDependent := true)
-    let redex ← curRedexRef.get
-    let hint := s!"cannot prove non-underflow `{← ppExpr b} ≤ {← ppExpr a}`"
-    retainedRef.modify fun arr =>
-      if arr.any (·.expr == redex) then arr
-      else arr.push { expr := redex, missing := prop, hint }
+    if let some pf ← tier2 prop then return .solved pf (contextDependent := true)
+    recordDiag fun redex => do
+      return { expr := redex, missing := prop
+               hint := s!"cannot prove non-underflow `{← ppExpr b} ≤ {← ppExpr a}`" }
     return .failed (contextDependent := true)
   if let some (loE, t) := intLeArgs? prop then
     if let some loV := evalConstInt? loE then
       if let some iv ← intIntervalOf? t then
         if loV ≤ iv.lo then
           let pf := mkApp5 (mkConst ``Int.le_trans) loE (toExpr iv.lo) t
-            (mkApp3 (mkConst ``LeanQbe.T.FC.Wnf.int_le_of_decide) loE (toExpr iv.lo) mkBoolTrueRefl)
-            iv.pfLo
+            (mkApp3 (mkConst ``LeanQbe.T.FC.Wnf.int_le_of_decide)
+              loE (toExpr iv.lo) mkBoolTrueRefl) iv.pfLo
           return .solved pf (contextDependent := true)
-      if let some pf ← tier2 prop then
-        return .solved pf (contextDependent := true)
-      let redex ← curRedexRef.get
-      let hint := s!"add signed lower bound `{← ppExpr prop}` to eliminate signed wrap"
-      retainedRef.modify fun arr =>
-        if arr.any (·.expr == redex) then arr
-        else arr.push { expr := redex, missing := prop, hint }
+      if let some pf ← tier2 prop then return .solved pf (contextDependent := true)
+      recordDiag fun redex => do
+        return { expr := redex, missing := prop
+                 hint := s!"add signed lower bound `{← ppExpr prop}` to eliminate signed wrap" }
       return .failed (contextDependent := true)
   if let some (t, hiE) := intLtArgs? prop then
     if let some hiV := evalConstInt? hiE then
       if let some iv ← intIntervalOf? t then
         if iv.hi < hiV then
           let pf := mkApp5 (mkConst ``Int.lt_of_le_of_lt) t (toExpr iv.hi) hiE iv.pfHi
-            (mkApp3 (mkConst ``LeanQbe.T.FC.Wnf.int_lt_of_decide) (toExpr iv.hi) hiE mkBoolTrueRefl)
+            (mkApp3 (mkConst ``LeanQbe.T.FC.Wnf.int_lt_of_decide)
+              (toExpr iv.hi) hiE mkBoolTrueRefl)
           return .solved pf (contextDependent := true)
-      if let some pf ← tier2 prop then
-        return .solved pf (contextDependent := true)
-      let redex ← curRedexRef.get
-      let hint := s!"add signed upper bound `{← ppExpr prop}` to eliminate signed wrap"
-      retainedRef.modify fun arr =>
-        if arr.any (·.expr == redex) then arr
-        else arr.push { expr := redex, missing := prop, hint }
+      if let some pf ← tier2 prop then return .solved pf (contextDependent := true)
+      recordDiag fun redex => do
+        return { expr := redex, missing := prop
+                 hint := s!"add signed upper bound `{← ppExpr prop}` to eliminate signed wrap" }
       return .failed (contextDependent := true)
-  if let some pf ← tier2 prop then
-    return .solved pf (contextDependent := true)
+  if let some pf ← tier2 prop then return .solved pf (contextDependent := true)
   return .failed (contextDependent := true)
 
-/-- Assemble `Sym.Simp.Methods` for `wnf` from the `@[wnf]` and `@[wnf_wrap]` simpsets plus
-`mkWnfDischarger`. Using `<|>` ensures `Sym.simp` simplifies newly created subterms bottom-up
-before checking outer wraps. -/
-private def mkWnfMethodsCore (env : IntervalEnv) (tier2 : Expr → Sym.SymM (Option Expr))
-    (retainedRef : IO.Ref (Array RetainedWrap)) (atomEqs : Bool := false)
-    (disjointOr : Bool := true) : MetaM Sym.Simp.Methods := do
+def mkWnfDischarger (env : IntervalEnv) (tier2 : Expr → Sym.SymM (Option Expr))
+    (curRedexRef : IO.Ref Expr) (retainedRef : IO.Ref (Array RetainedWrap))
+    (extended : Bool := false) : Sym.Simp.Discharger :=
+  mkWnfDischargerOpt env tier2 (some (curRedexRef, retainedRef)) extended
+
+private structure WnfTheoremTables where
+  coreThms   : Sym.Simp.Simproc
+  wrapThms   : Sym.Simp.Theorems
+  orWrapThms : Option Sym.Simp.Theorems
+
+private def mkWnfTheoremTables (atomEqs : Bool := false) (disjointOr : Bool := true) :
+    CoreM WnfTheoremTables := do
   let wnfThms ← wnfExt.getTheorems
-  let baseThms ←
-    if disjointOr then
-      let bitThms ← wnfBitExt.getTheorems
-      pure (wnfThms.rewrite <|> bitThms.rewrite)
-    else
-      pure wnfThms.rewrite
-  let coreThms ←
-    if atomEqs then
-      let extraThms ← wnfNormExt.getTheorems
-      pure (baseThms <|> extraThms.rewrite)
-    else
-      pure baseThms
+  let baseThms ← if disjointOr then
+      pure (wnfThms.rewrite <|> (← wnfBitExt.getTheorems).rewrite)
+    else pure wnfThms.rewrite
+  let coreThms ← if atomEqs then
+      pure (baseThms <|> (← wnfNormExt.getTheorems).rewrite)
+    else pure baseThms
   let wrapThms ← wnfWrapExt.getTheorems
-  let orWrapThms ← wnfOrWrapExt.getTheorems
-  let curRedexRef ← IO.mkRef (mkConst ``True)
-  let disch := mkWnfDischarger env tier2 curRedexRef retainedRef atomEqs
-  let quietRedexRef ← IO.mkRef (mkConst ``True)
-  let quietRetainedRef ← IO.mkRef (#[] : Array RetainedWrap)
-  let quietDisch := mkWnfDischarger env tier2 quietRedexRef quietRetainedRef atomEqs
+  let orWrapThms ← if disjointOr then some <$> wnfOrWrapExt.getTheorems else pure none
+  return { coreThms, wrapThms, orWrapThms }
+
+/-- Assemble `Sym.Simp.Methods` for `wnf` from pre-fetched `WnfTheoremTables` and
+`mkWnfDischargerOpt`. -/
+private def mkWnfMethodsFromTables (tables : WnfTheoremTables) (env : IntervalEnv)
+    (tier2 : Expr → Sym.SymM (Option Expr))
+    (retainedRef? : Option (IO.Ref (Array RetainedWrap)))
+    (atomEqs : Bool := false) (disjointOr : Bool := true) : MetaM Sym.Simp.Methods := do
+  let diagRefs? ← retainedRef?.mapM fun r => return (← IO.mkRef (mkConst ``True), r)
+  let disch := mkWnfDischargerOpt env tier2 diagRefs? atomEqs
+  let quietDisch := mkWnfDischargerOpt env tier2 none atomEqs
   let quietProveLt? (t : Expr) (k : Nat) : Sym.SymM (Option Expr) := do
     if k > 256 then return none
-    let mv := 2 ^ k
     let twoPowE ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit k]
     let iv ← natIntervalOf env t atomEqs
     if let some (hi, pfHi) := iv.hi? then
-      if hi < mv then
+      if hi < 2 ^ k then
         return some (mkApp5 (mkConst ``LeanQbe.T.FC.Wnf.nat_lt_of_le_of_ble)
           t (mkNatLit hi) twoPowE pfHi mkBoolTrueRefl)
     tier2 (← mkAppM ``LT.lt #[t, twoPowE])
-  let wrapProc : Sym.Simp.Simproc := fun e => do
-    curRedexRef.set e
-    wrapThms.rewrite disch e
-  let orWrapProc : Sym.Simp.Simproc := orWrapThms.rewrite quietDisch
-  let methodsRef ← IO.mkRef ({} : Sym.Simp.Methods)
+  let wrapProc : Sym.Simp.Simproc := match diagRefs? with
+    | some (curRedexRef, _) => fun e => do curRedexRef.set e; tables.wrapThms.rewrite disch e
+    | none => tables.wrapThms.rewrite disch
   let pre := Sym.Simp.simpControl >> Sym.Simp.simpArrowTelescope
-  let post :=
-    if !disjointOr then
-      wnfEvalGround <|> wnfBvEq atomEqs <|> coreThms <|>
-        wnfCanonScaleAndMask quietProveLt? false <|> wrapProc
-    else if atomEqs then
-      wnfEvalGround <|> wnfBvEq true <|> coreThms <|>
-        wnfCanonScaleAndMask quietProveLt? true <|> wrapProc <|> orWrapProc
-    else
-      wnfEvalGround <|> wnfBvEq false <|> coreThms <|>
-        wnfCanonScaleAndMask quietProveLt? true <|> wrapProc <|> orWrapProc <|>
-        wnfWordDisjointOr methodsRef quietProveLt?
-  let methods : Sym.Simp.Methods := { pre, post }
-  methodsRef.set methods
-  return methods
+  match disjointOr, tables.orWrapThms with
+  | true, some orWrapThms =>
+    let orWrapProc : Sym.Simp.Simproc := orWrapThms.rewrite quietDisch
+    if atomEqs then
+      return { pre, post := wnfEvalGround <|> wnfBvEq true <|> tables.coreThms <|>
+        wnfCanonScaleAndMask quietProveLt? true <|> wrapProc <|> orWrapProc }
+    let methodsRef ← IO.mkRef ({} : Sym.Simp.Methods)
+    let methods : Sym.Simp.Methods :=
+      { pre, post := wnfEvalGround <|> wnfBvEq false <|> tables.coreThms <|>
+          wnfCanonScaleAndMask quietProveLt? true <|> wrapProc <|> orWrapProc <|>
+          wnfWordDisjointOr methodsRef quietProveLt? }
+    methodsRef.set methods; return methods
+  | _, _ =>
+    return { pre, post := wnfEvalGround <|> wnfBvEq atomEqs <|> tables.coreThms <|>
+      wnfCanonScaleAndMask quietProveLt? false <|> wrapProc }
+
+private def mkWnfMethodsCore (env : IntervalEnv) (tier2 : Expr → Sym.SymM (Option Expr))
+    (retainedRef : IO.Ref (Array RetainedWrap)) (atomEqs : Bool := false)
+    (disjointOr : Bool := true) : MetaM Sym.Simp.Methods := do
+  mkWnfMethodsFromTables (← mkWnfTheoremTables atomEqs disjointOr) env tier2
+    (some retainedRef) atomEqs disjointOr
 
 def mkWnfMethods (env : IntervalEnv) (tier2 : Expr → Sym.SymM (Option Expr))
     (retainedRef : IO.Ref (Array RetainedWrap)) (atomEqs : Bool := false) :
@@ -1856,34 +1853,21 @@ private def buildGrindGoalFor (mvarId : MVarId) (methods : Meta.Grind.MethodsRef
 and proof memo whenever hypothesis normalization advances to a new `MVarId`. -/
 def mkGrindTier2Factory (initGoal? : Option Meta.Grind.Goal := none) :
     Meta.Grind.GrindM (MVarId → Expr → Sym.SymM (Option Expr)) := do
-  let methods ← Meta.Grind.getMethodsRef
-  let ctx ← readThe Meta.Grind.Context
-  let st0 ← get
+  let methods ← Meta.Grind.getMethodsRef; let ctx ← readThe Meta.Grind.Context; let st0 ← get
   let cacheRef ← IO.mkRef
     (none : Option (MVarId × Meta.Grind.Goal × Meta.Grind.State × Std.HashMap Expr (Option Expr)))
   return fun curMVarId prop => do
+    let rebuild : Sym.SymM (Meta.Grind.Goal × Meta.Grind.State × Std.HashMap Expr (Option Expr)) :=
+      do let (g', s') ← buildGrindGoalFor curMVarId methods ctx st0
+         cacheRef.set (some (curMVarId, g', s', {})); return (g', s', {})
     let (goal, st, memo) ← match ← cacheRef.get with
-      | some (mid, g, s, m) =>
-        if mid == curMVarId then
-          pure (g, s, m)
-        else
-          let (g', s') ← buildGrindGoalFor curMVarId methods ctx st0
-          cacheRef.set (some (curMVarId, g', s', {}))
-          pure (g', s', {})
-      | none =>
-        match initGoal? with
+      | some (mid, g, s, m) => if mid == curMVarId then pure (g, s, m) else rebuild
+      | none => match initGoal? with
         | some gInit =>
           if gInit.mvarId == curMVarId then
-            cacheRef.set (some (curMVarId, gInit, st0, {}))
-            pure (gInit, st0, {})
-          else
-            let (g', s') ← buildGrindGoalFor curMVarId methods ctx st0
-            cacheRef.set (some (curMVarId, g', s', {}))
-            pure (g', s', {})
-        | none =>
-          let (g', s') ← buildGrindGoalFor curMVarId methods ctx st0
-          cacheRef.set (some (curMVarId, g', s', {}))
-          pure (g', s', {})
+            cacheRef.set (some (curMVarId, gInit, st0, {})); pure (gInit, st0, {})
+          else rebuild
+        | none => rebuild
     if let some cached := memo[prop]? then return cached
     let res ← runBoundedGrindProve? goal prop methods ctx st
     cacheRef.set (some (curMVarId, goal, st, memo.insert prop res))
@@ -1891,22 +1875,28 @@ def mkGrindTier2Factory (initGoal? : Option Meta.Grind.Goal := none) :
 
 /-! ## Core Expression & Location Entry Points -/
 
+private def wnfExprSymWithMethods (e : Expr) (methods : Sym.Simp.Methods)
+    (retainedRef? : Option (IO.Ref (Array RetainedWrap))) :
+    Sym.SymM (Expr × Option Expr × Array RetainedWrap) := do
+  if let some r := retainedRef? then r.set #[]
+  let e0 ← instantiateMVars e
+  let res ← Sym.simp (← Sym.preprocessExpr e0) methods
+  let (e', pf?) := match res with
+    | .rfl _ _ => (e0, none) | .step e' h _ _ => (e', some h)
+  let active ← match retainedRef? with
+    | none => pure #[]
+    | some retainedRef =>
+      (filterActiveWraps e' (← retainedRef.get)).mapM fun w =>
+        return { w with rendered? := some (← formatRetainedWrap w) }
+  if !active.isEmpty then trace[wnf] "{← formatRetainedWraps active}"
+  return (e', pf?, active)
+
 private def wnfExprSymCore (e : Expr) (env : IntervalEnv) (tier2 : Expr → Sym.SymM (Option Expr))
     (atomEqs : Bool := false) (disjointOr : Bool := true) :
     Sym.SymM (Expr × Option Expr × Array RetainedWrap) := do
   let retainedRef ← IO.mkRef (#[] : Array RetainedWrap)
   let methods ← mkWnfMethodsCore env tier2 retainedRef atomEqs disjointOr
-  let e0 ← instantiateMVars e
-  let ePre ← Sym.preprocessExpr e0
-  let res ← Sym.simp ePre methods
-  let (e', pf?) := match res with
-    | .rfl _ _ => (e0, none)
-    | .step e' h _ _ => (e', some h)
-  let active ← (filterActiveWraps e' (← retainedRef.get)).mapM fun w => do
-    return { w with rendered? := some (← formatRetainedWrap w) }
-  if !active.isEmpty then
-    trace[wnf] "{← formatRetainedWraps active}"
-  return (e', pf?, active)
+  wnfExprSymWithMethods e methods (some retainedRef)
 
 /-- Normalize expression `e` in `SymM`, returning `(e', eqPf?, activeWraps)`. Preserves bitwise-OR
 atoms when `atomEqs = false` (used by implicit `framecalc` index canonicalization). -/
@@ -1914,38 +1904,46 @@ def wnfExprSym (e : Expr) (env : IntervalEnv) (tier2 : Expr → Sym.SymM (Option
     (atomEqs : Bool := false) : Sym.SymM (Expr × Option Expr × Array RetainedWrap) :=
   wnfExprSymCore e env tier2 atomEqs atomEqs
 
-/-- Normalize `e` in `GrindM` using `wnfExprSymCore`, reusing `egoal` for Tier 2 bounded `grind`
-and an optional `IntervalEnv` (rebuilt via `buildIntervalEnv` when `none`). Preserves bitwise-OR
-atoms during implicit `framecalc.canonAddr` array-index focusing. -/
+/-- Normalize `e` in `GrindM`, reusing `egoal` for Tier 2 bounded `grind` and an optional
+`IntervalEnv` (preserving bitwise-OR atoms during `framecalc.canonAddr` index focusing). -/
 def wnfExprOnSession (egoal : Meta.Grind.Goal) (e : Expr)
     (env? : Option IntervalEnv := none) :
     Meta.Grind.GrindM (Expr × Option Expr × IntervalEnv) := do
-  let env ← match env? with
-    | some env => pure env
-    | none => buildIntervalEnv
+  let env ← match env? with | some env => pure env | none => buildIntervalEnv
   let tier2For ← mkGrindTier2Factory (some egoal)
-  let (e', pf?, _) ← wnfExprSymCore e env (tier2For egoal.mvarId) false false
+  let retainedRef? ← if ← isTracingEnabledFor `wnf then
+      some <$> IO.mkRef (#[] : Array RetainedWrap)
+    else pure none
+  let tables ← mkWnfTheoremTables false false
+  let methods ← mkWnfMethodsFromTables tables env (tier2For egoal.mvarId) retainedRef? false false
+  let (e', pf?, _) ← wnfExprSymWithMethods e methods retainedRef?
   return (e', pf?, env)
 
-/-- Run `wnf` over a `Location` on `mvarId` inside `SymM`, refreshing Tier 1 `IntervalEnv` and
-Tier 2 `Grind.Goal` whenever hypothesis normalization advances `cur`. -/
+private def wnfAtLocationSymWithTables (tables : WnfTheoremTables) (mvarId : MVarId)
+    (loc : Location) (strict : Bool)
+    (tier2For : MVarId → Expr → Sym.SymM (Option Expr)) (atomEqs : Bool := false) :
+    Sym.SymM MVarId := do
+  let retainedRef? ← if ← pure strict <||> isTracingEnabledFor `wnf then
+      some <$> IO.mkRef (#[] : Array RetainedWrap)
+    else pure none
+  let stateCacheRef ← IO.mkRef (none : Option (MVarId × Sym.Simp.Methods))
+  let getMethods (cur : MVarId) : Sym.SymM Sym.Simp.Methods := do
+    if let some (mid, methods) ← stateCacheRef.get then if mid == cur then return methods
+    let methods ← cur.withContext do
+      mkWnfMethodsFromTables tables (← buildIntervalEnv) (tier2For cur) retainedRef? atomEqs true
+    stateCacheRef.set (some (cur, methods)); return methods
+  let (cur, allWraps) ← FC.SymSimp.simpAtLocationSym "wnf" mvarId loc fun cur e => do
+    wnfExprSymWithMethods e (← getMethods cur) retainedRef?
+  if strict && !allWraps.isEmpty then
+    cur.withContext do throwError "{← formatRetainedWraps allWraps}"
+  return cur
+
+/-- Run `wnf` over a `Location` on `mvarId` inside `SymM`, caching `WnfTheoremTables` for the call
+and refreshing `IntervalEnv` / `Sym.Simp.Methods` / `Grind.Goal` when `cur` advances. -/
 def wnfAtLocationSym (mvarId : MVarId) (loc : Location) (strict : Bool)
     (tier2For : MVarId → Expr → Sym.SymM (Option Expr)) (atomEqs : Bool := false) :
     Sym.SymM MVarId := do
-  let envCacheRef ← IO.mkRef (none : Option (MVarId × IntervalEnv))
-  let getEnv (cur : MVarId) : Sym.SymM IntervalEnv := do
-    if let some (mid, env) ← envCacheRef.get then
-      if mid == cur then return env
-    let env ← cur.withContext buildIntervalEnv
-    envCacheRef.set (some (cur, env))
-    return env
-  let (cur, allWraps) ← FC.SymSimp.simpAtLocationSym "wnf" mvarId loc fun cur e => do
-    let env ← getEnv cur
-    wnfExprSymCore e env (tier2For cur) atomEqs true
-  if strict && !allWraps.isEmpty then
-    cur.withContext do
-      throwError "{← formatRetainedWraps allWraps}"
-  return cur
+  wnfAtLocationSymWithTables (← mkWnfTheoremTables atomEqs true) mvarId loc strict tier2For atomEqs
 
 /-! ## Tactic Syntax (`by` mode and `sym =>` mode) -/
 
@@ -2136,25 +2134,41 @@ private def proveLtTier1? (env : IntervalEnv) (a b : Expr) : MetaM (Option Expr)
     return some (mkApp5 (mkConst ``Nat.lt_of_lt_of_le) a (mkNatLit ib.lo) b pfLt ib.pfLo)
   return none
 
-private partial def provePropTier1? (getEnv : MetaM IntervalEnv) (prop : Expr)
-    (fuel : Nat := 8) : MetaM (Option Expr) := do
+private structure Tier1HypIndex where
+  exact  : Std.HashMap Expr Expr := {}
+  symmNe : Std.HashMap (Expr × Expr × Expr) Expr := {}
+
+private def buildTier1HypIndex : MetaM Tier1HypIndex := do
+  let mut exact : Std.HashMap Expr Expr := {}
+  let mut symmNe : Std.HashMap (Expr × Expr × Expr) Expr := {}
+  for d in (← getLCtx) do
+    if d.isImplementationDetail || d.isAuxDecl then continue
+    let dty := (← instantiateMVars d.type).consumeMData
+    if !exact.contains dty then
+      exact := exact.insert dty d.toExpr
+    if let some (_, α, b, a) := neArgs? dty then
+      let key := (α, a, b)
+      if !symmNe.contains key then
+        symmNe := symmNe.insert key d.toExpr
+  return { exact, symmNe }
+
+private partial def provePropTier1? (getHypIdx : MetaM Tier1HypIndex)
+    (getEnv : MetaM IntervalEnv) (prop : Expr) (fuel : Nat := 8) : MetaM (Option Expr) := do
   let prop := prop.consumeMData
   if prop.hasExprMVar then return none
   if prop.isConstOf ``True then return some (mkConst ``True.intro)
   if let .app (.app (.app (.const ``Eq lvls) α) a) b := prop then
     if a == b then return some (mkApp2 (mkConst ``Eq.refl lvls) α a)
   let neProp? := neArgs? prop
-  for d in (← getLCtx) do
-    if d.isImplementationDetail || d.isAuxDecl then continue
-    let dty := (← instantiateMVars d.type).consumeMData
-    if dty == prop then return some d.toExpr
-    if let (some (lvls, α, a, b), some (_, α', b', a')) := (neProp?, neArgs? dty) then
-      if α == α' && a == a' && b == b' then
-        return some (mkApp4 (mkConst ``Ne.symm lvls) α b a d.toExpr)
+  let hypIdx ← getHypIdx
+  if let some pf := hypIdx.exact[prop]? then return some pf
+  if let some (lvls, α, a, b) := neProp? then
+    if let some hSymm := hypIdx.symmNe[(α, a, b)]? then
+      return some (mkApp4 (mkConst ``Ne.symm lvls) α b a hSymm)
   if fuel > 0 && prop.isAppOfArity ``And 2 then
     let p1 := prop.getArg! 0; let p2 := prop.getArg! 1
-    if let some pf1 ← provePropTier1? getEnv p1 (fuel - 1) then
-      if let some pf2 ← provePropTier1? getEnv p2 (fuel - 1) then
+    if let some pf1 ← provePropTier1? getHypIdx getEnv p1 (fuel - 1) then
+      if let some pf2 ← provePropTier1? getHypIdx getEnv p2 (fuel - 1) then
         return some (mkApp4 (mkConst ``And.intro) p1 p2 pf1 pf2)
   if let some (b, a) := natLeArgs? prop then
     let env ← getEnv
@@ -2173,46 +2187,77 @@ private partial def provePropTier1? (getEnv : MetaM IntervalEnv) (prop : Expr)
 /-- Close `mvarId` via Tier-1 (`rfl`, `assumption`, or interval proof) before `Omega.omega`. -/
 public def tryCloseGoalTier1 (mvarId : MVarId) : MetaM Bool := mvarId.withContext do
   let prop ← instantiateMVars (← mvarId.getType)
+  if prop.hasExprMVar then return false
+  let idxRef ← IO.mkRef (none : Option Tier1HypIndex)
+  let getHypIdx : MetaM Tier1HypIndex := do
+    if let some idx ← idxRef.get then return idx
+    let idx ← buildTier1HypIndex; idxRef.set (some idx); return idx
   let envRef ← IO.mkRef (none : Option IntervalEnv)
   let getEnv : MetaM IntervalEnv := do
     if let some env ← envRef.get then return env
     let env ← buildIntervalEnv; envRef.set (some env); return env
-  if let some pf ← provePropTier1? getEnv prop then mvarId.assign pf; return true
-  return !prop.hasExprMVar && (← mvarId.assumptionCore)
+  if let some pf ← provePropTier1? getHypIdx getEnv prop then mvarId.assign pf; return true
+  withReducibleAndInstances mvarId.assumptionCore
 
-private def wnfOmegaAssertPureHyps (mvarId : MVarId)
-    (tier2For : MVarId → Expr → Sym.SymM (Option Expr))
-    (onlyRel : Bool := false) : Sym.SymM (Option MVarId) := mvarId.withContext do
-  let lctx ← getLCtx
-  let mut pureDecls : Array (Expr × Expr × Array FVarId) := #[]
-  let mut relCands : Array (Array FVarId × Unit) := #[]
-  for d in lctx do
-    if d.isImplementationDetail || d.isAuxDecl then continue
-    let ty ← instantiateMVars d.type
-    if !(← isProp ty) then continue
-    let needsNorm := exprNeedsWnfNorm ty
-    let isRel ← if onlyRel && !needsNorm then isOmegaRelProp ty else pure false
-    if (!needsNorm && !isRel) || (← FC.isSpatialHyp ty) || (← isWpOrJoinHyp ty) then continue
-    let fvs ← if onlyRel then collectExprDataFVars lctx ty else pure #[]
-    if onlyRel then relCands := relCands.push (fvs, ())
-    if needsNorm then pureDecls := pureDecls.push (d.toExpr, ty, fvs)
-  if pureDecls.isEmpty then return none
-  let relFVars? ← if onlyRel then
-      let init ← collectExprDataFVars lctx (← instantiateMVars (← mvarId.getType))
-      let seed : FVarIdSet := init.foldl (·.insert ·) {}
-      pure (if init.isEmpty then none else some (closeRelFVars seed relCands).2)
-    else pure none
-  let env ← buildIntervalEnv; let tier2 := tier2For mvarId
-  let mut newHyps : Array Hypothesis := #[]; let mut idx : Nat := 0
-  for (hExpr, ty, fvs) in pureDecls do
-    if let some rel := relFVars? then if !fvs.isEmpty && !fvs.any rel.contains then continue
-    if let (ty', some hEq, _) ← wnfExprSym ty env tier2 true then
-      newHyps := newHyps.push {
-        userName := Name.mkSimple s!"_wnf_h{idx}", type := ty'
-        value := mkApp4 (mkConst ``Eq.mp [Level.zero]) ty ty' hEq hExpr }
-      idx := idx + 1
-  if newHyps.isEmpty then return none
-  return some (← mvarId.assertHypotheses newHyps).2
+private def mkWnfPureHypStages (tables : WnfTheoremTables) (mvarId : MVarId)
+    (tier2For : MVarId → Expr → Sym.SymM (Option Expr)) :
+    Sym.SymM (Array Hypothesis × Option (Sym.SymM (Option (Array Hypothesis)))) :=
+  mvarId.withContext do
+    let lctx ← getLCtx
+    let mut pureDecls : Array (Expr × Expr × Array FVarId) := #[]
+    let mut relCands : Array (Array FVarId × Unit) := #[]
+    for d in lctx do
+      if d.isImplementationDetail || d.isAuxDecl then continue
+      let ty ← instantiateMVars d.type
+      if !(← isProp ty) then continue
+      let needsNorm := exprNeedsWnfNorm ty
+      let isRel ← if !needsNorm then isOmegaRelProp ty else pure false
+      if (!needsNorm && !isRel) || (← FC.isSpatialHyp ty) || (← isWpOrJoinHyp ty) then continue
+      let fvs ← collectExprDataFVars lctx ty
+      relCands := relCands.push (fvs, ())
+      if needsNorm then pureDecls := pureDecls.push (d.toExpr, ty, fvs)
+    if pureDecls.isEmpty then return (#[], none)
+    let init ← collectExprDataFVars lctx (← instantiateMVars (← mvarId.getType))
+    let relFVars? := if init.isEmpty then none else
+      some (closeRelFVars (init.foldl (·.insert ·) {}) relCands).2
+    let env ← buildIntervalEnv
+    let retainedRef? ← if ← isTracingEnabledFor `wnf then
+        some <$> IO.mkRef (#[] : Array RetainedWrap)
+      else pure none
+    let methods ← mkWnfMethodsFromTables tables env (tier2For mvarId) retainedRef? true true
+    let normOne (hExpr ty : Expr) : Sym.SymM (Option (Expr × Expr)) := do
+      let (ty', pf?, _) ← wnfExprSymWithMethods ty methods retainedRef?
+      return pf?.map fun hEq => (ty', mkApp4 (mkConst ``Eq.mp [Level.zero]) ty ty' hEq hExpr)
+    let mut slots : Array (Option (Expr × Expr)) := Array.replicate pureDecls.size none
+    let mut skippedIdx : Array Nat := #[]
+    let mut relHyps : Array Hypothesis := #[]
+    for i in [:pureDecls.size] do
+      let (hExpr, ty, fvs) := pureDecls[i]!
+      let inRel := match relFVars? with
+        | some rel => fvs.isEmpty || fvs.any rel.contains
+        | none => true
+      if inRel then
+        if let some pair ← normOne hExpr ty then
+          slots := slots.set! i (some pair)
+          relHyps := relHyps.push {
+            userName := Name.mkSimple s!"_wnf_h{relHyps.size}", type := pair.1, value := pair.2 }
+      else
+        skippedIdx := skippedIdx.push i
+    if skippedIdx.isEmpty then return (relHyps, none)
+    let mkAll : Sym.SymM (Option (Array Hypothesis)) := mvarId.withContext do
+      let mut slots2 := slots; let mut addedNew := false
+      for i in skippedIdx do
+        let (hExpr, ty, _) := pureDecls[i]!
+        if let some pair ← normOne hExpr ty then
+          slots2 := slots2.set! i (some pair); addedNew := true
+      if !addedNew then return none
+      let mut allHyps : Array Hypothesis := #[]
+      for slot in slots2 do
+        if let some (ty', val) := slot then
+          allHyps := allHyps.push {
+            userName := Name.mkSimple s!"_wnf_h{allHyps.size}", type := ty', value := val }
+      return some allHyps
+    return (relHyps, some mkAll)
 
 private partial def visitOmegaExpr (seenRef : IO.Ref ExprSet) (extraRef : IO.Ref (List Expr))
     (visitRef : IO.Ref ExprSet) (e : Expr) : MetaM Unit := do
@@ -2296,16 +2341,42 @@ public def runOmegaWithBounds (mvarId : MVarId) : MetaM Unit := do
         catch _ => saved.restore
     Elab.Tactic.Omega.omega ((← collectOmegaBoundFacts allPropTypes) ++ allFacts) g
 
-private def runOmegaFastThenBounds (mvarId : MVarId) : TacticM Unit := do
-  let tail := (← getGoals).tail; setGoals [mvarId]; let saved ← saveState
+private def runRawOmegaMeta (mvarId : MVarId) : MetaM Unit := do
+  if ← withReducibleAndInstances mvarId.assumptionCore then return
+  recordExtraModUse (isMeta := false) `Init.Omega
+  let some g ← mvarId.falseOrByContra | return
+  g.withContext do
+    let type ← g.getType; let g' ← mkFreshExprSyntheticOpaqueMVar type
+    Elab.Tactic.Omega.omega (← getLocalHyps).toList g'.mvarId!
+    g.assign (← mkAuxTheorem type (← instantiateMVars g') (zetaDelta := true))
+
+private def tryCloseOmegaMeta (mvarId : MVarId) : MetaM (Option Exception) := do
+  let saved ← Meta.saveState
   try
     runOmegaWithBounds mvarId
-    unless ← mvarId.isAssigned do Elab.Tactic.Omega.evalOmega (← `(tactic| omega))
-    setGoals tail
+    unless ← mvarId.isAssigned do runRawOmegaMeta mvarId
+    return none
   catch firstErr =>
-    restoreState saved
-    try Elab.Tactic.Omega.evalOmega (← `(tactic| omega)); setGoals tail
-    catch _ => restoreState saved; throw firstErr
+    saved.restore
+    try runRawOmegaMeta mvarId; return none
+    catch _ => saved.restore; return some firstErr
+
+private def tryCloseWithPureHyps (tables : WnfTheoremTables) (mvarId1 : MVarId)
+    (t2 : MVarId → Expr → Sym.SymM (Option Expr)) (firstErr : Exception) :
+    Meta.Grind.GrindM (Option (MVarId × Exception)) := do
+  let assertAndTry (hyps : Array Hypothesis) : MetaM (Option (MVarId × Exception)) := do
+    if hyps.isEmpty then return some (mvarId1, firstErr)
+    let (_, m2) ← mvarId1.assertHypotheses hyps
+    return (← tryCloseOmegaMeta m2).map (m2, ·)
+  let (relHyps, mkAll?) ← mkWnfPureHypStages tables mvarId1 t2
+  let some mkAll := mkAll? | return ← assertAndTry relHyps
+  if !relHyps.isEmpty then
+    let savedRel ← Meta.saveState
+    let (_, mRel) ← mvarId1.assertHypotheses relHyps
+    if (← tryCloseOmegaMeta mRel).isNone then return none
+    savedRel.restore
+  let some allHyps ← mkAll | return ← assertAndTry relHyps
+  assertAndTry allHyps
 
 private def runGrindWnfCore (strict atomEqs : Bool) (loc : Location) : GrindTacticM Unit := do
   let goal ← Elab.Tactic.Grind.liftGrindM (← Elab.Tactic.Grind.getMainGoal).internalizeAll
@@ -2322,26 +2393,29 @@ private def runGrindWnfCore (strict atomEqs : Bool) (loc : Location) : GrindTact
 
 @[tactic tacWnfOmega] public def evalTacWnfOmega : Tactic := fun stx => do
   let mvarId ← getMainGoal
-  let runSym {α : Type} (k : (MVarId → Expr → Sym.SymM (Option Expr)) → Meta.Grind.GrindM α) :
-      TacticM α := do
-    let params ← Meta.Grind.mkDefaultParams (wnfGrindConfig {})
-    Meta.Grind.GrindM.run (params := params) do k (← mkGrindTier2Factory none)
+  let mkParams := Meta.Grind.mkDefaultParams (wnfGrindConfig {})
   if !stx[1].isNone then
     let loc := expandOptLocation stx[1]
-    return ← runOmegaFastThenBounds (← runSym fun t2 => wnfAtLocationSym mvarId loc false t2 true)
+    let mvarId' ← Meta.Grind.GrindM.run (params := ← mkParams) do
+      wnfAtLocationSym mvarId loc false (← mkGrindTier2Factory none) true
+    if let some err ← tryCloseOmegaMeta mvarId' then replaceMainGoal [mvarId']; throw err
+    replaceMainGoal []; return
   let needsNorm := exprNeedsWnfNorm (← instantiateMVars (← mvarId.getType))
-  if !needsNorm then if ← tryCloseGoalTier1 mvarId then replaceMainGoal []; return
-  let mvarId1 ← if needsNorm then
-      runSym fun t2 => wnfAtLocationSym mvarId (.targets #[] true) false t2 true
-    else pure mvarId
-  let saved ← saveState
-  try runOmegaFastThenBounds mvarId1
-  catch firstErr =>
-    restoreState saved; let savedRel ← saveState
-    if let some mRel ← runSym fun t2 => wnfOmegaAssertPureHyps mvarId1 t2 true then
-      try runOmegaFastThenBounds mRel; return catch _ => restoreState savedRel
-    let some m2 ← runSym fun t2 => wnfOmegaAssertPureHyps mvarId1 t2 false | throw firstErr
-    runOmegaFastThenBounds m2
+  let mut preErr? : Option Exception := none
+  if !needsNorm then
+    match ← tryCloseOmegaMeta mvarId with
+    | none => replaceMainGoal []; return
+    | some err => preErr? := some err
+  let fail? ← Meta.Grind.GrindM.run (params := ← mkParams) do
+    let tables ← mkWnfTheoremTables true true; let t2 ← mkGrindTier2Factory none
+    if let some firstErr := preErr? then
+      return ← tryCloseWithPureHyps tables mvarId t2 firstErr
+    let mvarId1 ← wnfAtLocationSymWithTables tables mvarId (.targets #[] true) false t2 true
+    if let some firstErr ← tryCloseOmegaMeta mvarId1 then
+      return ← tryCloseWithPureHyps tables mvarId1 t2 firstErr
+    return none
+  if let some (gFail, err) := fail? then replaceMainGoal [gFail]; throw err
+  replaceMainGoal []
 
 @[grind_tactic grindWnf] public def evalGrindWnf : GrindTactic := fun stx =>
   runGrindWnfCore (parseStrictFlag stx[1]) false (expandOptLocation stx[2])
@@ -2354,9 +2428,9 @@ private def runGrindWnfCore (strict atomEqs : Bool) (loc : Location) : GrindTact
   let goal ← Elab.Tactic.Grind.getMainGoal
   if stx[1].isNone && !exprNeedsWnfNorm (← instantiateMVars (← goal.mvarId.getType)) then
     if ← liftG (tryCloseGoalTier1 goal.mvarId) then Elab.Tactic.Grind.replaceMainGoal []; return
-  let goal ← liftG goal.internalizeAll
-  let runAt (g : Meta.Grind.Goal) (loc : Location) : GrindTacticM MVarId :=
-    liftG do wnfAtLocationSym g.mvarId loc false (← mkGrindTier2Factory (some g)) true
+  let goal ← liftG goal.internalizeAll; let tables ← liftG (mkWnfTheoremTables true true)
+  let runAt (g : Meta.Grind.Goal) (loc : Location) : GrindTacticM MVarId := liftG do
+    wnfAtLocationSymWithTables tables g.mvarId loc false (← mkGrindTier2Factory (some g)) true
   let closeOmega (mid : MVarId) : GrindTacticM Unit := do
     liftG (runOmegaWithBounds mid); Elab.Tactic.Grind.replaceMainGoal []
   let solveGrind (g : Meta.Grind.Goal) : GrindTacticM Bool := do
@@ -2377,19 +2451,26 @@ private def runGrindWnfCore (strict atomEqs : Bool) (loc : Location) : GrindTact
     return
   let mvarId1 ← runAt goal (.targets #[] true)
   let g1 := { goal with mvarId := mvarId1 }; let saved ← saveState
-  let assertPure (rel : Bool) : GrindTacticM (Option MVarId) :=
-    liftG do wnfOmegaAssertPureHyps mvarId1 (← mkGrindTier2Factory (some g1)) rel
   try closeOmega mvarId1
   catch firstErr =>
-    restoreState saved; let savedRel ← saveState
-    if let some mRel ← assertPure true then
-      try closeOmega mRel; return catch _ => restoreState savedRel
-    if let some m2 ← assertPure false then
+    restoreState saved
+    let (relHyps, mkAll?) ← liftG do
+      mkWnfPureHypStages tables mvarId1 (← mkGrindTier2Factory (some g1))
+    let solveWithHyps (hyps : Array Hypothesis) : GrindTacticM Unit := do
+      if hyps.isEmpty then
+        unless ← solveGrind g1 do restoreState saved; throw firstErr
+        return
+      let m2 ← liftG do pure (← mvarId1.assertHypotheses hyps).2
       try closeOmega m2
       catch _ =>
         let g2 ← liftG do (← Meta.Grind.mkGoal m2).internalizeAll
         unless ← solveGrind g2 do restoreState saved; throw firstErr
-    else unless ← solveGrind g1 do restoreState saved; throw firstErr
+    let some mkAll := mkAll? | return ← solveWithHyps relHyps
+    if !relHyps.isEmpty then
+      let savedRel ← saveState
+      let mRel ← liftG do pure (← mvarId1.assertHypotheses relHyps).2
+      try closeOmega mRel; return catch _ => restoreState savedRel
+    solveWithHyps ((← liftG mkAll).getD relHyps)
 
 end FC.Wnf
 
