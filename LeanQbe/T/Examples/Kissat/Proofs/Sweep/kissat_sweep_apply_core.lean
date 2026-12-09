@@ -536,7 +536,7 @@ private theorem applyCore_scan_false_step {L : KittenLayout} {ks : KittenState}
 /-! ## 2. Inner Clause-Scan WP Lemma -/
 
 private def applyCoreInnerExpr (pArena pExt pVals : BitVec 64)
-    (learned : Bool) (sz32 off32 : BitVec 32)
+    (sz32 off32 : BitVec 32)
     (Jexit : Cont [.bool, i32, i32, i32]) : Expr Val Cont [.bool] :=
   Expr.group (fun Js => Blocks.cons (fun p : Tup Val [i32, i32, i32] =>
     Expr.let_ (Op.mk (.cmp .ult i32 .bool rfl) (Arg.var p.snd.snd.fst, Arg.var sz32, ())) fun p6 =>
@@ -564,9 +564,9 @@ private def applyCoreInnerExpr (pArena pExt pVals : BitVec 64)
       Expr.jnz (Arg.var p7'.fst)
         (Expr.jump Jexit (Arg.imm true, Arg.var p.fst, Arg.var p.snd.fst, Arg.var p.snd.snd.fst,
           ()))
-        (Expr.group (fun _ => Blocks.cons (fun q : Tup Val [.bool, i32, i32] =>
+        (Expr.group (fun _ => Blocks.cons (fun q : Tup Val [i32, i32] =>
           Expr.let_ (Op.mk (.add i32) (Arg.var p.snd.snd.fst, Arg.imm 1, ())) fun p8' =>
-          Expr.jump Js.fst (Arg.var q.snd.fst, Arg.var q.snd.snd.fst, Arg.var p8'.fst, ()))
+          Expr.jump Js.fst (Arg.var q.fst, Arg.var q.snd.fst, Arg.var p8'.fst, ()))
           Blocks.nil) fun Jnext =>
         Expr.let_ (Op.mk (.trunc 32 8) (Arg.imm 0, ())) fun p8' =>
         Expr.let_ (Op.mk (.sext 8 32) (Arg.var v, ())) fun p9' =>
@@ -575,15 +575,8 @@ private def applyCoreInnerExpr (pArena pExt pVals : BitVec 64)
           fun p11' =>
         Expr.jnz (Arg.var p11'.fst)
           (Expr.let_ (Op.mk (.add i32) (Arg.var p.fst, Arg.imm 1, ())) fun p12' =>
-          Expr.jnz (Arg.var learned)
-            (Expr.jump Jnext.fst (Arg.imm false, Arg.var p12'.fst, Arg.var pgl.fst, ()))
-            (Expr.let_ (Op.mk (.cmp .ugt i32 .bool rfl) (Arg.var p12'.fst, Arg.imm 1, ()))
-              fun p13' =>
-            Expr.jnz (Arg.var p13'.fst)
-              (Expr.jump Jexit (Arg.imm true, Arg.var p12'.fst, Arg.var pgl.fst,
-                Arg.var p.snd.snd.fst, ()))
-              (Expr.jump Jnext.fst (Arg.imm false, Arg.var p12'.fst, Arg.var pgl.fst, ()))))
-          (Expr.jump Jnext.fst (Arg.imm false, Arg.var p.fst, Arg.var p.snd.fst, ()))))
+          Expr.jump Jnext.fst (Arg.var p12'.fst, Arg.var pgl.fst, ()))
+          (Expr.jump Jnext.fst (Arg.var p.fst, Arg.var p.snd.fst, ()))))
       (Expr.jump Jexit (Arg.imm false, Arg.var p.fst, Arg.var p.snd.fst, Arg.var p.snd.snd.fst,
         ())))
     Blocks.nil)
@@ -592,7 +585,7 @@ private def applyCoreInnerExpr (pArena pExt pVals : BitVec 64)
 private theorem applyCore_inner_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {F_cur : List (List Nat)} {L : KittenLayout} {ks : KittenState} {E : KittenSub}
     {scr k_ext_sl : List (BitVec 32)} {vals : List (BitVec 8)}
-    {pArena pExt pVals : BitVec 64} {cv mv cid : Nat} {learned : Bool} {sz32 off32 : BitVec 32}
+    {pArena pExt pVals : BitVec 64} {cv mv cid : Nat} {sz32 off32 : BitVec 32}
     {R_in : Mem 64 → Prop} {ml : Mem 64} {Jexit : Cont [.bool, i32, i32, i32]}
     (hE_eq : kittenSubOf L ks.max_v.toNat = E) (hE_acap_lt : E.acap < dimacsBound)
     (hmv_30 : mv < 2 ^ 30) (hcv_le : cv ≤ mv) (hval_len : vals.length = 2 * mv)
@@ -613,7 +606,7 @@ private theorem applyCore_inner_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         (nz = 1#32 → u.toNat < 2 * cv ∧
           (cnfOfClauses F_cur).EntailsClause (cnfClause [u.toNat]))) →
       Jexit (sat, nz, u, j, ()) ml) :
-    wp Γ Q X (applyCoreInnerExpr pArena pExt pVals learned sz32 off32 Jexit) ml := by
+    wp Γ Q X (applyCoreInnerExpr pArena pExt pVals sz32 off32 Jexit) ml := by
   have hwf := hinv.clauses.cl_wf cid hcid_lt
   have hwf1 : off32.toNat + sz32.toNat ≤ ks.alen.toNat := by rw [hoff_eq, hcsz_eq]; exact hwf.1
   have hal_le : ks.alen.toNat ≤ E.acap := hE_eq ▸ hinv.clauses.alen_le
@@ -678,9 +671,9 @@ private theorem applyCore_inner_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             · ftactic => exact fun hc => absurd hc (by decide)
             · ftactic =>
                 refine wp_join_state
-                  (fun x : Bool × BitVec 32 × BitVec 32 => (x.1, x.2.1, x.2.2, ()))
-                  (fun (_, nz', u') mnext => InnerInv nz' u' (j + 1) mnext) ?_ ?_
-                · rintro _ ⟨_, nz', u'⟩ mnext hinv'
+                  (fun x : BitVec 32 × BitVec 32 => (x.1, x.2, ()))
+                  (fun (nz', u') mnext => InnerInv nz' u' (j + 1) mnext) ?_ ?_
+                · rintro _ ⟨nz', u'⟩ mnext hinv'
                   rw [Blocks.get_here]
                   sym =>
                     fsteps_nogrp
@@ -691,15 +684,13 @@ private theorem applyCore_inner_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     ⟨rfl, applyCore_scan_zero_step hj_lt hnz_le hj1 hnz1 hgl_nat' hgl_cv' hscan⟩
                   sym =>
                     fsteps_nogrp
-                    · ftactic => exact hJs (false, nz + 1, gl32) ml hnz1_inv
-                    · ftactic => exact fun hc => absurd hc (by decide)
-                    · ftactic => exact hJs (false, nz + 1, gl32) ml hnz1_inv
+                    · ftactic => exact hJs (nz + 1, gl32) ml hnz1_inv
                     · ftactic =>
                         have hv_ff := applyCore_val_eq_ff hvs_snd hgl_cv' hgl_inb (by assumption)
                           (by assumption)
                         obtain ⟨h1, h2, h3⟩ := applyCore_scan_false_step hj_lt hnz_le hj1 hgl_nat'
                           hgl_cv' hv_ff hscan
-                        exact hJs (false, nz, u) ml ⟨rfl, h1, h2, hu_lt, h3⟩
+                        exact hJs (nz, u) ml ⟨rfl, h1, h2, hu_lt, h3⟩
       · ftactic =>
           have hj_ge : ¬(j.toNat < sz32.toNat) := by assumption
           have hj_eq : j.toNat = sz32.toNat := by omega

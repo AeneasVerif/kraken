@@ -70,7 +70,6 @@ bool kissat_sweep_apply_core(FullHdr *h, u32 start_off, u32 core_cnt) {
     u32 cid = arena[start_off + idx];
     if (cid >= nc) { continue; }
     u32 csz_raw = cl_sz[cid];
-    bool learned = (csz_raw & K6_CL_LEARNED) != 0u;
     u32 sz = csz_raw & K6_CL_SZ_MASK;
     u32 off = cl_off[cid];
     bool sat = false; u32 n_zero = 0u; u32 unit = 0xFFFFFFFFu;
@@ -83,7 +82,6 @@ bool kissat_sweep_apply_core(FullHdr *h, u32 start_off, u32 core_cnt) {
       if (v == (i8)0) {
         n_zero = n_zero + 1u;
         unit = gl;
-        if (!learned && n_zero > 1u) { sat = true; break; }
       }
       j = j + 1u;
     }
@@ -382,7 +380,8 @@ u32 kissat_sweep_simulate(FullHdr *h, u32 nv, u64 tick_lim) {
   u32 *k = ((u32 *)h->scratch_buf) + (1280u + (mv << 1));
   u32 i = 0u; while (i < nv) { sig[cone_v[i]] = 0ULL; i = i + 1u; }
   k[K6H_NASSUMP] = 0u;
-  u64 st0 = kissat_sweep_solve(h, nv, tick_lim);
+  u64 rem0 = ((u64)k[K6H_TICKS] < tick_lim) ? (tick_lim - (u64)k[K6H_TICKS]) : 0ULL;
+  u64 st0 = kissat_sweep_solve(h, nv, rem0);
   if (st0 == 20ULL) { return 0xFFFFFFFFu; }
   if (st0 != 10ULL) { return 0u; }
   kissat_sweep_refine_signatures(h, nv, 0u);
@@ -493,7 +492,38 @@ u64 kissat_sweep_backbone_units(FullHdr *h, u32 nv, u32 rbit_in, u64 tick_lim) {
     } else if (d == 20ULL) {
       u32 acap = k[K6H_ACAP];
       u32 c_cnt = kitten_save_core_to_top(h, acap);
-      if (!kissat_sweep_apply_core(h, acap - c_cnt, c_cnt)) {
+      u32 c_off = acap - c_cnt;
+      if (c_cnt > 0u) {
+        u32 kmv_f = k[K6H_MAX_V]; u32 kmc = k[K6H_MAX_CL]; u32 knc = k[K6H_NC];
+        u32 *cl_off = k + (32u + 12u * kmv_f + (kmv_f >> 1) + (kmc << 2));
+        u32 *cl_sz = cl_off + kmc; u32 *arena = cl_sz + kmc + 3u * kmv_f;
+        i8 *fvals = (i8 *)h->values;
+        u32 fi = 0u;
+        while (fi < c_cnt) {
+          u32 cid = arena[c_off + fi];
+          if (cid < knc) {
+            u32 csz_raw = cl_sz[cid];
+            bool learned = (csz_raw & K6_CL_LEARNED) != 0u;
+            u32 sz = csz_raw & K6_CL_SZ_MASK;
+            u32 off = cl_off[cid];
+            bool drop = false; u32 n_zero = 0u; u32 fj = 0u;
+            while (fj < sz) {
+              u32 il = arena[off + fj];
+              u32 gl = (k_ext[il >> 1] << 1) | (il & 1u);
+              i8 fv = fvals[gl];
+              if (fv > (i8)0) { drop = true; break; }
+              if (fv == (i8)0) {
+                n_zero = n_zero + 1u;
+                if (!learned && n_zero > 1u) { drop = true; break; }
+              }
+              fj = fj + 1u;
+            }
+            if (drop) { arena[c_off + fi] = 0xFFFFFFFFu; }
+          }
+          fi = fi + 1u;
+        }
+      }
+      if (!kissat_sweep_apply_core(h, c_off, c_cnt)) {
         return 0xFFFFFFFFFFFFFFFFULL;
       }
       if (vals[gl] == (i8)0) {
@@ -754,6 +784,36 @@ u64 kissat_sweep_equivalence_classes(FullHdr *h, u32 nv, u32 rbit_in, u64 tick_l
       u32 acap = k[K6H_ACAP];
       u32 c0_cnt = kitten_save_core_to_top(h, acap);
       u32 c0_off = acap - c0_cnt;
+      if (c0_cnt > 0u) {
+        u32 kmv_f = k[K6H_MAX_V]; u32 kmc = k[K6H_MAX_CL]; u32 knc = k[K6H_NC];
+        u32 *cl_off = k + (32u + 12u * kmv_f + (kmv_f >> 1) + (kmc << 2));
+        u32 *cl_sz = cl_off + kmc; u32 *arena = cl_sz + kmc + 3u * kmv_f;
+        i8 *fvals = (i8 *)h->values;
+        u32 fi = 0u;
+        while (fi < c0_cnt) {
+          u32 cid = arena[c0_off + fi];
+          if (cid < knc) {
+            u32 csz_raw = cl_sz[cid];
+            bool learned = (csz_raw & K6_CL_LEARNED) != 0u;
+            u32 sz = csz_raw & K6_CL_SZ_MASK;
+            u32 off = cl_off[cid];
+            bool drop = false; u32 n_zero = 0u; u32 fj = 0u;
+            while (fj < sz) {
+              u32 il = arena[off + fj];
+              u32 gl = (k_ext[il >> 1] << 1) | (il & 1u);
+              i8 fv = fvals[gl];
+              if (fv > (i8)0) { drop = true; break; }
+              if (fv == (i8)0) {
+                n_zero = n_zero + 1u;
+                if (!learned && n_zero > 1u) { drop = true; break; }
+              }
+              fj = fj + 1u;
+            }
+            if (drop) { arena[c0_off + fi] = 0xFFFFFFFFu; }
+          }
+          fi = fi + 1u;
+        }
+      }
       if ((u64)k[K6H_TICKS] >= tick_lim) { continue; }
       u64 rem2 = ((u64)k[K6H_TICKS] < tick_lim) ? (tick_lim - (u64)k[K6H_TICKS]) : 0ULL;
       k[K6H_NASSUMP] = 2u; assump[0] = lit; assump[1] = other ^ 1u;
@@ -768,6 +828,36 @@ u64 kissat_sweep_equivalence_classes(FullHdr *h, u32 nv, u32 rbit_in, u64 tick_l
       }
       u32 c1_cnt = kitten_save_core_to_top(h, c0_off);
       u32 c1_off = c0_off - c1_cnt;
+      if (c1_cnt > 0u) {
+        u32 kmv_f = k[K6H_MAX_V]; u32 kmc = k[K6H_MAX_CL]; u32 knc = k[K6H_NC];
+        u32 *cl_off = k + (32u + 12u * kmv_f + (kmv_f >> 1) + (kmc << 2));
+        u32 *cl_sz = cl_off + kmc; u32 *arena = cl_sz + kmc + 3u * kmv_f;
+        i8 *fvals = (i8 *)h->values;
+        u32 fi = 0u;
+        while (fi < c1_cnt) {
+          u32 cid = arena[c1_off + fi];
+          if (cid < knc) {
+            u32 csz_raw = cl_sz[cid];
+            bool learned = (csz_raw & K6_CL_LEARNED) != 0u;
+            u32 sz = csz_raw & K6_CL_SZ_MASK;
+            u32 off = cl_off[cid];
+            bool drop = false; u32 n_zero = 0u; u32 fj = 0u;
+            while (fj < sz) {
+              u32 il = arena[off + fj];
+              u32 gl = (k_ext[il >> 1] << 1) | (il & 1u);
+              i8 fv = fvals[gl];
+              if (fv > (i8)0) { drop = true; break; }
+              if (fv == (i8)0) {
+                n_zero = n_zero + 1u;
+                if (!learned && n_zero > 1u) { drop = true; break; }
+              }
+              fj = fj + 1u;
+            }
+            if (drop) { arena[c1_off + fi] = 0xFFFFFFFFu; }
+          }
+          fi = fi + 1u;
+        }
+      }
       u32 gv_l = k_ext[lit >> 1]; u32 gv_o = k_ext[other >> 1];
       u32 gl = (gv_l << 1) | (lit & 1u);
       u32 go = (gv_o << 1) | (other & 1u);
@@ -1049,7 +1139,7 @@ u64 kissat_sweep_variables(FullHdr *h, u64 budget, u64 tick_lim) {
   u64 tot_ticks = 0ULL;
   u64 swept_cnt = 0ULL;
   while (gu[SWP_GU_LAST] != 0xFFFFFFFFu && swept_cnt < (cv << 2) + 64ULL &&
-         tot_ticks < tlim_u &&
+         tot_ticks <= tlim_u &&
          h->oom == 0ULL && h->fuel > 0ULL && h->inconsistent == 0ULL) {
     u32 v = kissat_sweep_next_scheduled(h);
     if (v == 0xFFFFFFFFu) { break; }

@@ -17,6 +17,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.PartHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.DriverHelpers
+import LeanQbe.T.Examples.Kissat.Proofs.Sweep.ClassesHelpers
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
@@ -693,6 +694,9 @@ private theorem units_saveCore_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       c_cnt.toNat ≤ acap.toNat →
       (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').acap =
         (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf).acap →
+      (0 < c_cnt.toNat →
+        (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').alen.toNat ≤
+          acap.toNat - c_cnt.toNat) →
       (Eq (h.At hp) ⋆ ArrSet h sweepUnitsArrs (vs.set .scratch_buf scr') ⋆ R) m' →
       wp Γ Q X (k (c_cnt, ())) m') :
     wp Γ Q X (.call (as := [i64, i32]) (bs := [i32]) "kitten_save_core_to_top"
@@ -709,7 +713,8 @@ private theorem units_saveCore_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
   exact hk c_cnt scr' m'
     (unitsInv_scr_only_upd hu hpost.scr_len hpost.prefix_eq hpost.inv hpost.nv_eq
       hpost.max_v_eq (sweepHwmOk_of_tailEq hu.hwm rfl hpost.tail_eq hpost.nv_eq))
-    hpost.core_le hpost.acap_eq (by framecalc)
+    hpost.core_le hpost.acap_eq
+    (fun hpos => by rw [hpost.alen_eq]; exact hpost.alen_le_off hpos) (by framecalc)
 
 private theorem units_applyCore_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h₀ h : FullHdr} {hp : BitVec 64}
@@ -837,7 +842,7 @@ private theorem swUnitsSolveDispatch_decomp (hp k assump kvals k_ext vals bb rem
     swUnitsSolveDispatchSub hp nv k assump kvals k_ext vals bb J_lp part_n b1 blit gl rem =
       swUnitsSolveDispatchSlice hp nv k assump J_lp blit rem
         (fun Ja => swUnitsFilterSub hp nv kvals k_ext vals bb part_n b1 Ja)
-        (fun d Ja => swUnitsD20Sub hp k vals part_n b1 gl d Ja) := by c0_ast_rfl
+        (fun d Ja => swUnitsD20Sub hp k k_ext vals part_n b1 gl d Ja) := by c0_ast_rfl
 
 private theorem swUnitsFlipRem_decomp (hp tlim k assump kvals k_ext vals bb : Val i64)
     (nv b1 part_n blit gl : Val i32) (J_lp : Tup Cont [[i32, i32]]) :
@@ -1456,7 +1461,8 @@ private theorem units_d20_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (Eq (h'.At hp) ⋆ ArrSet h' sweepUnitsArrs vs' ⋆ R) m' →
       J_after (bb_n, part_n, ()) m') :
     let L := kittenLayoutOfCap h.scratch_cap.toNat
-    wp Γ Q X (swUnitsD20Sub hp (L.kPtr h.scratch_buf) h.values part_n bb_n gl d
+    wp Γ Q X (swUnitsD20Sub hp (L.kPtr h.scratch_buf)
+      (h.scratch_buf + BitVec.ofNat 64 (4 * (1280 + L.maxV))) h.values part_n bb_n gl d
       (J_after, ())) m := by
   intro L
   have hscr_ge := hu.cone.scr_ge; have hscr_lt := hu.bounds.scratch_cap_lt
@@ -1487,51 +1493,92 @@ private theorem units_d20_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             have h1 := hkrd.2.2.2.2.1
             rwa [List.getElem?_eq_getElem h14_lt, Option.getD_some] at h1
           refine units_saveCore_wp hSaveCore hu (by rw [hacap_eq]; exact Nat.le_refl _) hb_m.elim _
-            fun c_cnt scr1 m1 hu1 hcle hacap1 hm1 => ?_
+            fun c_cnt scr1 m1 hu1 hcle hacap1 halen1 hm1 => ?_
           sym =>
             fsteps_nogrp
             ftactic =>
-              have hsub_bd : (vs.scratch_buf[L.k6Base + 14]'h14_lt - c_cnt).toNat + c_cnt.toNat ≤
+              let c_off := vs.scratch_buf[L.k6Base + 14]'h14_lt - c_cnt
+              have hcoff_nat : c_off.toNat =
+                  (vs.scratch_buf[L.k6Base + 14]'h14_lt).toNat - c_cnt.toNat :=
+                BitVec.toNat_sub_of_le (BitVec.le_def.mpr hcle)
+              have hsub_bd : c_off.toNat + c_cnt.toNat ≤
                   (kittenStateOfScratch L scr1).acap.toNat := by
-                rw [hacap1, ← hacap_eq, BitVec.toNat_sub_of_le (BitVec.le_def.mpr hcle)]
+                rw [hacap1, ← hacap_eq, hcoff_nat]
                 exact Nat.le_of_eq (Nat.sub_add_cancel hcle)
-              refine units_applyCore_wp hApplyCore hu1 hsub_bd hm1 _
-                fun ok1 h2 vs2 m2 hu2 hfail1 hm2 => ?_
-              sym =>
-                fsteps_nogrp
-                · ftactic =>
-                    refine wp_join_state (ts := []) (fun _ : J20St => ()) J20Inv ?_ ?_
-                    · rintro _ ⟨h', vs'⟩ m' ⟨hu', hm'⟩
-                      rw [Blocks.get_here]
-                      sym => (fsteps_nogrp; ftactic => exact hJ20 (h', vs') m' ⟨hu', hm'⟩)
-                    · intro Ju hJu
-                      have hval2_len : vs2.values.length = 2 * h2.max_vars.toNat :=
-                        hu2.lens .values (by decide)
-                      have hgl2_lt : gl.toNat < 2 * h2.cur_vars.toNat := by
-                        rw [hu2.cv, ← hu.cv]; exact hgl_lt
-                      have hgl2_bd : gl.toNat < vs2.values.length := by
-                        have := hu2.bounds.dense.cur_vars_le; omega
-                      have hval2_ptr : h2.values = h.values :=
-                        congrArg FullHdrCfg.values (hu2.fr.hdr.cfg.symm.trans hu.fr.hdr.cfg).symm
-                      ro_units [.values] at hm2 => hm2_s, hb_m2
-                      rw [hval2_ptr] at hm2_s
-                      sym =>
-                        fsteps_nogrp
-                        · ftactic =>
-                            refine units_assign_unit_wp hUnit hu2 hgl2_lt (hent hd20) hb_m2.elim _
-                              fun ok2 h3 vs3 m3 hu3 hfail2 hm3 => ?_
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic =>
-                                  rename_i m4 hm4
-                                  have : h3.CfgEq (h3.set_sweep_cnt (h3.sweep_cnt + 1#64)) := rfl
-                                  exact hJu (h3.set_sweep_cnt (h3.sweep_cnt + 1#64), vs3) m4
-                                    ⟨unitsInv_sweepCnt_upd hu3, by framecalc⟩
-                              · ftactic =>
-                                  exact units_ret_unsat hQ hu3 (hfail2 (by assumption)) hm3
-                        · ftactic => exact hJu (h2, vs2) m2 ⟨hu2, hb_m2.elim⟩
-                · ftactic =>
-                    exact units_ret_unsat hQ hu2 (hfail1 (by assumption)) hm2
+              refine wp_join_state (ts := []) (α := List (BitVec 32)) (fun _ => ())
+                (fun scrF mF =>
+                  UnitsStateInv F0 F_cur h₀ hp nv vs₀ h (vs.set .scratch_buf scrF) bb_n part_n ∧
+                  c_off.toNat + c_cnt.toNat ≤ (kittenStateOfScratch L scrF).acap.toNat ∧
+                  (Eq (h.At hp) ⋆ ArrSet h sweepUnitsArrs (vs.set .scratch_buf scrF) ⋆ R) mF) ?_ ?_
+              · rintro _ scrF mF ⟨huF, hsubF, hmF⟩
+                rw [Blocks.get_here]
+                refine units_applyCore_wp hApplyCore huF hsubF hmF _
+                  fun ok1 h2 vs2 m2 hu2 hfail1 hm2 => ?_
+                sym =>
+                  fsteps_nogrp
+                  · ftactic =>
+                      refine wp_join_state (ts := []) (fun _ : J20St => ()) J20Inv ?_ ?_
+                      · rintro _ ⟨h', vs'⟩ m' ⟨hu', hm'⟩
+                        rw [Blocks.get_here]
+                        sym => (fsteps_nogrp; ftactic => exact hJ20 (h', vs') m' ⟨hu', hm'⟩)
+                      · intro Ju hJu
+                        have hval2_len : vs2.values.length = 2 * h2.max_vars.toNat :=
+                          hu2.lens .values (by decide)
+                        have hgl2_lt : gl.toNat < 2 * h2.cur_vars.toNat := by
+                          rw [hu2.cv, ← hu.cv]; exact hgl_lt
+                        have hgl2_bd : gl.toNat < vs2.values.length := by
+                          have := hu2.bounds.dense.cur_vars_le; omega
+                        have hval2_ptr : h2.values = h.values :=
+                          congrArg FullHdrCfg.values (hu2.fr.hdr.cfg.symm.trans hu.fr.hdr.cfg).symm
+                        ro_units [.values] at hm2 => hm2_s, hb_m2
+                        rw [hval2_ptr] at hm2_s
+                        sym =>
+                          fsteps_nogrp
+                          · ftactic =>
+                              refine units_assign_unit_wp hUnit hu2 hgl2_lt (hent hd20) hb_m2.elim _
+                                fun ok2 h3 vs3 m3 hu3 hfail2 hm3 => ?_
+                              sym =>
+                                fsteps_nogrp
+                                · ftactic =>
+                                    rename_i m4 hm4
+                                    have : h3.CfgEq (h3.set_sweep_cnt (h3.sweep_cnt + 1#64)) := rfl
+                                    exact hJu (h3.set_sweep_cnt (h3.sweep_cnt + 1#64), vs3) m4
+                                      ⟨unitsInv_sweepCnt_upd hu3, by framecalc⟩
+                                · ftactic =>
+                                    exact units_ret_unsat hQ hu3 (hfail2 (by assumption)) hm3
+                          · ftactic => exact hJu (h2, vs2) m2 ⟨hu2, hb_m2.elim⟩
+                  · ftactic =>
+                      exact units_ret_unsat hQ hu2 (hfail1 (by assumption)) hm2
+              · intro Jflt hJflt
+                have hm1_c := hm1
+                carve_units [.scratch_buf, .values] at hm1_c
+                have hscr1_len : scr1.length = h.scratch_cap.toNat := by
+                  simpa [arrset_simp] using hu1.lens .scratch_buf (by decide)
+                have hval1_len : vs.values.length = 2 * h.max_vars.toNat := by
+                  simpa [arrset_simp] using hu1.lens .values (by decide)
+                have hinv1 := hu1.cone.inv
+                simp only [arrset_simp] at hinv1
+                have hkext1 := hu1.cone.kext_lt
+                simp only [arrset_simp] at hkext1
+                have hflt_wp := sweep_filter_core_wp (Γ := Γ) (Q := Q) (X := X) (hp := hp)
+                  (m := m1) (c_off := c_off) (c_cnt := c_cnt) (Jdone := (Jflt, ())) hu1.cone.scr_ge
+                  hu1.bounds.scratch_cap_lt hu1.bounds.dense.max_vars_lt
+                  hu1.bounds.dense.cur_vars_le hscr1_len hval1_len hinv1 hkext1 hsub_bd
+                  (fun hpos => by rw [hcoff_nat]; exact halen1 hpos)
+                  (by framecalc)
+                  (fun scrF mF hlenF hpreF hinvF hnvF hmvF hacF _ htlF hmF => by
+                    have hvsF_eq : (vs.set .scratch_buf scr1).set .scratch_buf scrF =
+                        vs.set .scratch_buf scrF := by cases vs; rfl
+                    unfocus_arrs at hmF
+                    have hmF' : (Eq (h.At hp) ⋆ ArrSet h sweepUnitsArrs
+                        (vs.set .scratch_buf scrF) ⋆ R) mF := by
+                      rw [hvsF_eq] at hmF; framecalc
+                    have huF := unitsInv_scr_only_upd hu1 hlenF hpreF hinvF hnvF hmvF
+                      (sweepHwmOk_of_tailEq hu1.hwm rfl htlF hnvF)
+                    rw [hvsF_eq] at huF
+                    exact hJflt scrF mF ⟨huF, by rw [hacF]; exact hsub_bd, hmF'⟩)
+                dsimp only [L] at hflt_wp ⊢
+                exact hflt_wp
       · ftactic => exact hJ20 (h, vs) m ⟨hu, hb_m.elim⟩
 
 private theorem units_solve_dispatch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}

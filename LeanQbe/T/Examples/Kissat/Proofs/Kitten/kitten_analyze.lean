@@ -46,8 +46,8 @@ private c0_subexpr! k2aUipStepSub from kitten_analyze_body at [to_group, entry, 
 private c0_subexpr! k2aJlvlRoot from kitten_analyze_body at
   [to_group, body 0, to_group, body 0, to_jnz 2, jnzF]
 private c0_subexpr_slice! k2aJlvlSwapSub from k2aJlvlRoot at []
-  cut [cont at [to_group, body 0, to_jnz, jnzF, body 0]]
-private c0_subexpr! k2aPostSwapSub from k2aJlvlRoot at [to_group, body 0, to_jnz, jnzF, body 0]
+  cut [cont at [to_group, body 0, to_jnz, jnzF]]
+private c0_subexpr! k2aPostSwapSub from k2aJlvlRoot at [to_group, body 0, to_jnz, jnzF]
 private c0_subexpr! k2aPostMtfLearnSub from k2aPostSwapSub at [body 0, to_jnz, jnzF]
 private c0_subexpr! k2aLearnTailSub from k2aPostMtfLearnSub at
   [to_jnz 2, jnzF, to_group, body 0, to_jnz, jnzF, to_group, body 0]
@@ -264,7 +264,7 @@ private theorem k2a_jlvl_swap {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hE : E.Valid) (hmv : ks.max_v = E.mv32) (hlvl_pos : 0 < ks.lvl.toNat)
     (hinvF : KittenInv E.cap P stF) (hsyncF : KittenTrailSynced stF)
     (hpresF : KittenAnaPreserved ks stF) (htlF : kittenTailEq E.cap ks stF)
-    (hnkl_pos : 1 ≤ stF.nkl.toNat) (hnkl_le : stF.nkl.toNat ≤ stF.nv.toNat)
+    (hnkl_pos : 1 ≤ stF.nkl.toNat) (_hnkl_le : stF.nkl.toNat ≤ stF.nv.toNat)
     (hkl_ntF : ∀ k, 1 ≤ k → k < stF.nkl.toNat →
       let l := (stF.kl[k]?.getD 0#32).toNat
       l < 2 * stF.nv.toNat ∧ (stF.lvlArr[l / 2]?.getD 0#32).toNat < stF.lvl.toNat ∧
@@ -302,159 +302,256 @@ private theorem k2a_jlvl_swap {Γ : Env} {Q : Post [.bool]} {X : XPost}
       rename_i _ pKl0 pKl0_h _ hmKl0
       rw [pKl0_h] at hmKl0
       rw [h16_F]
-      refine wp_while_state_pure (ts := [i32, i32, i32])
-        (α := BitVec 32 × BitVec 32 × BitVec 32) (fun t => (t.1, t.2.1, t.2.2, ()))
-        (fun t => stF.nkl.toNat - t.2.2.toNat)
-        (fun t => K2JlvlInv stF ks.lvl t.1 t.2.1 t.2.2) ?_ ?_
+      let JlInv : (BitVec 32 × BitVec 32 × List (BitVec 32)) → Mem 64 → Prop := fun t m =>
+        1 ≤ t.2.1.toNat ∧ t.2.1.toNat ≤ stF.nkl.toNat ∧ t.1.toNat < ks.lvl.toNat ∧
+        (t.2.1.toNat = 1 → t.1 = 0#32) ∧
+        t.2.2.length = E.effV ∧ t.2.2[0]? = some uip ∧
+        (∀ k, 1 ≤ k → k < stF.nkl.toNat →
+          ∃ k', 1 ≤ k' ∧ k' < stF.nkl.toNat ∧ t.2.2[k]? = stF.kl[k']?) ∧
+        (∀ k, 1 ≤ k → k < stF.nkl.toNat →
+          ∃ k', 1 ≤ k' ∧ k' < stF.nkl.toNat ∧ stF.kl[k]? = t.2.2[k']?) ∧
+        (∀ k, 1 ≤ k → k < t.2.1.toNat →
+          (stF.lvlArr[(t.2.2[k]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤ t.1.toNat) ∧
+        K2AnalyzeMem E kPtr { stF with kl := t.2.2 } R m
+      refine wp_while_state (ts := [i32, i32])
+        (α := BitVec 32 × BitVec 32 × List (BitVec 32)) (fun t => (t.1, t.2.1, ()))
+        (fun t => stF.nkl.toNat - t.2.1.toNat) JlInv ?_ ?_
       · intro L3 hL3
         exact wp_jump_state
-          (proj := fun t : BitVec 32 × BitVec 32 × BitVec 32 => (t.1, t.2.1, t.2.2, ()))
-          (0#32, 1#32, 1#32) rfl (hL3 (0#32, 1#32, 1#32) ⟨by decide, hnkl_pos, hlvl_pos,
-            fun _ => rfl, fun h => by simp at h, fun k h1 h2 => by simp at h2; omega⟩)
-      · rintro L3 ⟨jlvl, wi, i⟩ hinvJ ih3
+          (proj := fun t : BitVec 32 × BitVec 32 × List (BitVec 32) => (t.1, t.2.1, ()))
+          (0#32, 1#32, stKl0.kl) rfl (hL3 (0#32, 1#32, stKl0.kl) _
+            ⟨by show 1 ≤ (1#32 : BitVec 32).toNat; decide, hnkl_pos, hlvl_pos, fun _ => rfl,
+             by simp [stKl0, hklF_len], List.getElem?_set_self hkl0_len,
+             fun k hk1 hk_lt => ⟨k, hk1, hk_lt, List.getElem?_set_ne (by omega)⟩,
+             fun k hk1 hk_lt => ⟨k, hk1, hk_lt, (List.getElem?_set_ne (by omega)).symm⟩,
+             fun _ h1 h2 => by simp at h2; omega, hmKl0⟩)
+      · rintro L3 ⟨jlvl, i, klc⟩ m_i
+          ⟨hi1, hi_le, hj_lt, hi1_eq0, hklc_len, hklc0, hfwd, hbwd, hall_le, hm_i⟩ ih3
         rw [Blocks.get_here]
-        have ⟨hi1, hi_le, hj_lt, hi_eq0, hi_pos, hall_le⟩ := hinvJ
-        dsimp only at hi1 hi_le hj_lt hi_eq0 hi_pos hall_le ih3
+        dsimp only [JlInv, K2AnalyzeMem] at hi1 hi_le hj_lt hi1_eq0 hklc_len hklc0
+        dsimp only [JlInv, K2AnalyzeMem] at hfwd hbwd hall_le hm_i ih3 ⊢
         sym =>
           fstep
           ftactic =>
             refine ⟨fun hi_t => ?_, fun hi_f => ?_⟩
             · have hi_lt : i.toNat < stF.nkl.toNat := by simpa [Arg.val, BitVec.ult] using hi_t
-              obtain ⟨hi_mv, hlv_div, hlv_mv, hi1_add, _, hjl_step⟩ :=
-                k2a_lvl_loop_prep hE hinvF hmvF hpresF.lvl hinvJ hi_lt hkl_ntF (uip := uip)
-              let il := stF.lvlArr[(stF.kl[i.toNat]?.getD 0#32).toNat / 2]?.getD 0#32
-              have hi_kl : i.toNat < (stF.kl.set 0 uip).length := by
-                rw [List.length_set, hklF_len]; exact hi_mv
-              have hkl_get : (stF.kl.set 0 uip)[i.toNat]'hi_kl =
-                  stKl0.kl[i.toNat]?.getD 0#32 := by
-                rw [List.getElem?_eq_getElem hi_kl, Option.getD_some]
-              have hil_lv :
-                  ((stF.kl.set 0 uip)[i.toNat]'hi_kl >>> 1).toNat < stF.lvlArr.length := by
-                rw [hshF.lvlArr_len, hkl_get]; exact hlv_mv
-              have hil_get :
-                  stF.lvlArr[((stF.kl.set 0 uip)[i.toNat]'hi_kl >>> 1).toNat]'hil_lv = il := by
+              have hi_mv : i.toNat < E.effV := by have := hclF.nkl_le; omega
+              have hi_kl : i.toNat < klc.length := by rw [hklc_len]; exact hi_mv
+              obtain ⟨k', hk'1, hk'lt, hk'eq⟩ := hfwd i.toNat hi1 hi_lt
+              have hnt := hkl_ntF k' hk'1 hk'lt; dsimp only at hnt
+              have hl_eq : klc[i.toNat]'hi_kl = stF.kl[k']?.getD 0#32 := by
+                rw [← Option.some_inj, ← List.getElem?_eq_getElem hi_kl, hk'eq,
+                  List.getElem?_eq_getElem (by rw [hklF_len]; have := hclF.nkl_le; omega)]
+                simp
+              have hl_div : ((klc[i.toNat]'hi_kl) >>> 1).toNat = (klc[i.toNat]'hi_kl).toNat / 2 :=
+                by rw [hl_eq]; exact (k1_bv32_div2_lt hnt.1).1
+              have hlv_lt : ((klc[i.toNat]'hi_kl) >>> 1).toNat < stF.lvlArr.length := by
+                rw [hshF.lvlArr_len, hl_div, hl_eq]; have := hclF.nv_le; omega
+              have hi1_add : (i + 1#32).toNat = i.toNat + 1 := by
+                have := hclF.nkl_le; bv_omega
+              let il := stF.lvlArr[((klc[i.toNat]'hi_kl) >>> 1).toNat]'hlv_lt
+              have hil_lt : il.toNat < ks.lvl.toNat := by
                 dsimp only [il]
-                rw [← hlv_div, ← hkl_get, List.getElem?_eq_getElem hil_lv, Option.getD_some]
+                have h1 : ((klc[i.toNat]'hi_kl) >>> 1).toNat =
+                    (stF.kl[k']?.getD 0#32).toNat / 2 := by rw [hl_div, hl_eq]
+                have h2 := hnt.2.1; rw [hpresF.lvl] at h2
+                rw [List.getElem?_eq_getElem (by rw [hshF.lvlArr_len]; have := hclF.nv_le; omega),
+                  Option.getD_some] at h2
+                simpa only [h1] using h2
               sym =>
                 fsteps_nogrp
                 ftactic =>
-                  rw [hil_get]
                   refine wp_unroll_group fun J3 hJ3 => ?_
+                  have hstep : ∀ (jl' : BitVec 32) (klc' : List (BitVec 32)) (m' : Mem 64),
+                      JlInv (jl', i + 1#32, klc') m' → J3 (jl', ()) m' := fun jl' klc' m' hinv' =>
+                    hJ3 (jl', ()) m' (by
+                      rw [Blocks.get_here]
+                      sym =>
+                        fstep
+                        ftactic =>
+                          exact ih3 (jl', i + 1#32, klc') m'
+                            (show stF.nkl.toNat - (i + 1#32).toNat < stF.nkl.toNat - i.toNat by
+                              rw [hi1_add]; omega) hinv')
                   sym =>
                     fstep
                     ftactic =>
                       refine ⟨fun hgt_t => ?_, fun hgt_f => ?_⟩
                       · have hgt : jlvl.toNat < il.toNat := by
-                          simpa [Arg.val, liftCmp, CmpOp.evalBits, BitVec.ult] using hgt_t
-                        refine hJ3 (il, i, ()) _ ?_
-                        rw [Blocks.get_here]
+                          have h : jlvl.toNat <
+                              (stF.lvlArr[(klc[i.toNat]'hi_kl >>> 1).toNat]'hlv_lt).toNat := by
+                            simpa [Arg.val, liftCmp, CmpOp.evalBits, BitVec.ult] using hgt_t
+                          exact h
+                        refine wp_unroll_group fun Jsw hJsw => ?_
+                        have hsw_done : ∀ (klc' : List (BitVec 32)) (m' : Mem 64),
+                            JlInv (il, i + 1#32, klc') m' → Jsw () m' := fun klc' m' hinv' =>
+                          hJsw () m' (by rw [Blocks.get_here]; exact hstep il klc' m' hinv')
                         sym =>
                           fstep
                           ftactic =>
-                            exact ih3 (il, i, i + 1#32)
-                              (show stF.nkl.toNat - (i + 1#32).toNat < stF.nkl.toNat - i.toNat by
-                                rw [hi1_add]; exact Nat.sub_lt_sub_left hi_lt (Nat.lt_succ_self _))
-                              (hjl_step.1 hgt)
+                            refine ⟨fun hi_gt1 => ?_, fun hi_le1 => ?_⟩
+                            · have hi_gt : 1 < i.toNat := by
+                                simpa [Arg.val, liftCmp, CmpOp.evalBits, BitVec.ult] using hi_gt1
+                              have h1_kl : 1 < klc.length := by rw [hklc_len]; omega
+                              sym =>
+                                fsteps_nogrp
+                                ftactic =>
+                                  rename_i _ pKl1 pKl1_h _ _ _ pKl2 pKl2_h _ hmSw
+                                  rw [pKl2_h, pKl1_h] at hmSw
+                                  let klc' :=
+                                    (klc.set i.toNat (klc[1]'h1_kl)).set 1 (klc[i.toNat]'hi_kl)
+                                  have hklc'_eq : (klc.set i.toNat (klc[4 / 4]'h1_kl)).set (4 / 4)
+                                      (klc[i.toNat]'hi_kl) = klc' := rfl
+                                  rw [hklc'_eq] at hmSw
+                                  refine ih3 (il, i + 1#32, klc') _
+                                    (show stF.nkl.toNat - (i + 1#32).toNat <
+                                        stF.nkl.toNat - i.toNat by rw [hi1_add]; omega)
+                                    ⟨by rw [hi1_add]; omega, by rw [hi1_add]; omega, hil_lt,
+                                     fun h => by rw [hi1_add] at h; omega,
+                                     by simp [klc', hklc_len],
+                                     by simp [klc', List.getElem?_set_ne (by omega : 1 ≠ 0),
+                                          List.getElem?_set_ne (by omega : i.toNat ≠ 0), hklc0],
+                                     ?_, ?_, ?_, hmSw⟩
+                                  · intro k hk1 hk_lt
+                                    by_cases hk_1 : k = 1
+                                    · subst hk_1
+                                      refine ⟨k', hk'1, hk'lt, ?_⟩
+                                      rw [List.getElem?_set_self
+                                          (by rw [List.length_set]; exact h1_kl),
+                                        ← List.getElem?_eq_getElem hi_kl, hk'eq]
+                                    · by_cases hk_i : k = i.toNat
+                                      · subst hk_i
+                                        obtain ⟨k1, hk1_1, hk1_lt, hk1_eq⟩ :=
+                                          hfwd 1 (by omega) (by omega)
+                                        refine ⟨k1, hk1_1, hk1_lt, ?_⟩
+                                        rw [List.getElem?_set_ne (by omega),
+                                          List.getElem?_set_self hi_kl,
+                                          ← List.getElem?_eq_getElem h1_kl, hk1_eq]
+                                      · obtain ⟨kk, hkk1, hkk_lt, hkk_eq⟩ := hfwd k hk1 hk_lt
+                                        refine ⟨kk, hkk1, hkk_lt, ?_⟩
+                                        rw [List.getElem?_set_ne (Ne.symm hk_1),
+                                          List.getElem?_set_ne (Ne.symm hk_i), hkk_eq]
+                                  · intro k hk1 hk_lt
+                                    obtain ⟨j, hj1, hj_lt, hjeq⟩ := hbwd k hk1 hk_lt
+                                    by_cases hj_1 : j = 1
+                                    · subst hj_1
+                                      refine ⟨i.toNat, hi1, hi_lt, ?_⟩
+                                      rw [List.getElem?_set_ne (by omega),
+                                        List.getElem?_set_self hi_kl,
+                                        ← List.getElem?_eq_getElem h1_kl, ← hjeq]
+                                    · by_cases hj_i : j = i.toNat
+                                      · subst hj_i
+                                        refine ⟨1, by omega, by omega, ?_⟩
+                                        rw [List.getElem?_set_self
+                                            (by rw [List.length_set]; exact h1_kl),
+                                          ← List.getElem?_eq_getElem hi_kl, ← hjeq]
+                                      · refine ⟨j, hj1, hj_lt, ?_⟩
+                                        rw [List.getElem?_set_ne (Ne.symm hj_1),
+                                          List.getElem?_set_ne (Ne.symm hj_i), ← hjeq]
+                                  · intro k hk1 hk_lt
+                                    dsimp only at hk_lt ⊢
+                                    rw [hi1_add] at hk_lt
+                                    by_cases hk_1 : k = 1
+                                    · subst hk_1
+                                      rw [List.getElem?_set_self
+                                          (by rw [List.length_set]; exact h1_kl),
+                                        Option.getD_some]
+                                      dsimp only [il]
+                                      rw [← hl_div, List.getElem?_eq_getElem hlv_lt,
+                                        Option.getD_some]
+                                      exact Nat.le_refl _
+                                    · by_cases hk_i : k = i.toNat
+                                      · subst hk_i
+                                        rw [List.getElem?_set_ne (by omega),
+                                          List.getElem?_set_self hi_kl, Option.getD_some]
+                                        have h1le := hall_le 1 (by omega) hi_gt
+                                        rw [List.getElem?_eq_getElem h1_kl,
+                                          Option.getD_some] at h1le
+                                        omega
+                                      · rw [List.getElem?_set_ne (Ne.symm hk_1),
+                                          List.getElem?_set_ne (Ne.symm hk_i)]
+                                        have hkle := hall_le k hk1 (by omega)
+                                        omega
+                            · have hi_eq1 : i.toNat = 1 := by
+                                have hc : ¬ 1 < i.toNat := by
+                                  simpa [Arg.val, liftCmp, CmpOp.evalBits, BitVec.ult] using hi_le1
+                                omega
+                              exact hsw_done klc m_i
+                                ⟨by rw [hi1_add]; omega, by rw [hi1_add]; omega, hil_lt,
+                                 fun h => by rw [hi1_add] at h; omega,
+                                 hklc_len, hklc0, hfwd, hbwd,
+                                 fun k hk1 hk_lt => by
+                                   rw [hi1_add] at hk_lt
+                                   have hke : k = i.toNat := by omega
+                                   subst hke
+                                   rw [List.getElem?_eq_getElem hi_kl, Option.getD_some]
+                                   dsimp only [il]
+                                   rw [← hl_div, List.getElem?_eq_getElem hlv_lt, Option.getD_some]
+                                   exact Nat.le_refl _,
+                                 hm_i⟩
                       · have hle : il.toNat ≤ jlvl.toNat := by
-                          have hc : ¬ jlvl.toNat < il.toNat := by
+                          have hc : ¬ jlvl.toNat <
+                              (stF.lvlArr[(klc[i.toNat]'hi_kl >>> 1).toNat]'hlv_lt).toNat := by
                             simpa [Arg.val, liftCmp, CmpOp.evalBits, BitVec.ult] using hgt_f
-                          omega
-                        refine hJ3 (jlvl, wi, ()) _ ?_
-                        rw [Blocks.get_here]
-                        sym =>
-                          fstep
-                          ftactic =>
-                            exact ih3 (jlvl, wi, i + 1#32)
-                              (show stF.nkl.toNat - (i + 1#32).toNat < stF.nkl.toNat - i.toNat by
-                                rw [hi1_add]; exact Nat.sub_lt_sub_left hi_lt (Nat.lt_succ_self _))
-                              (hjl_step.2 hle)
+                          dsimp only [il]; omega
+                        exact hstep jlvl klc m_i
+                          ⟨by rw [hi1_add]; omega, by rw [hi1_add]; omega, hj_lt,
+                           fun h => by rw [hi1_add] at h; omega,
+                           hklc_len, hklc0, hfwd, hbwd,
+                           fun k hk1 hk_lt => by
+                             rw [hi1_add] at hk_lt
+                             by_cases hki : k = i.toNat
+                             · subst hki
+                               rw [List.getElem?_eq_getElem hi_kl, Option.getD_some]
+                               dsimp only [il] at hle
+                               rw [← hl_div, List.getElem?_eq_getElem hlv_lt, Option.getD_some]
+                               exact hle
+                             · exact hall_le k hk1 (by omega),
+                           hm_i⟩
             · have hi_eq : i.toNat = stF.nkl.toNat := by
                 have hc : ¬ i.toNat < stF.nkl.toNat := by simpa [Arg.val, BitVec.ult] using hi_f
                 omega
-              rw [hi_eq] at hi_pos hall_le
-              have hwi_rng : 2 ≤ stF.nkl.toNat →
-                  1 ≤ wi.toNat ∧ wi.toNat < stF.nkl.toNat := by
-                intro h2
-                by_cases h0 : jlvl = 0#32
-                · exact ⟨by rw [hi_eq0 h0]; decide, by rw [hi_eq0 h0]; exact h2⟩
-                · have hp := hi_pos (Nat.pos_of_ne_zero fun hz => h0 (BitVec.eq_of_toNat_eq hz))
-                  exact ⟨hp.1, hp.2.1⟩
-              let stSw : KittenState := if 2 ≤ stF.nkl.toNat ∧ wi ≠ 1#32 then
-                { stKl0 with
-                  kl := (stKl0.kl.set 1 (stKl0.kl[wi.toNat]?.getD 0#32)).set wi.toNat
-                    (stKl0.kl[1]?.getD 0#32) }
-                else stKl0
-              obtain ⟨hinvSw, hsyncSw, hpresSwF, htlSwF, hsw_nkl, hsw_nana, hsw_ana, hsw0,
-                hsw_mem, hsw_nt⟩ := k2a_swap_kl_preserves hE hinvF hmvF hsyncF hnkl_pos hnkl_le
-                  hwi_rng
-                  (fun k hk1 hk_lt => let h := hkl_ntF k hk1 hk_lt
-                    ⟨h.1, hall_le k hk1 hk_lt, h.2.2⟩)
-              have hpresSw := kittenAnaPreserved_trans hpresF hpresSwF
-              have htlSw := kittenTailEq_trans htlF htlSwF
-              refine wp_join0 (fun m4 => K2AnalyzeMem E kPtr stSw R m4) ?_ ?_
-              · intro J4 m4 hm4
-                rw [Blocks.get_here]
-                exact hcont jlvl stSw m4 hj_lt
-                  (fun h1 => by
-                    by_cases h0 : jlvl = 0#32
-                    · exact h0
-                    · have hp := hi_pos
-                        (Nat.pos_of_ne_zero fun hz => h0 (BitVec.eq_of_toNat_eq hz))
-                      omega)
-                  hinvSw hsyncSw hpresSw htlSw hsw_nkl hsw_nana hsw_ana
-                  (by dsimp only [stSw, stKl0]
-                      by_cases h : 2 ≤ stF.nkl.toNat ∧ wi ≠ 1#32 <;> simp [h])
-                  (by dsimp only [stSw, stKl0]
-                      by_cases h : 2 ≤ stF.nkl.toNat ∧ wi ≠ 1#32 <;> simp [h])
-                  (by dsimp only [stSw, stKl0]
-                      by_cases h : 2 ≤ stF.nkl.toNat ∧ wi ≠ 1#32 <;> simp [h])
-                  hsw0 (by rw [hsw_nkl]; exact hsw_mem) hsw_nt hm4
-              · intro J4 hJ4
-                sym =>
-                  fstep
-                  ftactic =>
-                    refine ⟨fun h2_t => ?_, fun h2_f => ?_⟩
-                    · have hnkl_ge2 : 2 ≤ stF.nkl.toNat := by
-                        simpa [Arg.val, BitVec.ule] using h2_t
-                      sym =>
-                        fstep
-                        ftactic =>
-                          refine ⟨fun hwi_ne_t => ?_, fun hwi_ne_f => ?_⟩
-                          · have hwi_ne1 : wi ≠ 1#32 := by simpa [Arg.val] using hwi_ne_t
-                            have h1_kl : 1 < (stF.kl.set 0 uip).length := by
-                              rw [List.length_set, hklF_len]; omega
-                            have hwi_kl : wi.toNat < (stF.kl.set 0 uip).length := by
-                              have h1 := (hwi_rng hnkl_ge2).2
-                              have h2 := hclF.nkl_le
-                              rw [List.length_set, hklF_len]; omega
-                            sym =>
-                              fsteps_nogrp
-                              ftactic =>
-                                rename_i _ pSw1 pSw1_h _ _ _ pSw2 pSw2_h _ hmSw
-                                rw [pSw2_h, pSw1_h] at hmSw
-                                have hkl_sw_eq :
-                                    ((stF.kl.set 0 uip).set (4 / 4)
-                                        ((stF.kl.set 0 uip)[wi.toNat]'hwi_kl)).set wi.toNat
-                                        ((stF.kl.set 0 uip)[4 / 4]'h1_kl) = stSw.kl := by
-                                  dsimp only [stSw, stKl0]
-                                  rw [k1a_ite_t ⟨hnkl_ge2, hwi_ne1⟩]
-                                  rw [List.getElem?_eq_getElem hwi_kl,
-                                    List.getElem?_eq_getElem h1_kl,
-                                    Option.getD_some, Option.getD_some]
-                                rw [hkl_sw_eq] at hmSw
-                                have hsw_eq : stSw = { stF with kl := stSw.kl } := by
-                                  dsimp only [stSw, stKl0]
-                                  rw [k1a_ite_t ⟨hnkl_ge2, hwi_ne1⟩]
-                                rw [hsw_eq]; exact hmSw
-                          · have hwi_eq1 : wi = 1#32 := by simpa [Arg.val] using hwi_ne_f
-                            have hsw_eq : stSw = stKl0 := by
-                              dsimp only [stSw]; rw [k1a_ite_f (fun h => h.2 hwi_eq1)]
-                            exact hJ4 _ (by rw [hsw_eq]; exact hmKl0)
-                    · have hnkl_lt2 : ¬ 2 ≤ stF.nkl.toNat := by
-                        simpa [Arg.val, BitVec.ule] using h2_f
-                      have hsw_eq : stSw = stKl0 := by
-                        dsimp only [stSw]; rw [k1a_ite_f (fun h => hnkl_lt2 h.1)]
-                      exact hJ4 _ (by rw [hsw_eq]; exact hmKl0)
+              let stSw : KittenState := { stF with kl := klc }
+              have hshSw : stSw.ShapesOk E := { hshF with kl_len := hklc_len }
+              have hpresSwF : KittenAnaPreserved stF stSw := kittenAnaPreserved_frame _
+              have htlSwF : kittenTailEq E.cap stF stSw :=
+                ⟨rfl, rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+              have ⟨hinvSw, hsyncSw⟩ := k1a_inv_of_ana_clean hE hinvF hmvF hsyncF hshSw hpresSwF
+                hclF.alen_le hclF.nkl_le hclF.nana_le hclF.flags_clean hclF.nunits_le hclF.units_ok
+                hclF.fail_cid_ok
+              have hmem_of_idx : ∀ k < stF.nkl.toNat,
+                  (klc[k]?.getD 0#32).toNat ∈ (klc.take stF.nkl.toNat).map BitVec.toNat := by
+                intro k hk
+                have hk_len : k < klc.length := by rw [hklc_len]; have := hclF.nkl_le; omega
+                rw [List.mem_map]
+                refine ⟨klc[k]'hk_len, List.mem_take_iff_getElem.mpr ⟨k, by omega, rfl⟩,
+                  by simp [List.getElem?_eq_getElem hk_len]⟩
+              exact hcont jlvl stSw m_i hj_lt (fun h1 => hi1_eq0 (by omega))
+                hinvSw hsyncSw (kittenAnaPreserved_trans hpresF hpresSwF)
+                (kittenTailEq_trans htlF htlSwF) rfl rfl rfl rfl rfl rfl hklc0
+                (fun x hx => by
+                  rcases List.mem_cons.mp hx with rfl | hx_tl
+                  · have h0 := hmem_of_idx 0 (by omega); rwa [hklc0, Option.getD_some] at h0
+                  · rw [List.mem_map] at hx_tl; obtain ⟨b, hb, rfl⟩ := hx_tl
+                    rw [List.mem_iff_getElem] at hb; obtain ⟨k, hk, rfl⟩ := hb
+                    have hk1 : k + 1 < stF.nkl.toNat := by
+                      simp [List.length_take, hklF_len] at hk; omega
+                    have hb_eq : (((stF.kl.take stF.nkl.toNat).drop 1)[k]'hk) =
+                        stF.kl[k + 1]?.getD 0#32 := by
+                      simp only [List.getElem_drop, List.getElem_take]
+                      rw [List.getElem?_eq_getElem (by rw [hklF_len]; have := hclF.nkl_le; omega),
+                        Option.getD_some]; congr 1; omega
+                    rw [hb_eq]
+                    obtain ⟨j, _, hj_lt, hjeq⟩ := hbwd (k + 1) (by omega) hk1
+                    rw [hjeq]; exact hmem_of_idx j hj_lt)
+                (fun k hk1 hk_lt => by
+                  obtain ⟨k', hk'1, hk'lt, hk'eq⟩ := hfwd k hk1 hk_lt
+                  have h := hkl_ntF k' hk'1 hk'lt
+                  dsimp only [stSw] at *
+                  refine ⟨?_, ?_, ?_⟩
+                  · rw [hk'eq]; exact h.1
+                  · rw [← hi_eq] at hk_lt; exact hall_le k hk1 hk_lt
+                  · rw [hk'eq]; exact h.2.2)
+                hm_i
 
 /-! ## 3. Phase 3 (`nkl == 1` vs `nkl >= 2` Watch & Assign) -/
 

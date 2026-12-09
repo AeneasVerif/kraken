@@ -232,8 +232,12 @@ private theorem kric_hdr_set_alen_nc (ks : KittenState) (al' nc' : BitVec 32) :
       kittenHdrWords { ks with alen := al', nc := nc' } := by
   rcases ks; rfl
 
+private theorem kric_hdr_set_ticks (ks : KittenState) (tk' : BitVec 32) :
+    (kittenHdrWords ks).set (44 / 4) tk' = kittenHdrWords { ks with ticks := tk' } := by
+  rcases ks; rfl
+
 private theorem kric_learn_empty_preserves {E : KittenSub} {P : (Nat → Bool) → Prop}
-    {ks : KittenState} {fls ana ar : List (BitVec 32)} {nant enc_na : BitVec 32}
+    {ks : KittenState} {fls ana ar : List (BitVec 32)} {nant enc_na tk' : BitVec 32}
     (hE : E.Valid) (hinv : KittenInv E.cap P ks) (hmv : ks.max_v = E.mv32)
     (hsync : KittenTrailSynced ks) (hunsat : ∀ β, ¬ P β)
     (hnc_lt : ks.nc.toNat < E.maxCl) (hal_le : ks.alen.toNat + nant.toNat ≤ E.acap)
@@ -249,6 +253,7 @@ private theorem kric_learn_empty_preserves {E : KittenSub} {P : (Nat → Bool) �
       ana := ana
       clOff := ks.clOff.set ks.nc.toNat (ks.alen + nant)
       clSz := ks.clSz.set ks.nc.toNat ((0#32 ||| 16384#32) ||| (enc_na <<< 16#32))
+      ticks := tk'
       alen := ks.alen + nant
       nc := ks.nc + 1#32
       arena := ar }
@@ -476,7 +481,46 @@ private theorem kric_learn_empty_preserves {E : KittenSub} {P : (Nat → Bool) �
         { sig := [i32, i32], code := OpCode.add i32, args := (Arg.var nc, Arg.imm 1, ()) }
         fun p_75 =>
       Expr.store (Arg.var (t := i32) p_75.fst) (Arg.var p_74.fst)
-        (Expr.ret (Arg.var nc, ()))))
+        (Expr.group (sig := [[]])
+          (fun _Js_t =>
+            Blocks.cons (fun _ => Expr.ret (Arg.var nc, ())) Blocks.nil)
+          fun Js_t =>
+            Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 11, ()) }
+              fun p_76 =>
+            Expr.let_
+              { sig := [i64, i64], code := OpCode.mul i64,
+                args := (Arg.var p_76.fst, Arg.imm 4, ()) } fun p_77 =>
+            Expr.let_
+              { sig := [i64, i64], code := OpCode.add i64,
+                args := (Arg.var kPtr, Arg.var p_77.fst, ()) } fun p_78 =>
+            Expr.load i32 (Arg.var p_78.fst) fun ld_79 =>
+            Expr.let_
+              { sig := [i32, i32], code := OpCode.cmp CmpOp.ult i32 Ty.bool rfl,
+                args := (Arg.var ld_79, Arg.imm 4294967295, ()) } fun p_80 =>
+            Expr.jnz (Arg.var p_80.fst)
+              (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 11, ()) }
+                fun p_81 =>
+              Expr.let_
+                { sig := [i64, i64], code := OpCode.mul i64,
+                  args := (Arg.var p_81.fst, Arg.imm 4, ()) } fun p_82 =>
+              Expr.let_
+                { sig := [i64, i64], code := OpCode.add i64,
+                  args := (Arg.var kPtr, Arg.var p_82.fst, ()) } fun p_83 =>
+              Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 11, ()) }
+                fun p_84 =>
+              Expr.let_
+                { sig := [i64, i64], code := OpCode.mul i64,
+                  args := (Arg.var p_84.fst, Arg.imm 4, ()) } fun p_85 =>
+              Expr.let_
+                { sig := [i64, i64], code := OpCode.add i64,
+                  args := (Arg.var kPtr, Arg.var p_85.fst, ()) } fun p_86 =>
+              Expr.load i32 (Arg.var p_86.fst) fun ld_87 =>
+              Expr.let_
+                { sig := [i32, i32], code := OpCode.add i32,
+                  args := (Arg.var ld_87, Arg.imm 1, ()) } fun p_88 =>
+              Expr.store (Arg.var (t := i32) p_88.fst) (Arg.var p_83.fst)
+                (Expr.jump Js_t.fst ()))
+              (Expr.jump Js_t.fst ()))))
 
 @[reducible] private def kricCleanupExpr (E : KittenSub) (kPtr : BitVec 64)
     (nc alen nana nant : BitVec 32) : Expr Val Cont [i32] :=
@@ -704,11 +748,43 @@ private theorem kric_cleanup_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                             stFin.clSz := by simp [stFin, h_or16]
                         rw [hkh_fin, hrest_fin] at hmFin
                         try rw [hcs_fin] at hmFin
-                        have ⟨hinv', hsync', htl', hnc_lt'⟩ := kric_learn_empty_preserves hE hinv
-                          hmv hsync hunsat hnc_lt hal_le henc_le henc_16 hant har_old har_len
-                          hfl_i_len hana_len hfl_cln htl_fl_i
-                        exact hQ ks.nc _ _ hinv' hsync' htl' rfl rfl rfl rfl rfl rfl
-                          (Or.inr hnc_lt') (k2Analyze_to_kittenMem hmFin))
+                        have hkh_fin_len : (kittenHdrWords stFin).length = 32 :=
+                          kittenHdrWords_length hsh.hdrTail_len
+                        refine wp_unroll_group fun JsT hJsT => ?_
+                        sym =>
+                          fstep; fstep; fstep; fstep; fstep
+                          ftactic =>
+                            refine ⟨fun _ => ?_, fun _ => ?_⟩
+                            · sym =>
+                                fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep
+                                ftactic =>
+                                  rename_i _ pTk pTk_h _ pCo2 pCo2_h _ pCs3 pCs3_h _ hmTk
+                                  rw [pTk_h, pCo2_h, pCs3_h, kric_hdr_set_ticks] at hmTk
+                                  have hcs_fin' :
+                                      ks.clSz.set ks.nc.toNat (16384#32 ||| enc_na <<< 16) =
+                                        stFin.clSz := hcs_fin
+                                  rw [hcs_fin'] at hmTk
+                                  refine hJsT () _ ?_
+                                  rw [Blocks.get_here]
+                                  have ⟨hinv', hsync', htl', hnc_lt'⟩ :=
+                                    kric_learn_empty_preserves
+                                      (tk' := (kittenHdrWords stFin)[11] + 1#32)
+                                      hE hinv hmv hsync hunsat hnc_lt hal_le henc_le henc_16 hant
+                                      har_old har_len hfl_i_len hana_len hfl_cln htl_fl_i
+                                  exact hQ ks.nc _ _ hinv' hsync' htl' rfl rfl rfl rfl rfl rfl
+                                    (Or.inr hnc_lt') (k2Analyze_to_kittenMem hmTk)
+                            · have hcs_fin' :
+                                  ks.clSz.set ks.nc.toNat (16384#32 ||| enc_na <<< 16) =
+                                    stFin.clSz := hcs_fin
+                              rw [hcs_fin'] at hmFin
+                              refine hJsT () _ ?_
+                              rw [Blocks.get_here]
+                              have ⟨hinv', hsync', htl', hnc_lt'⟩ :=
+                                kric_learn_empty_preserves (tk' := stFin.ticks) hE hinv hmv hsync
+                                  hunsat hnc_lt hal_le henc_le henc_16 hant har_old har_len
+                                  hfl_i_len hana_len hfl_cln htl_fl_i
+                              exact hQ ks.nc _ _ hinv' hsync' htl' rfl rfl rfl rfl rfl rfl
+                                (Or.inr hnc_lt') (k2Analyze_to_kittenMem hmFin))
                 sym =>
                   fstep
                   ftactic =>
