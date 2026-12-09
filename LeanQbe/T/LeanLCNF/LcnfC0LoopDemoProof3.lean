@@ -24,13 +24,13 @@ private theorem wp_let_udiv10 {Γ : Env} {Q : Post [i64]} {X : XPost} {x : BitVe
     wp Γ Q X (Expr.let_
       { sig := [i64, i64], code := OpCode.udiv 64, args := (Arg.var x, Arg.imm 10, ()) } k) m ↔
     wp Γ Q X (k (x / 10#64, ())) m := by
-  rw [wp_let]; simp [Op.wp, OpCode.wp, Arg.val, vals]
+  rw [wp_let_udiv_eq]; dsimp only [Arg.val]; exact and_iff_right (by decide)
 private theorem wp_let_urem10 {Γ : Env} {Q : Post [i64]} {X : XPost} {x : BitVec 64}
     {k : Tup Val [i64] → Expr Val Cont [i64]} {m : Mem 64} :
     wp Γ Q X (Expr.let_
       { sig := [i64, i64], code := OpCode.urem 64, args := (Arg.var x, Arg.imm 10, ()) } k) m ↔
     wp Γ Q X (k (x % 10#64, ())) m := by
-  rw [wp_let]; simp [Op.wp, OpCode.wp, Arg.val, vals]
+  rw [wp_let_urem_eq]; dsimp only [Arg.val]; exact and_iff_right (by decide)
 private def divLimbStepExpr (tmp remBv j : BitVec 64)
     (after : Tup Val [i64, i64] → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.let_ { sig := [i64, i64], code := OpCode.sub i64, args := (Arg.var j, Arg.imm 1, ()) }
