@@ -129,8 +129,8 @@ def operation {w} (aw : Width) (op : Operation w) : String :=
   | .jmp t => s!"jmp {target aw t}"
   | .call t => s!"call {target aw t}"
   | .ret => "ret"
-  | .nop 1 => "nop"
-  | .nop n => s!"nop {n}"
+  | .nop 0 | .nop 1 => "nop"
+  | .nop n => s!".nops {n}"
   | .nopalign a none => s!".align {a}"
   | .nopalign a (some p) => s!".align {a}, {p}"
 

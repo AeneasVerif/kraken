@@ -9,6 +9,7 @@ import Kraken.X64.Parser
 meta import Kraken.X64.Parser
 import Kraken.X64.PrintATT
 meta import Kraken.X64.PrintATT
+import Kraken.X64.PrintIntel
 import Kraken.X64.Semantics
 meta import Kraken.X64.Semantics
 
@@ -66,7 +67,7 @@ def corpus : List String := [
   -- control flow
   "foo:\n  jmp foo", "je foo", "jne .L1", "jb foo", "jae foo", "ja foo", "jbe foo",
   "jl foo", "jle foo", "call foo", "call %rax", "jmp %rax",
-  "jmp 8(%rax)", "call (%rsp)", "ret", "nop", "nop 5", ".align 16", ".align 16, 0x90",
+  "jmp 8(%rax)", "call (%rsp)", "ret", "nop", "nop 5", ".nops 7", ".nops 12", ".align 16", ".align 16, 0x90",
   "a:\nb: ret\n\nc:",
   -- AVX
   "movups %xmm0, %xmm1", "vmovups (%rsp), %ymm2", "vmovups %zmm31, 64(%rsp)",
@@ -124,9 +125,27 @@ run_meta do
   let p ← Meta.parse "movq %rax, -16(%rbp,%rcx,8)\nfoo: imul $3, 8(%eax), %ebx\njne foo\nnop"
   assert! toATT p == "movq %rax, -16(%rbp,%rcx,8)\nfoo:\nimull $3, 8(%eax), %ebx\njne foo\nnop"
 
+run_meta do
+  let p ← Meta.parse "nop 7\n.nops 12"
+  assert! toATT p == ".nops 7\n.nops 12"
+  assert! (include_x64 "Kraken/X64/Test/asm/test_nop_lengths.S") ==
+    (← Meta.parse (← IO.FS.readFile "Kraken/X64/Test/asm/test_nop_lengths.S"))
+
+run_meta do
+  let p ← Meta.parse "before_zero:\n.nops 0;\nnop 0\nafter_zero:\n"
+  assert! p == [.label "before_zero", .label "after_zero"]
+  assert! toATT p == "before_zero:\nafter_zero:"
+
+#guard ATT.instr (.regular .W64 .W64 (.nop 0)) == "nop"
+#guard toString (Instr.regular .W64 .W64 (.nop 0)) == "nop"
+
+/-- error: expected a positive NOP byte count -/
+#guard_msgs in
+#check ⸨instr| .nops 0 ⸩
+
 -- Every program in the hardware test corpus round-trips.
 run_meta do
   for f in ← System.FilePath.readDir "Kraken/X64/Test/asm" do
     if f.path.extension == some "S" then
-      unless ← roundtrips (stripDirectives (← IO.FS.readFile f.path)) do
+      unless ← roundtrips (stripDirectives (← IO.FS.readFile f.path) [".nops"]) do
         throwError s!"{f.path} does not round-trip"

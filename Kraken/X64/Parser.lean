@@ -42,6 +42,6 @@ elab_rules : term <= expectedType?
     and elaborate into a Kraken `Program`. -/
 elab "include_x64" path:str : term => do
   let content ← IO.FS.readFile path.getString
-  withRef path <| elabX64 (stripDirectives content)
+  withRef path <| elabX64 (stripDirectives content [".nops"])
 
 end Kraken.X64.Parser
