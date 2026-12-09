@@ -36,7 +36,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Silicon.RMapBuilder
 @[expose] public section
 
 /-!
-# Crown-Jewel Track-A Whole-Core Native CEC Driver (`VexRiscvCore`, `4,625` FF + `1,077` POs)
+# Whole-Core Native CEC Driver (`VexRiscvCore`, `4,625` FF + `1,077` POs)
   (`LeanQbe.T.Examples.Quartz.Bao1x.Silicon.VexCoreWholeCec`)
 
 Directly verifies the unified 4-wave `4,625`-FF `qVexRiscvCore` module from
@@ -44,7 +44,7 @@ Directly verifies the unified 4-wave `4,625`-FF `qVexRiscvCore` module from
 3-clock-domain `VexRiscvAxi4`**
 netlist (`../vex-sim/lib/netlist/vex-redacted-clean.v`, cutting ONLY the `16` cache `Ram_1w_1rs_*`
 SRAM macros):
-1. Compile-time `Lean.collectAxioms` audit (`<= std3`, `0` custom axioms) on all `Core.lean`
+1. Axiom hygiene (`audit_axioms`) (`<= std3`, `0` custom axioms) on all `Core.lean`
 theorems.
 2. Mechanical path-keyed bijective `RMap` (`RMapBuilder.buildPermFromNetlistFlops VexCoreState`)
    asserting `checkBijectivePermRMap fullRMap 4625 == true`.

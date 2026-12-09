@@ -15,10 +15,10 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
 @[expose] public section
 
 /-!
-# V2 Core Unit Formal Specifications (`LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreUnitsSpecs`)
+# Core Unit Formal Specifications (`LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreUnitsSpecs`)
 
 Direct, zero-axiom (`<= std3`, `0` `sorry`, `0` `native_decide`, `0` warnings) formal
-specifications proved against the 6 live silicon-CEC-verified V2 RTL modules:
+specifications proved against the 6 live silicon-CEC-verified Quartz RTL modules:
 1. **`CsrTrap` (`709` FF):**
    - `csrTrap_reset_establishes`
    - `csrTrap_irqArb_priority` (RISC-V Priv §3.1.9 priority under `effPriv.isArch`)
@@ -37,7 +37,7 @@ specifications proved against the 6 live silicon-CEC-verified V2 RTL modules:
    - `aesZkn_pipelineComb_eq_isa` (exact FIPS-197 + RISC-V `Zknd`/`Zkne` equivalence
      across all `4,096` `(op, bs, byte)` combinations + linear `rs1` XOR directly on live
      `qRomAddr`, `qRomSeq`, `qAesPost`)
-5. Compile-time `Lean.collectAxioms` gate confirming `!ci.isUnsafe` and `<= std3`.
+5. Axiom hygiene (`audit_axioms`) confirming `!ci.isUnsafe` and `<= std3`.
 -/
 
 set_option autoImplicit false

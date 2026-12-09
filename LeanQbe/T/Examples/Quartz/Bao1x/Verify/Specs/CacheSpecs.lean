@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.CacheCommon
+import LeanQbe.T.Examples.Quartz.Elab.Notation
+meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.ICache
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.DataCache
 
@@ -40,6 +42,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CacheSpecs
 
 open LeanQbe.T.Examples.Quartz
+open LeanQbe.T.Examples.Quartz.Elab
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.CacheCommon
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.ICache
@@ -86,20 +89,20 @@ theorem oneHotSelect4_spec {t : QType} (k : Fin 4) (ways : (QType.array t 4).int
 
 /-! ## 2. `ICache` (`114` FF + 8 SRAMs) Invariants & Reset/Flush Specs -/
 
-/-- Named projections on `ICacheLoaderState.interp`. -/
-abbrev icLdrValid         (l : ICacheLoaderState.interp) : BitVec 1  := l.1
-abbrev icLdrLineAddr      (l : ICacheLoaderState.interp) : BitVec 27 := l.2.1
-abbrev icLdrHadError      (l : ICacheLoaderState.interp) : BitVec 1  := l.2.2.1
-abbrev icLdrFlushPending  (l : ICacheLoaderState.interp) : BitVec 1  := l.2.2.2.1
-abbrev icLdrFlushCounter  (l : ICacheLoaderState.interp) : BitVec 8  := l.2.2.2.2.1
-abbrev icLdrFlushReadyPrv (l : ICacheLoaderState.interp) : BitVec 1  := l.2.2.2.2.2.1
-abbrev icLdrCmdSent       (l : ICacheLoaderState.interp) : BitVec 1  := l.2.2.2.2.2.2.1
-abbrev icLdrWayAlloc      (l : ICacheLoaderState.interp) : BitVec 2  := l.2.2.2.2.2.2.2.1
-abbrev icLdrWordIndex     (l : ICacheLoaderState.interp) : BitVec 2  := l.2.2.2.2.2.2.2.2.1
+/-- Named projections on `ICacheLoaderState.interp` (`qget`). -/
+abbrev icLdrValid         (l : ICacheLoaderState.interp) : BitVec 1  := qget(l.valid)
+abbrev icLdrLineAddr      (l : ICacheLoaderState.interp) : BitVec 27 := qget(l.lineAddr)
+abbrev icLdrHadError      (l : ICacheLoaderState.interp) : BitVec 1  := qget(l.hadError)
+abbrev icLdrFlushPending  (l : ICacheLoaderState.interp) : BitVec 1  := qget(l.flushPending)
+abbrev icLdrFlushCounter  (l : ICacheLoaderState.interp) : BitVec 8  := qget(l.flushCounter)
+abbrev icLdrFlushReadyPrv (l : ICacheLoaderState.interp) : BitVec 1  := qget(l.flushReadyPrev)
+abbrev icLdrCmdSent       (l : ICacheLoaderState.interp) : BitVec 1  := qget(l.cmdSent)
+abbrev icLdrWayAlloc      (l : ICacheLoaderState.interp) : BitVec 2  := qget(l.wayToAllocate)
+abbrev icLdrWordIndex     (l : ICacheLoaderState.interp) : BitVec 2  := qget(l.wordIndex)
 
-/-- Named projections on `ICacheState.interp`. -/
-abbrev icDecode (st : ICacheState.interp) : ICacheDecodeState.interp := st.1
-abbrev icLoader (st : ICacheState.interp) : ICacheLoaderState.interp := st.2.1
+/-- Named projections on `ICacheState.interp` (`qget`). -/
+abbrev icDecode (st : ICacheState.interp) : ICacheDecodeState.interp := qget(st.decode)
+abbrev icLoader (st : ICacheState.interp) : ICacheLoaderState.interp := qget(st.loader)
 
 /-- `ICache` 1-cycle synchronous reset state (`ResetState`). Tag sweep completes 128 cycles
 after `startFlush` resets `flushCounter := 0`. -/
@@ -171,7 +174,7 @@ structure ICacheRelInv
       (bankRams w).rdReg = (bankRams w).mem (fetchPc.extractLsb' 3 9)
   /-- Decode physical page-offset shadow matches `s2Pc[11:0]`. -/
   decodePageOff :
-    (icDecode st).2.1.2.1 = s2Pc.extractLsb' 0 12
+    qget(st.decode.mmu.pageOff) = s2Pc.extractLsb' 0 12
 
 /-- **Bridge Lemma (`icache_flush_done_bridges_coreInv`):** Once `flushCounter[7] = 1`,
 every set `s : BitVec 7` satisfies `icacheSetFlushed st s`, recovering unguarded `CoreInv`. -/
@@ -205,7 +208,7 @@ theorem icache_flushing_halts_prefetch (inp : ICacheLookupIn.interp)
     (qICacheLookup.eval inp).1 = 1#1 := by
   rcases inp with ⟨⟨dec, ⟨vld, laddr, herr, fpend, fcnt, frdy, cmdS, wayA, widx, ⟨⟩⟩, ⟨⟩⟩,
                    fl, fpc, mmu, brd, trd, ⟨⟩⟩
-  dsimp only [icLoader, icLdrFlushCounter] at hFlushing
+  dsimp only [icLoader, icLdrFlushCounter, QPath.get, QType.structGetAt] at hFlushing
   have hIz0  : BitVec.ofBool ((0#1 : BitVec 1) == 0#1) = 1#1 := by decide
   have hOr5R : ∀ a b c d : BitVec 1, (a ||| (b ||| (1#1 ||| (c ||| d)))) = 1#1 := by decide
   change (vld ||| (fpend ||| (BitVec.ofBool (fcnt.extractLsb' 7 1 == 0#1) |||
@@ -214,25 +217,25 @@ theorem icache_flushing_halts_prefetch (inp : ICacheLookupIn.interp)
 
 /-! ## 3. `DataCache` (`264` FF + 8 SRAMs) Invariants & Reset/Flush/AMO Specs -/
 
-/-- Named projections on `DCacheCtrl.interp`. -/
-abbrev dcCtrlAmoReg          (c : DCacheCtrl.interp) : BitVec 32 := c.1
-abbrev dcCtrlAmoValid        (c : DCacheCtrl.interp) : BitVec 1  := c.2.1
-abbrev dcCtrlFlusherWaitDone (c : DCacheCtrl.interp) : BitVec 1  := c.2.2.1
-abbrev dcCtrlFlusherCounter  (c : DCacheCtrl.interp) : BitVec 8  := c.2.2.2.1
-abbrev dcCtrlFlusherStart    (c : DCacheCtrl.interp) : BitVec 1  := c.2.2.2.2.1
-abbrev dcCtrlLrScReserved    (c : DCacheCtrl.interp) : BitVec 1  := c.2.2.2.2.2.1
-abbrev dcCtrlMemCmdSent      (c : DCacheCtrl.interp) : BitVec 1  := c.2.2.2.2.2.2.1
-abbrev dcCtrlLoaderValid     (c : DCacheCtrl.interp) : BitVec 1  := c.2.2.2.2.2.2.2.1
-abbrev dcCtrlLoaderCounter   (c : DCacheCtrl.interp) : BitVec 3  := c.2.2.2.2.2.2.2.2.1
-abbrev dcCtrlLoaderWays      (c : DCacheCtrl.interp) : BitVec 4  := c.2.2.2.2.2.2.2.2.2.1
-abbrev dcCtrlLoaderError     (c : DCacheCtrl.interp) : BitVec 1  := c.2.2.2.2.2.2.2.2.2.2.1
-abbrev dcCtrlLoaderValidPrev (c : DCacheCtrl.interp) : BitVec 1  := c.2.2.2.2.2.2.2.2.2.2.2.1
+/-- Named projections on `DCacheCtrl.interp` (`qget`). -/
+abbrev dcCtrlAmoReg          (c : DCacheCtrl.interp) : BitVec 32 := qget(c.amoResultReg)
+abbrev dcCtrlAmoValid        (c : DCacheCtrl.interp) : BitVec 1  := qget(c.amoResultValid)
+abbrev dcCtrlFlusherWaitDone (c : DCacheCtrl.interp) : BitVec 1  := qget(c.flusherWaitDone)
+abbrev dcCtrlFlusherCounter  (c : DCacheCtrl.interp) : BitVec 8  := qget(c.flusherCounter)
+abbrev dcCtrlFlusherStart    (c : DCacheCtrl.interp) : BitVec 1  := qget(c.flusherStart)
+abbrev dcCtrlLrScReserved    (c : DCacheCtrl.interp) : BitVec 1  := qget(c.lrScReserved)
+abbrev dcCtrlMemCmdSent      (c : DCacheCtrl.interp) : BitVec 1  := qget(c.memCmdSent)
+abbrev dcCtrlLoaderValid     (c : DCacheCtrl.interp) : BitVec 1  := qget(c.loaderValid)
+abbrev dcCtrlLoaderCounter   (c : DCacheCtrl.interp) : BitVec 3  := qget(c.loaderCounter)
+abbrev dcCtrlLoaderWays      (c : DCacheCtrl.interp) : BitVec 4  := qget(c.loaderWays)
+abbrev dcCtrlLoaderError     (c : DCacheCtrl.interp) : BitVec 1  := qget(c.loaderError)
+abbrev dcCtrlLoaderValidPrev (c : DCacheCtrl.interp) : BitVec 1  := qget(c.loaderValidPrev)
 
-/-- Named projections on `DataCacheState.interp`. -/
-abbrev dcStageA    (st : DataCacheState.interp) : DCacheStageA.interp := st.1
-abbrev dcStageBMmu (st : DataCacheState.interp) : DCacheMmuRsp.interp := st.2.1
-abbrev dcStageB    (st : DataCacheState.interp) : DCacheStageB.interp := st.2.2.1
-abbrev dcCtrl      (st : DataCacheState.interp) : DCacheCtrl.interp   := st.2.2.2.1
+/-- Named projections on `DataCacheState.interp` (`qget`). -/
+abbrev dcStageA    (st : DataCacheState.interp) : DCacheStageA.interp := qget(st.stageA)
+abbrev dcStageBMmu (st : DataCacheState.interp) : DCacheMmuRsp.interp := qget(st.stageBMmu)
+abbrev dcStageB    (st : DataCacheState.interp) : DCacheStageB.interp := qget(st.stageB)
+abbrev dcCtrl      (st : DataCacheState.interp) : DCacheCtrl.interp   := qget(st.ctrl)
 
 /-- `DataCache` 1-cycle synchronous reset state (`ResetState`). Tag sweep completes 128 cycles
 after `flusherStart` runs through `flusherCounter = 0..127`. -/
@@ -360,7 +363,7 @@ theorem dcache_flushing_halts_execute (inp : DCacheWbCombIn.interp)
                     ⟨amoR, amoV, flW, flC, flS, lrsc, mSent, lVld, lCnt, lWays, lErr, lVldP, ⟨⟩⟩,
                       ⟨⟩⟩,
                    wbV, wbSd, mRdy, mRspV, mRspD, mRspE, ⟨⟩⟩
-  dsimp only [dcCtrl, dcCtrlFlusherCounter] at hFlushing
+  dsimp only [dcCtrl, dcCtrlFlusherCounter, QPath.get, QType.structGetAt] at hFlushing
   change BitVec.ofBool (flC.extractLsb' 7 1 == 0#1) = 1#1
   rw [hFlushing]; decide
 

@@ -16,7 +16,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Silicon.WholeChipInfra
 # Path-Keyed Mechanical `RMap` Builder & `QType` Bit-Range Introspector
   (`LeanQbe.T.Examples.Quartz.Bao1x.Silicon.RMapBuilder`)
 
-Introspects Quartz V2 `QType` values respecting `Transform.lean` / `FastLower.lean`'s exact
+Introspects Quartz `QType` values respecting `Transform.lean` / `FastLower.lean`'s exact
 bit-packing conventions:
 - `QType.bits w`: bits `0 .. w - 1` (LSB first)
 - `QType.pair a b`: `b` LOW (`[0, b.size)`), `a` HIGH (`[b.size, b.size + a.size)`)
@@ -240,9 +240,9 @@ private abbrev TestTop : QType := .struct "TestTop"
   , ("tail", .pair (.bits 4) (.bits 1)) ]
 
 -- Layout of `TestTop` (total 16 bits):
--- tail.snd: [0, 1)    tail.fst: [1, 5)
--- arr[0]:   [5, 7)    arr[1]:   [7, 9)    arr[2]: [9, 11)
--- head.lo:  [11, 13)  head.hi:  [13, 16)
+-- tail.snd: [0, 1) tail.fst: [1, 5)
+-- arr[0]: [5, 7) arr[1]: [7, 9) arr[2]: [9, 11)
+-- head.lo: [11, 13) head.hi: [13, 16)
 
 
 end SelfTests

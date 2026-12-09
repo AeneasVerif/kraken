@@ -33,7 +33,7 @@ RISC-V specification target for Baochip-1x `VexRiscvAxi4` (`RV32IMAC` + `Zknd`/`
    - `wbCommitFireSpec`: includes `wbIsXret` so `minstret` matches silicon (`CsrTrap.lean:544`).
 3. **Reference Transition Relation (`Rv32Event`, `Rv32Step`):**
    - Separates `stutter`, `retire`, `xret`, and `trap` steps cleanly under `AuditCaveats`.
-4. **Structural Sanity Theorems & Compile-Time `Lean.collectAxioms` Gate (`<= std3`).**
+4. **Structural Sanity Theorems & Axiom hygiene (`audit_axioms`) (`<= std3`).**
 -/
 
 set_option autoImplicit false

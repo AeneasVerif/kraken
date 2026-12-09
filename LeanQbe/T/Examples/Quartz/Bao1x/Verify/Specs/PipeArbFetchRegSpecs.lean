@@ -17,18 +17,16 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
   (`LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.PipeArbFetchRegSpecs`)
 
 Zero-custom-axiom (`<= std3`, `0` `sorry`, `0` `native_decide`, `0` warnings) functional and reset
-specification theorems proved directly against the live V2 Quartz RTL modules
-(`LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.{PipeArb, Fetch, StageRegs, RegFile}`), covering
-§1.2, §1.3, §1.4, and
-§1.8 of `baochip_invariants_and_specs.md`:
+specification theorems proved directly against the live Quartz RTL modules
+(`LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.{PipeArb, Fetch, StageRegs, RegFile}`):
 
-- **§1.3 `PipeArb`:** `fourStageArb_stall_monotonicity`, `fourStageArb_flush_dominance`,
+- **`PipeArb`:** `fourStageArb_stall_monotonicity`, `fourStageArb_flush_dominance`,
   `jumpArb_priority_spec`, `wbCommit_spec`.
-- **§1.2 `Fetch`:** `ibusRspClass_priority_spec`, `nextPc_priority_spec`, `fetch_reset_establishes`.
-- **§1.4 `StageRegs`:** `stageRegs_reset_establishes`.
-- **§1.8 `RegFile`:** `regFile_reset_establishes`, `regFile_bootX0Clr_clears_x0`,
+- **`Fetch`:** `ibusRspClass_priority_spec`, `nextPc_priority_spec`, `fetch_reset_establishes`.
+- **`StageRegs`:** `stageRegs_reset_establishes`.
+- **`RegFile`:** `regFile_reset_establishes`, `regFile_bootX0Clr_clears_x0`,
   `regFile_x0_preserved`, `wbStageComb_priority_spec`.
-- **Compile-time `Lean.collectAxioms` Gate (`!isUnsafe` & `<= std3`).**
+- **Axiom hygiene (`audit_axioms`) (`!isUnsafe` & `<= std3`).**
 -/
 
 set_option autoImplicit false

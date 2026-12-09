@@ -95,7 +95,10 @@ structure TopLevelAssumptions where
   functionalTestSeVal : BitVec 1    := 0#1
   deriving DecidableEq, Repr
 
+/-- Canonical SHA-256 artifact pins for Baochip-1x silicon verification. -/
 def canonicalPinnedArtifacts    : PinnedNetlistArtifacts := {}
+
+/-- Canonical physical boundary assumptions at the taped-out `cram_axi` top level. -/
 def canonicalTopLevelAssumptions : TopLevelAssumptions   := {}
 
 /-- Re-exported 4 confirmed Baochip-1x silicon caveats (`NoAesMemStall`, `NoIoAtomics`,

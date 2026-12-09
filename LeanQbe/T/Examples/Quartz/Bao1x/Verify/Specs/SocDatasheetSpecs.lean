@@ -13,8 +13,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.SramModel
 (`LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocDatasheetSpecs`)
 
 Plain-Lean datasheet specifications, `ResetState`/`HwInv` predicates, and inductive
-preservation / safety theorems for all Baochip-1x `Soc/*` components (§2.1 & §2.2 of
-`baochip_invariants_and_specs.md`):
+preservation / safety theorems for all Baochip-1x `Soc/*` components:
 1. **`AddrMap`:** Disjoint 32-bit PA aperture partition (`M0`, `M1`, `M2`, `DECERR`),
    PMA `isIoRangeSpec`, and CSR bridge tag `0x3800` (`0xE000_0000..0xE003_FFFF`).
 2. **`AxiAxilAdapter` & `AxiCrossbar`:** `HwInv` predicates including the adapter
@@ -28,7 +27,7 @@ preservation / safety theorems for all Baochip-1x `Soc/*` components (§2.1 & §
 5. **Per-Peripheral Datasheet Specs:** `CoreUser` (1-hot-complement encoder with pairwise
    Hamming distance ≥ 2 proved via `decide`), `CramsocTimer`, `Ticktimer`/`Susres`
    lockout spec, `D11ctime`, `CsrWtest`, `ResetStatus`, `DebugResetSync`, `IdleSleep`.
-6. **Compile-time `Lean.collectAxioms` gate** enforcing `!isUnsafe` & `<= std3`.
+6. **Axiom hygiene (`audit_axioms`)** enforcing `!isUnsafe` & `<= std3`.
 -/
 
 set_option autoImplicit false
@@ -317,13 +316,13 @@ theorem syncFifo_ramCmd_no_rdw (we stagedRe : Bool) (wdata : BitVec 32) (s : Syn
     ¬isRdwHazard (syncFifoRamCmd we stagedRe wdata s) := by
   intro ⟨hRdEn, hWrEn, hAddr⟩
   have hRd : syncFifoDoRd stagedRe s = true := by
-    simp only [syncFifoRamCmd, ramCmdRd, ramRdEn] at hRdEn
+    simp only [syncFifoRamCmd, ramRdEn, QPath.get, QType.structGetAt] at hRdEn
     cases h : syncFifoDoRd stagedRe s <;> simp_all
   have hWr : syncFifoDoWr we s = true := by
-    simp only [syncFifoRamCmd, ramCmdWr, ramWrEn] at hWrEn
+    simp only [syncFifoRamCmd, ramWrEn, QPath.get, QType.structGetAt] at hWrEn
     cases h : syncFifoDoWr we s <;> simp_all
   have hEq : s.produce = s.consume := by
-    simp only [syncFifoRamCmd, ramCmdRd, ramCmdWr, ramRdAddr, ramWrAddr] at hAddr
+    simp only [syncFifoRamCmd, ramRdAddr, ramWrAddr, QPath.get, QType.structGetAt] at hAddr
     exact hAddr.symm
   exact syncFifo_no_rdw_hazard we stagedRe s hInv hRd hWr hEq
 

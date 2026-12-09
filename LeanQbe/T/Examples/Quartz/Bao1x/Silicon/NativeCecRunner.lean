@@ -520,8 +520,8 @@ def invokeNativeCecPair (opts : NativeEngineOpts) (dir label : String)
   let c2IntMs := (parseKeyValToken c2Err "time_ms").getD (toString c2Ms)
 
   -- 2. Verified Front-Door binary AIGER + RMAP1 check (`cec_pair_cli`, 540 fns)
-  --    Note: `cec_pair_cli` handles standard FRAIG/CDCL/CEX hints; if hybrid ARiSCA tags are used,
-  --    `cec_hyb_cli` is the authoritative checker and `pairRc` mirrors `c2Rc`.
+  -- Note: `cec_pair_cli` handles standard FRAIG/CDCL/CEX hints; if hybrid ARiSCA tags are used,
+  -- `cec_hyb_cli` is the authoritative checker and `pairRc` mirrors `c2Rc`.
   let (pRc, pMs, pRss, pIntMs, pErr) ←
     if hasHyb then
       pure (c2Rc, 0, 0, "0.000",
