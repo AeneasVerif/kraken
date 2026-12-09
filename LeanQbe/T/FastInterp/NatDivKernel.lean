@@ -682,7 +682,7 @@ exact bytecode slice `expected` at `info.entry`. -/
     checkCodeSegAt P.code info.entry.toNat expected
 
 /-- Decidable check that no other function `j ≠ fnIdx` in `P.fns` has code range covering
-`entryPc` (ensuring unique function identification at `entryPc` under `dirtyOk = true`). -/
+`entryPc` (ensuring unique function identification at `entryPc`). -/
 @[expose] public def checkFnEntryUnique (P : Prog) (fnIdx : Nat) (entryPc : Nat) : Bool :=
   rangeAll 0 P.fns.size fun j =>
     if j == fnIdx then true
@@ -694,7 +694,7 @@ exact bytecode slice `expected` at `info.entry`. -/
 
 /-- Decidable check that all `arity` entry argument slots `0 .. arity - 1` are live at function
 `fnIdx`'s entry PC and `fnIdx` uniquely owns its entry PC (required when attaching a whole-function
-BigNum library opcode under `dirtyOk = true`). -/
+BigNum library opcode). -/
 @[expose] public def checkEntryArgsLive (P : Prog) (fnIdx : Nat) (arity : Nat) : Bool :=
   match P.fns[fnIdx]? with
   | none => false

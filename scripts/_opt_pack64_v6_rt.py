@@ -157,7 +157,7 @@ static void decode_cold_instr(lean_object *ins, RawOp *r) {
 }
 
 static void decode_one_raw_op(const V6Src *src, uint32_t fn_ent, uint32_t fn_end, uint32_t abs_pc,
-                              uint8_t dirty_ok, RawOp *r, uint8_t *out_natdiv) {
+                              RawOp *r, uint8_t *out_natdiv) {
     const uint8_t *p = src->wb + (size_t)abs_pc * 8, *cb = src->cb;
     uint8_t orig = p[0], op = unsuper_first_op(orig);
     uint8_t b1 = p[1], b2 = p[2], b3 = p[3], b4 = p[4], b5 = p[5];
@@ -260,7 +260,7 @@ static void decode_one_raw_op(const V6Src *src, uint32_t fn_ent, uint32_t fn_end
         case 125: r->tag = RT_CMPI;  r->aux1 = 8; r->s0 = b1; r->s1 = b2; r->imm = imm32; r->aux2 = b3; break;
         case 126: r->tag = RT_CMPI;  r->aux1 = 9; r->s0 = b1; r->s1 = b2; r->imm = imm32; r->aux2 = b3; break;
         case 128:
-            if (dirty_ok && src->limbs_arr && (size_t)b1 < lean_array_size(src->limbs_arr)) {
+            if (src->limbs_arr && (size_t)b1 < lean_array_size(src->limbs_arr)) {
                 lean_object *desc = lean_array_uget_borrowed(src->limbs_arr, b1);
                 lean_object *sA = lean_ctor_get(desc, 0), *sB = lean_ctor_get(desc, 1), *ex_o = lean_ctor_get(desc, 4);
                 uint16_t sOut = lean_ctor_get_uint16(desc, sizeof(void*)*5);
@@ -439,7 +439,7 @@ static inline void shift_raw_op_slots(RawOp *r, uint16_t off) {
 static inline int v6_std_is_whole_fn(uint8_t subop) { return subop == 5 || subop == 8; }
 #endif
 
-static RawOp *decode_fn_slice(const V6Src *src, uint32_t fn_idx, const RawFn *fn, uint8_t dirty_ok,
+static RawOp *decode_fn_slice(const V6Src *src, uint32_t fn_idx, const RawFn *fn,
                               uint32_t *out_len, uint8_t *out_natdiv, uint8_t *out_natgcd,
                               int *out_has_call, int *out_has_ext_br,
                               int32_t **out_op_k, V6StdKernel **out_ks, size_t *out_nk) {
@@ -451,8 +451,8 @@ static RawOp *decode_fn_slice(const V6Src *src, uint32_t fn_idx, const RawFn *fn
     int32_t *op_k = NULL; V6StdKernel *ks = NULL; size_t nk = 0, kcap = 0;
     int hc = 0, he = 0; uint8_t nd = 0, ng = 0;
     for (uint32_t q = 0; q < len; q++) {
-        decode_one_raw_op(src, ent, end, ent + q, dirty_ok, &ops[q], q == 0 ? &nd : NULL);
-        if (dirty_ok && ops[q].orig_op == 130 && src->std_arr) {
+        decode_one_raw_op(src, ent, end, ent + q, &ops[q], q == 0 ? &nd : NULL);
+        if (ops[q].orig_op == 130 && src->std_arr) {
             const uint8_t *wp = src->wb + (size_t)(ent + q) * 8;
             uint16_t ki = (uint16_t)wp[2] | ((uint16_t)wp[3] << 8);
             if ((size_t)ki < lean_array_size(src->std_arr)) {
@@ -494,7 +494,7 @@ static RawOp *decode_fn_slice(const V6Src *src, uint32_t fn_idx, const RawFn *fn
 
 _V6_KERNELS_AND_COLD_C = r"""
 /* ======================== ZERO-SPILL CALL/RET + HOT IDIOMS + STDLIB KERNELS ======================== */
-static int compile_v6_one_fn(struct CompiledProg *cp, const V6Src *src, uint32_t fi, uint8_t dirty_ok);
+static int compile_v6_one_fn(struct CompiledProg *cp, const V6Src *src, uint32_t fi);
 
 __attribute__((noinline, cold, section(".text.vm_cold")))
 static lean_object* build_ret_pair_cold(VmCtx *ctx, uint64_t *slots, uint8_t res_base, uint16_t rc) {
@@ -511,22 +511,16 @@ static lean_object* build_ret_pair_cold(VmCtx *ctx, uint64_t *slots, uint8_t res
     return pair;
 }
 __attribute__((noinline, cold, section(".text.vm_cold")))
-static void zero_callee_slots_cold(uint64_t *callee, uint16_t ar, uint16_t ns) {
-    if (ns > ar) memset(callee + ar, 0, (size_t)(ns - ar) * 8);
-}
-__attribute__((noinline, cold, section(".text.vm_cold")))
 static void copy_multi_cold(uint64_t *dst, const uint64_t *src, uint16_t n) {
     memcpy(dst, src, (size_t)n * 8);
 }
 
 H_COLD static lean_object* h_lazy_compile_fn(H_ARGS) {
     uint32_t fi = p_u32(pc->b);
-    uint16_t old_ns = ctx->fns[fi].num_slots;
-    if (__builtin_expect(!compile_v6_one_fn(ctx->prog, &ctx->src, fi, ctx->dirty_ok), 0)) abort();
+    if (__builtin_expect(!compile_v6_one_fn(ctx->prog, &ctx->src, fi), 0)) abort();
     const FnMeta *fn = &ctx->fns[fi];
     size_t need = (size_t)fn->stride + 8U;
     if (__builtin_expect((size_t)(ctx->vslots_end - slots) < need, 0)) slots = v6_grow_vslots(ctx, csp, slots, need);
-    if (!ctx->dirty_ok && fn->num_slots > old_ns) zero_callee_slots_cold(slots, old_ns, fn->num_slots);
     slots[fn->zero_slot] = 0;
     K8_RELOAD(slots);
     const Ins *nxt = fn->entry_pc;
@@ -545,7 +539,6 @@ H_COLD static lean_object* h_call_slow(H_ARGS) {
     uint16_t ar = fn->arity;
     const uint64_t *src = slots + pc->b[0];
     if (ar > 0) copy_multi_cold(callee_slots, src, ar);
-    if (!ctx->dirty_ok) zero_callee_slots_cold(callee_slots, ar, fn->num_slots);
     callee_slots[fn->zero_slot] = 0;
     K8_RELOAD(callee_slots);
     const Ins *nxt = fn->entry_pc;
@@ -569,7 +562,7 @@ H_HOT static lean_object* h_call(H_ARGS) {
     uint16_t ar = fn->arity;
     uint16_t caller_stride = (uint16_t)pc->b[2] + ((uint16_t)pc->b[3] << 8);
     size_t need = (size_t)caller_stride + (size_t)fn->stride + 8U;
-    if (__builtin_expect(ar > 6 || !ctx->dirty_ok || (size_t)(ctx->vslots_end - slots) < need || csp >= ctx->cstack_end, 0)) {
+    if (__builtin_expect(ar > 6 || (size_t)(ctx->vslots_end - slots) < need || csp >= ctx->cstack_end, 0)) {
         TAIL_CALL_FN(h_call_slow, pc, slots);
     }
     uint64_t *callee_slots = slots + caller_stride;
@@ -716,7 +709,7 @@ typedef struct CompiledProg {
     const uint8_t *key_w_ptr;
     size_t key_w_size, key_fns_size, key_cold_size, key_std_size;
     uint64_t key_w_first, key_w_mid, key_w_last;
-    uint8_t key_dirty_ok, key_seplogic, fallback_only;
+    uint8_t key_seplogic, fallback_only;
     size_t n_raw, n_fns;
     FnMeta *fns;
     RawFn *orig_fns;
@@ -774,7 +767,7 @@ static void free_compiled(CompiledProg *c) {
 
 typedef struct BrPatch { uint32_t ins_pos, tgt_rpc; uint8_t field_off; } BrPatch;
 
-static void init_v6_prog(CompiledProg *cp, const V6Src *src, uint8_t dirty_ok) {
+static void init_v6_prog(CompiledProg *cp, const V6Src *src) {
     init_u_tables();
     memset(cp, 0, sizeof(*cp));
     const uint8_t *wb = src->wb; size_t wsz = src->wsz;
@@ -794,7 +787,7 @@ static void init_v6_prog(CompiledProg *cp, const V6Src *src, uint8_t dirty_ok) {
     cp->key_w_first = wsz >= 8 ? rd64(wb) : 0;
     cp->key_w_mid   = wsz >= 16 ? rd64(wb + ((wsz / 16) * 8)) : 0;
     cp->key_w_last  = wsz >= 8 ? rd64(wb + wsz - 8) : 0;
-    cp->key_dirty_ok = dirty_ok; cp->key_seplogic = (uint8_t)v6_std_seplogic_enabled();
+    cp->key_seplogic = (uint8_t)v6_std_seplogic_enabled();
     cp->n_raw = wsz / 8; cp->n_fns = nf;
     if (cp->n_raw == 0 || nf == 0) { cp->fallback_only = 1; return; }
 
@@ -830,7 +823,7 @@ static void init_v6_prog(CompiledProg *cp, const V6Src *src, uint8_t dirty_ok) {
 }
 
 static RawOp *inline_fn_pass(const V6Src *src, const CompiledProg *cp, uint32_t fi,
-                             const RawOp *ops, uint32_t n_ops, uint16_t *io_slots, uint8_t dirty_ok,
+                             const RawOp *ops, uint32_t n_ops, uint16_t *io_slots,
                              int allow_depth2, int32_t **io_op_k, V6StdKernel **io_ks, size_t *io_nk,
                              uint32_t *out_n, uint32_t **out_remap, size_t *out_sites) {
     *out_sites = 0;
@@ -851,14 +844,14 @@ static RawOp *inline_fn_pass(const V6Src *src, const CompiledProg *cp, uint32_t 
             if (cfn->code_len > 0 && cfn->code_len <= V6_INLINE_MAX && cfn->num_slots <= 64 &&
                 cfn->arity <= 8 && cfn->ret_count <= 4 && (uint32_t)cur_slots + cfn->num_slots <= 238) {
                 int hc = 0, he = 0; uint8_t cnd = 0, cng = 0;
-                c_ops = decode_fn_slice(src, r->tgt, cfn, dirty_ok, &c_len, &cnd, &cng, &hc, &he, &c_op_k, &c_ks, &c_nk);
+                c_ops = decode_fn_slice(src, r->tgt, cfn, &c_len, &cnd, &cng, &hc, &he, &c_op_k, &c_ks, &c_nk);
                 c_ns = cfn->num_slots;
                 if (!cnd && !cng && !he && c_len > 0 && c_len <= V6_INLINE_MAX) {
                     if (!hc) {
                         do_inl = 1;
                     } else if (allow_depth2) {
                         uint32_t c_len2 = 0; uint32_t *cr2 = NULL; size_t cs2 = 0;
-                        RawOp *c_ops2 = inline_fn_pass(src, cp, r->tgt, c_ops, c_len, &c_ns, dirty_ok, 0, &c_op_k, &c_ks, &c_nk, &c_len2, &cr2, &cs2);
+                        RawOp *c_ops2 = inline_fn_pass(src, cp, r->tgt, c_ops, c_len, &c_ns, 0, &c_op_k, &c_ks, &c_nk, &c_len2, &cr2, &cs2);
                         free(cr2);
                         if (c_ops2) { free(c_ops); c_ops = c_ops2; c_len = c_len2; }
                         int self_rec = 0;
@@ -924,7 +917,6 @@ static RawOp *inline_fn_pass(const V6Src *src, const CompiledProg *cp, uint32_t 
             for (size_t z = oc; z < cap; z++) nok[z] = -1;
         }
         for (uint16_t k = 0; k < car; k++) { RawOp mv; memset(&mv, 0, sizeof(mv)); mv.tag = RT_MOV; mv.s0 = base + k; mv.s1 = r->s0 + k; nops[nlen++] = mv; }
-        if (!dirty_ok) { for (uint16_t k = car; k < c_ns; k++) { RawOp z; memset(&z, 0, sizeof(z)); z.tag = RT_MOVI; z.s0 = base + k; z.imm = 0; nops[nlen++] = z; } }
         uint32_t c_map[256], c_br_start = (uint32_t)nlen;
         for (uint32_t q = 0; q < c_len; q++) {
             c_map[q] = (uint32_t)nlen;
@@ -982,13 +974,13 @@ static RawOp *inline_fn_pass(const V6Src *src, const CompiledProg *cp, uint32_t 
     return nops;
 }
 
-static int compile_v6_one_fn(CompiledProg *cp, const V6Src *src, uint32_t fi, uint8_t dirty_ok) {
+static int compile_v6_one_fn(CompiledProg *cp, const V6Src *src, uint32_t fi) {
     if (fi >= cp->n_fns) return 0;
     if (cp->fn_code[fi]) return 1;
     const RawFn *orig_fn = &cp->orig_fns[fi];
     uint32_t orig_len = 0; uint8_t has_natdiv = 0;
     int32_t *op_k = NULL; V6StdKernel *ks = NULL; size_t n_ks = 0;
-    RawOp *ops = decode_fn_slice(src, fi, orig_fn, dirty_ok, &orig_len, &has_natdiv, NULL, NULL, NULL, &op_k, &ks, &n_ks);
+    RawOp *ops = decode_fn_slice(src, fi, orig_fn, &orig_len, &has_natdiv, NULL, NULL, NULL, &op_k, &ks, &n_ks);
     if (orig_len == 0) {
         free(ops); free(op_k); v6_free_kernels(ks, n_ks);
         Ins *code = (Ins *)calloc(4, sizeof(Ins));
@@ -1003,7 +995,7 @@ static int compile_v6_one_fn(CompiledProg *cp, const V6Src *src, uint32_t fi, ui
 
     if (V6_INLINE_MAX > 0) {
         size_t s1 = 0; uint32_t len1 = 0; uint32_t *r1 = NULL;
-        RawOp *ops1 = inline_fn_pass(src, cp, fi, ops, cur_len, &cur_slots, dirty_ok, 1, &op_k, &ks, &n_ks, &len1, &r1, &s1);
+        RawOp *ops1 = inline_fn_pass(src, cp, fi, ops, cur_len, &cur_slots, 1, &op_k, &ks, &n_ks, &len1, &r1, &s1);
         if (ops1) {
             for (uint32_t q = 0; q <= orig_len; q++) orig_to_cur[q] = r1[orig_to_cur[q]];
             free(ops); free(r1); ops = ops1; cur_len = len1;
@@ -1434,7 +1426,7 @@ static int compile_v6_one_fn(CompiledProg *cp, const V6Src *src, uint32_t fi, ui
     return 1;
 }
 
-static inline void ensure_v6_prog(const V6Src *src, uint8_t dirty_ok) {
+static inline void ensure_v6_prog(const V6Src *src) {
     const uint8_t *wb = src->wb; size_t wsz = src->wsz;
     size_t nf = lean_array_size(src->fns_arr), nc = lean_array_size(src->cold_arr);
     size_t nstd = src->std_arr ? lean_array_size(src->std_arr) : 0;
@@ -1449,10 +1441,10 @@ static inline void ensure_v6_prog(const V6Src *src, uint8_t dirty_ok) {
         g_v6_cache.key_fns_size != nf || g_v6_cache.key_cold_size != nc ||
         g_v6_cache.key_std_size != nstd ||
         g_v6_cache.key_w_first != wf || g_v6_cache.key_w_mid != wm ||
-        g_v6_cache.key_w_last != wl || g_v6_cache.key_dirty_ok != dirty_ok ||
+        g_v6_cache.key_w_last != wl ||
         g_v6_cache.key_seplogic != slg) {
         free_compiled(&g_v6_cache);
-        init_v6_prog(&g_v6_cache, src, dirty_ok);
+        init_v6_prog(&g_v6_cache, src);
     }
 }
 
@@ -1479,18 +1471,17 @@ LEAN_EXPORT void p64_v6_prewarm(lean_object *pp) {
         lean_ctor_get(pp, 2), lean_ctor_get(pp, 5),
         (n_objs >= 7) ? lean_ctor_get(pp, 6) : NULL
     };
-    uint8_t dirty_ok = lean_ctor_get_uint8(pp, sizeof(void*) * (size_t)n_objs);
-    ensure_v6_prog(&src, dirty_ok);
+    ensure_v6_prog(&src);
     if (g_v6_cache.fallback_only) return;
     ensure_v6_runtime_bufs();
     for (size_t fi = 0; fi < g_v6_cache.n_fns; fi++) {
-        if (!g_v6_cache.fn_code[fi]) compile_v6_one_fn(&g_v6_cache, &src, (uint32_t)fi, dirty_ok);
+        if (!g_v6_cache.fn_code[fi]) compile_v6_one_fn(&g_v6_cache, &src, (uint32_t)fi);
     }
 }
 
 static inline lean_object* p64_v6_launch(
     uint32_t entry_fi, size_t hi_bytes, lean_object *hi, lean_object *mem,
-    uint16_t rc, uint8_t dirty_ok, const V6Src *src) {
+    uint16_t rc, const V6Src *src) {
     const FnMeta *efn = &g_v6_cache.fns[entry_fi];
     const Ins *entry = efn->entry_pc;
     if (!lean_is_exclusive(mem)) mem = lean_sarray_ensure_exclusive(mem);
@@ -1503,7 +1494,7 @@ static inline lean_object* p64_v6_launch(
     g_v6_vslots[efn->zero_slot] = 0;
     VmCtx ctx = { g_v6_cache.fns, g_v6_cstack, g_v6_cstack + (g_v6_cstack_cap - 4U),
                   g_v6_vslots, g_v6_vslots + g_v6_vslots_cap, mem, lean_sarray_size(mem),
-                  rc, dirty_ok, 0, &g_v6_cache, *src };
+                  rc, 0, &g_v6_cache, *src };
     lean_dec_ref(hi);
 #if V6_ARM64_K8
     return entry->fn(&ctx, g_v6_cstack, 0, 0, entry, g_v6_vslots, mem_ptr,
@@ -1524,7 +1515,6 @@ static lean_object* p64_v6_entry(
         return p64_v6_fallback_loop(env, w, pc_raw, hi, mem, bank);
     }
     size_t pc = P64_IS_PC_BYTE ? (pc_raw >> 3) : pc_raw;
-    uint8_t dirty_ok = lean_ctor_get_uint8(bank, sizeof(void*) * 4 + 2);
     lean_object *co = lean_ctor_get(env, 1);
     V6Src src = {
         w, lean_sarray_cptr(w), lean_sarray_size(w),
@@ -1532,7 +1522,7 @@ static lean_object* p64_v6_entry(
         lean_ctor_get(env, 2), lean_ctor_get(env, 3),
         (lean_ctor_num_objs(env) >= 5) ? lean_ctor_get(env, 4) : NULL
     };
-    ensure_v6_prog(&src, dirty_ok);
+    ensure_v6_prog(&src);
     if (__builtin_expect(g_v6_cache.fallback_only || pc >= g_v6_cache.n_raw, 0)) {
         return p64_v6_fallback_loop(env, w, pc_raw, hi, mem, bank);
     }
@@ -1555,12 +1545,12 @@ static lean_object* p64_v6_entry(
     }
     ensure_v6_runtime_bufs();
     if (__builtin_expect(!g_v6_cache.fn_code[entry_fi], 0)) {
-        if (!compile_v6_one_fn(&g_v6_cache, &src, entry_fi, dirty_ok)) {
+        if (!compile_v6_one_fn(&g_v6_cache, &src, entry_fi)) {
             return p64_v6_fallback_loop(env, w, pc_raw, hi, mem, bank);
         }
     }
     lean_dec(bank);
-    return p64_v6_launch(entry_fi, hi_bytes, hi, mem, rc, dirty_ok, &src);
+    return p64_v6_launch(entry_fi, hi_bytes, hi, mem, rc, &src);
 }
 
 static __attribute__((unused)) lean_object* p64_v6_run_safe_fast(
@@ -1570,22 +1560,21 @@ static __attribute__((unused)) lean_object* p64_v6_run_safe_fast(
     if (__builtin_expect(
             pp->m_rc == 0 && g_v6_cache.fast_pp == pp && g_v6_cache.fast_pc == pc &&
             g_v6_cache.fast_rc == ret_count && !g_v6_cache.fallback_only &&
-            g_v6_cache.key_dirty_ok && g_v6_cache.key_seplogic == (uint8_t)v6_std_seplogic_enabled() &&
+            g_v6_cache.key_seplogic == (uint8_t)v6_std_seplogic_enabled() &&
             hi_bytes >= (size_t)g_v6_cache.fast_orig_slots * 8U, 1)) {
         unsigned no = lean_ctor_num_objs(pp);
         lean_object *co = lean_ctor_get(pp, 1);
         V6Src src = { g_v6_cache.key_w_obj, g_v6_cache.key_w_ptr, g_v6_cache.key_w_size, lean_ctor_get(pp, 3),
             co, lean_sarray_cptr(co), lean_ctor_get(pp, 2), lean_ctor_get(pp, 5),
             (no >= 7) ? lean_ctor_get(pp, 6) : NULL };
-        return p64_v6_launch(g_v6_cache.fast_fi, hi_bytes, hi, mem, ret_count, 1, &src);
+        return p64_v6_launch(g_v6_cache.fast_fi, hi_bytes, hi, mem, ret_count, &src);
     }
     unsigned n_objs = lean_ctor_num_objs(pp);
-    if (!lean_ctor_get_uint8(pp, sizeof(void*) * (size_t)n_objs)) return NULL;
     lean_object *w = lean_ctor_get(pp, 0), *co = lean_ctor_get(pp, 1);
     V6Src src = { w, lean_sarray_cptr(w), lean_sarray_size(w), lean_ctor_get(pp, 3),
         co, lean_sarray_cptr(co), lean_ctor_get(pp, 2), lean_ctor_get(pp, 5),
         (n_objs >= 7) ? lean_ctor_get(pp, 6) : NULL };
-    ensure_v6_prog(&src, 1);
+    ensure_v6_prog(&src);
     if (g_v6_cache.fallback_only || pc >= g_v6_cache.n_raw) return NULL;
     ensure_v6_runtime_bufs();
     uint32_t entry_fi = UINT32_MAX;
@@ -1597,11 +1586,11 @@ static __attribute__((unused)) lean_object* p64_v6_run_safe_fast(
     if (entry_fi == UINT32_MAX) return NULL;
     const RawFn *ofn = &g_v6_cache.orig_fns[entry_fi];
     if (pc != ofn->entry || ofn->ret_count != ret_count || hi_bytes < (size_t)ofn->num_slots * 8U || hi_bytes < (size_t)ofn->arity * 8U) return NULL;
-    if (!g_v6_cache.fn_code[entry_fi] && !compile_v6_one_fn(&g_v6_cache, &src, entry_fi, 1)) return NULL;
+    if (!g_v6_cache.fn_code[entry_fi] && !compile_v6_one_fn(&g_v6_cache, &src, entry_fi)) return NULL;
     if (pp->m_rc == 0) {
         g_v6_cache.fast_pp = pp; g_v6_cache.fast_pc = pc; g_v6_cache.fast_fi = entry_fi;
         g_v6_cache.fast_rc = ret_count; g_v6_cache.fast_orig_slots = ofn->num_slots;
     }
-    return p64_v6_launch(entry_fi, hi_bytes, hi, mem, ret_count, 1, &src);
+    return p64_v6_launch(entry_fi, hi_bytes, hi, mem, ret_count, &src);
 }
 """

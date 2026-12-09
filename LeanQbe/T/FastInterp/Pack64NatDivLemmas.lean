@@ -1025,7 +1025,7 @@ private theorem copySlice_zero {src dst : ByteArray} {db : Slot} {rc : UInt16} (
   subst hrc; unfold Frame.copySlice; rw [Frame.copySliceAux]; rfl
 
 /-- Soundness of `stepPackNatDiv` (`opcode 129`) under `PackStepSpec` (`<= std3`, 32/64-bit
-agnostic, supporting both `dirtyOk = true` and `dirtyOk = false`). -/
+gated by `ProgLiveGate`). -/
 public theorem stepPackNatDiv_sound (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (env : PackEnv)
     (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩)
@@ -1180,7 +1180,7 @@ public theorem stepPackNatDiv_sound (P : Prog) (pp : PackedProg)
               rw [hresEq]
               exact ⟨(hslowDone.symm.trans hslowRet), hszFast⟩
             | cons sb restB =>
-              obtain ⟨bk', hretBank, hbkOk', hbkDir', hbkRc', hbkStk'⟩ :=
+              obtain ⟨bk', hretBank, hbkOk', hbkRc', hbkStk'⟩ :=
                 CallBank.execRet_cons hi memFast bank 0 hs.hhi hs.hbank
                   (by rw [hrc]; exact ⟨by decide, fun _ h => by cases h⟩)
                   (callBankOk_head_ret0 hs.hbank hrc) hts

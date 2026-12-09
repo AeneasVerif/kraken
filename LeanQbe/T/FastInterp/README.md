@@ -21,7 +21,7 @@ This subsystem provides two cleanly separated execution layers for verified Lean
      `packProg` packs instructions into 8-byte little-endian words (`42` primary arms `0..40` +
      cold escape `255`; `88` secondary arms `41..126` + `128`/`129`; `130` distinct opcodes) with
      `K = 32` mined CFG-safe superinstructions, a deduplicated 64-bit constant pool, pre-scaled
-     `pcByte = pc * 8`, and a single-bundle `CallBank` (`dirtyOk` frame reuse, flat depth `≤ 16,384`
+     `pcByte = pc * 8`, and a single-bundle `CallBank` (unzeroed recycled frame reuse, flat depth `≤ 16,384`
      plus overflow list), validated at runtime by `checkPacked`. `runPackedSafe` executes fuel-free
      from a `VM.SafeHalts` certificate derived from `Func.wp` (`Verified6` / `Verified (Sig)`),
      dispatching verified BigNum macro-kernels for counted carry chains (`128 = LimbKernel`) and

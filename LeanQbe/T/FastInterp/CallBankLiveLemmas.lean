@@ -10,7 +10,7 @@ public import LeanQbe.T.FastInterp.FuseLiveLemmas
 /-!
 # Liveness-Gated Dirty-Frame Soundness Lemmas (`LeanQbe.T.FastInterp.CallBankLiveLemmas`)
 
-Proves soundness of unzeroed recycled `CallBank` frames (`dirtyOk = true`) gated by
+Proves soundness of unzeroed recycled `CallBank` frames gated unconditionally by
 `Fuse.checkProgLiveEntry`:
 * `ProgLiveGate P` (`P.wf = true ∧ P.closed = true ∧ checkProgLiveEntry P = true`) and
   extraction lemmas (`fn_wf`, `fn_closed`, `code_get`, `row_sz`, `live_use`, `live_succ`,
@@ -18,8 +18,7 @@ Proves soundness of unzeroed recycled `CallBank` frames (`dirtyOk = true`) gated
 * `LiveStackRel P expectedRetCount stkA stkB` and `LiveStateRel P s c` using `FrameLiveAgree`.
 * `stepBank_preserves_live`, `bankHaltsIn_of_safeHaltsIn_live`, `LiveStateRel.of_init_empty`,
   and `BankHalts.of_safeHalts_live`.
-* Unified `PackStateRel P s c` and `stepBank_preserves_packStateRel` dispatching cleanly on
-  `c.bank.dirtyOk`.
+* Unified `PackStateRel P s c` and `stepBank_preserves_packStateRel`.
 -/
 
 set_option autoImplicit false
@@ -1352,7 +1351,7 @@ private theorem stepBankAux_preserves_live {P : Prog} (hg : ProgLiveGate P)
       have hspec := CallBank.execCall_spec P.fns pc hiB bank fnIdx argBase retBase
         hhiB hbankOk hinsB.1 (hinsB.2 hinsB.1).1 (hinsB.2 hinsB.1).2
       dsimp only at hspec
-      rcases hspec with ⟨hpc', hok', _, hrc', hts', callee0, hcal_ge, hcal_lt, hhi'⟩
+      rcases hspec with ⟨hpc', hok', hrc', hts', callee0, hcal_ge, hcal_lt, hhi'⟩
       have hfn_idx : fnIdx.toNat < P.fns.size := hinsB.1
       let callee := P.fns[fnIdx.toNat]'hfn_idx
       have hcal_wf := hg.fn_wf hfn_idx
@@ -1431,7 +1430,7 @@ private theorem stepBankAux_preserves_live {P : Prog} (hg : ProgLiveGate P)
           (fun j hj => hres_live (resBase.toNat + j) (by omega) (by rw [← hfn_rc]; omega))
       | cons cidx hcidx ck hck1 hspc hspc_eq hsrb hsrc hcfn_rc hcrb_le hsag hcpost hrest =>
         rename_i sa sb ra rb
-        obtain ⟨bank', hret, hok', _, hrc', hts'⟩ :=
+        obtain ⟨bank', hret, hok', hrc', hts'⟩ :=
           CallBank.execRet_cons hiB mem bank resBase hhiB hbankOk hinsB.1 hinsB.2 htsB
         rw [hret]
         unfold VM.execRet
@@ -1606,9 +1605,9 @@ public theorem LiveStateRel.of_init_empty {P : Prog} (hg : ProgLiveGate P)
     (hhi_ge : P.fns[idx].numSlots.toNat * 8 ≤ hi.size)
     (hhi_lt : hi.size < USize.size) :
     LiveStateRel P ⟨pc, hi, mem, [], retCount⟩
-      ⟨pc, hi, mem, CallBank.initEmpty retCount true⟩ := by
+      ⟨pc, hi, mem, CallBank.initEmpty retCount⟩ := by
   have hk : pc.toNat - P.fns[idx].entry.toNat < P.fns[idx].codeLen.toNat := by omega
-  refine ⟨rfl, rfl, rfl, CallBank.initEmpty_ok retCount true,
+  refine ⟨rfl, rfl, rfl, CallBank.initEmpty_ok retCount,
     by rw [CallBank.initEmpty_toStack]; exact .nil retCount,
     idx, hidx, hge, hlt, hrc,
     FrameLiveAgree.of_refl hhi_ge hhi_lt (hg.row_sz hidx hk)⟩
@@ -1621,7 +1620,7 @@ public theorem BankHalts.of_safeHalts_live {P : Prog} (hg : ProgLiveGate P)
     (hrc : retCount = P.fns[idx].retCount)
     (hhi_ge : P.fns[idx].numSlots.toNat * 8 ≤ hi.size)
     (h : VM.SafeHalts P ⟨pc, hi, mem, [], retCount⟩) :
-    BankHalts P ⟨pc, hi, mem, CallBank.initEmpty retCount true⟩ := by
+    BankHalts P ⟨pc, hi, mem, CallBank.initEmpty retCount⟩ := by
   obtain ⟨n, hn⟩ := h
   exact ⟨n, bankHaltsIn_of_safeHaltsIn_live hg hn
     (LiveStateRel.of_init_empty hg hidx hge hlt hrc hhi_ge

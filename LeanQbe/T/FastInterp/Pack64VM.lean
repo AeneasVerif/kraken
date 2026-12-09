@@ -153,7 +153,7 @@ private theorem pack_k_inr {P : Prog} {env : PackEnv} {w : ByteArray}
         subst hw; exact (pb0_off_eq hpcB.symm hf' hf).trans hOp
       have hlim := checkPacked_limb_sound hchk hs.hpc hOp'
       have h1 : (pb1 w pcByte hf hz).toNat < env.limbs.size := by
-        subst henv; subst hw; rw [pb1_off_eq hpcB hf hf' hz]; exact hlim.2.2.2.1
+        subst henv; subst hw; rw [pb1_off_eq hpcB hf hf' hz]; exact hlim.2.2.1
       simpa [lIdxU, UInt8.toNat_toUSize] using h1
     have hfn : fIdxU.toNat < env.fns.size := by
       obtain ⟨P, pp, hchk, henv, hw, hpB⟩ := inv
@@ -166,7 +166,7 @@ private theorem pack_k_inr {P : Prog} {env : PackEnv} {w : ByteArray}
         subst hw; exact (pb0_off_eq hpcB.symm hf' hf).trans hOp
       have hlim := checkPacked_limb_sound hchk hs.hpc hOp'
       have h2 : (pfn23 w pcByte hf hz).toNat < P.fns.size := by
-        subst hw; rw [pfn23_off_eq hpcB hf hf' hz]; exact hlim.2.2.2.2.1
+        subst hw; rw [pfn23_off_eq hpcB hf hf' hz]; exact hlim.2.2.2.1
       rw [hfns]; simpa [fIdxU, UInt16.toNat_toUSize] using h2
     let desc := env.limbs.uget lIdxU hl
     let fn := env.fns.uget fIdxU hfn
@@ -1591,7 +1591,7 @@ on synthetic non-entry/non-empty-stack calls. -/
       have hfi := findEntryFnIdx_sound pp.fns.size hfn
       have hfns_eq := checkMeta_fns_eq hm
       have hrel : PackStateRel P ⟨pc, hi, mem, [], retCount⟩
-          ⟨pc, hi, mem, CallBank.initEmpty retCount true⟩ :=
+          ⟨pc, hi, mem, CallBank.initEmpty retCount⟩ :=
         ⟨hgate, LiveStateRel.of_init_empty hgate (hfns_eq ▸ hfi.1)
           (by simpa [hfns_eq] using hfi.2.1)
           (by simpa [hfns_eq] using hfi.2.2.1)
@@ -1599,7 +1599,7 @@ on synthetic non-entry/non-empty-stack calls. -/
           (by simpa [hfns_eq] using hfi.2.2.2.2)
           h0.safeStep.hhi⟩
       runPackedLoop env pp.words pcByte hi mem
-        (CallBank.initEmpty retCount true)
+        (CallBank.initEmpty retCount)
         ⟨P, pp, hchk, rfl, rfl, packHaltsByte_of_packStateRel h0 hrel⟩
     | none =>
       runPackedCleanLoop P pp hchk pc hi mem [] retCount h0

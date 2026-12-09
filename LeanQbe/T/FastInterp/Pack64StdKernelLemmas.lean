@@ -1293,7 +1293,7 @@ private theorem stepPackScan_sound {P : Prog} {pp : PackedProg} (hchk : checkPac
     (hp : PackHaltsByte P pcByte hi mem bank)
     {fnIdx : Nat} (hfn' : fnIdx < P.fns.size)
     {d : ScanKernelDesc}
-    (hword' : checkStdKernelWord P pp.dirtyOk fnIdx (P.fns[fnIdx]'hfn')
+    (hword' : checkStdKernelWord P fnIdx (P.fns[fnIdx]'hfn')
       (pcByte >>> 3).toNat (.scan d) = true)
     (h64Eq : System.Platform.numBits = 64)
     {exitOff : Nat} {hi' : ByteArray}
@@ -1305,7 +1305,7 @@ private theorem stepPackScan_sound {P : Prog} {pp : PackedProg} (hchk : checkPac
   have hm := (checkPacked_sound hchk).1
   have hs := packHaltsByte_bankSafe hm hp
   have hliveTab := fnLiveTable_eq_bits hfn'
-  obtain ⟨_, hwf, hcl, hpcHdr, huniqHdr, hexits, hchkS, hbS, hlS, hsubS⟩ :=
+  obtain ⟨hwf, hcl, hpcHdr, huniqHdr, hexits, hchkS, hbS, hlS, hsubS⟩ :=
     checkStdKernelWord_scan hword'
   have hg : ProgLiveGate P := ⟨hwf, hcl, (checkMeta_progLiveGate hm).2.2⟩
   have hchkU := checkScanKernelAt_unpack hchkS
@@ -1583,7 +1583,7 @@ public theorem stepPackLimbStd_sound (P : Prog) (pp : PackedProg)
   have hfnEq : env.fns.uget ent.fnIdx.toUSize (by rw [hfns, UInt32.toNat_toUSize]; exact hfn') =
       P.fns[fnIdx]'hfn' :=
     array_uget_congr_arr hfns ent.fnIdx.toUSize fnIdx (UInt32.toNat_toUSize ent.fnIdx) _ hfn'
-  have hword' : checkStdKernelWord P pp.dirtyOk fnIdx (P.fns[fnIdx]'hfn')
+  have hword' : checkStdKernelWord P fnIdx (P.fns[fnIdx]'hfn')
       (pcByte >>> 3).toNat ent.desc = true := by
     simpa only [fnIdx, hentEq] using hword
   have hliveTab : fnLiveTable P fnIdx =
@@ -1601,7 +1601,7 @@ public theorem stepPackLimbStd_sound (P : Prog) (pp : PackedProg)
       rw [hdesc] at hrun; unfold execStdKernelHi at hrun; dsimp only at hrun; cases hrun
     | mem d =>
       rw [hdesc] at hword' hrun; unfold execStdKernelHi at hrun; dsimp only at hrun
-      obtain ⟨_, hwf, _, hpcHdr, huniqHdr, hexFn, hexCode, huniqExit, hchkM⟩ :=
+      obtain ⟨hwf, _, hpcHdr, huniqHdr, hexFn, hexCode, huniqExit, hchkM⟩ :=
         checkStdKernelWord_mem hword'
       cases hsub : execMemKernelHi d hi mem hs.hhi with
       | fallback _ _ => rw [hsub] at hrun; cases hrun
@@ -1617,7 +1617,7 @@ public theorem stepPackLimbStd_sound (P : Prog) (pp : PackedProg)
           hpcEnd hrel (by simpa [fnLiveRow, hliveTab] using hag)
     | leb128 d =>
       rw [hdesc] at hword' hrun; unfold execStdKernelHi at hrun; dsimp only at hrun
-      obtain ⟨_, hwf, _, hpcHdr, huniqHdr, hexits, hchkL⟩ := checkStdKernelWord_leb128 hword'
+      obtain ⟨hwf, _, hpcHdr, huniqHdr, hexits, hchkL⟩ := checkStdKernelWord_leb128 hword'
       cases hlin : execLeb128KernelHiLin d hi mem hs.hhi with
       | fallback _ _ => rw [hlin] at hrun; cases hrun
       | ok ex hi0 mem0 =>
@@ -1636,7 +1636,7 @@ public theorem stepPackLimbStd_sound (P : Prog) (pp : PackedProg)
           hpcEnd hrel (by simpa [fnLiveRow, hliveTab] using hag)
     | memBit d =>
       rw [hdesc] at hword' hrun; unfold execStdKernelHi at hrun; dsimp only at hrun
-      obtain ⟨_, hwf, _, hpcHdr, huniqHdr, hexits, hchkB⟩ := checkStdKernelWord_memBit hword'
+      obtain ⟨hwf, _, hpcHdr, huniqHdr, hexits, hchkB⟩ := checkStdKernelWord_memBit hword'
       cases hsub : execMemBitKernelHi d hi mem hs.hhi with
       | fallback _ _ => rw [hsub] at hrun; cases hrun
       | ok ex hi0 mem0 =>
@@ -1655,7 +1655,7 @@ public theorem stepPackLimbStd_sound (P : Prog) (pp : PackedProg)
           hpcEnd hrel (by simpa [fnLiveRow, hliveTab] using hag)
     | limbAdd d =>
       rw [hdesc] at hword' hrun; unfold execStdKernelHi at hrun; dsimp only at hrun
-      obtain ⟨_, hwf, hcl, hpcHdr, huniqHdr, hexFn, hexCode, _, hchkA, hbA, hlA, hsubA⟩ :=
+      obtain ⟨hwf, hcl, hpcHdr, huniqHdr, hexFn, hexCode, _, hchkA, hbA, hlA, hsubA⟩ :=
         checkStdKernelWord_limbAdd hword'
       by_cases h64 : (System.Platform.numBits == 64) = true
       · simp only [h64, ↓reduceIte] at hrun
@@ -1698,7 +1698,7 @@ public theorem stepPackLimbStd_sound (P : Prog) (pp : PackedProg)
       · simp only [h64, Bool.false_eq_true, ↓reduceIte] at hrun; cases hrun
     | indirectScan d =>
       rw [hdesc] at hword' hrun; unfold execStdKernelHi at hrun; dsimp only at hrun
-      obtain ⟨_, hwf, _, hpcHdr, huniqHdr, hexits, hchkI⟩ :=
+      obtain ⟨hwf, _, hpcHdr, huniqHdr, hexits, hchkI⟩ :=
         checkStdKernelWord_indirectScan hword'
       rw [hfnEq]
       have hns := bankCfg_numSlots_le hm hp hfn' huniqHdr
@@ -1711,7 +1711,7 @@ public theorem stepPackLimbStd_sound (P : Prog) (pp : PackedProg)
         hpcEnd hrel (by simpa [fnLiveRow, hliveTab] using hag)
     | sortShift d =>
       rw [hdesc] at hword' hrun; unfold execStdKernelHi at hrun; dsimp only at hrun
-      obtain ⟨_, hwf, _, hpcHdr, huniqHdr, hexFn, hexCode, huniqExit, hchkSS⟩ :=
+      obtain ⟨hwf, _, hpcHdr, huniqHdr, hexFn, hexCode, huniqExit, hchkSS⟩ :=
         checkStdKernelWord_sortShift hword'
       cases hsub : execSortShiftHi d hi mem hs.hhi with
       | fallback _ _ => rw [hsub] at hrun; cases hrun
@@ -1728,7 +1728,7 @@ public theorem stepPackLimbStd_sound (P : Prog) (pp : PackedProg)
     | addMul d =>
       rw [hdesc] at hword' hrun
       rw [execStdKernelHi_addMul_eq] at hrun
-      obtain ⟨_, hwf, _, hpcHdr, huniqHdr, hexFn, hexCode, huniqExit, hchkAM⟩ :=
+      obtain ⟨hwf, _, hpcHdr, huniqHdr, hexFn, hexCode, huniqExit, hchkAM⟩ :=
         checkStdKernelWord_addMul hword'
       cases hsub : execAddMulHi d hi mem hs.hhi with
       | none => rw [hsub] at hrun; cases hrun

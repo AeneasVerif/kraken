@@ -87,7 +87,7 @@ Deterministic differential parity (`RB64.run`, RB64 `AVM.run`, RB64 `runPackedSa
    `Kissat`).
 2. `LcnfC0BigNum` / `BigNumGmpP1` / `BigNumGmpP2` (`rtR0R1Mod`), `LcnfC0Full` (`rtC0CoreMod`),
    and `LcnfSoftFloatBigRat` (`softFloatMod`, `rtC0FullMod`, `rtC0FullWithBigRatMod`).
-3. Hard `pp.dirtyOk == true` parity, post-6b `checkPacked` (`verifySuperDead`), `op 128`, `op 129`,
+3. Hard post-6b `checkPacked` (`verifySuperDead`), `op 128`, `op 129`,
    `op 130` subops `0..9`, `skipDead`/chain superop census, CISC-amode census, and `ldBool` cold
    delta (`0` in RB64 vs `1` in legacy FI).
 -/
@@ -132,7 +132,6 @@ private structure StaticCensus where
   amodeInstrs : Nat
   amodeWords : Nat
   packedValid : Bool
-  dirtyOk : Bool
   deriving Repr, BEq
 
 private def isAmodeInstr : FastInterp.Instr → Bool
@@ -200,7 +199,6 @@ private def collectCensus (P : FastInterp.Prog) (pp : PackedProg) : StaticCensus
     amodeInstrs := amIns
     amodeWords := amW
     packedValid := checkPacked P pp
-    dirtyOk := pp.dirtyOk
   }
 
 private structure DualBuild where
@@ -325,7 +323,7 @@ private def diffParityArgs (db : DualBuild) (entry : String)
   | _, _, _, _, _ => false
 
 /-- Core static parity gate checked across every corpus module:
-`R.wf`, `R.closed`, post-6b `checkPacked` (`verifySuperDead`), `dirtyOk == true`,
+`R.wf`, `R.closed`, post-6b `checkPacked` (`verifySuperDead`),
 `coldLdBool == 0`, `coldOp255 <= legacy`, exact `op 128` & `op 129`, and exact `op 130` subops
 `{0, 1, 2, 3, 4, 6, 7, 9}` (subops `5` `natGcd` and `8` `float64` are tracked explicitly pending
 `RB64-PR4` canonical templates). -/
@@ -335,7 +333,6 @@ private def coreStaticGate (db : DualBuild) : Bool :=
   let subEq (k : Nat) := r.stdSubops.getD k 0 == f.stdSubops.getD k 0
   db.rProg.wf && db.rProg.closed &&
   r.packedValid && f.packedValid &&
-  r.dirtyOk && f.dirtyOk &&
   r.fns == f.fns &&
   r.coldLdBool == 0 && r.coldLdBool ≤ f.coldLdBool &&
   r.coldOp255 ≤ f.coldOp255 &&

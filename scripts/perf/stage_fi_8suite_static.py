@@ -465,7 +465,7 @@ def decodeP64Prog (b : ByteArray) : Option PackedProg :=
   else if rdU8 b 0 != 76 || rdU8 b 1 != 81 || rdU8 b 2 != 80 || rdU8 b 3 != 54 ||
           rdU8 b 4 != 52 || rdU8 b 5 != 86 || rdU8 b 6 != 48 || rdU8 b 7 != 49 then none
   else
-    let dirtyOk := rdU32 b 12 != 0
+    -- Offset 12 is reserved (formerly `dirtyOk`; always 1 since `checkMeta` enforces `ProgLiveGate`).
     let wLen := (rdU32 b 16).toNat
     let cLen := (rdU32 b 20).toNat
     let fCnt := (rdU32 b 24).toNat
@@ -497,7 +497,6 @@ def decodeP64Prog (b : ByteArray) : Option PackedProg :=
             fnNames := #[]
             limbs := limbs
             stdKernels := stdKernels
-            dirtyOk := dirtyOk
           }
       | _, _, _ => none
 
@@ -844,7 +843,7 @@ def serializeP64 (pp : PackedProg) (entryIdx : Nat) : ByteArray := Id.run do
   for ch in [76, 81, 80, 54, 52, 86, 48, 49] do
     out := out.push (UInt8.ofNat ch)
   out := pushU32 out (UInt32.ofNat entryIdx)
-  out := pushU32 out (if pp.dirtyOk then 1 else 0)
+  out := pushU32 out 1
   out := pushU32 out (UInt32.ofNat pp.words.size)
   out := pushU32 out (UInt32.ofNat pp.consts.size)
   out := pushU32 out (UInt32.ofNat pp.fns.size)
@@ -948,8 +947,7 @@ def emitOne (name : String) (M : Module) (entrySym : String) (outPath : String) 
   | none => throw (IO.userError s!"decodeP64Prog roundtrip returned none on {{name}}")
   | some pp2 =>
     if pp2.words != pp.words || pp2.consts != pp.consts || pp2.cold != pp.cold ||
-       pp2.fns != pp.fns || pp2.limbs != pp.limbs || pp2.stdKernels != pp.stdKernels ||
-       pp2.dirtyOk != pp.dirtyOk then
+       pp2.fns != pp.fns || pp2.limbs != pp.limbs || pp2.stdKernels != pp.stdKernels then
       throw (IO.userError s!"decodeP64Prog roundtrip mismatch on {{name}}")
   IO.FS.writeBinFile outPath blob
   let wc := scanWordCensus pp.words
@@ -983,7 +981,6 @@ def emitOne (name : String) (M : Module) (entrySym : String) (outPath : String) 
     ",\\"superop_skipdead_count\\":" ++ toString wc.superSkipDead ++
     ",\\"amode_instrs\\":" ++ toString amodeInstrs ++
     ",\\"amode_words\\":" ++ toString wc.amodeWords ++
-    ",\\"dirty_ok\\":" ++ (if pp.dirtyOk then "true" else "false") ++
     ",\\"p64_bytes\\":" ++ toString blob.size ++ rb64Extra ++ "}}"
 
 {"".join(wrappers)}

@@ -75,7 +75,7 @@ private theorem bn_pack64_sound {prog : Prog}
         let rPack := runFastInterpPacked V pp bs1 b 192 trivial hFit
         rPack == rSafe
       else false
-    P.fns.size == 81 && checkPacked V.P pp && pp.dirtyOk && pp.limbs.size == 5 &&
+    P.fns.size == 81 && checkPacked V.P pp && pp.limbs.size == 5 &&
       checkCase 0 a4 b4 && checkCase 1 a4 b4 && checkCase 2 a4 b2
 
 

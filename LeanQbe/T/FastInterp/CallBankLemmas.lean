@@ -324,8 +324,8 @@ public theorem flatStack_congr {f1 f2 : Array ByteArray} {c1 c2 : ByteArray} :
     · exact flatStack_congr d (fun k hk => hf k (by omega)) (fun s hs => hc s (by omega))
 
 public theorem CallBank.ofSavedFrames_ok (stk : List VM.SavedFrame) (retCount : UInt16)
-    (dirtyOk : Bool) (hstk : ∀ sf ∈ stk, sf.hi.size < USize.size) :
-    CallBankOk (CallBank.ofSavedFrames stk retCount dirtyOk) := by
+    (hstk : ∀ sf ∈ stk, sf.hi.size < USize.size) :
+    CallBankOk (CallBank.ofSavedFrames stk retCount) := by
   have h32 : 2 ^ 32 ≤ USize.size := USize.le_size
   have hmd := callBankMaxDepth_toNat
   have hctl_sz : (Frame.initRegs 32).size = 256 := Frame.initRegs_size 32
@@ -340,18 +340,17 @@ public theorem CallBank.ofSavedFrames_ok (stk : List VM.SavedFrame) (retCount : 
   change ((Array.replicate 16 ByteArray.empty)[i]'hi').size < USize.size
   rw [heq]; change 0 < USize.size; omega
 
-public theorem CallBank.ofSavedFrames_toStack (stk : List VM.SavedFrame) (retCount : UInt16)
-    (dirtyOk : Bool) :
-    (CallBank.ofSavedFrames stk retCount dirtyOk).toStack = stk := by
+public theorem CallBank.ofSavedFrames_toStack (stk : List VM.SavedFrame) (retCount : UInt16) :
+    (CallBank.ofSavedFrames stk retCount).toStack = stk := by
   simp [CallBank.toStack, CallBank.ofSavedFrames, flatStack]
 
-public theorem CallBank.initEmpty_ok (retCount : UInt16) (dirtyOk : Bool) :
-    CallBankOk (CallBank.initEmpty retCount dirtyOk) :=
-  CallBank.ofSavedFrames_ok [] retCount dirtyOk (fun _ hx => by cases hx)
+public theorem CallBank.initEmpty_ok (retCount : UInt16) :
+    CallBankOk (CallBank.initEmpty retCount) :=
+  CallBank.ofSavedFrames_ok [] retCount (fun _ hx => by cases hx)
 
-public theorem CallBank.initEmpty_toStack (retCount : UInt16) (dirtyOk : Bool) :
-    (CallBank.initEmpty retCount dirtyOk).toStack = [] :=
-  CallBank.ofSavedFrames_toStack [] retCount dirtyOk
+public theorem CallBank.initEmpty_toStack (retCount : UInt16) :
+    (CallBank.initEmpty retCount).toStack = [] :=
+  CallBank.ofSavedFrames_toStack [] retCount
 
 /-! ## 2. Abstract Specifications of `CallBank.execCall` and `CallBank.execRet` -/
 
@@ -405,22 +404,21 @@ private theorem growFrames_elem_lt (frames : Array ByteArray) (need : USize)
 
 private theorem execCallOverflowFields_spec (fns : Array FnInfo) (pc : USize)
     (hi : ByteArray) (frames : Array ByteArray) (ctl : ByteArray)
-    (overflow : List VM.SavedFrame) (depth : USize) (retCount : UInt16) (dirtyOk : Bool)
+    (overflow : List VM.SavedFrame) (depth : USize) (retCount : UInt16)
     (fnIdx : UInt32) (argBase retBase : Slot)
     (hhi : hi.size < USize.size)
-    (hbank : CallBankOk ⟨frames, ctl, overflow, depth, retCount, dirtyOk⟩)
+    (hbank : CallBankOk ⟨frames, ctl, overflow, depth, retCount⟩)
     (hfn : fnIdx.toNat < fns.size)
     (harg : Frame.SliceOk hi argBase (fns[fnIdx.toNat]'hfn).arity)
     (har : (fns[fnIdx.toNat]'hfn).arity.toNat ≤ (fns[fnIdx.toNat]'hfn).numSlots.toNat) :
-    let res := CallBank.execCallOverflowFields fns pc hi frames ctl overflow depth retCount dirtyOk
+    let res := CallBank.execCallOverflowFields fns pc hi frames ctl overflow depth retCount
       fnIdx argBase retBase hhi hfn harg har
     let callee := fns[fnIdx.toNat]'hfn
     res.1 = callee.entry.toUSize ∧
     CallBankOk res.2.2 ∧
-    res.2.2.dirtyOk = dirtyOk ∧
     res.2.2.retCount = callee.retCount ∧
     res.2.2.toStack = ⟨pc + 1, hi, retBase, retCount⟩ ::
-      CallBank.toStack ⟨frames, ctl, overflow, depth, retCount, dirtyOk⟩ ∧
+      CallBank.toStack ⟨frames, ctl, overflow, depth, retCount⟩ ∧
     ∃ (callee0 : ByteArray) (hcal_ge : callee.numSlots.toNat * 8 ≤ callee0.size)
       (hcal_lt : callee0.size < USize.size),
       res.2.1 = Frame.copySlice hi argBase callee0 0 callee.arity harg
@@ -438,16 +436,16 @@ private theorem execCallOverflowFields_spec (fns : Array FnInfo) (pc : USize)
   unfold CallBank.execCallOverflowFields
   dsimp only
   have hok' : CallBankOk ⟨frames, ctl, ⟨pc + 1, hi, retBase, retCount⟩ :: overflow,
-      depth, (fns.uget fnIdx.toUSize hfn_u).retCount, dirtyOk⟩ := by
+      depth, (fns.uget fnIdx.toUSize hfn_u).retCount⟩ := by
     refine ⟨hbank_d, hbank_f, hbank_c, hbank_cmax, hbank_fsz, fun sf hsf => ?_⟩
     rcases List.mem_cons.mp hsf with rfl | hmem
     · exact hhi
     · exact hbank_ov sf hmem
   have hts : CallBank.toStack ⟨frames, ctl, ⟨pc + 1, hi, retBase, retCount⟩ :: overflow,
-      depth, (fns.uget fnIdx.toUSize hfn_u).retCount, dirtyOk⟩ =
+      depth, (fns.uget fnIdx.toUSize hfn_u).retCount⟩ =
       ⟨pc + 1, hi, retBase, retCount⟩ ::
-        CallBank.toStack ⟨frames, ctl, overflow, depth, retCount, dirtyOk⟩ := rfl
-  refine ⟨by rw [hcal_eq], hok', rfl, by rw [hcal_eq], hts, ?_⟩
+        CallBank.toStack ⟨frames, ctl, overflow, depth, retCount⟩ := rfl
+  refine ⟨by rw [hcal_eq], hok', by rw [hcal_eq], hts, ?_⟩
   refine ⟨Frame.initRegs (fns[fnIdx.toNat]'hfn).numSlots,
     Nat.le_of_eq (Frame.initRegs_size _).symm,
     Frame.initRegs_lt_usize _, ?_⟩
@@ -464,7 +462,7 @@ private theorem execCallOverflowFields_spec (fns : Array FnInfo) (pc : USize)
     intro c1 c2 hc ha1 ha2 hs1 hs2; subst hc; rfl
   exact hcongr _ _ hcal_eq (hcal_eq ▸ harg) harg (hcal_eq ▸ har) har
 
-/-- Complete specification of `CallBank.execCall`: preserves `CallBankOk`, `dirtyOk`, pushes
+/-- Complete specification of `CallBank.execCall`: preserves `CallBankOk`, pushes
 `⟨pc + 1, hi, retBase, bank.retCount⟩` onto `bank.toStack`, and returns a callee frame buffer
 copied from `hi[argBase .. argBase + arity)` into a recycled buffer of size `≥ numSlots * 8`. -/
 public theorem CallBank.execCall_spec (fns : Array FnInfo) (pc : USize)
@@ -477,14 +475,13 @@ public theorem CallBank.execCall_spec (fns : Array FnInfo) (pc : USize)
     let callee := fns[fnIdx.toNat]'hfn
     res.1 = callee.entry.toUSize ∧
     CallBankOk res.2.2 ∧
-    res.2.2.dirtyOk = bank.dirtyOk ∧
     res.2.2.retCount = callee.retCount ∧
     res.2.2.toStack = ⟨pc + 1, hi, retBase, bank.retCount⟩ :: bank.toStack ∧
     ∃ (callee0 : ByteArray) (hcal_ge : callee.numSlots.toNat * 8 ≤ callee0.size)
       (hcal_lt : callee0.size < USize.size),
       res.2.1 = Frame.copySlice hi argBase callee0 0 callee.arity harg
         (VM.callee_slice_ok_of_size callee0 callee hcal_ge har) hhi hcal_lt := by
-  rcases bank with ⟨frames, ctl, overflow, depth, retCount, dirtyOk⟩
+  rcases bank with ⟨frames, ctl, overflow, depth, retCount⟩
   have hbank_d : depth.toNat ≤ callBankMaxDepth.toNat := hbank.1
   have hbank_f : depth.toNat < frames.size := hbank.2.1
   have hbank_c : depth.toNat * 16 ≤ ctl.size := hbank.2.2.1
@@ -498,7 +495,7 @@ public theorem CallBank.execCall_spec (fns : Array FnInfo) (pc : USize)
   cases overflow with
   | cons saved restOv =>
     unfold CallBank.execCallOverflow
-    exact execCallOverflowFields_spec fns pc hi frames ctl (saved :: restOv) depth retCount dirtyOk
+    exact execCallOverflowFields_spec fns pc hi frames ctl (saved :: restOv) depth retCount
       fnIdx argBase retBase hhi hbank hfn harg har
   | nil =>
     dsimp only
@@ -533,7 +530,7 @@ public theorem CallBank.execCall_spec (fns : Array FnInfo) (pc : USize)
         array_uset_elem_lt frames0 (depth + 1) ByteArray.empty hd1_lt
           (by change 0 < USize.size; omega) hf0_sz
       have hok' : CallBankOk ⟨frames2, ctl1, [], depth + 1,
-          (fns.uget fnIdx.toUSize hfn_u).retCount, dirtyOk⟩ := by
+          (fns.uget fnIdx.toUSize hfn_u).retCount⟩ := by
         refine ⟨by change (depth + 1).toNat ≤ callBankMaxDepth.toNat; omega, ?_, ?_, ?_, ?_,
           fun _ hx => by cases hx⟩
         · change (depth + 1).toNat < frames2.size
@@ -544,9 +541,9 @@ public theorem CallBank.execCall_spec (fns : Array FnInfo) (pc : USize)
           rw [writeCtl_size]; exact hctl_le
         · exact array_uset_elem_lt sw.2 depth hi (hsw2_sz.symm ▸ hd0_lt) hhi hsw2_elem
       have hts : (CallBank.toStack ⟨frames2, ctl1, [], depth + 1,
-          (fns.uget fnIdx.toUSize hfn_u).retCount, dirtyOk⟩) =
+          (fns.uget fnIdx.toUSize hfn_u).retCount⟩) =
           ⟨pc + 1, hi, retBase, retCount⟩ ::
-            CallBank.toStack ⟨frames, ctl, [], depth, retCount, dirtyOk⟩ := by
+            CallBank.toStack ⟨frames, ctl, [], depth, retCount⟩ := by
         simp only [CallBank.toStack, List.nil_append, hd1_nat, flatStack]
         congr 1
         · congr 1
@@ -568,7 +565,7 @@ public theorem CallBank.execCall_spec (fns : Array FnInfo) (pc : USize)
             rw [writeCtl_readSlot_old ctl0 depth (pc + 1) retBase retCount hd_lt hctl_ge hctl_le hs]
             have hmd := callBankMaxDepth_toNat
             exact growCtl_readSlot_old hd_lt hbank_cmax (by omega) (by omega)
-      refine ⟨by rw [hcal_eq], hok', trivial, by rw [hcal_eq], hts, ?_⟩
+      refine ⟨by rw [hcal_eq], hok', by rw [hcal_eq], hts, ?_⟩
       refine ⟨acquireFrame sw.1 (fns[fnIdx.toNat]'hfn).numSlots,
         acquireFrame_size_ge sw.1 _ hcand_sz,
         acquireFrame_size_lt sw.1 _ hcand_sz, ?_⟩
@@ -587,7 +584,7 @@ public theorem CallBank.execCall_spec (fns : Array FnInfo) (pc : USize)
         intro c1 c2 hc ha1 ha2 hs1 hs2; subst hc; rfl
       exact hcongr _ _ hcal_eq (hcal_eq ▸ harg) harg (hcal_eq ▸ har) har
     · simp only [hd_ltU, ↓reduceDIte]
-      exact execCallOverflowFields_spec fns pc hi frames ctl [] depth retCount dirtyOk
+      exact execCallOverflowFields_spec fns pc hi frames ctl [] depth retCount
         fnIdx argBase retBase hhi hbank hfn harg har
 
 /-- Specification of `CallBank.execRet` when `bank.toStack = []` (top-level halt). -/
@@ -600,7 +597,7 @@ public theorem CallBank.execRet_nil (hi mem : ByteArray) (bank : CallBank)
     (hnil : bank.toStack = []) :
     CallBank.execRet hi mem bank resBase hhi hbank hres hstk =
       .done (Frame.readSlice hi resBase bank.retCount hres hhi) mem := by
-  rcases bank with ⟨frames, ctl, overflow, depth, retCount, dirtyOk⟩
+  rcases bank with ⟨frames, ctl, overflow, depth, retCount⟩
   cases overflow with
   | cons saved rest =>
     simp [CallBank.toStack] at hnil
@@ -631,10 +628,9 @@ public theorem CallBank.execRet_cons (hi mem : ByteArray) (bank : CallBank)
         .next s.pc (Frame.copySlice hi resBase s.hi s.retBase bank.retCount hres hs.2 hhi hs.1)
           mem bank' ∧
       CallBankOk bank' ∧
-      bank'.dirtyOk = bank.dirtyOk ∧
       bank'.retCount = s.retCount ∧
       bank'.toStack = rest := by
-  rcases bank with ⟨frames, ctl, overflow, depth, retCount, dirtyOk⟩
+  rcases bank with ⟨frames, ctl, overflow, depth, retCount⟩
   have hbank_d : depth.toNat ≤ callBankMaxDepth.toNat := hbank.1
   have hbank_f : depth.toNat < frames.size := hbank.2.1
   have hbank_c : depth.toNat * 16 ≤ ctl.size := hbank.2.2.1
@@ -646,7 +642,7 @@ public theorem CallBank.execRet_cons (hi mem : ByteArray) (bank : CallBank)
   | cons saved restOv =>
     simp only [CallBank.toStack, List.cons_append, List.cons.injEq] at hcons
     rcases hcons with ⟨rfl, rfl⟩
-    refine ⟨⟨frames, ctl, restOv, depth, saved.retCount, dirtyOk⟩, ?_, ?_, rfl, rfl, rfl⟩
+    refine ⟨⟨frames, ctl, restOv, depth, saved.retCount⟩, ?_, ?_, rfl, rfl⟩
     · unfold CallBank.execRet CallBank.execRetOverflow; dsimp only; rw [Frame.copyRetFast_eq]
     · exact ⟨hbank_d, hbank_f, hbank_c, hbank_cmax, hbank_fsz,
         fun sf hsf => hbank_ov sf (List.mem_cons_of_mem saved hsf)⟩
@@ -671,13 +667,13 @@ public theorem CallBank.execRet_cons (hi mem : ByteArray) (bank : CallBank)
     let frames2 := sw.2.uset depth parked (hsw2_sz.symm ▸ hbank_f)
     let bank' : CallBank :=
       ⟨frames2, ctl, [], depth - 1,
-        readCtlRetCount ctl (depth - 1) hd1_lt_max hctl_ge hbank_cmax, dirtyOk⟩
+        readCtlRetCount ctl (depth - 1) hd1_lt_max hctl_ge hbank_cmax⟩
     have hpc_eq := readCtlPcD_eq hd1_lt_max hctl_ge hbank_cmax
     have hrb_eq := readCtlRetBaseD_eq hd1_lt_max hctl_ge hbank_cmax
     have hrc_eq := readCtlRetCountD_eq hd1_lt_max hctl_ge hbank_cmax
     have hhi_eq : frames.getD (depth - 1).toNat ByteArray.empty = sw.1 := by
       simp [sw, uswapAt, Array.getD, Array.uget, hd1_lt]
-    refine ⟨bank', ?_, ?_, rfl, ?_, ?_⟩
+    refine ⟨bank', ?_, ?_, ?_, ?_⟩
     · unfold CallBank.execRet
       dsimp only
       simp only [hpos, ↓reduceDIte]

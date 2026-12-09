@@ -64,8 +64,8 @@ public abbrev ld1dOpcode : UInt8 := 141
 public abbrev st1dOpcode : UInt8 := 142
 
 /-- Packed 8-byte little-endian FastInterp program with deduplicated 64-bit constant pool,
-cold `Instr` fallback table, validated `LimbKernelDesc` & `StdKernelEntry` side-tables, and
-uninit-entry dirty-frame eligibility flag (`0` proof dependencies, `M1`-clean). -/
+cold `Instr` fallback table, and validated `LimbKernelDesc` & `StdKernelEntry` side-tables
+(`0` proof dependencies, `M1`-clean). -/
 public structure PackedProg where
   words : ByteArray
   consts : ByteArray
@@ -74,8 +74,11 @@ public structure PackedProg where
   fnNames : Array String
   limbs : Array LimbKernelDesc := #[]
   stdKernels : Array StdKernelEntry := #[]
-  dirtyOk : Bool := false
   deriving Inhabited
+
+/-- Zero-cost compatibility accessor for file-disjoint `RB64/**` modules; `PackedProg` no longer
+stores a `dirtyOk` struct field because `checkMeta` enforces `ProgLiveGate` unconditionally. -/
+@[expose, inline] public def PackedProg.dirtyOk (_ : PackedProg) : Bool := true
 
 /-- Maximum packed bytecode size (`< 2^32`, guaranteeing `8 * code.size < 2^32 ≤ USize.size`). -/
 @[expose] public def packWordsLimit : Nat := 4294967296
@@ -453,7 +456,8 @@ definitionally). -/
         | some fn => checkLimbDescInFn P fn desc
 
 /-- Metadata validation for `PackedProg` against `Prog`, including `limbs` side-table validation
-and the `dirtyOk` uninit-entry liveness gate (`P.wf && progClosed P && checkProgLiveEntry P`). -/
+and the unconditional uninit-entry liveness gate (`P.wf && progClosed P && checkProgLiveEntry P`).
+-/
 @[expose] public def checkMeta (P : Prog) (pp : PackedProg) : Bool :=
   decide (P.code.size < packCodeLimit) &&
   decide (pp.words.size == P.code.size * 8) &&
@@ -464,7 +468,7 @@ and the `dirtyOk` uninit-entry liveness gate (`P.wf && progClosed P && checkProg
   (pp.fns == P.fns) &&
   (pp.fnNames == P.fnNames) &&
   checkLimbSideTable P pp.limbs &&
-  (pp.dirtyOk && P.wf && progClosed P && checkProgLiveEntry P) &&
+  (P.wf && progClosed P && checkProgLiveEntry P) &&
   decide (pp.stdKernels.size < 65536)
 
 /-- Validate every `limbOpcode` (`128`) and `natDivOpcode` (`129`) word at `pc ∈ [i .. code.size)`
@@ -481,7 +485,7 @@ slices all hold. -/
       if op == limbOpcode then
         let limbIdx := (pb1 pp.words off hoff hlt).toNat
         let fnIdx := (pfn23 pp.words off hoff hlt).toNat
-        pp.dirtyOk && P.wf && progClosed P &&
+        P.wf && progClosed P &&
         match pp.limbs[limbIdx]?, P.fns[fnIdx]? with
         | some desc, some fn =>
           let slice := extractSlice P.code fn
@@ -510,7 +514,7 @@ slices all hold. -/
         | some ent =>
           (subop == ent.desc.subop) &&
           match P.fns[ent.fnIdx.toNat]? with
-          | some fn => checkStdKernelWord P pp.dirtyOk ent.fnIdx.toNat fn i ent.desc
+          | some fn => checkStdKernelWord P ent.fnIdx.toNat fn i ent.desc
           | none => false
         | none => false
       else
@@ -760,13 +764,7 @@ public theorem checkMeta_progLiveGate {P : Prog} {pp : PackedProg} (h : checkMet
     P.wf = true ∧ progClosed P = true ∧ checkProgLiveEntry P = true := by
   unfold checkMeta at h
   simp only [Bool.and_eq_true] at h
-  exact ⟨h.1.2.1.1.2, h.1.2.1.2, h.1.2.2⟩
-
-public theorem checkMeta_dirtyOk {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
-    pp.dirtyOk = true := by
-  unfold checkMeta at h
-  simp only [Bool.and_eq_true] at h
-  exact h.1.2.1.1.1
+  exact ⟨h.1.2.1.1, h.1.2.1.2, h.1.2.2⟩
 
 public theorem checkMeta_stdKernels_lt {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     pp.stdKernels.size < 65536 := by
@@ -1207,7 +1205,7 @@ private theorem verifyMacroWordsLoop_spec (P : Prog) (pp : PackedProg)
         (op = limbOpcode →
           let limbIdx := (pb1 pp.words off hoff hlt).toNat
           let fnIdx := (pfn23 pp.words off hoff hlt).toNat
-          pp.dirtyOk = true ∧ P.wf = true ∧ progClosed P = true ∧
+          P.wf = true ∧ progClosed P = true ∧
           ∃ (hl : limbIdx < pp.limbs.size) (hfn : fnIdx < P.fns.size),
             let desc := pp.limbs[limbIdx]'hl
             let fn := P.fns[fnIdx]'hfn
@@ -1235,7 +1233,7 @@ private theorem verifyMacroWordsLoop_spec (P : Prog) (pp : PackedProg)
             let ent := pp.stdKernels[kIdx]'hk
             subop = ent.desc.subop ∧
             ∃ (hfn : ent.fnIdx.toNat < P.fns.size),
-              checkStdKernelWord P pp.dirtyOk ent.fnIdx.toNat (P.fns[ent.fnIdx.toNat]'hfn) pc
+              checkStdKernelWord P ent.fnIdx.toNat (P.fns[ent.fnIdx.toNat]'hfn) pc
                 ent.desc = true)
   | i, hloop, pc, hipc, hpc => by
     unfold verifyMacroWordsLoop at hloop
@@ -1247,7 +1245,7 @@ private theorem verifyMacroWordsLoop_spec (P : Prog) (pp : PackedProg)
       refine ⟨?_, ?_, ?_⟩
       · intro h128
         simp only [h128, beq_self_eq_true, ↓reduceIte, Bool.and_eq_true] at hok
-        rcases hok with ⟨⟨⟨hdir, hwf⟩, hcl⟩, hmatch⟩
+        rcases hok with ⟨⟨hwf, hcl⟩, hmatch⟩
         cases hl : pp.limbs[(pb1 pp.words (USize.ofNat (pc * 8)) _ hlt).toNat]? with
         | none => rw [hl] at hmatch; cases hmatch
         | some desc =>
@@ -1260,7 +1258,7 @@ private theorem verifyMacroWordsLoop_spec (P : Prog) (pp : PackedProg)
             have hlEq := (Array.getElem?_eq_some_iff.mp hl).2
             have hfLt := (Array.getElem?_eq_some_iff.mp hfn).1
             have hfEq := (Array.getElem?_eq_some_iff.mp hfn).2
-            refine ⟨hdir, hwf, hcl, hlLt, hfLt, ?_⟩
+            refine ⟨hwf, hcl, hlLt, hfLt, ?_⟩
             dsimp only
             rw [hlEq, hfEq]
             exact ⟨hmatch.1.1.1.1.1.1, hmatch.1.1.1.1.1.2, hmatch.1.1.1.1.2, hmatch.1.1.1.2,
@@ -1340,7 +1338,7 @@ public theorem checkPacked_limb_sound {P : Prog} {pp : PackedProg}
     let hlt := checkMeta_words_lt (checkPacked_sound hchk).1
     let limbIdx := (pb1 pp.words (pc * 8) hf hlt).toNat
     let fnIdx := (pfn23 pp.words (pc * 8) hf hlt).toNat
-    pp.dirtyOk = true ∧ P.wf = true ∧ progClosed P = true ∧
+    P.wf = true ∧ progClosed P = true ∧
     ∃ (hl : limbIdx < pp.limbs.size) (hfn : fnIdx < P.fns.size),
       let desc := pp.limbs[limbIdx]'hl
       let fn := P.fns[fnIdx]'hfn
@@ -1405,7 +1403,7 @@ public theorem checkPacked_stdKernel_sound {P : Prog} {pp : PackedProg}
       let ent := pp.stdKernels[kIdx]'hk
       subop = ent.desc.subop ∧
       ∃ (hfn : ent.fnIdx.toNat < P.fns.size),
-        checkStdKernelWord P pp.dirtyOk ent.fnIdx.toNat (P.fns[ent.fnIdx.toNat]'hfn) pc.toNat
+        checkStdKernelWord P ent.fnIdx.toNat (P.fns[ent.fnIdx.toNat]'hfn) pc.toNat
           ent.desc = true := by
   have hm := (checkPacked_sound hchk).1
   have hw := checkMeta_words_size hm
@@ -1834,7 +1832,6 @@ public def packProg (P : Prog) : PackedProg := Id.run do
     , cold := #[] }
   for ins in P.code do
     st := encodeOne st ins
-  let dirtyOk := P.wf && progClosed P && checkProgLiveEntry P
   let wfClosed := P.wf && progClosed P
   let limbPairs := recognizeProgLimbKernels P
   let limbsRaw := limbPairs.map Prod.snd
@@ -1845,7 +1842,7 @@ public def packProg (P : Prog) : PackedProg := Id.run do
   let mut cold := st.cold
   let mut skipPcs := Array.replicate P.code.size false
   -- Clear `plan[pc-2..pc]` and record `skipPcs` for `LimbKernel` (`128`) and `NatDiv` (`129`).
-  if dirtyOk && !limbsOk.isEmpty && limbsOk.size < 256 && w.size == P.code.size * 8 then
+  if wfClosed && !limbsOk.isEmpty && limbsOk.size < 256 && w.size == P.code.size * 8 then
     for k in [:limbPairs.size] do
       let (fnIdx, desc) := limbPairs[k]!
       if fnIdx < P.fns.size && fnIdx < 65536 then
@@ -1871,39 +1868,36 @@ public def packProg (P : Prog) : PackedProg := Id.run do
           plan := clearPlanAround plan pc
           skipPcs := skipPcs.set! pc true
   let stdPairs :=
-    if wfClosed && w.size == P.code.size * 8 then recognizeProgStdKernels P dirtyOk skipPcs else #[]
+    if wfClosed && w.size == P.code.size * 8 then recognizeProgStdKernels P skipPcs else #[]
   for (pc, _) in stdPairs do
     plan := clearPlanAround plan pc
   -- Patch superops (skipping any macro-op PCs, overlaps, or `skipDead` sites failing liveness).
   if verifySuperScan P plan && w.size == P.code.size * 8 && w.size < packWordsLimit then
-        -- Precompute per-PC owner function entry and liveness table when `dirtyOk = true`.
+        -- Precompute per-PC owner function entry and liveness table.
         let fnLive : Array (Option (Array (Array UInt64))) :=
-          if dirtyOk then
-            P.fns.map fun fn =>
-              let hasSkip := anyBelow fn.codeLen.toNat fun k =>
-                let pc := fn.entry.toNat + k
-                if pc < plan.size then
-                  let tag := plan[pc]!.toNat
-                  if tag != 0 then
-                    match superTable[tag - 1]? with
-                    | some d => d.skipDead != 0
-                    | none => false
-                  else false
+          P.fns.map fun fn =>
+            let hasSkip := anyBelow fn.codeLen.toNat fun k =>
+              let pc := fn.entry.toNat + k
+              if pc < plan.size then
+                let tag := plan[pc]!.toNat
+                if tag != 0 then
+                  match superTable[tag - 1]? with
+                  | some d => d.skipDead != 0
+                  | none => false
                 else false
-              if hasSkip then
-                some (computeLiveHintsBits P.fns fn (extractSlice P.code fn))
-              else none
-          else #[]
+              else false
+            if hasSkip then
+              some (computeLiveHintsBits P.fns fn (extractSlice P.code fn))
+            else none
         let mut pcFnEntry : Array Nat := Array.replicate P.code.size 0
         let mut pcFnIdx : Array Nat := Array.replicate P.code.size P.fns.size
-        if dirtyOk then
-          for fnIdx in [:P.fns.size] do
-            let fn := P.fns[fnIdx]!
-            for k in [:fn.codeLen.toNat] do
-              let pc := fn.entry.toNat + k
-              if pc < P.code.size then
-                pcFnEntry := pcFnEntry.set! pc fn.entry.toNat
-                pcFnIdx := pcFnIdx.set! pc fnIdx
+        for fnIdx in [:P.fns.size] do
+          let fn := P.fns[fnIdx]!
+          for k in [:fn.codeLen.toNat] do
+            let pc := fn.entry.toNat + k
+            if pc < P.code.size then
+              pcFnEntry := pcFnEntry.set! pc fn.entry.toNat
+              pcFnIdx := pcFnIdx.set! pc fnIdx
         for pc in [:P.code.size] do
           let tag := plan[pc]!.toNat
           if tag != 0 then
@@ -1913,11 +1907,9 @@ public def packProg (P : Prog) : PackedProg := Id.run do
                 w := w.set! (pc * 8) desc.op
               else
                 let liveOpt : Option (Array (Array UInt64)) :=
-                  if dirtyOk then
-                    let fi := pcFnIdx[pc]!
-                    if fi < fnLive.size then fnLive[fi]! else none
-                  else none
-                let entry := if dirtyOk then pcFnEntry[pc]! else 0
+                  let fi := pcFnIdx[pc]!
+                  if fi < fnLive.size then fnLive[fi]! else none
+                let entry := pcFnEntry[pc]!
                 if hwNow : w.size = P.code.size * 8 then
                   if hltNow : w.size < packWordsLimit then
                     let okDead :=
@@ -1932,7 +1924,7 @@ public def packProg (P : Prog) : PackedProg := Id.run do
                       w := w.set! (pc * 8) 5
             | none => pure ()
   -- Patch `LimbKernel` (`128`) macro-op words (preserving original instruction in `cold`).
-  if dirtyOk && !limbsOk.isEmpty && limbsOk.size < 256 && w.size == P.code.size * 8 then
+  if wfClosed && !limbsOk.isEmpty && limbsOk.size < 256 && w.size == P.code.size * 8 then
     for k in [:limbPairs.size] do
       let (fnIdx, desc) := limbPairs[k]!
       if fnIdx < P.fns.size && fnIdx < 65536 then
@@ -1982,7 +1974,6 @@ public def packProg (P : Prog) : PackedProg := Id.run do
     fnNames := P.fnNames
     limbs := limbsOk
     stdKernels := stdKernels
-    dirtyOk := dirtyOk
   }
 
 end LeanQbe.T.FastInterp

@@ -20,7 +20,7 @@ import LeanQbe.T.FastInterp.AVMFrameLemmas
 Re-exports `Pack64VMStep`, `Pack64LimbLemmas`, and `Pack64NatDivLemmas`, and proves
 `stepPacked_sound`, and the fuel-free `runPackedLoop` / `runPackedSafe`
 entry points over pre-scaled `pcByte = pc * 8` and single-bundle 6-arg `CallBank`
-(`(env, w, pcByte, hi, mem, bank)`), supporting `dirtyOk` unzeroed frame reuse, STLF-free `K=32`
+(`(env, w, pcByte, hi, mem, bank)`), supporting liveness-gated frame reuse, STLF-free `K=32`
 superinstructions, and macro-kernel opcodes `128 = LimbKernel` and `129 = NatDivKernel`.
 -/
 

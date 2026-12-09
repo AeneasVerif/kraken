@@ -21,7 +21,7 @@ zero `unsafe`, zero new `@[extern]`):
 2. Total-domain `MemTotal` lifting (`mem.data.toList.At 0#64`), totality of `execLimbKernelAVM`
    whenever `execLimbKernelFrame` succeeds, and 64-bit concrete-to-abstract `AVM.run` lifting.
 3. Full `PackStepSpec` proof for `stepPackLimb` (opcode `128`), covering both the `LimbKernel`
-   fast path (`bank.dirtyOk = true ∧ System.Platform.numBits = 64`) and the `stepPackCold`
+   fast path (`System.Platform.numBits = 64`) and the `stepPackCold`
    fallback.
 -/
 
@@ -1732,7 +1732,7 @@ public theorem stepPackLimb_sound (P : Prog) (pp : PackedProg)
         (pfn23 pp.words ((pcByte >>> 3) * 8) hf' (checkMeta_words_lt hm)).toNat := by
       subst hw
       simp only [fIdxU, UInt16.toNat_toUSize, pfn23_off_eq hpcB hf hf' (checkMeta_words_lt hm)]
-    obtain ⟨_, hwf, _, hl, hfn, hpcHdr, hexitLtFn, hexitLtCode, huniqHdr, huniqExit, hsubHdr,
+    obtain ⟨hwf, _, hl, hfn, hpcHdr, hexitLtFn, hexitLtCode, huniqHdr, huniqExit, hsubHdr,
       hdescOk⟩ := hlim
     let desc := env.limbs.uget lIdxU (by subst henv; rw [hlIdxEq]; exact hl)
     let fn := env.fns.uget fIdxU (by rw [hfns, hfIdxEq]; exact hfn)

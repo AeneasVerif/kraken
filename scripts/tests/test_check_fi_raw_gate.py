@@ -48,7 +48,6 @@ def _make_manifest(suites: list[str] | None = None, *, workload_count: int | Non
         "bytecode_programs": [
             {
                 "stem": "lrat",
-                "dirty_ok": True,
                 "limb_kernels": 0,
                 "std_kernels": 25,
                 "mem_kernels": 2,
@@ -138,12 +137,6 @@ class TestCheckFiRawGate(unittest.TestCase):
                 manifest, arch="x86_64", suites=list(ana.SUITE_ORDER), work_dir=wdir
             )
             self.assertFalse(res_opt_file["ok"])
-
-            bad_dirty = _make_manifest()
-            bad_dirty["bytecode_programs"][0]["dirty_ok"] = False
-            self.assertFalse(
-                gate.evaluate_raw_manifest(bad_dirty, arch="x86_64", suites=list(ana.SUITE_ORDER))["ok"]
-            )
 
     def test_parity_and_gm_regression_gates(self) -> None:
         suites = list(ana.SUITE_ORDER)

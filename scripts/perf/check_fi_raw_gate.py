@@ -328,10 +328,6 @@ def evaluate_raw_manifest(
         )
 
     bc_progs = manifest.get("bytecode_programs", [])
-    not_dirty_ok = [p.get("stem") for p in bc_progs if p.get("dirty_ok") is not True]
-    if not_dirty_ok:
-        failures.append(f"bytecode programs failed dirty_ok check: {not_dirty_ok}")
-
     static_kernel_totals = {
         key: sum(int(p.get(key, 0)) for p in bc_progs) for key in KERNEL_BYTECODE_COUNT_KEYS
     }

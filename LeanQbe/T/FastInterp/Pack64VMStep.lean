@@ -1132,9 +1132,8 @@ public theorem callBankOk_head_ret0 {bank : CallBank} (hbank : CallBankOk bank)
 /-! ## Out-of-Line Macro-Kernel Dispatchers (`128 = LimbKernel`, `129 = NatDivKernel`) -/
 
 /-- Out-of-line `LimbKernel` macro-op dispatcher (`opcode 128`, `6` runtime C args:
-`env, w, pcByte, hi, mem, bank`). Runs `execLimbKernelHi` directly when `bank.dirtyOk = true`
-and jumps straight to `fn.entry + desc.exitOff`; falls back to `stepPackCold` on guard failure
-or `!bank.dirtyOk`. -/
+`env, w, pcByte, hi, mem, bank`). Runs `execLimbKernelHi` directly and jumps straight to
+`fn.entry + desc.exitOff`; falls back to `stepPackCold` on guard failure. -/
 @[expose, noinline] public def stepPackLimb (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (env : PackEnv)
     (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩)
@@ -1159,13 +1158,13 @@ or `!bank.dirtyOk`. -/
       have h1 : (pb1 w pcByte hf hz).toNat < env.limbs.size := by
         subst henv; subst hw
         rw [pb1_off_eq hpcB hf hf' hz]
-        exact hlim.2.2.2.1
+        exact hlim.2.2.1
       simpa [lIdxU, UInt8.toNat_toUSize] using h1
     have hfn : fIdxU.toNat < env.fns.size := by
       have h2 : (pfn23 w pcByte hf hz).toNat < P.fns.size := by
         subst hw
         rw [pfn23_off_eq hpcB hf hf' hz]
-        exact hlim.2.2.2.2.1
+        exact hlim.2.2.2.1
       rw [hfns]; simpa [fIdxU, UInt16.toNat_toUSize] using h2
     let desc := env.limbs.uget lIdxU hl
     let fn := env.fns.uget fIdxU hfn
@@ -1233,7 +1232,7 @@ entries and returns directly to the caller; falls back to `stepPackCold` on guar
 /-- Out-of-line unified stdlib kernel macro-op dispatcher (`opcode 130`, `6` runtime C args:
 `env, w, pcByte, hi, mem, bank`). Dispatches `MemKernel`, `LimbAddKernel`, `ScanKernel`,
 `Leb128Kernel`, and `MemBitKernel` directly via `env.stdKernels[kIdx]`, preserving bit-exact
-`VM.runSafeSlow` equality (falling back to `stepPackCold` on guard failure, `!bank.dirtyOk`, or
+`VM.runSafeSlow` equality (falling back to `stepPackCold` on guard failure or
 separation-logical `.natGcd`). -/
 @[expose, noinline] public def stepPackLimbStd (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (env : PackEnv)
@@ -1379,7 +1378,7 @@ entries (proved bit-exact in `Pack64Float64Lemmas.stepPackFloat64_refines`); fal
       have h1 : (pb1 w pcByte hf hz).toNat < env.limbs.size := by
         subst henv; subst hw
         rw [pb1_off_eq hpcB hf hf' hz]
-        exact hlim.2.2.2.1
+        exact hlim.2.2.1
       simpa [lIdxU, UInt8.toNat_toUSize] using h1
     have hfn : fIdxU.toNat < env.fns.size := by
       obtain ⟨P, pp, hchk, henv, hw, hpB⟩ := inv
@@ -1394,7 +1393,7 @@ entries (proved bit-exact in `Pack64Float64Lemmas.stepPackFloat64_refines`); fal
       have h2 : (pfn23 w pcByte hf hz).toNat < P.fns.size := by
         subst hw
         rw [pfn23_off_eq hpcB hf hf' hz]
-        exact hlim.2.2.2.2.1
+        exact hlim.2.2.2.1
       rw [hfns]; simpa [fIdxU, UInt16.toNat_toUSize] using h2
     let desc := env.limbs.uget lIdxU hl
     let fn := env.fns.uget fIdxU hfn

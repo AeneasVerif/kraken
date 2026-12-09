@@ -74,7 +74,7 @@ meta import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 
 Validates exact kernel-template parity for the production RB64 pipeline
 (`QbeToRB64.compileModulePar ≫ RB64.compileVMPar`) against post-FI-ROAD-6b `Pack64.checkPacked`
-(`verifySuperDead` + `pp.dirtyOk = true`):
+(`verifySuperDead`):
 1. Compile-time `<= std3` axiom audits across `Pack64Float64RB64`, `Pack64Float64LegacyLemmas`,
    `Pack64Float64RB64Lemmas`, `Pack64Float64Lemmas`, `Pack64NatGcd*`, and `RB64.KernelParityLemmas`.
 2. `Float64` (`subop = 8`) RB64 exact-template hits, tamper rejection, and bit-exact `AVM.run`
@@ -85,7 +85,7 @@ Validates exact kernel-template parity for the production RB64 pipeline
    parity across `BigNumGmp` (`bignumFiOptMod`, `bignumFiMod`) and `LcnfC0BigNum` (`rtR0R1Mod`).
 5. Full 8-suite kernel census parity (`Collatz`, `UnionFind`, `LRAT`, `BigNum`, `Arisca`,
    `Bitblast`, `Cec`, `Kissat`): identical `op 128`/`129`/`130` subop `0..9` counts,
-   `verifySuperDead == true`, `checkPacked == true`, `dirtyOk == true`, and `cold <= legacy`.
+   `verifySuperDead == true`, `checkPacked == true`, and `cold <= legacy`.
 -/
 
 set_option autoImplicit false
@@ -208,8 +208,8 @@ private meta def suiteParityOk (M : Module) (expOp128 expOp130 expF64 expNatGcd 
     let op129Rb := countOpcode ppRb 129
     let op130Fi := countOpcode ppFi 130
     let op130Rb := countOpcode ppRb 130
-    FastInterp.checkPacked pFi ppFi && ppFi.dirtyOk &&
-    FastInterp.checkPacked pRb ppRb && FastInterp.verifySuperDead pRb ppRb && ppRb.dirtyOk &&
+    FastInterp.checkPacked pFi ppFi &&
+    FastInterp.checkPacked pRb ppRb && FastInterp.verifySuperDead pRb ppRb &&
     op128Rb == op128Fi && op128Rb == expOp128 &&
     op129Rb == op129Fi &&
     op130Rb == op130Fi && op130Rb == expOp130 &&
@@ -284,7 +284,7 @@ private meta def runAVMEmpty (P : FastInterp.Prog) (entrySym : String) (args : L
       runAVMEmpty P "f64u_add" [a, b] == some [f64uAdd a b]
     let mulOk := pairs.all fun (a, b) =>
       runAVMEmpty P "f64u_mul" [a, b] == some [f64uMul a b]
-    FastInterp.checkPacked P pp && FastInterp.verifySuperDead P pp && pp.dirtyOk &&
+    FastInterp.checkPacked P pp && FastInterp.verifySuperDead P pp &&
       nAddRB == 1 && nMulRB == 1 && nSub8 == 2 &&
       countOpcode pp 130 == 2 && tamperReject && addOk && mulOk
 
@@ -302,7 +302,7 @@ private meta def runAVMEmpty (P : FastInterp.Prog) (entrySym : String) (args : L
   P.wf && progClosed P && checkBnDivModCanon P 0 &&
     findBnDivModFns P == #[0] &&
     countOpcode pp 129 == 1 &&
-    FastInterp.checkPacked P pp && FastInterp.verifySuperDead P pp && pp.dirtyOk &&
+    FastInterp.checkPacked P pp && FastInterp.verifySuperDead P pp &&
     !(FastInterp.checkPacked P bad)
 
 /-! ## 5. `BigNumGmp` & `LcnfC0BigNum` Exact Parity (`NatGcd`, `AddMul`, `Limb`, `NatDiv`) -/

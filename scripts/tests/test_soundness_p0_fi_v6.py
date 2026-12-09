@@ -113,9 +113,9 @@ static lean_object *mk_cold_sdiv0(uint64_t mask, uint16_t s0, uint16_t s1, uint1
 
 static lean_object *mk_packed_prog_ex(
     lean_object *words, lean_object *consts, lean_object *cold,
-    lean_object *fns, lean_object *std_arr, uint8_t dirty_ok) {
+    lean_object *fns, lean_object *std_arr) {
   lean_object *empty_arr = lean_alloc_array(0, 0);
-  lean_object *pp = lean_alloc_ctor(0, 7, 1);
+  lean_object *pp = lean_alloc_ctor(0, 7, 0);
   lean_ctor_set(pp, 0, words);
   lean_ctor_set(pp, 1, consts);
   lean_ctor_set(pp, 2, cold);
@@ -124,7 +124,6 @@ static lean_object *mk_packed_prog_ex(
   lean_inc_ref(empty_arr); lean_ctor_set(pp, 5, empty_arr);
   if (!std_arr) { lean_inc_ref(empty_arr); std_arr = empty_arr; }
   lean_ctor_set(pp, 6, std_arr);
-  lean_ctor_set_uint8(pp, sizeof(void*) * 7, dirty_ok);
   return pp;
 }
 
@@ -141,16 +140,15 @@ static lean_object *mk_pack_env(
   return env;
 }
 
-static lean_object *mk_call_bank(uint16_t rc, uint8_t dirty_ok) {
+static lean_object *mk_call_bank(uint16_t rc) {
   lean_object *empty_arr = lean_alloc_array(0, 0);
   lean_object *empty_ba = lean_alloc_sarray(1, 0, 0);
-  lean_object *bank = lean_alloc_ctor(0, 3, sizeof(size_t) + 4);
+  lean_object *bank = lean_alloc_ctor(0, 3, sizeof(size_t) + 2);
   lean_ctor_set(bank, 0, empty_arr);
   lean_ctor_set(bank, 1, empty_ba);
   lean_ctor_set(bank, 2, lean_box(0)); /* overflow = [] */
   lean_ctor_set_usize(bank, 3, 0);     /* depth = 0 */
   lean_ctor_set_uint16(bank, sizeof(void*) * 4, rc);
-  lean_ctor_set_uint8(bank, sizeof(void*) * 4 + 2, dirty_ok);
   return bank;
 }
 
@@ -192,7 +190,7 @@ def _make_adversarial_v6_pack64_c() -> str:
         "uint8_t v_op; uint8_t v_k0; uint8_t v_eq0;",
         "v_op = lean_byte_array_uget(v_w, v_pcByte);",
     ]
-    # Fallback marker: return [0xFB000000ULL | (pcByte & 0xffffULL) | (dirty << 16)]
+    # Fallback marker: return [0xFB00000000000000ULL | (pcByte & 0xffffULL)]
     fallback_ret = (
         "{ uint64_t _fb = 0xFB00000000000000ULL | ((uint64_t)v_pcByte & 0xffffULL); "
         "lean_object *_c = lean_alloc_ctor(1, 2, 0); "
@@ -346,7 +344,7 @@ static void test_s3_01_deep_recursion(void) {
   lean_object *cold = lean_alloc_array(0, 0);
   lean_object *fns = lean_alloc_array(1, 1);
   lean_array_cptr(fns)[0] = mk_fn_info(0, 7, 1, 1, 32);
-  lean_object *pp = mk_packed_prog_ex(words, consts, cold, fns, NULL, 1);
+  lean_object *pp = mk_packed_prog_ex(words, consts, cold, fns, NULL);
 
   lean_object *hi = lean_alloc_sarray(1, 32 * 8, 32 * 8);
   memset(lean_sarray_cptr(hi), 0, 32 * 8);
@@ -405,7 +403,7 @@ static void test_s3_02_load_masks(void) {
   memset(lean_sarray_cptr(consts), 0, 8);
   lean_object *fns = lean_alloc_array(1, 1);
   lean_array_cptr(fns)[0] = mk_fn_info(0, 18, 2, 1, 14);
-  lean_object *pp = mk_packed_prog_ex(words, consts, cold, fns, NULL, 1);
+  lean_object *pp = mk_packed_prog_ex(words, consts, cold, fns, NULL);
 
   lean_object *hi = lean_alloc_sarray(1, 14 * 8, 14 * 8);
   memset(lean_sarray_cptr(hi), 0, 14 * 8);
@@ -444,7 +442,7 @@ static void test_s3_03_st4i_clobber(void) {
   lean_object *cold = lean_alloc_array(0, 0);
   lean_object *fns = lean_alloc_array(1, 1);
   lean_array_cptr(fns)[0] = mk_fn_info(0, 5, 2, 1, 6);
-  lean_object *pp = mk_packed_prog_ex(words, consts, cold, fns, NULL, 1);
+  lean_object *pp = mk_packed_prog_ex(words, consts, cold, fns, NULL);
 
   lean_object *hi = lean_alloc_sarray(1, 6 * 8, 6 * 8);
   memset(lean_sarray_cptr(hi), 0, 6 * 8);
@@ -483,7 +481,7 @@ static lean_object *run_cold_binary_op(unsigned cold_tag, uint64_t a, uint64_t b
   }
   lean_object *fns = lean_alloc_array(1, 1);
   lean_array_cptr(fns)[0] = mk_fn_info(0, 2, 2, 1, 4);
-  lean_object *pp = mk_packed_prog_ex(words, consts, cold, fns, NULL, 1);
+  lean_object *pp = mk_packed_prog_ex(words, consts, cold, fns, NULL);
   lean_object *hi = lean_alloc_sarray(1, 4 * 8, 4 * 8);
   memset(lean_sarray_cptr(hi), 0, 4 * 8);
   uint64_t args[2] = { a, b };
@@ -527,7 +525,7 @@ static void test_s3_05_liveness_and_rc6(void) {
     memset(lean_sarray_cptr(consts), 0, 8);
     lean_object *fns = lean_alloc_array(1, 1);
     lean_array_cptr(fns)[0] = mk_fn_info(0, 7, 1, 6, 20);
-    lean_object *pp = mk_packed_prog_ex(words, consts, lean_alloc_array(0, 0), fns, NULL, 1);
+    lean_object *pp = mk_packed_prog_ex(words, consts, lean_alloc_array(0, 0), fns, NULL);
     lean_object *hi = lean_alloc_sarray(1, 20 * 8, 20 * 8);
     memset(lean_sarray_cptr(hi), 0, 20 * 8);
     uint64_t x0 = 100ULL;
@@ -576,7 +574,7 @@ static void test_s3_05_liveness_and_rc6(void) {
     memset(lean_sarray_cptr(consts), 0, 8);
     lean_object *fns = lean_alloc_array(1, 1);
     lean_array_cptr(fns)[0] = mk_fn_info(0, (uint32_t)nw, 1, 1, 6);
-    lean_object *pp = mk_packed_prog_ex(words, consts, lean_alloc_array(0, 0), fns, NULL, 1);
+    lean_object *pp = mk_packed_prog_ex(words, consts, lean_alloc_array(0, 0), fns, NULL);
     lean_object *hi = lean_alloc_sarray(1, 6 * 8, 6 * 8);
     memset(lean_sarray_cptr(hi), 0, 6 * 8);
     lean_object *mem = lean_alloc_sarray(1, 16, 16);
@@ -604,7 +602,7 @@ static void test_s3_07_large_bb_and_inline_rets(void) {
     memset(lean_sarray_cptr(consts), 0, 8);
     lean_object *fns = lean_alloc_array(1, 1);
     lean_array_cptr(fns)[0] = mk_fn_info(0, (uint32_t)nw, 1, 1, 4);
-    lean_object *pp = mk_packed_prog_ex(words, consts, lean_alloc_array(0, 0), fns, NULL, 1);
+    lean_object *pp = mk_packed_prog_ex(words, consts, lean_alloc_array(0, 0), fns, NULL);
     lean_object *hi = lean_alloc_sarray(1, 4 * 8, 4 * 8);
     memset(lean_sarray_cptr(hi), 0, 4 * 8);
     lean_object *mem = lean_alloc_sarray(1, 16, 16);
@@ -644,7 +642,7 @@ static void test_s3_07_large_bb_and_inline_rets(void) {
     lean_object *fns = lean_alloc_array(2, 2);
     lean_array_cptr(fns)[0] = mk_fn_info(0, 3, 1, 1, 10);
     lean_array_cptr(fns)[1] = mk_fn_info(3, (uint32_t)c_len, 1, 4, 8);
-    lean_object *pp = mk_packed_prog_ex(words, consts, lean_alloc_array(0, 0), fns, NULL, 1);
+    lean_object *pp = mk_packed_prog_ex(words, consts, lean_alloc_array(0, 0), fns, NULL);
     lean_object *hi = lean_alloc_sarray(1, 10 * 8, 10 * 8);
     memset(lean_sarray_cptr(hi), 0, 10 * 8);
     lean_object *mem = lean_alloc_sarray(1, 16, 16);
@@ -705,7 +703,7 @@ static void test_s3_08_loop_matchers(void) {
     memset(lean_sarray_cptr(consts), 0, 8);
     lean_object *fns = lean_alloc_array(1, 1);
     lean_array_cptr(fns)[0] = mk_fn_info(0, 10, 4, 1, 12);
-    lean_object *pp = mk_packed_prog_ex(words, consts, lean_alloc_array(0, 0), fns, NULL, 1);
+    lean_object *pp = mk_packed_prog_ex(words, consts, lean_alloc_array(0, 0), fns, NULL);
     lean_object *hi = lean_alloc_sarray(1, 12 * 8, 12 * 8);
     memset(lean_sarray_cptr(hi), 0, 12 * 8);
     uint64_t args[4] = { 0ULL, 3ULL, 4ULL, 0ULL };
@@ -756,7 +754,7 @@ static void test_s3_08_loop_matchers(void) {
     memset(lean_sarray_cptr(consts), 0, 8);
     lean_object *fns = lean_alloc_array(1, 1);
     lean_array_cptr(fns)[0] = mk_fn_info(0, 12, 2, 1, 10);
-    lean_object *pp = mk_packed_prog_ex(words, consts, lean_alloc_array(0, 0), fns, NULL, 1);
+    lean_object *pp = mk_packed_prog_ex(words, consts, lean_alloc_array(0, 0), fns, NULL);
     lean_object *hi = lean_alloc_sarray(1, 10 * 8, 10 * 8);
     memset(lean_sarray_cptr(hi), 0, 10 * 8);
     uint64_t args[2] = { 0ULL, 2ULL };
@@ -771,7 +769,7 @@ static void test_s3_08_loop_matchers(void) {
   }
 }
 
-/* S3-09: Opcode 130 gated on dirty_ok=true and FI_V6_SEPLOGIC_KERNELS=1 for subop=5 */
+/* S3-09: Opcode 130 gated on FI_V6_SEPLOGIC_KERNELS=1 for subop=5 */
 static void test_s3_09_opcode_130_gating(void) {
   /* Build a std_arr[0] ByteArray encoding [fn_idx=0 (u32), subop=5 (.natGcd)] */
   lean_object *kba = lean_alloc_sarray(1, 5, 5);
@@ -793,7 +791,7 @@ static void test_s3_09_opcode_130_gating(void) {
   memset(lean_sarray_cptr(consts), 0, 8);
   lean_object *fns = lean_alloc_array(1, 1);
   lean_array_cptr(fns)[0] = mk_fn_info(0, 2, 0, 1, 8);
-  lean_object *pp = mk_packed_prog_ex(words, consts, cold, fns, std_arr, 1);
+  lean_object *pp = mk_packed_prog_ex(words, consts, cold, fns, std_arr);
 
   /* Default (no FI_V6_SEPLOGIC_KERNELS): subop=5 must NOT bypass cold[0], returns 777 */
   unsetenv("FI_V6_SEPLOGIC_KERNELS");
@@ -805,8 +803,8 @@ static void test_s3_09_opcode_130_gating(void) {
   assert(lean_unbox_uint64(lean_ctor_get(lean_ctor_get(res, 0), 0)) == 777ULL);
   lean_dec_ref(res);
 
-  /* With dirty_ok = 0 (clean CallBank), even if FI_V6_SEPLOGIC_KERNELS=1, opcode 130 skips std kernel */
-  setenv("FI_V6_SEPLOGIC_KERNELS", "1", 1);
+  /* Explicit FI_V6_SEPLOGIC_KERNELS=0 via runPackedLoop: subop=5 also skips std kernel */
+  setenv("FI_V6_SEPLOGIC_KERNELS", "0", 1);
   lean_object *env = mk_pack_env(consts, cold, fns, std_arr);
   lean_inc_ref(consts); lean_inc_ref(cold); lean_inc_ref(fns); lean_inc_ref(std_arr);
   lean_object *hi2 = lean_alloc_sarray(1, 8 * 8, 8 * 8);
@@ -814,7 +812,7 @@ static void test_s3_09_opcode_130_gating(void) {
   lean_object *mem2 = lean_alloc_sarray(1, 16, 16);
   memset(lean_sarray_cptr(mem2), 0, 16);
   lean_object *res2 = lp_LeanQbe_LeanQbe_T_FastInterp_runPackedLoop___redArg(
-      env, words, 0, hi2, mem2, mk_call_bank(1, 0));
+      env, words, 0, hi2, mem2, mk_call_bank(1));
   assert(lean_unbox_uint64(lean_ctor_get(lean_ctor_get(res2, 0), 0)) == 777ULL);
   lean_dec_ref(res2);
   lean_dec_ref(env);
@@ -822,7 +820,7 @@ static void test_s3_09_opcode_130_gating(void) {
   lean_dec_ref(pp);
 }
 
-/* S3-16: Weak consts cache key + mid-function & non-zero dirty !dirty_ok entry fallback */
+/* S3-16: Weak consts cache key + mid-function & non-zero hi[arity..] entry fallback */
 static void test_s3_16_cache_and_entry_guards(void) {
   /* Part A: same words/fns/cold/size, different consts pointers */
   {
@@ -845,8 +843,8 @@ static void test_s3_16_cache_and_entry_guards(void) {
     lean_array_cptr(fns)[0] = mk_fn_info(0, 2, 0, 1, 4);
 
     lean_inc_ref(words); lean_inc_ref(cold); lean_inc_ref(fns);
-    lean_object *pp1 = mk_packed_prog_ex(words, c1, cold, fns, NULL, 1);
-    lean_object *pp2 = mk_packed_prog_ex(words, c2, cold, fns, NULL, 1);
+    lean_object *pp1 = mk_packed_prog_ex(words, c1, cold, fns, NULL);
+    lean_object *pp2 = mk_packed_prog_ex(words, c2, cold, fns, NULL);
 
     lean_object *hi1 = lean_alloc_sarray(1, 32, 32);
     memset(lean_sarray_cptr(hi1), 0, 32);
@@ -885,18 +883,18 @@ static void test_s3_16_cache_and_entry_guards(void) {
     memset(lean_sarray_cptr(hi), 0, 32);
     lean_object *mem = lean_alloc_sarray(1, 16, 16);
     lean_object *r_mid = lp_LeanQbe_LeanQbe_T_FastInterp_runPackedLoop___redArg(
-        env, words, 8, hi, mem, mk_call_bank(1, 1));
+        env, words, 8, hi, mem, mk_call_bank(1));
     uint64_t vmid = lean_unbox_uint64(lean_ctor_get(lean_ctor_get(r_mid, 0), 0));
     assert(vmid == 0xFB00000000000008ULL);
     lean_dec_ref(r_mid);
 
-    /* Function entry pc = 0 with dirty_ok = 0 and non-zero hi[1] (arity=1): must fall back! */
+    /* Function entry pc = 0 with non-zero hi[1] (arity=1): must fall back! */
     lean_object *hi_d = lean_alloc_sarray(1, 32, 32);
     memset(lean_sarray_cptr(hi_d), 0, 32);
     lean_sarray_cptr(hi_d)[8] = 0xAA; /* non-zero past arity*8 */
     lean_object *mem2 = lean_alloc_sarray(1, 16, 16);
     lean_object *r_dirty = lp_LeanQbe_LeanQbe_T_FastInterp_runPackedLoop___redArg(
-        env, words, 0, hi_d, mem2, mk_call_bank(1, 0));
+        env, words, 0, hi_d, mem2, mk_call_bank(1));
     uint64_t vdir = lean_unbox_uint64(lean_ctor_get(lean_ctor_get(r_dirty, 0), 0));
     assert(vdir == 0xFB00000000000000ULL);
     lean_dec_ref(r_dirty);

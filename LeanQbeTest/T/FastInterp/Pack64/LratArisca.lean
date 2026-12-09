@@ -111,7 +111,7 @@ private theorem ariscaFi_spec6At :
         let pBadOp := { pp with words := pp.words.set! 0 200 }
         let pTrunc := { pp with words := pp.words.extract 0 (pp.words.size - 1) }
         let pBadFn := { pp with fnNames := #[] }
-        checkPacked V.P pp && pp.dirtyOk && !checkPacked V.P pBadOp && !checkPacked V.P pTrunc &&
+        checkPacked V.P pp && !checkPacked V.P pBadOp && !checkPacked V.P pTrunc &&
           !checkPacked V.P pBadFn && r0 == 1 && r1 == 1 && b0 == 0 && b1 == 0 && wOk
       else false
     else false

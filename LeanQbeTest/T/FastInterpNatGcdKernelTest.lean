@@ -40,7 +40,7 @@ zero `sorry`, zero warnings, zero new `@[extern]`, zero `unsafe`):
    freelists, and bump-arena OOM).
 3. Differential parity across **220+ multi-limb GCD cases** covering `n = 1, 2, 4, 8, 16, 32, 64`
    for `natGcdLimbs`, `natGcdWriteLimbsFast`, `natGcdMem`, `natGcdKernelStep` (empty & caller
-   stacks), `natGcdBankStep` (`dirtyOk = false` & `dirtyOk = true`, empty & caller stacks), and
+   stacks), `natGcdBankStep` (empty & caller stacks), and
    live compiled `bignumFiOptMod` (`pFuse`) `AVM.run` (checking 100% bit-exact return value,
    MPZ header/meta/limbs, and `LcnfC0Rt` allocator state).
 4. Pure-Lean speedup benchmark helper (`benchNatGcdSpeedup`) comparing `natGcdMemFast` vs
@@ -303,37 +303,36 @@ private meta def checkOneGcdCase (aVal bVal : Nat) (checkSteps : Bool)
           if s1.pc != 99 || readU64LEBA s1.hi 24 != resFast || s1.mem != memFast ||
              !s1.stk.isEmpty || s1.retCount != 2 then return false
         | _ => return false
-        for dirty in [false, true] do
-          let bank0 := CallBank.initEmpty 1 dirty
-          have hbk0 : CallBankOk bank0 := CallBank.initEmpty_ok 1 dirty
-          have hstk0 : match bank0.toStack with
+        let bank0 := CallBank.initEmpty 1
+        have hbk0 : CallBankOk bank0 := CallBank.initEmpty_ok 1
+        have hstk0 : match bank0.toStack with
+            | [] => True
+            | s :: _ => s.hi.size < USize.size ∧ Frame.SliceOk s.hi s.retBase bank0.retCount := by
+          rw [CallBank.initEmpty_toStack]; trivial
+        match natGcdBankStep hi mem bank0 hhi hmem hbk0 hstk0 with
+        | some (.done [r0] mOut) =>
+          if r0 != resFast || mOut != memFast then return false
+        | _ => return false
+        if hchi : callerHi.size < USize.size then
+          let bank1 := CallBank.ofSavedFrames [saved] 1
+          have hbk1 : CallBankOk bank1 := CallBank.ofSavedFrames_ok [saved] 1
+            (fun f hf => by cases hf with | head => exact hchi | tail _ h => cases h)
+          have hstk1 : match bank1.toStack with
               | [] => True
-              | s :: _ => s.hi.size < USize.size ∧ Frame.SliceOk s.hi s.retBase bank0.retCount := by
-            rw [CallBank.initEmpty_toStack]; trivial
-          match natGcdBankStep hi mem bank0 hhi hmem hbk0 hstk0 with
-          | some (.done [r0] mOut) =>
-            if r0 != resFast || mOut != memFast then return false
+              | s :: _ =>
+                s.hi.size < USize.size ∧ Frame.SliceOk s.hi s.retBase bank1.retCount := by
+            rw [CallBank.ofSavedFrames_toStack]
+            refine ⟨hchi, ⟨by dsimp only [saved, bank1, CallBank.ofSavedFrames]; decide,
+              fun i hi1 => ?_⟩⟩
+            have hi0 : i = 0 := by change i < 1 at hi1; omega
+            subst hi0
+            dsimp only [saved, callerHi, mkZeroBA]; decide
+          match natGcdBankStep hi mem bank1 hhi hmem hbk1 hstk1 with
+          | some (.next pc' hi' mOut bank') =>
+            if pc' != 99 || readU64LEBA hi' 24 != resFast || mOut != memFast ||
+               bank'.retCount != 2 then return false
           | _ => return false
-          if hchi : callerHi.size < USize.size then
-            let bank1 := CallBank.ofSavedFrames [saved] 1 dirty
-            have hbk1 : CallBankOk bank1 := CallBank.ofSavedFrames_ok [saved] 1 dirty
-              (fun f hf => by cases hf with | head => exact hchi | tail _ h => cases h)
-            have hstk1 : match bank1.toStack with
-                | [] => True
-                | s :: _ =>
-                  s.hi.size < USize.size ∧ Frame.SliceOk s.hi s.retBase bank1.retCount := by
-              rw [CallBank.ofSavedFrames_toStack]
-              refine ⟨hchi, ⟨by dsimp only [saved, bank1, CallBank.ofSavedFrames]; decide,
-                fun i hi1 => ?_⟩⟩
-              have hi0 : i = 0 := by change i < 1 at hi1; omega
-              subst hi0
-              dsimp only [saved, callerHi, mkZeroBA]; decide
-            match natGcdBankStep hi mem bank1 hhi hmem hbk1 hstk1 with
-            | some (.next pc' hi' mOut bank') =>
-              if pc' != 99 || readU64LEBA hi' 24 != resFast || mOut != memFast ||
-                 bank'.retCount != 2 || bank'.dirtyOk != dirty then return false
-            | _ => return false
-          else return false
+        else return false
       else return false
     else return false
   -- 4. Optional live compiled `bignumFiOptMod` (`pFuse`) `AVM.run` differential parity
