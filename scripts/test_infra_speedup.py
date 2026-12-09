@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import collections
 import os
 import re
 import shutil
@@ -26,7 +27,151 @@ import select_tests as st  # noqa: E402
 import sync_hubs as sh  # noqa: E402
 
 
+_FAST_GIT_ENV: dict[str, str] = {
+    "GIT_CONFIG_GLOBAL": "/dev/null",
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_AUTHOR_NAME": "Test",
+    "GIT_COMMITTER_NAME": "Test",
+    "GIT_AUTHOR_EMAIL": "test@example.com",
+    "GIT_COMMITTER_EMAIL": "test@example.com",
+}
+
+_ORIG_LIST_LEAN_FILES = li.list_lean_files
+_ORIG_PARSE_IMPORTS = li.parse_imports
+_ORIG_COLLECT_LEAN_RDEPS = li.collect_lean_rdeps
+_ORIG_LIST_TRACKED_MODS = sh.list_tracked_lean_modules
+_REPO_LEAN_FILES_CACHE: dict[tuple[object, ...], list[Path]] = {}
+_REPO_IMPORTS_CACHE: dict[str, tuple[bool, list[li.ImportStmt]]] = {}
+_REPO_TRACKED_MODS_CACHE: dict[str, Path] | None = None
+_REPO_LAKE_GRAPH_CACHE: dict[
+    frozenset[str], tuple[dict[str, list[tuple[str, li.ImportStmt]]], dict[str, bool]]
+] = {}
+_REPO_ROOT_PFX = str(REPO_ROOT) + "/"
+
+
+def _cached_list_lean_files(
+    root: Path, *paths: str, include_untracked: bool = True, excludes: tuple[str, ...] = ()
+) -> list[Path]:
+    if root == REPO_ROOT or root.resolve() == REPO_ROOT:
+        key = (paths, include_untracked, excludes)
+        cached = _REPO_LEAN_FILES_CACHE.get(key)
+        if cached is not None:
+            return list(cached)
+        res = _ORIG_LIST_LEAN_FILES(
+            root, *paths, include_untracked=include_untracked, excludes=excludes
+        )
+        _REPO_LEAN_FILES_CACHE[key] = res
+        return list(res)
+    return _ORIG_LIST_LEAN_FILES(
+        root, *paths, include_untracked=include_untracked, excludes=excludes
+    )
+
+
+def _cached_parse_imports(path: Path) -> tuple[bool, list[li.ImportStmt]]:
+    p_str = str(path)
+    if p_str.startswith(_REPO_ROOT_PFX):
+        cached = _REPO_IMPORTS_CACHE.get(p_str)
+        if cached is not None:
+            return cached
+        res = _ORIG_PARSE_IMPORTS(path)
+        _REPO_IMPORTS_CACHE[p_str] = res
+        return res
+    return _ORIG_PARSE_IMPORTS(path)
+
+
+def _cached_collect_lean_rdeps(
+    root: Path,
+    seeds: object,
+    *,
+    lean_rel_paths: object = None,
+    read_imports_fn: object = None,
+    barrels: object = li.BARRELS,
+    max_rdeps: int | None = None,
+    trace_mode: str = "graph",
+    edit_kind: str = "olean",
+    seed_edit_kinds: object = None,
+) -> list[str] | None:
+    if (
+        (root == REPO_ROOT or root.resolve() == REPO_ROOT)
+        and lean_rel_paths is None
+        and read_imports_fn is None
+        and trace_mode == "lake"
+    ):
+        seed_set = set(seeds)  # type: ignore[arg-type]
+        if not seed_set:
+            return []
+        if max_rdeps is not None and len(seed_set) > max_rdeps:
+            return None
+        bset = frozenset(barrels)  # type: ignore[arg-type]
+        graph = _REPO_LAKE_GRAPH_CACHE.get(bset)
+        if graph is None:
+            rev_imports: dict[str, list[tuple[str, li.ImportStmt]]] = collections.defaultdict(list)
+            is_module_map: dict[str, bool] = {}
+            for raw_rel in _cached_list_lean_files(REPO_ROOT):
+                rel = raw_rel if isinstance(raw_rel, Path) else Path(raw_rel)
+                if li.is_kraken_path(rel) or li.is_standalone_non_lake_path(rel):
+                    continue
+                mod = li.rel_path_to_mod(rel)
+                if mod in bset:
+                    continue
+                full = REPO_ROOT / rel
+                if not full.is_file():
+                    continue
+                uses_mod, stmts = _cached_parse_imports(full)
+                is_module_map[mod] = uses_mod
+                for imp in stmts:
+                    if imp.module not in bset:
+                        rev_imports[imp.module].append((mod, imp))
+            graph = (dict(rev_imports), is_module_map)
+            _REPO_LAKE_GRAPH_CACHE[bset] = graph
+        return li.lake_trace_rdeps(
+            seed_set,
+            graph[0],
+            graph[1],
+            edit_kind=edit_kind,
+            seed_edit_kinds=seed_edit_kinds,  # type: ignore[arg-type]
+            max_rdeps=max_rdeps,
+        )
+    return _ORIG_COLLECT_LEAN_RDEPS(
+        root,
+        seeds,  # type: ignore[arg-type]
+        lean_rel_paths=lean_rel_paths,  # type: ignore[arg-type]
+        read_imports_fn=read_imports_fn,  # type: ignore[arg-type]
+        barrels=barrels,  # type: ignore[arg-type]
+        max_rdeps=max_rdeps,
+        trace_mode=trace_mode,
+        edit_kind=edit_kind,
+        seed_edit_kinds=seed_edit_kinds,  # type: ignore[arg-type]
+    )
+
+
+def _cached_list_tracked_lean_modules(root: Path) -> dict[str, Path]:
+    global _REPO_TRACKED_MODS_CACHE
+    if root == REPO_ROOT or root.resolve() == REPO_ROOT:
+        if _REPO_TRACKED_MODS_CACHE is None:
+            _REPO_TRACKED_MODS_CACHE = _ORIG_LIST_TRACKED_MODS(REPO_ROOT)
+        return dict(_REPO_TRACKED_MODS_CACHE)
+    return _ORIG_LIST_TRACKED_MODS(root)
+
+
+def _install_repo_import_cache(cls: type[unittest.TestCase]) -> None:
+    patches = (
+        mock.patch.object(li, "list_lean_files", _cached_list_lean_files),
+        mock.patch.object(li, "parse_imports", _cached_parse_imports),
+        mock.patch.object(li, "collect_lean_rdeps", _cached_collect_lean_rdeps),
+        mock.patch.object(rs, "collect_lean_rdeps", _cached_collect_lean_rdeps),
+        mock.patch.object(sh, "list_tracked_lean_modules", _cached_list_tracked_lean_modules),
+    )
+    for p in patches:
+        p.start()
+        cls.addClassCleanup(p.stop)
+
+
 class TestHubIsolationAndNoLegacy(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        _install_repo_import_cache(cls)
     def test_no_legacy_libs_or_imports(self) -> None:
         self.assertEqual(len(sh.ALL_HUBS), 11)
         for hub in sh.ALL_HUBS:
@@ -45,6 +190,11 @@ class TestHubIsolationAndNoLegacy(unittest.TestCase):
 
 
 class TestRdepsScope(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        _install_repo_import_cache(cls)
+
     def test_leaf_test_module_small_rdeps(self) -> None:
         mods = rs.compute_rdeps(REPO_ROOT, ["LeanQbeTest/T/Amd64FrameTest.lean"])
         self.assertEqual(mods, ["LeanQbeTest.T.Amd64FrameTest"])
@@ -281,6 +431,13 @@ def _run_fast_land_dry_run(
 
 
 class TestCheckAndFastLandSmoke(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        env_patch = mock.patch.dict(os.environ, _FAST_GIT_ENV)
+        env_patch.start()
+        cls.addClassCleanup(env_patch.stop)
+
     def test_check_classify_stdin(self) -> None:
         def classify(lines: list[str]) -> str:
             res = subprocess.run(
@@ -423,6 +580,15 @@ class TestCheckAndFastLandSmoke(unittest.TestCase):
 
 
 class TestP1DecouplingAndHubs(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        _install_repo_import_cache(cls)
+        env_patch = mock.patch.dict(os.environ, _FAST_GIT_ENV)
+        env_patch.start()
+        cls.addClassCleanup(env_patch.stop)
+        cls._imp_cache: dict[str, list[li.ImportStmt]] = {}
+
     def test_kissat_hub_split_classification(self) -> None:
         pfx = "LeanQbe.T.Examples.Kissat."
         cases = {
@@ -513,7 +679,7 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
         ):
             self.assertIn(hub, sh.ALL_HUBS)
             self.assertIn(hub, rs.BARRELS)
-        core_cl = li.compute_import_closure(["LeanQbe.T.CoreHub"], REPO_ROOT)
+        core_cl = li.compute_import_closure(["LeanQbe.T.CoreHub"], REPO_ROOT, import_cache=self._imp_cache)
         for mod in core_cl:
             self.assertFalse(mod.startswith("LeanQbe.T.Wasm."), mod)
         _, core_direct = li.parse_imports(REPO_ROOT / "LeanQbe/T/CoreHub.lean")
@@ -527,7 +693,7 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
         core_non_std_fi = [
             m for m in core_direct_mods if not m.startswith("LeanQbe.T.Std.Containers.Proofs.")
         ]
-        core_non_std_cl = li.compute_import_closure(core_non_std_fi, REPO_ROOT)
+        core_non_std_cl = li.compute_import_closure(core_non_std_fi, REPO_ROOT, import_cache=self._imp_cache)
         for mod in core_non_std_cl:
             self.assertFalse(mod.startswith("LeanQbe.T.FastInterp."), mod)
 
@@ -557,7 +723,7 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
         _, imps = li.parse_imports(REPO_ROOT / "LeanQbe/T/Examples/Hub.lean")
         xed_imps = [i.module for i in imps if "Examples.Xed" in i.module]
         self.assertEqual(xed_imps, [])
-        hub_cl = li.compute_import_closure(["LeanQbe.T.Examples.Hub"], REPO_ROOT)
+        hub_cl = li.compute_import_closure(["LeanQbe.T.Examples.Hub"], REPO_ROOT, import_cache=self._imp_cache)
         self.assertEqual([m for m in hub_cl if "Examples.Xed" in m], [])
 
     def test_core_libs_zero_kissat_closure(self) -> None:
@@ -570,7 +736,7 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
         ):
             self.assertNotIn(f"{pfx}Determinism", by_name[arch_lib].get("globs", []))
 
-        cache: dict[str, list[li.ImportStmt]] = {}
+        cache = self._imp_cache
         tracked = sh.list_tracked_lean_modules(REPO_ROOT)
         self.assertEqual(sh.check_core_lib_isolation(REPO_ROOT, tracked, cache), [])
         for lib_name in ("LeanQbeCore", "LeanQbeAmd64Core", "LeanQbeArm64Core"):
@@ -710,7 +876,7 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
         # Downstream non-precompiled proof helpers under FrameCalc/ or FrameCalcExt/ may stay in
         # `LeanQbe`, provided no precompiled `LeanQbeFrameCalc*` library depends on them.
         unowned_fc = all_fc_set - set(owned)
-        owned_cl = li.compute_import_closure(sorted(owned), REPO_ROOT)
+        owned_cl = li.compute_import_closure(sorted(owned), REPO_ROOT, import_cache=self._imp_cache)
         leaked_unowned = sorted(unowned_fc & owned_cl)
         self.assertEqual(
             leaked_unowned,
@@ -729,7 +895,7 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
         self.assertNotIn("LeanQbe.T.Examples.Hub", by_name["LeanQbeCore"].get("globs", []))
 
         tracked = sh.list_tracked_lean_modules(REPO_ROOT)
-        cache: dict[str, list[li.ImportStmt]] = {}
+        cache = self._imp_cache
 
         def expand_seeds(entry: dict[str, object]) -> list[str]:
             items = entry.get("globs")
@@ -778,8 +944,128 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
         )
 
 
+class _ReusablePreflightRepo:
+    """Reusable temp git repo supporting fast reset and in-process hygiene execution."""
+
+    def __init__(self) -> None:
+        self._td = tempfile.TemporaryDirectory()
+        self.root = Path(self._td.name)
+        scripts = self.root / "scripts"
+        scripts.mkdir()
+        for name in ("preflight.sh", "lean_imports.py", "c0_layout.py"):
+            shutil.copy2(SCRIPTS_DIR / name, scripts / name)
+        for dname in ("c0_scopes.d", "c0_legacy_baseline.d"):
+            shutil.copytree(SCRIPTS_DIR / dname, scripts / dname)
+        (scripts / "check_firewall.py").write_text(
+            "import sys\nsys.exit(0)\n", encoding="utf-8"
+        )
+        (scripts / "sync_hubs.py").write_text(
+            "import sys\nsys.exit(0)\n", encoding="utf-8"
+        )
+        git_ok(self.root, "init")
+        git_ok(self.root, "config", "user.name", "Test")
+        git_ok(self.root, "config", "user.email", "test@example.com")
+        git_ok(self.root, "config", "commit.gpgsign", "false")
+        git_ok(self.root, "add", "-A")
+        git_ok(self.root, "commit", "-m", "scripts-base")
+        self._scripts_sha = git_ok(self.root, "rev-parse", "HEAD").stdout.strip()
+
+        (self.root / "README.md").write_text("ok\n", encoding="utf-8")
+        git_ok(self.root, "add", "README.md")
+        git_ok(self.root, "commit", "-m", "base")
+        self._readme_sha = git_ok(self.root, "rev-parse", "HEAD").stdout.strip()
+
+    def close(self) -> None:
+        self._td.cleanup()
+
+    def run(
+        self,
+        base_files: dict[str, str],
+        head_files: dict[str, str],
+        *,
+        staged_files: dict[str, str] | None = None,
+        untracked_files: dict[str, str] | None = None,
+        remove_on_disk: tuple[str, ...] = (),
+        commit_msg: str = "change",
+        via_preflight: bool = False,
+    ) -> subprocess.CompletedProcess[str]:
+        if base_files == {"README.md": "ok\n"}:
+            git_ok(self.root, "reset", "-q", "--hard", self._readme_sha)
+            git_ok(self.root, "clean", "-qfd")
+            base_sha = self._readme_sha
+        else:
+            git_ok(self.root, "reset", "-q", "--hard", self._scripts_sha)
+            git_ok(self.root, "clean", "-qfd")
+            for rel, txt in base_files.items():
+                p = self.root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(txt, encoding="utf-8")
+            if base_files:
+                git_ok(self.root, "add", "-A")
+                git_ok(self.root, "commit", "-m", "base")
+            base_sha = git_ok(self.root, "rev-parse", "HEAD").stdout.strip()
+
+        for rel, txt in head_files.items():
+            p = self.root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(txt, encoding="utf-8")
+        if head_files:
+            git_ok(self.root, "add", "-A")
+            git_ok(self.root, "commit", "-m", commit_msg)
+
+        for rel, txt in (staged_files or {}).items():
+            p = self.root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(txt, encoding="utf-8")
+            git_ok(self.root, "add", rel)
+
+        for rel, txt in (untracked_files or {}).items():
+            p = self.root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(txt, encoding="utf-8")
+
+        for rel in remove_on_disk:
+            (self.root / rel).unlink()
+
+        if via_preflight:
+            return subprocess.run(
+                ["bash", str(self.root / "scripts" / "preflight.sh"), base_sha],
+                cwd=str(self.root),
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+
+        cnt_h, errs_h = li.run_preflight_lean_hygiene(self.root, base_sha)
+        if errs_h:
+            return subprocess.CompletedProcess(
+                args=["inproc:preflight-hygiene", base_sha],
+                returncode=1,
+                stdout="",
+                stderr="\n".join(f"FAIL: {e}" for e in errs_h[:40]) + "\n",
+            )
+        return subprocess.CompletedProcess(
+            args=["inproc:preflight-hygiene", base_sha],
+            returncode=0,
+            stdout=f"preflight .lean hygiene: OK ({cnt_h} changed file(s))\n",
+            stderr="",
+        )
+
+
 class TestPreflightAndGateParity(unittest.TestCase):
     """Covers P0-1 + P0-5 preflight hygiene, swap/slice flags, and unittest wiring."""
+
+    _repo: _ReusablePreflightRepo
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        env_patch = mock.patch.dict(os.environ, _FAST_GIT_ENV)
+        env_patch.start()
+        cls.addClassCleanup(env_patch.stop)
+        cls._repo = _ReusablePreflightRepo()
+        cls.addClassCleanup(cls._repo.close)
 
     def _run_preflight_in_temp_repo(
         self,
@@ -789,86 +1075,34 @@ class TestPreflightAndGateParity(unittest.TestCase):
         staged_files: dict[str, str] | None = None,
         untracked_files: dict[str, str] | None = None,
         remove_on_disk: tuple[str, ...] = (),
+        commit_msg: str = "change",
+        via_preflight: bool = False,
     ) -> subprocess.CompletedProcess[str]:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            scripts = root / "scripts"
-            scripts.mkdir()
-            for name in (
-                "preflight.sh",
-                "lean_imports.py",
-                "c0_layout.py",
-            ):
-                shutil.copy2(SCRIPTS_DIR / name, scripts / name)
-            for dname in ("c0_scopes.d", "c0_legacy_baseline.d"):
-                shutil.copytree(SCRIPTS_DIR / dname, scripts / dname)
-            (scripts / "check_firewall.py").write_text(
-                "import sys\nsys.exit(0)\n", encoding="utf-8"
-            )
-            (scripts / "sync_hubs.py").write_text(
-                "import sys\nsys.exit(0)\n", encoding="utf-8"
-            )
-            for rel, txt in base_files.items():
-                p = root / rel
-                p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_text(txt, encoding="utf-8")
-            git_ok(root, "init")
-            git_ok(root, "config", "user.name", "Test")
-            git_ok(root, "config", "user.email", "test@example.com")
-            git_ok(root, "config", "commit.gpgsign", "false")
-            git_ok(root, "add", "-A")
-            git_ok(root, "commit", "-m", "base")
-            base_sha = git_ok(root, "rev-parse", "HEAD").stdout.strip()
-
-            for rel, txt in head_files.items():
-                p = root / rel
-                p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_text(txt, encoding="utf-8")
-            if head_files:
-                git_ok(root, "add", "-A")
-                git_ok(root, "commit", "-m", "change")
-
-            for rel, txt in (staged_files or {}).items():
-                p = root / rel
-                p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_text(txt, encoding="utf-8")
-                git_ok(root, "add", rel)
-
-            for rel, txt in (untracked_files or {}).items():
-                p = root / rel
-                p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_text(txt, encoding="utf-8")
-
-            for rel in remove_on_disk:
-                (root / rel).unlink()
-
-            return subprocess.run(
-                ["bash", str(scripts / "preflight.sh"), base_sha],
-                cwd=str(root),
-                capture_output=True,
-                text=True,
-                timeout=30,
-                check=False,
-            )
+        return self._repo.run(
+            base_files,
+            head_files,
+            staged_files=staged_files,
+            untracked_files=untracked_files,
+            remove_on_disk=remove_on_disk,
+            commit_msg=commit_msg,
+            via_preflight=via_preflight,
+        )
 
     def test_preflight_catches_axiom_and_expose_on_theorem(self) -> None:
-        res_ax = self._run_preflight_in_temp_repo(
-            {"README.md": "ok\n"},
-            {"LeanQbe/T/BadAx.lean": "module\nprivate axiom badAx : False\n"},
-        )
-        self.assertNotEqual(res_ax.returncode, 0)
-        self.assertIn("forbidden token", res_ax.stderr)
-
-        res_exp = self._run_preflight_in_temp_repo(
+        res_bad = self._run_preflight_in_temp_repo(
             {"README.md": "ok\n"},
             {
+                "LeanQbe/T/BadAx.lean": "module\nprivate axiom badAx : False\n",
                 "LeanQbe/T/BadExpose.lean": (
                     "module\n@[expose]\nprivate lemma bad_lem : True := trivial\n"
-                )
+                ),
             },
         )
-        self.assertNotEqual(res_exp.returncode, 0)
-        self.assertIn("@[expose] on theorem/lemma", res_exp.stderr)
+        self.assertNotEqual(res_bad.returncode, 0)
+        self.assertIn("LeanQbe/T/BadAx.lean:", res_bad.stderr)
+        self.assertIn("forbidden token", res_bad.stderr)
+        self.assertIn("LeanQbe/T/BadExpose.lean:", res_bad.stderr)
+        self.assertIn("@[expose] on theorem/lemma", res_bad.stderr)
 
         # Comments, strings, @[expose] def, and bv_decide_qbe/ must NOT fail.
         res_ok = self._run_preflight_in_temp_repo(
@@ -912,43 +1146,30 @@ class TestPreflightAndGateParity(unittest.TestCase):
         self.assertIn("grandfathered file grew 2600 -> 2601", res_grown.stderr)
 
     def test_preflight_p0_5_proof_shard_rules_and_no_false_positives(self) -> None:
-        # 1. Any `import all` banned in Kissat/Proof/ & Bitblast/Proof/
-        res_imp = self._run_preflight_in_temp_repo(
-            {"README.md": "ok\n"},
-            {
-                "LeanQbe/T/Examples/Kissat/Proof/Sub.lean": (
-                    "module\nimport all Kraken.Mem\n"
-                )
-            },
-        )
-        self.assertNotEqual(res_imp.returncode, 0)
-        self.assertIn("forbidden `import all` in Proof/ shard", res_imp.stderr)
-
-        # 2. File-level `@[expose] public section` over theorems banned
-        res_sec = self._run_preflight_in_temp_repo(
-            {"README.md": "ok\n"},
-            {
-                "LeanQbe/T/Examples/Bitblast/Proof/BadSec.lean": (
-                    "module\n@[expose] public section\ntheorem bad : True := trivial\n"
-                )
-            },
-        )
-        self.assertNotEqual(res_sec.returncode, 0)
-        self.assertIn("@[expose] public section", res_sec.stderr)
-
-        # 3. Single theorem > 450 lines flagged; <= 450 lines + trailing doc comment OK
+        # 1. `import all`, `@[expose] public section` over theorems, and single theorem > 450 lines
         long_thm = (
             "module\npublic section\ntheorem mega_wp : True := by\n"
             + "\n".join(["  have h := True.intro"] * 449)
             + "\n  exact h\n"
         )
-        res_long = self._run_preflight_in_temp_repo(
+        res_bad = self._run_preflight_in_temp_repo(
             {"README.md": "ok\n"},
-            {"LeanQbe/T/Examples/Kissat/Proof/Mega.lean": long_thm},
+            {
+                "LeanQbe/T/Examples/Kissat/Proof/Sub.lean": (
+                    "module\nimport all Kraken.Mem\n"
+                ),
+                "LeanQbe/T/Examples/Bitblast/Proof/BadSec.lean": (
+                    "module\n@[expose] public section\ntheorem bad : True := trivial\n"
+                ),
+                "LeanQbe/T/Examples/Kissat/Proof/Mega.lean": long_thm,
+            },
         )
-        self.assertNotEqual(res_long.returncode, 0)
-        self.assertIn("451 lines > 450", res_long.stderr)
+        self.assertNotEqual(res_bad.returncode, 0)
+        self.assertIn("forbidden `import all` in Proof/ shard", res_bad.stderr)
+        self.assertIn("@[expose] public section", res_bad.stderr)
+        self.assertIn("451 lines > 450", res_bad.stderr)
 
+        # <= 450 lines + trailing doc comment + non-theorem data defs in Proof/Spec must pass
         ok_450 = (
             "module\npublic section\ntheorem ok_wp : True := by\n"
             + "\n".join(["  have h := True.intro"] * 448)
@@ -956,16 +1177,10 @@ class TestPreflightAndGateParity(unittest.TestCase):
             + "\n".join(["-- comment"] * 10)
             + "\ntheorem tiny : True := trivial\n"
         )
-        res_450 = self._run_preflight_in_temp_repo(
-            {"README.md": "ok\n"},
-            {"LeanQbe/T/Examples/Bitblast/Proof/Ok450.lean": ok_450},
-        )
-        self.assertEqual(res_450.returncode, 0, res_450.stdout + res_450.stderr)
-
-        # 4. Non-theorem data defs in Bitblast/Proof/ & Kissat/Proof/Spec/ must pass
-        res_spec_ok = self._run_preflight_in_temp_repo(
+        res_ok = self._run_preflight_in_temp_repo(
             {"README.md": "ok\n"},
             {
+                "LeanQbe/T/Examples/Bitblast/Proof/Ok450.lean": ok_450,
                 "LeanQbe/T/Examples/Kissat/Proof/Spec/DataOnly.lean": (
                     "module\n@[expose] public section\n"
                     "structure SpecHdr where\n  x : Nat\n"
@@ -981,75 +1196,54 @@ class TestPreflightAndGateParity(unittest.TestCase):
                 ),
             },
         )
-        self.assertEqual(res_spec_ok.returncode, 0, res_spec_ok.stdout + res_spec_ok.stderr)
+        self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
 
     def test_preflight_450_decl_guard_all_kinds_and_diff_scoping(self) -> None:
-        # 1. 500L `private meta def` outside Proof/ (SlabLayoutElab blind spot) MUST fail
+        # 1-3. >450L `private meta def`, non-Proof `theorem`, `Src/Full.lean`, and Kissat/Full* FAIL;
+        #      450L exact & `archive/` PASS.
         big_meta_def = (
             "module\nprivate meta def slabCommands (n : Nat) : Nat := Id.run do\n"
             + "\n".join(["  let x := n"] * 498)
             + "\n  return x\n"
         )
-        res_meta = self._run_preflight_in_temp_repo(
-            {"README.md": "ok\n"},
-            {"LeanQbe/T/Logic/SlabLayoutElab.lean": big_meta_def},
-        )
-        self.assertNotEqual(res_meta.returncode, 0)
-        self.assertIn("def `slabCommands` is 500 lines > 450", res_meta.stderr)
-
-        # 2. Non-Proof `theorem`, `def`, and `Src/Full.lean` > 450L MUST fail; 450L exact passes
         big_nonproof_thm = (
             "module\npublic theorem big_logic_thm : True := by\n"
             + "\n".join(["  have h := True.intro"] * 449)
             + "\n  exact h\n"
         )
-        res_thm = self._run_preflight_in_temp_repo(
-            {"README.md": "ok\n"},
-            {"LeanQbe/T/Logic/BigThm.lean": big_nonproof_thm},
-        )
-        self.assertNotEqual(res_thm.returncode, 0)
-        self.assertIn("theorem `big_logic_thm` is 451 lines > 450", res_thm.stderr)
-
         big_src_full = (
             "module\ndef bigData : Nat :=\n"
             + "\n".join(["  1 +"] * 450)
             + "\n  0\n"
         )
-        res_src_full = self._run_preflight_in_temp_repo(
+        res_new_bad = self._run_preflight_in_temp_repo(
             {"README.md": "ok\n"},
-            {"LeanQbe/T/Examples/Kissat/Src/Full.lean": big_src_full},
+            {
+                "LeanQbe/T/Logic/SlabLayoutElab.lean": big_meta_def,
+                "LeanQbe/T/Logic/BigThm.lean": big_nonproof_thm,
+                "LeanQbe/T/Examples/Kissat/Src/Full.lean": big_src_full,
+                "LeanQbe/T/Examples/Kissat/FullLegacyProof.lean": big_meta_def,
+            },
         )
-        self.assertNotEqual(res_src_full.returncode, 0)
-        self.assertIn("def `bigData` is 452 lines > 450", res_src_full.stderr)
+        self.assertNotEqual(res_new_bad.returncode, 0)
+        self.assertIn("def `slabCommands` is 500 lines > 450", res_new_bad.stderr)
+        self.assertIn("theorem `big_logic_thm` is 451 lines > 450", res_new_bad.stderr)
+        self.assertIn("def `bigData` is 452 lines > 450", res_new_bad.stderr)
+        self.assertIn("LeanQbe/T/Examples/Kissat/FullLegacyProof.lean:", res_new_bad.stderr)
 
         ok_meta_450 = (
             "module\nprivate meta def okCommands (n : Nat) : Nat := Id.run do\n"
             + "\n".join(["  let x := n"] * 448)
             + "\n  return x\n"
         )
-        res_ok_450 = self._run_preflight_in_temp_repo(
-            {"README.md": "ok\n"},
-            {"LeanQbe/T/Logic/OkElab.lean": ok_meta_450},
-        )
-        self.assertEqual(res_ok_450.returncode, 0, res_ok_450.stdout + res_ok_450.stderr)
-
-        # 3. `archive/` is excluded from new decl guard; former Kissat/Full* paths are enforced
-        res_legacy = self._run_preflight_in_temp_repo(
+        res_new_ok = self._run_preflight_in_temp_repo(
             {"README.md": "ok\n"},
             {
+                "LeanQbe/T/Logic/OkElab.lean": ok_meta_450,
                 "archive/ParkedOld.lean": big_meta_def,
             },
         )
-        self.assertEqual(res_legacy.returncode, 0, res_legacy.stdout + res_legacy.stderr)
-
-        res_full_legacy = self._run_preflight_in_temp_repo(
-            {"README.md": "ok\n"},
-            {
-                "LeanQbe/T/Examples/Kissat/FullLegacyProof.lean": big_meta_def,
-            },
-        )
-        self.assertNotEqual(res_full_legacy.returncode, 0)
-        self.assertIn("450", res_full_legacy.stderr)
+        self.assertEqual(res_new_ok.returncode, 0, res_new_ok.stdout + res_new_ok.stderr)
 
         # 4. Existing file: untouched pre-existing 480L decl & shrunk grandfathered decl pass;
         #    growing grandfathered decl or growing <=450L decl past 450L MUST fail!
@@ -1060,25 +1254,27 @@ class TestPreflightAndGateParity(unittest.TestCase):
             + "\n  return x\n"
         )
         old_big_edit_tiny = old_big.replace("def tiny : Nat := 1", "def tiny : Nat := 2")
-        res_untouched = self._run_preflight_in_temp_repo(
-            {"LeanQbe/T/OldFile.lean": old_big},
-            {"LeanQbe/T/OldFile.lean": old_big_edit_tiny},
-        )
-        self.assertEqual(
-            res_untouched.returncode, 0, res_untouched.stdout + res_untouched.stderr
-        )
-
         old_big_shrunk = (
             "module\ndef tiny : Nat := 1\n\n"
             "def legacyBig (n : Nat) : Nat := Id.run do\n"
             + "\n".join(["  let x := n"] * 468)
             + "\n  return x\n"
         )
-        res_shrunk = self._run_preflight_in_temp_repo(
-            {"LeanQbe/T/OldFile.lean": old_big},
-            {"LeanQbe/T/OldFile.lean": old_big_shrunk},
+        res_untouched_and_shrunk = self._run_preflight_in_temp_repo(
+            {
+                "LeanQbe/T/OldFile.lean": old_big,
+                "LeanQbe/T/OldShrunkFile.lean": old_big,
+            },
+            {
+                "LeanQbe/T/OldFile.lean": old_big_edit_tiny,
+                "LeanQbe/T/OldShrunkFile.lean": old_big_shrunk,
+            },
         )
-        self.assertEqual(res_shrunk.returncode, 0, res_shrunk.stdout + res_shrunk.stderr)
+        self.assertEqual(
+            res_untouched_and_shrunk.returncode,
+            0,
+            res_untouched_and_shrunk.stdout + res_untouched_and_shrunk.stderr,
+        )
 
         old_big_grown = (
             "module\ndef tiny : Nat := 1\n\n"
@@ -1086,13 +1282,6 @@ class TestPreflightAndGateParity(unittest.TestCase):
             + "\n".join(["  let x := n"] * 483)
             + "\n  return x\n"
         )
-        res_grown = self._run_preflight_in_temp_repo(
-            {"LeanQbe/T/OldFile.lean": old_big},
-            {"LeanQbe/T/OldFile.lean": old_big_grown},
-        )
-        self.assertNotEqual(res_grown.returncode, 0)
-        self.assertIn("grandfathered def `legacyBig` grew 480 -> 485", res_grown.stderr)
-
         old_small = (
             "module\ndef normalDef (n : Nat) : Nat := Id.run do\n"
             + "\n".join(["  let x := n"] * 398)
@@ -1103,58 +1292,50 @@ class TestPreflightAndGateParity(unittest.TestCase):
             + "\n".join(["  let x := n"] * 458)
             + "\n  return x\n"
         )
-        res_blown = self._run_preflight_in_temp_repo(
-            {"LeanQbe/T/GrowFile.lean": old_small},
-            {"LeanQbe/T/GrowFile.lean": old_small_blown},
+        res_existing_bad = self._run_preflight_in_temp_repo(
+            {"LeanQbe/T/OldFile.lean": old_big, "LeanQbe/T/GrowFile.lean": old_small},
+            {
+                "LeanQbe/T/OldFile.lean": old_big_grown,
+                "LeanQbe/T/GrowFile.lean": old_small_blown,
+            },
         )
-        self.assertNotEqual(res_blown.returncode, 0)
-        self.assertIn("def `normalDef` is 460 lines > 450", res_blown.stderr)
+        self.assertNotEqual(res_existing_bad.returncode, 0)
+        self.assertIn("grandfathered def `legacyBig` grew 480 -> 485", res_existing_bad.stderr)
+        self.assertIn("def `normalDef` is 460 lines > 450", res_existing_bad.stderr)
 
     def test_preflight_100_col_guard_including_comments_and_docstrings(self) -> None:
         # 1. New file: 105c doc-comment (`SlabLayout.lean:92` blind spot), `--` comment, `/-` comment
         doc_105 = "/-- " + ("a" * 98) + " -/"
         self.assertEqual(len(doc_105), 105)
-        res_doc = self._run_preflight_in_temp_repo(
-            {"README.md": "ok\n"},
-            {"LeanQbe/T/Logic/SlabLayout.lean": f"module\n{doc_105}\ndef x : Nat := 1\n"},
-        )
-        self.assertNotEqual(res_doc.returncode, 0)
-        self.assertIn("line width 105 > 100", res_doc.stderr)
-
         line_108 = "-- " + ("b" * 105)
         self.assertEqual(len(line_108), 108)
-        res_line = self._run_preflight_in_temp_repo(
-            {"README.md": "ok\n"},
-            {"LeanQbe/T/Logic/WideComment.lean": f"module\n{line_108}\ndef x : Nat := 1\n"},
-        )
-        self.assertNotEqual(res_line.returncode, 0)
-        self.assertIn("line width 108 > 100", res_line.stderr)
-
         block_104 = "/- " + ("c" * 98) + " -/"
         self.assertEqual(len(block_104), 104)
-        res_block = self._run_preflight_in_temp_repo(
+        res_new_bad = self._run_preflight_in_temp_repo(
             {"README.md": "ok\n"},
-            {"LeanQbe/T/Logic/WideBlock.lean": f"module\n{block_104}\ndef x : Nat := 1\n"},
+            {
+                "LeanQbe/T/Logic/SlabLayout.lean": f"module\n{doc_105}\ndef x : Nat := 1\n",
+                "LeanQbe/T/Logic/WideComment.lean": f"module\n{line_108}\ndef x : Nat := 1\n",
+                "LeanQbe/T/Logic/WideBlock.lean": f"module\n{block_104}\ndef x : Nat := 1\n",
+            },
         )
-        self.assertNotEqual(res_block.returncode, 0)
-        self.assertIn("line width 104 > 100", res_block.stderr)
+        self.assertNotEqual(res_new_bad.returncode, 0)
+        self.assertIn("line width 105 > 100", res_new_bad.stderr)
+        self.assertIn("line width 108 > 100", res_new_bad.stderr)
+        self.assertIn("line width 104 > 100", res_new_bad.stderr)
 
-        # 2. Exact 100c doc-comment passes cleanly
+        # 2-3. Exact 100c doc-comment + untouched pre-existing 105c doc-comment pass; adding one fails
         doc_100 = "/-- " + ("d" * 93) + " -/"
         self.assertEqual(len(doc_100), 100)
-        res_ok100 = self._run_preflight_in_temp_repo(
-            {"README.md": "ok\n"},
-            {"LeanQbe/T/Logic/Exact100.lean": f"module\n{doc_100}\ndef x : Nat := 1\n"},
-        )
-        self.assertEqual(res_ok100.returncode, 0, res_ok100.stdout + res_ok100.stderr)
-
-        # 3. Existing file: untouched pre-existing 105c doc-comment passes; adding one fails
         old_wide = f"module\n{doc_105}\ndef x : Nat := 1\n"
-        res_old_ok = self._run_preflight_in_temp_repo(
+        res_ok_both = self._run_preflight_in_temp_repo(
             {"LeanQbe/T/Logic/Existing.lean": old_wide},
-            {"LeanQbe/T/Logic/Existing.lean": f"module\n{doc_105}\ndef x : Nat := 2\n"},
+            {
+                "LeanQbe/T/Logic/Exact100.lean": f"module\n{doc_100}\ndef x : Nat := 1\n",
+                "LeanQbe/T/Logic/Existing.lean": f"module\n{doc_105}\ndef x : Nat := 2\n",
+            },
         )
-        self.assertEqual(res_old_ok.returncode, 0, res_old_ok.stdout + res_old_ok.stderr)
+        self.assertEqual(res_ok_both.returncode, 0, res_ok_both.stdout + res_ok_both.stderr)
 
         res_old_bad = self._run_preflight_in_temp_repo(
             {"LeanQbe/T/Logic/Existing.lean": old_wide},
@@ -1168,50 +1349,31 @@ class TestPreflightAndGateParity(unittest.TestCase):
         self.assertIn("Existing.lean:3: line width 108 > 100", res_old_bad.stderr)
 
     def test_preflight_rejects_untracked_and_missing_local_imports(self) -> None:
-        # 1. Exact FrameCalc.lean trap: file exists on disk ONLY as untracked file -> MUST FAIL
-        res_untracked = self._run_preflight_in_temp_repo(
+        # 1-3. Untracked FrameCalc.lean, untracked LeanQbeTest.* import, and missing local module -> MUST FAIL
+        res_bad = self._run_preflight_in_temp_repo(
             {"README.md": "ok\n"},
             {
                 "LeanQbe/T/Examples/Kissat/Proof/PropSearch/WpInnerBin.lean": (
                     "module\nimport LeanQbe.T.Logic.FrameCalc\ndef ok : Nat := 1\n"
-                )
-            },
-            untracked_files={
-                "LeanQbe/T/Logic/FrameCalc.lean": "module\ndef fc : Nat := 0\n"
-            },
-        )
-        self.assertNotEqual(res_untracked.returncode, 0)
-        self.assertIn("LeanQbe.T.Logic.FrameCalc", res_untracked.stderr)
-        self.assertIn("is untracked", res_untracked.stderr)
-
-        # 2. Untracked LeanQbeTest.* import -> MUST FAIL
-        res_test_untracked = self._run_preflight_in_temp_repo(
-            {"README.md": "ok\n"},
-            {
+                ),
                 "LeanQbeTest/T/MyTest.lean": (
                     "module\npublic meta import LeanQbeTest.T.DraftHelper\n"
-                )
-            },
-            untracked_files={
-                "LeanQbeTest/T/DraftHelper.lean": "module\ndef h : Nat := 1\n"
-            },
-        )
-        self.assertNotEqual(res_test_untracked.returncode, 0)
-        self.assertIn("LeanQbeTest.T.DraftHelper", res_test_untracked.stderr)
-        self.assertIn("is untracked", res_test_untracked.stderr)
-
-        # 3. Missing local module (neither tracked nor on disk) -> MUST FAIL
-        res_missing = self._run_preflight_in_temp_repo(
-            {"README.md": "ok\n"},
-            {
+                ),
                 "LeanQbe/T/Logic/UsesMissing.lean": (
                     "module\npublic import LeanQbe.T.Logic.DoesNotExist\n"
-                )
+                ),
+            },
+            untracked_files={
+                "LeanQbe/T/Logic/FrameCalc.lean": "module\ndef fc : Nat := 0\n",
+                "LeanQbeTest/T/DraftHelper.lean": "module\ndef h : Nat := 1\n",
             },
         )
-        self.assertNotEqual(res_missing.returncode, 0)
-        self.assertIn("LeanQbe.T.Logic.DoesNotExist", res_missing.stderr)
-        self.assertIn("is missing / not git-tracked", res_missing.stderr)
+        self.assertNotEqual(res_bad.returncode, 0)
+        self.assertIn("LeanQbe.T.Logic.FrameCalc", res_bad.stderr)
+        self.assertIn("is untracked", res_bad.stderr)
+        self.assertIn("LeanQbeTest.T.DraftHelper", res_bad.stderr)
+        self.assertIn("LeanQbe.T.Logic.DoesNotExist", res_bad.stderr)
+        self.assertIn("is missing / not git-tracked", res_bad.stderr)
 
         # 4. Tracked-in-index but deleted from disk -> MUST FAIL
         res_deleted = self._run_preflight_in_temp_repo(
@@ -1246,48 +1408,40 @@ class TestPreflightAndGateParity(unittest.TestCase):
         )
         self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
 
+    def test_preflight_hygiene_end_to_end_wiring_smoke(self) -> None:
+        res_bad = self._run_preflight_in_temp_repo(
+            {"README.md": "ok\n"},
+            {"LeanQbe/T/BadWiring.lean": "module\n@[expose] theorem bad : True := trivial\n"},
+            via_preflight=True,
+        )
+        self.assertNotEqual(res_bad.returncode, 0)
+        self.assertIn("@[expose] on theorem/lemma", res_bad.stderr)
+
+        res_ok = self._run_preflight_in_temp_repo(
+            {"README.md": "ok\n"},
+            {"LeanQbe/T/OkWiring.lean": "module\ndef okVal : Nat := 1\n"},
+            via_preflight=True,
+        )
+        self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
+        self.assertIn("== preflight: ALL PASSED ==", res_ok.stdout)
+
     def test_preflight_commit_msg_issue_ref_guard(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            scripts = root / "scripts"
-            scripts.mkdir()
-            for name in (
-                "preflight.sh",
-                "lean_imports.py",
-                "c0_layout.py",
-            ):
-                shutil.copy2(SCRIPTS_DIR / name, scripts / name)
-            for dname in ("c0_scopes.d", "c0_legacy_baseline.d"):
-                shutil.copytree(SCRIPTS_DIR / dname, scripts / dname)
-            (scripts / "check_firewall.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
-            (scripts / "sync_hubs.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
-            (root / "README.md").write_text("ok\n", encoding="utf-8")
-            git_ok(root, "init")
-            git_ok(root, "config", "user.name", "Test")
-            git_ok(root, "config", "user.email", "test@example.com")
-            git_ok(root, "config", "commit.gpgsign", "false")
-            git_ok(root, "add", "-A")
-            git_ok(root, "commit", "-m", "base")
-            base_sha = git_ok(root, "rev-parse", "HEAD").stdout.strip()
+        ok_merge = self._run_preflight_in_temp_repo(
+            {"README.md": "ok\n"},
+            {"README.md": "ok2\n"},
+            commit_msg="Merge PR #163: clean merge (20#64 bv literal)",
+            via_preflight=True,
+        )
+        self.assertEqual(ok_merge.returncode, 0, ok_merge.stdout + ok_merge.stderr)
 
-            (root / "README.md").write_text("ok2\n", encoding="utf-8")
-            git_ok(root, "add", "README.md")
-            git_ok(root, "commit", "-m", "Merge PR #163: clean merge (20#64 bv literal)")
-            ok_merge = subprocess.run(
-                ["bash", str(scripts / "preflight.sh"), base_sha],
-                cwd=str(root), capture_output=True, text=True, timeout=30, check=False,
-            )
-            self.assertEqual(ok_merge.returncode, 0, ok_merge.stdout + ok_merge.stderr)
-
-            (root / "README.md").write_text("bad\n", encoding="utf-8")
-            git_ok(root, "add", "README.md")
-            git_ok(root, "commit", "-m", "fix: address Gap #4 (#12)")
-            bad_msg = subprocess.run(
-                ["bash", str(scripts / "preflight.sh"), base_sha],
-                cwd=str(root), capture_output=True, text=True, timeout=30, check=False,
-            )
-            self.assertNotEqual(bad_msg.returncode, 0)
-            self.assertIn("GitHub auto-link", bad_msg.stderr)
+        bad_msg = self._run_preflight_in_temp_repo(
+            {"README.md": "ok\n"},
+            {"README.md": "bad\n"},
+            commit_msg="fix: address Gap #4 (#12)",
+            via_preflight=True,
+        )
+        self.assertNotEqual(bad_msg.returncode, 0)
+        self.assertIn("GitHub auto-link", bad_msg.stderr)
 
     def test_gate_scripts_swap_slice_and_unittest_wiring(self) -> None:
         common_sh = (SCRIPTS_DIR / "common.sh").read_text(encoding="utf-8")
@@ -1447,6 +1601,14 @@ class TestPreflightAndGateParity(unittest.TestCase):
 
 class TestLakeExactRdepsAndM5(unittest.TestCase):
     """Covers exact Lean 4.37 / Lake 5.0 trace propagation and M5 `import all` checks."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        _install_repo_import_cache(cls)
+        env_patch = mock.patch.dict(os.environ, _FAST_GIT_ENV)
+        env_patch.start()
+        cls.addClassCleanup(env_patch.stop)
 
     def test_lake_trace_propagation_all_import_kinds(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
