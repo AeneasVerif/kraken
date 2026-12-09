@@ -6,11 +6,11 @@ module
 
 import LeanQbe.T.Native.InterpVM
 import LeanQbe.T.Examples.Sundance.Src.Cnf
-import LeanQbe.T.Examples.Sundance.Check.Full
+import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia
 meta import Lean
 meta import LeanQbe.T.Native.InterpVM
 meta import LeanQbe.T.Examples.Sundance.Src.Cnf
-meta import LeanQbe.T.Examples.Sundance.Check.Full
+meta import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia
 meta import SundanceTactic.Solve
 
 /-!
@@ -19,11 +19,13 @@ meta import SundanceTactic.Solve
 For each case: SMT-LIB2 → `CPC1` `PROB` bytes (verified frontend module, interpreted), then
 `solve` with the `native` and (unless `SUNDANCE_PARITY_INTERP=0`) `interp` backends. Checks that
 the verdicts are the expected ones, that both backends return byte-identical results, and that
-every `UNSAT` `(prob, cert)` pair is accepted (`rc = 1`) by the verified checker
-`sundance_check_bytes` under the interpreter. Fails with a non-zero exit (error) on mismatch.
+every `UNSAT` `(prob, cert)` pair is accepted (`rc = 1`) by the verified `CheckCoreExt` checker
+`cpc_check_sundance_core_bytes` under the interpreter. Fails with a non-zero exit (error) on
+mismatch.
 -/
 
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Examples.Sundance SundanceTactic
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia
 
 /-- `(name, expected verdict, SMT-LIB2 source)`. -/
 meta def cases : List (String × String × String) :=
@@ -57,10 +59,11 @@ meta def feProb (src : String) : Option ByteArray :=
   | .ok _ outs => outs[0]? >>= fun o => slice? o (rdU32 o 48) (rdU32 o 52)
   | _ => none
 
-/-- Verified checker `sundance_check_bytes(prob, prob_len, cert, cert_len, work, work_len)`. -/
+/-- Verified `CheckCoreExt` checker
+`cpc_check_sundance_core_bytes(prob, prob_len, cert, cert_len, work, work_len)`. -/
 meta def checkRc (prob cert : ByteArray) : Option UInt64 :=
-  let fm := FlatModule.ofModule Check.sundanceCheckModule
-  match interpFlatCallBA fm "sundance_check_bytes"
+  let fm := FlatModule.ofModule checkCoreExtMod
+  match interpFlatCallBA fm "cpc_check_sundance_core_bytes"
       (NativeAbi.ofArgs #[.ptr 0, .len 0, .ptr 1, .len 1, .scratchPtr 0, .scratchLen 0]
         #[1 <<< 20]) #[prob, cert] 20000000 with
   | .ok rc _ => some rc
@@ -82,12 +85,17 @@ meta def timed (act : IO α) : IO (α × Nat) := do
 
 #eval show IO Unit from do
   let withInterp := (← IO.getEnv "SUNDANCE_PARITY_INTERP") != some "0"
-  unless ← nativeAvailable do
-    throw (IO.userError s!"native solver missing at {defaultNativeBin}; run native/build.sh")
+  let envBin? := (← IO.getEnv "SUNDANCE_SOLVE_BIN").filter (!·.isEmpty)
+  let baseCfg : SolveConfig ←
+    if envBin?.isSome || (← nativeAvailable) then pure {}
+    else pure { nativeBin? := some ("native" / "build" / "sundance-solve") }
+  unless ← nativeAvailable baseCfg do
+    throw (IO.userError
+      s!"native solver missing at {← resolveNativeBin baseCfg}; run native/build.sh")
   let mut failures : Array String := #[]
   for (name, expected, src) in cases do
     let some input := feProb src | failures := failures.push s!"{name}: frontend failed"; continue
-    let (rn, tn) ← timed (solve input { backend := .native })
+    let (rn, tn) ← timed (solve input { baseCfg with backend := .native })
     let mut line := s!"{name}: in={input.size}B native {rn.summary} {tn}ms"
     if verdictOf rn != expected then
       failures := failures.push s!"{name}: native verdict {verdictOf rn}, expected {expected}"
@@ -96,13 +104,13 @@ meta def timed (act : IO α) : IO (α × Nat) := do
       line := line ++ s!" check={rc}"
       if rc != some 1 then failures := failures.push s!"{name}: checker rejected native cert"
     if withInterp then
-      let (ri, ti) ← timed (solve input { backend := .interp })
+      let (ri, ti) ← timed (solve input { baseCfg with backend := .interp })
       line := line ++ s!" | interp {ti}ms same={sameResult rn ri}"
       if !sameResult rn ri then
         failures := failures.push s!"{name}: native {rn.summary} ≠ interp {ri.summary}"
     IO.println line
   -- `auto` resolves to `native` when the binary exists; SMT-LIB2 text input is accepted too.
-  let (ra, ta) ← timed (solve (cases.head!.2.2).toUTF8)
+  let (ra, ta) ← timed (solve (cases.head!.2.2).toUTF8 baseCfg)
   IO.println s!"auto (smt2 input): {ra.summary} {ta}ms"
   if verdictOf ra != "unsat" then failures := failures.push "auto/smt2: expected unsat"
   if failures.isEmpty then

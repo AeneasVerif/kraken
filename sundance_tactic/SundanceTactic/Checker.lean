@@ -4,39 +4,45 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Sundance.Proofs.CheckCert
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.AcCrpLia
 import LeanQbe.T.FlatLemmas
 public meta import Lean
-public meta import LeanQbe.T.Examples.Sundance.Proofs.CheckCert
+public meta import LeanQbe.T.Native.InterpCodec
+public meta import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia
 
 /-!
-# Pre-encoded interpreter realization of the Sundance checker (`SundanceTactic/Checker.lean`)
+# Pre-encoded interpreter realization of the CheckCoreExt checker (`SundanceTactic/Checker.lean`)
 
-`sundanceInterpReal` (`Proofs/CheckCert.lean`) is `InterpRealization.ofUnit`, whose `flatNat` is
-`encodeModuleToNat sundanceUnit.mod`: `runExec` reduces it with the kernel on every call (≈ 20 s).
-`sundanceInterpRealLit` stores that number as a literal, checked once here by the kernel;
-being registered later, it is the realization `runExec` picks for `sundanceUnit`.
+`checkCoreExtInterpReal` (`CheckCore/Proofs/Sub/AcCrpLia.lean`) is `InterpRealization.ofUnit`,
+whose `flatNat` is `encodeModuleToNat checkCoreExtUnit.mod`: `runExec` would otherwise reduce it
+with the kernel on every call. `checkCoreExtInterpRealLit` stores that number as a literal,
+checked once here by the kernel; being registered later, it is the realization `runExec` picks for
+`checkCoreExtUnit`.
 -/
 
 set_option autoImplicit false
 
 namespace SundanceTactic
 
-open LeanQbe.T.Native LeanQbe.T.Examples.Sundance.Proofs
+open LeanQbe.T.Native LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia
 
-/-- The literal `encodeModuleToNat sundanceUnit.mod`, computed by compiled code. -/
-elab "sundance_flat_nat%" : term => return Lean.mkRawNatLit (encodeModuleToNat sundanceUnit.mod)
+/-- The literal `encodeModuleToNat checkCoreExtUnit.mod`, computed by compiled code. -/
+elab "checkCoreExt_flat_nat%" : term =>
+  return Lean.mkRawNatLit (encodeModuleToNat checkCoreExtMod)
 
 -- `addDecl` passes `maxRecDepth` to the kernel, and reducing `encodeModuleToNat` recurses deeper
--- than the default (it fails at 8000, and per-function `encodeFnSliceChunk` shards still exceed
--- the default for 15 of the 145 functions); approved override, see the module docstring.
-set_option maxRecDepth 100000 in
-/-- The literal is the encoding of the checker module (checked by the kernel, ≈ 25 s). -/
-public theorem sundanceFlatNat_eq : sundance_flat_nat% = encodeModuleToNat sundanceUnit.mod := by
+-- than the default; approved override, see the module docstring.
+set_option maxRecDepth 200000 in
+/-- The literal is the encoding of the unified 292-fn checker module (checked by the kernel). -/
+public theorem checkCoreExtFlatNat_eq :
+    checkCoreExt_flat_nat% = encodeModuleToNat checkCoreExtUnit.mod := by
   t_kernel_rfl
 
-/-- `sundanceInterpReal` with a pre-reduced `flatNat`. -/
-@[expose, interp_realization] public def sundanceInterpRealLit : InterpRealization sundanceUnit :=
-  .ofEncodedNat sundanceUnit sundance_flat_nat% rfl sundanceFlatNat_eq
+/-- `checkCoreExtInterpReal` with a pre-reduced `flatNat`. -/
+@[expose, interp_realization] public noncomputable def checkCoreExtInterpRealLit :
+    InterpRealization checkCoreExtUnit :=
+  .ofEncodedNat checkCoreExtUnit checkCoreExt_flat_nat% checkCoreExtMod_externs
+    checkCoreExtFlatNat_eq
 
 end SundanceTactic
