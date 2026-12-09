@@ -23,7 +23,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Frontend.MiniRustSpec
 
 open Specr
-open LeanQbe.T (Arg Tup Sym OpCode Expr Fn Func Env Cont Post XPost vals)
+open LeanQbe.T (Tup Sym Fn Func Env Post XPost)
 
 public section
 
@@ -116,11 +116,6 @@ theorem compileFunc_sound_basicMem {Γ : Env} {sym : Sym} {fn : Function} {pf : 
     (hparse : parseFn sym fn = some pf)
     (hcomp : compileFunc [] sym fn = some qfn)
     (hok : CoreFnOk pf)
-    (hargsLen : pf.fn.args.length = pf.argIdxs.length)
-    (hargsMatch : ∀ i (h1 : i < pf.fn.args.length) (h2 : i < pf.argIdxs.length),
-      findLocalIdx pf.localEntries pf.fn.args[i] = some pf.argIdxs[i])
-    (hretIdx : findLocalIdx pf.localEntries pf.fn.ret = some (pf.retIdx, pf.retSTy))
-    (hstart : findBbIdx pf.bbEntries pf.fn.start = some pf.startBbIdx)
     {args : List (Value BasicProv)} {qArgs : Tup QVal (flatTysList pf.argSTys)}
     {km : Mem 64}
     {Qmr : Value BasicProv → BasicMem X86_64 → Prop} {Amr : BasicMem X86_64 → Prop}
@@ -134,7 +129,7 @@ theorem compileFunc_sound_basicMem {Γ : Env} {sym : Sym} {fn : Function} {pf : 
     (hA : ∀ m', Amr m' → X mrSpecAbortSym [] () km) :
     qfn = compileParsedFn [] pf ∧
       LeanQbe.T.Func.wp Γ (compileParsedFn [] pf).body qArgs km Q X :=
-  compileFunc_sound hparse hcomp hok hargsLen hargsMatch hretIdx hstart hArgsRel
+  compileFunc_sound hparse hcomp hok hArgsRel
     (memRel_empty_basic km)
     (hBridge hFuncWp)
     (fun mv _ qr hv _ ⟨m', hq⟩ => hQ mv m' qr hv hq)

@@ -26,15 +26,14 @@ set_option autoImplicit false
 namespace LeanQbe.T.Frontend.MiniRustSpec
 
 open Specr
-open LeanQbe.T (Arg Tup Sym CmpOp OpCode Expr Env Cont Post XPost vals loadVal storeOk storeMem
-  toBits ofBits i8 i16 i32 i64)
+open LeanQbe.T (Arg Tup CmpOp OpCode Expr Env Cont Post XPost vals)
 
 /-- Alias for `LeanQbe.T.Val`. -/
 public abbrev QVal := LeanQbe.T.Val
 
 @[expose] public section
 
-/-! ## 1. Value & Memory Refinement Relations (`ValRel`, `MemRel`, `FrameRel`) -/
+/-! ## 1. Value & Memory Refinement Relations (`ValRel`, `MemRel`) -/
 
 /-- Evaluate a PHOAS `SVal QVal s` to its concrete `Tup QVal s.flatTys`. -/
 def SVal.eval {s : STy} (sv : SVal QVal s) : Tup QVal s.flatTys :=
@@ -236,6 +235,30 @@ theorem intToBitVec_toNat_unsigned (it : IntType) (x : Int)
   unfold intToBitVec
   simp only [BitVec.toNat_ofNat, emod_eq_mod, intOfNat_eq_cast]
   rw [← hxeq, Nat.mod_eq_of_lt (by omega)]
+
+/-- Any natural `n < 2 ^ (it.size.raw * 8)` is representable in an unsigned scalar `IntType`. -/
+theorem canRepresent_ofNat_unsigned (it : IntType)
+    (hs : it.signed = .Unsigned)
+    (hsz : it.size.raw = 1 ∨ it.size.raw = 2 ∨ it.size.raw = 4 ∨ it.size.raw = 8)
+    {n : Nat} (hlt : n < 2 ^ (it.size.raw * 8)) :
+    it.canRepresent (Int.ofNat n) = true := by
+  unfold IntType.canRepresent SpecInt.inBounds SpecInt.bringInBounds
+  rw [hs]
+  have hnz : it.size.isZero = false := by
+    unfold Size.isZero; rcases hsz with h | h | h | h <;> simp [h]
+  simp only [hnz, Bool.not_false, Bool.true_and, Bool.false_eq_true, ↓reduceIte, beq_iff_eq]
+  change Int.ofNat n = Int.ofNat n % Int.ofNat (2 ^ (it.size.raw * 8))
+  rw [Int.ofNat_eq_natCast, Int.ofNat_eq_natCast, ← Int.natCast_emod, Nat.mod_eq_of_lt hlt]
+
+/-- `intToBitVec` on a non-negative `n < 2 ^ (it.size.raw * 8)` equals `BitVec.ofNat _ n`. -/
+theorem intToBitVec_ofNat_unsigned (it : IntType) {n : Nat}
+    (hlt : n < 2 ^ (it.size.raw * 8)) :
+    intToBitVec it (Int.ofNat n) = BitVec.ofNat (it.size.raw * 8) n := by
+  apply BitVec.eq_of_toNat_eq
+  unfold intToBitVec
+  simp only [BitVec.toNat_ofNat, emod_eq_mod, intOfNat_eq_cast]
+  rw [← Int.natCast_emod, Nat.mod_eq_of_lt hlt]
+  exact Nat.mod_eq_of_lt hlt
 
 theorem intToBitVec_toInt_signed (it : IntType) (x : Int)
     (hs : it.signed = .Signed) (hrep : it.canRepresent x = true)

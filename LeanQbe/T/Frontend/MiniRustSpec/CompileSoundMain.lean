@@ -21,8 +21,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Frontend.MiniRustSpec
 
 open Specr
-open LeanQbe.T (Arg Tup Sym CmpOp OpCode Expr Blocks Fn Func Module ModuleOk Env Cont Post XPost
-  Closed vals i8 i16 i32 i64)
+open LeanQbe.T (Arg Tup Sym CmpOp OpCode Expr Env Cont Post XPost Closed vals)
 
 public section
 
@@ -274,7 +273,61 @@ theorem emitIntBinOp_wp {Γ : Env} {rs : List QTy} {Q : Post rs} {X : XPost} {km
         · cases heval
   | Shl | ShlUnchecked | Shr | ShrUnchecked | BitAnd | BitOr | BitXor => exact hok.elim
 
-/-! ## 3. Closed Block-Label Lookup & `compileParsedBody_sound` -/
+/-! ## 3. Closed Block-Label Lookup, `parseFn` Properties & `compileSwitchCases_wp` -/
+
+private theorem mapM_findLocalIdx_props {locs : List (LocalName × STy)} :
+    ∀ {argNms : List LocalName} {argIdxs : List (Nat × STy)},
+      argNms.mapM (fun nm => findLocalIdx locs nm) = some argIdxs →
+      argNms.length = argIdxs.length ∧
+      ∀ i (h1 : i < argNms.length) (h2 : i < argIdxs.length),
+        findLocalIdx locs argNms[i] = some argIdxs[i]
+  | [], argIdxs, h => by simp at h; subst h; exact ⟨rfl, fun _ h1 => nomatch h1⟩
+  | nm :: rest, argIdxs, h => by
+      rw [List.mapM_cons] at h
+      cases h1 : findLocalIdx locs nm with
+      | none => rw [h1] at h; cases h
+      | some p =>
+          rw [h1] at h
+          cases h2 : rest.mapM (fun nm => findLocalIdx locs nm) with
+          | none => rw [h2] at h; cases h
+          | some ps =>
+              rw [h2] at h; cases h
+              obtain ⟨hlen, hmatch⟩ := mapM_findLocalIdx_props h2
+              refine ⟨congrArg Nat.succ hlen, fun i hi1 hi2 => ?_⟩
+              cases i with
+              | zero => exact h1
+              | succ k => exact hmatch k (Nat.lt_of_succ_lt_succ hi1) (Nat.lt_of_succ_lt_succ hi2)
+
+/-- Automatically derive `args`/`ret`/`start` lookup invariants from `parseFn sym fn = some pf`. -/
+theorem parseFn_props {sym : Sym} {fn : Function} {pf : ParsedFn}
+    (hparse : parseFn sym fn = some pf) :
+    pf.fn = fn ∧
+    pf.fn.args.length = pf.argIdxs.length ∧
+    (∀ i (h1 : i < pf.fn.args.length) (h2 : i < pf.argIdxs.length),
+      findLocalIdx pf.localEntries pf.fn.args[i] = some pf.argIdxs[i]) ∧
+    findLocalIdx pf.localEntries pf.fn.ret = some (pf.retIdx, pf.retSTy) ∧
+    findBbIdx pf.bbEntries pf.fn.start = some pf.startBbIdx := by
+  unfold parseFn at hparse
+  cases hlocs : fn.locals.entries.mapM (fun (nm, ty) => do let s ← STy.ofTy ty; some (nm, s)) with
+  | none => rw [hlocs] at hparse; cases hparse
+  | some localEntries =>
+      rw [hlocs] at hparse
+      simp only [Bind.bind, Option.bind] at hparse
+      cases hargs : fn.args.mapM (fun nm => findLocalIdx localEntries nm) with
+      | none => rw [hargs] at hparse; cases hparse
+      | some argIdxs =>
+          rw [hargs] at hparse
+          cases hret : findLocalIdx localEntries fn.ret with
+          | none => rw [hret] at hparse; cases hparse
+          | some retPair =>
+              rw [hret] at hparse
+              rcases retPair with ⟨retIdx, retSTy⟩
+              cases hstart : findBbIdx fn.blocks.entries fn.start with
+              | none => rw [hstart] at hparse; cases hparse
+              | some startBbIdx =>
+                  rw [hstart] at hparse; cases hparse
+                  obtain ⟨hlen, hmatch⟩ := mapM_findLocalIdx_props hargs
+                  exact ⟨rfl, hlen, hmatch, hret, hstart⟩
 
 theorem closed_lookupRepLabel {Γ : Env} (sigs : FnSigEnv) (pf : ParsedFn)
     {Q : Post pf.retSTy.flatTys} {X : XPost}

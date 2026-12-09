@@ -25,8 +25,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Frontend.MiniRustSpec
 
 open Specr
-open LeanQbe.T (Arg Tup Sym CmpOp OpCode Expr Blocks Fn Func Module ModuleOk Env Cont Post XPost
-  Closed vals loadVal storeOk storeMem i8 i16 i32 i64)
+open LeanQbe.T (Sym Fn Module)
 
 @[expose] public section
 
@@ -380,7 +379,7 @@ theorem SafeExec.toSafeSteps {fn : Function}
           obtain ⟨_, _, hcall, _, _⟩ := hr
           exact hcall
 
-/-! ## 5. Compiler Soundness: `MiniRustSpec.Compile` → `LeanQbe.T.ModuleOk` -/
+/-! ## 5. Compiled Program Well-Formedness (`compileProgram_wf`) -/
 
 private theorem mem_of_mapM_compileFunc {sigs : FnSigEnv} {symOf : FnName → Sym} :
     ∀ {entries : List (FnName × Function)} {fns : List Fn} {f : Fn},

@@ -30,7 +30,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Frontend.MiniRustSpec
 
 open Specr
-open LeanQbe.T (Arg Tup TRel Sym CmpOp OpCode op1 op2 i8 i16 i32 i64)
+open LeanQbe.T (Arg Tup Sym CmpOp OpCode op1 op2 i8 i16 i32 i64)
 
 @[expose] public section
 
@@ -50,17 +50,11 @@ def defaultFnSym (nm : FnName) : Sym := s!"mr_fn_{nm.raw.raw}"
 
 /-! ## 1. Scalar Type Classification (`STy`) & Flat `LeanQbe.T` Register Layout -/
 
-/-- Supported integer widths (`8`/`16`/`32`/`64` bits) for `X86_64` QBE lowering. -/
-def IntType.toQbeTy? (it : IntType) : Option QTy :=
-  match it.size.raw with
-  | 1 => some i8
-  | 2 => some i16
-  | 4 => some i32
-  | 8 => some i64
-  | _ => none
-
-/-- Supported integer widths with exact bit width proof (`8`, `16`, `32`, `64`). -/
-def IntType.bitsNat (it : IntType) : Nat := it.size.raw * 8
+/-- Proof witness that 8 bytes (`u64`/`i64`) is a supported scalar integer size. -/
+abbrev validSize8 :
+    IntType.U64.size.raw = 1 ∨ IntType.U64.size.raw = 2 ∨
+    IntType.U64.size.raw = 4 ∨ IntType.U64.size.raw = 8 :=
+  Or.inr (Or.inr (Or.inr rfl))
 
 /-- Scalar MiniRust types supported in the compiled 64-bit subset. -/
 inductive STy where
@@ -69,6 +63,9 @@ inductive STy where
   | int (it : IntType) (hsz : it.size.raw = 1 ∨ it.size.raw = 2 ∨ it.size.raw = 4 ∨ it.size.raw = 8)
   | ptr
   deriving DecidableEq, Repr
+
+/-- Shorthand `STy` for 64-bit unsigned integer (`u64`). -/
+abbrev STy.u64 : STy := .int IntType.U64 validSize8
 
 namespace STy
 
@@ -131,12 +128,6 @@ def ofTup {V : QTy → Type} : {s : STy} → Tup V s.flatTys → SVal V s
   | .int _ hsz, (v, ()) => .int hsz (.var v)
   | .ptr, (v, ()) => .ptr (.var v)
 
-def mapV {V W : QTy → Type} (f : ∀ t, V t → W t) : {s : STy} → SVal V s → SVal W s
-  | .unit, .unit => .unit
-  | .bool, .bool a => .bool (a.mapV f)
-  | .int _ hsz, .int _ a => .int hsz (a.mapV f)
-  | .ptr, .ptr a => .ptr (a.mapV f)
-
 end SVal
 
 /-- Append two `Tup`s. -/
@@ -185,11 +176,6 @@ def set {V : QTy → Type} : {locals : List STy} → SEnv V locals → (i : Nat)
   | s' :: _, (sv, env), 0, s, v =>
       if h : s = s' then (h ▸ v, env) else (sv, env)
   | _ :: _, (sv, env), i + 1, _, v => (sv, set env i v)
-
-def mapV {V W : QTy → Type} (f : ∀ t, V t → W t) :
-    {locals : List STy} → SEnv V locals → SEnv W locals
-  | [], () => ()
-  | _ :: _, (sv, env) => (sv.mapV f, mapV f env)
 
 end SEnv
 
@@ -437,7 +423,7 @@ def compileBinOpVal {V : QTy → Type} {L : List QTy → Type} {rs : List QTy}
   | .PtrOffset _ =>
       match lv, rv with
       | .ptr la, .int hsz ra =>
-          emitIntCast hsz (dst := IntType.U64) (Or.inr (Or.inr (Or.inr rfl))) ra
+          emitIntCast hsz (dst := IntType.U64) validSize8 ra
             fun (.int _ off64) =>
               letOp2 (.add i64) la off64 fun r => k .ptr (.ptr (.var r))
       | _, _ => .hlt
@@ -482,7 +468,7 @@ def compileExprAux {V : QTy → Type} {L : List QTy → Type} {rs : List QTy}
                       | .inr ⟨.int it hsz, .int _ iv⟩ =>
                           if it.signed != .Unsigned then .hlt
                           else
-                            emitIntCast hsz (dst := IntType.U64) (Or.inr (Or.inr (Or.inr rfl))) iv
+                            emitIntCast hsz (dst := IntType.U64) validSize8 iv
                               fun (.int _ iv64) =>
                                 letOp2 (.mul i64) iv64 (.imm (BitVec.ofNat 64 esz.bytesNat))
                                   fun off =>

@@ -20,8 +20,6 @@ set_option autoImplicit false
 namespace LeanQbe.T.Frontend.MiniRustSpec
 
 open Specr
-open LeanQbe.T (Arg Tup Sym OpCode Expr Env Cont Post XPost vals loadVal storeOk storeMem
-  i8 i16 i32 i64)
 
 public section
 

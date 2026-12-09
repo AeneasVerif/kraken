@@ -11,17 +11,15 @@ public import LeanQbe.T.Native.Portable
 # Verified End-to-End `MiniRustSpec` Examples (`MiniRustSpec.Examples`)
 
 Arch-free (`0` x86-64 / AArch64 imports, `<= std3`, `0` sorry, `0` axiom) end-to-end
-example compiled by `MiniRustSpec.compileFunc` and proved via `compileFunc_sound_basicMem`:
+example compiled by `MiniRustSpec.compileFunc` and proved via `compileFunc_sound`:
 
 - **`mrSpecGcdFn`**: Euclidean `gcd(a, b: u64) -> u64` in upstream-exact curated
   `MiniRustSpec` AST (mirroring `minirust-lean/Proofs/LLBC/Showcases/rust_gcd/gcd.rs`:
   `Validate`, `Switch` on `u64`, `StorageLive`/`StorageDead`, `Assign`, `Rem`, `Goto`, `Return`).
 - **`mrSpecGcd_parseFn` & `mrSpecGcd_compileFunc`**: kernel `rfl` proofs that `parseFn`
   and `compileFunc` produce `mrSpecGcdParsed` and `mrSpecGcdQbeFn`.
-- **`mrSpecGcd_funcWp` & `mrSpecGcd_safeSteps`**: direct proofs in trusted `Step.lean`
-  (`FuncWp X86_64` over `BasicMem X86_64`, and upstream coinductive `Specr.SafeSteps`).
-- **`mrSpecGcdUnit : QbeUnit` & `mrSpecGcdProc : NativeProc`**: verified via
-  `compileFunc_sound_basicMem` and ready for `qbe_realize` in `NativeMiniRustSpec`.
+- **`mrSpecGcd_regWp` → `mrSpecGcdUnit` & `mrSpecGcdProc`**: verified via `compileFunc_sound`
+  and ready for `qbe_realize` in `LeanQbe.T.Amd64.Examples.NativeMiniRustSpec`.
 -/
 
 set_option autoImplicit false
@@ -81,18 +79,10 @@ def mrSpecGcdFn : MiniRustSpec.Function where
 def mrSpecGcdParsed : ParsedFn where
   sym := "mr_spec_gcd"
   fn := mrSpecGcdFn
-  localEntries := [
-    (ln0, .int IntType.U64 (Or.inr (Or.inr (Or.inr rfl)))),
-    (ln1, .int IntType.U64 (Or.inr (Or.inr (Or.inr rfl)))),
-    (ln2, .int IntType.U64 (Or.inr (Or.inr (Or.inr rfl)))),
-    (ln3, .int IntType.U64 (Or.inr (Or.inr (Or.inr rfl))))
-  ]
-  argIdxs := [
-    (1, .int IntType.U64 (Or.inr (Or.inr (Or.inr rfl)))),
-    (2, .int IntType.U64 (Or.inr (Or.inr (Or.inr rfl))))
-  ]
+  localEntries := [(ln0, STy.u64), (ln1, STy.u64), (ln2, STy.u64), (ln3, STy.u64)]
+  argIdxs := [(1, STy.u64), (2, STy.u64)]
   retIdx := 0
-  retSTy := .int IntType.U64 (Or.inr (Or.inr (Or.inr rfl)))
+  retSTy := STy.u64
   bbEntries := mrSpecGcdFn.blocks.entries
   startBbIdx := 0
 
@@ -123,13 +113,8 @@ theorem mrSpecGcd_compileFunc :
     compileFunc [] "mr_spec_gcd" mrSpecGcdFn = some mrSpecGcdQbeFn := rfl
 
 private theorem u64_canRepresent_nat {n : Nat} (h : n < 2 ^ 64) :
-    IntType.U64.canRepresent (Int.ofNat n) = true := by
-  unfold IntType.canRepresent SpecInt.inBounds SpecInt.bringInBounds IntType.U64
-    Size.fromBytesConst Size.isZero
-  have heq : (Int.ofNat n).emod (Int.ofNat (2 ^ (8 * 8))) = Int.ofNat n := by
-    change (Int.ofNat n) % (Int.ofNat (2 ^ (8 * 8))) = Int.ofNat n
-    exact Int.emod_eq_of_lt (Int.natCast_nonneg n) (by simp only [Int.ofNat_eq_natCast]; omega)
-  simp; exact heq.symm
+    IntType.U64.canRepresent (Int.ofNat n) = true :=
+  canRepresent_ofNat_unsigned IntType.U64 rfl validSize8 h
 
 /-- Loop-invariant proof in `RegSafeExec` that `mrSpecGcdFn` terminates with
 `Value.Int (Nat.gcd a b)` on `BasicMem X86_64`. -/
@@ -418,48 +403,22 @@ theorem mrSpecGcd_qbe_wp (Γ : Env) (a b : BitVec 64) (km : Mem 64)
   have hArgsRel : ValsRel mrSpecGcdParsed.argSTys
       [.Int (Int.ofNat a.toNat), .Int (Int.ofNat b.toNat)] (a, b, ()) := by
     refine ⟨⟨u64_canRepresent_nat a.isLt, ?_⟩, ⟨u64_canRepresent_nat b.isLt, ?_⟩, trivial⟩
-    · apply BitVec.eq_of_toNat_eq
-      unfold intToBitVec
-      simp only [BitVec.toNat_ofNat, IntType.U64, Size.fromBytesConst]
-      have hmod : (Int.ofNat a.toNat).emod (Int.ofNat (2 ^ (8 * 8))) = Int.ofNat a.toNat := by
-        change (Int.ofNat a.toNat) % (Int.ofNat (2 ^ (8 * 8))) = _
-        exact Int.emod_eq_of_lt (Int.natCast_nonneg _) (by
-          have := a.isLt; simp only [Int.ofNat_eq_natCast]; omega)
-      rw [hmod]; exact (Nat.mod_eq_of_lt a.isLt).symm
-    · apply BitVec.eq_of_toNat_eq
-      unfold intToBitVec
-      simp only [BitVec.toNat_ofNat, IntType.U64, Size.fromBytesConst]
-      have hmod : (Int.ofNat b.toNat).emod (Int.ofNat (2 ^ (8 * 8))) = Int.ofNat b.toNat := by
-        change (Int.ofNat b.toNat) % (Int.ofNat (2 ^ (8 * 8))) = _
-        exact Int.emod_eq_of_lt (Int.natCast_nonneg _) (by
-          have := b.isLt; simp only [Int.ofNat_eq_natCast]; omega)
-      rw [hmod]; exact (Nat.mod_eq_of_lt b.isLt).symm
+    · rw [intToBitVec_ofNat_unsigned IntType.U64 a.isLt]; simp [IntType.U64, Size.fromBytesConst]
+    · rw [intToBitVec_ofNat_unsigned IntType.U64 b.isLt]; simp [IntType.U64, Size.fromBytesConst]
   have hRes := compileFunc_sound (Γ := Γ) (X := X) mrSpecGcd_parseFn mrSpecGcd_compileFunc
-    mrSpecGcd_coreFnOk rfl
-    (fun i h1 _ => by
-      have : i = 0 ∨ i = 1 := by simp [mrSpecGcdParsed, mrSpecGcdFn] at h1; omega
-      rcases this with rfl | rfl <;> rfl)
-    rfl (by decide) hArgsRel (memRel_empty_basic km)
+    mrSpecGcd_coreFnOk hArgsRel (memRel_empty_basic km)
     (mrSpecGcd_regWp (UInt64.ofBitVec a) (UInt64.ofBitVec b) BasicMemory.new)
     (fun mv _ qr hval _ ⟨hmv, _⟩ => by
       subst hmv
       rcases qr with ⟨qrv, ⟨⟩⟩
       rcases hval with ⟨_, hqrv⟩
+      have hlt : Nat.gcd a.toNat b.toNat < 2 ^ 64 := by
+        by_cases ha0 : a.toNat = 0
+        · simp [ha0, b.isLt]
+        · exact Nat.lt_of_le_of_lt (Nat.gcd_le_left b.toNat (Nat.pos_of_ne_zero ha0)) a.isLt
       have hqrvEq : qrv = BitVec.ofNat 64 (Nat.gcd a.toNat b.toNat) := by
-        rw [hqrv]
-        apply BitVec.eq_of_toNat_eq
-        unfold intToBitVec
-        simp only [BitVec.toNat_ofNat, IntType.U64, Size.fromBytesConst, UInt64.toNat_ofBitVec]
-        have hlt : Nat.gcd a.toNat b.toNat < 2 ^ 64 := by
-          by_cases ha0 : a.toNat = 0
-          · simp [ha0, b.isLt]
-          · exact Nat.lt_of_le_of_lt (Nat.gcd_le_left b.toNat (Nat.pos_of_ne_zero ha0)) a.isLt
-        have hmod : (Int.ofNat (Nat.gcd a.toNat b.toNat)).emod (Int.ofNat (2 ^ (8 * 8))) =
-            Int.ofNat (Nat.gcd a.toNat b.toNat) := by
-          change (Int.ofNat (Nat.gcd a.toNat b.toNat)) % (Int.ofNat (2 ^ (8 * 8))) = _
-          exact Int.emod_eq_of_lt (Int.natCast_nonneg _) (by
-            simp only [Int.ofNat_eq_natCast]; omega)
-        rw [hmod]; rfl
+        rw [hqrv]; simp only [UInt64.toNat_ofBitVec]
+        exact intToBitVec_ofNat_unsigned IntType.U64 hlt
       rw [hqrvEq]
       exact hQ)
     (fun _ _ hf => False.elim hf)

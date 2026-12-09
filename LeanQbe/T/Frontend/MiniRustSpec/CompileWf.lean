@@ -8,10 +8,10 @@ public import LeanQbe.T.Frontend.MiniRustSpec.Compile
 public import LeanQbe.T.Wf
 
 /-!
-# Structural Well-Formedness (`Fn.Wf` & `callsOk`) for `MiniRustSpec.Compile`
+# Structural Well-Formedness (`Fn.Wf`) for `MiniRustSpec.Compile`
 
-Proves PHOAS parametricity (`LeanQbe.T.Fn.Wf`) and call-graph well-formedness (`Fn.callsOk`)
-for every function compiled by `MiniRustSpec.Compile` (`<= std3`, `0` sorry, `0` split-bombs).
+Proves PHOAS parametricity (`LeanQbe.T.Fn.Wf`) for every function compiled by
+`MiniRustSpec.Compile` (`<= std3`, `0` sorry, `0` split-bombs).
 -/
 
 set_option autoImplicit false
@@ -19,7 +19,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Frontend.MiniRustSpec
 
 open Specr
-open LeanQbe.T (Arg Tup TRel Ctx ArgRel OpRel Wf WfB OpCode Expr Blocks Fn Sym SigEntry)
+open LeanQbe.T (Arg Tup TRel Ctx ArgRel Wf WfB OpCode Expr Fn Sym)
 
 public section
 
@@ -425,13 +425,13 @@ theorem compileBinOpVal_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy → 
 
 /-! ## 3. Expression, Statement, Terminator & Function `Wf` -/
 
-/-- Relation on `compileExprAux` continuation results. -/
-def ExprResRel {V₁ V₂ : QTy → Type} (G : Ctx V₁ V₂) :
+/-- PHOAS well-formedness relation on `compileExprAux` continuation results. -/
+inductive ExprResRel {V₁ V₂ : QTy → Type} (G : Ctx V₁ V₂) :
     Sum (Arg V₁ LeanQbe.T.i64 × Ty) ((s : STy) × SVal V₁ s) →
     Sum (Arg V₂ LeanQbe.T.i64 × Ty) ((s : STy) × SVal V₂ s) → Prop
-  | .inl (a₁, t₁), .inl (a₂, t₂) => ArgRel G LeanQbe.T.i64 a₁ a₂ ∧ t₁ = t₂
-  | .inr ⟨s₁, v₁⟩, .inr ⟨s₂, v₂⟩ => ∃ h : s₁ = s₂, SVal.rel G (h ▸ v₁) v₂
-  | _, _ => False
+  | inl {a₁ a₂ ty} : ArgRel G LeanQbe.T.i64 a₁ a₂ → ExprResRel G (.inl (a₁, ty)) (.inl (a₂, ty))
+  | inr {s} {v₁ : SVal V₁ s} {v₂ : SVal V₂ s} :
+      SVal.rel G v₁ v₂ → ExprResRel G (.inr ⟨s, v₁⟩) (.inr ⟨s, v₂⟩)
 
 theorem compileExprAux_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy → Type}
     {D : Ctx L₁ L₂} {rs : List QTy} (pf : ParsedFn) :
@@ -447,106 +447,87 @@ theorem compileExprAux_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy → T
       cases pe with
       | Deref ptrExpr ty =>
           refine compileExprAux_wf pf fuel G e₁ e₂ (.inr ptrExpr) _ _ henv ?_
-          intro G' r₁ r₂ hsub hr
-          cases r₁ with
-          | inl _ => cases r₂ with | inl _ => exact .hlt | inr _ => exact hr.elim
-          | inr p₁ =>
-              cases r₂ with
-              | inl _ => exact hr.elim
-              | inr p₂ =>
-                  rcases p₁ with ⟨s₁, v₁⟩; rcases p₂ with ⟨s₂, v₂⟩
-                  rcases hr with ⟨rfl, hv⟩
-                  cases hv with
-                  | ptr ha => exact hk G' _ _ hsub ⟨ha, rfl⟩
-                  | _ => exact .hlt
+          intro G' _ _ hsub hr
+          cases hr with
+          | inl _ => exact .hlt
+          | inr hv =>
+              cases hv with
+              | ptr ha => exact hk G' _ _ hsub (.inl ha)
+              | _ => exact .hlt
       | Field root idx =>
           dsimp only [compileExprAux]
           split
           · exact .hlt
           · refine compileExprAux_wf pf fuel G e₁ e₂ (.inl root) _ _ henv ?_
-            intro G' r₁ r₂ hsub hr
-            cases r₁ with
-            | inr _ => cases r₂ with | inr _ => exact .hlt | inl _ => exact hr.elim
-            | inl p₁ =>
-                cases r₂ with
-                | inr _ => exact hr.elim
-                | inl p₂ =>
-                    rcases p₁ with ⟨a₁, t₁⟩; rcases p₂ with ⟨a₂, t₂⟩
-                    rcases hr with ⟨ha, rfl⟩
-                    cases t₁ with
-                    | Tuple fields _ unsized =>
-                        cases unsized with
-                        | some _ => exact .hlt
-                        | none =>
+            intro G' _ _ hsub hr
+            cases hr with
+            | inr _ => exact .hlt
+            | inl ha =>
+                rename_i a₁ a₂ t₁
+                cases t₁ with
+                | Tuple fields _ unsized =>
+                    cases unsized with
+                    | some _ => exact .hlt
+                    | none =>
+                        dsimp only
+                        cases hget : fields[idx.toNat]? with
+                        | none => exact .hlt
+                        | some f =>
+                            rcases f with ⟨off, fty⟩
                             dsimp only
-                            cases hget : fields[idx.toNat]? with
-                            | none => exact .hlt
-                            | some f =>
-                                rcases f with ⟨off, fty⟩
-                                dsimp only
-                                split
-                                · exact hk G' _ _ hsub ⟨ha, rfl⟩
-                                · exact letOp2_wf _ ha (.imm _) fun v₁ v₂ =>
-                                    hk _ _ _ (fun y hy => List.mem_cons_of_mem _ (hsub y hy))
-                                      ⟨.var (List.mem_cons_self ..), rfl⟩
-                    | _ => exact .hlt
+                            split
+                            · exact hk G' _ _ hsub (.inl ha)
+                            · exact letOp2_wf _ ha (.imm _) fun v₁ v₂ =>
+                                hk _ _ _ (fun y hy => List.mem_cons_of_mem _ (hsub y hy))
+                                  (.inl (.var (List.mem_cons_self ..)))
+                | _ => exact .hlt
       | Index root idxExpr =>
           refine compileExprAux_wf pf fuel G e₁ e₂ (.inl root) _ _ henv ?_
-          intro G' r₁ r₂ hsub hr
-          cases r₁ with
-          | inr _ => cases r₂ with | inr _ => exact .hlt | inl _ => exact hr.elim
-          | inl p₁ =>
-              cases r₂ with
-              | inr _ => exact hr.elim
-              | inl p₂ =>
-                  rcases p₁ with ⟨a₁, t₁⟩; rcases p₂ with ⟨a₂, t₂⟩
-                  rcases hr with ⟨ha, rfl⟩
-                  cases t₁ with
-                  | Array elem _ =>
-                      dsimp only
-                      cases elem.layout? X86_64 with
-                      | none => exact .hlt
-                      | some lay =>
-                          cases lay with
-                          | Sized esz _ =>
-                              refine compileExprAux_wf pf fuel G' e₁ e₂ (.inr idxExpr) _ _
-                                (SEnv.rel_mono hsub henv) ?_
-                              intro G'' ir₁ ir₂ hsub2 hir
-                              cases ir₁ with
-                              | inl _ => cases ir₂ with | inl _ => exact .hlt | inr _ => exact
-                                hir.elim
-                              | inr ip₁ =>
-                                  cases ir₂ with
-                                  | inl _ => exact hir.elim
-                                  | inr ip₂ =>
-                                      rcases ip₁ with ⟨s₁, iv₁⟩; rcases ip₂ with ⟨s₂, iv₂⟩
-                                      rcases hir with ⟨rfl, hiv⟩
-                                      cases hiv with
-                                      | int hi =>
-                                          rename_i it _ _ _
-                                          by_cases hsgn : (it.signed != .Unsigned) = true
-                                          · simp only [hsgn, ↓reduceIte]; exact .hlt
-                                          · have hsgnF : (it.signed != .Unsigned) = false :=
-                                              Bool.eq_false_iff.mpr hsgn
-                                            simp only [hsgnF, Bool.false_eq_true, ↓reduceIte]
-                                            refine emitIntCast_wf _ _ hi ?_
-                                            intro G''' cv₁ cv₂ hsub3 hcv
-                                            cases hcv with
-                                            | int hci =>
-                                                refine letOp2_wf _ hci (.imm _) fun o₁ o₂ => ?_
-                                                have ha' : ArgRel (⟨LeanQbe.T.i64, o₁, o₂⟩ :: G''')
-                                                    LeanQbe.T.i64 a₁ a₂ :=
-                                                  argRel_mono (fun y hy => List.mem_cons_of_mem _
-                                                    (hsub3 y (hsub2 y hy))) ha
-                                                exact letOp2_wf _ ha' (.var (List.mem_cons_self ..))
-                                                  fun n₁ n₂ => hk _ _ _
-                                                    (fun y hy => List.mem_cons_of_mem _
-                                                      (List.mem_cons_of_mem _
-                                                        (hsub3 y (hsub2 y (hsub y hy)))))
-                                                    ⟨.var (List.mem_cons_self ..), rfl⟩
-                                      | _ => exact .hlt
-                          | _ => exact .hlt
-                  | _ => exact .hlt
+          intro G' _ _ hsub hr
+          cases hr with
+          | inr _ => exact .hlt
+          | inl ha =>
+              rename_i a₁ a₂ t₁
+              cases t₁ with
+              | Array elem _ =>
+                  dsimp only
+                  cases elem.layout? X86_64 with
+                  | none => exact .hlt
+                  | some lay =>
+                      cases lay with
+                      | Sized esz _ =>
+                          refine compileExprAux_wf pf fuel G' e₁ e₂ (.inr idxExpr) _ _
+                            (SEnv.rel_mono hsub henv) ?_
+                          intro G'' _ _ hsub2 hir
+                          cases hir with
+                          | inl _ => exact .hlt
+                          | inr hiv =>
+                              cases hiv with
+                              | int hi =>
+                                  rename_i it _ _ _
+                                  by_cases hsgn : (it.signed != .Unsigned) = true
+                                  · simp only [hsgn, ↓reduceIte]; exact .hlt
+                                  · have hsgnF : (it.signed != .Unsigned) = false :=
+                                      Bool.eq_false_iff.mpr hsgn
+                                    simp only [hsgnF, Bool.false_eq_true, ↓reduceIte]
+                                    refine emitIntCast_wf _ _ hi ?_
+                                    intro G''' cv₁ cv₂ hsub3 hcv
+                                    cases hcv with
+                                    | int hci =>
+                                        refine letOp2_wf _ hci (.imm _) fun o₁ o₂ => ?_
+                                        have ha' : ArgRel (⟨LeanQbe.T.i64, o₁, o₂⟩ :: G''')
+                                            LeanQbe.T.i64 a₁ a₂ :=
+                                          argRel_mono (fun y hy => List.mem_cons_of_mem _
+                                            (hsub3 y (hsub2 y hy))) ha
+                                        exact letOp2_wf _ ha' (.var (List.mem_cons_self ..))
+                                          fun n₁ n₂ => hk _ _ _
+                                            (fun y hy => List.mem_cons_of_mem _
+                                              (List.mem_cons_of_mem _
+                                                (hsub3 y (hsub2 y (hsub y hy)))))
+                                            (.inl (.var (List.mem_cons_self ..)))
+                              | _ => exact .hlt
+                      | _ => exact .hlt
+              | _ => exact .hlt
       | Local _ | Downcast _ _ => exact .hlt
   | fuel + 1, G, e₁, e₂, .inr ve, k₁, k₂, henv, hk => by
       cases ve with
@@ -558,9 +539,9 @@ theorem compileExprAux_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy → T
               cases s <;> dsimp only
               all_goals first
                 | exact .hlt
-                | exact hk G _ _ (fun _ h => h) ⟨rfl, .int (.imm _)⟩
-                | exact hk G _ _ (fun _ h => h) ⟨rfl, .bool (.imm _)⟩
-                | exact hk G _ _ (fun _ h => h) ⟨rfl, .ptr (.imm _)⟩
+                | exact hk G _ _ (fun _ h => h) (.inr (.int (.imm _)))
+                | exact hk G _ _ (fun _ h => h) (.inr (.bool (.imm _)))
+                | exact hk G _ _ (fun _ h => h) (.inr (.ptr (.imm _)))
       | Tuple elems ty =>
           cases elems with
           | cons _ _ => exact .hlt
@@ -570,7 +551,7 @@ theorem compileExprAux_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy → T
               | none => exact .hlt
               | some s =>
                   cases s with
-                  | unit => exact hk G _ _ (fun _ h => h) ⟨rfl, .unit⟩
+                  | unit => exact hk G _ _ (fun _ h => h) (.inr .unit)
                   | _ => exact .hlt
       | Variant _ _ _ | GetDiscriminant _ => exact .hlt
       | Load pe =>
@@ -590,71 +571,48 @@ theorem compileExprAux_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy → T
                   · rename_i p₁ p₂
                     rcases p₁ with ⟨s₁, v₁⟩; rcases p₂ with ⟨s₂, v₂⟩
                     rcases hget with ⟨rfl, hv⟩
-                    exact hk G _ _ (fun _ h => h) ⟨rfl, hv⟩
+                    exact hk G _ _ (fun _ h => h) (.inr hv)
           | Deref _ _ | Field _ _ | Index _ _ | Downcast _ _ =>
               refine compileExprAux_wf pf fuel G e₁ e₂ (.inl _) _ _ henv ?_
-              intro G' r₁ r₂ hsub hr
-              cases r₁ with
-              | inr _ => cases r₂ with | inr _ => exact .hlt | inl _ => exact hr.elim
-              | inl p₁ =>
-                  cases r₂ with
-                  | inr _ => exact hr.elim
-                  | inl p₂ =>
-                      rcases p₁ with ⟨a₁, t₁⟩; rcases p₂ with ⟨a₂, t₂⟩
-                      rcases hr with ⟨ha, rfl⟩
-                      dsimp only
-                      cases STy.ofTy t₁ with
-                      | none => exact .hlt
-                      | some s =>
-                          exact emitLoadScalar_wf s ha fun G'' v₁ v₂ hsub2 hv =>
-                            hk G'' _ _ (fun y hy => hsub2 y (hsub y hy)) ⟨rfl, hv⟩
+              intro G' _ _ hsub hr
+              cases hr with
+              | inr _ => exact .hlt
+              | inl ha =>
+                  rename_i _ _ t₁
+                  dsimp only
+                  cases STy.ofTy t₁ with
+                  | none => exact .hlt
+                  | some s =>
+                      exact emitLoadScalar_wf s ha fun G'' v₁ v₂ hsub2 hv =>
+                        hk G'' _ _ (fun y hy => hsub2 y (hsub y hy)) (.inr hv)
       | AddrOf pe _ =>
           refine compileExprAux_wf pf fuel G e₁ e₂ (.inl pe) _ _ henv ?_
-          intro G' r₁ r₂ hsub hr
-          cases r₁ with
-          | inr _ => cases r₂ with | inr _ => exact .hlt | inl _ => exact hr.elim
-          | inl p₁ =>
-              cases r₂ with
-              | inr _ => exact hr.elim
-              | inl p₂ =>
-                  rcases p₁ with ⟨a₁, _⟩; rcases p₂ with ⟨a₂, _⟩
-                  exact hk G' _ _ hsub ⟨rfl, .ptr hr.1⟩
+          intro G' _ _ hsub hr
+          cases hr with
+          | inr _ => exact .hlt
+          | inl ha => exact hk G' _ _ hsub (.inr (.ptr ha))
       | UnOp op arg =>
           refine compileExprAux_wf pf fuel G e₁ e₂ (.inr arg) _ _ henv ?_
-          intro G' r₁ r₂ hsub hr
-          cases r₁ with
-          | inl _ => cases r₂ with | inl _ => exact .hlt | inr _ => exact hr.elim
-          | inr p₁ =>
-              cases r₂ with
-              | inl _ => exact hr.elim
-              | inr p₂ =>
-                  rcases p₁ with ⟨s₁, v₁⟩; rcases p₂ with ⟨s₂, v₂⟩
-                  rcases hr with ⟨rfl, hv⟩
-                  exact compileUnOpVal_wf op hv fun G'' s' rv₁ rv₂ hsub2 hrv =>
-                    hk G'' _ _ (fun y hy => hsub2 y (hsub y hy)) ⟨rfl, hrv⟩
+          intro G' _ _ hsub hr
+          cases hr with
+          | inl _ => exact .hlt
+          | inr hv =>
+              exact compileUnOpVal_wf op hv fun G'' s' rv₁ rv₂ hsub2 hrv =>
+                hk G'' _ _ (fun y hy => hsub2 y (hsub y hy)) (.inr hrv)
       | BinOp op lhs rhs =>
           refine compileExprAux_wf pf fuel G e₁ e₂ (.inr lhs) _ _ henv ?_
-          intro G' lr₁ lr₂ hsub hlr
+          intro G' _ _ hsub hlr
           refine compileExprAux_wf pf fuel G' e₁ e₂ (.inr rhs) _ _ (SEnv.rel_mono hsub henv) ?_
-          intro G'' rr₁ rr₂ hsub2 hrr
-          cases lr₁ with
-          | inl _ => cases lr₂ with | inl _ => exact .hlt | inr _ => exact hlr.elim
-          | inr lp₁ =>
-              cases lr₂ with
-              | inl _ => exact hlr.elim
-              | inr lp₂ =>
-                  cases rr₁ with
-                  | inl _ => cases rr₂ with | inl _ => exact .hlt | inr _ => exact hrr.elim
-                  | inr rp₁ =>
-                      cases rr₂ with
-                      | inl _ => exact hrr.elim
-                      | inr rp₂ =>
-                          rcases lp₁ with ⟨ls₁, lv₁⟩; rcases lp₂ with ⟨ls₂, lv₂⟩
-                          rcases rp₁ with ⟨rs₁, rv₁⟩; rcases rp₂ with ⟨rs₂, rv₂⟩
-                          rcases hlr with ⟨rfl, hlv⟩; rcases hrr with ⟨rfl, hrv⟩
-                          exact compileBinOpVal_wf op (SVal.rel_mono hsub2 hlv) hrv
-                            fun G''' s v₁ v₂ hsub3 hv =>
-                              hk G''' _ _ (fun y hy => hsub3 y (hsub2 y (hsub y hy))) ⟨rfl, hv⟩
+          intro G'' _ _ hsub2 hrr
+          cases hlr with
+          | inl _ => exact .hlt
+          | inr hlv =>
+              cases hrr with
+              | inl _ => exact .hlt
+              | inr hrv =>
+                  exact compileBinOpVal_wf op (SVal.rel_mono hsub2 hlv) hrv
+                    fun G''' s v₁ v₂ hsub3 hv =>
+                      hk G''' _ _ (fun y hy => hsub3 y (hsub2 y (hsub y hy))) (.inr hv)
 
 theorem compileValue_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy → Type}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {rs : List QTy}
@@ -665,16 +623,10 @@ theorem compileValue_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy → Typ
     (hk : ∀ G' s v₁ v₂, (∀ y, y ∈ G → y ∈ G') → SVal.rel G' v₁ v₂ → Wf G' D (k₁ s v₁) (k₂ s v₂)) :
     Wf G D (compileValue pf e₁ ve k₁) (compileValue pf e₂ ve k₂) := by
   refine compileExprAux_wf pf 32 G e₁ e₂ (.inr ve) _ _ henv ?_
-  intro G' r₁ r₂ hsub hr
-  cases r₁ with
-  | inl _ => cases r₂ with | inl _ => exact .hlt | inr _ => exact hr.elim
-  | inr p₁ =>
-      cases r₂ with
-      | inl _ => exact hr.elim
-      | inr p₂ =>
-          rcases p₁ with ⟨s₁, v₁⟩; rcases p₂ with ⟨s₂, v₂⟩
-          rcases hr with ⟨rfl, hv⟩
-          exact hk G' s₁ v₁ v₂ hsub hv
+  intro G' _ _ hsub hr
+  cases hr with
+  | inl _ => exact .hlt
+  | inr hv => exact hk G' _ _ _ hsub hv
 
 theorem compilePlaceAddr_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy → Type}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {rs : List QTy}
@@ -686,16 +638,10 @@ theorem compilePlaceAddr_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy →
       ArgRel G' LeanQbe.T.i64 a₁ a₂ → Wf G' D (k₁ a₁ ty) (k₂ a₂ ty)) :
     Wf G D (compilePlaceAddr pf e₁ pe k₁) (compilePlaceAddr pf e₂ pe k₂) := by
   refine compileExprAux_wf pf 32 G e₁ e₂ (.inl pe) _ _ henv ?_
-  intro G' r₁ r₂ hsub hr
-  cases r₁ with
-  | inr _ => cases r₂ with | inr _ => exact .hlt | inl _ => exact hr.elim
-  | inl p₁ =>
-      cases r₂ with
-      | inr _ => exact hr.elim
-      | inl p₂ =>
-          rcases p₁ with ⟨a₁, t₁⟩; rcases p₂ with ⟨a₂, t₂⟩
-          rcases hr with ⟨ha, rfl⟩
-          exact hk G' a₁ a₂ t₁ hsub ha
+  intro G' _ _ hsub hr
+  cases hr with
+  | inr _ => exact .hlt
+  | inl ha => exact hk G' _ _ _ hsub ha
 
 theorem compileStmt_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy → Type}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {rs : List QTy}

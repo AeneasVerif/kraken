@@ -15,16 +15,16 @@ Single-threaded `BasicMem` operational semantics directly matching
 - **Places & Values**: `evalPlace` (`Local`, `Deref`, `Field` via explicit `Tuple` byte offsets,
   `Index` via unsigned index * elem size, `Downcast` via `Enum` variant), `evalValue` (`Constant`,
   `Tuple`, `Variant`, `GetDiscriminant`, `Load`, `AddrOf`, `UnOp`, `BinOp`).
-- **Statements**: `Assign`, `PlaceMention`, `SetDiscriminant`, `Validate` (no-op on `BasicMem`),
-  `Deinit`, `StorageLive` (`BasicMemory.allocate .Stack`), `StorageDead`
-  (`BasicMemory.deallocate .Stack`).
+- **Statements**: `Assign`, `PlaceMention`, `SetDiscriminant`, `Validate` (place liveness,
+  alignment, init & validity check on `BasicMem`), `Deinit`, `StorageLive`
+  (`BasicMemory.allocate .Stack`), `StorageDead` (`BasicMemory.deallocate .Stack`).
 - **Terminators**: `Goto`, `Switch`, `Unreachable`, `Intrinsic` (`.Abort` / `.Assume`), `Call`,
   `Return`.
 - **Weakest Precondition & Coinductive Bridge**: `SafeExec`, `FuncWp`, and `SafeSteps` bridge.
 
 Adaptations from upstream `LangStep.lean`:
 1. Single-threaded specialization directly over `BasicMem T` (no `ConcurrentMemory` split-step
-   yields or thread scheduler `pick`; `Validate` is a no-op on `BasicMem`).
+   yields or thread scheduler `pick`; `Validate` checks liveness/validity without Tree Borrows).
 2. `FrameState` + `StepOutcome` factor `Call` and `Return` cleanly for modular per-function
    compilation and composition with `LeanQbe.T.ModuleOk`.
 -/

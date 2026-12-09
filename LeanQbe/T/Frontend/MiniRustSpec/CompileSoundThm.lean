@@ -24,8 +24,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Frontend.MiniRustSpec
 
 open Specr
-open LeanQbe.T (Arg Tup Sym CmpOp OpCode Expr Blocks Fn Func Module ModuleOk Env Cont Post XPost
-  Closed vals i8 i16 i32 i64)
+open LeanQbe.T (Arg Tup Sym CmpOp OpCode Expr Fn Func Env Cont Post XPost vals i64)
 
 public section
 
@@ -288,6 +287,16 @@ theorem specMap_get_remove_sub {V : Type} {m : SpecMap LocalName V}
       rw [hf] at h; cases h
       rw [go m.entries hs p hf]
 
+private theorem findLocalIdx_go_le (nm : LocalName) :
+    ∀ (m k : Nat) (s : STy) (ys : List (LocalName × STy)),
+      findLocalIdx.go nm m ys = some (k, s) → m ≤ k
+  | _, _, _, [], h => by simp [findLocalIdx.go] at h
+  | m, k, s, (_, _) :: ys', h => by
+      dsimp only [findLocalIdx.go] at h
+      split at h
+      · cases h; exact Nat.le_refl _
+      · exact Nat.le_of_succ_le (findLocalIdx_go_le nm (m + 1) k s ys' h)
+
 theorem findLocalIdx_inj {locs : List (LocalName × STy)} {nm1 nm2 : LocalName}
     {idx : Nat} {s1 s2 : STy}
     (h1 : findLocalIdx locs nm1 = some (idx, s1))
@@ -311,36 +320,16 @@ theorem findLocalIdx_inj {locs : List (LocalName × STy)} {nm1 nm2 : LocalName}
           by_cases h2e : (k' == nm2) = true
           · simp only [h2e, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hb
             rcases hb with ⟨_, rfl⟩
-            exact ⟨((localName_beq_iff k' nm1).mp h1e).symm.trans ((localName_beq_iff k' nm2).mp
-              h2e), rfl⟩
+            exact ⟨((localName_beq_iff k' nm1).mp h1e).symm.trans
+              ((localName_beq_iff k' nm2).mp h2e), rfl⟩
           · simp only [h2e] at hb
-            have hge : ∀ (m : Nat) (ys : List (LocalName × STy)),
-                findLocalIdx.go nm2 m ys = some (k, s2) → m ≤ k := by
-              intro m ys
-              induction ys generalizing m with
-              | nil => intro h; simp [findLocalIdx.go] at h
-              | cons y ys' ihy =>
-                  intro h; rcases y with ⟨yk, ys_s⟩; dsimp only [findLocalIdx.go] at h
-                  split at h
-                  · cases h; exact Nat.le_refl _
-                  · exact Nat.le_of_succ_le (ihy (m + 1) h)
-            have := hge (k + 1) tl hb
+            have := findLocalIdx_go_le nm2 (k + 1) k s2 tl hb
             omega
         · simp only [h1e] at ha
           by_cases h2e : (k' == nm2) = true
           · simp only [h2e, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hb
             rcases hb with ⟨rfl, rfl⟩
-            have hge : ∀ (m : Nat) (ys : List (LocalName × STy)),
-                findLocalIdx.go nm1 m ys = some (k, s1) → m ≤ k := by
-              intro m ys
-              induction ys generalizing m with
-              | nil => intro h; simp [findLocalIdx.go] at h
-              | cons y ys' ihy =>
-                  intro h; rcases y with ⟨yk, ys_s⟩; dsimp only [findLocalIdx.go] at h
-                  split at h
-                  · cases h; exact Nat.le_refl _
-                  · exact Nat.le_of_succ_le (ihy (m + 1) h)
-            have := hge (k + 1) tl ha
+            have := findLocalIdx_go_le nm1 (k + 1) k s1 tl ha
             omega
           · simp only [h2e] at hb
             exact ih (k + 1) ha hb
@@ -1340,17 +1329,12 @@ theorem compileParsedBody_sound {Γ : Env} {sigs : FnSigEnv} {pf : ParsedFn}
   rw [hsGet] at hsGet2; cases hsGet2
   simpa [initRegFrame] using hsWp2
 
-/-- Function-level compiler soundness theorem taking `compileFunc [] sym fn = some qfn`
-directly (unifying `parseFn` with `compileParsedBody_sound`). -/
+/-- Function-level compiler soundness theorem taking `parseFn sym fn = some pf` and
+`compileFunc [] sym fn = some qfn` (deriving `args`/`ret`/`start` via `parseFn_props`). -/
 theorem compileFunc_sound {Γ : Env} {sym : Sym} {fn : Function} {pf : ParsedFn} {qfn : Fn}
     (hparse : parseFn sym fn = some pf)
     (hcomp : compileFunc [] sym fn = some qfn)
     (hok : CoreFnOk pf)
-    (hargsLen : pf.fn.args.length = pf.argIdxs.length)
-    (hargsMatch : ∀ i (h1 : i < pf.fn.args.length) (h2 : i < pf.argIdxs.length),
-      findLocalIdx pf.localEntries pf.fn.args[i] = some pf.argIdxs[i])
-    (hretIdx : findLocalIdx pf.localEntries pf.fn.ret = some (pf.retIdx, pf.retSTy))
-    (hstart : findBbIdx pf.bbEntries pf.fn.start = some pf.startBbIdx)
     {args : List (Value BasicProv)} {qArgs : Tup QVal (flatTysList pf.argSTys)}
     {mm : BasicMem X86_64} {km : Mem 64}
     {Qmr : Value BasicProv → BasicMem X86_64 → Prop} {Amr : BasicMem X86_64 → Prop}
@@ -1366,6 +1350,7 @@ theorem compileFunc_sound {Γ : Env} {sym : Sym} {fn : Function} {pf : ParsedFn}
     unfold compileFunc at hcomp
     rw [hparse] at hcomp
     exact (Option.some.inj hcomp).symm
+  obtain ⟨_, hargsLen, hargsMatch, hretIdx, hstart⟩ := parseFn_props hparse
   exact ⟨hq, compileParsedBody_sound hok hargsLen hargsMatch hretIdx hstart hArgsRel hMem hWp hQ hA⟩
 
 end
