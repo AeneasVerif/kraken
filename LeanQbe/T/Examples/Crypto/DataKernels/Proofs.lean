@@ -32,6 +32,8 @@ Proves end-to-end separation-logic `Func.wp` and `ModuleOk` (`<= std3`, `0` sorr
 -/
 
 set_option autoImplicit false
+set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Crypto.DataKernels
 
@@ -93,22 +95,30 @@ private def pack8LE (bs : List UInt8) : BitVec 64 :=
 
 /-! ## 2. Unaligned 8-Byte Word Packing & Byte-Slice Memory Load Lemmas -/
 
+private theorem pow256_pos (m : Nat) : 0 < 256 ^ m := Nat.pow_pos (Nat.succ_pos 255)
+private theorem pow256_lt_pow64 : 256 < 2 ^ 64 := by decide
+private theorem lt_pow64_of_lt256 {k : Nat} (hk : k < 256) : k < 2 ^ 64 :=
+  Nat.lt_trans hk pow256_lt_pow64
+private theorem pow256_8_eq : (256 : Nat) ^ 8 = 2 ^ 64 := by decide
+private theorem lt64_lt_pow64 : 64 < 2 ^ 64 := by decide
+private theorem pow256_le_pow256 {m n : Nat} (h : m ≤ n) : 256 ^ m ≤ 256 ^ n :=
+  Nat.pow_le_pow_right (by decide : 1 ≤ 256) h
+
+private theorem add256_lt {a b p : Nat} (ha : a < 256) (hb : b < p) : a + 256 * b < 256 * p :=
+  Nat.lt_of_lt_of_le (Nat.add_lt_add_right ha (256 * b))
+    (by rw [Nat.add_comm, ← Nat.mul_succ]; exact Nat.mul_le_mul_left 256 hb)
+
 private theorem packBytesLE_lt : ∀ (bs : List UInt8), packBytesLE bs < 256 ^ bs.length
-  | [] => by simp [packBytesLE]
+  | [] => by decide
   | b :: rest => by
     simp only [packBytesLE, List.length_cons, Nat.pow_succ]
-    have hb := b.toNat_lt
-    have hr := packBytesLE_lt rest
-    omega
+    exact Nat.mul_comm (256 ^ rest.length) 256 ▸ add256_lt b.toNat_lt (packBytesLE_lt rest)
 
 private theorem pack8LE_toNat {bs : List UInt8} (h8 : bs.length = 8) :
     (pack8LE bs).toNat = packBytesLE bs := by
   have hlt : packBytesLE bs < 2 ^ 64 := by
-    have h := packBytesLE_lt bs
-    rw [h8, show (256 : Nat) ^ 8 = 2 ^ 64 by decide] at h
-    exact h
-  dsimp only [pack8LE]
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
+    have h := packBytesLE_lt bs; rw [h8, pow256_8_eq] at h; exact h
+  dsimp only [pack8LE]; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
 
 private theorem int_ofBytes_eq_packBytesLE :
     ∀ (bs : List UInt8), Int.ofBytes bs = (packBytesLE bs : Int)
@@ -184,9 +194,14 @@ private theorem nat_xor_pow256_split (a b c d : Nat) (hb : b < 256) (hd : d < 25
 private def onesNat : Nat → Nat | 0 => 0 | m + 1 => 1 + 256 * onesNat m
 private def highsNat : Nat → Nat | 0 => 0 | m + 1 => 128 + 256 * highsNat m
 
+private theorem onesNat_8_eq : swarOnes.toNat = onesNat 8 := by decide
+private theorem highsNat_8_eq : swarHighs.toNat = highsNat 8 := by decide
+
 private theorem onesNat_lt : ∀ m, onesNat m < 256 ^ m
-  | 0 => by simp [onesNat]
-  | m + 1 => by simp only [onesNat, Nat.pow_succ]; have := onesNat_lt m; omega
+  | 0 => by decide
+  | m + 1 => by
+    simp only [onesNat, Nat.pow_succ]
+    exact Nat.mul_comm (256 ^ m) 256 ▸ add256_lt (by decide : 1 < 256) (onesNat_lt m)
 
 private theorem byte_swar_nonzero {v : Nat} (h1 : 1 ≤ v) (h255 : v < 256) :
     (((v - 1) &&& (255 - v)) &&& 128) = 0 := by
@@ -200,49 +215,101 @@ private theorem byte_swar_nonzero {v : Nat} (h1 : 1 ≤ v) (h255 : v < 256) :
     · rw [Nat.testBit_lt_two_pow (by omega : 255 - v < 2 ^ 7)]; simp
   · simp [hi]
 
+private theorem swar_sub_mod_step {b V O P : Nat}
+    (hb1 : 1 ≤ b) (hb256 : b < 256) (hV : V < P) (hO : O < P) :
+    (b + 256 * V + 256 * P - (1 + 256 * O)) % (256 * P) =
+      (b - 1) + 256 * ((V + P - O) % P) := by
+  have hP := Nat.zero_lt_of_lt hV
+  have hb1_lt : b - 1 < 256 := Nat.lt_of_le_of_lt (Nat.sub_le _ _) hb256
+  have hb_eq : b = (b - 1) + 1 := (Nat.sub_add_cancel hb1).symm
+  by_cases hle : O ≤ V
+  · have hvo_lt : V - O < P := Nat.lt_of_le_of_lt (Nat.sub_le _ _) hV
+    have h1 : b + 256 * V + 256 * P = (1 + 256 * O) + (((b - 1) + 256 * (V - O)) + 256 * P) := by
+      calc b + 256 * V + 256 * P
+          = ((b - 1) + 1) + 256 * (O + (V - O)) + 256 * P := by
+            rw [← hb_eq, Nat.add_sub_cancel' hle]
+        _ = (1 + 256 * O) + (((b - 1) + 256 * (V - O)) + 256 * P) := by
+            rw [Nat.mul_add]; ac_rfl
+    have h2 : V + P - O = (V - O) + P := Nat.sub_add_comm hle
+    rw [h1, Nat.add_sub_cancel_left, Nat.add_mod_right,
+      Nat.mod_eq_of_lt (add256_lt hb1_lt hvo_lt),
+      h2, Nat.add_mod_right, Nat.mod_eq_of_lt hvo_lt]
+  · have hlt : V < O := Nat.lt_of_not_le hle
+    have hle_vp : O ≤ V + P := Nat.le_trans (Nat.le_of_lt hO) (Nat.le_add_left _ _)
+    have hvpo_lt : V + P - O < P :=
+      Nat.sub_lt_left_of_lt_add hle_vp (Nat.add_lt_add_right hlt P)
+    have h1 : b + 256 * V + 256 * P = (1 + 256 * O) + ((b - 1) + 256 * (V + P - O)) := by
+      calc b + 256 * V + 256 * P
+          = ((b - 1) + 1) + 256 * (V + P) := by rw [← hb_eq, Nat.mul_add, Nat.add_assoc]
+        _ = ((b - 1) + 1) + 256 * (O + (V + P - O)) := by rw [Nat.add_sub_cancel' hle_vp]
+        _ = (1 + 256 * O) + ((b - 1) + 256 * (V + P - O)) := by rw [Nat.mul_add]; ac_rfl
+    rw [h1, Nat.add_sub_cancel_left,
+      Nat.mod_eq_of_lt (add256_lt hb1_lt hvpo_lt),
+      Nat.mod_eq_of_lt hvpo_lt]
+
+private theorem swar_not_step {b V P : Nat} (hb : b < 256) (hV : V < P) :
+    (256 * P - 1) - (b + 256 * V) = (255 - b) + 256 * ((P - 1) - V) := by
+  cases P with
+  | zero => cases hV
+  | succ P' =>
+    have hvp : V ≤ P' := Nat.le_of_lt_succ hV
+    have hbp : b ≤ 255 := Nat.le_of_lt_succ hb
+    rw [Nat.add_sub_cancel, Nat.mul_succ, Nat.add_sub_assoc (by decide : 1 ≤ 256),
+      show (256 : Nat) - 1 = 255 from rfl]
+    have hrhs : 256 * P' + 255 = (b + 256 * V) + ((255 - b) + 256 * (P' - V)) := by
+      calc 256 * P' + 255
+          = 256 * (V + (P' - V)) + (b + (255 - b)) := by
+            rw [Nat.add_sub_cancel' hvp, Nat.add_sub_cancel' hbp]
+        _ = (b + 256 * V) + ((255 - b) + 256 * (P' - V)) := by rw [Nat.mul_add]; ac_rfl
+    rw [hrhs, Nat.add_sub_cancel_left]
+
+private theorem swar_zero_mod_step {V O P : Nat} (hO : O < P) (_hV : V < P) :
+    (256 * V + 256 * P - (1 + 256 * O)) % 256 = 255 := by
+  cases P with
+  | zero => cases hO
+  | succ P' =>
+    have hop : O ≤ P' := Nat.le_of_lt_succ hO
+    have hdecomp : 256 * V + 256 * (P' + 1) = (1 + 256 * O) + (255 + 256 * (V + (P' - O))) := by
+      calc 256 * V + 256 * (P' + 1)
+          = 256 * V + (256 * (O + (P' - O)) + 256) := by
+            rw [Nat.mul_succ, Nat.add_sub_cancel' hop]
+        _ = (1 + 256 * O) + (255 + 256 * (V + (P' - O))) := by
+            rw [Nat.mul_add, Nat.mul_add, show (256 : Nat) = 1 + 255 from rfl]; ac_rfl
+    rw [hdecomp, Nat.add_sub_cancel_left, Nat.add_mul_mod_self_left]
+
 private def swarMaskNat (m V : Nat) : Nat :=
   (((V + 256 ^ m - onesNat m) % 256 ^ m) &&& ((256 ^ m - 1) - V)) &&& highsNat m
 
 private theorem swarMaskNat_step_nonzero {m : Nat} {b : UInt8} {V : Nat}
     (hb : b ≠ 0) (hV : V < 256 ^ m) :
     swarMaskNat (m + 1) (b.toNat + 256 * V) = 256 * swarMaskNat m V := by
-  have hb0 : 1 ≤ b.toNat := by have : b.toNat ≠ 0 := fun h => hb (UInt8.toNat.inj h); omega
-  have hb256 := b.toNat_lt; have hones := onesNat_lt m
+  have hb0 : 1 ≤ b.toNat := Nat.pos_of_ne_zero fun h => hb (UInt8.toNat.inj h)
+  have hb256 := b.toNat_lt
   dsimp only [swarMaskNat, onesNat, highsNat]
-  have hsub :
-      (b.toNat + 256 * V + 256 ^ (m + 1) - (1 + 256 * onesNat m)) % 256 ^ (m + 1) =
-        (b.toNat - 1) + 256 * ((V + 256 ^ m - onesNat m) % 256 ^ m) := by
-    rw [Nat.pow_succ, Nat.mul_comm (256 ^ m) 256]
-    by_cases hle : onesNat m ≤ V
-    · rw [show b.toNat + 256 * V + 256 * 256 ^ m - (1 + 256 * onesNat m) =
-          ((b.toNat - 1) + 256 * (V - onesNat m)) + 256 * 256 ^ m by omega,
-        Nat.add_mod_right, Nat.mod_eq_of_lt (by omega),
-        show V + 256 ^ m - onesNat m = (V - onesNat m) + 256 ^ m by omega,
-        Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
-    · rw [show b.toNat + 256 * V + 256 * 256 ^ m - (1 + 256 * onesNat m) =
-          (b.toNat - 1) + 256 * (V + 256 ^ m - onesNat m) by omega,
-        Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  have hnot : (256 ^ (m + 1) - 1) - (b.toNat + 256 * V) =
-      (255 - b.toNat) + 256 * ((256 ^ m - 1) - V) := by rw [Nat.pow_succ]; omega
-  rw [hsub, hnot,
-    nat_and_pow256_split _ _ _ _ (by omega) (by omega),
-    nat_and_pow256_split _ _ _ _ (Nat.lt_of_le_of_lt Nat.and_le_left (by omega)) (by omega),
+  rw [Nat.pow_succ, Nat.mul_comm (256 ^ m) 256,
+    swar_sub_mod_step hb0 hb256 hV (onesNat_lt m),
+    swar_not_step hb256 hV,
+    nat_and_pow256_split _ _ _ _ (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hb256)
+      (Nat.lt_of_le_of_lt (Nat.sub_le _ _) (by decide : 255 < 256)),
+    nat_and_pow256_split _ _ _ _
+      (Nat.lt_of_le_of_lt Nat.and_le_left (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hb256))
+      (by decide : 128 < 256),
     byte_swar_nonzero hb0 hb256, Nat.zero_add]
 
-private theorem swarMaskNat_step_zero {m V : Nat} (_hV : V < 256 ^ m) :
+private theorem swarMaskNat_step_zero {m V : Nat} (hV : V < 256 ^ m) :
     swarMaskNat (m + 1) (256 * V) % 256 = 128 := by
-  have hones := onesNat_lt m
   dsimp only [swarMaskNat, onesNat, highsNat]
   let S := (256 * V + 256 ^ (m + 1) - (1 + 256 * onesNat m)) % 256 ^ (m + 1)
   have hsub_mod : S % 256 = 255 := by
     dsimp only [S]
     rw [Nat.mod_mod_of_dvd _ ⟨256 ^ m, by rw [Nat.pow_succ, Nat.mul_comm]⟩,
-      show 256 * V + 256 ^ (m + 1) - (1 + 256 * onesNat m) =
-        255 + 256 * (V + 256 ^ m - 1 - onesNat m) by rw [Nat.pow_succ]; omega,
-      Nat.add_mul_mod_self_left]
+      Nat.pow_succ, Nat.mul_comm (256 ^ m) 256, swar_zero_mod_step (onesNat_lt m) hV]
   have hnot : (256 ^ (m + 1) - 1) - 256 * V = 255 + 256 * ((256 ^ m - 1) - V) := by
-    rw [Nat.pow_succ]; omega
-  have hS : S = 255 + 256 * (S / 256) := by have := (Nat.div_add_mod S 256).symm; omega
+    rw [Nat.pow_succ, Nat.mul_comm (256 ^ m) 256]
+    have h := swar_not_step (by decide : 0 < 256) hV
+    rw [Nat.zero_add] at h; exact h
+  have hS : S = 255 + 256 * (S / 256) := by
+    conv => lhs; rw [← Nat.div_add_mod S 256, hsub_mod, Nat.add_comm]
   change ((S &&& ((256 ^ (m + 1) - 1) - 256 * V)) &&& (128 + 256 * highsNat m)) % 256 = 128
   rw [hS, hnot, nat_and_pow256_split _ _ _ _ (by decide) (by decide),
     nat_and_pow256_split _ _ _ _ (by decide) (by decide),
@@ -372,9 +439,9 @@ private theorem swar_word_step {bs8 : List UInt8} (h8 : bs8.length = 8) (needle 
       packBytesLE (List.replicate 8 needle) := by
     have hlt : needle.toNat * swarOnes.toNat < 2 ^ 64 := by
       rw [← packBytesLE_replicate8 needle]
-      simpa [show (256 : Nat) ^ 8 = 2 ^ 64 by decide] using packBytesLE_lt (List.replicate 8 needle)
+      exact pow256_8_eq ▸ packBytesLE_lt (List.replicate 8 needle)
     rw [BitVec.toNat_mul, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (Nat.lt_trans needle.toNat_lt (by decide)),
+      Nat.mod_eq_of_lt (lt_pow64_of_lt256 needle.toNat_lt),
       Nat.mod_eq_of_lt hlt, packBytesLE_replicate8]
   have hv_nat : (pack8LE bs8 ^^^ (BitVec.ofNat 64 needle.toNat * swarOnes)).toNat =
       packBytesLE vs := by
@@ -384,21 +451,21 @@ private theorem swar_word_step {bs8 : List UInt8} (h8 : bs8.length = 8) (needle 
   have hmask_nat : mask.toNat = swarMaskNat 8 (packBytesLE vs) := by
     dsimp only [mask, v, swarMaskNat]
     rw [BitVec.toNat_and, BitVec.toNat_and, BitVec.toNat_sub, BitVec.toNat_not, hv_nat,
-      show (256 : Nat) ^ 8 = 2 ^ 64 by decide, show swarOnes.toNat = onesNat 8 by decide,
-      show swarHighs.toNat = highsNat 8 by decide]
-    have := onesNat_lt 8
-    rw [show 2 ^ 64 - onesNat 8 + packBytesLE vs = packBytesLE vs + 2 ^ 64 - onesNat 8 by omega]
+      pow256_8_eq, onesNat_8_eq, highsNat_8_eq]
+    have h8lt : onesNat 8 < 2 ^ 64 := pow256_8_eq ▸ onesNat_lt 8
+    rw [Nat.add_comm (2 ^ 64 - onesNat 8), ← Nat.add_sub_assoc (Nat.le_of_lt h8lt)]
   have hspec := swarMaskNat_spec vs
   dsimp only at hspec; rw [hvs_len, memchrSpec_xor_zero] at hspec
   by_cases hhit : memchrSpec bs8 needle < 8
   · simp only [hhit, ↓reduceIte] at hspec ⊢
     rcases hspec with ⟨hne, hbit, hlow⟩
+    have hlt64 : 8 * memchrSpec bs8 needle + 7 < 64 := by omega
     have hctz : mask.reverse.clz = BitVec.ofNat 64 (8 * memchrSpec bs8 needle + 7) :=
-      ctz64_of_lowest_bit (by omega) (by simp [BitVec.getLsbD, hmask_nat, hbit])
+      ctz64_of_lowest_bit hlt64 (by simp [BitVec.getLsbD, hmask_nat, hbit])
         (fun j hj => by simp [BitVec.getLsbD, hmask_nat, hlow j hj])
     refine ⟨fun h0 => hne (by change mask = 0#64 at h0; rw [← hmask_nat, h0]; rfl), ?_⟩
     rw [hctz, BitVec.toNat_ushiftRight, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega : 8 * memchrSpec bs8 needle + 7 < 2 ^ 64),
+      Nat.mod_eq_of_lt (Nat.lt_trans hlt64 lt64_lt_pow64),
       Nat.shiftRight_eq_div_pow]; omega
   · simp only [hhit, ↓reduceIte] at hspec ⊢
     exact BitVec.eq_of_toNat_eq (by rw [hmask_nat, hspec]; rfl)
@@ -417,17 +484,16 @@ private theorem cpopNatRec_le_gen :
   | _, _, 0, _ => by simp [BitVec.cpopNatRec]
   | _, x, k + 1, acc => by
     simp only [BitVec.cpopNatRec]
-    have := cpopNatRec_le_gen x k (acc + (x.getLsbD k).toNat)
-    have : (x.getLsbD k).toNat ≤ 1 := by cases x.getLsbD k <;> decide
-    omega
+    exact Nat.le_trans (cpopNatRec_le_gen x k (acc + (x.getLsbD k).toNat))
+      (by have := (x.getLsbD k).toNat_le; omega)
 
 private theorem cpop64_toNat_eq_rec (x : BitVec 64) : x.cpop.toNat = x.cpopNatRec 64 0 := by
   dsimp only [BitVec.cpop]
-  have := cpopNatRec_le_gen x 64 0
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : x.cpopNatRec 64 0 < 2 ^ 64)]
+  have hle := Nat.zero_add 64 ▸ cpopNatRec_le_gen x 64 0
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hle lt64_lt_pow64)]
 
 private theorem cpop64_le (x : BitVec 64) : x.cpop.toNat ≤ 64 := by
-  rw [cpop64_toNat_eq_rec]; simpa using cpopNatRec_le_gen x 64 0
+  rw [cpop64_toNat_eq_rec]; have h := cpopNatRec_le_gen x 64 0; rw [Nat.zero_add] at h; exact h
 
 private theorem cpopNatRec_eq_of_bits {w₁ w₂ : Nat} (x : BitVec w₁) (y : BitVec w₂) :
     ∀ k, (∀ i < k, x.getLsbD i = y.getLsbD i) → x.cpopNatRec k 0 = y.cpopNatRec k 0
@@ -436,6 +502,19 @@ private theorem cpopNatRec_eq_of_bits {w₁ w₂ : Nat} (x : BitVec w₁) (y : B
     simp only [BitVec.cpopNatRec]
     rw [cpopNatRec_gen x k _, cpopNatRec_gen y k _, h k (Nat.lt_succ_self k),
       cpopNatRec_eq_of_bits x y k (fun i hi => h i (Nat.lt_succ_of_lt hi))]
+
+private theorem csa4_bit_eq (b0 b1 b2 b3 : Bool) :
+    b0.toNat + b1.toNat + b2.toNat + b3.toNat =
+      (((b0 ^^ b1) ^^ b2) ^^ b3).toNat +
+        2 * (((b0 && b1) || ((b0 ^^ b1) && b2)).toNat + (((b0 ^^ b1) ^^ b2) && b3).toNat) := by
+  cases b0 <;> cases b1 <;> cases b2 <;> cases b3 <;> rfl
+
+private theorem csa4_nat_step {A0 A1 A2 A3 S C1 C2 a0 a1 a2 a3 s c1 c2 : Nat}
+    (ih : A0 + A1 + A2 + A3 = S + 2 * (C1 + C2))
+    (hb : a0 + a1 + a2 + a3 = s + 2 * (c1 + c2)) :
+    (0 + a0 + A0) + (0 + a1 + A1) + (0 + a2 + A2) + (0 + a3 + A3) =
+      (0 + s + S) + 2 * ((0 + c1 + C1) + (0 + c2 + C2)) := by
+  omega
 
 private theorem csa4_cpop_eq (w0 w1 w2 w3 : BitVec 64) :
     let t := w0 ^^^ w1; let s1 := t ^^^ w2
@@ -455,12 +534,8 @@ private theorem csa4_cpop_eq (w0 w1 w2 w3 : BitVec 64) :
       cpopNatRec_gen (((w0 ^^^ w1) ^^^ w2) ^^^ w3) k _,
       cpopNatRec_gen ((w0 &&& w1) ||| ((w0 ^^^ w1) &&& w2)) k _,
       cpopNatRec_gen (((w0 ^^^ w1) ^^^ w2) &&& w3) k _]
-    have hb : ∀ b0 b1 b2 b3 : Bool, b0.toNat + b1.toNat + b2.toNat + b3.toNat =
-        (((b0 ^^ b1) ^^ b2) ^^ b3).toNat +
-          2 * (((b0 && b1) || ((b0 ^^ b1) && b2)).toNat + (((b0 ^^ b1) ^^ b2) && b3).toNat) := by
-      decide
-    have := hb (w0.getLsbD k) (w1.getLsbD k) (w2.getLsbD k) (w3.getLsbD k)
-    simp only [BitVec.getLsbD_xor, BitVec.getLsbD_and, BitVec.getLsbD_or]; omega
+    simp only [BitVec.getLsbD_xor, BitVec.getLsbD_and, BitVec.getLsbD_or]
+    exact csa4_nat_step ih (csa4_bit_eq (w0.getLsbD k) (w1.getLsbD k) (w2.getLsbD k) (w3.getLsbD k))
 
 private theorem popcntAux_eq_cpopNatRec (x : BitVec 64) :
     ∀ k ≤ 64, (FastInterp.popcntAux k (UInt64.ofBitVec x)).toNat = x.cpopNatRec k 0
@@ -590,16 +665,41 @@ private theorem ascii_of_highsNat_zero :
     · exact hb_lt
     · exact ascii_of_highsNat_zero m rest (by simp at hlen; omega) (by omega) x hm
 
+private theorem bv64_toNat_ofNat {a : Nat} (h : a < 2 ^ 64) : (BitVec.ofNat 64 a).toNat = a := by
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
+
+private theorem zext8_toNat (b : UInt8) :
+    ((BitVec.ofNat 8 b.toNat).setWidth 64).toNat = b.toNat := by
+  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt b.toNat_lt,
+    Nat.mod_eq_of_lt (lt_pow64_of_lt256 b.toNat_lt)]
+
+private theorem bv64_add_ofNat {a b : Nat} (h : a + b < 2 ^ 64) :
+    BitVec.ofNat 64 a + BitVec.ofNat 64 b = BitVec.ofNat 64 (a + b) :=
+  BitVec.eq_of_toNat_eq (by
+    rw [BitVec.toNat_add, bv64_toNat_ofNat (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) h),
+      bv64_toNat_ofNat (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) h), Nat.mod_eq_of_lt h,
+      bv64_toNat_ofNat h])
+
+private theorem bool_or_and_false {a b c : Bool} (h : ((a || b) && c) = false) :
+    (a && c) = false ∧ (b && c) = false := by
+  cases a <;> cases b <;> cases c <;> first | exact ⟨rfl, rfl⟩ | exact Bool.noConfusion h
+
 private theorem pack8LE_ascii_of_and_swarHighs {bs8 : List UInt8} (h8 : bs8.length = 8)
     (hz : pack8LE bs8 &&& swarHighs = 0#64) : ∀ b ∈ bs8, b.toNat < 0x80 := by
   have hnat : (pack8LE bs8 &&& swarHighs).toNat = 0 := by rw [hz]; rfl
-  rw [BitVec.toNat_and, pack8LE_toNat h8, show swarHighs.toNat = highsNat 8 by decide] at hnat
+  rw [BitVec.toNat_and, pack8LE_toNat h8, highsNat_8_eq] at hnat
   exact ascii_of_highsNat_zero 8 bs8 h8 hnat
 
 private theorem or_and_swarHighs_zero {w0 w1 : BitVec 64}
     (hz : (w0 ||| w1) &&& swarHighs = 0#64) :
-    w0 &&& swarHighs = 0#64 ∧ w1 &&& swarHighs = 0#64 :=
-  ⟨by c0_bv_bit_grind, by c0_bv_bit_grind⟩
+    w0 &&& swarHighs = 0#64 ∧ w1 &&& swarHighs = 0#64 := by
+  have hb : ∀ i < 64, (w0.getLsbD i && swarHighs.getLsbD i) = false ∧
+      (w1.getLsbD i && swarHighs.getLsbD i) = false := fun i _ => by
+    have hzi := congrArg (·.getLsbD i) hz
+    simp only [BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_zero] at hzi
+    exact bool_or_and_false hzi
+  exact ⟨BitVec.eq_of_getLsbD_eq fun i hi => by simp [BitVec.getLsbD_and, (hb i hi).1],
+         BitVec.eq_of_getLsbD_eq fun i hi => by simp [BitVec.getLsbD_and, (hb i hi).2]⟩
 
 /-! ## 6. Well-Formedness & `Func.wp` Correctness Proofs -/
 
@@ -608,21 +708,15 @@ private theorem popcntBuf_wf    : Fn.Wf popcntBufFn    := by t_wf_reify
 private theorem popcntBufHw_wf  : Fn.Wf popcntBufHwFn  := by t_wf_reify
 private theorem utf8Validate_wf : Fn.Wf utf8ValidateFn := by t_wf_reify
 
-private theorem bv64_toNat_ofNat {a : Nat} (h : a < 2 ^ 64) : (BitVec.ofNat 64 a).toNat = a := by
-  c0_grind
-
-private theorem zext8_toNat (b : UInt8) :
-    ((BitVec.ofNat 8 b.toNat).setWidth 64).toNat = b.toNat := by
-  have := b.toNat_lt; c0_grind
-
-private theorem bv64_add_ofNat {a b : Nat} (h : a + b < 2 ^ 64) :
-    BitVec.ofNat 64 a + BitVec.ofNat 64 b = BitVec.ofNat 64 (a + b) :=
-  BitVec.eq_of_toNat_eq (by c0_grind)
-
 private theorem bv64_add_nat {x c : BitVec 64} {k : Nat}
     (h : x.toNat + k < 2 ^ 64) (hc : c.toNat = k := by rfl) :
     (x + c).toNat = x.toNat + k := by
   rw [BitVec.toNat_add, hc, Nat.mod_eq_of_lt h]
+
+private theorem bv64_add_of_le {idx : BitVec 64} (k : Nat) {c : BitVec 64} {bsLen : Nat}
+    (hle : idx.toNat + k ≤ bsLen) (hbs : bsLen < 2 ^ 64) (hc : c.toNat = k := by rfl) :
+    (idx + c).toNat = idx.toNat + k :=
+  bv64_add_nat (Nat.lt_of_le_of_lt hle hbs) hc
 
 private theorem ptr_add_idx_k (buf idx c : BitVec 64) {k : Nat}
     (h : idx.toNat + k < 2 ^ 64) (hc : c.toNat = k := by rfl) :
@@ -638,6 +732,32 @@ private theorem uge_sub_iff {len idx : BitVec 64} {k : Nat}
   simp only [BitVec.ule, hsub, bv64_toNat_ofNat hk]
   by_cases h : idx.toNat + k ≤ len.toNat <;>
     simp [h, show k ≤ len.toNat - idx.toNat ↔ idx.toNat + k ≤ len.toNat by omega]
+
+private theorem le_of_ule_sub {len idx : BitVec 64} {n : Nat} (k : Nat)
+    (hle : idx.toNat ≤ n) (hlen : len.toNat = n) (hk : k < 256 := by decide)
+    {c : BitVec 64} (hc : c = BitVec.ofNat 64 k := by rfl)
+    (hcan : c.ule (len - idx) = true) :
+    idx.toNat + k ≤ n := by
+  have hcond := uge_sub_iff (len := len) (idx := idx) (k := k) (hlen ▸ hle) (lt_pow64_of_lt256 hk)
+  rw [hlen, ← hc] at hcond; exact of_decide_eq_true (hcond ▸ hcan)
+
+private theorem lt_of_not_ule_sub {len idx : BitVec 64} {n : Nat} (k : Nat)
+    (hle : idx.toNat ≤ n) (hlen : len.toNat = n) (hk : k < 256 := by decide)
+    {c : BitVec 64} (hc : c = BitVec.ofNat 64 k := by rfl)
+    (hncan : c.ule (len - idx) = false) :
+    n < idx.toNat + k := by
+  have hcond := uge_sub_iff (len := len) (idx := idx) (k := k) (hlen ▸ hle) (lt_pow64_of_lt256 hk)
+  rw [hlen, ← hc] at hcond
+  exact Nat.lt_of_not_le (decide_eq_false_iff_not.mp (hcond ▸ hncan))
+
+private theorem ult_lt_of_true {j len : BitVec 64} {n : Nat}
+    (hlen : len.toNat = n) (h : j.ult len = true) : j.toNat < n := by
+  simp only [BitVec.ult, hlen] at h; exact of_decide_eq_true h
+
+private theorem eq_of_not_ult {j len : BitVec 64} {n : Nat}
+    (hle : j.toNat ≤ n) (hlen : len.toNat = n) (h : j.ult len = false) : j.toNat = n := by
+  simp only [BitVec.ult, hlen] at h
+  exact Nat.le_antisymm hle (Nat.le_of_not_lt (decide_eq_false_iff_not.mp h))
 
 private theorem list_drop_split {α : Type} (bs : List α) (off k : Nat)
     (_hk : off + k ≤ bs.length) :
@@ -656,12 +776,27 @@ private theorem load64_at_idx {buf idx : BitVec 64} {bs : List UInt8} {R : Mem 6
   rw [show buf + idx = buf + BitVec.ofNat 64 idx.toNat by simp]
   exact load64_bytes_at hoff hlen hm
 
+private theorem load64_at_add {buf idx c : BitVec 64} {bs : List UInt8} {R : Mem 64 → Prop}
+    {m : Mem 64} {k : Nat} (hoff : idx.toNat + k + 8 ≤ bs.length) (hlen : bs.length < 2 ^ 64)
+    (hm : (bytes buf bs ⋆ R) m) (hc : c.toNat = k := by rfl) :
+    loadVal m i64 (buf + idx + c) = some (pack8LE ((bs.drop (idx.toNat + k)).take 8)) :=
+  ptr_add_idx_k buf idx c (k := k)
+    (Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_right _ 8) hoff) hlen) hc ▸
+    load64_bytes_at hoff (Nat.le_of_lt hlen) hm
+
 private theorem load8_at_idx {buf idx : BitVec 64} {bs : List UInt8} {R : Mem 64 → Prop}
     {m : Mem 64} (hlt : idx.toNat < bs.length) (hlen : bs.length ≤ 2 ^ 64)
     (hm : (bytes buf bs ⋆ R) m) :
     loadVal m i8 (buf + idx) = some (BitVec.ofNat 8 bs[idx.toNat].toNat) := by
   rw [show buf + idx = buf + BitVec.ofNat 64 idx.toNat by simp]
   exact load_bytes_at hlt hlen hm
+
+private theorem load8_at_add {buf idx c : BitVec 64} {bs : List UInt8} {R : Mem 64 → Prop}
+    {m : Mem 64} {k : Nat} (hlt : idx.toNat + k < bs.length) (hlen : bs.length < 2 ^ 64)
+    (hm : (bytes buf bs ⋆ R) m) (hc : c.toNat = k := by rfl) :
+    loadVal m i8 (buf + idx + c) = some (BitVec.ofNat 8 bs[idx.toNat + k].toNat) :=
+  ptr_add_idx_k buf idx c (k := k) (Nat.lt_trans hlt hlen) hc ▸
+    load_bytes_at hlt (Nat.le_of_lt hlen) hm
 
 private theorem popcnt_acc_step1 {bs : List UInt8} {j : BitVec 64}
     (hj : j.toNat < bs.length) (hmax : 8 * bs.length < 2 ^ 64) :
@@ -671,12 +806,13 @@ private theorem popcnt_acc_step1 {bs : List UInt8} {j : BitVec 64}
   have hcb : ((BitVec.ofNat 8 bs[j.toNat].toNat).setWidth 64).cpop =
       BitVec.ofNat 64 (bytePopcnt bs[j.toNat]) :=
     BitVec.eq_of_toNat_eq (by
-      rw [cpop_zext_byte, bv64_toNat_ofNat (Nat.lt_of_le_of_lt (bytePopcnt_le _) (by decide))])
+      rw [cpop_zext_byte, bv64_toNat_ofNat
+        (lt_pow64_of_lt256 (Nat.lt_of_le_of_lt (bytePopcnt_le _) (by decide)))])
   have hbnd := popcntBufSpec_le (bs.take (j.toNat + 1))
-  rw [List.length_take_of_le (by omega)] at hbnd
+  rw [List.length_take_of_le hj] at hbnd
   rw [List.take_succ_eq_append_getElem hj, popcntBufSpec_append, popcntBufSpec, popcntBufSpec,
     Nat.add_zero] at hbnd ⊢
-  rw [hcb, bv64_add_ofNat (by omega)]
+  rw [hcb, bv64_add_ofNat (Nat.lt_of_le_of_lt hbnd (by omega))]
 
 private theorem popcnt_acc_step8 {bs : List UInt8} {i : BitVec 64}
     (hoff : i.toNat + 8 ≤ bs.length) (hmax : 8 * bs.length < 2 ^ 64) :
@@ -689,11 +825,12 @@ private theorem popcnt_acc_step8 {bs : List UInt8} {i : BitVec 64}
       BitVec.ofNat 64 (popcntBufSpec ((bs.drop i.toNat).take 8)) :=
     BitVec.eq_of_toNat_eq (by
       rw [cpop_pack8LE_eq_spec hsl,
-        bv64_toNat_ofNat (Nat.lt_of_le_of_lt (popcntBufSpec_le _) (by rw [hsl]; decide))])
+        bv64_toNat_ofNat (lt_pow64_of_lt256
+          (Nat.lt_of_le_of_lt (popcntBufSpec_le _) (by rw [hsl]; decide)))])
   have hbnd := popcntBufSpec_le (bs.take (i.toNat + 8))
   rw [List.length_take_of_le hoff] at hbnd
   rw [take_add_slice, popcntBufSpec_append] at hbnd ⊢
-  rw [hcw, bv64_add_ofNat (by omega)]
+  rw [hcw, bv64_add_ofNat (Nat.lt_of_le_of_lt hbnd (by omega))]
 
 private theorem popcnt_spec32 {bs : List UInt8} {off : Nat} (hoff : off + 32 ≤ bs.length) :
     popcntBufSpec (bs.take (off + 32)) =
@@ -728,7 +865,7 @@ theorem memchrSwar_wp (Γ : Env) :
       Nat.and_two_pow_sub_one_eq_mod, show (2 : Nat) ^ 8 = 256 by decide]
     dsimp only [n8]
     rw [UInt8.toNat_ofNat', Nat.mod_eq_of_lt (Nat.mod_lt _ (by decide)),
-      bv64_toNat_ofNat (Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide))]
+      bv64_toNat_ofNat (lt_pow64_of_lt256 (Nat.mod_lt _ (by decide)))]
   have hlen64 : bs.length < 2 ^ 64 := Nat.lt_trans hlen_lt (by decide)
   dsimp only [Func.wp, memchrSwar]
   refine wp_loop_break_group
@@ -746,182 +883,299 @@ theorem memchrSwar_wp (Γ : Env) :
     intro J r ⟨i, ⟨⟩⟩ m' hJ ⟨hm', hi_le, _, hmiss⟩
     subst m'; dsimp only [Blocks.get_here]; wp_unfold
     refine ⟨fun hmore => ?_, fun hdone => ?_⟩
-    · have hi_lt : i.toNat < bs.length := by
-        simp only [BitVec.ult, hlen_eq] at hmore; exact of_decide_eq_true (by simpa using hmore)
-      refine ⟨_, load8_at_idx hi_lt (by omega) hm, fun heq => ?_, fun hne => ?_⟩
+    · have hi_lt := ult_lt_of_true hlen_eq hmore
+      refine ⟨_, load8_at_idx hi_lt (Nat.le_of_lt hlen64) hm, fun heq => ?_, fun hne => ?_⟩
       · rw [hn8_bv] at heq
         have hb_eq : bs[i.toNat] = n8 := UInt8.toNat.inj (by
-          have h1 := congrArg BitVec.toNat heq; have := n8.toNat_lt
-          rw [zext8_toNat, bv64_toNat_ofNat (by omega)] at h1; exact h1)
+          have h1 := congrArg BitVec.toNat heq
+          rw [zext8_toNat, bv64_toNat_ofNat (lt_pow64_of_lt256 n8.toNat_lt)] at h1; exact h1)
         have hmc : memchrSpec bs n8 = i.toNat := by
           conv => lhs; rw [← List.take_append_drop i.toNat bs]
           rw [memchrSpec_append_miss _ hmiss, List.length_take_of_le (Nat.le_of_lt hi_lt),
             List.drop_eq_getElem_cons hi_lt, hb_eq]; simp [memchrSpec]
         rwa [show i = BitVec.ofNat 64 (memchrSpec bs n8) from
-          BitVec.eq_of_toNat_eq (by rw [hmc, bv64_toNat_ofNat (by omega)])]
+          BitVec.eq_of_toNat_eq (by rw [hmc, bv64_toNat_ofNat (Nat.lt_trans hi_lt hlen64)])]
       · rw [hn8_bv] at hne
         have hb_ne : bs[i.toNat] ≠ n8 := fun he => hne (BitVec.eq_of_toNat_eq (by
-          have := n8.toNat_lt; rw [zext8_toNat, he, bv64_toNat_ofNat (by omega)]))
-        have hi1 : (i + (1 : BitVec 64)).toNat = i.toNat + 1 := bv64_add_nat (by omega)
+          rw [zext8_toNat, he, bv64_toNat_ofNat (lt_pow64_of_lt256 n8.toNat_lt)]))
+        have hi1 := bv64_add_of_le 1 (c := 1) hi_lt hlen64
         refine hJ (bs.length - (i.toNat + 1)) (i + 1, ()) m (by omega)
-          ⟨rfl, by rw [hi1]; omega, by rw [hi1], ?_⟩
+          ⟨rfl, hi1 ▸ hi_lt, hi1 ▸ rfl, ?_⟩
         rw [hi1, List.take_succ_eq_append_getElem hi_lt]
         intro x hx; rcases List.mem_append.mp hx with hpre | hlast
         · exact hmiss x hpre
         · rcases List.mem_singleton.mp hlast with rfl; exact hb_ne
-    · have hi_eq : i.toNat = bs.length := by
-        simp only [BitVec.ult, hlen_eq] at hdone
-        have := decide_eq_false_iff_not.mp hdone; omega
+    · have hi_eq := eq_of_not_ult hi_le hlen_eq hdone
       have hmc : memchrSpec bs n8 = bs.length :=
-        (memchrSpec_eq_length_iff bs n8).mpr (by simpa [hi_eq, List.take_length] using hmiss)
+        (memchrSpec_eq_length_iff bs n8).mpr (by rw [hi_eq, List.take_length] at hmiss; exact hmiss)
       rwa [show len = BitVec.ofNat 64 (memchrSpec bs n8) from
         BitVec.eq_of_toNat_eq (by rw [hmc, hlen_eq, bv64_toNat_ofNat hlen64])]
   · intro B L r ⟨idx, ⟨⟩⟩ m' hB hL ⟨hm', hidx_le, _, hmiss⟩
     subst m'; dsimp only [Blocks.get_here]; wp_unfold
-    have hcond := uge_sub_iff (len := len) (idx := idx) (k := 8) (by omega) (by decide)
-    rw [hlen_eq] at hcond
-    refine ⟨fun hcan => ?_, fun hncan => ?_⟩
-    · have hoff8 : idx.toNat + 8 ≤ bs.length := of_decide_eq_true (by rw [← hcond]; exact hcan)
-      let sl := (bs.drop idx.toNat).take 8
-      have hsl_len : sl.length = 8 := List.length_take_of_le (by rw [List.length_drop]; omega)
-      refine ⟨pack8LE sl, load64_at_idx hoff8 (by omega) hm, fun hhit_b => ?_, fun hmiss_b => ?_⟩
-      · rw [hn8_bv] at hhit_b ⊢
-        have hsw := swar_word_step hsl_len n8; dsimp only at hsw
-        by_cases hlt8 : memchrSpec sl n8 < 8
-        · simp only [hlt8, ↓reduceIte] at hsw
-          have hmc : memchrSpec bs n8 = idx.toNat + memchrSpec sl n8 := by
-            conv => lhs; rw [← List.take_append_drop idx.toNat bs,
-              list_drop_split bs idx.toNat 8 hoff8]
-            rw [memchrSpec_append_miss _ hmiss, List.length_take_of_le (by omega),
-              memchrSpec_append_hit _ (by rw [hsl_len]; exact hlt8)]
-          have hans : idx + ((((((pack8LE sl ^^^ (BitVec.ofNat 64 n8.toNat * swarOnes)) -
-              swarOnes) &&& ~~~(pack8LE sl ^^^ (BitVec.ofNat 64 n8.toNat * swarOnes))) &&&
-              swarHighs).reverse.clz) >>> 3) = BitVec.ofNat 64 (memchrSpec bs n8) :=
-            BitVec.eq_of_toNat_eq (by
-              rw [BitVec.toNat_add, hsw.2, Nat.mod_eq_of_lt (by omega), hmc,
-                bv64_toNat_ofNat (by omega)])
-          rwa [hans]
-        · simp only [hlt8, ↓reduceIte] at hsw; exact False.elim (hhit_b hsw)
-      · rw [hn8_bv] at hmiss_b
-        have hsw := swar_word_step hsl_len n8; dsimp only at hsw
-        have hge8 : ¬ (memchrSpec sl n8 < 8) := fun hlt8 => by
-          simp only [hlt8, ↓reduceIte] at hsw; exact hsw.1 hmiss_b
-        have hsl_miss : ∀ b ∈ sl, b ≠ n8 :=
-          (memchrSpec_eq_length_iff sl n8).mp (by have := memchrSpec_le_length sl n8; omega)
-        have hidx1 : (idx + (8 : BitVec 64)).toNat = idx.toNat + 8 := bv64_add_nat (by omega)
-        refine hL (bs.length - (idx.toNat + 8)) (idx + 8, ()) m (by omega)
-          ⟨rfl, by rw [hidx1]; exact hoff8, by rw [hidx1], ?_⟩
-        rw [hidx1, take_add_slice]
-        intro x hx; rcases List.mem_append.mp hx with h1 | h2
-        · exact hmiss x h1
-        · exact hsl_miss x h2
-    · have hlt8 : bs.length < idx.toNat + 8 := by
-        have := decide_eq_false_iff_not.mp (show decide (idx.toNat + 8 ≤ bs.length) = false by
-          rw [← hcond]; exact hncan); omega
-      exact hB (idx, ()) m ⟨rfl, hidx_le, hlt8, hmiss⟩
+    refine ⟨fun hcan => ?_, fun hncan =>
+      hB (idx, ()) m
+        ⟨rfl, hidx_le, lt_of_not_ule_sub 8 hidx_le hlen_eq (by decide) rfl hncan, hmiss⟩⟩
+    have hoff8 := le_of_ule_sub 8 hidx_le hlen_eq (by decide) rfl hcan
+    let sl := (bs.drop idx.toNat).take 8
+    have hsl_len : sl.length = 8 := List.length_take_of_le (by rw [List.length_drop]; omega)
+    refine ⟨pack8LE sl, load64_at_idx hoff8 (Nat.le_of_lt hlen64) hm,
+      fun hhit_b => ?_, fun hmiss_b => ?_⟩
+    · rw [hn8_bv] at hhit_b ⊢
+      have hsw := swar_word_step hsl_len n8; dsimp only at hsw
+      by_cases hlt8 : memchrSpec sl n8 < 8
+      · simp only [hlt8, ↓reduceIte] at hsw
+        have hmc : memchrSpec bs n8 = idx.toNat + memchrSpec sl n8 := by
+          conv => lhs; rw [← List.take_append_drop idx.toNat bs,
+            list_drop_split bs idx.toNat 8 hoff8]
+          rw [memchrSpec_append_miss _ hmiss, List.length_take_of_le hidx_le,
+            memchrSpec_append_hit _ (by rw [hsl_len]; exact hlt8)]
+        have hans : idx + ((((((pack8LE sl ^^^ (BitVec.ofNat 64 n8.toNat * swarOnes)) -
+            swarOnes) &&& ~~~(pack8LE sl ^^^ (BitVec.ofNat 64 n8.toNat * swarOnes))) &&&
+            swarHighs).reverse.clz) >>> 3) = BitVec.ofNat 64 (memchrSpec bs n8) :=
+          BitVec.eq_of_toNat_eq (by
+            rw [BitVec.toNat_add, hsw.2, Nat.mod_eq_of_lt (by omega), hmc,
+              bv64_toNat_ofNat (by omega)])
+        rwa [hans]
+      · simp only [hlt8, ↓reduceIte] at hsw; exact False.elim (hhit_b hsw)
+    · rw [hn8_bv] at hmiss_b
+      have hsw := swar_word_step hsl_len n8; dsimp only at hsw
+      have hge8 : ¬ (memchrSpec sl n8 < 8) := fun hlt8 => by
+        simp only [hlt8, ↓reduceIte] at hsw; exact hsw.1 hmiss_b
+      have hsl_miss : ∀ b ∈ sl, b ≠ n8 :=
+        (memchrSpec_eq_length_iff sl n8).mp
+          (Nat.le_antisymm (memchrSpec_le_length sl n8) (hsl_len ▸ Nat.le_of_not_lt hge8))
+      have hidx1 := bv64_add_of_le 8 (c := 8) hoff8 hlen64
+      refine hL (bs.length - (idx.toNat + 8)) (idx + 8, ()) m (by omega)
+        ⟨rfl, hidx1 ▸ hoff8, hidx1 ▸ rfl, ?_⟩
+      rw [hidx1, take_add_slice]
+      intro x hx; rcases List.mem_append.mp hx with h1 | h2
+      · exact hmiss x h1
+      · exact hsl_miss x h2
   · intro _ L _ hL
     exact hL bs.length (0#64, ()) m ⟨rfl, Nat.zero_le _, Nat.sub_zero _, by simp⟩
 
-local macro "prove_popcnt_tails" len:ident bs:ident hm:ident hlen_eq:ident hmax:ident
-    hQ:ident Inv:ident Brk:ident : tactic =>
-  `(tactic| (
-      intro _ ⟨idx1, acc1, ⟨⟩⟩ m1 ⟨hm1, hidx1_le, hacc1⟩
-      subst m1; dsimp only [Blocks.get_here]
-      refine wp_loop_break_group $Brk $Inv ?_ ?_
-        (fun _ L _ hL => hL (($bs).length - idx1.toNat) (idx1, acc1, ()) _
-          ⟨rfl, hidx1_le, rfl, hacc1⟩)
-      · intro _ ⟨idx2, acc2, ⟨⟩⟩ m2 ⟨hm2, hidx2_le, hacc2⟩
-        subst m2; dsimp only [Blocks.get_here]
-        refine wp_loop_group $Inv ?_
-          (fun J hJ => hJ (($bs).length - idx2.toNat) (idx2, acc2, ()) _
-            ⟨rfl, hidx2_le, rfl, hacc2⟩)
-        intro J r ⟨j, s, ⟨⟩⟩ m' hJ ⟨hm', hj_le, _, hs_eq⟩
-        subst m'; dsimp only [Blocks.get_here]; wp_unfold
-        refine ⟨fun hmore => ?_, fun hdone => ?_⟩
-        · have hj_lt : j.toNat < ($bs).length := by
-            simp only [BitVec.ult, $hlen_eq:term] at hmore; exact of_decide_eq_true hmore
-          refine ⟨_, load8_at_idx hj_lt (by omega) $hm, ?_⟩
-          have hj1 : (j + (1 : BitVec 64)).toNat = j.toNat + 1 := bv64_add_nat (by omega)
-          refine hJ (($bs).length - (j.toNat + 1)) (j + 1, _, ()) _ (by omega)
-            ⟨rfl, by rw [hj1]; omega, by rw [hj1], ?_⟩
-          try rw [swarPopcnt64_val_eq_cpop]
-          rw [hs_eq, hj1]; exact popcnt_acc_step1 hj_lt $hmax
-        · have hj_eq : j.toNat = ($bs).length := by
-            simp only [BitVec.ult, $hlen_eq:term] at hdone
-            have := decide_eq_false_iff_not.mp hdone; omega
-          simpa [hs_eq, hj_eq, List.take_length] using $hQ
-      · intro B L r ⟨i, a, ⟨⟩⟩ m' hB hL ⟨hm', hi_le, _, ha_eq⟩
-        subst m'; dsimp only [Blocks.get_here]; wp_unfold
-        have hcond := uge_sub_iff (len := $len) (idx := i) (k := 8) (by omega) (by decide)
-        rw [$hlen_eq:term] at hcond
-        refine ⟨fun hcan => ?_, fun _ => hB (i, a, ()) _ ⟨rfl, hi_le, ha_eq⟩⟩
-        have hoff8 : i.toNat + 8 ≤ ($bs).length := of_decide_eq_true (by rw [← hcond]; exact hcan)
-        refine ⟨_, load64_at_idx hoff8 (by omega) $hm, ?_⟩
-        have hi8 : (i + (8 : BitVec 64)).toNat = i.toNat + 8 := bv64_add_nat (by omega)
-        refine hL (($bs).length - (i.toNat + 8)) (i + 8, _, ()) _ (by omega)
-          ⟨rfl, by rw [hi8]; exact hoff8, by rw [hi8], ?_⟩
-        try rw [swarPopcnt64_val_eq_cpop]
-        rw [ha_eq, hi8]; exact popcnt_acc_step8 hoff8 $hmax))
+private abbrev PopcntKont :=
+  Val i64 → (Val i64 → Expr Val Cont [i64]) → Expr Val Cont [i64]
+
+private def hwPopFn : PopcntKont := fun x k =>
+  tqbe {
+    %c:l = popcnt %x
+    ⟨k c⟩
+  }
+
+private def popcntTailsExpr (buf len idx1 acc1 : Val i64) (popFn : PopcntKont) :
+    Expr Val Cont [i64] :=
+  tqbe {
+    %idx2:l, %acc2:l <- loop @w_lp(%i:l = %idx1, %a:l = %acc1) {
+      %rem8:l = sub %len, %i
+      %can8:b = cugel %rem8, 8
+      jnz %can8, {
+        %pw:l = add %buf, %i
+        %w:l  = load %pw
+        %cw:l <- popFn(%w)
+        %aN:l = add %a, %cw
+        %iN:l = add %i, 8
+        continue @w_lp(%iN, %aN)
+      }, {
+        break(%i, %a)
+      }
+    }
+    loop @b_lp(%j:l = %idx2, %s:l = %acc2) {
+      %more:b = cultl %j, %len
+      jnz %more, {
+        %pb:l  = add %buf, %j
+        %b8:i8 = load %pb
+        %b64:l = zext %b8
+        %cb:l  <- popFn(%b64)
+        %sN:l  = add %s, %cb
+        %jN:l  = add %j, 1
+        continue @b_lp(%jN, %sN)
+      }, {
+        ret %s
+      }
+    }
+  }
+
+private theorem popcnt_tails_wp {Γ : Env} {buf len : BitVec 64} {bs : List UInt8}
+    {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
+    (hm : (bytes buf bs ⋆ R) m) (hlen_eq : len.toNat = bs.length) (hmax : 8 * bs.length < 2 ^ 64)
+    (hQ : Q (BitVec.ofNat 64 (popcntBufSpec bs), ()) m)
+    (popFn : PopcntKont)
+    (hpop : ∀ (x : BitVec 64) (k : Val i64 → Expr Val Cont [i64]) (P : Post [i64]) (m' : Mem 64),
+      wp Γ P X (k x.cpop) m' → wp Γ P X (popFn x k) m')
+    {Brk : BitVec 64 × BitVec 64 × Unit → Mem 64 → Prop}
+    (hBrk : Brk = fun (idx, acc, ()) m' => m' = m ∧ idx.toNat ≤ bs.length ∧
+      acc = BitVec.ofNat 64 (popcntBufSpec (bs.take idx.toNat))) :
+    ∀ (_ : Cont [i64, i64]) (xs : Tup Val [i64, i64]) (m' : Mem 64), Brk xs m' →
+      wp Γ Q X ((Blocks.cons (ts := [i64, i64]) (fun p =>
+        popcntTailsExpr buf len p.1 p.2.1 popFn) Blocks.nil).get Member.here xs) m' := by
+  have hlen64 : bs.length < 2 ^ 64 := by omega
+  subst hBrk
+  intro _ ⟨idx1, acc1, ⟨⟩⟩ m1 ⟨hm1, hidx1_le, hacc1⟩
+  subst m1; dsimp only [Blocks.get_here, popcntTailsExpr]
+  refine wp_loop_break_group
+    (fun (idx, acc, ()) m' => m' = m ∧ idx.toNat ≤ bs.length ∧
+      acc = BitVec.ofNat 64 (popcntBufSpec (bs.take idx.toNat)))
+    (fun r (idx, acc, ()) m' => m' = m ∧ idx.toNat ≤ bs.length ∧
+      r = bs.length - idx.toNat ∧ acc = BitVec.ofNat 64 (popcntBufSpec (bs.take idx.toNat)))
+    ?_ ?_
+    (fun _ L _ hL => hL (bs.length - idx1.toNat) (idx1, acc1, ()) _ ⟨rfl, hidx1_le, rfl, hacc1⟩)
+  · intro _ ⟨idx2, acc2, ⟨⟩⟩ m2 ⟨hm2, hidx2_le, hacc2⟩
+    subst m2; dsimp only [Blocks.get_here]
+    refine wp_loop_group
+      (fun r (idx, acc, ()) m' => m' = m ∧ idx.toNat ≤ bs.length ∧
+        r = bs.length - idx.toNat ∧ acc = BitVec.ofNat 64 (popcntBufSpec (bs.take idx.toNat)))
+      ?_ (fun J hJ => hJ (bs.length - idx2.toNat) (idx2, acc2, ()) _ ⟨rfl, hidx2_le, rfl, hacc2⟩)
+    intro J r ⟨j, s, ⟨⟩⟩ m' hJ ⟨hm', hj_le, _, hs_eq⟩
+    subst m'; dsimp only [Blocks.get_here]; wp_unfold
+    refine ⟨fun hmore => ?_, fun hdone => ?_⟩
+    · have hj_lt := ult_lt_of_true hlen_eq hmore
+      refine ⟨_, load8_at_idx hj_lt (Nat.le_of_lt hlen64) hm, ?_⟩
+      refine hpop _ _ _ _ ?_; wp_unfold
+      have hj1 := bv64_add_of_le 1 (c := 1) hj_lt hlen64
+      refine hJ (bs.length - (j.toNat + 1)) (j + 1, _, ()) _ (by omega)
+        ⟨rfl, hj1 ▸ hj_lt, hj1 ▸ rfl, ?_⟩
+      rw [hs_eq, hj1]; exact popcnt_acc_step1 hj_lt hmax
+    · have hj_eq := eq_of_not_ult hj_le hlen_eq hdone
+      rw [hs_eq, hj_eq, List.take_length]; exact hQ
+  · intro B L r ⟨i, a, ⟨⟩⟩ m' hB hL ⟨hm', hi_le, _, ha_eq⟩
+    subst m'; dsimp only [Blocks.get_here]; wp_unfold
+    refine ⟨fun hcan => ?_, fun _ => hB (i, a, ()) _ ⟨rfl, hi_le, ha_eq⟩⟩
+    have hoff8 := le_of_ule_sub 8 hi_le hlen_eq (by decide) rfl hcan
+    refine ⟨_, load64_at_idx hoff8 (Nat.le_of_lt hlen64) hm, ?_⟩
+    refine hpop _ _ _ _ ?_; wp_unfold
+    have hi8 := bv64_add_of_le 8 (c := 8) hoff8 hlen64
+    refine hL (bs.length - (i.toNat + 8)) (i + 8, _, ()) _ (by omega)
+      ⟨rfl, hi8 ▸ hoff8, hi8 ▸ rfl, ?_⟩
+    rw [ha_eq, hi8]; exact popcnt_acc_step8 hoff8 hmax
+
+private theorem swarPopcnt64K_wp (Γ : Env) (X : XPost)
+    (x : BitVec 64) (k : Val i64 → Expr Val Cont [i64]) (P : Post [i64]) (m : Mem 64)
+    (h : wp Γ P X (k x.cpop) m) :
+    wp Γ P X (swarPopcnt64K x k) m := by
+  dsimp only [swarPopcnt64K]; wp_unfold; rw [swarPopcnt64_val_eq_cpop]; exact h
+
+private theorem popcnt_u4_csa_eq {bs : List UInt8} {off : Nat}
+    (hoff32 : off + 32 ≤ bs.length) (hmax : 8 * bs.length < 2 ^ 64) :
+    let w0 := pack8LE ((bs.drop off).take 8)
+    let w1 := pack8LE ((bs.drop (off + 8)).take 8)
+    let w2 := pack8LE ((bs.drop (off + 16)).take 8)
+    let w3 := pack8LE ((bs.drop (off + 24)).take 8)
+    let ones := ((w0 ^^^ w1) ^^^ w2) ^^^ w3
+    let c1 := (w0 &&& w1) ||| ((w0 ^^^ w1) &&& w2)
+    let c2 := ((w0 ^^^ w1) ^^^ w2) &&& w3
+    BitVec.ofNat 64 (popcntBufSpec (bs.take off)) + (ones.cpop + ((c1.cpop + c2.cpop) <<< 1)) =
+      BitVec.ofNat 64 (popcntBufSpec (bs.take (off + 32))) := by
+  dsimp only
+  let w0 := pack8LE ((bs.drop off).take 8)
+  let w1 := pack8LE ((bs.drop (off + 8)).take 8)
+  let w2 := pack8LE ((bs.drop (off + 16)).take 8)
+  let w3 := pack8LE ((bs.drop (off + 24)).take 8)
+  let ones := ((w0 ^^^ w1) ^^^ w2) ^^^ w3
+  let c1 := (w0 &&& w1) ||| ((w0 ^^^ w1) &&& w2)
+  let c2 := ((w0 ^^^ w1) ^^^ w2) &&& w3
+  have hcsa := csa4_cpop_eq w0 w1 w2 w3; dsimp only at hcsa
+  have hspec32 := popcnt_spec32 hoff32
+  have hbnd := popcntBufSpec_le (bs.take (off + 32))
+  rw [List.length_take_of_le hoff32] at hbnd
+  have hc1 := cpop64_le c1; have hc2 := cpop64_le c2; have hones := cpop64_le ones
+  have h12 : c1.cpop.toNat + c2.cpop.toNat < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (by omega : c1.cpop.toNat + c2.cpop.toNat ≤ 128) (by decide)
+  have h24 : (c1.cpop.toNat + c2.cpop.toNat) * 2 < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (by omega : (c1.cpop.toNat + c2.cpop.toNat) * 2 ≤ 256) (by decide)
+  have h123 : ones.cpop.toNat + (c1.cpop.toNat + c2.cpop.toNat) * 2 < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt
+      (by omega : ones.cpop.toNat + (c1.cpop.toNat + c2.cpop.toNat) * 2 ≤ 320) (by decide)
+  have hboff : popcntBufSpec (bs.take off) ≤ 8 * off := by
+    have h := popcntBufSpec_le (bs.take off)
+    rw [List.length_take_of_le (by omega)] at h; exact h
+  have hb_lt : popcntBufSpec (bs.take off) < 2 ^ 64 := by omega
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.toNat_add,
+    Nat.shiftLeft_eq, show (2 : Nat) ^ 1 = 2 by decide,
+    Nat.mod_eq_of_lt h12, Nat.mod_eq_of_lt h24, Nat.mod_eq_of_lt h123,
+    bv64_toNat_ofNat hb_lt, Nat.mul_comm _ 2, ← hcsa, ← hspec32,
+    Nat.mod_eq_of_lt (by omega : popcntBufSpec (bs.take (off + 32)) < 2 ^ 64),
+    bv64_toNat_ofNat (by omega)]
+
+private theorem popcnt_u4_hw_eq {bs : List UInt8} {off : Nat}
+    (hoff32 : off + 32 ≤ bs.length) (hmax : 8 * bs.length < 2 ^ 64) :
+    let w0 := pack8LE ((bs.drop off).take 8)
+    let w1 := pack8LE ((bs.drop (off + 8)).take 8)
+    let w2 := pack8LE ((bs.drop (off + 16)).take 8)
+    let w3 := pack8LE ((bs.drop (off + 24)).take 8)
+    BitVec.ofNat 64 (popcntBufSpec (bs.take off)) + ((w0.cpop + w1.cpop) + (w2.cpop + w3.cpop)) =
+      BitVec.ofNat 64 (popcntBufSpec (bs.take (off + 32))) := by
+  dsimp only
+  let w0 := pack8LE ((bs.drop off).take 8)
+  let w1 := pack8LE ((bs.drop (off + 8)).take 8)
+  let w2 := pack8LE ((bs.drop (off + 16)).take 8)
+  let w3 := pack8LE ((bs.drop (off + 24)).take 8)
+  have hspec32 := popcnt_spec32 hoff32
+  have hbnd := popcntBufSpec_le (bs.take (off + 32))
+  rw [List.length_take_of_le hoff32] at hbnd
+  have hw0 := cpop64_le w0; have hw1 := cpop64_le w1
+  have hw2 := cpop64_le w2; have hw3 := cpop64_le w3
+  have h01 : w0.cpop.toNat + w1.cpop.toNat < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (by omega : w0.cpop.toNat + w1.cpop.toNat ≤ 128) (by decide)
+  have h23 : w2.cpop.toNat + w3.cpop.toNat < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (by omega : w2.cpop.toNat + w3.cpop.toNat ≤ 128) (by decide)
+  have h0123 : (w0.cpop.toNat + w1.cpop.toNat) + (w2.cpop.toNat + w3.cpop.toNat) < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt
+      (by omega : (w0.cpop.toNat + w1.cpop.toNat) + (w2.cpop.toNat + w3.cpop.toNat) ≤ 256)
+      (by decide)
+  have hboff : popcntBufSpec (bs.take off) ≤ 8 * off := by
+    have h := popcntBufSpec_le (bs.take off)
+    rw [List.length_take_of_le (by omega)] at h; exact h
+  have hb_lt : popcntBufSpec (bs.take off) < 2 ^ 64 := by omega
+  have htot : popcntBufSpec (bs.take off) +
+      ((w0.cpop.toNat + w1.cpop.toNat) + (w2.cpop.toNat + w3.cpop.toNat)) < 2 ^ 64 := by omega
+  have hspec32_lt : popcntBufSpec (bs.take (off + 32)) < 2 ^ 64 := by omega
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_add,
+    Nat.mod_eq_of_lt h01, Nat.mod_eq_of_lt h23, Nat.mod_eq_of_lt h0123,
+    bv64_toNat_ofNat hb_lt, Nat.mod_eq_of_lt htot, bv64_toNat_ofNat hspec32_lt, hspec32,
+    Nat.add_assoc (w0.cpop.toNat + w1.cpop.toNat)]
 
 /-- **Kernel 2A (`popcnt_buf`, dual-arch CSA+SWAR) `Func.wp` Soundness (`<= std3`)**. -/
 theorem popcntBuf_wp (Γ : Env) :
     ∀ xs m Q X, popcntBufContract xs m Q X → Func.wp Γ popcntBuf xs m Q X := by
   rintro ⟨buf, len, ⟨⟩⟩ m Q X ⟨bs, R, hm, hlen_eq, hlen_lt, hQ⟩
   have hmax : 8 * bs.length < 2 ^ 64 := by omega
+  have hlen64 : bs.length < 2 ^ 64 := by omega
   let Inv : Nat → BitVec 64 × BitVec 64 × Unit → Mem 64 → Prop :=
     fun r (idx, acc, ()) m' => m' = m ∧ idx.toNat ≤ bs.length ∧
       r = bs.length - idx.toNat ∧ acc = BitVec.ofNat 64 (popcntBufSpec (bs.take idx.toNat))
   let Brk : BitVec 64 × BitVec 64 × Unit → Mem 64 → Prop :=
     fun (idx, acc, ()) m' => m' = m ∧ idx.toNat ≤ bs.length ∧
       acc = BitVec.ofNat 64 (popcntBufSpec (bs.take idx.toNat))
-  dsimp only [Func.wp, popcntBuf, csa3K, swarPopcnt64K]
+  dsimp only [Func.wp, popcntBuf, csa3K]
   refine wp_loop_break_group Brk Inv ?_ ?_
     (fun _ L _ hL => hL bs.length (0#64, 0#64, ()) m ⟨rfl, Nat.zero_le _, Nat.sub_zero _, rfl⟩)
-  · prove_popcnt_tails len bs hm hlen_eq hmax hQ Inv Brk
+  · exact popcnt_tails_wp hm hlen_eq hmax hQ
+      (@swarPopcnt64K Val Cont [i64]) (swarPopcnt64K_wp Γ X) rfl
   · intro B L r ⟨idx, acc, ⟨⟩⟩ m' hB hL ⟨hm', hidx_le, _, hacc_eq⟩
     subst m'; dsimp only [Blocks.get_here]; wp_unfold
-    have hcond := uge_sub_iff (len := len) (idx := idx) (k := 32) (by omega) (by decide)
-    rw [hlen_eq] at hcond
     refine ⟨fun hcan => ?_, fun _ => hB (idx, acc, ()) m ⟨rfl, hidx_le, hacc_eq⟩⟩
-    have hoff32 : idx.toNat + 32 ≤ bs.length := of_decide_eq_true (by rw [← hcond]; exact hcan)
-    refine ⟨_, load64_at_idx (by omega) (by omega) hm,
-            _, ptr_add_idx_k buf idx 8#64 (k := 8) (by omega) ▸
-              load64_bytes_at (by omega) (by omega) hm,
-            _, ptr_add_idx_k buf idx 16#64 (k := 16) (by omega) ▸
-              load64_bytes_at (by omega) (by omega) hm,
-            _, ptr_add_idx_k buf idx 24#64 (k := 24) (by omega) ▸
-              load64_bytes_at (by omega) (by omega) hm,
-            ?_⟩
-    let w0 := pack8LE ((bs.drop idx.toNat).take 8)
-    let w1 := pack8LE ((bs.drop (idx.toNat + 8)).take 8)
-    let w2 := pack8LE ((bs.drop (idx.toNat + 16)).take 8)
-    let w3 := pack8LE ((bs.drop (idx.toNat + 24)).take 8)
-    let ones := ((w0 ^^^ w1) ^^^ w2) ^^^ w3
-    let c1 := (w0 &&& w1) ||| ((w0 ^^^ w1) &&& w2); let c2 := ((w0 ^^^ w1) ^^^ w2) &&& w3
-    have h32 : (idx + (32 : BitVec 64)).toNat = idx.toNat + 32 := bv64_add_nat (by omega)
+    have hoff32 := le_of_ule_sub 32 hidx_le hlen_eq (by decide) rfl hcan
+    refine ⟨_, load64_at_idx (by omega) (Nat.le_of_lt hlen64) hm,
+            _, load64_at_add (k := 8) (by omega) hlen64 hm,
+            _, load64_at_add (k := 16) (by omega) hlen64 hm,
+            _, load64_at_add (k := 24) (by omega) hlen64 hm, ?_⟩
+    refine swarPopcnt64K_wp _ _ _ _ _ _
+      (swarPopcnt64K_wp _ _ _ _ _ _ (swarPopcnt64K_wp _ _ _ _ _ _ ?_))
+    wp_unfold
+    have h32 := bv64_add_of_le 32 (c := 32) hoff32 hlen64
     refine hL (bs.length - (idx.toNat + 32)) (idx + 32, _, ()) m (by omega)
-      ⟨rfl, by rw [h32]; exact hoff32, by rw [h32], ?_⟩
-    rw [swarPopcnt64_val_eq_cpop ones, swarPopcnt64_val_eq_cpop c1, swarPopcnt64_val_eq_cpop c2,
-      h32, hacc_eq]
-    have hcsa := csa4_cpop_eq w0 w1 w2 w3; dsimp only at hcsa
-    have hspec32 := popcnt_spec32 hoff32
-    have hbnd := popcntBufSpec_le (bs.take (idx.toNat + 32))
-    rw [List.length_take_of_le hoff32] at hbnd
-    have := cpop64_le c1; have := cpop64_le c2; have := cpop64_le ones
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.toNat_add,
-      Nat.shiftLeft_eq, show (2 : Nat) ^ 1 = 2 by decide,
-      Nat.mod_eq_of_lt (by omega : c1.cpop.toNat + c2.cpop.toNat < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : (c1.cpop.toNat + c2.cpop.toNat) * 2 < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : ones.cpop.toNat + (c1.cpop.toNat + c2.cpop.toNat) * 2 < 2 ^ 64),
-      bv64_toNat_ofNat (by omega), bv64_toNat_ofNat (by omega),
-      hspec32, hcsa, Nat.mul_comm _ 2, Nat.mod_eq_of_lt (by omega)]
+      ⟨rfl, h32 ▸ hoff32, h32 ▸ rfl, ?_⟩
+    rw [h32, hacc_eq]; exact popcnt_u4_csa_eq hoff32 hmax
 
 /-- **Kernel 2B (`popcnt_buf_hw`, 4× hardware `popcnt`) `Func.wp` Soundness (`<= std3`)**. -/
 theorem popcntBufHw_wp (Γ : Env) :
     ∀ xs m Q X, popcntBufContract xs m Q X → Func.wp Γ popcntBufHw xs m Q X := by
   rintro ⟨buf, len, ⟨⟩⟩ m Q X ⟨bs, R, hm, hlen_eq, hlen_lt, hQ⟩
   have hmax : 8 * bs.length < 2 ^ 64 := by omega
+  have hlen64 : bs.length < 2 ^ 64 := by omega
   let Inv : Nat → BitVec 64 × BitVec 64 × Unit → Mem 64 → Prop :=
     fun r (idx, acc, ()) m' => m' = m ∧ idx.toNat ≤ bs.length ∧
       r = bs.length - idx.toNat ∧ acc = BitVec.ofNat 64 (popcntBufSpec (bs.take idx.toNat))
@@ -931,44 +1185,20 @@ theorem popcntBufHw_wp (Γ : Env) :
   dsimp only [Func.wp, popcntBufHw]
   refine wp_loop_break_group Brk Inv ?_ ?_
     (fun _ L _ hL => hL bs.length (0#64, 0#64, ()) m ⟨rfl, Nat.zero_le _, Nat.sub_zero _, rfl⟩)
-  · prove_popcnt_tails len bs hm hlen_eq hmax hQ Inv Brk
+  · exact popcnt_tails_wp hm hlen_eq hmax hQ hwPopFn
+      (fun x k P' m' h => by dsimp only [hwPopFn]; wp_unfold; exact h) rfl
   · intro B L r ⟨idx, acc, ⟨⟩⟩ m' hB hL ⟨hm', hidx_le, _, hacc_eq⟩
     subst m'; dsimp only [Blocks.get_here]; wp_unfold
-    have hcond := uge_sub_iff (len := len) (idx := idx) (k := 32) (by omega) (by decide)
-    rw [hlen_eq] at hcond
     refine ⟨fun hcan => ?_, fun _ => hB (idx, acc, ()) m ⟨rfl, hidx_le, hacc_eq⟩⟩
-    have hoff32 : idx.toNat + 32 ≤ bs.length := of_decide_eq_true (by rw [← hcond]; exact hcan)
-    refine ⟨_, load64_at_idx (by omega) (by omega) hm,
-            _, ptr_add_idx_k buf idx 8#64 (k := 8) (by omega) ▸
-              load64_bytes_at (by omega) (by omega) hm,
-            _, ptr_add_idx_k buf idx 16#64 (k := 16) (by omega) ▸
-              load64_bytes_at (by omega) (by omega) hm,
-            _, ptr_add_idx_k buf idx 24#64 (k := 24) (by omega) ▸
-              load64_bytes_at (by omega) (by omega) hm,
-            ?_⟩
-    let w0 := pack8LE ((bs.drop idx.toNat).take 8)
-    let w1 := pack8LE ((bs.drop (idx.toNat + 8)).take 8)
-    let w2 := pack8LE ((bs.drop (idx.toNat + 16)).take 8)
-    let w3 := pack8LE ((bs.drop (idx.toNat + 24)).take 8)
-    have h32 : (idx + (32 : BitVec 64)).toNat = idx.toNat + 32 := bv64_add_nat (by omega)
+    have hoff32 := le_of_ule_sub 32 hidx_le hlen_eq (by decide) rfl hcan
+    refine ⟨_, load64_at_idx (by omega) (Nat.le_of_lt hlen64) hm,
+            _, load64_at_add (k := 8) (by omega) hlen64 hm,
+            _, load64_at_add (k := 16) (by omega) hlen64 hm,
+            _, load64_at_add (k := 24) (by omega) hlen64 hm, ?_⟩
+    have h32 := bv64_add_of_le 32 (c := 32) hoff32 hlen64
     refine hL (bs.length - (idx.toNat + 32)) (idx + 32, _, ()) m (by omega)
-      ⟨rfl, by rw [h32]; exact hoff32, by rw [h32], ?_⟩
-    have hspec32 := popcnt_spec32 hoff32
-    have hbnd := popcntBufSpec_le (bs.take (idx.toNat + 32))
-    rw [List.length_take_of_le hoff32] at hbnd
-    have := cpop64_le w0; have := cpop64_le w1; have := cpop64_le w2; have := cpop64_le w3
-    apply BitVec.eq_of_toNat_eq
-    rw [h32, hacc_eq, BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_add,
-      Nat.mod_eq_of_lt (by omega : w0.cpop.toNat + w1.cpop.toNat < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : w2.cpop.toNat + w3.cpop.toNat < 2 ^ 64),
-      Nat.mod_eq_of_lt
-        (by omega : (w0.cpop.toNat + w1.cpop.toNat) + (w2.cpop.toNat + w3.cpop.toNat) < 2 ^ 64),
-      bv64_toNat_ofNat (by omega), bv64_toNat_ofNat (by omega), hspec32]
-    rw [show popcntBufSpec (bs.take idx.toNat) +
-        (w0.cpop.toNat + w1.cpop.toNat + w2.cpop.toNat + w3.cpop.toNat) =
-        popcntBufSpec (bs.take idx.toNat) +
-        ((w0.cpop.toNat + w1.cpop.toNat) + (w2.cpop.toNat + w3.cpop.toNat)) by omega]
-    exact Nat.mod_eq_of_lt (by omega)
+      ⟨rfl, h32 ▸ hoff32, h32 ▸ rfl, ?_⟩
+    rw [h32, hacc_eq]; exact popcnt_u4_hw_eq hoff32 hmax
 
 /-! ## 7. `utf8_validate` Branch Helpers & `Func.wp` Soundness -/
 
@@ -978,22 +1208,47 @@ private theorem ule_sub_range {b : UInt8} (lo span : Nat)
       decide (lo ≤ b.toNat ∧ b.toNat ≤ lo + span) := by
   have hb := b.toNat_lt
   have hx := zext8_toNat b
-  simp only [BitVec.ule, bv64_toNat_ofNat (by omega : span < 2 ^ 64)]
+  have hsp64 : span < 2 ^ 64 := lt_pow64_of_lt256 (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hhi)
+  have hlo64 : lo < 2 ^ 64 := lt_pow64_of_lt256 hlo
+  simp only [BitVec.ule, bv64_toNat_ofNat hsp64]
   by_cases hge : lo ≤ b.toNat
   · have hsub : ((BitVec.ofNat 8 b.toNat).setWidth 64 - BitVec.ofNat 64 lo).toNat =
         b.toNat - lo := by
       rw [BitVec.toNat_sub_of_le
-          (by rw [BitVec.le_def, hx, bv64_toNat_ofNat (by omega)]; exact hge),
-        hx, bv64_toNat_ofNat (by omega)]
+          (by rw [BitVec.le_def, hx, bv64_toNat_ofNat hlo64]; exact hge),
+        hx, bv64_toNat_ofNat hlo64]
     rw [hsub]
-    by_cases hle : b.toNat ≤ lo + span <;>
-      simp [hge, hle, show b.toNat - lo ≤ span ↔ b.toNat ≤ lo + span by omega]
-  · have hsub : ((BitVec.ofNat 8 b.toNat).setWidth 64 - BitVec.ofNat 64 lo).toNat =
-        b.toNat + 2 ^ 64 - lo := by
-      rw [BitVec.toNat_sub, hx, bv64_toNat_ofNat (by omega),
-        show 2 ^ 64 - lo + b.toNat = b.toNat + (2 ^ 64 - lo) by omega,
-        Nat.mod_eq_of_lt (by omega)]; omega
-    rw [hsub]; simp [hge, show ¬(b.toNat + 2 ^ 64 - lo ≤ span) by omega]
+    by_cases hle : b.toNat ≤ lo + span
+    · simp only [hge, hle, and_self, decide_true]
+      exact decide_eq_true (Nat.sub_le_iff_le_add'.mpr hle)
+    · simp only [hge, hle, and_false, decide_false]
+      exact decide_eq_false fun hs => hle (Nat.sub_le_iff_le_add'.mp hs)
+  · have hlt : b.toNat < lo := Nat.lt_of_not_le hge
+    have hsub_lt : 2 ^ 64 - lo + b.toNat < 2 ^ 64 := by
+      rw [← Nat.sub_add_comm (Nat.le_of_lt hlo64)]
+      exact Nat.sub_lt_left_of_lt_add (Nat.le_trans (Nat.le_of_lt hlo64) (Nat.le_add_right _ _))
+        (Nat.lt_of_lt_of_eq (Nat.add_lt_add_left hlt (2 ^ 64)) (Nat.add_comm (2 ^ 64) lo))
+    have hsub : ((BitVec.ofNat 8 b.toNat).setWidth 64 - BitVec.ofNat 64 lo).toNat =
+        2 ^ 64 - lo + b.toNat := by
+      rw [BitVec.toNat_sub, hx, bv64_toNat_ofNat hlo64, Nat.mod_eq_of_lt hsub_lt]
+    have hnot : ¬ (2 ^ 64 - lo + b.toNat ≤ span) := fun hs =>
+      Nat.not_lt_of_le (Nat.sub_le_iff_le_add'.mp (Nat.le_trans (Nat.le_add_right _ _) hs))
+        (lt_pow64_of_lt256 hhi)
+    rw [hsub, decide_eq_false hnot]; simp [hge]
+
+private theorem of_ule_range {b : UInt8} (lo span : Nat)
+    (hlo : lo < 256) (hhi : lo + span < 256)
+    (h : ((BitVec.ofNat 8 b.toNat).setWidth 64 - BitVec.ofNat 64 lo).ule
+      (BitVec.ofNat 64 span) = true) :
+    lo ≤ b.toNat ∧ b.toNat ≤ lo + span :=
+  of_decide_eq_true (ule_sub_range lo span hlo hhi ▸ h)
+
+private theorem not_of_ule_range {b : UInt8} (lo span : Nat)
+    (hlo : lo < 256) (hhi : lo + span < 256)
+    (h : ((BitVec.ofNat 8 b.toNat).setWidth 64 - BitVec.ofNat 64 lo).ule
+      (BitVec.ofNat 64 span) = false) :
+    ¬ (lo ≤ b.toNat ∧ b.toNat ≤ lo + span) :=
+  decide_eq_false_iff_not.mp (ule_sub_range lo span hlo hhi ▸ h)
 
 private theorem cont_check_bv (b : UInt8) :
     decide ((BitVec.ofNat 8 b.toNat).setWidth 64 &&& (192 : BitVec 64) = (128 : BitVec 64)) =
@@ -1027,16 +1282,152 @@ private theorem bv_eq_and_ule_iff (b0 b1 : UInt8) (c0 c1 : BitVec 64) :
     decide (b0.toNat = c0.toNat ∧ c1.toNat ≤ b1.toNat) := by
   rw [zext8_eq_decide, BitVec.ule, zext8_toNat]; by_cases h1 : b0.toNat = c0.toNat <;> simp [h1]
 
-/-- 3-byte RFC 3629 Table 3-7 validation step helper. -/
-private theorem utf8_3byte_step {buf len idx2 : BitVec 64} {bs : List UInt8}
+private theorem utf8_fail_post {bs : List UInt8} {m : Mem 64} {Q : Post [i64]}
+    (hQ : Q (if utf8ValidSpec bs then 1#64 else 0#64, ()) m)
+    (hinv : utf8ValidSpec bs = false) : Q (0, ()) m := by
+  rw [hinv] at hQ; exact hQ
+
+private theorem bool_and2_false {a b d e f : Bool} (h : (a && b) = false) :
+    (a && b && d && e && f) = false := by
+  cases a <;> cases b <;> first | exact Bool.noConfusion h | rfl
+
+private theorem bool_and3_false {a b c d e f : Bool} (h : ((a && b) && c) = false) :
+    (a && b && c && d && e && f) = false := by
+  cases a <;> cases b <;> cases c <;> first | exact Bool.noConfusion h | rfl
+
+private theorem utf8ValidList_ascii {b0 : UInt8} {rest : List UInt8}
+    (h0 : b0.toNat < 0x80) :
+    Frontend.Bare.utf8ValidList (b0 :: rest) = Frontend.Bare.utf8ValidList rest := by
+  conv => lhs; unfold Frontend.Bare.utf8ValidList
+  simp only [h0, ↓reduceIte]
+
+private theorem utf8ValidList_two_nil {b0 : UInt8}
+    (hn0 : ¬ b0.toNat < 0x80) (h2 : 0xC2 ≤ b0.toNat ∧ b0.toNat ≤ 0xDF) :
+    Frontend.Bare.utf8ValidList [b0] = false := by
+  conv => lhs; unfold Frontend.Bare.utf8ValidList
+  simp only [hn0, h2, and_self, ↓reduceIte]
+
+private theorem utf8ValidList_two_cons {b0 b1 : UInt8} {t : List UInt8}
+    (hn0 : ¬ b0.toNat < 0x80) (h2 : 0xC2 ≤ b0.toNat ∧ b0.toNat ≤ 0xDF) :
+    Frontend.Bare.utf8ValidList (b0 :: b1 :: t) =
+      (isUtf8Cont b1 && Frontend.Bare.utf8ValidList t) := by
+  conv => lhs; unfold Frontend.Bare.utf8ValidList
+  simp only [hn0, h2, and_self, ↓reduceIte]
+
+private theorem utf8ValidList_three_nil {b0 : UInt8}
+    (hn0 : ¬ b0.toNat < 0x80) (hn2 : ¬ (0xC2 ≤ b0.toNat ∧ b0.toNat ≤ 0xDF))
+    (h3 : 0xE0 ≤ b0.toNat ∧ b0.toNat ≤ 0xEF) :
+    Frontend.Bare.utf8ValidList [b0] = false := by
+  conv => lhs; unfold Frontend.Bare.utf8ValidList
+  simp only [hn0, hn2, h3, and_self, ↓reduceIte]
+
+private theorem utf8ValidList_three_one {b0 b1 : UInt8}
+    (hn0 : ¬ b0.toNat < 0x80) (hn2 : ¬ (0xC2 ≤ b0.toNat ∧ b0.toNat ≤ 0xDF))
+    (h3 : 0xE0 ≤ b0.toNat ∧ b0.toNat ≤ 0xEF) :
+    Frontend.Bare.utf8ValidList [b0, b1] = false := by
+  conv => lhs; unfold Frontend.Bare.utf8ValidList
+  simp only [hn0, hn2, h3, and_self, ↓reduceIte]
+
+private theorem utf8ValidList_three_cons {b0 b1 b2 : UInt8} {t : List UInt8}
+    (hn0 : ¬ b0.toNat < 0x80) (hn2 : ¬ (0xC2 ≤ b0.toNat ∧ b0.toNat ≤ 0xDF))
+    (h3 : 0xE0 ≤ b0.toNat ∧ b0.toNat ≤ 0xEF) :
+    Frontend.Bare.utf8ValidList (b0 :: b1 :: b2 :: t) =
+      (isUtf8Cont b1 && isUtf8Cont b2 &&
+        !decide (b0.toNat = 0xE0 ∧ b1.toNat < 0xA0) &&
+        !decide (b0.toNat = 0xED ∧ 0xA0 ≤ b1.toNat) &&
+        Frontend.Bare.utf8ValidList t) := by
+  conv => lhs; unfold Frontend.Bare.utf8ValidList
+  simp only [hn0, hn2, h3, and_self, ↓reduceIte]
+
+private theorem utf8ValidList_four_nil {b0 : UInt8}
+    (hn0 : ¬ b0.toNat < 0x80) (hn2 : ¬ (0xC2 ≤ b0.toNat ∧ b0.toNat ≤ 0xDF))
+    (hn3 : ¬ (0xE0 ≤ b0.toNat ∧ b0.toNat ≤ 0xEF)) (h4 : 0xF0 ≤ b0.toNat ∧ b0.toNat ≤ 0xF4) :
+    Frontend.Bare.utf8ValidList [b0] = false := by
+  conv => lhs; unfold Frontend.Bare.utf8ValidList
+  simp only [hn0, hn2, hn3, h4, and_self, ↓reduceIte]
+
+private theorem utf8ValidList_four_one {b0 b1 : UInt8}
+    (hn0 : ¬ b0.toNat < 0x80) (hn2 : ¬ (0xC2 ≤ b0.toNat ∧ b0.toNat ≤ 0xDF))
+    (hn3 : ¬ (0xE0 ≤ b0.toNat ∧ b0.toNat ≤ 0xEF)) (h4 : 0xF0 ≤ b0.toNat ∧ b0.toNat ≤ 0xF4) :
+    Frontend.Bare.utf8ValidList [b0, b1] = false := by
+  conv => lhs; unfold Frontend.Bare.utf8ValidList
+  simp only [hn0, hn2, hn3, h4, and_self, ↓reduceIte]
+
+private theorem utf8ValidList_four_two {b0 b1 b2 : UInt8}
+    (hn0 : ¬ b0.toNat < 0x80) (hn2 : ¬ (0xC2 ≤ b0.toNat ∧ b0.toNat ≤ 0xDF))
+    (hn3 : ¬ (0xE0 ≤ b0.toNat ∧ b0.toNat ≤ 0xEF)) (h4 : 0xF0 ≤ b0.toNat ∧ b0.toNat ≤ 0xF4) :
+    Frontend.Bare.utf8ValidList [b0, b1, b2] = false := by
+  conv => lhs; unfold Frontend.Bare.utf8ValidList
+  simp only [hn0, hn2, hn3, h4, and_self, ↓reduceIte]
+
+private theorem utf8ValidList_four_cons {b0 b1 b2 b3 : UInt8} {t : List UInt8}
+    (hn0 : ¬ b0.toNat < 0x80) (hn2 : ¬ (0xC2 ≤ b0.toNat ∧ b0.toNat ≤ 0xDF))
+    (hn3 : ¬ (0xE0 ≤ b0.toNat ∧ b0.toNat ≤ 0xEF)) (h4 : 0xF0 ≤ b0.toNat ∧ b0.toNat ≤ 0xF4) :
+    Frontend.Bare.utf8ValidList (b0 :: b1 :: b2 :: b3 :: t) =
+      (isUtf8Cont b1 && isUtf8Cont b2 && isUtf8Cont b3 &&
+        !decide (b0.toNat = 0xF0 ∧ b1.toNat < 0x90) &&
+        !decide (b0.toNat = 0xF4 ∧ 0x90 ≤ b1.toNat) &&
+        Frontend.Bare.utf8ValidList t) := by
+  conv => lhs; unfold Frontend.Bare.utf8ValidList
+  simp only [hn0, hn2, hn3, h4, and_self, ↓reduceIte]
+
+private theorem utf8ValidList_bad {b0 : UInt8} {rest : List UInt8}
+    (hn0 : ¬ b0.toNat < 0x80) (hn2 : ¬ (0xC2 ≤ b0.toNat ∧ b0.toNat ≤ 0xDF))
+    (hn3 : ¬ (0xE0 ≤ b0.toNat ∧ b0.toNat ≤ 0xEF)) (hn4 : ¬ (0xF0 ≤ b0.toNat ∧ b0.toNat ≤ 0xF4)) :
+    Frontend.Bare.utf8ValidList (b0 :: rest) = false := by
+  conv => lhs; unfold Frontend.Bare.utf8ValidList
+  simp only [hn0, hn2, hn3, hn4, ↓reduceIte]
+
+/-- 2-byte UTF-8 validation step helper. -/
+private theorem utf8_2byte_step {buf len idx2 : BitVec 64} {bs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {Jcp : Cont [i64]}
-    (hm : (bytes buf bs ⋆ R) m) (hlen_eq : len.toNat = bs.length) (_hlen64 : bs.length < 2 ^ 64)
+    (hm : (bytes buf bs ⋆ R) m) (hlen_eq : len.toNat = bs.length) (hlen64 : bs.length < 2 ^ 64)
     (hidx2_lt : idx2.toNat < bs.length)
     (hspec2 : utf8ValidSpec bs = utf8ValidSpec (bs.drop idx2.toNat))
     (hQ : Q (if utf8ValidSpec bs then 1#64 else 0#64, ()) m)
-    (hJcp : ∀ n' ys m', n' < bs.length - idx2.toNat →
-      (m' = m ∧ ys.1.toNat ≤ bs.length ∧ n' = bs.length - ys.1.toNat ∧
-        utf8ValidSpec bs = utf8ValidSpec (bs.drop ys.1.toNat)) → Jcp ys m')
+    (hJcp : ∀ ys m', ys.1.toNat ≤ bs.length → idx2.toNat < ys.1.toNat →
+      (m' = m ∧ utf8ValidSpec bs = utf8ValidSpec (bs.drop ys.1.toNat)) → Jcp ys m')
+    (hb0_nasc : ¬ (bs[idx2.toNat].toNat < 0x80))
+    (hb0_2 : 0xC2 ≤ bs[idx2.toNat].toNat ∧ bs[idx2.toNat].toNat ≤ 0xDF) :
+    (((2 : BitVec 64).ule (len - idx2) = true →
+      ∃ b1v, loadVal m i8 (buf + idx2 + 1) = some b1v ∧
+      let b1 := b1v.setWidth 64
+      ((b1 &&& 192 = 128 → Jcp (idx2 + 2, ()) m) ∧
+       (b1 &&& 192 ≠ 128 → Q (0, ()) m))) ∧
+     ((2 : BitVec 64).ule (len - idx2) = false → Q (0, ()) m)) := by
+  let b0 := bs[idx2.toNat]
+  have hdrop0 : bs.drop idx2.toNat = b0 :: bs.drop (idx2.toNat + 1) :=
+    List.drop_eq_getElem_cons hidx2_lt
+  refine ⟨fun hhas2 => ?_, fun hnhas2 => ?_⟩
+  · have hoff2 := le_of_ule_sub 2 (Nat.le_of_lt hidx2_lt) hlen_eq (by decide) rfl hhas2
+    let b1 := bs[idx2.toNat + 1]
+    have hdrop1 : bs.drop (idx2.toNat + 1) = b1 :: bs.drop (idx2.toNat + 2) :=
+      List.drop_eq_getElem_cons (by omega)
+    refine ⟨_, load8_at_add (k := 1) (by omega) hlen64 hm, fun hc1 => ?_, fun hnc1 => ?_⟩
+    · have hb1_c : isUtf8Cont b1 = true := by rw [← cont_check_bv b1]; exact decide_eq_true hc1
+      have hnxt2 := bv64_add_of_le 2 (c := 2) hoff2 hlen64
+      refine hJcp (idx2 + 2, ()) m (hnxt2 ▸ hoff2) (by rw [hnxt2]; omega) ⟨rfl, ?_⟩
+      rw [hnxt2, hspec2, hdrop0, hdrop1]; dsimp only [utf8ValidSpec]
+      rw [utf8ValidList_two_cons hb0_nasc hb0_2, hb1_c, Bool.true_and]
+    · have hb1_nc : isUtf8Cont b1 = false := by rw [← cont_check_bv b1]; exact decide_eq_false hnc1
+      refine utf8_fail_post hQ ?_
+      rw [hspec2, hdrop0, hdrop1]; dsimp only [utf8ValidSpec]
+      rw [utf8ValidList_two_cons hb0_nasc hb0_2, hb1_nc, Bool.false_and]
+  · have hrem1 : idx2.toNat + 1 = bs.length := by
+      have := lt_of_not_ule_sub 2 (Nat.le_of_lt hidx2_lt) hlen_eq (by decide) rfl hnhas2; omega
+    refine utf8_fail_post hQ ?_
+    rw [hspec2, hdrop0, hrem1, List.drop_length]; dsimp only [utf8ValidSpec]
+    rw [utf8ValidList_two_nil hb0_nasc hb0_2]
+
+/-- 3-byte RFC 3629 Table 3-7 validation step helper. -/
+private theorem utf8_3byte_step {buf len idx2 : BitVec 64} {bs : List UInt8}
+    {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {Jcp : Cont [i64]}
+    (hm : (bytes buf bs ⋆ R) m) (hlen_eq : len.toNat = bs.length) (hlen64 : bs.length < 2 ^ 64)
+    (hidx2_lt : idx2.toNat < bs.length)
+    (hspec2 : utf8ValidSpec bs = utf8ValidSpec (bs.drop idx2.toNat))
+    (hQ : Q (if utf8ValidSpec bs then 1#64 else 0#64, ()) m)
+    (hJcp : ∀ ys m', ys.1.toNat ≤ bs.length → idx2.toNat < ys.1.toNat →
+      (m' = m ∧ utf8ValidSpec bs = utf8ValidSpec (bs.drop ys.1.toNat)) → Jcp ys m')
     (hb0_nasc : ¬ (bs[idx2.toNat].toNat < 0x80))
     (hb0_n2 : ¬ (0xC2 ≤ bs[idx2.toNat].toNat ∧ bs[idx2.toNat].toNat ≤ 0xDF))
     (hb0_3 : 0xE0 ≤ bs[idx2.toNat].toNat ∧ bs[idx2.toNat].toNat ≤ 0xEF) :
@@ -1056,18 +1447,14 @@ private theorem utf8_3byte_step {buf len idx2 : BitVec 64} {bs : List UInt8}
   let b0 := bs[idx2.toNat]
   have hdrop0 : bs.drop idx2.toNat = b0 :: bs.drop (idx2.toNat + 1) :=
     List.drop_eq_getElem_cons hidx2_lt
-  have hcond3 := uge_sub_iff (len := len) (idx := idx2) (k := 3) (by omega) (by decide)
-  rw [hlen_eq] at hcond3
   refine ⟨fun hhas3 => ?_, fun hnhas3 => ?_⟩
-  · have hoff3 : idx2.toNat + 3 ≤ bs.length := of_decide_eq_true (by rw [← hcond3]; exact hhas3)
+  · have hoff3 := le_of_ule_sub 3 (Nat.le_of_lt hidx2_lt) hlen_eq (by decide) rfl hhas3
     let b1 := bs[idx2.toNat + 1]; let b2 := bs[idx2.toNat + 2]
     have hdrop12 : bs.drop (idx2.toNat + 1) = b1 :: b2 :: bs.drop (idx2.toNat + 3) := by
       rw [List.drop_eq_getElem_cons (by omega), show idx2.toNat + 1 + 1 = idx2.toNat + 2 by omega,
         List.drop_eq_getElem_cons (by omega)]
-    refine ⟨_, ptr_add_idx_k buf idx2 1 (k := 1) (by omega) ▸
-              load_bytes_at (by omega) (by omega) hm,
-            _, ptr_add_idx_k buf idx2 2 (k := 2) (by omega) ▸
-              load_bytes_at (by omega) (by omega) hm,
+    refine ⟨_, load8_at_add (k := 1) (by omega) hlen64 hm,
+            _, load8_at_add (k := 2) (by omega) hlen64 hm,
             fun hcc => ?_, fun hcc_f => ?_⟩
     · rw [cont_check_bv b1, cont_check_bv b2, Bool.and_eq_true] at hcc
       rcases hcc with ⟨hc1, hc2⟩
@@ -1075,56 +1462,45 @@ private theorem utf8_3byte_step {buf len idx2 : BitVec 64} {bs : List UInt8}
       have hed : _ = decide (b0.toNat = 0xED ∧ 0xA0 ≤ b1.toNat) := bv_eq_and_ule_iff b0 b1 237 160
       refine ⟨fun hover => ?_, fun hnover => ⟨fun hsurr => ?_, fun hnsurr => ?_⟩⟩
       · rw [he0] at hover
-        have hinv : utf8ValidSpec bs = false := by
-          rw [hspec2, hdrop0, hdrop12]; unfold Frontend.Bare.utf8ValidList
-          dsimp only [b0] at hover ⊢
-          simp [hb0_nasc, hb0_n2, hb0_3, hc1, hc2, hover]
-        simpa [hinv] using hQ
+        refine utf8_fail_post hQ ?_
+        rw [hspec2, hdrop0, hdrop12]; dsimp only [utf8ValidSpec]
+        rw [utf8ValidList_three_cons hb0_nasc hb0_n2 hb0_3]; dsimp only [b0] at hover ⊢
+        simp only [hc1, hc2, hover, Bool.not_true, Bool.and_false, Bool.false_and]
       · rw [hed] at hsurr
-        have hinv : utf8ValidSpec bs = false := by
-          rw [hspec2, hdrop0, hdrop12]; unfold Frontend.Bare.utf8ValidList
-          dsimp only [b0] at hsurr ⊢
-          simp [hb0_nasc, hb0_n2, hb0_3, hc1, hc2, hsurr]
-        simpa [hinv] using hQ
+        refine utf8_fail_post hQ ?_
+        rw [hspec2, hdrop0, hdrop12]; dsimp only [utf8ValidSpec]
+        rw [utf8ValidList_three_cons hb0_nasc hb0_n2 hb0_3]; dsimp only [b0] at hsurr ⊢
+        simp only [hc1, hc2, hsurr, Bool.not_true, Bool.and_false, Bool.false_and]
       · rw [he0] at hnover; rw [hed] at hnsurr
-        have hnxt3 : (idx2 + (3 : BitVec 64)).toNat = idx2.toNat + 3 := bv64_add_nat (by omega)
-        refine hJcp (bs.length - (idx2.toNat + 3)) (idx2 + 3, ()) m (by omega)
-          ⟨rfl, by rw [hnxt3]; exact hoff3, by rw [hnxt3], ?_⟩
-        rw [hnxt3, hspec2, hdrop0, hdrop12]; conv => lhs; unfold Frontend.Bare.utf8ValidList
-        dsimp only [b0] at hnover hnsurr ⊢
-        simp only [hb0_nasc, hb0_n2, hb0_3, and_self, ↓reduceIte, hc1, hc2, hnover, hnsurr,
-          Bool.not_false, Bool.true_and]
+        have hnxt3 := bv64_add_of_le 3 (c := 3) hoff3 hlen64
+        refine hJcp (idx2 + 3, ()) m (hnxt3 ▸ hoff3) (by rw [hnxt3]; omega) ⟨rfl, ?_⟩
+        rw [hnxt3, hspec2, hdrop0, hdrop12]; dsimp only [utf8ValidSpec]
+        rw [utf8ValidList_three_cons hb0_nasc hb0_n2 hb0_3]; dsimp only [b0] at hnover hnsurr ⊢
+        simp only [hc1, hc2, hnover, hnsurr, Bool.not_false, Bool.true_and]
     · rw [cont_check_bv b1, cont_check_bv b2] at hcc_f
-      have hinv : utf8ValidSpec bs = false := by
-        rw [hspec2, hdrop0, hdrop12]; unfold Frontend.Bare.utf8ValidList; dsimp only [b0]
-        cases hc1 : Frontend.Bare.isUtf8Cont b1 <;> cases hc2 : Frontend.Bare.isUtf8Cont b2
-        · simp only [hb0_nasc, hb0_n2, hb0_3, and_self, ↓reduceIte, Bool.false_and]
-        · simp only [hb0_nasc, hb0_n2, hb0_3, and_self, ↓reduceIte, Bool.false_and]
-        · simp only [hb0_nasc, hb0_n2, hb0_3, and_self, ↓reduceIte, Bool.and_false, Bool.false_and]
-        · dsimp only [isUtf8Cont] at hcc_f; rw [hc1, hc2] at hcc_f; cases hcc_f
-      simpa [hinv] using hQ
+      refine utf8_fail_post hQ ?_
+      rw [hspec2, hdrop0, hdrop12]; dsimp only [utf8ValidSpec]
+      rw [utf8ValidList_three_cons hb0_nasc hb0_n2 hb0_3]
+      exact bool_and2_false hcc_f
   · have hlen_rem : (bs.drop (idx2.toNat + 1)).length < 2 := by
-      have := decide_eq_false_iff_not.mp (show decide (idx2.toNat + 3 ≤ bs.length) = false by
-        rw [← hcond3]; exact hnhas3)
+      have := lt_of_not_ule_sub 3 (Nat.le_of_lt hidx2_lt) hlen_eq (by decide) rfl hnhas3
       rw [List.length_drop]; omega
-    have hinv : utf8ValidSpec bs = false := by
-      rw [hspec2, hdrop0]
-      rcases hrem : bs.drop (idx2.toNat + 1) with _ | ⟨x1, _ | ⟨x2, t2⟩⟩
-      · unfold Frontend.Bare.utf8ValidList; dsimp only [b0]; simp [hb0_nasc, hb0_n2, hb0_3]
-      · unfold Frontend.Bare.utf8ValidList; dsimp only [b0]; simp [hb0_nasc, hb0_n2, hb0_3]
-      · rw [hrem] at hlen_rem; simp at hlen_rem; omega
-    simpa [hinv] using hQ
+    refine utf8_fail_post hQ ?_
+    rw [hspec2, hdrop0]; dsimp only [utf8ValidSpec]
+    rcases hrem : bs.drop (idx2.toNat + 1) with _ | ⟨x1, _ | ⟨x2, t2⟩⟩
+    · exact utf8ValidList_three_nil hb0_nasc hb0_n2 hb0_3
+    · exact utf8ValidList_three_one hb0_nasc hb0_n2 hb0_3
+    · rw [hrem] at hlen_rem; simp at hlen_rem; omega
 
 /-- 4-byte RFC 3629 Table 3-7 validation step helper. -/
 private theorem utf8_4byte_step {buf len idx2 : BitVec 64} {bs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {Jcp : Cont [i64]}
-    (hm : (bytes buf bs ⋆ R) m) (hlen_eq : len.toNat = bs.length) (_hlen64 : bs.length < 2 ^ 64)
+    (hm : (bytes buf bs ⋆ R) m) (hlen_eq : len.toNat = bs.length) (hlen64 : bs.length < 2 ^ 64)
     (hidx2_lt : idx2.toNat < bs.length)
     (hspec2 : utf8ValidSpec bs = utf8ValidSpec (bs.drop idx2.toNat))
     (hQ : Q (if utf8ValidSpec bs then 1#64 else 0#64, ()) m)
-    (hJcp : ∀ n' ys m', n' < bs.length - idx2.toNat →
-      (m' = m ∧ ys.1.toNat ≤ bs.length ∧ n' = bs.length - ys.1.toNat ∧
-        utf8ValidSpec bs = utf8ValidSpec (bs.drop ys.1.toNat)) → Jcp ys m')
+    (hJcp : ∀ ys m', ys.1.toNat ≤ bs.length → idx2.toNat < ys.1.toNat →
+      (m' = m ∧ utf8ValidSpec bs = utf8ValidSpec (bs.drop ys.1.toNat)) → Jcp ys m')
     (hb0_nasc : ¬ (bs[idx2.toNat].toNat < 0x80))
     (hb0_n2 : ¬ (0xC2 ≤ bs[idx2.toNat].toNat ∧ bs[idx2.toNat].toNat ≤ 0xDF))
     (hb0_n3 : ¬ (0xE0 ≤ bs[idx2.toNat].toNat ∧ bs[idx2.toNat].toNat ≤ 0xEF))
@@ -1148,21 +1524,16 @@ private theorem utf8_4byte_step {buf len idx2 : BitVec 64} {bs : List UInt8}
   let b0 := bs[idx2.toNat]
   have hdrop0 : bs.drop idx2.toNat = b0 :: bs.drop (idx2.toNat + 1) :=
     List.drop_eq_getElem_cons hidx2_lt
-  have hcond4 := uge_sub_iff (len := len) (idx := idx2) (k := 4) (by omega) (by decide)
-  rw [hlen_eq] at hcond4
   refine ⟨fun hhas4 => ?_, fun hnhas4 => ?_⟩
-  · have hoff4 : idx2.toNat + 4 ≤ bs.length := of_decide_eq_true (by rw [← hcond4]; exact hhas4)
+  · have hoff4 := le_of_ule_sub 4 (Nat.le_of_lt hidx2_lt) hlen_eq (by decide) rfl hhas4
     let b1 := bs[idx2.toNat + 1]; let b2 := bs[idx2.toNat + 2]; let b3 := bs[idx2.toNat + 3]
     have hdrop123 : bs.drop (idx2.toNat + 1) = b1 :: b2 :: b3 :: bs.drop (idx2.toNat + 4) := by
       rw [List.drop_eq_getElem_cons (by omega), show idx2.toNat + 1 + 1 = idx2.toNat + 2 by omega,
         List.drop_eq_getElem_cons (by omega), show idx2.toNat + 2 + 1 = idx2.toNat + 3 by omega,
         List.drop_eq_getElem_cons (by omega)]
-    refine ⟨_, ptr_add_idx_k buf idx2 1 (k := 1) (by omega) ▸
-              load_bytes_at (by omega) (by omega) hm,
-            _, ptr_add_idx_k buf idx2 2 (k := 2) (by omega) ▸
-              load_bytes_at (by omega) (by omega) hm,
-            _, ptr_add_idx_k buf idx2 3 (k := 3) (by omega) ▸
-              load_bytes_at (by omega) (by omega) hm,
+    refine ⟨_, load8_at_add (k := 1) (by omega) hlen64 hm,
+            _, load8_at_add (k := 2) (by omega) hlen64 hm,
+            _, load8_at_add (k := 3) (by omega) hlen64 hm,
             fun hccc => ?_, fun hccc_f => ?_⟩
     · rw [cont_check_bv b1, cont_check_bv b2, cont_check_bv b3,
         Bool.and_eq_true, Bool.and_eq_true] at hccc
@@ -1171,47 +1542,36 @@ private theorem utf8_4byte_step {buf len idx2 : BitVec 64} {bs : List UInt8}
       have hf4 : _ = decide (b0.toNat = 0xF4 ∧ 0x90 ≤ b1.toNat) := bv_eq_and_ule_iff b0 b1 244 144
       refine ⟨fun hover => ?_, fun hnover => ⟨fun hoob => ?_, fun hnoob => ?_⟩⟩
       · rw [hf0] at hover
-        have hinv : utf8ValidSpec bs = false := by
-          rw [hspec2, hdrop0, hdrop123]; unfold Frontend.Bare.utf8ValidList
-          dsimp only [b0] at hover ⊢
-          simp [hb0_nasc, hb0_n2, hb0_n3, hb0_4, hc1, hc2, hc3, hover]
-        simpa [hinv] using hQ
+        refine utf8_fail_post hQ ?_
+        rw [hspec2, hdrop0, hdrop123]; dsimp only [utf8ValidSpec]
+        rw [utf8ValidList_four_cons hb0_nasc hb0_n2 hb0_n3 hb0_4]; dsimp only [b0] at hover ⊢
+        simp only [hc1, hc2, hc3, hover, Bool.not_true, Bool.and_false, Bool.false_and]
       · rw [hf4] at hoob
-        have hinv : utf8ValidSpec bs = false := by
-          rw [hspec2, hdrop0, hdrop123]; unfold Frontend.Bare.utf8ValidList
-          dsimp only [b0] at hoob ⊢
-          simp [hb0_nasc, hb0_n2, hb0_n3, hb0_4, hc1, hc2, hc3, hoob]
-        simpa [hinv] using hQ
+        refine utf8_fail_post hQ ?_
+        rw [hspec2, hdrop0, hdrop123]; dsimp only [utf8ValidSpec]
+        rw [utf8ValidList_four_cons hb0_nasc hb0_n2 hb0_n3 hb0_4]; dsimp only [b0] at hoob ⊢
+        simp only [hc1, hc2, hc3, hoob, Bool.not_true, Bool.and_false, Bool.false_and]
       · rw [hf0] at hnover; rw [hf4] at hnoob
-        have hnxt4 : (idx2 + (4 : BitVec 64)).toNat = idx2.toNat + 4 := bv64_add_nat (by omega)
-        refine hJcp (bs.length - (idx2.toNat + 4)) (idx2 + 4, ()) m (by omega)
-          ⟨rfl, by rw [hnxt4]; exact hoff4, by rw [hnxt4], ?_⟩
-        rw [hnxt4, hspec2, hdrop0, hdrop123]; conv => lhs; unfold Frontend.Bare.utf8ValidList
-        dsimp only [b0] at hnover hnoob ⊢
-        simp only [hb0_nasc, hb0_n2, hb0_n3, hb0_4, and_self, ↓reduceIte, hc1, hc2, hc3,
-          hnover, hnoob, Bool.not_false, Bool.true_and]
+        have hnxt4 := bv64_add_of_le 4 (c := 4) hoff4 hlen64
+        refine hJcp (idx2 + 4, ()) m (hnxt4 ▸ hoff4) (by rw [hnxt4]; omega) ⟨rfl, ?_⟩
+        rw [hnxt4, hspec2, hdrop0, hdrop123]; dsimp only [utf8ValidSpec]
+        rw [utf8ValidList_four_cons hb0_nasc hb0_n2 hb0_n3 hb0_4]; dsimp only [b0] at hnover hnoob ⊢
+        simp only [hc1, hc2, hc3, hnover, hnoob, Bool.not_false, Bool.true_and]
     · rw [cont_check_bv b1, cont_check_bv b2, cont_check_bv b3] at hccc_f
-      have hinv : utf8ValidSpec bs = false := by
-        rw [hspec2, hdrop0, hdrop123]; unfold Frontend.Bare.utf8ValidList; dsimp only [b0]
-        cases hc1 : Frontend.Bare.isUtf8Cont b1 <;> cases hc2 : Frontend.Bare.isUtf8Cont b2 <;>
-            cases hc3 : Frontend.Bare.isUtf8Cont b3 <;>
-          first
-          | (dsimp only [isUtf8Cont] at hccc_f; rw [hc1, hc2, hc3] at hccc_f
-             exact Bool.noConfusion hccc_f)
-          | simp [hb0_nasc, hb0_n2, hb0_n3, hb0_4]
-      simpa [hinv] using hQ
+      refine utf8_fail_post hQ ?_
+      rw [hspec2, hdrop0, hdrop123]; dsimp only [utf8ValidSpec]
+      rw [utf8ValidList_four_cons hb0_nasc hb0_n2 hb0_n3 hb0_4]
+      exact bool_and3_false hccc_f
   · have hlen_rem : (bs.drop (idx2.toNat + 1)).length < 3 := by
-      have := decide_eq_false_iff_not.mp (show decide (idx2.toNat + 4 ≤ bs.length) = false by
-        rw [← hcond4]; exact hnhas4)
+      have := lt_of_not_ule_sub 4 (Nat.le_of_lt hidx2_lt) hlen_eq (by decide) rfl hnhas4
       rw [List.length_drop]; omega
-    have hinv : utf8ValidSpec bs = false := by
-      rw [hspec2, hdrop0]
-      rcases hrem : bs.drop (idx2.toNat + 1) with _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, t3⟩⟩⟩
-      · unfold Frontend.Bare.utf8ValidList; dsimp only [b0]; simp [hb0_nasc, hb0_n2, hb0_n3, hb0_4]
-      · unfold Frontend.Bare.utf8ValidList; dsimp only [b0]; simp [hb0_nasc, hb0_n2, hb0_n3, hb0_4]
-      · unfold Frontend.Bare.utf8ValidList; dsimp only [b0]; simp [hb0_nasc, hb0_n2, hb0_n3, hb0_4]
-      · rw [hrem] at hlen_rem; simp at hlen_rem; omega
-    simpa [hinv] using hQ
+    refine utf8_fail_post hQ ?_
+    rw [hspec2, hdrop0]; dsimp only [utf8ValidSpec]
+    rcases hrem : bs.drop (idx2.toNat + 1) with _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, t3⟩⟩⟩
+    · exact utf8ValidList_four_nil hb0_nasc hb0_n2 hb0_n3 hb0_4
+    · exact utf8ValidList_four_one hb0_nasc hb0_n2 hb0_n3 hb0_4
+    · exact utf8ValidList_four_two hb0_nasc hb0_n2 hb0_n3 hb0_4
+    · rw [hrem] at hlen_rem; simp at hlen_rem; omega
 
 /-- **Kernel 3 (`utf8_validate`) `Func.wp` Soundness (`<= std3`)**. -/
 theorem utf8Validate_wp (Γ : Env) :
@@ -1240,117 +1600,72 @@ theorem utf8Validate_wp (Γ : Env) :
       (fun _ L _ hL => hL (bs.length - idx1.toNat) (idx1, ()) m ⟨rfl, h01, hidx1_le, rfl, hspec1⟩)
     · intro _ ⟨idx2, ⟨⟩⟩ m2 ⟨hm2, h02, hidx2_le, hspec2⟩
       subst m2; dsimp only [Blocks.get_here]; wp_unfold
+      have hstep : ∀ ys m', ys.1.toNat ≤ bs.length → idx2.toNat < ys.1.toNat →
+          (m' = m ∧ utf8ValidSpec bs = utf8ValidSpec (bs.drop ys.1.toNat)) → Jcp ys m' :=
+        fun ys m' hle hlt ⟨hm', hsp⟩ => hJcp (bs.length - ys.1.toNat) ys m' (by omega)
+          ⟨hm', hle, rfl, hsp⟩
       refine ⟨fun hdone => ?_, fun hndone => ?_⟩
       · have hvalid : utf8ValidSpec bs = true := by
           rw [hspec2, show idx2.toNat = bs.length by rw [hdone, hlen_eq], List.drop_length]; rfl
-        simpa [hvalid] using hQ
-      · have hidx2_lt : idx2.toNat < bs.length := by
-          have : idx2.toNat ≠ bs.length := fun he =>
-            hndone (BitVec.eq_of_toNat_eq (by rw [he, hlen_eq]))
-          omega
+        rw [hvalid] at hQ; exact hQ
+      · have hidx2_lt : idx2.toNat < bs.length :=
+          Nat.lt_of_le_of_ne hidx2_le fun he => hndone (BitVec.eq_of_toNat_eq (by rw [he, hlen_eq]))
         let b0 := bs[idx2.toNat]
         have hdrop0 : bs.drop idx2.toNat = b0 :: bs.drop (idx2.toNat + 1) :=
-    List.drop_eq_getElem_cons hidx2_lt
-        refine ⟨_, load8_at_idx hidx2_lt (by omega) hm, fun hasc => ?_, fun hnasc => ?_⟩
+          List.drop_eq_getElem_cons hidx2_lt
+        refine ⟨_, load8_at_idx hidx2_lt (Nat.le_of_lt hlen64) hm, fun hasc => ?_, fun hnasc => ?_⟩
         · have hb0_asc : b0.toNat < 0x80 := by
             simp only [BitVec.ult, zext8_toNat] at hasc; exact of_decide_eq_true hasc
-          have hnxt1 : (idx2 + (1 : BitVec 64)).toNat = idx2.toNat + 1 := bv64_add_nat (by omega)
-          refine hJcp (bs.length - (idx2.toNat + 1)) (idx2 + 1, ()) m (by omega)
-            ⟨rfl, by rw [hnxt1]; omega, by rw [hnxt1], ?_⟩
-          rw [hnxt1, hspec2, hdrop0]; conv => lhs; unfold Frontend.Bare.utf8ValidList
-          simp [hb0_asc]
+          have hnxt1 := bv64_add_of_le 1 (c := 1) hidx2_lt hlen64
+          refine hstep (idx2 + 1, ()) m (hnxt1 ▸ hidx2_lt) (by rw [hnxt1]; omega) ⟨rfl, ?_⟩
+          rw [hnxt1, hspec2, hdrop0]; dsimp only [utf8ValidSpec]; rw [utf8ValidList_ascii hb0_asc]
         · have hb0_nasc : ¬ (b0.toNat < 0x80) := by
             simp only [BitVec.ult, zext8_toNat] at hnasc; exact decide_eq_false_iff_not.mp hnasc
-          have hr2 := ule_sub_range (b := b0) 194 29 (by decide) (by decide)
-          refine ⟨fun his2 => ?_, fun hnis2 => ?_⟩
-          · have hb0_2 : 0xC2 ≤ b0.toNat ∧ b0.toNat ≤ 0xDF :=
-              of_decide_eq_true (by rw [← hr2]; exact his2)
-            have hcond2 := uge_sub_iff (len := len) (idx := idx2) (k := 2) (by omega) (by decide)
-            rw [hlen_eq] at hcond2
-            refine ⟨fun hhas2 => ?_, fun hnhas2 => ?_⟩
-            · have hoff2 : idx2.toNat + 2 ≤ bs.length :=
-                of_decide_eq_true (by rw [← hcond2]; exact hhas2)
-              let b1 := bs[idx2.toNat + 1]
-              have hdrop1 : bs.drop (idx2.toNat + 1) = b1 :: bs.drop (idx2.toNat + 2) :=
-                List.drop_eq_getElem_cons (by omega)
-              refine ⟨_, ptr_add_idx_k buf idx2 1 (k := 1) (by omega) ▸
-                  load_bytes_at (by omega) (by omega) hm,
-                fun hc1 => ?_, fun hnc1 => ?_⟩
-              · have hb1_c : isUtf8Cont b1 = true := by
-                  rw [← cont_check_bv b1]; exact decide_eq_true hc1
-                have hnxt2 : (idx2 + (2 : BitVec 64)).toNat = idx2.toNat + 2 :=
-                  bv64_add_nat (by omega)
-                refine hJcp (bs.length - (idx2.toNat + 2)) (idx2 + 2, ()) m (by omega)
-                  ⟨rfl, by rw [hnxt2]; exact hoff2, by rw [hnxt2], ?_⟩
-                rw [hnxt2, hspec2, hdrop0, hdrop1]; conv => lhs; unfold Frontend.Bare.utf8ValidList
-                simp [hb0_nasc, hb0_2, hb1_c]
-              · have hb1_nc : isUtf8Cont b1 = false := by
-                  rw [← cont_check_bv b1]; exact decide_eq_false hnc1
-                have hinv : utf8ValidSpec bs = false := by
-                  rw [hspec2, hdrop0, hdrop1]; unfold Frontend.Bare.utf8ValidList
-                  simp [hb0_nasc, hb0_2, hb1_nc]
-                simpa [hinv] using hQ
-            · have hrem1 : idx2.toNat + 1 = bs.length := by
-                have := decide_eq_false_iff_not.mp
-                  (show decide (idx2.toNat + 2 ≤ bs.length) = false by
-                    rw [← hcond2]; exact hnhas2)
-                omega
-              have hinv : utf8ValidSpec bs = false := by
-                rw [hspec2, hdrop0, hrem1, List.drop_length]
-                unfold Frontend.Bare.utf8ValidList; simp [hb0_nasc, hb0_2]
-              simpa [hinv] using hQ
-          · have hb0_n2 : ¬ (0xC2 ≤ b0.toNat ∧ b0.toNat ≤ 0xDF) :=
-              decide_eq_false_iff_not.mp (by rw [← hr2]; exact hnis2)
-            have hr3 := ule_sub_range (b := b0) 224 15 (by decide) (by decide)
-            refine ⟨fun his3 => ?_, fun hnis3 => ?_⟩
-            · exact utf8_3byte_step hm hlen_eq hlen64 hidx2_lt hspec2 hQ
-                (fun n' ys m' hlt hinv => hJcp n' ys m' (by omega) hinv)
-                hb0_nasc hb0_n2 (of_decide_eq_true (by rw [← hr3]; exact his3))
-            · have hb0_n3 : ¬ (0xE0 ≤ b0.toNat ∧ b0.toNat ≤ 0xEF) :=
-                decide_eq_false_iff_not.mp (by rw [← hr3]; exact hnis3)
-              have hr4 := ule_sub_range (b := b0) 240 4 (by decide) (by decide)
-              refine ⟨fun his4 => ?_, fun hnis4 => ?_⟩
-              · exact utf8_4byte_step hm hlen_eq hlen64 hidx2_lt hspec2 hQ
-                  (fun n' ys m' hlt hinv => hJcp n' ys m' (by omega) hinv)
-                  hb0_nasc hb0_n2 hb0_n3 (of_decide_eq_true (by rw [← hr4]; exact his4))
-              · have hb0_n4 : ¬ (0xF0 ≤ b0.toNat ∧ b0.toNat ≤ 0xF4) :=
-                  decide_eq_false_iff_not.mp (by rw [← hr4]; exact hnis4)
-                have hinv : utf8ValidSpec bs = false := by
-                  rw [hspec2, hdrop0]; unfold Frontend.Bare.utf8ValidList
-                  simp [hb0_nasc, hb0_n2, hb0_n3, hb0_n4]
-                simpa [hinv] using hQ
+          refine ⟨fun his2 =>
+              utf8_2byte_step hm hlen_eq hlen64 hidx2_lt hspec2 hQ hstep hb0_nasc
+                (of_ule_range 194 29 (by decide) (by decide) his2),
+            fun hnis2 => ?_⟩
+          have hb0_n2 := not_of_ule_range 194 29 (by decide) (by decide) hnis2
+          refine ⟨fun his3 =>
+              utf8_3byte_step hm hlen_eq hlen64 hidx2_lt hspec2 hQ hstep hb0_nasc hb0_n2
+                (of_ule_range 224 15 (by decide) (by decide) his3),
+            fun hnis3 => ?_⟩
+          have hb0_n3 := not_of_ule_range 224 15 (by decide) (by decide) hnis3
+          refine ⟨fun his4 =>
+              utf8_4byte_step hm hlen_eq hlen64 hidx2_lt hspec2 hQ hstep hb0_nasc hb0_n2 hb0_n3
+                (of_ule_range 240 4 (by decide) (by decide) his4),
+            fun hnis4 => utf8_fail_post hQ (by
+              have hb0_n4 := not_of_ule_range 240 4 (by decide) (by decide) hnis4
+              rw [hspec2, hdrop0]; dsimp only [utf8ValidSpec]
+              rw [utf8ValidList_bad hb0_nasc hb0_n2 hb0_n3 hb0_n4])⟩
     · intro B L r ⟨j, ⟨⟩⟩ m' hB hL ⟨hm', h0j, hj_le, _, hspecj⟩
       subst m'; dsimp only [Blocks.get_here]; wp_unfold
-      have hcond := uge_sub_iff (len := len) (idx := j) (k := 8) (by omega) (by decide)
-      rw [hlen_eq] at hcond
       refine ⟨fun hcan => ?_, fun _ => hB (j, ()) m ⟨rfl, h0j, hj_le, hspecj⟩⟩
-      have hoff8 : j.toNat + 8 ≤ bs.length := of_decide_eq_true (by rw [← hcond]; exact hcan)
+      have hoff8 := le_of_ule_sub 8 hj_le hlen_eq (by decide) rfl hcan
       have hsl : ((bs.drop j.toNat).take 8).length = 8 :=
         List.length_take_of_le (by rw [List.length_drop]; omega)
-      refine ⟨_, load64_at_idx hoff8 (by omega) hm, fun hok8 => ?_,
+      refine ⟨_, load64_at_idx hoff8 (Nat.le_of_lt hlen64) hm, fun hok8 => ?_,
         fun _ => hB (j, ()) m ⟨rfl, h0j, hj_le, hspecj⟩⟩
-      have hj8 : (j + (8 : BitVec 64)).toNat = j.toNat + 8 := bv64_add_nat (by omega)
+      have hj8 := bv64_add_of_le 8 (c := 8) hoff8 hlen64
       refine hL (bs.length - (j.toNat + 8)) (j + 8, ()) m (by omega)
-        ⟨rfl, by rw [hj8]; omega, by rw [hj8]; exact hoff8, by rw [hj8], ?_⟩
+        ⟨rfl, hj8 ▸ Nat.le_trans h0j (Nat.le_add_right _ 8), hj8 ▸ hoff8, hj8 ▸ rfl, ?_⟩
       rw [hj8, hspecj, list_drop_split bs j.toNat 8 hoff8,
         utf8ValidSpec_ascii_prefix _ (pack8LE_ascii_of_and_swarHighs hsl hok8)]
   · intro B L r ⟨i, ⟨⟩⟩ m' hB hL ⟨hm', h0i, hi_le, _, hspeci⟩
     subst m'; dsimp only [Blocks.get_here]; wp_unfold
-    have hcond := uge_sub_iff (len := len) (idx := i) (k := 16) (by omega) (by decide)
-    rw [hlen_eq] at hcond
     refine ⟨fun hcan => ?_, fun _ => hB (i, ()) m ⟨rfl, h0i, hi_le, hspeci⟩⟩
-    have hoff16 : i.toNat + 16 ≤ bs.length := of_decide_eq_true (by rw [← hcond]; exact hcan)
+    have hoff16 := le_of_ule_sub 16 hi_le hlen_eq (by decide) rfl hcan
     have hl0 : ((bs.drop i.toNat).take 8).length = 8 :=
       List.length_take_of_le (by rw [List.length_drop]; omega)
     have hl1 : ((bs.drop (i.toNat + 8)).take 8).length = 8 :=
       List.length_take_of_le (by rw [List.length_drop]; omega)
-    refine ⟨_, load64_at_idx (by omega) (by omega) hm,
-            _, ptr_add_idx_k buf i 8 (k := 8) (by omega) ▸ load64_bytes_at (by omega) (by omega) hm,
+    refine ⟨_, load64_at_idx (by omega) (Nat.le_of_lt hlen64) hm,
+            _, load64_at_add (k := 8) hoff16 hlen64 hm,
             fun hok16 => ?_, fun _ => hB (i, ()) m ⟨rfl, h0i, hi_le, hspeci⟩⟩
     rcases or_and_swarHighs_zero hok16 with ⟨hz0, hz1⟩
-    have hi16 : (i + (16 : BitVec 64)).toNat = i.toNat + 16 := bv64_add_nat (by omega)
+    have hi16 := bv64_add_of_le 16 (c := 16) hoff16 hlen64
     refine hL (bs.length - (i.toNat + 16)) (i + 16, ()) m (by omega)
-      ⟨rfl, by rw [hi16]; omega, by rw [hi16]; exact hoff16, by rw [hi16], ?_⟩
+      ⟨rfl, hi16 ▸ Nat.le_trans h0i (Nat.le_add_right _ 16), hi16 ▸ hoff16, hi16 ▸ rfl, ?_⟩
     rw [hi16, hspeci, list_drop_split bs i.toNat 8 (by omega),
       utf8ValidSpec_ascii_prefix _ (pack8LE_ascii_of_and_swarHighs hl0 hz0),
       list_drop_split bs (i.toNat + 8) 8 (by omega),
