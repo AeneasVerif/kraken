@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -59,6 +60,7 @@ class RunPyTestsTest(unittest.TestCase):
         self.assertIn("scripts_core", hlp.stdout)
         self.assertIn("tools_cpc", hlp.stdout)
         self.assertIn("tools_run", hlp.stdout)
+        self.assertIn("tools_vibebv", hlp.stdout)
 
         bad = subprocess.run(
             ["bash", str(RUN_PY_TESTS), "--suite", "no_such_suite"],
@@ -153,6 +155,7 @@ class RunPyTestsTest(unittest.TestCase):
             "tools/roundtrip_audit/test_roundtrip_audit.py",
             "tools/cpc/test_cpc_tools.py",
             "tools/leanqbe_run/test_leanqbe_run.py",
+            "tools/vibebv/test_vibebv.py",
         ):
             self.assertTrue((REPO_ROOT / rel).is_file(), f"missing {rel}")
 
@@ -172,7 +175,7 @@ class RunPyTestsTest(unittest.TestCase):
             root = Path(td) / "repo"
             (root / "scripts").mkdir(parents=True)
             shutil.copy2(RUN_PY_TESTS, root / "scripts" / "run_py_tests.sh")
-            for sub in ("roundtrip_audit", "cpc", "leanqbe_run"):
+            for sub in ("roundtrip_audit", "cpc", "leanqbe_run", "vibebv"):
                 d = root / "tools" / sub
                 d.mkdir(parents=True)
                 (d / "test_smoke.py").write_text(
@@ -192,8 +195,10 @@ class RunPyTestsTest(unittest.TestCase):
                     "tools_cpc",
                     "--suite",
                     "tools_run",
+                    "--suite",
+                    "tools_vibebv",
                     "-j",
-                    "3",
+                    "4",
                 ],
                 cwd=str(td),
                 capture_output=True,
@@ -202,9 +207,71 @@ class RunPyTestsTest(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(syn.returncode, 0, syn.stdout + syn.stderr)
-            self.assertIn("total=3 tests across 3 suites, failed=0", syn.stdout)
-            for suite in ("tools_roundtrip", "tools_cpc", "tools_run"):
+            self.assertIn("total=4 tests across 4 suites, failed=0", syn.stdout)
+            for suite in ("tools_roundtrip", "tools_cpc", "tools_run", "tools_vibebv"):
                 self.assertIn(f"[PASS] {suite}", syn.stdout)
+
+    def test_kissat_fi_archive_e2e_gated_for_no_lake_runs(self) -> None:
+        base_env = {
+            k: v for k, v in os.environ.items()
+            if k not in ("RUN_FI_ARCHIVE_E2E", "CHECK_NO_LAKE_TESTS")
+        }
+        no_lake_env = {**base_env, "CHECK_NO_LAKE_TESTS": "1"}
+        worker_py = REPO_ROOT / "bench" / "kissat" / "test_fi_archive_worker.py"
+        e2e_case = "TestFiArchiveWorker.test_end_to_end_build_smoke_and_oom_retry_timeout"
+        skip_cases = [
+            ("discovery", [sys.executable, "-B", "-m", "unittest", f"bench.kissat.test_fi_archive_worker.{e2e_case}"], base_env),
+            ("main_fast", [sys.executable, "-B", str(worker_py), "--fast", e2e_case], base_env),
+            ("main_no_lake", [sys.executable, "-B", str(worker_py), e2e_case], no_lake_env),
+        ]
+        for label, cmd, env in skip_cases:
+            res = subprocess.run(
+                cmd, cwd=str(REPO_ROOT), env=env, capture_output=True, text=True, timeout=15, check=False
+            )
+            combined = res.stdout + res.stderr
+            self.assertEqual(res.returncode, 0, f"{label}: {combined}")
+            self.assertIn("skipped=1", combined, f"{label}: {combined}")
+
+        # Isolated fast unit test in test_fi_archive_worker.py still runs under CHECK_NO_LAKE_TESTS=1.
+        fast_unit = subprocess.run(
+            [
+                sys.executable, "-B", "-m", "unittest",
+                "bench.kissat.test_fi_archive_worker.TestFiArchiveWorker.test_unknown_verdict_not_coerced_to_sat",
+            ],
+            cwd=str(REPO_ROOT), env=no_lake_env, capture_output=True, text=True, timeout=15, check=False,
+        )
+        fast_out = fast_unit.stdout + fast_unit.stderr
+        self.assertEqual(fast_unit.returncode, 0, fast_out)
+        self.assertIn("Ran 1 test", fast_out)
+        self.assertNotIn("skipped=", fast_out)
+
+        # Synthetic `--suite kissat` dispatch under CHECK_NO_LAKE_TESTS=1 discovers without __main__.
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "repo"
+            (root / "scripts").mkdir(parents=True)
+            (root / "bench" / "kissat").mkdir(parents=True)
+            shutil.copy2(RUN_PY_TESTS, root / "scripts" / "run_py_tests.sh")
+            (root / "bench" / "kissat" / "test_fi_archive_worker.py").write_text(
+                "import os, unittest\n"
+                "class W(unittest.TestCase):\n"
+                "    def test_fast(self):\n"
+                "        self.assertEqual(os.environ.get('CHECK_NO_LAKE_TESTS'), '1')\n"
+                "    @unittest.skipUnless(os.environ.get('RUN_FI_ARCHIVE_E2E') == '1', 'gated')\n"
+                "    def test_e2e(self):\n"
+                "        raise AssertionError('must not run E2E under kissat discovery')\n"
+                "if __name__ == '__main__':\n"
+                "    if os.environ.get('CHECK_NO_LAKE_TESTS') != '1':\n"
+                "        os.environ.setdefault('RUN_FI_ARCHIVE_E2E', '1')\n"
+                "    unittest.main()\n",
+                encoding="utf-8",
+            )
+            ks = subprocess.run(
+                ["bash", str(root / "scripts" / "run_py_tests.sh"), "--suite", "kissat"],
+                cwd=str(root), env=no_lake_env, capture_output=True, text=True, timeout=15, check=False,
+            )
+            self.assertEqual(ks.returncode, 0, ks.stdout + ks.stderr)
+            self.assertIn("[PASS] kissat", ks.stdout)
+            self.assertIn("total=2 tests across 1 suites, failed=0", ks.stdout)
 
 
 if __name__ == "__main__":
