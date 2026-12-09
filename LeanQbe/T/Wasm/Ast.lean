@@ -27,7 +27,7 @@ namespace LeanQbe.T.Wasm
 inductive WValTy where
   | i32
   | i64
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Inhabited
 
 /-- Lower a WebAssembly value type to its `LeanQbe.T.Ty` representation. -/
 @[reducible] def WValTy.toTy : WValTy → Ty
@@ -58,7 +58,7 @@ def WValTy.zeroArg {V : Ty → Type} : (t : WValTy) → Arg V t.toTy
 structure WFuncTy where
   params : List WValTy := []
   results : List WValTy := []
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Inhabited
 
 /-- Structured block type annotation (Wasm 1.0 empty/single value or Wasm 2.0 type index /
 inline multi-value signature). -/
@@ -67,7 +67,7 @@ inductive WBlockTy where
   | val (t : WValTy)
   | func (typeIdx : Nat)
   | inline (ft : WFuncTy)
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Inhabited
 
 /-- Resolve a `WBlockTy` against a module's type section `types`. -/
 def WBlockTy.resolve (types : List WFuncTy) : WBlockTy → Option WFuncTy
@@ -82,7 +82,7 @@ inductive WMemWidth where
   | w16
   | w32
   | w64
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Inhabited
 
 /-- Access byte count of `WMemWidth`. -/
 @[reducible] def WMemWidth.bytes : WMemWidth → Nat
@@ -110,7 +110,7 @@ alignment hint `align`). -/
 structure WMemArg where
   offset : UInt32 := 0
   align : Nat := 0
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Inhabited
 
 /-- Core integer unary operators (`eqz` has separate fixed `i32` output type). -/
 inductive WUnOp where
@@ -120,7 +120,7 @@ inductive WUnOp where
   | extend8_s
   | extend16_s
   | extend32_s
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Inhabited
 
 /-- Core integer binary arithmetic, division/remainder, bitwise, shift, and rotate operators. -/
 inductive WBinOp where
@@ -139,7 +139,7 @@ inductive WBinOp where
   | shr_s
   | rotl
   | rotr
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Inhabited
 
 /-- Core integer relational operators (`[w, w] -> [i32]`). -/
 inductive WRelOp where
@@ -153,7 +153,7 @@ inductive WRelOp where
   | le_u
   | ge_s
   | ge_u
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Inhabited
 
 /-- Core integer WebAssembly 1.0/2.0 instruction AST with structured control trees. -/
 inductive WInstr where
@@ -197,13 +197,13 @@ structure WGlobalDecl where
   ty : WValTy
   mut_ : Bool := false
   init : BitVec 64 := 0#64
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Inhabited
 
 /-- Linear memory section metadata. -/
 structure WMemSpec where
   initPages : Nat := 1
   maxPages : Option Nat := none
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Inhabited
 
 /-- Effective page cap for `memory.grow`, clamped to the Wasm32 65536-page (4 GiB) limit. -/
 @[reducible] def WMemSpec.effectiveMaxPages (spec : WMemSpec) : Nat :=
