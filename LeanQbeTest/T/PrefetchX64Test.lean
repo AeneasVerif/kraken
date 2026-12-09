@@ -67,7 +67,7 @@ run_meta do
     | .error e => throwError "serializeCodeBlobElf64 failed: {e}"
   if elf.size < 64 || elf.get! 0 != 0x7f || elf.get! 1 != 0x45 then
     throwError "invalid ELF64 header emitted for pf_x64_fn"
-  -- Verify PR-K1b prefetch emission in `Kissat.Src.PropSearch.kissat_search_propagate`.
+  -- Verify prefetch emission in `Kissat.Src.PropSearch.kissat_search_propagate` (`c0_prefetch0`).
   let some propFn :=
     LeanQbe.T.Examples.Kissat.Src.PropSearch.fns.find? (·.name == "kissat_search_propagate")
     | throwError "missing kissat_search_propagate in Kissat.Src.PropSearch.fns"
@@ -77,8 +77,9 @@ run_meta do
   let propAtt := "\n".intercalate (propDirs.map Kraken.X64.ATT.directive)
   let kp0 := countSub propAtt "prefetcht0"
   let kp1 := countSub propAtt "prefetcht1"
-  if kp0 < 1 || kp1 < 1 then
-    throwError "expected >= 1 prefetcht0 & prefetcht1 in kissat_search_propagate (got {kp0}, {kp1})"
+  if kp0 < 5 || kp1 != 0 then
+    throwError
+      "expected >= 5 prefetcht0 & 0 prefetcht1 in kissat_search_propagate (got {kp0}, {kp1})"
   IO.println <|
     s!"OK (PrefetchX64Test): prefetcht0={n0Att}, prefetcht1={n1Att}, " ++
     s!"code={blob.bytes.size}B, elf={elf.size}B | kissat_search_propagate t0={kp0} t1={kp1}"

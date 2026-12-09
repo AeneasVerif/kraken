@@ -425,7 +425,7 @@ def fullHdrPtrSlots : List Nat :=
     25, 26, 27, 28, 29, 30,
     45, 46, 47, 48, 49, 50, 51, 52, 53, 54,
     100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112,
-    115, 119 ]
+    115, 117 ]
 
 def fullHdrPtrTrie : Trie CellKind :=
   fullHdrPtrSlots.foldl (fun t q => t.insert q (.ptr 1 false)) .empty
@@ -448,8 +448,10 @@ def congSigTbl : SigTable :=
   , ("kissat_congruence_mark_trail", hdrSig 2 false)
   , ("kissat_congruence_unit_fold", hdrSig 2 true)
   , ("kissat_congruence_equiv_fold", hdrSig 3 true)
-  , ("kissat_congruence_match_and", hdrSig 2 true)
-  , ("kissat_congruence_match_xor", hdrSig 2 true)
+  , ("kissat_congruence_eval_equiv", hdrSig 4 true)
+  , ("kissat_congruence_match_and", hdrSig 3 true)
+  , ("kissat_congruence_match_xor", hdrSig 3 true)
+  , ("kissat_congruence_ht_remove", hdrSig 4 false)
   , ("kissat_congruence_enqueue_var", hdrSig 2 false)
   , ("kissat_congruence_eval_gate", hdrSig 5 true)
   , ("kissat_sort_u32", ⟨[.ptr 1 .unbnd, .scal .any], []⟩)
@@ -499,13 +501,17 @@ def evalGateInferredSlots : List Nat :=
 def mergeInferredSlots : List Nat :=
   kissat_congruence_merge.inferHdrPtrSlots 1152
 
-/-- Untrusted IR header pointer-slot discovery on real Kissat `kissat_congruence_eval_gate`
-and `kissat_congruence_merge` discovers their directly dereferenced header pointer fields
-(`values=8, trail=12, tmp_lits=17, repr=102, scratch_buf=115`). -/
+def markTrailInferredSlots : List Nat :=
+  kissat_congruence_mark_trail.inferHdrPtrSlots 1152
+
+/-- Untrusted IR header pointer-slot discovery on real Kissat `kissat_congruence_eval_gate`,
+`kissat_congruence_merge`, and `kissat_congruence_mark_trail` discovers their directly
+dereferenced header pointer fields (`values=8, trail=12, tmp_lits=17, repr=102,
+tarjan_mark=108, scratch_buf=115`). -/
 theorem kissat_congruence_inferSlots :
-    (evalGateInferredSlots.contains 8 && evalGateInferredSlots.contains 12 &&
-     evalGateInferredSlots.contains 17 && evalGateInferredSlots.contains 115 &&
-     mergeInferredSlots.contains 102) = true := by
+    (evalGateInferredSlots.contains 8 && evalGateInferredSlots.contains 17 &&
+     evalGateInferredSlots.contains 115 && mergeInferredSlots.contains 102 &&
+     markTrailInferredSlots.contains 12 && markTrailInferredSlots.contains 108) = true := by
   t_kernel_rfl
 
 /-! ## 7. Axiom Audit (`<= std3`: `propext`, `Classical.choice`, `Quot.sound`) -/
