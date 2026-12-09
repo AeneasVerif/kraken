@@ -3,6 +3,8 @@ module
 import Kraken.X64.Semantics
 meta import Kraken.X64.Semantics
 
+open Kraken (Labels)
+
 /-! Concrete-evaluation tests of semantics that the native asm tests can't observe. -/
 
 private partial def accessChecks :
