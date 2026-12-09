@@ -162,11 +162,31 @@ timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/AriscaRunExecTest.lean
 timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/CecTest.lean
 timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/CecProvenanceX64Test.lean
 timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/CecProvenanceArm64Test.lean
-if AUDIT_BIN="$(python3 -B "$REPO_ROOT/scripts/_common.py" find-audit-axioms "$REPO_ROOT" 2>/dev/null)" \
-    && [ -n "$AUDIT_BIN" ]; then
-  timeout 300 lake env "$AUDIT_BIN" --allow-attest-obs \
-    "$REPO_ROOT/scripts/headlines.d/tier1/bv_decide_qbe.txt"
+if ! AUDIT_BIN="$(python3 -B "$REPO_ROOT/scripts/_common.py" find-audit-axioms "$REPO_ROOT" 2>/dev/null)" \
+    || [ -z "$AUDIT_BIN" ]; then
+  echo "== [8/${TOTAL_STEPS}] building audit_axioms in repo root =="
+  (cd "$REPO_ROOT" && timeout 900 "${RUN_SCOPE[@]}" lake build --wfail audit_axioms)
+  AUDIT_BIN="$REPO_ROOT/.lake/build/bin/audit_axioms"
+  if [ ! -x "$AUDIT_BIN" ]; then
+    echo "ERROR: audit_axioms build did not produce executable: $AUDIT_BIN" >&2
+    exit 1
+  fi
+  AUDIT_KEY="$(cat "$REPO_ROOT/lean-toolchain" "$REPO_ROOT/scripts/AuditAxioms.lean" | sha256sum | cut -c1-16)"
+  printf '%s\n' "$AUDIT_KEY" >"$REPO_ROOT/.lake/build/bin/audit_axioms.key" 2>/dev/null || true
+  CACHE_DIR="${AUDIT_AXIOMS_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/lean-qbe}"
+  if mkdir -p "$CACHE_DIR" 2>/dev/null; then
+    cp -f "$AUDIT_BIN" "$CACHE_DIR/audit_axioms-${AUDIT_KEY}.tmp.$$" 2>/dev/null \
+      && chmod +x "$CACHE_DIR/audit_axioms-${AUDIT_KEY}.tmp.$$" 2>/dev/null \
+      && mv -f "$CACHE_DIR/audit_axioms-${AUDIT_KEY}.tmp.$$" "$CACHE_DIR/audit_axioms-${AUDIT_KEY}" 2>/dev/null \
+      || rm -f "$CACHE_DIR/audit_axioms-${AUDIT_KEY}.tmp.$$" 2>/dev/null || true
+  fi
 fi
+if [ -z "$AUDIT_BIN" ] || [ ! -x "$AUDIT_BIN" ]; then
+  echo "ERROR: audit_axioms binary missing or not executable: ${AUDIT_BIN:-<empty>}" >&2
+  exit 1
+fi
+timeout 300 lake env "$AUDIT_BIN" --allow-attest-obs \
+  "$REPO_ROOT/scripts/headlines.d/tier1/bv_decide_qbe.txt"
 
 if [ "${BVDQ_SO_AUDIT:-0}" = "1" ]; then
   echo "== [9/9] live-.so binary_layout + mnemonic parity audit (BVDQ_SO_AUDIT=1) =="

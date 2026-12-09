@@ -650,6 +650,117 @@ class TestClaimsDirHygieneAndHeadlines(unittest.TestCase):
             self.assertTrue(any("missing 'section KeyDefinitions'" in e for e in errs))
             self.assertTrue(any("missing '#guard_msgs in #print axioms'" in e for e in errs))
 
+    def test_r50_p1_3_claims_dir_uses_full_import_parser_and_banned_tokens(self) -> None:
+        hdr_tail = (
+            "private @[simp] def okHelper : Nat := 1\n"
+            "def note : String := s! \"{'\"'}\"\n"
+            "section KeyDefinitions\nend KeyDefinitions\n"
+            "#guard_msgs in #print axioms a\n"
+        )
+        clean_lean = {
+            "LeanQbe/Claims/X64/CleanUnicode.lean": (
+                "module\npublic import LeanQbe.T.Amd64.Helperα\n" + hdr_tail
+            ),
+        }
+        manifest = {
+            "readme": "LeanQbe-README.md",
+            "counts": {},
+            "unlanded_denylist_in_status_table": [],
+            "claims": [],
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_sample_repo(
+                Path(td),
+                readme="# Claims\n",
+                manifest=manifest,
+                lean_files=clean_lean,
+                headline_files={},
+            )
+            self.assertEqual(crc.run_checks(root, fast=True, verify_headlines=False), [])
+
+        bad_cases: list[tuple[str, str, str]] = [
+            (
+                "LeanQbe/Claims/Core/PrivIsa.lean",
+                "private import Kraken.X64.Semantics\n" + hdr_tail,
+                "Core/ Claims file must not import ISA module 'Kraken.X64.Semantics'",
+            ),
+            (
+                "LeanQbe/Claims/X64/MlCommentIsa.lean",
+                "import\n  /- c -/\n  LeanQbe.T.Arm64.LratBytes\n" + hdr_tail,
+                "X64/ Claims file must not import Arm64/AArch64 module 'LeanQbe.T.Arm64.LratBytes'",
+            ),
+            (
+                "LeanQbe/Claims/Arm64/GuillIsa.lean",
+                "import «Kraken».Amd64.Semantics\n" + hdr_tail,
+                "Arm64/ Claims file must not import X64/Amd64 module 'Kraken.Amd64.Semantics'",
+            ),
+            (
+                "LeanQbe/Claims/Core/UnicodeTruncIsa.lean",
+                "module\nimport Helperα\nimport Kraken.X64.Semantics\n" + hdr_tail,
+                "Core/ Claims file must not import ISA module 'Kraken.X64.Semantics'",
+            ),
+            (
+                "LeanQbe/Claims/Core/ImpAll.lean",
+                "import all LeanQbe.T.MainLemmas\n" + hdr_tail,
+                "forbidden token 'import all LeanQbe.T.MainLemmas'",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadHeader.lean",
+                "import Foo;\n" + hdr_tail,
+                "header import parse error",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadSorryAx.lean",
+                hdr_tail + "theorem a : False := sorryAx False false\n",
+                "forbidden token 'sorryAx'",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadMkSorry.lean",
+                hdr_tail + 'elab "s" : term => Lean.Meta.mkSorry (.const ``False []) false\n',
+                "forbidden token 'mkSorry'",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadPlusNative.lean",
+                hdr_tail + "theorem a : 1 = 1 := by decide +«native»\n",
+                "forbidden token '+«native»'",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadNativeCfg.lean",
+                hdr_tail + "theorem a : 1 = 1 := by\n  decide (config := {\n    kernel := false\n    native := Bool.true\n  })\n",
+                "forbidden token 'native :='",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadElabAx.lean",
+                hdr_tail + "def a := elabAxiom\n",
+                "forbidden token 'elabAxiom'",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadMlAttr.lean",
+                hdr_tail + "@[\n  implemented_by foo] def a := 1\n",
+                "forbidden attribute",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadSInterp.lean",
+                "def s := s! \"{'\"'}\"\ntheorem sneaky : False := by sorry\n" + hdr_tail,
+                "forbidden token 'sorry'",
+            ),
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_sample_repo(
+                Path(td),
+                readme="# Claims\n",
+                manifest=manifest,
+                lean_files={rel: src for rel, src, _ in bad_cases},
+                headline_files={},
+            )
+            errs = crc.run_checks(root, fast=True, verify_headlines=False)
+            for rel, _, needle in bad_cases:
+                with self.subTest(rel=rel):
+                    self.assertTrue(
+                        any(rel in e and needle in e for e in errs),
+                        (rel, needle, errs),
+                    )
+
     def test_verify_headlines_rejects_empty_headlines_file_on_std3_and_attest_obs(self) -> None:
         manifest = {
             "readme": "LeanQbe-README.md",

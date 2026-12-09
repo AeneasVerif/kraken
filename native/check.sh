@@ -56,11 +56,26 @@ native_mod = native_dir / "LeanQbeNative.lean"
 errs: list[str] = []
 
 
-_IDENT_PART_RE_S = r"(?:[A-Za-z_][A-Za-z0-9_']*|«[^«»\n]+»)"
+_IDENT_FIRST_RE_S = (
+    r"(?:[^\W\d\u03bb\u03a0\u03a3\u2080-\u2089]"
+    r"|[\u2100-\u214f\u1f00-\u1ffe\U0001d49c-\U0001d59f])"
+)
+_IDENT_REST_RE_S = (
+    r"(?:[^\W\u03bb\u03a0\u03a3]"
+    r"|['!?\u2080-\u2089\u2090-\u209c\u1d62-\u1d6a\u2c7c"
+    r"\u2100-\u214f\u1f00-\u1ffe\U0001d49c-\U0001d59f])"
+)
+_UNQUOTED_IDENT_PART_RE_S = rf"(?:{_IDENT_FIRST_RE_S}{_IDENT_REST_RE_S}*)"
+_IDENT_PART_RE_S = rf"(?:{_UNQUOTED_IDENT_PART_RE_S}|«[^«»\n]+»)"
 _MOD_IDENT_RE_S = rf"{_IDENT_PART_RE_S}(?:\.{_IDENT_PART_RE_S})*"
 _HDR_MOD_TOKEN_RE = re.compile(_MOD_IDENT_RE_S)
+_IDENT_FIRST_CH_RE = re.compile(rf"^{_IDENT_FIRST_RE_S}$")
+_IDENT_REST_CH_RE = re.compile(rf"^{_IDENT_REST_RE_S}$")
 _COMMENT_DELIM_RE = re.compile(r"/-|-/")
 _GUILLEMET_SANITIZE_RE = re.compile(r'["\'/{}\-\\]')
+_NATIVE_CFG_RE_S = (
+    r"\+(?:native\b|«native»)|(?:^[ \t]*|(?:[({,;]|with\b)\s*)«?native»?\s*:="
+)
 
 
 def _normalize_mod_ident(raw_mod: str) -> str:
@@ -78,6 +93,8 @@ def _scan_lean(
     depth = 0
     in_str = False
     in_interp_str = False
+    prev_bang_ident = False
+    saw_ident_char = False
     interp_braces: list[int] = []
 
     def _emit_span(a: int, b: int, *, emit_text: bool, in_lit: bool) -> None:
@@ -125,6 +142,8 @@ def _scan_lean(
                 if keep_strings:
                     out.append('"')
                 in_str = False
+                prev_bang_ident = False
+                saw_ident_char = False
                 i += 1
                 continue
             if keep_strings:
@@ -150,12 +169,16 @@ def _scan_lean(
                 if keep_strings:
                     out.append('"')
                 in_interp_str = False
+                prev_bang_ident = False
+                saw_ident_char = False
                 i += 1
                 continue
             if ch == "{":
                 out.append("{" if keep_strings else " {")
                 interp_braces.append(1)
                 in_interp_str = False
+                prev_bang_ident = False
+                saw_ident_char = False
                 i += 1
                 continue
             if keep_strings:
@@ -168,6 +191,7 @@ def _scan_lean(
             continue
 
         if ch == "-" and nxt == "-":
+            saw_ident_char = False
             nl_pos = src.find("\n", i + 2)
             if nl_pos == -1:
                 break
@@ -175,6 +199,7 @@ def _scan_lean(
             continue
 
         if ch == "/" and nxt == "-":
+            saw_ident_char = False
             depth = 1
             i += 2
             continue
@@ -184,6 +209,8 @@ def _scan_lean(
             while h < n and src[h] == "#":
                 h += 1
             if h < n and src[h] == '"':
+                prev_bang_ident = False
+                saw_ident_char = False
                 n_hashes = h - (i + 1)
                 close_delim = '"' + ("#" * n_hashes)
                 end_pos = src.find(close_delim, h + 1)
@@ -205,16 +232,20 @@ def _scan_lean(
                 continue
 
         if ch == '"':
-            if i >= 2 and src[i - 1] == "!" and (src[i - 2].isalnum() or src[i - 2] in "_'"):
+            if prev_bang_ident:
                 in_interp_str = True
                 out.append('"' if keep_strings else '""')
             else:
                 in_str = True
                 out.append('"' if keep_strings else '""')
+            prev_bang_ident = False
+            saw_ident_char = False
             i += 1
             continue
 
         if ch == "«":
+            prev_bang_ident = False
+            saw_ident_char = False
             end_g = src.find("»", i + 1)
             if end_g == -1:
                 out.append("«")
@@ -234,11 +265,15 @@ def _scan_lean(
 
         if interp_braces:
             if ch == "{":
+                prev_bang_ident = False
+                saw_ident_char = False
                 interp_braces[-1] += 1
                 out.append("{")
                 i += 1
                 continue
             if ch == "}":
+                prev_bang_ident = False
+                saw_ident_char = False
                 interp_braces[-1] -= 1
                 if interp_braces[-1] == 0:
                     interp_braces.pop()
@@ -257,16 +292,41 @@ def _scan_lean(
                         j += 1
                     if j < n and src[j] == "'":
                         out.append(src[i : j + 1] if keep_strings else "''")
+                        prev_bang_ident = False
+                        saw_ident_char = False
                         i = j + 1
                         continue
                 elif i + 2 < n and nxt not in ("\\", "\n", "'") and src[i + 2] == "'":
                     out.append(src[i : i + 3] if keep_strings else "''")
+                    prev_bang_ident = False
+                    saw_ident_char = False
                     i += 3
                     continue
+            saw_ident_char = i > 0 and (src[i - 1].isalnum() or src[i - 1] in "_'!?")
+            prev_bang_ident = False
             out.append("'")
             i += 1
             continue
 
+        if ch.isspace():
+            saw_ident_char = False
+        elif ch == "!":
+            prev_bang_ident = saw_ident_char or prev_bang_ident
+            saw_ident_char = False
+        elif (
+            "a" <= ch <= "z"
+            or "A" <= ch <= "Z"
+            or ch == "_"
+            or (not ch.isascii() and _IDENT_FIRST_CH_RE.match(ch))
+        ):
+            saw_ident_char = True
+            prev_bang_ident = False
+        elif "0" <= ch <= "9" or ch == "?" or (not ch.isascii() and _IDENT_REST_CH_RE.match(ch)):
+            saw_ident_char = saw_ident_char or prev_bang_ident
+            prev_bang_ident = False
+        else:
+            prev_bang_ident = False
+            saw_ident_char = False
         out.append(ch)
         if track_states and ch == "\n":
             states.append((0, bool(interp_braces)))
@@ -322,6 +382,10 @@ def parse_header_imports(src: str) -> list[tuple[int, str, bool, bool, bool]]:
                 break
             if raw_line.startswith("/-", pos):
                 if raw_line.startswith(("/-!", "/--"), pos):
+                    if state in (3, 4):
+                        raise ValueError(
+                            f"line {lineno}: unexpected doc comment after `import`"
+                        )
                     stop = True
                     break
                 depth = 1
@@ -329,6 +393,10 @@ def parse_header_imports(src: str) -> list[tuple[int, str, bool, bool, bool]]:
                 continue
             m_tok = _HDR_MOD_TOKEN_RE.match(raw_line, pos)
             if m_tok is None:
+                if state in (3, 4):
+                    raise ValueError(
+                        f"line {lineno}: invalid token after `import`: {raw_line[pos:]!r}"
+                    )
                 stop = True
                 break
             raw_tok = m_tok.group(0)
@@ -376,18 +444,42 @@ def parse_header_imports(src: str) -> list[tuple[int, str, bool, bool, bool]]:
                 if raw_tok == "all":
                     state = 4
                 else:
+                    if pos < n and not (
+                        raw_line[pos].isspace() or raw_line.startswith(("--", "/-"), pos)
+                    ):
+                        raise ValueError(
+                            f"line {lineno}: unexpected character {raw_line[pos]!r} "
+                            f"after import module {raw_tok!r}"
+                        )
                     is_pub = (imp_vis == "public") if uses_module_system else (imp_vis != "private")
                     imports.append((imp_line, _normalize_mod_ident(raw_tok), is_pub, imp_meta, False))
                     seen_import = True
                     state = 0
             else:
+                if pos < n and not (
+                    raw_line[pos].isspace() or raw_line.startswith(("--", "/-"), pos)
+                ):
+                    raise ValueError(
+                        f"line {lineno}: unexpected character {raw_line[pos]!r} "
+                        f"after import module {raw_tok!r}"
+                    )
                 is_pub = (imp_vis == "public") if uses_module_system else (imp_vis != "private")
                 imports.append((imp_line, _normalize_mod_ident(raw_tok), is_pub, imp_meta, True))
                 seen_import = True
                 state = 0
         if stop:
             break
+    if state in (3, 4):
+        raise ValueError(f"line {imp_line}: incomplete `import` statement at end of header")
     return imports
+
+
+def _safe_parse_imports(rel_path: str, src: str) -> list[tuple[int, str, bool, bool, bool]]:
+    try:
+        return parse_header_imports(src)
+    except ValueError as exc:
+        errs.append(f"{rel_path}: header import parse error ({exc})")
+        return []
 
 
 sorry_ax_test_allow = {
@@ -397,9 +489,10 @@ sorry_ax_test_allow = {
     "attest/Test/AttestInterpArm64Test.lean",
 }
 banned_tok = re.compile(
-    r"\b(?:sorry|sorryAx|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat|trustCompiler"
-    r"|elabAxiom|unsafe)\b"
-    r"|\+native\b|\bnative\s*:=\s*true\b"
+    r"\b(?:sorry|sorryAx|mkSorry|evalNativeDecide|admit|bv_decide|native_decide"
+    r"|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom|unsafe)\b"
+    rf"|{_NATIVE_CFG_RE_S}",
+    re.MULTILINE,
 )
 axiom_re = re.compile(r"(?<!«)\baxiom\b")
 imp_by_re = re.compile(r"@\[[^\]]*\bimplemented_by\b")
@@ -483,7 +576,7 @@ else:
         for lineno, raw_ln in enumerate(txt.splitlines(), 1):
             if len(raw_ln) > 100:
                 errs.append(f"{rel}:{lineno}: line width {len(raw_ln)} > 100")
-        for imp_ln, mod, _is_pub, _is_meta, is_all in parse_header_imports(txt):
+        for imp_ln, mod, _is_pub, _is_meta, is_all in _safe_parse_imports(rel, txt):
             if is_all:
                 errs.append(f"{rel}:{imp_ln}: forbidden `import all {mod}`")
             if not in_test:
@@ -545,9 +638,14 @@ axiom_bypass_re = re.compile(
     r"(?<![A-Za-z0-9_'])(?:axiomInfo|AxiomVal|addDeclWithoutChecking|elabAxiom)(?![A-Za-z0-9_'])"
 )
 axiom_bypass_seen: set[str] = set()
-repo_p03_pre_re = re.compile(r"\b(?:axiom|sorryAx|elabAxiom)\b|\+native\b|\bnative\s*:=\s*true\b")
+repo_p03_pre_re = re.compile(
+    r"\b(?:axiom|sorryAx|mkSorry|evalNativeDecide|elabAxiom)\b"
+    r"|\+(?:native\b|«native»)|«?native»?\s*:="
+)
 repo_p03_tok_re = re.compile(
-    r"(?<!«)\baxiom\b|\b(?:sorryAx|elabAxiom)\b|\+native\b|\bnative\s*:=\s*true\b"
+    r"(?<!«)\baxiom\b|\b(?:sorryAx|mkSorry|evalNativeDecide|elabAxiom)\b"
+    rf"|{_NATIVE_CFG_RE_S}",
+    re.MULTILINE,
 )
 # 3d. B-10 / B-01 permanent seal: arbitrary user-callable `.interp` accelerator hooks
 # (`setInterpHook`, `interpHookRef`, `tryInterpHook`, `InterpHook{,Fn}`, `ExecMechanism.interpHook`,
@@ -576,7 +674,7 @@ for p in sorted(set(lean_files)):
     rel = p.relative_to(repo_root).as_posix()
     txt = p.read_text(encoding="utf-8")
     if "import" in txt:
-        for imp_ln, mod, _is_pub, _is_meta, is_all in parse_header_imports(txt):
+        for imp_ln, mod, _is_pub, _is_meta, is_all in _safe_parse_imports(rel, txt):
             if is_all and _is_protected_native_or_attest_mod(mod):
                 errs.append(f"{rel}:{imp_ln}: forbidden `import all {mod}`")
     if "runAttestedWith" in txt and rel != attest_rel and not rel.startswith("attest/Test/"):
@@ -672,7 +770,7 @@ elif attest_mod.is_file() and native_mod.is_file():
                 errs.append(f"{rel}:{lineno}: line width {len(raw_ln)} > 100")
         if is_hook:
             attest_code_lines = sum(1 for ln in strip_comments_only(txt).splitlines() if ln.strip())
-            for imp_ln, mod, _is_pub, _is_meta, is_all in parse_header_imports(txt):
+            for imp_ln, mod, _is_pub, _is_meta, is_all in _safe_parse_imports(rel, txt):
                 if is_all:
                     errs.append(f"{rel}:{imp_ln}: forbidden `import all` in the hook")
                 if mod not in attest_imports:
@@ -681,8 +779,10 @@ elif attest_mod.is_file() and native_mod.is_file():
                         f"(the hook imports only {sorted(attest_imports)})"
                     )
         att_cleaned = strip_comments_and_strings(txt)
+        att_banned_line = False
         for lineno, ln in enumerate(att_cleaned.splitlines(), 1):
             if _has_banned_tok(rel, ln) or axiom_re.search(ln) or imp_by_re.search(ln):
+                att_banned_line = True
                 errs.append(f"{rel}:{lineno}: forbidden token in `{ln.strip()[:80]}`")
             if any_extern_re.search(ln):
                 errs.append(f"{rel}:{lineno}: @[extern] only allowed in native/LeanQbeNative.lean")
@@ -693,6 +793,8 @@ elif attest_mod.is_file() and native_mod.is_file():
                 errs.append(f"{rel}:{lineno}: forbidden compiled evaluation in `{ln.strip()[:80]}`")
             if any_import_all_re.match(ln):
                 errs.append(f"{rel}:{lineno}: forbidden `import all` in the hook")
+        if not att_banned_line and _has_banned_tok(rel, att_cleaned):
+            errs.append(f"{rel}: forbidden multi-line native config or token")
     if attest_code_lines > attest_max_code_lines:
         errs.append(
             f"{attest_rel}: {attest_code_lines} code lines exceeds <= {attest_max_code_lines} limit"
@@ -753,10 +855,10 @@ elif exec_elab_mod.is_file():
         r"@\[[^\]]*\b(?:extern|implemented_by)\b", re.DOTALL
     )
     tcb_multiline_tok_re = re.compile(
-        r"\+native\b|\bnative\s*:=\s*true\b|\bimport\s+all\b", re.DOTALL
+        rf"{_NATIVE_CFG_RE_S}|\bimport\s+all\b", re.DOTALL | re.MULTILINE
     )
     exec_code = strip_comments_and_strings(exec_raw)
-    for imp_ln, mod, _is_pub, _is_meta, is_all in parse_header_imports(exec_raw):
+    for imp_ln, mod, _is_pub, _is_meta, is_all in _safe_parse_imports(exec_elab_rel, exec_raw):
         if is_all:
             errs.append(f"{exec_elab_rel}:{imp_ln}: forbidden `import all` in `import all {mod}`")
 
@@ -903,20 +1005,23 @@ elif std3_guard_mod.is_file():
         )
     std3_code = strip_comments_and_strings(std3_raw)
     std3_banned_tok = re.compile(
-        r"\b(?:sorry|sorryAx|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat|trustCompiler"
-        r"|elabAxiom)\b"
-        r"|(?<!\.)\bunsafe\b|\+native\b|\bnative\s*:=\s*true\b"
+        r"\b(?:sorry|sorryAx|mkSorry|evalNativeDecide|admit|bv_decide|native_decide"
+        r"|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom)\b"
+        rf"|(?<!\.)\bunsafe\b|{_NATIVE_CFG_RE_S}",
+        re.MULTILINE,
     )
     std3_add_decl_re = re.compile(
         r"\b(?:addDecl|addDeclWithoutChecking|axiomDecl|axiomInfo|AxiomVal|elabAxiom)\b"
     )
     std3_ml_attr_re = re.compile(r"@\[[^\]]*\b(?:extern|implemented_by)\b", re.DOTALL)
-    std3_ml_tok_re = re.compile(r"\+native\b|\bnative\s*:=\s*true\b|\bimport\s+all\b", re.DOTALL)
+    std3_ml_tok_re = re.compile(
+        rf"{_NATIVE_CFG_RE_S}|\bimport\s+all\b", re.DOTALL | re.MULTILINE
+    )
     std3_entry_counts = {"ensureStd3Closed": 0, "ensureStd3ClosedOfType": 0}
     std3_entry_re = re.compile(
         r"^\s*(?:(?:public|private|meta)\s+)*def\s+(ensureStd3Closed(?:OfType)?)\b"
     )
-    for imp_ln, mod, _is_pub, _is_meta, is_all in parse_header_imports(std3_raw):
+    for imp_ln, mod, _is_pub, _is_meta, is_all in _safe_parse_imports(std3_guard_rel, std3_raw):
         if is_all:
             errs.append(f"{std3_guard_rel}:{imp_ln}: forbidden token in `import all {mod}`")
         if mod != "Lean":
@@ -977,7 +1082,9 @@ native_runtime_required = (
 )
 native_runtime_scanned = 0
 rt_ml_attr_re = re.compile(r"@\[[^\]]*\b(?:extern|implemented_by)\b", re.DOTALL)
-rt_ml_tok_re = re.compile(r"\+native\b|\bnative\s*:=\s*true\b|\bimport\s+all\b", re.DOTALL)
+rt_ml_tok_re = re.compile(
+    rf"{_NATIVE_CFG_RE_S}|\bimport\s+all\b", re.DOTALL | re.MULTILINE
+)
 rt_meta_imp_re = re.compile(r"^\s*(?:(?:public|private)\s+)?meta\s+import\b")
 for rel in native_runtime_files:
     p = repo_root / rel
@@ -987,7 +1094,7 @@ for rel in native_runtime_files:
         continue
     native_runtime_scanned += 1
     rt_raw = p.read_text(encoding="utf-8")
-    for imp_ln, mod, _is_pub, is_meta, is_all in parse_header_imports(rt_raw):
+    for imp_ln, mod, _is_pub, is_meta, is_all in _safe_parse_imports(rel, rt_raw):
         if is_all:
             errs.append(f"{rel}:{imp_ln}: forbidden token in compiled runtime `import all {mod}`")
         if is_meta:
@@ -1019,7 +1126,8 @@ def _read_imports(p: Path) -> list[str]:
     cached = imp_cache.get(p)
     if cached is not None:
         return cached
-    mods = [mod for _ln, mod, _pub, _meta, _all in parse_header_imports(p.read_text(encoding="utf-8"))]
+    rel_p = p.relative_to(repo_root).as_posix() if p.is_relative_to(repo_root) else p.as_posix()
+    mods = [mod for _ln, mod, _pub, _meta, _all in _safe_parse_imports(rel_p, p.read_text(encoding="utf-8"))]
     imp_cache[p] = mods
     return mods
 

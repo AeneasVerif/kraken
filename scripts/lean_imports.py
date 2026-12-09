@@ -19,19 +19,30 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeVar
 
-_IDENT_PART_RE_S = r"(?:[A-Za-z_][A-Za-z0-9_']*|«[^«»\n]+»)"
+_IDENT_FIRST_RE_S = (
+    r"(?:[^\W\d\u03bb\u03a0\u03a3\u2080-\u2089]"
+    r"|[\u2100-\u214f\u1f00-\u1ffe\U0001d49c-\U0001d59f])"
+)
+_IDENT_REST_RE_S = (
+    r"(?:[^\W\u03bb\u03a0\u03a3]"
+    r"|['!?\u2080-\u2089\u2090-\u209c\u1d62-\u1d6a\u2c7c"
+    r"\u2100-\u214f\u1f00-\u1ffe\U0001d49c-\U0001d59f])"
+)
+_UNQUOTED_IDENT_PART_RE_S = rf"(?:{_IDENT_FIRST_RE_S}{_IDENT_REST_RE_S}*)"
+_IDENT_PART_RE_S = rf"(?:{_UNQUOTED_IDENT_PART_RE_S}|«[^«»\n]+»)"
+_UNQUOTED_MOD_IDENT_RE_S = rf"{_UNQUOTED_IDENT_PART_RE_S}(?:\.{_UNQUOTED_IDENT_PART_RE_S})*"
 _MOD_IDENT_RE_S = rf"{_IDENT_PART_RE_S}(?:\.{_IDENT_PART_RE_S})*"
 
 IMPORT_LINE_RE = re.compile(
     r"^\s*(?:(public|private)\s+)?(?:(meta)\s+)?import\s+(?:(all)\s+)?"
-    rf"({_MOD_IDENT_RE_S})(?:\s+(--.*))?\s*$"
+    rf"(?!all(?:\s|$))({_MOD_IDENT_RE_S})(?:\s+(--.*))?\s*$"
 )
 
 IMPORT_RE = IMPORT_LINE_RE
 
 _FAST_SINGLE_IMPORT_RE = re.compile(
     r"^(?:(public|private)\s+)?(?:(meta)\s+)?import\s+(?:(all)\s+)?"
-    r"([A-Za-z_][A-Za-z0-9_']*(?:\.[A-Za-z_][A-Za-z0-9_']*)*)$"
+    rf"(?!all$)({_UNQUOTED_MOD_IDENT_RE_S})$"
 )
 _HDR_MOD_TOKEN_RE = re.compile(_MOD_IDENT_RE_S)
 
@@ -73,11 +84,15 @@ LOCAL_MODULE_ROOTS: frozenset[str] = frozenset({
 })
 HUNK_NEW_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 
+NATIVE_CFG_PRE_RE_S = r"\+(?:native\b|«native»)|«?native»?\s*:="
+NATIVE_CFG_RE_S = (
+    r"\+(?:native\b|«native»)|(?:^[ \t]*|(?:[({,;]|with\b)\s*)«?native»?\s*:="
+)
 BANNED_TOKEN_RE = re.compile(
-    r"\b(?:sorry|sorryAx|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat"
-    r"|trustCompiler|elabAxiom)\b"
-    r"|\+native\b"
-    r"|\bnative\s*:=\s*true\b"
+    r"\b(?:sorry|sorryAx|mkSorry|evalNativeDecide|admit|bv_decide|native_decide"
+    r"|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom)\b"
+    rf"|{NATIVE_CFG_RE_S}",
+    re.MULTILINE,
 )
 BANNED_ATTR_RE = re.compile(r"@\[[^\]]*\b(?:implemented_by|extern)\b")
 # Temporary pure-Lean-reference + `@[extern c inline "..."]` polyfill for fixed-width
@@ -416,6 +431,10 @@ def _parse_imports_lines(lines: Iterable[str]) -> tuple[bool, list[ImportStmt]]:
                 break
             if raw_line.startswith("/-", pos):
                 if raw_line.startswith(("/-!", "/--"), pos):
+                    if state in (3, 4):
+                        raise ValueError(
+                            f"line {lineno}: unexpected doc comment after `import`"
+                        )
                     stop = True
                     break
                 depth = 1
@@ -423,6 +442,10 @@ def _parse_imports_lines(lines: Iterable[str]) -> tuple[bool, list[ImportStmt]]:
                 continue
             m_tok = match_tok(raw_line, pos)
             if m_tok is None:
+                if state in (3, 4):
+                    raise ValueError(
+                        f"line {lineno}: invalid token after `import`: {raw_line[pos:]!r}"
+                    )
                 stop = True
                 break
             raw_tok, pos = m_tok.group(0), m_tok.end()
@@ -450,6 +473,13 @@ def _parse_imports_lines(lines: Iterable[str]) -> tuple[bool, list[ImportStmt]]:
             elif state == 3 and raw_tok == "all":
                 state = 4
             else:
+                if pos < n and not (
+                    raw_line[pos].isspace() or raw_line.startswith(("--", "/-"), pos)
+                ):
+                    raise ValueError(
+                        f"line {lineno}: unexpected character {raw_line[pos]!r} "
+                        f"after import module {raw_tok!r}"
+                    )
                 rem = raw_line[pos:].strip()
                 cmt = rem if rem.startswith("--") else None
                 if cmt is not None:
@@ -463,6 +493,8 @@ def _parse_imports_lines(lines: Iterable[str]) -> tuple[bool, list[ImportStmt]]:
                 seen_imp, state = True, 0
         if stop:
             break
+    if state in (3, 4):
+        raise ValueError(f"line {imp_line}: incomplete `import` statement at end of header")
     return uses_mod, imports
 
 
@@ -802,10 +834,11 @@ def check_headlines_static(root: Path) -> list[str]:
 
 
 _AUDIT_BANNED_PRE_RE = re.compile(
-    r"\b(?:sorry|sorryAx|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat"
-    r"|trustCompiler|elabAxiom|axiom|opaque)\b|\+native|\bnative\s*:=\s*true\b"
+    r"\b(?:sorry|sorryAx|mkSorry|evalNativeDecide|admit|bv_decide|native_decide"
+    r"|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom|axiom|opaque)\b"
+    rf"|{NATIVE_CFG_PRE_RE_S}"
 )
-_MULTILINE_NATIVE_CFG_RE = re.compile(r"\bnative\s*:=\s*true\b")
+_MULTILINE_NATIVE_CFG_RE = re.compile(NATIVE_CFG_RE_S, re.MULTILINE)
 _WEIRD_NEWLINES = ("\r", "\x0b", "\x0c", "\x85", "\u2028", "\u2029")
 UNSAFE_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_'.])unsafe(?![A-Za-z0-9_'])")
 
@@ -890,7 +923,7 @@ def audit_lean_source(
                 continue
             lineno = cleaned.count("\n", 0, m.start()) + 1
             banned_by_line.setdefault(lineno, m.group(0).replace("\n", " ")[:120])
-    if "native" in cleaned and "true" in cleaned:
+    if "native" in cleaned:
         for m in _MULTILINE_NATIVE_CFG_RE.finditer(cleaned):
             lineno = cleaned.count("\n", 0, m.start()) + 1
             banned_by_line.setdefault(lineno, m.group(0).replace("\n", " ")[:120])
@@ -1147,8 +1180,9 @@ ARM_PFX: tuple[str, ...] = (
 EXE_ROOT_TO_TARGET: dict[str, str] = {"Main": "leanqbe", "MainArm64": "leanqbe-arm64"}
 
 FORBIDDEN_TOKENS_PRE_RE = re.compile(
-    r"\b(?:sorry|sorryAx|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat"
-    r"|trustCompiler|elabAxiom|axiom|implemented_by|extern)\b|\+native|\bnative\s*:=\s*true\b"
+    r"\b(?:sorry|sorryAx|mkSorry|evalNativeDecide|admit|bv_decide|native_decide"
+    r"|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom|axiom|implemented_by|extern)\b"
+    rf"|{NATIVE_CFG_PRE_RE_S}"
 )
 FORBIDDEN_CLASS0_RE = re.compile(
     r"^(?:lakefile\.toml|lean-toolchain|lake-manifest\.json"
@@ -1919,7 +1953,7 @@ def _scan_forbidden_one(args: tuple[str, str]) -> list[str]:
             or (has_opaque and _POLYFILL_OPAQUE_RE.search(line))
         ):
             hits.append(f"{rel_str}:{lineno}: {line.strip()}")
-    if has_tok and "native" in cleaned and "true" in cleaned:
+    if has_tok and "native" in cleaned:
         for m in _MULTILINE_NATIVE_CFG_RE.finditer(cleaned):
             ln_no = cleaned.count(chr(10), 0, m.start()) + 1
             hit_str = f"{rel_str}:{ln_no}: {m.group(0).replace(chr(10), ' ')}"
@@ -1940,7 +1974,7 @@ _SCAN_CACHE_MAX_ENTRIES = 30000
 def _scan_cache_version() -> str:
     """Return a short hash invalidating cached clean verdicts if scanner rules change."""
     h = hashlib.sha256()
-    h.update(b"lexer:v2:r49\0")
+    h.update(b"lexer:v3:r50\0")
     for pat in (
         FORBIDDEN_TOKENS_PRE_RE.pattern,
         BANNED_TOKEN_RE.pattern,
