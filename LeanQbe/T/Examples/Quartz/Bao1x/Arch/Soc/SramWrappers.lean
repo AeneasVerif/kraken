@@ -10,10 +10,10 @@ meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 
 /-!
-# Baochip-1x SoC SRAM Wrappers & `fdre_cosim` V2
+# Baochip-1x SoC SRAM Wrappers & `fdre_cosim`
 (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.SramWrappers`)
 
-Clean Stage-4 Quartz V2 architectural specifications covering **1,249** taped-out flip-flops
+Quartz architectural specifications covering **1,249** taped-out flip-flops
 (`1,120` VexRiscv cache RAMs + `128` Mailbox RAMs + `1` `fdreCosim`):
 
 - **Parametric `SramGeom` / `qRam1w1rs` (`18` macros, `1,248` FF):**
@@ -21,9 +21,9 @@ Clean Stage-4 Quartz V2 architectural specifications covering **1,249** taped-ou
     (`BankRamCmd`, `TagRamCmd`,
     `DataRamCmd`, `MboxRamCmd`): `maskW = 0` for unmasked geometries (`512×64`, `128×22`,
     `1024×32`), `maskW = 4` for 4-byte-masked `1024×32`.
-  - Embeds `cmd : Ram1w1rsCmd g.addrW g.dataW g.maskW` directly inside `RamIn g`.
+  - Embeds `cmd: Ram1w1rsCmd g.addrW g.dataW g.maskW` directly inside `RamIn g`.
 - **Tick-Free `qFdreCosim` (`1` FF):**
-  - Eliminates `FdreIn withTick` `Bool`-dependent field hack via explicit `rst : BitVec 1`
+  - Eliminates `FdreIn withTick` `Bool`-dependent field hack via explicit `rst: BitVec 1`
     and `fdreAsyncRst` overlay (`0#1` on `!tick && rst`).
 
 Strictly RTL + `.Wf` + dimension/noPadding proofs only (`<= std3`).
@@ -128,7 +128,7 @@ abbrev RamOut (g : SramGeom) : QType := .struct "RamOut"
   , ("macroB", RamMacroPortB g.addrW g.dataW g.wenbW)
   , ("macroTrim", RamMacroTrim.qtype) ]
 
-/-! ## 4. Parametric `Ram_1w_1rs_*` Next-State & Output Logic (`100%` Quartz V2) -/
+/-! ## 4. Parametric `Ram_1w_1rs_*` Next-State & Output Logic (`100%` Quartz) -/
 
 /-- Expand `wr_mask` via `LeanQbe.T.Examples.Quartz.Bao1x.Arch.qByteExpand4` when `g.hasWrMask` is
   set. -/
@@ -191,7 +191,7 @@ def stepRamOut (g : SramGeom) {var fn}
         wenb := bbWenB,
         ab   := if cmAtpg then const(onesA) else if cmBist then inp.rbsB.addr else cmd.wr.wr_addr,
         db   := if cmAtpg then const(onesD) else if cmBist then inp.rbsB.wdata else cmd.wr.wr_data }
-    let macTrim : RamMacroTrim.qtype :=
+    let macTrim : RamMacroTrim :=
       { stov := false, emaa := trm, emasa := false,
         emab := trm[1] ++ !trm[1] ++ false, ret1n := true }
     { rdData := rdData, rbsRamRdata := rdData, rbsRamRdatab := 0#(g.dataW),
@@ -213,7 +213,7 @@ def qRam128x22          := qRam1w1rs geom128x22
 def qRam1024x32Mask4    := qRam1w1rs geom1024x32m4
 def qRam1024x32Unmasked := qRam1w1rs geom1024x32
 
-/-! ## 5. Tick-Free `fdre_cosim` V2 (`1` FF) + Async-Reset Overlay -/
+/-! ## 5. Tick-Free `fdre_cosim` (`1` FF) + Async-Reset Overlay -/
 
 /-- Async-clear overlay for `FdreState` (applied when `!tick && rst` in multi-domain wrappers). -/
 @[reducible] def fdreAsyncRst {var fn} : QExpr var fn FdreState.qtype :=

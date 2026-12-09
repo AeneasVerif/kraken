@@ -10,10 +10,10 @@ meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 
 /-!
-# VexRiscv Decode Stage V2 (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Decode`)
+# VexRiscv Decode Stage Quartz (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Decode`)
 
-Pure architectural Quartz V2 specification for the VexRiscv RV32IMAC + `Zknd`/`Zkne` + `Zicsr` +
-Sv32 instruction decoder and RV32C decompressor (Spec v2 Decisions 8, 9, 10, 15, §2, §5):
+Pure architectural Quartz specification for the VexRiscv RV32IMAC + `Zknd`/`Zkne` + `Zicsr` +
+Sv32 instruction decoder and RV32C decompressor:
 
 - **`Rv32Fields`, Named `Opcode`/`Funct3` Constants & `rvEnc*` Builders:**
   `rvOpcode`, `rvRd`, `rvRs1`, `rvRs2`, `rvFunct3`, `rvFunct7`, `rvFunct5`,
@@ -22,11 +22,11 @@ Sv32 instruction decoder and RV32C decompressor (Spec v2 Decisions 8, 9, 10, 15,
 - **Live `rvcDecomp` (`16 → 32`, `QFns`):**
   Single readable mnemonic-named table using `Opcode`/`Funct3` constants, preserving silicon's
   exact illegal-encoding defaults (`c = 0x0004`, `c[12]` on shifts, `C.ADDI16SP`/`C.LUI`/`C.LWSP`,
-  etc. per Spec v2 §5).
+  etc..
 - **Clean `rv32Legal` (`rv32ClassifyLegal || isMiscMem`) & `rv32Decode` (`32 → 42`, `QFns`):**
   Structured cleanly as `if legal then ctrlOf ins cls else illegalFill ins` — transparent ISA
   control generation on every legal instruction while preserving silicon's exact latched values
-  on every illegal 32-bit word (Spec v2 §5).
+  on every illegal 32-bit word.
   - **`isFenceI`:** preserves silicon's exact 4-bit loose decode (`!ins[14] && ins[12] && !ins[6] &&
   ins[3]`).
 
@@ -210,8 +210,7 @@ variable {var : QType → Type} {fn : QType → QType → Type}
   let opE : QExpr var fn (.bits 7) := .const opJal
   (quartz| $imm21[20] ++ $imm21[10:1] ++ $imm21[11] ++ $imm21[19:12] ++ $rd ++ $opE)
 
-/-- Silicon-exact 4-bit loose `FENCE.I` detector (`!ins[14] && ins[12] && !ins[6] && ins[3]`,
-    Spec v2 §5). -/
+/-- Silicon-exact 4-bit loose `FENCE.I` detector (`!ins[14] && ins[12] && !ins[6] && ins[3]`). -/
 @[reducible] def isFenceI (ins : QExpr var fn (.bits 32)) : QExpr var fn .bool :=
   (quartz| !$ins[14] && $ins[12] && !$ins[6] && $ins[3])
 
@@ -220,7 +219,7 @@ end FieldCombinators
 -- 4. Live RV32C `16 → 32` Decompressor (Single Mnemonic Table, Silicon Illegal Defaults)
 
 /-- Silicon-exact RV32C `16 → 32` decompressor written as one mnemonic-named table using
-    `Opcode`/`Funct3` constants, preserving exact illegal-encoding defaults (Spec v2 §5). -/
+    `Opcode`/`Funct3` constants, preserving exact illegal-encoding defaults. -/
 def rvcDecompBody {var : QType → Type} {fn : QType → QType → Type}
     (cIn : QExpr var fn (.bits 16)) : QEExpr var fn (.bits 32) :=
   (quartz|
@@ -244,35 +243,35 @@ def rvcDecompBody {var : QType → Type} {fn : QType → QType → Type}
     let bImm13    := sext(13, b12 ++ c[6:5] ++ c[2] ++ c[11:10] ++ c[4:3] ++ 0#1)
     -- Mnemonic expansions (preserving exact silicon defaults on illegal encodings)
     let cAddi4spn := if c[12:2] == 0#11 then 0#32
-                     else $rvEncI(addi4Imm, 2#5, const(f3AddSub), rdp, const(opImm))
-    let cLw       := $rvEncI(lwImm, rs1p, const(f3Lw), rdp, const(opLoad))
-    let cSw       := $rvEncS(lwImm, rdp, rs1p, const(f3Sw), const(opStore))
-    let cAddi     := $rvEncI(ciImm, rd, const(f3AddSub), rd, const(opImm))
+                     else $rvEncI(addi4Imm, 2#5, $f3AddSub, rdp, $opImm)
+    let cLw       := $rvEncI(lwImm, rs1p, $f3Lw, rdp, $opLoad)
+    let cSw       := $rvEncS(lwImm, rdp, rs1p, $f3Sw, $opStore)
+    let cAddi     := $rvEncI(ciImm, rd, $f3AddSub, rd, $opImm)
     let cJal      := $rvEncJ(jImm21, 1#5)
-    let cLi       := $rvEncI(ciImm, 0#5, const(f3AddSub), rd, const(opImm))
-    let cAddi16sp := $rvEncI(addi16Imm, 2#5, const(f3AddSub), 2#5, const(opImm))
-    let cLui      := $rvEncU(sext(20, b12 ++ rs2), rd, const(opLui))
-    let cSrli     := $rvEncI(0#7 ++ rs2, rs1p, const(f3Sr), rs1p, const(opImm))
-    let cSrai     := $rvEncI(0b0100000#7 ++ rs2, rs1p, const(f3Sr), rs1p, const(opImm))
-    let cAndi     := $rvEncI(ciImm, rs1p, const(f3And), rs1p, const(opImm))
+    let cLi       := $rvEncI(ciImm, 0#5, $f3AddSub, rd, $opImm)
+    let cAddi16sp := $rvEncI(addi16Imm, 2#5, $f3AddSub, 2#5, $opImm)
+    let cLui      := $rvEncU(sext(20, b12 ++ rs2), rd, $opLui)
+    let cSrli     := $rvEncI(0#7 ++ rs2, rs1p, $f3Sr, rs1p, $opImm)
+    let cSrai     := $rvEncI(0b0100000#7 ++ rs2, rs1p, $f3Sr, rs1p, $opImm)
+    let cAndi     := $rvEncI(ciImm, rs1p, $f3And, rs1p, $opImm)
     let caF7      := if c[6:5] == 0#2 then 0b0100000#7 else 0#7
     let caF3 : .bits 3 := match c[6:5] with
-                     | 0#2 => const(f3AddSub) | 1#2 => const(f3Xor)
-                     | 2#2 => const(f3Or)     | _   => const(f3And)
-    let cAluReg   := $rvEncR(caF7, rdp, rs1p, caF3, rs1p, const(opReg))
+                     | 0#2 => $f3AddSub | 1#2 => $f3Xor
+                     | 2#2 => $f3Or     | _   => $f3And
+    let cAluReg   := $rvEncR(caF7, rdp, rs1p, caF3, rs1p, $opReg)
     let cAluMisc  := match c[11:10] with
                      | 0#2 => cSrli | 1#2 => cSrai | 2#2 => cAndi | _ => cAluReg
     let cJ        := $rvEncJ(jImm21, 0#5)
-    let cBeqz     := $rvEncB(bImm13, 0#5, rs1p, const(f3Beq))
-    let cBnez     := $rvEncB(bImm13, 0#5, rs1p, const(f3Bne))
-    let cSlli     := $rvEncI(0#7 ++ rs2, rd, const(f3Sll), rd, const(opImm))
-    let cLwsp     := $rvEncI(lwspImm, 2#5, const(f3Lw), rd, const(opLoad))
+    let cBeqz     := $rvEncB(bImm13, 0#5, rs1p, $f3Beq)
+    let cBnez     := $rvEncB(bImm13, 0#5, rs1p, $f3Bne)
+    let cSlli     := $rvEncI(0#7 ++ rs2, rd, $f3Sll, rd, $opImm)
+    let cLwsp     := $rvEncI(lwspImm, 2#5, $f3Lw, rd, $opLoad)
     let cEbreak   := 0x00100073#32
-    let cJrJalr   := $rvEncI(0#12, rd, 0#3, if b12 then 1#5 else 0#5, const(opJalr))
-    let cMvAdd    := $rvEncR(0#7, rs2, if b12 then rd else 0#5, const(f3AddSub), rd, const(opReg))
+    let cJrJalr   := $rvEncI(0#12, rd, 0#3, if b12 then 1#5 else 0#5, $opJalr)
+    let cMvAdd    := $rvEncR(0#7, rs2, if b12 then rd else 0#5, $f3AddSub, rd, $opReg)
     let cCrMisc   := if c[12:2] == 0x400#11 then cEbreak
                      else if rs2 == 0#5 then cJrJalr else cMvAdd
-    let cSwsp     := $rvEncS(swspImm, rs2, 2#5, const(f3Sw), const(opStore))
+    let cSwsp     := $rvEncS(swspImm, rs2, 2#5, $f3Sw, $opStore)
     let q0 := match f3 with | 0#3 => cAddi4spn | 2#3 => cLw | 6#3 => cSw | _ => 0#32
     let q1 := match f3 with
               | 0#3 => cAddi | 1#3 => cJal | 2#3 => cLi
@@ -282,7 +281,7 @@ def rvcDecompBody {var : QType → Type} {fn : QType → QType → Type}
       match f3 with | 0#3 => cSlli | 2#3 => cLwsp | 4#3 => cCrMisc | 6#3 => cSwsp | _ => 0#32
     match q with | 0#2 => q0 | 1#2 => q1 | 2#2 => q2 | _ => 0#32)
 
--- 5. Clean RV32IMAC + Zkn + Zicsr + Sv32 Classifier, Legality & Control Decoder (Decision 15)
+-- 5. Clean RV32IMAC + Zkn + Zicsr + Sv32 Classifier, Legality & Control Decoder
 
 /-- Architectural RV32IMAC + `Zknd`/`Zkne` + `Zicsr` + Sv32 + `MISC-MEM` instruction classifier. -/
 def rv32Classify {var : QType → Type} {fn : QType → QType → Type}
@@ -297,14 +296,14 @@ def rv32Classify {var : QType → Type} {fn : QType → QType → Type}
     let f5  := $rvFunct5(ins)
     let f7Z   := f7 == 0#7
     let f7Alt := f7 == 0b0100000#7
-    let isReg := op == const(opReg)
-    let isSys := op == const(opSystem)
-    let amoOp := (op == const(opAmo)) && (f3 == const(f3Lw))
-    let isLoad   := (op == const(opLoad)) &&
+    let isReg := op == $opReg
+    let isSys := op == $opSystem
+    let amoOp := (op == $opAmo) && (f3 == $f3Lw)
+    let isLoad   := (op == $opLoad) &&
                     (match f3 with | 0#3 | 1#3 | 2#3 | 4#3 | 5#3 => true | _ => false)
-    let isStore  := (op == const(opStore)) &&
+    let isStore  := (op == $opStore) &&
                     (match f3 with | 0#3 | 1#3 | 2#3 => true | _ => false)
-    let isOpi    := (op == const(opImm)) &&
+    let isOpi    := (op == $opImm) &&
                     (match f3 with
                      | 0#3 | 2#3 | 3#3 | 4#3 | 6#3 | 7#3 => true
                      | 1#3 => f7Z
@@ -321,25 +320,25 @@ def rv32Classify {var : QType → Type} {fn : QType → QType → Type}
                      | _ => false)
     let isCsr    := isSys && (f3 != 0#3) && (f3 != 4#3)
     let isSf     := isSys && (f3 == 0#3) && (f7 == 9#7) && (rd == 0#5)
-    let isLui    := op == const(opLui)
-    let isAuipc  := op == const(opAuipc)
-    let isJal    := op == const(opJal)
-    let isJalr   := (op == const(opJalr)) && (f3 == 0#3)
-    let isBr     := (op == const(opBranch)) && (f3 != 2#3) && (f3 != 3#3)
+    let isLui    := op == $opLui
+    let isAuipc  := op == $opAuipc
+    let isJal    := op == $opJal
+    let isJalr   := (op == $opJalr) && (f3 == 0#3)
+    let isBr     := (op == $opBranch) && (f3 != 2#3) && (f3 != 3#3)
     let isEcall  := ins == 0x00000073#32
     let isEbreak := ins == 0x00100073#32
     let isXret   := (ins == 0x30200073#32) || (ins == 0x10200073#32)
     let isWfi    := ins == 0x10500073#32
-    let isFence  := (op == const(opMiscMem)) && ((f3 == 0#3) || (f3 == 1#3))
-    let isFenceD := (op == const(opMiscMem)) && (f3 == 5#3) && (rs2 == 0#5)
+    let isFence  := (op == $opMiscMem) && ((f3 == 0#3) || (f3 == 1#3))
+    let isFenceD := (op == $opMiscMem) && (f3 == 5#3) && (rs2 == 0#5)
     { isLoad := isLoad, isStore := isStore, isOpi := isOpi, isOpr := isOpr
     , isM := isM, isAes := isAes, isLr := isLr, isSc := isSc, isAmo := isAmo
     , isCsr := isCsr, isSf := isSf, isLui := isLui, isAuipc := isAuipc
     , isJal := isJal, isJalr := isJalr, isBr := isBr
     , isEcall := isEcall, isEbreak := isEbreak, isXret := isXret, isWfi := isWfi
-    , isFence := isFence, isFenceD := isFenceD : Rv32Class })
+    , isFence := isFence, isFenceD := isFenceD })
 
-/-- Clean RV32 legality predicate: `rv32ClassifyLegal || isMiscMem` (Decision 15). -/
+/-- Clean RV32 legality predicate: `rv32ClassifyLegal || isMiscMem`. -/
 def rv32LegalOfClass {var : QType → Type} {fn : QType → QType → Type}
     (clsIn : QExpr var fn Rv32Class) : QEExpr var fn .bool :=
   (quartz|
@@ -352,7 +351,7 @@ def rv32LegalOfClass {var : QType → Type} {fn : QType → QType → Type}
     let isMiscMem := c.isFence || c.isFenceD
     classifyLegal || isMiscMem)
 
-/-- Clean ISA control generator for legal RV32 instructions (`ctrlOf ins cls`, Decision 15). -/
+/-- Clean ISA control generator for legal RV32 instructions (`ctrlOf ins cls`). -/
 def ctrlOf {var : QType → Type} {fn : QType → QType → Type}
     (insIn : QExpr var fn (.bits 32)) (clsIn : QExpr var fn Rv32Class) :
     QEExpr var fn Rv32Decoded :=
@@ -458,7 +457,7 @@ def ctrlOf {var : QType → Type} {fn : QType → QType → Type}
       , srcUseSubLess := subLess }
     { legal := true, rs1Use := rs1Use, rs2Use := rs2Use, ctrl := ctrl : Rv32Decoded })
 
-/-- Silicon Espresso-minimized control values latched on illegal 32-bit words (Spec v2 §5). -/
+/-- Silicon Espresso-minimized control values latched on illegal 32-bit words. -/
 def illegalFill {var : QType → Type} {fn : QType → QType → Type}
     (insIn : QExpr var fn (.bits 32)) : QEExpr var fn Rv32Decoded :=
   (quartz|
@@ -559,7 +558,7 @@ def illegalFill {var : QType → Type} {fn : QType → QType → Type}
       , src2ForceZero := s2Zero && !subLess, srcLessUns := lessUns, srcUseSubLess := subLess }
     { legal := false, rs1Use := rs1Use, rs2Use := rs2Use, ctrl := ctrl : Rv32Decoded })
 
-/-- Clean RV32 decoder: `if legal then ctrlOf ins cls else illegalFill ins` (Decision 15). -/
+/-- Clean RV32 decoder: `if legal then ctrlOf ins cls else illegalFill ins`. -/
 def rv32DecodeBody {var : QType → Type} {fn : QType → QType → Type}
     (insIn : QExpr var fn (.bits 32)) : QEExpr var fn Rv32Decoded :=
   (quartz|

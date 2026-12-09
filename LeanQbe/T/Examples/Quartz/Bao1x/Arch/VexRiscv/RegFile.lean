@@ -12,21 +12,20 @@ meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 # VexRiscv WriteBack Stage, Hazard Bypass & Architectural RegFile
 (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.RegFile`)
 
-Pure architectural Quartz V2 RTL specification for the `1,063`-flop VexRiscv register file,
-writeback bypass buffer, and boot `x0` clear flag (split cleanly out of `Pipeline.lean` per
-Spec v2 §2, §4, §5):
+Pure architectural Quartz RTL specification for the `1,063`-flop VexRiscv register file,
+writeback bypass buffer, and boot `x0` clear flag:
 
 - **State (`RegFileState`, `1,063` FF, `hasNoPadding = true`):**
-  - `bootX0Clr` (`1` FF): owned here per Spec v2 §4 (`bootX0Clr' := rst`; clears `regFile[0] := 0`).
+  - `bootX0Clr` (`1` FF): (`bootX0Clr' := rst`; clears `regFile[0] := 0`).
   - `wbBuf` (`38` FF): 1-cycle WriteBack hazard bypass buffer (`valid`, `address`, `data`).
   - `regFile` (`1,024` FF): `32 × 32`-bit architectural register file (`QVec (BitVec 32) 32`).
 - **Wave-2 `wbStageComb` (`QEExpr`):**
   - Exact silicon writeback mux (`AES > MUL > Load/SC.W > ALU/Shift/CSR/DIV`, preserving the
-    ungated `wbIsAes` mux per Spec v2 §5), plus `wbRedo`, `wbExc`, `wbStuck`, `wbFire`.
+    ungated `wbIsAes` mux, plus `wbRedo`, `wbExc`, `wbStuck`, `wbFire`.
 - **Wave-3/4 Unified `resolveOperand` (`QFns` / `QCombModule`):**
   - Combines RAW hazard detection + `regFile[rsAddr]` read + 4-tier age-ordered forwarding
     (`Ex > Mem > WB > wbBuf > RegFile`) in one reusable `QFns` module.
-- **Wave-4 `regFileNext` (`QEExpr`, explicit top-level `rst : .bool`):**
+- **Wave-4 `regFileNext` (`QEExpr`, explicit top-level `rst:.bool`):**
   - Updates `bootX0Clr`, `wbBuf`, and `regFile` bit-for-bit with VexRiscv silicon.
 
 Strictly RTL + `.Wf` proofs only (functional/invariant proofs live in
@@ -140,7 +139,7 @@ abbrev RegFileStepIn     : QType := RegFileStepInRec.qtype
 
 /-- WriteBack stage result selection and commit/exception/stall flags.
     Preserves silicon priority `AES > MUL > Load/SC.W > ALU/Shift/CSR/DIV`,
-    including the ungated `wbIsAes` mux (Spec v2 §5). -/
+    including the ungated `wbIsAes` mux. -/
 def wbStageComb {var : QType → Type} {fn : QType → QType → Type}
     (inp : QExpr var fn WbStageIn) : QEExpr var fn WbStageOut :=
   (quartz|
@@ -212,7 +211,7 @@ def resolveOperand : QCombModule ResolveOperandIn ResolveOperandOut where
     fn vex_resolve_operand(arg : ResolveOperandIn) : ResolveOperandOut :=
       $(resolveOperandBody (quartz| arg)))
 
--- 4. Wave-4 Pure Next-State Stepper (`QEExpr`, explicit top-level `rst : .bool`)
+-- 4. Wave-4 Pure Next-State Stepper (`QEExpr`, explicit top-level `rst:.bool`)
 
 /-- Pure next-state stepper for `RegFileState` (`1,063` FF) with explicit top-level `rst`. -/
 def regFileNext {var : QType → Type} {fn : QType → QType → Type}

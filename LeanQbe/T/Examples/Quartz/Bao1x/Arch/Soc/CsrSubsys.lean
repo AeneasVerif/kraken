@@ -20,11 +20,11 @@ meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 meta import LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
 
 /-!
-# Baochip-1x Clean V2 Closed-Loop CSR Subsystem
+# Baochip-1x Modular Closed-Loop CSR Subsystem
 (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.CsrSubsys`, `4,424` FF)
 
 Closed-loop composition of all `4,424` FFs (`3,062 aclk↑` + `1,362 always_on↑`, `0` padding bits)
-across the refactored 1:1 V2 `Soc/*` peripheral modules:
+across the refactored 1:1 `Soc/*` peripheral modules:
 
 | Subsystem | Module | `aclk↑` | `always_on↑` | Total FF |
 | --- | --- | ---: | ---: | ---: |
@@ -45,7 +45,7 @@ across the refactored 1:1 V2 `Soc/*` peripheral modules:
 - Single `CsrBridge` generates `CsrTxn`, distributed to all peripherals;
 - All `29` co-owned `readBank` registers (`20 × 16b` + `9 × 32b`) are OR-reduced back into
   `CsrBridge.datR`;
-- Clean dual-clock domain gating (`tickAclk`, `tickAon`) + explicit top-level `rst : .bool`;
+- Clean dual-clock domain gating (`tickAclk`, `tickAon`) + explicit top-level `rst:.bool`;
 - Strictly RTL + `.Wf` (`<= std3`, O(1) via `QFnsRel.bindClosed`, `0` warnings, `0` `sorry`).
 -/
 
@@ -198,12 +198,11 @@ def stepOneIrqBankInArr {var fn}
     let tkAclk := $tkAclk; let tkAon := $tkAon; let rst := $rst
     let txn := $txn; let rawIrqs := $rawIrqs; let arr := $arr
     let cur := arr[$(entry.idx)#5]
-    let stepIn : IrqBankStepIn.qtype := {
+    let stepIn : IrqBankStepIn := {
       rst := rst, bankId := $(entry.bankId)#6, zeroMask := $(entry.zeroMask.toNat)#16,
       txn := txn, rawIrqs := rawIrqs
     }
-    let argPair := (cur, stepIn)
-    let res := irqBankFn(argPair)
+    let res := irqBankFn(cur, stepIn)
     let nxt : IrqBankState := {
       aclk := $qClockGate(tkAclk, cur.aclk, (res.1).aclk),
       aon  := $qClockGate(tkAon,  cur.aon,  (res.1).aon)
@@ -223,22 +222,10 @@ def stepIrqBankGroup4 {var fn}
   (quartz|
     let tkAclk := $tkAclk; let tkAon := $tkAon; let rst := $rst; let txn := $txn
     let q0 := $q0; let q1 := $q1; let q2 := $q2; let q3 := $q3; let arr := $arr
-    let (a0,
-      i0) :=
-        $(stepOneIrqBankInArr irqBankFn e0 (quartz| tkAclk) (quartz| tkAon) (quartz| rst) (quartz|
-          txn) (quartz| q0) (quartz| arr))
-    let (a1,
-      i1) :=
-        $(stepOneIrqBankInArr irqBankFn e1 (quartz| tkAclk) (quartz| tkAon) (quartz| rst) (quartz|
-          txn) (quartz| q1) (quartz| a0))
-    let (a2,
-      i2) :=
-        $(stepOneIrqBankInArr irqBankFn e2 (quartz| tkAclk) (quartz| tkAon) (quartz| rst) (quartz|
-          txn) (quartz| q2) (quartz| a1))
-    let (a3,
-      i3) :=
-        $(stepOneIrqBankInArr irqBankFn e3 (quartz| tkAclk) (quartz| tkAon) (quartz| rst) (quartz|
-          txn) (quartz| q3) (quartz| a2))
+    let (a0, i0) := $stepOneIrqBankInArr(irqBankFn, e0, tkAclk, tkAon, rst, txn, q0, arr)
+    let (a1, i1) := $stepOneIrqBankInArr(irqBankFn, e1, tkAclk, tkAon, rst, txn, q1, a0)
+    let (a2, i2) := $stepOneIrqBankInArr(irqBankFn, e2, tkAclk, tkAon, rst, txn, q2, a1)
+    let (a3, i3) := $stepOneIrqBankInArr(irqBankFn, e3, tkAclk, tkAon, rst, txn, q3, a2)
     (a3, i3 ++ i2 ++ i1 ++ i0))
 
 /-- Clock-gated `irqarray0..19` + `interface3..22` cluster (`2,600` FF) implementing the exact
@@ -254,11 +241,11 @@ def irqClusterFn (var : QType → Type) (fn : QType → QType → Type) :
         let rst    := inp.rst
         let txn    := inp.txn
         let bs     := inp.irqBanks
-        let b0  := bs[0#5];  let b1  := bs[1#5];  let b2  := bs[2#5];  let b3  := bs[3#5]
-        let b4  := bs[4#5];  let b5  := bs[5#5];  let b6  := bs[6#5];  let b7  := bs[7#5]
-        let b8  := bs[8#5];  let b9  := bs[9#5];  let b10 := bs[10#5]; let b11 := bs[11#5]
-        let b12 := bs[12#5]; let b13 := bs[13#5]; let b14 := bs[14#5]; let b15 := bs[15#5]
-        let b16 := bs[16#5]; let b17 := bs[17#5]; let b18 := bs[18#5]; let b19 := bs[19#5]
+        let b0  := bs[0];  let b1  := bs[1];  let b2  := bs[2];  let b3  := bs[3]
+        let b4  := bs[4];  let b5  := bs[5];  let b6  := bs[6];  let b7  := bs[7]
+        let b8  := bs[8];  let b9  := bs[9];  let b10 := bs[10]; let b11 := bs[11]
+        let b12 := bs[12]; let b13 := bs[13]; let b14 := bs[14]; let b15 := bs[15]
+        let b16 := bs[16]; let b17 := bs[17]; let b18 := bs[18]; let b19 := bs[19]
         -- Exact `cram_axi` `irq_remap0..19` bit crossbar
         let raw0  := b0[15:8] ++ b10[6:3] ++ b0[3:1] ++ b2[1]
         let raw1  := b1[15:1] ++ b10[1]
@@ -270,42 +257,29 @@ def irqClusterFn (var : QType → Type) (fn : QType → QType → Type) :
         let raw18 := b8[8] ++ b10[0] ++ b12[14:12] ++ b12[10:8] ++ b7[11:8] ++ b10[6:3]
         let raw19 := b19[15:12] ++ b8[3:0] ++ b10[6:3] ++ b2[5:2]
         let st := inp.state
-        let datR16 := $(orIrqReadBanks (quartz| st) 20)
-        let (st1,
-          g0) :=
-            $(stepIrqBankGroup4 irqBankFn (irqArrayTable[0])  (irqArrayTable[1])  (irqArrayTable[2])
-              (irqArrayTable[3])  (quartz| tkAclk) (quartz| tkAon) (quartz| rst) (quartz| txn)
-                (quartz| raw0)  (quartz| raw1)  (quartz| b2)    (quartz| b3)    (quartz| st))
-        let (st2,
-          g1) :=
-            $(stepIrqBankGroup4 irqBankFn (irqArrayTable[4])  (irqArrayTable[5])  (irqArrayTable[6])
-              (irqArrayTable[7])  (quartz| tkAclk) (quartz| tkAon) (quartz| rst) (quartz| txn)
-                (quartz| raw4)  (quartz| b5)    (quartz| b6)    (quartz| b7)    (quartz| st1))
-        let (st3,
-          g2) :=
-            $(stepIrqBankGroup4 irqBankFn (irqArrayTable[8])  (irqArrayTable[9])
-              (irqArrayTable[10]) (irqArrayTable[11]) (quartz| tkAclk) (quartz| tkAon) (quartz| rst)
-                (quartz| txn) (quartz| b8)    (quartz| b9)    (quartz| b10)   (quartz| raw11)
-                  (quartz| st2))
-        let (st4,
-          g3) :=
-            $(stepIrqBankGroup4 irqBankFn (irqArrayTable[12]) (irqArrayTable[13])
-              (irqArrayTable[14]) (irqArrayTable[15]) (quartz| tkAclk) (quartz| tkAon) (quartz| rst)
-                (quartz| txn) (quartz| b12)   (quartz| b13)   (quartz| raw14) (quartz| b15)
-                  (quartz| st3))
-        let (st5,
-          g4) :=
-            $(stepIrqBankGroup4 irqBankFn (irqArrayTable[16]) (irqArrayTable[17])
-              (irqArrayTable[18]) (irqArrayTable[19]) (quartz| tkAclk) (quartz| tkAon) (quartz| rst)
-                (quartz| txn) (quartz| raw16) (quartz| raw17) (quartz| raw18) (quartz| raw19)
-                  (quartz| st4))
+        let datR16 := $orIrqReadBanks(st, 20)
+        let (st1, g0) := $stepIrqBankGroup4(irqBankFn, $(irqArrayTable[0]), $(irqArrayTable[1]),
+          $(irqArrayTable[2]), $(irqArrayTable[3]), tkAclk, tkAon, rst, txn,
+          raw0, raw1, b2, b3, st)
+        let (st2, g1) := $stepIrqBankGroup4(irqBankFn, $(irqArrayTable[4]), $(irqArrayTable[5]),
+          $(irqArrayTable[6]), $(irqArrayTable[7]), tkAclk, tkAon, rst, txn,
+          raw4, b5, b6, b7, st1)
+        let (st3, g2) := $stepIrqBankGroup4(irqBankFn, $(irqArrayTable[8]), $(irqArrayTable[9]),
+          $(irqArrayTable[10]), $(irqArrayTable[11]), tkAclk, tkAon, rst, txn,
+          b8, b9, b10, raw11, st2)
+        let (st4, g3) := $stepIrqBankGroup4(irqBankFn, $(irqArrayTable[12]), $(irqArrayTable[13]),
+          $(irqArrayTable[14]), $(irqArrayTable[15]), tkAclk, tkAon, rst, txn,
+          b12, b13, raw14, b15, st3)
+        let (st5, g4) := $stepIrqBankGroup4(irqBankFn, $(irqArrayTable[16]), $(irqArrayTable[17]),
+          $(irqArrayTable[18]), $(irqArrayTable[19]), tkAclk, tkAon, rst, txn,
+          raw16, raw17, raw18, raw19, st4)
         let irq20 := g4 ++ g3 ++ g2 ++ g1 ++ g0
-        { state := st5, irq20 := irq20, datR16 := datR16 : IrqClusterOut })
+        { state := st5, irq20 := irq20, datR16 := datR16 })
 
 /-! ## 5. Closed-Loop `4,424`-FF Dual-Clock CSR Subsystem (`qCsrSubsys`) -/
 
 /-- Closed-loop `4,424`-FF dual-clock (`aclk↑` `3,062` FF + `always_on↑` `1,362` FF) CSR
-subsystem composing all clean V2 `Soc/*` peripherals with O(1) modular `QFns` binding. -/
+subsystem composing all clean `Soc/*` peripherals with O(1) modular `QFns` binding. -/
 def qCsrSubsys : QSeqModule CsrSubsysIn.qtype CsrSubsysState CsrSubsysOut.qtype :=
   mkSeq "csr_subsys" fun {_ _} =>
     (quartz|
@@ -327,7 +301,7 @@ def qCsrSubsys : QSeqModule CsrSubsysIn.qtype CsrSubsysState CsrSubsysOut.qtype 
         let rst    := inp.rst
 
         -- Phase 1: OR-reduce all 29 registered readback banks (Moore outputs of current state)
-        let irqOr16 := $(orIrqReadBanks (quartz| st.irqBanks) 20)
+        let irqOr16 := $orIrqReadBanks(st.irqBanks, 20)
         let csrDatR := (0#16 ++ irqOr16) |||
                        st.coreUser.readBank |||
                        st.csrWtest.readBank |||
@@ -340,43 +314,37 @@ def qCsrSubsys : QSeqModule CsrSubsysIn.qtype CsrSubsysState CsrSubsysOut.qtype 
                        st.cramsocTimer.readBank
 
         -- Phase 2: Shared AXI4-Lite → CSR Bridge (`21` FF, `aclk↑`)
-        let brOut := bridgeFn({ rst := rst, st := st.bridge, bus := inp.csrBus,
-          datR := csrDatR : CsrBridgeStepIn.qtype })
+        let brOut := bridgeFn({ rst := rst, st := st.bridge, bus := inp.csrBus, datR := csrDatR })
         let txn := brOut.txn
 
         -- Phase 3: Distribute `CsrTxn` to all peripherals & gate each clock domain cleanly
         let irqOut := irqClustFn({
-          ticks := inp.ticks, rst := rst, txn := txn, irqBanks := inp.irqBanks,
-            state := st.irqBanks : IrqClusterIn
+          ticks := inp.ticks, rst := rst, txn := txn, irqBanks := inp.irqBanks, state := st.irqBanks
         })
-        let (mboxNext, mboxOut) := mboxFn((st.mailbox, { rst := rst, txn := txn,
-          side := inp.mboxSide : MailboxStepIn.qtype }))
-        let (ttSrNext, ttSrOut) := ttSrFn((st.ticktimerSusres, { rst := rst,
-          txn := txn : TicktimerSusresStepIn.qtype }))
-        let (timerNext, timerOut) := timerFn((st.cramsocTimer, { rst := rst,
-          txn := txn : CramsocTimerIn.qtype }))
-        let (d11Next, _d11Out) := d11Fn((st.d11cTime, { rst := rst, tickAclk := tkAclk,
-          tickAon := tkAon, txn := txn : D11cTimeIn.qtype }))
-        let (cuNext, cuOut) := coreUserFn((st.coreUser, { rst := rst, txn := txn,
-          side := inp.coreUserSide : CoreUserIn.qtype }))
-        let (rstStatNext, _rstStatOut) := rstStatFn((st.resetStatus, { rst := rst, txn := txn,
-          trimmingReset := inp.trimmingReset : ResetStatusIn.qtype }))
-        let (dbgRstNext, _dbgRstOut) := dbgRstFn((st.debugResetSync, { rst := rst,
-          resetOut := inp.debugResetOut : DebugResetSyncIn.qtype }))
-        let (wtestNext, _wtestOut) := wtestFn((st.csrWtest, { rst := rst,
-          txn := txn : CsrWtestIn.qtype }))
+        let (mboxNext, mboxOut) :=
+          mboxFn(st.mailbox, { rst := rst, txn := txn, side := inp.mboxSide })
+        let (ttSrNext, ttSrOut) := ttSrFn(st.ticktimerSusres, { rst := rst, txn := txn })
+        let (timerNext, timerOut) := timerFn(st.cramsocTimer, { rst := rst, txn := txn })
+        let (d11Next, _d11Out) := d11Fn(st.d11cTime, {
+          rst := rst, tickAclk := tkAclk, tickAon := tkAon, txn := txn })
+        let (cuNext, cuOut) := coreUserFn(st.coreUser, {
+          rst := rst, txn := txn, side := inp.coreUserSide })
+        let (rstStatNext, _rstStatOut) := rstStatFn(st.resetStatus, {
+          rst := rst, txn := txn, trimmingReset := inp.trimmingReset })
+        let (dbgRstNext, _dbgRstOut) := dbgRstFn(st.debugResetSync, {
+          rst := rst, resetOut := inp.debugResetOut })
+        let (wtestNext, _wtestOut) := wtestFn(st.csrWtest, { rst := rst, txn := txn })
 
         -- Phase 4: Interrupt aggregation & dual-clock `idleSleep` (`12` `aclk↑` + `1` `always_on↑`)
         let extIrq23_0 := mboxOut.mbClientIrq ++ mboxOut.mailboxIrq ++
                           ttSrOut.susresIrq ++ ttSrOut.ticktimerIrq ++ irqOut.irq20
         let im := inp.idleMon
-        let (idleNext, sleepReq) := idleSleepFn((st.idleSleep, {
+        let (idleNext, sleepReq) := idleSleepFn(st.idleSleep, {
           rst := rst, tickAclk := tkAclk, tickAon := tkAon,
           wfiActive := im.wfiActive, irq30 := timerOut.irq, irq23_0 := extIrq23_0,
           ibusR := im.ibusR, dbusR := im.dbusR, dbusW := im.dbusW, pbusR := im.pbusR,
-            pbusW := im.pbusW
-          : IdleSleepIn.qtype
-        }))
+          pbusW := im.pbusW
+        })
 
         -- Phase 5: Clock-gated next state (`3,062 aclk↑` + `1,362 always_on↑` = `4,424` FF)
         let ttSrCur := st.ticktimerSusres
@@ -397,7 +365,7 @@ def qCsrSubsys : QSeqModule CsrSubsysIn.qtype CsrSubsysState CsrSubsysOut.qtype 
           debugResetSync  := $qClockGate(tkAclk, st.debugResetSync, dbgRstNext),
           csrWtest        := $qClockGate(tkAclk, st.csrWtest,       wtestNext)
         }
-        let out : CsrSubsysOut.qtype := {
+        let out : CsrSubsysOut := {
           csrRsp            := brOut.rsp,
           extIrq23_0        := extIrq23_0,
           extIrq30          := timerOut.irq,

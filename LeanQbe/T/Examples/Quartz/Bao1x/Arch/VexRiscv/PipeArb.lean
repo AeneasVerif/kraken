@@ -15,7 +15,7 @@ meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
   (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.PipeArb`)
 
 Pure RTL + `.Wf` specification of the Wave-3 central arbitration, WriteBack commit, and
-priority-ordered PC-redirect kernels (Refactoring Spec v2 §2, §3):
+priority-ordered PC-redirect kernels:
 1. `StageArbReq` / `StageControl` (`isStuck`, `isFlushed`, `removeIt`, `isMoving`, `isFiring`)
    and `fourStageArb` (`QCombModule`, plus `qPipeValid` leaf combinator).
 2. `WbCommit` (`fire`, `redo`, `busExc`, `stuck`, `isXret`, `rfFire`) and `wbCommitEval`.

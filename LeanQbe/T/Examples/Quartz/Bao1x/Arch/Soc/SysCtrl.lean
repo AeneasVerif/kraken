@@ -13,7 +13,7 @@ meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 /-!
 # Baochip-1x SoC System Control Peripherals (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.SysCtrl`)
 
-Bridge-free Quartz V2 architectural modules for the four SoC system-control blocks:
+Bridge-free Quartz architectural modules for the four SoC system-control blocks:
 1. **`idleSleep` (`13` FF):** `12`-FF `ActiveTimeoutState` (`aclk` domain) + `1`-FF
    `noIrqPending` (`always_on` domain, cleanly renaming netlist's inverted `cpu_int_active`).
 2. **`resetStatus` (bank `26`):** `32`-FF boot-strap latch (`0x180#10 ++ trimmingReset ++ 0#14`)
@@ -177,12 +177,12 @@ def stepIdleSleep {var fn}
     let busBusy := (ibBusy || dbRBusy) || (dbWBusy || (pbRBusy || pbWBusy))
     let cnt := toSt.activeTimeout
     let cnt' := if rst then 0#7 else if busBusy then 64#7 else if cnt == 0#7 then 0#7 else cnt - 1#7
-    let toRun : ActiveTimeoutState.qtype := {
+    let toRun : ActiveTimeoutState := {
       activeTimeout := cnt', ibusRActive := ib', dbusRActive := dbR',
       dbusWActive := dbW', pbusRActive := pbR', pbusWActive := pbW'
     }
     let noIrqRun := $nextNoIrqPending(rst, inp.irq30, inp.irq23_0)
-    let st' : IdleSleepState.qtype := {
+    let st' : IdleSleepState := {
       timeout      := if inp.tickAclk then toRun    else toSt,
       noIrqPending := if inp.tickAon  then noIrqRun else st.noIrqPending
     }
@@ -209,11 +209,11 @@ def stepResetStatus {var fn}
       datR) := $(stepReadBankTable (outW :=
         32) bankResetStatus (quartz| rbCur) (quartz| inp.txn.adr)
       [ rbEntry offResetStatus (quartz| cur) ])
-    let st' : ResetStatusState.qtype := {
+    let st' : ResetStatusState := {
       latchedValue := if inp.rst then rstVal else cur,
       readBank     := rb'.datR
     }
-    let out : ResetStatusOut.qtype := { latchedValue := cur, datR := datR }
+    let out : ResetStatusOut := { latchedValue := cur, datR := datR }
     (st', out))
 
 def qResetStatus : QSeqModule ResetStatusIn.qtype ResetStatusState.qtype ResetStatusOut.qtype :=
@@ -229,7 +229,7 @@ def stepDebugResetSync {var fn}
     QEExpr var fn (.pair DebugResetSyncState.qtype (.bits 2)) :=
   (quartz|
     let st := $st; let inp := $inp
-    let st' : DebugResetSyncState.qtype := {
+    let st' : DebugResetSyncState := {
       debugReset      := if inp.rst then false else st.resetDebugLogic,
       resetDebugLogic := if inp.rst then false else inp.resetOut
     }
@@ -255,11 +255,11 @@ def stepCsrWtest {var fn}
       datR) := $(stepReadBankTable (outW := 32) bankCsrWtest (quartz| rbCur) (quartz| inp.txn.adr)
       [ rbEntry offWtest     (quartz| wtest)
       , rbEntry offWtestPlus (quartz| wtestPlus) ])
-    let st' : CsrWtestState.qtype := {
+    let st' : CsrWtestState := {
       wtest    := $csrStorage(inp.rst, inp.txn, bankCsrWtest, offWtest, wtest),
       readBank := rb'.datR
     }
-    let out : CsrWtestOut.qtype := { wtest := wtest, datR := datR }
+    let out : CsrWtestOut := { wtest := wtest, datR := datR }
     (st', out))
 
 def qCsrWtest : QSeqModule CsrWtestIn.qtype CsrWtestState.qtype CsrWtestOut.qtype :=

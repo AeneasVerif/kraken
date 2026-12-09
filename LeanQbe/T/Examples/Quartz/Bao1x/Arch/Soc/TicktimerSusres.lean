@@ -15,19 +15,19 @@ meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 # Baochip-1x SoC Always-On Ticktimer & Suspend/Resume Subsystem
 (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.TicktimerSusres`)
 
-Clean Quartz V2 architectural specification for coupled `ticktimer` (bank `27`, `interface27`) +
+Clean Quartz architectural specification for coupled `ticktimer` (bank `27`, `interface27`) +
 `susres` (bank `1`, `interface26`) owning all `16` internal CDC `MultiReg`s via
 `LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.Cdc`:
 - `aclk↑` domain (`TicktimerSusresAclkState`, **`238` FF**):
     - `SusresCsrState` (`74` FF) + `TicktimerCsrState` (`100` FF) + `readBank26` (`32` FF) +
     `readBank27` (`32` FF).
 - `always_on↑` domain (`TicktimerSusresAonState`, **`688` FF**):
-  - `susresEv : EventFlexState 1` (`2` FF) + `TicktimerCoreAonState` (`98` FF) +
+  - `susresEv: EventFlexState 1` (`2` FF) + `TicktimerCoreAonState` (`98` FF) +
     `TicktimerCdcState` (`2 × MultiReg1` `4` + `4 × BlindXfer` `36` + `2 × BusSync64` `548` = `588`
     FF).
 - Total `TicktimerSusresState`: **`238 + 688 = 926` FF** exact
   (`susres 76 + ticktimer 502 + multiregimpl0..15 284 + interface26 32 + interface27 32 = 926` FF).
-- Explicit `rst : .bool` (Decision 13), bridge-free core, paired `(offset, expr)` readback
+- Explicit `rst:.bool`, bridge-free core, paired `(offset, expr)` readback
   tables via `CsrBus.stepReadBankTable`, named register-offset constants, `hasNoPadding = true`.
 
 Strictly RTL + `.Wf` / `*_rel` proofs (`<= std3`), zero warnings.
@@ -275,17 +275,17 @@ def stepTicktimerSusresAon {var fn}
     let pausedSync' := $(stepMultiReg1 (quartz| cdc.pausedSync) (quartz| core.paused1))
     -- 3. 4× self-contained BlindXfer pulse synchronizers
     let srLoadPulse := if srCsr.control.re then srCsr.control.storage[1] else false
-    let lArg : BlindXferStepIn.qtype := { rst := rst, st := cdc.loadXfer,  inp := srLoadPulse }
-    let rArg : BlindXferStepIn.qtype := { rst := rst, st := cdc.resetXfer,
+    let lArg : BlindXferStepIn := { rst := rst, st := cdc.loadXfer,  inp := srLoadPulse }
+    let rArg : BlindXferStepIn := { rst := rst, st := cdc.resetXfer,
       inp := $csrPulseRegFire(ttCsr.control) }
     let lRes := blindFn(lArg); let rRes := blindFn(rArg)
-    let pArg : BlindXferStepIn.qtype := { rst := rst, st := cdc.ping, inp := ttCsr.msleepTargetRe }
+    let pArg : BlindXferStepIn := { rst := rst, st := cdc.ping, inp := ttCsr.msleepTargetRe }
     let pRes := blindFn(pArg)
-    let qArg : BlindXferStepIn.qtype := { rst := rst, st := cdc.pong, inp := pRes.pulseOut }
+    let qArg : BlindXferStepIn := { rst := rst, st := cdc.pong, inp := pRes.pulseOut }
     let qRes := blindFn(qArg)
     -- 4. 2× self-contained 64-bit BusSync64 synchronizers
-    let tArg : BusSync64StepIn.qtype := { rst := rst, st := cdc.timerSync,  inp64 := core.timer0 }
-    let uArg : BusSync64StepIn.qtype := { rst := rst, st := cdc.resumeSync,
+    let tArg : BusSync64StepIn := { rst := rst, st := cdc.timerSync,  inp64 := core.timer0 }
+    let uArg : BusSync64StepIn := { rst := rst, st := cdc.resumeSync,
       inp64 := srCsr.resumeTime }
     let tRes := busFn(tArg); let uRes := busFn(uArg)
     -- 5. Ticktimer prescaler, 64-bit timer0, paused1, lockoutAlarm (98 FF)
@@ -301,10 +301,10 @@ def stepTicktimerSusresAon {var fn}
                   else if rstO || loadO then core.paused1
                   else if presZ then pauseIn else core.paused1
     let lockout' := $qStepSrLatch(rst, ttCsr.msleepTargetRe, pongO, core.lockoutAlarm)
-    let core' : TicktimerCoreAonState.qtype := {
+    let core' : TicktimerCoreAonState := {
       prescaler := presc', timer0 := tmr0', paused1 := p1', lockoutAlarm := lockout'
     }
-    let cdc' : TicktimerCdcState.qtype := {
+    let cdc' : TicktimerCdcState := {
       pauseSync := pauseSync', pausedSync := pausedSync',
       loadXfer := lRes.next, resetXfer := rRes.next, ping := pRes.next, pong := qRes.next,
       timerSync := tRes.next, resumeSync := uRes.next
@@ -313,7 +313,7 @@ def stepTicktimerSusresAon {var fn}
 
 /-! ## 4. Shared Clockless Tier-3 `QFns` Kernel (`926` FF) & `.Wf` Proof (`<= std3`) -/
 
-/-- Bind shared `BlindXfer` and `BusSync64` sub-circuits via V2 `let fn`. -/
+/-- Bind shared `BlindXfer` and `BusSync64` sub-circuits via `let fn`. -/
 def withTicktimerCdcFns {In Out : QType} (var : QType → Type) (fn : QType → QType → Type)
     (k : fn BlindXferStepIn.qtype BlindXferStepOut.qtype →
          fn BusSync64StepIn.qtype BusSync64StepOut.qtype → QFns var fn In Out) :
@@ -347,7 +347,7 @@ def ticktimerSusresStepFn (var : QType → Type) (fn : QType → QType → Type)
         let ttIrq := $ticktimerAlarm(st.aclk.ticktimer.msleepTarget, st.aon.cdc.timerSync.o,
           st.aon.ticktimer.lockoutAlarm)
                      && st.aclk.ticktimer.enable
-        let out : TicktimerSusresOut.qtype := {
+        let out : TicktimerSusresOut := {
           susresIrq := srIrq, ticktimerIrq := ttIrq,
           datR26 := aclkRes.2.1, datR27 := aclkRes.2.2
         }

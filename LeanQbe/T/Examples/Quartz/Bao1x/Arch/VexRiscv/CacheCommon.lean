@@ -13,7 +13,7 @@ meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.CacheCommon`)
 
 Pure RTL + `.Wf` building blocks shared by `InstructionCache` (`ICache.lean`, 114 FF) and
-`DataCache` (`DataCache.lean`, 264 FF) per Refactoring Spec v2 Decision 18:
+`DataCache` (`DataCache.lean`, 264 FF):
 - **`CacheTag` (`22` b) & `CacheAddr` (`32` b):** Zero-padding `quartz_struct!` views of the
   `128×22` tag SRAM word `{addr[19:0], error, valid}` and 32-bit physical address
   `{tag[19:0], set[6:0], word[2:0], byte[1:0]}`.
@@ -57,7 +57,7 @@ end
 abbrev CacheTag  : QType := CacheTagRec.qtype
 abbrev CacheAddr : QType := CacheAddrRec.qtype
 
-/-! ## 2. `CacheCfg`: Zero-Dummy-Bit Parameterization of ICache vs. DataCache (Decision 18) -/
+/-! ## 2. `CacheCfg`: Zero-Dummy-Bit Parameterization of ICache vs. DataCache -/
 
 /-- Victim-way register encoding: 2-bit binary counter (`ICache`) vs 4-bit one-hot rotator
   (`DataCache`). -/
@@ -123,15 +123,15 @@ variable {var : QType → Type} {fn : QType → QType → Type}
 @[reducible] def wayHits4 (tags : QExpr var fn (.array (.bits 22) 4))
     (physTag : QExpr var fn (.bits 20)) : QExpr var fn (.bits 4) :=
   (quartz|
-    $(tagHit (quartz| $tags[3#2]) physTag) ++ $(tagHit (quartz| $tags[2#2]) physTag) ++
-    $(tagHit (quartz| $tags[1#2]) physTag) ++ $(tagHit (quartz| $tags[0#2]) physTag))
+    $tagHit(($tags)[3], $physTag) ++ $tagHit(($tags)[2], $physTag) ++
+    $tagHit(($tags)[1], $physTag) ++ $tagHit(($tags)[0], $physTag))
 
 /-- Pack 4-way tag error bits `{e3, e2, e1, e0}` from a 4-element tag array. -/
 @[reducible] def wayTagErrors4 (tags : QExpr var fn (.array (.bits 22) 4)) :
     QExpr var fn (.bits 4) :=
   (quartz|
-    $(tagError (quartz| $tags[3#2])) ++ $(tagError (quartz| $tags[2#2])) ++
-    $(tagError (quartz| $tags[1#2])) ++ $(tagError (quartz| $tags[0#2])))
+    $tagError(($tags)[3]) ++ $tagError(($tags)[2]) ++
+    $tagError(($tags)[1]) ++ $tagError(($tags)[0]))
 
 /-- Exact silicon OR-of-indices 4-to-2 encoder matching `ICache`/`DataCache` hit-way muxes:
 `(hits[2] || hits[3]) ++ (hits[1] || hits[3])`. -/
@@ -142,7 +142,7 @@ variable {var : QType → Type} {fn : QType → QType → Type}
 @[reducible] def oneHotSelect4 {t : QType} (hits : QExpr var fn (.bits 4))
     (ways : QExpr var fn (.array t 4)) : QExpr var fn t :=
   qMux4 (oneHotIdx4 hits)
-    (quartz| $ways[0#2]) (quartz| $ways[1#2]) (quartz| $ways[2#2]) (quartz| $ways[3#2])
+    (quartz| $ways[0]) (quartz| $ways[1]) (quartz| $ways[2]) (quartz| $ways[3])
 
 /-- Victim register reset value (`0#2` for `binary2`, `1#4` for `onehot4`). -/
 @[reducible] def victimReset : (m : VictimMode) → QExpr var fn (.bits m.width)
@@ -158,7 +158,7 @@ variable {var : QType → Type} {fn : QType → QType → Type}
   | .onehot4, rst, ldrValid, cur =>
     (quartz| if $rst then 1#4 else if !$ldrValid then $cur[2:0] ++ $cur[3] else $cur)
 
-/-- Per-way victim enable predicate for way `w : Fin 4`. -/
+/-- Per-way victim enable predicate for way `w: Fin 4`. -/
 @[reducible] def victimWayEn : (m : VictimMode) → Fin 4 →
     QExpr var fn (.bits m.width) → QExpr var fn .bool
   | .binary2, w, cur => (quartz| $cur == const(BitVec.ofNat 2 w.val))
@@ -221,9 +221,8 @@ def mkRamCmd {addrW dataW maskW : Nat}
     (rdPort : QExpr var fn (RamReadPort addrW)) :
     QEExpr var fn (Ram1w1rsCmd addrW dataW maskW) :=
   (quartz|
-    let wrPort : RamWritePort addrW dataW maskW :=
-      { wr_en := $wrEn, wr_mask := $wrMask, wr_addr := $wrAddr, wr_data := $wrData }
-    { wr := wrPort, rd := $rdPort : Ram1w1rsCmd addrW dataW maskW })
+    { wr := { wr_en := $wrEn, wr_mask := $wrMask, wr_addr := $wrAddr, wr_data := $wrData },
+      rd := $rdPort })
 
 /-- 4-way SRAM command fanout returning `.array (Ram1w1rsCmd addrW dataW maskW) 4` from a 4-bit
 per-way write-enable mask `wayWrMask`, shared write payload, and shared read port. -/
@@ -233,21 +232,17 @@ def mkWayRamFanout4 {addrW dataW maskW : Nat}
     (wrAddr : QExpr var fn (.bits addrW)) (wrData : QExpr var fn (.bits dataW))
     (rdPort : QExpr var fn (RamReadPort addrW)) :
     QEExpr var fn (.array (Ram1w1rsCmd addrW dataW maskW) 4) :=
-  let zeroArr : QExpr var fn (.array (Ram1w1rsCmd addrW dataW maskW) 4) :=
-    .const (QType.default (.array (Ram1w1rsCmd addrW dataW maskW) 4))
   (quartz|
-    let c0 := $(mkRamCmd (quartz| $wrValid && $wayWrMask[0]) wrMask wrAddr wrData rdPort)
-    let c1 := $(mkRamCmd (quartz| $wrValid && $wayWrMask[1]) wrMask wrAddr wrData rdPort)
-    let c2 := $(mkRamCmd (quartz| $wrValid && $wayWrMask[2]) wrMask wrAddr wrData rdPort)
-    let c3 := $(mkRamCmd (quartz| $wrValid && $wayWrMask[3]) wrMask wrAddr wrData rdPort)
-    let a1 := $zeroArr[0#2 := c0]
-    let a2 := a1[1#2 := c1]
-    let a3 := a2[2#2 := c2]
-    a3[3#2 := c3])
+    let wv := $wrValid; let wm := $wayWrMask
+    let c0 := $mkRamCmd(wv && wm[0], $wrMask, $wrAddr, $wrData, $rdPort)
+    let c1 := $mkRamCmd(wv && wm[1], $wrMask, $wrAddr, $wrData, $rdPort)
+    let c2 := $mkRamCmd(wv && wm[2], $wrMask, $wrAddr, $wrData, $rdPort)
+    let c3 := $mkRamCmd(wv && wm[3], $wrMask, $wrAddr, $wrData, $rdPort)
+    #[c0, c1, c2, c3])
 
 end Combinators
 
-/-! ## 4. Zero-Axiom Parametricity (`*_rel`) & Bit-Width Certificates (`<= std3`) -/
+/-! ## 4. Bit-Width Certificates (`<= std3`) -/
 
 theorem cacheCommon_bitwidths :
     CacheTag.size = 22 ∧ CacheAddr.size = 32 ∧

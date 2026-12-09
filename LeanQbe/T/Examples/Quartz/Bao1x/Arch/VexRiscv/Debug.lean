@@ -5,21 +5,22 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
+public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Types
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.EnumElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 
 /-!
-# VexRiscv Debug & IEEE 1149.1 JTAG Subsystem — 3-Clock-Domain V2 Architecture
+# VexRiscv Debug & IEEE 1149.1 JTAG Subsystem — 3-Clock-Domain Quartz Architecture
 (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Debug`)
 
-Clean Wave-3 / Spec v2 (`412`-FF) 3-clock-domain architectural RTL + `.Wf` proofs only:
+Unified (`412`-FF) 3-clock-domain architectural RTL + `.Wf` proofs only:
 1. **`DebugAclkState` (`327` FF, `aclk↑`):**
-   - `DebugPluginState` (`171` FF, `breakpoints : QVec HwBreakpointRec 4`),
+   - `DebugPluginState` (`171` FF, `breakpoints: QVec HwBreakpointRec 4`),
    - `SystemDebuggerState` (`80` FF),
    - `JtagBridgeAclkState` (`40` FF = `ToggleSyncDstState` `6` + `JtagRspChan` `34`),
-     - `DebugInjectState` (`36` FF = `injectFsm : InjectFsm` `3` + `stepInhibit` `1` + `injectInst`
+     - `DebugInjectState` (`36` FF = `injectFsm: InjectFsm` `3` + `stepInhibit` `1` + `injectInst`
      `32`).
 2. **`JtagTckPosState` (`84` FF, `tck↑`):**
    - `JtagTapPosState` (`81` FF = TAP minus `tdoReg`),
@@ -34,7 +35,7 @@ Provides:
 - Thin 3-domain tick wrapper `debugJtagTickWrap`,
 - Exact `412`-FF `hasNoPadding` check (`debugState_exact_412`) and `.Wf` proofs (`<= std3`).
 
-All Spec v2 §5 CEC guardrails are preserved verbatim (`instructionShift` shifting during
+All silicon-verified edge behaviors are preserved verbatim (`instructionShift` shifting during
 `isDrShift`,
 `tdoUnbuf` defaulting to `bypass`, twin `bypass`/`writeData` flops, `InjectFsm.reserved5..7`
 self-loop, and `injectInst` updating on `sysDbgData`).
@@ -48,6 +49,7 @@ open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Backend (QCombModule)
 open LeanQbe.T.Examples.Quartz.Elab
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
+open LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv
 
 public section
@@ -289,7 +291,7 @@ end
 
 @[expose] public section
 
-/-- Architectural (reachable) states of `InjectFsm` (`idle` .. `ack`). -/
+/-- Architectural (reachable) states of `InjectFsm` (`idle`.. `ack`). -/
 def InjectFsm.isArch : InjectFsm → Prop
   | .reserved5 | .reserved6 | .reserved7 => False
   | _ => True
@@ -331,16 +333,6 @@ def jtagIdcodeVal : BitVec 32 := 0x10001FFF#32
 section LeafCombinators
 variable {var : QType → Type} {fn : QType → QType → Type}
 
-/-- Clock-enable register update (`en` selects `nxt`, else holds `cur`). -/
-@[reducible] def qRegEn {t : QType} (en : QExpr var fn .bool)
-    (cur nxt : QExpr var fn t) : QExpr var fn t :=
-  (quartz| if $en then $nxt else $cur)
-
-/-- Synchronous-reset register update (`rst` selects `rstVal`, else `nxt`). -/
-@[reducible] def qRegRst {t : QType} (rst : QExpr var fn .bool)
-    (rstVal nxt : QExpr var fn t) : QExpr var fn t :=
-  (quartz| if $rst then $rstVal else $nxt)
-
 /-- Clear-dominant synchronous control flag with explicit synchronous reset. -/
 @[reducible] def stepCtrlFlag (rst set clr cur : QExpr var fn .bool) : QExpr var fn .bool :=
   (quartz| !$rst && (($cur || $set) && !$clr))
@@ -353,8 +345,8 @@ variable {var : QType → Type} {fn : QType → QType → Type}
 /-- Hardware breakpoint hit across all 4 entries in `QVec HwBreakpointRec 4`. -/
 @[reducible] def anyBpHit (bps : QExpr var fn (.array HwBreakpoint 4))
     (pc : QExpr var fn (.bits 32)) : QExpr var fn .bool :=
-  qOrs [ bpHit (quartz| ($bps)[0#2]) pc, bpHit (quartz| ($bps)[1#2]) pc
-       , bpHit (quartz| ($bps)[2#2]) pc, bpHit (quartz| ($bps)[3#2]) pc ]
+  qOrs [ bpHit (quartz| ($bps)[0]) pc, bpHit (quartz| ($bps)[1]) pc
+       , bpHit (quartz| ($bps)[2]) pc, bpHit (quartz| ($bps)[3]) pc ]
 
 end LeafCombinators
 
@@ -409,7 +401,7 @@ def tapFsmNext {var fn} (fsm : QExpr var fn (.bits 4)) (tms : QExpr var fn .bool
     | TapState.drUpdate  => if t then TapState.drSelect else TapState.idle
     | _                  => TapState.reset)
 
-/-- Combinational `tdoUnbuf` mux from `JtagTapPosState` (Spec §5: defaults to `bypass`). -/
+/-- Combinational `tdoUnbuf` mux from `JtagTapPosState`. -/
 def tapTdoUnbuf {var fn} (tap : QExpr var fn JtagTapPosState) : QEExpr var fn .bool :=
   (quartz|
     let t := $tap
@@ -442,7 +434,7 @@ def debugAclkMooreBody {var fn} (stIn : QExpr var fn DebugAclkState)
   (quartz|
     let st := $stIn
     let p := st.plugin
-    let busCmd := $(dbgPacketOf (quartz| st.sysDbg))
+    let busCmd := $dbgPacketOf(st.sysDbg)
     let cpuCtrl : DebugCoreCtrl := {
       debugUsed     := p.debugUsed,
       disableEbreak := p.disableEbreak,
@@ -553,7 +545,7 @@ def stepJtagBridgeAclkBody {var fn}
 
 /-- Tick-free `aclk↑` stepper for `DebugInjectState` (`36` FF: `injectFsm` 3 + `stepInhibit` 1 +
 `injectInst` 32).
-Preserves Spec §5 guardrails: `InjectFsm.reserved5..7` self-loop and unconditional `injectInst :=
+Preserves silicon edge behaviors: `InjectFsm.reserved5..7` self-loop and unconditional `injectInst:=
 busCmd.data`. -/
 def stepDebugInjectBody {var fn}
     (rst debugReset : QExpr var fn .bool) (wrInject04 : QExpr var fn .bool)
@@ -583,30 +575,26 @@ def stepDebugAclkBody {var fn}
     QEExpr var fn (.pair DebugAclkState DebugAclkOut) :=
   (quartz|
     let st := arg.1; let inp := arg.2
-    let moore  := $(debugAclkMooreBody (quartz| st))
-    let wr     := $(dbgWriteOf (quartz| moore.busCmd))
-    let dpRes  := $(stepDebugPluginBody (quartz| inp.debugReset) (quartz| st.inject.injectFsm)
-                      (quartz| st.inject.stepInhibit)
-                      (quartz| inp.core) (quartz| wr) (quartz| st.plugin))
+    let moore  := $debugAclkMooreBody(st)
+    let wr     := $dbgWriteOf(moore.busCmd)
+    let dpRes  := $stepDebugPluginBody(inp.debugReset, st.inject.injectFsm,
+                    st.inject.stepInhibit, inp.core, wr, st.plugin)
     let cmdRdy := (dpRes.2).1
     let busRsp := (dpRes.2).2
     let remCmd : JtagCmdChan := { valid := st.jtagAclk.flowCcDst.m2sValid,
       payload := st.jtagAclk.flowCcDst.m2sPayload }
-    let sdNext := $(stepSystemDebuggerBody (quartz| inp.debugReset) (quartz| remCmd)
-                      (quartz| cmdRdy) (quartz| st.sysDbg))
-    let jaNext := $(stepJtagBridgeAclkBody (quartz| inp.debugReset) (quartz| inp.flowCcSrc)
-                      (quartz| busRsp) (quartz| st.jtagAclk))
-    let injNext := $(stepDebugInjectBody (quartz| inp.rst) (quartz| inp.debugReset)
-                      (quartz| wr.wrInject04) (quartz| moore.busCmd.data)
-                      (quartz| st.plugin.stepIt) (quartz| inp.decIsStuck)
-                      (quartz| inp.decIsFiring) (quartz| st.inject))
+    let sdNext := $stepSystemDebuggerBody(inp.debugReset, remCmd, cmdRdy, st.sysDbg)
+    let jaNext := $stepJtagBridgeAclkBody(inp.debugReset, inp.flowCcSrc, busRsp, st.jtagAclk)
+    let injNext := $stepDebugInjectBody(inp.rst, inp.debugReset, wr.wrInject04,
+                    moore.busCmd.data, st.plugin.stepIt, inp.decIsStuck, inp.decIsFiring,
+                    st.inject)
     let stNext : DebugAclkState := {
       plugin := dpRes.1, sysDbg := sdNext, jtagAclk := jaNext, inject := injNext }
     let outVal : DebugAclkOut := { moore := moore, busCmdReady := cmdRdy, busRsp := busRsp }
     (stNext, outVal))
 
 /-- Tick-free `tck↑` domain stepper (`84` FF: `JtagTckPosState × JtagTckPosIn → JtagTckPosState`).
-Preserves Spec §5 guardrails: `instructionShift` shifting during `isDrShift` and twin
+Preserves hardware `instructionShift` shifting during `isDrShift` and twin
 `bypass`/`writeData` flops. -/
 def stepJtagTckPosBody {var fn}
     (arg : var (.pair JtagTckPosState JtagTckPosIn)) :
@@ -625,7 +613,7 @@ def stepJtagTckPosBody {var fn}
     let irIsWrite   := t.instruction == JtagIr.write
     let irIsRead    := t.instruction == JtagIr.read
     let rdCap       := r.data ++ r.error ++ r.valid
-    let fsmNext     := $(tapFsmNext (quartz| t.fsmState) (quartz| tms))
+    let fsmNext     := $tapFsmNext(t.fsmState, tms)
     let tapNext : JtagTapPosState := {
       fsmState         := fsmNext,
       instruction      := $qRegEn(isReset || isIrUpdate, t.instruction,
@@ -634,8 +622,7 @@ def stepJtagTckPosBody {var fn}
                             if isIrCapture then JtagIr.idcode else tdi ++ t.instructionShift[3:1]),
       bypass           := tdi,
       idcodeShifter    := $qRegEn(isDrCapture || (isDrShift && irIsIdcode), t.idcodeShifter,
-                            if isDrCapture then const(jtagIdcodeVal) else tdi ++
-                              t.idcodeShifter[31:1]),
+                            if isDrCapture then $jtagIdcodeVal else tdi ++ t.idcodeShifter[31:1]),
       readShifter      := $qRegEn(irIsRead && (isDrCapture || isDrShift), t.readShifter,
                             if isDrCapture then rdCap else tdi ++ t.readShifter[33:1]),
       writeData        := tdi,
@@ -645,15 +632,15 @@ def stepJtagTckPosBody {var fn}
     let srcNext : ToggleSyncSrcState := {
       target := $qRegEn(t.writeValid, s.target, !s.target),
       data   := $qRegEn(t.writeValid, s.data, cmdIn) }
-    { tap := tapNext, flowCcSrc := srcNext : JtagTckPosState })
+    { tap := tapNext, flowCcSrc := srcNext })
 
 /-- Tick-free `tck↓` domain stepper (`1` FF: latches `tapTdoUnbuf` into `tdoReg`). -/
 def stepJtagTckNegBody {var fn}
     (arg : var (.pair JtagTckNegState JtagTckNegIn)) :
     QEExpr var fn JtagTckNegState :=
   (quartz|
-    let tdo := $(tapTdoUnbuf (quartz| (arg.2).tap))
-    { tdoReg := tdo : JtagTckNegState })
+    let tdo := $tapTdoUnbuf((arg.2).tap)
+    { tdoReg := tdo })
 
 /-! ## 5. Tier-3 `QFns` Kernels, Domain Modules & Thin 3-Domain Wrapper -/
 

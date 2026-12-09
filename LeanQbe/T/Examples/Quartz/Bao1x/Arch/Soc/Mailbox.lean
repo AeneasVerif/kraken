@@ -14,14 +14,14 @@ meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 /-!
 # Baochip-1x SoC Dual-FIFO Mailbox Subsystem (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.Mailbox`)
 
-Clean Quartz V2 architectural specification for `mailbox` (bank `24`, `interface23`) +
+Clean Quartz architectural specification for `mailbox` (bank `24`, `interface23`) +
 `mb_client` (bank `25`, `interface24`) + dual `SyncFifo`s + dual `AbortFsm`s:
 - `AbortFsmState` (`5` FF × 2 = `10` FF), `SyncFifoState` (`32` FF × 2 = `64` FF).
 - `MboxEndpointState` (`46` CSR + `9` Event + `5` AbortFsm = `60` FF × 2 = `120` FF).
 - `MailboxState` (`60 + 1 + 32 + 32 = 125` core + `32` `readBank` = `157` FF).
 - `MbClientState` (`60 + 1 = 61` core + `32` `readBank` = `93` FF).
 - Total `MailboxSubsysState`: **`157 + 93 = 250` FF** exact (`186` core + `64` readback banks).
-- Explicit `rst : .bool` (Decision 13), bridge-free core, paired `(offset, expr)` readback
+- Explicit `rst:.bool`, bridge-free core, paired `(offset, expr)` readback
   tables via `CsrBus.stepReadBankTable`, named register-offset constants, `hasNoPadding = true`.
 
 Strictly RTL + `.Wf` / `*_rel` proofs (`<= std3`), zero warnings.
@@ -176,7 +176,7 @@ abbrev mboxEvStatus {var fn}
            (($phase == AbortFsmPhase.reqSent) && $rAbort) ++
            (($phase == AbortFsmPhase.idle) && !$abort && $rAbort) ++ false)
 
-/-- Pure Quartz V2 `AbortFsm` step (`5` FF, explicit `rst : .bool`). -/
+/-- Pure Quartz `AbortFsm` step (`5` FF, explicit `rst:.bool`). -/
 def stepAbortFsmCore {var fn}
     (rst abort rAbort : QExpr var fn .bool) (fsm : QExpr var fn AbortFsmState.qtype) :
     QEExpr var fn AbortFsmStepOut.qtype :=
@@ -204,14 +204,14 @@ def stepAbortFsmCore {var fn}
       | AbortFsmPhase.peerReq  => if abort then true else fsm.wAbort
       | AbortFsmPhase.ackPulse => false
       | _ => abort
-    let next : AbortFsmState.qtype := {
+    let next : AbortFsmState := {
       phase := ph', abortAck := ack', abortInProgress := inProg', wAbort := wAbort'
     }
     { next := next,
       abortInit := (ph == AbortFsmPhase.idle) && !abort && rAbort,
-      abortDone := (ph == AbortFsmPhase.reqSent) && rAbort : AbortFsmStepOut.qtype })
+      abortDone := (ph == AbortFsmPhase.reqSent) && rAbort : AbortFsmStepOut })
 
-/-- Pure Quartz V2 `SyncFifo` controller step (`32` FF, 1024-entry SRAM + 1 staged output). -/
+/-- Pure Quartz `SyncFifo` controller step (`32` FF, 1024-entry SRAM + 1 staged output). -/
 def stepSyncFifoCore {var fn}
     (fifoRst fifoWe stagedRe : QExpr var fn .bool) (st : QExpr var fn SyncFifoState.qtype) :
     QEExpr var fn SyncFifoStepOut.qtype :=
@@ -226,11 +226,11 @@ def stepSyncFifoCore {var fn}
     let lvl'  :=
       if fifoRst then 0#11 else if doWr ==
         doRd then lvl else if doWr then lvl + 1#11 else lvl - 1#11
-    let next : SyncFifoState.qtype := { readable := rdbl', level := lvl', produce := prod',
+    let next : SyncFifoState := { readable := rdbl', level := lvl', produce := prod',
       consume := cons' }
-    { next := next, doRd := doRd, doWr := doWr : SyncFifoStepOut.qtype })
+    { next := next, doRd := doRd, doWr := doWr : SyncFifoStepOut })
 
-/-- Bind shared `stepAbortFsm` via V2 `let fn`. -/
+/-- Bind shared `stepAbortFsm` via `let fn`. -/
 def withAbortFsm {In Out : QType} (var : QType → Type) (fn : QType → QType → Type)
     (k : fn AbortFsmStepIn.qtype AbortFsmStepOut.qtype → QFns var fn In Out) : QFns var fn In Out :=
   (quartz|
@@ -239,7 +239,7 @@ def withAbortFsm {In Out : QType} (var : QType → Type) (fn : QType → QType �
         arg.fsm))
     $(k stepAbortFsm))
 
-/-- Bind shared `stepSyncFifo` via V2 `let fn`. -/
+/-- Bind shared `stepSyncFifo` via `let fn`. -/
 def withSyncFifo {In Out : QType} (var : QType → Type) (fn : QType → QType → Type)
     (k : fn SyncFifoStepIn.qtype SyncFifoStepOut.qtype → QFns var fn In Out) : QFns var fn In Out :=
   (quartz|
@@ -264,7 +264,7 @@ def stepMboxEndpoint (bankId pendOff enOff : Nat) {var fn}
     let txErrSet := $txErrSet; let txErrClr := $txErrClr
     let rxErrSet := $rxErrSet; let rxErrClr := $rxErrClr
     let csr := endSt.csr; let ev := endSt.ev; let fsm := endSt.fsm
-    let afArg : AbortFsmStepIn.qtype := {
+    let afArg : AbortFsmStepIn := {
       rst := rst, abort := $csrPulseRegFire(csr.control), rAbort := rAbort, fsm := fsm
     }
     let fRes := abortFn(afArg)
@@ -403,9 +403,9 @@ def stepMailboxSubsysBody {var fn}
       (quartz| rst) (quartz| cEnd) (quartz| txn) (quartz| mFsm.wAbort) (quartz| mDone)
       (quartz| mcWdataRe && !rReady && cSt.wPending) (quartz| mcStatusWe) (quartz| mcRdataWe &&
         !txRdbl) (quartz| mcStatusWe))
-    let txArg : SyncFifoStepIn.qtype := { fifoRst := fifoRst,
+    let txArg : SyncFifoStepIn := { fifoRst := fifoRst,
       fifoWe := mWdataRe && txWritable && !mAbInProg, stagedRe := wReady, st := txFifo }
-    let rxArg : SyncFifoStepIn.qtype := { fifoRst := fifoRst, fifoWe := rReady && !mAbInProg,
+    let rxArg : SyncFifoStepIn := { fifoRst := fifoRst, fifoWe := rReady && !mAbInProg,
       stagedRe := mRdataWe, st := rxFifo }
     let txRes := fifoFn(txArg); let rxRes := fifoFn(rxArg)
     let rb23Res := $(stepReadBankTable bankMailbox (quartz| mSt.readBank) (quartz| txn.adr)
@@ -419,7 +419,7 @@ def stepMailboxSubsysBody {var fn}
     }
     let c' : MbClientState := { endpoint := cEndRes.1, wPending := mcWPend', readBank := rb24Res.1 }
     let st' : MailboxSubsysState := { mailbox := m', mbClient := c' }
-    let out : MailboxOut.qtype := {
+    let out : MailboxOut := {
       wReady := rReady, rValid := txRdbl, rDone := mDone,
       rAbort := mEndRes.2.1, mailboxIrq := mEndRes.2.2, mbClientIrq := cEndRes.2.2,
       datR23 := rb23Res.2, datR24 := rb24Res.2
