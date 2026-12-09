@@ -16,6 +16,9 @@ open Kraken (Layout WellFormedLayout Labels label?_isSome_of_mem
 def step1 (e : Executable) (s : MachineState) (post : @Post MachineState) : Prop :=
   (Executable.step e s .done).All post
 
+abbrev FragmentSpec := @Kraken.FragmentSpec _ _ _ step1
+abbrev CallSpec := @Kraken.CallSpec _ _ _ step1
+
 theorem Directives.interp_directivesAtAddress_of_zeroSizePrefix {_ : Labels}
     {p : Program} [l : Layout p] {pc : Int64} {rest : List (Kraken.Sized Directive)}
     (h : Kraken.ZeroSizePrefix (p.toExecutable.directivesAtAddress pc) rest)
