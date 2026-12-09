@@ -180,12 +180,11 @@ public theorem float64_unified_kernelTemplateExact (op : Float64Op) :
       ∃ (hfn' : fnIdx < P.fns.size),
         AvmReturns P ⟨(P.fns[fnIdx]'hfn').entry.toNat, s.frame, 1, s.mem, []⟩
           (op.eval (s.frame.getD 0 0) (s.frame.getD 1 0)) s.mem := by
-    rcases checkFloat64Canon_cases hcan with hLeg | hRB
-    · obtain ⟨hfn', hany⟩ :=
-        checkFloat64CanonLegacy_avm_returns_any hwf hLeg (s.frame.getD 0 0) (s.frame.getD 1 0)
-          s.mem []
-      have hns : (P.fns[fnIdx]'hfn').numSlots.toNat = float64NumSlots op := by
-        cases op with
+    obtain ⟨hfn', hany⟩ :=
+      checkFloat64Canon_avm_returns_any hwf hcan (s.frame.getD 0 0) (s.frame.getD 1 0) s.mem []
+    have hns : (P.fns[fnIdx]'hfn').numSlots.toNat = float64NumSlots op := by
+      rcases checkFloat64Canon_cases hcan with hLeg | hRB
+      · cases op with
         | add =>
           obtain ⟨_, fnMap, h65, _, h0, hwith, _, _⟩ := checkF64uAddCanonLegacy_sound hLeg
           obtain ⟨hm0, hf0, _, _, hNs0, _, _⟩ :=
@@ -200,12 +199,7 @@ public theorem float64_unified_kernelTemplateExact (op : Float64Op) :
           have hEq : P.fns[(fnMap[0]'hm0).toNat]'hf0 = P.fns[fnIdx]'hfn' := by
             simp only [toNat0 fnMap hm0 h65 h0]
           rw [← hEq, hNs0]; decide
-      exact ⟨hfn', hany s.frame (hlen.trans hns.symm) rfl rfl⟩
-    · obtain ⟨hfn', hany⟩ :=
-        checkFloat64CanonRB64_avm_returns_any hwf hRB (s.frame.getD 0 0) (s.frame.getD 1 0)
-          s.mem []
-      have hns : (P.fns[fnIdx]'hfn').numSlots.toNat = float64NumSlots op := by
-        cases op with
+      · cases op with
         | add =>
           obtain ⟨_, fnMap, h65, _, h0, hwith, _, _⟩ := checkF64uAddCanonRB64_sound hRB
           obtain ⟨hm0, hf0, _, _, hNs0, _, _⟩ :=
@@ -220,7 +214,7 @@ public theorem float64_unified_kernelTemplateExact (op : Float64Op) :
           have hEq : P.fns[(fnMap[0]'hm0).toNat]'hf0 = P.fns[fnIdx]'hfn' := by
             simp only [toNat0 fnMap hm0 h65 h0]
           rw [← hEq, hNs0]; decide
-      exact ⟨hfn', hany s.frame (hlen.trans hns.symm) rfl rfl⟩
+    exact ⟨hfn', hany s.frame (hlen.trans hns.symm) rfl rfl⟩
   obtain ⟨hfn', k, _, hkRun⟩ := hret
   unfold float64AvmSpec at hspec
   have hPairEq := Option.some.inj hspec

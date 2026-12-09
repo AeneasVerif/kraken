@@ -10,9 +10,7 @@ public import LeanQbe.T.FastInterp.RB64.CompileLemmasRel
 import LeanQbe.T.FastInterp.RB64.CompileLemmasCode
 import LeanQbe.T.FastInterp.RB64.SemLemmas
 import LeanQbe.T.FastInterp.AVMFrameLemmas
-import LeanQbe.T.FastInterp.CodeAtLemmas
-import LeanQbe.T.FastInterp.CodeLemmas
-import LeanQbe.T.FastInterp.CompileSound
+import LeanQbe.T.FastInterp.CompileSoundCommon
 import LeanQbe.T.FastInterp.EnvRelLemmas
 import LeanQbe.T.FastInterp.WordDescrLemmas
 

@@ -329,93 +329,6 @@ private theorem namesNodup_of_nodup : ∀ {l : List String}, l.Nodup → namesNo
       decide_eq_false_iff_not]
     exact ⟨hnd.1, namesNodup_of_nodup hnd.2⟩
 
-private def fnTableFrom (k : Nat) : List Fn → List FnEntry
-  | [] => []
-  | fn :: rest => (fn.name, k, fn.as, fn.rs) :: fnTableFrom (k + 1) rest
-
-private theorem getElem?_fnTableFrom : ∀ (k i : Nat) (fns : List Fn),
-    (fnTableFrom k fns)[i]? = fns[i]?.map fun fn => (fn.name, k + i, fn.as, fn.rs)
-  | _, _, [] => rfl
-  | k, 0, _ :: _ => by simp [fnTableFrom]
-  | k, i + 1, _ :: rest => by
-    simp only [fnTableFrom, List.getElem?_cons_succ]; rw [getElem?_fnTableFrom (k + 1) i rest]
-    simp [Nat.add_assoc, Nat.add_comm 1 i]
-
-private theorem fnTable_eq (fns : List Fn) :
-    (fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)) = fnTableFrom 0 fns := by
-  apply List.ext_getElem?; intro i; rw [List.getElem?_mapIdx, getElem?_fnTableFrom]; simp
-
-private theorem find?_fnTableFrom (f : Sym) (as bs : List Ty) :
-    ∀ (k : Nat) (fns : List Fn),
-    match fns.find? (fun fn => fn.name == f && Ty.listBeq fn.as as && Ty.listBeq fn.rs bs),
-          (fnTableFrom k fns).find? (fun (nm, _, as', bs') =>
-            nm == f && Ty.listBeq as' as && Ty.listBeq bs' bs) with
-    | some fn, some (nm, idx, as', bs') =>
-      nm = fn.name ∧ as' = fn.as ∧ bs' = fn.rs ∧
-      k ≤ idx ∧ idx < k + fns.length ∧ fns[idx - k]? = some fn
-    | none, none => True
-    | _, _ => False
-  | _, [] => by simp [fnTableFrom]
-  | k, x :: xs => by
-    dsimp only [List.find?, fnTableFrom]
-    cases hpred : (x.name == f && Ty.listBeq x.as as && Ty.listBeq x.rs bs)
-    · dsimp only
-      have ih := find?_fnTableFrom f as bs (k + 1) xs
-      cases h1 : xs.find?
-          (fun fn => fn.name == f && Ty.listBeq fn.as as && Ty.listBeq fn.rs bs) with
-      | none =>
-        cases h2 : (fnTableFrom (k + 1) xs).find? (fun (nm, _, as', bs') =>
-            nm == f && Ty.listBeq as' as && Ty.listBeq bs' bs) with
-        | none => simp
-        | some _ => rw [h1, h2] at ih; exact False.elim ih
-      | some fn1 =>
-        cases h2 : (fnTableFrom (k + 1) xs).find? (fun (nm, _, as', bs') =>
-            nm == f && Ty.listBeq as' as && Ty.listBeq bs' bs) with
-        | none => rw [h1, h2] at ih; exact False.elim ih
-        | some entry =>
-          rw [h1, h2] at ih; rcases entry with ⟨nm', idx', as'', bs''⟩
-          rcases ih with ⟨hnm, has, hbs, hk1, hlen, hget⟩
-          refine ⟨hnm, has, hbs, by omega, by simp only [List.length_cons]; omega, ?_⟩
-          have hpos : idx' - k = (idx' - (k + 1)) + 1 := by omega
-          rw [hpos, List.getElem?_cons_succ]
-          exact hget
-    · dsimp only
-      exact ⟨rfl, rfl, rfl, Nat.le_refl _, by simp, by simp⟩
-
-private theorem find?_eq_some_of_sigs_any (f : Sym) (as bs : List Ty) :
-    ∀ (fns : List Fn), (fns.map Fn.sig).any (SigEntry.beq (f, as, bs)) = true →
-    ∃ fn, fns.find? (fun fn => fn.name == f && Ty.listBeq fn.as as && Ty.listBeq fn.rs bs) =
-      some fn
-  | [], h => by simp at h
-  | x :: xs, h => by
-    simp only [List.map_cons, List.any_cons, Bool.or_eq_true] at h
-    have hpred : (x.name == f && Ty.listBeq x.as as && Ty.listBeq x.rs bs) =
-        SigEntry.beq (f, as, bs) x.sig := by
-      cases hx : (x.name == f && Ty.listBeq x.as as && Ty.listBeq x.rs bs) <;>
-        cases hs : SigEntry.beq (f, as, bs) x.sig
-      · rfl
-      · rw [SigEntry.beq_iff_eq] at hs
-        have heq1 : f = x.name := congrArg Prod.fst hs
-        have heq2 : as = x.as := congrArg (fun p => p.2.1) hs
-        have heq3 : bs = x.rs := congrArg (fun p => p.2.2) hs
-        have htrue : (x.name == f && Ty.listBeq x.as as && Ty.listBeq x.rs bs) = true := by
-          simp [Bool.and_eq_true, Ty.listBeq_iff_eq, heq1, heq2, heq3]
-        rw [htrue] at hx; cases hx
-      · simp only [Bool.and_eq_true, beq_iff_eq, Ty.listBeq_iff_eq] at hx
-        rcases hx with ⟨⟨hf', has'⟩, hbs'⟩
-        have htrue : SigEntry.beq (f, as, bs) x.sig = true :=
-          SigEntry.beq_iff_eq.mpr (by simp [Fn.sig, hf', has', hbs'])
-        rw [htrue] at hs; exact hs
-      · rfl
-    dsimp only [List.find?]
-    rw [hpred]
-    cases hs : SigEntry.beq (f, as, bs) x.sig
-    · rw [hs] at h
-      rcases h with h1 | h2
-      · cases h1
-      · exact find?_eq_some_of_sigs_any f as bs xs h2
-    · exact ⟨x, rfl⟩
-
 private theorem getElem?_array_push_lt {α : Type} (arr : Array α) (x : α) {i : Nat}
     (hi : i < arr.size) : (arr.push x)[i]? = arr[i]? := by
   have hne : i ≠ arr.size := by omega
@@ -1020,32 +933,5 @@ theorem compile_fn_info {M : Module} {P : Prog} (h : compile M = .ok P) {fn : Fn
     hsup.2.2.2.1, hsup.2.2.2.2.1, hsup.2.2.2.2.2,
     (by rw [hCodeLen, emit_length]; rfl), hs.codeBounds, hs.codeLt32,
     hs.arityEq, hs.retCountEq, hs.arityLeSlots, hs.slotsLt65536, hs.codeAt⟩
-
-/-- When `sigs.any (SigEntry.beq (f, as, bs)) = true`, `lookupFnIdx` and `FlatInterp.lookupFn`
-resolve to the exact same `Fn` in `M.fns`. -/
-theorem lookupFn_eq_lookupFnIdx (M : Module) (f : Sym) (as bs : List Ty)
-    (hany : (M.fns.map Fn.sig).any (SigEntry.beq (f, as, bs)) = true) :
-    ∃ idx fn, idx < M.fns.length ∧ M.fns[idx]? = some fn ∧ fn ∈ M.fns ∧
-      lookupFnIdx (M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)) f as bs = some idx ∧
-      (∃ (h1 : fn.as = as) (h2 : fn.rs = bs), lookupFn M f as bs = some (h1 ▸ h2 ▸ fn.body)) := by
-  rcases find?_eq_some_of_sigs_any f as bs M.fns hany with ⟨fn, hfind⟩
-  have hft := find?_fnTableFrom f as bs 0 M.fns; rw [hfind] at hft
-  cases hft2 : (fnTableFrom 0 M.fns).find? (fun (nm, _, as', bs') =>
-      nm == f && Ty.listBeq as' as && Ty.listBeq bs' bs) with
-  | none => rw [hft2] at hft; exact False.elim hft
-  | some entry =>
-    rcases entry with ⟨nm, idx, as', bs'⟩; rw [hft2] at hft
-    rcases hft with ⟨_, _, _, _, hlt, hget⟩
-    have hpred := List.find?_some hfind
-    simp only [Bool.and_eq_true, beq_iff_eq, Ty.listBeq_iff_eq] at hpred
-    rcases hpred with ⟨⟨_, h1⟩, h2⟩
-    refine ⟨idx, fn, by omega, hget, List.mem_of_getElem? hget, ?_, h1, h2, ?_⟩
-    · dsimp only [lookupFnIdx]; rw [fnTable_eq, hft2]
-    · dsimp only [lookupFn]; rw [hfind]; dsimp only
-      have hl1 : listTyDecEq fn.as as = isTrue h1 := by
-        cases listTyDecEq fn.as as with | isTrue _ => rfl | isFalse hc => exact False.elim (hc h1)
-      have hl2 : listTyDecEq fn.rs bs = isTrue h2 := by
-        cases listTyDecEq fn.rs bs with | isTrue _ => rfl | isFalse hc => exact False.elim (hc h2)
-      rw [hl1, hl2]
 
 end LeanQbe.T.FastInterp

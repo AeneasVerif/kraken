@@ -1,0 +1,372 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.FastInterp.Descr
+public import LeanQbe.T.Flat
+public import LeanQbe.T.Module
+
+/-!
+# Shared FastInterp Frontend Helpers (`LeanQbe.T.FastInterp.FrontendCommon`)
+
+Backend-independent frontend types, supported-fragment predicates, parallel-move collectors,
+lookup helpers, and `TFlat` validation/reification shared by both `QbeToRB64` (`RB64/Emit`,
+`RB64/Compile`) and legacy `FastInterp.Compile` (`M1`-clean, `0` proof imports).
+-/
+
+set_option autoImplicit false
+
+@[expose] public section
+
+namespace LeanQbe.T.FastInterp
+
+open LeanQbe.T
+
+/-! ## Supported Fragment Predicate -/
+
+/-- Supported scalar types in v1: `.bool` and `.bits n` with `n ≤ 64`. -/
+def tyFiSupported : Ty → Bool
+  | .bool => true
+  | .bits n => n ≤ 64
+  | .float _ => false
+  | .pair _ _ => false
+
+/-- Supported memory access types in v1: `.bool` or `.bits n` with `t.bytes ∈ {1, 2, 4, 8}`. -/
+def tyFiMemSupported : Ty → Bool
+  | .bool => true
+  | .bits n =>
+    0 < n && n ≤ 64 &&
+      let b := (n + 7) / 8
+      b == 1 || b == 2 || b == 4 || b == 8
+  | .float _ => false
+  | .pair _ _ => false
+
+/-- Supported `OpCode` predicate for v1 scalar `≤ 64`-bit fragment. -/
+def opCodeFiSupported : {as rs : List Ty} → OpCode as rs → Bool
+  | _, _, .copy t => tyFiSupported t
+  | _, _, .add t => tyFiSupported t
+  | _, _, .sub t => tyFiSupported t
+  | _, _, .mul t => tyFiSupported t
+  | _, _, .neg t => tyFiSupported t
+  | _, _, .and t => tyFiSupported t
+  | _, _, .or t => tyFiSupported t
+  | _, _, .xor t => tyFiSupported t
+  | _, _, .not t => tyFiSupported t
+  | _, _, .shl t => tyFiSupported t
+  | _, _, .lshr t => tyFiSupported t
+  | _, _, .ashr t => tyFiSupported t
+  | _, _, .rotl t => tyFiSupported t
+  | _, _, .rotr t => tyFiSupported t
+  | _, _, .bswap t => tyFiSupported t
+  | _, _, .clz n => n ≤ 64
+  | _, _, .ctz n => n ≤ 64
+  | _, _, .popcnt n => n ≤ 64
+  | _, _, .cmp _ t _ _ => tyFiSupported t
+  | _, _, .select t => tyFiSupported t
+  | _, _, .zext m n => m ≤ 64 && n ≤ 64
+  | _, _, .sext m n => m ≤ 64 && n ≤ 64
+  | _, _, .trunc m n => m ≤ 64 && n ≤ 64
+  | _, _, .ofBool n => n ≤ 64
+  | _, _, .addc n => n ≤ 64
+  | _, _, .subb n => n ≤ 64
+  | _, _, .umulw n => n ≤ 64
+  | _, _, .smulw n => n ≤ 64
+  | _, _, .udiv n => n ≤ 64
+  | _, _, .sdiv n => n ≤ 64
+  | _, _, .urem n => n ≤ 64
+  | _, _, .srem n => n ≤ 64
+  | _, _, .udiv0 n => n ≤ 64
+  | _, _, .sdiv0 n => n ≤ 64
+  | _, _, .bitcast t u _ => tyFiSupported t && tyFiSupported u
+  | _, _, .prefetch _ => true
+  | _, _, _ => false
+
+mutual
+/-- Supported `TFlat` term predicate against module signature table `sigs`. -/
+def tflatFiSupported (sigs : List SigEntry) {rs : List Ty} : TFlat rs → Bool
+  | .let_ op k => opCodeFiSupported op.code && tflatFiSupported sigs k
+  | .load t _ k => tyFiMemSupported t && tflatFiSupported sigs k
+  | .store (t := t) _ _ k => tyFiMemSupported t && tflatFiSupported sigs k
+  | .call f (as := as) bs _ k =>
+    sigs.any (SigEntry.beq (f, as, bs)) && tflatFiSupported sigs k
+  | .jnz _ t e => tflatFiSupported sigs t && tflatFiSupported sigs e
+  | .jump _ _ => true
+  | .ret _ => true
+  | .exit _ _ => true
+  | .hlt => true
+  | .group bodies k => tblocksFiSupported sigs bodies && tflatFiSupported sigs k
+
+/-- Supported `TBlocks` predicate against module signature table `sigs`. -/
+def tblocksFiSupported (sigs : List SigEntry) {rs : List Ty} :
+    {sig : List (List Ty)} → TBlocks rs sig → Bool
+  | _, .nil => true
+  | _, .cons b bs => tflatFiSupported sigs b && tblocksFiSupported sigs bs
+end
+
+/-- Supported `Fn` predicate (`as`/`rs` scalar, well-scoped `TFlat`, supported ops/calls). -/
+def fnFiSupported (sigs : List SigEntry) (fn : Fn) : Bool :=
+  let tf := reifyFunc fn.body
+  fn.as.all tyFiSupported &&
+  fn.rs.all tyFiSupported &&
+  tf.wfCheck (pushTypes fn.as []) [] &&
+  tflatFiSupported sigs tf
+
+/-- Supported `Module` predicate: no externs, unique fn names, all fns supported. -/
+def moduleFiSupported (M : Module) : Bool :=
+  let sigs := M.fns.map Fn.sig
+  M.externs.isEmpty &&
+  M.checkNamesNodup &&
+  M.fns.all (fnFiSupported sigs)
+
+/-- Method alias `M.fiSupported` for checking whether `M : Module` lies in FastInterp v1. -/
+def _root_.LeanQbe.T.Module.fiSupported (M : Module) : Bool :=
+  moduleFiSupported M
+
+/-- Method alias `c.fiSupported` for checking whether `c : OpCode` lies in FastInterp v1. -/
+def _root_.LeanQbe.T.OpCode.fiSupported {as rs : List Ty} (c : OpCode as rs) : Bool :=
+  opCodeFiSupported c
+
+/-! ## Compile Contexts and Parallel-Move Helpers -/
+
+/-- Depth-only context needed to compute instruction sizes without knowing PCs. -/
+structure DepthCtx where
+  depth : Nat
+  lbls : List Nat
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Compiled label metadata. -/
+structure LblInfo where
+  pc : Nat
+  savedDepth : Nat
+  arity : Nat
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Function table entry: `(name, index, argTypes, retTypes)`. -/
+abbrev FnEntry := Sym × Nat × List Ty × List Ty
+
+/-- Full compiler context carrying value depth, visible label PCs, and function table. -/
+structure Ctx where
+  depth : Nat
+  lbls : List LblInfo
+  fnTable : List FnEntry
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Project a full `Ctx` to its PC-free `DepthCtx`. -/
+def Ctx.toDepth (ctx : Ctx) : DepthCtx :=
+  { depth := ctx.depth, lbls := ctx.lbls.map (·.savedDepth) }
+
+/-- Advance value depth in `DepthCtx`. -/
+def DepthCtx.pushDepth (dctx : DepthCtx) (k : Nat) : DepthCtx :=
+  { dctx with depth := dctx.depth + k }
+
+/-- Advance value depth in `Ctx`. -/
+def Ctx.pushDepth (ctx : Ctx) (k : Nat) : Ctx :=
+  { ctx with depth := ctx.depth + k }
+
+/-- Prepend `sig.length` copies of `d` to `lbls` in the same newest-first order as
+`pushTypes` / `pushTBlocks`. -/
+def pushGroupDepths (d : Nat) : List (List Ty) → List Nat → List Nat
+  | [], acc => acc
+  | _ :: sig, acc => pushGroupDepths d sig (d :: acc)
+
+/-- Bitmask `(2^n - 1)` as `UInt64` for `n ≤ 64`. -/
+def widthMask (n : Nat) : UInt64 :=
+  if n == 64 then 0xffffffffffffffff else (1 <<< n.toUInt64) - 1
+
+/-- Map `CmpOp` to its `CmpCode` (`0..9`). -/
+def cmpCode : CmpOp → CmpCode
+  | .eq => 0
+  | .ne => 1
+  | .ult => 2
+  | .ule => 3
+  | .ugt => 4
+  | .uge => 5
+  | .slt => 6
+  | .sle => 7
+  | .sgt => 8
+  | .sge => 9
+
+/-- Convert de Bruijn index `i` at value depth `depth` to frame `Slot`. -/
+def slotOf (depth i : Nat) : Slot :=
+  UInt16.ofNat (depth - 1 - i)
+
+/-- Source operand in a jump parallel move. -/
+inductive JumpSrc where
+  | slot (s : Slot)
+  | imm (v : UInt64)
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Convert `Arg K t` to `JumpSrc`. -/
+def jumpSrcOfArg (depth : Nat) {t : Ty} : Arg K t → JumpSrc
+  | .var i => .slot (slotOf depth i)
+  | .imm c => .imm (encVal c)
+
+/-- Collect active `(dst, src)` moves for `jump`, dropping self-moves (`dst == s`). -/
+def collectJumpMoves (depth dstBase : Nat) :
+    {ts : List Ty} → Tup (Arg K) ts → List (Slot × JumpSrc)
+  | [], () => []
+  | _ :: _, (a, as) =>
+    let dst := UInt16.ofNat dstBase
+    let src := jumpSrcOfArg depth a
+    let rest := collectJumpMoves depth (dstBase + 1) as
+    match src with
+    | .slot s => if dst == s then rest else (dst, src) :: rest
+    | .imm _ => (dst, src) :: rest
+
+/-- Syntactic check that no move reads a slot written by an earlier move in the list. -/
+def noOverwrite (written : List Slot) : List (Slot × JumpSrc) → Bool
+  | [] => true
+  | (d, src) :: rest =>
+    let ok := match src with
+      | .slot s => !written.contains s
+      | .imm _ => true
+    ok && noOverwrite (d :: written) rest
+
+/-- Number of instructions emitted by `emitJumpMoves`. -/
+def sizeJumpMoves (depth dstBase : Nat) {ts : List Ty} (args : Tup (Arg K) ts) : Nat :=
+  let moves := collectJumpMoves depth dstBase args
+  if noOverwrite [] moves then moves.length + 1 else 2 * moves.length + 1
+
+/-- Instruction count overhead to materialize an `Arg` into a scratch slot (`0` for `.var`,
+`1` for `.imm`). -/
+def argImmCost {t : Ty} : Arg K t → Nat
+  | .var _ => 0
+  | .imm _ => 1
+
+/-- Number of instructions emitted by `emitRet`. -/
+def sizeRet : {rs : List Ty} → Tup (Arg K) rs → Nat
+  | [], () => 1
+  | [_], (.var _, ()) => 1
+  | rs, _ => rs.length + 1
+
+/-- Look up a function index in `fnTable` matching `(f, as, bs)`. -/
+def lookupFnIdx (fnTable : List FnEntry) (f : Sym) (as bs : List Ty) : Option Nat :=
+  match fnTable.find? (fun (nm, _, as', bs') =>
+      nm == f && Ty.listBeq as' as && Ty.listBeq bs' bs) with
+  | some (_, idx, _, _) => some idx
+  | none => none
+
+/-- Look up the `Nat` list element at index `i`. -/
+def listNatGet? : List Nat → Nat → Option Nat
+  | [], _ => none
+  | x :: _, 0 => some x
+  | _ :: xs, k + 1 => listNatGet? xs k
+
+/-- Look up `LblInfo` at de Bruijn label index `j`. -/
+def listLblGet? : List LblInfo → Nat → Option LblInfo
+  | [], _ => none
+  | x :: _, 0 => some x
+  | _ :: xs, k + 1 => listLblGet? xs k
+
+/-! ## Compilation Errors & `TFlat` Validation / Reification -/
+
+/-- Compilation failure reasons returned by `compile` and `QbeToRB64.compileModule`. -/
+inductive CompileError where
+  | hasExterns (names : List String)
+  | hasExits (names : List String)
+  | duplicateFnNames
+  | unsupportedSig (fn : String)
+  | unsupportedConstruct (fn : String) (detail : String)
+  | illScoped (fn : String)
+  | unknownCall (fn callee : String)
+  | codeOverflow
+  | slotOverflow (fn : String)
+  deriving DecidableEq, Repr, Inhabited
+
+mutual
+/-- Find the first unsupported construct in `TFlat`, returning a diagnostic `CompileError`. -/
+def checkTFlatErr (sigs : List SigEntry) (fnName : String) {rs : List Ty} :
+    TFlat rs → Except CompileError Unit
+  | .let_ op k =>
+    if opCodeFiSupported op.code then checkTFlatErr sigs fnName k
+    else .error (.unsupportedConstruct fnName "unsupported OpCode")
+  | .load t _ k =>
+    if tyFiMemSupported t then checkTFlatErr sigs fnName k
+    else .error (.unsupportedConstruct fnName "unsupported load type")
+  | .store (t := t) _ _ k =>
+    if tyFiMemSupported t then checkTFlatErr sigs fnName k
+    else .error (.unsupportedConstruct fnName "unsupported store type")
+  | .call f (as := as) bs _ k =>
+    if sigs.any (SigEntry.beq (f, as, bs)) then checkTFlatErr sigs fnName k
+    else .error (.unknownCall fnName f)
+  | .jnz _ t e => do
+    checkTFlatErr sigs fnName t
+    checkTFlatErr sigs fnName e
+  | .jump _ _ | .ret _ | .exit _ _ | .hlt => .ok ()
+  | .group bodies k => do
+    checkTBlocksErr sigs fnName bodies
+    checkTFlatErr sigs fnName k
+
+/-- Find the first unsupported construct in `TBlocks`. -/
+def checkTBlocksErr (sigs : List SigEntry) (fnName : String) {rs : List Ty} :
+    {sig : List (List Ty)} → TBlocks rs sig → Except CompileError Unit
+  | _, .nil => .ok ()
+  | _, .cons b bs => do
+    checkTFlatErr sigs fnName b
+    checkTBlocksErr sigs fnName bs
+end
+
+/-- Extract a `TFlatFn` from a `Module` `Fn` via a single `reifyFunc`. -/
+def fnToTFlatFn (fn : Fn) : TFlatFn :=
+  ⟨fn.name, fn.as, fn.rs, reifyFunc fn.body⟩
+
+/-- Signature entry `(name, as, rs)` of a `TFlatFn`. -/
+def tflatFnSig (fn : TFlatFn) : SigEntry :=
+  (fn.name, fn.as, fn.rs)
+
+/-- Check pairwise distinctness of function and extern names for flat compilation. -/
+def checkTFlatNamesNodup (externs : List Extern) (fns : List TFlatFn) : Bool :=
+  listNodup (fns.map (·.name) ++ externs.map Extern.name)
+
+/-- Validate function parameter/return type support and arity bounds. -/
+def checkFnSigAndSlots (fnName : Sym) (as rs : List Ty) : Except CompileError Unit :=
+  if !(as.all tyFiSupported && rs.all tyFiSupported) then
+    .error (.unsupportedSig fnName)
+  else if !(as.length < 65536 && rs.length < 65536) then
+    .error (.slotOverflow fnName)
+  else
+    .ok ()
+
+/-- Validate a single `TFlatFn` against `sigs` without running `reifyFunc`. -/
+def checkTFlatFnErr (sigs : List SigEntry) (fn : TFlatFn) : Except CompileError Unit :=
+  match checkFnSigAndSlots fn.name fn.as fn.rs with
+  | .error e => .error e
+  | .ok () =>
+    if !fn.wfCheck then .error (.illScoped fn.name)
+    else checkTFlatErr sigs fn.name fn.body
+
+/-- Validate all `TFlatFn` definitions in `fns` sequentially. -/
+def checkTFlatFns (sigs : List SigEntry) : List TFlatFn → Except CompileError Unit
+  | [] => .ok ()
+  | fn :: rest =>
+    match checkTFlatFnErr sigs fn with
+    | .error e => .error e
+    | .ok () => checkTFlatFns sigs rest
+
+/-- Reify and validate a single `Fn` in one pass (`1x reifyFunc`). -/
+def reifyCheckFnErr (sigs : List SigEntry) (fn : Fn) : Except CompileError TFlatFn :=
+  match checkFnSigAndSlots fn.name fn.as fn.rs with
+  | .error e => .error e
+  | .ok () =>
+    let tf := reifyFunc fn.body
+    if !(tf.wfCheck (pushTypes fn.as []) []) then
+      .error (.illScoped fn.name)
+    else
+      match checkTFlatErr sigs fn.name tf with
+      | .error e => .error e
+      | .ok () => .ok ⟨fn.name, fn.as, fn.rs, tf⟩
+
+/-- Reify and validate all `fns` sequentially, calling `reifyFunc` at most once per function. -/
+def reifyCheckFns (sigs : List SigEntry) : List Fn → Except CompileError (List TFlatFn)
+  | [] => .ok []
+  | fn :: rest =>
+    match reifyCheckFnErr sigs fn with
+    | .error e => .error e
+    | .ok ff =>
+      match reifyCheckFns sigs rest with
+      | .error e => .error e
+      | .ok rest' => .ok (ff :: rest')
+
+end LeanQbe.T.FastInterp

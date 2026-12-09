@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.FastInterp.Pack64VMStep
 public import LeanQbe.T.FastInterp.Pack64Float64
+public import LeanQbe.T.FastInterp.Pack64Float64CommonLemmas
 public import LeanQbe.T.FastInterp.VMLemmas
 public import LeanQbe.T.FastInterp.CallBankLiveLemmas
 public import LeanQbe.T.FastInterp.FrameLemmas
@@ -34,7 +35,7 @@ open LeanQbe.T LeanQbe.T.Native
 
 /-! ## 1–4. Unified Legacy + RB64 Relocation-Invariant `AVM.run` Exactness -/
 
-private theorem checkFloat64Canon_avm_returns_any {P : Prog} {fnIdx : Nat} {op : Float64Op}
+public theorem checkFloat64Canon_avm_returns_any {P : Prog} {fnIdx : Nat} {op : Float64Op}
     (hwf : Prog.wf P = true) (hchk : checkFloat64Canon P fnIdx op = true)
     (a b : UInt64) (m : Mem 64) (stk : List AVM.SavedFrame) :
     ∃ (hfn : fnIdx < P.fns.size),

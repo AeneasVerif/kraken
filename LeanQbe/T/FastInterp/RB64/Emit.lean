@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.FastInterp.RB64.Isa
 public import LeanQbe.T.FastInterp.RB64.Sem
-public import LeanQbe.T.FastInterp.Compile
+public import LeanQbe.T.FastInterp.FrontendCommon
 
 /-!
 # Verified QBE IR → RB64 Operation Emission (`LeanQbe.T.FastInterp.RB64.Emit`)
