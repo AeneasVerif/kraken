@@ -395,6 +395,84 @@ class TestFirewallRuleGroups(unittest.TestCase):
                 ],
             )
 
+    def test_m3_forbids_non_meta_public_lean_meta_imports_in_leanqbe(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(
+                Path(td),
+                {
+                    "LeanQbe/T/Logic/FrameCalc/LeakyBv.lean": (
+                        "module\n"
+                        "public import Lean.Meta.Tactic.Grind.Main\n"
+                        "public import Lean.Elab.Command\n"
+                        "public import Lean.Compiler.LCNF\n"
+                        "public import Lean.Server.Utils\n"
+                        "public import Lean.Widget.UserWidget\n"
+                        "public import Lean.Linter.Basic\n"
+                        "public import Lean.PrettyPrinter.Delaborator\n"
+                        "public import Lean\n"
+                    ),
+                    "LeanQbe/T/FooElab.lean": "module\npublic import Lean.Meta.Basic\n",
+                    "LeanQbe/T/Target.lean": "module\npublic import Lean.ToExpr\n",
+                    "LeanQbe/T/Logic/FrameCalc/FastPropBv.lean": (
+                        "module\npublic meta import Lean.Meta.Tactic.Grind.Main\n"
+                    ),
+                    "LeanQbeTest/T/FrameCalc/Budget.lean": (
+                        "module\npublic import Lean.Elab.Command\n"
+                    ),
+                },
+            )
+            by_id = _by_id(fw.run_audit(root, modsys=True))
+            self.assertEqual(
+                {(v.file, v.kind, v.module) for v in by_id["M3"].violations},
+                {
+                    (
+                        "LeanQbe/T/Logic/FrameCalc/LeakyBv.lean",
+                        "m3-public-lean-meta-import",
+                        "Lean.Meta.Tactic.Grind.Main",
+                    ),
+                    (
+                        "LeanQbe/T/Logic/FrameCalc/LeakyBv.lean",
+                        "m3-public-lean-meta-import",
+                        "Lean.Elab.Command",
+                    ),
+                    (
+                        "LeanQbe/T/Logic/FrameCalc/LeakyBv.lean",
+                        "m3-public-lean-meta-import",
+                        "Lean.Compiler.LCNF",
+                    ),
+                    (
+                        "LeanQbe/T/Logic/FrameCalc/LeakyBv.lean",
+                        "m3-public-lean-meta-import",
+                        "Lean.Server.Utils",
+                    ),
+                    (
+                        "LeanQbe/T/Logic/FrameCalc/LeakyBv.lean",
+                        "m3-public-lean-meta-import",
+                        "Lean.Widget.UserWidget",
+                    ),
+                    (
+                        "LeanQbe/T/Logic/FrameCalc/LeakyBv.lean",
+                        "m3-public-lean-meta-import",
+                        "Lean.Linter.Basic",
+                    ),
+                    (
+                        "LeanQbe/T/Logic/FrameCalc/LeakyBv.lean",
+                        "m3-public-lean-meta-import",
+                        "Lean.PrettyPrinter.Delaborator",
+                    ),
+                    (
+                        "LeanQbe/T/Logic/FrameCalc/LeakyBv.lean",
+                        "m3-public-lean-meta-import",
+                        "Lean",
+                    ),
+                    (
+                        "LeanQbe/T/FooElab.lean",
+                        "m3-public-lean-meta-import",
+                        "Lean.Meta.Basic",
+                    ),
+                },
+            )
+
     def test_cli_wrapper_parity_flags_and_json(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = _write_files(

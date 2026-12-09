@@ -4,9 +4,13 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Sequence, Set as AbstractSet
+from dataclasses import dataclass
 import datetime
 import json
 import math
+import os
 import pathlib
 import re
 import shlex
@@ -60,147 +64,315 @@ KERNEL_BYTECODE_COUNT_KEYS = (
     "float64_kernels",
 )
 
-WRAP_SPECS: tuple[tuple[str, str, str], ...] = (
-    ("lean_copy_sarray_nonlinear", "HAS_COPY_NL", "copy_nonlinear"),
-    ("lean_copy_sarray", "HAS_COPY_SA", "copy_sarray"),
-    ("lp_LeanQbe_LeanQbe_T_FastInterp_stepPackLimb___redArg", "HAS_STEP_LIMB", "stepPackLimb"),
-    ("lp_LeanQbe_LeanQbe_T_FastInterp_stepPackNatDiv___redArg", "HAS_STEP_NATDIV", "stepPackNatDiv"),
-    ("lp_LeanQbe_LeanQbe_T_FastInterp_stepPackLimbStd___redArg", "HAS_STEP_LIMB_STD", "stepPackLimbStd"),
-    ("lp_LeanQbe_LeanQbe_T_FastInterp_stepPackNatGcd___redArg", "HAS_STEP_NATGCD", "stepPackNatGcd"),
-    ("lp_LeanQbe_LeanQbe_T_FastInterp_stepPackCold___redArg", "HAS_STEP_COLD", "stepPackCold"),
-    ("lp_LeanQbe_LeanQbe_T_FastInterp_execStdKernelHi___redArg", "HAS_EXEC_STD", "execStd"),
-    ("lp_LeanQbe_LeanQbe_T_FastInterp_execMemKernelHi___redArg", "HAS_EXEC_MEM", "execMem"),
-    ("lp_LeanQbe_LeanQbe_T_FastInterp_execScanKernelHiLin___redArg", "HAS_EXEC_SCAN", "execScan"),
-    ("lp_LeanQbe_LeanQbe_T_FastInterp_execLimbKernelHiLin___redArg", "HAS_EXEC_LIMB", "execLimb"),
-    ("lp_LeanQbe_LeanQbe_T_FastInterp_execLimbAddHi___redArg", "HAS_EXEC_LIMB_ADD", "execLimbAdd"),
-    ("lp_LeanQbe_LeanQbe_T_FastInterp_execLeb128KernelHiLin___redArg", "HAS_EXEC_LEB128", "execLeb128"),
-    ("lp_LeanQbe_LeanQbe_T_FastInterp_execMemBitKernelHi___redArg", "HAS_EXEC_MEM_BIT", "execMemBit"),
-    ("lp_LeanQbe_LeanQbe_T_FastInterp_execIndirectScanHi___redArg", "HAS_EXEC_IND_SCAN", "execIndirectScan"),
-    ("lp_LeanQbe_LeanQbe_T_FastInterp_execSortShiftHi___redArg", "HAS_EXEC_SORT_SHIFT", "execSortShift"),
+@dataclass(frozen=True)
+class WrapPatternSpec:
+    """Declarative symbol discovery rule for `-Wl,--wrap` dynamic probe targets."""
+
+    pattern: re.Pattern[str]
+    kind: str  # "copy" | "step6" | "step_cold" | "exec3" | "sort_core"
+    keys: tuple[str, ...]
+    fallback_group: str | None = None
+    is_fallback: bool = False
+
+
+PROBE_COUNTER_KEYS: tuple[str, ...] = (
+    "copy_nonlinear",
+    "copy_sarray",
+    "stepPackLimb",
+    "stepPackNatDiv",
+    "stepPackLimbStd",
+    "stepPackNatGcd",
+    "stepPackCold",
+    "execStd",
+    "execMem",
+    "execScan",
+    "execLimb",
+    "execLimbAdd",
+    "execLeb128",
+    "execMemBit",
+    "execIndirectScan",
+    "execSortShift",
+    "execAddMul",
+    "execFloat64",
 )
 
 DYNAMIC_EXEC_KEYS: tuple[str, ...] = tuple(
-    key for _, _, key in WRAP_SPECS if key.startswith("exec")
+    key for key in PROBE_COUNTER_KEYS if key.startswith("exec")
 )
 
-PROBE_WRAP_C = r"""
-#include <lean/lean.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
+_FI_SYM_PFX = r"lp_LeanQbe_LeanQbe_T_FastInterp_"
 
-static unsigned long long cnt_copy_nonlinear = 0;
-static unsigned long long cnt_copy_sarray = 0;
-static unsigned long long cnt_stepPackLimb = 0;
-static unsigned long long cnt_stepPackNatDiv = 0;
-static unsigned long long cnt_stepPackLimbStd = 0;
-static unsigned long long cnt_stepPackNatGcd = 0;
-static unsigned long long cnt_stepPackCold = 0;
-static unsigned long long cnt_execStd = 0;
-static unsigned long long cnt_execMem = 0;
-static unsigned long long cnt_execScan = 0;
-static unsigned long long cnt_execLimb = 0;
-static unsigned long long cnt_execLimbAdd = 0;
-static unsigned long long cnt_execLeb128 = 0;
-static unsigned long long cnt_execMemBit = 0;
-static unsigned long long cnt_execIndirectScan = 0;
-static unsigned long long cnt_execSortShift = 0;
+WRAP_PATTERN_SPECS: tuple[WrapPatternSpec, ...] = (
+    WrapPatternSpec(re.compile(r"^lean_copy_sarray_nonlinear$"), "copy", ("copy_nonlinear",)),
+    WrapPatternSpec(re.compile(r"^lean_copy_sarray$"), "copy", ("copy_sarray",)),
+    # Live 6-arg CPS Pack64VM handlers (`stepPack*K___at___*___redArg`).
+    WrapPatternSpec(
+        re.compile(rf"^{_FI_SYM_PFX}stepPackLimbK___at___[A-Za-z0-9_]+___redArg$"),
+        "step6",
+        ("stepPackLimb",),
+        fallback_group="stepPackLimb",
+    ),
+    WrapPatternSpec(
+        re.compile(rf"^{_FI_SYM_PFX}stepPackNatDivK___at___[A-Za-z0-9_]+___redArg$"),
+        "step6",
+        ("stepPackNatDiv",),
+        fallback_group="stepPackNatDiv",
+    ),
+    WrapPatternSpec(
+        re.compile(rf"^{_FI_SYM_PFX}stepPackLimbStdK___at___[A-Za-z0-9_]+___redArg$"),
+        "step6",
+        ("stepPackLimbStd", "execStd"),
+        fallback_group="stepPackLimbStd",
+    ),
+    WrapPatternSpec(
+        re.compile(rf"^{_FI_SYM_PFX}stepPackStdMemK___at___[A-Za-z0-9_]+___redArg$"),
+        "step6",
+        ("execMem",),
+        fallback_group="execMem",
+    ),
+    WrapPatternSpec(
+        re.compile(rf"^{_FI_SYM_PFX}stepPackStdScanK___at___[A-Za-z0-9_]+___redArg$"),
+        "step6",
+        ("execScan",),
+        fallback_group="execScan",
+    ),
+    WrapPatternSpec(
+        re.compile(rf"^{_FI_SYM_PFX}stepPackStdLeb128K___at___[A-Za-z0-9_]+___redArg$"),
+        "step6",
+        ("execLeb128",),
+        fallback_group="execLeb128",
+    ),
+    WrapPatternSpec(
+        re.compile(rf"^{_FI_SYM_PFX}stepPackStdInd(?:Scan|Link)K___at___[A-Za-z0-9_]+___redArg$"),
+        "step6",
+        ("execIndirectScan",),
+        fallback_group="execIndirectScan",
+    ),
+    WrapPatternSpec(
+        re.compile(rf"^{_FI_SYM_PFX}stepPackStdAddMulK___at___[A-Za-z0-9_]+___redArg$"),
+        "step6",
+        ("execAddMul",),
+        fallback_group="execAddMul",
+    ),
+    WrapPatternSpec(
+        re.compile(rf"^{_FI_SYM_PFX}stepPackStdFloat64K___at___[A-Za-z0-9_]+___redArg$"),
+        "step6",
+        ("execFloat64",),
+        fallback_group="execFloat64",
+    ),
+    WrapPatternSpec(
+        re.compile(rf"^{_FI_SYM_PFX}stepPackColdInv___redArg$"),
+        "step_cold",
+        ("stepPackCold",),
+        fallback_group="stepPackCold",
+    ),
+    # Direct leaf kernel executors invoked from CPS handlers (`stepPackLimbK` / `stepPackStdMiscK`).
+    WrapPatternSpec(
+        re.compile(rf"^{_FI_SYM_PFX}execLimbKernelHiLin___redArg$"),
+        "exec3",
+        ("execLimb",),
+    ),
+    WrapPatternSpec(
+        re.compile(rf"^{_FI_SYM_PFX}execLimbAddHi___redArg$"),
+        "exec3",
+        ("execLimbAdd",),
+    ),
+    WrapPatternSpec(
+        re.compile(rf"^{_FI_SYM_PFX}execMemBitKernelHi___redArg$"),
+        "exec3",
+        ("execMemBit",),
+    ),
+    WrapPatternSpec(
+        re.compile(rf"^{_FI_SYM_PFX}sortShiftCore___redArg$"),
+        "sort_core",
+        ("execSortShift",),
+        fallback_group="execSortShift",
+    ),
+    # Legacy non-CPS fallback symbols (used only when the corresponding CPS group is absent).
+    WrapPatternSpec(
+        re.compile(rf"^{_FI_SYM_PFX}stepPackLimb___redArg$"),
+        "step6",
+        ("stepPackLimb",),
+        fallback_group="stepPackLimb",
+        is_fallback=True,
+    ),
+    WrapPatternSpec(
+        re.compile(rf"^{_FI_SYM_PFX}stepPackNatDiv___redArg$"),
+        "step6",
+        ("stepPackNatDiv",),
+        fallback_group="stepPackNatDiv",
+        is_fallback=True,
+    ),
+    WrapPatternSpec(
+        re.compile(rf"^{_FI_SYM_PFX}stepPackLimbStd___redArg$"),
+        "step6",
+        ("stepPackLimbStd",),
+        fallback_group="stepPackLimbStd",
+        is_fallback=True,
+    ),
+    WrapPatternSpec(
+        re.compile(rf"^{_FI_SYM_PFX}stepPackNatGcd___redArg$"),
+        "step6",
+        ("stepPackNatGcd",),
+        fallback_group="stepPackNatGcd",
+        is_fallback=True,
+    ),
+    WrapPatternSpec(
+        re.compile(rf"^{_FI_SYM_PFX}stepPackCold___redArg$"),
+        "step_cold",
+        ("stepPackCold",),
+        fallback_group="stepPackCold",
+        is_fallback=True,
+    ),
+    WrapPatternSpec(
+        re.compile(rf"^{_FI_SYM_PFX}execStdKernelHi___redArg$"),
+        "exec3",
+        ("execStd",),
+        fallback_group="stepPackLimbStd",
+        is_fallback=True,
+    ),
+    WrapPatternSpec(
+        re.compile(rf"^{_FI_SYM_PFX}execMemKernelHi___redArg$"),
+        "exec3",
+        ("execMem",),
+        fallback_group="execMem",
+        is_fallback=True,
+    ),
+    WrapPatternSpec(
+        re.compile(rf"^{_FI_SYM_PFX}execScanKernelHiLin___redArg$"),
+        "exec3",
+        ("execScan",),
+        fallback_group="execScan",
+        is_fallback=True,
+    ),
+    WrapPatternSpec(
+        re.compile(rf"^{_FI_SYM_PFX}execLeb128KernelHiLin___redArg$"),
+        "exec3",
+        ("execLeb128",),
+        fallback_group="execLeb128",
+        is_fallback=True,
+    ),
+    WrapPatternSpec(
+        re.compile(rf"^{_FI_SYM_PFX}execIndirectScanHi___redArg$"),
+        "exec3",
+        ("execIndirectScan",),
+        fallback_group="execIndirectScan",
+        is_fallback=True,
+    ),
+    WrapPatternSpec(
+        re.compile(rf"^{_FI_SYM_PFX}execSortShiftHi___redArg$"),
+        "exec3",
+        ("execSortShift",),
+        fallback_group="execSortShift",
+        is_fallback=True,
+    ),
+)
 
-#ifdef HAS_COPY_NL
-extern lean_obj_res __real_lean_copy_sarray_nonlinear(lean_obj_arg a, size_t cap);
-lean_obj_res __wrap_lean_copy_sarray_nonlinear(lean_obj_arg a, size_t cap) {
-  cnt_copy_nonlinear++;
-  return __real_lean_copy_sarray_nonlinear(a, cap);
-}
-#endif
+_PROBE_NONLTO_FASTINTERP_STEMS: tuple[str, ...] = (
+    "Pack64VM",
+    "LimbKernel",
+    "LimbAddKernel",
+    "MemBitKernel",
+    "SortShiftKernel",
+    "Pack64NatDiv",
+)
 
-#ifdef HAS_COPY_SA
-extern lean_obj_res __real_lean_copy_sarray(lean_obj_arg a, size_t cap);
-lean_obj_res __wrap_lean_copy_sarray(lean_obj_arg a, size_t cap) {
-  cnt_copy_sarray++;
-  return __real_lean_copy_sarray(a, cap);
-}
-#endif
 
-#define WRAP_STEP6(sym, key) \
-  extern lean_object *__real_##sym(lean_object *, lean_object *, size_t, lean_object *, lean_object *, lean_object *); \
-  lean_object *__wrap_##sym(lean_object *a, lean_object *b, size_t c, lean_object *d, lean_object *e, lean_object *f) { \
-    cnt_##key++; \
-    return __real_##sym(a, b, c, d, e, f); \
-  }
+def resolve_wrap_targets(
+    defined_syms: AbstractSet[str],
+) -> list[tuple[str, str, tuple[str, ...]]]:
+    """Select live CPS and fallback `-Wl,--wrap` targets from `defined_syms`."""
+    sorted_syms = sorted(defined_syms)
+    targets: list[tuple[str, str, tuple[str, ...]]] = []
+    seen_syms: set[str] = set()
+    satisfied_groups: set[str] = set()
 
-#ifdef HAS_STEP_LIMB
-WRAP_STEP6(lp_LeanQbe_LeanQbe_T_FastInterp_stepPackLimb___redArg, stepPackLimb)
-#endif
-#ifdef HAS_STEP_NATDIV
-WRAP_STEP6(lp_LeanQbe_LeanQbe_T_FastInterp_stepPackNatDiv___redArg, stepPackNatDiv)
-#endif
-#ifdef HAS_STEP_LIMB_STD
-WRAP_STEP6(lp_LeanQbe_LeanQbe_T_FastInterp_stepPackLimbStd___redArg, stepPackLimbStd)
-#endif
-#ifdef HAS_STEP_NATGCD
-WRAP_STEP6(lp_LeanQbe_LeanQbe_T_FastInterp_stepPackNatGcd___redArg, stepPackNatGcd)
-#endif
+    for is_fb in (False, True):
+        for spec in WRAP_PATTERN_SPECS:
+            if spec.is_fallback != is_fb:
+                continue
+            if is_fb and spec.fallback_group in satisfied_groups:
+                continue
+            matched = [
+                sym
+                for sym in sorted_syms
+                if sym not in seen_syms
+                and "___lam__" not in sym
+                and "_match_" not in sym
+                and spec.pattern.match(sym)
+            ]
+            if not matched:
+                continue
+            if not is_fb and spec.fallback_group is not None:
+                satisfied_groups.add(spec.fallback_group)
+            for sym in matched:
+                seen_syms.add(sym)
+                targets.append((sym, spec.kind, spec.keys))
+    return targets
 
-#ifdef HAS_STEP_COLD
-extern lean_object *__real_lp_LeanQbe_LeanQbe_T_FastInterp_stepPackCold___redArg(
-    lean_object *, size_t, lean_object *, lean_object *, lean_object *, uint32_t);
-lean_object *__wrap_lp_LeanQbe_LeanQbe_T_FastInterp_stepPackCold___redArg(
-    lean_object *a, size_t b, lean_object *c, lean_object *d, lean_object *e, uint32_t f) {
-  cnt_stepPackCold++;
-  return __real_lp_LeanQbe_LeanQbe_T_FastInterp_stepPackCold___redArg(a, b, c, d, e, f);
-}
-#endif
 
-#define WRAP_EXEC3(sym, key) \
-  extern lean_object *__real_##sym(lean_object *, lean_object *, lean_object *); \
-  lean_object *__wrap_##sym(lean_object *a, lean_object *b, lean_object *c) { \
-    cnt_##key++; \
-    return __real_##sym(a, b, c); \
-  }
-
-#ifdef HAS_EXEC_STD
-WRAP_EXEC3(lp_LeanQbe_LeanQbe_T_FastInterp_execStdKernelHi___redArg, execStd)
-#endif
-#ifdef HAS_EXEC_MEM
-WRAP_EXEC3(lp_LeanQbe_LeanQbe_T_FastInterp_execMemKernelHi___redArg, execMem)
-#endif
-#ifdef HAS_EXEC_SCAN
-WRAP_EXEC3(lp_LeanQbe_LeanQbe_T_FastInterp_execScanKernelHiLin___redArg, execScan)
-#endif
-#ifdef HAS_EXEC_LIMB
-WRAP_EXEC3(lp_LeanQbe_LeanQbe_T_FastInterp_execLimbKernelHiLin___redArg, execLimb)
-#endif
-#ifdef HAS_EXEC_LIMB_ADD
-WRAP_EXEC3(lp_LeanQbe_LeanQbe_T_FastInterp_execLimbAddHi___redArg, execLimbAdd)
-#endif
-#ifdef HAS_EXEC_LEB128
-WRAP_EXEC3(lp_LeanQbe_LeanQbe_T_FastInterp_execLeb128KernelHiLin___redArg, execLeb128)
-#endif
-#ifdef HAS_EXEC_MEM_BIT
-WRAP_EXEC3(lp_LeanQbe_LeanQbe_T_FastInterp_execMemBitKernelHi___redArg, execMemBit)
-#endif
-#ifdef HAS_EXEC_IND_SCAN
-WRAP_EXEC3(lp_LeanQbe_LeanQbe_T_FastInterp_execIndirectScanHi___redArg, execIndirectScan)
-#endif
-#ifdef HAS_EXEC_SORT_SHIFT
-WRAP_EXEC3(lp_LeanQbe_LeanQbe_T_FastInterp_execSortShiftHi___redArg, execSortShift)
-#endif
-
-__attribute__((destructor)) static void fi_road0_probe_report(void) {
-  fprintf(stderr,
-    "FI_PROBE_COUNTS copy_nonlinear=%llu copy_sarray=%llu "
-    "stepPackLimb=%llu stepPackNatDiv=%llu stepPackLimbStd=%llu "
-    "stepPackNatGcd=%llu stepPackCold=%llu "
-    "execStd=%llu execMem=%llu execScan=%llu execLimb=%llu execLimbAdd=%llu "
-    "execLeb128=%llu execMemBit=%llu execIndirectScan=%llu execSortShift=%llu\n",
-    cnt_copy_nonlinear, cnt_copy_sarray,
-    cnt_stepPackLimb, cnt_stepPackNatDiv, cnt_stepPackLimbStd,
-    cnt_stepPackNatGcd, cnt_stepPackCold,
-    cnt_execStd, cnt_execMem, cnt_execScan, cnt_execLimb, cnt_execLimbAdd,
-    cnt_execLeb128, cnt_execMemBit, cnt_execIndirectScan, cnt_execSortShift);
-}
-"""
+def render_probe_wrap_c(
+    targets: Sequence[tuple[str, str, tuple[str, ...]]],
+) -> str:
+    """Render C `--wrap` shims and `FI_PROBE_COUNTS` destructor for `targets`."""
+    lines: list[str] = [
+        "#include <lean/lean.h>",
+        "#include <stdint.h>",
+        "#include <stdio.h>",
+        "#include <stdlib.h>",
+        "",
+        *[f"static unsigned long long cnt_{k} = 0;" for k in PROBE_COUNTER_KEYS],
+        "",
+    ]
+    sig_templates: dict[str, tuple[str, str, str]] = {
+        "copy": (
+            "lean_obj_res",
+            "lean_obj_arg a, size_t cap",
+            "a, cap",
+        ),
+        "step6": (
+            "lean_object *",
+            "lean_object *a, lean_object *b, size_t c, lean_object *d, lean_object *e, lean_object *f",
+            "a, b, c, d, e, f",
+        ),
+        "step_cold": (
+            "lean_object *",
+            "lean_object *a, size_t b, lean_object *c, lean_object *d, lean_object *e, uint32_t f",
+            "a, b, c, d, e, f",
+        ),
+        "exec3": (
+            "lean_object *",
+            "lean_object *a, lean_object *b, lean_object *c",
+            "a, b, c",
+        ),
+        "sort_core": (
+            "lean_object *",
+            "uint64_t a, uint64_t b, uint8_t c, lean_object *d, uint64_t e, uint64_t f",
+            "a, b, c, d, e, f",
+        ),
+    }
+    for sym, kind, keys in targets:
+        if kind not in sig_templates:
+            raise ValueError(f"Unsupported wrap target kind: {kind!r}")
+        ret_ty, params, call_args = sig_templates[kind]
+        incs = " ".join(f"cnt_{k}++;" for k in keys)
+        lines.extend([
+            f"extern {ret_ty} __real_{sym}({params});",
+            f"{ret_ty} __wrap_{sym}({params}) {{",
+            f"  {incs}",
+            f"  return __real_{sym}({call_args});",
+            "}",
+        ])
+    fmt = " ".join(f"{k}=%llu" for k in PROBE_COUNTER_KEYS)
+    cnt_args = ", ".join(f"cnt_{k}" for k in PROBE_COUNTER_KEYS)
+    lines.extend([
+        "",
+        "__attribute__((destructor)) static void fi_road0_probe_report(void) {",
+        f'  fprintf(stderr, "FI_PROBE_COUNTS {fmt}\\n", {cnt_args});',
+        "}",
+        "",
+    ])
+    return "\n".join(lines)
 
 
 def validate_timeout_s(timeout_s: int) -> int:
@@ -443,17 +615,121 @@ def parse_probe_counts(stderr_text: str) -> dict[str, int]:
     return counts
 
 
-def discover_pack64_symbols(pack64_bin: pathlib.Path) -> set[str]:
-    """Return defined ELF symbol names in static `fi_pack64`."""
-    res = run_checked(["nm", "--defined-only", str(pack64_bin)], timeout=30.0)
+def discover_defined_symbols(paths: Sequence[pathlib.Path]) -> set[str]:
+    """Return defined ELF symbol names across static binaries or non-bitcode `.o` files."""
+    if not paths:
+        return set()
+    res = run_checked(["nm", "--defined-only", *(str(p) for p in paths)], timeout=30.0)
     if res.returncode != 0:
-        raise RuntimeError(f"nm failed on {pack64_bin}: {res.stderr}")
+        joined = ", ".join(str(p) for p in paths)
+        raise RuntimeError(f"nm failed on {joined}: {res.stderr}")
     syms: set[str] = set()
     for line in res.stdout.splitlines():
         parts = line.split()
-        if parts:
+        if parts and not parts[-1].endswith(":"):
             syms.add(parts[-1])
     return syms
+
+
+def discover_pack64_symbols(pack64_bin: pathlib.Path) -> set[str]:
+    """Return defined ELF symbol names in static `fi_pack64`."""
+    return discover_defined_symbols([pack64_bin])
+
+
+def _probe_c_source_map(obj_dir: pathlib.Path) -> dict[str, tuple[pathlib.Path, bool]]:
+    """Map object stem to `(c_source_path, is_rt_c)` for probe-only non-LTO recompiles."""
+    ir_fi = ROOT / ".lake/build/ir/LeanQbe/T/FastInterp"
+    candidates: dict[str, tuple[pathlib.Path, bool]] = {
+        stem: (ir_fi / f"{stem}.c", False) for stem in _PROBE_NONLTO_FASTINTERP_STEMS
+    }
+    candidates["fi_pack64_rt"] = (PERF_DIR / "fi_pack64_rt.c", True)
+    candidates["fi_pack64_rt_compat"] = (obj_dir / "fi_pack64_rt_compat.c", True)
+    return {
+        stem: (c_path, is_rt)
+        for stem, (c_path, is_rt) in candidates.items()
+        if c_path.is_file()
+    }
+
+
+def _compile_nonlto_probe_objects(
+    *,
+    objs: list[pathlib.Path],
+    obj_dir: pathlib.Path,
+    tc_dir: pathlib.Path,
+    clang23: pathlib.Path,
+) -> tuple[list[pathlib.Path], list[pathlib.Path]]:
+    """Compile key VM/runtime C files with `-fsemantic-interposition` and no ThinLTO for probe use.
+
+    Leaves `obj_dir` (and the production `fi_pack64` binary) completely untouched.
+    """
+    src_map = _probe_c_source_map(obj_dir)
+    if not src_map:
+        return list(objs), []
+
+    probe_obj_dir = obj_dir.parent / "fi_road0_probe_objs"
+    probe_obj_dir.mkdir(parents=True, exist_ok=True)
+    lean_flags = [
+        "--target=x86_64-linux-gnu",
+        "--sysroot",
+        str(tc_dir),
+        "-nostdinc",
+        "-isystem",
+        str(tc_dir / "include/clang"),
+        "-O2",
+        "-DNDEBUG",
+        "-DLEAN_EXPORTING",
+        "-ffunction-sections",
+        "-fdata-sections",
+        "-fPIC",
+        "-fsemantic-interposition",
+        "-Wno-unused-command-line-argument",
+        "-I",
+        str(tc_dir / "include"),
+    ]
+    rt_flags = [
+        "--target=x86_64-linux-gnu",
+        "-isystem",
+        str(tc_dir / "include/clang"),
+        "-std=gnu11",
+        "-O2",
+        "-DNDEBUG",
+        "-DLEAN_EXPORTING",
+        "-ffunction-sections",
+        "-fdata-sections",
+        "-fPIC",
+        "-fsemantic-interposition",
+        "-Wno-unused-command-line-argument",
+        "-I",
+        str(tc_dir / "include"),
+    ]
+
+    link_objs: list[pathlib.Path] = []
+    rebuilt_objs: list[pathlib.Path] = []
+    compile_jobs: list[tuple[pathlib.Path, list[str]]] = []
+    for o_path in objs:
+        entry = src_map.get(o_path.stem)
+        if entry is None:
+            link_objs.append(o_path)
+            continue
+        c_src, is_rt = entry
+        out_o = probe_obj_dir / o_path.name
+        flags = rt_flags if is_rt else lean_flags
+        cmd = [str(clang23), *flags, "-c", str(c_src), "-o", str(out_o)]
+        compile_jobs.append((c_src, cmd))
+        link_objs.append(out_o)
+        rebuilt_objs.append(out_o)
+
+    if compile_jobs:
+        workers = min(len(compile_jobs), max(1, os.cpu_count() or 4), 8)
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            futs = [(c_src, ex.submit(run_checked, cmd, timeout=120.0)) for c_src, cmd in compile_jobs]
+            for c_src, fut in futs:
+                res = fut.result()
+                if res.returncode != 0:
+                    raise RuntimeError(
+                        f"Failed compiling non-LTO probe object for {c_src}:\n{res.stderr or res.stdout}"
+                    )
+    return link_objs, rebuilt_objs
 
 
 def build_wrap_probe_binary(
@@ -464,7 +740,8 @@ def build_wrap_probe_binary(
     out_probe_bin: pathlib.Path,
     vm_flags_mode: str = "auto",
 ) -> tuple[pathlib.Path, list[str]]:
-    """Link an instrumented `-Wl,--wrap` clone of `fi_pack64` using existing unmodified .o files."""
+    """Build a separate non-ThinLTO `-Wl,--wrap` probe binary without modifying `fi_pack64`."""
+    del vm_flags_mode  # Production flags are intentionally bypassed for probe-only interposition.
     if arch != "x86_64":
         raise ValueError(f"Host -Wl,--wrap probe currently supports x86_64, got {arch}")
     if not obj_dir.is_dir():
@@ -473,22 +750,27 @@ def build_wrap_probe_binary(
     if not objs:
         raise FileNotFoundError(f"No .o files found in {obj_dir}")
 
-    defined_syms = discover_pack64_symbols(pack64_bin)
     tc_dir = stg_fi.find_lean_toolchain_dir(ROOT)
     clang23 = tc_dir / "bin/clang"
 
-    wrap_macros: list[str] = []
-    wrap_ldflags: list[str] = []
-    wrapped_keys: list[str] = []
-    for sym, macro, key in WRAP_SPECS:
-        if sym in defined_syms:
-            wrap_macros.append(f"-D{macro}=1")
-            wrap_ldflags.append(f"-Wl,--wrap={sym}")
-            wrapped_keys.append(key)
+    link_objs, rebuilt_objs = _compile_nonlto_probe_objects(
+        objs=objs,
+        obj_dir=obj_dir,
+        tc_dir=tc_dir,
+        clang23=clang23,
+    )
+    defined_syms = discover_pack64_symbols(pack64_bin)
+    existing_rebuilt = [p for p in rebuilt_objs if p.is_file()]
+    if existing_rebuilt:
+        defined_syms |= discover_defined_symbols(existing_rebuilt)
+
+    targets = resolve_wrap_targets(defined_syms)
+    wrap_ldflags = [f"-Wl,--wrap={sym}" for sym, _, _ in targets]
+    wrapped_keys = list(dict.fromkeys(key for _, _, keys in targets for key in keys))
 
     probe_c = obj_dir.parent / "fi_road0_wrap_probe.c"
     probe_o = obj_dir.parent / "fi_road0_wrap_probe.o"
-    probe_c.write_text(PROBE_WRAP_C, encoding="utf-8")
+    probe_c.write_text(render_probe_wrap_c(targets), encoding="utf-8")
 
     compile_cmd = [
         str(clang23),
@@ -504,7 +786,6 @@ def build_wrap_probe_binary(
         "-Werror",
         "-I",
         str(tc_dir / "include"),
-        *wrap_macros,
         "-c",
         str(probe_c),
         "-o",
@@ -514,33 +795,20 @@ def build_wrap_probe_binary(
     if c_res.returncode != 0:
         raise RuntimeError(f"Failed compiling wrap probe C:\n{c_res.stderr or c_res.stdout}")
 
-    vm_extra = stg_fi.resolve_vm_flags(arch, vm_flags_mode, vm_engine="raw")
-    lto_mllvm: list[str] = []
-    i_fl = 0
-    while i_fl < len(vm_extra):
-        if vm_extra[i_fl] == "-mllvm" and i_fl + 1 < len(vm_extra):
-            lto_mllvm.append(f"-Wl,-mllvm,{vm_extra[i_fl + 1]}")
-            i_fl += 2
-        else:
-            i_fl += 1
-
     link_cmd = [
         str(clang23),
         "--target=x86_64-linux-gnu",
         f"-B{tc_dir / 'bin'}",
         "-fuse-ld=lld",
-        "-flto=thin",
-        "-O3",
-        "-fno-semantic-interposition",
+        "-Wl,--lto-O0",
         "-Wno-unused-command-line-argument",
-        *lto_mllvm,
         "-static",
         "-rtlib=libgcc",
         "--unwindlib=libgcc",
         "-Wl,--gc-sections",
         *wrap_ldflags,
         str(probe_o),
-        *[str(o) for o in objs],
+        *[str(o) for o in link_objs],
         "-o",
         str(out_probe_bin),
     ]
@@ -785,12 +1053,12 @@ def format_gate_markdown(report: dict[str, Any]) -> str:
             "",
             "### Dynamic Kernel Coverage & Linear COW Probe",
             "",
-            "| Probe | `copy_nonlinear` | `execStd` | `execMem` | `execScan` | `execLeb128` | `execMemBit` | `execIndScan` | `execSortShift` | `stepPackCold` |",
-            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+            "| Probe | `copy_nonlinear` | `execStd` | `execMem` | `execScan` | `execLeb128` | `execMemBit` | `execIndScan` | `execSortShift` | `execAddMul` | `execFloat64` | `stepPackCold` |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
         ])
         for pname, counts in dyn["per_probe"].items():
             lines.append(
-                "| {name} | {cnl} | {estd} | {emem} | {escn} | {eleb} | {embt} | {eind} | {ess} | {cold} |".format(
+                "| {name} | {cnl} | {estd} | {emem} | {escn} | {eleb} | {embt} | {eind} | {ess} | {eam} | {ef64} | {cold} |".format(
                     name=pname,
                     cnl=counts.get("copy_nonlinear", 0),
                     estd=counts.get("execStd", 0),
@@ -800,6 +1068,8 @@ def format_gate_markdown(report: dict[str, Any]) -> str:
                     embt=counts.get("execMemBit", 0),
                     eind=counts.get("execIndirectScan", 0),
                     ess=counts.get("execSortShift", 0),
+                    eam=counts.get("execAddMul", 0),
+                    ef64=counts.get("execFloat64", 0),
                     cold=counts.get("stepPackCold", 0),
                 )
             )

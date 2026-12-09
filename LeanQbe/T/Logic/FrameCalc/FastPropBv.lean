@@ -1,8 +1,7 @@
 module
 
 import LeanQbe.T.Logic.FrameCalc.FastPropLemmas
-public import Lean.Meta.Tactic.Grind.Main
-meta import Lean.Meta.Tactic.Grind.Main
+public meta import Lean.Meta.Tactic.Grind.Main
 
 /-!
 # `framecalc` affine `BitVec` normalizer, `BitVec.toNat` steps, and E-graph address helpers
