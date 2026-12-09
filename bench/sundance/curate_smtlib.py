@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
-"""Stratified anti-overfitting benchmark curator for Sundance (`SUN-ROAD-3`).
+"""Stratified anti-overfitting benchmark curator for Sundance (`SUN-ROAD-3` / `SUN-W1-7`).
 
 Supports both:
 1. External SMT-LIB2 archive ingestion (`--input-dir`) with automatic alpha-
    normalized AST SHA-256 deduplication blocking identical/alpha-renamed
-   clones across `dev` and `held-out`.
-2. Deterministic stratified synthesis across all 12 theories (`QF_BOOL`, `QF_UF`,
-   `QF_BV`, `QF_IDL`, `QF_RDL`, `QF_LRA`, `QF_LIA`, `QF_LIRA`, `QF_UFLIA`,
-   `QF_UFLRA`, `QF_DT`, `Quant`), 4 difficulty tiers, and exact 50/50 SAT/UNSAT
-   balance, merged with LeanQbe VCs from `export_leanqbe_vcs.py`:
-   - `dev`: 240 SMT-LIB2 (20/theory) + 80 LeanQbe VCs = 320 instances
-   - `held-out`: 1,800 SMT-LIB2 (150/theory) + 300 LeanQbe VCs = 2,100 instances
-   with proven `dev ∩ held-out == ∅` under both `smt2_sha256` and
+   clones across `dev`, `held-out`, and `full` tiers.
+2. Deterministic stratified synthesis across the 12 core theories (`QF_BOOL`,
+   `QF_UF`, `QF_BV`, `QF_IDL`, `QF_RDL`, `QF_LRA`, `QF_LIA`, `QF_LIRA`,
+   `QF_UFLIA`, `QF_UFLRA`, `QF_DT`, `Quant`) plus the 3 array strata (`QF_AX`,
+   `QF_ABV`, `QF_AUFLIA`), 4 difficulty tiers, and exact 50/50 SAT/UNSAT balance,
+   merged with LeanQbe VCs from `export_leanqbe_vcs.py`:
+   - `dev`:      240 SMT-LIB2 (20/theory across 12 core) + 80 LeanQbe VCs = 320
+   - `held-out`: 2,100 SMT-LIB2 (150/core + 100/array) + 300 LeanQbe VCs = 2,400
+   - `full`:     4,800 SMT-LIB2 (320/theory across all 15) + 400 LeanQbe VCs = 5,200
+   with proven pairwise disjointness under both `smt2_sha256` and
    `norm_ast_sha256`.
 """
 
@@ -52,6 +54,14 @@ THEORIES: tuple[str, ...] = (
     "Quant",
 )
 
+ARRAY_THEORIES: tuple[str, ...] = (
+    "QF_AX",
+    "QF_ABV",
+    "QF_AUFLIA",
+)
+
+ALL_THEORIES: tuple[str, ...] = THEORIES + ARRAY_THEORIES
+
 TIERS: tuple[str, ...] = (
     "<10ms",
     "10-200ms",
@@ -78,22 +88,30 @@ _SRC_SHORT = {
 
 
 def _salt(split: str, theory_idx: int, k: int) -> int:
-  """Return strictly disjoint integers across `dev` (odd >=1) and `held-out` (even >=1000)."""
+  """Return strictly disjoint integers across `dev` (odd), `held-out` [1000..], `full` [20000..]."""
   raw = k * 31 + theory_idx + 1
   if split == "dev":
     return 2 * raw + 1
-  return 1000 + 2 * raw
+  if split == "held-out":
+    return 1000 + 2 * raw
+  if split == "full":
+    return 20000 + 2 * raw
+  raise ValueError(f"Unsupported split {split!r}")
 
 
 def _chain_len(tier: str, split: str) -> int:
   t = _TIER_MAP[tier]
   base = {"<10ms": 3, "10-200ms": 6, "0.2-5s": 10, "5-30s": 15}[t]
-  return base if split == "dev" else base + 1
+  if split == "dev":
+    return base
+  if split == "held-out":
+    return base + 1
+  return base + 2
 
 
 def _synth_qf_bool(split: str, k: int, tier: str, status: str) -> str:
   ti = TIERS.index(_TIER_MAP[tier])
-  n = (5 + ti * 3) + (0 if split == "dev" else 2)
+  n = (5 + ti * 3) + (0 if split == "dev" else (2 if split == "held-out" else 4))
   s = _salt(split, 0, k)
   rng = random.Random(s)
   decls = "".join(f"(declare-const p{i} Bool)\n" for i in range(n))
@@ -136,7 +154,7 @@ def _synth_qf_uf(split: str, k: int, tier: str, status: str) -> str:
   for step in range(n_side):
     a, b = order[step % n], order[(step * 3 + 1) % n]
     eqs.append(f"(assert (= (h u{a} u{b}) (h u{order[0]} u{order[0]})))")
-  wrap_d = 1 + (k // 4) + (0 if split == "dev" else 40)
+  wrap_d = 1 + (k // 4) + (0 if split == "dev" else (40 if split == "held-out" else 130))
   wrap = f"{'(f ' * wrap_d}u{order[0]}{')' * wrap_d}"
   wrap_end = f"{'(f ' * wrap_d}u{order[-1]}{')' * wrap_d}"
   if status == "sat":
@@ -147,10 +165,13 @@ def _synth_qf_uf(split: str, k: int, tier: str, status: str) -> str:
 
 
 def _synth_qf_bv(split: str, k: int, tier: str, status: str) -> str:
-  w_map_dev = (8, 16, 24, 32)
-  w_map_ho = (10, 18, 28, 64)
+  w_maps = {
+      "dev": (8, 16, 24, 32),
+      "held-out": (10, 18, 28, 64),
+      "full": (12, 20, 36, 48),
+  }
   ti = TIERS.index(_TIER_MAP[tier])
-  w = (w_map_dev if split == "dev" else w_map_ho)[ti]
+  w = w_maps[split][ti]
   s = _salt(split, 2, k)
   mask = (1 << w) - 1
   c = (s * 29 + 3) & mask
@@ -318,6 +339,90 @@ def _synth_quant(split: str, k: int, tier: str, status: str) -> str:
   return f"(set-logic UFLIA)\n{decls}{ax}{base}{tail}\n(check-sat)\n"
 
 
+def _synth_qf_ax(split: str, k: int, tier: str, status: str) -> str:
+  del tier  # Array arity is keyed directly to k % 4 and split to guarantee unique ASTs.
+  m = 3 + (k % 4)
+  pad_steps = 1 + (k // 4) + (0 if split == "held-out" else (40 if split == "full" else 0))
+  decls = "(declare-sort I 0)\n(declare-sort E 0)\n(declare-const a0 (Array I E))\n"
+  decls += "".join(f"(declare-const i{j} I)\n(declare-const v{j} E)\n" for j in range(m))
+  arr = "a0"
+  for j in range(m):
+    arr = f"(store {arr} i{j} v{j})"
+  idx_list = " ".join(f"i{j}" for j in range(m))
+  distinct_assert = f"(assert (distinct {idx_list}))\n"
+  # Vary both arity m and assertion count pad_steps across k and split so alpha-normalized ASTs stay disjoint.
+  pads = "".join(
+      f"(assert (= (select a0 i{p % m}) (select a0 i{p % m})))\n" for p in range(pad_steps)
+  )
+  target = f"(assert (= (select {arr} i0) v0))" if status == "sat" else f"(assert (not (= (select {arr} i0) v0)))"
+  return f"(set-logic QF_AX)\n{decls}{distinct_assert}{pads}{target}\n(check-sat)\n"
+
+
+def _synth_qf_abv(split: str, k: int, tier: str, status: str) -> str:
+  ti = TIERS.index(_TIER_MAP[tier])
+  if split == "dev":
+    w = (8, 16, 24, 32)[ti]
+  elif split == "held-out":
+    w = (16, 24, 32, 64)[ti]
+  else:
+    w = (20, 28, 40, 48)[ti]
+  s = _salt(split, 13, k)
+  mask = (1 << w) - 1
+  c1 = s & mask
+  c2 = (s * 17 + 3) & mask
+  c3 = (s * 31 + 7) & mask
+  decls = (
+      f"(declare-const mem (Array (_ BitVec {w}) (_ BitVec {w})))\n"
+      f"(declare-const idx (_ BitVec {w}))\n"
+      f"(declare-const val (_ BitVec {w}))\n"
+      f"(declare-const alt (_ BitVec {w}))\n"
+  )
+  mem1 = "(store mem idx val)"
+  mem2 = f"(store {mem1} (bvadd idx (_ bv1 {w})) alt)"
+  if status == "sat":
+    body = (
+        f"(assert (= idx (_ bv{c1} {w})))\n"
+        f"(assert (= val (_ bv{c2} {w})))\n"
+        f"(assert (= alt (_ bv{c3} {w})))\n"
+        f"(assert (= (select {mem2} idx) (_ bv{c2} {w})))\n"
+        f"(assert (= (select {mem2} (bvadd idx (_ bv1 {w}))) (_ bv{c3} {w})))\n"
+    )
+  else:
+    body = (
+        f"(assert (= val (_ bv{c2} {w})))\n"
+        f"(assert (= alt (_ bv{c3} {w})))\n"
+        f"(assert (= (select {mem2} idx) (bvadd val (_ bv1 {w}))))\n"
+    )
+  return f"(set-logic QF_ABV)\n{decls}{body}(check-sat)\n"
+
+
+def _synth_qf_auflia(split: str, k: int, tier: str, status: str) -> str:
+  n = _chain_len(tier, split)
+  s = _salt(split, 14, k)
+  lo = s
+  decls = "(declare-fun h (Int) Int)\n(declare-const a (Array Int Int))\n(declare-const i Int)\n(declare-const j Int)\n"
+  a1 = "(store a i (h i))"
+  if status == "sat":
+    body = (
+        f"(assert (= i {lo}))\n"
+        "(assert (= j (+ i 1)))\n"
+        f"(assert (= (h {lo}) {lo + n}))\n"
+        f"(assert (= (select {a1} i) {lo + n}))\n"
+        f"(assert (= (select (store {a1} j (h j)) j) (h (+ i 1))))\n"
+    )
+  else:
+    a2 = f"(store {a1} (+ i 1) (+ (h i) 1))"
+    body = (
+        f"(assert (<= {lo} i))\n"
+        f"(assert (<= i {lo + 1}))\n"
+        "(assert (= j (+ i 1)))\n"
+        f"(assert (= (h {lo}) {lo + n}))\n"
+        f"(assert (= (h {lo + 1}) {lo + n}))\n"
+        f"(assert (not (= (select {a2} i) {lo + n})))\n"
+    )
+  return f"(set-logic QF_AUFLIA)\n{decls}{body}(check-sat)\n"
+
+
 _SYNTH_TABLE = {
     "QF_BOOL": _synth_qf_bool,
     "QF_UF": _synth_qf_uf,
@@ -331,6 +436,9 @@ _SYNTH_TABLE = {
     "QF_UFLRA": _synth_qf_uflra,
     "QF_DT": _synth_qf_dt,
     "Quant": _synth_quant,
+    "QF_AX": _synth_qf_ax,
+    "QF_ABV": _synth_qf_abv,
+    "QF_AUFLIA": _synth_qf_auflia,
 }
 
 
@@ -374,8 +482,14 @@ _LOGIC_RE = re.compile(r"\(set-logic\s+([A-Za-z0-9_]+)\)")
 def _classify_external_smt2(src: str) -> tuple[str, str]:
   logic_m = _LOGIC_RE.search(src)
   raw_logic = logic_m.group(1) if logic_m else "UF"
+  alias_map = {
+      "QF_ALIA": "QF_AUFLIA",
+      "QF_AUFBV": "QF_ABV",
+  }
   if raw_logic in _SYNTH_TABLE:
     theory = raw_logic
+  elif raw_logic in alias_map:
+    theory = alias_map[raw_logic]
   elif "FORALL" in src.upper() or "EXISTS" in src.upper() or raw_logic in ("UF", "LIA", "LRA", "UFLIA", "AUFLIA", "BV"):
     theory = "Quant"
   else:
@@ -456,21 +570,56 @@ def _compact_vc_gen(args: dict[str, Any]) -> list[Any]:
   raise ValueError(f"Unknown VC kind {kind!r}")
 
 
+def curate_external_tiers(
+    input_dir: Path,
+    *,
+    dev_ratio: float = 0.10,
+    heldout_ratio: float = 0.35,
+    seed: int = 202607,
+) -> dict[str, Any]:
+  """Ingest `.smt2` files from `input_dir` into disjoint `dev`, `held-out`, and `full` tiers."""
+  dev_raw, rest_raw, stats = ingest_external_dir(input_dir, dev_ratio=dev_ratio, seed=seed)
+  # Normalize external items so they satisfy compact manifest + disjointness schema.
+  def _norm_ext(it: dict[str, Any]) -> dict[str, Any]:
+    out = dict(it)
+    out.setdefault("s", "smt")
+    if "ast_sha256" not in out and "norm_ast_sha256" in out:
+      out["ast_sha256"] = out["norm_ast_sha256"]
+    return out
+  dev_items = [_norm_ext(x) for x in dev_raw]
+  rest_items = [_norm_ext(x) for x in rest_raw]
+  n_ho = int(round(stats["unique"] * heldout_ratio)) if rest_items else 0
+  ho_items = rest_items[:n_ho] if n_ho > 0 else []
+  full_items = rest_items[n_ho:]
+  return {
+      "dev": dev_items,
+      "held-out": ho_items,
+      "full": full_items,
+      "stats": stats,
+  }
+
+
 def build_split_manifest(split: str) -> list[dict[str, Any]]:
-  """Construct complete stratified manifest for `dev` (320) or `held-out` (2,100)."""
+  """Construct complete stratified manifest for `dev` (320), `held-out` (2,400), or `full` (5,200)."""
   if split == "dev":
-    per_theory = 20
+    theory_counts = {th: 20 for th in THEORIES}
+    sp_tag = "d"
   elif split == "held-out":
-    per_theory = 150
+    theory_counts = {th: 150 for th in THEORIES}
+    for th in ARRAY_THEORIES:
+      theory_counts[th] = 100
+    sp_tag = "h"
+  elif split == "full":
+    theory_counts = {th: 320 for th in ALL_THEORIES}
+    sp_tag = "f"
   else:
     raise ValueError(f"Unsupported split {split!r}")
 
-  sp_tag = "d" if split == "dev" else "h"
   entries: list[dict[str, Any]] = []
   seen_exact: set[str] = set()
   seen_norm: set[str] = set()
 
-  for theory in THEORIES:
+  for theory, per_theory in theory_counts.items():
     fn = _SYNTH_TABLE[theory]
     tshort = theory.lower()
     for k in range(per_theory):
@@ -532,14 +681,22 @@ def verify_disjoint(dev_entries: Sequence[dict[str, Any]], ho_entries: Sequence[
   dev_norm = {e["ast_sha256"] for e in dev_entries}
   ho_norm = {e["ast_sha256"] for e in ho_entries}
   if dev_exact & ho_exact:
-    raise AssertionError(f"Exact SHA-256 overlap between dev and held-out: {len(dev_exact & ho_exact)}")
+    raise AssertionError(f"Exact SHA-256 overlap: {len(dev_exact & ho_exact)}")
   if dev_norm & ho_norm:
     raise AssertionError(f"Normalized AST SHA-256 overlap: {len(dev_norm & ho_norm)}")
 
 
+def verify_pairwise_disjoint(named_splits: dict[str, Sequence[dict[str, Any]]]) -> None:
+  """Assert strict pairwise empty intersection across all named manifest splits."""
+  names = list(named_splits.keys())
+  for i in range(len(names)):
+    for j in range(i + 1, len(names)):
+      verify_disjoint(named_splits[names[i]], named_splits[names[j]])
+
+
 def write_compact_manifest(path: Path, split: str, entries: Sequence[dict[str, Any]]) -> bytes:
   """Write compact JSON manifest staying safely below CI 100 KB non-Lean file cap."""
-  smtlib_count = sum(1 for e in entries if e["s"] == "smt")
+  smtlib_count = sum(1 for e in entries if e.get("s", "smt") == "smt")
   vc_count = len(entries) - smtlib_count
   lines = [
       '{"version":1,"split":'
@@ -557,7 +714,7 @@ def write_compact_manifest(path: Path, split: str, entries: Sequence[dict[str, A
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-  ap = argparse.ArgumentParser(description="Curate Sundance dev/held-out stratified benchmark suites")
+  ap = argparse.ArgumentParser(description="Curate Sundance dev/held-out/full stratified benchmark suites")
   ap.add_argument(
       "--dev-manifest",
       type=Path,
@@ -570,27 +727,65 @@ def main(argv: Sequence[str] | None = None) -> int:
       default=None,
       help="Optional out-of-repo path for held-out manifest JSON",
   )
+  ap.add_argument(
+      "--full-manifest",
+      type=Path,
+      default=None,
+      help="Optional out-of-repo path for full (>= 5,000) manifest JSON",
+  )
   ap.add_argument("--input-dir", type=Path, default=None, help="Optional external SMT-LIB dir")
   ap.add_argument("--materialize-dir", type=Path, default=None, help="Optional .smt2 output tree")
-  ap.add_argument("--verify-disjoint", action="store_true", help="Build both splits and assert disjointness")
+  ap.add_argument(
+      "--materialize-split",
+      choices=("dev", "held-out", "full"),
+      default="dev",
+      help="Which split to materialize into --materialize-dir (default: dev)",
+  )
+  ap.add_argument("--verify-disjoint", action="store_true", help="Build all splits and assert disjointness")
   args = ap.parse_args(argv)
 
   if args.input_dir is not None:
-    ext_dev, ext_ho, stats = ingest_external_dir(args.input_dir)
-    print(json.dumps({"mode": "external_ingest", **stats, "dev": len(ext_dev), "held_out": len(ext_ho)}))
+    tiers = curate_external_tiers(args.input_dir)
+    if args.heldout_manifest is not None:
+      write_compact_manifest(args.heldout_manifest, "held-out", tiers["held-out"])
+    if args.full_manifest is not None:
+      write_compact_manifest(args.full_manifest, "full", tiers["full"])
+    print(
+        json.dumps(
+            {
+                "mode": "external_ingest",
+                **tiers["stats"],
+                "dev": len(tiers["dev"]),
+                "held_out": len(tiers["held-out"]),
+                "full": len(tiers["full"]),
+            }
+        )
+    )
     return 0
 
   dev_entries = build_split_manifest("dev")
-  ho_entries = build_split_manifest("held-out") if (args.verify_disjoint or args.heldout_manifest) else []
+  need_ho = args.verify_disjoint or args.heldout_manifest is not None or args.materialize_split == "held-out"
+  need_full = args.verify_disjoint or args.full_manifest is not None or args.materialize_split == "full"
+  ho_entries = build_split_manifest("held-out") if need_ho else []
+  full_entries = build_split_manifest("full") if need_full else []
+
+  built_splits: dict[str, Sequence[dict[str, Any]]] = {"dev": dev_entries}
   if ho_entries:
-    verify_disjoint(dev_entries, ho_entries)
+    built_splits["held-out"] = ho_entries
+  if full_entries:
+    built_splits["full"] = full_entries
+  if len(built_splits) > 1:
+    verify_pairwise_disjoint(built_splits)
 
   blob = write_compact_manifest(args.dev_manifest, "dev", dev_entries)
   if args.heldout_manifest is not None:
     write_compact_manifest(args.heldout_manifest, "held-out", ho_entries)
+  if args.full_manifest is not None:
+    write_compact_manifest(args.full_manifest, "full", full_entries)
 
   if args.materialize_dir is not None:
-    for ent in dev_entries:
+    target_entries = built_splits[args.materialize_split]
+    for ent in target_entries:
       p = args.materialize_dir / ent["rel_path"]
       p.parent.mkdir(parents=True, exist_ok=True)
       p.write_text(materialize_entry(ent), encoding="utf-8")
@@ -601,6 +796,7 @@ def main(argv: Sequence[str] | None = None) -> int:
               "dev_total": len(dev_entries),
               "dev_manifest_bytes": len(blob),
               "held_out_total": len(ho_entries),
+              "full_total": len(full_entries),
           }
       )
   )

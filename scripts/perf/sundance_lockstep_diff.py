@@ -964,6 +964,20 @@ int main(int argc, char **argv) {
 """
 
 
+DEFAULT_LANES: str = (
+    "c0,asan,qbe_arm64" if platform.machine().lower() in ("aarch64", "arm64") else "c0,asan,qbe_x64"
+)
+TIER1_THEORIES: tuple[str, ...] = tuple(curate_smtlib.THEORIES)
+
+
+def default_lanes_for_host(machine: str | None = None) -> tuple[str, ...]:
+    """Return host-native runnable lockstep lanes for x86_64 or aarch64."""
+    arch = (machine or platform.machine()).lower()
+    if arch in ("aarch64", "arm64"):
+        return ("c0", "asan", "qbe_arm64")
+    return ("c0", "asan", "qbe_x64")
+
+
 def parse_lanes(raw: str) -> list[str]:
     out: list[str] = []
     for tok in raw.split(","):
@@ -1371,6 +1385,29 @@ def select_smoke_entries(
     return selected
 
 
+def select_tier1_entries(
+    manifest_entries: Sequence[dict[str, Any]],
+    theories: Sequence[str] = TIER1_THEORIES,
+    limit: int | None = None,
+) -> list[dict[str, Any]]:
+    """Select 1 fast SAT + 1 fast UNSAT case across every Tier-1 core theory (`24` cases)."""
+    selected: list[dict[str, Any]] = []
+    tier_rank = {"<10ms": 0, "10-200ms": 1, "0.2-5s": 2, "5-30s": 3}
+    for th in theories:
+        th_rows = sorted(
+            (e for e in manifest_entries if e.get("theory") == th),
+            key=lambda e: (tier_rank.get(str(e.get("t", "")), 9), 0 if e.get("s") == "smt" else 1),
+        )
+        sat_pick = next((e for e in th_rows if e.get("expected_status") == "sat"), None)
+        unsat_pick = next((e for e in th_rows if e.get("expected_status") == "unsat"), None)
+        if sat_pick is None or unsat_pick is None:
+            raise ValueError(f"Tier-1 manifest missing SAT/UNSAT coverage for theory {th!r}")
+        selected.extend((unsat_pick, sat_pick))
+    if limit is not None:
+        selected = selected[:limit]
+    return selected
+
+
 def format_lockstep_markdown(reports: Sequence[dict[str, Any]]) -> str:
     """Render a concise Markdown summary table of cross-lane FNV-64 lockstep results."""
     total = len(reports)
@@ -1406,14 +1443,23 @@ def format_lockstep_markdown(reports: Sequence[dict[str, Any]]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def load_cases_from_arg(path: pathlib.Path, smoke: bool, limit: int | None) -> list[tuple[str, str, str]]:
+def load_cases_from_arg(
+    path: pathlib.Path,
+    smoke: bool,
+    limit: int | None,
+    *,
+    tier1: bool = False,
+) -> list[tuple[str, str, str]]:
     """Load `(case_id, theory, smt2_text)` tuples from a manifest JSON or `.smt2` file."""
     if path.suffix == ".json":
         data = json.loads(path.read_text(encoding="utf-8"))
         entries = data["entries"]
-        chosen = select_smoke_entries(entries, per_theory=2, limit=limit) if smoke else (
-            entries[:limit] if limit is not None else entries
-        )
+        if tier1:
+            chosen = select_tier1_entries(entries, limit=limit)
+        elif smoke:
+            chosen = select_smoke_entries(entries, per_theory=2, limit=limit)
+        else:
+            chosen = entries[:limit] if limit is not None else entries
         return [(e["id"], e["theory"], curate_smtlib.materialize_entry(e)) for e in chosen]
     return [(path.stem, "SMT2", path.read_text(encoding="utf-8"))]
 
@@ -1436,9 +1482,19 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Run stratified fast smoke lockstep gate across all theories in manifest_dev.json.",
     )
     ap.add_argument(
+        "--tier1",
+        nargs="?",
+        const="__DEFAULT_MANIFEST__",
+        default=None,
+        help="Run <5s Tier-1 12-theory CI lockstep sentinel across SAT+UNSAT pairs in manifest_dev.json.",
+    )
+    ap.add_argument(
         "--lanes",
-        default="c0,asan,qbe_x64",
-        help="Comma-separated lanes to compare (default: c0,asan,qbe_x64; optional qbe_arm64).",
+        default=DEFAULT_LANES,
+        help=(
+            f"Comma-separated lanes to compare (host default: {DEFAULT_LANES}; "
+            f"supported: {', '.join(SUPPORTED_LANES)})."
+        ),
     )
     ap.add_argument("--limit", type=int, default=None, help="Cap number of instances run.")
     ap.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_S, help="Per-lane timeout (s).")
@@ -1456,20 +1512,24 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    t_total0 = time.monotonic()
     ap = build_arg_parser()
     args = ap.parse_args(argv)
     lanes = parse_lanes(args.lanes)
 
-    smoke_mode = args.smoke is not None
+    tier1_mode = args.tier1 is not None
+    smoke_mode = (args.smoke is not None) and not tier1_mode
     targets: list[pathlib.Path] = list(args.inputs)
-    if args.smoke and args.smoke != "__DEFAULT_MANIFEST__":
+    if args.tier1 and args.tier1 != "__DEFAULT_MANIFEST__":
+        targets.insert(0, pathlib.Path(args.tier1))
+    elif args.smoke and args.smoke != "__DEFAULT_MANIFEST__":
         targets.insert(0, pathlib.Path(args.smoke))
     if not targets:
         targets = [ROOT / "bench/sundance/manifest_dev.json"]
 
     cases: list[tuple[str, str, str]] = []
     for tgt in targets:
-        cases.extend(load_cases_from_arg(tgt, smoke=smoke_mode, limit=args.limit))
+        cases.extend(load_cases_from_arg(tgt, smoke=smoke_mode, limit=args.limit, tier1=tier1_mode))
     if args.limit is not None:
         cases = cases[: args.limit]
     if not cases:
@@ -1486,9 +1546,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     runnable = [l for l in lanes if l in bins and not bins[l].name.endswith(".o")]
     fault_lane = runnable[-1] if (args.inject_fault and runnable) else None
 
-    reports: list[dict[str, Any]] = []
-    for cid, theory, smt2 in cases:
-        rep = diagnose_instance(
+    t_exec0 = time.monotonic()
+    max_workers = min(len(cases), max(1, args.jobs))
+
+    def _run_case(item: tuple[str, str, str]) -> dict[str, Any]:
+        cid, theory, smt2 = item
+        return diagnose_instance(
             cid,
             theory,
             smt2,
@@ -1498,16 +1561,35 @@ def main(argv: Sequence[str] | None = None) -> int:
             fault_spec=args.inject_fault,
             timeout_s=args.timeout,
         )
-        reports.append(rep)
+
+    if max_workers > 1:
+        with ThreadPoolExecutor(max_workers=max_workers) as ex:
+            reports = list(ex.map(_run_case, cases))
+    else:
+        reports = [_run_case(item) for item in cases]
+
+    exec_ms = (time.monotonic() - t_exec0) * 1000.0
+    total_ms = (time.monotonic() - t_total0) * 1000.0
+    covered_theories = sorted({r["theory"] for r in reports})
+    missing_tier1: list[str] = []
+    if tier1_mode and args.limit is None:
+        missing_tier1 = [th for th in TIER1_THEORIES if th not in covered_theories]
 
     diverged = [r for r in reports if not r["lockstep"]]
+    empty_traces = [r for r in reports if r["event_count"] <= 0]
     summary = {
         "schema": "sundance_lockstep_v1",
+        "tier": "tier1" if tier1_mode else ("smoke" if smoke_mode else "custom"),
         "lanes": lanes,
         "total_cases": len(reports),
         "lockstep_cases": len(reports) - len(diverged),
         "diverged_cases": len(diverged),
+        "theory_count": len(covered_theories),
+        "theories_covered": covered_theories,
+        "missing_tier1_theories": missing_tier1,
         "total_events_verified": sum(r["event_count"] for r in reports),
+        "exec_ms": round(exec_ms, 2),
+        "total_ms": round(total_ms, 2),
         "inject_fault": args.inject_fault,
         "reports": reports,
     }
@@ -1522,15 +1604,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(
         json.dumps(
             {
+                "tier": summary["tier"],
                 "lanes": lanes,
                 "total_cases": summary["total_cases"],
                 "lockstep_cases": summary["lockstep_cases"],
                 "diverged_cases": summary["diverged_cases"],
+                "theory_count": summary["theory_count"],
+                "theories_covered": covered_theories,
                 "total_events_verified": summary["total_events_verified"],
+                "exec_ms": summary["exec_ms"],
+                "total_ms": summary["total_ms"],
             }
         )
     )
-    return 0 if not diverged else 1
+    ok = (not diverged) and (not missing_tier1) and (not empty_traces)
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

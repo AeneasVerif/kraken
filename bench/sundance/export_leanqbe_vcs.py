@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""LeanQbe Verification Condition (VC) exporter (`SUN-ROAD-3`).
+"""LeanQbe Verification Condition (VC) exporter (`SUN-ROAD-3` / `SUN-W1-7`).
 
-Generates disjoint `dev` (80) and `held-out` (300) VCs as SMT-LIB2 + binary `CPC1`
+Generates disjoint `dev` (80), `held-out` (300), and `full` (400) VCs as SMT-LIB2 + binary `CPC1`
 `.prob` buffers dogfooding LeanQbe's own proof obligations:
 1. `grind_checkers`: `linarith`, `order`, `cutsat`, `commring_bv`, `cc`.
 2. `bv_decide_qbe`: bitvector identities + bit-accurate RCA vs CLA/BrentKung/
@@ -169,8 +169,15 @@ def _mk_uf_chain_prob(n: int) -> bytes:
 
 
 def _build_grind_vc(split: str, subfam: str, k: int) -> LeanQbeVcCase:
-  base = 1 if split == "dev" else 200
-  param_n = (3 + 2 * k) if split == "dev" else (24 + 2 * k)
+  if split == "dev":
+    base = 1
+    param_n = 3 + 2 * k
+  elif split == "held-out":
+    base = 200
+    param_n = 24 + 2 * k
+  else:
+    base = 5000
+    param_n = 72 + 2 * k
   sat = (k % 3) == 1
   if subfam == "linarith":
     decls = "\n".join(f"(declare-const x{i} Real)" for i in range(param_n))
@@ -190,7 +197,7 @@ def _build_grind_vc(split: str, subfam: str, k: int) -> LeanQbeVcCase:
     theory = "QF_LRA"
   elif subfam == "order":
     decls = "\n".join(f"(declare-const x{i} Int)" for i in range(param_n))
-    step = (k % 4) + (1 if split == "dev" else 7)
+    step = (k % 4) + (1 if split == "dev" else (7 if split == "held-out" else 13))
     edges = [f"(assert (<= (- x{i} x{i + 1}) {step}))" for i in range(param_n - 1)]
     if sat:
       edges.append(f"(assert (<= (- x{param_n - 1} x0) 0))")
@@ -210,10 +217,12 @@ def _build_grind_vc(split: str, subfam: str, k: int) -> LeanQbeVcCase:
     theory = "QF_LIA"
   elif subfam == "commring_bv":
     bw = 32 if split == "dev" else 64
-    c = (k + 1) * (3 if split == "dev" else 17)
+    c = (k + 1) * (3 if split == "dev" else (17 if split == "held-out" else 29))
     decls = "\n".join(f"(declare-const r{i} (_ BitVec {bw}))" for i in range(param_n))
+    # Both branches are UNSAT in ZMod (2^bw): lhs = (r0 + c)*(r1 + 1) identically equals rhs =
+    # r0*r1 + r0 + c*r1 + c, so `lhs + 1 = rhs` simplifies to `1 = 0` and `lhs != rhs` is false.
     lhs = f"(bvmul (bvadd r0 (_ bv{c} {bw})) (bvadd r1 (_ bv1 {bw})))"
-    rhs = f"(bvadd (bvmul r0 r1) (bvadd r0 (bvadd (bvmul (_ bv{c} {bw}) r1) (_ bv{c if sat else c} {bw}))))"
+    rhs = f"(bvadd (bvmul r0 r1) (bvadd r0 (bvadd (bvmul (_ bv{c} {bw}) r1) (_ bv{c} {bw}))))"
     if sat:
       cond = f"(= (bvadd {lhs} (_ bv1 {bw})) {rhs})"
     else:
@@ -233,6 +242,7 @@ def _build_grind_vc(split: str, subfam: str, k: int) -> LeanQbeVcCase:
     prob = _mk_uf_chain_prob(param_n)
     theory = "QF_UF"
 
+  exp_status = "unsat" if (not sat or subfam == "commring_bv") else "sat"
   return LeanQbeVcCase(
       case_id=f"vc_grind_{subfam}_{split}_{k:03d}",
       split=split,
@@ -240,7 +250,7 @@ def _build_grind_vc(split: str, subfam: str, k: int) -> LeanQbeVcCase:
       family=f"grind_{subfam}",
       theory=theory,
       difficulty=_difficulty_for(k, param_n // 6),
-      expected_status="sat" if sat else "unsat",
+      expected_status=exp_status,
       smt2=smt2,
       prob_bytes=prob,
       gen_args={"kind": "grind", "split": split, "subfam": subfam, "k": k},
@@ -427,9 +437,16 @@ def _emit_adder_smt2(arch: str, w: int, bug_bit: int | None, tag: int) -> str:
 
 def _build_bvdecide_vc(split: str, subfam: str, k: int) -> LeanQbeVcCase:
   if subfam == "bv_decide_ident":
-    widths = (4, 8, 16, 32) if split == "dev" else (6, 12, 24, 48, 64, 96, 128)
+    if split == "dev":
+      widths = (4, 8, 16, 32)
+      salt = k + 1
+    elif split == "held-out":
+      widths = (6, 12, 24, 48, 64, 96, 128)
+      salt = k + 501
+    else:
+      widths = (10, 14, 20, 36, 56, 72, 128)
+      salt = k + 5001
     w = widths[k % len(widths)]
-    salt = (k + 1) if split == "dev" else (k + 501)
     sat = (k % 3) == 2
     salt_lit = f"(_ bv{salt & ((1 << w) - 1)} {w})"
     # Substitute `xp = (bvxor x salt_lit)` so every `k` yields a unique algebraic law.
@@ -467,11 +484,16 @@ def _build_bvdecide_vc(split: str, subfam: str, k: int) -> LeanQbeVcCase:
   # hw_adder_miter
   archs = ("CLA", "BrentKung", "KoggeStone", "Sklansky", "CSA")
   arch = archs[k % len(archs)]
-  widths = (4, 6, 8) if split == "dev" else (10, 12, 14, 18, 20, 22, 24, 28, 32, 48, 64)
+  if split == "dev":
+    widths: tuple[int, ...] = (4, 6, 8)
+  elif split == "held-out":
+    widths = (10, 12, 14, 18, 20, 22, 24, 28, 32, 48, 64)
+  else:
+    widths = (5, 7, 9, 11, 13, 15, 16, 17, 19, 21, 23, 25, 26, 30, 36)
   w = widths[(k // len(archs)) % len(widths)]
   sat = (k % 5) == 4
   bug_bit = (k % w) if sat else None
-  tag = k if split == "dev" else (1000 + k)
+  tag = k if split == "dev" else ((1000 + k) if split == "held-out" else (10000 + k))
   smt2 = _emit_adder_smt2(arch, w, bug_bit, tag)
   prob = _mk_bv_eq_prob(min(w, 64), tag, tag + (0 if sat else 1))
   return LeanQbeVcCase(
@@ -490,8 +512,24 @@ def _build_bvdecide_vc(split: str, subfam: str, k: int) -> LeanQbeVcCase:
 
 def _build_wp_vc(split: str, k: int) -> LeanQbeVcCase:
   sat = (k % 4) == 3
-  base = 0x1000 + k * 64 if split == "dev" else 0x80000 + k * 96
-  sz = (7 + k) if split == "dev" else (100 + k)
+  if split == "dev":
+    base = 0x1000 + k * 64
+    sz = 7 + k
+    len1 = 16 + k
+    bw = 32
+    stride = 17
+  elif split == "held-out":
+    base = 0x80000 + k * 96
+    sz = 100 + k
+    len1 = 200 + k
+    bw = 64
+    stride = 131
+  else:
+    base = 0x200000 + k * 128
+    sz = 1000 + k
+    len1 = 1000 + k
+    bw = 64
+    stride = 257
   kind = k % 3
   if kind == 0:
     # align8 monotonicity & mod-8 invariant
@@ -508,7 +546,6 @@ def _build_wp_vc(split: str, k: int) -> LeanQbeVcCase:
     theory = "QF_LIA"
   elif kind == 1:
     # FrameCalc disjoint pointer interval obligation
-    len1 = (16 + k) if split == "dev" else (200 + k)
     smt2 = (
         "(set-logic QF_IDL)\n"
         "(declare-const p1 Int)(declare-const p2 Int)(declare-const off Int)\n"
@@ -525,8 +562,7 @@ def _build_wp_vc(split: str, k: int) -> LeanQbeVcCase:
     theory = "QF_IDL"
   else:
     # u64 wrap-safe bounds guard: base + off doesn't wrap before end
-    bw = 32 if split == "dev" else 64
-    limit = (1 << (bw - 2)) + k * (17 if split == "dev" else 131)
+    limit = (1 << (bw - 2)) + k * stride
     smt2 = (
         "(set-logic QF_BV)\n"
         f"(declare-const ptr (_ BitVec {bw}))\n"
@@ -572,13 +608,15 @@ def materialize_vc(args: dict[str, Any]) -> LeanQbeVcCase:
 
 
 def export_split(split: str) -> list[LeanQbeVcCase]:
-  """Export exact LeanQbe VC suite (`80` for `dev`, `300` for `held-out`)."""
+  """Export exact LeanQbe VC suite (`80` for `dev`, `300` for `held-out`, `400` for `full`)."""
   if split == "dev":
     n_grind_each, n_bv, n_adder, n_wp = 6, 15, 15, 20
   elif split == "held-out":
     n_grind_each, n_bv, n_adder, n_wp = 22, 55, 55, 80
+  elif split == "full":
+    n_grind_each, n_bv, n_adder, n_wp = 30, 75, 75, 100
   else:
-    raise ValueError(f"Unsupported split {split!r}; expected 'dev' or 'held-out'")
+    raise ValueError(f"Unsupported split {split!r}; expected 'dev', 'held-out', or 'full'")
 
   cases: list[LeanQbeVcCase] = []
   for subfam in ("linarith", "order", "cutsat", "commring_bv", "cc"):
@@ -595,12 +633,12 @@ def export_split(split: str) -> list[LeanQbeVcCase]:
 
 def main(argv: Sequence[str] | None = None) -> int:
   ap = argparse.ArgumentParser(description="Export LeanQbe VCs for Sundance benchmarking")
-  ap.add_argument("--split", choices=("dev", "held-out", "all"), default="all")
+  ap.add_argument("--split", choices=("dev", "held-out", "full", "all"), default="all")
   ap.add_argument("--out-dir", type=Path, default=None, help="Optional output directory")
   ap.add_argument("--verify-probs", action="store_true", help="Validate syntax and CPC1 probs")
   args = ap.parse_args(argv)
 
-  splits = ("dev", "held-out") if args.split == "all" else (args.split,)
+  splits = ("dev", "held-out", "full") if args.split == "all" else (args.split,)
   all_cases: list[LeanQbeVcCase] = []
   for sp in splits:
     all_cases.extend(export_split(sp))
