@@ -328,6 +328,7 @@ public import LeanQbe.T.Arm64.Examples.NativeCecFd.Sketch8
 public import LeanQbe.T.Arm64.Examples.NativeCollatz
 public import LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs
 public import LeanQbe.T.Arm64.Examples.NativeLratBytes
+public import LeanQbe.T.Arm64.Examples.NativeMiniRust
 public import LeanQbe.T.Arm64.Examples.NativeSundanceCheck
 public import LeanQbe.T.Arm64.Examples.NativeSundanceCheck.S01
 public import LeanQbe.T.Arm64.Examples.NativeSundanceCheck.S02
