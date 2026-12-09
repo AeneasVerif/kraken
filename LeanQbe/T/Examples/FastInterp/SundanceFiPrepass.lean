@@ -4,7 +4,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Sundance.Proofs.CheckCert
 public import LeanQbe.T.Examples.Sundance.Src.Driver
 public import LeanQbe.T.FastInterp.Entry
 public import LeanQbe.T.FastInterp.IrPrepass
@@ -14,28 +13,20 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Plan-Driven FastInterp IR Pre-Passes for Sundance Checker & Solver (`SundanceFiPrepass`)
+# Plan-Driven FastInterp IR Pre-Pass for Sundance Solver (`SundanceFiPrepass`)
 
-Zero-reproof (`Verified6.ofPrepassEq`, `Verified6.ofPrepassPar`, `Verified6.ofPrepassNoInlEq`,
-`<= std3`) static inlining plans and IR optimization bundles for both Sundance pipelines:
+Static inlining plan and IR optimization bundle (`<= std3`) for the unified Sundance solver
+(`sundanceSolverMod`, `1206` fns):
 
-1. **Verified Proof Checker (`sundanceCheckModule`, `145` fns)**:
-   - `sundanceCheckFiPlan`: `78`-entry curated `InlPlan` collapsing `sc_rd32`/`sc_rd64`/`sc_align8`/
-     section-offset/not-unwrapping helpers into Pass-1/Pass-2 checker callers while keeping
-     shared sub-checker `op 130` stdkernels intact (`std`: `27 → 42`, `limbs = 1`, superops:
-     `683 → 1944`, `op 70` calls: `1190 → 264`).
-   - Exports `sundanceCheckFiOpt_verified6*`, `sundanceCheckNoInl_verified6`, and `runFastInterp*` /
-     `runFastInterpPacked*` `SundanceUnsat` soundness theorems.
-2. **Unified Solver (`sundanceSolverMod`, `1206` fns)**:
-   - `sundanceSolverFiPlan`: `179`-entry curated `InlPlan` across `BigRat`/`BigInt`/`Quad`/
-     checker/arena/Kissat/Bitblast/EGraph/CDCL(T)/LIRA hot leaf helpers while keeping `MemKernel`,
-     `SortShiftKernel`, `ScanKernel`, `IndirectScanKernel`, `Float64`, `LimbAdd`, and `AddMul`
-     kernels intact (`std`: `414 → 464`, `limbs = 4`, `P2`: `218985 → 170020`, superops:
-     `19806 → 20548`).
-   - `sundanceSolverPrepassFn` skips only `.condThread` on the two large SMT-LIB2 parser branch
-     cascades (`sundance__build_bv_op`, `sundance__parse_command`), preventing exponential
-     control-flow blowup while running full `fiPrepassFn` on all remaining `1204` functions and
-     proving `Wf` / `externs = []` / `exits = []` (`<= std3`).
+- `sundanceSolverFiPlan`: `179`-entry curated `InlPlan` across `BigRat`/`BigInt`/`Quad`/
+  checker/arena/Kissat/Bitblast/EGraph/CDCL(T)/LIRA hot leaf helpers while keeping `MemKernel`,
+  `SortShiftKernel`, `ScanKernel`, `IndirectScanKernel`, `Float64`, `LimbAdd`, and `AddMul`
+  kernels intact (`std`: `414 → 464`, `limbs = 4`, `P2`: `218985 → 170020`, superops:
+  `19806 → 20548`).
+- `sundanceSolverPrepassFn` skips only `.condThread` on the two large SMT-LIB2 parser branch
+  cascades (`sundance__build_bv_op`, `sundance__parse_command`), preventing exponential
+  control-flow blowup while running full `fiPrepassFn` on all remaining `1204` functions and
+  proving `Wf` / `externs = []` / `exits = []` (`<= std3`).
 -/
 
 set_option autoImplicit false
@@ -44,292 +35,9 @@ namespace LeanQbe.T.Examples.FastInterp
 
 open LeanQbe.T
 open LeanQbe.T.FastInterp
-open LeanQbe.T.Examples.Sundance.Ref
-open LeanQbe.T.Examples.Sundance.Spec
-open LeanQbe.T.Examples.Sundance.Check
-open LeanQbe.T.Examples.Sundance.Proofs
 open LeanQbe.T.Examples.Sundance.Src.Driver
 
-/-! ## 1. Verified Sundance Checker Plan & Zero-Reproof Soundness (`sundanceCheckModule`) -/
-
-/-- Curated `78`-entry acyclic `InlPlan` for `sundanceCheckModule` (`145` fns) preserving all
-shared sub-checker `op 130` stdkernels while eliminating leaf wire-decode call overhead. -/
-@[expose] public def sundanceCheckFiPlan : InlPlan :=
-  [ ("sc_rd64", ["sc_rd32"])
-  , ("sc_prob_section_off", ["sc_rd32", "sc_align8"])
-  , ("sc_cert_section_off", ["sc_rd32", "sc_align8"])
-  , ("sc_find_step_off", ["sc_rd32"])
-  , ("sc_validate_sorts", ["sc_rd32"])
-  , ("sc_validate_syms", ["sc_rd32"])
-  , ("sc_validate_ids_lt", ["sc_rd32"])
-  , ("sc_validate_prob_nodes", ["sc_rd32", "sc_validate_ids_lt"])
-  , ("sc_validate_dt", ["sc_rd32"])
-  , ("sc_dt_has_dtid", ["sc_rd32"])
-  , ("sc_dt_sym_count", ["sc_rd32"])
-  , ("sc_dt_validate_ctor", ["sc_rd32", "sc_prob_section_off"])
-  , ("sc_dt_sort_inhab", ["sc_rd32"])
-  , ("sc_dt_ctor_inhab", ["sc_prob_section_off", "sc_rd32"])
-  , ("sc_validate_dt_decls", ["sc_rd32", "sc_prob_section_off"])
-  , ("sc_validate_prob_ext_closed", ["sc_rd32", "sc_prob_section_off", "sc_validate_ids_lt"])
-  , ("sc_validate_cert_nodes", ["sc_rd32", "sc_cert_section_off", "sc_validate_ids_lt"])
-  , ("sc_validate_steps", ["sc_rd32", "sc_validate_ids_lt"])
-  , ("sc_check_lit_typed", ["sc_rd32", "sc_prob_section_off", "sc_rd64"])
-  , ("sc_read_nat_lit", ["sc_rd32", "sc_rd64"])
-  , ("sc_check_pool_kinds_eq", ["sc_prob_section_off", "sc_rd32"])
-  , ("sc_check_pool_sorts_eq", ["sc_rd32"])
-  , ("sc_check_pool_bv_concat", ["sc_prob_section_off", "sc_rd32"])
-  , ("sc_check_binder_pool", ["sc_rd32"])
-  , ("sc_check_dt_tester_sym", ["sc_rd32", "sc_validate_ids_lt"])
-  , ("sc_check_inline1_typed", ["sc_rd32"])
-  , ("sc_check_inline2_typed", ["sc_rd32", "sc_prob_section_off"])
-  , ("sc_check_pooled_typed", ["sc_rd32", "sc_prob_section_off"])
-  , ("sc_check_node_typed_one", ["sc_rd32"])
-  , ("sc_check_prob_typed", ["sc_rd32", "sc_prob_section_off"])
-  , ("sc_validate_prob", ["sc_rd32", "sc_prob_section_off", "sc_validate_ids_lt"])
-  , ("sc_validate_cert", ["sc_rd32", "sc_cert_section_off"])
-  , ("sc_match_not", ["sc_rd32"])
-  , ("sc_unwrap_not", ["sc_rd32"])
-  , ("sc_child_in_op", ["sc_rd32"])
-  , ("sc_check_tseitin_2lit", ["sc_unwrap_not", "sc_rd32", "sc_match_not"])
-  , ("sc_check_tseitin_3lit", ["sc_rd32", "sc_match_not", "sc_unwrap_not", "sc_prob_section_off"])
-  , ("sc_check_tseitin_nary", ["sc_rd32", "sc_match_not", "sc_unwrap_not"])
-  , ("sc_check_tseitin",
-      [ "sc_cert_section_off", "sc_rd32", "sc_find_step_off"
-      , "sc_prob_section_off", "sc_is_fact_proven" ])
-  , ("sc_dt_find_ctor", ["sc_rd32"])
-  , ("sc_dt_find_pair", ["sc_rd32"])
-  , ("sc_dt_term_ctor", ["sc_rd32", "sc_prob_section_off"])
-  , ("sc_check_dt_split", ["sc_rd32"])
-  , ("sc_check_dt_core", ["sc_rd32", "sc_prob_section_off", "sc_unwrap_not"])
-  , ("sc_check_dt_cycle", ["sc_prob_section_off", "sc_unwrap_not", "sc_rd32"])
-  , ("sc_check_subst_iter", ["sc_prob_section_off", "sc_rd32"])
-  , ("sc_check_dt_quant",
-      [ "sc_cert_section_off", "sc_rd32", "sc_find_step_off"
-      , "sc_prob_section_off", "sc_unwrap_not" ])
-  , ("sc_eq_matches", ["sc_rd32"])
-  , ("sc_lit_justifies_eq", ["sc_eq_matches", "sc_unwrap_not"])
-  , ("sc_justify_eq", ["sc_prob_section_off", "sc_rd32", "sc_lit_justifies_eq"])
-  , ("sc_check_sub_cc",
-      ["sc_cert_section_off", "sc_rd32", "sc_find_step_off", "sc_prob_section_off"])
-  , ("sc_lin_read_const", ["sc_rd32", "sc_rd64"])
-  , ("sc_lin_accum_expr", ["sc_prob_section_off", "sc_rd32"])
-  , ("sc_match_lfk_atom", ["sc_prob_section_off", "sc_unwrap_not", "sc_rd32", "sc_rd64"])
-  , ("sc_justify_lfk_hyp", ["sc_rd64", "sc_prob_section_off", "sc_rd32"])
-  , ("sc_validate_vmap", ["sc_rd32", "sc_prob_section_off"])
-  , ("sc_check_ord_edges", ["sc_rd64"])
-  , ("sc_check_sub_lfk",
-      ["sc_cert_section_off", "sc_rd32", "sc_find_step_off", "sc_rd64", "sc_align8"])
-  , ("sc_match_bb_path_bound", ["sc_rd64", "sc_rd32"])
-  , ("sc_check_bb_leaf", ["sc_cert_section_off", "sc_rd32", "sc_rd64", "sc_align8"])
-  , ("sc_check_sub_lia_bb",
-      ["sc_cert_section_off", "sc_rd32", "sc_find_step_off", "sc_prob_section_off", "sc_rd64"])
-  , ("sc_bv_read_monom", ["sc_prob_section_off", "sc_rd32", "sc_rd64"])
-  , ("sc_bv_accum_expr", ["sc_prob_section_off", "sc_rd32"])
-  , ("sc_bv_neg_poly_acc", ["sc_rd64"])
-  , ("sc_bv_lit_matches_hyp", ["sc_prob_section_off", "sc_rd32", "sc_unwrap_not"])
-  , ("sc_bv_justify_hyp", ["sc_prob_section_off", "sc_rd32"])
-  , ("sc_bv_check_sop", ["sc_prob_section_off", "sc_rd64", "sc_rd32"])
-  , ("sc_bv_match_goal_lit", ["sc_prob_section_off", "sc_rd32", "sc_rd64", "sc_unwrap_not"])
-  , ("sc_bv_justify_goal", ["sc_prob_section_off", "sc_rd32"])
-  , ("sc_check_sub_bvp",
-      [ "sc_cert_section_off", "sc_rd32", "sc_find_step_off"
-      , "sc_rd64", "sc_align8", "sc_prob_section_off" ])
-  , ("sc_lrat_skip_ws_comments", ["sc_lrat_is_ws"])
-  , ("sc_lrat_parse_nat", ["sc_lrat_is_ws"])
-  , ("sc_lrat_lit_in_clause", ["sc_unwrap_not", "sc_rd32"])
-  , ("sc_lrat_formula_entails_cl", ["sc_rd32"])
-  , ("sc_check_sub_lrat",
-      ["sc_cert_section_off", "sc_rd32", "sc_find_step_off", "sc_prob_section_off"])
-  , ("sundance_check_bytes",
-      ["sc_rd32", "sc_align8", "sc_prob_section_off", "sc_cert_section_off"]) ]
-
-/-- Parameterized plan-driven IR pre-pass over `sundanceCheckModule`. -/
-@[expose] public def sundanceCheckFiOptModOf (plan : InlPlan) : Module :=
-  fiPrepass plan sundanceCheckModule
-
-/-- Canonical optimized `145`-function `sundanceCheckModule` under `sundanceCheckFiPlan`. -/
-@[expose] public def sundanceCheckFiOptMod : Module :=
-  sundanceCheckFiOptModOf sundanceCheckFiPlan
-
-/-- Zero-reproof `Verified6` builder for `sundanceCheckModule` under any `plan`. -/
-@[expose] public def sundanceCheckFiOpt_verified6_of_plan (plan : InlPlan) {prog : Prog}
-    (hc : FastInterp.compile (sundanceCheckFiOptModOf plan) = .ok prog) : Verified6 :=
-  Verified6.ofPrepassEq plan rfl sundanceCheckModule_ok sundanceCheckModule_externs
-    sundance_check_bytes_mem sundance_spec6At hc
-
-/-- Zero-reproof `Verified6` builder for any `M' = sundanceCheckFiOptMod`. -/
-@[expose] public def sundanceCheckFiOpt_verified6_of {M' : Module}
-    (hEq : M' = sundanceCheckFiOptMod) {prog : Prog}
-    (hc : FastInterp.compile M' = .ok prog) : Verified6 :=
-  Verified6.ofPrepassEq sundanceCheckFiPlan hEq sundanceCheckModule_ok sundanceCheckModule_externs
-    sundance_check_bytes_mem sundance_spec6At hc
-
-/-- Zero-reproof `Verified6` builder for canonical `sundanceCheckFiOptMod`. -/
-@[expose] public def sundanceCheckFiOpt_verified6 {prog : Prog}
-    (hc : FastInterp.compile sundanceCheckFiOptMod = .ok prog) : Verified6 :=
-  sundanceCheckFiOpt_verified6_of rfl hc
-
-/-- Parallel-compiled zero-reproof `Verified6` builder for `sundanceCheckFiPlan`. -/
-@[expose] public def sundanceCheckFiOpt_verified6_par {prog : Prog}
-    (workers : Nat := defaultParWorkers) (threshold : Nat := defaultParThreshold)
-    (hc : FastInterp.compilePar
-      (fiPrepassPar sundanceCheckFiPlan sundanceCheckModule workers threshold)
-      workers threshold = .ok prog) : Verified6 :=
-  Verified6.ofPrepassPar sundanceCheckFiPlan sundanceCheckModule_ok sundanceCheckModule_externs
-    sundance_check_bytes_mem sundance_spec6At workers threshold hc
-
-/-- Zero-reproof no-inlining (`fiPrepassNoInl`) `Verified6` builder for `sundanceCheckModule`. -/
-@[expose] public def sundanceCheckNoInl_verified6 {prog : Prog}
-    (hc : FastInterp.compile (fiPrepassNoInl sundanceCheckModule) = .ok prog) : Verified6 :=
-  Verified6.ofPrepassNoInlEq rfl sundanceCheckModule_ok sundanceCheckModule_externs
-    sundance_check_bytes_mem sundance_spec6At hc
-
-private theorem sc_u64_post_of_bv64 {P : Prop} {u : UInt64}
-    (h01 : u.toBitVec = 0#64 ∨ u.toBitVec = 1#64) (h1 : u.toBitVec = 1#64 → P) :
-    (u = 0 ∨ u = 1) ∧ (u = 1 → P) := by
-  refine ⟨?_, fun hu => h1 (by subst hu; rfl)⟩
-  rcases h01 with h | h
-  · exact Or.inl (congrArg UInt64.ofBitVec h)
-  · exact Or.inr (congrArg UInt64.ofBitVec h)
-
-/-- Soundness of `runFastInterpRc` for `sundanceCheckFiOptModOf plan`. -/
-public theorem sundanceCheckOpt_runFastInterpRc_sound_of_plan (plan : InlPlan) {prog : Prog}
-    (hc : FastInterp.compile (sundanceCheckFiOptModOf plan) = .ok prog)
-    (probBA certBA : ByteArray) (workLen : Nat)
-    (hPre : SundanceFiPre probBA.data.toList certBA.data.toList workLen)
-    (hFit : probBA.size + certBA.size + workLen < USize.size) :
-    let rc := runFastInterpRc (sundanceCheckFiOpt_verified6_of_plan plan hc)
-      probBA certBA workLen hPre hFit
-    (rc = 0 ∨ rc = 1) ∧
-    (rc = 1 → ∃ p : SundanceProb, decodeProbBytes? probBA.data.toList = some p ∧
-      SundanceUnsat p) := by
-  intro rc
-  obtain ⟨_, _, _, _, h01, h1⟩ :=
-    runFastInterpRc_post (sundanceCheckFiOpt_verified6_of_plan plan hc)
-      probBA certBA workLen hPre hFit
-  exact sc_u64_post_of_bv64 h01 h1
-
-/-- CPS soundness of `runFastInterpWith` for `sundanceCheckFiOptModOf plan`. -/
-public theorem sundanceCheckOpt_runFastInterpWith_sound_of_plan {α : Type} (plan : InlPlan)
-    {prog : Prog} (hc : FastInterp.compile (sundanceCheckFiOptModOf plan) = .ok prog)
-    (probBA certBA : ByteArray) (workLen : Nat)
-    (hPre : SundanceFiPre probBA.data.toList certBA.data.toList workLen)
-    (hFit : probBA.size + certBA.size + workLen < USize.size)
-    (k : UInt64 → ByteArray → α) :
-    ∃ (rc : UInt64) (mem' : ByteArray) (m' : Mem 64),
-      runFastInterpWith (sundanceCheckFiOpt_verified6_of_plan plan hc)
-        probBA certBA workLen hPre hFit k = k rc mem' ∧
-      mem'.size = probBA.size + certBA.size + workLen ∧ MemRefines mem' m' ∧
-      (rc = 0 ∨ rc = 1) ∧
-      (rc = 1 → ∃ p : SundanceProb, decodeProbBytes? probBA.data.toList = some p ∧
-        SundanceUnsat p) := by
-  obtain ⟨rc, mem', m', heq, hsz, href, h01, h1⟩ :=
-    runFastInterpWith_sound (sundanceCheckFiOpt_verified6_of_plan plan hc)
-      probBA certBA workLen hPre hFit k
-  exact ⟨rc, mem', m', heq, hsz, href, sc_u64_post_of_bv64 h01 h1⟩
-
-/-- `Pack64` soundness of `runFastInterpPackedRc` for `sundanceCheckFiOptModOf plan`. -/
-public theorem sundanceCheckOpt_runFastInterpPackedRc_sound_of_plan (plan : InlPlan) {prog : Prog}
-    (hc : FastInterp.compile (sundanceCheckFiOptModOf plan) = .ok prog)
-    (pp : PackedProg := (sundanceCheckFiOpt_verified6_of_plan plan hc).pack64)
-    (probBA certBA : ByteArray) (workLen : Nat)
-    (hPre : SundanceFiPre probBA.data.toList certBA.data.toList workLen)
-    (hFit : probBA.size + certBA.size + workLen < USize.size) :
-    let rc := runFastInterpPackedRc (sundanceCheckFiOpt_verified6_of_plan plan hc)
-      pp probBA certBA workLen hPre hFit
-    (rc = 0 ∨ rc = 1) ∧
-    (rc = 1 → ∃ p : SundanceProb, decodeProbBytes? probBA.data.toList = some p ∧
-      SundanceUnsat p) := by
-  intro rc
-  obtain ⟨_, _, _, _, h01, h1⟩ :=
-    runFastInterpPackedRc_post (sundanceCheckFiOpt_verified6_of_plan plan hc)
-      pp probBA certBA workLen hPre hFit
-  exact sc_u64_post_of_bv64 h01 h1
-
-/-- `Pack64` CPS soundness of `runFastInterpPackedWith` for `sundanceCheckFiOptModOf plan`. -/
-public theorem sundanceCheckOpt_runFastInterpPackedWith_sound_of_plan {α : Type} (plan : InlPlan)
-    {prog : Prog} (hc : FastInterp.compile (sundanceCheckFiOptModOf plan) = .ok prog)
-    (pp : PackedProg := (sundanceCheckFiOpt_verified6_of_plan plan hc).pack64)
-    (probBA certBA : ByteArray) (workLen : Nat)
-    (hPre : SundanceFiPre probBA.data.toList certBA.data.toList workLen)
-    (hFit : probBA.size + certBA.size + workLen < USize.size)
-    (k : UInt64 → ByteArray → α) :
-    ∃ (rc : UInt64) (mem' : ByteArray) (m' : Mem 64),
-      runFastInterpPackedWith (sundanceCheckFiOpt_verified6_of_plan plan hc)
-        pp probBA certBA workLen hPre hFit k = k rc mem' ∧
-      mem'.size = probBA.size + certBA.size + workLen ∧ MemRefines mem' m' ∧
-      (rc = 0 ∨ rc = 1) ∧
-      (rc = 1 → ∃ p : SundanceProb, decodeProbBytes? probBA.data.toList = some p ∧
-        SundanceUnsat p) := by
-  obtain ⟨rc, mem', m', heq, hsz, href, h01, h1⟩ :=
-    runFastInterpPackedWith_sound (sundanceCheckFiOpt_verified6_of_plan plan hc)
-      pp probBA certBA workLen hPre hFit k
-  exact ⟨rc, mem', m', heq, hsz, href, sc_u64_post_of_bv64 h01 h1⟩
-
-/-- Concrete `runFastInterpRc` soundness for `sundanceCheckFiOptMod`. -/
-public theorem sundanceCheckOpt_runFastInterpRc_sound {prog : Prog}
-    (hc : FastInterp.compile sundanceCheckFiOptMod = .ok prog)
-    (probBA certBA : ByteArray) (workLen : Nat)
-    (hPre : SundanceFiPre probBA.data.toList certBA.data.toList workLen)
-    (hFit : probBA.size + certBA.size + workLen < USize.size) :
-    let rc := runFastInterpRc (sundanceCheckFiOpt_verified6 hc) probBA certBA workLen hPre hFit
-    (rc = 0 ∨ rc = 1) ∧
-    (rc = 1 → ∃ p : SundanceProb, decodeProbBytes? probBA.data.toList = some p ∧
-      SundanceUnsat p) :=
-  sundanceCheckOpt_runFastInterpRc_sound_of_plan sundanceCheckFiPlan hc
-    probBA certBA workLen hPre hFit
-
-/-- Concrete `runFastInterpWith` soundness for `sundanceCheckFiOptMod`. -/
-public theorem sundanceCheckOpt_runFastInterpWith_sound {α : Type} {prog : Prog}
-    (hc : FastInterp.compile sundanceCheckFiOptMod = .ok prog)
-    (probBA certBA : ByteArray) (workLen : Nat)
-    (hPre : SundanceFiPre probBA.data.toList certBA.data.toList workLen)
-    (hFit : probBA.size + certBA.size + workLen < USize.size)
-    (k : UInt64 → ByteArray → α) :
-    ∃ (rc : UInt64) (mem' : ByteArray) (m' : Mem 64),
-      runFastInterpWith (sundanceCheckFiOpt_verified6 hc)
-        probBA certBA workLen hPre hFit k = k rc mem' ∧
-      mem'.size = probBA.size + certBA.size + workLen ∧ MemRefines mem' m' ∧
-      (rc = 0 ∨ rc = 1) ∧
-      (rc = 1 → ∃ p : SundanceProb, decodeProbBytes? probBA.data.toList = some p ∧
-        SundanceUnsat p) :=
-  sundanceCheckOpt_runFastInterpWith_sound_of_plan sundanceCheckFiPlan hc
-    probBA certBA workLen hPre hFit k
-
-/-- Concrete `Pack64` `runFastInterpPackedRc` soundness for `sundanceCheckFiOptMod`. -/
-public theorem sundanceCheckOpt_runFastInterpPackedRc_sound {prog : Prog}
-    (hc : FastInterp.compile sundanceCheckFiOptMod = .ok prog)
-    (pp : PackedProg := (sundanceCheckFiOpt_verified6 hc).pack64)
-    (probBA certBA : ByteArray) (workLen : Nat)
-    (hPre : SundanceFiPre probBA.data.toList certBA.data.toList workLen)
-    (hFit : probBA.size + certBA.size + workLen < USize.size) :
-    let rc := runFastInterpPackedRc (sundanceCheckFiOpt_verified6 hc)
-      pp probBA certBA workLen hPre hFit
-    (rc = 0 ∨ rc = 1) ∧
-    (rc = 1 → ∃ p : SundanceProb, decodeProbBytes? probBA.data.toList = some p ∧
-      SundanceUnsat p) :=
-  sundanceCheckOpt_runFastInterpPackedRc_sound_of_plan sundanceCheckFiPlan hc
-    pp probBA certBA workLen hPre hFit
-
-/-- Concrete `Pack64` `runFastInterpPackedWith` soundness for `sundanceCheckFiOptMod`. -/
-public theorem sundanceCheckOpt_runFastInterpPackedWith_sound {α : Type} {prog : Prog}
-    (hc : FastInterp.compile sundanceCheckFiOptMod = .ok prog)
-    (pp : PackedProg := (sundanceCheckFiOpt_verified6 hc).pack64)
-    (probBA certBA : ByteArray) (workLen : Nat)
-    (hPre : SundanceFiPre probBA.data.toList certBA.data.toList workLen)
-    (hFit : probBA.size + certBA.size + workLen < USize.size)
-    (k : UInt64 → ByteArray → α) :
-    ∃ (rc : UInt64) (mem' : ByteArray) (m' : Mem 64),
-      runFastInterpPackedWith (sundanceCheckFiOpt_verified6 hc)
-        pp probBA certBA workLen hPre hFit k = k rc mem' ∧
-      mem'.size = probBA.size + certBA.size + workLen ∧ MemRefines mem' m' ∧
-      (rc = 0 ∨ rc = 1) ∧
-      (rc = 1 → ∃ p : SundanceProb, decodeProbBytes? probBA.data.toList = some p ∧
-        SundanceUnsat p) :=
-  sundanceCheckOpt_runFastInterpPackedWith_sound_of_plan sundanceCheckFiPlan hc
-    pp probBA certBA workLen hPre hFit k
-
-/-! ## 2. Unified Sundance Solver Plan & `Wf` Bundle (`sundanceSolverMod`, `1206` fns) -/
+/-! ## 1. Unified Sundance Solver Plan & `Wf` Bundle (`sundanceSolverMod`, `1206` fns) -/
 
 /-- Curated `179`-entry acyclic `InlPlan` for `sundanceSolverMod` (`1206` fns) targeting small
 loop-free hot helpers across `BigInt`/`BigRat`/`Quad`/Checker/Arena/Kissat/Bitblast/CDCL(T)/LIRA
@@ -612,7 +320,7 @@ public theorem sundanceSolverFiOptMod_noExit :
     sundanceSolverFiOptMod.exits = [] :=
   sundanceSolverFiOptModOf_noExit sundanceSolverFiPlan
 
-/-! ## 3. Compile-Time `#assert_std3` & Kernel Axiom Audits -/
+/-! ## 2. Compile-Time `#assert_std3` & Kernel Axiom Audits -/
 
 #assert_std3 sundanceSolverPrepassFn_wf
 #assert_std3 sundanceSolverFiOptModOf_wf
@@ -626,20 +334,7 @@ run_meta do
   let std3 : Array Lean.Name := #[``propext, ``Classical.choice, ``Quot.sound]
   let env ← Lean.getEnv
   let decls : Array Lean.Name :=
-    #[ ``sundanceCheckFiOpt_verified6_of_plan
-     , ``sundanceCheckFiOpt_verified6_of
-     , ``sundanceCheckFiOpt_verified6
-     , ``sundanceCheckFiOpt_verified6_par
-     , ``sundanceCheckNoInl_verified6
-     , ``sundanceCheckOpt_runFastInterpRc_sound_of_plan
-     , ``sundanceCheckOpt_runFastInterpWith_sound_of_plan
-     , ``sundanceCheckOpt_runFastInterpPackedRc_sound_of_plan
-     , ``sundanceCheckOpt_runFastInterpPackedWith_sound_of_plan
-     , ``sundanceCheckOpt_runFastInterpRc_sound
-     , ``sundanceCheckOpt_runFastInterpWith_sound
-     , ``sundanceCheckOpt_runFastInterpPackedRc_sound
-     , ``sundanceCheckOpt_runFastInterpPackedWith_sound
-     , ``sundanceSolverPrepassFn_wf
+    #[ ``sundanceSolverPrepassFn_wf
      , ``sundanceSolverFiOptModOf_wf
      , ``sundanceSolverFiOptMod_wf
      , ``sundanceSolverFiOptModOf_externs

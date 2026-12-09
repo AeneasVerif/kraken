@@ -4,7 +4,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Sundance.Tactic.Refute
+public import LeanQbe.T.Examples.Sundance.Tactic.EncodeSound
+public import LeanQbe.T.Examples.Sundance.Tactic.Extends
+public import LeanQbe.T.Examples.Sundance.Tactic.ExtendsDecode
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SundanceProcBridge
 import LeanQbe.T.Examples.Cpc.Wire.Decode
 import LeanQbe.T.Examples.Cpc.Wire.FormatLemmas
