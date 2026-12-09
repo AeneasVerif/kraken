@@ -321,9 +321,79 @@ public theorem RomIndexEntry.ofBytesLE?_toBytesLE (e : RomIndexEntry) :
 
 /-! ## 4. Opcode Round-Trip & Injectivity Lemmas (`Cpc.Wire.Opcodes`) -/
 
+/-- Bounded 64-way boolean check that `dec` round-trips through `enc` on `[base, base + n)`. -/
+private def checkUInt16Chunk {α : Type} (dec : UInt16 → Option α) (enc : α → UInt16)
+    (base : Nat) : Nat → Bool
+  | 0 => true
+  | k + 1 =>
+    let u := UInt16.ofNat (base + k)
+    (match dec u with | none => true | some op => enc op == u) &&
+      checkUInt16Chunk dec enc base k
+
+private theorem checkUInt16Chunk_spec {α : Type} (dec : UInt16 → Option α) (enc : α → UInt16)
+    (base : Nat) :
+    ∀ n, checkUInt16Chunk dec enc base n = true → ∀ k < n,
+      let u := UInt16.ofNat (base + k)
+      (match dec u with | none => true | some op => enc op == u) = true
+  | 0, _, _, hk => False.elim (Nat.not_lt_zero _ hk)
+  | n + 1, h, k, hk => by
+    dsimp only [checkUInt16Chunk] at h
+    rw [Bool.and_eq_true] at h
+    by_cases hkn : k = n
+    · subst hkn; exact h.1
+    · exact checkUInt16Chunk_spec dec enc base n h.2 k
+        (Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hk) hkn)
+
+private theorem checkUInt16Chunk_at {α : Type} (dec : UInt16 → Option α) (enc : α → UInt16)
+    {u : UInt16} {op : α} (base n : Nat)
+    (hok : checkUInt16Chunk dec enc base n = true)
+    (hlo : base ≤ u.toNat) (hhi : u.toNat < base + n) (h : dec u = some op) :
+    enc op = u := by
+  have hk := checkUInt16Chunk_spec dec enc base n hok (u.toNat - base) (by omega)
+  dsimp only at hk
+  rw [show base + (u.toNat - base) = u.toNat by omega, UInt16.ofNat_toNat, h] at hk
+  exact beq_iff_eq.mp hk
+
+private theorem checkUInt16_lt256 {α : Type} (dec : UInt16 → Option α) (enc : α → UInt16)
+    (hc0 : checkUInt16Chunk dec enc 0 64 = true)
+    (hc1 : checkUInt16Chunk dec enc 64 64 = true)
+    (hc2 : checkUInt16Chunk dec enc 128 64 = true)
+    (hc3 : checkUInt16Chunk dec enc 192 64 = true)
+    {u : UInt16} {op : α} (hlt : u.toNat < 256) (h : dec u = some op) :
+    enc op = u := by
+  by_cases h1 : u.toNat < 64
+  · exact checkUInt16Chunk_at dec enc 0 64 hc0 (Nat.zero_le _) h1 h
+  · by_cases h2 : u.toNat < 128
+    · exact checkUInt16Chunk_at dec enc 64 64 hc1 (by omega) h2 h
+    · by_cases h3 : u.toNat < 192
+      · exact checkUInt16Chunk_at dec enc 128 64 hc2 (by omega) h3 h
+      · exact checkUInt16Chunk_at dec enc 192 64 hc3 (by omega) hlt h
+
+-- Avoid `split` on 146/147-arm matchers, which generates `.match_1.splitter` and `eq_k`
+-- constants in `.olean`.
+private theorem dite_u16_none {α : Type} {u m : UInt16} [Decidable (u = m)]
+    {t : u = m → Option α} {e : ¬ (u = m) → Option α}
+    (hu : 256 ≤ u.toNat) (hm : m.toNat < 256) (he : ∀ h, e h = none) :
+    @dite (Option α) (u = m) ‹_› t e = none := by
+  have hne : ¬ (u = m) := fun h => Nat.not_lt_of_le hu (h ▸ hm)
+  rw [dite_eq_right hne, he hne]
+
 public theorem NodeOp.ofUInt16?_toUInt16 (op : NodeOp) :
     NodeOp.ofUInt16? op.toUInt16 = some op := by
   cases op <;> rfl
+
+public theorem NodeOp.toUInt16_of_ofUInt16? {u : UInt16} {op : NodeOp}
+    (h : NodeOp.ofUInt16? u = some op) : op.toUInt16 = u := by
+  by_cases hlt : u.toNat < 256
+  · exact checkUInt16_lt256 NodeOp.ofUInt16? NodeOp.toUInt16 rfl rfl rfl rfl hlt h
+  · have hge : 256 ≤ u.toNat := Nat.le_of_not_lt hlt
+    have hnone : NodeOp.ofUInt16? u = none := by
+      unfold NodeOp.ofUInt16? NodeOp.ofUInt16?.match_1
+      dsimp only
+      repeat (refine dite_u16_none hge (by decide) (fun _ => ?_))
+      rfl
+    rw [hnone] at h
+    cases h
 
 public theorem NodeOp.toUInt16_injective {a b : NodeOp}
     (h : a.toUInt16 = b.toUInt16) : a = b := by
@@ -334,6 +404,19 @@ public theorem NodeOp.toUInt16_injective {a b : NodeOp}
 public theorem StepOp.ofUInt16?_toUInt16 (op : StepOp) :
     StepOp.ofUInt16? op.toUInt16 = some op := by
   cases op <;> rfl
+
+public theorem StepOp.toUInt16_of_ofUInt16? {u : UInt16} {op : StepOp}
+    (h : StepOp.ofUInt16? u = some op) : op.toUInt16 = u := by
+  by_cases hlt : u.toNat < 256
+  · exact checkUInt16_lt256 StepOp.ofUInt16? StepOp.toUInt16 rfl rfl rfl rfl hlt h
+  · have hge : 256 ≤ u.toNat := Nat.le_of_not_lt hlt
+    have hnone : StepOp.ofUInt16? u = none := by
+      unfold StepOp.ofUInt16? StepOp.ofUInt16?.match_1
+      dsimp only
+      repeat (refine dite_u16_none hge (by decide) (fun _ => ?_))
+      rfl
+    rw [hnone] at h
+    cases h
 
 public theorem StepOp.toUInt16_injective {a b : StepOp}
     (h : a.toUInt16 = b.toUInt16) : a = b := by
