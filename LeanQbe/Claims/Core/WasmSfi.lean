@@ -204,27 +204,35 @@ private theorem wasm_divU_wp (Γ : Env) (m : Mem 64) (Q : Post [i32, i64, i32]) 
     (a b : BitVec 32) :
     Func.wp Γ (lowerFn wasmDivMod fnDivU).body (0#64, 10#64, a, b, ()) m Q X ↔
       (b = 0#32 → Q (1#32, 10#64, 0#32, ()) m) ∧ (b ≠ 0#32 → Q (0#32, 10#64, a / b, ()) m) := by
-  have h0 : getLocalWithOrigin 0 [WValTy.i32, WValTy.i32]
-      (appendZeroLocals [WValTy.i32, WValTy.i32] [] (varsTup (V := Val) (a, b, ()))) 0 =
-      some (.i32 (.var a) (some 0)) := rfl
-  have h1 : getLocalWithOrigin 1 [WValTy.i32, WValTy.i32]
-      (appendZeroLocals [WValTy.i32, WValTy.i32] [] (varsTup (V := Val) (a, b, ()))) 1 =
-      some (.i32 (.var b) (some 1)) := rfl
-  unfold Func.wp; conv => lhs; arg 4; whnf
-  simp only [wp]; constructor
-  · intro h; have hb := h (fun _ _ => True, ()) ⟨fun _ _ _ => trivial, trivial⟩
-    simp [wasmDivMod, fnDivU, lowerSeq, lowerSimpleInstr, getLocal, emitBinOp, emitDivRemCore,
-      popExpectS, popArgsAux, SVal.ofArg, mkTrapExpr, zeroArgs, WValTy.zeroArg,
-      List.getElem?_cons_zero, Option.getD_some, h0, h1, wp, Op.wp, OpCode.wp, Arg.val, vals,
-      liftCmp, CmpOp.evalBits] at hb
-    exact ⟨fun hz => by subst hz; exact hb.1 rfl, fun hne => (hb.2 (decide_eq_false hne)).2⟩
-  · intro hQ Js _
-    simp [wasmDivMod, fnDivU, lowerSeq, lowerSimpleInstr, getLocal, emitBinOp, emitDivRemCore,
-      popExpectS, popArgsAux, SVal.ofArg, mkTrapExpr, zeroArgs, WValTy.zeroArg,
-      List.getElem?_cons_zero, Option.getD_some, h0, h1, wp, Op.wp, OpCode.wp, Arg.val, vals,
-      liftCmp, CmpOp.evalBits]
-    exact ⟨fun hz => hQ.1 (of_decide_eq_true hz),
-      fun hne => ⟨of_decide_eq_false hne, hQ.2 (of_decide_eq_false hne)⟩⟩
+  have hlen : ([WValTy.i32, WValTy.i32] : List WValTy).length ≤ 32 := by decide
+  unfold Func.wp
+  dsimp only [lowerFn, lowerFuncBody, lowerFuncBodyCore, withAuxBase, wasmDivMod, fnDivU,
+    GetElem?.getElem?, List.get?Internal, Option.getD, Option.map, Option.isSome, List.map,
+    List.append, List.cons_append, List.nil_append, WMemSpec.maxBytes, WValTy.toTy,
+    appendZeroLocals, zeroArgs, varsTup]
+  simp only [beq_self_eq_true, ↓reduceIte, Bool.false_eq_true]
+  conv =>
+    lhs; arg 4; arg 2; ext j; dsimp
+    repeat (
+      rw [lowerSeq_simple_step (hi := rfl)]
+      simp only [hlen, ↓reduceIte]
+      dsimp only [lowerSimpleInstr, getLocal, getLocalWithOrigin, popExpectS, emitBinOp,
+        emitDivRemCore, SVal.ofArg, mkTrapExpr, zeroArgs, WValTy.zeroArg])
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    arg 2; ext isZ; arg 3; arg 2; ext r
+    rw [lowerSeq.eq_1]
+    dsimp only [popArgsAux, popExpectS, Option.bind, bind]
+  simp only [wp]
+  refine Iff.trans
+    ⟨fun h => h (fun _ _ => True, ()) ⟨fun _ _ _ => trivial, trivial⟩, fun h _ _ => h⟩ ?_
+  dsimp only [Op.wp, vals, Arg.val]
+  rw [OpCode.wp_cmp]
+  dsimp only [Ty.hasFloat, liftCmp, CmpOp.evalBits]
+  simp only [Bool.false_eq_true, ↓reduceIte, cast_eq, OpCode.wp_udiv]
+  exact ⟨fun hb =>
+      ⟨fun hz => by subst hz; exact hb.1 rfl, fun hne => (hb.2 (decide_eq_false hne)).2⟩,
+    fun hQ => ⟨fun hz => hQ.1 (of_decide_eq_true hz),
+      fun hne => ⟨of_decide_eq_false hne, hQ.2 (of_decide_eq_false hne)⟩⟩⟩
 /-- Concrete **status-0** witness: `div_u(10, 2) ↦ (0#32, 10#64, 5#32)` preserving `m`. -/
 theorem wasm_status0_witness (Γ : Env) (m : Mem 64) (Q : Post [i32, i64, i32]) (X : XPost) :
     Func.wp Γ (lowerFn wasmDivMod fnDivU).body (0#64, 10#64, 10#32, 2#32, ()) m Q X ↔
