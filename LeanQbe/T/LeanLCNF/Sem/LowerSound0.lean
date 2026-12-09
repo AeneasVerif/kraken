@@ -35,8 +35,6 @@ declaration bridge theorems (`finishFn_wp_of_lExpr`, `loadExtras_wp`, `lowerDecl
 
 set_option autoImplicit false
 
-public section
-
 /-! ## 1. Phase-1 First-Order Fragment Predicate (`LcModule.inFirstOrderFragment`) -/
 
 namespace LeanQbe.T.LeanLCNF
@@ -45,7 +43,7 @@ open LeanQbe.T
 open LeanQbe.T.LeanLCNF.Sem
 
 /-- Supported Phase-1 `Nat.*` primitives (matching `Lower.natPrim` and `Sem.HNatPrimWp`). -/
-@[expose] def isPhase1NatPrim (op : String) (arity : Nat) (retTy : LcTy) : Bool :=
+@[expose] public def isPhase1NatPrim (op : String) (arity : Nat) (retTy : LcTy) : Bool :=
   match op, arity with
   | "add", 2 | "sub", 2 | "mul", 2 | "div", 2 | "mod", 2
   | "shiftRight", 2 | "land", 2 | "lor", 2 | "xor", 2 | "shiftLeft", 2
@@ -54,7 +52,7 @@ open LeanQbe.T.LeanLCNF.Sem
   | _, _ => false
 
 /-- Supported Phase-1 `UIntN.*` / `USize.*` primitives (`Lower.uintPrim` / `Sem.HUintPrimWp`). -/
-@[expose] def isPhase1UintPrim (w : Nat) (op : String) (arity : Nat) (retTy : LcTy) : Bool :=
+@[expose] public def isPhase1UintPrim (w : Nat) (op : String) (arity : Nat) (retTy : LcTy) : Bool :=
   match op, arity with
   | "add", 2 | "sub", 2 | "mul", 2 | "land", 2 | "lor", 2 | "xor", 2
   | "shiftLeft", 2 | "shiftRight", 2 | "div", 2 | "mod", 2
@@ -68,7 +66,7 @@ open LeanQbe.T.LeanLCNF.Sem
   | _, _ => false
 
 /-- Supported Phase-1 `String.*` primitives (`Lower.stringPrim` / `HStringPrim*Wp`). -/
-@[expose] def isPhase1StringPrim (parts : List String) (arity : Nat) (retTy : LcTy) : Bool :=
+@[expose] public def isPhase1StringPrim (parts : List String) (arity : Nat) (retTy : LcTy) : Bool :=
   match parts, arity with
   | ["length"], 1 | ["Internal", "length"], 1 | ["utf8ByteSize"], 1
   | ["toListImpl"], 1 | ["data"], 1 | ["ofList"], 1 | ["mk"], 1
@@ -89,7 +87,7 @@ open LeanQbe.T.LeanLCNF.Sem
   | _, _ => false
 
 /-- Supported Phase-1 `Array.*` primitives (`Lower.arrayPrim` / `HArrayPrim*Wp`). -/
-@[expose] def isPhase1ArrayPrim (op : String) (arity : Nat) (retTy : LcTy) : Bool :=
+@[expose] public def isPhase1ArrayPrim (op : String) (arity : Nat) (retTy : LcTy) : Bool :=
   match op, arity with
   | "empty", 1 | "size", 2 | "usize", 2 | "mkEmpty", 2 | "emptyWithCapacity", 2
   | "mk", 2 | "toList", 2 | "pop", 2 | "push", 3 | "replicate", 3
@@ -100,7 +98,7 @@ open LeanQbe.T.LeanLCNF.Sem
   | _, _ => false
 
 /-- Supported Phase-1 `ByteArray.*` primitives (`Lower.byteArrayPrim` / `HByteArrayPrim*Wp`). -/
-@[expose] def isPhase1ByteArrayPrim (op : String) (arity : Nat) (retTy : LcTy) : Bool :=
+@[expose] public def isPhase1ByteArrayPrim (op : String) (arity : Nat) (retTy : LcTy) : Bool :=
   match op, arity with
   | "empty", 0 | "emptyWithCapacity", 1 | "mk", 1 | "data", 1
   | "size", 1 | "usize", 1 | "propagateMark", 2 | "push", 2
@@ -110,14 +108,14 @@ open LeanQbe.T.LeanLCNF.Sem
   | _, _ => false
 
 /-- Supported Phase-1 `Char.*` primitives (`Lower.charPrim` / `HCharPrimWp`). -/
-@[expose] def isPhase1CharPrim (op : String) (arity : Nat) (retTy : LcTy) : Bool :=
+@[expose] public def isPhase1CharPrim (op : String) (arity : Nat) (retTy : LcTy) : Bool :=
   match op, arity with
   | "ofNat", 1 | "ofNatAux", 2 => retTy.width == 32
   | "utf8Size", 1 => retTy.width == 64
   | _, _ => false
 
 /-- Supported Phase-1 `Int.*` primitives (`Lower.intPrim` / `HIntPrimWp`). -/
-@[expose] def isPhase1IntPrim (op : String) (arity : Nat) (retTy : LcTy) : Bool :=
+@[expose] public def isPhase1IntPrim (op : String) (arity : Nat) (retTy : LcTy) : Bool :=
   match op, arity with
   | "ofNat", 1 | "negSucc", 1 | "neg", 1 | "natAbs", 1
   | "add", 2 | "sub", 2 | "mul", 2 | "ediv", 2 | "emod", 2
@@ -126,7 +124,7 @@ open LeanQbe.T.LeanLCNF.Sem
   | _, _ => false
 
 /-- Supported Phase-1 `Int64.*` primitives (`Lower.int64Prim` / `HInt64PrimWp`). -/
-@[expose] def isPhase1Int64Prim (op : String) (arity : Nat) (retTy : LcTy) : Bool :=
+@[expose] public def isPhase1Int64Prim (op : String) (arity : Nat) (retTy : LcTy) : Bool :=
   match op, arity with
   | "ofNat", 1 | "toInt", 1 | "neg", 1 | "complement", 1
   | "add", 2 | "sub", 2 | "mul", 2 | "land", 2 | "lor", 2 | "xor", 2 => retTy.width == 64
@@ -134,7 +132,7 @@ open LeanQbe.T.LeanLCNF.Sem
   | _, _ => false
 
 /-- Decidable classifier for built-in primitives supported by Phase-1 `H → T` simulation. -/
-@[expose] def isPhase1Prim (name : String) (arity : Nat) (retTy : LcTy) : Bool :=
+@[expose] public def isPhase1Prim (name : String) (arity : Nat) (retTy : LcTy) : Bool :=
   match splitDot name with
   | ["Nat", op] => isPhase1NatPrim op arity retTy
   | ["Array", op] => isPhase1ArrayPrim op arity retTy
@@ -154,14 +152,14 @@ open LeanQbe.T.LeanLCNF.Sem
 
 /-- Arguments match parameter types in length and never pass `.erased` to a scalar slot (so
 `Lower1.argAt` agrees with `HValEnv.evalArgOwn` on `.erased` → `1#64`). -/
-@[expose] def argsOkForTys : List LcArg → List LcTy → Bool
+@[expose] public def argsOkForTys : List LcArg → List LcTy → Bool
   | [], [] => true
   | .erased :: as, t :: ts => !t.isScalar && argsOkForTys as ts
   | .var _ :: as, _ :: ts => argsOkForTys as ts
   | _, _ => false
 
 /-- Phase-1 fragment check for a single `LcVal` bound at type `ty`. -/
-@[expose] def LcVal.inFirstOrder (decls : List LcDecl) (ty : LcTy) : LcVal → Bool
+@[expose] public def LcVal.inFirstOrder (decls : List LcDecl) (ty : LcTy) : LcVal → Bool
   | .lit (.nat n) => decide (n < 2 ^ 63) && ty.width == 64
   | .lit (.scalar _) => true
   | .lit (.str _) => false
@@ -189,7 +187,7 @@ open LeanQbe.T.LeanLCNF.Sem
 mutual
 /-- Phase-1 fragment check for impure `LcCode` under module declarations `decls` and in-scope join
 points `jps`. -/
-@[expose] def LcCode.inFirstOrder (decls : List LcDecl)
+@[expose] public def LcCode.inFirstOrder (decls : List LcDecl)
     (jps : List (Nat × List LcTy)) : LcCode → Bool
   | .let_ _ ty v k => v.inFirstOrder decls ty && k.inFirstOrder decls jps
   | .jp j ps body k =>
@@ -205,7 +203,7 @@ points `jps`. -/
   | .oset _ _ _ _ | .uset _ _ _ _ | .sset _ _ _ _ _ _ | .setTag _ _ _ | .del _ _ => false
 
 /-- Phase-1 fragment check for `cases` alternatives (all constructor tags `< 256`). -/
-@[expose] def LcAlts.inFirstOrder (decls : List LcDecl)
+@[expose] public def LcAlts.inFirstOrder (decls : List LcDecl)
     (jps : List (Nat × List LcTy)) : List (LcPat × LcCode) → Bool
   | [] => true
   | (p, b) :: rest =>
@@ -214,7 +212,7 @@ points `jps`. -/
 end
 
 /-- Phase-1 fragment check for one declaration in `decls`. -/
-@[expose] def LcDecl.inFirstOrder (decls : List LcDecl) (d : LcDecl) : Bool :=
+@[expose] public def LcDecl.inFirstOrder (decls : List LcDecl) (d : LcDecl) : Bool :=
   !isPrimName d.name &&
   !(d.params.isEmpty && !d.retTy.isScalar) &&
   decide (d.params.length ≤ regArgs + rtExtraSlots) &&
@@ -224,7 +222,7 @@ end
 no closures (`pap`/`ap`), no closed non-scalar constants or once-cell literals, distinct
 declaration and mangled symbol names disjoint from primitives, parameter count within ABI spill
 slots, and every declaration body in the supported Phase-1 construct subset. -/
-@[expose] def LcModule.inFirstOrderFragment (m : LcModule) : Bool :=
+@[expose] public def LcModule.inFirstOrderFragment (m : LcModule) : Bool :=
   symsNodup (m.decls.map (·.name)) &&
   symsNodup (m.decls.map fun d => mangleLc d.name) &&
   m.decls.all (LcDecl.inFirstOrder m.decls)
@@ -241,38 +239,39 @@ open Std.ExtHashMap
 /-! ## 2. `VEnv` / `JEnv` & `LM` Fresh-Counter Invariants -/
 
 /-- All variable IDs mentioned by an `LArg` are strictly below counter `n`. -/
-@[expose] def argIdsBelow (a : LArg) (n : Nat) : Prop :=
+@[expose] public def argIdsBelow (a : LArg) (n : Nat) : Prop :=
   match a with
   | .var id _ => id < n
   | .imm _ _ => True
 
 /-- Every variable and label ID stored in `LCtx` is strictly below counter `n`. -/
-@[expose] def ctxIdsBelow (c : LCtx) (n : Nat) : Prop :=
+@[expose] public def ctxIdsBelow (c : LCtx) (n : Nat) : Prop :=
   argIdsBelow c.rt n ∧
   (∀ entry ∈ c.vars, argIdsBelow entry.2.1 n) ∧
   (∀ entry ∈ c.jps, entry.2.1 < n) ∧
   (∀ lbl, c.loop? = some lbl → lbl < n)
 
-theorem argIdsBelow_mono {a : LArg} {n m : Nat} (hle : n ≤ m) (h : argIdsBelow a n) :
+public theorem argIdsBelow_mono {a : LArg} {n m : Nat} (hle : n ≤ m) (h : argIdsBelow a n) :
     argIdsBelow a m := by
   cases a with
   | var _ _ => exact Nat.lt_of_lt_of_le h hle
   | imm _ _ => trivial
 
-theorem argIdsBelow_imm (t : Ty) (v : Val t) (n : Nat) : argIdsBelow (.imm t v) n :=
+public theorem argIdsBelow_imm (t : Ty) (v : Val t) (n : Nat) : argIdsBelow (.imm t v) n :=
   trivial
 
-theorem argIdsBelow_vArg {v : Frontend.C0.LVar} {n : Nat} (h : v.id < n) : argIdsBelow (vArg v) n :=
+public theorem argIdsBelow_vArg {v : Frontend.C0.LVar} {n : Nat} (h : v.id < n) :
+    argIdsBelow (vArg v) n :=
   h
 
-theorem ctxIdsBelow_mono {c : LCtx} {n m : Nat} (hle : n ≤ m) (h : ctxIdsBelow c n) :
+public theorem ctxIdsBelow_mono {c : LCtx} {n m : Nat} (hle : n ≤ m) (h : ctxIdsBelow c n) :
     ctxIdsBelow c m :=
   ⟨argIdsBelow_mono hle h.1,
    fun e he => argIdsBelow_mono hle (h.2.1 e he),
    fun e he => Nat.lt_of_lt_of_le (h.2.2.1 e he) hle,
    fun lbl hlbl => Nat.lt_of_lt_of_le (h.2.2.2 lbl hlbl) hle⟩
 
-theorem ctxIdsBelow_bind {c : LCtx} {x : Nat} {a : LArg} {ty : LcTy} {n : Nat}
+public theorem ctxIdsBelow_bind {c : LCtx} {x : Nat} {a : LArg} {ty : LcTy} {n : Nat}
     (hc : ctxIdsBelow c n) (ha : argIdsBelow a n) : ctxIdsBelow (c.bind x a ty) n := by
   refine ⟨hc.1, ?_, hc.2.2.1, hc.2.2.2⟩
   intro e he
@@ -280,20 +279,20 @@ theorem ctxIdsBelow_bind {c : LCtx} {x : Nat} {a : LArg} {ty : LcTy} {n : Nat}
   · exact ha
   · exact hc.2.1 e he'
 
-theorem ctxIdsBelow_bindAll {ps : List LcParam} {as : List LArg} {c : LCtx} {n : Nat}
+public theorem ctxIdsBelow_bindAll {ps : List LcParam} {as : List LArg} {c : LCtx} {n : Nat}
     (hc : ctxIdsBelow c n) (has : ∀ a ∈ as, argIdsBelow a n) :
     ctxIdsBelow (c.bindAll ps as) n := by
   induction ps generalizing as c with
-  | nil => simpa [LCtx.bindAll] using hc
+  | nil => exact hc
   | cons p ps ih =>
     cases as with
-    | nil => simpa [LCtx.bindAll] using hc
+    | nil => exact hc
     | cons a as =>
-      simp only [LCtx.bindAll, List.zip_cons_cons, List.foldl_cons]
+      dsimp only [LCtx.bindAll, List.zip_cons_cons, List.foldl_cons]
       exact ih (ctxIdsBelow_bind hc (has a (List.mem_cons_self ..)))
         (fun a' ha' => has a' (List.mem_cons_of_mem _ ha'))
 
-theorem ctxIdsBelow_pushJp {c : LCtx} {j lbl : Nat} {ts : List LcTy} {n : Nat}
+public theorem ctxIdsBelow_pushJp {c : LCtx} {j lbl : Nat} {ts : List LcTy} {n : Nat}
     (hc : ctxIdsBelow c n) (hlbl : lbl < n) :
     ctxIdsBelow { c with jps := (j, lbl, ts) :: c.jps } n := by
   refine ⟨hc.1, hc.2.1, ?_, hc.2.2.2⟩
@@ -302,20 +301,20 @@ theorem ctxIdsBelow_pushJp {c : LCtx} {j lbl : Nat} {ts : List LcTy} {n : Nat}
   · exact hlbl
   · exact hc.2.2.1 e he'
 
-theorem ctxIdsBelow_setLoop {c : LCtx} {lbl n : Nat}
+public theorem ctxIdsBelow_setLoop {c : LCtx} {lbl n : Nat}
     (hc : ctxIdsBelow c n) (hlbl : lbl < n) :
     ctxIdsBelow { c with loop? := some lbl } n :=
   ⟨hc.1, hc.2.1, hc.2.2.1, fun _ h => by cases h; exact hlbl⟩
 
-theorem ctxIdsBelow_lookup_var {c : LCtx} {n x : Nat} {a : LArg} {ty : LcTy}
+public theorem ctxIdsBelow_lookup_var {c : LCtx} {n x : Nat} {a : LArg} {ty : LcTy}
     (hc : ctxIdsBelow c n) (hlu : c.vars.lookup x = some (a, ty)) : argIdsBelow a n :=
   hc.2.1 (x, a, ty) (mem_of_lookup_eq_some hlu)
 
-theorem ctxIdsBelow_lookup_jp {c : LCtx} {n j lbl : Nat} {ts : List LcTy}
+public theorem ctxIdsBelow_lookup_jp {c : LCtx} {n j lbl : Nat} {ts : List LcTy}
     (hc : ctxIdsBelow c n) (hlu : c.jps.lookup j = some (lbl, ts)) : lbl < n :=
   hc.2.2.1 (j, lbl, ts) (mem_of_lookup_eq_some hlu)
 
-theorem LArg.eval_set_of_ltBound {ρ : Frontend.C0.VEnv} {a : LArg} {n id : Nat}
+public theorem LArg.eval_set_of_ltBound {ρ : Frontend.C0.VEnv} {a : LArg} {n id : Nat}
     {t u : Ty} {v : Val t}
     (ha : argIdsBelow a n) (hle : n ≤ id) :
     LArg.eval (ρ.set id t v) u a = LArg.eval ρ u a := by
@@ -325,7 +324,7 @@ theorem LArg.eval_set_of_ltBound {ρ : Frontend.C0.VEnv} {a : LArg} {n id : Nat}
     have hne : vid ≠ id := Nat.ne_of_lt (Nat.lt_of_lt_of_le ha hle)
     simp only [LArg.eval, c0VEnv_get_set_ne ρ hne]
 
-theorem LArg.eval_bind_of_ltBound {ρ : Frontend.C0.VEnv} {a : LArg} {n : Nat} {u : Ty}
+public theorem LArg.eval_bind_of_ltBound {ρ : Frontend.C0.VEnv} {a : LArg} {n : Nat} {u : Ty}
     (ha : argIdsBelow a n) :
     ∀ {bs : List Frontend.C0.LVar} {ts : List Ty} (xs : Tup Val ts),
       (∀ b ∈ bs, n ≤ b.id) → LArg.eval (ρ.bind bs ts xs) u a = LArg.eval ρ u a
@@ -336,7 +335,7 @@ theorem LArg.eval_bind_of_ltBound {ρ : Frontend.C0.VEnv} {a : LArg} {n : Nat} {
     rw [LArg.eval_bind_of_ltBound ha xs (fun b' hb' => hge b' (List.mem_cons_of_mem _ hb'))]
     exact LArg.eval_set_of_ltBound ha (hge b (List.mem_cons_self ..))
 
-theorem evalArgs_set_of_ltBound {ρ : Frontend.C0.VEnv} {n id : Nat} {t : Ty} {v : Val t}
+public theorem evalArgs_set_of_ltBound {ρ : Frontend.C0.VEnv} {n id : Nat} {t : Ty} {v : Val t}
     (hle : n ≤ id) :
     ∀ {ts : List Ty} {as : List LArg},
       (∀ a ∈ as, argIdsBelow a n) → evalArgs (ρ.set id t v) ts as = evalArgs ρ ts as
@@ -348,7 +347,7 @@ theorem evalArgs_set_of_ltBound {ρ : Frontend.C0.VEnv} {n id : Nat} {t : Ty} {v
     rw [LArg.eval_set_of_ltBound (has a (List.mem_cons_self ..)) hle,
       evalArgs_set_of_ltBound hle (fun a' ha' => has a' (List.mem_cons_of_mem _ ha'))]
 
-theorem evalArgs_bind_of_ltBound {ρ : Frontend.C0.VEnv} {n : Nat} :
+public theorem evalArgs_bind_of_ltBound {ρ : Frontend.C0.VEnv} {n : Nat} :
     ∀ {ts : List Ty} {as : List LArg} {bs : List Frontend.C0.LVar} {us : List Ty} (xs : Tup Val us),
       (∀ a ∈ as, argIdsBelow a n) → (∀ b ∈ bs, n ≤ b.id) →
       evalArgs (ρ.bind bs us xs) ts as = evalArgs ρ ts as
@@ -360,39 +359,41 @@ theorem evalArgs_bind_of_ltBound {ρ : Frontend.C0.VEnv} {n : Nat} :
     rw [LArg.eval_bind_of_ltBound (has a (List.mem_cons_self ..)) xs hge,
       evalArgs_bind_of_ltBound xs (fun a' ha' => has a' (List.mem_cons_of_mem _ ha')) hge]
 
-theorem JEnv.get_set_of_lt (J : JEnv) {lid lid' n : Nat} (hlt : lid < n) (hle : n ≤ lid')
+public theorem JEnv.get_set_of_lt (J : JEnv) {lid lid' n : Nat} (hlt : lid < n) (hle : n ≤ lid')
     (ts us : List Ty) (k : Cont ts) :
     (J.set lid' ts k).get lid us = J.get lid us :=
   JEnv.get_set_ne J (Nat.ne_of_lt (Nat.lt_of_lt_of_le hlt hle)) ts us k
 
 /-! ### Exact Characterization of `fresh`, `freshVar`, and `ts.mapM freshVar` -/
 
-@[scoped grind =] theorem fresh_run (n : Nat) : fresh.run n = .ok (n, n + 1) :=
+@[scoped grind =] public theorem fresh_run (n : Nat) : fresh.run n = .ok (n, n + 1) :=
   rfl
 
-@[scoped grind =] theorem freshVar_run (t : Ty) (n : Nat) :
+@[scoped grind =] public theorem freshVar_run (t : Ty) (n : Nat) :
     (freshVar t).run n = .ok ({ id := n, name := "", ty := t }, n + 1) :=
   rfl
 
 /-- Canonical list of fresh binders allocated by `ts.mapM freshVar` starting from counter `n`. -/
-@[expose] def mkFreshVars : List Ty → Nat → List Frontend.C0.LVar
+@[expose] public def mkFreshVars : List Ty → Nat → List Frontend.C0.LVar
   | [], _ => []
   | t :: ts, n => { id := n, name := "", ty := t } :: mkFreshVars ts (n + 1)
 
-theorem mapM_freshVar_run : ∀ (ts : List Ty) (n : Nat),
+public theorem mapM_freshVar_run : ∀ (ts : List Ty) (n : Nat),
     (ts.mapM freshVar).run n = .ok (mkFreshVars ts n, n + ts.length)
   | [], n => by
+    dsimp only [mkFreshVars]
     simp only [List.mapM_nil, Pure.pure, StateT.pure, Except.pure, StateT.run,
-      mkFreshVars, List.length_nil, Nat.add_zero]
+      List.length_nil, Nat.add_zero]
   | t :: ts, n => by
     have ih := mapM_freshVar_run ts (n + 1)
     simp only [StateT.run] at ih
-    simp only [List.mapM_cons, mkFreshVars, List.length_cons, StateT.run, Bind.bind,
+    dsimp only [mkFreshVars]
+    simp only [List.mapM_cons, List.length_cons, StateT.run, Bind.bind,
       StateT.bind, Except.bind, Pure.pure, StateT.pure, Except.pure, freshVar, fresh,
       modifyGet, MonadStateOf.modifyGet, StateT.modifyGet, ih]
     congr 2; omega
 
-theorem sem_mapM_freshVar_bind_run {β : Type} (ts : List Ty)
+public theorem sem_mapM_freshVar_bind_run {β : Type} (ts : List Ty)
     (f : List Frontend.C0.LVar → LM β) (n : Nat) {r : β × Nat} :
     ((ts.mapM freshVar >>= f).run n = .ok r) ↔
       (f (mkFreshVars ts n)).run (n + ts.length) = .ok r := by
@@ -406,37 +407,43 @@ theorem sem_mapM_freshVar_bind_run {β : Type} (ts : List Ty)
   · intro hf
     exact ⟨mkFreshVars ts n, n + ts.length, mapM_freshVar_run ts n, hf⟩
 
-theorem mkFreshVars_map_ty : ∀ (ts : List Ty) (n : Nat),
+public theorem mkFreshVars_map_ty : ∀ (ts : List Ty) (n : Nat),
     (mkFreshVars ts n).map (·.ty) = ts
   | [], _ => rfl
-  | _ :: ts, n => by simp [mkFreshVars, mkFreshVars_map_ty ts (n + 1)]
+  | _ :: ts, n => by
+    dsimp only [mkFreshVars]
+    simp only [List.map_cons]
+    rw [mkFreshVars_map_ty ts (n + 1)]
 
-theorem mkFreshVars_length (ts : List Ty) (n : Nat) :
+public theorem mkFreshVars_length (ts : List Ty) (n : Nat) :
     (mkFreshVars ts n).length = ts.length := by
   have := congrArg List.length (mkFreshVars_map_ty ts n)
-  simpa using this
+  simpa only [List.length_map] using this
 
-theorem mkFreshVars_id_bounds : ∀ (ts : List Ty) (n : Nat) (v : Frontend.C0.LVar),
+public theorem mkFreshVars_id_bounds : ∀ (ts : List Ty) (n : Nat) (v : Frontend.C0.LVar),
     v ∈ mkFreshVars ts n → n ≤ v.id ∧ v.id < n + ts.length
   | [], _, _, h => by cases h
   | _ :: ts, n, v, h => by
+    dsimp only [mkFreshVars] at h
     rcases List.mem_cons.mp h with rfl | h'
-    · exact ⟨Nat.le_refl _, by simp⟩
+    · exact ⟨Nat.le_refl _, by simp only [List.length_cons]; omega⟩
     · obtain ⟨hge, hlt⟩ := mkFreshVars_id_bounds ts (n + 1) v h'
-      exact ⟨by omega, by simp; omega⟩
+      exact ⟨by omega, by simp only [List.length_cons]; omega⟩
 
-theorem mkFreshVars_vArg_ltBound {ts : List Ty} {n : Nat} :
+public theorem mkFreshVars_vArg_ltBound {ts : List Ty} {n : Nat} :
     ∀ a ∈ (mkFreshVars ts n).map vArg, argIdsBelow a (n + ts.length) := by
   intro a ha
   obtain ⟨v, hv, rfl⟩ := List.mem_map.mp ha
   exact (mkFreshVars_id_bounds ts n v hv).2
 
-theorem evalArgs_bind_mkFreshVars :
+public theorem evalArgs_bind_mkFreshVars :
     ∀ (ts : List Ty) (n : Nat) (ρ : Frontend.C0.VEnv) (xs : Tup Val ts),
     evalArgs (ρ.bind (mkFreshVars ts n) ts xs) ts ((mkFreshVars ts n).map vArg) = some xs
   | [], _, _, () => rfl
   | t :: ts, n, ρ, (x, xs) => by
-    simp only [mkFreshVars, List.map_cons, Frontend.C0.VEnv.bind, evalArgs]
+    dsimp only [mkFreshVars]
+    simp only [List.map_cons]
+    dsimp only [Frontend.C0.VEnv.bind, evalArgs]
     have hfirst :
         LArg.eval ((ρ.set n t x).bind (mkFreshVars ts (n + 1)) ts xs) t
           (vArg { id := n, name := "", ty := t }) = some x := by
@@ -445,7 +452,7 @@ theorem evalArgs_bind_mkFreshVars :
       exact LArg.eval_vArg_set_self ρ { id := n, name := "", ty := t } x
     rw [hfirst, evalArgs_bind_mkFreshVars ts (n + 1) (ρ.set n t x) xs]
 
-theorem LArg.eval_bind_mkFreshVars_lt {ts : List Ty} {n : Nat} {ρ : Frontend.C0.VEnv}
+public theorem LArg.eval_bind_mkFreshVars_lt {ts : List Ty} {n : Nat} {ρ : Frontend.C0.VEnv}
     {a : LArg} {u : Ty}
     (ha : argIdsBelow a n) (xs : Tup Val ts) :
     LArg.eval (ρ.bind (mkFreshVars ts n) ts xs) u a = LArg.eval ρ u a :=
@@ -454,81 +461,81 @@ theorem LArg.eval_bind_mkFreshVars_lt {ts : List Ty} {n : Nat} {ρ : Frontend.C0
 /-! ## 3. Environment Join, Runtime Call Env, and `HCallEnvOk` -/
 
 /-- Pointwise join (`Γ₁ ⊔ Γ₂`) of two `LeanQbe.T.Env`s. -/
-@[expose] def envJoin (Γ₁ Γ₂ : Env) : Env :=
+@[expose] public def envJoin (Γ₁ Γ₂ : Env) : Env :=
   fun f as bs xs m Q X => Γ₁ f as bs xs m Q X ∨ Γ₂ f as bs xs m Q X
 
 /-- Signatures of `Lower.rtCalls` implemented inside `rtC0CoreMod` (all 35 non-float calls). -/
-@[expose] def rtCoreCallSigs : List SigEntry :=
+@[expose] public def rtCoreCallSigs : List SigEntry :=
   rtCalls.filter fun s => rtCoreFnNames.contains s.1
 
 /-- `rtC0CoreEnv` restricted to the runtime entry points in `rtCoreCallSigs`. -/
-@[expose] def rtCoreCallEnv : Env :=
+@[expose] public def rtCoreCallEnv : Env :=
   fun f as bs xs m Q X => (f, as, bs) ∈ rtCoreCallSigs ∧ rtC0CoreEnv f as bs xs m Q X
 
 /-- Env-parametric call-environment assumption for generic `H → T` simulation:
 `Γ` supplies every module callee contract in `liftEnv m Δ` and every Phase-1 runtime entry point
 in `rtCoreCallEnv`. Arbitrary `Γ` composes directly with both `linkRtC0Env` (acyclic `LinkedCert`)
 and `BudgetEnv.sccStep` (`LinkedCertScc`). -/
-@[expose] def HCallEnvOk (m : LcModule) (Δ : HEnv) (Γ : Env) : Prop :=
+@[expose] public def HCallEnvOk (m : LcModule) (Δ : HEnv) (Γ : Env) : Prop :=
   Env.le (liftEnv m Δ) Γ ∧ Env.le rtCoreCallEnv Γ
 
 /-- Return-typed monotonicity of a Tier-H function contract: `S` only invokes its normal
 postcondition on words of type `retTy.toTTy` and is monotone in `(Q, X)`. -/
-@[expose] def HSpec.RetTyped (retTy : LcTy) (S : HSpec) : Prop :=
+@[expose] public def HSpec.RetTyped (retTy : LcTy) (S : HSpec) : Prop :=
   ∀ as σ (Q₁ Q₂ : HPost) (X₁ X₂ : HXPost),
     (∀ r σ', r.1 = retTy.toTTy → Q₁ r σ' → Q₂ r σ') →
     (∀ c σ', X₁ c σ' → X₂ c σ') →
     S as σ Q₁ X₁ → S as σ Q₂ X₂
 
 /-- Every declaration contract in `Δ` for module `m` is return-typed at `d.retTy`. -/
-@[expose] def HEnv.RetTyped (m : LcModule) (Δ : HEnv) : Prop :=
+@[expose] public def HEnv.RetTyped (m : LcModule) (Δ : HEnv) : Prop :=
   ∀ d ∈ m.decls, (Δ d.name).RetTyped d.retTy
 
-theorem HSpec.RetTyped.mono {retTy : LcTy} {S : HSpec} (h : S.RetTyped retTy) : S.Mono :=
+public theorem HSpec.RetTyped.mono {retTy : LcTy} {S : HSpec} (h : S.RetTyped retTy) : S.Mono :=
   fun as σ Q₁ Q₂ X₁ X₂ hQ hX hs => h as σ Q₁ Q₂ X₁ X₂ (fun r σ' _ => hQ r σ') hX hs
 
-theorem HSpec.RetTyped_bot (retTy : LcTy) : HSpec.RetTyped retTy (HEnv.bot "") :=
+public theorem HSpec.RetTyped_bot (retTy : LcTy) : HSpec.RetTyped retTy (HEnv.bot "") :=
   fun _ _ _ _ _ _ _ _ h => False.elim h
 
-theorem HEnv.RetTyped_bot (m : LcModule) : HEnv.RetTyped m HEnv.bot :=
+public theorem HEnv.RetTyped_bot (m : LcModule) : HEnv.RetTyped m HEnv.bot :=
   fun _ _ _ _ _ _ _ _ _ _ h => False.elim h
 
-theorem rtCoreCallEnv_le_rtC0CoreEnv : Env.le rtCoreCallEnv rtC0CoreEnv :=
+public theorem rtCoreCallEnv_le_rtC0CoreEnv : Env.le rtCoreCallEnv rtC0CoreEnv :=
   fun _ _ _ _ _ _ _ h => h.2
 
-theorem rtCoreCallSigs_mem_rtCalls {s : SigEntry} (h : s ∈ rtCoreCallSigs) : s ∈ rtCalls :=
+public theorem rtCoreCallSigs_mem_rtCalls {s : SigEntry} (h : s ∈ rtCoreCallSigs) : s ∈ rtCalls :=
   (List.mem_filter.mp h).1
 
-theorem rtCoreCallSigs_mem_rtCoreFnNames {s : SigEntry} (h : s ∈ rtCoreCallSigs) :
+public theorem rtCoreCallSigs_mem_rtCoreFnNames {s : SigEntry} (h : s ∈ rtCoreCallSigs) :
     s.1 ∈ rtCoreFnNames :=
   List.contains_iff_mem.mp (List.mem_filter.mp h).2
 
-theorem rtCoreCallEnv_le_linkRtC0Env (progEnv : Env) :
+public theorem rtCoreCallEnv_le_linkRtC0Env (progEnv : Env) :
     Env.le rtCoreCallEnv (linkRtC0Env progEnv) := by
   intro f as bs xs m Q X h
   exact linkRtC0Env_of_rt (rtCoreCallSigs_mem_rtCoreFnNames h.1) h.2
 
-theorem HCallEnvOk_mono {m : LcModule} {Δ : HEnv} {Γ₁ Γ₂ : Env}
+public theorem HCallEnvOk_mono {m : LcModule} {Δ : HEnv} {Γ₁ Γ₂ : Env}
     (h : HCallEnvOk m Δ Γ₁) (hle : Env.le Γ₁ Γ₂) : HCallEnvOk m Δ Γ₂ :=
   ⟨Env.le_trans h.1 hle, Env.le_trans h.2 hle⟩
 
-theorem HCallEnvOk_env_mono {m : LcModule} {Δ₁ Δ₂ : HEnv} {Γ : Env}
+public theorem HCallEnvOk_env_mono {m : LcModule} {Δ₁ Δ₂ : HEnv} {Γ : Env}
     (hΔ : HEnv.le Δ₁ Δ₂) (h : HCallEnvOk m Δ₂ Γ) : HCallEnvOk m Δ₁ Γ :=
   ⟨Env.le_trans (liftEnv_mono m hΔ) h.1, h.2⟩
 
-theorem HCallEnvOk_of_rtC0CoreEnv {m : LcModule} {Δ : HEnv} {Γ : Env}
+public theorem HCallEnvOk_of_rtC0CoreEnv {m : LcModule} {Δ : HEnv} {Γ : Env}
     (hprog : Env.le (liftEnv m Δ) Γ) (hrt : Env.le rtC0CoreEnv Γ) :
     HCallEnvOk m Δ Γ :=
   ⟨hprog, Env.le_trans rtCoreCallEnv_le_rtC0CoreEnv hrt⟩
 
-theorem HCallEnvOk_of_envJoin {m : LcModule} {Δ : HEnv} {Γ : Env}
+public theorem HCallEnvOk_of_envJoin {m : LcModule} {Δ : HEnv} {Γ : Env}
     (h : Env.le (envJoin (liftEnv m Δ) rtC0CoreEnv) Γ) :
     HCallEnvOk m Δ Γ :=
   HCallEnvOk_of_rtC0CoreEnv
     (fun f as bs xs mem Q X hp => h f as bs xs mem Q X (Or.inl hp))
     (fun f as bs xs mem Q X hr => h f as bs xs mem Q X (Or.inr hr))
 
-theorem HCallEnvOk_linkRtC0Env {m : LcModule} {Δ : HEnv}
+public theorem HCallEnvOk_linkRtC0Env {m : LcModule} {Δ : HEnv}
     (hdisj : ∀ d ∈ m.decls, mangleLc d.name ∉ rtCoreFnNames) :
     HCallEnvOk m Δ (linkRtC0Env (liftEnv m Δ)) := by
   refine ⟨?_, rtCoreCallEnv_le_linkRtC0Env (liftEnv m Δ)⟩
@@ -536,21 +543,21 @@ theorem HCallEnvOk_linkRtC0Env {m : LcModule} {Δ : HEnv}
   subst hsym
   exact (linkRtC0Env_prog (liftEnv m Δ) (hdisj d hd)).mpr ⟨d, hd, rfl, ha, hr, hspec⟩
 
-theorem HCallEnvOk_bot {m : LcModule} {Γ : Env} (hrt : Env.le rtCoreCallEnv Γ) :
+public theorem HCallEnvOk_bot {m : LcModule} {Γ : Env} (hrt : Env.le rtCoreCallEnv Γ) :
     HCallEnvOk m HEnv.bot Γ := by
   refine ⟨?_, hrt⟩
   rintro sym as rs xs mem Q X ⟨d, _, _, ha, hr, hspec⟩
   rcases hspec with ⟨_, _, _, _, _, hbot⟩
   exact False.elim hbot
 
-theorem HCallEnvOk.rt {m : LcModule} {Δ : HEnv} {Γ : Env} (h : HCallEnvOk m Δ Γ)
+public theorem HCallEnvOk.rt {m : LcModule} {Δ : HEnv} {Γ : Env} (h : HCallEnvOk m Δ Γ)
     {f : Sym} {as bs : List Ty} (hsig : (f, as, bs) ∈ rtCoreCallSigs)
     {xs : Tup Val as} {mem : Mem 64} {Q : Post bs} {X : XPost}
     (hspec : rtC0CoreEnv f as bs xs mem Q X) :
     Γ f as bs xs mem Q X :=
   h.2 f as bs xs mem Q X ⟨hsig, hspec⟩
 
-theorem HCallEnvOk.decl {m : LcModule} {Δ : HEnv} {Γ : Env} (h : HCallEnvOk m Δ Γ)
+public theorem HCallEnvOk.decl {m : LcModule} {Δ : HEnv} {Γ : Env} (h : HCallEnvOk m Δ Γ)
     {d : LcDecl} (hd : d ∈ m.decls)
     {xs : Tup Val (i64 :: (d.params.map (·.ty.toTTy)).take regArgs)}
     {mem : Mem 64} {Q : Post [d.retTy.toTTy]} {X : XPost}
@@ -562,12 +569,12 @@ theorem HCallEnvOk.decl {m : LcModule} {Δ : HEnv} {Γ : Env} (h : HCallEnvOk m 
 /-! ## 4. Canonical `H ↔ LExpr` Simulation Invariant (`HSimInv`) -/
 
 /-- Static lowering environment `env` matches module `m`'s declaration table. -/
-@[expose] def LEnvOk (m : LcModule) (env : LEnv) : Prop :=
+@[expose] public def LEnvOk (m : LcModule) (env : LEnv) : Prop :=
   ∀ f d, env.decls.lookup f = some d ↔ d ∈ m.decls ∧ d.name = f
 
 /-- Local variable simulation relation: every Tier-H binding `x ↦ (ty, w)` has a matching
 lowering binding `x ↦ (a, ty)` in `c.vars` whose `LExpr` value in `ρL` equals `w`. -/
-@[expose] def VarRel (c : LCtx) (ρH : HValEnv) (ρL : Frontend.C0.VEnv) : Prop :=
+@[expose] public def VarRel (c : LCtx) (ρH : HValEnv) (ρL : Frontend.C0.VEnv) : Prop :=
   ∀ x ty w, ρH x = some (ty, w) →
     ∃ (a : LArg) (h : w.1 = ty.toTTy),
       c.vars.lookup x = some (a, ty) ∧
@@ -575,19 +582,19 @@ lowering binding `x ↦ (a, ty)` in `c.vars` whose `LExpr` value in `ρL` equals
 
 /-- Normal return postcondition relation between Tier-H `QH` and `T` postcondition `QT`
 (parameterized by runtime pointer `rt`, return type `retTy`, and separation frame `R`). -/
-@[expose] def HPostRel (rt : BitVec 64) (retTy : LcTy) (R : Mem 64 → Prop)
+@[expose] public def HPostRel (rt : BitVec 64) (retTy : LcTy) (R : Mem 64 → Prop)
     (QH : HPost) (QT : Post [retTy.toTTy]) : Prop :=
   ∀ r σ', QH r σ' → (h : r.1 = retTy.toTTy) →
     ∀ m', HInv rt σ' → (σ'.mem rt ⋆ R) m' → QT (h ▸ r.2, ()) m'
 
 /-- Panic exit postcondition relation routing Tier-H `XH` to `XT "lcnf_panic" [i64, i64]`. -/
-@[expose] def HXPostRel (rt : BitVec 64) (R : Mem 64 → Prop)
+@[expose] public def HXPostRel (rt : BitVec 64) (R : Mem 64 → Prop)
     (XH : HXPost) (XT : XPost) : Prop :=
   ∀ code σ', XH code σ' →
     ∀ m', (σ'.mem rt ⋆ R) m' → XT "lcnf_panic" [i64, i64] (rt, code, ()) m'
 
 /-- Join-point simulation relation between `c.jps`, Tier-H `JH`, and `LExpr` label env `JL`. -/
-@[expose] def JpRel (rt : BitVec 64) (R : Mem 64 → Prop)
+@[expose] public def JpRel (rt : BitVec 64) (R : Mem 64 → Prop)
     (c : LCtx) (JH : HJEnv) (JL : JEnv) : Prop :=
   ∀ j lbl ts, c.jps.lookup j = some (lbl, ts) →
     ∃ k : Cont (ts.map LcTy.toTTy),
@@ -598,7 +605,7 @@ lowering binding `x ↦ (a, ty)` in `c.vars` whose `LExpr` value in `ρL` equals
 
 /-- Self-tail loop-header simulation relation: when `c.loop? = some lbl`, calling `Δ c.fn` in
 tail position (`let x := f ys; ret x`) discharges `.jump lbl` into `JL.get lbl`. -/
-@[expose] def LoopRel (Δ : HEnv) (rt : BitVec 64) (R : Mem 64 → Prop)
+@[expose] public def LoopRel (Δ : HEnv) (rt : BitVec 64) (R : Mem 64 → Prop)
     (c : LCtx) (QH : HPost) (XH : HXPost) (JL : JEnv) : Prop :=
   ∀ lbl, c.loop? = some lbl →
     ∃ k : Cont (c.params.map LcTy.toTTy),
@@ -611,7 +618,7 @@ tail position (`let x := f ys; ret x`) discharges `.jump lbl` into `JL.get lbl`.
           ∀ m, (σ.mem rt ⋆ R) m → k xs m
 
 /-- Packaged canonical `H ↔ LExpr` simulation invariant for `lowerCode` at fresh-counter `n`. -/
-structure HSimInv (Δ : HEnv) (rt : BitVec 64) (R : Mem 64 → Prop)
+public structure HSimInv (Δ : HEnv) (rt : BitVec 64) (R : Mem 64 → Prop)
     (c : LCtx) (n : Nat) (QH : HPost) (XH : HXPost)
     (QT : Post [c.retTy.toTTy]) (XT : XPost)
     (JH : HJEnv) (ρH : HValEnv) (ρL : Frontend.C0.VEnv) (JL : JEnv) : Prop where
@@ -625,10 +632,10 @@ structure HSimInv (Δ : HEnv) (rt : BitVec 64) (R : Mem 64 → Prop)
 
 /-! ### Invariant Preservation & Extraction Helpers -/
 
-theorem VarRel.empty (c : LCtx) (ρL : Frontend.C0.VEnv) : VarRel c HValEnv.empty ρL :=
+public theorem VarRel.empty (c : LCtx) (ρL : Frontend.C0.VEnv) : VarRel c HValEnv.empty ρL :=
   fun _ _ _ h => by cases h
 
-theorem VarRel.set_fresh {c : LCtx} {ρH : HValEnv} {ρL : Frontend.C0.VEnv}
+public theorem VarRel.set_fresh {c : LCtx} {ρH : HValEnv} {ρL : Frontend.C0.VEnv}
     {n id : Nat} {t : Ty} {v : Val t}
     (hc : ctxIdsBelow c n) (hvr : VarRel c ρH ρL) (hle : n ≤ id) :
     VarRel c ρH (ρL.set id t v) := by
@@ -638,7 +645,7 @@ theorem VarRel.set_fresh {c : LCtx} {ρH : HValEnv} {ρL : Frontend.C0.VEnv}
   rw [LArg.eval_set_of_ltBound (ctxIdsBelow_lookup_var hc hlu) hle]
   exact hev
 
-theorem VarRel.bind_fresh {c : LCtx} {ρH : HValEnv} {ρL : Frontend.C0.VEnv} {n : Nat}
+public theorem VarRel.bind_fresh {c : LCtx} {ρH : HValEnv} {ρL : Frontend.C0.VEnv} {n : Nat}
     {bs : List Frontend.C0.LVar} {ts : List Ty} (xs : Tup Val ts)
     (hc : ctxIdsBelow c n) (hvr : VarRel c ρH ρL) (hge : ∀ b ∈ bs, n ≤ b.id) :
     VarRel c ρH (ρL.bind bs ts xs) := by
@@ -648,7 +655,7 @@ theorem VarRel.bind_fresh {c : LCtx} {ρH : HValEnv} {ρL : Frontend.C0.VEnv} {n
   rw [LArg.eval_bind_of_ltBound (ctxIdsBelow_lookup_var hc hlu) xs hge]
   exact hev
 
-theorem VarRel.bind_lcVar {c : LCtx} {ρH : HValEnv} {ρL : Frontend.C0.VEnv}
+public theorem VarRel.bind_lcVar {c : LCtx} {ρH : HValEnv} {ρL : Frontend.C0.VEnv}
     {x : Nat} {a : LArg} {ty : LcTy} {w : Word}
     (hvr : VarRel c ρH ρL) (hw : w.1 = ty.toTTy)
     (hev : LArg.eval ρL ty.toTTy a = some (hw ▸ w.2)) :
@@ -657,17 +664,18 @@ theorem VarRel.bind_lcVar {c : LCtx} {ρH : HValEnv} {ρL : Frontend.C0.VEnv}
   dsimp only [HValEnv.set] at hρ
   by_cases hx : x' = x
   · subst hx
-    simp only [↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hρ
-    rcases hρ with ⟨rfl, rfl⟩
+    rw [ite_eq_left rfl] at hρ; cases hρ
     refine ⟨a, hw, ?_, hev⟩
-    simp [LCtx.bind]
-  · simp only [hx, ↓reduceIte] at hρ
+    dsimp only [LCtx.bind, List.lookup]
+    rw [beq_self_eq_true]
+  · rw [ite_eq_right hx] at hρ
     obtain ⟨a', hty', hlu', hev'⟩ := hvr x' ty' w' hρ
     refine ⟨a', hty', ?_, hev'⟩
-    have hne : (x' == x) = false := beq_false_of_ne hx
-    simp [LCtx.bind, List.lookup, hne, hlu']
+    dsimp only [LCtx.bind, List.lookup]
+    rw [beq_false_of_ne hx]
+    exact hlu'
 
-theorem VarRel.bindAll {ps : List LcParam} {as : List LArg} {ws : List Word}
+public theorem VarRel.bindAll {ps : List LcParam} {as : List LArg} {ws : List Word}
     {c : LCtx} {ρH : HValEnv} {ρL : Frontend.C0.VEnv}
     (hvr : VarRel c ρH ρL) (hlen : as.length = ps.length) (hpm : paramsMatch ps ws)
     (hev : ∀ (i : Nat) (hi : i < ps.length) (hia : i < as.length) (hiw : i < ws.length),
@@ -678,17 +686,17 @@ theorem VarRel.bindAll {ps : List LcParam} {as : List LArg} {ws : List Word}
   | nil =>
     cases as with
     | nil => cases ws with
-      | nil => simpa [LCtx.bindAll, HValEnv.bindAll] using hvr
+      | nil => exact hvr
       | cons _ _ => exact False.elim hpm
-    | cons _ _ => simp at hlen
+    | cons _ _ => cases hlen
   | cons p ps ih =>
     cases as with
-    | nil => simp at hlen
+    | nil => cases hlen
     | cons a as =>
       cases ws with
       | nil => exact False.elim hpm
       | cons w ws =>
-        simp only [LCtx.bindAll, List.zip_cons_cons, List.foldl_cons, HValEnv.bindAll]
+        dsimp only [LCtx.bindAll, List.zip_cons_cons, List.foldl_cons, HValEnv.bindAll]
         obtain ⟨hw, hev0⟩ := hev 0 (Nat.zero_lt_succ _) (Nat.zero_lt_succ _) (Nat.zero_lt_succ _)
         refine ih (hvr.bind_lcVar hw hev0) (Nat.succ.inj hlen) hpm.2 ?_
         intro i hi hia hiw
@@ -706,7 +714,7 @@ private theorem eqRec_symm_val {t u : Ty} (h : t = u) (x : Val t) :
     h.symm ▸ (h ▸ x) = x := by
   cases h; rfl
 
-theorem VarRel.evalArgAt {c : LCtx} {ρH : HValEnv} {ρL : Frontend.C0.VEnv}
+public theorem VarRel.evalArgAt {c : LCtx} {ρH : HValEnv} {ρL : Frontend.C0.VEnv}
     (hvr : VarRel c ρH ρL) {a : LcArg} {t : LcTy} {w : Word}
     (heval : ρH.evalArgAt a t = some w) :
     ∃ (la : LArg) (h : w.1 = t.toTTy),
@@ -714,32 +722,29 @@ theorem VarRel.evalArgAt {c : LCtx} {ρH : HValEnv} {ρL : Frontend.C0.VEnv}
       LArg.eval ρL t.toTTy la = some (h ▸ w.2) := by
   cases a with
   | erased =>
-    dsimp only [HValEnv.evalArgAt] at heval
-    cases heval
-    refine ⟨imm t.width (if t.isScalar then 0 else 1), rfl, fun _ => rfl, ?_⟩
-    exact LArg.eval_imm_self ρL t.toTTy _
+    dsimp only [HValEnv.evalArgAt] at heval; cases heval
+    exact ⟨imm t.width (if t.isScalar then 0 else 1), rfl, fun _ => rfl,
+      LArg.eval_imm_self ρL t.toTTy _⟩
   | var x =>
     dsimp only [HValEnv.evalArgAt] at heval
     cases hρ : ρH x with
-    | none => simp [hρ] at heval
+    | none => rw [hρ] at heval; cases heval
     | some p =>
       rcases p with ⟨ty, w0⟩
-      simp only [hρ] at heval
+      rw [hρ] at heval; dsimp only at heval
       by_cases hty : w0.1 = t.toTTy
-      · simp only [hty, ↓reduceIte, Option.some.injEq] at heval
-        subst heval
+      · rw [ite_eq_left hty] at heval; injection heval with hw0; subst hw0
         obtain ⟨la, hw, hlu, hev⟩ := hvr x ty w0 hρ
         have hteq : ty.toTTy = t.toTTy := hw.symm.trans hty
-        have hweq : ty.width = t.width := Ty.bits.inj hteq
-        refine ⟨la, hty, fun n => ?_, ?_⟩
-        · simp [argAt, LCtx.var, hlu, hweq, Bind.bind, StateT.bind, Except.bind,
-            Pure.pure, StateT.pure, Except.pure, StateT.run]
-        · have hev' := eval_cast_ty hteq hev
-          rw [eqRec_trans_val] at hev'
-          exact hev'
-      · simp [hty] at heval
+        refine ⟨la, hty, fun n => ?_, by
+          have hev' := eval_cast_ty hteq hev; rw [eqRec_trans_val] at hev'; exact hev'⟩
+        dsimp only [argAt, LCtx.var]; rw [hlu]
+        dsimp only [Bind.bind, StateT.bind, Except.bind, Pure.pure, StateT.pure,
+          Except.pure, StateT.run]
+        rw [beq_iff_eq.mpr (Ty.bits.inj hteq), ite_eq_left rfl]; rfl
+      · rw [ite_eq_right hty] at heval; cases heval
 
-theorem VarRel.evalArgOwn {c : LCtx} {ρH : HValEnv} {ρL : Frontend.C0.VEnv}
+public theorem VarRel.evalArgOwn {c : LCtx} {ρH : HValEnv} {ρL : Frontend.C0.VEnv}
     (hvr : VarRel c ρH ρL) {a : LcArg} {w : Word}
     (heval : ρH.evalArgOwn a = some w) :
     ∃ la : LArg,
@@ -747,27 +752,21 @@ theorem VarRel.evalArgOwn {c : LCtx} {ρH : HValEnv} {ρL : Frontend.C0.VEnv}
       LArg.eval ρL w.1 la = some w.2 := by
   cases a with
   | erased =>
-    dsimp only [HValEnv.evalArgOwn] at heval
-    cases heval
+    dsimp only [HValEnv.evalArgOwn] at heval; cases heval
     exact ⟨imm64 1, fun _ => rfl, LArg.eval_imm_self ρL i64 1#64⟩
   | var x =>
     dsimp only [HValEnv.evalArgOwn] at heval
     cases hρ : ρH x with
-    | none => simp [hρ] at heval
+    | none => rw [hρ] at heval; cases heval
     | some p =>
-      rcases p with ⟨ty, w0⟩
-      simp only [hρ, Option.map_some, Option.some.injEq] at heval
-      subst heval
-      obtain ⟨la, hw, hlu, hev⟩ := hvr x ty w0 hρ
-      refine ⟨la, fun n => ?_, ?_⟩
-      · simp [argOwn, LCtx.var, hlu, Bind.bind, StateT.bind, Except.bind,
-          Pure.pure, StateT.pure, Except.pure, StateT.run]
-      · rcases w0 with ⟨wt, wv⟩
-        dsimp only at hw hev ⊢
-        subst hw
-        exact hev
+      rcases p with ⟨ty, ⟨wt, wv⟩⟩
+      rw [hρ] at heval; dsimp only [Option.map_some] at heval
+      injection heval with hw0; subst hw0
+      obtain ⟨la, hw, hlu, hev⟩ := hvr x ty ⟨wt, wv⟩ hρ
+      dsimp only at hw hev; subst hw
+      exact ⟨la, fun _ => by dsimp only [argOwn, LCtx.var]; rw [hlu]; rfl, hev⟩
 
-theorem VarRel.evalArgAt_of_evalArgOwn {c : LCtx} {ρH : HValEnv} {ρL : Frontend.C0.VEnv}
+public theorem VarRel.evalArgAt_of_evalArgOwn {c : LCtx} {ρH : HValEnv} {ρL : Frontend.C0.VEnv}
     (hvr : VarRel c ρH ρL) {a : LcArg} {t : LcTy} {w : Word}
     (heval : ρH.evalArgOwn a = some w) (ht : a = .erased → !t.isScalar)
     (hw : w.1 = t.toTTy) :
@@ -778,7 +777,7 @@ theorem VarRel.evalArgAt_of_evalArgOwn {c : LCtx} {ρH : HValEnv} {ρL : Fronten
   | erased =>
     dsimp only [HValEnv.evalArgOwn] at heval
     cases heval
-    have hns : t.isScalar = false := by simpa using ht rfl
+    have hns : t.isScalar = false := by simpa only [Bool.not_eq_true'] using ht rfl
     refine ⟨imm t.width (if t.isScalar then 0 else 1), fun _ => rfl, ?_⟩
     cases t <;> first
       | exact absurd hns (by decide)
@@ -786,69 +785,70 @@ theorem VarRel.evalArgAt_of_evalArgOwn {c : LCtx} {ρH : HValEnv} {ρL : Fronten
   | var x =>
     dsimp only [HValEnv.evalArgOwn] at heval
     cases hρ : ρH x with
-    | none => simp [hρ] at heval
+    | none => rw [hρ] at heval; cases heval
     | some p =>
       rcases p with ⟨ty, w0⟩
-      simp only [hρ, Option.map_some, Option.some.injEq] at heval
-      subst heval
+      rw [hρ] at heval; dsimp only [Option.map_some] at heval
+      injection heval with hw0; subst hw0
       have hat : ρH.evalArgAt (.var x) t = some w0 := by
-        simp [HValEnv.evalArgAt, hρ, hw]
+        dsimp only [HValEnv.evalArgAt]; rw [hρ]; exact ite_eq_left hw
       obtain ⟨la, _, hrun, hev⟩ := hvr.evalArgAt hat
       exact ⟨la, hrun, hev⟩
 
-theorem VarRel.getBV64? {c : LCtx} {ρH : HValEnv} {ρL : Frontend.C0.VEnv}
+private theorem word_toBV64_eq_some : ∀ {w : Word} {v : BitVec 64},
+    w.toBV64? = some v → w = ⟨i64, v⟩
+  | ⟨.bits bw, _⟩, v, h => by
+    dsimp only [Word.toBV64?] at h
+    by_cases hbw : bw = 64
+    · subst hbw; cases h; rfl
+    · unfold Word.toBV64?.match_1 Word.toBV64?._sparseCasesOn_1 at h
+      simp only [hbw] at h; rw [dite_eq_right False.elim] at h; cases h
+  | ⟨.bool, _⟩, _, h | ⟨.float _, _⟩, _, h | ⟨.pair _ _, _⟩, _, h => by cases h
+
+public theorem VarRel.getBV64? {c : LCtx} {ρH : HValEnv} {ρL : Frontend.C0.VEnv}
     (hvr : VarRel c ρH ρL) {x : Nat} {v : BitVec 64}
     (h : ρH.getBV64? x = some v) :
     ∃ (la : LArg) (ty : LcTy),
       c.vars.lookup x = some (la, ty) ∧ ty.width = 64 ∧ LArg.eval ρL i64 la = some v := by
   dsimp only [HValEnv.getBV64?, HValEnv.evalArgOwn] at h
   cases hρ : ρH x with
-  | none => simp [hρ] at h
+  | none => rw [hρ] at h; cases h
   | some p =>
     rcases p with ⟨ty, w⟩
-    simp only [hρ, Option.map_some, Option.bind_some] at h
-    unfold Word.toBV64? at h
-    split at h
-    · cases h
-      obtain ⟨la, hty, hlu, hev⟩ := hvr x ty ⟨i64, v⟩ hρ
-      have hweq : ty.width = 64 := (Ty.bits.inj hty).symm
-      have hev' := eval_cast_ty hty.symm hev
-      rw [eqRec_symm_val] at hev'
-      exact ⟨la, ty, hlu, hweq, hev'⟩
-    · cases h
+    rw [hρ] at h; dsimp only [Option.map_some, Option.bind_some] at h
+    obtain rfl := word_toBV64_eq_some h
+    obtain ⟨la, hty, hlu, hev⟩ := hvr x ty ⟨i64, v⟩ hρ
+    have hev' := eval_cast_ty hty.symm hev; rw [eqRec_symm_val] at hev'
+    exact ⟨la, ty, hlu, (Ty.bits.inj hty).symm, hev'⟩
 
-theorem VarRel.getTypedBV64? {c : LCtx} {ρH : HValEnv} {ρL : Frontend.C0.VEnv}
+public theorem VarRel.getTypedBV64? {c : LCtx} {ρH : HValEnv} {ρL : Frontend.C0.VEnv}
     (hvr : VarRel c ρH ρL) {x : Nat} {ty : LcTy} {v : BitVec 64}
     (h : ρH.getTypedBV64? x = some (ty, v)) :
     ∃ la : LArg,
       c.vars.lookup x = some (la, ty) ∧ ty.width = 64 ∧ LArg.eval ρL i64 la = some v := by
   dsimp only [HValEnv.getTypedBV64?] at h
   cases hρ : ρH x with
-  | none => simp [hρ] at h
+  | none => rw [hρ] at h; cases h
   | some p =>
     rcases p with ⟨ty', w⟩
-    simp only [hρ] at h
+    rw [hρ] at h; dsimp only at h
     cases hbv : w.toBV64? with
-    | none => simp [hbv] at h
+    | none => rw [hbv] at h; cases h
     | some v' =>
-      simp only [hbv, Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨h1, h2⟩
-      subst h1; subst h2
-      have hget : ρH.getBV64? x = some v' := by
-        simp [HValEnv.getBV64?, HValEnv.evalArgOwn, hρ, hbv]
-      obtain ⟨la, _, hlu, hw, hev⟩ := hvr.getBV64? hget
-      obtain ⟨la', _, hlu', _⟩ := hvr x ty' w hρ
-      rw [hlu'] at hlu
-      cases hlu
+      rw [hbv] at h; dsimp only [Option.map_some] at h; cases h
+      obtain ⟨la, _, hlu, hw, hev⟩ := hvr.getBV64? (by
+        dsimp only [HValEnv.getBV64?, HValEnv.evalArgOwn]; rw [hρ]; exact hbv)
+      obtain ⟨la', _, hlu', _⟩ := hvr x ty w hρ
+      rw [hlu'] at hlu; cases hlu
       exact ⟨la, hlu', hw, hev⟩
 
-theorem JpRel.empty (rt : BitVec 64) (R : Mem 64 → Prop) (c : LCtx) (hc : c.jps = [])
+public theorem JpRel.empty (rt : BitVec 64) (R : Mem 64 → Prop) (c : LCtx) (hc : c.jps = [])
     (JH : HJEnv) (JL : JEnv) : JpRel rt R c JH JL := by
   intro j lbl ts hlu
-  simp [hc] at hlu
+  rw [hc] at hlu; cases hlu
 
-theorem JpRel.set_fresh {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx} {JH : HJEnv} {JL : JEnv}
-    {n lid : Nat} {ts : List Ty} {k : Cont ts}
+public theorem JpRel.set_fresh {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx}
+    {JH : HJEnv} {JL : JEnv} {n lid : Nat} {ts : List Ty} {k : Cont ts}
     (hc : ctxIdsBelow c n) (hjp : JpRel rt R c JH JL) (hle : n ≤ lid) :
     JpRel rt R c JH (JL.set lid ts k) := by
   intro j lbl jts hlu
@@ -857,12 +857,13 @@ theorem JpRel.set_fresh {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx} {JH : 
   rw [JEnv.get_set_of_lt JL (ctxIdsBelow_lookup_jp hc hlu) hle]
   exact hget
 
-theorem JpRel.bind_var {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx} {JH : HJEnv} {JL : JEnv}
-    {x : Nat} {a : LArg} {ty : LcTy} (hjp : JpRel rt R c JH JL) :
+public theorem JpRel.bind_var {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx}
+    {JH : HJEnv} {JL : JEnv} {x : Nat} {a : LArg} {ty : LcTy} (hjp : JpRel rt R c JH JL) :
     JpRel rt R (c.bind x a ty) JH JL :=
   hjp
 
-theorem JpRel.push_jp {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx} {JH : HJEnv} {JL : JEnv}
+public theorem JpRel.push_jp {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx}
+    {JH : HJEnv} {JL : JEnv}
     {n j lbl : Nat} {ps : List LcParam} {k : Cont ((ps.map (·.ty)).map LcTy.toTTy)}
     (hc : ctxIdsBelow c n) (hjp : JpRel rt R c JH JL) (hle : n ≤ lbl) :
     let Jj : List Word → HState → Prop := fun ws σ =>
@@ -872,35 +873,23 @@ theorem JpRel.push_jp {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx} {JH : HJ
       (JH.set j Jj) (JL.set lbl ((ps.map (·.ty)).map LcTy.toTTy) k) := by
   intro Jj j' lbl' ts' hlu
   dsimp only [List.lookup] at hlu
-  cases hj : (j' == j) with
-  | true =>
-    simp only [hj, Option.some.injEq, Prod.mk.injEq] at hlu
-    have heq : j' = j := eq_of_beq hj
-    subst heq
-    rcases hlu with ⟨rfl, rfl⟩
-    refine ⟨k, JEnv.get_set_self JL lbl _ k, ?_⟩
-    intro ws σ hJ hinv xs hws m hm
-    dsimp only [HJEnv.set] at hJ
-    simp only [↓reduceIte] at hJ
-    exact hJ hinv xs hws m hm
-  | false =>
-    simp only [hj] at hlu
-    have hne : j' ≠ j := by intro he; subst he; simp at hj
+  by_cases hjEq : j' = j
+  · subst hjEq
+    rw [beq_self_eq_true] at hlu; dsimp only at hlu; cases hlu
+    exact ⟨k, JEnv.get_set_self JL lbl _ k, fun ws σ hJ => by
+      dsimp only [HJEnv.set] at hJ; rw [ite_eq_left rfl] at hJ; exact hJ⟩
+  · rw [beq_false_of_ne hjEq] at hlu
     obtain ⟨k', hget, hcont⟩ := hjp j' lbl' ts' hlu
-    refine ⟨k', ?_, ?_⟩
-    · rw [JEnv.get_set_of_lt JL (ctxIdsBelow_lookup_jp hc hlu) hle]
-      exact hget
-    · intro ws σ hJ hinv xs hws m hm
-      dsimp only [HJEnv.set] at hJ
-      simp only [hne, ↓reduceIte] at hJ
-      exact hcont ws σ hJ hinv xs hws m hm
+    refine ⟨k', ?_, fun ws σ hJ => by
+      dsimp only [HJEnv.set] at hJ; rw [ite_eq_right hjEq] at hJ; exact hcont ws σ hJ⟩
+    rw [JEnv.get_set_of_lt JL (ctxIdsBelow_lookup_jp hc hlu) hle]; exact hget
 
-theorem LoopRel.none (Δ : HEnv) (rt : BitVec 64) (R : Mem 64 → Prop) (c : LCtx)
+public theorem LoopRel.none (Δ : HEnv) (rt : BitVec 64) (R : Mem 64 → Prop) (c : LCtx)
     (hc : c.loop? = none) (QH : HPost) (XH : HXPost) (JL : JEnv) :
     LoopRel Δ rt R c QH XH JL := by
   intro lbl h; rw [hc] at h; cases h
 
-theorem LoopRel.set_fresh {Δ : HEnv} {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx}
+public theorem LoopRel.set_fresh {Δ : HEnv} {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx}
     {QH : HPost} {XH : HXPost} {JL : JEnv} {n lid : Nat} {ts : List Ty} {k : Cont ts}
     (hc : ctxIdsBelow c n) (hl : LoopRel Δ rt R c QH XH JL) (hle : n ≤ lid) :
     LoopRel Δ rt R c QH XH (JL.set lid ts k) := by
@@ -910,27 +899,27 @@ theorem LoopRel.set_fresh {Δ : HEnv} {rt : BitVec 64} {R : Mem 64 → Prop} {c 
   rw [JEnv.get_set_of_lt JL (hc.2.2.2 lbl hlbl) hle]
   exact hget
 
-theorem LoopRel.bind_var {Δ : HEnv} {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx}
+public theorem LoopRel.bind_var {Δ : HEnv} {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx}
     {QH : HPost} {XH : HXPost} {JL : JEnv} {x : Nat} {a : LArg} {ty : LcTy}
     (hl : LoopRel Δ rt R c QH XH JL) :
     LoopRel Δ rt R (c.bind x a ty) QH XH JL :=
   hl
 
-theorem LoopRel.push_jp {Δ : HEnv} {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx}
+public theorem LoopRel.push_jp {Δ : HEnv} {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx}
     {QH : HPost} {XH : HXPost} {JL : JEnv} {n j lid : Nat} {jts : List LcTy}
     {ts : List Ty} {k : Cont ts}
     (hc : ctxIdsBelow c n) (hl : LoopRel Δ rt R c QH XH JL) (hle : n ≤ lid) :
     LoopRel Δ rt R { c with jps := (j, lid, jts) :: c.jps } QH XH (JL.set lid ts k) :=
   fun lbl hlbl => hl.set_fresh hc hle lbl hlbl
 
-theorem HSimInv.mono_n {Δ : HEnv} {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx}
+public theorem HSimInv.mono_n {Δ : HEnv} {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx}
     {n m : Nat} {QH : HPost} {XH : HXPost} {QT : Post [c.retTy.toTTy]} {XT : XPost}
     {JH : HJEnv} {ρH : HValEnv} {ρL : Frontend.C0.VEnv} {JL : JEnv}
     (hle : n ≤ m) (h : HSimInv Δ rt R c n QH XH QT XT JH ρH ρL JL) :
     HSimInv Δ rt R c m QH XH QT XT JH ρH ρL JL :=
   { h with idsOk := ctxIdsBelow_mono hle h.idsOk }
 
-theorem HSimInv.set_fresh_var {Δ : HEnv} {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx}
+public theorem HSimInv.set_fresh_var {Δ : HEnv} {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx}
     {n m id : Nat} {t : Ty} {v : Val t} {QH : HPost} {XH : HXPost}
     {QT : Post [c.retTy.toTTy]} {XT : XPost}
     {JH : HJEnv} {ρH : HValEnv} {ρL : Frontend.C0.VEnv} {JL : JEnv}
@@ -939,13 +928,10 @@ theorem HSimInv.set_fresh_var {Δ : HEnv} {rt : BitVec 64} {R : Mem 64 → Prop}
   { idsOk := ctxIdsBelow_mono hm h.idsOk
     rtOk := by rw [LArg.eval_set_of_ltBound h.idsOk.1 hid]; exact h.rtOk
     varRel := h.varRel.set_fresh h.idsOk hid
-    jpRel := h.jpRel
-    loopRel := h.loopRel
-    postRel := h.postRel
-    xpostRel := h.xpostRel }
+    jpRel := h.jpRel, loopRel := h.loopRel, postRel := h.postRel, xpostRel := h.xpostRel }
 
-theorem HSimInv.bind_fresh_vars {Δ : HEnv} {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx}
-    {n m : Nat} {bs : List Frontend.C0.LVar} {ts : List Ty} (xs : Tup Val ts)
+public theorem HSimInv.bind_fresh_vars {Δ : HEnv} {rt : BitVec 64} {R : Mem 64 → Prop}
+    {c : LCtx} {n m : Nat} {bs : List Frontend.C0.LVar} {ts : List Ty} (xs : Tup Val ts)
     {QH : HPost} {XH : HXPost} {QT : Post [c.retTy.toTTy]} {XT : XPost}
     {JH : HJEnv} {ρH : HValEnv} {ρL : Frontend.C0.VEnv} {JL : JEnv}
     (h : HSimInv Δ rt R c n QH XH QT XT JH ρH ρL JL)
@@ -954,26 +940,20 @@ theorem HSimInv.bind_fresh_vars {Δ : HEnv} {rt : BitVec 64} {R : Mem 64 → Pro
   { idsOk := ctxIdsBelow_mono hm h.idsOk
     rtOk := by rw [LArg.eval_bind_of_ltBound h.idsOk.1 xs hge]; exact h.rtOk
     varRel := h.varRel.bind_fresh xs h.idsOk hge
-    jpRel := h.jpRel
-    loopRel := h.loopRel
-    postRel := h.postRel
-    xpostRel := h.xpostRel }
+    jpRel := h.jpRel, loopRel := h.loopRel, postRel := h.postRel, xpostRel := h.xpostRel }
 
-theorem HSimInv.set_fresh_lbl {Δ : HEnv} {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx}
+public theorem HSimInv.set_fresh_lbl {Δ : HEnv} {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx}
     {n m lid : Nat} {ts : List Ty} {k : Cont ts} {QH : HPost} {XH : HXPost}
     {QT : Post [c.retTy.toTTy]} {XT : XPost}
     {JH : HJEnv} {ρH : HValEnv} {ρL : Frontend.C0.VEnv} {JL : JEnv}
     (h : HSimInv Δ rt R c n QH XH QT XT JH ρH ρL JL) (hlid : n ≤ lid) (hm : n ≤ m) :
     HSimInv Δ rt R c m QH XH QT XT JH ρH ρL (JL.set lid ts k) :=
   { idsOk := ctxIdsBelow_mono hm h.idsOk
-    rtOk := h.rtOk
-    varRel := h.varRel
-    jpRel := h.jpRel.set_fresh h.idsOk hlid
-    loopRel := h.loopRel.set_fresh h.idsOk hlid
-    postRel := h.postRel
-    xpostRel := h.xpostRel }
+    rtOk := h.rtOk, varRel := h.varRel
+    jpRel := h.jpRel.set_fresh h.idsOk hlid, loopRel := h.loopRel.set_fresh h.idsOk hlid
+    postRel := h.postRel, xpostRel := h.xpostRel }
 
-theorem HSimInv.bind_lcVar {Δ : HEnv} {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx}
+public theorem HSimInv.bind_lcVar {Δ : HEnv} {rt : BitVec 64} {R : Mem 64 → Prop} {c : LCtx}
     {n x : Nat} {a : LArg} {ty : LcTy} {w : Word}
     {QH : HPost} {XH : HXPost} {QT : Post [c.retTy.toTTy]} {XT : XPost}
     {JH : HJEnv} {ρH : HValEnv} {ρL : Frontend.C0.VEnv} {JL : JEnv}
@@ -982,12 +962,9 @@ theorem HSimInv.bind_lcVar {Δ : HEnv} {rt : BitVec 64} {R : Mem 64 → Prop} {c
     (hev : LArg.eval ρL ty.toTTy a = some (hw ▸ w.2)) :
     HSimInv Δ rt R (c.bind x a ty) n QH XH QT XT JH (ρH.set x ty w) ρL JL :=
   { idsOk := ctxIdsBelow_bind h.idsOk ha
-    rtOk := h.rtOk
-    varRel := h.varRel.bind_lcVar hw hev
-    jpRel := h.jpRel.bind_var
-    loopRel := h.loopRel.bind_var
-    postRel := h.postRel
-    xpostRel := h.xpostRel }
+    rtOk := h.rtOk, varRel := h.varRel.bind_lcVar hw hev
+    jpRel := h.jpRel.bind_var, loopRel := h.loopRel.bind_var
+    postRel := h.postRel, xpostRel := h.xpostRel }
 
 /-! ## 5. `C0Extern` Dispatch and Big-Nat (`≥ 2^63`) Once-Cell Simulation Extensions -/
 
@@ -1001,7 +978,7 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 
 /-- Generalized first-order fragment check for a `LcVal`, optionally permitting `C0Extern` calls
 in `exts` and big `Nat` literals (`≥ 2^63`) cached in `rt->globals` once-cells (`allowBigNat`). -/
-@[expose] def LcVal.inFirstOrderExts (exts : List C0Extern) (allowBigNat : Bool)
+@[expose] public def LcVal.inFirstOrderExts (exts : List C0Extern) (allowBigNat : Bool)
     (decls : List LcDecl) (ty : LcTy) : LcVal → Bool
   | .lit (.nat n) =>
     (decide (n < 2 ^ 63) ||
@@ -1039,7 +1016,7 @@ in `exts` and big `Nat` literals (`≥ 2^63`) cached in `rt->globals` once-cells
 
 mutual
 /-- Generalized first-order fragment check for impure `LcCode`. -/
-@[expose] def LcCode.inFirstOrderExts (exts : List C0Extern) (allowBigNat : Bool)
+@[expose] public def LcCode.inFirstOrderExts (exts : List C0Extern) (allowBigNat : Bool)
     (decls : List LcDecl) (jps : List (Nat × List LcTy)) : LcCode → Bool
   | .let_ _ ty v k =>
     v.inFirstOrderExts exts allowBigNat decls ty &&
@@ -1058,7 +1035,7 @@ mutual
   | .oset _ _ _ _ | .uset _ _ _ _ | .sset _ _ _ _ _ _ | .setTag _ _ _ | .del _ _ => false
 
 /-- Generalized first-order fragment check for `cases` alternatives. -/
-@[expose] def LcAlts.inFirstOrderExts (exts : List C0Extern) (allowBigNat : Bool)
+@[expose] public def LcAlts.inFirstOrderExts (exts : List C0Extern) (allowBigNat : Bool)
     (decls : List LcDecl) (jps : List (Nat × List LcTy)) : List (LcPat × LcCode) → Bool
   | [] => true
   | (p, b) :: rest =>
@@ -1068,7 +1045,7 @@ mutual
 end
 
 /-- Generalized first-order fragment check for one declaration in `decls`. -/
-@[expose] def LcDecl.inFirstOrderExts (exts : List C0Extern) (allowBigNat : Bool)
+@[expose] public def LcDecl.inFirstOrderExts (exts : List C0Extern) (allowBigNat : Bool)
     (decls : List LcDecl) (d : LcDecl) : Bool :=
   !isPrimName d.name &&
   !(d.params.isEmpty && !d.retTy.isScalar) &&
@@ -1077,7 +1054,7 @@ end
 
 /-- Whole-module first-order fragment predicate with optional `C0Extern`s and big-Nat once-cell
 literals (`exts = []`, `allowBigNat = false` coincides with `inFirstOrderFragment`). -/
-@[expose] def LcModule.inFirstOrderFragmentExts (m : LcModule)
+@[expose] public def LcModule.inFirstOrderFragmentExts (m : LcModule)
     (exts : List C0Extern) (allowBigNat : Bool) : Bool :=
   let m' := m.stripExts exts
   checkLcModuleExts m exts none &&
@@ -1089,62 +1066,67 @@ literals (`exts = []`, `allowBigNat = false` coincides with `inFirstOrderFragmen
     decide (bigNats.length ≤ rtGlobalSlots)
   else true)
 
-theorem LcVal.inFirstOrderExts_nil_false (decls : List LcDecl) (ty : LcTy) (v : LcVal) :
+public theorem LcVal.inFirstOrderExts_nil_false (decls : List LcDecl) (ty : LcTy) (v : LcVal) :
     v.inFirstOrderExts [] false decls ty = v.inFirstOrder decls ty := by
   cases v with
   | lit l =>
-    cases l <;> simp [LcVal.inFirstOrderExts, LcVal.inFirstOrder]
+    cases l with
+    | nat n =>
+      dsimp only [LcVal.inFirstOrderExts, LcVal.inFirstOrder]
+      simp only [Bool.false_and, Bool.or_false]
+    | scalar _ | str _ => rfl
   | fap f as =>
-    simp [LcVal.inFirstOrderExts, LcVal.inFirstOrder, lookupC0Extern]
+    dsimp only [LcVal.inFirstOrderExts, LcVal.inFirstOrder, lookupC0Extern, List.find?]
+    cases decls.find? (·.name == f) with
+    | some d => rfl
+    | none => simp only [Bool.false_and, Bool.not_false, Bool.and_true]
   | _ => rfl
 
 mutual
-theorem LcCode.inFirstOrderExts_nil_false (decls : List LcDecl) :
+public theorem LcCode.inFirstOrderExts_nil_false (decls : List LcDecl) :
     ∀ (jps : List (Nat × List LcTy)) (c : LcCode),
       c.inFirstOrderExts [] false decls jps = c.inFirstOrder decls jps
   | jps, .let_ _ ty v k => by
-    simp [LcCode.inFirstOrderExts, LcCode.inFirstOrder, LcVal.inFirstOrderExts_nil_false,
-      LcCode.inFirstOrderExts_nil_false]
+    dsimp only [LcCode.inFirstOrderExts, LcCode.inFirstOrder]
+    rw [LcVal.inFirstOrderExts_nil_false, LcCode.inFirstOrderExts_nil_false]
   | jps, .jp j ps b k => by
-    simp [LcCode.inFirstOrderExts, LcCode.inFirstOrder, LcCode.inFirstOrderExts_nil_false]
-  | jps, .jmp _ _ => rfl
+    dsimp only [LcCode.inFirstOrderExts, LcCode.inFirstOrder]
+    rw [LcCode.inFirstOrderExts_nil_false, LcCode.inFirstOrderExts_nil_false]
   | jps, .cases _ alts => by
-    simp [LcCode.inFirstOrderExts, LcCode.inFirstOrder, LcAlts.inFirstOrderExts_nil_false]
-  | jps, .ret _ => rfl
-  | jps, .unreach => rfl
-  | jps, .inc _ _ _ k => by
-    simp [LcCode.inFirstOrderExts, LcCode.inFirstOrder, LcCode.inFirstOrderExts_nil_false]
-  | jps, .dec _ _ _ k => by
-    simp [LcCode.inFirstOrderExts, LcCode.inFirstOrder, LcCode.inFirstOrderExts_nil_false]
-  | jps, .oset _ _ _ _ => rfl
-  | jps, .uset _ _ _ _ => rfl
-  | jps, .sset _ _ _ _ _ _ => rfl
-  | jps, .setTag _ _ _ => rfl
-  | jps, .del _ _ => rfl
+    dsimp only [LcCode.inFirstOrderExts, LcCode.inFirstOrder]
+    exact LcAlts.inFirstOrderExts_nil_false decls jps alts
+  | jps, .inc _ _ _ k | jps, .dec _ _ _ k => by
+    dsimp only [LcCode.inFirstOrderExts, LcCode.inFirstOrder]
+    exact LcCode.inFirstOrderExts_nil_false decls jps k
+  | _, .jmp _ _ | _, .ret _ | _, .unreach
+  | _, .oset _ _ _ _ | _, .uset _ _ _ _ | _, .sset _ _ _ _ _ _
+  | _, .setTag _ _ _ | _, .del _ _ => rfl
 
-theorem LcAlts.inFirstOrderExts_nil_false (decls : List LcDecl) :
+public theorem LcAlts.inFirstOrderExts_nil_false (decls : List LcDecl) :
     ∀ (jps : List (Nat × List LcTy)) (alts : List (LcPat × LcCode)),
       LcAlts.inFirstOrderExts [] false decls jps alts = LcAlts.inFirstOrder decls jps alts
   | _, [] => rfl
   | jps, (_, b) :: rest => by
-    simp [LcAlts.inFirstOrderExts, LcAlts.inFirstOrder, LcCode.inFirstOrderExts_nil_false,
-      LcAlts.inFirstOrderExts_nil_false]
+    dsimp only [LcAlts.inFirstOrderExts, LcAlts.inFirstOrder]
+    rw [LcCode.inFirstOrderExts_nil_false, LcAlts.inFirstOrderExts_nil_false]
 end
 
-theorem LcDecl.inFirstOrderExts_nil_false (decls : List LcDecl) (d : LcDecl) :
+public theorem LcDecl.inFirstOrderExts_nil_false (decls : List LcDecl) (d : LcDecl) :
     d.inFirstOrderExts [] false decls = d.inFirstOrder decls := by
-  simp [LcDecl.inFirstOrderExts, LcDecl.inFirstOrder, LcCode.inFirstOrderExts_nil_false]
+  dsimp only [LcDecl.inFirstOrderExts, LcDecl.inFirstOrder]
+  rw [LcCode.inFirstOrderExts_nil_false]
 
-theorem LcModule.inFirstOrderFragmentExts_nil_false (m : LcModule) :
+public theorem LcModule.inFirstOrderFragmentExts_nil_false (m : LcModule) :
     m.inFirstOrderFragmentExts [] false = m.inFirstOrderFragment := by
   have hchk : checkLcModuleExts m [] none = true := by
     simp [checkLcModuleExts, checkC0Externs, symsNodup, lookupC0Extern]
   have hfun : LcDecl.inFirstOrderExts [] false m.decls = LcDecl.inFirstOrder m.decls :=
     funext (LcDecl.inFirstOrderExts_nil_false m.decls)
-  simp [LcModule.inFirstOrderFragmentExts, LcModule.inFirstOrderFragment, hchk,
-    LcModule.stripExts_nil, hfun]
+  dsimp only [LcModule.inFirstOrderFragmentExts, LcModule.inFirstOrderFragment]
+  rw [hchk, LcModule.stripExts_nil, hfun]
+  simp only [Bool.true_and, Bool.false_eq_true, ↓reduceIte, Bool.and_true]
 
-theorem lookupC0Extern_some : ∀ {exts : List C0Extern} {f : String} {ext : C0Extern},
+public theorem lookupC0Extern_some : ∀ {exts : List C0Extern} {f : String} {ext : C0Extern},
     lookupC0Extern exts f = some ext →
     ext ∈ exts ∧ ext.matchesSym f = true
   | [], _, _, h => by cases h
@@ -1159,13 +1141,13 @@ theorem lookupC0Extern_some : ∀ {exts : List C0Extern} {f : String} {ext : C0E
       obtain ⟨hmem, hmat⟩ := lookupC0Extern_some h
       exact ⟨List.mem_cons_of_mem _ hmem, hmat⟩
 
-theorem lookupC0Extern_of_mem_stripExts {m : LcModule} {exts : List C0Extern} {d : LcDecl}
+public theorem lookupC0Extern_of_mem_stripExts {m : LcModule} {exts : List C0Extern} {d : LcDecl}
     (hd : d ∈ (m.stripExts exts).decls) :
     d ∈ m.decls ∧ lookupC0Extern exts d.name = none := by
   simp only [LcModule.stripExts, List.mem_filter, Option.isNone_iff_eq_none] at hd
   exact hd
 
-theorem not_mem_stripExts_of_lookupC0Extern_some {m : LcModule} {exts : List C0Extern}
+public theorem not_mem_stripExts_of_lookupC0Extern_some {m : LcModule} {exts : List C0Extern}
     {f : String} {ext : C0Extern} (h : lookupC0Extern exts f = some ext) :
     ∀ d ∈ (m.stripExts exts).decls, d.name ≠ f := by
   intro d hd heq
@@ -1186,27 +1168,28 @@ open Std.ExtHashMap
 /-- State transition invariant for non-once-cell operations (`HPrim.wp`, RC ops, `C0Extern`):
 preserves `rt->globals` identically and keeps every well-formed persistent (`rc = 0#32`)
 heap node intact in `objs`. -/
-@[expose] def GlobalsPres (σ σ' : HState) : Prop :=
+@[expose] public def GlobalsPres (σ σ' : HState) : Prop :=
   σ'.st.globals = σ.st.globals ∧
   ((σ.objs.map LcnfObj.addr).Nodup → ∀ o ∈ σ.objs, o.Wf → o.rc = 0#32 → o ∈ σ'.objs)
 
-theorem GlobalsPres.refl (σ : HState) : GlobalsPres σ σ :=
+public theorem GlobalsPres.refl (σ : HState) : GlobalsPres σ σ :=
   ⟨rfl, fun _ _ ho _ _ => ho⟩
 
-theorem GlobalsPres.of_preservesMeta_cons {σ : HState} {st' : RtC0State} {newObj : LcnfObj}
+public theorem GlobalsPres.of_preservesMeta_cons {σ : HState} {st' : RtC0State} {newObj : LcnfObj}
     (hpm : st'.PreservesMeta σ.st) :
     GlobalsPres σ { σ with st := st', objs := newObj :: σ.objs } :=
   ⟨hpm.2.1.symm, fun _ _ ho _ _ => List.mem_cons_of_mem _ ho⟩
 
-theorem GlobalsPres.of_preservesMeta_sub {σ : HState} {st' : RtC0State} {scr' : List (BitVec 64)}
-    {objs' : List LcnfObj} (hpm : st'.PreservesMeta σ.st) (hsub : ∀ o ∈ σ.objs, o ∈ objs') :
+public theorem GlobalsPres.of_preservesMeta_sub {σ : HState} {st' : RtC0State}
+    {scr' : List (BitVec 64)} {objs' : List LcnfObj} (hpm : st'.PreservesMeta σ.st)
+    (hsub : ∀ o ∈ σ.objs, o ∈ objs') :
     GlobalsPres σ { st := st', objs := objs', scr := σ.scr, scrLimbs := scr' } :=
   ⟨hpm.2.1.symm, fun _ o ho _ _ => hsub o ho⟩
 
 /-- Once-cell global table invariant for big-`Nat` literals `(bigN, slot) ∈ lits`: every
 non-zero `rt->globals[slot]` already points to a well-formed persistent (`rc = 0#32`) `natRep`
 node in `σ.objs`. -/
-@[expose] def OnceCellGlobalsOk (lits : List (Nat × Nat)) (σ : HState) : Prop :=
+@[expose] public def OnceCellGlobalsOk (lits : List (Nat × Nat)) (σ : HState) : Prop :=
   ∀ bigN slot, (bigN, slot) ∈ lits →
     ∀ hlen : slot < σ.st.globals.length,
       σ.st.globals[slot]'hlen ≠ 0#64 →
@@ -1214,22 +1197,21 @@ node in `σ.objs`. -/
           (if bigN < 2 ^ 63 then σ.st.globals[slot]'hlen = BitVec.ofNat 64 (2 * bigN + 1)
            else (σ.st.globals[slot]'hlen &&& 1#64) = 0#64 ∧ mpzNatCanon o bigN)
 
-@[simp] theorem OnceCellGlobalsOk_nil (σ : HState) : OnceCellGlobalsOk [] σ :=
+@[simp] public theorem OnceCellGlobalsOk_nil (σ : HState) : OnceCellGlobalsOk [] σ :=
   fun _ _ h => by cases h
 
-theorem OnceCellGlobalsOk.to_cell {lits : List (Nat × Nat)} {σ : HState}
+public theorem OnceCellGlobalsOk.to_cell {lits : List (Nat × Nat)} {σ : HState}
     (hok : OnceCellGlobalsOk lits σ) {bigN slot : Nat} (hmem : (bigN, slot) ∈ lits)
     (hlen : slot < σ.st.globals.length) (hnz : σ.st.globals[slot]'hlen ≠ 0#64) :
     natRep (σ.st.globals[slot]'hlen) bigN σ.objs ∧
     ∃ o ∈ σ.objs, o.addr = σ.st.globals[slot]'hlen ∧ o.Wf ∧ o.rc = 0#32 := by
   obtain ⟨o, hoMem, had, hwf, hrc, hbody⟩ := hok bigN slot hmem hlen hnz
   refine ⟨?_, o, hoMem, had, hwf, hrc⟩
+  dsimp only [natRep]
   by_cases hs : bigN < 2 ^ 63
-  · simp only [hs, ↓reduceIte] at hbody
-    simp only [natRep, hs, ↓reduceIte]
+  · rw [ite_eq_left hs] at hbody ⊢
     exact hbody
-  · simp only [hs, ↓reduceIte] at hbody
-    simp only [natRep, hs, ↓reduceIte]
+  · rw [ite_eq_right hs] at hbody ⊢
     exact ⟨hbody.1, o, hoMem, had, hbody.2⟩
 
 private theorem getElem_of_list_eq {α : Type} {i : Nat} :
@@ -1237,7 +1219,7 @@ private theorem getElem_of_list_eq {α : Type} {i : Nat} :
       l₁ = l₂ → l₁[i]'h1 = l₂[i]'h2
   | _, _, _, _, rfl => rfl
 
-theorem OnceCellGlobalsOk.of_globalsPres {lits : List (Nat × Nat)} {σ σ' : HState}
+public theorem OnceCellGlobalsOk.of_globalsPres {lits : List (Nat × Nat)} {σ σ' : HState}
     (hnd : (σ.objs.map LcnfObj.addr).Nodup)
     (hp : GlobalsPres σ σ') (hok : OnceCellGlobalsOk lits σ) :
     OnceCellGlobalsOk lits σ' := by
@@ -1249,7 +1231,7 @@ theorem OnceCellGlobalsOk.of_globalsPres {lits : List (Nat × Nat)} {σ σ' : HS
   obtain ⟨o, hoMem, haddr, hwf, hrc, hbody⟩ := hok bigN slot hmem hlen0 hnz
   exact ⟨o, hp.2 hnd o hoMem hwf hrc, haddr, hwf, hrc, hbody⟩
 
-theorem OnceCellGlobalsOk.set_once {lits : List (Nat × Nat)} {σ : HState} {st' : RtC0State}
+public theorem OnceCellGlobalsOk.set_once {lits : List (Nat × Nat)} {σ : HState} {st' : RtC0State}
     {newObj : LcnfObj} {bigN slot : Nat} {rv : BitVec 64}
     (hok : OnceCellGlobalsOk lits σ)
     (huniq : ∀ b, (b, slot) ∈ lits → b = bigN)
@@ -1262,50 +1244,33 @@ theorem OnceCellGlobalsOk.set_once {lits : List (Nat × Nat)} {σ : HState} {st'
     OnceCellGlobalsOk lits { σ with st := st', objs := newObj :: σ.objs } := by
   intro b s hmem hlen' hnz
   have hlen0 : s < σ.st.globals.length := by
-    have hlenEq : st'.globals.length = σ.st.globals.length := by simp [hset]
-    rw [← hlenEq]; exact hlen'
-  have hget' : ({ σ with st := st', objs := newObj :: σ.objs } : HState).st.globals[s]'hlen' =
-      (σ.st.globals.set slot rv)[s]'(by simpa using hlen0) :=
-    getElem_of_list_eq hlen' (by simpa using hlen0) hset
-  rw [hget'] at hnz ⊢
+    dsimp only at hlen'; rw [hset, List.length_set] at hlen'; exact hlen'
+  have hlenSet : s < (σ.st.globals.set slot rv).length := by rw [List.length_set]; exact hlen0
+  rw [getElem_of_list_eq hlen' hlenSet hset] at hnz ⊢
   by_cases hs : s = slot
-  · cases hs
-    have hb : b = bigN := huniq b hmem
-    subst hb
-    have hself : (σ.st.globals.set slot rv)[slot]'(by simpa using hlen0) = rv :=
-      List.getElem_set_self (by simpa using hlen0)
-    rw [hself] at hnz ⊢
-    simp only [natRep, hbig, ↓reduceIte] at hrep
+  · cases hs; obtain rfl := huniq b hmem
+    rw [List.getElem_set_self hlenSet] at hnz ⊢
+    dsimp only [natRep] at hrep; rw [ite_eq_right hbig] at hrep
     rcases hrep with ⟨hrv0, o, hoMem, hoAd, hcanon⟩
-    have hoEq : o = newObj := by
-      rcases List.mem_cons.mp hoMem with rfl | hOld
-      · rfl
-      · exact absurd hoAd (hdisj o hOld)
-    cases hoEq
+    cases (List.mem_cons.mp hoMem).elim id (fun hOld => absurd hoAd (hdisj o hOld))
     refine ⟨newObj, List.mem_cons_self .., had, hwf, hrc, ?_⟩
-    simp only [hbig, ↓reduceIte]
-    exact ⟨hrv0, hcanon⟩
-  · have hne' : slot ≠ s := Ne.symm hs
-    have hgetNe : (σ.st.globals.set slot rv)[s]'(by simpa using hlen0) =
-        σ.st.globals[s]'hlen0 := by
-      rw [List.getElem_set_ne hne']
-    rw [hgetNe] at hnz ⊢
+    rw [ite_eq_right hbig]; exact ⟨hrv0, hcanon⟩
+  · rw [List.getElem_set_ne (Ne.symm hs)] at hnz ⊢
     obtain ⟨o, hoMem, hoAd, hoWf, hoRc, hbody⟩ := hok b s hmem hlen0 hnz
     exact ⟨o, List.mem_cons_of_mem _ hoMem, hoAd, hoWf, hoRc, hbody⟩
 
 /-- Static invariant for big-Nat once-cell table `lits = env.bigNatLits`: all slots are in
 bounds of `rt->globals` and pairwise distinct, lookup returns an element of `lits`, and every
 big-Nat literal appearing in `code` is present in `lits`. -/
-@[expose] def BigNatLitsOk (lits : List (Nat × Nat)) (code : LcCode) : Prop :=
+@[expose] public def BigNatLitsOk (lits : List (Nat × Nat)) (code : LcCode) : Prop :=
   (∀ b s, (b, s) ∈ lits → s < rtGlobalSlots) ∧
   (lits.map Prod.snd).Nodup ∧
   (∀ b s, lits.lookup b = some s → (b, s) ∈ lits) ∧
   (∀ n ∈ code.lits.2, ∃ s, lits.lookup n = some s)
 
-theorem BigNatLitsOk_nil : BigNatLitsOk [] (.ret .erased) := by
-  refine ⟨fun _ _ h => False.elim (List.not_mem_nil h), List.nodup_nil, ?_, ?_⟩
-  · intro _ _ h; simp at h
-  · intro _ h; cases h
+public theorem BigNatLitsOk_nil : BigNatLitsOk [] (.ret .erased) :=
+  ⟨(fun _ _ h => False.elim (List.not_mem_nil h)), List.nodup_nil,
+    (fun _ _ h => by cases h), (fun _ h => by cases h)⟩
 
 private theorem nodup_snd_unique : ∀ {lits : List (Nat × Nat)},
     (lits.map Prod.snd).Nodup → ∀ {b₁ b₂ s : Nat},
@@ -1321,13 +1286,13 @@ private theorem nodup_snd_unique : ∀ {lits : List (Nat × Nat)},
       exact False.elim (hnd.1 (h2a.2 ▸ List.mem_map.mpr ⟨(b₁, s), h1b, rfl⟩))
     · exact nodup_snd_unique hnd.2 h1b h2b
 
-theorem BigNatLitsOk.unique_slot {lits : List (Nat × Nat)} {code : LcCode}
+public theorem BigNatLitsOk.unique_slot {lits : List (Nat × Nat)} {code : LcCode}
     (h : BigNatLitsOk lits code) {b₁ b₂ s : Nat}
     (h1 : (b₁, s) ∈ lits) (h2 : (b₂, s) ∈ lits) : b₁ = b₂ :=
   nodup_snd_unique h.2.1 h1 h2
 
 /-- Extract optional `rt` pointer and `Word` argument list from `C0Extern` call arguments. -/
-@[expose] def c0ExtUnpackArgs : (passRt : Bool) → (params : List LcTy) →
+@[expose] public def c0ExtUnpackArgs : (passRt : Bool) → (params : List LcTy) →
     Tup Val (if passRt then i64 :: params.map LcTy.toTTy else params.map LcTy.toTTy) →
     Option (BitVec 64) × List Word
   | true, _, (rt, args) => (some rt, wordsOfTup args)
@@ -1335,7 +1300,7 @@ theorem BigNatLitsOk.unique_slot {lits : List (Nat × Nat)} {code : LcCode}
 
 /-- Target normal-return postcondition for `liftC0ExtCallSpec`, handling both void/unit and
 value-returning `C0Extern` calls uniformly. -/
-@[expose] def c0ExtRetPred (isVoid : Bool) (retTy : LcTy)
+@[expose] public def c0ExtRetPred (isVoid : Bool) (retTy : LcTy)
     (Q : Post (if isVoid then [] else [retTy.toTTy]))
     (rt : BitVec 64) (R : Mem 64 → Prop) : HPost :=
   match isVoid with
@@ -1349,7 +1314,7 @@ value-returning `C0Extern` calls uniformly. -/
 /-- Helper translating Tier-H `S : HSpec` into a `LeanQbe.T.Spec` matching `ext : C0Extern`.
 Both `passRt` and `c0Void` ABI conventions are handled uniformly while requiring FFI calls to
 satisfy `GlobalsPres σ σ'`. -/
-@[expose] def liftC0ExtCallSpec (ext : C0Extern) (S : HSpec) :
+@[expose] public def liftC0ExtCallSpec (ext : C0Extern) (S : HSpec) :
     Spec ext.c0ArgTys ext.c0RetTys :=
   fun xs m Q X =>
     let unpacked := c0ExtUnpackArgs ext.passRt ext.params xs
@@ -1364,7 +1329,7 @@ satisfy `GlobalsPres σ σ'`. -/
           ∀ m', (σ'.mem rt ⋆ R) m' → X "lcnf_panic" [i64, i64] (rt, c, ()) m')
 
 /-- Lifted `LeanQbe.T.Env` for a list of `C0Extern` call targets under `Δ`. -/
-@[expose] def liftC0ExtsEnv (exts : List C0Extern) (Δ : HEnv) : Env :=
+@[expose] public def liftC0ExtsEnv (exts : List C0Extern) (Δ : HEnv) : Env :=
   fun sym as rs xs m Q X =>
     ∃ ext ∈ exts, sym = ext.c0Sym ∧
       ∃ (ha : ext.c0ArgTys = as) (hr : ext.c0RetTys = rs),
@@ -1373,7 +1338,7 @@ satisfy `GlobalsPres σ σ'`. -/
 
 /-- Full declaration-signature lifting parameterized by the big-Nat once-cell table `lits`
 (threading `OnceCellGlobalsOk lits` from caller pre-state into callee pre/post-states). -/
-@[expose] def liftDeclSpecWithLits (lits : List (Nat × Nat)) (S : HSpec)
+@[expose] public def liftDeclSpecWithLits (lits : List (Nat × Nat)) (S : HSpec)
     (params : List LcParam) (retTy : LcTy) :
     Spec (i64 :: (params.map (·.ty.toTTy)).take regArgs) [retTy.toTTy] :=
   fun (rt, xs) m Q X =>
@@ -1389,12 +1354,13 @@ satisfy `GlobalsPres σ σ'`. -/
         (fun c σ' =>
           ∀ m', (σ'.mem rt ⋆ R) m' → X "lcnf_panic" [i64, i64] (rt, c, ()) m')
 
-theorem liftDeclSpecWithLits_nil (S : HSpec) (params : List LcParam) (retTy : LcTy) :
+public theorem liftDeclSpecWithLits_nil (S : HSpec) (params : List LcParam) (retTy : LcTy) :
     liftDeclSpecWithLits [] S params retTy = liftDeclSpec S params retTy := by
   funext ⟨rt, xs⟩ m Q X
-  exact propext (by simp [liftDeclSpecWithLits, liftDeclSpec, OnceCellGlobalsOk_nil])
+  dsimp only [liftDeclSpecWithLits, liftDeclSpec]
+  exact propext (by simp only [OnceCellGlobalsOk_nil, true_and, true_implies])
 
-theorem liftDeclSpecWithLits_mono (lits : List (Nat × Nat)) (S : HSpec)
+public theorem liftDeclSpecWithLits_mono (lits : List (Nat × Nat)) (S : HSpec)
     (params : List LcParam) (retTy : LcTy)
     {xs : Tup Val (i64 :: (params.map (·.ty.toTTy)).take regArgs)}
     {m : Mem 64} {Q₁ Q₂ : Post [retTy.toTTy]} {X₁ X₂ : XPost}
@@ -1408,7 +1374,7 @@ theorem liftDeclSpecWithLits_mono (lits : List (Nat × Nat)) (S : HSpec)
   · rintro r σ' ⟨heq, hk⟩; exact ⟨heq, fun m' hinv' honce' hm' => hQ _ m' (hk m' hinv' honce' hm')⟩
   · intro c σ' hk m' hm'; exact hX _ _ _ m' (hk m' hm')
 
-theorem liftDeclSpecWithLits_of_le (lits : List (Nat × Nat)) {S₁ S₂ : HSpec}
+public theorem liftDeclSpecWithLits_of_le (lits : List (Nat × Nat)) {S₁ S₂ : HSpec}
     (hle : HSpec.le S₁ S₂) (params : List LcParam) (retTy : LcTy)
     {xs : Tup Val (i64 :: (params.map (·.ty.toTTy)).take regArgs)}
     {m : Mem 64} {Q : Post [retTy.toTTy]} {X : XPost}
@@ -1420,7 +1386,7 @@ theorem liftDeclSpecWithLits_of_le (lits : List (Nat × Nat)) {S₁ S₂ : HSpec
 
 /-- Lift all non-stub declarations `(m.stripExts exts).decls` into `LeanQbe.T.Env` with
 `lits`. -/
-@[expose] def liftEnvWithExts (exts : List C0Extern) (lits : List (Nat × Nat))
+@[expose] public def liftEnvWithExts (exts : List C0Extern) (lits : List (Nat × Nat))
     (m : LcModule) (Δ : HEnv) : Env :=
   fun sym as rs xs mem Q X =>
     ∃ d ∈ (m.stripExts exts).decls, mangleLc d.name = sym ∧
@@ -1428,20 +1394,20 @@ theorem liftDeclSpecWithLits_of_le (lits : List (Nat × Nat)) {S₁ S₂ : HSpec
         (hr : [d.retTy.toTTy] = rs),
         liftDeclSpecWithLits lits (Δ d.name) d.params d.retTy (ha ▸ xs) mem (hr ▸ Q) X
 
-theorem liftEnvWithExts_nil (m : LcModule) (Δ : HEnv) :
+public theorem liftEnvWithExts_nil (m : LcModule) (Δ : HEnv) :
     liftEnvWithExts [] [] m Δ = liftEnv m Δ := by
   funext sym as rs xs mem Q X
-  exact propext (by
-    simp [liftEnvWithExts, liftEnv, LcModule.stripExts_nil, liftDeclSpecWithLits_nil])
+  dsimp only [liftEnvWithExts, liftEnv]
+  exact propext (by simp only [LcModule.stripExts_nil, liftDeclSpecWithLits_nil])
 
-theorem liftEnvWithExts_mono (exts : List C0Extern) (lits : List (Nat × Nat))
+public theorem liftEnvWithExts_mono (exts : List C0Extern) (lits : List (Nat × Nat))
     (m : LcModule) {Δ₁ Δ₂ : HEnv} (hΔ : HEnv.le Δ₁ Δ₂) :
     Env.le (liftEnvWithExts exts lits m Δ₁) (liftEnvWithExts exts lits m Δ₂) := by
   rintro sym as rs xs mem Q X ⟨d, hd, hsym, ha, hr, hspec⟩
   exact ⟨d, hd, hsym, ha, hr,
     liftDeclSpecWithLits_of_le lits (hΔ d.name) d.params d.retTy hspec⟩
 
-theorem liftEnvWithExts_of_mem {exts : List C0Extern} {lits : List (Nat × Nat)}
+public theorem liftEnvWithExts_of_mem {exts : List C0Extern} {lits : List (Nat × Nat)}
     {m : LcModule} {Δ : HEnv} {d : LcDecl} (hd : d ∈ (m.stripExts exts).decls)
     {xs : Tup Val (i64 :: (d.params.map (·.ty.toTTy)).take regArgs)}
     {mem : Mem 64} {Q : Post [d.retTy.toTTy]} {X : XPost}
@@ -1452,15 +1418,16 @@ theorem liftEnvWithExts_of_mem {exts : List C0Extern} {lits : List (Nat × Nat)}
 
 /-- Generalized call-environment assumption supporting module calls with `lits`, `C0Extern`s,
 and Phase-1 runtime entry points in `rtCoreCallEnv`. -/
-@[expose] def HCallEnvOkExts (exts : List C0Extern) (lits : List (Nat × Nat))
+@[expose] public def HCallEnvOkExts (exts : List C0Extern) (lits : List (Nat × Nat))
     (m : LcModule) (Δ : HEnv) (Γ : Env) : Prop :=
   Env.le (liftEnvWithExts exts lits m Δ) Γ ∧
   Env.le (liftC0ExtsEnv exts Δ) Γ ∧
   Env.le rtCoreCallEnv Γ
 
-theorem HCallEnvOkExts_iff_nil (m : LcModule) (Δ : HEnv) (Γ : Env) :
+public theorem HCallEnvOkExts_iff_nil (m : LcModule) (Δ : HEnv) (Γ : Env) :
     HCallEnvOkExts [] [] m Δ Γ ↔ HCallEnvOk m Δ Γ := by
-  simp only [HCallEnvOkExts, HCallEnvOk, liftEnvWithExts_nil]
+  dsimp only [HCallEnvOkExts, HCallEnvOk]
+  rw [liftEnvWithExts_nil]
   constructor
   · intro h; exact ⟨h.1, h.2.2⟩
   · intro h
@@ -1469,13 +1436,13 @@ theorem HCallEnvOkExts_iff_nil (m : LcModule) (Δ : HEnv) (Γ : Env) :
     rcases hmem with ⟨_, hcons, _⟩
     cases hcons
 
-theorem HCallEnvOkExts_mono {exts : List C0Extern} {lits : List (Nat × Nat)}
+public theorem HCallEnvOkExts_mono {exts : List C0Extern} {lits : List (Nat × Nat)}
     {m : LcModule} {Δ : HEnv} {Γ₁ Γ₂ : Env}
     (h : HCallEnvOkExts exts lits m Δ Γ₁) (hle : Env.le Γ₁ Γ₂) :
     HCallEnvOkExts exts lits m Δ Γ₂ :=
   ⟨Env.le_trans h.1 hle, Env.le_trans h.2.1 hle, Env.le_trans h.2.2 hle⟩
 
-theorem HCallEnvOkExts_env_mono {exts : List C0Extern} {lits : List (Nat × Nat)}
+public theorem HCallEnvOkExts_env_mono {exts : List C0Extern} {lits : List (Nat × Nat)}
     {m : LcModule} {Δ₁ Δ₂ : HEnv} {Γ : Env}
     (hΔ : HEnv.le Δ₁ Δ₂) (h : HCallEnvOkExts exts lits m Δ₂ Γ) :
     HCallEnvOkExts exts lits m Δ₁ Γ := by
@@ -1485,7 +1452,7 @@ theorem HCallEnvOkExts_env_mono {exts : List C0Extern} {lits : List (Nat × Nat)
   rcases hspec with ⟨rt, σ, R, hprt, hinv, hm, hS⟩
   exact ⟨rt, σ, R, hprt, hinv, hm, hΔ nm _ σ _ _ hS⟩
 
-theorem HCallEnvOkExts_bot {exts : List C0Extern} {lits : List (Nat × Nat)}
+public theorem HCallEnvOkExts_bot {exts : List C0Extern} {lits : List (Nat × Nat)}
     {m : LcModule} {Γ : Env} (hrt : Env.le rtCoreCallEnv Γ) :
     HCallEnvOkExts exts lits m HEnv.bot Γ := by
   refine ⟨?_, ?_, hrt⟩
@@ -1495,7 +1462,7 @@ theorem HCallEnvOkExts_bot {exts : List C0Extern} {lits : List (Nat × Nat)}
   · rintro sym as rs xs mem Q X ⟨ext, _, _, ha, hr, nm, _, _, _, _, _, _, _, hbot⟩
     exact False.elim hbot
 
-theorem HCallEnvOkExts.rt {exts : List C0Extern} {lits : List (Nat × Nat)}
+public theorem HCallEnvOkExts.rt {exts : List C0Extern} {lits : List (Nat × Nat)}
     {m : LcModule} {Δ : HEnv} {Γ : Env} (h : HCallEnvOkExts exts lits m Δ Γ)
     {f : Sym} {as bs : List Ty} (hsig : (f, as, bs) ∈ rtCoreCallSigs)
     {xs : Tup Val as} {mem : Mem 64} {Q : Post bs} {X : XPost}
@@ -1503,7 +1470,7 @@ theorem HCallEnvOkExts.rt {exts : List C0Extern} {lits : List (Nat × Nat)}
     Γ f as bs xs mem Q X :=
   h.2.2 f as bs xs mem Q X ⟨hsig, hspec⟩
 
-theorem HCallEnvOkExts.decl {exts : List C0Extern} {lits : List (Nat × Nat)}
+public theorem HCallEnvOkExts.decl {exts : List C0Extern} {lits : List (Nat × Nat)}
     {m : LcModule} {Δ : HEnv} {Γ : Env} (h : HCallEnvOkExts exts lits m Δ Γ)
     {d : LcDecl} (hd : d ∈ (m.stripExts exts).decls)
     {xs : Tup Val (i64 :: (d.params.map (·.ty.toTTy)).take regArgs)}
@@ -1513,7 +1480,7 @@ theorem HCallEnvOkExts.decl {exts : List C0Extern} {lits : List (Nat × Nat)}
       xs mem Q X :=
   h.1 _ _ _ xs mem Q X (liftEnvWithExts_of_mem hd hspec)
 
-theorem HCallEnvOkExts.c0Ext {exts : List C0Extern} {lits : List (Nat × Nat)}
+public theorem HCallEnvOkExts.c0Ext {exts : List C0Extern} {lits : List (Nat × Nat)}
     {m : LcModule} {Δ : HEnv} {Γ : Env} (h : HCallEnvOkExts exts lits m Δ Γ)
     {ext : C0Extern} (hext : ext ∈ exts) {name : String} (hmatch : ext.matchesSym name = true)
     {xs : Tup Val ext.c0ArgTys} {mem : Mem 64} {Q : Post ext.c0RetTys} {X : XPost}
@@ -1521,20 +1488,20 @@ theorem HCallEnvOkExts.c0Ext {exts : List C0Extern} {lits : List (Nat × Nat)}
     Γ ext.c0Sym ext.c0ArgTys ext.c0RetTys xs mem Q X :=
   h.2.1 _ _ _ xs mem Q X ⟨ext, hext, rfl, rfl, rfl, name, hmatch, hspec⟩
 
-theorem HCallEnvOkExts.to_base {exts : List C0Extern} {lits : List (Nat × Nat)}
+public theorem HCallEnvOkExts.to_base {exts : List C0Extern} {lits : List (Nat × Nat)}
     {m : LcModule} {Δ : HEnv} {Γ : Env} (h : HCallEnvOkExts exts lits m Δ Γ)
     (he : exts = []) (hl : lits = []) : HCallEnvOk m Δ Γ := by
   subst he; subst hl
   exact (HCallEnvOkExts_iff_nil m Δ Γ).mp h
 
 /-- Generalized return postcondition relation threading `OnceCellGlobalsOk lits`. -/
-@[expose] def HPostRelExts (rt : BitVec 64) (retTy : LcTy) (lits : List (Nat × Nat))
+@[expose] public def HPostRelExts (rt : BitVec 64) (retTy : LcTy) (lits : List (Nat × Nat))
     (R : Mem 64 → Prop) (QH : HPost) (QT : Post [retTy.toTTy]) : Prop :=
   ∀ r σ', QH r σ' → (h : r.1 = retTy.toTTy) →
     ∀ m', HInv rt σ' → OnceCellGlobalsOk lits σ' → (σ'.mem rt ⋆ R) m' → QT (h ▸ r.2, ()) m'
 
 /-- Generalized join-point relation threading `OnceCellGlobalsOk lits`. -/
-@[expose] def JpRelExts (rt : BitVec 64) (lits : List (Nat × Nat)) (R : Mem 64 → Prop)
+@[expose] public def JpRelExts (rt : BitVec 64) (lits : List (Nat × Nat)) (R : Mem 64 → Prop)
     (c : LCtx) (JH : HJEnv) (JL : JEnv) : Prop :=
   ∀ j lbl ts, c.jps.lookup j = some (lbl, ts) →
     ∃ k : Cont (ts.map LcTy.toTTy),
@@ -1544,7 +1511,7 @@ theorem HCallEnvOkExts.to_base {exts : List C0Extern} {lits : List (Nat × Nat)}
           ∀ m, (σ.mem rt ⋆ R) m → k xs m
 
 /-- Generalized self-tail loop relation threading `OnceCellGlobalsOk lits`. -/
-@[expose] def LoopRelExts (Δ : HEnv) (lits : List (Nat × Nat)) (rt : BitVec 64)
+@[expose] public def LoopRelExts (Δ : HEnv) (lits : List (Nat × Nat)) (rt : BitVec 64)
     (R : Mem 64 → Prop) (c : LCtx) (QH : HPost) (XH : HXPost) (JL : JEnv) : Prop :=
   ∀ lbl, c.loop? = some lbl →
     ∃ k : Cont (c.params.map LcTy.toTTy),
@@ -1557,8 +1524,8 @@ theorem HCallEnvOkExts.to_base {exts : List C0Extern} {lits : List (Nat × Nat)}
           ∀ m, (σ.mem rt ⋆ R) m → k xs m
 
 /-- Canonical `H ↔ LExpr` simulation invariant parameterized by `lits : List (Nat × Nat)`. -/
-structure HSimInvExts (Δ : HEnv) (lits : List (Nat × Nat)) (rt : BitVec 64) (R : Mem 64 → Prop)
-    (c : LCtx) (n : Nat) (QH : HPost) (XH : HXPost)
+public structure HSimInvExts (Δ : HEnv) (lits : List (Nat × Nat)) (rt : BitVec 64)
+    (R : Mem 64 → Prop) (c : LCtx) (n : Nat) (QH : HPost) (XH : HXPost)
     (QT : Post [c.retTy.toTTy]) (XT : XPost)
     (JH : HJEnv) (ρH : HValEnv) (ρL : Frontend.C0.VEnv) (JL : JEnv) : Prop where
   idsOk : ctxIdsBelow c n
@@ -1569,11 +1536,11 @@ structure HSimInvExts (Δ : HEnv) (lits : List (Nat × Nat)) (rt : BitVec 64) (R
   postRel : HPostRelExts rt c.retTy lits R QH QT
   xpostRel : HXPostRel rt R XH XT
 
-theorem JpRelExts.empty (rt : BitVec 64) (lits : List (Nat × Nat)) (R : Mem 64 → Prop)
+public theorem JpRelExts.empty (rt : BitVec 64) (lits : List (Nat × Nat)) (R : Mem 64 → Prop)
     (c : LCtx) (hc : c.jps = []) (JH : HJEnv) (JL : JEnv) : JpRelExts rt lits R c JH JL := by
   intro j lbl ts h; rw [hc] at h; cases h
 
-theorem JpRelExts.set_fresh {rt : BitVec 64} {lits : List (Nat × Nat)} {R : Mem 64 → Prop}
+public theorem JpRelExts.set_fresh {rt : BitVec 64} {lits : List (Nat × Nat)} {R : Mem 64 → Prop}
     {c : LCtx} {JH : HJEnv} {JL : JEnv} {n lid : Nat} {ts : List Ty} {k : Cont ts}
     (hc : ctxIdsBelow c n) (hj : JpRelExts rt lits R c JH JL) (hle : n ≤ lid) :
     JpRelExts rt lits R c JH (JL.set lid ts k) := by
@@ -1583,12 +1550,12 @@ theorem JpRelExts.set_fresh {rt : BitVec 64} {lits : List (Nat × Nat)} {R : Mem
   rw [JEnv.get_set_of_lt JL (ctxIdsBelow_lookup_jp hc hlu) hle]
   exact hget
 
-theorem JpRelExts.bind_var {rt : BitVec 64} {lits : List (Nat × Nat)} {R : Mem 64 → Prop}
+public theorem JpRelExts.bind_var {rt : BitVec 64} {lits : List (Nat × Nat)} {R : Mem 64 → Prop}
     {c : LCtx} {JH : HJEnv} {JL : JEnv} {x : Nat} {a : LArg} {ty : LcTy}
     (hj : JpRelExts rt lits R c JH JL) : JpRelExts rt lits R (c.bind x a ty) JH JL :=
   hj
 
-theorem JpRelExts.push_jp {rt : BitVec 64} {lits : List (Nat × Nat)} {R : Mem 64 → Prop}
+public theorem JpRelExts.push_jp {rt : BitVec 64} {lits : List (Nat × Nat)} {R : Mem 64 → Prop}
     {c : LCtx} {JH : HJEnv} {JL : JEnv} {Jj : List Word → HState → Prop}
     {n j lid : Nat} {jts : List LcTy} {k : Cont (jts.map LcTy.toTTy)}
     (hc : ctxIdsBelow c n) (hj : JpRelExts rt lits R c JH JL) (hle : n ≤ lid)
@@ -1600,32 +1567,25 @@ theorem JpRelExts.push_jp {rt : BitVec 64} {lits : List (Nat × Nat)} {R : Mem 6
   intro j' lbl ts hlu
   dsimp only [List.lookup] at hlu
   by_cases hjEq : j' = j
-  · have hbeq : (j' == j) = true := beq_iff_eq.mpr hjEq
-    simp only [hbeq, Option.some.injEq, Prod.mk.injEq] at hlu
-    rcases hlu with ⟨rfl, rfl⟩
-    refine ⟨k, JEnv.get_set_self JL lid (jts.map LcTy.toTTy) k, ?_⟩
-    intro ws σ hJ hinv honce xs hws m hm
-    subst hjEq
-    dsimp only [HJEnv.set] at hJ
-    simp only [↓reduceIte] at hJ
-    exact hnew ws σ hJ hinv honce xs hws m hm
-  · have hne : (j' == j) = false := beq_false_of_ne hjEq
-    simp only [hne] at hlu
+  · subst hjEq
+    rw [beq_self_eq_true] at hlu; dsimp only at hlu; cases hlu
+    exact ⟨k, JEnv.get_set_self JL lid (jts.map LcTy.toTTy) k,
+      fun ws σ hJ hinv honce xs hws m hm => by
+        dsimp only [HJEnv.set] at hJ; rw [ite_eq_left rfl] at hJ
+        exact hnew ws σ hJ hinv honce xs hws m hm⟩
+  · rw [beq_false_of_ne hjEq] at hlu
     obtain ⟨k', hget, hcont⟩ := hj j' lbl ts hlu
-    refine ⟨k', ?_, ?_⟩
-    · rw [JEnv.get_set_of_lt JL (ctxIdsBelow_lookup_jp hc hlu) hle]
-      exact hget
-    · intro ws σ hJ hinv honce xs hws m hm
-      dsimp only [HJEnv.set] at hJ
-      simp only [hjEq, ↓reduceIte] at hJ
-      exact hcont ws σ hJ hinv honce xs hws m hm
+    refine ⟨k', ?_, fun ws σ hJ hinv honce xs hws m hm => by
+      dsimp only [HJEnv.set] at hJ; rw [ite_eq_right hjEq] at hJ
+      exact hcont ws σ hJ hinv honce xs hws m hm⟩
+    rw [JEnv.get_set_of_lt JL (ctxIdsBelow_lookup_jp hc hlu) hle]; exact hget
 
-theorem LoopRelExts.none (Δ : HEnv) (lits : List (Nat × Nat)) (rt : BitVec 64)
+public theorem LoopRelExts.none (Δ : HEnv) (lits : List (Nat × Nat)) (rt : BitVec 64)
     (R : Mem 64 → Prop) (c : LCtx) (hc : c.loop? = none) (QH : HPost) (XH : HXPost)
     (JL : JEnv) : LoopRelExts Δ lits rt R c QH XH JL := by
   intro lbl h; rw [hc] at h; cases h
 
-theorem LoopRelExts.set_fresh {Δ : HEnv} {lits : List (Nat × Nat)} {rt : BitVec 64}
+public theorem LoopRelExts.set_fresh {Δ : HEnv} {lits : List (Nat × Nat)} {rt : BitVec 64}
     {R : Mem 64 → Prop} {c : LCtx} {QH : HPost} {XH : HXPost} {JL : JEnv}
     {n lid : Nat} {ts : List Ty} {k : Cont ts}
     (hc : ctxIdsBelow c n) (hl : LoopRelExts Δ lits rt R c QH XH JL) (hle : n ≤ lid) :
@@ -1636,14 +1596,14 @@ theorem LoopRelExts.set_fresh {Δ : HEnv} {lits : List (Nat × Nat)} {rt : BitVe
   rw [JEnv.get_set_of_lt JL (hc.2.2.2 lbl hlbl) hle]
   exact hget
 
-theorem LoopRelExts.bind_var {Δ : HEnv} {lits : List (Nat × Nat)} {rt : BitVec 64}
+public theorem LoopRelExts.bind_var {Δ : HEnv} {lits : List (Nat × Nat)} {rt : BitVec 64}
     {R : Mem 64 → Prop} {c : LCtx} {QH : HPost} {XH : HXPost} {JL : JEnv}
     {x : Nat} {a : LArg} {ty : LcTy}
     (hl : LoopRelExts Δ lits rt R c QH XH JL) :
     LoopRelExts Δ lits rt R (c.bind x a ty) QH XH JL :=
   hl
 
-theorem LoopRelExts.push_jp {Δ : HEnv} {lits : List (Nat × Nat)} {rt : BitVec 64}
+public theorem LoopRelExts.push_jp {Δ : HEnv} {lits : List (Nat × Nat)} {rt : BitVec 64}
     {R : Mem 64 → Prop} {c : LCtx} {QH : HPost} {XH : HXPost} {JL : JEnv}
     {n j lid : Nat} {jts : List LcTy} {ts : List Ty} {k : Cont ts}
     (hc : ctxIdsBelow c n) (hl : LoopRelExts Δ lits rt R c QH XH JL) (hle : n ≤ lid) :
@@ -1651,7 +1611,7 @@ theorem LoopRelExts.push_jp {Δ : HEnv} {lits : List (Nat × Nat)} {rt : BitVec 
       QH XH (JL.set lid ts k) :=
   fun lbl hlbl => hl.set_fresh hc hle lbl hlbl
 
-theorem HSimInvExts.mono_n {Δ : HEnv} {lits : List (Nat × Nat)} {rt : BitVec 64}
+public theorem HSimInvExts.mono_n {Δ : HEnv} {lits : List (Nat × Nat)} {rt : BitVec 64}
     {R : Mem 64 → Prop} {c : LCtx} {n m : Nat} {QH : HPost} {XH : HXPost}
     {QT : Post [c.retTy.toTTy]} {XT : XPost}
     {JH : HJEnv} {ρH : HValEnv} {ρL : Frontend.C0.VEnv} {JL : JEnv}
@@ -1659,7 +1619,7 @@ theorem HSimInvExts.mono_n {Δ : HEnv} {lits : List (Nat × Nat)} {rt : BitVec 6
     HSimInvExts Δ lits rt R c m QH XH QT XT JH ρH ρL JL :=
   { h with idsOk := ctxIdsBelow_mono hle h.idsOk }
 
-theorem HSimInvExts.set_fresh_var {Δ : HEnv} {lits : List (Nat × Nat)} {rt : BitVec 64}
+public theorem HSimInvExts.set_fresh_var {Δ : HEnv} {lits : List (Nat × Nat)} {rt : BitVec 64}
     {R : Mem 64 → Prop} {c : LCtx} {n m id : Nat} {t : Ty} {v : Val t}
     {QH : HPost} {XH : HXPost} {QT : Post [c.retTy.toTTy]} {XT : XPost}
     {JH : HJEnv} {ρH : HValEnv} {ρL : Frontend.C0.VEnv} {JL : JEnv}
@@ -1668,12 +1628,9 @@ theorem HSimInvExts.set_fresh_var {Δ : HEnv} {lits : List (Nat × Nat)} {rt : B
   { idsOk := ctxIdsBelow_mono hm h.idsOk
     rtOk := by rw [LArg.eval_set_of_ltBound h.idsOk.1 hid]; exact h.rtOk
     varRel := h.varRel.set_fresh h.idsOk hid
-    jpRel := h.jpRel
-    loopRel := h.loopRel
-    postRel := h.postRel
-    xpostRel := h.xpostRel }
+    jpRel := h.jpRel, loopRel := h.loopRel, postRel := h.postRel, xpostRel := h.xpostRel }
 
-theorem HSimInvExts.bind_fresh_vars {Δ : HEnv} {lits : List (Nat × Nat)} {rt : BitVec 64}
+public theorem HSimInvExts.bind_fresh_vars {Δ : HEnv} {lits : List (Nat × Nat)} {rt : BitVec 64}
     {R : Mem 64 → Prop} {c : LCtx} {n m : Nat}
     {bs : List Frontend.C0.LVar} {ts : List Ty} (xs : Tup Val ts)
     {QH : HPost} {XH : HXPost} {QT : Post [c.retTy.toTTy]} {XT : XPost}
@@ -1684,26 +1641,20 @@ theorem HSimInvExts.bind_fresh_vars {Δ : HEnv} {lits : List (Nat × Nat)} {rt :
   { idsOk := ctxIdsBelow_mono hm h.idsOk
     rtOk := by rw [LArg.eval_bind_of_ltBound h.idsOk.1 xs hge]; exact h.rtOk
     varRel := h.varRel.bind_fresh xs h.idsOk hge
-    jpRel := h.jpRel
-    loopRel := h.loopRel
-    postRel := h.postRel
-    xpostRel := h.xpostRel }
+    jpRel := h.jpRel, loopRel := h.loopRel, postRel := h.postRel, xpostRel := h.xpostRel }
 
-theorem HSimInvExts.set_fresh_lbl {Δ : HEnv} {lits : List (Nat × Nat)} {rt : BitVec 64}
+public theorem HSimInvExts.set_fresh_lbl {Δ : HEnv} {lits : List (Nat × Nat)} {rt : BitVec 64}
     {R : Mem 64 → Prop} {c : LCtx} {n m lid : Nat} {ts : List Ty} {k : Cont ts}
     {QH : HPost} {XH : HXPost} {QT : Post [c.retTy.toTTy]} {XT : XPost}
     {JH : HJEnv} {ρH : HValEnv} {ρL : Frontend.C0.VEnv} {JL : JEnv}
     (h : HSimInvExts Δ lits rt R c n QH XH QT XT JH ρH ρL JL) (hlid : n ≤ lid) (hm : n ≤ m) :
     HSimInvExts Δ lits rt R c m QH XH QT XT JH ρH ρL (JL.set lid ts k) :=
   { idsOk := ctxIdsBelow_mono hm h.idsOk
-    rtOk := h.rtOk
-    varRel := h.varRel
-    jpRel := h.jpRel.set_fresh h.idsOk hlid
-    loopRel := h.loopRel.set_fresh h.idsOk hlid
-    postRel := h.postRel
-    xpostRel := h.xpostRel }
+    rtOk := h.rtOk, varRel := h.varRel
+    jpRel := h.jpRel.set_fresh h.idsOk hlid, loopRel := h.loopRel.set_fresh h.idsOk hlid
+    postRel := h.postRel, xpostRel := h.xpostRel }
 
-theorem HSimInvExts.bind_lcVar {Δ : HEnv} {lits : List (Nat × Nat)} {rt : BitVec 64}
+public theorem HSimInvExts.bind_lcVar {Δ : HEnv} {lits : List (Nat × Nat)} {rt : BitVec 64}
     {R : Mem 64 → Prop} {c : LCtx} {n x : Nat} {a : LArg} {ty : LcTy} {w : Word}
     {QH : HPost} {XH : HXPost} {QT : Post [c.retTy.toTTy]} {XT : XPost}
     {JH : HJEnv} {ρH : HValEnv} {ρL : Frontend.C0.VEnv} {JL : JEnv}
@@ -1712,11 +1663,8 @@ theorem HSimInvExts.bind_lcVar {Δ : HEnv} {lits : List (Nat × Nat)} {rt : BitV
     (hev : LArg.eval ρL ty.toTTy a = some (hw ▸ w.2)) :
     HSimInvExts Δ lits rt R (c.bind x a ty) n QH XH QT XT JH (ρH.set x ty w) ρL JL :=
   { idsOk := ctxIdsBelow_bind h.idsOk ha
-    rtOk := h.rtOk
-    varRel := h.varRel.bind_lcVar hw hev
-    jpRel := h.jpRel.bind_var
-    loopRel := h.loopRel.bind_var
-    postRel := h.postRel
-    xpostRel := h.xpostRel }
+    rtOk := h.rtOk, varRel := h.varRel.bind_lcVar hw hev
+    jpRel := h.jpRel.bind_var, loopRel := h.loopRel.bind_var
+    postRel := h.postRel, xpostRel := h.xpostRel }
 
 end LeanQbe.T.LeanLCNF.Sem
