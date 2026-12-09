@@ -60,6 +60,17 @@ def toList {α : Type} : {n : Nat} → QVec α n → List α
   | _, .nil => []
   | _, .cons hd tl => hd :: tl.toList
 
+/-- Element-wise map over length-indexed `QVec` for `quartz_struct!`. -/
+def qvecMap {α β : Type} (f : α → β) : {n : Nat} → QVec α n → QVec β n
+  | 0, .nil => .nil
+  | _ + 1, .cons hd tl => .cons (f hd) (qvecMap f tl)
+
+/-- Inverse round-trip lemma for `qvecMap` (`ofQ_toQ` / `toQ_ofQ`). -/
+theorem qvecMap_inv {α β : Type} (f : α → β) (g : β → α) (h : ∀ x, g (f x) = x) :
+    {n : Nat} → (v : QVec α n) → qvecMap g (qvecMap f v) = v
+  | 0, .nil => rfl
+  | _ + 1, .cons hd tl => by simp only [qvecMap, h hd, qvecMap_inv f g h tl]
+
 instance {α : Type} [Repr α] {n : Nat} : Repr (QVec α n) where
   reprPrec v p := Repr.addAppParen ("QVec " ++ reprArg v.toList) p
 

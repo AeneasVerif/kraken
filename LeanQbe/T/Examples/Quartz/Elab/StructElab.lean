@@ -220,7 +220,27 @@ private partial def reifyFieldType (ty : Expr) : MetaM ReifiedField := do
         toQOfQ? := some fun q => mkApp2 (mkConst ``Eq.refl [Level.succ Level.zero]) ty q
       }
     else
-      throwError "quartz_struct!: non-identity `QVec` field is not yet supported: {ty}"
+      let qa := mkApp (mkConst ``QType.interp) ra.qtype
+      let toQLam ← withLocalDecl `x .default a fun x => mkLambdaFVars #[x] (ra.toQ x)
+      let ofQLam ← withLocalDecl `q .default qa fun q => mkLambdaFVars #[q] (ra.ofQ q)
+      let toQFn := fun (v : Expr) =>
+        mkAppN (mkConst ``QVec.qvecMap) #[a, qa, toQLam, n, v]
+      let ofQFn := fun (q : Expr) =>
+        mkAppN (mkConst ``QVec.qvecMap) #[qa, a, ofQLam, n, q]
+      let ofQToQProofLam ← withLocalDecl `x .default a fun x => mkLambdaFVars #[x] (ra.ofQToQ x)
+      let ofQToQFn := fun (v : Expr) =>
+        mkAppN (mkConst ``QVec.qvecMap_inv) #[a, qa, toQLam, ofQLam, ofQToQProofLam, n, v]
+      let toQOfQFn? ← match ra.toQOfQ? with
+        | some pa =>
+          let toQOfQProofLam ← withLocalDecl `q .default qa fun q => mkLambdaFVars #[q] (pa q)
+          pure (some fun (q : Expr) =>
+            mkAppN (mkConst ``QVec.qvecMap_inv) #[qa, a, ofQLam, toQLam, toQOfQProofLam, n, q])
+        | none => pure none
+      return {
+        leanTy := ty, qtype := qt, isId := false
+        toQ := toQFn, ofQ := ofQFn, isRflBij := false
+        ofQToQ := ofQToQFn, toQOfQ? := toQOfQFn?
+      }
   | _ =>
     throwError "quartz_struct!: cannot reify field type `{ty}` into a Quartz `QType`"
 
