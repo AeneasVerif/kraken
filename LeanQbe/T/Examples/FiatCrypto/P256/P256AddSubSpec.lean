@@ -129,12 +129,17 @@ def p256SelectznzSpec : Spec [i64, i64, i64, i64] [] :=
       (Spec.or p256SelectAliasBSpec p256SelectAliasABSpec))
 
 /-- Contract environment for `p256AddSubModule`. -/
-def p256AddSubEnv : Env
-  | "p256_add",       [.bits 64, .bits 64, .bits 64],           [] => p256AddSpec
-  | "p256_sub",       [.bits 64, .bits 64, .bits 64],           [] => p256SubSpec
-  | "p256_opp",       [.bits 64, .bits 64],                     [] => p256OppSpec
-  | "p256_selectznz", [.bits 64, .bits 64, .bits 64, .bits 64], [] => p256SelectznzSpec
-  | _, _, _ => fun _ _ _ _ => False
+def p256AddSubEnv : Env := fun f as rs =>
+  if f = "p256_add" then
+    if h : as = [i64, i64, i64] ∧ rs = [] then h.1 ▸ h.2 ▸ p256AddSpec else fun _ _ _ _ => False
+  else if f = "p256_sub" then
+    if h : as = [i64, i64, i64] ∧ rs = [] then h.1 ▸ h.2 ▸ p256SubSpec else fun _ _ _ _ => False
+  else if f = "p256_opp" then
+    if h : as = [i64, i64] ∧ rs = [] then h.1 ▸ h.2 ▸ p256OppSpec else fun _ _ _ _ => False
+  else if f = "p256_selectznz" then
+    if h : as = [i64, i64, i64, i64] ∧ rs = [] then h.1 ▸ h.2 ▸ p256SelectznzSpec
+    else fun _ _ _ _ => False
+  else fun _ _ _ _ => False
 
 /-- Public 4-load leakage trace for `load4K p`. -/
 abbrev p256ASLoad4Leak := Kit.load4Leak
@@ -403,7 +408,10 @@ theorem p256SelectznzCoreK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       wp Γ Q X (k z0 z1 z2 z3) m) :
     wp Γ Q X (p256SelectznzCoreK cond a0 a1 a2 a3 b0 b1 b2 b3 k) m := by
   unfold p256SelectznzCoreK
-  dsimp only [i64]; t_wp_unfold
+  rw [OpCode.ne, wp_let_cmp_eq]
+  dsimp only [vals, Arg.val, i64, liftCmp, Ty.hasFloat, Ty.isFloatTree]
+  rw [ite_eq_right (by decide), evalBits_ne_bne]
+  dsimp only [cast_eq]
   refine selectNK_spec (.var (cond.val != 0#64)) [b0, b1, b2, b3] [a0, a1, a2, a3] _ rfl
     fun out4 hoLen hsel hval => ?_
   obtain ⟨z0, z1, z2, z3, rfl⟩ := list4_bv_eq hoLen
@@ -572,9 +580,21 @@ private theorem p256AddCoreK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     wpGen ObsSem.ct Γ Q X (p256AddCoreK a0 a1 a2 a3 b0 b1 b2 b3 k) m tr := by
   unfold p256AddCoreK
   refine addK_len_ct _ _ _ fun s4 c hs => ?_
-  dsimp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe]
+  dsimp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct]
   refine ⟨rfl, condSubK_len_ct 4 _ _ (by simp [hs]) _ fun out4 hout => ?_⟩
   obtain ⟨z0, z1, z2, z3, rfl⟩ := list4_bv_eq hout
+  exact hk z0 z1 z2 z3
+
+private theorem p256SelectznzCoreK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
+    {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
+    (cond a0 a1 a2 a3 b0 b1 b2 b3 : Arg Val i64)
+    (k : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Expr Val (ContG LeakTrace) rs)
+    (hk : ∀ z0 z1 z2 z3, wpGen ObsSem.ct Γ Q X (k z0 z1 z2 z3) m tr) :
+    wpGen ObsSem.ct Γ Q X (p256SelectznzCoreK cond a0 a1 a2 a3 b0 b1 b2 b3 k) m tr := by
+  unfold p256SelectznzCoreK
+  dsimp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct]
+  refine ⟨rfl, selectNK_len_ct _ _ _ _ rfl fun out4 hout4 => ?_⟩
+  obtain ⟨z0, z1, z2, z3, rfl⟩ := list4_bv_eq hout4
   exact hk z0 z1 z2 z3
 
 private theorem p256SubCoreK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
@@ -669,10 +689,7 @@ theorem p256Selectznz_isCT (Γ : WpEnvG LeakTrace) :
   dsimp only [Func.wpGen, p256Selectznz]
   refine load4K_ct (R := array64 out out0 ⋆ array64 pb _ ⋆ R) (sep_ac hm) ?_
   refine load4K_ct (R := array64 out out0 ⋆ array64 pa _ ⋆ R) (sep_ac hm) ?_
-  unfold p256SelectznzCoreK
-  dsimp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat, Bool.not_false]
-  refine ⟨rfl, selectNK_len_ct _ _ _ _ rfl fun out4 hout4 => ?_⟩
-  obtain ⟨z0, z1, z2, z3, rfl⟩ := list4_bv_eq hout4
+  refine p256SelectznzCoreK_ct _ _ _ _ _ _ _ _ _ _ fun z0 z1 z2 z3 => ?_
   refine store4K_ct hout (R := array64 pa _ ⋆ array64 pb _ ⋆ R) (sep_ac hm) fun _ _ => ?_
   dsimp only [wpGen, p256ASBinLeak]; simp only [List.append_assoc]
 
@@ -739,10 +756,7 @@ theorem p256Selectznz_ct_ok (Γ : WpEnvG LeakTrace) :
   obtain ⟨b0, b1, b2, b3, rfl⟩ := list4_bv_eq hbs
   dsimp only [Func.wpGen, p256Selectznz]
   refine load4K_ct hma <| load4K_ct hmb ?_
-  unfold p256SelectznzCoreK
-  dsimp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat, Bool.not_false]
-  refine ⟨rfl, selectNK_len_ct _ _ _ _ rfl fun out4 hout4 => ?_⟩
-  obtain ⟨z0, z1, z2, z3, rfl⟩ := list4_bv_eq hout4
+  refine p256SelectznzCoreK_ct _ _ _ _ _ _ _ _ _ _ fun z0 z1 z2 z3 => ?_
   refine store4K_ct hout hmo fun m' hm' => ?_
   dsimp only [wpGen]; simpa [p256ASBinLeak, List.append_assoc] using hk [z0, z1, z2, z3] m' rfl hm'
 
