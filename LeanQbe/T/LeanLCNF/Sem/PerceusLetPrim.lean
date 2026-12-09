@@ -3,7 +3,7 @@ module
 public import LeanQbe.T.LeanLCNF.Sem.PerceusLet2
 public import LeanQbe.T.LeanLCNF.Sem.PerceusLet3
 public import LeanQbe.T.LeanLCNF.Sem.PerceusPrims
-meta import Lean.Elab.Tactic
+import LeanQbe.T.LeanLCNF.Sem.NoSplitTactic
 
 /-!
 # Perceus Primitive `fap` Step Simulation (`PerceusLetPrim`)
@@ -25,116 +25,6 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
 open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
-
-section POptMatch
-
-open Lean Meta Elab Tactic
-
-private meta def pWhnf (e : Lean.Expr) : MetaM Lean.Expr :=
-  withConfig (fun c => { c with beta := true, zeta := true, iota := true, proj := .no })
-    (whnfCore e)
-
-private meta def pUnfoldHead? (e : Lean.Expr) : MetaM (Option Lean.Expr) := do
-  let fn := e.getAppFn
-  let some nm := fn.constName? | return none
-  let env ← getEnv
-  let some ci := env.find? nm | return none
-  let some val := ci.value? | return none
-  let val' := val.instantiateLevelParams ci.levelParams fn.constLevels!
-  return some (val'.betaRev e.getAppRevArgs)
-
-private meta partial def pReduceOptStep (e : Lean.Expr) : MetaM Lean.Expr := do
-  if (e.isApp && e.getAppFn.isLambda) || e.isLet then
-    return ← pWhnf e
-  let fn := e.getAppFn
-  let some nm := fn.constName? | return e
-  if nm == ``Option.casesOn || nm == ``Option.rec ||
-      nm == ``List.casesOn || nm == ``List.rec ||
-      nm == ``Except.casesOn || nm == ``Except.rec ||
-      nm == ``Bind.bind || nm == ``Except.bind ||
-      nm == ``Pure.pure || nm == ``Except.pure ||
-      nm == ``Eq.ndrec || nm == ``Eq.ndrec_symm then
-    if nm == ``Bind.bind || nm == ``Except.bind || nm == ``Pure.pure || nm == ``Except.pure then
-      if let some u ← pUnfoldHead? e then
-        return ← pWhnf u
-    else
-      return ← pWhnf e
-  if nm.toString.contains ".match_" || nm.toString.contains "_sparseCasesOn_" then
-    let hasCtor ← e.getAppArgs.anyM fun a => do
-      let a' ← pWhnf a
-      return a'.isAppOf ``Option.none || a'.isAppOf ``Option.some ||
-        a'.isAppOf ``List.nil || a'.isAppOf ``List.cons ||
-        a'.isAppOf ``Bool.true || a'.isAppOf ``Bool.false ||
-        a'.isAppOf ``Except.ok || a'.isAppOf ``Except.error ||
-        a'.isAppOf ``LcVal.fap || a'.isAppOf ``LcArg.var || a'.isAppOf ``LcArg.erased ||
-        a'.isAppOf ``PrimRetKind.owned || a'.isAppOf ``PrimRetKind.borrowed ||
-        a'.isAppOf ``PrimRetKind.persistent || a'.isAppOf ``Prod.mk
-    if hasCtor then
-      if let some u ← pUnfoldHead? e then
-        return ← pWhnf u
-  return e
-
-private meta partial def pReduceOptExpr (e : Lean.Expr) : MetaM Lean.Expr := do
-  let mut cur := e
-  for _ in [:24] do
-    let next ← Meta.transform cur (post := fun sub => do
-      return .done (← pReduceOptStep sub))
-    if next == cur then
-      return cur
-    cur := next
-  return cur
-
-private meta def pReduceOptTactic (loc : Option Lean.Syntax) : TacticM Unit := do
-  let g ← getMainGoal
-  let reduceHyp (fvarId : FVarId) (gCur : MVarId) : MetaM MVarId :=
-    gCur.withContext do
-      let ld ← fvarId.getDecl
-      let ty ← instantiateMVars ld.type
-      let ty' ← pReduceOptExpr ty
-      if ty' == ty then return gCur
-      else
-        let g1 ← gCur.assert ld.userName ty' (mkFVar fvarId)
-        let (_, g2) ← g1.intro1P
-        g2.tryClear fvarId
-  let mut gCur := g
-  let mut doGoal := true
-  if let some locStx := loc then
-    let expanded := expandLocation locStx
-    match expanded with
-    | .targets hyps type =>
-      doGoal := type
-      let hypIds ← gCur.withContext do
-        hyps.filterMapM fun h => return (← getLCtx).findFromUserName? h.getId |>.map (·.fvarId)
-      for fvarId in hypIds do
-        gCur ← reduceHyp fvarId gCur
-    | .wildcard =>
-      let fvarIds ← gCur.withContext do
-        let mut out := #[]
-        for ld in ← getLCtx do
-          if !ld.isImplementationDetail then
-            out := out.push ld.fvarId
-        return out
-      for fvarId in fvarIds do
-        gCur ← reduceHyp fvarId gCur
-  if doGoal then
-    gCur ← gCur.withContext do
-      let tgt ← instantiateMVars (← gCur.getType)
-      let tgt' ← pReduceOptExpr tgt
-      if tgt' != tgt then gCur.replaceTargetDefEq tgt' else pure gCur
-  replaceMainGoal [gCur]
-
-end POptMatch
-
-local elab "p_reduce_opt_match" loc:(Lean.Parser.Tactic.location)? : tactic =>
-  pReduceOptTactic loc
-
-local macro "p_step_str" h:ident : tactic =>
-  `(tactic| (
-    p_reduce_opt_match at $h:ident
-    repeat (first
-      | rw [dite_eq_left rfl] at $h:ident
-      | rw [dite_eq_right (by decide)] at $h:ident)
-    p_reduce_opt_match at $h:ident))
 
 private theorem binderFreshOwned_parent_ne {ctx : RcCtx} {x : Nat}
     (h : binderFreshOwned ctx x = true) {u : RcVar} (hu : u ∈ ctx.vars) :
@@ -1013,9 +903,9 @@ private theorem outOfBounds_heap_step_invs {rt : BitVec 64} {rf0 rf : RcFrame} {
     unfold varHandles
     dsimp only [rf', vx]
     rw [show (rf.envH.set x ty (Word.i64 bv)) x = some (ty, Word.i64 bv) by simp [HValEnv.set]]
-    p_reduce_opt_match
+    ns_reduce_perceus
     rw [show (Word.i64 bv).toBV64? = some bv from rfl]
-    p_reduce_opt_match
+    ns_reduce_perceus
     rw [ite_eq_right (by decide), ite_eq_left (beq_iff_eq.mpr heven)]
     rfl
   have hotherH : ∀ z, z ≠ x → rf'.envH z = rf.envH z := fun z hz => by
@@ -1191,9 +1081,9 @@ private theorem propagateMark_step_invs {rt : BitVec 64} {rf0 rf : RcFrame} {σ0
     unfold varHandles
     dsimp only [rf']
     rw [show (rf.envH.set x ty (Word.i64 bv)) x = some (ty, Word.i64 bv) by simp [HValEnv.set]]
-    p_reduce_opt_match
+    ns_reduce_perceus
     rw [show (Word.i64 bv).toBV64? = some bv from rfl]
-    p_reduce_opt_match
+    ns_reduce_perceus
     rw [ite_eq_right (by decide), ite_eq_left (beq_iff_eq.mpr heven)]
     rfl
   have hvi_x : VarInv vx rf' σ.objs := by
@@ -1225,11 +1115,11 @@ private theorem propagateMark_step_invs {rt : BitVec 64} {rf0 rf : RcFrame} {σ0
         applyArgs_consumeVar_owned_pos hrc.2.1 happ hlen hlast_a hlast_b hgety hvy_nr hpr_f
       have hcv : bv ∈ consumeVarHandles rf y 1 := by
         unfold consumeVarHandles
-        rw [hgety]; p_reduce_opt_match
+        rw [hgety]; ns_reduce_perceus
         rw [hvy_nr, hpr_f, ite_eq_right (by decide), hhy]
-        p_reduce_opt_match
+        ns_reduce_perceus
         rw [show (Word.i64 bv).toBV64? = some bv from rfl]
-        p_reduce_opt_match
+        ns_reduce_perceus
         rw [ite_eq_left (beq_iff_eq.mpr heven)]
         exact List.mem_cons_self
       have hm_app := mem_applyArgsHandles_of_getLast hlen hlast_a hlast_b hcv
@@ -1550,15 +1440,6 @@ private theorem HVal_wp_fap {Δ : HEnv} {rt : BitVec 64} {ρ : HValEnv} {ty : Lc
     HVal.wp Δ rt ρ ty (.fap f as) K X σ = HPrim.wp rt f ws K X σ := by
   simp [HVal.wp, hev, hp]
 
-private theorem dite_opt_imp {α : Type} {c : Prop} [Decidable c]
-    {t : c → Option α} {e : ¬c → Option α} {v : α} {P : Prop}
-    (ht : ∀ hc : c, t hc = some v → P) (he : ∀ hnc : ¬c, e hnc = some v → P) :
-    dite c t e = some v → P := by
-  intro h
-  by_cases hc : c
-  · rw [dite_eq_left hc] at h; exact ht hc h
-  · rw [dite_eq_right hc] at h; exact he hc h
-
 local macro "sig_elim" hsig:ident : tactic =>
   `(tactic| (
     repeat (first
@@ -1804,7 +1685,7 @@ private theorem outOfBounds_step_case {Δh : HEnv}
   have has1 : as.length = 1 := by
     have hsp : splitDot "outOfBounds._redArg" = ["outOfBounds", "_redArg"] := rfl
     unfold perceusPrimWf perceusPrimWf.match_15 at hpw
-    rw [hsp] at hpw; p_step_str hpw
+    rw [hsp] at hpw; ns_p_step_str hpw
     exact beq_iff_eq.mp hpw
   rcases as with _ | ⟨a0, _ | _⟩ <;> simp at has1
   rcases hpr with ⟨dv, rfl, hrcr1, hK⟩
@@ -1814,7 +1695,7 @@ private theorem outOfBounds_step_case {Δh : HEnv}
   rcases ws with _ | ⟨w0, _ | _⟩ <;> simp at hws1
   have hty_rt : ty.needsRc = true ∨ ty = .tagged := by
     have hsp : splitDot "outOfBounds._redArg" = ["outOfBounds", "_redArg"] := rfl
-    unfold perceusPrimRetWf at hprw; rw [hsp] at hprw; p_step_str hprw
+    unfold perceusPrimRetWf at hprw; rw [hsp] at hprw; ns_p_step_str hprw
     exact ((Bool.or_eq_true ..).mp hprw).imp id beq_iff_eq.mp
   have htyns : ty.isScalar = false := by
     rcases hty_rt with h | rfl
@@ -1873,7 +1754,7 @@ private theorem outOfBounds_step_case {Δh : HEnv}
   | var y =>
     have hpaw' : (match rf.ctx.get? y with | some v => !v.ty.isScalar | none => false) = true := by
       have hsp : splitDot "outOfBounds._redArg" = ["outOfBounds", "_redArg"] := rfl
-      unfold perceusPrimArgsWf at hpaw; rw [hsp] at hpaw; p_step_str hpaw
+      unfold perceusPrimArgsWf at hpaw; rw [hsp] at hpaw; ns_p_step_str hpaw
       exact ((Bool.and_eq_true ..).mp hpaw).1
     cases hgety : rf.ctx.get? y with
     | none => rw [hgety] at hpaw'; cases hpaw'
@@ -1918,7 +1799,7 @@ private theorem outOfBounds_step_case {Δh : HEnv}
           have h := hoob_guards.1
           unfold argsNoExclBorrow at h
           dsimp only [List.zip, List.zipWith, List.all] at h
-          rw [ite_eq_right (by decide), hgety] at h; p_reduce_opt_match at h
+          rw [ite_eq_right (by decide), hgety] at h; ns_reduce_perceus at h
           have h1 := ((Bool.and_eq_true ..).mp h).1
           cases he : vy.excl
           · rfl
@@ -2016,8 +1897,8 @@ public theorem prim_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
     HVal.wp Δh rt rf.envH ty (.fap f as) Kh Xh σ := by
   have hpvwf' := hpvwf
   unfold perceusValWf at hpvwf'
-  p_reduce_opt_match at hpvwf'
-  rw [hnone] at hpvwf'; p_reduce_opt_match at hpvwf'
+  ns_reduce_perceus at hpvwf'
+  rw [hnone] at hpvwf'; ns_reduce_perceus at hpvwf'
   obtain ⟨hfr, h_w1⟩ := (Bool.and_eq_true ..).mp hpvwf'
   obtain ⟨h_w2, hsig_m⟩ := (Bool.and_eq_true ..).mp h_w1
   obtain ⟨h_w3, hoob_guards⟩ := (Bool.and_eq_true ..).mp h_w2
@@ -2025,19 +1906,19 @@ public theorem prim_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
   obtain ⟨h_w5, hpaw⟩ := (Bool.and_eq_true ..).mp h_w4
   obtain ⟨hpw, hprw⟩ := (Bool.and_eq_true ..).mp h_w5
   cases hsig : primRcSig f as.length with
-  | none => rw [hsig] at hsig_m; p_reduce_opt_match at hsig_m; cases hsig_m
+  | none => rw [hsig] at hsig_m; ns_reduce_perceus at hsig_m; cases hsig_m
   | some sr =>
     rcases sr with ⟨borrows, retKind⟩
-    rw [hsig] at hsig_m; p_reduce_opt_match at hsig_m
+    rw [hsig] at hsig_m; ns_reduce_perceus at hsig_m
     have hnost : argsNoSharedTarget rf.ctx as borrows = true := hsig_m
     have hfind_f : (List.find? (fun x => x.fst == f) (mkRcModEnv m).decls).isSome = false := by
       rw [hnone]; rfl
     unfold PRValWp at hpr
-    p_reduce_opt_match at hpr
+    ns_reduce_perceus at hpr
     cases hevp : ρP.evalArgs as with
-    | none => rw [hevp] at hpr; p_reduce_opt_match at hpr; exact False.elim hpr
+    | none => rw [hevp] at hpr; ns_reduce_perceus at hpr; exact False.elim hpr
     | some pvs =>
-      rw [hevp] at hpr; p_reduce_opt_match at hpr
+      rw [hevp] at hpr; ns_reduce_perceus at hpr
       have heval_step : ∀ {ctx1 : RcCtx}, rf.ctx.applyArgs as borrows = .ok ctx1 →
           ∃ ws, (∀ a ∈ as, a = .erased ∨ ∃ z v, a = .var z ∧ rf.ctx.get? z = some v ∧
               v.isLive = true) ∧
@@ -2059,31 +1940,31 @@ public theorem prim_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
         rw [ite_eq_left (by decide)] at hpr
         cases happ : rf.ctx.applyArgs as borrows with
         | error e =>
-          unfold checkVal at hcv; p_reduce_opt_match at hcv
-          rw [hnone] at hcv; p_reduce_opt_match at hcv
-          rw [hsig] at hcv; p_reduce_opt_match at hcv
-          rw [happ] at hcv; p_reduce_opt_match at hcv; cases hcv
+          unfold checkVal at hcv; ns_reduce_perceus at hcv
+          rw [hnone] at hcv; ns_reduce_perceus at hcv
+          rw [hsig] at hcv; ns_reduce_perceus at hcv
+          rw [happ] at hcv; ns_reduce_perceus at hcv; cases hcv
         | ok ctx1 =>
           obtain ⟨ws, hlive, hevp_rf, hevh⟩ := heval_step happ
           have has1 : as.length = 1 := by
             have hsp : splitDot "outOfBounds._redArg" = ["outOfBounds", "_redArg"] := rfl
             unfold perceusPrimWf perceusPrimWf.match_15 at hpw
-            rw [hsp] at hpw; p_step_str hpw
+            rw [hsp] at hpw; ns_p_step_str hpw
             exact beq_iff_eq.mp hpw
           rcases as with _ | ⟨a0, _ | _⟩ <;> simp at has1
           have hsig1 : borrows = [true] ∧ retKind = .owned := by
             have hsp : splitDot "outOfBounds._redArg" = ["outOfBounds", "_redArg"] := rfl
-            unfold primRcSig primRcSig.match_21 at hsig; rw [hsp] at hsig; p_step_str hsig
+            unfold primRcSig primRcSig.match_21 at hsig; rw [hsp] at hsig; ns_p_step_str hsig
             dsimp only [List.length] at hsig
             rw [ite_eq_left (by decide)] at hsig; cases hsig; exact ⟨rfl, rfl⟩
           rcases hsig1 with ⟨rfl, rfl⟩
           have hctx1 : ctx1 = rf.ctx := applyArgs_borrow_singleton happ
           subst hctx1
           have hctx'_eq : ctx' = rf.ctx.bindOwned x ty := by
-            unfold checkVal at hcv; p_reduce_opt_match at hcv
-            rw [hnone] at hcv; p_reduce_opt_match at hcv
-            rw [hsig] at hcv; p_reduce_opt_match at hcv
-            rw [happ] at hcv; p_reduce_opt_match at hcv; cases hcv; rfl
+            unfold checkVal at hcv; ns_reduce_perceus at hcv
+            rw [hnone] at hcv; ns_reduce_perceus at hcv
+            rw [hsig] at hcv; ns_reduce_perceus at hcv
+            rw [happ] at hcv; ns_reduce_perceus at hcv; cases hcv; rfl
           have hpm_ty' : ty = .tobject ∨ oobRetTyCompat rf.ctx ty [a0] = true := by
             cases hty_o : ty == .tobject
             · rw [ite_eq_right (by decide), ite_eq_left (by decide), hty_o, Bool.false_or] at hpm_ty
@@ -2110,16 +1991,16 @@ public theorem prim_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
         rw [ite_eq_right (by rw [hne_oob]; decide), ite_eq_right (by rw [hfind_f]; decide)] at hpr
         rcases hpr with ⟨hpprim, hprim_m⟩
         cases hpval : primP f pvs with
-        | none => rw [hpval] at hprim_m; p_reduce_opt_match at hprim_m; exact False.elim hprim_m
+        | none => rw [hpval] at hprim_m; ns_reduce_perceus at hprim_m; exact False.elim hprim_m
         | some pv_res =>
-          rw [hpval] at hprim_m; p_reduce_opt_match at hprim_m
+          rw [hpval] at hprim_m; ns_reduce_perceus at hprim_m
           rcases hprim_m with ⟨hsafe, hK⟩
           cases happ : rf.ctx.applyArgs as borrows with
           | error e =>
-            unfold checkVal at hcv; p_reduce_opt_match at hcv
-            rw [hnone] at hcv; p_reduce_opt_match at hcv
-            rw [hsig] at hcv; p_reduce_opt_match at hcv
-            rw [happ] at hcv; p_reduce_opt_match at hcv; cases hcv
+            unfold checkVal at hcv; ns_reduce_perceus at hcv
+            rw [hnone] at hcv; ns_reduce_perceus at hcv
+            rw [hsig] at hcv; ns_reduce_perceus at hcv
+            rw [happ] at hcv; ns_reduce_perceus at hcv; cases hcv
           | ok ctx1 =>
             obtain ⟨ws, hlive, hevp_rf, hevh⟩ := heval_step happ
             have his_prim : isPrimName f = true := hpprim
@@ -2133,17 +2014,17 @@ public theorem prim_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
               · left; exact (lcTy_beq_iff _ _).mp hto
               · right
                 cases hlst : as.getLast? with
-                | none => rw [hlst] at hm_last; p_reduce_opt_match at hm_last; cases hm_last
+                | none => rw [hlst] at hm_last; ns_reduce_perceus at hm_last; cases hm_last
                 | some al =>
-                  rw [hlst] at hm_last; p_reduce_opt_match at hm_last
+                  rw [hlst] at hm_last; ns_reduce_perceus at hm_last
                   cases al with
-                  | erased => p_reduce_opt_match at hm_last; cases hm_last
+                  | erased => ns_reduce_perceus at hm_last; cases hm_last
                   | var y =>
-                    p_reduce_opt_match at hm_last
+                    ns_reduce_perceus at hm_last
                     cases hgy : rf.ctx.get? y with
-                    | none => rw [hgy] at hm_last; p_reduce_opt_match at hm_last; cases hm_last
+                    | none => rw [hgy] at hm_last; ns_reduce_perceus at hm_last; cases hm_last
                     | some vy =>
-                      rw [hgy] at hm_last; p_reduce_opt_match at hm_last
+                      rw [hgy] at hm_last; ns_reduce_perceus at hm_last
                       exact ⟨y, vy, rfl, hgy, (lcTy_beq_iff _ _).mp hm_last⟩
             simp only [HVal.wp, hevh, his_prim, ↓reduceIte]
             refine primP_sim hrc.2.2.2.1 hrc.1.1.2.1 hpw hprw hpaw hlive hevp_rf hevh hsafe hpval
@@ -2156,11 +2037,11 @@ public theorem prim_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
               simp only [beq_self_eq_true, ↓reduceIte] at hpost
               rcases hpost with ⟨o_src, bv, ha2, rfl, arrObj, pv_arr, w_arr, hho, rfl, ho_mem, hch⟩
               unfold checkVal at hcv
-              p_reduce_opt_match at hcv
-              rw [hnone] at hcv; p_reduce_opt_match at hcv
-              rw [hsig] at hcv; p_reduce_opt_match at hcv
-              rw [happ] at hcv; p_reduce_opt_match at hcv
-              rw [ha2] at hcv; p_reduce_opt_match at hcv
+              ns_reduce_perceus at hcv
+              rw [hnone] at hcv; ns_reduce_perceus at hcv
+              rw [hsig] at hcv; ns_reduce_perceus at hcv
+              rw [happ] at hcv; ns_reduce_perceus at hcv
+              rw [ha2] at hcv; ns_reduce_perceus at hcv
               change (Except.bind (ctx1.projBacking o_src) fun bp =>
                 Except.ok (ctx1.bindBorrowed x ty bp.1 bp.2)) = Except.ok ctx' at hcv
               cases hpb : ctx1.projBacking o_src with
@@ -2257,10 +2138,10 @@ public theorem prim_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
             | owned =>
               have hctx'_eq : ctx' = ctx1.bindOwned x ty := by
                 unfold checkVal at hcv
-                p_reduce_opt_match at hcv
-                rw [hnone] at hcv; p_reduce_opt_match at hcv
-                rw [hsig] at hcv; p_reduce_opt_match at hcv
-                rw [happ] at hcv; p_reduce_opt_match at hcv
+                ns_reduce_perceus at hcv
+                rw [hnone] at hcv; ns_reduce_perceus at hcv
+                rw [hsig] at hcv; ns_reduce_perceus at hcv
+                rw [happ] at hcv; ns_reduce_perceus at hcv
                 cases hcv; rfl
               subst hctx'_eq
               have hnot_arr : (f == "Array.get!InternalBorrowed") = false := by

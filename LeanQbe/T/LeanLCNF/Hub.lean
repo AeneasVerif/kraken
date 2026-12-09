@@ -360,6 +360,7 @@ public import LeanQbe.T.LeanLCNF.Sem.LowerSound3aExt
 public import LeanQbe.T.LeanLCNF.Sem.LowerSound3aOnce
 public import LeanQbe.T.LeanLCNF.Sem.LowerSound3b
 public import LeanQbe.T.LeanLCNF.Sem.LowerSound4
+public import LeanQbe.T.LeanLCNF.Sem.NoSplitTactic
 public import LeanQbe.T.LeanLCNF.Sem.P
 public import LeanQbe.T.LeanLCNF.Sem.PAdequacy
 public import LeanQbe.T.LeanLCNF.Sem.PLemmas
