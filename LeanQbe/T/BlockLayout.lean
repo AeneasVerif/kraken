@@ -118,6 +118,45 @@ def stripPrefixChars : List Char → List Char → Option (List Char)
   | _ :: _, [] => none
   | p :: ps, c :: cs => if p == c then stripPrefixChars ps cs else none
 
+/-- Pure kernel-reducible prefix check on `List Char` (delegates to `stripPrefixChars`). -/
+def charsHasPrefix (hay needle : List Char) : Bool :=
+  (stripPrefixChars needle hay).isSome
+
+/-- Pure kernel-reducible substring check on `List Char`. -/
+def charsHasSubstr : List Char → List Char → Bool
+  | _, [] => true
+  | [], _ :: _ => false
+  | h :: t, needle => if charsHasPrefix (h :: t) needle then true else charsHasSubstr t needle
+
+/-- Heuristic cold-callee recognizer shared across `BlockLayout` backends (`oom`, `abort`,
+`fatal`, `error`, `panic`, `die`/`_die`, `_slow`/`slow_`, `realloc`, `enlarge`,
+`deactivate_variable`, `tiers_init`, `rescale_scores`, `overflow`, `flush_delayed`,
+`defrag_vectors`, `reassign_queue_stamps`, `decision_rate_init`). -/
+def isColdCalleeName (sym : Sym) : Bool :=
+  let cs := sym.toList
+  sym == "die" ||
+  charsHasSubstr cs ['o', 'o', 'm'] ||
+  charsHasSubstr cs ['a', 'b', 'o', 'r', 't'] ||
+  charsHasSubstr cs ['f', 'a', 't', 'a', 'l'] ||
+  charsHasSubstr cs ['e', 'r', 'r', 'o', 'r'] ||
+  charsHasSubstr cs ['p', 'a', 'n', 'i', 'c'] ||
+  charsHasSubstr cs ['_', 'd', 'i', 'e'] ||
+  charsHasSubstr cs ['_', 's', 'l', 'o', 'w'] ||
+  charsHasSubstr cs ['s', 'l', 'o', 'w', '_'] ||
+  charsHasSubstr cs ['r', 'e', 'a', 'l', 'l', 'o', 'c'] ||
+  charsHasSubstr cs ['e', 'n', 'l', 'a', 'r', 'g', 'e'] ||
+  charsHasSubstr cs ['d', 'e', 'a', 'c', 't', 'i', 'v', 'a', 't', 'e', '_',
+    'v', 'a', 'r', 'i', 'a', 'b', 'l', 'e'] ||
+  charsHasSubstr cs ['t', 'i', 'e', 'r', 's', '_', 'i', 'n', 'i', 't'] ||
+  charsHasSubstr cs ['r', 'e', 's', 'c', 'a', 'l', 'e', '_', 's', 'c', 'o', 'r', 'e', 's'] ||
+  charsHasSubstr cs ['o', 'v', 'e', 'r', 'f', 'l', 'o', 'w'] ||
+  charsHasSubstr cs ['f', 'l', 'u', 's', 'h', '_', 'd', 'e', 'l', 'a', 'y', 'e', 'd'] ||
+  charsHasSubstr cs ['d', 'e', 'f', 'r', 'a', 'g', '_', 'v', 'e', 'c', 't', 'o', 'r', 's'] ||
+  charsHasSubstr cs ['r', 'e', 'a', 's', 's', 'i', 'g', 'n', '_', 'q', 'u', 'e', 'u', 'e', '_',
+    's', 't', 'a', 'm', 'p', 's'] ||
+  charsHasSubstr cs ['d', 'e', 'c', 'i', 's', 'i', 'o', 'n', '_', 'r', 'a', 't', 'e', '_',
+    'i', 'n', 'i', 't']
+
 /-- Pure kernel-reducible decimal parser on `List Char`. -/
 def parseNatChars (acc : Nat) : List Char → Option Nat
   | [] => some acc

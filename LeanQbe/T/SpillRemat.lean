@@ -1257,7 +1257,9 @@ def isColdCalleeName (sym : Sym) : Bool :=
   strHasSubstr sym "deactivate_variable" ||
   strHasSubstr sym "tiers_init" ||
   strHasSubstr sym "rescale_scores" ||
-  strHasSubstr sym "flush_delayed"
+  strHasSubstr sym "flush_delayed" ||
+  strHasSubstr sym "reassign_queue_stamps" ||
+  strHasSubstr sym "decision_rate_init"
 
 /-- True when `t` is a cold-call guard arm: reaches `.call` along straight-line code wrapped by at
 most `fuel` trivial-exit guard `.jnz`s (as in inlined `PUSH_STACK` / `ENLARGE_STACK` slow paths). -/

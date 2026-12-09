@@ -100,33 +100,8 @@ def x64DirRelocatable : Directive → Bool
   | .instr (.regular _ _ op) => x64OpStraightPure op
   | .instr (.avx _ _ op) => x64AvxOpPure op
 
-/-- Pure kernel-reducible prefix check on `List Char` (delegates to `stripPrefixChars`). -/
-def charsHasPrefix (hay needle : List Char) : Bool :=
-  (stripPrefixChars needle hay).isSome
-
-/-- Pure kernel-reducible substring check on `List Char`. -/
-def charsHasSubstr : List Char → List Char → Bool
-  | _, [] => true
-  | [], _ :: _ => false
-  | h :: t, needle => if charsHasPrefix (h :: t) needle then true else charsHasSubstr t needle
-
-/-- Heuristic cold-callee recognizer (`oom`, `abort`, `fatal`, `error`, `panic`, `die`,
-`_slow`, `deactivate_variable`, `tiers_init`, `rescale_scores`, `overflow`). -/
-def isColdCalleeName (sym : Sym) : Bool :=
-  let cs := sym.toList
-  sym == "die" ||
-  charsHasSubstr cs ['o', 'o', 'm'] ||
-  charsHasSubstr cs ['a', 'b', 'o', 'r', 't'] ||
-  charsHasSubstr cs ['f', 'a', 't', 'a', 'l'] ||
-  charsHasSubstr cs ['e', 'r', 'r', 'o', 'r'] ||
-  charsHasSubstr cs ['p', 'a', 'n', 'i', 'c'] ||
-  charsHasSubstr cs ['_', 'd', 'i', 'e'] ||
-  charsHasSubstr cs ['_', 's', 'l', 'o', 'w'] ||
-  charsHasSubstr cs ['d', 'e', 'a', 'c', 't', 'i', 'v', 'a', 't', 'e', '_',
-    'v', 'a', 'r', 'i', 'a', 'b', 'l', 'e'] ||
-  charsHasSubstr cs ['t', 'i', 'e', 'r', 's', '_', 'i', 'n', 'i', 't'] ||
-  charsHasSubstr cs ['r', 'e', 's', 'c', 'a', 'l', 'e', '_', 's', 'c', 'o', 'r', 'e', 's'] ||
-  charsHasSubstr cs ['o', 'v', 'e', 'r', 'f', 'l', 'o', 'w']
+/-- Back-compat alias for shared `BlockLayout.isColdCalleeName`. -/
+abbrev isColdCalleeName : Sym → Bool := BlockLayout.isColdCalleeName
 
 /-- Canonical x86-64 `jmp l` directive (matching `x64Gpr.jmp` and `x64Frame.exitJmp`). -/
 def x64MkJmp (l : Sym) : Directive :=
@@ -201,7 +176,7 @@ def x64LayoutOps : LayoutOps Directive CondCode where
     | _ => false
   isColdCall
     | .instr (.regular .W64 .W64 (.call (.rel (.sub (.label sym) .after_current_instruction)))) =>
-      isColdCalleeName sym
+      BlockLayout.isColdCalleeName sym
     | _ => false
   hasMem := x64DirHasMem
   isRelocatable := x64DirRelocatable
