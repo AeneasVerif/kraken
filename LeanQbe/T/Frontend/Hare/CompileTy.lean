@@ -30,7 +30,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Frontend.Hare
 
-@[expose] public section
+public section
 
 open LeanQbe.T (Ty Arg Tup TRel Member Sym vals)
 
@@ -47,7 +47,7 @@ abbrev qi64 : Ty := LeanQbe.T.i64
 
 mutual
   /-- Flattened scalar `LeanQbe.T.Ty` register signature for a `HareTy`. -/
-  def HareTy.toQbeTys : HareTy → List Ty
+  @[expose] def HareTy.toQbeTys : HareTy → List Ty
     | .int it => [it.toQbeTy]
     | .bool => [.bool]
     | .rune => [qi32]
@@ -62,17 +62,17 @@ mutual
     | .tagged ms => HareTy.toQbeTysTagged ms
 
   /-- Flattened scalar register signature for a list of Hare types. -/
-  def HareTy.toQbeTysList : List HareTy → List Ty
+  @[expose] def HareTy.toQbeTysList : List HareTy → List Ty
     | [] => []
     | t :: ts => t.toQbeTys ++ HareTy.toQbeTysList ts
 
   /-- Flattened scalar register signature for struct fields. -/
-  def HareTy.toQbeTysFields : StructFields → List Ty
+  @[expose] def HareTy.toQbeTysFields : StructFields → List Ty
     | [] => []
     | (_, t) :: fs => t.toQbeTys ++ HareTy.toQbeTysFields fs
 
   /-- Flattened scalar register signature for a tagged union `.tagged ms`. -/
-  def HareTy.toQbeTysTagged : List HareTy → List Ty
+  @[expose] def HareTy.toQbeTysTagged : List HareTy → List Ty
     | [] => []
     | [t] => t.toQbeTys
     | t :: u :: ms => .bool :: (t.toQbeTys ++ HareTy.toQbeTysTagged (u :: ms))
@@ -96,13 +96,13 @@ abbrev HFn : List HareTy → HareTy → Type :=
 /-! ## 3. Polymorphic `Tup` Combinators & Zero-Cost Aggregate Wiring -/
 
 /-- Append two right-nested tuples. -/
-def tupAppend {α : Type} {f : α → Type} :
+@[expose] def tupAppend {α : Type} {f : α → Type} :
     {as bs : List α} → Tup f as → Tup f bs → Tup f (as ++ bs)
   | [], _, (), ys => ys
   | _ :: _, _, (x, xs), ys => (x, tupAppend xs ys)
 
 /-- Split a right-nested tuple along `as ++ bs`. -/
-def tupSplit {α : Type} {f : α → Type} :
+@[expose] def tupSplit {α : Type} {f : α → Type} :
     {as bs : List α} → Tup f (as ++ bs) → Tup f as × Tup f bs
   | [], _, ys => ((), ys)
   | _ :: _, _, (x, rest) =>
@@ -110,32 +110,32 @@ def tupSplit {α : Type} {f : α → Type} :
       ((x, xs), ys)
 
 /-- Lift bound IR variables `Tup V ts` into operands `Tup (Arg V) ts`. -/
-def tupVarsToArgs {V : Ty → Type} : {ts : List Ty} → Tup V ts → Tup (Arg V) ts
+@[expose] def tupVarsToArgs {V : Ty → Type} : {ts : List Ty} → Tup V ts → Tup (Arg V) ts
   | [], () => ()
   | _ :: _, (x, xs) => (.var x, tupVarsToArgs xs)
 
 /-- Lift concrete IR values `Tup Val ts` into immediate operands `Tup (Arg V) ts`. -/
-def tupValsToImms {V : Ty → Type} : {ts : List Ty} → Tup LeanQbe.T.Val ts → Tup (Arg V) ts
+@[expose] def tupValsToImms {V : Ty → Type} : {ts : List Ty} → Tup LeanQbe.T.Val ts → Tup (Arg V) ts
   | [], () => ()
   | _ :: _, (v, vs) => (.imm v, tupValsToImms vs)
 
 /-- Canonical default concrete values for any `List Ty` (used for inactive union slots). -/
-def defaultVals : (ts : List Ty) → Tup LeanQbe.T.Val ts
+@[expose] def defaultVals : (ts : List Ty) → Tup LeanQbe.T.Val ts
   | [] => ()
   | t :: ts => (@default (LeanQbe.T.Val t) (LeanQbe.T.Val.inhabited t), defaultVals ts)
 
 /-- Canonical default immediate operands for any `List Ty`. -/
-def defaultArgs {V : Ty → Type} (ts : List Ty) : Tup (Arg V) ts :=
+@[expose] def defaultArgs {V : Ty → Type} (ts : List Ty) : Tup (Arg V) ts :=
   tupValsToImms (defaultVals ts)
 
 /-- Flatten a Hare argument tuple `Tup (HVar V) as` into a single IR operand tuple. -/
-def joinArgTup {V : Ty → Type} :
+@[expose] def joinArgTup {V : Ty → Type} :
     {as : List HareTy} → Tup (HVar V) as → Tup (Arg V) (HareTy.toQbeTysList as)
   | [], () => ()
   | _ :: _, (x, xs) => tupAppend x (joinArgTup xs)
 
 /-- Split a flattened IR operand tuple into per-parameter `Tup (HVar V) as`. -/
-def splitArgTup {V : Ty → Type} :
+@[expose] def splitArgTup {V : Ty → Type} :
     (as : List HareTy) → Tup (Arg V) (HareTy.toQbeTysList as) → Tup (HVar V) as
   | [], () => ()
   | _ :: as, xs =>
@@ -143,21 +143,21 @@ def splitArgTup {V : Ty → Type} :
       (hd, splitArgTup as tl)
 
 /-- Project element `m` from a flattened tuple operand `HVar V (.tuple ts)`. -/
-def projTupleArgs {V : Ty → Type} :
+@[expose] def projTupleArgs {V : Ty → Type} :
     {ts : List HareTy} → {t : HareTy} → Member t ts →
     Tup (Arg V) (HareTy.toQbeTysList ts) → HVar V t
   | _ :: _, _, .here, xs => (tupSplit xs).1
   | _ :: _, _, .there m, xs => projTupleArgs m (tupSplit xs).2
 
 /-- Project field `m` from a flattened struct operand `HVar V (.struct _ _ fs)`. -/
-def projStructArgs {V : Ty → Type} :
+@[expose] def projStructArgs {V : Ty → Type} :
     {fs : StructFields} → {nm : String} → {t : HareTy} → Member (nm, t) fs →
     Tup (Arg V) (HareTy.toQbeTysFields fs) → HVar V t
   | (_, _) :: _, _, _, .here, xs => (tupSplit xs).1
   | (_, _) :: _, _, _, .there m, xs => projStructArgs m (tupSplit xs).2
 
 /-- Inject operand `x : HVar V t` into tagged union `.tagged ts` at witness `m`. -/
-def injectTaggedArgs {V : Ty → Type} :
+@[expose] def injectTaggedArgs {V : Ty → Type} :
     {ts : List HareTy} → {t : HareTy} → Member t ts → HVar V t →
     Tup (Arg V) (HareTy.toQbeTysTagged ts)
   | [_], _, .here, x => x
@@ -171,7 +171,7 @@ def injectTaggedArgs {V : Ty → Type} :
 
 mutual
   /-- Canonical encoding of a Hare value into flattened `LeanQbe.T.Val` scalars. -/
-  def encodeVal : (t : HareTy) → Val t → Tup LeanQbe.T.Val t.toQbeTys
+  @[expose] def encodeVal : (t : HareTy) → Val t → Tup LeanQbe.T.Val t.toQbeTys
     | .int _, v => (v, ())
     | .bool, b => (b, ())
     | .rune, r => (r, ())
@@ -189,19 +189,19 @@ mutual
     | .tagged ms, v => encodeTagged ms v
 
   /-- Canonical encoding of a Hare tuple value. -/
-  def encodeTuple : (ts : List HareTy) → ValTuple ts →
+  @[expose] def encodeTuple : (ts : List HareTy) → ValTuple ts →
       Tup LeanQbe.T.Val (HareTy.toQbeTysList ts)
     | [], () => ()
     | t :: ts, (v, vs) => tupAppend (encodeVal t v) (encodeTuple ts vs)
 
   /-- Canonical encoding of a Hare struct value. -/
-  def encodeStruct : (fs : StructFields) → ValStruct fs →
+  @[expose] def encodeStruct : (fs : StructFields) → ValStruct fs →
       Tup LeanQbe.T.Val (HareTy.toQbeTysFields fs)
     | [], () => ()
     | (_, t) :: fs, (v, vs) => tupAppend (encodeVal t v) (encodeStruct fs vs)
 
   /-- Canonical encoding of a Hare tagged-union value. -/
-  def encodeTagged : (ms : List HareTy) → ValTagged ms →
+  @[expose] def encodeTagged : (ms : List HareTy) → ValTagged ms →
       Tup LeanQbe.T.Val (HareTy.toQbeTysTagged ms)
     | [], v => nomatch v
     | [t], .inl v => encodeVal t v
@@ -218,13 +218,13 @@ def encodeList : (as : List HareTy) → Tup Val as → Tup LeanQbe.T.Val (HareTy
   | t :: ts, (v, vs) => tupAppend (encodeVal t v) (encodeList ts vs)
 
 /-- Constant Hare value as immediate IR operands `HVar V t`. -/
-def constArgs {V : Ty → Type} (t : HareTy) (v : Val t) : HVar V t :=
+@[expose] def constArgs {V : Ty → Type} (t : HareTy) (v : Val t) : HVar V t :=
   tupValsToImms (encodeVal t v)
 
 mutual
   /-- Exact value correspondence between Hare `Val t` and flattened `LeanQbe.T.Val` scalars.
   Inactive tagged-union payload slots are unconstrained. -/
-  def ValRel : (t : HareTy) → Val t → Tup LeanQbe.T.Val t.toQbeTys → Prop
+  @[expose] def ValRel : (t : HareTy) → Val t → Tup LeanQbe.T.Val t.toQbeTys → Prop
     | .int _, v, (x, ()) => x = v
     | .bool, b, (x, ()) => x = b
     | .rune, r, (x, ()) => x = r
@@ -242,7 +242,7 @@ mutual
     | .tagged ms, v, xs => ValRelTagged ms v xs
 
   /-- Value correspondence for tuples. -/
-  def ValRelTuple : (ts : List HareTy) → ValTuple ts →
+  @[expose] def ValRelTuple : (ts : List HareTy) → ValTuple ts →
       Tup LeanQbe.T.Val (HareTy.toQbeTysList ts) → Prop
     | [], (), () => True
     | t :: ts, (v, vs), xs =>
@@ -250,7 +250,7 @@ mutual
         ValRel t v hd ∧ ValRelTuple ts vs tl
 
   /-- Value correspondence for structs. -/
-  def ValRelStruct : (fs : StructFields) → ValStruct fs →
+  @[expose] def ValRelStruct : (fs : StructFields) → ValStruct fs →
       Tup LeanQbe.T.Val (HareTy.toQbeTysFields fs) → Prop
     | [], (), () => True
     | (_, t) :: fs, (v, vs), xs =>
@@ -258,7 +258,7 @@ mutual
         ValRel t v hd ∧ ValRelStruct fs vs tl
 
   /-- Value correspondence for tagged unions. -/
-  def ValRelTagged : (ms : List HareTy) → ValTagged ms →
+  @[expose] def ValRelTagged : (ms : List HareTy) → ValTagged ms →
       Tup LeanQbe.T.Val (HareTy.toQbeTysTagged ms) → Prop
     | [], v, () => nomatch v
     | [t], .inl v, xs => ValRel t v xs
@@ -270,7 +270,7 @@ mutual
 end
 
 /-- Value correspondence for a function argument list `Tup Val as`. -/
-def ValRelList : (as : List HareTy) → Tup Val as →
+@[expose] def ValRelList : (as : List HareTy) → Tup Val as →
     Tup LeanQbe.T.Val (HareTy.toQbeTysList as) → Prop
   | [], (), () => True
   | t :: ts, (v, vs), xs =>
@@ -278,24 +278,24 @@ def ValRelList : (as : List HareTy) → Tup Val as →
       ValRel t v hd ∧ ValRelList ts vs tl
 
 /-- Variable relation for `Expr.Sim` between Hare `Val` and compiled `HVar QVal`. -/
-def VarRel (t : HareTy) (v : Val t) (a : HVar QVal t) : Prop :=
+@[expose] def VarRel (t : HareTy) (v : Val t) (a : HVar QVal t) : Prop :=
   ValRel t v (vals a)
 
 /-! ## 5. Collision-Free Symbol Disambiguation (`freshSym`) -/
 
 /-- Maximum UTF-8 byte size in a list of symbols. -/
-def maxSymLen : List Sym → Nat
+@[expose] def maxSymLen : List Sym → Nat
   | [] => 0
   | s :: ss => max s.utf8ByteSize (maxSymLen ss)
 
 /-- Append `n` ASCII `'_'` bytes to `s` without `String.ofList` / `String.chars` iterators. -/
-def padUnderscores : Sym → Nat → Sym
+@[expose] def padUnderscores : Sym → Nat → Sym
   | s, 0 => s
   | s, n + 1 => padUnderscores s n ++ "_"
 
 /-- Return `base` unchanged when not in `seen`; otherwise append `'_'` padding exceeding every
 existing symbol byte size in `seen` (guaranteeing `freshSym seen base ∉ seen`). -/
-def freshSym (seen : List Sym) (base : Sym) : Sym :=
+@[expose] def freshSym (seen : List Sym) (base : Sym) : Sym :=
   if !seen.contains base then base
   else padUnderscores base (maxSymLen seen + 1)
 
@@ -311,22 +311,20 @@ theorem tupSplit_tupAppend {α : Type} {f : α → Type} :
     ∀ {as bs : List α} (xs : Tup f as) (ys : Tup f bs),
       tupSplit (tupAppend xs ys) = (xs, ys)
   | [], _, (), _ => rfl
-  | _ :: _, _, (x, xs), ys => by
-      simp only [tupAppend, tupSplit, tupSplit_tupAppend xs ys]
+  | _ :: _, _, (x, xs), ys =>
+      congrArg (fun p => ((x, p.1), p.2)) (tupSplit_tupAppend xs ys)
 
 theorem tupAppend_tupSplit {α : Type} {f : α → Type} :
     ∀ {as bs : List α} (zs : Tup f (as ++ bs)),
       tupAppend (tupSplit (as := as) (bs := bs) zs).1 (tupSplit (as := as) (bs := bs) zs).2 = zs
   | [], _, _ => rfl
-  | _ :: _, _, (x, rest) => by
-      simp only [tupSplit, tupAppend, tupAppend_tupSplit rest]
+  | _ :: _, _, (x, rest) => congrArg (Prod.mk x) (tupAppend_tupSplit rest)
 
 theorem vals_tupAppend :
     ∀ {as bs : List Ty} (xs : Tup (Arg LeanQbe.T.Val) as) (ys : Tup (Arg LeanQbe.T.Val) bs),
       vals (tupAppend xs ys) = tupAppend (vals xs) (vals ys)
   | [], _, (), _ => rfl
-  | _ :: _, _, (x, xs), ys => by
-      simp only [tupAppend, vals, vals_tupAppend xs ys]
+  | _ :: _, _, (x, xs), ys => congrArg (Prod.mk x.val) (vals_tupAppend xs ys)
 
 theorem vals_tupSplit :
     ∀ {as bs : List Ty} (zs : Tup (Arg LeanQbe.T.Val) (as ++ bs)),
@@ -334,8 +332,8 @@ theorem vals_tupSplit :
         (vals (tupSplit (as := as) (bs := bs) zs).1,
          vals (tupSplit (as := as) (bs := bs) zs).2)
   | [], _, _ => rfl
-  | _ :: _, _, (x, rest) => by
-      simp only [tupSplit, vals, vals_tupSplit rest]
+  | _ :: _, _, (x, rest) =>
+      congrArg (fun p => ((x.val, p.1), p.2)) (vals_tupSplit rest)
 
 theorem vals_tupVarsToArgs :
     ∀ {ts : List Ty} (xs : Tup LeanQbe.T.Val ts), vals (tupVarsToArgs xs) = xs
@@ -383,14 +381,17 @@ theorem valRel_injectTaggedArgs :
   | [_], _, .here, _, _, h => h
   | [_], _, .there m, _, _, _ => nomatch m
   | hd :: u :: ms, _, .here, _, x, h => by
-      simp only [ValTagged.inj, injectTaggedArgs, ValRelTagged, HareTy.toQbeTysTagged, vals]
-      rw [vals_tupAppend (as := hd.toQbeTys) (bs := HareTy.toQbeTysTagged (u :: ms)),
-        tupSplit_tupAppend]
+      change true = true ∧
+        ValRel hd _ (tupSplit (as := hd.toQbeTys) (bs := HareTy.toQbeTysTagged (u :: ms))
+          (vals (tupAppend x (defaultArgs (HareTy.toQbeTysTagged (u :: ms)))))).1
+      rw [vals_tupAppend, tupSplit_tupAppend]
       exact ⟨rfl, h⟩
   | hd :: u :: ms, _, .there m, _, x, h => by
-      simp only [ValTagged.inj, injectTaggedArgs, ValRelTagged, HareTy.toQbeTysTagged, vals]
-      rw [vals_tupAppend (as := hd.toQbeTys) (bs := HareTy.toQbeTysTagged (u :: ms)),
-        tupSplit_tupAppend]
+      change false = false ∧
+        ValRelTagged (u :: ms) (ValTagged.inj m _)
+          (tupSplit (as := hd.toQbeTys) (bs := HareTy.toQbeTysTagged (u :: ms))
+            (vals (tupAppend (defaultArgs hd.toQbeTys) (injectTaggedArgs m x)))).2
+      rw [vals_tupAppend, tupSplit_tupAppend]
       exact ⟨rfl, valRel_injectTaggedArgs m h⟩
 
 mutual
@@ -493,7 +494,8 @@ private theorem utf8ByteSize_padUnderscores (s : Sym) :
     ∀ n : Nat, (padUnderscores s n).utf8ByteSize = s.utf8ByteSize + n
   | 0 => rfl
   | n + 1 => by
-      simp only [padUnderscores, String.utf8ByteSize_append, utf8ByteSize_padUnderscores s n]
+      dsimp only [padUnderscores]
+      rw [String.utf8ByteSize_append, utf8ByteSize_padUnderscores s n]
       rfl
 
 theorem freshSym_not_mem (seen : List Sym) (base : Sym) : freshSym seen base ∉ seen := by
