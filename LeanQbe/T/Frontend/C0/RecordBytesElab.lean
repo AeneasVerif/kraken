@@ -41,8 +41,6 @@ Generates for each supported C0 `struct` or `union` `S`:
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Frontend.C0
 
 open Lean Elab Command Meta
@@ -179,6 +177,16 @@ private meta def mkLeRightRw (c : ProofCtx) (lhs rhs rhs' hEq hLe : Lean.Expr) :
   let hPropEq := mkApp6 (mkConst ``congrArg [.one, .one])
     c.natTy (mkSort .zero) rhs rhs' p hEq
   mkApp4 (mkConst ``Eq.mpr [.zero]) (c.mkLE lhs rhs) (c.mkLE lhs rhs') hPropEq hLe
+
+private meta def mkSlice (c : ProofCtx) (off w : Nat) (l : Lean.Expr) : Lean.Expr :=
+  let wE := mkNatLit w
+  if off == 0 then c.mkTake wE l
+  else c.mkTake wE (c.mkDrop (mkNatLit off) l)
+
+private meta def mkReplace (c : ProofCtx) (off w : Nat) (vBytes l : Lean.Expr) : Lean.Expr :=
+  let endDrop := c.mkDrop (mkNatLit (off + w)) l
+  if off == 0 then c.mkAppend vBytes endDrop
+  else c.mkAppend (c.mkAppend (c.mkTake (mkNatLit off) l) vBytes) endDrop
 
 private meta def mkLeLeftRw (c : ProofCtx) (lhs lhs' rhs hEq hLe : Lean.Expr) : Lean.Expr :=
   let p := mkLambda `n .default c.natTy (c.mkLE (mkBVar 0) rhs)
@@ -569,9 +577,7 @@ private meta def mkComposedSubSlicePf (c : ProofCtx) (sBytes innerE spSliceRhs :
   let subWE := mkNatLit subW
   let isZero := outerOff == 0
   let subIsZero := subOff == 0
-  let spSliceLhs :=
-    if absOff == 0 then c.mkTake subWE sBytes
-    else c.mkTake subWE (c.mkDrop (mkNatLit absOff) sBytes)
+  let spSliceLhs := c.mkSlice absOff subW sBytes
   let hNest :=
     if isZero && subIsZero then
       mkApp7 (mkConst ``LeanQbe.T.FC.nested_prefix_from_prefix [.zero])
@@ -588,9 +594,7 @@ private meta def mkComposedSubSlicePf (c : ProofCtx) (sBytes innerE spSliceRhs :
       mkApp9 (mkConst ``LeanQbe.T.FC.nested_slice_from_slice [.zero])
         c.u8Ty sBytes innerE outerOffE outerWE subOffE subWE hOuter
         (c.mkNatLeProof (c.mkAdd subOffE subWE) outerWE)
-  let midSlice :=
-    if subIsZero then c.mkTake subWE innerE
-    else c.mkTake subWE (c.mkDrop subOffE innerE)
+  let midSlice := c.mkSlice subOff subW innerE
   (spSliceLhs, c.mkTrans .one c.listU8Ty spSliceLhs midSlice spSliceRhs hNest hSub)
 
 /-- Compose outer replace `hSetOuter` with inner replace `hInner` (`subOff, subW`). -/
@@ -605,10 +609,7 @@ private meta def mkComposedSubReplacePf (c : ProofCtx)
   let subWE := mkNatLit subW
   let isZero := outerOff == 0
   let subIsZero := subOff == 0
-  let spSetLhs :=
-    if absOff == 0 then c.mkAppend vBytes (c.mkDrop subWE sBytes)
-    else c.mkAppend (c.mkAppend (c.mkTake (mkNatLit absOff) sBytes) vBytes)
-      (c.mkDrop (mkNatLit (absOff + subW)) sBytes)
+  let spSetLhs := c.mkReplace absOff subW vBytes sBytes
   let spSetPf :=
     if isSubWhole then
       if isZero then
@@ -640,6 +641,15 @@ private meta def mkComposedSubReplacePf (c : ProofCtx)
             subOffE, subWE, hOuter, hInner, hSetOuter,
             c.mkNatLeProof (c.mkAdd subOffE subWE) outerWE, hInnerLen, hFit]
   (spSetLhs, spSetPf)
+
+/-- Register a kernel-checked equality theorem and attach `@[fc_bytes]`. -/
+private meta def addFcEqTheorem (c : ProofCtx) (addFcSimp : Name → TermElabM Unit)
+    (nm : Name) (vars : Array Lean.Expr) (lhs rhs pf : Lean.Expr) : TermElabM Unit := do
+  let ty ← mkForallFVars vars (c.mkEqList lhs rhs)
+  let val ← mkLambdaFVars vars pf
+  withCurrHeartbeats do
+    addDecl <| .thmDecl { name := nm, levelParams := [], type := ty, value := val }
+  addFcSimp nm
 
 private meta def mkFcFnInfos (hasArrays : Bool) : MetaM (AssocList Name Sym.ProofInstInfo) := do
   let mut fcFnInfos : AssocList Name Sym.ProofInstInfo := {}
@@ -859,27 +869,17 @@ private meta def emitArrayElemTheorems (c : ProofCtx)
         let hk := c.mkNatLtProof kE lenE
         mkAppN (mkConst ``LeanQbe.T.FC.c0Arr_slice_elem)
           #[elemTy, instInh, elemBytesE, lenE, elemTo, hElemLen, arrVal, kE, hk]
-    let subMidTy :=
-      if subOff == 0 then c.mkEqList (c.mkTake elemBytesE innerE) elemValBytes
-      else c.mkEqList (c.mkTake elemBytesE (c.mkDrop (mkNatLit subOff) innerE)) elemValBytes
+    let subMidTy := c.mkEqList (c.mkSlice subOff elemBytes innerE) elemValBytes
     let hSub ← mkExpectedTypeHint rawSubSlice subMidTy
     let (spSliceLhs, spSlicePf) ←
       if isSingle then
-        let lhs :=
-          if absOff == 0 then c.mkTake elemBytesE sBytes
-          else c.mkTake elemBytesE (c.mkDrop (mkNatLit absOff) sBytes)
+        let lhs := c.mkSlice absOff elemBytes sBytes
         pure (lhs, ← mkExpectedTypeHint hSub (c.mkEqList lhs elemValBytes))
       else
         pure (mkComposedSubSlicePf c sBytes innerE elemValBytes
           sl.off sl.bytes subOff elemBytes hOuter hSub)
     let spSliceName := sName ++ Name.mkSimple ("slice_" ++ fullName)
-    let spSliceTy ← mkForallFVars #[s] (c.mkEqList spSliceLhs elemValBytes)
-    let spSliceVal ← mkLambdaFVars #[s] spSlicePf
-    withCurrHeartbeats do
-      addDecl <| .thmDecl {
-        name := spSliceName, levelParams := [], type := spSliceTy, value := spSliceVal
-      }
-    addFcSimp spSliceName
+    addFcEqTheorem c addFcSimp spSliceName #[s] spSliceLhs elemValBytes spSlicePf
     -- 2. `set_<arr>_<k>_toBytes`
     let spSetName := sName ++ Name.mkSimple ("set_" ++ fullName ++ "_toBytes")
     withLocalDeclD `v elemTy fun v => do
@@ -894,14 +894,7 @@ private meta def emitArrayElemTheorems (c : ProofCtx)
           let hk := c.mkNatLtProof kE lenE
           mkAppN (mkConst ``LeanQbe.T.FC.c0Arr_replace_elem)
             #[elemTy, elemBytesE, lenE, elemTo, hElemLen, arrVal, kE, hk, v]
-      let innerEqTy :=
-        if subOff == 0 then
-          c.mkEqList (c.mkAppend vBytes (c.mkDrop elemBytesE innerE)) inner'
-        else
-          c.mkEqList
-            (c.mkAppend (c.mkAppend (c.mkTake (mkNatLit subOff) innerE) vBytes)
-              (c.mkDrop (mkNatLit (subOff + elemBytes)) innerE))
-            inner'
+      let innerEqTy := c.mkEqList (c.mkReplace subOff elemBytes vBytes innerE) inner'
       let hInner ← mkExpectedTypeHint rawInner innerEqTy
       let updOuter :=
         if isSmall then mkAppN mkC (fieldVals.set! idx updArr)
@@ -913,23 +906,14 @@ private meta def emitArrayElemTheorems (c : ProofCtx)
           let reflPf := mkApp2 (mkConst ``Eq.refl [.one]) c.listU8Ty vBytes
           pure (lhs, ← mkExpectedTypeHint reflPf (c.mkEqList lhs l'))
         else if isSingle then
-          let lhs :=
-            if absOff == 0 then c.mkAppend vBytes (c.mkDrop elemBytesE sBytes)
-            else c.mkAppend (c.mkAppend (c.mkTake (mkNatLit absOff) sBytes) vBytes)
-              (c.mkDrop (mkNatLit (absOff + elemBytes)) sBytes)
+          let lhs := c.mkReplace absOff elemBytes vBytes sBytes
           pure (lhs, ← mkExpectedTypeHint hInner (c.mkEqList lhs l'))
         else
           let hSetOuter := mkApp2 setOuterThmC s updArr
           pure (mkComposedSubReplacePf c sBytes innerE inner' vBytes l'
             totalSize sl.off sl.bytes subOff elemBytes (len == 1)
             hOuter hInner hSetOuter hInnerLen hOuterLen)
-      let spSetTy ← mkForallFVars #[s, v] (c.mkEqList spSetLhs l')
-      let spSetVal ← mkLambdaFVars #[s, v] spSetPf
-      withCurrHeartbeats do
-        addDecl <| .thmDecl {
-          name := spSetName, levelParams := [], type := spSetTy, value := spSetVal
-        }
-      addFcSimp spSetName
+      addFcEqTheorem c addFcSimp spSetName #[s, v] spSetLhs l' spSetPf
 
 /-- Emit sub-width `@[fc_bytes]` slice/replace theorems on union / inline-union slots. -/
 private meta def emitOverlaySubSliceTheorems (c : ProofCtx)
@@ -963,21 +947,13 @@ private meta def emitOverlaySubSliceTheorems (c : ProofCtx)
     let absOff := ss.slotOff + ss.relByteOff
     let (spSliceLhs, spSlicePf) ←
       if isSingle then
-        let lhs :=
-          if absOff == 0 then c.mkTake wBytesE sBytes
-          else c.mkTake wBytesE (c.mkDrop (mkNatLit absOff) sBytes)
+        let lhs := c.mkSlice absOff ss.widthBytes sBytes
         pure (lhs, ← mkExpectedTypeHint hSub (c.mkEqList lhs subRhs))
       else
         pure (mkComposedSubSlicePf c sBytes innerE subRhs
           ss.slotOff ss.slotBytes ss.relByteOff ss.widthBytes hOuter hSub)
     let spSliceName := sName ++ Name.mkSimple ("slice_" ++ fullName)
-    let spSliceTy ← mkForallFVars #[s] (c.mkEqList spSliceLhs subRhs)
-    let spSliceVal ← mkLambdaFVars #[s] spSlicePf
-    withCurrHeartbeats do
-      addDecl <| .thmDecl {
-        name := spSliceName, levelParams := [], type := spSliceTy, value := spSliceVal
-      }
-    addFcSimp spSliceName
+    addFcEqTheorem c addFcSimp spSliceName #[s] spSliceLhs subRhs spSlicePf
     -- Sub-width replace theorem
     let spSetName := sName ++ Name.mkSimple ("set_" ++ fullName ++ "_toBytes")
     let vTy := mkApp (mkConst ``BitVec) wBitsE
@@ -999,14 +975,7 @@ private meta def emitOverlaySubSliceTheorems (c : ProofCtx)
           mkAppN (mkConst ``LeanQbe.T.FC.c0Overlay_replace)
             #[slotBytesE, relOffE, wBytesE,
               c.mkNatLeProof (c.mkAdd relOffE wBytesE) slotBytesE, rawVal, v]
-      let innerEqTy :=
-        if ss.relByteOff == 0 then
-          c.mkEqList (c.mkAppend vBytes (c.mkDrop wBytesE innerE)) inner'
-        else
-          c.mkEqList
-            (c.mkAppend (c.mkAppend (c.mkTake relOffE innerE) vBytes)
-              (c.mkDrop (mkNatLit (ss.relByteOff + ss.widthBytes)) innerE))
-            inner'
+      let innerEqTy := c.mkEqList (c.mkReplace ss.relByteOff ss.widthBytes vBytes innerE) inner'
       let hInner ← mkExpectedTypeHint rawInner innerEqTy
       let updOuter :=
         if isSmall then mkAppN mkC (fieldVals.set! slotIdx updRaw)
@@ -1014,23 +983,14 @@ private meta def emitOverlaySubSliceTheorems (c : ProofCtx)
       let l' := mkApp toBytesC updOuter
       let (spSetLhs, spSetPf) ←
         if isSingle then
-          let lhs :=
-            if absOff == 0 then c.mkAppend vBytes (c.mkDrop wBytesE sBytes)
-            else c.mkAppend (c.mkAppend (c.mkTake (mkNatLit absOff) sBytes) vBytes)
-              (c.mkDrop (mkNatLit (absOff + ss.widthBytes)) sBytes)
+          let lhs := c.mkReplace absOff ss.widthBytes vBytes sBytes
           pure (lhs, ← mkExpectedTypeHint hInner (c.mkEqList lhs l'))
         else
           let hSetOuter := mkApp2 setOuterThmC s updRaw
           pure (mkComposedSubReplacePf c sBytes innerE inner' vBytes l'
             spec.totalSize ss.slotOff ss.slotBytes ss.relByteOff ss.widthBytes false
             hOuter hInner hSetOuter hInnerLen hOuterLen)
-      let spSetTy ← mkForallFVars #[s, v] (c.mkEqList spSetLhs l')
-      let spSetVal ← mkLambdaFVars #[s, v] spSetPf
-      withCurrHeartbeats do
-        addDecl <| .thmDecl {
-          name := spSetName, levelParams := [], type := spSetTy, value := spSetVal
-        }
-      addFcSimp spSetName
+      addFcEqTheorem c addFcSimp spSetName #[s, v] spSetLhs l' spSetPf
 
 /-- Emit typed bitfield projections, setters, and `[simp, grind =]` read-over-write theorems,
 plus typed union / inline-union member projections, setters, and read-over-write theorems. -/
@@ -1364,68 +1324,39 @@ private meta def emitSlotSliceAndSetTheorems (c : ProofCtx)
       addDecl <| .thmDecl { name := eqName, levelParams := [], type := eqTy, value := eqPf }
     let wholeName := sName ++ Name.mkSimple ("whole_" ++ sl.name)
     let wholeLhs := mkApp (mkConst ``LeanQbe.T.FC.wholeSlice) sBytes
-    let wholeTy ← mkForallFVars #[s] (c.mkEqList wholeLhs leafE)
-    let wholePf ← mkLambdaFVars #[s] (mkApp2 (mkConst ``Eq.refl [.one]) c.listU8Ty leafE)
-    withCurrHeartbeats do
-      addDecl <| .thmDecl {
-        name := wholeName, levelParams := [], type := wholeTy, value := wholePf
-      }
-    addFcSimp wholeName
+    let wholePf := mkApp2 (mkConst ``Eq.refl [.one]) c.listU8Ty leafE
+    addFcEqTheorem c addFcSimp wholeName #[s] wholeLhs leafE wholePf
     let sliceThmName := sName ++ Name.mkSimple ("slice_" ++ sl.name)
     let sliceLhs := c.mkTake (mkNatLit totalSize) sBytes
-    let sliceTy ← mkForallFVars #[s] (c.mkEqList sliceLhs leafE)
-    let sliceVal ← mkLambdaFVars #[s] (mkSliceProof c info 0 totalSize true)
-    withCurrHeartbeats do
-      addDecl <| .thmDecl {
-        name := sliceThmName, levelParams := [], type := sliceTy, value := sliceVal
-      }
-    addFcSimp sliceThmName
+    addFcEqTheorem c addFcSimp sliceThmName #[s] sliceLhs leafE
+      (mkSliceProof c info 0 totalSize true)
     let setThmName := sName ++ Name.mkSimple ("set_" ++ sl.name ++ "_toBytes")
     let fTy := mkSlotTy emitted sl
     withLocalDeclD `v fTy fun v => do
       let vBytes := mkSlotValBytes c emitted sl v
       let setLhs := mkApp2 (mkConst ``LeanQbe.T.FC.wholeReplace) sBytes vBytes
       let setRhs := mkApp toBytesC (mkApp mkC v)
-      let setTy ← mkForallFVars #[s, v] (c.mkEqList setLhs setRhs)
-      let setVal ← mkLambdaFVars #[s, v] (mkApp2 (mkConst ``Eq.refl [.one]) c.listU8Ty vBytes)
-      withCurrHeartbeats do
-        addDecl <| .thmDecl {
-          name := setThmName, levelParams := [], type := setTy, value := setVal
-        }
-      addFcSimp setThmName
+      let setPf := mkApp2 (mkConst ``Eq.refl [.one]) c.listU8Ty vBytes
+      addFcEqTheorem c addFcSimp setThmName #[s, v] setLhs setRhs setPf
     if let .data (.nested subName) := sl.kind then
       let subInfo := emitted.get! subName
       let subVal := fieldVals[0]!
       for sp in subInfo.paths do
         let fullName := sl.name ++ "_" ++ sp.pathName
         let spSliceName := sName ++ Name.mkSimple ("slice_" ++ fullName)
-        let spSliceLhs :=
-          if sp.relOff == 0 then c.mkTake (mkNatLit sp.bytes) sBytes
-          else c.mkTake (mkNatLit sp.bytes) (c.mkDrop (mkNatLit sp.relOff) sBytes)
+        let spSliceLhs := c.mkSlice sp.relOff sp.bytes sBytes
         let spSliceRhs := sp.mkValBytes c (sp.mkProj subVal)
-        let spSliceTy ← mkForallFVars #[s] (c.mkEqList spSliceLhs spSliceRhs)
-        let spSliceVal ← mkLambdaFVars #[s] (mkApp (mkConst sp.sliceThm) subVal)
-        withCurrHeartbeats do
-          addDecl <| .thmDecl {
-            name := spSliceName, levelParams := [], type := spSliceTy, value := spSliceVal
-          }
-        addFcSimp spSliceName
+        addFcEqTheorem c addFcSimp spSliceName #[s] spSliceLhs spSliceRhs
+          (mkApp (mkConst sp.sliceThm) subVal)
         let spSetName := sName ++ Name.mkSimple ("set_" ++ fullName ++ "_toBytes")
         withLocalDeclD `v sp.fieldTy fun v => do
           let vBytes := sp.mkValBytes c v
           let spSetLhs :=
             if sp.isWhole then mkApp2 (mkConst ``LeanQbe.T.FC.wholeReplace) sBytes vBytes
-            else if sp.relOff == 0 then c.mkAppend vBytes (c.mkDrop (mkNatLit sp.bytes) sBytes)
-            else c.mkAppend (c.mkAppend (c.mkTake (mkNatLit sp.relOff) sBytes) vBytes)
-              (c.mkDrop (mkNatLit (sp.relOff + sp.bytes)) sBytes)
+            else c.mkReplace sp.relOff sp.bytes vBytes sBytes
           let spSetRhs := mkApp toBytesC (mkApp mkC (sp.mkSetExpr subVal v))
-          let spSetTy ← mkForallFVars #[s, v] (c.mkEqList spSetLhs spSetRhs)
-          let spSetVal ← mkLambdaFVars #[s, v] (mkApp2 (mkConst sp.setToBytesThm) subVal v)
-          withCurrHeartbeats do
-            addDecl <| .thmDecl {
-              name := spSetName, levelParams := [], type := spSetTy, value := spSetVal
-            }
-          addFcSimp spSetName
+          addFcEqTheorem c addFcSimp spSetName #[s, v] spSetLhs spSetRhs
+            (mkApp2 (mkConst sp.setToBytesThm) subVal v)
     if let .data (.fixedArr elemCodec elemBytes len) := sl.kind then
       if len ≤ maxInlineArrayFcElems then
         if let some instInh := instMap.get? sl.name then
@@ -1437,38 +1368,22 @@ private meta def emitSlotSliceAndSetTheorems (c : ProofCtx)
       if sl.isPad then continue
       let isZero := sl.off == 0
       let sliceThmName := sName ++ Name.mkSimple ("slice_" ++ sl.name)
-      let sliceLhs :=
-        if isZero then c.mkTake (mkNatLit sl.bytes) sBytes
-        else c.mkTake (mkNatLit sl.bytes) (c.mkDrop (mkNatLit sl.off) sBytes)
+      let sliceLhs := c.mkSlice sl.off sl.bytes sBytes
       let sliceRhs := mkSlotValBytes c emitted sl fieldVals[idx]!
-      let sliceTy ← mkForallFVars #[s] (c.mkEqList sliceLhs sliceRhs)
-      let sliceVal ← mkLambdaFVars #[s] (mkSliceProof c info sl.off sl.bytes isZero)
-      withCurrHeartbeats do
-        addDecl <| .thmDecl {
-          name := sliceThmName, levelParams := [], type := sliceTy, value := sliceVal
-        }
-      addFcSimp sliceThmName
+      addFcEqTheorem c addFcSimp sliceThmName #[s] sliceLhs sliceRhs
+        (mkSliceProof c info sl.off sl.bytes isZero)
       let setThmName := sName ++ Name.mkSimple ("set_" ++ sl.name ++ "_toBytes")
       let setDefC := mkConst (sName ++ Name.mkSimple ("set_" ++ sl.name))
       let fTy := mkSlotTy emitted sl
       withLocalDeclD `v fTy fun v => do
         let vBytes := mkSlotValBytes c emitted sl v
-        let setLhs :=
-          if isZero then c.mkAppend vBytes (c.mkDrop (mkNatLit sl.bytes) sBytes)
-          else c.mkAppend (c.mkAppend (c.mkTake (mkNatLit sl.off) sBytes) vBytes)
-            (c.mkDrop (mkNatLit (sl.off + sl.bytes)) sBytes)
+        let setLhs := c.mkReplace sl.off sl.bytes vBytes sBytes
         let updStruct :=
           if isSmall then mkAppN mkC (fieldVals.set! idx v)
           else mkApp2 setDefC s v
         let setRhs := mkApp toBytesC updStruct
-        let setTy ← mkForallFVars #[s, v] (c.mkEqList setLhs setRhs)
         let (_, setPf) := mkSetProof c info sl.off sl.bytes vBytes isZero
-        let setVal ← mkLambdaFVars #[s, v] setPf
-        withCurrHeartbeats do
-          addDecl <| .thmDecl {
-            name := setThmName, levelParams := [], type := setTy, value := setVal
-          }
-        addFcSimp setThmName
+        addFcEqTheorem c addFcSimp setThmName #[s, v] setLhs setRhs setPf
       if let .data (.nested subName) := sl.kind then
         let subInfo := emitted.get! subName
         let subVal := fieldVals[idx]!
@@ -1482,13 +1397,7 @@ private meta def emitSlotSliceAndSetTheorems (c : ProofCtx)
           let hSub := mkApp (mkConst sp.sliceThm) subVal
           let (spSliceLhs, spSlicePf) := mkComposedSubSlicePf c sBytes innerE spSliceRhs
             sl.off sl.bytes sp.relOff sp.bytes hOuter hSub
-          let spSliceTy ← mkForallFVars #[s] (c.mkEqList spSliceLhs spSliceRhs)
-          let spSliceVal ← mkLambdaFVars #[s] spSlicePf
-          withCurrHeartbeats do
-            addDecl <| .thmDecl {
-              name := spSliceName, levelParams := [], type := spSliceTy, value := spSliceVal
-            }
-          addFcSimp spSliceName
+          addFcEqTheorem c addFcSimp spSliceName #[s] spSliceLhs spSliceRhs spSlicePf
           let spSetName := sName ++ Name.mkSimple ("set_" ++ fullName ++ "_toBytes")
           let spSetDefC := mkConst (sName ++ Name.mkSimple ("set_" ++ fullName))
           withLocalDeclD `v sp.fieldTy fun v => do
@@ -1507,13 +1416,7 @@ private meta def emitSlotSliceAndSetTheorems (c : ProofCtx)
             let (spSetLhs, spSetPf) := mkComposedSubReplacePf c sBytes innerE inner' vBytes l'
               totalSize sl.off sl.bytes sp.relOff sp.bytes sp.isWhole
               hOuter hInner hSetOuter hInnerLen hOuterLen
-            let spSetTy ← mkForallFVars #[s, v] (c.mkEqList spSetLhs l')
-            let spSetVal ← mkLambdaFVars #[s, v] spSetPf
-            withCurrHeartbeats do
-              addDecl <| .thmDecl {
-                name := spSetName, levelParams := [], type := spSetTy, value := spSetVal
-              }
-            addFcSimp spSetName
+            addFcEqTheorem c addFcSimp spSetName #[s, v] spSetLhs l' spSetPf
       if let .data (.fixedArr elemCodec elemBytes len) := sl.kind then
         if len ≤ maxInlineArrayFcElems then
           if let some instInh := instMap.get? sl.name then
@@ -1586,9 +1489,7 @@ private meta def emitStructRecordBytes (spec : StructSpec)
     -- Fast `O(slots)` `Inhabited S` instance (`⟨S.fromBytes []⟩`, `O(1)` AST size!).
     let bBs := mkBVar 0
     let fromArgs := slots.map fun sl =>
-      let slice :=
-        if sl.off == 0 then c.mkTake (mkNatLit sl.bytes) bBs
-        else c.mkTake (mkNatLit sl.bytes) (c.mkDrop (mkNatLit sl.off) bBs)
+      let slice := c.mkSlice sl.off sl.bytes bBs
       match sl.kind with
       | .pad bits => mkApp2 c.bvOfIntC (mkNatLit bits) (mkApp c.intOfBytesC slice)
       | .data codec => mkCodecDecode c emitted codec slice
@@ -1710,7 +1611,7 @@ private meta def findExistingStructName? (S : String) : CommandElabM (Option Nam
       throwError "c0_record_bytes!: existing '{S}' has no 'toBytes' helper (cannot reuse)"
 
 /-- Elaborate record-to-bytes structures and theorems from C0 source `src`. -/
-meta def elabC0RecordBytes (filter? : Option (List String)) (src : String) :
+public meta def elabC0RecordBytes (filter? : Option (List String)) (src : String) :
     CommandElabM Unit := do
   let hdrMap := getC0Headers (← getEnv)
   let tu ← match parseC0 src hdrMap with
@@ -1803,7 +1704,7 @@ meta def elabC0RecordBytes (filter? : Option (List String)) (src : String) :
       emitted := emitted.insert S info
 
 /-- Elaborate both `c0_record_bytes!` and `c0_decl!` from a single combined C0 source string. -/
-meta def elabC0DeclAndRecordBytes (modPrefix? : Option Name) (filter? : Option (List String))
+public meta def elabC0DeclAndRecordBytes (modPrefix? : Option Name) (filter? : Option (List String))
     (src : String) (exits : List Sym := []) (forceExpose : Bool := false)
     (registerShapes : Bool := true) (emitModule : Bool := true)
     (emitWf : Bool := false) (pruneInline : Bool := false)
@@ -1813,12 +1714,14 @@ meta def elabC0DeclAndRecordBytes (modPrefix? : Option Name) (filter? : Option (
     emitWf pruneInline flattenElseIf balancedSwitch
 
 /-- Elaborate `c0_record_bytes!` directly from a registered `c0_header!` header name. -/
-meta def elabC0HeaderRecordBytes (filter? : Option (List String)) (hdrName : String) :
+public meta def elabC0HeaderRecordBytes (filter? : Option (List String)) (hdrName : String) :
     CommandElabM Unit := do
   let hdrMap := getC0Headers (← getEnv)
   let some hdrSrc := hdrMap.get? hdrName
     | throwError "c0_header_record_bytes!: unknown C0 header '{hdrName}'"
   elabC0RecordBytes filter? hdrSrc
+
+public section
 
 /-- `c0_record_bytes! [S1, S2] "<C0 source>"`: generate `toBytes`/`fromBytes` record views and
 `@[fc_bytes]` / `[grind hom]` lemmas for C0 structs and unions. -/
@@ -1845,5 +1748,7 @@ elab_rules : command
   | `(c0_header_record_bytes! $[ [ $ss:ident,* ] ]? $hdr:str) =>
     elabC0HeaderRecordBytes (ss.map fun xs => xs.getElems.toList.map (·.getId.toString))
       hdr.getString
+
+end
 
 end LeanQbe.T.Frontend.C0
