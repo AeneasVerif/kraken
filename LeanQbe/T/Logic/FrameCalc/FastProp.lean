@@ -455,12 +455,14 @@ open Lean.Elab.Tactic.Grind (GrindTacticM)
   g.nextIdx ≤ 6 && g.facts.isEmpty && !g.inconsistent
 
 /-- Read-only lookup of `e`'s internalized key in the E-graph. Never mutates `egoal`. -/
-@[noinline] private def findKey? (e : Expr) : Meta.Grind.GoalM (Option Expr) := do
+@[noinline] private def findKey? (e : Expr) (useCanon : Bool := true) :
+    Meta.Grind.GoalM (Option Expr) := do
   let g ← get
   if g.nextIdx ≤ 6 && g.facts.isEmpty && !g.inconsistent then return none
   if e.hasExprMVar then return none
   let k ← Meta.Grind.shareCommon e
   if ← Meta.Grind.alreadyInternalized k then return some k
+  if !useCanon then return none
   unless e.isApp || e.isProj || e.isMData do return none
   let ec ← Meta.Grind.canon e
   if ec == e then return none
@@ -1799,9 +1801,7 @@ private structure OffsetEdge where
     | some decl =>
       if !decl.isImplementationDetail then
         let ty := decl.type.consumeMData
-        if mayContainNatIneq ty && !ty.hasExprMVar then
-          out.push (ty, decl.toExpr)
-        else out
+        if mayContainNatIneq ty && !ty.hasExprMVar then out.push (ty, decl.toExpr) else out
       else out
     | none => out
 
@@ -1810,24 +1810,18 @@ private def unfoldLetFVar? (e : Expr) : MetaM (Option Expr) := do
   let some valRaw ← fid.getValue? | return none
   let val := valRaw.consumeMData
   if val.isLambda then return none
-  if val.approxDepth > 32 &&
-      !isAppArity val ``GetElem.getElem 8 &&
+  if val.approxDepth > 32 && !isAppArity val ``GetElem.getElem 8 &&
       !(isAppArity val ``BitVec.toNat 2 &&
-        isAppArity (val.getArg! 1).consumeMData ``GetElem.getElem 8) then
-    return none
+        isAppArity (val.getArg! 1).consumeMData ``GetElem.getElem 8) then return none
   return some val
 
 private def bvLitVal? (ws : Nat) (c : Expr) : Option Nat :=
+  let ok? (e : Expr) := match e.nat? <|> e.rawNatLit? with
+    | some n => if n < 2 ^ ws then some n else none | none => none
   if isAppArity c ``OfNat.ofNat 3 && bitVecWidth? (c.getArg! 0) == some ws &&
-      (c.getArg! 2).isAppOf ``BitVec.instOfNat then
-    match (c.getArg! 1).nat? <|> (c.getArg! 1).rawNatLit? with
-    | some n => if n < 2 ^ ws then some n else none
-    | none => none
+      (c.getArg! 2).isAppOf ``BitVec.instOfNat then ok? (c.getArg! 1)
   else if isAppArity c ``BitVec.ofNat 2 &&
-      ((c.getArg! 0).nat? <|> (c.getArg! 0).rawNatLit?) == some ws then
-    match (c.getArg! 1).nat? <|> (c.getArg! 1).rawNatLit? with
-    | some n => if n < 2 ^ ws then some n else none
-    | none => none
+      ((c.getArg! 0).nat? <|> (c.getArg! 0).rawNatLit?) == some ws then ok? (c.getArg! 1)
   else none
 
 @[noinline] private def stepBVToNatPure? (w : Nat) (wE arg : Expr) : Option (Expr × Expr) :=
@@ -1837,25 +1831,18 @@ private def bvLitVal? (ws : Nat) (c : Expr) : Option Nat :=
           (arg.getArg! 1).nat? <|> (arg.getArg! 1).rawNatLit? with
     | some v, some w' =>
       if w' == w && v ≤ w then
-        let vE := arg.getArg! 0
-        let x := arg.getArg! 2
-        some (mkApp2 (k0 ``BitVec.toNat) vE x,
-          mkApp4 (fcNat "bv_setWidth_toNat_le") vE wE x bt)
+        let vE := arg.getArg! 0; let x := arg.getArg! 2
+        some (mkApp2 (k0 ``BitVec.toNat) vE x, mkApp4 (fcNat "bv_setWidth_toNat_le") vE wE x bt)
       else none
     | _, _ => none
   else if isAppArity arg ``HShiftRight.hShiftRight 6 &&
       bitVecWidth? (arg.getArg! 0) == some w && arg.getArg! 2 == arg.getArg! 0 then
-    let sTy := arg.getArg! 1
-    let inst := arg.getArg! 3
-    let x := arg.getArg! 4
-    let sArg := arg.getArg! 5
+    let sTy := arg.getArg! 1; let inst := arg.getArg! 3
+    let x := arg.getArg! 4; let sArg := arg.getArg! 5
     if sTy.isConstOf ``Nat && inst == mkApp (k0 ``BitVec.instHShiftRightNat) (mkNatLit w) then
       match sArg.nat? <|> sArg.rawNatLit? with
-      | some s =>
-        if s ≤ 64 then
-          let d := 2 ^ s
-          let sLit := mkNatLit s
-          let dLit := mkNatLit d
+      | some s => if s ≤ 64 then
+          let sLit := mkNatLit s; let dLit := mkNatLit (2 ^ s)
           some (mkNatDiv (mkApp2 (k0 ``BitVec.toNat) wE x) dLit,
             mkApp5 (fcNat "bv_ushr_nat_toNat") wE x sLit dLit (mkNatRefl dLit))
         else none
@@ -1864,11 +1851,8 @@ private def bvLitVal? (ws : Nat) (c : Expr) : Option Nat :=
       | some ws =>
         if inst == mkApp2 (k0 ``BitVec.instHShiftRight) (mkNatLit w) (mkNatLit ws) then
           match bvLitVal? ws sArg with
-          | some s =>
-            if s ≤ 64 then
-              let d := 2 ^ s
-              let sLit := mkNatLit s
-              let dLit := mkNatLit d
+          | some s => if s ≤ 64 then
+              let sLit := mkNatLit s; let dLit := mkNatLit (2 ^ s)
               some (mkNatDiv (mkApp2 (k0 ``BitVec.toNat) wE x) dLit,
                 mkApp7 (fcNat "bv_ushr_bv_toNat") wE (mkNatLit ws) x sLit dLit bt (mkNatRefl dLit))
             else none
@@ -1881,11 +1865,9 @@ private def bvLitVal? (ws : Nat) (c : Expr) : Option Nat :=
       arg.getArg! 3 == mkApp2 (mkConst ``instHAndOfAndOp [Level.zero]) (mkBVTy w)
         (mkApp (k0 ``BitVec.instAndOp) (mkNatLit w)) then
     let x := arg.getArg! 4
-    let mArg := arg.getArg! 5
-    match bvLitVal? w mArg with
+    match bvLitVal? w (arg.getArg! 5) with
     | some m =>
-      let p := m + 1
-      let k := p.log2
+      let p := m + 1; let k := p.log2
       if m > 0 && k ≤ w && 2 ^ k == p then
         let pLit := mkNatLit p
         some (mkNatMod (mkApp2 (k0 ``BitVec.toNat) wE x) pLit,
@@ -1937,45 +1919,43 @@ private partial def findElemByNorm? (tab : Array ElemEntry) (p5 xs : Expr) (ni :
       else if fn == ``UInt16.toNat then some (k0 ``UInt16)
       else if fn == ``UInt32.toNat then some (k0 ``UInt32)
       else if fn == ``UInt64.toNat then some (k0 ``UInt64)
-      else if fn == ``USize.toNat then some (k0 ``USize)
-      else none
+      else if fn == ``USize.toNat then some (k0 ``USize) else none
     ty?.map (Level.one, ·, e.appFn!, e.appArg!, false)
 
 /-- Best word upper bound across `s` and its E-graph equivalence class. -/
 @[noinline] private partial def bestEqcWordUpper? (s : Expr) :
     Meta.Grind.GoalM (Option (Nat × Expr)) := do
   let best0? := directWordUpper? s
-  let some ks ← findKey? s | return best0?
+  let some ks ← findKey? s false | return best0?
   let nodes ← collectEqcNodes ks 10
   let rec go (i : Nat) (cur? : Option (Nat × Expr)) : Meta.Grind.GoalM (Option (Nat × Expr)) := do
     if i < nodes.size then
       let cand := nodes[i]!
       if cand != s then
         if let some (hiC, pfC) := directWordUpper? cand then
-          let hEq ← Meta.Grind.mkEqProof cand ks
-          let pfS := mkApp5 (fcNat "le_of_eq_le") cand s (mkNatLit hiC) hEq pfC
+          let pfS := mkApp5 (fcNat "le_of_eq_le") cand s (mkNatLit hiC)
+            (← Meta.Grind.mkEqProof cand ks) pfC
           return ← go (i + 1) (pickTighterUpper cur? (some (hiC, pfS)))
       go (i + 1) cur?
     else return cur?
   go 0 best0?
 
 @[noinline] private def stepUnaryEqcGoal? (orig curE : Expr) (hCur? : Option Expr)
-    (uLvl : Level) (uTy f uRaw u : Expr) (isLen : Bool) :
+    (uLvl : Level) (uTy f uRaw u : Expr) (isLen : Bool) (useCanon : Bool := true) :
     Meta.Grind.GoalM (Option (Bool × Expr × Option Expr)) := do
-  let some ku ← findKey? u | return none
+  let some ku ← findKey? u useCanon | return none
   let nodes ← collectEqcNodes ku 10
-  if nodes.size ≤ 1 && u == uRaw && !(isLen && isAppArity ku ``List.set 4) then
-    return none
+  if nodes.size ≤ 1 && u == uRaw && !(isLen && isAppArity ku ``List.set 4) then return none
   let mkCongr (src dst hU : Expr) : Expr :=
     mkApp6 (mkConst ``congrArg [uLvl, Level.one]) uTy (k0 ``Nat) src dst f hU
   let rec findApplied (i : Nat) : Meta.Grind.GoalM (Option (Expr × Option Expr)) := do
     if i < nodes.size then
       let cand := nodes[i]!
       if cand != uRaw then
-        if (← findKey? (mkApp f cand)).isSome then return some (cand, none)
+        if (← findKey? (mkApp f cand) false).isSome then return some (cand, none)
       if isLen && isAppArity cand ``List.set 4 then
         let (peeled, hP?) := peelListSetLength curE.getAppFn.constLevels![0]! (curE.getArg! 0) cand
-        if (← findKey? peeled).isSome then return some (cand, hP?)
+        if (← findKey? peeled false).isSome then return some (cand, hP?)
       findApplied (i + 1)
     else return none
   if let some (cand, hPeel?) := ← findApplied 0 then
@@ -2059,68 +2039,62 @@ private partial def findElemByNorm? (tab : Array ElemEntry) (p5 xs : Expr) (ni :
 /-- Normalize a `Nat` expression into `NatAffine` using read-only E-graph roots, local `let`
 unfolding, and proof-irrelevant / E-graph-indexed `GetElem.getElem` canonicalization. -/
 private partial def normNatAffGoal (elemRef : IO.Ref (Array ElemEntry)) (e0 : Expr)
-    (fuel : Nat := 5) : Meta.Grind.GoalM NatAffine := do
+    (fuel : Nat := 5) (useCanon : Bool := true) : Meta.Grind.GoalM NatAffine := do
   let e := e0.consumeMData
-  if let some n := e.nat? <|> e.rawNatLit? then
-    return { base? := none, off := n, pf? := none }
+  if let some n := e.nat? <|> e.rawNatLit? then return { base? := none, off := n, pf? := none }
   if fuel > 0 then
-    if let some val ← unfoldLetFVar? e then
-      return ← normNatAffGoal elemRef val (fuel - 1)
+    if let some val ← unfoldLetFVar? e then return ← normNatAffGoal elemRef val (fuel - 1) useCanon
     if isAppArity e ``Nat.succ 1 then
-      return ← normNatAffGoal elemRef (mkNatAdd e.appArg! (mkNatLit 1)) (fuel - 1)
+      return ← normNatAffGoal elemRef (mkNatAdd e.appArg! (mkNatLit 1)) (fuel - 1) useCanon
     if isAppArity e ``BitVec.toNat 2 then
       if let some w := (e.getArg! 0).nat? <|> (e.getArg! 0).rawNatLit? then
         if w ≤ 128 then
           let argRaw := (e.getArg! 1).consumeMData
           let arg := (← unfoldLetFVar? argRaw).getD argRaw
           if let some (rhs, hStep) := stepBVToNatPure? w (e.getArg! 0) arg then
-            let nr ← normNatAffGoal elemRef rhs (fuel - 1)
+            let nr ← normNatAffGoal elemRef rhs (fuel - 1) useCanon
             return { nr with pf? := chainNatEq e rhs nr.normExpr (some hStep) nr.pf? }
   if let some (a, b) := natAddSides? e then
-    let na ← normNatAffGoal elemRef a fuel
-    let nb ← normNatAffGoal elemRef b fuel
+    let na ← normNatAffGoal elemRef a fuel useCanon; let nb ← normNatAffGoal elemRef b fuel useCanon
     let res := foldNatAdd e e.appFn!.appFn! a b na nb
     if let some s := res.base? then
       if !(isEmptyEGoal (← get)) then
         if res.off == 0 && fuel > 0 then
           if s != e then
-            if let some k ← findKey? e then
-              if (← Meta.Grind.getRoot k) != k then
-                return ← canonLeaf e e none (fuel - 1)
+            if let some k ← findKey? e useCanon then
+              if (← Meta.Grind.getRoot k) != k then return ← canonLeaf e e none (fuel - 1)
           return ← canonLeaf e s res.pf? (fuel - 1)
-        if let some (n, pf) ← egraphNatGoal? e then
-          return { base? := none, off := n, pf? := some pf }
+        if let some k ← findKey? e useCanon then
+          if let some (n, pf) ← egraphNatKeyGoal? k then
+            return { base? := none, off := n, pf? := some pf }
     return res
   if isAppArity e ``List.length 2 then
     let xs := e.getArg! 1
     if fuel > 0 && isAppArity xs ``List.set 4 then
       let (rhs, hStep?) := peelListSetLength e.getAppFn.constLevels![0]! (e.getArg! 0) xs
-      let nr ← normNatAffGoal elemRef rhs (fuel - 1)
+      let nr ← normNatAffGoal elemRef rhs (fuel - 1) useCanon
       return { nr with pf? := chainNatEq e rhs nr.normExpr hStep? nr.pf? }
     if isFastListLenInner xs then
-      if let some (n, hn?) ← evalNatGoal? e then
-        return { base? := none, off := n, pf? := hn? }
+      if let some (n, hn?) ← evalNatGoal? e then return { base? := none, off := n, pf? := hn? }
     else if let some (n, hn?) := evalFixedOrReflLenPure? (← getEnv) xs then
       return { base? := none, off := n, pf? := hn? }
   else if fuel > 0 then
     if let some (op, a, b) := classifyNatBinOp? e then
-      let na ← normNatAffGoal elemRef a (fuel - 1)
-      let nb ← normNatAffGoal elemRef b (fuel - 1)
+      let na ← normNatAffGoal elemRef a (fuel - 1) useCanon
+      let nb ← normNatAffGoal elemRef b (fuel - 1) useCanon
       match finishNatBinStepPure? op e a b na nb with
       | some (.inl done) => return done
       | some (.inr (out, hOut?)) => return ← canonLeaf e out hOut? (fuel - 1)
       | none => pure ()
     else if isOtherGroundNatBinHead e then
-      if let some (n, hn?) ← evalNatGoal? e then
-        return { base? := none, off := n, pf? := hn? }
+      if let some (n, hn?) ← evalNatGoal? e then return { base? := none, off := n, pf? := hn? }
   else if isOtherGroundNatBinHead e then
-    if let some (n, hn?) ← evalNatGoal? e then
-      return { base? := none, off := n, pf? := hn? }
+    if let some (n, hn?) ← evalNatGoal? e then return { base? := none, off := n, pf? := hn? }
   canonLeaf e e none fuel
 where
   canonLeaf (orig cur : Expr) (hToCur? : Option Expr) (remFuel : Nat) :
       Meta.Grind.GoalM NatAffine := do
-    if let some k ← findKey? cur then
+    if let some k ← findKey? cur useCanon then
       if let some (n, hLit) ← egraphNatKeyGoal? k then
         return { base? := none, off := n,
                  pf? := chainNatEq orig cur (mkNatLit n) hToCur? (some hLit) }
@@ -2129,22 +2103,21 @@ where
       if (← inferType root).isConstOf ``Nat then
         let hTot? := chainNatEq orig cur root hToCur? (some (← Meta.Grind.mkEqProof k root))
         if remFuel > 0 && root != cur && root != orig then
-          let nr ← normNatAffGoal elemRef root (remFuel - 1)
+          let nr ← normNatAffGoal elemRef root (remFuel - 1) useCanon
           return { nr with pf? := chainNatEq orig root nr.normExpr hTot? nr.pf? }
         return { base? := some root, off := 0, pf? := hTot? }
       return { base? := some k, off := 0, pf? := hToCur? }
     if let some (uLvl, uTy, f, uRaw0, isLen) := unaryToNatInfo? cur then
-      let uRaw := uRaw0.consumeMData
-      let u0 := (← unfoldLetFVar? uRaw).getD uRaw
+      let uRaw := uRaw0.consumeMData; let u0 := (← unfoldLetFVar? uRaw).getD uRaw
       let cur0 := if u0 == uRaw then cur else mkApp f u0
       let (u, curE, hCur?) ←
         if remFuel > 0 && isAppArity u0 ``GetElem.getElem 8 then
           dedupGetElem orig cur0 hToCur? uLvl uTy f u0 (remFuel - 1)
         else pure (u0, cur0, hToCur?)
       if let some (done, outE, hOut?) ←
-          stepUnaryEqcGoal? orig curE hCur? uLvl uTy f uRaw u isLen then
+          stepUnaryEqcGoal? orig curE hCur? uLvl uTy f uRaw u isLen useCanon then
         if !done && remFuel > 0 && outE != orig then
-          let nr ← normNatAffGoal elemRef outE (remFuel - 1)
+          let nr ← normNatAffGoal elemRef outE (remFuel - 1) useCanon
           return { nr with pf? := chainNatEq orig outE nr.normExpr hOut? nr.pf? }
         return { base? := some outE, off := 0, pf? := hOut? }
       return { base? := some curE, off := 0, pf? := hCur? }
@@ -2153,23 +2126,18 @@ where
       (uLvl : Level) (uTy f u0 : Expr) (subFuel : Nat) :
       Meta.Grind.GoalM (Expr × Expr × Option Expr) := do
     let p5 := u0.appFn!.appFn!.appFn!
-    let xsRaw := (u0.getArg! 5).consumeMData
-    let xs := (← unfoldLetFVar? xsRaw).getD xsRaw
-    let idx := (u0.getArg! 6).consumeMData
-    let hb := u0.getArg! 7
-    let tab ← elemRef.get
-    if let some ent := findElemExact? tab p5 xs idx then
+    let xsRaw := (u0.getArg! 5).consumeMData; let xs := (← unfoldLetFVar? xsRaw).getD xsRaw
+    let idx := (u0.getArg! 6).consumeMData; let hb := u0.getArg! 7
+    if let some ent := findElemExact? (← elemRef.get) p5 xs idx then
       return (ent.fullE, mkApp f ent.fullE, hToCur?)
-    let coll := u0.getArg! 0
-    let elemTy := u0.getArg! 2
+    let coll := u0.getArg! 0; let elemTy := u0.getArg! 2
     let isList := isAppArity coll ``List 1 &&
       u0.getArg! 4 == mkApp (mkConst ``List.instGetElemNatLtLength
         [coll.getAppFn.constLevels![0]!]) elemTy
     if isList then
       let lLvl := coll.getAppFn.constLevels![0]!
-      let ni ← normNatAffGoal elemRef idx subFuel
-      let tab ← elemRef.get
-      if let some ent := findElemByNorm? tab p5 xs ni then
+      let ni ← normNatAffGoal elemRef idx subFuel useCanon
+      if let some ent := findElemByNorm? (← elemRef.get) p5 xs ni then
         let midI := ni.normExpr
         let hIdx := (chainNatEq idx midI ent.iOrig ni.pf?
           (ent.iNorm.pf?.map (mkNatSymm ent.iOrig midI ·))).getD (mkNatRefl idx)
@@ -2200,22 +2168,85 @@ where
         | some ha =>
           mkApp7 (fcNat "mod_zero_of_eq") z a n n (mkNatSymm a z ha) (mkNatRefl n) h0
   let some ka ← findKey? a | return none
-  let nodes ← collectEqcNodes ka 8
-  let rec findSib (i : Nat) : Option (Expr × Expr) :=
-    if i < nodes.size then
-      let cand := nodes[i]!
-      if cand != a then
-        match proveNatModZeroPure? cand n nn? 4 with
-        | some hC => some (cand, hC)
-        | none => findSib (i + 1)
-      else findSib (i + 1)
-    else none
-  let some (cand, hC) := findSib 0 | return none
-  let hEq ← Meta.Grind.mkEqProof cand ka
-  return some <| mkApp7 (fcNat "mod_zero_of_eq") cand a n n hEq (mkNatRefl n) hC
+  for cand in (← collectEqcNodes ka 8) do
+    if cand != a then
+      if let some hC := proveNatModZeroPure? cand n nn? 4 then
+        return some <| mkApp7 (fcNat "mod_zero_of_eq") cand a n n
+          (← Meta.Grind.mkEqProof cand ka) (mkNatRefl n) hC
+  return none
 
-@[noinline] private partial def harvestOffsetEdges (elemRef : IO.Ref (Array ElemEntry)) :
-    Meta.Grind.GoalM (Array OffsetEdge) := do
+private abbrev LCtxIneq := Expr × Expr × Expr × Bool
+
+@[noinline] private partial def collectLCtxIneqs : Meta.Grind.GoalM (Array LCtxIneq) := do
+  let rec visit (ty pf : Expr) (fuel : Nat) (acc : Array LCtxIneq) : Array LCtxIneq :=
+    if fuel == 0 then acc else
+    let ty := ty.consumeMData
+    if isAppArity ty ``And 2 then
+      let p1 := ty.getArg! 0; let p2 := ty.getArg! 1
+      visit p2 (mkApp3 (k0 ``And.right) p1 p2 pf) (fuel - 1)
+        (visit p1 (mkApp3 (k0 ``And.left) p1 p2 pf) (fuel - 1) acc)
+    else if let some (a, b) := natLtSides? ty then acc.push (a, b, pf, true)
+    else if let some (a, b) := natLeSides? ty then acc.push (a, b, pf, false)
+    else if isAppArity ty ``Not 1 then
+      let inner := (ty.getArg! 0).consumeMData
+      if let some (b, a) := natLeSides? inner then
+        acc.push (a, b, mkApp3 (fcNat "lt_of_not_le") a b pf, true)
+      else if let some (b, a) := natLtSides? inner then
+        acc.push (a, b, mkApp3 (fcNat "le_of_not_lt") a b pf, false)
+      else acc
+    else acc
+  return (← collectCleanLCtxHyps).foldl (init := #[]) fun acc (ty, pf) => visit ty pf 8 acc
+
+@[noinline] private def sameNatFast? (x y : Expr) : Meta.Grind.GoalM Bool := do
+  if x == y then return true
+  if isAppArity x ``List.length 2 && isAppArity y ``List.length 2 then
+    if x.appArg! == y.appArg! then return true
+  if x.isFVar || y.isFVar ||
+      (isAppArity x ``BitVec.toNat 2 && (y.nat?.isSome || y.rawNatLit?.isSome)) ||
+      (isAppArity y ``BitVec.toNat 2 && (x.nat?.isSome || x.rawNatLit?.isSome)) ||
+      (x.getAppFn == y.getAppFn && (x.hasFVar || y.hasFVar)) then
+    return ← withReducible (isDefEq x y)
+  return false
+
+@[noinline] private def tryDirectLCtxIneq? (ineqs : Array LCtxIneq) (a b : Expr) (strict : Bool) :
+    Meta.Grind.GoalM (Option Expr) := do
+  let liftPf (a' b' pf : Expr) (isStrict : Bool) : Expr :=
+    if isStrict && !strict then mkApp3 (k0 ``Nat.le_of_lt) a' b' pf else pf
+  for (a', b', pf, isStrict) in ineqs do
+    if isStrict || !strict then
+      if (← sameNatFast? b' b) && (← sameNatFast? a' a) then
+        return some (liftPf a' b' pf isStrict)
+  if isEmptyEGoal (← get) then return none
+  let rel := if strict then mkApp2 (mkConst ``LT.lt [Level.zero]) (k0 ``Nat) (k0 ``instLTNat)
+             else mkApp2 (mkConst ``LE.le [Level.zero]) (k0 ``Nat) (k0 ``instLENat)
+  let natTy := k0 ``Nat; let propTy := mkSort Level.zero
+  let ka? ← findKey? a; let kb? ← findKey? b
+  for (a', b', pf, isStrict) in ineqs do
+    if isStrict || !strict then
+      if let some ka := ka? then
+        if ← sameNatFast? b' b then
+          if let some ka' ← findKey? a' false then
+            if ← Meta.Grind.isEqv ka' ka then
+              let hA ← Meta.Grind.mkEqProof ka' ka
+              let hf := mkApp6 (mkConst ``congrArg [Level.one, Level.one])
+                natTy (mkForall `_ .default natTy propTy) a' a rel hA
+              let hEq := mkApp6 (mkConst ``congrFun [Level.one, Level.one])
+                natTy (Expr.lam `_ natTy propTy .default) (mkApp rel a') (mkApp rel a) hf b
+              return some (mkApp4 (mkConst ``Eq.mp [Level.zero])
+                (mkApp2 rel a' b) (mkApp2 rel a b) hEq (liftPf a' b' pf isStrict))
+      if let some kb := kb? then
+        if ← sameNatFast? a' a then
+          if let some kb' ← findKey? b' false then
+            if ← Meta.Grind.isEqv kb' kb then
+              let hB ← Meta.Grind.mkEqProof kb' kb
+              let hEq := mkApp6 (mkConst ``congrArg [Level.one, Level.one])
+                natTy propTy b' b (mkApp rel a) hB
+              return some (mkApp4 (mkConst ``Eq.mp [Level.zero])
+                (mkApp2 rel a b') (mkApp2 rel a b) hEq (liftPf a' b' pf isStrict))
+  return none
+
+@[noinline] private partial def harvestOffsetEdges (elemRef : IO.Ref (Array ElemEntry))
+    (ineqs : Array LCtxIneq) : Meta.Grind.GoalM (Array OffsetEdge) := do
   let z := mkNatLit 0
   let seedWord (s : Expr) (acc : Array OffsetEdge) (seen : Array Expr) :
       Meta.Grind.GoalM (Array OffsetEdge × Array Expr) := do
@@ -2223,15 +2254,12 @@ where
     let seen := seen.push s
     let some (hi, pfHi) ← bestEqcWordUpper? s | return (acc, seen)
     return (acc.push (mkWordOffEdge s hi pfHi), seen)
-  let addIneq (a b h : Expr) (strict : Bool) (acc : Array OffsetEdge) (seen : Array Expr) :
-      Meta.Grind.GoalM (Array OffsetEdge × Array Expr) := do
-    let na ← normNatAffGoal elemRef a
-    let nb ← normNatAffGoal elemRef b
-    let (s1, c1, h1) := na.toBasePlusOff a
-    let (s2, c2, h2) := nb.toBasePlusOff b
-    if s1 == s2 && (!strict && c1 ≤ c2) then return (acc, seen)
-    let edge : OffsetEdge :=
-      if strict then
+  let mut acc : Array OffsetEdge := #[]; let mut seen : Array Expr := #[]
+  for (a, b, h, strict) in ineqs do
+    let na ← normNatAffGoal elemRef a 5 false; let nb ← normNatAffGoal elemRef b 5 false
+    let (s1, c1, h1) := na.toBasePlusOff a; let (s2, c2, h2) := nb.toBasePlusOff b
+    if s1 == s2 && (!strict && c1 ≤ c2) then continue
+    let edge : OffsetEdge := if strict then
         let c1' := c1 + 1
         { src := s1, c1 := c1', dst := s2, c2,
           pf := mkApp3 (mkApp8 (fcNat "offset_le_of_lt")
@@ -2241,60 +2269,31 @@ where
         { src := s1, c1, dst := s2, c2,
           pf := mkApp (mkApp8 (fcNat "offset_le_of_le")
               a b s1 s2 (mkNatLit c1) (mkNatLit c2) h1 h2) h }
-    let (acc, seen) ← seedWord s1 (acc.push edge) seen
-    seedWord s2 acc seen
-  let rec visit (ty pf : Expr) (fuel : Nat) (acc : Array OffsetEdge) (seen : Array Expr) :
-      Meta.Grind.GoalM (Array OffsetEdge × Array Expr) := do
-    if fuel == 0 then return (acc, seen)
-    let ty := ty.consumeMData
-    if isAppArity ty ``And 2 then
-      let p1 := ty.getArg! 0
-      let p2 := ty.getArg! 1
-      let (acc, seen) ← visit p1 (mkApp3 (k0 ``And.left) p1 p2 pf) (fuel - 1) acc seen
-      return ← visit p2 (mkApp3 (k0 ``And.right) p1 p2 pf) (fuel - 1) acc seen
-    if let some (a, b) := natLtSides? ty then return ← addIneq a b pf true acc seen
-    if let some (a, b) := natLeSides? ty then return ← addIneq a b pf false acc seen
-    if isAppArity ty ``Not 1 then
-      let inner := (ty.getArg! 0).consumeMData
-      if let some (b, a) := natLeSides? inner then
-        return ← addIneq a b (mkApp3 (fcNat "lt_of_not_le") a b pf) true acc seen
-      if let some (b, a) := natLtSides? inner then
-        return ← addIneq a b (mkApp3 (fcNat "le_of_not_lt") a b pf) false acc seen
-    return (acc, seen)
-  let hyps ← collectCleanLCtxHyps
-  let rec scan (i : Nat) (acc : Array OffsetEdge) (seen : Array Expr) :
-      Meta.Grind.GoalM (Array OffsetEdge) := do
-    if i < hyps.size then
-      let (ty, pf) := hyps[i]!
-      let (acc, seen) ← visit ty pf 8 acc seen
-      scan (i + 1) acc seen
-    else return acc
-  scan 0 #[] #[]
+    (acc, seen) ← seedWord s1 (acc.push edge) seen
+    (acc, seen) ← seedWord s2 acc seen
+  return acc
 
 @[noinline] private def directBaseUpper? (s : Expr) : Meta.Grind.GoalM (Option (Nat × Expr)) := do
   if let some r ← bestEqcWordUpper? s then return some r
   if let some (u, v) := natAddSides? s then
     if let some (hu, pfu) ← bestEqcWordUpper? u then
       if let some (hv, pfv) ← bestEqcWordUpper? v then
-        let hi := hu + hv
-        if hi ≤ 2 ^ 128 then
-          return some (hi, mkApp8 (fcNat "add_le_const")
-            u v (mkNatLit hu) (mkNatLit hv) (mkNatLit hi) pfu pfv (mkBoolRefl ``Bool.true))
+        if hu + hv ≤ 2 ^ 128 then
+          return some (hu + hv, mkApp8 (fcNat "add_le_const") u v (mkNatLit hu) (mkNatLit hv)
+            (mkNatLit (hu + hv)) pfu pfv (mkBoolRefl ``Bool.true))
   return none
 
 private abbrev SymEdges := Array OffsetEdge × Array ElemEntry
-
 private structure SymGoalKey where
-  mvarId         : MVarId
-  nextIdx        : Nat
-  numFacts       : Nat
+  mvarId : MVarId
+  nextIdx : Nat
+  numFacts : Nat
   lctxNumIndices : Nat
-  lastFVarId     : Option FVarId
+  lastFVarId : Option FVarId
   deriving BEq, Nonempty
-
 private structure SymGoalCache where
-  key     : SymGoalKey
-  edges?  : Option SymEdges
+  key : SymGoalKey
+  edges? : Option SymEdges
   queries : Array (Expr × Option (Bool × Expr))
   deriving Nonempty
 
@@ -2341,7 +2340,7 @@ private def findSymCache? (arr : Array SymGoalCache) (m : MVarId) : Option (Fin 
     if let some idx := findSymCache? cur key.mvarId then
       let e := cur[idx]
       if e.key != key then cur else
-        let edges? := match newEdges? with | some _ => newEdges? | none => e.edges?
+        let edges? := newEdges? <|> e.edges?
         let queries := match newQuery? with
           | some q => if e.queries.size < 64 then e.queries.push q else e.queries
           | none => e.queries
@@ -2354,42 +2353,36 @@ private def findSymCache? (arr : Array SymGoalCache) (m : MVarId) : Option (Fin 
     some (u, fun sU offU hU => mkApp5 (fcNat "sub_offset_le") u v sU (mkNatLit offU) hU)
   else if let some (m, q) := natMulConstAtom? sA then
     match natDivSides? q with
-    | some (u, dE) =>
-      if (dE.nat? <|> dE.rawNatLit?) == some m then
+    | some (u, dE) => if (dE.nat? <|> dE.rawNatLit?) == some m then
         some (u, fun sU offU hU =>
-          mkApp5 (fcNat "mul_div_offset_le") (mkNatLit m) u sU (mkNatLit offU) hU)
-      else none
+          mkApp5 (fcNat "mul_div_offset_le") (mkNatLit m) u sU (mkNatLit offU) hU) else none
     | none => none
   else none
 
 @[noinline] private def appendDivEdgesPure (sA : Expr) (baseEdges : Array OffsetEdge) :
     Array OffsetEdge :=
   match natDivSides? sA with
-  | some (u, dE) =>
-    match dE.nat? <|> dE.rawNatLit? with
+  | some (u, dE) => match dE.nat? <|> dE.rawNatLit? with
     | some m => if !(m ≥ 2 && m ≤ 2 ^ 32) then baseEdges else
       let mLit := mkNatLit m; let bt := mkBoolRefl ``Bool.true
-      let rec loop (i : Nat) (acc : Array OffsetEdge) : Array OffsetEdge :=
-        if h : i < baseEdges.size then
-          let e : OffsetEdge := baseEdges[i]
-          let acc := if e.src == u && e.c1 + (m - 1) ≥ e.c2 then
-            match natMulConstAtom? e.dst with
-            | some (m', y) => if m' == m then
-                let d := (e.c1 + (m - 1) - e.c2) / m
-                let pfD := mkApp3 (mkApp6 (fcNat "div_offset_le")
-                    mLit u y (mkNatLit e.c1) (mkNatLit e.c2) (mkNatLit d)) bt bt e.pf
-                acc.push { src := sA, c1 := d, dst := y, c2 := 0, pf := pfD }
-              else acc
-            | none => acc
-          else acc
-          loop (i + 1) acc
+      baseEdges.foldl (init := baseEdges) fun acc e =>
+        if e.src == u && e.c1 + (m - 1) ≥ e.c2 then
+          match natMulConstAtom? e.dst with
+          | some (m', y) => if m' == m then
+              let d := (e.c1 + (m - 1) - e.c2) / m
+              let pfD := mkApp3 (mkApp6 (fcNat "div_offset_le")
+                  mLit u y (mkNatLit e.c1) (mkNatLit e.c2) (mkNatLit d)) bt bt e.pf
+              acc.push { src := sA, c1 := d, dst := y, c2 := 0, pf := pfD }
+            else acc
+          | none => acc
         else acc
-      loop 0 baseEdges
     | none => baseEdges
   | none => baseEdges
 
 @[noinline] private def proveNatIneqGoal? (cachedEdges? : Option SymEdges) (a b : Expr)
     (strict : Bool) : Meta.Grind.GoalM (Option Expr × Option SymEdges) := do
+  let ineqs ← collectLCtxIneqs
+  if let some pf ← tryDirectLCtxIneq? ineqs a b strict then return (some pf, none)
   let z := mkNatLit 0; let mut newEdges? : Option SymEdges := none
   let elemRef ← IO.mkRef (match cachedEdges? with | some (_, es) => es | none => #[])
   let mut na ← normNatAffGoal elemRef a; let mut nb ← normNatAffGoal elemRef b
@@ -2410,7 +2403,7 @@ private def findSymCache? (arr : Array SymGoalCache) (m : MVarId) : Option (Fin 
     | none =>
       let qHadElems := !(← elemRef.get).isEmpty
       let hElemRef ← IO.mkRef (#[] : Array ElemEntry)
-      let es ← harvestOffsetEdges hElemRef; let hElems ← hElemRef.get
+      let es ← harvestOffsetEdges hElemRef ineqs; let hElems ← hElemRef.get
       newEdges? := some (es, hElems)
       if qHadElems && !hElems.isEmpty then
         let reRef ← IO.mkRef hElems
@@ -2462,7 +2455,7 @@ private def findSymCache? (arr : Array SymGoalCache) (m : MVarId) : Option (Fin 
       if ← Meta.Grind.isEqv ka kb then pf? := some (← Meta.Grind.mkEqProof ka kb)
   if pf?.isNone then
     let elemRef ← IO.mkRef (match cachedEdges? with | some (_, es) => es | none => #[])
-    let na ← normNatAffGoal elemRef a; let nb ← normNatAffGoal elemRef b
+    let na ← normNatAffGoal elemRef a 5 false; let nb ← normNatAffGoal elemRef b 5 false
     if na.base? == nb.base? && na.off == nb.off then
       let mid := na.normExpr
       pf? := some ((chainNatEq a mid b na.pf?
