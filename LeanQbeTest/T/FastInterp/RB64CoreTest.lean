@@ -21,11 +21,11 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 # RB64-PR0 Core Conformance, Lowering Parity, Compiler & Axiom Tests
 
 Validates:
-1. RV64I/Zbb conformance, `*zw` zero-extension, `srlzw`/`srlizw` canonical-operand traps, and
-   `sraizw` hot-tier lowering (`0` cold escapes).
-2. 1:1 FI division intrinsics (`udivt`, `uremt`, `sdivt`, `sremt`, `udivz`, `sdivz`).
-3. Analysis-free lowering windows (`W2`, `W2'`, `W2''`, `W3`, `W4`), `Prog.privOk`, and safe
-   window-free fallback when `privOk = false`.
+1. RV64I/Zbb conformance, `*zw` zero-extension, total `srlzw`, and RV64 `sraiw`
+   (`0` cold escapes).
+2. 1:1 FI division intrinsics (`udivt`, `uremt`, `sdivt`, `sremt`, `udivz`, `sdivz`) with typed
+   `RB64.Width` tags (`w8 | w16 | w32 | w64`).
+3. Analysis-free lowering windows (`W2`, `W3`, `W4`) and 1:1 `lhu`/`sh` (`disp = 0`).
 4. Direct `QbeToRB64.compileModule` → `RB64.compileVM` parity vs legacy `FastInterp.compile` on
    `collatzFiMod` and a multi-op QBE test module (`dirtyOk == true`, `checkPacked == true`).
 5. `<= std3` axiom audit on `RB64.SemLemmas` and `RB64.Statements.rb64_verifiedModSpec_of`.
@@ -59,7 +59,7 @@ private def runFI (P : FastInterp.Prog) (entry : String) (args : List UInt64)
   | .done rs _ => some rs
   | _ => none
 
-/-! ## 1. Zero-Extended `*zw` Ops, Canonical-Operand Contract, & Hot `sraizw` -/
+/-! ## 1. Zero-Extended `*zw` Ops, Total `srlzw`, & RV64 `sraiw` -/
 
 #guard
   let P : RB64.Prog := {
@@ -71,10 +71,11 @@ private def runFI (P : FastInterp.Prog) (entry : String) (args : List UInt64)
       .subzw 4 1 0,            -- 2
       .mulzw 5 2 4,            -- 0
       .sllizw 6 1 31,          -- 0x80000000
-      .srlizw 7 6 30,          -- 2 (canonical input)
-      .sraizw 8 6 31,          -- 0xffffffff (zero-extended)
+      .srli 7 6 30,            -- 2
+      .sraiw 8 6 31,           -- 0xffffffffffffffff
+      .zextw 8 8,              -- 0xffffffff (zero-extended)
       .sllzw 9 1 7,            -- 4
-      .srlzw 10 6 4,           -- 0x20000000 (canonical input)
+      .srlzw 10 6 4,           -- 0x20000000
       .srazw 11 6 4,           -- 0xe0000000 (zero-extended)
       .sextb 12 0,             -- -1
       .sexth 13 0,             -- -1
@@ -96,48 +97,51 @@ private def runFI (P : FastInterp.Prog) (entry : String) (args : List UInt64)
       .xor 0 0 16,
       .bret 0
     ]
-    fns := #[RB64.FnInfo.ofSimple 0 31 0 1 17]
+    fns := #[RB64.FnInfo.ofSimple 0 32 0 1 17]
     fnNames := #["main"]
   }
   match RB64.compileVM P with
   | .error _ => false
   | .ok cp =>
-    P.wf && P.closed && P.privOk && cp.isReady &&
+    P.wf && P.closed && cp.isReady &&
       runRB64 P "main" [] == some [0xffffffffbfff0007] &&
       runFI cp.lir "main" [] == runRB64 P "main" [] &&
       runFI cp.optLir "main" [] == runRB64 P "main" []
 
--- `sraizw` lowers to hot secondary + primary ops (zero cold escapes in `packProg`).
+-- `sraiw` + `zextw` lowers 1:1 with zero cold escapes in `packProg`.
 #guard
   let P : RB64.Prog := {
     code := #[
       .movi 0 0x80000000,
-      .sraizw 1 0 4,
+      .sraiw 1 0 4,
+      .zextw 2 1,
       .bret 1
     ]
-    fns := #[RB64.FnInfo.ofSimple 0 3 0 1 2]
-    fnNames := #["sraizw_hot"]
+    fns := #[RB64.FnInfo.ofSimple 0 4 0 2 3]
+    fnNames := #["sraiw_hot"]
   }
   match RB64.compileVM P with
   | .error _ => false
   | .ok cp =>
     cp.isReady && cp.coldCount == 0 &&
-      runRB64 P "sraizw_hot" [] == some [0xf8000000] &&
-      runFI cp.optLir "sraizw_hot" [] == some [0xf8000000]
+      runRB64 P "sraiw_hot" [] == some [0xfffffffff8000000, 0xf8000000] &&
+      runFI cp.lir "sraiw_hot" [] == some [0xfffffffff8000000, 0xf8000000] &&
+      runFI cp.optLir "sraiw_hot" [] == some [0xfffffffff8000000, 0xf8000000]
 
--- Canonical-operand trap contract on `srlzw` and `srlizw` (`a = 0x1_0000_0000` traps).
+-- `srlzw` is total (`a >>> (b &&& 31)` — no trap on non-zero upper 32 bits).
 #guard
-  let pImm : RB64.Prog := {
-    code := #[.movi 0 0x100000000, .srlizw 1 0 1, .bret 1]
-    fns := #[RB64.FnInfo.ofSimple 0 3 0 1 2]
-    fnNames := #["t"]
-  }
   let pReg : RB64.Prog := {
     code := #[.movi 0 0x100000000, .movi 1 1, .srlzw 2 0 1, .bret 2]
     fns := #[RB64.FnInfo.ofSimple 0 4 0 1 3]
     fnNames := #["t"]
   }
-  pImm.wf && pReg.wf && runRB64Trap pImm "t" [] && runRB64Trap pReg "t" []
+  match RB64.compileVM pReg with
+  | .error _ => false
+  | .ok cp =>
+    pReg.wf && pReg.closed && cp.isReady &&
+      runRB64 pReg "t" [] == some [0x80000000] &&
+      runFI cp.lir "t" [] == some [0x80000000] &&
+      runFI cp.optLir "t" [] == some [0x80000000]
 
 /-! ## 2. 1:1 FI Division Intrinsics & Zbb Bitmanip Conformance -/
 
@@ -153,12 +157,12 @@ private def runFI (P : FastInterp.Prog) (entry : String) (args : List UInt64)
       .movi 6 0xff,           -- -1 in i8
       .udivt 7 0 1,           -- 8
       .uremt 8 0 1,           -- 2
-      .sdivt 9 0 1 0 mask64,  -- 8
-      .sremt 10 0 1 0 mask64, -- 2
+      .sdivt 9 0 1 .w64,      -- 8
+      .sremt 10 0 1 .w64,     -- 2
       .udivz 11 0 2,          -- 0
-      .sdivz 12 3 4 0 mask64, -- INT64_MIN
-      .sdivz 13 5 6 56 0xff,  -- 0x80 (i8 intMin / -1)
-      .sdivz 14 5 2 56 0xff,  -- 0 (i8 / 0)
+      .sdivz 12 3 4 .w64,     -- INT64_MIN
+      .sdivz 13 5 6 .w8,      -- 0x80 (i8 intMin / -1)
+      .sdivz 14 5 2 .w8,      -- 0 (i8 / 0)
       .bret 7
     ]
     fns := #[RB64.FnInfo.ofSimple 0 16 0 8 15]
@@ -173,7 +177,7 @@ private def runFI (P : FastInterp.Prog) (entry : String) (args : List UInt64)
     code := #[
       .movi 0 0x8000000000000000,
       .movi 1 0xffffffffffffffff,
-      .sdivt 2 0 1 0 mask64,
+      .sdivt 2 0 1 .w64,
       .bret 2
     ]
     fns := #[RB64.FnInfo.ofSimple 0 4 0 1 3]
@@ -225,46 +229,48 @@ private def runFI (P : FastInterp.Prog) (entry : String) (args : List UInt64)
   let P : RB64.Prog := {
     code := #[
       .movi 0 0x1000,
+      .addi 12 0 2,           -- 0x1002 for disp=0 sh/lhu
       .movi 1 0x80,
       .sb 1 0 0,
       .movi 2 0x8001,
-      .sh 2 0 2,              -- disp != 0 uses scratch slot
+      .sh 2 12 0,
       .movi 3 0x80000002,
       .sw 3 0 4,
       .movi 4 0xfedcba9876543210,
       .sd 4 0 8,
-      .lb 5 0 0,
-      .lbu 6 0 0,
-      .lh 7 0 2,
-      .lhu 8 0 2,
-      .lw 9 0 4,
-      .lwu 10 0 4,
-      .ld 11 0 8,
-      .blt 5 6 18,            -- -128 <s 128 taken (uses scratch slot)
+      .lbu 5 0 0,
+      .lhu 6 12 0,
+      .lwu 7 0 4,
+      .ld 8 0 8,
+      .bltu 5 6 16,           -- 0x80 <u 0x8001 taken
       .trap,
-      .bge 6 5 20,            -- 128 >=s -128 taken
-      .trap,
-      .bltu 6 5 22,
-      .trap,
-      .bgeu 5 6 24,
+      .bgeu 6 5 18,           -- 0x8001 >=u 0x80 taken
       .trap,
       .bret 5
     ]
-    fns := #[⟨0, 25, 0, 7, 13, 12⟩]
+    fns := #[RB64.FnInfo.ofSimple 0 19 0 4 13]
     fnNames := #["mem_br"]
+  }
+  let pBadSh : RB64.Prog := {
+    code := #[.sh 0 1 2, .bret 0]
+    fns := #[RB64.FnInfo.ofSimple 0 2 2 1 2]
+    fnNames := #["bad_sh"]
+  }
+  let pBadLhu : RB64.Prog := {
+    code := #[.lhu 0 1 2, .bret 0]
+    fns := #[RB64.FnInfo.ofSimple 0 2 2 1 2]
+    fnNames := #["bad_lhu"]
   }
   match RB64.compileVM P with
   | .error _ => false
   | .ok cp =>
-    P.wf && P.closed && P.privOk && cp.isReady &&
-      runRB64 P "mem_br" [] m0 ==
-        some [0xffffffffffffff80, 0x80, 0xffffffffffff8001, 0x8001,
-              0xffffffff80000002, 0x80000002, 0xfedcba9876543210] &&
+    P.wf && P.closed && !(pBadSh.wf) && !(pBadLhu.wf) && cp.isReady &&
+      runRB64 P "mem_br" [] m0 == some [0x80, 0x8001, 0x80000002, 0xfedcba9876543210] &&
       runFI cp.lir "mem_br" [] m0 == runRB64 P "mem_br" [] m0 &&
       runFI cp.optLir "mem_br" [] m0 == runRB64 P "mem_br" [] m0
 
--- Exercises all 5 lowering window families (`W2`, `W2'`, `W2''`, `W3`, `W4`) and checks
--- exact `WindowStats` counts + `privOk` + `dirtyOk` + parity.
+-- Exercises all 3 lowering window families (`W2`, `W3`, `W4`) and checks exact `WindowStats` +
+-- `dirtyOk` + parity.
 #guard
   let P : RB64.Prog := {
     code := #[
@@ -276,68 +282,31 @@ private def runFI (P : FastInterp.Prog) (entry : String) (args : List UInt64)
       .sextb 3 0,
       .slti 3 3 0,
       .xori 3 3 1,                -- (-2 >=s 0) = 0
-      -- W2' (3-op): sextb + sextb(priv=10) + slt -> cmp 6
-      .sextb 4 0,
-      .sextb 10 1,
-      .slt 4 4 10,                -- (-2 <s 5) = 1
-      -- W2' (4-op): sextb + sextb(priv=10) + slt + xori 1 -> cmp 9
-      .sextb 5 1,
-      .sextb 10 0,
-      .slt 5 5 10,
-      .xori 5 5 1,                -- (5 >=s -2) = 1
       -- W3: sltu + xori 1 -> cmp 5
-      .sltu 6 1 0,
-      .xori 6 6 1,                -- (5 >=u 0xfe) = 0
+      .sltu 4 1 0,
+      .xori 4 4 1,                -- (5 >=u 0xfe) = 0
       -- W4: clz + addi (-32), ori (1<<8) + ctz, rev8 + srli 48
-      .clz 7 1,
-      .addi 7 7 (0 - 32),         -- clz32(5) = 29
-      .ori 8 1 256,
-      .ctz 8 8,                   -- ctz8(5) = 0
-      .rev8 9 0,
-      .srli 9 9 48,               -- bswap16(0x00fe) = 0xfe00
-      -- W2'' (3-op): sextb(priv=10) + sextb(priv=11) + blt -> cmp 6 + jnz
-      .sextb 10 0,
-      .sextb 11 1,
-      .blt 10 11 24,
-      .trap,
+      .clz 5 1,
+      .addi 5 5 (0 - 32),         -- clz32(5) = 29
+      .ori 6 1 256,
+      .ctz 6 6,                   -- ctz8(5) = 0
+      .rev8 7 0,
+      .srli 7 7 48,               -- bswap16(0x00fe) = 0xfe00
       .bret 2
     ]
-    fns := #[⟨0, 25, 2, 8, 12, 10⟩]
+    fns := #[RB64.FnInfo.ofSimple 0 14 2 6 8]
     fnNames := #["wins"]
   }
   match RB64.compileVM P with
   | .error _ => false
   | .ok cp =>
-    P.wf && P.closed && P.privOk && cp.isReady &&
+    P.wf && P.closed && cp.isReady &&
       cp.windowStats.w2 == 2 &&
-      cp.windowStats.w2p == 2 &&
-      cp.windowStats.w2pp == 1 &&
       cp.windowStats.w3 == 1 &&
       cp.windowStats.w4 == 3 &&
-      runRB64 P "wins" [0xfe, 5] == some [1, 0, 1, 1, 0, 29, 0, 0xfe00] &&
+      runRB64 P "wins" [0xfe, 5] == some [1, 0, 0, 29, 0, 0xfe00] &&
       runFI cp.lir "wins" [0xfe, 5] == runRB64 P "wins" [0xfe, 5] &&
       runFI cp.optLir "wins" [0xfe, 5] == runRB64 P "wins" [0xfe, 5]
-
--- Window-free fallback when `privOk = false` remains sound and produces exact results.
-#guard
-  let P : RB64.Prog := {
-    code := #[
-      .movi 1 40,
-      .addi 1 1 2,
-      .blt 0 1 4,
-      .trap,
-      .bret 1
-    ]
-    -- privBase = 1, but slot 1 is used outside any window -> privOk = false!
-    fns := #[⟨0, 5, 1, 1, 2, 1⟩]
-    fnNames := #["fallback"]
-  }
-  match RB64.lower P with
-  | .error _ => false
-  | .ok lir =>
-    P.wf && P.closed && !(P.privOk) && lir.wf &&
-      runRB64 P "fallback" [10] == some [42] &&
-      runFI lir "fallback" [10] == some [42]
 
 /-! ## 4. End-to-End `QbeToRB64.compileModule` → `RB64.compileVM` vs Legacy `FastInterp.compile` -/
 
@@ -357,7 +326,7 @@ private def runFI (P : FastInterp.Prog) (entry : String) (args : List UInt64)
       let parLowOk := match RB64.lowerPar R 4 1 with
         | .ok lir' => lir' == cp.lir
         | _ => false
-      R.wf && R.closed && R.privOk && cp.isReady && parCompOk && parLowOk &&
+      R.wf && R.closed && cp.isReady && parCompOk && parLowOk &&
         runRB64 R "collatz_check" [27, 200] == some [1] &&
         runFI cp.lir "collatz_check" [27, 200] == runFI leg "collatz_check" [27, 200] &&
         runFI cp.optLir "collatz_check" [27, 200] == runFI leg "collatz_check" [27, 200] &&
@@ -421,7 +390,7 @@ private def rb64ParityMod : Module :=
       let m0 := seedMemRange 0x2000#64 16 0
       let args1 : List UInt64 := [1000, 7, 0xfffffff0, 0, 0x80, 0, 0x1234, 0x2000]
       let args2 : List UInt64 := [987654321, 13, 0x80000000, 0xffffffff, 0xfe, 5, 0xabcd, 0x2000]
-      R.wf && R.closed && R.privOk && cp.isReady &&
+      R.wf && R.closed && cp.isReady &&
         runRB64 R "arith_mix" args1 m0 == runFI leg "arith_mix" args1 m0 &&
         runFI cp.lir "arith_mix" args1 m0 == runFI leg "arith_mix" args1 m0 &&
         runFI cp.optLir "arith_mix" args1 m0 == runFI leg "arith_mix" args1 m0 &&
@@ -439,7 +408,6 @@ private def rb64ParityMod : Module :=
 #assert_std3 LeanQbe.T.FastInterp.RB64.prog_wf_fn_props
 #assert_std3 LeanQbe.T.FastInterp.RB64.wfRange_getElem
 #assert_std3 LeanQbe.T.FastInterp.RB64.closed_next_in_range
-#assert_std3 LeanQbe.T.FastInterp.RB64.frameAgreeBelow_initFrame
 #assert_std3 LeanQbe.T.FastInterp.RB64.rb64_verifiedModSpec_of
 
 #eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
@@ -461,14 +429,8 @@ private def rb64ParityMod : Module :=
   ``LeanQbe.T.FastInterp.RB64.prog_closed_fn,
   ``LeanQbe.T.FastInterp.RB64.wfRange_getElem,
   ``LeanQbe.T.FastInterp.RB64.closed_next_in_range,
-  ``LeanQbe.T.FastInterp.RB64.frameAgreeBelow_frameGet,
-  ``LeanQbe.T.FastInterp.RB64.frameAgreeBelow_frameSet_both,
-  ``LeanQbe.T.FastInterp.RB64.frameAgreeBelow_frameSet_ge_left,
-  ``LeanQbe.T.FastInterp.RB64.frameAgreeBelow_readSlice,
-  ``LeanQbe.T.FastInterp.RB64.frameAgreeBelow_writeSlice,
-  ``LeanQbe.T.FastInterp.RB64.frameAgreeBelow_initFrame,
-  ``LeanQbe.T.FastInterp.RB64.step_of_codeAt_srlzw_ok,
-  ``LeanQbe.T.FastInterp.RB64.step_of_codeAt_srlzw_trap,
+  ``LeanQbe.T.FastInterp.RB64.step_of_codeAt_srlzw,
+  ``LeanQbe.T.FastInterp.RB64.step_of_codeAt_sraiw,
   ``LeanQbe.T.FastInterp.RB64.step_of_codeAt_udivt,
   ``LeanQbe.T.FastInterp.RB64.step_of_codeAt_sdivz,
   ``LeanQbe.T.FastInterp.RB64.step_of_codeAt_bcall,

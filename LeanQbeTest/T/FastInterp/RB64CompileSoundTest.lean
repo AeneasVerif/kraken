@@ -19,7 +19,7 @@ Validates:
 1. Exact signature conformance of all PR3 headlines against frozen `RB64.Statements` contracts:
    `CompileModuleWf`, `CompileModuleSoundOfBundle`, `CompileModuleSoundOf`, `CompileModuleParEq`,
    `EmitLoadSound`, `EmitStoreSound`, `EmitRetSound`, plus `reqSlots_lt_of_compile`.
-2. Runtime `#guard` checks on `collatzFiMod` verifying `R.wf && R.closed && R.privOk`,
+2. Runtime `#guard` checks on `collatzFiMod` verifying `R.wf && R.closed`,
    `fnReqSlots < 65536`, and `compileModulePar = compileModule`.
 3. `<= std3` axiom audit (`#assert_std3` + `AxiomAudit.checkDeclsStd3`) on every PR3 headline.
 -/
@@ -54,7 +54,7 @@ example {M : Module} {R : RB64.Prog} (hc : QbeToRB64.compileModule M = .ok R)
   let M := LeanQbe.T.Examples.FastInterp.collatzFiMod
   match QbeToRB64.compileModule M, QbeToRB64.compileModulePar M 4 1 with
   | .ok R, .ok Rpar =>
-    R.wf && R.closed && R.privOk && (Rpar == R) &&
+    R.wf && R.closed && (Rpar == R) &&
       M.fns.all fun fn => QbeToRB64.fnReqSlots (fnToTFlatFn fn) < 65536
   | _, _ => false
 

@@ -454,15 +454,14 @@ theorem reachIn_emitMoveArg {R : RB64.Prog} {info : RB64.FnInfo}
     (hval : encVal vr = encVal va)
     (hcode : RB64.CodeSliceAt R.code s.pc (QbeToRB64.emitMoveArg vs.length a))
     (hrel : EnvRel vs s.frame)
-    (hreq : vs.length + 1 ≤ info.privBase.toNat)
-    (hpriv : info.privBase.toNat < info.numSlots.toNat)
+    (hreq : vs.length + 1 ≤ info.numSlots.toNat)
     (hlen : s.frame.length = info.numSlots.toNat)
     (ha : evalArg vs a = some va) :
     ∃ frame',
       RB64.ReachIn R (QbeToRB64.emitMoveArg vs.length a).length s
         { s with pc := s.pc + (QbeToRB64.emitMoveArg vs.length a).length, frame := frame' } ∧
       frame'.length = info.numSlots.toNat ∧
-      vs.length + 1 ≤ info.privBase.toNat ∧
+      vs.length + 1 ≤ info.numSlots.toNat ∧
       EnvRel (pushTup (as := [tr]) (vr, ()) vs) frame' ∧
       (∀ k, k < vs.length → frame'[k]? = s.frame[k]?) := by
   dsimp only [QbeToRB64.emitMoveArg] at hcode ⊢
@@ -493,8 +492,7 @@ theorem reachIn_emitMovi {R : RB64.Prog} {info : RB64.FnInfo}
     {tr : Ty} (vr : Val tr) (imm : UInt64) (hval : imm = encVal vr)
     (hcode : RB64.CodeSliceAt R.code s.pc [.movi (UInt16.ofNat vs.length) imm])
     (hrel : EnvRel vs s.frame)
-    (hreq : vs.length + 1 ≤ info.privBase.toNat)
-    (hpriv : info.privBase.toNat < info.numSlots.toNat)
+    (hreq : vs.length + 1 ≤ info.numSlots.toNat)
     (hlen : s.frame.length = info.numSlots.toNat) :
     ∃ frame',
       RB64.ReachIn R ([.movi (UInt16.ofNat vs.length) imm] : List RB64.Instr).length s
@@ -502,7 +500,7 @@ theorem reachIn_emitMovi {R : RB64.Prog} {info : RB64.FnInfo}
           pc := s.pc + ([.movi (UInt16.ofNat vs.length) imm] : List RB64.Instr).length
           frame := frame' } ∧
       frame'.length = info.numSlots.toNat ∧
-      vs.length + 1 ≤ info.privBase.toNat ∧
+      vs.length + 1 ≤ info.numSlots.toNat ∧
       EnvRel (pushTup (as := [tr]) (vr, ()) vs) frame' ∧
       (∀ k, k < vs.length → frame'[k]? = s.frame[k]?) := by
   have hget := codeSliceAt_singleton_get hcode
@@ -521,13 +519,12 @@ theorem reachIn_emitMovi2 {R : RB64.Prog} {info : RB64.FnInfo}
     (hcode : RB64.CodeSliceAt R.code s.pc
       [.movi (UInt16.ofNat vs.length) i0, .movi (UInt16.ofNat (vs.length + 1)) i1])
     (hrel : EnvRel vs s.frame)
-    (hreq : vs.length + 2 ≤ info.privBase.toNat)
-    (hpriv : info.privBase.toNat < info.numSlots.toNat)
+    (hreq : vs.length + 2 ≤ info.numSlots.toNat)
     (hlen : s.frame.length = info.numSlots.toNat) :
     ∃ frame',
       RB64.ReachIn R 2 s { s with pc := s.pc + 2, frame := frame' } ∧
       frame'.length = info.numSlots.toNat ∧
-      vs.length + 2 ≤ info.privBase.toNat ∧
+      vs.length + 2 ≤ info.numSlots.toNat ∧
       EnvRel (pushTup (as := [t0, t1]) (r0, r1, ()) vs) frame' ∧
       (∀ k, k < vs.length → frame'[k]? = s.frame[k]?) := by
   rcases codeSliceAt_cons.mp hcode with ⟨hg0, hrest⟩
@@ -564,8 +561,7 @@ theorem reachIn_emitUnary_val {R : RB64.Prog} {info : RB64.FnInfo}
           frame := AVM.frameSet st.frame d (fn (AVM.frameGet st.frame sa)) })
     (hcode : RB64.CodeSliceAt R.code s.pc (QbeToRB64.emitUnary vs.length a mk))
     (hrel : EnvRel vs s.frame)
-    (hreq : vs.length + 1 ≤ info.privBase.toNat)
-    (hpriv : info.privBase.toNat < info.numSlots.toNat)
+    (hreq : vs.length + 1 ≤ info.numSlots.toNat)
     (hlen : s.frame.length = info.numSlots.toNat)
     (ha : evalArg vs a = some va) :
     ∃ frame',
@@ -609,18 +605,17 @@ theorem reachIn_emitUnary {R : RB64.Prog} {info : RB64.FnInfo}
     (hf : fn (encVal va) = encVal vr)
     (hcode : RB64.CodeSliceAt R.code s.pc (QbeToRB64.emitUnary vs.length a mk))
     (hrel : EnvRel vs s.frame)
-    (hreq : vs.length + 1 ≤ info.privBase.toNat)
-    (hpriv : info.privBase.toNat < info.numSlots.toNat)
+    (hreq : vs.length + 1 ≤ info.numSlots.toNat)
     (hlen : s.frame.length = info.numSlots.toNat)
     (ha : evalArg vs a = some va) :
     ∃ frame',
       RB64.ReachIn R (QbeToRB64.emitUnary vs.length a mk).length s
         { s with pc := s.pc + (QbeToRB64.emitUnary vs.length a mk).length, frame := frame' } ∧
       frame'.length = info.numSlots.toNat ∧
-      vs.length + 1 ≤ info.privBase.toNat ∧
+      vs.length + 1 ≤ info.numSlots.toNat ∧
       EnvRel (pushTup (as := [tr]) (vr, ()) vs) frame' ∧
       (∀ k, k < vs.length → frame'[k]? = s.frame[k]?) := by
-  rcases reachIn_emitUnary_val h65 s vs a va mk fn hstep hcode hrel hreq hpriv hlen ha with
+  rcases reachIn_emitUnary_val h65 s vs a va mk fn hstep hcode hrel hreq hlen ha with
     ⟨f, hr, hflen, hpres, hval⟩
   rw [hf] at hval
   exact ⟨f, hr, hflen, hreq, envRel_push1 hrel (by omega) (by omega) (by omega) hpres vr hval,
@@ -634,8 +629,7 @@ theorem reachIn_append_unary_d {R : RB64.Prog} {info : RB64.FnInfo}
     (hflen1 : f1.length = info.numSlots.toNat)
     (hpres1 : ∀ k, k < vs.length → f1[k]? = s.frame[k]?)
     (hv0 : f1[vs.length]? = some v0)
-    (hreq : vs.length + 1 ≤ info.privBase.toNat)
-    (hpriv : info.privBase.toNat < info.numSlots.toNat)
+    (hreq : vs.length + 1 ≤ info.numSlots.toNat)
     (hc2 : RB64.CodeSliceAt R.code (s.pc + xs.length) [ins])
     (hstep : ∀ (st : AVM.State),
       R.code[st.pc]? = some ins →
@@ -670,8 +664,7 @@ theorem reachIn_emitMaskTo {R : RB64.Prog} {info : RB64.FnInfo}
     (hflen1 : f1.length = info.numSlots.toNat)
     (hpres1 : ∀ k, k < vs.length → f1[k]? = s.frame[k]?)
     (hv0 : f1[vs.length]? = some v0)
-    (hreq : vs.length + 1 ≤ info.privBase.toNat)
-    (hpriv : info.privBase.toNat < info.numSlots.toNat)
+    (hreq : vs.length + 1 ≤ info.numSlots.toNat)
     (hc2 : RB64.CodeSliceAt R.code (s.pc + xs.length)
       (QbeToRB64.emitMaskTo (UInt16.ofNat vs.length) n)) :
     ∃ frame',
@@ -694,7 +687,7 @@ theorem reachIn_emitMaskTo {R : RB64.Prog} {info : RB64.FnInfo}
     · subst h32
       simp only [beq_self_eq_true, ↓reduceIte] at hc2 ⊢
       rw [widthMask_32]
-      exact reachIn_append_unary_d h65 s vs zext32 hr1 hflen1 hpres1 hv0 hreq hpriv hc2
+      exact reachIn_append_unary_d h65 s vs zext32 hr1 hflen1 hpres1 hv0 hreq hc2
         (fun _ hg => step_of_codeAt_zextw hg)
     · have h32f : (n == 32) = false := beq_false_of_ne h32
       simp only [h32f, Bool.false_eq_true, ↓reduceIte] at hc2 ⊢
@@ -702,12 +695,12 @@ theorem reachIn_emitMaskTo {R : RB64.Prog} {info : RB64.FnInfo}
       · subst h16
         simp only [beq_self_eq_true, ↓reduceIte] at hc2 ⊢
         rw [widthMask_16]
-        exact reachIn_append_unary_d h65 s vs zext16 hr1 hflen1 hpres1 hv0 hreq hpriv hc2
+        exact reachIn_append_unary_d h65 s vs zext16 hr1 hflen1 hpres1 hv0 hreq hc2
           (fun _ hg => step_of_codeAt_zexth hg)
       · have h16f : (n == 16) = false := beq_false_of_ne h16
         simp only [h16f, Bool.false_eq_true, ↓reduceIte] at hc2 ⊢
         exact reachIn_append_unary_d h65 s vs (· &&& widthMask n) hr1 hflen1 hpres1 hv0
-          hreq hpriv hc2 (fun _ hg => step_of_codeAt_andi hg)
+          hreq hc2 (fun _ hg => step_of_codeAt_andi hg)
 
 theorem reachIn_emitBinComm_val {R : RB64.Prog} {info : RB64.FnInfo}
     (h65 : info.numSlots.toNat < 65536) (s : AVM.State) (vs : List ((t : Ty) × Val t))
@@ -730,8 +723,7 @@ theorem reachIn_emitBinComm_val {R : RB64.Prog} {info : RB64.FnInfo}
     (hcomm : fn (encVal vb) (encVal va) = fn (encVal va) (encVal vb))
     (hcode : RB64.CodeSliceAt R.code s.pc (QbeToRB64.emitBinComm vs.length a b mkRR mkRI))
     (hrel : EnvRel vs s.frame)
-    (hreq : vs.length + 1 ≤ info.privBase.toNat)
-    (hpriv : info.privBase.toNat < info.numSlots.toNat)
+    (hreq : vs.length + 1 ≤ info.numSlots.toNat)
     (hlen : s.frame.length = info.numSlots.toNat)
     (ha : evalArg vs a = some va) (hb : evalArg vs b = some vb) :
     ∃ frame',
@@ -817,8 +809,7 @@ theorem reachIn_emitBinComm {R : RB64.Prog} {info : RB64.FnInfo}
     (hf2 : fn (encVal vb) (encVal va) = encVal vr)
     (hcode : RB64.CodeSliceAt R.code s.pc (QbeToRB64.emitBinComm vs.length a b mkRR mkRI))
     (hrel : EnvRel vs s.frame)
-    (hreq : vs.length + 1 ≤ info.privBase.toNat)
-    (hpriv : info.privBase.toNat < info.numSlots.toNat)
+    (hreq : vs.length + 1 ≤ info.numSlots.toNat)
     (hlen : s.frame.length = info.numSlots.toNat)
     (ha : evalArg vs a = some va) (hb : evalArg vs b = some vb) :
     ∃ frame',
@@ -827,11 +818,11 @@ theorem reachIn_emitBinComm {R : RB64.Prog} {info : RB64.FnInfo}
           pc := s.pc + (QbeToRB64.emitBinComm vs.length a b mkRR mkRI).length
           frame := frame' } ∧
       frame'.length = info.numSlots.toNat ∧
-      vs.length + 1 ≤ info.privBase.toNat ∧
+      vs.length + 1 ≤ info.numSlots.toNat ∧
       EnvRel (pushTup (as := [tr]) (vr, ()) vs) frame' ∧
       (∀ k, k < vs.length → frame'[k]? = s.frame[k]?) := by
   rcases reachIn_emitBinComm_val h65 s vs a b va vb mkRR mkRI fn hstepRR hstepRI
-      (hf2.trans hf1.symm) hcode hrel hreq hpriv hlen ha hb with
+      (hf2.trans hf1.symm) hcode hrel hreq hlen ha hb with
     ⟨f, hr, hflen, hpres, hval⟩
   rw [hf1] at hval
   exact ⟨f, hr, hflen, hreq, envRel_push1 hrel (by omega) (by omega) (by omega) hpres vr hval,
@@ -842,8 +833,7 @@ theorem reachIn_emitSubW_val {R : RB64.Prog} {info : RB64.FnInfo}
     {t : Ty} (a b : Arg K t) (va vb : Val t) (is32 : Bool)
     (hcode : RB64.CodeSliceAt R.code s.pc (QbeToRB64.emitSubW vs.length a b is32))
     (hrel : EnvRel vs s.frame)
-    (hreq : vs.length + 1 ≤ info.privBase.toNat)
-    (hpriv : info.privBase.toNat < info.numSlots.toNat)
+    (hreq : vs.length + 1 ≤ info.numSlots.toNat)
     (hlen : s.frame.length = info.numSlots.toNat)
     (ha : evalArg vs a = some va) (hb : evalArg vs b = some vb) :
     let res := if is32 then (encVal va - encVal vb) &&& RB64.mask32 else encVal va - encVal vb
@@ -1024,8 +1014,7 @@ theorem reachIn_emitShiftFixed {R : RB64.Prog} {info : RB64.FnInfo}
     (hfRI : fnRI (UInt8.ofNat (vb.toNat % n)) (encVal va) = encVal vr)
     (hcode : RB64.CodeSliceAt R.code s.pc (QbeToRB64.emitShiftFixed vs.length n a b mkRR mkRI))
     (hrel : EnvRel vs s.frame)
-    (hreq : vs.length + 1 ≤ info.privBase.toNat)
-    (hpriv : info.privBase.toNat < info.numSlots.toNat)
+    (hreq : vs.length + 1 ≤ info.numSlots.toNat)
     (hlen : s.frame.length = info.numSlots.toNat)
     (ha : evalArg vs a = some va) (hb : evalArg vs b = some vb) :
     ∃ frame',
@@ -1034,7 +1023,7 @@ theorem reachIn_emitShiftFixed {R : RB64.Prog} {info : RB64.FnInfo}
           pc := s.pc + (QbeToRB64.emitShiftFixed vs.length n a b mkRR mkRI).length
           frame := frame' } ∧
       frame'.length = info.numSlots.toNat ∧
-      vs.length + 1 ≤ info.privBase.toNat ∧
+      vs.length + 1 ≤ info.numSlots.toNat ∧
       EnvRel (pushTup (as := [.bits n]) (vr, ()) vs) frame' ∧
       (∀ k, k < vs.length → frame'[k]? = s.frame[k]?) := by
   have hdu : (UInt16.ofNat vs.length).toNat = vs.length := u16_toNat_ofNat_lt (by omega)
@@ -1121,8 +1110,7 @@ theorem reachIn_emitBinNoImm_val {R : RB64.Prog} {info : RB64.FnInfo}
         { st with pc := st.pc + 1, frame := AVM.frameSet st.frame d res })
     (hcode : RB64.CodeSliceAt R.code s.pc (QbeToRB64.emitBinNoImm vs.length a b mkRR))
     (hrel : EnvRel vs s.frame)
-    (hreq : vs.length + 2 ≤ info.privBase.toNat)
-    (hpriv : info.privBase.toNat < info.numSlots.toNat)
+    (hreq : vs.length + 2 ≤ info.numSlots.toNat)
     (hlen : s.frame.length = info.numSlots.toNat)
     (ha : evalArg vs a = some va) (hb : evalArg vs b = some vb) :
     ∃ frame',
@@ -1175,8 +1163,7 @@ theorem reachIn_emitBinNoImm {R : RB64.Prog} {info : RB64.FnInfo}
         { st with pc := st.pc + 1, frame := AVM.frameSet st.frame d (encVal vr) })
     (hcode : RB64.CodeSliceAt R.code s.pc (QbeToRB64.emitBinNoImm vs.length a b mkRR))
     (hrel : EnvRel vs s.frame)
-    (hreq : vs.length + 2 ≤ info.privBase.toNat)
-    (hpriv : info.privBase.toNat < info.numSlots.toNat)
+    (hreq : vs.length + 2 ≤ info.numSlots.toNat)
     (hlen : s.frame.length = info.numSlots.toNat)
     (ha : evalArg vs a = some va) (hb : evalArg vs b = some vb) :
     ∃ frame',
@@ -1185,11 +1172,11 @@ theorem reachIn_emitBinNoImm {R : RB64.Prog} {info : RB64.FnInfo}
           pc := s.pc + (QbeToRB64.emitBinNoImm vs.length a b mkRR).length
           frame := frame' } ∧
       frame'.length = info.numSlots.toNat ∧
-      vs.length + 1 ≤ info.privBase.toNat ∧
+      vs.length + 1 ≤ info.numSlots.toNat ∧
       EnvRel (pushTup (as := [tr]) (vr, ()) vs) frame' ∧
       (∀ k, k < vs.length → frame'[k]? = s.frame[k]?) := by
   rcases reachIn_emitBinNoImm_val h65 s vs a b va vb mkRR (encVal vr) hstep hcode hrel hreq
-      hpriv hlen ha hb with ⟨f, hr, hflen, hpres, hval⟩
+      hlen ha hb with ⟨f, hr, hflen, hpres, hval⟩
   exact ⟨f, hr, hflen, by omega, envRel_push1 hrel (by omega) (by omega) (by omega) hpres vr hval,
     hpres⟩
 
@@ -1207,8 +1194,7 @@ theorem reachIn_emitBin2 {R : RB64.Prog} {info : RB64.FnInfo}
           frame := AVM.frameSet (AVM.frameSet st.frame d0 (encVal r0)) d1 (encVal r1) })
     (hcode : RB64.CodeSliceAt R.code s.pc (QbeToRB64.emitBin2 vs.length a b mk))
     (hrel : EnvRel vs s.frame)
-    (hreq : vs.length + 2 ≤ info.privBase.toNat)
-    (hpriv : info.privBase.toNat < info.numSlots.toNat)
+    (hreq : vs.length + 2 ≤ info.numSlots.toNat)
     (hlen : s.frame.length = info.numSlots.toNat)
     (ha : evalArg vs a = some va) (hb : evalArg vs b = some vb) :
     ∃ frame',
@@ -1217,7 +1203,7 @@ theorem reachIn_emitBin2 {R : RB64.Prog} {info : RB64.FnInfo}
           pc := s.pc + (QbeToRB64.emitBin2 vs.length a b mk).length
           frame := frame' } ∧
       frame'.length = info.numSlots.toNat ∧
-      vs.length + 2 ≤ info.privBase.toNat ∧
+      vs.length + 2 ≤ info.numSlots.toNat ∧
       EnvRel (pushTup (as := [t0, t1]) (r0, r1, ()) vs) frame' ∧
       (∀ k, k < vs.length → frame'[k]? = s.frame[k]?) := by
   dsimp only [QbeToRB64.emitBin2] at hcode ⊢
@@ -1272,8 +1258,7 @@ theorem reachIn_emitTern {R : RB64.Prog} {info : RB64.FnInfo}
         { st with pc := st.pc + 1, frame := AVM.frameSet st.frame d (encVal vr) })
     (hcode : RB64.CodeSliceAt R.code s.pc (QbeToRB64.emitTern vs.length a0 a1 a2 mk))
     (hrel : EnvRel vs s.frame)
-    (hreq : vs.length + 3 ≤ info.privBase.toNat)
-    (hpriv : info.privBase.toNat < info.numSlots.toNat)
+    (hreq : vs.length + 3 ≤ info.numSlots.toNat)
     (hlen : s.frame.length = info.numSlots.toNat)
     (h0 : evalArg vs a0 = some v0) (h1 : evalArg vs a1 = some v1)
     (h2 : evalArg vs a2 = some v2) :
@@ -1283,7 +1268,7 @@ theorem reachIn_emitTern {R : RB64.Prog} {info : RB64.FnInfo}
           pc := s.pc + (QbeToRB64.emitTern vs.length a0 a1 a2 mk).length
           frame := frame' } ∧
       frame'.length = info.numSlots.toNat ∧
-      vs.length + 1 ≤ info.privBase.toNat ∧
+      vs.length + 1 ≤ info.numSlots.toNat ∧
       EnvRel (pushTup (as := [tr]) (vr, ()) vs) frame' ∧
       (∀ k, k < vs.length → frame'[k]? = s.frame[k]?) := by
   dsimp only [QbeToRB64.emitTern] at hcode ⊢
@@ -1344,8 +1329,7 @@ theorem reachIn_emitTern2_val {R : RB64.Prog} {info : RB64.FnInfo}
           frame := AVM.frameSet (AVM.frameSet st.frame d0 res0) d1 res1 })
     (hcode : RB64.CodeSliceAt R.code s.pc (QbeToRB64.emitTern2 vs.length a0 a1 a2 mk))
     (hrel : EnvRel vs s.frame)
-    (hreq : vs.length + 3 ≤ info.privBase.toNat)
-    (hpriv : info.privBase.toNat < info.numSlots.toNat)
+    (hreq : vs.length + 3 ≤ info.numSlots.toNat)
     (hlen : s.frame.length = info.numSlots.toNat)
     (h0 : evalArg vs a0 = some v0) (h1 : evalArg vs a1 = some v1)
     (h2 : evalArg vs a2 = some v2) :
@@ -1693,16 +1677,22 @@ theorem opReqSlots_urem (depth n : Nat) (a b : Arg K (.bits n)) :
     QbeToRB64.opReqSlots depth ⟨.urem n, (a, b, ())⟩ = depth + 2 := by prove_opReq_bits n
 
 theorem opReqSlots_sdiv (depth n : Nat) (a b : Arg K (.bits n)) :
-    QbeToRB64.opReqSlots depth ⟨.sdiv n, (a, b, ())⟩ = depth + 2 := by prove_opReq_bits n
+    QbeToRB64.opReqSlots depth ⟨.sdiv n, (a, b, ())⟩ =
+      if n == 0 || (QbeToRB64.widthOfNat? n).isSome then depth + 2 else depth + 5 := by
+  prove_opReq_bits n
 
 theorem opReqSlots_srem (depth n : Nat) (a b : Arg K (.bits n)) :
-    QbeToRB64.opReqSlots depth ⟨.srem n, (a, b, ())⟩ = depth + 2 := by prove_opReq_bits n
+    QbeToRB64.opReqSlots depth ⟨.srem n, (a, b, ())⟩ =
+      if n == 0 || (QbeToRB64.widthOfNat? n).isSome then depth + 2 else depth + 5 := by
+  prove_opReq_bits n
 
 theorem opReqSlots_udiv0 (depth n : Nat) (a b : Arg K (.bits n)) :
     QbeToRB64.opReqSlots depth ⟨.udiv0 n, (a, b, ())⟩ = depth + 2 := by prove_opReq_bits n
 
 theorem opReqSlots_sdiv0 (depth n : Nat) (a b : Arg K (.bits n)) :
-    QbeToRB64.opReqSlots depth ⟨.sdiv0 n, (a, b, ())⟩ = depth + 2 := by prove_opReq_bits n
+    QbeToRB64.opReqSlots depth ⟨.sdiv0 n, (a, b, ())⟩ =
+      if n == 0 || (QbeToRB64.widthOfNat? n).isSome then depth + 2 else depth + 5 := by
+  prove_opReq_bits n
 
 theorem opReqSlots_prefetch (depth : Nat) (hint : PrefetchHint) (a : Arg K (.bits 64)) :
     QbeToRB64.opReqSlots depth ⟨.prefetch hint, (a, ())⟩ = depth := rfl

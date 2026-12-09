@@ -11,17 +11,16 @@ public import LeanQbe.T.FastInterp.Core.AVMState
 /-!
 # RB64 Reference Operational Semantics (`LeanQbe.T.FastInterp.RB64.Sem`)
 
-Defines the standalone RB64 reference virtual machine (`RB64.step`, `RB64.init`, `RB64.run`)
-reusing `FastInterp.AVM.{State, StepResult, RunResult, SavedFrame, frameGet, frameSet, memLoad,
-memStore, initFrame, readSlice, writeSlice}` directly, along with proof-level relations
-(`CodeSliceAt`, `ReachIn`, `FrameAgreeBelow`).
+Defines the standalone RB64 reference virtual machine (`RB64.execIns`, `RB64.step`, `RB64.init`,
+`RB64.run`) reusing `FastInterp.AVM.{State, StepResult, RunResult, SavedFrame, frameGet, frameSet,
+memLoad, memStore, initFrame, readSlice, writeSlice}` directly, along with proof-level relations
+(`CodeSliceAt`, `ReachIn`).
 
 Semantics highlights:
-* All RV64I/Zbb shared mnemonics have exact RV64 semantics.
-* `*zw` operations zero-extend 32-bit results; `srlzw` and `srlizw` trap unless `a ≤ mask32`
-  (canonical-operand contract).
+* All RV64I/Zbb shared mnemonics (including `sraiw`) have exact RV64 semantics.
+* `*zw` operations zero-extend 32-bit results with total semantics (no trap contracts).
 * Division/remainder VM intrinsics (`udivt`, `uremt`, `sdivt`, `sremt`, `udivz`, `sdivz`) match
-  `FastInterp.Descr` 1:1.
+  `FastInterp.Descr` 1:1 via `RB64.Width`.
 -/
 
 set_option autoImplicit false
@@ -72,9 +71,9 @@ def mask64 : UInt64 := 0xffffffffffffffff
 @[inline] def evalSrai64 (amt : UInt8) (a : UInt64) : UInt64 :=
   (a.toInt64 >>> (amt &&& 63).toUInt64.toInt64).toUInt64
 
-/-- Zero-extended 32-bit immediate arithmetic right shift by `amt &&& 31`. -/
-@[inline] def evalSraizw (amt : UInt8) (a : UInt64) : UInt64 :=
-  ((((a <<< 32).toInt64) >>> (32 + (amt &&& 31).toUInt64).toInt64).toUInt64) &&& mask32
+/-- RV64 32-bit sign-extending immediate arithmetic right shift by `amt &&& 31`. -/
+@[inline] def evalSraiw (amt : UInt8) (a : UInt64) : UInt64 :=
+  (((a <<< 32).toInt64) >>> (32 + (amt &&& 31).toUInt64).toInt64).toUInt64
 
 /-- 64-bit rotate left by `b &&& 63`. -/
 @[inline] def evalRol64 (a b : UInt64) : UInt64 :=
@@ -135,9 +134,7 @@ local macro "rb64ExecInsBody(" fns:term "," ins:ident "," s:ident ")" : term => 
   | .mulzw d a b => set1 d ((get a * get b) &&& mask32)
   | .sllzw d a b => set1 d ((get a <<< (get b &&& 31)) &&& mask32)
   | .srazw d a b => set1 d (evalSrazw (get a) (get b))
-  | .srlzw d a b =>
-    let av := get a
-    if av ≤ mask32 then set1 d (av >>> (get b &&& 31)) else .trap
+  | .srlzw d a b => set1 d (get a >>> (get b &&& 31))
   | .addi d a imm => set1 d (get a + imm)
   | .andi d a imm => set1 d (get a &&& imm)
   | .ori d a imm => set1 d (get a ||| imm)
@@ -146,10 +143,7 @@ local macro "rb64ExecInsBody(" fns:term "," ins:ident "," s:ident ")" : term => 
   | .sltiu d a imm => set1 d (if get a < imm then 1 else 0)
   | .addizw d a imm => set1 d ((get a + imm) &&& mask32)
   | .sllizw d a amt => set1 d ((get a <<< (amt &&& 31).toUInt64) &&& mask32)
-  | .sraizw d a amt => set1 d (evalSraizw amt (get a))
-  | .srlizw d a amt =>
-    let av := get a
-    if av ≤ mask32 then set1 d (av >>> (amt &&& 31).toUInt64) else .trap
+  | .sraiw d a amt => set1 d (evalSraiw amt (get a))
   | .slli d a amt => set1 d (get a <<< (amt &&& 63).toUInt64)
   | .srli d a amt => set1 d (get a >>> (amt &&& 63).toUInt64)
   | .srai d a amt => set1 d (evalSrai64 amt (get a))
@@ -173,22 +167,19 @@ local macro "rb64ExecInsBody(" fns:term "," ins:ident "," s:ident ")" : term => 
   | .uremt d a b =>
     let bv := get b
     if bv == 0 then .trap else set1 d (get a % bv)
-  | .sdivt d a b sh m =>
-    match evalSdiv sh m (get a) (get b) with
+  | .sdivt d a b w =>
+    match evalSdiv w.shift w.mask (get a) (get b) with
     | none => .trap
     | some v => set1 d v
-  | .sremt d a b sh m =>
-    match evalSrem sh m (get a) (get b) with
+  | .sremt d a b w =>
+    match evalSrem w.shift w.mask (get a) (get b) with
     | none => .trap
     | some v => set1 d v
   | .udivz d a b =>
     let bv := get b
     set1 d (if bv == 0 then 0 else get a / bv)
-  | .sdivz d a b sh m =>
-    set1 d (evalSdiv0 sh m (get a) (get b))
-  | .lb d b disp => ldMem 1 d b disp 0xff sext8U
-  | .lh d b disp => ldMem 2 d b disp 0xffff sext16U
-  | .lw d b disp => ldMem 4 d b disp mask32 sext32U
+  | .sdivz d a b w =>
+    set1 d (evalSdiv0 w.shift w.mask (get a) (get b))
   | .lbu d b disp => ldMem 1 d b disp 0xff id
   | .lhu d b disp => ldMem 2 d b disp 0xffff id
   | .lwu d b disp => ldMem 4 d b disp mask32 id
@@ -202,8 +193,6 @@ local macro "rb64ExecInsBody(" fns:term "," ins:ident "," s:ident ")" : term => 
   | .bnez c tgt => br (get c != 0) tgt
   | .beq a b tgt => br (get a == get b) tgt
   | .bne a b tgt => br (get a != get b) tgt
-  | .blt a b tgt => br ((get a).toInt64 < (get b).toInt64) tgt
-  | .bge a b tgt => br ((get a).toInt64 ≥ (get b).toInt64) tgt
   | .bltu a b tgt => br (get a < get b) tgt
   | .bgeu a b tgt => br (get a ≥ get b) tgt
   | .select d c a b => set1 d (if get c != 0 then get a else get b)
@@ -253,6 +242,10 @@ def step (P : Prog) (s : AVM.State) : AVM.StepResult :=
   | none => .trap
   | some ins => rb64ExecInsBody(P.fns, ins, s)
 
+/-- `step` is definitionally equal (`rfl`) to dispatching `execIns` on `P.code[s.pc]?`. -/
+theorem step_eq_execIns (P : Prog) (s : AVM.State) :
+    step P s = match P.code[s.pc]? with | none => .trap | some i => execIns P.fns i s := rfl
+
 /-- Initialize RB64 execution at entry symbol `entry` with encoded arguments `args` and memory `m`.
 Returns a trapping state if `entry` is not found in `P`. -/
 def init (P : Prog) (entry : String) (args : List UInt64) (m : Mem 64) : AVM.State :=
@@ -277,7 +270,7 @@ def run (P : Prog) : Nat → AVM.State → AVM.RunResult
     | .done res m => .done res m
     | .trap => .trap
 
-/-! ## Proof-Level Relations (`CodeSliceAt`, `ReachIn`, `FrameAgreeBelow`) -/
+/-! ## Proof-Level Relations (`CodeSliceAt`, `ReachIn`) -/
 
 /-- `code` contains the instruction list `insns` contiguously starting at `base`. -/
 def CodeSliceAt (code : Array Instr) (base : Nat) (insns : List Instr) : Prop :=
@@ -286,9 +279,5 @@ def CodeSliceAt (code : Array Instr) (base : Nat) (insns : List Instr) : Prop :=
 /-- `s1` reaches `s2` in exactly `k` deterministic `RB64.step` transitions. -/
 def ReachIn (P : Prog) (k : Nat) (s1 s2 : AVM.State) : Prop :=
   ∀ n, run P (k + n) s1 = run P n s2
-
-/-- Two frames have length at least `bound` and agree pointwise on `[0, bound)`. -/
-def FrameAgreeBelow (bound : Nat) (f1 f2 : List UInt64) : Prop :=
-  bound ≤ f1.length ∧ bound ≤ f2.length ∧ ∀ i, i < bound → f1[i]? = f2[i]?
 
 end LeanQbe.T.FastInterp.RB64

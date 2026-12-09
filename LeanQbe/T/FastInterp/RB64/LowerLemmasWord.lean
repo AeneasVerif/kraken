@@ -110,10 +110,6 @@ theorem frameSet_frameSet_comm (f : List UInt64) {d1 d2 : Slot} (hne : d1.toNat 
     · rw [List.getElem?_set_ne h2, List.getElem?_set_ne h1, List.getElem?_set_ne h1,
         List.getElem?_set_ne h2]
 
-theorem frameAgreeBelow_mono {b1 b2 : Nat} {f1 f2 : List UInt64}
-    (hle : b1 ≤ b2) (h : FrameAgreeBelow b2 f1 f2) : FrameAgreeBelow b1 f1 f2 :=
-  ⟨Nat.le_trans hle h.1, Nat.le_trans hle h.2.1, fun i hi => h.2.2 i (Nat.lt_of_lt_of_le hi hle)⟩
-
 /-! ## 2. Target Remapping Helpers (`remapInstr`, `remapFnSlice`) -/
 
 theorem remapInstr_nonTgt (pm : Array Nat) (entry newEntry : Nat) {ins : FastInterp.Instr}
@@ -323,9 +319,9 @@ theorem evalAshrI_0_eq {amt : UInt8} (h : amt.toNat < 64) (a : UInt64) :
     apply UInt64.eq_of_toBitVec_eq; simp
   rw [hsh0]
 
-theorem evalAshrI_32_trunc_eq {amt : UInt8} (h : amt.toNat < 32) (a : UInt64) :
-    evalAshrI amt 32 mask64 a &&& mask32 = evalSraizw amt a := by
-  dsimp only [evalAshrI, evalSraizw]
+theorem evalAshrI_32_eq {amt : UInt8} (h : amt.toNat < 32) (a : UInt64) :
+    evalAshrI amt 32 mask64 a = evalSraiw amt a := by
+  dsimp only [evalAshrI, evalSraiw]
   rw [lower_u64_and_mask64, u8_and_31_of_lt h, show (32 : UInt8).toUInt64 = 32 from rfl]
 
 theorem evalRotl_64_eq (a b : UInt64) : evalRotl 64 mask64 a b = evalRol64 a b := by

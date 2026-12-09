@@ -79,26 +79,25 @@ Discharges `PR3`'s `CompileModuleSoundOf`. -/
 def EmitOpSound : Prop :=
   ∀ {R : RB64.Prog} {info : RB64.FnInfo}
     (_hwf : RB64.wfRange R.code R.fns info info.entry.toNat info.codeLen.toNat = true)
-    (_hpriv : info.privBase.toNat < info.numSlots.toNat)
     (_h65 : info.numSlots.toNat < 65536)
     (s : FastInterp.AVM.State) (vs : List ((t : Ty) × Val t))
     {rs : List Ty} (op : Op K rs) (r : Tup Val rs)
     (_hsup : QbeToRB64.opRB64Supported op.code = true)
-    (_hcode : RB64.CodeSliceAt R.code s.pc (QbeToRB64.emitOp vs.length info.privBase.toNat op))
+    (_hcode : RB64.CodeSliceAt R.code s.pc (QbeToRB64.emitOp vs.length op))
     (_hlo : info.entry.toNat ≤ s.pc)
-    (_hhi : s.pc + (QbeToRB64.emitOp vs.length info.privBase.toNat op).length ≤
+    (_hhi : s.pc + (QbeToRB64.emitOp vs.length op).length ≤
       info.entry.toNat + info.codeLen.toNat)
     (_hrel : FastInterp.EnvRel vs s.frame)
-    (_hreq : QbeToRB64.opReqSlots vs.length op ≤ info.privBase.toNat)
+    (_hreq : QbeToRB64.opReqSlots vs.length op ≤ info.numSlots.toNat)
     (_hlen : s.frame.length = info.numSlots.toNat)
     (_heval : evalOp vs op = some r),
     ∃ frame',
-      RB64.ReachIn R (QbeToRB64.emitOp vs.length info.privBase.toNat op).length s
+      RB64.ReachIn R (QbeToRB64.emitOp vs.length op).length s
         { s with
-          pc := s.pc + (QbeToRB64.emitOp vs.length info.privBase.toNat op).length
+          pc := s.pc + (QbeToRB64.emitOp vs.length op).length
           frame := frame' } ∧
       frame'.length = info.numSlots.toNat ∧
-      vs.length + rs.length ≤ info.privBase.toNat ∧
+      vs.length + rs.length ≤ info.numSlots.toNat ∧
       FastInterp.EnvRel (pushTup r vs) frame' ∧
       (∀ k, k < vs.length → frame'[k]? = s.frame[k]?)
 
@@ -115,8 +114,7 @@ def EmitLoadSound : Prop :=
     (_hhi : s.pc + (QbeToRB64.emitLoad vs.length t a).length ≤
       info.entry.toNat + info.codeLen.toNat)
     (_hrel : FastInterp.EnvRel vs s.frame)
-    (_hreq : vs.length + 1 ≤ info.privBase.toNat)
-    (_hpriv : info.privBase.toNat ≤ info.numSlots.toNat)
+    (_hreq : vs.length + 1 ≤ info.numSlots.toNat)
     (_hlen : s.frame.length = info.numSlots.toNat)
     (_ha : evalArg vs a = some addr)
     (_hld : loadVal s.mem t addr = some v),
@@ -142,8 +140,7 @@ def EmitStoreSound : Prop :=
     (_hhi : s.pc + (QbeToRB64.emitStore vs.length v a).length ≤
       info.entry.toNat + info.codeLen.toNat)
     (_hrel : FastInterp.EnvRel vs s.frame)
-    (_hreq : vs.length + 2 ≤ info.privBase.toNat)
-    (_hpriv : info.privBase.toNat ≤ info.numSlots.toNat)
+    (_hreq : vs.length + 2 ≤ info.numSlots.toNat)
     (_hlen : s.frame.length = info.numSlots.toNat)
     (_hv : evalArg vs v = some vv)
     (_ha : evalArg vs a = some addr)
@@ -170,8 +167,7 @@ def EmitRetSound : Prop :=
     (_hhi : s.pc + (QbeToRB64.emitRet vs.length args).length ≤
       info.entry.toNat + info.codeLen.toNat)
     (_hrel : FastInterp.EnvRel vs s.frame)
-    (_hreq : vs.length + rs.length ≤ info.privBase.toNat)
-    (_hpriv : info.privBase.toNat ≤ info.numSlots.toNat)
+    (_hreq : vs.length + rs.length ≤ info.numSlots.toNat)
     (_hlen : s.frame.length = info.numSlots.toNat)
     (_hrc : s.retCount = rs.length)
     (_heval : evalArgs vs args = some r),
@@ -191,14 +187,13 @@ def EmitSoundBundle : Prop :=
 
 /-! ## PR3 Frozen Interfaces: QBE → RB64 Module / CFG Soundness -/
 
-/-- Structural well-formedness, closure, `privOk`, `fnSpec`, and `< 65536` slot bounds of
+/-- Structural well-formedness, closure, `fnSpec`, and `< 65536` slot bounds of
 `QbeToRB64.compileModule`. -/
 def CompileModuleWf : Prop :=
   ∀ {M : Module} {R : RB64.Prog},
     QbeToRB64.compileModule M = .ok R →
       R.wf = true ∧
       R.closed = true ∧
-      R.privOk = true ∧
       R.fnNames = (M.fns.map (·.name)).toArray ∧
       ∀ {g : Fn}, g ∈ M.fns →
         ∃ (idx : Nat) (info : RB64.FnInfo),
@@ -206,7 +201,6 @@ def CompileModuleWf : Prop :=
           R.fns[idx]? = some info ∧
           info.arity.toNat = g.as.length ∧
           info.retCount.toNat = g.rs.length ∧
-          info.privBase.toNat < info.numSlots.toNat ∧
           info.numSlots.toNat < 65536
 
 /-- Top-level QBE → RB64 compilation soundness (`FlatInterp.interpFn` → `RB64.run`). -/
@@ -284,11 +278,11 @@ theorem rb64_verifiedModSpec_of
     {M : Module} {R : RB64.Prog} {P : FastInterp.Prog}
     (hc : QbeToRB64.compileModule M = .ok R) (hl : RB64.lower R = .ok P) :
     RB64VerifiedModSpec M P := by
-  obtain ⟨hRwf, hRclosed, _, _, hRfn⟩ := hWf hc
+  obtain ⟨hRwf, hRclosed, _, hRfn⟩ := hWf hc
   obtain ⟨hPwf, hPclosedFn, _, _, hPfind, hPfns⟩ := hLShape hRwf hl
   refine ⟨hPwf, hPclosedFn hRclosed, ?_, ?_⟩
   · intro g hg
-    obtain ⟨idx, rInfo, hRfind, hRget, hRar, _, _, _⟩ := hRfn hg
+    obtain ⟨idx, rInfo, hRfind, hRget, hRar, _, _⟩ := hRfn hg
     obtain ⟨pInfo, hPget, hParEq, _⟩ := hPfns idx rInfo hRget
     refine ⟨idx, pInfo, ?_, hPget, ?_⟩
     · rw [hPfind, hRfind]
