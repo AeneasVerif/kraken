@@ -593,6 +593,7 @@ public import LeanQbe.T.ZeroPeelLemmasBase
 public import LeanQbe.T.ZeroPeelPrefixLemmas
 public import LeanQbe.T.ZeroPeelUnroll2Lemmas
 public import LeanQbe.T.ZeroPeelUnroll2Lemmas0
+public import LeanQbe.T.ZeroPeelUnroll2Lemmas0a
 public import LeanQbe.T.ZeroPeelUnroll2Lemmas1
 public import LeanQbe.T.ZeroPeelUnroll2Lemmas2
 
