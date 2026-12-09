@@ -31,8 +31,6 @@ Pure, target-neutral read-only constant and `.rodata` image layer bridging:
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T.Frontend.C0
 
 open Std Std.ExtHashMap
@@ -41,15 +39,15 @@ open LeanQbe.T
 /-! ## 1. Read-Only Constant Descriptors & Aligned `.rodata` Image Packer -/
 
 /-- Round `n` up to the next multiple of `a` (`a ≤ 1` leaves `n` unchanged). -/
-def alignRo (n a : Nat) : Nat :=
+@[expose] public def alignRo (n a : Nat) : Nat :=
   if a ≤ 1 then n else ((n + a - 1) / a) * a
 
 /-- Encode a 64-bit word into an 8-byte little-endian `ByteArray`. -/
-def word64ToByteArray (v : BitVec 64) : ByteArray :=
+@[expose] public def word64ToByteArray (v : BitVec 64) : ByteArray :=
   ByteArray.mk (Int.toBytes 8 v.toInt).toArray
 
 /-- A single read-only constant symbol in a module's `.rodata` descriptor. -/
-inductive RoConst where
+public inductive RoConst where
   /-- Scalar 64-bit word constant (matching `WordLoop.Module.letconst`). -/
   | word64 (sym : Sym) (val : BitVec 64)
   /-- Raw immutable byte blob / packed string pool (matching `c0_rodata_blob!`). -/
@@ -60,43 +58,43 @@ inductive RoConst where
   deriving Inhabited
 
 /-- Symbol name of a `RoConst`. -/
-def RoConst.sym : RoConst → Sym
+public def RoConst.sym : RoConst → Sym
   | .word64 s _ => s
   | .blob s _ _ => s
   | .structTable s _ _ _ _ _ _ => s
 
 /-- Required byte alignment (always `≥ 1`) of a `RoConst`. -/
-def RoConst.align : RoConst → Nat
+@[expose] public def RoConst.align : RoConst → Nat
   | .word64 _ _ => 8
   | .blob _ a _ => max 1 a
   | .structTable _ _ _ a _ _ _ => max 1 a
 
 /-- Backing little-endian `ByteArray` payload of a `RoConst`. -/
-def RoConst.bytes : RoConst → ByteArray
+@[expose] public def RoConst.bytes : RoConst → ByteArray
   | .word64 _ v => word64ToByteArray v
   | .blob _ _ d => d
   | .structTable _ _ _ _ _ d _ => d
 
 /-- Byte length of a `RoConst` payload (`O(1)` without materializing `.word64` bytes). -/
-def RoConst.byteSize : RoConst → Nat
+@[expose] public def RoConst.byteSize : RoConst → Nat
   | .word64 _ _ => 8
   | .blob _ _ d => d.size
   | .structTable _ _ _ _ _ d _ => d.size
 
 /-- Backing `List UInt8` view of a `RoConst`. -/
-def RoConst.byteList (rc : RoConst) : List UInt8 :=
+@[expose] public def RoConst.byteList (rc : RoConst) : List UInt8 :=
   rc.bytes.data.toList
 
 /-- Resolved placement record of one symbol inside a packed `RoDataImage`. -/
-structure RoEntry where
+public structure RoEntry where
   sym : Sym
   offset : Nat
   size : Nat
   align : Nat
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving BEq, DecidableEq, Inhabited
 
 /-- Deterministic aligned `.rodata` image together with its symbol directory. -/
-structure RoDataImage where
+public structure RoDataImage where
   bytes : ByteArray
   entries : List RoEntry
   consts : List RoConst
@@ -104,7 +102,7 @@ structure RoDataImage where
 
 /-- Helper step accumulating `(curSize, curArr, revEntries)` during `RoDataImage.pack`.
 Tracking `curSize` explicitly makes `entries` and `offsetOf` independent of `curArr` reduction. -/
-def packRoStep (st : Nat × Array UInt8 × List RoEntry) (rc : RoConst) :
+@[expose] public def packRoStep (st : Nat × Array UInt8 × List RoEntry) (rc : RoConst) :
     Nat × Array UInt8 × List RoEntry :=
   let (curSize, curArr, acc) := st
   let al := rc.align
@@ -116,68 +114,70 @@ def packRoStep (st : Nat × Array UInt8 × List RoEntry) (rc : RoConst) :
   (off + pSize, padded ++ payload, entry :: acc)
 
 /-- Pack a list of `RoConst` descriptors deterministically into a single aligned `.rodata` image. -/
-def RoDataImage.pack (consts : List RoConst) : RoDataImage :=
+@[expose] public def RoDataImage.pack (consts : List RoConst) : RoDataImage :=
   let (_, arr, revEntries) := consts.foldl packRoStep (0, #[], [])
   { bytes := ByteArray.mk arr, entries := revEntries.reverse, consts }
 
 /-- `List UInt8` byte view of an entire `RoDataImage`. -/
-def RoDataImage.byteList (img : RoDataImage) : List UInt8 :=
+public def RoDataImage.byteList (img : RoDataImage) : List UInt8 :=
   img.bytes.data.toList
 
 /-- Look up the `RoEntry` of symbol `s` in `img`. -/
-def RoDataImage.findEntry? (img : RoDataImage) (s : Sym) : Option RoEntry :=
+public def RoDataImage.findEntry? (img : RoDataImage) (s : Sym) : Option RoEntry :=
   img.entries.find? (·.sym == s)
 
 /-- Exact `.rodata` byte offset of symbol `s` in `img`, if present. -/
-def RoDataImage.offsetOf (img : RoDataImage) (s : Sym) : Option Nat :=
+public def RoDataImage.offsetOf (img : RoDataImage) (s : Sym) : Option Nat :=
   (img.findEntry? s).map RoEntry.offset
 
 /-- Exact `.rodata` byte size of symbol `s` in `img`, if present. -/
-def RoDataImage.sizeOf (img : RoDataImage) (s : Sym) : Option Nat :=
+public def RoDataImage.sizeOf (img : RoDataImage) (s : Sym) : Option Nat :=
   (img.findEntry? s).map RoEntry.size
 
 /-- Predicate asserting `sub` sits inside `img.byteList` at exact byte offset `off`. -/
-def RoDataImage.HasSlice (img : RoDataImage) (off : Nat) (sub : List UInt8) : Prop :=
+public def RoDataImage.HasSlice (img : RoDataImage) (off : Nat) (sub : List UInt8) :
+    Prop :=
   off + sub.length ≤ img.byteList.length ∧ (img.byteList.drop off).take sub.length = sub
 
 /-- Pointwise relation pairing input `RoConst` descriptors with packed `RoEntry` records. -/
-inductive RoPackRel (R : RoConst → RoEntry → Prop) : List RoConst → List RoEntry → Prop
+public inductive RoPackRel (R : RoConst → RoEntry → Prop) : List RoConst → List RoEntry → Prop
   | nil : RoPackRel R [] []
   | cons {rc : RoConst} {e : RoEntry} {cs : List RoConst} {es : List RoEntry} :
       R rc e → RoPackRel R cs es → RoPackRel R (rc :: cs) (e :: es)
 
 /-- Slice of row `i` (of width `elemSize` bytes) from a packed struct-table byte list `bs`. -/
-def roTableEntryBytes (bs : List UInt8) (elemSize i : Nat) : List UInt8 :=
+public def roTableEntryBytes (bs : List UInt8) (elemSize i : Nat) : List UInt8 :=
   (bs.drop (elemSize * i)).take elemSize
 
 /-! ## 2. Linear-Lookup & Binary-Search Pure Specification Functions -/
 
 /-- First index `i < count` whose key equals `target`, matching linear scan & sorted `bsearch`. -/
-def roLinearFind {β : Type} [BEq β] (count : Nat) (keyAt : Nat → β) (target : β) : Option Nat :=
+public def roLinearFind {β : Type} [BEq β] (count : Nat) (keyAt : Nat → β)
+    (target : β) : Option Nat :=
   (List.range count).find? (fun i => keyAt i == target)
 
 /-- Strict key monotonicity across `[0, count)` for sorted BoringSSL tables (e.g. `kCiphers[]`). -/
-def RoSortedKeys {w : Nat} (count : Nat) (keyAt : Nat → BitVec w) : Prop :=
+@[expose] public def RoSortedKeys {w : Nat} (count : Nat) (keyAt : Nat → BitVec w) : Prop :=
   ∀ i j, i < j → j < count → keyAt i < keyAt j
 
 /-! ## 3. `PrintC` `static const` C99 Emission & `Asm.Elf64` `.rodata` Bridges -/
 
 /-- Format a single byte as a 2-digit lowercase C99 hex literal `0x..U`. -/
-def ppHexByteC99 (b : UInt8) : String :=
+private def ppHexByteC99 (b : UInt8) : String :=
   let hexDigit (n : Nat) : Char :=
     if n < 10 then Char.ofNat ('0'.toNat + n) else Char.ofNat ('a'.toNat + n - 10)
   let v := b.toNat
   String.ofList ['0', 'x', hexDigit (v >>> 4), hexDigit (v &&& 0xf), 'U']
 
 /-- Format a `ByteArray` as a C99 brace-enclosed comma-separated byte initializer. -/
-def ppByteArrayC99Init (ba : ByteArray) : String :=
+private def ppByteArrayC99Init (ba : ByteArray) : String :=
   if ba.isEmpty then "{ 0x00U }"
   else
     let items := ba.data.toList.map ppHexByteC99
     "{ " ++ String.intercalate ", " items ++ " }"
 
 /-- Emit a standalone C99 `static const` declaration for one `RoConst`. -/
-def RoConst.ppC99 (rc : RoConst) : String :=
+public def RoConst.ppC99 (rc : RoConst) : String :=
   match rc with
   | .word64 sym val =>
     let ident := PrintC.baseMangle sym
@@ -199,11 +199,11 @@ def RoConst.ppC99 (rc : RoConst) : String :=
       typedDecl ++ bytesDecl
 
 /-- Emit C99 `static const` declarations for all constants in `img`. -/
-def RoDataImage.ppC99Consts (img : RoDataImage) : String :=
+public def RoDataImage.ppC99Consts (img : RoDataImage) : String :=
   String.join (img.consts.map RoConst.ppC99)
 
 /-- Emit the packed `.rodata` byte image array and `#define <SYM>_RODATA_OFFSET` macros in C99. -/
-def RoDataImage.ppC99Image (img : RoDataImage) (ident : String := "rodata_image") : String :=
+public def RoDataImage.ppC99Image (img : RoDataImage) (ident : String := "rodata_image") : String :=
   let macros := String.join <| img.entries.map fun e =>
     let mSym := (PrintC.baseMangle e.sym).toUpper
     s!"#define {mSym}_RODATA_OFFSET {e.offset}ULL\n" ++
@@ -214,7 +214,7 @@ def RoDataImage.ppC99Image (img : RoDataImage) (ident : String := "rodata_image"
 
 /-- Render a `LeanQbe.T.Module` via `PrintC.ppTModule` together with `cPreamble`, typed
 `static const` declarations, and the packed `.rodata` byte array. -/
-def RoDataImage.ppTModuleWithRodata (img : RoDataImage) (M : LeanQbe.T.Module)
+public def RoDataImage.ppTModuleWithRodata (img : RoDataImage) (M : LeanQbe.T.Module)
     (cPreamble : String := "") (imageIdent : String := "rodata_image") :
     Except String String := do
   let baseC ← PrintC.ppTModule M
@@ -229,7 +229,7 @@ def RoDataImage.ppTModuleWithRodata (img : RoDataImage) (M : LeanQbe.T.Module)
     pure (roBlock ++ baseC)
 
 /-- Build an `Asm.Elf64Input` pairing `.text` symbols/relocations with `img.bytes` in `.rodata`. -/
-def RoDataImage.toElf64Input (img : RoDataImage) (mach : Asm.ElfMach) (text : ByteArray)
+public def RoDataImage.toElf64Input (img : RoDataImage) (mach : Asm.ElfMach) (text : ByteArray)
     (syms : List Asm.ElfSymDef) (relocs : List Asm.ElfReloc := [])
     (mapSyms : List Asm.ElfMapSym := []) (textAlign : Nat := 16) : Asm.Elf64Input :=
   { mach
@@ -242,7 +242,7 @@ def RoDataImage.toElf64Input (img : RoDataImage) (mach : Asm.ElfMach) (text : By
     emitTextSectionSym := true }
 
 /-- Serialize `.text` + `img` `.rodata` directly into an ELF64 `ET_REL` `.o` byte array. -/
-def RoDataImage.serializeElf64 (img : RoDataImage) (mach : Asm.ElfMach) (text : ByteArray)
+public def RoDataImage.serializeElf64 (img : RoDataImage) (mach : Asm.ElfMach) (text : ByteArray)
     (syms : List Asm.ElfSymDef) (relocs : List Asm.ElfReloc := [])
     (mapSyms : List Asm.ElfMapSym := []) (textAlign : Nat := 16) : Except String ByteArray :=
   Asm.serializeElf64 (img.toElf64Input mach text syms relocs mapSyms textAlign)
@@ -250,22 +250,22 @@ def RoDataImage.serializeElf64 (img : RoDataImage) (mach : Asm.ElfMach) (text : 
 /-! ## 4. `WordLoop`-Aligned PHOAS `letconst` Language & `LeanQbe.T` Lowering -/
 
 /-- Logical right shift on 64-bit words matching `WordLoop.lshr64`. -/
-def roLshr64 (a b : BitVec 64) : BitVec 64 :=
+@[expose] public def roLshr64 (a b : BitVec 64) : BitVec 64 :=
   BitVec.ofNat 64 (a.toNat >>> b.toNat)
 
 /-- Tuple of `n` PHOAS variables of type `V`. -/
-def RoVars (V : Type) : Nat → Type
+@[expose] public def RoVars (V : Type) : Nat → Type
   | 0 => Unit
   | n + 1 => V × RoVars V n
 
 /-- Tuple of exported function handles indexed by their arities. -/
-def RoFns (F : Nat → Type) : List Nat → Type
+@[expose] public def RoFns (F : Nat → Type) : List Nat → Type
   | [] => Unit
   | a :: as => F a × RoFns F as
 
 /-- Pure 64-bit word operations matching `WordLoop.Op` (`.const`, `.add`, `.ceq`, `.cult`,
 `.shl`, `.lshr`). -/
-inductive RoWordOp : Nat → Type
+public inductive RoWordOp : Nat → Type
   | const : BitVec 64 → RoWordOp 0
   | add : RoWordOp 2
   | ceq : RoWordOp 2
@@ -274,7 +274,7 @@ inductive RoWordOp : Nat → Type
   | lshr : RoWordOp 2
 
 /-- PHOAS function body matching `WordLoop.Body`. -/
-inductive RoWordBody (V : Type) (L : Nat → Type) (F : Nat → Type) : Type
+public inductive RoWordBody (V : Type) (L : Nat → Type) (F : Nat → Type) : Type
   | ret : V → RoWordBody V L F
   | call : ∀ {a}, F a → RoVars V a → (V → RoWordBody V L F) → RoWordBody V L F
   | letin : ∀ (a : Nat), RoVars V a → RoWordOp a → (V → RoWordBody V L F) → RoWordBody V L F
@@ -289,18 +289,19 @@ inductive RoWordBody (V : Type) (L : Nat → Type) (F : Nat → Type) : Type
 
 /-- PHOAS module with arbitrary chained `letconst`s, `letfn`s, and `export_` matching
 `WordLoop.Module`. -/
-inductive RoWordMod (V : Type) (L : Nat → Type) (F : Nat → Type) (sig : List Nat) : Type
+public inductive RoWordMod (V : Type) (L : Nat → Type) (F : Nat → Type) (sig : List Nat) : Type
   | letconst : ∀ (a : Nat), RoVars V a → RoWordOp a →
       (V → RoWordMod V L F sig) → RoWordMod V L F sig
   | letfn : ∀ (a : Nat), (RoVars V a → RoWordBody V L F) →
       (F a → RoWordMod V L F sig) → RoWordMod V L F sig
   | export_ : RoFns F sig → RoWordMod V L F sig
 
-abbrev RoPre (n : Nat) : Type := RoVars (BitVec 64) n → Prop
-abbrev RoFnWp (n : Nat) : Type := RoVars (BitVec 64) n → (BitVec 64 → Prop) → Prop
+public abbrev RoPre (n : Nat) : Type := RoVars (BitVec 64) n → Prop
+public abbrev RoFnWp (n : Nat) : Type := RoVars (BitVec 64) n → (BitVec 64 → Prop) → Prop
 
 /-- `WordLoop.Op.Wp` weakest precondition (preserving shift-by-`≥ 64` underspecification). -/
-def RoWordOp.Wp : {a : Nat} → RoWordOp a → RoVars (BitVec 64) a → (BitVec 64 → Prop) → Prop
+@[expose] public def RoWordOp.Wp :
+    {a : Nat} → RoWordOp a → RoVars (BitVec 64) a → (BitVec 64 → Prop) → Prop
   | _, .const c, (), Q => Q c
   | _, .add, (x, y, ()), Q => Q (x + y)
   | _, .ceq, (x, y, ()), Q => Q (if x = y then 1 else 0)
@@ -309,7 +310,7 @@ def RoWordOp.Wp : {a : Nat} → RoWordOp a → RoVars (BitVec 64) a → (BitVec 
   | _, .lshr, (x, y, ()), Q => ∀ r, (y.toNat < 64 → r = roLshr64 x y) → Q r
 
 /-- Exact value computed by `RoWordOp.toT` in `LeanQbe.T` (shift amounts masked mod 64). -/
-def RoWordOp.evalT : {a : Nat} → RoWordOp a → RoVars (BitVec 64) a → BitVec 64
+@[expose] public def RoWordOp.evalT : {a : Nat} → RoWordOp a → RoVars (BitVec 64) a → BitVec 64
   | _, .const c, () => c
   | _, .add, (x, y, ()) => x + y
   | _, .ceq, (x, y, ()) => if x = y then 1 else 0
@@ -318,7 +319,8 @@ def RoWordOp.evalT : {a : Nat} → RoWordOp a → RoVars (BitVec 64) a → BitVe
   | _, .lshr, (x, y, ()) => x >>> (y.toNat % 64)
 
 /-- Weakest precondition of `RoWordBody` matching `WordLoop.Body.Wp`. -/
-inductive RoWordBody.Wp : RoWordBody (BitVec 64) RoPre RoFnWp → (BitVec 64 → Prop) → Prop
+public inductive RoWordBody.Wp :
+    RoWordBody (BitVec 64) RoPre RoFnWp → (BitVec 64 → Prop) → Prop
   | ret {Q v} : Q v → Wp (.ret v) Q
   | call {a} {f : RoFnWp a} {x k Q Q'} :
       f x Q' → (∀ r, Q' r → Wp (k r) Q) → Wp (.call f x k) Q
@@ -334,7 +336,7 @@ inductive RoWordBody.Wp : RoWordBody (BitVec 64) RoPre RoFnWp → (BitVec 64 →
       Wp (.loop arg body after) Q
 
 /-- Relational lifting over `RoFns`. -/
-inductive RoFnsRel {F₁ F₂ : Nat → Type} (RF : ∀ a, F₁ a → F₂ a → Prop) :
+public inductive RoFnsRel {F₁ F₂ : Nat → Type} (RF : ∀ a, F₁ a → F₂ a → Prop) :
     ∀ sig : List Nat, RoFns F₁ sig → RoFns F₂ sig → Prop
   | nil : RoFnsRel RF [] () ()
   | cons {a : Nat} {as : List Nat} {f₁ : F₁ a} {f₂ : F₂ a}
@@ -342,7 +344,7 @@ inductive RoFnsRel {F₁ F₂ : Nat → Type} (RF : ∀ a, F₁ a → F₂ a →
       RF a f₁ f₂ → RoFnsRel RF as r₁ r₂ → RoFnsRel RF (a :: as) (f₁, r₁) (f₂, r₂)
 
 /-- Parametricity simulation for `RoWordBody`. -/
-inductive RoWordBody.Sim {V : Type} {L₁ L₂ : Nat → Type} {F₁ F₂ : Nat → Type}
+public inductive RoWordBody.Sim {V : Type} {L₁ L₂ : Nat → Type} {F₁ F₂ : Nat → Type}
     (RL : ∀ a, L₁ a → L₂ a → Prop) (RF : ∀ a, F₁ a → F₂ a → Prop) :
     RoWordBody V L₁ F₁ → RoWordBody V L₂ F₂ → Prop
   | ret {v} : Sim RL RF (.ret v) (.ret v)
@@ -362,7 +364,7 @@ inductive RoWordBody.Sim {V : Type} {L₁ L₂ : Nat → Type} {F₁ F₂ : Nat 
   | unreach : Sim RL RF .unreach .unreach
 
 /-- Parametricity simulation for `RoWordMod`. -/
-inductive RoWordMod.Sim {V : Type} {L₁ L₂ : Nat → Type} {F₁ F₂ : Nat → Type}
+public inductive RoWordMod.Sim {V : Type} {L₁ L₂ : Nat → Type} {F₁ F₂ : Nat → Type}
     (RF : ∀ a, F₁ a → F₂ a → Prop) {sig : List Nat} :
     RoWordMod V L₁ F₁ sig → RoWordMod V L₂ F₂ sig → Prop
   | letconst {a} {args : RoVars V a} {op : RoWordOp a} {k₁ k₂} :
@@ -377,24 +379,25 @@ inductive RoWordMod.Sim {V : Type} {L₁ L₂ : Nat → Type} {F₁ F₂ : Nat �
       RoFnsRel RF sig fs₁ fs₂ → Sim RF (.export_ fs₁) (.export_ fs₂)
 
 /-- Replicate `i64` `n` times for an `n`-word signature. -/
-@[reducible] def roWordTys (n : Nat) : List Ty :=
+@[expose, reducible] public def roWordTys (n : Nat) : List Ty :=
   List.replicate n i64
 
-abbrev RoTLabel (L : List Ty → Type) : Nat → Type := fun n => L (roWordTys n)
-abbrev RoTFn : Nat → Type := fun _ => Sym
+public abbrev RoTLabel (L : List Ty → Type) : Nat → Type := fun n => L (roWordTys n)
+public abbrev RoTFn : Nat → Type := fun _ => Sym
 
 /-- Convert `RoVars (V i64) n` into IR `Tup (Arg V) (roWordTys n)`. -/
-def roToArgs {V : Ty → Type} : (n : Nat) → RoVars (V i64) n → Tup (Arg V) (roWordTys n)
+@[expose] public def roToArgs {V : Ty → Type} :
+    (n : Nat) → RoVars (V i64) n → Tup (Arg V) (roWordTys n)
   | 0, () => ()
   | n + 1, (x, xs) => (.var x, roToArgs n xs)
 
 /-- Convert IR `Tup V (roWordTys n)` into `RoVars (V i64) n`. -/
-def roOfTup {V : Ty → Type} : (n : Nat) → Tup V (roWordTys n) → RoVars (V i64) n
+@[expose] public def roOfTup {V : Ty → Type} : (n : Nat) → Tup V (roWordTys n) → RoVars (V i64) n
   | 0, () => ()
   | n + 1, (x, xs) => (x, roOfTup n xs)
 
 /-- Lower one `RoWordOp` to `LeanQbe.T.Expr`. -/
-def RoWordOp.toT {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
+@[expose] public def RoWordOp.toT {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     {a : Nat} → RoWordOp a → RoVars (V i64) a → (V i64 → Expr V L rs) → Expr V L rs
   | _, .const c, (), k => .let_ (op1 (.copy i64) (.imm c)) fun r => k r.1
   | _, .add, (x, y, ()), k => .let_ (op2 (.add i64) (.var x) (.var y)) fun r => k r.1
@@ -408,7 +411,7 @@ def RoWordOp.toT {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
   | _, .lshr, (x, y, ()), k => .let_ (op2 (.lshr i64) (.var x) (.var y)) fun r => k r.1
 
 /-- Lower a `RoWordBody` to `LeanQbe.T.Expr`. -/
-def RoWordBody.toT {V : Ty → Type} {L : List Ty → Type} :
+@[expose] public def RoWordBody.toT {V : Ty → Type} {L : List Ty → Type} :
     RoWordBody (V i64) (RoTLabel L) RoTFn → Expr V L [i64]
   | .ret v => .ret (.var v, ())
   | .call (a := a) f x k =>
@@ -426,21 +429,22 @@ def RoWordBody.toT {V : Ty → Type} {L : List Ty → Type} :
   | .unreach => .hlt
 
 /-- Collect function arities across a `RoWordMod` (evaluating `letconst` chains via `evalT`). -/
-def RoWordMod.fnArities {L : Nat → Type} {sig : List Nat} (names : List Sym) :
+@[expose] public def RoWordMod.fnArities {L : Nat → Type} {sig : List Nat} (names : List Sym) :
     Nat → RoWordMod (BitVec 64) L RoTFn sig → List Nat
   | j, .letconst _ args op k => fnArities names j (k (op.evalT args))
   | j, .letfn a _ k => a :: fnArities names (j + 1) (k (names.getD j ""))
   | _, .export_ _ => []
 
 /-- Resolve exported function names across a `RoWordMod` (supporting arbitrary `letconst`s). -/
-def RoWordMod.exportNames {L : Nat → Type} {sig : List Nat} (names : List Sym) :
+@[expose] public def RoWordMod.exportNames {L : Nat → Type} {sig : List Nat} (names : List Sym) :
     Nat → RoWordMod (BitVec 64) L RoTFn sig → RoFns RoTFn sig
   | j, .letconst _ args op k => exportNames names j (k (op.evalT args))
   | j, .letfn _ _ k => exportNames names (j + 1) (k (names.getD j ""))
   | _, .export_ fs => fs
 
 /-- Extract all `letconst`-bound 64-bit constants in module order as `RoConst.word64` entries. -/
-def RoWordMod.toRoConsts {L : Nat → Type} {sig : List Nat} (fnNames constNames : List Sym) :
+@[expose] public def RoWordMod.toRoConsts {L : Nat → Type} {sig : List Nat}
+    (fnNames constNames : List Sym) :
     Nat → Nat → RoWordMod (BitVec 64) L RoTFn sig → List RoConst
   | j, cIdx, .letconst _ args op k =>
     let v := op.evalT args
@@ -451,8 +455,8 @@ def RoWordMod.toRoConsts {L : Nat → Type} {sig : List Nat} (fnNames constNames
   | _, _, .export_ _ => []
 
 /-- Translate the body of function `i` (materializing all enclosing `letconst` bindings). -/
-def RoWordMod.fnBody {V : Ty → Type} {L : List Ty → Type} {sig : List Nat} (names : List Sym)
-    (arity : Nat) (xs : Tup V (roWordTys arity)) (i : Nat) :
+@[expose] public def RoWordMod.fnBody {V : Ty → Type} {L : List Ty → Type} {sig : List Nat}
+    (names : List Sym) (arity : Nat) (xs : Tup V (roWordTys arity)) (i : Nat) :
     Nat → RoWordMod (V i64) (RoTLabel L) RoTFn sig → Expr V L [i64]
   | j, .letconst _ args op k =>
     op.toT args fun r => fnBody names arity xs i j (k r)
@@ -463,7 +467,7 @@ def RoWordMod.fnBody {V : Ty → Type} {L : List Ty → Type} {sig : List Nat} (
   | _, .export_ _ => .hlt
 
 /-- Lower a parametric `RoWordMod` (with arbitrary `letconst` chains) to `LeanQbe.T.Module`. -/
-def RoWordMod.toT {sig : List Nat} (names : List Sym)
+@[expose] public def RoWordMod.toT {sig : List Nat} (names : List Sym)
     (m : ∀ (V : Ty → Type) (L : List Ty → Type),
       RoWordMod (V i64) (RoTLabel L) RoTFn sig) : LeanQbe.T.Module where
   fns := (RoWordMod.fnArities names 0 (m Val Cont)).zipIdx.map fun (arity, i) =>
@@ -471,12 +475,12 @@ def RoWordMod.toT {sig : List Nat} (names : List Sym)
       fun V L xs => RoWordMod.fnBody names arity xs i 0 (m V L)⟩
 
 /-- Function specification paired with its arity. -/
-structure RoAnySpec where
+public structure RoAnySpec where
   arity : Nat
   F : RoFnWp arity
 
 /-- Module WP paired with the ordered list of `letfn` specs (supporting arbitrary `letconst`s). -/
-def RoWordMod.WpWith {sig : List Nat} :
+@[expose] public def RoWordMod.WpWith {sig : List Nat} :
     List RoAnySpec → RoWordMod (BitVec 64) RoPre RoFnWp sig → RoFns RoFnWp sig → Prop
   | Fs, .letconst _ args op k, specs =>
     ∃ Q', op.Wp args Q' ∧ WpWith Fs (k (op.evalT args)) specs
@@ -488,11 +492,11 @@ def RoWordMod.WpWith {sig : List Nat} :
   | _, _, _ => False
 
 /-- Convert `RoVars (BitVec 64) n` to IR `Tup Val (roWordTys n)`. -/
-def roToTup (n : Nat) (a : RoVars (BitVec 64) n) : Tup Val (roWordTys n) :=
+@[expose] public def roToTup (n : Nat) (a : RoVars (BitVec 64) n) : Tup Val (roWordTys n) :=
   vals (roToArgs (V := Val) n a)
 
 /-- Contract environment giving function `i` its specification `Fs[i]`. -/
-def roEnvOf (names : List Sym) (Fs : List RoAnySpec) : Env :=
+@[expose] public def roEnvOf (names : List Sym) (Fs : List RoAnySpec) : Env :=
   fun f as bs xs m Q _ =>
     ∃ (i : Nat) (S : RoAnySpec) (args : RoVars (BitVec 64) S.arity) (Q' : BitVec 64 → Prop),
       Fs[i]? = some S ∧ f = names.getD i "" ∧ S.F args Q' ∧
@@ -500,28 +504,17 @@ def roEnvOf (names : List Sym) (Fs : List RoAnySpec) : Env :=
         ⟨roWordTys S.arity, [i64], roToTup S.arity args, fun r m' => Q' r.1 ∧ m' = m⟩
 
 /-- Label soundness invariant in memory `m`. -/
-def RoLabelOk (m : Mem 64) : ∀ n, RoPre n → Cont (roWordTys n) → Prop :=
+public def RoLabelOk (m : Mem 64) : ∀ n, RoPre n → Cont (roWordTys n) → Prop :=
   fun n P J => ∀ a, P a → J (roToTup n a) m
 
 /-- Function contract satisfaction in `Γ`. -/
-def RoFnOk (Γ : Env) : ∀ n, RoFnWp n → Sym → Prop :=
+public def RoFnOk (Γ : Env) : ∀ n, RoFnWp n → Sym → Prop :=
   fun n F f => ∀ args (Q : BitVec 64 → Prop) (m : Mem 64), F args Q →
     Γ f (roWordTys n) [i64] (roToTup n args) m (fun r m' => Q r.1 ∧ m' = m) (fun _ _ _ _ => False)
 
-end LeanQbe.T.Frontend.C0
-
-end
-
-public section
-
-namespace LeanQbe.T.Frontend.C0
-
-open Std Std.ExtHashMap
-open LeanQbe.T
-
 /-! ## 5. Alignment, `.rodata` Slice-Projection, & Struct-Table Read Lemmas (`<= std3`) -/
 
-theorem alignRo_dvd (n a : Nat) (ha : 0 < a) : a ∣ alignRo n a := by
+public theorem alignRo_dvd (n a : Nat) (ha : 0 < a) : a ∣ alignRo n a := by
   unfold alignRo
   by_cases h1 : a ≤ 1
   · have : a = 1 := by omega
@@ -530,7 +523,7 @@ theorem alignRo_dvd (n a : Nat) (ha : 0 < a) : a ∣ alignRo n a := by
   · simp only [h1, ↓reduceIte]
     exact ⟨(n + a - 1) / a, Nat.mul_comm _ _⟩
 
-theorem le_alignRo (n a : Nat) : n ≤ alignRo n a := by
+public theorem le_alignRo (n a : Nat) : n ≤ alignRo n a := by
   unfold alignRo
   by_cases h1 : a ≤ 1
   · simp [h1]
@@ -541,20 +534,19 @@ theorem le_alignRo (n a : Nat) : n ≤ alignRo n a := by
     have hmod : (n + a - 1) % a < a := Nat.mod_lt _ ha
     omega
 
-theorem word64ToByteArray_byteList (v : BitVec 64) :
-    (word64ToByteArray v).data.toList = Int.toBytes 8 v.toInt := by
-  simp [word64ToByteArray]
+public theorem word64ToByteArray_byteList (v : BitVec 64) :
+    (word64ToByteArray v).data.toList = Int.toBytes 8 v.toInt := rfl
 
-theorem word64ToByteArray_size (v : BitVec 64) :
+public theorem word64ToByteArray_size (v : BitVec 64) :
     (word64ToByteArray v).size = 8 := by
   change (word64ToByteArray v).data.toList.length = 8
   rw [word64ToByteArray_byteList]
   exact Int.toBytes_length 8 v.toInt
 
-theorem RoConst.align_pos (rc : RoConst) : 0 < rc.align := by
-  cases rc <;> simp [RoConst.align] <;> omega
+public theorem RoConst.align_pos (rc : RoConst) : 0 < rc.align := by
+  cases rc <;> dsimp only [RoConst.align] <;> omega
 
-theorem RoConst.byteSize_eq (rc : RoConst) : rc.byteSize = rc.byteList.length := by
+public theorem RoConst.byteSize_eq (rc : RoConst) : rc.byteSize = rc.byteList.length := by
   cases rc with
   | word64 _ v => exact (word64ToByteArray_size v).symm
   | blob _ _ d => rfl
@@ -615,7 +607,8 @@ private theorem foldl_packRoStep_spec :
             (res.2.1.toList.drop e.offset).take rc.byteList.length = rc.byteList)
         (prevCs ++ cs) res.2.2.reverse
   | [], _, _, _, _, hSz, hPrev => by
-    exact ⟨hSz, by simpa using hPrev⟩
+    rw [List.append_nil]
+    exact ⟨hSz, hPrev⟩
   | rc :: cs, curSize, curArr, revAcc, prevCs, hCurSz, hPrev => by
     let al := rc.align
     let off := alignRo curSize al
@@ -627,12 +620,14 @@ private theorem foldl_packRoStep_spec :
     have hLe : curSize ≤ off := le_alignRo curSize al
     have hPaddedList :
         padded.toList = curArr.toList ++ List.replicate (off - curSize) 0 := by
-      simp [padded]
+      dsimp only [padded]
+      rw [Array.toList_append, Array.toList_replicate]
     have hPaddedLen : padded.toList.length = off := by
       rw [hPaddedList, List.length_append, hCurSz, List.length_replicate]
       omega
     have hNextList : nextArr.toList = padded.toList ++ rc.byteList := by
-      simp [nextArr, payload, RoConst.byteList]
+      dsimp only [nextArr, payload, RoConst.byteList]
+      rw [Array.toList_append]
     have hByteSz : pSize = rc.byteList.length := rc.byteSize_eq
     have hNextSz : nextArr.toList.length = off + pSize := by
       rw [hNextList, List.length_append, hPaddedLen, hByteSz]
@@ -663,7 +658,8 @@ private theorem foldl_packRoStep_spec :
       · rw [hNextList]
         have hDrop : (padded.toList ++ rc.byteList).drop off = rc.byteList := by
           rw [← hPaddedLen, List.drop_left]
-        simp [entry, hDrop]
+        dsimp only [entry]
+        rw [hDrop, List.take_of_length_le (Nat.le_refl _)]
     have hCombined :
         RoPackRel
           (fun r e =>
@@ -681,13 +677,13 @@ private theorem foldl_packRoStep_spec :
     exact hRec
 
 /-- Exact byte length of `(RoDataImage.pack consts).byteList` matches the final packed cursor. -/
-theorem RoDataImage.pack_byteList_length (consts : List RoConst) :
+public theorem RoDataImage.pack_byteList_length (consts : List RoConst) :
     (RoDataImage.pack consts).byteList.length = (consts.foldl packRoStep (0, #[], [])).1 :=
   (foldl_packRoStep_spec consts 0 #[] [] [] rfl .nil).1
 
 /-- Master soundness theorem of `RoDataImage.pack`: every `RoConst` in `consts` is placed at an
 aligned offset (`e.align ∣ e.offset`) and its exact byte payload sits at `HasSlice e.offset`. -/
-theorem RoDataImage.pack_spec (consts : List RoConst) :
+public theorem RoDataImage.pack_spec (consts : List RoConst) :
     RoPackRel
       (fun rc e =>
         e.sym = rc.sym ∧ e.align = rc.align ∧ e.size = rc.byteList.length ∧
@@ -700,7 +696,7 @@ theorem RoDataImage.pack_spec (consts : List RoConst) :
 
 /-- Every entry in `(RoDataImage.pack consts).entries` satisfies `0 < e.align ∧ e.align ∣ e.offset`
 and lies in bounds of `(RoDataImage.pack consts).byteList`. -/
-theorem RoDataImage.pack_entry_aligned {consts : List RoConst} {e : RoEntry}
+public theorem RoDataImage.pack_entry_aligned {consts : List RoConst} {e : RoEntry}
     (he : e ∈ (RoDataImage.pack consts).entries) :
     0 < e.align ∧ e.align ∣ e.offset ∧
       e.offset + e.size ≤ (RoDataImage.pack consts).byteList.length := by
@@ -710,7 +706,7 @@ theorem RoDataImage.pack_entry_aligned {consts : List RoConst} {e : RoEntry}
 
 /-- Exact separation-logic decomposition of a packed `.rodata` image `imgBytes` into a sub-slice
 `sub` at byte offset `off`, together with its prefix and suffix frames. -/
-theorem rodata_slice_eq {base : BitVec 64} {imgBytes sub : List UInt8} {off : Nat}
+public theorem rodata_slice_eq {base : BitVec 64} {imgBytes sub : List UInt8} {off : Nat}
     (hlen : imgBytes.length ≤ 2 ^ 64)
     (hoff : off + sub.length ≤ imgBytes.length)
     (hsub : (imgBytes.drop off).take sub.length = sub) :
@@ -748,7 +744,7 @@ theorem rodata_slice_eq {base : BitVec 64} {imgBytes sub : List UInt8} {off : Na
   ac_rfl
 
 /-- Project a sub-slice `sub` at offset `off` out of `(bytes base imgBytes ⋆ R) m`. -/
-theorem rodata_slice_of_image {base : BitVec 64} {imgBytes sub : List UInt8} {off : Nat}
+public theorem rodata_slice_of_image {base : BitVec 64} {imgBytes sub : List UInt8} {off : Nat}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hlen : imgBytes.length ≤ 2 ^ 64)
     (hoff : off + sub.length ≤ imgBytes.length)
@@ -762,7 +758,7 @@ theorem rodata_slice_of_image {base : BitVec 64} {imgBytes sub : List UInt8} {of
   exact sep_cast hm (by ac_rfl)
 
 /-- Recombine a projected `.rodata` sub-slice back into `(bytes base imgBytes ⋆ R) m`. -/
-theorem rodata_unslice_of_image {base : BitVec 64} {imgBytes sub : List UInt8} {off : Nat}
+public theorem rodata_unslice_of_image {base : BitVec 64} {imgBytes sub : List UInt8} {off : Nat}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hlen : imgBytes.length ≤ 2 ^ 64)
     (hoff : off + sub.length ≤ imgBytes.length)
@@ -776,7 +772,7 @@ theorem rodata_unslice_of_image {base : BitVec 64} {imgBytes sub : List UInt8} {
   exact sep_cast hm (by ac_rfl)
 
 /-- Reversible focus on a `.rodata` sub-slice `img.HasSlice off sub` inside `img.byteList`. -/
-theorem RoDataImage.focus_slice (img : RoDataImage) {base : BitVec 64} {off : Nat}
+public theorem RoDataImage.focus_slice (img : RoDataImage) {base : BitVec 64} {off : Nat}
     {sub : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
     (hlen : img.byteList.length ≤ 2 ^ 64)
     (hslice : img.HasSlice off sub)
@@ -788,7 +784,7 @@ theorem RoDataImage.focus_slice (img : RoDataImage) {base : BitVec 64} {off : Na
   ⟨_, rodata_slice_of_image hlen hslice.1 hslice.2 hm,
     fun _ hm' => rodata_unslice_of_image hlen hslice.1 hslice.2 hm'⟩
 
-theorem roTableEntryBytes_length {bs : List UInt8} {count elemSize i : Nat}
+public theorem roTableEntryBytes_length {bs : List UInt8} {count elemSize i : Nat}
     (hlen : bs.length = count * elemSize) (hi : i < count) :
     (roTableEntryBytes bs elemSize i).length = elemSize := by
   unfold roTableEntryBytes
@@ -799,7 +795,7 @@ theorem roTableEntryBytes_length {bs : List UInt8} {count elemSize i : Nat}
   omega
 
 /-- Generic `O(1)` separation-logic focus on struct row `i` of a packed struct table. -/
-theorem roTable_at_mem {S : Type} {base : BitVec 64} {bs : List UInt8}
+public theorem roTable_at_mem {S : Type} {base : BitVec 64} {bs : List UInt8}
     {count elemSize : Nat} {toBytes : S → List UInt8} {fromBytes : List UInt8 → S}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hTblLen : bs.length = count * elemSize)
@@ -830,7 +826,7 @@ theorem roTable_at_mem {S : Type} {base : BitVec 64} {bs : List UInt8}
   simpa only [hToLen] using hm'
 
 /-- Reversible focus on row `i` (indexed by `Nat`) of a packed struct table. -/
-theorem roTable_focus_nat {S : Type} {base : BitVec 64} {bs : List UInt8}
+public theorem roTable_focus_nat {S : Type} {base : BitVec 64} {bs : List UInt8}
     {count elemSize : Nat} {toBytes : S → List UInt8} {fromBytes : List UInt8 → S}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hTblLen : bs.length = count * elemSize)
@@ -863,7 +859,7 @@ theorem roTable_focus_nat {S : Type} {base : BitVec 64} {bs : List UInt8}
     fun _ hm' => rodata_unslice_of_image (by omega) hOffFit hSub hm'⟩
 
 /-- Reversible focus on row `idx : BitVec 64` at C0 pointer `base + idx * elemSize`. -/
-theorem roTable_focus_u64 {S : Type} {base : BitVec 64} {bs : List UInt8}
+public theorem roTable_focus_u64 {S : Type} {base : BitVec 64} {bs : List UInt8}
     {count elemSize : Nat} {toBytes : S → List UInt8} {fromBytes : List UInt8 → S}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hTblLen : bs.length = count * elemSize)
@@ -882,7 +878,7 @@ theorem roTable_focus_u64 {S : Type} {base : BitVec 64} {bs : List UInt8}
   exact roTable_focus_nat hTblLen hBound hToFrom hm idx.toNat hi
 
 /-- Reversible focus on row `idx : BitVec 32` at C0 pointer `base + idx.setWidth 64 * elemSize`. -/
-theorem roTable_focus_u32 {S : Type} {base : BitVec 64} {bs : List UInt8}
+public theorem roTable_focus_u32 {S : Type} {base : BitVec 64} {bs : List UInt8}
     {count elemSize : Nat} {toBytes : S → List UInt8} {fromBytes : List UInt8 → S}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hTblLen : bs.length = count * elemSize)
@@ -907,7 +903,7 @@ private theorem drop_take_subslice {α : Type} (xs : List α) (a m off k : Nat)
 
 /-- Direct `loadVal` theorem for any scalar field `proj : S → BitVec bits` of row `i` in a
 packed struct table (`O(1)` proof term, zero `List UInt8` unfolding). -/
-theorem roTable_loadVal_field {S : Type} {bits : Nat} {base addr : BitVec 64}
+public theorem roTable_loadVal_field {S : Type} {bits : Nat} {base addr : BitVec 64}
     {bs : List UInt8} {count elemSize fOff : Nat}
     {toBytes : S → List UInt8} {fromBytes : List UInt8 → S}
     {proj : S → BitVec bits} {R : Mem 64 → Prop} {m : Mem 64}
@@ -958,7 +954,7 @@ theorem roTable_loadVal_field {S : Type} {bits : Nat} {base addr : BitVec 64}
 
 /-- Direct `LeanQbe.T.wp` step theorem for loading any scalar field of row `i` in a packed
 struct table. -/
-theorem roTable_load_field_wp {S : Type} {bits : Nat} {Γ : Env} {rs : List Ty}
+public theorem roTable_load_field_wp {S : Type} {bits : Nat} {Γ : Env} {rs : List Ty}
     {Q : Post rs} {X : XPost} {base : BitVec 64} {a : Arg Val i64}
     {k : Val (.bits bits) → Expr Val Cont rs}
     {bs : List UInt8} {count elemSize fOff : Nat}
@@ -983,7 +979,7 @@ theorem roTable_load_field_wp {S : Type} {bits : Nat} {Γ : Env} {rs : List Ty}
 
 /-! ## 6. Linear-Lookup & Binary-Search Specification Theorems (`<= std3`) -/
 
-theorem roLinearFind_some {β : Type} [BEq β] [LawfulBEq β]
+public theorem roLinearFind_some {β : Type} [BEq β] [LawfulBEq β]
     {count : Nat} {keyAt : Nat → β} {target : β} {idx : Nat}
     (h : roLinearFind count keyAt target = some idx) :
     idx < count ∧ keyAt idx = target ∧ ∀ j < idx, keyAt j ≠ target := by
@@ -1006,7 +1002,7 @@ theorem roLinearFind_some {β : Type} [BEq β] [LawfulBEq β]
       exact (List.pairwise_cons.mp hord2).1
     exact absurd (hlt_tail j hjYs) (Nat.not_lt.mpr (Nat.le_of_lt hj))
 
-theorem roLinearFind_none {β : Type} [BEq β] [LawfulBEq β]
+public theorem roLinearFind_none {β : Type} [BEq β] [LawfulBEq β]
     {count : Nat} {keyAt : Nat → β} {target : β}
     (h : roLinearFind count keyAt target = none) :
     ∀ j < count, keyAt j ≠ target := by
@@ -1015,7 +1011,7 @@ theorem roLinearFind_none {β : Type} [BEq β] [LawfulBEq β]
   have hall := List.find?_eq_none.mp h j (List.mem_range.mpr hj)
   simp [hEq] at hall
 
-theorem roLinearFind_eq_some_of_first {β : Type} [BEq β] [LawfulBEq β]
+public theorem roLinearFind_eq_some_of_first {β : Type} [BEq β] [LawfulBEq β]
     {count : Nat} {keyAt : Nat → β} {target : β} {idx : Nat}
     (hIdx : idx < count) (hHit : keyAt idx = target)
     (hFirst : ∀ j < idx, keyAt j ≠ target) :
@@ -1031,7 +1027,7 @@ theorem roLinearFind_eq_some_of_first {β : Type} [BEq β] [LawfulBEq β]
     subst this
     rfl
 
-theorem roLinearFind_eq_none_of_all_ne {β : Type} [BEq β] [LawfulBEq β]
+public theorem roLinearFind_eq_none_of_all_ne {β : Type} [BEq β] [LawfulBEq β]
     {count : Nat} {keyAt : Nat → β} {target : β}
     (hMiss : ∀ j < count, keyAt j ≠ target) :
     roLinearFind count keyAt target = none := by
@@ -1042,7 +1038,7 @@ theorem roLinearFind_eq_none_of_all_ne {β : Type} [BEq β] [LawfulBEq β]
     exact absurd hkEq (hMiss k hk)
 
 /-- Lower-bound binary search step (`keyAt mid < target` advances `lo := mid + 1`). -/
-theorem roBsearch_lower_step_lt {w : Nat} {count : Nat} {keyAt : Nat → BitVec w}
+public theorem roBsearch_lower_step_lt {w : Nat} {count : Nat} {keyAt : Nat → BitVec w}
     {target : BitVec w} {mid : Nat}
     (hSorted : RoSortedKeys count keyAt) (hMid : mid < count)
     (hLt : keyAt mid < target) :
@@ -1054,7 +1050,7 @@ theorem roBsearch_lower_step_lt {w : Nat} {count : Nat} {keyAt : Nat → BitVec 
     exact BitVec.lt_def.mpr (Nat.lt_trans (BitVec.lt_def.mp h1) (BitVec.lt_def.mp hLt))
 
 /-- Lower-bound binary search step (`target ≤ keyAt mid` shrinks `hi := mid`). -/
-theorem roBsearch_lower_step_ge {w : Nat} {count : Nat} {keyAt : Nat → BitVec w}
+public theorem roBsearch_lower_step_ge {w : Nat} {count : Nat} {keyAt : Nat → BitVec w}
     {target : BitVec w} {mid : Nat}
     (hSorted : RoSortedKeys count keyAt)
     (hGe : ¬(keyAt mid < target)) :
@@ -1067,7 +1063,7 @@ theorem roBsearch_lower_step_ge {w : Nat} {count : Nat} {keyAt : Nat → BitVec 
 
 /-- On a strictly sorted table, lower-bound convergence (`lo = hi`, `∀ j < lo, keyAt j < target`,
 `∀ j, lo ≤ j → j < count → ¬(keyAt j < target)`) agrees identically with `roLinearFind`. -/
-theorem roBsearch_converged_eq_linear {w : Nat} {count : Nat} {keyAt : Nat → BitVec w}
+public theorem roBsearch_converged_eq_linear {w : Nat} {count : Nat} {keyAt : Nat → BitVec w}
     {target : BitVec w} {lo : Nat}
     (hSorted : RoSortedKeys count keyAt)
     (hLoLe : lo ≤ count)
@@ -1110,21 +1106,21 @@ theorem roBsearch_converged_eq_linear {w : Nat} {count : Nat} {keyAt : Nat → B
 
 /-! ## 7. Correctness of `RoWordMod.toT` with Chained `letconst` (`<= std3`) -/
 
-theorem roLshr64_eq (a b : BitVec 64) : roLshr64 a b = a >>> b := by
+public theorem roLshr64_eq (a b : BitVec 64) : roLshr64 a b = a >>> b := by
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.ushiftRight_eq', BitVec.toNat_ushiftRight]
   exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.shiftRight_le _ _) a.isLt)
 
-theorem roOfNat_decide (p : Prop) [Decidable p] :
+public theorem roOfNat_decide (p : Prop) [Decidable p] :
     BitVec.ofNat 64 (decide p).toNat = if p then 1 else 0 := by
   by_cases h : p <;> simp [h]
 
-theorem roOfTup_roToTup : ∀ (n : Nat) (a : RoVars (BitVec 64) n),
+public theorem roOfTup_roToTup : ∀ (n : Nat) (a : RoVars (BitVec 64) n),
     roOfTup n (roToTup n a) = a
   | 0, () => rfl
   | n + 1, (x, xs) => congrArg (Prod.mk x) (roOfTup_roToTup n xs)
 
-theorem RoWordOp.Wp_evalT {a : Nat} (op : RoWordOp a) (args : RoVars (BitVec 64) a)
+public theorem RoWordOp.Wp_evalT {a : Nat} (op : RoWordOp a) (args : RoVars (BitVec 64) a)
     (Q : BitVec 64 → Prop) (h : op.Wp args Q) : Q (op.evalT args) := by
   cases op with
   | const =>
@@ -1146,8 +1142,8 @@ theorem RoWordOp.Wp_evalT {a : Nat} (op : RoWordOp a) (args : RoVars (BitVec 64)
       rw [Nat.mod_eq_of_lt hlt, roLshr64_eq]
       rfl
 
-theorem RoWordOp.toT_evalT_wp {Γ : Env} {X : XPost} {rs : List Ty} {R : Post rs} {m : Mem 64}
-    {a : Nat} (op : RoWordOp a) (args : RoVars (BitVec 64) a)
+public theorem RoWordOp.toT_evalT_wp {Γ : Env} {X : XPost} {rs : List Ty} {R : Post rs}
+    {m : Mem 64} {a : Nat} (op : RoWordOp a) (args : RoVars (BitVec 64) a)
     {k : BitVec 64 → Expr Val Cont rs}
     (hk : wp Γ R X (k (op.evalT args)) m) :
     wp Γ R X (op.toT args k) m := by
@@ -1169,14 +1165,14 @@ theorem RoWordOp.toT_evalT_wp {Γ : Env} {X : XPost} {rs : List Ty} {R : Post rs
     rw [show x.ult y = decide (x < y) from rfl, roOfNat_decide]
     exact hk
 
-theorem RoWordOp.toT_wp {Γ : Env} {X : XPost} {rs : List Ty} {R : Post rs} {m : Mem 64}
+public theorem RoWordOp.toT_wp {Γ : Env} {X : XPost} {rs : List Ty} {R : Post rs} {m : Mem 64}
     {a : Nat} (op : RoWordOp a) (args : RoVars (BitVec 64) a) {Q' : BitVec 64 → Prop}
     {k : BitVec 64 → Expr Val Cont rs} (hop : op.Wp args Q')
     (hk : ∀ r, Q' r → wp Γ R X (k r) m) :
     wp Γ R X (op.toT args k) m :=
   op.toT_evalT_wp args (hk _ (op.Wp_evalT args Q' hop))
 
-theorem RoWordBody.Wp.loop_induction {ac ab : Nat}
+public theorem RoWordBody.Wp.loop_induction {ac ab : Nat}
     {body : RoPre ac → RoPre ab → RoVars (BitVec 64) ac → RoWordBody (BitVec 64) RoPre RoFnWp}
     {after : RoVars (BitVec 64) ab → RoWordBody (BitVec 64) RoPre RoFnWp}
     {Q : BitVec 64 → Prop} {motive : RoVars (BitVec 64) ac → Prop}
@@ -1190,7 +1186,7 @@ theorem RoWordBody.Wp.loop_induction {ac ab : Nat}
     exact step Pc Pb a hbody (fun a' ha' => ih a' ha' step rfl) hafter
   | _ => cases hl
 
-theorem RoWordBody.toT_wp {Γ : Env} {m : Mem 64} {X : XPost} {Q : BitVec 64 → Prop}
+public theorem RoWordBody.toT_wp {Γ : Env} {m : Mem 64} {X : XPost} {Q : BitVec 64 → Prop}
     {b₁ : RoWordBody (BitVec 64) RoPre RoFnWp}
     {b₂ : RoWordBody (BitVec 64) (RoTLabel Cont) RoTFn}
     (h : RoWordBody.Sim (RoLabelOk m) (RoFnOk Γ) b₁ b₂) (hw : RoWordBody.Wp b₁ Q) :
@@ -1223,19 +1219,19 @@ theorem RoWordBody.toT_wp {Γ : Env} {m : Mem 64} {X : XPost} {Q : BitVec 64 →
     exact ihbody _ _ _ _ ih hbreak a hbody
   | unreach => cases hw
 
-theorem RoWordMod.WpWith.letconst' {sig : List Nat} {Fs : List RoAnySpec}
+public theorem RoWordMod.WpWith.letconst' {sig : List Nat} {Fs : List RoAnySpec}
     {a : Nat} {args : RoVars (BitVec 64) a} {op : RoWordOp a}
     {k : BitVec 64 → RoWordMod (BitVec 64) RoPre RoFnWp sig} {specs : RoFns RoFnWp sig}
     (h : op.Wp args fun x => RoWordMod.WpWith Fs (k x) specs) :
     RoWordMod.WpWith Fs (.letconst a args op k) specs :=
   ⟨_, h, op.Wp_evalT args _ h⟩
 
-theorem roEnvOf_fnOk {names : List Sym} {Fs : List RoAnySpec} {i : Nat} {a : Nat}
+public theorem roEnvOf_fnOk {names : List Sym} {Fs : List RoAnySpec} {i : Nat} {a : Nat}
     {F : RoFnWp a} (h : Fs[i]? = some ⟨a, F⟩) :
     RoFnOk (roEnvOf names Fs) a F (names.getD i "") :=
   fun args Q _ hq => ⟨i, _, args, Q, h, rfl, hq, rfl⟩
 
-theorem RoFnsRel.trans_fnOk {Γ : Env} {sig : List Nat} {specs fs₁ : RoFns RoFnWp sig}
+public theorem RoFnsRel.trans_fnOk {Γ : Env} {sig : List Nat} {specs fs₁ : RoFns RoFnWp sig}
     {fs₂ : RoFns RoTFn sig}
     (hw : RoFnsRel (fun _ spec f => ∀ args Q, spec args Q → f args Q) sig specs fs₁)
     (hs : RoFnsRel (RoFnOk Γ) sig fs₁ fs₂) : RoFnsRel (RoFnOk Γ) sig specs fs₂ := by
@@ -1245,7 +1241,7 @@ theorem RoFnsRel.trans_fnOk {Γ : Env} {sig : List Nat} {specs fs₁ : RoFns RoF
     cases hw with | cons hab hrest =>
     exact .cons (fun args Q m hq => hf args Q m (hab args Q hq)) (ih hrest)
 
-theorem RoWordMod.toT_walk {sig : List Nat} {names : List Sym} {specs : RoFns RoFnWp sig}
+public theorem RoWordMod.toT_walk {sig : List Nat} {names : List Sym} {specs : RoFns RoFnWp sig}
     {FsAll : List RoAnySpec}
     {m₁ : RoWordMod (BitVec 64) RoPre RoFnWp sig}
     {m₂ : RoWordMod (BitVec 64) (RoTLabel Cont) RoTFn sig}
@@ -1285,16 +1281,23 @@ theorem RoWordMod.toT_walk {sig : List Nat} {names : List Sym} {specs : RoFns Ro
         cases hk
         have hwp := RoWordBody.toT_wp (X := X) (hbody (RoLabelOk m) fArgs) (hF fArgs Q hq)
         rw [← roOfTup_roToTup a fArgs] at hwp
-        simpa [RoWordMod.fnBody] using hwp
+        dsimp only [RoWordMod.fnBody]
+        rw [ite_eq_left (Nat.add_zero j).symm, dite_eq_left rfl]
+        exact hwp
       | succ k =>
-        have := hb k S hk fArgs Q m X hq
-        rw [show j + 1 + k = j + (k + 1) by omega] at this
-        simpa [RoWordMod.fnBody, show j ≠ j + (k + 1) by omega] using this
+        have hrec := hb k S hk fArgs Q m X hq
+        dsimp only [RoWordMod.fnBody]
+        rw [ite_eq_right (fun hEq => absurd hEq (by omega)),
+          ← show j + 1 + k = j + (k + 1) by omega]
+        exact hrec
   | export_ hfs =>
     intro j Fs _ hw
     cases Fs with
     | cons => exact hw.elim
-    | nil => exact ⟨rfl, fun _ _ hk => absurd hk (by simp), RoFnsRel.trans_fnOk hw hfs⟩
+    | nil =>
+      refine ⟨rfl, fun _ _ hk => ?_, RoFnsRel.trans_fnOk hw hfs⟩
+      rw [List.getElem?_nil] at hk
+      cases hk
 
 private theorem roNodup_getElem_inj {l : List Sym} (h : l.Nodup) :
     ∀ {i j : Nat} (hi : i < l.length) (hj : j < l.length), l[i] = l[j] → i = j := by
@@ -1311,7 +1314,7 @@ private theorem roNodup_getElem_inj {l : List Sym} (h : l.Nodup) :
 
 /-- **Soundness of `RoWordMod.toT` (`<= std3`)**: any `RoWordMod` with arbitrary chained
 `letconst` bindings translates to a verified `LeanQbe.T.Module` satisfying `ModuleOk`. -/
-theorem RoWordMod.toT_ok {sig : List Nat} (names : List Sym) (Fs : List RoAnySpec)
+public theorem RoWordMod.toT_ok {sig : List Nat} (names : List Sym) (Fs : List RoAnySpec)
     (m : ∀ V L F, RoWordMod V L F sig) {specs : RoFns RoFnWp sig}
     (hw : RoWordMod.WpWith Fs (m (BitVec 64) RoPre RoFnWp) specs)
     (hsim : ∀ RF : ∀ a, RoFnWp a → RoTFn a → Prop,
@@ -1332,7 +1335,8 @@ theorem RoWordMod.toT_ok {sig : List Nat} (names : List Sym) (Fs : List RoAnySpe
     RoWordMod.toT_walk (hsim _) 0 Fs (fun k S h => by rwa [Nat.zero_add]) hw
   refine ⟨Module.moduleOk_of_checkAcyclic hacyc hwf ?_, hexps⟩
   intro fn hfn xs mem Q X hΓ
-  simp only [RoWordMod.toT, List.mem_map] at hfn
+  dsimp only [RoWordMod.toT] at hfn
+  rw [List.mem_map] at hfn
   obtain ⟨⟨arity, i⟩, hmem, rfl⟩ := hfn
   have hi := List.mem_zipIdx_iff_getElem?.mp hmem
   rw [hsigs, List.getElem?_map] at hi
@@ -1355,5 +1359,3 @@ theorem RoWordMod.toT_ok {sig : List Nat} (names : List Sym) (Fs : List RoAnySpe
   rwa [Nat.zero_add] at this
 
 end LeanQbe.T.Frontend.C0
-
-end

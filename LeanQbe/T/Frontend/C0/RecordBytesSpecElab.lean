@@ -23,56 +23,54 @@ Data model and SysV LP64 slot/bitfield/overlay extraction for `RecordBytesElab`:
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Frontend.C0
 
 /-- Recursive byte-bijective element codec for struct fields and union overlays. -/
-meta inductive ElemCodec where
+public meta inductive ElemCodec where
   | scalar (bits : Nat)
   | nested (subName : String)
   | fixedArr (elem : ElemCodec) (elemBytes len : Nat)
-  deriving Repr, Inhabited
+  deriving Inhabited
 
 /-- Collect named aggregate dependencies referenced inside an `ElemCodec`. -/
-meta def ElemCodec.collectDeps (acc : Array String) : ElemCodec → Array String
+private meta def ElemCodec.collectDeps (acc : Array String) : ElemCodec → Array String
   | .scalar _ => acc
   | .nested sub => if acc.contains sub then acc else acc.push sub
   | .fixedArr elem _ _ => elem.collectDeps acc
 
 /-- Kind of a contiguous byte slot in a laid-out struct or union. -/
-meta inductive SlotKind where
+public meta inductive SlotKind where
   | pad (bits : Nat)
   | data (codec : ElemCodec)
-  deriving Repr, Inhabited
+  deriving Inhabited
 
 /-- A contiguous byte slot in a laid-out aggregate. -/
-meta structure Slot where
+public meta structure Slot where
   name : String
   off : Nat
   bytes : Nat
   kind : SlotKind
-  deriving Repr, Inhabited
+  deriving Inhabited
 
-meta def Slot.isPad : Slot → Bool
+public meta def Slot.isPad : Slot → Bool
   | { kind := .pad _, .. } => true
   | _ => false
 
 /-- Balanced binary tree over contiguous aggregate slots (`depth ≤ ⌈log₂ N⌉`). -/
-meta inductive BTree where
+public meta inductive BTree where
   | leaf (idx : Nat) (slot : Slot)
   | node (left right : BTree) (startOff leftBytes totalBytes : Nat)
   deriving Inhabited
 
-meta def BTree.startOff : BTree → Nat
+private meta def BTree.startOff : BTree → Nat
   | .leaf _ s => s.off
   | .node _ _ o _ _ => o
 
-meta def BTree.totalBytes : BTree → Nat
+private meta def BTree.totalBytes : BTree → Nat
   | .leaf _ s => s.bytes
   | .node _ _ _ _ t => t
 
-meta partial def buildBTree (slots : Array Slot) (lo hi : Nat) : BTree :=
+public meta partial def buildBTree (slots : Array Slot) (lo hi : Nat) : BTree :=
   if lo + 1 == hi then
     .leaf lo slots[lo]!
   else
@@ -82,43 +80,43 @@ meta partial def buildBTree (slots : Array Slot) (lo hi : Nat) : BTree :=
     .node l r l.startOff l.totalBytes (l.totalBytes + r.totalBytes)
 
 /-- Named bitfield projection/setter backed by a storage-unit scalar slot `slotName`. -/
-meta structure BitfieldSpec where
+public meta structure BitfieldSpec where
   fieldName : String
   slotName : String
   slotBytes : Nat
   bitOff : Nat
   width : Nat
-  deriving Repr, Inhabited
+  deriving Inhabited
 
 /-- Kind of a typed union/inline-union member overlay accessor. -/
-meta inductive OverlayKind where
+public meta inductive OverlayKind where
   | scalarOverlay (relByteOff mBytes : Nat)
   | bitfieldOverlay (totalBitOff width : Nat)
   | codecPrefix (codec : ElemCodec) (mBytes : Nat)
-  deriving Repr, Inhabited
+  deriving Inhabited
 
 /-- Named union (or inline-union) member projection and setter over a scalar backing slot. -/
-meta structure OverlaySpec where
+public meta structure OverlaySpec where
   memberName : String
   slotName : String
   slotOff : Nat
   slotBytes : Nat
   kind : OverlayKind
-  deriving Repr, Inhabited
+  deriving Inhabited
 
 /-- Distinct sub-width `(relByteOff, widthBytes)` `@[fc_bytes]` slice/replace rule on a union
 backing slot (`widthBytes < slotBytes`). -/
-meta structure OverlaySubSlice where
+public meta structure OverlaySubSlice where
   slotName : String
   slotOff : Nat
   slotBytes : Nat
   relByteOff : Nat
   widthBytes : Nat
-  deriving Repr, BEq, Inhabited
+  deriving BEq, Inhabited
 
 /-- Raw aggregate table extracted from `tu.decls` preserving named struct/union/typedef identities
 before `resolveType` erases anonymous typedefs. -/
-meta structure RawStructTable where
+public meta structure RawStructTable where
   order : Array String := #[]
   rawFields : Std.HashMap String (List FieldDecl) := {}
   layouts : Std.HashMap String AggregateLayout := {}
@@ -126,8 +124,37 @@ meta structure RawStructTable where
   unionTagToCanon : Std.HashMap String String := {}
   typedefToCanon : Std.HashMap String String := {}
 
+/-- Register a `typedef struct/union tag nm` alias or promote `tag` to canonical typedef `nm`. -/
+private meta def registerTagTypedef (isUnion : Bool) (nm tag : String)
+    (lay : AggregateLayout) (flds : List FieldDecl) (tbl : RawStructTable) : RawStructTable :=
+  let canonMap := if isUnion then tbl.unionTagToCanon else tbl.tagToCanon
+  match canonMap.get? tag with
+  | some prev =>
+    if prev != tag || tbl.typedefToCanon.contains prev then
+      { tbl with typedefToCanon := tbl.typedefToCanon.insert nm prev }
+    else
+      let canonMap' := canonMap.insert tag nm
+      { tbl with
+        order := (tbl.order.filter (· != tag)).push nm
+        rawFields := tbl.rawFields.insert nm flds
+        layouts := tbl.layouts.insert nm lay
+        tagToCanon := if isUnion then tbl.tagToCanon else canonMap'
+        unionTagToCanon := if isUnion then canonMap' else tbl.unionTagToCanon
+        typedefToCanon := tbl.typedefToCanon.insert nm nm
+      }
+  | none =>
+    let canonMap' := canonMap.insert tag nm
+    { tbl with
+      order := (tbl.order.filter (· != tag)).push nm
+      rawFields := tbl.rawFields.insert nm flds
+      layouts := tbl.layouts.insert nm lay
+      tagToCanon := if isUnion then tbl.tagToCanon else canonMap'
+      unionTagToCanon := if isUnion then canonMap' else tbl.unionTagToCanon
+      typedefToCanon := tbl.typedefToCanon.insert nm nm
+    }
+
 /-- Collect named structs, unions, their raw `FieldDecl`s, and canonical typedef/tag maps. -/
-meta def collectRawStructs (tu : TranslationUnit) (env : LayoutEnv) :
+public meta def collectRawStructs (tu : TranslationUnit) (env : LayoutEnv) :
     Except String RawStructTable := do
   let mut tbl : RawStructTable := {}
   let mut structTagFields : Std.HashMap String (List FieldDecl) := {}
@@ -172,56 +199,10 @@ meta def collectRawStructs (tu : TranslationUnit) (env : LayoutEnv) :
         }
       | .structRef tag =>
         if let some lay := env.structs.get? tag then
-          match tbl.tagToCanon.get? tag with
-          | some prev =>
-            if prev != tag || tbl.typedefToCanon.contains prev then
-              tbl := { tbl with typedefToCanon := tbl.typedefToCanon.insert nm prev }
-            else
-              let flds := structTagFields.getD tag []
-              let order := (tbl.order.filter (· != tag)).push nm
-              tbl := { tbl with
-                order
-                rawFields := tbl.rawFields.insert nm flds
-                layouts := tbl.layouts.insert nm lay
-                tagToCanon := tbl.tagToCanon.insert tag nm
-                typedefToCanon := tbl.typedefToCanon.insert nm nm
-              }
-          | none =>
-            let flds := structTagFields.getD tag []
-            let order := (tbl.order.filter (· != tag)).push nm
-            tbl := { tbl with
-              order
-              rawFields := tbl.rawFields.insert nm flds
-              layouts := tbl.layouts.insert nm lay
-              tagToCanon := tbl.tagToCanon.insert tag nm
-              typedefToCanon := tbl.typedefToCanon.insert nm nm
-            }
+          tbl := registerTagTypedef false nm tag lay (structTagFields.getD tag []) tbl
       | .unionRef tag =>
         if let some lay := env.unions.get? tag then
-          match tbl.unionTagToCanon.get? tag with
-          | some prev =>
-            if prev != tag || tbl.typedefToCanon.contains prev then
-              tbl := { tbl with typedefToCanon := tbl.typedefToCanon.insert nm prev }
-            else
-              let flds := unionTagFields.getD tag []
-              let order := (tbl.order.filter (· != tag)).push nm
-              tbl := { tbl with
-                order
-                rawFields := tbl.rawFields.insert nm flds
-                layouts := tbl.layouts.insert nm lay
-                unionTagToCanon := tbl.unionTagToCanon.insert tag nm
-                typedefToCanon := tbl.typedefToCanon.insert nm nm
-              }
-          | none =>
-            let flds := unionTagFields.getD tag []
-            let order := (tbl.order.filter (· != tag)).push nm
-            tbl := { tbl with
-              order
-              rawFields := tbl.rawFields.insert nm flds
-              layouts := tbl.layouts.insert nm lay
-              unionTagToCanon := tbl.unionTagToCanon.insert tag nm
-              typedefToCanon := tbl.typedefToCanon.insert nm nm
-            }
+          tbl := registerTagTypedef true nm tag lay (unionTagFields.getD tag []) tbl
       | .typedefRef target =>
         if let some canon := tbl.typedefToCanon.get? target then
           tbl := { tbl with typedefToCanon := tbl.typedefToCanon.insert nm canon }
@@ -230,7 +211,7 @@ meta def collectRawStructs (tu : TranslationUnit) (env : LayoutEnv) :
   return tbl
 
 /-- Pre-padding struct field slot. -/
-meta structure RawSlot where
+private meta structure RawSlot where
   name : String
   off : Nat
   bytes : Nat
@@ -245,7 +226,8 @@ private meta structure PendingBitfield where
   width : Nat
 
 /-- Resolve a named struct/union typedef/tag reference to its canonical `RawStructTable` name. -/
-meta def resolveNamedAgg? (env : LayoutEnv) (tbl : RawStructTable) : Nat → C0Type → Option String
+private meta def resolveNamedAgg? (env : LayoutEnv) (tbl : RawStructTable) :
+    Nat → C0Type → Option String
   | 0, _ => none
   | _, .structRef tag => tbl.tagToCanon.get? tag
   | _, .unionRef tag => tbl.unionTagToCanon.get? tag
@@ -275,7 +257,7 @@ private meta def peelOuterTypedef (env : LayoutEnv) : Nat → C0Type → Except 
   | _, t => pure t
 
 /-- Build an `ElemCodec` and its byte size for a standalone value/element C0 type `ty`. -/
-meta partial def buildTypeCodec? (env : LayoutEnv) (tbl : RawStructTable)
+private meta partial def buildTypeCodec? (env : LayoutEnv) (tbl : RawStructTable)
     (fieldLabel : String) (ty : C0Type) : Except String (ElemCodec × Nat) := do
   if let some canon := resolveNamedAgg? env tbl 64 ty then
     let some subLay := tbl.layouts.get? canon
@@ -304,7 +286,7 @@ meta partial def buildTypeCodec? (env : LayoutEnv) (tbl : RawStructTable)
 
 /-- Collect typed overlay views and sub-width `@[fc_bytes]` slices for union (or inline-union)
 fields backed by scalar slot `slotName` (`slotBytes` bytes at `slotOff` in the outer struct). -/
-meta partial def collectUnionOverlays (env : LayoutEnv) (tbl : RawStructTable)
+private meta partial def collectUnionOverlays (env : LayoutEnv) (tbl : RawStructTable)
     (slotName : String) (slotOff slotBytes : Nat) (pfx : String) (relBaseOff : Nat)
     (rawFlds : List FieldDecl) (lay : AggregateLayout) :
     Except String (Array OverlaySpec × Array OverlaySubSlice) := do
@@ -441,7 +423,7 @@ private meta def materializeBitfieldUnits (rawSlots : List RawSlot)
   return (rawSlots ++ extraSlots, bfSpecs)
 
 /-- Collect struct slots, bitfield descriptors, and inline-union overlay descriptors. -/
-meta partial def collectStructFields? (env : LayoutEnv) (tbl : RawStructTable)
+private meta partial def collectStructFields? (env : LayoutEnv) (tbl : RawStructTable)
     (fields : List FieldDecl) (lay : AggregateLayout) :
     Except String
       (List RawSlot × Array BitfieldSpec × Array OverlaySpec × Array OverlaySubSlice) := do
@@ -522,7 +504,7 @@ where
 
 /-- Sort fields by offset, verify non-overlap, and tile `[0, totalSize)` contiguously with
 collision-free `_pad<k>` slots for alignment gaps and trailing padding. -/
-meta def buildSlots? (structName : String) (totalSize : Nat)
+private meta def buildSlots? (structName : String) (totalSize : Nat)
     (reservedNames : Std.HashSet String) (fs : List RawSlot) :
     Except String (Array Slot) := do
   if totalSize == 0 then
@@ -576,7 +558,7 @@ meta def buildSlots? (structName : String) (totalSize : Nat)
   return slots
 
 /-- Laid-out struct or union ready for topological sorting and emission. -/
-meta structure StructSpec where
+public meta structure StructSpec where
   name : String
   isUnion : Bool
   totalSize : Nat
@@ -588,7 +570,7 @@ meta structure StructSpec where
   deriving Inhabited
 
 /-- Build a complete `StructSpec` for a named struct or union `S`. -/
-meta def buildStructSpec? (env : LayoutEnv) (tbl : RawStructTable) (S : String) :
+public meta def buildStructSpec? (env : LayoutEnv) (tbl : RawStructTable) (S : String) :
     Except String StructSpec := do
   let some lay := tbl.layouts.get? S | throw s!"struct '{S}' not found"
   let rawFlds := tbl.rawFields.getD S []

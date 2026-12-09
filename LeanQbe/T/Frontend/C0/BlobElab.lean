@@ -26,8 +26,6 @@ without `List UInt8` literal explosion or `maxRecDepth` failures in the kernel:
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Frontend.C0
 
 open Lean Elab Meta Std Std.ExtHashMap
@@ -43,31 +41,31 @@ open LeanQbe.T
 
 /-- Decode `n` bytes from hex string `s`. Proving `(hexDecodeExact n s).data.toList.length = n`
 touches only `Array.ofFn` size (`O(1)` in kernel time/memory). -/
-def hexDecodeExact (n : Nat) (s : String) : ByteArray :=
+public def hexDecodeExact (n : Nat) (s : String) : ByteArray :=
   let raw := s.toUTF8.data
   ByteArray.mk (Array.ofFn fun i : Fin n =>
     let hi := raw[2 * i.val]?.getD 48
     let lo := raw[2 * i.val + 1]?.getD 48
     (hexNibbleByte hi <<< 4) ||| hexNibbleByte lo)
 
-theorem hexDecodeExact_toList_length (n : Nat) (s : String) :
+public theorem hexDecodeExact_toList_length (n : Nat) (s : String) :
     (hexDecodeExact n s).data.toList.length = n := by
   simp [hexDecodeExact]
 
 /-! ## Explicit Little-Endian Byte-Slice Readers -/
 
 /-- Read an 8-bit lane from `bs` at byte offset `off` (0-padded out of bounds). -/
-@[expose] def bytesReadU8 (bs : List UInt8) (off : Nat) : BitVec 8 :=
+@[expose] public def bytesReadU8 (bs : List UInt8) (off : Nat) : BitVec 8 :=
   BitVec.ofNat 8 (bs[off]?.getD 0).toNat
 
 /-- Read a 16-bit little-endian lane from `bs` at byte offset `off`. -/
-@[expose] def bytesReadU16 (bs : List UInt8) (off : Nat) : BitVec 16 :=
+@[expose] public def bytesReadU16 (bs : List UInt8) (off : Nat) : BitVec 16 :=
   let b0 := BitVec.ofNat 16 (bs[off]?.getD 0).toNat
   let b1 := BitVec.ofNat 16 (bs[off + 1]?.getD 0).toNat
   b0 ||| (b1 <<< 8)
 
 /-- Read a 32-bit little-endian lane from `bs` at byte offset `off`. -/
-@[expose] def bytesReadU32 (bs : List UInt8) (off : Nat) : BitVec 32 :=
+@[expose] public def bytesReadU32 (bs : List UInt8) (off : Nat) : BitVec 32 :=
   let b0 := BitVec.ofNat 32 (bs[off]?.getD 0).toNat
   let b1 := BitVec.ofNat 32 (bs[off + 1]?.getD 0).toNat
   let b2 := BitVec.ofNat 32 (bs[off + 2]?.getD 0).toNat
@@ -75,7 +73,7 @@ theorem hexDecodeExact_toList_length (n : Nat) (s : String) :
   b0 ||| (b1 <<< 8) ||| (b2 <<< 16) ||| (b3 <<< 24)
 
 /-- Read a 64-bit little-endian lane from `bs` at byte offset `off`. -/
-@[expose] def bytesReadU64 (bs : List UInt8) (off : Nat) : BitVec 64 :=
+@[expose] public def bytesReadU64 (bs : List UInt8) (off : Nat) : BitVec 64 :=
   let b0 := BitVec.ofNat 64 (bs[off]?.getD 0).toNat
   let b1 := BitVec.ofNat 64 (bs[off + 1]?.getD 0).toNat
   let b2 := BitVec.ofNat 64 (bs[off + 2]?.getD 0).toNat
@@ -251,13 +249,15 @@ private theorem bytes_slice_At {base : BitVec 64} {bs : List UInt8}
   exact sep_cast hm (by ac_rfl)
 
 /-- Decode `BitVec 8` from a 1-byte `Int.ofBytes` slice as `bytesReadU8`. -/
-theorem bytesReadU8_eq_ofInt_ofBytes {bs : List UInt8} {off : Nat} (h : off + 1 ≤ bs.length) :
+public theorem bytesReadU8_eq_ofInt_ofBytes {bs : List UInt8} {off : Nat}
+    (h : off + 1 ≤ bs.length) :
     BitVec.ofInt 8 (Int.ofBytes ((bs.drop off).take 1)) = bytesReadU8 bs off := by
   have h1 : off < bs.length := by omega
   simpa [bytesReadU8, List.getElem?_eq_getElem h1] using LeanQbe.T.FC.ofInt_ofBytes_take1 bs off h1
 
 /-- Decode `BitVec 16` from a 2-byte `Int.ofBytes` slice as `bytesReadU16`. -/
-theorem bytesReadU16_eq_ofInt_ofBytes {bs : List UInt8} {off : Nat} (h : off + 2 ≤ bs.length) :
+public theorem bytesReadU16_eq_ofInt_ofBytes {bs : List UInt8} {off : Nat}
+    (h : off + 2 ≤ bs.length) :
     BitVec.ofInt 16 (Int.ofBytes ((bs.drop off).take 2)) = bytesReadU16 bs off := by
   have hsl : (bs.drop off).take 2 = [bs[off], bs[off + 1]] := by
     rw [List.drop_eq_getElem_cons (by omega), List.take_succ_cons,
@@ -271,7 +271,8 @@ theorem bytesReadU16_eq_ofInt_ofBytes {bs : List UInt8} {off : Nat} (h : off + 2
     BitVec.setWidth_eq, hval]
 
 /-- Decode `BitVec 32` from a 4-byte `Int.ofBytes` slice as `bytesReadU32`. -/
-theorem bytesReadU32_eq_ofInt_ofBytes {bs : List UInt8} {off : Nat} (h : off + 4 ≤ bs.length) :
+public theorem bytesReadU32_eq_ofInt_ofBytes {bs : List UInt8} {off : Nat}
+    (h : off + 4 ≤ bs.length) :
     BitVec.ofInt 32 (Int.ofBytes ((bs.drop off).take 4)) = bytesReadU32 bs off := by
   have hsl : (bs.drop off).take 4 = [bs[off], bs[off + 1], bs[off + 2], bs[off + 3]] := by
     rw [List.drop_eq_getElem_cons (by omega), List.take_succ_cons,
@@ -293,7 +294,8 @@ theorem bytesReadU32_eq_ofInt_ofBytes {bs : List UInt8} {off : Nat} (h : off + 4
     BitVec.ofInt_natCast, BitVec.ofNat_toNat, BitVec.setWidth_eq, hval]
 
 /-- Decode `BitVec 64` from an 8-byte `Int.ofBytes` slice as `bytesReadU64`. -/
-theorem bytesReadU64_eq_ofInt_ofBytes {bs : List UInt8} {off : Nat} (h : off + 8 ≤ bs.length) :
+public theorem bytesReadU64_eq_ofInt_ofBytes {bs : List UInt8} {off : Nat}
+    (h : off + 8 ≤ bs.length) :
     BitVec.ofInt 64 (Int.ofBytes ((bs.drop off).take 8)) = bytesReadU64 bs off := by
   have hsl : (bs.drop off).take 8 =
       [bs[off], bs[off + 1], bs[off + 2], bs[off + 3],
@@ -329,61 +331,78 @@ theorem bytesReadU64_eq_ofInt_ofBytes {bs : List UInt8} {off : Nat} (h : off + 8
     FC.int_toBytes_8_eq_bv_toInt, BitVec.ofInt_ofBytes_toBytes 64 8 rfl,
     BitVec.ofInt_natCast, BitVec.ofNat_toNat, BitVec.setWidth_eq, hval]
 
-theorem bv64_mul_ofNat (i : BitVec 64) (b : Nat) :
+public theorem bv64_mul_ofNat (i : BitVec 64) (b : Nat) :
     i * BitVec.ofNat 64 b = BitVec.ofNat 64 (b * i.toNat) := by
   apply BitVec.eq_of_toNat_eq
   simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mul_mod_mod, Nat.mul_comm]
 
-theorem bv64_add_mul_ofNat (off k : BitVec 64) (b : Nat) :
+public theorem bv64_add_mul_ofNat (off k : BitVec 64) (b : Nat) :
     (off + k) * BitVec.ofNat 64 b = BitVec.ofNat 64 (b * (off.toNat + k.toNat)) := by
   apply BitVec.eq_of_toNat_eq
   simp only [BitVec.toNat_mul, BitVec.toNat_add, BitVec.toNat_ofNat,
     Nat.mul_mod_mod, Nat.mul_comm]
 
-theorem bv64_shl2_ofNat (i : BitVec 64) : i <<< 2 = BitVec.ofNat 64 (4 * i.toNat) := by
+public theorem bv64_shl2_ofNat (i : BitVec 64) : i <<< 2 = BitVec.ofNat 64 (4 * i.toNat) := by
   apply BitVec.eq_of_toNat_eq
   simp only [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat]
   rw [Nat.shiftLeft_eq, show (2 ^ 2 : Nat) = 4 from rfl, Nat.mul_comm]
 
-theorem bv64_shl3_ofNat (i : BitVec 64) : i <<< 3 = BitVec.ofNat 64 (8 * i.toNat) := by
+public theorem bv64_shl3_ofNat (i : BitVec 64) : i <<< 3 = BitVec.ofNat 64 (8 * i.toNat) := by
   apply BitVec.eq_of_toNat_eq
   simp only [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat]
   rw [Nat.shiftLeft_eq, show (2 ^ 3 : Nat) = 8 from rfl, Nat.mul_comm]
 
-theorem bv64_add_shl2_ofNat (off k : BitVec 64) :
+public theorem bv64_add_shl2_ofNat (off k : BitVec 64) :
     (off + k) <<< 2 = BitVec.ofNat 64 (4 * (off.toNat + k.toNat)) := by
   apply BitVec.eq_of_toNat_eq
   simp only [BitVec.toNat_shiftLeft, BitVec.toNat_add, BitVec.toNat_ofNat]
   rw [Nat.shiftLeft_eq, show (2 ^ 2 : Nat) = 4 from rfl, Nat.mul_comm, Nat.mul_mod_mod]
 
-theorem bv64_add_shl3_ofNat (off k : BitVec 64) :
+public theorem bv64_add_shl3_ofNat (off k : BitVec 64) :
     (off + k) <<< 3 = BitVec.ofNat 64 (8 * (off.toNat + k.toNat)) := by
   apply BitVec.eq_of_toNat_eq
   simp only [BitVec.toNat_shiftLeft, BitVec.toNat_add, BitVec.toNat_ofNat]
   rw [Nat.shiftLeft_eq, show (2 ^ 3 : Nat) = 8 from rfl, Nat.mul_comm, Nat.mul_mod_mod]
 
-theorem bv64_u32_mul_ofNat (i : BitVec 32) (b : Nat) :
+public theorem bv64_u32_mul_ofNat (i : BitVec 32) (b : Nat) :
     i.setWidth 64 * BitVec.ofNat 64 b = BitVec.ofNat 64 (b * i.toNat) := by
   rw [bv64_mul_ofNat, zext_toNat i (by decide)]
 
-theorem bv64_u32_shl2_ofNat (i : BitVec 32) :
+public theorem bv64_u32_shl2_ofNat (i : BitVec 32) :
     i.setWidth 64 <<< 2 = BitVec.ofNat 64 (4 * i.toNat) := by
   rw [bv64_shl2_ofNat, zext_toNat i (by decide)]
 
-theorem bv64_u32_shl3_ofNat (i : BitVec 32) :
+public theorem bv64_u32_shl3_ofNat (i : BitVec 32) :
     i.setWidth 64 <<< 3 = BitVec.ofNat 64 (8 * i.toNat) := by
   rw [bv64_shl3_ofNat, zext_toNat i (by decide)]
 
-theorem bv64_u32_add_shl2_ofNat (off k : BitVec 32) :
+public theorem bv64_u32_add_shl2_ofNat (off k : BitVec 32) :
     (off.setWidth 64 + k.setWidth 64) <<< 2 = BitVec.ofNat 64 (4 * (off.toNat + k.toNat)) := by
   rw [bv64_add_shl2_ofNat, zext_toNat off (by decide), zext_toNat k (by decide)]
 
-theorem bv64_u32_add_mul_ofNat (off k : BitVec 32) (b : Nat) :
+public theorem bv64_u32_add_mul_ofNat (off k : BitVec 32) (b : Nat) :
     (off.setWidth 64 + k.setWidth 64) * BitVec.ofNat 64 b =
       BitVec.ofNat 64 (b * (off.toNat + k.toNat)) := by
   rw [bv64_add_mul_ofNat, zext_toNat off (by decide), zext_toNat k (by decide)]
 
-theorem loadVal_bytes_u8 {base : BitVec 64} {bs : List UInt8} {off : Nat}
+private theorem loadVal_bytes_of_read {k : Nat} {base : BitVec 64} {bs : List UInt8} {off : Nat}
+    {R : Mem 64 → Prop} {m : Mem 64} {v : BitVec (8 * k)}
+    (hTyBytes : (Ty.bits (8 * k)).bytes = k)
+    (hByteBound : (Ty.bits (8 * k)).bytes ≤ 2 ^ 64)
+    (hk : off + k ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64)
+    (hm : (bytes base bs ⋆ R) m)
+    (hdec : BitVec.ofInt (8 * k) (Int.ofBytes ((bs.drop off).take k)) = v) :
+    loadVal m (.bits (8 * k)) (base + BitVec.ofNat 64 off) = some v := by
+  have hm' := bytes_slice_At hk hlen hm
+  have hSliceLen : ((bs.drop off).take k).length = k :=
+    List.length_take_of_le (by rw [List.length_drop]; omega)
+  have hBytes : Int.toBytes (Ty.bits (8 * k)).bytes v.toInt = (bs.drop off).take k := by
+    rw [hTyBytes, ← hdec]
+    exact LeanQbe.T.FC.toBytes_ofInt_ofBytes_eq k ((bs.drop off).take k) hSliceLen
+  rw [← hBytes] at hm'
+  rw [loadVal_toBytes_bits (n := 8 * k) hByteBound hm', BitVec.ofInt_toInt]
+
+public theorem loadVal_bytes_u8 {base : BitVec 64} {bs : List UInt8} {off : Nat}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hoff : off + 1 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64)
     (hm : (bytes base bs ⋆ R) m) :
@@ -391,119 +410,58 @@ theorem loadVal_bytes_u8 {base : BitVec 64} {bs : List UInt8} {off : Nat}
   have hlt : off < bs.length := by omega
   simpa [bytesReadU8, List.getElem?_eq_getElem hlt] using load_bytes_at hlt hlen hm
 
-theorem loadVal_bytes_u16 {base : BitVec 64} {bs : List UInt8} {off : Nat}
+public theorem loadVal_bytes_u16 {base : BitVec 64} {bs : List UInt8} {off : Nat}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hoff : off + 2 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64)
     (hm : (bytes base bs ⋆ R) m) :
-    loadVal m i16 (base + BitVec.ofNat 64 off) = some (bytesReadU16 bs off) := by
-  have hm' := bytes_slice_At hoff hlen hm
-  have hsl : (bs.drop off).take 2 = [bs[off], bs[off + 1]] := by
-    rw [List.drop_eq_getElem_cons (by omega), List.take_succ_cons,
-      List.drop_eq_getElem_cons (by omega), List.take_succ_cons, List.take_zero]
-  have hval : bytesReadU16 bs off =
-      BitVec.ofNat 16 bs[off].toNat ||| (BitVec.ofNat 16 bs[off + 1].toNat <<< 8) := by
-    simp only [bytesReadU16, List.getElem?_eq_getElem (by omega : off < bs.length),
-      List.getElem?_eq_getElem (by omega : off + 1 < bs.length), Option.getD_some]
-  rw [hsl, ← toBytes_pack2 bs[off] bs[off + 1]] at hm'
-  rw [hval, loadVal_toBytes_bits (n := 16) (by decide) hm']
-  simp only [BitVec.ofInt_natCast, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+    loadVal m i16 (base + BitVec.ofNat 64 off) = some (bytesReadU16 bs off) :=
+  loadVal_bytes_of_read (k := 2) rfl (by decide) hoff hlen hm (bytesReadU16_eq_ofInt_ofBytes hoff)
 
-theorem loadVal_bytes_u32 {base : BitVec 64} {bs : List UInt8} {off : Nat}
+public theorem loadVal_bytes_u32 {base : BitVec 64} {bs : List UInt8} {off : Nat}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hoff : off + 4 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64)
     (hm : (bytes base bs ⋆ R) m) :
-    loadVal m i32 (base + BitVec.ofNat 64 off) = some (bytesReadU32 bs off) := by
-  have hm' := bytes_slice_At hoff hlen hm
-  have hsl : (bs.drop off).take 4 = [bs[off], bs[off + 1], bs[off + 2], bs[off + 3]] := by
-    rw [List.drop_eq_getElem_cons (by omega), List.take_succ_cons,
-      List.drop_eq_getElem_cons (by omega), List.take_succ_cons,
-      List.drop_eq_getElem_cons (by omega), List.take_succ_cons,
-      List.drop_eq_getElem_cons (by omega), List.take_succ_cons, List.take_zero]
-  have hval : bytesReadU32 bs off =
-      BitVec.ofNat 32 bs[off].toNat ||| (BitVec.ofNat 32 bs[off + 1].toNat <<< 8) |||
-        (BitVec.ofNat 32 bs[off + 2].toNat <<< 16) |||
-        (BitVec.ofNat 32 bs[off + 3].toNat <<< 24) := by
-    simp only [bytesReadU32,
-      List.getElem?_eq_getElem (by omega : off < bs.length),
-      List.getElem?_eq_getElem (by omega : off + 1 < bs.length),
-      List.getElem?_eq_getElem (by omega : off + 2 < bs.length),
-      List.getElem?_eq_getElem (by omega : off + 3 < bs.length),
-      Option.getD_some]
-  rw [hsl, ← toBytes_pack4 bs[off] bs[off + 1] bs[off + 2] bs[off + 3]] at hm'
-  rw [hval, loadVal_toBytes_bits (n := 32) (by decide) hm']
-  simp only [BitVec.ofInt_natCast, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+    loadVal m i32 (base + BitVec.ofNat 64 off) = some (bytesReadU32 bs off) :=
+  loadVal_bytes_of_read (k := 4) rfl (by decide) hoff hlen hm (bytesReadU32_eq_ofInt_ofBytes hoff)
 
-theorem loadVal_bytes_u64 {base : BitVec 64} {bs : List UInt8} {off : Nat}
+public theorem loadVal_bytes_u64 {base : BitVec 64} {bs : List UInt8} {off : Nat}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hoff : off + 8 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64)
     (hm : (bytes base bs ⋆ R) m) :
-    loadVal m i64 (base + BitVec.ofNat 64 off) = some (bytesReadU64 bs off) := by
-  have hm' := bytes_slice_At hoff hlen hm
-  have hsl : (bs.drop off).take 8 =
-      [bs[off], bs[off + 1], bs[off + 2], bs[off + 3],
-       bs[off + 4], bs[off + 5], bs[off + 6], bs[off + 7]] := by
-    rw [List.drop_eq_getElem_cons (by omega), List.take_succ_cons,
-      List.drop_eq_getElem_cons (by omega), List.take_succ_cons,
-      List.drop_eq_getElem_cons (by omega), List.take_succ_cons,
-      List.drop_eq_getElem_cons (by omega), List.take_succ_cons,
-      List.drop_eq_getElem_cons (by omega), List.take_succ_cons,
-      List.drop_eq_getElem_cons (by omega), List.take_succ_cons,
-      List.drop_eq_getElem_cons (by omega), List.take_succ_cons,
-      List.drop_eq_getElem_cons (by omega), List.take_succ_cons, List.take_zero]
-  have hval : bytesReadU64 bs off =
-      BitVec.ofNat 64 bs[off].toNat ||| (BitVec.ofNat 64 bs[off + 1].toNat <<< 8) |||
-        (BitVec.ofNat 64 bs[off + 2].toNat <<< 16) |||
-        (BitVec.ofNat 64 bs[off + 3].toNat <<< 24) |||
-        (BitVec.ofNat 64 bs[off + 4].toNat <<< 32) |||
-        (BitVec.ofNat 64 bs[off + 5].toNat <<< 40) |||
-        (BitVec.ofNat 64 bs[off + 6].toNat <<< 48) |||
-        (BitVec.ofNat 64 bs[off + 7].toNat <<< 56) := by
-    simp only [bytesReadU64,
-      List.getElem?_eq_getElem (by omega : off < bs.length),
-      List.getElem?_eq_getElem (by omega : off + 1 < bs.length),
-      List.getElem?_eq_getElem (by omega : off + 2 < bs.length),
-      List.getElem?_eq_getElem (by omega : off + 3 < bs.length),
-      List.getElem?_eq_getElem (by omega : off + 4 < bs.length),
-      List.getElem?_eq_getElem (by omega : off + 5 < bs.length),
-      List.getElem?_eq_getElem (by omega : off + 6 < bs.length),
-      List.getElem?_eq_getElem (by omega : off + 7 < bs.length),
-      Option.getD_some]
-  rw [hsl, ← toBytes_pack8 bs[off] bs[off + 1] bs[off + 2] bs[off + 3]
-    bs[off + 4] bs[off + 5] bs[off + 6] bs[off + 7]] at hm'
-  rw [hval, loadVal_toBytes_bits (n := 64) (by decide) hm']
-  simp only [BitVec.ofInt_natCast, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+    loadVal m i64 (base + BitVec.ofNat 64 off) = some (bytesReadU64 bs off) :=
+  loadVal_bytes_of_read (k := 8) rfl (by decide) hoff hlen hm (bytesReadU64_eq_ofInt_ofBytes hoff)
 
-theorem loadVal_bytes_u8_zero {base : BitVec 64} {bs : List UInt8}
+public theorem loadVal_bytes_u8_zero {base : BitVec 64} {bs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hoff : 1 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64) (hm : (bytes base bs ⋆ R) m) :
     loadVal m i8 base = some (bytesReadU8 bs 0) := by
   simpa using loadVal_bytes_u8 hoff hlen hm
 
-theorem loadVal_bytes_u16_zero {base : BitVec 64} {bs : List UInt8}
+public theorem loadVal_bytes_u16_zero {base : BitVec 64} {bs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hoff : 2 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64) (hm : (bytes base bs ⋆ R) m) :
     loadVal m i16 base = some (bytesReadU16 bs 0) := by
   simpa using loadVal_bytes_u16 hoff hlen hm
 
-theorem loadVal_bytes_u32_zero {base : BitVec 64} {bs : List UInt8}
+public theorem loadVal_bytes_u32_zero {base : BitVec 64} {bs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hoff : 4 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64) (hm : (bytes base bs ⋆ R) m) :
     loadVal m i32 base = some (bytesReadU32 bs 0) := by
   simpa using loadVal_bytes_u32 hoff hlen hm
 
-theorem loadVal_bytes_u64_zero {base : BitVec 64} {bs : List UInt8}
+public theorem loadVal_bytes_u64_zero {base : BitVec 64} {bs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hoff : 8 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64) (hm : (bytes base bs ⋆ R) m) :
     loadVal m i64 base = some (bytesReadU64 bs 0) := by
   simpa using loadVal_bytes_u64 hoff hlen hm
 
-theorem loadVal_bytes_u8_u64 {base i : BitVec 64} {bs : List UInt8}
+public theorem loadVal_bytes_u8_u64 {base i : BitVec 64} {bs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hi : i.toNat + 1 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64) (hm : (bytes base bs ⋆ R) m) :
     loadVal m i8 (base + i) = some (bytesReadU8 bs i.toNat) := by
   simpa [BitVec.ofNat_toNat] using loadVal_bytes_u8 hi hlen hm
 
-theorem loadVal_bytes_u8_u32 {base : BitVec 64} {i : BitVec 32} {bs : List UInt8}
+public theorem loadVal_bytes_u8_u32 {base : BitVec 64} {i : BitVec 32} {bs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hi : i.toNat + 1 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64) (hm : (bytes base bs ⋆ R) m) :
     loadVal m i8 (base + i.setWidth 64) = some (bytesReadU8 bs i.toNat) := by
@@ -514,38 +472,38 @@ theorem loadVal_bytes_u8_u32 {base : BitVec 64} {i : BitVec 32} {bs : List UInt8
 
 /-! ## Arithmetic Bridge Helpers for Generated Blob Lemmas -/
 
-theorem bv64_shl1_ofNat (i : BitVec 64) : i <<< 1 = BitVec.ofNat 64 (2 * i.toNat) := by
+public theorem bv64_shl1_ofNat (i : BitVec 64) : i <<< 1 = BitVec.ofNat 64 (2 * i.toNat) := by
   apply BitVec.eq_of_toNat_eq
   simp only [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat]
   rw [Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm]
 
-theorem bv64_u32_shl1_ofNat (i : BitVec 32) :
+public theorem bv64_u32_shl1_ofNat (i : BitVec 32) :
     i.setWidth 64 <<< 1 = BitVec.ofNat 64 (2 * i.toNat) := by
   rw [bv64_shl1_ofNat, zext_toNat i (by decide)]
 
-theorem bv64_add_shl1_ofNat (off k : BitVec 64) :
+public theorem bv64_add_shl1_ofNat (off k : BitVec 64) :
     (off + k) <<< 1 = BitVec.ofNat 64 (2 * (off.toNat + k.toNat)) := by
   apply BitVec.eq_of_toNat_eq
   simp only [BitVec.toNat_shiftLeft, BitVec.toNat_add, BitVec.toNat_ofNat]
   rw [Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm, Nat.mul_mod_mod]
 
-theorem bv64_u32_add_shl1_ofNat (off k : BitVec 32) :
+public theorem bv64_u32_add_shl1_ofNat (off k : BitVec 32) :
     (off.setWidth 64 + k.setWidth 64) <<< 1 = BitVec.ofNat 64 (2 * (off.toNat + k.toNat)) := by
   rw [bv64_add_shl1_ofNat, zext_toNat off (by decide), zext_toNat k (by decide)]
 
-theorem bv64_u32_add_shl3_ofNat (off k : BitVec 32) :
+public theorem bv64_u32_add_shl3_ofNat (off k : BitVec 32) :
     (off.setWidth 64 + k.setWidth 64) <<< 3 = BitVec.ofNat 64 (8 * (off.toNat + k.toNat)) := by
   rw [bv64_add_shl3_ofNat, zext_toNat off (by decide), zext_toNat k (by decide)]
 
-theorem bv64_add_pair_ofNat (off k : BitVec 64) :
+public theorem bv64_add_pair_ofNat (off k : BitVec 64) :
     off + k = BitVec.ofNat 64 (off.toNat + k.toNat) := by
   apply BitVec.eq_of_toNat_eq; simp
 
-theorem bv64_ptr_add_u64_ofNat (p off k : BitVec 64) :
+public theorem bv64_ptr_add_u64_ofNat (p off k : BitVec 64) :
     p + off + k = p + BitVec.ofNat 64 (off.toNat + k.toNat) := by
   rw [BitVec.add_assoc, bv64_add_pair_ofNat off k]
 
-theorem bv64_u32_add_pair_ofNat (off k : BitVec 32) :
+public theorem bv64_u32_add_pair_ofNat (off k : BitVec 32) :
     off.setWidth 64 + k.setWidth 64 = BitVec.ofNat 64 (off.toNat + k.toNat) := by
   rw [bv64_add_pair_ofNat, zext_toNat off (by decide), zext_toNat k (by decide)]
 
@@ -561,7 +519,7 @@ private meta def hexCharOfNat (n : Nat) : Char :=
   if n < 10 then Char.ofNat ('0'.toNat + n)
   else Char.ofNat ('a'.toNat + n - 10)
 
-meta def encodeHexLower (ba : ByteArray) : String := Id.run do
+public meta def encodeHexLower (ba : ByteArray) : String := Id.run do
   let mut out : String := ""
   for i in [:ba.size] do
     let b := ba[i]!.toNat
@@ -623,6 +581,13 @@ private meta def blobLoadThms (nm : String) (bits elemBytes len byteLen : Nat) :
     s!"  have hoff : 0 + {elemBytes} ≤ bs.length := by rw [hwf.length_eq]; decide\n" ++
     s!"  have hlen : bs.length ≤ 2 ^ 64 := {hlenPf}\n" ++
     s!"  simpa [{nm}.read, hwf.eq_bytes] using {loadLem}_zero hoff hlen hm"
+  let mkLoadThm (sfx extraBinders ptr rhs pf : String) : String :=
+    s!"theorem {nm}.{sfx} {baseHyps} {extraBinders} :\n" ++
+    s!"    LeanQbe.T.loadVal m {ty} ({ptr}) =\n" ++
+    s!"      some ({rhs}) := by\n" ++ pf
+  let mulOfNatThm (sfx extraBinders ptr rwTerm idxExpr : String) (pfx : String := "") : String :=
+    mkLoadThm sfx extraBinders ptr s!"{nm}.read {idxExpr}" <|
+      pfx ++ rwBase ++ "  rw [" ++ rwTerm ++ "]\n" ++ (mulStep.replace "idx" idxExpr)
   let t0 :=
     s!"theorem {nm}.load_zero {zeroHyps} :\n" ++
     s!"    LeanQbe.T.loadVal m {ty} p = some ({nm}.read 0) := by\n" ++ zPf
@@ -635,125 +600,84 @@ private meta def blobLoadThms (nm : String) (bits elemBytes len byteLen : Nat) :
     s!"    LeanQbe.T.loadVal m {ty} (p + (0 : BitVec 64)) = some ({nm}.read 0) := by\n" ++
     "  rw [show (0 : BitVec 64) = 0#64 from rfl, BitVec.add_zero]\n" ++ zPf
   let tOff :=
-    s!"theorem {nm}.load_nat_off {baseHyps} (off : Nat)\n" ++
-    s!"    (hoff : off + {elemBytes} ≤ {byteLen}) :\n" ++
-    s!"    LeanQbe.T.loadVal m {ty} (p + BitVec.ofNat 64 off) =\n" ++
-    s!"      some ({reader} {nm}.bytes off) := by\n" ++
-    rwBase ++
-    s!"  simpa [hb] using {loadLem} {hOffPf} hlen hm"
+    mkLoadThm "load_nat_off" s!"(off : Nat)\n    (hoff : off + {elemBytes} ≤ {byteLen})"
+      "p + BitVec.ofNat 64 off" s!"{reader} {nm}.bytes off"
+      (rwBase ++ s!"  simpa [hb] using {loadLem} {hOffPf} hlen hm")
   let sh := match elemBytes with | 2 => 1 | 4 => 2 | 8 => 3 | _ => 0
-  let mulOfNatTac (rwTerm : String) (idxExpr : String) :=
-    rwBase ++
-    "  rw [" ++ rwTerm ++ "]\n" ++
-    (mulStep.replace "idx" idxExpr)
   if elemBytes == 1 then
-    let _ := mulOfNatTac
     [ t0, t0a, t0b, tOff
-    , s!"theorem {nm}.load_u64 {baseHyps} (i : BitVec 64)\n" ++
-      s!"    (hi : i.toNat < {len}) :\n" ++
-      s!"    LeanQbe.T.loadVal m {ty} (p + i) = some ({nm}.read i.toNat) := by\n" ++
-      rwBase ++
-      s!"  have h := {loadLem}_u64 (base := p) (i := i) {hOffPf} hlen hm\n" ++
-      s!"  simpa [{nm}.read, hb] using h"
-    , s!"theorem {nm}.load_u32 {baseHyps} (i : BitVec 32)\n" ++
-      s!"    (hi : i.toNat < {len}) :\n" ++
-      s!"    LeanQbe.T.loadVal m {ty} (p + i.setWidth 64) = some ({nm}.read i.toNat) := by\n" ++
-      rwBase ++
-      s!"  have h := {loadLem}_u32 (base := p) (i := i) {hOffPf} hlen hm\n" ++
-      s!"  simpa [{nm}.read, hb] using h"
-    , s!"theorem {nm}.load_off_u64 {baseHyps} (off k : BitVec 64)\n" ++
-      s!"    (hi : off.toNat + k.toNat < {len}) :\n" ++
-      s!"    LeanQbe.T.loadVal m {ty} (p + (off + k)) =\n" ++
-      s!"      some ({nm}.read (off.toNat + k.toNat)) := by\n" ++
-      mulOfNatTac "LeanQbe.T.Frontend.C0.bv64_add_pair_ofNat off k" "(off.toNat + k.toNat)"
-    , s!"theorem {nm}.load_ptr_off_u64 {baseHyps} (off k : BitVec 64)\n" ++
-      s!"    (hi : off.toNat + k.toNat < {len}) :\n" ++
-      s!"    LeanQbe.T.loadVal m {ty} (p + off + k) =\n" ++
-      s!"      some ({nm}.read (off.toNat + k.toNat)) := by\n" ++
-      mulOfNatTac "LeanQbe.T.Frontend.C0.bv64_ptr_add_u64_ofNat p off k" "(off.toNat + k.toNat)"
-    , s!"theorem {nm}.load_off_u32 {baseHyps} (off k : BitVec 32)\n" ++
-      s!"    (hi : off.toNat + k.toNat < {len}) :\n" ++
-      s!"    LeanQbe.T.loadVal m {ty} (p + (off.setWidth 64 + k.setWidth 64)) =\n" ++
-      s!"      some ({nm}.read (off.toNat + k.toNat)) := by\n" ++
-      mulOfNatTac "LeanQbe.T.Frontend.C0.bv64_u32_add_pair_ofNat off k" "(off.toNat + k.toNat)"
+    , mkLoadThm "load_u64" s!"(i : BitVec 64)\n    (hi : i.toNat < {len})"
+        "p + i" s!"{nm}.read i.toNat"
+        (rwBase ++ s!"  have h := {loadLem}_u64 (base := p) (i := i) {hOffPf} hlen hm\n" ++
+          s!"  simpa [{nm}.read, hb] using h")
+    , mkLoadThm "load_u32" s!"(i : BitVec 32)\n    (hi : i.toNat < {len})"
+        "p + i.setWidth 64" s!"{nm}.read i.toNat"
+        (rwBase ++ s!"  have h := {loadLem}_u32 (base := p) (i := i) {hOffPf} hlen hm\n" ++
+          s!"  simpa [{nm}.read, hb] using h")
+    , mulOfNatThm "load_off_u64" s!"(off k : BitVec 64)\n    (hi : off.toNat + k.toNat < {len})"
+        "p + (off + k)" "LeanQbe.T.Frontend.C0.bv64_add_pair_ofNat off k" "(off.toNat + k.toNat)"
+    , mulOfNatThm "load_ptr_off_u64"
+        s!"(off k : BitVec 64)\n    (hi : off.toNat + k.toNat < {len})"
+        "p + off + k" "LeanQbe.T.Frontend.C0.bv64_ptr_add_u64_ofNat p off k"
+        "(off.toNat + k.toNat)"
+    , mulOfNatThm "load_off_u32" s!"(off k : BitVec 32)\n    (hi : off.toNat + k.toNat < {len})"
+        "p + (off.setWidth 64 + k.setWidth 64)"
+        "LeanQbe.T.Frontend.C0.bv64_u32_add_pair_ofNat off k" "(off.toNat + k.toNat)"
     ]
   else
-    let shlLemmaU64 := match elemBytes with
-      | 2 => "LeanQbe.T.Frontend.C0.bv64_shl1_ofNat"
-      | 4 => "LeanQbe.T.Frontend.C0.bv64_shl2_ofNat"
-      | _ => "LeanQbe.T.Frontend.C0.bv64_shl3_ofNat"
-    let shlLemmaU32 := match elemBytes with
-      | 2 => "LeanQbe.T.Frontend.C0.bv64_u32_shl1_ofNat"
-      | 4 => "LeanQbe.T.Frontend.C0.bv64_u32_shl2_ofNat"
-      | _ => "LeanQbe.T.Frontend.C0.bv64_u32_shl3_ofNat"
-    let addShlLemmaU64 := match elemBytes with
-      | 2 => "LeanQbe.T.Frontend.C0.bv64_add_shl1_ofNat"
-      | 4 => "LeanQbe.T.Frontend.C0.bv64_add_shl2_ofNat"
-      | _ => "LeanQbe.T.Frontend.C0.bv64_add_shl3_ofNat"
-    let addShlLemmaU32 := match elemBytes with
-      | 2 => "LeanQbe.T.Frontend.C0.bv64_u32_add_shl1_ofNat"
-      | 4 => "LeanQbe.T.Frontend.C0.bv64_u32_add_shl2_ofNat"
-      | _ => "LeanQbe.T.Frontend.C0.bv64_u32_add_shl3_ofNat"
+    let (shlU64, shlU32, addShlU64, addShlU32) := match elemBytes with
+      | 2 => ("LeanQbe.T.Frontend.C0.bv64_shl1_ofNat",
+          "LeanQbe.T.Frontend.C0.bv64_u32_shl1_ofNat",
+          "LeanQbe.T.Frontend.C0.bv64_add_shl1_ofNat",
+          "LeanQbe.T.Frontend.C0.bv64_u32_add_shl1_ofNat")
+      | 4 => ("LeanQbe.T.Frontend.C0.bv64_shl2_ofNat",
+          "LeanQbe.T.Frontend.C0.bv64_u32_shl2_ofNat",
+          "LeanQbe.T.Frontend.C0.bv64_add_shl2_ofNat",
+          "LeanQbe.T.Frontend.C0.bv64_u32_add_shl2_ofNat")
+      | _ => ("LeanQbe.T.Frontend.C0.bv64_shl3_ofNat",
+          "LeanQbe.T.Frontend.C0.bv64_u32_shl3_ofNat",
+          "LeanQbe.T.Frontend.C0.bv64_add_shl3_ofNat",
+          "LeanQbe.T.Frontend.C0.bv64_u32_add_shl3_ofNat")
+    let litPfx :=
+      s!"  have heq : ({elemBytes} : BitVec 64) = BitVec.ofNat 64 {elemBytes} := rfl\n" ++
+      "  rw [heq]\n"
     let _ := bv
     [ t0, t0a, t0b, tOff
-    , s!"theorem {nm}.load_nat {baseHyps} (i : Nat) (hi : i < {len}) :\n" ++
-      s!"    LeanQbe.T.loadVal m {ty} (p + BitVec.ofNat 64 ({elemBytes} * i)) =\n" ++
-      s!"      some ({nm}.read i) := by\n" ++
-      rwBase ++ (mulStep.replace "idx" "i")
-    , s!"theorem {nm}.load_u64_mul {baseHyps} (i : BitVec 64)\n" ++
-      s!"    (hi : i.toNat < {len}) :\n" ++
-      s!"    LeanQbe.T.loadVal m {ty} (p + i * BitVec.ofNat 64 {elemBytes}) =\n" ++
-      s!"      some ({nm}.read i.toNat) := by\n" ++
-      mulOfNatTac "LeanQbe.T.Frontend.C0.bv64_mul_ofNat" "i.toNat"
-    , s!"theorem {nm}.load_u64_mul_lit {baseHyps} (i : BitVec 64)\n" ++
-      s!"    (hi : i.toNat < {len}) :\n" ++
-      s!"    LeanQbe.T.loadVal m {ty} (p + i * {elemBytes}) = some ({nm}.read i.toNat) := by\n" ++
-      s!"  have heq : ({elemBytes} : BitVec 64) = BitVec.ofNat 64 {elemBytes} := rfl\n" ++
-      "  rw [heq]\n" ++
-      mulOfNatTac "LeanQbe.T.Frontend.C0.bv64_mul_ofNat" "i.toNat"
-    , s!"theorem {nm}.load_u64_shl {baseHyps} (i : BitVec 64)\n" ++
-      s!"    (hi : i.toNat < {len}) :\n" ++
-      s!"    LeanQbe.T.loadVal m {ty} (p + (i <<< {sh})) = some ({nm}.read i.toNat) := by\n" ++
-      mulOfNatTac shlLemmaU64 "i.toNat"
-    , s!"theorem {nm}.load_u32_mul {baseHyps} (i : BitVec 32)\n" ++
-      s!"    (hi : i.toNat < {len}) :\n" ++
-      s!"    LeanQbe.T.loadVal m {ty} (p + i.setWidth 64 * BitVec.ofNat 64 {elemBytes}) =\n" ++
-      s!"      some ({nm}.read i.toNat) := by\n" ++
-      mulOfNatTac "LeanQbe.T.Frontend.C0.bv64_u32_mul_ofNat" "i.toNat"
-    , s!"theorem {nm}.load_u32_mul_lit {baseHyps} (i : BitVec 32)\n" ++
-      s!"    (hi : i.toNat < {len}) :\n" ++
-      s!"    LeanQbe.T.loadVal m {ty} (p + i.setWidth 64 * {elemBytes}) =\n" ++
-      s!"      some ({nm}.read i.toNat) := by\n" ++
-      s!"  have heq : ({elemBytes} : BitVec 64) = BitVec.ofNat 64 {elemBytes} := rfl\n" ++
-      "  rw [heq]\n" ++
-      mulOfNatTac "LeanQbe.T.Frontend.C0.bv64_u32_mul_ofNat" "i.toNat"
-    , s!"theorem {nm}.load_u32_shl {baseHyps} (i : BitVec 32)\n" ++
-      s!"    (hi : i.toNat < {len}) :\n" ++
-      s!"    LeanQbe.T.loadVal m {ty} (p + (i.setWidth 64 <<< {sh})) =\n" ++
-      s!"      some ({nm}.read i.toNat) := by\n" ++
-      mulOfNatTac shlLemmaU32 "i.toNat"
-    , s!"theorem {nm}.load_off_u64_mul {baseHyps} (off k : BitVec 64)\n" ++
-      s!"    (hi : off.toNat + k.toNat < {len}) :\n" ++
-      s!"    LeanQbe.T.loadVal m {ty} (p + (off + k) * BitVec.ofNat 64 {elemBytes}) =\n" ++
-      s!"      some ({nm}.read (off.toNat + k.toNat)) := by\n" ++
-      mulOfNatTac "LeanQbe.T.Frontend.C0.bv64_add_mul_ofNat" "(off.toNat + k.toNat)"
-    , s!"theorem {nm}.load_off_u64_shl {baseHyps} (off k : BitVec 64)\n" ++
-      s!"    (hi : off.toNat + k.toNat < {len}) :\n" ++
-      s!"    LeanQbe.T.loadVal m {ty} (p + ((off + k) <<< {sh})) =\n" ++
-      s!"      some ({nm}.read (off.toNat + k.toNat)) := by\n" ++
-      mulOfNatTac addShlLemmaU64 "(off.toNat + k.toNat)"
-    , s!"theorem {nm}.load_off_u32_mul {baseHyps} (off k : BitVec 32)\n" ++
-      s!"    (hi : off.toNat + k.toNat < {len}) :\n" ++
-      s!"    LeanQbe.T.loadVal m {ty}\n" ++
-      s!"        (p + (off.setWidth 64 + k.setWidth 64) * BitVec.ofNat 64 {elemBytes}) =\n" ++
-      s!"      some ({nm}.read (off.toNat + k.toNat)) := by\n" ++
-      mulOfNatTac "LeanQbe.T.Frontend.C0.bv64_u32_add_mul_ofNat" "(off.toNat + k.toNat)"
-    , s!"theorem {nm}.load_off_u32_shl {baseHyps} (off k : BitVec 32)\n" ++
-      s!"    (hi : off.toNat + k.toNat < {len}) :\n" ++
-      s!"    LeanQbe.T.loadVal m {ty} (p + ((off.setWidth 64 + k.setWidth 64) <<< {sh})) =\n" ++
-      s!"      some ({nm}.read (off.toNat + k.toNat)) := by\n" ++
-      mulOfNatTac addShlLemmaU32 "(off.toNat + k.toNat)"
+    , mkLoadThm "load_nat" s!"(i : Nat) (hi : i < {len})"
+        s!"p + BitVec.ofNat 64 ({elemBytes} * i)" s!"{nm}.read i"
+        (rwBase ++ (mulStep.replace "idx" "i"))
+    , mulOfNatThm "load_u64_mul" s!"(i : BitVec 64)\n    (hi : i.toNat < {len})"
+        s!"p + i * BitVec.ofNat 64 {elemBytes}" "LeanQbe.T.Frontend.C0.bv64_mul_ofNat" "i.toNat"
+    , mulOfNatThm "load_u64_mul_lit" s!"(i : BitVec 64)\n    (hi : i.toNat < {len})"
+        s!"p + i * {elemBytes}" "LeanQbe.T.Frontend.C0.bv64_mul_ofNat" "i.toNat" litPfx
+    , mulOfNatThm "load_u64_shl" s!"(i : BitVec 64)\n    (hi : i.toNat < {len})"
+        s!"p + (i <<< {sh})" shlU64 "i.toNat"
+    , mulOfNatThm "load_u32_mul" s!"(i : BitVec 32)\n    (hi : i.toNat < {len})"
+        s!"p + i.setWidth 64 * BitVec.ofNat 64 {elemBytes}"
+        "LeanQbe.T.Frontend.C0.bv64_u32_mul_ofNat" "i.toNat"
+    , mulOfNatThm "load_u32_mul_lit" s!"(i : BitVec 32)\n    (hi : i.toNat < {len})"
+        s!"p + i.setWidth 64 * {elemBytes}" "LeanQbe.T.Frontend.C0.bv64_u32_mul_ofNat"
+        "i.toNat" litPfx
+    , mulOfNatThm "load_u32_shl" s!"(i : BitVec 32)\n    (hi : i.toNat < {len})"
+        s!"p + (i.setWidth 64 <<< {sh})" shlU32 "i.toNat"
+    , mulOfNatThm "load_off_u64_mul"
+        s!"(off k : BitVec 64)\n    (hi : off.toNat + k.toNat < {len})"
+        s!"p + (off + k) * BitVec.ofNat 64 {elemBytes}"
+        "LeanQbe.T.Frontend.C0.bv64_add_mul_ofNat" "(off.toNat + k.toNat)"
+    , mulOfNatThm "load_off_u64_shl"
+        s!"(off k : BitVec 64)\n    (hi : off.toNat + k.toNat < {len})"
+        s!"p + ((off + k) <<< {sh})" addShlU64 "(off.toNat + k.toNat)"
+    , mulOfNatThm "load_off_u32_mul"
+        s!"(off k : BitVec 32)\n    (hi : off.toNat + k.toNat < {len})"
+        s!"p + (off.setWidth 64 + k.setWidth 64) * BitVec.ofNat 64 {elemBytes}"
+        "LeanQbe.T.Frontend.C0.bv64_u32_add_mul_ofNat" "(off.toNat + k.toNat)"
+    , mulOfNatThm "load_off_u32_shl"
+        s!"(off k : BitVec 32)\n    (hi : off.toNat + k.toNat < {len})"
+        s!"p + ((off.setWidth 64 + k.setWidth 64) <<< {sh})"
+        addShlU32 "(off.toNat + k.toNat)"
     ]
+
+public section
 
 /-- `c0_rodata_blob! [(ty := u8|u16|u32|u64)] Name (hexStr | byteArrayTerm)`:
 emits a compact non-`@[expose]` `ByteArray`/hex table, `[grind hom] Name.bytes_length`,
@@ -881,5 +805,7 @@ meta unsafe def elabC0RodataBlob : Elab.Command.CommandElab := fun stx => do
   elabBlobCmdStr s!"attribute [{grindAttr}] {nm}.bytes_length"
   for thmSrc in blobLoadThms nm bits elemBytes len byteLen do
     elabBlobCmdStr thmSrc
+
+end
 
 end LeanQbe.T.Frontend.C0
