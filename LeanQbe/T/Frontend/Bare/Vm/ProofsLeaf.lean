@@ -23,6 +23,8 @@ Verifies (`set_option framecalc.check true`, `<= std3`, `0` sorry, `0` warnings)
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Frontend.Bare.Vm
 
@@ -161,18 +163,81 @@ theorem call_write_fixed_le {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   refine ⟨fun res m' => wp Γ Q X (k res) m', X, ?_, fun _ _ h => h, fun _ _ _ _ h => h⟩
   exact hFn (out, pos, cap, kLen, val, ()) m _ _ ⟨obs, R, hm, hcap, hpos, hfit, hk, hcont⟩
 
+private theorem bv64_add_nat_eq (x : BitVec 64) (k : Nat) (h : x.toNat + k < 2 ^ 64) :
+    x + BitVec.ofNat 64 k = BitVec.ofNat 64 (x.toNat + k) :=
+  BitVec.eq_of_toNat_eq (by
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left k x.toNat) h), Nat.mod_eq_of_lt h])
+
+private theorem bv64_add_nat_toNat (x : BitVec 64) (k : Nat) (h : x.toNat + k < 2 ^ 64) :
+    (x + BitVec.ofNat 64 k).toNat = x.toNat + k := by
+  rw [bv64_add_nat_eq x k h, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
+
+private theorem bv64_add_bv_eq (a b : BitVec 64) (h : a.toNat + b.toNat < 2 ^ 64) :
+    a + b = BitVec.ofNat 64 (a.toNat + b.toNat) :=
+  BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h])
+
+private theorem bv64_sub_toNat (a b : BitVec 64) (h : b.toNat ≤ a.toNat) :
+    (a - b).toNat = a.toNat - b.toNat :=
+  BitVec.toNat_sub_of_le (BitVec.le_def.mpr h)
+
+private theorem bv64_sub_toNat_of (a : BitVec 64) {na : Nat} (ha : a.toNat = na)
+    (b : BitVec 64) (h : b.toNat ≤ na) : (a - b).toNat = na - b.toNat := by
+  rw [bv64_sub_toNat a b (ha ▸ h), ha]
+
+private theorem nat_lt_of_bv64_ult {a b : BitVec 64} (h : BitVec.ult a b = true) :
+    a.toNat < b.toNat := of_decide_eq_true h
+
+private theorem nat_le_of_bv64_ult_false {a b : BitVec 64} (h : BitVec.ult a b = false) :
+    b.toNat ≤ a.toNat := Nat.le_of_not_lt (of_decide_eq_false h)
+
+private theorem nat_le_of_bv64_ule {a b : BitVec 64} (h : BitVec.ule a b = true) :
+    a.toNat ≤ b.toNat := of_decide_eq_true h
+
+private theorem nat_lt_of_bv64_ule_false {a b : BitVec 64} (h : BitVec.ule a b = false) :
+    b.toNat < a.toNat := Nat.lt_of_not_le (of_decide_eq_false h)
+
+private theorem ptr_mul8_eq (p x : BitVec 64) (h : x.toNat < 2 ^ 60) :
+    p + BitVec.ofNat 64 (8 * x.toNat) = p + x * 8 :=
+  congrArg (p + ·) (BitVec.eq_of_toNat_eq (by
+    rw [BitVec.toNat_mul, BitVec.toNat_ofNat, show (8 : BitVec 64).toNat = 8 from rfl,
+      Nat.mul_comm, Nat.mod_eq_of_lt (by wnf_omega)]))
+
+private theorem ptr_add_mul8_eq (p x : BitVec 64) (k : Nat) (h : x.toNat + k < 2 ^ 60) :
+    p + BitVec.ofNat 64 (8 * (x.toNat + k)) = p + (x + BitVec.ofNat 64 k) * 8 :=
+  congrArg (p + ·) (BitVec.eq_of_toNat_eq (by
+    rw [BitVec.toNat_mul, show (8 : BitVec 64).toNat = 8 from rfl,
+      bv64_add_nat_toNat x k (by wnf_omega), BitVec.toNat_ofNat, Nat.mul_comm,
+      Nat.mod_eq_of_lt (by wnf_omega)]))
+
+private theorem ptr_const_mul8 (p : BitVec 64) (k : Nat) (hk : k < 8) :
+    p + BitVec.ofNat 64 (8 * k) = p + BitVec.ofNat 64 k * 8 :=
+  congrArg (p + ·) (BitVec.eq_of_toNat_eq (by
+    rw [BitVec.toNat_mul, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+      show (8 : BitVec 64).toNat = 8 from rfl, Nat.mod_eq_of_lt (by wnf_omega),
+      Nat.mul_comm, Nat.mod_eq_of_lt (by wnf_omega), Nat.mod_eq_of_lt (by wnf_omega)]))
+
+private theorem zext8_toNat (b : UInt8) :
+    (BitVec.setWidth 64 (BitVec.ofNat 8 b.toNat)).toNat = b.toNat := by
+  have hb := b.toNat_lt
+  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hb,
+    Nat.mod_eq_of_lt (by wnf_omega)]
+
+private theorem u64_ofBitVec_id (u : UInt64) : UInt64.ofBitVec u.toBitVec = u := by cases u; rfl
+
 private theorem array_triple_split (p : BitVec 64) (t0 t1 t2 : BitVec 64) :
     array (t := i64) p [t0, t1, t2] =
       (array (t := i64) p [t0, t1] ⋆ array (t := i64) (p + 16#64) [t2]) := by
   have h := array_append (t := i64) p [t0, t1] [t2]
-  simpa [Ty.bytes, Ty.size] using h
+  simp only [Ty.bytes, Ty.size, List.length_cons, List.length_nil] at h
+  exact h
 
 private theorem array64_triple_rejoin {rom wire outTn : Val i64} {rbs wbs : List UInt8}
     {t0 t1 v : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (bytes wire wbs ⋆ array (t := i64) (outTn + 2 * 8) [v] ⋆
       (bytes rom rbs ⋆ array (t := i64) outTn [t0, t1] ⋆ R)) m) :
     (array64 outTn [t0, t1, v] ⋆ (bytes rom rbs ⋆ bytes wire wbs ⋆ R)) m := by
-  have h16 : outTn + 2 * 8 = outTn + 16#64 := by bv_omega
+  have h16 : outTn + 2 * 8 = outTn + 16#64 := congrArg (outTn + ·) (by decide)
   rw [h16] at hm
   have hjoin : (array (t := i64) outTn [t0, t1, v] ⋆ (bytes rom rbs ⋆ bytes wire wbs ⋆ R)) m := by
     rw [array_triple_split]; framecalc using hm
@@ -188,15 +253,14 @@ private theorem array64_triple_set_all {p : BitVec 64} {t0 t1 t2 v0 v1 v2 : BitV
     (array64 p [v0, v1, v2] ⋆ R)
       (storeMem (storeMem (storeMem m i64 (p + 0#64 * 8) v0) i64 (p + 1#64 * 8) v1)
         i64 (p + 2#64 * 8) v2) := by
-  obtain ⟨h0, hm1⟩ := store_array64 v0 (i := 0) (by simp) hm
-  have ha0 : p + BitVec.ofNat 64 (8 * 0) = p + 0#64 * 8 := by bv_omega
-  rw [ha0] at h0 hm1
-  obtain ⟨h1, hm2⟩ := store_array64 v1 (i := 1) (by simp) hm1
-  have ha1 : p + BitVec.ofNat 64 (8 * 1) = p + 1#64 * 8 := by bv_omega
-  rw [ha1] at h1 hm2
-  obtain ⟨h2, hm3⟩ := store_array64 v2 (i := 2) (by simp) hm2
-  have ha2 : p + BitVec.ofNat 64 (8 * 2) = p + 2#64 * 8 := by bv_omega
-  rw [ha2] at h2 hm3
+  obtain ⟨h0, hm1⟩ := store_array64 v0 (i := 0) (xs := [t0, t1, t2]) (Nat.zero_lt_succ 2) hm
+  rw [ptr_const_mul8 p 0 (by decide)] at h0 hm1
+  obtain ⟨h1, hm2⟩ := store_array64 v1 (i := 1) (xs := [v0, t1, t2])
+    (Nat.succ_lt_succ (Nat.zero_lt_succ 1)) hm1
+  rw [ptr_const_mul8 p 1 (by decide)] at h1 hm2
+  obtain ⟨h2, hm3⟩ := store_array64 v2 (i := 2) (xs := [v0, v1, t2])
+    (Nat.succ_lt_succ (Nat.succ_lt_succ (Nat.zero_lt_succ 0))) hm2
+  rw [ptr_const_mul8 p 2 (by decide)] at h2 hm3
   exact ⟨h0, h1, h2, hm3⟩
 
 private theorem array64_triple_set01 {p : BitVec 64} {t0 t1 t2 v0 v1 : BitVec 64}
@@ -206,21 +270,20 @@ private theorem array64_triple_set01 {p : BitVec 64} {t0 t1 t2 v0 v1 : BitVec 64
     storeOk (storeMem m i64 (p + 0#64 * 8) v0) i64 (p + 1#64 * 8) ∧
     (array64 p [v0, v1, t2] ⋆ R)
       (storeMem (storeMem m i64 (p + 0#64 * 8) v0) i64 (p + 1#64 * 8) v1) := by
-  obtain ⟨h0, hm1⟩ := store_array64 v0 (i := 0) (by simp) hm
-  have ha0 : p + BitVec.ofNat 64 (8 * 0) = p + 0#64 * 8 := by bv_omega
-  rw [ha0] at h0 hm1
-  obtain ⟨h1, hm2⟩ := store_array64 v1 (i := 1) (by simp) hm1
-  have ha1 : p + BitVec.ofNat 64 (8 * 1) = p + 1#64 * 8 := by bv_omega
-  rw [ha1] at h1 hm2
+  obtain ⟨h0, hm1⟩ := store_array64 v0 (i := 0) (xs := [t0, t1, t2]) (Nat.zero_lt_succ 2) hm
+  rw [ptr_const_mul8 p 0 (by decide)] at h0 hm1
+  obtain ⟨h1, hm2⟩ := store_array64 v1 (i := 1) (xs := [v0, t1, t2])
+    (Nat.succ_lt_succ (Nat.zero_lt_succ 1)) hm1
+  rw [ptr_const_mul8 p 1 (by decide)] at h1 hm2
   exact ⟨h0, h1, hm2⟩
 
 private theorem bv64_ofNat_ne_max {n : Nat} (hn : n < 2 ^ 60) :
     BitVec.ofNat 64 n ≠ 0xFFFFFFFFFFFFFFFF#64 := by
   intro h
   have h1 := congrArg BitVec.toNat h
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at h1
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by wnf_omega)] at h1
   have h2 : (0xFFFFFFFFFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 64 - 1 := by decide
-  omega
+  wnf_omega
 
 private theorem u64_ofNat_toBitVec {n : Nat} (hn : n < 2 ^ 64) :
     (UInt64.ofNat n).toBitVec = BitVec.ofNat 64 n := by
@@ -245,7 +308,7 @@ private theorem ba_append_toList (a b : ByteArray) :
     change (a ++ b)[i]'hlt = _
     by_cases h : i < a.size
     · rw [ByteArray.getElem_append_left h, List.getElem_append_left h]; rfl
-    · have hge : a.size ≤ i := by omega
+    · have hge : a.size ≤ i := by wnf_omega
       have hgeL : a.data.toList.length ≤ i := hge
       rw [ByteArray.getElem_append_right hge, List.getElem_append_right hgeL]; rfl
 
@@ -264,7 +327,7 @@ theorem encodeRom_header_nTypes (r : BareRom) :
       encodeSeq encodeRomNode r.nodes.toList ++ encodeSeq encodeU64 r.tags.toList ++
       encodeSeq encodeU32 r.fields.toList)
   rw [hsz] at h
-  simpa [ByteArray.append_assoc] using h
+  simpa only [ByteArray.append_assoc] using h
 
 theorem romWf_sizes_lt (r : BareRom) (hwf : r.Wf) :
     0 < r.nodes.size ∧ r.nodes.size < 2 ^ 32 ∧ r.tags.size < 2 ^ 32 ∧
@@ -280,50 +343,35 @@ theorem bare_emit_tape_wp (Γ : Env) :
   rintro ⟨work, twpos, twlim, k, a, b, ⟨⟩⟩ mem Q X ⟨ws, R, hm, hle, hlim, hlen, hQ⟩
   unfold Func.wp bare_emit_tape_body
   wp_unfold
-  have hsub : (twlim - twpos).toNat = twlim.toNat - twpos.toNat := by bv_omega
+  have hsub : (twlim - twpos).toNat = twlim.toNat - twpos.toNat := bv64_sub_toNat twlim twpos hle
   refine ⟨fun hlt => ?_, fun hge => ?_⟩
   · have hlt' : ¬ (twpos.toNat + 3 ≤ twlim.toNat) := by
-      simp only [BitVec.ult, hsub] at hlt
-      have := of_decide_eq_true hlt
-      have h3 : (3 : BitVec 64).toNat = 3 := rfl
-      omega
-    simpa [hlt'] using hQ
+      have := nat_lt_of_bv64_ult hlt; rw [hsub] at this; wnf_omega
+    simp only [hlt', ↓reduceIte] at hQ; exact hQ
   · have hge' : twpos.toNat + 3 ≤ twlim.toNat := by
-      simp only [BitVec.ult, hsub] at hge
-      have := of_decide_eq_false hge
-      have h3 : (3 : BitVec 64).toNat = 3 := rfl
-      omega
-    have hQ' : ∀ m', (array (t := i64) work
-        (((ws.set twpos.toNat k).set (twpos.toNat + 1) a).set (twpos.toNat + 2) b) ⋆ R) m' →
-        Q (BitVec.ofNat 64 (twpos.toNat + 3), ()) m' := by
-      simpa [hge'] using hQ
+      have := nat_le_of_bv64_ult_false hge; rw [hsub] at this; wnf_omega
+    simp only [hge', ↓reduceIte] at hQ
     have hm64 : (array64 work ws ⋆ R) mem := by framecalc using hm
-    obtain ⟨h0, hm1⟩ := store_array64 k (i := twpos.toNat) (by omega) hm64
-    have ha0 : work + BitVec.ofNat 64 (8 * twpos.toNat) = work + twpos * 8 := by
-      congr 1; apply BitVec.eq_of_toNat_eq; bv_omega
-    rw [ha0] at h0 hm1
+    obtain ⟨h0, hm1⟩ := store_array64 k (i := twpos.toNat) (by wnf_omega) hm64
+    rw [ptr_mul8_eq work twpos (by wnf_omega)] at h0 hm1
     obtain ⟨h1, hm2⟩ := store_array64 a (i := twpos.toNat + 1)
-      (by rw [List.length_set]; omega) hm1
-    have ha1 : work + BitVec.ofNat 64 (8 * (twpos.toNat + 1)) = work + (twpos + 1) * 8 := by
-      congr 1; apply BitVec.eq_of_toNat_eq; bv_omega
-    rw [ha1] at h1 hm2
+      (by rw [List.length_set]; wnf_omega) hm1
+    rw [ptr_add_mul8_eq work twpos 1 (by wnf_omega)] at h1 hm2
     obtain ⟨h2, hm3⟩ := store_array64 b (i := twpos.toNat + 2)
-      (by rw [List.length_set, List.length_set]; omega) hm2
-    have ha2 : work + BitVec.ofNat 64 (8 * (twpos.toNat + 2)) = work + (twpos + 2) * 8 := by
-      congr 1; apply BitVec.eq_of_toNat_eq; bv_omega
-    rw [ha2] at h2 hm3
+      (by rw [List.length_set, List.length_set]; wnf_omega) hm2
+    rw [ptr_add_mul8_eq work twpos 2 (by wnf_omega)] at h2 hm3
     refine ⟨h0, h1, h2, ?_⟩
-    have hret : twpos + 3 = BitVec.ofNat 64 (twpos.toNat + 3) := by
-      apply BitVec.eq_of_toNat_eq; bv_omega
+    have hret : twpos + 3 = BitVec.ofNat 64 (twpos.toNat + 3) :=
+      bv64_add_nat_eq twpos 3 (by wnf_omega)
     rw [hret]
-    exact hQ' _ (by framecalc using hm3)
+    exact hQ _ (by framecalc using hm3)
 
 /-! ## 3. WP Proof for `bare_eval_leaf` (`<= std3`) -/
 
 private theorem decodeFixedLEAt_1_eq {wbs : List UInt8} {pos : Nat} (h : pos + 1 ≤ wbs.length) :
-    decodeFixedLEAt 1 (toBA wbs) pos = some ((wbs[pos]'(by omega)).toNat, pos + 1) := by
-  have h0 : pos < (toBA wbs).size := by rw [toBA_size]; omega
-  have h1 : pos + 1 ≤ (toBA wbs).size := by rw [toBA_size]; omega
+    decodeFixedLEAt 1 (toBA wbs) pos = some ((wbs[pos]'(by wnf_omega)).toNat, pos + 1) := by
+  have h0 : pos < (toBA wbs).size := by rw [toBA_size]; wnf_omega
+  have h1 : pos + 1 ≤ (toBA wbs).size := by rw [toBA_size]; wnf_omega
   simp only [decodeFixedLEAt, h0, h1, ↓reduceDIte, ↓reduceIte, Nat.mul_zero, Nat.add_zero]
   rfl
 
@@ -332,39 +380,39 @@ private theorem decodeFixedLEAt_2_of_u16 {wbs : List UInt8} {pos : Nat} {v : UIn
     decodeFixedLEAt 2 (toBA wbs) pos = some (v.toNat, pos + 2) := by
   unfold decodeU16At at h
   cases hd : decodeFixedLEAt 2 (toBA wbs) pos with
-  | none => simp [hd] at h
+  | none => simp only [hd] at h; cases h
   | some p =>
     rcases p with ⟨n, ep⟩
     simp only [hd, Option.some.injEq, Prod.mk.injEq] at h
     rcases h with ⟨rfl, rfl⟩
     obtain ⟨_, _, hnlt, _⟩ := encodeFixedLE_of_decodeFixedLEAt hd
-    simp only [UInt16.toNat_ofNat', Nat.mod_eq_of_lt (show n < 2 ^ 16 by omega)]
+    simp only [UInt16.toNat_ofNat', Nat.mod_eq_of_lt (show n < 2 ^ 16 by wnf_omega)]
 
 private theorem decodeFixedLEAt_4_of_u32 {wbs : List UInt8} {pos : Nat} {v : UInt32}
     (h : decodeU32At (toBA wbs) pos = some (v, pos + 4)) :
     decodeFixedLEAt 4 (toBA wbs) pos = some (v.toNat, pos + 4) := by
   unfold decodeU32At at h
   cases hd : decodeFixedLEAt 4 (toBA wbs) pos with
-  | none => simp [hd] at h
+  | none => simp only [hd] at h; cases h
   | some p =>
     rcases p with ⟨n, ep⟩
     simp only [hd, Option.some.injEq, Prod.mk.injEq] at h
     rcases h with ⟨rfl, rfl⟩
     obtain ⟨_, _, hnlt, _⟩ := encodeFixedLE_of_decodeFixedLEAt hd
-    simp only [UInt32.toNat_ofNat', Nat.mod_eq_of_lt (show n < 2 ^ 32 by omega)]
+    simp only [UInt32.toNat_ofNat', Nat.mod_eq_of_lt (show n < 2 ^ 32 by wnf_omega)]
 
 private theorem decodeFixedLEAt_8_of_u64 {wbs : List UInt8} {pos : Nat} {v : UInt64}
     (h : decodeU64At (toBA wbs) pos = some (v, pos + 8)) :
     decodeFixedLEAt 8 (toBA wbs) pos = some (v.toNat, pos + 8) := by
   unfold decodeU64At at h
   cases hd : decodeFixedLEAt 8 (toBA wbs) pos with
-  | none => simp [hd] at h
+  | none => simp only [hd] at h; cases h
   | some p =>
     rcases p with ⟨n, ep⟩
     simp only [hd, Option.some.injEq, Prod.mk.injEq] at h
     rcases h with ⟨rfl, rfl⟩
     obtain ⟨_, _, hnlt, _⟩ := encodeFixedLE_of_decodeFixedLEAt hd
-    simp only [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (show n < 2 ^ 64 by omega)]
+    simp only [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (show n < 2 ^ 64 by wnf_omega)]
 
 private theorem romWf_fixed_scalar_blen {r : BareRom} {tid : Nat} {nd : RomNode}
     (hwf : r.Wf) (htid : tid < r.nodes.size) (hnd : r.nodes[tid]'htid = nd)
@@ -393,30 +441,125 @@ private theorem romWf_fixed_scalar_blen {r : BareRom} {tid : Nat} {nd : RomNode}
             or_self, ↓reduceIte, Bool.or_eq_true, beq_iff_eq] at hfl
           exact hfl
         rcases hfl' with h | h <;> rw [h] <;> decide
-      · simp [beq_false_of_ne h0, beq_false_of_ne h1, beq_false_of_ne h2,
-          beq_false_of_ne hnf3] at hfl
+      · simp only [beq_false_of_ne h0, beq_false_of_ne h1, beq_false_of_ne h2,
+          beq_false_of_ne hnf3, Bool.or_self, Bool.false_eq_true, ↓reduceIte] at hfl
 
 private theorem romWf_enum_tags_bd {r : BareRom} {tid : Nat} {nd : RomNode}
     (hwf : r.Wf) (htid : tid < r.nodes.size) (hnd : r.nodes[tid]'htid = nd)
     (hopc : nd.opc = opEnum) : nd.a.toNat + nd.b.toNat ≤ r.tags.size := by
   have hn := romWf_node hwf htid
-  rw [hnd] at hn
-  unfold romNodeWfB at hn
-  simp only [hopc, show (opEnum == opUint) = false by decide,
-    show (opEnum == opInt) = false by decide, show (opEnum == opBool) = false by decide,
-    show (opEnum == opStr) = false by decide, show (opEnum == opDataVar) = false by decide,
-    show (opEnum == opVoid) = false by decide, show (opEnum == opFixed) = false by decide,
-    show (opEnum == opEnum) = true by decide, Bool.or_false, Bool.false_eq_true,
-    ↓reduceIte, Bool.and_eq_true] at hn
+  rw [hnd] at hn; unfold romNodeWfB at hn; rw [hopc] at hn
+  change ((nd.flags == 0 && nd.minBytes == 1) &&
+    strictlySortedU64SliceB r.tags nd.a.toNat nd.b.toNat) = true at hn
+  simp only [Bool.and_eq_true] at hn
   have hss := hn.2
   unfold strictlySortedU64SliceB at hss
   cases hbn : nd.b.toNat with
-  | zero => simp [hbn] at hss
+  | zero => rw [hbn] at hss; cases hss
   | succ k =>
     rw [hbn] at hss
     by_cases hbd : nd.a.toNat + (k + 1) ≤ r.tags.size
     · exact hbd
-    · simp [hbd] at hss
+    · simp only [hbd] at hss; exact False.elim (Bool.false_ne_true hss)
+
+private theorem vmEvalLeaf_uint (r : BareRom) (nd : RomNode) (wbs : List UInt8) (pos : Nat)
+    (hopc : nd.opc = opUint) :
+    vmEvalLeaf r nd (toBA wbs) pos = match decodeUintAt (toBA wbs) pos with
+      | some (v, ep) => some (ep, ⟨tapeKindUint, 0, v⟩)
+      | none => none := by
+  unfold vmEvalLeaf; simp only [hopc, beq_self_eq_true, ↓reduceIte]; rfl
+
+private theorem vmEvalLeaf_int (r : BareRom) (nd : RomNode) (wbs : List UInt8) (pos : Nat)
+    (hopc : nd.opc = opInt) :
+    vmEvalLeaf r nd (toBA wbs) pos = match decodeUintAt (toBA wbs) pos with
+      | some (u, ep) => some (ep, ⟨tapeKindInt, 0, (zigzagDecode u).toUInt64⟩)
+      | none => none := by
+  unfold vmEvalLeaf
+  simp only [hopc, show (opInt == opUint) = false by decide, beq_self_eq_true,
+    Bool.false_eq_true, ↓reduceIte]; rfl
+
+private theorem vmEvalLeaf_fixed (r : BareRom) (nd : RomNode) (wbs : List UInt8) (pos : Nat)
+    (hopc : nd.opc = opFixed) :
+    vmEvalLeaf r nd (toBA wbs) pos =
+      if pos + nd.b.toNat ≤ wbs.length then
+        if nd.flags == fixedFlagData then
+          some (pos + nd.b.toNat, ⟨tapeKindDataFixed, UInt64.ofNat pos, nd.b⟩)
+        else match decodeFixedLEAt nd.b.toNat (toBA wbs) pos with
+          | some (v, ep) => some (ep, ⟨tapeKindFixedScalar, nd.b, UInt64.ofNat v⟩)
+          | none => none
+      else none := by
+  unfold vmEvalLeaf
+  simp only [hopc, show (opFixed == opUint) = false by decide,
+    show (opFixed == opInt) = false by decide, beq_self_eq_true, Bool.false_eq_true,
+    ↓reduceIte, toBA_size]; rfl
+
+private theorem vmEvalLeaf_bool (r : BareRom) (nd : RomNode) (wbs : List UInt8) (pos : Nat)
+    (hopc : nd.opc = opBool) :
+    vmEvalLeaf r nd (toBA wbs) pos =
+      if h : pos < wbs.length then
+        if wbs[pos]'h == 0 then some (pos + 1, ⟨tapeKindBool, 0, 0⟩)
+        else if wbs[pos]'h == 1 then some (pos + 1, ⟨tapeKindBool, 0, 1⟩)
+        else none
+      else none := by
+  unfold vmEvalLeaf
+  simp only [hopc, show (opBool == opUint) = false by decide,
+    show (opBool == opInt) = false by decide, show (opBool == opFixed) = false by decide,
+    beq_self_eq_true, Bool.false_eq_true, ↓reduceIte, toBA_size]; rfl
+
+private theorem vmEvalLeaf_void (r : BareRom) (nd : RomNode) (wbs : List UInt8) (pos : Nat)
+    (hposLe : pos ≤ wbs.length) (hopc : nd.opc = opVoid) :
+    vmEvalLeaf r nd (toBA wbs) pos = some (pos, ⟨tapeKindVoid, 0, 0⟩) := by
+  unfold vmEvalLeaf
+  simp only [hopc, show (opVoid == opUint) = false by decide,
+    show (opVoid == opInt) = false by decide, show (opVoid == opFixed) = false by decide,
+    show (opVoid == opBool) = false by decide, beq_self_eq_true, Bool.false_eq_true,
+    ↓reduceIte, toBA_size, hposLe]
+
+private theorem vmEvalLeaf_str (r : BareRom) (nd : RomNode) (wbs : List UInt8) (pos : Nat)
+    (hopc : nd.opc = opStr) :
+    vmEvalLeaf r nd (toBA wbs) pos = match decodeUintAt (toBA wbs) pos with
+      | some (len, dp) =>
+        if dp + len.toNat ≤ wbs.length then
+          if utf8ValidSlice (toBA wbs) dp len.toNat then
+            some (dp + len.toNat, ⟨tapeKindStr, UInt64.ofNat dp, len⟩)
+          else none
+        else none
+      | none => none := by
+  unfold vmEvalLeaf
+  simp only [hopc, show (opStr == opUint) = false by decide,
+    show (opStr == opInt) = false by decide, show (opStr == opFixed) = false by decide,
+    show (opStr == opBool) = false by decide, show (opStr == opVoid) = false by decide,
+    beq_self_eq_true, Bool.false_eq_true, ↓reduceIte, toBA_size]; rfl
+
+private theorem vmEvalLeaf_datavar (r : BareRom) (nd : RomNode) (wbs : List UInt8) (pos : Nat)
+    (hopc : nd.opc = opDataVar) :
+    vmEvalLeaf r nd (toBA wbs) pos = match decodeUintAt (toBA wbs) pos with
+      | some (len, dp) =>
+        if dp + len.toNat ≤ wbs.length then
+          some (dp + len.toNat, ⟨tapeKindDataVar, UInt64.ofNat dp, len⟩)
+        else none
+      | none => none := by
+  unfold vmEvalLeaf
+  simp only [hopc, show (opDataVar == opUint) = false by decide,
+    show (opDataVar == opInt) = false by decide, show (opDataVar == opFixed) = false by decide,
+    show (opDataVar == opBool) = false by decide, show (opDataVar == opVoid) = false by decide,
+    show (opDataVar == opStr) = false by decide, beq_self_eq_true, Bool.false_eq_true,
+    ↓reduceIte, toBA_size]; rfl
+
+private theorem vmEvalLeaf_enum (r : BareRom) (nd : RomNode) (wbs : List UInt8) (pos : Nat)
+    (hopc : nd.opc = opEnum) :
+    vmEvalLeaf r nd (toBA wbs) pos = match decodeUintAt (toBA wbs) pos with
+      | some (tag, ep) =>
+        if romEnumSearch r.tags nd.a.toNat tag 0 nd.b.toNat then
+          some (ep, ⟨tapeKindEnum, 0, tag⟩)
+        else none
+      | none => none := by
+  unfold vmEvalLeaf romEnumHasTagB
+  simp only [hopc, show (opEnum == opUint) = false by decide,
+    show (opEnum == opInt) = false by decide, show (opEnum == opFixed) = false by decide,
+    show (opEnum == opBool) = false by decide, show (opEnum == opVoid) = false by decide,
+    show (opEnum == opStr) = false by decide, show (opEnum == opDataVar) = false by decide,
+    beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]; rfl
 
 private theorem eval_leaf_nonleaf_none {r : BareRom} {nd : RomNode} {wbs : List UInt8} {pos : Nat}
     (hn0 : BitVec.setWidth 64 (BitVec.ofNat 8 nd.opc.toNat) ≠ 0)
@@ -431,8 +574,8 @@ private theorem eval_leaf_nonleaf_none {r : BareRom} {nd : RomNode} {wbs : List 
   have hne : ∀ k : Nat, k < 8 →
       BitVec.setWidth 64 (BitVec.ofNat 8 nd.opc.toNat) ≠ BitVec.ofNat 64 k →
       nd.opc ≠ UInt8.ofNat k := fun k hk hne heq =>
-    hne ((bv64_eq_iff_u8_toNat (k := k) (by omega)).mpr (by
-      rw [heq, UInt8.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]))
+    hne ((bv64_eq_iff_u8_toNat (k := k) (Nat.lt_trans hk (by decide))).mpr (by
+      rw [heq, UInt8.toNat_ofNat', Nat.mod_eq_of_lt (Nat.lt_trans hk (by decide))]))
   unfold vmEvalLeaf
   have h0 := beq_false_of_ne (hne 0 (by decide) hn0)
   have h1 := beq_false_of_ne (hne 1 (by decide) hn1)
@@ -481,51 +624,39 @@ private theorem eval_leaf_bool_ok {Q : Post [i64]} {r : BareRom} {wbs : List UIn
           Q (pos + 1, ())
             (storeMem (storeMem (storeMem mem i64 (outTn + 0 * 8) 3) i64 (outTn + 1 * 8) 0)
               i64 (outTn + 2 * 8) (BitVec.setWidth 64 v)))) := by
-  have h64W : wbs.length ≤ 2 ^ 64 := by omega
+  have h64W : wbs.length ≤ 2 ^ 64 := by wnf_omega
   have hmW : (bytes wire wbs ⋆
       (bytes rom (encodeRom r).data.toList ⋆ array (t := i64) outTn [t0, t1, t2] ⋆ R)) mem := by
     framecalc using hm
   have hmT : (array64 outTn [t0, t1, t2] ⋆
       (bytes rom (encodeRom r).data.toList ⋆ bytes wire wbs ⋆ R)) mem := by framecalc using hm
-  have hvm : vmEvalLeaf r nd (toBA wbs) pos.toNat =
-      if h : pos.toNat < wbs.length then
-        if wbs[pos.toNat]'h == 0 then some (pos.toNat + 1, ⟨tapeKindBool, 0, 0⟩)
-        else if wbs[pos.toNat]'h == 1 then some (pos.toNat + 1, ⟨tapeKindBool, 0, 1⟩)
-        else none
-      else none := by
-    unfold vmEvalLeaf; simp [hopc, opBool, opUint, opInt, opFixed, toBA_size]; rfl
-  rw [hvm] at hQ
+  rw [vmEvalLeaf_bool r nd wbs pos.toNat hopc] at hQ
   refine ⟨fun hge => ?_, fun hlt => ?_⟩
   · have hge' : ¬ (pos.toNat < wbs.length) := by
-      simp only [BitVec.ule, hwLen] at hge; have := of_decide_eq_true hge; omega
+      have := nat_le_of_bv64_ule hge; rw [hwLen] at this; wnf_omega
     simp only [hge', ↓reduceDIte] at hQ; exact hQ t0 t1 t2 mem hm
   · have hlt' : pos.toNat < wbs.length := by
-      simp only [BitVec.ule, hwLen] at hlt; have := of_decide_eq_false hlt; omega
+      have := nat_lt_of_bv64_ule_false hlt; rw [hwLen] at this; wnf_omega
     simp only [hlt', ↓reduceDIte] at hQ
     refine load_bytes_step wire pos.toNat hlt' h64W hmW
       (by congr 1; exact (bv64_ofNat_toNat_eq pos).symm) ?_
-    have hlt8 := (wbs[pos.toNat]'hlt').toNat_lt
-    have hbvNat : (BitVec.setWidth 64 (BitVec.ofNat 8 (wbs[pos.toNat]'hlt').toNat)).toNat =
-        (wbs[pos.toNat]'hlt').toNat := by
-      rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt8,
-        Nat.mod_eq_of_lt (by omega)]
+    have hbvNat := zext8_toNat (wbs[pos.toNat]'hlt')
     refine ⟨fun hgt1 => ?_, fun hle1 => ?_⟩
     · have hgt1' : 1 < (wbs[pos.toNat]'hlt').toNat := by
-        simp only [BitVec.ult, hbvNat] at hgt1; exact of_decide_eq_true hgt1
+        have := nat_lt_of_bv64_ult hgt1; rwa [hbvNat] at this
       have hne0 : (wbs[pos.toNat]'hlt' == 0) = false := beq_false_of_ne (fun h => by
-        have := congrArg UInt8.toNat h; change (wbs[pos.toNat]'hlt').toNat = 0 at this; omega)
+        have := congrArg UInt8.toNat h; change (wbs[pos.toNat]'hlt').toNat = 0 at this; wnf_omega)
       have hne1 : (wbs[pos.toNat]'hlt' == 1) = false := beq_false_of_ne (fun h => by
-        have := congrArg UInt8.toNat h; change (wbs[pos.toNat]'hlt').toNat = 1 at this; omega)
+        have := congrArg UInt8.toNat h; change (wbs[pos.toNat]'hlt').toNat = 1 at this; wnf_omega)
       simp only [hne0, hne1, Bool.false_eq_true, ↓reduceIte] at hQ
       exact hQ t0 t1 t2 mem hm
     · have hle1' : (wbs[pos.toNat]'hlt').toNat ≤ 1 := by
-        simp only [BitVec.ult, hbvNat] at hle1; have := of_decide_eq_false hle1
-        have h1 : (1 : BitVec 64).toNat = 1 := rfl; omega
+        have := nat_le_of_bv64_ult_false hle1; rwa [hbvNat] at this
       obtain ⟨hs0, hs1, hs2, hm3⟩ := array64_triple_set_all (v0 := 3#64) (v1 := 0#64)
         (v2 := BitVec.setWidth 64 (BitVec.ofNat 8 (wbs[pos.toNat]'hlt').toNat)) hmT
       refine ⟨hs0, hs1, hs2, ?_⟩
-      have hp1 : pos + 1 = BitVec.ofNat 64 (pos.toNat + 1) := by
-        apply BitVec.eq_of_toNat_eq; bv_omega
+      have hp1 : pos + 1 = BitVec.ofNat 64 (pos.toNat + 1) :=
+        bv64_add_nat_eq pos 1 (by wnf_omega)
       rw [hp1]
       have htk3 : (tapeKindBool : UInt64).toBitVec = 3#64 := rfl
       have ha0 : (0 : UInt64).toBitVec = 0#64 := rfl
@@ -536,7 +667,7 @@ private theorem eval_leaf_bool_ok {Q : Post [i64]} {r : BareRom} {wbs : List UIn
           BitVec.eq_of_toNat_eq (by rw [hbvNat, hb0]; rfl)
         simp only [he0, beq_self_eq_true, ↓reduceIte] at hQ
         rw [htk3, ha0] at hQ; rw [hv0] at hm3 ⊢; exact hQ _ (by framecalc using hm3)
-      · have hb1 : (wbs[pos.toNat]'hlt').toNat = 1 := by omega
+      · have hb1 : (wbs[pos.toNat]'hlt').toNat = 1 := by wnf_omega
         have he1 : wbs[pos.toNat]'hlt' = 1 := UInt8.toNat.inj hb1
         have hv1 : BitVec.setWidth 64 (BitVec.ofNat 8 (wbs[pos.toNat]'hlt').toNat) = 1#64 :=
           BitVec.eq_of_toNat_eq (by rw [hbvNat, hb1]; rfl)
@@ -567,9 +698,7 @@ private theorem eval_leaf_void_ok {Q : Post [i64]} {r : BareRom} {wbs : List UIn
         i64 (outTn + 2 * 8) 0) := by
   have hmT : (array64 outTn [t0, t1, t2] ⋆
       (bytes rom (encodeRom r).data.toList ⋆ bytes wire wbs ⋆ R)) mem := by framecalc using hm
-  have hvm : vmEvalLeaf r nd (toBA wbs) pos.toNat = some (pos.toNat, ⟨tapeKindVoid, 0, 0⟩) := by
-    unfold vmEvalLeaf; simp [hopc, opVoid, opUint, opInt, opFixed, opBool, toBA_size, hposLe]
-  rw [hvm] at hQ
+  rw [vmEvalLeaf_void r nd wbs pos.toNat hposLe hopc] at hQ
   obtain ⟨hs0, hs1, hs2, hm3⟩ := array64_triple_set_all (v0 := 4#64) (v1 := 0#64) (v2 := 0#64) hmT
   refine ⟨hs0, hs1, hs2, ?_⟩
   have htk4 : (tapeKindVoid : UInt64).toBitVec = 4#64 := rfl
@@ -631,7 +760,7 @@ private theorem eval_leaf_fixed_scalar_ok {Γ : Env} {Q : Post [i64]} {X : XPost
                    (.call (as := [i64, i64]) (bs := [i64]) "bare_rd_u64"
                      (Arg.var wire, Arg.var pos, ()) fun p => .jump Js.fst (Arg.var p.fst, ()))
                    (.ret (Arg.imm 0xFFFFFFFFFFFFFFFF#64, ())))))) mem := by
-  have h64W : wbs.length ≤ 2 ^ 64 := by omega
+  have h64W : wbs.length ≤ 2 ^ 64 := by wnf_omega
   have hbNat : nd.b.toBitVec.toNat = nd.b.toNat := rfl
   rintro ⟨Jv, ⟨⟩⟩ ⟨hJv, ⟨⟩⟩
   have hDone : ∀ v : Val i64, decodeFixedLEAt nd.b.toNat (toBA wbs) pos.toNat =
@@ -640,32 +769,27 @@ private theorem eval_leaf_fixed_scalar_ok {Γ : Env} {Q : Post [i64]} {X : XPost
     obtain ⟨hs0, hs1, hs2, hm3⟩ := array64_triple_set_all (v0 := 2#64)
       (v1 := nd.b.toBitVec) (v2 := v) hmT
     refine ⟨hs0, hs1, hs2, ?_⟩
-    have hposAdd : pos + nd.b.toBitVec = BitVec.ofNat 64 (pos.toNat + nd.b.toNat) := by
-      apply BitVec.eq_of_toNat_eq; bv_omega
     have htk2 : (tapeKindFixedScalar : UInt64).toBitVec = 2#64 := rfl
-    dsimp only at hQ; rw [htk2, u64_ofNat_of_toNat v] at hQ; rw [hposAdd]
+    dsimp only at hQ; rw [htk2, u64_ofNat_of_toNat v] at hQ
+    rw [bv64_add_bv_eq pos nd.b.toBitVec (by wnf_omega)]
     exact hQ _ (by framecalc using hm3)
   wp_unfold; refine ⟨fun hb1 => ?_, fun hnb1 => ?_⟩
   · have hb1' : nd.b.toNat = 1 := by rw [← hbNat, hb1]; rfl
-    refine load_bytes_step wire pos.toNat (by omega) h64W hmW
+    have hltW : pos.toNat < wbs.length := by wnf_omega
+    refine load_bytes_step wire pos.toNat hltW h64W hmW
       (by congr 1; exact (bv64_ofNat_toNat_eq pos).symm) ?_
     refine hDone _ ?_
-    have hvNat : (BitVec.setWidth 64
-        (BitVec.ofNat 8 (wbs[pos.toNat]'(by omega)).toNat)).toNat =
-        (wbs[pos.toNat]'(by omega)).toNat := by
-      rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt (wbs[pos.toNat]'(by omega)).toNat_lt,
-        Nat.mod_eq_of_lt (Nat.lt_trans (wbs[pos.toNat]'(by omega)).toNat_lt (by decide))]
-    rw [hb1', hvNat]; exact decodeFixedLEAt_1_eq (by omega)
+    rw [hb1', zext8_toNat]; exact decodeFixedLEAt_1_eq (by wnf_omega)
   · rintro ⟨Jv2, ⟨⟩⟩ ⟨hJv2, ⟨⟩⟩
     have hDone2 : ∀ v : Val i64, decodeFixedLEAt nd.b.toNat (toBA wbs) pos.toNat =
         some (v.toNat, pos.toNat + nd.b.toNat) → Jv2 (v, ()) mem := fun v hdec =>
       hJv2 (v, ()) mem (by wp_unfold; exact hDone v hdec)
     wp_unfold; refine ⟨fun hb2 => ?_, fun hnb2 => ?_⟩
     · have hb2' : nd.b.toNat = 2 := by rw [← hbNat, hb2]; rfl
-      have hd16 := decodeU16At_eq_of_le (bs := wbs) (off := pos.toNat) (by omega)
+      have hd16 := decodeU16At_eq_of_le (bs := wbs) (off := pos.toNat) (by wnf_omega)
       generalize hv16 : (UInt16.ofNat _ : UInt16) = v16 at hd16; clear hv16
-      refine call_rd_u16 hRD16 hmW rfl (by omega) hfitW hd16 ?_; wp_unfold; refine hDone2 _ ?_
+      refine call_rd_u16 hRD16 hmW rfl (by wnf_omega) hfitW hd16 ?_; wp_unfold
+      refine hDone2 _ ?_
       have hvNat : (BitVec.ofNat 64 v16.toNat).toNat = v16.toNat := by
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans v16.toNat_lt (by decide))]
       rw [hb2', hvNat]; exact decodeFixedLEAt_2_of_u16 hd16
@@ -675,17 +799,18 @@ private theorem eval_leaf_fixed_scalar_ok {Γ : Env} {Q : Post [i64]} {X : XPost
         hJv4 (v, ()) mem (by wp_unfold; exact hDone2 v hdec)
       wp_unfold; refine ⟨fun hb4 => ?_, fun hnb4 => ?_⟩
       · have hb4' : nd.b.toNat = 4 := by rw [← hbNat, hb4]; rfl
-        have hd32 := decodeU32At_eq_of_le (bs := wbs) (off := pos.toNat) (by omega)
+        have hd32 := decodeU32At_eq_of_le (bs := wbs) (off := pos.toNat) (by wnf_omega)
         generalize hv32 : (UInt32.ofNat _ : UInt32) = v32 at hd32; clear hv32
-        refine call_rd_u32 hRD32 hmW rfl (by omega) hfitW hd32 ?_; wp_unfold; refine hDone4 _ ?_
+        refine call_rd_u32 hRD32 hmW rfl (by wnf_omega) hfitW hd32 ?_; wp_unfold
+        refine hDone4 _ ?_
         have hvNat : (BitVec.ofNat 64 v32.toNat).toNat = v32.toNat := by
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans v32.toNat_lt (by decide))]
         rw [hb4', hvNat]; exact decodeFixedLEAt_4_of_u32 hd32
       · refine ⟨fun hb8 => ?_, fun hnb8 => ?_⟩
         · have hb8' : nd.b.toNat = 8 := by rw [← hbNat, hb8]; rfl
           obtain ⟨_, _, _, _, hd64⟩ := decodeU64At_eq_split (bs := wbs) (off := pos.toNat)
-            (by omega)
-          refine call_rd_u64 hRD64 hmW rfl (by omega) hfitW hd64 ?_; wp_unfold
+            (by wnf_omega)
+          refine call_rd_u64 hRD64 hmW rfl (by wnf_omega) hfitW hd64 ?_; wp_unfold
           refine hDone4 _ (by rw [hb8']; exact decodeFixedLEAt_8_of_u64 hd64)
         · exfalso
           rcases hbValid with h | h | h | h
@@ -736,44 +861,31 @@ private theorem eval_leaf_str_ok {Γ : Env} {Q : Post [i64]} {X : XPost}
                       .store (t := i64) (Arg.var ld) (Arg.var p_13.fst)
                         (.let_ (Op.mk (.add i64) (Arg.var p.fst, Arg.var ld, ())) fun p =>
                          .ret (Arg.var p.fst, ())))))))) mem := by
-  have hvm : vmEvalLeaf r nd (toBA wbs) pos.toNat =
-      match decodeUintAt (toBA wbs) pos.toNat with
-      | some (len, dp) =>
-        if dp + len.toNat ≤ wbs.length then
-          if utf8ValidSlice (toBA wbs) dp len.toNat then
-            some (dp + len.toNat, ⟨tapeKindStr, UInt64.ofNat dp, len⟩)
-          else none
-        else none
-      | none => none := by
-    unfold vmEvalLeaf
-    simp only [hopc, show (opStr == opUint) = false by decide,
-      show (opStr == opInt) = false by decide, show (opStr == opFixed) = false by decide,
-      show (opStr == opBool) = false by decide, show (opStr == opVoid) = false by decide,
-      beq_self_eq_true, Bool.false_eq_true, ↓reduceIte, toBA_size]; rfl
-  rw [hvm] at hQ; refine call_read_uint hRU hmS hwLen hfitW ?_
+  rw [vmEvalLeaf_str r nd wbs pos.toNat hopc] at hQ
+  refine call_read_uint hRU hmS hwLen hfitW ?_
   cases hd : decodeUintAt (toBA wbs) pos.toNat with
   | none => rw [hd] at hQ; wp_unfold; exact hQ t0 t1 t2 mem hm
   | some pr =>
     rcases pr with ⟨len, dp⟩; rw [hd] at hQ; intro m1 hm1; wp_unfold
     obtain ⟨_, hdpLe, _⟩ := encodeUint_of_decodeUintAt hd; rw [toBA_size] at hdpLe
-    have hne : BitVec.ofNat 64 dp ≠ 0xFFFFFFFFFFFFFFFF#64 := bv64_ofNat_ne_max (by omega)
+    have hne : BitVec.ofNat 64 dp ≠ 0xFFFFFFFFFFFFFFFF#64 := bv64_ofNat_ne_max (by wnf_omega)
     refine ⟨fun h => absurd h hne, fun _ => ?_⟩
     have hm1T := array64_triple_rejoin hm1
-    refine load_array64_step outTn 2 (by simp) hm1T (by bv_omega) ?_
+    refine load_array64_step outTn 2 (xs := [t0, t1, len.toBitVec])
+      (Nat.succ_lt_succ (Nat.succ_lt_succ (Nat.zero_lt_succ 0)))
+      hm1T (ptr_const_mul8 outTn 2 (by decide)).symm ?_
     dsimp only [List.getElem_cons_succ, List.getElem_cons_zero]
     have hdpBv : (BitVec.ofNat 64 dp).toNat = dp := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by wnf_omega)]
     have hrem : (wireLen - BitVec.ofNat 64 dp).toNat = wbs.length - dp := by
-      rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, hwLen, hdpBv]; exact hdpLe), hwLen, hdpBv]
+      rw [bv64_sub_toNat_of wireLen hwLen _ (by wnf_omega), hdpBv]
     have hlenBv : len.toBitVec.toNat = len.toNat := rfl
     refine ⟨fun hgt => ?_, fun hle => ?_⟩
     · have hgt' : ¬ (dp + len.toNat ≤ wbs.length) := by
-        simp only [BitVec.ult, hrem] at hgt; have := of_decide_eq_true hgt; rw [hlenBv] at this
-        omega
+        have := nat_lt_of_bv64_ult hgt; rw [hrem, hlenBv] at this; wnf_omega
       simp only [hgt', ↓reduceIte] at hQ; exact hQ t0 t1 len.toBitVec m1 (by framecalc using hm1T)
     · have hle' : dp + len.toNat ≤ wbs.length := by
-        simp only [BitVec.ult, hrem] at hle; have := of_decide_eq_false hle; rw [hlenBv] at this
-        omega
+        have := nat_le_of_bv64_ult_false hle; rw [hrem, hlenBv] at this; wnf_omega
       simp only [hle', ↓reduceIte] at hQ
       refine call_utf8_valid hUTF (R := bytes rom (encodeRom r).data.toList ⋆
           array64 outTn [t0, t1, len.toBitVec] ⋆ R) (by framecalc using hm1T)
@@ -787,10 +899,10 @@ private theorem eval_leaf_str_ok {Γ : Env} {Q : Post [i64]} {X : XPost}
         obtain ⟨hs0, hs1, hs2, hm3⟩ := array64_triple_set_all (v0 := 5#64)
           (v1 := BitVec.ofNat 64 dp) (v2 := len.toBitVec) hm1T
         refine ⟨hs0, hs1, hs2, ?_⟩
-        have hadd : BitVec.ofNat 64 dp + len.toBitVec = BitVec.ofNat 64 (dp + len.toNat) := by
-          apply BitVec.eq_of_toNat_eq; bv_omega
         have htk5 : (tapeKindStr : UInt64).toBitVec = 5#64 := rfl
-        rw [htk5, u64_ofNat_toBitVec (by omega)] at hQ; rw [hadd]
+        rw [htk5, u64_ofNat_toBitVec (by wnf_omega)] at hQ
+        rw [bv64_add_bv_eq (BitVec.ofNat 64 dp) len.toBitVec (by rw [hdpBv, hlenBv]; wnf_omega),
+          hdpBv, hlenBv]
         exact hQ _ (by framecalc using hm3)
 
 private theorem eval_leaf_datavar_ok {Γ : Env} {Q : Post [i64]} {X : XPost}
@@ -831,51 +943,252 @@ private theorem eval_leaf_datavar_ok {Γ : Env} {Q : Post [i64]} {X : XPost}
                   .store (t := i64) (Arg.var ld) (Arg.var p_11.fst)
                     (.let_ (Op.mk (.add i64) (Arg.var p.fst, Arg.var ld, ())) fun p =>
                      .ret (Arg.var p.fst, ()))))))) mem := by
-  have hvm : vmEvalLeaf r nd (toBA wbs) pos.toNat =
-      match decodeUintAt (toBA wbs) pos.toNat with
-      | some (len, dp) =>
-        if dp + len.toNat ≤ wbs.length then
-          some (dp + len.toNat, ⟨tapeKindDataVar, UInt64.ofNat dp, len⟩)
-        else none
-      | none => none := by
-    unfold vmEvalLeaf
-    simp only [hopc, show (opDataVar == opUint) = false by decide,
-      show (opDataVar == opInt) = false by decide, show (opDataVar == opFixed) = false by decide,
-      show (opDataVar == opBool) = false by decide, show (opDataVar == opVoid) = false by decide,
-      show (opDataVar == opStr) = false by decide, beq_self_eq_true, Bool.false_eq_true,
-      ↓reduceIte, toBA_size]; rfl
-  rw [hvm] at hQ; refine call_read_uint hRU hmS hwLen hfitW ?_
+  rw [vmEvalLeaf_datavar r nd wbs pos.toNat hopc] at hQ
+  refine call_read_uint hRU hmS hwLen hfitW ?_
   cases hd : decodeUintAt (toBA wbs) pos.toNat with
   | none => rw [hd] at hQ; wp_unfold; exact hQ t0 t1 t2 mem hm
   | some pr =>
     rcases pr with ⟨len, dp⟩; rw [hd] at hQ; intro m1 hm1; wp_unfold
     obtain ⟨_, hdpLe, _⟩ := encodeUint_of_decodeUintAt hd; rw [toBA_size] at hdpLe
-    have hne : BitVec.ofNat 64 dp ≠ 0xFFFFFFFFFFFFFFFF#64 := bv64_ofNat_ne_max (by omega)
+    have hne : BitVec.ofNat 64 dp ≠ 0xFFFFFFFFFFFFFFFF#64 := bv64_ofNat_ne_max (by wnf_omega)
     refine ⟨fun h => absurd h hne, fun _ => ?_⟩
     have hm1T := array64_triple_rejoin hm1
-    refine load_array64_step outTn 2 (by simp) hm1T (by bv_omega) ?_
+    refine load_array64_step outTn 2 (xs := [t0, t1, len.toBitVec])
+      (Nat.succ_lt_succ (Nat.succ_lt_succ (Nat.zero_lt_succ 0)))
+      hm1T (ptr_const_mul8 outTn 2 (by decide)).symm ?_
     dsimp only [List.getElem_cons_succ, List.getElem_cons_zero]
     have hdpBv : (BitVec.ofNat 64 dp).toNat = dp := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by wnf_omega)]
     have hrem : (wireLen - BitVec.ofNat 64 dp).toNat = wbs.length - dp := by
-      rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, hwLen, hdpBv]; exact hdpLe), hwLen, hdpBv]
+      rw [bv64_sub_toNat_of wireLen hwLen _ (by wnf_omega), hdpBv]
     have hlenBv : len.toBitVec.toNat = len.toNat := rfl
     refine ⟨fun hgt => ?_, fun hle => ?_⟩
     · have hgt' : ¬ (dp + len.toNat ≤ wbs.length) := by
-        simp only [BitVec.ult, hrem] at hgt; have := of_decide_eq_true hgt; rw [hlenBv] at this
-        omega
+        have := nat_lt_of_bv64_ult hgt; rw [hrem, hlenBv] at this; wnf_omega
       simp only [hgt', ↓reduceIte] at hQ; exact hQ t0 t1 len.toBitVec m1 (by framecalc using hm1T)
     · have hle' : dp + len.toNat ≤ wbs.length := by
-        simp only [BitVec.ult, hrem] at hle; have := of_decide_eq_false hle; rw [hlenBv] at this
-        omega
+        have := nat_le_of_bv64_ult_false hle; rw [hrem, hlenBv] at this; wnf_omega
       simp only [hle', ↓reduceIte] at hQ
       obtain ⟨hs0, hs1, hs2, hm3⟩ := array64_triple_set_all (v0 := 6#64)
         (v1 := BitVec.ofNat 64 dp) (v2 := len.toBitVec) hm1T
       refine ⟨hs0, hs1, hs2, ?_⟩
-      have hadd : BitVec.ofNat 64 dp + len.toBitVec = BitVec.ofNat 64 (dp + len.toNat) := by
-        apply BitVec.eq_of_toNat_eq; bv_omega
       have htk6 : (tapeKindDataVar : UInt64).toBitVec = 6#64 := rfl
-      rw [htk6, u64_ofNat_toBitVec (by omega)] at hQ; rw [hadd]
+      rw [htk6, u64_ofNat_toBitVec (by wnf_omega)] at hQ
+      rw [bv64_add_bv_eq (BitVec.ofNat 64 dp) len.toBitVec (by rw [hdpBv, hlenBv]; wnf_omega),
+        hdpBv, hlenBv]
+      exact hQ _ (by framecalc using hm3)
+
+private theorem eval_leaf_uint_ok {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {r : BareRom} {wbs : List UInt8} {nd : RomNode}
+    {rom wire pos wireLen outTn : Val i64} {t0 t1 t2 : BitVec 64}
+    {R : Mem 64 → Prop} {mem : Mem 64}
+    (hRU : Γ.Has "bare_read_uint" readUintSpec)
+    (hm : (bytes rom (encodeRom r).data.toList ⋆ bytes wire wbs ⋆
+      array (t := i64) outTn [t0, t1, t2] ⋆ R) mem)
+    (hmS : (bytes wire wbs ⋆ array (t := i64) (outTn + 2 * 8) [t2] ⋆
+      (bytes rom (encodeRom r).data.toList ⋆ array (t := i64) outTn [t0, t1] ⋆ R)) mem)
+    (hwLen : wireLen.toNat = wbs.length) (hfitW : wbs.length < 2 ^ 60) (hopc : nd.opc = opUint)
+    (hQ : match vmEvalLeaf r nd (toBA wbs) pos.toNat with
+      | some (ep, tn) => ∀ m', (bytes rom (encodeRom r).data.toList ⋆ bytes wire wbs ⋆
+          array (t := i64) outTn [tn.kind.toBitVec, tn.a.toBitVec, tn.b.toBitVec] ⋆ R) m' →
+          Q (BitVec.ofNat 64 ep, ()) m'
+      | none => ∀ t0' t1' t2' m', (bytes rom (encodeRom r).data.toList ⋆ bytes wire wbs ⋆
+          array (t := i64) outTn [t0', t1', t2'] ⋆ R) m' → Q (0xFFFFFFFFFFFFFFFF#64, ()) m') :
+    wp Γ Q X (.call (as := [i64, i64, i64, i64]) (bs := [i64]) "bare_read_uint"
+      (Arg.var wire, Arg.var pos, Arg.var wireLen, Arg.var (outTn + 2 * 8), ()) fun p =>
+      .let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var p.fst, Arg.imm 0xFFFFFFFFFFFFFFFF#64, ()))
+        fun p_1 =>
+      .jnz (Arg.var p_1.fst) (.ret (Arg.var p.fst, ()))
+        (.let_ (Op.mk (.mul i64) (Arg.imm 0, Arg.imm 8, ())) fun p_2 =>
+         .let_ (Op.mk (.add i64) (Arg.var outTn, Arg.var p_2.fst, ())) fun p_3 =>
+         .store (t := i64) (Arg.imm 0) (Arg.var p_3.fst)
+           (.let_ (Op.mk (.mul i64) (Arg.imm 1, Arg.imm 8, ())) fun p_4 =>
+            .let_ (Op.mk (.add i64) (Arg.var outTn, Arg.var p_4.fst, ())) fun p_5 =>
+            .store (t := i64) (Arg.imm 0) (Arg.var p_5.fst)
+              (.ret (Arg.var p.fst, ()))))) mem := by
+  rw [vmEvalLeaf_uint r nd wbs pos.toNat hopc] at hQ
+  refine call_read_uint hRU hmS hwLen hfitW ?_
+  cases hd : decodeUintAt (toBA wbs) pos.toNat with
+  | none => rw [hd] at hQ; wp_unfold; exact hQ t0 t1 t2 mem hm
+  | some pr =>
+    rcases pr with ⟨v, ep⟩; rw [hd] at hQ; intro m1 hm1; wp_unfold
+    obtain ⟨_, hepLe, _⟩ := encodeUint_of_decodeUintAt hd
+    rw [toBA_size] at hepLe
+    have hne : BitVec.ofNat 64 ep ≠ 0xFFFFFFFFFFFFFFFF#64 := bv64_ofNat_ne_max (by wnf_omega)
+    refine ⟨fun h => absurd h hne, fun _ => ?_⟩
+    have hm1T := array64_triple_rejoin hm1
+    obtain ⟨hs0, hs1, hm2⟩ := array64_triple_set01 (v0 := 0#64) (v1 := 0#64) hm1T
+    refine ⟨hs0, hs1, ?_⟩
+    have htk0 : (tapeKindUint : UInt64).toBitVec = 0#64 := rfl
+    have ha0 : (0 : UInt64).toBitVec = 0#64 := rfl
+    dsimp only at hQ; rw [htk0, ha0] at hQ
+    exact hQ _ (by framecalc using hm2)
+
+private theorem eval_leaf_int_ok {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {r : BareRom} {wbs : List UInt8} {nd : RomNode}
+    {rom wire pos wireLen outTn : Val i64} {t0 t1 t2 : BitVec 64}
+    {R : Mem 64 → Prop} {mem : Mem 64}
+    (hRU : Γ.Has "bare_read_uint" readUintSpec)
+    (hZD : Γ.Has "bare_zigzag_dec" zigzagDecSpec)
+    (hm : (bytes rom (encodeRom r).data.toList ⋆ bytes wire wbs ⋆
+      array (t := i64) outTn [t0, t1, t2] ⋆ R) mem)
+    (hmS : (bytes wire wbs ⋆ array (t := i64) (outTn + 2 * 8) [t2] ⋆
+      (bytes rom (encodeRom r).data.toList ⋆ array (t := i64) outTn [t0, t1] ⋆ R)) mem)
+    (hwLen : wireLen.toNat = wbs.length) (hfitW : wbs.length < 2 ^ 60) (hopc : nd.opc = opInt)
+    (hQ : match vmEvalLeaf r nd (toBA wbs) pos.toNat with
+      | some (ep, tn) => ∀ m', (bytes rom (encodeRom r).data.toList ⋆ bytes wire wbs ⋆
+          array (t := i64) outTn [tn.kind.toBitVec, tn.a.toBitVec, tn.b.toBitVec] ⋆ R) m' →
+          Q (BitVec.ofNat 64 ep, ()) m'
+      | none => ∀ t0' t1' t2' m', (bytes rom (encodeRom r).data.toList ⋆ bytes wire wbs ⋆
+          array (t := i64) outTn [t0', t1', t2'] ⋆ R) m' → Q (0xFFFFFFFFFFFFFFFF#64, ()) m') :
+    wp Γ Q X (.call (as := [i64, i64, i64, i64]) (bs := [i64]) "bare_read_uint"
+      (Arg.var wire, Arg.var pos, Arg.var wireLen, Arg.var (outTn + 2 * 8), ()) fun p =>
+      .let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var p.fst, Arg.imm 0xFFFFFFFFFFFFFFFF#64, ()))
+        fun p_1 =>
+      .jnz (Arg.var p_1.fst) (.ret (Arg.var p.fst, ()))
+        (.let_ (Op.mk (.mul i64) (Arg.imm 0, Arg.imm 8, ())) fun p_2 =>
+         .let_ (Op.mk (.add i64) (Arg.var outTn, Arg.var p_2.fst, ())) fun p_3 =>
+         .store (t := i64) (Arg.imm 1) (Arg.var p_3.fst)
+           (.let_ (Op.mk (.mul i64) (Arg.imm 1, Arg.imm 8, ())) fun p_4 =>
+            .let_ (Op.mk (.add i64) (Arg.var outTn, Arg.var p_4.fst, ())) fun p_5 =>
+            .store (t := i64) (Arg.imm 0) (Arg.var p_5.fst)
+              (.let_ (Op.mk (.mul i64) (Arg.imm 2, Arg.imm 8, ())) fun p_6 =>
+               .let_ (Op.mk (.add i64) (Arg.var outTn, Arg.var p_6.fst, ())) fun p_7 =>
+               .load i64 (Arg.var p_7.fst) fun ld =>
+               .call (as := [i64]) (bs := [i64]) "bare_zigzag_dec" (Arg.var ld, ()) fun p_8 =>
+               .let_ (Op.mk (.mul i64) (Arg.imm 2, Arg.imm 8, ())) fun p_9 =>
+               .let_ (Op.mk (.add i64) (Arg.var outTn, Arg.var p_9.fst, ())) fun p_10 =>
+               .store (t := i64) (Arg.var p_8.fst) (Arg.var p_10.fst)
+                 (.ret (Arg.var p.fst, ())))))) mem := by
+  rw [vmEvalLeaf_int r nd wbs pos.toNat hopc] at hQ
+  refine call_read_uint hRU hmS hwLen hfitW ?_
+  cases hd : decodeUintAt (toBA wbs) pos.toNat with
+  | none => rw [hd] at hQ; wp_unfold; exact hQ t0 t1 t2 mem hm
+  | some pr =>
+    rcases pr with ⟨u, ep⟩; rw [hd] at hQ; intro m1 hm1; wp_unfold
+    obtain ⟨_, hepLe, _⟩ := encodeUint_of_decodeUintAt hd
+    rw [toBA_size] at hepLe
+    have hne : BitVec.ofNat 64 ep ≠ 0xFFFFFFFFFFFFFFFF#64 := bv64_ofNat_ne_max (by wnf_omega)
+    refine ⟨fun h => absurd h hne, fun _ => ?_⟩
+    have hm1T := array64_triple_rejoin hm1
+    obtain ⟨hs0, hs1, hm2⟩ := array64_triple_set01 (v0 := 1#64) (v1 := 0#64) hm1T
+    refine ⟨hs0, hs1, ?_⟩
+    refine load_array64_step outTn 2 (xs := [1#64, 0#64, u.toBitVec])
+      (Nat.succ_lt_succ (Nat.succ_lt_succ (Nat.zero_lt_succ 0)))
+      hm2 (ptr_const_mul8 outTn 2 (by decide)).symm ?_
+    dsimp only [List.getElem_cons_succ, List.getElem_cons_zero]
+    refine call_zigzag_dec hZD ?_
+    wp_unfold
+    rw [u64_ofBitVec_id u]
+    obtain ⟨hs2, hm3⟩ := store_array64 (zigzagDecode u).toUInt64.toBitVec (i := 2)
+      (xs := [1#64, 0#64, u.toBitVec])
+      (Nat.succ_lt_succ (Nat.succ_lt_succ (Nat.zero_lt_succ 0))) hm2
+    rw [ptr_const_mul8 outTn 2 (by decide)] at hs2 hm3
+    dsimp only [List.set] at hm3
+    have htk1 : (tapeKindInt : UInt64).toBitVec = 1#64 := rfl
+    have ha0 : (0 : UInt64).toBitVec = 0#64 := rfl
+    dsimp only at hQ; rw [htk1, ha0] at hQ
+    exact ⟨hs2, hQ _ (by framecalc using hm3)⟩
+
+private theorem eval_leaf_enum_ok {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {r : BareRom} {wbs : List UInt8} {nd : RomNode}
+    {rom tid wire pos wireLen tb off outTn : Val i64} {t0 t1 t2 : BitVec 64}
+    {R : Mem 64 → Prop} {mem : Mem 64}
+    (hRD32 : Γ.Has "bare_rd_u32" rdU32Spec)
+    (hRD64 : Γ.Has "bare_rd_u64" rdU64Spec)
+    (hRU : Γ.Has "bare_read_uint" readUintSpec)
+    (hENUM : Γ.Has "bare_enum_has_tag" enumHasTagSpec)
+    (hm : (bytes rom (encodeRom r).data.toList ⋆ bytes wire wbs ⋆
+      array (t := i64) outTn [t0, t1, t2] ⋆ R) mem)
+    (hmS : (bytes wire wbs ⋆ array (t := i64) (outTn + 2 * 8) [t2] ⋆
+      (bytes rom (encodeRom r).data.toList ⋆ array (t := i64) outTn [t0, t1] ⋆ R)) mem)
+    (hwf : r.Wf) (hfitR : (encodeRom r).size < 2 ^ 60)
+    (hwLen : wireLen.toNat = wbs.length) (hfitW : wbs.length < 2 ^ 60)
+    (htid : tid.toNat < r.nodes.size) (hndEq : r.nodes[tid.toNat]'htid = nd)
+    (h16bd : 24 + 16 * tid.toNat + 16 ≤ (encodeRom r).data.toList.length)
+    (hopc : nd.opc = opEnum) (htbEq : tb.toNat = 24 + 16 * r.nodes.size)
+    (hoffNat : off.toNat = 24 + 16 * tid.toNat)
+    (hQ : match vmEvalLeaf r nd (toBA wbs) pos.toNat with
+      | some (ep, tn) => ∀ m', (bytes rom (encodeRom r).data.toList ⋆ bytes wire wbs ⋆
+          array (t := i64) outTn [tn.kind.toBitVec, tn.a.toBitVec, tn.b.toBitVec] ⋆ R) m' →
+          Q (BitVec.ofNat 64 ep, ()) m'
+      | none => ∀ t0' t1' t2' m', (bytes rom (encodeRom r).data.toList ⋆ bytes wire wbs ⋆
+          array (t := i64) outTn [t0', t1', t2'] ⋆ R) m' → Q (0xFFFFFFFFFFFFFFFF#64, ()) m') :
+    wp Γ Q X (.call (as := [i64, i64, i64, i64]) (bs := [i64]) "bare_read_uint"
+      (Arg.var wire, Arg.var pos, Arg.var wireLen, Arg.var (outTn + 2 * 8), ()) fun p =>
+      .let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var p.fst, Arg.imm 0xFFFFFFFFFFFFFFFF#64, ()))
+        fun p_1 =>
+      .jnz (Arg.var p_1.fst) (.ret (Arg.var p.fst, ()))
+        (.let_ (Op.mk (.mul i64) (Arg.imm 2, Arg.imm 8, ())) fun p_2 =>
+         .let_ (Op.mk (.add i64) (Arg.var outTn, Arg.var p_2.fst, ())) fun p_3 =>
+         .load i64 (Arg.var p_3.fst) fun ld =>
+         .let_ (Op.mk (.add i64) (Arg.var off, Arg.imm 4, ())) fun p_4 =>
+         .call (as := [i64, i64]) (bs := [i64]) "bare_rd_u32" (Arg.var rom, Arg.var p_4.fst, ())
+           fun p_5 =>
+         .let_ (Op.mk (.add i64) (Arg.var off, Arg.imm 8, ())) fun p_6 =>
+         .call (as := [i64, i64]) (bs := [i64]) "bare_rd_u64" (Arg.var rom, Arg.var p_6.fst, ())
+           fun p_7 =>
+         .call (as := [i64, i64, i64, i64, i64]) (bs := [i64]) "bare_enum_has_tag"
+           (Arg.var rom, Arg.var tb, Arg.var p_5.fst, Arg.var p_7.fst, Arg.var ld, ())
+           fun p_8 =>
+         .let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var p_8.fst, Arg.imm 0, ())) fun p_9 =>
+         .jnz (Arg.var p_9.fst) (.ret (Arg.imm 0xFFFFFFFFFFFFFFFF#64, ()))
+           (.let_ (Op.mk (.mul i64) (Arg.imm 0, Arg.imm 8, ())) fun p_10 =>
+            .let_ (Op.mk (.add i64) (Arg.var outTn, Arg.var p_10.fst, ())) fun p_11 =>
+            .store (t := i64) (Arg.imm 8) (Arg.var p_11.fst)
+              (.let_ (Op.mk (.mul i64) (Arg.imm 1, Arg.imm 8, ())) fun p_12 =>
+               .let_ (Op.mk (.add i64) (Arg.var outTn, Arg.var p_12.fst, ())) fun p_13 =>
+               .store (t := i64) (Arg.imm 0) (Arg.var p_13.fst)
+                 (.let_ (Op.mk (.mul i64) (Arg.imm 2, Arg.imm 8, ())) fun p_14 =>
+                  .let_ (Op.mk (.add i64) (Arg.var outTn, Arg.var p_14.fst, ())) fun p_15 =>
+                  .store (t := i64) (Arg.var ld) (Arg.var p_15.fst)
+                    (.ret (Arg.var p.fst, ()))))))) mem := by
+  have hfitRL : (encodeRom r).data.toList.length < 2 ^ 60 := hfitR
+  rw [vmEvalLeaf_enum r nd wbs pos.toNat hopc] at hQ
+  have htagBd := romWf_enum_tags_bd hwf htid hndEq hopc
+  refine call_read_uint hRU hmS hwLen hfitW ?_
+  cases hd : decodeUintAt (toBA wbs) pos.toNat with
+  | none => rw [hd] at hQ; wp_unfold; exact hQ t0 t1 t2 mem hm
+  | some pr =>
+    rcases pr with ⟨tag, ep⟩; rw [hd] at hQ; intro m1 hm1; wp_unfold
+    obtain ⟨_, hepLe, _⟩ := encodeUint_of_decodeUintAt hd
+    rw [toBA_size] at hepLe
+    have hne : BitVec.ofNat 64 ep ≠ 0xFFFFFFFFFFFFFFFF#64 := bv64_ofNat_ne_max (by wnf_omega)
+    refine ⟨fun h => absurd h hne, fun _ => ?_⟩
+    have hm1T := array64_triple_rejoin hm1
+    have hm1R : (bytes rom (encodeRom r).data.toList ⋆
+        (bytes wire wbs ⋆ array64 outTn [t0, t1, tag.toBitVec] ⋆ R)) m1 := by framecalc using hm1T
+    refine load_array64_step outTn 2 (xs := [t0, t1, tag.toBitVec])
+      (Nat.succ_lt_succ (Nat.succ_lt_succ (Nat.zero_lt_succ 0)))
+      hm1T (ptr_const_mul8 outTn 2 (by decide)).symm ?_
+    dsimp only [List.getElem_cons_succ, List.getElem_cons_zero]
+    have ha4 : (off + 4).toNat = 24 + 16 * tid.toNat + 4 :=
+      (bv64_add_nat_toNat off 4 (by wnf_omega)).trans (congrArg (· + 4) hoffNat)
+    refine call_rd_u32 hRD32 hm1R (n := 24 + 16 * tid.toNat + 4) ha4 (by wnf_omega) hfitRL
+      (by have h := encodeRom_node_a r htid; rw [← toBA_encodeRom, hndEq] at h; exact h) ?_
+    wp_unfold
+    have ha8 : (off + 8).toNat = 24 + 16 * tid.toNat + 8 :=
+      (bv64_add_nat_toNat off 8 (by wnf_omega)).trans (congrArg (· + 8) hoffNat)
+    refine call_rd_u64 hRD64 hm1R (n := 24 + 16 * tid.toNat + 8) ha8 (by wnf_omega) hfitRL
+      (by have h := encodeRom_node_b r htid; rw [← toBA_encodeRom, hndEq] at h; exact h) ?_
+    wp_unfold
+    have haBv : (BitVec.ofNat 64 nd.a.toNat).toNat = nd.a.toNat := by
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans nd.a.toNat_lt (by decide))]
+    have hbBv : nd.b.toBitVec.toNat = nd.b.toNat := rfl
+    refine call_enum_has_tag hENUM hm1R hfitR htbEq (by rw [haBv, hbBv]; exact htagBd) ?_
+    wp_unfold
+    rw [haBv, hbBv, u64_ofBitVec_id tag]
+    cases hok : romEnumSearch r.tags nd.a.toNat tag 0 nd.b.toNat
+    · simp only [hok, Bool.false_eq_true, ↓reduceIte] at hQ ⊢
+      exact ⟨fun _ => hQ t0 t1 tag.toBitVec m1 (by framecalc using hm1T), fun h => absurd rfl h⟩
+    · simp only [hok, ↓reduceIte] at hQ ⊢
+      refine ⟨fun h => (by cases h), fun _ => ?_⟩
+      obtain ⟨hs0, hs1, hs2, hm3⟩ := array64_triple_set_all (v0 := 8#64) (v1 := 0#64)
+        (v2 := tag.toBitVec) hm1T
+      refine ⟨hs0, hs1, hs2, ?_⟩
+      have htk8 : (tapeKindEnum : UInt64).toBitVec = 8#64 := rfl
+      have ha0 : (0 : UInt64).toBitVec = 0#64 := rfl
+      rw [htk8, ha0] at hQ
       exact hQ _ (by framecalc using hm3)
 
 theorem bare_eval_leaf_wp (Γ : Env)
@@ -891,9 +1204,12 @@ theorem bare_eval_leaf_wp (Γ : Env)
     ⟨r, wbs, t0, t1, t2, R, hm, hwf, hfitR, hwLen, hposLe, hfitW, htid, hQ⟩
   have hlenR : (encodeRom r).data.toList.length =
       24 + 16 * r.nodes.size + 8 * r.tags.size + 4 * r.fields.size := encodeRom_toList_length r
+  have h16bd : 24 + 16 * tid.toNat + 16 ≤ (encodeRom r).data.toList.length := by
+    rw [hlenR]; wnf_omega
+  have h4bd : 4 + 4 ≤ (encodeRom r).data.toList.length := by rw [hlenR]; wnf_omega
+  clear hlenR
   have hfitRL : (encodeRom r).data.toList.length < 2 ^ 60 := hfitR
-  have h64R : (encodeRom r).data.toList.length ≤ 2 ^ 64 := by omega
-  have h64W : wbs.length ≤ 2 ^ 64 := by omega
+  have h64R : (encodeRom r).data.toList.length ≤ 2 ^ 64 := by wnf_omega
   have hN32 : r.nodes.size < 2 ^ 32 := (romWf_sizes_lt r hwf).2.1
   have hmR : (bytes rom (encodeRom r).data.toList ⋆
       (bytes wire wbs ⋆ array (t := i64) outTn [t0, t1, t2] ⋆ R)) mem := by framecalc using hm
@@ -905,33 +1221,33 @@ theorem bare_eval_leaf_wp (Γ : Env)
   have hmS : (bytes wire wbs ⋆ array (t := i64) (outTn + 2 * 8) [t2] ⋆
       (bytes rom (encodeRom r).data.toList ⋆ array (t := i64) outTn [t0, t1] ⋆ R)) mem := by
     rw [array_triple_split] at hm
-    have h16 : outTn + 2 * 8 = outTn + 16#64 := by bv_omega
+    have h16 : outTn + 2 * 8 = outTn + 16#64 := congrArg (outTn + ·) (by decide)
     rw [h16]; framecalc using hm
   unfold Func.wp bare_eval_leaf_body
   wp_unfold
-  refine call_rd_u32 hRD32 hmR (n := 4) rfl (by omega) hfitRL
+  refine call_rd_u32 hRD32 hmR (n := 4) rfl h4bd hfitRL
     (by rw [toBA_encodeRom]; exact encodeRom_header_nTypes r) ?_
   wp_unfold
   have hntBv : (BitVec.ofNat 64 (UInt32.ofNat r.nodes.size).toNat).toNat = r.nodes.size := by
     rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt hN32, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega)]
+      Nat.mod_eq_of_lt (by wnf_omega)]
   have htbEq : (24 + (BitVec.ofNat 64 (UInt32.ofNat r.nodes.size).toNat <<< (4 : Nat))).toNat =
       24 + 16 * r.nodes.size := by
     have hsh : (BitVec.ofNat 64 (UInt32.ofNat r.nodes.size).toNat <<< (4 : Nat)).toNat =
         16 * r.nodes.size := by
       rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, show (2 : Nat) ^ 4 = 16 from rfl, hntBv,
-        Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
+        Nat.mul_comm, Nat.mod_eq_of_lt (by wnf_omega)]
     rw [BitVec.toNat_add, show (24 : BitVec 64).toNat = 24 from rfl, hsh,
-      Nat.mod_eq_of_lt (by omega)]
+      Nat.mod_eq_of_lt (by wnf_omega)]
   have hnoEq : (24 + (tid <<< (4 : Nat))).toNat = 24 + 16 * tid.toNat := by
     have hsh : (tid <<< (4 : Nat)).toNat = 16 * tid.toNat := by
       rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, show (2 : Nat) ^ 4 = 16 from rfl,
-        Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
+        Nat.mul_comm, Nat.mod_eq_of_lt (by wnf_omega)]
     rw [BitVec.toNat_add, show (24 : BitVec 64).toNat = 24 from rfl, hsh,
-      Nat.mod_eq_of_lt (by omega)]
-  refine load_bytes_step rom (24 + 16 * tid.toNat) (by omega) h64R hmR
+      Nat.mod_eq_of_lt (by wnf_omega)]
+  refine load_bytes_step rom (24 + 16 * tid.toNat) (by wnf_omega) h64R hmR
     (by congr 1; apply BitVec.eq_of_toNat_eq; rw [hnoEq, BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt (by omega)]) ?_
+        Nat.mod_eq_of_lt (by wnf_omega)]) ?_
   rw [encodeRom_node_opc r htid]
   generalize hndEq : r.nodes[tid.toNat]'htid = nd
   rw [hndEq] at hQ
@@ -939,99 +1255,39 @@ theorem bare_eval_leaf_wp (Γ : Env)
   refine ⟨fun h0 => ?_, fun hn0 => ?_⟩
   · have hopc : nd.opc = opUint :=
       u8_eq_of_toNat ((bv64_eq_iff_u8_toNat (k := 0) (by decide)).mp h0)
-    have hvm : vmEvalLeaf r nd (toBA wbs) pos.toNat =
-        match decodeUintAt (toBA wbs) pos.toNat with
-        | some (v, ep) => some (ep, ⟨tapeKindUint, 0, v⟩)
-        | none => none := by
-      unfold vmEvalLeaf; simp only [hopc, beq_self_eq_true, ↓reduceIte]; rfl
-    rw [hvm] at hQ
-    refine call_read_uint hRU hmS hwLen hfitW ?_
-    cases hd : decodeUintAt (toBA wbs) pos.toNat with
-    | none => rw [hd] at hQ; wp_unfold; exact ⟨fun _ => hQ t0 t1 t2 mem hm, fun h => absurd rfl h⟩
-    | some pr =>
-      rcases pr with ⟨v, ep⟩; rw [hd] at hQ; intro m1 hm1; wp_unfold
-      obtain ⟨_, hepLe, _⟩ := encodeUint_of_decodeUintAt hd
-      rw [toBA_size] at hepLe
-      have hne : BitVec.ofNat 64 ep ≠ 0xFFFFFFFFFFFFFFFF#64 := bv64_ofNat_ne_max (by omega)
-      refine ⟨fun h => absurd h hne, fun _ => ?_⟩
-      have hm1T := array64_triple_rejoin hm1
-      obtain ⟨hs0, hs1, hm2⟩ := array64_triple_set01 (v0 := 0#64) (v1 := 0#64) hm1T
-      refine ⟨hs0, hs1, ?_⟩
-      have htk0 : (tapeKindUint : UInt64).toBitVec = 0#64 := rfl
-      have ha0 : (0 : UInt64).toBitVec = 0#64 := rfl
-      dsimp only at hQ; rw [htk0, ha0] at hQ
-      exact hQ _ (by framecalc using hm2)
+    exact eval_leaf_uint_ok hRU hm hmS hwLen hfitW hopc hQ
   -- opc == 1 (int)
   refine ⟨fun h1 => ?_, fun hn1 => ?_⟩
   · have hopc : nd.opc = opInt :=
       u8_eq_of_toNat ((bv64_eq_iff_u8_toNat (k := 1) (by decide)).mp h1)
-    have hvm : vmEvalLeaf r nd (toBA wbs) pos.toNat =
-        match decodeUintAt (toBA wbs) pos.toNat with
-        | some (u, ep) => some (ep, ⟨tapeKindInt, 0, (zigzagDecode u).toUInt64⟩)
-        | none => none := by
-      unfold vmEvalLeaf
-      simp only [hopc, show (opInt == opUint) = false by decide, beq_self_eq_true,
-        Bool.false_eq_true, ↓reduceIte]; rfl
-    rw [hvm] at hQ
-    refine call_read_uint hRU hmS hwLen hfitW ?_
-    cases hd : decodeUintAt (toBA wbs) pos.toNat with
-    | none => rw [hd] at hQ; wp_unfold; exact ⟨fun _ => hQ t0 t1 t2 mem hm, fun h => absurd rfl h⟩
-    | some pr =>
-      rcases pr with ⟨u, ep⟩; rw [hd] at hQ; intro m1 hm1; wp_unfold
-      obtain ⟨_, hepLe, _⟩ := encodeUint_of_decodeUintAt hd
-      rw [toBA_size] at hepLe
-      have hne : BitVec.ofNat 64 ep ≠ 0xFFFFFFFFFFFFFFFF#64 := bv64_ofNat_ne_max (by omega)
-      refine ⟨fun h => absurd h hne, fun _ => ?_⟩
-      have hm1T := array64_triple_rejoin hm1
-      obtain ⟨hs0, hs1, hm2⟩ := array64_triple_set01 (v0 := 1#64) (v1 := 0#64) hm1T
-      refine ⟨hs0, hs1, ?_⟩
-      refine load_array64_step outTn 2 (by simp) hm2 (by bv_omega) ?_
-      dsimp only [List.getElem_cons_succ, List.getElem_cons_zero]
-      refine call_zigzag_dec hZD ?_
-      wp_unfold
-      have hzd : UInt64.ofBitVec u.toBitVec = u := by cases u; rfl
-      rw [hzd]
-      obtain ⟨hs2, hm3⟩ := store_array64 (zigzagDecode u).toUInt64.toBitVec (i := 2) (by simp) hm2
-      have ha2 : outTn + BitVec.ofNat 64 (8 * 2) = outTn + 2#64 * 8 := by bv_omega
-      rw [ha2] at hs2 hm3
-      dsimp only [List.set] at hm3
-      have htk1 : (tapeKindInt : UInt64).toBitVec = 1#64 := rfl
-      have ha0 : (0 : UInt64).toBitVec = 0#64 := rfl
-      dsimp only at hQ; rw [htk1, ha0] at hQ
-      exact ⟨hs2, hQ _ (by framecalc using hm3)⟩
+    exact eval_leaf_int_ok hRU hZD hm hmS hwLen hfitW hopc hQ
   -- opc == 2 (fixed)
   refine ⟨fun h2 => ?_, fun hn2 => ?_⟩
   · have hopc : nd.opc = opFixed :=
       u8_eq_of_toNat ((bv64_eq_iff_u8_toNat (k := 2) (by decide)).mp h2)
-    have hvm : vmEvalLeaf r nd (toBA wbs) pos.toNat =
-        if pos.toNat + nd.b.toNat ≤ wbs.length then
-          if nd.flags == fixedFlagData then
-            some (pos.toNat + nd.b.toNat, ⟨tapeKindDataFixed, UInt64.ofNat pos.toNat, nd.b⟩)
-          else
-            match decodeFixedLEAt nd.b.toNat (toBA wbs) pos.toNat with
-            | some (v, ep) => some (ep, ⟨tapeKindFixedScalar, nd.b, UInt64.ofNat v⟩)
-            | none => none
-        else none := by
-      unfold vmEvalLeaf
-      simp only [hopc, show (opFixed == opUint) = false by decide,
-        show (opFixed == opInt) = false by decide, beq_self_eq_true, Bool.false_eq_true,
-        ↓reduceIte, toBA_size]; rfl
-    rw [hvm] at hQ
-    refine load_bytes_step rom (24 + 16 * tid.toNat + 1) (by omega) h64R hmR
-      (by congr 1; apply BitVec.eq_of_toNat_eq; bv_omega) ?_
+    rw [vmEvalLeaf_fixed r nd wbs pos.toNat hopc] at hQ
+    have ho1 : 24 + (tid <<< (4 : Nat)) + 1 = BitVec.ofNat 64 (24 + 16 * tid.toNat + 1) :=
+      (bv64_add_nat_eq (24 + (tid <<< (4 : Nat))) 1 (by rw [hnoEq]; wnf_omega)).trans
+        (congrArg (fun n => BitVec.ofNat 64 (n + 1)) hnoEq)
+    refine load_bytes_step rom (24 + 16 * tid.toNat + 1) (by wnf_omega) h64R hmR
+      (congrArg (rom + ·) ho1) ?_
     rw [encodeRom_node_flags r htid, hndEq]
-    refine call_rd_u64 hRD64 hmR (n := 24 + 16 * tid.toNat + 8) (by bv_omega) (by omega) hfitRL
-      (by rw [toBA_encodeRom]; simpa [hndEq] using encodeRom_node_b r htid) ?_
+    have ho8 : (24 + (tid <<< (4 : Nat)) + 8).toNat = 24 + 16 * tid.toNat + 8 :=
+      (bv64_add_nat_toNat (24 + (tid <<< (4 : Nat))) 8 (by rw [hnoEq]; wnf_omega)).trans
+        (congrArg (· + 8) hnoEq)
+    refine call_rd_u64 hRD64 hmR (n := 24 + 16 * tid.toNat + 8) ho8 (by wnf_omega) hfitRL
+      (by have h := encodeRom_node_b r htid; rw [← toBA_encodeRom, hndEq] at h; exact h) ?_
     wp_unfold
-    have hrem : (wireLen - pos).toNat = wbs.length - pos.toNat := by bv_omega
+    have hrem : (wireLen - pos).toNat = wbs.length - pos.toNat :=
+      bv64_sub_toNat_of wireLen hwLen pos hposLe
     have hbNat : nd.b.toBitVec.toNat = nd.b.toNat := rfl
     refine ⟨fun hgt => ?_, fun hle => ?_⟩
     · have hgt' : ¬ (pos.toNat + nd.b.toNat ≤ wbs.length) := by
-        simp only [BitVec.ult, hrem, hbNat] at hgt; have := of_decide_eq_true hgt; omega
+        have := nat_lt_of_bv64_ult hgt; rw [hrem, hbNat] at this; wnf_omega
       simp only [hgt', ↓reduceIte] at hQ
       exact hQ t0 t1 t2 mem hm
     · have hle' : pos.toNat + nd.b.toNat ≤ wbs.length := by
-        simp only [BitVec.ult, hrem, hbNat] at hle; have := of_decide_eq_false hle; omega
+        have := nat_le_of_bv64_ult_false hle; rw [hrem, hbNat] at this; wnf_omega
       simp only [hle', ↓reduceIte] at hQ
       refine ⟨fun hf3 => ?_, fun hnf3 => ?_⟩
       · have hfl : nd.flags = fixedFlagData :=
@@ -1040,9 +1296,7 @@ theorem bare_eval_leaf_wp (Γ : Env)
         obtain ⟨hs0, hs1, hs2, hm3⟩ := array64_triple_set_all (v0 := 7#64) (v1 := pos)
           (v2 := nd.b.toBitVec) hmT
         refine ⟨hs0, hs1, hs2, ?_⟩
-        have hposAdd : pos + nd.b.toBitVec = BitVec.ofNat 64 (pos.toNat + nd.b.toNat) := by
-          apply BitVec.eq_of_toNat_eq; bv_omega
-        rw [hposAdd]
+        rw [bv64_add_bv_eq pos nd.b.toBitVec (by wnf_omega)]
         have huPos : (UInt64.ofNat pos.toNat).toBitVec = pos := u64_ofNat_of_toNat pos
         have htk7 : (tapeKindDataFixed : UInt64).toBitVec = 7#64 := rfl
         rw [huPos, htk7] at hQ
@@ -1076,58 +1330,8 @@ theorem bare_eval_leaf_wp (Γ : Env)
   refine ⟨fun h7 => ?_, fun hn7 => ?_⟩
   · have hopc : nd.opc = opEnum :=
       u8_eq_of_toNat ((bv64_eq_iff_u8_toNat (k := 7) (by decide)).mp h7)
-    have hvm : vmEvalLeaf r nd (toBA wbs) pos.toNat =
-        match decodeUintAt (toBA wbs) pos.toNat with
-        | some (tag, ep) =>
-          if romEnumSearch r.tags nd.a.toNat tag 0 nd.b.toNat then
-            some (ep, ⟨tapeKindEnum, 0, tag⟩)
-          else none
-        | none => none := by
-      unfold vmEvalLeaf romEnumHasTagB
-      simp only [hopc, show (opEnum == opUint) = false by decide,
-        show (opEnum == opInt) = false by decide, show (opEnum == opFixed) = false by decide,
-        show (opEnum == opBool) = false by decide, show (opEnum == opVoid) = false by decide,
-        show (opEnum == opStr) = false by decide, show (opEnum == opDataVar) = false by decide,
-        beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]; rfl
-    rw [hvm] at hQ
-    have htagBd := romWf_enum_tags_bd hwf htid hndEq hopc
-    refine call_read_uint hRU hmS hwLen hfitW ?_
-    cases hd : decodeUintAt (toBA wbs) pos.toNat with
-    | none => rw [hd] at hQ; wp_unfold; exact ⟨fun _ => hQ t0 t1 t2 mem hm, fun h => absurd rfl h⟩
-    | some pr =>
-      rcases pr with ⟨tag, ep⟩; rw [hd] at hQ; intro m1 hm1; wp_unfold
-      obtain ⟨_, hepLe, _⟩ := encodeUint_of_decodeUintAt hd
-      rw [toBA_size] at hepLe
-      have hne : BitVec.ofNat 64 ep ≠ 0xFFFFFFFFFFFFFFFF#64 := bv64_ofNat_ne_max (by omega)
-      refine ⟨fun h => absurd h hne, fun _ => ?_⟩
-      have hm1T := array64_triple_rejoin hm1
-      have hm1R : (bytes rom (encodeRom r).data.toList ⋆
-          (bytes wire wbs ⋆ array64 outTn [t0, t1, tag.toBitVec] ⋆ R)) m1 := by framecalc using hm1T
-      refine load_array64_step outTn 2 (by simp) hm1T (by bv_omega) ?_
-      dsimp only [List.getElem_cons_succ, List.getElem_cons_zero]
-      refine call_rd_u32 hRD32 hm1R (n := 24 + 16 * tid.toNat + 4) (by bv_omega) (by omega) hfitRL
-        (by rw [toBA_encodeRom]; simpa [hndEq] using encodeRom_node_a r htid) ?_; wp_unfold
-      refine call_rd_u64 hRD64 hm1R (n := 24 + 16 * tid.toNat + 8) (by bv_omega) (by omega) hfitRL
-        (by rw [toBA_encodeRom]; simpa [hndEq] using encodeRom_node_b r htid) ?_; wp_unfold
-      have haBv : (BitVec.ofNat 64 nd.a.toNat).toNat = nd.a.toNat := by
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans nd.a.toNat_lt (by decide))]
-      have hbBv : nd.b.toBitVec.toNat = nd.b.toNat := rfl
-      refine call_enum_has_tag hENUM hm1R hfitR htbEq (by rw [haBv, hbBv]; exact htagBd) ?_
-      wp_unfold
-      have htagEq : UInt64.ofBitVec tag.toBitVec = tag := by cases tag; rfl
-      rw [haBv, hbBv, htagEq]
-      cases hok : romEnumSearch r.tags nd.a.toNat tag 0 nd.b.toNat
-      · simp only [hok, Bool.false_eq_true, ↓reduceIte] at hQ ⊢
-        exact ⟨fun _ => hQ t0 t1 tag.toBitVec m1 (by framecalc using hm1T), fun h => absurd rfl h⟩
-      · simp only [hok, ↓reduceIte] at hQ ⊢
-        refine ⟨fun h => (by cases h), fun _ => ?_⟩
-        obtain ⟨hs0, hs1, hs2, hm3⟩ := array64_triple_set_all (v0 := 8#64) (v1 := 0#64)
-          (v2 := tag.toBitVec) hm1T
-        refine ⟨hs0, hs1, hs2, ?_⟩
-        have htk8 : (tapeKindEnum : UInt64).toBitVec = 8#64 := rfl
-        have ha0 : (0 : UInt64).toBitVec = 0#64 := rfl
-        rw [htk8, ha0] at hQ
-        exact hQ _ (by framecalc using hm3)
+    exact eval_leaf_enum_ok hRD32 hRD64 hRU hENUM hm hmS hwf hfitR hwLen hfitW
+      htid hndEq h16bd hopc htbEq hnoEq hQ
   · rw [eval_leaf_nonleaf_none hn0 hn1 hn2 hn3 hn4 hn5 hn6 hn7] at hQ
     exact hQ t0 t1 t2 mem hm
 
@@ -1146,25 +1350,27 @@ private theorem decodeTapeNodesAt_add (a b : Nat) (bs : ByteArray) (pos : Nat) :
     simp only [Nat.zero_add, decodeTapeNodesAt]
     by_cases hle : pos ≤ bs.size
     · simp only [hle, ↓reduceIte]
-      cases decodeTapeNodesAt b bs pos with | none => rfl | some p => simp
+      cases decodeTapeNodesAt b bs pos with
+      | none => rfl
+      | some p => rcases p with ⟨ys, ep⟩; simp only [List.nil_append]
     · simp only [hle, ↓reduceIte]
       cases h : decodeTapeNodesAt b bs pos with
       | none => rfl
       | some p =>
         cases b with
-        | zero => simp [decodeTapeNodesAt, hle] at h
+        | zero => simp only [decodeTapeNodesAt, hle, ↓reduceIte] at h; cases h
         | succ b' =>
           simp only [decodeTapeNodesAt] at h
           cases h1 : decodeTapeNodeAt bs pos with
-          | none => simp [h1] at h
+          | none => simp only [h1] at h; cases h
           | some q =>
             unfold decodeTapeNodeAt at h1
             cases h2 : decodeU64At bs pos with
-            | none => simp [h2] at h1
+            | none => simp only [h2] at h1; cases h1
             | some u =>
               rcases u with ⟨v, ep⟩
               obtain ⟨_, hle', _⟩ := encodeU64_of_decodeU64At h2
-              omega
+              wnf_omega
   | succ a ih =>
     rw [Nat.succ_add]
     simp only [decodeTapeNodesAt]
@@ -1174,13 +1380,14 @@ private theorem decodeTapeNodesAt_add (a b : Nat) (bs : ByteArray) (pos : Nat) :
       rcases p with ⟨nd, mid⟩
       dsimp only
       rw [ih mid]
-      cases h1 : decodeTapeNodesAt a bs mid with
-      | none => simp
+      cases decodeTapeNodesAt a bs mid with
+      | none => rfl
       | some q =>
         rcases q with ⟨xs, mid2⟩
-        cases h2 : decodeTapeNodesAt b bs mid2 with
-        | none => simp [h2]
-        | some r => simp [h2]
+        dsimp only
+        cases decodeTapeNodesAt b bs mid2 with
+        | none => rfl
+        | some r => rcases r with ⟨ys, ep⟩; rfl
 
 private theorem decodeTapeNodeAt_of_u64s {tbs : List UInt8} {off : Nat} {k a b : UInt64}
     (hk : decodeU64At (toBA tbs) off = some (k, off + 8))
@@ -1201,25 +1408,27 @@ private theorem decodeTapeBytes_split {tbs : List UInt8} {nodes pref : List Tape
   · simp only [hmod, ↓reduceIte, Option.map_eq_some_iff] at hdec
     rcases hdec with ⟨⟨allN, ep⟩, hall, rfl⟩
     have hdiv : (toBA tbs).size / 24 = idx + 1 + ((toBA tbs).size / 24 - (idx + 1)) := by
-      rw [toBA_size]; omega
+      rw [toBA_size]; wnf_omega
     rw [hdiv, decodeTapeNodesAt_add, decodeTapeNodesAt_add] at hall
     simp only [hpref, decodeTapeNodesAt, hnd] at hall
-    have hbd1 : 24 * idx + 24 ≤ (toBA tbs).size := by rw [toBA_size]; omega
+    have hbd1 : 24 * idx + 24 ≤ (toBA tbs).size := by rw [toBA_size]; wnf_omega
     simp only [hbd1, ↓reduceIte] at hall
     cases hr : decodeTapeNodesAt ((toBA tbs).size / 24 - (idx + 1)) (toBA tbs) (24 * idx + 24) with
-    | none => simp [hr] at hall
+    | none => simp only [hr] at hall; cases hall
     | some pr =>
       rcases pr with ⟨rest, ep'⟩
       simp only [hr, Option.some.injEq, Prod.mk.injEq] at hall
       rcases hall with ⟨rfl, _⟩
-      exact ⟨rest, by simp⟩
-  · simp [hmod] at hdec
+      exact ⟨rest, List.append_assoc pref [nd] rest⟩
+  · simp only [hmod, Bool.false_eq_true, ↓reduceIte] at hdec; cases hdec
 
 private theorem encodeTapeNodes_split_none {wbs : List UInt8} {pref rest : List TapeNode}
     {nd : TapeNode} (hnone : encodeTapeNode (toBA wbs) nd = none) :
     encodeTapeNodes (toBA wbs) (pref ++ nd :: rest) = none := by
   rw [encodeTapeNodes_append]
-  cases encodeTapeNodes (toBA wbs) pref <;> simp [encodeTapeNodes, hnone]
+  cases encodeTapeNodes (toBA wbs) pref
+  · rfl
+  · simp only [encodeTapeNodes, hnone]
 
 private theorem encodeTapeNodes_split_size {wbs : List UInt8} {pref rest : List TapeNode}
     {nd : TapeNode} {pEnc nEnc enc : ByteArray}
@@ -1230,11 +1439,39 @@ private theorem encodeTapeNodes_split_size {wbs : List UInt8} {pref rest : List 
   rw [encodeTapeNodes_append, hp] at hall
   simp only [encodeTapeNodes, hn] at hall
   cases hr : encodeTapeNodes (toBA wbs) rest with
-  | none => simp [hr] at hall
+  | none => simp only [hr] at hall; cases hall
   | some rEnc =>
     simp only [hr, Option.some.injEq] at hall
     subst hall
-    simp only [ByteArray.size_append]; omega
+    simp only [ByteArray.size_append]; wnf_omega
+
+private theorem encode_tape_split_none_false {wbs tbs : List UInt8}
+    {pref : List TapeNode} {nd : TapeNode} {toff cap : Nat}
+    (hprefDec : decodeTapeNodesAt (toff / 24) (toBA tbs) 0 = some (pref, toff))
+    (hndDec : decodeTapeNodeAt (toBA tbs) toff = some (nd, toff + 24))
+    (h24mul : 24 * (toff / 24) = toff) (h24 : toff + 24 ≤ tbs.length)
+    (hnone : encodeTapeNode (toBA wbs) nd = none) :
+    ∀ nodes enc, decodeTapeBytes (toBA tbs) = some nodes →
+      encodeTapeNodes (toBA wbs) nodes = some enc → enc.size ≤ cap → False :=
+  fun _ _ hdec henc _ => by
+    obtain ⟨_, rfl⟩ := decodeTapeBytes_split hdec
+      (by rw [h24mul]; exact hprefDec) (by rw [h24mul]; exact hndDec) (by rw [h24mul]; exact h24)
+    rw [encodeTapeNodes_split_none hnone] at henc; cases henc
+
+private theorem encode_tape_split_size_le {wbs tbs : List UInt8}
+    {pref : List TapeNode} {nd : TapeNode} {pEnc : ByteArray} {toff cap : Nat}
+    (hprefDec : decodeTapeNodesAt (toff / 24) (toBA tbs) 0 = some (pref, toff))
+    (hndDec : decodeTapeNodeAt (toBA tbs) toff = some (nd, toff + 24))
+    (h24mul : 24 * (toff / 24) = toff) (h24 : toff + 24 ≤ tbs.length)
+    (hprefEnc : encodeTapeNodes (toBA wbs) pref = some pEnc) :
+    ∀ {nEnc}, encodeTapeNode (toBA wbs) nd = some nEnc →
+      ∀ nodes enc, decodeTapeBytes (toBA tbs) = some nodes →
+      encodeTapeNodes (toBA wbs) nodes = some enc → enc.size ≤ cap →
+      pEnc.size + nEnc.size ≤ cap :=
+  fun hndE _ _ hdec henc hcap =>
+    have ⟨_, hrest⟩ := decodeTapeBytes_split hdec
+      (by rw [h24mul]; exact hprefDec) (by rw [h24mul]; exact hndDec) (by rw [h24mul]; exact h24)
+    Nat.le_trans (encodeTapeNodes_split_size hprefEnc hndE (hrest ▸ henc)) hcap
 
 private theorem take_append_of_slice {obs obs' : List UInt8} {pos n : Nat} {pEnc sEnc : List UInt8}
     (hlen : obs'.length = obs.length) (hbd : pos + n ≤ obs.length)
@@ -1243,23 +1480,39 @@ private theorem take_append_of_slice {obs obs' : List UInt8} {pos n : Nat} {pEnc
     obs'.take (pos + n) = pEnc ++ sEnc := by
   rw [← hp, ← hpre, ← hs]
   apply List.ext_getElem
-  · simp only [List.length_take, List.length_append, List.length_drop]; omega
+  · simp only [List.length_take, List.length_append, List.length_drop]; wnf_omega
   · intro i hi1 hi2
     simp only [List.length_take] at hi1
     by_cases h : i < pos
-    · rw [List.getElem_append_left (by simp; omega)]
+    · rw [List.getElem_append_left (by simp only [List.length_take]; wnf_omega)]
       simp only [List.getElem_take]
-    · rw [List.getElem_append_right (by simp; omega)]
+    · rw [List.getElem_append_right (by simp only [List.length_take]; wnf_omega)]
       simp only [List.getElem_take, List.getElem_drop, List.length_take,
-        Nat.min_eq_left (by omega : pos ≤ obs'.length)]
-      congr 1; omega
+        Nat.min_eq_left (by wnf_omega : pos ≤ obs'.length)]
+      congr 1; wnf_omega
 
 private theorem bytes_split_at (a : BitVec 64) (bs : List UInt8) (k : Nat)
     (hk : k ≤ bs.length) (h64 : bs.length ≤ 2 ^ 64) :
     bytes a bs = (bytes a (bs.take k) ⋆ bytes (a + BitVec.ofNat 64 k) (bs.drop k)) := by
-  have e := Mem.At_append_sep (bs.take k) (bs.drop k) a (by simp; omega)
+  have e := Mem.At_append_sep (bs.take k) (bs.drop k) a (by
+    first | (rw [List.take_append_drop]; exact h64) |
+      (simp only [List.length_take, List.length_drop]; wnf_omega))
   rw [List.take_append_drop, List.length_take, Nat.min_eq_left hk] at e
   exact e
+
+private theorem toBytes1_ofNat_lt {n : Nat} (hn : n < 256) :
+    Int.toBytes 1 (n : Int) = [UInt8.ofNat n] := by
+  have hv : (BitVec.ofNat 8 n).toNat = n := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
+  have h2 : Int.toBytes 1 (BitVec.ofNat 8 n).toInt = Int.toBytes 1 (n : Int) := by
+    rw [← Int.toBytes_emod 1, ← Int.toBytes_emod 1 (x := (n : Int))]
+    congr 1; simp only [Int.take, BitVec.toInt_eq_msb_cond]
+    cases (BitVec.ofNat 8 n).msb
+    · simp only [Bool.false_eq_true, ↓reduceIte, hv]
+    · simp only [↓reduceIte, hv]
+      change (n - 256 : Int) % 256 = _
+      rw [Int.sub_emod_right]; rfl
+  rw [← h2, int_toBytes1_bv8, hv]
 
 private theorem encode_tape_step_byte {obs obs' : List UInt8} {pEnc : ByteArray} {out : Val i64}
     {opos : Val i64} {bval : Val i64} {R : Mem 64 → Prop} {ml : Mem 64}
@@ -1276,41 +1529,45 @@ private theorem encode_tape_step_byte {obs obs' : List UInt8} {pEnc : ByteArray}
     (opos + 1#64).toNat ≤ obs.length ∧
     obs1.take (opos + 1#64).toNat =
       (pEnc ++ [UInt8.ofNat bval.toNat].toByteArray).data.toList := by
-  have hlt' : opos.toNat < obs'.length := by omega
-  have h64 : obs'.length ≤ 2 ^ 64 := by omega
-  have hsplit := bytes_split_at out obs' opos.toNat (by omega) h64
+  have hlt' : opos.toNat < obs'.length := by wnf_omega
+  have h64 : obs'.length ≤ 2 ^ 64 := by wnf_omega
+  have hsplit := bytes_split_at out obs' opos.toNat (by wnf_omega) h64
   have hsplit2 := bytes_split_at (out + BitVec.ofNat 64 opos.toNat) (obs'.drop opos.toNat) 1
-    (by simp; omega) (by simp; omega)
+    (by simp only [List.length_drop]; wnf_omega)
+    (by simp only [List.length_drop]; wnf_omega)
   have hdrop1 : (obs'.drop opos.toNat).take 1 = [obs'[opos.toNat]'hlt'] := by
     apply List.ext_getElem
-    · simp; omega
+    · simp only [List.length_take, List.length_drop, List.length_singleton]; wnf_omega
     · intro i hi1 hi2
       simp only [List.length_take, List.length_drop] at hi1
-      have hi0 : i = 0 := by omega
-      subst hi0; simp
+      have hi0 : i = 0 := by wnf_omega
+      subst hi0; simp only [List.getElem_take, List.getElem_drop, Nat.add_zero,
+        List.getElem_singleton]
   have htake1 : (obs'.set opos.toNat (UInt8.ofNat bval.toNat)).take (opos.toNat + 1) =
       pEnc.data.toList ++ [UInt8.ofNat bval.toNat] := by
-    have hsp := bytes_set_splice (bs := obs') (k := opos.toNat) (b := UInt8.ofNat bval.toNat) hlt'
-    have hlenT : (obs'.take opos.toNat).length = opos.toNat := by simp; omega
+    have hlenT : (obs'.take opos.toNat).length = opos.toNat := by
+      simp only [List.length_take]; wnf_omega
     have hlenP : pEnc.data.toList.length = opos.toNat := by rw [← htake, hlenT]
+    have hlenSet : opos.toNat < (obs'.set opos.toNat (UInt8.ofNat bval.toNat)).length := by
+      rw [List.length_set]; exact hlt'
     apply List.ext_getElem
     · simp only [List.length_take, List.length_set, List.length_append, List.length_cons,
-        List.length_nil, hlenP]; omega
+        List.length_nil, hlenP]; wnf_omega
     · intro i hi1 hi2
       simp only [List.length_take, List.length_set] at hi1
       rw [List.getElem_take]
       by_cases h : i < opos.toNat
-      · rw [List.getElem_set_ne (by omega), List.getElem_append_left (by omega)]
+      · rw [List.getElem_set_ne (by wnf_omega), List.getElem_append_left (by wnf_omega)]
         have hg := congrArg (fun l => l[i]?) htake
-        rw [List.getElem?_eq_getElem (by simp; omega),
-            List.getElem?_eq_getElem (by omega)] at hg
+        rw [List.getElem?_eq_getElem (by simp only [List.length_take]; wnf_omega),
+            List.getElem?_eq_getElem (by wnf_omega)] at hg
         simp only [Option.some.injEq, List.getElem_take] at hg; exact hg
-      · have hie : i = opos.toNat := by omega
+      · have hie : i = opos.toNat := by wnf_omega
         subst hie
-        rw [List.getElem_set_self, List.getElem_append_right (by omega)]
-        simp [hlenP]
-  have hofToNat : BitVec.ofNat 64 opos.toNat = opos :=
-    BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt opos.isLt])
+        rw [List.getElem_set_self hlenSet,
+          List.getElem_append_right (by wnf_omega : pEnc.data.toList.length ≤ opos.toNat)]
+        simp only [hlenP, Nat.sub_self, List.getElem_singleton]
+  have hofToNat : BitVec.ofNat 64 opos.toNat = opos := bv64_ofNat_toNat_eq opos
   have hcell : (Eq (([obs'[opos.toNat]'hlt'] : List UInt8).At (out + opos)) ⋆
       (bytes out (obs'.take opos.toNat) ⋆
        bytes (out + opos + 1#64) (obs'.drop (opos.toNat + 1)) ⋆ R)) ml := by
@@ -1323,39 +1580,12 @@ private theorem encode_tape_step_byte {obs obs' : List UInt8} {pEnc : ByteArray}
     framecalc using hml
   have hbyteEq : ([obs'[opos.toNat]'hlt'] : List UInt8) =
       Int.toBytes 1 (obs'[opos.toNat]'hlt').toNat := by
-    have h := int_toBytes1_bv8 (BitVec.ofNat 8 (obs'[opos.toNat]'hlt').toNat)
-    have hlt8 := (obs'[opos.toNat]'hlt').toNat_lt
-    have hv : (BitVec.ofNat 8 (obs'[opos.toNat]'hlt').toNat).toNat =
-        (obs'[opos.toNat]'hlt').toNat := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt8]
-    rw [hv] at h
-    have h2 : Int.toBytes 1 (BitVec.ofNat 8 (obs'[opos.toNat]'hlt').toNat).toInt =
-        Int.toBytes 1 (obs'[opos.toNat]'hlt').toNat := by
-      rw [← Int.toBytes_emod 1, ← Int.toBytes_emod 1 (x := (obs'[opos.toNat]'hlt').toNat)]
-      congr 1; simp only [Int.take, BitVec.toInt_eq_msb_cond]
-      cases (BitVec.ofNat 8 (obs'[opos.toNat]'hlt').toNat).msb
-      · simp
-      · simp only [↓reduceIte, hv]
-        change ((obs'[opos.toNat]'hlt').toNat - 256 : Int) % 256 = _
-        rw [Int.sub_emod_right]; rfl
-    rw [← h2, h, UInt8.ofNat_toNat]
+    have h := (toBytes1_ofNat_lt (obs'[opos.toNat]'hlt').toNat_lt).symm
+    rwa [UInt8.ofNat_toNat] at h
   rw [hbyteEq] at hcell
   obtain ⟨hok, hm1⟩ := store_toBytes_bits (n := 8) (BitVec.setWidth 8 bval) rfl (by decide) hcell
   have hstBytes : Int.toBytes 1 (BitVec.setWidth 8 bval).toNat = [UInt8.ofNat bval.toNat] := by
-    have h1 := int_toBytes1_bv8 (BitVec.setWidth 8 bval)
-    have hv : (BitVec.setWidth 8 bval).toNat = bval.toNat := by
-      rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hb]
-    rw [hv] at h1
-    have h2 : Int.toBytes 1 (BitVec.setWidth 8 bval).toInt =
-        Int.toBytes 1 (BitVec.setWidth 8 bval).toNat := by
-      rw [← Int.toBytes_emod 1, ← Int.toBytes_emod 1 (x := (BitVec.setWidth 8 bval).toNat)]
-      congr 1; simp only [Int.take, BitVec.toInt_eq_msb_cond]
-      cases (BitVec.setWidth 8 bval).msb
-      · simp
-      · simp only [↓reduceIte]
-        change ((BitVec.setWidth 8 bval).toNat - 256 : Int) % 256 = _
-        rw [Int.sub_emod_right]; rfl
-    rw [← h2, h1]
+    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hb]; exact toBytes1_ofNat_lt hb
   change (Eq ((Int.toBytes 1 (BitVec.setWidth 8 bval).toNat).At (out + opos)) ⋆ _) _ at hm1
   rw [hstBytes] at hm1
   have hm1' : (bytes out (obs'.set opos.toNat (UInt8.ofNat bval.toNat)) ⋆ R)
@@ -1363,15 +1593,22 @@ private theorem encode_tape_step_byte {obs obs' : List UInt8} {pEnc : ByteArray}
     have hsp := bytes_set_splice (bs := obs') (k := opos.toNat) (b := UInt8.ofNat bval.toNat) hlt'
     rw [← hsp]
     have hs1 := bytes_split_at out (obs'.take opos.toNat ++ [UInt8.ofNat bval.toNat] ++
-      obs'.drop (opos.toNat + 1)) opos.toNat (by simp; omega) (by simp; omega)
-    rw [hs1, List.take_append_of_le_length (by simp; omega),
-        List.take_append_of_le_length (by simp; omega), List.take_take,
-        Nat.min_eq_left (Nat.le_refl _), List.drop_append_of_le_length (by simp; omega),
-        List.drop_append_of_le_length (by simp; omega),
-        List.drop_eq_nil_of_le (by simp; omega), List.nil_append]
+      obs'.drop (opos.toNat + 1)) opos.toNat
+      (by simp only [List.length_append, List.length_take, List.length_singleton]; wnf_omega)
+      (by simp only [List.length_append, List.length_take, List.length_singleton,
+        List.length_drop]; wnf_omega)
+    have htkL : (obs'.take opos.toNat).length = opos.toNat := by
+      simp only [List.length_take]; wnf_omega
+    rw [hs1, List.take_append_of_le_length (by simp only [List.length_append, htkL]; wnf_omega),
+        List.take_append_of_le_length (by wnf_omega), List.take_take,
+        Nat.min_eq_left (Nat.le_refl _),
+        List.drop_append_of_le_length (by simp only [List.length_append, htkL]; wnf_omega),
+        List.drop_append_of_le_length (by wnf_omega),
+        List.drop_eq_nil_of_le (by wnf_omega), List.nil_append]
     have hs2 := bytes_split_at (out + BitVec.ofNat 64 opos.toNat)
       ([UInt8.ofNat bval.toNat] ++ obs'.drop (opos.toNat + 1)) 1
-      (by simp) (by simp; omega)
+      (by simp only [List.length_append, List.length_singleton]; wnf_omega)
+      (by simp only [List.length_append, List.length_singleton, List.length_drop]; wnf_omega)
     rw [hs2, List.take_left' (show [UInt8.ofNat bval.toNat].length = 1 from rfl),
         List.drop_left' (show [UInt8.ofNat bval.toNat].length = 1 from rfl), hofToNat,
         show BitVec.ofNat 64 1 = 1#64 from rfl]
@@ -1379,28 +1616,72 @@ private theorem encode_tape_step_byte {obs obs' : List UInt8} {pEnc : ByteArray}
       (Eq (([UInt8.ofNat bval.toNat] : List UInt8).At (out + opos)) ⋆
        bytes (out + opos + 1#64) (obs'.drop (opos.toNat + 1))) ⋆ R) _
     framecalc using hm1
-  have hop1 : (opos + 1#64).toNat = opos.toNat + 1 := by bv_omega
-  refine ⟨hok, by simp [hobsLen], hm1', ?_, by omega, ?_⟩
+  have hop1 : (opos + 1#64).toNat = opos.toNat + 1 := bv64_add_nat_toNat opos 1 (by wnf_omega)
+  refine ⟨hok, by rw [List.length_set, hobsLen], hm1', ?_, by wnf_omega, ?_⟩
   · rw [hop1, hopos, ByteArray.size_append]; rfl
   · rw [hop1, htake1, ba_append_toList]; rfl
+
+private theorem encodeTapeNode_uint_group {wbs : List UInt8} {kv av bv : UInt64}
+    (hk : kv = tapeKindUint ∨ kv = tapeKindEnum ∨ kv = tapeKindListVar ∨
+      kv = tapeKindMap ∨ kv = tapeKindUnion) :
+    encodeTapeNode (toBA wbs) ⟨kv, av, bv⟩ = some (encodeUint bv) := by
+  rcases hk with rfl | rfl | rfl | rfl | rfl <;> rfl
+
+private theorem encodeTapeNode_int {wbs : List UInt8} {kv av bv : UInt64}
+    (hk : kv = tapeKindInt) :
+    encodeTapeNode (toBA wbs) ⟨kv, av, bv⟩ = some (encodeInt (Int64.ofUInt64 bv)) := by
+  subst hk; rfl
+
+private theorem encodeTapeNode_bool {wbs : List UInt8} {kv av bv : UInt64}
+    (hk : kv = tapeKindBool) :
+    encodeTapeNode (toBA wbs) ⟨kv, av, bv⟩ =
+      if bv == 0 then some [0].toByteArray
+      else if bv == 1 then some [1].toByteArray
+      else none := by
+  subst hk; rfl
+
+private theorem encodeTapeNode_nop_group {wbs : List UInt8} {kv av bv : UInt64}
+    (hk : kv = tapeKindVoid ∨ kv = tapeKindListFixed ∨ kv = tapeKindStruct) :
+    encodeTapeNode (toBA wbs) ⟨kv, av, bv⟩ = some ByteArray.empty := by
+  rcases hk with rfl | rfl | rfl <;> rfl
+
+private theorem encodeTapeNode_str_datavar {wbs : List UInt8} {kv av bv : UInt64}
+    (hk : kv = tapeKindStr ∨ kv = tapeKindDataVar) :
+    encodeTapeNode (toBA wbs) ⟨kv, av, bv⟩ = if av.toNat + bv.toNat ≤ wbs.length then
+      some (encodeUint bv ++ (toBA wbs).extract av.toNat (av.toNat + bv.toNat)) else none := by
+  rw [← toBA_size wbs]; rcases hk with rfl | rfl <;> rfl
+
+private theorem encodeTapeNode_data_fixed {wbs : List UInt8} {kv av bv : UInt64}
+    (hk : kv = tapeKindDataFixed) :
+    encodeTapeNode (toBA wbs) ⟨kv, av, bv⟩ = if av.toNat + bv.toNat ≤ wbs.length then
+      some ((toBA wbs).extract av.toNat (av.toNat + bv.toNat)) else none := by
+  subst hk; rw [← toBA_size wbs]; rfl
+
+private theorem encodeTapeNode_opt {wbs : List UInt8} {kv av bv : UInt64}
+    (hk : kv = tapeKindOpt) :
+    encodeTapeNode (toBA wbs) ⟨kv, av, bv⟩ =
+      if av == 0 then some [0].toByteArray
+      else if av == 1 then some [1].toByteArray
+      else none := by
+  subst hk; rfl
 
 private theorem encode_tape_fixed_scalar_eq {wbs : List UInt8} {kv av bv : UInt64}
     (hkv : kv = tapeKindFixedScalar)
     (haV : av.toNat = 1 ∨ av.toNat = 2 ∨ av.toNat = 4 ∨ av.toNat = 8) :
     encodeTapeNode (toBA wbs) ⟨kv, av, bv⟩ =
       some (encodeFixedLE av.toNat (bv.toNat % 256 ^ av.toNat)) := by
+  subst hkv
   have havNat : av.toBitVec.toNat = av.toNat := rfl
-  have hbMod : bv.toNat % 256 ^ 8 = bv.toNat := Nat.mod_eq_of_lt bv.toNat_lt
-  unfold encodeTapeNode
   rcases haV with h | h | h | h
-  · have ha1 : av = 1 := UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (by rw [havNat, h]; rfl))
-    simp [hkv, ha1, tapeKindFixedScalar, tapeKindUint, tapeKindInt]
-  · have ha2 : av = 2 := UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (by rw [havNat, h]; rfl))
-    simp [hkv, ha2, tapeKindFixedScalar, tapeKindUint, tapeKindInt]
-  · have ha4 : av = 4 := UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (by rw [havNat, h]; rfl))
-    simp [hkv, ha4, tapeKindFixedScalar, tapeKindUint, tapeKindInt]
-  · have ha8 : av = 8 := UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (by rw [havNat, h]; rfl))
-    simp [hkv, ha8, hbMod, tapeKindFixedScalar, tapeKindUint, tapeKindInt]
+  · have ha : av = 1 := UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (by rw [havNat, h]; rfl))
+    subst ha; rfl
+  · have ha : av = 2 := UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (by rw [havNat, h]; rfl))
+    subst ha; rfl
+  · have ha : av = 4 := UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (by rw [havNat, h]; rfl))
+    subst ha; rfl
+  · have ha : av = 8 := UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (by rw [havNat, h]; rfl))
+    subst ha; change encodeTapeNode _ _ = some (encodeFixedLE 8 (bv.toNat % 256 ^ 8))
+    rw [Nat.mod_eq_of_lt (show bv.toNat < 256 ^ 8 from bv.toNat_lt)]; rfl
 
 private theorem encode_tape_fixed_scalar_none {wbs : List UInt8} {kv av bv : UInt64}
     (hkv : kv = tapeKindFixedScalar)
@@ -1409,7 +1690,8 @@ private theorem encode_tape_fixed_scalar_none {wbs : List UInt8} {kv av bv : UIn
     encodeTapeNode (toBA wbs) ⟨kv, av, bv⟩ = none := by
   have hneA : ∀ n : Nat, av.toBitVec ≠ BitVec.ofNat 64 n → n < 10 →
       (av == UInt64.ofNat n) = false := fun n hne hn =>
-    beq_false_of_ne (fun h => hne (by rw [h, u64_ofNat_toBitVec (by omega)]))
+    beq_false_of_ne (fun h => hne (by
+      rw [h, u64_ofNat_toBitVec (Nat.lt_trans hn (by decide))]))
   have h1 := hneA 1 ha1 (by decide); have h2 := hneA 2 ha2 (by decide)
   have h4 := hneA 4 ha4 (by decide); have h8 := hneA 8 ha8 (by decide)
   unfold encodeTapeNode
@@ -1458,64 +1740,57 @@ private theorem encode_tape_kind_data_fixed_ok {Γ : Env} {Q : Post [i64]} {X : 
             (fun p => Expr.jump J7 (Arg.var p.1, ()))) ml))) := by
   have havNat : av.toBitVec.toNat = av.toNat := rfl
   have hbvNat : bv.toBitVec.toNat = bv.toNat := rfl
-  have hndSpec : encodeTapeNode (toBA wbs) ⟨kv, av, bv⟩ =
-      if av.toNat + bv.toNat ≤ wbs.length then
-        some ((toBA wbs).extract av.toNat (av.toNat + bv.toNat))
-      else none := by
-    unfold encodeTapeNode
-    simp [hkv7, toBA_size, tapeKindUint, tapeKindInt, tapeKindFixedScalar,
-      tapeKindBool, tapeKindVoid, tapeKindStr, tapeKindDataVar, tapeKindDataFixed]; rfl
+  have hndSpec := encodeTapeNode_data_fixed (wbs := wbs) (av := av) (bv := bv) hkv7
   have hFailNone : encodeTapeNode (toBA wbs) ⟨kv, av, bv⟩ = none →
       Q (0xFFFFFFFFFFFFFFFF#64, ()) ml := fun hnone =>
-    hRetFail obs' ml hobsLen hml fun nodes enc hdec henc _ => by
-      obtain ⟨rest, rfl⟩ := decodeTapeBytes_split hdec (by rwa [h24mul]) (by rwa [h24mul])
-        (by omega)
-      rw [encodeTapeNodes_split_none hnone] at henc; cases henc
+    hRetFail obs' ml hobsLen hml (encode_tape_split_none_false hprefDec hndDec h24mul h24 hnone)
   refine ⟨fun hgtA => hFailNone (by
-      have : ¬ (av.toNat + bv.toNat ≤ wbs.length) := by
-        simp only [BitVec.ult, hwLen, havNat] at hgtA; have := of_decide_eq_true hgtA; omega
-      rw [hndSpec]; simp [this]),
+      have hnt : ¬ (av.toNat + bv.toNat ≤ wbs.length) := by
+        have := nat_lt_of_bv64_ult hgtA; rw [hwLen, havNat] at this; wnf_omega
+      rw [hndSpec]; simp only [hnt, ↓reduceIte]),
     fun hleA => ?_⟩
   have haLeW : av.toNat ≤ wbs.length := by
-    simp only [BitVec.ult, hwLen, havNat] at hleA; have := of_decide_eq_false hleA; omega
-  have hremW : (wireLen - av.toBitVec).toNat = wbs.length - av.toNat := by bv_omega
+    have := nat_le_of_bv64_ult_false hleA; rw [hwLen, havNat] at this; wnf_omega
+  have hremW : (wireLen - av.toBitVec).toNat = wbs.length - av.toNat :=
+    bv64_sub_toNat_of wireLen hwLen av.toBitVec haLeW
   refine ⟨fun hgtB => hFailNone (by
-      have : ¬ (av.toNat + bv.toNat ≤ wbs.length) := by
-        simp only [BitVec.ult, hremW, hbvNat] at hgtB; have := of_decide_eq_true hgtB; omega
-      rw [hndSpec]; simp [this]),
+      have hnt : ¬ (av.toNat + bv.toNat ≤ wbs.length) := by
+        have := nat_lt_of_bv64_ult hgtB; rw [hremW, hbvNat] at this; wnf_omega
+      rw [hndSpec]; simp only [hnt, ↓reduceIte]),
     fun hleB => ?_⟩
   have habLeW : av.toNat + bv.toNat ≤ wbs.length := by
-    simp only [BitVec.ult, hremW, hbvNat] at hleB; have := of_decide_eq_false hleB; omega
+    have := nat_le_of_bv64_ult_false hleB; rw [hremW, hbvNat] at this; wnf_omega
   have hndE : encodeTapeNode (toBA wbs) ⟨kv, av, bv⟩ =
       some ((toBA wbs).extract av.toNat (av.toNat + bv.toNat)) := by
-    rw [hndSpec]; simp [habLeW]
-  have hremO : (outCap - opos).toNat = obs.length - opos.toNat := by bv_omega
+    rw [hndSpec]; simp only [habLeW, ↓reduceIte]
+  have hremO : (outCap - opos).toNat = obs.length - opos.toNat :=
+    bv64_sub_toNat_of outCap hcap opos hoposLe
   refine ⟨fun hgtO => ?_, fun hleO => ?_⟩
   · have hgtO' : obs.length < opos.toNat + bv.toNat := by
-      simp only [BitVec.ult, hremO, hbvNat] at hgtO; have := of_decide_eq_true hgtO; omega
-    refine hRetFail obs' ml hobsLen hml fun nodes enc hdec henc hsz => ?_
-    obtain ⟨rest, rfl⟩ := decodeTapeBytes_split hdec (by rwa [h24mul]) (by rwa [h24mul]) (by omega)
-    have hge := encodeTapeNodes_split_size hprefEnc hndE henc
-    rw [ByteArray.size_extract, toBA_size] at hge; omega
+      have := nat_lt_of_bv64_ult hgtO; rw [hremO, hbvNat] at this; wnf_omega
+    refine hRetFail obs' ml hobsLen hml fun nodes enc hdec henc hsz => by
+      have hge := encode_tape_split_size_le hprefDec hndDec h24mul h24 hprefEnc hndE
+        nodes enc hdec henc hsz
+      rw [ByteArray.size_extract, toBA_size] at hge; wnf_omega
   · have hleO' : opos.toNat + bv.toNat ≤ obs.length := by
-      simp only [BitVec.ult, hremO, hbvNat] at hleO; have := of_decide_eq_false hleO; omega
+      have := nat_le_of_bv64_ult_false hleO; rw [hremO, hbvNat] at this; wnf_omega
     refine call_copy_bytes hCB (R := bytes tape tbs ⋆ R) (by framecalc using hml)
-      (by rw [havNat, hbvNat]; exact habLeW) (by rw [hbvNat]; omega) hfitW (by omega) ?_
+      (by rw [havNat, hbvNat]; exact habLeW) (by rw [hbvNat]; wnf_omega) hfitW (by wnf_omega) ?_
     intro obs1 m1 hlen1 hpre1 hdrop1 hm1; wp_unfold
     rw [havNat] at hdrop1
     rw [hbvNat] at hdrop1 ⊢
     have htk1 : obs1.take (opos.toNat + bv.toNat) =
         (pEnc ++ (toBA wbs).extract av.toNat (av.toNat + bv.toNat)).data.toList := by
-      have htk := take_append_of_slice hlen1 (by omega : opos.toNat + bv.toNat ≤ obs'.length)
+      have htk := take_append_of_slice hlen1 (by wnf_omega : opos.toNat + bv.toNat ≤ obs'.length)
         hpre1 htake hdrop1
-      have hex := toBA_extract_toList wbs av.toNat (av.toNat + bv.toNat) (by omega) habLeW
+      have hex := toBA_extract_toList wbs av.toNat (av.toNat + bv.toNat) (by wnf_omega) habLeW
       simp only [Nat.add_sub_cancel_left] at hex
       rw [htk, ← hex, ba_append_toList]
-    refine hStep _ obs1 m1 _ (by omega) (by framecalc using hm1) hndE ?_ ?_ ?_
-    · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), hoposEq,
-          ByteArray.size_append, ByteArray.size_extract, toBA_size]; omega
-    · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega
-    · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact htk1
+    refine hStep _ obs1 m1 _ (by wnf_omega) (by framecalc using hm1) hndE ?_ ?_ ?_
+    · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by wnf_omega), hoposEq,
+          ByteArray.size_append, ByteArray.size_extract, toBA_size]; wnf_omega
+    · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by wnf_omega)]; wnf_omega
+    · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by wnf_omega)]; exact htk1
 
 private theorem encode_tape_invalid_none {wbs : List UInt8} {kv av bv : UInt64}
     (hk0 : kv.toBitVec ≠ 0) (hk1 : kv.toBitVec ≠ 1) (hk2 : kv.toBitVec ≠ 2)
@@ -1526,7 +1801,8 @@ private theorem encode_tape_invalid_none {wbs : List UInt8} {kv av bv : UInt64}
     encodeTapeNode (toBA wbs) ⟨kv, av, bv⟩ = none := by
   have hneK : ∀ n : Nat, n < 20 → kv.toBitVec ≠ BitVec.ofNat 64 n →
       (kv == UInt64.ofNat n) = false := fun n hn hne =>
-    beq_false_of_ne (fun h => hne (by rw [h, u64_ofNat_toBitVec (by omega)]))
+    beq_false_of_ne (fun h => hne (by
+      rw [h, u64_ofNat_toBitVec (Nat.lt_trans hn (by decide))]))
   unfold encodeTapeNode
   have h0 := hneK 0 (by decide) hk0; have h1 := hneK 1 (by decide) hk1
   have h2 := hneK 2 (by decide) hk2; have h3 := hneK 3 (by decide) hk3
@@ -1592,27 +1868,23 @@ private theorem encode_tape_kind_bool_opt_ok {Q : Post [i64]}
   have hflNat : flag.toBitVec.toNat = flag.toNat := rfl
   refine ⟨fun hgt1 => ?_, fun hle1 => ⟨fun hgeCap => ?_, fun hltCap => ?_⟩⟩
   · have hgt : 1 < flag.toNat := by
-      simp only [BitVec.ult, hflNat] at hgt1; exact of_decide_eq_true hgt1
-    refine hRetFail obs' ml hobsLen hml fun nodes enc hdec henc _ => ?_
-    obtain ⟨rest, rfl⟩ := decodeTapeBytes_split hdec (by rwa [h24mul]) (by rwa [h24mul])
-      (by omega)
-    have hnone : encodeTapeNode (toBA wbs) ⟨kv, av, bv⟩ = none := by
-      rw [hSpec]
-      have hne0 : (flag == 0) = false := beq_false_of_ne (fun h => by
-        have := congrArg UInt64.toNat h; change flag.toNat = 0 at this; omega)
-      have hne1 : (flag == 1) = false := beq_false_of_ne (fun h => by
-        have := congrArg UInt64.toNat h; change flag.toNat = 1 at this; omega)
-      simp [hne0, hne1]
-    rw [encodeTapeNodes_split_none hnone] at henc; cases henc
+      have := nat_lt_of_bv64_ult hgt1; rwa [hflNat] at this
+    refine hRetFail obs' ml hobsLen hml (encode_tape_split_none_false hprefDec hndDec h24mul h24 ?_)
+    rw [hSpec]
+    have hne0 : (flag == 0) = false := beq_false_of_ne (fun h => by
+      have := congrArg UInt64.toNat h; change flag.toNat = 0 at this; wnf_omega)
+    have hne1 : (flag == 1) = false := beq_false_of_ne (fun h => by
+      have := congrArg UInt64.toNat h; change flag.toNat = 1 at this; wnf_omega)
+    simp only [hne0, hne1, Bool.false_eq_true, ↓reduceIte]
   · have hcapB : obs.length ≤ opos.toNat := by
-      simp only [BitVec.ule, hcap] at hgeCap; exact of_decide_eq_true hgeCap
+      have := nat_le_of_bv64_ule hgeCap; rwa [hcap] at this
     refine hRetFail obs' ml hobsLen hml fun nodes enc hdec henc hsz => ?_
-    obtain ⟨rest, rfl⟩ := decodeTapeBytes_split hdec (by rwa [h24mul]) (by rwa [h24mul])
-      (by omega)
     cases hne : encodeTapeNode (toBA wbs) ⟨kv, av, bv⟩ with
-    | none => rw [encodeTapeNodes_split_none hne] at henc; cases henc
+    | none =>
+      exact encode_tape_split_none_false hprefDec hndDec h24mul h24 hne nodes enc hdec henc hsz
     | some nEnc =>
-      have hge := encodeTapeNodes_split_size hprefEnc hne henc
+      have hge := encode_tape_split_size_le hprefDec hndDec h24mul h24 hprefEnc hne
+        nodes enc hdec henc hsz
       have hsz1 : nEnc.size = 1 := by
         rw [hSpec] at hne
         by_cases hf0 : flag == 0
@@ -1620,17 +1892,16 @@ private theorem encode_tape_kind_bool_opt_ok {Q : Post [i64]}
         · simp only [hf0, Bool.false_eq_true, ↓reduceIte] at hne
           by_cases hf1 : flag == 1
           · simp only [hf1, ↓reduceIte, Option.some.injEq] at hne; subst hne; rfl
-          · simp [hf1] at hne
-      omega
+          · simp only [hf1, Bool.false_eq_true, ↓reduceIte] at hne; cases hne
+      wnf_omega
   · have hflLe1 : flag.toNat ≤ 1 := by
-      simp only [BitVec.ult, hflNat] at hle1; have := of_decide_eq_false hle1
-      have h1 : (1 : BitVec 64).toNat = 1 := rfl; omega
+      have := nat_le_of_bv64_ult_false hle1; rwa [hflNat] at this
     have hopLt : opos.toNat < obs.length := by
-      simp only [BitVec.ule, hcap] at hltCap; have := of_decide_eq_false hltCap; omega
+      have := nat_lt_of_bv64_ule_false hltCap; rwa [hcap] at this
     obtain ⟨hok, hlen1, hm1, hop1, hop1Le, htk1⟩ := encode_tape_step_byte
       (obs := obs) (ml := ml) (bval := flag.toBitVec)
       (R := bytes wire wbs ⋆ bytes tape tbs ⋆ R)
-      (by framecalc using hml) hobsLen hfitO hoposEq hopLt htake (by omega)
+      (by framecalc using hml) hobsLen hfitO hoposEq hopLt htake (by wnf_omega)
     refine ⟨hok, ?_⟩
     have hndE : encodeTapeNode (toBA wbs) ⟨kv, av, bv⟩ =
         some [UInt8.ofNat flag.toNat].toByteArray := by
@@ -1638,11 +1909,12 @@ private theorem encode_tape_kind_bool_opt_ok {Q : Post [i64]}
       by_cases hf0 : flag.toNat = 0
       · have h0 : flag = 0 := UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq
           (by rw [hflNat, hf0]; rfl))
-        simp [h0]
-      · have hf1 : flag.toNat = 1 := by omega
+        simp only [h0, beq_self_eq_true, ↓reduceIte]; rfl
+      · have hf1 : flag.toNat = 1 := by wnf_omega
         have h1 : flag = 1 := UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq
           (by rw [hflNat, hf1]; rfl))
-        simp [h1]
+        simp only [h1, show ((1 : UInt64) == 0) = false by decide, beq_self_eq_true,
+          Bool.false_eq_true, ↓reduceIte]; rfl
     exact hStep (opos + 1#64) _ _ _ hlen1 (by framecalc using hm1) hndE hop1 hop1Le htk1
 
 private theorem encode_tape_write_uint_ok {Γ : Env} {Q : Post [i64]} {X : XPost}
@@ -1676,26 +1948,28 @@ private theorem encode_tape_write_uint_ok {Γ : Env} {Q : Post [i64]} {X : XPost
           fun p_1 =>
         .jnz (Arg.var p_1.fst) (.ret (Arg.var p.fst, ())) (.jump Jk (Arg.var p.fst, ()))) ml := by
   refine call_write_uint hWU (R := bytes wire wbs ⋆ bytes tape tbs ⋆ R)
-    (by framecalc using hml) (by omega) (by omega) (by omega) ?_
+    (by framecalc using hml) (by wnf_omega) (by wnf_omega) (by wnf_omega) ?_
   dsimp only
   by_cases hfit : opos.toNat + (encodeUint (UInt64.ofBitVec val)).data.toList.length ≤ obs'.length
   · simp only [hfit, ↓reduceIte]
     intro obs1 m1 hlen1 hpre1 hdrop1 hm1; wp_unfold
     have hne : BitVec.ofNat 64 (opos.toNat +
         (encodeUint (UInt64.ofBitVec val)).data.toList.length) ≠
-        0xFFFFFFFFFFFFFFFF#64 := bv64_ofNat_ne_max (by omega)
+        0xFFFFFFFFFFFFFFFF#64 := bv64_ofNat_ne_max (by wnf_omega)
     refine ⟨fun h => absurd h hne, fun _ => ?_⟩
-    refine hStep _ obs1 m1 _ (by omega) (by framecalc using hm1) hndE ?_ ?_ ?_
-    · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), hoposEq, ByteArray.size_append]; rfl
-    · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega
-    · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), ba_append_toList]
-      exact take_append_of_slice hlen1 hfit hpre1 htake hdrop1
+    refine hStep _ obs1 m1 _ (by wnf_omega) (by framecalc using hm1) hndE ?_ ?_ ?_
+    · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by wnf_omega), hoposEq, ByteArray.size_append]; rfl
+    · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by wnf_omega)]; wnf_omega
+    · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by wnf_omega), ba_append_toList]
+      exact take_append_of_slice hlen1 (by wnf_omega) hpre1 htake hdrop1
   · simp only [hfit, ↓reduceIte]
     intro obs1 m1 hlen1 hm1; wp_unfold
-    refine hRetFail obs1 m1 (by omega) (by framecalc using hm1) fun nodes enc hdec henc hsz => ?_
-    obtain ⟨rest, rfl⟩ := decodeTapeBytes_split hdec (by rwa [h24mul]) (by rwa [h24mul]) (by omega)
-    have hge := encodeTapeNodes_split_size hprefEnc hndE henc
-    change ¬ (opos.toNat + (encodeUint (UInt64.ofBitVec val)).size ≤ obs'.length) at hfit; omega
+    refine hRetFail obs1 m1 (by wnf_omega) (by framecalc using hm1)
+      fun nodes enc hdec henc hsz => by
+      have hge := encode_tape_split_size_le hprefDec hndDec h24mul h24 hprefEnc hndE
+        nodes enc hdec henc hsz
+      change ¬ (opos.toNat + (encodeUint (UInt64.ofBitVec val)).size ≤ obs'.length) at hfit
+      wnf_omega
 
 private theorem encode_tape_kind_str_datavar_ok {Γ : Env} {Q : Post [i64]} {X : XPost}
     {wbs tbs obs obs' : List UInt8} {pref : List TapeNode} {pEnc : ByteArray}
@@ -1745,87 +2019,87 @@ private theorem encode_tape_kind_str_datavar_ok {Γ : Env} {Q : Post [i64]} {X :
   have havNat : av.toBitVec.toNat = av.toNat := rfl
   have hbvNat : bv.toBitVec.toNat = bv.toNat := rfl
   have hFailNone : encodeTapeNode (toBA wbs) nd = none → Q (0xFFFFFFFFFFFFFFFF#64, ()) ml :=
-    fun hnone => hRetFail obs' ml hobsLen hml fun nodes enc hdec henc _ => by
-      obtain ⟨rest, rfl⟩ := decodeTapeBytes_split hdec (by rwa [h24mul]) (by rwa [h24mul])
-        (by omega)
-      rw [encodeTapeNodes_split_none hnone] at henc; cases henc
+    fun hnone =>
+      hRetFail obs' ml hobsLen hml (encode_tape_split_none_false hprefDec hndDec h24mul h24 hnone)
   have hndSpec : encodeTapeNode (toBA wbs) nd = if av.toNat + bv.toNat ≤ wbs.length then
-      some (encodeUint bv ++ (toBA wbs).extract av.toNat (av.toNat + bv.toNat)) else none := by
-    unfold encodeTapeNode; rcases hk with h | h <;>
-      (simp [nd, h, toBA_size, tapeKindUint, tapeKindInt, tapeKindFixedScalar, tapeKindBool,
-        tapeKindVoid, tapeKindStr, tapeKindDataVar]; rfl)
+      some (encodeUint bv ++ (toBA wbs).extract av.toNat (av.toNat + bv.toNat)) else none :=
+    encodeTapeNode_str_datavar hk
   refine ⟨fun hgtA => hFailNone (by
-      have : ¬ (av.toNat + bv.toNat ≤ wbs.length) := by
-        simp only [BitVec.ult, hwLen, havNat] at hgtA; have := of_decide_eq_true hgtA; omega
-      rw [hndSpec]; simp [this]), fun hleA => ?_⟩
+      have hnt : ¬ (av.toNat + bv.toNat ≤ wbs.length) := by
+        have := nat_lt_of_bv64_ult hgtA; rw [hwLen, havNat] at this; wnf_omega
+      rw [hndSpec]; simp only [hnt, ↓reduceIte]), fun hleA => ?_⟩
   have haLeW : av.toNat ≤ wbs.length := by
-    simp only [BitVec.ult, hwLen, havNat] at hleA; have := of_decide_eq_false hleA; omega
-  have hremW : (wireLen - av.toBitVec).toNat = wbs.length - av.toNat := by bv_omega
+    have := nat_le_of_bv64_ult_false hleA; rw [hwLen, havNat] at this; wnf_omega
+  have hremW : (wireLen - av.toBitVec).toNat = wbs.length - av.toNat :=
+    bv64_sub_toNat_of wireLen hwLen av.toBitVec haLeW
   refine ⟨fun hgtB => hFailNone (by
-      have : ¬ (av.toNat + bv.toNat ≤ wbs.length) := by
-        simp only [BitVec.ult, hremW, hbvNat] at hgtB; have := of_decide_eq_true hgtB; omega
-      rw [hndSpec]; simp [this]), fun hleB => ?_⟩
+      have hnt : ¬ (av.toNat + bv.toNat ≤ wbs.length) := by
+        have := nat_lt_of_bv64_ult hgtB; rw [hremW, hbvNat] at this; wnf_omega
+      rw [hndSpec]; simp only [hnt, ↓reduceIte]), fun hleB => ?_⟩
   have habLeW : av.toNat + bv.toNat ≤ wbs.length := by
-    simp only [BitVec.ult, hremW, hbvNat] at hleB; have := of_decide_eq_false hleB; omega
+    have := nat_le_of_bv64_ult_false hleB; rw [hremW, hbvNat] at this; wnf_omega
   have hndE : encodeTapeNode (toBA wbs) nd =
       some (encodeUint bv ++ (toBA wbs).extract av.toNat (av.toNat + bv.toNat)) := by
-    rw [hndSpec]; simp [habLeW]
-  have hbvId : UInt64.ofBitVec bv.toBitVec = bv := by cases bv; rfl
+    rw [hndSpec]; simp only [habLeW, ↓reduceIte]
   refine call_write_uint hWU (R := bytes wire wbs ⋆ bytes tape tbs ⋆ R)
-    (by framecalc using hml) (by omega) (by omega) (by omega) ?_
-  dsimp only; rw [hbvId]
+    (by framecalc using hml) (by wnf_omega) (by wnf_omega) (by wnf_omega) ?_
+  dsimp only; rw [u64_ofBitVec_id bv]
   by_cases hfit1 : opos.toNat + (encodeUint bv).data.toList.length ≤ obs'.length
   · simp only [hfit1, ↓reduceIte]; intro obs1 m1 hlen1 hpre1 hdrop1 hm1; wp_unfold
     have hne1 : BitVec.ofNat 64 (opos.toNat + (encodeUint bv).data.toList.length) ≠
-        0xFFFFFFFFFFFFFFFF#64 := bv64_ofNat_ne_max (by omega)
+        0xFFFFFFFFFFFFFFFF#64 := bv64_ofNat_ne_max (by wnf_omega)
     refine ⟨fun h => absurd h hne1, fun _ => ?_⟩
     have hop1Le : opos.toNat + (encodeUint bv).size ≤ obs.length := by
-      have h1 : opos.toNat + (encodeUint bv).size ≤ obs'.length := hfit1; omega
+      have h1 : opos.toNat + (encodeUint bv).size ≤ obs'.length := hfit1; wnf_omega
     have hop1Nat : (BitVec.ofNat 64 (opos.toNat + (encodeUint bv).data.toList.length)).toNat =
         opos.toNat + (encodeUint bv).size := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; rfl
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by wnf_omega)]; rfl
     have hremO : (outCap -
         BitVec.ofNat 64 (opos.toNat + (encodeUint bv).data.toList.length)).toNat =
         obs.length - (opos.toNat + (encodeUint bv).size) := by
-      rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, hcap, hop1Nat]; exact hop1Le),
-          hcap, hop1Nat]
+      rw [bv64_sub_toNat_of outCap hcap _ (by rw [hop1Nat]; exact hop1Le), hop1Nat]
     refine ⟨fun hgtO => ?_, fun hleO => ?_⟩
     · have hgtO' : obs.length < opos.toNat + (encodeUint bv).size + bv.toNat := by
-        simp only [BitVec.ult, hremO, hbvNat] at hgtO; have := of_decide_eq_true hgtO; omega
-      refine hRetFail obs1 m1 (by omega) (by framecalc using hm1) fun nodes enc hdec henc hsz => ?_
-      obtain ⟨rest, rfl⟩ := decodeTapeBytes_split hdec (by rwa [h24mul]) (by rwa [h24mul])
-        (by omega)
-      have hge := encodeTapeNodes_split_size hprefEnc hndE henc
-      rw [ByteArray.size_append, ByteArray.size_extract, toBA_size] at hge; omega
+        have := nat_lt_of_bv64_ult hgtO; rw [hremO, hbvNat] at this; wnf_omega
+      refine hRetFail obs1 m1 (by wnf_omega) (by framecalc using hm1)
+        fun nodes enc hdec henc hsz => by
+        have hge := encode_tape_split_size_le hprefDec hndDec h24mul h24 hprefEnc hndE
+          nodes enc hdec henc hsz
+        rw [ByteArray.size_append, ByteArray.size_extract, toBA_size] at hge; wnf_omega
     · have hleO' : opos.toNat + (encodeUint bv).size + bv.toNat ≤ obs.length := by
-        simp only [BitVec.ult, hremO, hbvNat] at hleO; have := of_decide_eq_false hleO; omega
+        have := nat_le_of_bv64_ult_false hleO; rw [hremO, hbvNat] at this; wnf_omega
       refine call_copy_bytes hCB (R := bytes tape tbs ⋆ R) (by framecalc using hm1)
         (by rw [havNat, hbvNat]; exact habLeW)
-        (by rw [hop1Nat, hbvNat]; omega) hfitW (by omega) ?_
+        (by rw [hop1Nat, hbvNat]; wnf_omega) hfitW (by wnf_omega) ?_
       intro obs2 m2 hlen2 hpre2 hdrop2 hm2; wp_unfold
       have htk1 : obs1.take (opos.toNat + (encodeUint bv).size) =
           (pEnc ++ encodeUint bv).data.toList := by
-        rw [ba_append_toList]; exact take_append_of_slice hlen1 hfit1 hpre1 htake hdrop1
+        rw [ba_append_toList]
+        exact take_append_of_slice hlen1 (by wnf_omega) hpre1 htake hdrop1
       rw [hop1Nat] at hpre2 hdrop2 ⊢; rw [havNat] at hdrop2; rw [hbvNat] at hdrop2 ⊢
       have htk2 : obs2.take (opos.toNat + (encodeUint bv).size + bv.toNat) =
           (pEnc ++ (encodeUint bv ++
             (toBA wbs).extract av.toNat (av.toNat + bv.toNat))).data.toList := by
         have htk := take_append_of_slice hlen2
-          (by omega : opos.toNat + (encodeUint bv).size + bv.toNat ≤ obs1.length) hpre2 htk1 hdrop2
-        have hex := toBA_extract_toList wbs av.toNat (av.toNat + bv.toNat) (by omega) habLeW
+          (by wnf_omega : opos.toNat + (encodeUint bv).size + bv.toNat ≤ obs1.length)
+          hpre2 htk1 hdrop2
+        have hex := toBA_extract_toList wbs av.toNat (av.toNat + bv.toNat) (by wnf_omega) habLeW
         simp only [Nat.add_sub_cancel_left] at hex
         rw [htk, ← hex, ba_append_toList, ba_append_toList, ba_append_toList, List.append_assoc]
-      refine hStep _ obs2 m2 _ (by omega) (by framecalc using hm2) hndE ?_ ?_ ?_
-      · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), hoposEq,
-            ByteArray.size_append, ByteArray.size_append, ByteArray.size_extract, toBA_size]; omega
-      · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega
-      · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact htk2
+      refine hStep _ obs2 m2 _ (by wnf_omega) (by framecalc using hm2) hndE ?_ ?_ ?_
+      · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by wnf_omega), hoposEq,
+            ByteArray.size_append, ByteArray.size_append, ByteArray.size_extract, toBA_size]
+        wnf_omega
+      · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by wnf_omega)]; wnf_omega
+      · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by wnf_omega)]; exact htk2
   · simp only [hfit1, ↓reduceIte]
     intro obs1 m1 hlen1 hm1; wp_unfold
-    refine hRetFail obs1 m1 (by omega) (by framecalc using hm1) fun nodes enc hdec henc hsz => ?_
-    obtain ⟨rest, rfl⟩ := decodeTapeBytes_split hdec (by rwa [h24mul]) (by rwa [h24mul]) (by omega)
-    have hge := encodeTapeNodes_split_size hprefEnc hndE henc; rw [ByteArray.size_append] at hge
-    change ¬ (opos.toNat + (encodeUint bv).size ≤ obs'.length) at hfit1; omega
+    refine hRetFail obs1 m1 (by wnf_omega) (by framecalc using hm1)
+      fun nodes enc hdec henc hsz => by
+      have hge := encode_tape_split_size_le hprefDec hndDec h24mul h24 hprefEnc hndE
+        nodes enc hdec henc hsz
+      rw [ByteArray.size_append] at hge
+      change ¬ (opos.toNat + (encodeUint bv).size ≤ obs'.length) at hfit1; wnf_omega
 
 private theorem encode_tape_loop_exit_ok {Q : Post [i64]}
     {wbs tbs obs obs' : List UInt8} {pref : List TapeNode} {pEnc : ByteArray}
@@ -1854,25 +2128,107 @@ private theorem encode_tape_loop_exit_ok {Q : Post [i64]}
       Q (ret, ()) m1) :
     (toff ≠ tapeBytes → Q (0xFFFFFFFFFFFFFFFF#64, ()) ml) ∧
     (toff = tapeBytes → Q (opos, ()) ml) := by
-  have hrem : (tapeBytes - toff).toNat = tbs.length - toff.toNat := by bv_omega
+  have hrem : (tapeBytes - toff).toNat = tbs.length - toff.toNat :=
+    bv64_sub_toNat_of tapeBytes htLen toff htoffLe
   have hlt : tbs.length - toff.toNat < 24 := by
-    simp only [BitVec.ule, hrem] at hlt24; have := of_decide_eq_false hlt24
-    have hc : (24 : BitVec 64).toNat = 24 := rfl; omega
+    have := nat_lt_of_bv64_ule_false hlt24; rw [hrem] at this; exact this
   refine ⟨fun hne => ?_, fun heq => ?_⟩
   · have hne' : toff.toNat ≠ tbs.length := fun h => hne (BitVec.eq_of_toNat_eq (by rw [htLen, h]))
-    have hmodNe : tbs.length % 24 ≠ 0 := by omega
+    have hmodNe : tbs.length % 24 ≠ 0 := by wnf_omega
     refine hRetFail obs' ml hobsLen hml fun nodes _ hdec _ _ => ?_
-    unfold decodeTapeBytes at hdec; simp [toBA_size, beq_false_of_ne hmodNe] at hdec
+    unfold decodeTapeBytes at hdec
+    simp only [toBA_size, beq_false_of_ne hmodNe, Bool.false_eq_true, ↓reduceIte] at hdec
+    cases hdec
   · have heq' : toff.toNat = tbs.length := by rw [← htLen, heq]
     have hdecB : decodeTapeBytes (toBA tbs) = some pref := by
       unfold decodeTapeBytes
       simp only [toBA_size, ← heq', htoffMod, beq_self_eq_true, ↓reduceIte, hprefDec]; rfl
     refine hQ opos obs' ml hobsLen hml (fun _ => ⟨pref, pEnc, hdecB, hprefEnc, hoposEq,
-        by omega, by rw [← hoposEq]; exact htake⟩) fun nodes enc hdec henc _ => ?_
+        by wnf_omega, by rw [← hoposEq]; exact htake⟩) fun nodes enc hdec henc _ => ?_
     rw [hdecB, Option.some.injEq] at hdec; subst hdec
     rw [hprefEnc, Option.some.injEq] at henc; subst henc
     exact ⟨BitVec.eq_of_toNat_eq (by rw [hoposEq, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega)]), by rw [← hoposEq]; exact htake⟩
+      Nat.mod_eq_of_lt (by wnf_omega)]), by rw [← hoposEq]; exact htake⟩
+
+private theorem encode_tape_kind_fixed_ok {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {wbs tbs obs obs' : List UInt8} {pref : List TapeNode} {pEnc : ByteArray}
+    {kv av bv : UInt64} {wire tape out outCap opos toff : Val i64}
+    {R : Mem 64 → Prop} {ml : Mem 64} {J2 : Cont [i64]}
+    (hWF : Γ.Has "bare_write_fixed_le" writeFixedLeSpec)
+    (hml : (bytes wire wbs ⋆ bytes tape tbs ⋆ bytes out obs' ⋆ R) ml)
+    (hobsLen : obs'.length = obs.length) (hcap : outCap.toNat = obs.length)
+    (hoposLe : opos.toNat ≤ obs.length) (hfitO : obs.length < 2 ^ 60)
+    (hoposEq : opos.toNat = pEnc.size) (htake : obs'.take opos.toNat = pEnc.data.toList)
+    (hprefDec : decodeTapeNodesAt (toff.toNat / 24) (toBA tbs) 0 = some (pref, toff.toNat))
+    (hndDec : decodeTapeNodeAt (toBA tbs) toff.toNat = some (⟨kv, av, bv⟩, toff.toNat + 24))
+    (h24mul : 24 * (toff.toNat / 24) = toff.toNat) (h24 : toff.toNat + 24 ≤ tbs.length)
+    (hprefEnc : encodeTapeNodes (toBA wbs) pref = some pEnc) (hkv2 : kv = tapeKindFixedScalar)
+    (hRetFail : ∀ obs1 m1, obs1.length = obs.length →
+      (bytes wire wbs ⋆ bytes tape tbs ⋆ bytes out obs1 ⋆ R) m1 →
+      (∀ nodes enc, decodeTapeBytes (toBA tbs) = some nodes →
+        encodeTapeNodes (toBA wbs) nodes = some enc → enc.size ≤ obs.length → False) →
+      Q (0xFFFFFFFFFFFFFFFF#64, ()) m1)
+    (hStep : ∀ opos1 obs1 m1 nEnc, obs1.length = obs.length →
+      (bytes wire wbs ⋆ bytes tape tbs ⋆ bytes out obs1 ⋆ R) m1 →
+      encodeTapeNode (toBA wbs) ⟨kv, av, bv⟩ = some nEnc →
+      opos1.toNat = (pEnc ++ nEnc).size → opos1.toNat ≤ obs.length →
+      obs1.take opos1.toNat = (pEnc ++ nEnc).data.toList → J2 (opos1, ()) m1) :
+    wp Γ Q X (.group (sig := [[]]) (fun _ => .cons (fun _ =>
+      .call (as := [i64, i64, i64, i64, i64]) (bs := [i64]) "bare_write_fixed_le"
+        (Arg.var out, Arg.var opos, Arg.var outCap, Arg.var av.toBitVec, Arg.var bv.toBitVec, ())
+        fun p => .let_ (Op.mk (.cmp .eq i64 .bool rfl)
+          (Arg.var p.fst, Arg.imm 0xFFFFFFFFFFFFFFFF#64, ())) fun p_1 =>
+          .jnz (Arg.var p_1.fst) (.ret (Arg.var p.fst, ())) (.jump J2 (Arg.var p.fst, ()))) .nil)
+      fun Js => .let_ (Op.mk (.cmp .ne i64 .bool rfl) (Arg.var av.toBitVec, Arg.imm 1, ()))
+        fun p => .jnz (Arg.var p.fst)
+          (.let_ (Op.mk (.cmp .ne i64 .bool rfl) (Arg.var av.toBitVec, Arg.imm 2, ()))
+            fun p => .jnz (Arg.var p.fst)
+              (.let_ (Op.mk (.cmp .ne i64 .bool rfl) (Arg.var av.toBitVec, Arg.imm 4, ()))
+                fun p => .jnz (Arg.var p.fst)
+                  (.let_ (Op.mk (.cmp .ne i64 .bool rfl) (Arg.var av.toBitVec, Arg.imm 8, ()))
+                    fun p => .jnz (Arg.var p.fst)
+                      (.ret (Arg.imm 0xFFFFFFFFFFFFFFFF#64, ())) (.jump Js.fst ()))
+                  (.jump Js.fst ()))
+              (.jump Js.fst ()))
+          (.jump Js.fst ())) ml := by
+  have havNat : av.toBitVec.toNat = av.toNat := rfl
+  have hbvNat : bv.toBitVec.toNat = bv.toNat := rfl
+  rintro ⟨Jwf, ⟨⟩⟩ ⟨hJwf, ⟨⟩⟩
+  have hDoWF : (av.toNat = 1 ∨ av.toNat = 2 ∨ av.toNat = 4 ∨ av.toNat = 8) → Jwf () ml :=
+    fun haV => by
+      refine hJwf () ml ?_; wp_unfold
+      have hndE := encode_tape_fixed_scalar_eq (wbs := wbs) (bv := bv) hkv2 haV
+      refine call_write_fixed_le hWF (R := bytes wire wbs ⋆ bytes tape tbs ⋆ R)
+        (by framecalc using hml) (by wnf_omega) (by wnf_omega) (by wnf_omega)
+        (by rw [havNat]; exact haV) ?_
+      rw [havNat, hbvNat]
+      by_cases hfit : opos.toNat + av.toNat ≤ obs'.length
+      · simp only [hfit, ↓reduceIte]
+        intro obs1 m1 hlen1 hpre1 hdrop1 hm1; wp_unfold
+        have hne : BitVec.ofNat 64 (opos.toNat + av.toNat) ≠ 0xFFFFFFFFFFFFFFFF#64 :=
+          bv64_ofNat_ne_max (by wnf_omega)
+        refine ⟨fun h => absurd h hne, fun _ => ?_⟩
+        have hszEnc : (encodeFixedLE av.toNat (bv.toNat % 256 ^ av.toNat)).size = av.toNat :=
+          encodeFixedLE_size _ _
+        refine hStep _ obs1 m1 _ (by wnf_omega) (by framecalc using hm1) hndE ?_ ?_ ?_
+        · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by wnf_omega), hoposEq,
+            ByteArray.size_append, hszEnc]
+        · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by wnf_omega)]; wnf_omega
+        · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by wnf_omega), ba_append_toList]
+          exact take_append_of_slice hlen1 (by wnf_omega) hpre1 htake hdrop1
+      · simp only [hfit, ↓reduceIte]; wp_unfold
+        exact hRetFail obs' ml hobsLen hml fun nodes enc hdec henc hsz => by
+          have hge := encode_tape_split_size_le hprefDec hndDec h24mul h24 hprefEnc hndE
+            nodes enc hdec henc hsz
+          rw [encodeFixedLE_size] at hge; wnf_omega
+  wp_unfold
+  refine ⟨fun ha1 => ⟨fun ha2 => ⟨fun ha4 => ⟨fun ha8 => ?_,
+      fun h => hDoWF (Or.inr (Or.inr (Or.inr (by rw [← havNat]; wnf_omega))))⟩,
+      fun h => hDoWF (Or.inr (Or.inr (Or.inl (by rw [← havNat]; wnf_omega))))⟩,
+      fun h => hDoWF (Or.inr (Or.inl (by rw [← havNat]; wnf_omega)))⟩,
+      fun h => hDoWF (Or.inl (by rw [← havNat]; wnf_omega))⟩
+  exact hRetFail obs' ml hobsLen hml (encode_tape_split_none_false hprefDec hndDec h24mul h24
+    (encode_tape_fixed_scalar_none hkv2 ha1 ha2 ha4 ha8))
 
 theorem bare_encode_tape_wp (Γ : Env)
     (hRD64 : Γ.Has "bare_rd_u64" rdU64Spec)
@@ -1905,42 +2261,40 @@ theorem bare_encode_tape_wp (Γ : Env)
     (fun (toff, _, ()) _ => tbs.length - toff.toNat)
     (fun J hJ => ?_) (fun J (toff, opos, ()) ml hinv ih => ?_)
   · refine hJ (0#64, 0#64, ()) mem ⟨obs, [], ByteArray.empty, hm, rfl, Nat.zero_le _, rfl,
-      Nat.zero_le _, rfl, by simp, ?_, rfl⟩
+      Nat.zero_le _, rfl, List.take_zero, ?_, rfl⟩
     show decodeTapeNodesAt 0 (toBA tbs) 0 = some ([], 0)
-    simp [decodeTapeNodesAt]
+    simp only [decodeTapeNodesAt, toBA_size, Nat.zero_le, ↓reduceIte]
   · rcases hinv with ⟨obs', pref, pEnc, hml, hobsLen, htoffLe, htoffMod, hoposLe, hoposEq,
       htake, hprefDec, hprefEnc⟩
     wp_unfold
-    have hrem : (tapeBytes - toff).toNat = tbs.length - toff.toNat := by bv_omega
+    have hrem : (tapeBytes - toff).toNat = tbs.length - toff.toNat :=
+      bv64_sub_toNat_of tapeBytes htLen toff htoffLe
     refine ⟨fun hge24 => ?_, fun hlt24 => ?_⟩
     · have h24 : toff.toNat + 24 ≤ tbs.length := by
-        simp only [BitVec.ule, hrem] at hge24
-        have := of_decide_eq_true hge24
-        have hc : (24 : BitVec 64).toNat = 24 := rfl; omega
+        have := nat_le_of_bv64_ule hge24; rw [hrem] at this; wnf_omega
       have hmlT : (bytes tape tbs ⋆ (bytes wire wbs ⋆ bytes out obs' ⋆ R)) ml := by
         framecalc using hml
-      obtain ⟨_, _, _, _, hkDec⟩ := decodeU64At_eq_split (bs := tbs) (off := toff.toNat) (by omega)
+      obtain ⟨_, _, _, _, hkDec⟩ := decodeU64At_eq_split (bs := tbs) (off := toff.toNat)
+        (by wnf_omega)
       obtain ⟨_, _, _, _, haDec⟩ := decodeU64At_eq_split (bs := tbs) (off := toff.toNat + 8)
-        (by omega)
+        (by wnf_omega)
       obtain ⟨_, _, _, _, hbDec⟩ := decodeU64At_eq_split (bs := tbs) (off := toff.toNat + 16)
-        (by omega)
+        (by wnf_omega)
       generalize hkEq : (UInt64.ofNat _ : UInt64) = kv at hkDec
       generalize haEq : (UInt64.ofNat _ : UInt64) = av at haDec
       generalize hbEq : (UInt64.ofNat _ : UInt64) = bv at hbDec
       clear hkEq haEq hbEq
       have hndDec := decodeTapeNodeAt_of_u64s hkDec haDec hbDec
       let nd : TapeNode := ⟨kv, av, bv⟩
-      have h24mul : 24 * (toff.toNat / 24) = toff.toNat := by omega
+      have h24mul : 24 * (toff.toNat / 24) = toff.toNat := by wnf_omega
       have hFailNone : encodeTapeNode (toBA wbs) nd = none → Q (0xFFFFFFFFFFFFFFFF#64, ()) ml :=
-        fun hnone => hRetFail obs' ml hobsLen hml fun nodes enc hdec henc _ => by
-          obtain ⟨rest, rfl⟩ := decodeTapeBytes_split hdec (by rwa [h24mul]) (by rwa [h24mul])
-            (by omega)
-          rw [encodeTapeNodes_split_none hnone] at henc; cases henc
-      refine call_rd_u64 hRD64 hmlT rfl (by omega) hfitT hkDec ?_; wp_unfold
-      refine call_rd_u64 hRD64 hmlT (n := toff.toNat + 8) (by bv_omega) (by omega) hfitT haDec ?_
-      wp_unfold
-      refine call_rd_u64 hRD64 hmlT (n := toff.toNat + 16) (by bv_omega) (by omega) hfitT hbDec ?_
-      wp_unfold
+        fun hnone => hRetFail obs' ml hobsLen hml
+          (encode_tape_split_none_false hprefDec hndDec h24mul h24 hnone)
+      refine call_rd_u64 hRD64 hmlT rfl (by wnf_omega) hfitT hkDec ?_; wp_unfold
+      refine call_rd_u64 hRD64 hmlT (n := toff.toNat + 8)
+        (bv64_add_nat_toNat toff 8 (by wnf_omega)) (by wnf_omega) hfitT haDec ?_; wp_unfold
+      refine call_rd_u64 hRD64 hmlT (n := toff.toNat + 16)
+        (bv64_add_nat_toNat toff 16 (by wnf_omega)) (by wnf_omega) hfitT hbDec ?_; wp_unfold
       rintro ⟨Jstep, ⟨⟩⟩ ⟨hJstep, ⟨⟩⟩
       have hStepOk : ∀ (opos1 : Val i64) (obs1 : List UInt8) (m1 : Mem 64) (nEnc : ByteArray),
           obs1.length = obs.length →
@@ -1951,23 +2305,23 @@ theorem bare_encode_tape_wp (Γ : Env)
           obs1.take opos1.toNat = (pEnc ++ nEnc).data.toList →
           Jstep (opos1, ()) m1 := fun opos1 obs1 m1 nEnc hlen1 hm1 hndE hop1 hop1Le htk1 => by
         refine hJstep (opos1, ()) m1 ?_; wp_unfold
-        have ht24 : (toff + 24).toNat = toff.toNat + 24 := by bv_omega
-        refine ih (toff + 24, opos1, ()) m1 (by dsimp only; rw [ht24]; omega)
-          ⟨obs1, pref ++ [nd], pEnc ++ nEnc, hm1, hlen1, by rw [ht24]; omega, by rw [ht24]; omega,
-           hop1Le, hop1, htk1, ?_, ?_⟩
-        · rw [ht24, show (toff.toNat + 24) / 24 = toff.toNat / 24 + 1 by omega,
+        have ht24 : (toff + 24).toNat = toff.toNat + 24 :=
+          bv64_add_nat_toNat toff 24 (by wnf_omega)
+        refine ih (toff + 24, opos1, ()) m1 (by dsimp only; rw [ht24]; wnf_omega)
+          ⟨obs1, pref ++ [nd], pEnc ++ nEnc, hm1, hlen1, by rw [ht24]; wnf_omega,
+           by rw [ht24]; wnf_omega, hop1Le, hop1, htk1, ?_, ?_⟩
+        · rw [ht24, show (toff.toNat + 24) / 24 = toff.toNat / 24 + 1 by wnf_omega,
               decodeTapeNodesAt_add, hprefDec]
-          simp [decodeTapeNodesAt, hndDec, show toff.toNat + 24 ≤ (toBA tbs).size by
-            rw [toBA_size]; omega]; rfl
+          simp only [decodeTapeNodesAt, hndDec, show toff.toNat + 24 ≤ (toBA tbs).size by
+            rw [toBA_size]; wnf_omega, ↓reduceIte]; rfl
         · rw [encodeTapeNodes_append, hprefEnc]
-          simp [encodeTapeNodes, hndE]
-      have havNat : av.toBitVec.toNat = av.toNat := rfl
-      have hbvNat : bv.toBitVec.toNat = bv.toNat := rfl
+          simp only [encodeTapeNodes, hndE, ByteArray.append_empty]
       have hU64Eq : ∀ n : Nat, n < 20 →
           (kv.toBitVec = BitVec.ofNat 64 n ↔ kv = UInt64.ofNat n) := fun n hn => by
         constructor
-        · intro h; apply UInt64.eq_of_toBitVec_eq; rw [h, u64_ofNat_toBitVec (by omega)]
-        · intro h; rw [h, u64_ofNat_toBitVec (by omega)]
+        · intro h; apply UInt64.eq_of_toBitVec_eq
+          rw [h, u64_ofNat_toBitVec (Nat.lt_trans hn (by decide))]
+        · intro h; rw [h, u64_ofNat_toBitVec (Nat.lt_trans hn (by decide))]
       -- Group 1: kind ∈ {0, 8, 10, 12, 13} (encodeUint b)
       rintro ⟨Jwu, ⟨⟩⟩ ⟨hJwu, ⟨⟩⟩
       have hDoWU : (kv = tapeKindUint ∨ kv = tapeKindEnum ∨ kv = tapeKindListVar ∨
@@ -1975,12 +2329,7 @@ theorem bare_encode_tape_wp (Γ : Env)
         refine hJwu () ml ?_
         have hndE : encodeTapeNode (toBA wbs) nd =
             some (encodeUint (UInt64.ofBitVec bv.toBitVec)) := by
-          have hbId : UInt64.ofBitVec bv.toBitVec = bv := by cases bv; rfl
-          rw [hbId]; unfold encodeTapeNode
-          rcases hk with h | h | h | h | h <;>
-            simp [nd, h, tapeKindUint, tapeKindInt, tapeKindFixedScalar, tapeKindBool,
-              tapeKindVoid, tapeKindStr, tapeKindDataVar, tapeKindDataFixed, tapeKindEnum,
-              tapeKindOpt, tapeKindListVar, tapeKindListFixed, tapeKindMap, tapeKindUnion]
+          rw [u64_ofBitVec_id bv]; exact encodeTapeNode_uint_group hk
         exact encode_tape_write_uint_ok hWU hml hobsLen hcap hoposLe hfitO hoposEq htake
           hprefDec hndDec h24mul h24 hprefEnc hndE hRetFail hStepOk
       wp_unfold
@@ -1998,16 +2347,12 @@ theorem bare_encode_tape_wp (Γ : Env)
           (by wp_unfold; exact hStepOk opos1 obs1 m1 nEnc hl1 hm1 hne hop1 hop1Le htk1)
       wp_unfold
       refine ⟨fun hk1 => ?_, fun hnk1 => ?_⟩
-      · have hkv1 : kv = tapeKindInt := (hU64Eq 1 (by decide)).mp hk1
-        refine call_zigzag_enc hZE ?_
+      · refine call_zigzag_enc hZE ?_
         have hndE : encodeTapeNode (toBA wbs) nd =
             some (encodeUint (UInt64.ofBitVec (zigzagEncode (Int64.ofUInt64
               (UInt64.ofBitVec bv.toBitVec))).toBitVec)) := by
-          have hbId : UInt64.ofBitVec bv.toBitVec = bv := by cases bv; rfl
-          have hzId : UInt64.ofBitVec (zigzagEncode (Int64.ofUInt64 bv)).toBitVec =
-              zigzagEncode (Int64.ofUInt64 bv) := by cases (zigzagEncode (Int64.ofUInt64 bv)); rfl
-          rw [hbId, hzId]; unfold encodeTapeNode encodeInt
-          simp [nd, hkv1, tapeKindInt, tapeKindUint]
+          rw [u64_ofBitVec_id bv, u64_ofBitVec_id (zigzagEncode (Int64.ofUInt64 bv))]
+          exact encodeTapeNode_int ((hU64Eq 1 (by decide)).mp hk1)
         exact encode_tape_write_uint_ok hWU hml hobsLen hcap hoposLe hfitO hoposEq htake
           hprefDec hndDec h24mul h24 hprefEnc hndE hRetFail hStep1
       -- kind == 2 (fixed scalar)
@@ -2017,44 +2362,8 @@ theorem bare_encode_tape_wp (Γ : Env)
           (by wp_unfold; exact hStep1 opos1 obs1 m1 nEnc hl1 hm1 hne hop1 hop1Le htk1)
       wp_unfold
       refine ⟨fun hk2 => ?_, fun hnk2 => ?_⟩
-      · have hkv2 : kv = tapeKindFixedScalar := (hU64Eq 2 (by decide)).mp hk2
-        rintro ⟨Jwf, ⟨⟩⟩ ⟨hJwf, ⟨⟩⟩
-        have hDoWF : (av.toNat = 1 ∨ av.toNat = 2 ∨ av.toNat = 4 ∨ av.toNat = 8) → Jwf () ml :=
-          fun haV => by
-            refine hJwf () ml ?_; wp_unfold
-            have hndE := encode_tape_fixed_scalar_eq (wbs := wbs) (bv := bv) hkv2 haV
-            refine call_write_fixed_le hWF (R := bytes wire wbs ⋆ bytes tape tbs ⋆ R)
-              (by framecalc using hml) (by omega) (by omega) (by omega)
-              (by rw [havNat]; exact haV) ?_
-            rw [havNat, hbvNat]
-            by_cases hfit : opos.toNat + av.toNat ≤ obs'.length
-            · simp only [hfit, ↓reduceIte]
-              intro obs1 m1 hlen1 hpre1 hdrop1 hm1; wp_unfold
-              have hne : BitVec.ofNat 64 (opos.toNat + av.toNat) ≠ 0xFFFFFFFFFFFFFFFF#64 :=
-                bv64_ofNat_ne_max (by omega)
-              refine ⟨fun h => absurd h hne, fun _ => ?_⟩
-              have hszEnc : (encodeFixedLE av.toNat (bv.toNat % 256 ^ av.toNat)).size = av.toNat :=
-                encodeFixedLE_size _ _
-              refine hStep2 _ obs1 m1 _ (by omega) (by framecalc using hm1) hndE ?_ ?_ ?_
-              · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), hoposEq,
-                    ByteArray.size_append, hszEnc]
-              · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega
-              · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), ba_append_toList]
-                exact take_append_of_slice hlen1 hfit hpre1 htake hdrop1
-            · simp only [hfit, ↓reduceIte]; wp_unfold
-              refine ⟨fun _ => ?_, fun h => absurd rfl h⟩
-              refine hRetFail obs' ml hobsLen hml fun nodes enc hdec henc hsz => ?_
-              obtain ⟨rest, rfl⟩ := decodeTapeBytes_split hdec (by rwa [h24mul]) (by rwa [h24mul])
-                (by omega)
-              have hge := encodeTapeNodes_split_size hprefEnc hndE henc
-              rw [encodeFixedLE_size] at hge; omega
-        wp_unfold
-        refine ⟨fun ha1 => ⟨fun ha2 => ⟨fun ha4 => ⟨fun ha8 => ?_,
-            fun h => hDoWF (Or.inr (Or.inr (Or.inr (by rw [← havNat, h]; rfl))))⟩,
-            fun h => hDoWF (Or.inr (Or.inr (Or.inl (by rw [← havNat, h]; rfl))))⟩,
-            fun h => hDoWF (Or.inr (Or.inl (by rw [← havNat, h]; rfl)))⟩,
-            fun h => hDoWF (Or.inl (by rw [← havNat, h]; rfl))⟩
-        exact hFailNone (encode_tape_fixed_scalar_none hkv2 ha1 ha2 ha4 ha8)
+      · exact encode_tape_kind_fixed_ok hWF hml hobsLen hcap hoposLe hfitO hoposEq htake
+          hprefDec hndDec h24mul h24 hprefEnc ((hU64Eq 2 (by decide)).mp hk2) hRetFail hStep2
       -- kind == 3 (bool)
       rintro ⟨J3, ⟨⟩⟩ ⟨hJ3, ⟨⟩⟩
       have hStep3 := fun opos1 obs1 m1 nEnc hl1 hm1 hne hop1 hop1Le htk1 =>
@@ -2062,14 +2371,8 @@ theorem bare_encode_tape_wp (Γ : Env)
           (by wp_unfold; exact hStep2 opos1 obs1 m1 nEnc hl1 hm1 hne hop1 hop1Le htk1)
       wp_unfold
       refine ⟨fun hk3 => ?_, fun hnk3 => ?_⟩
-      · have hkv3 : kv = tapeKindBool := (hU64Eq 3 (by decide)).mp hk3
-        exact encode_tape_kind_bool_opt_ok (flag := bv) hml hobsLen hcap hfitO hoposEq htake
-          hprefDec hndDec h24mul h24 hprefEnc (by
-            unfold encodeTapeNode
-            simp only [hkv3, show (tapeKindBool == tapeKindUint) = false by decide,
-              show (tapeKindBool == tapeKindInt) = false by decide,
-              show (tapeKindBool == tapeKindFixedScalar) = false by decide,
-              beq_self_eq_true, Bool.false_eq_true, ↓reduceIte])
+      · exact encode_tape_kind_bool_opt_ok (flag := bv) hml hobsLen hcap hfitO hoposEq htake
+          hprefDec hndDec h24mul h24 hprefEnc (encodeTapeNode_bool ((hU64Eq 3 (by decide)).mp hk3))
           hRetFail hStep3
       -- kind ∈ {4, 11, 14} (0 bytes)
       rintro ⟨J4, ⟨⟩⟩ ⟨hJ4, ⟨⟩⟩
@@ -2077,15 +2380,8 @@ theorem bare_encode_tape_wp (Γ : Env)
         hJ4 (opos1, ()) m1
           (by wp_unfold; exact hStep3 opos1 obs1 m1 nEnc hl1 hm1 hne hop1 hop1Le htk1)
       have hDoNop : (kv = tapeKindVoid ∨ kv = tapeKindListFixed ∨ kv = tapeKindStruct) →
-          J4 (opos, ()) ml := fun hk => by
-        have hndE : encodeTapeNode (toBA wbs) nd = some ByteArray.empty := by
-          unfold encodeTapeNode
-          rcases hk with h | h | h <;>
-            simp [nd, h, tapeKindUint, tapeKindInt, tapeKindFixedScalar, tapeKindBool,
-              tapeKindVoid, tapeKindStr, tapeKindDataVar, tapeKindDataFixed, tapeKindEnum,
-              tapeKindOpt, tapeKindListVar, tapeKindListFixed, tapeKindMap, tapeKindUnion,
-              tapeKindStruct]
-        exact hStep4 opos obs' ml ByteArray.empty hobsLen hml hndE
+          J4 (opos, ()) ml := fun hk =>
+        hStep4 opos obs' ml ByteArray.empty hobsLen hml (encodeTapeNode_nop_group hk)
           (by rw [hoposEq, ByteArray.append_empty]) hoposLe
           (by rw [ByteArray.append_empty]; exact htake)
       wp_unfold
@@ -2117,20 +2413,8 @@ theorem bare_encode_tape_wp (Γ : Env)
           hRetFail hStep7
       -- kind == 9 (opt) vs invalid kind
       refine ⟨fun hk9 => ?_, fun hnk9 => ?_⟩
-      · have hkv9 : kv = tapeKindOpt := (hU64Eq 9 (by decide)).mp hk9
-        exact encode_tape_kind_bool_opt_ok (flag := av) hml hobsLen hcap hfitO hoposEq htake
-          hprefDec hndDec h24mul h24 hprefEnc (by
-            unfold encodeTapeNode
-            simp only [hkv9, show (tapeKindOpt == tapeKindUint) = false by decide,
-              show (tapeKindOpt == tapeKindInt) = false by decide,
-              show (tapeKindOpt == tapeKindFixedScalar) = false by decide,
-              show (tapeKindOpt == tapeKindBool) = false by decide,
-              show (tapeKindOpt == tapeKindVoid) = false by decide,
-              show (tapeKindOpt == tapeKindStr) = false by decide,
-              show (tapeKindOpt == tapeKindDataVar) = false by decide,
-              show (tapeKindOpt == tapeKindDataFixed) = false by decide,
-              show (tapeKindOpt == tapeKindEnum) = false by decide,
-              beq_self_eq_true, Bool.false_or, Bool.false_eq_true, ↓reduceIte])
+      · exact encode_tape_kind_bool_opt_ok (flag := av) hml hobsLen hcap hfitO hoposEq htake
+          hprefDec hndDec h24mul h24 hprefEnc (encodeTapeNode_opt ((hU64Eq 9 (by decide)).mp hk9))
           hRetFail hStep7
       · exact hFailNone (encode_tape_invalid_none hk0 hnk1 hnk2 hnk3 hnk4 hnk5 hnk6 hnk7 hk8
           hnk9 hk10 hnk11 hk12 hk13 hnk14)
