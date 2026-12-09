@@ -498,7 +498,7 @@ def invokeNativeCecPair (opts : NativeEngineOpts) (dir label : String)
   let cec2Sha ← sha256File cec2Path
 
   let sweeperName := if opts.hybrid then "cec_hyb_gen" else "cec_sweep_gen"
-  let sweeperCmd := s!"{opts.binDir}/{sweeperName}"
+  let sweeperCmd ← resolveNativeCecBin sweeperName s!"{opts.binDir}/{sweeperName}"
   let (swRc, swMs, swRss, _, swErr) ← runTimedCmd sweeperCmd #[cec2Path, ceh2Path]
   if swRc != 0 then
     throw (IO.userError s!"[{label}] {sweeperName} failed (rc={swRc}): {swErr}")
@@ -513,8 +513,9 @@ def invokeNativeCecPair (opts : NativeEngineOpts) (dir label : String)
 
   -- 1. Verified `CEC2` check (`cec_cli` 520 fns, or `cec_hyb_cli` when hybrid tags present)
   let cec2BinName := if opts.hybrid || hasHyb then "cec_hyb_cli" else "cec_cli"
+  let cec2Cmd ← resolveNativeCecBin cec2BinName s!"{opts.binDir}/{cec2BinName}"
   let (c2RcU, c2Ms, c2Rss, _, c2Err) ←
-    runTimedCmd s!"{opts.binDir}/{cec2BinName}" (#[cec2Path, ceh2Path] ++ workArgs)
+    runTimedCmd cec2Cmd (#[cec2Path, ceh2Path] ++ workArgs)
   let c2Rc := c2RcU.toNat
   let c2IntMs := (parseKeyValToken c2Err "time_ms").getD (toString c2Ms)
 
@@ -526,8 +527,9 @@ def invokeNativeCecPair (opts : NativeEngineOpts) (dir label : String)
       pure (c2Rc, 0, 0, "0.000",
         "skipped cec_pair_cli (hybrid ARiSCA CEH2 tags verified by cec_hyb_cli)")
     else
+      let pairCmd ← resolveNativeCecBin "cec_pair_cli" s!"{opts.binDir}/cec_pair_cli"
       let (rcU, ms, rss, _, err) ←
-        runTimedCmd s!"{opts.binDir}/cec_pair_cli" (#[goldPath, implPath, rmapPath,
+        runTimedCmd pairCmd (#[goldPath, implPath, rmapPath,
           ceh2Path] ++ workArgs)
       let intMs := (parseKeyValToken err "time_ms").getD (toString ms)
       pure (rcU.toNat, ms, rss, intMs, err)
@@ -538,11 +540,14 @@ def invokeNativeCecPair (opts : NativeEngineOpts) (dir label : String)
     | some k =>
       if k > 1 then
         let shDir := s!"{dir}/shards"
+        let shardPy ← resolveNativeCecBin "cec_shard.py" s!"{opts.binDir}/cec_shard.py"
+        let cliBin ← resolveNativeCecBin "cec_cli" s!"{opts.binDir}/cec_cli"
+        let hybCliBin ← resolveNativeCecBin "cec_hyb_cli" s!"{opts.binDir}/cec_hyb_cli"
         let mut shArgs : Array String :=
-          #["-B", s!"{opts.binDir}/cec_shard.py", "run", cec2Path,
+          #["-B", shardPy, "run", cec2Path,
             "--sweeper", sweeperCmd,
-            "--cec-cli", s!"{opts.binDir}/cec_cli",
-            "--cec-hyb-cli", s!"{opts.binDir}/cec_hyb_cli",
+            "--cec-cli", cliBin,
+            "--cec-hyb-cli", hybCliBin,
             "--shards", toString k, "--auto-shards", "--trim-coi",
             "--work-dir", shDir, "--report", s!"{dir}/shard_report.json"]
         if opts.hybrid then shArgs := shArgs.push "--hybrid"
@@ -680,9 +685,14 @@ def reportToJson (r : NativeCecReport) : Json :=
     , ("report_json_path", Json.str r.reportJsonPath) ]
 
 def writeReportAndAssert (r : NativeCecReport) : IO NativeCecReport := do
+  let outPath ←
+    match stripPrefix? r.reportJsonPath "native_cec/results/" with
+    | some fn => resolveNativeCecResultsPath fn
+    | none => pure r.reportJsonPath
   let dir :=
-    (System.FilePath.mk r.reportJsonPath).parent.getD (System.FilePath.mk "native_cec/results")
+    (System.FilePath.mk outPath).parent.getD (System.FilePath.mk "native_cec/results")
   IO.FS.createDirAll dir
+  let r := { r with reportJsonPath := outPath }
   IO.FS.writeFile r.reportJsonPath (reportToJson r |>.pretty 2)
   IO.println s!"[NativeCecRunner] {r.runName} ({r.mode}): overallPass={r.overallPass} \
 PI={r.piBits} PO={r.activePoBits}/{r.poBits} FF={r.flops} \

@@ -1045,6 +1045,20 @@ def runCecShardsParallel (opts : ParallelCecOpts)
   if opts.requireBijectiveRMap then
     let _ ← IO.ofExcept (verifyBijectivePermRMap rm gImpl.L true)
 
+  let pairFdResolved ← resolveNativeCecBin "cec_pair_fd_cli" opts.pairFdBin
+  let pairCliResolved ← resolveNativeCecBin "cec_pair_cli" opts.pairCliFallbackBin
+  let sweepGenResolved ← resolveNativeCecBin "cec_sweep_gen" opts.sweepGenBin
+  let hybGenResolved ← resolveNativeCecBin "cec_hyb_gen" opts.hybGenBin
+  let hybCliResolved ← resolveNativeCecBin "cec_hyb_cli" opts.hybCliBin
+  let cec2CliResolved ← resolveNativeCecBin "cec_cli" opts.cec2CliBin
+  let opts : ParallelCecOpts :=
+    { opts with
+      pairFdBin := pairFdResolved
+      pairCliFallbackBin := pairCliResolved
+      sweepGenBin := sweepGenResolved
+      hybGenBin := hybGenResolved
+      hybCliBin := hybCliResolved
+      cec2CliBin := cec2CliResolved }
   let pairBin ← do
     if ← System.FilePath.pathExists opts.pairFdBin then
       pure opts.pairFdBin
@@ -1463,17 +1477,12 @@ def elabFullCramAxi11548FromCtx (ctx : SiliconDesignCtx) (loadMs : Nat := 0) :
 /-- Load `../vex-sim/lib/netlist/vex-redacted-clean.v` + `Cells/tsmc_seq_wrappers.v` +
 `audit/flop_table.jsonl` and elaborate the full `11,548`-FF `cram_axi` top module. -/
 def elabFullCramAxi11548
-    (netlistPath : String := "../vex-sim/lib/netlist/vex-redacted-clean.v")
-    (canonWrappersPath : String := "Cells/tsmc_seq_wrappers.v")
-    (vsyncWrappersPath : String := "Cells/tsmc_seq_wrappers_vendor_sync.v")
-    (flopTablePath : String := "audit/flop_table.jsonl")
+    (netlistPath : String := "")
+    (canonWrappersPath : String := defaultCanonWrappersPath)
+    (vsyncWrappersPath : String := defaultVsyncWrappersPath)
+    (flopTablePath : String := "")
     (pinJsonPath? : Option String := none) : IO (SiliconDesignCtx × FullCramAxiElab) := do
-  let pinPath ←
-    match pinJsonPath? with
-    | some p => pure p
-    | none =>
-      if ← System.FilePath.pathExists "PIN.json" then pure "PIN.json"
-      else pure "../lean_proof_q/PIN.json"
+  let pinPath := pinJsonPath?.getD ""
   let t0 ← IO.monoMsNow
   let ctx ← loadSiliconDesignCtx netlistPath canonWrappersPath vsyncWrappersPath flopTablePath
     pinPath

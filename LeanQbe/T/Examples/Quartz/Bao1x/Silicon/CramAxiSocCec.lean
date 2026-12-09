@@ -86,10 +86,10 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Silicon.RMapBuilder
 open LeanQbe.T.Examples.Quartz.Bao1x.Silicon.SocRMapRules
 
 def summaryJsonPath : String := "native_cec/results/cram_axi_soc_cec_summary.json"
-def netlistPath     : String := "../vex-sim/lib/netlist/vex-redacted-clean.v"
-def canonWrapPath   : String := "Cells/tsmc_seq_wrappers.v"
-def vsyncWrapPath   : String := "Cells/tsmc_seq_wrappers_vendor_sync.v"
-def flopTablePath   : String := "audit/flop_table.jsonl"
+def netlistPath     : String := ""
+def canonWrapPath   : String := defaultCanonWrappersPath
+def vsyncWrapPath   : String := defaultVsyncWrappersPath
+def flopTablePath   : String := ""
 
 
 /-! ## 2. 6 Cross-Bus Wiring Mutants (Strictly Isolated in CEC Harness) -/
@@ -706,10 +706,8 @@ def runCramAxiSocCec (maxJobs : Nat := 16) : IO UInt32 := do
   let tAll0 ← IO.monoMsNow
   IO.println "=== Stage 4 Finale: 100%-V2 Closed-Loop 5,803-FF CramAxiSoc Parallel Native CEC ==="
 
-  let pinPath ← if ← System.FilePath.pathExists "PIN.json"
-    then pure "PIN.json" else pure "../lean_proof_q/PIN.json"
   let tLoad0 ← IO.monoMsNow
-  let ctx ← loadSiliconDesignCtx netlistPath canonWrapPath vsyncWrapPath flopTablePath pinPath
+  let ctx ← loadSiliconDesignCtx netlistPath canonWrapPath vsyncWrapPath flopTablePath ""
   let tLoad1 ← IO.monoMsNow
   let siElab ← elabCramAxiSoc5803 ctx
   IO.println (
@@ -913,7 +911,8 @@ def runCramAxiSocCec (maxJobs : Nat := 16) : IO UInt32 := do
     , ("max_rss_kib", Json.num (Nat.max posSum.maxRssKib mutMaxRss))
     , ("positive_shards", Json.arr (posSum.shards.map shardResultToJson))
     , ("mutant_shards", Json.arr (mutResults.map shardResultToJson)) ]
-  let fp := System.FilePath.mk summaryJsonPath
+  let outPath ← resolveNativeCecResultsPath "cram_axi_soc_cec_summary.json"
+  let fp := System.FilePath.mk outPath
   if let some parent := fp.parent then IO.FS.createDirAll parent
   IO.FS.writeFile fp (summaryJson.pretty 2 ++ "\n")
 
@@ -923,7 +922,7 @@ def runCramAxiSocCec (maxJobs : Nat := 16) : IO UInt32 := do
     s!"  FFs: {seenL.size}/5803 | Connected POs: {totalConnectedPos} | Positive: " ++
       s!"{posSum.passedShards}/{posSum.totalShards} | Mutants: {mutPassed}/{mutResults.size} " ++
       s!"| Total wall: {totalWallMs}ms (posCEC={posSum.totalWallMs}ms, mutCEC={mutWallMs}ms)")
-  IO.println s!"  Summary JSON: {summaryJsonPath}"
+  IO.println s!"  Summary JSON: {outPath}"
   return if allPassed then 0 else 1
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CramAxiSocCec

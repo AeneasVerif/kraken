@@ -1167,36 +1167,41 @@ def runMulStage1Shard (wd : System.FilePath) (nlVex : ElabNetlist)
   let mut sweepMs := 0; let mut chkMs := 0
   let mut runnerUsed := "cec_pair_cli"
   let mut proc : IO.Process.Output := { exitCode := 1, stdout := "", stderr := "" }
+  let hybGenCmd ← resolveNativeCecBin "cec_hyb_gen" hybGenPath
+  let hybCliCmd ← resolveNativeCecBin "cec_hyb_cli" hybCliPath
+  let cecCmd ← resolveNativeCecBin "cec_pair_cli" cecBinPath
+  let sweepCmd ← resolveNativeCecBin "cec_sweep_gen" sweepBinPath
+  let cec2Cmd ← resolveNativeCecBin "cec_cli" cec2BinPath
   if useHyb then
     let some prob := fastBuildStepMiterProb gShardFinal gImpl rm
       | throw <| IO.userError s!"[{unit}] fastBuildStepMiterProb failed"
     writeCec2ProbBA cPath prob
     let sw0 ← IO.monoMsNow
-    let sw ← IO.Process.output { cmd := hybGenPath, args := #["--art-cut", "--no-pre-art-sweep",
+    let sw ← IO.Process.output { cmd := hybGenCmd, args := #["--art-cut", "--no-pre-art-sweep",
       cPath.toString, hPath.toString] }
     sweepMs := (← IO.monoMsNow) - sw0
     if sw.exitCode != 0 then throw <| IO.userError s!"[{unit}] cec_hyb_gen failed: {sw.stderr}"
     let c0 ← IO.monoMsNow
-    proc ← IO.Process.output { cmd := hybCliPath, args := #["--work-mb", "1024", cPath.toString,
+    proc ← IO.Process.output { cmd := hybCliCmd, args := #["--work-mb", "1024", cPath.toString,
       hPath.toString] }
     chkMs := (← IO.monoMsNow) - c0
     runnerUsed := "cec_hyb_cli --art-cut --no-pre-art-sweep"
   else
     let c0 ← IO.monoMsNow
-    proc ← IO.Process.output { cmd := cecBinPath, args := #[gPath.toString, iPath.toString,
+    proc ← IO.Process.output { cmd := cecCmd, args := #[gPath.toString, iPath.toString,
       rPath.toString, "-"] }
     if proc.exitCode != 20 && proc.exitCode != 10 then
       let some prob := fastBuildStepMiterProb gShardFinal gImpl rm
         | throw <| IO.userError s!"[{unit}] fastBuildStepMiterProb failed"
       writeCec2ProbBA cPath prob
       let sw0 ← IO.monoMsNow
-      let sw ← IO.Process.output { cmd := sweepBinPath, args := #[cPath.toString, hPath.toString] }
+      let sw ← IO.Process.output { cmd := sweepCmd, args := #[cPath.toString, hPath.toString] }
       sweepMs := (← IO.monoMsNow) - sw0
       if sw.exitCode != 0 then throw <| IO.userError s!"[{unit}] cec_sweep_gen failed: {sw.stderr}"
-      proc ← IO.Process.output { cmd := cecBinPath, args := #[gPath.toString, iPath.toString,
+      proc ← IO.Process.output { cmd := cecCmd, args := #[gPath.toString, iPath.toString,
         rPath.toString, hPath.toString] }
       if proc.exitCode != 20 && proc.exitCode != 10 then
-        proc ← IO.Process.output { cmd := cec2BinPath, args := #[cPath.toString, hPath.toString,
+        proc ← IO.Process.output { cmd := cec2Cmd, args := #[cPath.toString, hPath.toString,
           "--work-mb", "256"] }
       runnerUsed := "cec_pair_cli+sweep"
     chkMs := (← IO.monoMsNow) - c0
@@ -1222,7 +1227,9 @@ def runMulStage1Shard (wd : System.FilePath) (nlVex : ElabNetlist)
 
 def runAll : IO UInt32 := do
   let tAll0 ← IO.monoMsNow
-  IO.FS.createDirAll "./native_cec/results"
+  let summaryPath ← resolveNativeCecResultsPath "vex_core_whole_cec_summary.json"
+  if let some p := (System.FilePath.mk summaryPath).parent then
+    IO.FS.createDirAll p
 
   -- 1. Lower unified 4,625-FF `qVexRiscvCore` + 6 mutants concurrently via `IO.asTask`
   let tLow0 ← IO.monoMsNow
@@ -1241,7 +1248,7 @@ def runAll : IO UInt32 := do
   let tMutPo  ← IO.asTask (lowerMod "qMutPoIbus"      qVexCoreMutPoIbus) Task.Priority.dedicated
 
   -- 2. Concurrently elaborate FULL UNCUT 3-clock `VexRiscvAxi4` (cutting ONLY the 16 cache SRAMs)
-  let ctx ← loadSiliconDesignCtx (pinJsonPath := "../lean_proof_q/PIN.json")
+  let ctx ← loadSiliconDesignCtx
   let vexMod :=
     "VexRiscvAxi4_I_rbif_rdram1kx32_rbif_slavedp_AW_10_DW_32I_rbif_rdram128x22_rbif_slavedp_AW" ++
       "_7_DW_22I_rbif_rdram512x64_rbif_slavedp_AW_9_DW_64"
@@ -1606,12 +1613,12 @@ def runAll : IO UInt32 := do
     , ("total_checks", Json.num allRecs.size)
     , ("wall_ms", Json.num (tAll1 - tAll0))
     , ("checks", Json.arr (allRecs.map shardResultToJson)) ]
-  IO.FS.writeFile summaryOutPath (summaryJson.pretty 2 ++ "\n")
+  IO.FS.writeFile summaryPath (summaryJson.pretty 2 ++ "\n")
   IO.println (
     s!"\n=== VexCoreWholeCec SUMMARY: {posPass}/{allPos.size} positive EQUIVALENT (rc=20, " ++
       s!"{verifiedFf}/4625 functional FF = 100.0%, {verifiedPo} external POs), " ++
       s!"{mutPass}/{mutResults.size} wiring/PO mutants COUNTEREXAMPLE (rc=10) | " ++
-      s!"wall_ms={tAll1 - tAll0} -> {summaryOutPath} ===")
+      s!"wall_ms={tAll1 - tAll0} -> {summaryPath} ===")
   return if allPassed then 0 else 1
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Silicon.VexCoreWholeCec

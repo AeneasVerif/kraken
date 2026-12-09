@@ -1912,9 +1912,11 @@ def verifyDbusAxi (ctx : SiliconDesignCtx) : IO (Array ShardCecResult) := do
 
 def runAll : IO UInt32 := do
   let t0 ← IO.monoMsNow
+  let outPath ← resolveNativeCecResultsPath "mem_mmu_cec_summary.json"
   IO.FS.createDirAll workRoot
-  IO.FS.createDirAll "native_cec/results"
-  let ctx ← loadSiliconDesignCtx (pinJsonPath := "../lean_proof_q/PIN.json")
+  if let some p := (System.FilePath.mk outPath).parent then
+    IO.FS.createDirAll p
+  let ctx ← loadSiliconDesignCtx
   let r1 ← verifySramWrappers ctx
   let r2 ← verifyMmu ctx
   let r3 ← verifyICache ctx
@@ -1940,10 +1942,10 @@ def runAll : IO UInt32 := do
     , ("positive_passed", Json.num posPass), ("positive_total", Json.num posTot)
     , ("mutant_passed", Json.num mutPass), ("mutant_total", Json.num mutTot)
     , ("all_passed", Json.bool allOk), ("wall_ms", Json.num wallMs) ]
-  IO.FS.writeFile resultsPath (Json.pretty summary ++ "\n")
+  IO.FS.writeFile outPath (Json.pretty summary ++ "\n")
   IO.println (
     s!"=== SUMMARY: all_passed={allOk}, positive={posPass}/{posTot} (2,646 FF + cones), " ++
-      s!"mutants={mutPass}/{mutTot}, wall={wallMs}ms -> {resultsPath} ===")
+      s!"mutants={mutPass}/{mutTot}, wall={wallMs}ms -> {outPath} ===")
   return if allOk then 0 else 1
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Silicon.MemMmuCec

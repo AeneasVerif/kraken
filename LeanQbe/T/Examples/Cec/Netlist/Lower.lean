@@ -302,7 +302,8 @@ def checkAllNetsDrivenFast (nl : ElabNetlist) : Bool :=
    matching the module's active `rootClock` (requiring `!report.flops.isEmpty`). -/
 def validateTransparentLatchEnable (drvMap : Std.HashMap NetBit TraceDriver)
     (report : ClockTraceReport) (cellType instName : String)
-    (spec : LatchCellSpec) (enSig : Signal) : Except String Unit := do
+    (spec : LatchCellSpec) (enSig : Signal)
+    (allowMultiClock : Bool := false) : Except String Unit := do
   if !spec.transparent then
     .error s!"non-transparent latch `{cellType}` (`{instName}`) not supported"
   let fuel := drvMap.size + 2
@@ -326,8 +327,12 @@ unclocked module; synchronous lowering requires constant-active enable or an act
 constant-active nor a valid clock signal"
       | .ok clkOrig =>
         let isNetClk := match clkOrig.rootClock with | .net _ => true | .const _ => false
-        if isNetClk && clkOrig.enables.isEmpty &&
-            (f0 :: rest).all (fun tf => tf.rootClock == clkOrig.rootClock) then
+        let clkMatches :=
+          if allowMultiClock then
+            (f0 :: rest).any (fun tf => tf.rootClock == clkOrig.rootClock)
+          else
+            (f0 :: rest).all (fun tf => tf.rootClock == clkOrig.rootClock)
+        if isNetClk && clkOrig.enables.isEmpty && clkMatches then
           .ok ()
         else
           .error s!"latch `{instName}` (`{cellType}`) enable `.{spec.enPin}` must be \
@@ -394,6 +399,7 @@ def buildRawElabCore (m : NetlistModule) (lib : CellLib)
       let dSig ← requirePortSignal decls inst.instName inst.conns spec.dPin
       let enSig ← requirePortSignal decls inst.instName inst.conns spec.enPin
       validateTransparentLatchEnable drvMap report inst.cellType inst.instName spec enSig
+        allowMultiClock
       let (dNSig, st1) := st.internSignal dSig
       let (_, st1b) := st1.internSignal enSig
       st := st1b
@@ -425,12 +431,20 @@ def buildRawElabCore (m : NetlistModule) (lib : CellLib)
         | some tp => findPortSignal? decls inst.conns tp
         | none => .ok none
       let clkOrig ← traceClockSignalFast drvMap (drvMap.size + 2) {} clkSig spec.edgePol []
-      let (_, st1) := st.internSignal clkOrig.rootClock
+      let (rcNSig, st1) := st.internSignal clkOrig.rootClock
       let (_, st2) := st1.internSignal enSig
       let st3 := match teSig? with
         | none => st2
         | some ts => (st2.internSignal ts).2
       st := st3
+      match ← findPortSignal? decls inst.conns spec.gclkPin with
+      | none => pure ()
+      | some (.const _) =>
+        .error s!"ICG `{inst.instName}` output `.{spec.gclkPin}` cannot drive constant"
+      | some (.net gNb) =>
+        let (gid, st4) := st.internBit gNb
+        st := st4
+        drivers := drivers.push { outId := gid, expr := netSigToCombExpr rcNSig }
     | some (.dff _) => pure ()
     | some (.blackbox spec) =>
       for p in spec.ports do
