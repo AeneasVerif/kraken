@@ -7,9 +7,9 @@ module
 public import LeanQbe.T.Examples.Cec.Spec.Driver.cec_parse_outs
 public import LeanQbe.T.Examples.Cec.Spec.Header.cec_next_u32
 public import LeanQbe.T.Examples.Cec.Src.Driver
+public import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 import LeanQbe.T.Examples.Cec.Proofs.Driver.Basic
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
-import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -17,7 +17,8 @@ import LeanQbe.T.Logic.FrameCalc.Std.Loop
 import LeanQbe.T.Logic.Arith
 
 /-!
-# FrameCalc WP proof of `cec_parse_outs` (`Proofs.Driver.cec_parse_outs`)
+# FrameCalc WP proof of `cec_parse_outs` & Shared Pair-Stream Helpers
+(`Proofs.Driver.cec_parse_outs`)
 -/
 
 set_option autoImplicit false
@@ -35,7 +36,7 @@ open LeanQbe.T.Examples.Cec.Spec.Header
 open LeanQbe.T.Examples.Cec.Spec.Driver
 open LeanQbe.T.Examples.Cec.Proofs.Common
 
-private theorem rd32At_eq_rd32LE_out (bs : List UInt8) {off : Nat} (h : off + 4 ≤ bs.length) :
+public theorem rd32At_eq_rd32LE (bs : List UInt8) {off : Nat} (h : off + 4 ≤ bs.length) :
     rd32LE bs off = some (rd32At bs off, off + 4) := by
   have h0 : bs[off]?.getD 0 = bs[off] := by
     simp [List.getElem?_eq_getElem (by omega : off < bs.length)]
@@ -47,7 +48,7 @@ private theorem rd32At_eq_rd32LE_out (bs : List UInt8) {off : Nat} (h : off + 4 
     simp [List.getElem?_eq_getElem (by omega : off + 3 < bs.length)]
   simp [rd32LE, h, rd32At, h0, h1, h2, h3]
 
-private theorem bv64_or_shl32_eq_encode_out (l0 l1 : BitVec 32) :
+public theorem bv64_or_shl32_eq_encodeGate64 (l0 l1 : BitVec 32) :
     (BitVec.setWidth 64 l0 ||| (BitVec.setWidth 64 l1 <<< (32 : BitVec 64))) =
       encodeGate64 (UInt32.ofBitVec l0) (UInt32.ofBitVec l1) := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
@@ -57,154 +58,193 @@ private theorem bv64_or_shl32_eq_encode_out (l0 l1 : BitVec 32) :
   · simp [hi, h32]
   · simp [hi, h32, show i - 32 < 32 by omega, show i - 32 < 64 by omega]
 
-private structure OutParseSt (s0 : CecCtxState) (probBs : List UInt8) where
-  j : BitVec 32
-  s : CecCtxState
-  outW : List (BitVec 64)
-  revOuts : List (UInt32 × UInt32)
-  hsEq : { s0 with pos_ptr := s.pos_ptr } = s
-  hstr : StreamReadable s.prob_ptr s.pos_ptr s.prob_end probBs
-  hjLe : j.toNat ≤ s0.n_out.toNat
-  houtLen : outW.length = s0.n_out.toNat
-  hrevLen : revOuts.length = j.toNat
-  hpair : ∀ k, k < j.toNat →
+public theorem u32_ofBV_lsr1_toNat (x : BitVec 32) :
+    ((UInt32.ofBitVec x) >>> 1).toNat = x.toNat / 2 := by
+  rw [UInt32.toNat_shiftRight, UInt32.toNat_ofBitVec]
+  simp [Nat.shiftRight_eq_div_pow]
+
+/-- Advance `StreamReadable` across two consecutive `u32`-LE reads (`+4#64 + 4#64`). -/
+public theorem cec_stream_read_u32_pair {s0 s : CecCtxState} {probBs : List UInt8}
+    {l0 l1 : BitVec 32}
+    (hsEq : { s0 with pos_ptr := s.pos_ptr } = s)
+    (hstr : StreamReadable s.prob_ptr s.pos_ptr s.prob_end probBs)
+    (hrem : 4 ≤ s.prob_end.toNat - s.pos_ptr.toNat)
+    (hrem2 : 4 ≤ s.prob_end.toNat - (s.pos_ptr + 4#64).toNat)
+    (hl0Eq : l0 = (rd32At probBs (s.pos_ptr.toNat - s.prob_ptr.toNat)).toBitVec)
+    (hl1Eq : l1 = (rd32At probBs ((s.pos_ptr + 4#64).toNat - s.prob_ptr.toNat)).toBitVec) :
+    { s0 with pos_ptr := ({ s with pos_ptr := (s.pos_ptr + 4#64) + 4#64 }).pos_ptr } =
+      { s with pos_ptr := (s.pos_ptr + 4#64) + 4#64 } ∧
+    StreamReadable ({ s with pos_ptr := (s.pos_ptr + 4#64) + 4#64 }).prob_ptr
+      ({ s with pos_ptr := (s.pos_ptr + 4#64) + 4#64 }).pos_ptr
+      ({ s with pos_ptr := (s.pos_ptr + 4#64) + 4#64 }).prob_end probBs ∧
+    ({ s with pos_ptr := (s.pos_ptr + 4#64) + 4#64 }).pos_ptr.toNat - s0.prob_ptr.toNat =
+      (s.pos_ptr.toNat - s0.prob_ptr.toNat) + 8 ∧
+    rd32LE probBs (s.pos_ptr.toNat - s0.prob_ptr.toNat) =
+      some (UInt32.ofBitVec l0, (s.pos_ptr.toNat - s0.prob_ptr.toNat) + 4) ∧
+    rd32LE probBs ((s.pos_ptr.toNat - s0.prob_ptr.toNat) + 4) =
+      some (UInt32.ofBitVec l1, (s.pos_ptr.toNat - s0.prob_ptr.toNat) + 8) := by
+  rcases hstr with ⟨hsb, hse, hlen⟩
+  have hpb : s.prob_ptr = s0.prob_ptr := by rw [← hsEq]
+  have hp4 : (s.pos_ptr + 4#64).toNat = s.pos_ptr.toNat + 4 := by
+    have := s.prob_end.isLt
+    rw [BitVec.toNat_add, show (4#64 : BitVec 64).toNat = 4 from rfl,
+      Nat.mod_eq_of_lt (by omega)]
+  have hp8 : ((s.pos_ptr + 4#64) + 4#64).toNat = s.pos_ptr.toNat + 8 := by
+    rw [hp4] at hrem2
+    have := s.prob_end.isLt
+    rw [BitVec.toNat_add, hp4, show (4#64 : BitVec 64).toNat = 4 from rfl,
+      Nat.mod_eq_of_lt (by omega)]
+  have hoff : (s.pos_ptr.toNat - s0.prob_ptr.toNat) + 4 ≤ probBs.length := by rw [← hpb]; omega
+  have hoff2 : ((s.pos_ptr + 4#64).toNat - s0.prob_ptr.toNat) + 4 ≤ probBs.length := by
+    rw [hp4, ← hpb]; omega
+  refine ⟨by
+      calc { s0 with pos_ptr := ((s.pos_ptr + 4#64) + 4#64) }
+          = { { s0 with pos_ptr := s.pos_ptr } with pos_ptr := (s.pos_ptr + 4#64) + 4#64 } := rfl
+        _ = { s with pos_ptr := (s.pos_ptr + 4#64) + 4#64 } := by rw [hsEq],
+    ⟨by change s.prob_ptr.toNat ≤ _; rw [hp8]; omega,
+     by change _ ≤ s.prob_end.toNat; rw [hp8]; omega, hlen⟩,
+    by change ((s.pos_ptr + 4#64) + 4#64).toNat - s0.prob_ptr.toNat = _; rw [hp8, ← hpb]; omega,
+    by rw [rd32At_eq_rd32LE probBs hoff, hl0Eq, hpb],
+    ?_⟩
+  have hsub4 : (s.pos_ptr.toNat - s0.prob_ptr.toNat) + 4 =
+      (s.pos_ptr + 4#64).toNat - s0.prob_ptr.toNat := by rw [hp4, ← hpb]; omega
+  rw [hsub4, rd32At_eq_rd32LE probBs hoff2, hl1Eq, hpb, hp4,
+    show ((s.pos_ptr.toNat + 4) - s0.prob_ptr.toNat) + 4 =
+      (s.pos_ptr.toNat - s0.prob_ptr.toNat) + 8 by rw [← hpb]; omega]
+
+/-- Single `cec_next_u32` call step shared by `cec_parse_gates` and `cec_parse_outs`. -/
+public theorem wp_cec_next_u32_step {Γ : Env}
+    (hNext : ∀ xs m Q X, cecNextU32Spec xs m Q X →
+      Γ "cec_next_u32" [i64] [.bool, i32] xs m Q X)
+    {cxPtr arrPtr : BitVec 64} {s0 s : CecCtxState} {arrW : List (BitVec 64)}
+    {probBs : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
+    {Q : Post [.bool]} {X : XPost}
+    {K : Tup Val [.bool, i32] → Expr Val Cont [.bool]}
+    (hsEq : { s0 with pos_ptr := s.pos_ptr } = s)
+    (hstr : StreamReadable s.prob_ptr s.pos_ptr s.prob_end probBs)
+    (hm : (Eq ((toCecCtx s).At cxPtr) ⋆ array64 arrPtr arrW ⋆
+      bytesMem s0.prob_ptr probBs ⋆ R) m)
+    (hFail : (cecCtxMem cxPtr s ⋆ array64 arrPtr arrW ⋆
+      bytesMem s0.prob_ptr probBs ⋆ R) m → wp Γ Q X (K (false, 0#32, ())) m)
+    (hOk : ∀ (s1 : CecCtxState) (m1 : Mem 64),
+      s1 = { s with pos_ptr := s.pos_ptr + 4#64 } →
+      { s0 with pos_ptr := s1.pos_ptr } = s1 →
+      4 ≤ s.prob_end.toNat - s.pos_ptr.toNat →
+      StreamReadable s1.prob_ptr s1.pos_ptr s1.prob_end probBs →
+      (Eq ((toCecCtx s1).At cxPtr) ⋆ array64 arrPtr arrW ⋆
+        bytesMem s0.prob_ptr probBs ⋆ R) m1 →
+      wp Γ Q X
+        (K (true, (rd32At probBs (s.pos_ptr.toNat - s.prob_ptr.toNat)).toBitVec, ())) m1) :
+    wp Γ Q X
+      (Expr.call (rs := [.bool]) (as := [i64]) (bs := [.bool, i32])
+        "cec_next_u32" (Arg.var cxPtr, ()) K) m := by
+  have hpb : s.prob_ptr = s0.prob_ptr := by rw [← hsEq]
+  apply wp_call_of_spec; apply hNext; dsimp only [vals, Arg.val]
+  refine ⟨s, probBs, array64 arrPtr arrW ⋆ R, hstr.1, hstr.2.2,
+    by rw [cecCtxMem_eq_At, hpb]; framecalc using hm, ?_⟩
+  by_cases hrem : s.pos_ptr.toNat ≤ s.prob_end.toNat ∧ 4 ≤ s.prob_end.toNat - s.pos_ptr.toNat
+  · simp only [hrem]
+    intro m1 hm1
+    rw [cecCtxMem_eq_At, hpb] at hm1
+    let s1 := { s with pos_ptr := s.pos_ptr + 4#64 }
+    have hsEq1 : { s0 with pos_ptr := s1.pos_ptr } = s1 := by
+      calc { s0 with pos_ptr := s.pos_ptr + 4#64 }
+          = { { s0 with pos_ptr := s.pos_ptr } with pos_ptr := s.pos_ptr + 4#64 } := rfl
+        _ = s1 := by rw [hsEq]
+    have hp4 : s1.pos_ptr.toNat = s.pos_ptr.toNat + 4 := by
+      have := s.prob_end.isLt
+      change (s.pos_ptr + 4#64).toNat = _
+      rw [BitVec.toNat_add, show (4#64 : BitVec 64).toNat = 4 from rfl,
+        Nat.mod_eq_of_lt (by omega)]
+    have hstr1 : StreamReadable s1.prob_ptr s1.pos_ptr s1.prob_end probBs :=
+      ⟨by change s.prob_ptr.toNat ≤ s1.pos_ptr.toNat; rw [hp4]; have := hstr.1; omega,
+       by change s1.pos_ptr.toNat ≤ s.prob_end.toNat; rw [hp4]; omega, hstr.2.2⟩
+    exact hOk s1 m1 rfl hsEq1 hrem.2 hstr1 (by framecalc using hm1)
+  · simp only [hrem, ↓reduceIte]
+    exact hFail (by rw [cecCtxMem_eq_At]; framecalc using hm)
+
+private abbrev OutParseData :=
+  BitVec 32 × CecCtxState × List (BitVec 64) × List (UInt32 × UInt32)
+
+private def OutParseInv (s0 : CecCtxState) (probBs : List UInt8) (d : OutParseData) : Prop :=
+  let (j, s, outW, revOuts) := d
+  { s0 with pos_ptr := s.pos_ptr } = s ∧
+  StreamReadable s.prob_ptr s.pos_ptr s.prob_end probBs ∧
+  j.toNat ≤ s0.n_out.toNat ∧
+  outW.length = s0.n_out.toNat ∧
+  revOuts.length = j.toNat ∧
+  (∀ k, k < j.toNat →
     ∃ p, revOuts.reverse[k]? = some p ∧ outW[k]? = some (encodeGate64 p.1 p.2) ∧
-      p.1.toNat / 2 < s0.orig_len.toNat ∧ p.2.toNat / 2 < s0.orig_len.toNat
-  hpref : parseOutPairs probBs s0.orig_len.toNat s0.n_out.toNat
+      p.1.toNat / 2 < s0.orig_len.toNat ∧ p.2.toNat / 2 < s0.orig_len.toNat) ∧
+  parseOutPairs probBs s0.orig_len.toNat s0.n_out.toNat
       (s0.pos_ptr.toNat - s0.prob_ptr.toNat) [] =
     parseOutPairs probBs s0.orig_len.toNat (s0.n_out.toNat - j.toNat)
-      (s.pos_ptr.toNat - s0.prob_ptr.toNat) revOuts
+      (s.pos_ptr.toNat - s.prob_ptr.toNat) revOuts
 
-private theorem outParseSt_push {s0 : CecCtxState} {probBs : List UInt8}
-    (st : OutParseSt s0 probBs) (hjlt : st.j.toNat < s0.n_out.toNat)
+private theorem outParseInv_push {s0 s : CecCtxState} {probBs : List UInt8}
+    {j : BitVec 32} {outW : List (BitVec 64)} {revOuts : List (UInt32 × UInt32)}
+    (hinv : OutParseInv s0 probBs (j, s, outW, revOuts))
+    (hjlt : j.toNat < s0.n_out.toNat)
     (hno : s0.n_out.toNat ≤ cecMaxOutNat)
     (l0 l1 : BitVec 32)
     (hl0 : (l0 >>> 1).toNat < s0.orig_len.toNat) (hl1 : (l1 >>> 1).toNat < s0.orig_len.toNat)
-    (hrem : 4 ≤ st.s.prob_end.toNat - st.s.pos_ptr.toNat)
-    (hrem2 : 4 ≤ st.s.prob_end.toNat - (st.s.pos_ptr + 4#64).toNat)
-    (hl0Eq : l0 = (rd32At probBs (st.s.pos_ptr.toNat - st.s.prob_ptr.toNat)).toBitVec)
-    (hl1Eq : l1 =
-      (rd32At probBs ((st.s.pos_ptr + 4#64).toNat - st.s.prob_ptr.toNat)).toBitVec) :
-    let s' := { st.s with pos_ptr := (st.s.pos_ptr + 4#64) + 4#64 }
-    let outW' := st.outW.set st.j.toNat
-      (BitVec.setWidth 64 l0 ||| (BitVec.setWidth 64 l1 <<< (32 : BitVec 64)))
-    let rev' := (UInt32.ofBitVec l0, UInt32.ofBitVec l1) :: st.revOuts
-    ∃ st' : OutParseSt s0 probBs,
-      st'.j = st.j + 1#32 ∧ st'.s = s' ∧ st'.outW = outW' ∧ st'.revOuts = rev' := by
-  have hj32 : st.j.toNat + 1 < 2 ^ 32 := by
-    have := hno; unfold cecMaxOutNat at *; omega
-  have hj1 : (st.j + 1#32).toNat = st.j.toNat + 1 := by
+    (hrem : 4 ≤ s.prob_end.toNat - s.pos_ptr.toNat)
+    (hrem2 : 4 ≤ s.prob_end.toNat - (s.pos_ptr + 4#64).toNat)
+    (hl0Eq : l0 = (rd32At probBs (s.pos_ptr.toNat - s.prob_ptr.toNat)).toBitVec)
+    (hl1Eq : l1 = (rd32At probBs ((s.pos_ptr + 4#64).toNat - s.prob_ptr.toNat)).toBitVec) :
+    OutParseInv s0 probBs
+      (j + 1#32,
+       { s with pos_ptr := (s.pos_ptr + 4#64) + 4#64 },
+       outW.set j.toNat (BitVec.setWidth 64 l0 ||| (BitVec.setWidth 64 l1 <<< (32 : BitVec 64))),
+       (UInt32.ofBitVec l0, UInt32.ofBitVec l1) :: revOuts) := by
+  rcases hinv with ⟨hsEq, hstr, _, houtLen, hrevLen, hpair, hpref⟩
+  have hj1 : (j + 1#32).toNat = j.toNat + 1 := by
+    have := hno; unfold cecMaxOutNat at *
     rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-      Nat.mod_eq_of_lt hj32]
-  rcases st.hstr with ⟨hsb, hse, hlen⟩
-  have hp4Lt : st.s.pos_ptr.toNat + 4 < 2 ^ 64 := by
-    have := st.s.prob_end.isLt; omega
-  have hp4 : (st.s.pos_ptr + 4#64).toNat = st.s.pos_ptr.toNat + 4 := by
-    rw [BitVec.toNat_add, show (4#64 : BitVec 64).toNat = 4 from rfl,
-      Nat.mod_eq_of_lt hp4Lt]
-  have hp8Lt : st.s.pos_ptr.toNat + 8 < 2 ^ 64 := by
-    rw [hp4] at hrem2
-    have := st.s.prob_end.isLt; omega
-  have hp8 : ((st.s.pos_ptr + 4#64) + 4#64).toNat = st.s.pos_ptr.toNat + 8 := by
-    rw [BitVec.toNat_add, hp4, show (4#64 : BitVec 64).toNat = 4 from rfl,
-      Nat.mod_eq_of_lt hp8Lt]
-  have hoff : (st.s.pos_ptr.toNat - st.s.prob_ptr.toNat) + 4 ≤ probBs.length := by omega
-  have hoff2 : ((st.s.pos_ptr + 4#64).toNat - st.s.prob_ptr.toNat) + 4 ≤ probBs.length := by
-    rw [hp4]; omega
-  have hdiv : ∀ x : BitVec 32, (x >>> 1).toNat = x.toNat / 2 := fun x => by
-    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-  have hl0Div : l0.toNat / 2 < s0.orig_len.toNat := by rwa [← hdiv]
-  have hl1Div : l1.toNat / 2 < s0.orig_len.toNat := by rwa [← hdiv]
-  let s' := { st.s with pos_ptr := (st.s.pos_ptr + 4#64) + 4#64 }
-  let outW' := st.outW.set st.j.toNat
+      Nat.mod_eq_of_lt (by omega)]
+  have hl0Div : l0.toNat / 2 < s0.orig_len.toNat := by rwa [← bv32_lsr1_toNat]
+  have hl1Div : l1.toNat / 2 < s0.orig_len.toNat := by rwa [← bv32_lsr1_toNat]
+  obtain ⟨hsEq', hstr', hp8Sub, hr1, hr2⟩ :=
+    cec_stream_read_u32_pair hsEq hstr hrem hrem2 hl0Eq hl1Eq
+  let s' := { s with pos_ptr := (s.pos_ptr + 4#64) + 4#64 }
+  let outW' := outW.set j.toNat
     (BitVec.setWidth 64 l0 ||| (BitVec.setWidth 64 l1 <<< (32 : BitVec 64)))
-  let rev' := (UInt32.ofBitVec l0, UInt32.ofBitVec l1) :: st.revOuts
-  have hpair' : ∀ k, k < (st.j + 1#32).toNat →
+  let rev' := (UInt32.ofBitVec l0, UInt32.ofBitVec l1) :: revOuts
+  have hpair' : ∀ k, k < (j + 1#32).toNat →
       ∃ p, rev'.reverse[k]? = some p ∧ outW'[k]? = some (encodeGate64 p.1 p.2) ∧
         p.1.toNat / 2 < s0.orig_len.toNat ∧ p.2.toNat / 2 < s0.orig_len.toNat := by
-    intro k hk
-    rw [hj1] at hk
-    simp only [rev', List.reverse_cons]
-    have hrevSz : st.revOuts.reverse.length = st.j.toNat := by
-      simp [st.hrevLen]
-    by_cases heq : k = st.j.toNat
+    intro k hk; rw [hj1] at hk; simp only [rev', List.reverse_cons]
+    have hrevSz : revOuts.reverse.length = j.toNat := by simp [hrevLen]
+    by_cases heq : k = j.toNat
     · subst heq
-      have hltLen : st.j.toNat < st.outW.length := by rw [st.houtLen]; exact hjlt
-      refine ⟨(UInt32.ofBitVec l0, UInt32.ofBitVec l1), ?_, ?_, hl0Div, hl1Div⟩
-      · rw [List.getElem?_append_right (by omega), hrevSz, Nat.sub_self]
-        rfl
-      · simp only [outW', List.getElem?_set_self hltLen, bv64_or_shl32_eq_encode_out]
-    · have hltk : k < st.j.toNat := by omega
-      obtain ⟨p, hrp, hop, h1, h2⟩ := st.hpair k hltk
-      refine ⟨p, ?_, ?_, h1, h2⟩
-      · rw [List.getElem?_append_left (by rw [hrevSz]; exact hltk)]; exact hrp
-      · simp only [outW', List.getElem?_set_ne (Ne.symm heq)]; exact hop
-  have hpref' : parseOutPairs probBs s0.orig_len.toNat s0.n_out.toNat
-        (s0.pos_ptr.toNat - s0.prob_ptr.toNat) [] =
-      parseOutPairs probBs s0.orig_len.toNat (s0.n_out.toNat - (st.j + 1#32).toNat)
-        (s'.pos_ptr.toNat - s'.prob_ptr.toNat) rev' := by
-    rw [st.hpref]
-    obtain ⟨m, hm⟩ : ∃ m, s0.n_out.toNat - st.j.toNat = m + 1 :=
-      ⟨s0.n_out.toNat - st.j.toNat - 1, by omega⟩
-    rw [hm]
-    have hm' : s0.n_out.toNat - (st.j + 1#32).toNat = m := by rw [hj1]; omega
-    rw [hm']
-    have hr1 : rd32LE probBs (st.s.pos_ptr.toNat - st.s.prob_ptr.toNat) =
-        some (UInt32.ofBitVec l0, (st.s.pos_ptr.toNat - st.s.prob_ptr.toNat) + 4) := by
-      rw [rd32At_eq_rd32LE_out probBs hoff, hl0Eq]
-    have hr2 : rd32LE probBs ((st.s.pos_ptr.toNat - st.s.prob_ptr.toNat) + 4) =
-        some (UInt32.ofBitVec l1, (st.s.pos_ptr.toNat - st.s.prob_ptr.toNat) + 8) := by
-      have hsub4 : (st.s.pos_ptr.toNat - st.s.prob_ptr.toNat) + 4 =
-          (st.s.pos_ptr + 4#64).toNat - st.s.prob_ptr.toNat := by rw [hp4]; omega
-      rw [hsub4, rd32At_eq_rd32LE_out probBs hoff2, hl1Eq, hp4]
-      have : ((st.s.pos_ptr.toNat + 4) - st.s.prob_ptr.toNat) + 4 =
-          (st.s.pos_ptr.toNat - st.s.prob_ptr.toNat) + 8 := by omega
-      rw [this]
-    have hu0 : ((UInt32.ofBitVec l0) >>> 1).toNat < s0.orig_len.toNat := by
-      rw [UInt32.toNat_shiftRight, UInt32.toNat_ofBitVec]
-      simpa [Nat.shiftRight_eq_div_pow] using hl0Div
-    have hu1 : ((UInt32.ofBitVec l1) >>> 1).toNat < s0.orig_len.toNat := by
-      rw [UInt32.toNat_shiftRight, UInt32.toNat_ofBitVec]
-      simpa [Nat.shiftRight_eq_div_pow] using hl1Div
-    have hp8Sub : s'.pos_ptr.toNat - s'.prob_ptr.toNat =
-        (st.s.pos_ptr.toNat - st.s.prob_ptr.toNat) + 8 := by
-      change ((st.s.pos_ptr + 4#64) + 4#64).toNat - st.s.prob_ptr.toNat = _
-      rw [hp8]; omega
-    have hpbEq : st.s.prob_ptr = s0.prob_ptr := by rw [← st.hsEq]
-    rw [hpbEq] at hr1 hr2
-    have hstep : parseOutPairs probBs s0.orig_len.toNat (m + 1)
-          (st.s.pos_ptr.toNat - s0.prob_ptr.toNat) st.revOuts =
-        parseOutPairs probBs s0.orig_len.toNat m
-          (s'.pos_ptr.toNat - s'.prob_ptr.toNat) rev' := by
-      have hguard : (decide ((UInt32.ofBitVec l0 >>> 1).toNat < s0.orig_len.toNat) &&
-          decide ((UInt32.ofBitVec l1 >>> 1).toNat < s0.orig_len.toNat)) = true := by
-        simp [UInt32.toNat_shiftRight, Nat.shiftRight_eq_div_pow, hl0Div, hl1Div]
-      conv => lhs; unfold parseOutPairs
-      rw [hr1]
-      dsimp only
-      rw [hr2]
-      dsimp only
-      simp only [hguard, ↓reduceIte]
-      rw [← hpbEq, ← hp8Sub]
-    exact hstep
-  have hsEq' : { s0 with pos_ptr := s'.pos_ptr } = s' := by
-    calc { s0 with pos_ptr := s'.pos_ptr }
-        = { { s0 with pos_ptr := st.s.pos_ptr } with pos_ptr := (st.s.pos_ptr + 4#64) + 4#64 } :=
-          rfl
-      _ = s' := by rw [st.hsEq]
-  have hstr' : StreamReadable s'.prob_ptr s'.pos_ptr s'.prob_end probBs := by
-    change StreamReadable st.s.prob_ptr ((st.s.pos_ptr + 4#64) + 4#64) st.s.prob_end probBs
-    exact ⟨by rw [hp8]; omega, by rw [hp8]; omega, hlen⟩
+      have hltLen : j.toNat < outW.length := by rw [houtLen]; exact hjlt
+      refine ⟨(UInt32.ofBitVec l0, UInt32.ofBitVec l1),
+        by rw [List.getElem?_append_right (by omega), hrevSz, Nat.sub_self]; rfl,
+        by simp only [outW', List.getElem?_set_self hltLen, bv64_or_shl32_eq_encodeGate64],
+        hl0Div, hl1Div⟩
+    · have hltk : k < j.toNat := by omega
+      obtain ⟨p, hrp, hop, h1, h2⟩ := hpair k hltk
+      exact ⟨p, by rw [List.getElem?_append_left (by rw [hrevSz]; exact hltk)]; exact hrp,
+        by simp only [outW', List.getElem?_set_ne (Ne.symm heq)]; exact hop, h1, h2⟩
   have hprefOut : parseOutPairs probBs s0.orig_len.toNat s0.n_out.toNat
         (s0.pos_ptr.toNat - s0.prob_ptr.toNat) [] =
-      parseOutPairs probBs s0.orig_len.toNat (s0.n_out.toNat - (st.j + 1#32).toNat)
+      parseOutPairs probBs s0.orig_len.toNat (s0.n_out.toNat - (j + 1#32).toNat)
         (s'.pos_ptr.toNat - s0.prob_ptr.toNat) rev' := by
-    have hpb' : s'.prob_ptr = s0.prob_ptr := by
-      change st.s.prob_ptr = s0.prob_ptr; rw [← st.hsEq]
-    rwa [hpb'] at hpref'
-  exact ⟨⟨st.j + 1#32, s', outW', rev', hsEq', hstr',
-    by omega, by simp [outW', st.houtLen], by simp [rev', st.hrevLen, hj1],
-    hpair', hprefOut⟩, rfl, rfl, rfl, rfl⟩
+    have hpbEq : s.prob_ptr = s0.prob_ptr := by rw [← hsEq]
+    rw [hpref, hpbEq,
+      show s0.n_out.toNat - j.toNat = (s0.n_out.toNat - (j.toNat + 1)) + 1 by omega, hj1]
+    generalize s0.n_out.toNat - (j.toNat + 1) = m
+    have hguard : (decide ((UInt32.ofBitVec l0 >>> 1).toNat < s0.orig_len.toNat) &&
+        decide ((UInt32.ofBitVec l1 >>> 1).toNat < s0.orig_len.toNat)) = true := by
+      simp [UInt32.toNat_shiftRight, Nat.shiftRight_eq_div_pow, hl0Div, hl1Div]
+    conv => lhs; unfold parseOutPairs
+    rw [hr1]; dsimp only; rw [hr2]; dsimp only
+    simp only [hguard, ↓reduceIte]
+    rw [← hp8Sub]
+  have hpb' : s'.prob_ptr = s0.prob_ptr := by
+    change s.prob_ptr = s0.prob_ptr; rw [← hsEq]
+  exact ⟨hsEq', hstr', by omega, by simp [houtLen], by simp [hrevLen, hj1],
+    hpair', by rwa [hpb']⟩
 
 /-- WP soundness proof for `cec_parse_outs`. -/
 public theorem cec_parse_outs_wp (Γ : Env)
@@ -214,181 +254,117 @@ public theorem cec_parse_outs_wp (Γ : Env)
       Func.wp Γ cec_parse_outs_body xs m Q X := by
   rintro ⟨cxPtr, ⟨⟩⟩ m Q X
     ⟨s0, outW0, probBs, R, hstr0, houtLen0, hnoLo, hnoHi, hm0, hQ⟩
-  let hst0 : OutParseSt s0 probBs :=
-    ⟨0#32, s0, outW0, [], rfl, hstr0, Nat.zero_le _, houtLen0, rfl,
+  have hinv0 : OutParseInv s0 probBs (0#32, s0, outW0, []) :=
+    ⟨rfl, hstr0, Nat.zero_le _, houtLen0, rfl,
       fun _ hk => by have h0 : (0#32 : BitVec 32).toNat = 0 := rfl; omega, rfl⟩
   rw [cecCtxMem_eq_At] at hm0
   sym =>
     fsteps_nogrp
     · ftactic =>
         refine wp_while_record (ts := [i32, .bool, i32, i32])
-          (proj := fun st : OutParseSt s0 probBs × Bool × BitVec 32 × BitVec 32 =>
-            (st.1.j, st.2.1, st.2.2.1, st.2.2.2, ()))
-          (μ := fun st => s0.n_out.toNat - st.1.j.toNat)
-          (Inv := fun _ => True)
-          (MemPred := fun st => Eq ((toCecCtx st.1.s).At cxPtr) ⋆ array64 s0.out_pairs st.1.outW ⋆
-            bytesMem s0.prob_ptr probBs)
+          (proj := fun st : OutParseData × Bool × BitVec 32 × BitVec 32 =>
+            (st.1.1, st.2.1, st.2.2.1, st.2.2.2, ()))
+          (μ := fun st => s0.n_out.toNat - st.1.1.toNat)
+          (Inv := fun st => OutParseInv s0 probBs st.1)
+          (MemPred := fun st => Eq ((toCecCtx st.1.2.1).At cxPtr) ⋆
+            array64 s0.out_pairs st.1.2.2.1 ⋆ bytesMem s0.prob_ptr probBs)
           (R := R) ?_ ?_
         · intro J hJ
           sym =>
             fsteps
-            ftactic => exact hJ ⟨hst0, false, 0#32, 0#32⟩ m trivial hm0
-        · rintro J ⟨st, ok0, v0, v1⟩ ml _ hmst ih
-          dsimp only at hmst ⊢
-          rw [Blocks.get_here]
-          dsimp only
-          have hsEq := st.hsEq
-          have hpb : st.s.prob_ptr = s0.prob_ptr := by rw [← hsEq]
-          have hnout : st.s.n_out = s0.n_out := by rw [← hsEq]
+            ftactic => exact hJ ⟨(0#32, s0, outW0, []), false, 0#32, 0#32⟩ m hinv0 hm0
+        · rintro J ⟨⟨j, s, outW, revOuts⟩, ok0, v0, v1⟩ ml hinv hmst ih
+          dsimp only at hinv hmst ⊢
+          rw [Blocks.get_here]; dsimp only
+          have hsEq := hinv.1
+          have hpb : s.prob_ptr = s0.prob_ptr := by rw [← hsEq]
+          have hnout : s.n_out = s0.n_out := by rw [← hsEq]
           sym =>
             fsteps_nogrp
             · ftactic =>
-                have hjlt : st.j.toNat < s0.n_out.toNat := by
-                  have hlt' : st.j.toNat < st.s.n_out.toNat := by bv_omega
+                have hjlt : j.toNat < s0.n_out.toNat := by
+                  have hlt' : j.toNat < s.n_out.toNat := by bv_omega
                   rwa [hnout] at hlt'
                 sym =>
                   fsteps
                   ftactic =>
-                    have hstr := st.hstr
-                    apply wp_call_of_spec
-                    apply hNext
-                    unfold vals Arg.val; dsimp only
-                    refine ⟨st.s, probBs, array64 s0.out_pairs st.outW ⋆ R,
-                      hstr.1, hstr.2.2, ?_, ?_⟩
-                    · rw [cecCtxMem_eq_At, hpb]; framecalc using hmst
-                    · by_cases hrem : st.s.pos_ptr.toNat ≤ st.s.prob_end.toNat ∧
-                          4 ≤ st.s.prob_end.toNat - st.s.pos_ptr.toNat
-                      · simp only [hrem]
-                        intro m1 hm1
-                        rw [cecCtxMem_eq_At] at hm1
+                    apply wp_cec_next_u32_step hNext hsEq hinv.2.1 hmst
+                    · intro hmF
+                      sym =>
+                        fsteps
+                        ftactic =>
+                          exact hQ false s outW _ hinv.2.2.2.1 hsEq hmF (fun h => by cases h)
+                    intro s1 m1 hs1Def hsEq1 hrem1 hstr1 hm1
+                    subst hs1Def
+                    sym =>
+                      fsteps
+                      ftactic =>
+                        apply wp_cec_next_u32_step hNext hsEq1 hstr1 hm1
+                        · intro hmF1
+                          sym =>
+                            fsteps
+                            ftactic =>
+                              exact hQ false _ outW _ hinv.2.2.2.1 hsEq1 hmF1
+                                (fun h => by cases h)
+                        intro s2 m2 hs2Def hsEq2 hrem2 _ hm2
+                        subst hs2Def
+                        let s1 := { s with pos_ptr := s.pos_ptr + 4#64 }
+                        let l0 : BitVec 32 :=
+                          (rd32At probBs (s.pos_ptr.toNat - s.prob_ptr.toNat)).toBitVec
+                        let l1 : BitVec 32 :=
+                          (rd32At probBs (s1.pos_ptr.toNat - s1.prob_ptr.toNat)).toBitVec
                         sym =>
-                          fsteps
-                          ftactic =>
-                            let s1 := { st.s with pos_ptr := st.s.pos_ptr + 4#64 }
-                            have hp4Lt : st.s.pos_ptr.toNat + 4 < 2 ^ 64 := by
-                              have := st.s.prob_end.isLt; omega
-                            have hp4 : s1.pos_ptr.toNat = st.s.pos_ptr.toNat + 4 := by
-                              change (st.s.pos_ptr + 4#64).toNat = _
-                              rw [BitVec.toNat_add, show (4#64 : BitVec 64).toNat = 4 from rfl,
-                                Nat.mod_eq_of_lt hp4Lt]
-                            have hlen1 : s1.prob_end.toNat = s1.prob_ptr.toNat + probBs.length :=
-                              hstr.2.2
-                            apply wp_call_of_spec
-                            apply hNext
-                            unfold vals Arg.val; dsimp only
-                            refine ⟨s1, probBs, array64 s0.out_pairs st.outW ⋆ R,
-                              by have := hstr.1
-                                 change st.s.prob_ptr.toNat ≤ s1.pos_ptr.toNat
-                                 rw [hp4]; omega,
-                              hlen1, ?_, ?_⟩
-                            · rw [cecCtxMem_eq_At, hpb]; framecalc using hm1
-                            by_cases hrem2 : s1.pos_ptr.toNat ≤ s1.prob_end.toNat ∧
-                                4 ≤ s1.prob_end.toNat - s1.pos_ptr.toNat
-                            · simp only [hrem2]
-                              intro m2 hm2
-                              let l0 : BitVec 32 :=
-                                (rd32At probBs (st.s.pos_ptr.toNat - st.s.prob_ptr.toNat)).toBitVec
-                              let l1 : BitVec 32 :=
-                                (rd32At probBs (s1.pos_ptr.toNat - s1.prob_ptr.toNat)).toBitVec
-                              rw [cecCtxMem_eq_At] at hm2
-                              sym =>
-                                fsteps_nogrp
-                                · ftactic =>
-                                    have hse2 : { s0 with pos_ptr := s1.pos_ptr + 4#64 } =
-                                        { st.s with pos_ptr := s1.pos_ptr + 4#64 } := by
-                                      calc { s0 with pos_ptr := s1.pos_ptr + 4#64 }
-                                          = { { s0 with pos_ptr := st.s.pos_ptr } with
-                                              pos_ptr := s1.pos_ptr + 4#64 } := rfl
-                                        _ = { st.s with pos_ptr := s1.pos_ptr + 4#64 } := by
-                                            rw [hsEq]
-                                    refine hQ false { st.s with pos_ptr := s1.pos_ptr + 4#64 }
-                                      st.outW _ (by rw [st.houtLen]) hse2 ?_
-                                      (fun h => by cases h)
-                                    have hpb2 : s1.prob_ptr = s0.prob_ptr := hpb
-                                    rw [hpb2] at hm2
-                                    rw [cecCtxMem_eq_At]; framecalc using hm2
-                                · ftactic =>
-                                    have hse2 : { s0 with pos_ptr := s1.pos_ptr + 4#64 } =
-                                        { st.s with pos_ptr := s1.pos_ptr + 4#64 } := by
-                                      calc { s0 with pos_ptr := s1.pos_ptr + 4#64 }
-                                          = { { s0 with pos_ptr := st.s.pos_ptr } with
-                                              pos_ptr := s1.pos_ptr + 4#64 } := rfl
-                                        _ = { st.s with pos_ptr := s1.pos_ptr + 4#64 } := by
-                                            rw [hsEq]
-                                    refine hQ false { st.s with pos_ptr := s1.pos_ptr + 4#64 }
-                                      st.outW _ (by rw [st.houtLen]) hse2 ?_
-                                      (fun h => by cases h)
-                                    have hpb2 : s1.prob_ptr = s0.prob_ptr := hpb
-                                    rw [hpb2] at hm2
-                                    rw [cecCtxMem_eq_At]; framecalc using hm2
-                                · ftactic =>
-                                    have horig : s1.orig_len = s0.orig_len := by
-                                      change st.s.orig_len = s0.orig_len; rw [← hsEq]
-                                    have hl0 : (l0 >>> 1).toNat < s0.orig_len.toNat := by
-                                      rw [← horig]; exact Nat.lt_of_not_le (by assumption)
-                                    have hl1 : (l1 >>> 1).toNat < s0.orig_len.toNat := by
-                                      rw [← horig]; exact Nat.lt_of_not_le (by assumption)
-                                    have hjLtLen : st.j.toNat < st.outW.length := by
-                                      rw [st.houtLen]; exact hjlt
-                                    obtain ⟨st', hj', hs', ho', hr'⟩ :=
-                                      outParseSt_push st hjlt hnoHi l0 l1 hl0 hl1
-                                        hrem.2 hrem2.2 rfl rfl
-                                    sym =>
-                                      fsteps
-                                      ftactic =>
-                                        rw [show st.j + (1 : BitVec 32) = st'.j from hj'.symm]
-                                        refine ih ⟨st', true, l0, l1⟩ _
-                                          (by dsimp only; rw [hj']; bv_omega) trivial ?_
-                                        dsimp only
-                                        rw [hs', ho', ← hpb]
-                                        framecalc
-                            · simp only [hrem2, ↓reduceIte]
+                          fsteps_nogrp
+                          · ftactic =>
+                              refine hQ false _ outW _ hinv.2.2.2.1 hsEq2 ?_
+                                (fun h => by cases h)
+                              rw [cecCtxMem_eq_At]; framecalc using hm2
+                          · ftactic =>
+                              refine hQ false _ outW _ hinv.2.2.2.1 hsEq2 ?_
+                                (fun h => by cases h)
+                              rw [cecCtxMem_eq_At]; framecalc using hm2
+                          · ftactic =>
+                              have horig : s.orig_len = s0.orig_len := by rw [← hsEq]
+                              have hl0 : (l0 >>> 1).toNat < s0.orig_len.toNat := by
+                                rw [← horig]; exact Nat.lt_of_not_le (by assumption)
+                              have hl1 : (l1 >>> 1).toNat < s0.orig_len.toNat := by
+                                rw [← horig]; exact Nat.lt_of_not_le (by assumption)
+                              have hjLtLen : j.toNat < outW.length := by
+                                rw [hinv.2.2.2.1]; exact hjlt
+                              have hinv' := outParseInv_push hinv hjlt hnoHi l0 l1 hl0 hl1
+                                hrem1 hrem2 rfl rfl
                               sym =>
                                 fsteps
                                 ftactic =>
-                                  have hse1 : { s0 with pos_ptr := s1.pos_ptr } = s1 := by
-                                    calc { s0 with pos_ptr := s1.pos_ptr }
-                                        = { { s0 with pos_ptr := st.s.pos_ptr } with
-                                            pos_ptr := st.s.pos_ptr + 4#64 } := rfl
-                                      _ = s1 := by rw [hsEq]
-                                  refine hQ false s1 st.outW _ (by rw [st.houtLen])
-                                    hse1 ?_ (fun h => by cases h)
-                                  rw [hpb] at hm1
-                                  rw [cecCtxMem_eq_At]; framecalc using hm1
-                      · simp only [hrem, ↓reduceIte]
-                        sym =>
-                          fsteps
-                          ftactic =>
-                            refine hQ false st.s st.outW _ (by rw [st.houtLen]) hsEq ?_
-                              (fun h => by cases h)
-                            rw [cecCtxMem_eq_At]; framecalc using hmst
+                                  refine ih ⟨(j + 1#32, { s with pos_ptr := (s.pos_ptr + 4#64) +
+                                      4#64 },
+                                    outW.set j.toNat (BitVec.setWidth 64 l0 |||
+                                      (BitVec.setWidth 64 l1 <<< (32 : BitVec 64))),
+                                    (UInt32.ofBitVec l0, UInt32.ofBitVec l1) :: revOuts),
+                                    true, l0, l1⟩ _
+                                    (by dsimp only; bv_omega) hinv' ?_
+                                  dsimp only; framecalc
             · ftactic =>
-                have hle := st.hjLe
-                have hdone' : ¬st.j.toNat < st.s.n_out.toNat := by assumption
+                rcases hinv with ⟨hsEq, _, hjLe, houtLen, hrevLen, hpair, hpref⟩
+                have hdone' : ¬j.toNat < s.n_out.toNat := by assumption
                 rw [hnout] at hdone'
-                have hdone : st.j.toNat = s0.n_out.toNat := by omega
-                let outs := st.revOuts.reverse
-                have hsEq' := st.hsEq
-                have hOutInv : OutPairsInv st.s st.outW outs := by
-                  refine ⟨by rw [← hsEq']; exact hnoLo, by rw [← hsEq']; exact hnoHi,
-                    by rw [← hsEq']; simp [outs, st.hrevLen, hdone],
-                    by rw [← hsEq']; exact st.houtLen, fun k hk => ?_⟩
-                  rw [← hsEq'] at hk
-                  rw [← hdone] at hk
-                  obtain ⟨p, hp1, hp2, hp3, hp4⟩ := st.hpair k hk
-                  exact ⟨p, hp1, hp2, by rw [← hsEq']; exact hp3, by rw [← hsEq']; exact hp4⟩
+                have hdone : j.toNat = s0.n_out.toNat := by omega
+                let outs := revOuts.reverse
+                have hOutInv : OutPairsInv s outW outs := by
+                  refine ⟨by rw [← hsEq]; exact hnoLo, by rw [← hsEq]; exact hnoHi,
+                    by rw [← hsEq]; simp [outs, hrevLen, hdone],
+                    by rw [← hsEq]; exact houtLen, fun k hk => ?_⟩
+                  rw [← hsEq, ← hdone] at hk
+                  obtain ⟨p, hp1, hp2, hp3, hp4⟩ := hpair k hk
+                  exact ⟨p, hp1, hp2, by rw [← hsEq]; exact hp3, by rw [← hsEq]; exact hp4⟩
                 have hprefEnd : parseOutPairs probBs s0.orig_len.toNat s0.n_out.toNat
                     (s0.pos_ptr.toNat - s0.prob_ptr.toNat) [] =
-                    some (outs, st.s.pos_ptr.toNat - s0.prob_ptr.toNat) := by
-                  rw [st.hpref, hdone, Nat.sub_self]
-                  unfold parseOutPairs
-                  rfl
-                have hpe : st.s.prob_end = s0.prob_end := by rw [← hsEq]
-                have hbeq : (st.s.pos_ptr == st.s.prob_end) =
-                    decide (st.s.pos_ptr = s0.prob_end) := by
-                  rw [hpe]; rfl
-                rw [hbeq]
-                refine hQ (decide (st.s.pos_ptr = s0.prob_end)) st.s st.outW ml st.houtLen hsEq
+                    some (outs, s.pos_ptr.toNat - s0.prob_ptr.toNat) := by
+                  rw [hpref, hdone, Nat.sub_self, hpb]; unfold parseOutPairs; rfl
+                have hpe : s.prob_end = s0.prob_end := by rw [← hsEq]
+                rw [show (s.pos_ptr == s.prob_end) =
+                  decide (s.pos_ptr = s0.prob_end) by rw [hpe]; rfl]
+                refine hQ (decide (s.pos_ptr = s0.prob_end)) s outW ml houtLen hsEq
                   ?_ (fun htrue => ⟨outs, hOutInv, hprefEnd, of_decide_eq_true htrue⟩)
                 rw [cecCtxMem_eq_At]; framecalc using hmst
 

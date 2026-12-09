@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Cec.Witness.Spec.Stages
 public import LeanQbe.T.Examples.Cec.Witness.Proofs.Common
 public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.Header
 public import LeanQbe.T.Examples.Cec.FrontDoor19.Proofs.Parse19
+import LeanQbe.T.Examples.CircuitLib.ByteParse
 import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std
@@ -40,6 +41,7 @@ open LeanQbe.T.Examples.Cec.FrontDoor19.Spec
 open LeanQbe.T.Examples.Cec.FrontDoor19.Proofs
 open LeanQbe.T.Examples.Cec.Witness.Src.ParseAig
 open LeanQbe.T.Examples.Cec.Witness.Spec
+open LeanQbe.T.Examples.CircuitLib.ByteParse
 
 /-! ## 1. Pure Helpers for Latch, Literal, and AND Section Loading -/
 
@@ -53,31 +55,14 @@ private theorem bv64_ofNat_toNat (x : BitVec 64) : BitVec.ofNat 64 x.toNat = x :
 private theorem list_eq_wcU32List_of_prefix {xs : List (BitVec 32)} {acc : Array UInt32} {n : Nat}
     (hLen : xs.length = n) (hAcc : acc.size = n)
     (hPref : ∀ k < n, xs[k]? = some (acc.getD k 0).toBitVec) :
-    xs = wcU32List acc := by
-  apply List.ext_getElem
-  · simp [wcU32List, hLen, hAcc]
-  · intro i h1 h2
-    have hi : i < n := by omega
-    have hP := hPref i hi
-    rw [List.getElem?_eq_getElem h1, Option.some.injEq] at hP
-    have hD : acc.getD i 0 = acc[i]'(by omega) := by simp [Array.getD, show i < acc.size by omega]
-    rw [hD] at hP
-    simpa [wcU32List, Array.getElem_toList] using hP
+    xs = wcU32List acc :=
+  list_eq_array_map_of_prefix (d := 0) hLen hAcc hPref
 
 private theorem list_eq_wcRstBytes_of_prefix {xs : List UInt8} {acc : Array LatchReset} {n : Nat}
     (hLen : xs.length = n) (hAcc : acc.size = n)
     (hPref : ∀ k < n, xs[k]? = some (wcRstByte (acc.getD k .undef))) :
-    xs = wcRstBytes acc := by
-  apply List.ext_getElem
-  · simp [wcRstBytes, hLen, hAcc]
-  · intro i h1 h2
-    have hi : i < n := by omega
-    have hP := hPref i hi
-    rw [List.getElem?_eq_getElem h1, Option.some.injEq] at hP
-    have hD : acc.getD i .undef = acc[i]'(by omega) := by
-      simp [Array.getD, show i < acc.size by omega]
-    rw [hD] at hP
-    simpa [wcRstBytes, Array.getElem_toList] using hP
+    xs = wcRstBytes acc :=
+  list_eq_array_map_of_prefix (d := .undef) hLen hAcc hPref
 
 private theorem list_eq_wcAndsFlat_of_prefix {xs : List (BitVec 32)}
     {acc : Array (UInt32 × UInt32)} {n : Nat}
@@ -89,172 +74,21 @@ private theorem list_eq_wcAndsFlat_of_prefix {xs : List (BitVec 32)}
   apply List.ext_getElem
   · rw [wcAndsFlat_length, hLen, hAcc]
   · intro i h1 h2
-    have hi : i < 2 * n := by omega
+    have hk : i / 2 < acc.size := by omega
+    have hD : acc.getD (i / 2) (0, 0) = acc[i / 2] := by simp [Array.getD, hk]
     by_cases hEv : i % 2 = 0
-    · have hk : i / 2 < acc.size := by omega
-      have heq : i = 2 * (i / 2) := by omega
-      have hG := wcAndsFlat_get_even (ands := acc) hk
-      have hP := (hPref (i / 2) (by omega)).1
-      have hD : acc.getD (i / 2) (0, 0) = acc[i / 2] := by simp [Array.getD, hk]
-      rw [hD] at hP
-      have hX : xs[i]'h1 = xs[2 * (i / 2)]'(by omega) := by congr 1
+    · have hP := (hPref (i / 2) (by omega)).1
+      rw [hD, List.getElem?_eq_getElem (by omega), Option.some.injEq] at hP
+      have hX : xs[i]'h1 = xs[2 * (i / 2)]'(by omega) := by congr 1; omega
       have hW : (wcAndsFlat acc)[i]'h2 = (wcAndsFlat acc)[2 * (i / 2)]'(by
-        rw [wcAndsFlat_length]; omega) := by congr 1
-      rw [hX, hW, hG]
-      rw [List.getElem?_eq_getElem (by omega), Option.some.injEq] at hP
-      exact hP
-    · have hk : i / 2 < acc.size := by omega
-      have heq : i = 2 * (i / 2) + 1 := by omega
-      have hG := wcAndsFlat_get_odd (ands := acc) hk
-      have hP := (hPref (i / 2) (by omega)).2
-      have hD : acc.getD (i / 2) (0, 0) = acc[i / 2] := by simp [Array.getD, hk]
-      rw [hD] at hP
-      have hX : xs[i]'h1 = xs[2 * (i / 2) + 1]'(by omega) := by congr 1
+        rw [wcAndsFlat_length]; omega) := by congr 1; omega
+      rw [hX, hW, wcAndsFlat_get_even (ands := acc) hk, hP]
+    · have hP := (hPref (i / 2) (by omega)).2
+      rw [hD, List.getElem?_eq_getElem (by omega), Option.some.injEq] at hP
+      have hX : xs[i]'h1 = xs[2 * (i / 2) + 1]'(by omega) := by congr 1; omega
       have hW : (wcAndsFlat acc)[i]'h2 = (wcAndsFlat acc)[2 * (i / 2) + 1]'(by
-        rw [wcAndsFlat_length]; omega) := by congr 1
-      rw [hX, hW, hG]
-      rw [List.getElem?_eq_getElem (by omega), Option.some.injEq] at hP
-      exact hP
-
-private theorem parseLatchesAux_step_nl {bs : List UInt8} {I M total idx pos pos1 : Nat}
-    {accN : Array UInt32} {accR : Array LatchReset} {nxt : UInt32}
-    (hIdx : idx < total) (hDec : parseDec bs pos = some (nxt, pos1))
-    (hNxt : nxt.toNat ≤ 2 * M + 1) (hp1 : pos1 < bs.length) (hCh : bs[pos1] = 10) :
-    parseLatchesAux bs I M total idx pos accN accR =
-      parseLatchesAux bs I M total (idx + 1) (pos1 + 1)
-        (accN.push nxt) (accR.push .zero) := by
-  rw [parseLatchesAux_one_step hIdx]
-  unfold parseOneLatch
-  have hN : ¬ 2 * M + 1 < nxt.toNat := by omega
-  simp [hDec, hN, hp1, hCh]
-
-private theorem parseLatchesAux_step_sp {bs : List UInt8}
-    {I M total idx pos pos1 pos2 pos3 : Nat}
-    {accN : Array UInt32} {accR : Array LatchReset} {nxt rst : UInt32} {r : LatchReset}
-    (hIdx : idx < total) (hDec : parseDec bs pos = some (nxt, pos1))
-    (hNxt : nxt.toNat ≤ 2 * M + 1) (hp1 : pos1 < bs.length) (hCh : bs[pos1] = 32)
-    (hRst : parseDec bs (pos1 + 1) = some (rst, pos2))
-    (hNl : parseCh bs pos2 10 = some pos3)
-    (hLr : (if rst == 0 then some LatchReset.zero
-            else if rst == 1 then some LatchReset.one
-            else if rst.toNat == 2 * (I + 1 + idx) then some LatchReset.undef
-            else none) = some r) :
-    parseLatchesAux bs I M total idx pos accN accR =
-      parseLatchesAux bs I M total (idx + 1) pos3 (accN.push nxt) (accR.push r) := by
-  rw [parseLatchesAux_one_step hIdx]
-  unfold parseOneLatch
-  have hN : ¬ 2 * M + 1 < nxt.toNat := by omega
-  have hNe10 : (bs[pos1] == 10) = false := by rw [hCh]; decide
-  have hEq32 : (bs[pos1] == 32) = true := by rw [hCh]; decide
-  simp only [hDec, hN, ↓reduceIte, hp1, ↓reduceDIte, hNe10, Bool.false_eq_true, hEq32, hRst, hNl]
-  by_cases h0 : (rst == 0) = true
-  · simp [h0] at hLr ⊢; subst hLr; rfl
-  · by_cases h1 : (rst == 1) = true
-    · simp [h0, h1] at hLr ⊢; subst hLr; rfl
-    · by_cases h2 : (rst.toNat == 2 * (I + 1 + idx)) = true
-      · simp [h0, h1, h2] at hLr ⊢; subst hLr; rfl
-      · simp [h0, h1, h2] at hLr
-
-private theorem parseLitSecAux_step_wc {bs : List UInt8} {M rem pos pos1 pos2 : Nat}
-    {acc : Array UInt32} {lit : UInt32}
-    (hDec : parseDec bs pos = some (lit, pos1)) (hMax : lit.toNat ≤ 2 * M + 1)
-    (hCh : parseCh bs pos1 10 = some pos2) :
-    parseLitSecAux bs M (rem + 1) pos acc =
-      parseLitSecAux bs M rem pos2 (acc.push lit) := by
-  unfold parseLitSecAux
-  conv => lhs; unfold parseAigOutsAux
-  have hN : ¬ 2 * M + 1 < lit.toNat := by omega
-  simp [hDec, hN, hCh]
-
-private theorem parseAigAndsAux_step_wc {bs : List UInt8} {I L total j pos pos1 pos2 : Nat}
-    {acc : Array (UInt32 × UInt32)} {d0 d1 : UInt32}
-    (hj : j < total)
-    (hV0 : parseVarint bs pos = some (d0, pos1))
-    (hd0Ne : d0 ≠ 0) (hd0Le : d0.toNat ≤ 2 * (I + L + 1 + j))
-    (hV1 : parseVarint bs pos1 = some (d1, pos2))
-    (hd1Le : d1.toNat ≤ 2 * (I + L + 1 + j) - d0.toNat) :
-    parseAigAndsAux bs I L total j pos acc =
-      parseAigAndsAux bs I L total (j + 1) pos2
-        (acc.push (UInt32.ofNat (2 * (I + L + 1 + j) - d0.toNat - d1.toNat),
-          UInt32.ofNat (2 * (I + L + 1 + j) - d0.toNat))) := by
-  conv => lhs; unfold parseAigAndsAux
-  have h0b : (d0 == 0) = false := beq_false_of_ne hd0Ne
-  have h1 : ¬ 2 * (I + L + 1 + j) < d0.toNat := by omega
-  have h2 : ¬ 2 * (I + L + 1 + j) - d0.toNat < d1.toNat := by omega
-  simp [hj, hV0, h0b, h1, hV1, h2]
-
-private theorem parseLitSecAux_size {bs : List UInt8} {M : Nat} :
-    ∀ k pos (acc arr : Array UInt32) pEnd,
-      parseLitSecAux bs M k pos acc = some (arr, pEnd) →
-      arr.size = acc.size + k := by
-  intro k
-  induction k with
-  | zero =>
-    intro pos acc arr pEnd h
-    unfold parseLitSecAux parseAigOutsAux at h
-    simp only [Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, _⟩; simp
-  | succ k ih =>
-    intro pos acc arr pEnd h
-    unfold parseLitSecAux parseAigOutsAux at h
-    rcases hd : parseDec bs pos with _ | ⟨lit, p1⟩; · simp [hd] at h
-    simp only [hd] at h
-    split at h
-    · cases h
-    · rcases hc : parseCh bs p1 10 with _ | p2; · simp [hc] at h
-      simp only [hc] at h
-      have hSub := ih p2 (acc.push lit) arr pEnd h
-      simp only [Array.size_push] at hSub
-      omega
-
-private theorem list_getElem?_set_of_lt {α : Type} {xs : List α} {idx k : Nat} {v : α}
-    (hidx : idx < xs.length) :
-    (xs.set idx v)[k]? = if k = idx then some v else xs[k]? := by
-  by_cases hEq : k = idx
-  · subst hEq
-    simp only [↓reduceIte]
-    rw [List.getElem?_eq_getElem (by simp [hidx]), List.getElem_set_self]
-  · simp only [hEq, ↓reduceIte]
-    exact List.getElem?_set_ne (Ne.symm hEq)
-
-private theorem array_getD_push_of_eq {α : Type} {a : Array α} {x d : α} {k : Nat}
-    (hk : k = a.size) : (a.push x).getD k d = x := by
-  subst hk; simp [Array.getD]
-
-private theorem array_getD_push_of_lt {α : Type} {a : Array α} {x d : α} {k : Nat}
-    (hk : k < a.size) : (a.push x).getD k d = a.getD k d := by
-  simp [Array.getD, hk, show k < a.size + 1 by omega, Array.getElem_push_lt hk]
-
-private theorem int_toBytes1_bv8 (x : BitVec 8) : Int.toBytes 1 x.toInt = [UInt8.ofBitVec x] := by
-  simp only [Int.toBytes, Int.take]
-  congr 1
-  apply UInt8.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
-  have hlt := x.isLt
-  have heq : (x.toInt % (2 ^ 8 : Int)).toNat = x.toNat := by
-    rw [BitVec.toInt_eq_toNat_cond]; split <;> omega
-  rw [UInt8.toNat_toBitVec, UInt8.toNat_ofNat', heq, Nat.mod_eq_of_lt hlt]
-
-private theorem list_take_set_drop_byte {xs : List UInt8} {idx : Nat} {x : BitVec 8}
-    (hidx : idx < xs.length) :
-    xs.take idx ++ Int.toBytes 1 x.toInt ++ xs.drop (idx + 1) =
-      xs.set idx (UInt8.ofBitVec x) := by
-  rw [int_toBytes1_bv8]
-  apply List.ext_getElem
-  · simp; omega
-  · intro i h1 h2
-    simp only [List.length_set] at h2
-    by_cases hi1 : i < idx
-    · rw [List.getElem_append_left (by simp; omega),
-        List.getElem_append_left (by simp; omega),
-        List.getElem_take, List.getElem_set_ne (by omega)]
-    · by_cases hi2 : i = idx
-      · subst hi2
-        rw [List.getElem_append_left (by simp; omega),
-          List.getElem_append_right (by simp; omega)]
-        simp [show i ≤ xs.length by omega]
-      · rw [List.getElem_append_right (by simp; omega),
-          List.getElem_drop, List.getElem_set_ne (by omega)]
-        congr 1; simp; omega
+        rw [wcAndsFlat_length]; omega) := by congr 1; omega
+      rw [hX, hW, wcAndsFlat_get_odd (ands := acc) hk, hP]
 
 /-! ## 2. `wc_load_latches_wp` -/
 
@@ -357,44 +191,11 @@ public theorem wc_load_latches_wp (Γ : Env)
                          by simp [hAccR]; omega,
                          fun k hk => by
                            rw [hIdxAdd] at hk
-                           rw [list_getElem?_set_of_lt (by omega)]
-                           by_cases hkEq : k = idx.toNat
-                           · subst hkEq
-                             simp only [↓reduceIte, Array.size_push, hAccN,
-                               show idx.toNat < idx.toNat + 1 by omega, ↓reduceDIte]
-                             change some nxt1 =
-                               some ((accN.push (UInt32.ofBitVec nxt1))[idx.toNat]'(by
-                                 simp; omega)).toBitVec
-                             simp [Array.getElem_push, hAccN]
-                           · have hkLt : k < idx.toNat := by omega
-                             simp only [hkEq, ↓reduceIte]
-                             rw [hPrefN k hkLt]
-                             have hLtN : k < accN.size := by omega
-                             simp only [Array.size_push, hLtN,
-                               show k < accN.size + 1 by omega, ↓reduceDIte]
-                             change some (accN[k]'hLtN).toBitVec =
-                               some ((accN.push (UInt32.ofBitVec nxt1))[k]'(by
-                                 simp; omega)).toBitVec
-                             rw [Array.getElem_push_lt hLtN],
+                           exact list_set_pref_push (by omega) hAccN rfl hPrefN k hk,
                          fun k hk => by
                            rw [hIdxAdd] at hk
-                           rw [list_getElem?_set_of_lt (by omega)]
-                           by_cases hkEq : k = idx.toNat
-                           · subst hkEq
-                             simp only [↓reduceIte, Array.size_push, hAccR,
-                               show idx.toNat < idx.toNat + 1 by omega, ↓reduceDIte, hCls]
-                             change some (wcRstByte r) =
-                               some (wcRstByte ((accR.push r)[idx.toNat]'(by simp; omega)))
-                             simp [Array.getElem_push, hAccR]
-                           · have hkLt : k < idx.toNat := by omega
-                             simp only [hkEq, ↓reduceIte]
-                             rw [hPrefR k hkLt]
-                             have hLtR : k < accR.size := by omega
-                             simp only [Array.size_push, hLtR,
-                               show k < accR.size + 1 by omega, ↓reduceDIte]
-                             change some (wcRstByte (accR[k]'hLtR)) =
-                               some (wcRstByte ((accR.push r)[k]'(by simp; omega)))
-                             rw [Array.getElem_push_lt hLtR],
+                           exact list_set_pref_push (by omega) hAccR
+                             (by rw [hCls, UInt8.ofBitVec_toBitVec]) hPrefR k hk,
                          by rw [hIdxAdd]; exact hPNext,
                          by
                            rw [bytesMem_eq_bytes s.lrst _ (by simp [hLrLen]; omega)]
@@ -563,18 +364,14 @@ public theorem wc_load_lits_wp (Γ : Env)
                   parseLitSecAux aigBs s.M.toNat (cnt.toNat - (j.toNat + 1)) p2.toNat
                     (acc.push (UInt32.ofBitVec lit1)) := by
                 rw [hParse, hRem]
-                exact parseLitSecAux_step_wc hDec hLitLe hCh
+                exact parseLitSecAux_step hDec hLitLe hCh
               refine ⟨(curDst.set j.toNat lit1, acc.push (UInt32.ofBitVec lit1)),
                 ⟨by rw [hJAdd]; omega,
                  by simp [hDstLen],
                  by simp [hAcc]; omega,
                  fun k hk => by
                    rw [hJAdd] at hk
-                   rw [list_getElem?_set_of_lt (by omega)]
-                   by_cases hkEq : k = j.toNat
-                   · subst hkEq; simp [array_getD_push_of_eq hAcc.symm]
-                   · have hkLt : k < j.toNat := by omega
-                     simp [hkEq, array_getD_push_of_lt (by omega : k < acc.size), hPref k hkLt],
+                   exact list_set_pref_push (by omega) hAcc rfl hPref k hk,
                  by rw [hJAdd]; exact hPNext,
                  by framecalc⟩,
                 by rw [hJAdd]; omega⟩
@@ -743,7 +540,7 @@ public theorem wc_load_ands_wp (Γ : Env)
                         d0.toNat - d1.toNat),
                       UInt32.ofNat (2 * (s.I.toNat + s.L.toNat + 1 + j.toNat) - d0.toNat))) := by
                 rw [hParse]
-                exact parseAigAndsAux_step_wc hJLt hV0 hd0Ne hd0Le hV1 hd1Le
+                exact parseAigAndsAux_step hJLt hV0 hd0Ne hd0Le hV1 hd1Le
               have h2j : (2#32 * j).toNat = 2 * j.toNat := by
                 have : 2 * j.toNat < 2 ^ 32 := by omega
                 bv_omega

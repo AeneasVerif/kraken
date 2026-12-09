@@ -319,17 +319,19 @@ theorem cecLinked_moduleOk (K : Module)
     · exact Env.linkUnion_inl (mem_k_sigs hSigs sig_k_solve_bytes)
         (fullEnv_solve_bytes_of (cecEnv_elim_at 50 _ rfl h))
 
+private theorem kissatPlan_fnSigs_eq :
+    (kissatModule.inlinePlan fullPlan).fns.map Fn.sig = kissatModule.fns.map Fn.sig := by
+  have hs := Module.inlinePlan_sigs kissatModule fullPlan
+  simpa only [Module.sigs, Module.inlinePlan, kissatModule, List.map_nil, List.append_nil] using hs
+
 /-- Un-inlined closed `ModuleOk` (`K := kissatModule`). -/
 theorem cecLinked_uninl_moduleOk : ModuleOk cecLinkedEnv cecLinkedMod :=
   cecLinked_moduleOk kissatModule full_moduleOk rfl rfl rfl
 
 /-- Plan-inlined closed `ModuleOk` (`K := kissatModule.inlinePlan fullPlan`, ready for M4). -/
-theorem cecPlanLinked_moduleOk : ModuleOk cecPlanLinkedEnv cecPlanLinkedMod := by
-  refine cecLinked_moduleOk (kissatModule.inlinePlan fullPlan)
-    (Module.inlinePlan_ok fullPlan full_moduleOk) rfl rfl ?_
-  have hs := Module.inlinePlan_sigs kissatModule fullPlan
-  simp only [Module.sigs, Module.inlinePlan, kissatModule, List.map_nil, List.append_nil] at hs
-  exact hs
+theorem cecPlanLinked_moduleOk : ModuleOk cecPlanLinkedEnv cecPlanLinkedMod :=
+  cecLinked_moduleOk (kissatModule.inlinePlan fullPlan)
+    (Module.inlinePlan_ok fullPlan full_moduleOk) rfl rfl kissatPlan_fnSigs_eq
 
 /-! ## 4. Top-Level Linked Soundness & Entry Membership -/
 
@@ -433,13 +435,10 @@ theorem cec_check_bytes_planLinked_sound
       Q (res, ()) m') :
     Func.wp (Env.ofModule cecPlanLinkedMod cecPlanLinkedEnv)
       Src.Driver.cec_check_bytes_body
-      (probPtr, probLen, hintsPtr, hintsLen, workPtr, workCap, ()) m Q (fun _ _ _ _ => False) := by
-  refine cec_check_bytes_linked_sound_of (kissatModule.inlinePlan fullPlan)
-    (Module.inlinePlan_ok fullPlan full_moduleOk) rfl rfl ?_
+      (probPtr, probLen, hintsPtr, hintsLen, workPtr, workCap, ()) m Q (fun _ _ _ _ => False) :=
+  cec_check_bytes_linked_sound_of (kissatModule.inlinePlan fullPlan)
+    (Module.inlinePlan_ok fullPlan full_moduleOk) rfl rfl kissatPlan_fnSigs_eq
     probPtr probLen hintsPtr hintsLen workPtr workCap probBs hintsBs workBs R m Q
     hplen hhlen hwlen hm hQ
-  have hs := Module.inlinePlan_sigs kissatModule fullPlan
-  simp only [Module.sigs, Module.inlinePlan, kissatModule, List.map_nil, List.append_nil] at hs
-  exact hs
 
 end LeanQbe.T.Examples.Cec.KissatLink
