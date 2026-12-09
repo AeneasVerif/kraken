@@ -28,12 +28,43 @@ Direct-fast total-correctness soundness (`<= std3`, `0` `FastInterp.Instr`/`Call
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.FastInterp.RB64
 
 open LeanQbe.T
 open LeanQbe.T.FastInterp
+
+private theorem none_ne_some_absurd {α : Type _} {x : α} {P : Prop}
+    (h : (none : Option α) = some x) : P := by cases h
+
+private theorem mem_instrSuccs_fallthrough {entry n k : Nat} {ins : Instr}
+    (hnt : ins.isTerminator = false) (hk1 : k + 1 < n) :
+    k + 1 ∈ instrSuccs entry n k ins := by
+  unfold instrSuccs; rw [hnt]; cases ins.tgt? <;> simp [hk1]
+
+private theorem isCopyInstr_inv {ins : Instr} {d a : Slot}
+    (h : isCopyInstr ins = some (d, a)) : ins = .core (.mov d a) := by
+  cases ins with
+  | core c => cases c <;> first | (cases h; rfl) | exact none_ne_some_absurd h
+  | opt _ | amode _ | fbr _ => exact none_ne_some_absurd h
+
+private theorem instrCallInfo?_inv {ins : Instr} {f : UInt32} {ab rb : Slot}
+    (h : instrCallInfo? ins = some (f, ab, rb)) : ins = .core (.bcall f ab rb) := by
+  cases ins with
+  | core c => cases c <;> first | (cases h; rfl) | exact none_ne_some_absurd h
+  | opt _ | amode _ | fbr _ => exact none_ne_some_absurd h
+
+private theorem tgt_some_def0_none {ins : Instr} {tgt : UInt32} {sd0 : Slot}
+    (htq : ins.tgt? = some tgt) (hd0 : instrDef0? ins = some sd0)
+    (hinc : isIncjlt? ins = none) : False := by
+  cases ins with
+  | core c =>
+    dsimp only [Instr.tgt?, CoreOp.tgt?, instrDef0?, CoreOp.def0?] at htq hd0
+    cases c <;> first | exact none_ne_some_absurd hd0 | exact none_ne_some_absurd htq
+  | opt o => cases o <;> exact none_ne_some_absurd htq
+  | amode a => cases a <;> exact none_ne_some_absurd htq
+  | fbr f =>
+    dsimp only [instrDef0?, FbrOp.def0?, isIncjlt?] at hd0 hinc
+    cases f <;> first | (cases hinc; done) | exact none_ne_some_absurd hd0
 
 /-! ## 1. Validator Extraction, `slotAlloc_wf`, `slotAlloc_closed`, & `slotAlloc_fn_spec` -/
 
@@ -130,7 +161,7 @@ private theorem buildAllSlotFns_inv {P : Prog} {builds : Array FnSliceBuild} {to
     (fun _ hk => absurd hk (Nat.not_lt_zero _)) rfl h
 
 /-- `RB64.slotAlloc` preserves `Prog.wf`. -/
-theorem slotAlloc_wf (P : Prog) (hwf : P.wf = true) : (slotAlloc P).wf = true := by
+public theorem slotAlloc_wf (P : Prog) (hwf : P.wf = true) : (slotAlloc P).wf = true := by
   unfold slotAlloc
   split
   · exact hwf
@@ -155,7 +186,8 @@ theorem slotAlloc_wf (P : Prog) (hwf : P.wf = true) : (slotAlloc P).wf = true :=
       exact ⟨hlo, hsz ▸ hhi, (hcm (tgt.toNat - P.fns[k].entry.toNat) hhi).1⟩
 
 /-- `RB64.slotAlloc` preserves `Prog.closed`. -/
-theorem slotAlloc_closed (P : Prog) (hcl : P.closed = true) : (slotAlloc P).closed = true := by
+public theorem slotAlloc_closed (P : Prog) (hcl : P.closed = true) :
+    (slotAlloc P).closed = true := by
   unfold slotAlloc
   split
   · exact hcl
@@ -171,7 +203,7 @@ theorem slotAlloc_closed (P : Prog) (hcl : P.closed = true) : (slotAlloc P).clos
         exact (checkFnSlotAlloc_props (hok k (hbsz ▸ hk)).2.alloc_ok).2.2.2.2.2.2.1
 
 /-- `RB64.slotAlloc` preserves function names, entry lookup, arity, and return count. -/
-theorem slotAlloc_fn_spec (P : Prog) (name : String) {idx : Nat} {fn : FnInfo}
+public theorem slotAlloc_fn_spec (P : Prog) (name : String) {idx : Nat} {fn : FnInfo}
     (hfind : P.findFn name = some idx) (hfn : P.fns[idx]? = some fn) :
     let P' := slotAlloc P
     P'.findFn name = some idx ∧
@@ -199,7 +231,7 @@ theorem slotAlloc_fn_spec (P : Prog) (name : String) {idx : Nat} {fn : FnInfo}
       · dsimp only; rw [(hok idx hlt).1, hfn_eq]
 
 /-- `RB64.slotAlloc` preserves `Prog.findFn`. -/
-theorem slotAlloc_findFn (P : Prog) (name : String) :
+public theorem slotAlloc_findFn (P : Prog) (name : String) :
     (slotAlloc P).findFn name = P.findFn name := by
   unfold slotAlloc
   split
@@ -593,8 +625,8 @@ private theorem SACtx.step_sim_skip {P : Prog} (ctx : SACtx P)
       constBranchDir_sound hins_wf hfr.vc_ok hcDir
     have hs1 : step P s = .next { s with pc := P.fns[idx].entry.toNat + (k + 1) } := by
       rw [hstep_s, hex]; simp only [Bool.false_eq_true, ↓reduceIte, hpc, Nat.add_assoc]
-    have hk1_mem : k + 1 ∈ instrSuccs P.fns[idx].entry.toNat (ctx.slice hidx).size k ins := by
-      unfold instrSuccs; rw [hnt]; cases ins.tgt? <;> simp [hk1]
+    have hk1_mem : k + 1 ∈ instrSuccs P.fns[idx].entry.toNat (ctx.slice hidx).size k ins :=
+      mem_instrSuccs_fallthrough hnt hk1
     have houtVC_eq :
         (if constBranchDir (fun sl => (cert.vConst.getD k #[]).getD sl.toNat none) ins ==
             some false
@@ -618,10 +650,7 @@ private theorem SACtx.step_sim_skip {P : Prog} (ctx : SACtx P)
     | none => rw [hcpEq] at hcp; cases hcp
     | some pair =>
       rcases pair with ⟨d, a⟩
-      have hins_mov : ins = .core (.mov d a) := by
-        cases ins with
-        | core c => cases c <;> cases hcpEq; rfl
-        | opt _ | amode _ | fbr _ => cases hcpEq
+      have hins_mov : ins = .core (.mov d a) := isCopyInstr_inv hcpEq
       have hcDirF : (constBranchDir (fun sl => (cert.vConst.getD k #[]).getD sl.toNat none) ins ==
           some false) = false := by rw [hins_mov]; rfl
       rw [hcDirF] at hedge; simp only [Bool.false_eq_true, ↓reduceIte] at hedge
@@ -635,9 +664,8 @@ private theorem SACtx.step_sim_skip {P : Prog} (ctx : SACtx P)
       have hs1 : step P s =
           .next { s with pc := P.fns[idx].entry.toNat + (k + 1), frame := f1 } := by
         rw [hstep_s, hins_mov]; dsimp only [execIns, execCore]; rw [hpc, Nat.add_assoc]
-      have hk1_mem : k + 1 ∈ instrSuccs P.fns[idx].entry.toNat (ctx.slice hidx).size k ins := by
-        rw [hins_mov]; simp [instrSuccs, Instr.isTerminator, CoreOp.isTerminator, Instr.tgt?,
-          CoreOp.tgt?, hk1]
+      have hk1_mem : k + 1 ∈ instrSuccs P.fns[idx].entry.toNat (ctx.slice hidx).size k ins :=
+        mem_instrSuccs_fallthrough (by rw [hins_mov]; rfl) hk1
       have houtVC := nextOutVCFast_ok hins_wf hfr.f_len hfr.vc_sz hfr.vc_ok
         (by rw [hins_mov]; rfl)
         (Or.inr (Or.inl ⟨d, AVM.frameGet s.frame a, by rw [hins_mov]; rfl, by rw [hins_mov]; rfl,
@@ -678,10 +706,7 @@ private theorem SACtx.step_sim_skip {P : Prog} (ctx : SACtx P)
       cases hcpEq : isCopyInstr ins with
       | some pair =>
         rcases pair with ⟨d, a⟩
-        have hins_mov : ins = .core (.mov d a) := by
-          cases ins with
-          | core c => cases c <;> cases hcpEq; rfl
-          | opt _ | amode _ | fbr _ => cases hcpEq
+        have hins_mov : ins = .core (.mov d a) := isCopyInstr_inv hcpEq
         have hsd_eq : sd0 = d := Option.some.inj (hd0.symm.trans (by rw [hins_mov]; rfl))
         subst sd0
         have hwf_mov :
@@ -814,7 +839,9 @@ private theorem SACtx.step_sim_call {P : Prog} (ctx : SACtx P)
       rw [hins_call] at hspec
       dsimp only [evalConstInstr, CoreOp.evalConst] at hspec
       cases hj : isJmp? ins' with
-      | some tgt' => rw [hj] at hspec; simp [constBranchDir, CoreOp.constBranchDir] at hspec
+      | some tgt' =>
+        rw [hj] at hspec; dsimp only [constBranchDir, CoreOp.constBranchDir] at hspec
+        cases hspec
       | none => rw [hj] at hspec; dsimp only [checkCoreSpec] at hspec; cases hspec
   rcases hins'_call with ⟨hins'_eq, huseM_raw, hextra_c⟩
   have hwf_c := hins_wf
@@ -864,9 +891,8 @@ private theorem SACtx.step_sim_call {P : Prog} (ctx : SACtx P)
     have hpm1 : (ctx.b hidx).pcMap.getD (k + 1) 0 = jA + 1 := by
       have hnt' : isTerm ins' = false := by rw [hins'_eq]; rfl
       simpa [hk1, hnt'] using hfallChk
-    have hk1_mem : k + 1 ∈ instrSuccs P.fns[idx].entry.toNat (ctx.slice hidx).size k ins := by
-      rw [hins_call]; simp [instrSuccs, Instr.isTerminator, CoreOp.isTerminator, Instr.tgt?,
-        CoreOp.tgt?, hk1]
+    have hk1_mem : k + 1 ∈ instrSuccs P.fns[idx].entry.toNat (ctx.slice hidx).size k ins :=
+      mem_instrSuccs_fallthrough (by rw [hins_call]; rfl) hk1
     have hfoldF : (constBranchDir (fun sl => vc.getD sl.toNat none) ins == some true &&
         ins' == .core (.jmp ((instrTgt? ins).getD 0))) = false := by
       rw [hins_call]; rfl
@@ -993,7 +1019,8 @@ private theorem SACtx.step_sim_call {P : Prog} (ctx : SACtx P)
           Bool.not_eq_true', beq_iff_eq] at hel
         rcases hel with ⟨⟨hma, hcv_eq⟩, hout'⟩
         have hnd_v : isDefSlot P.fns ins v = false := by
-          unfold isDefSlot; rw [hins_call]; simp [instrCallInfo?, CoreOp.callInfo?, hgetC, hinB]
+          unfold isDefSlot; rw [hins_call]
+          dsimp only [instrCallInfo?, CoreOp.callInfo?]; simp [hgetC, hinB]
         have hlk := hlback (k + 1) hk1_mem v hv hl1 hnd_v
         have hout'_p : ¬ (retB.toNat ≤ (((ctx.cmap hidx).getD (k + 1) #[]).getD v 0).toNat ∧
             (((ctx.cmap hidx).getD (k + 1) #[]).getD v 0).toNat <
@@ -1062,7 +1089,9 @@ private theorem SACtx.step_sim_ret {P : Prog} (ctx : SACtx P)
       rw [hins_ret] at hspec
       dsimp only [evalConstInstr, CoreOp.evalConst] at hspec
       cases hj : isJmp? ins' with
-      | some tgt' => rw [hj] at hspec; simp [constBranchDir, CoreOp.constBranchDir] at hspec
+      | some tgt' =>
+        rw [hj] at hspec; dsimp only [constBranchDir, CoreOp.constBranchDir] at hspec
+        cases hspec
       | none => rw [hj] at hspec; dsimp only [checkCoreSpec] at hspec; cases hspec
   rcases hins'_ret with ⟨hins'_eq, huseM_raw, hsm⟩
   have hwf_r := hins_wf
@@ -1255,7 +1284,7 @@ private theorem SACtx.step_sim_kept {P : Prog} (ctx : SACtx P)
                 | _ => rw [hinsC] at hti; cases hti
               | opt _ | amode _ | fbr _ => rw [hinsC] at hti; cases hti
           have hk1 := hclosed_nt hnt
-          unfold instrSuccs; rw [hnt]; cases ins.tgt? <;> simp [hk1]
+          exact mem_instrSuccs_fallthrough hnt hk1
         | true =>
           obtain ⟨tgt, htq, rfl⟩ := htk rfl
           cases hti : ins.isTerminator <;>
@@ -1282,10 +1311,7 @@ private theorem SACtx.step_sim_kept {P : Prog} (ctx : SACtx P)
       | none => rfl
       | some ct =>
         exfalso; rcases ct with ⟨f', ab', rb'⟩
-        have hi' : ins' = .core (.bcall f' ab' rb') := by
-          cases ins' with
-          | core c => cases c <;> cases hci'; rfl
-          | opt _ | amode _ | fbr _ => cases hci'
+        have hi' : ins' = .core (.bcall f' ab' rb') := instrCallInfo?_inv hci'
         rw [hi'] at hexS'
         dsimp only [remapInstr, CoreOp.remapTgt, execIns, execCore] at hexS'
         cases hg : ctx.P'.fns[f'.toNat]? with
@@ -1343,15 +1369,7 @@ private theorem SACtx.step_sim_kept {P : Prog} (ctx : SACtx P)
             | true =>
               exfalso
               obtain ⟨tgt, htq, _⟩ := htk rfl
-              cases ins with
-              | core c =>
-                dsimp only [Instr.tgt?, CoreOp.tgt?, instrDef0?, CoreOp.def0?] at htq hd0
-                cases c <;> first | (cases hd0; done) | (cases htq; done)
-              | opt o => cases o <;> cases htq
-              | amode a => cases a <;> cases htq
-              | fbr f =>
-                dsimp only [instrDef0?, FbrOp.def0?, isIncjlt?] at hd0 hinc
-                cases f <;> first | (cases hinc; done) | (cases hd0; done)
+              exact tgt_some_def0_none htq hd0 hinc
           cases hev : evalConstInstr (fun sl => vc.getD sl.toNat none) ins with
           | none =>
             intro v hv c hc
@@ -1787,10 +1805,7 @@ private theorem SACtx.step_sim {P : Prog} (ctx : SACtx P)
       cases hcall : instrCallInfo? ins with
       | some callTriple =>
         rcases callTriple with ⟨fnIdx, argBase, retBase⟩
-        have hins_call : ins = .core (.bcall fnIdx argBase retBase) := by
-          cases hinsC : ins with
-          | core c => rw [hinsC] at hcall; cases c <;> cases hcall; rfl
-          | opt _ | amode _ | fbr _ => rw [hinsC] at hcall; cases hcall
+        have hins_call : ins = .core (.bcall fnIdx argBase retBase) := instrCallInfo?_inv hcall
         exact ctx.step_sim_call hidx hpc hpcA hrc hrc'A hmemA hsA hpfxRun hstep_s hcode'A
           hins_call hins_wf hins'_wf huseL hlback hclosed_nt hcmAll hcp_fast hliveIdx_get
           hfrA hspec hfallChk hsuccsChk
@@ -1818,7 +1833,7 @@ private def SACtx.simSpec {P : Prog} (ctx : SACtx P) : ProgSimSpec P ctx.P' wher
 /-- **Top-level soundness of `RB64.slotAlloc` (`<= std3`, zero `FastInterp.Instr`/`CallBank`):**
 Every terminating `RB64.run` on a well-formed, closed `P : RB64.Prog` terminates with identical
 return words and memory on `RB64.slotAlloc P`. -/
-theorem slotAlloc_sound {P : Prog} (hwf : P.wf = true) (hcl : P.closed = true)
+public theorem slotAlloc_sound {P : Prog} (hwf : P.wf = true) (hcl : P.closed = true)
     {entry : String} {args : List UInt64} {m m' : Mem 64} {res : List UInt64} {fuel : Nat}
     (hrun : run P fuel (init P entry args m) = .done res m') :
     ∃ steps, run (slotAlloc P) steps (init (slotAlloc P) entry args m) = .done res m' := by
@@ -1876,7 +1891,7 @@ private theorem foldSlotBuilds_eq_buildAllSlotFns (P : Prog)
       simp only [hLt, ↓reduceDIte]
 
 /-- `RB64.slotAllocPar` returns the exact bit-identical `RB64.Prog` as `RB64.slotAlloc P`. -/
-theorem slotAllocPar_eq (P : Prog) (workers : Nat := 24) (threshold : Nat := 16) :
+public theorem slotAllocPar_eq (P : Prog) (workers : Nat := 24) (threshold : Nat := 16) :
     slotAllocPar P workers threshold = slotAlloc P := by
   dsimp only [slotAllocPar]
   split
@@ -1911,19 +1926,19 @@ theorem slotAllocPar_eq (P : Prog) (workers : Nat := 24) (threshold : Nat := 16)
       cases buildAllSlotFns P 0 #[] 0 false <;> rfl
 
 /-- `RB64.slotAllocPar` preserves `Prog.wf`. -/
-theorem slotAllocPar_wf (P : Prog) (hwf : P.wf = true)
+public theorem slotAllocPar_wf (P : Prog) (hwf : P.wf = true)
     (workers : Nat := 24) (threshold : Nat := 16) :
     (slotAllocPar P workers threshold).wf = true := by
   rw [slotAllocPar_eq P workers threshold]; exact slotAlloc_wf P hwf
 
 /-- `RB64.slotAllocPar` preserves `Prog.closed`. -/
-theorem slotAllocPar_closed (P : Prog) (hcl : P.closed = true)
+public theorem slotAllocPar_closed (P : Prog) (hcl : P.closed = true)
     (workers : Nat := 24) (threshold : Nat := 16) :
     (slotAllocPar P workers threshold).closed = true := by
   rw [slotAllocPar_eq P workers threshold]; exact slotAlloc_closed P hcl
 
 /-- `RB64.slotAllocPar` preserves `RB64.run` forward simulation (`<= std3`). -/
-theorem slotAllocPar_sound {P : Prog} (hwf : P.wf = true) (hcl : P.closed = true)
+public theorem slotAllocPar_sound {P : Prog} (hwf : P.wf = true) (hcl : P.closed = true)
     (workers : Nat := 24) (threshold : Nat := 16)
     {entry : String} {args : List UInt64} {m m' : Mem 64} {res : List UInt64} {fuel : Nat}
     (hrun : run P fuel (init P entry args m) = .done res m') :
