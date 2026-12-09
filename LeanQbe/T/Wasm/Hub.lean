@@ -11,6 +11,7 @@ public import LeanQbe.T.Wasm.BulkSafety
 public import LeanQbe.T.Wasm.Contract
 public import LeanQbe.T.Wasm.ContractFrame
 public import LeanQbe.T.Wasm.Decode
+public import LeanQbe.T.Wasm.GuestLinkKit
 public import LeanQbe.T.Wasm.HostGuestLink
 public import LeanQbe.T.Wasm.Lower
 public import LeanQbe.T.Wasm.LowerCore

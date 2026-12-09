@@ -40,6 +40,7 @@ open LeanQbe.T
 open LeanQbe.T.LinkScc
 open LeanQbe.T.Wasm
 open LeanQbe.T.Wasm.HostGuestLink
+open LeanQbe.T.Wasm.GuestLinkKit
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Bitblast.Ref
@@ -51,146 +52,6 @@ open LeanQbe.T.Examples.Bitblast.Proofs.Validate
 open LeanQbe.T.Examples.Bitblast.Src
 open LeanQbe.T.Examples.Bitblast.Rewrite
 open LeanQbe.T.Examples.Bitblast.PropSls.Host
-
-private theorem align8_bv64_toNat {x : BitVec 64} (hx : x.toNat + 7 < 2 ^ 64) :
-    ((x + 7) &&& ~~~(7 : BitVec 64)).toNat = ((x.toNat + 7) / 8) * 8 := by
-  have hadd : (x + 7).toNat = x.toNat + 7 := by
-    rw [BitVec.toNat_add]; change (x.toNat + 7) % 2 ^ 64 = _; omega
-  have hm : (~~~(7 : BitVec 64)).toNat = 2 ^ 64 - 8 := by decide
-  apply Nat.eq_of_testBit_eq; intro i
-  rw [BitVec.toNat_and, Nat.testBit_and, hadd, hm]
-  by_cases hi3 : i < 3
-  · have h0 : (2 ^ 64 - 8).testBit i = false := by
-      have : i = 0 ∨ i = 1 ∨ i = 2 := by omega
-      rcases this with rfl | rfl | rfl <;> decide
-    have h1 : (((x.toNat + 7) / 8) * 8).testBit i = false := by
-      rw [Nat.testBit, Nat.shiftRight_eq_div_pow]
-      have hpow : 8 = 2 ^ i * 2 ^ (3 - i) := by
-        have : 2 ^ i * 2 ^ (3 - i) = 2 ^ 3 := by rw [← Nat.pow_add, Nat.add_sub_cancel' (by omega)]
-        omega
-      rw [hpow, ← Nat.mul_assoc, Nat.mul_comm _ (2 ^ i), Nat.mul_assoc,
-        Nat.mul_div_right _ (Nat.two_pow_pos i)]
-      have hsub : 3 - i = (3 - i - 1) + 1 := by omega
-      rw [hsub, Nat.pow_succ, ← Nat.mul_assoc, Nat.and_comm 1, Nat.and_one_is_mod,
-        Nat.mul_mod_left]; rfl
-    rw [h0, Bool.and_false, h1]
-  · by_cases hi64 : i < 64
-    · have h1 : (2 ^ 64 - 8).testBit i = true := by
-        rw [Nat.testBit, Nat.shiftRight_eq_div_pow]
-        have hpow : 2 ^ 64 = 2 ^ i * 2 ^ (64 - i) := by
-          rw [← Nat.pow_add, Nat.add_sub_cancel' (by omega)]
-        have hlt8 : 8 ≤ 2 ^ i := by
-          have : 2 ^ 3 ≤ 2 ^ i := Nat.pow_le_pow_right (by decide) (by omega)
-          omega
-        have hle64 : 2 ^ i ≤ 2 ^ 64 := Nat.pow_le_pow_right (by decide) (by omega)
-        have hpos : 0 < 2 ^ (64 - i) := Nat.two_pow_pos _
-        have hdiv : (2 ^ 64 - 8) / 2 ^ i = 2 ^ (64 - i) - 1 := by
-          have h1' : (2 ^ (64 - i) - 1) * 2 ^ i + (2 ^ i - 8) = 2 ^ 64 - 8 := by
-            have := Nat.mul_sub_right_distrib (2 ^ (64 - i)) 1 (2 ^ i)
-            rw [Nat.one_mul, Nat.mul_comm (2 ^ (64 - i)), ← hpow] at this
-            omega
-          rw [← h1', Nat.add_comm, Nat.add_mul_div_right _ _ (Nat.two_pow_pos i),
-            Nat.div_eq_of_lt (by omega : 2 ^ i - 8 < 2 ^ i), Nat.zero_add]
-        rw [hdiv, Nat.and_comm 1, Nat.and_one_is_mod]
-        have hsub : 64 - i = (64 - i - 1) + 1 := by omega
-        rw [hsub, Nat.pow_succ]
-        have hp := Nat.two_pow_pos (64 - i - 1)
-        have hmod : (2 ^ (64 - i - 1) * 2 - 1) % 2 = 1 := by omega
-        rw [hmod]; rfl
-      rw [h1, Bool.and_true]
-      rw [Nat.testBit, Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow]
-      have hpow : 2 ^ i = 8 * 2 ^ (i - 3) := by
-        have : 2 ^ 3 * 2 ^ (i - 3) = 2 ^ i := by rw [← Nat.pow_add, Nat.add_sub_cancel' (by omega)]
-        omega
-      rw [hpow, ← Nat.div_div_eq_div_mul, Nat.mul_comm _ 8,
-        Nat.mul_div_mul_left _ _ (by omega : 0 < 8)]
-    · have hlt1 : x.toNat + 7 < 2 ^ i :=
-        Nat.lt_of_lt_of_le hx (Nat.pow_le_pow_right (by decide) (by omega))
-      have hlt2 : ((x.toNat + 7) / 8) * 8 < 2 ^ i := by omega
-      have hlt3 : 2 ^ 64 - 8 < 2 ^ i :=
-        Nat.lt_of_lt_of_le (by omega : 2 ^ 64 - 8 < 2 ^ 64)
-          (Nat.pow_le_pow_right (by decide) (by omega))
-      rw [Nat.testBit, Nat.testBit, Nat.testBit, Nat.shiftRight_eq_div_pow,
-        Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow,
-        Nat.div_eq_of_lt hlt1, Nat.div_eq_of_lt hlt2, Nat.div_eq_of_lt hlt3]; rfl
-
-private theorem region_split3 {a : BitVec 64} {n1 n2 n3 : Nat}
-    (h : n1 + n2 + n3 ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (region a (n1 + n2 + n3) ⋆ R) m) :
-    (region a n1 ⋆ region (a + BitVec.ofNat 64 n1) n2 ⋆
-      region (a + BitVec.ofNat 64 (n1 + n2)) n3 ⋆ R) m := by
-  have h1 := region_split (a := a) (n1 := n1) (n2 := n2 + n3) (by omega)
-  have h2 := region_split (a := a + BitVec.ofNat 64 n1) (n1 := n2) (n2 := n3) (by omega)
-  rw [show n1 + n2 + n3 = n1 + (n2 + n3) by omega, h1, h2] at hm
-  have hadd : a + BitVec.ofNat 64 n1 + BitVec.ofNat 64 n2 = a + BitVec.ofNat 64 (n1 + n2) := by
-    rw [BitVec.add_assoc]; congr 1
-    apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add]
-  rw [hadd] at hm
-  framecalc
-
-private theorem region_merge3 {a : BitVec 64} {n1 n2 n3 tot : Nat}
-    (htot : n1 + n2 + n3 = tot) (h : tot ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (region a n1 ⋆ region (a + BitVec.ofNat 64 n1) n2 ⋆
-      region (a + BitVec.ofNat 64 (n1 + n2)) n3 ⋆ R) m) :
-    (region a tot ⋆ R) m := by
-  have hadd : a + BitVec.ofNat 64 (n1 + n2) = a + BitVec.ofNat 64 n1 + BitVec.ofNat 64 n2 := by
-    rw [BitVec.add_assoc]; congr 1
-    apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add]
-  rw [hadd] at hm
-  have h2 := region_split (a := a + BitVec.ofNat 64 n1) (n1 := n2) (n2 := n3) (by omega)
-  have h1 := region_split (a := a) (n1 := n1) (n2 := n2 + n3) (by omega)
-  have hm1 : (region a n1 ⋆ (region (a + BitVec.ofNat 64 n1) n2 ⋆
-      region (a + BitVec.ofNat 64 n1 + BitVec.ofNat 64 n2) n3) ⋆ R) m := by framecalc
-  rw [← h2] at hm1
-  have hm2 : ((region a n1 ⋆ region (a + BitVec.ofNat 64 n1) (n2 + n3)) ⋆ R) m := by
-    framecalc using hm1
-  rw [← h1, show n1 + (n2 + n3) = tot by omega] at hm2
-  exact hm2
-
-private theorem region_split4 {a : BitVec 64} {n1 n2 n3 n4 : Nat}
-    (h : n1 + n2 + n3 + n4 ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (region a (n1 + n2 + n3 + n4) ⋆ R) m) :
-    (region a n1 ⋆ region (a + BitVec.ofNat 64 n1) n2 ⋆
-      region (a + BitVec.ofNat 64 (n1 + n2)) n3 ⋆
-      region (a + BitVec.ofNat 64 (n1 + n2 + n3)) n4 ⋆ R) m := by
-  have hm3 := region_split3 (a := a) (n1 := n1) (n2 := n2) (n3 := n3 + n4) (by omega)
-    (by simpa [Nat.add_assoc] using hm)
-  have h3 := region_split (a := a + BitVec.ofNat 64 (n1 + n2)) (n1 := n3) (n2 := n4) (by omega)
-  rw [h3] at hm3
-  have hadd : a + BitVec.ofNat 64 (n1 + n2) + BitVec.ofNat 64 n3 =
-      a + BitVec.ofNat 64 (n1 + n2 + n3) := by
-    rw [BitVec.add_assoc]; congr 1
-    apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add]
-  rw [hadd] at hm3
-  framecalc using hm3
-
-private theorem region_merge4 {a : BitVec 64} {n1 n2 n3 n4 tot : Nat}
-    (htot : n1 + n2 + n3 + n4 = tot) (h : tot ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (region a n1 ⋆ region (a + BitVec.ofNat 64 n1) n2 ⋆
-      region (a + BitVec.ofNat 64 (n1 + n2)) n3 ⋆
-      region (a + BitVec.ofNat 64 (n1 + n2 + n3)) n4 ⋆ R) m) :
-    (region a tot ⋆ R) m := by
-  have hadd : a + BitVec.ofNat 64 (n1 + n2 + n3) =
-      a + BitVec.ofNat 64 (n1 + n2) + BitVec.ofNat 64 n3 := by
-    rw [BitVec.add_assoc]; congr 1
-    apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add]
-  rw [hadd] at hm
-  have h3 := region_split (a := a + BitVec.ofNat 64 (n1 + n2)) (n1 := n3) (n2 := n4) (by omega)
-  have hm1 : (region a n1 ⋆ region (a + BitVec.ofNat 64 n1) n2 ⋆
-      (region (a + BitVec.ofNat 64 (n1 + n2)) n3 ⋆
-        region (a + BitVec.ofNat 64 (n1 + n2) + BitVec.ofNat 64 n3) n4) ⋆ R) m := by framecalc
-  rw [← h3] at hm1
-  exact region_merge3 (a := a) (n1 := n1) (n2 := n2) (n3 := n3 + n4) (tot := tot)
-    (by omega) h hm1
-
-private theorem region_sep_to_array64 {a : BitVec 64} (k : Nat) (hk : 8 * k ≤ 2 ^ 64)
-    {F : Mem 64 → Prop} {m : Mem 64} (hm : (region a (8 * k) ⋆ F) m) :
-    ∃ xs : List (BitVec 64), xs.length = k ∧ (array (t := i64) a xs ⋆ F) m := by
-  rw [sep_iff] at hm
-  obtain ⟨m1, m2, hu, hd, h1, h2⟩ := hm
-  obtain ⟨xs, hlen, hxs⟩ := region_to_array64 k hk h1
-  rw [array64_eq_array] at hxs
-  exact ⟨xs, hlen, sep_iff.mpr ⟨m1, m2, hu, hd, hxs, h2⟩⟩
 
 /-! ## 1. WP Proof for `bvp1_eval_model_bytes` -/
 
@@ -359,12 +220,13 @@ private theorem nodeValOk_set_step {nodes : BinTree ProgNode} {env : BVExpr.Assi
   intro j hj
   by_cases hji : j = idx
   · subst hji; unfold NodeValOk
-    simp only [List.getD_eq_getElem?_getD, List.getElem?_set_self hilt, Option.getD_some]
+    rw [List.getD_eq_getElem?_getD, List.getElem?_set_self hilt, Option.getD_some]
     exact hres
   · have hjlt : j < idx := by omega
     have hprev_j := hokPrev j hjlt
     unfold NodeValOk at hprev_j ⊢
-    simp only [List.getD_eq_getElem?_getD, List.getElem?_set_ne (by omega : idx ≠ j)] at hprev_j ⊢
+    rw [List.getD_eq_getElem?_getD, List.getElem?_set_ne (by omega : idx ≠ j)]
+    rw [List.getD_eq_getElem?_getD] at hprev_j
     exact hprev_j
 
 public theorem bvp1_eval_model_bytes_wp (Γ : Env)
@@ -571,40 +433,6 @@ public theorem bvp1_eval_model_bytes_wp (Γ : Env)
         · ftactic => exact hret0 workBs mem rfl hm
 
 /-! ## 2. Paradigm-C Wasm-SFI Soundness Proof for `bvprop_solve_bytes` (`0` Solver WP LOC!) -/
-
-private theorem wasm_region_slice_bytes {memBase : BitVec 64} (off len cap : Nat)
-    (hfit : off + len ≤ cap) (hcap : cap ≤ 2 ^ 64)
-    {F : Mem 64 → Prop} {m : Mem 64}
-    (hm : (region memBase cap ⋆ F) m) :
-    ∃ bs : List UInt8, bs.length = len ∧
-      (bytes (memBase + BitVec.ofNat 64 off) bs ⋆
-        (region memBase off ⋆
-          region (memBase + BitVec.ofNat 64 (off + len)) (cap - off - len) ⋆ F)) m := by
-  have htot : off + len + (cap - off - len) = cap := by omega
-  have hmS := region_split3 (a := memBase) (n1 := off) (n2 := len) (n3 := cap - off - len)
-    (by omega) (by rw [htot]; exact hm)
-  obtain ⟨bs, hlen, hmB⟩ := region_sep_elim (M := m)
-    (a := memBase + BitVec.ofNat 64 off) (n := len)
-    (F := region memBase off ⋆
-      region (memBase + BitVec.ofNat 64 (off + len)) (cap - off - len) ⋆ F)
-    (by framecalc using hmS)
-  exact ⟨bs, hlen, hmB⟩
-
-private theorem wasm_region_unslice_bytes {memBase : BitVec 64} (off cap : Nat)
-    (bs : List UInt8) (hfit : off + bs.length ≤ cap) (hcap : cap ≤ 2 ^ 64)
-    {F : Mem 64 → Prop} {m : Mem 64}
-    (hm : (bytes (memBase + BitVec.ofNat 64 off) bs ⋆
-      (region memBase off ⋆
-        region (memBase + BitVec.ofNat 64 (off + bs.length))
-          (cap - off - bs.length) ⋆ F)) m) :
-    (region memBase cap ⋆ F) m := by
-  have htot : off + bs.length + (cap - off - bs.length) = cap := by omega
-  have hmR : (region (memBase + BitVec.ofNat 64 off) bs.length ⋆
-      (region memBase off ⋆
-        region (memBase + BitVec.ofNat 64 (off + bs.length)) (cap - off - bs.length) ⋆ F)) m :=
-    sep_mono (P := bytes (memBase + BitVec.ofNat 64 off) bs)
-      (fun _ hx => bytes_to_region hx) hm
-  exact region_merge3 htot hcap (by framecalc using hmR)
 
 private theorem wasm_mem_copy_prep {vmCtx memBase memLen memCap progPtr workPtr : BitVec 64}
     {progBs workBs : List UInt8} {R : Mem 64 → Prop} {mem : Mem 64}
@@ -858,21 +686,6 @@ private theorem bvpropHostEnv_row (i : Nat) (e : SpecEntry)
       · exact hX _ _ _ _ _ h
       · exact h)
 
-private theorem allFns_of_forall4 {P : Fn → Prop} :
-    ∀ fs : List Fn, (∀ f ∈ fs, P f) → AllFns P fs
-  | [], _ => trivial
-  | f :: fs, h => ⟨h f List.mem_cons_self, allFns_of_forall4 fs fun g hg => h g (.tail _ hg)⟩
-
-private theorem tableImpl_append_trailing4 {Γ : Env} :
-    ∀ {fs : List Fn} {rs extra : List SpecEntry},
-      rs.map SpecEntry.sig = fs.map Fn.sig →
-      TableImpl Γ fs rs → TableImpl Γ fs (rs ++ extra)
-  | [], [], _, _, _ => trivial
-  | [], _ :: _, _, h, _ => by simp at h
-  | _ :: _, [], _, h, _ => by simp at h
-  | _ :: _, _ :: _, _, h, ⟨h0, hrest⟩ =>
-      ⟨h0, tableImpl_append_trailing4 (List.cons.inj h).2 hrest⟩
-
 /-- Top-level `ModuleOk` theorem for the Paradigm-C `bvpropHostModule`
 (`<= std3`, `0` solver WP LOC). -/
 public theorem bvpropHostModule_ok :
@@ -938,19 +751,10 @@ public theorem bvpropHostModule_ok :
     simp only [bvpropHostModule, List.map_append, Bitblast.Proofs.Validate.specs_sigs]
     congr 1
   exact Env.ofTable_moduleOk bvpropHostModule_checkAcyclic
-    (allFns_of_forall4 bvpropHostModule.fns bvpropHostModule_wf)
-    (tableImpl_append_trailing4 hSigsDef hDefined)
+    (allFns_of_forall bvpropHostModule.fns bvpropHostModule_wf)
+    (tableImpl_append_trailing_sigs hSigsDef hDefined)
 
 /-! ## 4. Closed Linked Wasm+C0 `ModuleOk` (`bvpropLinked_moduleOk`) -/
-
-private theorem sccOp_mono_calls_bvprop {M : Module} {fn : Fn} {extSigs : List SigEntry}
-    (hcalls : fn.callsOk (M.fns.map Fn.sig ++ extSigs) M.exits) (hwf : fn.Wf)
-    {Γ₁ Γ₂ : Env} (hle : ∀ sig ∈ M.fns.map Fn.sig ++ extSigs, ∀ xs m Q X,
-      Γ₁ sig.1 sig.2.1 sig.2.2 xs m Q X → Γ₂ sig.1 sig.2.1 sig.2.2 xs m Q X)
-    {xs : Tup Val fn.as} {m : Mem 64} {Q : Post fn.rs} {X : XPost}
-    (hwp : Func.wp Γ₁ fn.body xs m Q X) : Func.wp Γ₂ fn.body xs m Q X :=
-  wp_env_agree_of_callsOk (hwf Val (fun _ => Unit) Cont (fun _ => Unit) xs (Tup.units fn.as))
-    hcalls (fun f as bs hsig => hle (f, as, bs) hsig) m hwp
 
 /-- Acyclic Wasm guest `ModuleOk` & `WasmSandboxEnv` embedding for any validated lowered Wasm
 guest module (`<= std3`). -/
@@ -963,102 +767,18 @@ public theorem bvprop_wasm_guest_moduleOk {wm : WModule} (hv : validateModule wm
     let Γg := Env.sccStep topoMod (Env.semScc topoMod bot) bot
     ModuleOk Γg topoMod ∧
       ∀ i, ((WasmSandboxEnv wm i).restrict (topoMod.fns.map Fn.sig)).le
-        (Env.ofModule topoMod Γg) := by
-  let bot : Env := fun _ _ _ _ _ _ _ => False
-  have hnd : topoMod.namesNodup :=
-    Module.namesNodup_of_checkNamesNodup (Bool.and_eq_true_iff.mp hacyc).1
-  have hcalls : ∀ fn ∈ topoMod.fns,
-      fn.callsOk (topoMod.fns.map Fn.sig ++ topoMod.externs.map Extern.sig) [] := by
-    intro fn hfn
-    obtain ⟨pre, post, hsplit⟩ := List.append_of_mem hfn
-    have hc := Module.checkFnsCallsOk_ok topoMod.exits (topoMod.externs.map Extern.sig) []
-      topoMod.fns pre fn post (Bool.and_eq_true_iff.mp hacyc).2 hsplit
-    rw [hexits] at hc
-    refine Fn.callsOk_mono (fun s hg => ?_) hc
-    rcases List.mem_append.mp hg with h1 | h2
-    · exact List.mem_append_left _
-        (by rw [hsplit, List.map_append]; exact List.mem_append_left _ h1)
-    · exact List.mem_append_right _ h2
-  have hSccOk := lowerModule_moduleSccOk hv haux bot
-  have hLex : ∀ k : Nat × Nat,
-      ((WasmSandboxEnv wm k.2).restrict (topoMod.fns.map Fn.sig)).le
-        (Env.semScc topoMod bot) := by
-    intro k
-    induction k using wasmLexRecIdx.wf.induction with
-    | h k ih =>
-      intro f as bs xs m Q X ⟨hsig, hspec⟩
-      obtain ⟨fn, hfn, hfnSig⟩ := List.mem_map.mp hsig
-      cases hfnSig
-      have hfnLower := hSccOk.fnsOk fn (hsub fn hfn)
-      have hwpRec := hfnLower.2.2 k xs m Q X hspec
-      have hstep : ∀ sig ∈ topoMod.fns.map Fn.sig ++ topoMod.externs.map Extern.sig,
-          ∀ xs' m' Q' X',
-            LinkScc.Env.stepIdx wasmLexRecIdx ((lowerModule wm).fns.map Fn.sig)
-              ((lowerModule wm).externs.map Extern.sig)
-              (WasmSandboxLexEnv wm) bot false k sig.1 sig.2.1 sig.2.2 xs' m' Q' X' →
-            Env.sccStep topoMod (Env.semScc topoMod bot) bot
-              sig.1 sig.2.1 sig.2.2 xs' m' Q' X' := by
-        intro sig hmem xs' m' Q' X' hrec
-        rcases hrec with ⟨_, j, hj, _, hws⟩ | ⟨_, hbot⟩
-        · rcases List.mem_append.mp hmem with hM | hE
-          · exact Or.inl ⟨hM, ih j hj sig.1 sig.2.1 sig.2.2 xs' m' Q' X' ⟨hM, hws⟩⟩
-          · simp [hext] at hE
-        · exact hbot.elim
-      have hwpM := sccOp_mono_calls_bvprop (hexits ▸ hcalls fn hfn) hfnLower.1 hstep hwpRec
-      exact Env.lfp_pre (sccOp_mono topoMod bot) fn.name fn.as fn.rs xs m Q X
-        ⟨hsig, fn, hfn, rfl, rfl, rfl, hwpM⟩
-  let Γg := Env.sccStep topoMod (Env.semScc topoMod bot) bot
-  have hModOk : ModuleOk Γg topoMod := by
-    refine Module.moduleOk_of_checkAcyclic hacyc
-      (fun fn hfn => lowerModule_wf wm fn (hsub fn hfn)) ?_
-    intro fn hfn xs m Q X hΓ
-    rcases hΓ with ⟨_, hsem⟩ | ⟨hmemE, _⟩
-    · rcases Env.lfp_post (sccOp_mono topoMod bot) fn.name fn.as fn.rs xs m Q X hsem with
-        ⟨_, fn', hfn', hnm, _, _, hwp⟩
-      have heq := fn_eq_of_mem_nodup (List.nodup_append.mp hnd).1 hfn hfn' hnm.symm
-      subst heq; exact hwp
-    · simp [hext] at hmemE
-  refine ⟨hModOk, fun i f as bs xs m Q X ⟨hsig, hws⟩ => ?_⟩
-  exact ⟨List.mem_append_left _ hsig, Or.inl ⟨hsig, hLex (0, i) f as bs xs m Q X ⟨hsig, hws⟩⟩⟩
+        (Env.ofModule topoMod Γg) :=
+  wasm_guest_moduleOk_of_acyclic hv haux topoMod hsub hacyc hext hexits
 
-private theorem ofTable_elim_of_mem :
-    ∀ {tbl : List SpecEntry} {e : SpecEntry},
-      e ∈ tbl → (tbl.map SpecEntry.name).Nodup →
-      ∀ xs m Q X, Env.ofTable tbl e.name e.as e.rs xs m Q X → e.eff xs m Q X
-  | _ :: _, _, .head _, _, xs, m, Q, X, h => (Env.ofTable_cons_self _ _ xs m Q X).mp h
-  | x :: rest, e, .tail _ hmem, hnd, xs, m, Q, X, h => by
-    rw [List.map_cons, List.nodup_cons] at hnd
-    have hne : x.name ≠ e.name := fun heq => hnd.1 (heq ▸ List.mem_map_of_mem hmem)
-    exact ofTable_elim_of_mem hmem hnd.2 xs m Q X ((Env.ofTable_cons_ne hne xs m Q X).mp h)
-
-private theorem bvpropHostEnv_guest_elim
-    {xs : Tup Val [i64, i64, i32, i32, i32]} {m : Mem 64}
-    {Q : Post [i32, i64, i32]} {X : XPost}
-    (h : bvpropHostEnv "bvprop_wasm_solve" [i64, i64, i32, i32, i32] [i32, i64, i32] xs m Q X) :
-    wasmI32x3GuestSpec xs m Q X := by
-  have hmem : bvpropGuestRow ∈ bvpropFullSpecs :=
-    List.mem_append_right _ List.mem_cons_self
-  have heff := ofTable_elim_of_mem hmem bvpropFullSpecs_nodup xs m Q X h
-  rcases heff with ⟨memBase, memLen, memCap, R, hinv, hpost⟩
-  exact ⟨memBase, memLen, memCap, R, hinv, hpost⟩
-
-private theorem wasmFnSpec_bvprop {hasMem : Bool} {ft : WFuncTy}
-    (hm : hasMem = true)
-    (ht : ft = { params := [WValTy.i32, WValTy.i32, WValTy.i32], results := [WValTy.i32] })
-    (ha : [i64, i64, i32, i32, i32] = wasmAbiParams ft)
-    (hb : [i32, i64, i32] = wasmAbiResults ft)
-    (vmCtx fuel : BitVec 64) (a b c : BitVec 32) {m : Mem 64}
-    {Q : Post [i32, i64, i32]} {X : XPost}
-    (hspec : wasmI32x3GuestSpec (vmCtx, fuel, a, b, c, ()) m Q X) :
-    WasmFnSpec hasMem ft fuel.toNat
-      (ha ▸ ((vmCtx, fuel, a, b, c, ()) : Tup Val [i64, i64, i32, i32, i32]))
-      m (hb ▸ Q) X := by
-  subst hm ht
-  have ha' : ha = rfl := rfl
-  have hb' : hb = rfl := rfl
-  subst ha' hb'
-  rcases hspec with ⟨memBase, memLen, memCap, R, hinv, hpost⟩
-  exact ⟨Nat.le_refl _, memBase, memLen, memCap, R, hinv, hpost⟩
+private theorem bvpropHostEnv_guest_elim :
+    ∀ xs m Q X,
+      bvpropHostEnv "bvprop_wasm_solve" [i64, i64, i32, i32, i32] [i32, i64, i32] xs m Q X →
+      wasmI32x3GuestSpec xs m Q X :=
+  fun _ _ _ _ h =>
+    let ⟨mb, ml, mc, R, hi, hp⟩ :=
+      env_ofTable_elim_exact (e := bvpropGuestRow)
+        (List.mem_append_right _ List.mem_cons_self) bvpropFullSpecs_nodup h
+    ⟨mb, ml, mc, R, hi, hp⟩
 
 public theorem bvprop_wasmSandboxEnv_satisfies_extern (wm : WModule) {wf : WFunc}
     (hwf : wf ∈ wm.funcs) (hnm : wf.name = "bvprop_wasm_solve")
@@ -1069,64 +789,20 @@ public theorem bvprop_wasmSandboxEnv_satisfies_extern (wm : WModule) {wf : WFunc
     {Q : Post [i32, i64, i32]} {X : XPost}
     (hspec : wasmI32x3GuestSpec xs m Q X) :
     WasmSandboxEnv wm xs.2.1.toNat "bvprop_wasm_solve"
-      [i64, i64, i32, i32, i32] [i32, i64, i32] xs m Q X := by
-  rcases xs with ⟨vmCtx, fuel, a, b, c, ⟨⟩⟩
-  have ha : [i64, i64, i32, i32, i32] = wasmAbiParams (wm.types[wf.typeIdx]?.getD {}) := by
-    simp [wasmAbiParams, hty]
-  have hb : [i32, i64, i32] = wasmAbiResults (wm.types[wf.typeIdx]?.getD {}) := by
-    simp [wasmAbiResults, wasmRetSig, hty]
-  exact ⟨wf, hwf, ha, hb, hnm.symm, wasmFnSpec_bvprop hmem hty ha hb vmCtx fuel a b c hspec⟩
+      [i64, i64, i32, i32, i32] [i32, i64, i32] xs m Q X :=
+  wasmI32x3GuestSpec_to_sandbox hwf hnm hmem hty hspec
 
 public section
 
 /-- Computable guest-linkability predicate for `bvprop` Wasm guests. -/
 @[expose] def checkBvpropGuestLinkable (wm : WModule) (guestFns : List Fn) : Bool :=
-  let topo := topoGuestMod guestFns
-  wm.memory.isSome &&
-  topo.checkAcyclic &&
-  (bvpropHostModule.fns.map Fn.name).all (fun s => !(topo.names.contains s)) &&
-  decide (bvprop_wasm_extern.sig ∈ topo.sigs) &&
-  wm.funcs.any (fun wf =>
-    wf.name == "bvprop_wasm_solve" &&
-    decide ((wm.types[wf.typeIdx]?).getD {} =
-      { params := [WValTy.i32, WValTy.i32, WValTy.i32], results := [WValTy.i32] }))
+  checkWasmI32x3GuestLinkable bvpropHostModule "bvprop_wasm_solve" wm guestFns
 
 /-- Linked semantic environment for `(topoGuestMod guestFns).link bvpropHostModule`. -/
 @[expose] def bvpropLinkedEnv (guestFns : List Fn) : Env :=
-  let topo := topoGuestMod guestFns
-  let bot : Env := fun _ _ _ _ _ _ _ => False
-  let Γg := Env.sccStep topo (Env.semScc topo bot) bot
-  Env.linkUnion topo Γg bvpropHostModule bvpropHostEnv
+  wasmLinkedGuestHostEnv bvpropHostModule bvpropHostEnv guestFns
 
 end
-
-private theorem bvpropLinked_moduleOk_of_validated {wm : WModule} {qm : Module}
-    (hv : validateModule wm = true) (hqmEq : qm = lowerModule wm) (haux : wm.auxBytes = 0)
-    (hchk : checkBvpropGuestLinkable wm qm.fns = true) :
-    ModuleOk (bvpropLinkedEnv qm.fns) ((topoGuestMod qm.fns).link bvpropHostModule) := by
-  unfold checkBvpropGuestLinkable at hchk
-  simp only [Bool.and_eq_true, List.all_eq_true, List.any_eq_true,
-    Bool.not_eq_true', List.contains_eq_mem, decide_eq_true_eq, beq_iff_eq] at hchk
-  rcases hchk with ⟨⟨⟨⟨hmem, hacyc⟩, hdisjB⟩, hextsig⟩, wf, hwf, hnm, hty⟩
-  have hsub : ∀ f ∈ (topoGuestMod qm.fns).fns, f ∈ (lowerModule wm).fns := by
-    intro f hf; rw [← hqmEq]; exact topoSortFns_mem hf
-  obtain ⟨hGuestOk, hGuestLe⟩ :=
-    bvprop_wasm_guest_moduleOk hv haux (topoGuestMod qm.fns) hsub hacyc rfl rfl
-  refine ModuleOk.link hGuestOk bvpropHostModule_ok rfl rfl ?_ ?_ ?_
-  · intro s hs hmemT
-    have hfalse := hdisjB s hs
-    simp [hmemT] at hfalse
-  · intro s hs
-    simp only [bvpropHostModule, List.map_cons, List.map_nil, List.mem_singleton] at hs
-    subst hs; exact hextsig
-  · intro e he xs m Q X hHost
-    simp only [bvpropHostModule, List.mem_singleton] at he
-    subst he
-    have hspec := bvpropHostEnv_guest_elim hHost
-    have hfnSig : bvprop_wasm_extern.sig ∈ (topoGuestMod qm.fns).fns.map Fn.sig := by
-      simpa [Module.sigs, topoGuestMod] using hextsig
-    have hws := bvprop_wasmSandboxEnv_satisfies_extern wm hwf hnm hmem hty (X := X) hspec
-    exact (hGuestLe xs.2.1.toNat _ _ _ xs m Q X ⟨hfnSig, hws⟩).2
 
 /-- Closed linked Wasm+C0 `ModuleOk` theorem on `(topoGuestMod qm.fns).link bvpropHostModule`
 (definitionally equal to `Host.linkGuestWithHost qm.fns`), discharging `bvprop_wasm_extern` for
@@ -1134,14 +810,15 @@ ANY `decodeNormalizeAndLowerWasm`-validated Wasm guest (`<= std3`, `0` solver WP
 public theorem bvpropLinked_moduleOk {bs : ByteArray} {wm : WModule} {qm : Module}
     (hlow : decodeNormalizeAndLowerWasm GuestBytes.bvpropWNormCfg bs = .ok (wm, qm))
     (hchk : checkBvpropGuestLinkable wm qm.fns = true) :
-    ModuleOk (bvpropLinkedEnv qm.fns) ((topoGuestMod qm.fns).link bvpropHostModule) := by
-  obtain ⟨hv, hqmEq⟩ := decodeNormalizeAndLowerWasm_ok hlow
-  exact bvpropLinked_moduleOk_of_validated hv hqmEq
+    ModuleOk (bvpropLinkedEnv qm.fns) ((topoGuestMod qm.fns).link bvpropHostModule) :=
+  wasmLinkedGuestHost_moduleOk bvpropHostModule_ok rfl rfl bvpropHostEnv_guest_elim
+    (decodeNormalizeAndLowerWasm_ok hlow).1 (decodeNormalizeAndLowerWasm_ok hlow).2
     (decodeNormalizeAndLowerWasm_auxBytes_of_false rfl hlow) hchk
 
 private theorem linkGuestWithHost_eq_link (guestFns : List Fn) :
     linkGuestWithHost guestFns = (topoGuestMod guestFns).link bvpropHostModule := by
-  dsimp only [linkGuestWithHost, Module.link, topoGuestMod, bvpropHostModule]
+  dsimp only [linkGuestWithHost, Module.link, topoGuestMod, wasmTopoGuestMod, topoSortFns,
+    bvpropHostModule]
   rw [List.append_assoc]
 
 /-- Concrete closed `ModuleOk` instantiation for `Host.linkGuestWithHost` on
@@ -1151,9 +828,9 @@ public theorem validBvpropLinked_moduleOk {wm : WModule} {qm : Module}
     (hchk : checkBvpropGuestLinkable wm qm.fns = true) :
     ModuleOk (bvpropLinkedEnv qm.fns) (linkGuestWithHost qm.fns) := by
   obtain ⟨hv, hqmEq⟩ := GuestBytes.valid_decodeNormalizeAndLowerWasm_ok hlow
-  have haux := GuestBytes.valid_decodeNormalizeAndLowerWasm_auxBytes hlow
   rw [linkGuestWithHost_eq_link]
-  exact bvpropLinked_moduleOk_of_validated hv hqmEq haux hchk
+  exact wasmLinkedGuestHost_moduleOk bvpropHostModule_ok rfl rfl bvpropHostEnv_guest_elim
+    hv hqmEq (GuestBytes.valid_decodeNormalizeAndLowerWasm_auxBytes hlow) hchk
 
 /-- Concrete closed `ModuleOk` instantiation for `Host.linkGuestWithHost` on
 `GuestBytes.hostileLoweredRes` (`hostileBvPropWasmBytes`, `<= std3`). -/
@@ -1162,8 +839,8 @@ public theorem hostileBvpropLinked_moduleOk {wm : WModule} {qm : Module}
     (hchk : checkBvpropGuestLinkable wm qm.fns = true) :
     ModuleOk (bvpropLinkedEnv qm.fns) (linkGuestWithHost qm.fns) := by
   obtain ⟨hv, hqmEq⟩ := GuestBytes.hostile_decodeNormalizeAndLowerWasm_ok hlow
-  have haux := GuestBytes.hostile_decodeNormalizeAndLowerWasm_auxBytes hlow
   rw [linkGuestWithHost_eq_link]
-  exact bvpropLinked_moduleOk_of_validated hv hqmEq haux hchk
+  exact wasmLinkedGuestHost_moduleOk bvpropHostModule_ok rfl rfl bvpropHostEnv_guest_elim
+    hv hqmEq (GuestBytes.hostile_decodeNormalizeAndLowerWasm_auxBytes hlow) hchk
 
 end LeanQbe.T.Examples.Bitblast.PropSls
