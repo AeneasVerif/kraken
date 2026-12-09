@@ -1,9 +1,10 @@
-"""Hints (H1) and Lean 4.37 module-system (M1-M6) firewall checks."""
+"""Hints (H1), RB64 A7-cleanliness (A7), and Lean 4.37 module-system (M1-M6) firewall checks."""
 
 from __future__ import annotations
 
 import collections
 import os
+import re
 from collections.abc import Mapping, Set as AbstractSet
 from pathlib import Path
 
@@ -600,4 +601,55 @@ def check_h1_hints_firewall(
                 ),
             )
         )
+    return scoped, violations
+
+
+RB64_A7_BRIDGE_ALLOWLIST: frozenset[str] = frozenset(
+    {
+        "LeanQbe/T/FastInterp/RB64/ToFI.lean",
+        "LeanQbe/T/FastInterp/RB64/ToFILemmas.lean",
+        "LeanQbe/T/FastInterp/RB64/VM.lean",
+        "LeanQbe/T/FastInterp/RB64/E2ELemmas.lean",
+        "LeanQbe/T/FastInterp/RB64/KernelParityLemmas.lean",
+    }
+)
+RB64_A7_FORBIDDEN_MOD_RE = re.compile(
+    r"^LeanQbe\.T\.FastInterp\.(?:Instr|CallBank|Fuse.*|Pack64.*)$"
+)
+
+
+def check_rb64_a7_firewall(
+    root: Path,
+    all_files: list[str],
+    cache: dict[str, list[ImportStmt]],
+    *,
+    bridge_allowlist: AbstractSet[str] | None = None,
+) -> tuple[list[str], list[Violation]]:
+    """A7: Ban `FastInterp.{Instr,CallBank,Fuse*,Pack64*}` imports in `RB64/*.lean` outside bridges."""
+    pfx = root_prefix(root)
+    eff_allowlist = RB64_A7_BRIDGE_ALLOWLIST if bridge_allowlist is None else bridge_allowlist
+    scoped = sorted(
+        rel
+        for rel in all_files
+        if rel.startswith("LeanQbe/T/FastInterp/RB64/") and rel.endswith(".lean")
+    )
+    violations: list[Violation] = []
+    for rel in scoped:
+        if rel in eff_allowlist:
+            continue
+        for imp in load_imports(pfx + rel, cache):
+            if RB64_A7_FORBIDDEN_MOD_RE.match(imp.module):
+                violations.append(
+                    Violation(
+                        leak_id="A7",
+                        file=rel,
+                        line=imp.line,
+                        module=imp.module,
+                        kind="rb64-a7-leak",
+                        detail=(
+                            f"forbidden FastInterp import `{imp.module}` in A7-clean RB64 module "
+                            "(keep `FastInterp.{Instr,CallBank,Fuse*,Pack64*}` behind bridge allowlist)"
+                        ),
+                    )
+                )
     return scoped, violations
