@@ -880,6 +880,7 @@ public import LeanQbe.T.Examples.Cec.VerilogSpanNative.Cert
 public import LeanQbe.T.Examples.Cec.VerilogSpanNative.Emit
 public import LeanQbe.T.Examples.Cec.VerilogSpanNative.Program
 public import LeanQbe.T.Examples.Cec.VerilogSpanNative.Proofs
+public import LeanQbe.T.Examples.Cec.VerilogSpanNative.SiliconEmit
 public import LeanQbe.T.Examples.Cec.VerilogSpanNative.Spec
 public import LeanQbe.T.Examples.Cec.Witness.Build.CertCommon
 public import LeanQbe.T.Examples.Cec.Witness.Proofs.Check
