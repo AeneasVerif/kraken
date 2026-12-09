@@ -15,8 +15,6 @@ disjunctive lattice soundness for multi-arm comparison and constant-range path-f
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T
 
 open CondThreadOpt
@@ -25,12 +23,12 @@ open CondThreadOptImpl
 namespace CondThreadOptImpl
 
 /-- Every `joinCmpOp o₁ o₂ = some oj` is implied by both `o₁` and `o₂` via `cmpImplies`. -/
-theorem joinCmpOp_cmpImplies {o₁ o₂ oj : CmpOp} (h : joinCmpOp o₁ o₂ = some oj) :
+public theorem joinCmpOp_cmpImplies {o₁ o₂ oj : CmpOp} (h : joinCmpOp o₁ o₂ = some oj) :
     cmpImplies o₁ oj = some true ∧ cmpImplies o₂ oj = some true := by
-  cases o₁ <;> cases o₂ <;> simp only [joinCmpOp] at h <;> cases h <;> decide
+  cases o₁ <;> cases o₂ <;> dsimp only [joinCmpOp] at h <;> cases h <;> decide
 
 /-- Disjunctive bitvector comparison soundness of `joinCmpOp`. -/
-theorem joinCmpOp_sound {o₁ o₂ oj : CmpOp} (h : joinCmpOp o₁ o₂ = some oj)
+public theorem joinCmpOp_sound {o₁ o₂ oj : CmpOp} (h : joinCmpOp o₁ o₂ = some oj)
     {w : Nat} (vx vy : BitVec w)
     (hor : CmpOp.evalBits o₁ vx vy = true ∨ CmpOp.evalBits o₂ vx vy = true) :
     CmpOp.evalBits oj vx vy = true := by
@@ -40,7 +38,7 @@ theorem joinCmpOp_sound {o₁ o₂ oj : CmpOp} (h : joinCmpOp o₁ o₂ = some o
 
 /-- Disjunctive soundness of `joinConstCmpFacts` across distinct constant-RHS arms (e.g.
 `x == -1 ∨ x == 1 ↦ x ≠ 0`, `x == -1 ∨ x == 0 ↦ x ≤s 0`). -/
-theorem joinConstCmpFacts_sound {ρ : PEnv} {b w : Nat} {x : SymBits w}
+public theorem joinConstCmpFacts_sound {ρ : PEnv} {b w : Nat} {x : SymBits w}
     {o₁ o₂ : CmpOp} {c₁ c₂ : BitVec w} {f : BoolFact}
     (hf : f ∈ joinConstCmpFacts x o₁ c₁ o₂ c₂)
     (hor : BoolFact.Holds ρ b (.cmpBits o₁ w x (.fkey (.imm c₁))) ∨
@@ -53,16 +51,14 @@ theorem joinConstCmpFacts_sound {ρ : PEnv} {b w : Nat} {x : SymBits w}
     cases hok
     simp only [Bool.and_eq_true, beq_iff_eq] at himp
     rcases hor with ⟨hxs, _, vx, vc, hxe, hce, hrel⟩ | ⟨hxs, _, vx, vc, hxe, hce, hrel⟩
-    · have hvc : vc = c₁ := by simp [SymBits.eval, FKey.eval] at hce; exact hce.symm
-      subst vc
+    · dsimp only [SymBits.eval, FKey.eval] at hce; cases hce
       exact ⟨hxs, trivial, vx, cc, hxe, rfl, cmpConstImplies_sound o₁ c₁ oc cc true himp.1 hrel⟩
-    · have hvc : vc = c₂ := by simp [SymBits.eval, FKey.eval] at hce; exact hce.symm
-      subst vc
+    · dsimp only [SymBits.eval, FKey.eval] at hce; cases hce
       exact ⟨hxs, trivial, vx, cc, hxe, rfl, cmpConstImplies_sound o₂ c₂ oc cc true himp.2 hrel⟩
   · cases hok
 
 /-- Disjunctive soundness of `joinCmpFacts` on any pair of `BoolFact`s. -/
-theorem joinCmpFacts_sound {ρ : PEnv} {b : Nat} {f₁ f₂ f : BoolFact}
+public theorem joinCmpFacts_sound {ρ : PEnv} {b : Nat} {f₁ f₂ f : BoolFact}
     (hf : f ∈ joinCmpFacts f₁ f₂)
     (hor : BoolFact.Holds ρ b f₁ ∨ BoolFact.Holds ρ b f₂) :
     BoolFact.Holds ρ b f := by
@@ -77,30 +73,29 @@ theorem joinCmpFacts_sound {ρ : PEnv} {b : Nat} {f₁ f₂ f : BoolFact}
       · next hw =>
         subst hw
         dsimp only at hf
-        by_cases hsame : (symBitsBeq l₁ l₂ && symBitsBeq r₁ r₂) = true
-        · simp only [hsame, ↓reduceIte] at hf
-          simp only [Bool.and_eq_true] at hsame
+        split at hf
+        · next hsame =>
+          rw [Bool.and_eq_true] at hsame
           rw [symBitsBeq_eq hsame.1, symBitsBeq_eq hsame.2] at hor
           cases hj : joinCmpOp o₁ o₂ with
           | none => rw [hj] at hf; cases hf
           | some oj =>
             rw [hj] at hf
-            simp only [Option.map_some, Option.toList_some, List.mem_singleton] at hf
+            rw [Option.map_some, Option.toList_some, List.mem_singleton] at hf
             subst hf
             rcases hor with ⟨hls, hrs, vl, vr, hle, hre, hr1⟩ | ⟨hls, hrs, vl, vr, hle, hre, hr2⟩
             · exact ⟨hls, hrs, vl, vr, hle, hre, joinCmpOp_sound hj vl vr (Or.inl hr1)⟩
             · exact ⟨hls, hrs, vl, vr, hle, hre, joinCmpOp_sound hj vl vr (Or.inr hr2)⟩
-        · simp only [hsame, Bool.false_eq_true, ↓reduceIte] at hf
-          by_cases hswap : (symBitsBeq l₁ r₂ && symBitsBeq r₁ l₂) = true
-          · simp only [hswap, ↓reduceIte] at hf
-            simp only [Bool.and_eq_true] at hswap
+        · split at hf
+          · next hswap =>
+            rw [Bool.and_eq_true] at hswap
             have hl : l₁ = r₂ := symBitsBeq_eq hswap.1
             have hr : r₁ = l₂ := symBitsBeq_eq hswap.2
             cases hj : joinCmpOp o₁ o₂.swap with
             | none => rw [hj] at hf; cases hf
             | some oj =>
               rw [hj] at hf
-              simp only [Option.map_some, Option.toList_some, List.mem_singleton] at hf
+              rw [Option.map_some, Option.toList_some, List.mem_singleton] at hf
               subst hf
               rcases hor with ⟨hls, hrs, vl, vr, hle, hre, hr1⟩ |
                 ⟨hr2s, hl2s, vr2, vl2, hr2e, hl2e, hr2⟩
@@ -108,9 +103,8 @@ theorem joinCmpFacts_sound {ρ : PEnv} {b : Nat} {f₁ f₂ f : BoolFact}
               · subst hl hr
                 rw [← CmpOp.swap_evalBits] at hr2
                 exact ⟨hl2s, hr2s, vl2, vr2, hl2e, hr2e, joinCmpOp_sound hj vl2 vr2 (Or.inr hr2)⟩
-          · simp only [hswap, Bool.false_eq_true, ↓reduceIte] at hf
-            by_cases hlmatch : symBitsBeq l₁ l₂ = true
-            · simp only [hlmatch, ↓reduceIte] at hf
+          · split at hf
+            · next hlmatch =>
               rw [symBitsBeq_eq hlmatch] at hor
               cases r₁ with
               | ext _ _ _ _ _ => cases hf
@@ -124,11 +118,11 @@ theorem joinCmpFacts_sound {ρ : PEnv} {b : Nat} {f₁ f₂ f : BoolFact}
                     cases k₂ with
                     | var _ => cases hf
                     | imm c₂ => exact joinConstCmpFacts_sound hf hor
-            · simp only [hlmatch, Bool.false_eq_true, ↓reduceIte] at hf; cases hf
+            · cases hf
       · cases hf
 
 /-- Soundness of `factImplied` against `FactsOk`. -/
-theorem factImplied_sound {ρ : PEnv} {b : Nat} {F : List BoolFact} (hF : FactsOk ρ b F)
+public theorem factImplied_sound {ρ : PEnv} {b : Nat} {F : List BoolFact} (hF : FactsOk ρ b F)
     {f : BoolFact} (h : factImplied F f = true) : BoolFact.Holds ρ b f := by
   cases f with
   | varEq i c =>
@@ -159,7 +153,7 @@ private theorem dedupFactsAux_mem {acc fs : List BoolFact} {f : BoolFact}
 
 /-- Disjunctive meet soundness of `intersectFacts`: every fact retained by `intersectFacts A B`
 holds under any valuation satisfying either `FactsOk ρ b A` or `FactsOk ρ b B`. -/
-theorem intersectFacts_sound {ρ : PEnv} {b : Nat} {A B : List BoolFact}
+public theorem intersectFacts_sound {ρ : PEnv} {b : Nat} {A B : List BoolFact}
     (hor : FactsOk ρ b A ∨ FactsOk ρ b B) :
     FactsOk ρ b (intersectFacts A B) := by
   intro f hf
