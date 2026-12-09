@@ -135,6 +135,12 @@ def modSpill6RecBytes : ByteArray := ⟨#[
     checkFlatCompile LegalTarget.x64 qm [(recSig, 512)] &&
     checkFlatCompile LegalTarget.aarch64 qm [(recSig, 512)]
   | .error _ => false
+#guard match decodeNormalizeAndLowerWasm { isolatedState := false } modSpill6RecBytes with
+  | .ok (_, qm) =>
+    let recSig : SigEntry := ("wasm_fn_0", [i64, i64, i32, i32, i32, i32], [i32, i64, i32])
+    checkFlatCompile LegalTarget.x64 qm [(recSig, 512)] &&
+    checkFlatCompile LegalTarget.aarch64 qm [(recSig, 512)]
+  | .error _ => false
 
 /-! ## 3. Negative Rejection Tests -/
 
