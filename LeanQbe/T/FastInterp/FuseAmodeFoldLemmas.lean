@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.FastInterp.FuseAmode
 public import LeanQbe.T.FastInterp.CleanJmpLemmas
+import LeanQbe.T.OpsLemmas
 
 /-!
 # Soundness Proofs for `FuseAmode` (`LeanQbe.T.FastInterp.FuseAmodeLemmas`)
@@ -44,6 +45,63 @@ private theorem u64_shl_add_k (x disp : UInt64) (amt : UInt8) (h : amt = 2 ∨ a
 
 private theorem u64_and_amodeFullMask (x : UInt64) : x &&& amodeFullMask64 = x :=
   u64_and_fullMask x
+
+private theorem int_ediv_emod_of_emod_mul (a d M : Int) (hd : 0 < d) (hM : 0 < M) :
+    (a / d) % M = (a % (d * M)) / d := by
+  have hdM : 0 < d * M := Int.mul_pos hd hM
+  have hdM_ne : d * M ≠ 0 := Int.ne_of_gt hdM
+  have hd_ne : d ≠ 0 := Int.ne_of_gt hd
+  have h1 : a = (d * M) * (a / (d * M)) + a % (d * M) := (Int.mul_ediv_add_emod a (d * M)).symm
+  have h2 : a / d = M * (a / (d * M)) + (a % (d * M)) / d := by
+    have hmul : (d * M) * (a / (d * M)) = d * (M * (a / (d * M))) := by rw [Int.mul_assoc]
+    conv => lhs; rw [h1, hmul, Int.add_comm]
+    rw [Int.add_mul_ediv_left _ _ hd_ne, Int.add_comm]
+  rw [h2, Int.mul_add_emod_self_left]
+  have hr := Int.emod_nonneg a hdM_ne
+  have hr2 : a % (d * M) < M * d := by rw [Int.mul_comm M d]; exact Int.emod_lt_of_pos a hdM
+  exact Int.emod_eq_of_lt (Int.ediv_nonneg hr (Int.le_of_lt hd))
+    (Int.ediv_lt_of_lt_mul hd hr2)
+
+private theorem int_toBytes_eq_of_emod :
+    ∀ (n : Nat) (a b : Int), a % (2 : Int) ^ (8 * n) = b % (2 : Int) ^ (8 * n) →
+      Int.toBytes n a = Int.toBytes n b
+  | 0, _, _, _ => rfl
+  | n + 1, a, b, h => by
+    have hpow : (2 : Int) ^ (8 * (n + 1)) = 256 * (2 : Int) ^ (8 * n) := by
+      rw [show 8 * (n + 1) = 8 + 8 * n by omega, Int.pow_add]; rfl
+    have hM : 0 < (2 : Int) ^ (8 * n) := Int.pow_pos (by decide)
+    have h256 : a % 256 = b % 256 := by
+      have ha : a % 256 = (a % (256 * (2 : Int) ^ (8 * n))) % 256 := by
+        rw [Int.emod_emod_of_dvd _ ⟨(2 : Int) ^ (8 * n), rfl⟩]
+      have hb : b % 256 = (b % (2 : Int) ^ (8 * (n + 1))) % 256 := by
+        rw [hpow, Int.emod_emod_of_dvd _ ⟨(2 : Int) ^ (8 * n), rfl⟩]
+      rw [ha, ← hpow, h, ← hb]
+    have hdiv : (a / 256) % (2 : Int) ^ (8 * n) = (b / 256) % (2 : Int) ^ (8 * n) := by
+      rw [int_ediv_emod_of_emod_mul a 256 _ (by decide) hM,
+        int_ediv_emod_of_emod_mul b 256 _ (by decide) hM, ← hpow, h]
+    simp only [Int.toBytes, Int.take]
+    rw [show (2 : Int) ^ 8 = 256 by decide, h256,
+      int_toBytes_eq_of_emod n (a / 256) (b / 256) hdiv]
+
+private theorem u64_and_emod_low {k : Nat} (x m : UInt64)
+    (hm : m.toNat % 2 ^ k = 2 ^ k - 1) :
+    (x &&& m).toNat % 2 ^ k = x.toNat % 2 ^ k := by
+  rw [UInt64.toNat_and, Nat.and_mod_two_pow, hm, Nat.and_two_pow_sub_one_eq_mod, Nat.mod_mod]
+
+public theorem memStore_and_mask (mem : Mem 64) (addr x m : UInt64) (bytes : Nat)
+    (hm : m.toNat % 2 ^ (8 * bytes) = 2 ^ (8 * bytes) - 1) :
+    AVM.memStore mem bytes addr (x &&& m) = AVM.memStore mem bytes addr x := by
+  unfold AVM.memStore
+  cases mem.loadInt addr.toBitVec bytes with
+  | none => rfl
+  | some _ =>
+    dsimp only
+    congr 1
+    rw [LeanQbe.T.mem_storeInt_def, LeanQbe.T.mem_storeInt_def]
+    congr 1
+    apply int_toBytes_eq_of_emod
+    have hnat := u64_and_emod_low x m hm
+    exact_mod_cast hnat
 
 /-- Evaluate symbolic address expression `e` against abstract frame `f`. -/
 def evalAddrExpr (f : List UInt64) : AddrExpr → UInt64
@@ -524,6 +582,196 @@ private theorem amodeStepEnv_valid {P : Prog} {ns : Nat}
           exact hkill.2.2 sl e' hsl (by rw [array_getD_lt _ none (hsz ▸ hsl)]; exact hget)
       · exact hkill
 
+/-- Low-byte mask associated with `TruncExpr.width` (`1 ↦ 0xff`, `4 ↦ 0xffffffff`). -/
+def truncWidthMask : UInt8 → UInt64
+  | 1 => 0xff
+  | _ => 0xffffffff
+
+/-- Validity invariant for `tenv`: every binding `tenv[r] = some e` accurately predicts
+`f[r] = f[e.src] &&& truncWidthMask e.width`. -/
+def TruncEnvValid (ns : Nat) (tenv : Array (Option TruncExpr)) (f : List UInt64) : Prop :=
+  tenv.size = ns ∧ f.length = ns ∧
+  ∀ (s : Slot) (e : TruncExpr), s.toNat < ns → tenv.getD s.toNat none = some e →
+    e.valid ns = true ∧ AVM.frameGet f s = (AVM.frameGet f e.src &&& truncWidthMask e.width)
+
+private theorem truncEnvValid_empty {ns : Nat} {f : List UInt64} (hf : f.length = ns) :
+    TruncEnvValid ns (Array.replicate ns none) f := by
+  refine ⟨by simp, hf, fun s e hs hget => ?_⟩
+  rw [array_getD_lt _ none (by simp; exact hs)] at hget
+  simp at hget
+
+private theorem truncEnvValid_getD_lt {ns : Nat} {tenv : Array (Option TruncExpr)}
+    {f : List UInt64} (htev : TruncEnvValid ns tenv f) (p : Slot)
+    (hne : tenv.getD p.toNat none ≠ none) : p.toNat < ns := by
+  rcases Nat.lt_or_ge p.toNat ns with hlt | hge
+  · exact hlt
+  · exfalso
+    have hnone : tenv.getD p.toNat none = none := by
+      simp [Array.getD, show ¬(p.toNat < tenv.size) by rw [htev.1]; omega]
+    exact hne hnone
+
+private theorem foldStoreTruncWithEnv_dstep {P P' : Prog} {ns : Nat}
+    {tenv : Array (Option TruncExpr)} {s : AVM.State} {ins ins' : Instr}
+    (htev : TruncEnvValid ns tenv s.frame)
+    (hfold : foldStoreTruncWithEnv tenv ins = some ins') :
+    AVM.dstep P' ins'.sem s = AVM.dstep P ins.sem s := by
+  cases ins <;> dsimp only [foldStoreTruncWithEnv] at hfold <;> try cases hfold
+  case st4 v p | st4x v b i disp | st4d v b disp =>
+    cases hg : tenv.getD v.toNat none with
+    | none => rw [hg] at hfold; cases hfold
+    | some e =>
+      rw [hg] at hfold; dsimp only at hfold
+      split at hfold
+      · rename_i hc
+        cases hfold
+        simp only [Bool.and_eq_true, beq_iff_eq] at hc
+        have hv_lt := truncEnvValid_getD_lt htev v (by rw [hg]; intro h; cases h)
+        have ⟨_, hveq⟩ := htev.2.2 v e hv_lt hg
+        rw [hc.2, show truncWidthMask 4 = 0xffffffff from rfl] at hveq
+        dsimp only [Instr.sem, AVM.dstep]
+        rw [hveq, memStore_and_mask _ _ _ 0xffffffff 4 (by decide)]
+      · cases hfold
+  case st1 v p | st1x v b i disp | st1d v b disp =>
+    cases hg : tenv.getD v.toNat none with
+    | none => rw [hg] at hfold; cases hfold
+    | some e =>
+      rw [hg] at hfold; dsimp only at hfold
+      split at hfold
+      · rename_i hc
+        cases hfold
+        simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hc
+        have hv_lt := truncEnvValid_getD_lt htev v (by rw [hg]; intro h; cases h)
+        have ⟨_, hveq⟩ := htev.2.2 v e hv_lt hg
+        dsimp only [Instr.sem, AVM.dstep]
+        rw [hveq]
+        rcases hc.2 with hw1 | hw4
+        · rw [hw1, show truncWidthMask 1 = 0xff from rfl,
+            memStore_and_mask _ _ _ 0xff 1 (by decide)]
+        · rw [hw4, show truncWidthMask 4 = 0xffffffff from rfl,
+            memStore_and_mask _ _ _ 0xffffffff 1 (by decide)]
+      · cases hfold
+
+private theorem checkFoldInstrAt_dstep {P P' : Prog} {ns : Nat}
+    {env : Array (Option AddrExpr)} {tenv : Array (Option TruncExpr)}
+    {s : AVM.State} {ins ins' : Instr}
+    (hfns_eq : P'.fns = P.fns)
+    (hev : EnvValid ns env s.frame) (htev : TruncEnvValid ns tenv s.frame)
+    (hchk : checkFoldInstrAt env tenv ins ins' = true) :
+    AVM.dstep P' ins'.sem s = AVM.dstep P ins.sem s := by
+  unfold checkFoldInstrAt at hchk
+  simp only [Bool.or_eq_true, beq_iff_eq] at hchk
+  rcases hchk with (heq | hst) | hmid
+  · rw [heq]
+    cases ins.sem <;> first | rfl | (dsimp only [AVM.dstep]; rw [hfns_eq])
+  · exact foldStoreTruncWithEnv_dstep htev hst
+  · cases hf : foldInstrWithEnv env ins with
+    | none => rw [hf] at hmid; cases hmid
+    | some mid =>
+      rw [hf] at hmid
+      simp only [Bool.or_eq_true, beq_iff_eq] at hmid
+      have h1 : AVM.dstep P' mid.sem s = AVM.dstep P ins.sem s :=
+        foldInstrWithEnv_dstep hev (envValid_getD_lt hev) hf
+      rcases hmid with rfl | hst2
+      · exact h1
+      · exact (foldStoreTruncWithEnv_dstep (P := P') (P' := P') htev hst2).trans h1
+
+private theorem killTruncDefs_valid {P : Prog} {ns : Nat}
+    {tenv : Array (Option TruncExpr)} {s s₁ : AVM.State} {ins : Instr}
+    (htev : TruncEnvValid ns tenv s.frame) (hnb : isAmodeBarrier ins = false)
+    (hd : AVM.dstep P ins.sem s = .next s₁) :
+    TruncEnvValid ns (killTruncDefs P.fns tenv ins) s₁.frame := by
+  have ⟨hlen, _, _, _, hpres⟩ := descr_nonBarrier_frame_pres hnb hd
+  refine ⟨by unfold killTruncDefs; rw [Array.size_mapIdx]; exact htev.1,
+    hlen.trans htev.2.1, fun sl e hsl hget => ?_⟩
+  have hlt_env : sl.toNat < tenv.size := htev.1 ▸ hsl
+  rw [array_getD_lt _ none
+    (by unfold killTruncDefs; simp only [Array.size_mapIdx]; exact hlt_env)] at hget
+  unfold killTruncDefs at hget; rw [Array.getElem_mapIdx] at hget
+  split at hget
+  · cases hget
+  · rename_i hnd
+    have hnd' : isDefSlot P.fns ins sl.toNat = false := Bool.eq_false_iff.mpr hnd
+    cases hcur : tenv[sl.toNat]'hlt_env with
+    | none => rw [hcur] at hget; cases hget
+    | some e0 =>
+      have hcurD : tenv.getD sl.toNat none = some e0 := by
+        rw [array_getD_lt _ none hlt_env]; exact hcur
+      have ⟨hval0, heq0⟩ := htev.2.2 sl e0 hsl hcurD
+      rw [hcur] at hget; dsimp only at hget
+      split at hget
+      · cases hget
+      · rename_i hnsrc
+        cases hget
+        refine ⟨hval0, ?_⟩
+        rw [hpres sl hnd', hpres e.src (Bool.eq_false_iff.mpr hnsrc), heq0]
+
+private theorem truncNewDef?_eval {P : Prog} {ns : Nat}
+    {s s₁ : AVM.State} {ins : Instr} {d : Slot} {e : TruncExpr}
+    (hlen : s.frame.length = ns) (hd_lt : d.toNat < ns) (hnoSelf : e.src ≠ d)
+    (hnd : truncNewDef? ins = some (d, e))
+    (hstep : AVM.dstep P ins.sem s = .next s₁) :
+    AVM.frameGet s₁.frame d = (AVM.frameGet s₁.frame e.src &&& truncWidthMask e.width) := by
+  have hd_flen : d.toNat < s.frame.length := hlen ▸ hd_lt
+  have hne : e.src.toNat ≠ d.toNat := fun h => hnoSelf (UInt16.toNat.inj h)
+  cases ins <;> dsimp only [truncNewDef?] at hnd <;> try cases hnd
+  case trunc d0 a m | andI d0 a m =>
+    split at hnd
+    · split at hnd
+      · rename_i hm4
+        cases hnd
+        have hmEq : m = 0xffffffff := beq_iff_eq.mp hm4
+        dsimp only [Instr.sem, AVM.dstep] at hstep; cases hstep
+        rw [frameSet_get_eq _ _ _ hd_flen, frameSet_get_ne _ _ _ _ hne, hmEq]; rfl
+      · split at hnd
+        · rename_i hm1
+          cases hnd
+          have hmEq : m = 0xff := beq_iff_eq.mp hm1
+          dsimp only [Instr.sem, AVM.dstep] at hstep; cases hstep
+          rw [frameSet_get_eq _ _ _ hd_flen, frameSet_get_ne _ _ _ _ hne, hmEq]; rfl
+        · cases hnd
+    · cases hnd
+
+private theorem truncStepEnv_barrier {fns : Array FnInfo} {ns : Nat}
+    {tenv : Array (Option TruncExpr)} {ins : Instr} (h : isAmodeBarrier ins = true) :
+    truncStepEnv fns ns tenv ins = Array.replicate ns none := by
+  unfold truncStepEnv
+  split
+  · rfl
+  · next hnf => exact absurd h hnf
+
+private theorem truncStepEnv_valid {P : Prog} {ns : Nat}
+    {tenv : Array (Option TruncExpr)} {s s₁ : AVM.State} {ins : Instr}
+    (htev : TruncEnvValid ns tenv s.frame) (hnb : isAmodeBarrier ins = false)
+    (hd : AVM.dstep P ins.sem s = .next s₁) :
+    TruncEnvValid ns (truncStepEnv P.fns ns tenv ins) s₁.frame := by
+  have hkill := killTruncDefs_valid htev hnb hd
+  unfold truncStepEnv
+  split
+  · next hbt => exact False.elim (Bool.noConfusion (hnb.symm.trans hbt))
+  · cases hnd : truncNewDef? ins with
+    | none => exact hkill
+    | some p =>
+      rcases p with ⟨d, e⟩
+      dsimp only
+      split
+      · rename_i hc
+        simp only [Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne] at hc
+        obtain ⟨⟨hd_lt, hval_e⟩, hnoSelf⟩ := hc
+        refine ⟨by rw [Array.size_setIfInBounds]; exact hkill.1, hkill.2.1,
+          fun sl e' hsl hget => ?_⟩
+        have hsz : (killTruncDefs P.fns tenv ins).size = ns := hkill.1
+        rw [array_getD_lt _ none (by rw [Array.size_setIfInBounds, hsz]; exact hsl)] at hget
+        rw [Array.getElem_setIfInBounds] at hget
+        by_cases heq : d.toNat = sl.toNat
+        · simp only [heq, ↓reduceIte, Option.some.injEq] at hget
+          subst hget
+          have hdEq : sl = d := UInt16.toNat.inj heq.symm
+          subst hdEq
+          exact ⟨hval_e, truncNewDef?_eval htev.2.1 hd_lt hnoSelf hnd hd⟩
+        · simp only [heq, ↓reduceIte] at hget
+          exact hkill.2.2 sl e' hsl (by rw [array_getD_lt _ none (hsz ▸ hsl)]; exact hget)
+      · exact hkill
+
 /-! ## 2. `amodeEnvLoop` & `computeTargets` Indexing Invariants -/
 
 private theorem computeTargets_hit (entry : Nat) (slice : Array Instr) :
@@ -672,10 +920,106 @@ private theorem computeAmodeEnvs_spec (fns : Array FnInfo) (fn : FnInfo) (slice 
     (Nat.zero_le _) (Array.replicate fn.numSlots.toNat none) (Array.mkEmpty slice.size) rfl
     (fun _ hi => by omega) (fun h => by omega)
 
+private theorem truncEnvLoop_spec (fns : Array FnInfo) (ns : Nat) (targets : Array Bool)
+    (slice : Array Instr) :
+    ∀ k (hk_le : k ≤ slice.size) (tenv : Array (Option TruncExpr))
+      (acc : Array (Array (Option TruncExpr))) (hsz : acc.size = k),
+      (∀ i (hi : i < k),
+        let tenvIn := acc.getD i #[]
+        (i = 0 ∨ targets.getD i false = true → tenvIn = Array.replicate ns none) ∧
+        (i + 1 < k →
+          acc.getD (i + 1) #[] =
+            if targets.getD (i + 1) false then Array.replicate ns none
+            else truncStepEnv fns ns tenvIn (slice[i]'(by omega)))) →
+      (∀ (_ : 0 < k), tenv = truncStepEnv fns ns (acc.getD (k - 1) #[]) (slice[k - 1]'(by omega))) →
+      let res := truncEnvLoop fns ns targets slice k tenv acc
+      res.size = slice.size ∧
+      ∀ i (hi : i < slice.size),
+        let tenvIn := res.getD i #[]
+        (i = 0 ∨ targets.getD i false = true → tenvIn = Array.replicate ns none) ∧
+        (i + 1 < slice.size →
+          res.getD (i + 1) #[] =
+            if targets.getD (i + 1) false then Array.replicate ns none
+            else truncStepEnv fns ns tenvIn (slice[i]'hi)) := by
+  intro k hk_le tenv acc hsz hprev hlast
+  unfold truncEnvLoop
+  split
+  · next hk =>
+    let tenvIn := if k == 0 || targets.getD k false then Array.replicate ns none else tenv
+    let tenvNext := truncStepEnv fns ns tenvIn slice[k]
+    have hacc' : (acc.push tenvIn).size = k + 1 := by simp [hsz]
+    apply truncEnvLoop_spec fns ns targets slice (k + 1) (by omega) tenvNext (acc.push tenvIn) hacc'
+    · intro i hi
+      by_cases hik : i < k
+      · have hgi : (acc.push tenvIn).getD i #[] = acc.getD i #[] := by
+          rw [array_getD_lt _ #[] (by omega), array_getD_lt _ #[] (by omega)]
+          exact Array.getElem_push_lt (by omega)
+        rw [hgi]
+        refine ⟨(hprev i hik).1, fun hi1 => ?_⟩
+        by_cases hik1 : i + 1 < k
+        · rw [array_getD_lt _ #[] (by omega), Array.getElem_push_lt (by omega),
+            ← array_getD_lt _ #[] (by omega)]
+          exact (hprev i hik).2 hik1
+        · have heq : i + 1 = k := by omega
+          have hgk : (acc.push tenvIn).getD (i + 1) #[] = tenvIn := by
+            rw [array_getD_lt _ #[] (by omega)]
+            simp only [heq, ← hsz]; exact Array.getElem_push_eq
+          rw [hgk]
+          dsimp only [tenvIn]
+          have hknz : (k == 0) = false := beq_false_of_ne (by omega)
+          simp only [heq, hknz, Bool.false_or]
+          have hkm1 : k - 1 = i := by omega
+          have hl := hlast (by omega)
+          have h1 : acc.getD (k - 1) #[] = acc.getD i #[] := by rw [hkm1]
+          have h2 : slice[k - 1]'(by omega) = slice[i]'(by omega) := by simp only [hkm1]
+          have hstep_eq : truncStepEnv fns ns (acc.getD (k - 1) #[]) (slice[k - 1]'(by omega)) =
+              truncStepEnv fns ns (acc.getD i #[]) (slice[i]'(by omega)) := by
+            rw [h1]; exact congrArg (truncStepEnv fns ns (acc.getD i #[])) h2
+          have hEqEnv : tenv = truncStepEnv fns ns (acc.getD i #[]) (slice[i]'(by omega)) :=
+            hl.trans hstep_eq
+          exact congrArg
+            (fun x => if targets.getD k false then Array.replicate ns none else x) hEqEnv
+      · have heq : i = k := by omega
+        subst heq
+        have hgk : (acc.push tenvIn).getD i #[] = tenvIn := by
+          rw [array_getD_lt _ #[] (by omega)]
+          simp only [← hsz]; exact Array.getElem_push_eq
+        rw [hgk]
+        refine ⟨fun h => ?_, fun h => by omega⟩
+        dsimp only [tenvIn]
+        rcases h with rfl | ht
+        · simp
+        · simp [ht]
+    · intro _
+      have hgk : (acc.push tenvIn).getD (k + 1 - 1) #[] = tenvIn := by
+        rw [Nat.add_sub_cancel, array_getD_lt _ #[] (by omega)]
+        simp only [← hsz]; exact Array.getElem_push_eq
+      rw [hgk]; simp only [Nat.add_sub_cancel]; rfl
+  · next hge =>
+    have hk_eq : k = slice.size := by omega
+    subst hk_eq
+    exact ⟨hsz, hprev⟩
+termination_by k => slice.size - k
+
+private theorem computeTruncEnvs_spec (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr) :
+    let tenvs := computeTruncEnvs fns fn slice
+    let targets := computeTargets fn.entry.toNat slice
+    tenvs.size = slice.size ∧
+    ∀ i (hi : i < slice.size),
+      let tenvIn := tenvs.getD i #[]
+      (i = 0 ∨ targets.getD i false = true → tenvIn = Array.replicate fn.numSlots.toNat none) ∧
+      (i + 1 < slice.size →
+        tenvs.getD (i + 1) #[] =
+          if targets.getD (i + 1) false then Array.replicate fn.numSlots.toNat none
+          else truncStepEnv fns fn.numSlots.toNat tenvIn (slice[i]'hi)) := by
+  exact truncEnvLoop_spec fns fn.numSlots.toNat (computeTargets fn.entry.toNat slice) slice 0
+    (Nat.zero_le _) (Array.replicate fn.numSlots.toNat none) (Array.mkEmpty slice.size) rfl
+    (fun _ hi => by omega) (fun h => by omega)
+
 /-! ## 3. Stage 1 Soundness (`foldAmodeProg_wf`, `foldAmodeProg_closed`, `foldAmodeProg_sound`) -/
 
-/-- Stack invariant for Stage 1: every saved return point has empty `amodeEnv` (since `.call` is a
-barrier!) and valid frame/return-slot metadata. -/
+/-- Stack invariant for Stage 1: every saved return point has empty `amodeEnv` and `truncEnv`
+(since `.call` is a barrier!) and valid frame/return-slot metadata. -/
 private inductive FoldStackOk (P : Prog) : Nat → List AVM.SavedFrame → Prop where
   | nil (rc : Nat) : FoldStackOk P rc []
   | cons {rc : Nat} {sf : AVM.SavedFrame} {rest : List AVM.SavedFrame}
@@ -685,6 +1029,8 @@ private inductive FoldStackOk (P : Prog) : Nat → List AVM.SavedFrame → Prop 
       (hrc : sf.retCount = P.fns[cIdx].retCount.toNat)
       (hlen : sf.frame.length = P.fns[cIdx].numSlots.toNat)
       (henv : (computeAmodeEnvs P.fns P.fns[cIdx] (extractSlice P.code P.fns[cIdx])).getD rk #[] =
+        Array.replicate P.fns[cIdx].numSlots.toNat none)
+      (htenv : (computeTruncEnvs P.fns P.fns[cIdx] (extractSlice P.code P.fns[cIdx])).getD rk #[] =
         Array.replicate P.fns[cIdx].numSlots.toNat none)
       (hrest : FoldStackOk P sf.retCount rest) :
       FoldStackOk P rc (sf :: rest)
@@ -718,6 +1064,8 @@ private theorem checkFoldProg_step {P P' : Prog}
     (hrc : s.retCount = P.fns[idx].retCount.toNat)
     (hev : EnvValid P.fns[idx].numSlots.toNat
       ((computeAmodeEnvs P.fns P.fns[idx] (extractSlice P.code P.fns[idx])).getD k #[]) s.frame)
+    (htev : TruncEnvValid P.fns[idx].numSlots.toNat
+      ((computeTruncEnvs P.fns P.fns[idx] (extractSlice P.code P.fns[idx])).getD k #[]) s.frame)
     (hstk : FoldStackOk P s.retCount s.stk) :
     AVM.step P' s = AVM.step P s ∧
     ∀ s₁, AVM.step P s = .next s₁ →
@@ -727,6 +1075,9 @@ private theorem checkFoldProg_step {P P' : Prog}
         s₁.retCount = P.fns[idx1].retCount.toNat ∧
         EnvValid P.fns[idx1].numSlots.toNat
           ((computeAmodeEnvs P.fns P.fns[idx1] (extractSlice P.code P.fns[idx1])).getD k1 #[])
+          s₁.frame ∧
+        TruncEnvValid P.fns[idx1].numSlots.toNat
+          ((computeTruncEnvs P.fns P.fns[idx1] (extractSlice P.code P.fns[idx1])).getD k1 #[])
           s₁.frame ∧
         FoldStackOk P s₁.retCount s₁.stk := by
   unfold checkFoldProg at hfold
@@ -756,20 +1107,17 @@ private theorem checkFoldProg_step {P P' : Prog}
       extractSlice_get hk, array_getD_lt _ Instr.trap hlt_c']
   have hk_ok := (allBelow_iff (extractSlice P.code P.fns[idx]).size _).mp hall_k k (by omega)
   rw [hslice_get, hslice'_get] at hk_ok
-  simp only [Bool.or_eq_true, beq_iff_eq] at hk_ok
   have hstep_eq : AVM.step P' s = AVM.step P s := by
     unfold AVM.step
     rw [hpc, hcode', hcode]
-    rcases hk_ok with heq | hf
-    · rw [heq]
-      dsimp only
-      cases ins.sem <;> first | rfl | (dsimp only [AVM.dstep]; rw [hfns_eq])
-    · exact foldInstrWithEnv_dstep hev (envValid_getD_lt hev) hf
+    exact checkFoldInstrAt_dstep hfns_eq hev htev hk_ok
   refine ⟨hstep_eq, fun s₁ hs₁ => ?_⟩
   unfold AVM.step at hs₁
   rw [hpc, hcode] at hs₁
   have ⟨henvs_sz, henvs_step⟩ :=
     computeAmodeEnvs_spec P.fns P.fns[idx] (extractSlice P.code P.fns[idx])
+  have ⟨htenvs_sz, htenvs_step⟩ :=
+    computeTruncEnvs_spec P.fns P.fns[idx] (extractSlice P.code P.fns[idx])
   by_cases hbar : isAmodeBarrier ins = false
   · have ⟨hlen1, hpc1, hstk1, hrc1, _⟩ := descr_nonBarrier_frame_pres hbar hs₁
     have hnt : isTerm ins = false := by cases ins <;> first | rfl | exact Bool.noConfusion hbar
@@ -782,6 +1130,8 @@ private theorem checkFoldProg_step {P P' : Prog}
           P.fns[idx].entry.toNat + k by omega] at hcodeL
         have : ins = insL := Option.some.inj (hcode.symm.trans hcodeL)
         rw [this, htermL] at hnt; cases hnt
+    have hgk : (extractSlice P.code P.fns[idx])[k]'(by omega) = ins := by
+      rw [← array_getD_lt _ Instr.trap (by omega)]; exact hslice_get
     have hstepEnv := (henvs_step k (by omega)).2 (by omega)
     have hnextEnv :
         (computeAmodeEnvs P.fns P.fns[idx] (extractSlice P.code P.fns[idx])).getD (k + 1) #[] =
@@ -791,16 +1141,29 @@ private theorem checkFoldProg_step {P P' : Prog}
         else amodeStepEnv P.fns P.fns[idx].numSlots.toNat
           ((computeAmodeEnvs P.fns P.fns[idx]
             (extractSlice P.code P.fns[idx])).getD k #[]) ins := by
-      rw [hstepEnv]
-      have hgk : (extractSlice P.code P.fns[idx])[k]'(by omega) = ins := by
-        rw [← array_getD_lt _ Instr.trap (by omega)]; exact hslice_get
-      rw [hgk]
-    refine ⟨idx, hidx, k + 1, hk1, by omega, hrc1.trans hrc, ?_, hrc1 ▸ hstk1 ▸ hstk⟩
-    rw [hnextEnv]
-    split
-    · exact envValid_empty (hlen1.trans hev.2.1)
-    · exact amodeStepEnv_valid hev hbar hs₁
+      rw [hstepEnv, hgk]
+    have hstepTenv := (htenvs_step k (by omega)).2 (by omega)
+    have hnextTenv :
+        (computeTruncEnvs P.fns P.fns[idx] (extractSlice P.code P.fns[idx])).getD (k + 1) #[] =
+        if (computeTargets P.fns[idx].entry.toNat
+            (extractSlice P.code P.fns[idx])).getD (k + 1) false
+        then Array.replicate P.fns[idx].numSlots.toNat none
+        else truncStepEnv P.fns P.fns[idx].numSlots.toNat
+          ((computeTruncEnvs P.fns P.fns[idx]
+            (extractSlice P.code P.fns[idx])).getD k #[]) ins := by
+      rw [hstepTenv, hgk]
+    refine ⟨idx, hidx, k + 1, hk1, by omega, hrc1.trans hrc, ?_, ?_, hrc1 ▸ hstk1 ▸ hstk⟩
+    · rw [hnextEnv]
+      split
+      · exact envValid_empty (hlen1.trans hev.2.1)
+      · exact amodeStepEnv_valid hev hbar hs₁
+    · rw [hnextTenv]
+      split
+      · exact truncEnvValid_empty (hlen1.trans htev.2.1)
+      · exact truncStepEnv_valid htev hbar hs₁
   · have hbarT : isAmodeBarrier ins = true := by cases h : isAmodeBarrier ins <;> simp_all
+    have hgk : (extractSlice P.code P.fns[idx])[k]'(by omega) = ins := by
+      rw [← array_getD_lt _ Instr.trap (by omega)]; exact hslice_get
     have hnext_empty : ∀ (k' : Nat) (hk' : k' < P.fns[idx].codeLen.toNat),
         (k' = 0 ∨
          (computeTargets P.fns[idx].entry.toNat
@@ -813,10 +1176,21 @@ private theorem checkFoldProg_step {P P' : Prog}
       · exact (henvs_step 0 (by omega)).1 (Or.inl rfl)
       · exact (henvs_step k' (by omega)).1 (Or.inr ht)
       · have hst := (henvs_step k (by omega)).2 (by omega)
-        rw [hst]
-        have hgk : (extractSlice P.code P.fns[idx])[k]'(by omega) = ins := by
-          rw [← array_getD_lt _ Instr.trap (by omega)]; exact hslice_get
-        rw [hgk, amodeStepEnv_barrier hbarT]
+        rw [hst, hgk, amodeStepEnv_barrier hbarT]
+        split <;> rfl
+    have hnext_tempty : ∀ (k' : Nat) (hk' : k' < P.fns[idx].codeLen.toNat),
+        (k' = 0 ∨
+         (computeTargets P.fns[idx].entry.toNat
+           (extractSlice P.code P.fns[idx])).getD k' false = true ∨
+          k' = k + 1) →
+        (computeTruncEnvs P.fns P.fns[idx] (extractSlice P.code P.fns[idx])).getD k' #[] =
+          Array.replicate P.fns[idx].numSlots.toNat none := by
+      intro k' hk' hor
+      rcases hor with rfl | ht | rfl
+      · exact (htenvs_step 0 (by omega)).1 (Or.inl rfl)
+      · exact (htenvs_step k' (by omega)).1 (Or.inr ht)
+      · have hst := (htenvs_step k (by omega)).2 (by omega)
+        rw [hst, hgk, truncStepEnv_barrier hbarT]
         split <;> rfl
     have hbr_helper : ∀ (tgt : UInt32) (htgt : instrTgt? ins = some tgt),
         P.fns[idx].entry.toNat ≤ tgt.toNat ∧
@@ -828,10 +1202,7 @@ private theorem checkFoldProg_step {P P' : Prog}
       have hlt' : tgt.toNat - P.fns[idx].entry.toNat < (extractSlice P.code P.fns[idx]).size := by
         omega
       have hhit := computeTargets_hit P.fns[idx].entry.toNat (extractSlice P.code P.fns[idx]) k
-        (by omega) tgt (by
-          have hgk : (extractSlice P.code P.fns[idx])[k]'(by omega) = ins := by
-            rw [← array_getD_lt _ Instr.trap (by omega)]; exact hslice_get
-          rw [hgk]; exact htgt) hlt'
+        (by omega) tgt (by rw [hgk]; exact htgt) hlt'
       exact ⟨hrange.1, by omega, hhit⟩
     have hft_lt : isTerm ins = false → k + 1 < P.fns[idx].codeLen.toNat := by
       intro hnt
@@ -855,27 +1226,32 @@ private theorem checkFoldProg_step {P P' : Prog}
           EnvValid P.fns[idx1].numSlots.toNat
             ((computeAmodeEnvs P.fns P.fns[idx1] (extractSlice P.code P.fns[idx1])).getD k1 #[])
             s₁.frame ∧
+          TruncEnvValid P.fns[idx1].numSlots.toNat
+            ((computeTruncEnvs P.fns P.fns[idx1] (extractSlice P.code P.fns[idx1])).getD k1 #[])
+            s₁.frame ∧
           FoldStackOk P s₁.retCount s₁.stk := by
       intro cond _ tgt f' hflen htgt hnt hif
       cases hif
       obtain ⟨hle, hlt', hhit⟩ := hbr_helper tgt htgt
       by_cases hc : cond
-      · refine ⟨idx, hidx, tgt.toNat - P.fns[idx].entry.toNat, hlt', ?_, hrc, ?_, hstk⟩
+      · refine ⟨idx, hidx, tgt.toNat - P.fns[idx].entry.toNat, hlt', ?_, hrc, ?_, ?_, hstk⟩
         · dsimp only; simp only [hc, ↓reduceIte]; omega
         · rw [hnext_empty _ hlt' (Or.inr (Or.inl hhit))]; exact envValid_empty hflen
+        · rw [hnext_tempty _ hlt' (Or.inr (Or.inl hhit))]; exact truncEnvValid_empty hflen
       · have hk1 := hft_lt hnt
-        refine ⟨idx, hidx, k + 1, hk1, ?_, hrc, ?_, hstk⟩
+        refine ⟨idx, hidx, k + 1, hk1, ?_, hrc, ?_, ?_, hstk⟩
         · dsimp only; simp only [hc, ↓reduceIte]; rw [hpc]; omega
         · rw [hnext_empty _ hk1 (Or.inr (Or.inr rfl))]; exact envValid_empty hflen
+        · rw [hnext_tempty _ hk1 (Or.inr (Or.inr rfl))]; exact truncEnvValid_empty hflen
     cases ins <;> first | exact Bool.noConfusion hbarT | skip
     case trap => cases hs₁
     case jmp tgt =>
       dsimp only [Instr.sem, AVM.dstep] at hs₁; cases hs₁
       obtain ⟨hle, hlt', hhit⟩ := hbr_helper tgt rfl
       refine ⟨idx, hidx, tgt.toNat - P.fns[idx].entry.toNat, hlt',
-        by dsimp only; omega, hrc, ?_, hstk⟩
-      rw [hnext_empty _ hlt' (Or.inr (Or.inl hhit))]
-      exact envValid_empty hev.2.1
+        by dsimp only; omega, hrc, ?_, ?_, hstk⟩
+      · rw [hnext_empty _ hlt' (Or.inr (Or.inl hhit))]; exact envValid_empty hev.2.1
+      · rw [hnext_tempty _ hlt' (Or.inr (Or.inl hhit))]; exact truncEnvValid_empty htev.2.1
     case jnz c tgt =>
       dsimp only [Instr.sem, AVM.dstep] at hs₁
       exact brIte _ tgt s.frame hev.2.1 rfl rfl hs₁
@@ -905,10 +1281,16 @@ private theorem checkFoldProg_step {P P' : Prog}
         have hk1 := hft_lt rfl
         have hs0 := computeAmodeEnvs_spec P.fns P.fns[fnIdx.toNat]
           (extractSlice P.code P.fns[fnIdx.toNat])
+        have hts0 := computeTruncEnvs_spec P.fns P.fns[fnIdx.toNat]
+          (extractSlice P.code P.fns[fnIdx.toNat])
         have henv0 : (computeAmodeEnvs P.fns P.fns[fnIdx.toNat]
             (extractSlice P.code P.fns[fnIdx.toNat])).getD 0 #[] =
             Array.replicate P.fns[fnIdx.toNat].numSlots.toNat none :=
           (hs0.2 0 (by rw [extractSlice_size]; exact hcPos)).1 (Or.inl rfl)
+        have htenv0 : (computeTruncEnvs P.fns P.fns[fnIdx.toNat]
+            (extractSlice P.code P.fns[fnIdx.toNat])).getD 0 #[] =
+            Array.replicate P.fns[fnIdx.toNat].numSlots.toNat none :=
+          (hts0.2 0 (by rw [extractSlice_size]; exact hcPos)).1 (Or.inl rfl)
         have hinitLen : (AVM.initFrame callee.numSlots.toNat
             (AVM.readSlice s.frame ab.toNat callee.arity.toNat)).length =
             callee.numSlots.toNat := by
@@ -917,20 +1299,22 @@ private theorem checkFoldProg_step {P P' : Prog}
           have : callee.arity.toNat ≤ callee.numSlots.toNat := hcal_eq ▸ hcAr
           omega
         refine ⟨fnIdx.toNat, hcIdx, 0, hcPos, by dsimp only; rw [hcal_eq]; omega,
-          by dsimp only; rw [hcal_eq], ?_, ?_⟩
+          by dsimp only; rw [hcal_eq], ?_, ?_, ?_⟩
         · rw [henv0]; exact envValid_empty (hcal_eq ▸ hinitLen)
+        · rw [htenv0]; exact truncEnvValid_empty (hcal_eq ▸ hinitLen)
         · exact .cons idx hidx (k + 1) hk1 (by dsimp only; rw [hpc]; omega) hrc hev.2.1
-            (hnext_empty (k + 1) hk1 (Or.inr (Or.inr rfl))) hstk
+            (hnext_empty (k + 1) hk1 (Or.inr (Or.inr rfl)))
+            (hnext_tempty (k + 1) hk1 (Or.inr (Or.inr rfl))) hstk
     case ret resBase =>
       dsimp only [Instr.sem, AVM.dstep] at hs₁
       generalize hstk_eq : s.stk = stk0 at hs₁ hstk
       cases hstk with
       | nil => cases hs₁
-      | cons cIdx hcIdx rk hrk hpcC hrcC hlenC henvC hrest =>
+      | cons cIdx hcIdx rk hrk hpcC hrcC hlenC henvC htenvC hrest =>
         cases hs₁
-        refine ⟨cIdx, hcIdx, rk, hrk, hpcC, hrcC, ?_, hrest⟩
-        rw [henvC]
-        exact envValid_empty (by rw [writeSlice_length]; exact hlenC)
+        refine ⟨cIdx, hcIdx, rk, hrk, hpcC, hrcC, ?_, ?_, hrest⟩
+        · rw [henvC]; exact envValid_empty (by rw [writeSlice_length]; exact hlenC)
+        · rw [htenvC]; exact truncEnvValid_empty (by rw [writeSlice_length]; exact hlenC)
 
 private theorem checkFoldProg_run_eq {P P' : Prog}
     (hwf : P.wf = true) (hcl : P.closed = true) (hfold : checkFoldProg P P' = true) :
@@ -939,22 +1323,24 @@ private theorem checkFoldProg_run_eq {P P' : Prog}
       s.retCount = P.fns[idx].retCount.toNat →
       EnvValid P.fns[idx].numSlots.toNat
         ((computeAmodeEnvs P.fns P.fns[idx] (extractSlice P.code P.fns[idx])).getD k #[]) s.frame →
+      TruncEnvValid P.fns[idx].numSlots.toNat
+        ((computeTruncEnvs P.fns P.fns[idx] (extractSlice P.code P.fns[idx])).getD k #[]) s.frame →
       FoldStackOk P s.retCount s.stk →
       AVM.run P' n s = AVM.run P n s := by
   intro n
   induction n with
-  | zero => intro _ _ _ _ _ _ _ _ _; rfl
+  | zero => intro _ _ _ _ _ _ _ _ _ _; rfl
   | succ m ih =>
-    intro s idx hidx k hk hpc hrc hev hstk
-    obtain ⟨hstep_eq, hnext⟩ := checkFoldProg_step hwf hcl hfold hidx hk hpc hrc hev hstk
+    intro s idx hidx k hk hpc hrc hev htev hstk
+    obtain ⟨hstep_eq, hnext⟩ := checkFoldProg_step hwf hcl hfold hidx hk hpc hrc hev htev hstk
     dsimp only [AVM.run]
     rw [hstep_eq]
     cases hs : AVM.step P s with
     | done rs mem' => rfl
     | trap => rfl
     | next s₁ =>
-      obtain ⟨idx1, hidx1, k1, hk1, hpc1, hrc1, hev1, hstk1⟩ := hnext s₁ hs
-      exact ih s₁ idx1 hidx1 k1 hk1 hpc1 hrc1 hev1 hstk1
+      obtain ⟨idx1, hidx1, k1, hk1, hpc1, hrc1, hev1, htev1, hstk1⟩ := hnext s₁ hs
+      exact ih s₁ idx1 hidx1 k1 hk1 hpc1 hrc1 hev1 htev1 hstk1
 
 private theorem foldAmodeProg_cases (P : Prog) (prot : Array (Array Bool)) (wholeFn : Array Bool) :
     foldAmodeProg P prot wholeFn = P ∨
@@ -1058,16 +1444,22 @@ public theorem foldAmodeProg_sound {P : Prog} {prot : Array (Array Bool)} {whole
             info.numSlots.toNat := by
           unfold AVM.initFrame; simp [List.length_take]; omega
         have hs0 := computeAmodeEnvs_spec P.fns P.fns[idx] (extractSlice P.code P.fns[idx])
+        have hts0 := computeTruncEnvs_spec P.fns P.fns[idx] (extractSlice P.code P.fns[idx])
         have henv0 : (computeAmodeEnvs P.fns P.fns[idx]
             (extractSlice P.code P.fns[idx])).getD 0 #[] =
             Array.replicate P.fns[idx].numSlots.toNat none :=
           (hs0.2 0 (by rw [extractSlice_size]; exact hpos)).1 (Or.inl rfl)
+        have htenv0 : (computeTruncEnvs P.fns P.fns[idx]
+            (extractSlice P.code P.fns[idx])).getD 0 #[] =
+            Array.replicate P.fns[idx].numSlots.toNat none :=
+          (hts0.2 0 (by rw [extractSlice_size]; exact hpos)).1 (Or.inl rfl)
         rw [hfn] at hrun
         dsimp only at hrun ⊢
         refine ⟨n, ?_⟩
         rw [checkFoldProg_run_eq hwf hcl hfp n _ idx hidx 0 hpos
           (by dsimp only; rw [hinfo_eq]; omega) (by dsimp only; rw [hinfo_eq])
-          (by rw [henv0]; exact envValid_empty (hinfo_eq ▸ hinitLen)) (.nil _)]
+          (by rw [henv0]; exact envValid_empty (hinfo_eq ▸ hinitLen))
+          (by rw [htenv0]; exact truncEnvValid_empty (hinfo_eq ▸ hinitLen)) (.nil _)]
         exact hrun
 
 end LeanQbe.T.FastInterp
