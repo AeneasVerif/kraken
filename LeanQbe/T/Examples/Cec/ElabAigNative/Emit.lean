@@ -4,7 +4,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import Std.Data.HashMap
 public import LeanQbe.T.Examples.Cec.ElabAigNative.Spec
+public import LeanQbe.T.Examples.Cec.ElabAigNative.MiterLinkSpec
+public import LeanQbe.T.Examples.Cec.Seq.AigerMiter
 public import LeanQbe.T.Native.Arena
 public import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
@@ -30,6 +33,7 @@ namespace LeanQbe.T.Examples.Cec.ElabAigNative
 
 open LeanQbe.T.Native
 open LeanQbe.T.Examples.Bitblast.Ref
+open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Seq
 open LeanQbe.T.Examples.Cec.Netlist
 
@@ -290,6 +294,197 @@ def emitElabAigWitness (nl : ElabNetlist) : Except String (AigerSeq × ElabAigWi
 def emitElabAigWitnessBA (nl : ElabNetlist) : Except String (AigerSeq × ByteArray) := do
   let (g, w) ← emitElabAigWitness nl
   .ok (g, fastEncodeElabAigWireBA w)
+
+/-! ## 1b. Linear-Time `EMAP` v1 Witness Emitters (`emitElabToMiterWitnessBA`) -/
+
+/-- Mark the cone-of-influence (COI) active `w.ands` gate indices reachable from `poMap` connected
+POs and `w.flopNextLits`. Dead gates are marked `false` and encoded as `0xFFFFFFFF` (`emapDead`). -/
+def markElabWireActiveGates (w : ElabAigWire) (poMap : Array Nat) : Array Bool := Id.run do
+  let baseV := w.nPi + w.nFlop + 1
+  let mut active : Array Bool := Array.replicate w.nAnd false
+  let mut stack : Array Nat := Array.mkEmpty (poMap.size + w.nFlop)
+  for j in [0:poMap.size] do
+    let v := (w.poLits.getD (poMap[j]!) 0 >>> 1).toNat
+    if v ≥ baseV && v - baseV < w.nAnd then
+      let k := v - baseV
+      if !active[k]! then active := active.set! k true; stack := stack.push k
+  for u in [0:w.nFlop] do
+    let v := (w.flopNextLits.getD u 0 >>> 1).toNat
+    if v ≥ baseV && v - baseV < w.nAnd then
+      let k := v - baseV
+      if !active[k]! then active := active.set! k true; stack := stack.push k
+  while !stack.isEmpty do
+    let k := stack.back!; stack := stack.pop
+    let (a, b) := w.ands.getD k (0, 0)
+    for l in [a, b] do
+      let v := (l >>> 1).toNat
+      if v ≥ baseV && v - baseV < w.nAnd then
+        let c := v - baseV
+        if !active[c]! then active := active.set! c true; stack := stack.push c
+  return active
+
+/-- Emit an `EMAP` v1 `(ElabToMiterMap, ByteArray)` directly by hashing `origProb.orig.nodes`
+starting at `implGateStart` (for callers without post-`piConsts` duplicate `(a, b)` gates). -/
+def emitElabToMiterWitnessBA (w : ElabAigWire) (origProb : CecProb)
+    (piMap flopMap : Array UInt32) (poMap : Array Nat) (implGateStart : Nat := 0) :
+    Except String (ElabToMiterMap × ByteArray) := do
+  if piMap.size != w.nPi then
+    .error s!"emitElabToMiterWitnessBA: piMap size {piMap.size} != w.nPi {w.nPi}"
+  if flopMap.size != w.nFlop then
+    .error s!"emitElabToMiterWitnessBA: flopMap size {flopMap.size} != w.nFlop {w.nFlop}"
+  if poMap.size + w.nFlop != origProb.outs.length then
+    .error s!"emitElabToMiterWitnessBA: poMap+nFlop != origProb.outs.length"
+  let active := markElabWireActiveGates w poMap
+  let origBase := 2 * (origProb.orig.A + 1)
+  let mut origGateMap : Std.HashMap (UInt32 × UInt32) UInt32 :=
+    Std.HashMap.emptyWithCapacity (origProb.orig.nodes.size - implGateStart + 16)
+  for gIdx in [implGateStart:origProb.orig.nodes.size] do
+    let (ga, gb) := origProb.orig.nodes[gIdx]!
+    origGateMap := origGateMap.insert (normAndPair (ga, gb)) (UInt32.ofNat (origBase + 2 * gIdx))
+  let deadU : UInt32 := 0xFFFFFFFF
+  let mut gateMap : Array UInt32 := Array.mkEmpty w.nAnd
+  let remapLit (gMap : Array UInt32) (l : UInt32) : UInt32 :=
+    if l < 2 then l
+    else
+      let v := (l >>> 1).toNat
+      let pol := l &&& 1
+      let base :=
+        if v ≤ w.nPi then piMap.getD (v - 1) deadU
+        else if v ≤ w.nPi + w.nFlop then flopMap.getD (v - w.nPi - 1) deadU
+        else gMap.getD (v - (w.nPi + w.nFlop + 1)) deadU
+      if base == deadU then deadU else base ^^^ pol
+  for k in [0:w.nAnd] do
+    if !active[k]! then
+      gateMap := gateMap.push deadU
+    else
+      let (a, b) := w.ands.getD k (0, 0)
+      let la := remapLit gateMap a
+      let lb := remapLit gateMap b
+      if la == deadU || lb == deadU then
+        .error s!"emitElabToMiterWitnessBA: active gate {k} reads dead input ({la}, {lb})"
+      match origGateMap.get? (normAndPair (la, lb)) with
+      | some outLit => gateMap := gateMap.push outLit
+      | none =>
+        let resLit : UInt32 :=
+          if la == 0 || lb == 0 || la == (lb ^^^ 1) then 0
+          else if la == 1 then lb
+          else if lb == 1 || la == lb then la
+          else deadU
+        if resLit == deadU then
+          .error s!"emitElabToMiterWitnessBA: missing origProb gate for w.ands[{k}] ({la}, {lb})"
+        gateMap := gateMap.push resLit
+  let m : ElabToMiterMap :=
+    { nPi := w.nPi, nFlop := w.nFlop, nConnPo := poMap.size, nAnd := w.nAnd
+    , piMap := piMap, flopMap := flopMap, poMap := poMap, gateMap := gateMap }
+  .ok (m, fastEncodeElabToMiterMapBA m)
+
+/-- Collision-free `EMAP` v1 emitter for `remapImplAigerToGoldIo` + `fastBuildStepMiterProb`:
+tracks each active `w.ands[k]` through the pre-`piConsts` strashed `gImpl` (`gImpl.ands` maps
+1-to-1 to `origProb.orig.nodes[implGateStart .. implGateStart + gImpl.A)`), then applies
+`fastBuildStepMiterProb`'s exact literal map (`piConsts` + `rm : RMap`) so even duplicate
+post-`piConsts` `(0, x)` gates resolve unambiguously! -/
+def emitElabToMiterWitnessFromRemapBA (w : ElabAigWire) (gImpl : AigerSeq)
+    (origProb : CecProb) (goldI : Nat) (implPiToGoldPi : Array (Option Nat))
+    (rm : RMap) (poMap : Array Nat) (implGateStart : Nat) :
+    Except String (ElabToMiterMap × ByteArray) := do
+  if implPiToGoldPi.size != w.nPi then
+    .error s!"emitElabToMiterWitnessFromRemapBA: pi size {implPiToGoldPi.size} != {w.nPi}"
+  if rm.entries.size != w.nFlop || gImpl.L != w.nFlop then
+    .error s!"emitElabToMiterWitnessFromRemapBA: flop size mismatch"
+  if poMap.size + w.nFlop != origProb.outs.length then
+    .error s!"emitElabToMiterWitnessFromRemapBA: poMap+nFlop != origProb.outs.length"
+  let deadU : UInt32 := 0xFFFFFFFF
+  -- Build `piConstArr` matching `fastBuildStepMiterProb` identically
+  let mut piConstArr : Array (Option Bool) := Array.replicate goldI none
+  for (k, b) in rm.piConsts do
+    if k < goldI && (piConstArr[k]!).isNone then
+      piConstArr := piConstArr.set! k (some b)
+  let mut piMap : Array UInt32 := Array.mkEmpty w.nPi
+  for p in [0:w.nPi] do
+    match implPiToGoldPi[p]! with
+    | none => piMap := piMap.push deadU
+    | some gp =>
+      let lit : UInt32 := match piConstArr.getD gp none with
+        | some true => 1
+        | some false => 0
+        | none => UInt32.ofNat (2 * (gp + 1))
+      piMap := piMap.push lit
+  let mut flopMap : Array UInt32 := Array.mkEmpty w.nFlop
+  let mut freeCnt : Nat := 0
+  for u in [0:w.nFlop] do
+    match rm.entries.getD u .free with
+    | .goldBit idx inv =>
+      flopMap := flopMap.push (UInt32.ofNat (2 * (goldI + 1 + idx)) ^^^ (if inv then 1 else 0))
+    | .constVal val => flopMap := flopMap.push (if val then 1 else 0)
+    | .free =>
+      flopMap := flopMap.push (UInt32.ofNat (2 * (goldI + w.nFlop + 1 + freeCnt)))
+      freeCnt := freeCnt + 1
+  -- Index `gImpl.ands` by pre-`piConsts` normalized pair `(min a b, max a b) ↦ gImpl gate idx`
+  let gImplBase := 2 * (goldI + w.nFlop + 1)
+  let mut gImplStrash : Std.HashMap (UInt32 × UInt32) Nat :=
+    Std.HashMap.emptyWithCapacity (gImpl.ands.size + 16)
+  for idx in [0:gImpl.ands.size] do
+    let (a, b) := gImpl.ands[idx]!
+    gImplStrash := gImplStrash.insert (normAndPair (a, b)) idx
+  let origBase := 2 * (origProb.orig.A + 1)
+  let mapGImplLitToOrig (l : UInt32) : UInt32 :=
+    let nd := (l >>> 1).toNat
+    let base : UInt32 :=
+      if nd == 0 then 0
+      else if nd ≤ goldI then
+        match piConstArr.getD (nd - 1) none with
+        | some true => 1
+        | some false => 0
+        | none => UInt32.ofNat (2 * nd)
+      else if nd ≤ goldI + w.nFlop then
+        flopMap.getD (nd - (goldI + 1)) 0
+      else
+        let idx := nd - (goldI + w.nFlop + 1)
+        UInt32.ofNat (origBase + 2 * (implGateStart + idx))
+    base ^^^ (l &&& 1)
+  let active := markElabWireActiveGates w poMap
+  let mut wToGImpl : Array UInt32 := Array.mkEmpty w.nAnd
+  let mut gateMap : Array UInt32 := Array.mkEmpty w.nAnd
+  let evalPre (wMap : Array UInt32) (l : UInt32) : UInt32 :=
+    if l < 2 then l
+    else
+      let v := (l >>> 1).toNat
+      let pol := l &&& 1
+      let base :=
+        if v ≤ w.nPi then
+          match implPiToGoldPi.getD (v - 1) none with
+          | some gp => UInt32.ofNat (2 * (gp + 1))
+          | none => deadU
+        else if v ≤ w.nPi + w.nFlop then
+          UInt32.ofNat (2 * (goldI + 1 + (v - w.nPi - 1)))
+        else wMap.getD (v - (w.nPi + w.nFlop + 1)) deadU
+      if base == deadU then deadU else base ^^^ pol
+  for k in [0:w.nAnd] do
+    if !active[k]! then
+      wToGImpl := wToGImpl.push deadU
+      gateMap := gateMap.push deadU
+    else
+      let (a, b) := w.ands.getD k (0, 0)
+      let la := evalPre wToGImpl a
+      let lb := evalPre wToGImpl b
+      if la == deadU || lb == deadU then
+        .error s!"emitElabToMiterWitnessFromRemapBA: active gate {k} reads dead input"
+      let gLit : UInt32 :=
+        if la == 0 || lb == 0 || la == (lb ^^^ 1) then 0
+        else if la == 1 then lb
+        else if lb == 1 || la == lb then la
+        else
+          match gImplStrash.get? (normAndPair (la, lb)) with
+          | some idx => UInt32.ofNat (gImplBase + 2 * idx)
+          | none => deadU
+      if gLit == deadU then
+        .error s!"emitElabToMiterWitnessFromRemapBA: missing gImpl gate for w.ands[{k}]"
+      wToGImpl := wToGImpl.push gLit
+      gateMap := gateMap.push (mapGImplLitToOrig gLit)
+  let m : ElabToMiterMap :=
+    { nPi := w.nPi, nFlop := w.nFlop, nConnPo := poMap.size, nAnd := w.nAnd
+    , piMap := piMap, flopMap := flopMap, poMap := poMap, gateMap := gateMap }
+  .ok (m, fastEncodeElabToMiterMapBA m)
 
 end
 

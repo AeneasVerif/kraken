@@ -401,11 +401,461 @@ def elabAigCheckBytesFn : Fn := tqbe $elab_aig_check_bytes(%buf:l, %len:l) -> l 
   }
 }
 
-/-- Complete 9-function QBE-IR module for `ELAG` v1 checking (`0` externs, `0` exits). -/
+/-- Constant-folding / identity fallback for `cec2_check_and`. -/
+def cec2CheckAndFoldFn : Fn := tqbe $cec2_check_and_fold(%outLit:l, %la:l, %lb:l) -> l {
+  %la0:b = ceql %la, 0
+  jnz %la0, {
+    %o0:b = ceql %outLit, 0
+    %r0:l = select %o0, 1, 0
+    ret %r0
+  }, {
+    %lb0:b = ceql %lb, 0
+    jnz %lb0, {
+      %o1:b = ceql %outLit, 0
+      %r1:l = select %o1, 1, 0
+      ret %r1
+    }, {
+      %lbInv:l = xor %lb, 1
+      %comp:b = ceql %la, %lbInv
+      jnz %comp, {
+        %o2:b = ceql %outLit, 0
+        %r2:l = select %o2, 1, 0
+        ret %r2
+      }, {
+        %la1:b = ceql %la, 1
+        jnz %la1, {
+          %o3:b = ceql %outLit, %lb
+          %r3:l = select %o3, 1, 0
+          ret %r3
+        }, {
+          %lb1:b = ceql %lb, 1
+          jnz %lb1, {
+            %o4:b = ceql %outLit, %la
+            %r4:l = select %o4, 1, 0
+            ret %r4
+          }, {
+            %same:b = ceql %la, %lb
+            jnz %same, {
+              %o5:b = ceql %outLit, %la
+              %r5:l = select %o5, 1, 0
+              ret %r5
+            }, { ret 0 }
+          }
+        }
+      }
+    }
+  }
+}
+
+/-- Verify `outLit = la ∧ lb` inside a `CEC2` AIG stored at word offset `5` (`offCec2Gates`) of
+`origBuf`: checks direct gate lookup FIRST (handling unfolded `piConsts` gates), then constant
+folding and identities (`MiterLinkSpec.checkCec2AndEqWords`). -/
+def cec2CheckAndFn : Fn := tqbe $cec2_check_and(
+    %origBuf:l, %origBase:l, %origNGates:l, %outLit:l, %la:l, %lb:l) -> l {
+  %ltBase:b = cultl %outLit, %origBase
+  jnz %ltBase, {
+    %rf0:l = call $cec2_check_and_fold(%outLit, %la, %lb)
+    ret %rf0
+  }, {
+    %oddBit:l = and %outLit, 1
+    %isOdd:b = cnel %oddBit, 0
+    jnz %isOdd, {
+      %rf1:l = call $cec2_check_and_fold(%outLit, %la, %lb)
+      ret %rf1
+    }, {
+      %diff:l = sub %outLit, %origBase
+      %gIdx:l = shr %diff, 1
+      %inBnd:b = cultl %gIdx, %origNGates
+      jnz %inBnd, {
+        %gIdx2:l = shl %gIdx, 1
+        %i0:l = add %gIdx2, 5
+        %i1:l = add %i0, 1
+        %g0:l = call $elab_aig_rd32(%origBuf, %i0)
+        %g1:l = call $elab_aig_rd32(%origBuf, %i1)
+        %m00:b = ceql %g0, %la
+        jnz %m00, {
+          %m01:b = ceql %g1, %lb
+          jnz %m01, { ret 1 }, {
+            %m10a:b = ceql %g0, %lb
+            jnz %m10a, {
+              %m11a:b = ceql %g1, %la
+              jnz %m11a, { ret 1 }, {
+                %rf2:l = call $cec2_check_and_fold(%outLit, %la, %lb)
+                ret %rf2
+              }
+            }, {
+              %rf3:l = call $cec2_check_and_fold(%outLit, %la, %lb)
+              ret %rf3
+            }
+          }
+        }, {
+          %m10:b = ceql %g0, %lb
+          jnz %m10, {
+            %m11:b = ceql %g1, %la
+            jnz %m11, { ret 1 }, {
+              %rf4:l = call $cec2_check_and_fold(%outLit, %la, %lb)
+              ret %rf4
+            }
+          }, {
+            %rf5:l = call $cec2_check_and_fold(%outLit, %la, %lb)
+            ret %rf5
+          }
+        }
+      }, {
+        %rf6:l = call $cec2_check_and_fold(%outLit, %la, %lb)
+        ret %rf6
+      }
+    }
+  }
+}
+
+/-- Remap an `ELAG` literal `lit` through `EMAP` v1 buffer `mapBuf` (`piMap`, `flopMap`,
+`gateMap`), returning `0xFFFFFFFF` (`4294967295`) if out of range or dead. -/
+def emapRemapLitFn : Fn := tqbe $emap_remap_lit(
+    %mapBuf:l, %nPi:l, %nFlop:l, %oGate:l, %nAnd:l, %lit:l) -> l {
+  %isConst:b = cultl %lit, 2
+  jnz %isConst, { ret %lit }, {
+    %v:l = shr %lit, 1
+    %pol:l = and %lit, 1
+    %inPi:b = culel %v, %nPi
+    jnz %inPi, {
+      %vi:l = sub %v, 1
+      %idxP:l = add %vi, 6
+      %baseP:l = call $elab_aig_rd32(%mapBuf, %idxP)
+      %isDeadP:b = ceql %baseP, 4294967295
+      jnz %isDeadP, { ret 4294967295 }, {
+        %resP:l = xor %baseP, %pol
+        ret %resP
+      }
+    }, {
+      %nPiFl:l = add %nPi, %nFlop
+      %inFl:b = culel %v, %nPiFl
+      jnz %inFl, {
+        %vSubPi:l = sub %v, %nPi
+        %u:l = sub %vSubPi, 1
+        %oFl:l = add %nPi, 6
+        %idxF:l = add %oFl, %u
+        %baseF:l = call $elab_aig_rd32(%mapBuf, %idxF)
+        %isDeadF:b = ceql %baseF, 4294967295
+        jnz %isDeadF, { ret 4294967295 }, {
+          %resF:l = xor %baseF, %pol
+          ret %resF
+        }
+      }, {
+        %baseV:l = add %nPiFl, 1
+        %gIdx:l = sub %v, %baseV
+        %inG:b = cultl %gIdx, %nAnd
+        jnz %inG, {
+          %idxG:l = add %oGate, %gIdx
+          %baseG:l = call $elab_aig_rd32(%mapBuf, %idxG)
+          %isDeadG:b = ceql %baseG, 4294967295
+          jnz %isDeadG, { ret 4294967295 }, {
+            %resG:l = xor %baseG, %pol
+            ret %resG
+          }
+        }, { ret 4294967295 }
+      }
+    }
+  }
+}
+
+/-- Check `piMap` entries in `mapBuf[6 .. 6 + nPi)`: each is `< maxOrigLit` or `0xFFFFFFFF`. -/
+def emapCheckPisFn : Fn := tqbe $emap_check_pis(%mapBuf:l, %nPi:l, %maxOrigLit:l) -> l {
+  loop @lp(%i:l = 0) {
+    %done:b = cugel %i, %nPi
+    jnz %done, { ret 1 }, {
+      %idx:l = add %i, 6
+      %e:l = call $elab_aig_rd32(%mapBuf, %idx)
+      %inB:b = cultl %e, %maxOrigLit
+      jnz %inB, {
+        %i1:l = add %i, 1
+        continue @lp(%i1)
+      }, {
+        %isD:b = ceql %e, 4294967295
+        jnz %isD, {
+          %i2:l = add %i, 1
+          continue @lp(%i2)
+        }, { ret 0 }
+      }
+    }
+  }
+}
+
+/-- Check every active `ELAG` AND gate `k < nAnd` maps soundly into `origBuf` (`CEC2`). -/
+def emapCheckGatesFn : Fn := tqbe $emap_check_gates(
+    %elabBuf:l, %origBuf:l, %mapBuf:l, %origBase:l, %origNGates:l, %maxOrigLit:l) -> l {
+  %nPi:l = call $elab_aig_rd32(%mapBuf, 2:l)
+  %nFlop:l = call $elab_aig_rd32(%mapBuf, 3:l)
+  %nConnPo:l = call $elab_aig_rd32(%mapBuf, 4:l)
+  %nAnd:l = call $elab_aig_rd32(%mapBuf, 5:l)
+  %o1:l = add %nPi, 6
+  %o2:l = add %o1, %nFlop
+  %oGate:l = add %o2, %nConnPo
+  loop @lp(%k:l = 0) {
+    %done:b = cugel %k, %nAnd
+    jnz %done, { ret 1 }, {
+      %gIdx:l = add %oGate, %k
+      %mLit:l = call $elab_aig_rd32(%mapBuf, %gIdx)
+      %isDead:b = ceql %mLit, 4294967295
+      jnz %isDead, {
+        %k1:l = add %k, 1
+        continue @lp(%k1)
+      }, {
+        %mOk:b = cultl %mLit, %maxOrigLit
+        jnz %mOk, {
+          %k2:l = shl %k, 1
+          %i0:l = add %k2, 8
+          %i1:l = add %i0, 1
+          %a:l = call $elab_aig_rd32(%elabBuf, %i0)
+          %b:l = call $elab_aig_rd32(%elabBuf, %i1)
+          %la:l = call $emap_remap_lit(%mapBuf, %nPi, %nFlop, %oGate, %nAnd, %a)
+          %laOk:b = cultl %la, %maxOrigLit
+          jnz %laOk, {
+            %lb:l = call $emap_remap_lit(%mapBuf, %nPi, %nFlop, %oGate, %nAnd, %b)
+            %lbOk:b = cultl %lb, %maxOrigLit
+            jnz %lbOk, {
+              %ok:l = call $cec2_check_and(%origBuf, %origBase, %origNGates, %mLit, %la, %lb)
+              %okB:b = cnel %ok, 0
+              jnz %okB, {
+                %kNext:l = add %k, 1
+                continue @lp(%kNext)
+              }, { ret 0 }
+            }, { ret 0 }
+          }, { ret 0 }
+        }, { ret 0 }
+      }
+    }
+  }
+}
+
+/-- Check every connected PO `j < nConnPo`: `remap(w.poLits[poMap[j]]) == orig.outs[j].2`. -/
+def emapCheckPosFn : Fn := tqbe $emap_check_pos(
+    %elabBuf:l, %origBuf:l, %mapBuf:l, %offElabPo:l, %offOrigOuts:l, %maxOrigLit:l) -> l {
+  %nPi:l = call $elab_aig_rd32(%mapBuf, 2:l)
+  %nFlop:l = call $elab_aig_rd32(%mapBuf, 3:l)
+  %nConnPo:l = call $elab_aig_rd32(%mapBuf, 4:l)
+  %nAnd:l = call $elab_aig_rd32(%mapBuf, 5:l)
+  %o1:l = add %nPi, 6
+  %oPoMap:l = add %o1, %nFlop
+  %oGate:l = add %oPoMap, %nConnPo
+  loop @lp(%j:l = 0) {
+    %done:b = cugel %j, %nConnPo
+    jnz %done, { ret 1 }, {
+      %pIdxPos:l = add %oPoMap, %j
+      %poIdx:l = call $elab_aig_rd32(%mapBuf, %pIdxPos)
+      %poIdx2:l = shl %poIdx, 1
+      %ep0:l = add %offElabPo, %poIdx2
+      %ep1:l = add %ep0, 1
+      %wLit:l = call $elab_aig_rd32(%elabBuf, %ep1)
+      %rLit:l = call $emap_remap_lit(%mapBuf, %nPi, %nFlop, %oGate, %nAnd, %wLit)
+      %rOk:b = cultl %rLit, %maxOrigLit
+      jnz %rOk, {
+        %j2:l = shl %j, 1
+        %oo0:l = add %offOrigOuts, %j2
+        %oo1:l = add %oo0, 1
+        %oLit:l = call $elab_aig_rd32(%origBuf, %oo1)
+        %eq:b = ceql %rLit, %oLit
+        jnz %eq, {
+          %j1:l = add %j, 1
+          continue @lp(%j1)
+        }, { ret 0 }
+      }, { ret 0 }
+    }
+  }
+}
+
+/-- Check every flop next-state `u < nFlop`: `remap(w.flopNextLits[u]) == orig.outs[nConnPo+u].2`.
+-/
+def emapCheckNextsFn : Fn := tqbe $emap_check_nexts(
+    %elabBuf:l, %origBuf:l, %mapBuf:l, %offElabFlop:l, %offOrigLatchOuts:l, %maxOrigLit:l) -> l {
+  %nPi:l = call $elab_aig_rd32(%mapBuf, 2:l)
+  %nFlop:l = call $elab_aig_rd32(%mapBuf, 3:l)
+  %nConnPo:l = call $elab_aig_rd32(%mapBuf, 4:l)
+  %nAnd:l = call $elab_aig_rd32(%mapBuf, 5:l)
+  %o1:l = add %nPi, 6
+  %o2:l = add %o1, %nFlop
+  %oGate:l = add %o2, %nConnPo
+  loop @lp(%u:l = 0) {
+    %done:b = cugel %u, %nFlop
+    jnz %done, { ret 1 }, {
+      %u3:l = mul %u, 3
+      %ef0:l = add %offElabFlop, %u3
+      %ef2:l = add %ef0, 2
+      %wLit:l = call $elab_aig_rd32(%elabBuf, %ef2)
+      %rLit:l = call $emap_remap_lit(%mapBuf, %nPi, %nFlop, %oGate, %nAnd, %wLit)
+      %rOk:b = cultl %rLit, %maxOrigLit
+      jnz %rOk, {
+        %u2:l = shl %u, 1
+        %ol0:l = add %offOrigLatchOuts, %u2
+        %ol1:l = add %ol0, 1
+        %oLit:l = call $elab_aig_rd32(%origBuf, %ol1)
+        %eq:b = ceql %rLit, %oLit
+        jnz %eq, {
+          %u1:l = add %u, 1
+          continue @lp(%u1)
+        }, { ret 0 }
+      }, { ret 0 }
+    }
+  }
+}
+
+/-- Top-level `ELAG → CEC2` miter-linkage validator (`elab_to_miter_check`).
+Returns `1` iff `(elabBuf, origBuf, mapBuf)` satisfy `MiterLinkSpec.checkElabToMiterWire`. -/
+def elabToMiterCheckFn : Fn := tqbe $elab_to_miter_check(
+    %elabBuf:l, %elabLen:l, %origBuf:l, %origLen:l, %mapBuf:l, %mapLen:l) -> l {
+  %eSmall:b = cultl %elabLen, 32
+  jnz %eSmall, { ret 0 }, {
+    %oSmall:b = cultl %origLen, 20
+    jnz %oSmall, { ret 0 }, {
+      %mSmall:b = cultl %mapLen, 24
+      jnz %mSmall, { ret 0 }, {
+        %eMag:l = call $elab_aig_rd32(%elabBuf, 0:l)
+        %eMagOk:b = ceql %eMag, 1195461701
+        jnz %eMagOk, {
+          %eVer:l = call $elab_aig_rd32(%elabBuf, 1:l)
+          %eVerOk:b = ceql %eVer, 1
+          jnz %eVerOk, {
+            %oMag:l = call $elab_aig_rd32(%origBuf, 0:l)
+            %oMagOk:b = ceql %oMag, 843269443
+            jnz %oMagOk, {
+              %oVer:l = call $elab_aig_rd32(%origBuf, 1:l)
+              %oVerOk:b = ceql %oVer, 2
+              jnz %oVerOk, {
+                %mMag:l = call $elab_aig_rd32(%mapBuf, 0:l)
+                %mMagOk:b = ceql %mMag, 1346456901
+                jnz %mMagOk, {
+                  %mVer:l = call $elab_aig_rd32(%mapBuf, 1:l)
+                  %mVerOk:b = ceql %mVer, 1
+                  jnz %mVerOk, {
+                    %numNets:l = call $elab_aig_rd32(%elabBuf, 2:l)
+                    %nPi:l = call $elab_aig_rd32(%elabBuf, 3:l)
+                    %nFlop:l = call $elab_aig_rd32(%elabBuf, 4:l)
+                    %nPo:l = call $elab_aig_rd32(%elabBuf, 5:l)
+                    %nAnd:l = call $elab_aig_rd32(%elabBuf, 6:l)
+                    %nOp:l = call $elab_aig_rd32(%elabBuf, 7:l)
+                    %origNPi:l = call $elab_aig_rd32(%origBuf, 2:l)
+                    %origNGates:l = call $elab_aig_rd32(%origBuf, 3:l)
+                    %origNOut:l = call $elab_aig_rd32(%origBuf, 4:l)
+                    %mNPi:l = call $elab_aig_rd32(%mapBuf, 2:l)
+                    %mNFlop:l = call $elab_aig_rd32(%mapBuf, 3:l)
+                    %nConnPo:l = call $elab_aig_rd32(%mapBuf, 4:l)
+                    %mNAnd:l = call $elab_aig_rd32(%mapBuf, 5:l)
+                    %v0:l = add %nPi, %nFlop
+                    %v1:l = add %v0, 1
+                    %vTot:l = add %v1, %nAnd
+                    %vBig:b = cugtl %vTot, 1073741823
+                    jnz %vBig, { ret 0 }, {
+                      %nAnd2:l = shl %nAnd, 1
+                      %oN:l = add %nAnd2, 8
+                      %oP:l = add %oN, %numNets
+                      %oF:l = add %oP, %nPi
+                      %nFlop3:l = mul %nFlop, 3
+                      %oO:l = add %oF, %nFlop3
+                      %nPo2:l = shl %nPo, 1
+                      %oOp:l = add %oO, %nPo2
+                      %nOp4:l = shl %nOp, 2
+                      %eTotW:l = add %oOp, %nOp4
+                      %eTotB:l = shl %eTotW, 2
+                      %eLenOk:b = ceql %elabLen, %eTotB
+                      jnz %eLenOk, {
+                        %oNd0:l = add %origNPi, 1
+                        %oNdTot:l = add %oNd0, %origNGates
+                        %oNdBad:b = cugel %oNdTot, 67108864
+                        jnz %oNdBad, { ret 0 }, {
+                          %oOutLo:b = cultl %origNOut, 1
+                          jnz %oOutLo, { ret 0 }, {
+                            %oOutHi:b = cugtl %origNOut, 1048576
+                            jnz %oOutHi, { ret 0 }, {
+                              %oG2:l = shl %origNGates, 1
+                              %offOrigOuts:l = add %oG2, 5
+                              %oOut2:l = shl %origNOut, 1
+                              %oTotW:l = add %offOrigOuts, %oOut2
+                              %oTotB:l = shl %oTotW, 2
+                              %oLenOk:b = ceql %origLen, %oTotB
+                              jnz %oLenOk, {
+                                %piEq:b = ceql %mNPi, %nPi
+                                jnz %piEq, {
+                                  %flEq:b = ceql %mNFlop, %nFlop
+                                  jnz %flEq, {
+                                    %andEq:b = ceql %mNAnd, %nAnd
+                                    jnz %andEq, {
+                                      %outSum:l = add %nConnPo, %nFlop
+                                      %outEq:b = ceql %outSum, %origNOut
+                                      jnz %outEq, {
+                                        %mFlOff:l = add %nPi, 6
+                                        %mPoOff:l = add %mFlOff, %nFlop
+                                        %mGateOff:l = add %mPoOff, %nConnPo
+                                        %mTotW:l = add %mGateOff, %nAnd
+                                        %mTotB:l = shl %mTotW, 2
+                                        %mLenOk:b = ceql %mapLen, %mTotB
+                                        jnz %mLenOk, {
+                                          %origBase:l = shl %oNd0, 1
+                                          %maxOrigLit:l = add %origBase, %oG2
+                                          %cPo2:l = shl %nConnPo, 1
+                                          %offOrigLatchOuts:l = add %offOrigOuts, %cPo2
+                                          %r1:l = call $emap_check_pis(%mapBuf, %nPi, %maxOrigLit)
+                                          %b1:b = cnel %r1, 0
+                                          jnz %b1, {
+                                            %r2:l = call $elab_aig_check_nets(
+                                              %mapBuf, %mFlOff, %nFlop, %maxOrigLit)
+                                            %b2:b = cnel %r2, 0
+                                            jnz %b2, {
+                                              %r3:l = call $elab_aig_check_nets(
+                                                %mapBuf, %mPoOff, %nConnPo, %nPo)
+                                              %b3:b = cnel %r3, 0
+                                              jnz %b3, {
+                                                %r4:l = call $emap_check_gates(
+                                                  %elabBuf, %origBuf, %mapBuf,
+                                                  %origBase, %origNGates, %maxOrigLit)
+                                                %b4:b = cnel %r4, 0
+                                                jnz %b4, {
+                                                  %r5:l = call $emap_check_pos(
+                                                    %elabBuf, %origBuf, %mapBuf,
+                                                    %oO, %offOrigOuts, %maxOrigLit)
+                                                  %b5:b = cnel %r5, 0
+                                                  jnz %b5, {
+                                                    %r6:l = call $emap_check_nexts(
+                                                      %elabBuf, %origBuf, %mapBuf,
+                                                      %oF, %offOrigLatchOuts, %maxOrigLit)
+                                                    ret %r6
+                                                  }, { ret 0 }
+                                                }, { ret 0 }
+                                              }, { ret 0 }
+                                            }, { ret 0 }
+                                          }, { ret 0 }
+                                        }, { ret 0 }
+                                      }, { ret 0 }
+                                    }, { ret 0 }
+                                  }, { ret 0 }
+                                }, { ret 0 }
+                              }, { ret 0 }
+                            }
+                          }
+                        }
+                      }, { ret 0 }
+                    }
+                  }, { ret 0 }
+                }, { ret 0 }
+              }, { ret 0 }
+            }, { ret 0 }
+          }, { ret 0 }
+        }, { ret 0 }
+      }
+    }
+  }
+}
+
+/-- Base `9`-function `ELAG` v1 list (`elab_aig_check_bytes`). -/
+def elabAigBaseFns : List Fn :=
+  [ elabAigRd32Fn, elabAigCheckAndFn, elabAigCheckAndsFn, elabAigCheckNetsFn
+  , elabAigCheckPisFn, elabAigCheckFlopsFn, elabAigCheckPosFn, elabAigCheckOpsFn
+  , elabAigCheckBytesFn ]
+
+/-- Complete `17`-function QBE-IR module for `ELAG` v1 + `EMAP` v1 (`0` externs, `0` exits). -/
 def elabAigMod : Module :=
-  ⟨[ elabAigRd32Fn, elabAigCheckAndFn, elabAigCheckAndsFn, elabAigCheckNetsFn
-   , elabAigCheckPisFn, elabAigCheckFlopsFn, elabAigCheckPosFn, elabAigCheckOpsFn
-   , elabAigCheckBytesFn ], [], []⟩
+  ⟨elabAigBaseFns ++
+    [ cec2CheckAndFoldFn, cec2CheckAndFn, emapRemapLitFn, emapCheckPisFn, emapCheckGatesFn
+    , emapCheckPosFn, emapCheckNextsFn, elabToMiterCheckFn ], [], []⟩
 
 end
 
