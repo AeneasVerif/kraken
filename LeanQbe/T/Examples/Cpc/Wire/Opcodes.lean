@@ -23,9 +23,9 @@ entries inside unused slots; existing numeric codes must never be renumbered or 
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T.Examples.Cpc.Wire
+
+@[expose] public section
 
 /-! ## 1. DAG Term Node Operators (`NodeOp`, `u16`) -/
 
@@ -492,6 +492,10 @@ def NodeOp.ofUInt16? : UInt16 → Option NodeOp
   | 0x00D5 => some .reDiff
   | _      => none
 
+end
+
+public section
+
 /-- Exhaustive list of all `NodeOp` constructors. -/
 def NodeOp.all : List NodeOp :=
   [.symRef, .symApp, .boolTrue, .boolFalse, .intPos, .intNeg, .bvLit, .strLit,
@@ -516,6 +520,10 @@ def NodeOp.all : List NodeOp :=
    .strToUpper, .strToLower, .strIsDigit, .strInRe, .strToRe,
    .reNone, .reAll, .reAllChar, .reConcat, .reUnion, .reInter,
    .reStar, .rePlus, .reOpt, .reComp, .reRange, .reDiff]
+
+end
+
+@[expose] public section
 
 /-! ## 2. Proof Step Opcodes (`StepOp`, `u16`) -/
 
@@ -679,7 +687,7 @@ inductive StepOp where
   | stringReduction
   | reUnfoldPos
   | reUnfoldNeg
-  deriving DecidableEq, Repr, BEq, Inhabited
+  deriving DecidableEq, BEq, Inhabited
 
 /-- Wire `u16` opcode for `StepOp`. Append-only; never renumber existing entries. -/
 def StepOp.toUInt16 : StepOp → UInt16
@@ -990,6 +998,10 @@ def StepOp.ofUInt16? : UInt16 → Option StepOp
   | 0x00E9 => some .reUnfoldNeg
   | _      => none
 
+end
+
+public section
+
 /-- Exhaustive list of all `StepOp` constructors. -/
 def StepOp.all : List StepOp :=
   [.assume, .lemma, .push, .pop,
@@ -1025,6 +1037,10 @@ def StepOp.all : List StepOp :=
    .stringDecompose, .stringExt, .stringConcatEq, .stringReduction,
    .reUnfoldPos, .reUnfoldNeg]
 
+end
+
+@[expose] public section
+
 /-! ## 3. RARE Pattern-Checker VM ISA (`RareOp`, Ruling 4) -/
 
 /-- The 17 `cpc_rare_vm` opcodes (`0x00..0x10`, Ruling 4). -/
@@ -1046,7 +1062,7 @@ inductive RareOp where
   | width -- `0x0E`: `WIDTH rn r` (numeric reg := bit-width of term `r`)
   | gnum  -- `0x0F`: `GNUM rel e1 e2` (numeric guard)
   | glit  -- `0x10`: `GLIT p r e` (wide-literal limb predicate)
-  deriving DecidableEq, Repr, BEq, Inhabited
+  deriving DecidableEq, BEq, Inhabited
 
 /-- Wire `u8` opcode for `RareOp`. -/
 def RareOp.toUInt8 : RareOp → UInt8
@@ -1089,15 +1105,23 @@ def RareOp.ofUInt8? : UInt8 → Option RareOp
   | 0x10 => some .glit
   | _    => none
 
+end
+
+public section
+
 /-- Exhaustive list of all 17 `RareOp` constructors. -/
 def RareOp.all : List RareOp :=
   [.endOp, .concl, .prem, .var, .app, .appv, .list, .const, .num, .numx,
    .bvlit, .bvx, .sort, .numv, .width, .gnum, .glit]
 
+end
+
+@[expose] public section
+
 /-- RARE RPN numeric expression sub-opcodes (Ruling 4). -/
 inductive RareExprOp where
   | pushr | pushi | add | sub | mul | pow2 | div | mod
-  deriving DecidableEq, Repr, BEq, Inhabited
+  deriving DecidableEq, BEq, Inhabited
 
 def RareExprOp.toUInt8 : RareExprOp → UInt8
   | .pushr => 0
@@ -1123,7 +1147,7 @@ def RareExprOp.ofUInt8? : UInt8 → Option RareExprOp
 /-- RARE numeric guard relation codes (`GNUM`, Ruling 4). -/
 inductive RareRel where
   | eq | ne | lt | le
-  deriving DecidableEq, Repr, BEq, Inhabited
+  deriving DecidableEq, BEq, Inhabited
 
 def RareRel.toUInt8 : RareRel → UInt8
   | .eq => 0
@@ -1141,7 +1165,7 @@ def RareRel.ofUInt8? : UInt8 → Option RareRel
 /-- RARE wide-literal predicate codes (`GLIT`, Ruling 4). -/
 inductive RareLitPred where
   | zero | one | ones | pow2 | pos | neg | odd | eqNum
-  deriving DecidableEq, Repr, BEq, Inhabited
+  deriving DecidableEq, BEq, Inhabited
 
 def RareLitPred.toUInt8 : RareLitPred → UInt8
   | .zero  => 0
@@ -1167,7 +1191,7 @@ def RareLitPred.ofUInt8? : UInt8 → Option RareLitPred
 /-- RARE computed bit-vector literal kinds (`BVX`, Ruling 4). -/
 inductive RareBvxKind where
   | val | zero | ones | pow2 | negPow2
-  deriving DecidableEq, Repr, BEq, Inhabited
+  deriving DecidableEq, BEq, Inhabited
 
 def RareBvxKind.toUInt8 : RareBvxKind → UInt8
   | .val     => 0
@@ -1187,7 +1211,7 @@ def RareBvxKind.ofUInt8? : UInt8 → Option RareBvxKind
 /-- RARE sort guard kinds (`SORT`, Ruling 4). -/
 inductive RareSortGuard where
   | bool | int | real | bv | same | seq
-  deriving DecidableEq, Repr, BEq, Inhabited
+  deriving DecidableEq, BEq, Inhabited
 
 def RareSortGuard.toUInt8 : RareSortGuard → UInt8
   | .bool => 0
@@ -1205,5 +1229,7 @@ def RareSortGuard.ofUInt8? : UInt8 → Option RareSortGuard
   | 4 => some .same
   | 5 => some .seq
   | _ => none
+
+end
 
 end LeanQbe.T.Examples.Cpc.Wire
