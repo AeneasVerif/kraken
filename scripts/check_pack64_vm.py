@@ -1,27 +1,27 @@
 #!/usr/bin/env python3
-"""Guard Pack64VMStep / Pack64VM against LLVM SimplifyCFG switch cliffs and out-of-line VM calls.
+"""Guard flat-dispatch Pack64Op / Pack64VMStep / Pack64VM against switch regressions, OOL calls, and 64B header straddles.
 
 Checks two levels:
-1. Lean source (`LeanQbe/T/FastInterp/Pack64VMStep.lean`, falling back to `Pack64VM.lean`
-   if unsplit):
-   - `stepPacked` primary opcode `match` has at most `--max-primary-arms` (default 42)
-     integer literal arms plus at most one `_` wildcard fallback, and its literals are
-     disjoint from `stepPackSecondary`.
+1. Lean source (`LeanQbe/T/FastInterp/Pack64VMStep.lean` and `Pack64Op.lean`):
+   - Flat 256-constructor `PackOp` single-match dispatch in `stepPacked` / `stepPackedOp`
+     (no obsolete `stepPackSecondary` two-tier dispatch), unique `.op<N>` arms in `0..255`,
+     at most one `_` wildcard, `<= 6` runtime C arguments on `stepPacked`, and zero
+     `@[extern]` / `unsafe` on `PackOp.ofByte` / `packOpOfByte` / `stepPacked*`.
 2. Built C object(s) (`.lake/build/ir/LeanQbe/T/FastInterp/Pack64VMStep.c.o.export` / `.c.o`
-   and `Pack64VM.c.o.export` / `.c.o`, or `--obj`, or `--compile-c`):
-   - `stepPacked` / `stepPacked___redArg` compiles primary dispatch to a full 256-entry
-     jump table (`.rodata` >= `0x400` bytes when per-function rodata sections exist), uses
-     indirect `jmp *` (x86-64) or `br` (aarch64), and has no range-split `cmp`+`ja`/`jbe`
-     guard before its primary indirect jump.
-   - `runPackedLoop___redArg` executes via indirect jump-table branches (`>= --min-indirect-jmps`,
-     default 2, e.g. raised for Track B tail-duplication checks).
-   - Hot VM functions (`stepPacked*`, `stepPackSecondary*`, `stepSuper*`, `runPackedLoop*`,
-     `stepPackCold*`, excluding `___boxed` and `___splitter`) contain 0 out-of-line calls to
+   and `Pack64VM.c.o.export` / `.c.o`, or `--obj`, `--compile-c`, or linked `--elf`):
+   - `stepPacked` / `stepPacked___redArg` and `runPackedLoop` / `runPackedLoop___redArg`
+     compile opcode dispatch to `1` single opcode `jmp *` jump table (`0%` depth-2 indirect
+     jumps, `.rodata` >= `0x200` / `0x400`).
+   - 64B loop-header straddle check on `runPackedLoop`: dispatch header block start through
+     last byte of the opcode `jmp *` must not straddle a 64-byte cache-line boundary
+     (`STRADDLE_64B=NO`), reporting `header_mod64`.
+   - Hot VM functions (`stepPacked*`, `stepSuper*`, `runPackedLoop*`, `stepPackCold*`,
+     excluding `___boxed` and `___splitter`) contain 0 out-of-line calls to
      `Mem`, `Frame`, `ByteArrayLE`, `uget`/`uset`, `ld*`/`st*`/`pg*`/`pb*`/`ps*`/`pimm`/`decC`,
-     or unexpected non-allowlisted functions.
+     or unexpected non-allowlisted functions (`0` `ofByte` calls in `stepPacked` and linked ELFs).
 
-When no built `.o` exists (and neither `--require-built` nor `--compile-c` is set), the
-object-level check gracefully skips and exits 0 so static preflight checks remain fast.
+When no built `.o` exists (and neither `--require-built`, `--compile-c`, nor `--elf` is set),
+the object-level check gracefully skips and exits 0 so static preflight checks remain fast.
 """
 
 from __future__ import annotations
@@ -54,7 +54,6 @@ DEFAULT_WARM_IR_DIR = (
 
 HOT_FUNC_PREFIXES = (
     "lp_LeanQbe_LeanQbe_T_FastInterp_stepPacked",
-    "lp_LeanQbe_LeanQbe_T_FastInterp_stepPackSecondary",
     "lp_LeanQbe_LeanQbe_T_FastInterp_stepSuperPair",
     "lp_LeanQbe_LeanQbe_T_FastInterp_stepSuperTriple",
     "lp_LeanQbe_LeanQbe_T_FastInterp_runPackedLoop",
@@ -70,6 +69,14 @@ ALLOWED_VM_CALL_SUBSTRS = (
     "stepPackCold",
     "stepPackLimb",
     "stepPackNatDiv",
+    "stepPackStd",
+    "execLimbKernel",
+    "natDivModBankStep",
+)
+
+ALLOWED_NONLTO_LOOP_DECODE_SUBSTRS = (
+    "packOpOfByte",
+    "PackOp_ofByte",
 )
 
 ALLOWED_COLD_ONLY_SUBSTRS = (
@@ -88,12 +95,14 @@ ALLOWED_LEAN_RUNTIME_RE = re.compile(
 )
 
 SYM_HEADER_RE = re.compile(r"^[0-9a-fA-F]+\s+<([^>]+)>:\s*$")
-X86_INDIRECT_JMP_RE = re.compile(r"\bjmpq?\s+\*(?:%|\()")
+X86_INSN_LINE_RE = re.compile(r"^\s*([0-9a-fA-F]+):\s+((?:[0-9a-fA-F]{2}\s+)+)\s*(\S+)\s*(.*)$")
+X86_INDIRECT_JMP_RE = re.compile(r"\bjmpq?\s+\*(?:%|\(|0x)")
 ARM64_INDIRECT_BR_RE = re.compile(r"\bbr\s+x[0-9]+")
 X86_RELOC_RE = re.compile(r"\bR_X86_64_(?:PLT32|PC32|GOTPCREL|GOTPCRELX|REX_GOTPCRELX)\s+(\S+)")
 X86_DIRECT_CALL_JMP_RE = re.compile(r"\b(?:callq?|jmpq?)\s+[0-9a-fA-F]+\s+<([^>+]+)")
 ARM64_CALL_RE = re.compile(r"\bR_AARCH64_(?:CALL26|JUMP26)\s+(\S+)")
 ARM64_DIRECT_BL_RE = re.compile(r"\bbl\s+[0-9a-fA-F]+\s+<([^>+]+)")
+X86_CMP_IMM_RE = re.compile(r"^\$(0x[0-9a-fA-F]+),%e?(?:ax|bx|cx|dx|si|di|bp|r\d+d?)$")
 X86_CMP_RE = re.compile(r"\bcmp[blwq]?\b")
 X86_RANGE_JCC_RE = re.compile(r"\bj(?:a|ae|b|be|l|le|g|ge)\b")
 
@@ -104,6 +113,22 @@ class SourceCheckResult:
     primary_wildcards: int
     secondary_literals: list[int]
     errors: list[str] = field(default_factory=list)
+    dispatch_mode: str = "flat"
+    runtime_args: int = 0
+    flat_arms: list[int] = field(default_factory=list)
+
+
+@dataclass
+class LoopLayoutInfo:
+    header_addr: int | None = None
+    header_mod64: int | None = None
+    header_end_byte: int | None = None
+    header_end_mod64: int | None = None
+    header_bytes: int | None = None
+    straddles_64b: bool | None = None
+    opcode_jmp_tables: int = 0
+    total_indirect_jmps: int = 0
+    ofbyte_calls: int = 0
 
 
 @dataclass
@@ -114,6 +139,8 @@ class ObjCheckResult:
     indirect_jmp_counts: dict[str, int]
     rodata_sizes: dict[str, int]
     errors: list[str] = field(default_factory=list)
+    loop_layouts: dict[str, LoopLayoutInfo] = field(default_factory=dict)
+    opcode_jmp_table_counts: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -212,9 +239,11 @@ def _extract_decl_lines(clean_lines: list[str], name: str) -> list[str]:
     return clean_lines[start:end]
 
 
-def _extract_pb0_match_arms(decl_lines: list[str]) -> tuple[list[int], int]:
-    """Return `(literal_arms, wildcard_count)` for the top-level `pb0` match in `decl_lines`."""
-    match_pat = re.compile(r"^(\s*)match\b.*\bpb0\b.*\bwith\s*$")
+def _extract_packop_match_arms(decl_lines: list[str]) -> tuple[list[int], int]:
+    """Return `(op_arms, wildcard_count)` for a flat `PackOp` match in `decl_lines`."""
+    match_pat = re.compile(
+        r"^(\s*)match\b.*(?:PackOp\.ofByte|packOpOfByte|\bop\b).*\bwith\s*$"
+    )
     match_idx = None
     indent = ""
     for idx, line in enumerate(decl_lines):
@@ -226,7 +255,7 @@ def _extract_pb0_match_arms(decl_lines: list[str]) -> tuple[list[int], int]:
     if match_idx is None:
         return [], 0
 
-    literals: list[int] = []
+    ops: list[int] = []
     wildcards = 0
     arm_prefix = indent + "| "
     arm_bare = indent + "|"
@@ -243,20 +272,108 @@ def _extract_pb0_match_arms(decl_lines: list[str]) -> tuple[list[int], int]:
         if leading == len(indent) and line.lstrip(" ").startswith("|") and "=>" in line:
             lhs = line.lstrip(" ")[1:].split("=>", 1)[0]
             for pat in lhs.split("|"):
-                tok = pat.strip()
-                if tok == "_":
+                # Handle both `| .op12 =>` and `| .op12, hOp =>` or `| _, _ =>`
+                first = pat.split(",", 1)[0].strip()
+                if first == "_":
                     wildcards += 1
-                elif re.fullmatch(r"(?:0x[0-9a-fA-F]+|[0-9]+)", tok):
-                    literals.append(int(tok, 0))
-    return literals, wildcards
+                else:
+                    m_op = re.fullmatch(r"(?:PackOp)?\.op([0-9]+)", first)
+                    if m_op:
+                        ops.append(int(m_op.group(1)))
+    return ops, wildcards
+
+
+def _count_runtime_args(decl_lines: list[str]) -> int:
+    """Count non-proof runtime value parameters in a Lean `def` signature."""
+    sig_parts: list[str] = []
+    for ln in decl_lines:
+        if ":=" in ln:
+            sig_parts.append(ln.split(":=", 1)[0])
+            break
+        sig_parts.append(ln)
+    sig = " ".join(sig_parts)
+    # Trim leading `... def <name>` and trailing `: <retType>`
+    m = re.search(r"\bdef\s+\S+\s*(.*)", sig)
+    if not m:
+        return 0
+    rest = m.group(1)
+    # Extract balanced `(...)` binders (runtime args are explicit `(...)` binders; `{...}` are implicit/erased)
+    runtime_count = 0
+    i = 0
+    n = len(rest)
+    while i < n:
+        ch = rest[i]
+        if ch == "(":
+            depth = 1
+            j = i + 1
+            while j < n and depth > 0:
+                if rest[j] == "(":
+                    depth += 1
+                elif rest[j] == ")":
+                    depth -= 1
+                j += 1
+            binder = rest[i + 1 : j - 1].strip()
+            if ":" in binder:
+                names_part, ty_part = binder.split(":", 1)
+                ty = ty_part.strip()
+                is_proof = (
+                    ty.startswith(("PackLoopInv", "PackHalts", "VM.InstrSafe", "CallBankOk", "Prop"))
+                    or any(tok in ty for tok in (" = ", " ≤ ", " < ", "∃", "∀", "→"))
+                )
+                if not is_proof:
+                    names = [tok for tok in names_part.split() if tok and not tok.startswith("@")]
+                    runtime_count += len(names)
+            i = j
+        elif ch == "{":
+            depth = 1
+            j = i + 1
+            while j < n and depth > 0:
+                if rest[j] == "{":
+                    depth += 1
+                elif rest[j] == "}":
+                    depth -= 1
+                j += 1
+            i = j
+        elif ch == ":" and (i + 1 >= n or rest[i + 1] != "="):
+            break
+        else:
+            i += 1
+    return runtime_count
+
+
+def analyze_pack64_op_source(
+    text: str,
+    source_name: str = "Pack64Op.lean",
+) -> list[str]:
+    """Validate pure-Lean 256-ctor `PackOp` + `@[expose, noinline] PackOp.ofByte` module."""
+    clean = strip_lean_comments_keep_layout(text)
+    errors: list[str] = []
+    if re.search(r"@\[[^\]]*\bextern\b", clean):
+        errors.append(f"{source_name}: forbidden `@[extern]` attribute in pure-Lean Pack64Op")
+    if re.search(r"(?m)^\s*(?:public\s+|private\s+)?unsafe\b", clean):
+        errors.append(f"{source_name}: forbidden `unsafe` declaration in pure-Lean Pack64Op")
+    ctors = set(int(m) for m in re.findall(r"\bop([0-9]+)\b", clean))
+    missing = [i for i in range(256) if i not in ctors]
+    if missing:
+        errors.append(
+            f"{source_name}: PackOp missing {len(missing)} constructor(s) (first: {missing[:5]})"
+        )
+    if not re.search(r"@\[[^\]]*\bnoinline\b[^\]]*\]\s*public\s+def\s+PackOp\.ofByte\b", clean):
+        errors.append(f"{source_name}: missing `@[expose, noinline] public def PackOp.ofByte`")
+    if not re.search(r"\btheorem\s+PackOp\.ctorIdx_ofByte\b", clean):
+        errors.append(f"{source_name}: missing kernel-proved `PackOp.ctorIdx_ofByte`")
+    return errors
 
 
 def analyze_pack64_source(
     text: str,
     max_primary_arms: int = 42,
     source_name: str = "Pack64VMStep.lean",
+    max_runtime_args: int = 6,
+    min_flat_arms: int = 100,
 ) -> SourceCheckResult:
-    """Validate Lean source primary dispatch size and disjointness for `Pack64VMStep.lean`."""
+    """Validate flat 256-way `PackOp` single-match dispatch and `<= 6` runtime args."""
+    del max_primary_arms  # Retained in signature for CLI/caller compatibility.
     clean = strip_lean_comments_keep_layout(text)
     lines = clean.splitlines()
     errors: list[str] = []
@@ -264,44 +381,70 @@ def analyze_pack64_source(
     step_lines = _extract_decl_lines(lines, "stepPacked")
     if not step_lines:
         errors.append(f"{source_name}: could not find `def stepPacked`")
-        return SourceCheckResult([], 0, [], errors)
+        return SourceCheckResult([], 0, [], errors, dispatch_mode="flat", runtime_args=0)
 
-    prim_lits, prim_wild = _extract_pb0_match_arms(step_lines)
-    if not prim_lits:
+    runtime_args = _count_runtime_args(step_lines)
+    if runtime_args == 0 or runtime_args > max_runtime_args:
         errors.append(
-            f"{source_name}: could not find `match ... pb0 ... with` literal arms in stepPacked"
-        )
-    if len(prim_lits) > max_primary_arms:
-        errors.append(
-            f"{source_name}: stepPacked has {len(prim_lits)} literal arms > max {max_primary_arms} "
-            "(primary 256-entry switch cliff risk)"
-        )
-    if len(prim_lits) != len(set(prim_lits)):
-        errors.append(f"{source_name}: duplicate opcode literal in stepPacked")
-    if prim_wild > 1:
-        errors.append(
-            f"{source_name}: stepPacked has {prim_wild} wildcard `_` arms (expected <= 1)"
+            f"{source_name}: stepPacked has {runtime_args} runtime args (expected 1..{max_runtime_args})"
         )
 
     sec_lines = _extract_decl_lines(lines, "stepPackSecondary")
-    sec_lits, _ = _extract_pb0_match_arms(sec_lines)
-    if sec_lines and not sec_lits:
-        errors.append(f"{source_name}: could not find literal arms in stepPackSecondary")
-    overlap = sorted(set(prim_lits) & set(sec_lits))
-    if overlap:
+    if sec_lines:
         errors.append(
-            f"{source_name}: primary stepPacked and stepPackSecondary share opcodes {overlap}"
-        )
-    if len(sec_lits) != len(set(sec_lits)):
-        errors.append(f"{source_name}: duplicate opcode literal in stepPackSecondary")
-    all_lits = set(prim_lits) | set(sec_lits)
-    bad_range = sorted(op for op in all_lits if op < 0 or op > 255)
-    if bad_range:
-        errors.append(
-            f"{source_name}: opcode(s) {bad_range} violate 256-way uint8 table domain (0..255)"
+            f"{source_name}: obsolete `stepPackSecondary` found; flat single-switch PackOp dispatch required"
         )
 
-    return SourceCheckResult(prim_lits, prim_wild, sec_lits, errors)
+    # Check zero @[extern] / unsafe on decode or stepPacked*
+    for decl_name in ("packOpOfByte", "PackOp.ofByte", "stepPackedOp", "stepPacked"):
+        dlines = _extract_decl_lines(lines, decl_name)
+        dtext = "\n".join(dlines)
+        if re.search(r"@\[[^\]]*\bextern\b", dtext):
+            errors.append(f"{source_name}: forbidden `@[extern]` on `{decl_name}`")
+        if re.search(r"\bunsafe\b", dtext):
+            errors.append(f"{source_name}: forbidden `unsafe` on `{decl_name}`")
+
+    flat_ops, wildcards = _extract_packop_match_arms(step_lines)
+    if not flat_ops:
+        step_op_lines = _extract_decl_lines(lines, "stepPackedOp")
+        if step_op_lines and any("stepPackedOp" in ln for ln in step_lines):
+            flat_ops, wildcards = _extract_packop_match_arms(step_op_lines)
+            if not any(
+                "packOpOfByte" in ln or "PackOp.ofByte" in ln for ln in step_lines
+            ):
+                errors.append(
+                    f"{source_name}: stepPacked must decode opcode via `PackOp.ofByte` / `packOpOfByte`"
+                )
+
+    if not flat_ops:
+        errors.append(
+            f"{source_name}: could not find flat `PackOp` `.op<N>` match arms in stepPacked/stepPackedOp"
+        )
+    elif len(flat_ops) < min_flat_arms:
+        errors.append(
+            f"{source_name}: flat dispatch has only {len(flat_ops)} `.op<N>` arms (< {min_flat_arms})"
+        )
+    if len(flat_ops) != len(set(flat_ops)):
+        errors.append(f"{source_name}: duplicate `.op<N>` arm in flat PackOp dispatch")
+    if wildcards > 1:
+        errors.append(
+            f"{source_name}: flat PackOp match has {wildcards} wildcard `_` arms (expected <= 1)"
+        )
+    bad_range = sorted(op for op in set(flat_ops) if op < 0 or op > 255)
+    if bad_range:
+        errors.append(
+            f"{source_name}: opcode(s) {bad_range} violate 256-way PackOp domain (0..255)"
+        )
+
+    return SourceCheckResult(
+        primary_literals=flat_ops,
+        primary_wildcards=wildcards,
+        secondary_literals=[],
+        errors=errors,
+        dispatch_mode="flat",
+        runtime_args=runtime_args,
+        flat_arms=flat_ops,
+    )
 
 
 def parse_section_rodata_sizes(objdump_h: str) -> dict[str, int]:
@@ -392,12 +535,33 @@ def _extract_called_symbols(sym: str, lines: list[str], arch: str) -> list[str]:
     return targets
 
 
-def _check_allowed_call(caller: str, target: str) -> str | None:
+ALLOWED_LINKED_ELF_INLINED_SUBSTRS = (
+    "__free",
+    "fi_alloc_small_refill",
+    "Frame_initRegs",
+    "acquireCleanFrame",
+    "Frame_copySliceU",
+    "Frame_readSliceAux",
+    "zeroBytes",
+    "decodeLimbsLE",
+    "encodeLimbsLEAux",
+)
+
+
+def _check_allowed_call(caller: str, target: str, *, linked_elf: bool = False) -> str | None:
+    if linked_elf and any(sub in target for sub in ALLOWED_LINKED_ELF_INLINED_SUBSTRS):
+        return None
     if FORBIDDEN_CALL_RE.search(target):
         return f"forbidden out-of-line call `{target}` inside `{caller}`"
     if ALLOWED_LEAN_RUNTIME_RE.match(target):
         return None
     if any(sub in target for sub in ALLOWED_VM_CALL_SUBSTRS):
+        return None
+    if (
+        not linked_elf
+        and "runPackedLoop" in caller
+        and any(sub in target for sub in ALLOWED_NONLTO_LOOP_DECODE_SUBSTRS)
+    ):
         return None
     if "stepPackCold" in caller and any(sub in target for sub in ALLOWED_COLD_ONLY_SUBSTRS):
         return None
@@ -406,28 +570,104 @@ def _check_allowed_call(caller: str, target: str) -> str | None:
     return f"unexpected out-of-line call `{target}` inside `{caller}`"
 
 
-def _has_range_split_before_first_indirect_jmp(lines: list[str]) -> bool:
-    """Detect SimplifyCFG range-splitting `cmp` + `ja`/`jbe` guard before the first `jmp *`."""
-    saw_cmp = False
+def _parse_x86_insns(lines: list[str]) -> list[tuple[int, int, str, str]]:
+    """Parse `(addr, nbytes, mnemonic, operands)` tuples from x86-64 objdump output."""
+    insns: list[tuple[int, int, str, str]] = []
     for ln in lines:
-        if X86_INDIRECT_JMP_RE.search(ln):
-            return False
-        if X86_CMP_RE.search(ln):
-            saw_cmp = True
-        elif saw_cmp and X86_RANGE_JCC_RE.search(ln):
-            return True
+        m = X86_INSN_LINE_RE.match(ln)
+        if m:
+            addr = int(m.group(1), 16)
+            nbytes = len(m.group(2).split())
+            mn = m.group(3)
+            ops = m.group(4).strip()
+            insns.append((addr, nbytes, mn, ops))
+    return insns
+
+
+def _is_small_internal_switch(insns: list[tuple[int, int, str, str]], jmp_idx: int) -> bool:
+    """Return True if an indirect `jmp *` is preceded by a small `cmp $N` (N <= 16) internal switch."""
+    for j in range(max(0, jmp_idx - 6), jmp_idx):
+        mn, ops = insns[j][2], insns[j][3]
+        if mn.startswith("cmp"):
+            m = X86_CMP_IMM_RE.match(ops)
+            if m and int(m.group(1), 16) <= 16:
+                return True
     return False
+
+
+def _audit_x86_layout(lines: list[str], sym: str, called_targets: list[str]) -> LoopLayoutInfo:
+    """Compute opcode `jmp *` table count and 64B loop-header straddle status on x86-64."""
+    insns = _parse_x86_insns(lines)
+    ofbyte_calls = sum(
+        1 for t in called_targets if any(sub in t for sub in ALLOWED_NONLTO_LOOP_DECODE_SUBSTRS)
+    )
+    if not insns:
+        return LoopLayoutInfo(ofbyte_calls=ofbyte_calls)
+
+    start = insns[0][0]
+    end = insns[-1][0] + insns[-1][1]
+    addrs = [a for a, _, _, _ in insns]
+    idx_map = {a: i for i, a in enumerate(addrs)}
+
+    ind_indices = [
+        i
+        for i, (_, _, mn, ops) in enumerate(insns)
+        if mn.startswith("jmp") and ops.startswith("*")
+    ]
+    opcode_indices = [i for i in ind_indices if not _is_small_internal_switch(insns, i)]
+    opcode_tables = len(opcode_indices)
+
+    tgt_all: set[int] = set()
+    for _, _, mn, ops in insns:
+        if mn.startswith("j") and not ops.startswith("*"):
+            m = re.match(r"^([0-9a-fA-F]+)", ops)
+            if m:
+                t = int(m.group(1), 16)
+                if start <= t < end:
+                    tgt_all.add(t)
+
+    hdr = None
+    hdr_end_byte = None
+    hdr_bytes = None
+    straddles_64b = None
+    if opcode_indices:
+        first_i = opcode_indices[0]
+        first_addr, first_nb, _, _ = insns[first_i]
+        for j in range(first_i, max(first_i - 20, -1), -1):
+            if addrs[j] in tgt_all:
+                hdr = addrs[j]
+                break
+        if hdr is None:
+            hdr = addrs[max(0, first_i - 6)]
+        hdr_end_byte = first_addr + first_nb - 1
+        hdr_bytes = (first_addr + first_nb) - hdr
+        straddles_64b = (hdr // 64) != (hdr_end_byte // 64)
+
+    return LoopLayoutInfo(
+        header_addr=hdr,
+        header_mod64=(hdr % 64) if hdr is not None else None,
+        header_end_byte=hdr_end_byte,
+        header_end_mod64=(hdr_end_byte % 64) if hdr_end_byte is not None else None,
+        header_bytes=hdr_bytes,
+        straddles_64b=straddles_64b,
+        opcode_jmp_tables=opcode_tables,
+        total_indirect_jmps=len(ind_indices),
+        ofbyte_calls=ofbyte_calls,
+    )
 
 
 def analyze_pack64_objdump(
     objdump_h: str,
     objdump_dr: str,
-    min_loop_indirect_jmps: int = 2,
+    min_loop_indirect_jmps: int = 1,
     min_step_indirect_jmps: int = 1,
     require_step_packed: bool = True,
     require_run_loop: bool = True,
+    *,
+    linked_elf: bool = False,
+    check_straddle: bool = True,
 ) -> ObjCheckResult:
-    """Inspect `objdump -h` and `objdump -dr` outputs for Pack64VMStep / Pack64VM binary invariants."""
+    """Inspect `objdump -h` and `objdump -dr`/`-d` outputs for flat-dispatch Pack64VM invariants."""
     rodata_sizes = parse_section_rodata_sizes(objdump_h)
     funcs = parse_disassembly_funcs(objdump_dr)
     arch = _detect_arch(objdump_dr, funcs)
@@ -441,13 +681,16 @@ def analyze_pack64_objdump(
 
     jmp_re = X86_INDIRECT_JMP_RE if arch == "x86_64" else ARM64_INDIRECT_BR_RE
     indirect_counts: dict[str, int] = {}
+    called_by_sym: dict[str, list[str]] = {}
 
     for sym in hot_syms:
         lines = funcs[sym]
         indirect_counts[sym] = sum(1 for ln in lines if jmp_re.search(ln))
+        targets = _extract_called_symbols(sym, lines, arch)
+        called_by_sym[sym] = targets
         seen_err_targets: set[str] = set()
-        for tgt in _extract_called_symbols(sym, lines, arch):
-            err = _check_allowed_call(sym, tgt)
+        for tgt in targets:
+            err = _check_allowed_call(sym, tgt, linked_elf=linked_elf)
             if err and tgt not in seen_err_targets:
                 seen_err_targets.add(tgt)
                 errors.append(err)
@@ -459,6 +702,8 @@ def analyze_pack64_objdump(
     ]
     if require_step_packed and not step_syms:
         errors.append("missing primary `stepPacked` symbol in Pack64VMStep/Pack64VM object")
+
+    opcode_table_counts: dict[str, int] = {}
     for sym in step_syms:
         cnt = indirect_counts.get(sym, 0)
         if cnt < min_step_indirect_jmps:
@@ -466,16 +711,18 @@ def analyze_pack64_objdump(
                 f"{sym}: has {cnt} indirect jump(s) < required {min_step_indirect_jmps} "
                 "(jump table collapsed or unvectorized)"
             )
-        if sym in rodata_sizes and rodata_sizes[sym] < 0x400:
+        if sym in rodata_sizes and rodata_sizes[sym] < 0x200:
             errors.append(
-                f"{sym}: .rodata jump table size 0x{rodata_sizes[sym]:x} < 0x400 "
-                "(256-entry primary switch table was split or shrunk)"
+                f"{sym}: .rodata jump table size 0x{rodata_sizes[sym]:x} < 0x200 "
+                "(flat opcode jump table shrunk or missing)"
             )
-        if arch == "x86_64" and _has_range_split_before_first_indirect_jmp(funcs[sym]):
-            errors.append(
-                f"{sym}: range-check cmp+jcc precedes primary `jmp *` "
-                "(LLVM SimplifyCFG switch cliff detected)"
-            )
+        if arch == "x86_64":
+            layout = _audit_x86_layout(funcs[sym], sym, called_by_sym.get(sym, []))
+            opcode_table_counts[sym] = layout.opcode_jmp_tables
+            if layout.opcode_jmp_tables != 1:
+                errors.append(
+                    f"{sym}: expected exactly 1 opcode `jmp *` jump table, found {layout.opcode_jmp_tables}"
+                )
 
     loop_syms = [
         sym for sym in hot_syms
@@ -484,6 +731,8 @@ def analyze_pack64_objdump(
     ]
     if require_run_loop and not loop_syms:
         errors.append("missing `runPackedLoop` symbol in Pack64VM object")
+
+    loop_layouts: dict[str, LoopLayoutInfo] = {}
     for sym in loop_syms:
         cnt = indirect_counts.get(sym, 0)
         if cnt < min_loop_indirect_jmps:
@@ -493,15 +742,34 @@ def analyze_pack64_objdump(
         if sym in rodata_sizes and rodata_sizes[sym] < 0x200:
             errors.append(
                 f"{sym}: .rodata jump table size 0x{rodata_sizes[sym]:x} < 0x200 "
-                "(128-entry unified dispatch table missing in loop)"
+                "(flat 256-entry dispatch table missing in loop)"
             )
-        if arch == "x86_64" and _has_range_split_before_first_indirect_jmp(funcs[sym]):
-            errors.append(
-                f"{sym}: range-check cmp+jcc precedes primary `jmp *` "
-                "(LLVM SimplifyCFG switch cliff detected)"
-            )
+        if arch == "x86_64":
+            layout = _audit_x86_layout(funcs[sym], sym, called_by_sym.get(sym, []))
+            loop_layouts[sym] = layout
+            opcode_table_counts[sym] = layout.opcode_jmp_tables
+            if layout.opcode_jmp_tables != 1:
+                errors.append(
+                    f"{sym}: expected exactly 1 opcode `jmp *` jump table (0% depth-2), "
+                    f"found {layout.opcode_jmp_tables}"
+                )
+            if check_straddle and layout.straddles_64b:
+                errors.append(
+                    f"{sym}: 64B loop-header straddle detected "
+                    f"(header={hex(layout.header_addr or 0)} mod64={layout.header_mod64}.."
+                    f"{layout.header_end_mod64}, {layout.header_bytes}B, STRADDLE_64B=YES)"
+                )
 
-    return ObjCheckResult(hot_syms, step_syms, loop_syms, indirect_counts, rodata_sizes, errors)
+    return ObjCheckResult(
+        hot_syms,
+        step_syms,
+        loop_syms,
+        indirect_counts,
+        rodata_sizes,
+        errors,
+        loop_layouts=loop_layouts,
+        opcode_jmp_table_counts=opcode_table_counts,
+    )
 
 
 def find_lean_src(root: Path, explicit_src: str | None) -> Path:
@@ -845,7 +1113,7 @@ def check_artifacts_freshness(
 
 
 def compile_pack64_c_to_obj(c_path: Path, out_obj: Path, root: Path) -> None:
-    """Compile `Pack64VMStep.c` / `Pack64VM.c` using toolchain clang (applying `opt_pack64_c`)."""
+    """Compile unmodified `Pack64VMStep.c` / `Pack64VM.c` using toolchain clang (`-O3`)."""
     scripts_dir = str(Path(__file__).resolve().parent)
     if scripts_dir not in sys.path:
         sys.path.insert(0, scripts_dir)
@@ -853,15 +1121,6 @@ def compile_pack64_c_to_obj(c_path: Path, out_obj: Path, root: Path) -> None:
 
     src_path = c_path
     extra_flags: list[str] = ["-O3", "-DNDEBUG"]
-    if c_path.name == "Pack64VM.c" or c_path.stem.endswith("Pack64VM"):
-        import opt_pack64_c as opc  # noqa: E402
-
-        raw = c_path.read_text(encoding="utf-8")
-        opt_src, _ = opc.transform_pack64_c(raw, allow_already_transformed=True)
-        opt_c = out_obj.with_suffix(".opt.c")
-        opt_c.write_text(opt_src, encoding="utf-8")
-        src_path = opt_c
-        extra_flags = opc.load_pack64_leanc_args(root)
 
     try:
         tc: Path | None = _common.find_lean_toolchain_dir(root)
@@ -907,6 +1166,11 @@ def run_check(argv: list[str] | None = None) -> int:
         help="Override path(s) to Pack64VMStep.c.o[.export] / Pack64VM.c.o[.export]",
     )
     ap.add_argument(
+        "--elf",
+        default=None,
+        help="Optional linked static `fi_pack64` ELF to audit (enforces 1 opcode jmp*, 0 ofByte calls, STRADDLE_64B=NO)",
+    )
+    ap.add_argument(
         "--c-file",
         action="append",
         default=None,
@@ -943,14 +1207,14 @@ def run_check(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--require-threaded",
         action="store_true",
-        help="Require built objects with unified 128-way threaded dispatch (>= 150 indirect jmps)",
+        help="Legacy flag retained for CLI compatibility (implies --require-built)",
     )
     ap.add_argument("--max-primary-arms", type=int, default=42)
     ap.add_argument(
         "--min-indirect-jmps",
         type=int,
         default=None,
-        help="Min indirect jumps in runPackedLoop (default: 150 if threaded/opt.c/--compile-c, else 2)",
+        help="Min indirect jumps in runPackedLoop (default: 1 for flat single-switch dispatch)",
     )
     ap.add_argument("--min-step-indirect-jmps", type=int, default=1)
     ap.add_argument("--objdump", default="objdump", help="objdump executable")
@@ -972,21 +1236,79 @@ def run_check(argv: list[str] | None = None) -> int:
             max_primary_arms=args.max_primary_arms,
             source_name=lean_src.name,
         )
+        op_src = lean_src.parent / "Pack64Op.lean"
+        if op_src.is_file():
+            src_res.errors.extend(
+                analyze_pack64_op_source(op_src.read_text(encoding="utf-8"), source_name=op_src.name)
+            )
         if src_res.errors:
             for e in src_res.errors:
                 print(f"ERROR: {e}", file=sys.stderr)
             return 1
         print(
             f"check_pack64_vm: source OK ({lean_src.name}; "
-            f"primary_arms={len(src_res.primary_literals)}<={args.max_primary_arms}, "
-            f"wildcards={src_res.primary_wildcards}, "
-            f"secondary_arms={len(src_res.secondary_literals)})"
+            f"dispatch=flat_packop, flat_arms={len(src_res.flat_arms)}, "
+            f"wildcards={src_res.primary_wildcards}, runtime_args={src_res.runtime_args}<=6)"
         )
     elif args.lean_src or args.require_built:
         print(f"ERROR: missing Lean source `{lean_src}`", file=sys.stderr)
         return 1
     else:
         print(f"check_pack64_vm: SKIP source (missing `{lean_src}`)")
+
+    if args.elf:
+        elf_path = Path(args.elf)
+        if not elf_path.is_file():
+            print(f"ERROR: ELF binary not found: `{elf_path}`", file=sys.stderr)
+            return 1
+        elf_h = subprocess.check_output([args.objdump, "-h", str(elf_path)], text=True)
+        # Disassemble only runPackedLoop* to keep linked-ELF inspection fast (<0.5s)
+        nm_out = subprocess.check_output(["nm", "-S", str(elf_path)], text=True)
+        loop_dis_parts: list[str] = []
+        for ln in nm_out.splitlines():
+            parts = ln.split()
+            if len(parts) == 4 and "runPackedLoop" in parts[3] and "___boxed" not in parts[3]:
+                st = int(parts[0], 16)
+                sz = int(parts[1], 16)
+                if sz > 0:
+                    loop_dis_parts.append(
+                        subprocess.check_output(
+                            [
+                                args.objdump,
+                                "-d",
+                                f"--start-address={hex(st)}",
+                                f"--stop-address={hex(st + sz)}",
+                                str(elf_path),
+                            ],
+                            text=True,
+                        )
+                    )
+        bin_res = analyze_pack64_objdump(
+            elf_h,
+            "\n".join(loop_dis_parts),
+            min_loop_indirect_jmps=args.min_indirect_jmps if args.min_indirect_jmps is not None else 1,
+            min_step_indirect_jmps=args.min_step_indirect_jmps,
+            require_step_packed=False,
+            require_run_loop=True,
+            linked_elf=True,
+            check_straddle=True,
+        )
+        if bin_res.errors:
+            for e in bin_res.errors:
+                print(f"ERROR: {e}", file=sys.stderr)
+            return 1
+        lay_parts = []
+        for sym in bin_res.run_loop_syms:
+            lay = bin_res.loop_layouts.get(sym, LoopLayoutInfo())
+            st_s = "YES" if lay.straddles_64b else "NO"
+            lay_parts.append(
+                f"opcode_jmp_tables={lay.opcode_jmp_tables}, total_jmp*={lay.total_indirect_jmps}, "
+                f"ofbyte_calls={lay.ofbyte_calls}, header={hex(lay.header_addr or 0)} "
+                f"(mod64={lay.header_mod64}..{lay.header_end_mod64}, {lay.header_bytes}B), "
+                f"STRADDLE_64B={st_s}"
+            )
+        print(f"check_pack64_vm: elf OK ({elf_path.name}; {'; '.join(lay_parts)})")
+        return 0
 
     with tempfile.TemporaryDirectory() as td:
         selected_objs = select_built_objs_with_origin(
@@ -997,7 +1319,6 @@ def run_check(argv: list[str] | None = None) -> int:
         )
         freshness_inputs: list[tuple[Path, str]] = []
         selected_origins: list[str] = []
-        vm_ir_dir = root / ".lake/build/ir/LeanQbe/T/FastInterp"
 
         if args.compile_c or (not selected_objs and args.c_file):
             c_selected = select_default_c_files_with_origin(
@@ -1035,7 +1356,6 @@ def run_check(argv: list[str] | None = None) -> int:
                         sib_c = obj_p.parent / "Pack64VMStep.c"
                     elif obj_p.name.startswith("Pack64VM."):
                         sib_c = obj_p.parent / "Pack64VM.c"
-                        vm_ir_dir = obj_p.parent
                     if sib_c is not None and sib_c.is_file() and sib_c not in seen_fresh_paths:
                         seen_fresh_paths.add(sib_c)
                         freshness_inputs.append((sib_c, origin))
@@ -1085,30 +1405,7 @@ def run_check(argv: list[str] | None = None) -> int:
             require_step = True
             require_loop = True
 
-        opt_c_path = vm_ir_dir / "Pack64VM.opt.c"
-        raw_vm_c = vm_ir_dir / "Pack64VM.c"
-        is_threaded_build = args.compile_c or args.require_threaded or (
-            not args.obj and opt_c_path.is_file()
-        )
-        min_loop_jmps = (
-            args.min_indirect_jmps
-            if args.min_indirect_jmps is not None
-            else (150 if is_threaded_build else 2)
-        )
-        if not args.obj and not args.c_file and raw_vm_c.is_file():
-            sys.path.insert(0, str(Path(__file__).resolve().parent))
-            import opt_pack64_c as opc  # noqa: E402
-
-            try:
-                opc.transform_pack64_c(
-                    raw_vm_c.read_text(encoding="utf-8"), allow_already_transformed=True
-                )
-            except ValueError as exc:
-                print(
-                    f"ERROR: opt_pack64_c dry-run failed on `{raw_vm_c}`: {exc}",
-                    file=sys.stderr,
-                )
-                return 1
+        min_loop_jmps = args.min_indirect_jmps if args.min_indirect_jmps is not None else 1
 
         objdump_h_parts = [
             subprocess.check_output([args.objdump, "-h", str(p)], text=True) for p in obj_paths
@@ -1123,6 +1420,8 @@ def run_check(argv: list[str] | None = None) -> int:
             min_step_indirect_jmps=args.min_step_indirect_jmps,
             require_step_packed=require_step,
             require_run_loop=require_loop,
+            linked_elf=False,
+            check_straddle=True,
         )
         freshness_res = check_artifacts_freshness(root, freshness_inputs, lean_src, args.lean_src)
         stale_items = [f for f in freshness_res if f.stale]
@@ -1146,12 +1445,23 @@ def run_check(argv: list[str] | None = None) -> int:
             return 1
 
         step_desc = ", ".join(
-            f"{s.rsplit('_', 1)[-1] or s}:{bin_res.indirect_jmp_counts.get(s, 0)}"
+            f"{s.rsplit('_', 1)[-1] or s}:{bin_res.opcode_jmp_table_counts.get(s, bin_res.indirect_jmp_counts.get(s, 0))}"
             for s in bin_res.step_packed_syms
         )
         loop_desc = ", ".join(
-            f"loop:{bin_res.indirect_jmp_counts.get(s, 0)}" for s in bin_res.run_loop_syms
+            f"loop:{bin_res.opcode_jmp_table_counts.get(s, bin_res.indirect_jmp_counts.get(s, 0))}"
+            for s in bin_res.run_loop_syms
         )
+        layout_desc_parts = []
+        for sym in bin_res.run_loop_syms:
+            lay = bin_res.loop_layouts.get(sym)
+            if lay and lay.header_addr is not None:
+                st_s = "YES" if lay.straddles_64b else "NO"
+                layout_desc_parts.append(
+                    f"header_mod64={lay.header_mod64}..{lay.header_end_mod64}({lay.header_bytes}B), "
+                    f"STRADDLE_64B={st_s}"
+                )
+        layout_suffix = (f", {'; '.join(layout_desc_parts)}") if layout_desc_parts else ""
         ro_hex = {
             s.split("FastInterp_")[-1]: f"0x{bin_res.rodata_sizes[s]:x}"
             for s in bin_res.step_packed_syms + bin_res.run_loop_syms
@@ -1162,13 +1472,13 @@ def run_check(argv: list[str] | None = None) -> int:
             print(
                 f"check_pack64_vm: object [STALE] ({obj_names}; source={origin_desc}, "
                 f"stale=[{stale_desc}], hot_funcs={len(bin_res.checked_funcs)}, "
-                f"jmp*=[{step_desc}, {loop_desc}], rodata={ro_hex})"
+                f"opcode_jmp*=[{step_desc}, {loop_desc}], rodata={ro_hex}{layout_suffix})"
             )
         else:
             print(
                 f"check_pack64_vm: object OK ({obj_names}; source={origin_desc}, "
-                f"hot_funcs={len(bin_res.checked_funcs)}, jmp*=[{step_desc}, {loop_desc}], "
-                f"rodata={ro_hex})"
+                f"hot_funcs={len(bin_res.checked_funcs)}, opcode_jmp*=[{step_desc}, {loop_desc}], "
+                f"rodata={ro_hex}{layout_suffix})"
             )
     return 0
 

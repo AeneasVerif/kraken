@@ -42,68 +42,124 @@ GOOD_OBJDUMP_DR = """\
    6: ff e1                 jmp *%rcx
    8: e8 00 00 00 00        call d <lp_LeanQbe_LeanQbe_T_FastInterp_runPackedLoop___redArg+0xd>
       9: R_X86_64_PLT32 lp_LeanQbe_LeanQbe_T_FastInterp_VM_execCall___redArg-0x4
-   d: ff e0                 jmp *%rax
+   d: eb f1                 jmp 0 <lp_LeanQbe_LeanQbe_T_FastInterp_runPackedLoop___redArg>
 """
 
 
-def _make_lean_src(primary_n: int, sec_start: int = 41) -> str:
-    prim_arms = "\n".join(f"  | {i} => none" for i in range(primary_n))
-    sec_arms = "\n".join(f"  | {sec_start + i} => none" for i in range(5))
-    return f"""\
+def _make_lean_src(arm_count: int = 138, extra_arg: bool = False, include_secondary: bool = False) -> str:
+    arms = "\n".join(f"  | .op{i}, hOp => none" for i in range(arm_count))
+    extra = " (extra : UInt64)" if extra_arg else ""
+    sec = (
+        """
 @[expose, always_inline] public def stepPackSecondary (op : UInt8) : Option Nat :=
   match hOp : pb0 w hf with
-{sec_arms}
+  | 0 => none
   | _ => none
+"""
+        if include_secondary
+        else ""
+    )
+    return f"""\
+@[expose, noinline] public def packOpOfByte (b : UInt8) : PackOp :=
+  PackOp.ofByteBody b
+{sec}
+@[expose, always_inline] public def stepPackedOp (env : PackEnv) (w : ByteArray)
+    (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
+    (inv : PackLoopInv env w pcByte hi mem bank) (hf : pcByte.toNat + 8 ≤ w.size)
+    (op : PackOp) (hOp : packOpOfByte (pb0 w hf) = op) : Option Nat :=
+  -- commented | .op250, hOp => none should be ignored
+  /- nested /- | .op251, hOp => none -/ -/
+  match op, hOp with
+{arms}
+  | _, _ => none
 
-@[expose, always_inline] public def stepPacked (op : UInt8) : Option Nat :=
-  -- commented | 99 => none should be ignored
-  /- nested /- | 100 => none -/ -/
-  match hOp : pb0 w hf with
-{prim_arms}
-  | _ => stepPackSecondary op
+@[expose, always_inline] public def stepPacked (env : PackEnv) (w : ByteArray)
+    (pcByte : USize) (hi mem : ByteArray) (bank : CallBank){extra}
+    (inv : PackLoopInv env w pcByte hi mem bank) : Option Nat :=
+  stepPackedOp env w pcByte hi mem bank inv hf (packOpOfByte (pb0 w hf)) rfl
 """
 
 
 class CheckPack64VMTests(unittest.TestCase):
-    def test_source_42_arms_ok_and_43_rejected(self) -> None:
-        ok_res = cpvm.analyze_pack64_source(_make_lean_src(42, sec_start=45))
+    def test_source_flat_packop_ok_and_regressions_rejected(self) -> None:
+        ok_res = cpvm.analyze_pack64_source(_make_lean_src(138))
         self.assertEqual(ok_res.errors, [])
-        self.assertEqual(len(ok_res.primary_literals), 42)
+        self.assertEqual(len(ok_res.flat_arms), 138)
         self.assertEqual(ok_res.primary_wildcards, 1)
+        self.assertEqual(ok_res.runtime_args, 6)
 
-        bad_res = cpvm.analyze_pack64_source(_make_lean_src(43, sec_start=50))
-        self.assertTrue(any("cliff" in e for e in bad_res.errors), bad_res.errors)
+        bad_args = cpvm.analyze_pack64_source(_make_lean_src(138, extra_arg=True))
+        self.assertTrue(any("runtime args" in e for e in bad_args.errors), bad_args.errors)
 
-    def test_source_overlap_rejected(self) -> None:
-        res = cpvm.analyze_pack64_source(_make_lean_src(42, sec_start=10))
-        self.assertTrue(any("share opcodes" in e for e in res.errors), res.errors)
+        bad_sec = cpvm.analyze_pack64_source(_make_lean_src(138, include_secondary=True))
+        self.assertTrue(any("stepPackSecondary" in e for e in bad_sec.errors), bad_sec.errors)
+
+        bad_few = cpvm.analyze_pack64_source(_make_lean_src(42))
+        self.assertTrue(any("< 100" in e for e in bad_few.errors), bad_few.errors)
+
+    def test_source_pack64_op_pure_check(self) -> None:
+        ctors = " ".join(f"| op{i}" for i in range(256))
+        good_op = (
+            f"public inductive PackOp where\n  {ctors}\n"
+            "@[expose, noinline] public def PackOp.ofByte (b : UInt8) : PackOp := .op0\n"
+            "public theorem PackOp.ctorIdx_ofByte (b : UInt8) : True := trivial\n"
+        )
+        self.assertEqual(cpvm.analyze_pack64_op_source(good_op), [])
+        bad_ext = good_op.replace("@[expose, noinline]", '@[extern c inline "#1"]')
+        errs = cpvm.analyze_pack64_op_source(bad_ext)
+        self.assertTrue(any("@[extern]" in e for e in errs), errs)
 
     def test_objdump_good_passes(self) -> None:
         res = cpvm.analyze_pack64_objdump(GOOD_OBJDUMP_H, GOOD_OBJDUMP_DR)
         self.assertEqual(res.errors, [])
         step_sym = "lp_LeanQbe_LeanQbe_T_FastInterp_stepPacked___redArg"
+        loop_sym = "lp_LeanQbe_LeanQbe_T_FastInterp_runPackedLoop___redArg"
         self.assertEqual(res.rodata_sizes[step_sym], 0x400)
+        self.assertEqual(res.opcode_jmp_table_counts[loop_sym], 1)
+        self.assertFalse(res.loop_layouts[loop_sym].straddles_64b)
 
-    def test_objdump_split_rodata_and_cmp_ja_rejected(self) -> None:
+    def test_objdump_depth2_tables_and_straddle_rejected(self) -> None:
         bad_h = GOOD_OBJDUMP_H.replace("00000400", "00000120", 1)
         bad_dr = GOOD_OBJDUMP_DR.replace(
+            "   d: eb f1                 jmp 0 <lp_LeanQbe_LeanQbe_T_FastInterp_runPackedLoop___redArg>",
             "   d: ff e0                 jmp *%rax",
-            "   c: 83 f8 29              cmp $0x29,%eax\n"
-            "   f: 77 20                 ja 31\n"
-            "  11: ff e0                 jmp *%rax",
             1,
         )
         res = cpvm.analyze_pack64_objdump(bad_h, bad_dr)
-        self.assertTrue(any("0x120 < 0x400" in e for e in res.errors), res.errors)
-        self.assertTrue(any("switch cliff" in e for e in res.errors), res.errors)
+        self.assertTrue(any("0x120 < 0x200" in e for e in res.errors), res.errors)
+        self.assertTrue(any("expected exactly 1 opcode `jmp *`" in e for e in res.errors), res.errors)
 
-    def test_objdump_forbidden_mem_frame_calls_rejected(self) -> None:
+        # Header straddling 64B cache line (0x38..0x41 crosses 0x40)
+        straddle_dr = """\
+0000000000000000 <lp_LeanQbe_LeanQbe_T_FastInterp_runPackedLoop___redArg>:
+   0: eb 36                 jmp 38 <lp_LeanQbe_LeanQbe_T_FastInterp_runPackedLoop___redArg+0x38>
+  38: 42 0f b6 44 e6 18     movzbl 0x18(%rsi,%r12,8),%eax
+  3e: 89 c0                 mov %eax,%eax
+  40: ff e0                 jmp *%rax
+  42: eb f4                 jmp 38 <lp_LeanQbe_LeanQbe_T_FastInterp_runPackedLoop___redArg+0x38>
+"""
+        sres = cpvm.analyze_pack64_objdump(
+            GOOD_OBJDUMP_H, straddle_dr, require_step_packed=False
+        )
+        self.assertTrue(any("STRADDLE_64B=YES" in e for e in sres.errors), sres.errors)
+
+    def test_objdump_forbidden_mem_frame_and_linked_ofbyte_rejected(self) -> None:
         bad_dr = GOOD_OBJDUMP_DR.replace(
             "lean_alloc_small_object_core-0x4",
             "lp_LeanQbe_LeanQbe_T_FastInterp_Mem_ld8-0x4",
         )
         res = cpvm.analyze_pack64_objdump(GOOD_OBJDUMP_H, bad_dr)
         self.assertTrue(any("forbidden out-of-line call" in e for e in res.errors), res.errors)
+
+        ofbyte_dr = GOOD_OBJDUMP_DR.replace(
+            "lp_LeanQbe_LeanQbe_T_FastInterp_VM_execCall___redArg-0x4",
+            "lp_LeanQbe_LeanQbe_T_FastInterp_packOpOfByte-0x4",
+        )
+        # Allowed in unlinked single-TU non-LTO .c.o for runPackedLoop, rejected in linked ELF
+        unlinked_res = cpvm.analyze_pack64_objdump(GOOD_OBJDUMP_H, ofbyte_dr, linked_elf=False)
+        self.assertEqual(unlinked_res.errors, [])
+        linked_res = cpvm.analyze_pack64_objdump(GOOD_OBJDUMP_H, ofbyte_dr, linked_elf=True)
+        self.assertTrue(any("packOpOfByte" in e for e in linked_res.errors), linked_res.errors)
 
     def test_objdump_min_indirect_jmps_enforced(self) -> None:
         res = cpvm.analyze_pack64_objdump(GOOD_OBJDUMP_H, GOOD_OBJDUMP_DR, min_loop_indirect_jmps=5)
@@ -114,7 +170,7 @@ class CheckPack64VMTests(unittest.TestCase):
             root = Path(td)
             step_file = root / "LeanQbe/T/FastInterp/Pack64VMStep.lean"
             step_file.parent.mkdir(parents=True)
-            step_file.write_text(_make_lean_src(42, sec_start=45), encoding="utf-8")
+            step_file.write_text(_make_lean_src(138), encoding="utf-8")
             (root / "LeanQbe/T/FastInterp/Pack64VM.lean").write_text(
                 "-- split soundness module\n", encoding="utf-8"
             )
@@ -161,7 +217,7 @@ elif mode == "-dr":
    6: ff e1                 jmp *%rcx
    8: e8 00 00 00 00        call d <lp_LeanQbe_LeanQbe_T_FastInterp_runPackedLoop___redArg+0xd>
       9: R_X86_64_PLT32 lp_LeanQbe_LeanQbe_T_FastInterp_VM_execCall___redArg-0x4
-   d: ff e0                 jmp *%rax''')
+   d: eb f1                 jmp 0 <lp_LeanQbe_LeanQbe_T_FastInterp_runPackedLoop___redArg>''')
     else:
         print('''0000000000000000 <lp_LeanQbe_LeanQbe_T_FastInterp_stepPacked___redArg>:
    0: 42 0f b6 44 e6 18     movzbl 0x18(%rsi,%r12,8),%eax
@@ -206,7 +262,7 @@ elif mode == "-dr":
             step_lean = repo / "LeanQbe/T/FastInterp/Pack64VMStep.lean"
             vm_lean = repo / "LeanQbe/T/FastInterp/Pack64VM.lean"
             step_lean.parent.mkdir(parents=True)
-            step_lean.write_text(_make_lean_src(42, sec_start=45), encoding="utf-8")
+            step_lean.write_text(_make_lean_src(138), encoding="utf-8")
             vm_lean.write_text("-- split soundness module\n", encoding="utf-8")
             subprocess.run(
                 [
@@ -305,7 +361,7 @@ elif mode == "-dr":
             step_lean = repo / "LeanQbe/T/FastInterp/Pack64VMStep.lean"
             vm_lean = repo / "LeanQbe/T/FastInterp/Pack64VM.lean"
             step_lean.parent.mkdir(parents=True)
-            step_lean.write_text(_make_lean_src(42, sec_start=45), encoding="utf-8")
+            step_lean.write_text(_make_lean_src(138), encoding="utf-8")
             vm_lean.write_text("-- split soundness module\n", encoding="utf-8")
             os.utime(step_lean, (t0, t0))
             os.utime(vm_lean, (t0, t0))
@@ -392,7 +448,7 @@ elif mode == "-dr":
             t0 = int(time.time()) - 5_000
             step_lean = repo / "LeanQbe/T/FastInterp/Pack64VMStep.lean"
             step_lean.parent.mkdir(parents=True)
-            step_lean.write_text(_make_lean_src(42, sec_start=45), encoding="utf-8")
+            step_lean.write_text(_make_lean_src(138), encoding="utf-8")
             os.utime(step_lean, (t0, t0))
 
             ir_dir = repo / ".lake/build/ir/LeanQbe/T/FastInterp"
