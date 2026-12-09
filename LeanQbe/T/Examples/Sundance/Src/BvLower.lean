@@ -400,22 +400,23 @@ cpp0_header! "sundance_bv_lower_gadgets.hpp" "
 namespace sundance::bv {
 
 static constexpr u32 NEED_VAL = 1u;
-static constexpr u32 NEED_BV1 = 2u;
 
 enum class BvLowerErr : u32 { OK = 0, BAD_PROB = 1, UNSUPPORTED_OP = 2, OOM = 3 };
 
 struct BvLowerCtx {
   ProbView pv;
   u32 *sym_to_var;
-  u32 *var_syms;
+  u32 *var_tids;
   u32 *var_widths;
+  u32 *def_conjs;
   u32 *cwords;
   u32 *bb_nodes;
   u32 *val_map;
-  u32 *bv1_map;
   u8  *need_flags;
   u32 n_vars;
   u32 max_vars;
+  u32 n_def_conjs;
+  u32 max_def_conjs;
   u32 n_cwords;
   u32 max_cwords;
   u32 n_bb_nodes;
@@ -426,12 +427,16 @@ struct BvLowerCtx {
   u32 cached_bv1_0;
   u32 cached_bv1_1;
 
-  inline expected<u32, BvLowerErr> add_var(u32 sym_id, u32 width) {
+  inline expected<u32, BvLowerErr> add_sym_var(u32 sym_id, u32 tid, u32 width) {
     if (width == 0u || width > MAX_BV_WIDTH) {
       return expected<u32, BvLowerErr>::err(BvLowerErr::BAD_PROB);
     }
     if (sym_to_var[sym_id] != CPC_NONE_ID) {
-      return expected<u32, BvLowerErr>::ok(sym_to_var[sym_id]);
+      u32 prev = sym_to_var[sym_id];
+      if (var_tids[prev] != tid || var_widths[prev] != width) {
+        return expected<u32, BvLowerErr>::err(BvLowerErr::BAD_PROB);
+      }
+      return expected<u32, BvLowerErr>::ok(prev);
     }
     if (n_vars >= max_vars || atom_sum + static_cast<u64>(width) >= 268435455ULL) {
       return expected<u32, BvLowerErr>::err(BvLowerErr::OOM);
@@ -440,9 +445,33 @@ struct BvLowerCtx {
     n_vars = n_vars + 1u;
     atom_sum = atom_sum + static_cast<u64>(width);
     sym_to_var[sym_id] = slot;
-    var_syms[slot] = sym_id;
+    var_tids[slot] = tid;
     var_widths[slot] = width;
     return expected<u32, BvLowerErr>::ok(slot);
+  }
+
+  inline expected<u32, BvLowerErr> add_def_var(u32 tid, u32 width) {
+    if (width == 0u || width > MAX_BV_WIDTH) {
+      return expected<u32, BvLowerErr>::err(BvLowerErr::BAD_PROB);
+    }
+    if (n_vars >= max_vars || atom_sum + static_cast<u64>(width) >= 268435455ULL) {
+      return expected<u32, BvLowerErr>::err(BvLowerErr::OOM);
+    }
+    u32 slot = n_vars;
+    n_vars = n_vars + 1u;
+    atom_sum = atom_sum + static_cast<u64>(width);
+    var_tids[slot] = tid;
+    var_widths[slot] = width;
+    return emit_node(BB_OP_VAR, width, slot, 0u, 0u);
+  }
+
+  inline expected<u32, BvLowerErr> push_def_conj(u32 cj) {
+    if (n_def_conjs >= max_def_conjs) {
+      return expected<u32, BvLowerErr>::err(BvLowerErr::OOM);
+    }
+    def_conjs[n_def_conjs] = cj;
+    n_def_conjs = n_def_conjs + 1u;
+    return expected<u32, BvLowerErr>::ok(0u);
   }
 
   inline expected<u32, BvLowerErr> emit_node(u32 op, u32 w, u32 a, u32 b, u32 c) {
@@ -546,31 +575,6 @@ struct BvLowerCtx {
     return mk_is_zero_bv1(w, d);
   }
 
-  inline expected<u32, BvLowerErr> mk_ult_bv1(u32 w, u32 x, u32 y) {
-    TRY(auto xm, mk_msb_bv1(w, x));
-    TRY(auto ym, mk_msb_bv1(w, y));
-    TRY(auto diff, mk_bvsub(w, x, y));
-    TRY(auto dm, mk_msb_bv1(w, diff));
-    TRY(auto nxm, emit_node(BB_OP_NOT, 1u, xm, 0u, 0u));
-    TRY(auto t1, emit_node(BB_OP_AND, 1u, nxm, ym, 0u));
-    TRY(auto xy_xor, emit_node(BB_OP_XOR, 1u, xm, ym, 0u));
-    TRY(auto same_s, emit_node(BB_OP_NOT, 1u, xy_xor, 0u, 0u));
-    TRY(auto t2, emit_node(BB_OP_AND, 1u, same_s, dm, 0u));
-    return emit_node(BB_OP_OR, 1u, t1, t2, 0u);
-  }
-
-  inline expected<u32, BvLowerErr> mk_bv_ite(u32 w, u32 cond_bv1, u32 t_bv, u32 f_bv) {
-    u32 mask = cond_bv1;
-    if (w > 1u) {
-      TRY(auto rep, emit_node(BB_OP_REPLICATE, w, cond_bv1, w, 0u));
-      mask = rep;
-    }
-    TRY(auto nmask, emit_node(BB_OP_NOT, w, mask, 0u, 0u));
-    TRY(auto tb, emit_node(BB_OP_AND, w, mask, t_bv, 0u));
-    TRY(auto fb, emit_node(BB_OP_AND, w, nmask, f_bv, 0u));
-    return emit_node(BB_OP_OR, w, tb, fb, 0u);
-  }
-
   inline expected<u32, BvLowerErr> mk_zero_ext(u32 w, u32 k, u32 x) {
     if (k == 0u) { return expected<u32, BvLowerErr>::ok(x); }
     if (static_cast<u64>(w) + static_cast<u64>(k) > static_cast<u64>(MAX_BV_WIDTH)) {
@@ -651,32 +655,89 @@ expected<u32, BvLowerErr> lower_smt_udiv(BvLowerCtx & ctx, u32 w, u32 x, u32 y) 
   return ctx.emit_node(BB_OP_OR, w, q_lean, mask, 0u);
 }
 
+expected<u32, BvLowerErr> mk_sdiv_branch(BvLowerCtx & ctx, u32 w,
+                                         u32 a, u32 b, u32 z, bool neg) {
+  TRY(auto z0, ctx.mk_zero(w));
+  TRY(auto cond, ctx.emit_node(BB_OP_EQ, 1u, b, z0, 0u));
+  u32 zval = CPC_NONE_ID;
+  u32 qval = CPC_NONE_ID;
+  if (!neg) {
+    TRY(auto ao, ctx.mk_allones(w));
+    TRY(auto qr, ctx.emit_node(BB_OP_UDIV, w, a, b, 0u));
+    zval = ao;
+    qval = qr;
+  } else {
+    TRY(auto one, ctx.mk_one(w));
+    TRY(auto qr, ctx.emit_node(BB_OP_UDIV, w, a, b, 0u));
+    TRY(auto nq, ctx.mk_bvneg(w, qr));
+    zval = one;
+    qval = nq;
+  }
+  TRY(auto bt, ctx.emit_node(BB_OP_EQ, 1u, z, zval, 0u));
+  TRY(auto bf, ctx.emit_node(BB_OP_EQ, 1u, z, qval, 0u));
+  return ctx.emit_node(BB_OP_ITE, 1u, cond, bt, bf);
+}
+
+expected<u32, BvLowerErr> mk_smod_branch(BvLowerCtx & ctx, u32 w,
+                                         u32 u, u32 y, u32 z, bool is_sub) {
+  TRY(auto z0, ctx.mk_zero(w));
+  TRY(auto cond, ctx.emit_node(BB_OP_EQ, 1u, u, z0, 0u));
+  TRY(auto bt, ctx.emit_node(BB_OP_EQ, 1u, z, u, 0u));
+  TRY(auto rhs, is_sub ? ctx.mk_bvsub(w, y, u) : ctx.emit_node(BB_OP_ADD, w, u, y, 0u));
+  TRY(auto bf, ctx.emit_node(BB_OP_EQ, 1u, z, rhs, 0u));
+  return ctx.emit_node(BB_OP_ITE, 1u, cond, bt, bf);
+}
+
 expected<u32, BvLowerErr> lower_smt_sdiv_srem_smod(BvLowerCtx & ctx, u32 nop,
-                                                   u32 w, u32 x, u32 y) {
-  TRY(auto xm, ctx.mk_msb_bv1(w, x));
-  TRY(auto ym, ctx.mk_msb_bv1(w, y));
+                                                   u32 tid, u32 w, u32 x, u32 y) {
+  TRY(auto z, ctx.add_def_var(tid, w));
+  TRY(auto sx, ctx.emit_node(BB_OP_GETLSBD, 1u, x, w - 1u, 0u));
+  TRY(auto sy, ctx.emit_node(BB_OP_GETLSBD, 1u, y, w - 1u, 0u));
   TRY(auto nx, ctx.mk_bvneg(w, x));
   TRY(auto ny, ctx.mk_bvneg(w, y));
-  TRY(auto abs_x, ctx.mk_bv_ite(w, xm, nx, x));
-  TRY(auto abs_y, ctx.mk_bv_ite(w, ym, ny, y));
+  u32 b_tt = CPC_NONE_ID;
+  u32 b_tf = CPC_NONE_ID;
+  u32 b_ft = CPC_NONE_ID;
+  u32 b_ff = CPC_NONE_ID;
   if (nop == NOP_BVSDIV) {
-    TRY(auto uq, lower_smt_udiv(ctx, w, abs_x, abs_y));
-    TRY(auto nuq, ctx.mk_bvneg(w, uq));
-    TRY(auto sign_d, ctx.emit_node(BB_OP_XOR, 1u, xm, ym, 0u));
-    return ctx.mk_bv_ite(w, sign_d, nuq, uq);
+    TRY(auto r_ff, mk_sdiv_branch(ctx, w, x, y, z, false));
+    TRY(auto r_ft, mk_sdiv_branch(ctx, w, x, ny, z, true));
+    TRY(auto r_tf, mk_sdiv_branch(ctx, w, nx, y, z, true));
+    TRY(auto r_tt, mk_sdiv_branch(ctx, w, nx, ny, z, false));
+    b_ff = r_ff;
+    b_ft = r_ft;
+    b_tf = r_tf;
+    b_tt = r_tt;
+  } else {
+    TRY(auto u_tt, ctx.emit_node(BB_OP_UMOD, w, nx, ny, 0u));
+    TRY(auto n_utt, ctx.mk_bvneg(w, u_tt));
+    TRY(auto r_tt, ctx.emit_node(BB_OP_EQ, 1u, z, n_utt, 0u));
+    TRY(auto u_ff, ctx.emit_node(BB_OP_UMOD, w, x, y, 0u));
+    TRY(auto r_ff, ctx.emit_node(BB_OP_EQ, 1u, z, u_ff, 0u));
+    b_tt = r_tt;
+    b_ff = r_ff;
+    if (nop == NOP_BVSREM) {
+      TRY(auto u_ft, ctx.emit_node(BB_OP_UMOD, w, x, ny, 0u));
+      TRY(auto r_ft, ctx.emit_node(BB_OP_EQ, 1u, z, u_ft, 0u));
+      TRY(auto u_tf, ctx.emit_node(BB_OP_UMOD, w, nx, y, 0u));
+      TRY(auto n_utf, ctx.mk_bvneg(w, u_tf));
+      TRY(auto r_tf, ctx.emit_node(BB_OP_EQ, 1u, z, n_utf, 0u));
+      b_ft = r_ft;
+      b_tf = r_tf;
+    } else {
+      TRY(auto u_ft, ctx.emit_node(BB_OP_UMOD, w, x, ny, 0u));
+      TRY(auto r_ft, mk_smod_branch(ctx, w, u_ft, y, z, false));
+      TRY(auto u_tf, ctx.emit_node(BB_OP_UMOD, w, nx, y, 0u));
+      TRY(auto r_tf, mk_smod_branch(ctx, w, u_tf, y, z, true));
+      b_ft = r_ft;
+      b_tf = r_tf;
+    }
   }
-  TRY(auto ur, ctx.emit_node(BB_OP_UMOD, w, abs_x, abs_y, 0u));
-  TRY(auto nur, ctx.mk_bvneg(w, ur));
-  if (nop == NOP_BVSREM) { return ctx.mk_bv_ite(w, xm, nur, ur); }
-  TRY(auto uz, ctx.mk_is_zero_bv1(w, ur));
-  TRY(auto z, ctx.mk_zero(w));
-  TRY(auto u_plus_y, ctx.emit_node(BB_OP_ADD, w, ur, y, 0u));
-  TRY(auto y_minus_u, ctx.mk_bvsub(w, y, ur));
-  TRY(auto c_ft, ctx.mk_bv_ite(w, uz, z, u_plus_y));
-  TRY(auto c_tf, ctx.mk_bv_ite(w, uz, z, y_minus_u));
-  TRY(auto row0, ctx.mk_bv_ite(w, ym, c_ft, ur));
-  TRY(auto row1, ctx.mk_bv_ite(w, ym, nur, c_tf));
-  return ctx.mk_bv_ite(w, xm, row1, row0);
+  TRY(auto bt, ctx.emit_node(BB_OP_ITE, 1u, sy, b_tt, b_tf));
+  TRY(auto bf, ctx.emit_node(BB_OP_ITE, 1u, sy, b_ft, b_ff));
+  TRY(auto cj, ctx.emit_node(BB_OP_ITE, 1u, sx, bt, bf));
+  TRY(auto _ok, ctx.push_def_conj(cj));
+  return expected<u32, BvLowerErr>::ok(z);
 }
 
 expected<u32, BvLowerErr> lower_bv_const_limbs(BvLowerCtx & ctx, u32 w,
@@ -775,30 +836,17 @@ expected<u32, BvLowerErr> lower_int_cmp_node(BvLowerCtx & ctx, u32 tid) {
   if (w > MAX_BV_WIDTH) { return expected<u32, BvLowerErr>::err(BvLowerErr::UNSUPPORTED_OP); }
   TRY(auto b0, lower_int_proj_as_bv(ctx, c0, w, sgn));
   TRY(auto b1, lower_int_proj_as_bv(ctx, c1, w, sgn));
-  bool need_bv1 = (ctx.need_flags[tid] & NEED_BV1) != 0u;
   if (op == NOP_EQ) {
-    if (need_bv1) { TRY(auto eb1, ctx.mk_eq_bv1(w, b0, b1)); ctx.bv1_map[tid] = eb1; }
     return ctx.emit_node(BB_OP_EQ, 1u, b0, b1, 0u);
   }
-  u32 lhs = b0;
-  u32 rhs = b1;
-  if (sgn) {
-    TRY(auto im, ctx.mk_intmin(w));
-    TRY(auto fb0, ctx.emit_node(BB_OP_XOR, w, b0, im, 0u));
-    TRY(auto fb1, ctx.emit_node(BB_OP_XOR, w, b1, im, 0u));
-    lhs = fb0;
-    rhs = fb1;
-  }
+  TRY(auto im, ctx.mk_intmin(w));
+  TRY(auto lhs, ctx.emit_node(BB_OP_XOR, w, b0, im, 0u));
+  TRY(auto rhs, ctx.emit_node(BB_OP_XOR, w, b1, im, 0u));
   bool swap_args = (op == NOP_INT_GT || op == NOP_INT_LE);
   bool invert    = (op == NOP_INT_LE || op == NOP_INT_GE);
   u32 a = swap_args ? rhs : lhs;
   u32 b = swap_args ? lhs : rhs;
   TRY(auto cmp, ctx.emit_node(BB_OP_ULT, 1u, a, b, 0u));
-  if (need_bv1) {
-    TRY(auto cb1, ctx.mk_ult_bv1(w, a, b));
-    if (invert) { TRY(auto ncb1, ctx.emit_node(BB_OP_NOT, 1u, cb1, 0u, 0u)); cb1 = ncb1; }
-    ctx.bv1_map[tid] = cb1;
-  }
   if (!invert) { return expected<u32, BvLowerErr>::ok(cmp); }
   return ctx.emit_node(BB_OP_BNOT, 1u, cmp, 0u, 0u);
 }
@@ -808,7 +856,7 @@ expected<u32, BvLowerErr> lower_bv_term_node(BvLowerCtx & ctx, u32 tid, u32 w) {
   u32 ar = ctx.pv.node_ar(tid);
   u32 nc = ctx.pv.child_count(tid);
   if (op == NOP_SYM_REF && ar == AR_SYMREF) {
-    TRY(auto slot, ctx.add_var(ctx.pv.node_a0(tid), w));
+    TRY(auto slot, ctx.add_sym_var(ctx.pv.node_a0(tid), tid, w));
     return ctx.emit_node(BB_OP_VAR, w, slot, 0u, 0u);
   }
   if (op == NOP_BV_LIT && ar == AR_LITERAL) {
@@ -818,9 +866,15 @@ expected<u32, BvLowerErr> lower_bv_term_node(BvLowerCtx & ctx, u32 tid, u32 w) {
     return expected<u32, BvLowerErr>::ok(ctx.val_map[ctx.pv.child_at(tid, 0u)]);
   }
   if (op == NOP_ITE && nc == 3u) {
-    return ctx.mk_bv_ite(w, ctx.bv1_map[ctx.pv.child_at(tid, 0u)],
-                         ctx.val_map[ctx.pv.child_at(tid, 1u)],
-                         ctx.val_map[ctx.pv.child_at(tid, 2u)]);
+    u32 bc = ctx.val_map[ctx.pv.child_at(tid, 0u)];
+    u32 bt = ctx.val_map[ctx.pv.child_at(tid, 1u)];
+    u32 be = ctx.val_map[ctx.pv.child_at(tid, 2u)];
+    TRY(auto z, ctx.add_def_var(tid, w));
+    TRY(auto et, ctx.emit_node(BB_OP_EQ, 1u, z, bt, 0u));
+    TRY(auto ee, ctx.emit_node(BB_OP_EQ, 1u, z, be, 0u));
+    TRY(auto cj, ctx.emit_node(BB_OP_ITE, 1u, bc, et, ee));
+    TRY(auto _ok, ctx.push_def_conj(cj));
+    return expected<u32, BvLowerErr>::ok(z);
   }
   if (op == NOP_BVNOT && nc == 1u) {
     return ctx.emit_node(BB_OP_NOT, w, ctx.val_map[ctx.pv.child_at(tid, 0u)], 0u, 0u);
@@ -829,7 +883,7 @@ expected<u32, BvLowerErr> lower_bv_term_node(BvLowerCtx & ctx, u32 tid, u32 w) {
     return ctx.mk_bvneg(w, ctx.val_map[ctx.pv.child_at(tid, 0u)]);
   }
   if ((op == NOP_BVAND || op == NOP_BVOR || op == NOP_BVXOR ||
-       op == NOP_BVADD || op == NOP_BVMUL) && nc >= 2u) {
+       op == NOP_BVADD || op == NOP_BVMUL) && nc >= 1u) {
     u32 bb_op = BB_OP_AND;
     if (op == NOP_BVOR)  { bb_op = BB_OP_OR; }
     if (op == NOP_BVXOR) { bb_op = BB_OP_XOR; }
@@ -861,7 +915,7 @@ expected<u32, BvLowerErr> lower_bv_term_node(BvLowerCtx & ctx, u32 tid, u32 w) {
                          ctx.val_map[ctx.pv.child_at(tid, 1u)], 0u);
   }
   if ((op == NOP_BVSDIV || op == NOP_BVSREM || op == NOP_BVSMOD) && nc == 2u) {
-    return lower_smt_sdiv_srem_smod(ctx, op, w, ctx.val_map[ctx.pv.child_at(tid, 0u)],
+    return lower_smt_sdiv_srem_smod(ctx, op, tid, w, ctx.val_map[ctx.pv.child_at(tid, 0u)],
                                     ctx.val_map[ctx.pv.child_at(tid, 1u)]);
   }
   if ((op == NOP_BVSHL || op == NOP_BVLSHR || op == NOP_BVASHR) && nc == 2u) {
@@ -982,13 +1036,11 @@ expected<u32, BvLowerErr> lower_bv_term_node(BvLowerCtx & ctx, u32 tid, u32 w);
 expected<u32, BvLowerErr> lower_bv_pred_node(BvLowerCtx & ctx, u32 tid) {
   u32 op = ctx.pv.node_op(tid);
   u32 nc = ctx.pv.child_count(tid);
-  bool need_bv1 = (ctx.need_flags[tid] & NEED_BV1) != 0u;
   if (op == NOP_BVNEGO && nc == 1u) {
     u32 c0 = ctx.pv.child_at(tid, 0u);
     u32 w = ctx.pv.node_bv_width(c0);
     u32 x = ctx.val_map[c0];
     TRY(auto im, ctx.mk_intmin(w));
-    if (need_bv1) { TRY(auto b1, ctx.mk_eq_bv1(w, x, im)); ctx.bv1_map[tid] = b1; }
     return ctx.emit_node(BB_OP_EQ, 1u, x, im, 0u);
   }
   if (nc != 2u) { return expected<u32, BvLowerErr>::err(BvLowerErr::UNSUPPORTED_OP); }
@@ -1012,21 +1064,14 @@ expected<u32, BvLowerErr> lower_bv_pred_node(BvLowerCtx & ctx, u32 tid) {
     u32 a = swap_args ? ry : lx;
     u32 b = swap_args ? lx : ry;
     TRY(auto cmp, ctx.emit_node(BB_OP_ULT, 1u, a, b, 0u));
-    if (need_bv1) {
-      TRY(auto cb1, ctx.mk_ult_bv1(w, a, b));
-      if (invert) { TRY(auto ncb1, ctx.emit_node(BB_OP_NOT, 1u, cb1, 0u, 0u)); cb1 = ncb1; }
-      ctx.bv1_map[tid] = cb1;
-    }
     if (!invert) { return expected<u32, BvLowerErr>::ok(cmp); }
     return ctx.emit_node(BB_OP_BNOT, 1u, cmp, 0u, 0u);
   }
   if (op == NOP_BVUADDO) {
     TRY(auto s, ctx.emit_node(BB_OP_ADD, w, x, y, 0u));
-    if (need_bv1) { TRY(auto b1, ctx.mk_ult_bv1(w, s, x)); ctx.bv1_map[tid] = b1; }
     return ctx.emit_node(BB_OP_ULT, 1u, s, x, 0u);
   }
   if (op == NOP_BVUSUBO) {
-    if (need_bv1) { TRY(auto b1, ctx.mk_ult_bv1(w, x, y)); ctx.bv1_map[tid] = b1; }
     return ctx.emit_node(BB_OP_ULT, 1u, x, y, 0u);
   }
   if (op == NOP_BVSADDO || op == NOP_BVSSUBO) {
@@ -1038,20 +1083,6 @@ expected<u32, BvLowerErr> lower_bv_pred_node(BvLowerCtx & ctx, u32 tid) {
     u32 g0_op = (op == NOP_BVSADDO) ? BB_OP_GATE_BEQ : BB_OP_GATE_XOR;
     TRY(auto g0, ctx.emit_node(g0_op, 1u, sx, sy, 0u));
     TRY(auto g1, ctx.emit_node(BB_OP_GATE_XOR, 1u, sx, sr, 0u));
-    if (need_bv1) {
-      TRY(auto xm, ctx.mk_msb_bv1(w, x));
-      TRY(auto ym, ctx.mk_msb_bv1(w, y));
-      TRY(auto rm, ctx.mk_msb_bv1(w, res));
-      TRY(auto xmy, ctx.emit_node(BB_OP_XOR, 1u, xm, ym, 0u));
-      u32 c0_b1 = xmy;
-      if (op == NOP_BVSADDO) {
-        TRY(auto nxmy, ctx.emit_node(BB_OP_NOT, 1u, xmy, 0u, 0u));
-        c0_b1 = nxmy;
-      }
-      TRY(auto xmr, ctx.emit_node(BB_OP_XOR, 1u, xm, rm, 0u));
-      TRY(auto b1, ctx.emit_node(BB_OP_AND, 1u, c0_b1, xmr, 0u));
-      ctx.bv1_map[tid] = b1;
-    }
     return ctx.emit_node(BB_OP_GATE_AND, 1u, g0, g1, 0u);
   }
   if (op == NOP_BVUMULO) {
@@ -1060,11 +1091,6 @@ expected<u32, BvLowerErr> lower_bv_pred_node(BvLowerCtx & ctx, u32 tid) {
     TRY(auto prod, ctx.emit_node(BB_OP_MUL, w + w, zx, zy, 0u));
     TRY(auto hi, ctx.emit_node(BB_OP_EXTRACT, w, w, prod, 0u));
     TRY(auto z, ctx.mk_zero(w));
-    if (need_bv1) {
-      TRY(auto ez, ctx.mk_is_zero_bv1(w, hi));
-      TRY(auto nez, ctx.emit_node(BB_OP_NOT, 1u, ez, 0u, 0u));
-      ctx.bv1_map[tid] = nez;
-    }
     TRY(auto eqz, ctx.emit_node(BB_OP_EQ, 1u, hi, z, 0u));
     return ctx.emit_node(BB_OP_BNOT, 1u, eqz, 0u, 0u);
   }
@@ -1079,23 +1105,12 @@ expected<u32, BvLowerErr> lower_bv_pred_node(BvLowerCtx & ctx, u32 tid) {
       TRY(auto rep, ctx.emit_node(BB_OP_REPLICATE, w, lo_msb, w, 0u));
       sign_fill = rep;
     }
-    if (need_bv1) {
-      TRY(auto eqb, ctx.mk_eq_bv1(w, hi, sign_fill));
-      TRY(auto neqb, ctx.emit_node(BB_OP_NOT, 1u, eqb, 0u, 0u));
-      ctx.bv1_map[tid] = neqb;
-    }
     TRY(auto eqs, ctx.emit_node(BB_OP_EQ, 1u, hi, sign_fill, 0u));
     return ctx.emit_node(BB_OP_BNOT, 1u, eqs, 0u, 0u);
   }
   if (op == NOP_BVSDIVO) {
     TRY(auto im, ctx.mk_intmin(w));
     TRY(auto ao, ctx.mk_allones(w));
-    if (need_bv1) {
-      TRY(auto e1b, ctx.mk_eq_bv1(w, x, im));
-      TRY(auto e2b, ctx.mk_eq_bv1(w, y, ao));
-      TRY(auto ab, ctx.emit_node(BB_OP_AND, 1u, e1b, e2b, 0u));
-      ctx.bv1_map[tid] = ab;
-    }
     TRY(auto e1, ctx.emit_node(BB_OP_EQ, 1u, x, im, 0u));
     TRY(auto e2, ctx.emit_node(BB_OP_EQ, 1u, y, ao, 0u));
     return ctx.emit_node(BB_OP_GATE_AND, 1u, e1, e2, 0u);
@@ -1103,94 +1118,55 @@ expected<u32, BvLowerErr> lower_bv_pred_node(BvLowerCtx & ctx, u32 tid) {
   return expected<u32, BvLowerErr>::err(BvLowerErr::UNSUPPORTED_OP);
 }
 
-static inline expected<u64, BvLowerErr> lower_eq_or_neq_pair(
-    BvLowerCtx & ctx, u32 c_kind, u32 c_w, u32 a_tid, u32 b_tid,
-    bool is_neq, bool need_bv1) {
+static inline expected<u32, BvLowerErr> lower_eq_or_neq_pair(
+    BvLowerCtx & ctx, u32 c_kind, u32 a_tid, u32 b_tid, bool is_neq) {
   u32 va = ctx.val_map[a_tid];
   u32 vb = ctx.val_map[b_tid];
-  u32 out_b1 = CPC_NONE_ID;
   if (c_kind == SORT_BOOL) {
     u32 gop = is_neq ? BB_OP_GATE_XOR : BB_OP_GATE_BEQ;
-    TRY(auto g, ctx.emit_node(gop, 1u, va, vb, 0u));
-    if (need_bv1) {
-      TRY(auto xb, ctx.emit_node(BB_OP_XOR, 1u, ctx.bv1_map[a_tid], ctx.bv1_map[b_tid], 0u));
-      if (!is_neq) { TRY(auto nxb, ctx.emit_node(BB_OP_NOT, 1u, xb, 0u, 0u)); xb = nxb; }
-      out_b1 = xb;
-    }
-    return expected<u64, BvLowerErr>::ok(static_cast<u64>(g) | (static_cast<u64>(out_b1) << 32));
+    return ctx.emit_node(gop, 1u, va, vb, 0u);
   }
   TRY(auto eg, ctx.emit_node(BB_OP_EQ, 1u, va, vb, 0u));
-  if (need_bv1) {
-    TRY(auto eb, ctx.mk_eq_bv1(c_w, va, vb));
-    if (is_neq) { TRY(auto neb, ctx.emit_node(BB_OP_NOT, 1u, eb, 0u, 0u)); eb = neb; }
-    out_b1 = eb;
-  }
-  u32 res_g = eg;
-  if (is_neq) {
-    TRY(auto neg_eg, ctx.emit_node(BB_OP_BNOT, 1u, eg, 0u, 0u));
-    res_g = neg_eg;
-  }
-  return expected<u64, BvLowerErr>::ok(static_cast<u64>(res_g) | (static_cast<u64>(out_b1) << 32));
+  if (!is_neq) { return expected<u32, BvLowerErr>::ok(eg); }
+  return ctx.emit_node(BB_OP_BNOT, 1u, eg, 0u, 0u);
 }
 
 expected<u32, BvLowerErr> lower_bool_node(BvLowerCtx & ctx, u32 tid) {
   u32 op = ctx.pv.node_op(tid);
   u32 ar = ctx.pv.node_ar(tid);
   u32 nc = ctx.pv.child_count(tid);
-  bool need_bv1 = (ctx.need_flags[tid] & NEED_BV1) != 0u;
   if (op == NOP_BOOL_TRUE && ar == AR_INLINE0) {
-    if (need_bv1) { TRY(auto b1, ctx.mk_one(1u)); ctx.bv1_map[tid] = b1; }
     return ctx.mk_bconst(1u);
   }
   if (op == NOP_BOOL_FALSE && ar == AR_INLINE0) {
-    if (need_bv1) { TRY(auto b0, ctx.mk_zero(1u)); ctx.bv1_map[tid] = b0; }
     return ctx.mk_bconst(0u);
   }
   if (op == NOP_SYM_REF && ar == AR_SYMREF) {
-    TRY(auto slot, ctx.add_var(ctx.pv.node_a0(tid), 1u));
+    TRY(auto slot, ctx.add_sym_var(ctx.pv.node_a0(tid), tid, 1u));
     TRY(auto vnode, ctx.emit_node(BB_OP_VAR, 1u, slot, 0u, 0u));
-    if (need_bv1) { ctx.bv1_map[tid] = vnode; }
     return ctx.emit_node(BB_OP_GETLSBD, 1u, vnode, 0u, 0u);
   }
   if (op == NOP_PURIFY && nc == 1u) {
-    u32 c0 = ctx.pv.child_at(tid, 0u);
-    if (need_bv1) { ctx.bv1_map[tid] = ctx.bv1_map[c0]; }
-    return expected<u32, BvLowerErr>::ok(ctx.val_map[c0]);
+    return expected<u32, BvLowerErr>::ok(ctx.val_map[ctx.pv.child_at(tid, 0u)]);
   }
   if (op == NOP_NOT && nc == 1u) {
-    u32 c0 = ctx.pv.child_at(tid, 0u);
-    if (need_bv1) {
-      TRY(auto nb, ctx.emit_node(BB_OP_NOT, 1u, ctx.bv1_map[c0], 0u, 0u));
-      ctx.bv1_map[tid] = nb;
-    }
-    return ctx.emit_node(BB_OP_BNOT, 1u, ctx.val_map[c0], 0u, 0u);
+    return ctx.emit_node(BB_OP_BNOT, 1u, ctx.val_map[ctx.pv.child_at(tid, 0u)], 0u, 0u);
   }
-  if ((op == NOP_AND || op == NOP_OR || op == NOP_XOR) && nc >= 2u) {
-    u32 gop = (op == NOP_AND) ? BB_OP_GATE_AND : ((op == NOP_OR) ? BB_OP_GATE_OR : BB_OP_GATE_XOR);
-    u32 bop = (op == NOP_AND) ? BB_OP_AND : ((op == NOP_OR) ? BB_OP_OR : BB_OP_XOR);
-    u32 c0 = ctx.pv.child_at(tid, 0u);
-    u32 acc = ctx.val_map[c0];
-    u32 acc_b1 = ctx.bv1_map[c0];
-    for (u32 k = 1u; k < nc; k = k + 1u) {
-      u32 ck = ctx.pv.child_at(tid, k);
-      TRY(auto nxt, ctx.emit_node(gop, 1u, acc, ctx.val_map[ck], 0u));
-      acc = nxt;
-      if (need_bv1) {
-        TRY(auto nb1, ctx.emit_node(bop, 1u, acc_b1, ctx.bv1_map[ck], 0u));
-        acc_b1 = nb1;
-      }
+  if (op == NOP_AND || op == NOP_OR || op == NOP_XOR) {
+    if (nc == 0u) {
+      return (op == NOP_AND) ? ctx.mk_bconst(1u) : ctx.mk_bconst(0u);
     }
-    if (need_bv1) { ctx.bv1_map[tid] = acc_b1; }
+    u32 gop = (op == NOP_AND) ? BB_OP_GATE_AND : ((op == NOP_OR) ? BB_OP_GATE_OR : BB_OP_GATE_XOR);
+    u32 acc = ctx.val_map[ctx.pv.child_at(tid, 0u)];
+    for (u32 k = 1u; k < nc; k = k + 1u) {
+      TRY(auto nxt, ctx.emit_node(gop, 1u, acc, ctx.val_map[ctx.pv.child_at(tid, k)], 0u));
+      acc = nxt;
+    }
     return expected<u32, BvLowerErr>::ok(acc);
   }
   if (op == NOP_IMPLIES && nc == 2u) {
     u32 c0 = ctx.pv.child_at(tid, 0u);
     u32 c1 = ctx.pv.child_at(tid, 1u);
-    if (need_bv1) {
-      TRY(auto nb0, ctx.emit_node(BB_OP_NOT, 1u, ctx.bv1_map[c0], 0u, 0u));
-      TRY(auto ob, ctx.emit_node(BB_OP_OR, 1u, nb0, ctx.bv1_map[c1], 0u));
-      ctx.bv1_map[tid] = ob;
-    }
     TRY(auto n0, ctx.emit_node(BB_OP_BNOT, 1u, ctx.val_map[c0], 0u, 0u));
     return ctx.emit_node(BB_OP_GATE_OR, 1u, n0, ctx.val_map[c1], 0u);
   }
@@ -1198,16 +1174,11 @@ expected<u32, BvLowerErr> lower_bool_node(BvLowerCtx & ctx, u32 tid) {
     u32 c0 = ctx.pv.child_at(tid, 0u);
     u32 c1 = ctx.pv.child_at(tid, 1u);
     u32 c2 = ctx.pv.child_at(tid, 2u);
-    if (need_bv1) {
-      TRY(auto ib, ctx.mk_bv_ite(1u, ctx.bv1_map[c0], ctx.bv1_map[c1], ctx.bv1_map[c2]));
-      ctx.bv1_map[tid] = ib;
-    }
     return ctx.emit_node(BB_OP_ITE, 1u, ctx.val_map[c0], ctx.val_map[c1], ctx.val_map[c2]);
   }
   if ((op == NOP_EQ || op == NOP_DISTINCT) && nc >= 2u) {
     u32 c0 = ctx.pv.child_at(tid, 0u);
     u32 c_kind = ctx.pv.node_sort_kind(c0);
-    u32 c_w = ctx.pv.node_bv_width(c0);
     if (c_kind == SORT_INT && op == NOP_EQ && nc == 2u) {
       return lower_int_cmp_node(ctx, tid);
     }
@@ -1215,30 +1186,21 @@ expected<u32, BvLowerErr> lower_bool_node(BvLowerCtx & ctx, u32 tid) {
       return expected<u32, BvLowerErr>::err(BvLowerErr::UNSUPPORTED_OP);
     }
     u32 acc = CPC_NONE_ID;
-    u32 acc_b1 = CPC_NONE_ID;
     bool is_neq = (op == NOP_DISTINCT);
     u32 i_end = is_neq ? nc : (nc - 1u);
     for (u32 i = 0u; i < i_end; i = i + 1u) {
       u32 j_end = is_neq ? nc : (i + 2u);
       for (u32 j = i + 1u; j < j_end; j = j + 1u) {
-        TRY(auto pk, lower_eq_or_neq_pair(ctx, c_kind, c_w, ctx.pv.child_at(tid, i),
-                                          ctx.pv.child_at(tid, j), is_neq, need_bv1));
-        u32 cur_g = static_cast<u32>(pk & 0xFFFFFFFFULL);
-        u32 cur_b1 = static_cast<u32>(pk >> 32);
+        TRY(auto cur_g, lower_eq_or_neq_pair(ctx, c_kind, ctx.pv.child_at(tid, i),
+                                             ctx.pv.child_at(tid, j), is_neq));
         if (acc == CPC_NONE_ID) {
           acc = cur_g;
-          acc_b1 = cur_b1;
         } else {
           TRY(auto na, ctx.emit_node(BB_OP_GATE_AND, 1u, acc, cur_g, 0u));
           acc = na;
-          if (need_bv1) {
-            TRY(auto nb, ctx.emit_node(BB_OP_AND, 1u, acc_b1, cur_b1, 0u));
-            acc_b1 = nb;
-          }
         }
       }
     }
-    if (need_bv1) { ctx.bv1_map[tid] = acc_b1; }
     return expected<u32, BvLowerErr>::ok(acc);
   }
   if (op >= NOP_INT_LE && op <= NOP_INT_GT) { return lower_int_cmp_node(ctx, tid); }
@@ -1248,12 +1210,11 @@ expected<u32, BvLowerErr> lower_bool_node(BvLowerCtx & ctx, u32 tid) {
   return expected<u32, BvLowerErr>::err(BvLowerErr::UNSUPPORTED_OP);
 }
 
-u64 run_lower_pipeline(BvLowerCtx & ctx, u8 *out_ptr, u64 out_cap) {
+u64 run_lower_pipeline(BvLowerCtx & ctx, u8 *out_ptr, u64 out_cap, bool emit_tail) {
   u32 n_nodes = ctx.pv.n_nodes;
   for (u32 i = 0u; i < n_nodes; i = i + 1u) {
     ctx.need_flags[i] = 0u;
     ctx.val_map[i] = CPC_NONE_ID;
-    ctx.bv1_map[i] = CPC_NONE_ID;
   }
   for (u32 y = 0u; y < ctx.pv.n_syms; y = y + 1u) { ctx.sym_to_var[y] = CPC_NONE_ID; }
   for (u32 a = 0u; a < ctx.pv.n_asserts; a = a + 1u) {
@@ -1262,28 +1223,10 @@ u64 run_lower_pipeline(BvLowerCtx & ctx, u8 *out_ptr, u64 out_cap) {
   u32 idx = n_nodes;
   while (idx > 0u) {
     idx = idx - 1u;
-    u8 fl = ctx.need_flags[idx];
-    if (fl == 0u) { continue; }
-    u32 op = ctx.pv.node_op(idx);
+    if (ctx.need_flags[idx] == 0u) { continue; }
     u32 nc = ctx.pv.child_count(idx);
-    u32 sk = ctx.pv.node_sort_kind(idx);
-    if (op == NOP_ITE && nc == 3u && sk == SORT_BV) {
-      ctx.need_flags[ctx.pv.child_at(idx, 0u)] |= static_cast<u8>(NEED_VAL | NEED_BV1);
-      ctx.need_flags[ctx.pv.child_at(idx, 1u)] |= static_cast<u8>(NEED_VAL);
-      ctx.need_flags[ctx.pv.child_at(idx, 2u)] |= static_cast<u8>(NEED_VAL);
-    } else {
-      u8 child_fl = static_cast<u8>(NEED_VAL);
-      if ((fl & NEED_BV1) != 0u && sk == SORT_BOOL &&
-          (op == NOP_NOT || op == NOP_AND || op == NOP_OR || op == NOP_XOR ||
-           op == NOP_IMPLIES || op == NOP_ITE || op == NOP_PURIFY ||
-           op == NOP_EQ || op == NOP_DISTINCT)) {
-        child_fl = static_cast<u8>(NEED_VAL | NEED_BV1);
-      }
-      for (u32 k = 0u; k < nc; k = k + 1u) {
-        u32 ch = ctx.pv.child_at(idx, k);
-        ctx.need_flags[ch] |= (ctx.pv.node_sort_kind(ch) == SORT_BOOL)
-                                  ? child_fl : static_cast<u8>(NEED_VAL);
-      }
+    for (u32 k = 0u; k < nc; k = k + 1u) {
+      ctx.need_flags[ctx.pv.child_at(idx, k)] = NEED_VAL;
     }
   }
   for (u32 i = 0u; i < n_nodes; i = i + 1u) {
@@ -1302,24 +1245,28 @@ u64 run_lower_pipeline(BvLowerCtx & ctx, u8 *out_ptr, u64 out_cap) {
       return 0ULL;
     }
   }
-  u32 root_bb = CPC_NONE_ID;
-  if (ctx.pv.n_asserts == 0u) {
-    auto t = ctx.mk_bconst(1u);
-    if (!t.is_ok()) { return 0ULL; }
-    root_bb = t.value_unchecked();
-  } else {
-    root_bb = ctx.val_map[ctx.pv.get_assert(0u)];
-    for (u32 a = 1u; a < ctx.pv.n_asserts; a = a + 1u) {
-      auto g = ctx.emit_node(BB_OP_GATE_AND, 1u, root_bb,
-                             ctx.val_map[ctx.pv.get_assert(a)], 0u);
-      if (!g.is_ok()) { return 0ULL; }
-      root_bb = g.value_unchecked();
-    }
+  auto t_true = ctx.mk_bconst(1u);
+  if (!t_true.is_ok()) { return 0ULL; }
+  u32 root_bb = t_true.value_unchecked();
+  for (u32 a = 0u; a < ctx.pv.n_asserts; a = a + 1u) {
+    auto g = ctx.emit_node(BB_OP_GATE_AND, 1u, root_bb,
+                           ctx.val_map[ctx.pv.get_assert(a)], 0u);
+    if (!g.is_ok()) { return 0ULL; }
+    root_bb = g.value_unchecked();
+  }
+  for (u32 d = 0u; d < ctx.n_def_conjs; d = d + 1u) {
+    auto g = ctx.emit_node(BB_OP_GATE_AND, 1u, root_bb, ctx.def_conjs[d], 0u);
+    if (!g.is_ok()) { return 0ULL; }
+    root_bb = g.value_unchecked();
   }
   u64 total_words = 8ULL + (static_cast<u64>(ctx.n_vars) << 1) +
                     static_cast<u64>(ctx.n_cwords) + static_cast<u64>(ctx.n_bb_nodes) * 5ULL;
   u64 total_bytes = total_words << 2;
   if (out_ptr == nullptr || total_bytes > out_cap) { return 0ULL; }
+  u64 tail_off = align8_u64(total_bytes);
+  u64 lrat_off = align8_u64(tail_off + 16ULL +
+                            (static_cast<u64>(ctx.n_vars) + static_cast<u64>(n_nodes)) * 4ULL);
+  if (emit_tail && (lrat_off > out_cap || lrat_off > 0x7FFFFFFFULL)) { return 0ULL; }
   write_u32_le(out_ptr, 0ULL, BVP_WIRE_MAGIC);
   write_u32_le(out_ptr, 4ULL, BVP_WIRE_VERSION);
   write_u32_le(out_ptr, 8ULL, ctx.n_vars);
@@ -1330,7 +1277,7 @@ u64 run_lower_pipeline(BvLowerCtx & ctx, u8 *out_ptr, u64 out_cap) {
   write_u32_le(out_ptr, 28ULL, 0u);
   u64 pos = 32ULL;
   for (u32 v = 0u; v < ctx.n_vars; v = v + 1u) {
-    write_u32_le(out_ptr, pos, ctx.var_syms[v]);
+    write_u32_le(out_ptr, pos, v);
     write_u32_le(out_ptr, pos + 4ULL, ctx.var_widths[v]);
     pos = pos + 8ULL;
   }
@@ -1343,12 +1290,30 @@ u64 run_lower_pipeline(BvLowerCtx & ctx, u8 *out_ptr, u64 out_cap) {
     write_u32_le(out_ptr, pos, ctx.bb_nodes[nw]);
     pos = pos + 4ULL;
   }
+  if (emit_tail) {
+    for (u64 z = total_bytes; z < lrat_off; z = z + 1ULL) { out_ptr[z] = 0u; }
+    write_u32_le(out_ptr, tail_off + 0ULL, ctx.n_vars);
+    write_u32_le(out_ptr, tail_off + 4ULL, n_nodes);
+    write_u32_le(out_ptr, tail_off + 8ULL, static_cast<u32>(lrat_off));
+    write_u32_le(out_ptr, tail_off + 12ULL, 0u);
+    u64 mpos = tail_off + 16ULL;
+    for (u32 v = 0u; v < ctx.n_vars; v = v + 1u) {
+      write_u32_le(out_ptr, mpos, ctx.var_tids[v]);
+      mpos = mpos + 4ULL;
+    }
+    for (u32 i = 0u; i < n_nodes; i = i + 1u) {
+      write_u32_le(out_ptr, mpos, ctx.val_map[i]);
+      mpos = mpos + 4ULL;
+    }
+  }
   return total_bytes;
 }
 
-extern \"C\" u64 sundance_bv_lower_prob(const u8 *prob_ptr, u64 prob_len,
-                                        u8 *out_ptr, u64 out_cap,
-                                        u8 *work_ptr, u64 work_cap) {
+u64 bv_lower_prob_core(const u8 *prob_ptr, u64 prob_len_and_mode,
+                       u8 *out_ptr, u64 out_cap,
+                       u8 *work_ptr, u64 work_cap) {
+  bool emit_tail = (prob_len_and_mode >> 62) != 0ULL;
+  u64 prob_len = prob_len_and_mode & 0x3FFFFFFFFFFFFFFFULL;
   if (work_ptr == nullptr || out_ptr == nullptr) { return 0ULL; }
   u64 waddr = reinterpret_cast<u64>(work_ptr);
   u64 pad = (8ULL - (waddr & 7ULL)) & 7ULL;
@@ -1360,19 +1325,20 @@ extern \"C\" u64 sundance_bv_lower_prob(const u8 *prob_ptr, u64 prob_len,
   u64 off = align8_u64(static_cast<u64>(sizeof(BvLowerCtx)));
   u32 n_syms = ctx->pv.n_syms;
   u32 n_nodes = ctx->pv.n_nodes;
+  u32 max_v = n_syms + n_nodes + 1u;
   u64 sym_map_b = align8_u64(static_cast<u64>(n_syms + 1u) * 4ULL);
-  u64 var_sym_b = align8_u64(static_cast<u64>(n_syms + 1u) * 4ULL);
-  u64 var_wid_b = align8_u64(static_cast<u64>(n_syms + 1u) * 4ULL);
+  u64 var_tid_b = align8_u64(static_cast<u64>(max_v) * 4ULL);
+  u64 var_wid_b = align8_u64(static_cast<u64>(max_v) * 4ULL);
+  u64 def_cj_b  = align8_u64(static_cast<u64>(n_nodes + 1u) * 4ULL);
   u64 val_map_b = align8_u64(static_cast<u64>(n_nodes + 1u) * 4ULL);
-  u64 bv1_map_b = align8_u64(static_cast<u64>(n_nodes + 1u) * 4ULL);
   u64 need_fl_b = align8_u64(static_cast<u64>(n_nodes + 1u));
-  u64 fixed = off + sym_map_b + var_sym_b + var_wid_b + val_map_b + bv1_map_b + need_fl_b;
+  u64 fixed = off + sym_map_b + var_tid_b + var_wid_b + def_cj_b + val_map_b + need_fl_b;
   if (avail <= fixed || avail - fixed < 256ULL) { return 0ULL; }
   ctx->sym_to_var = reinterpret_cast<u32 *>(wbase + off); off = off + sym_map_b;
-  ctx->var_syms   = reinterpret_cast<u32 *>(wbase + off); off = off + var_sym_b;
+  ctx->var_tids   = reinterpret_cast<u32 *>(wbase + off); off = off + var_tid_b;
   ctx->var_widths = reinterpret_cast<u32 *>(wbase + off); off = off + var_wid_b;
+  ctx->def_conjs  = reinterpret_cast<u32 *>(wbase + off); off = off + def_cj_b;
   ctx->val_map    = reinterpret_cast<u32 *>(wbase + off); off = off + val_map_b;
-  ctx->bv1_map    = reinterpret_cast<u32 *>(wbase + off); off = off + bv1_map_b;
   ctx->need_flags = wbase + off;                          off = off + need_fl_b;
   u64 rem = avail - off;
   u64 cw_bytes = align8_u64(rem >> 3);
@@ -1381,7 +1347,9 @@ extern \"C\" u64 sundance_bv_lower_prob(const u8 *prob_ptr, u64 prob_len,
   ctx->cwords = reinterpret_cast<u32 *>(wbase + off);
   ctx->bb_nodes = reinterpret_cast<u32 *>(wbase + off + cw_bytes);
   ctx->n_vars = 0u;
-  ctx->max_vars = n_syms + 1u;
+  ctx->max_vars = max_v;
+  ctx->n_def_conjs = 0u;
+  ctx->max_def_conjs = n_nodes + 1u;
   ctx->n_cwords = 0u;
   u64 mcw = cw_bytes >> 2;
   ctx->max_cwords = (mcw > 0x3FFFFFFFu) ? 0x3FFFFFFFu : static_cast<u32>(mcw);
@@ -1393,7 +1361,22 @@ extern \"C\" u64 sundance_bv_lower_prob(const u8 *prob_ptr, u64 prob_len,
   ctx->cached_btrue  = CPC_NONE_ID;
   ctx->cached_bv1_0  = CPC_NONE_ID;
   ctx->cached_bv1_1  = CPC_NONE_ID;
-  return run_lower_pipeline(*ctx, out_ptr, out_cap);
+  return run_lower_pipeline(*ctx, out_ptr, out_cap, emit_tail);
+}
+
+extern \"C\" u64 sundance_bv_lower_prob(const u8 *prob_ptr, u64 prob_len,
+                                        u8 *out_ptr, u64 out_cap,
+                                        u8 *work_ptr, u64 work_cap) {
+  if (prob_len > 0xFFFFFFFFULL) { return 0ULL; }
+  return bv_lower_prob_core(prob_ptr, prob_len, out_ptr, out_cap, work_ptr, work_cap);
+}
+
+extern \"C\" u64 sundance_bv_lower_sub_art(const u8 *prob_ptr, u64 prob_len,
+                                           u8 *out_ptr, u64 out_cap,
+                                           u8 *work_ptr, u64 work_cap) {
+  if (prob_len > 0xFFFFFFFFULL) { return 0ULL; }
+  return bv_lower_prob_core(prob_ptr, prob_len | (1ULL << 62), out_ptr, out_cap,
+                            work_ptr, work_cap);
 }
 
 } // namespace sundance::bv

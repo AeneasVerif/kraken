@@ -59,23 +59,26 @@ open LeanQbe.T.Examples.Sundance.Src.BvPolyEmit
 
 @[expose] public section
 
-/-! ## 3. `StepOp` Router, `CPCP` Framing & Unified Backend Bridge (`kissat_bridge`) -/
+/-! ## 3. `StepOp` Router & `CPCP` Certificate Verifier (`kissat_bridge_cert`) -/
 
-cpp0_decl! (wf := true, prune_inline := true) kissat_bridge "
+cpp0_decl! (wf := true, prune_inline := true) kissat_bridge_cert "
 #include \"sundance_kissat_bridge.hpp\"
 
 extern \"C\" {
+  bool bv_validate(const u8 *prog_ptr, u64 prog_len);
+  bool bv_init_workspace(u8 *h, u8 *work_base, u64 avail, const u8 *prog_ptr);
+  bool bv_eval_program(u8 *h);
+  void bv_coi_mark(u8 *h, u32 root);
+  bool bv_dimacs_write(u8 *h, u32 root);
   u64 bv_solve_bytes(const u8 *prog_ptr, u64 prog_len,
                      u8 *work_ptr, u64 work_cap, u64 fuel);
   u64 bvpoly_check_bytes(const u8 *prob, u64 plen, const u8 *cert, u64 clen,
                          u8 *work, u64 wlen);
-  u64 kissat_solve_bytes(const u8 *cnf_ptr, u64 cnf_len,
-                         u8 *work_ptr, u64 work_cap, u64 fuel);
   u64 lrat_check_bytes(const u8 *cnf_ptr, u64 cnf_len, const u8 *prf_ptr, u64 prf_len,
                        u8 *work_ptr, u64 work_len);
-  u64 sundance_bv_lower_prob(const u8 *prob_ptr, u64 prob_len,
-                             u8 *out_ptr, u64 out_cap,
-                             u8 *work_ptr, u64 work_cap);
+  u64 sundance_bv_lower_sub_art(const u8 *prob_ptr, u64 prob_len,
+                                u8 *out_ptr, u64 out_cap,
+                                u8 *work_ptr, u64 work_cap);
   u64 sundance_bvpoly_try_emit(const u8 *prob_ptr, u64 prob_len,
                                u8 *out_ptr, u64 out_cap,
                                u8 *work_ptr, u64 work_cap);
@@ -85,15 +88,52 @@ namespace sundance::bv {
 
 u64 skip_dimacs_ws(const u8 *buf, u64 pos, u64 end);
 bool parse_dimacs_for_lrat(LratCapCtx & g, const u8 *cnf, u64 cnf_len);
-u64 capture_binary_lrat(const u8 *cnf_ptr, u64 cnf_len,
-                        u8 *prf_out, u64 prf_cap,
-                        u8 *work_ptr, u64 work_cap);
-u64 capture_binary_lrat_fueled(const u8 *cnf_ptr, u64 cnf_len,
-                               u8 *prf_out, u64 prf_cap_and_fuel,
-                               u8 *work_ptr, u64 work_cap);
-u32 kb_classify_bv_prob(ProbView const & pv, u8 *reach);
-u32 kb_extract_bvp64_vmap(ProbView const & pv, u32 width,
-                          u8 *scr, u64 scr_cap, u32 *out_vmap17);
+
+static inline u64 bvp32_wire_bytes(const u8 *prog_ptr, u64 max_len) {
+  if (prog_ptr == nullptr || max_len < 32ULL) { return 0ULL; }
+  if (read_u32_le(prog_ptr, 0ULL) != BVP_WIRE_MAGIC ||
+      read_u32_le(prog_ptr, 4ULL) != BVP_WIRE_VERSION) {
+    return 0ULL;
+  }
+  u64 nv = static_cast<u64>(read_u32_le(prog_ptr, 8ULL));
+  u64 nn = static_cast<u64>(read_u32_le(prog_ptr, 12ULL));
+  u64 nc = static_cast<u64>(read_u32_le(prog_ptr, 16ULL));
+  if (nv > 0x1000000ULL || nn == 0ULL || nn > 0x10000000ULL || nc > 0x40000000ULL) {
+    return 0ULL;
+  }
+  u64 bytes = (8ULL + (nv << 1) + nc + nn * 5ULL) << 2;
+  return (bytes <= max_len) ? bytes : 0ULL;
+}
+
+u64 kb_verify_sub_art_lrat(const u8 *prog_ptr, u64 prog_len,
+                           const u8 *lrat_ptr, u64 lrat_len,
+                           u8 *work_ptr, u64 work_cap) {
+  if (!bv_validate(prog_ptr, prog_len)) { return 0ULL; }
+  u64 waddr = reinterpret_cast<u64>(work_ptr);
+  u64 pad = (8ULL - (waddr & 7ULL)) & 7ULL;
+  if (work_cap < pad + KB_BV_HDR_BYTES) { return 0ULL; }
+  u8 *wbase = work_ptr + pad;
+  u64 avail = work_cap - pad;
+  if (!bv_init_workspace(wbase, wbase, avail, prog_ptr)) { return 0ULL; }
+  if (!bv_eval_program(wbase)) { return 0ULL; }
+  KbBvHdr *h = reinterpret_cast<KbBvHdr *>(wbase);
+  u32 root_lit = reinterpret_cast<const u32 *>(h->slice_off_ptr)[h->root_node];
+  if (root_lit == 0u) { return 1ULL; }
+  if (root_lit == 1u) { return 0ULL; }
+  h->marks_ptr = h->aig_ptr + (static_cast<u64>(h->aig_len) << 3);
+  if (h->marks_ptr > h->work_end ||
+      static_cast<u64>(h->aig_len) > h->work_end - h->marks_ptr) {
+    return 0ULL;
+  }
+  bv_coi_mark(wbase, root_lit);
+  if (!bv_dimacs_write(wbase, root_lit)) { return 0ULL; }
+  const u8 *dptr = reinterpret_cast<const u8 *>(h->dimacs_start);
+  u64 dlen = static_cast<u64>(h->dimacs_len);
+  u64 kcap = h->dimacs_start - reinterpret_cast<u64>(wbase);
+  if (lrat_ptr == nullptr) { return 0ULL; }
+  u64 rc = lrat_check_bytes(dptr, dlen, lrat_ptr, lrat_len, wbase, kcap);
+  return (rc == 1ULL) ? 1ULL : 0ULL;
+}
 
 // STRICT StepOp DISPATCHER: routes strictly on (step_opc_flags & 0xFFFFu) with flags == 0,
 // NEVER by sniffing \"BVP1\" (0x31505642) magic bytes!
@@ -114,8 +154,19 @@ extern \"C\" u64 sundance_bv_verify_step(u32 step_opc_flags,
     return (rc == 1ULL) ? 1ULL : 0ULL;
   }
   if (opc == STEP_OP_SUB_ART) {
-    u64 rc = bv_solve_bytes(aux_ptr, aux_len, work_ptr, work_cap, eff_fuel);
-    return (rc == 20ULL) ? 1ULL : 0ULL;
+    u64 plen = bvp32_wire_bytes(aux_ptr, aux_len);
+    if (plen == 0ULL) { return 0ULL; }
+    if (plen == aux_len) {
+      u64 rc = bv_solve_bytes(aux_ptr, aux_len, work_ptr, work_cap, eff_fuel);
+      return (rc == 20ULL) ? 1ULL : 0ULL;
+    }
+    u64 tail_off = align8_u64(plen);
+    if (tail_off > aux_len || 16ULL > aux_len - tail_off) { return 0ULL; }
+    u64 lrat_off = static_cast<u64>(read_u32_le(aux_ptr, tail_off + 8ULL));
+    u64 lrat_len = static_cast<u64>(read_u32_le(aux_ptr, tail_off + 12ULL));
+    if (lrat_off > aux_len || lrat_len > aux_len - lrat_off) { return 0ULL; }
+    return kb_verify_sub_art_lrat(aux_ptr, plen, aux_ptr + lrat_off, lrat_len,
+                                  work_ptr, work_cap);
   }
   if (opc == STEP_OP_SUB_LRAT) {
     if (aux_len < 16ULL) { return 0ULL; }
@@ -136,6 +187,7 @@ u64 emit_cpcp_sub_cert(ProbView const & pv, u32 sub_step_opc,
   if (opc != STEP_OP_SUB_BVP && opc != STEP_OP_SUB_ART) { return 0ULL; }
   u64 bvp_plen = 0ULL;
   u64 bvp_clen = 0ULL;
+  u64 art_plen = 0ULL;
   const u8 *payload_ptr = aux_src;
   u64 payload_len = aux_len;
   u32 sub_n_arg = 2u;
@@ -147,6 +199,9 @@ u64 emit_cpcp_sub_cert(ProbView const & pv, u32 sub_step_opc,
     payload_ptr = aux_src + 16ULL;
     payload_len = bvp_plen + bvp_clen;
     sub_n_arg = 4u;
+  } else {
+    art_plen = bvp32_wire_bytes(aux_src, aux_len);
+    if (art_plen == 0ULL) { return 0ULL; }
   }
   u32 bool_sid = CPC_NONE_ID;
   for (u32 s = 0u; s < pv.n_sorts; s = s + 1u) {
@@ -266,7 +321,7 @@ u64 emit_cpcp_sub_cert(ProbView const & pv, u32 sub_step_opc,
     write_u32_le(out_ptr, spos + 12ULL, static_cast<u32>(bvp_clen));
   } else {
     write_u32_le(out_ptr, spos + 0ULL, 0u);
-    write_u32_le(out_ptr, spos + 4ULL, static_cast<u32>(payload_len));
+    write_u32_le(out_ptr, spos + 4ULL, static_cast<u32>(art_plen));
   }
   for (u64 b = 0ULL; b < payload_len; b = b + 1ULL) {
     out_ptr[aux_off + b] = payload_ptr[b];
@@ -276,6 +331,35 @@ u64 emit_cpcp_sub_cert(ProbView const & pv, u32 sub_step_opc,
   }
   return total;
 }
+
+} // namespace sundance::bv
+"
+
+/-! ## 3a. `CPCP` Certificate Replay Checker (`kissat_bridge_chk`) -/
+
+cpp0_decl! (wf := true, prune_inline := true) kissat_bridge_chk "
+#include \"sundance_kissat_bridge.hpp\"
+
+extern \"C\" {
+  u64 bvpoly_check_bytes(const u8 *prob, u64 plen, const u8 *cert, u64 clen,
+                         u8 *work, u64 wlen);
+  u64 lrat_check_bytes(const u8 *cnf_ptr, u64 cnf_len, const u8 *prf_ptr, u64 prf_len,
+                       u8 *work_ptr, u64 work_len);
+  u64 sundance_bv_lower_sub_art(const u8 *prob_ptr, u64 prob_len,
+                                u8 *out_ptr, u64 out_cap,
+                                u8 *work_ptr, u64 work_cap);
+  u64 sundance_bvpoly_try_emit(const u8 *prob_ptr, u64 prob_len,
+                               u8 *out_ptr, u64 out_cap,
+                               u8 *work_ptr, u64 work_cap);
+}
+
+namespace sundance::bv {
+
+u64 skip_dimacs_ws(const u8 *buf, u64 pos, u64 end);
+bool parse_dimacs_for_lrat(LratCapCtx & g, const u8 *cnf, u64 cnf_len);
+u64 kb_verify_sub_art_lrat(const u8 *prog_ptr, u64 prog_len,
+                           const u8 *lrat_ptr, u64 lrat_len,
+                           u8 *work_ptr, u64 work_cap);
 
 static inline bool bytes_eq(const u8 *a, const u8 *b, u64 len) {
   for (u64 i = 0ULL; i < len; i = i + 1ULL) {
@@ -765,17 +849,41 @@ extern \"C\" u64 sundance_bv_check_cpcp_cert(const u8 *prob_ptr, u64 prob_len,
     if (final_n_arg != 2u) { return 0ULL; }
     u64 prog_off = static_cast<u64>(read_u32_le(cert_ptr, final_arg_off + 0ULL));
     u64 prog_len = static_cast<u64>(read_u32_le(cert_ptr, final_arg_off + 4ULL));
-    if (prog_off + prog_len > static_cast<u64>(aux_bytes)) { return 0ULL; }
-    if (prog_len > regen_cap) { return 0ULL; }
-    u64 rlen = sundance_bv_lower_prob(cprob_buf, cprob_len, regen_buf, regen_cap,
-                                      sub_work, sub_wcap);
-    if (rlen == 0ULL || rlen != prog_len ||
-        !bytes_eq(regen_buf, cert_ptr + aux_off + prog_off, prog_len)) {
+    if (prog_off > static_cast<u64>(aux_bytes) ||
+        prog_len > static_cast<u64>(aux_bytes) - prog_off) {
       return 0ULL;
     }
-    u64 rc = bv_solve_bytes(cert_ptr + aux_off + prog_off, prog_len,
-                            sub_work, sub_wcap, DEFAULT_SOLVE_FUEL);
-    return (rc == 20ULL) ? 1ULL : 0ULL;
+    u64 tail_off = align8_u64(prog_off + prog_len);
+    if (tail_off > static_cast<u64>(aux_bytes) ||
+        16ULL > static_cast<u64>(aux_bytes) - tail_off) {
+      return 0ULL;
+    }
+    const u8 *prog_ptr = cert_ptr + aux_off + prog_off;
+    const u8 *tail_ptr = cert_ptr + aux_off + tail_off;
+    u64 n_vmap = static_cast<u64>(read_u32_le(tail_ptr, 0ULL));
+    u64 n_tmap = static_cast<u64>(read_u32_le(tail_ptr, 4ULL));
+    u64 lrat_off = static_cast<u64>(read_u32_le(tail_ptr, 8ULL));
+    u64 lrat_len = static_cast<u64>(read_u32_le(tail_ptr, 12ULL));
+    if (n_vmap > 0x1000000ULL || n_tmap > static_cast<u64>(pv->n_nodes)) { return 0ULL; }
+    u64 map_bytes = (n_vmap + n_tmap) * 4ULL;
+    if (16ULL + map_bytes > static_cast<u64>(aux_bytes) - tail_off) { return 0ULL; }
+    if (lrat_off > static_cast<u64>(aux_bytes) ||
+        lrat_len > static_cast<u64>(aux_bytes) - lrat_off) {
+      return 0ULL;
+    }
+    u64 regen_need = align8_u64(align8_u64(prog_len) + 16ULL + map_bytes);
+    if (regen_need > regen_cap) { return 0ULL; }
+    u64 rlen = sundance_bv_lower_sub_art(cprob_buf, cprob_len, regen_buf, regen_cap,
+                                         sub_work, sub_wcap);
+    u64 r_tail = align8_u64(rlen);
+    if (rlen == 0ULL || rlen != prog_len || !bytes_eq(regen_buf, prog_ptr, prog_len) ||
+        read_u32_le(regen_buf, r_tail + 0ULL) != static_cast<u32>(n_vmap) ||
+        read_u32_le(regen_buf, r_tail + 4ULL) != static_cast<u32>(n_tmap) ||
+        !bytes_eq(regen_buf + r_tail + 16ULL, tail_ptr + 16ULL, map_bytes)) {
+      return 0ULL;
+    }
+    return kb_verify_sub_art_lrat(prog_ptr, prog_len, cert_ptr + aux_off + lrat_off, lrat_len,
+                                  sub_work, sub_wcap);
   }
 
   if (final_opc == STEP_OP_SUB_BVP) {
@@ -803,6 +911,48 @@ extern \"C\" u64 sundance_bv_check_cpcp_cert(const u8 *prob_ptr, u64 prob_len,
 
   return 0ULL;
 }
+
+} // namespace sundance::bv
+"
+
+/-! ## 3b. Unified `QF_BV` & SAT Solver Entrypoints (`kissat_bridge`) -/
+
+cpp0_decl! (wf := true, prune_inline := true) kissat_bridge "
+#include \"sundance_kissat_bridge.hpp\"
+
+extern \"C\" {
+  bool bv_validate(const u8 *prog_ptr, u64 prog_len);
+  bool bv_init_workspace(u8 *h, u8 *work_base, u64 avail, const u8 *prog_ptr);
+  bool bv_eval_program(u8 *h);
+  void bv_coi_mark(u8 *h, u32 root);
+  bool bv_dimacs_write(u8 *h, u32 root);
+  u64 bv_solve_bytes(const u8 *prog_ptr, u64 prog_len,
+                     u8 *work_ptr, u64 work_cap, u64 fuel);
+  u64 kissat_solve_bytes(const u8 *cnf_ptr, u64 cnf_len,
+                         u8 *work_ptr, u64 work_cap, u64 fuel);
+  u64 lrat_check_bytes(const u8 *cnf_ptr, u64 cnf_len, const u8 *prf_ptr, u64 prf_len,
+                       u8 *work_ptr, u64 work_len);
+  u64 sundance_bv_lower_sub_art(const u8 *prob_ptr, u64 prob_len,
+                                u8 *out_ptr, u64 out_cap,
+                                u8 *work_ptr, u64 work_cap);
+  u64 sundance_bvpoly_try_emit(const u8 *prob_ptr, u64 prob_len,
+                               u8 *out_ptr, u64 out_cap,
+                               u8 *work_ptr, u64 work_cap);
+  u64 sundance_bv_verify_step(u32 step_opc_flags, const u8 *aux_ptr, u64 aux_len,
+                              u8 *work_ptr, u64 work_cap, u64 fuel);
+}
+
+namespace sundance::bv {
+
+u64 capture_binary_lrat_fueled(const u8 *cnf_ptr, u64 cnf_len,
+                               u8 *prf_out, u64 prf_cap_and_fuel,
+                               u8 *work_ptr, u64 work_cap);
+u32 kb_classify_bv_prob(ProbView const & pv, u8 *reach);
+u32 kb_extract_bvp64_vmap(ProbView const & pv, u32 width,
+                          u8 *scr, u64 scr_cap, u32 *out_vmap17);
+u64 emit_cpcp_sub_cert(ProbView const & pv, u32 sub_step_opc,
+                       const u8 *aux_src, u64 aux_len,
+                       u8 *out_ptr, u64 out_cap);
 
 u64 extract_bv_model_from_work(const u8 *bvp32_ptr, const u8 *work_base,
                                u8 *out_ptr, u64 out_cap) {
@@ -849,6 +999,67 @@ u64 extract_bv_model_from_work(const u8 *bvp32_ptr, const u8 *work_base,
       }
       write_u64_le(out_ptr, pos, limb);
       pos = pos + 8ULL;
+    }
+    cur_atom = cur_atom + vw;
+  }
+  return total;
+}
+
+u64 extract_bv_model_from_vmap(ProbView const & pv, const u8 *bvp32_ptr,
+                               u64 bvp32_len, const u8 *work_base,
+                               u8 *out_ptr, u64 out_cap) {
+  u32 n_vars = read_u32_le(bvp32_ptr, 8ULL);
+  const u8 *vmap_ptr = bvp32_ptr + align8_u64(bvp32_len) + 16ULL;
+  bool is_triv = (read_u64_le(work_base, 0ULL) == BV_TRIVIAL_SAT_SENTINEL);
+  u64 mv = 0ULL;
+  const i8 *vals = nullptr;
+  if (!is_triv) {
+    const u8 *kh = work_base + KISSAT_M6_EXT_BYTES;
+    mv = read_u64_le(kh, 0ULL);
+    vals = reinterpret_cast<const i8 *>(read_u64_le(kh, KISSAT_VALUES_OFF));
+  }
+  u32 n_sym_vars = 0u;
+  u64 total = 16ULL;
+  for (u32 k = 0u; k < n_vars; k = k + 1u) {
+    u32 vtid = read_u32_le(vmap_ptr, static_cast<u64>(k) * 4ULL);
+    if (vtid < pv.n_nodes && pv.node_op(vtid) == NOP_SYM_REF && pv.node_ar(vtid) == AR_SYMREF) {
+      u32 vw = read_u32_le(bvp32_ptr, 32ULL + static_cast<u64>(k) * 8ULL + 4ULL);
+      u32 n_limbs = (vw + 63u) >> 6;
+      total = total + 16ULL + static_cast<u64>(n_limbs) * 8ULL;
+      n_sym_vars = n_sym_vars + 1u;
+    }
+  }
+  if (out_ptr == nullptr || total > out_cap || total > 0xFFFFFFFFULL) { return 0ULL; }
+  write_u32_le(out_ptr, 0ULL, BVMD_MODEL_MAGIC);
+  write_u32_le(out_ptr, 4ULL, 1u);
+  write_u32_le(out_ptr, 8ULL, n_sym_vars);
+  write_u32_le(out_ptr, 12ULL, static_cast<u32>(total));
+  u64 pos = 16ULL;
+  u32 cur_atom = 1u;
+  for (u32 k = 0u; k < n_vars; k = k + 1u) {
+    u32 vw = read_u32_le(bvp32_ptr, 32ULL + static_cast<u64>(k) * 8ULL + 4ULL);
+    u32 vtid = read_u32_le(vmap_ptr, static_cast<u64>(k) * 4ULL);
+    if (vtid < pv.n_nodes && pv.node_op(vtid) == NOP_SYM_REF && pv.node_ar(vtid) == AR_SYMREF) {
+      u32 sym_id = pv.node_a0(vtid);
+      u32 n_limbs = (vw + 63u) >> 6;
+      write_u32_le(out_ptr, pos + 0ULL, sym_id);
+      write_u32_le(out_ptr, pos + 4ULL, vw);
+      write_u32_le(out_ptr, pos + 8ULL, n_limbs);
+      write_u32_le(out_ptr, pos + 12ULL, 0u);
+      pos = pos + 16ULL;
+      for (u32 l = 0u; l < n_limbs; l = l + 1u) {
+        u64 limb = 0ULL;
+        u32 b_base = l << 6;
+        for (u32 b = 0u; b < 64u && (b_base + b) < vw; b = b + 1u) {
+          u64 atom = static_cast<u64>(cur_atom + b_base + b);
+          if (!is_triv && vals != nullptr && atom < mv &&
+              vals[atom << 1] > static_cast<i8>(0)) {
+            limb = limb | (1ULL << b);
+          }
+        }
+        write_u64_le(out_ptr, pos, limb);
+        pos = pos + 8ULL;
+      }
     }
     cur_atom = cur_atom + vw;
   }
@@ -922,17 +1133,62 @@ extern \"C\" u64 sundance_bv_solve_prob_fueled(const u8 *prob_ptr, u64 prob_len_
       if (clen > 0ULL) { return 20ULL; }
     }
   }
-  u64 bvp32_len = sundance_bv_lower_prob(prob_ptr, prob_len, aux_buf, aux_cap,
-                                         sub_work, sub_wcap);
+  u64 bvp32_len = sundance_bv_lower_sub_art(prob_ptr, prob_len, aux_buf, aux_cap,
+                                            sub_work, sub_wcap);
   if (bvp32_len == 0ULL) { return 0ULL; }
-  u64 rc = bv_solve_bytes(aux_buf, bvp32_len, sub_work, sub_wcap, eff_fuel);
-  if (rc == 20ULL) {
-    u64 clen = emit_cpcp_sub_cert(*pv, STEP_OP_SUB_ART, aux_buf, bvp32_len, out_ptr, out_cap);
+  u64 tail_off = align8_u64(bvp32_len);
+  u64 lrat_off = static_cast<u64>(read_u32_le(aux_buf, tail_off + 8ULL));
+  if (sub_wcap < KB_BV_HDR_BYTES) { return 0ULL; }
+  if (!bv_validate(aux_buf, bvp32_len) ||
+      !bv_init_workspace(sub_work, sub_work, sub_wcap, aux_buf) ||
+      !bv_eval_program(sub_work)) {
+    return 0ULL;
+  }
+  KbBvHdr *h = reinterpret_cast<KbBvHdr *>(sub_work);
+  u32 root_lit = reinterpret_cast<const u32 *>(h->slice_off_ptr)[h->root_node];
+  if (root_lit == 0u) {
+    write_u32_le(aux_buf, tail_off + 12ULL, 0u);
+    u64 clen = emit_cpcp_sub_cert(*pv, STEP_OP_SUB_ART, aux_buf, lrat_off, out_ptr, out_cap);
     return (clen > 0ULL) ? 20ULL : 0ULL;
   }
-  if (rc == 10ULL) {
-    u64 mlen = extract_bv_model_from_work(aux_buf, sub_work, out_ptr, out_cap);
+  if (root_lit == 1u) {
+    write_u64_le(sub_work, 0ULL, BV_TRIVIAL_SAT_SENTINEL);
+    u64 mlen = extract_bv_model_from_vmap(*pv, aux_buf, bvp32_len, sub_work, out_ptr, out_cap);
     return (mlen > 0ULL) ? 10ULL : 0ULL;
+  }
+  h->marks_ptr = h->aig_ptr + (static_cast<u64>(h->aig_len) << 3);
+  if (h->marks_ptr > h->work_end ||
+      static_cast<u64>(h->aig_len) > h->work_end - h->marks_ptr) {
+    return 0ULL;
+  }
+  bv_coi_mark(sub_work, root_lit);
+  if (!bv_dimacs_write(sub_work, root_lit)) { return 0ULL; }
+  const u8 *dptr = reinterpret_cast<const u8 *>(h->dimacs_start);
+  u64 dlen = static_cast<u64>(h->dimacs_len);
+  u64 kcap = h->dimacs_start - reinterpret_cast<u64>(sub_work);
+  write_u64_le(sub_work, 0ULL, 0ULL);
+  u64 rc = kissat_solve_bytes(dptr, dlen, sub_work, kcap, eff_fuel);
+  if (rc == 10ULL) {
+    u64 mlen = extract_bv_model_from_vmap(*pv, aux_buf, bvp32_len, sub_work, out_ptr, out_cap);
+    return (mlen > 0ULL) ? 10ULL : 0ULL;
+  }
+  if (rc == 20ULL) {
+    if (lrat_off >= aux_cap) { return 0ULL; }
+    u64 lrat_cap = aux_cap - lrat_off;
+    if (lrat_cap > 0x7FFFFFFFULL) { lrat_cap = 0x7FFFFFFFULL; }
+    u64 pk_cap = lrat_cap | (static_cast<u64>(f32) << 32);
+    u64 lrat_len = capture_binary_lrat_fueled(dptr, dlen, aux_buf + lrat_off, pk_cap,
+                                              sub_work, kcap);
+    if (lrat_len == 0ULL) { return 0ULL; }
+    if (lrat_check_bytes(dptr, dlen, aux_buf + lrat_off, lrat_len, sub_work, kcap) != 1ULL) {
+      return 0ULL;
+    }
+    u64 aux_end = align8_u64(lrat_off + lrat_len);
+    if (aux_end > aux_cap) { return 0ULL; }
+    for (u64 z = lrat_off + lrat_len; z < aux_end; z = z + 1ULL) { aux_buf[z] = 0u; }
+    write_u32_le(aux_buf, tail_off + 12ULL, static_cast<u32>(lrat_len));
+    u64 clen = emit_cpcp_sub_cert(*pv, STEP_OP_SUB_ART, aux_buf, aux_end, out_ptr, out_cap);
+    return (clen > 0ULL) ? 20ULL : 0ULL;
   }
   return 0ULL;
 }
@@ -1114,18 +1370,24 @@ extern \"C\" u64 sundance_bv_solve_smt2(const u8 *in_ptr, u64 in_len_and_query,
 
 /-- Functions elaborated in `KissatBridge` (without `Cnf` frontend externs). -/
 def kissatBridgeFns : List Fn :=
-  kissat_lrat_cap_fns ++ kissat_bv_guard_fns ++ kissat_bridge_fns ++
+  kissat_lrat_cap_fns ++ kissat_bv_guard_fns ++ kissat_bridge_cert_fns ++
+  kissat_bridge_chk_fns ++ kissat_bridge_fns ++
   kissat_prop_close_fns ++ kissat_prop_entry_fns
 
 /-- Standalone bridge sub-module (`kissatBridgeModule`). -/
 def kissatBridgeModule : LeanQbe.T.Module :=
   { fns := kissatBridgeFns
     externs :=
-      [ ⟨"bv_solve_bytes", [i64, i64, i64, i64, i64], [i64]⟩
+      [ ⟨"bv_validate", [i64, i64], [.bool]⟩
+      , ⟨"bv_init_workspace", [i64, i64, i64, i64], [.bool]⟩
+      , ⟨"bv_eval_program", [i64], [.bool]⟩
+      , ⟨"bv_coi_mark", [i64, i32], []⟩
+      , ⟨"bv_dimacs_write", [i64, i32], [.bool]⟩
+      , ⟨"bv_solve_bytes", [i64, i64, i64, i64, i64], [i64]⟩
       , ⟨"bvpoly_check_bytes", [i64, i64, i64, i64, i64, i64], [i64]⟩
       , ⟨"kissat_solve_bytes", [i64, i64, i64, i64, i64], [i64]⟩
       , ⟨"lrat_check_bytes", [i64, i64, i64, i64, i64, i64], [i64]⟩
-      , ⟨"sundance_bv_lower_prob", [i64, i64, i64, i64, i64, i64], [i64]⟩
+      , ⟨"sundance_bv_lower_sub_art", [i64, i64, i64, i64, i64, i64], [i64]⟩
       , ⟨"sundance_bvpoly_try_emit", [i64, i64, i64, i64, i64, i64], [i64]⟩ ]
     exits := [] }
 
@@ -1216,6 +1478,8 @@ private theorem lratBytesFns_wf_local : ∀ f ∈ lratBytesFns, f.Wf := by
 /-- Every function in `kissatBridgeModule` is PHOAS well-formed (`Func.Wf`, `<= std3`). -/
 theorem kissatBridgeModule_wf : ∀ f ∈ kissatBridgeModule.fns, f.Wf := by
   have h := append_wf kissat_lrat_cap_fns_wf kissat_bv_guard_fns_wf
+  have h := append_wf h kissat_bridge_cert_fns_wf
+  have h := append_wf h kissat_bridge_chk_fns_wf
   have h := append_wf h kissat_bridge_fns_wf
   have h := append_wf h kissat_prop_close_fns_wf
   exact append_wf h kissat_prop_entry_fns_wf
