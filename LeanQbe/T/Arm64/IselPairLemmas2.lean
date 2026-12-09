@@ -1935,6 +1935,141 @@ private theorem ubfm_add_eq_add [Labels] (w : RegWidth) (rd1 rn1 rd2 : XReg)
       rw [← heq]; apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [BitVec.take, hi]
     rw [hlo]
 
+private theorem noConflict_of_conflict_ne {w : RegWidth} {dst : RegOrZr w} {x y : XReg}
+    (hc : regOrZrConflictsBase dst (.low (.reg x) .W64) = true) (hne : y ≠ x) :
+    regOrZrConflictsBase dst (.low (.reg y) .W64) = false := by
+  rcases dst with ⟨bx, _⟩; cases bx with | XZR => exact bool_false_ne_true hc | reg r =>
+  have hrx : r = x := of_decide_eq_true hc; subst hrx
+  exact decide_eq_false hne.symm
+
+private theorem setXReg_getXReg_eq (r : Reg64s) (x : XReg) :
+    r.setXReg x (r.getXReg x).toBitVec = r := by
+  cases r; cases x <;> rfl
+
+private theorem pairDupAddIdxClob_effects_iff [Labels] {orig out : List Directive}
+    (h : pairDupAddIdxClob? orig = some out) (s : MachineData) (p : Std.Rco Int64)
+    (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
+    (post : MachineState → Prop) :
+    (interpList orig s p next jmp).All post ↔ (interpList out s p next jmp).All post := by
+  cases pairDupAddIdxClob_spec h with
+  | mk dAdd1 dMem1 dAdd2 dMem2 dp rd1 rd2 rb ri z a w1 t1 o1 ha1 ha2 hc1 _ h1b h1i h21 hconf hps =>
+  have hd1 := pairCand_toDir hc1; subst hd1
+  have hnc2 := noConflict_of_conflict_ne hconf h21
+  have hncb := noConflict_of_conflict_ne hconf h1b.symm
+  have hnci := noConflict_of_conflict_ne hconf h1i.symm
+  dsimp only [interpList, PairCand.toDir] at hps ⊢
+  rw [addIdxExpr_all_iff ha1, addIdxExpr_all_iff ha2,
+    ← pairStep_effects_iff hps p p p _ next jmp jmp jmp post,
+    ldr_unindexed_all_iff, ldr_unindexed_all_iff]
+  simp only [wr, Reg64s.getRegOrSp_reg64, Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec,
+    addIdxExpr_all_iff ha2, RegOrSp.low.injEq, reduceCtorEq, false_implies, true_and]
+  cases w1 <;> (
+    refine exists_congr fun i => and_congr_right fun _ => ?_
+    rw [setRegOrZr_setXReg_same_of_conflict _ _ _ _ _ hconf]
+    have hrb := getXReg_setRegOrZr_of_noConflict s.regs t1 rb (.ofInt _ i) hncb
+    have hri := getXReg_setRegOrZr_of_noConflict s.regs t1 ri (.ofInt _ i) hnci
+    rw [idxAddrVal_congr hrb hri, setXReg_setRegOrZr_comm _ _ _ _ _ hnc2])
+
+private theorem pairDupAddIdxClob_isPureDir {orig out : List Directive}
+    (h : pairDupAddIdxClob? orig = some out) :
+    (∀ d ∈ orig, isPureDir d = true) ∧ (∀ d ∈ out, isPureDir d = true) := by
+  cases pairDupAddIdxClob_spec h with
+  | mk _ _ _ _ _ _ _ _ _ _ _ _ _ _ ha1 ha2 hc1 hc2 _ _ _ _ hps =>
+  obtain ⟨_, hc2'⟩ := Option.isSome_iff_exists.mp hc2
+  refine ⟨fun d hd => ?_, fun d hd => ?_⟩
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
+    rcases hd with rfl | rfl | rfl | rfl <;>
+      first | exact addIdxExpr_isPureDir ha1 | exact pairCand_isPureDir hc1 |
+        exact addIdxExpr_isPureDir ha2 | exact pairCand_isPureDir hc2'
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
+    rcases hd with rfl | rfl
+    · exact addIdxExpr_isPureDir ha2
+    · exact pairStep_dp_isPureDir hps
+
+private theorem dupAddIdxSame_drop_iff [Labels] {dAdd1 dAdd2 dLast : Directive}
+    {mid : List Directive} {rd rb ri : XReg} {z : Bool} {a : MemExtendAmount}
+    (ha1 : addIdxExpr? dAdd1 = some (rd, rb, ri, z, a))
+    (ha2 : addIdxExpr? dAdd2 = some (rd, rb, ri, z, a)) (h1b : rd ≠ rb) (h1i : rd ≠ ri)
+    (hmid : ∀ d ∈ mid, dirNoWriteReg d rd = true ∧ dirNoWriteReg d rb = true ∧
+      dirNoWriteReg d ri = true)
+    (s : MachineData) (p : Std.Rco Int64) (next : MachineData → Effects)
+    (jmp : Int64 → MachineData → Effects) (post : MachineState → Prop) :
+    (interpList (dAdd1 :: (mid ++ [dAdd2, dLast])) s p next jmp).All post ↔
+      (interpList (dAdd1 :: (mid ++ [dLast])) s p next jmp).All post := by
+  have hmidP : ∀ d ∈ mid, isPureDir d = true := fun d hd => dirNoWriteReg_isPureDir (hmid d hd).1
+  have hmidNW : ∀ d ∈ mid, ∀ x ∈ [rd, rb, ri], dirNoWriteReg d x = true := fun d hd x hx => by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl | rfl <;>
+      first | exact (hmid d hd).1 | exact (hmid d hd).2.1 | exact (hmid d hd).2.2
+  dsimp only [interpList]
+  rw [addIdxExpr_all_iff ha1, addIdxExpr_all_iff ha1,
+    interpList_append_all_iff hmidP, interpList_append_all_iff hmidP]
+  refine interpList_noWrite_inv hmidNW (by simp) _ p _ _ jmp post fun s1 hs1 => ?_
+  dsimp only [interpList]; rw [addIdxExpr_all_iff ha2]
+  have hrb : s1.regs.getXReg rb = s.regs.getXReg rb := by
+    rw [hs1 rb (by simp), wr, Reg64s.getXReg_setXReg_of_ne _ _ _ _ h1b]
+  have hri : s1.regs.getXReg ri = s.regs.getXReg ri := by
+    rw [hs1 ri (by simp), wr, Reg64s.getXReg_setXReg_of_ne _ _ _ _ h1i]
+  have hsame : wr s1 rd (idxAddrVal s1.regs rb ri z a) = s1 := by
+    rw [idxAddrVal_congr hrb hri]
+    have hrd : (s1.regs.getXReg rd).toBitVec = idxAddrVal s.regs rb ri z a := by
+      rw [hs1 rd (by simp), wr, Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec]
+    cases s1; dsimp only [wr] at hrd ⊢; rw [← hrd, setXReg_getXReg_eq]
+  rw [hsame]
+
+private theorem pairDupAddIdxSame_effects_iff [Labels] {orig out : List Directive}
+    (h : pairDupAddIdxSame? orig = some out) (s : MachineData) (p : Std.Rco Int64)
+    (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
+    (post : MachineState → Prop) :
+    (interpList orig s p next jmp).All post ↔ (interpList out s p next jmp).All post := by
+  cases pairDupAddIdxSame_spec h with
+  | drop _ _ _ _ _ _ _ _ _ _ ha1 ha2 h1b h1i _ hmid =>
+    exact dupAddIdxSame_drop_iff ha1 ha2 h1b h1i hmid s p next jmp post
+  | pair dAdd1 dMem1 dAdd2 dLast dp pre rd _ _ _ _ ha1 ha2 h1b h1i _ hmid hps =>
+    rw [dupAddIdxSame_drop_iff ha1 ha2 h1b h1i hmid s p next jmp post]
+    have hpreP : ∀ d ∈ pre, isPureDir d = true := fun d hd =>
+      dirNoWriteReg_isPureDir (hmid d (by simp [hd])).1
+    have hpreNW : ∀ d ∈ pre, ∀ x ∈ [rd], dirNoWriteReg d x = true := fun d hd x hx => by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hx; subst hx
+      exact (hmid d (by simp [hd])).1
+    dsimp only [interpList]
+    rw [List.append_assoc, List.cons_append, List.nil_append, addIdxExpr_all_iff ha1,
+      addIdxExpr_all_iff ha1, interpList_append_all_iff hpreP, interpList_append_all_iff hpreP]
+    refine interpList_noWrite_inv hpreNW (by simp) _ p _ _ jmp post fun s1 _ => ?_
+    dsimp only [interpList]; exact pairStep_effects_iff hps p p p s1 next jmp jmp jmp post
+
+private theorem pairDupAddIdxSame_isPureDir {orig out : List Directive}
+    (h : pairDupAddIdxSame? orig = some out) :
+    (∀ d ∈ orig, isPureDir d = true) ∧ (∀ d ∈ out, isPureDir d = true) := by
+  cases pairDupAddIdxSame_spec h with
+  | drop _ _ _ _ _ _ _ _ _ _ ha1 ha2 _ _ hl hmid =>
+    refine ⟨fun d hd => ?_, fun d hd => ?_⟩
+    · simp only [List.mem_cons, List.mem_append, List.not_mem_nil, or_false] at hd
+      rcases hd with rfl | hm | rfl | rfl
+      · exact addIdxExpr_isPureDir ha1
+      · exact dirNoWriteReg_isPureDir (hmid d hm).1
+      · exact addIdxExpr_isPureDir ha2
+      · exact isPurePairMem_isPureDir hl
+    · simp only [List.mem_cons, List.mem_append, List.not_mem_nil, or_false] at hd
+      rcases hd with rfl | hm | rfl
+      · exact addIdxExpr_isPureDir ha1
+      · exact dirNoWriteReg_isPureDir (hmid d hm).1
+      · exact isPurePairMem_isPureDir hl
+  | pair _ _ _ _ _ _ _ _ _ _ _ ha1 ha2 _ _ hl hmid hps =>
+    refine ⟨fun d hd => ?_, fun d hd => ?_⟩
+    · simp only [List.mem_cons, List.mem_append, List.not_mem_nil, or_false] at hd
+      rcases hd with rfl | (hp | rfl) | rfl | rfl
+      · exact addIdxExpr_isPureDir ha1
+      · exact dirNoWriteReg_isPureDir (hmid d (by simp [hp])).1
+      · exact dirNoWriteReg_isPureDir (hmid d (by simp)).1
+      · exact addIdxExpr_isPureDir ha2
+      · exact isPurePairMem_isPureDir hl
+    · simp only [List.mem_cons, List.mem_append, List.not_mem_nil, or_false] at hd
+      rcases hd with rfl | hp | rfl
+      · exact addIdxExpr_isPureDir ha1
+      · exact dirNoWriteReg_isPureDir (hmid d (by simp [hp])).1
+      · exact pairStep_dp_isPureDir hps
+
 private theorem pairDupUbfmAdd_effects_iff [Labels] {orig out : List Directive}
     (h : pairDupUbfmAdd? orig = some out) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
@@ -2026,12 +2161,22 @@ public theorem pairBlock_effects_iff [Labels] {orig out : List Directive}
                     exact pairDupAddIdx_effects_iff h4 s p next jmp post
         | none =>
           simp only [h4] at h
-          cases h5 : pairDupUbfmAdd? orig with
+          cases h5 : pairDupAddIdxClob? orig with
           | some q => simp only [h5, Option.some.injEq] at h; subst h
-                      exact pairDupUbfmAdd_effects_iff h5 s p next jmp post
+                      exact pairDupAddIdxClob_effects_iff h5 s p next jmp post
           | none =>
             simp only [h5] at h
-            exact pairWindow_effects_iff h s p next jmp post
+            cases h6 : pairDupAddIdxSame? orig with
+            | some q => simp only [h6, Option.some.injEq] at h; subst h
+                        exact pairDupAddIdxSame_effects_iff h6 s p next jmp post
+            | none =>
+              simp only [h6] at h
+              cases h7 : pairDupUbfmAdd? orig with
+              | some q => simp only [h7, Option.some.injEq] at h; subst h
+                          exact pairDupUbfmAdd_effects_iff h7 s p next jmp post
+              | none =>
+                simp only [h7] at h
+                exact pairWindow_effects_iff h s p next jmp post
 
 public theorem pairBlock_isPureDir {orig out : List Directive} (h : pairBlock? orig = some out) :
     (∀ d ∈ orig, isPureDir d = true) ∧ (∀ d ∈ out, isPureDir d = true) := by
@@ -2279,95 +2424,71 @@ public theorem pairBlock_isPureDir {orig out : List Directive} (h : pairBlock? o
                                 · exact pairCand_isPureDir hc1
                                 · exact addIdxExpr_isPureDir ha2
                                 · exact pairCand_isPureDir hc2
+                              have fin : ∀ {ts : List Directive},
+                                  (∀ x ∈ ts, isPureDir x = true) →
+                                  q = dAdd1 :: (preRev.reverse ++ ts) →
+                                  (∀ d ∈ dAdd1 :: rest, isPureDir d = true) ∧
+                                    (∀ d ∈ q, isPureDir d = true) := fun hts ho => by
+                                subst ho; refine ⟨hpO, fun d hd => ?_⟩
+                                rcases List.mem_cons.mp hd with rfl | h1
+                                · exact addIdxExpr_isPureDir ha1
+                                · exact (List.mem_append.mp h1).elim (hpreP d) (hts d)
                               cases c1 <;> cases c2 <;> try (simp at h4; done)
-                              · dsimp only at h4; split at h4
-                                · split at h4
-                                  · rename_i dp hps
-                                    have hdp := pairStep_dp_isPureDir hps
-                                    split at h4
-                                    · simp only [Option.some.injEq] at h4; subst h4
-                                      refine ⟨hpO, fun d hd => ?_⟩
-                                      simp only [List.mem_cons, List.mem_append, List.not_mem_nil,
-                                        or_false] at hd
-                                      rcases hd with rfl | hp | rfl | rfl
-                                      · exact addIdxExpr_isPureDir ha1
-                                      · exact hpreP d hp
-                                      · exact hdp
-                                      · rfl
-                                    · split at h4
-                                      · simp only [Option.some.injEq] at h4; subst h4
-                                        refine ⟨hpO, fun d hd => ?_⟩
-                                        simp only [List.mem_cons, List.mem_append, List.not_mem_nil,
-                                          or_false] at hd
-                                        rcases hd with rfl | hp | rfl | rfl
-                                        · exact addIdxExpr_isPureDir ha1
-                                        · exact hpreP d hp
-                                        · rfl
-                                        · exact hdp
-                                      · cases h4
-                                  · cases h4
+                              · dsimp only at h4; obtain ⟨_, h4⟩ := ite_opt_eq_some h4
+                                split at h4
+                                · rename_i dp hps; have hdp := pairStep_dp_isPureDir hps
+                                  rcases ite_elim_eq h4 with ⟨_, h4⟩ | ⟨_, h4⟩
+                                  · exact fin (fun x hx => by
+                                      simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+                                      rcases hx with rfl | rfl; exact hdp; rfl)
+                                      (Option.some.inj h4).symm
+                                  · obtain ⟨_, h4⟩ := ite_some_eq h4
+                                    exact fin (fun x hx => by
+                                      simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+                                      rcases hx with rfl | rfl; rfl; exact hdp) h4.symm
                                 · cases h4
-                              · dsimp only at h4; split at h4
-                                · split at h4
-                                  · rename_i dp hps
-                                    have hdp := pairStep_dp_isPureDir hps
-                                    split at h4
-                                    · simp only [Option.some.injEq] at h4; subst h4
-                                      refine ⟨hpO, fun d hd => ?_⟩
-                                      simp only [List.mem_cons, List.mem_append, List.not_mem_nil,
-                                        or_false] at hd
-                                      rcases hd with rfl | hp | rfl
-                                      · exact addIdxExpr_isPureDir ha1
-                                      · exact hpreP d hp
-                                      · exact hdp
-                                    · split at h4
-                                      · simp only [Option.some.injEq] at h4; subst h4
-                                        refine ⟨hpO, fun d hd => ?_⟩
-                                        simp only [List.mem_cons, List.mem_append, List.not_mem_nil,
-                                          or_false] at hd
-                                        rcases hd with rfl | hp | rfl | rfl
-                                        · exact addIdxExpr_isPureDir ha1
-                                        · exact hpreP d hp
-                                        · exact hdp
-                                        · rfl
-                                      · split at h4
-                                        · simp only [Option.some.injEq] at h4; subst h4
-                                          refine ⟨hpO, fun d hd => ?_⟩
-                                          simp only [List.mem_cons, List.mem_append,
-                                            List.not_mem_nil, or_false] at hd
-                                          rcases hd with rfl | hp | rfl | rfl
-                                          · exact addIdxExpr_isPureDir ha1
-                                          · exact hpreP d hp
-                                          · rfl
-                                          · exact hdp
-                                        · cases h4
-                                  · cases h4
+                              · dsimp only at h4; obtain ⟨_, h4⟩ := ite_opt_eq_some h4
+                                split at h4
+                                · rename_i dp hps; have hdp := pairStep_dp_isPureDir hps
+                                  rcases ite_elim_eq h4 with ⟨_, h4⟩ | ⟨_, h4⟩
+                                  · exact fin (fun x hx => by
+                                      simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+                                      subst hx; exact hdp) (Option.some.inj h4).symm
+                                  · rcases ite_elim_eq h4 with ⟨_, h4⟩ | ⟨_, h4⟩
+                                    · exact fin (fun x hx => by
+                                        simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+                                        rcases hx with rfl | rfl; exact hdp; rfl)
+                                        (Option.some.inj h4).symm
+                                    · obtain ⟨_, h4⟩ := ite_some_eq h4
+                                      exact fin (fun x hx => by
+                                        simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+                                        rcases hx with rfl | rfl; rfl; exact hdp) h4.symm
                                 · cases h4
                             · cases h4
           · cases h4
         | none =>
           simp only [h4] at h
-          cases h5 : pairDupUbfmAdd? orig with
-          | some q =>
-            simp only [h5, Option.some.injEq] at h; subst h
-            exact pairDupUbfmAdd_isPureDir h5
+          cases h5 : pairDupAddIdxClob? orig with
+          | some _ => rw [h5] at h; cases Option.some.inj h; exact pairDupAddIdxClob_isPureDir h5
           | none =>
-            rw [h5] at h
-            delta pairWindow? at h
-            obtain ⟨_, h⟩ := ite_opt_eq_some h
-            cases orig with
-            | nil => exact opt_none_ne_some h
-            | cons d0 tail =>
-              cases hrev : (d0 :: tail).reverse with
-              | nil => simp at hrev
-              | cons dLast initRev =>
-                rw [hrev] at h; dsimp only at h
-                obtain ⟨hcond, h'⟩ := ite_opt_eq_some h
-                obtain ⟨_, rfl⟩ := ite_some_eq h'
-                simp only [Bool.and_eq_true] at hcond
-                have hpO : ∀ d ∈ (d0 :: tail), isPureDir d = true :=
-                  fun d hd => isPureMidElem_isPureDir (List.all_eq_true.mp hcond.2 d hd)
-                exact ⟨hpO, pairLocal2_isPureDir _ hpO⟩
-
+            rw [h5] at h; cases h6 : pairDupAddIdxSame? orig with
+            | some _ => rw [h6] at h; cases Option.some.inj h; exact pairDupAddIdxSame_isPureDir h6
+            | none =>
+              rw [h6] at h; cases h7 : pairDupUbfmAdd? orig with
+              | some _ => rw [h7] at h; cases Option.some.inj h; exact pairDupUbfmAdd_isPureDir h7
+              | none =>
+                rw [h7] at h; delta pairWindow? at h; obtain ⟨_, h⟩ := ite_opt_eq_some h
+                cases orig with
+                | nil => exact opt_none_ne_some h
+                | cons d0 tail =>
+                  cases hrev : (d0 :: tail).reverse with
+                  | nil => simp at hrev
+                  | cons dLast initRev =>
+                    rw [hrev] at h; dsimp only at h
+                    obtain ⟨hcond, h'⟩ := ite_opt_eq_some h; obtain ⟨_, rfl⟩ := ite_some_eq h'
+                    simp only [Bool.and_eq_true] at hcond
+                    have hpO : ∀ d ∈ (d0 :: tail), isPureDir d = true :=
+                      fun d hd => isPureMidElem_isPureDir (List.all_eq_true.mp hcond.2 d hd)
+                    exact ⟨hpO, pairLocal2_isPureDir _ hpO⟩
 
 end LeanQbe.T.Arm64

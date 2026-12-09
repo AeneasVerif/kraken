@@ -856,22 +856,318 @@ private theorem selfOrrStep_cset_ubfm_effects_iff [Labels] (d : XReg) (cc : Cond
   · rw [evalUBFM_low_lt_pow2 0#64 h63 (by simp [Nat.two_pow_pos])]
   · rw [evalUBFM_low_lt_pow2 (0#64 + 1#64) h63 (by simp)]
 
-private theorem selfOrrStep_orr_mov32_effects_iff [Labels] (d : XReg) (rn : RegOrZr .W64)
+private theorem ubfm64_lsr_narrow (v : BitVec 64) {immr : Nat}
+    (h1 : 1 ≤ immr) (h31 : immr ≤ 31) :
+    ((evalUBFM (w := .W64) v immr 63).setWidth 32).zeroExtend 64 =
+      evalUBFM (w := .W64) v immr (immr + 31) := by
+  have hr64 : immr % 64 = immr := Nat.mod_eq_of_lt (by omega)
+  have hs1 : 63 % 64 = 63 := rfl
+  have hs2 : (immr + 31) % 64 = immr + 31 := Nat.mod_eq_of_lt (by omega)
+  have hle1 : immr ≤ 63 := by omega
+  have hle2 : immr ≤ immr + 31 := by omega
+  dsimp only [evalUBFM, RegWidth.bits, MemWidth.bits]
+  rw [hr64, hs1, hs2]
+  simp only [hle1, hle2, ↓reduceIte]
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [BitVec.zeroExtend_eq_setWidth, BitVec.getLsbD_setWidth, BitVec.take,
+    hi, decide_true, Bool.true_and]
+  by_cases h32 : i < 32
+  · have hlt1 : i < 63 - immr + 1 := by omega
+    simp [h32, hlt1]
+  · simp [h32]
+
+private theorem shiftLeft_setWidth32 (v : BitVec 64) {amt : Int64}
+    (h0 : 0 ≤ amt.toInt) (h32 : amt.toInt < 32) :
+    (v <<< amt.toNatClampNeg).setWidth 32 = v.setWidth 32 <<< amt.toNatClampNeg := by
+  have hn : amt.toNatClampNeg < 32 := by
+    have : amt.toNatClampNeg = amt.toInt.toNat := rfl
+    omega
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_setWidth, BitVec.getLsbD_shiftLeft, hi, decide_true, Bool.true_and]
+  by_cases hlt : i < amt.toNatClampNeg
+  · simp [hlt]
+  · have h32' : i - amt.toNatClampNeg < 32 := by omega
+    have h64 : i < 64 := by omega
+    simp [hlt, h32', h64]
+
+private theorem setWidth32_add (a b : BitVec 64) :
+    (a + b).setWidth 32 = a.setWidth 32 + b.setWidth 32 := by bv_omega
+
+private theorem setWidth32_sub (a b : BitVec 64) :
+    (a - b).setWidth 32 = a.setWidth 32 - b.setWidth 32 := by bv_omega
+
+private theorem selfOrrStep_ubfm_lsr_effects_iff [Labels] (d : XReg) (rn : RegOrZr .W64)
+    (immr : Nat) (h1 : 1 ≤ immr) (h31 : immr ≤ 31)
     (p1 p2 p : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
-    (_root_.Directive.interp (.instr ⟨.W64, .ORR_s (.low (.reg d) .W64) (.low .XZR .W64)
-        { reg := rn, amount := 0, shift := .LSL }⟩) s p1
+    (_root_.Directive.interp (.instr ⟨.W64, .UBFM (.low (.reg d) .W64) rn immr 63⟩) s p1
         (fun s₁ => (mkSelfMov32 d).interp s₁ p2 next jmp2) jmp1).All post ↔
-      (_root_.Directive.interp (.instr ⟨.W32, .ORR_s (.low (.reg d) .W32) (.low .XZR .W32)
-        { reg := regOrZr32 rn, amount := 0, shift := .LSL }⟩) s p next jmp).All post := by
-  let v1 := 0#64 ||| (s.regs.getRegOrZr rn <<< 0)
-  let v2 := (0#32 ||| (s.regs.getRegOrZr (regOrZr32 rn) <<< 0)).zeroExtend 64
+      (_root_.Directive.interp (.instr ⟨.W64, .UBFM (.low (.reg d) .W64) rn immr (immr + 31)⟩)
+        s p next jmp).All post := by
+  let v1 := evalUBFM (w := .W64) (s.regs.getRegOrZr rn) immr 63
+  let v2 := evalUBFM (w := .W64) (s.regs.getRegOrZr rn) immr (immr + 31)
   change ((mkSelfMov32 d).interp { s with regs := s.regs.setXReg d (UInt64.ofBitVec v1) }
       p2 next jmp2).All post ↔
     (next { s with regs := s.regs.setXReg d (UInt64.ofBitVec v2) }).All post
   rw [mkSelfMov32_after_set]
-  dsimp only [v1, v2]; rw [getRegOrZr_regOrZr32]; simp
+  dsimp only [v1, v2]; rw [ubfm64_lsr_narrow _ h1 h31]
+
+private theorem setWidth32_ofInt (c : Int) :
+    (BitVec.ofInt 64 c).setWidth 32 = BitVec.ofInt 32 c := by
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_setWidth, BitVec.toNat_ofInt]
+  omega
+
+private theorem add_e_imm64_all_iff [Labels] (d rn : XReg) (imv : Int64) (sh : ImmShift)
+    (s : MachineData) (p : Std.Rco Int64) (k : MachineData → Effects)
+    (jmp : Int64 → MachineData → Effects) (post : MachineState → Prop) :
+    (_root_.Directive.interp (.instr ⟨.W64, .ADD_e (.low (.reg d) .W64) (.low (.reg rn) .W64)
+        (.imm { imm := .int64 imv, shift := sh })⟩) s p k jmp).All post ↔
+      (k { s with regs := s.regs.setXReg d (UInt64.ofBitVec
+        ((s.regs.getXReg rn).toBitVec +
+          BitVec.ofInt 64 (match sh with
+            | .S0 => imv.toInt | .S12 => imv.toInt <<< 12))) }).All post := by
+  cases sh <;> (
+    dsimp only [_root_.Directive.interp, Instr.interp, Operation.interp, ExtOrImmReg.interp,
+      ConstExpr.interp!, MachineData.setRegOrSp, RegWidth.bits, MemWidth.bits]
+    simp only [Reg64s.setRegOrSp_reg64, Reg64s.getRegOrSp_reg64, Effects.All])
+
+private theorem add_e_imm32_all_iff [Labels] (d rn : XReg) (imv : Int64) (sh : ImmShift)
+    (s : MachineData) (p : Std.Rco Int64) (k : MachineData → Effects)
+    (jmp : Int64 → MachineData → Effects) (post : MachineState → Prop) :
+    (_root_.Directive.interp (.instr ⟨.W32, .ADD_e (.low (.reg d) .W32) (.low (.reg rn) .W32)
+        (.imm { imm := .int64 imv, shift := sh })⟩) s p k jmp).All post ↔
+      (k { s with regs := s.regs.setXReg d (UInt64.ofBitVec
+        (((s.regs.getXReg rn).toBitVec.setWidth 32 +
+          BitVec.ofInt 32 (match sh with
+            | .S0 => imv.toInt | .S12 => imv.toInt <<< 12)).zeroExtend 64)) }).All post := by
+  cases sh <;> (
+    dsimp only [_root_.Directive.interp, Instr.interp, Operation.interp, ExtOrImmReg.interp,
+      ConstExpr.interp!, MachineData.setRegOrSp, Reg64s.setRegOrSp, Reg64s.setRegOrSp64,
+      Reg64s.getRegOrSp, Reg64s.getRegOrSp64, RegWidth.bits, MemWidth.bits]
+    simp only [Effects.All]; rfl)
+
+private theorem sub_e_imm64_all_iff [Labels] (d rn : XReg) (imv : Int64) (sh : ImmShift)
+    (s : MachineData) (p : Std.Rco Int64) (k : MachineData → Effects)
+    (jmp : Int64 → MachineData → Effects) (post : MachineState → Prop) :
+    (_root_.Directive.interp (.instr ⟨.W64, .SUB_e (.low (.reg d) .W64) (.low (.reg rn) .W64)
+        (.imm { imm := .int64 imv, shift := sh })⟩) s p k jmp).All post ↔
+      (k { s with regs := s.regs.setXReg d (UInt64.ofBitVec
+        ((s.regs.getXReg rn).toBitVec -
+          BitVec.ofInt 64 (match sh with
+            | .S0 => imv.toInt | .S12 => imv.toInt <<< 12))) }).All post := by
+  cases sh <;> (
+    dsimp only [_root_.Directive.interp, Instr.interp, Operation.interp, ExtOrImmReg.interp,
+      ConstExpr.interp!, MachineData.setRegOrSp, RegWidth.bits, MemWidth.bits]
+    simp only [Reg64s.setRegOrSp_reg64, Reg64s.getRegOrSp_reg64, Effects.All])
+
+private theorem sub_e_imm32_all_iff [Labels] (d rn : XReg) (imv : Int64) (sh : ImmShift)
+    (s : MachineData) (p : Std.Rco Int64) (k : MachineData → Effects)
+    (jmp : Int64 → MachineData → Effects) (post : MachineState → Prop) :
+    (_root_.Directive.interp (.instr ⟨.W32, .SUB_e (.low (.reg d) .W32) (.low (.reg rn) .W32)
+        (.imm { imm := .int64 imv, shift := sh })⟩) s p k jmp).All post ↔
+      (k { s with regs := s.regs.setXReg d (UInt64.ofBitVec
+        (((s.regs.getXReg rn).toBitVec.setWidth 32 -
+          BitVec.ofInt 32 (match sh with
+            | .S0 => imv.toInt | .S12 => imv.toInt <<< 12)).zeroExtend 64)) }).All post := by
+  cases sh <;> (
+    dsimp only [_root_.Directive.interp, Instr.interp, Operation.interp, ExtOrImmReg.interp,
+      ConstExpr.interp!, MachineData.setRegOrSp, Reg64s.setRegOrSp, Reg64s.setRegOrSp64,
+      Reg64s.getRegOrSp, Reg64s.getRegOrSp64, RegWidth.bits, MemWidth.bits]
+    simp only [Effects.All]; rfl)
+
+private theorem add_e_uxtw64_all_iff [Labels] (d rn : XReg) (rm : RegOrZr .W32)
+    (amt : ExtendAmount) (s : MachineData) (p : Std.Rco Int64) (k : MachineData → Effects)
+    (jmp : Int64 → MachineData → Effects) (post : MachineState → Prop) :
+    (_root_.Directive.interp (.instr ⟨.W64, .ADD_e (.low (.reg d) .W64) (.low (.reg rn) .W64)
+        (.ext { reg := ⟨.W32, rm⟩, ext := { type := .UXTW, amount := amt } })⟩)
+        s p k jmp).All post ↔
+      (k { s with regs := s.regs.setXReg d (UInt64.ofBitVec
+        ((s.regs.getXReg rn).toBitVec +
+          BitVec.ofInt 64 (BitVec.apply_extend (s.regs.getRegOrZr64 rm.base)
+            { type := .UXTW, amount := amt }))) }).All post := by
+  dsimp only [_root_.Directive.interp, Instr.interp, Operation.interp, ExtOrImmReg.interp,
+    ExtRegExpr.interp, MachineData.setRegOrSp, RegWidth.bits, MemWidth.bits]
+  simp only [Reg64s.setRegOrSp_reg64, Reg64s.getRegOrSp_reg64, Effects.All]
+
+private theorem selfOrrStep_add_imm_effects_iff [Labels] (d rn : XReg) (imv : Int64)
+    (sh : ImmShift) (p1 p2 p : Std.Rco Int64) (s : MachineData)
+    (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
+    (post : MachineState → Prop) :
+    (_root_.Directive.interp (.instr ⟨.W64, .ADD_e (.low (.reg d) .W64) (.low (.reg rn) .W64)
+        (.imm { imm := .int64 imv, shift := sh })⟩) s p1
+        (fun s₁ => (mkSelfMov32 d).interp s₁ p2 next jmp2) jmp1).All post ↔
+      (_root_.Directive.interp (.instr ⟨.W32, .ADD_e (.low (.reg d) .W32) (.low (.reg rn) .W32)
+        (.imm { imm := .int64 imv, shift := sh })⟩) s p next jmp).All post := by
+  rw [add_e_imm64_all_iff, add_e_imm32_all_iff, mkSelfMov32_after_set]
+  rw [setWidth32_add, setWidth32_ofInt]
+
+private theorem selfOrrStep_sub_imm_effects_iff [Labels] (d rn : XReg) (imv : Int64)
+    (sh : ImmShift) (p1 p2 p : Std.Rco Int64) (s : MachineData)
+    (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
+    (post : MachineState → Prop) :
+    (_root_.Directive.interp (.instr ⟨.W64, .SUB_e (.low (.reg d) .W64) (.low (.reg rn) .W64)
+        (.imm { imm := .int64 imv, shift := sh })⟩) s p1
+        (fun s₁ => (mkSelfMov32 d).interp s₁ p2 next jmp2) jmp1).All post ↔
+      (_root_.Directive.interp (.instr ⟨.W32, .SUB_e (.low (.reg d) .W32) (.low (.reg rn) .W32)
+        (.imm { imm := .int64 imv, shift := sh })⟩) s p next jmp).All post := by
+  rw [sub_e_imm64_all_iff, sub_e_imm32_all_iff, mkSelfMov32_after_set]
+  rw [setWidth32_sub, setWidth32_ofInt]
+
+private theorem selfOrrStep_add_uxtw_effects_iff [Labels] (d rn : XReg) (rm : RegOrZr .W32)
+    (amt : ExtendAmount) (p1 p2 p : Std.Rco Int64) (s : MachineData)
+    (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
+    (post : MachineState → Prop) :
+    (_root_.Directive.interp (.instr ⟨.W64, .ADD_e (.low (.reg d) .W64) (.low (.reg rn) .W64)
+        (.ext { reg := ⟨.W32, rm⟩, ext := { type := .UXTW, amount := amt } })⟩) s p1
+        (fun s₁ => (mkSelfMov32 d).interp s₁ p2 next jmp2) jmp1).All post ↔
+      (_root_.Directive.interp (.instr ⟨.W32, .ADD_s (.low (.reg d) .W32) (.low (.reg rn) .W32)
+        { reg := rm, amount := extAmtToInt64 amt, shift := .LSL }⟩) s p next jmp).All post := by
+  rw [add_e_uxtw64_all_iff, mkSelfMov32_after_set]
+  let v2 := ((s.regs.getXReg rn).toBitVec.setWidth 32 +
+    (s.regs.getRegOrZr rm <<< (extAmtToInt64 amt).toNatClampNeg)).zeroExtend 64
+  change (next _).All post ↔
+    (next { s with regs := s.regs.setXReg d (UInt64.ofBitVec v2) }).All post
+  have heq : ((s.regs.getXReg rn).toBitVec +
+      BitVec.ofInt 64 (BitVec.apply_extend (s.regs.getRegOrZr64 rm.base)
+        { type := .UXTW, amount := amt })).setWidth 32 =
+      (s.regs.getXReg rn).toBitVec.setWidth 32 +
+        (s.regs.getRegOrZr rm <<< (extAmtToInt64 amt).toNatClampNeg) := by
+    rw [setWidth32_add, setWidth32_ofInt]
+    congr 1
+    have hrm : s.regs.getRegOrZr rm = (s.regs.getRegOrZr64 rm.base).setWidth 32 := rfl
+    rw [hrm]
+    cases amt <;> (
+      dsimp only [BitVec.apply_extend, extAmtToInt64, BitVec.unsigned, BitVec.take, MemWidth.bits]
+      apply BitVec.eq_of_toNat_eq
+      simp only [BitVec.toNat_ofInt, BitVec.toNat_shiftLeft, BitVec.toNat_setWidth,
+        BitVec.extractLsb'_toNat, Nat.shiftRight_zero, Int.shiftLeft_eq, Nat.shiftLeft_eq]
+      first
+        | (rw [show Int64.toNatClampNeg 0 = 0 from rfl]; omega)
+        | (rw [show Int64.toNatClampNeg 1 = 1 from rfl]; omega)
+        | (rw [show Int64.toNatClampNeg 2 = 2 from rfl]; omega)
+        | (rw [show Int64.toNatClampNeg 3 = 3 from rfl]; omega)
+        | (rw [show Int64.toNatClampNeg 4 = 4 from rfl]; omega))
+  dsimp only [v2]; rw [heq]
+
+private theorem selfOrrStep_add_s_effects_iff [Labels] (d : XReg) (rn rm : RegOrZr .W64)
+    (amt : Int64) (h0 : 0 ≤ amt.toInt) (h32 : amt.toInt < 32)
+    (p1 p2 p : Std.Rco Int64) (s : MachineData)
+    (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
+    (post : MachineState → Prop) :
+    (_root_.Directive.interp (.instr ⟨.W64, .ADD_s (.low (.reg d) .W64) rn
+        { reg := rm, amount := amt, shift := .LSL }⟩) s p1
+        (fun s₁ => (mkSelfMov32 d).interp s₁ p2 next jmp2) jmp1).All post ↔
+      (_root_.Directive.interp (.instr ⟨.W32, .ADD_s (.low (.reg d) .W32) (regOrZr32 rn)
+        { reg := regOrZr32 rm, amount := amt, shift := .LSL }⟩) s p next jmp).All post := by
+  let v1 := s.regs.getRegOrZr rn + (s.regs.getRegOrZr rm <<< amt.toNatClampNeg)
+  let v2 := (s.regs.getRegOrZr (regOrZr32 rn) +
+    (s.regs.getRegOrZr (regOrZr32 rm) <<< amt.toNatClampNeg)).zeroExtend 64
+  change ((mkSelfMov32 d).interp { s with regs := s.regs.setXReg d (UInt64.ofBitVec v1) }
+      p2 next jmp2).All post ↔
+    (next { s with regs := s.regs.setXReg d (UInt64.ofBitVec v2) }).All post
+  rw [mkSelfMov32_after_set]
+  dsimp only [v1, v2]; rw [getRegOrZr_regOrZr32, getRegOrZr_regOrZr32,
+    setWidth32_add, shiftLeft_setWidth32 _ h0 h32]
+
+private theorem selfOrrStep_sub_s_effects_iff [Labels] (d : XReg) (rn rm : RegOrZr .W64)
+    (amt : Int64) (h0 : 0 ≤ amt.toInt) (h32 : amt.toInt < 32)
+    (p1 p2 p : Std.Rco Int64) (s : MachineData)
+    (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
+    (post : MachineState → Prop) :
+    (_root_.Directive.interp (.instr ⟨.W64, .SUB_s (.low (.reg d) .W64) rn
+        { reg := rm, amount := amt, shift := .LSL }⟩) s p1
+        (fun s₁ => (mkSelfMov32 d).interp s₁ p2 next jmp2) jmp1).All post ↔
+      (_root_.Directive.interp (.instr ⟨.W32, .SUB_s (.low (.reg d) .W32) (regOrZr32 rn)
+        { reg := regOrZr32 rm, amount := amt, shift := .LSL }⟩) s p next jmp).All post := by
+  let v1 := s.regs.getRegOrZr rn - (s.regs.getRegOrZr rm <<< amt.toNatClampNeg)
+  let v2 := (s.regs.getRegOrZr (regOrZr32 rn) -
+    (s.regs.getRegOrZr (regOrZr32 rm) <<< amt.toNatClampNeg)).zeroExtend 64
+  change ((mkSelfMov32 d).interp { s with regs := s.regs.setXReg d (UInt64.ofBitVec v1) }
+      p2 next jmp2).All post ↔
+    (next { s with regs := s.regs.setXReg d (UInt64.ofBitVec v2) }).All post
+  rw [mkSelfMov32_after_set]
+  dsimp only [v1, v2]; rw [getRegOrZr_regOrZr32, getRegOrZr_regOrZr32,
+    setWidth32_sub, shiftLeft_setWidth32 _ h0 h32]
+
+private theorem selfOrrStep_and_s_effects_iff [Labels] (d : XReg) (rn rm : RegOrZr .W64)
+    (amt : Int64) (h0 : 0 ≤ amt.toInt) (h32 : amt.toInt < 32)
+    (p1 p2 p : Std.Rco Int64) (s : MachineData)
+    (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
+    (post : MachineState → Prop) :
+    (_root_.Directive.interp (.instr ⟨.W64, .AND_s (.low (.reg d) .W64) rn
+        { reg := rm, amount := amt, shift := .LSL }⟩) s p1
+        (fun s₁ => (mkSelfMov32 d).interp s₁ p2 next jmp2) jmp1).All post ↔
+      (_root_.Directive.interp (.instr ⟨.W32, .AND_s (.low (.reg d) .W32) (regOrZr32 rn)
+        { reg := regOrZr32 rm, amount := amt, shift := .LSL }⟩) s p next jmp).All post := by
+  let v1 := s.regs.getRegOrZr rn &&& (s.regs.getRegOrZr rm <<< amt.toNatClampNeg)
+  let v2 := (s.regs.getRegOrZr (regOrZr32 rn) &&&
+    (s.regs.getRegOrZr (regOrZr32 rm) <<< amt.toNatClampNeg)).zeroExtend 64
+  change ((mkSelfMov32 d).interp { s with regs := s.regs.setXReg d (UInt64.ofBitVec v1) }
+      p2 next jmp2).All post ↔
+    (next { s with regs := s.regs.setXReg d (UInt64.ofBitVec v2) }).All post
+  rw [mkSelfMov32_after_set]
+  dsimp only [v1, v2]; rw [getRegOrZr_regOrZr32, getRegOrZr_regOrZr32,
+    BitVec.setWidth_and, shiftLeft_setWidth32 _ h0 h32]
+
+private theorem selfOrrStep_eor_s_effects_iff [Labels] (d : XReg) (rn rm : RegOrZr .W64)
+    (amt : Int64) (h0 : 0 ≤ amt.toInt) (h32 : amt.toInt < 32)
+    (p1 p2 p : Std.Rco Int64) (s : MachineData)
+    (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
+    (post : MachineState → Prop) :
+    (_root_.Directive.interp (.instr ⟨.W64, .EOR_s (.low (.reg d) .W64) rn
+        { reg := rm, amount := amt, shift := .LSL }⟩) s p1
+        (fun s₁ => (mkSelfMov32 d).interp s₁ p2 next jmp2) jmp1).All post ↔
+      (_root_.Directive.interp (.instr ⟨.W32, .EOR_s (.low (.reg d) .W32) (regOrZr32 rn)
+        { reg := regOrZr32 rm, amount := amt, shift := .LSL }⟩) s p next jmp).All post := by
+  let v1 := s.regs.getRegOrZr rn ^^^ (s.regs.getRegOrZr rm <<< amt.toNatClampNeg)
+  let v2 := (s.regs.getRegOrZr (regOrZr32 rn) ^^^
+    (s.regs.getRegOrZr (regOrZr32 rm) <<< amt.toNatClampNeg)).zeroExtend 64
+  change ((mkSelfMov32 d).interp { s with regs := s.regs.setXReg d (UInt64.ofBitVec v1) }
+      p2 next jmp2).All post ↔
+    (next { s with regs := s.regs.setXReg d (UInt64.ofBitVec v2) }).All post
+  rw [mkSelfMov32_after_set]
+  dsimp only [v1, v2]; rw [getRegOrZr_regOrZr32, getRegOrZr_regOrZr32,
+    BitVec.setWidth_xor, shiftLeft_setWidth32 _ h0 h32]
+
+private theorem selfOrrStep_orr_i1_effects_iff [Labels] (d : XReg) (rn : RegOrZr .W64)
+    (imm : Int64) (h1 : imm.toInt = 1) (p1 p2 p : Std.Rco Int64) (s : MachineData)
+    (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
+    (post : MachineState → Prop) :
+    (_root_.Directive.interp (.instr ⟨.W64, .ORR_i (.low (.reg d) .W64) rn (.int64 imm)⟩) s p1
+        (fun s₁ => (mkSelfMov32 d).interp s₁ p2 next jmp2) jmp1).All post ↔
+      (_root_.Directive.interp
+        (.instr ⟨.W32, .ORR_i (.low (.reg d) .W32) (regOrZr32 rn) (.int64 1)⟩)
+        s p next jmp).All post := by
+  let v1 := s.regs.getRegOrZr rn ||| BitVec.ofInt 64 imm.toInt
+  let v2 := (s.regs.getRegOrZr (regOrZr32 rn) ||| BitVec.ofInt 32 (1 : Int64).toInt).zeroExtend 64
+  change ((mkSelfMov32 d).interp { s with regs := s.regs.setXReg d (UInt64.ofBitVec v1) }
+      p2 next jmp2).All post ↔
+    (next { s with regs := s.regs.setXReg d (UInt64.ofBitVec v2) }).All post
+  rw [mkSelfMov32_after_set]
+  dsimp only [v1, v2]; rw [getRegOrZr_regOrZr32, h1, BitVec.setWidth_or]; rfl
+
+private theorem selfOrrStep_orr_mov32_effects_iff [Labels] (d : XReg) (rn rm : RegOrZr .W64)
+    (amt : Int64) (h0 : 0 ≤ amt.toInt) (h32 : amt.toInt < 32)
+    (p1 p2 p : Std.Rco Int64) (s : MachineData)
+    (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
+    (post : MachineState → Prop) :
+    (_root_.Directive.interp (.instr ⟨.W64, .ORR_s (.low (.reg d) .W64) rn
+        { reg := rm, amount := amt, shift := .LSL }⟩) s p1
+        (fun s₁ => (mkSelfMov32 d).interp s₁ p2 next jmp2) jmp1).All post ↔
+      (_root_.Directive.interp (.instr ⟨.W32, .ORR_s (.low (.reg d) .W32) (regOrZr32 rn)
+        { reg := regOrZr32 rm, amount := amt, shift := .LSL }⟩) s p next jmp).All post := by
+  let v1 := s.regs.getRegOrZr rn ||| (s.regs.getRegOrZr rm <<< amt.toNatClampNeg)
+  let v2 := (s.regs.getRegOrZr (regOrZr32 rn) |||
+    (s.regs.getRegOrZr (regOrZr32 rm) <<< amt.toNatClampNeg)).zeroExtend 64
+  change ((mkSelfMov32 d).interp { s with regs := s.regs.setXReg d (UInt64.ofBitVec v1) }
+      p2 next jmp2).All post ↔
+    (next { s with regs := s.regs.setXReg d (UInt64.ofBitVec v2) }).All post
+  rw [mkSelfMov32_after_set]
+  dsimp only [v1, v2]; rw [getRegOrZr_regOrZr32, getRegOrZr_regOrZr32,
+    BitVec.setWidth_or, shiftLeft_setWidth32 _ h0 h32]
 
 private theorem selfOrrStep_orr_ubfm_effects_iff [Labels] (d : XReg) (rn : RegOrZr .W64)
     (imms : Nat) (p1 p2 p : Std.Rco Int64) (s : MachineData)
@@ -955,6 +1251,24 @@ public theorem selfOrrStep_effects_iff {d1 d2 dp : Directive} (h : selfOrrStep? 
   | ubfm_lsl_mov32 d rn immr imms h33 h63 h1 =>
     exact selfOrrStep_ubfm_lsl_effects_iff d rn immr imms h33 h63 h1 p1 p2 p s next
       jmp1 jmp2 jmp post
+  | ubfm_lsr_mov32 d rn immr h1 h31 =>
+    exact selfOrrStep_ubfm_lsr_effects_iff d rn immr h1 h31 p1 p2 p s next jmp1 jmp2 jmp post
+  | add_imm_mov32 d rn imv sh =>
+    exact selfOrrStep_add_imm_effects_iff d rn imv sh p1 p2 p s next jmp1 jmp2 jmp post
+  | add_uxtw_mov32 d rn rm amt =>
+    exact selfOrrStep_add_uxtw_effects_iff d rn rm amt p1 p2 p s next jmp1 jmp2 jmp post
+  | sub_imm_mov32 d rn imv sh =>
+    exact selfOrrStep_sub_imm_effects_iff d rn imv sh p1 p2 p s next jmp1 jmp2 jmp post
+  | add_s_mov32 d rn rm amt h0 h32 =>
+    exact selfOrrStep_add_s_effects_iff d rn rm amt h0 h32 p1 p2 p s next jmp1 jmp2 jmp post
+  | sub_s_mov32 d rn rm amt h0 h32 =>
+    exact selfOrrStep_sub_s_effects_iff d rn rm amt h0 h32 p1 p2 p s next jmp1 jmp2 jmp post
+  | and_s_mov32 d rn rm amt h0 h32 =>
+    exact selfOrrStep_and_s_effects_iff d rn rm amt h0 h32 p1 p2 p s next jmp1 jmp2 jmp post
+  | eor_s_mov32 d rn rm amt h0 h32 =>
+    exact selfOrrStep_eor_s_effects_iff d rn rm amt h0 h32 p1 p2 p s next jmp1 jmp2 jmp post
+  | orr_i1_mov32 d rn imm h1 =>
+    exact selfOrrStep_orr_i1_effects_iff d rn imm h1 p1 p2 p s next jmp1 jmp2 jmp post
   | csinc_mov32 d rn rm cc =>
     exact selfOrrStep_csinc_mov32_effects_iff d rn rm cc p1 p2 p s next jmp1 jmp2 jmp post
   | cset_ubfm d cc imms h63 =>
@@ -965,8 +1279,8 @@ public theorem selfOrrStep_effects_iff {d1 d2 dp : Directive} (h : selfOrrStep? 
     exact selfOrrStep_csinv_mov32_effects_iff d rn rm cc p1 p2 p s next jmp1 jmp2 jmp post
   | csneg_mov32 d rn rm cc =>
     exact selfOrrStep_csneg_mov32_effects_iff d rn rm cc p1 p2 p s next jmp1 jmp2 jmp post
-  | orr_mov32 d rn =>
-    exact selfOrrStep_orr_mov32_effects_iff d rn p1 p2 p s next jmp1 jmp2 jmp post
+  | orr_mov32 d rn rm amt h0 h32 =>
+    exact selfOrrStep_orr_mov32_effects_iff d rn rm amt h0 h32 p1 p2 p s next jmp1 jmp2 jmp post
   | orr_ubfm d rn imms =>
     exact selfOrrStep_orr_ubfm_effects_iff d rn imms p1 p2 p s next jmp1 jmp2 jmp post
   | movz_mov32 d imm h0 h65k =>
