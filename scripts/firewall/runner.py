@@ -58,14 +58,22 @@ _DEFAULT_CHECK_M5 = check_m5_import_all_repo_wide
 _MODSYS_EXCLUDED_DIRS = frozenset(
     {"Kraken", "bv_decide_qbe", "sundance_tactic", "native", "archive", ".lake", ".git"}
 )
-_M5_EXTRA_DIRS = ("LeanQbe/T/Examples/Quartz/Bao1x/Netlist", "sundance_tactic")
-_M5_EXTRA_EXCLUDES = ("bv_decide_qbe", "native", "archive", ".lake", ".git")
+_M5_EXTRA_DIRS = (
+    "LeanQbe/T/Examples/Quartz/Bao1x/Netlist",
+    "bv_decide_qbe",
+    "sundance_tactic",
+    "tier1",
+    "attest",
+    "examples",
+    "bench/grind_checkers",
+)
+_M5_EXTRA_EXCLUDES = ("native", "archive", "third_party", ".lake", ".git")
 
 
 def _discover_m5_extra_files(
     root: Path, pfx: str, seen: Mapping[str, str]
 ) -> list[str]:
-    """List `.lean` files in modsys-excluded dirs (`Bao1x/Netlist/`, `sundance_tactic/`) for M5."""
+    """List `.lean` files in modsys-excluded Tier-1/subpackage dirs for M5."""
     present = tuple(d for d in _M5_EXTRA_DIRS if os.path.isdir(pfx + d))
     if not present:
         return []
@@ -73,7 +81,8 @@ def _discover_m5_extra_files(
     return [
         r
         for r in rels
-        if r not in seen and ".lake" not in r.split("/") and ".git" not in r.split("/")
+        if r not in seen
+        and not any(part in (".lake", ".git", "archive", "third_party") for part in r.split("/"))
     ]
 
 

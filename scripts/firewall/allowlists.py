@@ -355,6 +355,9 @@ J1_TIER0_ROOTS: tuple[str, ...] = (
     "LeanQbeTest",
     "LeanQbeBootstrap0Test",
     "Kraken",
+    "scripts",
+    "test",
+    "tools",
 )
 J1_TIER0_TOP_FILES: frozenset[str] = frozenset(
     {
@@ -400,7 +403,7 @@ J1_TIER1_ROOTS: tuple[str, ...] = (
     "sundance_tactic",
     "attest",
     "examples",
-    "bench/grind_checkers",
+    "bench",
 )
 # Shrink-only transitional exclusion ONLY until JIT-CONSOL-5 lands (emptied in JIT-CONSOL-5!).
 J1_TIER0_EXCLUDED_SUBDIRS: tuple[str, ...] = (
@@ -430,10 +433,22 @@ J1_TOKEN_SCAN_EXCLUDED_FILES: frozenset[str] = frozenset(
         "LeanQbeBedrock2.lean",
     }
 )
+# Negative soundness tests permitted backtick-quoted ``sorryAx name literals only.
+J1_SORRY_AX_TEST_ALLOWLIST: frozenset[str] = frozenset(
+    {
+        "attest/Test/AttestTest.lean",
+        "attest/Test/AttestInterpTest.lean",
+        "attest/Test/AttestInterpX64Test.lean",
+        "attest/Test/AttestInterpArm64Test.lean",
+    }
+)
 J1_BANNED_TOKEN_PRE_RE = re.compile(
-    r"native_decide|ofReduceBool|ofReduceNat|trustCompiler|bv_decide|sorry|admit|\+native"
+    r"native_decide|ofReduceBool|ofReduceNat|trustCompiler|bv_decide|sorry|admit"
+    r"|\+native|native\s*:=\s*true|\baxiom\b|elabAxiom"
 )
 J1_BANNED_TOKEN_RE = re.compile(
-    r"\b(?:native_decide|ofReduceBool|ofReduceNat|trustCompiler|bv_decide|sorry|admit)\b"
-    r"|\bdecide\s+\+native\b"
+    r"\b(?:native_decide|ofReduceBool|ofReduceNat|trustCompiler|bv_decide|sorry|sorryAx|admit|elabAxiom)\b"
+    r"|(?<!«)\baxiom\b"
+    r"|\+native\b"
+    r"|\bnative\s*:=\s*true\b"
 )

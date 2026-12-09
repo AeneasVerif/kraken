@@ -19,12 +19,26 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeVar
 
+_IDENT_PART_RE_S = r"(?:[A-Za-z_][A-Za-z0-9_']*|«[^«»\n]+»)"
+_MOD_IDENT_RE_S = rf"{_IDENT_PART_RE_S}(?:\.{_IDENT_PART_RE_S})*"
+
 IMPORT_LINE_RE = re.compile(
     r"^\s*(?:(public|private)\s+)?(?:(meta)\s+)?import\s+(?:(all)\s+)?"
-    r"([A-Za-z_][A-Za-z0-9_'.]*)(?:\s+(--.*))?\s*$"
+    rf"({_MOD_IDENT_RE_S})(?:\s+(--.*))?\s*$"
 )
 
 IMPORT_RE = IMPORT_LINE_RE
+
+_FAST_SINGLE_IMPORT_RE = re.compile(
+    r"^(?:(public|private)\s+)?(?:(meta)\s+)?import\s+(?:(all)\s+)?"
+    r"([A-Za-z_][A-Za-z0-9_']*(?:\.[A-Za-z_][A-Za-z0-9_']*)*)$"
+)
+_HDR_MOD_TOKEN_RE = re.compile(_MOD_IDENT_RE_S)
+
+
+def normalize_module_ident(raw_mod: str) -> str:
+    """Normalize a Lean module identifier by unquoting any `«...»` components."""
+    return raw_mod.replace("«", "").replace("»", "") if "«" in raw_mod else raw_mod
 
 DEFAULT_MAX_LOC = 2500
 DEFAULT_MAX_COL = 100
@@ -60,9 +74,10 @@ LOCAL_MODULE_ROOTS: frozenset[str] = frozenset({
 HUNK_NEW_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 
 BANNED_TOKEN_RE = re.compile(
-    r"\b(?:sorry|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat"
-    r"|trustCompiler)\b"
-    r"|decide\s+\+native"
+    r"\b(?:sorry|sorryAx|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat"
+    r"|trustCompiler|elabAxiom)\b"
+    r"|\+native\b"
+    r"|\bnative\s*:=\s*true\b"
 )
 BANNED_ATTR_RE = re.compile(r"@\[[^\]]*\b(?:implemented_by|extern)\b")
 # Temporary pure-Lean-reference + `@[extern c inline "..."]` polyfill for fixed-width
@@ -92,6 +107,13 @@ LONG_LINE_ALLOWLIST: frozenset[str] = frozenset({"examples/wordloop/WordLoop.lea
 BANNED_TOKEN_ALLOWLIST: Mapping[str, frozenset[str]] = {
     "examples/wordloop/WordLoopExec.lean": frozenset({"native_decide"}),
 }
+# Negative soundness tests that construct ``sorryAx name literals to assert fail-closed rejection.
+SORRY_AX_NEGATIVE_TEST_ALLOWLIST: frozenset[str] = frozenset({
+    "attest/Test/AttestTest.lean",
+    "attest/Test/AttestInterpTest.lean",
+    "attest/Test/AttestInterpX64Test.lean",
+    "attest/Test/AttestInterpArm64Test.lean",
+})
 # `word_exec` finds a run's value with `Meta.evalExpr`, an `unsafe` API; the run is then proved by
 # a standard tactic, so the `unsafe` code is not trusted.
 UNSAFE_ALLOWLIST: frozenset[str] = frozenset({"examples/wordloop/WordLoopExec.lean"})
@@ -108,15 +130,32 @@ def is_allowed_extern_attr(rel_path: str, cleaned_attr: str) -> bool:
 
 def is_allowed_banned_line(rel_path: str, line: str) -> bool:
     """True when every banned token on `line` is allowlisted for `rel_path`."""
-    allowed = BANNED_TOKEN_ALLOWLIST.get(rel_path)
-    if not allowed:
+    norm = rel_path.lstrip("./")
+    allowed = BANNED_TOKEN_ALLOWLIST.get(norm, frozenset())
+    allow_quoted_sorry_ax = norm in SORRY_AX_NEGATIVE_TEST_ALLOWLIST
+    if not allowed and not allow_quoted_sorry_ax:
         return False
-    found = BANNED_TOKEN_RE.findall(line)
-    return bool(found) and all(tok in allowed for tok in found)
-AXIOM_DECL_RE = re.compile(
-    r"(?:^|;|\bin\s+)\s*(?:(?:@\[[^\]]*\]|public|private|protected|unsafe|"
-    r"noncomputable|local|scoped|meta)\s+)*axiom\b"
-)
+    if AXIOM_DECL_RE.search(line):
+        return False
+    matches = list(BANNED_TOKEN_RE.finditer(line))
+    if not matches:
+        return False
+    for m in matches:
+        tok = m.group(0)
+        if tok in allowed:
+            continue
+        if (
+            allow_quoted_sorry_ax
+            and tok == "sorryAx"
+            and m.start() > 0
+            and line[m.start() - 1] == "`"
+        ):
+            continue
+        return False
+    return True
+
+
+AXIOM_DECL_RE = re.compile(r"(?<!«)\baxiom\b")
 BAD_IMPORT_ALL_RE = re.compile(
     r"^\s*(?:public\s+(?:meta\s+)?import\s+all\b"
     r"|(?:meta\s+)?import\s+all\s+LeanQbe\b)"
@@ -330,45 +369,101 @@ def strip_comments_line(
 
 
 def _parse_imports_lines(lines: Iterable[str]) -> tuple[bool, list[ImportStmt]]:
-    """Parse header import statements from an iterable of raw Lean lines."""
-    uses_module_system = False
-    seen_header = False
+    """Parse Lean 4 header imports across newlines, block comments, `prelude`, and guillemets."""
+    uses_mod = seen_mod = seen_pre = seen_imp = False
     imports: list[ImportStmt] = []
-    depth = 0
-    match_import = IMPORT_LINE_RE.match
+    depth = state = imp_line = 0
+    imp_vis: str | None = None
+    imp_meta = False
+    match_fast = _FAST_SINGLE_IMPORT_RE.match
+    match_tok = _HDR_MOD_TOKEN_RE.match
 
     for lineno, raw_line in enumerate(lines, start=1):
-        if depth == 0 and "-" not in raw_line:
+        if depth == 0 and state == 0 and "-" not in raw_line and "«" not in raw_line:
             s = raw_line.strip()
-        else:
-            s, depth, _ = strip_comments_line(raw_line, depth)
-        if not s:
-            continue
-        if not seen_header and (s == "module" or s == "prelude"):
-            if s == "module":
-                uses_module_system = True
-            seen_header = True
-            continue
-        if s[0] in ("i", "p", "m") and s.startswith(("import", "public", "private", "meta")):
-            m = match_import(s)
-            if m:
-                seen_header = True
+            if not s:
+                continue
+            if s == "module" and not (seen_mod or seen_pre or seen_imp):
+                uses_mod = seen_mod = True
+                continue
+            if s == "prelude" and not (seen_pre or seen_imp):
+                seen_pre = True
+                continue
+            if s[0] not in ("i", "p", "m"):
+                break
+            m = match_fast(s)
+            if m is not None:
+                seen_imp = True
                 vis = m.group(1)
-                is_public = (vis == "public") if uses_module_system else (vis != "private")
+                is_pub = (vis == "public") if uses_mod else (vis != "private")
                 imports.append(
-                    ImportStmt(
-                        line=lineno,
-                        module=m.group(4),
-                        is_public=is_public,
-                        is_meta=m.group(2) is not None,
-                        is_all=m.group(3) is not None,
-                        comment=m.group(5),
-                    )
+                    ImportStmt(lineno, m.group(4), is_pub, m.group(2) is not None, m.group(3) is not None)
                 )
                 continue
-        if seen_header or depth == 0:
+
+        pos, n, stop = 0, len(raw_line), False
+        while pos < n:
+            if depth > 0:
+                m_c = _STRIP_COMMENT_RE.search(raw_line, pos)
+                if m_c is None:
+                    break
+                depth += 1 if raw_line[m_c.start()] == "/" else -1
+                pos = m_c.start() + 2
+                continue
+            while pos < n and raw_line[pos].isspace():
+                pos += 1
+            if pos >= n or raw_line.startswith("--", pos):
+                break
+            if raw_line.startswith("/-", pos):
+                if raw_line.startswith(("/-!", "/--"), pos):
+                    stop = True
+                    break
+                depth = 1
+                pos += 2
+                continue
+            m_tok = match_tok(raw_line, pos)
+            if m_tok is None:
+                stop = True
+                break
+            raw_tok, pos = m_tok.group(0), m_tok.end()
+            if state == 0:
+                if raw_tok == "module" and not (seen_mod or seen_pre or seen_imp):
+                    uses_mod = seen_mod = True
+                elif raw_tok == "prelude" and not (seen_pre or seen_imp):
+                    seen_pre = True
+                elif raw_tok in ("public", "private"):
+                    imp_line, imp_vis, imp_meta, state = lineno, raw_tok, False, 1
+                elif raw_tok == "meta":
+                    imp_line, imp_vis, imp_meta, state = lineno, None, True, 2
+                elif raw_tok == "import":
+                    imp_line, imp_vis, imp_meta, state = lineno, None, False, 3
+                else:
+                    stop = True
+                    break
+            elif state == 1 and raw_tok == "meta":
+                imp_meta, state = True, 2
+            elif state in (1, 2) and raw_tok == "import":
+                state = 3
+            elif state in (1, 2):
+                stop = True
+                break
+            elif state == 3 and raw_tok == "all":
+                state = 4
+            else:
+                rem = raw_line[pos:].strip()
+                cmt = rem if rem.startswith("--") else None
+                if cmt is not None:
+                    pos = n
+                is_pub = (imp_vis == "public") if uses_mod else (imp_vis != "private")
+                imports.append(
+                    ImportStmt(
+                        imp_line, normalize_module_ident(raw_tok), is_pub, imp_meta, state == 4, cmt
+                    )
+                )
+                seen_imp, state = True, 0
+        if stop:
             break
-    return uses_module_system, imports
+    return uses_mod, imports
 
 
 def parse_imports_text(text: str) -> tuple[bool, list[ImportStmt]]:
@@ -450,7 +545,7 @@ def split_lean_file(text: str) -> ParsedLeanFile:
             seen_import = True
             last_hdr_idx = i
             entry = ImportEntry(
-                module=m.group(4),
+                module=normalize_module_ident(m.group(4)),
                 is_public=(m.group(1) == "public"),
                 is_meta=(m.group(2) is not None),
                 is_all=(m.group(3) is not None),
@@ -500,13 +595,16 @@ def split_lean_file(text: str) -> ParsedLeanFile:
     )
 
 
-_STRIP_NORMAL_RE = re.compile(r'--|/-|"|\'')
+_STRIP_NORMAL_RE = re.compile(r'--|/-|"|\'|«')
+_STRIP_INTERP_CODE_RE = re.compile(r'--|/-|"|\'|«|\{|\}')
 _STRIP_COMMENT_RE = re.compile(r'/-|-/')
 _STRIP_STR_RE = re.compile(r'\\|"')
+_STRIP_INTERP_STR_RE = re.compile(r'\\|"|\{')
+_GUILLEMET_SANITIZE_RE = re.compile(r'["\'/{}\-\\]')
 
 
 def _strip_lean_lines(src: str) -> tuple[str, list[bool]]:
-    """Strip Lean comments, strings, and char literals; also flag top-level doc opens."""
+    """Strip Lean comments, normal/raw/interpolated strings, and char literals; flag doc opens."""
     out: list[str] = []
     doc_opens: list[bool] = []
     cur_doc = False
@@ -514,11 +612,15 @@ def _strip_lean_lines(src: str) -> tuple[str, list[bool]]:
     n = len(src)
     depth = 0
     in_str = False
+    in_interp_str = False
+    interp_braces: list[int] = []
     find_nl = src.find
     count_nl = src.count
     search_normal = _STRIP_NORMAL_RE.search
+    search_interp_code = _STRIP_INTERP_CODE_RE.search
     search_comment = _STRIP_COMMENT_RE.search
     search_str = _STRIP_STR_RE.search
+    search_interp_str = _STRIP_INTERP_STR_RE.search
 
     def _record_newlines(nl_cnt: int, *, emit: bool) -> None:
         nonlocal cur_doc
@@ -545,63 +647,123 @@ def _strip_lean_lines(src: str) -> tuple[str, list[bool]]:
             i = pos + 2
             continue
 
-        if in_str:
-            m = search_str(src, i)
+        if in_str or in_interp_str:
+            m = (search_str if in_str else search_interp_str)(src, i)
             pos = m.start() if m else n
             _record_newlines(count_nl("\n", i, pos), emit=True)
             if m is None:
                 break
-            if src[pos] == "\\":
+            ch_s = src[pos]
+            if ch_s == "\\":
                 if pos + 1 < n:
                     if src[pos + 1] == "\n":
-                        out.append("\n")
-                        doc_opens.append(cur_doc)
-                        cur_doc = False
+                        _record_newlines(1, emit=True)
                     i = pos + 2
                 else:
                     i = pos + 1
+            elif ch_s == '"':
+                in_str = in_interp_str = False
+                i = pos + 1
             else:
-                in_str = False
+                out.append(" {")
+                interp_braces.append(1)
+                in_interp_str = False
                 i = pos + 1
             continue
 
-        m = search_normal(src, i)
+        m = (search_interp_code if interp_braces else search_normal)(src, i)
         if m is None:
             out.append(src[i:])
             _record_newlines(count_nl("\n", i, n), emit=False)
             break
 
         pos = m.start()
+        ch = src[pos]
+        if ch == '"':
+            h = pos
+            while h > i and src[h - 1] == "#":
+                h -= 1
+            if (
+                h > i
+                and src[h - 1] == "r"
+                and (h - 1 == 0 or not (src[h - 2].isalnum() or src[h - 2] in "_'!?"))
+            ):
+                r_start = h - 1
+                if r_start > i:
+                    out.append(src[i:r_start])
+                    _record_newlines(count_nl("\n", i, r_start), emit=False)
+                out.append('""')
+                n_hashes = pos - h
+                close_delim = '"' + ("#" * n_hashes)
+                end_pos = find_nl(close_delim, pos + 1)
+                if end_pos == -1:
+                    _record_newlines(count_nl("\n", pos + 1, n), emit=True)
+                    break
+                _record_newlines(count_nl("\n", pos + 1, end_pos), emit=True)
+                i = end_pos + 1 + n_hashes
+                continue
+
         if pos > i:
             out.append(src[i:pos])
             _record_newlines(count_nl("\n", i, pos), emit=False)
 
-        ch = src[pos]
         if ch == "-":
             nl = find_nl("\n", pos + 2)
             if nl == -1:
                 break
             i = nl
         elif ch == "/":
-            if pos + 2 < n and src[pos + 2] in ("!", "-"):
+            if not interp_braces and pos + 2 < n and src[pos + 2] in ("!", "-"):
                 cur_doc = True
             depth = 1
             i = pos + 2
         elif ch == '"':
-            in_str = True
-            out.append('""')
+            if pos >= 2 and src[pos - 1] == "!" and (src[pos - 2].isalnum() or src[pos - 2] in "_'"):
+                in_interp_str = True
+                out.append('""')
+                i = pos + 1
+            else:
+                in_str = True
+                out.append('""')
+                i = pos + 1
+        elif ch == "«":
+            end_g = find_nl("»", pos + 1)
+            if end_g == -1:
+                out.append("«")
+                i = pos + 1
+            else:
+                inner = src[pos + 1 : end_g]
+                _record_newlines(count_nl("\n", pos + 1, end_g), emit=False)
+                out.append("«" + _GUILLEMET_SANITIZE_RE.sub("_", inner) + "»")
+                i = end_g + 1
+        elif ch == "{":
+            interp_braces[-1] += 1
+            out.append("{")
+            i = pos + 1
+        elif ch == "}":
+            interp_braces[-1] -= 1
+            if interp_braces[-1] == 0:
+                interp_braces.pop()
+                out.append('} ""')
+                in_interp_str = True
+            else:
+                out.append("}")
             i = pos + 1
         else:
             if pos == 0 or not (src[pos - 1].isalnum() or src[pos - 1] in "_'"):
-                if pos + 2 < n and src[pos + 1] == "\\":
-                    j = pos + 2
+                if pos + 3 < n and src[pos + 1] == "\\" and src[pos + 2] != "\n":
+                    j = pos + 3
                     while j < n and src[j] != "\n" and src[j] != "'" and j - pos < 12:
                         j += 1
                     if j < n and src[j] == "'":
                         out.append("''")
                         i = j + 1
                         continue
-                elif pos + 2 < n and src[pos + 1] != "\n" and src[pos + 2] == "'":
+                elif (
+                    pos + 2 < n
+                    and src[pos + 1] not in ("\\", "\n", "'")
+                    and src[pos + 2] == "'"
+                ):
                     out.append("''")
                     i = pos + 3
                     continue
@@ -744,9 +906,10 @@ def check_headlines_static(root: Path) -> list[str]:
 
 
 _AUDIT_BANNED_PRE_RE = re.compile(
-    r"\b(?:sorry|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat"
-    r"|trustCompiler|axiom|opaque)\b|\+native"
+    r"\b(?:sorry|sorryAx|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat"
+    r"|trustCompiler|elabAxiom|axiom|opaque)\b|\+native|\bnative\s*:=\s*true\b"
 )
+_MULTILINE_NATIVE_CFG_RE = re.compile(r"\bnative\s*:=\s*true\b")
 _WEIRD_NEWLINES = ("\r", "\x0b", "\x0c", "\x85", "\u2028", "\u2029")
 UNSAFE_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_'.])unsafe(?![A-Za-z0-9_'])")
 
@@ -810,6 +973,19 @@ def audit_lean_source(
     proof_long_theorems: list[dict[str, object]] = []
     long_decls: list[dict[str, object]] = []
 
+    _, header_imps = parse_imports_text(text)
+    header_all_lines: set[int] = set()
+    for imp in header_imps:
+        if not imp.is_all:
+            continue
+        header_all_lines.add(imp.line)
+        import_all_lines.append(imp.line)
+        total_import_all += 1
+        if is_proof_shard:
+            proof_import_all.append(imp.line)
+        if imp.is_public or imp.module == "LeanQbe" or imp.module.startswith("LeanQbe."):
+            bad_import_all.append(imp.line)
+
     cleaned, doc_opens = _strip_lean_lines(text)
     if "@[" in cleaned and ("extern" in cleaned or "implemented_by" in cleaned):
         for m in BANNED_ATTR_RE.finditer(cleaned):
@@ -817,7 +993,11 @@ def audit_lean_source(
             if full is not None and is_allowed_extern_attr(rel_path, full.group(0)):
                 continue
             lineno = cleaned.count("\n", 0, m.start()) + 1
-            banned_by_line.setdefault(lineno, m.group(0).replace("\n", " ")[:90])
+            banned_by_line.setdefault(lineno, m.group(0).replace("\n", " ")[:120])
+    if "native" in cleaned and "true" in cleaned:
+        for m in _MULTILINE_NATIVE_CFG_RE.finditer(cleaned):
+            lineno = cleaned.count("\n", 0, m.start()) + 1
+            banned_by_line.setdefault(lineno, m.group(0).replace("\n", " ")[:120])
 
     cleaned_lines = cleaned.splitlines()
     # Pad if trailing newline edge cases cause a mismatch.
@@ -897,7 +1077,7 @@ def audit_lean_source(
             ):
                 _flush_decl()
 
-        if has_import_all and "import" in code and "all" in code:
+        if has_import_all and idx not in header_all_lines and "import" in code and "all" in code:
             if BAD_IMPORT_ALL_RE.match(code):
                 bad_import_all.append(idx)
             if ANY_IMPORT_ALL_RE.match(code):
@@ -910,7 +1090,7 @@ def audit_lean_source(
             or AXIOM_DECL_RE.search(code)
             or (is_polyfill and _POLYFILL_OPAQUE_RE.search(code))
         ):
-            banned_by_line.setdefault(idx, code[:90])
+            banned_by_line.setdefault(idx, code[:120])
 
         has_expose = has_expose_text and ("expose" in code) and bool(EXPOSE_ATTR_RE.search(code))
 
@@ -1071,8 +1251,8 @@ ARM_PFX: tuple[str, ...] = (
 EXE_ROOT_TO_TARGET: dict[str, str] = {"Main": "leanqbe", "MainArm64": "leanqbe-arm64"}
 
 FORBIDDEN_TOKENS_PRE_RE = re.compile(
-    r"\b(?:sorry|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat"
-    r"|trustCompiler|axiom|implemented_by|extern)\b|\+native"
+    r"\b(?:sorry|sorryAx|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat"
+    r"|trustCompiler|elabAxiom|axiom|implemented_by|extern)\b|\+native|\bnative\s*:=\s*true\b"
 )
 FORBIDDEN_CLASS0_RE = re.compile(
     r"^(?:lakefile\.toml|lean-toolchain|lake-manifest\.json"
@@ -1443,14 +1623,38 @@ def _scan_import_all_one(args: tuple[str, str]) -> list[tuple[str, ImportStmt]]:
     return [(rel_str, imp) for imp in imps if imp.is_all]
 
 
+_DEFAULT_MODSYS_IMPORT_ALL_ROOTS: tuple[str, ...] = (
+    "LeanQbe",
+    "LeanQbeTest",
+    "LeanQbeBootstrap0Test",
+)
+_EXTRA_IMPORT_ALL_ROOTS: tuple[str, ...] = (
+    "bv_decide_qbe",
+    "sundance_tactic",
+    "tier1",
+    "attest",
+    "examples",
+    "bench/grind_checkers",
+)
+IMPORT_ALL_SCAN_ROOTS: tuple[str, ...] = (
+    *_DEFAULT_MODSYS_IMPORT_ALL_ROOTS,
+    *_EXTRA_IMPORT_ALL_ROOTS,
+)
+
+
 def scan_import_all_sites(
     root: Path,
     *,
-    roots: tuple[str, ...] = ("LeanQbe", "LeanQbeTest", "LeanQbeBootstrap0Test"),
+    roots: tuple[str, ...] = IMPORT_ALL_SCAN_ROOTS,
     allowlist: AbstractSet[str] | Mapping[str, AbstractSet[str]] | None = None,
 ) -> list[tuple[str, ImportStmt]]:
     """Return `(rel_path, ImportStmt)` for every non-allowlisted `import all` under `roots`."""
-    present_roots = tuple(r for r in roots if (root / r).is_dir())
+    eff_roots = (
+        IMPORT_ALL_SCAN_ROOTS
+        if roots == _DEFAULT_MODSYS_IMPORT_ALL_ROOTS
+        else roots
+    )
+    present_roots = tuple(r for r in eff_roots if (root / r).is_dir())
     if not present_roots:
         return []
     rel_paths = list_lean_files(
@@ -1458,7 +1662,7 @@ def scan_import_all_sites(
         *present_roots,
         excludes=(
             "Kraken", "LeanQbe/Bedrock2",
-            "native", "archive", ".lake", ".git",
+            "native", "archive", "third_party", ".lake", ".git",
         ),
     )
     root_str = os.fspath(root)
@@ -1813,6 +2017,12 @@ def _scan_forbidden_one(args: tuple[str, str]) -> list[str]:
             or (has_opaque and _POLYFILL_OPAQUE_RE.search(line))
         ):
             hits.append(f"{rel_str}:{lineno}: {line.strip()}")
+    if has_tok and "native" in cleaned and "true" in cleaned:
+        for m in _MULTILINE_NATIVE_CFG_RE.finditer(cleaned):
+            ln_no = cleaned.count(chr(10), 0, m.start()) + 1
+            hit_str = f"{rel_str}:{ln_no}: {m.group(0).replace(chr(10), ' ')}"
+            if hit_str not in hits:
+                hits.append(hit_str)
     if has_tok and "@[" in cleaned and ("extern" in cleaned or "implemented_by" in cleaned):
         for m in BANNED_ATTR_RE.finditer(cleaned):
             full = _ATTR_BLOCK_RE.match(cleaned, m.start())
@@ -1828,6 +2038,7 @@ _SCAN_CACHE_MAX_ENTRIES = 30000
 def _scan_cache_version() -> str:
     """Return a short hash invalidating cached clean verdicts if scanner rules change."""
     h = hashlib.sha256()
+    h.update(b"lexer:v2:r49\0")
     for pat in (
         FORBIDDEN_TOKENS_PRE_RE.pattern,
         BANNED_TOKEN_RE.pattern,
@@ -1836,6 +2047,7 @@ def _scan_cache_version() -> str:
         _ATTR_BLOCK_RE.pattern,
         _EXTERN_C_INLINE_ATTR_RE.pattern,
         _POLYFILL_OPAQUE_RE.pattern,
+        _MULTILINE_NATIVE_CFG_RE.pattern,
     ):
         h.update(pat.encode("utf-8"))
         h.update(b"\0")
@@ -1843,6 +2055,8 @@ def _scan_cache_version() -> str:
         h.update(f"polyfill:{rel}\0".encode("utf-8"))
     for rel in sorted(EXTERN_C_INLINE_FFI_ALLOWLIST):
         h.update(f"ffi:{rel}\0".encode("utf-8"))
+    for rel in sorted(SORRY_AX_NEGATIVE_TEST_ALLOWLIST):
+        h.update(f"sorryax:{rel}\0".encode("utf-8"))
     for rel, toks in sorted(BANNED_TOKEN_ALLOWLIST.items()):
         h.update(f"tok:{rel}:{','.join(sorted(toks))}\0".encode("utf-8"))
     return h.hexdigest()[:16]
@@ -1973,7 +2187,8 @@ def scan_forbidden_tokens(root: Path) -> list[str]:
                 is_allowlisted = (
                     rel_str.lstrip("./") in EXTERN_C_INLINE_POLYFILL_ALLOWLIST
                     or rel_str.lstrip("./") in EXTERN_C_INLINE_FFI_ALLOWLIST
-                    or rel_str in BANNED_TOKEN_ALLOWLIST
+                    or rel_str.lstrip("./") in SORRY_AX_NEGATIVE_TEST_ALLOWLIST
+                    or rel_str.lstrip("./") in BANNED_TOKEN_ALLOWLIST
                 )
                 ckey = f"{sha}:{rel_str}" if is_allowlisted else sha
                 if ckey in clean_keys and os.path.isfile(os.path.join(root_str, rel_str)):
