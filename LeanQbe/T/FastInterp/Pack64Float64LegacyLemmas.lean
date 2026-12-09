@@ -22,60 +22,8 @@ namespace LeanQbe.T.FastInterp
 
 open LeanQbe.T
 
-/-! ## 1. Legacy Symbolic Stepping Tactics -/
-
-local syntax "fstep " ident num : tactic
-local macro_rules
-  | `(tactic| fstep $hseg $i) =>
-    `(tactic| (
-      apply avm_returns_at $hseg $i (by simp [f64uMsb64Canon, f64uRoundPackCanon,
-        f64uAddSlowCanon, f64uAddCanon0, f64uMulCanon0])
-      · simp only [f64uMsb64Canon, f64uRoundPackCanon, f64uAddSlowCanon, f64uAddCanon0,
-          f64uMulCanon0, array_getElem_mk, List.getElem_cons_zero, List.getElem_cons_succ,
-          relocCallInstr, relocInstr, Instr.sem, AVM.dstep, AVM.frameGet, AVM.frameSet,
-          u16_0, u16_1, u16_2, u16_3, u16_4, u16_5, u16_6, u16_7, u16_8, u16_9, u16_10,
-          u8_1, u8_2, u8_3, u8_4, u8_8, u8_16, u8_23, u8_26, u8_32, u8_52,
-          evalCmp_0, evalCmp_1, evalCmp_2, evalCmp_5, ite_prop01_bne0, ite_prop01_eq0,
-          ite01_bne0, ite01_eq0, decide_eq_true_eq, f64_and_m64, f64_shl_mod64, f64_shr_mod64,
-          List.getD_cons_zero, List.getD_cons_succ, List.set_cons_zero, List.set_cons_succ,
-          Nat.add_assoc, Nat.reduceAdd]
-        rfl
-    ))
-
-local syntax "fbr " ident num ident " [" Lean.Parser.Tactic.simpLemma,* "]" : tactic
-local macro_rules
-  | `(tactic| fbr $hseg $i $hb [ $hs,* ]) =>
-    `(tactic| (
-      apply avm_returns_at $hseg $i (by simp [f64uMsb64Canon, f64uRoundPackCanon,
-        f64uAddSlowCanon, f64uAddCanon0, f64uMulCanon0])
-      · simp only [f64uMsb64Canon, f64uRoundPackCanon, f64uAddSlowCanon, f64uAddCanon0,
-          f64uMulCanon0, array_getElem_mk, List.getElem_cons_zero, List.getElem_cons_succ,
-          relocCallInstr, relocInstr, Instr.sem, AVM.dstep, AVM.frameGet, AVM.frameSet,
-          u16_0, u16_1, u16_2, u16_3, u16_4, u16_5, u16_6, u16_7, u16_8, u16_9, u16_10,
-          u64_1_ne_0, u64_0_ne_0, u64_1_eq_0, u64_0_eq_0,
-          ite_prop01_bne0, ite_prop01_eq0, ite01_bne0, ite01_eq0, decide_eq_true_eq,
-          Bool.not_true, Bool.not_false, Bool.false_eq_true, ↓reduceIte,
-          List.getD_cons_zero, List.getD_cons_succ, Nat.add_assoc, Nat.reduceAdd, $hs,*]
-        rfl
-      try (rw [UInt32.toNat_add]; simp only [UInt32.reduceToNat,
-        UInt32.size]; rw [Nat.mod_eq_of_lt (by have _h := $hb; omega)])
-    ))
-
-local syntax "fret " ident num : tactic
-local macro_rules
-  | `(tactic| fret $hseg $i) =>
-    `(tactic| (
-      exact avm_returns_ret
-        (by rw [$hseg $i (by simp [f64uMsb64Canon, f64uRoundPackCanon,
-          f64uAddSlowCanon, f64uAddCanon0, f64uMulCanon0])]; rfl)
-        (by simp only [AVM.frameGet, u16_0, u16_1, u16_2, u16_3, u16_4, u16_5, u16_6, u16_7,
-          u16_8, u16_9, u16_10, List.getD_cons_zero, List.getD_cons_succ])
-    ))
-
-/-! ## 2. Exact Symbolic Verification of `f64u_round_pack`, `f64u_add_slow`, `f64u_add`,
+/-! ## 1. Exact Symbolic Verification of `f64u_round_pack`, `f64u_add_slow`, `f64u_add`,
 and `f64u_mul` -/
-
-private theorem f64uMsb64Canon_eq_rb64 : f64uMsb64Canon = f64uMsb64CanonRB64 := rfl
 
 private theorem f64uRoundPack_tail_exact {P : Prog} {e : UInt32} {fnMap : Array UInt32}
     {msbSlot : UInt32}
@@ -122,21 +70,21 @@ private theorem f64uRoundPack_tail_exact {P : Prog} {e : UInt32} {fnMap : Array 
              else (exp <<< 52) ||| (m1 &&& 4503599627370495)
            else (exp <<< 52) ||| (mn &&& 4503599627370495)) m := by
     intro v2' v3' v4' v5'
-    fstep hseg 41
+    f64_step hseg 41
     by_cases hinf : 2047 ≤ exp
     · simp only [hinf, ↓reduceIte]
-      fbr hseg 42 hbd [hinf]
-      fstep hseg 62; fret hseg 63
+      f64_br hseg 42 hbd [hinf]
+      f64_step hseg 62; f64_ret hseg 63
     · simp only [hinf, ↓reduceIte]
-      fbr hseg 42 hbd [hinf]
-      fstep hseg 43; fstep hseg 44; fstep hseg 45
+      f64_br hseg 42 hbd [hinf]
+      f64_step hseg 43 44 45
       let rem := sig &&& 7
       let mn := sig >>> 3
       have h49 : ∀ (eP mP a2 a3 a4 a5 : UInt64),
           AvmReturns P ⟨e.toNat + 49, [eP, mP, a2, a3, a4, a5], 1, m, stk⟩
             ((eP <<< 52) ||| (mP &&& 4503599627370495)) m := by
         intro eP mP a2 a3 a4 a5
-        fstep hseg 49; fstep hseg 50; fstep hseg 51; fret hseg 52
+        f64_step hseg 49 50 51; f64_ret hseg 52
       have h53 : ∀ (a2 a3 a4 a5 : UInt64),
           AvmReturns P ⟨e.toNat + 53, [exp, mn, a2, a3, a4, a5], 1, m, stk⟩
             (let m1 := mn + 1
@@ -147,49 +95,49 @@ private theorem f64uRoundPack_tail_exact {P : Prog} {e : UInt32} {fnMap : Array 
                else (exp2 <<< 52) ||| (m2 &&& 4503599627370495)
              else (exp <<< 52) ||| (m1 &&& 4503599627370495)) m := by
         intro a2 a3 a4 a5; dsimp only
-        fstep hseg 53; fstep hseg 54
+        f64_step hseg 53 54
         by_cases hov : 9007199254740992 ≤ mn + 1
         · simp only [hov, ↓reduceIte]
-          fbr hseg 55 hbd [hov]
-          fstep hseg 56; fstep hseg 57; fstep hseg 58
+          f64_br hseg 55 hbd [hov]
+          f64_step hseg 56 57 58
           by_cases hinf2 : 2047 ≤ exp + 1
           · simp only [hinf2, ↓reduceIte]
-            fbr hseg 59 hbd [hinf2]
-            fstep hseg 60; fret hseg 61
+            f64_br hseg 59 hbd [hinf2]
+            f64_step hseg 60; f64_ret hseg 61
           · simp only [hinf2, ↓reduceIte]
-            fbr hseg 59 hbd [hinf2]
+            f64_br hseg 59 hbd [hinf2]
             exact h49 _ _ _ _ _ _
         · simp only [hov, ↓reduceIte]
-          fbr hseg 55 hbd [hov]
+          f64_br hseg 55 hbd [hov]
           exact h49 _ _ _ _ _ _
       by_cases h5 : 5 ≤ rem
       · simp only [rem, h5, decide_true, Bool.true_or, ↓reduceIte]
-        fbr hseg 46 hbd [rem, h5]
+        f64_br hseg 46 hbd [rem, h5]
         exact h53 _ _ _ _
       · have h5f : decide (5 ≤ rem) = false := decide_eq_false h5
-        fbr hseg 46 hbd [rem, h5]
+        f64_br hseg 46 hbd [rem, h5]
         by_cases h4 : (rem == 4) = true
-        · fbr hseg 47 hbd [rem, bne_of_beq_true h4]
+        · f64_br hseg 47 hbd [rem, bne_of_beq_true h4]
           by_cases hodd : ((mn &&& 1) != 0) = true
           · simp only [rem, mn, h5f, h4, hodd, Bool.and_true, Bool.false_or, ↓reduceIte]
-            fbr hseg 48 hbd [mn, hodd]
+            f64_br hseg 48 hbd [mn, hodd]
             exact h53 _ _ _ _
           · have hoddf : ((mn &&& 1) != 0) = false := Bool.eq_false_iff.mpr hodd
             simp only [rem, mn, h5f, h4, hoddf, Bool.and_false, Bool.or_self, Bool.false_eq_true,
               ↓reduceIte]
-            fbr hseg 48 hbd [mn, hoddf]
+            f64_br hseg 48 hbd [mn, hoddf]
             exact h49 _ _ _ _ _ _
         · have h4f : (rem == 4) = false := Bool.eq_false_iff.mpr h4
           simp only [rem, h5f, h4f, Bool.false_and, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
-          fbr hseg 47 hbd [rem, bne_of_beq_false h4f]
+          f64_br hseg 47 hbd [rem, bne_of_beq_false h4f]
           exact h49 _ _ _ _ _ _
   by_cases he1 : (exp == 1) = true
-  · fbr hseg 27 hbd [bne_of_beq_true he1]
-    fstep hseg 28
+  · f64_br hseg 27 hbd [bne_of_beq_true he1]
+    f64_step hseg 28
     by_cases hslt : sig < 36028797018963968
     · simp only [he1, hslt, decide_true, Bool.and_true, ↓reduceIte]
-      fbr hseg 29 hbd [hslt]
-      fstep hseg 30; fstep hseg 31; fstep hseg 32
+      f64_br hseg 29 hbd [hslt]
+      f64_step hseg 30 31 32
       let rem := sig &&& 7
       let mn := sig >>> 3
       have h37 : ∀ (a1 a2 a3 a4 a5 : UInt64),
@@ -197,43 +145,43 @@ private theorem f64uRoundPack_tail_exact {P : Prog} {e : UInt32} {fnMap : Array 
             (let m1 := mn + 1
              if m1 == 4503599627370496 then 4503599627370496 else m1) m := by
         intro a1 a2 a3 a4 a5; dsimp only
-        fstep hseg 37
+        f64_step hseg 37
         by_cases hcar : (mn + 1 == 4503599627370496) = true
         · simp only [hcar, ↓reduceIte]
-          fbr hseg 38 hbd [bne_of_beq_true hcar]
-          fstep hseg 39; fret hseg 40
+          f64_br hseg 38 hbd [bne_of_beq_true hcar]
+          f64_step hseg 39; f64_ret hseg 40
         · have hcarf : (mn + 1 == 4503599627370496) = false := Bool.eq_false_iff.mpr hcar
           simp only [hcarf, Bool.false_eq_true, ↓reduceIte]
-          fbr hseg 38 hbd [bne_of_beq_false hcarf]
-          fret hseg 36
+          f64_br hseg 38 hbd [bne_of_beq_false hcarf]
+          f64_ret hseg 36
       by_cases h5 : 5 ≤ rem
       · simp only [rem, h5, decide_true, Bool.true_or, ↓reduceIte]
-        fbr hseg 33 hbd [rem, h5]
+        f64_br hseg 33 hbd [rem, h5]
         exact h37 _ _ _ _ _
       · have h5f : decide (5 ≤ rem) = false := decide_eq_false h5
-        fbr hseg 33 hbd [rem, h5]
+        f64_br hseg 33 hbd [rem, h5]
         by_cases h4 : (rem == 4) = true
-        · fbr hseg 34 hbd [rem, bne_of_beq_true h4]
+        · f64_br hseg 34 hbd [rem, bne_of_beq_true h4]
           by_cases hodd : ((mn &&& 1) != 0) = true
           · simp only [rem, mn, h5f, h4, hodd, Bool.and_true, Bool.false_or, ↓reduceIte]
-            fbr hseg 35 hbd [mn, hodd]
+            f64_br hseg 35 hbd [mn, hodd]
             exact h37 _ _ _ _ _
           · have hoddf : ((mn &&& 1) != 0) = false := Bool.eq_false_iff.mpr hodd
             simp only [rem, mn, h5f, h4, hoddf, Bool.and_false, Bool.or_self, Bool.false_eq_true,
               ↓reduceIte]
-            fbr hseg 35 hbd [mn, hoddf]
-            fret hseg 36
+            f64_br hseg 35 hbd [mn, hoddf]
+            f64_ret hseg 36
         · have h4f : (rem == 4) = false := Bool.eq_false_iff.mpr h4
           simp only [rem, h5f, h4f, Bool.false_and, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
-          fbr hseg 34 hbd [rem, bne_of_beq_false h4f]
-          fret hseg 36
+          f64_br hseg 34 hbd [rem, bne_of_beq_false h4f]
+          f64_ret hseg 36
     · have hsltf : decide (sig < 36028797018963968) = false := decide_eq_false hslt
       simp only [he1, hsltf, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
-      fbr hseg 29 hbd [hslt]
+      f64_br hseg 29 hbd [hslt]
       exact h41 _ _ _ _
   · have he1f : (exp == 1) = false := Bool.eq_false_iff.mpr he1
     simp only [he1f, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-    fbr hseg 27 hbd [bne_of_beq_false he1f]
+    f64_br hseg 27 hbd [bne_of_beq_false he1f]
     exact h41 _ _ _ _
 
 private theorem f64uRoundPack_avm_exact {P : Prog} {e eMsb : UInt32} {fnMap : Array UInt32}
@@ -252,59 +200,45 @@ private theorem f64uRoundPack_avm_exact {P : Prog} {e eMsb : UInt32} {fnMap : Ar
   unfold f64uRoundPack
   by_cases hz : (sig == 0) = true
   · simp only [hz, ↓reduceIte]
-    fbr hseg 0 hbd [hz]
-    fstep hseg 64; fret hseg 65
+    f64_br hseg 0 hbd [hz]
+    f64_step hseg 64; f64_ret hseg 65
   · have hzf : (sig == 0) = false := Bool.eq_false_iff.mpr hz
     simp only [hzf, Bool.false_eq_true, ↓reduceIte]
-    fbr hseg 0 hbd [hzf]
-    fstep hseg 1
+    f64_br hseg 0 hbd [hzf]
+    f64_step hseg 1
     by_cases hhi : 72057594037927936 ≤ sig
     · simp only [hhi, ↓reduceIte]
-      fbr hseg 2 hbd [hhi]
-      apply avm_returns_call (hget := by rw [hseg 16 (by simp [f64uRoundPackCanon])]; rfl)
-        (hfn := hmsbFn)
-      · rw [hmsbMeta.1, hmsbMeta.2.1, hmsbMeta.2.2.1, hmsbMeta.2.2.2]
-        simp only [AVM.initFrame, AVM.readSlice, u16_1, u16_5, List.getD_cons_zero,
-          List.getD_cons_succ, List.length_cons, List.length_nil, Nat.reduceAdd, Nat.reduceSub,
-          List.take, List.replicate, List.cons_append, List.nil_append]
-        exact f64uMsb64_avm_exact (f64uMsb64Canon_eq_rb64 ▸ hmsbSeg) sig m _
-      · dsimp only [AVM.writeSlice]
-        simp only [u16_2, List.set_cons_zero, List.set_cons_succ, Nat.add_assoc, Nat.reduceAdd]
-        generalize f64uMsb64 sig = msb
-        fstep hseg 17; fstep hseg 18; fstep hseg 19; fstep hseg 20; fstep hseg 21
-        fstep hseg 22; fstep hseg 23; fstep hseg 24; fstep hseg 25; fstep hseg 26
-        exact f64uRoundPack_tail_exact hbd hseg _ _ _ _ _ _ m stk
+      f64_br hseg 2 hbd [hhi]
+      refine avm_call_msb64 hseg 16 (by f64_lt_size) rfl hmsbFn hmsbMeta hmsbSeg ?_
+      simp only [u16_1, u16_2, List.getD_cons_zero, List.getD_cons_succ, List.set_cons_zero,
+        List.set_cons_succ]
+      generalize f64uMsb64 sig = msb
+      f64_step hseg 17 18 19 20 21 22 23 24 25 26
+      exact f64uRoundPack_tail_exact hbd hseg _ _ _ _ _ _ m stk
     · simp only [hhi, ↓reduceIte]
-      fbr hseg 2 hbd [hhi]
-      fstep hseg 3
+      f64_br hseg 2 hbd [hhi]
+      f64_step hseg 3
       by_cases hlo : sig < 36028797018963968
-      · fbr hseg 4 hbd [hlo]
-        fstep hseg 5
+      · f64_br hseg 4 hbd [hlo]
+        f64_step hseg 5
         by_cases he2 : 2 ≤ exp
         · simp only [hlo, he2, decide_true, Bool.and_true, ↓reduceIte]
-          fbr hseg 6 hbd [he2]
-          apply avm_returns_call (hget := by rw [hseg 7 (by simp [f64uRoundPackCanon])]; rfl)
-            (hfn := hmsbFn)
-          · rw [hmsbMeta.1, hmsbMeta.2.1, hmsbMeta.2.2.1, hmsbMeta.2.2.2]
-            simp only [AVM.initFrame, AVM.readSlice, u16_1, u16_5, List.getD_cons_zero,
-              List.getD_cons_succ, List.length_cons, List.length_nil, Nat.reduceAdd, Nat.reduceSub,
-              List.take, List.replicate, List.cons_append, List.nil_append]
-            exact f64uMsb64_avm_exact (f64uMsb64Canon_eq_rb64 ▸ hmsbSeg) sig m _
-          · dsimp only [AVM.writeSlice]
-            simp only [u16_2, List.set_cons_zero, List.set_cons_succ, Nat.add_assoc, Nat.reduceAdd]
-            generalize f64uMsb64 sig = msb
-            fstep hseg 8; fstep hseg 9; fstep hseg 10; fstep hseg 11; fstep hseg 12
-            fstep hseg 13; fstep hseg 14
-            fbr hseg 15 hbd []
-            exact f64uRoundPack_tail_exact hbd hseg _ _ _ _ _ _ m stk
+          f64_br hseg 6 hbd [he2]
+          refine avm_call_msb64 hseg 7 (by f64_lt_size) rfl hmsbFn hmsbMeta hmsbSeg ?_
+          simp only [u16_1, u16_2, List.getD_cons_zero, List.getD_cons_succ, List.set_cons_zero,
+            List.set_cons_succ]
+          generalize f64uMsb64 sig = msb
+          f64_step hseg 8 9 10 11 12 13 14
+          f64_br hseg 15 hbd []
+          exact f64uRoundPack_tail_exact hbd hseg _ _ _ _ _ _ m stk
         · have he2f : decide (2 ≤ exp) = false := decide_eq_false he2
           simp only [hlo, he2f, decide_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
-          fbr hseg 6 hbd [he2]
+          f64_br hseg 6 hbd [he2]
           simpa only [hlo, decide_true, Bool.and_true] using
             f64uRoundPack_tail_exact hbd hseg exp sig _ _ _ _ m stk
       · have hlof : decide (sig < 36028797018963968) = false := decide_eq_false hlo
         simp only [hlof, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-        fbr hseg 4 hbd [hlo]
+        f64_br hseg 4 hbd [hlo]
         simpa only [hlof, Bool.and_false, Bool.false_eq_true, ↓reduceIte] using
           f64uRoundPack_tail_exact hbd hseg exp sig _ _ _ _ m stk
 
@@ -328,31 +262,30 @@ private theorem f64uAddSlow_avm_exact {P : Prog} {e eRp eMsb : UInt32} {fnMap : 
   unfold f64uAddSlow
   by_cases ha0 : (a == 0) = true
   · simp only [ha0, ↓reduceIte]
-    fbr hseg 0 hbd [ha0]; fret hseg 43
+    f64_br hseg 0 hbd [ha0]; f64_ret hseg 43
   · have ha0f : (a == 0) = false := Bool.eq_false_iff.mpr ha0
     simp only [ha0f, Bool.false_eq_true, ↓reduceIte]
-    fbr hseg 0 hbd [ha0f]
+    f64_br hseg 0 hbd [ha0f]
     by_cases hb0 : (b == 0) = true
     · simp only [hb0, ↓reduceIte]
-      fbr hseg 1 hbd [hb0]; fret hseg 42
+      f64_br hseg 1 hbd [hb0]; f64_ret hseg 42
     · have hb0f : (b == 0) = false := Bool.eq_false_iff.mpr hb0
       simp only [hb0f, Bool.false_eq_true, ↓reduceIte]
-      fbr hseg 1 hbd [hb0f]
-      fstep hseg 2; fstep hseg 3; fstep hseg 4
+      f64_br hseg 1 hbd [hb0f]
+      f64_step hseg 2 3 4
       generalize haa : (if a < b then b else a) = aa
       generalize hbb : (if a < b then a else b) = bb
       have hpair : (if a < b then (b, a) else (a, b)) = (aa, bb) := by
         split <;> simp [← haa, ← hbb, *]
       rw [hpair]; dsimp only
-      fstep hseg 5; fstep hseg 6
+      f64_step hseg 5 6
       let ea := aa >>> 52
       by_cases hinf : 2047 ≤ ea
       · simp only [ea, hinf, ↓reduceIte]
-        fbr hseg 7 hbd [ea, hinf]; fret hseg 41
+        f64_br hseg 7 hbd [ea, hinf]; f64_ret hseg 41
       · simp only [ea, hinf, ↓reduceIte]
-        fbr hseg 7 hbd [ea, hinf]
-        fstep hseg 8; fstep hseg 9; fstep hseg 10; fstep hseg 11; fstep hseg 12; fstep hseg 13
-        fstep hseg 14; fstep hseg 15; fstep hseg 16; fstep hseg 17; fstep hseg 18; fstep hseg 19
+        f64_br hseg 7 hbd [ea, hinf]
+        f64_step hseg 8 9 10 11 12 13 14 15 16 17 18 19
         generalize hma : (if (ea == 0) = true then (aa &&& 4503599627370495) <<< 3
           else ((aa &&& 4503599627370495) ||| 4503599627370496) <<< 3) = ma
         generalize hdea : (if (ea == 0) = true then (1 : UInt64) else ea) = dea
@@ -360,9 +293,9 @@ private theorem f64uAddSlow_avm_exact {P : Prog} {e eRp eMsb : UInt32} {fnMap : 
         let sh := dea - 1
         by_cases hsh57 : 57 ≤ sh
         · simp only [sh, hsh57, ↓reduceIte]
-          fbr hseg 20 hbd [sh, hsh57]; fret hseg 40
+          f64_br hseg 20 hbd [sh, hsh57]; f64_ret hseg 40
         · simp only [sh, hsh57, ↓reduceIte]
-          fbr hseg 20 hbd [sh, hsh57]
+          f64_br hseg 20 hbd [sh, hsh57]
           have h29 : ∀ (sb a2 a3 a6 a7 : UInt64),
               AvmReturns P ⟨e.toNat + 29,
                 [sb, dea, a2, a3, if (ea == 0) = true then 1 else 0, ma, a6, a7], 1, m, stk⟩
@@ -371,48 +304,39 @@ private theorem f64uAddSlow_avm_exact {P : Prog} {e eRp eMsb : UInt32} {fnMap : 
                    if 36028797018963968 ≤ sum then f64uRoundPack 1 sum else sum >>> 3
                  else f64uRoundPack dea sum) m := by
             intro sb a2 a3 a6 a7; dsimp only
-            fstep hseg 29
+            f64_step hseg 29
             by_cases hea0 : (ea == 0) = true
             · simp only [hea0, ↓reduceIte]
-              fbr hseg 30 hbd [hea0]
-              fstep hseg 33
+              f64_br hseg 30 hbd [hea0]
+              f64_step hseg 33
               by_cases hge55 : 36028797018963968 ≤ ma + sb
               · simp only [hge55, ↓reduceIte]
-                fbr hseg 34 hbd [hge55]
-                fstep hseg 37
-                apply avm_returns_call (hget := by rw [hseg 38 (by decide)]; rfl) (hfn := hrpFn)
-                · rw [hrpMeta.1, hrpMeta.2.1, hrpMeta.2.2.1, hrpMeta.2.2.2]
-                  simp only [AVM.initFrame, AVM.readSlice, u16_1, u16_2, u16_6, List.getD_cons_zero,
-                    List.getD_cons_succ, List.length_cons, List.length_nil, Nat.reduceAdd,
-                    Nat.reduceSub, List.take, List.replicate, List.cons_append, List.nil_append]
-                  exact f64uRoundPack_avm_exact hbdRp hrpSeg hmsbFn hmsbMeta hmsbSeg 1 (ma + sb) m _
-                · dsimp only [AVM.writeSlice]
-                  simp only [u16_0, List.set_cons_zero, Nat.add_assoc, Nat.reduceAdd]
-                  fret hseg 39
+                f64_br hseg 34 hbd [hge55]
+                f64_step hseg 37
+                refine avm_call2_6_ret hseg 38 (by f64_lt_size) rfl (by f64_lt_size) rfl
+                  hrpFn hrpMeta ?_
+                simp only [u16_1, List.getD_cons_zero, List.getD_cons_succ, Nat.reduceAdd]
+                exact f64uRoundPack_avm_exact hbdRp hrpSeg hmsbFn hmsbMeta hmsbSeg
+                  1 (ma + sb) m _
               · simp only [hge55, ↓reduceIte]
-                fbr hseg 34 hbd [hge55]
-                fstep hseg 35; fret hseg 36
+                f64_br hseg 34 hbd [hge55]
+                f64_step hseg 35; f64_ret hseg 36
             · have hea0f : (ea == 0) = false := Bool.eq_false_iff.mpr hea0
               simp only [hea0f, Bool.false_eq_true, ↓reduceIte]
-              fbr hseg 30 hbd [hea0f]
-              apply avm_returns_call (hget := by rw [hseg 31 (by decide)]; rfl) (hfn := hrpFn)
-              · rw [hrpMeta.1, hrpMeta.2.1, hrpMeta.2.2.1, hrpMeta.2.2.2]
-                simp only [AVM.initFrame, AVM.readSlice, u16_1, u16_2, u16_6, List.getD_cons_zero,
-                  List.getD_cons_succ, List.length_cons, List.length_nil, Nat.reduceAdd,
-                  Nat.reduceSub, List.take, List.replicate, List.cons_append, List.nil_append]
-                exact f64uRoundPack_avm_exact hbdRp hrpSeg hmsbFn hmsbMeta hmsbSeg dea (ma + sb) m _
-              · dsimp only [AVM.writeSlice]
-                simp only [u16_0, List.set_cons_zero, Nat.add_assoc, Nat.reduceAdd]
-                fret hseg 32
+              f64_br hseg 30 hbd [hea0f]
+              refine avm_call2_6_ret hseg 31 (by f64_lt_size) rfl (by f64_lt_size) rfl
+                hrpFn hrpMeta ?_
+              simp only [u16_1, List.getD_cons_zero, List.getD_cons_succ, Nat.reduceAdd]
+              exact f64uRoundPack_avm_exact hbdRp hrpSeg hmsbFn hmsbMeta hmsbSeg
+                dea (ma + sb) m _
           by_cases hsh0 : (sh == 0) = true
           · simp only [sh, hsh0, ↓reduceIte]
-            fbr hseg 21 hbd [sh, hsh0]
+            f64_br hseg 21 hbd [sh, hsh0]
             exact h29 mb _ _ _ _
           · have hsh0f : (sh == 0) = false := Bool.eq_false_iff.mpr hsh0
             simp only [sh, hsh0f, Bool.false_eq_true, ↓reduceIte]
-            fbr hseg 21 hbd [sh, hsh0f]
-            fstep hseg 22; fstep hseg 23; fstep hseg 24; fstep hseg 25
-            fstep hseg 26; fstep hseg 27; fstep hseg 28
+            f64_br hseg 21 hbd [sh, hsh0f]
+            f64_step hseg 22 23 24 25 26 27 28
             exact h29 _ _ _ _ _
 
 private theorem f64uAdd_avm_exact {P : Prog} {e eSl eRp eMsb : UInt32} {fnMap : Array UInt32}
@@ -438,64 +362,49 @@ private theorem f64uAdd_avm_exact {P : Prog} {e eSl eRp eMsb : UInt32} {fnMap : 
     AvmReturns P ⟨e.toNat, [a, b, r2, r3, r4], 1, m, stk⟩ (f64uAdd a b) m := by
   rw [show e.toNat = e.toNat + 0 by omega]
   unfold f64uAdd
-  fstep hseg 0; fstep hseg 1; fstep hseg 2
+  f64_step hseg 0 1 2
   generalize haa : (if b ≤ a then a else b) = aa
   generalize hbb : (if b ≤ a then b else a) = bb
   have hpair : (if b ≤ a then (a, b) else (b, a)) = (aa, bb) := by
     split <;> simp [← haa, ← hbb, *]
   rw [hpair]; dsimp only
-  fstep hseg 3; fstep hseg 4
+  f64_step hseg 3 4
   let ea := aa >>> 52
   let eb := bb >>> 52
   by_cases heb0 : (eb == 0) = true
   · simp only [eb, heb0, ↓reduceIte]
-    fbr hseg 5 hbd [eb, heb0]
-    apply avm_returns_call (hget := by rw [hseg 54 (by decide)]; rfl) (hfn := hslFn)
-    · rw [hslMeta.1, hslMeta.2.1, hslMeta.2.2.1, hslMeta.2.2.2]
-      simp only [AVM.initFrame, AVM.readSlice, u16_2, u16_8, List.getD_cons_zero,
-        List.getD_cons_succ, List.length_cons, List.length_nil, Nat.reduceAdd, Nat.reduceSub,
-        List.take, List.replicate, List.cons_append, List.nil_append]
-      exact f64uAddSlow_avm_exact hbdSl hbdRp hslSeg hrpFn hrpMeta hrpSeg hmsbFn hmsbMeta hmsbSeg
-        aa bb m _
-    · dsimp only [AVM.writeSlice]
-      simp only [u16_0, List.set_cons_zero, Nat.add_assoc, Nat.reduceAdd]
-      fret hseg 55
+    f64_br hseg 5 hbd [eb, heb0]
+    refine avm_call2_8_ret hseg 54 (by f64_lt_size) rfl (by f64_lt_size) rfl hslFn hslMeta ?_
+    simp only [u16_2, List.getD_cons_zero, List.getD_cons_succ, Nat.reduceAdd]
+    exact f64uAddSlow_avm_exact hbdSl hbdRp hslSeg hrpFn hrpMeta hrpSeg hmsbFn hmsbMeta hmsbSeg
+      aa bb m _
   · have heb0f : (eb == 0) = false := Bool.eq_false_iff.mpr heb0
     simp only [eb, heb0f, Bool.false_eq_true, ↓reduceIte]
-    fbr hseg 5 hbd [eb, heb0f]
-    fstep hseg 6
+    f64_br hseg 5 hbd [eb, heb0f]
+    f64_step hseg 6
     by_cases hinf : 2047 ≤ ea
     · simp only [ea, hinf, ↓reduceIte]
-      fbr hseg 7 hbd [ea, hinf]
-      apply avm_returns_call (hget := by rw [hseg 52 (by decide)]; rfl) (hfn := hslFn)
-      · rw [hslMeta.1, hslMeta.2.1, hslMeta.2.2.1, hslMeta.2.2.2]
-        simp only [AVM.initFrame, AVM.readSlice, u16_2, u16_8, List.getD_cons_zero,
-          List.getD_cons_succ, List.length_cons, List.length_nil, Nat.reduceAdd, Nat.reduceSub,
-          List.take, List.replicate, List.cons_append, List.nil_append]
-        exact f64uAddSlow_avm_exact hbdSl hbdRp hslSeg hrpFn hrpMeta hrpSeg hmsbFn hmsbMeta hmsbSeg
-          aa bb m _
-      · dsimp only [AVM.writeSlice]
-        simp only [u16_0, List.set_cons_zero, Nat.add_assoc, Nat.reduceAdd]
-        fret hseg 53
+      f64_br hseg 7 hbd [ea, hinf]
+      refine avm_call2_8_ret hseg 52 (by f64_lt_size) rfl (by f64_lt_size) rfl hslFn hslMeta ?_
+      simp only [u16_2, List.getD_cons_zero, List.getD_cons_succ, Nat.reduceAdd]
+      exact f64uAddSlow_avm_exact hbdSl hbdRp hslSeg hrpFn hrpMeta hrpSeg hmsbFn hmsbMeta hmsbSeg
+        aa bb m _
     · simp only [ea, hinf, ↓reduceIte]
-      fbr hseg 7 hbd [ea, hinf]
-      fstep hseg 8; fstep hseg 9
+      f64_br hseg 7 hbd [ea, hinf]
+      f64_step hseg 8 9
       let sh := ea - eb
       by_cases hsh57 : 57 ≤ sh
       · simp only [sh, ea, eb, hsh57, ↓reduceIte]
-        fbr hseg 10 hbd [sh, ea, eb, hsh57]; fret hseg 51
+        f64_br hseg 10 hbd [sh, ea, eb, hsh57]; f64_ret hseg 51
       · simp only [sh, ea, eb, hsh57, ↓reduceIte]
-        fbr hseg 10 hbd [sh, ea, eb, hsh57]
-        fstep hseg 11; fstep hseg 12; fstep hseg 13; fstep hseg 14; fstep hseg 15; fstep hseg 16
-        fstep hseg 17; fstep hseg 18; fstep hseg 19; fstep hseg 20; fstep hseg 21; fstep hseg 22
-        fstep hseg 23; fstep hseg 24; fstep hseg 25
+        f64_br hseg 10 hbd [sh, ea, eb, hsh57]
+        f64_step hseg 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25
         generalize hsum0 :
           (((aa &&& 4503599627370495) ||| 4503599627370496) <<< 3) +
           ((((bb &&& 4503599627370495) ||| 4503599627370496) <<< 3 >>> sh) |||
             if ((((bb &&& 4503599627370495) ||| 4503599627370496) <<< 3) &&&
               ((1 <<< sh) - 1) != 0) = true then 1 else 0) = sum0
-        fstep hseg 26; fstep hseg 27; fstep hseg 28; fstep hseg 29; fstep hseg 30
-        fstep hseg 31; fstep hseg 32
+        f64_step hseg 26 27 28 29 30 31 32
         generalize hsum1 :
           (if 72057594037927936 ≤ sum0 then (sum0 >>> 1) ||| (sum0 &&& 1) else sum0) = sum1
         generalize hexp1 : (if 72057594037927936 ≤ sum0 then ea + 1 else ea) = exp1
@@ -503,14 +412,12 @@ private theorem f64uAdd_avm_exact {P : Prog} {e eSl eRp eMsb : UInt32} {fnMap : 
             else (sum0, ea)) = (sum1, exp1) := by
           split <;> simp [← hsum1, ← hexp1, *]
         rw [hp2]; dsimp only
-        fstep hseg 33; fstep hseg 34; fstep hseg 35; fstep hseg 36; fstep hseg 37
-        fstep hseg 38; fstep hseg 39
+        f64_step hseg 33 34 35 36 37 38 39
         generalize hm1 : ((sum1 >>> 3) +
           (if (5 : UInt64) ≤ (sum1 &&& (7 : UInt64)) + ((sum1 >>> 3) &&& 1) then (1 : UInt64)
             else 0) : UInt64) = m1
-        fstep hseg 40; fstep hseg 41; fstep hseg 42; fstep hseg 43; fstep hseg 44
-        fstep hseg 45; fstep hseg 46; fstep hseg 47; fstep hseg 48; fstep hseg 49
-        fret hseg 50
+        f64_step hseg 40 41 42 43 44 45 46 47 48 49
+        f64_ret hseg 50
 
 private theorem f64uMul_tail_exact {P : Prog} {e eRp eMsb : UInt32} {fnMap : Array UInt32}
     {rpInfo msbInfo : FnInfo}
@@ -563,12 +470,9 @@ private theorem f64uMul_tail_exact {P : Prog} {e eRp eMsb : UInt32} {fnMap : Arr
            let exp := exp + ov
            if 2047 ≤ exp then 9218868437227405312
            else (exp <<< 52) ||| (mn &&& 4503599627370495)) m := by
+  f64_step hseg 34 35 36 37 38 39 40 41 42 43
+  f64_step hseg 44 45 46 47 48 49 50 51 52 53 54
   dsimp only
-  fstep hseg 34; fstep hseg 35; fstep hseg 36; fstep hseg 37
-  fstep hseg 38; fstep hseg 39; fstep hseg 40; fstep hseg 41
-  fstep hseg 42; fstep hseg 43; fstep hseg 44; fstep hseg 45
-  fstep hseg 46; fstep hseg 47; fstep hseg 48; fstep hseg 49
-  fstep hseg 50; fstep hseg 51; fstep hseg 52; fstep hseg 53; fstep hseg 54
   generalize hsig0 :
     (((((ma >>> 26) * (mb >>> 26)) <<< 3) +
       ((((ma &&& (67108863 : UInt64)) * (mb >>> 26) + (ma >>> 26) * (mb &&& (67108863 : UInt64))) +
@@ -581,8 +485,7 @@ private theorem f64uMul_tail_exact {P : Prog} {e eRp eMsb : UInt32} {fnMap : Arr
      else if ((((ma &&& (67108863 : UInt64)) * (mb &&& (67108863 : UInt64))) &&& (67108863 :
        UInt64)) != 0) = true then 1 else 0) :
       UInt64) = sig0
-  fstep hseg 55; fstep hseg 56; fstep hseg 57; fstep hseg 58; fstep hseg 59
-  fstep hseg 60; fstep hseg 61
+  f64_step hseg 55 56 57 58 59 60 61
   generalize heb2 : (if 72057594037927936 ≤ sig0 then expBias + 1 else expBias) = eb2
   generalize hsig1 :
     (if 72057594037927936 ≤ sig0 then (sig0 >>> 1) ||| (sig0 &&& 1) else sig0) = sig1
@@ -590,47 +493,38 @@ private theorem f64uMul_tail_exact {P : Prog} {e eRp eMsb : UInt32} {fnMap : Arr
       else (expBias, sig0)) = (eb2, sig1) := by
     split <;> simp [← heb2, ← hsig1, *]
   rw [hp]; dsimp only
-  fstep hseg 62
+  f64_step hseg 62
   by_cases hsub : eb2 < 1024
   · simp only [hsub, ↓reduceIte]
-    fbr hseg 63 hbd [hsub]
-    fstep hseg 91; fstep hseg 92; fstep hseg 93
+    f64_br hseg 63 hbd [hsub]
+    f64_step hseg 91 92 93
     let sh := 1024 - eb2
     by_cases hsh57 : 57 ≤ sh
     · simp only [sh, hsh57, ↓reduceIte]
-      fbr hseg 94 hbd [sh, hsh57]
-      fstep hseg 105; fret hseg 106
+      f64_br hseg 94 hbd [sh, hsh57]
+      f64_step hseg 105; f64_ret hseg 106
     · simp only [sh, hsh57, ↓reduceIte]
-      fbr hseg 94 hbd [sh, hsh57]
-      fstep hseg 95; fstep hseg 96; fstep hseg 97; fstep hseg 98
-      fstep hseg 99; fstep hseg 100; fstep hseg 101; fstep hseg 102
-      apply avm_returns_call (hget := by rw [hseg 103 (by decide)]; rfl) (hfn := hrpFn)
-      · rw [hrpMeta.1, hrpMeta.2.1, hrpMeta.2.2.1, hrpMeta.2.2.2]
-        simp only [AVM.initFrame, AVM.readSlice, u16_0, u16_2, u16_6, List.getD_cons_zero,
-          List.getD_cons_succ, List.length_cons, List.length_nil, Nat.reduceAdd, Nat.reduceSub,
-          List.take, List.replicate, List.cons_append, List.nil_append]
-        exact f64uRoundPack_avm_exact hbdRp hrpSeg hmsbFn hmsbMeta hmsbSeg 1 _ m _
-      · dsimp only [AVM.writeSlice]
-        simp only [u16_0, List.set_cons_zero, Nat.add_assoc, Nat.reduceAdd]
-        fret hseg 104
+      f64_br hseg 94 hbd [sh, hsh57]
+      f64_step hseg 95 96 97 98 99 100 101 102
+      refine avm_call2_6_ret hseg 103 (by f64_lt_size) rfl (by f64_lt_size) rfl hrpFn hrpMeta ?_
+      simp only [u16_0, List.getD_cons_zero, List.getD_cons_succ, Nat.reduceAdd]
+      exact f64uRoundPack_avm_exact hbdRp hrpSeg hmsbFn hmsbMeta hmsbSeg 1 _ m _
   · simp only [hsub, ↓reduceIte]
-    fbr hseg 63 hbd [hsub]
-    fstep hseg 64; fstep hseg 65
+    f64_br hseg 63 hbd [hsub]
+    f64_step hseg 64 65
     let exp := eb2 - 1023
     by_cases hinf : 2047 ≤ exp
     · simp only [exp, hinf, ↓reduceIte]
-      fbr hseg 66 hbd [exp, hinf]
-      fstep hseg 89; fret hseg 90
+      f64_br hseg 66 hbd [exp, hinf]
+      f64_step hseg 89; f64_ret hseg 90
     · simp only [exp, hinf, ↓reduceIte]
-      fbr hseg 66 hbd [exp, hinf]
-      fstep hseg 67; fstep hseg 68; fstep hseg 69; fstep hseg 70; fstep hseg 71
-      fstep hseg 72; fstep hseg 73
+      f64_br hseg 66 hbd [exp, hinf]
+      f64_step hseg 67 68 69 70 71 72 73
       generalize hmn1 : ((sig1 >>> 3) +
         (if (5 : UInt64) ≤ (sig1 &&& (7 : UInt64)) + ((sig1 >>> 3) &&& 1) then (1 : UInt64)
           else 0) : UInt64) = mn1
-      fstep hseg 74; fstep hseg 75; fstep hseg 76; fstep hseg 77; fstep hseg 78
-      fstep hseg 79; fstep hseg 80; fstep hseg 81; fstep hseg 82; fstep hseg 83
-      fret hseg 84
+      f64_step hseg 74 75 76 77 78 79 80 81 82 83
+      f64_ret hseg 84
 
 private theorem f64uMul_avm_exact {P : Prog} {e eMsb eRp : UInt32} {fnMap : Array UInt32}
     {msbInfo rpInfo : FnInfo}
@@ -653,33 +547,31 @@ private theorem f64uMul_avm_exact {P : Prog} {e eMsb eRp : UInt32} {fnMap : Arra
   unfold f64uMul
   by_cases ha0 : (a == 0) = true
   · simp only [ha0, ↓reduceIte]
-    fbr hseg 0 hbd [ha0]; fstep hseg 113; fret hseg 114
+    f64_br hseg 0 hbd [ha0]; f64_step hseg 113; f64_ret hseg 114
   · have ha0f : (a == 0) = false := Bool.eq_false_iff.mpr ha0
     simp only [ha0f, Bool.false_eq_true, ↓reduceIte]
-    fbr hseg 0 hbd [ha0f]
+    f64_br hseg 0 hbd [ha0f]
     by_cases hb0 : (b == 0) = true
     · simp only [hb0, ↓reduceIte]
-      fbr hseg 1 hbd [hb0]; fstep hseg 111; fret hseg 112
+      f64_br hseg 1 hbd [hb0]; f64_step hseg 111; f64_ret hseg 112
     · have hb0f : (b == 0) = false := Bool.eq_false_iff.mpr hb0
       simp only [hb0f, Bool.false_eq_true, ↓reduceIte]
-      fbr hseg 1 hbd [hb0f]
-      fstep hseg 2; fstep hseg 3; fstep hseg 4
+      f64_br hseg 1 hbd [hb0f]
+      f64_step hseg 2 3 4
       let ea := a >>> 52
       let eb := b >>> 52
       by_cases heaI : 2047 ≤ ea
       · simp only [ea, heaI, ↓reduceIte]
-        fbr hseg 5 hbd [ea, heaI]; fstep hseg 109; fret hseg 110
+        f64_br hseg 5 hbd [ea, heaI]; f64_step hseg 109; f64_ret hseg 110
       · simp only [ea, heaI, ↓reduceIte]
-        fbr hseg 5 hbd [ea, heaI]
-        fstep hseg 6
+        f64_br hseg 5 hbd [ea, heaI]
+        f64_step hseg 6
         by_cases hebI : 2047 ≤ eb
         · simp only [eb, hebI, ↓reduceIte]
-          fbr hseg 7 hbd [eb, hebI]; fstep hseg 107; fret hseg 108
+          f64_br hseg 7 hbd [eb, hebI]; f64_step hseg 107; f64_ret hseg 108
         · simp only [eb, hebI, ↓reduceIte]
-          fbr hseg 7 hbd [eb, hebI]
-          fstep hseg 8; fstep hseg 9; fstep hseg 10; fstep hseg 11
-          fstep hseg 12; fstep hseg 13; fstep hseg 14; fstep hseg 15
-          fstep hseg 16; fstep hseg 17; fstep hseg 18; fstep hseg 19
+          f64_br hseg 7 hbd [eb, hebI]
+          f64_step hseg 8 9 10 11 12 13 14 15 16 17 18 19
           generalize hma0 : (if (ea == 0) = true then a &&& 4503599627370495
             else (a &&& 4503599627370495) ||| 4503599627370496) = ma0
           generalize hmb0 : (if (eb == 0) = true then b &&& 4503599627370495
@@ -734,59 +626,47 @@ private theorem f64uMul_avm_exact {P : Prog} {e eMsb eRp : UInt32} {fnMap : Arra
                        else (exp <<< 52) ||| (mn &&& 4503599627370495)) m := by
             intro ma eb1 v3 v5 v6 v8 v9 v10
             by_cases hebz : (eb == 0) = true
-            · simp only [hebz, ↓reduceIte]
-              fbr hseg 27 hbd [hebz]
-              apply avm_returns_call (hget := by rw [hseg 28 (by decide)]; rfl) (hfn := hmsbFn)
-              · rw [hmsbMeta.1, hmsbMeta.2.1, hmsbMeta.2.2.1, hmsbMeta.2.2.2]
-                simp only [AVM.initFrame, AVM.readSlice, u16_1, u16_5, List.getD_cons_zero,
-                  List.getD_cons_succ, List.length_cons, List.length_nil, Nat.reduceAdd,
-                  Nat.reduceSub, List.take, List.replicate, List.cons_append, List.nil_append]
-                exact f64uMsb64_avm_exact (f64uMsb64Canon_eq_rb64 ▸ hmsbSeg) mb0 m _
-              · dsimp only [AVM.writeSlice]
-                simp only [u16_3, List.set_cons_zero, List.set_cons_succ, Nat.add_assoc,
-                  Nat.reduceAdd]
-                generalize f64uMsb64 mb0 = msbB
-                fstep hseg 29; fstep hseg 30; fstep hseg 31
-                by_cases huf : eb1 ≤ 52 - msbB
-                · simp only [huf, ↓reduceIte]
-                  fbr hseg 32 hbd [huf]; fstep hseg 87; fret hseg 88
-                · simp only [huf, ↓reduceIte]
-                  fbr hseg 32 hbd [huf]
-                  fstep hseg 33
-                  exact f64uMul_tail_exact hbd hbdRp hseg hrpFn hrpMeta hrpSeg hmsbFn hmsbMeta
-                    hmsbSeg _ _ _ _ _ _ _ _ _ _ m stk
+            · simp -zeta only [hebz, ↓reduceIte]
+              f64_br hseg 27 hbd [hebz]
+              refine avm_call_msb64 hseg 28 (by f64_lt_size) rfl hmsbFn hmsbMeta hmsbSeg ?_
+              simp only [u16_1, u16_3, List.getD_cons_zero, List.getD_cons_succ,
+                List.set_cons_zero, List.set_cons_succ]
+              generalize f64uMsb64 mb0 = msbB
+              f64_step hseg 29 30 31
+              by_cases huf : eb1 ≤ 52 - msbB
+              · simp only [huf, ↓reduceIte]
+                f64_br hseg 32 hbd [huf]; f64_step hseg 87; f64_ret hseg 88
+              · simp only [huf, ↓reduceIte]
+                f64_br hseg 32 hbd [huf]
+                f64_step hseg 33
+                exact f64uMul_tail_exact hbd hbdRp hseg hrpFn hrpMeta hrpSeg hmsbFn hmsbMeta
+                  hmsbSeg _ _ _ _ _ _ _ _ _ _ m stk
             · have hebzf : (eb == 0) = false := Bool.eq_false_iff.mpr hebz
-              simp only [hebzf, Bool.false_eq_true, ↓reduceIte]
-              fbr hseg 27 hbd [hebzf]
+              simp -zeta only [hebzf, Bool.false_eq_true, ↓reduceIte]
+              f64_br hseg 27 hbd [hebzf]
               exact f64uMul_tail_exact hbd hbdRp hseg hrpFn hrpMeta hrpSeg hmsbFn hmsbMeta
                 hmsbSeg _ _ _ _ _ _ _ _ _ _ m stk
           by_cases heaz : (ea == 0) = true
           · simp only [ea, heaz, ↓reduceIte]
-            fbr hseg 20 hbd [ea, heaz]
-            apply avm_returns_call (hget := by rw [hseg 21 (by decide)]; rfl) (hfn := hmsbFn)
-            · rw [hmsbMeta.1, hmsbMeta.2.1, hmsbMeta.2.2.1, hmsbMeta.2.2.2]
-              simp only [AVM.initFrame, AVM.readSlice, u16_1, u16_2, u16_5, List.getD_cons_zero,
-                List.getD_cons_succ, List.length_cons, List.length_nil, Nat.reduceAdd,
-                Nat.reduceSub, List.take, List.replicate, List.cons_append, List.nil_append]
-              exact f64uMsb64_avm_exact (f64uMsb64Canon_eq_rb64 ▸ hmsbSeg) ma0 m _
-            · dsimp only [AVM.writeSlice]
-              simp only [u16_3, List.set_cons_zero, List.set_cons_succ, Nat.add_assoc,
-                Nat.reduceAdd]
-              generalize f64uMsb64 ma0 = msbA
-              fstep hseg 22; fstep hseg 23; fstep hseg 24
-              by_cases huf : eb0 ≤ 52 - msbA
-              · simp only [huf, ↓reduceIte]
-                fbr hseg 25 hbd [huf]; fstep hseg 85; fret hseg 86
-              · simp only [huf, ↓reduceIte]
-                fbr hseg 25 hbd [huf]
-                fstep hseg 26
-                exact h27 _ _ _ _ _ _ _ _
+            f64_br hseg 20 hbd [ea, heaz]
+            refine avm_call_msb64 hseg 21 (by f64_lt_size) rfl hmsbFn hmsbMeta hmsbSeg ?_
+            simp only [u16_2, u16_3, List.getD_cons_zero, List.getD_cons_succ, List.set_cons_zero,
+              List.set_cons_succ]
+            generalize f64uMsb64 ma0 = msbA
+            f64_step hseg 22 23 24
+            by_cases huf : eb0 ≤ 52 - msbA
+            · simp only [huf, ↓reduceIte]
+              f64_br hseg 25 hbd [huf]; f64_step hseg 85; f64_ret hseg 86
+            · simp only [huf, ↓reduceIte]
+              f64_br hseg 25 hbd [huf]
+              f64_step hseg 26
+              exact h27 _ _ _ _ _ _ _ _
           · have heazf : (ea == 0) = false := Bool.eq_false_iff.mpr heaz
             simp only [ea, heazf, Bool.false_eq_true, ↓reduceIte]
-            fbr hseg 20 hbd [ea, heazf]
+            f64_br hseg 20 hbd [ea, heazf]
             exact h27 _ _ _ _ _ _ _ _
 
-/-! ## 3. Relocation-Invariant Top-Level `AVM.run` Exactness -/
+/-! ## 2. Relocation-Invariant Top-Level `AVM.run` Exactness -/
 
 /-- **Relocation-invariant `Float64` `AVM.run` exactness on arbitrary call stack
 (`checkFloat64Canon_avm_returns`):**
@@ -819,36 +699,23 @@ public theorem checkFloat64CanonLegacy_avm_returns_any {P : Prog} {fnIdx : Nat} 
     obtain ⟨hle1, hc1⟩ := checkCodeSegRelocCall_sound hSeg1
     obtain ⟨hle2, hc2⟩ := checkCodeSegRelocCall_sound hSeg2
     obtain ⟨hle3, hc3⟩ := checkCodeSegRelocCall_sound hSeg3
-    have hto0 : (fnMap[0]'hm0).toNat = fnIdx := by
-      rw [Array.getElem?_eq_getElem hm0] at h0
-      have e := Option.some.inj h0
-      rw [e, UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+    have hto0 := fnMap_head_toNat hm0 h65 h0
     have hbd0 : (P.fns[(fnMap[0]'hm0).toNat]'hf0).entry.toNat + 56 < 2 ^ 32 := by
       have := prog_wf_fn_end_lt32 hwf hf0; rw [hLen0] at this; exact this
     have hbd1 : (P.fns[(fnMap[1]'hm1).toNat]'hf1).entry.toNat + 44 < 2 ^ 32 := by
       have := prog_wf_fn_end_lt32 hwf hf1; rw [hLen1] at this; exact this
     have hbd2 : (P.fns[(fnMap[2]'hm2).toNat]'hf2).entry.toNat + 66 < 2 ^ 32 := by
       have := prog_wf_fn_end_lt32 hwf hf2; rw [hLen2] at this; exact this
-    have hgetFn : ∀ {k : Nat} (hk : k < fnMap.size) (hfk : (fnMap[k]'hk).toNat < P.fns.size),
-        P.fns[(fnMap.getD k (UInt32.ofNat k)).toNat]? = some (P.fns[(fnMap[k]'hk).toNat]'hfk) := by
-      intro k hk hfk
-      rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hk, Option.getD_some,
-        Array.getElem?_eq_getElem hfk]
     refine ⟨hfn, fun f0 hlen ha0 hb0 => ?_⟩
     have hinfoEq : P.fns[(fnMap[0]'hm0).toNat]'hf0 = P.fns[fnIdx]'hfn := by simp only [hto0]
     rw [← hinfoEq, hNs0] at hlen
-    rcases f0 with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | ⟨x4, _ | _⟩⟩⟩⟩⟩ <;>
-      simp only [List.length_nil, List.length_cons, u16_5] at hlen <;> try omega
-    simp only [List.getD_cons_zero, List.getD_cons_succ] at ha0 hb0
-    subst x0; subst x1; rw [← hinfoEq]
+    obtain ⟨x2, x3, x4, rfl⟩ := list_len5_eq f0 (hlen.trans u16_5) ha0 hb0
+    rw [← hinfoEq]
     exact f64uAdd_avm_exact hbd0 hbd1 hbd2
-      (fun i hi => by rw [Array.getElem?_eq_getElem (by omega)]; exact congrArg some (hc0 i hi))
-      (hgetFn hm1 hf1) ⟨rfl, hAr1, hRc1, hNs1⟩
-      (fun i hi => by rw [Array.getElem?_eq_getElem (by omega)]; exact congrArg some (hc1 i hi))
-      (hgetFn hm2 hf2) ⟨rfl, hAr2, hRc2, hNs2⟩
-      (fun i hi => by rw [Array.getElem?_eq_getElem (by omega)]; exact congrArg some (hc2 i hi))
-      (hgetFn hm3 hf3) ⟨rfl, hAr3, hRc3, hNs3⟩
-      (fun i hi => by rw [Array.getElem?_eq_getElem (by omega)]; exact congrArg some (hc3 i hi))
+      (seg_code_reloc_some hle0 hc0)
+      (fnMap_getFn hm1 hf1) ⟨rfl, hAr1, hRc1, hNs1⟩ (seg_code_reloc_some hle1 hc1)
+      (fnMap_getFn hm2 hf2) ⟨rfl, hAr2, hRc2, hNs2⟩ (seg_code_reloc_some hle2 hc2)
+      (fnMap_getFn hm3 hf3) ⟨rfl, hAr3, hRc3, hNs3⟩ (seg_code_reloc_some hle3 hc3)
       a b x2 x3 x4 m stk
   | mul =>
     obtain ⟨hfn, fnMap, h65, _, h0, hwith, _, _⟩ := checkF64uMulCanonLegacy_sound hchk
@@ -865,34 +732,21 @@ public theorem checkFloat64CanonLegacy_avm_returns_any {P : Prog} {fnIdx : Nat} 
     obtain ⟨hle0, hc0⟩ := checkCodeSegRelocCall_sound hSeg0
     obtain ⟨hle1, hc1⟩ := checkCodeSegRelocCall_sound hSeg1
     obtain ⟨hle2, hc2⟩ := checkCodeSegRelocCall_sound hSeg2
-    have hto0 : (fnMap[0]'hm0).toNat = fnIdx := by
-      rw [Array.getElem?_eq_getElem hm0] at h0
-      have e := Option.some.inj h0
-      rw [e, UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+    have hto0 := fnMap_head_toNat hm0 h65 h0
     have hbd0 : (P.fns[(fnMap[0]'hm0).toNat]'hf0).entry.toNat + 115 < 2 ^ 32 := by
       have := prog_wf_fn_end_lt32 hwf hf0; rw [hLen0] at this; exact this
     have hbd2 : (P.fns[(fnMap[2]'hm2).toNat]'hf2).entry.toNat + 66 < 2 ^ 32 := by
       have := prog_wf_fn_end_lt32 hwf hf2; rw [hLen2] at this; exact this
-    have hgetFn : ∀ {k : Nat} (hk : k < fnMap.size) (hfk : (fnMap[k]'hk).toNat < P.fns.size),
-        P.fns[(fnMap.getD k (UInt32.ofNat k)).toNat]? = some (P.fns[(fnMap[k]'hk).toNat]'hfk) := by
-      intro k hk hfk
-      rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hk, Option.getD_some,
-        Array.getElem?_eq_getElem hfk]
     refine ⟨hfn, fun f0 hlen ha0 hb0 => ?_⟩
     have hinfoEq : P.fns[(fnMap[0]'hm0).toNat]'hf0 = P.fns[fnIdx]'hfn := by simp only [hto0]
     rw [← hinfoEq, hNs0] at hlen
-    rcases f0 with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | ⟨x4, _ | ⟨x5, _ | ⟨x6, _ |
-      ⟨x7, _ | ⟨x8, _ | ⟨x9, _ | ⟨x10, _ | _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩ <;>
-      simp only [List.length_nil, List.length_cons,
-        show (11 : UInt16).toNat = 11 from rfl] at hlen <;> try omega
-    simp only [List.getD_cons_zero, List.getD_cons_succ] at ha0 hb0
-    subst x0; subst x1; rw [← hinfoEq]
+    obtain ⟨x2, x3, x4, x5, x6, x7, x8, x9, x10, rfl⟩ :=
+      list_len11_eq f0 (hlen.trans (show (11 : UInt16).toNat = 11 from rfl)) ha0 hb0
+    rw [← hinfoEq]
     exact f64uMul_avm_exact hbd0 hbd2
-      (fun i hi => by rw [Array.getElem?_eq_getElem (by omega)]; exact congrArg some (hc0 i hi))
-      (hgetFn hm1 hf1) ⟨rfl, hAr1, hRc1, hNs1⟩
-      (fun i hi => by rw [Array.getElem?_eq_getElem (by omega)]; exact congrArg some (hc1 i hi))
-      (hgetFn hm2 hf2) ⟨rfl, hAr2, hRc2, hNs2⟩
-      (fun i hi => by rw [Array.getElem?_eq_getElem (by omega)]; exact congrArg some (hc2 i hi))
+      (seg_code_reloc_some hle0 hc0)
+      (fnMap_getFn hm1 hf1) ⟨rfl, hAr1, hRc1, hNs1⟩ (seg_code_reloc_some hle1 hc1)
+      (fnMap_getFn hm2 hf2) ⟨rfl, hAr2, hRc2, hNs2⟩ (seg_code_reloc_some hle2 hc2)
       a b x2 x3 x4 x5 x6 x7 x8 x9 x10 m stk
 
 
