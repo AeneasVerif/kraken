@@ -6,10 +6,13 @@ REPO_ROOT="$(cd "$ROOT/.." && pwd)"
 cd "$ROOT"
 # shellcheck source=../../scripts/common.sh
 source "$REPO_ROOT/scripts/common.sh"
+leanqbe_export_lake_cache "$REPO_ROOT"
 
+BVDQ_THREADS="${LEAN_NUM_THREADS:-$(leanqbe_adaptive_jobs 8)}"
+BVDQ_MEM="${CHECK_MEM_MAX:-$(leanqbe_adaptive_mem_gib "$BVDQ_THREADS" 18 32)G}"
 RUN_SCOPE=()
-build_cgroup_cmd RUN_SCOPE 18G "" leanqbe-builds.slice -- \
-  env LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true LEAN_NUM_THREADS=1
+build_cgroup_cmd RUN_SCOPE "$BVDQ_MEM" "" leanqbe-builds.slice -- \
+  env LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true "LEAN_NUM_THREADS=$BVDQ_THREADS"
 
 TOTAL_STEPS=8
 if [ "${BVDQ_SO_AUDIT:-0}" = "1" ]; then
@@ -17,70 +20,8 @@ if [ "${BVDQ_SO_AUDIT:-0}" = "1" ]; then
 fi
 
 echo "== [1/${TOTAL_STEPS}] scan bv_decide_qbe/*.lean for forbidden tokens (0 axiom/sorry/native_decide) =="
-timeout 60 python3 -B - <<'PY'
-import pathlib, re, sys
-
-files = sorted(pathlib.Path(".").rglob("*.lean"))
-files = [f for f in files if ".lake" not in f.parts]
-
-def strip_lean(src: str) -> str:
-    out = []
-    i = 0
-    n = len(src)
-    depth = 0
-    in_str = False
-    while i < n:
-        ch = src[i]
-        nxt = src[i + 1] if i + 1 < n else ""
-        if depth > 0:
-            if ch == "/" and nxt == "-":
-                depth += 1; i += 2; continue
-            if ch == "-" and nxt == "/":
-                depth -= 1; i += 2; continue
-            if ch == "\n":
-                out.append("\n")
-            i += 1; continue
-        if in_str:
-            if ch == "\\" and i + 1 < n:
-                if src[i + 1] == "\n": out.append("\n")
-                i += 2; continue
-            if ch == '"':
-                in_str = False; i += 1; continue
-            if ch == "\n": out.append("\n")
-            i += 1; continue
-        if ch == "-" and nxt == "-":
-            while i < n and src[i] != "\n":
-                i += 1
-            continue
-        if ch == "/" and nxt == "-":
-            depth = 1; i += 2; continue
-        if ch == '"':
-            in_str = True; out.append('""'); i += 1; continue
-        out.append(ch)
-        i += 1
-    return "".join(out)
-
-tok_re = re.compile(
-    r"\b(?:sorry|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat|trustCompiler)\b"
-    r"|decide\s+\+native"
-)
-axiom_re = re.compile(
-    r"(?:^|;)\s*(?:(?:public|private|protected|unsafe|noncomputable|local|scoped)\s+)*axiom\b"
-)
-imp_by_re = re.compile(r"@\[[^\]]*\bimplemented_by\b")
-
-hits = []
-for f in files:
-    cleaned = strip_lean(f.read_text(encoding="utf-8"))
-    for lineno, line in enumerate(cleaned.splitlines(), 1):
-        if tok_re.search(line) or axiom_re.search(line) or imp_by_re.search(line):
-            hits.append(f"{f}:{lineno}: {line.strip()}")
-
-if hits:
-    print("\n".join(hits), file=sys.stderr)
-    sys.exit(1)
-print(f"token scan: OK ({len(files)} .lean files, 0 axiom / 0 sorry / 0 native_decide)")
-PY
+timeout 60 python3 -B "$REPO_ROOT/scripts/lean_imports.py" \
+  scan-forbidden --dir bv_decide_qbe "$REPO_ROOT"
 
 echo "== [2/${TOTAL_STEPS}] lake build (Syntax/Arisca/Cec/Native/Plugin/AriscaRunExec/Test/smoke) =="
 timeout 3600 "${RUN_SCOPE[@]}" lake build \
@@ -195,7 +136,12 @@ done
 echo "== [5/${TOTAL_STEPS}] clang -fsanitize=address,undefined c_det_test.c (standalone C-ABI 4-mmap + guarded_buf.h) =="
 TMP_BIN="$(mktemp "${TMPDIR:-/tmp}/c_det_test.XXXXXX")"
 trap 'rm -f "$TMP_BIN"' EXIT
-timeout 120 clang -std=c99 -O1 -g -fsanitize=address,undefined \
+ASAN_CC="clang"
+if ! printf 'int main(void){return 0;}\n' \
+    | clang -x c -fsanitize=address,undefined - -o "$TMP_BIN" >/dev/null 2>&1; then
+  ASAN_CC="gcc"
+fi
+timeout 120 "$ASAN_CC" -std=c99 -O1 -g -fsanitize=address,undefined \
   -Wall -Wextra -Werror \
   BvDecideQbeTest/c_det_test.c "$OBJ_PATH" \
   -o "$TMP_BIN"
@@ -216,6 +162,11 @@ timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/AriscaRunExecTest.lean
 timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/CecTest.lean
 timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/CecProvenanceX64Test.lean
 timeout 600 "${RUN_SCOPE[@]}" lake lean BvDecideQbeTest/CecProvenanceArm64Test.lean
+if AUDIT_BIN="$(python3 -B "$REPO_ROOT/scripts/_common.py" find-audit-axioms "$REPO_ROOT" 2>/dev/null)" \
+    && [ -n "$AUDIT_BIN" ]; then
+  timeout 300 lake env "$AUDIT_BIN" --allow-attest-obs \
+    "$REPO_ROOT/scripts/headlines.d/tier1/bv_decide_qbe.txt"
+fi
 
 if [ "${BVDQ_SO_AUDIT:-0}" = "1" ]; then
   echo "== [9/9] live-.so binary_layout + mnemonic parity audit (BVDQ_SO_AUDIT=1) =="

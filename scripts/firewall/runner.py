@@ -56,7 +56,16 @@ _DEFAULT_DISCOVER_PURITY_REF = discover_purity_ref_files
 _DEFAULT_DISCOVER_PURITY_SPEC = discover_purity_spec_files
 _DEFAULT_CHECK_M5 = check_m5_import_all_repo_wide
 _MODSYS_EXCLUDED_DIRS = frozenset(
-    {"Kraken", "bv_decide_qbe", "sundance_tactic", "native", "archive", ".lake", ".git"}
+    {
+        "Kraken",
+        "bv_decide_qbe",
+        "sundance_tactic",
+        "tier1",
+        "native",
+        "archive",
+        ".lake",
+        ".git",
+    }
 )
 _M5_EXTRA_DIRS = (
     "LeanQbe/T/Examples/Quartz/Bao1x/Netlist",

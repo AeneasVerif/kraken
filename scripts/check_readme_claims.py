@@ -118,7 +118,7 @@ _SCOPE_CMD_RE = re.compile(r"^(namespace|section|end)(?:\s+([^\s]+))?\b")
 _VARIABLE_CMD_RE = re.compile(r"^variable\b(.*)$")
 _REPO_LEAN_REF_RE = re.compile(
     r"(?<![A-Za-z0-9_/.])"
-    r"((?:\.\./)?(?:LeanQbe|LeanQbeTest|bv_decide_qbe|sundance_tactic|attest|native|examples|Kraken|Claims)/"
+    r"((?:\.\./)?(?:LeanQbe|LeanQbeTest|tier1|bv_decide_qbe|sundance_tactic|attest|native|examples|Kraken|Claims)/"
     r"[A-Za-z0-9_./{},-]+?\.lean)"
     r"(?![A-Za-z0-9_/])"
 )

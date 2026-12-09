@@ -1,0 +1,3 @@
+# Tier-1 static `Tier1.Host.Arm64` attested execution theorem (`<= std3 + attest_obs`).
+GROUP tier1_host_arm64 TIER1_ATTEST_OBS
+Tier1HostArm64Test Tier1HostArm64Test.postkit_addMod25519_arm64_auto_ok

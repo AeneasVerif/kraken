@@ -27,6 +27,7 @@
 #   test/asm_elf64/verify_arm64_m0.py Verified AArch64 ELF64 M0 assembler differential tests
 #   test/kraken_isa/run.sh        Kraken x64/AArch64 ISA tier-1 & tier-2 validation suite
 #   native/check.sh               native/ + attest/ TCB, W^X & JIT verification suite
+#   scripts/tier1_check.sh        tier1/ workspace, PostKit, static Host & attest_obs audit
 #   bv_decide_qbe/scripts/check.sh  bv_decide_qbe tactic & native .so checks
 #   tools/cec/test_cec_tools.sh   CEC single-miter CLI & tool checks
 #   tools/cec/test_cec_pair_tools.sh  CEC pair-miter CLI & tool checks
@@ -84,6 +85,7 @@ TEST_SCRIPTS=(
   "python3 -B test/asm_elf64/verify_arm64_m0.py"
   test/kraken_isa/run.sh
   native/check.sh
+  scripts/tier1_check.sh
   bv_decide_qbe/scripts/check.sh
   tools/cec/test_cec_tools.sh
   tools/cec/test_cec_pair_tools.sh

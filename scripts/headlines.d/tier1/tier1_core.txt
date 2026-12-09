@@ -1,0 +1,8 @@
+# Tier-1 arch-free PostKit & static Host verification theorems (`<= std3 + attest_obs`).
+GROUP tier1_postkit_pure TIER1_ATTEST_OBS
+Tier1.PostKit Tier1.PostKit.sizedInputs_getElem_zero
+Tier1.PostKit Tier1.PostKit.sizedInputs_getElem_one
+Tier1.PostKit Tier1.PostKit.mem_cons_elim
+Tier1Test Tier1Test.sizedInputs_getElem_zero_one_unit
+Tier1Test Tier1Test.mem_cons_elim_unit
+Tier1Test Tier1Test.postkit_addMod25519_interp_ok

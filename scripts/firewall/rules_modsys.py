@@ -61,6 +61,7 @@ def _discover_modsys_files(
             "LeanQbe/T/Examples/Quartz/Bao1x/Netlist",
             "bv_decide_qbe",
             "sundance_tactic",
+            "tier1",
             "native",
             "archive",
             ".lake",

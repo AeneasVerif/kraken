@@ -332,6 +332,22 @@ class TestSelectTests(unittest.TestCase):
             ["./native/check.sh"],
         )
         self.assertEqual(
+            st.select_suites(["tier1/Tier1/PostKit.lean"]),
+            ["./scripts/tier1_check.sh"],
+        )
+        self.assertEqual(
+            st.select_suites(["scripts/tier1_check.sh"]),
+            ["./scripts/tier1_check.sh"],
+        )
+        self.assertEqual(
+            st.select_suites(["scripts/headlines.d/tier1/tier1_core.txt"]),
+            ["./scripts/tier1_check.sh"],
+        )
+        self.assertEqual(
+            st.select_suites(["scripts/headlines.d/tier1/README.md"]),
+            [],
+        )
+        self.assertEqual(
             st.select_suites(["bv_decide_qbe/BvDecideQbe/Prover.lean"]),
             ["./bv_decide_qbe/scripts/check.sh"],
         )
@@ -1830,6 +1846,60 @@ class TestLakeExactRdepsAndM5(unittest.TestCase):
             ),
             [],
         )
+
+    def test_tier1_headlines_static_and_active_partition(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "LeanQbe" / "T").mkdir(parents=True)
+            (root / "LeanQbe" / "T" / "Sample.lean").write_text("module\n", encoding="utf-8")
+            (root / "tier1" / "Tier1").mkdir(parents=True)
+            (root / "tier1" / "Tier1" / "PostKit.lean").write_text("module\n", encoding="utf-8")
+            (root / "tier1" / "Test").mkdir(parents=True)
+            (root / "tier1" / "Test" / "Tier1Test.lean").write_text("module\n", encoding="utf-8")
+            (root / "scripts" / "headlines.d" / "tier1").mkdir(parents=True)
+            (root / "scripts" / "headlines.d" / "core.txt").write_text(
+                "LeanQbe.T.Sample LeanQbe.T.Sample.ok\n", encoding="utf-8"
+            )
+            (root / "scripts" / "headlines.d" / "tier1" / "tier1_core.txt").write_text(
+                "GROUP tier1_postkit TIER1_ATTEST_OBS\n"
+                "Tier1.PostKit Tier1.PostKit.sizedInputs_getElem_zero\n"
+                "Tier1Test Tier1Test.postkit_addMod25519_interp_ok\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(li.check_headlines_static(root), [])
+            self.assertEqual(
+                li.collect_active_headlines(root),
+                [("LeanQbe.T.Sample", "LeanQbe.T.Sample.ok")],
+            )
+
+            # Reject missing GROUP header and Tier-0 namespace in Tier-1 manifests.
+            (root / "scripts" / "headlines.d" / "tier1" / "bad.txt").write_text(
+                "Tier1.PostKit Tier1.PostKit.other\n"
+                "GROUP bad_t0 TIER1_ATTEST_OBS\n"
+                "LeanQbe.T.Sample LeanQbe.T.Sample.leaked\n",
+                encoding="utf-8",
+            )
+            errs = li.check_headlines_static(root)
+            self.assertTrue(any("missing preceding" in e for e in errs), errs)
+            self.assertTrue(any("Tier-0 module" in e for e in errs), errs)
+
+    def test_scan_forbidden_subdir_filter(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "LeanQbe" / "T").mkdir(parents=True)
+            (root / "LeanQbe" / "T" / "BadOutside.lean").write_text(
+                "module\ntheorem bad : True := by sorry\n", encoding="utf-8"
+            )
+            (root / "tier1" / "Tier1").mkdir(parents=True)
+            (root / "tier1" / "Tier1" / "Clean.lean").write_text(
+                "module\ndef ok : Nat := 1\n", encoding="utf-8"
+            )
+            n_t1, hits_t1 = li.scan_forbidden_tokens_with_count(root, subdir="tier1")
+            self.assertEqual(n_t1, 1)
+            self.assertEqual(hits_t1, [])
+            _, hits_all = li.scan_forbidden_tokens_with_count(root)
+            self.assertEqual(len(hits_all), 1)
+            self.assertIn("BadOutside.lean", hits_all[0])
 
 
 if __name__ == "__main__":

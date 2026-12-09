@@ -48,8 +48,16 @@ SAFE_NONLEAN_RE = re.compile(
     r"^(?:(?:LeanQbe-)?README\.md|NOTES\.md|DEVELOPER\.md|CONTRIBUTING\.md"
     r"|docs/.*|img/.*|bench/.*"
     r"|test/.*\.(?:c|h|py|sh|cnf|lrat|qbe|txt)"
-    r"|scripts/(?:fast_land|all|preflight)\.sh"
+    r"|scripts/headlines\.d/tier1/[^/]+\.txt"
+    r"|scripts/(?:fast_land|all|preflight|tier1_check)\.sh"
     r"|scripts/(?:test_infra_speedup|select_tests)\.py)$"
+)
+
+SAFE_SUBPACKAGE_PREFIXES: tuple[str, ...] = (
+    "tier1/",
+    "bv_decide_qbe/",
+    "sundance_tactic/",
+    "examples/",
 )
 
 HEADLINES_D_RE = re.compile(r"^scripts/headlines\.d/(?:.+/)?[^/]+\.txt$")
@@ -151,6 +159,8 @@ def compute_rdeps(
         p = root / f
         if not p.is_file():
             return None  # deletion/rename -> fail closed
+        if f.startswith(SAFE_SUBPACKAGE_PREFIXES) or SAFE_NONLEAN_RE.fullmatch(f):
+            continue
         if f.endswith(".lean"):
             rel = Path(f)
             if _is_kraken_path(rel):

@@ -1,0 +1,100 @@
+name = "tier1"
+version = "0.1.0"
+defaultTargets = [
+  "Tier1PostKit",
+  "Tier1Host",
+  "Tier1HostX64",
+  "Tier1HostNone",
+  "Tier1QbeCompiler",
+  "Tier1QbeCompilerX64",
+  "Tier1QbeCompilerNone",
+  "Tier1Test",
+  "Tier1TestX64",
+]
+requiresModuleSystem = true
+enableArtifactCache = true
+restoreAllArtifacts = true
+
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+
+[[require]]
+name = "LeanQbe"
+path = ".."
+
+[[require]]
+name = "leanqbe_native"
+path = "../native"
+
+[[require]]
+name = "leanqbe_attest"
+path = "../attest"
+
+[[lean_lib]]
+name = "Tier1PostKit"
+roots = ["Tier1.PostKit"]
+
+[[lean_lib]]
+name = "Tier1Host"
+roots = ["Tier1.Host"]
+
+[[lean_lib]]
+name = "Tier1HostX64"
+roots = ["Tier1.Host.X64", "Tier1.Host.SundanceX64"]
+
+[[lean_lib]]
+name = "Tier1HostArm64"
+roots = ["Tier1.Host.Arm64", "Tier1.Host.SundanceArm64"]
+
+[[lean_lib]]
+name = "Tier1HostOracleX64"
+roots = [
+  "Tier1.Host.CecX64",
+  "Tier1.Host.CecFdX64",
+  "Tier1.Host.AriscaCheckX64",
+  "Tier1.Host.AriscaWasmX64",
+]
+
+[[lean_lib]]
+name = "Tier1HostOracleArm64"
+roots = [
+  "Tier1.Host.CecArm64",
+  "Tier1.Host.CecFdArm64",
+  "Tier1.Host.AriscaCheckArm64",
+]
+
+[[lean_lib]]
+name = "Tier1HostNone"
+roots = ["Tier1.Host.None"]
+
+[[lean_lib]]
+name = "Tier1QbeCompiler"
+roots = ["Tier1.Host.QbeCompiler"]
+
+[[lean_lib]]
+name = "Tier1QbeCompilerX64"
+roots = ["Tier1.Host.QbeCompiler.X64"]
+
+[[lean_lib]]
+name = "Tier1QbeCompilerArm64"
+roots = ["Tier1.Host.QbeCompiler.Arm64"]
+
+[[lean_lib]]
+name = "Tier1QbeCompilerNone"
+roots = ["Tier1.Host.QbeCompiler.None"]
+
+[[lean_lib]]
+name = "Tier1Test"
+srcDir = "Test"
+roots = ["Tier1Test"]
+
+[[lean_lib]]
+name = "Tier1TestX64"
+srcDir = "Test"
+roots = ["Tier1HostX64Test"]
+
+[[lean_lib]]
+name = "Tier1TestArm64"
+srcDir = "Test"
+roots = ["Tier1HostArm64Test"]
