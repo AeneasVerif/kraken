@@ -97,19 +97,22 @@ theorem toyModule_ok : ModuleOk toyEnv SrcFull.toyModule := by
   · rcases hsplit with ⟨rfl, rfl⟩
     refine ⟨fnToyInc_wf, by simp [Fn.callsOk, Src1.fnToyInc, Expr.callsOk], ?_⟩
     rintro ⟨x, ⟨⟩⟩ m Q X h
-    simpa [Func.wp, Src1.fnToyInc, wp, Op.wp, op2, OpCode.wp, lift2, Ty.hasFloat,
-      Arg.val, vals, toyEnv, toySpec, toyIncVal] using h
+    dsimp only [Func.wp, Src1.fnToyInc, wp, Op.wp, op2, OpCode.wp, lift2, Ty.hasFloat,
+      Arg.val, vals, toyEnv, toySpec, toyIncVal, i64] at h ⊢
+    simpa using h
   · rcases hsplit with ⟨rfl, rfl, rfl⟩
     refine ⟨fnToyHelper1_wf, by simp [Fn.callsOk, Src1.fnToyHelper1, Expr.callsOk], ?_⟩
     rintro ⟨x, ⟨⟩⟩ m Q X h
-    simpa [Func.wp, Src1.fnToyHelper1, wp, Op.wp, op2, OpCode.wp, lift2, Ty.hasFloat,
-      Arg.val, vals, toyEnv, toySpec, toyHelper1Val] using h
+    dsimp only [Func.wp, Src1.fnToyHelper1, wp, Op.wp, op2, OpCode.wp, lift2, Ty.hasFloat,
+      Arg.val, vals, toyEnv, toySpec, toyHelper1Val, i64] at h ⊢
+    simpa using h
   · rcases hsplit with ⟨rfl, rfl, rfl, rfl⟩
     refine ⟨fnToyAddInc_wf,
       by simp [Fn.callsOk, Src2.fnToyAddInc, Expr.callsOk, Fn.sig, Src1.fnToyInc], ?_⟩
     rintro ⟨x, y, ⟨⟩⟩ m Q X h
-    simp only [Func.wp, Src2.fnToyAddInc, wp, Op.wp, OpCode.wp, lift2, Ty.hasFloat,
-      Arg.val, vals, toyEnv, toySpec, toyAddIncVal, i64, Bool.false_eq_true, ↓reduceIte] at h ⊢
+    dsimp only [Func.wp, Src2.fnToyAddInc, wp, Op.wp, OpCode.wp, lift2, Ty.hasFloat,
+      Arg.val, vals, toyEnv, toySpec, toyAddIncVal, i64] at h ⊢
+    simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
     exact ⟨fun (t, _) m₁ => t = toyIncVal x ∧ m₁ = m, X, ⟨rfl, rfl⟩,
       by rintro ⟨_, ⟨⟩⟩ _ ⟨rfl, rfl⟩; exact h, fun _ _ _ _ hx => hx⟩
   · rcases hsplit with ⟨rfl, rfl, rfl, rfl, rfl⟩
@@ -117,8 +120,9 @@ theorem toyModule_ok : ModuleOk toyEnv SrcFull.toyModule := by
       by simp [Fn.callsOk, Src2.fnToyMix2, Expr.callsOk, Fn.sig,
                Src1.fnToyHelper1, Src2.fnToyAddInc], ?_⟩
     rintro ⟨x, y, ⟨⟩⟩ m Q X h
-    simp only [Func.wp, Src2.fnToyMix2, wp, Op.wp, OpCode.wp, lift2, Ty.hasFloat,
-      Arg.val, vals, toyEnv, toySpec, toyMix2Val, i64, Bool.false_eq_true, ↓reduceIte] at h ⊢
+    dsimp only [Func.wp, Src2.fnToyMix2, wp, Op.wp, OpCode.wp, lift2, Ty.hasFloat,
+      Arg.val, vals, toyEnv, toySpec, toyMix2Val, i64] at h ⊢
+    simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
     refine ⟨fun (a, _) m₁ => a = toyHelper1Val x ∧ m₁ = m, X, ⟨rfl, rfl⟩, ?_,
       fun _ _ _ _ hx => hx⟩
     rintro ⟨a, ⟨⟩⟩ m₁ ⟨rfl, rfl⟩
@@ -129,8 +133,9 @@ theorem toyModule_ok : ModuleOk toyEnv SrcFull.toyModule := by
       by simp [Fn.callsOk, Src3.fnToyStep3, Expr.callsOk, Fn.sig,
                Src1.fnToyInc, Src2.fnToyAddInc], ?_⟩
     rintro ⟨x, ⟨⟩⟩ m Q X h
-    simp only [Func.wp, Src3.fnToyStep3, wp, Op.wp, OpCode.wp, lift2, Ty.hasFloat,
-      Arg.val, vals, toyEnv, toySpec, toyStep3Val, i64, Bool.false_eq_true, ↓reduceIte] at h ⊢
+    dsimp only [Func.wp, Src3.fnToyStep3, wp, Op.wp, OpCode.wp, lift2, Ty.hasFloat,
+      Arg.val, vals, toyEnv, toySpec, toyStep3Val, i64] at h ⊢
+    simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
     refine ⟨fun (a, _) m₁ => a = toyAddIncVal x 10#64 ∧ m₁ = m, X, ⟨rfl, rfl⟩, ?_,
       fun _ _ _ _ hx => hx⟩
     rintro ⟨a, ⟨⟩⟩ m₁ ⟨rfl, rfl⟩
@@ -141,8 +146,9 @@ theorem toyModule_ok : ModuleOk toyEnv SrcFull.toyModule := by
       by simp [Fn.callsOk, Src3.fnToyMain, Expr.callsOk, Fn.sig,
                Src2.fnToyMix2, Src3.fnToyStep3], ?_⟩
     rintro ⟨x, y, ⟨⟩⟩ m Q X h
-    simp only [Func.wp, Src3.fnToyMain, wp, Op.wp, OpCode.wp, lift2, Ty.hasFloat,
-      Arg.val, vals, toyEnv, toySpec, toyMainVal, i64, Bool.false_eq_true, ↓reduceIte] at h ⊢
+    dsimp only [Func.wp, Src3.fnToyMain, wp, Op.wp, OpCode.wp, lift2, Ty.hasFloat,
+      Arg.val, vals, toyEnv, toySpec, toyMainVal, i64] at h ⊢
+    simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
     refine ⟨fun (a, _) m₁ => a = toyMix2Val x y ∧ m₁ = m, X, ⟨rfl, rfl⟩, ?_,
       fun _ _ _ _ hx => hx⟩
     rintro ⟨a, ⟨⟩⟩ m₁ ⟨rfl, rfl⟩

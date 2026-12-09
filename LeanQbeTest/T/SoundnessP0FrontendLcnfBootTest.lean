@@ -471,16 +471,16 @@ private theorem postJnz_module_ok : ModuleOk postJnzEnv postJnzMod := by
          intro Js hcl
          rcases Js with ⟨j0, j1, ⟨⟩⟩
          have hb1 := hcl.1 (0#64, ()) m
-         simp only [denote, denoteArgs, pushTup, himm, harg0, wp, Op.wp, vals, Ty.hasFloat,
-           OpCode.wp, lift2, Arg.val] at hb1
+         simp only [denote, denoteArgs, pushTup, himm, harg0] at hb1
+         dsimp only [wp, Op.wp, vals, Ty.hasFloat, OpCode.wp, lift2, Arg.val] at hb1
          exact hb1 (by simpa using hΓ)
        · simp only [hx, ↓reduceIte] at hΓ
          refine ⟨fun h => False.elim (hx (of_decide_eq_true h)), fun _ => ?_⟩
          intro Js hcl
          rcases Js with ⟨j0, j1, ⟨⟩⟩
          have hb2 := hcl.2.1 (x, ()) m
-         simp only [denote, denoteArgs, pushTup, himm, harg0, wp, Op.wp, vals, Ty.hasFloat,
-           OpCode.wp, lift2, Arg.val] at hb2
+         simp only [denote, denoteArgs, pushTup, himm, harg0] at hb2
+         dsimp only [wp, Op.wp, vals, Ty.hasFloat, OpCode.wp, lift2, Arg.val] at hb2
          exact hb2 (by simpa using hΓ))
 
 #assert_std3 postJnz_module_ok

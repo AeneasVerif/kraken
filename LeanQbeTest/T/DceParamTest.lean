@@ -111,10 +111,12 @@ theorem deadJoinParamProg_dceP_spec (Γ : Env) (c : Bool) (live dead : BitVec 64
       (fun (r, ()) m' => r = (if c then live + 11#64 else live + 10#64) ∧ m' = m)
       (fun _ _ _ _ => False) := by
   apply Func.dceP_spec deadJoinParamProg_wf
-  dsimp only [Func.spec, Func.wp, deadJoinParamProg]
-  simp only [wp, Op.wp, OpCode.wp, op2, vals, Arg.val, lift2, i64, Ty.hasFloat,
-    Bool.false_eq_true, ↓reduceIte, Closed]
+  dsimp only [Func.spec, Func.wp, deadJoinParamProg, wp, Op.wp, OpCode.wp, op2,
+    lift2, i64, Ty.hasFloat]
+  simp only [wp, vals, Arg.val, Bool.false_eq_true, ↓reduceIte, Closed]
   intro ⟨J, ⟨⟩⟩ hJ
+  dsimp only [Op.wp, OpCode.wp, lift2, Ty.hasFloat] at hJ
+  simp only [vals, Arg.val, Bool.false_eq_true, ↓reduceIte] at hJ
   refine ⟨fun hc => ?_, fun hc => ?_⟩
   · exact hJ.1 (live + 1#64, dead + 2#64, ()) m ⟨by simp [hc]; bv_omega, rfl⟩
   · exact hJ.1 (live, dead, ()) m ⟨by simp [hc], rfl⟩

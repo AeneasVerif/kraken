@@ -149,8 +149,9 @@ theorem mb3Diamond_spec (Γ : Env) (x y a : BitVec 64) (m : Mem 64) :
         r = (if BitVec.slt x y then a + 10#64 else a - 10#64) ∧ m' = m)
       (fun _ _ _ _ => False) := by
   apply ifSimpPlan_spec mb3Diamond_wf
-  dsimp only [Func.spec, Func.wp, mb3Diamond]
-  simp only [wp, Op.wp, OpCode.wp, op2, vals, Arg.val, liftCmp, CmpOp.evalBits, i64, Closed]
+  dsimp only [Func.spec, Func.wp, mb3Diamond, wp, Op.wp, OpCode.wp, op2, liftCmp,
+    CmpOp.evalBits, i64]
+  simp only [wp, vals, Arg.val, Closed]
   intro ⟨J, ⟨⟩⟩ hJ
   refine ⟨fun h => ?_, fun h => ?_⟩
   · exact hJ.1 (a + 10#64, ()) m ⟨by simp [h], rfl⟩

@@ -242,10 +242,13 @@ def boolIffXorEmit : Emit [.bool, .bool] .bool :=
 theorem boolIffXorEmit_bundle (target : LegalTarget) :
     LegalEmitSpec target boolIffXorEmit (fun (a, b, ()) p => p (a == b)) :=
   boolIffXorEmit.bundlePure target (fun (a, b, ()) => a == b)
-    (by simp [boolIffXorEmit, Emit.IsLegal, OpCode.isPackBridge,
-      LegalTarget.isLegalOp, LegalTarget.isLegalTy])
+    (by
+      dsimp only [boolIffXorEmit, Emit.IsLegal, OpCode.isPackBridge,
+        LegalTarget.isLegalOp, LegalTarget.isLegalTy]
+      simp)
     (fun (a, b, ()) => by
-      cases a <;> cases b <;> simp [boolIffXorEmit, Emit.wp, Tup.get, OpCode.wp, lift1, lift2])
+      cases a <;> cases b <;>
+        (dsimp only [boolIffXorEmit, Emit.wp, OpCode.wp, lift1, lift2]; simp [Tup.get]))
 
 /-! ## 3. Real `LratBytes` examples using `wp_join_state`, `wp_while_state`, `wp_jnz_decide` -/
 

@@ -107,7 +107,8 @@ theorem witness_add_w32_zero_upper (h : Host) (s : MachineData)
     (by rw [ha]; simp [GprHolds]) (by rw [hb]; simp [GprHolds]) post
   intro hinfix hcont
   refine hspec hinfix (fun s' ⟨hw, hmem, hfr⟩ hfr' => hcont s' ⟨?_, hmem⟩ hfr')
-  simpa [OpCode.wp, lift2, ArmShiftOp.eval] using hw
+  dsimp only [OpCode.wp, lift2, Ty.hasFloat] at hw
+  simpa [ArmShiftOp.eval] using hw
 
 /-- Witness that 64-bit `armShiftedAlu?` with `asr` matches arithmetic right shift. -/
 theorem witness_xor_w64_asr (h : Host) (s : MachineData)
