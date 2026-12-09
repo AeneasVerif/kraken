@@ -647,9 +647,10 @@ private theorem art_loopC_wp (Γ : LeanQbe.T.Env) (hNW : Γ.Has "ar_next_word" a
                 (by dsimp only; rw [hjC1]; exact Nat.sub_lt_sub_left hjC_lt (Nat.lt_succ_self _))
                 ⟨ouC.set stC.idx.toNat cNone32, by dsimp only; rw [hjC1]; exact hjC_lt,
                  by rw [List.length_set, louC], ?_, ?_⟩
-              · dsimp only; rw [hjC1, ← Nat.add_assoc, show cNone32 = 4294967295#32 from rfl,
-                  ← ‹_ = ouC.set stC.idx.toNat 4294967295#32›]
-                assumption
+              · rename_i hk_eq _ hm_nxt
+                dsimp only
+                rw [hjC1, ← Nat.add_assoc, show cNone32 = 4294967295#32 from rfl, ← hk_eq]
+                exact hm_nxt
               · dsimp only; rw [hjC1]
                 refine loop_inv_step (fun k hk => ?_) ?_
                 · rw [getD_set_other 0#32 ouC cNone32 houj hk]; exact hinvC k hk
@@ -671,7 +672,8 @@ private theorem art_loopC_wp (Γ : LeanQbe.T.Env) (hNW : Γ.Has "ar_next_word" a
                 (by dsimp only; rw [hjC1]; exact Nat.sub_lt_sub_left hjC_lt (Nat.lt_succ_self _))
                 ⟨ouC.set stC.idx.toNat r, by dsimp only; rw [hjC1]; exact hjC_lt,
                  by rw [List.length_set, louC], ?_, ?_⟩
-              · dsimp only; rw [hjC1, ← Nat.add_assoc, ← ‹_ = ouC.set stC.idx.toNat r›]; assumption
+              · rename_i hk_eq _ hm_nxt
+                dsimp only; rw [hjC1, ← Nat.add_assoc, ← hk_eq]; exact hm_nxt
               · dsimp only; rw [hjC1]
                 refine loop_inv_step (fun k hk => ?_) ?_
                 · rw [getD_set_other 0#32 ouC r houj hk]; exact hinvC k hk
@@ -679,7 +681,7 @@ private theorem art_loopC_wp (Γ : LeanQbe.T.Env) (hNW : Γ.Has "ar_next_word" a
                   refine Or.inr ⟨hr_lt, hb_ne, ?_⟩
                   rw [show (r >>> 1 : BitVec 32).toNat = (r >>> 1#32).toNat from rfl, hxor_eq]
                   exact hol_eq stC.idx.toNat (hO_eq ▸ hjC_lt)
-        · fsteps
+        · fsteps_nogrp
           ftactic =>
             have hjC_eq : stC.idx.toNat = h4.toNat := Nat.le_antisymm hjC
               (Nat.le_of_not_lt (hr_nout ▸ ‹¬ stC.idx.toNat < rBase.n_out.toNat›))
@@ -757,9 +759,10 @@ private theorem art_loopB_wp (Γ : LeanQbe.T.Env) (hNW : Γ.Has "ar_next_word" a
                 (by dsimp only; rw [hiB1]; exact Nat.sub_lt_sub_left hiB_lt (Nat.lt_succ_self _))
                 ⟨inC.set stB.idx.toNat cNone32, by dsimp only; rw [hiB1]; exact hiB_lt,
                  by rw [List.length_set, linC], ?_, ?_⟩
-              · dsimp only; rw [hiB1, ← Nat.add_assoc, show cNone32 = 4294967295#32 from rfl,
-                  ← ‹_ = inC.set stB.idx.toNat 4294967295#32›]
-                assumption
+              · rename_i hk_eq _ hm_nxt
+                dsimp only
+                rw [hiB1, ← Nat.add_assoc, show cNone32 = 4294967295#32 from rfl, ← hk_eq]
+                exact hm_nxt
               · dsimp only; rw [hiB1]
                 refine loop_inv_step (fun k hk => ?_) ?_
                 · rw [getD_set_other 0#32 inC cNone32 hini hk]; exact hinvB k hk
@@ -776,7 +779,8 @@ private theorem art_loopB_wp (Γ : LeanQbe.T.Env) (hNW : Γ.Has "ar_next_word" a
                 (by dsimp only; rw [hiB1]; exact Nat.sub_lt_sub_left hiB_lt (Nat.lt_succ_self _))
                 ⟨inC.set stB.idx.toNat v, by dsimp only; rw [hiB1]; exact hiB_lt,
                  by rw [List.length_set, linC], ?_, ?_⟩
-              · dsimp only; rw [hiB1, ← Nat.add_assoc, ← ‹_ = inC.set stB.idx.toNat v›]; assumption
+              · rename_i hk_eq _ hm_nxt
+                dsimp only; rw [hiB1, ← Nat.add_assoc, ← hk_eq]; exact hm_nxt
               · dsimp only; rw [hiB1]
                 refine loop_inv_step (fun k hk => ?_) ?_
                 · rw [getD_set_other 0#32 inC v hini hk]; exact hinvB k hk
@@ -874,9 +878,9 @@ private theorem art_loopA_wp (Γ : LeanQbe.T.Env) (hNW : Γ.Has "ar_next_word" a
             clear hmA
             refine wp_join_group (fun _ mJ1 =>
               (b ≠ cNone32 → b.toNat ≤ 2 * M_nat + 1) ∧ mJ1 = mA') ?_ ?_
-            · rintro J1 _ _ ⟨hb_ok, rfl⟩; clear hfailA
+            · intro J1 _ _ ⟨hb_ok, rfl⟩; clear hfailA
               sym =>
-                fsteps
+                fsteps_nogrp
                 ftactic =>
                   refine hJA ⟨true, stA.idx + 1#32⟩ _
                     (by dsimp only; rw [hiA1]
@@ -887,13 +891,11 @@ private theorem art_loopA_wp (Γ : LeanQbe.T.Env) (hNW : Γ.Has "ar_next_word" a
                      by rw [List.length_set, lb], by rw [List.length_set, lro],
                      by rw [List.length_set, lrn], by rw [List.length_set, lp],
                      by rw [List.length_set, lf], ?_, ?_⟩
-                  · dsimp only; rw [hiA1, ← Nat.add_assoc,
-                      show cNone32 = 4294967295#32 from rfl,
-                      ← ‹_ = bC.set stA.idx.toNat b›, ← ‹_ = roC.set stA.idx.toNat 0#32›,
-                      ← ‹_ = rnC.set stA.idx.toNat 4294967295#32›,
-                      ← ‹_ = pC.set stA.idx.toNat 4294967295#32›,
-                      ← ‹_ = fC.set stA.idx.toNat 0#8›]
-                    assumption
+                  · rename_i h_b _ _ _ _ h_rn _ _ _ _ h_ro _ _ _ _ h_p _ _ _ _ h_f _ hmA_nxt
+                    dsimp only
+                    rw [hiA1, ← Nat.add_assoc, show cNone32 = 4294967295#32 from rfl,
+                      ← h_b, ← h_ro, ← h_rn, ← h_p, ← h_f]
+                    exact hmA_nxt
                   · dsimp only; rw [hiA1]
                     refine loop_inv_step (fun k hk => ?_) ?_
                     · rw [getD_set_other 0#32 bC b hbi hk, getD_set_other 0#32 rnC cNone32 hrni hk,
@@ -904,7 +906,7 @@ private theorem art_loopA_wp (Γ : LeanQbe.T.Env) (hNW : Γ.Has "ar_next_word" a
                       exact ⟨hb_ok, rfl, rfl, rfl⟩
             · intro J1 hJ1; clear hJA hinvA
               sym =>
-                fsteps
+                fsteps_nogrp
                 all_goals ftactic => try exact hfailA
                 · ftactic =>
                     exact ⟨fun _ => hr_M ▸ bv32_le_2M1 (hr_M.symm ▸ hM_le) ‹_›, rfl⟩
@@ -1290,9 +1292,10 @@ local macro "art_alloc_b" Γ:ident hAlloc:ident P:ident rCur:ident hrw:ident hrw
   `(grind| (
     fsteps_nogrp
     ftactic =>
+      rename_i hmCur
       refine wp_call_of_spec _ _ (ar_aalloc_bytes_step $Γ $hAlloc (r := $rCur)
         (w := ($P).s.w) (wlen := ($P).s.wlen) (baseTop := ($P).s.top.toNat) (R := ($P).frameMid)
-        $hrw $hrwl $hrt ($P).hwpos ($P).hfit $hbP $htP (by assumption) ?_)
+        $hrw $hrwl $hrt ($P).hwpos ($P).hfit $hbP $htP hmCur ?_)
       intro $pX $topX _ $hbX $htX $hX $hmNext
       let $rNext : ArCtx := (($rCur).set_top $topX).$setFld $pX))
 
@@ -1332,7 +1335,13 @@ private theorem art_alloc2_wp (Γ : LeanQbe.T.Env)
   refine wp_slice_opaque (k0 := artNullChkK P.cx ok9) (artAlloc2Slice_eq P.cx ok9)
     fun kNext hkNext => ?_
   sym =>
-    art_alloc_b Γ hAlloc P rMid hrw hrwl hrt7 hb7 ht7 pStkN top8 hb8 ht8 hSn hm8 set_stk_n r8
+    fsteps_nogrp
+    ftactic =>
+      refine wp_call_of_spec _ _ (ar_aalloc_bytes_step Γ hAlloc (r := rMid)
+        (w := P.s.w) (wlen := P.s.wlen) (baseTop := P.s.top.toNat) (R := P.frameMid)
+        hrw hrwl hrt7 P.hwpos P.hfit hb7 ht7 hm7 ?_)
+      intro pStkN top8 _ hb8 ht8 hSn hm8
+      let r8 : ArCtx := (rMid.set_top top8).set_stk_n pStkN
     art_alloc_b Γ hAlloc P r8 hrw hrwl rfl hb8 ht8 pStkP top9 hb9 ht9 hSp hm9 set_stk_p r9
     art_alloc_b Γ hAlloc P r9 hrw hrwl rfl hb9 ht9 pMemN top10 hb10 ht10 hMn hm10 set_memo_n r10
     art_alloc_b Γ hAlloc P r10 hrw hrwl rfl hb10 ht10 pMemV top11 hb11 ht11 hMv hm11 set_memo_v r11
@@ -1347,9 +1356,10 @@ private theorem art_alloc2_wp (Γ : LeanQbe.T.Env)
       have hr2_eq : r2Raw = s2.toArCtx :=
         (arCtx_alloc2_eq hrMid).trans (congrArg ArCtxState.toArCtx hs2_def.symm)
       rw [hkNext.eq]
+      rename_i hm_r2
       refine art_null_chk_wp Γ hNW P H ok9 pBind pRoff pRn pPart pFlip pIn pOut
         pStkN pStkP pMemN pMemV pDense pGsy pGcl pGch top15 hb15 ht15 s2 r2Raw hs2_def hr2_eq
-        ?_ (by assumption)
+        ?_ hm_r2
       intro n1 n2 n3 n4 n5 n6 n7 n8 n9 n10 n11 n12 n13 n14 n15
       rcases allocStep_ok hB n1, allocStep_ok hRo n2, allocStep_ok hRn n3,
         allocStep_ok hPa n4, allocStep_ok hFl n5 with
@@ -1425,8 +1435,13 @@ private theorem art_alloc1_wp (Γ : LeanQbe.T.Env)
           rw [hr1_pos, show (10#64 : BitVec 64).toNat = 10 from rfl,
             hr1_nw, hr1_nn, hr1_ni, hr1_no] at hc
           exact art_pos_sum_le hnw10 hh5_le hh3_le hh4_le256 hc
-      art_alloc_b Γ hAlloc P r1 hr1_w hr1_wl hr1_top hb0_1 P.htop_le pBind top1 hb1 ht1 hB hm1
-        set_bind rA1
+      fsteps_nogrp
+      ftactic =>
+        refine wp_call_of_spec _ _ (ar_aalloc_bytes_step Γ hAlloc (r := r1)
+          (w := P.s.w) (wlen := P.s.wlen) (baseTop := P.s.top.toNat) (R := P.frameMid)
+          hr1_w hr1_wl hr1_top P.hwpos P.hfit hb0_1 P.htop_le hmJ0 ?_)
+        intro pBind top1 _ hb1 ht1 hB hm1
+        let rA1 : ArCtx := (r1.set_top top1).set_bind pBind
       art_alloc_b Γ hAlloc P rA1 hr1_w hr1_wl rfl hb1 ht1 pRoff top2 hb2 ht2 hRo hm2
         set_rule_off rA2
       art_alloc_b Γ hAlloc P rA2 hr1_w hr1_wl rfl hb2 ht2 pRn top3 hb3 ht3 hRn hm3 set_rule_n rA3
@@ -1458,9 +1473,10 @@ private theorem art_alloc1_wp (Γ : LeanQbe.T.Env)
         rw [hr1_nn, FC.Ext.bv64_setWidth32_toNat] at hFl
         rw [hr1_ni, bv64_mul4_setWidth32] at hIn; rw [hr1_no, bv64_mul4_setWidth32] at hOu
         rw [hkNext.eq]
+        rename_i hm_mid
         exact art_alloc2_wp Γ hNW hAlloc P H ok9 pBind pRoff pRn pPart pFlip pIn pOut
           top1 top2 top3 top4 top5 top6 top7 hb7 ht7 hB hRo hRn hPa hFl hIn hOu rMidRaw hrMid
-          (by assumption)
+          hm_mid
 
 private theorem arCtx_hdr_eq {P : ArtPreCtx} {r0 : ArCtx}
     {h2 h3 h4 h5 h6 h7 h8 : BitVec 32} {mlo mhi : BitVec 64}
@@ -1503,7 +1519,7 @@ private theorem art_hdr_chk_wp (Γ : LeanQbe.T.Env)
         (if h2 = 2#32 then h4.toNat % 2 = 0 ∧ 2 ≤ h4.toNat ∧ h4.toNat / 2 ≤ 128
          else 1 ≤ h4.toNat ∧ h4.toNat ≤ 128) ∧ h4 = P.s.O ∧
         v.1.toNat = (if h2 = 2#32 then h4.toNat / 2 else h4.toNat)) ?_ ?_
-      · rintro Jmw ⟨mw, ⟨⟩⟩ _ ⟨rfl, hh3_ev, hh3_I, hh4_bd, hh4_O, hmw_eq⟩
+      · intro Jmw ⟨mw, ⟨⟩⟩ _ ⟨rfl, hh3_ev, hh3_I, hh4_bd, hh4_O, hmw_eq⟩
         have ⟨hmw_ge1, hmw_le128⟩ : 1 ≤ mw.toNat ∧ mw.toNat ≤ 128 := by
           rw [hmw_eq]; by_cases hc2 : h2 = 2#32 <;> simp only [hc2, ↓reduceIte] at hh4_bd ⊢ <;>
             omega
@@ -1532,11 +1548,13 @@ private theorem art_hdr_chk_wp (Γ : LeanQbe.T.Env)
               sym =>
                 fsteps
                 · ftactic =>
+                    rename_i hm_r
                     have h128 : mw = 128#32 := ‹mw = 128›
                     have hmlo : mlo = ~~~0#64 := by dsimp only [mlo]; rw [h128]; decide
                     have hmhi : mhi = ~~~0#64 := by dsimp only [mhi]; rw [h128]; decide
-                    dsimp only [r1Raw]; rw [hmlo, hmhi]; assumption
+                    dsimp only [r1Raw]; rw [hmlo, hmhi]; exact hm_r
                 · ftactic =>
+                    rename_i hm_r
                     have hne128 : mw ≠ 128#32 := ‹¬ mw = 128›
                     have hge64 : 64 ≤ mw.toNat := Nat.le_of_lt
                       ((show (64 : BitVec 32).toNat = 64 from rfl) ▸ ‹BitVec.toNat 64 < mw.toNat›)
@@ -1545,13 +1563,15 @@ private theorem art_hdr_chk_wp (Γ : LeanQbe.T.Env)
                       dsimp only [mhi]; simp only [hge64, hne128, ↓reduceIte]
                     dsimp only [r1Raw]
                     rw [hmlo, hmhi, ← bv64_shl_sub64_lt128 hge64 hmw_le128 hne128]
-                    assumption
+                    exact hm_r
                 · ftactic =>
+                    rename_i hm_r
                     have heq64 : mw = 64#32 := ‹mw = 64›
                     have hmlo : mlo = ~~~0#64 := by dsimp only [mlo]; rw [heq64]; decide
                     have hmhi : mhi = 0#64 := by dsimp only [mhi]; rw [heq64]; decide
-                    dsimp only [r1Raw]; rw [hmlo, hmhi]; assumption
+                    dsimp only [r1Raw]; rw [hmlo, hmhi]; exact hm_r
                 · ftactic =>
+                    rename_i hm_r
                     have hle64 : mw.toNat ≤ (64 : BitVec 32).toNat :=
                       Nat.le_of_not_lt ‹¬ BitVec.toNat 64 < mw.toNat›
                     have hlt64 : mw.toNat < 64 :=
@@ -1561,10 +1581,10 @@ private theorem art_hdr_chk_wp (Γ : LeanQbe.T.Env)
                     have hmhi : mhi = 0#64 :=
                       ite_eq_right fun h => absurd h (Nat.not_le.mpr hlt64)
                     dsimp only [r1Raw]; rw [hmlo, hmhi, ← bv64_shl_setWidth_lt64 hlt64]
-                    assumption
+                    exact hm_r
       · intro Jmw hJmw
         sym =>
-          fsteps
+          fsteps_nogrp
           all_goals ftactic => try exact hfail9
           · ftactic =>
               have h2eq : h2 = 2#32 := ‹h2 = 2›
@@ -1675,16 +1695,26 @@ private theorem art_entry_wp (Γ : LeanQbe.T.Env)
         exact art_hdr_chk_wp Γ hNW hAlloc P true h0 h1 h2 h3 h4 h5 h6 h7 h8 h9 h4nw hnw_gt9
           hh2_word _ hr0_eq hm10
 
-/-- WP soundness proof for `ar_parse_art_header_and_tables` against
-`arParseArtHeaderAndTablesSpec`. -/
-public theorem ar_parse_art_header_and_tables_wp (Γ : LeanQbe.T.Env)
-    (hNW : Γ.Has "ar_next_word" arNextWordSpec)
-    (hAlloc : Γ.Has "ar_aalloc" arAallocSpec) :
-    ∀ xs m Q X, arParseArtHeaderAndTablesSpec xs m Q X →
-      Func.wp Γ ar_parse_art_header_and_tables_body xs m Q X := by
-  rintro ⟨cx, art, art_len, ⟨⟩⟩ m Q X ⟨s, g, aig, olit, artBytes, R, hwpos, hfit, htop_pre,
-    htop_le, haig_ptr, hol_ptr, hrep, hM_le, hM_eq, hI_eq, hA_eq, hO_eq, hrn0, hrpt0, hrc0,
-    hrpc0, hart_len, hart_fit, hm, hQ⟩
+private theorem ar_parse_art_header_and_tables_wp_core (Γ : LeanQbe.T.Env)
+    (hNW : Γ.Has "ar_next_word" arNextWordSpec) (hAlloc : Γ.Has "ar_aalloc" arAallocSpec)
+    (cx art art_len : BitVec 64) (m : Mem 64) (Q : Post [.bool]) (X : XPost)
+    (s : ArCtxState) (g : Aig) (aig : List (BitVec 64)) (olit : List (BitVec 32))
+    (artBytes : List UInt8) (R : Mem 64 → Prop)
+    (hwpos : 0 < s.w.toNat) (hfit : s.w.toNat + s.wlen.toNat < 2 ^ 64)
+    (htop_pre : s.top.toNat = 776 + 8 * (g.I + 1 + g.ands.length) + 4 * g.outs.length)
+    (htop_le : s.top.toNat ≤ s.wlen.toNat) (haig_ptr : s.aig = s.w + 776#64)
+    (hol_ptr : s.olit = s.w + BitVec.ofNat 64 (776 + 8 * (g.I + 1 + g.ands.length)))
+    (hrep : AigRep g aig olit) (hM_le : g.M ≤ 0x3FFFFFF0)
+    (hM_eq : s.M.toNat = g.M) (hI_eq : s.I.toNat = g.I)
+    (hA_eq : s.A.toNat = g.ands.length) (hO_eq : s.O.toNat = g.outs.length)
+    (hrn0 : s.rs_n = 0#32) (hrpt0 : s.rs_ptop = 0#64)
+    (hrc0 : s.rs_cap = 0#32) (hrpc0 : s.rs_pcap = 0#64)
+    (hart_len : art_len.toNat = artBytes.length)
+    (hart_fit : art.toNat + artBytes.length < 2 ^ 64)
+    (hm : (arCtxMem cx s ⋆ array64 s.aig aig ⋆ array (t := i32) s.olit olit ⋆
+      region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆ bytes art artBytes ⋆ R) m)
+    (hQ : ArtQSpec cx art s g aig olit artBytes R Q) :
+    Func.wp Γ ar_parse_art_header_and_tables_body (cx, art, art_len, ⟨⟩) m Q X := by
   have hm0 : (arCtxMem cx s ⋆ (bytes art artBytes ⋆ array64 s.aig aig ⋆
       array (t := i32) s.olit olit ⋆ region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆ R)) m :=
     sep_cast hm (by ac_rfl)
@@ -1696,5 +1726,27 @@ public theorem ar_parse_art_header_and_tables_wp (Γ : LeanQbe.T.Env)
   exact art_entry_wp Γ hNW hAlloc P (by
     have h1 := sep_mono (fun m0 h0 => (arCtxMem_to_bytes_rule cx s m0 h0).2) hm0
     dsimp only [P, ArtPreCtx.framePre]; exact sep_cast h1 (by ac_rfl))
+
+/-- WP soundness proof for `ar_parse_art_header_and_tables` against
+`arParseArtHeaderAndTablesSpec`. -/
+public theorem ar_parse_art_header_and_tables_wp (Γ : LeanQbe.T.Env)
+    (hNW : Γ.Has "ar_next_word" arNextWordSpec)
+    (hAlloc : Γ.Has "ar_aalloc" arAallocSpec) :
+    ∀ xs m Q X, arParseArtHeaderAndTablesSpec xs m Q X →
+      Func.wp Γ ar_parse_art_header_and_tables_body xs m Q X := by
+  intro xs m Q X hSpec
+  have hxs : xs = (xs.1, xs.2.1, xs.2.2.1, ()) := rfl
+  rw [hxs]
+  exact
+    hSpec.elim fun s e1 => e1.elim fun g e2 => e2.elim fun aig e3 =>
+    e3.elim fun olit e4 => e4.elim fun artBytes e5 => e5.elim fun R a0 =>
+    let a1 := a0.2; let a2 := a1.2; let a3 := a2.2; let a4 := a3.2
+    let a5 := a4.2; let a6 := a5.2; let a7 := a6.2; let a8 := a7.2
+    let a9 := a8.2; let a10 := a9.2; let a11 := a10.2; let a12 := a11.2
+    let a13 := a12.2; let a14 := a13.2; let a15 := a14.2; let a16 := a15.2
+    let a17 := a16.2; let a18 := a17.2
+    ar_parse_art_header_and_tables_wp_core Γ hNW hAlloc xs.1 xs.2.1 xs.2.2.1 m Q X
+      s g aig olit artBytes R a0.1 a1.1 a2.1 a3.1 a4.1 a5.1 a6.1 a7.1
+      a8.1 a9.1 a10.1 a11.1 a12.1 a13.1 a14.1 a15.1 a16.1 a17.1 a18.1 a18.2
 
 end LeanQbe.T.Examples.Arisca.Proofs.Parse
