@@ -5,25 +5,20 @@ public import Lean
 /-!
 Single-session compiled `.olean` axiom and `isUnsafe` auditor (`audit_axioms`).
 
-Reads a manifest with `GROUP <name>` headers followed by `<Module> <Const>` lines,
-loads each group's public `.olean` closure via
-`importModules (loadExts := true) (level := .exported) (trustLevel := 0)`, and verifies
-every headline constant in a single pass:
-1. Constant exists in the loaded environment (`env.find?`).
-2. `Lean.collectAxioms` (using Lean's kernel-exported `exportedAxiomsExt`, which
-   records transitive axioms across both public and private proof bodies) returns
-   exclusively standard Lean axioms (`propext`, `Classical.choice`, `Quot.sound`).
-3. Single-pass O(V + E) iterative DFS with a shared `Std.HashSet Name` verifies
-   `!ci.isUnsafe` / `!v.isUnsafe` across all reachable exported constants.
-
-Optional modes:
-* `--fingerprints <manifest_path>`: also prints `SIG <mod> <const> <typeHashHex> <binders>`
-  for every verified theorem.
-* `--check-binders <claims_manifest.json>`: parses `docs/claims_manifest.json`, loads each
-  claim's module environment, prints signature fingerprints, verifies `std3` axioms +
-  `!isUnsafe`, and runs an elaborated `MetaM` binder-type check rejecting `forbid_hypotheses`
-  plus `ModuleOk`/`PModuleOk`/`HModuleOk`/`LinkedCert`/`LinkedCertScc`/`XedDb.Wf` (and
-  unfolded `ModuleOk` patterns) on non-generic `status = landed` claims.
+Reads a manifest with `GROUP <name> [STD3 | TIER1_ATTEST_OBS]` headers followed by
+`<Module> <Const>` lines, loads each group's `.olean` closure via
+`importModules (loadExts := true) (trustLevel := 0)`, and audits every headline constant:
+1. Default / `--strict-std3` (Tier 0): `Lean.collectAxioms` must lie strictly in `std3`
+   (`propext`, `Classical.choice`, `Quot.sound`); rejects any `TIER1_ATTEST_OBS` group.
+2. `--allow-attest-obs` (Tier 1 opt-in): refuses Tier-0 namespaces (`LeanQbe*`, `Kraken*`,
+   `Main*`, etc.) and verifies every non-`std3` axiom has the exact `LeanQbeAttest`-emitted
+   `CodeImage.Returns` (module-pinned `byteSem`) or `interpFlatNatResult` observation shape
+   with a pure `<= std3` type closure.
+3. Iterative O(V + E) purity DFS verifies `!isUnsafe`, `!isMarkedMeta`, no `partial`/opaque,
+   and no non-`Init` `@[extern]`/`@[implemented_by]`/`@[csimp]`.
+4. `--fingerprints`: prints `SIG <mod> <const> <typeHashHex> <binders>` per verified theorem.
+5. `--check-binders <claims.json>`: fail-closed `axioms` validation (`"std3"` or non-Tier-0
+   `"attest_obs"` only) plus elaborated `MetaM` forbidden-hypothesis checks.
 -/
 
 set_option autoImplicit false
@@ -389,62 +384,431 @@ private def resolveAuditName (env : Environment) (modNm constNm : Name) : Option
       let privNm := privPfx ++ constNm
       if (env.find? privNm).isSome then some privNm else none
 
-private def runAuditEntries (env : Environment) (isPriv : Bool) (grp : String)
-    (entries : Array (Name × Name)) (printFp : Bool) :
-    IO (Nat × Array String × Nat × Bool × Bool) := do
-  let initMods := collectInitModules env
-  let csimpMap := collectAllCSimp env
-  let mut vis : Std.HashSet Name := {}
-  let mut errs : Array String := #[]
+private inductive AuditTier where
+  | std3
+  | attestObs
+  deriving BEq, Repr, Inhabited
+
+private inductive ObsKind where
+  | native
+  | interp
+  deriving BEq, Repr
+
+private def isTier0Module (mod : Name) : Bool :=
+  match mod.getRoot with
+  | .str .anonymous rootStr =>
+    rootStr == "LeanQbe" ||
+    rootStr == "LeanQbeAmd64" ||
+    rootStr == "LeanQbeArm64" ||
+    rootStr == "LeanQbeBootstrap0" ||
+    rootStr.startsWith "LeanQbeClaims" ||
+    rootStr == "LeanQbeBedrock2" ||
+    rootStr == "LeanQbeXed" ||
+    rootStr == "LeanQbeTest" ||
+    rootStr == "LeanQbeBootstrap0Test" ||
+    rootStr == "Kraken" ||
+    rootStr == "KrakenAArch64" ||
+    rootStr == "KrakenRunnerX64" ||
+    rootStr == "KrakenRunnerAArch64" ||
+    rootStr == "Main" ||
+    rootStr == "MainArm64" ||
+    rootStr == "Att2Intel" ||
+    rootStr == "Bedrock2C" ||
+    rootStr == "scripts"
+  | _ => false
+
+private def privModOf? (c : Name) : Option Name :=
+  match Lean.privatePrefix? c with
+  | some (.num p 0) => go p
+  | _ => none
+where
+  go : Name → Option Name
+    | .str p s =>
+      if p == Lean.privateHeader then some (.str .anonymous s) else (go p).map (.str · s)
+    | _ => none
+
+private def isObsDigitsSuffix (rest : String) : Bool :=
+  if rest.isEmpty then
+    true
+  else if !rest.startsWith "_" then
+    false
+  else
+    let segs := (rest.drop 1).toString.splitOn "_"
+    !segs.isEmpty && segs.all (fun seg => !seg.isEmpty && seg.all Char.isDigit)
+
+private def classifyObsAxiomName? (ax : Name) : Option ObsKind :=
+  if (ax.toString.splitOn "_native_obs_unpinned").length > 1 then
+    none
+  else
+    match ax with
+    | .str _ leaf =>
+      if leaf.startsWith "_native_obs" &&
+          isObsDigitsSuffix (leaf.drop "_native_obs".length).toString then
+        some .native
+      else if leaf.startsWith "_interp_obs" &&
+          isObsDigitsSuffix (leaf.drop "_interp_obs".length).toString then
+        some .interp
+      else
+        none
+    | _ => none
+
+private def amd64ByteSemConst : Name := `LeanQbe.T.Amd64.Native.byteSem
+private def amd64ByteSemMod : Name := `LeanQbe.T.Amd64.Native.ByteSem
+private def arm64ByteSemConst : Name := `LeanQbe.T.Arm64.Native.byteSem
+private def arm64ByteSemMod : Name := `LeanQbe.T.Arm64.Native.ByteSem
+private def codeImageReturnsConst : Name := `LeanQbe.T.Native.CodeImage.Returns
+private def nativeSpecMod : Name := `LeanQbe.T.Native.Spec
+private def interpCallResultConst : Name := `LeanQbe.T.Native.InterpCallResult
+private def interpCallResultOkConst : Name := `LeanQbe.T.Native.InterpCallResult.ok
+private def nativeInterpVMMod : Name := `LeanQbe.T.Native.InterpVM
+private def interpFlatNatResultConst : Name := `LeanQbe.T.Native.interpFlatNatResult
+private def nativeInterpCodecMod : Name := `LeanQbe.T.Native.InterpCodec
+
+private def isPinnedNativeByteSem (env : Environment) (pinE : Expr) : Bool :=
+  match pinE.consumeMData with
+  | .const pinNm [] =>
+    (pinNm == amd64ByteSemConst && getModuleName? env pinNm == some amd64ByteSemMod) ||
+    (pinNm == arm64ByteSemConst && getModuleName? env pinNm == some arm64ByteSemMod)
+  | _ => false
+
+private def pushModUnique (mods : Array Name) (m : Name) : Array Name :=
+  if m == Name.anonymous || mods.contains m then mods else mods.push m
+
+private def scanObsTypeClosureMods (qEnv : Environment) (initMods : Std.HashSet Name)
+    (roots : Array Name) : Array Name × Array Name := Id.run do
+  let mut seen : Std.HashSet Name := {}
+  let mut stk : Array Name := roots
+  let mut extraMods : Array Name := #[]
+  let mut missing : Array Name := #[]
+  while !stk.isEmpty do
+    let some c := stk.back? | break
+    stk := stk.pop
+    if seen.contains c then continue
+    seen := seen.insert c
+    match qEnv.find? c with
+    | none =>
+      missing := if missing.contains c then missing else missing.push c
+      if let some pm := privModOf? c then
+        extraMods := pushModUnique extraMods pm
+    | some ci =>
+      let isDefStub := ci.isAxiom && Lean.getOriginalConstKind? qEnv c == some .defn
+      if isDefStub then
+        let initStubOk := !isImpureInitDecl c &&
+          (getModuleName? qEnv c).any fun m => initMods.contains m && isPureInitStubModule m
+        if !initStubOk && !isInitModule initMods qEnv c then
+          if let some dm := getModuleName? qEnv c then
+            extraMods := pushModUnique extraMods dm
+      for d in ci.type.getUsedConstants do
+        if !seen.contains d then stk := stk.push d
+      if let some val := ci.value? (allowOpaque := true) then
+        for d in val.getUsedConstants do
+          if !seen.contains d then stk := stk.push d
+  return (extraMods, missing)
+
+private def isKernelStringLit (qEnv : Environment) (fnE : Expr) : Bool :=
+  match fnE.consumeMData with
+  | .lit (.strVal _) => true
+  | e =>
+    match Kernel.whnf qEnv {} e with
+    | .ok v => (v.consumeMData matches .lit (.strVal _))
+    | .error _ => false
+
+private structure ObsVerifyState where
+  vis : Std.HashSet Name := {}
+  errs : Array String := #[]
+  needsPriv : Bool := false
+  extraMods : Array Name := #[]
+  verifiedObs : Std.HashMap Name ObsKind := {}
+  obsNative : Std.HashSet Name := {}
+  obsInterp : Std.HashSet Name := {}
+
+private def recordObsKind (st : ObsVerifyState) (ax : Name) (k : ObsKind) : ObsVerifyState :=
+  match k with
+  | .native =>
+    { st with
+      verifiedObs := st.verifiedObs.insert ax k
+      obsNative := st.obsNative.insert ax }
+  | .interp =>
+    { st with
+      verifiedObs := st.verifiedObs.insert ax k
+      obsInterp := st.obsInterp.insert ax }
+
+/-- Verify all 5 Tier-1 provenance conditions on a non-`std3` axiom `ax`:
+    1. Strict `_native_obs*` / `_interp_obs*` auxiliary name (never `*_unpinned*`).
+    2. Closed, safe, universe-monomorphic kernel `Prop` axiom (`Kernel.check`).
+    3. Exact `CodeImage.Returns` + module-pinned `byteSem` or `Eq InterpCallResult` +
+       `interpFlatNatResult` / `InterpCallResult.ok` type shape with string-literal `fn`.
+    4. Every constant in `ax`'s type closure is `<= std3` and passes `checkPurityRec`.
+    5. Records exact `obs_native` / `obs_interp` counts for deterministic reporting. -/
+private def verifyAttestObsAxiom (env : Environment) (initMods : Std.HashSet Name)
+    (csimpMap : AuditCSimpMap) (isPriv allowDeferPriv : Bool) (thmLabel : String)
+    (ax : Name) (st0 : ObsVerifyState) : ObsVerifyState := Id.run do
+  if let some prevKind := st0.verifiedObs[ax]? then
+    return recordObsKind st0 ax prevKind
+  let some obsKind := classifyObsAxiomName? ax
+    | return { st0 with errs := st0.errs.push s!"disallowed axiom {ax} (from {thmLabel})" }
+  let qEnv := env.setExporting false
+  let mut st := st0
+  let some ci := qEnv.find? ax
+    | if let some pm := privModOf? ax then
+        st := { st with extraMods := pushModUnique st.extraMods pm }
+      if allowDeferPriv then
+        return { st with needsPriv := true }
+      else
+        return { st with
+          errs := st.errs.push s!"unresolvable observation axiom {ax} (from {thmLabel})" }
+  let origKind := Lean.getOriginalConstKind? qEnv ax
+  if !ci.isAxiom || isOpaqueDecl qEnv ax ci || origKind == some .defn || origKind == some .thm ||
+      ci.isUnsafe || Lean.isMarkedMeta qEnv ax || !ci.levelParams.isEmpty then
+    return { st with
+      errs := st.errs.push s!"invalid observation axiom declaration {ax} (from {thmLabel})" }
+  let ty := ci.type
+  if ty.hasFVar || ty.hasMVar || ty.hasLevelMVar || ty.hasLevelParam then
+    return { st with
+      errs := st.errs.push s!"non-closed observation axiom type in {ax} (from {thmLabel})" }
+  let typeRoots := ty.getUsedConstants
+  let (discoveredMods, missingConsts) := scanObsTypeClosureMods qEnv initMods typeRoots
+  let mut hasNewMod := false
+  for m in discoveredMods do
+    if !st.extraMods.contains m then
+      hasNewMod := true
+      st := { st with extraMods := pushModUnique st.extraMods m }
+  if !missingConsts.isEmpty then
+    if allowDeferPriv && (!isPriv || hasNewMod) then
+      return { st with needsPriv := true }
+    for mc in missingConsts do
+      st := { st with
+        errs := st.errs.push
+          s!"observation axiom {ax} references unresolvable constant {mc} (from {thmLabel})" }
+    return st
+  let isPropTy : Bool :=
+    match Kernel.check qEnv {} ty with
+    | .ok (.sort .zero) => true
+    | .ok kty =>
+      match Kernel.whnf qEnv {} kty with
+      | .ok (.sort .zero) => true
+      | _ => false
+    | .error _ => false
+  if !isPropTy then
+    if allowDeferPriv && (!isPriv || hasNewMod) then
+      return { st with needsPriv := true }
+    return { st with
+      errs := st.errs.push
+        s!"kernel Prop check failed on observation axiom {ax} (from {thmLabel})" }
+  let tyClean := ty.consumeMData
+  let head := tyClean.getAppFn.consumeMData
+  let args := tyClean.getAppArgs
+  match obsKind with
+  | .native =>
+    let shapeOk := head == .const codeImageReturnsConst [] &&
+      getModuleName? qEnv codeImageReturnsConst == some nativeSpecMod &&
+      args.size == 6
+    if !shapeOk then
+      return { st with
+        errs := st.errs.push (s!"forged/malformed _native_obs type in {ax}: " ++
+          s!"expected CodeImage.Returns (from {thmLabel})") }
+    if !isPinnedNativeByteSem qEnv args[1]! then
+      return { st with
+        errs := st.errs.push
+          s!"unpinned or spoofed byteSem in {ax} (from {thmLabel})" }
+    if !isKernelStringLit qEnv args[2]! then
+      if allowDeferPriv && (!isPriv || hasNewMod) then
+        return { st with needsPriv := true }
+      return { st with
+        errs := st.errs.push
+          s!"non-literal entry symbol in _native_obs {ax} (from {thmLabel})" }
+  | .interp =>
+    let eqHeadOk := match head with
+      | .const ``Eq [u] => u.normalize == Level.one
+      | _ => false
+    if !eqHeadOk || args.size != 3 then
+      return { st with
+        errs := st.errs.push
+          s!"forged/malformed _interp_obs type in {ax}: expected Eq at Level 1 (from {thmLabel})" }
+    let eqTyE := args[0]!.consumeMData
+    let lhsE := args[1]!.consumeMData
+    let rhsE := args[2]!.consumeMData
+    let lhsHead := lhsE.getAppFn.consumeMData
+    let lhsArgs := lhsE.getAppArgs
+    let rhsHead := rhsE.getAppFn.consumeMData
+    let rhsArgs := rhsE.getAppArgs
+    let interpShapeOk :=
+      eqTyE == .const interpCallResultConst [] &&
+      getModuleName? qEnv interpCallResultConst == some nativeInterpVMMod &&
+      lhsHead == .const interpFlatNatResultConst [] &&
+      getModuleName? qEnv interpFlatNatResultConst == some nativeInterpCodecMod &&
+      lhsArgs.size == 5 &&
+      rhsHead == .const interpCallResultOkConst [] &&
+      getModuleName? qEnv interpCallResultOkConst == some nativeInterpVMMod &&
+      rhsArgs.size == 1
+    if !interpShapeOk then
+      return { st with
+        errs := st.errs.push
+          s!"forged/malformed _interp_obs equation in {ax} (from {thmLabel})" }
+    if !isKernelStringLit qEnv lhsArgs[1]! then
+      if allowDeferPriv && (!isPriv || hasNewMod) then
+        return { st with needsPriv := true }
+      return { st with
+        errs := st.errs.push
+          s!"non-literal entry symbol in _interp_obs {ax} (from {thmLabel})" }
+  let errsBefore := st.errs.size
+  for c in typeRoots do
+    let cAxs : Array Name := (Lean.collectAxioms c : AuditReadM (Array Name)).run qEnv
+    for cax in cAxs do
+      if !allowedAxioms.contains cax then
+        st := { st with
+          errs := st.errs.push (s!"observation axiom {ax} type depends on non-std3 axiom " ++
+            s!"{cax} via {c} (from {thmLabel})") }
+    let prevPureSz := st.errs.size
+    let (vis', errs', np) := checkPurityRec qEnv initMods csimpMap isPriv c st.vis st.errs
+    let mut tagged := st.errs
+    for i in [prevPureSz:errs'.size] do
+      tagged := tagged.push
+        s!"observation axiom {ax} type impurity: {errs'[i]!} (from {thmLabel})"
+    st := { st with vis := vis', errs := tagged, needsPriv := st.needsPriv || np }
+  if allowDeferPriv && (st.needsPriv || hasNewMod) && !isPriv then
+    return { st with errs := st0.errs, needsPriv := true }
+  if st.errs.size == errsBefore && !st.needsPriv then
+    st := recordObsKind st ax obsKind
+  return st
+
+private structure AuditPassResult where
+  checked : Nat
+  errs : Array String
+  visSize : Nat
+  obsNativeCount : Nat
+  obsInterpCount : Nat
+  missing : Bool
+  needsPriv : Bool
+  extraMods : Array Name
+
+private def runAuditEntries (env : Environment) (isPriv allowDeferPriv : Bool) (grp : String)
+    (tier : AuditTier) (entries : Array (Name × Name)) (printFp : Bool)
+    (extraModsInit : Array Name := #[]) : IO AuditPassResult := do
+  let qEnv := if isPriv then env.setExporting false else env
+  let initMods := collectInitModules qEnv
+  let csimpMap := collectAllCSimp qEnv
+  let mut st : ObsVerifyState := { extraMods := extraModsInit }
   let mut checked := 0
   let mut missing := false
-  let mut needsPriv := false
   for (modNm, nm) in entries do
-    match resolveAuditName env modNm nm with
+    if tier == .attestObs && isTier0Module modNm then
+      st := { st with
+        errs := st.errs.push
+          s!"Tier-0 module '{modNm}' is forbidden in Tier-1 attest_obs audit (theorem {nm})" }
+      continue
+    match resolveAuditName qEnv modNm nm with
     | none =>
       IO.eprintln s!"FAIL [{grp}] missing constant: {nm}"
       missing := true
     | some resolvedNm =>
       if printFp then
-        IO.println (sigFingerprintLine env modNm resolvedNm)
-      let axs : Array Name := (Lean.collectAxioms resolvedNm : AuditReadM (Array Name)).run env
-      for ax in axs do
-        if !allowedAxioms.contains ax then
-          errs := errs.push s!"disallowed axiom {ax} (from {nm})"
-      let (vis', errs', np) := checkPurityRec env initMods csimpMap isPriv resolvedNm vis errs
-      vis := vis'
-      errs := errs'
-      needsPriv := needsPriv || np
+        IO.println (sigFingerprintLine qEnv modNm resolvedNm)
+      if tier == .attestObs &&
+          (isTier0Module resolvedNm || (getModuleName? qEnv resolvedNm).any isTier0Module) then
+        st := { st with
+          errs := st.errs.push
+            s!"Tier-0 declaration '{resolvedNm}' is forbidden in Tier-1 attest_obs audit" }
+      else
+        let axs : Array Name := (Lean.collectAxioms resolvedNm : AuditReadM (Array Name)).run qEnv
+        match tier with
+        | .std3 =>
+          for ax in axs do
+            if !allowedAxioms.contains ax then
+              st := { st with errs := st.errs.push s!"disallowed axiom {ax} (from {nm})" }
+        | .attestObs =>
+          for ax in axs do
+            if !allowedAxioms.contains ax then
+              st := verifyAttestObsAxiom qEnv initMods csimpMap isPriv allowDeferPriv
+                nm.toString ax st
+        let (vis', errs', np) :=
+          checkPurityRec qEnv initMods csimpMap isPriv resolvedNm st.vis st.errs
+        st := { st with vis := vis', errs := errs', needsPriv := st.needsPriv || np }
       checked := checked + 1
-  return (checked, errs, vis.size, missing, needsPriv)
+  return {
+    checked := checked
+    errs := st.errs
+    visSize := st.vis.size
+    obsNativeCount := st.obsNative.size
+    obsInterpCount := st.obsInterp.size
+    missing := missing
+    needsPriv := st.needsPriv
+    extraMods := st.extraMods
+  }
 
-private def auditEnv (grp : String) (mods : Array Name) (entries : Array (Name × Name))
-    (printFp : Bool := false) : IO (Nat × Bool) := do
+private def buildPrivImports (baseMods extraMods : Array Name) (useImportAll : Bool) :
+    Array Import := Id.run do
+  let mut seen : Std.HashSet Name := {}
+  let mut out : Array Import := #[]
+  for m in baseMods do
+    if !seen.contains m then
+      seen := seen.insert m
+      out := out.push { module := m, importAll := useImportAll }
+  for m in extraMods do
+    if !seen.contains m then
+      seen := seen.insert m
+      out := out.push { module := m, importAll := true }
+  return out
+
+private def checkTier0NamespaceGuard (grp : String) (tier : AuditTier)
+    (entries : Array (Name × Name)) : IO Bool := do
+  if tier != .attestObs then
+    return false
+  let mut bad := false
+  for (modNm, nm) in entries do
+    if isTier0Module modNm then
+      IO.eprintln (s!"FAIL [{grp}] Tier-0 module '{modNm}' is forbidden in Tier-1 " ++
+        s!"attest_obs group (entry {nm})")
+      bad := true
+  return bad
+
+private def auditEnv (grp : String) (tier : AuditTier) (mods : Array Name)
+    (entries : Array (Name × Name)) (printFp : Bool := false) : IO (Nat × Bool) := do
+  if ← checkTier0NamespaceGuard grp tier entries then
+    IO.println
+      s!"audit_axioms [{grp}]: 0 theorems checked (obs_native=0, obs_interp=0, visited=0, bad=1)"
+    return (0, true)
   let imps : Array Import := mods.map fun m => { module := m }
   unsafe enableInitializersExecution
   let mut env ← importModules imps {} (trustLevel := 0) (loadExts := true) (level := .exported)
   let mut isPriv := false
+  let useImportAll := tier == .attestObs
   if entries.any (fun (m, c) => (resolveAuditName env m c).isNone && m != Name.anonymous) then
+    let privImps0 := buildPrivImports mods #[] useImportAll
     unsafe enableInitializersExecution
-    env ← importModules imps {} (trustLevel := 0) (loadExts := true) (level := .private)
+    env ← importModules privImps0 {} (trustLevel := 0) (loadExts := true) (level := .private)
     isPriv := true
-  let (c0, e0, v0, m0, needsPriv) ← runAuditEntries env isPriv grp entries printFp
-  let mut checked := c0
-  let mut errs := e0
-  let mut visSz := v0
-  let mut missing := m0
-  if needsPriv && !isPriv then
-    unsafe enableInitializersExecution
-    env ← importModules imps {} (trustLevel := 0) (loadExts := true) (level := .private)
-    let (c2, e2, v2, m2, _) ← runAuditEntries env true grp entries false
-    checked := c2; errs := e2; visSz := v2; missing := m2
-  let mut failed := missing
-  for e in errs do
+  let mut res ← runAuditEntries env isPriv true grp tier entries printFp
+  let mut loadedExtra : Array Name := #[]
+  if res.needsPriv then
+    for round in [:2] do
+      let hasNewExtra := res.extraMods.any (!loadedExtra.contains ·)
+      if !isPriv || hasNewExtra then
+        loadedExtra := res.extraMods
+        let privImps := buildPrivImports mods loadedExtra (useImportAll || !loadedExtra.isEmpty)
+        unsafe enableInitializersExecution
+        env ← importModules privImps {} (trustLevel := 0) (loadExts := true) (level := .private)
+        isPriv := true
+        let allowMore := round == 0
+        res ← runAuditEntries env true allowMore grp tier entries false loadedExtra
+        if !res.needsPriv then break
+      else
+        res ← runAuditEntries env isPriv false grp tier entries false loadedExtra
+        break
+  let mut failed := res.missing
+  for e in res.errs do
     IO.eprintln s!"FAIL [{grp}] {e}"
     failed := true
-  let msg := s!"audit_axioms [{grp}]: {checked} theorems checked"
-  IO.println s!"{msg} (visited={visSz}, bad={errs.size})"
-  return (checked, failed)
+  let msg := s!"audit_axioms [{grp}]: {res.checked} theorems checked"
+  match tier with
+  | .std3 =>
+    IO.println s!"{msg} (visited={res.visSize}, bad={res.errs.size})"
+  | .attestObs =>
+    let stats :=
+      s!"obs_native={res.obsNativeCount}, obs_interp={res.obsInterpCount}, " ++
+        s!"visited={res.visSize}, bad={res.errs.size}"
+    IO.println s!"{msg} ({stats})"
+  return (res.checked, failed)
 
 private def parseTotalFromOutput (out : String) : Nat :=
   let prefix_ := "audit_axioms: TOTAL "
@@ -457,10 +821,15 @@ private def parseTotalFromOutput (out : String) : Nat :=
     else
       acc
 
-private def auditGroup (manifestPath : String) (grp : String)
-    (entries : Array (Name × Name)) (printFp : Bool := false) : IO (Nat × Bool) := do
+private def auditGroup (manifestPath : String) (allowAttestObs : Bool) (grp : String)
+    (tier : AuditTier) (entries : Array (Name × Name)) (printFp : Bool := false) :
+    IO (Nat × Bool) := do
   if entries.isEmpty then
     return (0, false)
+  if ← checkTier0NamespaceGuard grp tier entries then
+    IO.println
+      s!"audit_axioms [{grp}]: 0 theorems checked (obs_native=0, obs_interp=0, visited=0, bad=1)"
+    return (0, true)
   let mut modSeen : Std.HashSet Name := {}
   let mut mods : Array Name := #[]
   for (m, _) in entries do
@@ -468,7 +837,7 @@ private def auditGroup (manifestPath : String) (grp : String)
       modSeen := modSeen.insert m
       mods := mods.push m
   try
-    auditEnv grp mods entries printFp
+    auditEnv grp tier mods entries printFp
   catch e =>
     if mods.size <= 1 then
       IO.eprintln s!"FAIL [{grp}] importModules failed: {e}"
@@ -476,12 +845,13 @@ private def auditGroup (manifestPath : String) (grp : String)
     IO.println s!"NOTE [{grp}]: batch import failed ({e}); retrying per-module"
     let exe ← IO.appPath
     let modFlag := if printFp then "--module-fp" else "--module"
+    let pfxArgs : Array String := if allowAttestObs then #["--allow-attest-obs"] else #[]
     let mut total := 0
     let mut anyFail := false
     for m in mods do
       let res ← IO.Process.output {
         cmd := exe.toString
-        args := #[modFlag, grp, m.toString, manifestPath]
+        args := pfxArgs ++ #[modFlag, grp, m.toString, manifestPath]
       }
       if !res.stdout.isEmpty then IO.print res.stdout
       if !res.stderr.isEmpty then IO.eprint res.stderr
@@ -490,10 +860,32 @@ private def auditGroup (manifestPath : String) (grp : String)
         anyFail := true
     return (total, anyFail)
 
-private def parseManifest (content : String) :
-    Except String (Array (String × Array (Name × Name))) := Id.run do
-  let mut groups : Array (String × Array (Name × Name)) := #[]
+private structure ManifestGroup where
+  name : String
+  tier : AuditTier
+  entries : Array (Name × Name)
+  deriving Inhabited
+
+private def parseGroupHeaderTier (lineNo : Nat) (grp : String) (tag? : Option String)
+    (allowAttestObs : Bool) : Except String AuditTier :=
+  match tag? with
+  | none =>
+    .ok (if allowAttestObs then .attestObs else .std3)
+  | some "STD3" | some "TIER0_STD3" =>
+    .ok .std3
+  | some "TIER1_ATTEST_OBS" =>
+    if allowAttestObs then
+      .ok .attestObs
+    else
+      .error s!"line {lineNo}: GROUP '{grp}' requests TIER1_ATTEST_OBS without --allow-attest-obs"
+  | some other =>
+    .error s!"line {lineNo}: GROUP '{grp}' has unknown tier tag '{other}'"
+
+private def parseManifest (content : String) (allowAttestObs : Bool) :
+    Except String (Array ManifestGroup) := Id.run do
+  let mut groups : Array ManifestGroup := #[]
   let mut curName : Option String := none
+  let mut curTier : AuditTier := if allowAttestObs then .attestObs else .std3
   let mut curEntries : Array (Name × Name) := #[]
   let mut lineNo := 0
   for raw in content.splitOn "\n" do
@@ -504,34 +896,41 @@ private def parseManifest (content : String) :
     let parts := (line.splitOn " ").filter (!·.isEmpty)
     if parts[0]? == some "GROUP" then
       if let some g := curName then
-        groups := groups.push (g, curEntries)
-      match parts[1]? with
-      | some g =>
-        curName := some g
-        curEntries := #[]
-      | none =>
+        groups := groups.push { name := g, tier := curTier, entries := curEntries }
+      if parts.length < 2 then
         return .error s!"line {lineNo}: GROUP missing name"
+      if parts.length > 3 then
+        return .error s!"line {lineNo}: malformed GROUP header `{line}`"
+      let g := parts[1]!
+      match parseGroupHeaderTier lineNo g parts[2]? allowAttestObs with
+      | .ok tier =>
+        curName := some g
+        curTier := tier
+        curEntries := #[]
+      | .error e =>
+        return .error e
     else
-      match curName, parts[0]?, parts[1]? with
-      | some _, some modStr, some constStr =>
-        curEntries := curEntries.push (parseName modStr, parseName constStr)
-      | none, _, _ =>
-        return .error s!"line {lineNo}: entry before GROUP header"
-      | _, _, _ =>
+      if parts.length != 2 then
         return .error s!"line {lineNo}: malformed entry `{line}`"
+      match curName with
+      | some _ =>
+        curEntries := curEntries.push (parseName parts[0]!, parseName parts[1]!)
+      | none =>
+        return .error s!"line {lineNo}: entry before GROUP header"
   if let some g := curName then
-    groups := groups.push (g, curEntries)
+    groups := groups.push { name := g, tier := curTier, entries := curEntries }
   return .ok groups
 
 private def childStdio : IO.Process.StdioConfig :=
   { stdin := .null, stdout := .piped, stderr := .piped }
 
-private def runGroupsParallel (manifestPath : String)
-    (groups : Array (String × Array (Name × Name))) (printFp : Bool := false) :
+private def runGroupsParallel (manifestPath : String) (allowAttestObs : Bool)
+    (groups : Array ManifestGroup) (printFp : Bool := false) :
     IO (Nat × Bool) := do
   let exe ← IO.appPath
   let maxJobs : Nat := 6
   let grpFlag := if printFp then "--group-fp" else "--group"
+  let pfxArgs : Array String := if allowAttestObs then #["--allow-attest-obs"] else #[]
   let mut total := 0
   let mut failed := false
   let mut idx := 0
@@ -539,11 +938,11 @@ private def runGroupsParallel (manifestPath : String)
     let endIdx := min groups.size (idx + maxJobs)
     let mut children : Array (IO.Process.Child childStdio) := #[]
     for j in [idx:endIdx] do
-      let (grp, _) := groups[j]!
+      let g := groups[j]!
       let child ← IO.Process.spawn {
         toStdioConfig := childStdio
         cmd := exe.toString
-        args := #[grpFlag, grp, manifestPath]
+        args := pfxArgs ++ #[grpFlag, g.name, manifestPath]
       }
       children := children.push child
     for child in children do
@@ -627,7 +1026,10 @@ private def parseClaimsJson (content : String) : Except String (Array ClaimSpec)
         inferClaimArch modStr
     let thmStrs := getOptStrArr item "theorems"
     let forbidHyps := getOptStrArr item "forbid_hypotheses" #["ModuleOk"]
-    let axiomsKind := getOptStr item "axioms" "std3"
+    let axiomsKind ← match item.getObjVal? "axioms" with
+      | .error _ => pure "std3"
+      | .ok (.str s) => pure s
+      | .ok v => throw s!"claim '{id}': 'axioms' must be a string, got {v.compress}"
     let genericCompiler := getOptBool item "generic_compiler_theorem" false
     out := out.push {
       id := id
@@ -692,11 +1094,37 @@ private def checkClaimBinders (env : Environment) (claim : ClaimSpec) (resolvedN
           s!"claim '{claim.id}' ({resolvedNm}): landed theorem carries unfolded ModuleOk"
   return errs
 
+private def validateClaimSpec (c : ClaimSpec) : Array String := Id.run do
+  let mut errs : Array String := #[]
+  if c.mod == Name.anonymous then
+    errs := errs.push s!"claim '{c.id}': missing module"
+  if c.axiomsKind == "std3" then
+    pure ()
+  else if c.axiomsKind == "attest_obs" then
+    if isTier0Module c.mod then
+      errs := errs.push
+        s!"claim '{c.id}' ({c.mod}): axioms='attest_obs' is forbidden on Tier-0 module '{c.mod}'"
+  else
+    errs := errs.push (s!"claim '{c.id}' ({c.mod}): invalid axioms kind '{c.axiomsKind}' " ++
+      "(expected 'std3' or 'attest_obs')")
+  return errs
+
 private def auditClaimsGroup (jsonPath grp : String) (claims : Array ClaimSpec) :
     IO (Nat × Bool) := do
   let groupClaims := claims.filter (fun c => c.arch == grp && c.mod != Name.anonymous)
   if groupClaims.isEmpty then
     return (0, false)
+  let mut preErrs : Array String := #[]
+  for c in groupClaims do
+    for ve in validateClaimSpec c do
+      preErrs := preErrs.push ve
+  if !preErrs.isEmpty then
+    for e in preErrs do
+      IO.eprintln s!"FAIL [{grp}] {e}"
+    IO.println
+      s!"audit_axioms --check-binders [{grp}]: 0 theorems checked (bad={preErrs.size})"
+    return (0, true)
+  let hasAttestObs := groupClaims.any (·.axiomsKind == "attest_obs")
   let mut modSeen : Std.HashSet Name := {}
   let mut mods : Array Name := #[]
   for c in groupClaims do
@@ -711,44 +1139,84 @@ private def auditClaimsGroup (jsonPath grp : String) (claims : Array ClaimSpec) 
     let needsPriv0 := groupClaims.any fun c =>
       c.theorems.any fun t => (resolveAuditName env c.mod t).isNone
     if needsPriv0 then
+      let privImps0 := buildPrivImports mods #[] hasAttestObs
       unsafe enableInitializersExecution
-      env ← importModules imps {} (trustLevel := 0) (loadExts := true) (level := .private)
+      env ← importModules privImps0 {} (trustLevel := 0) (loadExts := true) (level := .private)
       isPriv := true
-    let runClaims (e : Environment) (priv : Bool) (emitFp : Bool) :
-        IO (Nat × Array String × Bool) := do
-      let initMods := collectInitModules e
-      let csimpMap := collectAllCSimp e
-      let mut vis : Std.HashSet Name := {}
-      let mut errs : Array String := #[]
+    let runClaims (e : Environment) (priv allowDefer : Bool) (emitFp : Bool)
+        (extraInit : Array Name := #[]) : IO (Nat × Array String × Bool × Array Name) := do
+      let qEnv := if priv then e.setExporting false else e
+      let initMods := collectInitModules qEnv
+      let csimpMap := collectAllCSimp qEnv
+      let mut st : ObsVerifyState := { extraMods := extraInit }
       let mut checked := 0
-      let mut needP := false
       for c in groupClaims do
+        for ve in validateClaimSpec c do
+          st := { st with errs := st.errs.push ve }
         for thm in c.theorems do
-          match resolveAuditName e c.mod thm with
+          match resolveAuditName qEnv c.mod thm with
           | none =>
-            errs := errs.push s!"claim '{c.id}' ({c.mod}): missing theorem {thm}"
+            let missMsg := s!"claim '{c.id}' ({c.mod}): missing theorem {thm}"
+            st := { st with errs := st.errs.push missMsg }
           | some resolvedNm =>
-            if emitFp then IO.println (sigFingerprintLine e c.mod resolvedNm)
+            if emitFp then IO.println (sigFingerprintLine qEnv c.mod resolvedNm)
             if c.axiomsKind == "std3" then
               let axs : Array Name :=
-                (Lean.collectAxioms resolvedNm : AuditReadM (Array Name)).run e
+                (Lean.collectAxioms resolvedNm : AuditReadM (Array Name)).run qEnv
               for ax in axs do
                 if !allowedAxioms.contains ax then
-                  errs := errs.push s!"disallowed axiom {ax} (from {resolvedNm})"
-              let (vis', errs', np) := checkPurityRec e initMods csimpMap priv resolvedNm vis errs
-              vis := vis'; errs := errs'; needP := needP || np
-            let bErrs ← checkClaimBinders e c resolvedNm
-            for be in bErrs do errs := errs.push be
+                  st := { st with
+                    errs := st.errs.push s!"disallowed axiom {ax} (from {resolvedNm})" }
+              let (vis', errs', np) :=
+                checkPurityRec qEnv initMods csimpMap priv resolvedNm st.vis st.errs
+              st := { st with vis := vis', errs := errs', needsPriv := st.needsPriv || np }
+            else if c.axiomsKind == "attest_obs" then
+              if isTier0Module c.mod || isTier0Module resolvedNm ||
+                  (getModuleName? qEnv resolvedNm).any isTier0Module then
+                let t0Msg := s!"claim '{c.id}' ({resolvedNm}): " ++
+                  "axioms='attest_obs' is forbidden on Tier-0 declaration"
+                st := { st with errs := st.errs.push t0Msg }
+              else
+                let axs : Array Name :=
+                  (Lean.collectAxioms resolvedNm : AuditReadM (Array Name)).run qEnv
+                for ax in axs do
+                  if !allowedAxioms.contains ax then
+                    st := verifyAttestObsAxiom qEnv initMods csimpMap priv allowDefer
+                      s!"{c.id}:{resolvedNm}" ax st
+                let (vis', errs', np) :=
+                  checkPurityRec qEnv initMods csimpMap priv resolvedNm st.vis st.errs
+                st := { st with vis := vis', errs := errs', needsPriv := st.needsPriv || np }
+            else
+              st := { st with
+                errs := st.errs.push
+                  s!"claim '{c.id}' ({c.mod}): invalid axioms kind '{c.axiomsKind}'" }
+            let bErrs ← checkClaimBinders qEnv c resolvedNm
+            for be in bErrs do
+              st := { st with errs := st.errs.push be }
             checked := checked + 1
-      return (checked, errs, needP)
-    let (c0, e0, needP) ← runClaims env isPriv true
+      return (checked, st.errs, st.needsPriv, st.extraMods)
+    let (c0, e0, np0, em0) ← runClaims env isPriv true true
     let mut checked := c0
     let mut errs := e0
-    if needP && !isPriv then
-      unsafe enableInitializersExecution
-      env ← importModules imps {} (trustLevel := 0) (loadExts := true) (level := .private)
-      let (c2, e2, _) ← runClaims env true false
-      checked := c2; errs := e2
+    let mut needP := np0
+    let mut extraMods := em0
+    let mut loadedExtra : Array Name := #[]
+    if needP then
+      for round in [:2] do
+        let hasNewExtra := extraMods.any (!loadedExtra.contains ·)
+        if !isPriv || hasNewExtra then
+          loadedExtra := extraMods
+          let privImps := buildPrivImports mods loadedExtra (hasAttestObs || !loadedExtra.isEmpty)
+          unsafe enableInitializersExecution
+          env ← importModules privImps {} (trustLevel := 0) (loadExts := true) (level := .private)
+          isPriv := true
+          let (c2, e2, np2, em2) ← runClaims env true (round == 0) false loadedExtra
+          checked := c2; errs := e2; needP := np2; extraMods := em2
+          if !needP then break
+        else
+          let (c2, e2, _, _) ← runClaims env isPriv false false loadedExtra
+          checked := c2; errs := e2
+          break
     for e in errs do
       IO.eprintln s!"FAIL [{grp}] {e}"
     IO.println
@@ -781,6 +1249,16 @@ private def runCheckBindersAll (jsonPath : String) : IO UInt32 := do
     IO.eprintln s!"FAIL: invalid claims JSON {jsonPath}: {err}"
     return 2
   | .ok claims =>
+    let mut schemaErrs : Array String := #[]
+    for c in claims do
+      for ve in validateClaimSpec c do
+        schemaErrs := schemaErrs.push ve
+    if !schemaErrs.isEmpty then
+      for e in schemaErrs do
+        IO.eprintln s!"FAIL: {e}"
+      IO.eprintln s!"audit_axioms --check-binders: FAILED ({schemaErrs.size} schema/tier error(s))"
+      return 1
+    let hasAttestObs := claims.any (·.axiomsKind == "attest_obs")
     let mut activeGrps : Array String := #[]
     for g in #["generic", "x64", "arm64"] do
       if claims.any (fun c => c.arch == g && c.mod != Name.anonymous) then
@@ -813,12 +1291,17 @@ private def runCheckBindersAll (jsonPath : String) : IO UInt32 := do
     if failed then
       IO.eprintln s!"audit_axioms --check-binders: FAILED (checked {total} theorems)"
       return 1
-    IO.println s!"audit_axioms: TOTAL {total} theorems verified (binders + std3)"
+    let tierSummary := if hasAttestObs then "binders + std3/attest_obs" else "binders + std3"
+    IO.println s!"audit_axioms: TOTAL {total} theorems verified ({tierSummary})"
     return 0
 
-private def runManifestMode (manifestPath : String) (printFp : Bool) : IO UInt32 := do
+private def manifestSummaryLabel (allowAttestObs : Bool) : String :=
+  if allowAttestObs then "0 unsafe, <= std3 + attest_obs" else "0 unsafe, <= std3"
+
+private def runManifestMode (manifestPath : String) (allowAttestObs printFp : Bool) :
+    IO UInt32 := do
   let content ← IO.FS.readFile manifestPath
-  match parseManifest content with
+  match parseManifest content allowAttestObs with
   | .error err =>
     IO.eprintln s!"FAIL: invalid manifest {manifestPath}: {err}"
     return 2
@@ -828,97 +1311,136 @@ private def runManifestMode (manifestPath : String) (printFp : Bool) : IO UInt32
         initSearchPath (← findSysroot)
         match groups[0]? with
         | none => pure (0, false)
-        | some (grp, entries) => auditGroup manifestPath grp entries printFp
+        | some g => auditGroup manifestPath allowAttestObs g.name g.tier g.entries printFp
       else
-        runGroupsParallel manifestPath groups printFp
+        runGroupsParallel manifestPath allowAttestObs groups printFp
     if failed then
       IO.eprintln s!"audit_axioms: FAILED (checked {total} theorems)"
       return 1
-    IO.println s!"audit_axioms: TOTAL {total} theorems verified (0 unsafe, <= std3)"
+    IO.println
+      s!"audit_axioms: TOTAL {total} theorems verified ({manifestSummaryLabel allowAttestObs})"
     return 0
 
-private def runManifestGroup (targetGrp manifestPath : String) (printFp : Bool) : IO UInt32 := do
-  initSearchPath (← findSysroot)
-  let content ← IO.FS.readFile manifestPath
-  match parseManifest content with
-  | .error err =>
-    IO.eprintln s!"FAIL: invalid manifest {manifestPath}: {err}"
-    return 2
-  | .ok groups =>
-    let some (_, entries) := groups.find? (fun p => p.1 == targetGrp)
-      | IO.eprintln s!"FAIL: group not found in manifest: {targetGrp}"
-        return 2
-    let (cnt, failed) ← auditGroup manifestPath targetGrp entries printFp
-    if failed then
-      return 1
-    IO.println s!"audit_axioms: TOTAL {cnt} theorems verified (0 unsafe, <= std3)"
-    return 0
-
-private def runManifestModule (targetGrp targetMod manifestPath : String) (printFp : Bool) :
+private def runManifestGroup (targetGrp manifestPath : String) (allowAttestObs printFp : Bool) :
     IO UInt32 := do
   initSearchPath (← findSysroot)
   let content ← IO.FS.readFile manifestPath
-  match parseManifest content with
+  match parseManifest content allowAttestObs with
   | .error err =>
     IO.eprintln s!"FAIL: invalid manifest {manifestPath}: {err}"
     return 2
   | .ok groups =>
-    let some (_, entries) := groups.find? (fun p => p.1 == targetGrp)
+    let some g := groups.find? (fun p => p.name == targetGrp)
+      | IO.eprintln s!"FAIL: group not found in manifest: {targetGrp}"
+        return 2
+    let (cnt, failed) ← auditGroup manifestPath allowAttestObs targetGrp g.tier g.entries printFp
+    if failed then
+      return 1
+    IO.println
+      s!"audit_axioms: TOTAL {cnt} theorems verified ({manifestSummaryLabel allowAttestObs})"
+    return 0
+
+private def runManifestModule (targetGrp targetMod manifestPath : String)
+    (allowAttestObs printFp : Bool) : IO UInt32 := do
+  initSearchPath (← findSysroot)
+  let content ← IO.FS.readFile manifestPath
+  match parseManifest content allowAttestObs with
+  | .error err =>
+    IO.eprintln s!"FAIL: invalid manifest {manifestPath}: {err}"
+    return 2
+  | .ok groups =>
+    let some g := groups.find? (fun p => p.name == targetGrp)
       | IO.eprintln s!"FAIL: group not found in manifest: {targetGrp}"
         return 2
     let modName := parseName targetMod
-    let modEntries := entries.filter (fun p => p.1 == modName)
-    let (cnt, failed) ← auditEnv s!"{targetGrp}:{targetMod}" #[modName] modEntries printFp
+    let modEntries := g.entries.filter (fun p => p.1 == modName)
+    let (cnt, failed) ← auditEnv s!"{targetGrp}:{targetMod}" g.tier #[modName] modEntries printFp
     if failed then
       return 1
-    IO.println s!"audit_axioms: TOTAL {cnt} theorems verified (0 unsafe, <= std3)"
+    IO.println
+      s!"audit_axioms: TOTAL {cnt} theorems verified ({manifestSummaryLabel allowAttestObs})"
     return 0
 
+private def usageMsg : String :=
+  "Usage: audit_axioms [--strict-std3 | --allow-attest-obs] [--fingerprints] <manifest>" ++
+    " | audit_axioms --check-binders <claims.json>"
+
+private def stripTierFlags :
+    List String → Bool → Bool → Bool → Except String (Bool × Bool × List String)
+  | "--strict-std3" :: rest, _, allowObs, fp =>
+    if allowObs then
+      .error "conflicting flags: --strict-std3 and --allow-attest-obs cannot be combined"
+    else
+      stripTierFlags rest true false fp
+  | "--allow-attest-obs" :: rest, strict, _, fp =>
+    if strict then
+      .error "conflicting flags: --strict-std3 and --allow-attest-obs cannot be combined"
+    else
+      stripTierFlags rest false true fp
+  | "--fingerprints" :: rest, strict, allowObs, _ =>
+    stripTierFlags rest strict allowObs true
+  | args, _, allowObs, fp =>
+    .ok (allowObs, fp, args)
+
 public def main (args : List String) : IO UInt32 := do
-  match args with
-  | ["--group", targetGrp, manifestPath] =>
-    runManifestGroup targetGrp manifestPath false
-  | ["--group-fp", targetGrp, manifestPath] =>
-    runManifestGroup targetGrp manifestPath true
-  | ["--module", targetGrp, targetMod, manifestPath] =>
-    runManifestModule targetGrp targetMod manifestPath false
-  | ["--module-fp", targetGrp, targetMod, manifestPath] =>
-    runManifestModule targetGrp targetMod manifestPath true
-  | ["--fingerprints", manifestPath] =>
-    runManifestMode manifestPath true
-  | ["--check-binders", jsonPath] =>
-    runCheckBindersAll jsonPath
-  | ["--check-binders-group", targetGrp, jsonPath] =>
-    initSearchPath (← findSysroot)
-    let content ← IO.FS.readFile jsonPath
-    match parseClaimsJson content with
-    | .error err =>
-      IO.eprintln s!"FAIL: invalid claims JSON {jsonPath}: {err}"
-      return 2
-    | .ok claims =>
-      let (cnt, failed) ← auditClaimsGroup jsonPath targetGrp claims
-      if failed then
-        return 1
-      IO.println s!"audit_axioms: TOTAL {cnt} theorems verified (binders + std3)"
-      return 0
-  | ["--check-binders-module", targetGrp, targetMod, jsonPath] =>
-    initSearchPath (← findSysroot)
-    let content ← IO.FS.readFile jsonPath
-    match parseClaimsJson content with
-    | .error err =>
-      IO.eprintln s!"FAIL: invalid claims JSON {jsonPath}: {err}"
-      return 2
-    | .ok claims =>
-      let modNm := parseName targetMod
-      let modClaims := claims.filter (fun c => c.arch == targetGrp && c.mod == modNm)
-      let (cnt, failed) ← auditClaimsGroup jsonPath targetGrp modClaims
-      if failed then
-        return 1
-      IO.println s!"audit_axioms: TOTAL {cnt} theorems verified (binders + std3)"
-      return 0
-  | [manifestPath] =>
-    runManifestMode manifestPath false
-  | _ =>
-    IO.eprintln
-      "Usage: audit_axioms [--fingerprints <m> | --check-binders <claims.json> | <m>]"
+  match stripTierFlags args false false false with
+  | .error msg =>
+    IO.eprintln s!"FAIL: {msg}\n{usageMsg}"
     return 2
+  | .ok (allowObs, fp, rest) =>
+    match rest with
+    | ["--group", targetGrp, manifestPath] =>
+      runManifestGroup targetGrp manifestPath allowObs fp
+    | ["--group-fp", targetGrp, manifestPath] =>
+      runManifestGroup targetGrp manifestPath allowObs true
+    | ["--module", targetGrp, targetMod, manifestPath] =>
+      runManifestModule targetGrp targetMod manifestPath allowObs fp
+    | ["--module-fp", targetGrp, targetMod, manifestPath] =>
+      runManifestModule targetGrp targetMod manifestPath allowObs true
+    | ["--check-binders", jsonPath] =>
+      if allowObs || fp then
+        IO.eprintln usageMsg
+        return 2
+      runCheckBindersAll jsonPath
+    | ["--check-binders-group", targetGrp, jsonPath] =>
+      if allowObs || fp then
+        IO.eprintln usageMsg
+        return 2
+      initSearchPath (← findSysroot)
+      let content ← IO.FS.readFile jsonPath
+      match parseClaimsJson content with
+      | .error err =>
+        IO.eprintln s!"FAIL: invalid claims JSON {jsonPath}: {err}"
+        return 2
+      | .ok claims =>
+        let (cnt, failed) ← auditClaimsGroup jsonPath targetGrp claims
+        if failed then
+          return 1
+        IO.println s!"audit_axioms: TOTAL {cnt} theorems verified (binders + std3)"
+        return 0
+    | ["--check-binders-module", targetGrp, targetMod, jsonPath] =>
+      if allowObs || fp then
+        IO.eprintln usageMsg
+        return 2
+      initSearchPath (← findSysroot)
+      let content ← IO.FS.readFile jsonPath
+      match parseClaimsJson content with
+      | .error err =>
+        IO.eprintln s!"FAIL: invalid claims JSON {jsonPath}: {err}"
+        return 2
+      | .ok claims =>
+        let modNm := parseName targetMod
+        let modClaims := claims.filter (fun c => c.arch == targetGrp && c.mod == modNm)
+        let (cnt, failed) ← auditClaimsGroup jsonPath targetGrp modClaims
+        if failed then
+          return 1
+        IO.println s!"audit_axioms: TOTAL {cnt} theorems verified (binders + std3)"
+        return 0
+    | [manifestPath] =>
+      if manifestPath.startsWith "-" then
+        IO.eprintln usageMsg
+        return 2
+      runManifestMode manifestPath allowObs fp
+    | _ =>
+      IO.eprintln usageMsg
+      return 2

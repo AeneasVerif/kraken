@@ -70,8 +70,30 @@ _GUARDED_PRINT_AXIOMS_RE = re.compile(
 )
 _VALID_CLAIM_LEVELS = frozenset({"QBE", "Assembly"})
 _VALID_CLAIM_ARCHES = frozenset({"core", "x64", "arm64"})
+_VALID_CLAIM_AXIOMS = frozenset({"std3", "attest_obs"})
 _VALID_CLAIM_STATUSES = frozenset(
     {"landed", "parametric", "compilation_only", "metatheory_only", "ir_conditional"}
+)
+_TIER0_CLAIM_ROOT_NAMESPACES = frozenset(
+    {
+        "LeanQbe",
+        "LeanQbeAmd64",
+        "LeanQbeArm64",
+        "LeanQbeBootstrap0",
+        "LeanQbeBedrock2",
+        "LeanQbeXed",
+        "LeanQbeTest",
+        "LeanQbeBootstrap0Test",
+        "Kraken",
+        "KrakenAArch64",
+        "KrakenRunnerX64",
+        "KrakenRunnerAArch64",
+        "Main",
+        "MainArm64",
+        "Att2Intel",
+        "Bedrock2C",
+        "scripts",
+    }
 )
 _IMPORT_STMT_RE = re.compile(
     r"^\s*(?:(?:public|meta)\s+)*import\s+([A-Za-z0-9_.']+)"
@@ -258,6 +280,15 @@ def derive_module_from_file(rel_file: str) -> str:
     if rel_file.endswith(".lean"):
         return rel_file[:-5].replace("/", ".")
     return ""
+
+
+def is_tier0_claim_module(mod: str, rel_file: str = "") -> bool:
+    """Return True if `mod` (or `rel_file`) belongs to a Tier-0 namespace."""
+    eff_mod = mod.strip() or derive_module_from_file(rel_file.strip())
+    if not eff_mod:
+        return False
+    root_ns = eff_mod.split(".", 1)[0]
+    return root_ns in _TIER0_CLAIM_ROOT_NAMESPACES or root_ns.startswith("LeanQbeClaims")
 
 
 def default_headlines_file_for_path(rel_file: str) -> str:
@@ -898,6 +929,19 @@ def check_manifest_claims(
         claim = resolve_claim_defaults(raw_claim)
         cid = claim.get("id", "<unknown>")
         status = claim.get("status", "")
+        axioms_kind = claim.get("axioms")
+        mod_str = str(claim.get("module") or "")
+        file_str = str(claim.get("file") or "")
+        if not isinstance(axioms_kind, str) or axioms_kind not in _VALID_CLAIM_AXIOMS:
+            errors.append(
+                f"claim '{cid}': invalid 'axioms' ({axioms_kind!r}); "
+                "expected 'std3' or 'attest_obs'"
+            )
+        elif axioms_kind == "attest_obs" and is_tier0_claim_module(mod_str, file_str):
+            errors.append(
+                f"claim '{cid}': axioms='attest_obs' is forbidden on Tier-0 module "
+                f"'{mod_str or derive_module_from_file(file_str)}' (must be 'std3')"
+            )
         if require_v2_meta or "status" in claim:
             if status not in _VALID_CLAIM_STATUSES:
                 errors.append(f"claim '{cid}': invalid status '{status}'")
@@ -1061,24 +1105,40 @@ def _read_headlines_set(headlines_path: Path) -> set[tuple[str, str]]:
         if not line or line.startswith("#"):
             continue
         parts = line.split()
+        if parts[0] == "GROUP":
+            continue
         if len(parts) >= 2:
             entries.add((parts[0], parts[1]))
     return entries
 
 
 def check_headlines(root: Path, claims: list[dict[str, Any]]) -> list[str]:
-    """Check 6: Verify every std3 claim has non-empty headlines_file and all theorems appear."""
+    """Check 6: Fail-closed axioms check + verify headlines_file entries for claims."""
     errors: list[str] = []
     cache: dict[Path, set[tuple[str, str]]] = {}
 
     for raw_claim in claims:
         claim = resolve_claim_defaults(raw_claim)
-        if claim.get("axioms") != "std3":
-            continue
         cid = claim.get("id", "<unknown>")
+        axioms_kind = claim.get("axioms")
+        mod = str(claim.get("module") or "").strip()
+        rel_file = str(claim.get("file") or "").strip()
+        if not isinstance(axioms_kind, str) or axioms_kind not in _VALID_CLAIM_AXIOMS:
+            errors.append(
+                f"claim '{cid}': invalid 'axioms' ({axioms_kind!r}); "
+                "expected 'std3' or 'attest_obs'"
+            )
+            continue
+        if axioms_kind == "attest_obs" and is_tier0_claim_module(mod, rel_file):
+            errors.append(
+                f"claim '{cid}': axioms='attest_obs' is forbidden on Tier-0 module "
+                f"'{mod or derive_module_from_file(rel_file)}' (must be 'std3')"
+            )
+            continue
         hfile = (claim.get("headlines_file") or "").strip()
         if not hfile:
-            errors.append(f"claim '{cid}': std3 claim has empty 'headlines_file'")
+            if axioms_kind == "std3":
+                errors.append(f"claim '{cid}': std3 claim has empty 'headlines_file'")
             continue
         hpath = root / hfile
         if not hpath.is_file():
