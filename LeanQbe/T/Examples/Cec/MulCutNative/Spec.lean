@@ -194,12 +194,13 @@ def mapShellLit (nPi nCut : Nat) (laneToTgt laneOuts shellToTgt : Array UInt32)
     (shellToTgt.getD (v - nPi - nCut - 1) 0) ^^^ (l &&& 1)
 
 /-- Check that target literal `tl` semantically equals `AND(ma, mb)` in `tgt` (covering constant
-folding, idempotence, and exact structural AND gate lookup with optional operand swap). -/
+folding, idempotence, and exact structural AND gate lookup with optional operand swap — allowing
+exact unstrashed target gates even when an input is constant `0`/`1` or equal). -/
 def gateMatch (tgt : Aig) (nPi : Nat) (ma mb tl : UInt32) : Bool :=
-  if ma == 0 || mb == 0 then tl == 0
-  else if ma == 1 then tl == mb
-  else if mb == 1 then tl == ma
-  else if ma == mb then tl == ma
+  if ((ma == 0 || mb == 0) && tl == 0) ||
+     (ma == 1 && tl == mb) ||
+     (mb == 1 && tl == ma) ||
+     (ma == mb && tl == ma) then true
   else if (tl &&& 1) == 0 then
     let tv := (tl >>> 1).toNat
     if nPi < tv && tv - nPi - 1 < tgt.nodes.size then
@@ -261,7 +262,7 @@ private theorem u32_and_one_cases (l : UInt32) : (l &&& 1) = 0 ∨ (l &&& 1) = 1
   | 0, _ => exact Or.inl (congrArg UInt32.ofBitVec (BitVec.eq_of_toNat_eq h))
   | 1, _ => exact Or.inr (congrArg UInt32.ofBitVec (BitVec.eq_of_toNat_eq h))
 
-private theorem evalLit_xor_and1 (g : Aig) (ρ : Nat → Bool) (t l : UInt32) :
+theorem evalLit_xor_and1 (g : Aig) (ρ : Nat → Bool) (t l : UInt32) :
     g.evalLit ρ (t ^^^ (l &&& 1)) = (g.evalLit ρ t ^^ ((l &&& 1) != 0)) := by
   rcases u32_and_one_cases l with h0 | h1
   · rw [h0]
@@ -278,50 +279,38 @@ private theorem checkAigWf_sound {g : Aig} (h : checkAigWf g = true) : g.Wf := b
   simp only [hi, ↓reduceDIte] at hi'
   exact hi'
 
-private theorem gateMatch_sound {tgt : Aig} {nPi : Nat} (hA : tgt.A = nPi) (hWf : tgt.Wf)
+theorem gateMatch_sound {tgt : Aig} {nPi : Nat} (hA : tgt.A = nPi) (hWf : tgt.Wf)
     (ρ : Nat → Bool) {ma mb tl : UInt32} (h : gateMatch tgt nPi ma mb tl = true) :
     tgt.evalLit ρ tl = (tgt.evalLit ρ ma && tgt.evalLit ρ mb) := by
   unfold gateMatch at h
   split at h
-  · rename_i hZ
-    have htl : tl = 0 := beq_iff_eq.mp h
-    rw [htl, Aig.evalLit_zero]
-    simp only [Bool.or_eq_true, beq_iff_eq] at hZ
-    rcases hZ with rfl | rfl <;> simp [Aig.evalLit_zero]
+  · rename_i hShort
+    simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hShort
+    rcases hShort with (((⟨rfl | rfl, rfl⟩ | ⟨rfl, rfl⟩) | ⟨rfl, rfl⟩) | ⟨rfl, rfl⟩)
+    · simp [Aig.evalLit_zero]
+    · simp [Aig.evalLit_zero]
+    · rw [Aig.evalLit_one, Bool.true_and]
+    · rw [Aig.evalLit_one, Bool.and_true]
+    · cases tgt.evalLit ρ tl <;> rfl
   · split at h
-    · rename_i hma1
-      have hma : ma = 1 := beq_iff_eq.mp hma1
-      have htl : tl = mb := beq_iff_eq.mp h
-      rw [hma, htl, Aig.evalLit_one, Bool.true_and]
-    · split at h
-      · rename_i hmb1
-        have hmb : mb = 1 := beq_iff_eq.mp hmb1
-        have htl : tl = ma := beq_iff_eq.mp h
-        rw [hmb, htl, Aig.evalLit_one, Bool.and_true]
-      · split at h
-        · rename_i hEq
-          have hab : ma = mb := beq_iff_eq.mp hEq
-          have htl : tl = ma := beq_iff_eq.mp h
-          rw [htl, hab]; cases tgt.evalLit ρ mb <;> rfl
-        · split at h
-          · rename_i hEven
-            have hEven' : (tl &&& 1) = 0 := beq_iff_eq.mp hEven
-            dsimp only at h
-            split at h
-            · rename_i hBnd
-              simp only [Bool.and_eq_true, decide_eq_true_eq] at hBnd
-              obtain ⟨hGt, hLt⟩ := hBnd
-              have hIdx : (tl >>> 1).toNat = tgt.A + 1 + ((tl >>> 1).toNat - nPi - 1) := by omega
-              have hEv : tgt.evalLit ρ tl = tgt.evalNode ρ (tl >>> 1).toNat := by
-                unfold Aig.evalLit; rw [hEven']; simp
-              rw [hEv, hIdx, Aig.evalNode_gate hWf ρ hLt]
-              simp only [hLt, ↓reduceDIte] at h
-              simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
-              rcases h with ⟨h1, h2⟩ | ⟨h1, h2⟩
-              · rw [h1, h2]; rfl
-              · rw [h1, h2, Bool.and_comm]; rfl
-            · cases h
-          · cases h
+    · rename_i hEven
+      have hEven' : (tl &&& 1) = 0 := beq_iff_eq.mp hEven
+      dsimp only at h
+      split at h
+      · rename_i hBnd
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hBnd
+        obtain ⟨hGt, hLt⟩ := hBnd
+        have hIdx : (tl >>> 1).toNat = tgt.A + 1 + ((tl >>> 1).toNat - nPi - 1) := by omega
+        have hEv : tgt.evalLit ρ tl = tgt.evalNode ρ (tl >>> 1).toNat := by
+          unfold Aig.evalLit; rw [hEven']; simp
+        rw [hEv, hIdx, Aig.evalNode_gate hWf ρ hLt]
+        simp only [hLt, ↓reduceDIte] at h
+        simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
+        rcases h with ⟨h1, h2⟩ | ⟨h1, h2⟩
+        · rw [h1, h2]; rfl
+        · rw [h1, h2, Bool.and_comm]; rfl
+      · cases h
+    · cases h
 
 private theorem evalLit_eq_of_node_eq {g : Aig} {ρ : Nat → Bool} {l : UInt32} {b : Bool}
     (h : g.evalNode ρ (l >>> 1).toNat = b) :

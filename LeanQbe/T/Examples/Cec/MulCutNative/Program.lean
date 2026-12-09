@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Notation
 public import LeanQbe.T.Module
 public import LeanQbe.T.Examples.Cec.MulCutNative.Spec
+public import LeanQbe.T.Examples.Cec.MulCutNative.LinkProgram
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.WfLemmas
 
@@ -100,58 +101,46 @@ def mulCutGateMatchFn : Fn :=
     %ma0 =b ceql %ma, 0
     %mb0 =b ceql %mb, 0
     %any0 =b or %ma0, %mb0
-    jnz %any0, {
-      %ok0 =b ceql %tl, 0
-      %r0 =l select %ok0, 1, 0
-      ret %r0
-    }, {
-      %ma1 =b ceql %ma, 1
-      jnz %ma1, {
-        %ok1 =b ceql %tl, %mb
-        %r1 =l select %ok1, 1, 0
-        ret %r1
-      }, {
-        %mb1 =b ceql %mb, 1
-        jnz %mb1, {
-          %ok2 =b ceql %tl, %ma
-          %r2 =l select %ok2, 1, 0
-          ret %r2
-        }, {
-          %same =b ceql %ma, %mb
-          jnz %same, {
-            %ok3 =b ceql %tl, %ma
-            %r3 =l select %ok3, 1, 0
-            ret %r3
-          }, {
-            %tlOdd =l and %tl, 1
-            %isNeg =b cnel %tlOdd, 0
-            jnz %isNeg, { ret 0 }, {
-              %tv =l lshr %tl, 1
-              %gtPi =b cugtl %tv, %nPi
-              jnz %gtPi, {
-                %t0 =l sub %tv, %nPi
-                %ti =l sub %t0, 1
-                %inBnd =b cultl %ti, %nTgt
-                jnz %inBnd, {
-                  %ti2 =l shl %ti, 1
-                  %idxA =l add 6, %ti2
-                  %idxB =l add %idxA, 1
-                  %ta =l call $mul_cut_read_u32(%buf, %idxA)
-                  %tb =l call $mul_cut_read_u32(%buf, %idxB)
-                  %a1 =b ceql %ma, %ta
-                  %b1 =b ceql %mb, %tb
-                  %m1 =b and %a1, %b1
-                  %a2 =b ceql %ma, %tb
-                  %b2 =b ceql %mb, %ta
-                  %m2 =b and %a2, %b2
-                  %m =b or %m1, %m2
-                  %rm =l select %m, 1, 0
-                  ret %rm
-                }, { ret 0 }
-              }, { ret 0 }
-            }
-          }
-        }
+    %tl0 =b ceql %tl, 0
+    %s0 =b and %any0, %tl0
+    %ma1 =b ceql %ma, 1
+    %tlMb =b ceql %tl, %mb
+    %s1 =b and %ma1, %tlMb
+    %mb1 =b ceql %mb, 1
+    %tlMa =b ceql %tl, %ma
+    %s2 =b and %mb1, %tlMa
+    %same =b ceql %ma, %mb
+    %s3 =b and %same, %tlMa
+    %o01 =b or %s0, %s1
+    %o012 =b or %o01, %s2
+    %shortOk =b or %o012, %s3
+    jnz %shortOk, { ret 1 }, {
+      %tlOdd =l and %tl, 1
+      %isNeg =b cnel %tlOdd, 0
+      jnz %isNeg, { ret 0 }, {
+        %tv =l lshr %tl, 1
+        %gtPi =b cugtl %tv, %nPi
+        jnz %gtPi, {
+          %t0 =l sub %tv, %nPi
+          %ti =l sub %t0, 1
+          %inBnd =b cultl %ti, %nTgt
+          jnz %inBnd, {
+            %ti2 =l shl %ti, 1
+            %idxA =l add 6, %ti2
+            %idxB =l add %idxA, 1
+            %ta =l call $mul_cut_read_u32(%buf, %idxA)
+            %tb =l call $mul_cut_read_u32(%buf, %idxB)
+            %a1 =b ceql %ma, %ta
+            %b1 =b ceql %mb, %tb
+            %m1 =b and %a1, %b1
+            %a2 =b ceql %ma, %tb
+            %b2 =b ceql %mb, %ta
+            %m2 =b and %a2, %b2
+            %m =b or %m1, %m2
+            %rm =l select %m, 1, 0
+            ret %rm
+          }, { ret 0 }
+        }, { ret 0 }
       }
     }
   }
@@ -367,11 +356,12 @@ def mulCutCheckFn : Fn := tqbe $mul_cut_check(%buf:l, %len:l) -> l {
   }
 }
 
-/-- Complete 10-function QBE module for AIG cut/substitution checking. -/
+/-- Complete 37-function QBE module for AIG cut/substitution and `MulCutNative` v2 linkage
+checking (`mul_cut_check` + `mul_cut_link_check`). -/
 def mulCutMod : Module :=
   ⟨[ mulCutReadU32Fn, mulCutMapLaneFn, mulCutMapShellFn, mulCutGateMatchFn
    , mulCutPassTgtFn, mulCutPassCutFn, mulCutPassLaneFn, mulCutPassShellFn
-   , mulCutPassOutFn, mulCutCheckFn ], [], []⟩
+   , mulCutPassOutFn, mulCutCheckFn ] ++ mulCutLinkFns, [], []⟩
 
 theorem mulCutReadU32_wf : Fn.Wf mulCutReadU32Fn := by t_wf_reify
 theorem mulCutMapLane_wf : Fn.Wf mulCutMapLaneFn := by t_wf_reify

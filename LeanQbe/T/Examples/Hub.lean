@@ -656,6 +656,11 @@ public import LeanQbe.T.Examples.Cec.Model.CutSim
 public import LeanQbe.T.Examples.Cec.Model.Strash
 public import LeanQbe.T.Examples.Cec.Model.WireFast
 public import LeanQbe.T.Examples.Cec.MulCutNative.Cert
+public import LeanQbe.T.Examples.Cec.MulCutNative.LinkProgram
+public import LeanQbe.T.Examples.Cec.MulCutNative.LinkProofsA
+public import LeanQbe.T.Examples.Cec.MulCutNative.LinkProofsB
+public import LeanQbe.T.Examples.Cec.MulCutNative.LinkProofsC
+public import LeanQbe.T.Examples.Cec.MulCutNative.LinkSpec
 public import LeanQbe.T.Examples.Cec.MulCutNative.Program
 public import LeanQbe.T.Examples.Cec.MulCutNative.Proofs
 public import LeanQbe.T.Examples.Cec.MulCutNative.Spec
