@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
+public import LeanQbe.T.Std.Containers.Spec.ExecCommon
 public import LeanQbe.T.Std.Containers.Src.BinaryHeap
 import LeanQbe.T.Frontend.C0.RecordBytesElab
 import LeanQbe.T.Logic.FrameCalc
@@ -34,6 +35,7 @@ namespace LeanQbe.T.Std.Containers.Spec.BinaryHeap
 open LeanQbe.T
 open LeanQbe.T.Frontend.C0
 open LeanQbe.T.FC.RegionBytes
+open LeanQbe.T.Std.Containers.Spec.ExecCommon
 open LeanQbe.T.Std.Containers.Src.BinaryHeap
 
 public section
@@ -735,20 +737,7 @@ theorem isMinHeap_push {xs : List (BitVec 64)} (val : BitVec 64) (h : IsMinHeap 
 
 /-! ## 4. Bytecode Driver Reference Model (`execBHeapModel`) -/
 
-/-- Decode little-endian `u64` from `8` bytes at `off`. -/
-@[expose] def bytesToU64At (xs : List UInt8) (off : Nat) : BitVec 64 :=
-  (List.range 8).foldl
-    (fun acc i => acc ||| (BitVec.ofNat 64 (xs.getD (off + i) 0).toNat <<< BitVec.ofNat 64 (8 * i)))
-    0#64
-
-/-- Encode a `BitVec 64` as 8 little-endian bytes. -/
-@[expose] def u64ToLeBytes (x : BitVec 64) : List UInt8 :=
-  (List.range 8).map (fun i => UInt8.ofNat ((x >>> BitVec.ofNat 64 (8 * i)).toNat % 256))
-
-/-- Decode 16-byte `(opcode, arg)` pairs. -/
-@[expose] def decodeOpPairs (opsBytes : List UInt8) : List (BitVec 64 × BitVec 64) :=
-  (List.range (opsBytes.length / 16)).map fun oi =>
-    (bytesToU64At opsBytes (16 * oi), bytesToU64At opsBytes (16 * oi + 8))
+export ExecCommon (bytesToU64At u64ToLeBytes decodeOpPairs)
 
 /-- Single-step state transition of `c0_bheap_exec` for capacity `cap = 64`. -/
 @[expose] def bheapExecStep (xs : List (BitVec 64)) (cap : Nat) (code arg : BitVec 64) :
@@ -780,8 +769,7 @@ theorem isMinHeap_push {xs : List (BitVec 64)} (val : BitVec 64) (h : IsMinHeap 
   | [], _, acc, xs => (acc, xs)
   | (code, arg) :: rest, oi, acc, xs =>
     let (xs', res) := bheapExecStep xs 64 code arg
-    let acc' := (acc * 1315423911#64) ^^^ (res + BitVec.ofNat 64 oi * 17#64 + 1#64)
-    execBHeapLoop rest (oi + 1) acc' xs'
+    execBHeapLoop rest (oi + 1) (execAccStep acc res oi) xs'
 
 /-- Reference output `(acc, final_len)` for `c0_bheap_exec`. -/
 @[expose] def execBHeapModel (opsBytes : List UInt8) : BitVec 64 × BitVec 64 :=
@@ -884,44 +872,11 @@ theorem isMinHeap_push {xs : List (BitVec 64)} (val : BitVec 64) (h : IsMinHeap 
 
 /-- `c0_bheap_exec(ops, ops_len, work, work_cap) -> acc`. -/
 @[expose] def c0BHeapExecSpec : Spec [i64, i64, i64, i64] [i64] :=
-  fun (pOps, opsLen, pWork, workCap, ()) m Q _ =>
-    560 ≤ workCap.toNat ∧
-    workCap.toNat < 2 ^ 64 ∧
-    ∃ (opsBytes : List UInt8) (workRem : Nat) (R : Mem 64 → Prop),
-      opsBytes.length = opsLen.toNat ∧
-      opsBytes.length < 2 ^ 64 ∧
-      workRem = workCap.toNat - 16 ∧
-      (byteArr pOps opsBytes ⋆ region pWork 16 ⋆
-        region (pWork + 16#64) workRem ⋆ R) m ∧
-      ∀ m',
-        let (acc, len) := execBHeapModel opsBytes
-        (byteArr pOps opsBytes ⋆
-          byteArr pWork (u64ToLeBytes acc ++ u64ToLeBytes len) ⋆
-          region (pWork + 16#64) workRem ⋆ R) m' →
-        Q (acc, ()) m'
+  c0ContainerExecSpec 560 execBHeapModel
 
 /-- `c0_bheap_fi6(ops, ops_len, work, work_cap, out, out_len) -> acc`. -/
 @[expose] def c0BHeapFi6Spec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
-  fun (pOps, opsLen, pWork, workCap, pOut, outLen, ()) m Q _ =>
-    560 ≤ workCap.toNat ∧
-    workCap.toNat < 2 ^ 64 ∧
-    16 ≤ outLen.toNat ∧
-    outLen.toNat < 2 ^ 64 ∧
-    ∃ (opsBytes : List UInt8) (workRem : Nat) (outTail : Nat) (R : Mem 64 → Prop),
-      opsBytes.length = opsLen.toNat ∧
-      opsBytes.length < 2 ^ 64 ∧
-      workRem = workCap.toNat - 16 ∧
-      outTail = outLen.toNat - 16 ∧
-      (byteArr pOps opsBytes ⋆
-        region pWork 16 ⋆ region (pWork + 16#64) workRem ⋆
-        region pOut 16 ⋆ region (pOut + 16#64) outTail ⋆ R) m ∧
-      ∀ m',
-        let (acc, len) := execBHeapModel opsBytes
-        let outBs := u64ToLeBytes acc ++ u64ToLeBytes len
-        (byteArr pOps opsBytes ⋆
-          byteArr pWork outBs ⋆ region (pWork + 16#64) workRem ⋆
-          byteArr pOut outBs ⋆ region (pOut + 16#64) outTail ⋆ R) m' →
-        Q (acc, ()) m'
+  c0ContainerFi6Spec 560 execBHeapModel
 
 /-! ## 6. Specification Table & `XFree` Witnesses -/
 

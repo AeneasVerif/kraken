@@ -528,6 +528,7 @@ public import LeanQbe.T.Std.Containers.Proofs.BinaryHeap
 public import LeanQbe.T.Std.Containers.Proofs.BitSet
 public import LeanQbe.T.Std.Containers.Proofs.BitSetBase
 public import LeanQbe.T.Std.Containers.Proofs.Cert
+public import LeanQbe.T.Std.Containers.Proofs.ExecKit
 public import LeanQbe.T.Std.Containers.Proofs.HashMap
 public import LeanQbe.T.Std.Containers.Proofs.RingBuf
 public import LeanQbe.T.Std.Containers.Proofs.Vec
@@ -535,6 +536,7 @@ public import LeanQbe.T.Std.Containers.RepSpec
 public import LeanQbe.T.Std.Containers.Spec.Arena
 public import LeanQbe.T.Std.Containers.Spec.BinaryHeap
 public import LeanQbe.T.Std.Containers.Spec.BitSet
+public import LeanQbe.T.Std.Containers.Spec.ExecCommon
 public import LeanQbe.T.Std.Containers.Spec.HashMap
 public import LeanQbe.T.Std.Containers.Spec.RingBuf
 public import LeanQbe.T.Std.Containers.Spec.Vec
