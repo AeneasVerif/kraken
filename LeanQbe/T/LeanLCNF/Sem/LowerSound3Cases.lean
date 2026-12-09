@@ -48,7 +48,10 @@ theorem mem_load_lcnfObj_tag {rt addr : BitVec 64} {σ : HState}
 @[scoped grind ←] theorem callFn_mono (rt : LArg) (sym : Sym) (args : List (LArg × Ty)) (ret : Ty)
     {k : LArg → LM LExpr} (hk : ∀ r, LMMono (k r)) :
     LMMono (callFn rt sym args ret k) := by
-  dsimp only [callFn]; split <;> grind
+  dsimp only [callFn]
+  by_cases hlen : args.length > regArgs + rtExtraSlots
+  · rw [ite_eq_left hlen]; grind
+  · rw [ite_eq_right hlen]; grind
 
 theorem m_decl_inFirstOrder {m : LcModule} (hfrag : m.inFirstOrderFragment = true)
     {d : LcDecl} (hd : d ∈ m.decls) : d.inFirstOrder m.decls = true := by
@@ -81,9 +84,9 @@ theorem lowerFap_mono_core {m : LcModule} {env : LEnv}
           convW d.retTy.width ty.width r k) := by
       refine bind_mono (mapM_mono _ (fun p _ => bind_mono (argAt_mono c p.1 p.2.ty)
         (fun _ => pure_mono _))) (fun _ => callFn_mono _ _ _ _ (fun _ => convW_mono hk))
-    split
-    · exact bind_mono lfail_mono (fun _ => hbodyMono)
-    · exact hbodyMono
+    by_cases har : (as.length != d.params.length) = true
+    · rw [ite_eq_left har]; exact bind_mono lfail_mono (fun _ => hbodyMono)
+    · rw [ite_eq_right har]; exact hbodyMono
 
 theorem lowerFap_mono_of_fo {m : LcModule} {env : LEnv}
     (hfrag : m.inFirstOrderFragment = true) (henv : LEnvOk m env)
@@ -97,16 +100,46 @@ theorem lowerFap_mono_of_fo {m : LcModule} {env : LEnv}
 
 @[scoped grind ←] theorem dispatchAlts_mono (tag : LArg) (w : Nat) :
     ∀ (alts : List (LcPat × LM LExpr)), (∀ p ∈ alts, LMMono p.2) → LMMono (dispatchAlts tag w alts)
-  | [], _ => by rw [dispatchAlts.eq_1]; exact pure_mono _
-  | [(fst, b)], halts => by rw [dispatchAlts.eq_2]; exact halts (fst, b) (by simp)
+  | [], _ => by dsimp only [dispatchAlts]; exact pure_mono _
+  | [(fst, b)], halts => by dsimp only [dispatchAlts]; exact halts (fst, b) (by simp)
   | (.dflt, b) :: d :: tl, halts => by
-    rw [dispatchAlts.eq_3 tag w b (d :: tl) (by simp)]
+    dsimp only [dispatchAlts]
     exact halts (.dflt, b) (by simp)
   | (.ctor ci nm, b) :: d :: tl, halts => by
-    rw [dispatchAlts.eq_4 tag w ci nm b (d :: tl) (by simp)]
+    dsimp only [dispatchAlts]
     have hb := halts (.ctor ci nm, b) (by simp)
     have htl := dispatchAlts_mono tag w (d :: tl) (fun q hq => halts q (by simp [hq]))
     grind
+
+private theorem lowerCases_body_mono (xa : LArg) (xt : LcTy) :
+    ∀ (sorted : List (LcPat × LM LExpr)), (∀ p ∈ sorted, LMMono p.2) →
+      LMMono (match sorted with
+        | [] => pure LExpr.hlt
+        | [(_, b)] => b
+        | sorted =>
+          if xt.isScalar then dispatchAlts xa xt.width sorted
+          else if xt == .object then loadAt i8 xa 7 fun t => dispatchAlts t 8 sorted
+          else if xt == .tagged then lshr64 xa (imm64 1) fun t => dispatchAlts t 64 sorted
+          else isScalarObj xa fun s =>
+            withJoin1 i64 (fun t => dispatchAlts t 64 sorted) fun j => do
+              let ptr ← loadAt i8 xa 7 fun t8 => convW 8 64 t8 fun t => pure (j t)
+              let sc ← lshr64 xa (imm64 1) fun t => pure (j t)
+              pure (.jnz s sc ptr))
+  | [], _ => pure_mono _
+  | [(_, _)], h => h _ List.mem_cons_self
+  | p1 :: p2 :: rest, h => by
+    dsimp only
+    by_cases hsc : xt.isScalar = true
+    · rw [ite_eq_left hsc]; exact dispatchAlts_mono xa xt.width _ h
+    · rw [ite_eq_right hsc]
+      by_cases hobj : (xt == .object) = true
+      · rw [ite_eq_left hobj]; exact loadAt_mono fun t => dispatchAlts_mono t 8 _ h
+      · rw [ite_eq_right hobj]
+        by_cases htag : (xt == .tagged) = true
+        · rw [ite_eq_left htag]; exact lshr64_mono fun t => dispatchAlts_mono t 64 _ h
+        · rw [ite_eq_right htag]
+          refine isScalarObj_mono fun _ => withJoin1_mono
+            (fun t => dispatchAlts_mono t 64 _ h) fun _ => by grind
 
 theorem lowerCases_mono (c : LCtx) (x : Nat) (alts : List (LcPat × LM LExpr))
     (halts : ∀ p ∈ alts, LMMono p.2) :
@@ -117,17 +150,7 @@ theorem lowerCases_mono (c : LCtx) (x : Nat) (alts : List (LcPat × LM LExpr))
       p ∈ alts.filter f1 ++ alts.filter f2 → LMMono p.2 := fun f1 f2 p hp => by
     rcases List.mem_append.mp hp with hp | hp <;> exact halts p (List.mem_filter.mp hp).1
   dsimp only
-  split
-  · exact pure_mono _
-  · next fst b heq => exact hmem _ _ (fst, b) (by rw [heq]; exact List.mem_cons_self)
-  · split
-    · exact dispatchAlts_mono xa xt.width _ (hmem _ _)
-    · split
-      · exact loadAt_mono fun t => dispatchAlts_mono t 8 _ (hmem _ _)
-      · split
-        · exact lshr64_mono fun t => dispatchAlts_mono t 64 _ (hmem _ _)
-        · refine isScalarObj_mono fun _ => withJoin1_mono
-            (fun t => dispatchAlts_mono t 64 _ (hmem _ _)) fun _ => by grind
+  exact lowerCases_body_mono xa xt _ (hmem _ _)
 
 theorem sizeOf_snd_lt_of_mem_cases {x : Nat} {alts : List (LcPat × LcCode)}
     {p : LcPat × LcCode} (hp : p ∈ alts) : sizeOf p.2 < sizeOf (LcCode.cases x alts) := by
@@ -165,9 +188,21 @@ theorem lowerC0ExternCall_mono (c : LCtx) (ty : LcTy) (ext : C0Extern)
       else
         call1 ext.c0Sym (fullArgs.map (·.1)) ext.retTy.toTTy (fullArgs.map (·.2)) fun r =>
           convW ext.retTy.width ty.width r k) := fun _ =>
-    bind_mono (lowerC0ExtArgs_mono c ext.params args) fun _ => by dsimp only; split <;> grind
-  dsimp only; split <;> (try refine bind_mono lfail_mono fun _ => ?_) <;>
-    (split <;> first | exact bind_mono lfail_mono hbody | exact hbody ())
+    bind_mono (lowerC0ExtArgs_mono c ext.params args) fun _ => by
+      dsimp only
+      by_cases hv : (ext.c0Void || ext.retTy == .void) = true
+      · rw [ite_eq_left hv]; grind
+      · rw [ite_eq_right hv]; grind
+  dsimp only
+  by_cases hwf : (!ext.wf) = true
+  · rw [ite_eq_left hwf]; refine bind_mono lfail_mono fun _ => ?_
+    by_cases har : (args.length != ext.params.length) = true
+    · rw [ite_eq_left har]; exact bind_mono lfail_mono hbody
+    · rw [ite_eq_right har]; exact hbody ()
+  · rw [ite_eq_right hwf]
+    by_cases har : (args.length != ext.params.length) = true
+    · rw [ite_eq_left har]; exact bind_mono lfail_mono hbody
+    · rw [ite_eq_right har]; exact hbody ()
 
 theorem lowerFapWithExts_mono_core {m : LcModule} {exts : List C0Extern} {env : LEnv}
     (hnoConst : ∀ d ∈ (m.stripExts exts).decls, !(d.params.isEmpty && !d.retTy.isScalar) = true)
@@ -192,9 +227,10 @@ theorem lowerValWithExts_mono_core {m : LcModule} {exts : List C0Extern}
     cases l with
     | nat natN =>
       dsimp only [lowerValWithExts, lowerVal]
-      split
-      · exact hk _
-      · cases env.bigNatLits.lookup natN with
+      by_cases hlt : natN < 2 ^ 63
+      · rw [ite_eq_left hlt]; exact hk _
+      · rw [ite_eq_right hlt]
+        cases env.bigNatLits.lookup natN with
         | none => exact lfail_mono
         | some _ => exact readBigNatLit_mono hk
     | scalar _ => exact hk _
@@ -252,9 +288,10 @@ theorem lowerAltsWithExts_eq_map (exts : List C0Extern) (env : LEnv) (c : LCtx) 
     ∀ (alts : List (LcPat × LcCode)),
       lowerAltsWithExts exts env c alts =
         alts.map (fun p => (p.1, lowerCodeWithExts exts env c p.2))
-  | [] => by rw [lowerAltsWithExts.eq_1, List.map_nil]
+  | [] => rfl
   | (_, _) :: rest => by
-    rw [lowerAltsWithExts.eq_2, List.map_cons, lowerAltsWithExts_eq_map exts env c rest]
+    dsimp only [lowerAltsWithExts]
+    rw [List.map_cons, lowerAltsWithExts_eq_map exts env c rest]
 
 theorem lowerAlts_eq_map (env : LEnv) (c : LCtx) (alts : List (LcPat × LcCode)) :
     lowerAlts env c alts = alts.map (fun p => (p.1, lowerCode env c p.2)) := by
@@ -269,13 +306,13 @@ theorem inFirstOrderExts_of_mem_alts {exts : List C0Extern} {allowBigNat : Bool}
         LcCode.inFirstOrderExts exts allowBigNat decls jps p.2 = true
   | [], _, _, hp => by cases hp
   | (.ctor ci nm, b) :: rest, hfo, p, hp => by
-    rw [LcAlts.inFirstOrderExts.eq_2] at hfo
+    dsimp only [LcAlts.inFirstOrderExts] at hfo
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hfo
     rcases List.mem_cons.mp hp with rfl | hrest
     · exact ⟨fun _ _ heq => (LcPat.ctor.inj heq).1 ▸ hfo.1.1, hfo.1.2⟩
     · exact inFirstOrderExts_of_mem_alts hfo.2 p hrest
   | (.dflt, b) :: rest, hfo, p, hp => by
-    rw [LcAlts.inFirstOrderExts.eq_3] at hfo
+    dsimp only [LcAlts.inFirstOrderExts] at hfo
     simp only [Bool.and_eq_true] at hfo
     rcases List.mem_cons.mp hp with rfl | hrest
     · exact ⟨fun _ _ heq => (by cases heq), hfo.1.2⟩
@@ -299,7 +336,9 @@ private theorem lowerCodeWithExts_mono_core {m : LcModule} {exts : List C0Extern
         (c.jps.map fun p => (p.1, p.2.2)) = true →
       LMMono (lowerCodeWithExts exts env c code)
   | .let_ x ty v k, c, hc => by
-    rw [lowerCodeWithExts.eq_1]; rw [LcCode.inFirstOrderExts.eq_1, Bool.and_eq_true] at hc
+    dsimp only [lowerCodeWithExts]
+    dsimp only [LcCode.inFirstOrderExts] at hc
+    rw [Bool.and_eq_true] at hc
     cases hst : selfTailJump? c (.let_ x ty v k) with
     | some jump =>
       dsimp only [selfTailJump?] at hst
@@ -310,15 +349,17 @@ private theorem lowerCodeWithExts_mono_core {m : LcModule} {exts : List C0Extern
         cases hv : v with
         | fap f as =>
           subst hv; dsimp only at hst
-          split at hst
-          · injection hst with hj; subst hj; grind
-          · cases hst
+          by_cases hself : isSelfTail c.fn c.params.length (.let_ x ty (.fap f as) k) = true
+          · rw [ite_eq_left hself] at hst; injection hst with hj; subst hj; grind
+          · rw [ite_eq_right hself] at hst; cases hst
         | _ => simp [hv] at hst
     | none =>
       exact lowerValWithExts_mono_core hnoConst henv c ty v hc.1
         fun r => lowerCodeWithExts_mono_core hnoConst henv k (c.bind x r ty) hc.2
   | .jp j ps body k, c, hc => by
-    rw [lowerCodeWithExts.eq_2]; rw [LcCode.inFirstOrderExts.eq_2, Bool.and_eq_true] at hc
+    dsimp only [lowerCodeWithExts]
+    dsimp only [LcCode.inFirstOrderExts] at hc
+    rw [Bool.and_eq_true] at hc
     refine bind_mono fresh_mono fun lbl =>
       bind_mono (mapM_mono ps fun p _ => freshVar_mono p.ty.toTTy) fun pvs => ?_
     let c' : LCtx := { c with jps := (j, lbl, ps.map (·.ty)) :: c.jps }
@@ -327,32 +368,40 @@ private theorem lowerCodeWithExts_mono_core {m : LcModule} {exts : List C0Extern
     have hk := lowerCodeWithExts_mono_core hnoConst henv k c' hc.2
     exact bind_mono hbody fun _ => bind_mono hk fun _ => pure_mono _
   | .jmp j as, c, _ => by
-    rw [lowerCodeWithExts.eq_3]
+    dsimp only [lowerCodeWithExts]
     cases List.lookup j c.jps with
     | none => exact lfail_mono
-    | some p => dsimp only; split <;> grind
+    | some p =>
+      dsimp only
+      by_cases hlen : (as.length != p.2.length) = true
+      · rw [ite_eq_left hlen]; grind
+      · rw [ite_eq_right hlen]; grind
   | .cases x alts, c, hc => by
-    rw [lowerCodeWithExts.eq_4]; rw [LcCode.inFirstOrderExts.eq_4] at hc
+    dsimp only [lowerCodeWithExts]
+    dsimp only [LcCode.inFirstOrderExts] at hc
     refine lowerCases_mono c x (lowerAltsWithExts exts env c alts) fun q hq => ?_
     rw [lowerAltsWithExts_eq_map, List.mem_map] at hq
     obtain ⟨p, hpMem, rfl⟩ := hq
     have hlt := sizeOf_snd_lt_of_mem_cases (x := x) hpMem
     exact lowerCodeWithExts_mono_core hnoConst henv p.2 c
       (inFirstOrderExts_of_mem_alts hc p hpMem).2
-  | .ret a, c, _ => by rw [lowerCodeWithExts.eq_5]; grind
-  | .unreach, _, _ => by rw [lowerCodeWithExts.eq_6]; exact pure_mono _
+  | .ret a, c, _ => by dsimp only [lowerCodeWithExts]; grind
+  | .unreach, _, _ => by dsimp only [lowerCodeWithExts]; exact pure_mono _
   | .inc x n chk k, c, hc => by
-    rw [lowerCodeWithExts.eq_11]; rw [LcCode.inFirstOrderExts.eq_7] at hc
+    dsimp only [lowerCodeWithExts]
+    dsimp only [LcCode.inFirstOrderExts] at hc
     exact bind_mono (var_mono c x) fun ⟨_, _⟩ =>
       emitInc_mono (lowerCodeWithExts_mono_core hnoConst henv k c hc)
   | .dec x n chk k, c, hc => by
-    rw [lowerCodeWithExts.eq_12]; rw [LcCode.inFirstOrderExts.eq_8] at hc
+    dsimp only [lowerCodeWithExts]
+    dsimp only [LcCode.inFirstOrderExts] at hc
     exact bind_mono (var_mono c x) fun ⟨_, _⟩ =>
       emitDec_mono (lowerCodeWithExts_mono_core hnoConst henv k c hc) n
-  | .oset _ _ _ _, _, hc => by simp [LcCode.inFirstOrderExts.eq_9] at hc
-  | .uset _ _ _ _, _, hc => by simp [LcCode.inFirstOrderExts.eq_10] at hc
-  | .sset _ _ _ _ _ _, _, hc => by simp [LcCode.inFirstOrderExts.eq_11] at hc
-  | .setTag _ _ _, _, hc | .del _ _, _, hc => by simp [LcCode.inFirstOrderExts] at hc
+  | .oset _ _ _ _, _, hc => by dsimp only [LcCode.inFirstOrderExts] at hc; cases hc
+  | .uset _ _ _ _, _, hc => by dsimp only [LcCode.inFirstOrderExts] at hc; cases hc
+  | .sset _ _ _ _ _ _, _, hc => by dsimp only [LcCode.inFirstOrderExts] at hc; cases hc
+  | .setTag _ _ _, _, hc | .del _ _, _, hc => by
+    dsimp only [LcCode.inFirstOrderExts] at hc; cases hc
 termination_by code _ _ => sizeOf code
 decreasing_by
   all_goals first
@@ -435,13 +484,10 @@ theorem evalArgs_getElem_of_wordsOfTup {ρ : Frontend.C0.VEnv} :
         ∃ (h : ws[i].fst = ts[i]), LArg.eval ρ ts[i] as[i] = some (h ▸ ws[i].snd)
   | [], _, _, _, _, _, _, hi, _, _ => absurd hi (Nat.not_lt_zero _)
   | t :: ts', [], _, _, hev, _, _, _, _, _ => by
-    have hnone : evalArgs ρ (t :: ts') [] = none :=
-      evalArgs.eq_3 ρ (t :: ts') [] (fun h _ => by cases h)
-        (fun _ _ _ _ _ h => by cases h)
-    rw [hnone] at hev
+    dsimp only [evalArgs] at hev
     cases hev
   | t :: ts', a :: as', (v, vs), ws, hev, hws, i, hi, hia, hiw => by
-    rw [evalArgs.eq_2] at hev
+    dsimp only [evalArgs] at hev
     cases heva : LArg.eval ρ t a with
     | none => simp [heva] at hev
     | some va =>
@@ -450,7 +496,7 @@ theorem evalArgs_getElem_of_wordsOfTup {ρ : Frontend.C0.VEnv} :
       | some vvs =>
         simp only [heva, hevs, Option.some.injEq, Prod.mk.injEq] at hev
         rcases hev with ⟨rfl, rfl⟩
-        rw [wordsOfTup.eq_2] at hws
+        dsimp only [wordsOfTup] at hws
         cases hws
         cases i with
         | zero => exact ⟨rfl, heva⟩
@@ -631,13 +677,13 @@ public theorem dispatchAlts_wp_generic {rs : List Ty} {Γ : Env} {QT : Post rs} 
   | [], [], _, _, _, _, _, _, hne, _, _, _, _, _, _, _, _ => by simp at hne
   | [], (.dflt, b) :: [], n, n', e, ρL, JL, _, _, _, _, _, hhw, hrun, _, _, hBr => by
     simp only [List.nil_append, List.map_cons, List.map_nil] at hrun
-    rw [dispatchAlts.eq_2] at hrun
+    dsimp only [dispatchAlts] at hrun
     dsimp only [altsPred, dfltPred] at hhw
     exact hBr (.dflt, b) (by simp) n n' e ρL JL (Nat.le_refl n)
       (VEnvAgreeBelow.refl n ρL) (JEnvAgreeBelow.refl n JL) hrun hhw
   | [], (.dflt, b) :: d2 :: ds', n, n', e, ρL, JL, tagArg, _, _, _, _, hhw, hrun, _, _, hBr => by
     simp only [List.nil_append, List.map_cons] at hrun
-    rw [dispatchAlts.eq_3 tagArg w (lbr b) _ (by simp)] at hrun
+    dsimp only [dispatchAlts] at hrun
     dsimp only [altsPred, dfltPred] at hhw
     exact hBr (.dflt, b) (by simp) n n' e ρL JL (Nat.le_refl n)
       (VEnvAgreeBelow.refl n ρL) (JEnvAgreeBelow.refl n JL) hrun hhw
@@ -653,19 +699,27 @@ public theorem dispatchAlts_wp_generic {rs : List Ty} {Γ : Env} {QT : Post rs} 
       have hds0 : ds = [] := (List.append_eq_nil_iff.mp hrest).2
       subst hcs0; subst hds0
       simp only [List.cons_append, List.nil_append, List.map_cons, List.map_nil] at hrun
-      rw [dispatchAlts.eq_2] at hrun
+      dsimp only [dispatchAlts] at hrun
       dsimp only [altsPred, dfltPred] at hhw
-      split at hhw
-      · exact hBr (.ctor ci nm, b) (by simp) n n' e ρL JL (Nat.le_refl n)
+      by_cases hci : ci = tag
+      · rw [ite_eq_left hci] at hhw
+        exact hBr (.ctor ci nm, b) (by simp) n n' e ρL JL (Nat.le_refl n)
           (VEnvAgreeBelow.refl n ρL) (JEnvAgreeBelow.refl n JL) hrun hhw
-      · cases hhw
+      · rw [ite_eq_right hci] at hhw; cases hhw
     | cons p2 rest2 =>
       have hneRest : cs' ++ ds ≠ [] := by rw [hrest]; simp
       have hmap : (((.ctor ci nm, b) :: cs') ++ ds).map (fun p => (p.1, lbr p.2)) =
           (.ctor ci nm, lbr b) :: ((cs' ++ ds).map (fun p => (p.1, lbr p.2))) := by simp
       have hmapNe : ((cs' ++ ds).map (fun p => (p.1, lbr p.2))) ≠ [] :=
         fun hnil => hneRest (List.map_eq_nil_iff.mp hnil)
-      rw [hmap, dispatchAlts.eq_4 tagArg w ci nm (lbr b) _ (fun h => hmapNe h)] at hrun
+      rw [hmap] at hrun
+      rw [show ((cs' ++ ds).map (fun p => (p.1, lbr p.2))) =
+          (p2.1, lbr p2.2) :: rest2.map (fun p => (p.1, lbr p.2)) from by
+        have := congrArg (List.map (fun p => (p.1, lbr p.2))) hrest; simpa using this] at hrun
+      dsimp only [dispatchAlts] at hrun
+      rw [← show ((cs' ++ ds).map (fun p => (p.1, lbr p.2))) =
+          (p2.1, lbr p2.2) :: rest2.map (fun p => (p.1, lbr p.2)) from by
+        have := congrArg (List.map (fun p => (p.1, lbr p.2))) hrest; simpa using this] at hrun
       refine cmpOp_wp hrun hEv (LArg.eval_imm_self ρL (Ty.bits w) (BitVec.ofNat w ci))
         (fun r ek ρ' hrunK hrId hagr hEvEq => ?_)
       simp only [lm_bind_run] at hrunK
@@ -817,10 +871,11 @@ public theorem lowerCases_sound_core {Γ : Env}
             obtain ⟨ci, nm, hpPat, _⟩ := hcsPat p1 (by rw [hcsVal]; simp)
             rcases p1 with ⟨pat1, b1⟩; dsimp only at hpPat; subst hpPat
             rw [hcsVal, hds0] at hhw; dsimp only [altsPred, dfltPred] at hhw
-            split at hhw
-            · exact hBrCD (.ctor ci nm, b1) hp1Mem n n' e ρL JL (Nat.le_refl n)
+            by_cases hci : ci = tag
+            · rw [ite_eq_left hci] at hhw
+              exact hBrCD (.ctor ci nm, b1) hp1Mem n n' e ρL JL (Nat.le_refl n)
                 (VEnvAgreeBelow.refl n ρL) (JEnvAgreeBelow.refl n JL) hrunCases hhw
-            · cases hhw
+            · rw [ite_eq_right hci] at hhw; cases hhw
         | cons p2 rest2 =>
           have hneCD : cs ++ ds ≠ [] := by rw [hcd]; simp
           have hmapCons : List.map (fun p => (p.1, lbr p.2)) (cs ++ ds) =
@@ -907,9 +962,10 @@ public theorem lowerCases_sound_core {Γ : Env}
                 rw [hv64] at hcasesBody
                 have htagLt : tag < 2 ^ 64 := by
                   have hb := hcasesBody.2
-                  split at hb
-                  · rw [hb]; exact (v64 >>> 1).isLt
-                  · obtain ⟨o, _, _, hwf, htagO⟩ := hb
+                  by_cases hbit : (v64 &&& 1#64) ≠ 0#64
+                  · rw [ite_eq_left hbit] at hb; rw [hb]; exact (v64 >>> 1).isLt
+                  · rw [ite_eq_right hbit] at hb
+                    obtain ⟨o, _, _, hwf, htagO⟩ := hb
                     rw [htagO]; exact Nat.lt_trans hwf.2.2.2.2.2.1 (by decide)
                 refine isScalarObj_wp hrunCases hEv64 (fun s ekJ ρ1 hrunJ hsId hagr1 hsEv => ?_)
                 let Inv : Val i64 → Mem 64 → Prop := fun vJ m1 =>
@@ -947,48 +1003,46 @@ public theorem lowerCases_sound_core {Γ : Env}
                   refine wp_jnz hsEv (fun htrue => ?_) (fun hfalse => ?_)
                   · have hvBit : v64 &&& 1#64 ≠ 0#64 := of_decide_eq_true htrue
                     have hb := hcasesBody.2
-                    split at hb
-                    · refine lshr64_wp hscPre hxaEv1 (LArg.eval_imm_self ρ1 i64 1#64)
-                        (fun rS ekS ρS hekS _ _ hrEvS => ?_)
-                      obtain ⟨hekEq, _⟩ := pure_run_eq hekS
-                      subst hekEq
-                      have h1Mod : (1#64 : BitVec 64).toNat % 64 = 1 := rfl
-                      rw [h1Mod] at hrEvS
-                      have hvEq : v64 >>> 1 = BitVec.ofNat 64 tag := by
-                        rw [hb]
-                        bv_omega
-                      exact hj J' rS ρS mem (BitVec.ofNat 64 tag)
-                        (JEnvAgreeBelow.refl _ J') (hvEq ▸ hrEvS) ⟨rfl, rfl⟩
-                    · exact absurd hvBit ‹_›
+                    rw [ite_eq_left hvBit] at hb
+                    refine lshr64_wp hscPre hxaEv1 (LArg.eval_imm_self ρ1 i64 1#64)
+                      (fun rS ekS ρS hekS _ _ hrEvS => ?_)
+                    obtain ⟨hekEq, _⟩ := pure_run_eq hekS
+                    subst hekEq
+                    have h1Mod : (1#64 : BitVec 64).toNat % 64 = 1 := rfl
+                    rw [h1Mod] at hrEvS
+                    have hvEq : v64 >>> 1 = BitVec.ofNat 64 tag := by
+                      rw [hb]
+                      bv_omega
+                    exact hj J' rS ρS mem (BitVec.ofNat 64 tag)
+                      (JEnvAgreeBelow.refl _ J') (hvEq ▸ hrEvS) ⟨rfl, rfl⟩
                   · have hvBit : ¬(v64 &&& 1#64 ≠ 0#64) := of_decide_eq_false hfalse
                     have hb := hcasesBody.2
-                    split at hb
-                    · exact absurd ‹_› hvBit
-                    · obtain ⟨o, hoMem, hoAddr, hoWf, hoTag⟩ := hb
-                      have hload := mem_load_lcnfObj_tag hoMem hoWf hoAddr hm
-                      refine lm_loadAt_wp hptr hxaEv1 hxaId2 hload
-                        (fun t8 ek8 ρ8 nr8 hnr8 hek8 ht8Id hagr8 ht8Ev => ?_)
-                      refine convW_wp hek8 ht8Ev ht8Id
-                        (fun t64 ek64 ρ64 _ _ hek64 _ _ ht64Ev => ?_)
-                      obtain ⟨hekEq, _⟩ := pure_run_eq hek64
-                      subst hekEq
-                      have hsetW :
-                          BitVec.setWidth 64 (BitVec.ofNat 8 o.tag) = BitVec.ofNat 64 tag := by
-                        have := hoWf.2.2.2.2.2.1
-                        rw [hoTag]
-                        bv_omega
-                      exact hj J' t64 ρ64 mem (BitVec.ofNat 64 tag)
-                        (JEnvAgreeBelow.refl _ J') (hsetW ▸ ht64Ev) ⟨rfl, rfl⟩
+                    rw [ite_eq_right hvBit] at hb
+                    obtain ⟨o, hoMem, hoAddr, hoWf, hoTag⟩ := hb
+                    have hload := mem_load_lcnfObj_tag hoMem hoWf hoAddr hm
+                    refine lm_loadAt_wp hptr hxaEv1 hxaId2 hload
+                      (fun t8 ek8 ρ8 nr8 hnr8 hek8 ht8Id hagr8 ht8Ev => ?_)
+                    refine convW_wp hek8 ht8Ev ht8Id
+                      (fun t64 ek64 ρ64 _ _ hek64 _ _ ht64Ev => ?_)
+                    obtain ⟨hekEq, _⟩ := pure_run_eq hek64
+                    subst hekEq
+                    have hsetW :
+                        BitVec.setWidth 64 (BitVec.ofNat 8 o.tag) = BitVec.ofNat 64 tag := by
+                      have := hoWf.2.2.2.2.2.1
+                      rw [hoTag]
+                      bv_omega
+                    exact hj J' t64 ρ64 mem (BitVec.ofNat 64 tag)
+                      (JEnvAgreeBelow.refl _ J') (hsetW ▸ ht64Ev) ⟨rfl, rfl⟩
 
 private theorem hwpDfltAlts_iff_dfltPred {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy}
     {J : HJEnv} {ρ : HValEnv} {Q : HPost} {X : HXPost} {σ : HState} :
     ∀ (alts : List (LcPat × LcCode)),
       HWpDfltAlts Δ rt retTy J ρ Q X alts σ ↔
         dfltPred (fun b => HWp Δ rt retTy J ρ Q X b σ) alts
-  | [] => by rw [HWpDfltAlts.eq_1]; rfl
-  | (.dflt, _) :: _ => by rw [HWpDfltAlts.eq_2]; rfl
+  | [] => Iff.rfl
+  | (.dflt, _) :: _ => Iff.rfl
   | (.ctor _ _, _) :: rest => by
-    rw [HWpDfltAlts.eq_3]
+    dsimp only [HWpDfltAlts]
     exact hwpDfltAlts_iff_dfltPred rest
 
 private theorem hwpCtorAlts_iff_altsPred {Δ : HEnv} {rt : BitVec 64} {retTy : LcTy}
@@ -997,16 +1051,15 @@ private theorem hwpCtorAlts_iff_altsPred {Δ : HEnv} {rt : BitVec 64} {retTy : L
     ∀ (alts : List (LcPat × LcCode)),
       HWpCtorAlts Δ rt retTy J ρ Q X tag alts kD σ ↔
         altsPred tag (fun b => HWp Δ rt retTy J ρ Q X b σ) alts (kD σ)
-  | [] => by rw [HWpCtorAlts.eq_1]; rfl
+  | [] => Iff.rfl
   | (.ctor ci _, b) :: rest => by
-    rw [HWpCtorAlts.eq_2]
-    dsimp only [altsPred]
+    dsimp only [HWpCtorAlts, altsPred]
     by_cases hci : ci = tag
     · simp [hci]
     · simp only [hci, ↓reduceIte]
       exact hwpCtorAlts_iff_altsPred rest
   | (.dflt, _) :: rest => by
-    rw [HWpCtorAlts.eq_3]
+    dsimp only [HWpCtorAlts]
     exact hwpCtorAlts_iff_altsPred rest
 
 /-- Soundness of `lowerCases` (`LcCode.cases`). -/
@@ -1032,7 +1085,7 @@ theorem lowerCases_sound {m : LcModule} {env : LEnv} {Δ : HEnv} {Γ : Env}
   have hwp' : ∃ tag, σ.casesTag ρH x tag ∧
       altsPred tag (fun b => HWp Δ rt c.retTy JH ρH QH XH b σ) alts
         (dfltPred (fun b => HWp Δ rt c.retTy JH ρH QH XH b σ) alts) := by
-    rw [HWp.eq_4] at hwp
+    dsimp only [HWp] at hwp
     obtain ⟨tag, htag, hcAlts⟩ := hwp
     refine ⟨tag, htag, altsPred_mono (fun hd => (hwpDfltAlts_iff_dfltPred alts).mp hd) alts ?_⟩
     exact (hwpCtorAlts_iff_altsPred alts).mp hcAlts
@@ -1119,7 +1172,7 @@ theorem lowerCasesWithExts_sound {m : LcModule} {exts : List C0Extern} {allowBig
   have hwp' : ∃ tag, σ.casesTag ρH x tag ∧
       altsPred tag (fun b => HWp Δ rt c.retTy JH ρH QH XH b σ) alts
         (dfltPred (fun b => HWp Δ rt c.retTy JH ρH QH XH b σ) alts) := by
-    rw [HWp.eq_4] at hwp
+    dsimp only [HWp] at hwp
     obtain ⟨tag, htag, hcAlts⟩ := hwp
     refine ⟨tag, htag, altsPred_mono (fun hd => (hwpDfltAlts_iff_dfltPred alts).mp hd) alts ?_⟩
     exact (hwpCtorAlts_iff_altsPred alts).mp hcAlts
