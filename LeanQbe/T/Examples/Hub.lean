@@ -1206,6 +1206,9 @@ public import LeanQbe.T.Examples.GrindCheckers.BenchHarness
 public import LeanQbe.T.Examples.GrindCheckers.BvPoly.Cert
 public import LeanQbe.T.Examples.GrindCheckers.BvPoly.Program
 public import LeanQbe.T.Examples.GrindCheckers.BvPoly.Proofs
+public import LeanQbe.T.Examples.GrindCheckers.BvPoly.ProofsOps
+public import LeanQbe.T.Examples.GrindCheckers.BvPoly.ProofsParse
+public import LeanQbe.T.Examples.GrindCheckers.BvPoly.ProofsTop
 public import LeanQbe.T.Examples.GrindCheckers.BvPoly.Spec
 public import LeanQbe.T.Examples.GrindCheckers.CC.Proc
 public import LeanQbe.T.Examples.GrindCheckers.CC.Program
