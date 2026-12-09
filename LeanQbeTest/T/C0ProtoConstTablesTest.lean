@@ -226,6 +226,17 @@ theorem flag_get_wp (Γ : Env) (i : BitVec 32) (hi : i.toNat < FLAGS_vals.length
   rw [h_el]
   exact hQ
 
+theorem flag_packed_get_simp (i : BitVec 64) (hi : i.toNat < FLAGS_vals.length) :
+    ((FLAGS_packed >>> (i.toNat % 64)) &&& 1#64 != 0#64) =
+      FLAGS_vals[i.toNat]'hi := by
+  simp only [FLAGS_packed_get i hi]
+
+theorem flag_packed_bit_grind (i : BitVec 64) (hi : i.toNat < FLAGS_vals.length) :
+    ((FLAGS_packed >>> (i.toNat % 64)) &&& 1#64) =
+      (if FLAGS_vals[i.toNat]'hi then 1#64 else 0#64) ∧
+    FLAGS_vals.length = 4 := by
+  refine ⟨by grind, by grind (ematch := 0)⟩
+
 end PackedTables
 
 /-! ## 3. Large `c0_rodata_blob!` (`Blob4K`, `U16Blob`, `U32Blob`, `U64Blob`) -/
@@ -420,6 +431,8 @@ open Lean LeanQbeTest.T.Common.AxiomAudit
     , ``pow10_add1_c_wp
     , ``tbl8_get_wp
     , ``flag_get_wp
+    , ``flag_packed_get_simp
+    , ``flag_packed_bit_grind
     , ``blob4k_u8_sum2_wp
     , ``blob32_read_wp
     , ``blob32_read_off_wp
