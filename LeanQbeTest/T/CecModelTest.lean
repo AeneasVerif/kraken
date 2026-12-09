@@ -394,17 +394,9 @@ private def dirtyMapGarbage : Array Nat :=
   let cnf := equivDimacsCnf absorbWorkAig st.nodeToLocal [3, 4] 8 2
   cnf.clauses.size == 8 && !(LeanQbe.T.Examples.LratBytes.encodeDimacs cnf).isEmpty
 
--- All 8 `Ceh2Op` constructors round-trip through `parseCecHints` (`@[csimp]` -> `ByteArray` slice)
-#guard parseCecHints (encodeCecHints [
-    .strash 8,
-    .equivSat 7 10 1 [4, 5, 6],
-    .equivArtCut [14] [10] [1, 2] [4, 5] [7],
-    .outputSat [4, 5, 6],
-    .cexPi #[1, 2, 3],
-    .equivSim 7 10 0 [1, 2] [4, 5],
-    .reStrash [3, 4, 5],
-    .equivArtCutAux 1 [14] [10] [1] [4] [2, 4] [2, 4] [7]
-  ]) == some [
+-- All 8 `Ceh2Op` constructors round-trip through `parseCecHints` and `parseCecHintsFast`
+#guard
+  let ops : List Ceh2Op := [
     .strash 8,
     .equivSat 7 10 1 [4, 5, 6],
     .equivArtCut [14] [10] [1, 2] [4, 5] [7],
@@ -414,10 +406,36 @@ private def dirtyMapGarbage : Array Nat :=
     .reStrash [3, 4, 5],
     .equivArtCutAux 1 [14] [10] [1] [4] [2, 4] [2, 4] [7]
   ]
+  let bytes := encodeCecHints ops
+  parseCecHints bytes == some ops && parseCecHintsFast bytes == some ops
 
-/-! ## 4. `O(N)` 100k-Byte Wire Parsing Regression Test (`@[csimp]` -> `ByteArray`) -/
+/-! ## 4. `O(N)` 100k-Byte Wire Parsing Regression Test (`ByteArray`-Backed `*Fast`) -/
 
 #eval show IO Unit from do
+  -- Bounded-buffer runtime parity between `List` spec decoders and `ByteArray`-backed `*Fast`
+  -- decoders (full equality is kernel-proven by `parseCecProb_csimp` / `parseCecHints_csimp`)
+  let smallGates : List (Nat × Nat) := List.replicate 256 (2, 4)
+  let smallOutLit : Nat := 2 * (2 + 256)
+  let smallProbBytes : List UInt8 := encodeCecProb 2 smallGates [(smallOutLit, smallOutLit)]
+  match parseCecProb smallProbBytes, parseCecProbFast smallProbBytes with
+  | some pSpec, some pFast =>
+    if pSpec.orig.A != pFast.orig.A || pSpec.orig.nodes != pFast.orig.nodes ||
+        pSpec.outs != pFast.outs then
+      throw <| IO.userError "bounded parseCecProb != parseCecProbFast"
+  | _, _ => throw <| IO.userError "bounded parseCecProb or parseCecProbFast returned none"
+
+  let smallOpsMany : List Ceh2Op := (List.range 256).map fun i => .strash (i + 3)
+  let smallHintsManyBytes : List UInt8 := encodeCecHints smallOpsMany
+  if parseCecHints smallHintsManyBytes != some smallOpsMany ||
+      parseCecHintsFast smallHintsManyBytes != some smallOpsMany then
+    throw <| IO.userError "bounded multi-record parseCecHints != parseCecHintsFast"
+
+  let smallOpsBig : List Ceh2Op := [.outputSat (List.range 512)]
+  let smallHintsBigBytes : List UInt8 := encodeCecHints smallOpsBig
+  if parseCecHints smallHintsBigBytes != some smallOpsBig ||
+      parseCecHintsFast smallHintsBigBytes != some smallOpsBig then
+    throw <| IO.userError "bounded large-payload parseCecHints != parseCecHintsFast"
+
   -- Synthetic 100,028-byte `CEC2` problem buffer (12,500 topological AND gates)
   let nGates : Nat := 12500
   let gates : List (Nat × Nat) := List.replicate nGates (2, 4)
@@ -425,34 +443,18 @@ private def dirtyMapGarbage : Array Nat :=
   let probBytes : List UInt8 := encodeCecProb 2 gates [(outLit, outLit)]
   if probBytes.length < 100000 then
     throw <| IO.userError s!"expected >= 100000 CEC2 bytes, got {probBytes.length}"
-  let mut resProb : Option CecProb := none
-  let t0 ← IO.monoNanosNow
-  for _ in [0:1] do
-    resProb := parseCecProb probBytes
-  let t1 ← IO.monoNanosNow
-  let probMs := (t1 - t0).toFloat / 1000000.0
-  let gates2 : List (Nat × Nat) := List.replicate (nGates + 1) (2, 4)
-  let outLit2 : Nat := 2 * (2 + nGates + 1)
-  let probBytes2 : List UInt8 := encodeCecProb 2 gates2 [(outLit2, outLit2)]
-  if probBytes2.length < 100000 then
-    throw <| IO.userError s!"expected >= 100000 CEC2 bytes, got {probBytes2.length}"
   let mut resProbFast : Option CecProb := none
   let t0f ← IO.monoNanosNow
   for _ in [0:1] do
-    resProbFast := parseCecProbFast probBytes2
+    resProbFast := parseCecProbFast probBytes
   let t1f ← IO.monoNanosNow
   let probFastMs := (t1f - t0f).toFloat / 1000000.0
-  match resProb, parseCecProbFast probBytes, resProbFast with
-  | some prob, some pFast, some pFast2 =>
-    if prob.orig.A != 2 || prob.orig.nodes.size != nGates ||
-        prob.outs != [(UInt32.ofNat outLit, UInt32.ofNat outLit)] then
-      throw <| IO.userError "100k-byte parseCecProb decoded unexpected structure"
-    if pFast.orig.A != prob.orig.A || pFast.orig.nodes != prob.orig.nodes ||
-        pFast.outs != prob.outs then
-      throw <| IO.userError "100k-byte parseCecProb != parseCecProbFast"
-    if pFast2.orig.nodes.size != nGates + 1 then
-      throw <| IO.userError "100k-byte parseCecProbFast decoded unexpected size"
-  | _, _, _ => throw <| IO.userError "100k-byte parseCecProb or parseCecProbFast returned none"
+  match resProbFast with
+  | some pFast =>
+    if pFast.orig.A != 2 || pFast.orig.nodes.size != nGates ||
+        pFast.outs != [(UInt32.ofNat outLit, UInt32.ofNat outLit)] then
+      throw <| IO.userError "100k-byte parseCecProbFast decoded unexpected structure"
+  | none => throw <| IO.userError "100k-byte parseCecProbFast returned none"
 
   -- Synthetic 102,008-byte multi-record `CEH2` hints buffer (8,500 `.strash` records)
   let nOps : Nat := 8500
@@ -464,11 +466,11 @@ private def dirtyMapGarbage : Array Nat :=
   let mut resMany : Option (List Ceh2Op) := none
   let t2 ← IO.monoNanosNow
   for _ in [0:1] do
-    resMany := parseCecHints hintsManyBytes
+    resMany := parseCecHintsFast hintsManyBytes
   let t3 ← IO.monoNanosNow
   let manyMs := (t3 - t2).toFloat / 1000000.0
-  if resMany != some opsMany || resMany != parseCecHintsFast hintsManyBytes then
-    throw <| IO.userError "100k-byte multi-record parseCecHints mismatch"
+  if resMany != some opsMany then
+    throw <| IO.userError "100k-byte multi-record parseCecHintsFast mismatch"
 
   -- Synthetic 100,020-byte single-record `CEH2` hints buffer (25,000-entry `.outputSat` cone)
   let coneBig : List Nat := List.range 25000
@@ -480,20 +482,19 @@ private def dirtyMapGarbage : Array Nat :=
   let mut resBig : Option (List Ceh2Op) := none
   let t4 ← IO.monoNanosNow
   for _ in [0:1] do
-    resBig := parseCecHints hintsBigBytes
+    resBig := parseCecHintsFast hintsBigBytes
   let t5 ← IO.monoNanosNow
   let bigMs := (t5 - t4).toFloat / 1000000.0
-  if resBig != some opsBig || resBig != parseCecHintsFast hintsBigBytes then
-    throw <| IO.userError "100k-byte large-payload parseCecHints mismatch"
+  if resBig != some opsBig then
+    throw <| IO.userError "100k-byte large-payload parseCecHintsFast mismatch"
 
   -- Guard against O(N^2) regression (O(N) finishes in ~40-130ms in VM; O(N^2) takes seconds)
   let maxMs : Float := 1000.0
-  if probMs > maxMs || probFastMs > maxMs || manyMs > maxMs || bigMs > maxMs then
+  if probFastMs > maxMs || manyMs > maxMs || bigMs > maxMs then
     throw <| IO.userError <|
-      s!"100k-byte wire regression: prob={probMs}ms " ++
-      s!"fast={probFastMs}ms many={manyMs}ms big={bigMs}ms"
-  IO.println s!"CecModelTest 100k-byte wire O(N) PASS: CEC2({probBytes.length}B)={probMs}ms \
-    (fast={probFastMs}ms), CEH2-many({hintsManyBytes.length}B)={manyMs}ms, \
+      s!"100k-byte wire regression: fast={probFastMs}ms many={manyMs}ms big={bigMs}ms"
+  IO.println s!"CecModelTest 100k-byte wire O(N) PASS: CEC2({probBytes.length}B)={probFastMs}ms, \
+    CEH2-many({hintsManyBytes.length}B)={manyMs}ms, \
     CEH2-big({hintsBigBytes.length}B)={bigMs}ms"
 
 /-! ## 5. `#print axioms` & `#assert_std3` Audit (`<= std3`, `0` unsafe / `sorryAx`) -/

@@ -26,7 +26,7 @@ ISA-free (`0` Amd64/Arm64 imports, `<= std3`) test suite for
    test theorems (`<= [propext, Classical.choice, Quot.sound]`, `0` sorry/unsafe/native_decide).
 3. `attest`-contract `run_meta` audits: `Std3Guard.ensureStd3ClosedOfType`, `@[interp_realization]`
    registry lookup, `Kernel.isDefEq` O(1) domain check, and `nativeArenaDomSized` validation.
-4. Live execution of the `577`-function `cecFdInterpRealization` via compiled `decodeFlatModule` +
+4. Live execution of the `541`-function `cecFdInterpRealization` via compiled `decodeFlatModule` +
    `interpFlatCallBA` (plus differential checks vs `interpFlatCall`) across combinational (`L = 0`),
    sequential (`L = 1` & `L = 2/3` with `RMAP1`), CEX (`10`), and malformed rejects (`0`).
 -/
@@ -223,7 +223,7 @@ run_meta do
   kBoolTrue env "nativeArenaDomSized rejected valid 2:1 mux FDP1 payload"
     (Lean.mkApp3 (Lean.mkConst ``nativeArenaDomSized) abiE bsE maxE)
 
-/-! ## 5. Live `.interp` Execution of `577`-Fn `cecFdInterpRealization` -/
+/-! ## 5. Live `.interp` Execution of `541`-Fn `cecFdInterpRealization` -/
 
 meta def checkCecFdInterpRun (label : String) (fm : FlatModule) (workCap : Nat)
     (packBs hintsBs : List UInt8) (wantRc : UInt64) (fuel : Nat := 2000000)
@@ -252,8 +252,8 @@ meta def checkCecFdInterpRun (label : String) (fm : FlatModule) (workCap : Nat)
   let tAll0 ← IO.monoNanosNow
   let some fm := decodeFlatModule cecFdInterpRealization.flatNat
     | throw <| IO.userError "decodeFlatModule cecFdInterpRealization.flatNat failed"
-  if fm.fns.size != 577 then
-    throw <| IO.userError s!"expected 577 fns in cecFdUnit FlatModule, got {fm.fns.size}"
+  if fm.fns.size != 541 then
+    throw <| IO.userError s!"expected 541 fns in cecFdUnit FlatModule, got {fm.fns.size}"
   -- 1. NV-1 combinational L=0 accept (20) & CEX (10), with differential check vs `interpFlatCall`
   checkCecFdInterpRun "NV-1 Comb L=0 accept" fm cecFdWorkCapSmoke combNvPackBs [] 20
     (checkDiff := true)
@@ -271,7 +271,7 @@ meta def checkCecFdInterpRun (label : String) (fm : FlatModule) (workCap : Nat)
     (encodeFdPairPack badAigBs combImplBs []) [] 0
   let tAll1 ← IO.monoNanosNow
   let totalMs := (tAll1 - tAll0).toFloat / 1000000.0
-  IO.println s!"[cecfd-interp total] {totalMs} ms (577 fns)"
+  IO.println s!"[cecfd-interp total] {totalMs} ms (541 fns)"
 
 #eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
   ``LeanQbe.T.Examples.Native.CecFrontDoorProc.cecFdProc_sound,
