@@ -713,6 +713,105 @@ class TestFirewallRuleGroups(unittest.TestCase):
             for forbidden in (".lake", ".git", "native", "third_party", "SymDir"):
                 self.assertNotIn(forbidden, visited_dirs)
 
+    def test_bao1x_netlist_modsys_exclusion_boundary_and_m5(self) -> None:
+        repo_root = SCRIPTS_DIR.parent
+        in_pkg_repo = "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/JitCecCore.lean"
+        in_pkg_align = "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/WholeChipAlign.lean"
+        out_arch = "LeanQbe/T/Examples/Quartz/Bao1x/Arch/Baochip1x.lean"
+        out_silicon = "LeanQbe/T/Examples/Quartz/Bao1x/Silicon/CellLibAudit.lean"
+        for rel in (in_pkg_repo, in_pkg_align, out_arch, out_silicon):
+            self.assertTrue((repo_root / rel).is_file(), f"missing repo fixture {rel}")
+        repo_modsys = set(rm._discover_modsys_files(repo_root))
+        self.assertNotIn(in_pkg_repo, repo_modsys)
+        self.assertNotIn(in_pkg_align, repo_modsys)
+        self.assertIn(out_arch, repo_modsys)
+        self.assertIn(out_silicon, repo_modsys)
+
+        expected_outside = [
+            "LeanQbe/T/Examples/Quartz/Bao1x/Netlist.lean",
+            "LeanQbe/T/Examples/Quartz/Bao1x/NetlistExtra/Outside.lean",
+            "LeanQbe/T/Examples/Quartz/Bao1x/Sibling.lean",
+            "LeanQbe/T/Examples/Quartz/Bao1x/Silicon/Clean.lean",
+            "LeanQbe/T/Examples/Quartz/Other/Netlist/Outside.lean",
+        ]
+        expected_m5 = {
+            (
+                "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/InPkg.lean",
+                "LeanQbe.T.Core",
+                "bad-import-all",
+            ),
+            (
+                "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Sub/Nested.lean",
+                "Init.Data.Nat.Basic",
+                "import-all",
+            ),
+        }
+        expected_m3 = {
+            (
+                "LeanQbe/T/Examples/Quartz/Bao1x/Netlist.lean",
+                "m3-public-meta-import",
+                "Lean",
+            ),
+            (
+                "LeanQbe/T/Examples/Quartz/Bao1x/NetlistExtra/Outside.lean",
+                "m3-public-meta-import",
+                "Lean",
+            ),
+        }
+
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(
+                Path(td),
+                {
+                    "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/InPkg.lean": (
+                        "module\n"
+                        "public meta import Lean\n"
+                        "import all LeanQbe.T.Core\n"
+                    ),
+                    "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Sub/Nested.lean": (
+                        "module\n"
+                        "import all Init.Data.Nat.Basic\n"
+                    ),
+                    "LeanQbe/T/Examples/Quartz/Bao1x/Netlist.lean": (
+                        "module\n"
+                        "public meta import Lean\n"
+                    ),
+                    "LeanQbe/T/Examples/Quartz/Bao1x/NetlistExtra/Outside.lean": (
+                        "module\n"
+                        "public meta import Lean\n"
+                    ),
+                    "LeanQbe/T/Examples/Quartz/Bao1x/Sibling.lean": "module\n",
+                    "LeanQbe/T/Examples/Quartz/Bao1x/Silicon/Clean.lean": "module\n",
+                    "LeanQbe/T/Examples/Quartz/Other/Netlist/Outside.lean": "module\n",
+                },
+            )
+
+            def assert_boundary_and_m5() -> None:
+                discovered = rm._discover_modsys_files(root)
+                self.assertEqual(
+                    discovered,
+                    sorted(expected_outside, key=lambda s: s.split("/")),
+                )
+                m5_viols = rm.check_m5_import_all_repo_wide(root)
+                self.assertEqual(
+                    {(v.file, v.module, v.kind) for v in m5_viols},
+                    expected_m5,
+                )
+                m3_viols = rm.check_m3_public_meta_allowlist(root, discovered, {})
+                self.assertEqual(
+                    {(v.file, v.kind, v.module) for v in m3_viols},
+                    expected_m3,
+                )
+
+            # Non-git `rglob` fallback path.
+            assert_boundary_and_m5()
+            # Git untracked `git ls-files` path.
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            assert_boundary_and_m5()
+            # Git tracked `git ls-files` path.
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            assert_boundary_and_m5()
+
 
 if __name__ == "__main__":
     unittest.main()
