@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 import tempfile
 import unittest
@@ -201,6 +202,121 @@ class OptPack64CTests(unittest.TestCase):
         self.assertTrue(stats.has_cold_255)
         self.assertIn("_p64_jt[256]", out)
         self.assertIn("_P64_DISPATCH();", out)
+
+    @staticmethod
+    def _make_flat_packop_c(
+        tags: list[int],
+        *,
+        tag_of_byte: dict[int, int] | None = None,
+        shared_jp: bool = False,
+    ) -> str:
+        """Build synthetic Lean-like `flat_packop` (`packOpOfByte` + `switch`) C source."""
+        lines = ["/* synthetic flat_packop C */"]
+        if tag_of_byte is None:
+            lines.append("uint16_t lp_LeanQbe_LeanQbe_T_FastInterp_packOpOfByte(uint8_t);")
+        else:
+            inner = f"uint16_t r; r = {tag_of_byte.get(255, 255)}; return r;"
+            for idx, (bv, tv) in enumerate(sorted(tag_of_byte.items(), reverse=True)):
+                if bv == 255:
+                    continue
+                kv, eqv = f"v_kb{idx}", f"v_eqb{idx}"
+                inner = (
+                    f"uint8_t {kv}; uint8_t {eqv};\n"
+                    f"{kv} = {bv};\n{eqv} = lean_uint8_dec_eq(v_b, {kv});\n"
+                    f"if ({eqv} == 0) {{\n{inner}\n}} else {{\nuint16_t r = {tv}; return r;\n}}"
+                )
+            lines.append(
+                "LEAN_EXPORT uint16_t lp_LeanQbe_LeanQbe_T_FastInterp_packOpOfByte(uint8_t v_b){\n"
+                f"_start:\n{{\n{inner}\n}}\n}}"
+            )
+        lines.extend([
+            "LEAN_EXPORT lean_object* lp_LeanQbe_LeanQbe_T_FastInterp_runPackedLoop___redArg("
+            "lean_object* v_env, lean_object* v_w, size_t v_pcByte, lean_object* v_hi, "
+            "lean_object* v_mem, lean_object* v_bank){",
+            "_start:",
+            "{",
+            "uint8_t v___x_b; uint16_t v___x_tag; uint64_t v_val; uint16_t v_dst;",
+            "v___x_b = lean_byte_array_uget(v_w, v_pcByte);",
+            "v___x_tag = lp_LeanQbe_LeanQbe_T_FastInterp_packOpOfByte(v___x_b);",
+            "switch(v___x_tag)",
+            "{",
+        ])
+        for tag in tags:
+            if shared_jp and tag < 5:
+                arm = f"v_dst = {tag}; v_val = {tag + 10}ULL; goto v___jp_999_;"
+            else:
+                arm = f"v_pcByte = v_pcByte + {tag + 8}ULL;\ngoto _start;"
+            lines.append(f"case {tag}:\n{{\n{arm}\n}}")
+        lines.extend(["default:\n{\ngoto _start;\n}", "}"])
+        if shared_jp:
+            lines.append("v___jp_999_:\n{\nv_pcByte = v_pcByte + 8ULL;\ngoto _start;\n}")
+        lines.append("}\n}")
+        return "\n".join(lines) + "\n"
+
+    def test_flat_packop_switch_threaded256_and_switch256(self) -> None:
+        opcodes = list(range(127)) + [128, 129, 130, 136, 137, 138, 139, 140, 141, 142, 255]
+        src = self._make_flat_packop_c(opcodes, shared_jp=True)
+        out, stats = opc.transform_pack64_c(src)
+        self.assertEqual(stats.op_var, "v___x_b")
+        self.assertEqual(stats.num_arms, 138)
+        self.assertEqual(stats.table_size, 256)
+        self.assertTrue(stats.has_cold_255)
+        self.assertTrue(stats.is_pc_byte)
+        self.assertEqual(stats.inlined_jps, 1)
+        self.assertIn(opc.OPT_MARKER_THREADED_256, out)
+        self.assertIn("v___x_b = lean_byte_array_uget(v_w, v_pcByte); goto *_p64_jt[(uint8_t)(v___x_b)];", out)
+        self.assertNotIn("lp_LeanQbe_LeanQbe_T_FastInterp_packOpOfByte(v___x_b)", out)
+        for k in opcodes:
+            self.assertIn(f"_P64_CASE({k})", out)
+
+        out_sw, stats_sw = opc.transform_pack64_c(src, mode="switch256")
+        self.assertEqual(stats_sw.num_arms, 138)
+        self.assertIn(opc.OPT_MARKER_256, out_sw)
+        self.assertIn("switch ((uint8_t)(v___x_b)) {", out_sw)
+
+    def test_flat_packop_tag_remapping_from_c_ladder(self) -> None:
+        # Permute byte 0 <-> tag 10 and byte 10 <-> tag 0 inside packOpOfByte.
+        perm = {b: b for b in range(256)}
+        perm[0], perm[10] = 10, 0
+        tags = list(range(65)) + [255]
+        src = self._make_flat_packop_c(tags, tag_of_byte=perm)
+        out, stats = opc.transform_pack64_c(src, min_arms=64)
+        self.assertEqual(stats.num_arms, 66)
+        # case 0 (tag 0 -> byte 10) has arm +8, case 10 (tag 10 -> byte 0) has arm +18.
+        m0 = re.search(r"_P64_CASE\(0\)\s*\{\s*v_pcByte = v_pcByte \+ ([0-9]+)ULL;", out)
+        m10 = re.search(r"_P64_CASE\(10\)\s*\{\s*v_pcByte = v_pcByte \+ ([0-9]+)ULL;", out)
+        self.assertIsNotNone(m0)
+        self.assertIsNotNone(m10)
+        assert m0 is not None and m10 is not None
+        self.assertEqual(m0.group(1), "18")
+        self.assertEqual(m10.group(1), "8")
+
+    def test_flat_packop_rejects_too_few_arms_duplicate_and_direct_switch_fallthrough(self) -> None:
+        with self.assertRaisesRegex(ValueError, "only 10 arms"):
+            opc.transform_pack64_c(self._make_flat_packop_c(list(range(10))), min_arms=64)
+        with self.assertRaisesRegex(ValueError, "duplicate opcode 5"):
+            opc.transform_pack64_c(self._make_flat_packop_c(list(range(65)) + [5]), min_arms=64)
+
+        cases = "\n".join(
+            [
+                "case 0: case 1: { v_pcByte = v_pcByte + 8ULL; goto _start; } break;",
+                *[f"case {k}: v_pcByte = v_pcByte + {k + 8}ULL; break;" for k in range(2, 65)],
+                "case 255: { return lean_box(0); }",
+                "default: goto _start;",
+            ]
+        )
+        direct_src = (
+            "LEAN_EXPORT lean_object* lp_LeanQbe_LeanQbe_T_FastInterp_runPackedLoop___redArg("
+            "lean_object* v_env, lean_object* v_w, size_t v_pcByte, lean_object* v_hi, "
+            "lean_object* v_mem, lean_object* v_bank){\n"
+            "_start:\n{\nuint8_t v_op;\nv_op = lean_byte_array_uget(v_w, v_pcByte);\n"
+            f"switch ((uint8_t)v_op) {{\n{cases}\n}}\n}}\n}}\n"
+        )
+        out, stats = opc.transform_pack64_c(direct_src, min_arms=64)
+        self.assertEqual(stats.op_var, "v_op")
+        self.assertEqual(stats.num_arms, 66)
+        self.assertTrue(stats.has_cold_255)
+        self.assertNotIn("break;", out.split("#endif", 1)[1])
 
 
 if __name__ == "__main__":

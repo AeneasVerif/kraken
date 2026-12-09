@@ -433,7 +433,7 @@ class TestFirewallRuleGroups(unittest.TestCase):
             ids = [g["leak_id"] for g in payload["groups"]]
             self.assertEqual(
                 ids,
-                ["L1", "L2", "L3", "L4", "L5", "D1", "D2", "P-Ref", "P-Spec", "H1", "M1", "M2", "M3", "M4", "M5", "M6"],
+                ["L1", "L2", "L3", "L4", "L5", "D1", "D2", "P-Ref", "P-Spec", "H1", "M1", "M2", "M3", "M4", "M5", "M6", "A7"],
             )
 
             res_ro = subprocess.run(
@@ -458,6 +458,105 @@ class TestFirewallRuleGroups(unittest.TestCase):
             "H1_CLAIMS_GF",
         ):
             self.assertIs(getattr(cf, sym), getattr(fw, sym))
+
+    def test_rb64_a7_firewall_accepts_repo_and_bridge_allowlist_and_catches_leaks(self) -> None:
+        # Real repository must pass A7 with 0 violations and scope RB64/ modules.
+        repo_root = SCRIPTS_DIR.parent
+        repo_by_id = _by_id(fw.run_audit(repo_root, modsys=True))
+        self.assertIn("A7", repo_by_id)
+        a7_repo = repo_by_id["A7"]
+        self.assertFalse(a7_repo.report_only)
+        self.assertEqual(a7_repo.violations, [], f"unexpected A7 leaks: {a7_repo.violations}")
+        self.assertIn("LeanQbe/T/FastInterp/RB64/BlockOptCheck.lean", a7_repo.files)
+        self.assertIn("LeanQbe/T/FastInterp/RB64/ToFI.lean", a7_repo.files)
+        self.assertNotIn("LeanQbe/T/FastInterp/RB64.lean", a7_repo.files)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(
+                Path(td),
+                {
+                    # Top-level RB64.lean outside RB64/ is allowed to import VM/Fuse/etc.
+                    "LeanQbe/T/FastInterp/RB64.lean": (
+                        "module\npublic import LeanQbe.T.FastInterp.RB64.VM\n"
+                    ),
+                    # Bridge allowlist modules are permitted to import FastInterp.{Instr,Fuse*,Pack64*}.
+                    "LeanQbe/T/FastInterp/RB64/ToFI.lean": (
+                        "module\npublic import LeanQbe.T.FastInterp.Instr\n"
+                    ),
+                    "LeanQbe/T/FastInterp/RB64/ToFILemmas.lean": (
+                        "module\npublic import LeanQbe.T.FastInterp.Instr\n"
+                    ),
+                    "LeanQbe/T/FastInterp/RB64/VM.lean": (
+                        "module\npublic import LeanQbe.T.FastInterp.Fuse\n"
+                        "public import LeanQbe.T.FastInterp.Pack64\n"
+                    ),
+                    "LeanQbe/T/FastInterp/RB64/E2ELemmas.lean": (
+                        "module\npublic import LeanQbe.T.FastInterp.FuseLemmas\n"
+                        "public import LeanQbe.T.FastInterp.Pack64Lemmas\n"
+                    ),
+                    "LeanQbe/T/FastInterp/RB64/KernelParityLemmas.lean": (
+                        "module\npublic import LeanQbe.T.FastInterp.Pack64StdKernel\n"
+                    ),
+                    # Non-bridge clean RB64 module importing Core/Descr/FrontendCommon passes.
+                    "LeanQbe/T/FastInterp/RB64/CleanOpt.lean": (
+                        "module\npublic import LeanQbe.T.FastInterp.RB64.Isa\n"
+                        "public import LeanQbe.T.FastInterp.Core.Slot\n"
+                        "public import LeanQbe.T.FastInterp.FrontendCommon\n"
+                        "public import LeanQbe.T.FastInterp.Descr\n"
+                    ),
+                    # Non-bridge dirty RB64 modules importing forbidden FastInterp layers fail.
+                    "LeanQbe/T/FastInterp/RB64/DirtyInstr.lean": (
+                        "module\nimport LeanQbe.T.FastInterp.Instr\n"
+                    ),
+                    "LeanQbe/T/FastInterp/RB64/DirtyCallBank.lean": (
+                        "module\npublic import LeanQbe.T.FastInterp.CallBank\n"
+                    ),
+                    "LeanQbe/T/FastInterp/RB64/DirtyFuse.lean": (
+                        "module\nmeta import LeanQbe.T.FastInterp.FuseAmode\n"
+                    ),
+                    "LeanQbe/T/FastInterp/RB64/Sub/DirtyPack64.lean": (
+                        "module\npublic import LeanQbe.T.FastInterp.Pack64VMStep\n"
+                    ),
+                },
+            )
+            by_id = _by_id(fw.run_audit(root))
+            self.assertIn("A7", by_id)
+            a7 = by_id["A7"]
+            self.assertFalse(a7.report_only)
+            self.assertEqual(
+                {(v.file, v.kind, v.module) for v in a7.violations},
+                {
+                    (
+                        "LeanQbe/T/FastInterp/RB64/DirtyInstr.lean",
+                        "rb64-a7-leak",
+                        "LeanQbe.T.FastInterp.Instr",
+                    ),
+                    (
+                        "LeanQbe/T/FastInterp/RB64/DirtyCallBank.lean",
+                        "rb64-a7-leak",
+                        "LeanQbe.T.FastInterp.CallBank",
+                    ),
+                    (
+                        "LeanQbe/T/FastInterp/RB64/DirtyFuse.lean",
+                        "rb64-a7-leak",
+                        "LeanQbe.T.FastInterp.FuseAmode",
+                    ),
+                    (
+                        "LeanQbe/T/FastInterp/RB64/Sub/DirtyPack64.lean",
+                        "rb64-a7-leak",
+                        "LeanQbe.T.FastInterp.Pack64VMStep",
+                    ),
+                },
+            )
+            wrapper = str(SCRIPTS_DIR / "check_firewall.py")
+            res = subprocess.run(
+                [sys.executable, "-B", wrapper, "--root", str(root), "--modsys"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+            self.assertIn("[A7] FAIL (4):", res.stdout)
 
 
 if __name__ == "__main__":
