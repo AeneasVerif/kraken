@@ -894,6 +894,7 @@ public import LeanQbe.T.Amd64.Examples.NativeSundanceCheck.SLit
 public import LeanQbe.T.Amd64.Examples.NativeSundanceCheck.SMeta
 public import LeanQbe.T.Amd64.Examples.NativeSundanceCheck.SSk0
 public import LeanQbe.T.Amd64.Examples.NativeSundanceCheck.SSk1
+public import LeanQbe.T.Amd64.Examples.NativeWordAig
 public import LeanQbe.T.Amd64.Frame
 public import LeanQbe.T.Amd64.FrameLemmas
 public import LeanQbe.T.Amd64.Isa
