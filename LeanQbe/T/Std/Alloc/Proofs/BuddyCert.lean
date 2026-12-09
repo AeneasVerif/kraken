@@ -131,8 +131,9 @@ public theorem c0_heap_init_sound :
 /-! ## 3. Live-Large Release Helper & Pigeonhole Alloc Guarantees -/
 
 private theorem slabStride_le_2048 (sc : Nat) : slabStride sc ≤ 2048 := by
-  unfold slabStride
-  split <;> decide
+  by_cases h : sc < 23
+  · exact (by decide : ∀ c : Fin 23, slabStride c.val ≤ 2048) ⟨sc, h⟩
+  · rw [show sc = (sc - 23) + 23 by omega]; exact show 16 ≤ 2048 by decide
 
 /-- Any `pidx < st.numPages` with `st.liveAt (st.pageAddr pidx) = some ((1 <<< ord) * pageSize)`
 must be a `pageLarge` descriptor of exact span `1 <<< ord`. -/

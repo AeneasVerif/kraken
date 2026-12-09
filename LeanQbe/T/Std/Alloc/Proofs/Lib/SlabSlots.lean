@@ -35,56 +35,58 @@ open LeanQbe.T.FC
 open LeanQbe.T.Std.Alloc.Spec
 open LeanQbe.T.Std.Alloc.Spec.Slab
 
-@[expose] public section
-
 /-- Convert `C0PageMeta.bm` (`C0Arr (BitVec 64) 4`) into `Bitmap256` (`Vector (BitVec 64) 4`). -/
-def c0ArrToBm (a : C0Arr (BitVec 64) 4) : Bitmap256 :=
+@[expose] public def c0ArrToBm (a : C0Arr (BitVec 64) 4) : Bitmap256 :=
   Bitmap256.ofWords (a.get 0) (a.get 1) (a.get 2) (a.get 3)
 
 /-- Construct a `C0Arr (BitVec 64) 4` from four explicit 64-bit words. -/
-def mkBm4 (w0 w1 w2 w3 : BitVec 64) : C0Arr (BitVec 64) 4 :=
+@[expose] public def mkBm4 (w0 w1 w2 w3 : BitVec 64) : C0Arr (BitVec 64) 4 :=
   ⟨[w0, w1, w2, w3], rfl⟩
-
-end
-
-public section
 
 /-! ## 1. Size-Class Table & Reciprocal Arithmetic -/
 
-theorem slabStride_ge_16 {sc : Nat} (h : sc < numClasses) : 16 ≤ slabStride sc := by
+private theorem table_of_fin23 (f : Nat → Nat) (d : Nat) (P : Nat → Prop)
+    (hge : ∀ k, f (k + 23) = d) (hfin : ∀ c : Fin 23, P (f c.val)) (hd : P d) (sc : Nat) :
+    P (f sc) := by
+  by_cases h : sc < 23
+  · exact hfin ⟨sc, h⟩
+  · rw [show sc = (sc - 23) + 23 by omega, hge]; exact hd
+
+public theorem slabStride_ge_16 {sc : Nat} (h : sc < numClasses) : 16 ≤ slabStride sc := by
   have hall : ∀ c : Fin 23, 16 ≤ slabStride c.val := by decide
   exact hall ⟨sc, h⟩
 
-theorem slabStride_le_2048 (sc : Nat) : slabStride sc ≤ 2048 := by
-  unfold slabStride; split <;> decide
+public theorem slabStride_le_2048 (sc : Nat) : slabStride sc ≤ 2048 :=
+  table_of_fin23 slabStride 16 (· ≤ 2048) (fun _ => rfl) (by decide) (by decide) sc
 
-theorem slabStride_pos (sc : Nat) : 0 < slabStride sc := by
-  unfold slabStride; split <;> decide
+public theorem slabStride_pos (sc : Nat) : 0 < slabStride sc :=
+  table_of_fin23 slabStride 16 (0 < ·) (fun _ => rfl) (by decide) (by decide) sc
 
-theorem slabStride_align16 (sc : Nat) : slabStride sc % 16 = 0 := by
-  unfold slabStride; split <;> decide
+public theorem slabStride_align16 (sc : Nat) : slabStride sc % 16 = 0 :=
+  table_of_fin23 slabStride 16 (· % 16 = 0) (fun _ => rfl) (by decide) rfl sc
 
-theorem slabStride_inj {a b : Nat} (ha : a < numClasses) (hb : b < numClasses)
+public theorem slabStride_inj {a b : Nat} (ha : a < numClasses) (hb : b < numClasses)
     (heq : slabStride a = slabStride b) : a = b := by
   have hall : ∀ x y : Fin 23, slabStride x.val = slabStride y.val → x = y := by decide
   exact congrArg Fin.val (hall ⟨a, ha⟩ ⟨b, hb⟩ heq)
 
-theorem slabCount_ge_2 {sc : Nat} (h : sc < numClasses) : 2 ≤ slabCount sc := by
+public theorem slabCount_ge_2 {sc : Nat} (h : sc < numClasses) : 2 ≤ slabCount sc := by
   have hall : ∀ c : Fin 23, 2 ≤ slabCount c.val := by decide
   exact hall ⟨sc, h⟩
 
-theorem slabCount_le_256 (sc : Nat) : slabCount sc ≤ 256 := by
-  unfold slabCount; split <;> decide
+public theorem slabCount_le_256 (sc : Nat) : slabCount sc ≤ 256 :=
+  table_of_fin23 slabCount 0 (· ≤ 256) (fun _ => rfl) (by decide) (by decide) sc
 
-theorem slabCount_mul_stride_le_4096 {sc : Nat} (h : sc < numClasses) :
+public theorem slabCount_mul_stride_le_4096 {sc : Nat} (h : sc < numClasses) :
     slabCount sc * slabStride sc ≤ pageSize := by
   have hall : ∀ c : Fin 23, slabCount c.val * slabStride c.val ≤ 4096 := by decide
   exact hall ⟨sc, h⟩
 
-theorem slabRecip_le_65536 (sc : Nat) : slabRecip sc ≤ 65536 := by
-  unfold slabRecip; split <;> decide
+public theorem slabRecip_le_65536 (sc : Nat) : slabRecip sc ≤ 65536 :=
+  table_of_fin23 slabRecip 0 (· ≤ 65536) (fun _ => rfl) (by decide) (by decide) sc
 
-theorem slabRecip_slot_iff {sc : Nat} (hsc : sc < numClasses) {po : Nat} (_hpo : po < pageSize) :
+public theorem slabRecip_slot_iff {sc : Nat} (hsc : sc < numClasses) {po : Nat}
+    (_hpo : po < pageSize) :
     (po % 16 = 0 ∧
       ((po >>> 4) * slabRecip sc) >>> 16 < slabCount sc ∧
       (((po >>> 4) * slabRecip sc) >>> 16) * slabStride sc = po) ↔
@@ -122,7 +124,7 @@ theorem slabRecip_slot_iff {sc : Nat} (hsc : sc < numClasses) {po : Nat} (_hpo :
       rw [hshr4]; exact slabRecip_exact ⟨sc, hsc⟩ s hlt
     exact ⟨hmod16, hrec ▸ hlt, hrec ▸ hpo_eq.symm⟩
 
-theorem slabSizeToClass_lt (sz : Nat) : slabSizeToClass sz < numClasses := by
+public theorem slabSizeToClass_lt (sz : Nat) : slabSizeToClass sz < numClasses := by
   unfold slabSizeToClass numClasses
   split
   · decide
@@ -130,52 +132,60 @@ theorem slabSizeToClass_lt (sz : Nat) : slabSizeToClass sz < numClasses := by
     · rw [Nat.shiftRight_eq_div_pow]; omega
     · repeat (split <;> try omega)
 
-theorem slabSizeToClass_covers {sz : Nat} (hle : sz ≤ 2048) :
+public theorem slabSizeToClass_covers {sz : Nat} (hle : sz ≤ 2048) :
     sz ≤ slabStride (slabSizeToClass sz) := by
+  have hbr : ∀ {mid a b : Nat},
+      (sz ≤ mid → sz ≤ slabStride a) → (¬ sz ≤ mid → sz ≤ slabStride b) →
+      sz ≤ slabStride (if sz ≤ mid then a else b) := by
+    intro mid a b ht he
+    by_cases h : sz ≤ mid
+    · rw [ite_eq_left h]; exact ht h
+    · rw [ite_eq_right h]; exact he h
   unfold slabSizeToClass
   by_cases h16 : sz ≤ 16
-  · simp [h16, slabStride]
-  · simp only [h16, ↓reduceIte]
+  · rw [ite_eq_left h16]; exact h16
+  · rw [ite_eq_right h16]
     by_cases h128 : sz ≤ 128
-    · simp only [h128, ↓reduceIte]
+    · rw [ite_eq_left h128]
       have hlt : (sz - 1) >>> 4 < 8 := by rw [Nat.shiftRight_eq_div_pow]; omega
       have hsmall : ∀ k : Fin 8, slabStride k.val = 16 * (k.val + 1) := by decide
       have heq := hsmall ⟨(sz - 1) >>> 4, hlt⟩
       dsimp only at heq
       rw [heq, Nat.shiftRight_eq_div_pow]; omega
-    · simp only [h128, ↓reduceIte]
-      repeat (first | (split <;> try (simp [slabStride]; omega)) | (simp [slabStride]; omega))
+    · rw [ite_eq_right h128]
+      repeat any_goals (apply hbr <;> intro _)
+      all_goals assumption
 
 /-! ## 2. `C0Arr (BitVec 64) 4` ↔ `Bitmap256` ↔ `bmTo256` & Popcount Lemmas -/
 
-theorem c0ArrToBm_getElem (a : C0Arr (BitVec 64) 4) :
+public theorem c0ArrToBm_getElem (a : C0Arr (BitVec 64) 4) :
     (c0ArrToBm a)[0] = a.get 0 ∧ (c0ArrToBm a)[1] = a.get 1 ∧
     (c0ArrToBm a)[2] = a.get 2 ∧ (c0ArrToBm a)[3] = a.get 3 :=
   ⟨rfl, rfl, rfl, rfl⟩
 
-theorem mkBm4_get (w0 w1 w2 w3 : BitVec 64) :
+public theorem mkBm4_get (w0 w1 w2 w3 : BitVec 64) :
     (mkBm4 w0 w1 w2 w3).get 0 = w0 ∧ (mkBm4 w0 w1 w2 w3).get 1 = w1 ∧
     (mkBm4 w0 w1 w2 w3).get 2 = w2 ∧ (mkBm4 w0 w1 w2 w3).get 3 = w3 :=
   ⟨rfl, rfl, rfl, rfl⟩
 
-theorem c0Arr4_set_all (a : C0Arr (BitVec 64) 4) (w0 w1 w2 w3 : BitVec 64) :
+public theorem c0Arr4_set_all (a : C0Arr (BitVec 64) 4) (w0 w1 w2 w3 : BitVec 64) :
     (((a.set 0 w0).set 1 w1).set 2 w2).set 3 w3 = mkBm4 w0 w1 w2 w3 := by
   apply C0Arr.ext
   rcases a with ⟨l, hl⟩
   rcases l with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | _⟩⟩⟩⟩ <;> simp at hl
   rfl
 
-theorem bmTo256_eq_toBitVec256 (a : C0Arr (BitVec 64) 4) :
+public theorem bmTo256_eq_toBitVec256 (a : C0Arr (BitVec 64) 4) :
     bmTo256 a = toBitVec256 (c0ArrToBm a) := by
   unfold bmTo256 toBitVec256 c0ArrToBm Bitmap256.ofWords
   simp only [BitVec.zeroExtend_eq_setWidth, Vector.getElem_mk, List.getElem_toArray,
     List.getElem_cons_zero, List.getElem_cons_succ]
 
-theorem bmTo256_getLsbD (a : C0Arr (BitVec 64) 4) (idx : Nat) :
+public theorem bmTo256_getLsbD (a : C0Arr (BitVec 64) 4) (idx : Nat) :
     (bmTo256 a).getLsbD idx = bmIsSet (c0ArrToBm a) idx := by
   rw [bmTo256_eq_toBitVec256, toBitVec256_getLsbD]
 
-theorem bmTo256_eq_zero_iff (a : C0Arr (BitVec 64) 4) :
+public theorem bmTo256_eq_zero_iff (a : C0Arr (BitVec 64) 4) :
     bmTo256 a = 0#256 ↔ c0ArrToBm a = bmZero := by
   rw [bmTo256_eq_toBitVec256]
   constructor
@@ -187,7 +197,7 @@ theorem bmTo256_eq_zero_iff (a : C0Arr (BitVec 64) 4) :
     apply BitVec.eq_of_getLsbD_eq; intro i hi
     rw [toBitVec256_getLsbD, bmIsSet_bmZero]; simp
 
-theorem bmTo256_ne_zero_iff_words (a : C0Arr (BitVec 64) 4) :
+public theorem bmTo256_ne_zero_iff_words (a : C0Arr (BitVec 64) 4) :
     bmTo256 a ≠ 0#256 ↔
       (a.get 0 ≠ 0#64 ∨ a.get 1 ≠ 0#64 ∨ a.get 2 ≠ 0#64 ∨ a.get 3 ≠ 0#64) := by
   rw [ne_eq, bmTo256_eq_zero_iff]
@@ -204,14 +214,14 @@ theorem bmTo256_ne_zero_iff_words (a : C0Arr (BitVec 64) 4) :
     · exact h (congrArg (fun v : Bitmap256 => v[2]) hz)
     · exact h (congrArg (fun v : Bitmap256 => v[3]) hz)
 
-theorem slabInitWordVal_eq_lowMask64 (cnt base : Nat) :
+public theorem slabInitWordVal_eq_lowMask64 (cnt base : Nat) :
     slabInitWordVal cnt base = lowMask64 (cnt - base) := by
   unfold slabInitWordVal lowMask64
   by_cases hle : cnt ≤ base
   · simp [hle, show cnt - base = 0 by omega]
   · simp only [hle, ↓reduceIte]
 
-theorem c0ArrToBm_init_fresh {cnt : Nat} (_hcnt : 2 ≤ cnt) :
+public theorem c0ArrToBm_init_fresh {cnt : Nat} (_hcnt : 2 ≤ cnt) :
     c0ArrToBm (mkBm4 (slabInitWordVal cnt 0 &&& ~~~1#64) (slabInitWordVal cnt 64)
       (slabInitWordVal cnt 128) (slabInitWordVal cnt 192)) =
     bmClear (bmInitLow cnt) 0 := by
@@ -232,23 +242,13 @@ theorem c0ArrToBm_init_fresh {cnt : Nat} (_hcnt : 2 ≤ cnt) :
       by_cases hic : i < cnt <;>
         simp [show i < min cnt 64 ↔ i < cnt by omega, show i < min cnt 256 ↔ i < cnt by omega,
           hic, hi0, show i < 64 by omega]
-    · simp only [h1, Vector.getElem_mk, List.getElem_toArray, List.getElem_cons_zero,
-        List.getElem_cons_succ, lowMask64_getLsbD]
+    all_goals
+      simp only [Vector.getElem_mk, List.getElem_toArray, List.getElem_cons_zero,
+        List.getElem_cons_succ, lowMask64_getLsbD, *]
       by_cases hic : i < cnt <;>
-        simp [show i % 64 < min (cnt - 64) 64 ↔ i < cnt by omega,
-          show i < min cnt 256 ↔ i < cnt by omega, hic]
-    · simp only [h2, Vector.getElem_mk, List.getElem_toArray, List.getElem_cons_zero,
-        List.getElem_cons_succ, lowMask64_getLsbD]
-      by_cases hic : i < cnt <;>
-        simp [show i % 64 < min (cnt - 128) 64 ↔ i < cnt by omega,
-          show i < min cnt 256 ↔ i < cnt by omega, hic]
-    · simp only [h3, Vector.getElem_mk, List.getElem_toArray, List.getElem_cons_zero,
-        List.getElem_cons_succ, lowMask64_getLsbD]
-      by_cases hic : i < cnt <;>
-        simp [show i % 64 < min (cnt - 192) 64 ↔ i < cnt by omega,
-          show i < min cnt 256 ↔ i < cnt by omega, hic]
+        simp [show i < min cnt 256 ↔ i < cnt by omega, hic] <;> omega
 
-theorem bmBitMaskVal_hit_iff (w0 w1 w2 w3 : BitVec 64) {slot : Nat} (hs : slot < 256) :
+public theorem bmBitMaskVal_hit_iff (w0 w1 w2 w3 : BitVec 64) {slot : Nat} (hs : slot < 256) :
     ((w0 &&& bmBitMaskVal slot 0) ||| (w1 &&& bmBitMaskVal slot 1) |||
      (w2 &&& bmBitMaskVal slot 2) ||| (w3 &&& bmBitMaskVal slot 3) ≠ 0#64) ↔
     bmIsSet (Bitmap256.ofWords w0 w1 w2 w3) slot = true := by
@@ -271,7 +271,7 @@ theorem bmBitMaskVal_hit_iff (w0 w1 w2 w3 : BitVec 64) {slot : Nat} (hs : slot <
     hw | hw | hw | hw <;>
     simp [hw, hsingle]
 
-theorem c0ArrToBm_clear_mask (w0 w1 w2 w3 : BitVec 64) {slot : Nat} (hs : slot < 256) :
+public theorem c0ArrToBm_clear_mask (w0 w1 w2 w3 : BitVec 64) {slot : Nat} (hs : slot < 256) :
     c0ArrToBm (mkBm4 (w0 &&& ~~~bmBitMaskVal slot 0) (w1 &&& ~~~bmBitMaskVal slot 1)
       (w2 &&& ~~~bmBitMaskVal slot 2) (w3 &&& ~~~bmBitMaskVal slot 3)) =
     bmClear (Bitmap256.ofWords w0 w1 w2 w3) slot := by
@@ -284,7 +284,7 @@ theorem c0ArrToBm_clear_mask (w0 w1 w2 w3 : BitVec 64) {slot : Nat} (hs : slot <
     (match i, hi with
      | 0, _ | 1, _ | 2, _ | 3, _ => simp [hw, hnot0])
 
-theorem c0ArrToBm_set_mask (w0 w1 w2 w3 : BitVec 64) {slot : Nat} (hs : slot < 256) :
+public theorem c0ArrToBm_set_mask (w0 w1 w2 w3 : BitVec 64) {slot : Nat} (hs : slot < 256) :
     c0ArrToBm (mkBm4 (w0 ||| bmBitMaskVal slot 0) (w1 ||| bmBitMaskVal slot 1)
       (w2 ||| bmBitMaskVal slot 2) (w3 ||| bmBitMaskVal slot 3)) =
     bmSet (Bitmap256.ofWords w0 w1 w2 w3) slot := by
@@ -346,7 +346,7 @@ private theorem bitCount_lt_exists_false {m : Nat} (w : BitVec m) {n : Nat}
 /-- Upper-zero popcount dichotomy: if all bits `≥ cnt` are `0` (`cnt ≤ 256`), then
 `bmPopcount bm ≤ cnt`, `bmPopcount bm < cnt → ∃ s < cnt, bit s = false`, and
 `bmPopcount bm = cnt → bm = bmInitLow cnt`. -/
-theorem bmPopcount_upper_zero {bm : Bitmap256} {cnt : Nat} (hcnt : cnt ≤ 256)
+public theorem bmPopcount_upper_zero {bm : Bitmap256} {cnt : Nat} (hcnt : cnt ≤ 256)
     (hup : ∀ s, cnt ≤ s → s < 256 → bmIsSet bm s = false) :
     bmPopcount bm ≤ cnt ∧
     (bmPopcount bm < cnt → ∃ s, s < cnt ∧ bmIsSet bm s = false) ∧
@@ -397,34 +397,21 @@ theorem bmPopcount_upper_zero {bm : Bitmap256} {cnt : Nat} (hcnt : cnt ≤ 256)
         bitCount w1 (min (cnt - 64) 64) < min (cnt - 64) 64 ∨
         bitCount w2 (min (cnt - 128) 64) < min (cnt - 128) 64 ∨
         bitCount w3 (min (cnt - 192) 64) < min (cnt - 192) 64 := by omega
+    have hword : ∀ (k : Nat) (hk : k < 4),
+        bitCount (bm.get ⟨k, hk⟩) (min (cnt - 64 * k) 64) < min (cnt - 64 * k) 64 →
+        ∃ s, s < cnt ∧ bmIsSet bm s = false := fun k hk hlt' => by
+      obtain ⟨b, hb, hf⟩ := bitCount_lt_exists_false (bm.get ⟨k, hk⟩) hlt'
+      refine ⟨64 * k + b, by omega, ?_⟩
+      unfold bmIsSet
+      have hd : (64 * k + b) / 64 = k := by omega
+      have hm : (64 * k + b) % 64 = b := by omega
+      simp only [show 64 * k + b < 256 by omega, ↓reduceDIte, hd, hm]
+      exact hf
     rcases hcase with h0 | h1 | h2 | h3
-    · obtain ⟨b, hb, hf⟩ := bitCount_lt_exists_false w0 h0
-      refine ⟨b, by omega, ?_⟩
-      unfold bmIsSet
-      simp only [show b < 256 by omega, ↓reduceDIte, Nat.div_eq_of_lt (by omega : b < 64),
-        Nat.mod_eq_of_lt (by omega : b < 64)]
-      exact hf
-    · obtain ⟨b, hb, hf⟩ := bitCount_lt_exists_false w1 h1
-      refine ⟨64 + b, by omega, ?_⟩
-      unfold bmIsSet
-      have hd : (64 + b) / 64 = 1 := by omega
-      have hm : (64 + b) % 64 = b := by omega
-      simp only [show 64 + b < 256 by omega, ↓reduceDIte, hd, hm]
-      exact hf
-    · obtain ⟨b, hb, hf⟩ := bitCount_lt_exists_false w2 h2
-      refine ⟨128 + b, by omega, ?_⟩
-      unfold bmIsSet
-      have hd : (128 + b) / 64 = 2 := by omega
-      have hm : (128 + b) % 64 = b := by omega
-      simp only [show 128 + b < 256 by omega, ↓reduceDIte, hd, hm]
-      exact hf
-    · obtain ⟨b, hb, hf⟩ := bitCount_lt_exists_false w3 h3
-      refine ⟨192 + b, by omega, ?_⟩
-      unfold bmIsSet
-      have hd : (192 + b) / 64 = 3 := by omega
-      have hm : (192 + b) % 64 = b := by omega
-      simp only [show 192 + b < 256 by omega, ↓reduceDIte, hd, hm]
-      exact hf
+    · exact hword 0 (by decide) h0
+    · exact hword 1 (by decide) h1
+    · exact hword 2 (by decide) h2
+    · exact hword 3 (by decide) h3
   · intro heq
     rw [hpop_eq] at heq
     have ha0 := (bitCount_eq_self_iff w0 (min cnt 64)).mp (by omega)
@@ -446,7 +433,7 @@ theorem bmPopcount_upper_zero {bm : Bitmap256} {cnt : Nat} (hcnt : cnt ≤ 256)
 
 /-! ## 3. Spatial `slabSlots` & `dataPagesMem` Slab Lemmas -/
 
-theorem slabSlots_congr (base : BitVec 64) (stride : Nat) {bm₁ bm₂ : BitVec 256} :
+public theorem slabSlots_congr (base : BitVec 64) (stride : Nat) {bm₁ bm₂ : BitVec 256} :
     ∀ k, (∀ i, i < k → bm₁.getLsbD i = bm₂.getLsbD i) →
       slabSlots base stride bm₁ k = slabSlots base stride bm₂ k
   | 0, _ => rfl
@@ -466,7 +453,7 @@ private theorem bv256_one_shl_getLsbD {i j : Nat} (hi : i < 256) (hj : j < 256) 
       simp [hj, show ¬(j < i) by omega, hji, BitVec.getLsbD_one, hsub]
 
 /-- Take free slot `i < k` out of `slabSlots`: splits off `region (base + i * stride) stride`. -/
-theorem slabSlots_take {base : BitVec 64} {stride : Nat} {bm : BitVec 256} :
+public theorem slabSlots_take {base : BitVec 64} {stride : Nat} {bm : BitVec 256} :
     ∀ {k i : Nat}, i < k → k ≤ 256 → bm.getLsbD i = true →
       slabSlots base stride bm k =
         (region (base + BitVec.ofNat 64 (i * stride)) stride ⋆
@@ -492,7 +479,7 @@ theorem slabSlots_take {base : BitVec 64} {stride : Nat} {bm : BitVec 256} :
       rw [slabSlots_take hik (by omega) hfree, hkn]; ac_rfl
 
 /-- Return live slot `i < k` into `slabSlots`: absorbs `region (base + i * stride) stride`. -/
-theorem slabSlots_put {base : BitVec 64} {stride : Nat} {bm : BitVec 256} :
+public theorem slabSlots_put {base : BitVec 64} {stride : Nat} {bm : BitVec 256} :
     ∀ {k i : Nat}, i < k → k ≤ 256 → bm.getLsbD i = false →
       (region (base + BitVec.ofNat 64 (i * stride)) stride ⋆ slabSlots base stride bm k) =
         slabSlots base stride (bm ||| (1#256 <<< i)) k
@@ -516,10 +503,10 @@ theorem slabSlots_put {base : BitVec 64} {stride : Nat} {bm : BitVec 256} :
       rw [hkn, ← slabSlots_put hik (by omega) hlive]; ac_rfl
 
 /-- All-free `slabSlots` collapses to one contiguous `region base (k * stride)`. -/
-theorem slabSlots_all_true_eq_region (base : BitVec 64) (stride : Nat) {bm : BitVec 256} :
+public theorem slabSlots_all_true_eq_region (base : BitVec 64) (stride : Nat) {bm : BitVec 256} :
     ∀ k, k * stride ≤ 4096 → (∀ i, i < k → bm.getLsbD i = true) →
       slabSlots base stride bm k = region base (k * stride)
-  | 0, _, _ => by simp [slabSlots, region_zero]
+  | 0, _, _ => by rw [Nat.zero_mul, region_zero]; rfl
   | k + 1, hfit, hall => by
     unfold slabSlots
     have hkfit : k * stride ≤ 4096 := by
@@ -530,7 +517,7 @@ theorem slabSlots_all_true_eq_region (base : BitVec 64) (stride : Nat) {bm : Bit
       hall k (Nat.lt_succ_self k), ite_eq_left rfl]
     exact region_merge_eq (Nat.succ_mul k stride).symm (by omega)
 
-theorem pageMem_of_slab (dataBase : BitVec 64) (i : Nat) {pm : C0PageMeta}
+public theorem pageMem_of_slab (dataBase : BitVec 64) (i : Nat) {pm : C0PageMeta}
     (h : pm.state = pageSlab) :
     pageMem dataBase i pm =
       (slabSlots (dataBase + BitVec.ofNat 64 (i * pageSize)) (slabStride pm.sc_or_ord.toNat)
@@ -542,7 +529,7 @@ theorem pageMem_of_slab (dataBase : BitVec 64) (i : Nat) {pm : C0PageMeta}
   have hnf : pm.state ≠ pageFree := by rw [h]; decide
   rw [ite_eq_right hnf, ite_eq_left h]
 
-theorem pageMem_slab_full_eq_region (dataBase : BitVec 64) (i : Nat) {pm : C0PageMeta}
+public theorem pageMem_slab_full_eq_region (dataBase : BitVec 64) (i : Nat) {pm : C0PageMeta}
     (hsl : pm.state = pageSlab) (hsc : pm.sc_or_ord.toNat < numClasses)
     (hfull : c0ArrToBm pm.bm = bmInitLow (slabCount pm.sc_or_ord.toNat)) :
     pageMem dataBase i pm = region (dataBase + BitVec.ofNat 64 (i * pageSize)) pageSize := by
@@ -554,7 +541,7 @@ theorem pageMem_slab_full_eq_region (dataBase : BitVec 64) (i : Nat) {pm : C0Pag
   exact region_merge_eq (by unfold pageSize at hfit ⊢; omega) (by unfold pageSize; decide)
 
 /-- Splitting a fresh `4 KiB` page into slot `0` + freshly-initialized slab page memory. -/
-theorem pageMem_slab_fresh_split (dataBase : BitVec 64) (i : Nat) {pm : C0PageMeta}
+public theorem pageMem_slab_fresh_split (dataBase : BitVec 64) (i : Nat) {pm : C0PageMeta}
     (hsl : pm.state = pageSlab) (hsc : pm.sc_or_ord.toNat < numClasses)
     (hbm : c0ArrToBm pm.bm = bmClear (bmInitLow (slabCount pm.sc_or_ord.toNat)) 0) :
     region (dataBase + BitVec.ofNat 64 (i * pageSize)) pageSize =
@@ -585,7 +572,7 @@ theorem pageMem_slab_fresh_split (dataBase : BitVec 64) (i : Nat) {pm : C0PageMe
   change region base pageSize = _
   rw [hfull_eq, htake, sep_assoc]
 
-theorem dataPagesMem_set_slab_take (dataBase : BitVec 64) (pages : List C0PageMeta)
+public theorem dataPagesMem_set_slab_take (dataBase : BitVec 64) (pages : List C0PageMeta)
     {idx slot : Nat} (hidx : idx < pages.length) (pmNew : C0PageMeta)
     (hold : (pages.getD idx default).state = pageSlab)
     (hnew : pmNew.state = pageSlab)
@@ -609,7 +596,7 @@ theorem dataPagesMem_set_slab_take (dataBase : BitVec 64) (pages : List C0PageMe
     toBitVec256_bmClear _ (by omega), ← bmTo256_eq_toBitVec256]
   ac_rfl
 
-theorem dataPagesMem_set_slab_put (dataBase : BitVec 64) (pages : List C0PageMeta)
+public theorem dataPagesMem_set_slab_put (dataBase : BitVec 64) (pages : List C0PageMeta)
     {idx slot : Nat} (hidx : idx < pages.length) (pmNew : C0PageMeta)
     (hold : (pages.getD idx default).state = pageSlab)
     (hnew : pmNew.state = pageSlab)
@@ -633,7 +620,7 @@ theorem dataPagesMem_set_slab_put (dataBase : BitVec 64) (pages : List C0PageMet
     ← bmTo256_eq_toBitVec256, ← slabSlots_put hslot hcnt_le hlive]
   ac_rfl
 
-theorem dataPagesMem_set_slab_reclaim (dataBase : BitVec 64) (pages : List C0PageMeta)
+public theorem dataPagesMem_set_slab_reclaim (dataBase : BitVec 64) (pages : List C0PageMeta)
     {idx slot : Nat} (hidx : idx < pages.length) (pmInt : C0PageMeta)
     (hold : (pages.getD idx default).state = pageSlab)
     (hsc : (pages.getD idx default).sc_or_ord.toNat < numClasses)
@@ -679,11 +666,12 @@ theorem dataPagesMem_set_slab_reclaim (dataBase : BitVec 64) (pages : List C0Pag
 
 /-! ## 4. `SameGeom`, `LayoutWf`, `PagesBlockWf`, & `freePagesCount` Bounds -/
 
-theorem sameGeom_of_sameLayout {st st' : HeapState} (h : st'.SameLayout st) : SameGeom st st' :=
+public theorem sameGeom_of_sameLayout {st st' : HeapState} (h : st'.SameLayout st) :
+    SameGeom st st' :=
   ⟨h.1.symm, h.2.1.symm, h.2.2.1.symm, h.2.2.2.1.symm, h.2.2.2.2.1.symm, h.2.2.2.2.2.1.symm,
    h.2.2.2.2.2.2.1.symm, h.2.2.2.2.2.2.2.2.2.2.1.symm, h.2.2.2.2.2.2.2.2.2.2.2.2.2.symm⟩
 
-theorem layoutWf_of_sameGeom {st st' : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
+public theorem layoutWf_of_sameGeom {st st' : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
     (hw : st.LayoutWf h poolBase poolCap) (hs : SameGeom st st')
     (hpages : st'.pages.length = st.pages.length)
     (hbh : st'.buddyHeads.length = numOrders)
@@ -701,7 +689,7 @@ theorem layoutWf_of_sameGeom {st st' : HeapState} {h poolBase : BitVec 64} {pool
 /-- Replacing a single-page `pageLarge` (span `1`) or existing `pageSlab` descriptor with a valid
 `pageSlab` descriptor preserves `PagesBlockWf`, `AllPagesCovered`, `NoFreeBuddies`, and
 `freePagesCount`. -/
-theorem pagesBlockWf_set_slab_from_unit {pages : List C0PageMeta} (hbw : PagesBlockWf pages)
+public theorem pagesBlockWf_set_slab_from_unit {pages : List C0PageMeta} (hbw : PagesBlockWf pages)
     {idx : Nat} (hidx : idx < pages.length) (pm : C0PageMeta)
     (hunit : (pages.getD idx default).state = pageSlab ∨
       ((pages.getD idx default).state = pageLarge ∧ (pages.getD idx default).run_pages.toNat = 1))
@@ -780,7 +768,7 @@ theorem pagesBlockWf_set_slab_from_unit {pages : List C0PageMeta} (hbw : PagesBl
 
 /-- Clearing a `pageSlab` descriptor to `pageInterior` yields `RangeUnclaimed _ pidx 1` and
 preserves `PagesBlockWf`. -/
-theorem pagesBlockWf_clear_slab {pages : List C0PageMeta} (hbw : PagesBlockWf pages)
+public theorem pagesBlockWf_clear_slab {pages : List C0PageMeta} (hbw : PagesBlockWf pages)
     {pidx : Nat} (hp : pidx < pages.length) (pmInt : C0PageMeta)
     (hsl : (pages.getD pidx default).state = pageSlab) (hint : pmInt.state = pageInterior) :
     PagesBlockWf (pages.set pidx pmInt) ∧
@@ -805,7 +793,7 @@ theorem pagesBlockWf_clear_slab {pages : List C0PageMeta} (hbw : PagesBlockWf pa
 
 /-- Unified right-to-left sum bound: `freePagesCount pages + blockSpan (pages[pidx]) ≤ pages.length`
 for any `pageLarge` or `pageSlab` descriptor `pidx`. -/
-theorem free_plus_nonfree_le_length {pages : List C0PageMeta} (hbw : PagesBlockWf pages)
+public theorem free_plus_nonfree_le_length {pages : List C0PageMeta} (hbw : PagesBlockWf pages)
     {pidx : Nat} (hp : pidx < pages.length)
     (hkind : (pages.getD pidx default).state = pageLarge ∨
       (pages.getD pidx default).state = pageSlab) :
@@ -927,7 +915,7 @@ theorem free_plus_nonfree_le_length {pages : List C0PageMeta} (hbw : PagesBlockW
 /-! ## 5. `liveAt` Bounds, Slab Slot Updates, & Black-Box `AllocWf` Preservation -/
 
 /-- Exact address arithmetic for any slot `s < slabCount sc` inside page `pidx < st.numPages`. -/
-theorem layoutWf_slabSlot_toNat {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
+public theorem layoutWf_slabSlot_toNat {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
     (hw : st.LayoutWf h poolBase poolCap) {pidx sc slot : Nat}
     (hp : pidx < st.numPages) (hsc : sc < numClasses) (hs : slot < slabCount sc) :
     let p := st.pageAddr pidx + BitVec.ofNat 64 (slot * slabStride sc)
@@ -985,7 +973,7 @@ theorem layoutWf_slabSlot_toNat {st : HeapState} {h poolBase : BitVec 64} {poolC
 
 /-- Every live pointer `st.liveAt p = some cap` under `st.Wf` satisfies 16-byte alignment,
 non-nullness, `16 ≤ cap`, `cap % 16 = 0`, and `p.toNat + cap < 2^64`. -/
-theorem liveAt_some_bounds {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
+public theorem liveAt_some_bounds {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
     (hwf : st.Wf h poolBase poolCap) {p : BitVec 64} {cap : Nat}
     (hlive : st.liveAt p = some cap) :
     p ≠ 0#64 ∧ p.toNat % 16 = 0 ∧ 16 ≤ cap ∧ cap % 16 = 0 ∧ p.toNat + cap < 2 ^ 64 := by
@@ -1069,7 +1057,7 @@ theorem liveAt_some_bounds {st : HeapState} {h poolBase : BitVec 64} {poolCap : 
   · nomatch hlive
 
 /-- Exact `liveAt` evaluation at a valid slab slot address. -/
-theorem liveAt_at_slabSlot {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
+public theorem liveAt_at_slabSlot {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
     (hw : st.LayoutWf h poolBase poolCap) {pidx sc slot : Nat}
     (hp : pidx < st.numPages) (hsc : sc < numClasses) (hs : slot < slabCount sc)
     (hsl : (st.pages.getD pidx default).state = pageSlab)
@@ -1160,7 +1148,7 @@ private theorem liveAt_single_page_eq {st st' : HeapState} {h poolBase : BitVec 
   · rfl
 
 /-- Exact `liveAt` update when clearing bit `slot` (allocating) on an active slab page `idx`. -/
-theorem liveAt_slab_alloc_slot {st st' : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
+public theorem liveAt_slab_alloc_slot {st st' : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
     (hw : st.LayoutWf h poolBase poolCap) (hdb : st'.dataBase = st.dataBase)
     (hde : st'.dataEnd = st.dataEnd) (hlen : st'.pages.length = st.pages.length)
     {idx sc slot : Nat} (hidx : idx < st.numPages)
@@ -1208,7 +1196,7 @@ theorem liveAt_slab_alloc_slot {st st' : HeapState} {h poolBase : BitVec 64} {po
     · rw [ite_eq_right (fun h => hcond ⟨h.1, h.2.1⟩), ite_eq_right (fun h => hcond ⟨h.1, h.2.1⟩)]
 
 /-- Exact `liveAt` update when setting bit `slot` (freeing) on a remaining slab page `idx`. -/
-theorem liveAt_slab_free_slot {st st' : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
+public theorem liveAt_slab_free_slot {st st' : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
     (hw : st.LayoutWf h poolBase poolCap) (hdb : st'.dataBase = st.dataBase)
     (hde : st'.dataEnd = st.dataEnd) (hlen : st'.pages.length = st.pages.length)
     {idx sc slot : Nat} (hidx : idx < st.numPages)
@@ -1258,7 +1246,8 @@ theorem liveAt_slab_free_slot {st st' : HeapState} {h poolBase : BitVec 64} {poo
 
 /-- Converting a newly allocated 1-page `pageLarge` block (`pidx`) into a fresh `pageSlab` with
 slot `0` live replaces `pageAddr pidx ↦ 4096` with `pageAddr pidx ↦ slabStride sc` in `liveAt`. -/
-theorem liveAt_slab_fresh_from_large {st st' : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
+public theorem liveAt_slab_fresh_from_large {st st' : HeapState} {h poolBase : BitVec 64}
+    {poolCap : Nat}
     (hw : st.LayoutWf h poolBase poolCap) (hdb : st'.dataBase = st.dataBase)
     (hde : st'.dataEnd = st.dataEnd) (hlen : st'.pages.length = st.pages.length)
     {idx sc : Nat} (hidx : idx < st.numPages) (hsc : sc < numClasses)
@@ -1312,7 +1301,7 @@ theorem liveAt_slab_fresh_from_large {st st' : HeapState} {h poolBase : BitVec 6
     · rfl
 
 /-- Clearing the last live slot of a slab page to `pageInterior` erases that slot from `liveAt`. -/
-theorem liveAt_slab_reclaim_to_interior {st st' : HeapState} {h poolBase : BitVec 64}
+public theorem liveAt_slab_reclaim_to_interior {st st' : HeapState} {h poolBase : BitVec 64}
     {poolCap : Nat} (hw : st.LayoutWf h poolBase poolCap) (hdb : st'.dataBase = st.dataBase)
     (hde : st'.dataEnd = st.dataEnd) (hlen : st'.pages.length = st.pages.length)
     {idx sc slot : Nat} (hidx : idx < st.numPages)
@@ -1355,7 +1344,7 @@ theorem liveAt_slab_reclaim_to_interior {st st' : HeapState} {h poolBase : BitVe
     · rfl
 
 /-- When `st.liveAt = AllocMap.empty`, `st.Wf` automatically upgrades to `AllocWf`. -/
-theorem allocWf_of_empty {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
+public theorem allocWf_of_empty {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
     (hwf : st.Wf h poolBase poolCap) (hempty : st.liveAt = AllocMap.empty) :
     AllocWf st h poolBase poolCap := by
   have hnl := all_nonlive_of_liveAt_empty hwf hempty
@@ -1364,7 +1353,7 @@ theorem allocWf_of_empty {st : HeapState} {h poolBase : BitVec 64} {poolCap : Na
   · intro i hi hlg; exact absurd hlg (hnl i hi).1
 
 /-- Pure-Lean teardown for `AllocHeapInv`: collapses empty heap back to raw `region`. -/
-theorem AllocHeapInv.destroy {h poolBase : BitVec 64} {poolCap : Nat} {m : Mem 64}
+public theorem AllocHeapInv.destroy {h poolBase : BitVec 64} {poolCap : Nat} {m : Mem 64}
     (hm : AllocHeapInv h poolBase poolCap AllocMap.empty m) :
     region poolBase poolCap m :=
   HeapInv.destroy hm.toHeapInv
@@ -1408,7 +1397,7 @@ private theorem pageLarge_of_liveAt_ge_4096 {st : HeapState} {h poolBase : BitVe
     · rw [ite_eq_right hsl] at hlive; nomatch hlive
 
 /-- Helper: extracting `pageSlab` descriptor info from `st.liveAt` returning `some (<= 2048)`. -/
-theorem pageSlab_of_liveAt_le_2048 {st : HeapState} {h poolBase : BitVec 64}
+public theorem pageSlab_of_liveAt_le_2048 {st : HeapState} {h poolBase : BitVec 64}
     {poolCap i sc s : Nat} (hwf : st.Wf h poolBase poolCap) (hi : i < st.numPages)
     (hsc : sc < numClasses) (hs : s < slabCount sc)
     (hlive : st.liveAt (st.pageAddr i + BitVec.ofNat 64 (s * slabStride sc)) =
@@ -1443,7 +1432,8 @@ theorem pageSlab_of_liveAt_le_2048 {st : HeapState} {h poolBase : BitVec 64}
 /-- Black-box preservation of `SlabFreeBitWf` when `st'.SameLayout st` and `st'.liveAt` agrees
 with `st.liveAt` on every address outside `st.pageAddr pidx` (where `st'.pages[pidx]` is not
 `pageSlab`). -/
-theorem slabFreeBitWf_of_buddy_op {st st' : HeapState} {h poolBase : BitVec 64} {poolCap pidx : Nat}
+public theorem slabFreeBitWf_of_buddy_op {st st' : HeapState} {h poolBase : BitVec 64}
+    {poolCap pidx : Nat}
     (hwf : st.Wf h poolBase poolCap) (hwf' : st'.Wf h poolBase poolCap)
     (hsfb : SlabFreeBitWf st.pages) (hsame : st'.SameLayout st)
     (hpidx : pidx < st.numPages)
@@ -1519,7 +1509,7 @@ theorem slabFreeBitWf_of_buddy_op {st st' : HeapState} {h poolBase : BitVec 64} 
   rw [hfc_iff, hbm_eq]
   exact hsfb i hi_len hsl
 
-theorem liveAt_pageAddr_of_large {st : HeapState} {h poolBase : BitVec 64}
+public theorem liveAt_pageAddr_of_large {st : HeapState} {h poolBase : BitVec 64}
     {poolCap i : Nat} (hw : st.LayoutWf h poolBase poolCap) (hi : i < st.pages.length)
     (hlg : (st.pages.getD i default).state = pageLarge) :
     st.liveAt (st.pageAddr i) = some ((st.pages.getD i default).run_pages.toNat * pageSize) := by
@@ -1565,7 +1555,7 @@ private theorem largeDyadic_at_ne {st st' : HeapState} {h poolBase : BitVec 64}
     (st.pages.getD i default).run_pages.toNat by unfold pageSize at hrp0; omega).trans hr0, ha0⟩
 
 /-- Black-box preservation of `AllocWf` across a successful `c0_buddy_alloc` step. -/
-theorem allocWf_of_buddy_alloc {st st' : HeapState} {h poolBase : BitVec 64}
+public theorem allocWf_of_buddy_alloc {st st' : HeapState} {h poolBase : BitVec 64}
     {poolCap pidx ord : Nat}
     (hawf : AllocWf st h poolBase poolCap) (hwf' : st'.Wf h poolBase poolCap)
     (hsame : st'.SameLayout st) (hord : ord < numOrders)
@@ -1589,7 +1579,8 @@ theorem allocWf_of_buddy_alloc {st st' : HeapState} {h poolBase : BitVec 64}
 
 /-- Black-box preservation of `AllocWf` across a `c0_buddy_free` step (when `st.pages[pidx]` was
 `pageLarge` or `pageInterior`). -/
-theorem allocWf_of_buddy_free {st st' : HeapState} {h poolBase : BitVec 64} {poolCap pidx : Nat}
+public theorem allocWf_of_buddy_free {st st' : HeapState} {h poolBase : BitVec 64}
+    {poolCap pidx : Nat}
     (hawf : AllocWf st h poolBase poolCap) (hwf' : st'.Wf h poolBase poolCap)
     (hsame : st'.SameLayout st) (hp : pidx < st.numPages)
     (hnot_slab_old : (st.pages.getD pidx default).state ≠ pageSlab)
@@ -1633,7 +1624,7 @@ theorem allocWf_of_buddy_free {st st' : HeapState} {h poolBase : BitVec 64} {poo
   exact largeDyadic_at_ne hawf.1 hwf' hawf.2.2 hsame hp hagree hi hieq hlg'
 
 /-- Updating `live_allocs`/`live_bytes` on `C0HeapHdr` preserves `AllocWf` and `liveAt`. -/
-theorem allocWf_update_telemetry {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
+public theorem allocWf_update_telemetry {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
     (hawf : AllocWf st h poolBase poolCap) (la lb : BitVec 64) :
     let hdr' := C0HeapHdr.set_live_bytes (C0HeapHdr.set_live_allocs st.hdr la) lb
     let st' : HeapState := { st with hdr := hdr' }
@@ -1649,7 +1640,7 @@ theorem allocWf_update_telemetry {st : HeapState} {h poolBase : BitVec 64} {pool
     hawf.2.1, hawf.2.2⟩, rfl⟩
 
 /-- Pure post-state lemma for updating `free_cnt` on a slab page that stays partially free. -/
-theorem slab_set_fc_preserve {h poolBase : BitVec 64} {poolCap pidx scNat : Nat}
+public theorem slab_set_fc_preserve {h poolBase : BitVec 64} {poolCap pidx scNat : Nat}
     {st2 : HeapState} {pm0 pm2 : C0PageMeta} {bmNew : C0Arr (BitVec 64) 4} {newFc : BitVec 16}
     (hlay2 : st2.LayoutWf h poolBase poolCap) (hbm2 : st2.BuddyMetaWf)
     (hcov2 : AllPagesCovered st2.pages) (hnob2 : NoFreeBuddies st2.pages)
@@ -1730,7 +1721,7 @@ theorem slab_set_fc_preserve {h poolBase : BitVec 64} {poolCap pidx scNat : Nat}
     hlive3, hdata3⟩
 
 /-- Post-state helper after `c0_slab_push` / `c0_slab_unlink` preserving `AllocWf`. -/
-theorem allocWf_post_slab_dll {h poolBase : BitVec 64} {poolCap : Nat}
+public theorem allocWf_post_slab_dll {h poolBase : BitVec 64} {poolCap : Nat}
     {st2 st3 : HeapState} {pidx : Nat} {bmPidx : C0Arr (BitVec 64) 4}
     (hlay3 : st3.LayoutWf h poolBase poolCap) (hbm3 : st3.BuddyMetaWf)
     (hfp3_hdr : st3.hdr.free_pages = st2.hdr.free_pages)
@@ -1765,7 +1756,5 @@ theorem allocWf_post_slab_dll {h poolBase : BitVec 64} {poolCap : Nat}
     have hjp : j ≠ pidx := fun heq => by subst heq; rw [hp3_sl] at hlgj; nomatch hlgj
     have ⟨m1, _, m3, _, _⟩ := hmeta3 j hj hjp
     rw [m1] at hlgj; rw [m3]; exact hldy2 j hj hlgj
-
-end
 
 end LeanQbe.T.Std.Alloc.Proofs.Lib
