@@ -23,13 +23,18 @@ Whether it's discrepancies between CPUs
 ([example](https://github.com/AeneasVerif/kraken/issues/302)), Intel SDM
 providing contradictory or unclear
 documentation
-([example](https://github.com/intel/SDM/issues/131))
-([example](https://github.com/AeneasVerif/kraken/pull/89) which apparently also
+([example](https://github.com/intel/SDM/issues/131),
+[example](https://github.com/AeneasVerif/kraken/pull/89) which apparently also
 [confuses the NSA](https://github.com/NationalSecurityAgency/ghidra/issues/4282)),
 getting confidence in one's CPU semantics is completely
-nontrivial. We even found
-[issues](https://gitlab.com/qemu-project/qemu/-/work_items/4687) in
-[QEMU](https://gitlab.com/qemu-project/qemu/-/work_items/4688)!
+nontrivial. We even found issues in QEMU
+([1](https://gitlab.com/qemu-project/qemu/-/work_items/4687),
+[2](https://gitlab.com/qemu-project/qemu/-/work_items/4688)), in ACL2's x86
+semantics
+([1](https://github.com/acl2/acl2/issues/2122),
+[2](https://github.com/acl2/acl2/issues/2123)), and in SAIL
+([1](https://github.com/rems-project/sail-x86-from-acl2/issues/9),
+[2](https://github.com/rems-project/sail-x86-from-acl2/issues/8)).
 
 To alleviate trust concerns, Kraken provides a high-quality semantics:
 - intensive fuzzing and testing against the reference Intel SDE
