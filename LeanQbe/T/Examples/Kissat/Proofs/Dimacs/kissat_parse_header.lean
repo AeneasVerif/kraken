@@ -19,8 +19,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 set_option autoImplicit false
 set_option framecalc.check true
 
-public section
-
 namespace LeanQbe.T.Examples.Kissat.Proofs.Dimacs
 
 open LeanQbe.T
@@ -69,7 +67,7 @@ private theorem ge3_of_not_mod_sub_lt3 {cnf_ptr : BitVec 64} {j n : Nat}
     j + 3 ≤ n := by
   grind
 
-theorem kissat_parse_header_wp (Γ : Env)
+public theorem kissat_parse_header_wp (Γ : Env)
     (hSwc : Γ.Has "kissat_skip_ws_comments" kissatSkipWsCommentsSpec)
     (hWs1 : Γ.Has "kissat_skip_ws1" kissatSkipWs1Spec)
     (hNat : Γ.Has "kissat_read_nat" kissatReadNatSpec) :

@@ -26,19 +26,17 @@ from the per-function leaf WP proofs under `Proofs/Dimacs/*.lean`.
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Examples.Kissat.Proofs.Dimacs
 
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Src.Dimacs
 open LeanQbe.T.Examples.Kissat.Spec.Dimacs
 
-theorem specs_sigs :
+public theorem specs_sigs :
     Spec.Dimacs.specs.map SpecEntry.sig = Src.Dimacs.fns.map Fn.sig := rfl
 
 /-- Canonical segment certificate for `Kissat.Src.Dimacs` (`9` functions, `deps = []`). -/
-theorem cert :
+public theorem cert :
     SegCert ([] : List SpecEntry) Src.Dimacs.fns Spec.Dimacs.specs := fun Γ _ hSat => by
   have hWs := Spec.Dimacs.has_kissat_is_ws hSat
   have hDig := Spec.Dimacs.has_kissat_is_digit hSat

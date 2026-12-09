@@ -16,8 +16,6 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 set_option autoImplicit false
 set_option framecalc.check true
 
-public section
-
 namespace LeanQbe.T.Examples.Kissat.Proofs.Dimacs
 
 open LeanQbe.T
@@ -26,7 +24,7 @@ open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec.Dimacs
 open LeanQbe.T.Examples.Kissat.Src.Dimacs
 
-theorem kissat_is_digit_wp (Γ : Env) :
+public theorem kissat_is_digit_wp (Γ : Env) :
     ∀ xs m Q X, kissatIsDigitSpec xs m Q X →
       Func.wp Γ kissat_is_digit_body xs m Q X := by
   rintro ⟨b, ⟨⟩⟩ m Q X hQ

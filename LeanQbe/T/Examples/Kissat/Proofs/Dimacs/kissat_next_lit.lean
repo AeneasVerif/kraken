@@ -18,8 +18,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 set_option autoImplicit false
 set_option framecalc.check true
 
-public section
-
 namespace LeanQbe.T.Examples.Kissat.Proofs.Dimacs
 
 open LeanQbe.T
@@ -58,7 +56,7 @@ private theorem nextLitPure_pos_succ {mv k : Nat} {bs rest rest' : List UInt8} {
   simp only [beq_eq_false_iff_ne.mpr hnb, Bool.false_eq_true, ↓reduceIte, hp,
     Nat.add_sub_cancel]
 
-theorem kissat_next_lit_wp (Γ : Env)
+public theorem kissat_next_lit_wp (Γ : Env)
     (hSwc : Γ.Has "kissat_skip_ws_comments" kissatSkipWsCommentsSpec)
     (hNat : Γ.Has "kissat_read_nat" kissatReadNatSpec) :
     ∀ xs m Q X, kissatNextLitSpec xs m Q X →

@@ -27,9 +27,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Config
 open LeanQbe.T.Examples.Kissat.Spec.Tiers
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 
-public section
-
-theorem kissat_config_get_wp (Γ : Env)
+public theorem kissat_config_get_wp (Γ : Env)
     (hWmGet : Γ.Has "kissat_get_watermark" wmGetSpec) :
     ∀ a m Q X, configGetSpec a m Q X →
       Func.wp Γ Src.Config.kissat_config_get_body a m Q X := by
@@ -56,7 +54,5 @@ theorem kissat_config_get_wp (Γ : Env)
           ↓reduceIte] at hDec
         refine Eq.mpr ?_ (hQ ext' m' hInit' hEq hm)
         congr 2
-
-end
 
 end LeanQbe.T.Examples.Kissat.Proofs.Config

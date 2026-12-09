@@ -17,8 +17,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 set_option autoImplicit false
 set_option framecalc.check true
 
-public section
-
 namespace LeanQbe.T.Examples.Kissat.Proofs.Dimacs
 
 open LeanQbe.T
@@ -28,7 +26,7 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec.Dimacs
 open LeanQbe.T.Examples.Kissat.Src.Dimacs
 
-theorem kissat_skip_ws1_wp (Γ : Env)
+public theorem kissat_skip_ws1_wp (Γ : Env)
     (hWs : Γ.Has "kissat_is_ws" kissatIsWsSpec) :
     ∀ xs m Q X, kissatSkipWs1Spec xs m Q X →
       Func.wp Γ kissat_skip_ws1_body xs m Q X := by

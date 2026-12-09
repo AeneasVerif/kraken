@@ -90,9 +90,7 @@ local macro "cfg_preset_wp" body:ident hWmGet:ident hWmSet:ident
           exact hQ ext2 m2 hInit2 hp1 hp2 hp3 hp4 hm2
       · tactic => exact (by assumption : M6ExtInitOk _).1))
 
-public section
-
-theorem kissat_config_default_wp (Γ : Env)
+public theorem kissat_config_default_wp (Γ : Env)
     (hWmGet : Γ.Has "kissat_get_watermark" wmGetSpec)
     (hWmSet : Γ.Has "kissat_set_watermark" wmSetSpec) :
     ∀ a m Q X, configPresetSetSpec cfgDefault a m Q X →
@@ -100,7 +98,7 @@ theorem kissat_config_default_wp (Γ : Env)
   cfg_preset_wp Src.Config.kissat_config_default_body hWmGet hWmSet
     cfgDefault cfgPresetOk_default
 
-theorem kissat_config_plain_wp (Γ : Env)
+public theorem kissat_config_plain_wp (Γ : Env)
     (hWmGet : Γ.Has "kissat_get_watermark" wmGetSpec)
     (hWmSet : Γ.Has "kissat_set_watermark" wmSetSpec) :
     ∀ a m Q X, configPresetSetSpec cfgPlain a m Q X →
@@ -108,7 +106,7 @@ theorem kissat_config_plain_wp (Γ : Env)
   cfg_preset_wp Src.Config.kissat_config_plain_body hWmGet hWmSet
     cfgPlain cfgPresetOk_plain
 
-theorem kissat_config_basic_wp (Γ : Env)
+public theorem kissat_config_basic_wp (Γ : Env)
     (hWmGet : Γ.Has "kissat_get_watermark" wmGetSpec)
     (hWmSet : Γ.Has "kissat_set_watermark" wmSetSpec) :
     ∀ a m Q X, configPresetSetSpec cfgBasic a m Q X →
@@ -116,7 +114,7 @@ theorem kissat_config_basic_wp (Γ : Env)
   cfg_preset_wp Src.Config.kissat_config_basic_body hWmGet hWmSet
     cfgBasic cfgPresetOk_basic
 
-theorem kissat_config_sat_wp (Γ : Env)
+public theorem kissat_config_sat_wp (Γ : Env)
     (hWmGet : Γ.Has "kissat_get_watermark" wmGetSpec)
     (hWmSet : Γ.Has "kissat_set_watermark" wmSetSpec) :
     ∀ a m Q X, configPresetSetSpec cfgSat a m Q X →
@@ -124,14 +122,12 @@ theorem kissat_config_sat_wp (Γ : Env)
   cfg_preset_wp Src.Config.kissat_config_sat_body hWmGet hWmSet
     cfgSat cfgPresetOk_sat
 
-theorem kissat_config_unsat_wp (Γ : Env)
+public theorem kissat_config_unsat_wp (Γ : Env)
     (hWmGet : Γ.Has "kissat_get_watermark" wmGetSpec)
     (hWmSet : Γ.Has "kissat_set_watermark" wmSetSpec) :
     ∀ a m Q X, configPresetSetSpec cfgUnsat a m Q X →
       Func.wp Γ Src.Config.kissat_config_unsat_body a m Q X := by
   cfg_preset_wp Src.Config.kissat_config_unsat_body hWmGet hWmSet
     cfgUnsat cfgPresetOk_unsat
-
-end
 
 end LeanQbe.T.Examples.Kissat.Proofs.Config
