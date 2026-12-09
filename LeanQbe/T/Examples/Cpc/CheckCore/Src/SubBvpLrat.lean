@@ -159,59 +159,127 @@ u64 cpc_bv_accum_expr(u64 work_ptr, u32 root_tid, u64 sign,
   u64 *stk = (u64 *)scratch_ptr;
   u64 stk_mul = scratch_ptr + 512ULL;
   u64 *tmp_m = (u64 *)(scratch_ptr + 768ULL);
+  u64 *tmp_m2 = (u64 *)(scratch_ptr + 800ULL);
   u64 *soa = (u64 *)(scratch_ptr + 1024ULL);
   u64 acc_len = tmp_m[3];
-  stk[0] = (u64)root_tid;
+  stk[0] = (u64)root_tid | ((u64)CPC_NONE_ID << 32ULL);
   stk[1] = sign;
   u64 sp = 1ULL;
-  u64 budget = ((u64)st->total_nodes << 2ULL) + 64ULL;
+  u64 budget = ((u64)st->total_nodes << 4ULL) + (cap << 2ULL) + 256ULL;
   while (sp > 0ULL && budget > 0ULL) {
     budget = budget - 1ULL;
     sp = sp - 1ULL;
-    u32 tid = (u32)stk[sp << 1ULL];
+    u64 packed = stk[sp << 1ULL];
+    u32 tid1 = (u32)(packed & 0xFFFFFFFFULL);
+    u32 tid2 = (u32)(packed >> 32ULL);
     u64 sc = stk[(sp << 1ULL) + 1ULL];
-    u32 is_var = 0u;
+    u32 is_var1 = 0u;
     u64 v = 0ULL;
     while (v < n_vars) {
-      if (cpc_aux_rd32(vmap_ptr, (1ULL + v) << 2ULL) == (u64)tid) {
-        is_var = 1u;
+      if (cpc_aux_rd32(vmap_ptr, (1ULL + v) << 2ULL) == (u64)tid1) {
+        is_var1 = 1u;
         v = n_vars;
       } else {
         v = v + 1ULL;
       }
     }
-    const CpcNodeRec *nr = (const CpcNodeRec *)cpc_node_addr(in0_ptr, cert_ptr, tid);
-    u32 op = nr->op_ar & 0xFFFFu;
-    u32 ar = nr->op_ar >> 16u;
-    if (is_var == 0u && ar == CPC_AR_INLINE2 && op == CPC_OP_BV_ADD) {
+    const CpcNodeRec *nr1 = (const CpcNodeRec *)cpc_node_addr(in0_ptr, cert_ptr, tid1);
+    u32 op1 = nr1->op_ar & 0xFFFFu;
+    u32 ar1 = nr1->op_ar >> 16u;
+    if (is_var1 == 0u && ar1 == CPC_AR_INLINE2 && op1 == CPC_OP_BV_ADD) {
       if (sp + 2ULL > 32ULL) { return 0xFFFFFFFFFFFFFFFFULL; }
-      stk[sp << 1ULL] = (u64)nr->a0;
+      u64 hi2 = (u64)tid2 << 32ULL;
+      stk[sp << 1ULL] = (u64)nr1->a0 | hi2;
       stk[(sp << 1ULL) + 1ULL] = sc;
-      stk[(sp + 1ULL) << 1ULL] = (u64)nr->a1;
+      stk[(sp + 1ULL) << 1ULL] = (u64)nr1->a1 | hi2;
       stk[((sp + 1ULL) << 1ULL) + 1ULL] = sc;
       sp = sp + 2ULL;
-    } else if (is_var == 0u && ar == CPC_AR_INLINE2 && op == CPC_OP_BV_SUB) {
+    } else if (is_var1 == 0u && ar1 == CPC_AR_INLINE2 && op1 == CPC_OP_BV_SUB) {
       if (sp + 2ULL > 32ULL) { return 0xFFFFFFFFFFFFFFFFULL; }
-      stk[sp << 1ULL] = (u64)nr->a0;
+      u64 hi2 = (u64)tid2 << 32ULL;
+      stk[sp << 1ULL] = (u64)nr1->a0 | hi2;
       stk[(sp << 1ULL) + 1ULL] = sc;
-      stk[(sp + 1ULL) << 1ULL] = (u64)nr->a1;
+      stk[(sp + 1ULL) << 1ULL] = (u64)nr1->a1 | hi2;
       stk[((sp + 1ULL) << 1ULL) + 1ULL] = sc * 0xFFFFFFFFFFFFFFFFULL;
       sp = sp + 2ULL;
-    } else if (is_var == 0u && ar == CPC_AR_INLINE1 && op == CPC_OP_BV_NEG) {
+    } else if (is_var1 == 0u && ar1 == CPC_AR_INLINE1 && op1 == CPC_OP_BV_NEG) {
       if (sp >= 32ULL) { return 0xFFFFFFFFFFFFFFFFULL; }
-      stk[sp << 1ULL] = (u64)nr->a0;
+      u64 hi2 = (u64)tid2 << 32ULL;
+      stk[sp << 1ULL] = (u64)nr1->a0 | hi2;
       stk[(sp << 1ULL) + 1ULL] = sc * 0xFFFFFFFFFFFFFFFFULL;
       sp = sp + 1ULL;
-    } else {
-      if (acc_len >= cap) { return 0xFFFFFFFFFFFFFFFFULL; }
-      if (cpc_bv_read_monom(work_ptr, tid, vmap_ptr, n_vars, stk_mul,
-                            scratch_ptr + 768ULL) == 0ULL) {
-        return 0xFFFFFFFFFFFFFFFFULL;
+    } else if (tid2 == CPC_NONE_ID) {
+      if (is_var1 == 0u && ar1 == CPC_AR_INLINE2 && op1 == CPC_OP_BV_MUL) {
+        if (sp >= 32ULL) { return 0xFFFFFFFFFFFFFFFFULL; }
+        stk[sp << 1ULL] = (u64)nr1->a0 | ((u64)nr1->a1 << 32ULL);
+        stk[(sp << 1ULL) + 1ULL] = sc;
+        sp = sp + 1ULL;
+      } else {
+        if (acc_len >= cap) { return 0xFFFFFFFFFFFFFFFFULL; }
+        if (cpc_bv_read_monom(work_ptr, tid1, vmap_ptr, n_vars, stk_mul,
+                              scratch_ptr + 768ULL) == 0ULL) {
+          return 0xFFFFFFFFFFFFFFFFULL;
+        }
+        soa[acc_len] = sc * tmp_m[0];
+        soa[cap + acc_len] = tmp_m[1];
+        soa[(cap << 1ULL) + acc_len] = tmp_m[2];
+        acc_len = acc_len + 1ULL;
       }
-      soa[acc_len] = sc * tmp_m[0];
-      soa[cap + acc_len] = tmp_m[1];
-      soa[(cap << 1ULL) + acc_len] = tmp_m[2];
-      acc_len = acc_len + 1ULL;
+    } else {
+      u32 is_var2 = 0u;
+      u64 v2 = 0ULL;
+      while (v2 < n_vars) {
+        if (cpc_aux_rd32(vmap_ptr, (1ULL + v2) << 2ULL) == (u64)tid2) {
+          is_var2 = 1u;
+          v2 = n_vars;
+        } else {
+          v2 = v2 + 1ULL;
+        }
+      }
+      const CpcNodeRec *nr2 = (const CpcNodeRec *)cpc_node_addr(in0_ptr, cert_ptr, tid2);
+      u32 op2 = nr2->op_ar & 0xFFFFu;
+      u32 ar2 = nr2->op_ar >> 16u;
+      if (is_var2 == 0u && ar2 == CPC_AR_INLINE2 && op2 == CPC_OP_BV_ADD) {
+        if (sp + 2ULL > 32ULL) { return 0xFFFFFFFFFFFFFFFFULL; }
+        u64 lo1 = (u64)tid1;
+        stk[sp << 1ULL] = lo1 | ((u64)nr2->a0 << 32ULL);
+        stk[(sp << 1ULL) + 1ULL] = sc;
+        stk[(sp + 1ULL) << 1ULL] = lo1 | ((u64)nr2->a1 << 32ULL);
+        stk[((sp + 1ULL) << 1ULL) + 1ULL] = sc;
+        sp = sp + 2ULL;
+      } else if (is_var2 == 0u && ar2 == CPC_AR_INLINE2 && op2 == CPC_OP_BV_SUB) {
+        if (sp + 2ULL > 32ULL) { return 0xFFFFFFFFFFFFFFFFULL; }
+        u64 lo1 = (u64)tid1;
+        stk[sp << 1ULL] = lo1 | ((u64)nr2->a0 << 32ULL);
+        stk[(sp << 1ULL) + 1ULL] = sc;
+        stk[(sp + 1ULL) << 1ULL] = lo1 | ((u64)nr2->a1 << 32ULL);
+        stk[((sp + 1ULL) << 1ULL) + 1ULL] = sc * 0xFFFFFFFFFFFFFFFFULL;
+        sp = sp + 2ULL;
+      } else if (is_var2 == 0u && ar2 == CPC_AR_INLINE1 && op2 == CPC_OP_BV_NEG) {
+        if (sp >= 32ULL) { return 0xFFFFFFFFFFFFFFFFULL; }
+        stk[sp << 1ULL] = (u64)tid1 | ((u64)nr2->a0 << 32ULL);
+        stk[(sp << 1ULL) + 1ULL] = sc * 0xFFFFFFFFFFFFFFFFULL;
+        sp = sp + 1ULL;
+      } else {
+        if (acc_len >= cap) { return 0xFFFFFFFFFFFFFFFFULL; }
+        if (cpc_bv_read_monom(work_ptr, tid1, vmap_ptr, n_vars, stk_mul,
+                              scratch_ptr + 800ULL) == 0ULL) {
+          return 0xFFFFFFFFFFFFFFFFULL;
+        }
+        if (cpc_bv_read_monom(work_ptr, tid2, vmap_ptr, n_vars, stk_mul,
+                              scratch_ptr + 768ULL) == 0ULL) {
+          return 0xFFFFFFFFFFFFFFFFULL;
+        }
+        u64 m0 = tmp_m2[1] + tmp_m[1];
+        u64 m1 = tmp_m2[2] + tmp_m[2];
+        if (((m0 | m1) & 0x8080808080808080ULL) != 0ULL) {
+          return 0xFFFFFFFFFFFFFFFFULL;
+        }
+        soa[acc_len] = (sc * tmp_m2[0]) * tmp_m[0];
+        soa[cap + acc_len] = m0;
+        soa[(cap << 1ULL) + acc_len] = m1;
+        acc_len = acc_len + 1ULL;
+      }
     }
   }
   if (sp != 0ULL) {
@@ -823,11 +891,8 @@ u64 cpc_check_sub_lrat(u64 work_ptr, u64 step_ptr) {
   u64 aux_base = cert_ptr + cpc_cert_aux_off(cert_ptr);
   u64 aux_bytes = (u64)ch->aux_bytes;
   const CpcStepHdr *sh = (const CpcStepHdr *)step_ptr;
-  u32 opc = sh->opc_flags & 0xFFFFu;
-  u32 flags = sh->opc_flags >> 16u;
   u32 np = sh->n_prem;
-  u32 na = sh->n_arg;
-  if (opc != CPC_STEP_SUB_LRAT || flags != 0u || na != 6u) {
+  if (sh->opc_flags != CPC_STEP_SUB_LRAT || sh->n_arg != 6u) {
     return 0ULL;
   }
   u64 aidx = 4ULL + (u64)np;
@@ -846,23 +911,8 @@ u64 cpc_check_sub_lrat(u64 work_ptr, u64 step_ptr) {
   u64 sub_wlen = ((st->work_len - st->scratch_off) >> 3ULL) << 3ULL;
   if (sub_wlen > 0x40000000ULL) { sub_wlen = 0x40000000ULL; }
   if (sub_wlen < 256ULL) { return 0ULL; }
-  u64 lm_ptr = aux_base + lm_off;
-  u64 i = 0ULL;
-  while (i < n_lits) {
-    u64 v = cpc_aux_rd32(lm_ptr, i << 3ULL);
-    u64 tid = cpc_aux_rd32(lm_ptr, (i << 3ULL) + 4ULL);
-    if (v == 0ULL || tid >= (u64)st->total_nodes) { return 0ULL; }
-    if (cpc_node_spack(in0_ptr, cert_ptr, (u32)tid) != CPC_SPACK_BOOL) { return 0ULL; }
-    u64 j = 0ULL;
-    while (j < i) {
-      if (cpc_aux_rd32(lm_ptr, j << 3ULL) == v) { return 0ULL; }
-      j = j + 1ULL;
-    }
-    i = i + 1ULL;
-  }
   u64 dim_ptr = aux_base + dim_off;
   u64 dim_end = dim_ptr + dim_len;
-  u64 lrat_ptr = aux_base + lrat_off;
   u64 scr = work_ptr + st->scratch_off;
   if (lb_parse_dimacs_header(dim_ptr, dim_end, scr) == 0ULL) {
     return 0ULL;
@@ -871,34 +921,168 @@ u64 cpc_check_sub_lrat(u64 work_ptr, u64 step_ptr) {
   u64 mv = hdr[0];
   u64 nc = hdr[1];
   u64 cur_ptr = hdr[9];
-  u64 out_ptr = scr + 80ULL;
-  u64 *info = (u64 *)(scr + 96ULL);
-  u64 cl_buf = scr + 128ULL;
-  u64 cl_cap = (sub_wlen - 128ULL) >> 3ULL;
-  if (cl_cap == 0ULL) { return 0ULL; }
-  const u32 *fact_arr = (const u32 *)(work_ptr + st->fact_off);
-  u64 ci = 0ULL;
-  while (ci < nc) {
-    if (cpc_lrat_parse_clause(cur_ptr, dim_end, mv, cl_buf, cl_cap, out_ptr) == 0ULL) {
+  u64 tot_nodes = (u64)st->total_nodes;
+  u64 v2t_bytes = ((mv + 2ULL) >> 1ULL) << 3ULL;
+  u64 mark_bytes = tot_nodes << 3ULL;
+  if (v2t_bytes > sub_wlen - 128ULL) { return 0ULL; }
+  if (mark_bytes >= (sub_wlen - 128ULL) - v2t_bytes) { return 0ULL; }
+  u32 *var_to_tid = (u32 *)(scr + 128ULL);
+  u64 *mark = (u64 *)(scr + 128ULL + v2t_bytes);
+  u64 cl_buf = scr + 128ULL + v2t_bytes + mark_bytes;
+  u64 cl_cap = ((sub_wlen - 128ULL) - v2t_bytes - mark_bytes) >> 3ULL;
+  u64 vk = 0ULL;
+  while (vk <= mv) {
+    var_to_tid[vk] = CPC_NONE_ID;
+    vk = vk + 1ULL;
+  }
+  u64 lm_ptr = aux_base + lm_off;
+  u64 i = 0ULL;
+  while (i < n_lits) {
+    u64 v = cpc_aux_rd32(lm_ptr, i << 3ULL);
+    u64 tid = cpc_aux_rd32(lm_ptr, (i << 3ULL) + 4ULL);
+    if (v < 1ULL || v > mv || tid >= tot_nodes) { return 0ULL; }
+    if (cpc_node_spack(in0_ptr, cert_ptr, (u32)tid) != CPC_SPACK_BOOL) {
       return 0ULL;
     }
-    const u64 *out = (const u64 *)out_ptr;
+    if (var_to_tid[v] != CPC_NONE_ID) { return 0ULL; }
+    var_to_tid[v] = (u32)tid;
+    i = i + 1ULL;
+  }
+  u64 mk = 0ULL;
+  while (mk < tot_nodes) {
+    mark[mk] = 0ULL;
+    mk = mk + 1ULL;
+  }
+  const CpcProbHdr *ph = (const CpcProbHdr *)in0_ptr;
+  u64 prob_n_nodes = (u64)ph->n_nodes;
+  u64 prob_node_base = in0_ptr + CPC_PROB_HDR_BYTES +
+    (((u64)ph->n_sorts + (u64)ph->n_syms) << 4ULL);
+  u64 cert_node_base = cert_ptr + CPC_CERT_HDR_BYTES +
+    (((u64)ch->n_sorts_x + (u64)ch->n_syms_x) << 4ULL);
+  const u32 *fact_arr = (const u32 *)(work_ptr + st->fact_off);
+  u64 *cl = (u64 *)cl_buf;
+  u64 ci = 0ULL;
+  while (ci < nc) {
+    if (cpc_lrat_parse_clause(cur_ptr, dim_end, mv, cl_buf, cl_cap, scr + 80ULL) == 0ULL) {
+      return 0ULL;
+    }
+    const u64 *out = (const u64 *)(scr + 80ULL);
     u64 n_cl = out[0];
     cur_ptr = out[1];
-    info[0] = cl_buf;
-    info[1] = n_cl;
-    info[2] = n_lits;
-    u32 entailed = 0u;
-    u32 p = 0u;
-    while (p < np && entailed == 0u) {
-      u32 pid = cpc_rd_u32(step_ptr, 4ULL + (u64)p);
-      u32 ftid = fact_arr[pid];
-      if (ftid < st->total_nodes) {
-        if (cpc_lrat_formula_entails_cl(work_ptr, lm_ptr, scr + 96ULL, ftid) == 1ULL) {
-          entailed = 1u;
+    u64 stamp = ci + 1ULL;
+    u64 j = 0ULL;
+    while (j < n_cl) {
+      u64 code = cl[j];
+      u64 v = code >> 1ULL;
+      u32 mtid = var_to_tid[v];
+      if (mtid != CPC_NONE_ID) {
+        u64 old_m = mark[mtid];
+        if ((code & 1ULL) == 0ULL) {
+          mark[mtid] = (old_m & 0xFFFFFFFF00000000ULL) | stamp;
+        } else {
+          mark[mtid] = (old_m & 0x00000000FFFFFFFFULL) | (stamp << 32ULL);
         }
       }
-      p = p + 1u;
+      j = j + 1ULL;
+    }
+    u32 entailed = 0u;
+    u32 hint_p = (ci < (u64)np) ? (u32)ci : np;
+    u32 try_idx = 0u;
+    while (try_idx <= np && entailed == 0u) {
+      u32 p = (try_idx == 0u) ? hint_p : (try_idx - 1u);
+      if (p < np) {
+        u32 pid = cpc_rd_u32(step_ptr, 4ULL + (u64)p);
+        u32 ftid = fact_arr[pid];
+        if ((u64)ftid < tot_nodes) {
+          u32 mode = 0u;
+          u32 fa0 = 0u;
+          u32 fa1 = 0u;
+          if ((mark[ftid] & 0xFFFFFFFFULL) == stamp) {
+            entailed = 1u;
+          } else {
+            u64 faddr = ((u64)ftid < prob_n_nodes)
+              ? (prob_node_base + ((u64)ftid << 4ULL))
+              : (cert_node_base + (((u64)ftid - prob_n_nodes) << 4ULL));
+            const CpcNodeRec *fnr = (const CpcNodeRec *)faddr;
+            u32 fop_ar = fnr->op_ar;
+            fa0 = fnr->a0;
+            fa1 = fnr->a1;
+            if (fop_ar == (CPC_OP_NOT | (CPC_AR_INLINE1 << 16u))) {
+              if ((mark[fa0] >> 32ULL) == stamp) { entailed = 1u; }
+            } else if (fop_ar == (CPC_OP_AND | (CPC_AR_INLINE2 << 16u))) {
+              mode = 1u;
+            } else if (fop_ar == (CPC_OP_AND | (CPC_AR_POOLED << 16u))) {
+              mode = 2u;
+            } else if (fop_ar == (CPC_OP_OR | (CPC_AR_POOLED << 16u))) {
+              mode = 3u;
+            } else if (fop_ar == (CPC_OP_OR | (CPC_AR_INLINE2 << 16u))) {
+              mode = 4u;
+            }
+          }
+          if (mode != 0u) {
+            u64 pbase = ((u64)ftid < prob_n_nodes)
+              ? (prob_node_base + (prob_n_nodes << 4ULL))
+              : (cert_node_base + ((u64)ch->n_nodes_x << 4ULL));
+            u32 n_ch = (mode == 1u) ? 2u : fa1;
+            u32 cur = ftid;
+            u32 k = 0u;
+            u32 done = 0u;
+            u64 budget = tot_nodes + (u64)fa1 + 2ULL;
+            while (budget > 0ULL && done == 0u) {
+              budget = budget - 1ULL;
+              u32 chk = cur;
+              u32 have_chk = 1u;
+              u32 last_ch = 0u;
+              if (mode == 4u) {
+                u64 caddr = ((u64)cur < prob_n_nodes)
+                  ? (prob_node_base + ((u64)cur << 4ULL))
+                  : (cert_node_base + (((u64)cur - prob_n_nodes) << 4ULL));
+                const CpcNodeRec *cnr = (const CpcNodeRec *)caddr;
+                if (cnr->op_ar == (CPC_OP_OR | (CPC_AR_INLINE2 << 16u))) {
+                  chk = cnr->a0;
+                  cur = cnr->a1;
+                } else {
+                  last_ch = 1u;
+                }
+              } else if (k >= n_ch) {
+                have_chk = 0u;
+                done = 1u;
+                if (mode == 3u) { entailed = 1u; }
+              } else {
+                chk = (mode == 1u) ? ((k == 0u) ? fa0 : fa1)
+                                   : cpc_rd_u32(pbase, (u64)fa0 + (u64)k);
+                k = k + 1u;
+              }
+              if (have_chk == 1u) {
+                u64 hit = 0ULL;
+                if ((mark[chk] & 0xFFFFFFFFULL) == stamp) {
+                  hit = 1ULL;
+                } else {
+                  u64 xaddr = ((u64)chk < prob_n_nodes)
+                    ? (prob_node_base + ((u64)chk << 4ULL))
+                    : (cert_node_base + (((u64)chk - prob_n_nodes) << 4ULL));
+                  const CpcNodeRec *xnr = (const CpcNodeRec *)xaddr;
+                  if (xnr->op_ar == (CPC_OP_NOT | (CPC_AR_INLINE1 << 16u))) {
+                    if ((mark[xnr->a0] >> 32ULL) == stamp) { hit = 1ULL; }
+                  }
+                }
+                if (mode <= 2u) {
+                  if (hit == 1ULL) {
+                    entailed = 1u;
+                    done = 1u;
+                  }
+                } else if (hit == 0ULL) {
+                  done = 1u;
+                } else if (last_ch == 1u) {
+                  entailed = 1u;
+                  done = 1u;
+                }
+              }
+            }
+          }
+        }
+      }
+      try_idx = try_idx + 1u;
     }
     if (entailed == 0u) { return 0ULL; }
     ci = ci + 1ULL;
@@ -906,7 +1090,7 @@ u64 cpc_check_sub_lrat(u64 work_ptr, u64 step_ptr) {
   if (cpc_lrat_skip_ws_comments(cur_ptr, dim_end) != dim_end) {
     return 0ULL;
   }
-  u64 lr = lrat_check_bytes(dim_ptr, dim_len, lrat_ptr, lrat_len, scr, sub_wlen);
+  u64 lr = lrat_check_bytes(dim_ptr, dim_len, aux_base + lrat_off, lrat_len, scr, sub_wlen);
   return (lr == 1ULL) ? 1ULL : 0ULL;
 }
 "
