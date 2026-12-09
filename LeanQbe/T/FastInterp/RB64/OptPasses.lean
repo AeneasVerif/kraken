@@ -989,15 +989,17 @@ def memAddrSlot? : Instr → Option Slot
   | _ => none
 
 /-- Check whether a folded address-mode instruction packs inline into `Pack64`.
-When `truncSt4 := true`, additionally enables existing `op 66` (`ld1x`) for `add → lbu`. -/
-def isPrimaryPackableAmode (truncSt4 : Bool) : Instr → Bool
+Mirrors `PR-R67-1`: admits all 12 flat packed address-mode encodings unconditionally
+(`ld8x`/`st8x`/`ld4x`/`st4x`/`ld1x`/`st1x` and displaced `ld`/`sd`/`lwu`/`sw`/`lbu`/`sb`). -/
+def isPrimaryPackableAmode (_truncSt4 : Bool) : Instr → Bool
   | .amode (.ld8x d b i disp) | .amode (.st8x d b i disp)
-  | .amode (.ld4x d b i disp) | .amode (.st4x d b i disp) =>
-    d.toNat < 256 && b.toNat < 256 && i.toNat < 256 && disp.toNat < 2 ^ 32
-  | .core (.lwu d b disp) =>
-    disp != 0 && d.toNat < 256 && b.toNat < 256 && disp.toNat < 2 ^ 32
-  | .amode (.ld1x d b i disp) =>
-    truncSt4 && d.toNat < 256 && b.toNat < 256 && i.toNat < 256 && disp.toNat < 2 ^ 32
+  | .amode (.ld4x d b i disp) | .amode (.st4x d b i disp)
+  | .amode (.ld1x d b i disp) | .amode (.st1x d b i disp) =>
+    amodeRegOk d && amodeRegOk b && amodeRegOk i && amodeDispOk disp
+  | .core (.ld d b disp) | .core (.sd d b disp)
+  | .core (.lwu d b disp) | .core (.sw d b disp)
+  | .core (.lbu d b disp) | .core (.sb d b disp) =>
+    amodeRegOk d && amodeRegOk b && amodeDispOk disp
   | _ => false
 
 /-- `FUSEAMODE-BIGNUM-GUARD`: True iff `slice[k0..k0+2]` forms a non-target `op 60`
@@ -1032,14 +1034,59 @@ def isOp38SuperAt (slice : Array Instr) (targets : Array Bool)
         !(liveBitGet (origLive.getD (k0 + 3) #[]) d2.toNat)
     | _, _ => false
 
-/-- `FUSEAMODE-BIGNUM-GUARD`: Guard against cannibalizing `op 60` or `op 38` superops. -/
+/-- `PR-R67-1`: True iff `slice[k0..k0+2]` forms a non-target `op 54` (`addM64 + ld1 + jeqI8`)
+single-dispatch chained superop (`skipDead = 0`). `jeqI8` lowers from `.core (.beqz ..)` or
+`.fbr (.jeqi ..)` with `imm < 256`. -/
+def isOp54SuperAt (slice : Array Instr) (targets : Array Bool) (k0 : Nat) : Bool :=
+  k0 + 2 < slice.size && !(targets.getD (k0 + 1) false) && !(targets.getD (k0 + 2) false) &&
+    match slice.getD k0 .trap, slice.getD (k0 + 1) .trap with
+    | .core (.add d1 a1 a2), .core (.lbu d2 p 0) =>
+      let regsOk :=
+        amodeRegOk d1 && amodeRegOk a1 && amodeRegOk a2 &&
+          amodeRegOk d2 && amodeRegOk p && d1 == p
+      if !regsOk then false
+      else
+        match slice.getD (k0 + 2) .trap with
+        | .core (.beqz a _) => amodeRegOk a && d2 == a
+        | .fbr (.jeqi a imm _) => amodeRegOk a && d2 == a && imm < 256
+        | _ => false
+    | _, _ => false
+
+/-- `PR-R67-1`: Syntactic check for a non-target `op 40` (`addM64 + movI32 + st1`) triple. -/
+def isOp40ShapeAt (slice : Array Instr) (targets : Array Bool) (k0 : Nat) : Bool :=
+  k0 + 3 < slice.size && !(targets.getD (k0 + 1) false) && !(targets.getD (k0 + 2) false) &&
+    match slice.getD k0 .trap, slice.getD (k0 + 1) .trap, slice.getD (k0 + 2) .trap with
+    | .core (.add d1 a1 a2), .core (.movi d2 imm), .core (.sb v dst 0) =>
+      amodeRegOk d1 && amodeRegOk a1 && amodeRegOk a2 &&
+        amodeRegOk d2 && amodeRegOk v && amodeRegOk dst &&
+        imm ≤ 0xffffffff && d1 != d2 && d2 == v && d1 == dst
+    | _, _, _ => false
+
+/-- `PR-R67-1`: Exact `skipDead = 1` liveness check for `op 40` (`d1` dead after the triple). -/
+def isOp40SuperAt (slice : Array Instr) (targets : Array Bool)
+    (origLive : Array (Array UInt64)) (k0 : Nat) : Bool :=
+  isOp40ShapeAt slice targets k0 &&
+    match slice.getD k0 .trap with
+    | .core (.add d1 ..) => !(liveBitGet (origLive.getD (k0 + 3) #[]) d1.toNat)
+    | _ => false
+
+/-- `FUSEAMODE-BIGNUM-GUARD` + `PR-R67-1`: Guard against cannibalizing chained `op 60`/`op 38`/
+`op 54`/`op 40` superops. -/
 def blocksChainedSuperOp (slice : Array Instr) (targets : Array Bool)
     (origLive : Array (Array UInt64)) (k : Nat) (ins fIns : Instr) : Bool :=
   match ins, fIns with
-  | .core (.ld _ _ 0), .amode (.ld8x ..) =>
+  | .core (.ld _ _ 0), .amode (.ld8x ..)
+  | .core (.ld _ _ 0), .core (.ld ..) =>
     k > 0 && (isOp60SuperAt slice targets (k - 1) || isOp38SuperAt slice targets origLive (k - 1))
-  | .core (.sd _ _ 0), .amode (.st8x ..) =>
+  | .core (.sd _ _ 0), .amode (.st8x ..)
+  | .core (.sd _ _ 0), .core (.sd ..) =>
     k ≥ 2 && isOp38SuperAt slice targets origLive (k - 2)
+  | .core (.lbu _ _ 0), .amode (.ld1x ..)
+  | .core (.lbu _ _ 0), .core (.lbu ..) =>
+    k > 0 && isOp54SuperAt slice targets (k - 1)
+  | .core (.sb _ _ 0), .amode (.st1x ..)
+  | .core (.sb _ _ 0), .core (.sb ..) =>
+    k ≥ 2 && isOp40SuperAt slice targets origLive (k - 2)
   | _, _ => false
 
 /-- Pure single-def instructions eligible for dead-def elimination in `fuseAmode`.
@@ -1132,11 +1179,11 @@ def foldAmodeSliceRaw (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
   let ns := fn.numSlots.toNat
   let targets := computeTargets fn.entry.toNat slice
   let envs := computeAmodeEnvs fns fn slice
-  let hasOp38Cand : Bool := Id.run do
+  let hasChainedCand : Bool := Id.run do
     for k0 in [:n] do
-      if isOp38ShapeAt slice targets k0 then return true
+      if isOp38ShapeAt slice targets k0 || isOp40ShapeAt slice targets k0 then return true
     return false
-  let origLive := if hasOp38Cand then computeLiveHintsBits fns fn slice else #[]
+  let origLive := if hasChainedCand then computeLiveHintsBits fns fn slice else #[]
   let (tent, addrOnly, defPc, valDefPc, anyTent) := Id.run do
     let mut out : Array Instr := Array.mkEmpty n
     let mut aOnly : Array Instr := Array.mkEmpty n
@@ -1267,6 +1314,43 @@ def foldAmodeSliceRaw (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
       return (out, keptAny, TruncSt4Stats.mk nSt4 nSt1 nLd1x)
     (finalOut, anyKept, st)
 
+/-- Width in bytes (`4` or `1`) preserved by an in-place self-truncation instruction, if any. -/
+def selfTruncWidth? : Instr → Option UInt8
+  | .core (.zextw d a) => if d == a then some 4 else none
+  | .core (.andi d a m) =>
+    if d == a then
+      if (m &&& 0xffffffff) == 0xffffffff then some 4
+      else if (m &&& 0xff) == 0xff then some 1
+      else none
+    else none
+  | _ => none
+
+/-- Check whether `storeIns` is a 4-byte or 1-byte store whose value slot is `d` and whose
+address slot(s) do not read `d`, so an immediately preceding self-truncation of `d` is redundant. -/
+def isNarrowStoreOf (d : Slot) (storeIns : Instr) (truncW : UInt8) : Bool :=
+  match storeIns with
+  | .core (.sw v b _) => truncW == 4 && v == d && b != d
+  | .amode (.st4x v b i _) => truncW == 4 && v == d && b != d && i != d
+  | .core (.sb v b _) => (truncW == 1 || truncW == 4) && v == d && b != d
+  | .amode (.st1x v b i _) => (truncW == 1 || truncW == 4) && v == d && b != d && i != d
+  | _ => false
+
+/-- True iff `slice[k]` is an in-place self-truncation of slot `d` immediately feeding a narrow
+store of `d` at non-target, non-protected `k + 1`, with `d` dead at `k + 2`. -/
+def isSelfTruncStorePair (slice : Array Instr) (targets prot : Array Bool)
+    (liveBits : Array (Array UInt64)) (k : Nat) : Bool :=
+  k + 2 < slice.size &&
+  !(targets.getD (k + 1) true) &&
+  !(prot.getD (k + 1) false) &&
+  match selfTruncWidth? (slice.getD k .trap) with
+  | some w =>
+    match slice.getD k .trap with
+    | .core (.zextw d _) | .core (.andi d _ _) =>
+      isNarrowStoreOf d (slice.getD (k + 1) .trap) w &&
+      !(liveBitGet (liveBits.getD (k + 2) #[]) d.toNat)
+    | _ => false
+  | none => false
+
 /-- Untrusted single-round dead pure-instruction elimination on a `0`-based slice,
 returning `(out, pcMap, updatedProt, didDrop)`. -/
 def elimDeadSlice0Mapped (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
@@ -1275,6 +1359,7 @@ def elimDeadSlice0Mapped (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr
   let n := slice.size
   let fn0 : FnInfo := { fn with entry := 0, codeLen := UInt32.ofNat n }
   let liveBits := computeLiveHintsBits fns fn0 slice
+  let targets := if truncSt4 then computeTargets 0 slice else #[]
   let (kept, pcMap, didDrop) := Id.run do
     let mut out : Array Instr := Array.mkEmpty n
     let mut pm : Array Nat := Array.replicate n 0
@@ -1285,7 +1370,9 @@ def elimDeadSlice0Mapped (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr
       let canDrop :=
         !(prot.getD k false) &&
         match isElimPure truncSt4 ins with
-        | some d => k + 1 < n && !(liveBitGet (liveBits.getD (k + 1) #[]) d.toNat)
+        | some d =>
+          (k + 1 < n && !(liveBitGet (liveBits.getD (k + 1) #[]) d.toNat)) ||
+          (truncSt4 && isSelfTruncStorePair slice targets prot liveBits k)
         | none => false
       if canDrop then
         droppedAny := true
@@ -1416,8 +1503,9 @@ def optStage2Finish (P : Prog) (slices1 : Array (Array Instr)) (fns1 : Array FnI
   buildFnOptCert P.fns fn src0 dst0 fullMap
 
 /-- Untrusted 3-stage optimizer (`FuseCore ≫ CleanJmp ≫ FuseAmode`) returning
-`(P_opt, certs, truncSt4Stats)` without running the final trusted validator. -/
-@[expose] def optProgWithCerts (P : Prog) (truncSt4 : Bool := false)
+`(P_opt, certs, truncSt4Stats)` without running the final trusted validator.
+Defaults `truncSt4 := true` (`PR-R67-4`). -/
+@[expose] def optProgWithCerts (P : Prog) (truncSt4 : Bool := true)
     (protFn : Prog → Array (Array Bool) × Array Bool := noKernelProt) :
     Prog × Array FnOptCert × TruncSt4Stats :=
   if !P.wf || !P.closed || P.fns.size == 0 || 2 ^ 32 ≤ optTotalCodeLen P then
