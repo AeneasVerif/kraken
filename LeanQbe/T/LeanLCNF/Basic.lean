@@ -32,7 +32,7 @@ namespace LeanQbe.T.LeanLCNF
 inductive LcTy where
   | object | tobject | tagged | erased | void
   | uint8 | uint16 | uint32 | uint64 | usize | float
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving BEq, DecidableEq, Inhabited
 
 /-- Unboxed scalar types. -/
 def LcTy.isScalar : LcTy → Bool
@@ -53,14 +53,14 @@ def LcTy.toTTy (t : LcTy) : Ty := .bits t.width
 inductive LcArg where
   | erased
   | var (id : Nat)
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving BEq, DecidableEq, Inhabited
 
 /-- Mirror of `LitValue` (`scalar` covers `uint8`..`usize`; the width is the binder's type). -/
 inductive LcLit where
   | nat (n : Nat)
   | str (s : String)
   | scalar (n : Nat)
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Inhabited
 
 /-- Mirror of `CtorInfo`. -/
 structure LcCtor where
@@ -69,7 +69,7 @@ structure LcCtor where
   size : Nat
   usize : Nat
   ssize : Nat
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Inhabited
 
 /-- A constructor without any field is a tagged scalar. -/
 def LcCtor.isScalar (c : LcCtor) : Bool := c.size == 0 && c.usize == 0 && c.ssize == 0
@@ -90,20 +90,20 @@ inductive LcVal where
   | box (ty : LcTy) (x : Nat)
   | unbox (x : Nat)
   | isShared (x : Nat)
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Inhabited
 
 /-- Function / join-point parameter. -/
 structure LcParam where
   id : Nat
   ty : LcTy
   borrow : Bool := false
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving DecidableEq, Inhabited
 
 /-- A `cases` alternative pattern (`ctorAlt info` or `default`). -/
 inductive LcPat where
   | ctor (cidx : Nat) (name : String)
   | dflt
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Inhabited
 
 /-- Mirror of `Code .impure`. -/
 inductive LcCode where
@@ -120,7 +120,15 @@ inductive LcCode where
   | inc (x n : Nat) (check : Bool) (k : LcCode)
   | dec (x n : Nat) (check : Bool) (k : LcCode)
   | del (x : Nat) (k : LcCode)
-  deriving Repr, Inhabited
+  deriving Inhabited
+
+end
+
+public section
+
+deriving instance Repr for LcTy, LcArg, LcLit, LcCtor, LcParam
+deriving instance BEq, DecidableEq for LcLit, LcCtor, LcVal, LcPat
+deriving instance BEq for LcParam
 
 mutual
 /-- Total structural boolean equality on `LcCode`. -/
@@ -158,10 +166,6 @@ end
 
 instance : BEq LcCode := ⟨LcCode.beq⟩
 
-end
-
-public section
-
 instance : LawfulBEq LcTy where
   rfl {a} := by cases a <;> rfl
   eq_of_beq {a b} h := by cases a <;> cases b <;> first | rfl | cases h
@@ -189,11 +193,11 @@ instance : LawfulBEq LcCtor where
 instance : LawfulBEq LcVal where
   rfl {a} := by
     cases a <;>
-      (change instBEqLcVal.beq _ _ = true; simp [instBEqLcVal.beq, LcVal.ctorIdx])
+      (change instBEqLcVal.beq _ _ = true; dsimp only [instBEqLcVal.beq, LcVal.ctorIdx]; try simp)
   eq_of_beq {a b} h := by
     change instBEqLcVal.beq a b = true at h
     cases a <;> cases b <;> first | rfl | cases h |
-      (simp only [instBEqLcVal.beq, LcVal.ctorIdx] at h; simp_all)
+      (dsimp only [instBEqLcVal.beq, LcVal.ctorIdx] at h; simp_all)
 
 instance : LawfulBEq LcParam where
   rfl {a} := by cases a; change instBEqLcParam.beq _ _ = true; dsimp only [instBEqLcParam.beq]; simp
@@ -210,19 +214,28 @@ instance : LawfulBEq LcPat where
 
 mutual
 private theorem LcCode.beq_refl : ∀ (c : LcCode), LcCode.beq c c = true
-  | .let_ _ _ _ k => by simp [LcCode.beq, LcCode.beq_refl k]
-  | .jp _ _ b k => by simp [LcCode.beq, LcCode.beq_refl b, LcCode.beq_refl k]
-  | .jmp _ _ => by simp [LcCode.beq]
-  | .cases _ alts => by simp [LcCode.beq, LcCode.altsBeq_refl alts]
-  | .ret _ => by simp [LcCode.beq]
+  | .let_ _ _ _ k => by
+    dsimp only [LcCode.beq]
+    simp only [beq_self_eq_true, Bool.true_and, LcCode.beq_refl k]
+  | .jp _ _ b k => by
+    dsimp only [LcCode.beq]
+    simp only [beq_self_eq_true, Bool.true_and, LcCode.beq_refl b, LcCode.beq_refl k]
+  | .jmp _ _ => by dsimp only [LcCode.beq]; simp only [beq_self_eq_true, Bool.true_and]
+  | .cases _ alts => by
+    dsimp only [LcCode.beq]; simp only [beq_self_eq_true, Bool.true_and, LcCode.altsBeq_refl alts]
+  | .ret _ => by dsimp only [LcCode.beq]; simp only [beq_self_eq_true]
   | .unreach => rfl
   | .oset _ _ _ k | .uset _ _ _ k | .sset _ _ _ _ _ k | .setTag _ _ k
-  | .inc _ _ _ k | .dec _ _ _ k | .del _ k => by simp [LcCode.beq, LcCode.beq_refl k]
+  | .inc _ _ _ k | .dec _ _ _ k | .del _ k => by
+    dsimp only [LcCode.beq]
+    simp only [beq_self_eq_true, Bool.true_and, LcCode.beq_refl k]
 
 private theorem LcCode.altsBeq_refl :
     ∀ (alts : List (LcPat × LcCode)), LcCode.altsBeq alts alts = true
   | [] => rfl
-  | (_, b) :: rest => by simp [LcCode.altsBeq, LcCode.beq_refl b, LcCode.altsBeq_refl rest]
+  | (_, b) :: rest => by
+    dsimp only [LcCode.altsBeq]
+    simp only [beq_self_eq_true, Bool.true_and, LcCode.beq_refl b, LcCode.altsBeq_refl rest]
 end
 
 mutual
@@ -230,70 +243,84 @@ private theorem LcCode.eq_of_beq : ∀ {c₁ c₂ : LcCode}, LcCode.beq c₁ c�
   | .let_ _ _ _ k₁, c₂, h => by
     cases c₂ with
     | let_ _ _ _ k₂ =>
-      simp only [LcCode.beq, Bool.and_eq_true, beq_iff_eq] at h
+      dsimp only [LcCode.beq] at h
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
       rw [h.1.1.1, h.1.1.2, h.1.2, LcCode.eq_of_beq h.2]
     | _ => cases h
   | .jp _ _ b₁ k₁, c₂, h => by
     cases c₂ with
     | jp _ _ b₂ k₂ =>
-      simp only [LcCode.beq, Bool.and_eq_true, beq_iff_eq] at h
+      dsimp only [LcCode.beq] at h
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
       rw [h.1.1.1, h.1.1.2, LcCode.eq_of_beq h.1.2, LcCode.eq_of_beq h.2]
     | _ => cases h
   | .jmp _ _, c₂, h => by
     cases c₂ with
-    | jmp _ _ => simp only [LcCode.beq, Bool.and_eq_true, beq_iff_eq] at h; rw [h.1, h.2]
+    | jmp _ _ =>
+      dsimp only [LcCode.beq] at h
+      simp only [Bool.and_eq_true, beq_iff_eq] at h; rw [h.1, h.2]
     | _ => cases h
   | .cases _ a₁, c₂, h => by
     cases c₂ with
     | cases _ a₂ =>
-      simp only [LcCode.beq, Bool.and_eq_true, beq_iff_eq] at h
+      dsimp only [LcCode.beq] at h
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
       rw [h.1, LcCode.eq_of_altsBeq h.2]
     | _ => cases h
   | .ret _, c₂, h => by
     cases c₂ with
-    | ret _ => simp only [LcCode.beq, beq_iff_eq] at h; rw [h]
+    | ret _ =>
+      dsimp only [LcCode.beq] at h
+      simp only [beq_iff_eq] at h; rw [h]
     | _ => cases h
   | .unreach, c₂, h => by cases c₂ with | unreach => rfl | _ => cases h
   | .oset _ _ _ k₁, c₂, h => by
     cases c₂ with
     | oset _ _ _ k₂ =>
-      simp only [LcCode.beq, Bool.and_eq_true, beq_iff_eq] at h
+      dsimp only [LcCode.beq] at h
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
       rw [h.1.1.1, h.1.1.2, h.1.2, LcCode.eq_of_beq h.2]
     | _ => cases h
   | .uset _ _ _ k₁, c₂, h => by
     cases c₂ with
     | uset _ _ _ k₂ =>
-      simp only [LcCode.beq, Bool.and_eq_true, beq_iff_eq] at h
+      dsimp only [LcCode.beq] at h
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
       rw [h.1.1.1, h.1.1.2, h.1.2, LcCode.eq_of_beq h.2]
     | _ => cases h
   | .sset _ _ _ _ _ k₁, c₂, h => by
     cases c₂ with
     | sset _ _ _ _ _ k₂ =>
-      simp only [LcCode.beq, Bool.and_eq_true, beq_iff_eq] at h
+      dsimp only [LcCode.beq] at h
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
       rw [h.1.1.1.1.1, h.1.1.1.1.2, h.1.1.1.2, h.1.1.2, h.1.2, LcCode.eq_of_beq h.2]
     | _ => cases h
   | .setTag _ _ k₁, c₂, h => by
     cases c₂ with
     | setTag _ _ k₂ =>
-      simp only [LcCode.beq, Bool.and_eq_true, beq_iff_eq] at h
+      dsimp only [LcCode.beq] at h
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
       rw [h.1.1, h.1.2, LcCode.eq_of_beq h.2]
     | _ => cases h
   | .inc _ _ _ k₁, c₂, h => by
     cases c₂ with
     | inc _ _ _ k₂ =>
-      simp only [LcCode.beq, Bool.and_eq_true, beq_iff_eq] at h
+      dsimp only [LcCode.beq] at h
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
       rw [h.1.1.1, h.1.1.2, h.1.2, LcCode.eq_of_beq h.2]
     | _ => cases h
   | .dec _ _ _ k₁, c₂, h => by
     cases c₂ with
     | dec _ _ _ k₂ =>
-      simp only [LcCode.beq, Bool.and_eq_true, beq_iff_eq] at h
+      dsimp only [LcCode.beq] at h
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
       rw [h.1.1.1, h.1.1.2, h.1.2, LcCode.eq_of_beq h.2]
     | _ => cases h
   | .del _ k₁, c₂, h => by
     cases c₂ with
     | del _ k₂ =>
-      simp only [LcCode.beq, Bool.and_eq_true, beq_iff_eq] at h
+      dsimp only [LcCode.beq] at h
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
       rw [h.1, LcCode.eq_of_beq h.2]
     | _ => cases h
 
@@ -301,7 +328,8 @@ private theorem LcCode.eq_of_altsBeq :
     ∀ {a₁ a₂ : List (LcPat × LcCode)}, LcCode.altsBeq a₁ a₂ = true → a₁ = a₂
   | [], [], _ => rfl
   | (p₁, b₁) :: r₁, (p₂, b₂) :: r₂, h => by
-    simp only [LcCode.altsBeq, Bool.and_eq_true, beq_iff_eq] at h
+    dsimp only [LcCode.altsBeq] at h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
     rw [h.1.1, LcCode.eq_of_beq h.1.2, LcCode.eq_of_altsBeq h.2]
   | [], _ :: _, h | _ :: _, [], h => by cases h
 end
@@ -310,12 +338,12 @@ instance : LawfulBEq LcCode where
   rfl := LcCode.beq_refl _
   eq_of_beq := LcCode.eq_of_beq
 
+instance : DecidableEq LcCode := fun a b =>
+  if h : (a == b) = true then .isTrue (eq_of_beq h) else .isFalse (mt beq_iff_eq.mpr h)
+
 end
 
 @[expose] public section
-
-instance : DecidableEq LcCode := fun a b =>
-  if h : (a == b) = true then .isTrue (eq_of_beq h) else .isFalse (mt beq_iff_eq.mpr h)
 
 /-- An impure LCNF declaration with code. -/
 structure LcDecl where
@@ -323,21 +351,21 @@ structure LcDecl where
   params : List LcParam
   retTy : LcTy
   body : LcCode
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Inhabited
 
 /-- An imported callee (only its persisted impure signature is available). -/
 structure LcExtern where
   name : String
   params : List LcTy
   retTy : LcTy
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Inhabited
 
 /-- Stage-by-stage pretty-printed snapshots of one extracted declaration. -/
 structure LcSnap where
   name : String
   mono : String
   impure : String
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Inhabited
 
 /-- A transitively closed impure LCNF program. -/
 structure LcModule where
@@ -346,11 +374,14 @@ structure LcModule where
   decls : List LcDecl
   externs : List LcExtern
   snaps : List LcSnap
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Inhabited
 
 end
 
 public section
+
+deriving instance Repr for LcExtern
+deriving instance BEq, DecidableEq for LcDecl, LcExtern, LcSnap, LcModule
 
 instance : LawfulBEq LcDecl where
   rfl {a} := by cases a; change instBEqLcDecl.beq _ _ = true; dsimp only [instBEqLcDecl.beq]; simp
