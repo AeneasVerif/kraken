@@ -726,6 +726,11 @@ class TestFirewallRuleGroups(unittest.TestCase):
         self.assertNotIn(in_pkg_align, repo_modsys)
         self.assertIn(out_arch, repo_modsys)
         self.assertIn(out_silicon, repo_modsys)
+        repo_audit = _by_id(fw.run_audit(repo_root, modsys=True))
+        self.assertIn(in_pkg_repo, set(repo_audit["M5"].files))
+        self.assertIn(in_pkg_align, set(repo_audit["M5"].files))
+        self.assertNotIn(in_pkg_repo, set(repo_audit["M3"].files))
+        self.assertEqual(repo_audit["M5"].violations, [])
 
         expected_outside = [
             "LeanQbe/T/Examples/Quartz/Bao1x/Netlist.lean",
@@ -802,6 +807,32 @@ class TestFirewallRuleGroups(unittest.TestCase):
                     {(v.file, v.kind, v.module) for v in m3_viols},
                     expected_m3,
                 )
+                audit_modsys = _by_id(fw.run_audit(root, modsys=True))
+                self.assertEqual(
+                    {(v.file, v.module, v.kind) for v in audit_modsys["M5"].violations},
+                    expected_m5,
+                )
+                self.assertEqual(
+                    {(v.file, v.kind, v.module) for v in audit_modsys["M3"].violations},
+                    expected_m3,
+                )
+                self.assertIn(
+                    "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/InPkg.lean",
+                    audit_modsys["M5"].files,
+                )
+                self.assertIn(
+                    "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Sub/Nested.lean",
+                    audit_modsys["M5"].files,
+                )
+                self.assertNotIn(
+                    "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/InPkg.lean",
+                    audit_modsys["M3"].files,
+                )
+                audit_default = _by_id(fw.run_audit(root))
+                self.assertEqual(
+                    {(v.file, v.module, v.kind) for v in audit_default["M5"].violations},
+                    expected_m5,
+                )
 
             # Non-git `rglob` fallback path.
             assert_boundary_and_m5()
@@ -811,6 +842,40 @@ class TestFirewallRuleGroups(unittest.TestCase):
             # Git tracked `git ls-files` path.
             subprocess.run(["git", "add", "."], cwd=root, check=True)
             assert_boundary_and_m5()
+
+        # CLI `check_firewall.py` enforces M5 inside `Bao1x/Netlist/` while keeping M3 excluded.
+        with tempfile.TemporaryDirectory() as td:
+            cli_root = _write_files(
+                Path(td),
+                {
+                    "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/InPkg.lean": (
+                        "module\n"
+                        "public meta import Lean\n"
+                        "import all LeanQbe.T.Core\n"
+                    ),
+                    "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/.lake/Ignored.lean": (
+                        "module\n"
+                        "import all LeanQbe.T.ShouldIgnore\n"
+                    ),
+                },
+            )
+            wrapper = str(SCRIPTS_DIR / "check_firewall.py")
+            for extra_args in (["--modsys"], []):
+                res = subprocess.run(
+                    [sys.executable, "-B", wrapper, "--root", str(cli_root), *extra_args, "--json"],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+                payload = json.loads(res.stdout)
+                cli_by_id = {g["leak_id"]: g for g in payload["groups"]}
+                self.assertEqual(
+                    [(v["file"], v["module"], v["kind"]) for v in cli_by_id["M5"]["violations"]],
+                    [("LeanQbe/T/Examples/Quartz/Bao1x/Netlist/InPkg.lean", "LeanQbe.T.Core", "bad-import-all")],
+                )
+                if extra_args:
+                    self.assertEqual(cli_by_id["M3"]["violations"], [])
 
 
 if __name__ == "__main__":

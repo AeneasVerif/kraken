@@ -153,7 +153,13 @@ instance : BEq Expr := ⟨Expr.beq⟩
 
 end Expr
 
+end
+
+@[expose] public section
 deriving instance DecidableEq for NetDecl
+end
+
+public section
 deriving instance BEq for AssignStmt, PortConn, CellInst, NetlistModule, VerilogDesign
 deriving instance Repr, Inhabited for
   PortDir, BitRange, NetDecl, Expr, AssignStmt, PortConn, CellInst, NetlistModule, VerilogDesign

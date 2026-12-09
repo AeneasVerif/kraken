@@ -9,7 +9,13 @@ import time
 from collections.abc import Mapping, Set as AbstractSet
 from pathlib import Path
 
-from lean_imports import ImportStmt, _map_fork_or_inline, parse_imports, rel_path_to_mod
+from lean_imports import (
+    ImportStmt,
+    _map_fork_or_inline,
+    list_lean_file_strs,
+    parse_imports,
+    rel_path_to_mod,
+)
 
 from .allowlists import (
     M5_KRAKEN_READONLY_ALLOWLIST,
@@ -49,6 +55,22 @@ _DEFAULT_DISCOVER_PURITY_REF = discover_purity_ref_files
 _DEFAULT_DISCOVER_PURITY_SPEC = discover_purity_spec_files
 _DEFAULT_CHECK_M5 = check_m5_import_all_repo_wide
 _MODSYS_EXCLUDED_DIRS = frozenset({"Kraken", "bv_decide_qbe", "native", "archive", ".lake", ".git"})
+_BAO1X_NETLIST_DIR = "LeanQbe/T/Examples/Quartz/Bao1x/Netlist"
+_M5_EXTRA_EXCLUDES = ("bv_decide_qbe", "native", "archive", ".lake", ".git")
+
+
+def _discover_m5_extra_files(
+    root: Path, pfx: str, seen: Mapping[str, str]
+) -> list[str]:
+    """List `.lean` files inside `Bao1x/Netlist/` (excluded from modsys) for repo-wide M5."""
+    if not os.path.isdir(pfx + _BAO1X_NETLIST_DIR):
+        return []
+    rels = list_lean_file_strs(root, _BAO1X_NETLIST_DIR, excludes=_M5_EXTRA_EXCLUDES)
+    return [
+        r
+        for r in rels
+        if r not in seen and ".lake" not in r.split("/") and ".git" not in r.split("/")
+    ]
 
 
 _PREWARM_ROOT_PFX: str = ""
@@ -315,16 +337,24 @@ def run_audit(
         violations=h1_viols,
         report_only=False,
     )
+    extra_m5_files = _discover_m5_extra_files(root, pfx, mod_by_rel)
+    m5_files = (
+        sorted([*all_modsys_files, *extra_m5_files], key=lambda s: s.split("/"))
+        if extra_m5_files
+        else all_modsys_files
+    )
     if check_m5_import_all_repo_wide is _DEFAULT_CHECK_M5:
+        if extra_m5_files:
+            _prewarm_import_cache(root, extra_m5_files, cache)
         m5_viols = _check_m5_from_cache(
-            root, all_modsys_files, cache, allowlist=m5_allowlist
+            root, m5_files, cache, allowlist=m5_allowlist
         )
     else:
         m5_viols = check_m5_import_all_repo_wide(root, allowlist=m5_allowlist)
     m5_report = LeakGroupReport(
         leak_id="M5",
         label="Repo-wide strict `import all` ban (`LeanQbe*` & `LeanQbe*Test`)",
-        files=all_modsys_files,
+        files=m5_files,
         violations=m5_viols,
         report_only=False,
     )

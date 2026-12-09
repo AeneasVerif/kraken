@@ -60,7 +60,7 @@ end Signal
 abbrev NetDeclTable := Std.HashMap String NetDecl
 
 /-- Build a `NetDeclTable` from module declarations, preferring port declarations. -/
-def buildDeclTable (m : NetlistModule) : NetDeclTable :=
+@[expose] def buildDeclTable (m : NetlistModule) : NetDeclTable :=
   let m1 := m.decls.foldl (fun acc d =>
     if d.dir.isNone && !acc.contains d.name then acc.insert d.name d
     else acc) ({} : NetDeclTable)
@@ -117,7 +117,7 @@ def validateUniqueInstNames (m : NetlistModule) : Except String Unit := do
 mutual
 /-- Flatten a structural `Expr` into an MSB-first list of 1-bit `Signal`s, rejecting any
 undeclared net identifier. -/
-def flattenExpr (decls : NetDeclTable) : Expr → Except String (List Signal)
+@[expose] def flattenExpr (decls : NetDeclTable) : Expr → Except String (List Signal)
   | .const bits => .ok (bits.map Signal.const)
   | .ident name =>
     match decls.get? name with
@@ -149,7 +149,7 @@ def flattenExpr (decls : NetDeclTable) : Expr → Except String (List Signal)
   | .concat elems => flattenExprList decls elems
 
 /-- Flatten a list of structural `Expr`s without `List.attachWith`. -/
-def flattenExprList (decls : NetDeclTable) : List Expr → Except String (List Signal)
+@[expose] def flattenExprList (decls : NetDeclTable) : List Expr → Except String (List Signal)
   | [] => .ok []
   | e :: es => do
     let s1 ← flattenExpr decls e
@@ -158,7 +158,7 @@ def flattenExprList (decls : NetDeclTable) : List Expr → Except String (List S
 end
 
 /-- Extract bit `bit` (0 = LSB) of a flattened MSB-first signal list. -/
-def getLsbSignal? (sigs : List Signal) (bit : Nat) : Option Signal :=
+@[expose] def getLsbSignal? (sigs : List Signal) (bit : Nat) : Option Signal :=
   if bit < sigs.length then
     sigs[sigs.length - 1 - bit]?
   else
@@ -166,7 +166,7 @@ def getLsbSignal? (sigs : List Signal) (bit : Nat) : Option Signal :=
 
 /-- Look up an optional named port connection, enforce uniqueness and exact `expectedWidth`,
 and extract bit `bit` (0 = LSB). -/
-def findPortSignal? (decls : NetDeclTable) (conns : List PortConn)
+@[expose] def findPortSignal? (decls : NetDeclTable) (conns : List PortConn)
     (portName : String) (bit : Nat := 0) (expectedWidth : Nat := 1) :
     Except String (Option Signal) := do
   let hits := conns.filter (fun c => c.port == portName)
@@ -185,7 +185,7 @@ def findPortSignal? (decls : NetDeclTable) (conns : List PortConn)
 
 /-- Look up a required named port connection, enforce uniqueness and exact `expectedWidth`,
 and extract bit `bit` (0 = LSB). -/
-def requirePortSignal (decls : NetDeclTable) (instName : String)
+@[expose] def requirePortSignal (decls : NetDeclTable) (instName : String)
     (conns : List PortConn) (portName : String) (bit : Nat := 0)
     (expectedWidth : Nat := 1) : Except String Signal := do
   match ← findPortSignal? decls conns portName bit expectedWidth with

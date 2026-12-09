@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Cec.Netlist.ReactiveSemantics
-public import LeanQbe.T.Examples.Cec.Netlist.Parser
+meta import LeanQbe.T.Examples.Cec.Netlist.Parser
 
 /-!
 # Elaboration-to-Raw Reactive-Module Soundness (`Cec.Netlist.ReactiveElabSound`)
@@ -1300,7 +1300,7 @@ end
 @[expose] public section
 
 /-- Concrete 2-gate (`AN2` + `INV`) + 1-DFF (`DFF_ARST`) structural Verilog module parsed directly
-by `Parser.parseModule`. -/
+by `parseModule`. -/
 def demoReactiveVerilog : String :=
   "module demo_reactive (clk, rst, a, b, y);\n" ++
   "  input clk;\n" ++
@@ -1328,7 +1328,7 @@ def demoReactiveLib : CellLib :=
                     , rst := { kind := .async, pin := some "RST", pol := .high
                              , resetVal := false } }] }) ]
 
-/-- Concrete parsed AST of `demoReactiveVerilog` (verified against `Parser.parseModule` below). -/
+/-- Concrete parsed AST of `demoReactiveVerilog` (verified against `parseModule` below). -/
 def demoReactiveMod : NetlistModule :=
   { name := "demo_reactive"
   , ports := ["clk", "rst", "a", "b", "y"]
@@ -1357,7 +1357,7 @@ def demoReactiveMod : NetlistModule :=
                     { port := "Q", expr := some (.ident "q") }] } ]
   , isBlackbox := false }
 
-/-- Elaborated `ElabNetlist` of `demoReactiveMod` (verified against `lowerNetlist` below). -/
+/-- Elaborated `ElabNetlist` of `demoReactiveMod` (lowered below via `lowerElabToAig`). -/
 def demoReactiveElab : ElabNetlist :=
   { numNets := 8
   , piIds := #[0, 1, 2, 3]
@@ -1390,6 +1390,11 @@ def demoReactiveIdOf (nb : NetBit) : NetId :=
 def demoReactiveDrvMap : Std.HashMap NetBit TraceDriver := {}
 
 end
+
+#guard
+  match parseModule demoReactiveVerilog with
+  | .ok m => m == demoReactiveMod
+  | .error _ => false
 
 public section
 
@@ -1548,38 +1553,45 @@ private theorem demoReactive_matches_raw :
 
 /-- **End-to-End Parsed Structural Verilog Theorem (`<= std3`):**
 For the real 2-gate (`AN2` + `INV`) + 1-DFF (`DFF_ARST`) structural Verilog module
-`demoReactiveVerilog` (parsed into `demoReactiveMod` and lowered to `demoReactiveElab`),
-every lowered AIG produced by `lowerElabToAig demoReactiveElab` agrees bit-for-bit with a valid
-**`RawNetlistReactiveRound`** directly on the raw parsed Verilog AST `(demoReactiveMod,
-demoReactiveLib)`! -/
-theorem demo_parsed_verilog_rawReactive_sound
-    {aig : Aig} {nextLits outLits : Array UInt32}
-    (hLow : lowerElabToAig demoReactiveElab = .ok (aig, nextLits, outLits)) :
-    aig.Wf ∧
-    ∀ (inp : Bits demoReactiveElab.piIds.size) (st : Bits demoReactiveElab.flops.size),
-      let envId := evalDrivers (initEnv demoReactiveElab inp st) demoReactiveElab.drivers
-      let st' : Bits demoReactiveElab.flops.size :=
-        fun i => aig.evalLit (encodeEnv demoReactiveElab inp st) (nextLits.getD i.val 0)
-      let out : Bits demoReactiveElab.poSigs.size :=
-        fun j => aig.evalLit (encodeEnv demoReactiveElab inp st) (outLits.getD j.val 0)
-      RawNetlistReactiveRound demoReactiveMod demoReactiveLib demoReactiveDrvMap (fun _ _ => true)
-        (liftEnv demoReactiveIdOf envId)
-        (inducedNextQ demoReactiveElab demoReactiveIdOf envId st') ∧
-      (∀ i : Fin demoReactiveElab.piIds.size, envId demoReactiveElab.piIds[i] = inp i) ∧
-      (∀ j : Fin demoReactiveElab.flops.size, envId demoReactiveElab.flops[j].qId = st j) ∧
-      (∀ k : Fin demoReactiveElab.poSigs.size, out k = demoReactiveElab.poSigs[k].eval envId) := by
-  have hReac := lowerElabToAig_reactive_sound demoReactive_elab_wf demoReactive_all_driven hLow
-  have hSrc : checkSourcesWf demoReactiveElab = true :=
-    (checkElabWf_parts demoReactive_elab_wf).2.2.2.2.1
-  refine ⟨hReac.1, fun inp st => ?_⟩
-  have hEx := elabReactiveRound_exists demoReactive_elab_wf true inp st
-  obtain ⟨hNext, hOut⟩ := hReac.2 inp st _ _ _ hEx
-  have hStEq : (fun i : Fin demoReactiveElab.flops.size =>
-      aig.evalLit (encodeEnv demoReactiveElab inp st) (nextLits.getD i.val 0)) =
-      evalNetlistNext true demoReactiveElab inp st := funext hNext
-  have hRaw := elabReactiveRound_implies_rawReactiveRound hSrc demoReactive_matches_raw hEx
-  refine ⟨hStEq.symm ▸ hRaw, hEx.pi_eq, hEx.state_eq, fun k => ?_⟩
-  exact (hOut k).trans (hEx.out_eq k)
+`demoReactiveVerilog` (verified parsed into `demoReactiveMod` via `parseModule` and lowered via
+`lowerElabToAig demoReactiveElab`), `lowerElabToAig demoReactiveElab` succeeds and its lowered AIG
+agrees bit-for-bit with a valid **`RawNetlistReactiveRound`** directly on the raw parsed Verilog
+AST `(demoReactiveMod, demoReactiveLib)`! -/
+theorem demo_parsed_verilog_rawReactive_sound :
+    ∃ (aig : Aig) (nextLits outLits : Array UInt32),
+      lowerElabToAig demoReactiveElab = .ok (aig, nextLits, outLits) ∧
+      aig.Wf ∧
+      ∀ (inp : Bits demoReactiveElab.piIds.size) (st : Bits demoReactiveElab.flops.size),
+        let envId := evalDrivers (initEnv demoReactiveElab inp st) demoReactiveElab.drivers
+        let st' : Bits demoReactiveElab.flops.size :=
+          fun i => aig.evalLit (encodeEnv demoReactiveElab inp st) (nextLits.getD i.val 0)
+        let out : Bits demoReactiveElab.poSigs.size :=
+          fun j => aig.evalLit (encodeEnv demoReactiveElab inp st) (outLits.getD j.val 0)
+        RawNetlistReactiveRound demoReactiveMod demoReactiveLib demoReactiveDrvMap
+          (fun _ _ => true)
+          (liftEnv demoReactiveIdOf envId)
+          (inducedNextQ demoReactiveElab demoReactiveIdOf envId st') ∧
+        (∀ i : Fin demoReactiveElab.piIds.size, envId demoReactiveElab.piIds[i] = inp i) ∧
+        (∀ j : Fin demoReactiveElab.flops.size, envId demoReactiveElab.flops[j].qId = st j) ∧
+        (∀ k : Fin demoReactiveElab.poSigs.size,
+          out k = demoReactiveElab.poSigs[k].eval envId) := by
+  have hOk : (lowerElabToAig demoReactiveElab).isOk = true := by decide
+  cases hLow : lowerElabToAig demoReactiveElab with
+  | error _ => rw [hLow] at hOk; cases hOk
+  | ok res =>
+    rcases res with ⟨aig, nextLits, outLits⟩
+    have hReac := lowerElabToAig_reactive_sound demoReactive_elab_wf demoReactive_all_driven hLow
+    have hSrc : checkSourcesWf demoReactiveElab = true :=
+      (checkElabWf_parts demoReactive_elab_wf).2.2.2.2.1
+    refine ⟨aig, nextLits, outLits, rfl, hReac.1, fun inp st => ?_⟩
+    have hEx := elabReactiveRound_exists demoReactive_elab_wf true inp st
+    obtain ⟨hNext, hOut⟩ := hReac.2 inp st _ _ _ hEx
+    have hStEq : (fun i : Fin demoReactiveElab.flops.size =>
+        aig.evalLit (encodeEnv demoReactiveElab inp st) (nextLits.getD i.val 0)) =
+        evalNetlistNext true demoReactiveElab inp st := funext hNext
+    have hRaw := elabReactiveRound_implies_rawReactiveRound hSrc demoReactive_matches_raw hEx
+    refine ⟨hStEq.symm ▸ hRaw, hEx.pi_eq, hEx.state_eq, fun k => ?_⟩
+    exact (hOut k).trans (hEx.out_eq k)
 
 /-! ## 6. Axiom Hygiene Self-Check (`<= std3`, `0` Custom Axioms) -/
 
