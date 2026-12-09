@@ -82,7 +82,7 @@ public theorem specs_noExit_false : specs.all (fun e => !e.noExit) = true := rfl
 
 public theorem mem_r2_inc_obj :
     ⟨"r2_inc_obj", [i64], [], r2IncObjSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 0) rfl
 
 public theorem has_r2_inc_obj {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "r2_inc_obj" r2IncObjSpec :=
@@ -90,7 +90,7 @@ public theorem has_r2_inc_obj {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_r2_dec_obj :
     ⟨"r2_dec_obj", [i64, i64], [], r2DecObjSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 1) rfl
 
 public theorem has_r2_dec_obj {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "r2_dec_obj" r2DecObjSpec :=
@@ -98,7 +98,7 @@ public theorem has_r2_dec_obj {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_r2_mem_copy_bytes :
     ⟨"r2_mem_copy_bytes", [i64, i64, i64], [], r2MemCopyBytesSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 2) rfl
 
 public theorem has_r2_mem_copy_bytes {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "r2_mem_copy_bytes" r2MemCopyBytesSpec :=
@@ -106,7 +106,7 @@ public theorem has_r2_mem_copy_bytes {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_r2_cmp_byte_slices :
     ⟨"r2_cmp_byte_slices", [i64, i64, i64, i64], [i64], r2CmpByteSlicesSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 3) rfl
 
 public theorem has_r2_cmp_byte_slices {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "r2_cmp_byte_slices" r2CmpByteSlicesSpec :=
@@ -114,7 +114,7 @@ public theorem has_r2_cmp_byte_slices {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_lcnf_oob :
     ⟨"lcnf_oob", [i64, i64], [i64], lcnfOobSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 4) rfl
 
 public theorem has_lcnf_oob {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_oob" lcnfOobSpec :=
@@ -122,7 +122,7 @@ public theorem has_lcnf_oob {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_r2_alloc_sarray :
     ⟨"r2_alloc_sarray", [i64, i64, i64], [i64], r2AllocSarraySpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 5) rfl
 
 public theorem has_r2_alloc_sarray {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "r2_alloc_sarray" r2AllocSarraySpec :=
@@ -130,7 +130,7 @@ public theorem has_r2_alloc_sarray {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_r2_ensure_excl_ba :
     ⟨"r2_ensure_excl_ba", [i64, i64, i64], [i64], r2EnsureExclBaSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 6) rfl
 
 public theorem has_r2_ensure_excl_ba {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "r2_ensure_excl_ba" r2EnsureExclBaSpec :=
@@ -138,7 +138,7 @@ public theorem has_r2_ensure_excl_ba {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_lcnf_ba_empty :
     ⟨"lcnf_ba_empty", [i64], [i64], lcnfBaEmptySpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 7) rfl
 
 public theorem has_lcnf_ba_empty {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_ba_empty" lcnfBaEmptySpec :=
@@ -146,7 +146,7 @@ public theorem has_lcnf_ba_empty {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_lcnf_ba_mk_empty :
     ⟨"lcnf_ba_mk_empty", [i64, i64], [i64], lcnfBaMkEmptySpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 8) rfl
 
 public theorem has_lcnf_ba_mk_empty {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_ba_mk_empty" lcnfBaMkEmptySpec :=
@@ -154,7 +154,7 @@ public theorem has_lcnf_ba_mk_empty {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_lcnf_ba_mk :
     ⟨"lcnf_ba_mk", [i64, i64], [i64], lcnfBaMkSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 9) rfl
 
 public theorem has_lcnf_ba_mk {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_ba_mk" lcnfBaMkSpec :=
@@ -162,7 +162,7 @@ public theorem has_lcnf_ba_mk {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_lcnf_ba_get :
     ⟨"lcnf_ba_get", [i64, i64, i64, i64], [i64], lcnfBaGetSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 10) rfl
 
 public theorem has_lcnf_ba_get {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_ba_get" lcnfBaGetSpec :=
@@ -170,7 +170,7 @@ public theorem has_lcnf_ba_get {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_lcnf_ba_set :
     ⟨"lcnf_ba_set", [i64, i64, i64, i64, i64], [i64], lcnfBaSetSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 11) rfl
 
 public theorem has_lcnf_ba_set {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_ba_set" lcnfBaSetSpec :=
@@ -178,7 +178,7 @@ public theorem has_lcnf_ba_set {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_lcnf_ba_push :
     ⟨"lcnf_ba_push", [i64, i64, i64], [i64], lcnfBaPushSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 12) rfl
 
 public theorem has_lcnf_ba_push {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_ba_push" lcnfBaPushSpec :=
@@ -186,7 +186,7 @@ public theorem has_lcnf_ba_push {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_lcnf_ba_cmp_op :
     ⟨"lcnf_ba_cmp_op", [i64, i64, i64, i64], [i64], lcnfBaCmpOpSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 13) rfl
 
 public theorem has_lcnf_ba_cmp_op {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_ba_cmp_op" lcnfBaCmpOpSpec :=
@@ -194,7 +194,7 @@ public theorem has_lcnf_ba_cmp_op {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_r2_alloc_array :
     ⟨"r2_alloc_array", [i64, i64, i64], [i64], r2AllocArraySpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 14) rfl
 
 public theorem has_r2_alloc_array {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "r2_alloc_array" r2AllocArraySpec :=
@@ -202,7 +202,7 @@ public theorem has_r2_alloc_array {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_r2_ensure_excl_array :
     ⟨"r2_ensure_excl_array", [i64, i64, i64], [i64], r2EnsureExclArraySpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 15) rfl
 
 public theorem has_r2_ensure_excl_array {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "r2_ensure_excl_array" r2EnsureExclArraySpec :=
@@ -210,7 +210,7 @@ public theorem has_r2_ensure_excl_array {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_lcnf_array_mk_empty :
     ⟨"lcnf_array_mk_empty", [i64, i64], [i64], lcnfArrayMkEmptySpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 16) rfl
 
 public theorem has_lcnf_array_mk_empty {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_array_mk_empty" lcnfArrayMkEmptySpec :=
@@ -218,7 +218,7 @@ public theorem has_lcnf_array_mk_empty {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_lcnf_array_get :
     ⟨"lcnf_array_get", [i64, i64, i64, i64, i64], [i64], lcnfArrayGetSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 17) rfl
 
 public theorem has_lcnf_array_get {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_array_get" lcnfArrayGetSpec :=
@@ -226,7 +226,7 @@ public theorem has_lcnf_array_get {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_lcnf_array_set :
     ⟨"lcnf_array_set", [i64, i64, i64, i64, i64], [i64], lcnfArraySetSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 18) rfl
 
 public theorem has_lcnf_array_set {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_array_set" lcnfArraySetSpec :=
@@ -234,7 +234,7 @@ public theorem has_lcnf_array_set {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_lcnf_array_push :
     ⟨"lcnf_array_push", [i64, i64, i64], [i64], lcnfArrayPushSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 19) rfl
 
 public theorem has_lcnf_array_push {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_array_push" lcnfArrayPushSpec :=
@@ -242,7 +242,7 @@ public theorem has_lcnf_array_push {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_lcnf_array_pop :
     ⟨"lcnf_array_pop", [i64, i64], [i64], lcnfArrayPopSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 20) rfl
 
 public theorem has_lcnf_array_pop {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_array_pop" lcnfArrayPopSpec :=
@@ -250,7 +250,7 @@ public theorem has_lcnf_array_pop {Γ : Env} (h : Γ.Sat specs) :
 
 public theorem mem_lcnf_array_swap :
     ⟨"lcnf_array_swap", [i64, i64, i64, i64, i64], [i64], lcnfArraySwapSpec, false⟩ ∈ specs :=
-  by simp [specs]
+  List.mem_of_getElem? (i := 21) rfl
 
 public theorem has_lcnf_array_swap {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "lcnf_array_swap" lcnfArraySwapSpec :=
@@ -269,7 +269,7 @@ public theorem externSpecs_nodup : (externSpecs.map SpecEntry.name).Nodup := by
 
 public theorem mem_lcnf_alloc :
     ⟨"lcnf_alloc", [i64, i64], [i64], lcnfAllocRemSpec, false⟩ ∈ externSpecs :=
-  by simp [externSpecs]
+  List.mem_of_getElem? (i := 0) rfl
 
 public theorem has_lcnf_alloc {Γ : Env} (h : Γ.Sat externSpecs) :
     Γ.Has "lcnf_alloc" lcnfAllocRemSpec :=
@@ -277,7 +277,7 @@ public theorem has_lcnf_alloc {Γ : Env} (h : Γ.Sat externSpecs) :
 
 public theorem mem_lcnf_free_obj :
     ⟨"lcnf_free_obj", [i64, i64], [], lcnfFreeObjSpec, false⟩ ∈ externSpecs :=
-  by simp [externSpecs]
+  List.mem_of_getElem? (i := 1) rfl
 
 public theorem has_lcnf_free_obj {Γ : Env} (h : Γ.Sat externSpecs) :
     Γ.Has "lcnf_free_obj" lcnfFreeObjSpec :=
@@ -285,7 +285,7 @@ public theorem has_lcnf_free_obj {Γ : Env} (h : Γ.Sat externSpecs) :
 
 public theorem mem_lcnf_dec_ref_cold :
     ⟨"lcnf_dec_ref_cold", [i64, i64], [], lcnfDecRefColdSpec, false⟩ ∈ externSpecs :=
-  by simp [externSpecs]
+  List.mem_of_getElem? (i := 2) rfl
 
 public theorem has_lcnf_dec_ref_cold {Γ : Env} (h : Γ.Sat externSpecs) :
     Γ.Has "lcnf_dec_ref_cold" lcnfDecRefColdSpec :=
@@ -293,7 +293,7 @@ public theorem has_lcnf_dec_ref_cold {Γ : Env} (h : Γ.Sat externSpecs) :
 
 public theorem mem_lcnf_mark_persistent :
     ⟨"lcnf_mark_persistent", [i64, i64], [], lcnfMarkPersistentSpec, false⟩ ∈ externSpecs :=
-  by simp [externSpecs]
+  List.mem_of_getElem? (i := 3) rfl
 
 public theorem has_lcnf_mark_persistent {Γ : Env} (h : Γ.Sat externSpecs) :
     Γ.Has "lcnf_mark_persistent" lcnfMarkPersistentSpec :=

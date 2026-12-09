@@ -58,12 +58,15 @@ private theorem dep_has (nm : Sym) {Γ : Env} (hDeps : Γ.Sat deps)
 /-- Canonical segment certificate for `Bitblast.Src.ArtSolver` (`4` functions, `5` externs). -/
 public theorem cert :
     SegCert deps Src.ArtSolver.artSolverFns Spec.ArtSolver.specs := fun Γ hDeps hOwn => by
-  have hRead := dep_has "bv_read_u32" hDeps (by simp [deps]) bvReadU32Spec_xfree
-  have hValidate := dep_has "bv_validate" hDeps (by simp [deps]) bvValidateSpec_xfree
-  have hInit := dep_has "bv_init_workspace" hDeps (by simp [deps]) bvInitWorkspaceSpec_xfree
-  have hEval := dep_has "bv_eval_program" hDeps (by simp [deps]) bvEvalProgramSpec_xfree
-  have hArisca := dep_has "arisca_full_solve_and_check_aig" hDeps (by simp [deps])
-    ariscaFullSolveAndCheckAigSpec_xfree
+  have hRead := dep_has "bv_read_u32" hDeps (List.mem_of_getElem? (i := 0) rfl) bvReadU32Spec_xfree
+  have hValidate := dep_has "bv_validate" hDeps (List.mem_of_getElem? (i := 1) rfl)
+    bvValidateSpec_xfree
+  have hInit := dep_has "bv_init_workspace" hDeps (List.mem_of_getElem? (i := 2) rfl)
+    bvInitWorkspaceSpec_xfree
+  have hEval := dep_has "bv_eval_program" hDeps (List.mem_of_getElem? (i := 3) rfl)
+    bvEvalProgramSpec_xfree
+  have hArisca := dep_has "arisca_full_solve_and_check_aig" hDeps
+    (List.mem_of_getElem? (i := 4) rfl) ariscaFullSolveAndCheckAigSpec_xfree
   have hCheck := Spec.ArtSolver.has_bv_check_miter_root hOwn
   have hRetry := Spec.ArtSolver.has_bv_eval_miter_with_retry hOwn
   have hFill := Spec.ArtSolver.has_bv_fill_miter_olit hOwn

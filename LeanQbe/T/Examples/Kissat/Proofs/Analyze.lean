@@ -54,67 +54,66 @@ public theorem specs_sigs :
 
 public theorem cert : SegCert deps Src.Analyze.fns Spec.Analyze.specs := by
   intro Γ hDeps hOwn
-  have hLn : Γ.Sat Spec.Learn.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inl (Or.inl he))
-  have hMn : Γ.Sat Spec.Minimize.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inl (Or.inr he))
+  have hLn : Γ.Sat Spec.Learn.specs := hDeps.left.left
+  have hMn : Γ.Sat Spec.Minimize.specs := hDeps.left.right
+  have hExt := hDeps.right
   have hOneLit := Spec.Learn.has_kissat_one_literal_on_conflict_level hLn
   have hLearn := Spec.Learn.has_kissat_learn_clause hLn
   have hMinShrink := Spec.Minimize.has_kissat_shrink_and_minimize_impl hMn
   have hReset : Γ.Has "kissat_reset_analyzed" resetAnalyzedSpec :=
-    Env.Sat.has hDeps
+    Env.Sat.has hExt
       (e := ⟨"kissat_reset_analyzed", [i64], [], resetAnalyzedSpec, true⟩)
-      (by simp [deps]) resetAnalyzedSpec_xfree
+      (List.mem_of_getElem? (i := 0) rfl) resetAnalyzedSpec_xfree
   have hBump : Γ.Has "kissat_bump_analyzed" bumpAnalyzedSpec :=
-    Env.Sat.has hDeps
+    Env.Sat.has hExt
       (e := ⟨"kissat_bump_analyzed", [i64, .bool], [], bumpAnalyzedSpec, true⟩)
-      (by simp [deps]) bumpAnalyzedSpec_xfree
+      (List.mem_of_getElem? (i := 1) rfl) bumpAnalyzedSpec_xfree
   have hBt : Γ.Has "kissat_backtrack_without_updating_phases"
       Spec.Backtrack.backtrackWithoutUpdatingPhasesSpec :=
-    Env.Sat.has hDeps
+    Env.Sat.has hExt
       (e := ⟨"kissat_backtrack_without_updating_phases", [i64, i64], [],
         Spec.Backtrack.backtrackWithoutUpdatingPhasesSpec, true⟩)
-      (by simp [deps]) btWithoutPhasesSpec_xfree
+      (List.mem_of_getElem? (i := 2) rfl) btWithoutPhasesSpec_xfree
   have hAssign : Γ.Has "kissat_assign_at_level" assignAtLevel0Spec :=
-    Env.Sat.has hDeps
+    Env.Sat.has hExt
       (e := ⟨"kissat_assign_at_level", [i64, i32, i32, i32], [], assignAtLevel0Spec, true⟩)
-      (by simp [deps]) assignAtLevel0Spec_xfree
+      (List.mem_of_getElem? (i := 3) rfl) assignAtLevel0Spec_xfree
   have hTick : Γ.Has "kissat_tick_reluctant" (hdrScratchVoidSpec []) :=
-    Env.Sat.has hDeps
+    Env.Sat.has hExt
       (e := ⟨"kissat_tick_reluctant", [i64], [], hdrScratchVoidSpec [], true⟩)
-      (by simp [deps]) (hdrScratchVoidSpec_xfree [])
+      (List.mem_of_getElem? (i := 4) rfl) (hdrScratchVoidSpec_xfree [])
   have hEma : Γ.Has "kissat_update_smooth" (hdrScratchVoidSpec [i64]) :=
-    Env.Sat.has hDeps
+    Env.Sat.has hExt
       (e := ⟨"kissat_update_smooth", [i64, i64], [], hdrScratchVoidSpec [i64], true⟩)
-      (by simp [deps]) (hdrScratchVoidSpec_xfree [i64])
+      (List.mem_of_getElem? (i := 5) rfl) (hdrScratchVoidSpec_xfree [i64])
   have hDelay : Γ.Has "kissat_delaying" (m6DelayW2aSpec [i64] [.bool]) :=
-    Env.Sat.has hDeps
+    Env.Sat.has hExt
       (e := ⟨"kissat_delaying", [i64, i64], [.bool], m6DelayW2aSpec [i64] [.bool], true⟩)
-      (by simp [deps]) (m6DelayW2aSpec_xfree [i64] [.bool])
+      (List.mem_of_getElem? (i := 6) rfl) (m6DelayW2aSpec_xfree [i64] [.bool])
   have hDrAllow : Γ.Has "kissat_decision_rate_allow" (m6DelayW2aSpec [] [.bool]) :=
-    Env.Sat.has hDeps
+    Env.Sat.has hExt
       (e := ⟨"kissat_decision_rate_allow", [i64], [.bool], m6DelayW2aSpec [] [.bool], true⟩)
-      (by simp [deps]) (m6DelayW2aSpec_xfree [] [.bool])
+      (List.mem_of_getElem? (i := 7) rfl) (m6DelayW2aSpec_xfree [] [.bool])
   have hBumpDelay : Γ.Has "kissat_bump_delay" (m6DelayW2aSpec [i64] []) :=
-    Env.Sat.has hDeps
+    Env.Sat.has hExt
       (e := ⟨"kissat_bump_delay", [i64, i64], [], m6DelayW2aSpec [i64] [], true⟩)
-      (by simp [deps]) (m6DelayW2aSpec_xfree [i64] [])
+      (List.mem_of_getElem? (i := 8) rfl) (m6DelayW2aSpec_xfree [i64] [])
   have hRedDelay : Γ.Has "kissat_reduce_delay" (m6DelayW2aSpec [i64] []) :=
-    Env.Sat.has hDeps
+    Env.Sat.has hExt
       (e := ⟨"kissat_reduce_delay", [i64, i64], [], m6DelayW2aSpec [i64] [], true⟩)
-      (by simp [deps]) (m6DelayW2aSpec_xfree [i64] [])
+      (List.mem_of_getElem? (i := 9) rfl) (m6DelayW2aSpec_xfree [i64] [])
   have hDeduce : Γ.Has "kissat_deduce_first_uip_clause" deduce1uipSpec :=
-    Env.Sat.has hDeps
+    Env.Sat.has hExt
       (e := ⟨"kissat_deduce_first_uip_clause", [i64], [i64], deduce1uipSpec, true⟩)
-      (by simp [deps]) deduce1uipSpec_xfree
+      (List.mem_of_getElem? (i := 10) rfl) deduce1uipSpec_xfree
   have hUpdTier : Γ.Has "kissat_update_tier_limits" updateTierLimitsSpec :=
-    Env.Sat.has hDeps
+    Env.Sat.has hExt
       (e := ⟨"kissat_update_tier_limits", [i64], [], updateTierLimitsSpec, true⟩)
-      (by simp [deps]) updateTierLimitsSpec_xfree
+      (List.mem_of_getElem? (i := 11) rfl) updateTierLimitsSpec_xfree
   have hDrUpd : Γ.Has "kissat_decision_rate_update" drUpdateSpec :=
-    Env.Sat.has hDeps
+    Env.Sat.has hExt
       (e := ⟨"kissat_decision_rate_update", [i64], [], drUpdateSpec, true⟩)
-      (by simp [deps]) drUpdateSpec_xfree
+      (List.mem_of_getElem? (i := 12) rfl) drUpdateSpec_xfree
   have hFailed := Spec.Analyze.has_kissat_analyze_failed_literal hOwn
   have hRestore := Spec.Analyze.has_kissat_restore_bump_analyzed_mode hOwn
   have hReasons := Spec.Analyze.has_kissat_analyze_reason_side_literals hOwn
