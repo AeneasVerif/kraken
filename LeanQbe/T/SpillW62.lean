@@ -1716,25 +1716,6 @@ private def tupIncUses (arr : Array Nat) : {ts : List Ty} → Tup (Arg VNat) ts 
 private def incVarId (arr : Array Nat) (x : Nat) : Array Nat :=
   if x < arr.size then arr.modify x (· + 1) else arr
 
-mutual
-private def countRawTreeUsesGo : Tree → Array Nat → Array Nat
-  | .let_ _ _ _ _ op k, arr => countRawTreeUsesGo k (tupIncUses arr op.args)
-  | .load _ _ _ _ a k, arr => countRawTreeUsesGo k (argIncUse arr a)
-  | .store _ _ _ v a k, arr => countRawTreeUsesGo k (argIncUse (argIncUse arr v) a)
-  | .call _ _ _ _ _ _ args k, arr => countRawTreeUsesGo k (tupIncUses arr args)
-  | .jnz _ _ cx _ t e, arr => countRawTreeUsesGo e (countRawTreeUsesGo t (incVarId arr cx))
-  | .skip _ _ k, arr => countRawTreeUsesGo k arr
-  | .jump _ _ _ _ args, arr => tupIncUses arr args
-  | .ret _ _ _ vs, arr => tupIncUses arr vs
-  | .exit _ _ _ _ args, arr => tupIncUses arr args
-  | .stop _, arr => arr
-  | .group _ bs k, arr => countRawTreeUsesGoB bs (countRawTreeUsesGo k arr)
-
-private def countRawTreeUsesGoB : TreeBlocks → Array Nat → Array Nat
-  | .nil, arr => arr
-  | .cons _ _ b bs, arr => countRawTreeUsesGoB bs (countRawTreeUsesGo b arr)
-end
-
 private def argCountVar (x : Nat) {t : Ty} : Arg VNat t → Nat
   | .var y => if Nat.beq x y then 1 else 0
   | .imm _ => 0
@@ -1742,6 +1723,54 @@ private def argCountVar (x : Nat) {t : Ty} : Arg VNat t → Nat
 private def tupCountVar (x : Nat) : {ts : List Ty} → Tup (Arg VNat) ts → Nat
   | [], () => 0
   | _ :: _, (a, as) => argCountVar x a + tupCountVar x as
+
+private def incExtraDeps (arr : Array Nat) (ds : List Nat) (skip : Nat → Bool) : Array Nat :=
+  ds.foldl (fun a x => if skip x then a else incVarId a x) arr
+
+mutual
+private def countRawTreeUsesGo (elide : Trie Bool) (addrDeps rmwDeps : Trie (List Nat)) :
+    Tree → Array Nat → Array Nat
+  | .let_ _ ip _ _ op k, arr =>
+    let arr1 := tupIncUses arr op.args
+    let arr2 := if elide.getD ip false then arr1
+      else match addrDeps.find? ip with
+        | some ds => incExtraDeps arr1 ds (fun x => tupCountVar x op.args != 0)
+        | none => arr1
+    countRawTreeUsesGo elide addrDeps rmwDeps k arr2
+  | .load _ ip _ _ a k, arr =>
+    let arr1 := argIncUse arr a
+    let arr2 := if elide.getD ip false then arr1
+      else match addrDeps.find? ip with
+        | some ds => incExtraDeps arr1 ds (fun x => argCountVar x a != 0)
+        | none => arr1
+    countRawTreeUsesGo elide addrDeps rmwDeps k arr2
+  | .store _ ip _ v a k, arr =>
+    let arr1 := argIncUse (argIncUse arr v) a
+    let arr2 := if elide.getD ip false then arr1
+      else
+        let extra := addrDeps.getD ip [] ++ rmwDeps.getD ip []
+        if extra.isEmpty then arr1
+        else incExtraDeps arr1 extra (fun x => argCountVar x v != 0 || argCountVar x a != 0)
+    countRawTreeUsesGo elide addrDeps rmwDeps k arr2
+  | .call _ _ _ _ _ _ args k, arr =>
+    countRawTreeUsesGo elide addrDeps rmwDeps k (tupIncUses arr args)
+  | .jnz _ _ cx _ t e, arr =>
+    countRawTreeUsesGo elide addrDeps rmwDeps e
+      (countRawTreeUsesGo elide addrDeps rmwDeps t (incVarId arr cx))
+  | .skip _ _ k, arr => countRawTreeUsesGo elide addrDeps rmwDeps k arr
+  | .jump _ _ _ _ args, arr => tupIncUses arr args
+  | .ret _ _ _ vs, arr => tupIncUses arr vs
+  | .exit _ _ _ _ args, arr => tupIncUses arr args
+  | .stop _, arr => arr
+  | .group _ bs k, arr =>
+    countRawTreeUsesGoB elide addrDeps rmwDeps bs (countRawTreeUsesGo elide addrDeps rmwDeps k arr)
+
+private def countRawTreeUsesGoB (elide : Trie Bool) (addrDeps rmwDeps : Trie (List Nat)) :
+    TreeBlocks → Array Nat → Array Nat
+  | .nil, arr => arr
+  | .cons _ _ b bs, arr =>
+    countRawTreeUsesGoB elide addrDeps rmwDeps bs (countRawTreeUsesGo elide addrDeps rmwDeps b arr)
+end
 
 private def entryLiveMask {I : Isa} (entry : Trie (Entry I.Reg I.VReg I.Cond))
     (nl nv : Nat) : Array Bool := Id.run do
@@ -1788,9 +1817,11 @@ private def scanDeferTreeB (I : Isa) (useCnt : Array Nat) (inEntry : Array Bool)
     scanDeferTreeB I useCnt inEntry bs (scanDeferTree I useCnt inEntry b acc)
 end
 
-/-- Compute `deferJnz` and `deferLea` in `O(N)` over the un-elided `Live.Tree` `t0`. -/
-def fastAddDeferHints {I : Isa} (h : I.Hints) (t0 : Tree) (nv nl : Nat) : I.Hints :=
-  let useCnt := countRawTreeUsesGo t0 (Array.replicate nv 0)
+/-- Compute `deferJnz` and `deferLea` in `O(N)` over the un-elided `Live.Tree` `t0`, counting
+additional non-syntactic root uses introduced by `addrDeps`/`rmwDeps` on non-elided consumers. -/
+def fastAddDeferHints {I : Isa} (h : I.Hints) (t0 : Tree) (nv nl : Nat)
+    (addrDeps rmwDeps : Trie (List Nat) := .empty) : I.Hints :=
+  let useCnt := countRawTreeUsesGo h.elide addrDeps rmwDeps t0 (Array.replicate nv 0)
   let inEntry := entryLiveMask (I := I) h.entry nl nv
   let (dj, dl) := scanDeferTree I useCnt inEntry t0 (.empty, .empty)
   { h with deferJnz := dj, deferLea := dl }
