@@ -236,6 +236,7 @@ u64 kissat_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
           tpos[bv64] = (u32)tend;
           trl[tend] = blk;
           tend = tend + 1ULL;
+          c0_prefetch0(wstk + (u64)wvec[(u64)(blk ^ 1u) << 1]);
           continue;
         }
         u32 cref = wstk[p + 1ULL];
@@ -246,13 +247,18 @@ u64 kissat_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
           q = q + 2ULL;
           continue;
         }
-        c0_prefetch1(ar + (u64)cref);
+        if (p + 1ULL < end) {
+          u32 nw0 = wstk[p];
+          if ((nw0 & PW_BIN_FLAG) == 0u) {
+            c0_prefetch0(ar + (u64)wstk[p + 1ULL]);
+          }
+        }
         ticks = ticks + 1ULL;
         u32 chdr = ar[cref];
         if ((chdr & PH_GARB) != 0u) { continue; }
-        u64 cbase = (u64)cref + 3ULL;
-        u32 l0 = ar[cbase];
-        u32 l1 = ar[cbase + 1ULL];
+        u32 *clits = ar + ((u64)cref + 3ULL);
+        u32 l0 = clits[0ULL];
+        u32 l1 = clits[1ULL];
         u32 other = l0 ^ l1 ^ not_lit;
         i8 ov = vals[other];
         if (ov > (i8)0) {
@@ -267,14 +273,14 @@ u64 kissat_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
         u32 repl = 0u;
         bool found = false;
         while (ri < csz) {
-          u32 cand = ar[cbase + ri];
+          u32 cand = clits[ri];
           if (vals[cand] >= (i8)0) { repl = cand; found = true; break; }
           ri = ri + 1ULL;
         }
         if (!found) {
           ri = 2ULL;
           while (ri < srch) {
-            u32 cand = ar[cbase + ri];
+            u32 cand = clits[ri];
             if (vals[cand] >= (i8)0) { repl = cand; found = true; break; }
             ri = ri + 1ULL;
           }
@@ -283,16 +289,16 @@ u64 kissat_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
           ticks = ticks + 1ULL;
           ar[(u64)cref + 1ULL] = (u32)ri;
           if (repl == not_lit) {
-            ar[cbase] = other;
-            ar[cbase + 1ULL] = repl;
-            ar[cbase + ri] = not_lit;
+            clits[0ULL] = other;
+            clits[1ULL] = repl;
+            clits[ri] = not_lit;
             wstk[q] = other;
             wstk[q + 1ULL] = cref;
             q = q + 2ULL;
           } else if (di < dlim) {
-            ar[cbase] = other;
-            ar[cbase + 1ULL] = repl;
-            ar[cbase + ri] = not_lit;
+            clits[0ULL] = other;
+            clits[1ULL] = repl;
+            clits[ri] = not_lit;
             del[di] = repl;
             del[di + 1ULL] = other;
             del[di + 2ULL] = cref;
@@ -323,7 +329,7 @@ u64 kissat_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
           u32 mx = 0u;
           u64 bi = 0ULL;
           while (bi < csz) {
-            u32 clit = ar[cbase + bi];
+            u32 clit = clits[bi];
             if (clit != other) {
               u32 lv = lvl[clit >> 1];
               if (lv > mx) { mx = lv; }
@@ -351,6 +357,7 @@ u64 kissat_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
         tpos[ov64] = (u32)tend;
         trl[tend] = other;
         tend = tend + 1ULL;
+        c0_prefetch0(wstk + (u64)wvec[(u64)(other ^ 1u) << 1]);
       }
       if (ovf) {
         bool fok = true;
@@ -376,10 +383,10 @@ u64 kissat_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
           brk = 2ULL;
           break;
         }
-        u64 obase = (u64)ovf_cref + 3ULL;
-        ar[obase] = ovf_other;
-        ar[obase + 1ULL] = ovf_rw;
-        ar[obase + ovf_ri] = not_lit;
+        u32 *oclits = ar + ((u64)ovf_cref + 3ULL);
+        oclits[0ULL] = ovf_other;
+        oclits[1ULL] = ovf_rw;
+        oclits[ovf_ri] = not_lit;
       }
     }
     while (p < end) {
@@ -408,6 +415,10 @@ u64 kissat_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
         u64 frw64 = (u64)frw << 1;
         u64 froff = (u64)wvec[frw64];
         u64 frsz = (u64)wvec[frw64 + 1ULL];
+        if (fj + 3ULL < di) {
+          u64 nfrw64 = (u64)del[fj + 3ULL] << 1;
+          c0_prefetch0(wstk + ((u64)wvec[nfrw64] + (u64)wvec[nfrw64 + 1ULL]));
+        }
         if (frsz > 0ULL && froff + frsz + 2ULL <= fwlen &&
             wstk[froff + frsz] == 0xFFFFFFFFu &&
             wstk[froff + frsz + 1ULL] == 0xFFFFFFFFu) {
@@ -577,6 +588,7 @@ u64 kissat_search_propagate(FullHdr *h) {
           tpos[bv64] = (u32)tend;
           trl[tend] = blk;
           tend = tend + 1ULL;
+          c0_prefetch0(wstk + (u64)wvec[(u64)(blk ^ 1u) << 1]);
           continue;
         }
         u32 cref = wstk[p + 1ULL];
@@ -587,13 +599,18 @@ u64 kissat_search_propagate(FullHdr *h) {
           q = q + 2ULL;
           continue;
         }
-        c0_prefetch1(ar + (u64)cref);
+        if (p + 1ULL < end) {
+          u32 nw0 = wstk[p];
+          if ((nw0 & PW_BIN_FLAG) == 0u) {
+            c0_prefetch0(ar + (u64)wstk[p + 1ULL]);
+          }
+        }
         ticks = ticks + 1ULL;
         u32 chdr = ar[cref];
         if ((chdr & PH_GARB) != 0u) { continue; }
-        u64 cbase = (u64)cref + 3ULL;
-        u32 l0 = ar[cbase];
-        u32 l1 = ar[cbase + 1ULL];
+        u32 *clits = ar + ((u64)cref + 3ULL);
+        u32 l0 = clits[0ULL];
+        u32 l1 = clits[1ULL];
         u32 other = l0 ^ l1 ^ not_lit;
         i8 ov = vals[other];
         if (ov > (i8)0) {
@@ -608,14 +625,14 @@ u64 kissat_search_propagate(FullHdr *h) {
         u32 repl = 0u;
         bool found = false;
         while (ri < csz) {
-          u32 cand = ar[cbase + ri];
+          u32 cand = clits[ri];
           if (vals[cand] >= (i8)0) { repl = cand; found = true; break; }
           ri = ri + 1ULL;
         }
         if (!found) {
           ri = 2ULL;
           while (ri < srch) {
-            u32 cand = ar[cbase + ri];
+            u32 cand = clits[ri];
             if (vals[cand] >= (i8)0) { repl = cand; found = true; break; }
             ri = ri + 1ULL;
           }
@@ -624,9 +641,9 @@ u64 kissat_search_propagate(FullHdr *h) {
           ticks = ticks + 1ULL;
           ar[(u64)cref + 1ULL] = (u32)ri;
           if (di < dlim) {
-            ar[cbase] = other;
-            ar[cbase + 1ULL] = repl;
-            ar[cbase + ri] = not_lit;
+            clits[0ULL] = other;
+            clits[1ULL] = repl;
+            clits[ri] = not_lit;
             del[di] = repl;
             del[di + 1ULL] = other;
             del[di + 2ULL] = cref;
@@ -656,7 +673,7 @@ u64 kissat_search_propagate(FullHdr *h) {
           u32 mx = 0u;
           u64 bi = 0ULL;
           while (bi < csz) {
-            u32 clit = ar[cbase + bi];
+            u32 clit = clits[bi];
             if (clit != other) {
               u32 lv = lvl[clit >> 1];
               if (lv > mx) { mx = lv; }
@@ -682,6 +699,7 @@ u64 kissat_search_propagate(FullHdr *h) {
         tpos[ov64] = (u32)tend;
         trl[tend] = other;
         tend = tend + 1ULL;
+        c0_prefetch0(wstk + (u64)wvec[(u64)(other ^ 1u) << 1]);
       }
       if (ovf) {
         bool fok = true;
@@ -707,10 +725,10 @@ u64 kissat_search_propagate(FullHdr *h) {
           brk = 2ULL;
           break;
         }
-        u64 obase = (u64)ovf_cref + 3ULL;
-        ar[obase] = ovf_other;
-        ar[obase + 1ULL] = ovf_rw;
-        ar[obase + ovf_ri] = not_lit;
+        u32 *oclits = ar + ((u64)ovf_cref + 3ULL);
+        oclits[0ULL] = ovf_other;
+        oclits[1ULL] = ovf_rw;
+        oclits[ovf_ri] = not_lit;
       }
     }
     while (p < end) {
@@ -739,6 +757,10 @@ u64 kissat_search_propagate(FullHdr *h) {
         u64 frw64 = (u64)frw << 1;
         u64 froff = (u64)wvec[frw64];
         u64 frsz = (u64)wvec[frw64 + 1ULL];
+        if (fj + 3ULL < di) {
+          u64 nfrw64 = (u64)del[fj + 3ULL] << 1;
+          c0_prefetch0(wstk + ((u64)wvec[nfrw64] + (u64)wvec[nfrw64 + 1ULL]));
+        }
         if (frsz > 0ULL && froff + frsz + 2ULL <= fwlen &&
             wstk[froff + frsz] == 0xFFFFFFFFu &&
             wstk[froff + frsz + 1ULL] == 0xFFFFFFFFu) {
@@ -924,6 +946,7 @@ u64 kissat_propagate_beyond_conflicts(FullHdr *h) {
           tpos[bv64] = (u32)tend;
           trl[tend] = blk;
           tend = tend + 1ULL;
+          c0_prefetch0(wstk + (u64)wvec[(u64)(blk ^ 1u) << 1]);
           continue;
         }
         u32 cref = wstk[p + 1ULL];
@@ -934,13 +957,18 @@ u64 kissat_propagate_beyond_conflicts(FullHdr *h) {
           q = q + 2ULL;
           continue;
         }
-        c0_prefetch1(ar + (u64)cref);
+        if (p + 1ULL < end) {
+          u32 nw0 = wstk[p];
+          if ((nw0 & PW_BIN_FLAG) == 0u) {
+            c0_prefetch0(ar + (u64)wstk[p + 1ULL]);
+          }
+        }
         ticks = ticks + 1ULL;
         u32 chdr = ar[cref];
         if ((chdr & PH_GARB) != 0u) { continue; }
-        u64 cbase = (u64)cref + 3ULL;
-        u32 l0 = ar[cbase];
-        u32 l1 = ar[cbase + 1ULL];
+        u32 *clits = ar + ((u64)cref + 3ULL);
+        u32 l0 = clits[0ULL];
+        u32 l1 = clits[1ULL];
         u32 other = l0 ^ l1 ^ not_lit;
         i8 ov = vals[other];
         if (ov > (i8)0) {
@@ -955,14 +983,14 @@ u64 kissat_propagate_beyond_conflicts(FullHdr *h) {
         u32 repl = 0u;
         bool found = false;
         while (ri < csz) {
-          u32 cand = ar[cbase + ri];
+          u32 cand = clits[ri];
           if (vals[cand] >= (i8)0) { repl = cand; found = true; break; }
           ri = ri + 1ULL;
         }
         if (!found) {
           ri = 2ULL;
           while (ri < srch) {
-            u32 cand = ar[cbase + ri];
+            u32 cand = clits[ri];
             if (vals[cand] >= (i8)0) { repl = cand; found = true; break; }
             ri = ri + 1ULL;
           }
@@ -971,16 +999,16 @@ u64 kissat_propagate_beyond_conflicts(FullHdr *h) {
           ticks = ticks + 1ULL;
           ar[(u64)cref + 1ULL] = (u32)ri;
           if (repl == not_lit) {
-            ar[cbase] = other;
-            ar[cbase + 1ULL] = repl;
-            ar[cbase + ri] = not_lit;
+            clits[0ULL] = other;
+            clits[1ULL] = repl;
+            clits[ri] = not_lit;
             wstk[q] = other;
             wstk[q + 1ULL] = cref;
             q = q + 2ULL;
           } else if (di < dlim) {
-            ar[cbase] = other;
-            ar[cbase + 1ULL] = repl;
-            ar[cbase + ri] = not_lit;
+            clits[0ULL] = other;
+            clits[1ULL] = repl;
+            clits[ri] = not_lit;
             del[di] = repl;
             del[di + 1ULL] = other;
             del[di + 2ULL] = cref;
@@ -1006,7 +1034,7 @@ u64 kissat_propagate_beyond_conflicts(FullHdr *h) {
           u32 mx = 0u;
           u64 bi = 0ULL;
           while (bi < csz) {
-            u32 clit = ar[cbase + bi];
+            u32 clit = clits[bi];
             if (clit != other) {
               u32 lv = lvl[clit >> 1];
               if (lv > mx) { mx = lv; }
@@ -1034,6 +1062,7 @@ u64 kissat_propagate_beyond_conflicts(FullHdr *h) {
         tpos[ov64] = (u32)tend;
         trl[tend] = other;
         tend = tend + 1ULL;
+        c0_prefetch0(wstk + (u64)wvec[(u64)(other ^ 1u) << 1]);
       }
       if (ovf) {
         bool fok = true;
@@ -1059,10 +1088,10 @@ u64 kissat_propagate_beyond_conflicts(FullHdr *h) {
           brk = 2ULL;
           break;
         }
-        u64 obase = (u64)ovf_cref + 3ULL;
-        ar[obase] = ovf_other;
-        ar[obase + 1ULL] = ovf_rw;
-        ar[obase + ovf_ri] = not_lit;
+        u32 *oclits = ar + ((u64)ovf_cref + 3ULL);
+        oclits[0ULL] = ovf_other;
+        oclits[1ULL] = ovf_rw;
+        oclits[ovf_ri] = not_lit;
       }
     }
     while (p < end) {
@@ -1091,6 +1120,10 @@ u64 kissat_propagate_beyond_conflicts(FullHdr *h) {
         u64 frw64 = (u64)frw << 1;
         u64 froff = (u64)wvec[frw64];
         u64 frsz = (u64)wvec[frw64 + 1ULL];
+        if (fj + 3ULL < di) {
+          u64 nfrw64 = (u64)del[fj + 3ULL] << 1;
+          c0_prefetch0(wstk + ((u64)wvec[nfrw64] + (u64)wvec[nfrw64 + 1ULL]));
+        }
         if (frsz > 0ULL && froff + frsz + 2ULL <= fwlen &&
             wstk[froff + frsz] == 0xFFFFFFFFu &&
             wstk[froff + frsz + 1ULL] == 0xFFFFFFFFu) {
