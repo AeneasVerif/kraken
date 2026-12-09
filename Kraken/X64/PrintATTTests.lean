@@ -67,7 +67,8 @@ def corpus : List String := [
   "cld", "std",
   -- control flow
   "foo:\n  jmp foo", "je foo", "jne .L1", "jb foo", "jae foo", "ja foo", "jbe foo",
-  "jl foo", "jle foo", "call foo", "call %rax", "jmp %rax",
+  "jl foo", "jle foo", "call foo", "call %rax", "call *%rax", "call *(%rsp)", "call *foo(%rip)",
+  "jmp %rax", "jmp *%rax", "jmp *8(%rax)", "jmp *-8(%rsp)", "jmp *(,%rax,8)", "jmp *(%eax)", "jmp *4096", "jmp *sym",
   "jmp 8(%rax)", "call (%rsp)", "ret", "nop", "nop 5", ".align 16", ".align 16, 0x90",
   "a:\nb: ret\n\nc:",
   "prefetcht0 (%rax)", "prefetcht1 64(%rsi,%rcx,4)", "prefetcht2 (%eax)",
@@ -128,8 +129,8 @@ run_meta do
 
 -- Printed form is canonical AT&T.
 run_meta do
-  let p ← Meta.parse "movq %rax, -16(%rbp,%rcx,8)\nfoo: imul $3, 8(%eax), %ebx\njne foo\nnop"
-  assert! toATT p == "movq %rax, -16(%rbp,%rcx,8)\nfoo:\nimull $3, 8(%eax), %ebx\njne foo\nnop"
+  let p ← Meta.parse "movq %rax, -16(%rbp,%rcx,8)\nfoo: imul $3, 8(%eax), %ebx\njne foo\ncall %rax\njmp 8(%rax)\njmp *sym\nnop"
+  assert! toATT p == "movq %rax, -16(%rbp,%rcx,8)\nfoo:\nimull $3, 8(%eax), %ebx\njne foo\ncall *%rax\njmp *8(%rax)\njmp *sym\nnop"
 
 -- Every program in the hardware test corpus round-trips.
 run_meta do
