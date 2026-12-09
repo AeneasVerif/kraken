@@ -16,6 +16,7 @@ public import LeanQbe.T.FastInterp.Leb128Kernel
 public import LeanQbe.T.FastInterp.MemBitKernel
 public import LeanQbe.T.FastInterp.Pack64Closure
 public import LeanQbe.T.FastInterp.IndirectScanKernel
+public import LeanQbe.T.FastInterp.Pack64StdKernelIndExt
 public import LeanQbe.T.FastInterp.SortShiftKernel
 public import LeanQbe.T.FastInterp.Pack64Float64
 public import LeanQbe.T.FastInterp.AddMulKernel
@@ -652,8 +653,11 @@ def encodeStdKernelEntry (out : ByteArray) (ent : StdKernelEntry) : ByteArray :=
       skPushU32 (skPushU32 (skPushU32 (skPushU32 o (UInt32.ofNat d.headerOff))
         (UInt32.ofNat d.nonNegOff)) (UInt32.ofNat d.zeroOff)) (UInt32.ofNat d.failOff)
   | .indirectScan (.i32AbsClear d) =>
-    let o := skPushU16 (skPushU16 (skPushU16 (o.push 2) d.sP) d.sEnd) d.sVb
-    skPushU32 (skPushU32 o (UInt32.ofNat d.headerOff)) (UInt32.ofNat d.exitOff)
+    match d.ext? with
+    | some e => encodeIndExt o e
+    | none =>
+      let o := skPushU16 (skPushU16 (skPushU16 (o.push 2) d.sP) d.sEnd) d.sVb
+      skPushU32 (skPushU32 o (UInt32.ofNat d.headerOff)) (UInt32.ofNat d.exitOff)
   | .indirectScan (.u32U32Count d) =>
     match d.watchCount? with
     | some wc =>
@@ -949,7 +953,9 @@ def decodeStdKernelEntry (b : ByteArray) (o : Nat) : Option (StdKernelEntry × N
         sCref := sCref, sBlk := sBlk, sVptr := sVptr, sBv := sBv, binMask := binMask
         litMask := litMask, headerOff := hdr.toNat, largeUnsatOff := lu.toNat
         binUnsatOff := bu.toNat, endOff := en.toNat }))⟩, o)
-    | _ => none
+    | n =>
+      let (e, o) ← decodeIndExt n b o
+      pure (⟨fnIdx, .indirectScan (.i32AbsClear (IndI32AbsClearDesc.ofExt e))⟩, o)
   | 7 =>
     let (sh, o) ← skRdU8 b o; let (sJ, o) ← skRdU16 b o; let (sBase, o) ← skRdU16 b o
     let (sVal, o) ← skRdU16 b o; let (sKey, o) ← skRdU16 b o; let (hdr, o) ← skRdU32 b o
@@ -2239,6 +2245,16 @@ private theorem execIndLink32U8ColdCPS_eq {α : Type} {d : IndLink32U8Desc}
       simp only [hsz, hsW, hsPrev, hsVis, hsLink, hsTbl, hn, ↓reduceDIte])
   else kFail hi mem (by unfold execIndLink32U8Hi; simp only [hsz, ↓reduceDIte])
 
+/-- Borrowed CPS helper for `.link32U8` (exported for zero-RC `stepPackStdIndLinkK`). -/
+@[expose, always_inline] def execIndirectScanLinkCPS {α : Type} (dl : @& IndLink32U8Desc)
+    (hi mem : ByteArray) (hhi : hi.size < USize.size)
+    (kOk : (exitOffU : USize) → (hi' mem' : ByteArray) →
+      (∃ ex, exitOffU = USize.ofNat ex ∧
+        execIndirectScanHi (.link32U8 dl) hi mem hhi = .ok ex hi' mem') → α)
+    (kFail : (hi' mem' : ByteArray) →
+      execIndirectScanHi (.link32U8 dl) hi mem hhi = .fallback hi' mem' → α) : α :=
+  execIndLink32U8HiCPS dl hi mem hhi kOk kFail
+
 /-- Zero-allocation, pure-`USize` CPS flat-frame executor for `IndirectScanDesc` (`subop = 6`).
 Inlines into 6-arg `stepPackLimbStdK` and delegates loops to non-CPS single-return helpers
 (`0` heap allocations, `O(1)` stack depth). -/
@@ -2262,7 +2278,18 @@ Inlines into 6-arg `stepPackLimbStdK` and delegates loops to non-CPS single-retu
         (fun exU hi' mem' h => kOk exU hi' mem' (by
           rcases h with ⟨ex, h1, h2⟩; exact ⟨ex, h1, by simp [execIndirectScanHi, hw, h2]⟩))
         (fun hi' mem' h => kFail hi' mem' (by simp [execIndirectScanHi, hw, h]))
-  | .i32AbsClear d => execIndI32AbsClearHiCPS d hi mem hhi kOk kFail
+  | .i32AbsClear d =>
+    match he : d.ext? with
+    | some e =>
+      execIndExtHiCPS e hi mem hhi
+        (fun exU hi' mem' h => kOk exU hi' mem' (by
+          rcases h with ⟨ex, h1, h2⟩; exact ⟨ex, h1, by simp [execIndirectScanHi, he, h2]⟩))
+        (fun hi' mem' h => kFail hi' mem' (by simp [execIndirectScanHi, he, h]))
+    | none =>
+      execIndI32AbsClearHiCPS d hi mem hhi
+        (fun exU hi' mem' h => kOk exU hi' mem' (by
+          rcases h with ⟨ex, h1, h2⟩; exact ⟨ex, h1, by simp [execIndirectScanHi, he, h2]⟩))
+        (fun hi' mem' h => kFail hi' mem' (by simp [execIndirectScanHi, he, h]))
   | .u32U32Count d =>
     match hw : d.watchCount? with
     | some wc =>
@@ -2409,12 +2436,18 @@ public theorem execIndirectScanHiCPS_eq {α : Type} (desc : IndirectScanDesc)
         · exact hFl _
         · next ex _ _ _ _ _ _ _ => cases ex <;> exact hOk _
   | i32AbsClear d =>
-    dsimp only [execIndirectScanHiCPS]; unfold execIndI32AbsClearHiCPS
-    exact dite_eq_const (fun _ =>
-      withIndSlotU_eq (fun _ => hFl _) fun _ _ _ => withIndSlotU_eq (fun _ => hFl _) fun _ _ _ =>
-      withIndSlotU_eq (fun _ => hFl _) fun _ _ _ =>
-      dite_eq_const (fun _ => dite_eq_const (fun _ => hOk _) (fun _ => hFl _)) (fun _ => hFl _))
-      (fun _ => hFl _)
+    rcases d with ⟨sP, sEnd, sVb, hOff, eOff, ext?⟩
+    cases ext? with
+    | some e =>
+      dsimp only [execIndirectScanHiCPS]
+      exact execIndExtHiCPS_eq e hi mem hhi _ _
+    | none =>
+      dsimp only [execIndirectScanHiCPS]; unfold execIndI32AbsClearHiCPS
+      exact dite_eq_const (fun _ =>
+        withIndSlotU_eq (fun _ => hFl _) fun _ _ _ => withIndSlotU_eq (fun _ => hFl _) fun _ _ _ =>
+        withIndSlotU_eq (fun _ => hFl _) fun _ _ _ =>
+        dite_eq_const (fun _ => dite_eq_const (fun _ => hOk _) (fun _ => hFl _)) (fun _ => hFl _))
+        (fun _ => hFl _)
   | u32U32Count d =>
     rcases d with ⟨sIdx, sLim, sB1, sO1, sBnd, sB2, sO2, sAcc, imm, maskAcc, hOff, exS, exH, wc?⟩
     cases wc? with
