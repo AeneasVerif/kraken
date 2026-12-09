@@ -1017,6 +1017,7 @@ public import LeanQbe.T.Examples.Crypto.ChaChaPoly.CtCoreProofs
 public import LeanQbe.T.Examples.Crypto.ChaChaPoly.Program
 public import LeanQbe.T.Examples.Crypto.ChaChaPoly.Proofs
 public import LeanQbe.T.Examples.Crypto.ChaChaPoly.Spec
+public import LeanQbe.T.Examples.Crypto.CtKit
 public import LeanQbe.T.Examples.Crypto.DataKernels.Cert
 public import LeanQbe.T.Examples.Crypto.DataKernels.Program
 public import LeanQbe.T.Examples.Crypto.DataKernels.Proofs
