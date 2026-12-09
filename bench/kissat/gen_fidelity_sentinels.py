@@ -792,8 +792,12 @@ SENTINEL_SPECS: tuple[dict[str, Any], ...] = (
         "gen": _gen_s13,
         "expected_status": 20,
         "rc_guarded": "RC-2",
-        "target_passes": "Internal.lean bigbig >100k clauses (~25% binary chains + CDCL core)",
-        "require_bigbig": 1,
+        "target_passes": (
+            "Internal.lean C14/UPBUG-1 99.0% bigbig fix >100k clauses "
+            "(~25% binary < 99.0% => bigbig=0; intentional C1 divergence vs upstream 0.99% bug)"
+        ),
+        "require_bigbig": 0,
+        "allow_c1_divergence": "C14/UPBUG-1",
         "min_counters": {"conflicts": 100},
     },
     {
@@ -952,6 +956,7 @@ def generate_sentinels(
             "min_counters",
             "require_compacted",
             "require_bigbig",
+            "allow_c1_divergence",
             "max_ms_per_1k_bve",
             "min_work_init_mb",
             "max_work_init_mb",

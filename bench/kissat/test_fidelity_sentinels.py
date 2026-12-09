@@ -214,10 +214,28 @@ class TestTelemetryParserAndFaultInjection(unittest.TestCase):
         self.assertTrue(any("silent OOM swallowing" in e for e in errs_oom), errs_oom)
         self.assertTrue(any("forced-OOM retry diverged" in e for e in errs_oom), errs_oom)
 
-        # RC-2: bigbig == 0 on >100k-clause sentinel s13.
-        spec_s13 = {"id": "s13", "expected_status": 20, "require_bigbig": 1}
-        errs_rc2 = cfs.evaluate_tier1_sentinel(spec_s13, dict(base_telem))
+        # RC-2 / C14/UPBUG-1: bigbig == 1 on ~25%-binary >100k-clause sentinel s13 (0.99% bug regression),
+        # plus intentional live-C1 counter divergence allowance while still enforcing C0/C1 status parity.
+        spec_s13 = {
+            "id": "s13",
+            "expected_status": 20,
+            "require_bigbig": 0,
+            "allow_c1_divergence": "C14/UPBUG-1",
+        }
+        t_buggy_099 = cfs.parse_bench_main_telemetry(_make_telem_line(bigbig=1))
+        errs_rc2 = cfs.evaluate_tier1_sentinel(spec_s13, t_buggy_099)
         self.assertTrue(any("RC-2 99.0% vs 0.99%" in e for e in errs_rc2), errs_rc2)
+        c1_diverged = dict(base_telem, conflicts=1154, decisions=57099)
+        self.assertEqual(
+            cfs.evaluate_tier1_sentinel(
+                spec_s13, dict(base_telem), golden_entry=golden_entry, c1_telem=c1_diverged
+            ),
+            [],
+        )
+        errs_c1_status = cfs.evaluate_tier1_sentinel(
+            spec_s13, dict(base_telem), golden_entry=golden_entry, c1_telem=dict(c1_diverged, status=10)
+        )
+        self.assertTrue(any("live C0 vs C1 status mismatch" in e for e in errs_c1_status), errs_c1_status)
 
         # RC-3: Transitive tick-budget probe order mismatch (`trans` / `search_ticks` divergence).
         spec_s14 = {"id": "s14", "expected_status": 20, "min_counters": {"trans": 1}}

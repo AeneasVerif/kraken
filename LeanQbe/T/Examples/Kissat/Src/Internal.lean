@@ -339,9 +339,9 @@ void kissat_init_fresh_variable(FullHdr *h, u32 fv) {
 void kissat_classify(FullHdr *h) {
   u64 clauses = h->num_binary + h->num_irred;
   bool bigbig = false;
-  // -- suspected bug: (upstream classify.c:14-20 C14/UPBUG-1) uses 0.99% (99/10000) instead
-  // of 99.0% (bigbigfraction/1000.0); restored in 9bb01ff2a for upstream parity.
-  if (clauses > 100000ULL && (h->num_binary * 10000ULL >= clauses * 99ULL)) {
+  // -- local bugfix: (upstream classify.c:14-20 C14/UPBUG-1, docs/kissat_deviation_ledger.md)
+  // use intended 99.0% (bigbigfraction/1000.0 = 990/1000) instead of upstream accidental 0.99%.
+  if (clauses > 100000ULL && (h->num_binary * 1000ULL >= clauses * 990ULL)) {
     bigbig = true;
   }
   u64 wm4 = kissat_get_watermark4(h);

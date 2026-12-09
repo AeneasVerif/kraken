@@ -17,8 +17,8 @@
 - **Audit Baseline & Reconciliation:**
   - Originally cataloged at `cb32c6e58` (`454` functions) and annotated in `d26c04e0a` (`51` blocks
     across `24` `Src/*.lean` files).
-  - Reconciled through base commit `43629c2d1`: `75` active annotation blocks across `27` `Src/*.lean` files
-    (`15` `suspected bug`, `37` `local bugfix`, `23` `intentional deviation`), plus `1` retired
+  - Reconciled through `FID-R69-2` (post-`43629c2d1`): `75` active annotation blocks across `27` `Src/*.lean` files
+    (`14` `suspected bug`, `38` `local bugfix`, `23` `intentional deviation`), plus `1` retired
     guard documented in Section 3.
   - Key post-`d26c04e0a` movements incorporated here:
     - `5ecd798af`: deleted `17` M7 fallback functions + `19` unreachable C0 functions (`454 -> 418`
@@ -37,12 +37,17 @@
       and added `D6` sentinel `ucnt == 0xFFFFFFFFFFFFFFFFULL` (`Src/Substitute.lean`).
     - `7de7380f4` (`WAVE9-KISSAT-3`): added `15` non-behavioral `c0_prefetch0` hints in
       `Src/PropSearch.lean`.
+    - `FID-R69-2` (`C14/UPBUG-1`): intentionally fixed upstream `classify.c:14-20`'s accidental
+      `0.99%` (`99 / 10000`) `bigbig` threshold to the intended `99.0%` (`990 / 1000`) in
+      `Src/Internal.lean:kissat_classify` under the 2026-12-09 Goal (3) Policy (moving `C14/UPBUG-1`
+      from Section 1 to Section 2; expected `+2..+5` solves on `> 100k`-clause CNFs and
+      `-124..-184 s` PAR-2, with intentional `s13_bigbig_jumpreasons` divergence vs upstream `C1`).
 
 ---
 
 ## Section 1 — Upstream Kissat `4.0.4` Bugs Currently Replicated in C0
 
-Tag in `Src/*.lean`: `// -- suspected bug:` (`15` blocks across `9` bug IDs in `8` files).
+Tag in `Src/*.lean`: `// -- suspected bug:` (`14` blocks across `8` bug IDs in `8` files).
 
 | ID | C0 File & Lines | C0 Function | Upstream `4.0.4` Ref | Summary & Parity / Ablation Note |
 | :--- | :--- | :--- | :--- | :--- |
@@ -50,7 +55,6 @@ Tag in `Src/*.lean`: `// -- suspected bug:` (`15` blocks across `9` bug IDs in `
 | `C09` (def) | `Src/Definition.lean:795-796, 823-824` | `kissat_def_kitten_shrink_and_shuffle` | `kitten.c:765, 783` | `pick_random(h, k) < k` and `< ui` produce Sattolo derangement bias (`j == k` / `j == ui` impossible) instead of Fisher-Yates `[0..k]` / `[0..ui]`. |
 | `C09` (kit) | `Src/Kitten.lean:1024-1025, 1049-1050` | `kitten_shuffle_clauses` | `kitten.c:765, 783` | Same Sattolo bound (`< kk`, `< ui`) in standalone Kitten shuffler added by `93e72d18e`. |
 | `C11` | `Src/Factor.lean:283-284, 330-331` | `kissat_factor_scan_candidates` | `factor.c:352, 420` | Checks `(u64)cand <= init_lits` instead of `<`, failing to exclude positive literal `2 * initial_cur_vars` of the first fresh BVA variable. |
-| `C14` / `UPBUG-1` | `Src/Internal.lean:342-343` | `kissat_classify` | `classify.c:14-20` | Uses `0.99%` (`num_binary * 10000 >= clauses * 99`) instead of `99.0%` (`bigbigfraction / 1000.0`). Restored in `9bb01ff2a` (`RC-2`) so `jumpreasons` matches upstream (`100% LOCKSTEP` to `SOLVE_END` on `jkkk-random`); early `cb32c6e58` `99.0%` variant gave `+2..+5` solves `>100k` and `-124..-184s` PAR-2. |
 | `C28` / `UPBUG-2` | `Src/Vivify.lean:102-103` | `kissat_vivify_best_watch_slice` | `vivify.c:671-697` | Missing `break` allows later falsified literals with `lk > best_lvl` to overwrite `best_pos`; kept for C1 parity (ablation showed fixing loses `-27..-33` solves at `15s`). |
 | `UPBUG-03` | `Src/Vivify.lean:262` | `kissat_vivify_commit` | `vivify.c:731-734` | Marks all `old_sz` literals `FL_ELIM_C` before committing `olen`. |
 | `C32` | `Src/Vivify.lean:274-275` | `kissat_vivify_commit` | `vivify.c:744-753` | Iterates `old_sz` before writing `ar[cref + 2] = olen`, marking removed tail literals `[olen..old_sz-1]` as added. |
@@ -62,10 +66,11 @@ Tag in `Src/*.lean`: `// -- suspected bug:` (`15` blocks across `9` bug IDs in `
 
 ## Section 2 — Upstream Kissat `4.0.4` Bugs Fixed Locally in C0
 
-Tag in `Src/*.lean`: `// -- local bugfix:` (`9` blocks across `7` bug IDs in `7` files).
+Tag in `Src/*.lean`: `// -- local bugfix:` (`10` blocks across `8` bug IDs in `8` files).
 
 | ID | C0 File & Lines | C0 Function | Upstream `4.0.4` Ref | Local Fix & Justification |
 | :--- | :--- | :--- | :--- | :--- |
+| `C14` / `UPBUG-1` | `Src/Internal.lean:342-343` | `kissat_classify` | `classify.c:14-20` | Intentionally fixes upstream's accidental `0.99%` (`num_binary * 10000 >= clauses * 99`) `bigbig` threshold to the intended `99.0%` (`bigbigfraction / 1000.0 = 990 / 1000`, `num_binary * 1000 >= clauses * 990`) under the 2026-12-09 Goal (3) Policy (`FID-R69-2`; expected `+2..+5` solves on `> 100k`-clause CNFs and `-124..-184 s` PAR-2). Tier-1 sentinel `s13_bigbig_jumpreasons` (`> 100k` clauses, `~25%` binary `< 99.0%`) intentionally diverges from buggy upstream `C1` (`bigbig = 0` vs `C1`'s `bigbig = 1`). |
 | `C41` | `Src/Collect.lean:526-527, 544-545, 664-665` | `kissat_move_redundant_buffered` (x2), `kissat_sparse_collect_impl` (x1) | `collect.c:131-151` | Requires `(u64)rsns[v] == src` before moving/rewiring a clause reason so another satisfied literal in the clause cannot hijack reason ownership (required by `FrameCalc` reason-ownership invariant). |
 | `C38` (`C37` / `D5`) | `Src/Eliminate.lean:980-981` | `kissat_eliminate_variables` | `eliminate.c:466, 518-544` | Uses `!hit_lim && h->res_sz <= res_lim && hlen == 0ULL` (upstream shadowed variable and freed candidate heap early; ablation `D5` timed out at `20s` on `DimacsSorterHalf_32_1`). `f16298a92` dropped `!last_round_elim` so completed 2-round passes advance `elim_bound`. |
 | `C20` | `Src/Lucky.lean:199-200` | `kissat_lucky_polar` | `lucky.c:20-25, 56-61` | Scans the clause to skip any root-satisfied clause (`vl > 0`) first; upstream broke out early and missed clauses already satisfied by a literal matching the target sign. |
@@ -75,7 +80,8 @@ Tag in `Src/*.lean`: `// -- local bugfix:` (`9` blocks across `7` bug IDs in `7`
 | `UPBUG-3` + `C17` | `Src/Kitten.lean:780-781` | `kitten_solve` | `kitten.c:2129` | Uses `0xFFFFFFFFu` inconsistent sentinel and checks `K6H_INCONS != 0u` before clearing `K6H_FAIL_CID` (`01f30e14b`), preventing invalid indexing into `units` when inconsistent. |
 
 **Reconciled Movements Since `cb32c6e58` (`d26c04e0a`):**
-- `C14` / `UPBUG-1` (`Src/Internal.lean:kissat_classify`) and `D1` (`Src/Transitive.lean:kissat_transitive_less`) were previously Section 2 local bugfixes (`99.0%` bigbig threshold and direct `a, b` comparison), and were reverted to upstream Kissat `4.0.4` behavior in `9bb01ff2a` (`KISSAT-FID-FIX-2+5`). Both are now Section 1 replicated upstream bugs with `// -- suspected bug:` comments.
+- `D1` (`Src/Transitive.lean:kissat_transitive_less`) was previously a Section 2 local bugfix (direct `a, b` comparison) and was reverted to upstream Kissat `4.0.4` behavior in `9bb01ff2a` (`RC-3`), remaining in Section 1 (`// -- suspected bug:`).
+- `C14` / `UPBUG-1` (`Src/Internal.lean:kissat_classify`) was temporarily reverted to upstream's buggy `0.99%` threshold in `9bb01ff2a` (`RC-2`) for `C1` lockstep, and is now intentionally fixed to the intended `99.0%` threshold in `FID-R69-2` under the 2026-12-09 Goal (3) Policy (Section 2 `// -- local bugfix:`, with `s13_bigbig_jumpreasons` asserting `bigbig = 0` and documenting the intentional `C1` divergence).
 
 ---
 
