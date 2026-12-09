@@ -674,14 +674,13 @@ private theorem encodePrefetch_ok_core (hint : PrefetchLevel) {a : AddrExpr} {ma
         rw [← hm.2]; exact hva) hlen
   have hmat : PacketMatchesDesc pkt0 false false d = true := by
     apply packetMatchesDesc_legacy rfl rfl rfl rfl rfl rfl rfl rfl
-      (by simp [d, prefetchDesc]; exact option_elim_const_true _)
+      (by cases hint <;> exact option_elim_const_true _)
       (Or.inr ⟨rfl, by cases hint <;> decide, by cases hint <;> decide⟩) rfl rfl
-      (by cases hint <;> simp [pkt0, d, prefetchDesc, prefetchReg3]) rfl
+      (by cases hint <;> rfl) rfl
   obtain ⟨form, env₂, hxd, hfin, hroles, hfw⟩ :=
     encodePacket_decodes_of_desc_w tail (hasFormSpec_prefetch hint) hval hmat
       (fun hc => by cases hc)
-  have hroles1 : collectOpRoles form.operands = some [.mem] := by
-    simpa [d, prefetchDesc] using hroles
+  have hroles1 : collectOpRoles form.operands = some [.mem] := hroles
   obtain ⟨o0, hopsEq, ho0⟩ := nonSuppOps_1 hroles1
   have hrex := rexr_of_legacy_mkRex hfin (by rfl : pkt0.spine = _)
   obtain ⟨m, hm, hxm⟩ := roleOp_mem_matches hfin rfl ha ⟨hrex.2.1, hrex.2.2⟩
@@ -870,7 +869,7 @@ private theorem encodeNop39_sound (h66 : Bool) (ma : MemAddr)
       (fun h0 => by simp [pkt] at h0) (fun _ _ _ hs => by simp [pkt] at hs)
       (fun _ rm0 hm => by
         simp only [pkt, Option.some.injEq, Prod.mk.injEq] at hm
-        rw [← hm.2]; simpa [validRm] using hvalMa) hlen
+        rw [← hm.2]; exact hvalMa) hlen
   have hmat : PacketMatchesDesc pkt false false nop0f1fMemDesc = true :=
     packetMatchesDesc_legacy rfl rfl rfl rfl rfl rfl rfl rfl rfl
       (Or.inl rfl) rfl rfl rfl rfl
@@ -891,7 +890,7 @@ private theorem encodeNop39_sound (h66 : Bool) (ma : MemAddr)
 
 local macro "close_nop12" is2:term:max h:ident tail:ident : tactic =>
   `(tactic| (
-    simp only [encodeNopPacket, Except.ok.injEq] at $h:ident; subst $h:ident
+    cases $h:ident
     obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, heosz, hops⟩ :=
       encodeNop12_sound $is2 $tail
     exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, rfl, by omega, by omega, rfl, hic,
@@ -899,7 +898,7 @@ local macro "close_nop12" is2:term:max h:ident tail:ident : tactic =>
 
 local macro "close_nop39" h66:term:max ma:term:max h:ident tail:ident : tactic =>
   `(tactic| (
-    simp only [encodeNopPacket, Except.ok.injEq] at $h:ident; subst $h:ident
+    cases $h:ident
     obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, heosz, o0, m, hops, hm, hmw⟩ :=
       encodeNop39_sound $h66 $ma rfl $tail
     exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, rfl, by omega, by omega, rfl, hic,
@@ -920,7 +919,7 @@ theorem encodeNop_sound {len : Nat} {pkt : EncPacket} (tail : List UInt8)
   | 7 => close_nop39 false (.baseDisp .rax (.disp32 0#32)) h tail
   | 8 => close_nop39 false (.sib .rax .rax .W8 (.disp32 0#32)) h tail
   | 9 => close_nop39 true (.sib .rax .rax .W8 (.disp32 0#32)) h tail
-  | 0 | _ + 10 => simp [encodeNopPacket] at h
+  | 0 | _ + 10 => cases h
 
 /-! ## 5. SSE2 `MOVUPS` Soundness -/
 
@@ -948,7 +947,7 @@ private theorem xmmToReg64_matches {r : RegMm} {r64 : Reg64}
     xedXmmRegMatches r
       (xmmNames.getD ((if regHi1 r64 then 1 else 0) * 8 + (regLo3 r64).toNat) "XMM0") := by
   unfold xedXmmRegMatches
-  cases r <;> simp [xmmToReg64?] at h <;> subst h <;> decide
+  cases r <;> first | (cases h; decide) | cases h
 
 theorem movups_mem_body_len_eq (isStore : Bool) (r64 : Reg64) (a : AddrExpr) :
     RipLenInv (fun rr => do
@@ -1138,6 +1137,6 @@ theorem encodeMovups_sound {resRip : Nat → ConstExpr → Except String (BitVec
       | ok ma =>
         rw [ha] at hk; simp only [Except.ok.injEq] at hk
         exact encodeMovups_mem_core true tail hs p hk.symm ha hrip
-  | .mem _, .mem _ => simp [encodeMovups] at h
+  | .mem _, .mem _ => cases h
 
 end LeanQbe.T.Amd64.AsmV2

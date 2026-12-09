@@ -107,21 +107,17 @@ def armCondInvertible : CondCode → Bool
 def armDirRelocatable : Directive → Bool
   | .label _ => true
   | .byteArray _ | .word _ _ => false
-  | .instr ⟨.W64, .B (.label _)⟩ => true
-  | .instr ⟨.W64, .B_cond cc (.label _)⟩ => armCondInvertible cc
-  | .instr ⟨.W64, .BL (.label _)⟩ => true
-  | .instr ⟨.W64, .RET _⟩ => true
-  | .instr ⟨_, .CBZ _ (.label _)⟩ => true
-  | .instr ⟨_, .CBNZ _ (.label _)⟩ => true
-  | .instr ⟨_, .TBZ _ _ (.label _)⟩ => true
-  | .instr ⟨_, .TBNZ _ _ (.label _)⟩ => true
-  | .instr ⟨_, op⟩ => armOpStraightPure op
+  | .instr ⟨_, op⟩ =>
+    match op with
+    | .B (.label _) | .BL (.label _) | .RET _
+    | .CBZ _ (.label _) | .CBNZ _ (.label _)
+    | .TBZ _ _ (.label _) | .TBNZ _ _ (.label _) => true
+    | .B_cond cc (.label _) => armCondInvertible cc
+    | op => armOpStraightPure op
 
-/-- Pure kernel-reducible prefix check on `List Char`. -/
-def armCharsHasPrefix : List Char → List Char → Bool
-  | _, [] => true
-  | [], _ :: _ => false
-  | a :: as, b :: bs => if a == b then armCharsHasPrefix as bs else false
+/-- Pure kernel-reducible prefix check on `List Char` (delegates to `stripPrefixChars`). -/
+def armCharsHasPrefix (hay needle : List Char) : Bool :=
+  (stripPrefixChars needle hay).isSome
 
 /-- Pure kernel-reducible substring check on `List Char`. -/
 def armCharsHasSubstr : List Char → List Char → Bool

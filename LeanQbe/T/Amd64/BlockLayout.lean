@@ -100,11 +100,9 @@ def x64DirRelocatable : Directive → Bool
   | .instr (.regular _ _ op) => x64OpStraightPure op
   | .instr (.avx _ _ op) => x64AvxOpPure op
 
-/-- Pure kernel-reducible prefix check on `List Char`. -/
-def charsHasPrefix : List Char → List Char → Bool
-  | _, [] => true
-  | [], _ :: _ => false
-  | a :: as, b :: bs => if a == b then charsHasPrefix as bs else false
+/-- Pure kernel-reducible prefix check on `List Char` (delegates to `stripPrefixChars`). -/
+def charsHasPrefix (hay needle : List Char) : Bool :=
+  (stripPrefixChars needle hay).isSome
 
 /-- Pure kernel-reducible substring check on `List Char`. -/
 def charsHasSubstr : List Char → List Char → Bool
