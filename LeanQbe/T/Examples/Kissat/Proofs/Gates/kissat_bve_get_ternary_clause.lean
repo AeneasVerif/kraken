@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Gates
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Gates.BasicM8
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -58,7 +59,7 @@ public theorem kissat_bve_get_ternary_clause_wp (Γ : Env)
       (bveFlagsRel_refl vs.values vs.flags) (gateClausesMarkedGarb_refl _ vs.arena)
       rfl (fun _ _ _ _ => rfl) hhidx hm0
   rw [bveElimClauseArrs] at hm0
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom] at hm0
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp] at hm0
   unfold Func.wp kissat_bve_get_ternary_clause_body
   sym =>
     fsteps_nogrp
@@ -160,7 +161,7 @@ public theorem kissat_bve_get_ternary_clause_wp (Γ : Env)
                   fun h' vs' m' hrel hlen' hv' hwv' hws' hqs' hsc' hfl' hgarb hfr
                     hhidx' hm' => ?_⟩
                 · rw [bveElimClauseArrs]
-                  simp only [ArrSet.cons, ArrSet.nil, arrAtom]
+                  simp only [ArrSet.cons, ArrSet.nil, arrset_simp]
                   framecalc
                 · rw [wp_ret]
                   exact hQ false h' vs' m' hrel hlen' hv' hwv' hws' hqs' hsc'
@@ -205,13 +206,13 @@ public theorem kissat_bve_get_ternary_clause_wp (Γ : Env)
                             hlen' rfl rfl rfl rfl rfl
                             (bveFlagsRel_refl vs.values vs.flags)
                             (gateClausesMarkedGarb_refl _ vs.arena)
-                            (by simp [vs', scr', ArrVals.set, List.length_set])
+                            (by simp only [vs', scr', arrset_simp, List.length_set])
                             (fun k hk hor _ => ?_) hidx' ?_
                           · dsimp only [vs', scr', ArrVals.set]
                             rw [List.getElem?_set_ne (by rw [ho1_eq]; omega),
                               List.getElem?_set_ne (by omega)]
                           · rw [bveElimClauseArrs]
-                            simp only [ArrSet.cons, ArrSet.nil, arrAtom, vs', ArrVals.set]
+                            simp only [ArrSet.cons, ArrSet.nil, vs', arrset_simp]
                             framecalc
                   · intro J2 hJ2
                     sym =>

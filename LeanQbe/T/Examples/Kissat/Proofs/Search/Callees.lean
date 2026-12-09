@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_has_elim_candidate
 public import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Small-Footprint Callee Contracts for Unported `Search` Dependencies
@@ -88,7 +89,7 @@ public theorem expectedArrLen_mul_bytes_le {h : FullHdr} (hb : SearchHdrBounds h
   have hsc := hb.scratch_cap_lt
   unfold dimacsBound at hmx har hwc hdl hrd hex hsc
   cases a <;>
-    simp only [expectedArrLen, ArrayFieldTag.elemTy, Ty.bytes, Ty.size] <;>
+    simp only [arrset_simp, Ty.bytes, Ty.size] <;>
     omega
 
 /-! ## 2. Preprocessing, Simplification & CDCL Core Callee Contracts -/
@@ -934,7 +935,7 @@ public theorem prepHasElimCandsSpecWith_of_spec {F : BitVec 64 → FullHdr → M
         (array64 (hp - 2304#64) ext ⋆
           ArrSet h (preprocessArrs.filter (· ∉ [.flags, .values])) vs ⋆ swpSchedRegion h ⋆
           F hp h ⋆ R)) m := by
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm
     framecalc using hm
   exact ⟨h, vs.flags, vs.values,
     array64 (hp - 2304#64) ext ⋆
@@ -954,7 +955,7 @@ public theorem searchHasElimCandsSpecWith_of_spec {F : BitVec 64 → FullHdr →
         (array64 (hp - 2304#64) ext ⋆
           ArrSet h (searchArrs.filter (· ∉ [.flags, .values])) vs ⋆ swpSchedRegion h ⋆
           F hp h ⋆ R)) m := by
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm
     framecalc using hm
   exact ⟨h, vs.flags, vs.values,
     array64 (hp - 2304#64) ext ⋆

@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_flush_elim_large_clauses`
@@ -221,8 +222,7 @@ public theorem kissat_flush_elim_large_clauses_wp (Γ : Env)
       vs.arena vs.values vs.flags R m0 := by
     unfold FlushElimMem
     rw [fe_hdr_self h]
-    simp only [collectFlushElimArrs, ArrSet.cons, ArrSet.nil, arrAtom_eq_array,
-      ArrayFieldTag.elemTy, ArrayFieldTag.ptr, ArrVals.get] at hm0
+    simp only [collectFlushElimArrs, ArrSet.cons, ArrSet.nil, arrset_simp] at hm0
     framecalc using hm0
   clear hm0
   sym =>
@@ -259,8 +259,7 @@ public theorem kissat_flush_elim_large_clauses_wp (Γ : Env)
               · exact hfl0_len
             have hm' : (Eq (h'.At hp) ⋆ ArrSet h' collectFlushElimArrs (vs.set .arena ar) ⋆ R)
                 mE := by
-              simp only [collectFlushElimArrs, ArrSet.cons, ArrSet.nil, arrAtom_eq_array,
-                ArrayFieldTag.elemTy, ArrayFieldTag.ptr, ArrVals.get, ArrVals.set]
+              simp only [collectFlushElimArrs, ArrSet.cons, ArrSet.nil, arrset_simp]
               framecalc using hmL
             exact hQ ag nr ni ar mE hlen' haL hndL hrefsL hsrchL hmetaL hm'
       · intro Jbrk hJbrk

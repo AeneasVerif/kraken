@@ -18,6 +18,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Proof for `kissat_watch_large_clauses` (`Proofs.Collect.kissat_watch_large_clauses`)
@@ -342,8 +343,8 @@ private theorem wl_arrSet_eq {h : FullHdr} {vs : ArrVals} :
       (array (t := i32) h.arena vs.arena ⋆ array (t := i8) h.values vs.values ⋆
         array (t := i32) h.level vs.level ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
         array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.wsort vs.wsort) := by
-  simp only [watchLargeArrs, collectRewatchArrs, ArrSet.cons, ArrSet.nil, arrAtom_eq_array,
-    ArrayFieldTag.elemTy, ArrayFieldTag.ptr, ArrVals.get, sep_emp, sep_assoc]
+  simp only [watchLargeArrs, collectRewatchArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp,
+    sep_assoc]
 
 private theorem wl_arrLensOk_of_ok {h : FullHdr} {vs : ArrVals}
     (hok : WatchLargeOk h vs.arena vs.values vs.level vs.watch_vec vs.watch_stk vs.wsort) :

@@ -25,6 +25,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_sparse_collect
 public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_dense_collect
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Widened `ArrContract` Definitions for `Kissat.Spec.Collect` (`Proofs.Collect.Contracts`)
@@ -58,7 +59,7 @@ private theorem collectRewatchArrSet_eq (h : FullHdr) (vs : ArrVals) :
       (array (t := i32) h.arena vs.arena ⋆ array (t := i8) h.values vs.values ⋆
         array (t := i32) h.level vs.level ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
         array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.wsort vs.wsort) := by
-  simp only [collectRewatchArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp, sep_assoc]
+  simp only [collectRewatchArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp, sep_assoc]
 
 private theorem collectMarkReasonsArrSet_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h collectMarkReasonsArrs vs =
@@ -66,7 +67,7 @@ private theorem collectMarkReasonsArrSet_eq (h : FullHdr) (vs : ArrVals) :
         array (t := i32) h.reason vs.reason ⋆
         array (t := i32) h.frame_trail vs.frame_trail ⋆
         array (t := i32) h.arena vs.arena) := by
-  simp only [collectMarkReasonsArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp,
+  simp only [collectMarkReasonsArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp,
     sep_assoc]
 
 private theorem collectMoveEndArrSet_eq (h : FullHdr) (vs : ArrVals) :
@@ -74,7 +75,7 @@ private theorem collectMoveEndArrSet_eq (h : FullHdr) (vs : ArrVals) :
       (array (t := i32) h.arena vs.arena ⋆
         array (t := i32) h.scratch_buf vs.scratch_buf ⋆
         array (t := i8) h.values vs.values ⋆ array (t := i32) h.reason vs.reason) := by
-  simp only [collectMoveEndArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp, sep_assoc]
+  simp only [collectMoveEndArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp, sep_assoc]
 
 /-! ## 2. Watch-Flushing & Rewatch Contracts -/
 

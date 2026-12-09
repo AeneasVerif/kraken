@@ -16,6 +16,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared Pure & Invariant Helpers for `Proofs.Factor` (`Proofs.Factor.Basic`)
@@ -828,16 +829,16 @@ public theorem factorWitnessInv_assignLvl0 {F0 : CNF Nat} {F_cur : List (List Na
       vals_lvl_zero := fun l hl h1 => by
         have hle := hct.vals_lvl_le l hl h1
         rw [hcl'] at hle
-        simpa [vs', ArrVals.set] using hle
+        simpa [vs', arrset_simp] using hle
       vals_level0_sound := fun l hl h1 => hct.vals_level0_sound l hl h1 (by
         have hle := hct.vals_lvl_le l hl h1
         rw [hcl'] at hle
-        simpa [vs', ArrVals.set] using hle)
+        simpa [vs', arrset_simp] using hle)
       trail_pos_inv := hct.trail_pos_inv
       vals_level0_rsn_none := fun l hl h1 => hct.vals_level0_rsn_none l hl h1 (by
         have hle := hct.vals_lvl_le l hl h1
         rw [hcl'] at hle
-        simpa [vs', ArrVals.set] using hle)
+        simpa [vs', arrset_simp] using hle)
       srch_ok := hal' ▸ hw.srch_ok }
 
 public theorem factorWitnessInv_mark_garb {F0 : CNF Nat} {F_cur : List (List Nat)}

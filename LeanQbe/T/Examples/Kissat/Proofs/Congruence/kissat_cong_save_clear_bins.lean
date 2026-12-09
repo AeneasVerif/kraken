@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Congruence
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_cong_save_clear_bins
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -1119,7 +1120,7 @@ public theorem kissat_cong_save_clear_bins_wp (Γ : Env) :
   have hm_arr : (Eq (h.At hp) ⋆ array (t := i8) h.values vs.values ⋆
       array (t := i32) h.watch_vec vs.watch_vec ⋆ array (t := i32) h.watch_stk vs.watch_stk ⋆
       array (t := i8) h.lit_mark vs.lit_mark ⋆ array (t := i32) buf_p buf ⋆ R) m := by
-    simp only [congSaveClearBinsArrs, ArrSet, ArrSet.sepL, List.map, arrAtom] at hm
+    simp only [congSaveClearBinsArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp] at hm
     exact sep_cast hm (by ac_rfl)
   clear hm
   have hnlits : (h.cur_vars <<< 1#64).toNat = 2 * h.cur_vars.toNat := by
@@ -1414,8 +1415,8 @@ public theorem kissat_cong_save_clear_bins_wp (Γ : Env) :
                 · rw [expectedArrLen_congr_hdr hcfg]; exact hlm1l
               · exact scb_modeWatchesInv_cleared (fun q hq => hcleared q (hl_eq ▸ hq))
               · rw [← ArrSet.congr_hdr hcfg]
-                simp only [congSaveClearBinsArrs, ArrSet, ArrSet.sepL, List.map, arrAtom,
-                  ArrVals.set, Std.ExtHashMap.sep_emp]
+                simp only [congSaveClearBinsArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp,
+                  Std.ExtHashMap.sep_emp]
                 rw [scb_hdr_comm h wlen' nb_bin1 oom1] at hm_fin
                 have h_perm : ∀ A B C D E F G : Mem 64 → Prop,
                     (A ⋆ (B ⋆ (C ⋆ (D ⋆ (E ⋆ (F ⋆ G)))))) =

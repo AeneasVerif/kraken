@@ -19,6 +19,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.PartHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.DriverHelpers
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.FrameCalcExt.StateLens
 
 /-! # FrameCalc WP Proof for `kissat_sweep_backbone_units` -/
@@ -227,8 +228,9 @@ private theorem unitsInv_scr_upd {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hlens' : ArrLensOk h' sweepUnitsArrs vs' :=
     arrLensOk_set (arrLensOk_set (arrLensOk_congr_hdr hcfg hu.lens) .glue_used gu' hgu_len)
       .scratch_buf scr' hlen'
-  have hne_out : ∀ a : ArrayFieldTag, a ∉ sweepUnitsArrs → vs' a = vs a := by
-    dsimp only [vs']; arr_congr
+  have hne_out : ∀ a : ArrayFieldTag, a ∉ sweepUnitsArrs → vs' a = vs a := fun a ha =>
+    (arrVals_get_set_ne_of_not_mem (b := .scratch_buf) ha (by decide) scr').trans
+      (arrVals_get_set_ne_of_not_mem (b := .glue_used) ha (by decide) gu')
   exact
     { fr := hu.fr.trans hfr', cv := hcv'.trans hu.cv, fuel := Nat.le_trans hfuel' hu.fuel
       bounds := hb', khdr := hk'
@@ -291,8 +293,8 @@ private theorem unitsInv_set_bb {F0 : CNF Nat} {F_cur : List (List Nat)} {h₀ h
     core := sweepCoreInvW_congr hu.core rfl rfl rfl rfl hu.core.cur_level_zero rfl
       hu.core.witness.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl
     lens := arrLensOk_set hu.lens .shrink_stk bb' hlen
-    out := fun a ha => ((by arr_congr : ∀ a ∉ sweepUnitsArrs, (vs.set .shrink_stk bb') a = vs a)
-      a ha).trans (hu.out a ha)
+    out := fun a ha =>
+      (arrVals_get_set_ne_of_not_mem (b := .shrink_stk) ha (by decide) bb').trans (hu.out a ha)
     ar := hu.ar, ws1 := hu.ws1, gu_other := hu.gu_other, scr_pre := hu.scr_pre
     cone := sweepConeOk_congr hu.cone rfl rfl rfl (fun _ _ => rfl) hu.cone.inv rfl
     hwm := hu.hwm, mv_eq := hu.mv_eq, nv_eq := hu.nv_eq
@@ -312,8 +314,9 @@ private theorem unitsInv_refine_upd {F0 : CNF Nat} {F_cur : List (List Nat)} {h�
     core := sweepCoreInvW_congr hu.core rfl rfl rfl rfl hu.core.cur_level_zero rfl
       hu.core.witness.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl
     lens := arrLensOk_set (arrLensOk_set hu.lens .wsort wsrt' hwsrt) .sim_sig sig' hsig
-    out := fun a ha => ((by arr_congr : ∀ a ∉ sweepUnitsArrs,
-      ((vs.set .wsort wsrt').set .sim_sig sig') a = vs a) a ha).trans (hu.out a ha)
+    out := fun a ha =>
+      (arrVals_get_set_ne_of_not_mem (b := .sim_sig) ha (by decide) sig').trans
+        ((arrVals_get_set_ne_of_not_mem (b := .wsort) ha (by decide) wsrt').trans (hu.out a ha))
     ar := hu.ar, ws1 := hu.ws1, gu_other := hu.gu_other, scr_pre := hu.scr_pre
     cone := sweepConeOk_congr hu.cone rfl rfl rfl (fun _ _ => rfl) hu.cone.inv rfl
     hwm := hu.hwm, mv_eq := hu.mv_eq, nv_eq := hu.nv_eq
@@ -670,9 +673,10 @@ private theorem units_refine_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       hk out_n ((vs.set .wsort wsrt').set .sim_sig sig') m'
         (unitsInv_refine_upd hu hwsrt' hsig' hpart') (by
           fcarve for sweepRefinePartStackArrs
-          rw [show ArrSet h (sweepUnitsArrs.filter (· ∉ sweepRefinePartStackArrs))
-              ((vs.set .wsort wsrt').set .sim_sig sig') =
-            ArrSet h (sweepUnitsArrs.filter (· ∉ sweepRefinePartStackArrs)) vs by arr_congr]
+          rw [ArrSet.set_of_not_mem (as := sweepUnitsArrs.filter (· ∉ sweepRefinePartStackArrs))
+              (a := .sim_sig) (by decide) sig',
+            ArrSet.set_of_not_mem (as := sweepUnitsArrs.filter (· ∉ sweepRefinePartStackArrs))
+              (a := .wsort) (by decide) wsrt']
           framecalc)⟩
 
 private theorem units_saveCore_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -1140,7 +1144,10 @@ private theorem units_init_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                     hcore₀.witness.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl
                   lens := arrLensOk_set (arrLensOk_set (arrLensOk_set hlens₀ .min_clr ce hce_len)
                     .shrink_stk bb hbb_len) .sim_sig sig1 hsig1_len
-                  out := by dsimp only [vs₁]; arr_congr
+                  out := fun a ha =>
+                    (arrVals_get_set_ne_of_not_mem (b := .sim_sig) ha (by decide) sig1).trans
+                      ((arrVals_get_set_ne_of_not_mem (b := .shrink_stk) ha (by decide) bb).trans
+                        (arrVals_get_set_ne_of_not_mem (b := .min_clr) ha (by decide) ce))
                   ar := rfl, ws1 := rfl, gu_other := fun _ _ _ _ => rfl
                   scr_pre := fun _ _ => rfl
                   cone := sweepConeOk_congr hcone₀ rfl rfl rfl (fun _ _ => rfl) hcone₀.inv rfl
@@ -1635,7 +1642,7 @@ private theorem units_solve_dispatch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 have hgv_p : scr_p[1280 + kittenMaxVars h.scratch_cap.toNat +
                     blit.toNat / 2]?.getD 0#32 = gv := by
                   have hpre := (hu_p.scr_pre _ hidx).trans (hu2.scr_pre _ hidx).symm
-                  simp only [ArrVals.set] at hpre
+                  simp only [arrset_simp] at hpre
                   dsimp only [scr_p, L, E2, ks2] at hpre ⊢; rw [hpre]; exact hgv_eq
                 have hnv_p : (kittenStateOfScratch L scr_p).nv = ks2.nv :=
                   hu_p.nv_eq.trans hu2.nv_eq.symm

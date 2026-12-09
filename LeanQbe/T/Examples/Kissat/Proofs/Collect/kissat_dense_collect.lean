@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_dense_collect` (`Proofs.Collect.kissat_dense_collect`)
@@ -405,8 +406,7 @@ private theorem dc_finish {F_cur : List (List Nat)} {hp : BitVec 64} {h : FullHd
         0#64).set_first_reducible (BitVec.ofNat 64 fred)).set_num_irred
         (BitVec.ofNat 64 ni)).set_num_redundant (BitVec.ofNat 64 nr))
         collectDenseArrs ((vs.set .arena ar).set .last_learned llL) ⋆ R) mL := by
-    simp only [collectDenseArrs, ArrSet.cons, ArrSet.nil, arrAtom_eq_array,
-      ArrayFieldTag.elemTy, ArrayFieldTag.ptr, ArrVals.get, ArrVals.set]
+    simp only [collectDenseArrs, ArrSet.cons, ArrSet.nil, arrset_simp]
     framecalc using hmL
   exact hQ (BitVec.ofNat 64 dst) (BitVec.ofNat 64 fred)
     (BitVec.ofNat 64 ni) (BitVec.ofNat 64 nr) ar llL mL
@@ -432,8 +432,7 @@ public theorem kissat_dense_collect_wp (Γ : Env)
   have hmv_b : h.max_vars.toNat < 2 ^ 30 := by unfold dimacsBound at hmv; omega
   have hm0_d : (Eq (h.At hp) ⋆ array (t := i32) h.arena vs.arena ⋆
       array (t := i32) h.last_learned vs.last_learned ⋆ R) m0 := by
-    simp only [collectDenseArrs, ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy,
-      ArrayFieldTag.ptr, ArrVals.get] at hm0
+    simp only [collectDenseArrs, ArrSet.cons, ArrSet.nil, arrset_simp] at hm0
     framecalc using hm0
   clear hm0
   sym =>

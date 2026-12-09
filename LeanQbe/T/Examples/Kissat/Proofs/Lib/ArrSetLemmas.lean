@@ -1,0 +1,439 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetSimpAttr
+public import LeanQbe.T.Examples.Kissat.Spec.ArrSet
+public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
+
+/-!
+# Per-Tag Kissat `ArrSet` Rewrite Pack (`Proofs.Lib.ArrSetLemmas`)
+
+Per-tag `rfl` rewrite lemmas for all `41` `ArrayFieldTag` constructors across
+`ArrayFieldTag.ptr`, `ArrayFieldTag.elemTy`, `ArrVals.get`, `ArrVals.set`, `arrAtom`, and
+`expectedArrLen`, registered under `@[arrset_simp]` so `simp only [..., arrset_simp]` never
+synthesizes 41-arm matcher `congr_eq_*` equations into downstream `.olean` artifacts.
+-/
+
+set_option autoImplicit false
+
+attribute [arrset_simp] LeanQbe.T.Examples.Kissat.Spec.ArrVals.coe_eq_get
+
+namespace LeanQbe.T.Examples.Kissat.Spec.ArrayFieldTag
+
+open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Spec
+
+@[arrset_simp] public theorem ptr_values (h : FullHdr) : ptr h .values = h.values := rfl
+@[arrset_simp] public theorem ptr_lit_mark (h : FullHdr) : ptr h .lit_mark = h.lit_mark := rfl
+@[arrset_simp] public theorem ptr_mark (h : FullHdr) : ptr h .mark = h.mark := rfl
+@[arrset_simp] public theorem ptr_flags (h : FullHdr) : ptr h .flags = h.flags := rfl
+@[arrset_simp] public theorem ptr_level (h : FullHdr) : ptr h .level = h.level := rfl
+@[arrset_simp] public theorem ptr_reason (h : FullHdr) : ptr h .reason = h.reason := rfl
+@[arrset_simp] public theorem ptr_trail (h : FullHdr) : ptr h .trail = h.trail := rfl
+@[arrset_simp] public theorem ptr_trail_pos (h : FullHdr) : ptr h .trail_pos = h.trail_pos := rfl
+@[arrset_simp] public theorem ptr_tmp_lits (h : FullHdr) : ptr h .tmp_lits = h.tmp_lits := rfl
+@[arrset_simp] public theorem ptr_min_clr (h : FullHdr) : ptr h .min_clr = h.min_clr := rfl
+@[arrset_simp] public theorem ptr_frame_trail (h : FullHdr) :
+    ptr h .frame_trail = h.frame_trail := rfl
+@[arrset_simp] public theorem ptr_frame_dec (h : FullHdr) : ptr h .frame_dec = h.frame_dec := rfl
+@[arrset_simp] public theorem ptr_watch_vec (h : FullHdr) : ptr h .watch_vec = h.watch_vec := rfl
+@[arrset_simp] public theorem ptr_repr (h : FullHdr) : ptr h .repr = h.repr := rfl
+@[arrset_simp] public theorem ptr_min_stk (h : FullHdr) : ptr h .min_stk = h.min_stk := rfl
+@[arrset_simp] public theorem ptr_arena (h : FullHdr) : ptr h .arena = h.arena := rfl
+@[arrset_simp] public theorem ptr_watch_stk (h : FullHdr) : ptr h .watch_stk = h.watch_stk := rfl
+@[arrset_simp] public theorem ptr_walk_vals (h : FullHdr) : ptr h .walk_vals = h.walk_vals := rfl
+@[arrset_simp] public theorem ptr_phases (h : FullHdr) : ptr h .phases = h.phases := rfl
+@[arrset_simp] public theorem ptr_phases_target (h : FullHdr) :
+    ptr h .phases_target = h.phases_target := rfl
+@[arrset_simp] public theorem ptr_phases_best (h : FullHdr) :
+    ptr h .phases_best = h.phases_best := rfl
+@[arrset_simp] public theorem ptr_walk_best (h : FullHdr) : ptr h .walk_best = h.walk_best := rfl
+@[arrset_simp] public theorem ptr_heap (h : FullHdr) : ptr h .heap = h.heap := rfl
+@[arrset_simp] public theorem ptr_pos (h : FullHdr) : ptr h .pos = h.pos := rfl
+@[arrset_simp] public theorem ptr_shrink_stk (h : FullHdr) : ptr h .shrink_stk = h.shrink_stk := rfl
+@[arrset_simp] public theorem ptr_q_prev (h : FullHdr) : ptr h .q_prev = h.q_prev := rfl
+@[arrset_simp] public theorem ptr_q_next (h : FullHdr) : ptr h .q_next = h.q_next := rfl
+@[arrset_simp] public theorem ptr_q_stamp (h : FullHdr) : ptr h .q_stamp = h.q_stamp := rfl
+@[arrset_simp] public theorem ptr_wsort (h : FullHdr) : ptr h .wsort = h.wsort := rfl
+@[arrset_simp] public theorem ptr_work_stk1 (h : FullHdr) : ptr h .work_stk1 = h.work_stk1 := rfl
+@[arrset_simp] public theorem ptr_work_stk2 (h : FullHdr) : ptr h .work_stk2 = h.work_stk2 := rfl
+@[arrset_simp] public theorem ptr_tarjan_mark (h : FullHdr) :
+    ptr h .tarjan_mark = h.tarjan_mark := rfl
+@[arrset_simp] public theorem ptr_tarjan_reach (h : FullHdr) :
+    ptr h .tarjan_reach = h.tarjan_reach := rfl
+@[arrset_simp] public theorem ptr_score (h : FullHdr) : ptr h .score = h.score := rfl
+@[arrset_simp] public theorem ptr_sim_sig (h : FullHdr) : ptr h .sim_sig = h.sim_sig := rfl
+@[arrset_simp] public theorem ptr_glue_used (h : FullHdr) : ptr h .glue_used = h.glue_used := rfl
+@[arrset_simp] public theorem ptr_last_learned (h : FullHdr) :
+    ptr h .last_learned = h.last_learned := rfl
+@[arrset_simp] public theorem ptr_delayed (h : FullHdr) : ptr h .delayed = h.delayed := rfl
+@[arrset_simp] public theorem ptr_red_refs (h : FullHdr) : ptr h .red_refs = h.red_refs := rfl
+@[arrset_simp] public theorem ptr_extend_stk (h : FullHdr) : ptr h .extend_stk = h.extend_stk := rfl
+@[arrset_simp] public theorem ptr_scratch_buf (h : FullHdr) :
+    ptr h .scratch_buf = h.scratch_buf := rfl
+
+@[arrset_simp] public theorem elemTy_values : elemTy .values = i8 := rfl
+@[arrset_simp] public theorem elemTy_lit_mark : elemTy .lit_mark = i8 := rfl
+@[arrset_simp] public theorem elemTy_mark : elemTy .mark = i8 := rfl
+@[arrset_simp] public theorem elemTy_flags : elemTy .flags = i32 := rfl
+@[arrset_simp] public theorem elemTy_level : elemTy .level = i32 := rfl
+@[arrset_simp] public theorem elemTy_reason : elemTy .reason = i32 := rfl
+@[arrset_simp] public theorem elemTy_trail : elemTy .trail = i32 := rfl
+@[arrset_simp] public theorem elemTy_trail_pos : elemTy .trail_pos = i32 := rfl
+@[arrset_simp] public theorem elemTy_tmp_lits : elemTy .tmp_lits = i32 := rfl
+@[arrset_simp] public theorem elemTy_min_clr : elemTy .min_clr = i32 := rfl
+@[arrset_simp] public theorem elemTy_frame_trail : elemTy .frame_trail = i32 := rfl
+@[arrset_simp] public theorem elemTy_frame_dec : elemTy .frame_dec = i32 := rfl
+@[arrset_simp] public theorem elemTy_watch_vec : elemTy .watch_vec = i32 := rfl
+@[arrset_simp] public theorem elemTy_repr : elemTy .repr = i32 := rfl
+@[arrset_simp] public theorem elemTy_min_stk : elemTy .min_stk = i32 := rfl
+@[arrset_simp] public theorem elemTy_arena : elemTy .arena = i32 := rfl
+@[arrset_simp] public theorem elemTy_watch_stk : elemTy .watch_stk = i32 := rfl
+@[arrset_simp] public theorem elemTy_walk_vals : elemTy .walk_vals = i8 := rfl
+@[arrset_simp] public theorem elemTy_phases : elemTy .phases = i8 := rfl
+@[arrset_simp] public theorem elemTy_phases_target : elemTy .phases_target = i8 := rfl
+@[arrset_simp] public theorem elemTy_phases_best : elemTy .phases_best = i8 := rfl
+@[arrset_simp] public theorem elemTy_walk_best : elemTy .walk_best = i8 := rfl
+@[arrset_simp] public theorem elemTy_heap : elemTy .heap = i32 := rfl
+@[arrset_simp] public theorem elemTy_pos : elemTy .pos = i32 := rfl
+@[arrset_simp] public theorem elemTy_shrink_stk : elemTy .shrink_stk = i32 := rfl
+@[arrset_simp] public theorem elemTy_q_prev : elemTy .q_prev = i32 := rfl
+@[arrset_simp] public theorem elemTy_q_next : elemTy .q_next = i32 := rfl
+@[arrset_simp] public theorem elemTy_q_stamp : elemTy .q_stamp = i32 := rfl
+@[arrset_simp] public theorem elemTy_wsort : elemTy .wsort = i32 := rfl
+@[arrset_simp] public theorem elemTy_work_stk1 : elemTy .work_stk1 = i32 := rfl
+@[arrset_simp] public theorem elemTy_work_stk2 : elemTy .work_stk2 = i32 := rfl
+@[arrset_simp] public theorem elemTy_tarjan_mark : elemTy .tarjan_mark = i32 := rfl
+@[arrset_simp] public theorem elemTy_tarjan_reach : elemTy .tarjan_reach = i32 := rfl
+@[arrset_simp] public theorem elemTy_score : elemTy .score = i64 := rfl
+@[arrset_simp] public theorem elemTy_sim_sig : elemTy .sim_sig = i64 := rfl
+@[arrset_simp] public theorem elemTy_glue_used : elemTy .glue_used = i32 := rfl
+@[arrset_simp] public theorem elemTy_last_learned : elemTy .last_learned = i32 := rfl
+@[arrset_simp] public theorem elemTy_delayed : elemTy .delayed = i32 := rfl
+@[arrset_simp] public theorem elemTy_red_refs : elemTy .red_refs = i32 := rfl
+@[arrset_simp] public theorem elemTy_extend_stk : elemTy .extend_stk = i32 := rfl
+@[arrset_simp] public theorem elemTy_scratch_buf : elemTy .scratch_buf = i32 := rfl
+
+end LeanQbe.T.Examples.Kissat.Spec.ArrayFieldTag
+
+namespace LeanQbe.T.Examples.Kissat.Spec.ArrVals
+
+open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Spec
+
+@[arrset_simp] public theorem get_values (vs : ArrVals) : vs.get .values = vs.values := rfl
+@[arrset_simp] public theorem get_lit_mark (vs : ArrVals) : vs.get .lit_mark = vs.lit_mark := rfl
+@[arrset_simp] public theorem get_mark (vs : ArrVals) : vs.get .mark = vs.mark := rfl
+@[arrset_simp] public theorem get_flags (vs : ArrVals) : vs.get .flags = vs.flags := rfl
+@[arrset_simp] public theorem get_level (vs : ArrVals) : vs.get .level = vs.level := rfl
+@[arrset_simp] public theorem get_reason (vs : ArrVals) : vs.get .reason = vs.reason := rfl
+@[arrset_simp] public theorem get_trail (vs : ArrVals) : vs.get .trail = vs.trail := rfl
+@[arrset_simp] public theorem get_trail_pos (vs : ArrVals) : vs.get .trail_pos = vs.trail_pos := rfl
+@[arrset_simp] public theorem get_tmp_lits (vs : ArrVals) : vs.get .tmp_lits = vs.tmp_lits := rfl
+@[arrset_simp] public theorem get_min_clr (vs : ArrVals) : vs.get .min_clr = vs.min_clr := rfl
+@[arrset_simp] public theorem get_frame_trail (vs : ArrVals) :
+    vs.get .frame_trail = vs.frame_trail := rfl
+@[arrset_simp] public theorem get_frame_dec (vs : ArrVals) : vs.get .frame_dec = vs.frame_dec := rfl
+@[arrset_simp] public theorem get_watch_vec (vs : ArrVals) : vs.get .watch_vec = vs.watch_vec := rfl
+@[arrset_simp] public theorem get_repr (vs : ArrVals) : vs.get .repr = vs.repr := rfl
+@[arrset_simp] public theorem get_min_stk (vs : ArrVals) : vs.get .min_stk = vs.min_stk := rfl
+@[arrset_simp] public theorem get_arena (vs : ArrVals) : vs.get .arena = vs.arena := rfl
+@[arrset_simp] public theorem get_watch_stk (vs : ArrVals) : vs.get .watch_stk = vs.watch_stk := rfl
+@[arrset_simp] public theorem get_walk_vals (vs : ArrVals) : vs.get .walk_vals = vs.walk_vals := rfl
+@[arrset_simp] public theorem get_phases (vs : ArrVals) : vs.get .phases = vs.phases := rfl
+@[arrset_simp] public theorem get_phases_target (vs : ArrVals) :
+    vs.get .phases_target = vs.phases_target := rfl
+@[arrset_simp] public theorem get_phases_best (vs : ArrVals) :
+    vs.get .phases_best = vs.phases_best := rfl
+@[arrset_simp] public theorem get_walk_best (vs : ArrVals) : vs.get .walk_best = vs.walk_best := rfl
+@[arrset_simp] public theorem get_heap (vs : ArrVals) : vs.get .heap = vs.heap := rfl
+@[arrset_simp] public theorem get_pos (vs : ArrVals) : vs.get .pos = vs.pos := rfl
+@[arrset_simp] public theorem get_shrink_stk (vs : ArrVals) :
+    vs.get .shrink_stk = vs.shrink_stk := rfl
+@[arrset_simp] public theorem get_q_prev (vs : ArrVals) : vs.get .q_prev = vs.q_prev := rfl
+@[arrset_simp] public theorem get_q_next (vs : ArrVals) : vs.get .q_next = vs.q_next := rfl
+@[arrset_simp] public theorem get_q_stamp (vs : ArrVals) : vs.get .q_stamp = vs.q_stamp := rfl
+@[arrset_simp] public theorem get_wsort (vs : ArrVals) : vs.get .wsort = vs.wsort := rfl
+@[arrset_simp] public theorem get_work_stk1 (vs : ArrVals) : vs.get .work_stk1 = vs.work_stk1 := rfl
+@[arrset_simp] public theorem get_work_stk2 (vs : ArrVals) : vs.get .work_stk2 = vs.work_stk2 := rfl
+@[arrset_simp] public theorem get_tarjan_mark (vs : ArrVals) :
+    vs.get .tarjan_mark = vs.tarjan_mark := rfl
+@[arrset_simp] public theorem get_tarjan_reach (vs : ArrVals) :
+    vs.get .tarjan_reach = vs.tarjan_reach := rfl
+@[arrset_simp] public theorem get_score (vs : ArrVals) : vs.get .score = vs.score := rfl
+@[arrset_simp] public theorem get_sim_sig (vs : ArrVals) : vs.get .sim_sig = vs.sim_sig := rfl
+@[arrset_simp] public theorem get_glue_used (vs : ArrVals) : vs.get .glue_used = vs.glue_used := rfl
+@[arrset_simp] public theorem get_last_learned (vs : ArrVals) :
+    vs.get .last_learned = vs.last_learned := rfl
+@[arrset_simp] public theorem get_delayed (vs : ArrVals) : vs.get .delayed = vs.delayed := rfl
+@[arrset_simp] public theorem get_red_refs (vs : ArrVals) : vs.get .red_refs = vs.red_refs := rfl
+@[arrset_simp] public theorem get_extend_stk (vs : ArrVals) :
+    vs.get .extend_stk = vs.extend_stk := rfl
+@[arrset_simp] public theorem get_scratch_buf (vs : ArrVals) :
+    vs.get .scratch_buf = vs.scratch_buf := rfl
+
+@[arrset_simp] public theorem set_values (vs : ArrVals) (xs : List (BitVec 8)) :
+    vs.set .values xs = { vs with values := xs } := rfl
+@[arrset_simp] public theorem set_lit_mark (vs : ArrVals) (xs : List (BitVec 8)) :
+    vs.set .lit_mark xs = { vs with lit_mark := xs } := rfl
+@[arrset_simp] public theorem set_mark (vs : ArrVals) (xs : List (BitVec 8)) :
+    vs.set .mark xs = { vs with mark := xs } := rfl
+@[arrset_simp] public theorem set_flags (vs : ArrVals) (xs : List (BitVec 32)) :
+    vs.set .flags xs = { vs with flags := xs } := rfl
+@[arrset_simp] public theorem set_level (vs : ArrVals) (xs : List (BitVec 32)) :
+    vs.set .level xs = { vs with level := xs } := rfl
+@[arrset_simp] public theorem set_reason (vs : ArrVals) (xs : List (BitVec 32)) :
+    vs.set .reason xs = { vs with reason := xs } := rfl
+@[arrset_simp] public theorem set_trail (vs : ArrVals) (xs : List (BitVec 32)) :
+    vs.set .trail xs = { vs with trail := xs } := rfl
+@[arrset_simp] public theorem set_trail_pos (vs : ArrVals) (xs : List (BitVec 32)) :
+    vs.set .trail_pos xs = { vs with trail_pos := xs } := rfl
+@[arrset_simp] public theorem set_tmp_lits (vs : ArrVals) (xs : List (BitVec 32)) :
+    vs.set .tmp_lits xs = { vs with tmp_lits := xs } := rfl
+@[arrset_simp] public theorem set_min_clr (vs : ArrVals) (xs : List (BitVec 32)) :
+    vs.set .min_clr xs = { vs with min_clr := xs } := rfl
+@[arrset_simp] public theorem set_frame_trail (vs : ArrVals) (xs : List (BitVec 32)) :
+    vs.set .frame_trail xs = { vs with frame_trail := xs } := rfl
+@[arrset_simp] public theorem set_frame_dec (vs : ArrVals) (xs : List (BitVec 32)) :
+    vs.set .frame_dec xs = { vs with frame_dec := xs } := rfl
+@[arrset_simp] public theorem set_watch_vec (vs : ArrVals) (xs : List (BitVec 32)) :
+    vs.set .watch_vec xs = { vs with watch_vec := xs } := rfl
+@[arrset_simp] public theorem set_repr (vs : ArrVals) (xs : List (BitVec 32)) :
+    vs.set .repr xs = { vs with repr := xs } := rfl
+@[arrset_simp] public theorem set_min_stk (vs : ArrVals) (xs : List (BitVec 32)) :
+    vs.set .min_stk xs = { vs with min_stk := xs } := rfl
+@[arrset_simp] public theorem set_arena (vs : ArrVals) (xs : List (BitVec 32)) :
+    vs.set .arena xs = { vs with arena := xs } := rfl
+@[arrset_simp] public theorem set_watch_stk (vs : ArrVals) (xs : List (BitVec 32)) :
+    vs.set .watch_stk xs = { vs with watch_stk := xs } := rfl
+@[arrset_simp] public theorem set_walk_vals (vs : ArrVals) (xs : List (BitVec 8)) :
+    vs.set .walk_vals xs = { vs with walk_vals := xs } := rfl
+@[arrset_simp] public theorem set_phases (vs : ArrVals) (xs : List (BitVec 8)) :
+    vs.set .phases xs = { vs with phases := xs } := rfl
+@[arrset_simp] public theorem set_phases_target (vs : ArrVals) (xs : List (BitVec 8)) :
+    vs.set .phases_target xs = { vs with phases_target := xs } := rfl
+@[arrset_simp] public theorem set_phases_best (vs : ArrVals) (xs : List (BitVec 8)) :
+    vs.set .phases_best xs = { vs with phases_best := xs } := rfl
+@[arrset_simp] public theorem set_walk_best (vs : ArrVals) (xs : List (BitVec 8)) :
+    vs.set .walk_best xs = { vs with walk_best := xs } := rfl
+@[arrset_simp] public theorem set_heap (vs : ArrVals) (xs : List (BitVec 32)) :
+    vs.set .heap xs = { vs with heap := xs } := rfl
+@[arrset_simp] public theorem set_pos (vs : ArrVals) (xs : List (BitVec 32)) :
+    vs.set .pos xs = { vs with pos := xs } := rfl
+@[arrset_simp] public theorem set_shrink_stk (vs : ArrVals) (xs : List (BitVec 32)) :
+    vs.set .shrink_stk xs = { vs with shrink_stk := xs } := rfl
+@[arrset_simp] public theorem set_q_prev (vs : ArrVals) (xs : List (BitVec 32)) :
+    vs.set .q_prev xs = { vs with q_prev := xs } := rfl
+@[arrset_simp] public theorem set_q_next (vs : ArrVals) (xs : List (BitVec 32)) :
+    vs.set .q_next xs = { vs with q_next := xs } := rfl
+@[arrset_simp] public theorem set_q_stamp (vs : ArrVals) (xs : List (BitVec 32)) :
+    vs.set .q_stamp xs = { vs with q_stamp := xs } := rfl
+@[arrset_simp] public theorem set_wsort (vs : ArrVals) (xs : List (BitVec 32)) :
+    vs.set .wsort xs = { vs with wsort := xs } := rfl
+@[arrset_simp] public theorem set_work_stk1 (vs : ArrVals) (xs : List (BitVec 32)) :
+    vs.set .work_stk1 xs = { vs with work_stk1 := xs } := rfl
+@[arrset_simp] public theorem set_work_stk2 (vs : ArrVals) (xs : List (BitVec 32)) :
+    vs.set .work_stk2 xs = { vs with work_stk2 := xs } := rfl
+@[arrset_simp] public theorem set_tarjan_mark (vs : ArrVals) (xs : List (BitVec 32)) :
+    vs.set .tarjan_mark xs = { vs with tarjan_mark := xs } := rfl
+@[arrset_simp] public theorem set_tarjan_reach (vs : ArrVals) (xs : List (BitVec 32)) :
+    vs.set .tarjan_reach xs = { vs with tarjan_reach := xs } := rfl
+@[arrset_simp] public theorem set_score (vs : ArrVals) (xs : List (BitVec 64)) :
+    vs.set .score xs = { vs with score := xs } := rfl
+@[arrset_simp] public theorem set_sim_sig (vs : ArrVals) (xs : List (BitVec 64)) :
+    vs.set .sim_sig xs = { vs with sim_sig := xs } := rfl
+@[arrset_simp] public theorem set_glue_used (vs : ArrVals) (xs : List (BitVec 32)) :
+    vs.set .glue_used xs = { vs with glue_used := xs } := rfl
+@[arrset_simp] public theorem set_last_learned (vs : ArrVals) (xs : List (BitVec 32)) :
+    vs.set .last_learned xs = { vs with last_learned := xs } := rfl
+@[arrset_simp] public theorem set_delayed (vs : ArrVals) (xs : List (BitVec 32)) :
+    vs.set .delayed xs = { vs with delayed := xs } := rfl
+@[arrset_simp] public theorem set_red_refs (vs : ArrVals) (xs : List (BitVec 32)) :
+    vs.set .red_refs xs = { vs with red_refs := xs } := rfl
+@[arrset_simp] public theorem set_extend_stk (vs : ArrVals) (xs : List (BitVec 32)) :
+    vs.set .extend_stk xs = { vs with extend_stk := xs } := rfl
+@[arrset_simp] public theorem set_scratch_buf (vs : ArrVals) (xs : List (BitVec 32)) :
+    vs.set .scratch_buf xs = { vs with scratch_buf := xs } := rfl
+
+end LeanQbe.T.Examples.Kissat.Spec.ArrVals
+
+namespace LeanQbe.T.Examples.Kissat.Spec
+
+open LeanQbe.T
+
+@[arrset_simp] public theorem arrAtom_values (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .values vs = array (t := i8) h.values vs.values := rfl
+@[arrset_simp] public theorem arrAtom_lit_mark (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .lit_mark vs = array (t := i8) h.lit_mark vs.lit_mark := rfl
+@[arrset_simp] public theorem arrAtom_mark (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .mark vs = array (t := i8) h.mark vs.mark := rfl
+@[arrset_simp] public theorem arrAtom_flags (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .flags vs = array (t := i32) h.flags vs.flags := rfl
+@[arrset_simp] public theorem arrAtom_level (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .level vs = array (t := i32) h.level vs.level := rfl
+@[arrset_simp] public theorem arrAtom_reason (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .reason vs = array (t := i32) h.reason vs.reason := rfl
+@[arrset_simp] public theorem arrAtom_trail (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .trail vs = array (t := i32) h.trail vs.trail := rfl
+@[arrset_simp] public theorem arrAtom_trail_pos (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .trail_pos vs = array (t := i32) h.trail_pos vs.trail_pos := rfl
+@[arrset_simp] public theorem arrAtom_tmp_lits (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .tmp_lits vs = array (t := i32) h.tmp_lits vs.tmp_lits := rfl
+@[arrset_simp] public theorem arrAtom_min_clr (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .min_clr vs = array (t := i32) h.min_clr vs.min_clr := rfl
+@[arrset_simp] public theorem arrAtom_frame_trail (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .frame_trail vs = array (t := i32) h.frame_trail vs.frame_trail := rfl
+@[arrset_simp] public theorem arrAtom_frame_dec (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .frame_dec vs = array (t := i32) h.frame_dec vs.frame_dec := rfl
+@[arrset_simp] public theorem arrAtom_watch_vec (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .watch_vec vs = array (t := i32) h.watch_vec vs.watch_vec := rfl
+@[arrset_simp] public theorem arrAtom_repr (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .repr vs = array (t := i32) h.repr vs.repr := rfl
+@[arrset_simp] public theorem arrAtom_min_stk (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .min_stk vs = array (t := i32) h.min_stk vs.min_stk := rfl
+@[arrset_simp] public theorem arrAtom_arena (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .arena vs = array (t := i32) h.arena vs.arena := rfl
+@[arrset_simp] public theorem arrAtom_watch_stk (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .watch_stk vs = array (t := i32) h.watch_stk vs.watch_stk := rfl
+@[arrset_simp] public theorem arrAtom_walk_vals (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .walk_vals vs = array (t := i8) h.walk_vals vs.walk_vals := rfl
+@[arrset_simp] public theorem arrAtom_phases (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .phases vs = array (t := i8) h.phases vs.phases := rfl
+@[arrset_simp] public theorem arrAtom_phases_target (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .phases_target vs = array (t := i8) h.phases_target vs.phases_target := rfl
+@[arrset_simp] public theorem arrAtom_phases_best (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .phases_best vs = array (t := i8) h.phases_best vs.phases_best := rfl
+@[arrset_simp] public theorem arrAtom_walk_best (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .walk_best vs = array (t := i8) h.walk_best vs.walk_best := rfl
+@[arrset_simp] public theorem arrAtom_heap (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .heap vs = array (t := i32) h.heap vs.heap := rfl
+@[arrset_simp] public theorem arrAtom_pos (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .pos vs = array (t := i32) h.pos vs.pos := rfl
+@[arrset_simp] public theorem arrAtom_shrink_stk (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .shrink_stk vs = array (t := i32) h.shrink_stk vs.shrink_stk := rfl
+@[arrset_simp] public theorem arrAtom_q_prev (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .q_prev vs = array (t := i32) h.q_prev vs.q_prev := rfl
+@[arrset_simp] public theorem arrAtom_q_next (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .q_next vs = array (t := i32) h.q_next vs.q_next := rfl
+@[arrset_simp] public theorem arrAtom_q_stamp (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .q_stamp vs = array (t := i32) h.q_stamp vs.q_stamp := rfl
+@[arrset_simp] public theorem arrAtom_wsort (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .wsort vs = array (t := i32) h.wsort vs.wsort := rfl
+@[arrset_simp] public theorem arrAtom_work_stk1 (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .work_stk1 vs = array (t := i32) h.work_stk1 vs.work_stk1 := rfl
+@[arrset_simp] public theorem arrAtom_work_stk2 (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .work_stk2 vs = array (t := i32) h.work_stk2 vs.work_stk2 := rfl
+@[arrset_simp] public theorem arrAtom_tarjan_mark (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .tarjan_mark vs = array (t := i32) h.tarjan_mark vs.tarjan_mark := rfl
+@[arrset_simp] public theorem arrAtom_tarjan_reach (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .tarjan_reach vs = array (t := i32) h.tarjan_reach vs.tarjan_reach := rfl
+@[arrset_simp] public theorem arrAtom_score (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .score vs = array64 h.score vs.score := rfl
+@[arrset_simp] public theorem arrAtom_sim_sig (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .sim_sig vs = array64 h.sim_sig vs.sim_sig := rfl
+@[arrset_simp] public theorem arrAtom_glue_used (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .glue_used vs = array (t := i32) h.glue_used vs.glue_used := rfl
+@[arrset_simp] public theorem arrAtom_last_learned (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .last_learned vs = array (t := i32) h.last_learned vs.last_learned := rfl
+@[arrset_simp] public theorem arrAtom_delayed (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .delayed vs = array (t := i32) h.delayed vs.delayed := rfl
+@[arrset_simp] public theorem arrAtom_red_refs (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .red_refs vs = array (t := i32) h.red_refs vs.red_refs := rfl
+@[arrset_simp] public theorem arrAtom_extend_stk (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .extend_stk vs = array (t := i32) h.extend_stk vs.extend_stk := rfl
+@[arrset_simp] public theorem arrAtom_scratch_buf (h : FullHdr) (vs : ArrVals) :
+    arrAtom h .scratch_buf vs = array (t := i32) h.scratch_buf vs.scratch_buf := rfl
+
+end LeanQbe.T.Examples.Kissat.Spec
+
+namespace LeanQbe.T.Examples.Kissat.Spec.Dense
+
+open LeanQbe.T.Examples.Kissat.Spec
+
+@[arrset_simp] public theorem expectedArrLen_values (h : FullHdr) :
+    expectedArrLen h .values = 2 * h.max_vars.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_lit_mark (h : FullHdr) :
+    expectedArrLen h .lit_mark = 2 * h.max_vars.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_mark (h : FullHdr) :
+    expectedArrLen h .mark = h.max_vars.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_flags (h : FullHdr) :
+    expectedArrLen h .flags = h.max_vars.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_level (h : FullHdr) :
+    expectedArrLen h .level = h.max_vars.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_reason (h : FullHdr) :
+    expectedArrLen h .reason = h.max_vars.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_trail (h : FullHdr) :
+    expectedArrLen h .trail = h.max_vars.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_trail_pos (h : FullHdr) :
+    expectedArrLen h .trail_pos = h.max_vars.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_tmp_lits (h : FullHdr) :
+    expectedArrLen h .tmp_lits = h.max_vars.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_min_clr (h : FullHdr) :
+    expectedArrLen h .min_clr = h.max_vars.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_frame_trail (h : FullHdr) :
+    expectedArrLen h .frame_trail = h.max_vars.toNat + 1 := rfl
+@[arrset_simp] public theorem expectedArrLen_frame_dec (h : FullHdr) :
+    expectedArrLen h .frame_dec = h.max_vars.toNat + 1 := rfl
+@[arrset_simp] public theorem expectedArrLen_watch_vec (h : FullHdr) :
+    expectedArrLen h .watch_vec = 4 * h.max_vars.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_repr (h : FullHdr) :
+    expectedArrLen h .repr = 2 * h.max_vars.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_min_stk (h : FullHdr) :
+    expectedArrLen h .min_stk = 2 * h.min_depth.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_arena (h : FullHdr) :
+    expectedArrLen h .arena = h.arena_cap.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_watch_stk (h : FullHdr) :
+    expectedArrLen h .watch_stk = h.wcap.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_walk_vals (h : FullHdr) :
+    expectedArrLen h .walk_vals = 2 * h.max_vars.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_phases (h : FullHdr) :
+    expectedArrLen h .phases = h.max_vars.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_phases_target (h : FullHdr) :
+    expectedArrLen h .phases_target = h.max_vars.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_phases_best (h : FullHdr) :
+    expectedArrLen h .phases_best = h.max_vars.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_walk_best (h : FullHdr) :
+    expectedArrLen h .walk_best = h.max_vars.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_heap (h : FullHdr) :
+    expectedArrLen h .heap = h.max_vars.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_pos (h : FullHdr) :
+    expectedArrLen h .pos = h.max_vars.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_shrink_stk (h : FullHdr) :
+    expectedArrLen h .shrink_stk = h.max_vars.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_q_prev (h : FullHdr) :
+    expectedArrLen h .q_prev = h.max_vars.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_q_next (h : FullHdr) :
+    expectedArrLen h .q_next = h.max_vars.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_q_stamp (h : FullHdr) :
+    expectedArrLen h .q_stamp = h.max_vars.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_wsort (h : FullHdr) :
+    expectedArrLen h .wsort = 2 * h.max_vars.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_work_stk1 (h : FullHdr) :
+    expectedArrLen h .work_stk1 = 2 * h.max_vars.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_work_stk2 (h : FullHdr) :
+    expectedArrLen h .work_stk2 = 2 * h.max_vars.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_tarjan_mark (h : FullHdr) :
+    expectedArrLen h .tarjan_mark = 2 * h.max_vars.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_tarjan_reach (h : FullHdr) :
+    expectedArrLen h .tarjan_reach = 2 * h.max_vars.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_score (h : FullHdr) :
+    expectedArrLen h .score = h.max_vars.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_sim_sig (h : FullHdr) :
+    expectedArrLen h .sim_sig = h.max_vars.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_glue_used (h : FullHdr) :
+    expectedArrLen h .glue_used = 64 := rfl
+@[arrset_simp] public theorem expectedArrLen_last_learned (h : FullHdr) :
+    expectedArrLen h .last_learned = 16 := rfl
+@[arrset_simp] public theorem expectedArrLen_delayed (h : FullHdr) :
+    expectedArrLen h .delayed = 3 * h.delayed_cap.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_red_refs (h : FullHdr) :
+    expectedArrLen h .red_refs = h.red_cap.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_extend_stk (h : FullHdr) :
+    expectedArrLen h .extend_stk = h.extend_cap.toNat := rfl
+@[arrset_simp] public theorem expectedArrLen_scratch_buf (h : FullHdr) :
+    expectedArrLen h .scratch_buf = h.scratch_cap.toNat := rfl
+
+end LeanQbe.T.Examples.Kissat.Spec.Dense

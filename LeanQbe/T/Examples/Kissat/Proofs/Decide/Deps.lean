@@ -19,6 +19,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Limits.Contracts
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Local & Framed Callee Contracts for `Proofs.Decide` (`Proofs.Decide.Deps`)
@@ -537,7 +538,7 @@ public theorem dcAssign_of_small {Γ : Env}
     (by exact hm' : (Eq (h'.At hp) ⋆ ArrSet h' assignArrays vs' ⋆
       (ArrSet h (decideArrs.filter (· ∉ assignArrays)) vs ⋆ R)) m')
   exact hQ flags' unass' phases' m' hfl hph rfl
-    (by simpa only [ArrVals.set, sep_emp, sep_assoc] using hm_out)
+    (by simpa only [arrset_simp, sep_emp, sep_assoc] using hm_out)
 
 public theorem decideCore_of_small {Γ : Env}
     (hCore : Γ.Has "kissat_decide_core" decideCoreSpec) :

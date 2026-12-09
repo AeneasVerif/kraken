@@ -11,6 +11,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_forward_flush_large` (`Proofs.Forward.kissat_forward_flush_large`)
@@ -165,8 +166,7 @@ public theorem kissat_forward_flush_large_wp (Γ : Env)
     · exact hok.wstk_len
     · exact hok.wsort_len
   have hm_arr : (Eq (h.At hp) ⋆ ArrSet h watchPushArrs vs ⋆ R) m := by
-    simp only [watchPushArrs, ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy,
-      ArrayFieldTag.ptr, ArrVals.get, vs, ArrVals.set]
+    simp only [watchPushArrs, ArrSet.cons, ArrSet.nil, vs, arrset_simp]
     framecalc using hm
   unfold Func.wp kissat_forward_flush_large_body
   refine LeanQbe.T.wp_call_of_spec _ _
@@ -203,8 +203,7 @@ public theorem kissat_forward_flush_large_wp (Γ : Env)
       array (t := i32) h.watch_vec wvec' ⋆ array (t := i32) h.watch_stk wstk' ⋆
       array (t := i32) h.wsort wsort' ⋆ R) m' := by
     dsimp only [h', vs', factorFlushHdr] at hm'
-    simp only [watchPushArrs, ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy,
-      ArrayFieldTag.ptr, ArrVals.get, ArrVals.set] at hm'
+    simp only [watchPushArrs, ArrSet.cons, ArrSet.nil, arrset_simp] at hm'
     framecalc using hm'
   exact hQ wlen' wu' wvec' wstk' wsort' m' hok' hlay' hnil' hmode' hm_out
 
