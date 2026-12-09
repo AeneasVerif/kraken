@@ -488,6 +488,126 @@ private theorem baCmpOp_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : L
   rw [← hmEq] at hm
   exact hk r ek ρ' nr (ret.setWidth 8) σ m' hnr hek hr hagr hrEv hinv hm hretK
 
+private theorem hBaExt_empty {K : HPost} {X : HXPost} {σ : HState} :
+    HByteArrayPrimExtWp "empty" [] K X σ =
+      (if σ.st.hdr.s_ba_empty ≠ 0#64 then K (Word.i64 σ.st.hdr.s_ba_empty) σ
+      else
+        1 ≤ σ.st.workCap ∧ canAllocBytes σ.st 24 ∧
+        ∀ p st', p ≠ 0#64 → p.toNat % 8 = 0 →
+          st'.PreservesMetaExceptBaEmpty σ.st → st'.rem ≤ σ.st.rem → st'.hdr.s_ba_empty = p →
+          K (Word.i64 p) { σ with st := st', objs := mkBaObj p 0#32 0 [] :: σ.objs }) := rfl
+
+private theorem hBaExt_emptyWithCapacity {wc : Word} {K : HPost} {X : HXPost} {σ : HState} :
+    HByteArrayPrimExtWp "emptyWithCapacity" [wc] K X σ =
+      match wc.toBV64? with
+      | none => False
+      | some cap =>
+        let c := if (cap &&& 1#64) ≠ 0#64 then (cap >>> 1).toNat else 0
+        if c ≤ baMaxCap then
+          canAllocBytes σ.st (baAllocBytes c) ∧
+          ∀ p st', p ≠ 0#64 → p.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
+            let baObj := mkBaObj p 1#32 c []
+            BaCanon baObj → K (Word.i64 p) { σ with st := st', objs := baObj :: σ.objs }
+        else X panicCapCode σ := rfl
+
+private theorem hBaExt_mk {wa : Word} {K : HPost} {X : HXPost} {σ : HState} :
+    HByteArrayPrimExtWp "mk" [wa] K X σ =
+      match wa.toBV64? with
+      | none => False
+      | some arr =>
+        ∃ arrObj ∈ σ.objs, arrObj.addr = arr ∧ ArrCanon arrObj ∧
+          (∀ f ∈ arrObj.fields, (f &&& 1#64) = 1#64) ∧ (∀ o ∈ σ.objs, o.Wf) ∧
+          (arrObj.rc = 1#32 → σ.objs.length ≤ σ.st.workCap ∧
+            lcnfHeapClosed σ.objs ∧ RcSound arr σ.objs) ∧
+          canAllocBytes σ.st (baAllocBytes arrObj.fields.length) ∧
+          ∀ ba st' objs',
+            ba ≠ 0#64 → ba.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
+            let data := arrObj.fields.map fun elem => UInt8.ofNat (elem >>> 1#64).toNat
+            let baObj := mkBaObj ba 1#32 arrObj.fields.length data
+            BaCanon baObj → DecObjRel arr σ.objs objs' →
+            K (Word.i64 ba) { σ with st := st', objs := baObj :: objs' } := rfl
+
+private theorem hBaExt_data {wba : Word} {K : HPost} {X : HXPost} {σ : HState} :
+    HByteArrayPrimExtWp "data" [wba] K X σ =
+      match wba.toBV64? with
+      | none => False
+      | some ba =>
+        ∃ baObj ∈ σ.objs, baObj.addr = ba ∧ BaCanon baObj ∧ (∀ o ∈ σ.objs, o.Wf) ∧
+          (baObj.rc = 1#32 → σ.objs.length ≤ σ.st.workCap ∧
+            lcnfHeapClosed σ.objs ∧ RcSound ba σ.objs) ∧
+          let n := baObj.scalarData.length
+          if arrMaxCap < n then X panicCapCode σ
+          else
+            canAllocBytes σ.st (arrAllocBytes n) ∧
+            ∀ arr st' objs',
+              arr ≠ 0#64 → arr.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
+              let elems := baObj.scalarData.map fun b => boxNat b.toNat
+              let arrObj := mkArrObj arr 1#32 n elems
+              ArrCanon arrObj → DecObjRel ba σ.objs objs' →
+              K (Word.i64 arr) { σ with st := st', objs := arrObj :: objs' } := rfl
+
+private theorem hBaExt_uget {wba wi w2 : Word} {K : HPost} {X : HXPost} {σ : HState} :
+    HByteArrayPrimExtWp "uget" [wba, wi, w2] K X σ =
+      match wba.toBV64?, wi.toBV64? with
+      | some ba, some idx => ∃ baObj ∈ σ.objs, baObj.addr = ba ∧ BaCanon baObj ∧
+          K (Word.i8 ((baGetVal baObj.scalarData idx 1#64).setWidth 8)) σ
+      | _, _ => False := rfl
+
+private abbrev baSetMatch (unboxed : Nat) (wba wi wb : Word)
+    (K : HPost) (σ : HState) : Prop :=
+  match wba.toBV64?, wi.toBV64?, wb.toBits? 8 with
+  | some ba, some idx, some b =>
+    ∃ (k : Nat) (hk : k < σ.objs.length),
+      let baObj := σ.objs[k]'hk
+      baObj.addr = ba ∧ BaCanon baObj ∧
+      let iNat :=
+        if BitVec.ofNat 64 unboxed ≠ 0#64 then idx.toNat
+        else if (idx &&& 1#64) ≠ 0#64 then (idx >>> 1).toNat
+        else baObj.arrSize
+      if iNat ≥ baObj.arrSize then K (Word.i64 ba) σ
+      else
+        (baObj.rc ≠ 1#32 → canAllocBytes σ.st (baAllocBytes baObj.cap)) ∧
+        ∀ r st', r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
+          (baObj.rc = 1#32 → r = ba ∧ st' = σ.st) →
+          let sData' := baObj.scalarData.set iNat (UInt8.ofNat b.toNat)
+          let rObj := mkBaObj r 1#32 baObj.cap sData'
+          BaCanon rObj →
+          let objs' :=
+            if baObj.rc = 1#32 then σ.objs.set k rObj
+            else rObj :: σ.objs.set k (baObj.withRc (decNonExclRc baObj.rc))
+          K (Word.i64 r) { σ with st := st', objs := objs' }
+  | _, _, _ => False
+
+private abbrev baCmpMatch (code : Nat) (wa wb : Word) (K : HPost) (σ : HState) : Prop :=
+  match wa.toBV64?, wb.toBV64? with
+  | some a, some b =>
+    ∃ aObj ∈ σ.objs, ∃ bObj ∈ σ.objs,
+      aObj.addr = a ∧ bObj.addr = b ∧ BaCanon aObj ∧ BaCanon bObj ∧
+      K (Word.i8 ((baCmpOpVal (BitVec.ofNat 64 code) a b
+        aObj.scalarData bObj.scalarData).setWidth 8)) σ
+  | _, _ => False
+
+private theorem hBaExt_other_false {op : String} {ws : List Word}
+    {K : HPost} {X : HXPost} {σ : HState}
+    (h1 : op ≠ "empty") (h2 : op ≠ "emptyWithCapacity") (h3 : op ≠ "mk")
+    (h4 : op ≠ "data") (h5 : op ≠ "uget")
+    (h6a : op ≠ "set!") (h6b : op ≠ "set") (h6c : op ≠ "uset")
+    (h8a : op ≠ "beq") (h8b : op ≠ "decEq") (h8c : op ≠ "decidableLT") (h8d : op ≠ "compare")
+    (hwp : HByteArrayPrimExtWp op ws K X σ) : False := by
+  unfold HByteArrayPrimExtWp HByteArrayPrimExtWp.match_3 at hwp
+  dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at hwp
+  revert hwp
+  repeat first
+    | exact False.elim
+    | (refine dite_true_false
+        (fun hc h => by
+          first
+            | exact h1 hc | exact h2 hc | exact h3 hc | exact h4 hc | exact h5 hc
+            | exact h6a hc | exact h6b hc | exact h6c hc
+            | exact h8a hc | exact h8b hc | exact h8c hc | exact h8d hc
+            | (subst hc; cases h))
+        (fun _ => ?_))
+
 public theorem byteArrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     {QT : Post rs} {XT : XPost} {rtArg : LArg} {op : String} {args : List LArg}
     {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
@@ -510,9 +630,7 @@ public theorem byteArrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs 
   · subst h1
     rcases args with _ | _
     · rcases ws with _ | _
-      · delta HByteArrayPrimExtWp at hwp; delta HByteArrayPrimExtWp.match_3 at hwp
-        dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at hwp
-        rw [dite_eq_left rfl] at hwp
+      · rw [hBaExt_empty] at hwp
         unfold byteArrayPrim at hrun
         exact baEmpty_rtCall1_wp hΓ hrun hrt hnrt hinv hm hwp
           fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
@@ -526,10 +644,7 @@ public theorem byteArrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs 
     · unfold byteArrayPrim at hrun; cases hrun
     · rcases ws with _ | ⟨wc, _ | _⟩
       · have hl := hargsEv.1; simp at hl
-      · delta HByteArrayPrimExtWp at hwp; delta HByteArrayPrimExtWp.match_3 at hwp
-        dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at hwp
-        try repeat rw [dite_eq_right (by decide)] at hwp
-        rw [dite_eq_left rfl] at hwp
+      · rw [hBaExt_emptyWithCapacity] at hwp
         have hcId := hargsIds capArg List.mem_cons_self
         have hcW := hargsEv.2 (capArg, wc) List.mem_cons_self
         cases hwc : wc.toBV64? with
@@ -549,10 +664,7 @@ public theorem byteArrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs 
     · unfold byteArrayPrim at hrun; cases hrun
     · rcases ws with _ | ⟨wa, _ | _⟩
       · have hl := hargsEv.1; simp at hl
-      · delta HByteArrayPrimExtWp at hwp; delta HByteArrayPrimExtWp.match_3 at hwp
-        dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at hwp
-        try repeat rw [dite_eq_right (by decide)] at hwp
-        rw [dite_eq_left rfl] at hwp
+      · rw [hBaExt_mk] at hwp
         have haId := hargsIds arrArg List.mem_cons_self
         have haW := hargsEv.2 (arrArg, wa) List.mem_cons_self
         cases hwa : wa.toBV64? with
@@ -572,10 +684,7 @@ public theorem byteArrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs 
     · unfold byteArrayPrim at hrun; cases hrun
     · rcases ws with _ | ⟨wba, _ | _⟩
       · have hl := hargsEv.1; simp at hl
-      · delta HByteArrayPrimExtWp at hwp; delta HByteArrayPrimExtWp.match_3 at hwp
-        dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at hwp
-        try repeat rw [dite_eq_right (by decide)] at hwp
-        rw [dite_eq_left rfl] at hwp
+      · rw [hBaExt_data] at hwp
         have hbaId := hargsIds baArg List.mem_cons_self
         have hbaW := hargsEv.2 (baArg, wba) List.mem_cons_self
         cases hwba : wba.toBV64? with
@@ -595,10 +704,7 @@ public theorem byteArrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs 
       try (unfold byteArrayPrim at hrun; cases hrun)
     rcases ws with _ | ⟨wba, _ | ⟨wi, _ | ⟨w2, _ | _⟩⟩⟩ <;>
       try (have hl := hargsEv.1; simp at hl; done)
-    delta HByteArrayPrimExtWp at hwp; delta HByteArrayPrimExtWp.match_3 at hwp
-    dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at hwp
-    try repeat rw [dite_eq_right (by decide)] at hwp
-    rw [dite_eq_left rfl] at hwp
+    rw [hBaExt_uget] at hwp
     have hbaId := hargsIds baArg List.mem_cons_self
     have hiId := hargsIds idxArg (List.mem_cons_of_mem _ List.mem_cons_self)
     have hbaW := hargsEv.2 (baArg, wba) List.mem_cons_self
@@ -622,30 +728,10 @@ public theorem byteArrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs 
           .ok (e, n') →
         argIdsBelow baArg n → argIdsBelow idxArg n → argIdsBelow bArg n →
         EvalWordArg ρ baArg wba → EvalWordArg ρ idxArg wi → EvalWordArg ρ bArg wb →
-        (match wba.toBV64?, wi.toBV64?, wb.toBits? 8 with
-         | some ba, some idx, some b =>
-           ∃ (k : Nat) (hk : k < σ.objs.length),
-             let baObj := σ.objs[k]'hk
-             baObj.addr = ba ∧ BaCanon baObj ∧
-             let iNat :=
-               if BitVec.ofNat 64 unboxed ≠ 0#64 then idx.toNat
-               else if (idx &&& 1#64) ≠ 0#64 then (idx >>> 1).toNat
-               else baObj.arrSize
-             if iNat ≥ baObj.arrSize then K (Word.i64 ba) σ
-             else
-               (baObj.rc ≠ 1#32 → canAllocBytes σ.st (baAllocBytes baObj.cap)) ∧
-               ∀ r st', r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
-                 (baObj.rc = 1#32 → r = ba ∧ st' = σ.st) →
-                 let sData' := baObj.scalarData.set iNat (UInt8.ofNat b.toNat)
-                 let rObj := mkBaObj r 1#32 baObj.cap sData'
-                 BaCanon rObj →
-                 let objs' :=
-                   if baObj.rc = 1#32 then σ.objs.set k rObj
-                   else rObj :: σ.objs.set k (baObj.withRc (decNonExclRc baObj.rc))
-                 K (Word.i64 r) { σ with st := st', objs := objs' }
-         | _, _, _ => False) →
+        baSetMatch unboxed wba wi wb K σ →
         LExpr.wp Γ QT XT e ρ J mem := by
       intro unboxed hunb baArg idxArg bArg wba wi wb hr1 hbaId hiId hbId hbaW hiW hbW hp'
+      dsimp only [baSetMatch] at hp'
       cases hwba : wba.toBV64? with
       | none => rw [hwba] at hp'; ns_reduce_opt at hp'; cases hp'
       | some ba =>
@@ -673,7 +759,9 @@ public theorem byteArrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs 
         try (unfold byteArrayPrim at hrun; cases hrun)
       rcases ws with _ | ⟨wba, _ | ⟨wi, _ | ⟨wb, _ | _⟩⟩⟩ <;>
         try (have hl := hargsEv.1; simp at hl; done)
-      unfold HByteArrayPrimExtWp at hwp; unfold byteArrayPrim at hrun
+      rw [show HByteArrayPrimExtWp "set!" [wba, wi, wb] K X σ =
+        baSetMatch 0 wba wi wb K σ from rfl] at hwp
+      unfold byteArrayPrim at hrun
       exact hset 0 (Or.inl rfl) baArg idxArg bArg wba wi wb hrun
         (hargsIds baArg List.mem_cons_self)
         (hargsIds idxArg (List.mem_cons_of_mem _ List.mem_cons_self))
@@ -686,7 +774,9 @@ public theorem byteArrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs 
         try (unfold byteArrayPrim at hrun; cases hrun)
       rcases ws with _ | ⟨wba, _ | ⟨wi, _ | ⟨wb, _ | ⟨w3, _ | _⟩⟩⟩⟩ <;>
         try (have hl := hargsEv.1; simp at hl; done)
-      unfold HByteArrayPrimExtWp at hwp; unfold byteArrayPrim at hrun
+      rw [show HByteArrayPrimExtWp "set" [wba, wi, wb, w3] K X σ =
+        baSetMatch 0 wba wi wb K σ from rfl] at hwp
+      unfold byteArrayPrim at hrun
       exact hset 0 (Or.inl rfl) baArg idxArg bArg wba wi wb hrun
         (hargsIds baArg List.mem_cons_self)
         (hargsIds idxArg (List.mem_cons_of_mem _ List.mem_cons_self))
@@ -699,7 +789,9 @@ public theorem byteArrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs 
         try (unfold byteArrayPrim at hrun; cases hrun)
       rcases ws with _ | ⟨wba, _ | ⟨wi, _ | ⟨wb, _ | ⟨w3, _ | _⟩⟩⟩⟩ <;>
         try (have hl := hargsEv.1; simp at hl; done)
-      unfold HByteArrayPrimExtWp at hwp; unfold byteArrayPrim at hrun
+      rw [show HByteArrayPrimExtWp "uset" [wba, wi, wb, w3] K X σ =
+        baSetMatch 1 wba wi wb K σ from rfl] at hwp
+      unfold byteArrayPrim at hrun
       exact hset 1 (Or.inr rfl) baArg idxArg bArg wba wi wb hrun
         (hargsIds baArg List.mem_cons_self)
         (hargsIds idxArg (List.mem_cons_of_mem _ List.mem_cons_self))
@@ -713,15 +805,10 @@ public theorem byteArrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs 
         (rtCall1 rtArg "lcnf_ba_cmp_op" [imm64 code, aArg, bArg] 8 k).run n = .ok (e, n') →
         argIdsBelow aArg n → argIdsBelow bArg n →
         EvalWordArg ρ aArg wa → EvalWordArg ρ bArg wb →
-        (match wa.toBV64?, wb.toBV64? with
-         | some a, some b =>
-           ∃ aObj ∈ σ.objs, ∃ bObj ∈ σ.objs,
-             aObj.addr = a ∧ bObj.addr = b ∧ BaCanon aObj ∧ BaCanon bObj ∧
-             K (Word.i8 ((baCmpOpVal (BitVec.ofNat 64 code) a b
-               aObj.scalarData bObj.scalarData).setWidth 8)) σ
-         | _, _ => False) →
+        baCmpMatch code wa wb K σ →
         LExpr.wp Γ QT XT e ρ J mem := by
       intro code aArg bArg wa wb hr1 haId hbId haW hbW hp'
+      dsimp only [baCmpMatch] at hp'
       cases hwa : wa.toBV64? with
       | none => rw [hwa] at hp'; ns_reduce_opt at hp'; cases hp'
       | some va =>
@@ -741,10 +828,8 @@ public theorem byteArrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs 
       · rcases ws with _ | ⟨wa, _ | ⟨wb, _ | _⟩⟩
         · have hl := hargsEv.1; simp at hl
         · have hl := hargsEv.1; simp at hl
-        · delta HByteArrayPrimExtWp at hwp; delta HByteArrayPrimExtWp.match_3 at hwp
-          dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at hwp
-          try repeat rw [dite_eq_right (by decide)] at hwp
-          rw [dite_eq_left rfl] at hwp
+        · rw [show HByteArrayPrimExtWp _ [wa, wb] K X σ =
+            baCmpMatch _ wa wb K σ from rfl] at hwp
           unfold byteArrayPrim at hrun
           exact hcmp _ aArg bArg wa wb hrun
             (hargsIds aArg List.mem_cons_self)
@@ -756,12 +841,7 @@ public theorem byteArrayPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs 
   rcases not_or.mp h8 with ⟨h8a, h8r1⟩; rcases not_or.mp h8r1 with ⟨h8b, h8r2⟩
   rcases not_or.mp h8r2 with ⟨h8c, h8d⟩
   rcases not_or.mp h6 with ⟨h6a, h6r⟩; rcases not_or.mp h6r with ⟨h6b, h6c⟩
-  delta HByteArrayPrimExtWp HByteArrayPrimExtWp.match_3 at hwp
-  dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at hwp
-  repeat rw [dite_eq_right (by first
-    | exact h1 | exact h2 | exact h3 | exact h4 | exact h5
-    | exact h6a | exact h6b | exact h6c | exact h8a | exact h8b | exact h8c | exact h8d)] at hwp
-  exact False.elim hwp
+  exact False.elim (hBaExt_other_false h1 h2 h3 h4 h5 h6a h6b h6c h8a h8b h8c h8d hwp)
 
 /-! ## 2. `String` & `String.Pos.Raw` Extended Runtime Bridges (`stringPrimExt_sound`) -/
 
@@ -1077,297 +1157,95 @@ private theorem stringPosOp_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs
     (fun _ _ _ _ h => h) ?_
   exact rtCall1_hrw_cont hk
 
-public theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
-    {QT : Post rs} {XT : XPost} {rtArg : LArg} {parts : List String} {args : List LArg}
-    {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
-    {ρ : Frontend.C0.VEnv} {J : JEnv} {mem : Mem 64} {rt : BitVec 64} {σ : HState}
-    {R : Mem 64 → Prop} {ws : List Word} {K : HPost} {X : HXPost}
-    (hΓ : HCallEnvOk m Δ Γ)
-    (hrun : (stringPrim rtArg parts args k).run n = .ok (e, n'))
-    (hrt : LArg.eval ρ i64 rtArg = some rt) (hnrt : argIdsBelow rtArg n)
-    (hargsIds : ∀ a ∈ args, argIdsBelow a n) (hargsEv : EvalWordArgs ρ args ws)
-    (hinv : HInv rt σ) (hm : (σ.mem rt ⋆ R) mem) (hX : HXPostRel rt R X XT)
-    (hwp : HStringPrimExtWp parts ws K X σ)
-    (hk : ∀ (r : LArg) (ek : LExpr) (ρ' : Frontend.C0.VEnv) (J' : JEnv) (nr nk rw : Nat)
-        (vr : BitVec rw) (σ' : HState) (m' : Mem 64),
-      n ≤ nr → (k r).run nr = .ok (ek, nk) → argIdsBelow r nr →
-      VEnvAgreeBelow n ρ' ρ → JEnvAgreeBelow n J' J →
-      LArg.eval ρ' (.bits rw) r = some vr → HInv rt σ' → (σ'.mem rt ⋆ R) m' →
-      K ⟨.bits rw, vr⟩ σ' → LExpr.wp Γ QT XT ek ρ' J' m') :
-    LExpr.wp Γ QT XT e ρ J mem := by
-  unfold HStringPrimExtWp at hwp
-  have hpos2 : ∀ (op rw : Nat) (hop : op = 0 ∨ op = 1 ∨ op = 2 ∨ op = 3 ∨ op = 4 ∨ op = 5)
-      (sArg iArg : LArg) (restA : List LArg) (ws0 wi : Word) (restW : List Word),
-      args = sArg :: iArg :: restA → ws = ws0 :: wi :: restW →
-      (rtCall1 rtArg "lcnf_string_pos_op" [imm64 op, sArg, iArg, imm64 0] rw k).run n =
-        .ok (e, n') →
-      (match ws0.toBV64?, wi.toBV64?, (Word.i64 0#64).toBV64? with
-       | some s, some idxV, some endV =>
-         ∃ (k : Nat) (hk : k < σ.objs.length),
-           let sObj := σ.objs[k]'hk
-           let objs := σ.objs.eraseIdx k
-           sObj.addr = s ∧ StrCanon sObj ∧
-           (∀ o ∈ objs, o.Wf) ∧
-           let bs := strPayload sObj
-           if BitVec.ofNat 64 op = 3#64 then
-             let range := strPosExtractRange bs idxV endV
-             let b := range.1
-             let e := range.2
-             let sub := if b < e then (bs.take e).drop b else []
-             let subLen := if b < e then utf8CountFrom (bs.take e) b else 0
-             canAllocBytes σ.st (strAllocBytes (sub.length + 1)) ∧
-             ∀ r st', r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
-               let rObj := mkStrObj r 1#32 (sub.length + 1) sub subLen
-               StrCanon rObj →
-               K ⟨.bits rw, r.setWidth rw⟩ { σ with st := st', objs := rObj :: σ.objs }
-           else if BitVec.ofNat 64 op = 1#64 ∧
-               ((idxV &&& 1#64) = 0#64 ∨ idxV = 0xffffffffffffffff#64) then
-             let nextK (newLimbs : List (BitVec 64)) : Prop :=
-               if 33554429 < newLimbs.length then X panicCapCode σ
-               else
-                 canAllocBytes σ.st (mpzAllocBytes newLimbs.length) ∧
-                 ∀ r st', r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
-                   let rObj := mkMpzObj r 1#32 newLimbs
-                   MpzCanon rObj →
-                   K ⟨.bits rw, r.setWidth rw⟩ { σ with st := st', objs := rObj :: σ.objs }
-             if (idxV &&& 1#64) = 0#64 then
-               ∃ iObj ∈ objs, iObj.addr = idxV ∧ MpzCanon iObj ∧
-                 nextK (Runtime.Spec.Strings.mpzLimbsSucc (iObj.limbs.take iObj.arrSize))
-             else
-               nextK [0x8000000000000000#64]
-           else
-             K ⟨.bits rw, (strPosOpVal (BitVec.ofNat 64 op) bs idxV endV).setWidth rw⟩ σ
-       | _, _, _ => False) →
-      LExpr.wp Γ QT XT e ρ J mem := by
-    intro op rw hop sArg iArg restA ws0 wi restW ha hw hr1 hp'
-    rw [ha] at hargsIds hargsEv; rw [hw] at hargsEv
-    cases hws : ws0.toBV64? with
-    | none => rw [hws] at hp'; ns_reduce_opt at hp'; cases hp'
-    | some s =>
-    rw [hws] at hp'
-    cases hwi : wi.toBV64? with
-    | none => rw [hwi] at hp'; ns_reduce_opt at hp'; cases hp'
-    | some idxV =>
-    rw [hwi] at hp'; ns_reduce_opt at hp'
-    rw [show (Word.i64 0#64).toBV64? = some 0#64 from rfl] at hp'
-    ns_reduce_opt at hp'
-    exact stringPosOp_rtCall1_wp hΓ hop hr1 hrt hnrt
-      (hargsIds sArg List.mem_cons_self)
-      ((hargsEv.2 (sArg, ws0) List.mem_cons_self).toRtArgBV64 hws)
-      (hargsIds iArg (List.mem_cons_of_mem _ List.mem_cons_self))
-      ((hargsEv.2 (iArg, wi) (List.mem_cons_of_mem _ List.mem_cons_self)).toRtArgBV64 hwi)
-      (argIdsBelow_imm _ _ _) (evalRtArg_imm64 ρ 0) hinv hm hX hp'
-      fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
-      hk r ek ρ' J nr n' rw res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
-  have hextract : ∀ (sArg bArg eArg : LArg) (ws0 wb we : Word),
-      (rtCall1 rtArg "lcnf_string_pos_op" [imm64 3, sArg, bArg, eArg] 64 k).run n =
-        .ok (e, n') →
-      argIdsBelow sArg n → argIdsBelow bArg n → argIdsBelow eArg n →
-      EvalWordArg ρ sArg ws0 → EvalWordArg ρ bArg wb → EvalWordArg ρ eArg we →
-      (match ws0.toBV64?, wb.toBV64?, we.toBV64? with
-       | some s, some idxV, some endV =>
-         ∃ (k : Nat) (hk : k < σ.objs.length),
-           let sObj := σ.objs[k]'hk
-           let objs := σ.objs.eraseIdx k
-           sObj.addr = s ∧ StrCanon sObj ∧
-           (∀ o ∈ objs, o.Wf) ∧
-           let bs := strPayload sObj
-           let range := strPosExtractRange bs idxV endV
-           let b := range.1
-           let e := range.2
-           let sub := if b < e then (bs.take e).drop b else []
-           let subLen := if b < e then utf8CountFrom (bs.take e) b else 0
-           canAllocBytes σ.st (strAllocBytes (sub.length + 1)) ∧
-           ∀ r st', r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
-             let rObj := mkStrObj r 1#32 (sub.length + 1) sub subLen
-             StrCanon rObj →
-             K ⟨.bits 64, r.setWidth 64⟩ { σ with st := st', objs := rObj :: σ.objs }
-       | _, _, _ => False) →
-      LExpr.wp Γ QT XT e ρ J mem := by
-    intro sArg bArg eArg ws0 wb we hr1 hsId hbId heId hsW hbW heW hp'
-    cases hws : ws0.toBV64? with
-    | none => rw [hws] at hp'; ns_reduce_opt at hp'; cases hp'
-    | some s =>
-    rw [hws] at hp'
-    cases hwb : wb.toBV64? with
-    | none => rw [hwb] at hp'; ns_reduce_opt at hp'; cases hp'
-    | some bv =>
-    rw [hwb] at hp'
-    cases hwe : we.toBV64? with
-    | none => rw [hwe] at hp'; ns_reduce_opt at hp'; cases hp'
-    | some ev =>
-    rw [hwe] at hp'; ns_reduce_opt at hp'
-    exact stringPosOp_rtCall1_wp hΓ (Or.inr (Or.inr (Or.inr (Or.inl rfl)))) hr1 hrt hnrt
-      hsId (hsW.toRtArgBV64 hws) hbId (hbW.toRtArgBV64 hwb) heId (heW.toRtArgBV64 hwe)
-      hinv hm hX hp'
-      fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
-      hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
-  by_cases h1 : parts = ["toListImpl"] ∨ parts = ["data"]
-  · rcases h1 with rfl | rfl <;> (
-      rcases ws with _ | ⟨ws0, _ | _⟩ <;> try exact False.elim hwp
-      rcases args with _ | ⟨sArg, _ | _⟩ <;> try (have hl := hargsEv.1; simp at hl; done)
-      have hsId := hargsIds sArg List.mem_cons_self
-      have hsW := hargsEv.2 (sArg, ws0) List.mem_cons_self
-      try dsimp only at hwp
-      delta HStringPrimExtWp.match_3 at hwp
-      dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at hwp
-      try repeat rw [dite_eq_right (by decide)] at hwp
-      rw [dite_eq_left rfl] at hwp
-      cases hws : ws0.toBV64? with
-      | none => rw [hws] at hwp; ns_reduce_opt at hwp; cases hwp
-      | some s =>
-      rw [hws] at hwp; ns_reduce_opt at hwp
-      unfold stringPrim at hrun
-      exact stringToList_rtCall1_wp hΓ hrun hrt hnrt hsId (hsW.toRtArgBV64 hws) hinv hm hwp
-        fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
-        hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK)
-  by_cases h2 : parts = ["ofList"] ∨ parts = ["mk"]
-  · rcases h2 with rfl | rfl <;> (
-      rcases ws with _ | ⟨wcs, _ | _⟩ <;> try exact False.elim hwp
-      rcases args with _ | ⟨csArg, _ | _⟩ <;> try (have hl := hargsEv.1; simp at hl; done)
-      have hcsId := hargsIds csArg List.mem_cons_self
-      have hcsW := hargsEv.2 (csArg, wcs) List.mem_cons_self
-      try dsimp only at hwp
-      delta HStringPrimExtWp.match_3 at hwp
-      dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at hwp
-      try repeat rw [dite_eq_right (by decide)] at hwp
-      rw [dite_eq_left rfl] at hwp
-      cases hwcs : wcs.toBV64? with
-      | none => rw [hwcs] at hwp; ns_reduce_opt at hwp; cases hwp
-      | some cs =>
-      rw [hwcs] at hwp; ns_reduce_opt at hwp
-      unfold stringPrim at hrun
-      exact stringMk_rtCall1_wp hΓ hrun hrt hnrt hcsId (hcsW.toRtArgBV64 hwcs) hinv hm hX hwp
-        fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
-        hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK)
-  by_cases h3 : parts = ["push"]
-  · subst h3
-    rcases ws with _ | ⟨ws0, _ | ⟨wc, _ | _⟩⟩ <;> try exact False.elim hwp
-    rcases args with _ | ⟨sArg, _ | ⟨cArg, _ | _⟩⟩ <;> try (have hl := hargsEv.1; simp at hl; done)
-    have hsId := hargsIds sArg List.mem_cons_self
-    have hcId := hargsIds cArg (List.mem_cons_of_mem _ List.mem_cons_self)
-    have hsW := hargsEv.2 (sArg, ws0) List.mem_cons_self
-    have hcW := hargsEv.2 (cArg, wc) (List.mem_cons_of_mem _ List.mem_cons_self)
-    try dsimp only at hwp
-    delta HStringPrimExtWp.match_3 at hwp
-    dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at hwp
-    try repeat rw [dite_eq_right (by decide)] at hwp
-    rw [dite_eq_left rfl] at hwp
-    cases hws : ws0.toBV64? with
-    | none => rw [hws] at hwp; ns_reduce_opt at hwp; cases hwp
-    | some s =>
-    rw [hws] at hwp
-    cases hwc : wc.toBits? 32 with
-    | none => rw [hwc] at hwp; ns_reduce_opt at hwp; cases hwp
-    | some c32 =>
-    rw [hwc] at hwp; ns_reduce_opt at hwp
-    have hcRt : EvalRtArg ρ cArg (c32.setWidth 64) := by
-      rw [← evalWordArg_zext64_of_toBits hwc]; exact hcW.toRtArg
-    unfold stringPrim at hrun
-    exact stringPush_rtCall1_wp hΓ hrun hrt hnrt hsId (hsW.toRtArgBV64 hws) hcId hcRt
-      hinv hm hX hwp fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
-      hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
-  by_cases h4 : parts = ["compare"]
-  · subst h4
-    rcases ws with _ | ⟨w1, _ | ⟨w2, _ | _⟩⟩ <;> try exact False.elim hwp
-    rcases args with _ | ⟨s1Arg, _ | ⟨s2Arg, _ | _⟩⟩ <;>
-      try (have hl := hargsEv.1; simp at hl; done)
-    have hs1Id := hargsIds s1Arg List.mem_cons_self
-    have hs2Id := hargsIds s2Arg (List.mem_cons_of_mem _ List.mem_cons_self)
-    have hs1W := hargsEv.2 (s1Arg, w1) List.mem_cons_self
-    have hs2W := hargsEv.2 (s2Arg, w2) (List.mem_cons_of_mem _ List.mem_cons_self)
-    try dsimp only at hwp
-    delta HStringPrimExtWp.match_3 at hwp
-    dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at hwp
-    try repeat rw [dite_eq_right (by decide)] at hwp
-    rw [dite_eq_left rfl] at hwp
-    cases hw1 : w1.toBV64? with
-    | none => rw [hw1] at hwp; ns_reduce_opt at hwp; cases hwp
-    | some s1 =>
-    rw [hw1] at hwp
-    cases hw2 : w2.toBV64? with
-    | none => rw [hw2] at hwp; ns_reduce_opt at hwp; cases hwp
-    | some s2 =>
-    rw [hw2] at hwp; ns_reduce_opt at hwp
-    unfold stringPrim at hrun
-    exact stringCmpOp_rtCall1_wp hΓ (Or.inr (Or.inr rfl)) hrun hrt hnrt hs1Id
-      (hs1W.toRtArgBV64 hw1) hs2Id (hs2W.toRtArgBV64 hw2) hinv hm hwp
-      fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
-      hk r ek ρ' J nr n' 8 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
-  by_cases h5 : parts = ["get"] ∨ parts = ["get!"] ∨ parts = ["Internal", "get"] ∨
-      parts = ["Pos", "Raw", "get"] ∨ parts = ["Pos", "Raw", "get!"]
-  · rcases h5 with rfl | rfl | rfl | rfl | rfl <;> (
-      rcases ws with _ | ⟨ws0, _ | ⟨wi, _ | _⟩⟩ <;> try exact False.elim hwp
-      rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | _⟩⟩ <;>
-        try (have hl := hargsEv.1; simp at hl; done)
-      unfold stringPrim at hrun
-      exact hpos2 0 32 (Or.inl rfl) sArg iArg _ ws0 wi _ rfl rfl hrun hwp)
-  by_cases h6 : parts = ["get'"] ∨ parts = ["decodeChar"] ∨ parts = ["Pos", "Raw", "get'"]
-  · rcases h6 with rfl | rfl | rfl <;> (
-      rcases ws with _ | ⟨ws0, _ | ⟨wi, _ | ⟨w2, _ | _⟩⟩⟩ <;> try exact False.elim hwp
-      rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | ⟨a2, _ | _⟩⟩⟩ <;>
-        try (have hl := hargsEv.1; simp at hl; done)
-      unfold stringPrim at hrun
-      exact hpos2 0 32 (Or.inl rfl) sArg iArg _ ws0 wi _ rfl rfl hrun hwp)
-  by_cases h7 : parts = ["next"] ∨ parts = ["Internal", "next"] ∨ parts = ["Pos", "Raw", "next"]
-  · rcases h7 with rfl | rfl | rfl <;> (
-      rcases ws with _ | ⟨ws0, _ | ⟨wi, _ | _⟩⟩ <;> try exact False.elim hwp
-      rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | _⟩⟩ <;>
-        try (have hl := hargsEv.1; simp at hl; done)
-      unfold stringPrim at hrun
-      exact hpos2 1 64 (Or.inr (Or.inl rfl)) sArg iArg _ ws0 wi _ rfl rfl hrun hwp)
-  by_cases h8 : parts = ["Pos", "next"] ∨ parts = ["Pos", "Raw", "next'"]
-  · rcases h8 with rfl | rfl <;> (
-      rcases ws with _ | ⟨ws0, _ | ⟨wi, _ | ⟨w2, _ | _⟩⟩⟩ <;> try exact False.elim hwp
-      rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | ⟨a2, _ | _⟩⟩⟩ <;>
-        try (have hl := hargsEv.1; simp at hl; done)
-      unfold stringPrim at hrun
-      exact hpos2 1 64 (Or.inr (Or.inl rfl)) sArg iArg _ ws0 wi _ rfl rfl hrun hwp)
-  by_cases h9 : parts = ["atEnd"] ∨ parts = ["Internal", "atEnd"] ∨ parts = ["Pos", "Raw", "atEnd"]
-  · rcases h9 with rfl | rfl | rfl <;> (
-      rcases ws with _ | ⟨ws0, _ | ⟨wi, _ | _⟩⟩ <;> try exact False.elim hwp
-      rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | _⟩⟩ <;>
-        try (have hl := hargsEv.1; simp at hl; done)
-      unfold stringPrim at hrun
-      exact hpos2 2 8 (Or.inr (Or.inr (Or.inl rfl))) sArg iArg _ ws0 wi _ rfl rfl hrun hwp)
-  by_cases h10 : parts = ["getUTF8Byte"] ∨ parts = ["getUtf8Byte"] ∨
-      parts = ["Internal", "getUTF8Byte"]
-  · rcases h10 with rfl | rfl | rfl <;> (
-      rcases ws with _ | ⟨ws0, _ | ⟨wi, _ | ⟨w2, _ | _⟩⟩⟩ <;> try exact False.elim hwp
-      rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | ⟨a2, _ | _⟩⟩⟩ <;>
-        try (have hl := hargsEv.1; simp at hl; done)
-      unfold stringPrim at hrun
-      exact hpos2 4 8 (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl)))))
-        sArg iArg _ ws0 wi _ rfl rfl hrun hwp)
-  by_cases h11 : parts = ["Pos", "Raw", "isValid"]
-  · subst h11
-    rcases ws with _ | ⟨ws0, _ | ⟨wi, _ | _⟩⟩ <;> try exact False.elim hwp
-    rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | _⟩⟩ <;>
-      try (have hl := hargsEv.1; simp at hl; done)
-    unfold stringPrim at hrun
-    exact hpos2 5 8 (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl)))))
-      sArg iArg _ ws0 wi _ rfl rfl hrun hwp
-  by_cases h12 : parts = ["extract"] ∨ parts = ["Internal", "extract"] ∨
-      parts = ["Pos", "Raw", "extract"]
-  · rcases h12 with rfl | rfl | rfl <;> (
-      rcases ws with _ | ⟨ws0, _ | ⟨wb, _ | ⟨we, _ | _⟩⟩⟩ <;> try exact False.elim hwp
-      rcases args with _ | ⟨sArg, _ | ⟨bArg, _ | ⟨eArg, _ | _⟩⟩⟩ <;>
-        try (have hl := hargsEv.1; simp at hl; done)
-      unfold stringPrim at hrun
-      exact hextract sArg bArg eArg ws0 wb we hrun
-        (hargsIds sArg List.mem_cons_self)
-        (hargsIds bArg (List.mem_cons_of_mem _ List.mem_cons_self))
-        (hargsIds eArg (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))
-        (hargsEv.2 (sArg, ws0) List.mem_cons_self)
-        (hargsEv.2 (bArg, wb) (List.mem_cons_of_mem _ List.mem_cons_self))
-        (hargsEv.2 (eArg, we) (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))
-        hwp)
-  clear hrun hargsEv hargsIds hrt hnrt hm hinv hpos2 hextract hX hk
-  dsimp only at hwp
-  delta HStringPrimExtWp.match_3 at hwp
+private abbrev strToListMatch (ws : Word) (K : HPost) (σ : HState) : Prop :=
+  match ws.toBV64? with
+  | none => False
+  | some s =>
+    ∃ sObj ∈ σ.objs, sObj.addr = s ∧ StrCanon sObj ∧ (∀ o ∈ σ.objs, o.Wf) ∧
+      (sObj.rc = 1#32 → σ.objs.length ≤ σ.st.workCap ∧ lcnfHeapClosed σ.objs ∧
+        RcSound s σ.objs) ∧
+      let cps := utf8DecodeFrom (strPayload sObj) 0
+      24 * cps.length ≤ σ.st.rem ∧
+      ∀ res st' resObjs objs',
+        st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
+        ExclListMem res cps resObjs → DecObjRel s σ.objs objs' →
+        K (Word.i64 res) { σ with st := st', objs := resObjs ++ objs' }
+
+private abbrev strMkMatch (wcs : Word) (K : HPost) (X : HXPost) (σ : HState) : Prop :=
+  match wcs.toBV64? with
+  | none => False
+  | some cs =>
+    ∃ cps, IsListInHeap σ.objs cs cps ∧ (∀ o ∈ σ.objs, o.Wf) ∧
+      (cs ≠ 1#64 → ∃ o ∈ σ.objs, o.addr = cs ∧
+        (o.rc = 1#32 → σ.objs.length ≤ σ.st.workCap ∧
+          lcnfHeapClosed σ.objs ∧ RcSound cs σ.objs)) ∧
+      let bs := utf8EncodeList cps
+      if strMaxCap ≤ bs.length then X panicCapCode σ
+      else
+        canAllocBytes σ.st (strAllocBytes (bs.length + 1)) ∧
+        ∀ r st' objs',
+          r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
+          let rObj := mkStrObj r 1#32 (bs.length + 1) bs (cps.length % 2 ^ 64)
+          StrCanon rObj → DecObjRel cs σ.objs objs' →
+          K (Word.i64 r) { σ with st := st', objs := rObj :: objs' }
+
+private theorem hStrExt_push {ws wc : Word} {K : HPost} {X : HXPost} {σ : HState} :
+    HStringPrimExtWp ["push"] [ws, wc] K X σ =
+      match ws.toBV64?, wc.toBits? 32 with
+      | some s, some c =>
+        ∃ (k : Nat) (hk : k < σ.objs.length),
+          let sObj := σ.objs[k]'hk
+          sObj.addr = s ∧ StrCanon sObj ∧
+          let bs := strPayload sObj ++ utf8EncodeBytes c.toNat
+          if strMaxCap ≤ bs.length then X panicCapCode σ
+          else
+            let inPlace := sObj.rc = 1#32 ∧ bs.length + 1 ≤ sObj.cap
+            let newCap := if inPlace then sObj.cap else strGrowCap sObj.rc sObj.cap (bs.length + 1)
+            (¬ inPlace → canAllocBytes σ.st (strAllocBytes newCap) ∧
+              (sObj.rc = 1#32 → 1 ≤ σ.st.workCap)) ∧
+            ∀ r st',
+              r ≠ 0#64 → r.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
+              (inPlace → r = s ∧ st' = σ.st) →
+              let rObj := mkStrObj r 1#32 newCap bs ((sObj.strLen + 1) % 2 ^ 64)
+              StrCanon rObj →
+              let objs' :=
+                if sObj.rc = 1#32 then σ.objs.set k rObj
+                else rObj :: σ.objs.set k (sObj.withRc (decNonExclRc sObj.rc))
+              K (Word.i64 r) { σ with st := st', objs := objs' }
+      | _, _ => False := rfl
+
+private theorem hStrExt_compare {w1 w2 : Word} {K : HPost} {X : HXPost} {σ : HState} :
+    HStringPrimExtWp ["compare"] [w1, w2] K X σ =
+      match w1.toBV64?, w2.toBV64? with
+      | some s1, some s2 =>
+        if s1 = s2 then K (Word.i8 ((strCmpOpVal 2#64 [] []).setWidth 8)) σ
+        else ∃ s1Obj ∈ σ.objs, s1Obj.addr = s1 ∧ StrCanon s1Obj ∧
+          ∃ s2Obj ∈ σ.objs, s2Obj.addr = s2 ∧ StrCanon s2Obj ∧
+            K (Word.i8 ((strCmpOpVal 2#64 (strPayload s1Obj) (strPayload s2Obj)).setWidth 8)) σ
+      | _, _ => False := rfl
+
+private theorem hStrExt_other_false {parts : List String} {ws : List Word}
+    {K : HPost} {X : HXPost} {σ : HState}
+    (h1 : parts ≠ ["toListImpl"] ∧ parts ≠ ["data"])
+    (h2 : parts ≠ ["ofList"] ∧ parts ≠ ["mk"])
+    (h3 : parts ≠ ["push"])
+    (h4 : parts ≠ ["compare"])
+    (h5 : parts ≠ ["get"] ∧ parts ≠ ["get!"] ∧ parts ≠ ["Internal", "get"] ∧
+      parts ≠ ["Pos", "Raw", "get"] ∧ parts ≠ ["Pos", "Raw", "get!"])
+    (h6 : parts ≠ ["get'"] ∧ parts ≠ ["decodeChar"] ∧ parts ≠ ["Pos", "Raw", "get'"])
+    (h7 : parts ≠ ["next"] ∧ parts ≠ ["Internal", "next"] ∧ parts ≠ ["Pos", "Raw", "next"])
+    (h8 : parts ≠ ["Pos", "next"] ∧ parts ≠ ["Pos", "Raw", "next'"])
+    (h9 : parts ≠ ["atEnd"] ∧ parts ≠ ["Internal", "atEnd"] ∧ parts ≠ ["Pos", "Raw", "atEnd"])
+    (h10 : parts ≠ ["getUTF8Byte"] ∧ parts ≠ ["getUtf8Byte"] ∧
+      parts ≠ ["Internal", "getUTF8Byte"])
+    (h11 : parts ≠ ["Pos", "Raw", "isValid"])
+    (h12 : parts ≠ ["extract"] ∧ parts ≠ ["Internal", "extract"] ∧
+      parts ≠ ["Pos", "Raw", "extract"])
+    (hwp : HStringPrimExtWp parts ws K X σ) : False := by
+  unfold HStringPrimExtWp HStringPrimExtWp.match_3 at hwp
   rcases parts with _ | ⟨p1, _ | ⟨p2, _ | ⟨p3, _ | _⟩⟩⟩
   · dsimp only [isPrimName._sparseCasesOn_1] at hwp
-  · simp only [List.cons.injEq, and_true, not_or] at h1 h2 h3 h4 h5 h6 h7 h9 h10 h12
+  · simp only [ne_eq, List.cons.injEq, and_true] at h1 h2 h3 h4 h5 h6 h7 h9 h10 h12
     dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at hwp
     exfalso; revert hwp
     repeat first
@@ -1381,7 +1259,7 @@ public theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : L
               | exact h10.1 hc | exact h10.2.1 hc | exact h12.1 hc
               | (subst hc; cases h))
           (fun _ => ?_))
-  · simp only [List.cons.injEq, and_true, not_or, not_and] at h5 h7 h8 h9 h10 h12
+  · simp only [ne_eq, List.cons.injEq, and_true, not_and] at h5 h7 h8 h9 h10 h12
     dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at hwp
     exfalso; revert hwp
     repeat first
@@ -1399,7 +1277,7 @@ public theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : L
                       | (subst hc2; cases h2))
                   (fun _ => ?_)))
           (fun _ => ?_))
-  · simp only [List.cons.injEq, and_true, not_or, not_and] at h5 h6 h7 h8 h9 h11 h12
+  · simp only [ne_eq, List.cons.injEq, and_true, not_and] at h5 h6 h7 h8 h9 h11 h12
     dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at hwp
     exfalso; revert hwp
     repeat first
@@ -1444,5 +1322,242 @@ public theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : L
                           (fun _ => ?_)))
                   (fun _ => ?_)))
           (fun _ => ?_))
+
+public theorem stringPrimExt_sound {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
+    {QT : Post rs} {XT : XPost} {rtArg : LArg} {parts : List String} {args : List LArg}
+    {k : LArg → LM LExpr} {n n' : Nat} {e : LExpr}
+    {ρ : Frontend.C0.VEnv} {J : JEnv} {mem : Mem 64} {rt : BitVec 64} {σ : HState}
+    {R : Mem 64 → Prop} {ws : List Word} {K : HPost} {X : HXPost}
+    (hΓ : HCallEnvOk m Δ Γ)
+    (hrun : (stringPrim rtArg parts args k).run n = .ok (e, n'))
+    (hrt : LArg.eval ρ i64 rtArg = some rt) (hnrt : argIdsBelow rtArg n)
+    (hargsIds : ∀ a ∈ args, argIdsBelow a n) (hargsEv : EvalWordArgs ρ args ws)
+    (hinv : HInv rt σ) (hm : (σ.mem rt ⋆ R) mem) (hX : HXPostRel rt R X XT)
+    (hwp : HStringPrimExtWp parts ws K X σ)
+    (hk : ∀ (r : LArg) (ek : LExpr) (ρ' : Frontend.C0.VEnv) (J' : JEnv) (nr nk rw : Nat)
+        (vr : BitVec rw) (σ' : HState) (m' : Mem 64),
+      n ≤ nr → (k r).run nr = .ok (ek, nk) → argIdsBelow r nr →
+      VEnvAgreeBelow n ρ' ρ → JEnvAgreeBelow n J' J →
+      LArg.eval ρ' (.bits rw) r = some vr → HInv rt σ' → (σ'.mem rt ⋆ R) m' →
+      K ⟨.bits rw, vr⟩ σ' → LExpr.wp Γ QT XT ek ρ' J' m') :
+    LExpr.wp Γ QT XT e ρ J mem := by
+  have hpos2 : ∀ (op rw : Nat) (hop : op = 0 ∨ op = 1 ∨ op = 2 ∨ op = 3 ∨ op = 4 ∨ op = 5)
+      (sArg iArg : LArg) (restA : List LArg) (ws0 wi : Word) (restW : List Word),
+      args = sArg :: iArg :: restA → ws = ws0 :: wi :: restW →
+      (rtCall1 rtArg "lcnf_string_pos_op" [imm64 op, sArg, iArg, imm64 0] rw k).run n =
+        .ok (e, n') →
+      hStrPosOpBody (BitVec.ofNat 64 op) rw ws0 wi (Word.i64 0#64) K X σ →
+      LExpr.wp Γ QT XT e ρ J mem := by
+    intro op rw hop sArg iArg restA ws0 wi restW ha hw hr1 hp'
+    rw [ha] at hargsIds hargsEv; rw [hw] at hargsEv
+    dsimp only [hStrPosOpBody] at hp'
+    cases hws : ws0.toBV64? with
+    | none => rw [hws] at hp'; ns_reduce_opt at hp'; cases hp'
+    | some s =>
+    rw [hws] at hp'
+    cases hwi : wi.toBV64? with
+    | none => rw [hwi] at hp'; ns_reduce_opt at hp'; cases hp'
+    | some idxV =>
+    rw [hwi] at hp'; ns_reduce_opt at hp'
+    rw [show (Word.i64 0#64).toBV64? = some 0#64 from rfl] at hp'
+    ns_reduce_opt at hp'
+    exact stringPosOp_rtCall1_wp hΓ hop hr1 hrt hnrt
+      (hargsIds sArg List.mem_cons_self)
+      ((hargsEv.2 (sArg, ws0) List.mem_cons_self).toRtArgBV64 hws)
+      (hargsIds iArg (List.mem_cons_of_mem _ List.mem_cons_self))
+      ((hargsEv.2 (iArg, wi) (List.mem_cons_of_mem _ List.mem_cons_self)).toRtArgBV64 hwi)
+      (argIdsBelow_imm _ _ _) (evalRtArg_imm64 ρ 0) hinv hm hX hp'
+      fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
+      hk r ek ρ' J nr n' rw res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
+  have hextract : ∀ (sArg bArg eArg : LArg) (ws0 wb we : Word),
+      (rtCall1 rtArg "lcnf_string_pos_op" [imm64 3, sArg, bArg, eArg] 64 k).run n =
+        .ok (e, n') →
+      argIdsBelow sArg n → argIdsBelow bArg n → argIdsBelow eArg n →
+      EvalWordArg ρ sArg ws0 → EvalWordArg ρ bArg wb → EvalWordArg ρ eArg we →
+      hStrPosOpBody 3#64 64 ws0 wb we K X σ →
+      LExpr.wp Γ QT XT e ρ J mem := by
+    intro sArg bArg eArg ws0 wb we hr1 hsId hbId heId hsW hbW heW hp'
+    dsimp only [hStrPosOpBody] at hp'
+    cases hws : ws0.toBV64? with
+    | none => rw [hws] at hp'; ns_reduce_opt at hp'; cases hp'
+    | some s =>
+    rw [hws] at hp'
+    cases hwb : wb.toBV64? with
+    | none => rw [hwb] at hp'; ns_reduce_opt at hp'; cases hp'
+    | some bv =>
+    rw [hwb] at hp'
+    cases hwe : we.toBV64? with
+    | none => rw [hwe] at hp'; ns_reduce_opt at hp'; cases hp'
+    | some ev =>
+    rw [hwe] at hp'; ns_reduce_opt at hp'
+    exact stringPosOp_rtCall1_wp hΓ (Or.inr (Or.inr (Or.inr (Or.inl rfl)))) hr1 hrt hnrt
+      hsId (hsW.toRtArgBV64 hws) hbId (hbW.toRtArgBV64 hwb) heId (heW.toRtArgBV64 hwe)
+      hinv hm hX hp'
+      fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
+      hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
+  by_cases h1 : parts = ["toListImpl"] ∨ parts = ["data"]
+  · rcases h1 with rfl | rfl <;> (
+      rcases ws with _ | ⟨ws0, _ | _⟩ <;> try exact False.elim hwp
+      rcases args with _ | ⟨sArg, _ | _⟩ <;> try (have hl := hargsEv.1; simp at hl; done)
+      have hsId := hargsIds sArg List.mem_cons_self
+      have hsW := hargsEv.2 (sArg, ws0) List.mem_cons_self
+      rw [show HStringPrimExtWp _ [ws0] K X σ = strToListMatch ws0 K σ from rfl] at hwp
+      dsimp only [strToListMatch] at hwp
+      cases hws : ws0.toBV64? with
+      | none => rw [hws] at hwp; ns_reduce_opt at hwp; cases hwp
+      | some s =>
+      rw [hws] at hwp; ns_reduce_opt at hwp
+      unfold stringPrim at hrun
+      exact stringToList_rtCall1_wp hΓ hrun hrt hnrt hsId (hsW.toRtArgBV64 hws) hinv hm hwp
+        fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
+        hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK)
+  by_cases h2 : parts = ["ofList"] ∨ parts = ["mk"]
+  · rcases h2 with rfl | rfl <;> (
+      rcases ws with _ | ⟨wcs, _ | _⟩ <;> try exact False.elim hwp
+      rcases args with _ | ⟨csArg, _ | _⟩ <;> try (have hl := hargsEv.1; simp at hl; done)
+      have hcsId := hargsIds csArg List.mem_cons_self
+      have hcsW := hargsEv.2 (csArg, wcs) List.mem_cons_self
+      rw [show HStringPrimExtWp _ [wcs] K X σ = strMkMatch wcs K X σ from rfl] at hwp
+      dsimp only [strMkMatch] at hwp
+      cases hwcs : wcs.toBV64? with
+      | none => rw [hwcs] at hwp; ns_reduce_opt at hwp; cases hwp
+      | some cs =>
+      rw [hwcs] at hwp; ns_reduce_opt at hwp
+      unfold stringPrim at hrun
+      exact stringMk_rtCall1_wp hΓ hrun hrt hnrt hcsId (hcsW.toRtArgBV64 hwcs) hinv hm hX hwp
+        fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
+        hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK)
+  by_cases h3 : parts = ["push"]
+  · subst h3
+    rcases ws with _ | ⟨ws0, _ | ⟨wc, _ | _⟩⟩ <;> try exact False.elim hwp
+    rcases args with _ | ⟨sArg, _ | ⟨cArg, _ | _⟩⟩ <;> try (have hl := hargsEv.1; simp at hl; done)
+    have hsId := hargsIds sArg List.mem_cons_self
+    have hcId := hargsIds cArg (List.mem_cons_of_mem _ List.mem_cons_self)
+    have hsW := hargsEv.2 (sArg, ws0) List.mem_cons_self
+    have hcW := hargsEv.2 (cArg, wc) (List.mem_cons_of_mem _ List.mem_cons_self)
+    rw [hStrExt_push] at hwp
+    cases hws : ws0.toBV64? with
+    | none => rw [hws] at hwp; ns_reduce_opt at hwp; cases hwp
+    | some s =>
+    rw [hws] at hwp
+    cases hwc : wc.toBits? 32 with
+    | none => rw [hwc] at hwp; ns_reduce_opt at hwp; cases hwp
+    | some c32 =>
+    rw [hwc] at hwp; ns_reduce_opt at hwp
+    have hcRt : EvalRtArg ρ cArg (c32.setWidth 64) := by
+      rw [← evalWordArg_zext64_of_toBits hwc]; exact hcW.toRtArg
+    unfold stringPrim at hrun
+    exact stringPush_rtCall1_wp hΓ hrun hrt hnrt hsId (hsW.toRtArgBV64 hws) hcId hcRt
+      hinv hm hX hwp fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
+      hk r ek ρ' J nr n' 64 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
+  by_cases h4 : parts = ["compare"]
+  · subst h4
+    rcases ws with _ | ⟨w1, _ | ⟨w2, _ | _⟩⟩ <;> try exact False.elim hwp
+    rcases args with _ | ⟨s1Arg, _ | ⟨s2Arg, _ | _⟩⟩ <;>
+      try (have hl := hargsEv.1; simp at hl; done)
+    have hs1Id := hargsIds s1Arg List.mem_cons_self
+    have hs2Id := hargsIds s2Arg (List.mem_cons_of_mem _ List.mem_cons_self)
+    have hs1W := hargsEv.2 (s1Arg, w1) List.mem_cons_self
+    have hs2W := hargsEv.2 (s2Arg, w2) (List.mem_cons_of_mem _ List.mem_cons_self)
+    rw [hStrExt_compare] at hwp
+    cases hw1 : w1.toBV64? with
+    | none => rw [hw1] at hwp; ns_reduce_opt at hwp; cases hwp
+    | some s1 =>
+    rw [hw1] at hwp
+    cases hw2 : w2.toBV64? with
+    | none => rw [hw2] at hwp; ns_reduce_opt at hwp; cases hwp
+    | some s2 =>
+    rw [hw2] at hwp; ns_reduce_opt at hwp
+    unfold stringPrim at hrun
+    exact stringCmpOp_rtCall1_wp hΓ (Or.inr (Or.inr rfl)) hrun hrt hnrt hs1Id
+      (hs1W.toRtArgBV64 hw1) hs2Id (hs2W.toRtArgBV64 hw2) hinv hm hwp
+      fun r ek ρ' nr res σ' m' hnr hek hr hagr hrEv hinv' hm' hK =>
+      hk r ek ρ' J nr n' 8 res σ' m' hnr hek hr hagr (JEnvAgreeBelow.refl n J) hrEv hinv' hm' hK
+  by_cases h5 : parts = ["get"] ∨ parts = ["get!"] ∨ parts = ["Internal", "get"] ∨
+      parts = ["Pos", "Raw", "get"] ∨ parts = ["Pos", "Raw", "get!"]
+  · rcases h5 with rfl | rfl | rfl | rfl | rfl <;> (
+      rcases ws with _ | ⟨ws0, _ | ⟨wi, _ | _⟩⟩ <;> try exact False.elim hwp
+      rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | _⟩⟩ <;>
+        try (have hl := hargsEv.1; simp at hl; done)
+      rw [show HStringPrimExtWp _ [ws0, wi] K X σ =
+        hStrPosOpBody (BitVec.ofNat 64 0) 32 ws0 wi (Word.i64 0#64) K X σ from rfl] at hwp
+      unfold stringPrim at hrun
+      exact hpos2 0 32 (Or.inl rfl) sArg iArg _ ws0 wi _ rfl rfl hrun hwp)
+  by_cases h6 : parts = ["get'"] ∨ parts = ["decodeChar"] ∨ parts = ["Pos", "Raw", "get'"]
+  · rcases h6 with rfl | rfl | rfl <;> (
+      rcases ws with _ | ⟨ws0, _ | ⟨wi, _ | ⟨w2, _ | _⟩⟩⟩ <;> try exact False.elim hwp
+      rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | ⟨a2, _ | _⟩⟩⟩ <;>
+        try (have hl := hargsEv.1; simp at hl; done)
+      rw [show HStringPrimExtWp _ [ws0, wi, w2] K X σ =
+        hStrPosOpBody (BitVec.ofNat 64 0) 32 ws0 wi (Word.i64 0#64) K X σ from rfl] at hwp
+      unfold stringPrim at hrun
+      exact hpos2 0 32 (Or.inl rfl) sArg iArg _ ws0 wi _ rfl rfl hrun hwp)
+  by_cases h7 : parts = ["next"] ∨ parts = ["Internal", "next"] ∨ parts = ["Pos", "Raw", "next"]
+  · rcases h7 with rfl | rfl | rfl <;> (
+      rcases ws with _ | ⟨ws0, _ | ⟨wi, _ | _⟩⟩ <;> try exact False.elim hwp
+      rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | _⟩⟩ <;>
+        try (have hl := hargsEv.1; simp at hl; done)
+      rw [show HStringPrimExtWp _ [ws0, wi] K X σ =
+        hStrPosOpBody (BitVec.ofNat 64 1) 64 ws0 wi (Word.i64 0#64) K X σ from rfl] at hwp
+      unfold stringPrim at hrun
+      exact hpos2 1 64 (Or.inr (Or.inl rfl)) sArg iArg _ ws0 wi _ rfl rfl hrun hwp)
+  by_cases h8 : parts = ["Pos", "next"] ∨ parts = ["Pos", "Raw", "next'"]
+  · rcases h8 with rfl | rfl <;> (
+      rcases ws with _ | ⟨ws0, _ | ⟨wi, _ | ⟨w2, _ | _⟩⟩⟩ <;> try exact False.elim hwp
+      rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | ⟨a2, _ | _⟩⟩⟩ <;>
+        try (have hl := hargsEv.1; simp at hl; done)
+      rw [show HStringPrimExtWp _ [ws0, wi, w2] K X σ =
+        hStrPosOpBody (BitVec.ofNat 64 1) 64 ws0 wi (Word.i64 0#64) K X σ from rfl] at hwp
+      unfold stringPrim at hrun
+      exact hpos2 1 64 (Or.inr (Or.inl rfl)) sArg iArg _ ws0 wi _ rfl rfl hrun hwp)
+  by_cases h9 : parts = ["atEnd"] ∨ parts = ["Internal", "atEnd"] ∨ parts = ["Pos", "Raw", "atEnd"]
+  · rcases h9 with rfl | rfl | rfl <;> (
+      rcases ws with _ | ⟨ws0, _ | ⟨wi, _ | _⟩⟩ <;> try exact False.elim hwp
+      rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | _⟩⟩ <;>
+        try (have hl := hargsEv.1; simp at hl; done)
+      rw [show HStringPrimExtWp _ [ws0, wi] K X σ =
+        hStrPosOpBody (BitVec.ofNat 64 2) 8 ws0 wi (Word.i64 0#64) K X σ from rfl] at hwp
+      unfold stringPrim at hrun
+      exact hpos2 2 8 (Or.inr (Or.inr (Or.inl rfl))) sArg iArg _ ws0 wi _ rfl rfl hrun hwp)
+  by_cases h10 : parts = ["getUTF8Byte"] ∨ parts = ["getUtf8Byte"] ∨
+      parts = ["Internal", "getUTF8Byte"]
+  · rcases h10 with rfl | rfl | rfl <;> (
+      rcases ws with _ | ⟨ws0, _ | ⟨wi, _ | ⟨w2, _ | _⟩⟩⟩ <;> try exact False.elim hwp
+      rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | ⟨a2, _ | _⟩⟩⟩ <;>
+        try (have hl := hargsEv.1; simp at hl; done)
+      rw [show HStringPrimExtWp _ [ws0, wi, w2] K X σ =
+        hStrPosOpBody (BitVec.ofNat 64 4) 8 ws0 wi (Word.i64 0#64) K X σ from rfl] at hwp
+      unfold stringPrim at hrun
+      exact hpos2 4 8 (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl)))))
+        sArg iArg _ ws0 wi _ rfl rfl hrun hwp)
+  by_cases h11 : parts = ["Pos", "Raw", "isValid"]
+  · subst h11
+    rcases ws with _ | ⟨ws0, _ | ⟨wi, _ | _⟩⟩ <;> try exact False.elim hwp
+    rcases args with _ | ⟨sArg, _ | ⟨iArg, _ | _⟩⟩ <;>
+      try (have hl := hargsEv.1; simp at hl; done)
+    rw [show HStringPrimExtWp ["Pos", "Raw", "isValid"] [ws0, wi] K X σ =
+      hStrPosOpBody (BitVec.ofNat 64 5) 8 ws0 wi (Word.i64 0#64) K X σ from rfl] at hwp
+    unfold stringPrim at hrun
+    exact hpos2 5 8 (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl)))))
+      sArg iArg _ ws0 wi _ rfl rfl hrun hwp
+  by_cases h12 : parts = ["extract"] ∨ parts = ["Internal", "extract"] ∨
+      parts = ["Pos", "Raw", "extract"]
+  · rcases h12 with rfl | rfl | rfl <;> (
+      rcases ws with _ | ⟨ws0, _ | ⟨wb, _ | ⟨we, _ | _⟩⟩⟩ <;> try exact False.elim hwp
+      rcases args with _ | ⟨sArg, _ | ⟨bArg, _ | ⟨eArg, _ | _⟩⟩⟩ <;>
+        try (have hl := hargsEv.1; simp at hl; done)
+      rw [show HStringPrimExtWp _ [ws0, wb, we] K X σ =
+        hStrPosOpBody 3#64 64 ws0 wb we K X σ from rfl] at hwp
+      unfold stringPrim at hrun
+      exact hextract sArg bArg eArg ws0 wb we hrun
+        (hargsIds sArg List.mem_cons_self)
+        (hargsIds bArg (List.mem_cons_of_mem _ List.mem_cons_self))
+        (hargsIds eArg (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))
+        (hargsEv.2 (sArg, ws0) List.mem_cons_self)
+        (hargsEv.2 (bArg, wb) (List.mem_cons_of_mem _ List.mem_cons_self))
+        (hargsEv.2 (eArg, we) (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))
+        hwp)
+  simp only [not_or] at h1 h2 h5 h6 h7 h8 h9 h10 h12
+  exact False.elim (hStrExt_other_false h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 hwp)
 
 end LeanQbe.T.LeanLCNF.Sem
