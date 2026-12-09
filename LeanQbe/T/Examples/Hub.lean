@@ -871,6 +871,8 @@ public import LeanQbe.T.Examples.Cec.Witness.Src.ParseAig
 public import LeanQbe.T.Examples.Cec.WitnessLinkedBridge
 public import LeanQbe.T.Examples.ChaCha
 public import LeanQbe.T.Examples.ChaChaProg
+public import LeanQbe.T.Examples.CircuitLib.AigBridge
+public import LeanQbe.T.Examples.CircuitLib.ByteParse
 public import LeanQbe.T.Examples.Codecs.CborJsonCert
 public import LeanQbe.T.Examples.Codecs.CborProgram
 public import LeanQbe.T.Examples.Codecs.CborProofs
