@@ -103,8 +103,7 @@ theorem collatzUnit_rb64_runChecked_returns
       let rLeg := (fiLeg.runChecked (collatzProc n fuel) rfl #[] hdom hFit).1
       let rRb := (fiRb.runChecked (collatzProc n fuel) rfl #[] hdom hFit).1
       let rSt := (fiStrict.runChecked (collatzProc n fuel) rfl #[] hdom hFit).1
-      rLeg == exp && rRb == exp && rSt == exp &&
-      fiRb.packed.dirtyOk && fiStrict.packed.dirtyOk
+      rLeg == exp && rRb == exp && rSt == exp
   | _, _, _ => false
 
 -- `Verified6.ofSpecRB64` + `compileToPack64RB64` end-to-end on `collatzFiMod`.
@@ -119,7 +118,7 @@ theorem collatzUnit_rb64_runChecked_returns
     let bs2 := ByteArray.empty
     if hFit : bs1.size + bs2.size + 0 < USize.size then
       let rc := runFastInterpPackedRc V pp bs1 bs2 0 trivial hFit
-      rc == 1 && vp.cp.isReady && checkPacked V.P pp && pp.dirtyOk
+      rc == 1 && vp.cp.isReady && checkPacked V.P pp
     else
       false
   | _, _ => false

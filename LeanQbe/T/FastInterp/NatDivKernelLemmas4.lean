@@ -759,7 +759,7 @@ public theorem natDivModBankStep_sound {P : Prog} {fnIdx : Nat} {info : FnInfo}
           exact hvmRel
         | cons cidx hcidx ck hck1 hspc hspc_eq hsrb hsrc hcfn_rc hcrb_le hsag hcpost hrest =>
           rename_i sa sb ra rb
-          obtain ⟨bank', hretCons, hok', _, hrc', hts'⟩ :=
+          obtain ⟨bank', hretCons, hok', hrc', hts'⟩ :=
             CallBank.execRet_cons c0.hi memFast c0.bank 0 hc_hi hc_bank hres0 hc_stk hts
           rw [hretCons, hcopySlice0 sb.hi sb.retBase (hts ▸ hc_stk).2 (hts ▸ hc_stk).1] at hbstep
           subst hbstep

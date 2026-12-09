@@ -1351,7 +1351,7 @@ typedef struct FnMeta {{
 }} FnMeta;
 typedef struct VmCtx {{
     FnMeta *fns; CallFrame *cstack_base, *cstack_end; uint64_t *vslots_base, *vslots_end;
-    lean_object *mem_obj; size_t mem_len; uint16_t cur_ret_count; uint8_t dirty_ok, pad;
+    lean_object *mem_obj; size_t mem_len; uint16_t cur_ret_count; uint16_t pad;
     struct CompiledProg *prog; V6Src src;
 }} VmCtx;
 

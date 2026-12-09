@@ -44,7 +44,7 @@ matching `bnNatGcdSpec` (`LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.bn_nat_gcd`) an
    `bignumFiOptMod`).
 4. **Whole-function `VM.stepSafe` & `CallBank` (`PackStateRel`) refinement**:
    `natGcdKernelStep_sound`, `natGcdBankStep_sound`, and `natGcdBankStep_refines` (clean
-   `dirtyOk = false` and liveness-gated `dirtyOk = true` with `checkEntryArgsLive P fnIdx 3`).
+   liveness-gated unzeroed frames with `checkEntryArgsLive P fnIdx 3`).
 -/
 
 set_option autoImplicit false
@@ -2245,7 +2245,7 @@ public theorem natGcdBankStep_sound {P : Prog} {fnIdx : Nat} {info : FnInfo}
       exact ⟨_, outVM, hkStep, hvmRel, hrefStep, rfl, rfl⟩
     | cons cidx hcidx ck hck1 hspc hspc_eq hsrb hsrc hcfn_rc hcrb_le hsag hcpost hrest =>
       rename_i sa sb ra rb
-      obtain ⟨bank', hretCons, hok', _, hrc', hts'⟩ :=
+      obtain ⟨bank', hretCons, hok', hrc', hts'⟩ :=
         CallBank.execRet_cons hi1 memFast c0.bank 0 hhi1 hc_bank hres1 hc_stk hts
       have hsbOk : Frame.SlotOk sb.hi sb.retBase := by
         have h := (hts ▸ hc_stk).2.2 0 (by rw [hrc_c]; decide)

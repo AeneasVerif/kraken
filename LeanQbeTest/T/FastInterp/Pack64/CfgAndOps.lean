@@ -51,17 +51,16 @@ open LeanQbe.T.FastInterp
 #guard
   -- Uninit-entry read: `arity = 0`, `numSlots = 2`, reads slot `1` before writing it.
   -- `checkMeta` unconditionally requires `checkProgLiveEntry P`, so `checkPacked` rejects `pUninit`
-  -- regardless of `dirtyOk` or `limbs`.
+  -- regardless of `limbs`.
   let pUninit : Prog := {
     code := #[.ret 1]
     fns := #[⟨0, 1, 0, 1, 2⟩]
     fnNames := #["bad_uninit"] }
   let ppU := packProg pUninit
-  let ppForgeDirty := { ppU with dirtyOk := true }
   let ppForgeLimb := { ppU with limbs := #[default] }
-  -- Clean caller + callee exercising dirty recycled `CallBank` frames across repeated calls:
+  -- Clean caller + callee exercising recycled `CallBank` frames across repeated calls:
   -- fn 0 (`main`, 2 slots): call f(10) -> s0, call f(20) -> s1, add s0 s1 -> s0, ret s0.
-  -- fn 1 (`f`, 1 arg, 4 slots): writes dirty non-zero temporaries to slots 1..3, returns a + 7.
+  -- fn 1 (`f`, 1 arg, 4 slots): writes non-zero temporaries to slots 1..3, returns a + 7.
   let pClean : Prog := {
     code := #[
       .movI 0 10, .call 1 0 0, .movI 1 20, .call 1 1 1,
@@ -72,9 +71,8 @@ open LeanQbe.T.FastInterp
     fnNames := #["main", "f"] }
   let ppC := packProg pClean
   let ppCForgeLimb := { ppC with limbs := #[default] }
-  !checkPacked pUninit ppU && !ppU.dirtyOk &&
-    !checkPacked pUninit ppForgeDirty && !checkPacked pUninit ppForgeLimb &&
-    checkPacked pClean ppC && ppC.dirtyOk && ppC.limbs.isEmpty &&
+  !checkPacked pUninit ppU && !checkPacked pUninit ppForgeLimb &&
+    checkPacked pClean ppC && ppC.limbs.isEmpty &&
     !checkPacked pClean ppCForgeLimb
 
 /-! ## 3. Promoted Opcodes (`114..126`) Zero-Cold Encoding & Decode Round-Trip -/
@@ -168,14 +166,14 @@ private theorem testHiLtUSize {b : ByteArray} (hb : b.size = 128) : b.size < USi
   omega
 
 private def testCheckCallRet (fns : Array FnInfo) (src mem : ByteArray)
-    (hsrcLt : src.size < USize.size) (dirty : Bool) (fi : Fin fns.size)
+    (hsrcLt : src.size < USize.size) (fi : Fin fns.size)
     (hfi32 : fi.1 < 4294967296)
     (harg : Frame.SliceOk src 1 (fns[fi.1]'fi.2).arity)
     (har : (fns[fi.1]'fi.2).arity.toNat ≤ (fns[fi.1]'fi.2).numSlots.toNat)
     (hret0 : (fns[fi.1]'fi.2).retCount.toNat ≤ (fns[fi.1]'fi.2).numSlots.toNat)
     (hretDst : Frame.SliceOk src 2 (fns[fi.1]'fi.2).retCount) : Bool :=
-  let bank0 := CallBank.initEmpty 1 dirty
-  have hbk0 : CallBankOk bank0 := CallBank.initEmpty_ok 1 dirty
+  let bank0 := CallBank.initEmpty 1
+  have hbk0 : CallBankOk bank0 := CallBank.initEmpty_ok 1
   have hfiEq : (UInt32.ofNat fi.1).toNat = fi.1 := by
     change fi.1 % 4294967296 = fi.1; omega
   have hfi : (UInt32.ofNat fi.1).toNat < fns.size := by rw [hfiEq]; exact fi.2
@@ -196,10 +194,10 @@ private def testCheckCallRet (fns : Array FnInfo) (src mem : ByteArray)
   have hsp := CallBank.execCall_spec fns 7 src bank0 (UInt32.ofNat fi.1) 1 2
     hsrcLt hbk0 hfi harg' har'
   have hbk1 : CallBankOk bank1 := hsp.2.1
-  have hrc1 : bank1.retCount = (fns[(UInt32.ofNat fi.1).toNat]'hfi).retCount := hsp.2.2.2.1
+  have hrc1 : bank1.retCount = (fns[(UInt32.ofNat fi.1).toNat]'hfi).retCount := hsp.2.2.1
   have hhi1Ge : (fns[(UInt32.ofNat fi.1).toNat]'hfi).numSlots.toNat * 8 ≤ hi1.size ∧
       hi1.size < USize.size := by
-    rcases hsp.2.2.2.2.2 with ⟨callee0, hge, hlt, hEq⟩
+    rcases hsp.2.2.2.2 with ⟨callee0, hge, hlt, hEq⟩
     have hsz : hi1.size = callee0.size := by
       dsimp only [hi1, refCall]
       rw [hEq]; exact Frame.copySlice_size _ _ _ _ _ _ _ _ _
@@ -219,7 +217,7 @@ private def testCheckCallRet (fns : Array FnInfo) (src mem : ByteArray)
   have hstk1 : match bank1.toStack with
       | [] => True
       | s :: _ => s.hi.size < USize.size ∧ Frame.SliceOk s.hi s.retBase bank1.retCount := by
-    have hts : bank1.toStack = ⟨7 + 1, src, 2, bank0.retCount⟩ :: bank0.toStack := hsp.2.2.2.2.1
+    have hts : bank1.toStack = ⟨7 + 1, src, 2, bank0.retCount⟩ :: bank0.toStack := hsp.2.2.2.1
     rw [hts, hrc1, hfnEq]
     exact ⟨hsrcLt, hretDst⟩
   let refRet := CallBank.execRet hi1 mem bank1 0 hhi1Lt hbk1 hretSrc hstk1
@@ -262,26 +260,26 @@ private def testCheckCallRet (fns : Array FnInfo) (src mem : ByteArray)
       Frame.copyRetFast src 1 dst 3 (UInt16.ofNat k) hsrcOk hdstOk hsrcLt hdstLt ==
         Frame.copySlice src 1 dst 3 (UInt16.ofNat k) hsrcOk hdstOk hsrcLt hdstLt
     else false
-  -- Verify `CallBank.execCallCPS` + `execRetCPS` match `execCall` + `execRet` for dirty/clean modes
+  -- Verify `CallBank.execCallCPS` + `execRetCPS` match `execCall` + `execRet`
   -- across 0..7 args and 0..2 return values.
   let fns : Array FnInfo := #[
     ⟨10, 5, 0, 0, 4⟩, ⟨20, 5, 1, 1, 4⟩, ⟨30, 5, 4, 1, 8⟩, ⟨40, 5, 6, 2, 8⟩, ⟨50, 5, 7, 1, 10⟩
   ]
   let mem := ByteArray.mk (Array.replicate 64 0)
-  let cpsOk := [false, true].all fun d =>
-    testCheckCallRet fns src mem hsrcLt d ⟨0, by decide⟩ (by decide)
+  let cpsOk :=
+    testCheckCallRet fns src mem hsrcLt ⟨0, by decide⟩ (by decide)
       (testSliceOk hsrcSz 1 0 (by decide)) (by decide) (by decide)
       (testSliceOk hsrcSz 2 0 (by decide)) &&
-    testCheckCallRet fns src mem hsrcLt d ⟨1, by decide⟩ (by decide)
+    testCheckCallRet fns src mem hsrcLt ⟨1, by decide⟩ (by decide)
       (testSliceOk hsrcSz 1 1 (by decide)) (by decide) (by decide)
       (testSliceOk hsrcSz 2 1 (by decide)) &&
-    testCheckCallRet fns src mem hsrcLt d ⟨2, by decide⟩ (by decide)
+    testCheckCallRet fns src mem hsrcLt ⟨2, by decide⟩ (by decide)
       (testSliceOk hsrcSz 1 4 (by decide)) (by decide) (by decide)
       (testSliceOk hsrcSz 2 1 (by decide)) &&
-    testCheckCallRet fns src mem hsrcLt d ⟨3, by decide⟩ (by decide)
+    testCheckCallRet fns src mem hsrcLt ⟨3, by decide⟩ (by decide)
       (testSliceOk hsrcSz 1 6 (by decide)) (by decide) (by decide)
       (testSliceOk hsrcSz 2 2 (by decide)) &&
-    testCheckCallRet fns src mem hsrcLt d ⟨4, by decide⟩ (by decide)
+    testCheckCallRet fns src mem hsrcLt ⟨4, by decide⟩ (by decide)
       (testSliceOk hsrcSz 1 7 (by decide)) (by decide) (by decide)
       (testSliceOk hsrcSz 2 1 (by decide))
   argsOk && retsOk && cpsOk

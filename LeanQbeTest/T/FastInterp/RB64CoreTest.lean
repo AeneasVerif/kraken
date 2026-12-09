@@ -28,7 +28,7 @@ Validates:
    `RB64.Width` tags (`w8 | w16 | w32 | w64`).
 3. Analysis-free lowering windows (`W2`, `W3`, `W4`) and 1:1 `lhu`/`sh` (`disp = 0`).
 4. Direct `QbeToRB64.compileModule` → `RB64.compileVM` parity vs legacy `FastInterp.compile` on
-   `collatzFiMod` and a multi-op QBE test module (`dirtyOk == true`, `checkPacked == true`).
+   `collatzFiMod` and a multi-op QBE test module (`checkPacked == true`).
 5. `<= std3` axiom audit on `RB64.SemLemmas` and `RB64.Statements.rb64_verifiedModSpec_of`.
 -/
 
@@ -272,7 +272,7 @@ private def runFI (P : FastInterp.Prog) (entry : String) (args : List UInt64)
 
 -- Exercises unified 4-family `OptOp` (`cmp`, `cmpi`, `subi`, `clzw`, `ctzw`, `bswapw`),
 -- `FbrOp` (`jeqi`, `jnei`, `jtst`, `jntst`, `jsgt8`, `jslt8`, `incjlt`), `canon` + `fromFI?`
--- round-trip, `dirtyOk`, and exact `toFI` parity.
+-- round-trip and exact `toFI` parity.
 #guard
   let P : RB64.Prog := {
     code := #[

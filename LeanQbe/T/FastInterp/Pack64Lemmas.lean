@@ -35,7 +35,7 @@ open LeanQbe.T
 
 /-- Re-export of translation-validator soundness: every `pc < P.code.size` decodes back to
 `P.code[pc]`, and `checkMeta P pp = true` (including `pp.fns = P.fns`, validated `pp.limbs`, and
-the `pp.dirtyOk` uninit-entry liveness gate). -/
+the unconditional uninit-entry liveness gate). -/
 public theorem pack_checkPacked_sound {P : Prog} {pp : PackedProg}
     (hchk : checkPacked P pp = true) :
     checkMeta P pp = true ∧
@@ -235,7 +235,7 @@ public theorem runPackedSafe_refines_runSafeSlow (P : Prog) (pp : PackedProg)
       have hfi := findEntryFnIdx_sound pp.fns.size hfn
       have hfns_eq := checkMeta_fns_eq hm
       have hrel : PackStateRel P ⟨pc, hi, mem, [], retCount⟩
-          ⟨pc, hi, mem, CallBank.initEmpty retCount true⟩ :=
+          ⟨pc, hi, mem, CallBank.initEmpty retCount⟩ :=
         ⟨hgate, LiveStateRel.of_init_empty hgate (hfns_eq ▸ hfi.1)
           (by simpa [hfns_eq] using hfi.2.1)
           (by simpa [hfns_eq] using hfi.2.2.1)

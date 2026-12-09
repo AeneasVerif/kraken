@@ -204,7 +204,11 @@ class OptPack64V6Wave5Tests(unittest.TestCase):
             self.skipTest("Lean toolchain clang23 not available")
 
         live_c = ROOT_DIR / ".lake/build/ir/LeanQbe/T/FastInterp/Pack64VM.c"
-        raw_c = live_c.read_text(encoding="utf-8") if live_c.is_file() else _make_synthetic_v6_pack64_c()
+        raw_c = live_c.read_text(encoding="utf-8") if live_c.is_file() else ""
+        if not raw_c or "packOpOfByte" in raw_c:
+            # Modern Pack64VM.c uses flat `packOpOfByte` switch (with opcodes 137..142);
+            # fall back to the synthetic V6 ladder to audit `.text.vm_hot` codegen.
+            raw_c = _make_synthetic_v6_pack64_c()
 
         with tempfile.TemporaryDirectory() as td:
             tdir = Path(td)
@@ -391,7 +395,7 @@ int main(void) {
   lean_array_cptr(fns)[2] = mk_fn_info(10, 3, 0, 2, 4);
   lean_object *empty_arr = lean_alloc_array(0, 0);
 
-  lean_object *pp = lean_alloc_ctor(0, 7, 1);
+  lean_object *pp = lean_alloc_ctor(0, 7, 0);
   lean_ctor_set(pp, 0, words);
   lean_ctor_set(pp, 1, consts);
   lean_ctor_set(pp, 2, cold);
@@ -399,7 +403,6 @@ int main(void) {
   lean_ctor_set(pp, 4, empty_arr);
   lean_inc_ref(empty_arr); lean_ctor_set(pp, 5, empty_arr);
   lean_inc_ref(empty_arr); lean_ctor_set(pp, 6, empty_arr);
-  lean_ctor_set_uint8(pp, sizeof(void*) * 7, 1); /* dirtyOk = true */
   pp->m_rc = 0; /* persistent */
 
   for (int iter = 0; iter < 3; iter++) {

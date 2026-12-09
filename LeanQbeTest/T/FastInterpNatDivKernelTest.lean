@@ -220,34 +220,32 @@ private meta def runDivModCase (aLimbs bLimbs : List UInt64) (checkAVM : Bool)
         if s1.pc != 77 || s1.hi != callerHi || s1.mem != memFast ||
            !s1.stk.isEmpty || s1.retCount != 1 then return false
       | _ => return false
-      -- 3. `natDivModBankStep` (clean `dirtyOk = false` and dirty `dirtyOk = true`,
-      --    both top-level empty stack and non-empty caller stack)
-      for dirty in [false, true] do
-        let bank0 := CallBank.initEmpty 0 dirty
-        have hbk0 : CallBankOk bank0 := CallBank.initEmpty_ok 0 dirty
-        have hstk0 : match bank0.toStack with
+      -- 3. `natDivModBankStep` (both top-level empty stack and non-empty caller stack)
+      let bank0 := CallBank.initEmpty 0
+      have hbk0 : CallBankOk bank0 := CallBank.initEmpty_ok 0
+      have hstk0 : match bank0.toStack with
+          | [] => True
+          | s :: _ => s.hi.size < USize.size ∧ Frame.SliceOk s.hi s.retBase bank0.retCount := by
+        rw [CallBank.initEmpty_toStack]; trivial
+      match natDivModBankStep hi mem bank0 hhi hmem hbk0 hstk0 with
+      | some (.done [] mOut) => if mOut != memFast then return false
+      | _ => return false
+      if hchi : callerHi.size < USize.size then
+        let bank1 := CallBank.ofSavedFrames [saved] 0
+        have hbk1 : CallBankOk bank1 := CallBank.ofSavedFrames_ok [saved] 0
+          (fun f hf => by cases hf with | head => exact hchi | tail _ h => cases h)
+        have hstk1 : match bank1.toStack with
             | [] => True
-            | s :: _ => s.hi.size < USize.size ∧ Frame.SliceOk s.hi s.retBase bank0.retCount := by
-          rw [CallBank.initEmpty_toStack]; trivial
-        match natDivModBankStep hi mem bank0 hhi hmem hbk0 hstk0 with
-        | some (.done [] mOut) => if mOut != memFast then return false
+            | s :: _ => s.hi.size < USize.size ∧ Frame.SliceOk s.hi s.retBase bank1.retCount := by
+          rw [CallBank.ofSavedFrames_toStack]
+          exact ⟨hchi, ⟨by dsimp only [saved, bank1, CallBank.ofSavedFrames]; decide,
+            fun i hi0 => by cases hi0⟩⟩
+        match natDivModBankStep hi mem bank1 hhi hmem hbk1 hstk1 with
+        | some (.next pc' hi' mOut bank') =>
+          if pc' != 77 || hi' != callerHi || mOut != memFast ||
+             bank'.retCount != 1 then return false
         | _ => return false
-        if hchi : callerHi.size < USize.size then
-          let bank1 := CallBank.ofSavedFrames [saved] 0 dirty
-          have hbk1 : CallBankOk bank1 := CallBank.ofSavedFrames_ok [saved] 0 dirty
-            (fun f hf => by cases hf with | head => exact hchi | tail _ h => cases h)
-          have hstk1 : match bank1.toStack with
-              | [] => True
-              | s :: _ => s.hi.size < USize.size ∧ Frame.SliceOk s.hi s.retBase bank1.retCount := by
-            rw [CallBank.ofSavedFrames_toStack]
-            exact ⟨hchi, ⟨by dsimp only [saved, bank1, CallBank.ofSavedFrames]; decide,
-              fun i hi0 => by cases hi0⟩⟩
-          match natDivModBankStep hi mem bank1 hhi hmem hbk1 hstk1 with
-          | some (.next pc' hi' mOut bank') =>
-            if pc' != 77 || hi' != callerHi || mOut != memFast ||
-               bank'.retCount != 1 || bank'.dirtyOk != dirty then return false
-          | _ => return false
-        else return false
+      else return false
     else return false
   else return false
   -- 4. Optional compiled `bignumFiOptMod` `AVM.run` differential check

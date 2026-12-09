@@ -480,7 +480,6 @@ def computeKernelProt (P : Prog) : Array (Array Bool) × Array Bool := Id.run do
   let mut wholeFn : Array Bool := Array.replicate P.fns.size false
   let wfClosed := P.wf && progClosed P
   if !wfClosed then return (prot, wholeFn)
-  let dirtyOk := checkProgLiveEntry P
   -- 1. Whole-function canonical `bn_divmod` (`natDivOpcode`)
   for fnIdx in findBnDivModFns P do
     if fnIdx < P.fns.size then
@@ -488,23 +487,22 @@ def computeKernelProt (P : Prog) : Array (Array Bool) × Array Bool := Id.run do
       prot := prot.setIfInBounds fnIdx (Array.replicate P.fns[fnIdx]!.codeLen.toNat true)
   -- 2. `LimbKernel` (`limbOpcode`) loop ranges
   let mut skipPcs := Array.replicate P.code.size false
-  if dirtyOk then
-    for (fnIdx, d) in recognizeProgLimbKernels P do
-      if fnIdx < P.fns.size then
-        let fn := P.fns[fnIdx]!
-        let sl := extractSlice P.code fn
-        let lo := min d.headerOff (min d.bodyOff d.exitOff)
-        let hi := findBackEdgeHi fn.entry.toNat sl d.headerOff lo
-          (max (max d.headerOff d.bodyOff) d.exitOff)
-        prot := prot.modify fnIdx (fun a => markRange a (lo - 2) (hi + 1))
-        let pc := fn.entry.toNat + d.headerOff
-        if pc < skipPcs.size then skipPcs := skipPcs.setIfInBounds pc true
+  for (fnIdx, d) in recognizeProgLimbKernels P do
+    if fnIdx < P.fns.size then
+      let fn := P.fns[fnIdx]!
+      let sl := extractSlice P.code fn
+      let lo := min d.headerOff (min d.bodyOff d.exitOff)
+      let hi := findBackEdgeHi fn.entry.toNat sl d.headerOff lo
+        (max (max d.headerOff d.bodyOff) d.exitOff)
+      prot := prot.modify fnIdx (fun a => markRange a (lo - 2) (hi + 1))
+      let pc := fn.entry.toNat + d.headerOff
+      if pc < skipPcs.size then skipPcs := skipPcs.setIfInBounds pc true
   for fnIdx in findBnDivModFns P do
     if fnIdx < P.fns.size then
       let pc := P.fns[fnIdx]!.entry.toNat
       if pc < skipPcs.size then skipPcs := skipPcs.setIfInBounds pc true
   -- 3. Unified `StdKernel` (`stdKernelOpcode`) functions & loop ranges
-  for (_, ent) in recognizeProgStdKernels P dirtyOk skipPcs do
+  for (_, ent) in recognizeProgStdKernels P skipPcs do
     let fnIdx := ent.fnIdx.toNat
     if fnIdx < P.fns.size then
       match ent.desc with
@@ -525,8 +523,8 @@ def computeKernelProt (P : Prog) : Array (Array Bool) × Array Bool := Id.run do
           -- Expand loop range conservatively by 2 ops before header in case of setup/latch ops.
           prot := prot.modify fnIdx (fun a => markRange a (lo - 2) (hi' + 1))
         | none => pure ()
-  -- 4. Also protect standalone `MemBitKernel` and `ScanKernel` loops (even when `dirtyOk = false`
-  --    on un-slot-allocated programs tested directly by `MemBitKernelTest` / `ScanLimbKernelTest`).
+  -- 4. Also protect standalone `MemBitKernel` and `ScanKernel` loops (including
+  --    un-slot-allocated programs tested directly by `MemBitKernelTest` / `ScanLimbKernelTest`).
   for (fnIdx, d) in recognizeProgMemBitKernels P do
     if fnIdx < P.fns.size then
       if let some (hdr, lo, hi) := stdKernelSpan (.memBit d) then

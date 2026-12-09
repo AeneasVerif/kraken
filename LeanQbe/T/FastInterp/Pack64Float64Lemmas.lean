@@ -570,7 +570,7 @@ public theorem stepPackFloat64_refines (P : Prog) (pp : PackedProg)
     obtain ⟨k, _, hkRun⟩ := hretA
     exact vm_pure_done_of_avm hwf k _ s0 [op.eval a b] hStateRel rfl (hkRun 0) hsh
   | cons svB restB =>
-    obtain ⟨bank', hexRet, _, _, hrc', _⟩ :=
+    obtain ⟨bank', hexRet, _, hrc', _⟩ :=
       CallBank.execRet_cons hi1 mem bank 0 hhi1 hs.hbank hres1 hstk hbstk
     rw [hexRet] at hbstep; subst outBank
     dsimp only
@@ -1001,8 +1001,8 @@ public theorem float64_hstk {P : Prog} {pp : PackedProg}
 
 /-- **Unconditional Bit-Exact `PackStepSpec` for `.float64 op` (`f64u_add` / `f64u_mul`,
 `subop = 8`, `<= std3`):**
-Proves `PackStepSpec P pcByte hi mem bank (bankOutToByte outBank)` for BOTH `dirtyOk = true`
-and `dirtyOk = false`, empty and non-empty call stacks, with zero extra preconditions beyond
+Proves `PackStepSpec P pcByte hi mem bank (bankOutToByte outBank)` for both empty and
+non-empty call stacks, with zero extra preconditions beyond
 `PackHaltsByte` and `checkPacked`. -/
 public theorem float64_packStepSpec {P : Prog} {pp : PackedProg}
     (hchk : checkPacked P pp = true) {w : ByteArray} (hw : w = pp.words)
@@ -1104,7 +1104,7 @@ public theorem float64_packStepSpec {P : Prog} {pp : PackedProg}
       · next _ _ _ _ _ heq => cases heq.symm.trans hst
     rw [hrunSlow cRet ⟨m, hnRet⟩ [op.eval a b] s0.mem hretDone]; exact Prod.ext hread1 hmemEq
   | cons svB restB =>
-    obtain ⟨bank', hexRet, hok', hdir', hrc', hts'⟩ :=
+    obtain ⟨bank', hexRet, hok', hrc', hts'⟩ :=
       CallBank.execRet_cons hi1 mem bank 0 hhi1 hhs.hbank hres1 hstk hbstk
     rw [hexRet] at hbstep; subst outBank
     dsimp only [bankOutToByte]
