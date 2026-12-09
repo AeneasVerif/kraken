@@ -997,13 +997,19 @@ public theorem execCall_congr_fns {P : Prog} {fns : Array FnInfo} (hfns : fns = 
       (.call (pimm w pcByte hf hz) (ps1 w pcByte hf hz) (ps2 w pcByte hf hz)) :=
     let ⟨_, hdec, hins⟩ := packLoopInv_decBase inv hOp rfl
     cast_hins (dec_op70 hOp hdec) hins
-  CallBank.execCallCPS env.fns (pcByte >>> 3) hi bank (pimm w pcByte hf hz)
+  have hpcB : pcByte = (pcByte >>> 3) * 8 := by
+    obtain ⟨P, pp, hchk, _, _, hpB⟩ := inv
+    exact packHaltsByte_pcByte (checkPacked_sound hchk).1 hpB
+  have hlt32 : pcByte.toNat + 8 < 2 ^ 32 := by
+    have hz' : w.size < packWordsLimit := hz
+    unfold packWordsLimit at hz'; omega
+  CallBank.execCallByteCPS env.fns pcByte hi bank (pimm w pcByte hf hz)
     (ps1 w pcByte hf hz) (ps2 w pcByte hf hz)
-    hhi hbank hcall.1 (hcall.2 hcall.1).1 (hcall.2 hcall.1).2
+    hhi hbank hpcB hlt32 hcall.1 (hcall.2 hcall.1).1 (hcall.2 hcall.1).2
     fun pc' hi' bank' hEq =>
       have hn' := packLoopInv_step_next inv fun P pp hchk henv hw hpB => by
         have hm := (checkPacked_sound hchk).1
-        have hpcB := packHaltsByte_pcByte hm hpB
+        have hpcB' := packHaltsByte_pcByte hm hpB
         have hfns : env.fns = P.fns := henv ▸ checkMeta_fns_eq hm
         refine PackStepSpec.of_packedStepRel fun pc hpcEq hc => ?_
         have hpcSame : pc = pcByte >>> 3 := by rw [hpcEq, pack_pcByte_shr3 hm hc.hpc]
@@ -1011,7 +1017,7 @@ public theorem execCall_congr_fns {P : Prog} {fns : Array FnInfo} (hfns : fns = 
         refine ⟨stepBank P ⟨pcByte >>> 3, hi, mem, bank⟩ hc, ?_, PackedStepRel.one hc _ rfl⟩
         have hdec : decodeWord w env.consts env.cold pcByte hf hz =
             some (P.code.uget (pcByte >>> 3) hc.hpc) := by
-          subst henv; exact decodeBase_of_op_byte hchk hw hc.hpc hpcB hf hOp rfl
+          subst henv; exact decodeBase_of_op_byte hchk hw hc.hpc hpcB' hf hOp rfl
         have h := dec_op70 hOp hdec
         have hcall' := cast_hins h hc.hins
         rw [stepBank_of_instr_eq hc h hcall']
@@ -1046,10 +1052,11 @@ public theorem execCall_congr_fns {P : Prog} {fns : Array FnInfo} (hfns : fns = 
       (.ret (ps1 w pcByte hf hz)) :=
     let ⟨_, hdec, hins⟩ := packLoopInv_decBase inv hOp rfl
     cast_hins (dec_op68 hOp hdec) hins
-  CallBank.execRetCPS hi mem bank (ps1 w pcByte hf hz) hhi hbank hret.1 hret.2
+  CallBank.execRetByteCPS hi mem bank (ps1 w pcByte hf hz) hhi hbank hret.1 hret.2
     (fun rs mem' _ => (rs, mem'))
-    (fun pc' hi' mem' bank' hEq =>
+    (fun pcByte' hi' mem' bank' hEx =>
       have hn' := packLoopInv_step_next inv fun P pp hchk henv hw hpB => by
+        obtain ⟨pc', rfl, hEq⟩ := hEx
         have hm := (checkPacked_sound hchk).1
         have hpcB := packHaltsByte_pcByte hm hpB
         refine PackStepSpec.of_packedStepRel fun pc hpcEq hc => ?_
@@ -1064,7 +1071,7 @@ public theorem execCall_congr_fns {P : Prog} {fns : Array FnInfo} (hfns : fns = 
         dsimp only [stepBankAux, isCallOrRet]
         simp only [Bool.true_eq_false, ↓reduceDIte]
         rw [hEq]; rfl
-      k env w (pc' <<< 3) hi' mem' bank' hn'.1 hn'.2)
+      k env w pcByte' hi' mem' bank' hn'.1 hn'.2)
 
 /-- `PackLoopInv`-based cold fallback (`0` `P`/`pp` params, eq to `stepPackCold`). -/
 @[expose, noinline] public def stepPackColdInv (env : PackEnv) (pc : USize)
@@ -1115,17 +1122,18 @@ public theorem callBankOk_head_ret0 {bank : CallBank} (hbank : CallBankOk bank)
       rw [hov] at hts
       simp only [List.cons_append, List.cons.injEq] at hts
       rcases hts with ⟨rfl, _⟩
-      exact hbank.2.2.2.2.2 sf (hov ▸ List.Mem.head ovRest)
+      exact hbank.2.2.2.2.2.1 sf (hov ▸ List.Mem.head ovRest)
     | nil =>
       rw [hov, List.nil_append] at hts
-      cases hd : bank.depth.toNat with
+      have hfd_lt : flatDepth bank.depth < bank.frames.size := hbank.2.1
+      cases hd : flatDepth bank.depth with
       | zero => rw [hd] at hts; cases hts
       | succ d =>
         rw [hd] at hts
         simp only [flatStack, List.cons.injEq] at hts
         rcases hts with ⟨rfl, _⟩
         dsimp only
-        have hdlt : d < bank.frames.size := by have := hbank.2.1; omega
+        have hdlt : d < bank.frames.size := by omega
         simp only [Array.getD, hdlt, ↓reduceDIte]
         exact hbank.2.2.2.2.1 d hdlt
 

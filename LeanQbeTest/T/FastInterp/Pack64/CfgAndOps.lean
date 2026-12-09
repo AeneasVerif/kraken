@@ -192,7 +192,15 @@ private def testCheckCallRet (fns : Array FnInfo) (src mem : ByteArray)
   let hi1 := refCall.2.1
   let bank1 := refCall.2.2
   have hsp := CallBank.execCall_spec fns 7 src bank0 (UInt32.ofNat fi.1) 1 2
-    hsrcLt hbk0 hfi harg' har'
+    hsrcLt hbk0 (by
+      have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
+      have h32' : 2 ^ 32 ≤ USize.size := USize.le_size
+      have h7 : (7 : USize).toNat = 7 := by
+        change 7 % USize.size = 7; exact Nat.mod_eq_of_lt (by omega)
+      have h1 : (1 : USize).toNat = 1 := by
+        change 1 % USize.size = 1; exact Nat.mod_eq_of_lt (by omega)
+      rw [USize.toNat_add, h7, h1, Nat.mod_eq_of_lt (by omega)]; omega)
+    hfi harg' har'
   have hbk1 : CallBankOk bank1 := hsp.2.1
   have hrc1 : bank1.retCount = (fns[(UInt32.ofNat fi.1).toNat]'hfi).retCount := hsp.2.2.1
   have hhi1Ge : (fns[(UInt32.ofNat fi.1).toNat]'hfi).numSlots.toNat * 8 ≤ hi1.size ∧

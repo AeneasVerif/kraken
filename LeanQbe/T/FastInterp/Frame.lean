@@ -708,128 +708,55 @@ public theorem usize_24_toNat : (24 : USize).toNat = 24 := usize_const_toNat 24 
 public theorem usize_32_toNat : (32 : USize).toNat = 32 := usize_const_toNat 32 (by decide)
 public theorem usize_40_toNat : (40 : USize).toNat = 40 := usize_const_toNat 40 (by decide)
 
-/-- Fixed-arity `call` arg-copy specialized inline for `count ∈ {0..6}` using single `USize` base
-offsets (`sOff`, `dOff`) with `+ 8 * k` displacements and `USize`-offset `copySliceU` fallback. -/
+/-- Fixed-arity `call` arg-copy specialized inline for `count ∈ {2, 3}` (`91.7%` of dynamic calls;
+only 2 direct branches so even ThinLTO cannot form an indirect `jmp *` table with `copySliceU`'s
+`count == 0` guard). Loads all source words before storing so `lean_dec(srcHi)` precedes stores and
+LLVM coalesces all destination `cmpl $1` checks into one. -/
 @[expose, inline] public def copyArgsFast (srcHi : ByteArray) (srcBase : UInt16)
     (dstHi : ByteArray) (dstBase count : UInt16)
     (hsrc : SliceOk srcHi srcBase count) (hdst : SliceOk dstHi dstBase count)
     (hsrcSz : srcHi.size < USize.size) (hdstSz : dstHi.size < USize.size) : ByteArray :=
-  if h0 : count == 0 then dstHi
-  else
+  if h2 : count == 2 then
+    have hc : count = 2 := beq_iff_eq.mp h2
     let sOff := slotOff srcBase
     let dOff := slotOff dstBase
-    if h1 : count == 1 then
-      have hc : count = 1 := beq_iff_eq.mp h1
-      copyWordU srcHi sOff dstHi dOff
-        (by rw [slotOff_toNat]; exact by simpa using hsrc.2 0 (hc ▸ by decide))
-        (by rw [slotOff_toNat]; exact by simpa using hdst.2 0 (hc ▸ by decide)) hsrcSz hdstSz
-    else if h2 : count == 2 then
-      have hc : count = 2 := beq_iff_eq.mp h2
-      let d0 := copyWordU srcHi sOff dstHi dOff
-        (by rw [slotOff_toNat]; exact by simpa using hsrc.2 0 (hc ▸ by decide))
-        (by rw [slotOff_toNat]; exact by simpa using hdst.2 0 (hc ▸ by decide)) hsrcSz hdstSz
-      copyWordU srcHi (sOff + 8) d0 (dOff + 8)
-        (copyWordU_off_ok hsrc (k := 1) (hc ▸ by decide) usize_8_toNat)
-        (copyWordU_off_ok (copyWordU_sliceOk hdst) (k := 1) (hc ▸ by decide) usize_8_toNat)
-        hsrcSz copyWordU_lt_usize
-    else if h3 : count == 3 then
-      have hc : count = 3 := beq_iff_eq.mp h3
-      let d0 := copyWordU srcHi sOff dstHi dOff
-        (by rw [slotOff_toNat]; exact by simpa using hsrc.2 0 (hc ▸ by decide))
-        (by rw [slotOff_toNat]; exact by simpa using hdst.2 0 (hc ▸ by decide)) hsrcSz hdstSz
-      let d1 := copyWordU srcHi (sOff + 8) d0 (dOff + 8)
-        (copyWordU_off_ok hsrc (k := 1) (hc ▸ by decide) usize_8_toNat)
-        (copyWordU_off_ok (copyWordU_sliceOk hdst) (k := 1) (hc ▸ by decide) usize_8_toNat)
-        hsrcSz copyWordU_lt_usize
-      copyWordU srcHi (sOff + 16) d1 (dOff + 16)
-        (copyWordU_off_ok hsrc (k := 2) (hc ▸ by decide) usize_16_toNat)
-        (copyWordU_off_ok (copyWordU_sliceOk (copyWordU_sliceOk hdst)) (k := 2)
-          (hc ▸ by decide) usize_16_toNat)
-        hsrcSz copyWordU_lt_usize
-    else if h4 : count == 4 then
-      have hc : count = 4 := beq_iff_eq.mp h4
-      let d0 := copyWordU srcHi sOff dstHi dOff
-        (by rw [slotOff_toNat]; exact by simpa using hsrc.2 0 (hc ▸ by decide))
-        (by rw [slotOff_toNat]; exact by simpa using hdst.2 0 (hc ▸ by decide)) hsrcSz hdstSz
-      let d1 := copyWordU srcHi (sOff + 8) d0 (dOff + 8)
-        (copyWordU_off_ok hsrc (k := 1) (hc ▸ by decide) usize_8_toNat)
-        (copyWordU_off_ok (copyWordU_sliceOk hdst) (k := 1) (hc ▸ by decide) usize_8_toNat)
-        hsrcSz copyWordU_lt_usize
-      let d2 := copyWordU srcHi (sOff + 16) d1 (dOff + 16)
-        (copyWordU_off_ok hsrc (k := 2) (hc ▸ by decide) usize_16_toNat)
-        (copyWordU_off_ok (copyWordU_sliceOk (copyWordU_sliceOk hdst)) (k := 2)
-          (hc ▸ by decide) usize_16_toNat)
-        hsrcSz copyWordU_lt_usize
-      copyWordU srcHi (sOff + 24) d2 (dOff + 24)
-        (copyWordU_off_ok hsrc (k := 3) (hc ▸ by decide) usize_24_toNat)
-        (copyWordU_off_ok
-          (copyWordU_sliceOk (copyWordU_sliceOk (copyWordU_sliceOk hdst)))
-          (k := 3) (hc ▸ by decide) usize_24_toNat)
-        hsrcSz copyWordU_lt_usize
-    else if h5 : count == 5 then
-      have hc : count = 5 := beq_iff_eq.mp h5
-      let d0 := copyWordU srcHi sOff dstHi dOff
-        (by rw [slotOff_toNat]; exact by simpa using hsrc.2 0 (hc ▸ by decide))
-        (by rw [slotOff_toNat]; exact by simpa using hdst.2 0 (hc ▸ by decide)) hsrcSz hdstSz
-      let d1 := copyWordU srcHi (sOff + 8) d0 (dOff + 8)
-        (copyWordU_off_ok hsrc (k := 1) (hc ▸ by decide) usize_8_toNat)
-        (copyWordU_off_ok (copyWordU_sliceOk hdst) (k := 1) (hc ▸ by decide) usize_8_toNat)
-        hsrcSz copyWordU_lt_usize
-      let d2 := copyWordU srcHi (sOff + 16) d1 (dOff + 16)
-        (copyWordU_off_ok hsrc (k := 2) (hc ▸ by decide) usize_16_toNat)
-        (copyWordU_off_ok (copyWordU_sliceOk (copyWordU_sliceOk hdst)) (k := 2)
-          (hc ▸ by decide) usize_16_toNat)
-        hsrcSz copyWordU_lt_usize
-      let d3 := copyWordU srcHi (sOff + 24) d2 (dOff + 24)
-        (copyWordU_off_ok hsrc (k := 3) (hc ▸ by decide) usize_24_toNat)
-        (copyWordU_off_ok
-          (copyWordU_sliceOk (copyWordU_sliceOk (copyWordU_sliceOk hdst)))
-          (k := 3) (hc ▸ by decide) usize_24_toNat)
-        hsrcSz copyWordU_lt_usize
-      copyWordU srcHi (sOff + 32) d3 (dOff + 32)
-        (copyWordU_off_ok hsrc (k := 4) (hc ▸ by decide) usize_32_toNat)
-        (copyWordU_off_ok
-          (copyWordU_sliceOk (copyWordU_sliceOk (copyWordU_sliceOk (copyWordU_sliceOk hdst))))
-          (k := 4) (hc ▸ by decide) usize_32_toNat)
-        hsrcSz copyWordU_lt_usize
-    else if h6 : count == 6 then
-      have hc : count = 6 := beq_iff_eq.mp h6
-      let d0 := copyWordU srcHi sOff dstHi dOff
-        (by rw [slotOff_toNat]; exact by simpa using hsrc.2 0 (hc ▸ by decide))
-        (by rw [slotOff_toNat]; exact by simpa using hdst.2 0 (hc ▸ by decide)) hsrcSz hdstSz
-      let d1 := copyWordU srcHi (sOff + 8) d0 (dOff + 8)
-        (copyWordU_off_ok hsrc (k := 1) (hc ▸ by decide) usize_8_toNat)
-        (copyWordU_off_ok (copyWordU_sliceOk hdst) (k := 1) (hc ▸ by decide) usize_8_toNat)
-        hsrcSz copyWordU_lt_usize
-      let d2 := copyWordU srcHi (sOff + 16) d1 (dOff + 16)
-        (copyWordU_off_ok hsrc (k := 2) (hc ▸ by decide) usize_16_toNat)
-        (copyWordU_off_ok (copyWordU_sliceOk (copyWordU_sliceOk hdst)) (k := 2)
-          (hc ▸ by decide) usize_16_toNat)
-        hsrcSz copyWordU_lt_usize
-      let d3 := copyWordU srcHi (sOff + 24) d2 (dOff + 24)
-        (copyWordU_off_ok hsrc (k := 3) (hc ▸ by decide) usize_24_toNat)
-        (copyWordU_off_ok
-          (copyWordU_sliceOk (copyWordU_sliceOk (copyWordU_sliceOk hdst)))
-          (k := 3) (hc ▸ by decide) usize_24_toNat)
-        hsrcSz copyWordU_lt_usize
-      let d4 := copyWordU srcHi (sOff + 32) d3 (dOff + 32)
-        (copyWordU_off_ok hsrc (k := 4) (hc ▸ by decide) usize_32_toNat)
-        (copyWordU_off_ok
-          (copyWordU_sliceOk (copyWordU_sliceOk (copyWordU_sliceOk (copyWordU_sliceOk hdst))))
-          (k := 4) (hc ▸ by decide) usize_32_toNat)
-        hsrcSz copyWordU_lt_usize
-      copyWordU srcHi (sOff + 40) d4 (dOff + 40)
-        (copyWordU_off_ok hsrc (k := 5) (hc ▸ by decide) usize_40_toNat)
-        (copyWordU_off_ok
-          (copyWordU_sliceOk
-            (copyWordU_sliceOk (copyWordU_sliceOk (copyWordU_sliceOk (copyWordU_sliceOk hdst)))))
-          (k := 5) (hc ▸ by decide) usize_40_toNat)
-        hsrcSz copyWordU_lt_usize
-    else
-      copySliceU srcHi srcBase dstHi dstBase count hsrc hdst hsrcSz hdstSz
+    let v0 := ld8 srcHi sOff
+      (by rw [slotOff_toNat]; exact by simpa using hsrc.2 0 (hc ▸ by decide)) hsrcSz
+    let v1 := ld8 srcHi (sOff + 8)
+      (copyWordU_off_ok hsrc (k := 1) (hc ▸ by decide) usize_8_toNat) hsrcSz
+    let d0 := st8 dstHi dOff v0
+      (by rw [slotOff_toNat]; exact by simpa using hdst.2 0 (hc ▸ by decide)) hdstSz
+    have hsz0 : d0.size = dstHi.size := by unfold d0 st8; exact ByteArray.size_usetUInt64LE ..
+    st8 d0 (dOff + 8) v1
+      (copyWordU_off_ok_sz hsz0 hdst (k := 1) (hc ▸ by decide) usize_8_toNat)
+      (by rw [hsz0]; exact hdstSz)
+  else if h3 : count == 3 then
+    have hc : count = 3 := beq_iff_eq.mp h3
+    let sOff := slotOff srcBase
+    let dOff := slotOff dstBase
+    let v0 := ld8 srcHi sOff
+      (by rw [slotOff_toNat]; exact by simpa using hsrc.2 0 (hc ▸ by decide)) hsrcSz
+    let v1 := ld8 srcHi (sOff + 8)
+      (copyWordU_off_ok hsrc (k := 1) (hc ▸ by decide) usize_8_toNat) hsrcSz
+    let v2 := ld8 srcHi (sOff + 16)
+      (copyWordU_off_ok hsrc (k := 2) (hc ▸ by decide) usize_16_toNat) hsrcSz
+    let d0 := st8 dstHi dOff v0
+      (by rw [slotOff_toNat]; exact by simpa using hdst.2 0 (hc ▸ by decide)) hdstSz
+    have hsz0 : d0.size = dstHi.size := by unfold d0 st8; exact ByteArray.size_usetUInt64LE ..
+    let d1 := st8 d0 (dOff + 8) v1
+      (copyWordU_off_ok_sz hsz0 hdst (k := 1) (hc ▸ by decide) usize_8_toNat)
+      (by rw [hsz0]; exact hdstSz)
+    have hsz1 : d1.size = dstHi.size := by
+      have : d1.size = d0.size := by unfold d1 st8; exact ByteArray.size_usetUInt64LE ..
+      exact this.trans hsz0
+    st8 d1 (dOff + 16) v2
+      (copyWordU_off_ok_sz hsz1 hdst (k := 2) (hc ▸ by decide) usize_16_toNat)
+      (by rw [hsz1]; exact hdstSz)
+  else
+    copySliceU srcHi srcBase dstHi dstBase count hsrc hdst hsrcSz hdstSz
 
-/-- Fixed-arity `ret` value-copy specialized inline for `count ∈ {1, 0, 2}` using `USize` offsets
-and `copySliceU` fallback. -/
+/-- Fixed-arity `ret` value-copy specialized inline for `count ∈ {1, 0}` (`99.90%` straight-line)
+using `USize` offsets and `copySliceU` fallback. -/
 @[expose, inline] public def copyRetFast (srcHi : ByteArray) (srcBase : UInt16)
     (dstHi : ByteArray) (dstBase count : UInt16)
     (hsrc : SliceOk srcHi srcBase count) (hdst : SliceOk dstHi dstBase count)
@@ -840,17 +767,6 @@ and `copySliceU` fallback. -/
       (by rw [slotOff_toNat]; exact by simpa using hsrc.2 0 (hc ▸ by decide))
       (by rw [slotOff_toNat]; exact by simpa using hdst.2 0 (hc ▸ by decide)) hsrcSz hdstSz
   else if h0 : count == 0 then dstHi
-  else if h2 : count == 2 then
-    have hc : count = 2 := beq_iff_eq.mp h2
-    let sOff := slotOff srcBase
-    let dOff := slotOff dstBase
-    let d0 := copyWordU srcHi sOff dstHi dOff
-      (by rw [slotOff_toNat]; exact by simpa using hsrc.2 0 (hc ▸ by decide))
-      (by rw [slotOff_toNat]; exact by simpa using hdst.2 0 (hc ▸ by decide)) hsrcSz hdstSz
-    copyWordU srcHi (sOff + 8) d0 (dOff + 8)
-      (copyWordU_off_ok hsrc (k := 1) (hc ▸ by decide) usize_8_toNat)
-      (copyWordU_off_ok (copyWordU_sliceOk hdst) (k := 1) (hc ▸ by decide) usize_8_toNat)
-      hsrcSz copyWordU_lt_usize
   else
     copySliceU srcHi srcBase dstHi dstBase count hsrc hdst hsrcSz hdstSz
 
@@ -925,122 +841,36 @@ public theorem copyArgsFast_eq (srcHi : ByteArray) (srcBase : UInt16)
     copyArgsFast srcHi srcBase dstHi dstBase count hsrc hdst hsrcSz hdstSz =
       copySlice srcHi srcBase dstHi dstBase count hsrc hdst hsrcSz hdstSz := by
   unfold copyArgsFast
-  by_cases h0 : count = 0
-  · subst h0
+  by_cases h2 : count = 2
+  · subst h2
     simp only [beq_self_eq_true, ↓reduceDIte]
     unfold copySlice
-    exact (copySliceAux_zero srcHi srcBase dstHi dstBase 0 0 0 hsrc hdst hsrcSz hdstSz _ rfl).symm
-  · have hb0 : (count == 0) = false := beq_false_of_ne h0
-    simp only [hb0, Bool.false_eq_true, ↓reduceDIte]
-    by_cases h1 : count = 1
-    · subst h1
+    rw [copySliceAux_step (hne := by decide), copySliceAux_step (hne := by decide),
+      copySliceAux_zero (hz := by decide)]
+    refine copyWordU_eq_copyAt_step ?_
+      (slotOff_add_disp_eq (k := 1) hsrc.1 (by decide) usize_8_toNat)
+      (slotOff_add_disp_eq (k := 1) hdst.1 (by decide) usize_8_toNat) _ _
+    exact copyWordU_eq_copyAt_step rfl
+      (slotOff_zero_add_eq srcBase) (slotOff_zero_add_eq dstBase) _ _
+  · have hb2 : (count == 2) = false := beq_false_of_ne h2
+    simp only [hb2, Bool.false_eq_true, ↓reduceDIte]
+    by_cases h3 : count = 3
+    · subst h3
       simp only [beq_self_eq_true, ↓reduceDIte]
       unfold copySlice
-      rw [copySliceAux_step (hne := by decide), copySliceAux_zero (hz := by decide)]
+      rw [copySliceAux_step (hne := by decide), copySliceAux_step (hne := by decide),
+        copySliceAux_step (hne := by decide), copySliceAux_zero (hz := by decide)]
+      refine copyWordU_eq_copyAt_step ?_
+        (slotOff_add_disp_eq (k := 2) hsrc.1 (by decide) usize_16_toNat)
+        (slotOff_add_disp_eq (k := 2) hdst.1 (by decide) usize_16_toNat) _ _
+      refine copyWordU_eq_copyAt_step ?_
+        (slotOff_add_disp_eq (k := 1) hsrc.1 (by decide) usize_8_toNat)
+        (slotOff_add_disp_eq (k := 1) hdst.1 (by decide) usize_8_toNat) _ _
       exact copyWordU_eq_copyAt_step rfl
         (slotOff_zero_add_eq srcBase) (slotOff_zero_add_eq dstBase) _ _
-    · have hb1 : (count == 1) = false := beq_false_of_ne h1
-      simp only [hb1, Bool.false_eq_true, ↓reduceDIte]
-      by_cases h2 : count = 2
-      · subst h2
-        simp only [beq_self_eq_true, ↓reduceDIte]
-        unfold copySlice
-        rw [copySliceAux_step (hne := by decide), copySliceAux_step (hne := by decide),
-          copySliceAux_zero (hz := by decide)]
-        refine copyWordU_eq_copyAt_step ?_
-          (slotOff_add_disp_eq (k := 1) hsrc.1 (by decide) usize_8_toNat)
-          (slotOff_add_disp_eq (k := 1) hdst.1 (by decide) usize_8_toNat) _ _
-        exact copyWordU_eq_copyAt_step rfl
-          (slotOff_zero_add_eq srcBase) (slotOff_zero_add_eq dstBase) _ _
-      · have hb2 : (count == 2) = false := beq_false_of_ne h2
-        simp only [hb2, Bool.false_eq_true, ↓reduceDIte]
-        by_cases h3 : count = 3
-        · subst h3
-          simp only [beq_self_eq_true, ↓reduceDIte]
-          unfold copySlice
-          rw [copySliceAux_step (hne := by decide), copySliceAux_step (hne := by decide),
-            copySliceAux_step (hne := by decide), copySliceAux_zero (hz := by decide)]
-          refine copyWordU_eq_copyAt_step ?_
-            (slotOff_add_disp_eq (k := 2) hsrc.1 (by decide) usize_16_toNat)
-            (slotOff_add_disp_eq (k := 2) hdst.1 (by decide) usize_16_toNat) _ _
-          refine copyWordU_eq_copyAt_step ?_
-            (slotOff_add_disp_eq (k := 1) hsrc.1 (by decide) usize_8_toNat)
-            (slotOff_add_disp_eq (k := 1) hdst.1 (by decide) usize_8_toNat) _ _
-          exact copyWordU_eq_copyAt_step rfl
-            (slotOff_zero_add_eq srcBase) (slotOff_zero_add_eq dstBase) _ _
-        · have hb3 : (count == 3) = false := beq_false_of_ne h3
-          simp only [hb3, Bool.false_eq_true, ↓reduceDIte]
-          by_cases h4 : count = 4
-          · subst h4
-            simp only [beq_self_eq_true, ↓reduceDIte]
-            unfold copySlice
-            rw [copySliceAux_step (hne := by decide), copySliceAux_step (hne := by decide),
-              copySliceAux_step (hne := by decide), copySliceAux_step (hne := by decide),
-              copySliceAux_zero (hz := by decide)]
-            refine copyWordU_eq_copyAt_step ?_
-              (slotOff_add_disp_eq (k := 3) hsrc.1 (by decide) usize_24_toNat)
-              (slotOff_add_disp_eq (k := 3) hdst.1 (by decide) usize_24_toNat) _ _
-            refine copyWordU_eq_copyAt_step ?_
-              (slotOff_add_disp_eq (k := 2) hsrc.1 (by decide) usize_16_toNat)
-              (slotOff_add_disp_eq (k := 2) hdst.1 (by decide) usize_16_toNat) _ _
-            refine copyWordU_eq_copyAt_step ?_
-              (slotOff_add_disp_eq (k := 1) hsrc.1 (by decide) usize_8_toNat)
-              (slotOff_add_disp_eq (k := 1) hdst.1 (by decide) usize_8_toNat) _ _
-            exact copyWordU_eq_copyAt_step rfl
-              (slotOff_zero_add_eq srcBase) (slotOff_zero_add_eq dstBase) _ _
-          · have hb4 : (count == 4) = false := beq_false_of_ne h4
-            simp only [hb4, Bool.false_eq_true, ↓reduceDIte]
-            by_cases h5 : count = 5
-            · subst h5
-              simp only [beq_self_eq_true, ↓reduceDIte]
-              unfold copySlice
-              rw [copySliceAux_step (hne := by decide), copySliceAux_step (hne := by decide),
-                copySliceAux_step (hne := by decide), copySliceAux_step (hne := by decide),
-                copySliceAux_step (hne := by decide), copySliceAux_zero (hz := by decide)]
-              refine copyWordU_eq_copyAt_step ?_
-                (slotOff_add_disp_eq (k := 4) hsrc.1 (by decide) usize_32_toNat)
-                (slotOff_add_disp_eq (k := 4) hdst.1 (by decide) usize_32_toNat) _ _
-              refine copyWordU_eq_copyAt_step ?_
-                (slotOff_add_disp_eq (k := 3) hsrc.1 (by decide) usize_24_toNat)
-                (slotOff_add_disp_eq (k := 3) hdst.1 (by decide) usize_24_toNat) _ _
-              refine copyWordU_eq_copyAt_step ?_
-                (slotOff_add_disp_eq (k := 2) hsrc.1 (by decide) usize_16_toNat)
-                (slotOff_add_disp_eq (k := 2) hdst.1 (by decide) usize_16_toNat) _ _
-              refine copyWordU_eq_copyAt_step ?_
-                (slotOff_add_disp_eq (k := 1) hsrc.1 (by decide) usize_8_toNat)
-                (slotOff_add_disp_eq (k := 1) hdst.1 (by decide) usize_8_toNat) _ _
-              exact copyWordU_eq_copyAt_step rfl
-                (slotOff_zero_add_eq srcBase) (slotOff_zero_add_eq dstBase) _ _
-            · have hb5 : (count == 5) = false := beq_false_of_ne h5
-              simp only [hb5, Bool.false_eq_true, ↓reduceDIte]
-              by_cases h6 : count = 6
-              · subst h6
-                simp only [beq_self_eq_true, ↓reduceDIte]
-                unfold copySlice
-                rw [copySliceAux_step (hne := by decide), copySliceAux_step (hne := by decide),
-                  copySliceAux_step (hne := by decide), copySliceAux_step (hne := by decide),
-                  copySliceAux_step (hne := by decide), copySliceAux_step (hne := by decide),
-                  copySliceAux_zero (hz := by decide)]
-                refine copyWordU_eq_copyAt_step ?_
-                  (slotOff_add_disp_eq (k := 5) hsrc.1 (by decide) usize_40_toNat)
-                  (slotOff_add_disp_eq (k := 5) hdst.1 (by decide) usize_40_toNat) _ _
-                refine copyWordU_eq_copyAt_step ?_
-                  (slotOff_add_disp_eq (k := 4) hsrc.1 (by decide) usize_32_toNat)
-                  (slotOff_add_disp_eq (k := 4) hdst.1 (by decide) usize_32_toNat) _ _
-                refine copyWordU_eq_copyAt_step ?_
-                  (slotOff_add_disp_eq (k := 3) hsrc.1 (by decide) usize_24_toNat)
-                  (slotOff_add_disp_eq (k := 3) hdst.1 (by decide) usize_24_toNat) _ _
-                refine copyWordU_eq_copyAt_step ?_
-                  (slotOff_add_disp_eq (k := 2) hsrc.1 (by decide) usize_16_toNat)
-                  (slotOff_add_disp_eq (k := 2) hdst.1 (by decide) usize_16_toNat) _ _
-                refine copyWordU_eq_copyAt_step ?_
-                  (slotOff_add_disp_eq (k := 1) hsrc.1 (by decide) usize_8_toNat)
-                  (slotOff_add_disp_eq (k := 1) hdst.1 (by decide) usize_8_toNat) _ _
-                exact copyWordU_eq_copyAt_step rfl
-                  (slotOff_zero_add_eq srcBase) (slotOff_zero_add_eq dstBase) _ _
-              · have hb6 : (count == 6) = false := beq_false_of_ne h6
-                simp only [hb6, Bool.false_eq_true, ↓reduceDIte]
-                exact copySliceU_eq srcHi srcBase dstHi dstBase count hsrc hdst hsrcSz hdstSz
+    · have hb3 : (count == 3) = false := beq_false_of_ne h3
+      simp only [hb3, Bool.false_eq_true, ↓reduceDIte]
+      exact copySliceU_eq srcHi srcBase dstHi dstBase count hsrc hdst hsrcSz hdstSz
 
 public theorem copyRetFast_eq (srcHi : ByteArray) (srcBase : UInt16)
     (dstHi : ByteArray) (dstBase count : UInt16)
@@ -1065,20 +895,7 @@ public theorem copyRetFast_eq (srcHi : ByteArray) (srcBase : UInt16)
       exact (copySliceAux_zero srcHi srcBase dstHi dstBase 0 0 0 hsrc hdst hsrcSz hdstSz _ rfl).symm
     · have hb0 : (count == 0) = false := beq_false_of_ne h0
       simp only [hb0, Bool.false_eq_true, ↓reduceDIte]
-      by_cases h2 : count = 2
-      · subst h2
-        simp only [beq_self_eq_true, ↓reduceDIte]
-        unfold copySlice
-        rw [copySliceAux_step (hne := by decide), copySliceAux_step (hne := by decide),
-          copySliceAux_zero (hz := by decide)]
-        refine copyWordU_eq_copyAt_step ?_
-          (slotOff_add_disp_eq (k := 1) hsrc.1 (by decide) usize_8_toNat)
-          (slotOff_add_disp_eq (k := 1) hdst.1 (by decide) usize_8_toNat) _ _
-        exact copyWordU_eq_copyAt_step rfl
-          (slotOff_zero_add_eq srcBase) (slotOff_zero_add_eq dstBase) _ _
-      · have hb2 : (count == 2) = false := beq_false_of_ne h2
-        simp only [hb2, Bool.false_eq_true, ↓reduceDIte]
-        exact copySliceU_eq srcHi srcBase dstHi dstBase count hsrc hdst hsrcSz hdstSz
+      exact copySliceU_eq srcHi srcBase dstHi dstBase count hsrc hdst hsrcSz hdstSz
 
 /-! ## 6. Byte-Prefix Refinement & Frame-Pool Equivalence (`BytePrefix`) -/
 

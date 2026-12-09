@@ -17,14 +17,16 @@ within the 6-argument C ABI of `Pack64VM.runPackedLoop` while maintaining unique
 * `frames : Array ByteArray` stores caller frames at indices `0 .. depth - 1`, `ByteArray.empty`
   at index `depth` (so the active frame `hi` lives exclusively in the loop register at `RC = 1`),
   and recycled frames at indices `depth + 1 .. frames.size - 1`.
-* `ctl : ByteArray` stores flat 16-byte control records `(pc, retBase | (retCount << 16))`
-  per depth level using `Frame.slotGet`/`Frame.slotSet`.
-* `uswapAt` performs a `USize`-indexed `ByteArray.empty` slot-swap keeping `RC = 1` on both the
-  extracted `ByteArray` and the backing `Array ByteArray`.
+* `ctl : ByteArray` stores flat 16-byte control records `(pcByte, retBase | (retCount << 16))`
+  per depth level using `Frame.slotGet`/`Frame.slotSet` (pre-scaled `pcByte = pc <<< 3`).
+* Pure-Lean `Array.swap` (`lean_array_fswap`) swaps `frames[depth]` (`ByteArray.empty`) with
+  `frames[d1]` with zero `lean_inc`/`lean_dec` and zero `ByteArray.empty` cold bounces.
+* `CallBankOk` enforces `depth < callBankMaxDepth → overflow = []`, enabling single-branch
+  `call` (`depth < 16384`) and `ret` (`(depth - 1) < 16383`) without loading `bank.overflow`.
 * Recycled frames are reused without zero-fill on `call` (soundness is certified unconditionally
   by `Pack64.checkMeta` via `Fuse.checkProgLiveEntry`).
 * `overflow : List VM.SavedFrame` provides a total fallback stack beyond `callBankMaxDepth`
-  (`16384`) or for pre-populated non-empty entry stacks.
+  (`16384`) or for pre-populated non-empty entry stacks (outlined in `@[noinline]` helpers).
 
 Also defines the specification step `stepBank`, `BankSafe`, `BankHalts`, and `BankRel` (with
 `WellFounded` termination relation) used by `Pack64VM` and `Pack64Lemmas`.
@@ -52,15 +54,7 @@ public structure CallBank where
   depth : USize
   retCount : UInt16
 
-/-! ## 2. Clean `RC = 1` Slot-Swap & Control-Stack Slot Packing -/
-
-/-- `USize`-indexed slot swap: extracts `xs[i]` and writes `v` (typically `ByteArray.empty`)
-into `xs[i]` in place, preserving `RC = 1` on both the extracted element and the array. -/
-@[expose, inline] public def uswapAt (xs : Array ByteArray) (i : USize) (v : ByteArray)
-    (hi : i.toNat < xs.size) : ByteArray × Array ByteArray :=
-  let e := xs.uget i hi
-  let xs' := xs.uset i v hi
-  (e, xs')
+/-! ## 2. Control-Stack Slot Packing & Depth Arithmetic -/
 
 /-- Pack `(retBase, retCount)` into a single 64-bit control word. -/
 @[expose, inline] public def packRetMeta (retBase retCount : UInt16) : UInt64 :=
@@ -78,6 +72,23 @@ public theorem callBankMaxDepth_toNat : callBankMaxDepth.toNat = 16384 := by
   have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
   change 16384 % 2 ^ System.Platform.numBits = 16384
   exact Nat.mod_eq_of_lt (by omega)
+
+public theorem callBankMaxDepth_sub1_toNat : (callBankMaxDepth - 1).toNat = 16383 := by
+  have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
+  have hmd := callBankMaxDepth_toNat
+  have h1 : (1 : USize).toNat = 1 := by
+    change 1 % 2 ^ System.Platform.numBits = 1
+    exact Nat.mod_eq_of_lt (by omega)
+  have hle : (1 : USize) ≤ callBankMaxDepth := by rw [USize.le_iff_toNat_le, h1, hmd]; omega
+  rw [USize.toNat_sub_of_le _ _ hle, hmd, h1]
+
+public theorem callBankMaxDepth_add1_toNat : (callBankMaxDepth + 1).toNat = 16385 := by
+  have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
+  have hmd := callBankMaxDepth_toNat
+  have h1 : (1 : USize).toNat = 1 := by
+    change 1 % 2 ^ System.Platform.numBits = 1
+    exact Nat.mod_eq_of_lt (by omega)
+  rw [USize.toNat_add, hmd, h1, Nat.mod_eq_of_lt (by omega)]
 
 public theorem callBank_usize_add1 {d : USize} (hd : d.toNat < callBankMaxDepth.toNat) :
     (d + 1).toNat = d.toNat + 1 := by
@@ -100,6 +111,51 @@ public theorem callBank_usize_sub1 {d : USize} (hpos : (0 : USize) < d) :
   have hle : (1 : USize) ≤ d := by
     rw [USize.le_iff_toNat_le, h1]; omega
   rw [USize.toNat_sub_of_le d 1 hle, h1]
+
+public theorem callBank_ret_fast_props {d : USize}
+    (hd : d.toNat ≤ callBankMaxDepth.toNat ∨ d = callBankMaxDepth + 1)
+    (hd1 : d - 1 < callBankMaxDepth - 1) :
+    0 < d.toNat ∧ d.toNat < callBankMaxDepth.toNat ∧ (d - 1).toNat = d.toNat - 1 := by
+  have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
+  have h32' : 2 ^ 32 ≤ USize.size := USize.le_size
+  have hmd := callBankMaxDepth_toNat
+  have hmd1 := callBankMaxDepth_sub1_toNat
+  have hmdP1 := callBankMaxDepth_add1_toNat
+  have hlt : (d - 1).toNat < 16383 := hmd1 ▸ USize.lt_iff_toNat_lt.mp hd1
+  have hpos : 0 < d.toNat := Nat.pos_of_ne_zero fun hz => by
+    have hd0 : d = 0 := USize.toNat.inj (by rw [hz]; rfl)
+    subst hd0
+    have h1 : (1 : USize).toNat = 1 := by
+      change 1 % 2 ^ System.Platform.numBits = 1
+      exact Nat.mod_eq_of_lt (by omega)
+    have hsub : ((0 : USize) - 1).toNat = USize.size - 1 := by
+      rw [USize.toNat_sub, USize.toNat_zero, h1]
+      change (USize.size - 1 + 0) % USize.size = USize.size - 1
+      exact Nat.mod_eq_of_lt (by omega)
+    omega
+  have hsub1 : (d - 1).toNat = d.toNat - 1 :=
+    callBank_usize_sub1 (USize.lt_iff_toNat_lt.mpr hpos)
+  rcases hd with hle | heq
+  · exact ⟨hpos, by omega, hsub1⟩
+  · subst heq; omega
+
+public theorem callBank_depth_eq_max_or_ov {d : USize}
+    (hd : d.toNat ≤ callBankMaxDepth.toNat ∨ d = callBankMaxDepth + 1)
+    (hnot : ¬ d - 1 < callBankMaxDepth - 1) (hneq0 : (d == 0) = false) :
+    d = callBankMaxDepth ∨ d = callBankMaxDepth + 1 := by
+  have hmd := callBankMaxDepth_toNat
+  have hmd1 := callBankMaxDepth_sub1_toNat
+  have hd_ne : d ≠ 0 := fun h => by rw [h] at hneq0; cases hneq0
+  have hpos : 0 < d.toNat := Nat.pos_of_ne_zero fun hz => hd_ne (USize.toNat.inj (by rw [hz]; rfl))
+  have hsub1 : (d - 1).toNat = d.toNat - 1 :=
+    callBank_usize_sub1 (USize.lt_iff_toNat_lt.mpr hpos)
+  rcases hd with hle | heq
+  · left
+    apply USize.toNat.inj
+    have hge : 16383 ≤ (d - 1).toNat := Nat.le_of_not_lt fun hlt =>
+      hnot (USize.lt_iff_toNat_lt.mpr (by omega))
+    omega
+  · right; exact heq
 
 public theorem callBank_ctl_need_toNat {d : USize} (hd : d.toNat < callBankMaxDepth.toNat) :
     ((d + 1) * 16).toNat = (d.toNat + 1) * 16 := by
@@ -249,33 +305,34 @@ public theorem growCtl_size_le {ctl : ByteArray} {d : USize}
       omega
     · omega
 
-/-- Write `(pc, retBase, retCount)` into `ctl` at depth `d` in place. -/
+/-- Write `(pcByte, retBase, retCount)` into `ctl` at depth `d` in place (`pcByte = pc <<< 3`). -/
 @[expose, inline] public def writeCtl (ctl : ByteArray) (d : USize)
-    (pc : USize) (retBase retCount : UInt16)
+    (pcByte : UInt64) (retBase retCount : UInt16)
     (hd : d.toNat < callBankMaxDepth.toNat)
     (hctl : (d.toNat + 1) * 16 ≤ ctl.size)
     (hmax : ctl.size ≤ callBankMaxDepth.toNat * 16) : ByteArray :=
   have hsz : ctl.size < USize.size := ctl_size_lt_usize hmax
-  let ctl1 := Frame.slotSet ctl (d * 2).toUInt16 pc.toUInt64 (ctl_slot0_ok hd hctl) hsz
+  let ctl1 := Frame.slotSet ctl (d * 2).toUInt16 pcByte (ctl_slot0_ok hd hctl) hsz
   have hsz1 : ctl1.size = ctl.size := Frame.set_size ..
   have hs1 : Frame.SlotOk ctl1 (d * 2 + 1).toUInt16 := by
     unfold Frame.SlotOk; rw [hsz1]; exact ctl_slot1_ok hd hctl
   Frame.slotSet ctl1 (d * 2 + 1).toUInt16 (packRetMeta retBase retCount) hs1 (hsz1 ▸ hsz)
 
-public theorem writeCtl_size (ctl : ByteArray) (d : USize) (pc : USize) (retBase retCount : UInt16)
+public theorem writeCtl_size (ctl : ByteArray) (d : USize) (pcByte : UInt64)
+    (retBase retCount : UInt16)
     (hd : d.toNat < callBankMaxDepth.toNat)
     (hctl : (d.toNat + 1) * 16 ≤ ctl.size)
     (hmax : ctl.size ≤ callBankMaxDepth.toNat * 16) :
-    (writeCtl ctl d pc retBase retCount hd hctl hmax).size = ctl.size := by
+    (writeCtl ctl d pcByte retBase retCount hd hctl hmax).size = ctl.size := by
   unfold writeCtl
   rw [Frame.set_size, Frame.set_size]
 
-/-- Read saved return `pc` from `ctl` at depth `d`. -/
+/-- Read saved pre-scaled return `pcByte` from `ctl` at depth `d` and decode word `pc`. -/
 @[expose, inline] public def readCtlPc (ctl : ByteArray) (d : USize)
     (hd : d.toNat < callBankMaxDepth.toNat)
     (hctl : (d.toNat + 1) * 16 ≤ ctl.size)
     (hmax : ctl.size ≤ callBankMaxDepth.toNat * 16) : USize :=
-  (Frame.slotGet ctl (d * 2).toUInt16 (ctl_slot0_ok hd hctl) (ctl_size_lt_usize hmax)).toUSize
+  (Frame.slotGet ctl (d * 2).toUInt16 (ctl_slot0_ok hd hctl) (ctl_size_lt_usize hmax) >>> 3).toUSize
 
 /-- Read packed `(retBase, retCount)` control word (slot `2d + 1`) from `ctl` at depth `d`. -/
 @[expose, inline] public def readCtlRetMeta (ctl : ByteArray) (d : USize)
@@ -328,10 +385,10 @@ public theorem ctl_off1_eq {d : USize} (hd : d.toNat < callBankMaxDepth.toNat) :
     callBank_slot1_toNat hd]
   omega
 
-/-- Direct `USize`-offset control-record write (`off = d <<< 4`, `off + 8`, zero `UInt16`
-widening/shift churn). -/
+/-- Direct `USize`-offset control-record write (`off = d <<< 4`, `off + 8`, pre-scaled `pcByte`,
+zero `UInt16` widening/shift churn). -/
 @[expose, inline] public def writeCtlFast (ctl : ByteArray) (d : USize)
-    (pc : USize) (retBase retCount : UInt16)
+    (pcByte : UInt64) (retBase retCount : UInt16)
     (hd : d.toNat < callBankMaxDepth.toNat)
     (hctl : (d.toNat + 1) * 16 ≤ ctl.size)
     (hmax : ctl.size ≤ callBankMaxDepth.toNat * 16) : ByteArray :=
@@ -340,7 +397,7 @@ widening/shift churn). -/
   have h0 : off.toNat + 7 < ctl.size := by
     rw [show off = Frame.slotOff (d * 2).toUInt16 from ctl_off0_eq hd, Frame.slotOff_toNat,
       callBank_slot0_toNat hd]; omega
-  let ctl1 := st8 ctl off pc.toUInt64 h0 hsz
+  let ctl1 := st8 ctl off pcByte h0 hsz
   have hsz1 : ctl1.size = ctl.size := by unfold ctl1 st8; exact ByteArray.size_usetUInt64LE ..
   have h1 : (off + 8).toNat + 7 < ctl1.size := by
     rw [hsz1, show off + 8 = Frame.slotOff (d * 2 + 1).toUInt16 from ctl_off1_eq hd,
@@ -348,35 +405,44 @@ widening/shift churn). -/
   st8 ctl1 (off + 8) (packRetMeta retBase retCount) h1 (hsz1 ▸ hsz)
 
 public theorem writeCtlFast_eq (ctl : ByteArray) (d : USize)
-    (pc : USize) (retBase retCount : UInt16)
+    (pcByte : UInt64) (retBase retCount : UInt16)
     (hd : d.toNat < callBankMaxDepth.toNat)
     (hctl : (d.toNat + 1) * 16 ≤ ctl.size)
     (hmax : ctl.size ≤ callBankMaxDepth.toNat * 16) :
-    writeCtlFast ctl d pc retBase retCount hd hctl hmax =
-      writeCtl ctl d pc retBase retCount hd hctl hmax := by
+    writeCtlFast ctl d pcByte retBase retCount hd hctl hmax =
+      writeCtl ctl d pcByte retBase retCount hd hctl hmax := by
   unfold writeCtlFast writeCtl Frame.slotSet
   have h0 := ctl_off0_eq hd
   have h1 := ctl_off1_eq hd
   have hc : ∀ (o0 o0' o1 o1' : USize) (e0 : o0 = o0') (e1 : o1 = o1')
       (p0 : o0.toNat + 7 < ctl.size) (p0' : o0'.toNat + 7 < ctl.size)
       (hsz : ctl.size < USize.size)
-      (p1 : o1.toNat + 7 < (st8 ctl o0 pc.toUInt64 p0 hsz).size)
-      (p1' : o1'.toNat + 7 < (st8 ctl o0' pc.toUInt64 p0' hsz).size)
-      (hz1 : (st8 ctl o0 pc.toUInt64 p0 hsz).size < USize.size)
-      (hz1' : (st8 ctl o0' pc.toUInt64 p0' hsz).size < USize.size),
-      st8 (st8 ctl o0 pc.toUInt64 p0 hsz) o1 (packRetMeta retBase retCount) p1 hz1 =
-      st8 (st8 ctl o0' pc.toUInt64 p0' hsz) o1' (packRetMeta retBase retCount) p1' hz1' := by
+      (p1 : o1.toNat + 7 < (st8 ctl o0 pcByte p0 hsz).size)
+      (p1' : o1'.toNat + 7 < (st8 ctl o0' pcByte p0' hsz).size)
+      (hz1 : (st8 ctl o0 pcByte p0 hsz).size < USize.size)
+      (hz1' : (st8 ctl o0' pcByte p0' hsz).size < USize.size),
+      st8 (st8 ctl o0 pcByte p0 hsz) o1 (packRetMeta retBase retCount) p1 hz1 =
+      st8 (st8 ctl o0' pcByte p0' hsz) o1' (packRetMeta retBase retCount) p1' hz1' := by
     intro o0 o0' o1 o1' e0 e1 _ _ _ _ _ _ _; subst e0; subst e1; rfl
   exact hc _ _ _ _ h0 h1 _ _ _ _ _ _ _
 
-/-- Direct `USize`-offset return `pc` load at `off = d <<< 4`. -/
-@[expose, inline] public def readCtlPcFast (ctl : ByteArray) (d : USize)
+/-- Direct `USize`-offset pre-scaled `pcByte` load at `off = d <<< 4` (zero shift on return). -/
+@[expose, inline] public def readCtlPcByteFast (ctl : ByteArray) (d : USize)
     (hd : d.toNat < callBankMaxDepth.toNat)
     (hctl : (d.toNat + 1) * 16 ≤ ctl.size)
     (hmax : ctl.size ≤ callBankMaxDepth.toNat * 16) : USize :=
   have h0 : (d <<< 4).toNat + 7 < ctl.size := by
     rw [ctl_off0_eq hd, Frame.slotOff_toNat, callBank_slot0_toNat hd]; omega
   (ld8 ctl (d <<< 4) h0 (ctl_size_lt_usize hmax)).toUSize
+
+/-- Direct `USize`-offset return `pc` load from pre-scaled `pcByte` at `off = d <<< 4`. -/
+@[expose, inline] public def readCtlPcFast (ctl : ByteArray) (d : USize)
+    (hd : d.toNat < callBankMaxDepth.toNat)
+    (hctl : (d.toNat + 1) * 16 ≤ ctl.size)
+    (hmax : ctl.size ≤ callBankMaxDepth.toNat * 16) : USize :=
+  have h0 : (d <<< 4).toNat + 7 < ctl.size := by
+    rw [ctl_off0_eq hd, Frame.slotOff_toNat, callBank_slot0_toNat hd]; omega
+  (ld8 ctl (d <<< 4) h0 (ctl_size_lt_usize hmax) >>> 3).toUSize
 
 public theorem readCtlPcFast_eq (ctl : ByteArray) (d : USize)
     (hd : d.toNat < callBankMaxDepth.toNat)
@@ -387,7 +453,7 @@ public theorem readCtlPcFast_eq (ctl : ByteArray) (d : USize)
   have h0 := ctl_off0_eq hd
   have hc : ∀ (o o' : USize) (e : o = o') (p : o.toNat + 7 < ctl.size)
       (p' : o'.toNat + 7 < ctl.size) (hsz : ctl.size < USize.size),
-      (ld8 ctl o p hsz).toUSize = (ld8 ctl o' p' hsz).toUSize := by
+      (ld8 ctl o p hsz >>> 3).toUSize = (ld8 ctl o' p' hsz >>> 3).toUSize := by
     intro o o' e _ _ _; subst e; rfl
   exact hc _ _ h0 _ _ _
 
@@ -425,9 +491,10 @@ public theorem readCtlRetMetaFast_eq (ctl : ByteArray) (d : USize)
     Frame.slotGet ctl (UInt16.ofNat slotIdx) hs h.2.2
   else 0
 
-/-- Specification-only saved `pc` at depth `d` (never called at runtime). -/
+/-- Specification-only saved `pc` at depth `d` (decoded from pre-scaled `pcByte`, never called
+at runtime). -/
 @[expose] public def readCtlPcD (ctl : ByteArray) (d : Nat) : USize :=
-  (readCtlSlotD ctl (2 * d)).toUSize
+  (readCtlSlotD ctl (2 * d) >>> 3).toUSize
 
 /-- Specification-only saved `retBase` at depth `d` (never called at runtime). -/
 @[expose] public def readCtlRetBaseD (ctl : ByteArray) (d : Nat) : UInt16 :=
@@ -445,19 +512,29 @@ public theorem readCtlRetMetaFast_eq (ctl : ByteArray) (d : USize)
     ⟨readCtlPcD ctl d, frames.getD d ByteArray.empty,
       readCtlRetBaseD ctl d, readCtlRetCountD ctl d⟩ :: flatStack frames ctl d
 
+/-- Specification-only number of flat frames stored in `(frames, ctl)` (`0` when `depth` is the
+`callBankMaxDepth + 1` overflow sentinel used by `ofSavedFrames` for non-empty entry stacks). -/
+@[expose] public def flatDepth (d : USize) : Nat :=
+  if d.toNat ≤ callBankMaxDepth.toNat then d.toNat else 0
+
 /-- Specification-only logical `List VM.SavedFrame` represented by `bank` (never called at
 runtime; exists purely in `Prop` invariants and proofs). -/
 @[expose] public def CallBank.toStack (bank : CallBank) : List VM.SavedFrame :=
-  bank.overflow ++ flatStack bank.frames bank.ctl bank.depth.toNat
+  bank.overflow ++ flatStack bank.frames bank.ctl (flatDepth bank.depth)
 
-/-- Well-formedness invariant on `CallBank`. -/
+/-- Well-formedness invariant on `CallBank`, including the overflow emptiness invariant
+`depth < callBankMaxDepth → overflow = []` (enabling single-branch `call` and `ret`) and
+8-byte alignment of pre-scaled `pcByte` entries in `ctl` (enabling zero-shift `ret`). -/
 @[expose] public def CallBankOk (bank : CallBank) : Prop :=
-  bank.depth.toNat ≤ callBankMaxDepth.toNat ∧
-  bank.depth.toNat < bank.frames.size ∧
-  bank.depth.toNat * 16 ≤ bank.ctl.size ∧
+  (bank.depth.toNat ≤ callBankMaxDepth.toNat ∨ bank.depth = callBankMaxDepth + 1) ∧
+  flatDepth bank.depth < bank.frames.size ∧
+  flatDepth bank.depth * 16 ≤ bank.ctl.size ∧
   bank.ctl.size ≤ callBankMaxDepth.toNat * 16 ∧
   (∀ i (hi : i < bank.frames.size), bank.frames[i].size < USize.size) ∧
-  (∀ sf ∈ bank.overflow, sf.hi.size < USize.size)
+  (∀ sf ∈ bank.overflow, sf.hi.size < USize.size) ∧
+  (bank.depth.toNat < callBankMaxDepth.toNat → bank.overflow = []) ∧
+  (bank.depth = callBankMaxDepth + 1 → bank.overflow ≠ []) ∧
+  (∀ d, d < flatDepth bank.depth → (readCtlSlotD bank.ctl (2 * d)).toNat % 8 = 0)
 
 /-! ## 4. Initialization, Frame Acquisition, `execCall`, and `execRet` -/
 
@@ -470,13 +547,14 @@ runtime; exists purely in `Prop` invariants and proofs). -/
     retCount := retCount }
 
 /-- Initialize a `CallBank` from an existing saved call stack `stk`. When `stk = []`, all calls
-execute on the zero-allocation flat `frames`/`ctl` fast path up to depth `16384`. -/
+execute on the zero-allocation flat `frames`/`ctl` fast path up to depth `16384`; non-empty entry
+stacks use the `callBankMaxDepth + 1` overflow-only sentinel preserving `CallBankOk`. -/
 @[expose, inline] public def CallBank.ofSavedFrames (stk : List VM.SavedFrame)
     (retCount : UInt16) : CallBank :=
   { frames := Array.replicate 16 ByteArray.empty
     ctl := Frame.initRegs 32
     overflow := stk
-    depth := 0
+    depth := match stk with | [] => 0 | _ :: _ => callBankMaxDepth + 1
     retCount := retCount }
 
 /-- Acquire a callee frame buffer of at least `numSlots * 8` bytes from parked candidate `cand`,
@@ -541,20 +619,9 @@ public inductive BankOut where
     { frames := frames, ctl := ctl, overflow := saved :: overflow,
       depth := depth, retCount := callee.retCount })
 
-/-- Cold overflow fallback wrapper for `CallBank.execCall`. -/
-@[expose, noinline] public def CallBank.execCallOverflow (fns : Array FnInfo) (pc : USize)
-    (hi : ByteArray) (bank : CallBank) (fnIdx : UInt32) (argBase retBase : Slot)
-    (hhi : hi.size < USize.size)
-    (hfn : fnIdx.toNat < fns.size)
-    (harg : Frame.SliceOk hi argBase (fns[fnIdx.toNat]'hfn).arity)
-    (har : (fns[fnIdx.toNat]'hfn).arity.toNat ≤ (fns[fnIdx.toNat]'hfn).numSlots.toNat) :
-    USize × ByteArray × CallBank :=
-  let ⟨frames, ctl, overflow, depth, retCount⟩ := bank
-  CallBank.execCallOverflowFields fns pc hi frames ctl overflow depth retCount
-    fnIdx argBase retBase hhi hfn harg har
-
-/-- Execute a `call` instruction against `CallBank`, maintaining `RC = 1` via `ByteArray.empty`
-slot-swap and reusing parked frames without zeroing (liveness-gated by `Pack64.checkMeta`). -/
+/-- Execute a `call` instruction against `CallBank` via a single depth branch (`depth < 16384`
+proves `overflow = []` via `CallBankOk`), zero-RC `Array.swap` (`lean_array_fswap`), and
+pre-scaled `pcByte` in `ctl`. -/
 @[expose, noinline] public def CallBank.execCall (fns : Array FnInfo) (pc : USize)
     (hi : ByteArray) (bank : CallBank) (fnIdx : UInt32) (argBase retBase : Slot)
     (hhi : hi.size < USize.size) (hbank : CallBankOk bank)
@@ -562,76 +629,75 @@ slot-swap and reusing parked frames without zeroing (liveness-gated by `Pack64.c
     (harg : Frame.SliceOk hi argBase (fns[fnIdx.toNat]'hfn).arity)
     (har : (fns[fnIdx.toNat]'hfn).arity.toNat ≤ (fns[fnIdx.toNat]'hfn).numSlots.toNat) :
     USize × ByteArray × CallBank :=
-  match bank.overflow with
-  | _ :: _ =>
-    CallBank.execCallOverflow fns pc hi bank fnIdx argBase retBase hhi hfn harg har
-  | [] =>
-    let ⟨frames, ctl, overflow, depth, retCount⟩ := bank
-    if hd : depth < callBankMaxDepth then
-      let callee := fns.uget fnIdx.toUSize (by rw [UInt32.toNat_toUSize]; exact hfn)
-      have hcal : callee = fns[fnIdx.toNat]'hfn := by
-        simp only [callee, Array.uget, UInt32.toNat_toUSize]
-      have harg' : Frame.SliceOk hi argBase callee.arity := hcal ▸ harg
-      have har' : callee.arity.toNat ≤ callee.numSlots.toNat := hcal ▸ har
-      have hd_lt : depth.toNat < callBankMaxDepth.toNat := USize.lt_iff_toNat_lt.mp hd
-      have hbank_f : depth.toNat < frames.size := hbank.2.1
-      have hbank_cmax : ctl.size ≤ callBankMaxDepth.toNat * 16 := hbank.2.2.2.1
-      have hbank_fsz : ∀ i (hi : i < frames.size), frames[i].size < USize.size := hbank.2.2.2.2.1
-      let d1 : USize := depth + 1
-      have hd1_nat : d1.toNat = depth.toNat + 1 := callBank_usize_add1 hd_lt
-      let frames0 := growFrames frames d1
-      have hd1_lt : d1.toNat < frames0.size := by
-        unfold frames0 growFrames growFramesSlow
-        split
-        · next hlt =>
-          have hmod : frames.usize.toNat = frames.size % USize.size := by
-            simp [Array.usize]
-          have hlt' : d1.toNat < frames.usize.toNat := USize.lt_iff_toNat_lt.mp hlt
-          exact Nat.lt_of_lt_of_le (hmod ▸ hlt') (Nat.mod_le _ _)
-        · rw [Array.size_push]; omega
-      have hd0_lt : depth.toNat < frames0.size := by omega
-      let sw := uswapAt frames0 d1 ByteArray.empty hd1_lt
-      let cand := sw.1
-      let frames1 := sw.2
-      have hcand_sz : cand.size < USize.size := by
-        change (frames0.uget d1 hd1_lt).size < USize.size
-        unfold frames0 growFrames growFramesSlow
-        split
-        · next hlt =>
-          have hmod : frames.usize.toNat = frames.size % USize.size := by simp [Array.usize]
-          have hlt' : d1.toNat < frames.usize.toNat := USize.lt_iff_toNat_lt.mp hlt
-          exact hbank_fsz d1.toNat (Nat.lt_of_lt_of_le (hmod ▸ hlt') (Nat.mod_le _ _))
-        · rw [Array.uget]
-          have hidx : d1.toNat = frames.size ∨ d1.toNat < frames.size := by omega
-          rcases hidx with heq | hlt
-          · simp [Array.getElem_push, heq]
-            have := USize.le_size; omega
-          · simp [Array.getElem_push, hlt]
-            exact hbank_fsz d1.toNat hlt
-      let callee0 := acquireFrame cand callee.numSlots
-      have hcal_ge : callee.numSlots.toNat * 8 ≤ callee0.size :=
-        acquireFrame_size_ge cand callee.numSlots hcand_sz
-      have hcal_lt : callee0.size < USize.size :=
-        acquireFrame_size_lt cand callee.numSlots hcand_sz
-      have hdst : Frame.SliceOk callee0 0 callee.arity :=
-        VM.callee_slice_ok_of_size callee0 callee hcal_ge har'
-      let calleeHi := Frame.copyArgsFast hi argBase callee0 0 callee.arity harg' hdst hhi hcal_lt
-      have hd0_lt1 : depth.toNat < frames1.size := by
-        change depth.toNat < (frames0.uset d1 ByteArray.empty hd1_lt).size
-        simp [hd0_lt]
-      let frames2 := frames1.uset depth hi hd0_lt1
-      let ctl0 := growCtl ctl depth
-      have hctl_ge : (depth.toNat + 1) * 16 ≤ ctl0.size :=
-        growCtl_size_ge hd_lt hbank_cmax
-      have hctl_le : ctl0.size ≤ callBankMaxDepth.toNat * 16 :=
-        growCtl_size_le hd_lt hbank_cmax
-      let ctl1 := writeCtl ctl0 depth (pc + 1) retBase retCount hd_lt hctl_ge hctl_le
-      (callee.entry.toUSize, calleeHi,
-        { frames := frames2, ctl := ctl1, overflow := [],
-          depth := d1, retCount := callee.retCount })
-    else
-      CallBank.execCallOverflowFields fns pc hi frames ctl overflow depth retCount
-        fnIdx argBase retBase hhi hfn harg har
+  let ⟨frames, ctl, overflow, depth, retCount⟩ := bank
+  if hd : depth < callBankMaxDepth then
+    let callee := fns.uget fnIdx.toUSize (by rw [UInt32.toNat_toUSize]; exact hfn)
+    have hcal : callee = fns[fnIdx.toNat]'hfn := by
+      simp only [callee, Array.uget, UInt32.toNat_toUSize]
+    have harg' : Frame.SliceOk hi argBase callee.arity := hcal ▸ harg
+    have har' : callee.arity.toNat ≤ callee.numSlots.toNat := hcal ▸ har
+    have hd_lt : depth.toNat < callBankMaxDepth.toNat := USize.lt_iff_toNat_lt.mp hd
+    have hfd : flatDepth depth = depth.toNat := by
+      unfold flatDepth; simp only [Nat.le_of_lt hd_lt, ↓reduceIte]
+    have hbank_f : depth.toNat < frames.size := hfd ▸ hbank.2.1
+    have hbank_cmax : ctl.size ≤ callBankMaxDepth.toNat * 16 := hbank.2.2.2.1
+    have hbank_fsz : ∀ i (hi : i < frames.size), frames[i].size < USize.size := hbank.2.2.2.2.1
+    let d1 : USize := depth + 1
+    have hd1_nat : d1.toNat = depth.toNat + 1 := callBank_usize_add1 hd_lt
+    let frames0 := growFrames frames d1
+    have hd1_lt : d1.toNat < frames0.size := by
+      unfold frames0 growFrames growFramesSlow
+      split
+      · next hlt =>
+        have hmod : frames.usize.toNat = frames.size % USize.size := by
+          simp [Array.usize]
+        have hlt' : d1.toNat < frames.usize.toNat := USize.lt_iff_toNat_lt.mp hlt
+        exact Nat.lt_of_lt_of_le (hmod ▸ hlt') (Nat.mod_le _ _)
+      · rw [Array.size_push]; omega
+    have hd0_lt : depth.toNat < frames0.size := by omega
+    let cand := frames0.uget d1 hd1_lt
+    have hcand_sz : cand.size < USize.size := by
+      change (frames0.uget d1 hd1_lt).size < USize.size
+      unfold frames0 growFrames growFramesSlow
+      split
+      · next hlt =>
+        have hmod : frames.usize.toNat = frames.size % USize.size := by simp [Array.usize]
+        have hlt' : d1.toNat < frames.usize.toNat := USize.lt_iff_toNat_lt.mp hlt
+        exact hbank_fsz d1.toNat (Nat.lt_of_lt_of_le (hmod ▸ hlt') (Nat.mod_le _ _))
+      · rw [Array.uget]
+        have hidx : d1.toNat = frames.size ∨ d1.toNat < frames.size := by omega
+        rcases hidx with heq | hlt
+        · simp [Array.getElem_push, heq]
+          have := USize.le_size; omega
+        · simp [Array.getElem_push, hlt]
+          exact hbank_fsz d1.toNat hlt
+    let frames1 := frames0.uset d1 hi hd1_lt
+    have hd0_lt1 : depth.toNat < frames1.size := by
+      change depth.toNat < (frames0.uset d1 hi hd1_lt).size; simp [hd0_lt]
+    have hd1_lt1 : d1.toNat < frames1.size := by
+      change d1.toNat < (frames0.uset d1 hi hd1_lt).size; simp [hd1_lt]
+    let frames2 := frames1.swap depth.toNat d1.toNat hd0_lt1 hd1_lt1
+    let callee0 := acquireFrame cand callee.numSlots
+    have hcal_ge : callee.numSlots.toNat * 8 ≤ callee0.size :=
+      acquireFrame_size_ge cand callee.numSlots hcand_sz
+    have hcal_lt : callee0.size < USize.size :=
+      acquireFrame_size_lt cand callee.numSlots hcand_sz
+    have hdst : Frame.SliceOk callee0 0 callee.arity :=
+      VM.callee_slice_ok_of_size callee0 callee hcal_ge har'
+    let calleeHi := Frame.copyArgsFast hi argBase callee0 0 callee.arity harg' hdst hhi hcal_lt
+    let ctl0 := growCtl ctl depth
+    have hctl_ge : (depth.toNat + 1) * 16 ≤ ctl0.size :=
+      growCtl_size_ge hd_lt hbank_cmax
+    have hctl_le : ctl0.size ≤ callBankMaxDepth.toNat * 16 :=
+      growCtl_size_le hd_lt hbank_cmax
+    let ctl1 := writeCtl ctl0 depth ((pc + 1).toUInt64 <<< 3) retBase retCount
+      hd_lt hctl_ge hctl_le
+    (callee.entry.toUSize, calleeHi,
+      { frames := frames2, ctl := ctl1, overflow := overflow,
+        depth := d1, retCount := callee.retCount })
+  else
+    CallBank.execCallOverflowFields fns pc hi frames ctl overflow depth retCount
+      fnIdx argBase retBase hhi hfn harg har
 
 public theorem readCtlSlotD_eq_slotGet {ctl : ByteArray} {slotIdx : Nat}
     (hs16 : slotIdx < 65536) (hbo : (slotIdx + 1) * 8 ≤ ctl.size)
@@ -658,30 +724,84 @@ public theorem readCtlRetBaseD_eq {ctl : ByteArray} {d : USize}
   congr 1
   simp only [hs1]
 
-/-- Cold non-empty overflow fallback path for `CallBank.execRet`. -/
-@[expose, noinline] public def CallBank.execRetOverflow (hi mem : ByteArray) (bank : CallBank)
-    (resBase : Slot) (hhi : hi.size < USize.size)
-    (hres : Frame.SliceOk hi resBase bank.retCount)
-    (hov : ∃ s rest, bank.overflow = s :: rest)
-    (hstk : match bank.toStack with
+/-- Cold max-depth / overflow return helper (handles both non-empty `overflow` and flat pop at
+`depth == callBankMaxDepth`, keeping `execRetK` small and straight-line). -/
+@[expose, noinline] public def CallBank.execRetAtMaxDepth (hi : ByteArray)
+    (frames : Array ByteArray) (ctl : ByteArray) (overflow : List VM.SavedFrame)
+    (depth : USize) (retCount : UInt16) (resBase : Slot)
+    (hhi : hi.size < USize.size)
+    (hbank : CallBankOk ⟨frames, ctl, overflow, depth, retCount⟩)
+    (hmaxD : depth = callBankMaxDepth ∨ depth = callBankMaxDepth + 1)
+    (hres : Frame.SliceOk hi resBase retCount)
+    (hstk : match CallBank.toStack ⟨frames, ctl, overflow, depth, retCount⟩ with
       | [] => True
-      | s :: _ => s.hi.size < USize.size ∧ Frame.SliceOk s.hi s.retBase bank.retCount) :
-    BankOut :=
-  match h_ov : bank.overflow with
-  | [] => False.elim (by rcases hov with ⟨s, rest, hs⟩; rw [h_ov] at hs; cases hs)
+      | s :: _ => s.hi.size < USize.size ∧ Frame.SliceOk s.hi s.retBase retCount) :
+    USize × ByteArray × CallBank :=
+  match h_ov : overflow with
   | saved :: rest =>
-    have hs : saved.hi.size < USize.size ∧ Frame.SliceOk saved.hi saved.retBase bank.retCount := by
+    have hs : saved.hi.size < USize.size ∧ Frame.SliceOk saved.hi saved.retBase retCount := by
       simpa [CallBank.toStack, h_ov] using hstk
-    let ⟨frames, ctl, _, depth, retCount⟩ := bank
     let callerHi := Frame.copyRetFast hi resBase saved.hi saved.retBase retCount
       hres hs.2 hhi hs.1
-    .next saved.pc callerHi mem
+    let depth' := match rest with
+      | [] => if depth != callBankMaxDepth then 0 else depth
+      | _ :: _ => depth
+    (saved.pc, callerHi,
       { frames := frames, ctl := ctl, overflow := rest,
-        depth := depth, retCount := saved.retCount }
+        depth := depth', retCount := saved.retCount })
+  | [] =>
+    have hd_eq_max : depth = callBankMaxDepth := by
+      rcases hmaxD with heq | hov
+      · exact heq
+      · exact False.elim (hbank.2.2.2.2.2.2.2.1 hov rfl)
+    have hmd := callBankMaxDepth_toNat
+    have hd_nat : depth.toNat = callBankMaxDepth.toNat := by rw [hd_eq_max]
+    have hfd : flatDepth depth = depth.toNat := by
+      unfold flatDepth; simp only [hd_nat, Nat.le_refl, ↓reduceIte]
+    have hbank_f : depth.toNat < frames.size := hfd ▸ hbank.2.1
+    have hbank_c : depth.toNat * 16 ≤ ctl.size := hfd ▸ hbank.2.2.1
+    have hbank_cmax : ctl.size ≤ callBankMaxDepth.toNat * 16 := hbank.2.2.2.1
+    have hpos : (0 : USize) < depth := USize.lt_iff_toNat_lt.mpr (by rw [USize.toNat_zero]; omega)
+    let d1 : USize := depth - 1
+    have hd1_nat : d1.toNat = depth.toNat - 1 := callBank_usize_sub1 hpos
+    have hd1_lt_max : d1.toNat < callBankMaxDepth.toNat := by omega
+    have hd1_lt : d1.toNat < frames.size := by omega
+    have hctl_ge : (d1.toNat + 1) * 16 ≤ ctl.size := by omega
+    have hd_eq : depth.toNat = d1.toNat + 1 := by omega
+    let callerHi0 := frames.uget d1 hd1_lt
+    let parked := if hi.usize ≤ callBankMaxCachedBytes then hi else ByteArray.empty
+    let frames1 := frames.uset d1 parked hd1_lt
+    have hd0_lt1 : depth.toNat < frames1.size := by
+      change depth.toNat < (frames.uset d1 parked hd1_lt).size; simp [hbank_f]
+    have hd1_lt1 : d1.toNat < frames1.size := by
+      change d1.toNat < (frames.uset d1 parked hd1_lt).size; simp [hd1_lt]
+    let frames2 := frames1.swap depth.toNat d1.toNat hd0_lt1 hd1_lt1
+    let retPc := readCtlPc ctl d1 hd1_lt_max hctl_ge hbank_cmax
+    let retMeta := readCtlRetMeta ctl d1 hd1_lt_max hctl_ge hbank_cmax
+    let retBase := unpackRetBase retMeta
+    let callerRc := unpackRetCount retMeta
+    have hhead : callerHi0.size < USize.size ∧ Frame.SliceOk callerHi0 retBase retCount := by
+      have hts : CallBank.toStack ⟨frames, ctl, [], depth, retCount⟩ =
+          ⟨readCtlPcD ctl d1.toNat, frames.getD d1.toNat ByteArray.empty,
+            readCtlRetBaseD ctl d1.toNat, readCtlRetCountD ctl d1.toNat⟩ ::
+            flatStack frames ctl d1.toNat := by
+        simp only [CallBank.toStack, List.nil_append, hfd, hd_eq, flatStack]
+      have hstk' := hstk
+      rw [hts] at hstk'
+      have hch : frames.getD d1.toNat ByteArray.empty = callerHi0 := by
+        simp [callerHi0, Array.getD, Array.uget, hd1_lt]
+      have hrb : readCtlRetBaseD ctl d1.toNat = retBase :=
+        readCtlRetBaseD_eq hd1_lt_max hctl_ge hbank_cmax
+      simpa [hch, hrb] using hstk'
+    let callerHi := Frame.copyRetFast hi resBase callerHi0 retBase retCount
+      hres hhead.2 hhi hhead.1
+    (retPc, callerHi,
+      { frames := frames2, ctl := ctl, overflow := [],
+        depth := d1, retCount := callerRc })
 
-/-- Execute a `ret` instruction against `CallBank`, extracting the caller's frame via
-`ByteArray.empty` slot-swap (`RC = 1`), reading control slot `2d + 1` once, and parking the
-returning frame for reuse. -/
+/-- Execute a `ret` instruction against `CallBank` via a single branch (`(depth - 1) < 16383`
+simultaneously proves `0 < depth` and `overflow = []`), zero-RC `Array.swap` (`lean_array_fswap`),
+and `@[noinline] execRetAtMaxDepth` outlining. -/
 @[expose, noinline] public def CallBank.execRet (hi mem : ByteArray) (bank : CallBank)
     (resBase : Slot) (hhi : hi.size < USize.size) (hbank : CallBankOk bank)
     (hres : Frame.SliceOk hi resBase bank.retCount)
@@ -689,66 +809,65 @@ returning frame for reuse. -/
       | [] => True
       | s :: _ => s.hi.size < USize.size ∧ Frame.SliceOk s.hi s.retBase bank.retCount) :
     BankOut :=
-  match h_ov : bank.overflow with
-  | saved :: rest =>
-    CallBank.execRetOverflow hi mem bank resBase hhi hres ⟨saved, rest, h_ov⟩ hstk
-  | [] =>
-    if hpos : (0 : USize) < bank.depth then
-      let ⟨frames, ctl, overflow, depth, retCount⟩ := bank
-      have hbank_d : depth.toNat ≤ callBankMaxDepth.toNat := hbank.1
-      have hbank_f : depth.toNat < frames.size := hbank.2.1
-      have hbank_c : depth.toNat * 16 ≤ ctl.size := hbank.2.2.1
-      have hbank_cmax : ctl.size ≤ callBankMaxDepth.toNat * 16 := hbank.2.2.2.1
-      have hres' : Frame.SliceOk hi resBase retCount := hres
-      let d1 : USize := depth - 1
-      have hd1_nat : d1.toNat = depth.toNat - 1 := callBank_usize_sub1 hpos
-      have hd_pos : 0 < depth.toNat := USize.lt_iff_toNat_lt.mp hpos
-      have hd1_lt_max : d1.toNat < callBankMaxDepth.toNat := by omega
-      have hd1_lt : d1.toNat < frames.size := by omega
-      have hd0_lt : depth.toNat < frames.size := hbank_f
-      have hctl_ge : (d1.toNat + 1) * 16 ≤ ctl.size := by omega
-      have hctl_le : ctl.size ≤ callBankMaxDepth.toNat * 16 := hbank_cmax
-      have hd_eq : depth.toNat = d1.toNat + 1 := by omega
-      let sw := uswapAt frames d1 ByteArray.empty hd1_lt
-      let callerHi0 := sw.1
-      let frames1 := sw.2
-      let retPc := readCtlPc ctl d1 hd1_lt_max hctl_ge hctl_le
-      let retMeta := readCtlRetMeta ctl d1 hd1_lt_max hctl_ge hctl_le
-      let retBase := unpackRetBase retMeta
-      let callerRc := unpackRetCount retMeta
-      have hhead : callerHi0.size < USize.size ∧ Frame.SliceOk callerHi0 retBase retCount := by
-        have hts : CallBank.toStack ⟨frames, ctl, overflow, depth, retCount⟩ =
-            ⟨readCtlPcD ctl d1.toNat, frames.getD d1.toNat ByteArray.empty,
-              readCtlRetBaseD ctl d1.toNat, readCtlRetCountD ctl d1.toNat⟩ ::
-              flatStack frames ctl d1.toNat := by
-          have hov_nil : overflow = [] := h_ov
-          simp only [CallBank.toStack, hov_nil, List.nil_append, hd_eq, flatStack]
-        have hstk' := hstk
-        rw [hts] at hstk'
-        have hch : frames.getD d1.toNat ByteArray.empty = callerHi0 := by
-          simp [callerHi0, sw, uswapAt, Array.getD, Array.uget, hd1_lt]
-        have hrb : readCtlRetBaseD ctl d1.toNat = retBase :=
-          readCtlRetBaseD_eq hd1_lt_max hctl_ge hctl_le
-        simpa [hch, hrb] using hstk'
-      let callerHi := Frame.copyRetFast hi resBase callerHi0 retBase retCount
-        hres' hhead.2 hhi hhead.1
-      let parked := if hi.usize ≤ callBankMaxCachedBytes then hi else ByteArray.empty
-      have hd0_lt1 : depth.toNat < frames1.size := by
-        change depth.toNat < (frames.uset d1 ByteArray.empty hd1_lt).size
-        simp [hd0_lt]
-      let frames2 := frames1.uset depth parked hd0_lt1
-      .next retPc callerHi mem
-        { frames := frames2, ctl := ctl, overflow := [],
-          depth := d1, retCount := callerRc }
-    else
-      .done (Frame.readSlice hi resBase bank.retCount hres hhi) mem
+  let ⟨frames, ctl, overflow, depth, retCount⟩ := bank
+  let d1 : USize := depth - 1
+  if hd1 : d1 < callBankMaxDepth - 1 then
+    have hfp := callBank_ret_fast_props hbank.1 hd1
+    have hd_pos : 0 < depth.toNat := hfp.1
+    have hd_lt_max : depth.toNat < callBankMaxDepth.toNat := hfp.2.1
+    have hd1_nat : d1.toNat = depth.toNat - 1 := hfp.2.2
+    have hov_nil : overflow = [] := hbank.2.2.2.2.2.2.1 hd_lt_max
+    have hfd : flatDepth depth = depth.toNat := by
+      unfold flatDepth; simp only [Nat.le_of_lt hd_lt_max, ↓reduceIte]
+    have hbank_f : depth.toNat < frames.size := hfd ▸ hbank.2.1
+    have hbank_c : depth.toNat * 16 ≤ ctl.size := hfd ▸ hbank.2.2.1
+    have hbank_cmax : ctl.size ≤ callBankMaxDepth.toNat * 16 := hbank.2.2.2.1
+    have hd1_lt_max : d1.toNat < callBankMaxDepth.toNat := by omega
+    have hd1_lt : d1.toNat < frames.size := by omega
+    have hctl_ge : (d1.toNat + 1) * 16 ≤ ctl.size := by omega
+    have hd_eq : depth.toNat = d1.toNat + 1 := by omega
+    let callerHi0 := frames.uget d1 hd1_lt
+    let parked := if hi.usize ≤ callBankMaxCachedBytes then hi else ByteArray.empty
+    let frames1 := frames.uset d1 parked hd1_lt
+    have hd0_lt1 : depth.toNat < frames1.size := by
+      change depth.toNat < (frames.uset d1 parked hd1_lt).size; simp [hbank_f]
+    have hd1_lt1 : d1.toNat < frames1.size := by
+      change d1.toNat < (frames.uset d1 parked hd1_lt).size; simp [hd1_lt]
+    let frames2 := frames1.swap depth.toNat d1.toNat hd0_lt1 hd1_lt1
+    let retPc := readCtlPc ctl d1 hd1_lt_max hctl_ge hbank_cmax
+    let retMeta := readCtlRetMeta ctl d1 hd1_lt_max hctl_ge hbank_cmax
+    let retBase := unpackRetBase retMeta
+    let callerRc := unpackRetCount retMeta
+    have hhead : callerHi0.size < USize.size ∧ Frame.SliceOk callerHi0 retBase retCount := by
+      have hts : CallBank.toStack ⟨frames, ctl, overflow, depth, retCount⟩ =
+          ⟨readCtlPcD ctl d1.toNat, frames.getD d1.toNat ByteArray.empty,
+            readCtlRetBaseD ctl d1.toNat, readCtlRetCountD ctl d1.toNat⟩ ::
+            flatStack frames ctl d1.toNat := by
+        simp only [CallBank.toStack, hov_nil, List.nil_append, hfd, hd_eq, flatStack]
+      have hstk' := hstk
+      rw [hts] at hstk'
+      have hch : frames.getD d1.toNat ByteArray.empty = callerHi0 := by
+        simp [callerHi0, Array.getD, Array.uget, hd1_lt]
+      have hrb : readCtlRetBaseD ctl d1.toNat = retBase :=
+        readCtlRetBaseD_eq hd1_lt_max hctl_ge hbank_cmax
+      simpa [hch, hrb] using hstk'
+    let callerHi := Frame.copyRetFast hi resBase callerHi0 retBase retCount
+      hres hhead.2 hhi hhead.1
+    .next retPc callerHi mem
+      { frames := frames2, ctl := ctl, overflow := overflow,
+        depth := d1, retCount := callerRc }
+  else if hzero : depth == 0 then
+    .done (Frame.readSlice hi resBase retCount hres hhi) mem
+  else
+    have hmaxD : depth = callBankMaxDepth ∨ depth = callBankMaxDepth + 1 :=
+      callBank_depth_eq_max_or_ov hbank.1 hd1 (Bool.eq_false_iff.mpr hzero)
+    let r := CallBank.execRetAtMaxDepth hi frames ctl overflow depth retCount resBase
+      hhi hbank hmaxD hres hstk
+    .next r.1 r.2.1 mem r.2.2
 
-/-! ## 4b. Zero-Allocation Continuation-Passing Fast `call`/`ret` (`FI-ROAD-3`) -/
+/-! ## 4b. Zero-Allocation Continuation-Passing Fast `call`/`ret` (`CALLBANK-FAST-1`) -/
 
-/-- Zero-allocation CPS `call` executor: updates exclusive `bank` in place (`RC = 1`),
-writes control words via direct `USize` byte offset `depth <<< 4`, copies arguments via
-`USize`-offset `Frame.copyArgsFast`, and passes `(calleePc, calleeHi, bank')` directly in
-registers to continuation `k` (`0` heap allocations, `0` boxed `USize`, `0` intermediate `Prod`). -/
+/-- CPS wrapper around `CallBank.execCall` (hot packed dispatch uses `CallBank.execCallByteCPS`). -/
 @[expose, inline] public def CallBank.execCallCPS {α : Type} (fns : @& Array FnInfo)
     (pc : USize) (hi : ByteArray) (bank : CallBank) (fnIdx : UInt32) (argBase retBase : Slot)
     (hhi : hi.size < USize.size) (hbank : CallBankOk bank)
@@ -758,85 +877,8 @@ registers to continuation `k` (`0` heap allocations, `0` boxed `USize`, `0` inte
     (k : (pc' : USize) → (hi' : ByteArray) → (bank' : CallBank) →
       CallBank.execCall fns pc hi bank fnIdx argBase retBase hhi hbank hfn harg har =
         (pc', hi', bank') → α) : α :=
-  let ⟨frames, ctl, overflow, depth, retCount⟩ := bank
-  match h_ov : overflow with
-  | saved :: rest =>
-    let r := CallBank.execCallOverflowFields fns pc hi frames ctl (saved :: rest) depth retCount
-      fnIdx argBase retBase hhi hfn harg har
-    k r.1 r.2.1 r.2.2 (by
-      unfold CallBank.execCall CallBank.execCallOverflow; rfl)
-  | [] =>
-    if hd : depth < callBankMaxDepth then
-      let callee := fns.uget fnIdx.toUSize (by rw [UInt32.toNat_toUSize]; exact hfn)
-      have hcal : callee = fns[fnIdx.toNat]'hfn := by
-        simp only [callee, Array.uget, UInt32.toNat_toUSize]
-      have harg' : Frame.SliceOk hi argBase callee.arity := hcal ▸ harg
-      have har' : callee.arity.toNat ≤ callee.numSlots.toNat := hcal ▸ har
-      have hd_lt : depth.toNat < callBankMaxDepth.toNat := USize.lt_iff_toNat_lt.mp hd
-      have hbank_f : depth.toNat < frames.size := hbank.2.1
-      have hbank_cmax : ctl.size ≤ callBankMaxDepth.toNat * 16 := hbank.2.2.2.1
-      have hbank_fsz : ∀ i (hi : i < frames.size), frames[i].size < USize.size := hbank.2.2.2.2.1
-      let d1 : USize := depth + 1
-      have hd1_nat : d1.toNat = depth.toNat + 1 := callBank_usize_add1 hd_lt
-      let frames0 := growFrames frames d1
-      have hd1_lt : d1.toNat < frames0.size := by
-        unfold frames0 growFrames growFramesSlow
-        split
-        · next hlt =>
-          have hmod : frames.usize.toNat = frames.size % USize.size := by simp [Array.usize]
-          have hlt' : d1.toNat < frames.usize.toNat := USize.lt_iff_toNat_lt.mp hlt
-          exact Nat.lt_of_lt_of_le (hmod ▸ hlt') (Nat.mod_le _ _)
-        · rw [Array.size_push]; omega
-      have hd0_lt : depth.toNat < frames0.size := by omega
-      let sw := uswapAt frames0 d1 ByteArray.empty hd1_lt
-      let cand := sw.1
-      let frames1 := sw.2
-      have hcand_sz : cand.size < USize.size := by
-        change (frames0.uget d1 hd1_lt).size < USize.size
-        unfold frames0 growFrames growFramesSlow
-        split
-        · next hlt =>
-          have hmod : frames.usize.toNat = frames.size % USize.size := by simp [Array.usize]
-          have hlt' : d1.toNat < frames.usize.toNat := USize.lt_iff_toNat_lt.mp hlt
-          exact hbank_fsz d1.toNat (Nat.lt_of_lt_of_le (hmod ▸ hlt') (Nat.mod_le _ _))
-        · rw [Array.uget]
-          have hidx : d1.toNat = frames.size ∨ d1.toNat < frames.size := by omega
-          rcases hidx with heq | hlt
-          · simp [Array.getElem_push, heq]
-            have := USize.le_size; omega
-          · rw [Array.getElem_push_lt hlt]
-            exact hbank_fsz d1.toNat hlt
-      let callee0 := acquireFrame cand callee.numSlots
-      have hcal_ge : callee.numSlots.toNat * 8 ≤ callee0.size :=
-        acquireFrame_size_ge cand callee.numSlots hcand_sz
-      have hcal_lt : callee0.size < USize.size :=
-        acquireFrame_size_lt cand callee.numSlots hcand_sz
-      have hdst : Frame.SliceOk callee0 0 callee.arity :=
-        VM.callee_slice_ok_of_size callee0 callee hcal_ge har'
-      let calleeHi := Frame.copyArgsFast hi argBase callee0 0 callee.arity harg' hdst hhi hcal_lt
-      have hd0_lt1 : depth.toNat < frames1.size := by
-        change depth.toNat < (frames0.uset d1 ByteArray.empty hd1_lt).size
-        simp [hd0_lt]
-      let frames2 := frames1.uset depth hi hd0_lt1
-      let ctl0 := growCtl ctl depth
-      have hctl_ge : (depth.toNat + 1) * 16 ≤ ctl0.size :=
-        growCtl_size_ge hd_lt hbank_cmax
-      have hctl_le : ctl0.size ≤ callBankMaxDepth.toNat * 16 :=
-        growCtl_size_le hd_lt hbank_cmax
-      let ctl1 := writeCtlFast ctl0 depth (pc + 1) retBase retCount hd_lt hctl_ge hctl_le
-      k callee.entry.toUSize calleeHi
-        { frames := frames2, ctl := ctl1, overflow := [],
-          depth := d1, retCount := callee.retCount }
-        (by
-          unfold CallBank.execCall
-          simp only [hd, ↓reduceDIte]
-          dsimp only [ctl1]
-          rw [writeCtlFast_eq])
-    else
-      let r := CallBank.execCallOverflowFields fns pc hi frames ctl [] depth retCount
-        fnIdx argBase retBase hhi hfn harg har
-      k r.1 r.2.1 r.2.2 (by
-        unfold CallBank.execCall; simp only [hd, ↓reduceDIte]; rfl)
+  let r := CallBank.execCall fns pc hi bank fnIdx argBase retBase hhi hbank hfn harg har
+  k r.1 r.2.1 r.2.2 rfl
 
 private theorem k_call_unique {α : Type} {r : USize × ByteArray × CallBank}
     (k : (pc' : USize) → (hi' : ByteArray) → (bank' : CallBank) → r = (pc', hi', bank') → α)
@@ -857,17 +899,12 @@ public theorem CallBank.execCallCPS_eq {α : Type} (fns : Array FnInfo)
         (pc', hi', bank') → α) :
     let r := CallBank.execCall fns pc hi bank fnIdx argBase retBase hhi hbank hfn harg har
     CallBank.execCallCPS fns pc hi bank fnIdx argBase retBase hhi hbank hfn harg har k =
-      k r.1 r.2.1 r.2.2 rfl := by
-  rcases bank with ⟨frames, ctl, overflow, depth, retCount⟩
-  unfold CallBank.execCallCPS
-  cases overflow with
-  | cons _ _ => exact k_call_unique k _
-  | nil => dsimp only; split <;> exact k_call_unique k _
+      k r.1 r.2.1 r.2.2 rfl :=
+  rfl
 
-/-- Zero-allocation CPS `ret` executor: updates exclusive `bank` in place (`RC = 1`), reads
-control words via direct `USize` byte offset `(depth - 1) <<< 4`, copies return values via
-`USize`-offset `Frame.copyRetFast`, and passes `(retPc, callerHi, mem, bank')` directly in
-registers to `kNext` (or `(res, mem)` to `kDone` at top-level halt; `0` heap allocations). -/
+/-- Zero-allocation CPS `ret` executor: single-branch `(depth - 1) < callBankMaxDepth - 1` (zero
+`bank.overflow` load), zero-RC `Array.swap` (`lean_array_fswap`), direct `USize` byte-offset
+`readCtlPcFast` / `readCtlRetMetaFast`, and `@[noinline] execRetAtMaxDepth` cold outlining. -/
 @[expose, inline] public def CallBank.execRetCPS {α : Type} (hi mem : ByteArray) (bank : CallBank)
     (resBase : Slot) (hhi : hi.size < USize.size) (hbank : CallBankOk bank)
     (hres : Frame.SliceOk hi resBase bank.retCount)
@@ -880,86 +917,86 @@ registers to `kNext` (or `(res, mem)` to `kDone` at top-level halt; `0` heap all
       CallBank.execRet hi mem bank resBase hhi hbank hres hstk = .next pc' hi' mem' bank' → α) :
     α :=
   let ⟨frames, ctl, overflow, depth, retCount⟩ := bank
-  match h_ov : overflow with
-  | saved :: rest =>
-    have hs : saved.hi.size < USize.size ∧ Frame.SliceOk saved.hi saved.retBase retCount := by
-      simpa [CallBank.toStack, h_ov] using hstk
-    let callerHi := Frame.copyRetFast hi resBase saved.hi saved.retBase retCount
-      hres hs.2 hhi hs.1
-    kNext saved.pc callerHi mem
-      { frames := frames, ctl := ctl, overflow := rest,
-        depth := depth, retCount := saved.retCount }
-      (by unfold CallBank.execRet CallBank.execRetOverflow; rfl)
-  | [] =>
-    if hpos : (0 : USize) < depth then
-      have hbank_d : depth.toNat ≤ callBankMaxDepth.toNat := hbank.1
-      have hbank_f : depth.toNat < frames.size := hbank.2.1
-      have hbank_c : depth.toNat * 16 ≤ ctl.size := hbank.2.2.1
-      have hbank_cmax : ctl.size ≤ callBankMaxDepth.toNat * 16 := hbank.2.2.2.1
-      let d1 : USize := depth - 1
-      have hd1_nat : d1.toNat = depth.toNat - 1 := callBank_usize_sub1 hpos
-      have hd_pos : 0 < depth.toNat := USize.lt_iff_toNat_lt.mp hpos
-      have hd1_lt_max : d1.toNat < callBankMaxDepth.toNat := by omega
-      have hd1_lt : d1.toNat < frames.size := by omega
-      have hd0_lt : depth.toNat < frames.size := hbank_f
-      have hctl_ge : (d1.toNat + 1) * 16 ≤ ctl.size := by omega
-      have hctl_le : ctl.size ≤ callBankMaxDepth.toNat * 16 := hbank_cmax
-      have hd_eq : depth.toNat = d1.toNat + 1 := by omega
-      let sw := uswapAt frames d1 ByteArray.empty hd1_lt
-      let callerHi0 := sw.1
-      let frames1 := sw.2
-      let retPc := readCtlPcFast ctl d1 hd1_lt_max hctl_ge hctl_le
-      let retMeta := readCtlRetMetaFast ctl d1 hd1_lt_max hctl_ge hctl_le
-      let retBase := unpackRetBase retMeta
-      let callerRc := unpackRetCount retMeta
-      have hhead : callerHi0.size < USize.size ∧ Frame.SliceOk callerHi0 retBase retCount := by
-        have hts : CallBank.toStack ⟨frames, ctl, [], depth, retCount⟩ =
-            ⟨readCtlPcD ctl d1.toNat, frames.getD d1.toNat ByteArray.empty,
-              readCtlRetBaseD ctl d1.toNat, readCtlRetCountD ctl d1.toNat⟩ ::
-              flatStack frames ctl d1.toNat := by
-          simp only [CallBank.toStack, List.nil_append, hd_eq, flatStack]
-        have hstk' := hstk
-        rw [hts] at hstk'
-        have hch : frames.getD d1.toNat ByteArray.empty = callerHi0 := by
-          simp [callerHi0, sw, uswapAt, Array.getD, Array.uget, hd1_lt]
-        have hrb : readCtlRetBaseD ctl d1.toNat = retBase := by
-          dsimp only [retBase, retMeta]
-          rw [readCtlRetMetaFast_eq]
-          exact readCtlRetBaseD_eq hd1_lt_max hctl_ge hctl_le
-        simpa [hch, hrb] using hstk'
-      let callerHi := Frame.copyRetFast hi resBase callerHi0 retBase retCount
-        hres hhead.2 hhi hhead.1
-      let parked := if hi.usize ≤ callBankMaxCachedBytes then hi else ByteArray.empty
-      have hd0_lt1 : depth.toNat < frames1.size := by
-        change depth.toNat < (frames.uset d1 ByteArray.empty hd1_lt).size
-        simp [hd0_lt]
-      let frames2 := frames1.uset depth parked hd0_lt1
-      kNext retPc callerHi mem
-        { frames := frames2, ctl := ctl, overflow := [],
-          depth := d1, retCount := callerRc }
-        (by
-          unfold CallBank.execRet
-          simp only [hpos, ↓reduceDIte]
-          have hpcEq := readCtlPcFast_eq ctl d1 hd1_lt_max hctl_ge hctl_le
-          have hmetaEq := readCtlRetMetaFast_eq ctl d1 hd1_lt_max hctl_ge hctl_le
-          have hc : ∀ (p1 p2 : USize) (m1 m2 : UInt64) (ep : p1 = p2) (em : m1 = m2)
-              (h1 : callerHi0.size < USize.size ∧
-                Frame.SliceOk callerHi0 (unpackRetBase m1) retCount)
-              (h2 : callerHi0.size < USize.size ∧
-                Frame.SliceOk callerHi0 (unpackRetBase m2) retCount),
-              BankOut.next p1 (Frame.copyRetFast hi resBase callerHi0 (unpackRetBase m1) retCount
-                hres h1.2 hhi h1.1) mem
-                { frames := frames2, ctl := ctl, overflow := [],
-                  depth := d1, retCount := unpackRetCount m1 } =
-              BankOut.next p2 (Frame.copyRetFast hi resBase callerHi0 (unpackRetBase m2) retCount
-                hres h2.2 hhi h2.1) mem
-                { frames := frames2, ctl := ctl, overflow := [],
-                  depth := d1, retCount := unpackRetCount m2 } := by
-            intro p1 p2 m1 m2 ep em _ _; subst ep; subst em; rfl
-          exact hc _ _ _ _ hpcEq.symm hmetaEq.symm (hmetaEq ▸ hhead) hhead)
-    else
-      kDone (Frame.readSlice hi resBase retCount hres hhi) mem (by
-        unfold CallBank.execRet; simp only [hpos, ↓reduceDIte])
+  let d1 : USize := depth - 1
+  if hd1 : d1 < callBankMaxDepth - 1 then
+    have hfp := callBank_ret_fast_props hbank.1 hd1
+    have hd_pos : 0 < depth.toNat := hfp.1
+    have hd_lt_max : depth.toNat < callBankMaxDepth.toNat := hfp.2.1
+    have hd1_nat : d1.toNat = depth.toNat - 1 := hfp.2.2
+    have hov_nil : overflow = [] := hbank.2.2.2.2.2.2.1 hd_lt_max
+    have hfd : flatDepth depth = depth.toNat := by
+      unfold flatDepth; simp only [Nat.le_of_lt hd_lt_max, ↓reduceIte]
+    have hbank_f : depth.toNat < frames.size := hfd ▸ hbank.2.1
+    have hbank_c : depth.toNat * 16 ≤ ctl.size := hfd ▸ hbank.2.2.1
+    have hbank_cmax : ctl.size ≤ callBankMaxDepth.toNat * 16 := hbank.2.2.2.1
+    have hd1_lt_max : d1.toNat < callBankMaxDepth.toNat := by omega
+    have hd1_lt : d1.toNat < frames.size := by omega
+    have hctl_ge : (d1.toNat + 1) * 16 ≤ ctl.size := by omega
+    have hd_eq : depth.toNat = d1.toNat + 1 := by omega
+    let callerHi0 := frames.uget d1 hd1_lt
+    let parked := if hi.usize ≤ callBankMaxCachedBytes then hi else ByteArray.empty
+    let frames1 := frames.uset d1 parked hd1_lt
+    have hd0_lt1 : depth.toNat < frames1.size := by
+      change depth.toNat < (frames.uset d1 parked hd1_lt).size; simp [hbank_f]
+    have hd1_lt1 : d1.toNat < frames1.size := by
+      change d1.toNat < (frames.uset d1 parked hd1_lt).size; simp [hd1_lt]
+    let frames2 := frames1.swap depth.toNat d1.toNat hd0_lt1 hd1_lt1
+    let retPc := readCtlPcFast ctl d1 hd1_lt_max hctl_ge hbank_cmax
+    let retMeta := readCtlRetMetaFast ctl d1 hd1_lt_max hctl_ge hbank_cmax
+    let retBase := unpackRetBase retMeta
+    let callerRc := unpackRetCount retMeta
+    have hhead : callerHi0.size < USize.size ∧ Frame.SliceOk callerHi0 retBase retCount := by
+      have hts : CallBank.toStack ⟨frames, ctl, overflow, depth, retCount⟩ =
+          ⟨readCtlPcD ctl d1.toNat, frames.getD d1.toNat ByteArray.empty,
+            readCtlRetBaseD ctl d1.toNat, readCtlRetCountD ctl d1.toNat⟩ ::
+            flatStack frames ctl d1.toNat := by
+        simp only [CallBank.toStack, hov_nil, List.nil_append, hfd, hd_eq, flatStack]
+      have hstk' := hstk
+      rw [hts] at hstk'
+      have hch : frames.getD d1.toNat ByteArray.empty = callerHi0 := by
+        simp [callerHi0, Array.getD, Array.uget, hd1_lt]
+      have hrb : readCtlRetBaseD ctl d1.toNat = retBase := by
+        dsimp only [retBase, retMeta]
+        rw [readCtlRetMetaFast_eq]
+        exact readCtlRetBaseD_eq hd1_lt_max hctl_ge hbank_cmax
+      simpa [hch, hrb] using hstk'
+    let callerHi := Frame.copyRetFast hi resBase callerHi0 retBase retCount
+      hres hhead.2 hhi hhead.1
+    kNext retPc callerHi mem
+      { frames := frames2, ctl := ctl, overflow := overflow,
+        depth := d1, retCount := callerRc }
+      (by
+        unfold CallBank.execRet
+        dsimp only [d1] at hd1 ⊢
+        simp only [hd1, ↓reduceDIte]
+        have hpcEq := readCtlPcFast_eq ctl d1 hd1_lt_max hctl_ge hbank_cmax
+        have hmetaEq := readCtlRetMetaFast_eq ctl d1 hd1_lt_max hctl_ge hbank_cmax
+        have hc : ∀ (p1 p2 : USize) (m1 m2 : UInt64) (ep : p1 = p2) (em : m1 = m2)
+            (h1 : callerHi0.size < USize.size ∧
+              Frame.SliceOk callerHi0 (unpackRetBase m1) retCount)
+            (h2 : callerHi0.size < USize.size ∧
+              Frame.SliceOk callerHi0 (unpackRetBase m2) retCount),
+            BankOut.next p1 (Frame.copyRetFast hi resBase callerHi0 (unpackRetBase m1) retCount
+              hres h1.2 hhi h1.1) mem
+              { frames := frames2, ctl := ctl, overflow := overflow,
+                depth := d1, retCount := unpackRetCount m1 } =
+            BankOut.next p2 (Frame.copyRetFast hi resBase callerHi0 (unpackRetBase m2) retCount
+              hres h2.2 hhi h2.1) mem
+              { frames := frames2, ctl := ctl, overflow := overflow,
+                depth := d1, retCount := unpackRetCount m2 } := by
+          intro p1 p2 m1 m2 ep em _ _; subst ep; subst em; rfl
+        exact hc _ _ _ _ hpcEq.symm hmetaEq.symm (hmetaEq ▸ hhead) hhead)
+  else if hzero : depth == 0 then
+    kDone (Frame.readSlice hi resBase retCount hres hhi) mem (by
+      unfold CallBank.execRet; dsimp only [d1] at hd1 ⊢; simp only [hd1, hzero, ↓reduceDIte])
+  else
+    have hmaxD : depth = callBankMaxDepth ∨ depth = callBankMaxDepth + 1 :=
+      callBank_depth_eq_max_or_ov hbank.1 hd1 (Bool.eq_false_iff.mpr hzero)
+    let r := CallBank.execRetAtMaxDepth hi frames ctl overflow depth retCount resBase
+      hhi hbank hmaxD hres hstk
+    kNext r.1 r.2.1 mem r.2.2 (by
+      unfold CallBank.execRet; dsimp only [d1] at hd1 ⊢
+      simp only [hd1, hzero, Bool.false_eq_true, ↓reduceDIte]; rfl)
 
 private theorem k_ret_done_unique {α : Type} {o : BankOut}
     (kDone : (rs : List UInt64) → (m : ByteArray) → o = .done rs m → α)
@@ -998,13 +1035,347 @@ public theorem CallBank.execRetCPS_eq {α : Type} (hi mem : ByteArray) (bank : C
         (fun pc' hi' mem' bank' hret => kNext pc' hi' mem' bank' hret) rfl := by
   rcases bank with ⟨frames, ctl, overflow, depth, retCount⟩
   unfold CallBank.execRetCPS
-  cases overflow with
-  | cons _ _ => exact k_ret_next_unique kDone kNext _
-  | nil =>
-    dsimp only
-    split
-    · exact k_ret_next_unique kDone kNext _
+  dsimp only
+  split
+  · exact k_ret_next_unique kDone kNext _
+  · split
     · exact k_ret_done_unique kDone kNext _
+    · exact k_ret_next_unique kDone kNext _
+
+public theorem callBank_pcByte_add8_eq_shl3 {pcByte : USize}
+    (hpcB : pcByte = (pcByte >>> 3) * 8) (hlt : pcByte.toNat + 8 < 2 ^ 32) :
+    (pcByte + 8).toUInt64 = (((pcByte >>> 3) + 1).toUInt64 <<< 3) := by
+  have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
+  have h32' : 2 ^ 32 ≤ USize.size := USize.le_size
+  have h1 : (1 : USize).toNat = 1 := by
+    change 1 % USize.size = 1; exact Nat.mod_eq_of_lt (by omega)
+  have h3 : (3 : USize).toNat = 3 := by
+    change 3 % USize.size = 3; exact Nat.mod_eq_of_lt (by omega)
+  have h8 : (8 : USize).toNat = 8 := by
+    change 8 % USize.size = 8; exact Nat.mod_eq_of_lt (by omega)
+  have h3mod : 3 % System.Platform.numBits = 3 := by
+    rcases System.Platform.numBits_eq with h | h <;> simp [h]
+  have hshr : (pcByte >>> 3).toNat = pcByte.toNat / 8 := by
+    rw [USize.toNat_shiftRight, h3, h3mod, Nat.shiftRight_eq_div_pow]
+  have hmul : (pcByte >>> 3).toNat * 8 = pcByte.toNat := by
+    have h := congrArg USize.toNat hpcB
+    rw [USize.toNat_mul, h8, Nat.mod_eq_of_lt (by omega)] at h
+    exact h.symm
+  have hadd8 : (pcByte + 8).toNat = pcByte.toNat + 8 := by
+    rw [USize.toNat_add, h8, Nat.mod_eq_of_lt (by omega)]
+  have hadd1 : ((pcByte >>> 3) + 1).toNat = (pcByte >>> 3).toNat + 1 := by
+    rw [USize.toNat_add, h1, Nat.mod_eq_of_lt (by omega)]
+  apply UInt64.toNat.inj
+  have hm3 : (3 : UInt64).toNat % 64 = 3 := by decide
+  rw [USize.toNat_toUInt64, hadd8, UInt64.toNat_shiftLeft, USize.toNat_toUInt64, hadd1,
+    hm3, Nat.shiftLeft_eq]
+  have hpow : (2 : Nat) ^ 3 = 8 := by decide
+  rw [hpow, Nat.mod_eq_of_lt (by omega)]
+  omega
+
+public theorem readCtlPcByteFast_eq_shl3 {ctl : ByteArray} {d : USize}
+    (hd : d.toNat < callBankMaxDepth.toNat)
+    (hctl : (d.toNat + 1) * 16 ≤ ctl.size)
+    (hmax : ctl.size ≤ callBankMaxDepth.toNat * 16)
+    (halign : (readCtlSlotD ctl (2 * d.toNat)).toNat % 8 = 0) :
+    readCtlPcByteFast ctl d hd hctl hmax = readCtlPc ctl d hd hctl hmax <<< 3 := by
+  have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
+  have h32' : 2 ^ 32 ≤ USize.size := USize.le_size
+  have hmd := callBankMaxDepth_toNat
+  have hsz := ctl_size_lt_usize hmax
+  have h0 := ctl_off0_eq hd
+  have hs0 : (d * 2).toUInt16 = UInt16.ofNat (2 * d.toNat) := by
+    apply UInt16.toNat.inj
+    rw [callBank_slot0_toNat hd, UInt16.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+  have hslotEq : Frame.slotGet ctl (d * 2).toUInt16 (ctl_slot0_ok hd hctl) hsz =
+      readCtlSlotD ctl (2 * d.toNat) := by
+    rw [readCtlSlotD_eq_slotGet (by omega) (by omega) hsz]
+    simp only [hs0]
+  have hldEq : readCtlPcByteFast ctl d hd hctl hmax =
+      (Frame.slotGet ctl (d * 2).toUInt16 (ctl_slot0_ok hd hctl) hsz).toUSize := by
+    unfold readCtlPcByteFast Frame.slotGet
+    have hc : ∀ (o o' : USize) (e : o = o') (p : o.toNat + 7 < ctl.size)
+        (p' : o'.toNat + 7 < ctl.size),
+        (ld8 ctl o p hsz).toUSize = (ld8 ctl o' p' hsz).toUSize := by
+      intro o o' e _ _; subst e; rfl
+    exact hc _ _ h0 _ _
+  rw [hldEq]; unfold readCtlPc
+  let w := Frame.slotGet ctl (d * 2).toUInt16 (ctl_slot0_ok hd hctl) hsz
+  have hw8 : w.toNat % 8 = 0 := by dsimp only [w]; rw [hslotEq]; exact halign
+  change w.toUSize = (w >>> 3).toUSize <<< 3
+  have h3 : (3 : USize).toNat = 3 := by
+    change 3 % USize.size = 3; exact Nat.mod_eq_of_lt (by omega)
+  have h3mod : 3 % System.Platform.numBits = 3 := by
+    rcases System.Platform.numBits_eq with h | h <;> simp [h]
+  have hm3 : (3 : UInt64).toNat % 64 = 3 := by decide
+  apply USize.toNat.inj
+  rw [UInt64.toNat_toUSize, USize.toNat_shiftLeft, UInt64.toNat_toUSize, UInt64.toNat_shiftRight,
+    hm3, h3, h3mod, Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq]
+  have hpow : (2 : Nat) ^ 3 = 8 := by decide
+  rw [hpow]
+  have hmul_mod : (w.toNat / 8 % USize.size) * 8 % USize.size = (w.toNat / 8 * 8) % USize.size := by
+    rw [Nat.mul_mod, Nat.mod_mod, ← Nat.mul_mod]
+  change w.toNat % USize.size = (w.toNat / 8 % USize.size * 8) % USize.size
+  rw [hmul_mod, show w.toNat / 8 * 8 = w.toNat by omega]
+
+/-- Zero-shift byte-scaled CPS `call` executor for `Pack64VMStep.CallBank.execCallK`: writes
+pre-scaled `(pcByte + 8).toUInt64` directly to `ctl` (zero `shr $3`, zero `shl $3`, zero `and`),
+reuses `overflow` untouched (zero `bank.overflow` load/dec/store), and uses zero-RC `Array.swap`. -/
+@[expose, inline] public def CallBank.execCallByteCPS {α : Type} (fns : @& Array FnInfo)
+    (pcByte : USize) (hi : ByteArray) (bank : CallBank) (fnIdx : UInt32) (argBase retBase : Slot)
+    (hhi : hi.size < USize.size) (hbank : CallBankOk bank)
+    (hpcB : pcByte = (pcByte >>> 3) * 8) (hlt : pcByte.toNat + 8 < 2 ^ 32)
+    (hfn : fnIdx.toNat < fns.size)
+    (harg : Frame.SliceOk hi argBase (fns[fnIdx.toNat]'hfn).arity)
+    (har : (fns[fnIdx.toNat]'hfn).arity.toNat ≤ (fns[fnIdx.toNat]'hfn).numSlots.toNat)
+    (k : (pc' : USize) → (hi' : ByteArray) → (bank' : CallBank) →
+      CallBank.execCall fns (pcByte >>> 3) hi bank fnIdx argBase retBase hhi hbank hfn harg har =
+        (pc', hi', bank') → α) : α :=
+  let ⟨frames, ctl, overflow, depth, retCount⟩ := bank
+  if hd : depth < callBankMaxDepth then
+    let callee := fns.uget fnIdx.toUSize (by rw [UInt32.toNat_toUSize]; exact hfn)
+    have hcal : callee = fns[fnIdx.toNat]'hfn := by
+      simp only [callee, Array.uget, UInt32.toNat_toUSize]
+    have harg' : Frame.SliceOk hi argBase callee.arity := hcal ▸ harg
+    have har' : callee.arity.toNat ≤ callee.numSlots.toNat := hcal ▸ har
+    have hd_lt : depth.toNat < callBankMaxDepth.toNat := USize.lt_iff_toNat_lt.mp hd
+    have hfd : flatDepth depth = depth.toNat := by
+      unfold flatDepth; simp only [Nat.le_of_lt hd_lt, ↓reduceIte]
+    have hbank_f : depth.toNat < frames.size := hfd ▸ hbank.2.1
+    have hbank_cmax : ctl.size ≤ callBankMaxDepth.toNat * 16 := hbank.2.2.2.1
+    have hbank_fsz : ∀ i (hi : i < frames.size), frames[i].size < USize.size := hbank.2.2.2.2.1
+    let d1 : USize := depth + 1
+    have hd1_nat : d1.toNat = depth.toNat + 1 := callBank_usize_add1 hd_lt
+    let frames0 := growFrames frames d1
+    have hd1_lt : d1.toNat < frames0.size := by
+      unfold frames0 growFrames growFramesSlow
+      split
+      · next hlt' =>
+        have hmod : frames.usize.toNat = frames.size % USize.size := by simp [Array.usize]
+        have hlt'' : d1.toNat < frames.usize.toNat := USize.lt_iff_toNat_lt.mp hlt'
+        exact Nat.lt_of_lt_of_le (hmod ▸ hlt'') (Nat.mod_le _ _)
+      · rw [Array.size_push]; omega
+    have hd0_lt : depth.toNat < frames0.size := by omega
+    let cand := frames0.uget d1 hd1_lt
+    have hcand_sz : cand.size < USize.size := by
+      change (frames0.uget d1 hd1_lt).size < USize.size
+      unfold frames0 growFrames growFramesSlow
+      split
+      · next hlt' =>
+        have hmod : frames.usize.toNat = frames.size % USize.size := by simp [Array.usize]
+        have hlt'' : d1.toNat < frames.usize.toNat := USize.lt_iff_toNat_lt.mp hlt'
+        exact hbank_fsz d1.toNat (Nat.lt_of_lt_of_le (hmod ▸ hlt'') (Nat.mod_le _ _))
+      · rw [Array.uget]
+        have hidx : d1.toNat = frames.size ∨ d1.toNat < frames.size := by omega
+        rcases hidx with heq | hlt'
+        · simp [Array.getElem_push, heq]
+          have := USize.le_size; omega
+        · rw [Array.getElem_push_lt hlt']
+          exact hbank_fsz d1.toNat hlt'
+    let frames1 := frames0.uset d1 hi hd1_lt
+    have hd0_lt1 : depth.toNat < frames1.size := by
+      change depth.toNat < (frames0.uset d1 hi hd1_lt).size; simp [hd0_lt]
+    have hd1_lt1 : d1.toNat < frames1.size := by
+      change d1.toNat < (frames0.uset d1 hi hd1_lt).size; simp [hd1_lt]
+    let frames2 := frames1.swap depth.toNat d1.toNat hd0_lt1 hd1_lt1
+    let callee0 := acquireFrame cand callee.numSlots
+    have hcal_ge : callee.numSlots.toNat * 8 ≤ callee0.size :=
+      acquireFrame_size_ge cand callee.numSlots hcand_sz
+    have hcal_lt : callee0.size < USize.size :=
+      acquireFrame_size_lt cand callee.numSlots hcand_sz
+    have hdst : Frame.SliceOk callee0 0 callee.arity :=
+      VM.callee_slice_ok_of_size callee0 callee hcal_ge har'
+    let calleeHi := Frame.copyArgsFast hi argBase callee0 0 callee.arity harg' hdst hhi hcal_lt
+    let ctl0 := growCtl ctl depth
+    have hctl_ge : (depth.toNat + 1) * 16 ≤ ctl0.size :=
+      growCtl_size_ge hd_lt hbank_cmax
+    have hctl_le : ctl0.size ≤ callBankMaxDepth.toNat * 16 :=
+      growCtl_size_le hd_lt hbank_cmax
+    let ctl1 := writeCtlFast ctl0 depth (pcByte + 8).toUInt64 retBase retCount
+      hd_lt hctl_ge hctl_le
+    k callee.entry.toUSize calleeHi
+      { frames := frames2, ctl := ctl1, overflow := overflow,
+        depth := d1, retCount := callee.retCount }
+      (by
+        unfold CallBank.execCall
+        simp only [hd, ↓reduceDIte]
+        dsimp only [ctl1]
+        rw [writeCtlFast_eq, callBank_pcByte_add8_eq_shl3 hpcB hlt])
+  else
+    let r := CallBank.execCallOverflowFields fns (pcByte >>> 3) hi frames ctl overflow depth
+      retCount fnIdx argBase retBase hhi hfn harg har
+    k r.1 r.2.1 r.2.2 (by
+      unfold CallBank.execCall; simp only [hd, ↓reduceDIte]; rfl)
+
+/-- Spec equation for `CallBank.execCallByteCPS`. -/
+public theorem CallBank.execCallByteCPS_eq {α : Type} (fns : Array FnInfo)
+    (pcByte : USize) (hi : ByteArray) (bank : CallBank) (fnIdx : UInt32) (argBase retBase : Slot)
+    (hhi : hi.size < USize.size) (hbank : CallBankOk bank)
+    (hpcB : pcByte = (pcByte >>> 3) * 8) (hlt : pcByte.toNat + 8 < 2 ^ 32)
+    (hfn : fnIdx.toNat < fns.size)
+    (harg : Frame.SliceOk hi argBase (fns[fnIdx.toNat]'hfn).arity)
+    (har : (fns[fnIdx.toNat]'hfn).arity.toNat ≤ (fns[fnIdx.toNat]'hfn).numSlots.toNat)
+    (k : (pc' : USize) → (hi' : ByteArray) → (bank' : CallBank) →
+      CallBank.execCall fns (pcByte >>> 3) hi bank fnIdx argBase retBase hhi hbank hfn harg har =
+        (pc', hi', bank') → α) :
+    let r := CallBank.execCall fns (pcByte >>> 3) hi bank fnIdx argBase retBase hhi hbank hfn
+      harg har
+    CallBank.execCallByteCPS fns pcByte hi bank fnIdx argBase retBase hhi hbank hpcB hlt
+      hfn harg har k = k r.1 r.2.1 r.2.2 rfl := by
+  rcases bank with ⟨frames, ctl, overflow, depth, retCount⟩
+  unfold CallBank.execCallByteCPS
+  dsimp only
+  split <;> exact k_call_unique k _
+
+/-- Zero-shift byte-scaled CPS `ret` executor for `Pack64VMStep.CallBank.execRetK`: reads
+pre-scaled `retPcByte` directly from `ctl` (zero `shr $3`, zero `shl $3`, zero `and`), reuses
+`overflow` untouched (zero `bank.overflow` load/dec/store), and outlines `execRetAtMaxDepth`. -/
+@[expose, inline] public def CallBank.execRetByteCPS {α : Type} (hi mem : ByteArray)
+    (bank : CallBank) (resBase : Slot) (hhi : hi.size < USize.size) (hbank : CallBankOk bank)
+    (hres : Frame.SliceOk hi resBase bank.retCount)
+    (hstk : match bank.toStack with
+      | [] => True
+      | s :: _ => s.hi.size < USize.size ∧ Frame.SliceOk s.hi s.retBase bank.retCount)
+    (kDone : (rs : List UInt64) → (mem' : ByteArray) →
+      CallBank.execRet hi mem bank resBase hhi hbank hres hstk = .done rs mem' → α)
+    (kNext : (pcByte' : USize) → (hi' mem' : ByteArray) → (bank' : CallBank) →
+      (∃ pc' : USize, pcByte' = pc' <<< 3 ∧
+        CallBank.execRet hi mem bank resBase hhi hbank hres hstk = .next pc' hi' mem' bank') → α) :
+    α :=
+  let ⟨frames, ctl, overflow, depth, retCount⟩ := bank
+  let d1 : USize := depth - 1
+  if hd1 : d1 < callBankMaxDepth - 1 then
+    have hfp := callBank_ret_fast_props hbank.1 hd1
+    have hd_pos : 0 < depth.toNat := hfp.1
+    have hd_lt_max : depth.toNat < callBankMaxDepth.toNat := hfp.2.1
+    have hd1_nat : d1.toNat = depth.toNat - 1 := hfp.2.2
+    have hov_nil : overflow = [] := hbank.2.2.2.2.2.2.1 hd_lt_max
+    have hfd : flatDepth depth = depth.toNat := by
+      unfold flatDepth; simp only [Nat.le_of_lt hd_lt_max, ↓reduceIte]
+    have hbank_f : depth.toNat < frames.size := hfd ▸ hbank.2.1
+    have hbank_c : depth.toNat * 16 ≤ ctl.size := hfd ▸ hbank.2.2.1
+    have hbank_cmax : ctl.size ≤ callBankMaxDepth.toNat * 16 := hbank.2.2.2.1
+    have hd1_lt_max : d1.toNat < callBankMaxDepth.toNat := by omega
+    have hd1_lt : d1.toNat < frames.size := by omega
+    have hctl_ge : (d1.toNat + 1) * 16 ≤ ctl.size := by omega
+    have hd_eq : depth.toNat = d1.toNat + 1 := by omega
+    have halign : (readCtlSlotD ctl (2 * d1.toNat)).toNat % 8 = 0 :=
+      hbank.2.2.2.2.2.2.2.2 d1.toNat (by rw [hfd]; omega)
+    let callerHi0 := frames.uget d1 hd1_lt
+    let parked := if hi.usize ≤ callBankMaxCachedBytes then hi else ByteArray.empty
+    let frames1 := frames.uset d1 parked hd1_lt
+    have hd0_lt1 : depth.toNat < frames1.size := by
+      change depth.toNat < (frames.uset d1 parked hd1_lt).size; simp [hbank_f]
+    have hd1_lt1 : d1.toNat < frames1.size := by
+      change d1.toNat < (frames.uset d1 parked hd1_lt).size; simp [hd1_lt]
+    let frames2 := frames1.swap depth.toNat d1.toNat hd0_lt1 hd1_lt1
+    let retPcByte := readCtlPcByteFast ctl d1 hd1_lt_max hctl_ge hbank_cmax
+    let retMeta := readCtlRetMetaFast ctl d1 hd1_lt_max hctl_ge hbank_cmax
+    let retBase := unpackRetBase retMeta
+    let callerRc := unpackRetCount retMeta
+    have hhead : callerHi0.size < USize.size ∧ Frame.SliceOk callerHi0 retBase retCount := by
+      have hts : CallBank.toStack ⟨frames, ctl, overflow, depth, retCount⟩ =
+          ⟨readCtlPcD ctl d1.toNat, frames.getD d1.toNat ByteArray.empty,
+            readCtlRetBaseD ctl d1.toNat, readCtlRetCountD ctl d1.toNat⟩ ::
+            flatStack frames ctl d1.toNat := by
+        simp only [CallBank.toStack, hov_nil, List.nil_append, hfd, hd_eq, flatStack]
+      have hstk' := hstk
+      rw [hts] at hstk'
+      have hch : frames.getD d1.toNat ByteArray.empty = callerHi0 := by
+        simp [callerHi0, Array.getD, Array.uget, hd1_lt]
+      have hrb : readCtlRetBaseD ctl d1.toNat = retBase := by
+        dsimp only [retBase, retMeta]
+        rw [readCtlRetMetaFast_eq]
+        exact readCtlRetBaseD_eq hd1_lt_max hctl_ge hbank_cmax
+      simpa [hch, hrb] using hstk'
+    let callerHi := Frame.copyRetFast hi resBase callerHi0 retBase retCount
+      hres hhead.2 hhi hhead.1
+    kNext retPcByte callerHi mem
+      { frames := frames2, ctl := ctl, overflow := overflow,
+        depth := d1, retCount := callerRc }
+      ⟨readCtlPc ctl d1 hd1_lt_max hctl_ge hbank_cmax,
+        readCtlPcByteFast_eq_shl3 hd1_lt_max hctl_ge hbank_cmax halign, by
+        unfold CallBank.execRet
+        dsimp only [d1] at hd1 ⊢
+        simp only [hd1, ↓reduceDIte]
+        have hmetaEq := readCtlRetMetaFast_eq ctl d1 hd1_lt_max hctl_ge hbank_cmax
+        have hc : ∀ (m1 m2 : UInt64) (em : m1 = m2)
+            (h1 : callerHi0.size < USize.size ∧
+              Frame.SliceOk callerHi0 (unpackRetBase m1) retCount)
+            (h2 : callerHi0.size < USize.size ∧
+              Frame.SliceOk callerHi0 (unpackRetBase m2) retCount),
+            BankOut.next (readCtlPc ctl d1 hd1_lt_max hctl_ge hbank_cmax)
+              (Frame.copyRetFast hi resBase callerHi0 (unpackRetBase m1) retCount
+                hres h1.2 hhi h1.1) mem
+              { frames := frames2, ctl := ctl, overflow := overflow,
+                depth := d1, retCount := unpackRetCount m1 } =
+            BankOut.next (readCtlPc ctl d1 hd1_lt_max hctl_ge hbank_cmax)
+              (Frame.copyRetFast hi resBase callerHi0 (unpackRetBase m2) retCount
+                hres h2.2 hhi h2.1) mem
+              { frames := frames2, ctl := ctl, overflow := overflow,
+                depth := d1, retCount := unpackRetCount m2 } := by
+          intro m1 m2 em _ _; subst em; rfl
+        exact hc _ _ hmetaEq.symm (hmetaEq ▸ hhead) hhead⟩
+  else if hzero : depth == 0 then
+    kDone (Frame.readSlice hi resBase retCount hres hhi) mem (by
+      unfold CallBank.execRet; dsimp only [d1] at hd1 ⊢; simp only [hd1, hzero, ↓reduceDIte])
+  else
+    have hmaxD : depth = callBankMaxDepth ∨ depth = callBankMaxDepth + 1 :=
+      callBank_depth_eq_max_or_ov hbank.1 hd1 (Bool.eq_false_iff.mpr hzero)
+    let r := CallBank.execRetAtMaxDepth hi frames ctl overflow depth retCount resBase
+      hhi hbank hmaxD hres hstk
+    kNext (r.1 <<< 3) r.2.1 mem r.2.2 ⟨r.1, rfl, by
+      unfold CallBank.execRet; dsimp only [d1] at hd1 ⊢
+      simp only [hd1, hzero, Bool.false_eq_true, ↓reduceDIte]; rfl⟩
+
+private theorem k_ret_byte_done_unique {α : Type} {o : BankOut}
+    (kDone : (rs : List UInt64) → (m : ByteArray) → o = .done rs m → α)
+    (kNext : (pb : USize) → (h m : ByteArray) → (b : CallBank) →
+      (∃ p : USize, pb = p <<< 3 ∧ o = .next p h m b) → α)
+    {rs : List UInt64} {m : ByteArray} (heq : o = .done rs m) :
+    kDone rs m heq =
+      @BankOut.casesOn (fun x => o = x → α) o
+        (fun rs m h => kDone rs m h)
+        (fun p h' m b h => kNext (p <<< 3) h' m b ⟨p, rfl, h⟩) rfl := by
+  subst heq; rfl
+
+private theorem k_ret_byte_next_unique {α : Type} {o : BankOut}
+    (kDone : (rs : List UInt64) → (m : ByteArray) → o = .done rs m → α)
+    (kNext : (pb : USize) → (h m : ByteArray) → (b : CallBank) →
+      (∃ p : USize, pb = p <<< 3 ∧ o = .next p h m b) → α)
+    {pb : USize} {h m : ByteArray} {b : CallBank}
+    (hex : ∃ p : USize, pb = p <<< 3 ∧ o = .next p h m b) :
+    kNext pb h m b hex =
+      @BankOut.casesOn (fun x => o = x → α) o
+        (fun rs m h => kDone rs m h)
+        (fun p h' m b h => kNext (p <<< 3) h' m b ⟨p, rfl, h⟩) rfl := by
+  rcases hex with ⟨p, rfl, heq⟩; subst heq; rfl
+
+/-- Spec equation for `CallBank.execRetByteCPS`. -/
+public theorem CallBank.execRetByteCPS_eq {α : Type} (hi mem : ByteArray) (bank : CallBank)
+    (resBase : Slot) (hhi : hi.size < USize.size) (hbank : CallBankOk bank)
+    (hres : Frame.SliceOk hi resBase bank.retCount)
+    (hstk : match bank.toStack with
+      | [] => True
+      | s :: _ => s.hi.size < USize.size ∧ Frame.SliceOk s.hi s.retBase bank.retCount)
+    (kDone : (rs : List UInt64) → (mem' : ByteArray) →
+      CallBank.execRet hi mem bank resBase hhi hbank hres hstk = .done rs mem' → α)
+    (kNext : (pcByte' : USize) → (hi' mem' : ByteArray) → (bank' : CallBank) →
+      (∃ pc' : USize, pcByte' = pc' <<< 3 ∧
+        CallBank.execRet hi mem bank resBase hhi hbank hres hstk = .next pc' hi' mem' bank') → α) :
+    CallBank.execRetByteCPS hi mem bank resBase hhi hbank hres hstk kDone kNext =
+      @BankOut.casesOn (fun x => CallBank.execRet hi mem bank resBase hhi hbank hres hstk = x → α)
+        (CallBank.execRet hi mem bank resBase hhi hbank hres hstk)
+        (fun rs mem' hret => kDone rs mem' hret)
+        (fun pc' hi' mem' bank' hret => kNext (pc' <<< 3) hi' mem' bank' ⟨pc', rfl, hret⟩) rfl := by
+  rcases bank with ⟨frames, ctl, overflow, depth, retCount⟩
+  unfold CallBank.execRetByteCPS
+  dsimp only
+  split
+  · exact k_ret_byte_next_unique kDone kNext _
+  · split
+    · exact k_ret_byte_done_unique kDone kNext _
+    · exact k_ret_byte_next_unique kDone kNext _
 
 /-! ## 5. Specification Step (`stepBank`), `BankSafe`, `BankHalts`, and `BankRel` -/
 
@@ -1126,9 +1497,10 @@ private theorem stepBankAux_mem_size (P : Prog) (pc : USize) (hi mem : ByteArray
       simp only [Bool.true_eq_false, ↓reduceDIte]
       rcases bank with ⟨frames, ctl, overflow, depth, rc⟩
       dsimp only [CallBank.execRet]
-      cases overflow with
-      | cons _ _ => dsimp only [CallBank.execRetOverflow]
-      | nil => by_cases hpos : (0 : USize) < depth <;> simp only [hpos, ↓reduceDIte]
+      by_cases hd1 : depth - 1 < callBankMaxDepth - 1
+      · simp only [hd1, ↓reduceDIte]
+      · by_cases hz : (depth == 0) = true <;>
+          simp only [hd1, hz, Bool.false_eq_true, ↓reduceDIte]
     | _ => simp [isCallOrRet] at hcr
 
 /-- `stepBank` preserves `mem.size` on every transition. -/
