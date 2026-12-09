@@ -349,6 +349,48 @@ public theorem inc_bv_ne_shared_zero {rt : BitVec 64} {rf : RcFrame} {σ : HStat
         · have hpos_np := nonPersistRefs_pos_of_mem_cf hom_m hqrc hcf
           omega
 
+private theorem inc_parent_put_pres {ctx : RcCtx} (hnodup : (ctx.vars.map RcVar.id).Nodup)
+    {n : Nat} {v u : RcVar} (hvm : v ∈ ctx.vars) (hno : v.noRc = false)
+    (hpers : v.persistent = false) (hn : 0 < n)
+    {objs : List LcnfObj} {rs : Nat → List (BitVec 64)} {bvu : BitVec 64}
+    (hpar : ∀ p, u.parent? = some p →
+      ∃ pv ∈ ctx.vars, pv.id = p ∧ pv.noRc = false ∧ pv.persistent = false ∧
+        (0 < pv.owned ∨ pv.borrowed = true) ∧ Backed objs (rs p) bvu) :
+    let v' : RcVar := { v with owned := v.owned + n, excl := false }
+    ∀ p, u.parent? = some p →
+      ∃ pv ∈ (ctx.put v').vars, pv.id = p ∧ pv.noRc = false ∧ pv.persistent = false ∧
+        (0 < pv.owned ∨ pv.borrowed = true) ∧ Backed objs (rs p) bvu := by
+  intro v' p hp
+  obtain ⟨pv, hpv_mem, hpv_id, hpv_no, hpv_pers, hpv_pos, hpv_bk⟩ := hpar p hp
+  by_cases hpid : pv.id = v'.id
+  · have hpv_eq : pv = v := rcVar_eq_of_mem_nodup hnodup hpv_mem hvm hpid
+    refine ⟨v', (RcCtx.put_mem_iff hnodup).mpr (Or.inl rfl),
+      by simp [v', ← hpv_eq, hpv_id], hno, hpers, Or.inl (by simp [v']; omega), hpv_bk⟩
+  · exact ⟨pv, (RcCtx.put_mem_iff hnodup).mpr (Or.inr ⟨hpv_mem, hpid⟩),
+      hpv_id, hpv_no, hpv_pers, hpv_pos, hpv_bk⟩
+
+private theorem inc_shared_gb_old {ctx : RcCtx} (hnodup : (ctx.vars.map RcVar.id).Nodup)
+    {x : Nat} {v : RcVar} (hget : ctx.get? x = some v) (hlive : v.isLive = true)
+    (v' : RcVar) (hid : v'.id = x) {p1 : Nat} {vb : RcVar}
+    (hgb : (ctx.put v').get? p1 = some vb) (hblive : vb.isLive = true) :
+    ∃ vb0, ctx.get? p1 = some vb0 ∧ vb0.isLive = true := by
+  rw [RcCtx.put_get? hnodup] at hgb
+  by_cases hp1 : p1 = v'.id
+  · simp [hp1] at hgb; subst hgb; exact ⟨v, (hp1.trans hid).symm ▸ hget, hlive⟩
+  · simp [hp1] at hgb; exact ⟨vb, hgb, hblive⟩
+
+private theorem inc_hmap_rc {objs objs' : List LcnfObj}
+    (hmap : ∀ q ∈ objs, q.Wf → ∃ q' ∈ objs',
+      ObjDataEq q q' ∧ (q.rc = 0#32 → q'.rc = 0#32) ∧
+      (0 < q.rc.toInt → 0 < q'.rc.toInt) ∧ (q'.rc = 0#32 → q.rc = 0#32)) :
+    ∀ q ∈ objs, q.Wf → ∃ q' ∈ objs',
+      q'.addr = q.addr ∧ q'.childFields = q.childFields ∧
+      (q.rc = 0#32 → q'.rc = 0#32) ∧ (0 < q.rc.toInt → q'.rc ≠ 0#32) := by
+  intro q hq hqwf
+  obtain ⟨q', hq', hdeq, h0, hpos, _⟩ := hmap q hq hqwf
+  exact ⟨q', hq', hdeq.1, objDataEq_childFields hdeq, h0, fun hp h0' => by
+    have := hpos hp; simp [h0'] at this⟩
+
 /-- Tagged-value `.inc` preserves `RcInv`, `CleanVars`, `ParentsOwned`, `NoRcCorrect`,
     `ParentChildBacked`, `SharedTargetsHeap`, `HandlesInHeap`, and `EntryPres`. -/
 public theorem inc_tag_rcInv {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 : HState}
@@ -405,14 +447,8 @@ public theorem inc_tag_rcInv {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 : HStat
       cases hpar : u.parent? with
       | none => rw [hpar] at hbk2; exact hbk2
       | some p =>
-        rw [hpar] at hbk2
-        obtain ⟨pv, hpv_mem, hpv_id, hpv_no, hpv_pers, hpv_pos, hpv_bk⟩ := hbk2
-        by_cases hpid : pv.id = v'.id
-        · have hpv_eq : pv = v := rcVar_eq_of_mem_nodup hnodup hpv_mem hvm hpid
-          refine ⟨v', (RcCtx.put_mem_iff hnodup).mpr (Or.inl rfl),
-            by simp [v', ← hpv_eq, hpv_id], hno, hpers, Or.inl (by simp [v']; omega), hpv_bk⟩
-        · exact ⟨pv, (RcCtx.put_mem_iff hnodup).mpr (Or.inr ⟨hpv_mem, hpid⟩),
-            hpv_id, hpv_no, hpv_pers, hpv_pos, hpv_bk⟩
+        exact inc_parent_put_pres hnodup hvm hno hpers hn
+          (fun p' hp' => by have hb := hbk2; rw [hp'] at hb; dsimp only at hb; exact hb) p hpar
   have hsp' : SharedPredInv rf' σ.objs := by
     intro p hp vb vs hgb hgs hblive hsno hspers
     have hp_old : p ∈ rf.ctx.sharedPreds := hp
@@ -428,12 +464,7 @@ public theorem inc_tag_rcInv {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 : HStat
       have hne : (p.2 == v'.id) = false := beq_false_of_ne hnot_x
       simp [hne] at hgs
       exact hgs
-    have hgb_old : ∃ vb0, rf.ctx.get? p.1 = some vb0 ∧ vb0.isLive = true := by
-      rw [RcCtx.put_get? hnodup] at hgb
-      by_cases hp1 : p.1 = v'.id
-      · simp [hp1] at hgb; subst hgb; exact ⟨v, hp1.symm ▸ hget, hlive⟩
-      · simp [hp1] at hgb; exact ⟨vb, hgb, hblive⟩
-    obtain ⟨vb0, hgb0, hblive0⟩ := hgb_old
+    obtain ⟨vb0, hgb0, hblive0⟩ := inc_shared_gb_old hnodup hget hlive v' rfl hgb hblive
     have hsp_old := hsp p hp_old vb0 vs hgb0 hgs_old hblive0 hsno hspers
     have hex_perm : (localHandlesExcept rf'.ctx rf.envH p.2).Perm
         (localHandlesExcept rf.ctx rf.envH p.2) := by
@@ -611,115 +642,82 @@ public theorem inc_heap_varsInv {rt : BitVec 64} {rf : RcFrame} {σ : HState}
   have ⟨hheap, hnodup, hsound, hvars, hsp⟩ := hinv
   have hwf_all := hheap.1.2.1
   obtain ⟨hvm, hxid⟩ := RcCtx.get?_mem hget
-  have hmap_rc : ∀ q ∈ σ.objs, q.Wf → ∃ q' ∈ σ'.objs,
-      q'.addr = q.addr ∧ q'.childFields = q.childFields ∧
-      (q.rc = 0#32 → q'.rc = 0#32) ∧ (0 < q.rc.toInt → q'.rc ≠ 0#32) := by
-    intro q hq hqwf
-    obtain ⟨q', hq', hdeq, h0, hpos, _⟩ := hmap q hq hqwf
-    exact ⟨q', hq', hdeq.1, objDataEq_childFields hdeq, h0, fun hp h0' => by
-      have := hpos hp; simp [h0'] at this⟩
+  have hmap_rc := inc_hmap_rc hmap
   have hcnt_f : ∀ a, List.count a (frameHandles rf') =
-      List.count a (frameHandles rf) + (if a = bv then n else 0) := by
-    intro a
-    have hc := inc_frameHandles_count (n := n) hnodup hclean hget hno hpers henvh a
-    simpa [hev] using hc
+      List.count a (frameHandles rf) + (if a = bv then n else 0) := fun a => by
+    simpa [hev] using inc_frameHandles_count (n := n) hnodup hclean hget hno hpers henvh a
   have hback_frame : ∀ a, Backed σ.objs (frameHandles rf) a →
-      Backed σ'.objs (frameHandles rf') a := by
-    intro a hb
-    refine backed_mono_rc_pos hmap_rc hwf_all (fun r hr => ?_) hb
-    have hpos : 0 < List.count r (frameHandles rf) := List.count_pos_iff.mpr hr
-    have hcnt_r := hcnt_f r
-    exact List.count_pos_iff.mp (by omega)
-  rw [RcCtx.put_mem_iff hnodup] at hu
-  rcases hu with rfl | ⟨hu_mem, hu_ne⟩
-  · obtain ⟨pu, wu, hp, hh, hrep, hnon⟩ := hvars v hvm hlive
-    have hrep' : ValRep v'.ty pu wu σ'.objs := by
-      refine valRep_mono_pred (P := fun _ => True) (fun q hq hqwf _ => ?_)
+      Backed σ'.objs (frameHandles rf') a := fun a hb =>
+    backed_mono_rc_pos hmap_rc hwf_all (fun r hr => by
+      have hpos : 0 < List.count r (frameHandles rf) := List.count_pos_iff.mpr hr
+      have hcnt_r := hcnt_f r
+      exact List.count_pos_iff.mp (by omega)) hb
+  have mk_varInv : ∀ {u0 : RcVar}, u0 ∈ rf.ctx.vars → u0.isLive = true →
+      rf'.envP u.id = rf.envP u0.id → rf'.envH u.id = rf.envH u0.id →
+      u.ty = u0.ty → u.noRc = u0.noRc → u.persistent = u0.persistent →
+      u.borrowed = u0.borrowed → u.parent? = u0.parent? →
+      (u.excl = true → ¬u0.ty.isScalar = true →
+        ∀ {pu wu bvu}, rf.envP u0.id = some pu → rf.envH u0.id = some (u0.ty, wu) →
+          wu = .i64 bvu →
+          (u0.excl = true → u0.noRc = false ∧ u0.persistent = false ∧ u0.owned = 1 ∧
+            (bvu &&& 1#64 = 0#64 → ∃ o ∈ σ.objs, o.addr = bvu ∧ o.rc = 1#32)) →
+          u.noRc = false ∧ u.persistent = false ∧ u.owned = 1 ∧
+          (bvu &&& 1#64 = 0#64 → ∃ q ∈ σ'.objs, q.addr = bvu ∧ q.rc = 1#32)) →
+      VarInv u rf' σ'.objs := by
+    intro u0 hu0 hl0 hpeq hheq hty hno_e hpers_e hbor_e hpar_e hex_fn hul
+    obtain ⟨pu, wu, hp, hh, hrep, hnon⟩ := hvars u0 hu0 hl0
+    have hrep' : ValRep u.ty pu wu σ'.objs :=
+      hty ▸ valRep_mono_pred (P := fun _ => True)
+        (fun q hq hqwf _ => let ⟨q', hq', hdeq, _⟩ := hmap q hq hqwf; ⟨q', hq', hdeq⟩)
         (fun _ _ _ _ _ _ _ => trivial) hrep (fun _ _ _ _ => trivial)
-      obtain ⟨q', hq', hdeq, _⟩ := hmap q hq hqwf
-      exact ⟨q', hq', hdeq⟩
-    refine ⟨pu, wu, hp, hh, hrep', ?_⟩
-    intro hns
-    obtain ⟨bvu, hwu, hno_u, hpers_u, _, hbor_u⟩ := hnon hns
-    refine ⟨bvu, hwu, hno_u, fun hp' hev' => ?_, ?_, ?_⟩
-    · obtain ⟨q, hq, hqa, hq0⟩ := hpers_u hp' hev'
-      obtain ⟨q', hq', hdeq, h0', _⟩ := hmap q hq (hwf_all q hq)
-      exact ⟨q', hq', hdeq.1.trans hqa, h0' hq0⟩
-    · intro hex; simp [v'] at hex
-    · intro hno' hpers' hbor' hevu
-      obtain ⟨hbk1, hbk2⟩ := hbor_u hno' hpers' hbor' hevu
-      refine ⟨hback_frame bvu hbk1, ?_⟩
-      cases hpar : v'.parent? with
-      | none =>
-        rw [hpar] at hbk2
-        exact backed_mono_rc_pos hmap_rc hwf_all (fun _ hr => hr) hbk2
-      | some p =>
-        rw [hpar] at hbk2
-        obtain ⟨pv, hpv_mem, hpv_id, hpv_no, hpv_pers, hpv_pos, hpv_bk⟩ := hbk2
-        have hpv_ne : pv.id ≠ v'.id := by
-          intro heq
-          obtain ⟨pv0, hpv0_mem, hpv0_id, _, _, _, hpv0_bor⟩ := hpo v hvm p hpar
-          have hpv0_eq : pv0 = v :=
-            rcVar_eq_of_mem_nodup hnodup hpv0_mem hvm (hpv0_id.trans hpv_id.symm |>.trans heq)
-          rw [hpv0_eq] at hpv0_bor
-          have hv_bor : v.borrowed = true := hbor'
-          rw [hpv0_bor] at hv_bor
-          cases hv_bor
-        exact ⟨pv, (RcCtx.put_mem_iff hnodup).mpr (Or.inr ⟨hpv_mem, hpv_ne⟩),
-          hpv_id, hpv_no, hpv_pers, hpv_pos,
-          backed_mono_rc_pos hmap_rc hwf_all (fun _ hr => hr) hpv_bk⟩
-  · obtain ⟨pu, wu, hp, hh, hrep, hnon⟩ := hvars u hu_mem hulive
-    have hrep' : ValRep u.ty pu wu σ'.objs := by
-      refine valRep_mono_pred (P := fun _ => True) (fun q hq hqwf _ => ?_)
-        (fun _ _ _ _ _ _ _ => trivial) hrep (fun _ _ _ _ => trivial)
-      obtain ⟨q', hq', hdeq, _⟩ := hmap q hq hqwf
-      exact ⟨q', hq', hdeq⟩
-    refine ⟨pu, wu, hp, hh, hrep', ?_⟩
-    intro hns
-    obtain ⟨bvu, hwu, hno_u, hpers_u, hex_u, hbor_u⟩ := hnon hns
-    refine ⟨bvu, hwu, hno_u, fun hp' hev' => ?_, ?_, ?_⟩
-    · obtain ⟨q, hq, hqa, hq0⟩ := hpers_u hp' hev'
+    refine ⟨pu, wu, hpeq ▸ hp, hheq ▸ hty ▸ hh, hrep', fun hns => ?_⟩
+    obtain ⟨bvu, hwu, hno_u, hpers_u, hex_u, hbor_u⟩ := hnon (hty ▸ hns)
+    refine ⟨bvu, hwu, hno_e ▸ hno_u, fun hp' hev' => ?_, ?_, fun hno' hpers' hbor' hevu => ?_⟩
+    · obtain ⟨q, hq, hqa, hq0⟩ := hpers_u (hpers_e ▸ hp') hev'
       obtain ⟨q', hq', hdeq, h0', _⟩ := hmap q hq (hwf_all q hq)
       exact ⟨q', hq', hdeq.1.trans hqa, h0' hq0⟩
     · intro hex
-      obtain ⟨hxno, hxpers, hxown, hxo⟩ := hex_u hex
-      refine ⟨hxno, hxpers, hxown, fun hevu => ?_⟩
-      obtain ⟨o_u, ho_u, ho_ua, ho_urc⟩ := hxo hevu
-      have ho_uwf : o_u.Wf := hwf_all o_u ho_u
-      obtain ⟨_, _, _, hlive_ne, _⟩ := excl_disjoint_facts hinv hclean hpo hpcb hu_mem
-        hxno hxpers (hclean u hu_mem).2.2.2.2 hxown (hwu ▸ hh) ho_u ho_uwf ho_ua ho_urc
-      have hne_bv : bv ≠ o_u.addr := by
-        have hvid_ne : v.id ≠ u.id := by
-          intro h; apply hu_ne; simpa [v', hxid] using h.symm
-        have hnsv : !v.ty.isScalar = true := by
-          cases hs : v.ty.isScalar
-          · rfl
-          · exact absurd ((hclean v hvm).1.2 hs) (by simp [hno])
-        have := hlive_ne v hvm hvid_ne hlive hnsv bv (hxid ▸ henvh)
-        simpa [ho_ua] using this
-      obtain ⟨j, hj, hget_j⟩ := obj_mem_idx ho_u
-      have hjne : j ≠ idx := by
-        intro hjeq; subst hjeq; exact hne_bv (by rw [← haddr, hget_j])
-      refine ⟨o_u, ?_, ho_ua, ho_urc⟩
-      dsimp only [σ']
-      exact (list_mem_set_iff hidx).mpr (Or.inr ⟨j, hj, hjne, hget_j⟩)
-    · intro hno' hpers' hbor' hevu
-      obtain ⟨hbk1, hbk2⟩ := hbor_u hno' hpers' hbor' hevu
+      exact hex_fn hex (hty ▸ hns) hp hh hwu hex_u
+    · obtain ⟨hbk1, hbk2⟩ := hbor_u (hno_e ▸ hno') (hpers_e ▸ hpers') (hbor_e ▸ hbor') hevu
       refine ⟨hback_frame bvu hbk1, ?_⟩
       cases hpar : u.parent? with
       | none =>
-        rw [hpar] at hbk2
+        have hpar0 : u0.parent? = none := hpar_e.symm.trans hpar
+        rw [hpar0] at hbk2; dsimp only at hbk2
         exact backed_mono_rc_pos hmap_rc hwf_all (fun _ hr => hr) hbk2
       | some p =>
-        rw [hpar] at hbk2
-        obtain ⟨pv, hpv_mem, hpv_id, hpv_no, hpv_pers, hpv_pos, hpv_bk⟩ := hbk2
-        have hbk' := backed_mono_rc_pos hmap_rc hwf_all (fun _ hr => hr) hpv_bk
-        by_cases hpid : pv.id = v'.id
-        · have hpv_eq : pv = v := rcVar_eq_of_mem_nodup hnodup hpv_mem hvm hpid
-          refine ⟨v', (RcCtx.put_mem_iff hnodup).mpr (Or.inl rfl),
-            by simp [v', ← hpv_eq, hpv_id], hno, hpers, Or.inl (by simp [v']; omega), hbk'⟩
-        · exact ⟨pv, (RcCtx.put_mem_iff hnodup).mpr (Or.inr ⟨hpv_mem, hpid⟩),
-            hpv_id, hpv_no, hpv_pers, hpv_pos, hbk'⟩
+        exact inc_parent_put_pres hnodup hvm hno hpers hn
+          (fun p' hp' => by
+            have hbk2' := hbk2
+            have hp0 : u0.parent? = some p' := hpar_e.symm.trans hp'
+            rw [hp0] at hbk2'; dsimp only at hbk2'
+            obtain ⟨pv, hm, hid, hn0, hp, hpos, hbk⟩ := hbk2'
+            exact ⟨pv, hm, hid, hn0, hp, hpos,
+              backed_mono_rc_pos hmap_rc hwf_all (fun _ hr => hr) hbk⟩)
+          p hpar
+  rw [RcCtx.put_mem_iff hnodup] at hu
+  rcases hu with rfl | ⟨hu_mem, hu_ne⟩
+  · exact mk_varInv hvm hlive rfl rfl rfl rfl rfl rfl rfl
+      (fun hex _ _ _ _ _ _ => by simp [v'] at hex) hulive
+  · refine mk_varInv hu_mem hulive rfl rfl rfl rfl rfl rfl rfl
+      (fun hex hns {pu wu bvu} _ hh hwu hex_u => ?_) hulive
+    obtain ⟨hxno, hxpers, hxown, hxo⟩ := hex_u hex
+    refine ⟨hxno, hxpers, hxown, fun hevu => ?_⟩
+    obtain ⟨o_u, ho_u, ho_ua, ho_urc⟩ := hxo hevu
+    have ho_uwf : o_u.Wf := hwf_all o_u ho_u
+    obtain ⟨_, _, _, hlive_ne, _⟩ := excl_disjoint_facts hinv hclean hpo hpcb hu_mem
+      hxno hxpers (hclean u hu_mem).2.2.2.2 hxown (hwu ▸ hh) ho_u ho_uwf ho_ua ho_urc
+    have hne_bv : bv ≠ o_u.addr := by
+      have hvid_ne : v.id ≠ u.id := fun h => hu_ne (by simpa [v', hxid] using h.symm)
+      have hnsv : !v.ty.isScalar = true := by
+        cases hs : v.ty.isScalar
+        · rfl
+        · exact absurd ((hclean v hvm).1.2 hs) (by simp [hno])
+      exact ho_ua ▸ hlive_ne v hvm hvid_ne hlive hnsv bv (hxid ▸ henvh)
+    obtain ⟨j, hj, hget_j⟩ := obj_mem_idx ho_u
+    have hjne : j ≠ idx := fun hjeq => by
+      subst hjeq; exact hne_bv (haddr.symm.trans (congrArg LcnfObj.addr hget_j))
+    exact ⟨o_u, (list_mem_set_iff hidx).mpr (Or.inr ⟨j, hj, hjne, hget_j⟩), ho_ua, ho_urc⟩
 
 /-- `SharedPredInv` preservation across heap-pointer `.inc`. -/
 public theorem inc_heap_sharedPredInv {rt : BitVec 64} {rf : RcFrame} {σ : HState}
@@ -761,6 +759,9 @@ public theorem inc_heap_sharedPredInv {rt : BitVec 64} {rf : RcFrame} {σ : HSta
     have hc := inc_frameHandles_count (n := n) hnodup hclean hget hno hpers henvh a
     simpa [hev] using hc
   have hp_old : p ∈ rf.ctx.sharedPreds := hp
+  obtain ⟨vb0, hgb0, hblive0⟩ := inc_shared_gb_old hnodup hget hlive v' hxid hgb hblive
+  have hopos_of : o.rc ≠ 0#32 → 0 < o.rc.toInt := fun hne0 =>
+    rc_toInt_pos_of_ne_zero howf.2.2.1 hne0
   by_cases hpx : p.2 = x
   · have hvpos : 0 < v.owned := by
       rcases hsp_x with hpos | hall
@@ -770,12 +771,6 @@ public theorem inc_heap_sharedPredInv {rt : BitVec 64} {rf : RcFrame} {σ : HSta
       rw [RcCtx.put_get? hnodup] at hgs
       have hvs_eq : v' = vs := by simpa [hpx, v', hxid] using hgs
       exact hvs_eq.symm
-    have hgb_old : ∃ vb0, rf.ctx.get? p.1 = some vb0 ∧ vb0.isLive = true := by
-      rw [RcCtx.put_get? hnodup] at hgb
-      by_cases hp1 : p.1 = v'.id
-      · simp [hp1] at hgb; subst hgb; exact ⟨v, (hp1.trans hxid).symm ▸ hget, hlive⟩
-      · simp [hp1] at hgb; exact ⟨vb, hgb, hblive⟩
-    obtain ⟨vb0, hgb0, hblive0⟩ := hgb_old
     have hsp_old := hsp p hp_old vb0 v hgb0 (hpx.symm ▸ hget) hblive0 hno hpers
     have hex_same : localHandlesExcept rf'.ctx rf.envH p.2 =
         localHandlesExcept rf.ctx rf.envH p.2 := by
@@ -785,66 +780,42 @@ public theorem inc_heap_sharedPredInv {rt : BitVec 64} {rf : RcFrame} {σ : HSta
       rw [hpx, hgs_eq]; simpa [v'] using henvh
     refine ⟨fun htag => ?_, fun htag _ => ?_⟩
     · obtain ⟨bvs, henvs, _, hrest⟩ := hsp_old.1 htag
-      have heq_bv : bvs = bv := by
-        have := (hpx ▸ henvh).symm.trans henvs; cases this; rfl
+      have heq_bv : bvs = bv := by have := (hpx ▸ henvh).symm.trans henvs; cases this; rfl
       rw [heq_bv] at hrest
       obtain ⟨hc0, o_s, ho_s, ho_sa, ho_src⟩ := hrest hvpos
       have ho_seq : o_s = o := obj_eq_of_addr_nodup hnodup_objs ho_s
         (List.getElem_mem hidx) (ho_sa.trans haddr.symm)
       rw [ho_seq] at ho_src
-      have hopos : 0 < o.rc.toInt := by
-        have := howf.2.2.1
-        have hne0 : o.rc ≠ 0#32 := by
-          intro h0; rw [h0] at ho_src
-          change (0#32).toNat = v.owned at ho_src
-          simp only [BitVec.toNat_ofNat, Nat.zero_mod] at ho_src
-          omega
-        exact rc_toInt_pos_of_ne_zero this hne0
+      have hopos : 0 < o.rc.toInt := hopos_of fun h0 => by
+        rw [h0] at ho_src; change (0#32).toNat = v.owned at ho_src
+        simp only [BitVec.toNat_ofNat, Nat.zero_mod] at ho_src; omega
       have hrc_eq : rc'.toNat = σ.objs[idx].rc.toNat + n := (hpos_rc' hopos).1
       have hoeq : o = σ.objs[idx] := rfl
       refine ⟨bv, henvh_s, hev, fun _ => ⟨?_, o.withRc rc', ?_, hoa, ?_⟩⟩
-      · rw [hnpre_eq bv, hex_same]
-        exact hc0
-      · dsimp only [σ']
-        exact List.mem_iff_getElem.mpr ⟨idx, hidx_len, by simp [o]⟩
+      · rw [hnpre_eq bv, hex_same]; exact hc0
+      · dsimp only [σ']; exact List.mem_iff_getElem.mpr ⟨idx, hidx_len, by simp [o]⟩
       · rw [LcnfObj.withRc, hrc_eq, ← hoeq, ho_src, hgs_eq]
     · obtain ⟨bvs, henvs, _, o_s, ho_s, ho_sa, horc⟩ := hsp_old.2 htag hvpos
-      have heq_bv : bvs = bv := by
-        have := (hpx ▸ henvh).symm.trans henvs; cases this; rfl
+      have heq_bv : bvs = bv := by have := (hpx ▸ henvh).symm.trans henvs; cases this; rfl
       rw [heq_bv] at ho_sa
       have ho_seq : o_s = o := obj_eq_of_addr_nodup hnodup_objs ho_s
         (List.getElem_mem hidx) (ho_sa.trans haddr.symm)
       rw [ho_seq] at horc
       refine ⟨bv, henvh_s, hev, o.withRc rc', ?_, hoa, ?_⟩
-      · dsimp only [σ']
-        exact List.mem_iff_getElem.mpr ⟨idx, hidx_len, by simp [o]⟩
+      · dsimp only [σ']; exact List.mem_iff_getElem.mpr ⟨idx, hidx_len, by simp [o]⟩
       · rcases horc with h0 | hlt
         · left; simp [LcnfObj.withRc, h0_rc' h0]
         · right
-          have hopos : 0 < o.rc.toInt := by
-            have := howf.2.2.1
-            have hne0 : o.rc ≠ 0#32 := by
-              intro h0'; rw [h0'] at hlt
-              change v.owned < (0#32).toNat at hlt
-              simp only [BitVec.toNat_ofNat, Nat.zero_mod] at hlt
-              omega
-            exact rc_toInt_pos_of_ne_zero this hne0
+          have hopos : 0 < o.rc.toInt := hopos_of fun h0' => by
+            rw [h0'] at hlt; change v.owned < (0#32).toNat at hlt
+            simp only [BitVec.toNat_ofNat, Nat.zero_mod] at hlt; omega
           have hrc_eq := (hpos_rc' hopos).1
           have hoeq : o = σ.objs[idx] := rfl
-          rw [LcnfObj.withRc, hrc_eq, ← hoeq, hgs_eq]
-          simp only [v']
-          omega
+          rw [LcnfObj.withRc, hrc_eq, ← hoeq, hgs_eq]; simp only [v']; omega
   · have hgs_old : rf.ctx.get? p.2 = some vs := by
       rw [RcCtx.put_get? hnodup] at hgs
       have hne : (p.2 == v'.id) = false := beq_false_of_ne (by simpa [v', hxid] using hpx)
-      simp [hne] at hgs
-      exact hgs
-    have hgb_old : ∃ vb0, rf.ctx.get? p.1 = some vb0 ∧ vb0.isLive = true := by
-      rw [RcCtx.put_get? hnodup] at hgb
-      by_cases hp1 : p.1 = v'.id
-      · simp [hp1] at hgb; subst hgb; exact ⟨v, (hp1.trans hxid).symm ▸ hget, hlive⟩
-      · simp [hp1] at hgb; exact ⟨vb, hgb, hblive⟩
-    obtain ⟨vb0, hgb0, hblive0⟩ := hgb_old
+      simp [hne] at hgs; exact hgs
     have hsp_old := hsp p hp_old vb0 vs hgb0 hgs_old hblive0 hsno hspers
     refine ⟨fun htag => ?_, fun htag hspos => ?_⟩
     · obtain ⟨bvs, henvs, hevs, hrest⟩ := hsp_old.1 htag
@@ -888,14 +859,9 @@ public theorem inc_heap_sharedPredInv {rt : BitVec 64} {rf : RcFrame} {σ : HSta
             apply obj_eq_of_addr_nodup hnodup_objs' ho_s'
             · exact List.mem_iff_getElem.mpr ⟨j, hidx_len, by simp [o]⟩
             · exact hdeq.1.trans (by rw [hoeq]; rfl)
-          have hopos : 0 < o.rc.toInt := by
-            have := howf.2.2.1
-            have hne0 : o.rc ≠ 0#32 := by
-              intro h0'; rw [hoeq, h0'] at hlt
-              change vs.owned < (0#32).toNat at hlt
-              simp only [BitVec.toNat_ofNat, Nat.zero_mod] at hlt
-              omega
-            exact rc_toInt_pos_of_ne_zero this hne0
+          have hopos : 0 < o.rc.toInt := hopos_of fun h0' => by
+            rw [hoeq, h0'] at hlt; change vs.owned < (0#32).toNat at hlt
+            simp only [BitVec.toNat_ofNat, Nat.zero_mod] at hlt; omega
           have hrc_eq := (hpos_rc' hopos).1
           have hoeq_j : o = σ.objs[j] := rfl
           rw [ho_seq, LcnfObj.withRc, hrc_eq, ← hoeq_j, ← hoeq]
@@ -946,13 +912,7 @@ public theorem inc_heap_rcInv {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 : HSta
   have hclean' : CleanVars rf'.ctx := cleanVars_put hnodup hclean hcv'
   have hpo' : ParentsOwned rf'.ctx := inc_parentsOwned hnodup hclean hpo hvm hno hpers hn
   have hnorc' : NoRcCorrect rf'.ctx := noRcCorrect_put hnodup hnorc (fun _ => hnorc v hvm hno)
-  have hmap_rc : ∀ q ∈ σ.objs, q.Wf → ∃ q' ∈ σ'.objs,
-      q'.addr = q.addr ∧ q'.childFields = q.childFields ∧
-      (q.rc = 0#32 → q'.rc = 0#32) ∧ (0 < q.rc.toInt → q'.rc ≠ 0#32) := by
-    intro q hq hqwf
-    obtain ⟨q', hq', hdeq, h0, hpos, _⟩ := hmap q hq hqwf
-    exact ⟨q', hq', hdeq.1, objDataEq_childFields hdeq, h0, fun hp h0' => by
-      have := hpos hp; simp [h0'] at this⟩
+  have hmap_rc := inc_hmap_rc hmap
   have hpcb' : ParentChildBacked rf' σ'.objs := by
     intro u hu hulive huno hupers hubor q hpar bvu henvu hevu
     rw [RcCtx.put_mem_iff hnodup] at hu
@@ -1059,13 +1019,14 @@ public theorem inc_step_ctx {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr 
             rf'.ctx = rf.ctx.put { v with owned := v.owned + n, excl := false }) →
       HWp Δh rt retTy J rf'.envH Qh Xh k σ') :
     HWp Δh rt retTy J rf.envH Qh Xh (LcCode.inc x n chk k) σ := by
-  rw [perceusCodeWf.eq_15] at hwf
-  rw [PRWp.eq_11] at hpr
-  rw [HWp.eq_11]
+  dsimp only [perceusCodeWf] at hwf
+  dsimp only [PRWp] at hpr
+  dsimp only [HWp]
   cases hget : rf.ctx.get? x with
-  | none => simp [hget] at hpr
+  | none => rw [hget] at hpr; cases hpr
   | some v =>
-    simp only [hget, Bool.and_eq_true, decide_eq_true_eq] at hwf hpr
+    rw [hget] at hwf hpr; dsimp only at hwf hpr
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf hpr
     rcases hwf with ⟨_, ⟨⟨⟨hlive, hw64⟩, hchk⟩, hrest⟩⟩
     have hnodup_objs := hinv.1.2
     have hwf_all := hinv.1.1.2.1
@@ -1075,41 +1036,31 @@ public theorem inc_step_ctx {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr 
       (RcCtx.get?_mem hget).2 ▸ henvh
     have htbv_x : rf.envH.getTypedBV64? x = some (v.ty, bv) :=
       (RcCtx.get?_mem hget).2 ▸ htbv
-    rw [htbv_x]
+    rw [htbv_x]; dsimp only
     by_cases hskip_v : (v.noRc || v.persistent || n == 0) = true
     · simp only [hskip_v, ite_true] at hrest hpr
-      by_cases hskip_ty : (!v.ty.needsRc || n == 0) = true
-      · simp only [hskip_ty, ite_true]
-        exact hk hrest hpr hinv hclean hpo hnorc hpcb hsth hhih hepres hres
-          (fun _ hq' q hq hqa => by
-            have hqwf := hwf_all q hq
-            have hqeq := obj_eq_of_addr_nodup hnodup_objs hq' hq hqa
-            rw [hqeq]; exact objDataEq_refl q hqwf)
+      have hstep_id : HWp Δh rt retTy J rf.envH Qh Xh k σ :=
+        hk hrest hpr hinv hclean hpo hnorc hpcb hsth hhih hepres hres
+          (objDataEq_refl_of_nodup hnodup_objs hwf_all)
           ⟨rfl, rfl, rfl, Or.inl ⟨v, hget, hskip_v, rfl⟩⟩
+      by_cases hskip_ty : (!v.ty.needsRc || n == 0) = true
+      · simp only [hskip_ty, ite_true]; exact hstep_id
       · simp [hskip_ty]
-        have hneeds : v.ty.needsRc = true := by
-          cases hnrc : v.ty.needsRc <;> simp_all
+        have hneeds : v.ty.needsRc = true := by cases hnrc : v.ty.needsRc <;> simp_all
         have hn0 : n ≠ 0 := by intro h0; simp [h0] at hskip_ty
         have hnonsc : ¬v.ty.isScalar = true := by
           cases hty : v.ty <;> simp_all [LcTy.needsRc, LcTy.isScalar]
         obtain ⟨_, _, _, hhu, _, hnon⟩ := hinv.2.2.2.1 v (RcCtx.get?_mem hget).1 hlive
         obtain ⟨bvv, hweq, hno_r, hpers_r, _⟩ := hnon hnonsc
-        have heq_bv : bv = bvv := by
-          have := henvh.symm.trans (hweq ▸ hhu); cases this; rfl
-        have hvp : v.noRc = true ∨ v.persistent = true := by
-          simp [hn0] at hskip_v; exact hskip_v
+        have heq_bv : bv = bvv := by have := henvh.symm.trans (hweq ▸ hhu); cases this; rfl
+        have htobj_skip : ∀ (hodd : bv &&& 1#64 ≠ 0#64),
+            chk = true ∧ v.ty = LcTy.tobject ∧ HWp Δh rt retTy J rf.envH Qh Xh k σ :=
+          fun hodd => ⟨hchk (by rw [tobject_of_ne_even hinv hget hlive hneeds henvh_x hodd]; rfl),
+            tobject_of_ne_even hinv hget hlive hneeds henvh_x hodd, hstep_id⟩
+        have hvp : v.noRc = true ∨ v.persistent = true := by simp [hn0] at hskip_v; exact hskip_v
         rcases hvp with hno | hpers
         · have hodd : bv &&& 1#64 ≠ 0#64 := heq_bv ▸ hno_r hno
-          have htobj : v.ty = LcTy.tobject :=
-            tobject_of_ne_even hinv hget hlive hneeds henvh_x hodd
-          simp [hodd]
-          exact ⟨hchk (by rw [htobj]; rfl), htobj,
-            hk hrest hpr hinv hclean hpo hnorc hpcb hsth hhih hepres hres
-              (fun _ hq' q hq hqa => by
-                have hqwf := hwf_all q hq
-                have hqeq := obj_eq_of_addr_nodup hnodup_objs hq' hq hqa
-                rw [hqeq]; exact objDataEq_refl q hqwf)
-              ⟨rfl, rfl, rfl, Or.inl ⟨v, hget, hskip_v, rfl⟩⟩⟩
+          simp [hodd]; exact htobj_skip hodd
         · by_cases hev : bv &&& 1#64 = 0#64
           · obtain ⟨o, ho, hoa, ho0⟩ := hpers_r hpers (heq_bv ▸ hev)
             obtain ⟨idx, hidx, hget_idx⟩ := obj_mem_idx ho
@@ -1117,33 +1068,19 @@ public theorem inc_step_ctx {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr 
             have hoset : σ.objs.set idx (o.withRc (if 0 < o.rc.toInt then
                 o.rc + BitVec.ofNat 32 n else o.rc)) = σ.objs := by
               have hweq : o.withRc o.rc = o := by cases o; rfl
-              simp only [hnot_pos, ite_false, hweq]
-              rw [← hget_idx]
-              simp [List.set_getElem_self]
+              simp only [hnot_pos, ite_false, hweq]; rw [← hget_idx]; simp [List.set_getElem_self]
             simp [hev]
-            refine ⟨idx, hidx, ?_, hwf_all _ (List.getElem_mem hidx), fun hp => ?_, ?_⟩
-            · simp [hget_idx, hoa, heq_bv]
-            · simp [hget_idx, ho0] at hp
-            · rw [show σ.objs[idx] = o from hget_idx, hoset]
-              exact hk hrest hpr hinv hclean hpo hnorc hpcb hsth hhih hepres hres
-                (objDataEq_refl_of_nodup hnodup_objs hwf_all)
-                ⟨rfl, rfl, rfl, Or.inl ⟨v, hget, hskip_v, rfl⟩⟩
-          · have htobj : v.ty = LcTy.tobject :=
-              tobject_of_ne_even hinv hget hlive hneeds henvh_x hev
-            simp [hev]
-            exact ⟨hchk (by rw [htobj]; rfl), htobj,
-              hk hrest hpr hinv hclean hpo hnorc hpcb hsth hhih hepres hres
-                (objDataEq_refl_of_nodup hnodup_objs hwf_all)
-                ⟨rfl, rfl, rfl, Or.inl ⟨v, hget, hskip_v, rfl⟩⟩⟩
+            refine ⟨idx, hidx, by simp [hget_idx, hoa, heq_bv],
+              hwf_all _ (List.getElem_mem hidx), fun hp => by simp [hget_idx, ho0] at hp,
+              by rw [show σ.objs[idx] = o from hget_idx, hoset]; exact hstep_id⟩
+          · simp [hev]; exact htobj_skip hev
     · simp [hskip_v] at hrest hpr
       have hskip_v' : v.noRc = false ∧ v.persistent = false ∧ (n == 0) = false := by
-        revert hskip_v
-        cases v.noRc <;> cases v.persistent <;> cases n == 0 <;> simp
+        revert hskip_v; cases v.noRc <;> cases v.persistent <;> cases n == 0 <;> simp
       obtain ⟨hno, hpers, hn0⟩ := hskip_v'
       have hn : 0 < n := by simp at hn0; omega
       have hneeds : v.ty.needsRc = true := hnorc v (RcCtx.get?_mem hget).1 hno
-      have hskip_ty : (!v.ty.needsRc || n == 0) = false := by
-        simp [hneeds, Nat.ne_of_gt hn]
+      have hskip_ty : (!v.ty.needsRc || n == 0) = false := by simp [hneeds, Nat.ne_of_gt hn]
       simp [hskip_ty]
       rcases hrest with ⟨hsp_x0, hwf_k⟩
       have hsp_x : 0 < v.owned ∨ (rf.ctx.sharedPreds.all (fun p => p.2 != x)) = true := by
@@ -1158,19 +1095,16 @@ public theorem inc_step_ctx {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr 
         have hnonsc : ¬v.ty.isScalar = true :=
           fun hs => by have := (hclean v (RcCtx.get?_mem hget).1).1.2 hs; simp [hno] at this
         simp only [ValRep, hnonsc] at hrep
-        obtain ⟨bvp, hwp, hrep_obj, _, _⟩ := hrep
-        cases hwp
+        obtain ⟨bvp, hwp, hrep_obj, _, _⟩ := hrep; cases hwp
         obtain ⟨o, ho, hoa⟩ := objRep_even_mem hrep_obj hev
         obtain ⟨idx, hidx, hget_idx⟩ := obj_mem_idx ho
-        have hbd_o : 0 < σ.objs[idx].rc.toInt → σ.objs[idx].rc.toNat + n < 2 ^ 31 - 1 := by
-          intro _
+        have hbd_o : 0 < σ.objs[idx].rc.toInt → σ.objs[idx].rc.toNat + n < 2 ^ 31 - 1 := fun _ => by
           have hle := le_maxObjRc_of_mem (List.getElem_mem hidx)
           have hle2 : maxObjRc σ.objs ≤ Nat.max 1 (maxObjRc σ.objs) := Nat.le_max_right _ _
-          have hmax := hres.2.2
-          omega
-        have hcore := inc_heap_rcInv hinv hclean hpo hnorc hpcb hsth hhih hepres
-          hget hlive hno hpers hn hsp_x henvh_x hev hidx (hget_idx ▸ hoa) hbd_o
-        obtain ⟨hinv', hclean', hpo', hnorc', hpcb', hsth', hhih', hepres'⟩ := hcore
+          have hmax := hres.2.2; omega
+        obtain ⟨hinv', hclean', hpo', hnorc', hpcb', hsth', hhih', hepres'⟩ :=
+          inc_heap_rcInv hinv hclean hpo hnorc hpcb hsth hhih hepres
+            hget hlive hno hpers hn hsp_x henvh_x hev hidx (hget_idx ▸ hoa) hbd_o
         let o0 := σ.objs[idx]
         let rc' := if 0 < o0.rc.toInt then o0.rc + BitVec.ofNat 32 n else o0.rc
         let σ' : HState :=
@@ -1179,18 +1113,13 @@ public theorem inc_step_ctx {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr 
         have hres' : ResStateInv σ' rem wr (rcr - n) := by
           refine ⟨hres.1, by simpa [σ'] using hres.2.1, ?_⟩
           by_cases hopos : 0 < o0.rc.toInt
-          · simpa [σ', rc', hopos, o0] using
-              maxObjRc_set_inc_lt hidx hnrcr hres.2.2
-          · have hrc'_le : ∀ (hidx' : idx < σ.objs.length),
-                (o0.withRc rc').rc.toNat ≤ σ.objs[idx].rc.toNat := by
-              intro _; simp [LcnfObj.withRc, rc', hopos, o0]
-            have hle_m := maxObjRc_set_le σ.objs idx (o0.withRc rc') hrc'_le
+          · simpa [σ', rc', hopos, o0] using maxObjRc_set_inc_lt hidx hnrcr hres.2.2
+          · have hle_m := maxObjRc_set_le σ.objs idx (o0.withRc rc') fun _ => by
+              simp [LcnfObj.withRc, rc', hopos, o0]
             have hmax_le : Nat.max 1 (maxObjRc (σ.objs.set idx (o0.withRc rc'))) ≤
                 Nat.max 1 (maxObjRc σ.objs) :=
               Nat.max_le.mpr ⟨Nat.le_max_left _ _, Nat.le_trans hle_m (Nat.le_max_right _ _)⟩
-            have := hres.2.2
-            simp only [σ']
-            omega
+            have := hres.2.2; simp only [σ']; omega
         have hdeq_fn : ∀ q' ∈ σ'.objs, ∀ q ∈ σ.objs, q'.addr = q.addr → ObjDataEq q q' :=
           objDataEq_of_set_withRc hnodup_objs hwf_all hidx (by
             have hq'in : o0.withRc rc' ∈ σ'.objs := by
