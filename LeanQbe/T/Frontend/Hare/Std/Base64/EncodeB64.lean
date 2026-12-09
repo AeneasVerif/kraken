@@ -686,7 +686,8 @@ public theorem wp_boolNot {retTy : HareTy} {ρ : _} {Q : Post .bool} {Qret : Pos
     {A : AbortPost} (e : Expr Val Label FnSpec retTy .bool) (m : _root_.Mem 64)
     (hE : Expr.Wp ρ (fun b m' => Q (!b) m') Qret A e m) :
     Expr.Wp ρ Q Qret A (.unop .boolNot e) m := by
-  simpa only [Expr.Wp, UnOp.wp, UnOp.eval] using hE
+  dsimp only [Expr.Wp, UnOp.wp, UnOp.eval]
+  exact hE
 
 public theorem wp_sliceStore_const {retTy : HareTy} {dst : SliceVal} {pref ys : List UInt8}
     {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64} {Q : Post .void} {Qret : Post retTy}
@@ -704,13 +705,15 @@ public theorem wp_mkTagged_const {retTy errT : HareTy} {ts : List HareTy} {ρ : 
     (mem : Member errT ts) (v : Val errT) (m : _root_.Mem 64)
     (hQ : Q (ValTagged.inj mem v) m) :
     Expr.Wp ρ Q Qret A (Expr.mkTagged mem (.const v)) m := by
-  simpa only [Expr.mkTagged, Expr.Wp, CastOp.wp] using hQ
+  dsimp only [Expr.mkTagged, Expr.Wp, CastOp.wp]
+  exact hQ
 
 public theorem wp_mkTagged_var {retTy t : HareTy} {ts : List HareTy} {ρ : _}
     {Q : Post (.tagged ts)} {Qret : Post retTy} {A : AbortPost}
     (mem : Member t ts) (v : Val t) (m : _root_.Mem 64) (hQ : Q (ValTagged.inj mem v) m) :
     Expr.Wp ρ Q Qret A (Expr.mkTagged mem (.var v)) m := by
-  simpa only [Expr.mkTagged, Expr.Wp, CastOp.wp] using hQ
+  dsimp only [Expr.mkTagged, Expr.Wp, CastOp.wp]
+  exact hQ
 
 public theorem wp_encOvf_edge {retTy : HareTy} {ρ : _} {Q : Post .bool} {Qret : Post retTy}
     {A : AbortPost} (usePad : Bool) (q r cq cr : Val .size) (m : _root_.Mem 64)

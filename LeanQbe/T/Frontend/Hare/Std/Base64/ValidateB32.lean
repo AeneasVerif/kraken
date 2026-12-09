@@ -75,23 +75,20 @@ public theorem b32DecodeBytes_badLen (isHex usePad : Bool) :
     b32DecodeBytes isHex usePad bs = none
   | [], hne, _ => absurd rfl hne
   | [_], _, _ => by cases usePad <;> rfl
-  | [_, _], _, hBad => by
-    cases usePad <;> simp at hBad; unfold b32DecodeBytes; simp
+  | [_, _], _, hBad => by cases usePad <;> simp at hBad; rfl
   | [_, _, _], _, _ => by cases usePad <;> rfl
-  | [_, _, _, _], _, hBad => by
-    cases usePad <;> simp at hBad; unfold b32DecodeBytes; simp
-  | [_, _, _, _, _], _, hBad => by
-    cases usePad <;> simp at hBad; unfold b32DecodeBytes; simp
+  | [_, _, _, _], _, hBad => by cases usePad <;> simp at hBad; rfl
+  | [_, _, _, _, _], _, hBad => by cases usePad <;> simp at hBad; rfl
   | [_, _, _, _, _, _], _, _ => by cases usePad <;> rfl
-  | [_, _, _, _, _, _, _], _, hBad => by
-    cases usePad <;> simp at hBad; unfold b32DecodeBytes; simp
+  | [_, _, _, _, _, _, _], _, hBad => by cases usePad <;> simp at hBad; rfl
   | a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: a7 :: rest, _, hBad => by
     cases hP : usePad
     · simp only [hP, Bool.false_eq_true, ↓reduceIte] at hBad
       have hneR : rest ≠ [] := by intro h; subst h; simp at hBad
       have ih := b32DecodeBytes_badLen isHex false rest hneR
         (by simp only [Bool.false_eq_true, ↓reduceIte, List.length_cons] at hBad ⊢; omega)
-      simp only [b32DecodeBytes, Bool.and_false, Bool.false_eq_true, ↓reduceIte, ih]
+      dsimp only [b32DecodeBytes]
+      simp only [Bool.and_false, Bool.false_eq_true, ↓reduceIte, ih]
       cases b32DecodeChar isHex a0 <;> first | rfl |
       cases b32DecodeChar isHex a1 <;> first | rfl |
       cases b32DecodeChar isHex a2 <;> first | rfl |
@@ -105,7 +102,8 @@ public theorem b32DecodeBytes_badLen (isHex usePad : Bool) :
       have hEmp : rest.isEmpty = false := List.isEmpty_eq_false_iff.mpr hneR
       have ih := b32DecodeBytes_badLen isHex true rest hneR
         (by simp only [↓reduceIte, List.length_cons] at hBad ⊢; omega)
-      simp only [b32DecodeBytes, Bool.and_true, hEmp, Bool.false_eq_true, ↓reduceIte, ih]
+      dsimp only [b32DecodeBytes]
+      simp only [Bool.and_true, hEmp, Bool.false_eq_true, ↓reduceIte, ih]
       cases b32DecodeChar isHex a0 <;> first | rfl |
       cases b32DecodeChar isHex a1 <;> first | rfl |
       cases b32DecodeChar isHex a2 <;> first | rfl |
@@ -219,7 +217,7 @@ private theorem b32Dec3_spec (isHex : Bool) (c0 c1 c2 c3 c4 : UInt8) :
       (d4.toNat % 2 = 0 → ∃ bs, b32Dec3 isHex c0 c1 c2 c3 c4 = some bs ∧ bs.length = 3)) := by
   constructor
   · intro hbad
-    simp only [b32Dec3]
+    dsimp only [b32Dec3]
     cases h0 : b32DecodeChar isHex c0 <;> first | rfl |
     cases h1 : b32DecodeChar isHex c1 <;> first | rfl |
     cases h2 : b32DecodeChar isHex c2 <;> first | rfl |
@@ -228,7 +226,8 @@ private theorem b32Dec3_spec (isHex : Bool) (c0 c1 c2 c3 c4 : UInt8) :
     (rcases hbad with h | h | h | h | h
       <;> simp [h0, h1, h2, h3, h4] at h)
   · intro d0 d1 d2 d3 d4 h0 h1 h2 h3 h4
-    simp only [b32Dec3, h0, h1, h2, h3, h4]
+    dsimp only [b32Dec3]
+    simp only [h0, h1, h2, h3, h4]
     constructor
     · intro hne; simp [beq_false_of_ne hne]
     · intro hz; simp [hz]
@@ -247,7 +246,7 @@ private theorem b32Dec4_spec (isHex : Bool) (c0 c1 c2 c3 c4 c5 c6 : UInt8) :
       (d6.toNat % 8 = 0 → ∃ bs, b32Dec4 isHex c0 c1 c2 c3 c4 c5 c6 = some bs ∧ bs.length = 4)) := by
   constructor
   · intro hbad
-    simp only [b32Dec4]
+    dsimp only [b32Dec4]
     cases h0 : b32DecodeChar isHex c0 <;> first | rfl |
     cases h1 : b32DecodeChar isHex c1 <;> first | rfl |
     cases h2 : b32DecodeChar isHex c2 <;> first | rfl |
@@ -258,7 +257,8 @@ private theorem b32Dec4_spec (isHex : Bool) (c0 c1 c2 c3 c4 c5 c6 : UInt8) :
     (rcases hbad with h | h | h | h | h | h | h
       <;> simp [h0, h1, h2, h3, h4, h5, h6] at h)
   · intro d0 d1 d2 d3 d4 d5 d6 h0 h1 h2 h3 h4 h5 h6
-    simp only [b32Dec4, h0, h1, h2, h3, h4, h5, h6]
+    dsimp only [b32Dec4]
+    simp only [h0, h1, h2, h3, h4, h5, h6]
     constructor
     · intro hne; simp [beq_false_of_ne hne]
     · intro hz; simp [hz]
@@ -272,9 +272,10 @@ private theorem b32Tail2_spec (isHex usePad : Bool) (c0 c1 : UInt8) (t : List UI
       (d1.toNat % 4 = 0 → ∃ bs, b32DecodeBytes isHex usePad t = some bs ∧ bs.length = 1)) := by
   cases usePad
   · simp at ht; subst ht
-    simpa [b32DecodeBytes] using b32Dec1_spec isHex c0 c1
+    dsimp only [b32DecodeBytes]; exact b32Dec1_spec isHex c0 c1
   · simp at ht; subst ht
-    simpa [b32DecodeBytes, List.isEmpty_nil] using b32Dec1_spec isHex c0 c1
+    dsimp only [b32DecodeBytes, List.isEmpty_nil]
+    simpa using b32Dec1_spec isHex c0 c1
 
 private theorem b32_ne61_of_some {isHex : Bool} {c d : UInt8}
     (h : b32DecodeChar isHex c = some d) : c ≠ 61 := by
@@ -292,21 +293,22 @@ private theorem b32Tail4_spec (isHex usePad : Bool) (c0 c1 c2 c3 : UInt8) (t : L
       (d3.toNat % 16 = 0 → ∃ bs, b32DecodeBytes isHex usePad t = some bs ∧ bs.length = 2)) := by
   cases usePad
   · simp at ht; subst ht
-    simpa [b32DecodeBytes] using b32Dec2_spec isHex c0 c1 c2 c3
+    dsimp only [b32DecodeBytes]; exact b32Dec2_spec isHex c0 c1 c2 c3
   · simp at ht; subst ht
     have hsp := b32Dec2_spec isHex c0 c1 c2 c3
+    dsimp only [b32DecodeBytes, List.isEmpty_nil]
     constructor
     · intro hbad
       by_cases h2 : c2 = 61
       · have h3 : c3 ≠ 61 := fun h => absurd ⟨h2, h⟩ (hne23 rfl)
-        simp [b32DecodeBytes, List.isEmpty_nil, h2, h3, b32DecodeChar_pad]
+        simp [h2, h3, b32DecodeChar_pad]
       · by_cases h3 : c3 = 61
-        · simp [b32DecodeBytes, List.isEmpty_nil, h2, h3, b32DecodeChar_pad]
-        · simp [b32DecodeBytes, List.isEmpty_nil, h2, h3, hsp.1 hbad]
+        · simp [h2, h3, b32DecodeChar_pad]
+        · simp [h2, h3, hsp.1 hbad]
     · intro d0 d1 d2 d3 h0 h1 h2 h3
       have hn2 : c2 ≠ 61 := b32_ne61_of_some h2
       have hn3 : c3 ≠ 61 := b32_ne61_of_some h3
-      simpa [b32DecodeBytes, List.isEmpty_nil, hn2, hn3] using hsp.2 d0 d1 d2 d3 h0 h1 h2 h3
+      simpa [hn2, hn3] using hsp.2 d0 d1 d2 d3 h0 h1 h2 h3
 
 private theorem b32Tail5_spec (isHex usePad : Bool) (c0 c1 c2 c3 c4 : UInt8) (t : List UInt8)
     (ht : if usePad then t = [c0, c1, c2, c3, c4, 61, 61, 61] else t = [c0, c1, c2, c3, c4])
@@ -322,22 +324,22 @@ private theorem b32Tail5_spec (isHex usePad : Bool) (c0 c1 c2 c3 c4 : UInt8) (t 
       (d4.toNat % 2 = 0 → ∃ bs, b32DecodeBytes isHex usePad t = some bs ∧ bs.length = 3)) := by
   cases usePad
   · simp at ht; subst ht
-    simpa [b32DecodeBytes] using b32Dec3_spec isHex c0 c1 c2 c3 c4
+    dsimp only [b32DecodeBytes]; exact b32Dec3_spec isHex c0 c1 c2 c3 c4
   · simp at ht; subst ht
     have hn4 : c4 ≠ 61 := hne4 rfl
     have hsp := b32Dec3_spec isHex c0 c1 c2 c3 c4
+    dsimp only [b32DecodeBytes, List.isEmpty_nil]
     constructor
     · intro hbad
       by_cases h2 : c2 = 61
-      · simp [b32DecodeBytes, List.isEmpty_nil, h2, hn4, b32DecodeChar_pad]
+      · simp [h2, hn4, b32DecodeChar_pad]
       · by_cases h3 : c3 = 61
-        · simp [b32DecodeBytes, List.isEmpty_nil, h2, h3, hn4, b32DecodeChar_pad]
-        · simp [b32DecodeBytes, List.isEmpty_nil, h2, h3, hn4, hsp.1 hbad]
+        · simp [h2, h3, hn4, b32DecodeChar_pad]
+        · simp [h2, h3, hn4, hsp.1 hbad]
     · intro d0 d1 d2 d3 d4 h0 h1 h2 h3 h4
       have hn2 : c2 ≠ 61 := b32_ne61_of_some h2
       have hn3 : c3 ≠ 61 := b32_ne61_of_some h3
-      simpa [b32DecodeBytes, List.isEmpty_nil, hn2, hn3, hn4] using
-        hsp.2 d0 d1 d2 d3 d4 h0 h1 h2 h3 h4
+      simpa [hn2, hn3, hn4] using hsp.2 d0 d1 d2 d3 d4 h0 h1 h2 h3 h4
 
 private theorem b32Tail7_spec (isHex usePad : Bool) (c0 c1 c2 c3 c4 c5 c6 : UInt8) (t : List UInt8)
     (ht : if usePad then t = [c0, c1, c2, c3, c4, c5, c6, 61] else t = [c0, c1, c2, c3, c4, c5, c6])
@@ -355,41 +357,42 @@ private theorem b32Tail7_spec (isHex usePad : Bool) (c0 c1 c2 c3 c4 c5 c6 : UInt
       (d6.toNat % 8 = 0 → ∃ bs, b32DecodeBytes isHex usePad t = some bs ∧ bs.length = 4)) := by
   cases usePad
   · simp at ht; subst ht
-    simpa [b32DecodeBytes] using b32Dec4_spec isHex c0 c1 c2 c3 c4 c5 c6
+    dsimp only [b32DecodeBytes]; exact b32Dec4_spec isHex c0 c1 c2 c3 c4 c5 c6
   · simp at ht; subst ht
     have hsp := b32Dec4_spec isHex c0 c1 c2 c3 c4 c5 c6
     have hn56 : c5 ≠ 61 ∨ c6 ≠ 61 := by
       by_cases h5 : c5 = 61
       · right; exact fun h6 => absurd ⟨h5, h6⟩ (hne56 rfl)
       · left; exact h5
+    dsimp only [b32DecodeBytes, List.isEmpty_nil]
     constructor
     · intro hbad
       rcases hn56 with h5 | h6
       · by_cases h2 : c2 = 61
-        · simp [b32DecodeBytes, List.isEmpty_nil, h2, h5, b32DecodeChar_pad]
+        · simp [h2, h5, b32DecodeChar_pad]
         · by_cases h3 : c3 = 61
-          · simp [b32DecodeBytes, List.isEmpty_nil, h2, h3, h5, b32DecodeChar_pad]
+          · simp [h2, h3, h5, b32DecodeChar_pad]
           · by_cases h4 : c4 = 61
-            · simp [b32DecodeBytes, List.isEmpty_nil, h2, h3, h4, h5, b32DecodeChar_pad]
+            · simp [h2, h3, h4, h5, b32DecodeChar_pad]
             · by_cases h6 : c6 = 61
-              · simp [b32DecodeBytes, List.isEmpty_nil, h2, h3, h4, h5, h6, b32DecodeChar_pad]
-              · simp [b32DecodeBytes, List.isEmpty_nil, h2, h3, h4, h5, h6, hsp.1 hbad]
+              · simp [h2, h3, h4, h5, h6, b32DecodeChar_pad]
+              · simp [h2, h3, h4, h5, h6, hsp.1 hbad]
       · by_cases h2 : c2 = 61
-        · simp [b32DecodeBytes, List.isEmpty_nil, h2, h6, b32DecodeChar_pad]
+        · simp [h2, h6, b32DecodeChar_pad]
         · by_cases h3 : c3 = 61
-          · simp [b32DecodeBytes, List.isEmpty_nil, h2, h3, h6, b32DecodeChar_pad]
+          · simp [h2, h3, h6, b32DecodeChar_pad]
           · by_cases h4 : c4 = 61
-            · simp [b32DecodeBytes, List.isEmpty_nil, h2, h3, h4, h6, b32DecodeChar_pad]
+            · simp [h2, h3, h4, h6, b32DecodeChar_pad]
             · by_cases h5 : c5 = 61
-              · simp [b32DecodeBytes, List.isEmpty_nil, h2, h3, h4, h5, h6, b32DecodeChar_pad]
-              · simp [b32DecodeBytes, List.isEmpty_nil, h2, h3, h4, h5, h6, hsp.1 hbad]
+              · simp [h2, h3, h4, h5, h6, b32DecodeChar_pad]
+              · simp [h2, h3, h4, h5, h6, hsp.1 hbad]
     · intro d0 d1 d2 d3 d4 d5 d6 h0 h1 h2 h3 h4 h5 h6
       have hn2 : c2 ≠ 61 := b32_ne61_of_some h2
       have hn3 : c3 ≠ 61 := b32_ne61_of_some h3
       have hn4 : c4 ≠ 61 := b32_ne61_of_some h4
       have hn5 : c5 ≠ 61 := b32_ne61_of_some h5
       have hn6 : c6 ≠ 61 := b32_ne61_of_some h6
-      simpa [b32DecodeBytes, List.isEmpty_nil, hn2, hn3, hn4, hn5, hn6] using
+      simpa [hn2, hn3, hn4, hn5, hn6] using
         hsp.2 d0 d1 d2 d3 d4 d5 d6 h0 h1 h2 h3 h4 h5 h6
 
 private theorem b32Tail8_spec (isHex : Bool) (c0 c1 c2 c3 c4 c5 c6 c7 : UInt8) (hne7 : c7 ≠ 61) :
@@ -406,10 +409,10 @@ private theorem b32Tail8_spec (isHex : Bool) (c0 c1 c2 c3 c4 c5 c6 c7 : UInt8) (
       ∃ bs, b32DecodeBytes isHex true [c0, c1, c2, c3, c4, c5, c6, c7] = some bs ∧
         bs.length = 5) := by
   have hc7 : (c7 == 61) = false := beq_false_of_ne hne7
+  dsimp only [b32DecodeBytes, List.isEmpty_nil]
   constructor
   · intro hbad
-    simp only [b32DecodeBytes, List.isEmpty_nil, Bool.true_and, hc7, Bool.and_false,
-      Bool.false_eq_true, ↓reduceIte]
+    simp only [Bool.true_and, hc7, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
     cases h0 : b32DecodeChar isHex c0 <;> first | rfl |
     cases h1 : b32DecodeChar isHex c1 <;> first | rfl |
     cases h2 : b32DecodeChar isHex c2 <;> first | rfl |
@@ -421,12 +424,13 @@ private theorem b32Tail8_spec (isHex : Bool) (c0 c1 c2 c3 c4 c5 c6 c7 : UInt8) (
     (rcases hbad with h | h | h | h | h | h | h | h
       <;> simp [h0, h1, h2, h3, h4, h5, h6, h7] at h)
   · intro d0 d1 d2 d3 d4 d5 d6 d7 h0 h1 h2 h3 h4 h5 h6 h7
-    simp [b32DecodeBytes, hc7, h0, h1, h2, h3, h4, h5, h6, h7]
+    simp [hc7, h0, h1, h2, h3, h4, h5, h6, h7]
 
 private theorem wp_cmpU8_eq {retTy : HareTy} {ρ : _} {Q : Post .bool} {Qret : Post retTy}
     {A : AbortPost} (a b : Val .u8) (m : _root_.Mem 64) (hQ : Q (a == b) m) :
     Expr.Wp ρ Q Qret A (Builders.cmp .eq (.var a) (u8 b)) m := by
-  simpa only [Expr.Wp, BinOp.wp, HareCmp.evalBits] using hQ
+  dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
+  exact hQ
 
 private theorem wp_nc_b32 {retTy : HareTy} {Q : Post .size} {Qret : Post retTy}
     {A : AbortPost} {src : SliceVal} {sbs : List UInt8} {R : _root_.Mem 64 → Prop}
@@ -1008,7 +1012,7 @@ private theorem b32Validate_raw_tail_wp {retTy : HareTy}
       have hDrop0 : sbs.drop (8 * fbBV.toNat) = [] := by
         rw [hfbNat]
         exact List.drop_eq_nil_of_le (by omega)
-      have hOut := hSp' (some []) (by rw [hDrop0]; simp [b32DecodeBytes])
+      have hOut := hSp' (some []) (by rw [hDrop0]; rfl)
       simp only [List.append_nil] at hOut
       have hLenEq : pref.length = fOutBV.toNat := by rw [hPrefLen, hfOutNat]
       have hLeSbs : pref.length ≤ sbs.length := by omega

@@ -966,35 +966,35 @@ private theorem endianPutStep_wp {retTy : HareTy} (isBig : Bool) (it : IntTy) (n
           exact hkLt
         dsimp only [Expr.Wp]
         simp only [hkS, ↓reduceIte]
-        split
-        · next hsh0 =>
-            have hshEq : endianShift isBig nBytes k = 0 := beq_iff_eq.mp hsh0
-            dsimp only [Expr.Wp, CastOp.wp]
-            unfold evalIntCast
-            simp only [hsig, Bool.false_eq_true, ↓reduceIte]
-            obtain ⟨p, hpData, hok, hm1⟩ :=
-              store_sliceBytes (v.setWidth 8) (hlenCur ▸ hkLt) hmCur
-            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk64]
-            refine ⟨p, hpData, hok, hQ1 _ ?_⟩
-            simpa [hshEq] using hm1
-        · next hshNe =>
-            have hshLt : endianShift isBig nBytes k < it.width :=
-              hw ▸ endianShift_lt isBig (by omega)
-            have hshLt32 : endianShift isBig nBytes k < 2 ^ 32 :=
-              Nat.lt_trans hshLt (by cases it <;> decide)
-            dsimp only [Expr.Wp, CastOp.wp, BinOp.wp, shrWp, IntTy.isSigned]
-            intro r hr
-            have hkSh : (BitVec.ofNat 32 (endianShift isBig nBytes k)).toNat < it.width := by
-              simpa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hshLt32] using hshLt
-            rw [hr hkSh]
-            unfold evalShrExact evalIntCast
-            simp only [hsig, Bool.false_eq_true, ↓reduceIte, BitVec.toNat_ofNat,
-              Nat.mod_eq_of_lt hshLt32]
-            obtain ⟨p, hpData, hok, hm1⟩ :=
-              store_sliceBytes ((v >>> endianShift isBig nBytes k).setWidth 8)
-                (hlenCur ▸ hkLt) hmCur
-            rw [Nat.mod_eq_of_lt hk64]
-            exact ⟨p, hpData, hok, hQ1 _ hm1⟩
+        by_cases hsh0 : (endianShift isBig nBytes k == 0) = true
+        · simp only [hsh0, ↓reduceIte]
+          have hshEq : endianShift isBig nBytes k = 0 := beq_iff_eq.mp hsh0
+          dsimp only [Expr.Wp, CastOp.wp]
+          unfold evalIntCast
+          simp only [hsig, Bool.false_eq_true, ↓reduceIte]
+          obtain ⟨p, hpData, hok, hm1⟩ :=
+            store_sliceBytes (v.setWidth 8) (hlenCur ▸ hkLt) hmCur
+          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk64]
+          refine ⟨p, hpData, hok, hQ1 _ ?_⟩
+          simpa [hshEq] using hm1
+        · simp only [hsh0]
+          have hshLt : endianShift isBig nBytes k < it.width :=
+            hw ▸ endianShift_lt isBig (by omega)
+          have hshLt32 : endianShift isBig nBytes k < 2 ^ 32 :=
+            Nat.lt_trans hshLt (by cases it <;> decide)
+          dsimp only [Expr.Wp, CastOp.wp, BinOp.wp, shrWp, IntTy.isSigned]
+          intro r hr
+          have hkSh : (BitVec.ofNat 32 (endianShift isBig nBytes k)).toNat < it.width := by
+            simpa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hshLt32] using hshLt
+          rw [hr hkSh]
+          unfold evalShrExact evalIntCast
+          simp only [hsig, Bool.false_eq_true, ↓reduceIte, BitVec.toNat_ofNat,
+            Nat.mod_eq_of_lt hshLt32]
+          obtain ⟨p, hpData, hok, hm1⟩ :=
+            store_sliceBytes ((v >>> endianShift isBig nBytes k).setWidth 8)
+              (hlenCur ▸ hkLt) hmCur
+          rw [Nat.mod_eq_of_lt hk64]
+          exact ⟨p, hpData, hok, hQ1 _ hm1⟩
       cases k with
       | zero =>
           apply hstep bs m Q rfl hm
