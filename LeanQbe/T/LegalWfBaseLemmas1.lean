@@ -19,132 +19,146 @@ Proves the three main theorems for `Func.legal` using `Wf.induct`:
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T
 
 /-! ## Section 1: Target capability, `minGe` / `widenWidth`, and `chunkBytes` lemmas -/
 
-theorem minGe_mem {n w : Nat} : ∀ {ws : List Nat}, minGe n ws = some w → w ∈ ws
-  | [], h => by simp [minGe] at h
+public theorem minGe_mem {n w : Nat} : ∀ {ws : List Nat}, minGe n ws = some w → w ∈ ws
+  | [], h => by cases h
   | x :: ws, h => by
-    simp only [minGe] at h
+    dsimp only [minGe] at h
     cases hrec : minGe n ws with
     | none =>
       rw [hrec] at h
+      dsimp only at h
       by_cases hnx : n ≤ x
-      · simp only [hnx, ↓reduceIte, Option.some.injEq] at h
-        subst h; exact List.mem_cons_self
-      · simp [hnx] at h
+      · rw [ite_eq_left hnx] at h
+        cases h; exact List.mem_cons_self
+      · rw [ite_eq_right hnx] at h; cases h
     | some best =>
       rw [hrec] at h
-      by_cases hc : (n ≤ x && x < best) = true
-      · simp only [hc, ↓reduceIte, Option.some.injEq] at h
-        subst h; exact List.mem_cons_self
-      · simp only [hc, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h
-        subst h; exact List.mem_cons_of_mem _ (minGe_mem hrec)
-
-theorem minGe_le {n w : Nat} : ∀ {ws : List Nat}, minGe n ws = some w → n ≤ w
-  | [], h => by simp [minGe] at h
-  | x :: ws, h => by
-    simp only [minGe] at h
-    cases hrec : minGe n ws with
-    | none =>
-      rw [hrec] at h
-      by_cases hnx : n ≤ x
-      · simp only [hnx, ↓reduceIte, Option.some.injEq] at h
-        subst h; exact hnx
-      · simp [hnx] at h
-    | some best =>
-      rw [hrec] at h
+      dsimp only at h
       by_cases hc : (decide (n ≤ x) && decide (x < best)) = true
-      · simp only [hc, ↓reduceIte, Option.some.injEq] at h
-        subst h
-        simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-        exact hc.1
-      · simp only [hc, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h
-        subst h; exact minGe_le hrec
+      · rw [ite_eq_left hc] at h
+        cases h; exact List.mem_cons_self
+      · rw [ite_eq_right hc] at h
+        cases h; exact List.mem_cons_of_mem _ (minGe_mem hrec)
+
+public theorem minGe_le {n w : Nat} : ∀ {ws : List Nat}, minGe n ws = some w → n ≤ w
+  | [], h => by cases h
+  | x :: ws, h => by
+    dsimp only [minGe] at h
+    cases hrec : minGe n ws with
+    | none =>
+      rw [hrec] at h
+      dsimp only at h
+      by_cases hnx : n ≤ x
+      · rw [ite_eq_left hnx] at h
+        cases h; exact hnx
+      · rw [ite_eq_right hnx] at h; cases h
+    | some best =>
+      rw [hrec] at h
+      dsimp only at h
+      by_cases hc : (decide (n ≤ x) && decide (x < best)) = true
+      · rw [ite_eq_left hc] at h
+        cases h
+        exact of_decide_eq_true (Bool.and_eq_true _ _ |>.mp hc).1
+      · rw [ite_eq_right hc] at h
+        cases h; exact minGe_le hrec
 
 private theorem minGe_none_not_le {n : Nat} :
     ∀ {ws : List Nat}, minGe n ws = none → ∀ z ∈ ws, ¬ n ≤ z
   | [], _, _, hz, _ => by cases hz
   | u :: us, h0, z, hz, hnz => by
-    simp only [minGe] at h0
+    dsimp only [minGe] at h0
     cases hu : minGe n us with
     | none =>
       rw [hu] at h0
+      dsimp only at h0
       by_cases hnu : n ≤ u
-      · simp [hnu] at h0
+      · rw [ite_eq_left hnu] at h0; cases h0
       · rcases List.mem_cons.1 hz with rfl | hz'
         · exact hnu hnz
         · exact minGe_none_not_le hu z hz' hnz
     | some b =>
       rw [hu] at h0
-      by_cases hc : (decide (n ≤ u) && decide (u < b)) = true <;> simp [hc] at h0
+      dsimp only at h0
+      by_cases hc : (decide (n ≤ u) && decide (u < b)) = true
+      · rw [ite_eq_left hc] at h0; cases h0
+      · rw [ite_eq_right hc] at h0; cases h0
 
-theorem minGe_le_of_mem {n w x : Nat} :
+public theorem minGe_le_of_mem {n w x : Nat} :
     ∀ {ws : List Nat}, x ∈ ws → n ≤ x → minGe n ws = some w → w ≤ x
   | [], hx, _, _ => by cases hx
   | y :: ws, hx, hnx, hw => by
-    simp only [minGe] at hw
+    dsimp only [minGe] at hw
     cases hrec : minGe n ws with
     | none =>
       rw [hrec] at hw
+      dsimp only at hw
       rcases List.mem_cons.1 hx with rfl | hx'
-      · simp only [hnx, ↓reduceIte, Option.some.injEq] at hw
-        subst hw; exact Nat.le_refl _
+      · rw [ite_eq_left hnx] at hw
+        cases hw; exact Nat.le_refl _
       · exact absurd hnx (minGe_none_not_le hrec x hx')
     | some best =>
       rw [hrec] at hw
+      dsimp only at hw
       by_cases hc : (decide (n ≤ y) && decide (y < best)) = true
-      · simp only [hc, ↓reduceIte, Option.some.injEq] at hw
-        subst hw
+      · rw [ite_eq_left hc] at hw
+        cases hw
         have hlt := of_decide_eq_true (Bool.and_eq_true _ _ |>.mp hc).2
         rcases List.mem_cons.1 hx with rfl | hx'
         · exact Nat.le_refl _
         · exact Nat.le_of_lt (Nat.lt_of_lt_of_le hlt (minGe_le_of_mem hx' hnx hrec))
-      · simp only [hc, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hw
-        subst hw
+      · rw [ite_eq_right hc] at hw
+        cases hw
         rcases List.mem_cons.1 hx with rfl | hx'
         · exact Nat.le_of_not_lt fun hlt =>
             hc (Bool.and_eq_true _ _ |>.mpr ⟨decide_eq_true hnx, decide_eq_true hlt⟩)
         · exact minGe_le_of_mem hx' hnx hrec
 
-theorem minGe_isSome_of_exists {n : Nat} :
+public theorem minGe_isSome_of_exists {n : Nat} :
     ∀ {ws : List Nat}, (∃ x ∈ ws, n ≤ x) → (minGe n ws).isSome = true
   | [], ⟨_, hx, _⟩ => by cases hx
   | y :: ws, ⟨x, hx, hnx⟩ => by
-    simp only [minGe]
+    dsimp only [minGe]
     cases hrec : minGe n ws with
     | none =>
+      dsimp only
       rcases List.mem_cons.1 hx with rfl | hx'
-      · simp [hnx]
+      · rw [ite_eq_left hnx]; rfl
       · exact absurd hnx (minGe_none_not_le hrec x hx')
     | some best =>
-      by_cases hc : (decide (n ≤ y) && decide (y < best)) = true <;> simp [hc]
+      dsimp only
+      by_cases hc : (decide (n ≤ y) && decide (y < best)) = true
+      · rw [ite_eq_left hc]; rfl
+      · rw [ite_eq_right hc]; rfl
 
-theorem widenWidth_mem_of_exists (target : LegalTarget) {n : Nat}
+public theorem widenWidth_mem_of_exists (target : LegalTarget) {n : Nat}
     (h : ∃ w ∈ target.bitWidths, n ≤ w) : target.widenWidth n ∈ target.bitWidths := by
   have hs := minGe_isSome_of_exists h
   rcases Option.isSome_iff_exists.1 hs with ⟨w, hw⟩
-  simpa [LegalTarget.widenWidth, hw] using minGe_mem hw
+  dsimp only [LegalTarget.widenWidth]
+  rw [hw]; exact minGe_mem hw
 
-theorem le_widenWidth_of_exists (target : LegalTarget) {n : Nat}
+public theorem le_widenWidth_of_exists (target : LegalTarget) {n : Nat}
     (h : ∃ w ∈ target.bitWidths, n ≤ w) : n ≤ target.widenWidth n := by
   have hs := minGe_isSome_of_exists h
   rcases Option.isSome_iff_exists.1 hs with ⟨w, hw⟩
-  simpa [LegalTarget.widenWidth, hw] using minGe_le hw
+  dsimp only [LegalTarget.widenWidth]
+  rw [hw]; exact minGe_le hw
 
-theorem widenWidth_eq_self_of_mem (target : LegalTarget) {n : Nat}
+public theorem widenWidth_eq_self_of_mem (target : LegalTarget) {n : Nat}
     (h : n ∈ target.bitWidths) : target.widenWidth n = n := by
   have hs := minGe_isSome_of_exists ⟨n, h, Nat.le_refl n⟩
   rcases Option.isSome_iff_exists.1 hs with ⟨w, hw⟩
   have h1 := minGe_le hw
   have h2 := minGe_le_of_mem h (Nat.le_refl n) hw
   have heq : w = n := Nat.le_antisymm h2 h1
-  simpa [LegalTarget.widenWidth, hw] using heq
+  dsimp only [LegalTarget.widenWidth]
+  rw [hw]; exact heq
 
-theorem widenWidth_mono (target : LegalTarget) {m n : Nat}
+public theorem widenWidth_mono (target : LegalTarget) {m n : Nat}
     (hmn : m ≤ n) (hn : ∃ w ∈ target.bitWidths, n ≤ w) :
     target.widenWidth m ≤ target.widenWidth n := by
   rcases Option.isSome_iff_exists.1 (minGe_isSome_of_exists hn) with ⟨wn, hwn⟩
@@ -153,177 +167,205 @@ theorem widenWidth_mono (target : LegalTarget) {m n : Nat}
   have hm_exists : ∃ w ∈ target.bitWidths, m ≤ w := ⟨wn, hwn_mem, Nat.le_trans hmn hwn_le⟩
   rcases Option.isSome_iff_exists.1 (minGe_isSome_of_exists hm_exists) with ⟨wm, hwm⟩
   have hwm_le := minGe_le_of_mem hwn_mem (Nat.le_trans hmn hwn_le) hwm
-  simpa [LegalTarget.widenWidth, hwm, hwn] using hwm_le
+  dsimp only [LegalTarget.widenWidth]
+  rw [hwm, hwn]; exact hwm_le
 
-theorem valid_mem8 {target : LegalTarget} (hv : target.valid = true) : 8 ∈ target.bitWidths := by
-  simp only [LegalTarget.valid, Bool.and_eq_true] at hv
-  simpa using hv.1.1.1
+public theorem valid_mem8 {target : LegalTarget} (hv : target.valid = true) :
+    8 ∈ target.bitWidths := by
+  dsimp only [LegalTarget.valid] at hv
+  exact of_decide_eq_true (Bool.and_eq_true _ _ |>.mp (Bool.and_eq_true _ _ |>.mp
+    (Bool.and_eq_true _ _ |>.mp hv).1).1).1
 
-theorem valid_mem64 {target : LegalTarget} (hv : target.valid = true) : 64 ∈ target.bitWidths := by
-  simp only [LegalTarget.valid, Bool.and_eq_true] at hv
-  simpa using hv.1.1.2
+public theorem valid_mem64 {target : LegalTarget} (hv : target.valid = true) :
+    64 ∈ target.bitWidths := by
+  dsimp only [LegalTarget.valid] at hv
+  exact of_decide_eq_true (Bool.and_eq_true _ _ |>.mp (Bool.and_eq_true _ _ |>.mp
+    (Bool.and_eq_true _ _ |>.mp hv).1).1).2
 
-theorem valid_bitWidth_spec {target : LegalTarget} (hv : target.valid = true) {w : Nat}
+public theorem valid_bitWidth_spec {target : LegalTarget} (hv : target.valid = true) {w : Nat}
     (hw : w ∈ target.bitWidths) : 0 < w ∧ w % 8 = 0 ∧ w ≤ 64 := by
-  simp only [LegalTarget.valid, Bool.and_eq_true, List.all_eq_true] at hv
-  have h := hv.1.2 w hw
-  simp only [beq_iff_eq, decide_eq_true_eq] at h
+  dsimp only [LegalTarget.valid] at hv
+  have h := List.all_eq_true.mp (Bool.and_eq_true _ _ |>.mp
+    (Bool.and_eq_true _ _ |>.mp hv).1).2 w hw
+  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
   exact ⟨h.1.1, h.1.2, h.2⟩
 
-theorem valid_float_spec {target : LegalTarget} (hv : target.valid = true) {f : Fmt}
+public theorem valid_float_spec {target : LegalTarget} (hv : target.valid = true) {f : Fmt}
     (hf : f ∈ target.floatFmts) : f.width ∈ target.bitWidths ∧ f.width ≤ 64 := by
-  simp only [LegalTarget.valid, Bool.and_eq_true, List.all_eq_true] at hv
-  have h := hv.2 f hf
-  simpa [Bool.and_eq_true] using h
+  dsimp only [LegalTarget.valid] at hv
+  have h := List.all_eq_true.mp (Bool.and_eq_true _ _ |>.mp hv).2 f hf
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  exact h
 
-theorem valid_widenWidth_64 {target : LegalTarget} (hv : target.valid = true) :
+public theorem valid_widenWidth_64 {target : LegalTarget} (hv : target.valid = true) :
     target.widenWidth 64 = 64 :=
   widenWidth_eq_self_of_mem target (valid_mem64 hv)
 
-theorem supportsTy_bits_iff {target : LegalTarget} {n : Nat} :
+public theorem supportsTy_bits_iff {target : LegalTarget} {n : Nat} :
     target.supportsTy (.bits n) = true ↔ (∃ w ∈ target.bitWidths, n ≤ w) ∧ n ≤ 64 := by
-  simp [LegalTarget.supportsTy, Bool.and_eq_true, List.any_eq_true]
+  dsimp only [LegalTarget.supportsTy]
+  simp only [Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq]
 
-theorem widenWidth_mem_of_supports {target : LegalTarget} {n : Nat}
+public theorem widenWidth_mem_of_supports {target : LegalTarget} {n : Nat}
     (h : target.supportsTy (.bits n) = true) : target.widenWidth n ∈ target.bitWidths :=
   widenWidth_mem_of_exists target (supportsTy_bits_iff.1 h).1
 
-theorem le_widenWidth_of_supports {target : LegalTarget} {n : Nat}
+public theorem le_widenWidth_of_supports {target : LegalTarget} {n : Nat}
     (h : target.supportsTy (.bits n) = true) : n ≤ target.widenWidth n :=
   le_widenWidth_of_exists target (supportsTy_bits_iff.1 h).1
 
-theorem widenWidth_le_64_of_supports {target : LegalTarget} (hv : target.valid = true) {n : Nat}
-    (h : target.supportsTy (.bits n) = true) : target.widenWidth n ≤ 64 :=
+public theorem widenWidth_le_64_of_supports {target : LegalTarget} (hv : target.valid = true)
+    {n : Nat} (h : target.supportsTy (.bits n) = true) : target.widenWidth n ≤ 64 :=
   (valid_bitWidth_spec hv (widenWidth_mem_of_supports h)).2.2
 
-theorem isLegalTy_legalTys {target : LegalTarget} (hv : target.valid = true) :
+public theorem isLegalTy_legalTys {target : LegalTarget} (hv : target.valid = true) :
     ∀ {t : Ty}, target.supportsTy t = true → ∀ u ∈ target.legalTys t, target.isLegalTy u = true
   | .bool, _, u, hu => by
-    simp only [LegalTarget.legalTys, List.mem_singleton] at hu
-    subst hu; rfl
+    dsimp only [LegalTarget.legalTys] at hu
+    rcases List.mem_singleton.mp hu with rfl; rfl
   | .bits n, ht, u, hu => by
-    simp only [LegalTarget.legalTys, List.mem_singleton] at hu
-    subst hu
-    simp only [LegalTarget.isLegalTy, decide_eq_true_eq]
-    exact widenWidth_mem_of_supports ht
+    dsimp only [LegalTarget.legalTys] at hu
+    rcases List.mem_singleton.mp hu with rfl
+    dsimp only [LegalTarget.isLegalTy]
+    exact decide_eq_true (widenWidth_mem_of_supports ht)
   | .float f, ht, u, hu => by
-    simp only [LegalTarget.legalTys, List.mem_singleton] at hu
-    subst hu
-    simp only [LegalTarget.supportsTy, Bool.and_eq_true] at ht
-    simpa [LegalTarget.isLegalTy] using ht.1
+    dsimp only [LegalTarget.legalTys] at hu
+    rcases List.mem_singleton.mp hu with rfl
+    dsimp only [LegalTarget.supportsTy] at ht
+    dsimp only [LegalTarget.isLegalTy]
+    exact (Bool.and_eq_true _ _ |>.mp ht).1
   | .pair a b, ht, u, hu => by
-    simp only [LegalTarget.supportsTy, Bool.and_eq_true] at ht
-    simp only [LegalTarget.legalTys] at hu
-    split at hu
-    · next hp =>
-      simp only [List.mem_singleton] at hu
-      subst hu; exact hp
-    · rcases List.mem_append.1 hu with hu' | hu'
-      · exact isLegalTy_legalTys hv ht.1 u hu'
-      · exact isLegalTy_legalTys hv ht.2 u hu'
+    dsimp only [LegalTarget.supportsTy] at ht
+    have htp := Bool.and_eq_true _ _ |>.mp ht
+    dsimp only [LegalTarget.legalTys] at hu
+    by_cases hp : target.keepsPacked (.pair a b) = true
+    · rw [ite_eq_left hp] at hu
+      rcases List.mem_singleton.mp hu with rfl; exact hp
+    · rw [ite_eq_right hp] at hu
+      rcases List.mem_append.1 hu with hu' | hu'
+      · exact isLegalTy_legalTys hv htp.1 u hu'
+      · exact isLegalTy_legalTys hv htp.2 u hu'
 
-theorem isLegalSig_legalSig {target : LegalTarget} (hv : target.valid = true) :
+public theorem isLegalSig_legalSig {target : LegalTarget} (hv : target.valid = true) :
     ∀ {ts : List Ty}, ts.all target.supportsTy = true →
       target.isLegalSig (target.legalSig ts) = true
   | [], _ => rfl
   | t :: ts, h => by
     simp only [List.all_cons, Bool.and_eq_true] at h
-    simp only [LegalTarget.legalSig, LegalTarget.isLegalSig, List.all_append, Bool.and_eq_true]
+    dsimp only [LegalTarget.legalSig, LegalTarget.isLegalSig]
+    rw [List.all_append, Bool.and_eq_true]
     exact ⟨List.all_eq_true.2 fun u hu => isLegalTy_legalTys hv h.1 u hu,
-      by simpa [LegalTarget.isLegalSig] using isLegalSig_legalSig hv h.2⟩
+      isLegalSig_legalSig hv h.2⟩
 
-theorem isLegalTy_leafTys {target : LegalTarget} (hv : target.valid = true) :
+public theorem isLegalTy_leafTys {target : LegalTarget} (hv : target.valid = true) :
     ∀ {t : Ty}, target.supportsTy t = true → ∀ u ∈ target.leafTys t, target.isLegalTy u = true
-  | .bool, _, u, hu => by simp only [LegalTarget.leafTys, List.mem_singleton] at hu; subst hu; rfl
+  | .bool, _, u, hu => by
+    dsimp only [LegalTarget.leafTys] at hu; rcases List.mem_singleton.mp hu with rfl; rfl
   | .bits n, ht, u, hu => by
-    simp only [LegalTarget.leafTys, List.mem_singleton] at hu; subst hu
-    simpa [LegalTarget.isLegalTy] using widenWidth_mem_of_supports ht
+    dsimp only [LegalTarget.leafTys] at hu; rcases List.mem_singleton.mp hu with rfl
+    dsimp only [LegalTarget.isLegalTy]
+    exact decide_eq_true (widenWidth_mem_of_supports ht)
   | .float f, ht, u, hu => by
-    simp only [LegalTarget.leafTys, List.mem_singleton] at hu; subst hu
-    simp only [LegalTarget.supportsTy, Bool.and_eq_true] at ht
-    simpa [LegalTarget.isLegalTy] using ht.1
+    dsimp only [LegalTarget.leafTys] at hu; rcases List.mem_singleton.mp hu with rfl
+    dsimp only [LegalTarget.supportsTy] at ht
+    dsimp only [LegalTarget.isLegalTy]
+    exact (Bool.and_eq_true _ _ |>.mp ht).1
   | .pair a b, ht, u, hu => by
-    simp only [LegalTarget.supportsTy, Bool.and_eq_true] at ht
-    rcases List.mem_append.1 (by simpa [LegalTarget.leafTys] using hu) with hu' | hu'
-    · exact isLegalTy_leafTys hv ht.1 u hu'
-    · exact isLegalTy_leafTys hv ht.2 u hu'
+    dsimp only [LegalTarget.supportsTy] at ht
+    have htp := Bool.and_eq_true _ _ |>.mp ht
+    dsimp only [LegalTarget.leafTys] at hu
+    rcases List.mem_append.1 hu with hu' | hu'
+    · exact isLegalTy_leafTys hv htp.1 u hu'
+    · exact isLegalTy_leafTys hv htp.2 u hu'
 
-theorem hasLegalLeaves_of_keepsPacked {target : LegalTarget} {a b : Ty}
+public theorem hasLegalLeaves_of_keepsPacked {target : LegalTarget} {a b : Ty}
     (h : target.keepsPacked (.pair a b) = true) : target.hasLegalLeaves (.pair a b) = true := by
-  simp only [LegalTarget.keepsPacked, Bool.and_eq_true] at h
-  exact h.2
+  dsimp only [LegalTarget.keepsPacked] at h
+  exact (Bool.and_eq_true _ _ |>.mp h).2
 
-theorem isLegalTy_of_hasLegalLeaves {target : LegalTarget} :
-    ∀ {t u : Ty}, target.hasLegalLeaves t = true → u ∈ target.leafTys t → target.isLegalTy u = true
-  | .bool, u, _, hu => by simp only [LegalTarget.leafTys, List.mem_singleton] at hu; subst hu; rfl
+public theorem isLegalTy_of_hasLegalLeaves {target : LegalTarget} :
+    ∀ {t u : Ty}, target.hasLegalLeaves t = true → u ∈ target.leafTys t →
+      target.isLegalTy u = true
+  | .bool, u, _, hu => by
+    dsimp only [LegalTarget.leafTys] at hu; rcases List.mem_singleton.mp hu with rfl; rfl
   | .bits n, u, hl, hu => by
-    simp only [LegalTarget.leafTys, List.mem_singleton] at hu; subst hu
-    have hmem : n ∈ target.bitWidths := by simpa [LegalTarget.hasLegalLeaves] using hl
-    simpa [LegalTarget.isLegalTy, widenWidth_eq_self_of_mem target hmem] using hmem
+    dsimp only [LegalTarget.leafTys] at hu; rcases List.mem_singleton.mp hu with rfl
+    dsimp only [LegalTarget.hasLegalLeaves] at hl
+    have hmem : n ∈ target.bitWidths := of_decide_eq_true hl
+    dsimp only [LegalTarget.isLegalTy]
+    rw [widenWidth_eq_self_of_mem target hmem]
+    exact decide_eq_true hmem
   | .float f, u, hl, hu => by
-    simp only [LegalTarget.leafTys, List.mem_singleton] at hu; subst hu
-    simpa [LegalTarget.isLegalTy, LegalTarget.hasLegalLeaves] using hl
+    dsimp only [LegalTarget.leafTys] at hu; rcases List.mem_singleton.mp hu with rfl
+    dsimp only [LegalTarget.hasLegalLeaves] at hl
+    exact hl
   | .pair a b, u, hl, hu => by
-    simp only [LegalTarget.hasLegalLeaves, Bool.and_eq_true] at hl
-    rcases List.mem_append.1 (by simpa [LegalTarget.leafTys] using hu) with hu' | hu'
-    · exact isLegalTy_of_hasLegalLeaves hl.1 hu'
-    · exact isLegalTy_of_hasLegalLeaves hl.2 hu'
+    dsimp only [LegalTarget.hasLegalLeaves] at hl
+    have hlp := Bool.and_eq_true _ _ |>.mp hl
+    dsimp only [LegalTarget.leafTys] at hu
+    rcases List.mem_append.1 hu with hu' | hu'
+    · exact isLegalTy_of_hasLegalLeaves hlp.1 hu'
+    · exact isLegalTy_of_hasLegalLeaves hlp.2 hu'
 
-theorem widenWidth_eq_self_of_hasLegalLeaves {target : LegalTarget} {n : Nat}
-    (h : target.hasLegalLeaves (.bits n) = true) : target.widenWidth n = n :=
-  widenWidth_eq_self_of_mem target (by simpa [LegalTarget.hasLegalLeaves] using h)
+public theorem widenWidth_eq_self_of_hasLegalLeaves {target : LegalTarget} {n : Nat}
+    (h : target.hasLegalLeaves (.bits n) = true) : target.widenWidth n = n := by
+  dsimp only [LegalTarget.hasLegalLeaves] at h
+  exact widenWidth_eq_self_of_mem target (of_decide_eq_true h)
 
 private theorem maxByteChunk_pos_mem :
     ∀ (b : Nat) (ws : List Nat), 0 < maxByteChunk b ws →
       maxByteChunk b ws ≤ b ∧ 8 * maxByteChunk b ws ∈ ws
-  | _, [], hw => by simp [maxByteChunk] at hw
+  | _, [], hw => by cases hw
   | b, u :: us, hw => by
-    simp only [maxByteChunk] at hw
+    dsimp only [maxByteChunk] at hw ⊢
     by_cases hc : (u % 8 == 0 && 0 < u && u / 8 ≤ b && maxByteChunk b us < u / 8) = true
-    · simp only [maxByteChunk, hc, ↓reduceIte]
+    · rw [ite_eq_left hc]
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
       refine ⟨hc.1.2, ?_⟩
       rw [show 8 * (u / 8) = u by omega]
       exact List.mem_cons_self
-    · simp only [maxByteChunk, hc, Bool.false_eq_true, ↓reduceIte]
-      simp only [hc, Bool.false_eq_true, ↓reduceIte] at hw
+    · rw [ite_eq_right hc]
+      rw [ite_eq_right hc] at hw
       obtain ⟨h1, h2⟩ := maxByteChunk_pos_mem b us hw
       exact ⟨h1, List.mem_cons_of_mem _ h2⟩
 
-theorem maxByteChunk_spec (b : Nat) (hb : 0 < b) :
+public theorem maxByteChunk_spec (b : Nat) (hb : 0 < b) :
     ∀ {ws : List Nat}, 8 ∈ ws →
       0 < maxByteChunk b ws ∧ maxByteChunk b ws ≤ b ∧ 8 * maxByteChunk b ws ∈ ws
   | [], h8 => by cases h8
   | w :: ws, h8 => by
-    simp only [maxByteChunk]
+    dsimp only [maxByteChunk]
     rcases List.mem_cons.1 h8 with rfl | h8'
     · have hb1 : 1 ≤ b := hb
       by_cases hm : maxByteChunk b ws < 1
       · have hcond : (8 % 8 == 0 && 0 < 8 && 8 / 8 ≤ b && maxByteChunk b ws < 8 / 8) = true := by
           simp [hb1, hm]
-        simp only [hcond, ↓reduceIte]
+        rw [ite_eq_left hcond]
         refine ⟨by omega, by omega, ?_⟩
         rw [show 8 * (8 / 8) = 8 by omega]
         exact List.mem_cons_self
       · have hbest_pos : 0 < maxByteChunk b ws := by omega
-        have hcond : (8 % 8 == 0 && 0 < 8 && 8 / 8 ≤ b && maxByteChunk b ws < 8 / 8) = false := by
+        have hcond :
+            (8 % 8 == 0 && 0 < 8 && 8 / 8 ≤ b && maxByteChunk b ws < 8 / 8) = false := by
           simp [hm]
-        simp only [hcond, Bool.false_eq_true, ↓reduceIte]
+        rw [ite_eq_right (fun h => Bool.false_ne_true (hcond.symm.trans h))]
         obtain ⟨hl, hmem⟩ := maxByteChunk_pos_mem b ws hbest_pos
         exact ⟨hbest_pos, hl, List.mem_cons_of_mem _ hmem⟩
     · obtain ⟨hp, hl, hm⟩ := maxByteChunk_spec b hb h8'
       by_cases hc : (w % 8 == 0 && 0 < w && w / 8 ≤ b && maxByteChunk b ws < w / 8) = true
-      · simp only [hc, ↓reduceIte]
+      · rw [ite_eq_left hc]
         simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
         refine ⟨by omega, hc.1.2, ?_⟩
         rw [show 8 * (w / 8) = w by omega]
         exact List.mem_cons_self
-      · simp only [hc, Bool.false_eq_true, ↓reduceIte]
+      · rw [ite_eq_right hc]
         exact ⟨hp, hl, List.mem_cons_of_mem _ hm⟩
 
-theorem chunkBytes_pos_mem_sum (ws : List Nat) (h8 : 8 ∈ ws) :
+public theorem chunkBytes_pos_mem_sum (ws : List Nat) (h8 : 8 ∈ ws) :
     ∀ b : Nat, (∀ c ∈ chunkBytes ws b, 0 < c ∧ 8 * c ∈ ws) ∧ (chunkBytes ws b).sum = b
-  | 0 => by simp [chunkBytes]
+  | 0 => by
+    rw [chunkBytes.eq_1]
+    exact ⟨(fun _ h => by cases h), rfl⟩
   | b' + 1 => by
     obtain ⟨hc_pos, hc_le, hc_mem⟩ := maxByteChunk_spec (b' + 1) (Nat.succ_pos _) h8
     have ih := chunkBytes_pos_mem_sum ws h8 (b' + 1 - maxByteChunk (b' + 1) ws)
@@ -331,88 +373,93 @@ theorem chunkBytes_pos_mem_sum (ws : List Nat) (h8 : 8 ∈ ws) :
       ⟨hc_pos, hc_le⟩
     have hdef : chunkBytes ws (b' + 1) =
         maxByteChunk (b' + 1) ws :: chunkBytes ws (b' + 1 - maxByteChunk (b' + 1) ws) := by
-      simp [chunkBytes, hcond]
+      rw [chunkBytes.eq_2]; exact dite_eq_left hcond
     rw [hdef]
     refine ⟨?_, ?_⟩
     · intro c hc
       rcases List.mem_cons.1 hc with rfl | hc'
       · exact ⟨hc_pos, hc_mem⟩
       · exact ih.1 c hc'
-    · simp only [List.sum_cons, ih.2]; omega
+    · rw [List.sum_cons, ih.2]; omega
 termination_by b => b
 
 /-! ## Section 2: Tuple, list relation, encoding, and cast lemmas -/
 
-@[expose]
-def leafVals (target : LegalTarget) : (t : Ty) → Val t → Tup Val (target.leafTys t)
+@[expose] public def leafVals (target : LegalTarget) : (t : Ty) → Val t → Tup Val (target.leafTys t)
   | .bool, b => (b, ())
   | .bits n, x => (x.setWidth (target.widenWidth n), ())
   | .float _, x => (x, ())
   | .pair a b, p => tupAppend (leafVals target a p.1) (leafVals target b p.2)
 
-@[simp] theorem valsTup_nil : valsTup (ts := []) () = () := rfl
+@[simp] public theorem valsTup_nil : valsTup (ts := []) () = () := rfl
 
-@[simp] theorem valsTup_cons {t : Ty} {ts : List Ty} (a : Arg Val t) (as : Tup (Arg Val) ts) :
+@[simp] public theorem valsTup_cons
+    {t : Ty} {ts : List Ty} (a : Arg Val t) (as : Tup (Arg Val) ts) :
     valsTup (ts := t :: ts) (a, as) = (a.val, valsTup as) := rfl
 
-@[simp] theorem varsTup_valsTup :
+@[simp] public theorem varsTup_valsTup :
     {ts : List Ty} → (xs : Tup Val ts) → valsTup (varsTup xs) = xs
   | [], () => rfl
-  | _ :: _, (_, xs) => by simp [varsTup, varsTup_valsTup xs]
+  | _ :: _, (_, xs) => by
+    dsimp only [varsTup]
+    rw [valsTup_cons]
+    dsimp only [Arg.val]
+    rw [varsTup_valsTup xs]
 
-@[simp] theorem tupSplit_tupAppend {α : Type} {f : α → Type} :
+@[simp] public theorem tupSplit_tupAppend {α : Type} {f : α → Type} :
     {as bs : List α} → (xs : Tup f as) → (ys : Tup f bs) →
       tupSplit (tupAppend xs ys) = (xs, ys)
   | [], _, (), _ => rfl
-  | _ :: _, _, (x, xs), ys => by
-    simp [tupAppend, tupSplit, tupSplit_tupAppend xs ys]
+  | _ :: _, _, (_, xs), ys => by
+    dsimp only [tupAppend, tupSplit]
+    rw [tupSplit_tupAppend xs ys]
 
-@[simp] theorem tupAppend_tupSplit {α : Type} {f : α → Type} :
+@[simp] public theorem tupAppend_tupSplit {α : Type} {f : α → Type} :
     {as bs : List α} → (zs : Tup f (as ++ bs)) →
       tupAppend (tupSplit (as := as) (bs := bs) zs).1 (tupSplit (as := as) (bs := bs) zs).2 = zs
   | [], _, _ => rfl
   | _ :: _, _, (x, zs) => by
-    simp only [tupSplit, tupAppend]
+    dsimp only [tupSplit, tupAppend]
     exact congrArg (x, ·) (tupAppend_tupSplit zs)
 
-@[simp] theorem valsTup_tupAppend :
+@[simp] public theorem valsTup_tupAppend :
     {as bs : List Ty} → (xs : Tup (Arg Val) as) → (ys : Tup (Arg Val) bs) →
       valsTup (tupAppend xs ys) = tupAppend (valsTup xs) (valsTup ys)
   | [], _, (), _ => rfl
   | _ :: _, _, (x, xs), ys => by
-    simp only [tupAppend, valsTup_cons]
+    dsimp only [tupAppend, valsTup]
     exact congrArg (x.val, ·) (valsTup_tupAppend xs ys)
 
-theorem valsTup_cast_eq {as bs : List Ty} (hT : Tup (Arg Val) as = Tup (Arg Val) bs)
+public theorem valsTup_cast_eq {as bs : List Ty} (hT : Tup (Arg Val) as = Tup (Arg Val) bs)
     (hV : Tup Val as = Tup Val bs) (h : as = bs) (xs : Tup (Arg Val) as) :
     valsTup (cast hT xs) = cast hV (valsTup xs) := by
   subst h; rfl
 
-theorem TRel_cast_eq {V₁ V₂ : Ty → Type} {R : ∀ t, Arg V₁ t → Arg V₂ t → Prop}
+public theorem TRel_cast_eq {V₁ V₂ : Ty → Type} {R : ∀ t, Arg V₁ t → Arg V₂ t → Prop}
     {as bs : List Ty} (h₁ : Tup (Arg V₁) as = Tup (Arg V₁) bs)
       (h₂ : Tup (Arg V₂) as = Tup (Arg V₂) bs)
     (h : as = bs) {xs₁ : Tup (Arg V₁) as} {xs₂ : Tup (Arg V₂) as} (hr : TRel R xs₁ xs₂) :
     TRel R (cast h₁ xs₁) (cast h₂ xs₂) := by
   subst h; exact hr
 
-theorem TRel_cast {V₁ V₂ : Ty → Type} {R : ∀ t, Arg V₁ t → Arg V₂ t → Prop}
+public theorem TRel_cast {V₁ V₂ : Ty → Type} {R : ∀ t, Arg V₁ t → Arg V₂ t → Prop}
     {as bs : List Ty} (h : as = bs) {xs₁ : Tup (Arg V₁) as} {xs₂ : Tup (Arg V₂) as}
     (hr : TRel R xs₁ xs₂) :
     TRel R (cast (congrArg (Tup (Arg V₁)) h) xs₁) (cast (congrArg (Tup (Arg V₂)) h) xs₂) := by
   subst h; exact hr
 
-theorem TRel.single {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} {t : Ty}
+public theorem TRel.single {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} {t : Ty}
     {x₁ : Arg V₁ t} {x₂ : Arg V₂ t} (h : ArgRel G t x₁ x₂) :
     TRel (ArgRel G) (as := [t]) (x₁, PUnit.unit) (x₂, PUnit.unit) :=
   .cons h .nil
 
-theorem TRel_tupAppend {α : Type} {f g : α → Type} {R : ∀ a, f a → g a → Prop} :
+public theorem TRel_tupAppend {α : Type} {f g : α → Type} {R : ∀ a, f a → g a → Prop} :
     {as bs : List α} → {x₁ : Tup f as} → {x₂ : Tup g as} → {y₁ : Tup f bs} → {y₂ : Tup g bs} →
       TRel R x₁ x₂ → TRel R y₁ y₂ → TRel R (tupAppend x₁ y₁) (tupAppend x₂ y₂)
   | [], _, (), (), _, _, .nil, hy => hy
   | _ :: _, _, (_, _), (_, _), _, _, .cons hx hxs, hy => .cons hx (TRel_tupAppend hxs hy)
 
-theorem TRel_tupSplit {α : Type} {f g : α → Type} {R : ∀ a, f a → g a → Prop} :
+public theorem TRel_tupSplit {α : Type} {f g : α → Type} {R : ∀ a, f a → g a → Prop} :
     {as bs : List α} → {z₁ : Tup f (as ++ bs)} → {z₂ : Tup g (as ++ bs)} →
       TRel R z₁ z₂ →
       TRel R (tupSplit (as := as) (bs := bs) z₁).1 (tupSplit (as := as) (bs := bs) z₂).1 ∧
@@ -422,7 +469,7 @@ theorem TRel_tupSplit {α : Type} {f g : α → Type} {R : ∀ a, f a → g a �
     let ⟨h1, h2⟩ := TRel_tupSplit hzs
     ⟨.cons hx h1, h2⟩
 
-theorem TRel_varsTup {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} :
+public theorem TRel_varsTup {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} :
     {ts : List Ty} → {xs₁ : Tup V₁ ts} → {xs₂ : Tup V₂ ts} →
       (∀ t i, ⟨t, xs₁.get i, xs₂.get i⟩ ∈ G) →
       TRel (ArgRel G) (varsTup xs₁) (varsTup xs₂)
@@ -430,7 +477,7 @@ theorem TRel_varsTup {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} :
   | _ :: _, (_, _), (_, _), h =>
     .cons (.var (h _ .here)) (TRel_varsTup (fun t i => h t (.there i)))
 
-theorem TRel_zip_varsTup {V₁ V₂ : Ty → Type} :
+public theorem TRel_zip_varsTup {V₁ V₂ : Ty → Type} :
     {ts : List Ty} → (xs₁ : Tup V₁ ts) → (xs₂ : Tup V₂ ts) →
       TRel (ArgRel (Tup.zip xs₁ xs₂)) (varsTup xs₁) (varsTup xs₂)
   | [], (), () => .nil
@@ -438,153 +485,173 @@ theorem TRel_zip_varsTup {V₁ V₂ : Ty → Type} :
     .cons (.var List.mem_cons_self)
       (TRel_argRel_weaken' (fun _ hm => List.mem_cons_of_mem _ hm) (TRel_zip_varsTup _ _))
 
-@[simp] theorem valsTup_packedToTup {target : LegalTarget} {a b : Ty}
+private theorem legalTys_pair_packed {target : LegalTarget} {a b : Ty}
+    (h : target.keepsPacked (.pair a b) = true) :
+    target.legalTys (.pair a b) = [.pair a b] := by
+  dsimp only [LegalTarget.legalTys]
+  rw [ite_eq_left h]
+
+private theorem legalTys_pair_split {target : LegalTarget} {a b : Ty}
+    (h : target.keepsPacked (.pair a b) = false) :
+    target.legalTys (.pair a b) = target.legalTys a ++ target.legalTys b := by
+  dsimp only [LegalTarget.legalTys]
+  rw [ite_eq_right (fun ht => Bool.false_ne_true (h.symm.trans ht))]
+
+@[simp] public theorem valsTup_packedToTup {target : LegalTarget} {a b : Ty}
     (h : target.keepsPacked (.pair a b) = true)
     (xs : Tup (Arg Val) (target.legalTys (.pair a b))) :
     valsTup (packedToTup h xs) = cast (by simp [LegalTarget.legalTys, h]) (valsTup xs) :=
-  valsTup_cast_eq _ _ (by simp [LegalTarget.legalTys, h]) xs
+  valsTup_cast_eq _ _ (legalTys_pair_packed h) xs
 
-@[simp] theorem valsTup_tupToPacked {target : LegalTarget} {a b : Ty}
+@[simp] public theorem valsTup_tupToPacked {target : LegalTarget} {a b : Ty}
     (h : target.keepsPacked (.pair a b) = true)
     (xs : Tup (Arg Val) [.pair a b]) :
     valsTup (tupToPacked h xs) = cast (by simp [LegalTarget.legalTys, h]) (valsTup xs) :=
-  valsTup_cast_eq _ _ (by simp [LegalTarget.legalTys, h]) xs
+  valsTup_cast_eq _ _ (legalTys_pair_packed h).symm xs
 
-@[simp] theorem valsTup_splitToTup {target : LegalTarget} {a b : Ty}
+@[simp] public theorem valsTup_splitToTup {target : LegalTarget} {a b : Ty}
     (h : target.keepsPacked (.pair a b) = false)
     (xs : Tup (Arg Val) (target.legalTys (.pair a b))) :
     valsTup (splitToTup h xs) = cast (by simp [LegalTarget.legalTys, h]) (valsTup xs) :=
-  valsTup_cast_eq _ _ (by simp [LegalTarget.legalTys, h]) xs
+  valsTup_cast_eq _ _ (legalTys_pair_split h) xs
 
-@[simp] theorem valsTup_tupToSplit {target : LegalTarget} {a b : Ty}
+@[simp] public theorem valsTup_tupToSplit {target : LegalTarget} {a b : Ty}
     (h : target.keepsPacked (.pair a b) = false)
     (xs : Tup (Arg Val) (target.legalTys a ++ target.legalTys b)) :
     valsTup (tupToSplit h xs) = cast (by simp [LegalTarget.legalTys, h]) (valsTup xs) :=
-  valsTup_cast_eq _ _ (by simp [LegalTarget.legalTys, h]) xs
+  valsTup_cast_eq _ _ (legalTys_pair_split h).symm xs
 
-theorem packedToTup_rel {target : LegalTarget} {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} {a b : Ty}
+public theorem packedToTup_rel {target : LegalTarget} {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
+    {a b : Ty}
     (h : target.keepsPacked (.pair a b) = true)
     {xs₁ : Tup (Arg V₁) (target.legalTys (.pair a b))}
     {xs₂ : Tup (Arg V₂) (target.legalTys (.pair a b))}
     (hr : TRel (ArgRel G) xs₁ xs₂) :
     TRel (ArgRel G) (packedToTup h xs₁) (packedToTup h xs₂) :=
-  TRel_cast_eq _ _ (by simp [LegalTarget.legalTys, h]) hr
+  TRel_cast_eq _ _ (legalTys_pair_packed h) hr
 
-theorem tupToPacked_rel {target : LegalTarget} {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} {a b : Ty}
+public theorem tupToPacked_rel {target : LegalTarget} {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
+    {a b : Ty}
     (h : target.keepsPacked (.pair a b) = true)
     {xs₁ : Tup (Arg V₁) [.pair a b]} {xs₂ : Tup (Arg V₂) [.pair a b]}
     (hr : TRel (ArgRel G) xs₁ xs₂) :
     TRel (ArgRel G) (tupToPacked h xs₁) (tupToPacked h xs₂) :=
-  TRel_cast_eq _ _ (by simp [LegalTarget.legalTys, h]) hr
+  TRel_cast_eq _ _ (legalTys_pair_packed h).symm hr
 
-theorem splitToTup_rel {target : LegalTarget} {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} {a b : Ty}
+public theorem splitToTup_rel {target : LegalTarget} {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
+    {a b : Ty}
     (h : target.keepsPacked (.pair a b) = false)
     {xs₁ : Tup (Arg V₁) (target.legalTys (.pair a b))}
     {xs₂ : Tup (Arg V₂) (target.legalTys (.pair a b))}
     (hr : TRel (ArgRel G) xs₁ xs₂) :
     TRel (ArgRel G) (splitToTup h xs₁) (splitToTup h xs₂) :=
-  TRel_cast_eq _ _ (by simp [LegalTarget.legalTys, h]) hr
+  TRel_cast_eq _ _ (legalTys_pair_split h) hr
 
-theorem tupToSplit_rel {target : LegalTarget} {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} {a b : Ty}
+public theorem tupToSplit_rel {target : LegalTarget} {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
+    {a b : Ty}
     (h : target.keepsPacked (.pair a b) = false)
     {xs₁ : Tup (Arg V₁) (target.legalTys a ++ target.legalTys b)}
     {xs₂ : Tup (Arg V₂) (target.legalTys a ++ target.legalTys b)}
     (hr : TRel (ArgRel G) xs₁ xs₂) :
     TRel (ArgRel G) (tupToSplit h xs₁) (tupToSplit h xs₂) :=
-  TRel_cast_eq _ _ (by simp [LegalTarget.legalTys, h]) hr
+  TRel_cast_eq _ _ (legalTys_pair_split h).symm hr
 
-@[simp] theorem valsTup_encodeImm (target : LegalTarget) :
+@[simp] public theorem valsTup_encodeImm (target : LegalTarget) :
     (t : Ty) → (c : Val t) → valsTup (encodeImm target t c) = encodeVal target t c
   | .bool, _ => rfl
   | .bits _, _ => rfl
   | .float _, _ => rfl
   | .pair a b, p => by
     by_cases h : target.keepsPacked (.pair a b) = true
-    · simp only [encodeImm, encodeVal, h, ↓reduceDIte, valsTup_tupToPacked h]
+    · dsimp only [encodeImm, encodeVal]
+      rw [dite_eq_left h, dite_eq_left h, valsTup_tupToPacked h]
       rfl
     · have hf : target.keepsPacked (.pair a b) = false := Bool.eq_false_iff.mpr h
-      rw [encodeImm, encodeVal, dite_eq_right (fun h' => False.elim (h h')),
+      dsimp only [encodeImm, encodeVal]
+      rw [dite_eq_right (fun h' => False.elim (h h')),
         dite_eq_right (fun h' => False.elim (h h')), valsTup_tupToSplit hf]
       congr 1
       rw [valsTup_tupAppend, valsTup_encodeImm target a p.1, valsTup_encodeImm target b p.2]
 
-@[simp] theorem valsTup_leafImm (target : LegalTarget) :
+@[simp] public theorem valsTup_leafImm (target : LegalTarget) :
     (t : Ty) → (c : Val t) → valsTup (leafImm target t c) = leafVals target t c
   | .bool, _ => rfl
   | .bits _, _ => rfl
   | .float _, _ => rfl
   | .pair a b, p => by
-    rw [leafImm, leafVals]
+    dsimp only [leafImm, leafVals]
     change valsTup (tupAppend (leafImm target a p.1) (leafImm target b p.2)) =
-           tupAppend (leafVals target a p.1) (leafVals target b p.2)
+      tupAppend (leafVals target a p.1) (leafVals target b p.2)
     rw [valsTup_tupAppend, valsTup_leafImm target a p.1, valsTup_leafImm target b p.2]
 
-theorem encodeImm_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} (target : LegalTarget) :
+public theorem encodeImm_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} (target : LegalTarget) :
     (t : Ty) → (c : Val t) → TRel (ArgRel G) (encodeImm target t c) (encodeImm target t c)
   | .bool, c => .cons (.imm c) .nil
   | .bits _, _ => .cons (.imm _) .nil
   | .float _, c => .cons (.imm c) .nil
   | .pair a b, p => by
     by_cases h : target.keepsPacked (.pair a b) = true
-    · simp only [encodeImm, h, ↓reduceDIte]
+    · dsimp only [encodeImm]
+      rw [dite_eq_left h, dite_eq_left h]
       exact tupToPacked_rel h (.cons (.imm p) .nil)
-    · rw [encodeImm, dite_eq_right (fun h' => False.elim (h h')),
-        encodeImm, dite_eq_right (fun h' => False.elim (h h'))]
+    · dsimp only [encodeImm]
+      rw [dite_eq_right (fun h' => False.elim (h h')),
+        dite_eq_right (fun h' => False.elim (h h'))]
       exact tupToSplit_rel (Bool.eq_false_iff.mpr h)
         (TRel_tupAppend (encodeImm_rel target a p.1) (encodeImm_rel target b p.2))
 
-theorem leafImm_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} (target : LegalTarget) :
+public theorem leafImm_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} (target : LegalTarget) :
     (t : Ty) → (c : Val t) → TRel (ArgRel G) (leafImm target t c) (leafImm target t c)
   | .bool, c => .cons (.imm c) .nil
   | .bits _, _ => .cons (.imm _) .nil
   | .float _, c => .cons (.imm c) .nil
   | .pair a b, p => TRel_tupAppend (leafImm_rel target a p.1) (leafImm_rel target b p.2)
 
-theorem Member_zip_get {α : Type} {f g : α → Type} :
+public theorem Member_zip_get {α : Type} {f g : α → Type} :
     {sig : List α} → (xs₁ : Tup f sig) → (xs₂ : Tup g sig) → {ts : α} → (i : Member ts sig) →
       ⟨ts, xs₁.get i, xs₂.get i⟩ ∈ Tup.zip xs₁ xs₂
   | _ :: _, (_, _), (_, _), _, .here => List.mem_cons_self
   | _ :: _, (_, _), (_, _), _, .there i => List.mem_cons_of_mem _ (Member_zip_get _ _ i)
 
-theorem tupLiftMap_get {α β : Type} (g : α → β) (f : β → Type) :
+public theorem tupLiftMap_get {α β : Type} (g : α → β) (f : β → Type) :
     {sig : List α} → (Js : Tup f (sig.map g)) → {ts : α} → (i : Member ts sig) →
       (tupLiftMap g f Js).get i = Js.get (Member.map g i)
   | _ :: _, (_, _), _, .here => rfl
   | _ :: _, (_, Js'), _, .there i => tupLiftMap_get g f Js' i
 
-theorem castArgBits_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} {m n : Nat} (h : m = n)
+public theorem castArgBits_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} {m n : Nat} (h : m = n)
     {x₁ : Arg V₁ (.bits m)} {x₂ : Arg V₂ (.bits m)} (hr : ArgRel G (.bits m) x₁ x₂) :
     ArgRel G (.bits n) (castArgBits h x₁) (castArgBits h x₂) := by
   subst h; exact hr
 
 /-- Minimal core list pointwise relation (`ListRel`). -/
-inductive ListRel {α β : Type} (R : α → β → Prop) : List α → List β → Prop
+public inductive ListRel {α β : Type} (R : α → β → Prop) : List α → List β → Prop
   | nil : ListRel R [] []
   | cons {a b as bs} : R a b → ListRel R as bs → ListRel R (a :: as) (b :: bs)
 
-theorem ListRel.mono {α β : Type} {R S : α → β → Prop} (h : ∀ a b, R a b → S a b) :
+public theorem ListRel.mono {α β : Type} {R S : α → β → Prop} (h : ∀ a b, R a b → S a b) :
     ∀ {xs : List α} {ys : List β}, ListRel R xs ys → ListRel S xs ys
   | _, _, .nil => .nil
   | _, _, .cons hx hxs => .cons (h _ _ hx) (ListRel.mono h hxs)
 
-theorem ListRel.append {α β : Type} {R : α → β → Prop} :
+public theorem ListRel.append {α β : Type} {R : α → β → Prop} :
     ∀ {xs₁ ys₁ : List α} {xs₂ ys₂ : List β},
       ListRel R xs₁ xs₂ → ListRel R ys₁ ys₂ → ListRel R (xs₁ ++ ys₁) (xs₂ ++ ys₂)
   | _, _, _, _, .nil, hy => hy
   | _, _, _, _, .cons hx hxs, hy => .cons hx (ListRel.append hxs hy)
 
-theorem ListRel.getD {α β : Type} {R : α → β → Prop} {d₁ : α} {d₂ : β} (hd : R d₁ d₂) :
+public theorem ListRel.getD {α β : Type} {R : α → β → Prop} {d₁ : α} {d₂ : β} (hd : R d₁ d₂) :
     ∀ {xs : List α} {ys : List β}, ListRel R xs ys → ∀ (i : Nat), R (xs.getD i d₁) (ys.getD i d₂)
   | [], [], .nil, _ => hd
   | _ :: _, _ :: _, .cons ha _, 0 => ha
   | _ :: _, _ :: _, .cons _ hs, i + 1 => ListRel.getD hd hs i
 
-theorem ListRel.of_map {α β γ : Type} {R : β → γ → Prop} {f₁ : α → β} {f₂ : α → γ}
+public theorem ListRel.of_map {α β γ : Type} {R : β → γ → Prop} {f₁ : α → β} {f₂ : α → γ}
     (h : ∀ x, R (f₁ x) (f₂ x)) : ∀ xs : List α, ListRel R (xs.map f₁) (xs.map f₂)
   | [] => .nil
   | x :: xs => .cons (h x) (ListRel.of_map h xs)
 
-theorem listRel_weaken {V₁ V₂ : Ty → Type} {G G' : Ctx V₁ V₂}
+public theorem listRel_weaken {V₁ V₂ : Ty → Type} {G G' : Ctx V₁ V₂}
     (hG : ∀ p ∈ G, p ∈ G') {t : Ty} {xs₁ : List (Arg V₁ t)} {xs₂ : List (Arg V₂ t)}
     (h : ListRel (ArgRel G t) xs₁ xs₂) : ListRel (ArgRel G' t) xs₁ xs₂ :=
   h.mono fun _ _ ha => ha.weaken hG
@@ -597,31 +664,30 @@ variable (target : LegalTarget)
 
 /-- `CGood target G LG` holds iff every pair `⟨t, lv₁, lv₂⟩ ∈ LG` has all underlying target
 operands `ArgRel G`-related. -/
-@[expose]
-def CGood {V₁ V₂ : Ty → Type} (G : Ctx V₁ V₂) (LG : Ctx (LVar target V₁) (LVar target V₂)) : Prop :=
+@[expose] public def CGood {V₁ V₂ : Ty → Type} (G : Ctx V₁ V₂)
+    (LG : Ctx (LVar target V₁) (LVar target V₂)) : Prop :=
   ∀ t lv₁ lv₂, ⟨t, lv₁, lv₂⟩ ∈ LG → TRel (ArgRel G) lv₁ lv₂
 
 /-- `DGood target D LD` holds iff every label pair in `LD` corresponds to a legalized-signature
 label pair in `D`. -/
-@[expose]
-def DGood {L₁ L₂ : List Ty → Type} (D : Ctx L₁ L₂) (LD : Ctx (LLab target L₁) (LLab target L₂)) :
-  Prop :=
+@[expose] public def DGood {L₁ L₂ : List Ty → Type} (D : Ctx L₁ L₂)
+    (LD : Ctx (LLab target L₁) (LLab target L₂)) : Prop :=
   ∀ ts l₁ l₂, ⟨ts, l₁, l₂⟩ ∈ LD → ⟨target.legalSig ts, l₁, l₂⟩ ∈ D
 
-theorem CGood.weaken {V₁ V₂ : Ty → Type} {G G' : Ctx V₁ V₂}
+public theorem CGood.weaken {V₁ V₂ : Ty → Type} {G G' : Ctx V₁ V₂}
     {LG : Ctx (LVar target V₁) (LVar target V₂)}
     (hG : ∀ p ∈ G, p ∈ G') (hc : CGood target G LG) : CGood target G' LG :=
   fun t lv₁ lv₂ hm => TRel_argRel_weaken' hG (hc t lv₁ lv₂ hm)
 
-theorem Tup.zip_tupAppend {α : Type} {f g : α → Type} :
+public theorem Tup.zip_tupAppend {α : Type} {f g : α → Type} :
     {as bs : List α} → (x₁ : Tup f as) → (x₂ : Tup g as) → (y₁ : Tup f bs) → (y₂ : Tup g bs) →
       Tup.zip (tupAppend x₁ y₁) (tupAppend x₂ y₂) = Tup.zip x₁ x₂ ++ Tup.zip y₁ y₂
   | [], _, (), (), _, _ => rfl
   | _ :: _, _, (_, _), (_, _), _, _ => by
-    simp only [tupAppend, Tup.zip, List.cons_append]
+    dsimp only [tupAppend, Tup.zip]
     exact congrArg (_ :: ·) (Tup.zip_tupAppend _ _ _ _)
 
-theorem mem_zip_tupSplit {α : Type} {f g : α → Type} :
+public theorem mem_zip_tupSplit {α : Type} {f g : α → Type} :
     {as bs : List α} → {z₁ : Tup f (as ++ bs)} → {z₂ : Tup g (as ++ bs)} →
       (∀ p ∈ Tup.zip (tupSplit z₁).1 (tupSplit z₂).1, p ∈ Tup.zip z₁ z₂) ∧
       (∀ p ∈ Tup.zip (tupSplit z₁).2 (tupSplit z₂).2, p ∈ Tup.zip z₁ z₂)
@@ -630,14 +696,14 @@ theorem mem_zip_tupSplit {α : Type} {f g : α → Type} :
     have ih := mem_zip_tupSplit (as := as) (bs := bs) (z₁ := z₁') (z₂ := z₂')
     refine ⟨?_, ?_⟩
     · intro p hp
-      simp only [tupSplit, Tup.zip] at hp
+      dsimp only [tupSplit, Tup.zip] at hp
       rcases List.mem_cons.1 hp with rfl | hp'
       · exact List.mem_cons_self
       · exact List.mem_cons_of_mem _ (ih.1 p hp')
     · intro p hp
       exact List.mem_cons_of_mem _ (ih.2 p hp)
 
-theorem CGood.pushSplit {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
+public theorem CGood.pushSplit {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
     {LG : Ctx (LVar target V₁) (LVar target V₂)} (hc : CGood target G LG) :
     (ts : List Ty) → (xs₁ : Tup V₁ (target.legalSig ts)) → (xs₂ : Tup V₂ (target.legalSig ts)) →
       CGood target (Tup.zip xs₁ xs₂ ++ G)
@@ -645,7 +711,8 @@ theorem CGood.pushSplit {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
   | [], (), (), t, lv₁, lv₂, hm =>
     TRel_argRel_weaken' (fun _ hp => List.mem_append_right _ hp) (hc t lv₁ lv₂ hm)
   | _ :: us, xs₁, xs₂, t, lv₁, lv₂, hm => by
-    simp only [splitParams, Tup.zip, List.cons_append] at hm
+    dsimp only [splitParams, Tup.zip] at hm
+    rw [List.cons_append] at hm
     rcases List.mem_cons.1 hm with hhead | htail
     · cases hhead
       have hzip : TRel (ArgRel (Tup.zip xs₁ xs₂ ++ G))
@@ -660,12 +727,12 @@ theorem CGood.pushSplit {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
         · exact List.mem_append_left G (mem_zip_tupSplit.2 p hp')
         · exact List.mem_append_right _ hp') ih
 
-theorem DGood.weaken {L₁ L₂ : List Ty → Type} {D D' : Ctx L₁ L₂}
+public theorem DGood.weaken {L₁ L₂ : List Ty → Type} {D D' : Ctx L₁ L₂}
     {LD : Ctx (LLab target L₁) (LLab target L₂)}
     (hD : ∀ p ∈ D, p ∈ D') (hd : DGood target D LD) : DGood target D' LD :=
   fun ts l₁ l₂ hm => hD _ (hd ts l₁ l₂ hm)
 
-theorem DGood.pushLiftMap {L₁ L₂ : List Ty → Type} {D : Ctx L₁ L₂}
+public theorem DGood.pushLiftMap {L₁ L₂ : List Ty → Type} {D : Ctx L₁ L₂}
     {LD : Ctx (LLab target L₁) (LLab target L₂)} (hd : DGood target D LD) :
     {sig : List (List Ty)} → (Js₁ : Tup L₁ (sig.map target.legalSig)) →
     (Js₂ : Tup L₂ (sig.map target.legalSig)) →
@@ -674,12 +741,13 @@ theorem DGood.pushLiftMap {L₁ L₂ : List Ty → Type} {D : Ctx L₁ L₂}
   | [], (), (), ts, l₁, l₂, hm =>
     List.mem_append_right _ (hd ts l₁ l₂ hm)
   | _ :: _, (_, Js₁'), (_, Js₂'), ts, l₁, l₂, hm => by
-    simp only [tupLiftMap, Tup.zip, List.cons_append] at hm
+    dsimp only [tupLiftMap, Tup.zip] at hm
+    rw [List.cons_append] at hm
     rcases List.mem_cons.1 hm with hhead | htail
     · cases hhead; exact List.mem_cons_self
     · exact List.mem_cons_of_mem _ (DGood.pushLiftMap hd Js₁' Js₂' ts l₁ l₂ htail)
 
-theorem legalArg_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
+public theorem legalArg_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
     {LG : Ctx (LVar target V₁) (LVar target V₂)} (hc : CGood target G LG)
     {t : Ty} {a₁ : Arg (LVar target V₁) t} {a₂ : Arg (LVar target V₂) t}
     (ha : ArgRel LG t a₁ a₂) :
@@ -688,7 +756,7 @@ theorem legalArg_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
   | var hm => exact hc _ _ _ hm
   | imm c => exact encodeImm_rel target t c
 
-theorem joinArgs_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
+public theorem joinArgs_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
     {LG : Ctx (LVar target V₁) (LVar target V₂)} (hc : CGood target G LG) :
     {ts : List Ty} → {as₁ : Tup (Arg (LVar target V₁)) ts} → {as₂ : Tup (Arg (LVar target V₂)) ts} →
       TRel (ArgRel LG) as₁ as₂ →
@@ -697,7 +765,7 @@ theorem joinArgs_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
   | _ :: _, (_, _), (_, _), .cons h hs =>
     TRel_tupAppend (legalArg_rel target hc h) (joinArgs_rel hc hs)
 
-theorem Wf.let3 {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+public theorem Wf.let3 {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {a b c u : Ty} (code : OpCode [a, b, c] [u])
     {x₁ : Arg V₁ a} {x₂ : Arg V₂ a} {y₁ : Arg V₁ b} {y₂ : Arg V₂ b}
     {z₁ : Arg V₁ c} {z₂ : Arg V₂ c}
@@ -709,7 +777,7 @@ theorem Wf.let3 {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : L
   .let_ (.mk code (.cons hx (.cons hy (.cons hz .nil)))) fun r₁ r₂ =>
     hk (fun _ hp => List.mem_cons_of_mem _ hp) (.var r₁.fst) (.var r₂.fst) (.var List.mem_cons_self)
 
-theorem Wf.let1M {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+public theorem Wf.let1M {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {a u : Ty} (code : OpCode [a] [u])
     {x₁ : Arg V₁ a} {x₂ : Arg V₂ a} (hx : ArgRel G a x₁ x₂)
     {k₁ : Arg V₁ u → Expr V₁ L₁ rs} {k₂ : Arg V₂ u → Expr V₂ L₂ rs}
@@ -719,7 +787,7 @@ theorem Wf.let1M {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : 
   .let_ (.mk code (.cons hx .nil)) fun (r₁, ()) (r₂, ()) =>
     hk (fun _ hp => List.mem_cons_of_mem _ hp) (.var r₁) (.var r₂) (.var List.mem_cons_self)
 
-theorem Wf.let2M {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+public theorem Wf.let2M {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {a b u : Ty} (code : OpCode [a, b] [u])
     {x₁ : Arg V₁ a} {x₂ : Arg V₂ a} {y₁ : Arg V₁ b} {y₂ : Arg V₂ b}
     (hx : ArgRel G a x₁ x₂) (hy : ArgRel G b y₁ y₂)
@@ -730,7 +798,7 @@ theorem Wf.let2M {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : 
   .let_ (.mk code (.cons hx (.cons hy .nil))) fun (r₁, ()) (r₂, ()) =>
     hk (fun _ hp => List.mem_cons_of_mem _ hp) (.var r₁) (.var r₂) (.var List.mem_cons_self)
 
-theorem Wf.let3M {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+public theorem Wf.let3M {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {a b c u : Ty} (code : OpCode [a, b, c] [u])
     {x₁ : Arg V₁ a} {x₂ : Arg V₂ a} {y₁ : Arg V₁ b} {y₂ : Arg V₂ b}
     {z₁ : Arg V₁ c} {z₂ : Arg V₂ c}
@@ -742,7 +810,7 @@ theorem Wf.let3M {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : 
   .let_ (.mk code (.cons hx (.cons hy (.cons hz .nil)))) fun (r₁, ()) (r₂, ()) =>
     hk (fun _ hp => List.mem_cons_of_mem _ hp) (.var r₁) (.var r₂) (.var List.mem_cons_self)
 
-theorem Wf.load1 {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+public theorem Wf.load1 {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (t : Ty)
     {a₁ : Arg V₁ i64} {a₂ : Arg V₂ i64} (ha : ArgRel G i64 a₁ a₂)
     {k₁ : Arg V₁ t → Expr V₁ L₁ rs} {k₂ : Arg V₂ t → Expr V₂ L₂ rs}
@@ -751,7 +819,7 @@ theorem Wf.load1 {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : 
   .load t ha fun v₁ v₂ =>
     hk (fun _ hp => List.mem_cons_of_mem _ hp) (.var v₁) (.var v₂) (.var List.mem_cons_self)
 
-theorem emitSextToW_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+public theorem emitSextToW_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (n w : Nat)
     {x₁ : Arg V₁ (.bits w)} {x₂ : Arg V₂ (.bits w)} (hx : ArgRel G (.bits w) x₁ x₂)
     {k₁ : Arg V₁ (.bits w) → Expr V₁ L₁ rs} {k₂ : Arg V₂ (.bits w) → Expr V₂ L₂ rs}
@@ -761,7 +829,7 @@ theorem emitSextToW_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} 
   sextToWEmit_eq_emitSextToW n w x₁ k₁ ▸ sextToWEmit_eq_emitSextToW n w x₂ k₂ ▸
     (sextToWEmit n w).run_wf (.cons hx .nil) hk
 
-theorem emitMaskToN_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+public theorem emitMaskToN_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (n w : Nat)
     {x₁ : Arg V₁ (.bits w)} {x₂ : Arg V₂ (.bits w)} (hx : ArgRel G (.bits w) x₁ x₂)
     {k₁ : Arg V₁ (.bits w) → Expr V₁ L₁ rs} {k₂ : Arg V₂ (.bits w) → Expr V₂ L₂ rs}
@@ -771,36 +839,29 @@ theorem emitMaskToN_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} 
   maskToNEmit_eq_emitMaskToN n w x₁ k₁ ▸ maskToNEmit_eq_emitMaskToN n w x₂ k₂ ▸
     (maskToNEmit n w).run_wf (.cons hx .nil) hk
 
-theorem emitCountModMul_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+public theorem emitCountModMul_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (w n : Nat)
     {x₁ : Arg V₁ (.bits w)} {x₂ : Arg V₂ (.bits w)} (hx : ArgRel G (.bits w) x₁ x₂)
     {k₁ : Arg V₁ (.bits w) → Expr V₁ L₁ rs} {k₂ : Arg V₂ (.bits w) → Expr V₂ L₂ rs}
     (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ y₁ y₂, ArgRel G' (.bits w) y₁ y₂ → Wf G' D (k₁ y₁) (k₂ y₂))
       :
-    Wf G D (emitCountModMul w n x₁ k₁) (emitCountModMul w n x₂ k₂) := by
-  refine .let_ (.mk (.umulw w) (.cons hx (.cons (.imm _) .nil))) fun r₁ r₂ => ?_
-  rcases r₁ with ⟨lo₁, hi₁, ⟨⟩⟩; rcases r₂ with ⟨lo₂, hi₂, ⟨⟩⟩; dsimp only [Tup.zip]
-  refine .let_ (.mk (.sub (.bits w)) (.cons (ArgRel.weaken (by grind) hx)
-    (.cons (.var (by simp)) .nil))) fun t1₁ t1₂ => ?_
-  rcases t1₁ with ⟨t1₁, ⟨⟩⟩; rcases t1₂ with ⟨t1₂, ⟨⟩⟩; dsimp only [Tup.zip]
-  refine .let_ (.mk (.lshr (.bits w)) (.cons (.var (by simp)) (.cons (.imm _) .nil)))
-    fun t2₁ t2₂ => ?_
-  rcases t2₁ with ⟨t2₁, ⟨⟩⟩; rcases t2₂ with ⟨t2₂, ⟨⟩⟩; dsimp only [Tup.zip]
-  refine .let_ (.mk (.add (.bits w)) (.cons (.var (by simp))
-    (.cons (.var (by simp)) .nil))) fun t3₁ t3₂ => ?_
-  rcases t3₁ with ⟨t3₁, ⟨⟩⟩; rcases t3₂ with ⟨t3₂, ⟨⟩⟩; dsimp only [Tup.zip]
-  refine .let_ (.mk (.lshr (.bits w)) (.cons (.var (by simp)) (.cons (.imm _) .nil)))
-    fun q₁ q₂ => ?_
-  rcases q₁ with ⟨q₁, ⟨⟩⟩; rcases q₂ with ⟨q₂, ⟨⟩⟩; dsimp only [Tup.zip]
-  refine .let_ (.mk (.mul (.bits w)) (.cons (.var (by simp)) (.cons (.imm _) .nil)))
-    fun qn₁ qn₂ => ?_
-  rcases qn₁ with ⟨qn₁, ⟨⟩⟩; rcases qn₂ with ⟨qn₂, ⟨⟩⟩; dsimp only [Tup.zip]
-  refine .let_ (.mk (.sub (.bits w)) (.cons (ArgRel.weaken (by grind) hx)
-    (.cons (.var (by simp)) .nil))) fun rem₁ rem₂ => ?_
-  rcases rem₁ with ⟨rem₁, ⟨⟩⟩; rcases rem₂ with ⟨rem₂, ⟨⟩⟩; dsimp only [Tup.zip]
-  exact hk (fun _ hp => by simp [hp]) (.var rem₁) (.var rem₂) (.var (by simp))
+    Wf G D (emitCountModMul w n x₁ k₁) (emitCountModMul w n x₂ k₂) :=
+  .let_ (.mk (.umulw w) (.cons hx (.cons (.imm _) .nil))) fun (lo₁, hi₁, ()) (lo₂, hi₂, ()) =>
+  have h0 : ∀ p ∈ G, p ∈ (⟨.bits w, lo₁, lo₂⟩ :: ⟨.bits w, hi₁, hi₂⟩ :: G) :=
+    fun _ hp => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hp)
+  have hhi : ArgRel (⟨.bits w, lo₁, lo₂⟩ :: ⟨.bits w, hi₁, hi₂⟩ :: G) (.bits w)
+      (.var hi₁) (.var hi₂) :=
+    .var (List.mem_cons_of_mem _ List.mem_cons_self)
+  Wf.let2 (.sub (.bits w)) (hx.weaken h0) hhi fun s1 _ _ ht1 =>
+  Wf.let2 (.lshr (.bits w)) ht1 (.imm _) fun s2 _ _ ht2 =>
+  Wf.let2 (.add (.bits w)) (hhi.weaken (sub_trans s1 s2)) ht2 fun s3 _ _ ht3 =>
+  Wf.let2 (.lshr (.bits w)) ht3 (.imm _) fun s4 _ _ hq =>
+  Wf.let2 (.mul (.bits w)) hq (.imm _) fun s5 _ _ hqn =>
+  have s05 := sub_trans h0 (sub_trans s1 (sub_trans s2 (sub_trans s3 (sub_trans s4 s5))))
+  Wf.let2 (.sub (.bits w)) (hx.weaken s05) hqn fun s6 rem₁ rem₂ hrem =>
+  hk (sub_trans s05 s6) rem₁ rem₂ hrem
 
-theorem emitCountMod_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+public theorem emitCountMod_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (n w : Nat)
     {c₁ : Arg V₁ (.bits w)} {c₂ : Arg V₂ (.bits w)} (hc : ArgRel G (.bits w) c₁ c₂)
     {k₁ : Arg V₁ (.bits w) → Expr V₁ L₁ rs} {k₂ : Arg V₂ (.bits w) → Expr V₂ L₂ rs}
@@ -811,23 +872,24 @@ theorem emitCountMod_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
   | imm cb => exact hk (fun _ h => h) _ _ (.imm _)
   | var hm =>
     dsimp only [emitCountMod]
-    split
-    · exact hk (fun _ h => h) _ _ (.imm _)
-    · split
-      · exact hk (fun _ h => h) _ _ (.var hm)
-      · split
-        · exact Wf.let2 (.and (.bits w)) (.var hm) (.imm _) hk
-        · split
-          · exact emitCountModMul_wf w n (.var hm) hk
-          · refine .let_ (.mk (.zext w 64) (.cons (.var hm) .nil)) fun x₁ x₂ => ?_
-            rcases x₁ with ⟨x₁, ⟨⟩⟩; rcases x₂ with ⟨x₂, ⟨⟩⟩; dsimp only [Tup.zip]
-            refine emitCountModMul_wf 64 n (.var (by simp)) fun p12 rem₁ rem₂ hrem => ?_
-            refine .let_ (.mk (.trunc 64 w) (.cons hrem .nil)) fun y₁ y₂ => ?_
-            rcases y₁ with ⟨y₁, ⟨⟩⟩; rcases y₂ with ⟨y₂, ⟨⟩⟩; dsimp only [Tup.zip]
-            exact hk (fun _ hp => by simp [p12 _ (List.mem_cons_of_mem _ hp)])
-              (.var y₁) (.var y₂) (.var (by simp))
+    by_cases h0 : n ≤ 1
+    · rw [ite_eq_left h0, ite_eq_left h0]; exact hk (fun _ h => h) _ _ (.imm _)
+    · rw [ite_eq_right h0, ite_eq_right h0]
+      by_cases h1 : w ≤ n
+      · rw [ite_eq_left h1, ite_eq_left h1]; exact hk (fun _ h => h) _ _ (.var hm)
+      · rw [ite_eq_right h1, ite_eq_right h1]
+        by_cases hp : ((n &&& (n - 1)) == 0) = true
+        · rw [ite_eq_left hp, ite_eq_left hp]; exact Wf.let2 (.and (.bits w)) (.var hm) (.imm _) hk
+        · rw [ite_eq_right hp, ite_eq_right hp]
+          by_cases hw : (w == 32 || 64 ≤ w) = true
+          · rw [ite_eq_left hw, ite_eq_left hw]; exact emitCountModMul_wf w n (.var hm) hk
+          · rw [ite_eq_right hw, ite_eq_right hw]
+            exact Wf.let1 (.zext w 64) (.var hm) fun s1 _ _ hxw =>
+              emitCountModMul_wf 64 n hxw fun s2 _ _ hrem =>
+                Wf.let1 (.trunc 64 w) hrem fun s3 r₁ r₂ hr =>
+                  hk (sub_trans s1 (sub_trans s2 s3)) r₁ r₂ hr
 
-theorem unpackToLeaves_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty} :
+public theorem unpackToLeaves_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty} :
     ∀ (t : Ty) {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
       {x₁ : Arg V₁ t} {x₂ : Arg V₂ t}, ArgRel G t x₁ x₂ →
       ∀ {k₁ : Tup (Arg V₁) (target.leafTys t) → Expr V₁ L₁ rs}
@@ -854,12 +916,12 @@ theorem unpackToLeaves_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Typ
       refine .let_ (.mk (.unpair a b) (.cons (.var hm) .nil)) fun (va₁, vb₁, ()) (va₂, vb₂, ()) =>
         ?_
       refine unpackToLeaves_wf a (.var List.mem_cons_self) fun hG1 la₁ la₂ hla => ?_
-      refine unpackToLeaves_wf b (.var (hG1 _ (List.mem_cons_of_mem _ List.mem_cons_self))) fun hG2
-        lb₁ lb₂ hlb => ?_
+      refine unpackToLeaves_wf b (.var (hG1 _ (List.mem_cons_of_mem _ List.mem_cons_self)))
+        fun hG2 lb₁ lb₂ hlb => ?_
       exact hk (fun p hp => hG2 _ (hG1 _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hp))))
         _ _ (TRel_tupAppend (TRel_argRel_weaken' hG2 hla) hlb)
 
-theorem unpackToLegal_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty} :
+public theorem unpackToLegal_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty} :
     ∀ (t : Ty) {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
       {x₁ : Arg V₁ t} {x₂ : Arg V₂ t}, ArgRel G t x₁ x₂ →
       ∀ {k₁ : Tup (Arg V₁) (target.legalTys t) → Expr V₁ L₁ rs}
@@ -886,16 +948,16 @@ theorem unpackToLegal_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type
       cases hx with
       | imm c => exact hk (fun _ hp => hp) _ _ (encodeImm_rel target (.pair a b) c)
       | var hm =>
-        refine .let_ (.mk (.unpair a b) (.cons (.var hm) .nil)) fun (va₁, vb₁, ()) (va₂, vb₂, ()) =>
-          ?_
+        refine .let_ (.mk (.unpair a b) (.cons (.var hm) .nil))
+          fun (va₁, vb₁, ()) (va₂, vb₂, ()) => ?_
         refine unpackToLegal_wf a (.var List.mem_cons_self) fun hG1 la₁ la₂ hla => ?_
-        refine unpackToLegal_wf b (.var (hG1 _ (List.mem_cons_of_mem _ List.mem_cons_self))) fun hG2
-          lb₁ lb₂ hlb => ?_
+        refine unpackToLegal_wf b (.var (hG1 _ (List.mem_cons_of_mem _ List.mem_cons_self)))
+          fun hG2 lb₁ lb₂ hlb => ?_
         exact hk (fun p hp => hG2 _ (hG1 _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hp))))
           _ _ (tupToSplit_rel (Bool.eq_false_iff.mpr h)
             (TRel_tupAppend (TRel_argRel_weaken' hG2 hla) hlb))
 
-theorem packFromLegal_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty} :
+public theorem packFromLegal_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty} :
     ∀ (t : Ty) {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
       {xs₁ : Tup (Arg V₁) (target.legalTys t)} {xs₂ : Tup (Arg V₂) (target.legalTys t)},
       TRel (ArgRel G) xs₁ xs₂ →
@@ -930,7 +992,7 @@ theorem packFromLegal_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type
       exact Wf.let2 (.mkpair a b) (hva.weaken hGb) hvb fun hGc p₁ p₂ hp =>
         hk (sub_trans hGa (sub_trans hGb hGc)) p₁ p₂ hp
 
-theorem splitLegalToLeaves_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty} :
+public theorem splitLegalToLeaves_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty} :
     ∀ (t : Ty) {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
       {xs₁ : Tup (Arg V₁) (target.legalTys t)} {xs₂ : Tup (Arg V₂) (target.legalTys t)},
       TRel (ArgRel G) xs₁ xs₂ →
@@ -953,7 +1015,7 @@ theorem splitLegalToLeaves_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty →
       refine splitLegalToLeaves_wf b (TRel_argRel_weaken' hGa h2) fun hGb fb₁ fb₂ hfb => ?_
       exact hk (sub_trans hGa hGb) _ _ (TRel_tupAppend (TRel_argRel_weaken' hGb hfa) hfb)
 
-theorem packLeavesToLegal_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty} :
+public theorem packLeavesToLegal_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty} :
     ∀ (t : Ty) {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
       {xs₁ : Tup (Arg V₁) (target.leafTys t)} {xs₂ : Tup (Arg V₂) (target.leafTys t)},
       TRel (ArgRel G) xs₁ xs₂ →
@@ -983,7 +1045,7 @@ theorem packLeavesToLegal_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → 
         (tupToSplit_rel (Bool.eq_false_iff.mpr h)
           (TRel_tupAppend (TRel_argRel_weaken' hGb hla) hlb))
 
-theorem emitTernlogBits_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+public theorem emitTernlogBits_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (w : Nat)
     {a₁ b₁ c₁ : Arg V₁ (.bits w)} {a₂ b₂ c₂ : Arg V₂ (.bits w)}
     (ha : ArgRel G (.bits w) a₁ a₂) (hb : ArgRel G (.bits w) b₁ b₂) (hc : ArgRel G (.bits w) c₁ c₂)
@@ -997,7 +1059,7 @@ theorem emitTernlogBits_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
     (ternlogBitsEmit_eq_emitTernlogBits w imm a₁ b₁ c₁ k₁)
     (ternlogBitsEmit_eq_emitTernlogBits w imm a₂ b₂ c₂ k₂)
 
-theorem emitTernlogBool_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+public theorem emitTernlogBool_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
     {a₁ b₁ c₁ : Arg V₁ .bool} {a₂ b₂ c₂ : Arg V₂ .bool}
     (ha : ArgRel G .bool a₁ a₂) (hb : ArgRel G .bool b₁ b₂) (hc : ArgRel G .bool c₁ c₂)
@@ -1009,7 +1071,7 @@ theorem emitTernlogBool_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
     (ternlogBoolEmit_eq_emitTernlogBool imm a₁ b₁ c₁ k₁)
     (ternlogBoolEmit_eq_emitTernlogBool imm a₂ b₂ c₂ k₂)
 
-theorem emitBoolCmp_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+public theorem emitBoolCmp_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (o : CmpOp)
     {a₁ b₁ : Arg V₁ .bool} {a₂ b₂ : Arg V₂ .bool}
     (ha : ArgRel G .bool a₁ a₂) (hb : ArgRel G .bool b₁ b₂)
@@ -1019,7 +1081,7 @@ theorem emitBoolCmp_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} 
   (boolCmpEmit_bundle .aarch64 o).wf_eq (.cons ha (.cons hb .nil)) hk
     (boolCmpEmit_eq_emitBoolCmp o a₁ b₁ k₁) (boolCmpEmit_eq_emitBoolCmp o a₂ b₂ k₂)
 
-theorem emitBoolSelect_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+public theorem emitBoolSelect_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
     {c₁ a₁ b₁ : Arg V₁ .bool} {c₂ a₂ b₂ : Arg V₂ .bool}
     (hc : ArgRel G .bool c₁ c₂) (ha : ArgRel G .bool a₁ a₂) (hb : ArgRel G .bool b₁ b₂)
