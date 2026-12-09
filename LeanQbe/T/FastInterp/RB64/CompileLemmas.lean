@@ -18,7 +18,8 @@ import LeanQbe.T.FastInterp.WordDescrLemmas
 # Verified QBE → RB64 Module Soundness & Parallel Compilation Equivalence (`CompileLemmas`)
 
 Re-exports `compileModule_wf : CompileModuleWf` and `reqSlots_lt_of_compile` (from `WfLemmas`),
-and `emitLoad_sound`, `emitStore_sound`, `emitRet_sound` (from `CompileLemmasRel`), and proves:
+and `compileEmitLoad_sound`, `compileEmitStore_sound`, `compileEmitRet_sound` (from
+`CompileLemmasRel`), and proves:
 * `compileModule_sound_of_bundle : CompileModuleSoundOfBundle` (parametric over `EmitSoundBundle`);
 * `compileModule_sound_of : CompileModuleSoundOf` (parametric over `EmitOpSound`);
 * `compileModulePar_eq : CompileModuleParEq` (`compileModulePar = compileModule`).
@@ -570,7 +571,8 @@ theorem compileModule_sound_of_bundle : CompileModuleSoundOfBundle := by
 /-- Parameterized QBE → RB64 module compilation soundness given only `EmitOpSound`
 (discharging `emitLoad`, `emitStore`, and `emitRet` via `CompileLemmasRel`). -/
 theorem compileModule_sound_of : CompileModuleSoundOf :=
-  fun hop => compileModule_sound_of_bundle ⟨hop, emitLoad_sound, emitStore_sound, emitRet_sound⟩
+  fun hop => compileModule_sound_of_bundle
+    ⟨hop, compileEmitLoad_sound, compileEmitStore_sound, compileEmitRet_sound⟩
 
 /-! ## 4. Parallel Compilation Equivalence (`CompileModuleParEq`) -/
 

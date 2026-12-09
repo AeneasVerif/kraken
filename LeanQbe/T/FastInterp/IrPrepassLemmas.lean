@@ -957,6 +957,38 @@ public theorem Spec6At.fiPrepass {Γ : Env} {M : Module} {fn : Fn}
 
 /-! ## 4. `Verified6` Pre-Pass Constructors -/
 
+/-- Construct a `Verified6` bundle from a pre-bound `M' = fiPrepassNoInl M` and any
+`VerifiedModProp M' P` witness (legacy or RB64 frontend, `<= std3`). -/
+@[expose] public def Verified6.ofPrepassNoInlEqMod {Γ : Env} {M M' : Module} {fn : Fn}
+    {Pre : List UInt8 → List UInt8 → Nat → Prop}
+    {Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop}
+    (hEq : M' = fiPrepassNoInl M)
+    (hM : ModuleOk Γ M) (hext : M.externs = []) (hfn : fn ∈ M.fns)
+    (hspec : Spec6At Γ M fn Pre Post)
+    {P : Prog} (hm : VerifiedModProp M' P) : Verified6 :=
+  Verified6.ofVerifiedModProp (fn := findFnOr M'.fns fn)
+    (hEq.symm ▸ fiPrepassNoInl_ok hM)
+    ((congrArg Module.externs hEq).trans hext)
+    (hEq.symm ▸ fiPrepassNoInl_entry_mem hM hfn)
+    (hEq.symm ▸ Spec6At.fiPrepassNoInl_findFnOr hM hfn hspec)
+    hm
+
+/-- Construct a `Verified6` bundle from a pre-bound `M' = fiPrepass plan M` and any
+`VerifiedModProp M' P` witness (legacy or RB64 frontend, `<= std3`). -/
+@[expose] public def Verified6.ofPrepassEqMod {Γ : Env} {M M' : Module} {fn : Fn}
+    {Pre : List UInt8 → List UInt8 → Nat → Prop}
+    {Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop}
+    (plan : InlPlan) (hEq : M' = fiPrepass plan M)
+    (hM : ModuleOk Γ M) (hext : M.externs = []) (hfn : fn ∈ M.fns)
+    (hspec : Spec6At Γ M fn Pre Post)
+    {P : Prog} (hm : VerifiedModProp M' P) : Verified6 :=
+  Verified6.ofVerifiedModProp (fn := findFnOr M'.fns fn)
+    (hEq.symm ▸ fiPrepass_ok plan hM)
+    ((congrArg Module.externs hEq).trans hext)
+    (hEq.symm ▸ fiPrepass_entry_mem plan hM hfn)
+    (hEq.symm ▸ Spec6At.fiPrepass plan hM hfn hspec)
+    hm
+
 /-- Construct a `Verified6` bundle from a pre-bound `M' = fiPrepassNoInl M` without re-evaluating
 `fiPrepassNoInl M` at runtime. -/
 @[expose] public def Verified6.ofPrepassNoInlEq {Γ : Env} {M M' : Module} {fn : Fn}

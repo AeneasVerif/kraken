@@ -565,7 +565,7 @@ private def mkDetLimbs (n : Nat) (seed0 mulC : UInt64) : List UInt64 :=
       db.cRb.op129NatDiv == 0 &&
       db.cRb.stdSubops.getD 0 0 == 24 &&
       db.cRb.stdSubops.getD 9 0 == 10 &&
-      db.cFi.stdSubops.getD 5 0 == 1 && db.cRb.stdSubops.getD 5 0 == 0 &&
+      db.cFi.stdSubops.getD 5 0 == 1 && db.cRb.stdSubops.getD 5 0 == 1 &&
       db.cRb.coldOp255 < db.cFi.coldOp255 &&
       db.cRb.superSkipDead > 0 && db.cRb.amodeWords ≥ db.cFi.amodeWords &&
       diffParity6 db "bignum_fi" (mkFiInput1 0 0 a4) b4 192 200000 &&
@@ -632,7 +632,7 @@ private def trivUnsatBvBytes : List UInt8 :=
       db.cRb.stdSubops.getD 4 0 == 26 &&
       db.cRb.stdSubops.getD 6 0 == 9 &&
       db.cRb.stdSubops.getD 7 0 == 1 &&
-      db.cFi.stdSubops.getD 8 0 == 2 && db.cRb.stdSubops.getD 8 0 == 0 &&
+      db.cFi.stdSubops.getD 8 0 == 2 && db.cRb.stdSubops.getD 8 0 == 2 &&
       db.cRb.coldOp255 < 40 && db.cFi.coldOp255 > 200 &&
       db.cRb.superSkipDead > 800 && db.cRb.amodeWords == db.cFi.amodeWords &&
       diffParity6 db "bv_solve_fi" bs1 ByteArray.empty 4096 200000 (some 20)
@@ -652,7 +652,7 @@ private def stageCecMod : Module :=
       db.cRb.stdSubops.getD 4 0 == 26 &&
       db.cRb.stdSubops.getD 6 0 == 9 &&
       db.cRb.stdSubops.getD 7 0 == 1 &&
-      db.cFi.stdSubops.getD 8 0 == 2 && db.cRb.stdSubops.getD 8 0 == 0 &&
+      db.cFi.stdSubops.getD 8 0 == 2 && db.cRb.stdSubops.getD 8 0 == 2 &&
       db.cRb.coldOp255 < 40 && db.cFi.coldOp255 > 180 &&
       db.cRb.superSkipDead > 850 && db.cRb.amodeWords == db.cFi.amodeWords &&
       diffParity6 db "cec_check_fi" (cecFiInput1 ByteArray.empty) ByteArray.empty 4096 200000
@@ -674,7 +674,7 @@ private def stageKissatMod : Module :=
       db.cRb.stdSubops.getD 4 0 == 25 &&
       db.cRb.stdSubops.getD 6 0 == 9 &&
       db.cRb.stdSubops.getD 7 0 == 1 &&
-      db.cFi.stdSubops.getD 8 0 == 2 && db.cRb.stdSubops.getD 8 0 == 0 &&
+      db.cFi.stdSubops.getD 8 0 == 2 && db.cRb.stdSubops.getD 8 0 == 2 &&
       db.cRb.coldOp255 < 30 && db.cFi.coldOp255 > 140 &&
       db.cRb.superSkipDead > 800 && db.cRb.amodeWords ≥ db.cFi.amodeWords &&
       diffParity6 db "kissat_solve_fi" bsUnsat ByteArray.empty 65536 500000 (some 20) &&

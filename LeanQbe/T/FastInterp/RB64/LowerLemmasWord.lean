@@ -180,7 +180,7 @@ theorem remapFnSlice_rebase_zero_get {slice : Array FastInterp.Instr} {newEntry 
 
 /-! ## 3. Core `UInt64` / `Int64` / `UInt8` Bitwise & Arithmetic Identities -/
 
-theorem u64_and_mask64 (x : UInt64) : x &&& mask64 = x :=
+theorem lower_u64_and_mask64 (x : UInt64) : x &&& mask64 = x :=
   u64_and_allOnes_eq x
 
 theorem u64_mod_64_eq_and_63 (b : UInt64) : b % (64 : UInt8).toUInt64 = b &&& 63 := by
@@ -291,17 +291,17 @@ theorem sext64_48_eq (x : UInt64) : (sext64 48 x).toUInt64 = sext16U x := rfl
 theorem sext64_32_eq (x : UInt64) : (sext64 32 x).toUInt64 = sext32U x := rfl
 
 theorem evalSext_56_eq (x : UInt64) : evalSext 56 mask64 x = sext8U x := by
-  dsimp only [evalSext]; rw [u64_and_mask64]; rfl
+  dsimp only [evalSext]; rw [lower_u64_and_mask64]; rfl
 
 theorem evalSext_48_eq (x : UInt64) : evalSext 48 mask64 x = sext16U x := by
-  dsimp only [evalSext]; rw [u64_and_mask64]; rfl
+  dsimp only [evalSext]; rw [lower_u64_and_mask64]; rfl
 
 theorem evalSext_32_eq (x : UInt64) : evalSext 32 mask64 x = sext32U x := by
-  dsimp only [evalSext]; rw [u64_and_mask64]; rfl
+  dsimp only [evalSext]; rw [lower_u64_and_mask64]; rfl
 
 theorem evalAshr_64_eq (a b : UInt64) : evalAshr 64 mask64 a b = evalSra64 a b := by
   dsimp only [evalAshr, evalSra64]
-  rw [u64_and_mask64, u64_mod_64_eq_and_63]
+  rw [lower_u64_and_mask64, u64_mod_64_eq_and_63]
   have h0 : (64 : UInt64) - (64 : UInt8).toUInt64 = 0 := by decide
   rw [h0, UInt64.zero_add]
   have hsh0 : a <<< (0 : UInt64) = a := by
@@ -317,7 +317,8 @@ theorem evalAshr_32_eq (a b : UInt64) : evalAshr 32 mask32 a b = evalSrazw a b :
 theorem evalAshrI_0_eq {amt : UInt8} (h : amt.toNat < 64) (a : UInt64) :
     evalAshrI amt 0 mask64 a = evalSrai64 amt a := by
   dsimp only [evalAshrI, evalSrai64]
-  rw [u64_and_mask64, u8_and_63_of_lt h, show (0 : UInt8).toUInt64 = 0 from rfl, UInt64.zero_add]
+  rw [lower_u64_and_mask64, u8_and_63_of_lt h,
+    show (0 : UInt8).toUInt64 = 0 from rfl, UInt64.zero_add]
   have hsh0 : a <<< (0 : UInt64) = a := by
     apply UInt64.eq_of_toBitVec_eq; simp
   rw [hsh0]
@@ -325,22 +326,22 @@ theorem evalAshrI_0_eq {amt : UInt8} (h : amt.toNat < 64) (a : UInt64) :
 theorem evalAshrI_32_trunc_eq {amt : UInt8} (h : amt.toNat < 32) (a : UInt64) :
     evalAshrI amt 32 mask64 a &&& mask32 = evalSraizw amt a := by
   dsimp only [evalAshrI, evalSraizw]
-  rw [u64_and_mask64, u8_and_31_of_lt h, show (32 : UInt8).toUInt64 = 32 from rfl]
+  rw [lower_u64_and_mask64, u8_and_31_of_lt h, show (32 : UInt8).toUInt64 = 32 from rfl]
 
 theorem evalRotl_64_eq (a b : UInt64) : evalRotl 64 mask64 a b = evalRol64 a b := by
   dsimp only [evalRotl, evalRol64]
-  rw [u64_and_mask64, u64_mod_64_eq_and_63, show (64 : UInt8).toUInt64 = 64 from rfl]
+  rw [lower_u64_and_mask64, u64_mod_64_eq_and_63, show (64 : UInt8).toUInt64 = 64 from rfl]
   rw [u64_shr_64_sub_eq a (b &&& 63)]
 
 theorem evalRotr_64_eq (a b : UInt64) : evalRotr 64 mask64 a b = evalRor64 a b := by
   dsimp only [evalRotr, evalRor64]
-  rw [u64_and_mask64, u64_mod_64_eq_and_63, show (64 : UInt8).toUInt64 = 64 from rfl]
+  rw [lower_u64_and_mask64, u64_mod_64_eq_and_63, show (64 : UInt8).toUInt64 = 64 from rfl]
   rw [u64_shl_64_sub_eq a (b &&& 63)]
 
 theorem evalRotrI_64_eq {amt : UInt8} (h : amt.toNat < 64) (a : UInt64) :
     evalRotrI amt 64 mask64 a = evalRori64 amt a := by
   dsimp only [evalRotrI, evalRori64]
-  rw [u64_and_mask64, u8_and_63_of_lt h]
+  rw [lower_u64_and_mask64, u8_and_63_of_lt h]
   have hsub : ((64 : UInt8) - amt).toUInt64 = 64 - amt.toUInt64 := by
     apply UInt64.toNat.inj
     rw [UInt8.toNat_toUInt64, UInt8.toNat_sub,

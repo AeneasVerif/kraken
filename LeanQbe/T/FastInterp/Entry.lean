@@ -15,6 +15,7 @@ public import LeanQbe.T.FastInterp.VMLemmas
 public import LeanQbe.T.FastInterp.Pack64
 public import LeanQbe.T.FastInterp.Pack64VM
 public import LeanQbe.T.FastInterp.ParallelCompile
+public import LeanQbe.T.FastInterp.RB64
 public import LeanQbe.T.Det.FlatInterpDet
 public import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.FastInterp.Descr
@@ -24,6 +25,11 @@ import LeanQbe.T.FastInterp.CompileSoundCall
 import LeanQbe.T.FastInterp.FuseLemmas
 import LeanQbe.T.FastInterp.LayoutLemmas
 import LeanQbe.T.FastInterp.Pack64Lemmas
+import LeanQbe.T.FastInterp.RB64.Statements
+import LeanQbe.T.FastInterp.RB64.WfLemmas
+import LeanQbe.T.FastInterp.RB64.EmitLemmas
+import LeanQbe.T.FastInterp.RB64.CompileLemmas
+import LeanQbe.T.FastInterp.RB64.LowerLemmas
 
 /-!
 # Verified Base-0 Fuel-Free FastInterp Entry API (`LeanQbe.T.FastInterp.Entry`)
@@ -1350,6 +1356,35 @@ public theorem VerifiedModProp.ofCompile {M : Module} {P : Prog}
     exact ⟨idx, info, hfind, hpfns, harEq⟩
   compileSound := fun hg hrun => compile_sound hc hg hrun
 
+/-- Construct `VerifiedModProp M P` from a split `QbeToRB64.compileModule` + `RB64.lower`
+pipeline (`<= std3`, zero kernel unfolding). -/
+public theorem VerifiedModProp.ofRB64Split {M : Module} {R : RB64.Prog} {P : Prog}
+    (hc : QbeToRB64.compileModule M = .ok R) (hl : RB64.lower R = .ok P) :
+    VerifiedModProp M P :=
+  let hSpec := RB64.rb64_verifiedModSpec_of RB64.compileModule_wf
+    (RB64.compileModule_sound_of_bundle RB64.emitSoundBundle)
+    RB64.lower_shape RB64.lower_sound hc hl
+  { wf := hSpec.wf
+    closed := hSpec.closed
+    fnSpec := hSpec.fnSpec
+    compileSound := hSpec.compileSound }
+
+/-- Construct `VerifiedModProp M P` directly from `RB64.compileModuleToLIR M = .ok P`
+(`QBE IR → RB64 → FastInterp.Prog`, `<= std3`, zero kernel unfolding). -/
+public theorem VerifiedModProp.ofRB64 {M : Module} {P : Prog}
+    (hc : RB64.compileModuleToLIR M = .ok P) : VerifiedModProp M P := by
+  unfold RB64.compileModuleToLIR at hc
+  cases hC : QbeToRB64.compileModule M with
+  | error e => simp only [hC] at hc; cases hc
+  | ok R =>
+    simp only [hC] at hc
+    cases hL : RB64.lower R with
+    | error e => simp only [hL] at hc; cases hc
+    | ok P' =>
+      simp only [hL] at hc
+      cases hc
+      exact VerifiedModProp.ofRB64Split hC hL
+
 public theorem VerifiedModProp.fuse {M : Module} {P : Prog}
     (hm : VerifiedModProp M P) : VerifiedModProp M (FastInterp.fuse P) where
   wf := fuse_wf P hm.wf
@@ -1376,6 +1411,92 @@ public structure VerifiedMod where
 @[expose] public def VerifiedMod.ofCompile {M : Module} {P : Prog}
     (hc : compile M = .ok P) : VerifiedMod :=
   { M := M, P := P, hMod := VerifiedModProp.ofCompile hc }
+
+/-- Build a multi-entry `VerifiedMod` from the verified RB64 frontend
+`hc : RB64.compileModuleToLIR M = .ok P` (`<= std3`, `0` kernel unfolding). -/
+@[expose] public def VerifiedMod.ofRB64 {M : Module} {P : Prog}
+    (hc : RB64.compileModuleToLIR M = .ok P) : VerifiedMod :=
+  { M := M, P := P, hMod := VerifiedModProp.ofRB64 hc }
+
+/-- Lift any `VerifiedModProp M P` witness into `VerifiedProg M P fn Pre Post` (`<= std3`). -/
+public theorem VerifiedProg.ofVerifiedModProp {Γ : Env} {M : Module} {P : Prog} {fn : Fn}
+    {Pre : List UInt8 → List UInt8 → Nat → Prop}
+    {Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop}
+    (hM : ModuleOk Γ M) (hext : M.externs = []) (hfn : fn ∈ M.fns)
+    (hspec : Spec6At Γ M fn Pre Post)
+    (hm : VerifiedModProp M P) : VerifiedProg M P fn Pre Post where
+  wf := hm.wf
+  closed := hm.closed
+  fnSpec := hm.fnSpec
+  compileSound := hm.compileSound
+  avmSpec := by
+    intro bs1 bs2 n hPre hfit64
+    have hwp := hspec.wp bs1 bs2 n hPre hfit64
+    obtain ⟨fuel, res, m', hrun, hpost⟩ := interpFn_terminates_of_wp hM hext hfn hwp
+    have hAVM := hm.compileSound hfn hrun
+    rw [encTup_cast_eq hspec.sig.1, encTup_canonArgs, encTup_ret_i64 hspec.sig.2] at hAVM
+    obtain ⟨steps, hrunAVM⟩ := hAVM
+    exact ⟨steps, (hspec.sig.2 ▸ res).1, m', hrunAVM, hpost⟩
+
+/-- Build a `VerifiedProg` witness from `ModuleOk`, `Spec6At`, and the verified RB64 frontend
+`hc : RB64.compileModuleToLIR M = .ok P` (`<= std3`). -/
+public theorem VerifiedProg.ofRB64 {Γ : Env} {M : Module} {fn : Fn}
+    {Pre : List UInt8 → List UInt8 → Nat → Prop}
+    {Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop}
+    (hM : ModuleOk Γ M) (hext : M.externs = []) (hfn : fn ∈ M.fns)
+    (hspec : Spec6At Γ M fn Pre Post)
+    {P : Prog} (hc : RB64.compileModuleToLIR M = .ok P) : VerifiedProg M P fn Pre Post :=
+  VerifiedProg.ofVerifiedModProp hM hext hfn hspec (VerifiedModProp.ofRB64 hc)
+
+public theorem verifiedModProp_findFn {M : Module} {P : Prog} {fn : Fn}
+    (hm : VerifiedModProp M P) (hfn : fn ∈ M.fns) :
+    P.findFn fn.name = some ((P.findFn fn.name).getD 0) := by
+  obtain ⟨idx, _, hfind, _⟩ := hm.fnSpec hfn
+  simp [hfind]
+
+public theorem verifiedModProp_entryInfo {M : Module} {P : Prog} {fn : Fn}
+    (hm : VerifiedModProp M P) (hfn : fn ∈ M.fns) :
+    let idx := (P.findFn fn.name).getD 0
+    P.fns[idx]? = some (P.fns[idx]?.getD default) := by
+  obtain ⟨idx, info, hfind, hpfns, _⟩ := hm.fnSpec hfn
+  simp [hfind, hpfns]
+
+/-- Construct a `Verified6` bundle from any `VerifiedModProp M P` witness (`<= std3`). -/
+@[expose] public def Verified6.ofVerifiedModProp {Γ : Env} {M : Module} {P : Prog} {fn : Fn}
+    {Pre : List UInt8 → List UInt8 → Nat → Prop}
+    {Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop}
+    (hM : ModuleOk Γ M) (hext : M.externs = []) (hfn : fn ∈ M.fns)
+    (hspec : Spec6At Γ M fn Pre Post)
+    (hm : VerifiedModProp M P) : Verified6 :=
+  let entryIdx := (P.findFn fn.name).getD 0
+  let entryInfo := P.fns[entryIdx]?.getD default
+  let hFind := verifiedModProp_findFn hm hfn
+  let hEntry := verifiedModProp_entryInfo hm hfn
+  let hComp := VerifiedProg.ofVerifiedModProp hM hext hfn hspec hm
+  { M := M
+    P := P
+    fn := fn
+    entryIdx := entryIdx
+    entryInfo := entryInfo
+    Pre := Pre
+    Post := Post
+    hComp := hComp
+    hfn := hfn
+    hSig := hspec.sig
+    hFind := hFind
+    hEntry := hEntry
+    hHalts := verifiedProg_halts hComp hfn hspec.sig hFind hEntry
+    hSound := verifiedProg_sound hComp hfn hspec.sig hFind hEntry }
+
+/-- Construct a `Verified6` bundle directly via the verified RB64 frontend
+`hc : RB64.compileModuleToLIR M = .ok P` (`<= std3`, `0` kernel unfolding). -/
+@[expose] public def Verified6.ofSpecRB64 {Γ : Env} {M : Module} {fn : Fn}
+    {Pre : List UInt8 → List UInt8 → Nat → Prop}
+    {Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop}
+    (hM : ModuleOk Γ M) (hext : M.externs = []) (hfn : fn ∈ M.fns)
+    (hspec : Spec6At Γ M fn Pre Post)
+    {P : Prog} (hc : RB64.compileModuleToLIR M = .ok P) : Verified6 :=
+  Verified6.ofVerifiedModProp hM hext hfn hspec (VerifiedModProp.ofRB64 hc)
 
 /-- Apply a precomputed `P' = FastInterp.fuse VM.P` to a multi-entry `VerifiedMod`. -/
 @[expose] public def VerifiedMod.fuseWith (VM : VerifiedMod) (P' : Prog)
@@ -1609,6 +1730,16 @@ without re-running `FastInterp.compile` or `FastInterp.fuse`. -/
     (hspec : SpecAt Sig Γ M fn Pre Post)
     {P : Prog} (hc : compile M = .ok P) : Verified Sig :=
   (VerifiedMod.ofCompile hc).entry hM hext hfn hspec
+
+/-- Build a multi-signature `Verified Sig` directly via the verified RB64 frontend
+`hc : RB64.compileModuleToLIR M = .ok P` (`<= std3`, `0` kernel unfolding). -/
+@[expose] public def Verified.ofSpecRB64 {Sig : List Ty} {Γ : Env} {M : Module} {fn : Fn}
+    {Pre : Tup Val Sig → List UInt8 → Prop}
+    {Post : Tup Val Sig → List UInt8 → BitVec 64 → Mem 64 → Prop}
+    (hM : ModuleOk Γ M) (hext : M.externs = []) (hfn : fn ∈ M.fns)
+    (hspec : SpecAt Sig Γ M fn Pre Post)
+    {P : Prog} (hc : RB64.compileModuleToLIR M = .ok P) : Verified Sig :=
+  (VerifiedMod.ofRB64 hc).entry hM hext hfn hspec
 
 /-- Build an `out`-less 2-buffer `Verified [i64, i64, i64, i64]` directly from `Spec4At`. -/
 @[expose] public def Verified.ofSpec4 {Γ : Env} {M : Module} {fn : Fn}
