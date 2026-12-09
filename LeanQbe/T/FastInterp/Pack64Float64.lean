@@ -9,6 +9,7 @@ public import LeanQbe.T.FastInterp.Descr
 public import LeanQbe.T.FastInterp.CallBank
 public import LeanQbe.T.FastInterp.NatGcdKernel
 public import LeanQbe.T.FastInterp.Pack64NatGcd
+public import LeanQbe.T.FastInterp.Pack64Float64RB64
 
 /-!
 # Relocation-Invariant Pure-Integer IEEE-754 `Float64` Kernel (`LeanQbe.T.FastInterp.Pack64Float64`)
@@ -513,8 +514,8 @@ def checkF64uMulCanonWith (P : Prog) (fnMap : Array UInt32) : Bool :=
       checkEntryArgsLive P rootIdx.toNat 2 &&
       checkFnEntryUnique P rootIdx.toNat info.entry.toNat
 
-/-- Decidable relocation-invariant validator for `f64u_add` at arbitrary `fnIdx`. -/
-def checkF64uAddCanon (P : Prog) (fnIdx : Nat) : Bool :=
+/-- Decidable relocation-invariant legacy validator for `f64u_add` at arbitrary `fnIdx`. -/
+def checkF64uAddCanonLegacy (P : Prog) (fnIdx : Nat) : Bool :=
   decide (fnIdx < 65536) &&
   match P.fns[fnIdx]? with
   | none => false
@@ -526,8 +527,8 @@ def checkF64uAddCanon (P : Prog) (fnIdx : Nat) : Bool :=
       checkF64uAddCanonWith P fnMap
     else false
 
-/-- Decidable relocation-invariant validator for `f64u_mul` at arbitrary `fnIdx`. -/
-def checkF64uMulCanon (P : Prog) (fnIdx : Nat) : Bool :=
+/-- Decidable relocation-invariant legacy validator for `f64u_mul` at arbitrary `fnIdx`. -/
+def checkF64uMulCanonLegacy (P : Prog) (fnIdx : Nat) : Bool :=
   decide (fnIdx < 65536) &&
   match P.fns[fnIdx]? with
   | none => false
@@ -538,6 +539,26 @@ def checkF64uMulCanon (P : Prog) (fnIdx : Nat) : Bool :=
       (fnMap[0]? == some (UInt32.ofNat fnIdx)) &&
       checkF64uMulCanonWith P fnMap
     else false
+
+/-- Decidable relocation-invariant validator for `f64u_add` at arbitrary `fnIdx`
+(matches both legacy FI and RB64 canonical closures). -/
+def checkF64uAddCanon (P : Prog) (fnIdx : Nat) : Bool :=
+  checkF64uAddCanonLegacy P fnIdx || checkF64uAddCanonRB64 P fnIdx
+
+/-- Decidable relocation-invariant validator for `f64u_mul` at arbitrary `fnIdx`
+(matches both legacy FI and RB64 canonical closures). -/
+def checkF64uMulCanon (P : Prog) (fnIdx : Nat) : Bool :=
+  checkF64uMulCanonLegacy P fnIdx || checkF64uMulCanonRB64 P fnIdx
+
+/-- Unified validator for legacy `Float64Op` at `fnIdx`. -/
+@[inline] def checkFloat64CanonLegacy (P : Prog) (fnIdx : Nat) : Float64Op → Bool
+  | .add => checkF64uAddCanonLegacy P fnIdx
+  | .mul => checkF64uMulCanonLegacy P fnIdx
+
+/-- Unified validator for RB64 `Float64Op` at `fnIdx`. -/
+@[inline] def checkFloat64CanonRB64 (P : Prog) (fnIdx : Nat) : Float64Op → Bool
+  | .add => checkF64uAddCanonRB64 P fnIdx
+  | .mul => checkF64uMulCanonRB64 P fnIdx
 
 /-- Unified validator for `Float64Op` at `fnIdx`. -/
 @[inline] def checkFloat64Canon (P : Prog) (fnIdx : Nat) : Float64Op → Bool
@@ -622,14 +643,14 @@ public theorem checkF64uMulCanonWith_slot {P : Prog} {fnMap : Array UInt32}
     dsimp only; rw [hinfoEq]
     exact ⟨hslot.1.1.1.1, hslot.1.1.1.2, hslot.1.1.2, hslot.1.2, hslot.2⟩
 
-public theorem checkF64uAddCanon_sound {P : Prog} {fnIdx : Nat}
-    (h : checkF64uAddCanon P fnIdx = true) :
+public theorem checkF64uAddCanonLegacy_sound {P : Prog} {fnIdx : Nat}
+    (h : checkF64uAddCanonLegacy P fnIdx = true) :
     ∃ (hfn : fnIdx < P.fns.size) (fnMap : Array UInt32),
       fnIdx < 65536 ∧ fnMap.size = 4 ∧ fnMap[0]? = some (UInt32.ofNat fnIdx) ∧
       checkF64uAddCanonWith P fnMap = true ∧
       checkEntryArgsLive P fnIdx 2 = true ∧
       checkFnEntryUnique P fnIdx (P.fns[fnIdx]'hfn).entry.toNat = true := by
-  unfold checkF64uAddCanon at h
+  unfold checkF64uAddCanonLegacy at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨h65, hrest⟩ := h
   cases hf : P.fns[fnIdx]? with
@@ -653,14 +674,14 @@ public theorem checkF64uAddCanon_sound {P : Prog} {fnIdx : Nat}
       exact ⟨hfn, _, h65, hsz, h0, hwith, htail.1, hinfoEq.symm ▸ htail.2⟩
     · cases hrest
 
-public theorem checkF64uMulCanon_sound {P : Prog} {fnIdx : Nat}
-    (h : checkF64uMulCanon P fnIdx = true) :
+public theorem checkF64uMulCanonLegacy_sound {P : Prog} {fnIdx : Nat}
+    (h : checkF64uMulCanonLegacy P fnIdx = true) :
     ∃ (hfn : fnIdx < P.fns.size) (fnMap : Array UInt32),
       fnIdx < 65536 ∧ fnMap.size = 3 ∧ fnMap[0]? = some (UInt32.ofNat fnIdx) ∧
       checkF64uMulCanonWith P fnMap = true ∧
       checkEntryArgsLive P fnIdx 2 = true ∧
       checkFnEntryUnique P fnIdx (P.fns[fnIdx]'hfn).entry.toNat = true := by
-  unfold checkF64uMulCanon at h
+  unfold checkF64uMulCanonLegacy at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨h65, hrest⟩ := h
   cases hf : P.fns[fnIdx]? with
@@ -683,5 +704,65 @@ public theorem checkF64uMulCanon_sound {P : Prog} {fnIdx : Nat}
       simp only [Bool.and_eq_true] at htail
       exact ⟨hfn, _, h65, hsz, h0, hwith, htail.1, hinfoEq.symm ▸ htail.2⟩
     · cases hrest
+
+public theorem checkFloat64Canon_cases {P : Prog} {fnIdx : Nat} {op : Float64Op}
+    (h : checkFloat64Canon P fnIdx op = true) :
+    checkFloat64CanonLegacy P fnIdx op = true ∨ checkFloat64CanonRB64 P fnIdx op = true := by
+  cases op <;> exact Bool.or_eq_true _ _ |>.mp h
+
+public theorem checkFloat64Canon_meta {P : Prog} {fnIdx : Nat} {op : Float64Op}
+    (h : checkFloat64Canon P fnIdx op = true) :
+    ∃ (hfn : fnIdx < P.fns.size),
+      fnIdx < 65536 ∧
+      (P.fns[fnIdx]'hfn).arity = 2 ∧
+      (P.fns[fnIdx]'hfn).retCount = 1 ∧
+      0 < (P.fns[fnIdx]'hfn).codeLen.toNat ∧
+      2 ≤ (P.fns[fnIdx]'hfn).numSlots.toNat ∧
+      (P.fns[fnIdx]'hfn).numSlots.toNat ≤ 11 ∧
+      checkEntryArgsLive P fnIdx 2 = true ∧
+      checkFnEntryUnique P fnIdx (P.fns[fnIdx]'hfn).entry.toNat = true := by
+  have toNat0 : ∀ (fnMap : Array UInt32) (hm0 : 0 < fnMap.size) (h65 : fnIdx < 65536),
+      fnMap[0]? = some (UInt32.ofNat fnIdx) → (fnMap[0]'hm0).toNat = fnIdx := by
+    intro fnMap hm0 h65 h0
+    rw [Array.getElem?_eq_getElem hm0] at h0
+    have e := Option.some.inj h0
+    rw [e, UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+  cases op with
+  | add =>
+    rcases Bool.or_eq_true _ _ |>.mp h with hL | hR
+    · obtain ⟨hfn, fnMap, h65, _, h0, hwith, hlive, huniq⟩ := checkF64uAddCanonLegacy_sound hL
+      obtain ⟨hm0, hf0, hAr, hRc, hNs, hLen, _⟩ :=
+        checkF64uAddCanonWith_slot hwith (k := 0) (by decide)
+      have hEq : P.fns[(fnMap[0]'hm0).toNat]'hf0 = P.fns[fnIdx]'hfn := by
+        simp only [toNat0 fnMap hm0 h65 h0]
+      rw [hEq] at hAr hRc hNs hLen
+      exact ⟨hfn, h65, hAr, hRc, by rw [hLen]; decide, by rw [hNs]; decide,
+        by rw [hNs]; decide, hlive, huniq⟩
+    · obtain ⟨hfn, fnMap, h65, _, h0, hwith, hlive, huniq⟩ := checkF64uAddCanonRB64_sound hR
+      obtain ⟨hm0, hf0, hAr, hRc, hNs, hLen, _⟩ :=
+        checkF64uAddCanonWithRB64_slot hwith (k := 0) (by decide)
+      have hEq : P.fns[(fnMap[0]'hm0).toNat]'hf0 = P.fns[fnIdx]'hfn := by
+        simp only [toNat0 fnMap hm0 h65 h0]
+      rw [hEq] at hAr hRc hNs hLen
+      exact ⟨hfn, h65, hAr, hRc, by rw [hLen]; decide, by rw [hNs]; decide,
+        by rw [hNs]; decide, hlive, huniq⟩
+  | mul =>
+    rcases Bool.or_eq_true _ _ |>.mp h with hL | hR
+    · obtain ⟨hfn, fnMap, h65, _, h0, hwith, hlive, huniq⟩ := checkF64uMulCanonLegacy_sound hL
+      obtain ⟨hm0, hf0, hAr, hRc, hNs, hLen, _⟩ :=
+        checkF64uMulCanonWith_slot hwith (k := 0) (by decide)
+      have hEq : P.fns[(fnMap[0]'hm0).toNat]'hf0 = P.fns[fnIdx]'hfn := by
+        simp only [toNat0 fnMap hm0 h65 h0]
+      rw [hEq] at hAr hRc hNs hLen
+      exact ⟨hfn, h65, hAr, hRc, by rw [hLen]; decide, by rw [hNs]; decide,
+        by rw [hNs]; decide, hlive, huniq⟩
+    · obtain ⟨hfn, fnMap, h65, _, h0, hwith, hlive, huniq⟩ := checkF64uMulCanonRB64_sound hR
+      obtain ⟨hm0, hf0, hAr, hRc, hNs, hLen, _⟩ :=
+        checkF64uMulCanonWithRB64_slot hwith (k := 0) (by decide)
+      have hEq : P.fns[(fnMap[0]'hm0).toNat]'hf0 = P.fns[fnIdx]'hfn := by
+        simp only [toNat0 fnMap hm0 h65 h0]
+      rw [hEq] at hAr hRc hNs hLen
+      exact ⟨hfn, h65, hAr, hRc, by rw [hLen]; decide, by rw [hNs]; decide,
+        by rw [hNs]; decide, hlive, huniq⟩
 
 end LeanQbe.T.FastInterp
