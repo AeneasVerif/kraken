@@ -412,7 +412,9 @@ theorem qtypeToBits_qtypeOfBits (t : QType) (hnp : t.hasNoPadding = true) (b : B
 theorem qtype_pair_hasNoPadding {a b : QType}
     (ha : a.hasNoPadding = true) (hb : b.hasNoPadding = true) :
     (QType.pair a b).hasNoPadding = true := by
-  simp [QType.hasNoPadding, ha, hb]
+  dsimp only [QType.hasNoPadding]
+  rw [ha, hb]
+  rfl
 
 theorem qvecType_hasNoPadding {t : QType} (ht : t.hasNoPadding = true) :
     ∀ k : Nat, (qvecType t k).hasNoPadding = true
@@ -956,10 +958,10 @@ private theorem qfnsEmbedAsFn_interp {a b c d : QType}
     (x : c.interp) :
     (qfnsEmbedAsFn fs cont).interp x = (cont fs.interp).interp x := by
   induction fs with
-  | retFn _ _ body =>
-      simp [qfnsEmbedAsFn, QFns.interp]
+  | retFn _ _ body => rfl
   | letFn _ _ body rest ih =>
-      simp [qfnsEmbedAsFn, QFns.interp, ih]
+      dsimp only [qfnsEmbedAsFn, QFns.interp]
+      exact ih _
 
 private theorem qseq_stateAt_shift {In State Out : QType} (m : QSeqModule In State Out)
     (s0 : State.interp) (tr : Nat → In.interp) :
@@ -994,7 +996,7 @@ private theorem qseqUnrollBody_eval {In State Out : QType}
   induction k generalizing s0 tr with
   | zero => rfl
   | succ k ih =>
-      simp only [qseqUnrollBody, QEExpr.interp, QExpr.interp, QBinop.interp,
+      dsimp only [qseqUnrollBody, QEExpr.interp, QExpr.interp, QBinop.interp,
         QPath.get, qvecPack, QSeqModule.outAt, QSeqModule.stepFn]
       have hRec := ih (m.stepFn s0 (tr 0)).1 (fun idx => tr (idx + 1))
       dsimp only [QSeqModule.stepFn] at hRec
@@ -1008,7 +1010,7 @@ theorem qseqUnrollComb_eval {In State Out : QType} (m : QSeqModule In State Out)
       qvecPack (k := K) (m.outAt s0 tr) := by
   dsimp only [QCombModule.eval, qseqUnrollComb]
   rw [qfnsEmbedAsFn_interp]
-  simp only [QFns.interp]
+  dsimp only [QFns.interp]
   exact qseqUnrollBody_eval m K s0 tr
 
 private theorem qvecPack_agree {t : QType} (m : Fin t.size → Bool) (tr0 tr1 : Nat → t.interp)

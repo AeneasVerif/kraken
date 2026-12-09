@@ -385,7 +385,8 @@ theorem rv32imMulU64Fns_equiv_spec (a b : BitVec 32) :
 private theorem qBinop_mul64_eq (x y : BitVec 64) :
     QBinop.interp (.mul (n := 64) (m := 64) (z := 64)) x y = x * y := by
   apply BitVec.eq_of_toNat_eq
-  simp [QBinop.interp]
+  dsimp only [QBinop.interp]
+  simp [BitVec.toNat_mul]
 
 theorem rv32imMulBody_equiv_spec (op : MulDivOp) (h : op.isMul = true) (a b : BitVec 32) :
     (rv32imMulBody (var := QType.interp) (fn := QType.interpFn)
@@ -570,7 +571,9 @@ private theorem udiv32LoopPure_inv (den num : BitVec 32) (hden : 0 < den.toNat) 
       let (rF, qF) := udiv32LoopPure (den.setWidth 33) num n rem q
       rF.toNat = num.toNat % den.toNat ∧ qF.toNat = num.toNat / den.toNat
   | 0, _, rem, q, hrem, hq => by
-      simpa [udiv32LoopPure] using And.intro hrem hq
+      dsimp only [udiv32LoopPure]
+      simp only [Nat.pow_zero, Nat.div_one] at hrem hq
+      exact ⟨hrem, hq⟩
   | n + 1, hn, rem, q, hrem, hq => by
       have hstep := udiv32StepPure_inv den num n hden (by omega) rem q hrem hq
       dsimp only [udiv32LoopPure]

@@ -428,9 +428,9 @@ theorem qvec_getD_ofFn {α : Type} (d : α) :
     ∀ {n : Nat} (f : Fin n → α) (i : Nat),
       (QVec.ofFn f).getD d i = if h : i < n then f ⟨i, h⟩ else d
   | 0, _, _ => by rfl
-  | n + 1, f, 0 => by simp [QVec.ofFn]
+  | n + 1, f, 0 => by dsimp only [QVec.ofFn, QVec.getD]; simp
   | n + 1, f, i + 1 => by
-      simp only [QVec.ofFn, QVec.getD]
+      dsimp only [QVec.ofFn, QVec.getD]
       rw [qvec_getD_ofFn d (fun j => f j.succ) i]
       by_cases hi : i < n
       · have his : i + 1 < n + 1 := Nat.succ_lt_succ hi
@@ -489,18 +489,19 @@ private theorem qResetArray_replicate_getD_0 (r : QResetTree (.bits 32)) :
       QResetArray.matchesState (qResetArrayReplicate r (n + 1)) v →
       r.matchesState (v.getD 0#32 0)
   | _, .cons hd _, h => by
-      simpa [qResetArrayReplicate, QResetArray.matchesState, QVec.getD] using h.1
+      dsimp only [qResetArrayReplicate, QResetArray.matchesState, QVec.getD] at h ⊢
+      exact h.1
 
 theorem rv32iCoreReset_x0_zero (st : rv32iCoreStateTy.interp)
     (hm : rv32iCoreReset.matchesState st) :
     (coreStateToSpec st).wf := by
   rcases st with ⟨regs, pc, u⟩
   cases u
-  dsimp [rv32iCoreReset, QResetTree.matchesState, QResetFields.matchesState] at hm
-  have h0 : regs.getD 0#32 0 = 0#32 := by
-    have hr := qResetArray_replicate_getD_0 (.det 0#32) hm.1
-    simpa [QResetTree.matchesState] using hr
-  simpa [Rv32iState.wf, Rv32iState.x0Zero, coreStateToSpec] using h0
+  dsimp only [rv32iCoreReset, QResetTree.matchesState, QResetFields.matchesState] at hm
+  have hr := qResetArray_replicate_getD_0 (.det 0#32) hm.1
+  dsimp only [QResetTree.matchesState] at hr
+  dsimp only [Rv32iState.wf, Rv32iState.x0Zero, coreStateToSpec]
+  exact hr
 
 theorem aluBody_var_eq
     (op : QExpr QType.interp QType.interpFn (.bits 4))
@@ -645,19 +646,21 @@ private theorem rv32iExecStepBody_interp (st : rv32iCoreStateTy.interp)
   have himm : imm = (decodeInstr instr).imm := congrArg DecodedInstr.imm hd
   dsimp only [rv32iExecStepBody, QEExpr.interp, QExpr.interp]
   rw [qMkCoreOut32_interp]
-  simp only [QExpr.interp, qReadRegFwd32, qAnd, qEqConst,
+  dsimp only [QExpr.interp, qReadRegFwd32, qAnd, qEqConst,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
     QBinop.interp, QUnop.interp,
-    rv32iCoreStateTy, QType.default, QType.defaultStruct,
-    hdec, haluFn, hbrFn, halu, hbr, huseImm, hisBr, hisLui, hisAuipc, hisJal,
+    rv32iCoreStateTy, QType.default, QType.defaultStruct]
+  simp only [hdec, haluFn, hbrFn]
+  dsimp only [QType.structGetAt, QPath.plug, QType.default]
+  simp only [halu, hbr, huseImm, hisBr, hisLui, hisAuipc, hisJal,
     hisJalr, hregWe, hrd, hrs1, hrs2, himm, bv1_and_ofBool, bv1_or_ofBool,
     bv1_not_ofBool, hNegBeq, ofBool_bne_zero, Bool.and_assoc]
   cases rst <;> rfl
 
 theorem rv32iDecodeBody_interp_spec (instr : BitVec 32) :
     rv32iDecToSpec ((rv32iDecodeBody (var := QType.interp) (fn := QType.interpFn)
-      (QExpr.var instr)).interp) = decodeInstr instr := by
-  simpa [rv32iDecodeFns, QFns.interp] using rv32iDecodeFns_equiv_spec instr
+      (QExpr.var instr)).interp) = decodeInstr instr :=
+  rv32iDecodeFns_equiv_spec instr
 
 theorem rv32iAluFn_eval (ai : BitVec 4 × BitVec 32 × BitVec 32) :
     (rv32iAluBody (var := QType.interp) (fn := QType.interpFn)
@@ -754,7 +757,7 @@ theorem rv32iCore_step_equiv_spec (st : rv32iCoreStateTy.interp) (rst : Bool)
           (qfst (qsnd (.var (t := .pair (.bits 3) (.pair (.bits 32) (.bits 32))) bi)))
           (qsnd (qsnd (.var (t := .pair (.bits 3) (.pair (.bits 32) (.bits 32))) bi)))).interp)
       ).interp := by
-    simp only [QSeqModule.stepFn, rv32iCore, rv32iCoreStep, QFns.interp, mkCoreIn,
+    dsimp only [QSeqModule.stepFn, rv32iCore, rv32iCoreStep, QFns.interp, mkCoreIn,
       QEExpr.interp, QExpr.interp, qfst, qsnd, QPath.get, QType.structGetAt]
     rfl
   dsimp only at hexec ⊢
@@ -801,8 +804,9 @@ theorem rv32iCore_x0_invariant (s0 : rv32iCoreStateTy.interp)
               (mkCoreIn instr (rst != 0#1))).1 := by
           dsimp only [QSeqModule.stateAt]
           rw [h]
-          simp only [QSeqModule.stepFn, rv32iCore, rv32iCoreStep, QFns.interp, mkCoreIn,
-            QEExpr.interp, QExpr.interp, QPath.get, QType.structGetAt, hrst]
+          dsimp only [QSeqModule.stepFn, rv32iCore, rv32iCoreStep, QFns.interp, mkCoreIn,
+            QEExpr.interp, QExpr.interp, QPath.get, QType.structGetAt]
+          rw [hrst]
         rw [hstep', hstep.1]
         exact Rv32iState.stepWithRst_preserves_wf ih (rst != 0#1) instr
   have hk := hwf k
@@ -814,9 +818,10 @@ theorem rv32iCore_x0_invariant (s0 : rv32iCoreStateTy.interp)
   rcases hst : rv32iCore.stateAt s0 inputs k with ⟨regs, pc, u⟩
   cases u
   have h0' : regs.getD 0#32 0 = 0#32 := by simpa [hst] using h0
-  simp only [rv32iCore, rv32iCoreBadX0, List.any_cons, List.any_nil,
-    Bool.or_false, QFns.interp, QEExpr.interp, QExpr.interp, qfst, qNot, qEqConst,
-    QPath.get, pStRegElem, QPath.plug, QType.default, QUnop.interp, QBinop.interp,
+  dsimp only [QSeqModule.badAt, rv32iCore]
+  simp only [List.any_cons, List.any_nil, Bool.or_false]
+  dsimp only [rv32iCoreBadX0, QFns.interp, QEExpr.interp, QExpr.interp, qfst, qNot,
+    qEqConst, QPath.get, pStRegElem, QPath.plug, QType.default, QUnop.interp, QBinop.interp,
     QType.structGetAt]
   have htz : (0#5 : BitVec 5).toNat = 0 := rfl
   rw [htz, h0']
@@ -827,7 +832,7 @@ theorem rv32iFwdCore_nop_equiv_core (st : rv32iCoreStateTy.interp)
     rv32iFwdCore.stepFn st (mkFwdIn 0#32 0#5 false instr rst) =
       rv32iCore.stepFn st (mkCoreIn instr rst) := by
   rcases st with ⟨regs, pc, u⟩; cases u
-  simp only [QSeqModule.stepFn, rv32iFwdCore, rv32iFwdCoreStep, rv32iCore, rv32iCoreStep,
+  dsimp only [QSeqModule.stepFn, rv32iFwdCore, rv32iFwdCoreStep, rv32iCore, rv32iCoreStep,
     QFns.interp, mkFwdIn, mkCoreIn, QEExpr.interp, QExpr.interp,
     QPath.get, QType.structGetAt]
   rfl
@@ -873,7 +878,7 @@ theorem rv32iFwdCore_bypass_equiv (s : Rv32iState) (_hwf : s.wf)
         (qfst (qsnd (.var (t := .pair (.bits 3) (.pair (.bits 32) (.bits 32))) bi)))
         (qsnd (qsnd (.var (t := .pair (.bits 3) (.pair (.bits 32) (.bits 32))) bi)))).interp)
       ).interp := by
-    simp only [r, QSeqModule.stepFn, rv32iFwdCore, rv32iFwdCoreStep, QFns.interp, mkFwdIn,
+    dsimp only [r, QSeqModule.stepFn, rv32iFwdCore, rv32iFwdCoreStep, QFns.interp, mkFwdIn,
       QEExpr.interp, QExpr.interp, qfst, qsnd, QPath.get, QType.structGetAt]
     rfl
   rw [hfEq, hexec]
@@ -920,7 +925,7 @@ theorem rv32iCore_runTrace_equiv_spec (s0 : rv32iCoreStateTy.interp) :
       have hrest := rv32iCore_runTrace_equiv_spec
         (rv32iCore.stepFn s0 (mkCoreIn instr rst)).1 rest
       dsimp only at hs hrest
-      simp only [List.map_cons, QSeqModule.runTrace, Rv32iState.runTrace]
+      dsimp only [List.map, QSeqModule.runTrace, Rv32iState.runTrace]
       rw [hs.1] at hrest
       exact ⟨hrest.1, by simp only [hs.2, hrest.2]⟩
 

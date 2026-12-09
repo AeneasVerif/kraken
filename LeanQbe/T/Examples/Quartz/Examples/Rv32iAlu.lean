@@ -331,10 +331,6 @@ private theorem forall_bv_of_all {w : Nat} (P : BitVec w → Bool)
   cases x with
   | ofFin f => exact List.all_eq_true.mp h f (List.mem_finRange f)
 
-private theorem bv1_cases (b : BitVec 1) : b = 0#1 ∨ b = 1#1 := by
-  have hall := forall_bv_of_all (fun v : BitVec 1 => (v == 0#1) || (v == 1#1)) (by decide) b
-  simpa [Bool.or_eq_true, beq_iff_eq] using hall
-
 private theorem shiftLeft_add_bv (a : BitVec 32) (m n : Nat) :
     (a <<< m) <<< n = a <<< (m + n) := by
   ext i hi
@@ -374,7 +370,7 @@ private theorem sllStageExpr_interp (k rest : Nat)
     (cur : QExpr QType.interp QType.interpFn (.bits (k + rest))) :
     (sllStageExpr k rest bit cur).interp =
       cur.interp <<< bitToShift k bit.interp := by
-  simp only [sllStageExpr, bitToShift, QExpr.interp, QUnop.interp, QBinop.interp]
+  dsimp only [sllStageExpr, bitToShift, QExpr.interp, QUnop.interp, QBinop.interp]
   by_cases h : (bit.interp != 0#1) = true <;> simp [h]
   ext i hi
   simp only [BitVec.getElem_cast, BitVec.getElem_append, BitVec.getElem_extractLsb',
@@ -394,7 +390,8 @@ private theorem shrStageExpr_interp_srl_gen (k rest : Nat)
     (hzero : fillBit.interp = 0#1) :
     (shrStageExpr k rest fillBit shBit cur).interp =
       cur.interp >>> bitToShift k shBit.interp := by
-  simp only [shrStageExpr, bitToShift, QExpr.interp, QUnop.interp, QBinop.interp, hzero]
+  dsimp only [shrStageExpr, bitToShift, QExpr.interp, QUnop.interp, QBinop.interp]
+  rw [hzero]
   by_cases h : (shBit.interp != 0#1) = true <;> simp [h]
   ext i hi
   simp only [BitVec.getElem_cast, BitVec.getElem_append, BitVec.getElem_extractLsb',
@@ -410,7 +407,7 @@ private theorem shrStageExpr_interp_sra (k rest : Nat) (hpos : 0 < rest + k)
     (shrStageExpr k rest msbBit shBit cur).interp =
       cur.interp.sshiftRight (bitToShift k shBit.interp) := by
   have _ := hpos
-  simp only [shrStageExpr, bitToShift, QExpr.interp, QUnop.interp, QBinop.interp]
+  dsimp only [shrStageExpr, bitToShift, QExpr.interp, QUnop.interp, QBinop.interp]
   by_cases h : (shBit.interp != 0#1) = true <;> simp [h]
   have hbitEq : cur.interp.extractLsb' (rest + k - 1) 1 =
       if cur.interp.msb then 1#1 else 0#1 := by
@@ -517,7 +514,7 @@ private theorem mkSll5_eval_congr {t : QType}
       (cont (.const (ae.interp <<< (be.interp &&& 31#32).toNat))).interp := by
   dsimp only [mkSll5, QEExpr.interp]
   apply hcont
-  simp only [QExpr.interp]
+  dsimp only [QExpr.interp]
   have hb0 : (qBit (var := QType.interp) (fn := QType.interpFn) 0 be).interp =
       be.interp.extractLsb' 0 1 := rfl
   have hb1 : (qBit (var := QType.interp) (fn := QType.interpFn) 1 be).interp =
@@ -545,7 +542,8 @@ private theorem mkShr5_eval_srl {t : QType}
       (cont (.const (ae.interp >>> (be.interp &&& 31#32).toNat))).interp := by
   dsimp only [mkShr5, QEExpr.interp]
   have hfillVal : (qAnd isArith (qBit 31 ae)).interp = 0#1 := by
-    simp only [QExpr.interp, QBinop.interp, hz, BitVec.zero_and]
+    dsimp only [QExpr.interp, QBinop.interp]
+    rw [hz, BitVec.zero_and]
   rw [hfillVal]
   have hfb :
       (@QExpr.var QType.interp QType.interpFn .bool (0#1 : BitVec 1)).interp = 0#1 := rfl
@@ -560,7 +558,7 @@ private theorem mkShr5_eval_srl {t : QType}
   have hb4 : (qBit (var := QType.interp) (fn := QType.interpFn) 4 be).interp =
       be.interp.extractLsb' 4 1 := rfl
   apply hcont
-  simp only [QExpr.interp]
+  dsimp only [QExpr.interp]
   rw [shrStageExpr_interp_srl_gen 1 31 _ _ ae hfb, hb0]
   rw [shrStageExpr_interp_srl_gen 2 30 _ _ _ hfb, hb1]
   rw [shrStageExpr_interp_srl_gen 4 28 _ _ _ hfb, hb2]
@@ -581,7 +579,8 @@ private theorem mkShr5_eval_sra {t : QType}
       (cont (.const (ae.interp.sshiftRight (be.interp &&& 31#32).toNat))).interp := by
   dsimp only [mkShr5, QEExpr.interp]
   have hfillVal : (qAnd isArith (qBit 31 ae)).interp = ae.interp.extractLsb' 31 1 := by
-    simp only [QExpr.interp, QUnop.interp, QBinop.interp, ho]
+    dsimp only [QExpr.interp, QUnop.interp, QBinop.interp]
+    rw [ho]
     ext j hj; have hj0 : j = 0 := by omega
     simp [hj0]
   rw [hfillVal]
@@ -665,7 +664,7 @@ private theorem mkShr5_eval_sra {t : QType}
       (hmsbN (n0 + n1 + n2 + n3))).trans
         (by rw [hb4]; dsimp only [QExpr.interp]; rw [sshiftRight_add_bv])
   apply hcont
-  simp only [QExpr.interp]
+  dsimp only [QExpr.interp]
   rw [hst0, hst1, hst2, hst3, hst4]
   dsimp only [n0, n1, n2, n3]
   rw [← shamt_mask_decomp]
@@ -704,33 +703,43 @@ private theorem rv32iAluBody_equiv
     (ope : QExpr QType.interp QType.interpFn (.bits 4))
     (ae be : QExpr QType.interp QType.interpFn (.bits 32)) :
     (rv32iAluBody ope ae be).interp = AluOp.eval (AluOp.ofBv ope.interp) ae.interp be.interp := by
-  dsimp [rv32iAluBody, QEExpr.interp]
+  dsimp only [rv32iAluBody, QEExpr.interp]
   rw [mkSll5_eval_congr ae be _ (fun x y h => by
     by_cases hs : (ope.interp == 0xD#4) = true
     · have ho : (qEqConst ope 0xD#4).interp = 1#1 := by
-        simp [QExpr.interp, QBinop.interp, hs]
-      rw [mkShr5_eval_sra _ ho ae be _ (fun z w hz => by simp [QEExpr.interp, QExpr.interp, h, hz])]
-      rw [mkShr5_eval_sra _ ho ae be _ (fun z w hz => by simp [QEExpr.interp, QExpr.interp, hz])]
-      simp [QEExpr.interp, QExpr.interp, h]
+        dsimp only [QExpr.interp, QBinop.interp]; rw [hs]; rfl
+      rw [mkShr5_eval_sra _ ho ae be _ (fun z w hz => by
+        dsimp only [QEExpr.interp, QExpr.interp]; rw [h, hz])]
+      rw [mkShr5_eval_sra _ ho ae be _ (fun z w hz => by
+        dsimp only [QEExpr.interp, QExpr.interp]; rw [hz])]
+      dsimp only [QEExpr.interp, QExpr.interp]; rw [h]
     · have hsF : (ope.interp == 0xD#4) = false := Bool.eq_false_iff.mpr hs
       have ho : (qEqConst ope 0xD#4).interp = 0#1 := by
-        simp [QExpr.interp, QBinop.interp, hsF]
-      rw [mkShr5_eval_srl _ ho ae be _ (fun z w hz => by simp [QEExpr.interp, QExpr.interp, h, hz])]
-      rw [mkShr5_eval_srl _ ho ae be _ (fun z w hz => by simp [QEExpr.interp, QExpr.interp, hz])]
-      simp [QEExpr.interp, QExpr.interp, h])]
+        dsimp only [QExpr.interp, QBinop.interp]; rw [hsF]; rfl
+      rw [mkShr5_eval_srl _ ho ae be _ (fun z w hz => by
+        dsimp only [QEExpr.interp, QExpr.interp]; rw [h, hz])]
+      rw [mkShr5_eval_srl _ ho ae be _ (fun z w hz => by
+        dsimp only [QEExpr.interp, QExpr.interp]; rw [hz])]
+      dsimp only [QEExpr.interp, QExpr.interp]; rw [h])]
   generalize hc : ope.interp = code
   generalize ha : ae.interp = a
   generalize hb : be.interp = b
   by_cases hsra : code = 0xD#4
   · subst hsra
     have ho : (qEqConst ope 0xD#4).interp = 1#1 := by
-      simp [QExpr.interp, QBinop.interp, hc]
-    rw [mkShr5_eval_sra _ ho ae be _ (fun x y h => by simp [QEExpr.interp, QExpr.interp, h])]
-    simp [QEExpr.interp, QExpr.interp, QBinop.interp, hc, ha, hb, AluOp.ofBv, AluOp.eval]
+      dsimp only [QExpr.interp, QBinop.interp]; rw [hc]; rfl
+    rw [mkShr5_eval_sra _ ho ae be _ (fun x y h => by
+      dsimp only [QEExpr.interp, QExpr.interp]; rw [h])]
+    dsimp only [QEExpr.interp, QExpr.interp, QBinop.interp]
+    simp only [hc, ha, hb]
+    dsimp only [AluOp.ofBv, AluOp.eval]
+    simp
   · have hneq : (qEqConst ope 0xD#4).interp = 0#1 := by
-      simp [QExpr.interp, QBinop.interp, hc, beq_false_of_ne hsra]
-    rw [mkShr5_eval_srl _ hneq ae be _ (fun x y h => by simp [QEExpr.interp, QExpr.interp, h])]
-    simp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, hc, ha, hb]
+      dsimp only [QExpr.interp, QBinop.interp]; rw [hc, beq_false_of_ne hsra]; rfl
+    rw [mkShr5_eval_srl _ hneq ae be _ (fun x y h => by
+      dsimp only [QEExpr.interp, QExpr.interp]; rw [h])]
+    dsimp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp]
+    simp only [hc, ha, hb]
     refine bv4_cases (fun c =>
       c ≠ 0xD#4 →
         (if (BitVec.ofBool (c == 0x8#4) != 0#1) = true then a - b
@@ -750,7 +759,7 @@ private theorem rv32iAluBody_equiv
       intro hcNe
       first
       | exact absurd rfl hcNe
-      | (simp [AluOp.ofBv, AluOp.eval, resize_false_bool_eq]; done)
+      | (dsimp only [AluOp.ofBv, AluOp.eval]; simp [resize_false_bool_eq]; done)
 
 /-- Equivalence for arbitrary 4-bit opcode encoding via `AluOp.ofBv`. -/
 theorem rv32iAluFns_equiv_ofBv (code : BitVec 4) (a b : BitVec 32) :
@@ -763,7 +772,9 @@ theorem rv32iAluFns_equiv_ofBv (code : BitVec 4) (a b : BitVec 32) :
 theorem rv32iAluFns_equiv_spec (op : AluOp) (a b : BitVec 32) :
     (rv32iAluFns (var := QType.interp) (fn := QType.interpFn)).interp (mkAluIn op.toBv a b) =
       AluOp.eval op a b := by
-  simpa [aluOp_ofBv_toBv op] using rv32iAluFns_equiv_ofBv op.toBv a b
+  have h := rv32iAluFns_equiv_ofBv op.toBv a b
+  rw [aluOp_ofBv_toBv op] at h
+  exact h
 
 private theorem ofBool_or (p q : Bool) :
     (BitVec.ofBool p ||| BitVec.ofBool q) = BitVec.ofBool (p || q) := by
@@ -786,7 +797,7 @@ theorem rv32iBranchFns_equiv_ofBv (f3 : BitVec 3) (a b : BitVec 32) :
       (mkBranchIn k a b) != 0#1) = BranchOp.eval (BranchOp.ofBv k) a b)
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ f3
   all_goals
-    simp only [rv32iBranchFns, QFns.interp, QPath.get, QType.structGetAt,
+    dsimp only [rv32iBranchFns, QFns.interp, QPath.get, QType.structGetAt,
       QExpr.interp, rv32iBranchBody, QEExpr.interp,
       QUnop.interp, QBinop.interp, BranchOp.ofBv, BranchOp.eval]
   · simp [ofBool_bne_zero]
@@ -795,18 +806,20 @@ theorem rv32iBranchFns_equiv_ofBv (f3 : BitVec 3) (a b : BitVec 32) :
   · simp [ofBool_bne_zero]
   · simp [ofBool_bne_zero]
   · have h := (branchOp_eval_bge a b).symm
-    dsimp [BranchOp.eval] at h
+    dsimp only [BranchOp.eval] at h
     simp [ofBool_bne_zero, h]
   · simp [ofBool_bne_zero]
   · have h := (branchOp_eval_bgeu a b).symm
-    dsimp [BranchOp.eval] at h
+    dsimp only [BranchOp.eval] at h
     simp [ofBool_bne_zero, h]
 
 /-- Exact `Quartz.Sem` equivalence between `rv32iBranchFns` and `Rv32iSpec.BranchOp.eval`. -/
 theorem rv32iBranchFns_equiv_spec (op : BranchOp) (a b : BitVec 32) :
     ((rv32iBranchFns (var := QType.interp) (fn := QType.interpFn)).interp
       (mkBranchIn op.toBv a b) != 0#1) = BranchOp.eval op a b := by
-  simpa [branchOp_ofBv_toBv op] using rv32iBranchFns_equiv_ofBv op.toBv a b
+  have h := rv32iBranchFns_equiv_ofBv op.toBv a b
+  rw [branchOp_ofBv_toBv op] at h
+  exact h
 
 private theorem bv_cast_rfl {n : Nat} {h : n = n} (x : BitVec n) : x.cast h = x := rfl
 
@@ -829,7 +842,7 @@ private theorem aluOp_ofBv_ite (c : Bool) (x : BitVec 4) :
 private theorem and_bv1_slice30 (p : Bool) (instr : BitVec 32) :
     (BitVec.ofBool p &&& instr.extractLsb' 30 1) =
       BitVec.ofBool (p && (instr.extractLsb' 30 1 == 1#1)) := by
-  have hb := bv1_cases (instr.extractLsb' 30 1)
+  have hb := QType.bool_cases (instr.extractLsb' 30 1)
   cases p <;> rcases hb with h0 | h1
   · rw [h0]; rfl
   · rw [h1]; rfl
@@ -844,12 +857,12 @@ theorem rv32iDecodeFns_equiv_spec (instr : BitVec 32) :
     rv32iDecToSpec
       ((rv32iDecodeFns (var := QType.interp) (fn := QType.interpFn)).interp instr) =
       decodeInstr instr := by
-  simp only [rv32iDecodeFns, QFns.interp, rv32iDecodeBody, QEExpr.interp,
+  dsimp only [rv32iDecodeFns, QFns.interp, rv32iDecodeBody, QEExpr.interp,
     QPath.upd, QType.structUpdAt, QExpr.interp,
     QUnop.interp, QBinop.interp, rv32iDecToSpec, decodeInstr, instrOpcode, instrRd,
     instrFunct3, instrRs1, instrRs2, instrFunct7, immI, immB, immU, immJ,
-    rv32iDecOutTy, QType.default, QType.defaultStruct, bv_cast_rfl,
-    ofBool_or, ofBool_and, ofBool_not, ofBool_bne_zero,
+    rv32iDecOutTy, QType.default, QType.defaultStruct]
+  simp only [bv_cast_rfl, ofBool_or, ofBool_and, ofBool_not, ofBool_bne_zero,
     f7_bit5_eq, branchOp_ofBv_ite, aluOp_ofBv_ite, and_bv1_slice30,
     Bool.or_assoc, neg_beq_eq_bne]
   rfl
