@@ -106,9 +106,9 @@ private def bignumList : List UInt8 :=
 private def bignumInBs : ByteArray := ByteArray.mk bignumList.toArray
 private def bignumMem : ByteArray := initMemRaw bignumInBs ByteArray.empty 0
 
--- 91 -> 79 dispatches on `Bignum.mul4x4` (`-13.2%`, 12 displaced `ld8`/`st8` pairs fused)
+-- 91 -> 78 dispatches on `Bignum.mul4x4` (`-14.3%`, 13 displaced `ld8`/`st8` pairs fused)
 #guard dispatchCount mul4P 0 [0, 32, 64] bignumList 200 == 91
-#guard dispatchCount mul4Fused 0 [0, 32, 64] bignumList 200 == 79
+#guard dispatchCount mul4Fused 0 [0, 32, 64] bignumList 200 == 78
 
 private theorem mul4P_wf : mul4P.wf = true := by
   simp only [Prog.wf, Bool.and_eq_true, Array.all_eq_true']; decide
