@@ -599,12 +599,13 @@ section ShiftedTestCmn
 private theorem flagCmpOk_from_result_zero {s : MachineData} {w : Nat}
     {x : BitVec w} (hzero : s.status.z = (x == 0#w)) :
     FlagCmpOk armMach armGpr s x 0#w true := by
-  intro co cnd _ hco
+  intro co cnd ho hco
   have hco_eq : cnd = armCmpCond co := Option.some.inj hco.symm
   subst hco_eq
-  cases co <;> simp_all [armCmpCond, ArmCond.interp, ArmCond.toKraken,
-    CondCode.interp, CmpOp.evalBits] <;>
-    (by_cases hx : x = 0#w <;> simp [hx])
+  cases co <;> first
+    | exact absurd ho (by decide)
+    | (dsimp only [armCmpCond, ArmCond.interp, ArmCond.toKraken, CondCode.interp, CmpOp.evalBits]
+       rw [hzero]; by_cases hx : x = 0#w <;> simp [hx])
 
 private theorem armShiftedTestInstr_wp [Host] (rw : RegWidth) (baseR shiftR : XReg)
     (sh : ArmShiftOp) (k : Nat) (hk : k < rw.bits) (s : MachineData) :
@@ -658,8 +659,9 @@ private theorem armShiftedTestFinish_wp [Host] {tstIns : Instr} {neg : Bool}
         (if neg then CmpOp.ne else CmpOp.eq).evalBits x 0#w := by
     intro sx hst
     rw [hst]
-    cases neg <;> simp [ArmCond.interp, ArmCond.toKraken, CondCode.interp,
-      StatusFlags.from_result, CmpOp.evalBits] <;>
+    cases neg <;>
+      dsimp only [ArmCond.interp, ArmCond.toKraken, CondCode.interp,
+        StatusFlags.from_result, CmpOp.evalBits] <;>
       (by_cases hx : x = 0#w <;> simp [hx])
   have hfc : ∀ {sx : MachineData},
       sx.status = StatusFlags.from_result x { c := false, v := false } →
@@ -873,22 +875,15 @@ theorem armCmnZeroCond_adds {w : Nat} (hw : w = 32 ∨ w = 64) {o : CmpOp} {cond
       simp [hz]
     · have hne : z ≠ 0#w := fun e => h (by simp [e])
       simp [beq_false_of_ne hne, show 0 < z.toNat by omega]
-  cases o <;> dsimp only [armCmnZeroCond?] at hc <;> cases hc
-  · simp [ArmCond.interp, ArmCond.toKraken, CondCode.interp, StatusFlags.adds,
-      StatusFlags.from_result, CmpOp.evalBits, hzero_eq]
-  · simp [ArmCond.interp, ArmCond.toKraken, CondCode.interp, StatusFlags.adds,
-      StatusFlags.from_result, CmpOp.evalBits, hzero_eq]
-  · simp only [ArmCond.interp, ArmCond.toKraken, CondCode.interp, StatusFlags.adds,
+  cases o <;> dsimp only [armCmnZeroCond?] at hc <;> cases hc <;>
+    dsimp only [ArmCond.interp, ArmCond.toKraken, CondCode.interp, StatusFlags.adds,
       StatusFlags.from_result, CmpOp.evalBits]
-    exact hzero_ule (x + y)
-  · simp only [ArmCond.interp, ArmCond.toKraken, CondCode.interp, StatusFlags.adds,
-      StatusFlags.from_result, CmpOp.evalBits]
-    exact hzero_ugt (x + y)
-  · simp only [ArmCond.interp, ArmCond.toKraken, CondCode.interp, StatusFlags.adds,
-      StatusFlags.from_result, CmpOp.evalBits, BitVec.slt, BitVec.toInt_zero]
-    exact hmsb (x + y)
-  · simp only [ArmCond.interp, ArmCond.toKraken, CondCode.interp, StatusFlags.adds,
-      StatusFlags.from_result, CmpOp.evalBits, BitVec.sle, BitVec.toInt_zero]
+  · exact hzero_eq (x + y)
+  · simp [hzero_eq]
+  · exact hzero_ule (x + y)
+  · exact hzero_ugt (x + y)
+  · simp only [BitVec.slt, BitVec.toInt_zero]; exact hmsb (x + y)
+  · simp only [BitVec.sle, BitVec.toInt_zero]
     rw [hmsb (x + y)]
     by_cases h : (x + y).toInt < 0
     · rw [decide_eq_true h, decide_eq_false (by omega)]; rfl
@@ -1136,8 +1131,8 @@ private theorem eqNe_adds_eq_cmp {w : Nat} {o : CmpOp} (ho : o = .eq ∨ o = .ne
     · have h1 : x ≠ -y := fun e => h (by rw [e, hneg])
       simp [beq_false_of_ne h, beq_false_of_ne h1]
   rcases ho with rfl | rfl <;>
-    (simp only [armCmpCond, ArmCond.interp, ArmCond.toKraken, CondCode.interp, StatusFlags.adds,
-      StatusFlags.from_result, CmpOp.evalBits]
+    (dsimp only [armCmpCond, ArmCond.interp, ArmCond.toKraken, CondCode.interp, StatusFlags.adds,
+       StatusFlags.from_result, CmpOp.evalBits]
      rw [show (x + y == BitVec.zero w) = (x == -y) from heq]
      by_cases hx : x = -y <;> simp [hx])
 
