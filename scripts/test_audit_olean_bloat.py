@@ -1481,6 +1481,148 @@ theorem t1 : True := by
                 ],
             )
 
+    def test_split_bomb_ignores_local_binders_and_unrelated_unqualified_scopes(self) -> None:
+        bomb_roots = {
+            "Kraken.AArch64.Print.cond": aob.MatcherRootCensus(
+                root="Kraken.AArch64.Print.cond",
+                modules=1,
+                pub_consts=17,
+                pub_objs=100,
+                priv_consts=0,
+                priv_objs=0,
+                est_pub_mb=0.05,
+                est_priv_mb=0.0,
+                max_arms=16,
+                has_str_lit=False,
+            ),
+            "LeanQbe.T.Examples.Kissat.Spec.ArrSet.pred": aob.MatcherRootCensus(
+                root="LeanQbe.T.Examples.Kissat.Spec.ArrSet.pred",
+                modules=1,
+                pub_consts=42,
+                pub_objs=200,
+                priv_consts=0,
+                priv_objs=0,
+                est_pub_mb=0.1,
+                est_priv_mb=0.0,
+                max_arms=41,
+                has_str_lit=False,
+            ),
+        }
+
+        # 1. Local `let cond` / `let pred` / param binders and applied lemma args in an
+        #    unrelated namespace must produce zero false positives (Pack64SuperChainLemmas2 regression).
+        clean_src = "\n".join([
+            "module",
+            "namespace LeanQbe.T.FastInterp",
+            "theorem execSup23_sound (cond : Bool) : True := by",
+            "  let cond := (1 : Nat) < 2",
+            "  let pred := fun x : Nat => x = 0",
+            "  simp only [cond] at hc",
+            "  rw [hcVal]; simp [cond, hc]",
+            "  simpa [pred, hkept] using hte_eq",
+            "  simp only [select', select'_correct cond xs ys h']",
+            "  simp only [show Print.cond x = \"\" from rfl]",
+            "  simp only [-Print.cond]",
+            "  unfold cond; split",
+            "  trivial",
+            "end LeanQbe.T.FastInterp",
+        ]) + "\n"
+        self.assertEqual(
+            aob.find_split_bomb_hits(
+                clean_src,
+                "LeanQbe/T/FastInterp/Pack64SuperChainLemmas2.lean",
+                bomb_roots,
+            ),
+            [],
+        )
+
+        # 2. Even when `Kraken.AArch64.Print` IS open, local `let cond` still shadows
+        #    unqualified `cond`, whereas non-shadowed `cond` and qualified `Print.cond` /
+        #    `_root_.Kraken.AArch64.Print.cond` are still flagged!
+        in_scope_src = "\n".join([
+            "module",
+            "namespace Kraken.AArch64",
+            "open Print",
+            "@[expose] public section",
+            "mutual",
+            "def f1 : Nat := 0",
+            "end",
+            "end",
+            "section Helpers",
+            "theorem shadowed : True := by",
+            "  let cond := True",
+            "  simp only [cond]",
+            "  simp [Print.cond]",
+            "  simp only [_root_.Kraken.AArch64.Print.cond]",
+            "  trivial",
+            "end Helpers",
+            "theorem real_unqualified : True := by",
+            "  simp only [cond]",
+            "  unfold cond; split",
+            "  trivial",
+            "end Kraken.AArch64",
+        ]) + "\n"
+        hits = aob.find_split_bomb_hits(
+            in_scope_src,
+            "Kraken/AArch64/PrintTests.lean",
+            bomb_roots,
+        )
+        self.assertEqual(
+            [(h.line, h.tactic, h.symbol, h.root) for h in hits],
+            [
+                (13, "simp", "Print.cond", "Kraken.AArch64.Print.cond"),
+                (14, "simp", "Kraken.AArch64.Print.cond", "Kraken.AArch64.Print.cond"),
+                (18, "simp", "cond", "Kraken.AArch64.Print.cond"),
+                (19, "split", "cond", "Kraken.AArch64.Print.cond"),
+            ],
+        )
+
+        # 3. Cross-package test module opening one arch namespace disambiguates shared tails.
+        dual_roots = {
+            "LeanQbe.T.Amd64.Native.opClean": aob.MatcherRootCensus(
+                root="LeanQbe.T.Amd64.Native.opClean",
+                modules=1,
+                pub_consts=58,
+                pub_objs=300,
+                priv_consts=0,
+                priv_objs=0,
+                est_pub_mb=0.2,
+                est_priv_mb=0.0,
+                max_arms=57,
+                has_str_lit=False,
+            ),
+            "LeanQbe.T.Arm64.Native.opClean": aob.MatcherRootCensus(
+                root="LeanQbe.T.Arm64.Native.opClean",
+                modules=1,
+                pub_consts=96,
+                pub_objs=500,
+                priv_consts=0,
+                priv_objs=0,
+                est_pub_mb=0.4,
+                est_priv_mb=0.0,
+                max_arms=95,
+                has_str_lit=False,
+            ),
+        }
+        test_mod_src = (
+            "module\n"
+            "namespace LeanQbeTest.T.Common.SoundnessP0X64\n"
+            "open LeanQbe.T.Amd64.Native\n"
+            "theorem t : True := by\n"
+            "  simp only [opClean]\n"
+            "  trivial\n"
+        )
+        dual_hits = aob.find_split_bomb_hits(
+            test_mod_src,
+            "LeanQbeTest/T/Common/SoundnessP0X64.lean",
+            dual_roots,
+            all_tails={"opClean": set(dual_roots)},
+        )
+        self.assertEqual(
+            [(h.line, h.tactic, h.root) for h in dual_hits],
+            [(5, "simp", "LeanQbe.T.Amd64.Native.opClean")],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

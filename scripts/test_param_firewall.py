@@ -163,7 +163,7 @@ class ParamFirewallTests(unittest.TestCase):
             "LeanQbe/T/Arm64/Isa.lean",
         ):
             rdeps = rdeps_scope.compute_rdeps(
-                REPO_ROOT, [changed], max_rdeps=2000
+                REPO_ROOT, [changed], max_rdeps=None
             )
             self.assertIsNotNone(rdeps)
             assert rdeps is not None

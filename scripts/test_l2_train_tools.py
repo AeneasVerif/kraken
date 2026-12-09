@@ -440,40 +440,81 @@ class TestL2Audit(unittest.TestCase):
         self.assertFalse(st["rdeps_canary"]["rdeps_capped_pass"])
 
     def test_dry_run_f4e4c39f_canary_frontier_simulation(self) -> None:
-        base_f4 = _git(REPO_ROOT, "merge-base", "4fa7421b", "f4e4c39f")
-        report = l2.run_audit(
-            REPO_ROOT,
-            base_f4,
-            "f4e4c39f",
-            main_ref="4fa7421b",
-            dry_run=True,
-        )
-        # f4e4c39f conflicts on LeanQbe-README.md against 4fa7421b and touches IL/Main/Target.
-        st = report["steps"]
-        self.assertEqual(st["merge_tree"]["status"], "fail")
-        self.assertTrue(st["rdeps_canary"]["canary_triggered"])
-        self.assertGreater(st["rdeps_canary"]["exact_rdeps_count"], 50)
-        self.assertIn(
-            "LeanQbe.T.CoreHub", st["rdeps_canary"]["canary_present"]
-        )
-        self.assertIn(
-            "LeanQbe.T.Wasm.BulkSafety", st["rdeps_canary"]["canary_present"]
-        )
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            repo.mkdir()
+            _git(repo, "init", "-b", "leanqbe/main")
+            _git(repo, "config", "user.name", "Test")
+            _git(repo, "config", "user.email", "test@example.com")
 
-        # `--allow` rejects mismatched paths deterministically.
-        blocked = l2.run_audit(
-            REPO_ROOT,
-            base_f4,
-            "f4e4c39f",
-            main_ref="4fa7421b",
-            allow_regex=r"^docs/",
-            dry_run=True,
-        )
-        self.assertEqual(blocked["steps"]["diff_stats"]["status"], "fail")
-        self.assertIn(
-            "LeanQbe/T/IL.lean",
-            blocked["steps"]["diff_stats"]["disallowed_files"],
-        )
+            # Build a deterministic synthetic repo mirroring the historical f4e4c39f canary
+            # scenario: >50 rdeps of `LeanQbe/T/IL.lean`, canary frontier files present, and
+            # a `LeanQbe-README.md` merge conflict against main.
+            (repo / "LeanQbe-README.md").write_text("base readme\n", encoding="utf-8")
+            (repo / "LeanQbe/T").mkdir(parents=True)
+            (repo / "LeanQbe/T/Wasm").mkdir(parents=True)
+            (repo / "LeanQbe/T/IL.lean").write_text(
+                "module\npublic def ilTag : Nat := 0\n", encoding="utf-8"
+            )
+            (repo / "LeanQbe/T/CoreHub.lean").write_text(
+                "module\npublic import LeanQbe.T.IL\n", encoding="utf-8"
+            )
+            (repo / "LeanQbe/T/Wasm/BulkSafety.lean").write_text(
+                "module\npublic import LeanQbe.T.IL\n", encoding="utf-8"
+            )
+            for idx in range(55):
+                (repo / f"LeanQbe/T/Leaf{idx:02d}.lean").write_text(
+                    "module\npublic import LeanQbe.T.IL\n", encoding="utf-8"
+                )
+            _git(repo, "add", ".")
+            _git(repo, "commit", "-m", "base")
+            base_sha = _git(repo, "rev-parse", "HEAD")
+
+            main_sha = _commit_file(repo, "LeanQbe-README.md", "main readme\n", "main edit")
+
+            _git(repo, "checkout", "-b", "canary_feat", base_sha)
+            (repo / "LeanQbe-README.md").write_text("feat readme\n", encoding="utf-8")
+            (repo / "LeanQbe/T/IL.lean").write_text(
+                "module\npublic def ilTag : Nat := 1\n", encoding="utf-8"
+            )
+            _git(repo, "add", "LeanQbe-README.md", "LeanQbe/T/IL.lean")
+            _git(repo, "commit", "-m", "feat conflict + core IL change")
+            feat_sha = _git(repo, "rev-parse", "HEAD")
+
+            report = l2.run_audit(
+                repo,
+                base_sha,
+                feat_sha,
+                main_ref=main_sha,
+                worktree_pool=None,
+                dry_run=True,
+            )
+            st = report["steps"]
+            self.assertEqual(st["merge_tree"]["status"], "fail")
+            self.assertTrue(st["rdeps_canary"]["canary_triggered"])
+            self.assertGreater(st["rdeps_canary"]["exact_rdeps_count"], 50)
+            self.assertIn(
+                "LeanQbe.T.CoreHub", st["rdeps_canary"]["canary_present"]
+            )
+            self.assertIn(
+                "LeanQbe.T.Wasm.BulkSafety", st["rdeps_canary"]["canary_present"]
+            )
+
+            # `--allow` rejects mismatched paths deterministically.
+            blocked = l2.run_audit(
+                repo,
+                base_sha,
+                feat_sha,
+                main_ref=main_sha,
+                worktree_pool=None,
+                allow_regex=r"^docs/",
+                dry_run=True,
+            )
+            self.assertEqual(blocked["steps"]["diff_stats"]["status"], "fail")
+            self.assertIn(
+                "LeanQbe/T/IL.lean",
+                blocked["steps"]["diff_stats"]["disallowed_files"],
+            )
 
     def test_pooled_worktree_reset_before_checkout(self) -> None:
         with tempfile.TemporaryDirectory() as td:

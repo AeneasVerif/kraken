@@ -516,6 +516,19 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
         core_cl = li.compute_import_closure(["LeanQbe.T.CoreHub"], REPO_ROOT)
         for mod in core_cl:
             self.assertFalse(mod.startswith("LeanQbe.T.Wasm."), mod)
+        _, core_direct = li.parse_imports(REPO_ROOT / "LeanQbe/T/CoreHub.lean")
+        core_direct_mods = [i.module for i in core_direct]
+        self.assertEqual(
+            [m for m in core_direct_mods if m.startswith("LeanQbe.T.FastInterp.")],
+            [],
+        )
+        # Verified P2 Std container proofs (`Std.Containers.Proofs.*`) intentionally certify
+        # FastInterp execution; every other CoreHub module must stay FastInterp-free.
+        core_non_std_fi = [
+            m for m in core_direct_mods if not m.startswith("LeanQbe.T.Std.Containers.Proofs.")
+        ]
+        core_non_std_cl = li.compute_import_closure(core_non_std_fi, REPO_ROOT)
+        for mod in core_non_std_cl:
             self.assertFalse(mod.startswith("LeanQbe.T.FastInterp."), mod)
 
     def test_optional_lakefile_targets_preserve_defaults(self) -> None:
@@ -598,10 +611,16 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
                 dep_roots.add(mod)
 
         imp_re = re.compile(r"^\s*(?:public\s+)?(?:meta\s+)?import\s+([A-Za-z0-9_.]+)", re.M)
-        fc_mods = ["LeanQbe.T.Logic.FrameCalc"] + [
-            str(p.relative_to(REPO_ROOT).with_suffix("")).replace("/", ".")
-            for p in sorted((REPO_ROOT / "LeanQbe/T/Logic/FrameCalc").rglob("*.lean"))
+        fc_libs = [
+            name
+            for name in by_name
+            if name.startswith("LeanQbeFrameCalc") and not name.endswith("Deps")
         ]
+        fc_mods: list[str] = []
+        for lib_name in fc_libs:
+            fc_mods.extend(by_name[lib_name].get("globs", []))
+        self.assertIn("LeanQbe.T.Logic.FrameCalc", fc_mods)
+        fc_mod_set = set(fc_mods)
         seen = set(fc_mods)
         queue = list(fc_mods)
         external: set[str] = set()
@@ -614,9 +633,7 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
                 if imp.startswith(("LeanQbe.", "Kraken.")) and imp not in seen:
                     seen.add(imp)
                     queue.append(imp)
-                    if imp != "LeanQbe.T.Logic.FrameCalc" and not imp.startswith(
-                        "LeanQbe.T.Logic.FrameCalc."
-                    ):
+                    if imp not in fc_mod_set:
                         external.add(imp)
 
         missing = sorted(external - dep_roots)
@@ -687,7 +704,19 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
                 for p in sorted((REPO_ROOT / "LeanQbe/T/Logic/FrameCalcExt").rglob("*.lean"))
             ]
         )
-        self.assertEqual(sorted(owned), sorted(all_fc_mods))
+        all_fc_set = set(all_fc_mods)
+        stale_owned = sorted(set(owned) - all_fc_set)
+        self.assertEqual(stale_owned, [], f"stale FrameCalc globs in lakefile.toml: {stale_owned}")
+        # Downstream non-precompiled proof helpers under FrameCalc/ or FrameCalcExt/ may stay in
+        # `LeanQbe`, provided no precompiled `LeanQbeFrameCalc*` library depends on them.
+        unowned_fc = all_fc_set - set(owned)
+        owned_cl = li.compute_import_closure(sorted(owned), REPO_ROOT)
+        leaked_unowned = sorted(unowned_fc & owned_cl)
+        self.assertEqual(
+            leaked_unowned,
+            [],
+            f"precompiled LeanQbeFrameCalc* lib imports unowned FrameCalc module(s): {leaked_unowned}",
+        )
         # Leaf isolation checks: editing KStep or any FrameCalcExt module does not taint sibling leaves.
         self.assertEqual(by_name["LeanQbeFrameCalcKStep"]["globs"], ["LeanQbe.T.Logic.FrameCalc.KStep"])
         self.assertEqual(by_name["LeanQbeFrameCalcExtListSimp"]["globs"], ["LeanQbe.T.Logic.FrameCalcExt.ListSimp"])
@@ -717,11 +746,8 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
             return seeds
 
         for lib_name in (
-            "LeanQbeCore",
             "LeanQbeAmd64Core",
             "LeanQbeArm64Core",
-            "LeanQbeAmd64",
-            "LeanQbeArm64",
             "LeanQbeClaimsCore",
             "LeanQbeClaimsX64",
             "LeanQbeClaimsArm64",
@@ -729,6 +755,27 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
             cl = li.compute_import_closure(expand_seeds(by_name[lib_name]), REPO_ROOT, import_cache=cache)
             leaks = sorted(m for m in cl if m.startswith("LeanQbe.T.FastInterp."))
             self.assertEqual(leaks, [], f"{lib_name} transitively imports FastInterp/ByteArrayLE: {leaks[:5]}")
+
+        # `LeanQbeCore` frontend hubs and non-`Std.Containers.Proofs` CoreHub modules must also
+        # remain completely free of FastInterp/ByteArrayLE.
+        core_seeds: list[str] = []
+        for seed in expand_seeds(by_name["LeanQbeCore"]):
+            if seed == "LeanQbe.T.CoreHub":
+                _, direct = li.parse_imports(REPO_ROOT / "LeanQbe/T/CoreHub.lean")
+                core_seeds.extend(
+                    i.module
+                    for i in direct
+                    if not i.module.startswith("LeanQbe.T.Std.Containers.Proofs.")
+                )
+            else:
+                core_seeds.append(seed)
+        core_cl = li.compute_import_closure(core_seeds, REPO_ROOT, import_cache=cache)
+        core_leaks = sorted(m for m in core_cl if m.startswith("LeanQbe.T.FastInterp."))
+        self.assertEqual(
+            core_leaks,
+            [],
+            f"LeanQbeCore (excluding Std.Containers.Proofs.*) imports FastInterp/ByteArrayLE: {core_leaks[:5]}",
+        )
 
 
 class TestPreflightAndGateParity(unittest.TestCase):

@@ -846,13 +846,77 @@ class TestCompactSchemaDefaultsAndSync(unittest.TestCase):
         self.assertEqual(comp["theorems"], ["thm1", "Other.Ns.thm2"])
 
     def test_check_sync_flags_stale_and_invalid_base_commit(self) -> None:
+        manifest, _, load_errs = crc.load_manifest(REPO_ROOT)
+        self.assertEqual(load_errs, [])
+        # Repo's recorded base_commit must remain a valid ancestor of HEAD (without flaking
+        # every 50 unrelated commits in unit tests).
         self.assertEqual(
-            crc.run_checks(REPO_ROOT, fast=False, verify_headlines=False, check_sync=True), []
+            crc.check_manifest_sync(REPO_ROOT, manifest, max_behind=10**9), []
         )
-        stale_errs = crc.check_manifest_sync(
-            REPO_ROOT, {"base_commit": "17fecef5c1e20e476198b6093f4da548c01afe4e"}, max_behind=50
-        )
-        self.assertTrue(any("stale base_commit" in e for e in stale_errs), stale_errs)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _make_sample_repo(Path(tmp))
+            git_env = {
+                "GIT_AUTHOR_NAME": "Test",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_COMMITTER_NAME": "Test",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+            }
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+            subprocess.run(["git", "add", "."], cwd=repo, check=True)
+            subprocess.run(
+                ["git", "commit", "-q", "-m", "c0"], cwd=repo, env=git_env, check=True
+            )
+            c0 = subprocess.check_output(
+                ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True
+            ).strip()
+
+            # Create a non-ancestor side commit to test ancestry enforcement.
+            subprocess.run(["git", "checkout", "-q", "-b", "side"], cwd=repo, check=True)
+            _write(repo / "side.txt", "side\n")
+            subprocess.run(["git", "add", "side.txt"], cwd=repo, check=True)
+            subprocess.run(
+                ["git", "commit", "-q", "-m", "side"], cwd=repo, env=git_env, check=True
+            )
+            side_sha = subprocess.check_output(
+                ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True
+            ).strip()
+
+            subprocess.run(["git", "checkout", "-q", "-"], cwd=repo, check=True)
+            for idx in (1, 2):
+                _write(repo / f"step{idx}.txt", f"{idx}\n")
+                subprocess.run(["git", "add", f"step{idx}.txt"], cwd=repo, check=True)
+                subprocess.run(
+                    ["git", "commit", "-q", "-m", f"c{idx}"],
+                    cwd=repo,
+                    env=git_env,
+                    check=True,
+                )
+            head_sha = subprocess.check_output(
+                ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True
+            ).strip()
+
+            meta_path = repo / crc.CLAIMS_META_REL_PATH
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            meta["base_commit"] = head_sha
+            meta_path.write_text(json.dumps(meta) + "\n", encoding="utf-8")
+            self.assertEqual(
+                crc.run_checks(
+                    repo, fast=False, verify_headlines=False, check_sync=True, max_behind=1
+                ),
+                [],
+            )
+
+            meta["base_commit"] = c0
+            meta_path.write_text(json.dumps(meta) + "\n", encoding="utf-8")
+            stale_errs = crc.run_checks(
+                repo, fast=False, verify_headlines=False, check_sync=True, max_behind=1
+            )
+            self.assertTrue(any("stale base_commit" in e for e in stale_errs), stale_errs)
+
+            non_anc_errs = crc.check_manifest_sync(repo, {"base_commit": side_sha})
+            self.assertTrue(any("not an ancestor" in e for e in non_anc_errs), non_anc_errs)
+
         bad_errs = crc.check_manifest_sync(REPO_ROOT, {"base_commit": "000000000000"})
         self.assertTrue(any("not a valid commit" in e for e in bad_errs), bad_errs)
 

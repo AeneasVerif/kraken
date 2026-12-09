@@ -186,12 +186,20 @@ class RegenAllCertsTest(unittest.TestCase):
             # Stale hint arm in Check01.lean
             c01 = tdir / "LeanQbe/T/Examples/Kissat/DetReloc/Check01.lean"
             orig_c01 = c01.read_text(encoding="utf-8")
-            mut_c01 = re.sub(
-                r"def shard01Hints\s*:\s*Sym\s*→\s*BlockHints\s*:=\s*\n\s*[^\n]+",
-                'def shard01Hints : Sym → BlockHints\n  | "kissat_deleted_fn" => .empty\n  | _ => .empty',
-                orig_c01,
-                count=1,
-            )
+            if re.search(r"def shard01Hints\s*:\s*Sym\s*→\s*BlockHints\s*:=", orig_c01):
+                mut_c01 = re.sub(
+                    r"def shard01Hints\s*:\s*Sym\s*→\s*BlockHints\s*:=\s*\n\s*[^\n]+",
+                    'def shard01Hints : Sym → BlockHints\n  | "kissat_deleted_fn" => .empty\n  | _ => .empty',
+                    orig_c01,
+                    count=1,
+                )
+            else:
+                mut_c01 = re.sub(
+                    r"(def shard01Hints\s*:\s*Sym\s*→\s*BlockHints\s*\n)",
+                    r'\g<1>  | "kissat_deleted_fn" => .empty\n',
+                    orig_c01,
+                    count=1,
+                )
             self.assertNotEqual(mut_c01, orig_c01)
             c01.write_text(mut_c01, encoding="utf-8")
             errs = rac.check_kissat_detreloc_parity(tdir)

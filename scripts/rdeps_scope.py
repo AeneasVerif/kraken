@@ -114,7 +114,7 @@ def compute_rdeps(
     root: Path,
     changed: list[str],
     *,
-    max_rdeps: int = 250,
+    max_rdeps: int | None = 250,
     base: str | None = None,
     trace_mode: str = "lake",
     edit_kind: str = "olean",
@@ -169,7 +169,7 @@ def compute_rdeps(
             return None  # unknown build/script/config file -> fail closed
 
     seeds = sorted(set(lean_changed) | headline_seeds)
-    if not seeds or len(seeds) > max_rdeps:
+    if not seeds or (max_rdeps is not None and len(seeds) > max_rdeps):
         return None
 
     seed_edit_kinds: dict[str, str] | None = None
