@@ -27,9 +27,9 @@ Recompiling **only** the generic Pack64 bytecode VM (`Pack64VM.c`) with tuned Cl
 
 ## Harness Architecture & Reproducibility
 
-- Runner & sweep scripts:
-  - [`scripts/perf/fi_clang_flag_sweep.py`](../../scripts/perf/fi_clang_flag_sweep.py)
-  - [`scripts/perf/fi_vm_pgo_bench.sh`](../../scripts/perf/fi_vm_pgo_bench.sh)
+- Runner & sweep scripts (added in `2c2534f5b`; retired in `3f1aeb9d5`):
+  - `scripts/perf/fi_clang_flag_sweep.py`
+  - `scripts/perf/fi_vm_pgo_bench.sh`
 - **Artifact reuse (~3s relink per variant):** Uses prebuilt `.o`, `.rsp`, and `Pack64VM.c` from `perf-fastinterp-p0a-bench-truth/.lake/build/` (unsplit `Pack64VM.c`) to recompile only `Pack64VM.c` with Lean's Clang (`clang 23.1.3`, `--sysroot $ELAN_TC -nostdinc -isystem $ELAN_TC/include/clang`) and relink `fastinterp_bench` binaries into `/tmp/fi6_sweep/`.
 - **Split-TU (`HEAD`-matching `Pack64VM.c` + `Pack64VMStep.c`) check:** Verified `baseline`, `td_p12_i20`, `td_p20_i50`, `td12_20_al32`, `pgo_base_split`, and `pgo_td12_20_split` against `perf-fastinterp-prb-k10-slotalloc/.lake/build/ir/LeanQbe/T/FastInterp/` (`Pack64VM.c` + `Pack64VMStep.c`): all passed [`scripts/check_pack64_vm.py`](../../scripts/check_pack64_vm.py) (`chk=0`, `loop_jmp*=3`, `step_jmp*=1`, `.rodata=0x524` = `1316` B), and `td_p12_i20` showed the exact same `+63` instruction expansion (`1854 -> 1917` lines in `runPackedLoop___redArg`) as on the unsplit build (`1740 -> 1803`).
 - **Generic Multi-Suite PGO Training Corpus (0 Benchmark CNFs):**

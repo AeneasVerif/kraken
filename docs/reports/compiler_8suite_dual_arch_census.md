@@ -1,7 +1,7 @@
 # 8-Suite Dual-Arch Static Assembly Census & RACE-6 Micro-Analysis (`6f898710a`)
 
 - **Baseline commit:** `6f898710a` (`main` warm-base; includes `M0+A1`, `U1`, `X6-P1`, `C4`, `P1-RET+M4-ADDR`, `A1-FRAME`)
-- **Tooling:** [c0_8suite_profile.py](file:///usr/local/google/home/andreser/kraken/leanqbe/wt/perf-compiler-cmp1-8suite-dual-arch-census/scripts/perf/c0_8suite_profile.py), [asm_census.py](file:///usr/local/google/home/andreser/kraken/leanqbe/wt/perf-compiler-cmp1-8suite-dual-arch-census/scripts/perf/asm_census.py), [dup_edge_blocks.py](file:///usr/local/google/home/andreser/kraken/leanqbe/wt/perf-compiler-cmp1-8suite-dual-arch-census/scripts/perf/dup_edge_blocks.py)
+- **Tooling:** [c0_8suite_profile.py](../../scripts/perf/c0_8suite_profile.py), [asm_census.py](../../scripts/perf/asm_census.py), [dup_edge_blocks.py](../../scripts/perf/dup_edge_blocks.py)
 - **Comparison:** Verified LeanQbe backend (`leanqbe` x86-64 & `leanqbe-arm64` AArch64, default passes, `lrat_policy=b5`) vs `clang -O3` (`-target x86_64-linux-gnu` and `-target aarch64-linux-gnu`) across all **8 C0 suites** (`656` matched functions total).
 
 ---

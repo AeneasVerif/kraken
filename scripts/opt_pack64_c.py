@@ -42,6 +42,7 @@ from _opt_pack64_v6_lower import _V6_MATCH_AND_LOWER_C
 from _opt_pack64_v6_rt import (
     _V6_COMPILE_AND_ENTRY_C,
     _V6_KERNELS_AND_COLD_C,
+    _V6_P0_SOUND_GROW_C,
     _V6_RAW_DECODE_AND_LIVE_C,
 )
 from _opt_pack64_v6_std_kernels import (
@@ -69,7 +70,7 @@ DEFAULT_LEANC_ARGS = [
 ]
 V6_LEANC_ARGS = ["-Os", "-DNDEBUG"]
 
-KNOWN_V6_OPCODES: frozenset[int] = frozenset(list(range(127)) + [128, 129, 130, 131, 132, 133, 134, 135, 255])
+KNOWN_V6_OPCODES: frozenset[int] = frozenset([*range(127), *range(128, 143), 255])
 
 FUNC_DEF_RE = re.compile(
     r"LEAN_EXPORT\s+lean_object\*\s+"
@@ -148,20 +149,38 @@ def _extract_if_else_pair(body: str, open_then: int) -> tuple[str, str, int]:
     return then_inner, body[open_else + 1 : close_else], close_else + 1
 
 
-def _parse_packop_tag_map(src: str, fn: str) -> dict[int, int]:
-    """Map `PackOp` tag -> wire byte if `fn` is defined as a C ladder in `src`."""
-    m = re.search(rf"\b{re.escape(fn)}\s*\([^;{{}}]*\)\s*\{{", src)
-    if not m or not FIRST_RUNG_RE.search(fb := src[m.end() : _find_matching_brace(src, m.end() - 1)]): return {}
+def _parse_packop_tag_map(src: str, fn: str, src_path: Path | None = None) -> dict[int, int]:
+    """Map `PackOp` tag -> wire byte from `fn` in `src` or sibling `Pack64VMStep.c`."""
+    pat = re.compile(rf"\b{re.escape(fn)}\s*\([^;{{}}]*\)\s*\{{")
+    m, tsrc, loc = pat.search(src), src, "input C"
+    if not m and src_path is not None:
+        sib = src_path.parent / "Pack64VMStep.c"
+        if sib.is_file():
+            tsrc = sib.read_text(encoding="utf-8")
+            m, loc = pat.search(tsrc), sib.name
+    if not m:
+        raise ValueError(f"cannot verify `{fn}` tag map: missing definition ({loc})")
+    fb = tsrc[m.end() : _find_matching_brace(tsrc, m.end() - 1)]
+    if not FIRST_RUNG_RE.search(fb):
+        raise ValueError(f"cannot verify `{fn}` tag map: expected C ladder in {loc}")
     _, _, _, arms, rem = _parse_dispatch_ladder(fb, 1)
     rr = re.compile(r"(?:=\s*([0-9]+)\s*;\s*return\s+\w+|\breturn\s+([0-9]+))\s*;")
-    tm = {int(r.group(1) or r.group(2)): b for b, a in arms.items() if (r := rr.search(a))}
+    tm: dict[int, int] = {}
+    for b, a in arms.items():
+        if not (r := rr.search(a)): raise ValueError(f"cannot verify `{fn}`: unparseable arm {b} in {loc}")
+        t = int(r.group(1) or r.group(2))
+        if t in tm: raise ValueError(f"cannot verify `{fn}`: duplicate tag {t} in {loc}")
+        tm[t] = b
     if (fm := rr.search(rem)) and (dt := int(fm.group(1) or fm.group(2))) not in tm:
         miss = sorted(set(range(256)) - set(arms))
         if len(miss) == 1 or dt == 255: tm[dt] = miss[0] if len(miss) == 1 else 255
+    if not tm: raise ValueError(f"cannot verify `{fn}`: empty tag map in {loc}")
     return tm
 
 
-def _parse_switch_dispatch(src: str, body: str, min_arms: int) -> tuple[int, int, str, dict[int, str], str]:
+def _parse_switch_dispatch(
+    src: str, body: str, min_arms: int, src_path: Path | None = None
+) -> tuple[int, int, str, dict[int, str], str]:
     """Parse `packOpOfByte` + `switch(tag)` or direct `switch(op)` opcode dispatch."""
     cands = sorted(SWITCH_DISPATCH_RE.finditer(body), key=lambda m: (not m.group("f"), m.start()))
     if not cands: raise ValueError("could not locate `lean_uint8_dec_eq` or `switch`")
@@ -169,7 +188,7 @@ def _parse_switch_dispatch(src: str, body: str, min_arms: int) -> tuple[int, int
     for ms in cands:
         op, fn, tv = ms.group("o") or ms.group("o2"), ms.group("f") or "", ms.group("t") or ""
         sc = _find_matching_brace(body, ms.end() - 1)
-        sw, tm, i, hits = body[ms.end() : sc], (_parse_packop_tag_map(src, fn) if fn else {}), 0, []
+        sw, tm, i, hits = body[ms.end() : sc], (_parse_packop_tag_map(src, fn, src_path) if fn else {}), 0, []
         while i < len(sw):
             if (j := _skip_c_noncode(sw, i)) != i: i = j
             elif sw[i] == "{": i = _find_matching_brace(sw, i) + 1
@@ -185,8 +204,11 @@ def _parse_switch_dispatch(src: str, body: str, min_arms: int) -> tuple[int, int
             arm = brk_re.sub("", seg).strip()
             for x in lbls:
                 if x is None: fb = arm
-                elif (kv := tm.get(int(x), int(x))) in arms: raise ValueError(f"duplicate opcode {kv}")
-                else: arms[kv] = f"{tv} = {x};\n{arm}" if tv and re.search(rf"\b{re.escape(tv)}\b", arm) else arm
+                else:
+                    ix = int(x)
+                    if fn and ix not in tm: raise ValueError(f"unmapped PackOp tag {ix} in `{fn}`")
+                    if (kv := tm[ix] if fn else ix) in arms: raise ValueError(f"duplicate opcode {kv}")
+                    arms[kv] = f"{tv} = {x};\n{arm}" if tv and re.search(rf"\b{re.escape(tv)}\b", arm) else arm
             lbls = []
         if len(arms) >= min_arms: return ms.start(), sc + 1, op, arms, fb
         err = ValueError(f"dispatch switch has only {len(arms)} arms (< required {min_arms})")
@@ -194,11 +216,11 @@ def _parse_switch_dispatch(src: str, body: str, min_arms: int) -> tuple[int, int
 
 
 def _parse_dispatch_ladder(
-    body: str, min_arms: int, src: str = ""
+    body: str, min_arms: int, src: str = "", src_path: Path | None = None
 ) -> tuple[int, int, str, dict[int, str], str]:
     m0 = FIRST_RUNG_RE.search(body)
     if not m0:
-        return _parse_switch_dispatch(src, body, min_arms)
+        return _parse_switch_dispatch(src, body, min_arms, src_path)
     span_start, op_var, k0 = m0.start(), m0.group("opvar"), int(m0.group("kval"))
     then_inner, else_inner, span_end = _extract_if_else_pair(body, m0.end() - 1)
     seen_ops: set[int] = {k0}
@@ -1085,50 +1107,6 @@ H_COLD static lean_object* h_c_trap(H_ARGS)   { abort(); }
 #undef PB
 """
 
-_V6_P0_SOUND_GROW_C = r"""
-static CallFrame* v6_grow_cstack(VmCtx *ctx, CallFrame *csp) {
-    size_t depth = (size_t)(csp - g_v6_cstack);
-    size_t new_cap = g_v6_cstack_cap ? g_v6_cstack_cap : 16384U;
-    while (depth + 8U > new_cap) {
-        if (new_cap > (~(size_t)0 / 2U) / sizeof(CallFrame)) abort();
-        new_cap *= 2U;
-    }
-    CallFrame *nb = (CallFrame *)realloc(g_v6_cstack, new_cap * sizeof(CallFrame));
-    if (!nb) abort();
-    g_v6_cstack = nb;
-    g_v6_cstack_cap = new_cap;
-    ctx->cstack_base = nb;
-    ctx->cstack_end = nb + (new_cap - 4U);
-    return nb + depth;
-}
-
-static uint64_t* v6_grow_vslots(VmCtx *ctx, CallFrame *csp, uint64_t *slots, size_t need_slots) {
-    size_t depth = (size_t)(csp - ctx->cstack_base);
-    size_t cur_off = (size_t)(slots - g_v6_vslots);
-    if (cur_off > g_v6_vslots_cap || need_slots > (~(size_t)0 / sizeof(uint64_t)) - cur_off) abort();
-    size_t total_need = cur_off + need_slots;
-    if (total_need <= g_v6_vslots_cap) return slots;
-    size_t new_cap = g_v6_vslots_cap ? g_v6_vslots_cap : 262144U;
-    while (new_cap < total_need) {
-        if (new_cap > (~(size_t)0 / 2U) / sizeof(uint64_t)) abort();
-        new_cap *= 2U;
-    }
-    size_t *offs = depth ? (size_t *)malloc(depth * sizeof(size_t)) : NULL;
-    if (depth && !offs) abort();
-    for (size_t k = 0; k < depth; k++) offs[k] = (size_t)(ctx->cstack_base[k].caller_slots - g_v6_vslots);
-    uint64_t *nv = (uint64_t *)realloc(g_v6_vslots, new_cap * sizeof(uint64_t));
-    if (!nv) abort();
-    memset(nv + g_v6_vslots_cap, 0, (new_cap - g_v6_vslots_cap) * sizeof(uint64_t));
-    g_v6_vslots = nv;
-    g_v6_vslots_cap = new_cap;
-    ctx->vslots_base = nv;
-    ctx->vslots_end = nv + new_cap;
-    for (size_t k = 0; k < depth; k++) ctx->cstack_base[k].caller_slots = nv + offs[k];
-    free(offs);
-    return nv + cur_off;
-}
-"""
-
 
 def _emit_v6_engine_c(*, mode: str, is_pc_byte: bool) -> str:
     rmode, acc_mode, inline_max, do_clone, zen5_clone, arm64_k8 = _resolve_v6_profile(mode)
@@ -1731,6 +1709,7 @@ def transform_pack64_c(
     min_arms: int = 64,
     allow_already_transformed: bool = False,
     mode: str = "256",
+    src_path: Path | None = None,
 ) -> tuple[str, TransformStats]:
     """Rewrite `runPackedLoop` into 256-way threaded/switch OR V6 pure-bytecode EBB VM."""
     if any(m in src for m in (OPT_MARKER_V6, OPT_MARKER_THREADED_256, OPT_MARKER_256, OPT_MARKER_128)):
@@ -1752,7 +1731,7 @@ def transform_pack64_c(
 
     func_body = src[open_brace + 1 : close_brace]
     span_start, span_end, op_var, arms, fallback_body = _parse_dispatch_ladder(
-        func_body, min_arms=min_arms, src=src
+        func_body, min_arms=min_arms, src=src, src_path=src_path
     )
 
     params = _parse_params(param_str)
@@ -1952,7 +1931,7 @@ def run_cli(argv: list[str] | None = None) -> int:
 
     src = in_path.read_text(encoding="utf-8")
     try:
-        out_src, stats = transform_pack64_c(src, min_arms=args.min_arms, mode=args.mode)
+        out_src, stats = transform_pack64_c(src, min_arms=args.min_arms, mode=args.mode, src_path=in_path)
     except ValueError as exc:
         print(f"ERROR: opt_pack64_c failed on `{in_path}`: {exc}", file=sys.stderr)
         return 1

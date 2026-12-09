@@ -76,6 +76,71 @@ def _make_synthetic_v6_pack64_c() -> str:
     return "\n".join(lines) + "\n"
 
 
+_LEAN_HARNESS_SHIM_C = r"""
+#include <lean/lean.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+LEAN_EXPORT LEAN_ATTR_MALLOC lean_object *lean_alloc_small_object_core(unsigned sz) {
+  size_t asz = ((size_t)sz + 7u) & ~(size_t)7u;
+  lean_object *o = (lean_object *)calloc(1, asz ? asz : 8u);
+  o->m_cs_sz = (uint16_t)asz;
+  return o;
+}
+LEAN_EXPORT lean_object *lean_alloc_object(size_t sz) { return (lean_object *)calloc(1, sz ? sz : 8u); }
+LEAN_EXPORT void lean_free_object(lean_object *o) { free(o); }
+LEAN_EXPORT void lean_dec_ref_cold(lean_object *o) {
+  if (lean_is_scalar(o) || o->m_rc <= 0) return;
+  if (--o->m_rc > 0) return;
+  if (o->m_tag <= LeanMaxCtorTag) {
+    for (unsigned i = 0; i < o->m_other; i++) lean_dec(lean_ctor_obj_cptr(o)[i]);
+  } else if (o->m_tag == LeanArray) {
+    lean_array_object *a = lean_to_array(o);
+    for (size_t i = 0; i < a->m_size; i++) lean_dec(a->m_data[i]);
+  }
+  free(o);
+}
+LEAN_EXPORT void lean_internal_panic_out_of_memory(void) { abort(); }
+LEAN_EXPORT void lean_internal_panic_unreachable(void) { abort(); }
+LEAN_EXPORT void lean_internal_panic_rc_overflow(void) { abort(); }
+LEAN_EXPORT void lean_internal_panic_overflow(void) { abort(); }
+LEAN_EXPORT lean_obj_res lean_copy_sarray(lean_obj_arg a, size_t cap) {
+  unsigned esz = lean_sarray_elem_size(a);
+  size_t sz = lean_sarray_size(a);
+  if (cap < sz) cap = sz;
+  lean_obj_res r = lean_alloc_sarray(esz, sz, cap);
+  if (sz) memcpy(lean_sarray_cptr(r), lean_sarray_cptr(a), sz * esz);
+  lean_dec_ref(a);
+  return r;
+}
+LEAN_EXPORT lean_obj_res lean_copy_sarray_nonlinear(lean_obj_arg a, size_t cap) {
+  return lean_copy_sarray(a, cap);
+}
+
+extern lean_object* lp_LeanQbe_LeanQbe_T_FastInterp_runPackedSafe___redArg(
+    lean_object*, size_t, lean_object*, lean_object*, lean_object*, uint16_t);
+
+static void put_word5(uint8_t *w, size_t idx, uint8_t op, uint8_t b1, uint8_t b2, uint8_t b3, uint8_t b4, uint32_t imm) {
+  uint8_t *p = w + idx * 8;
+  p[0] = op; p[1] = b1; p[2] = b2; p[3] = b3;
+  memcpy(p + 4, &imm, 4);
+  if (op == 136) p[4] = b4;
+}
+
+static void put_word(uint8_t *w, size_t idx, uint8_t op, uint8_t b1, uint8_t b2, uint8_t b3, uint32_t imm) {
+  put_word5(w, idx, op, b1, b2, b3, 0, imm);
+}
+
+static lean_object *mk_fn_info(uint32_t ent, uint32_t clen, uint16_t ar, uint16_t rc, uint16_t ns) {
+  lean_object *fn = lean_alloc_ctor(0, 0, 16);
+  lean_ctor_set_uint32(fn, 0, ent); lean_ctor_set_uint32(fn, 4, clen);
+  lean_ctor_set_uint16(fn, 8, ar); lean_ctor_set_uint16(fn, 10, rc); lean_ctor_set_uint16(fn, 12, ns);
+  return fn;
+}
+"""
+
+
 class OptPack64V6Wave5Tests(unittest.TestCase):
     def test_zero_jit_tokens_across_fastinterp(self) -> None:
         targets = [
@@ -204,18 +269,18 @@ class OptPack64V6Wave5Tests(unittest.TestCase):
             self.skipTest("Lean toolchain clang23 not available")
 
         live_c = ROOT_DIR / ".lake/build/ir/LeanQbe/T/FastInterp/Pack64VM.c"
-        raw_c = live_c.read_text(encoding="utf-8") if live_c.is_file() else ""
-        if not raw_c or "packOpOfByte" in raw_c:
-            # Modern Pack64VM.c uses flat `packOpOfByte` switch (with opcodes 137..142);
-            # fall back to the synthetic V6 ladder to audit `.text.vm_hot` codegen.
-            raw_c = _make_synthetic_v6_pack64_c()
+        src_path = live_c if live_c.is_file() else None
+        raw_c = live_c.read_text(encoding="utf-8") if live_c.is_file() else _make_synthetic_v6_pack64_c()
 
         with tempfile.TemporaryDirectory() as td:
             tdir = Path(td)
             # 1. x86_64 v6-zen5 audit
             x64_c = tdir / "Pack64VM_x64.c"
             x64_o = tdir / "Pack64VM_x64.o"
-            x64_c.write_text(opc.transform_pack64_c(raw_c, mode="v6-zen5")[0], encoding="utf-8")
+            x64_c.write_text(
+                opc.transform_pack64_c(raw_c, mode="v6-zen5", src_path=src_path)[0],
+                encoding="utf-8",
+            )
             subprocess.run(
                 [
                     str(clang23), "--target=x86_64-linux-gnu", "--sysroot", str(tc),
@@ -237,7 +302,10 @@ class OptPack64V6Wave5Tests(unittest.TestCase):
             if sys_arm.is_dir():
                 arm_c = tdir / "Pack64VM_arm64.c"
                 arm_o = tdir / "Pack64VM_arm64.o"
-                arm_c.write_text(opc.transform_pack64_c(raw_c, mode="v6-arm64-v2")[0], encoding="utf-8")
+                arm_c.write_text(
+                    opc.transform_pack64_c(raw_c, mode="v6-arm64-v2", src_path=src_path)[0],
+                    encoding="utf-8",
+                )
                 subprocess.run(
                     [
                         str(clang23), "--target=aarch64-linux-gnu", "--sysroot", str(sys_arm),
@@ -263,8 +331,8 @@ class OptPack64V6Wave5Tests(unittest.TestCase):
                 ldp_cnt = sum(1 for ln in dis.splitlines() if re.search(r"\bldp\s+x0,\s*x23\b", ln))
                 self.assertGreaterEqual(ldp_cnt, 380)
 
-    def test_behavioral_execution_fast_entry_ret012_trunc_and_nostore(self) -> None:
-        """Execute a compiled V6 binary testing fast-entry, h_ret0/1/2, RT_TRUNC(~0), and 0-store."""
+    def _run_v6_c_harness(self, main_body_c: str) -> None:
+        """Compile synthetic V6 runtime + Lean C harness and run the native test executable."""
         try:
             tc = opc.find_lean_toolchain_dir(ROOT_DIR)
         except RuntimeError:
@@ -275,69 +343,37 @@ class OptPack64V6Wave5Tests(unittest.TestCase):
             self.skipTest("clang23 or gcc not available")
 
         vm_c_src, _ = opc.transform_pack64_c(_make_synthetic_v6_pack64_c(), mode="v6-zen5")
-        harness_c = r"""
-#include <lean/lean.h>
-#include <assert.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
+        harness_c = _LEAN_HARNESS_SHIM_C + main_body_c
+        with tempfile.TemporaryDirectory() as td:
+            tdir = Path(td)
+            vm_c, vm_o = tdir / "vm.c", tdir / "vm.o"
+            har_c, har_o = tdir / "harness.c", tdir / "harness.o"
+            exe = tdir / "test_v6_exec"
+            vm_c.write_text(vm_c_src, encoding="utf-8")
+            har_c.write_text(harness_c, encoding="utf-8")
+            subprocess.run(
+                [
+                    str(clang23), "--target=x86_64-linux-gnu", "--sysroot", str(tc),
+                    "-nostdinc", "-isystem", str(tc / "include/clang"),
+                    "-Os", "-DNDEBUG", "-DLEAN_EXPORTING", "-fPIC",
+                    "-I", str(tc / "include"), "-c", str(vm_c), "-o", str(vm_o),
+                ],
+                check=True,
+            )
+            subprocess.run(
+                [
+                    str(clang23), "--target=x86_64-linux-gnu",
+                    "-isystem", str(tc / "include/clang"),
+                    "-O2", "-DNDEBUG", "-I", str(tc / "include"), "-c", str(har_c), "-o", str(har_o),
+                ],
+                check=True,
+            )
+            subprocess.run([gcc_bin, str(vm_o), str(har_o), "-o", str(exe)], check=True)
+            subprocess.run([str(exe)], check=True)
 
-LEAN_EXPORT LEAN_ATTR_MALLOC lean_object *lean_alloc_small_object_core(unsigned sz) {
-  size_t asz = ((size_t)sz + 7u) & ~(size_t)7u;
-  lean_object *o = (lean_object *)calloc(1, asz ? asz : 8u);
-  o->m_cs_sz = (uint16_t)asz;
-  return o;
-}
-LEAN_EXPORT lean_object *lean_alloc_object(size_t sz) { return (lean_object *)calloc(1, sz ? sz : 8u); }
-LEAN_EXPORT void lean_free_object(lean_object *o) { free(o); }
-LEAN_EXPORT void lean_dec_ref_cold(lean_object *o) {
-  if (lean_is_scalar(o) || o->m_rc <= 0) return;
-  if (--o->m_rc > 0) return;
-  if (o->m_tag <= LeanMaxCtorTag) {
-    for (unsigned i = 0; i < o->m_other; i++) lean_dec(lean_ctor_obj_cptr(o)[i]);
-  } else if (o->m_tag == LeanArray) {
-    lean_array_object *a = lean_to_array(o);
-    for (size_t i = 0; i < a->m_size; i++) lean_dec(a->m_data[i]);
-  }
-  free(o);
-}
-LEAN_EXPORT void lean_internal_panic_out_of_memory(void) { abort(); }
-LEAN_EXPORT void lean_internal_panic_unreachable(void) { abort(); }
-LEAN_EXPORT void lean_internal_panic_rc_overflow(void) { abort(); }
-LEAN_EXPORT void lean_internal_panic_overflow(void) { abort(); }
-LEAN_EXPORT lean_obj_res lean_copy_sarray(lean_obj_arg a, size_t cap) {
-  unsigned esz = lean_sarray_elem_size(a);
-  size_t sz = lean_sarray_size(a);
-  if (cap < sz) cap = sz;
-  lean_obj_res r = lean_alloc_sarray(esz, sz, cap);
-  if (sz) memcpy(lean_sarray_cptr(r), lean_sarray_cptr(a), sz * esz);
-  lean_dec_ref(a);
-  return r;
-}
-LEAN_EXPORT lean_obj_res lean_copy_sarray_nonlinear(lean_obj_arg a, size_t cap) {
-  return lean_copy_sarray(a, cap);
-}
-
-extern lean_object* lp_LeanQbe_LeanQbe_T_FastInterp_runPackedSafe___redArg(
-    lean_object*, size_t, lean_object*, lean_object*, lean_object*, uint16_t);
-
-static void put_word(uint8_t *w, size_t idx, uint8_t op, uint8_t b1, uint8_t b2, uint8_t b3, uint32_t imm) {
-  uint8_t *p = w + idx * 8;
-  p[0] = op; p[1] = b1; p[2] = b2; p[3] = b3;
-  memcpy(p + 4, &imm, 4);
-}
-
-static lean_object *mk_fn_info(uint32_t ent, uint32_t clen, uint16_t ar, uint16_t rc, uint16_t ns) {
-  lean_object *fn = lean_alloc_ctor(0, 0, 16);
-  lean_ctor_set_uint32(fn, 0, ent);
-  lean_ctor_set_uint32(fn, 4, clen);
-  lean_ctor_set_uint16(fn, 8, ar);
-  lean_ctor_set_uint16(fn, 10, rc);
-  lean_ctor_set_uint16(fn, 12, ns);
-  return fn;
-}
-
+    def test_behavioral_execution_fast_entry_ret012_trunc_and_nostore(self) -> None:
+        """Execute a compiled V6 binary testing fast-entry, h_ret0/1/2, RT_TRUNC(~0), and 0-store."""
+        main_body_c = r"""
 static lean_object *mk_trunc64_cold(uint16_t dst, uint16_t src) {
   /* RT_TRUNC = 31: uint64 mask @ 0, uint16 s0 @ 8, uint16 s1 @ 10 */
   lean_object *ins = lean_alloc_ctor(31, 0, 16);
@@ -434,34 +470,118 @@ int main(void) {
   return 0;
 }
 """
-        with tempfile.TemporaryDirectory() as td:
-            tdir = Path(td)
-            vm_c = tdir / "vm.c"
-            vm_o = tdir / "vm.o"
-            har_c = tdir / "harness.c"
-            har_o = tdir / "harness.o"
-            exe = tdir / "test_v6_exec"
-            vm_c.write_text(vm_c_src, encoding="utf-8")
-            har_c.write_text(harness_c, encoding="utf-8")
-            subprocess.run(
-                [
-                    str(clang23), "--target=x86_64-linux-gnu", "--sysroot", str(tc),
-                    "-nostdinc", "-isystem", str(tc / "include/clang"),
-                    "-Os", "-DNDEBUG", "-DLEAN_EXPORTING", "-fPIC",
-                    "-I", str(tc / "include"), "-c", str(vm_c), "-o", str(vm_o),
-                ],
-                check=True,
-            )
-            subprocess.run(
-                [
-                    str(clang23), "--target=x86_64-linux-gnu",
-                    "-isystem", str(tc / "include/clang"),
-                    "-O2", "-DNDEBUG", "-I", str(tc / "include"), "-c", str(har_c), "-o", str(har_o),
-                ],
-                check=True,
-            )
-            subprocess.run([gcc_bin, str(vm_o), str(har_o), "-o", str(exe)], check=True)
-            subprocess.run([str(exe)], check=True)
+        self._run_v6_c_harness(main_body_c)
+
+    def test_behavioral_v6_opcodes_136_to_142_and_cold_raw_tags(self) -> None:
+        """Execute V6 opcodes 136..142 (fast fits_i32 + non-i32 disp fallback) and cold tags >= 66."""
+        main_body_c = r"""
+static lean_object *mk_cold_ld8x(uint16_t d, uint16_t b, uint16_t i, uint64_t disp, uint64_t mask) {
+  lean_object *ins = lean_alloc_ctor(66, 0, 22);
+  lean_ctor_set_uint64(ins, 0, disp); lean_ctor_set_uint64(ins, 8, mask);
+  lean_ctor_set_uint16(ins, 16, d); lean_ctor_set_uint16(ins, 18, b); lean_ctor_set_uint16(ins, 20, i);
+  return ins;
+}
+static lean_object *mk_cold_br2(unsigned tag, uint16_t a, uint16_t b, uint32_t tgt_pc_byte) {
+  lean_object *ins = lean_alloc_ctor(tag, 0, 8);
+  lean_ctor_set_uint32(ins, 0, tgt_pc_byte);
+  lean_ctor_set_uint16(ins, 4, a); lean_ctor_set_uint16(ins, 6, b);
+  return ins;
+}
+
+int main(void) {
+  /*
+   * Test both fast UK lowering (fits_i32) and cold fallback handlers for opcodes 136..142,
+   * plus shifted Instr cold tags: 66 (.ld8x), 72 (.jeq), 84 (.incjlt).
+   * Slots: 0: base=16, 1: idx=2, 2: const64=0x1122334455667788, 3: base_wrap=0xffffffff80000000.
+   */
+  lean_object *words = lean_alloc_sarray(1, 29 * 8, 29 * 8);
+  uint8_t *wb = lean_sarray_cptr(words);
+  memset(wb, 0, 29 * 8);
+  /*  0 */ put_word5(wb, 0, 87, 2, 0, 0, 0, 0);          /* s2 = 0x1122334455667788 */
+  /*  1 */ put_word5(wb, 1, 87, 3, 0, 0, 0, 1);          /* s3 = 0xffffffff80000000 */
+  /*  2 */ put_word5(wb, 2, 138, 2, 0, 1, 0, 8);         /* st8x [16 + (2<<3) + 8 = 40] = s2 */
+  /*  3 */ put_word5(wb, 3, 137, 5, 0, 1, 0, 8);         /* s5 = ld8x [40] */
+  /*  4 */ put_word5(wb, 4, 140, 2, 0, 0, 0, 12);        /* st4d [16 + 12 = 28] = (u32)s2 */
+  /*  5 */ put_word5(wb, 5, 139, 6, 0, 0, 0, 12);        /* s6 = ld4d [28] */
+  /*  6 */ put_word5(wb, 6, 142, 2, 0, 0, 0, 4);         /* st1d [16 + 4 = 20] = (u8)s2 */
+  /*  7 */ put_word5(wb, 7, 141, 7, 0, 0, 0, 4);         /* s7 = ld1d [20] */
+  /*  8: non-i32 disp fallback paths (h_c_st8x_u, h_c_ld_gen, h_c_st4d_u, h_c_st1d_u) */
+  /*  8 */ put_word5(wb, 8, 138, 2, 3, 1, 0, 0x80000008U); /* st8x [base_wrap + 16 + 0x80000008 = 24] = s2 */
+  /*  9 */ put_word5(wb, 9, 137, 8, 3, 1, 0, 0x80000008U); /* s8 = ld8x [24] */
+  /* 10 */ put_word5(wb, 10, 140, 2, 3, 0, 0, 0x80000050U); /* st4d [80] = (u32)s2 */
+  /* 11 */ put_word5(wb, 11, 139, 9, 3, 0, 0, 0x80000050U); /* s9 = ld4d [80] */
+  /* 12 */ put_word5(wb, 12, 142, 2, 3, 0, 0, 0x80000060U); /* st1d [96] = (u8)s2 */
+  /* 13 */ put_word5(wb, 13, 141, 10, 3, 0, 0, 0x80000060U);/* s10 = ld1d [96] */
+  /* 14 */ put_word5(wb, 14, 136, 11, 1, 5, 6, 0);          /* s11 = s1 ? s5 : s6 */
+  /* 15 */ put_word5(wb, 15, 136, 12, 13, 5, 10, 0);        /* s12 = s13(=0) ? s5 : s10 */
+  /* 16 */ put_word5(wb, 16, 255, 0, 0, 0, 0, 0);           /* s14 = cold ld8x(mask=0xffff) [40] */
+  /* 17 */ put_word5(wb, 17, 255, 0, 0, 0, 0, 1);           /* cold incjlt(84): s15 < s1(=2) -> pc 17 */
+  /* 18 */ put_word5(wb, 18, 255, 0, 0, 0, 0, 2);           /* cold jeq(72): s15 == s1 -> pc 20 */
+  /* 19 */ put_word5(wb, 19, 255, 0, 0, 0, 0, 3);           /* unreachable trap(59) */
+  /* 20..27: persist every loaded/selected value into mem[128..191] via st8d so C checks all 64 bits */
+  /* 20 */ put_word5(wb, 20, 95, 5, 0, 0, 0, 112);
+  /* 21 */ put_word5(wb, 21, 95, 6, 0, 0, 0, 120);
+  /* 22 */ put_word5(wb, 22, 95, 7, 0, 0, 0, 128);
+  /* 23 */ put_word5(wb, 23, 95, 8, 0, 0, 0, 136);
+  /* 24 */ put_word5(wb, 24, 95, 9, 0, 0, 0, 144);
+  /* 25 */ put_word5(wb, 25, 95, 10, 0, 0, 0, 152);
+  /* 26 */ put_word5(wb, 26, 95, 12, 0, 0, 0, 160);
+  /* 27 */ put_word5(wb, 27, 95, 14, 0, 0, 0, 168);
+  /* 28 */ put_word5(wb, 28, 68, 11, 0, 0, 0, 0);
+
+  lean_object *consts = lean_alloc_sarray(1, 16, 16);
+  uint64_t c0 = 0x1122334455667788ULL, c1 = 0xffffffff80000000ULL;
+  memcpy(lean_sarray_cptr(consts), &c0, 8);
+  memcpy(lean_sarray_cptr(consts) + 8, &c1, 8);
+
+  lean_object *cold = lean_alloc_array(4, 4);
+  lean_array_cptr(cold)[0] = mk_cold_ld8x(14, 0, 1, 8ULL, 0xffffULL);
+  lean_array_cptr(cold)[1] = mk_cold_br2(84, 15, 1, 17);     /* RT_INCJLT = 84 (word pc 17) */
+  lean_array_cptr(cold)[2] = mk_cold_br2(72, 15, 1, 20);     /* RT_JEQ = 72 (word pc 20) */
+  lean_array_cptr(cold)[3] = lean_alloc_ctor(59, 0, 0);      /* RT_TRAP = 59 */
+
+  lean_object *fns = lean_alloc_array(1, 1);
+  lean_array_cptr(fns)[0] = mk_fn_info(0, 29, 2, 1, 16);
+  lean_object *empty_arr = lean_alloc_array(0, 0);
+
+  lean_object *pp = lean_alloc_ctor(0, 7, 0);
+  lean_ctor_set(pp, 0, words); lean_ctor_set(pp, 1, consts); lean_ctor_set(pp, 2, cold);
+  lean_ctor_set(pp, 3, fns); lean_ctor_set(pp, 4, empty_arr);
+  lean_inc_ref(empty_arr); lean_ctor_set(pp, 5, empty_arr);
+  lean_inc_ref(empty_arr); lean_ctor_set(pp, 6, empty_arr);
+  pp->m_rc = 0;
+
+  lean_object *hi = lean_alloc_sarray(1, 128, 128);
+  memset(lean_sarray_cptr(hi), 0, 128);
+  uint64_t base_v = 16, idx_v = 2;
+  memcpy(lean_sarray_cptr(hi), &base_v, 8);
+  memcpy(lean_sarray_cptr(hi) + 8, &idx_v, 8);
+
+  lean_object *mem = lean_alloc_sarray(1, 256, 256);
+  memset(lean_sarray_cptr(mem), 0xff, 256); /* poison bytes to catch dirty zero-ext */
+
+  lean_object *res = lp_LeanQbe_LeanQbe_T_FastInterp_runPackedSafe___redArg(pp, 0, hi, mem, lean_box(0), 1);
+  lean_object *lst = lean_ctor_get(res, 0);
+  lean_object *mout = lean_ctor_get(res, 1);
+  if (lean_is_scalar(lst)) abort();
+  if (lean_unbox_uint64(lean_ctor_get(lst, 0)) != 0x1122334455667788ULL) abort();
+
+  const uint8_t *mp = lean_sarray_cptr(mout);
+  uint64_t got[8] = {0};
+  memcpy(got, mp + 128, 64);
+  if (got[0] != 0x1122334455667788ULL) abort(); /* ld8x fast */
+  if (got[1] != 0x55667788ULL) abort();          /* ld4d fast zero-ext */
+  if (got[2] != 0x88ULL) abort();                /* ld1d fast zero-ext */
+  if (got[3] != 0x1122334455667788ULL) abort(); /* ld8x fallback */
+  if (got[4] != 0x55667788ULL) abort();          /* ld4d fallback zero-ext */
+  if (got[5] != 0x88ULL) abort();                /* ld1d fallback zero-ext */
+  if (got[6] != 0x88ULL) abort();                /* select false arm */
+  if (got[7] != 0x7788ULL) abort();              /* cold ld8x partial mask */
+  lean_dec_ref(res);
+  return 0;
+}
+"""
+        self._run_v6_c_harness(main_body_c)
 
 
 if __name__ == "__main__":

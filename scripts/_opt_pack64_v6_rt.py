@@ -18,10 +18,11 @@ enum RawTag {
     RT_ST1 = 51, RT_ST2 = 52, RT_ST4 = 53, RT_ST8 = 54,
     RT_JMP = 55, RT_JNZ = 56, RT_CALL = 57, RT_RET = 58, RT_TRAP = 59,
     RT_LD4X = 60, RT_ST4X = 61, RT_LD1X = 62, RT_ST1X = 63, RT_LD8D = 64, RT_ST8D = 65,
-    RT_JEQ = 66, RT_JNE = 67, RT_JULT = 68, RT_JUGE = 69,
-    RT_JEQI = 70, RT_JNEI = 71, RT_JTST = 72, RT_JNTST = 73,
-    RT_JVGT = 74, RT_JVGE = 75, RT_JSGT8 = 76, RT_JSLT8 = 77, RT_INCJLT = 78,
-    RT_LIMB_KERN = 79, RT_COUNT = 80
+    RT_LD8X = 66, RT_ST8X = 67, RT_LD4D = 68, RT_ST4D = 69, RT_LD1D = 70, RT_ST1D = 71,
+    RT_JEQ = 72, RT_JNE = 73, RT_JULT = 74, RT_JUGE = 75,
+    RT_JEQI = 76, RT_JNEI = 77, RT_JTST = 78, RT_JNTST = 79,
+    RT_JVGT = 80, RT_JVGE = 81, RT_JSGT8 = 82, RT_JSLT8 = 83, RT_INCJLT = 84,
+    RT_LIMB_KERN = 85, RT_COUNT = 86
 };
 
 typedef struct RawOp {
@@ -144,10 +145,10 @@ static void decode_cold_instr(lean_object *ins, RawOp *r) {
         case RT_CALL: r->tgt = lean_ctor_get_uint32(ins, 0); r->s0 = lean_ctor_get_uint16(ins, 4); r->s1 = lean_ctor_get_uint16(ins, 6); break;
         case RT_RET: r->s0 = lean_ctor_get_uint16(ins, 0); break;
         case RT_TRAP: break;
-        case RT_LD4X: case RT_LD1X: r->imm = lean_ctor_get_uint64(ins, 0); r->mask = lean_ctor_get_uint64(ins, 8); r->s0 = lean_ctor_get_uint16(ins, 16); r->s1 = lean_ctor_get_uint16(ins, 18); r->s2 = lean_ctor_get_uint16(ins, 20); break;
-        case RT_ST4X: case RT_ST1X: r->imm = lean_ctor_get_uint64(ins, 0); r->s0 = lean_ctor_get_uint16(ins, 8); r->s1 = lean_ctor_get_uint16(ins, 10); r->s2 = lean_ctor_get_uint16(ins, 12); break;
-        case RT_LD8D: r->imm = lean_ctor_get_uint64(ins, 0); r->mask = lean_ctor_get_uint64(ins, 8); r->s0 = lean_ctor_get_uint16(ins, 16); r->s1 = lean_ctor_get_uint16(ins, 18); break;
-        case RT_ST8D: r->imm = lean_ctor_get_uint64(ins, 0); r->s0 = lean_ctor_get_uint16(ins, 8); r->s1 = lean_ctor_get_uint16(ins, 10); break;
+        case RT_LD4X: case RT_LD1X: case RT_LD8X: r->imm = lean_ctor_get_uint64(ins, 0); r->mask = lean_ctor_get_uint64(ins, 8); r->s0 = lean_ctor_get_uint16(ins, 16); r->s1 = lean_ctor_get_uint16(ins, 18); r->s2 = lean_ctor_get_uint16(ins, 20); break;
+        case RT_ST4X: case RT_ST1X: case RT_ST8X: r->imm = lean_ctor_get_uint64(ins, 0); r->s0 = lean_ctor_get_uint16(ins, 8); r->s1 = lean_ctor_get_uint16(ins, 10); r->s2 = lean_ctor_get_uint16(ins, 12); break;
+        case RT_LD8D: case RT_LD4D: case RT_LD1D: r->imm = lean_ctor_get_uint64(ins, 0); r->mask = lean_ctor_get_uint64(ins, 8); r->s0 = lean_ctor_get_uint16(ins, 16); r->s1 = lean_ctor_get_uint16(ins, 18); break;
+        case RT_ST8D: case RT_ST4D: case RT_ST1D: r->imm = lean_ctor_get_uint64(ins, 0); r->s0 = lean_ctor_get_uint16(ins, 8); r->s1 = lean_ctor_get_uint16(ins, 10); break;
         case RT_JEQ: case RT_JNE: case RT_JULT: case RT_JUGE: case RT_JVGT: case RT_JVGE: case RT_INCJLT:
             r->tgt = lean_ctor_get_uint32(ins, 0); r->s0 = lean_ctor_get_uint16(ins, 4); r->s1 = lean_ctor_get_uint16(ins, 6); break;
         case RT_JEQI: case RT_JNEI: case RT_JTST: case RT_JNTST:
@@ -290,6 +291,13 @@ static void decode_one_raw_op(const V6Src *src, uint32_t fn_ent, uint32_t fn_end
             decode_cold_instr(lean_array_uget_borrowed(src->cold_arr, imm32), r); break;
         case 130: case 131: case 132: case 133: case 134: case 135: case 255:
             decode_cold_instr(lean_array_uget_borrowed(src->cold_arr, imm32), r); break;
+        case 136: r->tag = RT_SELECT; r->s0 = b1; r->s1 = b2; r->s2 = b3; r->s3 = b4; break;
+        case 137: r->tag = RT_LD8X;   r->s0 = b1; r->s1 = b2; r->s2 = b3; r->imm = imm32; r->mask = ~0ULL; break;
+        case 138: r->tag = RT_ST8X;   r->s0 = b1; r->s1 = b2; r->s2 = b3; r->imm = imm32; break;
+        case 139: r->tag = RT_LD4D;   r->s0 = b1; r->s1 = b2; r->imm = imm32; r->mask = 0xffffffffULL; break;
+        case 140: r->tag = RT_ST4D;   r->s0 = b1; r->s1 = b2; r->imm = imm32; break;
+        case 141: r->tag = RT_LD1D;   r->s0 = b1; r->s1 = b2; r->imm = imm32; r->mask = 0xffULL; break;
+        case 142: r->tag = RT_ST1D;   r->s0 = b1; r->s1 = b2; r->imm = imm32; break;
         default: abort();
     }
 }
@@ -300,13 +308,13 @@ static inline void raw_op_defs_uses(const RawProg *rp, const RawOp *r, Live256 *
         case RT_ADDM: case RT_SUBM: case RT_MULM: case RT_AND: case RT_OR: case RT_XOR:
         case RT_SHLM: case RT_LSHR: case RT_ASHR: case RT_ROTL: case RT_ROTR:
         case RT_CMP: case RT_UDIV: case RT_SDIV: case RT_UREM: case RT_SREM: case RT_UDIV0: case RT_SDIV0:
-        case RT_LD4X: case RT_LD1X:
+        case RT_LD4X: case RT_LD1X: case RT_LD8X:
             lv_set(defs, r->s0); lv_set(uses, r->s1); lv_set(uses, r->s2); break;
         case RT_NEGM: case RT_NOTM: case RT_ADDI: case RT_SUBI: case RT_MULI: case RT_ANDI: case RT_ORI: case RT_XORI:
         case RT_SHLI: case RT_LSHRI: case RT_ASHRI: case RT_ROTLI: case RT_ROTRI:
         case RT_MOV: case RT_ZEXT: case RT_SEXT: case RT_TRUNC: case RT_CMPI:
         case RT_CLZ: case RT_CTZ: case RT_POPCNT: case RT_BSWAP:
-        case RT_LD1: case RT_LD2: case RT_LD4: case RT_LD8: case RT_LDBOOL: case RT_LD8D:
+        case RT_LD1: case RT_LD2: case RT_LD4: case RT_LD8: case RT_LDBOOL: case RT_LD8D: case RT_LD4D: case RT_LD1D:
             lv_set(defs, r->s0); lv_set(uses, r->s1); break;
         case RT_MOVI: lv_set(defs, r->s0); break;
         case RT_SELECT: lv_set(defs, r->s0); lv_set(uses, r->s1); lv_set(uses, r->s2); lv_set(uses, r->s3); break;
@@ -314,9 +322,9 @@ static inline void raw_op_defs_uses(const RawProg *rp, const RawOp *r, Live256 *
             lv_set(defs, r->s0); lv_set(defs, r->s1); lv_set(uses, r->s2); lv_set(uses, r->s3); lv_set(uses, r->s4); break;
         case RT_UMULW: case RT_SMULW:
             lv_set(defs, r->s0); lv_set(defs, r->s1); lv_set(uses, r->s2); lv_set(uses, r->s3); break;
-        case RT_ST1: case RT_ST2: case RT_ST4: case RT_ST8: case RT_ST8D:
+        case RT_ST1: case RT_ST2: case RT_ST4: case RT_ST8: case RT_ST8D: case RT_ST4D: case RT_ST1D:
             lv_set(uses, r->s0); lv_set(uses, r->s1); break;
-        case RT_ST4X: case RT_ST1X: lv_set(uses, r->s0); lv_set(uses, r->s1); lv_set(uses, r->s2); break;
+        case RT_ST4X: case RT_ST1X: case RT_ST8X: lv_set(uses, r->s0); lv_set(uses, r->s1); lv_set(uses, r->s2); break;
         case RT_JNZ: case RT_JEQI: case RT_JNEI: case RT_JTST: case RT_JNTST: case RT_JSGT8: case RT_JSLT8:
             lv_set(uses, r->s0); break;
         case RT_JEQ: case RT_JNE: case RT_JULT: case RT_JUGE: case RT_JVGT: case RT_JVGE:
@@ -403,14 +411,14 @@ static inline void shift_raw_op_slots(RawOp *r, uint16_t off) {
         case RT_ADDM: case RT_SUBM: case RT_MULM: case RT_AND: case RT_OR: case RT_XOR:
         case RT_SHLM: case RT_LSHR: case RT_ASHR: case RT_ROTL: case RT_ROTR:
         case RT_CMP: case RT_UDIV: case RT_SDIV: case RT_UREM: case RT_SREM: case RT_UDIV0: case RT_SDIV0:
-        case RT_LD4X: case RT_LD1X: case RT_ST4X: case RT_ST1X:
+        case RT_LD4X: case RT_LD1X: case RT_LD8X: case RT_ST4X: case RT_ST1X: case RT_ST8X:
             r->s0 += off; r->s1 += off; r->s2 += off; break;
         case RT_NEGM: case RT_NOTM: case RT_ADDI: case RT_SUBI: case RT_MULI: case RT_ANDI: case RT_ORI: case RT_XORI:
         case RT_SHLI: case RT_LSHRI: case RT_ASHRI: case RT_ROTLI: case RT_ROTRI:
         case RT_MOV: case RT_ZEXT: case RT_SEXT: case RT_TRUNC: case RT_CMPI:
         case RT_CLZ: case RT_CTZ: case RT_POPCNT: case RT_BSWAP:
-        case RT_LD1: case RT_LD2: case RT_LD4: case RT_LD8: case RT_LDBOOL: case RT_LD8D:
-        case RT_ST1: case RT_ST2: case RT_ST4: case RT_ST8: case RT_ST8D:
+        case RT_LD1: case RT_LD2: case RT_LD4: case RT_LD8: case RT_LDBOOL: case RT_LD8D: case RT_LD4D: case RT_LD1D:
+        case RT_ST1: case RT_ST2: case RT_ST4: case RT_ST8: case RT_ST8D: case RT_ST4D: case RT_ST1D:
         case RT_JEQ: case RT_JNE: case RT_JULT: case RT_JUGE: case RT_JVGT: case RT_JVGE: case RT_INCJLT: case RT_CALL:
             r->s0 += off; r->s1 += off; break;
         case RT_MOVI: case RT_JNZ: case RT_JEQI: case RT_JNEI: case RT_JTST: case RT_JNTST: case RT_JSGT8: case RT_JSLT8: case RT_RET:
@@ -693,6 +701,9 @@ H_COLD static lean_object* h_c_sext_gen(H_ARGS) { slots[PB[0]] = (uint64_t)vm_se
 H_COLD static lean_object* h_c_select(H_ARGS)   { slots[PB[0]] = slots[PB[1]] ? slots[PB[2]] : slots[PB[3]]; NEXT1(); }
 H_COLD static lean_object* h_c_cmp_gen(H_ARGS)  { slots[PB[0]] = vm_eval_cmp(PB[3], PB[4], slots[PB[1]], slots[PB[2]]); NEXT1(); }
 H_HOT  static lean_object* h_c_cmpI_gen64(H_ARGS){ slots[PB[0]] = vm_eval_cmp(PB[2], PB[3], slots[PB[1]], p_u64(PB + 8)); NEXT2(); }
+H_COLD static lean_object* h_c_st8x_u(H_ARGS) { wr64(mem + (uint64_t)(slots[PB[1]] + (slots[PB[2]] << 3) + p_u64(PB + 8)), slots[PB[0]]); NEXT2(); }
+H_COLD static lean_object* h_c_st4d_u(H_ARGS) { wr32(mem + (uint64_t)(slots[PB[1]] + p_u64(PB + 8)), (uint32_t)slots[PB[0]]); NEXT2(); }
+H_COLD static lean_object* h_c_st1d_u(H_ARGS) { mem[(uint64_t)(slots[PB[1]] + p_u64(PB + 8))] = (uint8_t)slots[PB[0]]; NEXT2(); }
 #undef PB
 """
 
@@ -1592,5 +1603,49 @@ static __attribute__((unused)) lean_object* p64_v6_run_safe_fast(
         g_v6_cache.fast_rc = ret_count; g_v6_cache.fast_orig_slots = ofn->num_slots;
     }
     return p64_v6_launch(entry_fi, hi_bytes, hi, mem, ret_count, &src);
+}
+"""
+
+_V6_P0_SOUND_GROW_C = r"""
+static CallFrame* v6_grow_cstack(VmCtx *ctx, CallFrame *csp) {
+    size_t depth = (size_t)(csp - g_v6_cstack);
+    size_t new_cap = g_v6_cstack_cap ? g_v6_cstack_cap : 16384U;
+    while (depth + 8U > new_cap) {
+        if (new_cap > (~(size_t)0 / 2U) / sizeof(CallFrame)) abort();
+        new_cap *= 2U;
+    }
+    CallFrame *nb = (CallFrame *)realloc(g_v6_cstack, new_cap * sizeof(CallFrame));
+    if (!nb) abort();
+    g_v6_cstack = nb;
+    g_v6_cstack_cap = new_cap;
+    ctx->cstack_base = nb;
+    ctx->cstack_end = nb + (new_cap - 4U);
+    return nb + depth;
+}
+
+static uint64_t* v6_grow_vslots(VmCtx *ctx, CallFrame *csp, uint64_t *slots, size_t need_slots) {
+    size_t depth = (size_t)(csp - ctx->cstack_base);
+    size_t cur_off = (size_t)(slots - g_v6_vslots);
+    if (cur_off > g_v6_vslots_cap || need_slots > (~(size_t)0 / sizeof(uint64_t)) - cur_off) abort();
+    size_t total_need = cur_off + need_slots;
+    if (total_need <= g_v6_vslots_cap) return slots;
+    size_t new_cap = g_v6_vslots_cap ? g_v6_vslots_cap : 262144U;
+    while (new_cap < total_need) {
+        if (new_cap > (~(size_t)0 / 2U) / sizeof(uint64_t)) abort();
+        new_cap *= 2U;
+    }
+    size_t *offs = depth ? (size_t *)malloc(depth * sizeof(size_t)) : NULL;
+    if (depth && !offs) abort();
+    for (size_t k = 0; k < depth; k++) offs[k] = (size_t)(ctx->cstack_base[k].caller_slots - g_v6_vslots);
+    uint64_t *nv = (uint64_t *)realloc(g_v6_vslots, new_cap * sizeof(uint64_t));
+    if (!nv) abort();
+    memset(nv + g_v6_vslots_cap, 0, (new_cap - g_v6_vslots_cap) * sizeof(uint64_t));
+    g_v6_vslots = nv;
+    g_v6_vslots_cap = new_cap;
+    ctx->vslots_base = nv;
+    ctx->vslots_end = nv + new_cap;
+    for (size_t k = 0; k < depth; k++) ctx->cstack_base[k].caller_slots = nv + offs[k];
+    free(offs);
+    return nv + cur_off;
 }
 """

@@ -196,7 +196,7 @@ class OptPack64CTests(unittest.TestCase):
         c_path = root / ".lake/build/ir/LeanQbe/T/FastInterp/Pack64VM.c"
         if not c_path.is_file():
             self.skipTest("Pack64VM.c not built yet")
-        out, stats = opc.transform_pack64_c(c_path.read_text(encoding="utf-8"))
+        out, stats = opc.transform_pack64_c(c_path.read_text(encoding="utf-8"), src_path=c_path)
         self.assertGreaterEqual(stats.num_arms, 128)
         self.assertEqual(stats.table_size, 256)
         self.assertTrue(stats.has_cold_255)
@@ -255,7 +255,7 @@ class OptPack64CTests(unittest.TestCase):
 
     def test_flat_packop_switch_threaded256_and_switch256(self) -> None:
         opcodes = list(range(127)) + [128, 129, 130, 136, 137, 138, 139, 140, 141, 142, 255]
-        src = self._make_flat_packop_c(opcodes, shared_jp=True)
+        src = self._make_flat_packop_c(opcodes, tag_of_byte={b: b for b in range(256)}, shared_jp=True)
         out, stats = opc.transform_pack64_c(src)
         self.assertEqual(stats.op_var, "v___x_b")
         self.assertEqual(stats.num_arms, 138)
@@ -292,10 +292,13 @@ class OptPack64CTests(unittest.TestCase):
         self.assertEqual(m10.group(1), "8")
 
     def test_flat_packop_rejects_too_few_arms_duplicate_and_direct_switch_fallthrough(self) -> None:
+        ident = {b: b for b in range(256)}
         with self.assertRaisesRegex(ValueError, "only 10 arms"):
-            opc.transform_pack64_c(self._make_flat_packop_c(list(range(10))), min_arms=64)
+            opc.transform_pack64_c(self._make_flat_packop_c(list(range(10)), tag_of_byte=ident), min_arms=64)
         with self.assertRaisesRegex(ValueError, "duplicate opcode 5"):
-            opc.transform_pack64_c(self._make_flat_packop_c(list(range(65)) + [5]), min_arms=64)
+            opc.transform_pack64_c(
+                self._make_flat_packop_c(list(range(65)) + [5], tag_of_byte=ident), min_arms=64
+            )
 
         cases = "\n".join(
             [
@@ -317,6 +320,54 @@ class OptPack64CTests(unittest.TestCase):
         self.assertEqual(stats.num_arms, 66)
         self.assertTrue(stats.has_cold_255)
         self.assertNotIn("break;", out.split("#endif", 1)[1])
+
+    def test_flat_packop_resolves_sibling_pack64vmstep_and_fails_loudly_when_unverified(self) -> None:
+        opcodes = list(range(127)) + [128, 129, 130, 136, 137, 138, 139, 140, 141, 142, 255]
+        perm = {b: b for b in range(256)}
+        perm[0], perm[10] = 10, 0
+        # Build Pack64VM.c with only a forward declaration of packOpOfByte,
+        # and extract the C ladder definition into sibling Pack64VMStep.c.
+        vm_src = self._make_flat_packop_c(opcodes, tag_of_byte=None)
+        step_only = self._make_flat_packop_c([], tag_of_byte=perm).split(
+            "LEAN_EXPORT lean_object* lp_LeanQbe_LeanQbe_T_FastInterp_runPackedLoop___redArg", 1
+        )[0]
+
+        with self.assertRaisesRegex(ValueError, "cannot verify"):
+            opc.transform_pack64_c(vm_src, min_arms=64)
+
+        with tempfile.TemporaryDirectory() as td:
+            tdir = Path(td)
+            vm_p = tdir / "Pack64VM.c"
+            step_p = tdir / "Pack64VMStep.c"
+            vm_p.write_text(vm_src, encoding="utf-8")
+
+            # Missing sibling Pack64VMStep.c must fail loudly (no silent identity fallback).
+            with self.assertRaisesRegex(ValueError, "cannot verify"):
+                opc.transform_pack64_c(vm_src, min_arms=64, src_path=vm_p)
+            self.assertEqual(opc.run_cli(["--check", str(vm_p)]), 1)
+
+            # Valid sibling Pack64VMStep.c remaps tag<->byte and supports V6 136..142.
+            step_p.write_text(step_only, encoding="utf-8")
+            out_256, stats_256 = opc.transform_pack64_c(vm_src, min_arms=64, src_path=vm_p)
+            self.assertEqual(stats_256.num_arms, 138)
+            m0 = re.search(r"_P64_CASE\(0\)\s*\{\s*v_pcByte = v_pcByte \+ ([0-9]+)ULL;", out_256)
+            m10 = re.search(r"_P64_CASE\(10\)\s*\{\s*v_pcByte = v_pcByte \+ ([0-9]+)ULL;", out_256)
+            self.assertIsNotNone(m0)
+            self.assertIsNotNone(m10)
+            assert m0 is not None and m10 is not None
+            self.assertEqual(m0.group(1), "18")
+            self.assertEqual(m10.group(1), "8")
+
+            for v6_mode in ("v6-zen5", "v6-arm64-v2"):
+                self.assertEqual(opc.run_cli(["--check", "--mode", v6_mode, str(vm_p)]), 0)
+
+            # Unparseable sibling packOpOfByte body must fail loudly.
+            step_p.write_text(
+                "uint16_t lp_LeanQbe_LeanQbe_T_FastInterp_packOpOfByte(uint8_t b) { return b; }\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "expected C ladder"):
+                opc.transform_pack64_c(vm_src, min_arms=64, src_path=vm_p)
 
 
 if __name__ == "__main__":
