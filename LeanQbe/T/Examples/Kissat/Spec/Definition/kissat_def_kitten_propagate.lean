@@ -29,12 +29,18 @@ open LeanQbe.T.Examples.Kissat.Spec
       (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr ⋆ R) m ∧
       ∀ (r : BitVec 32) (scr' : List (BitVec 32)) (m' : Mem 64),
         FidK6BufOk scr' → scr'.length = scr.length →
-        (∀ i < 4195, scr'[i]? = scr[i]?) →
+        (∀ i < 4193, scr'[i]? = scr[i]?) →
+        scr'[fkhOrigNc]? = scr[fkhOrigNc]? →
+        scr'[fkhLvl]? = scr[fkhLvl]? →
         (∀ i, 4199 ≤ i → i < 4204 → scr'[i]? = scr[i]?) →
-        (∀ i, 4205 ≤ i → i < 4224 → scr'[i]? = scr[i]?) →
-        (∀ i, 4224 + 2 * mv ≤ i → i < 4224 + 5 * mv → scr'[i]? = scr[i]?) →
-        (∀ i, 4224 + 7 * mv ≤ i → i < 4224 + 9 * mv → scr'[i]? = scr[i]?) →
-        (∀ i, 4224 + 29 * mv ≤ i → i < 4224 + 45 * mv → scr'[i]? = scr[i]?) →
+        scr'[fkhTickLim]? = scr[fkhTickLim]? →
+        scr'[fkhAcap]? = scr[fkhAcap]? →
+        (∀ i, 4208 ≤ i → i < 4211 → scr'[i]? = scr[i]?) →
+        (∀ i, 4212 ≤ i → i < 4224 → scr'[i]? = scr[i]?) →
+        (scr[fkhNc]?.getD 0#32).toNat ≤ (scr'[fkhNc]?.getD 0#32).toNat →
+        (∀ cid < (scr[fkhNc]?.getD 0#32).toNat,
+          scr'[4224 + 37 * mv + cid]? = scr[4224 + 37 * mv + cid]?) →
+        DefK6PropPost scr r scr' →
         (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m' →
         Q (r, ()) m'
 

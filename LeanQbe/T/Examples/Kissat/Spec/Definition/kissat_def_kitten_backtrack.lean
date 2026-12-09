@@ -22,7 +22,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 
 /-- Minimal-footprint contract for `kissat_def_kitten_backtrack`. -/
 @[expose] def defKittenBacktrackSpec : Spec [i64, i32] [] :=
-  fun (hp, _target_lvl, ()) m Q _ =>
+  fun (hp, target_lvl, ()) m Q _ =>
     ∃ (h : FullHdr) (scr : List (BitVec 32)) (R : Mem 64 → Prop),
       let mv := (scr[fkhMaxV]?.getD 0#32).toNat
       FidK6BufOk scr ∧
@@ -33,6 +33,7 @@ open LeanQbe.T.Examples.Kissat.Spec
           (idx < 4195 ∨ (4199 ≤ idx ∧ idx < 4202) ∨ (4203 ≤ idx ∧ idx < 4224) ∨
             (4224 + 2 * mv ≤ idx ∧ idx < 4224 + 9 * mv) ∨ 4224 + 11 * mv ≤ idx) →
           scr'[idx]? = scr[idx]?) →
+        DefK6BtPost scr target_lvl scr' →
         (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m' → Q () m'
 
 end LeanQbe.T.Examples.Kissat.Spec.Definition

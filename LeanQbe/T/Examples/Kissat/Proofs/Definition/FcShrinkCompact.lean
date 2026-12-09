@@ -285,21 +285,45 @@ private theorem shrink_shift_loop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (hm : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr_in ⋆ R) m_in)
     (hAfter : ∀ scr' m', scr'.length = scr_in.length → ShrinkInv scr0 scr' mv acap →
       CompactClOk scr_pre scr' mv acap new_nc dst_off.toNat →
+      (∀ idx, idx < 4224 + 47 * mv.toNat + dst_off.toNat → scr'[idx]? = scr_in[idx]?) →
+      (∀ k, dst_off.toNat + sz.toNat ≤ k →
+        scr'[4224 + 47 * mv.toNat + k]? = scr_in[4224 + 47 * mv.toNat + k]?) →
+      (dst_off.toNat ≤ src_off.toNat →
+        (∀ k, dst_off.toNat ≤ k → k < src_off.toNat + sz.toNat →
+          scr_in[4224 + 47 * mv.toNat + k]? = scr_pre[4224 + 47 * mv.toNat + k]?) →
+        ∀ m < sz.toNat, scr'[4224 + 47 * mv.toNat + dst_off.toNat + m]? =
+          scr_pre[4224 + 47 * mv.toNat + src_off.toNat + m]?) →
       (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m' → J_after () m') :
     wp Γ Q X (shrinkShiftLoopExpr h.scratch_buf o_arena sz src_off dst_off J_after) m_in := by
-  refine scr_jnz_ne (fun _ => ?_)
-    (fun _ => head_wp_jump rfl rfl (hAfter scr_in m_in rfl hsok hcl hm))
+  refine scr_jnz_ne (fun hne_ds => ?_)
+    (fun heq_ds => head_wp_jump rfl rfl (hAfter scr_in m_in rfl hsok hcl (fun _ _ => rfl)
+      (fun _ _ => rfl) (fun _ htail m hm => by
+        rw [heq_ds]
+        have heq : 4224 + 47 * mv.toNat + src_off.toNat + m =
+            4224 + 47 * mv.toNat + (src_off.toNat + m) := by omega
+        rw [heq, htail _ (by rw [heq_ds]; omega) (by omega)]) hm))
   refine wp_while_state (fun j : BitVec 32 => (j, ())) (fun j => sz.toNat - j.toNat)
     (fun j m1 => ∃ scr1 : List (BitVec 32), j.toNat ≤ sz.toNat ∧
       scr1.length = scr_in.length ∧ ShrinkInv scr0 scr1 mv acap ∧
       CompactClOk scr_pre scr1 mv acap new_nc dst_off.toNat ∧
+      (∀ idx, idx < 4224 + 47 * mv.toNat + dst_off.toNat → scr1[idx]? = scr_in[idx]?) ∧
+      (∀ k, dst_off.toNat + j.toNat ≤ k →
+        scr1[4224 + 47 * mv.toNat + k]? = scr_in[4224 + 47 * mv.toNat + k]?) ∧
+      (dst_off.toNat ≤ src_off.toNat →
+        (∀ k, dst_off.toNat ≤ k → k < src_off.toNat + sz.toNat →
+          scr_in[4224 + 47 * mv.toNat + k]? = scr_pre[4224 + 47 * mv.toNat + k]?) →
+        ∀ m < j.toNat, scr1[4224 + 47 * mv.toNat + dst_off.toNat + m]? =
+          scr_pre[4224 + 47 * mv.toNat + src_off.toNat + m]?) ∧
       (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr1 ⋆ R) m1)
-    (fun _ hL => head_wp_jump rfl rfl (hL 0#32 m_in ⟨scr_in, Nat.zero_le _, rfl, hsok, hcl, hm⟩))
+    (fun _ hL => head_wp_jump rfl rfl (hL 0#32 m_in ⟨scr_in, Nat.zero_le _, rfl, hsok, hcl,
+      fun _ _ => rfl, fun _ _ => rfl, fun _ _ _ hm => absurd hm (Nat.not_lt_zero _), hm⟩))
     ?_
-  rintro _ j m1 ⟨scr1, hj_le, hl1, hs1, hcl1, hm1⟩ ih
+  rintro _ j m1 ⟨scr1, hj_le, hl1, hs1, hcl1, hlo1, hhi1, hcp1, hm1⟩ ih
   rw [Blocks.get_here]; dsimp only
   refine scr_jnz_ult (fun hj_lt => ?_)
-    (fun _ => head_wp_jump rfl rfl (hAfter scr1 m1 hl1 hs1 hcl1 hm1))
+    (fun hj_ge => head_wp_jump rfl rfl (hAfter scr1 m1 hl1 hs1 hcl1 hlo1
+      (fun k hk => hhi1 k (by omega))
+      (fun hle htail m hm => hcp1 hle htail m (by omega)) hm1))
   have hj1 : (j + 1#32).toNat = j.toNat + 1 := scr_bv32_add1 (by omega)
   have hfit1 : 4224 + 47 * mv.toNat + acap.toNat ≤ scr1.length := hl1 ▸ hlen
   have hlt1 : scr1.length < 2 ^ 30 := hl1 ▸ hlt
@@ -314,15 +338,33 @@ private theorem shrink_shift_loop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
   exact head_wp_jump rfl rfl (ih (j + 1#32) m' (by rw [hj1]; omega)
     ⟨_, by rw [hj1]; omega, by rw [List.length_set, hl1],
       shrinkInv_k_ge hs1 hdst_j scr_ge4224_2,
-      compactClOk_set_arena hcl1 (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)), hm'⟩)
+      compactClOk_set_arena hcl1 (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)),
+      fun idx hi => by rw [List.getElem?_set_ne (by omega)]; exact hlo1 idx hi,
+      fun k hk => by rw [hj1] at hk; rw [List.getElem?_set_ne (by omega)]; exact hhi1 k (by omega),
+      fun hle htail m hm => by
+        rw [hj1] at hm
+        by_cases hmj : m = j.toNat
+        · subst hmj
+          rw [List.getElem?_set_self hdst_j, ← List.getElem?_eq_getElem hsrc_j]
+          have hlt_ds : dst_off.toNat < src_off.toNat := by
+            have : dst_off.toNat ≠ src_off.toNat := fun h => hne_ds (BitVec.eq_of_toNat_eq h)
+            omega
+          have heq : 4224 + 47 * mv.toNat + src_off.toNat + j.toNat =
+              4224 + 47 * mv.toNat + (src_off.toNat + j.toNat) := by omega
+          rw [heq, hhi1 (src_off.toNat + j.toNat) (by omega),
+            htail (src_off.toNat + j.toNat) (by omega) (by omega)]
+        · rw [List.getElem?_set_ne (by omega)]; exact hcp1 hle htail m (by omega),
+      hm'⟩)
 
 private theorem shrink_compact_cls_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     {h : FullHdr} {scr0 scr_pre scr_in : List (BitVec 32)} {R : Mem 64 → Prop} {m_in : Mem 64}
     {hp : BitVec 64}
-    {mv acap o_cl_off o_cl_meta o_cl_aux o_cl_units o_arena : BitVec 32}
-    {new_nc dst_off nunits sz aux : BitVec 32} {J_step : Cont [i32, i32, i32]}
+    {mv nv onc acap o_cl_off o_cl_meta o_cl_aux o_cl_units o_arena : BitVec 32}
+    {new_nc dst_off nunits sz aux : BitVec 32} {cid : Nat} {J_step : Cont [i32, i32, i32]}
     (hWatch : Γ.Has "kissat_def_kitten_watch" defKittenWatchSpec)
     (hmv_lo : 256 ≤ mv.toNat) (_hmv_hi : mv.toNat ≤ 8192)
+    (hnv_le : nv.toNat ≤ mv.toNat)
+    (hmv0 : scr0[fkhMaxV]? = some mv) (hnv0 : scr0[fkhNv]? = some nv)
     (ho_off : o_cl_off.toNat = 4224 + 29 * mv.toNat)
     (ho_meta : o_cl_meta.toNat = 4224 + 33 * mv.toNat)
     (ho_aux : o_cl_aux.toNat = 4224 + 37 * mv.toNat)
@@ -336,13 +378,25 @@ private theorem shrink_compact_cls_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost
     (hfit_len : 4224 + 47 * mv.toNat + acap.toNat ≤ scr_in.length)
     (hlt : scr_in.length < 2 ^ 30)
     (hnc_lt : new_nc.toNat < 4 * mv.toNat)
+    (hnc_pre_lt : new_nc.toNat < (scr_pre[fkhNc]?.getD 0#32).toNat)
     (hnu_le : nunits.toNat ≤ new_nc.toNat)
     (hsz_lt : sz.toNat < 65536) (hdst_fit : dst_off.toNat + sz.toNat ≤ acap.toNat)
+    (hsem3 : DefK6Inv scr0 →
+      let scr3 := ((scr_in.set (4224 + 29 * mv.toNat + new_nc.toNat) dst_off).set
+        (4224 + 33 * mv.toNat + new_nc.toNat) sz).set (4224 + 37 * mv.toNat + new_nc.toNat) aux
+      CompactSem scr0 scr_pre scr3 mv.toNat nv.toNat onc.toNat
+        (new_nc.toNat + 1) (dst_off.toNat + sz.toNat) nunits.toNat (cid + 1) ∧
+      (∃ chs, DefK6WatchesOkWith scr3 chs ∧ ∀ w ∈ chs.flatten, w < 2 * new_nc.toNat) ∧
+      (dk6Off scr3 new_nc.toNat = dst_off.toNat ∧ dk6Sz scr3 new_nc.toNat = sz.toNat ∧
+        ∀ m < sz.toNat, dk6Lit scr3 new_nc.toNat m < 2 * nv.toNat))
     (hm : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr_in ⋆ R) m_in)
     (hStep : ∀ (nunits' : BitVec 32) (scr' : List (BitVec 32)) (m' : Mem 64),
       nunits'.toNat ≤ new_nc.toNat + 1 → scr'.length = scr_in.length →
+      scr'[fkhNv]? = scr_in[fkhNv]? →
       ShrinkInv scr0 scr' mv acap →
       CompactClOk scr_pre scr' mv acap (new_nc.toNat + 1) (dst_off.toNat + sz.toNat) →
+      (DefK6Inv scr0 → CompactSem scr0 scr_pre scr' mv.toNat nv.toNat onc.toNat
+        (new_nc.toNat + 1) (dst_off.toNat + sz.toNat) nunits'.toNat (cid + 1)) →
       (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m' →
       J_step ((new_nc + 1#32), (dst_off + sz), nunits', ()) m') :
     wp Γ Q X (shrinkCompactClsExpr hp h.scratch_buf o_cl_off o_cl_meta o_cl_aux o_cl_units o_arena
@@ -365,53 +419,76 @@ private theorem shrink_compact_cls_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost
   have hsok3 : ShrinkInv scr0 scr3 mv acap :=
     shrinkInv_k_ge (shrinkInv_k_ge (shrinkInv_k_ge hsok hi29 scr_ge4224)
       (scr_len_set_lt hi33) scr_ge4224) (scr_len_set_lt (scr_len_set_lt hi37)) scr_ge4224
+  have hmv0_n : (scr0[fkhMaxV]?.getD 0#32).toNat = mv.toNat := by rw [hmv0, Option.getD_some]
+  have hnv0_n : (scr0[fkhNv]?.getD 0#32).toNat = nv.toNat := by rw [hnv0, Option.getD_some]
+  have hnv3 : scr3[fkhNv]? = scr_in[fkhNv]? := by
+    dsimp only [scr3]
+    rw [List.getElem?_set_ne (by unfold fkhNv; omega),
+      List.getElem?_set_ne (by unfold fkhNv; omega),
+      List.getElem?_set_ne (by unfold fkhNv; omega)]
   refine wp_join_group (ts := [i32])
     (fun pnu m1 => ∃ scr1 : List (BitVec 32), pnu.fst.toNat ≤ new_nc.toNat + 1 ∧
-      scr1.length = scr_in.length ∧ ShrinkInv scr0 scr1 mv acap ∧
+      scr1.length = scr_in.length ∧ scr1[fkhNv]? = scr_in[fkhNv]? ∧ ShrinkInv scr0 scr1 mv acap ∧
       CompactClOk scr_pre scr1 mv acap (new_nc.toNat + 1) (dst_off.toNat + sz.toNat) ∧
+      (DefK6Inv scr0 → CompactSem scr0 scr_pre scr1 mv.toNat nv.toNat onc.toNat
+        (new_nc.toNat + 1) (dst_off.toNat + sz.toNat) pnu.fst.toNat (cid + 1)) ∧
       (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr1 ⋆ R) m1)
-    (fun _ pnu m1 ⟨scr1, hnu1, hl1, hs1, hcl1, hm1⟩ => by
+    (fun _ pnu m1 ⟨scr1, hnu1, hl1, hnv1, hs1, hcl1, hsem1, hm1⟩ => by
       rw [Blocks.get_here]
       refine head_wp_add rfl rfl <| head_wp_add rfl rfl ?_
-      exact head_wp_jump rfl rfl (hStep pnu.fst scr1 m1 hnu1 hl1 hs1 hcl1 hm1))
+      exact head_wp_jump rfl rfl (hStep pnu.fst scr1 m1 hnu1 hl1 hnv1 hs1 hcl1 hsem1 hm1))
     (fun _ hJs2 => ?_)
-  refine scr_jnz_eq_imm (fun _ => ?_) (fun hsz_nz => ?_)
+  refine scr_jnz_eq_imm (fun hsz0 => ?_) (fun hsz_nz => ?_)
   · refine wp_join0
       (fun m1 => ∃ scr1 : List (BitVec 32), scr1.length = scr_in.length ∧
-        ShrinkInv scr0 scr1 mv acap ∧
+        scr1[fkhNv]? = scr_in[fkhNv]? ∧ ShrinkInv scr0 scr1 mv acap ∧
         CompactClOk scr_pre scr1 mv acap (new_nc.toNat + 1) (dst_off.toNat + sz.toNat) ∧
+        (DefK6Inv scr0 → CompactSem scr0 scr_pre scr1 mv.toNat nv.toNat onc.toNat
+          (new_nc.toNat + 1) (dst_off.toNat + sz.toNat) nunits.toNat (cid + 1)) ∧
         (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr1 ⋆ R) m1)
-      (fun _ m1 ⟨scr1, hl1, hs1, hcl1, hm1⟩ => by
+      (fun _ m1 ⟨scr1, hl1, hnv1, hs1, hcl1, hsem1, hm1⟩ => by
         rw [Blocks.get_here]
         exact head_wp_jump rfl rfl (hJs2 (nunits, ()) m1 ⟨scr1, Nat.le_succ_of_le hnu_le,
-          hl1, hs1, hcl1, hm1⟩))
+          hl1, hnv1, hs1, hcl1, hsem1, hm1⟩))
       (fun _ hJ3 => ?_)
     have h4199 : 4199 < scr3.length := scr_hdr_lt hfit3
     refine scr_imm_load_wp (n := 4199) rfl h4199 hm3 ?_
-    refine scr_jnz_eq_imm (fun _ => ?_) (fun _ => head_wp_jump rfl rfl (hJ3 m3 ⟨scr3, hlen3, hsok3,
-      hcl3, hm3⟩))
+    refine scr_jnz_eq_imm (fun _ => ?_) (fun _ => head_wp_jump rfl rfl (hJ3 m3 ⟨scr3, hlen3, hnv3,
+      hsok3, hcl3, fun hinv0 => (hsem3 hinv0).1, hm3⟩))
     refine scr_imm_store_wp (n := 4199) rfl h4199 hm3 fun m4 hm4 =>
       head_wp_jump rfl rfl (hJ3 m4 ⟨_, by rw [List.length_set, hlen3],
-        shrinkInv_set_hdr hsok3 h4199, compactClOk_set_4199 hcl3, hm4⟩)
+        by rw [List.getElem?_set_ne (by decide), hnv3],
+        shrinkInv_set_hdr hsok3 h4199, compactClOk_set_4199 hcl3,
+        fun hinv0 => compactSem_set_incons (by omega) hmv0_n (hsem3 hinv0).1 rfl
+          (by rw [(hsem3 hinv0).2.2.2.1, hsz0]; rfl), hm4⟩)
   · refine wp_join_group (ts := [i32])
       (fun pnu m1 => ∃ scr1 : List (BitVec 32), pnu.fst.toNat ≤ new_nc.toNat + 1 ∧
-        scr1.length = scr_in.length ∧ ShrinkInv scr0 scr1 mv acap ∧
+        scr1.length = scr_in.length ∧ scr1[fkhNv]? = scr_in[fkhNv]? ∧ ShrinkInv scr0 scr1 mv acap ∧
         CompactClOk scr_pre scr1 mv acap (new_nc.toNat + 1) (dst_off.toNat + sz.toNat) ∧
+        (DefK6Inv scr0 → CompactSem scr0 scr_pre scr1 mv.toNat nv.toNat onc.toNat
+          (new_nc.toNat + 1) (dst_off.toNat + sz.toNat) pnu.fst.toNat (cid + 1)) ∧
         (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr1 ⋆ R) m1)
-      (fun _ pnu m1 ⟨scr1, hnu1, hl1, hs1, hcl1, hm1⟩ => by
-        rw [Blocks.get_here]; exact head_wp_jump rfl rfl (hJs2 pnu m1 ⟨scr1, hnu1, hl1, hs1,
-          hcl1, hm1⟩))
+      (fun _ pnu m1 ⟨scr1, hnu1, hl1, hnv1, hs1, hcl1, hsem1, hm1⟩ => by
+        rw [Blocks.get_here]; exact head_wp_jump rfl rfl (hJs2 pnu m1 ⟨scr1, hnu1, hl1, hnv1, hs1,
+          hcl1, hsem1, hm1⟩))
       (fun _ hJ3 => ?_)
-    refine scr_jnz_eq_imm (fun _ => ?_) (fun hsz_n1 => ?_)
+    refine scr_jnz_eq_imm (fun hsz1 => ?_) (fun hsz_n1 => ?_)
     · have hnu_lt : nunits.toNat < 4 * mv.toNat := Nat.lt_of_le_of_lt hnu_le hnc_lt
       have hnu1 : (nunits + 1#32).toNat = nunits.toNat + 1 := scr_bv32_add1 (by omega)
       have hi41 := scr_reg_lt_ac 41 4 hnu_lt hfit3
       refine scr_off_store_wp (scr_base_add_lt ho_units hi41 hlt3) hi41 hm3 fun m4 hm4 => ?_
       refine head_wp_add (va := nunits) (vb := 1#32) rfl rfl ?_; dsimp only
+      have hnc3_4 : (scr3[fkhNc]?.getD 0#32).toNat ≤ 4 * mv.toNat := by
+        rw [hcl3.2.2.2.1]; have := hok_pre.2.2.2.2.1; rwa [hmv_pre, Option.getD_some] at this
       exact head_wp_jump rfl rfl (hJ3 (nunits + 1#32, ()) m4
         ⟨_, by dsimp only; rw [hnu1]; exact Nat.succ_le_succ hnu_le, by rw [List.length_set, hlen3],
+          by rw [List.getElem?_set_ne (by unfold fkhNv; omega), hnv3],
           shrinkInv_k_ge hsok3 hi41 scr_ge4224,
-          compactClOk_set_units hcl3 (Nat.le_add_right _ _), hm4⟩)
+          compactClOk_set_units hcl3 (Nat.le_add_right _ _),
+          fun hinv0 => by
+            dsimp only; rw [hnu1]
+            exact compactSem_set_unit hmv_lo hnv_le hmv0_n hnv0_n hnc3_4 hnc_lt hnu_lt hi41
+              (hsem3 hinv0).1 rfl (by rw [(hsem3 hinv0).2.2.2.1, hsz1]; rfl), hm4⟩)
     · have hsz_ge2 : 2 ≤ sz.toNat := scr_bv32_ge2_of_ne hsz_nz hsz_n1
       have h1 : (1 : BitVec 32).toNat = 1 := rfl
       have hd0 : 4224 + 47 * mv.toNat + dst_off.toNat < scr3.length := scr_ar_lt (by omega) hfit3
@@ -422,26 +499,48 @@ private theorem shrink_compact_cls_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost
       have hok3 : FidK6BufOk scr3 := shrink_bufOk_of_compact hok_pre hmv_pre hac_pre hcl3
         (by rw [hlen3, hlen])
       refine wp_call_of_spec _ _ (hWatch (hp, new_nc, _, _, sz, ()) _ _ X ?_)
-      refine ⟨h, scr3, R, hok3, hm3, fun scr' m' hl' hpres hm' => ?_⟩
+      refine ⟨h, scr3, R, hok3, hm3, fun scr' m' hl' hpres hwpost hm' => ?_⟩
       have hpres' : ∀ idx < scr3.length, (idx < 4224 + 11 * mv.toNat ∨
           (4224 + 29 * mv.toNat ≤ idx ∧ idx < 4224 + 45 * mv.toNat) ∨
           4224 + 47 * mv.toNat ≤ idx) → scr'[idx]? = scr3[idx]? := by
         intro idx hix hdisj
         rw [hcl3.2.2.1, Option.getD_some] at hpres
         exact hpres idx hix (by rcases hdisj with _ | ⟨_, _⟩ | _ <;> omega)
-      exact head_wp_jump rfl rfl (hJ3 (nunits, ()) m' ⟨scr', Nat.le_succ_of_le hnu_le,
-        hl'.trans hlen3, shrinkInv_of_watch hsok3 hl' hpres' (by rw [← hsok3.1, hlen3]; omega),
-        compactClOk_of_watch hcl3 hl' (Nat.le_trans (Nat.le_add_right _ _) hfit3) hpres', hm'⟩)
+      refine head_wp_jump rfl rfl (hJ3 (nunits, ()) m' ⟨scr', Nat.le_succ_of_le hnu_le,
+        hl'.trans hlen3,
+        by rw [hpres' fkhNv (by unfold fkhNv; omega) (Or.inl (by unfold fkhNv; omega)), hnv3],
+        shrinkInv_of_watch hsok3 hl' hpres' (by rw [← hsok3.1, hlen3]; omega),
+        compactClOk_of_watch hcl3 hl' (Nat.le_trans (Nat.le_add_right _ _) hfit3) hpres',
+        fun hinv0 => ?_, hm'⟩)
+      have ⟨hcs3, hw3, hoff3, hsz3, hlits3⟩ := hsem3 hinv0
+      have hl0_eq : (scr3[4224 + 47 * mv.toNat + dst_off.toNat]'hd0).toNat =
+          dk6Lit scr3 new_nc.toNat 0 := by
+        dsimp only [dk6Lit]; rw [hcl3.2.2.1, Option.getD_some, hoff3, Nat.add_zero,
+          List.getElem?_eq_getElem hd0, Option.getD_some]
+      have hd1' : 4224 + 47 * mv.toNat + dst_off.toNat + 1 < scr3.length := by omega
+      have hl1_eq : (scr3[4224 + 47 * mv.toNat + dst_off.toNat + 1]'hd1).toNat =
+          dk6Lit scr3 new_nc.toNat 1 := by
+        dsimp only [dk6Lit]; rw [hcl3.2.2.1, Option.getD_some, hoff3,
+          List.getElem?_eq_getElem hd1', Option.getD_some]
+      have hfit_al : 4224 + 47 * mv.toNat + (scr_pre[fkhAlen]?.getD 0#32).toNat ≤ scr3.length := by
+        have := hok_pre.2.2.2.2.2.1; rw [hac_pre, Option.getD_some] at this; omega
+      exact compactSem_of_watch hmv_lo hnv_le hmv0_n hnv0_n hfit_al
+        (by rw [hcl3.2.2.2.1]; exact hnc_pre_lt) hnc_lt
+        (Nat.le_of_lt (Nat.lt_of_le_of_lt hnu_le hnc_lt)) rfl hsz_ge2 hsz3.symm
+        (by rw [hl0_eq]; exact hlits3 0 (by omega)) (by rw [hl1_eq]; exact hlits3 1 (by omega))
+        hl0_eq hl1_eq hcs3 hw3 hpres' hwpost
 
 public theorem shrink_compact_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     {h : FullHdr} {scr0 scr_pre : List (BitVec 32)} {R : Mem 64 → Prop} {m_pre : Mem 64}
     {hp : BitVec 64}
-    {mv onc acap o_cl_off o_cl_meta o_cl_aux o_cl_units o_arena : BitVec 32}
+    {mv nv onc acap o_cl_off o_cl_meta o_cl_aux o_cl_units o_arena : BitVec 32}
     {cont : BitVec 32 → BitVec 32 → Expr Val Cont [Ty.bool]}
     (hWatch : Γ.Has "kissat_def_kitten_watch" defKittenWatchSpec)
     (hmv_lo : 256 ≤ mv.toNat) (hmv_hi : mv.toNat ≤ 8192)
-    (honc : onc.toNat ≤ 4 * mv.toNat)
+    (hnv_le : nv.toNat ≤ mv.toNat) (honc_2mv : onc.toNat ≤ 2 * mv.toNat)
     (honc_le : onc.toNat ≤ (scr_pre[fkhNc]?.getD 0#32).toNat)
+    (hmv0 : scr0[fkhMaxV]? = some mv) (hnv0 : scr0[fkhNv]? = some nv)
+    (honc0 : scr0[fkhOrigNc]? = some onc)
     (ho_off : o_cl_off.toNat = 4224 + 29 * mv.toNat)
     (ho_meta : o_cl_meta.toNat = 4224 + 33 * mv.toNat)
     (ho_aux : o_cl_aux.toNat = 4224 + 37 * mv.toNat)
@@ -450,20 +549,38 @@ public theorem shrink_compact_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (hok_pre : FidK6BufOk scr_pre)
     (hmv_pre : scr_pre[fkhMaxV]? = some mv) (hac_pre : scr_pre[fkhAcap]? = some acap)
     (hsok_pre : ShrinkInv scr0 scr_pre mv acap)
+    (hsem_pre : DefK6Inv scr0 →
+      DefK6ClausesOk scr_pre ∧
+      (scr_pre[fkhMaxV]? = scr0[fkhMaxV]? ∧ scr_pre[fkhOrigNc]? = scr0[fkhOrigNc]? ∧
+        (∀ c < onc.toNat,
+          scr_pre[4224 + 29 * mv.toNat + c]? = scr0[4224 + 29 * mv.toNat + c]? ∧
+          scr_pre[4224 + 33 * mv.toNat + c]? = scr0[4224 + 33 * mv.toNat + c]? ∧
+          scr_pre[4224 + 37 * mv.toNat + c]? = scr0[4224 + 37 * mv.toNat + c]?) ∧
+        (∀ k < (scr0[fkhAlen]?.getD 0#32).toNat,
+          scr_pre[4224 + 47 * mv.toNat + k]? = scr0[4224 + 47 * mv.toNat + k]?)) ∧
+      scr_pre[fkhAlen]? = scr0[fkhAlen]? ∧
+      CompactSem scr0 scr_pre scr_pre mv.toNat nv.toNat onc.toNat 0 0 0 0)
     (hm_pre : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr_pre ⋆ R) m_pre)
     (hFalse : ∀ scr' m', ShrinkInv scr0 scr' mv acap →
       (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m' → Q (false, ()) m')
     (hCont : ∀ dst_off nunits scr' m', dst_off.toNat ≤ acap.toNat → nunits.toNat ≤ 4 * mv.toNat →
       (∃ onc' : BitVec 32, onc'.toNat ≤ 4 * mv.toNat ∧
         scr'[fkhNc]? = some onc' ∧ scr'[fkhOrigNc]? = some onc') →
+      scr'[fkhNv]? = scr_pre[fkhNv]? →
+      scr'[fkhAlen]? = some dst_off → scr'[fkhNunits]? = some nunits →
       FidK6BufOk scr' → ShrinkInv scr0 scr' mv acap →
+      (DefK6Inv scr0 → DefK6Inv scr' ∧ DefK6OrigSubset scr0 scr') →
       (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m' →
       wp Γ Q X (cont dst_off nunits) m') :
     wp Γ Q X (shrinkCompactExpr hp h.scratch_buf onc acap
       o_cl_off o_cl_meta o_cl_aux o_cl_units o_arena cont) m_pre := by
+  have honc : onc.toNat ≤ 4 * mv.toNat := by omega
   have hfit_pre := fidK6BufOk_fit hok_pre
   have hlt_pre := fidK6BufOk_len_lt hok_pre
   rw [hmv_pre, hac_pre, Option.getD_some, Option.getD_some] at hfit_pre
+  have hmv0_n : (scr0[fkhMaxV]?.getD 0#32).toNat = mv.toNat := by rw [hmv0, Option.getD_some]
+  have hnv0_n : (scr0[fkhNv]?.getD 0#32).toNat = nv.toNat := by rw [hnv0, Option.getD_some]
+  have honc0_n : (scr0[fkhOrigNc]?.getD 0#32).toNat = onc.toNat := by rw [honc0, Option.getD_some]
   refine wp_while_state (ts := [i32, i32, i32, i32])
     (fun st : BitVec 32 × BitVec 32 × BitVec 32 × BitVec 32 =>
       (st.1, st.2.1, st.2.2.1, st.2.2.2, ()))
@@ -471,36 +588,44 @@ public theorem shrink_compact_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (fun st m1 => ∃ scr1 : List (BitVec 32),
       st.1.toNat ≤ st.2.2.2.toNat ∧ st.2.2.2.toNat ≤ onc.toNat ∧
       st.2.2.1.toNat ≤ st.1.toNat ∧ scr1.length = scr_pre.length ∧
+      scr1[fkhNv]? = scr_pre[fkhNv]? ∧
       ShrinkInv scr0 scr1 mv acap ∧
       CompactClOk scr_pre scr1 mv acap st.1.toNat st.2.1.toNat ∧
+      (DefK6Inv scr0 → CompactSem scr0 scr_pre scr1 mv.toNat nv.toNat onc.toNat
+        st.1.toNat st.2.1.toNat st.2.2.1.toNat st.2.2.2.toNat) ∧
       (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr1 ⋆ R) m1)
     (fun _ hL => head_wp_jump rfl rfl (hL (0#32, 0#32, 0#32, 0#32) m_pre ⟨scr_pre, Nat.zero_le _,
-      Nat.zero_le _, Nat.zero_le _, rfl, hsok_pre, compactClOk_init hok_pre hmv_pre hac_pre,
-      hm_pre⟩)) ?_
+      Nat.zero_le _, Nat.zero_le _, rfl, rfl, hsok_pre, compactClOk_init hok_pre hmv_pre hac_pre,
+      fun hinv0 => (hsem_pre hinv0).2.2.2, hm_pre⟩)) ?_
   rintro _ ⟨new_nc, dst_off, nunits, cid⟩ m1
-    ⟨scr1, hnc_cid, hcid_le, hnu_le, hl1, hs1, hcl1, hm1⟩ ih
-  dsimp only at hnc_cid hcid_le hnu_le hcl1 ih
+    ⟨scr1, hnc_cid, hcid_le, hnu_le, hl1, hnv1, hs1, hcl1, hsem1, hm1⟩ ih
+  dsimp only at hnc_cid hcid_le hnu_le hcl1 hsem1 ih
   rw [Blocks.get_here]; dsimp only
-  refine scr_jnz_ult (fun hcid_lt => ?_) (fun _ => ?_)
+  refine scr_jnz_ult (fun hcid_lt => ?_) (fun hcid_ge => ?_)
   · refine scr_off_load_wp (scr_base_add ho_meta (by omega)) (by omega) hm1 ?_
     refine wp_join_group (ts := [i32, i32, i32])
       (fun ps m2 => ∃ scr2 : List (BitVec 32),
         ps.fst.toNat ≤ cid.toNat + 1 ∧ ps.snd.snd.fst.toNat ≤ ps.fst.toNat ∧
-        scr2.length = scr_pre.length ∧ ShrinkInv scr0 scr2 mv acap ∧
+        scr2.length = scr_pre.length ∧ scr2[fkhNv]? = scr_pre[fkhNv]? ∧
+        ShrinkInv scr0 scr2 mv acap ∧
         CompactClOk scr_pre scr2 mv acap ps.fst.toNat ps.snd.fst.toNat ∧
+        (DefK6Inv scr0 → CompactSem scr0 scr_pre scr2 mv.toNat nv.toNat onc.toNat
+          ps.fst.toNat ps.snd.fst.toNat ps.snd.snd.fst.toNat (cid.toNat + 1)) ∧
         (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr2 ⋆ R) m2)
-      (fun _ ps m2 ⟨scr2, hp1, hpnu, hl2, hs2, hcl2, hm2⟩ => by
+      (fun _ ps m2 ⟨scr2, hp1, hpnu, hl2, hnv2, hs2, hcl2, hsem2, hm2⟩ => by
         rw [Blocks.get_here]
         have hc1 : (cid + 1#32).toNat = cid.toNat + 1 := scr_bv32_add1 (by omega)
         refine head_wp_add (va := cid) (vb := 1#32) rfl rfl ?_; dsimp only
         exact head_wp_jump rfl rfl (ih (ps.fst, ps.snd.fst, ps.snd.snd.fst, cid + 1#32) m2
           (by dsimp only; rw [hc1]; omega)
           ⟨scr2, by dsimp only; rw [hc1]; omega, by dsimp only; rw [hc1]; omega,
-            hpnu, hl2, hs2, hcl2, hm2⟩))
+            hpnu, hl2, hnv2, hs2, hcl2, by dsimp only; rw [hc1]; exact hsem2, hm2⟩))
       (fun _ hJstep => ?_)
     refine scr_jnz_and_ne0 (fun _ => ?_)
       (fun _ => head_wp_jump rfl rfl (hJstep (new_nc, dst_off, nunits, ()) m1
-        ⟨scr1, by dsimp only; omega, hnu_le, hl1, hs1, hcl1, hm1⟩))
+        ⟨scr1, by dsimp only; omega, hnu_le, hl1, hnv1, hs1, hcl1, fun hinv0 => by
+          have ⟨hcl_p, hpre_eq, _, _⟩ := hsem_pre hinv0
+          exact compactSem_skip hcl_p (by rw [hpre_eq.2.1, honc0_n]) (hsem1 hinv0) hcid_lt, hm1⟩))
     refine head_wp_and (va := scr1[4224 + 33 * mv.toNat + cid.toNat]'(by omega))
       (vb := 65535#32) rfl rfl ?_; dsimp only
     let sz := scr1[4224 + 33 * mv.toNat + cid.toNat]'(by omega) &&& 65535#32
@@ -511,14 +636,23 @@ public theorem shrink_compact_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     refine scr_jnz_ugt (fun _ => head_wp_ret rfl (hFalse scr1 m1 hs1 hm1)) (fun _ => ?_)
     refine head_wp_add (va := dst_off) (vb := sz) rfl rfl ?_; dsimp only
     refine scr_jnz_ugt (fun _ => head_wp_ret rfl (hFalse scr1 m1 hs1 hm1)) (fun hdst_not => ?_)
+    have hcid_eqs := hcl1.2.2.2.2.2.2.2 cid.toNat hnc_cid (by omega)
+    have hsrc_eq_pre : (scr1[4224 + 29 * mv.toNat + cid.toNat]'(by omega)).toNat =
+        dk6Off scr_pre cid.toNat := by
+      dsimp only [dk6Off]; rw [hmv_pre, Option.getD_some, ← hcid_eqs.1, scr_getElem_getD (by omega)]
+    have hsz_eq_pre : sz.toNat = dk6Sz scr_pre cid.toNat := by
+      dsimp only [sz, dk6Sz, dk6Meta]
+      rw [hmv_pre, Option.getD_some, ← hcid_eqs.2.1, scr_getElem_getD (by omega)]
+    have haux_eq_pre : (scr1[4224 + 37 * mv.toNat + cid.toNat]'(by omega)).toNat =
+        dk6Aux scr_pre cid.toNat := by
+      dsimp only [dk6Aux]
+      rw [hmv_pre, Option.getD_some, ← hcid_eqs.2.2, scr_getElem_getD (by omega)]
     have hsrc_le : (scr1[4224 + 29 * mv.toNat + cid.toNat]'(by omega)).toNat +
         sz.toNat ≤ acap.toNat := by
-      have h1 := (hcl1.2.2.2.2.2.2.2 cid.toNat hnc_cid (by omega)).1
-      have h2 := (hcl1.2.2.2.2.2.2.2 cid.toNat hnc_cid (by omega)).2.1
       have hp0 := hok_pre.2.2.2.2.2.2 cid.toNat (by omega)
       rw [hmv_pre, hac_pre, Option.getD_some, Option.getD_some] at hp0
-      rw [scr_getElem_getD (by omega), h1]
-      dsimp only [sz]; rw [scr_getElem_getD (by omega), h2]; exact hp0.1
+      rw [scr_getElem_getD (by omega), hcid_eqs.1]
+      dsimp only [sz]; rw [scr_getElem_getD (by omega), hcid_eqs.2.1]; exact hp0.1
     have hdst_le : dst_off.toNat + sz.toNat ≤ acap.toNat := by
       have hd_ac := hcl1.2.1
       rw [scr_bv32_add (by omega)] at hdst_not; exact hdst_not
@@ -526,21 +660,64 @@ public theorem shrink_compact_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       (fun m2 => ∃ scr2 : List (BitVec 32), scr2.length = scr_pre.length ∧
         ShrinkInv scr0 scr2 mv acap ∧
         CompactClOk scr_pre scr2 mv acap new_nc.toNat dst_off.toNat ∧
+        (∀ idx, idx < 4224 + 47 * mv.toNat + dst_off.toNat → scr2[idx]? = scr1[idx]?) ∧
+        (∀ k, dst_off.toNat + sz.toNat ≤ k →
+          scr2[4224 + 47 * mv.toNat + k]? = scr1[4224 + 47 * mv.toNat + k]?) ∧
+        (DefK6Inv scr0 → ∀ m < dk6Sz scr_pre cid.toNat,
+          scr2[4224 + 47 * mv.toNat + dst_off.toNat + m]? =
+            scr_pre[4224 + 47 * mv.toNat + dk6Off scr_pre cid.toNat + m]?) ∧
         (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr2 ⋆ R) m2)
-      (fun _ m2 ⟨scr2, hl2, hs2, hcl2, hm2⟩ => by
+      (fun _ m2 ⟨scr2, hl2, hs2, hcl2, hlo2, hhi2, hcp2, hm2⟩ => by
         rw [Blocks.get_here]
-        exact shrink_compact_cls_wp (new_nc := new_nc) (dst_off := dst_off) (nunits := nunits)
-          hWatch hmv_lo hmv_hi ho_off ho_meta ho_aux ho_units ho_ar hok_pre hmv_pre hac_pre
-          hs2 hcl2 hl2 (by omega) (by omega) (by omega) hnu_le hsz_and hdst_le hm2
-          (fun nunits' scr3 m3 hnu3 hl3 hs3 hcl3 hm3 =>
+        exact shrink_compact_cls_wp (nv := nv) (onc := onc) (new_nc := new_nc)
+          (dst_off := dst_off) (nunits := nunits) (cid := cid.toNat)
+          hWatch hmv_lo hmv_hi hnv_le hmv0 hnv0 ho_off ho_meta ho_aux ho_units ho_ar
+          hok_pre hmv_pre hac_pre hs2 hcl2 hl2 (by omega) (by omega) (by omega) (by omega)
+          hnu_le hsz_and hdst_le
+          (fun hinv0 => by
+            have ⟨hcl_p, hpre_eq, hpre_al, _⟩ := hsem_pre hinv0
+            have hfit_al :
+                4224 + 47 * mv.toNat + (scr_pre[fkhAlen]?.getD 0#32).toNat ≤ scr2.length := by
+              have := hok_pre.2.2.2.2.2.1; rw [hac_pre, Option.getD_some] at this; omega
+            have hres := compactSem_after_cls hinv0 hcl_p hmv0_n hnv0_n honc0_n hpre_eq hpre_al
+              hmv_lo (by omega) (by omega) hcid_lt hnc_cid hfit_al (hsem1 hinv0) hlo2 hhi2
+              (hcp2 hinv0) rfl hsz_eq_pre hsz_and haux_eq_pre rfl
+            exact ⟨⟨hres.1, hres.2.1, hres.2.2.1, hres.2.2.2.1, hres.2.2.2.2.1, hres.2.2.2.2.2.1,
+              hres.2.2.2.2.2.2.1, hres.2.2.2.2.2.2.2.1, hres.2.2.2.2.2.2.2.2.1,
+              hres.2.2.2.2.2.2.2.2.2.1, hres.2.2.2.2.2.2.2.2.2.2.1, hres.2.2.2.2.2.2.2.2.2.2.2.1,
+              hres.2.2.2.2.2.2.2.2.2.2.2.2.1, hres.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+              let ⟨chs, hch, hwl⟩ := hres.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+              ⟨chs, hch, fun w hw => Nat.lt_trans (hwl w hw) (by omega)⟩⟩,
+              hres.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hres.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩)
+          hm2
+          (fun nunits' scr3 m3 hnu3 hl3 hnv3 hs3 hcl3 hsem3 hm3 =>
             hJstep (new_nc + 1#32, dst_off + sz, nunits', ()) m3 ⟨scr3, by
               dsimp only; rw [scr_bv32_add1 (by omega)]; omega, by
-              dsimp only; rw [scr_bv32_add1 (by omega)]; exact hnu3, hl3.trans hl2, hs3, by
-              dsimp only; rw [scr_bv32_add1 (by omega), scr_bv32_add (by omega)]; exact hcl3, hm3⟩))
+              dsimp only; rw [scr_bv32_add1 (by omega)]; exact hnu3, hl3.trans hl2,
+              by rw [hnv3, hlo2 fkhNv (by unfold fkhNv; omega), hnv1], hs3, by
+              dsimp only; rw [scr_bv32_add1 (by omega), scr_bv32_add (by omega)]; exact hcl3,
+              by dsimp only; rw [scr_bv32_add1 (by omega), scr_bv32_add (by omega)]; exact hsem3,
+              hm3⟩))
       (fun _ hJsh =>
         shrink_shift_loop_wp hmv_lo hmv_hi ho_ar hs1 hcl1 (by omega) (by omega) hsrc_le hdst_le
-          hm1 fun scr2 m2 hl2 hs2 hcl2 hm2 => hJsh m2 ⟨scr2, hl2.trans hl1, hs2, hcl2, hm2⟩)
-  · have hfit1 : 4224 + 47 * mv.toNat + acap.toNat ≤ scr1.length := hl1 ▸ hfit_pre
+          hm1 fun scr2 m2 hl2 hs2 hcl2 hlo2 hhi2 hcp2 hm2 => hJsh m2 ⟨scr2, hl2.trans hl1, hs2,
+            hcl2, hlo2, hhi2, fun hinv0 m hm => by
+              have hcs1 := hsem1 hinv0
+              have ⟨hcl_p, hpre_eq, _, _⟩ := hsem_pre hinv0
+              have hcid_nc_p : cid.toNat < (scr_pre[fkhNc]?.getD 0#32).toNat := by
+                have := hcl_p.2.1; rw [hpre_eq.2.1, honc0_n] at this; omega
+              have hcid_end := (hcl_p.2.2.1 cid.toNat hcid_nc_p).1
+              have hcid_sz_al : dk6Off scr_pre cid.toNat + dk6Sz scr_pre cid.toNat ≤
+                  (scr_pre[fkhAlen]?.getD 0#32).toNat := by
+                unfold dk6End at hcid_end; split at hcid_end <;> omega
+              rw [← hsrc_eq_pre]
+              exact hcp2 (by rw [hsrc_eq_pre]; exact hcs1.2.2.2.2.2.2.2.1 hcid_lt)
+                (fun k hk1 hk2 => hcs1.2.2.2.2.2.2.2.2.2.1 k hk1
+                  (by rw [hsrc_eq_pre, hsz_eq_pre] at hk2; omega))
+                m (by rw [hsz_eq_pre]; exact hm),
+            hm2⟩)
+  · have hcid_eq : cid.toNat = onc.toNat := by omega
+    have hfit1 : 4224 + 47 * mv.toNat + acap.toNat ≤ scr1.length := hl1 ▸ hfit_pre
     have h4193 : 4193 < scr1.length := scr_hdr_lt hfit1
     have h4194 : 4194 < scr1.length := scr_hdr_lt hfit1
     have h4206 : 4206 < scr1.length := scr_hdr_lt hfit1
@@ -559,8 +736,21 @@ public theorem shrink_compact_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
         (scr_len_set_lt (scr_len_set_lt (scr_len_set_lt h4211)))
     refine scr_jnz_ult_imm (fun _ => head_wp_ret rfl (hFalse _ mf hs_f hmf)) (fun _ => ?_)
     have hdo_le := hcl1.2.1; have hnc_4 := hcl1.1
+    let scr_f := (((scr1.set 4193 new_nc).set 4194 new_nc).set 4206 dst_off).set 4211 nunits
+    have hnv_f : scr_f[fkhNv]? = scr_pre[fkhNv]? := by
+      dsimp only [scr_f]; unfold fkhNv
+      rw [List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide),
+        List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide)]
+      exact hnv1
+    have hal_f : scr_f[fkhAlen]? = some dst_off := by
+      dsimp only [scr_f]; unfold fkhAlen; rw [List.getElem?_set_ne (by decide),
+        List.getElem?_set_self (by simp; exact h4206)]
+    have hnu_f : scr_f[fkhNunits]? = some nunits := by
+      dsimp only [scr_f]; unfold fkhNunits; rw [List.getElem?_set_self (by simp; exact h4211)]
     exact hCont dst_off nunits _ mf hdo_le (Nat.le_trans hnu_le hnc_4)
-      ⟨new_nc, hnc_4, hfin.2.2.2.1, hfin.2.2.2.2⟩ hfin.1 hs_f hmf
+      ⟨new_nc, hnc_4, hfin.2.2.2.1, hfin.2.2.2.2⟩ hnv_f hal_f hnu_f hfin.1 hs_f
+      (fun hinv0 => compactSem_finish hinv0 hmv0_n hnv0_n honc0_n honc_2mv (by omega) hnu_le
+        hfin.1 (hcid_eq ▸ hsem1 hinv0) rfl) hmf
 
 /-! ## 3. Queue-Shuffle Phase WP (`shrink_qshuffle_wp`) -/
 
@@ -575,12 +765,17 @@ private theorem shrink_qshuffle_append_wp {Γ : Env} {Q : Post [Ty.bool]} {X : X
     (hok4 : FidK6BufOk scr4) (hmv4 : scr4[fkhMaxV]? = some mv)
     (hac4 : scr4[fkhAcap]? = scr_in[fkhAcap]?) (hnc4 : scr4[fkhNc]? = scr_in[fkhNc]?)
     (honc4 : scr4[fkhOrigNc]? = scr_in[fkhOrigNc]?)
+    (hnv4 : scr4[fkhNv]? = scr_in[fkhNv]?)
+    (hal4 : scr4[fkhAlen]? = scr_in[fkhAlen]?) (hnu4 : scr4[fkhNunits]? = scr_in[fkhNunits]?)
     (hs4 : ShrinkInv scr0 scr4 mv (scr_in[fkhAcap]?.getD 0#32))
+    (hsem4 : DefK6Inv scr0 → DefK6Inv scr4 ∧ DefK6OrigSubset scr0 scr4)
     (hm4 : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr4 ⋆ R) m4)
     (hStep : ∀ scr' m', FidK6BufOk scr' → scr'[fkhMaxV]? = some mv →
       scr'[fkhAcap]? = scr_in[fkhAcap]? → scr'[fkhNc]? = scr_in[fkhNc]? →
-      scr'[fkhOrigNc]? = scr_in[fkhOrigNc]? →
+      scr'[fkhOrigNc]? = scr_in[fkhOrigNc]? → scr'[fkhNv]? = scr_in[fkhNv]? →
+      scr'[fkhAlen]? = scr_in[fkhAlen]? → scr'[fkhNunits]? = scr_in[fkhNunits]? →
       ShrinkInv scr0 scr' mv (scr_in[fkhAcap]?.getD 0#32) →
+      (DefK6Inv scr0 → DefK6Inv scr' ∧ DefK6OrigSubset scr0 scr') →
       (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m' →
       Js (qs + 1#32, ()) m') :
     wp Γ Q X (shrinkQShuffleAppendExpr h.scratch_buf nv o_qprev o_qnext o_qst idx qs Js) m4 := by
@@ -605,13 +800,36 @@ private theorem shrink_qshuffle_append_wp {Γ : Env} {Q : Post [Ty.bool]} {X : X
     (v := (4294967295 : BitVec 32)) hb4p.1 hb4p.2.1 rfl (Or.inr (Or.inl (scr_in_lo29 3 1 hidx_mv)))
   have hs4n := shrinkInv_k_ge (idx := 4224 + 3 * mv.toNat + idx.toNat)
     (v := (4294967295 : BitVec 32)) hs4p (scr_len_set_lt hi_qn) scr_ge4224
+  let scr4n := (scr4.set (4224 + 2 * mv.toNat + idx.toNat) ol).set
+    (4224 + 3 * mv.toNat + idx.toNat) (4294967295 : BitVec 32)
+  have hsem4n : DefK6Inv scr0 → DefK6Inv scr4n ∧ DefK6OrigSubset scr0 scr4n := fun hinv0 => by
+    have ⟨hi4, hs4'⟩ := hsem4 hinv0
+    have ⟨hip, hsp⟩ := dk6_inv_origSubset_of_set_irrel hi4 hs4' hb4p.1
+      (Or.inr (Or.inr (Or.inl (by rw [hmv4, Option.getD_some]; omega))))
+    exact dk6_inv_origSubset_of_set_irrel hip hsp hb4n.1
+      (Or.inr (Or.inr (Or.inl (by rw [hb4p.2.1, Option.getD_some]; omega))))
+  have hnv4n : scr4n[fkhNv]? = scr_in[fkhNv]? := by
+    dsimp only [scr4n]
+    rw [List.getElem?_set_ne (by unfold fkhNv; omega),
+      List.getElem?_set_ne (by unfold fkhNv; omega), hnv4]
+  have hal4n : scr4n[fkhAlen]? = scr_in[fkhAlen]? := by
+    dsimp only [scr4n]
+    rw [List.getElem?_set_ne (by unfold fkhAlen; omega),
+      List.getElem?_set_ne (by unfold fkhAlen; omega), hal4]
+  have hnu4n : scr4n[fkhNunits]? = scr_in[fkhNunits]? := by
+    dsimp only [scr4n]
+    rw [List.getElem?_set_ne (by unfold fkhNunits; omega),
+      List.getElem?_set_ne (by unfold fkhNunits; omega), hnu4]
   refine wp_join0
     (fun m5 => ∃ scr5 : List (BitVec 32), FidK6BufOk scr5 ∧
       scr5[fkhMaxV]? = some mv ∧ scr5[fkhAcap]? = scr_in[fkhAcap]? ∧
       scr5[fkhNc]? = scr_in[fkhNc]? ∧ scr5[fkhOrigNc]? = scr_in[fkhOrigNc]? ∧
+      scr5[fkhNv]? = scr_in[fkhNv]? ∧
+      scr5[fkhAlen]? = scr_in[fkhAlen]? ∧ scr5[fkhNunits]? = scr_in[fkhNunits]? ∧
       ShrinkInv scr0 scr5 mv (scr_in[fkhAcap]?.getD 0#32) ∧
+      (DefK6Inv scr0 → DefK6Inv scr5 ∧ DefK6OrigSubset scr0 scr5) ∧
       (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr5 ⋆ R) m5)
-    (fun _ m5 ⟨scr5, hok5, hmv5, hac5, hnc5, honc5, hs5, hm5⟩ => by
+    (fun _ m5 ⟨scr5, hok5, hmv5, hac5, hnc5, honc5, hnv5, hal5, hnu5, hs5, hsem5, hm5⟩ => by
       rw [Blocks.get_here]
       have hfit5 := fidK6BufOk_fit hok5
       have hlt5 := fidK6BufOk_len_lt hok5
@@ -640,7 +858,21 @@ private theorem shrink_qshuffle_append_wp {Γ : Env} {Q : Post [Ty.bool]} {X : X
       exact head_wp_jump rfl rfl (hStep _ m5c hb5c.1 hb5c.2.1
         (by rw [hb5c.2.2.1, hb5b.2.2.1, hb5a.2.2.1, hac5])
         (by rw [hb5c.2.2.2.1, hb5b.2.2.2.1, hb5a.2.2.2.1, hnc5])
-        (by rw [hb5c.2.2.2.2, hb5b.2.2.2.2, hb5a.2.2.2.2, honc5]) hs5c hm5c))
+        (by rw [hb5c.2.2.2.2, hb5b.2.2.2.2, hb5a.2.2.2.2, honc5])
+        (by rw [List.getElem?_set_ne (by unfold fkhNv; omega),
+          List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide), hnv5])
+        (by rw [List.getElem?_set_ne (by unfold fkhAlen; omega),
+          List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide), hal5])
+        (by rw [List.getElem?_set_ne (by unfold fkhNunits; omega),
+          List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide), hnu5])
+        hs5c (fun hinv0 => by
+          have ⟨h5i, h5s⟩ := hsem5 hinv0
+          have ⟨hai, has⟩ := dk6_inv_origSubset_of_set_irrel h5i h5s hb5a.1
+            (Or.inr (Or.inl ⟨by decide, by decide⟩))
+          have ⟨hbi, hbs⟩ := dk6_inv_origSubset_of_set_irrel hai has hb5b.1
+            (Or.inr (Or.inl ⟨by decide, by decide⟩))
+          exact dk6_inv_origSubset_of_set_irrel hbi hbs hb5c.1
+            (Or.inr (Or.inr (Or.inl (by rw [hb5b.2.1, Option.getD_some]; omega))))) hm5c))
     (fun _ hJ3 => ?_)
   refine scr_jnz_ult (fun hol_lt => ?_) (fun _ => ?_)
   · have hol_mv : ol.toNat < 1 * mv.toNat := by
@@ -655,7 +887,13 @@ private theorem shrink_qshuffle_append_wp {Γ : Env} {Q : Post [Ty.bool]} {X : X
     exact head_wp_jump rfl rfl (hJ3 m5 ⟨_, hb5.1, hb5.2.1,
       by rw [hb5.2.2.1, hb4n.2.2.1, hb4p.2.2.1, hac4],
       by rw [hb5.2.2.2.1, hb4n.2.2.2.1, hb4p.2.2.2.1, hnc4],
-      by rw [hb5.2.2.2.2, hb4n.2.2.2.2, hb4p.2.2.2.2, honc4], hs5, hm5⟩)
+      by rw [hb5.2.2.2.2, hb4n.2.2.2.2, hb4p.2.2.2.2, honc4],
+      by rw [List.getElem?_set_ne (by unfold fkhNv; omega), hnv4n],
+      by rw [List.getElem?_set_ne (by unfold fkhAlen; omega), hal4n],
+      by rw [List.getElem?_set_ne (by unfold fkhNunits; omega), hnu4n], hs5,
+      fun hinv0 => let ⟨hi, hs⟩ := hsem4n hinv0
+        dk6_inv_origSubset_of_set_irrel hi hs hb5.1
+          (Or.inr (Or.inr (Or.inl (by rw [hb4n.2.1, Option.getD_some]; omega)))), hm5⟩)
   · have h4200 : 4200 < scr4.length := scr_hdr_lt hfit4
     refine scr_imm_store_wp (n := 4200) rfl
       (scr_len_set_lt (scr_len_set_lt h4200)) hm4n fun m5 hm5 => ?_
@@ -666,7 +904,12 @@ private theorem shrink_qshuffle_append_wp {Γ : Env} {Q : Post [Ty.bool]} {X : X
     exact head_wp_jump rfl rfl (hJ3 m5 ⟨_, hb5.1, hb5.2.1,
       by rw [hb5.2.2.1, hb4n.2.2.1, hb4p.2.2.1, hac4],
       by rw [hb5.2.2.2.1, hb4n.2.2.2.1, hb4p.2.2.2.1, hnc4],
-      by rw [hb5.2.2.2.2, hb4n.2.2.2.2, hb4p.2.2.2.2, honc4], hs5, hm5⟩)
+      by rw [hb5.2.2.2.2, hb4n.2.2.2.2, hb4p.2.2.2.2, honc4],
+      by rw [List.getElem?_set_ne (by decide), hnv4n],
+      by rw [List.getElem?_set_ne (by decide), hal4n],
+      by rw [List.getElem?_set_ne (by decide), hnu4n], hs5,
+      fun hinv0 => let ⟨hi, hs⟩ := hsem4n hinv0
+        dk6_inv_origSubset_of_set_irrel hi hs hb5.1 (Or.inr (Or.inl ⟨by decide, by decide⟩)), hm5⟩)
 
 public theorem shrink_qshuffle_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     {h : FullHdr} {scr0 scr_in : List (BitVec 32)} {R : Mem 64 → Prop} {m_in : Mem 64}
@@ -680,13 +923,18 @@ public theorem shrink_qshuffle_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (ho_qs : o_qst.toNat = 4224 + 4 * mv.toNat)
     (hok_in : FidK6BufOk scr_in) (hmv_in : scr_in[fkhMaxV]? = some mv)
     (hsok_in : ShrinkInv scr0 scr_in mv (scr_in[fkhAcap]?.getD 0#32))
+    (hsem_in : DefK6Inv scr0 → DefK6Inv scr_in ∧ DefK6OrigSubset scr0 scr_in)
     (hm_in : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr_in ⋆ R) m_in)
     (hCont : ∀ scr' m', FidK6BufOk scr' →
       scr'[fkhMaxV]? = some mv →
       scr'[fkhAcap]? = scr_in[fkhAcap]? →
       scr'[fkhNc]? = scr_in[fkhNc]? →
       scr'[fkhOrigNc]? = scr_in[fkhOrigNc]? →
+      scr'[fkhNv]? = scr_in[fkhNv]? →
+      scr'[fkhAlen]? = scr_in[fkhAlen]? →
+      scr'[fkhNunits]? = scr_in[fkhNunits]? →
       ShrinkInv scr0 scr' mv (scr_in[fkhAcap]?.getD 0#32) →
+      (DefK6Inv scr0 → DefK6Inv scr' ∧ DefK6OrigSubset scr0 scr') →
       (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m' →
       wp Γ Q X cont m') :
     wp Γ Q X (shrinkQShuffleExpr hp h.scratch_buf nv o_qprev o_qnext o_qst cont) m_in := by
@@ -697,12 +945,14 @@ public theorem shrink_qshuffle_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (fun qs m1 => ∃ scr1 : List (BitVec 32), qs.toNat ≤ nv.toNat ∧
       FidK6BufOk scr1 ∧ scr1[fkhMaxV]? = some mv ∧
       scr1[fkhAcap]? = scr_in[fkhAcap]? ∧ scr1[fkhNc]? = scr_in[fkhNc]? ∧
-      scr1[fkhOrigNc]? = scr_in[fkhOrigNc]? ∧
+      scr1[fkhOrigNc]? = scr_in[fkhOrigNc]? ∧ scr1[fkhNv]? = scr_in[fkhNv]? ∧
+      scr1[fkhAlen]? = scr_in[fkhAlen]? ∧ scr1[fkhNunits]? = scr_in[fkhNunits]? ∧
       ShrinkInv scr0 scr1 mv (scr_in[fkhAcap]?.getD 0#32) ∧
+      (DefK6Inv scr0 → DefK6Inv scr1 ∧ DefK6OrigSubset scr0 scr1) ∧
       (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr1 ⋆ R) m1)
     (fun _ hL => head_wp_jump rfl rfl (hL 0#32 m_in ⟨scr_in, Nat.zero_le _, hok_in, hmv_in,
-      rfl, rfl, rfl, hsok_in, hm_in⟩)) ?_
-  rintro _ qs m1 ⟨scr1, hqs_le, hok1, hmv1, hac1, hnc1, honc1, hs1, hm1⟩ ih
+      rfl, rfl, rfl, rfl, rfl, rfl, hsok_in, hsem_in, hm_in⟩)) ?_
+  rintro _ qs m1 ⟨scr1, hqs_le, hok1, hmv1, hac1, hnc1, honc1, hnv1, hal1, hnu1, hs1, hsem1, hm1⟩ ih
   rw [Blocks.get_here]; dsimp only
   have hfit1 := fidK6BufOk_fit hok1
   have hlt1 := fidK6BufOk_len_lt hok1
@@ -714,6 +964,14 @@ public theorem shrink_qshuffle_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     dsimp only
     have hb2 := shrink_bufOk_of_pickRandom hok1 hmv1 hl2 hpres2
     have hs2 := shrinkInv_of_pickRandom hs1 hl2 hpres2 (by rw [← hs1.1]; omega)
+    have hsem2 : DefK6Inv scr0 → DefK6Inv scr2 ∧ DefK6OrigSubset scr0 scr2 := fun hinv0 =>
+      let ⟨hi, hs⟩ := hsem1 hinv0; dk6_inv_origSubset_of_pickRandom hi hs hb2.1 hpres2
+    have hnv2 : scr2[fkhNv]? = scr_in[fkhNv]? := by
+      rw [hpres2 fkhNv (by unfold fkhNv; omega) (Or.inr (by decide)), hnv1]
+    have hal2 : scr2[fkhAlen]? = scr_in[fkhAlen]? := by
+      rw [hpres2 fkhAlen (by unfold fkhAlen; omega) (Or.inr (by decide)), hal1]
+    have hnu2 : scr2[fkhNunits]? = scr_in[fkhNunits]? := by
+      rw [hpres2 fkhNunits (by unfold fkhNunits; omega) (Or.inr (by decide)), hnu1]
     have hidx_nv : idx.toNat < nv.toNat := hidx_lt hnv_pos
     have hfit2 := fidK6BufOk_fit hb2.1
     have hlt2 := fidK6BufOk_len_lt hb2.1
@@ -730,9 +988,12 @@ public theorem shrink_qshuffle_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       (fun m3 => ∃ scr3 : List (BitVec 32), FidK6BufOk scr3 ∧
         scr3[fkhMaxV]? = some mv ∧ scr3[fkhAcap]? = scr_in[fkhAcap]? ∧
         scr3[fkhNc]? = scr_in[fkhNc]? ∧ scr3[fkhOrigNc]? = scr_in[fkhOrigNc]? ∧
+        scr3[fkhNv]? = scr_in[fkhNv]? ∧
+        scr3[fkhAlen]? = scr_in[fkhAlen]? ∧ scr3[fkhNunits]? = scr_in[fkhNunits]? ∧
         ShrinkInv scr0 scr3 mv (scr_in[fkhAcap]?.getD 0#32) ∧
+        (DefK6Inv scr0 → DefK6Inv scr3 ∧ DefK6OrigSubset scr0 scr3) ∧
         (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr3 ⋆ R) m3)
-      (fun _ m3 ⟨scr3, hok3, hmv3, hac3, hnc3, honc3, hs3, hm3⟩ => by
+      (fun _ m3 ⟨scr3, hok3, hmv3, hac3, hnc3, honc3, hnv3, hal3, hnu3, hs3, hsem3, hm3⟩ => by
         rw [Blocks.get_here]
         have hfit3 := fidK6BufOk_fit hok3
         have hlt3 := fidK6BufOk_len_lt hok3
@@ -741,16 +1002,19 @@ public theorem shrink_qshuffle_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
           (fun m4 => ∃ scr4 : List (BitVec 32), FidK6BufOk scr4 ∧
             scr4[fkhMaxV]? = some mv ∧ scr4[fkhAcap]? = scr_in[fkhAcap]? ∧
             scr4[fkhNc]? = scr_in[fkhNc]? ∧ scr4[fkhOrigNc]? = scr_in[fkhOrigNc]? ∧
+            scr4[fkhNv]? = scr_in[fkhNv]? ∧
+            scr4[fkhAlen]? = scr_in[fkhAlen]? ∧ scr4[fkhNunits]? = scr_in[fkhNunits]? ∧
             ShrinkInv scr0 scr4 mv (scr_in[fkhAcap]?.getD 0#32) ∧
+            (DefK6Inv scr0 → DefK6Inv scr4 ∧ DefK6OrigSubset scr0 scr4) ∧
             (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr4 ⋆ R) m4)
-          (fun _ m4 ⟨scr4, hok4, hmv4, hac4, hnc4, honc4, hs4, hm4⟩ => by
+          (fun _ m4 ⟨scr4, hok4, hmv4, hac4, hnc4, honc4, hnv4, hal4, hnu4, hs4, hsem4, hm4⟩ => by
             rw [Blocks.get_here]
             exact shrink_qshuffle_append_wp hmv_lo hmv_hi hnv_le hidx_nv
-              ho_qp ho_qn ho_qs hok4 hmv4 hac4 hnc4 honc4 hs4 hm4
-              (fun scr' m' hok' hmv' hac' hnc' honc' hs' hm' =>
+              ho_qp ho_qn ho_qs hok4 hmv4 hac4 hnc4 honc4 hnv4 hal4 hnu4 hs4 hsem4 hm4
+              (fun scr' m' hok' hmv' hac' hnc' honc' hnv' hal' hnu' hs' hsem' hm' =>
                 ih (qs + 1#32) m' (by rw [scr_bv32_add1 (by omega)]; omega)
                   ⟨scr', by rw [scr_bv32_add1 (by omega)]; omega,
-                    hok', hmv', hac', hnc', honc', hs', hm'⟩))
+                    hok', hmv', hac', hnc', honc', hnv', hal', hnu', hs', hsem', hm'⟩))
           (fun _ hJ2 => ?_)
         refine scr_jnz_ult (fun hnx_lt => ?_) (fun _ => ?_)
         · have hnx_mv : nx.toNat < 1 * mv.toNat := by
@@ -762,14 +1026,26 @@ public theorem shrink_qshuffle_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
           have hs4 := shrinkInv_k_ge (idx := 4224 + 2 * mv.toNat + nx.toNat) (v := pv)
             hs3 hi_nx scr_ge4224
           exact head_wp_jump rfl rfl (hJ2 m4 ⟨_, hb4.1, hb4.2.1, by rw [hb4.2.2.1, hac3],
-            by rw [hb4.2.2.2.1, hnc3], by rw [hb4.2.2.2.2, honc3], hs4, hm4⟩)
+            by rw [hb4.2.2.2.1, hnc3], by rw [hb4.2.2.2.2, honc3],
+            by rw [List.getElem?_set_ne (by unfold fkhNv; omega), hnv3],
+            by rw [List.getElem?_set_ne (by unfold fkhAlen; omega), hal3],
+            by rw [List.getElem?_set_ne (by unfold fkhNunits; omega), hnu3], hs4,
+            fun hinv0 => let ⟨hi, hs⟩ := hsem3 hinv0
+              dk6_inv_origSubset_of_set_irrel hi hs hb4.1
+                (Or.inr (Or.inr (Or.inl (by rw [hmv3, Option.getD_some]; omega)))), hm4⟩)
         · have h3_4201 : 4201 < scr3.length := scr_hdr_lt hfit3
           refine scr_imm_store_wp (n := 4201) rfl h3_4201 hm3 fun m4 hm4 => ?_
           have hb4 := shrink_bufOk_set_outside (idx := 4201) (v := pv) hok3 hmv3 rfl
             (Or.inl ⟨by decide, by decide⟩)
           have hs4 := shrinkInv_set_hdr (idx := 4201) (v := pv) hs3 h3_4201
           exact head_wp_jump rfl rfl (hJ2 m4 ⟨_, hb4.1, hb4.2.1, by rw [hb4.2.2.1, hac3],
-            by rw [hb4.2.2.2.1, hnc3], by rw [hb4.2.2.2.2, honc3], hs4, hm4⟩))
+            by rw [hb4.2.2.2.1, hnc3], by rw [hb4.2.2.2.2, honc3],
+            by rw [List.getElem?_set_ne (by decide), hnv3],
+            by rw [List.getElem?_set_ne (by decide), hal3],
+            by rw [List.getElem?_set_ne (by decide), hnu3], hs4,
+            fun hinv0 => let ⟨hi, hs⟩ := hsem3 hinv0
+              dk6_inv_origSubset_of_set_irrel hi hs hb4.1 (Or.inr (Or.inl ⟨by decide, by decide⟩)),
+            hm4⟩))
       (fun _ hJ1 => ?_)
     refine scr_jnz_ult (fun hpv_lt => ?_) (fun _ => ?_)
     · have hpv_mv : pv.toNat < 1 * mv.toNat := by
@@ -782,7 +1058,13 @@ public theorem shrink_qshuffle_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
         hs2 hi_pv scr_ge4224
       exact head_wp_jump rfl rfl (hJ1 m3 ⟨_, hb3.1, hb3.2.1,
         by rw [hb3.2.2.1, hb2.2.2.1, hac1], by rw [hb3.2.2.2.1, hb2.2.2.2.1, hnc1],
-        by rw [hb3.2.2.2.2, hb2.2.2.2.2, honc1], hs3, hm3⟩)
+        by rw [hb3.2.2.2.2, hb2.2.2.2.2, honc1],
+        by rw [List.getElem?_set_ne (by unfold fkhNv; omega), hnv2],
+        by rw [List.getElem?_set_ne (by unfold fkhAlen; omega), hal2],
+        by rw [List.getElem?_set_ne (by unfold fkhNunits; omega), hnu2], hs3,
+        fun hinv0 => let ⟨hi, hs⟩ := hsem2 hinv0
+          dk6_inv_origSubset_of_set_irrel hi hs hb3.1
+            (Or.inr (Or.inr (Or.inl (by rw [hb2.2.1, Option.getD_some]; omega)))), hm3⟩)
     · have h2_4200 : 4200 < scr2.length := scr_hdr_lt hfit2
       refine scr_imm_store_wp (n := 4200) rfl h2_4200 hm2 fun m3 hm3 => ?_
       have hb3 := shrink_bufOk_set_outside (idx := 4200) (v := nx) hb2.1 hb2.2.1 rfl
@@ -790,7 +1072,13 @@ public theorem shrink_qshuffle_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       have hs3 := shrinkInv_set_hdr (idx := 4200) (v := nx) hs2 h2_4200
       exact head_wp_jump rfl rfl (hJ1 m3 ⟨_, hb3.1, hb3.2.1,
         by rw [hb3.2.2.1, hb2.2.2.1, hac1], by rw [hb3.2.2.2.1, hb2.2.2.2.1, hnc1],
-        by rw [hb3.2.2.2.2, hb2.2.2.2.2, honc1], hs3, hm3⟩)
+        by rw [hb3.2.2.2.2, hb2.2.2.2.2, honc1],
+        by rw [List.getElem?_set_ne (by decide), hnv2],
+        by rw [List.getElem?_set_ne (by decide), hal2],
+        by rw [List.getElem?_set_ne (by decide), hnu2], hs3,
+        fun hinv0 => let ⟨hi, hs⟩ := hsem2 hinv0
+          dk6_inv_origSubset_of_set_irrel hi hs hb3.1 (Or.inr (Or.inl ⟨by decide, by decide⟩)),
+        hm3⟩)
   · have h1_4201 : 4201 < scr1.length := scr_hdr_lt hfit1
     have h1_4202 : 4202 < scr1.length := scr_hdr_lt hfit1
     refine scr_imm_ptr_wp (n := 4202) rfl ?_; dsimp only
@@ -801,6 +1089,11 @@ public theorem shrink_qshuffle_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       (Or.inl ⟨by decide, by decide⟩)
     have hs2 := shrinkInv_set_hdr (idx := 4202) (v := last) hs1 h1_4202
     exact hCont _ m2 hb2.1 hb2.2.1 (by rw [hb2.2.2.1, hac1])
-      (by rw [hb2.2.2.2.1, hnc1]) (by rw [hb2.2.2.2.2, honc1]) hs2 hm2
+      (by rw [hb2.2.2.2.1, hnc1]) (by rw [hb2.2.2.2.2, honc1])
+      (by rw [List.getElem?_set_ne (by decide), hnv1])
+      (by rw [List.getElem?_set_ne (by decide), hal1])
+      (by rw [List.getElem?_set_ne (by decide), hnu1]) hs2
+      (fun hinv0 => let ⟨hi, hs⟩ := hsem1 hinv0
+        dk6_inv_origSubset_of_set_irrel hi hs hb2.1 (Or.inr (Or.inl ⟨by decide, by decide⟩))) hm2
 
 end LeanQbe.T.Examples.Kissat.Proofs.Definition

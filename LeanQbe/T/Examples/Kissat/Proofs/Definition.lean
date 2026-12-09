@@ -110,10 +110,6 @@ public theorem cert : SegCert deps Src.Definition.fns Spec.Definition.specs := b
     hDeps.has (e := ⟨"kissat_find_ite_gate_side", [i64, i32, i32, i32, .bool], [.bool],
         findIteGateSideM8SpecWith defGatesEmpFrame, true⟩)
       (by simp [deps]) (findIteGateSideM8SpecWith_xfree _)
-  have hCert : Γ.Has "kissat_def_certify_unit" defCertifyUnitSpec :=
-    hOwn.has (e := ⟨"kissat_def_certify_unit", [i64, i32, i32, i32, i32, i32], [.bool],
-        defCertifyUnitSpec, true⟩)
-      (by simp [Spec.Definition.specs]) (by unfold defCertifyUnitSpec; xfree)
   have hDefMaxV : Γ.Has "kissat_def_kitten_max_vars" defKittenMaxVarsSpec :=
     hOwn.has (e := ⟨"kissat_def_kitten_max_vars", [i64], [i64],
         defKittenMaxVarsSpec, true⟩)
@@ -179,13 +175,13 @@ public theorem cert : SegCert deps Src.Definition.fns Spec.Definition.specs := b
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_def_kitten_max_vars_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_def_kitten_add_ticks_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_def_kitten_watch_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_def_kitten_assign_wp Γ⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_def_kitten_assign_wp Γ hTicks⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_def_kitten_mtf_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_def_kitten_backtrack_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_def_kitten_propagate_wp Γ hTicks hAssign⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_def_kitten_analyze_clause_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
-      kissat_def_kitten_analyze_wp Γ hAnaCl hBt hMtf hWatch hAssign⟩
+      kissat_def_kitten_analyze_wp Γ hTicks hAnaCl hBt hMtf hWatch hAssign⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_def_kitten_solve_wp Γ hBt hAssign hProp hAna⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_def_kitten_core_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_def_pick_random_wp Γ⟩
@@ -193,7 +189,8 @@ public theorem cert : SegCert deps Src.Definition.fns Spec.Definition.specs := b
       kissat_def_kitten_shrink_and_shuffle_wp Γ hWatch hRand hSolve hCore⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
       kissat_def_kitten_extract_and_solve_wp Γ hDefMaxV hWatch hSolve hCore⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_find_definition_dir_wp Γ hDefMaxV hExtract hShrink hCert⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩,
+      kissat_find_definition_dir_wp Γ hDefMaxV hExtract hShrink hAssignLvl0⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_find_gates_dir_wp Γ hEqDir hAnd hIte hFindDefDir⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Definition

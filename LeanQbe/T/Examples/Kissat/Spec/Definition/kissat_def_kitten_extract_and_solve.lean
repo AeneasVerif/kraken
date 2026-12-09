@@ -51,7 +51,11 @@ open LeanQbe.T.Examples.Kissat.Spec.Gates
           0 < (scr'[fkhNv]?.getD 0#32).toNat ∧
           (scr'[fkhNv]?.getD 0#32).toNat ≤ mv ∧
           (scr'[fkhOrigNc]?.getD 0#32).toNat ≤ 2 * mv ∧
-          (scr'[fkhOrigNc]?.getD 0#32).toNat ≤ (scr'[fkhNc]?.getD 0#32).toNat) →
+          (scr'[fkhOrigNc]?.getD 0#32).toNat ≤ (scr'[fkhNc]?.getD 0#32).toNat ∧
+          DefK6Inv scr' ∧ DefK6CoreUnsat scr' ∧ DefK6MaskCoversCore scr' ∧
+          ∃ exp : Nat → Nat,
+            DefK6OrigMapped vs.arena vs.scratch_buf v.toNat np.toNat nn.toNat exp scr') →
+        (r = 2#64 → DefK6TrivOk vs.arena vs.scratch_buf scr' v.toNat np.toNat nn.toNat) →
         (∀ i < m8PosMask, scr'[i]? = vs.scratch_buf[i]?) →
         (∀ i, 4132 ≤ i → i < fidK6Base → scr'[i]? = vs.scratch_buf[i]?) →
         (Eq (h'.At hp) ⋆ ArrSet h' defExtractArrs vs' ⋆ R) m' →

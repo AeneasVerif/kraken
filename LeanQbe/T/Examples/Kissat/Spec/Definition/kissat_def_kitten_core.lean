@@ -34,6 +34,9 @@ open LeanQbe.T.Examples.Kissat.Spec
             4224 + 37 * mv ≤ idx) →
           scr'[idx]? = scr[idx]?) →
         FidK6BufOk scr' →
+        (DefK6Inv scr →
+          DefK6Inv scr' ∧ DefK6OrigPres scr scr' ∧
+          (scr[fkhIncons]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32 → DefK6CoreUnsat scr')) →
         (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m' → Q () m'
 
 end LeanQbe.T.Examples.Kissat.Spec.Definition
