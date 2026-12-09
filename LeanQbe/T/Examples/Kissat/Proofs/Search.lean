@@ -16,6 +16,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_has_elim_candidate
 public import LeanQbe.T.Examples.Kissat.Spec.Search
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 import LeanQbe.T.Examples.Kissat.Proofs.Search.kissat_preprocess
 import LeanQbe.T.Examples.Kissat.Proofs.Search.kissat_simplify
 import LeanQbe.T.Examples.Kissat.Proofs.Search.kissat_search
@@ -36,6 +37,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Search
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Src.Search
 open LeanQbe.T.Examples.Kissat.Spec.Lucky
 open LeanQbe.T.Examples.Kissat.Spec.Compact
@@ -129,63 +131,30 @@ private structure SearchCallees (Γ : Env) : Prop where
   hParseBody : Γ.Has "kissat_parse_dimacs_body" parseDimacsBodySpec
 
 private theorem searchCallees {Γ : Env} (hDeps : Γ.Sat deps) : SearchCallees Γ where
-  hLucky := has_kissat_lucky fun _ he =>
-    hDeps _ (by simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inl (Or.inl he))))
-  hCompact := has_kissat_compact fun _ he =>
-    hDeps _ (by simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inl (Or.inr he))))
-  hExtend := has_kissat_extend fun _ he =>
-    hDeps _ (by simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inr he)))
-  hCheck := has_kissat_check_model fun _ he =>
-    hDeps _ (by simp only [deps, List.mem_append]; exact Or.inl (Or.inr he))
-  hAnalyze := hDeps.has (e := ⟨"kissat_analyze", [i64], [i64], Spec.Analyze.analyzeSpec, true⟩)
-    (by simp [deps]) Spec.Analyze.analyzeSpec_xfree
-  hReduce := hDeps.has (e := ⟨"kissat_reduce", [i64, .bool], [i64], Spec.Reduce.reduceSpec, true⟩)
-    (by simp [deps]) Spec.Reduce.reduceSpec_xfree
-  hFlush := hDeps.has
-    (e := ⟨"kissat_flush_trail", [i64], [i64], Spec.PropSearch.flushTrailSpec, true⟩)
-    (by simp [deps]) Spec.PropSearch.flushTrailSpec_xfree
-  hHasElim := hDeps.has
-    (e := ⟨"kissat_has_elim_candidates", [i64], [.bool], Spec.Eliminate.hasElimCandidatesSpec,
-      true⟩)
-    (by simp [deps]) Spec.Eliminate.hasElimCandidatesSpec_xfree
-  hProp := hDeps.has (e := ⟨"kissat_search_propagate", [i64], [i64], searchPropagateSpec, true⟩)
-    (by simp [deps]) (by unfold searchPropagateSpec; xfree)
-  hSparse := hDeps.has (e := ⟨"kissat_sparse_collect", [i64], [i64], sparseCollectSpec, true⟩)
-    (by simp [deps]) (by unfold sparseCollectSpec; xfree)
-  hScale := hDeps.has
-    (e := ⟨"kissat_scale_delta_probe", [i64, i64], [i64], scaleDeltaProbeSpec, true⟩)
-    (by simp [deps]) (by unfold scaleDeltaProbeSpec; xfree)
-  hProbe := hDeps.has (e := ⟨"kissat_probe", [i64, .bool], [i64], probeSpec, true⟩)
-    (by simp [deps]) (by unfold probeSpec; xfree)
-  hBack := hDeps.has (e := ⟨"kissat_backtrack", [i64, i64], [], backtrackSpec, true⟩)
-    (by simp [deps]) (by unfold backtrackSpec; xfree)
-  hElim := hDeps.has (e := ⟨"kissat_eliminate", [i64, .bool], [i64], eliminateSpec, true⟩)
-    (by simp [deps]) (by unfold eliminateSpec; xfree)
-  hClassify := hDeps.has (e := ⟨"kissat_classify", [i64], [], m6ScalarUpdateSpec [], true⟩)
-    (by simp [deps]) (by unfold m6ScalarUpdateSpec; xfree)
-  hSetWm := hDeps.has
-    (e := ⟨"kissat_set_watermark", [i64, i64, i64], [], m6ScalarUpdateSpec [i64, i64], true⟩)
-    (by simp [deps]) (by unfold m6ScalarUpdateSpec; xfree)
-  hSwitch := hDeps.has
-    (e := ⟨"kissat_switch_search_mode", [i64], [],
-      searchM6ScalarSpecWith [] empHdrFrame, true⟩)
-    (by simp [deps]) (by unfold searchM6ScalarSpecWith; xfree)
-  hRestarting := hDeps.has (e := ⟨"kissat_restarting", [i64], [i64], restartingSpec, true⟩)
-    (by simp [deps]) (by unfold restartingSpec; xfree)
-  hRestart := hDeps.has (e := ⟨"kissat_restart", [i64], [], restartSpec, true⟩)
-    (by simp [deps]) (by unfold restartSpec; xfree)
-  hReorder := hDeps.has (e := ⟨"kissat_reorder", [i64, i64], [i64], reorderSpec, true⟩)
-    (by simp [deps]) (by unfold reorderSpec; xfree)
-  hRephase := hDeps.has (e := ⟨"kissat_rephase", [i64], [], rephaseSpec, true⟩)
-    (by simp [deps]) (by unfold rephaseSpec; xfree)
-  hDec := hDeps.has (e := ⟨"kissat_decide", [i64], [i64], decideSpec, true⟩)
-    (by simp [deps]) (by unfold decideSpec; xfree)
-  hInit := hDeps.has
-    (e := ⟨"kissat_init_workspace", [i64, i64, i64, i64, i64], [i64], initWorkspaceSpec, true⟩)
-    (by simp [deps]) (by unfold initWorkspaceSpec; xfree)
-  hParseBody := hDeps.has
-    (e := ⟨"kissat_parse_dimacs_body", [i64, i64], [i64], parseDimacsBodySpec, true⟩)
-    (by simp [deps]) (by unfold parseDimacsBodySpec; xfree)
+  hLucky := has_kissat_lucky hDeps.left.left.left.left
+  hCompact := has_kissat_compact hDeps.left.left.left.right
+  hExtend := has_kissat_extend hDeps.left.left.right
+  hCheck := has_kissat_check_model hDeps.left.right
+  hAnalyze := SpecTable.has_at hDeps.right 0 rfl Spec.Analyze.analyzeSpec_xfree
+  hReduce := SpecTable.has_at hDeps.right 1 rfl Spec.Reduce.reduceSpec_xfree
+  hFlush := SpecTable.has_at hDeps.right 2 rfl Spec.PropSearch.flushTrailSpec_xfree
+  hHasElim := SpecTable.has_at hDeps.right 3 rfl Spec.Eliminate.hasElimCandidatesSpec_xfree
+  hProp := SpecTable.has_at hDeps.right 4 rfl (by unfold searchPropagateSpec; xfree)
+  hSparse := SpecTable.has_at hDeps.right 5 rfl (by unfold sparseCollectSpec; xfree)
+  hScale := SpecTable.has_at hDeps.right 6 rfl (by unfold scaleDeltaProbeSpec; xfree)
+  hProbe := SpecTable.has_at hDeps.right 7 rfl (by unfold probeSpec; xfree)
+  hBack := SpecTable.has_at hDeps.right 8 rfl (by unfold backtrackSpec; xfree)
+  hElim := SpecTable.has_at hDeps.right 9 rfl (by unfold eliminateSpec; xfree)
+  hClassify := SpecTable.has_at hDeps.right 10 rfl (by unfold m6ScalarUpdateSpec; xfree)
+  hSetWm := SpecTable.has_at hDeps.right 11 rfl (by unfold m6ScalarUpdateSpec; xfree)
+  hSwitch := SpecTable.has_at hDeps.right 12 rfl (by unfold searchM6ScalarSpecWith; xfree)
+  hRestarting := SpecTable.has_at hDeps.right 13 rfl (by unfold restartingSpec; xfree)
+  hRestart := SpecTable.has_at hDeps.right 14 rfl (by unfold restartSpec; xfree)
+  hReorder := SpecTable.has_at hDeps.right 15 rfl (by unfold reorderSpec; xfree)
+  hRephase := SpecTable.has_at hDeps.right 16 rfl (by unfold rephaseSpec; xfree)
+  hDec := SpecTable.has_at hDeps.right 17 rfl (by unfold decideSpec; xfree)
+  hInit := SpecTable.has_at hDeps.right 18 rfl (by unfold initWorkspaceSpec; xfree)
+  hParseBody := SpecTable.has_at hDeps.right 19 rfl (by unfold parseDimacsBodySpec; xfree)
 
 /-- Top-level segmented soundness certificate for `Src.Search` (`5` functions, `24` deps). -/
 public theorem cert : SegCert deps Src.Search.fns Spec.Search.specs := by

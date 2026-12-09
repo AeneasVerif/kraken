@@ -14,6 +14,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Spec.Probe
 public import LeanQbe.T.Examples.Kissat.Proofs.Probe.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 import LeanQbe.T.Examples.Kissat.Proofs.Probe.Calls
 import LeanQbe.T.Examples.Kissat.Proofs.Probe.kissat_probe_delta_ticks
 import LeanQbe.T.Examples.Kissat.Proofs.Probe.kissat_probe
@@ -38,6 +39,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Probe
 
 open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
@@ -419,21 +421,17 @@ private theorem transRed_implies_with {Γ : Env}
 
 private theorem mkProbeDeps {Γ : Env} (hDeps : Γ.Sat deps) (hOwn : Γ.Sat Spec.Probe.specs) :
     ProbeFramedDeps Γ probeEmpFrame :=
-  have hTiers : Γ.Sat Spec.Tiers.specs := fun e he => hDeps e (by simp [deps, he])
-  have hDense : Γ.Sat Spec.Dense.specs := fun e he => hDeps e (by simp [deps, he])
-  have hPS : Γ.Sat Spec.PropSearch.specs := fun e he => hDeps e (by simp [deps, he])
-  have hTrans : Γ.Sat Spec.Transitive.specs := fun e he => hDeps e (by simp [deps, he])
-  have hF64 : Γ.Sat Spec.Float64.specs := fun e he => hDeps e (by simp [deps, he])
-  have hLim : Γ.Sat Spec.Limits.specs := fun e he => hDeps e (by simp [deps, he])
-  { probeDt := probeDt_implies_hPres <| hOwn.has
-      (e := ⟨"kissat_probe_delta_ticks", [i64, .bool], [i64], probeDeltaTicksSpec, true⟩)
-      (by simp [Spec.Probe.specs]) (by xfree)
+  have hTiers : Γ.Sat Spec.Tiers.specs := hDeps.left.left.left.left.left.left
+  have hDense : Γ.Sat Spec.Dense.specs := hDeps.left.left.left.left.left.right
+  have hPS : Γ.Sat Spec.PropSearch.specs := hDeps.left.left.left.left.right
+  have hTrans : Γ.Sat Spec.Transitive.specs := hDeps.left.left.left.right
+  have hF64 : Γ.Sat Spec.Float64.specs := hDeps.left.left.right
+  have hLim : Γ.Sat Spec.Limits.specs := hDeps.left.right
+  { probeDt := probeDt_implies_hPres <| SpecTable.has_at hOwn 0 rfl (by xfree)
   , delaying := delaying_implies_hPres (Spec.Tiers.has_kissat_delaying hTiers)
   , reduceDelay := reduceDelay_implies_hPres (Spec.Tiers.has_kissat_reduce_delay hTiers)
   , bumpDelay := bumpDelay_implies_hPres (Spec.Tiers.has_kissat_bump_delay hTiers)
-  , extGet64 := extGet64_implies_hPres <| hLim.has
-      (e := ⟨"kissat_ext_get64", [i64, i64], [i64], extGet64Spec, true⟩)
-      (by simp [Spec.Limits.specs]) (by xfree)
+  , extGet64 := extGet64_implies_hPres <| SpecTable.has_at hLim 11 rfl (by xfree)
   , getWm := getWm_implies_probeWm (Spec.Tiers.has_kissat_get_watermark hTiers)
   , setWm := setWm_implies_probeWm (Spec.Tiers.has_kissat_set_watermark hTiers)
   , flushTrail := flushTrail_implies_with (Spec.PropSearch.has_kissat_flush_trail hPS)
@@ -447,39 +445,25 @@ private theorem mkProbeDeps {Γ : Env} (hDeps : Γ.Sat deps) (hOwn : Γ.Sat Spec
   , nlogpown := Spec.Float64.has_kissat_nlogpown hF64
   , f64Mul := Spec.Float64.has_f64u_mul hF64
   , f64ToU64 := Spec.Float64.has_f64u_to_u64 hF64
-  , scaleDeltaProbe := scaleDelta_implies_with <| hDeps.has
-      (e := ⟨"kissat_scale_delta_probe", [i64, i64], [i64], scaleDeltaProbeSpec, true⟩)
-      (by simp [deps, Spec.Limits.specs]) (by xfree)
-  , classify := hDeps.has
-      (e := ⟨"kissat_classify", [i64], [], classifySpecWith probeEmpFrame, true⟩)
-      (by simp [deps]) (classifySpecWith_xfree probeEmpFrame)
-  , congruence := hDeps.has
-      (e := ⟨"kissat_congruence", [i64, i64], [i64],
-        probeDenseCallSpec [i64] true probeEmpFrame, true⟩)
-      (by simp [deps]) (probeDenseCallSpec_xfree [i64] true probeEmpFrame)
-  , substitute := hDeps.has
-      (e := ⟨"kissat_substitute", [i64], [i64], probeSparseM6CallSpec [] probeEmpFrame false, true⟩)
-      (by simp [deps]) (probeSparseM6CallSpec_xfree [] probeEmpFrame false)
-  , backbone := hDeps.has
-      (e := ⟨"kissat_binary_clauses_backbone", [i64, i64], [i64],
-        probeSparseM6CallSpec [i64] probeEmpFrame, true⟩)
-      (by simp [deps]) (probeSparseM6CallSpec_xfree [i64] probeEmpFrame)
-  , vivify := hDeps.has
-      (e := ⟨"kissat_vivify", [i64], [i64], probeSparseM6CallSpec [] probeEmpFrame, true⟩)
-      (by simp [deps]) (probeSparseM6CallSpec_xfree [] probeEmpFrame)
-  , sweep := hDeps.has
-      (e := ⟨"kissat_sweep", [i64, i64, i64], [i64],
-        probeDenseCallSpec [i64, i64] true probeEmpFrame, true⟩)
-      (by simp [deps]) (probeDenseCallSpec_xfree [i64, i64] true probeEmpFrame)
-  , factor := hDeps.has
-      (e := ⟨"kissat_factor", [i64, i64], [i64],
-        probeDenseCallSpec [i64] false probeEmpFrame, true⟩)
-      (by simp [deps]) (probeDenseCallSpec_xfree [i64] false probeEmpFrame) }
+  , scaleDeltaProbe := scaleDelta_implies_with <| SpecTable.has_at hLim 3 rfl (by xfree)
+  , classify := SpecTable.has_at hDeps.right 0 rfl (classifySpecWith_xfree probeEmpFrame)
+  , congruence := SpecTable.has_at hDeps.right 1 rfl
+      (probeDenseCallSpec_xfree [i64] true probeEmpFrame)
+  , substitute := SpecTable.has_at hDeps.right 2 rfl
+      (probeSparseM6CallSpec_xfree [] probeEmpFrame false)
+  , backbone := SpecTable.has_at hDeps.right 3 rfl
+      (probeSparseM6CallSpec_xfree [i64] probeEmpFrame)
+  , vivify := SpecTable.has_at hDeps.right 4 rfl
+      (probeSparseM6CallSpec_xfree [] probeEmpFrame)
+  , sweep := SpecTable.has_at hDeps.right 5 rfl
+      (probeDenseCallSpec_xfree [i64, i64] true probeEmpFrame)
+  , factor := SpecTable.has_at hDeps.right 6 rfl
+      (probeDenseCallSpec_xfree [i64] false probeEmpFrame) }
 
 public theorem cert : SegCert deps Src.Probe.fns Spec.Probe.specs := by
   intro Γ hDeps hOwn
   have pdeps := mkProbeDeps hDeps hOwn
-  have hTiers : Γ.Sat Spec.Tiers.specs := fun e he => hDeps e (by simp [deps, he])
+  have hTiers : Γ.Sat Spec.Tiers.specs := hDeps.left.left.left.left.left.left
   simp only [Src.Probe.fns, Spec.Probe.specs]
   refine ⟨?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,

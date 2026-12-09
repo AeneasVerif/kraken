@@ -14,6 +14,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Congruence
 public import LeanQbe.T.Examples.Kissat.Src.Congruence
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.kissat_congruence_find
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.kissat_congruence_merge
@@ -69,6 +70,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Spec.Congruence
 open LeanQbe.T.Examples.Kissat.Src.Congruence
 
@@ -91,229 +93,108 @@ public theorem specs_noExit :
 /-- Canonical upward-only `39`-function segment certificate for `Kissat.Src.Congruence`. -/
 public theorem cert : SegCert deps Src.Congruence.fns Spec.Congruence.specs := by
   intro Γ hDeps hOwn
+  have hArena : Γ.Sat Spec.Arena.specs := hDeps.left.left.left.left.left
+  have hClause : Γ.Sat Spec.Clause.specs := hDeps.left.left.left.left.right
+  have hCollect : Γ.Sat Spec.Collect.specs := hDeps.left.left.left.right
+  have hLimits : Γ.Sat Spec.Limits.specs := hDeps.left.left.right
+  have hWatch : Γ.Sat Spec.Watch.specs := hDeps.left.right
+  have hDense : Γ.Sat Spec.Dense.specs := hDeps.right
   have hNext : Γ.Has "kissat_arena_next" Spec.Arena.arenaNextSpec :=
-    Env.Sat.has hDeps
-      (e := ⟨"kissat_arena_next", [i64, i32], [i32], Spec.Arena.arenaNextSpec, true⟩)
-      (by simp [deps, Spec.Arena.specs]) (by xfree)
+    SpecTable.has_at hArena 0 rfl (by xfree)
   have hAddUnit : Γ.Has "kissat_assign_unit" Spec.Clause.assignUnitSpec :=
-    Env.Sat.has hDeps
-      (e := ⟨"kissat_assign_unit", [i64, i32], [.bool], Spec.Clause.assignUnitSpec, true⟩)
-      (by simp [deps, Spec.Clause.specs]) (by xfree)
+    SpecTable.has_at hClause 4 rfl (by xfree)
   have hAddBin : Γ.Has "kissat_new_binary_clause" Spec.Clause.addBinTopSpec :=
-    Env.Sat.has hDeps
-      (e := ⟨"kissat_new_binary_clause", [i64, i32, i32], [i64],
-        Spec.Clause.addBinTopSpec, true⟩)
-      (by simp [deps, Spec.Clause.specs]) (by xfree)
+    SpecTable.has_at hClause 3 rfl (by xfree)
   have hFlush : Γ.Has "kissat_flush_binary_watches" Spec.Collect.flushBinaryWatchesSpec :=
-    Env.Sat.has hDeps
-      (e := ⟨"kissat_flush_binary_watches", [i64], [], Spec.Collect.flushBinaryWatchesSpec, true⟩)
-      (by simp [deps, Spec.Collect.specs]) (by xfree)
+    SpecTable.has_at hCollect 9 rfl (by xfree)
   have hSort : Γ.Has "kissat_sort_u32" Spec.Limits.sortU32Spec :=
-    Env.Sat.has hDeps
-      (e := ⟨"kissat_sort_u32", [i64, i32], [], Spec.Limits.sortU32Spec, true⟩)
-      (by simp [deps, Spec.Limits.specs]) (by xfree)
+    SpecTable.has_at hLimits 7 rfl (by xfree)
   have hHasBin : Γ.Has "kissat_has_binary" Spec.Watch.hasBinarySpec :=
-    Env.Sat.has hDeps
-      (e := ⟨"kissat_has_binary", [i64, i32, i32], [.bool], Spec.Watch.hasBinarySpec, true⟩)
-      (by simp [deps, Spec.Watch.specs]) (by xfree)
+    SpecTable.has_at hWatch 9 rfl (by xfree)
   have hWatchPush : Γ.Has "kissat_push_watch" Spec.Watch.pushWatchSpec :=
-    Env.Sat.has hDeps
-      (e := ⟨"kissat_push_watch", [i64, i32, i32, i32, i32], [.bool],
-        Spec.Watch.pushWatchSpec, true⟩)
-      (by simp [deps, Spec.Watch.specs]) (by xfree)
+    SpecTable.has_at hWatch 6 rfl (by xfree)
   have hDefrag : Γ.Has "kissat_defrag_vectors" Spec.Watch.defragVectorsSpec :=
-    Env.Sat.has hDeps
-      (e := ⟨"kissat_defrag_vectors", [i64], [], Spec.Watch.defragVectorsSpec, true⟩)
-      (by simp [deps, Spec.Watch.specs]) (by xfree)
+    SpecTable.has_at hWatch 5 rfl (by xfree)
   have hSortBin : Γ.Has "kissat_sort_binary_watches" Spec.Watch.sortBinaryWatchesSpec :=
-    Env.Sat.has hDeps
-      (e := ⟨"kissat_sort_binary_watches", [i64], [], Spec.Watch.sortBinaryWatchesSpec, true⟩)
-      (by simp [deps, Spec.Watch.specs]) (by xfree)
+    SpecTable.has_at hWatch 13 rfl (by xfree)
   have hDenseProp : Γ.Has "kissat_dense_propagate" Spec.Dense.densePropagateSpec :=
-    Env.Sat.has hDeps
-      (e := ⟨"kissat_dense_propagate", [i64], [.bool],
-        Spec.Dense.densePropagateSpec, true⟩)
-      (by simp [deps, Spec.Dense.specs]) (by xfree)
+    SpecTable.has_at hDense 8 rfl (by xfree)
   have hFind : Γ.Has "kissat_congruence_find" congFindSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_find", [i64, i32], [i32], congFindSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congFindSpec_xfree
+    SpecTable.has_at hOwn 0 rfl congFindSpec_xfree
   have hMerge : Γ.Has "kissat_congruence_merge" congMergeSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_merge", [i64, i32, i32], [.bool], congMergeSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congMergeSpec_xfree
+    SpecTable.has_at hOwn 1 rfl congMergeSpec_xfree
   have hMark : Γ.Has "kissat_congruence_mark_trail" congMarkTrailSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_mark_trail", [i64, i64, i32], [], congMarkTrailSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congMarkTrailSpec_xfree
+    SpecTable.has_at hOwn 2 rfl congMarkTrailSpec_xfree
   have hUnit : Γ.Has "kissat_congruence_unit_fold" congUnitFoldSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_unit_fold", [i64, i32, i32], [i64], congUnitFoldSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congUnitFoldSpec_xfree
+    SpecTable.has_at hOwn 3 rfl congUnitFoldSpec_xfree
   have hEnq : Γ.Has "kissat_congruence_enqueue_var" congEnqVarSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_enqueue_var", [i64, i64, i32], [], congEnqVarSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congEnqVarSpec_xfree
+    SpecTable.has_at hOwn 4 rfl congEnqVarSpec_xfree
   have hEquiv : Γ.Has "kissat_congruence_equiv_fold" congEquivFoldSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_equiv_fold", [i64, i32, i32, i32], [i64],
-        congEquivFoldSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congEquivFoldSpec_xfree
+    SpecTable.has_at hOwn 5 rfl congEquivFoldSpec_xfree
   have hEvalEquiv : Γ.Has "kissat_congruence_eval_equiv" congEvalEquivSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_eval_equiv", [i64, i32, i32, i32, i64], [i64],
-        congEvalEquivSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congEvalEquivSpec_xfree
+    SpecTable.has_at hOwn 6 rfl congEvalEquivSpec_xfree
   have hEmitXor : Γ.Has "kissat_congruence_emit_xor" congEmitXorSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_emit_xor", [i64, i64, i32, i32, i32], [i64],
-        congEmitXorSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congEmitXorSpec_xfree
+    SpecTable.has_at hOwn 7 rfl congEmitXorSpec_xfree
   have hHasClK : Γ.Has "kissat_congruence_has_clause_k" congHasClauseKSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_has_clause_k", [i64, i32, i64, i64], [.bool],
-        congHasClauseKSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congHasClauseKSpec_xfree
+    SpecTable.has_at hOwn 8 rfl congHasClauseKSpec_xfree
   have hEmitXor4 : Γ.Has "kissat_congruence_emit_xor4" congEmitXor4Spec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_emit_xor4", [i64, i64, i32, i32, i32, i32], [i64],
-        congEmitXor4Spec, true⟩)
-      (by simp [Spec.Congruence.specs]) congEmitXor4Spec_xfree
+    SpecTable.has_at hOwn 9 rfl congEmitXor4Spec_xfree
   have hExtractXorK : Γ.Has "kissat_congruence_extract_xor_k" congExtractXorKSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_extract_xor_k", [i64, i64, i64, i64, i64, i64], [i64],
-        congExtractXorKSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congExtractXorKSpec_xfree
+    SpecTable.has_at hOwn 10 rfl congExtractXorKSpec_xfree
   have hTryXorIte : Γ.Has "kissat_congruence_try_xor_ite" congTryXorIteSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_try_xor_ite", [i64, i64, i32, i64, i64, i64], [i64],
-        congTryXorIteSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congTryXorIteSpec_xfree
+    SpecTable.has_at hOwn 11 rfl congTryXorIteSpec_xfree
   have hCountBins : Γ.Has "kissat_congruence_count_binaries" congCountBinsSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_count_binaries", [i64], [], congCountBinsSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congCountBinsSpec_xfree
+    SpecTable.has_at hOwn 12 rfl congCountBinsSpec_xfree
   have hMatchBin : Γ.Has "kissat_congruence_match_binary" congMatchBinarySpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_match_binary", [i64, i32, i32, i32], [.bool],
-        congMatchBinarySpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congMatchBinarySpec_xfree
+    SpecTable.has_at hOwn 13 rfl congMatchBinarySpec_xfree
   have hSiftLex : Γ.Has "kissat_congruence_sift_lex_pairs" congSiftLexPairsSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_sift_lex_pairs", [i64, i64, i64], [],
-        congSiftLexPairsSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congSiftLexPairsSpec_xfree
+    SpecTable.has_at hOwn 14 rfl congSiftLexPairsSpec_xfree
   have hSortLex : Γ.Has "kissat_congruence_sort_lex_pairs" congSortLexPairsSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_sort_lex_pairs", [i64, i64], [],
-        congSortLexPairsSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congSortLexPairsSpec_xfree
+    SpecTable.has_at hOwn 15 rfl congSortLexPairsSpec_xfree
   have hBin : Γ.Has "kissat_congruence_extract_binaries" congExtractBinariesSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_extract_binaries", [i64, i64], [i64],
-        congExtractBinariesSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congExtractBinariesSpec_xfree
+    SpecTable.has_at hOwn 16 rfl congExtractBinariesSpec_xfree
   have hUnits : Γ.Has "kissat_congruence_find_units_equivs" congFindUnitsEquivsSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_find_units_equivs", [i64, i64], [i64],
-        congFindUnitsEquivsSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congFindUnitsEquivsSpec_xfree
+    SpecTable.has_at hOwn 17 rfl congFindUnitsEquivsSpec_xfree
   have hExtAnd : Γ.Has "kissat_congruence_extract_and_clause" congExtractAndClauseSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_extract_and_clause", [i64, i32, i64, i64, i64], [i64],
-        congExtractAndClauseSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congExtractAndClauseSpec_xfree
+    SpecTable.has_at hOwn 18 rfl congExtractAndClauseSpec_xfree
   have hFid : Γ.Has "kissat_congruence_extract_gates" congExtractGatesSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_extract_gates", [i64, i64, i64, i64], [i64],
-        congExtractGatesSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congExtractGatesSpec_xfree
+    SpecTable.has_at hOwn 19 rfl congExtractGatesSpec_xfree
   have hAndMatch : Γ.Has "kissat_congruence_match_and" congMatchAndSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_match_and", [i64, i32, i32, .bool], [.bool],
-        congMatchAndSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congMatchAndSpec_xfree
+    SpecTable.has_at hOwn 20 rfl congMatchAndSpec_xfree
   have hXorMatch : Γ.Has "kissat_congruence_match_xor" congMatchXorSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_match_xor", [i64, i32, i32, .bool], [i32],
-        congMatchXorSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congMatchXorSpec_xfree
+    SpecTable.has_at hOwn 21 rfl congMatchXorSpec_xfree
   have hHtRemove : Γ.Has "kissat_congruence_ht_remove" congHtRemoveSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_ht_remove", [i64, i64, i64, i64, i64], [],
-        congHtRemoveSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congHtRemoveSpec_xfree
+    SpecTable.has_at hOwn 22 rfl congHtRemoveSpec_xfree
   have hEval : Γ.Has "kissat_congruence_eval_gate" congEvalGateSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_eval_gate", [i64, i64, i64, i64, i32, i64], [i64],
-        congEvalGateSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congEvalGateSpec_xfree
+    SpecTable.has_at hOwn 23 rfl congEvalGateSpec_xfree
   have hWorkExt : Γ.Has "kissat_congruence_worklist_extract" congWorklistExtractSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_worklist_extract", [i64, i64, i64, i64], [i64],
-        congWorklistExtractSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congWorklistExtractSpec_xfree
+    SpecTable.has_at hOwn 24 rfl congWorklistExtractSpec_xfree
   have hWorkMrg : Γ.Has "kissat_congruence_worklist_merge" congWorklistMergeSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_worklist_merge", [i64, i64, i64, i64], [i64],
-        congWorklistMergeSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congWorklistMergeSpec_xfree
+    SpecTable.has_at hOwn 25 rfl congWorklistMergeSpec_xfree
   have hSiftPairs : Γ.Has "kissat_congruence_sift_pairs" congSiftPairsSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_sift_pairs", [i64, i64, i64], [], congSiftPairsSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congSiftPairsSpec_xfree
+    SpecTable.has_at hOwn 26 rfl congSiftPairsSpec_xfree
   have hSortPairs : Γ.Has "kissat_congruence_sort_pairs" congSortPairsSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_sort_pairs", [i64, i64], [], congSortPairsSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congSortPairsSpec_xfree
+    SpecTable.has_at hOwn 27 rfl congSortPairsSpec_xfree
   have hFwd : Γ.Has "kissat_congruence_forward_subsume" congFwdSubsumeSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_forward_subsume", [i64, i64], [i64],
-        congFwdSubsumeSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congFwdSubsumeSpec_xfree
+    SpecTable.has_at hOwn 28 rfl congFwdSubsumeSpec_xfree
   have hU64Sift : Γ.Has "kissat_congruence_u64_sift" congU64SiftSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_u64_sift", [i64, i64, i64], [], congU64SiftSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congU64SiftSpec_xfree
+    SpecTable.has_at hOwn 29 rfl congU64SiftSpec_xfree
   have hU64Sort : Γ.Has "kissat_congruence_u64_sort" congU64SortSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_u64_sort", [i64, i64], [], congU64SortSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congU64SortSpec_xfree
+    SpecTable.has_at hOwn 30 rfl congU64SortSpec_xfree
   have hBsearch : Γ.Has "kissat_congruence_bsearch_u64" congBsearchU64Spec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_bsearch_u64", [i64, i64, i64, i64], [.bool],
-        congBsearchU64Spec, true⟩)
-      (by simp [Spec.Congruence.specs]) congBsearchU64Spec_xfree
+    SpecTable.has_at hOwn 31 rfl congBsearchU64Spec_xfree
   have hCopy : Γ.Has "kissat_congruence_copy_condbin" congCopyCondbinSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_copy_condbin", [i64, i32, i64, i64], [i64],
-        congCopyCondbinSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congCopyCondbinSpec_xfree
+    SpecTable.has_at hOwn 32 rfl congCopyCondbinSpec_xfree
   have hEx : Γ.Has "kissat_congruence_extract_condeq" congExtractCondeqSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_extract_condeq", [i64, i64, i64, i64], [i64],
-        congExtractCondeqSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congExtractCondeqSpec_xfree
+    SpecTable.has_at hOwn 33 rfl congExtractCondeqSpec_xfree
   have hMergeCondeq : Γ.Has "kissat_congruence_merge_condeq" congMergeCondeqSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_merge_condeq", [i64, i32, i64, i64, i32, i32], [i32],
-        congMergeCondeqSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congMergeCondeqSpec_xfree
+    SpecTable.has_at hOwn 34 rfl congMergeCondeqSpec_xfree
   have hIte : Γ.Has "kissat_congruence_extract_ites" congExtractItesSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_extract_ites", [i64, i32, i32, i64], [i32],
-        congExtractItesSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congExtractItesSpec_xfree
+    SpecTable.has_at hOwn 35 rfl congExtractItesSpec_xfree
   have hSave : Γ.Has "kissat_cong_save_clear_bins" congSaveClearBinsSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_cong_save_clear_bins", [i64, i64, i64], [i64],
-        congSaveClearBinsSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congSaveClearBinsSpec_xfree
+    SpecTable.has_at hOwn 36 rfl congSaveClearBinsSpec_xfree
   have hRestore : Γ.Has "kissat_cong_restore_bins" congRestoreBinsSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_cong_restore_bins", [i64, i64, i64], [],
-        congRestoreBinsSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congRestoreBinsSpec_xfree
+    SpecTable.has_at hOwn 37 rfl congRestoreBinsSpec_xfree
   unfold Src.Congruence.fns Spec.Congruence.specs
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
     ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,

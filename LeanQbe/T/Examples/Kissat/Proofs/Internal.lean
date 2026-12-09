@@ -28,6 +28,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_init_workspace
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_init_fresh_variable
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_classify
 public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 
 /-!
 # Canonical FrameCalc Certification Hub for `Internal` (`Proofs.Internal`)
@@ -42,6 +43,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Internal
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Src.Internal
 open LeanQbe.T.Examples.Kissat.Spec.Internal
 
@@ -91,71 +93,71 @@ public theorem fullSpecs_sigs :
 
 public theorem mem_kissat_zero_tables_part1 :
     ⟨"kissat_zero_tables_part1", [i64], [], kissatZeroTables1Spec, true⟩ ∈
-      Spec.Internal.specs := by
-  simp [Spec.Internal.specs]
+      Spec.Internal.specs :=
+  List.mem_of_getElem? (i := 0) rfl
 
 public theorem mem_kissat_zero_tables_part2 :
     ⟨"kissat_zero_tables_part2", [i64], [], kissatZeroTables2Spec, true⟩ ∈
-      Spec.Internal.specs := by
-  simp [Spec.Internal.specs]
+      Spec.Internal.specs :=
+  List.mem_of_getElem? (i := 1) rfl
 
 public theorem mem_kissat_fixed_bytes :
-    ⟨"kissat_fixed_bytes", [i64], [i64], kissatFixedBytesSpec, true⟩ ∈ Spec.Internal.specs := by
-  simp [Spec.Internal.specs]
+    ⟨"kissat_fixed_bytes", [i64], [i64], kissatFixedBytesSpec, true⟩ ∈ Spec.Internal.specs :=
+  List.mem_of_getElem? (i := 2) rfl
 
 public theorem mem_kissat_init_ptrs :
     ⟨"kissat_init_ptrs", [i64, i64, i64], [], kissatInitPtrsSpec, true⟩ ∈
-      Spec.Internal.specs := by
-  simp [Spec.Internal.specs]
+      Spec.Internal.specs :=
+  List.mem_of_getElem? (i := 3) rfl
 
 public theorem mem_kissat_init_header :
     ⟨"kissat_init_header", [i64, i64, i64, i64], [], kissatInitHeaderSpec, true⟩ ∈
-      Spec.Internal.specs := by
-  simp [Spec.Internal.specs]
+      Spec.Internal.specs :=
+  List.mem_of_getElem? (i := 4) rfl
 
 public theorem mem_kissat_calc_max_vars :
     ⟨"kissat_calc_max_vars", [i64, i64, i64, i64], [i64], kissatCalcMaxVarsSpec, true⟩ ∈
-      Spec.Internal.specs := by
-  simp [Spec.Internal.specs]
+      Spec.Internal.specs :=
+  List.mem_of_getElem? (i := 5) rfl
 
 public theorem mem_kissat_calc_extend_cap :
     ⟨"kissat_calc_extend_cap", [i64], [i64], kissatCalcExtendCapSpec, true⟩ ∈
-      Spec.Internal.specs := by
-  simp [Spec.Internal.specs]
+      Spec.Internal.specs :=
+  List.mem_of_getElem? (i := 6) rfl
 
 public theorem mem_kissat_calc_scratch_cap :
     ⟨"kissat_calc_scratch_cap", [i64], [i64], kissatCalcScratchCapSpec, true⟩ ∈
-      Spec.Internal.specs := by
-  simp [Spec.Internal.specs]
+      Spec.Internal.specs :=
+  List.mem_of_getElem? (i := 7) rfl
 
 public theorem mem_kissat_init_arenas :
     ⟨"kissat_init_arenas", [i64, i64, i64, i64], [], kissatInitArenasSpec, true⟩ ∈
-      Spec.Internal.specs := by
-  simp [Spec.Internal.specs]
+      Spec.Internal.specs :=
+  List.mem_of_getElem? (i := 8) rfl
 
 public theorem mem_kissat_init_state_impl :
     ⟨"kissat_init_state_impl", [i64, i64, i64, i64, i64], [.bool],
-      kissatInitStateImplSpec, true⟩ ∈ Spec.Internal.specs := by
-  simp [Spec.Internal.specs]
+      kissatInitStateImplSpec, true⟩ ∈ Spec.Internal.specs :=
+  List.mem_of_getElem? (i := 9) rfl
 
 public theorem mem_kissat_init_state :
     ⟨"kissat_init_state", [i64, i64, i64, i64, i64], [.bool],
-      kissatInitStateSpec, true⟩ ∈ Spec.Internal.specs := by
-  simp [Spec.Internal.specs]
+      kissatInitStateSpec, true⟩ ∈ Spec.Internal.specs :=
+  List.mem_of_getElem? (i := 10) rfl
 
 public theorem mem_kissat_init_workspace :
     ⟨"kissat_init_workspace", [i64, i64, i64, i64, i64], [i64],
-      kissatInitWorkspaceSpec, true⟩ ∈ Spec.Internal.specs := by
-  simp [Spec.Internal.specs]
+      kissatInitWorkspaceSpec, true⟩ ∈ Spec.Internal.specs :=
+  List.mem_of_getElem? (i := 11) rfl
 
 public theorem mem_kissat_init_fresh_variable :
     ⟨"kissat_init_fresh_variable", [i64, i32], [],
-      kissatInitFreshVariableSpec, true⟩ ∈ Spec.Internal.specs := by
-  simp [Spec.Internal.specs]
+      kissatInitFreshVariableSpec, true⟩ ∈ Spec.Internal.specs :=
+  List.mem_of_getElem? (i := 12) rfl
 
 public theorem mem_kissat_classify :
-    ⟨"kissat_classify", [i64], [], kissatClassifySpec, true⟩ ∈ Spec.Internal.specs := by
-  simp [Spec.Internal.specs]
+    ⟨"kissat_classify", [i64], [], kissatClassifySpec, true⟩ ∈ Spec.Internal.specs :=
+  List.mem_of_getElem? (i := 13) rfl
 
 public theorem has_kissat_zero_tables_part1 {Γ : Env} (h : Γ.Sat Spec.Internal.specs) :
     Γ.Has "kissat_zero_tables_part1" kissatZeroTables1Spec :=
@@ -229,9 +231,7 @@ public theorem cert : SegCert Spec.Internal.deps Src.Internal.fns Spec.Internal.
   have hDown := Spec.Heap.has_kissat_bubble_down hHeap
   have hPush := Spec.Heap.has_kissat_push_heap hHeap
   have hMark : Γ.Has "kissat_mark_added_literal" Spec.Limits.markAddedLiteralSpec :=
-    Env.Sat.has hLimits
-      (e := ⟨"kissat_mark_added_literal", [i64, i32], [], Spec.Limits.markAddedLiteralSpec, true⟩)
-      (by simp [Spec.Limits.specs]) (by xfree)
+    SpecTable.has_at hLimits 14 rfl (by xfree)
   have hTiersInit := Spec.Tiers.has_kissat_tiers_init hTiers
   have hZt1 := has_kissat_zero_tables_part1 hrows
   have hZt2 := has_kissat_zero_tables_part2 hrows
@@ -278,52 +278,30 @@ public theorem fullCert : SegCert Spec.Internal.deps Src.Internal.fns Spec.Inter
   have hDown := Spec.Heap.has_kissat_bubble_down hHeap
   have hPush := Spec.Heap.has_kissat_push_heap hHeap
   have hMark : Γ.Has "kissat_mark_added_literal" Spec.Limits.markAddedLiteralSpec :=
-    Env.Sat.has hLimits
-      (e := ⟨"kissat_mark_added_literal", [i64, i32], [], Spec.Limits.markAddedLiteralSpec, true⟩)
-      (by simp [Spec.Limits.specs]) (by xfree)
+    SpecTable.has_at hLimits 14 rfl (by xfree)
   have hTiersInit := Spec.Tiers.has_kissat_tiers_init hTiers
   have hZt1 : Γ.Has "kissat_zero_tables_part1" kissatZeroTables1Spec :=
-    Env.Sat.has hrows (e := ⟨"kissat_zero_tables_part1", [i64], [], kissatZeroTables1Spec, true⟩)
-      (by simp [Spec.Internal.fullSpecs]) kissatZeroTables1Spec_xfree
+    SpecTable.has_at hrows 0 rfl kissatZeroTables1Spec_xfree
   have hZt2 : Γ.Has "kissat_zero_tables_part2" kissatZeroTables2Spec :=
-    Env.Sat.has hrows (e := ⟨"kissat_zero_tables_part2", [i64], [], kissatZeroTables2Spec, true⟩)
-      (by simp [Spec.Internal.fullSpecs]) kissatZeroTables2Spec_xfree
+    SpecTable.has_at hrows 1 rfl kissatZeroTables2Spec_xfree
   have hFixed : Γ.Has "kissat_fixed_bytes" kissatFixedBytesSpec :=
-    Env.Sat.has hrows (e := ⟨"kissat_fixed_bytes", [i64], [i64], kissatFixedBytesSpec, true⟩)
-      (by simp [Spec.Internal.fullSpecs]) kissatFixedBytesSpec_xfree
+    SpecTable.has_at hrows 2 rfl kissatFixedBytesSpec_xfree
   have hPtrs : Γ.Has "kissat_init_ptrs" kissatInitPtrsSpec :=
-    Env.Sat.has hrows (e := ⟨"kissat_init_ptrs", [i64, i64, i64], [], kissatInitPtrsSpec, true⟩)
-      (by simp [Spec.Internal.fullSpecs]) kissatInitPtrsSpec_xfree
+    SpecTable.has_at hrows 3 rfl kissatInitPtrsSpec_xfree
   have hInitHdr : Γ.Has "kissat_init_header" kissatInitHeaderSpec :=
-    Env.Sat.has hrows
-      (e := ⟨"kissat_init_header", [i64, i64, i64, i64], [], kissatInitHeaderSpec, true⟩)
-      (by simp [Spec.Internal.fullSpecs]) kissatInitHeaderSpec_xfree
+    SpecTable.has_at hrows 4 rfl kissatInitHeaderSpec_xfree
   have hMaxV : Γ.Has "kissat_calc_max_vars" kissatCalcMaxVarsSpec :=
-    Env.Sat.has hrows
-      (e := ⟨"kissat_calc_max_vars", [i64, i64, i64, i64], [i64], kissatCalcMaxVarsSpec, true⟩)
-      (by simp [Spec.Internal.fullSpecs]) kissatCalcMaxVarsSpec_xfree
+    SpecTable.has_at hrows 5 rfl kissatCalcMaxVarsSpec_xfree
   have hExt : Γ.Has "kissat_calc_extend_cap" kissatCalcExtendCapSpec :=
-    Env.Sat.has hrows
-      (e := ⟨"kissat_calc_extend_cap", [i64], [i64], kissatCalcExtendCapSpec, true⟩)
-      (by simp [Spec.Internal.fullSpecs]) kissatCalcExtendCapSpec_xfree
+    SpecTable.has_at hrows 6 rfl kissatCalcExtendCapSpec_xfree
   have hScr : Γ.Has "kissat_calc_scratch_cap" kissatCalcScratchCapSpec :=
-    Env.Sat.has hrows
-      (e := ⟨"kissat_calc_scratch_cap", [i64], [i64], kissatCalcScratchCapSpec, true⟩)
-      (by simp [Spec.Internal.fullSpecs]) kissatCalcScratchCapSpec_xfree
+    SpecTable.has_at hrows 7 rfl kissatCalcScratchCapSpec_xfree
   have hArenas : Γ.Has "kissat_init_arenas" kissatInitArenasSpec :=
-    Env.Sat.has hrows
-      (e := ⟨"kissat_init_arenas", [i64, i64, i64, i64], [], kissatInitArenasSpec, true⟩)
-      (by simp [Spec.Internal.fullSpecs]) kissatInitArenasSpec_xfree
+    SpecTable.has_at hrows 8 rfl kissatInitArenasSpec_xfree
   have hImpl : Γ.Has "kissat_init_state_impl" kissatInitStateImplSpec :=
-    Env.Sat.has hrows
-      (e := ⟨"kissat_init_state_impl", [i64, i64, i64, i64, i64], [.bool],
-        kissatInitStateImplSpec, true⟩)
-      (by simp [Spec.Internal.fullSpecs]) kissatInitStateImplSpec_xfree
+    SpecTable.has_at hrows 9 rfl kissatInitStateImplSpec_xfree
   have hInitState : Γ.Has "kissat_init_state" kissatInitStateSpec :=
-    Env.Sat.has hrows
-      (e := ⟨"kissat_init_state", [i64, i64, i64, i64, i64], [.bool],
-        kissatInitStateSpec, true⟩)
-      (by simp [Spec.Internal.fullSpecs]) kissatInitStateSpec_xfree
+    SpecTable.has_at hrows 10 rfl kissatInitStateSpec_xfree
   exact ⟨SpecEntry.Impl.of (kissat_zero_tables_part1_wp Γ),
          SpecEntry.Impl.of (kissat_zero_tables_part2_wp Γ),
          SpecEntry.Impl.of (kissat_fixed_bytes_wp Γ),
