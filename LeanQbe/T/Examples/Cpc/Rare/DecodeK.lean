@@ -52,16 +52,14 @@ open LeanQbe.T.Native
 open LeanQbe.T.Examples.Cpc
 open LeanQbe.T.Examples.Cpc.Wire
 
-@[expose] public section
-
 /-! ## 1. Byte-List Codec (`encode`, `decode`), ROM Slices, & `decodeRuleK` -/
 
 /-- Encode a single RARE `Rule` into its canonical little-endian `List UInt8` bytecode. -/
-def encode (r : Rule) : List UInt8 :=
+@[expose] public def encode (r : Rule) : List UInt8 :=
   wordsToByteListLE (encodeInstrsWords (compileRuleInstrs r))
 
 /-- Decode a single RARE `Rule` from a little-endian `List UInt8` bytecode slice. -/
-def decode (code : List UInt8) : Option Rule :=
+@[expose] public def decode (code : List UInt8) : Option Rule :=
   match byteListToWordsLE code with
   | some ws =>
     match decodeInstrsWords ws with
@@ -71,13 +69,13 @@ def decode (code : List UInt8) : Option Rule :=
 
 /-- Linear word-level little-endian `Nat` value of `List UInt32` (base case of
 `wordsLittleEndianDac`). -/
-def wordsLittleEndianSeq : List UInt32 → Nat
+@[expose] public def wordsLittleEndianSeq : List UInt32 → Nat
   | [] => 0
   | w :: ws => Nat.add w.toNat (Nat.shiftLeft (wordsLittleEndianSeq ws) 32)
 
 /-- `O(log N)`-depth divide-and-conquer little-endian `Nat` encoder over `List UInt32`
 (keeps elaborator/kernel recursion depth `≤ 16` up to `65,536` words = `256 KiB` ROMs). -/
-def wordsLittleEndianDac : Nat → List UInt32 → Nat
+@[expose] public def wordsLittleEndianDac : Nat → List UInt32 → Nat
   | 0, ws => wordsLittleEndianSeq ws
   | d + 1, ws =>
     match ws with
@@ -90,24 +88,24 @@ def wordsLittleEndianDac : Nat → List UInt32 → Nat
       Nat.add lo (Nat.shiftLeft hi (Nat.mul 32 mid))
 
 /-- Encode `List UInt32` directly into a length-sentineled `SizedBytes` in `O(log N)` depth. -/
-def encodeWordsSizedFast (ws : List UInt32) : SizedBytes :=
+@[expose] public def encodeWordsSizedFast (ws : List UInt32) : SizedBytes :=
   ⟨Nat.mul 4 ws.length,
    Nat.add (wordsLittleEndianDac 16 ws) (Nat.shiftLeft 1 (Nat.mul 32 ws.length))⟩
 
 /-- Encode a single RARE `Rule` directly into a length-sentineled `SizedBytes` literal. -/
-def encodeSized (r : Rule) : SizedBytes :=
+@[expose] public def encodeSized (r : Rule) : SizedBytes :=
   encodeWordsSizedFast (encodeInstrsWords (compileRuleInstrs r))
 
 /-- Canonical 4-word empty `"CPCR"` ROM word list (`0` rules, `0` code words). -/
-def emptyRomWords : List UInt32 :=
+@[expose] public def emptyRomWords : List UInt32 :=
   [Wire.romMagic, Wire.formatVersion, 0, 0]
 
 /-- Canonical 16-byte empty `"CPCR"` ROM (`0` rules, `0` code words). -/
-def emptyRomBytes : List UInt8 :=
+@[expose] public def emptyRomBytes : List UInt8 :=
   wordsToByteListLE emptyRomWords
 
 /-- Pure `List UInt32` `"CPCR"` ROM word encoder. -/
-def encodeRomWords (rules : List Rule) : List UInt32 :=
+@[expose] public def encodeRomWords (rules : List Rule) : List UInt32 :=
   if rules.length < 4294967296 then
     match buildRomSections 0 rules with
     | some (idxWords, codeWords) =>
@@ -119,13 +117,13 @@ def encodeRomWords (rules : List Rule) : List UInt32 :=
   else emptyRomWords
 
 /-- Pure `List UInt8` `"CPCR"` ROM encoder (`wordsToByteListLE ∘ encodeRomWords`). -/
-def encodeRomBytes (rules : List Rule) : List UInt8 :=
+@[expose] public def encodeRomBytes (rules : List Rule) : List UInt8 :=
   wordsToByteListLE (encodeRomWords rules)
 
 /-- `List.attachWith`-free theory-operator well-formedness check on `Pat` (uses explicit `where`
 structural helper instead of higher-order `List.all` so `#assert_std3` sees zero
 `@[implemented_by]` overrides, while remaining extensionally equal to `Pat.theoryWf`). -/
-def patTheoryWfPure : Pat → Bool
+@[expose] public def patTheoryWfPure : Pat → Bool
   | .var _ | .wild _ | .num _ | .numx _ | .bvlit _ _ | .bvx _ _ _ | .list _ => true
   | .withGuard _ body => patTheoryWfPure body
   | .const c =>
@@ -147,68 +145,71 @@ where
     | p :: ps => patTheoryWfPure p && listTheoryWfPure ps
 
 /-- `List.attachWith`-free theory well-formedness check on `Rule`. -/
-def ruleTheoryWfPure (r : Rule) : Bool :=
+@[expose] public def ruleTheoryWfPure (r : Rule) : Bool :=
   patTheoryWfPure r.concl && patTheoryWfPure.listTheoryWfPure r.prems
 
 /-- `List.attachWith`-free theory well-formedness check on `RewriteRule`. -/
-def rewriteTheoryWfPure (rw : RewriteRule) : Bool :=
+@[expose] public def rewriteTheoryWfPure (rw : RewriteRule) : Bool :=
   patTheoryWfPure rw.lhs && patTheoryWfPure rw.rhs && patTheoryWfPure.listTheoryWfPure rw.prems
 
 /-- `#assert_std3`-clean verified RARE rule bundle (`0` `List.attachWith` in closure). -/
-structure CertifiedRule : Type where
+public structure CertifiedRule : Type where
   rule : Rule
   wf : rule.wf = true
   theoryWf : ruleTheoryWfPure rule = true
   sound : rule.Sound
 
 /-- `#assert_std3`-clean verified equational RARE rewrite rule bundle. -/
-structure CertifiedRewriteRule : Type where
+public structure CertifiedRewriteRule : Type where
   rw : RewriteRule
   wf : rw.wf NodeOp.eq.toUInt16 = true
   theoryWf : rewriteTheoryWfPure rw = true
   sound : rw.Sound
 
 /-- Package a `Rule` into a `#assert_std3`-clean `CertifiedRule`. -/
-def certifyRule (r : Rule) (hwf : r.wf = true) (htwf : ruleTheoryWfPure r = true)
-    (hsound : r.Sound) : CertifiedRule :=
+@[expose] public def certifyRule (r : Rule) (hwf : r.wf = true)
+    (htwf : ruleTheoryWfPure r = true) (hsound : r.Sound) : CertifiedRule :=
   { rule := r, wf := hwf, theoryWf := htwf, sound := hsound }
 
 /-- Package a `RewriteRule` into a `#assert_std3`-clean `CertifiedRewriteRule`. -/
-def certifyRewriteRule (rw : RewriteRule) (hwf : rw.wf NodeOp.eq.toUInt16 = true)
+@[expose] public def certifyRewriteRule (rw : RewriteRule) (hwf : rw.wf NodeOp.eq.toUInt16 = true)
     (htwf : rewriteTheoryWfPure rw = true) (hsound : rw.Sound) : CertifiedRewriteRule :=
   { rw := rw, wf := hwf, theoryWf := htwf, sound := hsound }
 
 /-- Lower a `CertifiedRewriteRule` to a `CertifiedRule`. -/
-def toCertifiedRule (crw : CertifiedRewriteRule) : CertifiedRule :=
+@[expose] public def toCertifiedRule (crw : CertifiedRewriteRule) : CertifiedRule :=
   { rule := crw.rw.toRule NodeOp.eq.toUInt16
     wf := crw.wf
     theoryWf := by
       have ht := crw.theoryWf
       simp only [rewriteTheoryWfPure, Bool.and_eq_true] at ht
-      simp only [RewriteRule.toRule, ruleTheoryWfPure, patTheoryWfPure,
-        patTheoryWfPure.listTheoryWfPure, NodeOp.ofUInt16?_toUInt16, isRarePureOp,
-        Bool.and_true, ht.1.1, ht.1.2, ht.2]
+      dsimp only [RewriteRule.toRule, ruleTheoryWfPure, patTheoryWfPure,
+        patTheoryWfPure.listTheoryWfPure]
+      rw [NodeOp.ofUInt16?_toUInt16]
+      dsimp only [isRarePureOp]
+      simp only [Bool.and_true, ht.1.1, ht.1.2, ht.2]
     sound := RewriteRule.sound_toRule crw.sound }
 
 /-- Typeclass allowing `rare_rom!` to accept `CertifiedRule`, `CertifiedRewriteRule`, or
 `VerifiedRule` entries seamlessly. -/
-class RareRomEntry (α : Type) where
+public class RareRomEntry (α : Type) where
   toCertified : α → CertifiedRule
 
-instance : RareRomEntry CertifiedRule := ⟨id⟩
-instance : RareRomEntry CertifiedRewriteRule := ⟨toCertifiedRule⟩
+public instance : RareRomEntry CertifiedRule := ⟨id⟩
+public instance : RareRomEntry CertifiedRewriteRule := ⟨toCertifiedRule⟩
 
 /-- Pure `SizedBytes` `"CPCR"` ROM encoder over any `[RareRomEntry α]` list (`O(log N)` depth). -/
-def encodeCertifiedRomSized {α : Type} [RareRomEntry α] (xs : List α) : SizedBytes :=
+@[expose] public def encodeCertifiedRomSized {α : Type} [RareRomEntry α] (xs : List α) :
+    SizedBytes :=
   encodeWordsSizedFast (encodeRomWords (xs.map fun x => (RareRomEntry.toCertified x).rule))
 
 /-- Pure `SizedBytes` `"CPCR"` ROM encoder over `List VerifiedRule` (`O(log N)` kernel depth). -/
-def encodeVerifiedRomSized (vrs : List VerifiedRule) : SizedBytes :=
+@[expose] public def encodeVerifiedRomSized (vrs : List VerifiedRule) : SizedBytes :=
   encodeWordsSizedFast (encodeRomWords (vrs.map VerifiedRule.rule))
 
 /-- Pure `Nat.rec` structural well-formedness check for `Pat` (avoids nested-inductive `sizeOf`
 `WellFounded.fix` unfolding in the Lean kernel; agrees with `Pat.wfIn` for `fuel ≥ depth`). -/
-def patWfInK : Nat → Bool → Pat → Bool
+@[expose] public def patWfInK : Nat → Bool → Pat → Bool
   | 0, _, _ => false
   | _ + 1, _, .var r => r < maxTermRegs
   | _ + 1, _, .wild w => w < maxWildSlots
@@ -223,7 +224,7 @@ def patWfInK : Nat → Bool → Pat → Bool
   | fuel + 1, _, .withGuard g body => g.wf && patWfInK fuel false body
 
 /-- Pure `Nat.rec` structural `maxListIdx` for `Pat` (zero `WellFounded` kernel overhead). -/
-def patMaxListIdxK : Nat → Pat → Nat
+@[expose] public def patMaxListIdxK : Nat → Pat → Nat
   | 0, _ => 0
   | _ + 1, .list l => l + 1
   | fuel + 1, .app _ args => args.foldr (fun p acc => Nat.max (patMaxListIdxK fuel p) acc) 0
@@ -233,7 +234,7 @@ def patMaxListIdxK : Nat → Pat → Nat
   | _ + 1, .num _ | _ + 1, .numx _ | _ + 1, .bvlit _ _ | _ + 1, .bvx _ _ _ => 0
 
 /-- Pure `Nat.rec` structural wildcard collector for `Pat` (zero `WellFounded` kernel overhead). -/
-def patCollectWildsK : Nat → Pat → List Nat
+@[expose] public def patCollectWildsK : Nat → Pat → List Nat
   | 0, _ => []
   | _ + 1, .wild w => [w]
   | fuel + 1, .app _ args => args.foldr (fun p acc => patCollectWildsK fuel p ++ acc) []
@@ -243,11 +244,11 @@ def patCollectWildsK : Nat → Pat → List Nat
   | _ + 1, .num _ | _ + 1, .numx _ | _ + 1, .bvlit _ _ | _ + 1, .bvx _ _ _ => []
 
 /-- Kernel-fast `Rule.nList` with fuel `fuel`. -/
-def ruleNListK (fuel : Nat) (r : Rule) : Nat :=
+@[expose] public def ruleNListK (fuel : Nat) (r : Rule) : Nat :=
   r.prems.foldl (fun acc p => Nat.max acc (patMaxListIdxK fuel p)) (patMaxListIdxK fuel r.concl)
 
 /-- Kernel-fast `Rule.wf` with fuel `fuel`. -/
-def ruleWfK (fuel : Nat) (r : Rule) : Bool :=
+@[expose] public def ruleWfK (fuel : Nat) (r : Rule) : Bool :=
   patWfInK fuel false r.concl &&
     r.prems.length < 256 &&
     r.prems.all (patWfInK fuel false) &&
@@ -257,7 +258,7 @@ def ruleWfK (fuel : Nat) (r : Rule) : Bool :=
     noDupNat (patCollectWildsK fuel r.concl ++ (r.prems.map (patCollectWildsK fuel)).flatten)
 
 /-- Kernel-fast `decompileRuleInstrs` replacing `WellFounded` `r.wf` with `ruleWfK`. -/
-def decompileRuleInstrsK (code : List Instr) : Option Rule :=
+@[expose] public def decompileRuleInstrsK (code : List Instr) : Option Rule :=
   match code with
   | .concl :: rest =>
     let fuel := code.length + 1
@@ -276,7 +277,8 @@ def decompileRuleInstrsK (code : List Instr) : Option Rule :=
 
 /-- Decode a `"CPCR"` rule entry `(rmeta, ruleWords)` and verify `(nPrem, nList)` metadata
 using kernel-fast `decompileRuleInstrsK` and `ruleNListK`. -/
-def decodeRuleFromEntry (rmeta : RomEntryMeta) (ruleWords : List UInt32) : Option Rule :=
+@[expose] public def decodeRuleFromEntry (rmeta : RomEntryMeta) (ruleWords : List UInt32) :
+    Option Rule :=
   match decodeInstrsWords ruleWords with
   | some inss =>
     match decompileRuleInstrsK inss with
@@ -287,24 +289,26 @@ def decodeRuleFromEntry (rmeta : RomEntryMeta) (ruleWords : List UInt32) : Optio
   | none => none
 
 /-- Look up `(rmeta, ruleWords)` for `ruleId` from a `"CPCR"` ROM byte list. -/
-def romLookupList (rom : List UInt8) (ruleId : Nat) : Option (RomEntryMeta × List UInt32) :=
+@[expose] public def romLookupList (rom : List UInt8) (ruleId : Nat) :
+    Option (RomEntryMeta × List UInt32) :=
   match byteListToWordsLE rom with
   | some ws => romLookupWords ws ruleId
   | none => none
 
 /-- Extract `(rmeta, codeBytes)` for `ruleId` from a `"CPCR"` ROM byte list (Ruling 4). -/
-def romEntry (rom : List UInt8) (ruleId : Nat) : Option (RomEntryMeta × List UInt8) :=
+@[expose] public def romEntry (rom : List UInt8) (ruleId : Nat) :
+    Option (RomEntryMeta × List UInt8) :=
   match romLookupList rom ruleId with
   | some (rmeta, ruleWords) => some (rmeta, wordsToByteListLE ruleWords)
   | none => none
 
 /-- Extract the raw rule bytecode slice `List UInt8` for `ruleId` from a `"CPCR"` ROM byte list. -/
-def romCodeEntry (rom : List UInt8) (ruleId : Nat) : Option (List UInt8) :=
+@[expose] public def romCodeEntry (rom : List UInt8) (ruleId : Nat) : Option (List UInt8) :=
   (romEntry rom ruleId).map Prod.snd
 
 /-- Ruling 2 / Ruling 4 `#assert_std3`-clean `List UInt8 → Prop` ROM soundness predicate matching
 `cpcPost` and `cpc_refute` (`0` `List.attachWith`, equivalent to `SemRomSound`). -/
-def RomBytesSound (rom : List UInt8) : Prop :=
+@[expose] public def RomBytesSound (rom : List UInt8) : Prop :=
   ∀ (ruleId : Nat) (rmeta : RomEntryMeta) (ruleWords : List UInt32),
     romLookupList rom ruleId = some (rmeta, ruleWords) →
     ∃ r : Rule,
@@ -316,18 +320,18 @@ def RomBytesSound (rom : List UInt8) : Prop :=
 namespace DecodeK
 /-- Scoped alias `Rare.DecodeK.RomSound : List UInt8 → Prop` (since `Rare.RomSound` in `Rom.lean`
 is the parametric `Algebra V` predicate over `ByteArray`). -/
-abbrev RomSound (rom : List UInt8) : Prop := RomBytesSound rom
+public abbrev RomSound (rom : List UInt8) : Prop := RomBytesSound rom
 end DecodeK
 
 /-- Unpack `cnt` little-endian `UInt32` words from `Nat` bit-stream `s` in `O(cnt log cnt)` kernel
 limb work via `Wire.dacFoldRightK` (truncating trailing ROM bits on the first mask). -/
-def unpackWordsK (cnt : Nat) (s : Nat) : List UInt32 :=
+@[expose] public def unpackWordsK (cnt : Nat) (s : Nat) : List UInt32 :=
   Wire.dacFoldRightK (fun _idx word acc => UInt32.ofNat word :: acc) 32 4294967295 cnt s []
 
 /-- Kernel-fast `"CPCR"` header + exact length-sentinel validator on `romN : Nat`:
 checks `magic == "CPCR"` (`0x52435043`), `version == 1`, and
 `romN >>> (32 * (4 + 2 * nRules + codeLen)) == 1`, returning `some (nRules, codeLen)`. -/
-def romHeaderInfoK (romN : Nat) : Option (Nat × Nat) :=
+@[expose] public def romHeaderInfoK (romN : Nat) : Option (Nat × Nat) :=
   let hdr128 := Nat.land romN Wire.mask128K
   let w0 := Wire.w32 hdr128
   let w1 := Wire.w32 (Nat.shiftRight hdr128 32)
@@ -341,13 +345,13 @@ def romHeaderInfoK (romN : Nat) : Option (Nat × Nat) :=
   Wire.condK hdrOk (some (nRules, codeLen)) none
 
 /-- Kernel-fast `"CPCR"` rule-count reader (`some nRules` when `romN` is a well-framed ROM). -/
-def romHeaderNRulesK (romN : Nat) : Option Nat :=
+@[expose] public def romHeaderNRulesK (romN : Nat) : Option Nat :=
   match romHeaderInfoK romN with
   | none => none
   | some info => some info.1
 
 /-- Kernel-fast `"CPCR"` entry lookup on `romN : Nat` (`O(1)` shifts of `romN` per rule). -/
-def romLookupK (romN : Nat) (ruleId : Nat) : Option (RomEntryMeta × List UInt32) :=
+@[expose] public def romLookupK (romN : Nat) (ruleId : Nat) : Option (RomEntryMeta × List UInt32) :=
   match romHeaderInfoK romN with
   | none => none
   | some info =>
@@ -372,13 +376,13 @@ def romLookupK (romN : Nat) (ruleId : Nat) : Option (RomEntryMeta × List UInt32
 
 /-- Ruling 4 `decodeRuleK`: kernel-fast decoder extracting & verifying rule `ruleId` directly
 from a `"CPCR"` ROM `Nat` literal `romN` (`decodeRuleK rom.n k = some rule_k := rfl`). -/
-def decodeRuleK (romN : Nat) (ruleId : Nat) : Option Rule :=
+@[expose] public def decodeRuleK (romN : Nat) (ruleId : Nat) : Option Rule :=
   match romLookupK romN ruleId with
   | none => none
   | some entry => decodeRuleFromEntry entry.1 entry.2
 
 /-- Kernel-fast single-rule decoder from a `SizedBytes` rule blob (`encodeSized r`). -/
-def decodeSizedRuleK (sb : SizedBytes) : Option Rule :=
+@[expose] public def decodeSizedRuleK (sb : SizedBytes) : Option Rule :=
   let alignOk := Nat.beq (Nat.land sb.len 3) 0
   let sentOk := Nat.beq (Nat.shiftRight sb.n (Nat.mul 8 sb.len)) 1
   let nWords := Nat.shiftRight sb.len 2
@@ -391,37 +395,34 @@ def decodeSizedRuleK (sb : SizedBytes) : Option Rule :=
 
 /-- Conjunction of per-rule `decodeRuleK` equations emitted by `rare_rom!`, enabling `O(|rules|)`
 kernel assembly of `RomBytesSound` (`#assert_std3`-clean, zero `List.attachWith`). -/
-def AllCertifiedRulesMatchK {α : Type} [RareRomEntry α] (romN : Nat) : Nat → List α → Prop
+@[expose] public def AllCertifiedRulesMatchK {α : Type} [RareRomEntry α] (romN : Nat) :
+    Nat → List α → Prop
   | _, [] => True
   | k, x :: rest =>
     decodeRuleK romN k = some (RareRomEntry.toCertified x).rule ∧
       AllCertifiedRulesMatchK romN (k + 1) rest
 
 /-- Conjunction of per-rule `decodeRuleK` equations over `List VerifiedRule`. -/
-def AllVerifiedRulesMatchK (romN : Nat) : Nat → List VerifiedRule → Prop
+@[expose] public def AllVerifiedRulesMatchK (romN : Nat) : Nat → List VerifiedRule → Prop
   | _, [] => True
   | k, vr :: rest =>
     decodeRuleK romN k = some vr.rule ∧ AllVerifiedRulesMatchK romN (k + 1) rest
 
-end
-
 /-! ## 2. Codec Round-Trip, `decodeRuleK` Equivalence, & `RomSound` Proofs (`<= std3`) -/
 
-public section
-
-theorem encode_eq_encodeRule_toList (r : Rule) :
+public theorem encode_eq_encodeRule_toList (r : Rule) :
     encode r = (encodeRule r).data.toList := by
   simp [encode, encodeRule, wordsToBytesLE]
 
-theorem decodeRule_eq_decode (bs : ByteArray) :
+public theorem decodeRule_eq_decode (bs : ByteArray) :
     decodeRule bs = decode bs.data.toList := rfl
 
-theorem decode_eq_decodeRule (code : List UInt8) :
+public theorem decode_eq_decodeRule (code : List UInt8) :
     decode code = decodeRule (ByteArray.mk code.toArray) := by
   simp [decodeRule_eq_decode]
 
 /-- Byte-list single-rule round-trip (`<= std3`): `decode (encode r) = some r` when `r.wf`. -/
-theorem decode_of_encode (r : Rule) (hwf : r.wf = true) :
+public theorem decode_of_encode (r : Rule) (hwf : r.wf = true) :
     decode (encode r) = some r := by
   rw [decode_eq_decodeRule, encode_eq_encodeRule_toList]
   have hba : ByteArray.mk (encodeRule r).data.toList.toArray = encodeRule r := by
@@ -430,7 +431,7 @@ theorem decode_of_encode (r : Rule) (hwf : r.wf = true) :
   exact decode_encode r hwf
 
 /-- Any `Rule` accepted by `decode` is syntactically well-formed (`r.wf = true`). -/
-theorem wf_of_decode {code : List UInt8} {r : Rule} (h : decode code = some r) :
+public theorem wf_of_decode {code : List UInt8} {r : Rule} (h : decode code = some r) :
     r.wf = true := by
   unfold decode at h
   cases h1 : byteListToWordsLE code with
@@ -504,20 +505,20 @@ private theorem wordsToByteListLE_of_byteListToWordsLE :
     ∀ {bs : List UInt8} {ws : List UInt32},
       byteListToWordsLE bs = some ws → wordsToByteListLE ws = bs
   | [], ws, h => by
-    simp only [byteListToWordsLE, Option.some.injEq] at h
-    subst h; rfl
+    dsimp only [byteListToWordsLE] at h
+    rcases Option.some.inj h with rfl; rfl
   | [_], _, h | [_, _], _, h | [_, _, _], _, h => by
-    simp [byteListToWordsLE] at h
+    cases h
   | b0 :: b1 :: b2 :: b3 :: rest, ws, h => by
-    simp only [byteListToWordsLE, Wire.u32OfBytesLE?, Bind.bind, Option.bind] at h
+    dsimp only [byteListToWordsLE, Wire.u32OfBytesLE?, Bind.bind, Option.bind] at h
     cases hrest : byteListToWordsLE rest with
     | none => rw [hrest] at h; simp at h
     | some wsTail =>
       rw [hrest] at h
-      simp only [Option.some.injEq] at h
-      subst h
-      simp only [wordsToByteListLE, pack4_bytes_roundtrip,
-        wordsToByteListLE_of_byteListToWordsLE hrest, List.cons_append, List.nil_append]
+      rcases Option.some.inj h with rfl
+      dsimp only [wordsToByteListLE]
+      rw [pack4_bytes_roundtrip, wordsToByteListLE_of_byteListToWordsLE hrest]
+      rfl
 
 private theorem byteListToWordsLE_of_len_mul4 :
     ∀ (m : Nat) (bs : List UInt8),
@@ -535,8 +536,10 @@ private theorem byteListToWordsLE_of_len_mul4 :
     let w : UInt32 :=
       b0.toUInt32 ||| (b1.toUInt32 <<< 8) ||| (b2.toUInt32 <<< 16) ||| (b3.toUInt32 <<< 24)
     refine ⟨w :: wsTail, ?_, by simp [htailLen], ?_⟩
-    · simp [byteListToWordsLE, Wire.u32OfBytesLE?, hdec, w]
-    · simp [wordsToByteListLE, pack4_bytes_roundtrip, hbytes, w]
+    · dsimp only [byteListToWordsLE, Wire.u32OfBytesLE?, Bind.bind, Option.bind]
+      rw [hdec]
+    · dsimp only [wordsToByteListLE]
+      rw [pack4_bytes_roundtrip, hbytes]; rfl
 
 private theorem shiftRight_words_drop (ws : List UInt32) (tail : List UInt8)
     {k : Nat} (hk : k ≤ ws.length) :
@@ -642,7 +645,7 @@ private theorem hdr128_fields_of_words4 (w0 w1 w2 w3 : UInt32) (body : List UInt
 /-- **Exact equivalence between `romLookupK` and `romLookupEntry`** (`<= std3`):
 on any length-sentineled `encodeBytes romBytes`, `romLookupK` produces the exact same result as
 `romLookupEntry` over `ByteArray.mk romBytes.toArray`. -/
-theorem romLookupK_encodeBytes (romBytes : List UInt8) (ruleId : Nat) :
+public theorem romLookupK_encodeBytes (romBytes : List UInt8) (ruleId : Nat) :
     romLookupK (encodeBytes romBytes) ruleId =
       romLookupEntry (ByteArray.mk romBytes.toArray) ruleId := by
   have hromEntryEq :
@@ -804,7 +807,7 @@ theorem romLookupK_encodeBytes (romBytes : List UInt8) (ruleId : Nat) :
       | some ws =>
         rw [hbw] at hlu
         rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, body⟩⟩⟩⟩ <;>
-          try (simp [romLookupWords] at hlu; done)
+          try (dsimp only [romLookupWords] at hlu; cases hlu; done)
         dsimp only [romLookupWords] at hlu
         have hofW : Wire.RomHeader.ofWords? #[w0, w1, w2, w3] =
             some { magic := w0, version := w1, nRules := w2, codeWords := w3 } := rfl
@@ -847,7 +850,7 @@ theorem romLookupK_encodeBytes (romBytes : List UInt8) (ruleId : Nat) :
         · simp [hcond] at hlu
 
 /-- Exact equivalence between `romLookupK` on a valid `SizedBytes` ROM and `romLookupEntry`. -/
-theorem romLookupK_eq_romLookupEntry (rom : SizedBytes) (hval : rom.Valid) (ruleId : Nat) :
+public theorem romLookupK_eq_romLookupEntry (rom : SizedBytes) (hval : rom.Valid) (ruleId : Nat) :
     romLookupK rom.n ruleId = romLookupEntry rom.toByteArray ruleId := by
   have hn : rom.n = encodeBytes rom.toList := by
     simpa [SizedBytes.ofList] using (congrArg SizedBytes.n (SizedBytes.ofList_toList hval)).symm
@@ -860,7 +863,8 @@ private theorem parseMany_mem_of_some {α σ : Type} (step : σ → Option (α �
       parseMany step cnt s = some (xs, s') →
       ∀ x ∈ xs, ∃ s1 s2, step s1 = some (x, s2)
   | 0, _, _, xs, h => by
-    simp only [parseMany, Option.some.injEq, Prod.mk.injEq] at h
+    dsimp only [parseMany] at h
+    simp only [Option.some.injEq, Prod.mk.injEq] at h
     rcases h with ⟨rfl, _⟩
     intro _ hx; cases hx
   | cnt + 1, s, s', xs, h => by
@@ -914,8 +918,8 @@ private theorem patK_eq_of_decompilePatGo :
         patWfInK fuel2 inAppv p = p.wfIn inAppv ∧
         patMaxListIdxK fuel2 p = p.maxListIdx ∧
         patCollectWildsK fuel2 p = p.collectWilds
-  | 0, _, _, _, _, h => by simp [decompilePatGo] at h
-  | _ + 1, _, [], _, _, h => by simp [decompilePatGo] at h
+  | 0, _, _, _, _, h => by cases h
+  | _ + 1, _, [], _, _, h => by cases h
   | fuel + 1, inAppv, ins :: tail, rest, p, h => by
     intro fuel2 hle
     cases fuel2 with
@@ -943,13 +947,13 @@ private theorem patK_eq_of_decompilePatGo :
             rcases hdec with ⟨rfl, rfl⟩
             rcases patK_eq_of_decompilePatGo fuel false tail rest' body hb f2 hfLe with
               ⟨hwf, hmax, hwild⟩
-            exact ⟨by simp [patWfInK, Pat.wfIn, hwf],
-              by simp [patMaxListIdxK, Pat.maxListIdx, hmax],
-              by simp [patCollectWildsK, Pat.collectWilds, hwild]⟩
+            exact ⟨by dsimp only [patWfInK, Pat.wfIn]; rw [hwf],
+              by dsimp only [patMaxListIdxK, Pat.maxListIdx]; rw [hmax],
+              by dsimp only [patCollectWildsK, Pat.collectWilds]; rw [hwild]⟩
       cases ins with
-      | end_ | concl | prem _ => simp [decompilePatGo] at h
+      | end_ | concl | prem _ => cases h
       | var slot =>
-        unfold decompilePatGo at h
+        dsimp only [decompilePatGo] at h
         by_cases h1 : slot < maxTermRegs
         · simp only [h1, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
           rcases h with ⟨rfl, _⟩; exact ⟨rfl, rfl, rfl⟩
@@ -959,7 +963,7 @@ private theorem patK_eq_of_decompilePatGo :
             rcases h with ⟨rfl, _⟩; exact ⟨rfl, rfl, rfl⟩
           · simp [h2] at h
       | app op n =>
-        unfold decompilePatGo at h
+        dsimp only [decompilePatGo] at h
         by_cases hn : n < 256
         · simp only [hn, ↓reduceIte] at h
           cases hm : parseMany (decompilePatGo fuel false) n tail with
@@ -978,13 +982,16 @@ private theorem patK_eq_of_decompilePatGo :
             have hallWild : ∀ q ∈ args, patCollectWildsK f2 q = q.collectWilds := fun q hq => by
               rcases hmem q hq with ⟨s1, s2, hs⟩
               exact (patK_eq_of_decompilePatGo fuel false s1 s2 q hs f2 hfLe).2.2
-            exact ⟨by simp [patWfInK, Pat.wfIn, list_all_eq_argsInWf false _ args hallWf],
-              by simp [patMaxListIdxK, Pat.maxListIdx, list_foldr_eq_maxInList _ args hallMax],
-              by simp [patCollectWildsK, Pat.collectWilds,
-                  list_foldr_eq_collectList _ args hallWild]⟩
+            exact ⟨by
+                dsimp only [patWfInK, Pat.wfIn]
+                rw [list_all_eq_argsInWf false _ args hallWf],
+              by dsimp only [patMaxListIdxK, Pat.maxListIdx]
+                 rw [list_foldr_eq_maxInList _ args hallMax],
+              by dsimp only [patCollectWildsK, Pat.collectWilds]
+                 rw [list_foldr_eq_collectList _ args hallWild]⟩
         · simp [hn] at h
       | appv op m se =>
-        unfold decompilePatGo at h
+        dsimp only [decompilePatGo] at h
         by_cases hmB : m < 128
         · simp only [hmB, ↓reduceIte] at h
           cases hm : parseMany (decompilePatGo fuel true) m tail with
@@ -1003,40 +1010,44 @@ private theorem patK_eq_of_decompilePatGo :
             have hallWild : ∀ q ∈ items, patCollectWildsK f2 q = q.collectWilds := fun q hq => by
               rcases hmem q hq with ⟨s1, s2, hs⟩
               exact (patK_eq_of_decompilePatGo fuel true s1 s2 q hs f2 hfLe).2.2
-            exact ⟨by simp [patWfInK, Pat.wfIn, list_all_eq_argsInWf true _ items hallWf],
-              by simp [patMaxListIdxK, Pat.maxListIdx, list_foldr_eq_maxInList _ items hallMax],
-              by simp [patCollectWildsK, Pat.collectWilds,
-                  list_foldr_eq_collectList _ items hallWild]⟩
+            exact ⟨by
+                dsimp only [patWfInK, Pat.wfIn]
+                rw [list_all_eq_argsInWf true _ items hallWf],
+              by dsimp only [patMaxListIdxK, Pat.maxListIdx]
+                 rw [list_foldr_eq_maxInList _ items hallMax],
+              by dsimp only [patCollectWildsK, Pat.collectWilds]
+                 rw [list_foldr_eq_collectList _ items hallWild]⟩
         · simp [hmB] at h
       | list l =>
-        unfold decompilePatGo at h
+        dsimp only [decompilePatGo] at h
         by_cases hl : (inAppv && decide (l < maxListRegs)) = true
         · simp only [hl, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
           rcases h with ⟨rfl, _⟩; exact ⟨rfl, rfl, rfl⟩
         · simp [hl] at h
       | const _ =>
-        simp only [decompilePatGo, Option.some.injEq, Prod.mk.injEq] at h
+        dsimp only [decompilePatGo] at h
+        simp only [Option.some.injEq, Prod.mk.injEq] at h
         rcases h with ⟨rfl, _⟩; exact ⟨rfl, rfl, rfl⟩
       | num r =>
-        unfold decompilePatGo at h
+        dsimp only [decompilePatGo] at h
         by_cases hr : r < maxTermRegs
         · simp only [hr, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
           rcases h with ⟨rfl, _⟩; exact ⟨rfl, rfl, rfl⟩
         · simp [hr] at h
       | numx e =>
-        unfold decompilePatGo at h
+        dsimp only [decompilePatGo] at h
         by_cases he : exprWf e = true
         · simp only [he, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
           rcases h with ⟨rfl, _⟩; exact ⟨rfl, rfl, rfl⟩
         · simp [he] at h
       | bvlit rv rw =>
-        unfold decompilePatGo at h
+        dsimp only [decompilePatGo] at h
         by_cases hb : (decide (rv < maxTermRegs) && decide (rw < maxNumRegs)) = true
         · simp only [hb, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
           rcases h with ⟨rfl, _⟩; exact ⟨rfl, rfl, rfl⟩
         · simp [hb] at h
       | bvx _ e1 e2 =>
-        unfold decompilePatGo at h
+        dsimp only [decompilePatGo] at h
         by_cases hb : (exprWf e1 && exprWf e2) = true
         · simp only [hb, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
           rcases h with ⟨rfl, _⟩; exact ⟨rfl, rfl, rfl⟩
@@ -1055,16 +1066,17 @@ private theorem patK_eq_of_decompilePremsGo :
           patWfInK fuel2 false p = p.wfIn false ∧
           patMaxListIdxK fuel2 p = p.maxListIdx ∧
           patCollectWildsK fuel2 p = p.collectWilds
-  | 0, _, _, _, _, h => by simp [decompilePremsGo] at h
+  | 0, _, _, _, _, h => by cases h
   | _ + 1, _, [], _, ps, h => by
-    simp only [decompilePremsGo, Option.some.injEq, Prod.mk.injEq] at h
+    dsimp only [decompilePremsGo] at h
+    simp only [Option.some.injEq, Prod.mk.injEq] at h
     rcases h with ⟨rfl, _⟩
     intro _ _ _ hp; cases hp
   | fuel + 1, idx, ins :: tail, rest, ps, h => by
     intro fuel2 hle p hp
     cases ins with
     | prem k =>
-      unfold decompilePremsGo at h
+      dsimp only [decompilePremsGo] at h
       by_cases hk : (k == idx) = true
       · simp only [hk, ↓reduceIte] at h
         cases hp1 : decompilePatGo fuel false tail with
@@ -1084,7 +1096,8 @@ private theorem patK_eq_of_decompilePremsGo :
                 fuel2 hfLe p hmem
       · simp [hk] at h
     | _ =>
-      simp only [decompilePremsGo, Option.some.injEq, Prod.mk.injEq] at h
+      dsimp only [decompilePremsGo] at h
+      simp only [Option.some.injEq, Prod.mk.injEq] at h
       rcases h with ⟨rfl, _⟩
       cases hp
 
@@ -1093,9 +1106,9 @@ private theorem decompileRuleInstrsK_eq_and_nList (code : List Instr) :
     ∀ r, decompileRuleInstrs code = some r →
       ruleNListK (code.length + 1) r = r.nList := by
   cases code with
-  | nil => exact ⟨rfl, fun _ h => by simp [decompileRuleInstrs] at h⟩
+  | nil => exact ⟨rfl, fun _ h => by cases h⟩
   | cons first rest =>
-    cases first <;> try (exact ⟨rfl, fun _ h => by simp [decompileRuleInstrs] at h⟩)
+    cases first <;> try (exact ⟨rfl, fun _ h => by cases h⟩)
     let fuel := (Instr.concl :: rest).length + 1
     unfold decompileRuleInstrsK decompileRuleInstrs
     dsimp only
@@ -1159,7 +1172,7 @@ private theorem decompileRuleInstrsK_eq_and_nList (code : List Instr) :
 
 /-- Exact equivalence between `decodeRuleK (encodeBytes romBytes)` and `decodeRomRule`
 (`<= std3`). -/
-theorem decodeRuleK_encodeBytes (romBytes : List UInt8) (ruleId : Nat) :
+public theorem decodeRuleK_encodeBytes (romBytes : List UInt8) (ruleId : Nat) :
     decodeRuleK (encodeBytes romBytes) ruleId =
       decodeRomRule (ByteArray.mk romBytes.toArray) ruleId := by
   unfold decodeRuleK decodeRomRule decodeRuleFromEntry
@@ -1183,7 +1196,7 @@ theorem decodeRuleK_encodeBytes (romBytes : List UInt8) (ruleId : Nat) :
 /-- **Main `decodeRuleK` soundness & completeness theorem** (`<= std3`):
 for any valid `rom : SizedBytes` and rule index `ruleId`, `decodeRuleK rom.n ruleId` equals
 `decodeRomRule rom.toByteArray ruleId`. -/
-theorem decodeRuleK_eq_decodeRomRule (rom : SizedBytes) (hval : rom.Valid) (ruleId : Nat) :
+public theorem decodeRuleK_eq_decodeRomRule (rom : SizedBytes) (hval : rom.Valid) (ruleId : Nat) :
     decodeRuleK rom.n ruleId = decodeRomRule rom.toByteArray ruleId := by
   unfold decodeRuleK decodeRomRule decodeRuleFromEntry
   rw [romLookupK_eq_romLookupEntry rom hval ruleId]
@@ -1220,7 +1233,7 @@ private theorem wordsLittleEndianDac_eq :
   | 0, ws => wordsLittleEndianSeq_eq ws
   | _ + 1, [] => rfl
   | _ + 1, [w] => by
-    unfold wordsLittleEndianDac wordsToByteListLE
+    dsimp only [wordsLittleEndianDac, wordsToByteListLE]
     change w.toNat = littleEndian (Wire.u32ToBytesLE w ++ [])
     rw [List.append_nil, Wire.littleEndian_u32ToBytesLE]
   | d + 1, w0 :: w1 :: rest => by
@@ -1241,7 +1254,7 @@ private theorem wordsLittleEndianDac_eq :
     change _ + (_ <<< (32 * mid)) = _ + 2 ^ (32 * mid) * _
     rw [Nat.shiftLeft_eq, Nat.mul_comm]
 
-theorem encodeWordsSizedFast_eq_ofList (ws : List UInt32) :
+public theorem encodeWordsSizedFast_eq_ofList (ws : List UInt32) :
     encodeWordsSizedFast ws = SizedBytes.ofList (wordsToByteListLE ws) := by
   unfold encodeWordsSizedFast SizedBytes.ofList encodeBytes
   rw [wordsLittleEndianDac_eq 16 ws, wordsToByteListLE_length]
@@ -1252,7 +1265,7 @@ theorem encodeWordsSizedFast_eq_ofList (ws : List UInt32) :
   rw [hmul, Nat.shiftLeft_eq, Nat.one_mul]
 
 /-- Single-rule `SizedBytes` kernel decoder round-trip (`<= std3`). -/
-theorem decodeSizedRuleK_encodeSized (r : Rule) (hwf : r.wf = true)
+public theorem decodeSizedRuleK_encodeSized (r : Rule) (hwf : r.wf = true)
     (hbound : (encodeInstrsWords (compileRuleInstrs r)).length ≤ 4294967295) :
     decodeSizedRuleK (encodeSized r) = some r := by
   unfold encodeSized
@@ -1294,45 +1307,48 @@ theorem decodeSizedRuleK_encodeSized (r : Rule) (hwf : r.wf = true)
   rw [(decompileRuleInstrsK_eq_and_nList (compileRuleInstrs r)).1]
   exact decompileRuleInstrs_compileRuleInstrs r hwf
 
-theorem patTheoryWfPure_eq :
+public theorem patTheoryWfPure_eq :
     ∀ (p : Pat), patTheoryWfPure p = p.theoryWf
   | .var _ | .wild _ | .num _ | .numx _ | .bvlit _ _ | .bvx _ _ _ | .list _ => by
-    simp only [patTheoryWfPure, Pat.theoryWf]
+    dsimp only [patTheoryWfPure]; unfold Pat.theoryWf; rfl
   | .withGuard _ body => by
-    simp only [patTheoryWfPure, Pat.theoryWf, patTheoryWfPure_eq body]
+    dsimp only [patTheoryWfPure]; unfold Pat.theoryWf
+    exact patTheoryWfPure_eq body
   | .const c => by
-    simp only [patTheoryWfPure, Pat.theoryWf]
+    dsimp only [patTheoryWfPure]; unfold Pat.theoryWf
     cases NodeOp.ofUInt16? c <;> rfl
   | .app op args => by
-    simp only [patTheoryWfPure, Pat.theoryWf, listTheoryWfPure_eq args]
+    dsimp only [patTheoryWfPure]; unfold Pat.theoryWf
+    rw [listTheoryWfPure_eq args]
     cases NodeOp.ofUInt16? op <;> rfl
   | .appv op se items => by
-    simp only [patTheoryWfPure, Pat.theoryWf, listTheoryWfPure_eq items]
+    dsimp only [patTheoryWfPure]; unfold Pat.theoryWf
+    rw [listTheoryWfPure_eq items]
     cases NodeOp.ofUInt16? op <;> rfl
 where
   listTheoryWfPure_eq : ∀ (ps : List Pat),
       patTheoryWfPure.listTheoryWfPure ps = ps.all Pat.theoryWf
     | [] => rfl
     | p :: ps => by
-      simp only [patTheoryWfPure.listTheoryWfPure, List.all_cons,
-        patTheoryWfPure_eq p, listTheoryWfPure_eq ps]
+      dsimp only [patTheoryWfPure.listTheoryWfPure]
+      rw [List.all_cons, patTheoryWfPure_eq p, listTheoryWfPure_eq ps]
 
-theorem ruleTheoryWfPure_eq (r : Rule) : ruleTheoryWfPure r = r.theoryWf := by
+public theorem ruleTheoryWfPure_eq (r : Rule) : ruleTheoryWfPure r = r.theoryWf := by
   simp only [ruleTheoryWfPure, Rule.theoryWf, patTheoryWfPure_eq,
     patTheoryWfPure_eq.listTheoryWfPure_eq]
 
 /-- Convert a `Sem.VerifiedRule` into a `CertifiedRule`. -/
-@[expose] def CertifiedRule.ofVerified (vr : VerifiedRule) : CertifiedRule :=
+@[expose] public def CertifiedRule.ofVerified (vr : VerifiedRule) : CertifiedRule :=
   { rule := vr.rule
     wf := vr.wf
     theoryWf := (ruleTheoryWfPure_eq vr.rule).trans vr.theoryWf
     sound := vr.sound }
 
-instance : RareRomEntry VerifiedRule := ⟨CertifiedRule.ofVerified⟩
+public instance : RareRomEntry VerifiedRule := ⟨CertifiedRule.ofVerified⟩
 
 /-- For any `rom : SizedBytes`, `RomBytesSound rom.toList` coincides with
 `SemRomSound rom.toByteArray`. -/
-theorem romBytesSound_toList_iff (rom : SizedBytes) :
+public theorem romBytesSound_toList_iff (rom : SizedBytes) :
     RomBytesSound rom.toList ↔ SemRomSound rom.toByteArray := by
   unfold RomBytesSound SemRomSound
   have hba : ByteArray.mk rom.toList.toArray = rom.toByteArray := by
@@ -1344,7 +1360,7 @@ theorem romBytesSound_toList_iff (rom : SizedBytes) :
 /-- **Ruling 4 `RomBytesSound` characterization** (`<= std3`, `#assert_std3`-clean):
 `RomBytesSound rom` holds iff every entry `(rmeta, code)` returned by `romEntry rom k` decodes
 via `Rare.decode code = some r` to a well-formed, metadata-consistent, theory-sound `Rule`. -/
-theorem romBytesSound_iff (rom : List UInt8) :
+public theorem romBytesSound_iff (rom : List UInt8) :
     RomBytesSound rom ↔
       ∀ (k : Nat) (rmeta : RomEntryMeta) (code : List UInt8),
         romEntry rom k = some (rmeta, code) →
@@ -1393,7 +1409,7 @@ theorem romBytesSound_iff (rom : List UInt8) :
           · simp [hmeta] at hdecRom
   · intro h k rmeta ruleWords hlu
     have hentry : romEntry rom k = some (rmeta, wordsToByteListLE ruleWords) := by
-      simp [romEntry, hlu]
+      dsimp only [romEntry]; rw [hlu]
     rcases h k rmeta (wordsToByteListLE ruleWords) hentry with
       ⟨r, hdec, hnp, hnl, hwf, htwf, hsnd⟩
     refine ⟨r, ?_, hwf, htwf, hsnd⟩
@@ -1433,7 +1449,7 @@ private theorem ruleId_lt_of_romLookupK {romN ruleId nRules : Nat}
       cases hlu
 
 /-- Algebraic `Rom.RomSound` transfer theorem (`<= std3`) for `encodeRom`. -/
-theorem encodeRom_romSound {V : Type} (alg : Algebra V) (Holds : V → Prop)
+public theorem encodeRom_romSound {V : Type} (alg : Algebra V) (Holds : V → Prop)
     {rules : List Rule} {rom : ByteArray}
     (henc : encodeRom rules = some rom)
     (hrules : ∀ r ∈ rules, r.wf = true ∧ RuleSound alg Holds r) :
@@ -1474,7 +1490,7 @@ theorem encodeRom_romSound {V : Type} (alg : Algebra V) (Holds : V → Prop)
   exact ⟨rules[ruleId], decodeRomRule_encodeRom henc ruleId hk hwf, hsnd⟩
 
 /-- Algebraic `Rom.RomSound` assembly directly from kernel-fast `decodeRuleK` (`<= std3`). -/
-theorem romSound_of_decodeRuleK {V : Type} (alg : Algebra V) (Holds : V → Prop)
+public theorem romSound_of_decodeRuleK {V : Type} (alg : Algebra V) (Holds : V → Prop)
     (rom : SizedBytes) (nRules : Nat)
     (hval : rom.Valid)
     (hhdr : romHeaderNRulesK rom.n = some nRules)
@@ -1502,7 +1518,7 @@ private theorem allCertifiedRulesMatchK_get {α : Type} [RareRomEntry α] {romN 
 
 /-- Assemble `RomBytesSound rom.toList` in `O(|xs|)` kernel steps via `decodeRuleK`
 (`<= std3`, `#assert_std3`-clean). -/
-theorem romBytesSound_of_allCertifiedRulesMatchK {α : Type} [RareRomEntry α]
+public theorem romBytesSound_of_allCertifiedRulesMatchK {α : Type} [RareRomEntry α]
     (rom : SizedBytes) (xs : List α) (nRules : Nat)
     (hval : rom.Valid)
     (hhdr : romHeaderNRulesK rom.n = some nRules)
@@ -1524,7 +1540,7 @@ theorem romBytesSound_of_allCertifiedRulesMatchK {α : Type} [RareRomEntry α]
   exact ⟨cr.rule, hdecK, cr.wf, cr.theoryWf, cr.sound⟩
 
 /-- Assemble `SemRomSound rom.toByteArray` from `AllCertifiedRulesMatchK` (`<= std3`). -/
-theorem semRomSound_of_allCertifiedRulesMatchK {α : Type} [RareRomEntry α]
+public theorem semRomSound_of_allCertifiedRulesMatchK {α : Type} [RareRomEntry α]
     (rom : SizedBytes) (xs : List α) (nRules : Nat)
     (hval : rom.Valid)
     (hhdr : romHeaderNRulesK rom.n = some nRules)
@@ -1538,10 +1554,11 @@ private theorem emptyRomBytes_sound : RomBytesSound emptyRomBytes := by
   intro ruleId rmeta ruleWords hlu
   unfold romLookupList emptyRomBytes emptyRomWords at hlu
   rw [byteListToWordsLE_wordsToByteListLE] at hlu
-  simp [romLookupWords, Wire.RomHeader.ofWords?] at hlu
+  dsimp only [romLookupWords, Wire.RomHeader.ofWords?] at hlu
+  cases hlu
 
 /-- Validity of `encodeCertifiedRomSized xs` (`<= std3`, `#assert_std3`-clean). -/
-theorem encodeCertifiedRomSized_valid {α : Type} [RareRomEntry α] (xs : List α) :
+public theorem encodeCertifiedRomSized_valid {α : Type} [RareRomEntry α] (xs : List α) :
     (encodeCertifiedRomSized xs).Valid := by
   unfold encodeCertifiedRomSized
   rw [encodeWordsSizedFast_eq_ofList]
@@ -1584,7 +1601,7 @@ private theorem ruleId_lt_of_encodeRom_words {rules : List Rule} {rom : ByteArra
   · simp [hrlen] at henc
 
 /-- `RomBytesSound` of `(encodeCertifiedRomSized xs).toList` (`<= std3`, `#assert_std3`-clean). -/
-theorem encodeCertifiedRomSized_sound {α : Type} [RareRomEntry α] (xs : List α) :
+public theorem encodeCertifiedRomSized_sound {α : Type} [RareRomEntry α] (xs : List α) :
     RomBytesSound (encodeCertifiedRomSized xs).toList := by
   have htl : (encodeCertifiedRomSized xs).toList =
       encodeRomBytes (xs.map fun x => (RareRomEntry.toCertified x).rule) := by
@@ -1623,15 +1640,17 @@ theorem encodeCertifiedRomSized_sound {α : Type} [RareRomEntry α] (xs : List �
   · simp only [hrlen, ↓reduceIte]; exact emptyRomBytes_sound
 
 /-- `SemRomSound` of `(encodeCertifiedRomSized xs).toByteArray` (`<= std3`). -/
-theorem encodeCertifiedRomSized_semSound {α : Type} [RareRomEntry α] (xs : List α) :
+public theorem encodeCertifiedRomSized_semSound {α : Type} [RareRomEntry α] (xs : List α) :
     SemRomSound (encodeCertifiedRomSized xs).toByteArray :=
   (romBytesSound_toList_iff (encodeCertifiedRomSized xs)).mp
     (encodeCertifiedRomSized_sound xs)
 
+public section
+
 /-- Declarative macros building `#assert_std3`-clean `CertifiedRewriteRule` & `CertifiedRule`s. -/
 macro "rare_pure_theory_wf" : tactic =>
   `(tactic| (
-    simp only [
+    dsimp only [
       rewriteTheoryWfPure, ruleTheoryWfPure, patTheoryWfPure, patTheoryWfPure.listTheoryWfPure,
       Dsl.mkRule, Dsl.mkRewriteRule,
       Dsl.pvar, Dsl.pwild, Dsl.plist, Dsl.pnum, Dsl.pnumx, Dsl.pbvlit, Dsl.pbvx,
@@ -1650,11 +1669,12 @@ macro "rare_pure_theory_wf" : tactic =>
       Dsl.pBvAndV, Dsl.pBvOrV, Dsl.pBvXorV, Dsl.pBvAddV, Dsl.pBvMulV,
       Dsl.pIntNeg, Dsl.pIntAbs, Dsl.pIntPow2, Dsl.pIntLog2, Dsl.pIntIsPow2,
       Dsl.pIntAdd2, Dsl.pIntSub, Dsl.pIntMul2, Dsl.pIntDivTotal, Dsl.pIntModTotal,
-      Dsl.pIntLe, Dsl.pIntLt, Dsl.pIntGe, Dsl.pIntGt, Dsl.pIntAddV, Dsl.pIntMulV,
-      NodeOp.ofUInt16?_toUInt16, isRareConstOp, isRarePureOp, isVariadicOp,
-      Bool.and_true, Bool.true_and
+      Dsl.pIntLe, Dsl.pIntLt, Dsl.pIntGe, Dsl.pIntGt, Dsl.pIntAddV, Dsl.pIntMulV
     ]
-    try rfl))
+    try simp only [NodeOp.ofUInt16?_toUInt16]
+    dsimp only [isRareConstOp, isRarePureOp, isVariadicOp]
+    try rfl
+    try simp only [Bool.and_true, Bool.true_and]))
 
 macro "rare_rule" n:ident ":" pLhs:term "↦" pRhs:term "by" tac:tacticSeq : command =>
   `(def $n : CertifiedRewriteRule :=
@@ -1806,6 +1826,8 @@ macro_rules
           LeanQbe.T.Examples.Cpc.Rare.SemRomSound ($romId).toByteArray :=
         LeanQbe.T.Examples.Cpc.Rare.encodeCertifiedRomSized_semSound $vrsTerm))
     return Lean.mkNullNode cmds
+
+end
 
 open Lean Elab Meta Command
 
@@ -2114,12 +2136,12 @@ private meta def elabRareRomLit : CommandElab := fun stx => do
   let nLit := mkNatStx sb.n
   let mLit := mkNatStx rules.size
   elabCommand (← `(command|
-    @[expose] def $romId : LeanQbe.T.Native.SizedBytes := ⟨$lenLit, $nLit⟩))
+    @[expose] public def $romId : LeanQbe.T.Native.SizedBytes := ⟨$lenLit, $nLit⟩))
   elabCommand (← `(command|
-    theorem $validId : ($romId).Valid := by
+    public theorem $validId : ($romId).Valid := by
       unfold LeanQbe.T.Native.SizedBytes.Valid; t_kernel_rfl))
   elabCommand (← `(command|
-    theorem $nRulesId :
+    public theorem $nRulesId :
         LeanQbe.T.Examples.Cpc.Rare.romHeaderNRulesK ($romId).n = some $mLit := by
       t_kernel_rfl))
   let mut ruleThmIds : Array Ident := #[]
@@ -2128,25 +2150,26 @@ private meta def elabRareRomLit : CommandElab := fun stx => do
     let kLit := mkNatStx k
     let rStx ← liftMacroM (quoteRule rules[k])
     elabCommand (← `(command|
-      theorem $rId :
+      public theorem $rId :
           LeanQbe.T.Examples.Cpc.Rare.decodeRuleK ($romId).n $kLit = some $rStx := by
         t_kernel_rfl))
     ruleThmIds := ruleThmIds.push rId
   let conjProof ← liftMacroM (mkConjProofStx ruleThmIds.toList)
   elabCommand (← `(command|
-    theorem $lenEqId : ($vrsTerm : List LeanQbe.T.Examples.Cpc.Rare.CertifiedRule).length = $mLit :=
+    public theorem $lenEqId :
+        ($vrsTerm : List LeanQbe.T.Examples.Cpc.Rare.CertifiedRule).length = $mLit :=
       by t_kernel_rfl))
   elabCommand (← `(command|
-    theorem $allMatchId :
+    public theorem $allMatchId :
         LeanQbe.T.Examples.Cpc.Rare.AllCertifiedRulesMatchK ($romId).n 0 $vrsTerm :=
       $conjProof))
   elabCommand (← `(command|
-    theorem $soundId :
+    public theorem $soundId :
         LeanQbe.T.Examples.Cpc.Rare.RomBytesSound ($romId).toList :=
       LeanQbe.T.Examples.Cpc.Rare.romBytesSound_of_allCertifiedRulesMatchK
         $romId $vrsTerm $mLit $validId $nRulesId $lenEqId $allMatchId))
   elabCommand (← `(command|
-    theorem $semSoundId :
+    public theorem $semSoundId :
         LeanQbe.T.Examples.Cpc.Rare.SemRomSound ($romId).toByteArray :=
       LeanQbe.T.Examples.Cpc.Rare.semRomSound_of_allCertifiedRulesMatchK
         $romId $vrsTerm $mLit $validId $nRulesId $lenEqId $allMatchId))
@@ -2155,50 +2178,52 @@ private meta def elabRareRomLit : CommandElab := fun stx => do
 
 open LeanQbe.T.Examples.Cpc.Rare.Dsl
 
-@[expose] def sRw00 : RewriteRule := mkRewriteRule (pNot (pNot (pvar 0))) (pvar 0) [] [gBool 0]
-@[expose] def sRw01 : RewriteRule :=
+@[expose] public def sRw00 : RewriteRule :=
+  mkRewriteRule (pNot (pNot (pvar 0))) (pvar 0) [] [gBool 0]
+@[expose] public def sRw01 : RewriteRule :=
   mkRewriteRule (pAndV [plist 0, pTrue, plist 1]) (pAndV [plist 0, plist 1])
-@[expose] def sRw02 : RewriteRule :=
+@[expose] public def sRw02 : RewriteRule :=
   mkRewriteRule (pOrV [plist 0, pFalse, plist 1]) (pOrV [plist 0, plist 1])
-@[expose] def sRw03 : RewriteRule := mkRewriteRule (pEq (pvar 0) (pvar 0)) pTrue
-@[expose] def sRw04 : RewriteRule := mkRewriteRule (pEq (pvar 0) (pvar 1)) (pEq (pvar 1) (pvar 0))
-@[expose] def sRw05 : RewriteRule :=
+@[expose] public def sRw03 : RewriteRule := mkRewriteRule (pEq (pvar 0) (pvar 0)) pTrue
+@[expose] public def sRw04 : RewriteRule :=
+  mkRewriteRule (pEq (pvar 0) (pvar 1)) (pEq (pvar 1) (pvar 0))
+@[expose] public def sRw05 : RewriteRule :=
   mkRewriteRule (pIte pTrue (pvar 0) (pvar 1)) (pvar 0) [] [gSame 0 1]
-@[expose] def sRw06 : RewriteRule :=
+@[expose] public def sRw06 : RewriteRule :=
   mkRewriteRule (pIte (pvar 0) (pvar 1) (pvar 1)) (pvar 1) [] [gBool 0]
-@[expose] def sRw07 : RewriteRule :=
+@[expose] public def sRw07 : RewriteRule :=
   mkRewriteRule (pIte (pNot (pvar 0)) (pvar 1) (pvar 2)) (pIte (pvar 0) (pvar 2) (pvar 1))
     [] [gBool 0, gSame 1 2]
-@[expose] def sRw08 : RewriteRule :=
+@[expose] public def sRw08 : RewriteRule :=
   mkRewriteRule (pBvAdd2 (pvar 0) (withBvWidth 0 0 (bvxZero (eReg 0)))) (pvar 0) [] [gWidth 0 0]
-@[expose] def sRw09 : RewriteRule :=
+@[expose] public def sRw09 : RewriteRule :=
   mkRewriteRule (pBvAnd2 (pvar 0) (pBvNot (pvar 0))) (withBvWidth 0 0 (bvxZero (eReg 0)))
     [] [gWidth 0 0]
-@[expose] def sRw10 : RewriteRule :=
+@[expose] public def sRw10 : RewriteRule :=
   mkRewriteRule (pBvXor2 (pvar 0) (pvar 0)) (withBvWidth 0 0 (bvxZero (eReg 0))) [] [gWidth 0 0]
-@[expose] def sRw11 : RewriteRule :=
+@[expose] public def sRw11 : RewriteRule :=
   mkRewriteRule (pIntAdd2 (pvar 0) (pnumx (eLit 0))) (pvar 0) [] [gInt 0]
-@[expose] def sRw12 : RewriteRule :=
+@[expose] public def sRw12 : RewriteRule :=
   mkRewriteRule (pIntSub (pvar 0) (pvar 0)) (pnumx (eLit 0)) [] [gInt 0]
-@[expose] def sRw13 : RewriteRule :=
+@[expose] public def sRw13 : RewriteRule :=
   mkRewriteRule (pIntNeg (pIntNeg (pvar 0))) (pvar 0) [] [gInt 0]
 
-theorem sRw00_s : sRw00.Sound := by unfold sRw00; rare_bool
-theorem sRw01_s : sRw01.Sound := by unfold sRw01; rare_bool
-theorem sRw02_s : sRw02.Sound := by unfold sRw02; rare_bool
-theorem sRw03_s : sRw03.Sound := by unfold sRw03; rare_bool
-theorem sRw04_s : sRw04.Sound := by unfold sRw04; rare_bool
-theorem sRw05_s : sRw05.Sound := by unfold sRw05; rare_bool
-theorem sRw06_s : sRw06.Sound := by unfold sRw06; rare_bool
-theorem sRw07_s : sRw07.Sound := by unfold sRw07; rare_bool
-theorem sRw08_s : sRw08.Sound := by unfold sRw08; rare_bv
-theorem sRw09_s : sRw09.Sound := by unfold sRw09; rare_bv
-theorem sRw10_s : sRw10.Sound := by unfold sRw10; rare_bv
-theorem sRw11_s : sRw11.Sound := by unfold sRw11; rare_arith
-theorem sRw12_s : sRw12.Sound := by unfold sRw12; rare_arith
-theorem sRw13_s : sRw13.Sound := by unfold sRw13; rare_arith
+public theorem sRw00_s : sRw00.Sound := by unfold sRw00; rare_bool
+public theorem sRw01_s : sRw01.Sound := by unfold sRw01; rare_bool
+public theorem sRw02_s : sRw02.Sound := by unfold sRw02; rare_bool
+public theorem sRw03_s : sRw03.Sound := by unfold sRw03; rare_bool
+public theorem sRw04_s : sRw04.Sound := by unfold sRw04; rare_bool
+public theorem sRw05_s : sRw05.Sound := by unfold sRw05; rare_bool
+public theorem sRw06_s : sRw06.Sound := by unfold sRw06; rare_bool
+public theorem sRw07_s : sRw07.Sound := by unfold sRw07; rare_bool
+public theorem sRw08_s : sRw08.Sound := by unfold sRw08; rare_bv
+public theorem sRw09_s : sRw09.Sound := by unfold sRw09; rare_bv
+public theorem sRw10_s : sRw10.Sound := by unfold sRw10; rare_bv
+public theorem sRw11_s : sRw11.Sound := by unfold sRw11; rare_arith
+public theorem sRw12_s : sRw12.Sound := by unfold sRw12; rare_arith
+public theorem sRw13_s : sRw13.Sound := by unfold sRw13; rare_arith
 
-@[expose] def starterCertifiedRules : List CertifiedRule :=
+@[expose] public def starterCertifiedRules : List CertifiedRule :=
   [ toCertifiedRule
       (certifyRewriteRule sRw00 (by decide) (by unfold sRw00; rare_pure_theory_wf) sRw00_s)
   , toCertifiedRule
@@ -2234,30 +2259,22 @@ theorem sRw13_s : sRw13.Sound := by unfold sRw13; rare_arith
 -- `Rare.rom_sound` (`#assert_std3`-clean!), and `Rare.rom_semSound`:
 rare_rom_lit! rom := starterCertifiedRules
 
-end
-
 end LeanQbe.T.Examples.Cpc.Rare
 
 namespace LeanQbe.T.Examples.Cpc
 
 open LeanQbe.T.Native
 
-@[expose] public section
-
 /-- Ruling 2 / Ruling 4 `List UInt8 → Prop` RARE ROM soundness specialization for `cpcPost`. -/
-abbrev RareRomSound (rom : List UInt8) : Prop :=
+public abbrev RareRomSound (rom : List UInt8) : Prop :=
   Rare.RomBytesSound rom
 
 /-- Ruling 2 `cpcPost` instantiated with `Rare.RomBytesSound`. -/
-abbrev cpcRarePost : NativePost :=
+public abbrev cpcRarePost : NativePost :=
   cpcPost Rare.RomBytesSound
 
-end
-
-public section
-
 /-- Ruling 2 `cpc_refute` specialized to any verified RARE ROM `romPin` (`<= std3`). -/
-theorem cpc_refute_of_rareRom
+public theorem cpc_refute_of_rareRom
     (romPin : SizedBytes) (hromValid : romPin.Valid)
     (hromSound : Rare.RomBytesSound romPin.toList)
     (in0 cert : SizedBytes) (hv : in0.Valid)
@@ -2269,14 +2286,12 @@ theorem cpc_refute_of_rareRom
 
 /-- Ruling 2 `cpc_refute` specialized to the pinned `Rare.rom` (`hrom : Wire.romSliceK in0.n =
 Rare.rom.n` discharges in one kernel shift + `Nat.beq`, `<= std3`). -/
-theorem cpc_refute_rareRom
+public theorem cpc_refute_rareRom
     (in0 cert : SizedBytes) (hv : in0.Valid)
     (hpost : cpcRarePost #[in0.toList, cert.toList] ⟨1#64, #[]⟩)
     (hrom : Wire.romSliceK in0.n = Rare.rom.n)
     (M : Wire.KModel) (hfit : Wire.fitsK M in0.n = true)
     (hlem : Wire.lemmasK M in0.n) : ¬ Wire.assertsK M in0.n :=
   cpc_refute Rare.rom Rare.rom_valid Rare.rom_sound in0 cert hv hpost hrom M hfit hlem
-
-end
 
 end LeanQbe.T.Examples.Cpc
