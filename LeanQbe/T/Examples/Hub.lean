@@ -920,6 +920,7 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.AcCrpLia
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Bvp1
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Bvp2
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.BvpLrat
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.BvpPoly
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Cc
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.CcLfk
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Crp
@@ -932,6 +933,7 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Lfk4
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.LiaBb
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.LiaReplay
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Lrat
+public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.LratParse
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges1
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubLink
