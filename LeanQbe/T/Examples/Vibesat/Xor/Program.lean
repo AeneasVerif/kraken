@@ -6,6 +6,7 @@ module
 
 import LeanQbe.T.Examples.Vibesat.Xor.Elab
 public import LeanQbe.T.Examples.Vibesat.Xor.Theory
+public import LeanQbe.T.Examples.Vibesat.Common.WasmCnfKit
 public import LeanQbe.T.Wasm.Contract
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.CanonicalEnv
@@ -23,11 +24,12 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Vibesat.Xor
 
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Frontend.C0
+open LeanQbe.T.Examples.Vibesat.Common
 
 @[expose] public section
 
 /-- Word capacity of each of the 7 fixed `u32` host slices in `[po, po + 458752)`. -/
-def vxg2SliceCap : Nat := 16384
+def vxg2SliceCap : Nat := wasmCnfSliceCap
 
 /-- External C ABI signature of lowered Wasm `vibesat_wasm_vxg2` (`5 <= 6` args). -/
 def vxg2_wasm_extern : Extern :=
@@ -550,165 +552,78 @@ def vxg2HostMod : Module :=
 /-! ## Separation-Logic Function Contracts (`Spec`) -/
 
 /-- Canonical `XFree` contract for external lowered Wasm `vibesat_wasm_vxg2`. -/
-def vxg2WasmExternSpec : Spec [i64, i64, i32, i32, i32] [i32, i64, i32] :=
-  fun (vmCtx, fuel, _, _, _, ()) m Q _ =>
-    ∃ (memBase memLen memCap : BitVec 64) (R : Mem 64 → Prop),
-      WasmMemInv true vmCtx memBase memLen memCap R m ∧
-      ∀ ys m', WasmPost true vmCtx memBase memLen memCap fuel [.i32] R ys m' → Q ys m'
-
-def vxg2Popcnt32Spec : Spec [i32] [i32] :=
-  fun ⟨x, ⟨⟩⟩ mem Q _ => Q (vxg2Popcnt32 x, ()) mem
-
+def vxg2WasmExternSpec : Spec [i64, i64, i32, i32, i32] [i32, i64, i32] := wasmCnfExternSpec
+def vxg2Popcnt32Spec : Spec [i32] [i32] := fun ⟨x, ⟨⟩⟩ mem Q _ => Q (vxg2Popcnt32 x, ()) mem
 def vxg2ExpectedMask64Spec : Spec [i32, i32] [i64] :=
-  fun ⟨k, rhs, ⟨⟩⟩ mem Q _ =>
-    Q (parityMask64 k.toNat (rhs != 0#32), ()) mem
-
-def vxg2CopySpec : Spec [i64, i64, i64] [i64] :=
-  fun ⟨dst, src, n, ⟨⟩⟩ mem Q _ =>
-    ∃ (ds ss : List (BitVec 32)) (R : Mem 64 → Prop),
-      (array (t := i32) dst ds ⋆ array (t := i32) src ss ⋆ R) mem ∧
-      n.toNat ≤ ds.length ∧ n.toNat ≤ ss.length ∧
-      ds.length < 2 ^ 60 ∧ ss.length < 2 ^ 60 ∧
-      ∀ (ds' : List (BitVec 32)) (mem' : Mem 64),
-        ds'.length = ds.length →
-        ds'.take n.toNat = ss.take n.toNat →
-        ds'.drop n.toNat = ds.drop n.toNat →
-        (array (t := i32) dst ds' ⋆ array (t := i32) src ss ⋆ R) mem' →
-        Q (n, ()) mem'
-
-def vxg2ZeroSpec : Spec [i64, i64] [i64] :=
-  fun ⟨arr, n, ⟨⟩⟩ mem Q _ =>
-    ∃ (as0 : List (BitVec 32)) (R : Mem 64 → Prop),
-      (array (t := i32) arr as0 ⋆ R) mem ∧
-      n.toNat ≤ as0.length ∧ as0.length < 2 ^ 60 ∧
-      ∀ (as' : List (BitVec 32)) (mem' : Mem 64),
-        as'.length = as0.length →
-        (∀ i < n.toNat, as'.getD i 0#32 = 0#32) →
-        (array (t := i32) arr as' ⋆ R) mem' →
-        Q (n, ()) mem'
+  fun ⟨k, rhs, ⟨⟩⟩ mem Q _ => Q (parityMask64 k.toNat (rhs != 0#32), ()) mem
+def vxg2CopySpec : Spec [i64, i64, i64] [i64] := wasmCnfCopySpec
+def vxg2ZeroSpec : Spec [i64, i64] [i64] := wasmCnfZeroSpec
+def vxg2ScanClausesSpec : Spec [i64, i64, i64, i64] [i64] := wasmCnfScanClausesSpec
 
 def vxg2ClearMarksSpec : Spec [i64, i64, i64] [i64] :=
   fun ⟨mrk, tq, tcnt, ⟨⟩⟩ mem Q _ =>
     ∃ (ms qs : List (BitVec 32)) (nv : Nat) (R : Mem 64 → Prop),
       (array (t := i32) mrk ms ⋆ array (t := i32) tq qs ⋆ R) mem ∧
-      tcnt.toNat ≤ qs.length ∧ nv ≤ ms.length ∧
-      ms.length < 2 ^ 60 ∧ qs.length < 2 ^ 60 ∧
+      tcnt.toNat ≤ qs.length ∧ nv ≤ ms.length ∧ ms.length < 2 ^ 60 ∧ qs.length < 2 ^ 60 ∧
       (∀ i < tcnt.toNat, (qs.getD i 0#32).toNat < nv) ∧
       (∀ v < nv, ms.getD v 0#32 ≠ 0#32 → ∃ i < tcnt.toNat, (qs.getD i 0#32).toNat = v) ∧
       ∀ (ms' : List (BitVec 32)) (mem' : Mem 64),
-        ms'.length = ms.length →
-        (∀ v < nv, ms'.getD v 0#32 = 0#32) →
-        (array (t := i32) mrk ms' ⋆ array (t := i32) tq qs ⋆ R) mem' →
-        Q (tcnt, ()) mem'
+        ms'.length = ms.length → (∀ v < nv, ms'.getD v 0#32 = 0#32) →
+        (array (t := i32) mrk ms' ⋆ array (t := i32) tq qs ⋆ R) mem' → Q (tcnt, ()) mem'
 
 def vxg2AppendClauseSpec : Spec [i64, i64, i64] [i64] :=
   fun ⟨outCnf, litsPtr, clen, ⟨⟩⟩ mem Q _ =>
-    ∃ (outWs litWs : List (BitVec 32)) (nv : Nat) (F0 Facc : List (List Nat))
-      (R : Mem 64 → Prop),
+    ∃ (outWs litWs : List (BitVec 32)) (nv : Nat) (F0 Facc : List (List Nat)) (R : Mem 64 → Prop),
       (array (t := i32) outCnf outWs ⋆ array (t := i32) litsPtr litWs ⋆ R) mem ∧
       outWs.length = 16384 ∧ clen.toNat ≤ litWs.length ∧ litWs.length < 2 ^ 60 ∧
-      Cnf1Decoded outWs nv Facc ∧
-      Vxg2StreamInv nv F0 Facc ∧
+      Cnf1Decoded outWs nv Facc ∧ Vxg2StreamInv nv F0 Facc ∧
       (∀ l ∈ (litWs.take clen.toNat).map BitVec.toNat, l < 2 * nv) ∧
-      (∀ α : Nat → Bool, ClausesSat α F0 →
-        ClauseSat α ((litWs.take clen.toNat).map BitVec.toNat)) ∧
+      (∀ α : Nat → Bool, ClausesSat α F0 → ClauseSat α ((litWs.take clen.toNat).map BitVec.toNat)) ∧
       ∀ (r : BitVec 64) (outWs' : List (BitVec 32)) (mem' : Mem 64),
-        outWs'.length = 16384 →
-        (r = 0#64 ∨ r = 1#64) →
-        (∃ Facc' : List (List Nat), Cnf1Decoded outWs' nv Facc' ∧
-          Vxg2StreamInv nv F0 Facc') →
-        (array (t := i32) outCnf outWs' ⋆ array (t := i32) litsPtr litWs ⋆ R) mem' →
-        Q (r, ()) mem'
-
-def vxg2ScanClausesSpec : Spec [i64, i64, i64, i64] [i64] :=
-  fun ⟨cnf, cnfWords, clOffs, cap, ⟨⟩⟩ mem Q _ =>
-    ∃ (cs os : List (BitVec 32)) (R : Mem 64 → Prop),
-      (array (t := i32) cnf cs ⋆ array (t := i32) clOffs os ⋆ R) mem ∧
-      cnfWords.toNat = cs.length ∧ cap.toNat = os.length ∧
-      cs.length < 2 ^ 32 ∧ os.length < 2 ^ 60 ∧
-      ∀ (r : BitVec 64) (os' : List (BitVec 32)) (mem' : Mem 64),
-        os'.length = os.length →
-        (r = 0#64 ∨ r = 1#64) →
-        (array (t := i32) cnf cs ⋆ array (t := i32) clOffs os' ⋆ R) mem' →
-        (r = 1#64 →
-          4 ≤ cs.length ∧
-          cs.getD 0 0#32 = cnf1Magic ∧
-          (cs.getD 1 0#32).toNat ≤ 8192 ∧
-          (cs.getD 2 0#32).toNat ≤ cap.toNat ∧
-          4 ≤ (cs.getD 3 0#32).toNat ∧
-          (cs.getD 3 0#32).toNat ≤ cs.length ∧
-          (cs.getD 3 0#32).toNat ≤ cap.toNat ∧
-          ∃ cls : List (List Nat),
-            ScanClausesRel cs (2 * (cs.getD 1 0#32).toNat) 4 (cs.getD 3 0#32).toNat
-              (os'.take (cs.getD 2 0#32).toNat) cls) →
-        Q (r, ()) mem'
+        outWs'.length = 16384 → (r = 0#64 ∨ r = 1#64) →
+        (∃ Facc' : List (List Nat), Cnf1Decoded outWs' nv Facc' ∧ Vxg2StreamInv nv F0 Facc') →
+        (array (t := i32) outCnf outWs' ⋆ array (t := i32) litsPtr litWs ⋆ R) mem' → Q (r, ()) mem'
 
 def vxg2CheckBcpClauseSpec : Spec [i64, i64, i32, i64] [i64] :=
   fun ⟨cnf, cOff, ulit, vals, ⟨⟩⟩ mem Q _ =>
     ∃ (cs vs : List (BitVec 32)) (nv : Nat) (R : Mem 64 → Prop),
       (array (t := i32) cnf cs ⋆ array (t := i32) vals vs ⋆ R) mem ∧
-      cOff.toNat < cs.length ∧
-      cOff.toNat + 1 + (cs.getD cOff.toNat 0#32).toNat ≤ cs.length ∧
+      cOff.toNat < cs.length ∧ cOff.toNat + 1 + (cs.getD cOff.toNat 0#32).toNat ≤ cs.length ∧
       (∀ l ∈ decodeClauseAt cs cOff.toNat, l < 2 * nv) ∧
       2 * nv ≤ vs.length ∧ cs.length < 2 ^ 60 ∧ vs.length < 2 ^ 60 ∧
-      ∀ (r : BitVec 64),
-        (r = 0#64 ∨ r = 1#64) →
+      ∀ (r : BitVec 64), (r = 0#64 ∨ r = 1#64) →
         (r = 1#64 → ∀ l ∈ decodeClauseAt cs cOff.toNat,
-          l = ulit.toNat ∨ vs.getD (l ^^^ 1) 0#32 ≠ 0#32) →
-        Q (r, ()) mem
+          l = ulit.toNat ∨ vs.getD (l ^^^ 1) 0#32 ≠ 0#32) → Q (r, ()) mem
 
 def vxg2CheckSubsumedSlotSpec : Spec [i64, i64, i64, i64, i32, i32] [i64] :=
   fun ⟨cnf, cOff, vals, varsPtr, k, m, ⟨⟩⟩ mem Q _ =>
     ∃ (cs vs vws : List (BitVec 32)) (nv : Nat) (R : Mem 64 → Prop),
-      (array (t := i32) cnf cs ⋆ array (t := i32) vals vs ⋆
-        array (t := i32) varsPtr vws ⋆ R) mem ∧
-      cOff.toNat < cs.length ∧
-      cOff.toNat + 1 + (cs.getD cOff.toNat 0#32).toNat ≤ cs.length ∧
+      (array (t := i32) cnf cs ⋆ array (t := i32) vals vs ⋆ array (t := i32) varsPtr vws ⋆ R) mem ∧
+      cOff.toNat < cs.length ∧ cOff.toNat + 1 + (cs.getD cOff.toNat 0#32).toNat ≤ cs.length ∧
       (∀ l ∈ decodeClauseAt cs cOff.toNat, l < 2 * nv) ∧
       k.toNat ≤ 6 ∧ k.toNat ≤ vws.length ∧ m.toNat < 2 ^ k.toNat ∧
-      (∀ t < k.toNat, (vws.getD t 0#32).toNat < nv) ∧
-      2 * nv ≤ vs.length ∧
+      (∀ t < k.toNat, (vws.getD t 0#32).toNat < nv) ∧ 2 * nv ≤ vs.length ∧
       cs.length < 2 ^ 60 ∧ vs.length < 2 ^ 60 ∧ vws.length < 2 ^ 60 ∧
-      ∀ (r : BitVec 64),
-        (r = 0#64 ∨ r = 1#64) →
-        (r = 1#64 → ClauseSubsumesXorMask vs
-          ((vws.take k.toNat).map BitVec.toNat) m.toNat (decodeClauseAt cs cOff.toNat)) →
-        Q (r, ()) mem
+      ∀ (r : BitVec 64), (r = 0#64 ∨ r = 1#64) →
+        (r = 1#64 → ClauseSubsumesXorMask vs ((vws.take k.toNat).map BitVec.toNat) m.toNat
+          (decodeClauseAt cs cOff.toNat)) → Q (r, ()) mem
 
 /-- Spatial layout of the 7 fixed `16,384`-word `u32` host slices in `[work, work + 458752)`. -/
-def Vxg2WorkSlices (work : BitVec 64)
-    (outWs offsWs valsWs poolWs mrkWs tqWs tmpWs : List (BitVec 32)) : Mem 64 → Prop :=
-  array (t := i32) work outWs ⋆
-  array (t := i32) (work + 65536#64) offsWs ⋆
-  array (t := i32) (work + 131072#64) valsWs ⋆
-  array (t := i32) (work + 196608#64) poolWs ⋆
-  array (t := i32) (work + 262144#64) mrkWs ⋆
-  array (t := i32) (work + 327680#64) tqWs ⋆
-  array (t := i32) (work + 393216#64) tmpWs
-
-def Vxg2SliceLens (outWs offsWs valsWs poolWs mrkWs tqWs tmpWs : List (BitVec 32)) : Prop :=
-  outWs.length = 16384 ∧ offsWs.length = 16384 ∧ valsWs.length = 16384 ∧
-  poolWs.length = 16384 ∧ mrkWs.length = 16384 ∧ tqWs.length = 16384 ∧
-  tmpWs.length = 16384
+def Vxg2WorkSlices := WasmCnfWorkSlices
+abbrev Vxg2SliceLens := WasmCnfSliceLens
 
 /-- Decode row `rid` (`rid < nXors`) from `poolWs[8 * rid ..< 8 * rid + 8]`. -/
 def decodePoolRow (poolWs : List (BitVec 32)) (rid : Nat) : XorRow :=
   let rbase := 8 * rid
-  let k := (poolWs.getD rbase 0#32).toNat
-  let rhs := poolWs.getD (rbase + 1) 0#32 != 0#32
-  let vs := (slice32 poolWs (rbase + 2) k).map BitVec.toNat
-  ⟨vs, rhs⟩
+  ⟨(slice32 poolWs (rbase + 2) (poolWs.getD rbase 0#32).toNat).map BitVec.toNat,
+    poolWs.getD (rbase + 1) 0#32 != 0#32⟩
 
 /-- Soundness of the first `nXors` (`<= 2048`) rows stored in `poolWs`. -/
 def PoolRowsOk (F0 : List (List Nat)) (nv nXors : Nat) (poolWs : List (BitVec 32)) : Prop :=
-  nXors ≤ 2048 ∧
-  ∀ rid < nXors,
+  nXors ≤ 2048 ∧ ∀ rid < nXors,
     let rbase := 8 * rid
-    let k := (poolWs.getD rbase 0#32).toNat
-    k ≤ 6 ∧
-    (poolWs.getD (rbase + 1) 0#32).toNat ≤ 1 ∧
-    (∀ v ∈ (decodePoolRow poolWs rid).vars, v < nv) ∧
-    XorRowEntailed F0 (decodePoolRow poolWs rid)
+    (poolWs.getD rbase 0#32).toNat ≤ 6 ∧ (poolWs.getD (rbase + 1) 0#32).toNat ≤ 1 ∧
+    (∀ v ∈ (decodePoolRow poolWs rid).vars, v < nv) ∧ XorRowEntailed F0 (decodePoolRow poolWs rid)
 
 def vxg2StepBaseXorSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
   fun ⟨cnf, cert, cpos, work, nXors, ⟨⟩⟩ mem Q _ =>
@@ -717,26 +632,20 @@ def vxg2StepBaseXorSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
       (array (t := i32) cnf cs ⋆ array (t := i32) cert certs ⋆
         Vxg2WorkSlices work outWs offsWs valsWs poolWs mrkWs tqWs tmpWs ⋆ R) mem ∧
       Vxg2SliceLens outWs offsWs valsWs poolWs mrkWs tqWs tmpWs ∧
-      nv = (cs.getD 1 0#32).toNat ∧ nv ≤ 8192 ∧ cs.length ≤ 16384 ∧
-      Cnf1Decoded cs nv F0 ∧
+      nv = (cs.getD 1 0#32).toNat ∧ nv ≤ 8192 ∧ cs.length ≤ 16384 ∧ Cnf1Decoded cs nv F0 ∧
       ScanClausesRel cs (2 * nv) 4 (cs.getD 3 0#32).toNat
         (offsWs.take (cs.getD 2 0#32).toNat) F0 ∧
-      Cnf1Decoded outWs nv Facc ∧
-      Vxg2StreamInv nv F0 Facc ∧
-      ValsSound F0 (2 * nv) valsWs ∧
-      PoolRowsOk F0 nv nXors.toNat poolWs ∧
+      Cnf1Decoded outWs nv Facc ∧ Vxg2StreamInv nv F0 Facc ∧
+      ValsSound F0 (2 * nv) valsWs ∧ PoolRowsOk F0 nv nXors.toNat poolWs ∧
       cpos.toNat + 3 ≤ certs.length ∧ certs.length < 2 ^ 60 ∧
-      1 ≤ (certs.getD (cpos.toNat + 1) 0#32).toNat ∧
-      (certs.getD (cpos.toNat + 1) 0#32).toNat ≤ 6 ∧
+      1 ≤ (certs.getD (cpos.toNat + 1) 0#32).toNat ∧ (certs.getD (cpos.toNat + 1) 0#32).toNat ≤ 6 ∧
       cpos.toNat + 3 + (certs.getD (cpos.toNat + 1) 0#32).toNat +
         2 ^ ((certs.getD (cpos.toNat + 1) 0#32).toNat - 1) ≤ certs.length ∧
       ∀ (r : BitVec 64) (outWs' valsWs' poolWs' tmpWs' : List (BitVec 32)) (mem' : Mem 64),
         Vxg2SliceLens outWs' offsWs valsWs' poolWs' mrkWs tqWs tmpWs' →
-        (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) →
-        ValsSound F0 (2 * nv) valsWs' →
+        (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) → ValsSound F0 (2 * nv) valsWs' →
         (∃ Facc', Cnf1Decoded outWs' nv Facc' ∧ Vxg2StreamInv nv F0 Facc') →
-        (r = 1#64 → PoolRowsOk F0 nv (nXors.toNat + 1) poolWs') →
-        (r = 2#64 → ¬SatExists F0) →
+        (r = 1#64 → PoolRowsOk F0 nv (nXors.toNat + 1) poolWs') → (r = 2#64 → ¬SatExists F0) →
         (array (t := i32) cnf cs ⋆ array (t := i32) cert certs ⋆
           Vxg2WorkSlices work outWs' offsWs valsWs' poolWs' mrkWs tqWs tmpWs' ⋆ R) mem' →
         Q (r, ()) mem'
@@ -749,23 +658,18 @@ def vxg2ToggleSourcesSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
         Vxg2WorkSlices work outWs offsWs valsWs poolWs mrkWs tqWs tmpWs ⋆ R) mem ∧
       Vxg2SliceLens outWs offsWs valsWs poolWs mrkWs tqWs tmpWs ∧
       nv ≤ 8192 ∧ spos.toNat + nSrcs.toNat ≤ certs.length ∧ certs.length < 2 ^ 60 ∧
-      PoolRowsOk F0 nv nXors.toNat poolWs ∧
-      (∀ v < nv, mrkWs.getD v 0#32 = 0#32) ∧
+      PoolRowsOk F0 nv nXors.toNat poolWs ∧ (∀ v < nv, mrkWs.getD v 0#32 = 0#32) ∧
       ∀ (r : BitVec 64) (mrkWs' tqWs' : List (BitVec 32)) (mem' : Mem 64),
         mrkWs'.length = 16384 → tqWs'.length = 16384 →
         (array (t := i32) cert certs ⋆
           Vxg2WorkSlices work outWs offsWs valsWs poolWs mrkWs' tqWs' tmpWs ⋆ R) mem' →
         (r = 0xFFFFFFFFFFFFFFFF#64 → ∀ v < nv, mrkWs'.getD v 0#32 = 0#32) →
         (r ≠ 0xFFFFFFFFFFFFFFFF#64 →
-          let tcnt := (r >>> 1).toNat
-          let xorRhs := (r &&& 1#64) != 0#64
-          tcnt ≤ 16384 ∧
-          (∀ v < nv, mrkWs'.getD v 0#32 = 0#32 ∨ mrkWs'.getD v 0#32 = 1#32) ∧
+          let tcnt := (r >>> 1).toNat; let xorRhs := (r &&& 1#64) != 0#64
+          tcnt ≤ 16384 ∧ (∀ v < nv, mrkWs'.getD v 0#32 = 0#32 ∨ mrkWs'.getD v 0#32 = 1#32) ∧
           (∀ i < tcnt, (tqWs'.getD i 0#32).toNat < nv) ∧
-          (∀ v < nv, mrkWs'.getD v 0#32 ≠ 0#32 →
-            ∃ i < tcnt, (tqWs'.getD i 0#32).toNat = v) ∧
-          (∀ α : Nat → Bool, ClausesSat α F0 →
-            xorMrk32Sum mrkWs' α nv = xorRhs)) →
+          (∀ v < nv, mrkWs'.getD v 0#32 ≠ 0#32 → ∃ i < tcnt, (tqWs'.getD i 0#32).toNat = v) ∧
+          (∀ α : Nat → Bool, ClausesSat α F0 → xorMrk32Sum mrkWs' α nv = xorRhs)) →
         Q (r, ()) mem'
 
 def vxg2StepXorCombSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
@@ -778,16 +682,13 @@ def vxg2StepXorCombSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
       nv.toNat ≤ 8192 ∧ cpos.toNat + 5 ≤ certs.length ∧ certs.length < 2 ^ 60 ∧
       cpos.toNat + 5 + (certs.getD (cpos.toNat + 1) 0#32).toNat +
         (certs.getD (cpos.toNat + 2) 0#32).toNat ≤ certs.length ∧
-      Cnf1Decoded outWs nv.toNat Facc ∧
-      Vxg2StreamInv nv.toNat F0 Facc ∧
-      ValsSound F0 (2 * nv.toNat) valsWs ∧
-      PoolRowsOk F0 nv.toNat nXors.toNat poolWs ∧
+      Cnf1Decoded outWs nv.toNat Facc ∧ Vxg2StreamInv nv.toNat F0 Facc ∧
+      ValsSound F0 (2 * nv.toNat) valsWs ∧ PoolRowsOk F0 nv.toNat nXors.toNat poolWs ∧
       (∀ v < nv.toNat, mrkWs.getD v 0#32 = 0#32) ∧
       ∀ (r : BitVec 64) (outWs' valsWs' poolWs' mrkWs' tqWs' tmpWs' : List (BitVec 32))
         (mem' : Mem 64),
         Vxg2SliceLens outWs' offsWs valsWs' poolWs' mrkWs' tqWs' tmpWs' →
-        (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) →
-        (∀ v < nv.toNat, mrkWs'.getD v 0#32 = 0#32) →
+        (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) → (∀ v < nv.toNat, mrkWs'.getD v 0#32 = 0#32) →
         ValsSound F0 (2 * nv.toNat) valsWs' →
         (∃ Facc', Cnf1Decoded outWs' nv.toNat Facc' ∧ Vxg2StreamInv nv.toNat F0 Facc') →
         (r = 1#64 → PoolRowsOk F0 nv.toNat (nXors.toNat + 1) poolWs') →
@@ -806,16 +707,12 @@ def vxg2CertGaussClauseSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
       nv.toNat ≤ 8192 ∧ cpos.toNat + 4 ≤ certs.length ∧ certs.length < 2 ^ 60 ∧
       cpos.toNat + 4 + (certs.getD (cpos.toNat + 1) 0#32).toNat +
         2 * (certs.getD (cpos.toNat + 2) 0#32).toNat ≤ certs.length ∧
-      Cnf1Decoded outWs nv.toNat Facc ∧
-      Vxg2StreamInv nv.toNat F0 Facc ∧
-      ValsSound F0 (2 * nv.toNat) valsWs ∧
-      PoolRowsOk F0 nv.toNat nXors.toNat poolWs ∧
+      Cnf1Decoded outWs nv.toNat Facc ∧ Vxg2StreamInv nv.toNat F0 Facc ∧
+      ValsSound F0 (2 * nv.toNat) valsWs ∧ PoolRowsOk F0 nv.toNat nXors.toNat poolWs ∧
       (∀ v < nv.toNat, mrkWs.getD v 0#32 = 0#32) ∧
-      ∀ (r : BitVec 64) (outWs' valsWs' mrkWs' tqWs' tmpWs' : List (BitVec 32))
-        (mem' : Mem 64),
+      ∀ (r : BitVec 64) (outWs' valsWs' mrkWs' tqWs' tmpWs' : List (BitVec 32)) (mem' : Mem 64),
         Vxg2SliceLens outWs' offsWs valsWs' poolWs mrkWs' tqWs' tmpWs' →
-        (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) →
-        (∀ v < nv.toNat, mrkWs'.getD v 0#32 = 0#32) →
+        (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) → (∀ v < nv.toNat, mrkWs'.getD v 0#32 = 0#32) →
         ValsSound F0 (2 * nv.toNat) valsWs' →
         (∃ Facc', Cnf1Decoded outWs' nv.toNat Facc' ∧ Vxg2StreamInv nv.toNat F0 Facc') →
         (r = 2#64 → ¬SatExists F0) →
@@ -836,13 +733,11 @@ def vxg2VerifyAndApplySpec : Spec [i64, i64, i64, i64] [i64] :=
         (offsWs.take (cs.getD 2 0#32).toNat) F0 ∧
       ∀ (r : BitVec 64) (outWs' valsWs' poolWs' mrkWs' tqWs' tmpWs' : List (BitVec 32))
         (mem' : Mem 64),
-        Vxg2SliceLens outWs' offsWs valsWs' poolWs' mrkWs' tqWs' tmpWs' →
-        (r = 1#64 ∨ r = 20#64) →
+        Vxg2SliceLens outWs' offsWs valsWs' poolWs' mrkWs' tqWs' tmpWs' → (r = 1#64 ∨ r = 20#64) →
         (array (t := i32) cnf cs ⋆ array (t := i32) cert certs ⋆
           Vxg2WorkSlices work outWs' offsWs valsWs' poolWs' mrkWs' tqWs' tmpWs' ⋆ R) mem' →
         (r = 20#64 → ¬SatExists F0) →
-        (r = 1#64 → ∃ outCls, Cnf1Decoded outWs' nv0 outCls ∧
-          (SatExists outCls ↔ SatExists F0)) →
+        (r = 1#64 → ∃ outCls, Cnf1Decoded outWs' nv0 outCls ∧ (SatExists outCls ↔ SatExists F0)) →
         Q (r, ()) mem'
 
 def vxg2GaussBytesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
@@ -850,24 +745,18 @@ def vxg2GaussBytesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
     ∃ (bs1 bs2 : List UInt8) (R : Mem 64 → Prop),
       (bytes inCnf bs1 ⋆ bytes in2 bs2 ⋆ region outWork n.toNat ⋆ R) mem ∧
       len1.toNat = bs1.length ∧ len2.toNat = bs2.length ∧
-      inCnf.toNat + bs1.length < 2 ^ 64 ∧
-      in2.toNat + bs2.length < 2 ^ 64 ∧
+      inCnf.toNat + bs1.length < 2 ^ 64 ∧ in2.toNat + bs2.length < 2 ^ 64 ∧
       outWork.toNat + n.toNat < 2 ^ 64 ∧
-      ∀ (r : BitVec 64) (mem' : Mem 64),
-        (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
+      ∀ (r : BitVec 64) (mem' : Mem 64), (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
         (r = 0#64 → (bytes inCnf bs1 ⋆ bytes in2 bs2 ⋆ region outWork n.toNat ⋆ R) mem') →
         (r = 20#64 → 1048576 ≤ n.toNat ∧
           ∃ (inWs : List (BitVec 32)) (inNv : Nat) (inCls : List (List Nat)),
-            bytesOf (t := i32) inWs = bs1 ∧
-            Cnf1Decoded inWs inNv inCls ∧
-            ¬SatExists inCls ∧
+            bytesOf (t := i32) inWs = bs1 ∧ Cnf1Decoded inWs inNv inCls ∧ ¬SatExists inCls ∧
             (bytes inCnf bs1 ⋆ bytes in2 bs2 ⋆ region outWork n.toNat ⋆ R) mem') →
         (r = 1#64 → 1048576 ≤ n.toNat ∧
           ∃ (inWs outWs : List (BitVec 32)) (inNv : Nat) (inCls outCls : List (List Nat)),
-            bytesOf (t := i32) inWs = bs1 ∧
-            outWs.length = 16384 ∧
-            Cnf1Decoded inWs inNv inCls ∧
-            Cnf1Decoded outWs inNv outCls ∧
+            bytesOf (t := i32) inWs = bs1 ∧ outWs.length = 16384 ∧
+            Cnf1Decoded inWs inNv inCls ∧ Cnf1Decoded outWs inNv outCls ∧
             (SatExists outCls ↔ SatExists inCls) ∧
             (bytes inCnf bs1 ⋆ bytes in2 bs2 ⋆ array (t := i32) outWork outWs ⋆
               region (outWork + 65536#64) (n.toNat - 65536) ⋆ R) mem') →

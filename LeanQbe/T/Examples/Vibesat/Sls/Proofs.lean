@@ -91,7 +91,7 @@ private theorem slsAppMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals
       ArrSet h slsApplyArrs vs := by
     simp [Ws.At, SlsAppWs.lens, SetLens.toStateLens, SlsAppWs.Tag.all,
       Ws.sepL, SlsAppWs.pred, SlsAppWs.get, SlsAppWs.ofFields,
-      slsApplyArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp]
+      slsApplyArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
   unfold SlsAppMem; rw [heq]; framecalc using hm
 
 private theorem slsAppMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
@@ -106,7 +106,7 @@ private theorem slsAppMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals
         .phases_target (s.get .pt)).set .phases_best (s.get .pb)) := by
     simp [Ws.At, SlsAppWs.lens, SetLens.toStateLens, SlsAppWs.Tag.all,
       Ws.sepL, SlsAppWs.pred, SlsAppWs.get,
-      slsApplyArrs, ArrSet.cons, ArrSet.nil, arrAtom, ArrVals.set, sep_emp]
+      slsApplyArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
   unfold SlsAppMem at hm; rw [heq] at hm; framecalc using hm
 
 private theorem slsApp_arrLens {h : FullHdr} {vs : ArrVals}
