@@ -39,6 +39,9 @@ from .rules_data_purity import _walk_lean_files
 
 _CERT_ELAB_REL_RE = re.compile(r"(?:^|/)[^/]*Cert[^/]*Elab[^/]*\.lean$")
 _ANY_LEAN_RE = re.compile(r"\.lean$")
+_M3_FORBIDDEN_PUBLIC_LEAN_MOD_RE = re.compile(
+    r"^(?:Lean|Lean\.(?:Meta|Elab|Compiler|Server|Widget|Linter|PrettyPrinter)(?:\..+)?)$"
+)
 
 
 def _discover_modsys_files(
@@ -300,13 +303,33 @@ def check_m3_public_meta_allowlist(
     *,
     mod_by_rel: Mapping[str, str] | None = None,
 ) -> list[Violation]:
-    """M3: Ban `public meta import` outside allowlisted meta/elab/syntax modules and `public import *Elab` outside `*Elab`/`*Hub`."""
+    """M3: Ban `public meta import` outside allowlisted modules, non-meta `public import Lean.(Meta|Elab|...)`, and `public import *Elab`."""
     pfx = root_prefix(root)
     violations: list[Violation] = []
     for rel in all_files:
         stem = rel_stem(rel)
         mod = mod_by_rel[rel] if (mod_by_rel is not None and rel in mod_by_rel) else rel_path_to_mod(rel)
         imps = load_imports(pfx + rel, cache)
+        if rel.startswith("LeanQbe/"):
+            for imp in imps:
+                if (
+                    imp.is_public
+                    and not imp.is_meta
+                    and _M3_FORBIDDEN_PUBLIC_LEAN_MOD_RE.match(imp.module)
+                ):
+                    violations.append(
+                        Violation(
+                            leak_id="M3",
+                            file=rel,
+                            line=imp.line,
+                            module=imp.module,
+                            kind="m3-public-lean-meta-import",
+                            detail=(
+                                f"forbidden non-meta `public import {imp.module}` in `LeanQbe/` "
+                                "(use `public meta import` or private `meta import`)"
+                            ),
+                        )
+                    )
         if not _is_m3_allowlisted(rel, stem=stem):
             allowed_mods = M3_EXACT_PAIR_ALLOWLIST.get(rel, frozenset())
             for imp in imps:

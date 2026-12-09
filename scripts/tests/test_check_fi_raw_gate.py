@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import json
 import pathlib
+import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 
 TESTS_DIR = pathlib.Path(__file__).resolve().parent
@@ -392,6 +394,208 @@ class TestCheckFiRawGate(unittest.TestCase):
         md = gate.format_gate_markdown(fail_report)
         self.assertIn("FI-ROAD-0 Raw FastInterp Gate Report (`FAIL`)", md)
         self.assertIn("stage_fi_8suite_static.py failed (rc=1)", md)
+
+    def test_resolve_wrap_targets_cps_and_fallback_discovery(self) -> None:
+        pfx = "lp_LeanQbe_LeanQbe_T_FastInterp_"
+        cps_syms = {
+            "lean_copy_sarray_nonlinear",
+            "lean_copy_sarray",
+            f"{pfx}stepPackLimbK___at___00spec__3___redArg",
+            f"{pfx}stepPackNatDivK___at___00spec__2___redArg",
+            f"{pfx}stepPackLimbStdK___at___00spec__5___redArg",
+            f"{pfx}stepPackStdMemK___at___00spec__6___redArg",
+            f"{pfx}stepPackStdScanK___at___00spec__8___redArg",
+            f"{pfx}stepPackStdLeb128K___at___00spec__9___redArg",
+            f"{pfx}stepPackStdIndLinkK___at___00spec__11___redArg",
+            f"{pfx}stepPackStdIndScanK___at___00spec__12___redArg",
+            f"{pfx}stepPackStdFloat64K___at___00spec__13___redArg",
+            f"{pfx}stepPackStdAddMulK___at___00spec__14___redArg",
+            f"{pfx}stepPackColdInv___redArg",
+            f"{pfx}execLimbKernelHiLin___redArg",
+            f"{pfx}execLimbAddHi___redArg",
+            f"{pfx}execMemBitKernelHi___redArg",
+            f"{pfx}sortShiftCore___redArg",
+            # Legacy symbols and noise that must NOT double-count or match.
+            f"{pfx}stepPackLimb___redArg",
+            f"{pfx}stepPackLimbStd___redArg",
+            f"{pfx}stepPackCold___redArg",
+            f"{pfx}execStdKernelHi___redArg",
+            f"{pfx}execSortShiftHi___redArg",
+            f"{pfx}stepPackStdMemK___at___00spec__6___redArg___boxed",
+            f"{pfx}stepPackStdAddMulK___at___00spec__14___redArg___lam__0",
+            f"{pfx}stepPackStdScanK___at___00spec__8___redArg.llvm.1234",
+        }
+        targets = gate.resolve_wrap_targets(cps_syms)
+        by_sym = {sym: (kind, keys) for sym, kind, keys in targets}
+
+        self.assertIn(f"{pfx}stepPackLimbStdK___at___00spec__5___redArg", by_sym)
+        self.assertEqual(
+            by_sym[f"{pfx}stepPackLimbStdK___at___00spec__5___redArg"],
+            ("step6", ("stepPackLimbStd", "execStd")),
+        )
+        self.assertEqual(
+            by_sym[f"{pfx}stepPackStdMemK___at___00spec__6___redArg"],
+            ("step6", ("execMem",)),
+        )
+        self.assertEqual(
+            by_sym[f"{pfx}stepPackStdScanK___at___00spec__8___redArg"],
+            ("step6", ("execScan",)),
+        )
+        self.assertEqual(
+            by_sym[f"{pfx}stepPackStdLeb128K___at___00spec__9___redArg"],
+            ("step6", ("execLeb128",)),
+        )
+        self.assertEqual(
+            by_sym[f"{pfx}stepPackStdIndScanK___at___00spec__12___redArg"],
+            ("step6", ("execIndirectScan",)),
+        )
+        self.assertEqual(
+            by_sym[f"{pfx}stepPackStdIndLinkK___at___00spec__11___redArg"],
+            ("step6", ("execIndirectScan",)),
+        )
+        self.assertEqual(
+            by_sym[f"{pfx}stepPackStdAddMulK___at___00spec__14___redArg"],
+            ("step6", ("execAddMul",)),
+        )
+        self.assertEqual(
+            by_sym[f"{pfx}stepPackStdFloat64K___at___00spec__13___redArg"],
+            ("step6", ("execFloat64",)),
+        )
+        self.assertEqual(
+            by_sym[f"{pfx}sortShiftCore___redArg"],
+            ("sort_core", ("execSortShift",)),
+        )
+        self.assertEqual(
+            by_sym[f"{pfx}stepPackColdInv___redArg"],
+            ("step_cold", ("stepPackCold",)),
+        )
+        for suppressed in (
+            f"{pfx}stepPackLimb___redArg",
+            f"{pfx}stepPackLimbStd___redArg",
+            f"{pfx}stepPackCold___redArg",
+            f"{pfx}execStdKernelHi___redArg",
+            f"{pfx}execSortShiftHi___redArg",
+            f"{pfx}stepPackStdMemK___at___00spec__6___redArg___boxed",
+            f"{pfx}stepPackStdAddMulK___at___00spec__14___redArg___lam__0",
+            f"{pfx}stepPackStdScanK___at___00spec__8___redArg.llvm.1234",
+        ):
+            self.assertNotIn(suppressed, by_sym)
+
+        # Fallback non-CPS symbols are selected when CPS handlers are absent.
+        legacy_syms = {
+            "lean_copy_sarray_nonlinear",
+            f"{pfx}stepPackLimb___redArg",
+            f"{pfx}stepPackNatDiv___redArg",
+            f"{pfx}stepPackLimbStd___redArg",
+            f"{pfx}stepPackNatGcd___redArg",
+            f"{pfx}stepPackCold___redArg",
+            f"{pfx}execStdKernelHi___redArg",
+            f"{pfx}execMemKernelHi___redArg",
+            f"{pfx}execScanKernelHiLin___redArg",
+            f"{pfx}execLeb128KernelHiLin___redArg",
+            f"{pfx}execIndirectScanHi___redArg",
+            f"{pfx}execSortShiftHi___redArg",
+        }
+        legacy_targets = gate.resolve_wrap_targets(legacy_syms)
+        legacy_syms_out = {sym for sym, _, _ in legacy_targets}
+        self.assertEqual(legacy_syms_out, legacy_syms)
+
+    def test_render_probe_wrap_c_and_nonlto_probe_link_flags(self) -> None:
+        pfx = "lp_LeanQbe_LeanQbe_T_FastInterp_"
+        targets = gate.resolve_wrap_targets({
+            "lean_copy_sarray_nonlinear",
+            f"{pfx}stepPackLimbStdK___at___00spec__5___redArg",
+            f"{pfx}stepPackStdMemK___at___00spec__6___redArg",
+            f"{pfx}stepPackStdAddMulK___at___00spec__14___redArg",
+            f"{pfx}stepPackStdFloat64K___at___00spec__13___redArg",
+            f"{pfx}sortShiftCore___redArg",
+            f"{pfx}stepPackColdInv___redArg",
+        })
+        c_src = gate.render_probe_wrap_c(targets)
+        self.assertIn(f"__wrap_{pfx}stepPackLimbStdK___at___00spec__5___redArg", c_src)
+        self.assertIn("cnt_stepPackLimbStd++; cnt_execStd++;", c_src)
+        self.assertIn("execAddMul=%llu", c_src)
+        self.assertIn("execFloat64=%llu", c_src)
+        self.assertIn("execAddMul", gate.DYNAMIC_EXEC_KEYS)
+        self.assertIn("execFloat64", gate.DYNAMIC_EXEC_KEYS)
+
+        with tempfile.TemporaryDirectory() as td:
+            wdir = pathlib.Path(td)
+            obj_dir = wdir / "fi_vm_obj_x86_64_raw_auto"
+            obj_dir.mkdir()
+            (obj_dir / "Pack64VM.o").write_bytes(b"bitcode")
+            (obj_dir / "Word.o").write_bytes(b"bitcode")
+            (obj_dir / "fi_pack64_rt.o").write_bytes(b"bitcode")
+            pack64_c = wdir / "Pack64VM.c"
+            rt_c = wdir / "fi_pack64_rt.c"
+            pack64_c.write_text("/* fake */", encoding="utf-8")
+            rt_c.write_text("/* fake */", encoding="utf-8")
+            pack64_bin = wdir / "fi_pack64"
+            pack64_bin.write_bytes(b"elf")
+            probe_bin = wdir / "fi_pack64_road0_probe"
+
+            seen_cmds: list[list[str]] = []
+
+            def fake_run_checked(cmd: list[str], **_kwargs) -> subprocess.CompletedProcess[str]:
+                seen_cmds.append(cmd)
+                if "-c" in cmd and "-o" in cmd:
+                    out_idx = cmd.index("-o") + 1
+                    pathlib.Path(cmd[out_idx]).write_bytes(b"nonlto-elf-o")
+                elif "-o" in cmd:
+                    out_idx = cmd.index("-o") + 1
+                    pathlib.Path(cmd[out_idx]).write_bytes(b"probe-elf")
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+
+            fake_src_map = {
+                "Pack64VM": (pack64_c, False),
+                "fi_pack64_rt": (rt_c, True),
+            }
+            nm_syms = {
+                "lean_copy_sarray_nonlinear",
+                f"{pfx}stepPackLimbStdK___at___00spec__5___redArg",
+                f"{pfx}stepPackStdScanK___at___00spec__8___redArg",
+                f"{pfx}stepPackStdAddMulK___at___00spec__14___redArg",
+            }
+            with (
+                mock.patch.object(gate, "_probe_c_source_map", return_value=fake_src_map),
+                mock.patch.object(gate, "run_checked", side_effect=fake_run_checked),
+                mock.patch.object(gate, "discover_pack64_symbols", return_value={"lean_copy_sarray_nonlinear"}),
+                mock.patch.object(gate, "discover_defined_symbols", return_value=nm_syms),
+            ):
+                out_path, wrapped_keys = gate.build_wrap_probe_binary(
+                    arch="x86_64",
+                    pack64_bin=pack64_bin,
+                    obj_dir=obj_dir,
+                    out_probe_bin=probe_bin,
+                )
+
+            self.assertEqual(out_path, probe_bin)
+            self.assertIn("execStd", wrapped_keys)
+            self.assertIn("execScan", wrapped_keys)
+            self.assertIn("execAddMul", wrapped_keys)
+
+            compile_cmds = [c for c in seen_cmds if "-c" in c]
+            self.assertEqual(len(compile_cmds), 3)  # Pack64VM.c, fi_pack64_rt.c, wrap_probe.c
+            rebuilt_cmds = [c for c in compile_cmds if "fi_road0_probe_objs" in " ".join(c)]
+            self.assertEqual(len(rebuilt_cmds), 2)
+            for cmd in rebuilt_cmds:
+                self.assertIn("-fsemantic-interposition", cmd)
+                self.assertIn("-fPIC", cmd)
+                self.assertNotIn("-flto=thin", cmd)
+                self.assertNotIn("-fno-semantic-interposition", cmd)
+
+            link_cmds = [c for c in seen_cmds if str(probe_bin) in c]
+            self.assertEqual(len(link_cmds), 1)
+            link_cmd = link_cmds[0]
+            self.assertIn("-Wl,--lto-O0", link_cmd)
+            self.assertIn(f"-Wl,--wrap={pfx}stepPackLimbStdK___at___00spec__5___redArg", link_cmd)
+            self.assertIn(f"-Wl,--wrap={pfx}stepPackStdScanK___at___00spec__8___redArg", link_cmd)
+            self.assertIn(f"-Wl,--wrap={pfx}stepPackStdAddMulK___at___00spec__14___redArg", link_cmd)
+            self.assertNotIn("-flto=thin", link_cmd)
+            self.assertNotIn("-fno-semantic-interposition", link_cmd)
+            # Production obj_dir/*.o must remain untouched.
+            self.assertEqual((obj_dir / "Pack64VM.o").read_bytes(), b"bitcode")
+            self.assertEqual((obj_dir / "fi_pack64_rt.o").read_bytes(), b"bitcode")
 
 
 if __name__ == "__main__":
