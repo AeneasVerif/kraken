@@ -68,6 +68,10 @@ def ConstExpr.toStr : ConstExpr → String
   | .sub e1 e2 => s!"({e1.toStr} - {e2.toStr})"
 instance : ToString ConstExpr where toString := ConstExpr.toStr
 
+def ConstExpr.toImmStr : ConstExpr → String
+  | .int64 i => toString i
+  | v => s!"OFFSET {v}"
+
 /-- The assembler directive for a data word of `bytes` bytes. Sizes without a dedicated directive
 use the GNU `.<n>byte` spelling. -/
 def dataWordDirective : Nat → String
@@ -105,9 +109,7 @@ instance {w} : ToString (AvxRegOrMem w) where toString rm := rm.toStr
 
 def Operand.toStr {w} (op : Operand w) (addr_w : Width := .W64) : String := match op with
   | .regOrMem rm => rm.toStr addr_w
-  | .imm (.int64 i) => toString i
-  -- In Intel syntax a bare symbol is a memory operand; its address needs OFFSET
-  | .imm v => s!"OFFSET {v}"
+  | .imm v => v.toImmStr
 instance {w} : ToString (Operand w) where toString op := op.toStr
 
 def RelRegOrMem.toStr (rel : RelRegOrMem) (addr_w : Width := .W64) : String := match rel with
@@ -123,7 +125,7 @@ instance : ToString CondCode where toString
 
 instance : ToString ShiftCountExpr where toString
   | .cl => "cl"
-  | .imm8 v => ToString.toString v
+  | .imm8 v => v.toImmStr
 
 instance : ToString PrefetchLevel where toString
   | .t0 => "t0" | .t1 => "t1" | .t2 => "t2" | .nta => "nta"
@@ -188,7 +190,7 @@ def Operation.toStr {w} (op : Operation w) (addr_w : Width := .W64) : String := 
   | .popcnt dst src => s!"popcnt {dst}, {src.toStr addr_w}"
   | .btc dst src => s!"btc {dst.toStr addr_w}, {src.toStr addr_w}"
   | .xchg dst src => s!"xchg {dst.toStr addr_w}, {src}"
-  | .rorx dst src imm => s!"rorx {dst}, {src.toStr addr_w}, {imm}"
+  | .rorx dst src imm => s!"rorx {dst}, {src.toStr addr_w}, {imm.toImmStr}"
   | .shlx dst src cnt => s!"shlx {dst}, {src.toStr addr_w}, {cnt}"
   | .shrx dst src cnt => s!"shrx {dst}, {src.toStr addr_w}, {cnt}"
   | .sarx dst src cnt => s!"sarx {dst}, {src.toStr addr_w}, {cnt}"
@@ -219,9 +221,9 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .movdqa dst src => s!"movdqa {dst.toStr addr_w}, {src.toStr addr_w}"
   | .paddd dst src => s!"paddd {dst.toStr addr_w}, {src.toStr addr_w}"
   | .pshufb dst src => s!"pshufb {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .pshufd dst src imm => s!"pshufd {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
-  | .palignr dst src imm => s!"palignr {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
-  | .pblendw dst src imm => s!"pblendw {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
+  | .pshufd dst src imm => s!"pshufd {dst.toStr addr_w}, {src.toStr addr_w}, {imm.toImmStr}"
+  | .palignr dst src imm => s!"palignr {dst.toStr addr_w}, {src.toStr addr_w}, {imm.toImmStr}"
+  | .pblendw dst src imm => s!"pblendw {dst.toStr addr_w}, {src.toStr addr_w}, {imm.toImmStr}"
   | .vmovdqu dst src => s!"vmovdqu {dst.toStr addr_w}, {src.toStr addr_w}"
   | .vmovIn n dst src => s!"{vmovName n} {dst}, {src.toStr addr_w}"
   | .vmovOut n dst src => s!"{vmovName n} {dst.toStr addr_w}, {src}"
@@ -233,15 +235,15 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .vmovdqu32 dst src => s!"vmovdqu32 {dst.toStr addr_w}, {src.toStr addr_w}"
   | .vmovdqa32 dst src => s!"vmovdqa32 {dst.toStr addr_w}, {src.toStr addr_w}"
   | .vpaddd dst a b => s!"vpaddd {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
-  | .vprord dst src imm => s!"vprord {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
-  | .vpsrld dst src imm => s!"vpsrld {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
-  | .vpternlogd dst b c imm => s!"vpternlogd {dst.toStr addr_w}, {b.toStr addr_w}, {c.toStr addr_w}, {imm}"
+  | .vprord dst src imm => s!"vprord {dst.toStr addr_w}, {src.toStr addr_w}, {imm.toImmStr}"
+  | .vpsrld dst src imm => s!"vpsrld {dst.toStr addr_w}, {src.toStr addr_w}, {imm.toImmStr}"
+  | .vpternlogd dst b c imm => s!"vpternlogd {dst.toStr addr_w}, {b.toStr addr_w}, {c.toStr addr_w}, {imm.toImmStr}"
   | .vpshufb dst a b => s!"vpshufb {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
-  | .vshufps dst a b imm => s!"vshufps {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm}"
+  | .vshufps dst a b imm => s!"vshufps {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm.toImmStr}"
   | .vpermi2q dst a b => s!"vpermi2q {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vpermi2d dst a b => s!"vpermi2d {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vinserti64x4 dst a b imm =>
-    s!"vinserti64x4 {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm}"
+    s!"vinserti64x4 {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm.toImmStr}"
 instance {w} : ToString (Operation w) where toString op := op.toStr
 
 instance : ToString Instr where
