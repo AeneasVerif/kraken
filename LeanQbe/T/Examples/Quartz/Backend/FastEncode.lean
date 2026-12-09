@@ -278,7 +278,8 @@ theorem toList_sbConcatList : ∀ (bs : List SizedBytes),
   | b :: bs, hall => by
     have hb := hall b List.mem_cons_self
     have hbs := sbConcatList_valid bs fun x hx => hall x (List.mem_cons_of_mem _ hx)
-    simp only [sbConcatList, toList_sbConcat hb hbs,
+    dsimp only [sbConcatList]
+    rw [toList_sbConcat hb hbs,
       toList_sbConcatList bs fun x hx => hall x (List.mem_cons_of_mem _ hx),
       List.map_cons, List.flatten_cons]
 
@@ -303,7 +304,8 @@ private theorem packBytesRev_zero_eq_littleEndian : ∀ (rev : List UInt8),
   | [] => rfl
   | b :: rest => by
     have hstep := packBytesRev_add b.toNat rest
-    simp only [packBytesRev, Nat.zero_shiftLeft, Nat.zero_add] at hstep ⊢
+    dsimp only [packBytesRev] at hstep ⊢
+    simp only [Nat.zero_shiftLeft, Nat.zero_add] at hstep ⊢
     rw [hstep, packBytesRev_zero_eq_littleEndian rest, List.reverse_cons, littleEndian_append,
       List.length_reverse]
     simp [littleEndian, Nat.mul_comm]
@@ -325,9 +327,10 @@ theorem encodeAndsAux_append (I L : Nat) :
     ∀ (j : Nat) (xs ys : List (UInt32 × UInt32)),
       encodeAndsAux I L j (xs ++ ys) =
         encodeAndsAux I L j xs ++ encodeAndsAux I L (j + xs.length) ys
-  | _, [], _ => by simp [encodeAndsAux]
+  | _, [], _ => rfl
   | j, (_, _) :: xs, ys => by
-    simp only [List.cons_append, encodeAndsAux, List.length_cons, List.append_assoc]
+    dsimp only [List.cons_append, encodeAndsAux]
+    simp only [List.length_cons, List.append_assoc]
     rw [encodeAndsAux_append I L (j + 1) xs ys,
       show j + 1 + xs.length = j + (xs.length + 1) by omega]
 
@@ -335,7 +338,8 @@ private theorem pushBytesRev_eq (acc : List UInt8) : ∀ (bs : List UInt8),
     pushBytesRev acc bs = bs.reverse ++ acc
   | [] => rfl
   | b :: bs => by
-    simp only [pushBytesRev, List.reverse_cons, List.append_assoc, List.singleton_append]
+    dsimp only [pushBytesRev]
+    simp only [List.reverse_cons, List.append_assoc, List.singleton_append]
     exact pushBytesRev_eq (b :: acc) bs
 
 private theorem encodeAndsRevGo_eq (I L : Nat) :
@@ -343,7 +347,8 @@ private theorem encodeAndsRevGo_eq (I L : Nat) :
       encodeAndsRevGo I L j gs acc = (encodeAndsAux I L j gs).reverse ++ acc
   | _, [], _ => rfl
   | j, (_, _) :: rest, _ => by
-    simp only [encodeAndsRevGo, encodeAndsAux, List.reverse_append, List.append_assoc]
+    dsimp only [encodeAndsRevGo, encodeAndsAux]
+    simp only [List.reverse_append, List.append_assoc]
     rw [encodeAndsRevGo_eq I L (j + 1) rest, pushBytesRev_eq, pushBytesRev_eq]
 
 theorem encodeAndsSized_valid (I L j : Nat) (gs : List (UInt32 × UInt32)) :
@@ -402,7 +407,8 @@ private theorem packWordsRev_zero_eq_littleEndian : ∀ (rev : List Nat),
     have ih := packWordsRev_zero_eq_littleEndian rest fun x hx =>
       hbd x (List.mem_cons_of_mem _ hx)
     have hstep := packWordsRev_add w rest
-    simp only [packWordsRev, Nat.zero_shiftLeft, Nat.zero_add] at hstep ⊢
+    dsimp only [packWordsRev] at hstep ⊢
+    simp only [Nat.zero_shiftLeft, Nat.zero_add] at hstep ⊢
     rw [hstep, ih]
     simp only [List.reverse_cons, u32sLE, List.flatMap_append, List.flatMap_cons, List.flatMap_nil,
       List.append_nil, littleEndian_append, littleEndian_u32LE_loc hw]
@@ -415,7 +421,8 @@ private theorem pushPairWordsRev_eq (acc : List Nat) : ∀ (ps : List (UInt32 ×
     pushPairWordsRev acc ps = (ps.flatMap fun p => [p.1.toNat, p.2.toNat]).reverse ++ acc
   | [] => rfl
   | (a, b) :: rest => by
-    simp only [pushPairWordsRev, List.flatMap_cons, List.cons_append, List.nil_append,
+    dsimp only [pushPairWordsRev]
+    simp only [List.flatMap_cons, List.cons_append, List.nil_append,
       List.reverse_cons, List.append_assoc]
     exact pushPairWordsRev_eq (b.toNat :: a.toNat :: acc) rest
 
@@ -507,12 +514,13 @@ theorem pushHVecTree_matches :
       slot1 = (pushHVec xs env).size ∧
       (pushHVec xs env).size = env.size + ws.length ∧
       TreeMatchesEnv t1 (pushHVec xs env)
-  | [], (), _, _, hm, _ => ⟨rfl, by simp [pushHVec], hm⟩
+  | [], (), _, _, hm, _ => ⟨rfl, rfl, hm⟩
   | w :: _, (lv, rest), t, env, hm, hbd => by
     simp only [List.length_cons] at hbd
     have ih := pushHVecTree_matches rest (t.insert env.size ⟨w, lv⟩) (env.push ⟨w, lv⟩)
       (treeMatchesEnv_push hm (by omega) ⟨w, lv⟩) (by simp; omega)
-    simpa only [pushHVecTree, pushHVec, Array.size_push, List.length_cons,
+    dsimp only [pushHVecTree, pushHVec]
+    simpa only [Array.size_push, List.length_cons,
       Nat.add_right_comm, Nat.add_assoc] using ih
 
 theorem fastLookupLitVecBounded_eq {slot : Nat} {t : BinTree (Σ w : Nat, LitVec w)}
@@ -533,7 +541,7 @@ theorem fastCompileWordRange_append :
           fastCompileWordRange ys slot1 g1 t1
   | [], _, _, _, _ => rfl
   | op :: xs, ys, slot, g, t => by
-    simp only [List.cons_append, fastCompileWordRange]
+    dsimp only [List.cons_append, fastCompileWordRange]
     cases fastCompileWordOp g t op with
     | none => rfl
     | some p =>
@@ -546,18 +554,20 @@ theorem fastCompileWordOp_eq {g : Aig} {t : BinTree (Σ w : Nat, LitVec w)}
     fastCompileWordOp g t op = compileWordOp g env op := by
   have hlk : ∀ w k, k < u32Bound → fastLookupLitVec t w k = lookupLitVec env w k :=
     fun w k hk => by
-      simp only [fastLookupLitVec, lookupLitVec, hm k hk]
+      dsimp only [fastLookupLitVec, lookupLitVec]
+      rw [hm k hk]
       cases env[k]? <;> rfl
   cases op with
   | const _ _ => rfl
   | not _ _ | extract _ _ _ _ | zext _ _ _ | sext _ _ _ | rep _ _ _ =>
-    simp only [fastCompileWordOp, compileWordOp, hlk _ _ hbd]
+    dsimp only [fastCompileWordOp, compileWordOp]; rw [hlk _ _ hbd]
   | and _ _ _ | or _ _ _ | xor _ _ _ | add _ _ _ | sub _ _ _ | mul _ _ _
   | shl _ _ _ _ | lshr _ _ _ _ | ashr _ _ _ _ | eq _ _ _ | ult _ _ _ | slt _ _ _
   | concat _ _ _ _ =>
-    simp only [fastCompileWordOp, compileWordOp, hlk _ _ hbd.1, hlk _ _ hbd.2]
+    dsimp only [fastCompileWordOp, compileWordOp]; rw [hlk _ _ hbd.1, hlk _ _ hbd.2]
   | ite _ _ _ _ =>
-    simp only [fastCompileWordOp, compileWordOp, hlk _ _ hbd.1, hlk _ _ hbd.2.1, hlk _ _ hbd.2.2]
+    dsimp only [fastCompileWordOp, compileWordOp]
+    rw [hlk _ _ hbd.1, hlk _ _ hbd.2.1, hlk _ _ hbd.2.2]
 
 /-- Soundness of `fastCompileWordRange` relative to `compileWordRange`. -/
 theorem fastCompileWordRange_eq :
@@ -574,7 +584,8 @@ theorem fastCompileWordRange_eq :
   | [], _, _, _, hm, _, _ => ⟨rfl, rfl, hm⟩
   | op :: rest, g, t, env, hm, hlen, hbd => by
     have hop := fastCompileWordOp_eq (g := g) hm op (hbd op List.mem_cons_self)
-    simp only [compileWordRange, fastCompileWordRange, hop]
+    dsimp only [compileWordRange, fastCompileWordRange]
+    rw [hop]
     cases compileWordOp g env op with
     | none => trivial
     | some p =>
@@ -584,7 +595,8 @@ theorem fastCompileWordRange_eq :
         (env.push ⟨op.outWidth, p.2⟩) hpush
         (by simp only [Array.size_push, List.length_cons] at hlen ⊢; omega)
         (fun x hx => hbd x (List.mem_cons_of_mem _ hx))
-      simpa [Array.size_push] using ih
+      dsimp only at ih ⊢
+      simpa only [Array.size_push] using ih
 
 end
 

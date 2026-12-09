@@ -188,7 +188,7 @@ theorem checkWordOpsWf_append :
         (checkWordOpsWf widths xs).bind (fun w1 => checkWordOpsWf w1 ys)
   | [], _, _ => rfl
   | op :: xs, ys, widths => by
-      simp only [List.cons_append, checkWordOpsWf]
+      dsimp only [List.cons_append, checkWordOpsWf]
       split
       · exact checkWordOpsWf_append xs ys (widths.push op.outWidth)
       · rfl
@@ -254,8 +254,8 @@ theorem lookupBv_mono {widths widths' : Array Nat}
   obtain ⟨hkW, _⟩ := checkSlotWidth_iff.mp h
   have hkE : idx < env.size := hext.szE ▸ hkW
   have hkE' : idx < env'.size := by have := hext.leW; have := hext.szE'; omega
-  simp only [lookupBv, Array.getElem?_eq_getElem hkE', Array.getElem?_eq_getElem hkE,
-    hext.atE idx hkE]
+  dsimp only [lookupBv]
+  rw [Array.getElem?_eq_getElem hkE', Array.getElem?_eq_getElem hkE, hext.atE idx hkE]
 
 theorem RawSlotOk.mono {widths widths' : Array Nat} {env env' : Array (Σ w : Nat, BitVec w)}
     (hext : EnvExt widths env widths' env') {w slot : Nat} {bv : BitVec w}
@@ -327,7 +327,9 @@ theorem emit_raw {widths0 widths : Array Nat}
   let env' := env.push ⟨op.outWidth, evalWordOp env op⟩
   have hext := EnvExt.push hb.szE op.outWidth (evalWordOp env op)
   have hwf' : checkWordOpsWf widths0 (op :: b.stmtsRev).reverse = some widths' := by
-    rw [List.reverse_cons, checkWordOpsWf_append, hb.wf]; simp [checkWordOpsWf, hop, widths']
+    rw [List.reverse_cons, checkWordOpsWf_append, hb.wf]
+    dsimp only [Option.bind, checkWordOpsWf, widths']
+    rw [hop]; rfl
   have hev' : evalWordOps env0 (op :: b.stmtsRev).reverse = env' := by
     rw [List.reverse_cons, evalWordOps_append, hb.ev]; rfl
   refine ⟨widths', env', ⟨⟨hwf', hev', by simp [FlatBuilder.emit, hb.szW, widths'],
@@ -975,10 +977,11 @@ private theorem flattenArrayUpdWith_ok {widths0 wBase : Array Nat}
           (if off ≤ iVal.toNat then (QVec.cons hd tl).modify (iVal.toNat - off) updSem
            else QVec.cons hd tl) := by
         by_cases heq : iVal.toNat = off
-        · simp [heq, show ¬ off + 1 ≤ off by omega, QVec.modify]
+        · simp only [heq, Nat.le_refl, Nat.sub_self, ↓reduceIte,
+            show ¬ off + 1 ≤ off by omega]; rfl
         · by_cases hle : off ≤ iVal.toNat
-          · simp [heq, hle, show off + 1 ≤ iVal.toNat by omega,
-              show iVal.toNat - off = (iVal.toNat - (off + 1)) + 1 by omega, QVec.modify]
+          · simp only [heq, hle, show off + 1 ≤ iVal.toNat by omega, ↓reduceIte,
+              show iVal.toNat - off = (iVal.toNat - (off + 1)) + 1 by omega]; rfl
           · simp [heq, hle, show ¬ off + 1 ≤ iVal.toNat by omega]
       exact emit_out_auto s4.bOk s4.mOk (.array elemTy (n + 1)) _
         (.concat (elemTy.size * n) elemTy.size newTl newHd) (hw := Nat.mul_succ elemTy.size n)
@@ -1283,7 +1286,7 @@ private theorem flattenBadsAt_prefix {In State : QType} (pSlot : Nat) :
     ∀ (bs : List (∀ var fn, QFns var fn (.pair State In) .bool))
       (bIn : FlatBuilder) (acc : List Nat),
       ∃ suf : List Nat, (flattenBadsAt pSlot bs bIn acc).2 = acc.reverse ++ suf
-  | [], _, acc => ⟨[], by simp [flattenBadsAt]⟩
+  | [], _, acc => ⟨[], (List.append_nil _).symm⟩
   | bf :: bs, bIn, acc => by
       dsimp only [flattenBadsAt]
       obtain ⟨suf, heq⟩ := flattenBadsAt_prefix pSlot bs
@@ -1316,7 +1319,8 @@ private theorem flattenBadsAt_ok {widths0 : Array Nat}
         intro xs hxs; induction xs with
         | nil => rfl
         | cons s rest ih =>
-            simp only [checkBadSlots, Bool.and_eq_true]
+            dsimp only [checkBadSlots]
+            rw [Bool.and_eq_true]
             exact ⟨hxs s (.head _), ih fun s' hs' => hxs s' (.tail _ hs')⟩
       exact ⟨Γm, widths, env, hb, EnvExt.refl hb.szE, hm, by simp,
         hchk accRev.reverse fun s hs => hacc s (List.mem_reverse.mp hs), fun _ hk => nomatch hk⟩
@@ -1413,15 +1417,16 @@ mutual
     | t, .det val => ⟨fun bv h => by
         have hbv : bv = t.pack val := BitVec.eq_of_getLsbD_eq fun i hi => by
           have hi' := h i hi; rw [QResetTree.toResetBits, bitsToResetBits_getD _ hi] at hi'
-          cases hb : (t.pack val).getLsbD i <;> simpa [hb, resetBitMatches] using hi'
+          cases hb : (t.pack val).getLsbD i <;> rw [hb] at hi' <;> exact hi'
         dsimp only [QResetTree.matchesState]; rw [hbv, QType.unpack_pack],
       fun st h i hi => by
         subst h; rw [QResetTree.toResetBits, bitsToResetBits_getD _ hi]
-        cases (t.pack st).getLsbD i <;> simp [resetBitMatches]⟩
+        cases (t.pack st).getLsbD i <;> rfl⟩
     | t, .undef _ => ⟨fun _ _ => trivial, fun _ _ i hi => by
-        simp [QResetTree.toResetBits, List.getD_eq_getElem?_getD,
+        rw [QResetTree.toResetBits, List.getD_eq_getElem?_getD,
           List.getElem?_eq_getElem (by simp [hi] : i < (List.replicate t.size _).length),
-          resetBitMatches]⟩
+          List.getElem_replicate]
+        trivial⟩
     | .pair _ _, .pair ra rb =>
         resetSpec_prod (resetTree_spec ra) (resetTree_spec rb) rb.toResetBits_length
     | _, .struct _ rfs => resetFields_spec rfs
@@ -1502,14 +1507,14 @@ private theorem flattenQFns_core {a b : QType}
   have hb0 : BuilderOk widths0 env0 (FlatBuilder.init 1) widths0 env0 :=
     { wf := rfl, ev := rfl, szW := rfl, szE := rfl, memoFnBd := fun _ h => nomatch h }
   have hraw0 : RawSlotOk widths0 env0 a.size 0 raw :=
-    ⟨by simp [widths0, checkSlotWidth], by simp [env0, lookupBv]⟩
+    ⟨by dsimp only [widths0, checkSlotWidth]; simp, by dsimp only [env0, lookupBv]; simp⟩
   obtain ⟨w1, e1, s1, hinOk⟩ :=
     canonicalizeSlot_ok a (FlatBuilder.init 1) widths0 env0 0 raw hb0
       (init_memoOk 1 widths0 env0) hraw0
   obtain ⟨_, w2, e2, _, hb2, _, _, houtOk⟩ :=
     flattenFnsAt_ok (hwf QType.interp QSlot QType.interpFn QFlatFn) [] _ w1 e1 _
       (a.unpack raw) s1.bOk s1.mOk (fun _ h => nomatch h) hinOk
-  exact ⟨w2, by simpa +zetaDelta using hb2.wf, by simpa +zetaDelta [hb2.ev] using houtOk⟩
+  exact ⟨w2, hb2.wf, hb2.ev ▸ houtOk⟩
 
 /-- Every well-formed Quartz `QFns` flattens to a structurally valid `WordCombModule`. -/
 theorem flattenQFns_checkWf {a b : QType}
@@ -1518,7 +1523,8 @@ theorem flattenQFns_checkWf {a b : QType}
   obtain ⟨widths', hopsWf, houtOk⟩ := flattenQFns_core fs hwf 0#a.size
   unfold WordModule.checkWf
   rw [show ([a.size] ++ ([] : List Nat)).toArray = #[a.size] from rfl, hopsWf]
-  simpa [flattenQFns, WordModule.ofComb, checkSlotsList, checkBadSlots] using houtOk.1
+  dsimp only [flattenQFns, WordModule.ofComb, checkSlotsList, checkBadSlots] at houtOk ⊢
+  simpa using houtOk.1
 
 /-- Raw bitvector combinational soundness of `flattenQFns` (including non-canonical `Either`
 inputs via `canonicalizeSlot`). -/
@@ -1556,9 +1562,9 @@ private theorem flattenQSeq_core {In State Out : QType}
   have hb0 : BuilderOk widths0 env0 (FlatBuilder.init 2) widths0 env0 :=
     ⟨rfl, rfl, rfl, rfl, fun _ h => nomatch h⟩
   have hraw0 : RawSlotOk widths0 env0 In.size 0 raw_inp :=
-    ⟨by simp [widths0, checkSlotWidth], by simp [env0, lookupBv]⟩
+    ⟨by dsimp only [widths0, checkSlotWidth]; simp, by dsimp only [env0, lookupBv]; simp⟩
   have hraw1 : RawSlotOk widths0 env0 State.size 1 raw_st :=
-    ⟨by simp [widths0, checkSlotWidth], by simp [env0, lookupBv]⟩
+    ⟨by dsimp only [widths0, checkSlotWidth]; simp, by dsimp only [env0, lookupBv]; simp⟩
   rcases hp1 : canonicalizeSlot In (FlatBuilder.init 2) 0 with ⟨b1, inSlot⟩
   obtain ⟨w1, e1, s1, _⟩ : FlatOut _ _ _ _ _ _ _ _ (b1, inSlot) :=
     hp1 ▸ canonicalizeSlot_ok In (FlatBuilder.init 2) widths0 env0 0 raw_inp
@@ -1609,12 +1615,14 @@ theorem flattenQSeq_checkWf {In State Out : QType}
     flattenQSeq_core m hwf 0#State.size 0#In.size
   unfold WordModule.checkWf
   rw [show ([In.size] ++ [State.size]).toArray = #[In.size, State.size] from rfl, hopsWf]
-  simp only [show (flattenQSeq m).latchReset.size = [State.size].sum by
-    simp [flattenQSeq, QResetTree.toLatchResets_size], beq_self_eq_true, Bool.true_and,
-    Bool.and_eq_true]
-  exact ⟨⟨⟨⟨by simp [flattenQSeq], by simp [flattenQSeq]⟩,
-    by simpa [checkSlotsList] using hnextOk.1⟩,
-    by simpa [checkSlotsList] using houtOk.1⟩, hbadChk⟩
+  have hlr : (flattenQSeq m).latchReset.size = [State.size].sum := by
+    dsimp only [flattenQSeq]
+    simpa only [List.sum_cons, List.sum_nil, Nat.add_zero] using
+      QResetTree.toLatchResets_size m.initState
+  rw [hlr, beq_self_eq_true, Bool.true_and]
+  dsimp only [flattenQSeq, checkSlotsList] at hnextOk houtOk ⊢
+  simp only [Bool.and_eq_true]
+  exact ⟨⟨⟨⟨rfl, rfl⟩, by simpa using hnextOk.1⟩, by simpa using houtOk.1⟩, hbadChk⟩
 
 /-- Number of 1-bit `badSlots` in `flattenQSeq m` equals `m.bads.length`. -/
 theorem flattenQSeq_badSlots_size {In State Out : QType}
