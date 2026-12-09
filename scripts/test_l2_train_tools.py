@@ -6,6 +6,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -22,55 +23,136 @@ import l2_audit as l2  # noqa: E402
 import merge_train as mt  # noqa: E402
 import prune_worktrees as pw  # noqa: E402
 
+_FAST_GIT_ENV: dict[str, str] = {
+    "GIT_CONFIG_GLOBAL": "/dev/null",
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_AUTHOR_NAME": "Test",
+    "GIT_COMMITTER_NAME": "Test",
+    "GIT_AUTHOR_EMAIL": "test@example.com",
+    "GIT_COMMITTER_EMAIL": "test@example.com",
+}
+
+
+def _build_lane_base_repo(repo: Path) -> str:
+    """Create the deterministic base repo used by `TestMergeTrain` lane tests."""
+    repo.mkdir(parents=True, exist_ok=True)
+    _git(repo, "init", "-q", "-b", "leanqbe/main")
+
+    scripts = repo / "scripts"
+    scripts.mkdir()
+    (scripts / "sync_hubs.py").write_text(
+        "import pathlib, sys\n"
+        "r = pathlib.Path(sys.argv[sys.argv.index('--root') + 1])\n"
+        "if '--write' in sys.argv:\n"
+        "  pass\n",
+        encoding="utf-8",
+    )
+    (scripts / "check_firewall.py").write_text(
+        "print('{\"leak_groups\": 0}')\n",
+        encoding="utf-8",
+    )
+    (repo / "LeanQbe.lean").write_text("module\n", encoding="utf-8")
+    (repo / "README.md").write_text("leanqbe\n", encoding="utf-8")
+    (repo / "lakefile.toml").write_text("name = \"leanqbe\"\n", encoding="utf-8")
+    (repo / "LeanQbe" / "T").mkdir(parents=True)
+    (repo / "LeanQbe" / "T" / "IL.lean").write_text("module\n", encoding="utf-8")
+    (repo / "LeanQbe" / "T" / "Examples" / "Kissat").mkdir(parents=True)
+    (repo / "LeanQbe" / "T" / "Examples" / "Kissat" / "FullFidelityStep7.lean").write_text(
+        "module\nimport LeanQbe.T.IL\n", encoding="utf-8"
+    )
+    (repo / "LeanQbe" / "T" / "Amd64").mkdir(parents=True)
+    (repo / "LeanQbe" / "T" / "Amd64" / "KissatPlainCert1.lean").write_text(
+        "module\nimport LeanQbe.T.Examples.Kissat.FullFidelityStep7\n",
+        encoding="utf-8",
+    )
+    (repo / "LeanQbe" / "T" / "Leaf.lean").write_text(
+        "module\nimport LeanQbe.T.IL\n", encoding="utf-8"
+    )
+    (repo / "LeanQbeTest" / "T").mkdir(parents=True)
+    (repo / "LeanQbeTest" / "T" / "LeafTest.lean").write_text(
+        "module\nimport LeanQbe.T.Leaf\n", encoding="utf-8"
+    )
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "base")
+    return _git(repo, "rev-parse", "leanqbe/main")
+
 
 def _git(cwd: Path, *args: str) -> str:
     return subprocess.check_output(
-        ["git", "-C", str(cwd), *args], text=True
+        ["git", "-C", str(cwd), *args], text=True, stderr=subprocess.PIPE
     ).strip()
 
 
 def _git_bare(bare: Path, *args: str) -> str:
     return subprocess.check_output(
-        ["git", "--git-dir", str(bare), *args], text=True
+        ["git", "--git-dir", str(bare), *args], text=True, stderr=subprocess.PIPE
     ).strip()
+
+
+def _commit_files(
+    repo: Path, files: dict[str, str], msg: str
+) -> str:
+    for rel, content in files.items():
+        p = repo / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content, encoding="utf-8")
+    _git(repo, "add", *files.keys())
+    _git(repo, "commit", "-q", "-m", msg)
+    return _git(repo, "rev-parse", "HEAD")
 
 
 def _commit_file(
     repo: Path, rel: str, content: str, msg: str
 ) -> str:
-    p = repo / rel
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(content, encoding="utf-8")
-    _git(repo, "add", rel)
-    _git(repo, "commit", "-m", msg)
-    return _git(repo, "rev-parse", "HEAD")
+    return _commit_files(repo, {rel: content}, msg)
 
 
 class TestPruneWorktrees(unittest.TestCase):
+    _tpl_td: tempfile.TemporaryDirectory[str]
+    _tpl_bare: Path
+    _tpl_seed: Path
+    _tpl_c0: str
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        env_patch = mock.patch.dict(os.environ, _FAST_GIT_ENV)
+        env_patch.start()
+        cls.addClassCleanup(env_patch.stop)
+        cls._tpl_td = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls._tpl_td.cleanup)
+        tpl_root = Path(cls._tpl_td.name)
+        cls._tpl_bare = tpl_root / "repo.git"
+        _git(tpl_root, "init", "-q", "--bare", str(cls._tpl_bare))
+        cls._tpl_seed = tpl_root / "seed"
+        _git(tpl_root, "clone", "-q", str(cls._tpl_bare), str(cls._tpl_seed))
+        cls._tpl_c0 = _commit_file(cls._tpl_seed, "README.md", "hello\n", "init")
+        _git(cls._tpl_seed, "branch", "leanqbe/main")
+        _git(cls._tpl_seed, "push", "-q", "origin", "leanqbe/main")
+
+    def _copy_bare_and_seed(self, root: Path) -> tuple[Path, Path, str]:
+        bare = root / "repo.git"
+        seed = root / "seed"
+        shutil.copytree(self._tpl_bare, bare)
+        shutil.copytree(self._tpl_seed, seed)
+        _git(seed, "remote", "set-url", "origin", str(bare))
+        return bare, seed, self._tpl_c0
+
     def test_safety_guards_and_apply(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
-            bare = root / "repo.git"
-            _git(root, "init", "--bare", str(bare))
-
-            seed = root / "seed"
-            _git(root, "clone", str(bare), str(seed))
-            _git(seed, "config", "user.name", "Test")
-            _git(seed, "config", "user.email", "test@example.com")
-            c0 = _commit_file(seed, "README.md", "hello\n", "init")
-            _git(seed, "branch", "leanqbe/main")
-            _git(seed, "push", "origin", "leanqbe/main")
+            bare, seed, c0 = self._copy_bare_and_seed(root)
 
             # Add an unmerged commit on another leanqbe/* ref.
-            _git(seed, "checkout", "-b", "leanqbe/feat-a")
+            _git(seed, "checkout", "-q", "-b", "leanqbe/feat-a")
             c_anch = _commit_file(seed, "a.txt", "a\n", "feat-a")
-            _git(seed, "push", "origin", "leanqbe/feat-a")
+            _git(seed, "push", "-q", "origin", "leanqbe/feat-a")
 
             # Add an unmerged commit with no leanqbe/* ref.
-            _git(seed, "checkout", c0)
-            _git(seed, "checkout", "-b", "scratch-unanchored")
+            _git(seed, "checkout", "-q", c0)
+            _git(seed, "checkout", "-q", "-b", "scratch-unanchored")
             c_unanch = _commit_file(seed, "b.txt", "b\n", "unanchored")
-            _git(seed, "push", "origin", "scratch-unanchored")
+            _git(seed, "push", "-q", "origin", "scratch-unanchored")
 
             # Secondary worktrees off bare repo.
             wt_anc_clean = root / "swarm-old-1111"
@@ -221,33 +303,92 @@ class TestPruneWorktrees(unittest.TestCase):
                     os.environ["LAKE_CACHE_DIR"] = old_env
 
     def test_live_dry_run_zero_mutations(self) -> None:
-        res = subprocess.run(
-            [
-                sys.executable,
-                "-B",
-                str(SCRIPTS_DIR / "prune_worktrees.py"),
-                "--root",
-                str(REPO_ROOT),
-                "--dry-run",
-                "--json",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=60,
-            check=True,
-        )
-        data = json.loads(res.stdout)
-        self.assertEqual(data["mode"], "dry-run")
-        self.assertGreater(data["total_worktrees"], 0)
-        self.assertGreaterEqual(data["reclaimable_gib"], 0.0)
-        self.assertEqual(data["removed_worktrees"], [])
-        for d in data["prunable_worktrees"]:
-            self.assertFalse(pw.is_bee_wt(Path(d["path"])))
-            self.assertFalse(d["path"].startswith("/var/tmp/"))
-            self.assertTrue(Path(d["path"]).name.startswith("swarm-"))
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            bare, _, c0 = self._copy_bare_and_seed(root)
+
+            wt_prunable = root / "swarm-old-1111"
+            wt_bee = root / "builds" / "bee-1" / "wt"
+            wt_dirty = root / "swarm-dirty-2222"
+            _git_bare(bare, "worktree", "add", "--detach", str(wt_prunable), c0)
+            _git_bare(bare, "worktree", "add", "--detach", str(wt_bee), c0)
+            _git_bare(bare, "worktree", "add", "--detach", str(wt_dirty), c0)
+            (wt_dirty / "untracked.txt").write_text("wip\n", encoding="utf-8")
+
+            active_cache = root / "active-lake-cache"
+            active_cache.mkdir()
+            env = os.environ.copy()
+            env["LAKE_CACHE_DIR"] = str(active_cache)
+            res = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(SCRIPTS_DIR / "prune_worktrees.py"),
+                    "--root",
+                    str(bare),
+                    "--dry-run",
+                    "--json",
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=True,
+            )
+            data = json.loads(res.stdout)
+            self.assertEqual(data["mode"], "dry-run")
+            self.assertGreater(data["total_worktrees"], 0)
+            self.assertGreaterEqual(data["reclaimable_gib"], 0.0)
+            self.assertEqual(data["removed_worktrees"], [])
+            prunable_paths = [d["path"] for d in data["prunable_worktrees"]]
+            self.assertIn(str(wt_prunable), prunable_paths)
+            self.assertNotIn(str(wt_bee), prunable_paths)
+            self.assertNotIn(str(wt_dirty), prunable_paths)
+            for d in data["prunable_worktrees"]:
+                self.assertFalse(pw.is_bee_wt(Path(d["path"])))
+                self.assertFalse(d["path"].startswith("/var/tmp/"))
+                self.assertTrue(Path(d["path"]).name.startswith("swarm-"))
+            self.assertTrue(wt_prunable.exists())
+
+        if os.environ.get("RUN_SLOW_LIVE_TESTS") == "1":
+            live = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(SCRIPTS_DIR / "prune_worktrees.py"),
+                    "--root",
+                    str(REPO_ROOT),
+                    "--dry-run",
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=True,
+            )
+            live_data = json.loads(live.stdout)
+            self.assertEqual(live_data["mode"], "dry-run")
+            self.assertGreater(live_data["total_worktrees"], 0)
+            self.assertGreaterEqual(live_data["reclaimable_gib"], 0.0)
+            self.assertEqual(live_data["removed_worktrees"], [])
+            for d in live_data["prunable_worktrees"]:
+                self.assertFalse(pw.is_bee_wt(Path(d["path"])))
+                self.assertFalse(d["path"].startswith("/var/tmp/"))
+                self.assertTrue(Path(d["path"]).name.startswith("swarm-"))
 
 
 class TestL2Audit(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        env_patch = mock.patch.dict(os.environ, _FAST_GIT_ENV)
+        env_patch.start()
+        cls.addClassCleanup(env_patch.stop)
+        for mod in (_common, l2):
+            p = mock.patch.object(mod, "systemd_scope_available", lambda: False)
+            p.start()
+            cls.addClassCleanup(p.stop)
+
     def test_static_lean_hygiene(self) -> None:
         good = (
             "module\npublic import LeanQbe.T.IL\n"
@@ -630,6 +771,25 @@ class TestL2Audit(unittest.TestCase):
 
 
 class TestMergeTrain(unittest.TestCase):
+    _lane_tpl_td: tempfile.TemporaryDirectory[str]
+    _lane_tpl_repo: Path
+    _lane_tpl_sha: str
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        env_patch = mock.patch.dict(os.environ, _FAST_GIT_ENV)
+        env_patch.start()
+        cls.addClassCleanup(env_patch.stop)
+        for mod in (_common, l2):
+            p = mock.patch.object(mod, "systemd_scope_available", lambda: False)
+            p.start()
+            cls.addClassCleanup(p.stop)
+        cls._lane_tpl_td = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls._lane_tpl_td.cleanup)
+        cls._lane_tpl_repo = Path(cls._lane_tpl_td.name) / "repo"
+        cls._lane_tpl_sha = _build_lane_base_repo(cls._lane_tpl_repo)
+
     def test_bisect_ologk_single_and_multi_failures(self) -> None:
         items = list(range(8))
         # All pass -> 1 test evaluation.
@@ -759,49 +919,8 @@ class TestMergeTrain(unittest.TestCase):
 
     def _init_lane_test_repo(self, root: Path) -> tuple[Path, str]:
         repo = root / "repo"
-        repo.mkdir()
-        _git(repo, "init", "-b", "leanqbe/main")
-        _git(repo, "config", "user.name", "Test")
-        _git(repo, "config", "user.email", "test@example.com")
-
-        scripts = repo / "scripts"
-        scripts.mkdir()
-        (scripts / "sync_hubs.py").write_text(
-            "import pathlib, sys\n"
-            "r = pathlib.Path(sys.argv[sys.argv.index('--root') + 1])\n"
-            "if '--write' in sys.argv:\n"
-            "  pass\n",
-            encoding="utf-8",
-        )
-        (scripts / "check_firewall.py").write_text(
-            "print('{\"leak_groups\": 0}')\n",
-            encoding="utf-8",
-        )
-        (repo / "LeanQbe.lean").write_text("module\n", encoding="utf-8")
-        (repo / "README.md").write_text("leanqbe\n", encoding="utf-8")
-        (repo / "lakefile.toml").write_text("name = \"leanqbe\"\n", encoding="utf-8")
-        (repo / "LeanQbe" / "T").mkdir(parents=True)
-        (repo / "LeanQbe" / "T" / "IL.lean").write_text("module\n", encoding="utf-8")
-        (repo / "LeanQbe" / "T" / "Examples" / "Kissat").mkdir(parents=True)
-        (repo / "LeanQbe" / "T" / "Examples" / "Kissat" / "FullFidelityStep7.lean").write_text(
-            "module\nimport LeanQbe.T.IL\n", encoding="utf-8"
-        )
-        (repo / "LeanQbe" / "T" / "Amd64").mkdir(parents=True)
-        (repo / "LeanQbe" / "T" / "Amd64" / "KissatPlainCert1.lean").write_text(
-            "module\nimport LeanQbe.T.Examples.Kissat.FullFidelityStep7\n",
-            encoding="utf-8",
-        )
-        (repo / "LeanQbe" / "T" / "Leaf.lean").write_text(
-            "module\nimport LeanQbe.T.IL\n", encoding="utf-8"
-        )
-        (repo / "LeanQbeTest" / "T").mkdir(parents=True)
-        (repo / "LeanQbeTest" / "T" / "LeafTest.lean").write_text(
-            "module\nimport LeanQbe.T.Leaf\n", encoding="utf-8"
-        )
-        _git(repo, "add", "-A")
-        _git(repo, "commit", "-m", "base")
-        base_sha = _git(repo, "rev-parse", "leanqbe/main")
-        return repo, base_sha
+        shutil.copytree(self._lane_tpl_repo, repo)
+        return repo, self._lane_tpl_sha
 
     def test_classify_branch_lanes(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -855,9 +974,15 @@ class TestMergeTrain(unittest.TestCase):
             _git(repo, "checkout", "-b", "core_il_heavy", base_sha)
             _commit_file(repo, "LeanQbe/T/IL.lean", "module\n-- il\n", "core il")
 
-            _git(repo, "checkout", "-b", "mixed_infra_and_core", base_sha)
-            _commit_file(repo, "scripts/helper.py", "z = 1\n", "script")
-            _commit_file(repo, "LeanQbe/T/IL.lean", "module\n-- il2\n", "plus core")
+            _git(repo, "checkout", "-q", "-b", "mixed_infra_and_core", base_sha)
+            _commit_files(
+                repo,
+                {
+                    "scripts/helper.py": "z = 1\n",
+                    "LeanQbe/T/IL.lean": "module\n-- il2\n",
+                },
+                "plus core",
+            )
 
             _git(repo, "checkout", "leanqbe/main")
 
@@ -935,14 +1060,15 @@ class TestMergeTrain(unittest.TestCase):
             root = Path(td)
             repo, base_sha = self._init_lane_test_repo(root)
 
-            _git(repo, "checkout", "-b", "step7_heavy", base_sha)
-            _commit_file(
+            _git(repo, "checkout", "-q", "-b", "step7_heavy", base_sha)
+            _commit_files(
                 repo,
-                "LeanQbe/T/Examples/Kissat/FullFidelityStep7.lean",
-                "module\n-- step7 edit\n",
+                {
+                    "LeanQbe/T/Examples/Kissat/FullFidelityStep7.lean": "module\n-- step7 edit\n",
+                    "shared_doc.md": "from step7\n",
+                },
                 "step7 heavy",
             )
-            _commit_file(repo, "shared_doc.md", "from step7\n", "touch shared doc")
 
             _git(repo, "checkout", "-b", "speedup_p0_infra", base_sha)
             _commit_file(repo, "scripts/p0.py", "ok = True\n", "p0 infra")
@@ -1083,18 +1209,14 @@ class TestMergeTrain(unittest.TestCase):
             base_sha = _git(repo, "rev-parse", "leanqbe/main")
 
             # step7_heavy passes merge-tree, but breaks check_firewall in staging.
-            _git(repo, "checkout", "-b", "step7_heavy", base_sha)
-            _commit_file(
+            _git(repo, "checkout", "-q", "-b", "step7_heavy", base_sha)
+            _commit_files(
                 repo,
-                "LeanQbe/T/Examples/Kissat/FullFidelityStep7.lean",
-                "module\n-- broken heavy\n",
-                "step7 heavy",
-            )
-            _commit_file(
-                repo,
-                "scripts/check_firewall.py",
-                "import sys; sys.exit(1)\n",
-                "break firewall on heavy branch",
+                {
+                    "LeanQbe/T/Examples/Kissat/FullFidelityStep7.lean": "module\n-- broken heavy\n",
+                    "scripts/check_firewall.py": "import sys; sys.exit(1)\n",
+                },
+                "step7 heavy + break firewall",
             )
 
             _git(repo, "checkout", "-b", "speedup_p0_infra", base_sha)
