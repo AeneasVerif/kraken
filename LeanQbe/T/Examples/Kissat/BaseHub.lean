@@ -835,6 +835,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetSimpAttr
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.CertTactics
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ContractLemmas
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
