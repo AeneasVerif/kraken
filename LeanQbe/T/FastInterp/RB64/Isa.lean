@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.FastInterp.Instr
+public import LeanQbe.T.FastInterp.Core.Slot
 
 /-!
 # RB64 Virtual Machine ISA and Program Representation (`LeanQbe.T.FastInterp.RB64.Isa`)
