@@ -1,0 +1,118 @@
+# One per line: <module to import> <fully qualified constant>.
+# Curated Bao1x SoC (CramAxiSoc + VexRiscv Quartz silicon, TCB root, invariants, and specs) <= std3 theorems.
+# Note: Verify.Invariants.CoreInvConcrete is omitted because transitive Verify.Specs.CacheSpecs has pre-existing
+# unused-simp warnings under `lake build --wfail`.
+
+# Silicon audit, cell library accounting, whole-chip netlist wiring & sequential equivalence bridge
+LeanQbe.T.Examples.Quartz.Bao1x.Silicon.AuditStatement LeanQbe.T.Examples.Quartz.Bao1x.Silicon.AuditStatement.canonicalArtifacts_matches_cellLibAudit
+LeanQbe.T.Examples.Quartz.Bao1x.Silicon.AuditStatement LeanQbe.T.Examples.Quartz.Bao1x.Silicon.AuditStatement.canonicalAssumptions_and_caveats_valid
+LeanQbe.T.Examples.Quartz.Bao1x.Silicon.AuditStatement LeanQbe.T.Examples.Quartz.Bao1x.Silicon.AuditStatement.verifiedNativeCecSuites_all_passed
+LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit.pinnedArtifactDigests_wellFormed
+LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit.cell_inventory_accounting
+LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit.tsmcEntries_names_nodup
+LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit.stdCells51_all_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit.stdCellsSeqPrim_category_counts
+LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit.mb_cdn_async_vs_vendor_sync
+LeanQbe.T.Examples.Quartz.Bao1x.Silicon.WholeChipWiringSpec LeanQbe.T.Examples.Quartz.Bao1x.Silicon.WholeChipWiringSpec.vexSocInterconnect_accounting
+LeanQbe.T.Examples.Quartz.Bao1x.Silicon.WholeChipWiringSpec LeanQbe.T.Examples.Quartz.Bao1x.Silicon.WholeChipWiringSpec.cutSramMacroTable_exact_18
+LeanQbe.T.Examples.Quartz.Bao1x.Silicon.WholeChipWiringSpec LeanQbe.T.Examples.Quartz.Bao1x.Silicon.WholeChipWiringSpec.cramAxiPiPartition_exact_4358
+LeanQbe.T.Examples.Quartz.Bao1x.Silicon.WholeChipWiringSpec LeanQbe.T.Examples.Quartz.Bao1x.Silicon.WholeChipWiringSpec.cramAxiPoPartition_exact_3166
+LeanQbe.T.Examples.Quartz.Bao1x.Silicon.WholeChipWiringSpec LeanQbe.T.Examples.Quartz.Bao1x.Silicon.WholeChipWiringSpec.cramAxiTopPortCount_exact_682
+LeanQbe.T.Examples.Quartz.Bao1x.Silicon.WholeChipWiringSpec LeanQbe.T.Examples.Quartz.Bao1x.Silicon.WholeChipWiringSpec.asyncResetSubsysTable_exact_11548
+LeanQbe.T.Examples.Quartz.Bao1x.Silicon.SeqBridge LeanQbe.T.Examples.Quartz.Bao1x.Silicon.SeqBridge.checkRMapWf_sound
+LeanQbe.T.Examples.Quartz.Bao1x.Silicon.SeqBridge LeanQbe.T.Examples.Quartz.Bao1x.Silicon.SeqBridge.fastElabToAigerSeq_toSeqCircuit_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Silicon.SeqBridge LeanQbe.T.Examples.Quartz.Bao1x.Silicon.SeqBridge.miterEquiv_of_fraig_shards
+LeanQbe.T.Examples.Quartz.Bao1x.Silicon.SeqBridge LeanQbe.T.Examples.Quartz.Bao1x.Silicon.SeqBridge.quartzSeq_traceEquiv_elabNetlist_rmap
+LeanQbe.T.Examples.Quartz.Bao1x.Silicon.SeqBridge LeanQbe.T.Examples.Quartz.Bao1x.Silicon.SeqBridge.quartzSeq_traceEquiv_elabNetlist_unmasked
+
+# Top-level Quartz Baochip1x architecture & minimal TCB root / trace equivalence
+LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x.baochip1x_exact_11548_flops
+LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x.baochip1x_schemas_wf_noPadding
+LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x.qStepVexCacheSrams_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x.baochip1xCoreStepFn_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x.qBaochip1x_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x.qBaochip1xSiliconWrap_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x.qBaochip1x_stepFn_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x.qBaochip1xSiliconWrap_functional_transparent
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit.minimal_tcb_root_valid
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit.baochip1x_state_hasNoPadding
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit.qBaochip1x_exists_related_quartzInit
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit.qBaochip1xSiliconWrap_traceEquiv_of_singleStep
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit.qBaochip1xSiliconWrap_stateAt_eq_functional
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit.qBaochip1x_functional_traceEquiv
+
+# Core & SoC bridge invariants + RV32 ISA refinement
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreBridge.coreWithRamsStep_exists_next
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreBridge.qVexRiscvCore_debugIdle_decouples_cpu
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreBridge.qVexRiscvCore_domain_quiescence
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreBridge.vexCoreState_hasNoPadding
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreBridge.qVexRiscvCore_exists_related_quartzInit
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreBridge.qVexRiscvCore_traceEquiv_of_singleStep
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInv LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInv.CoreWithRamsStep.exists_next
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInv LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInv.ChipWithRamsStep.exists_next
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInv LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInv.CoreInvBundle.holds_intro
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInv LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInv.Rv32Trace.x0_zero_preserved
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInv LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInv.Rv32Trace.append
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInv LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInv.coreMultiStep_refines_rv32
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInv LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInv.netlistTrace_refines_rv32_of_traceEquiv
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInv LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInv.netlistTrace_exists_quartz_state
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Rv32IsaSpec LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Rv32IsaSpec.ArchState.writeReg_x0_preserved
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Rv32IsaSpec LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Rv32IsaSpec.wbCommitFireSpec_includes_xret
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Rv32IsaSpec LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Rv32IsaSpec.arch_x0_zero_preserved
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Rv32IsaSpec LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Rv32IsaSpec.rv32Step_stutter_preserves_arch
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Rv32IsaSpec LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Rv32IsaSpec.rv32Step_minstret_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.SocBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.SocBridge.socWithMailboxRamsStep_exists_next
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.SocBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.SocBridge.qCramAxiSoc_mboxSram_obs_irrelevant
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.SocBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.SocBridge.qCramAxiSoc_asyncRst_exact_1210_3
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.SocBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.SocBridge.cramAxiSoc_csr_step_exists
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.SocBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.SocBridge.qCramAxiSoc_domain_quiescence
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.SocBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.SocBridge.qCramAxiSoc_traceEquiv_of_singleStep
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.SocBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.SocBridge.qCramAxiSoc_exists_related_quartzInit
+
+# Hardware datasheet & subsystem verification specs
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreStageSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreStageSpecs.regFile_reset_establishes_hwInv
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreStageSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreStageSpecs.regFile_hwInv_preserved
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreStageSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreStageSpecs.rvcStitcher_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreStageSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreStageSpecs.dbusAxi_reset_establishes_hwInv
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreStageSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreStageSpecs.dbusAxi_hwInv_preserved
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreStageSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreStageSpecs.dbusAxi_singleBeat_preserved
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreStageSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreStageSpecs.csrTrapNext_priv_mpp_isArch_preserved
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreStageSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreStageSpecs.zicsrDecode37_onehot_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocLiveDatasheetSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocLiveDatasheetSpecs.cramsocTimer_countdown_reload_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocLiveDatasheetSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocLiveDatasheetSpecs.idleSleep_sleepReady_iff
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocLiveDatasheetSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocLiveDatasheetSpecs.debugResetSync_2cycle_delay_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocLiveDatasheetSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocLiveDatasheetSpecs.abortFsm_reset_establishes_hwInv
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocLiveDatasheetSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocLiveDatasheetSpecs.abortFsm_hwInv_preserved
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocLiveDatasheetSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocLiveDatasheetSpecs.syncFifo_reset_establishes_hwInv
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocLiveDatasheetSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocLiveDatasheetSpecs.syncFifo_hwInv_preserved
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocLiveDatasheetSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocLiveDatasheetSpecs.syncFifo_hwInv_no_rdw
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocLiveDatasheetSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocLiveDatasheetSpecs.ticktimer_lockout_suppresses_alarm
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocLiveDatasheetSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocLiveDatasheetSpecs.csrBridge_reset_establishes_hwInv
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocLiveDatasheetSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocLiveDatasheetSpecs.csrBridge_hwInv_preserved
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocLiveDatasheetSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocLiveDatasheetSpecs.csrBridge_aw_ar_mutex
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocLiveDatasheetSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocLiveDatasheetSpecs.eventMgr_irqOut_iff
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.AxiFabricSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.AxiFabricSpecs.adapter_rd_mRready_inv_preserved
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.AxiFabricSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.AxiFabricSpecs.adapter_wr_state_isArch
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.AxiFabricSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.AxiFabricSpecs.crossbar_asyncRst_flop_budget
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.AxiFabricSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.AxiFabricSpecs.crossbar_asyncRst_exact_partition
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.AxiFabricSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.AxiFabricSpecs.crossbar_sync_reset_establishes
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DatapathIsaSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DatapathIsaSpecs.intAlu_eq_rv32i
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DatapathIsaSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DatapathIsaSpecs.branchUnit_eq_rv32i
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DatapathIsaSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DatapathIsaSpecs.mul_3stage_eq_rv32m
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DatapathIsaSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DatapathIsaSpecs.div_rv32m_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DatapathIsaSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DatapathIsaSpecs.amoAlu_eq_rv32a
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DecodeSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DecodeSpecs.rv32Decode_legal_eq_ctrlOf_full
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DecodeSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DecodeSpecs.rv32Legal_eq_isa
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DecodeSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DecodeSpecs.rvcDecomp_eq_expandSpec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CsrMmuSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CsrMmuSpecs.sv32Translate_itlb_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CsrMmuSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CsrMmuSpecs.sv32Translate_dtlb_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CsrMmuSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CsrMmuSpecs.mmu_ptwState_isArch_preserved
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CsrMmuSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CsrMmuSpecs.csrTrap_wbTrapXret_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DebugSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DebugSpecs.stepDebugAclk_preserves_debugIdle
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DebugSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DebugSpecs.debugReset_establishes_debugAclkIdle
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DebugSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DebugSpecs.stepJtagTckPos_5tick_reset
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DebugSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DebugSpecs.debugJtagTickWrap_aclk_quiescent
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocDatasheetSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocDatasheetSpecs.addrMap_apertures_disjoint
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocDatasheetSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocDatasheetSpecs.decodeSocAperture_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocDatasheetSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocDatasheetSpecs.syncFifo_ramCmd_no_rdw
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocDatasheetSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocDatasheetSpecs.coreUserEncode_hamming_ge_2
