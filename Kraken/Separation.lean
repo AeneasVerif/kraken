@@ -117,6 +117,11 @@ theorem sep_mono {P P' Q Q' : ExtHashMap key value → Prop} (hP : ∀ m, P m �
   obtain ⟨a, b, hu, hd, ha, hb⟩ := h
   exact ⟨a, b, hu, hd, hP a ha, hQ b hb⟩
 
+omit [LawfulBEq key] in
+theorem sep_lift_right {m : ExtHashMap key value} {P Q R : ExtHashMap key value → Prop}
+    (himp : ∀ m', P m' → Q m') (h : m =⋆ P ⋆ R) : m =⋆ Q ⋆ R :=
+  sep_mono himp (fun _ => id) h
+
 instance : Std.Commutative (sep : (ExtHashMap key value → Prop) → _) := ⟨sep_comm⟩
 instance : Std.Associative (sep : (ExtHashMap key value → Prop) → _) := ⟨sep_assoc⟩
 instance : Std.LawfulIdentity (sep : (ExtHashMap key value → Prop) → _) emp where

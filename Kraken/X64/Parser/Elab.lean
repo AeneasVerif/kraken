@@ -168,7 +168,7 @@ def elabConstExprIdent (id : TSyntax `x64_ident) : TermElabM Expr :=
   return (mkApp (mkConst ``ConstExpr.label) <| ← elabIdent id)
 
 /-- Elaborate an `x64_const` syntax node into an `Expr` of type `ConstExpr`. -/
-def elabConstExpr (stx : TSyntax `x64_const) : TermElabM Expr := withRef stx do
+partial def elabConstExpr (stx : TSyntax `x64_const) : TermElabM Expr := withRef stx do
   match stx with
   | `(x64_const| ❰ $t ❱) => elabAntiquot t (mkConst ``ConstExpr)
   | `(x64_const| +$n:num)
@@ -178,19 +178,21 @@ def elabConstExpr (stx : TSyntax `x64_const) : TermElabM Expr := withRef stx do
   | `(x64_const| -$n:num) =>
     let i ← Int64.ofIntNoOverflow (-(Int.ofNat (getAsmNat n)))
     pure (toExpr (ConstExpr.int64 i))
-  | `(x64_const| $id:x64_ident + $n:num) =>
-    let s ← elabConstExprIdent id
-    let i ← withRef n <| Int64.ofNatNoOverflow (getAsmNat n)
-    pure (mkApp2 (mkConst ``ConstExpr.add) s (toExpr (ConstExpr.int64 i)))
-  | `(x64_const| $id:x64_ident - $n:num) =>
-    let s ← elabConstExprIdent id
-    let i ← withRef n <| Int64.ofNatNoOverflow (getAsmNat n)
-    pure (mkApp2 (mkConst ``ConstExpr.sub) s (toExpr (ConstExpr.int64 i)))
-  | `(x64_const| $a:x64_ident - $b:x64_ident) =>
-    pure (mkApp2 (mkConst ``ConstExpr.sub) (← elabConstExprIdent a) (← elabConstExprIdent b))
+  | `(x64_const| $a:x64_const + $b:x64_const) =>
+    return mkApp2 (mkConst ``ConstExpr.add) (← elabConstExpr a) (← elabConstExpr b)
+  | `(x64_const| $a:x64_const - $b:x64_const) =>
+    return mkApp2 (mkConst ``ConstExpr.sub) (← elabConstExpr a) (← elabConstExpr b)
   | `(x64_const| $id:x64_ident) =>
     elabConstExprIdent id
   | _ => throwError "invalid constant expression"
+
+/-- Whether an elaborated `ConstExpr` contains only integer literals and `+`/`-`. -/
+partial def isIntConstExpr (e : Expr) : Bool :=
+  match_expr e with
+  | ConstExpr.int64 _ => true
+  | ConstExpr.add a b => isIntConstExpr a && isIntConstExpr b
+  | ConstExpr.sub a b => isIntConstExpr a && isIntConstExpr b
+  | _ => false
 
 /-- The constant of an `x64_imm` (`$const`). -/
 def getImmConst (stx : TSyntax `x64_imm) : TermElabM (TSyntax `x64_const) := withRef stx do
@@ -368,7 +370,7 @@ def elabMem (stx : TSyntax `x64_mem) : X64ElabM Expr := withRef stx <| computing
     let disp ← match disp? with
       | some disp =>
         let disp ← elabConstExpr disp
-        if base.isConstOf ``RegOrRip.rip && !disp.isAppOfArity ``ConstExpr.int64 1 then
+        if base.isConstOf ``RegOrRip.rip && !isIntConstExpr disp then
           pure <| mkApp2 (mkConst ``ConstExpr.sub) disp (mkConst ``ConstExpr.after_current_instruction)
         else pure disp
       | none => pure <| toExpr (ConstExpr.int64 0)
@@ -621,6 +623,7 @@ def elabAvxOp (stx : TSyntax `x64_avx_op) : X64ElabM Expr := withRef stx do
   match stx with
   | `(x64_avx_op| movdqu)      => pure (mkConst ``AvxOperation.movdqu)
   | `(x64_avx_op| movdqa)      => pure (mkConst ``AvxOperation.movdqa)
+  | `(x64_avx_op| pcmpeqd)     => pure (mkConst ``AvxOperation.pcmpeqd)
   | `(x64_avx_op| pshufb)      => pure (mkConst ``AvxOperation.pshufb)
   | `(x64_avx_op| pand)        => pure (mkConst ``AvxOperation.pand)
   | `(x64_avx_op| pandn)       => pure (mkConst ``AvxOperation.pandn)
@@ -710,6 +713,8 @@ def elabAvx3Op (stx : TSyntax `x64_avx3_op) : TermElabM Expr := withRef stx do
   | `(x64_avx3_op| vpandn)   => pure (mkConst ``AvxOperation.vpandn)
   | `(x64_avx3_op| vpor)     => pure (mkConst ``AvxOperation.vpor)
   | `(x64_avx3_op| vpxor)    => pure (mkConst ``AvxOperation.vpxor)
+  | `(x64_avx3_op| vpcmpeqd) => pure (mkConst ``AvxOperation.vpcmpeqd)
+  | `(x64_avx3_op| vpermd)   => pure (mkConst ``AvxOperation.vpermd)
   | _                        => throwError "invalid AVX 3-operand mnemonic"
 
 /-- The `AvxOperation` constructor of an `x64_avx3_imm_op`. -/
@@ -735,6 +740,13 @@ def mkAvx3ImmOp (mk : Expr) (imm : TSyntax `x64_imm) (src2 src1 dst : TSyntax `x
     (src2Width? : Option AvxWidth := none) : X64ElabM Expr := do
   let imm ← elabImm imm
   mkAppWidth mk ((← elabAvx3Operands src2 src1 dst src2Width?).push imm)
+
+/-- The scalar transfer width of `movd` (`.W32`) or `movq` (`.W64`). -/
+def evalMovGpWidth (stx : TSyntax `x64_mov_gp_op) : TermElabM Width := withRef stx do
+  match stx with
+  | `(x64_mov_gp_op| movd) => pure .W32
+  | `(x64_mov_gp_op| movq) => pure .W64
+  | _                      => throwError "invalid SSE scalar move mnemonic"
 
 /-- The scalar transfer width of `vmovd` (`.W32`) or `vmovq` (`.W64`). -/
 def evalVmovGpWidth (stx : TSyntax `x64_vmov_gp_op) : TermElabM Width := withRef stx do
@@ -943,6 +955,18 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
   | `(x64_instr| $op:x64_avx3_imm_op $imm:x64_imm, $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand) =>
     mkAvxInstr do
       mkAvx3ImmOp (← elabAvx3ImmOp op) imm src2 src1 dst
+  | `(x64_instr| $op:x64_mov_gp_op $src:x64_avx_reg, $dst:x64_operand) =>
+    let n ← evalMovGpWidth op
+    mkAvxInstr (width? := some .W128) do
+      let src ← elabAvxReg src
+      let (dst, _) ← withOperandWidth (some n) (elabRegOrMemOperand dst)
+      mkAppWidth (mkConst ``AvxOperation.movOut) #[toExpr n, dst, src]
+  | `(x64_instr| $op:x64_mov_gp_op $src:x64_operand, $dst:x64_avx_reg) =>
+    let n ← evalMovGpWidth op
+    mkAvxInstr (width? := some .W128) do
+      let (src, _) ← withOperandWidth (some n) (elabRegOrMemOperand src)
+      let dst ← elabAvxReg dst
+      mkAppWidth (mkConst ``AvxOperation.movIn) #[toExpr n, dst, src]
   | `(x64_instr| $op:x64_vmov_gp_op $src:x64_avx_reg, $dst:x64_avx_reg) =>
     let n ← evalVmovGpWidth op
     if n != .W64 then throwErrorAt op "vmovd takes no two xmm operands"
@@ -1115,53 +1139,66 @@ where
 -- Directive & Program Elaboration
 -- ============================================================================
 
-/-- Elaborate an `x64_directive` syntax node into a `Lean.Expr` of type `Directive`. -/
-def elabDirective (stx : TSyntax `x64_directive) : TermElabM Expr := withRef stx do
-  let word (n : Nat) (c : TSyntax `x64_const) : TermElabM Expr := do
-    return mkApp4 (mkConst ``Kraken.Directive.word) (mkConst ``Instr) (mkConst ``ConstExpr)
-      (toExpr n) (← elabConstExpr c)
+/-- Elaborate an `x64_directive` syntax node into one or more `Lean.Expr`s of type `Directive`. -/
+def elabDirectives (stx : TSyntax `x64_directive) : TermElabM (Array Expr) := withRef stx do
+  let words (n : Nat) (first : TSyntax `x64_const) (rest : Array (TSyntax `x64_const)) : TermElabM (Array Expr) :=
+    (#[first] ++ rest).mapM fun c => do
+      return mkApp4 (mkConst ``Kraken.Directive.word) (mkConst ``Instr) (mkConst ``ConstExpr)
+        (toExpr n) (← elabConstExpr c)
   match stx with
   | `(x64_directive| $lbl:x64_ident : $[;]?) =>
-    return mkApp3 (mkConst ``Kraken.Directive.label) (mkConst ``Instr) (mkConst ``ConstExpr) (← elabIdent lbl)
+    return #[mkApp3 (mkConst ``Kraken.Directive.label) (mkConst ``Instr) (mkConst ``ConstExpr) (← elabIdent lbl)]
   | `(x64_directive| $ins:x64_instr ;)
   | `(x64_directive| $ins:x64_instr) =>
-    return mkApp3 (mkConst ``Kraken.Directive.instr) (mkConst ``Instr) (mkConst ``ConstExpr) (← elabInstr ins)
-  | `(x64_directive| .short $c:x64_const $[;]?) => word 2 c
-  | `(x64_directive| .long $c:x64_const $[;]?) => word 4 c
-  | `(x64_directive| .quad $c:x64_const $[;]?) => word 8 c
+    return #[mkApp3 (mkConst ``Kraken.Directive.instr) (mkConst ``Instr) (mkConst ``ConstExpr) (← elabInstr ins)]
+  | `(x64_directive| .byte $c:x64_const $[, $cs:x64_const]* $[;]?)  => words 1 c cs
+  | `(x64_directive| .short $c:x64_const $[, $cs:x64_const]* $[;]?) => words 2 c cs
+  | `(x64_directive| .long $c:x64_const $[, $cs:x64_const]* $[;]?)  => words 4 c cs
+  | `(x64_directive| .quad $c:x64_const $[, $cs:x64_const]* $[;]?)  => words 8 c cs
   | `(x64_directive| .align $align:num $[, $pad?:num]? $[;]?) =>
-    return mkApp4 (mkConst ``Kraken.Directive.align) (mkConst ``Instr) (mkConst ``ConstExpr)
-      (toExpr (getAsmNat align)) (toExpr (pad?.map getAsmNat))
+    return #[mkApp4 (mkConst ``Kraken.Directive.align) (mkConst ``Instr) (mkConst ``ConstExpr)
+      (toExpr (getAsmNat align)) (toExpr (pad?.map getAsmNat))]
   | `(x64_directive| .nop ;)
   | `(x64_directive| .nop) =>
-    return mkApp3 (mkConst ``Kraken.Directive.nop) (mkConst ``Instr) (mkConst ``ConstExpr)
-      (toExpr (none : Option Nat))
+    return #[mkApp3 (mkConst ``Kraken.Directive.nop) (mkConst ``Instr) (mkConst ``ConstExpr)
+      (toExpr (none : Option Nat))]
   | `(x64_directive| .nop $sz:num $[;]?) =>
-    return mkApp3 (mkConst ``Kraken.Directive.nop) (mkConst ``Instr) (mkConst ``ConstExpr)
-      (toExpr (some (getAsmNat sz)))
+    return #[mkApp3 (mkConst ``Kraken.Directive.nop) (mkConst ``Instr) (mkConst ``ConstExpr)
+      (toExpr (some (getAsmNat sz)))]
   | `(x64_directive| .nops $bytes:num $[;]?) =>
-    return mkApp3 (mkConst ``Kraken.Directive.nops) (mkConst ``Instr) (mkConst ``ConstExpr)
-      (toExpr (getAsmNat bytes))
+    return #[mkApp3 (mkConst ``Kraken.Directive.nops) (mkConst ``Instr) (mkConst ``ConstExpr)
+      (toExpr (getAsmNat bytes))]
   | `(x64_directive| ❰ $t ❱ $[;]?) =>
-    elabAntiquot t (mkConst ``_root_.Directive)
+    return #[← elabAntiquot t (mkConst ``_root_.Directive)]
   | _ => throwError "invalid assembly directive"
+
+/-- Elaborate a single `x64_directive` syntax node into a `Lean.Expr` of type `Directive`. -/
+def elabDirective (stx : TSyntax `x64_directive) : TermElabM Expr := withRef stx do
+  let ds ← elabDirectives stx
+  if h : ds.size = 1 then
+    return ds[0]
+  else
+    throwError "multi-value data directive expands to multiple directives; use ⸨prog| ... ⸩"
 
 /-- Elaborate an `x64_prog` syntax node into a `Lean.Expr` of type `Program` (`List Directive`). -/
 def elabProgram (stx : TSyntax `x64_prog) : TermElabM Expr := withRef stx do
   match stx with
   | `(x64_prog| $dirs:x64_directive*) =>
-    let dirExprs ← dirs.mapM elabDirective
-    mkListLit (mkConst ``_root_.Directive) dirExprs.toList
+    let dirExprs ← dirs.mapM elabDirectives
+    mkListLit (mkConst ``_root_.Directive) dirExprs.flatten.toList
   | _ => throwError "invalid assembly program"
 
 -- ============================================================================
 -- Public String Parser/Elaborator & Macros
 -- ============================================================================
 
-/-- Parse and elaborate an X64 assembly string (with `# ...` line comments) into a `Lean.Expr`
-    representing a Kraken `Program`. Tabs are read as spaces (see `replaceTabs`). -/
+/-- Modeled X64 assembler directives kept by `stripDirectives`. -/
+public def x64Directives : List String := [".align", ".byte", ".short", ".long", ".quad", ".nop", ".nops"]
+
+/-- Parse and elaborate an X64 assembly string (with `# ...` and `// ...` line comments) into a
+    `Lean.Expr` representing a Kraken `Program`. Tabs are read as spaces (see `replaceTabs`). -/
 public def elabX64 (s : String) : TermElabM Expr :=
-  elabCategory `x64_prog elabProgram (replaceTabs (replaceLineComments "#" s))
+  elabCategory `x64_prog elabProgram (replaceTabs (replaceLineComments "//" (replaceLineComments "#" s)))
 
 -- ============================================================================
 -- Standalone Embeddings (`⸨instr|`, `⸨operand|`, `⸨mem|`, `⸨reg|`, `⸨const|`)

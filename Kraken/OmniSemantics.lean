@@ -168,6 +168,38 @@ theorem CallSpec.with_entry
       Executable.addrOf, hsz]
   simpa [CallSpec, Layout.apply] using hs
 
+theorem CallSpec.of_label?
+    {step : Executable Instr Const → MachineState Data → @Post (MachineState Data) → Prop}
+    {p : Prog} [WellFormedLayout p] {entry : Label} {k : Nat} {ra : Int64}
+    {Pre : Data → Prop} {Post : Data → Data → Prop}
+    {h : entry ∈ p.labels}
+    (hlbl : p.toExecutable.labels.label? entry = some (p.toExecutable.addrOf k))
+    (hspec : ∀ s : Data, Pre s →
+      Eventually (step p.toExecutable) (fun st => st.pc = ra ∧ Post s st.data)
+        ⟨s, p.toExecutable.addrOf k⟩) :
+    CallSpec step p (some entry) ra Pre Post h := by
+  intro s hs
+  have hget : (p.toExecutable.labels.label? entry).get (label?_isSome_of_mem h) =
+      p.toExecutable.addrOf k := by
+    simp [hlbl]
+  dsimp only [CallSpec]
+  rw [hget]
+  exact hspec s hs
+
+theorem CallSpec.of_infix
+    {step : Executable Instr Const → MachineState Data → @Post (MachineState Data) → Prop}
+    {p sub : Prog} [WellFormedLayout p]
+    {k : Nat} {entry : Label} {ra : Int64}
+    {Pre : Data → Prop} {Post : Data → Data → Prop}
+    (hk : sub.IsInfixAt p k) (h0 : 0 < sub.length) (hd : sub[0] = .label entry)
+    (hspec : ∀ s : Data, Pre s →
+      Eventually (step p.toExecutable) (fun st => st.pc = ra ∧ Post s st.data)
+        ⟨s, p.toExecutable.addrOf k⟩) :
+    CallSpec step p (some entry) ra Pre Post (Program.mem_labels_of_infix hk h0 hd) := by
+  have hlbl := label?_of_infix hk h0 hd
+  rw [Nat.add_zero] at hlbl
+  exact CallSpec.of_label? hlbl hspec
+
 end
 
 end Kraken

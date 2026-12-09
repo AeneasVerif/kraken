@@ -1,0 +1,19 @@
+name = "P384"
+version = "0.1.0"
+defaultTargets = ["P384"]
+
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+
+[[require]]
+name = "Kraken"
+path = "../.."
+
+[[require]]
+name = "mathlib"
+git = "https://github.com/leanprover-community/mathlib4-nightly-testing.git"
+rev = "09cbf49a2817a6b39eb117330edf639c304b7848"
+
+[[lean_lib]]
+name = "P384"

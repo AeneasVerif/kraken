@@ -38,10 +38,10 @@ elab_rules : term <= expectedType?
   | `(⸨reg| $r:x64_avx_reg ⸩) => elabEmbedding AvxWidth (elabAvxReg r) expectedType?
   | `(⸨const| $c:x64_const ⸩) => do ensureHasType expectedType? (← elabConstExpr c)
 
-/-- Read an X64 assembly file, strip assembler directives, parse via `runParserCategory`,
+/-- Read an X64 assembly file, strip unmodeled assembler directives, parse via `runParserCategory`,
     and elaborate into a Kraken `Program`. -/
 elab "include_x64" path:str : term => do
   let content ← IO.FS.readFile path.getString
-  withRef path <| elabX64 (stripDirectives content)
+  withRef path <| elabX64 (stripDirectives content x64Directives)
 
 end Kraken.X64.Parser
