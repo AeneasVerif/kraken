@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPTS_DIR.parent
@@ -836,7 +837,7 @@ class TestHintsFirewall(unittest.TestCase):
             "LeanQbe/Claims/X64/WasmSfi.lean",
         }
         self.assertEqual(set(cf.H1_CLAIMS_GF), expected_gf)
-        cache: dict[Path, list[cf.ImportStmt]] = {}
+        cache: dict[str, list[cf.ImportStmt]] = {}
         all_files = cf._discover_modsys_files(REPO_ROOT)
         for rel in sorted(cf.H1_CLAIMS_GF):
             self.assertTrue((REPO_ROOT / rel).is_file(), f"missing H1_CLAIMS_GF file: {rel}")
@@ -928,6 +929,78 @@ class TestHintsFirewall(unittest.TestCase):
                     ("LeanQbe/T/Main.lean", "LeanQbe.T.JumpThreadSpec"),
                     ("LeanQbe/T/CompileGuard.lean", "LeanQbe.T.JumpThreadSpec"),
                 },
+            )
+
+
+class TestFirewallStrCacheHelpers(unittest.TestCase):
+    """Regression tests for `str`-keyed import/existence caches and path-to-module helpers."""
+
+    def test_load_imports_shares_str_key_for_str_and_path(self) -> None:
+        import firewall.models as fm
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            lean_file = root / "Sample.lean"
+            lean_file.write_text("module\npublic import LeanQbe.T.Main\n", encoding="utf-8")
+
+            cache: dict[str, list[cf.ImportStmt]] = {}
+            first = fm.load_imports(str(lean_file), cache)
+            self.assertIn(str(lean_file), cache)
+            self.assertTrue(all(isinstance(k, str) for k in cache))
+
+            with mock.patch("firewall.models.parse_imports", side_effect=AssertionError("re-parsed")):
+                second = fm.load_imports(lean_file, cache)
+            self.assertIs(first, second)
+
+    def test_load_module_imports_caches_missing_and_hits_prewarmed(self) -> None:
+        import firewall.models as fm
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pfx = fm.root_prefix(root)
+            mod_path = root / "LeanQbe" / "T" / "Hit.lean"
+            mod_path.parent.mkdir(parents=True, exist_ok=True)
+            mod_path.write_text("module\nimport Init\n", encoding="utf-8")
+
+            cache: dict[str, list[cf.ImportStmt]] = {
+                str(mod_path): [cf.ImportStmt(line=2, module="Init", is_public=False)]
+            }
+            path_exists: dict[str, bool] = {}
+
+            with mock.patch("firewall.models.os.path.isfile", return_value=False) as mock_isfile:
+                hit = fm.load_module_imports(pfx, "LeanQbe.T.Hit", cache, path_exists)
+                self.assertEqual([i.module for i in hit or ()], ["Init"])
+                mock_isfile.assert_not_called()
+
+                miss1 = fm.load_module_imports(pfx, "Init.Missing.Mod", cache, path_exists)
+                miss2 = fm.load_module_imports(pfx, "Init.Missing.Mod", cache, path_exists)
+                self.assertIsNone(miss1)
+                self.assertIsNone(miss2)
+                self.assertEqual(mock_isfile.call_count, 1)
+
+    def test_rel_path_to_mod_and_list_lean_file_strs_parity(self) -> None:
+        import lean_imports as li
+
+        cases = (
+            "Main.lean",
+            "LeanQbe/T/Main.lean",
+            "LeanQbe/T/A.B/Foo.Bar.lean",
+            "a.b/c",
+            "foo/bar.txt",
+            ".hidden",
+        )
+        for s in cases:
+            self.assertEqual(li.rel_path_to_mod(s), li.rel_path_to_mod(Path(s)))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for rel in ("LeanQbe/A.lean", "LeanQbe/B/C.lean", ".lake/Ignored.lean"):
+                p = root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text("module\n", encoding="utf-8")
+            self.assertEqual(
+                li.list_lean_file_strs(root, "LeanQbe", excludes=(".lake",)),
+                [p.as_posix() for p in li.list_lean_files(root, "LeanQbe", excludes=(".lake",))],
             )
 
 

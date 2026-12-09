@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import collections
+import os
 from collections.abc import Callable
 from pathlib import Path
 
-from lean_imports import ImportStmt, module_to_path, parse_imports
+from lean_imports import ImportStmt, parse_imports
 
 from .allowlists import (
     AMD64_PREFIXES,
@@ -22,16 +23,19 @@ from .allowlists import (
     TARG_MOD_RE,
     TARG_SUFFIX_RE,
 )
-from .models import Violation, load_imports
+from .models import Violation, load_imports, load_module_imports, root_prefix
 
 
 def find_transitive_leaks(
     root: Path,
     start_imports: list[ImportStmt],
-    cache: dict[Path, list[ImportStmt]],
+    cache: dict[str, list[ImportStmt]],
     skip_prefixes: tuple[str, ...] = (),
+    *,
+    path_exists: dict[str, bool] | None = None,
 ) -> list[tuple[str, list[str]]]:
     """Find shortest public-import paths from `start_imports` to `*Lemmas*`."""
+    pfx = root_prefix(root)
     queue: collections.deque[tuple[str, list[str]]] = collections.deque(
         (imp.module, [imp.module])
         for imp in start_imports
@@ -50,10 +54,10 @@ def find_transitive_leaks(
             hits.append((mod, chain))
             continue
 
-        path = module_to_path(root, mod)
-        if path is None:
+        imps = load_module_imports(pfx, mod, cache, path_exists)
+        if imps is None:
             continue
-        for nxt in load_imports(path, cache):
+        for nxt in imps:
             if nxt.is_public and nxt.module not in visited:
                 queue.append((nxt.module, [*chain, nxt.module]))
     return hits
@@ -64,16 +68,17 @@ def check_direct_lemmas(
     leak_id: str,
     rel_files: list[str],
     allowlist: dict[str, set[str]],
-    cache: dict[Path, list[ImportStmt]],
+    cache: dict[str, list[ImportStmt]],
 ) -> list[Violation]:
     """Flag direct `public import`s matching `*Lemmas*` outside `allowlist`."""
+    pfx = root_prefix(root)
     violations: list[Violation] = []
     for rel in rel_files:
-        path = root / rel
-        if not path.is_file():
+        path_str = pfx + rel
+        if path_str not in cache and not os.path.isfile(path_str):
             continue
-        _, imps = parse_imports(path)
-        cache[path] = imps
+        _, imps = parse_imports(path_str)
+        cache[path_str] = imps
         allowed = allowlist.get(rel, set())
         for imp in imps:
             if not imp.is_public:
@@ -98,19 +103,23 @@ def check_boundary_files(
     root: Path,
     leak_id: str,
     rel_files: list[str],
-    cache: dict[Path, list[ImportStmt]],
+    cache: dict[str, list[ImportStmt]],
+    *,
+    path_exists: dict[str, bool] | None = None,
 ) -> tuple[list[str], list[Violation]]:
     """Check pure-ISA / executable entry files (`Main`, `MainArm64`, `Isa`)."""
+    pfx = root_prefix(root)
+    eff_exists = path_exists if path_exists is not None else {}
     missing: list[str] = []
     violations: list[Violation] = []
 
     for rel in rel_files:
-        path = root / rel
-        if not path.is_file():
+        path_str = pfx + rel
+        if path_str not in cache and not os.path.isfile(path_str):
             missing.append(rel)
             continue
-        _, imps = parse_imports(path)
-        cache[path] = imps
+        _, imps = parse_imports(path_str)
+        cache[path_str] = imps
 
         for imp in imps:
             if not imp.is_public:
@@ -147,7 +156,9 @@ def check_boundary_files(
         # 100% `*Lemmas*`-free).
         already_flagged = {(v.file, v.module) for v in violations}
         skip = ("LeanQbe.T.Driver",) if not rel.endswith("/Isa.lean") else ()
-        for mod, chain in find_transitive_leaks(root, imps, cache, skip_prefixes=skip):
+        for mod, chain in find_transitive_leaks(
+            root, imps, cache, skip_prefixes=skip, path_exists=eff_exists
+        ):
             if (rel, chain[0]) in already_flagged:
                 continue
             imp_line = next(
@@ -171,14 +182,18 @@ def check_boundary_files(
 def _walk_all_imports(
     root: Path,
     start_imports: list[ImportStmt],
-    cache: dict[Path, list[ImportStmt]],
+    cache: dict[str, list[ImportStmt]],
     stop_bridge: bool = False,
+    *,
+    root_pfx: str | None = None,
+    path_exists: dict[str, bool] | None = None,
 ) -> dict[str, tuple[list[str], int]]:
     """Return shortest import chains across all import edges (`public`, private, `meta`).
 
     When `stop_bridge` is True, traversal does not expand through allowlisted
     metaprogramming bridge modules (`Kraken.*`, `*Lemmas*`, or proof kits).
     """
+    pfx = root_prefix(root) if root_pfx is None else root_pfx
     queue: collections.deque[tuple[str, list[str], int]] = collections.deque(
         (imp.module, [imp.module], imp.line) for imp in start_imports
     )
@@ -200,10 +215,10 @@ def _walk_all_imports(
             or "Lemmas" in mod
         ):
             continue
-        path = module_to_path(root, mod)
-        if path is None or not path.is_file():
+        imps = load_module_imports(pfx, mod, cache, path_exists)
+        if imps is None:
             continue
-        for nxt in load_imports(path, cache):
+        for nxt in imps:
             if nxt.module not in reached:
                 queue.append((nxt.module, [*chain, nxt.module], first_line))
     return reached
@@ -277,16 +292,25 @@ def _flag_chain_violations(
 
 
 def check_l5_param_and_guards(
-    root: Path, cache: dict[Path, list[ImportStmt]]
+    root: Path,
+    cache: dict[str, list[ImportStmt]],
+    *,
+    path_exists: dict[str, bool] | None = None,
 ) -> tuple[list[str], list[Violation]]:
     """Verify Tier-1 `*Param.lean`, `CompileGuard.lean`, and Tier-2 `*CompileGuard*.lean`."""
+    pfx = root_prefix(root)
+    eff_exists = path_exists if path_exists is not None else {}
     param_files, guard_core, guard_leaves = _discover_l5_files(root)
     violations: list[Violation] = []
 
     for rel in param_files:
-        imps = load_imports(root / rel, cache)
-        reached = _walk_all_imports(root, imps, cache)
-        unbridged = _walk_all_imports(root, imps, cache, stop_bridge=True)
+        imps = load_imports(pfx + rel, cache)
+        reached = _walk_all_imports(
+            root, imps, cache, root_pfx=pfx, path_exists=eff_exists
+        )
+        unbridged = _walk_all_imports(
+            root, imps, cache, stop_bridge=True, root_pfx=pfx, path_exists=eff_exists
+        )
         bad_arch = _l5_arch_prefixes(rel)
 
         violations.extend(
@@ -328,8 +352,10 @@ def check_l5_param_and_guards(
         )
 
     for rel in guard_core:
-        imps = load_imports(root / rel, cache)
-        reached = _walk_all_imports(root, imps, cache)
+        imps = load_imports(pfx + rel, cache)
+        reached = _walk_all_imports(
+            root, imps, cache, root_pfx=pfx, path_exists=eff_exists
+        )
         forbidden = (
             lambda m: "Lemmas" in m
             or "Proof" in m
@@ -351,7 +377,7 @@ def check_l5_param_and_guards(
         )
 
     for rel in guard_leaves:
-        imps = load_imports(root / rel, cache)
+        imps = load_imports(pfx + rel, cache)
         bad_arch = _l5_arch_prefixes(rel)
         for imp in imps:
             if imp.is_public:
@@ -385,8 +411,12 @@ def check_l5_param_and_guards(
                     )
                 )
 
-        reached = _walk_all_imports(root, imps, cache)
-        unbridged = _walk_all_imports(root, imps, cache, stop_bridge=True)
+        reached = _walk_all_imports(
+            root, imps, cache, root_pfx=pfx, path_exists=eff_exists
+        )
+        unbridged = _walk_all_imports(
+            root, imps, cache, stop_bridge=True, root_pfx=pfx, path_exists=eff_exists
+        )
         violations.extend(
             _flag_chain_violations(
                 rel,
