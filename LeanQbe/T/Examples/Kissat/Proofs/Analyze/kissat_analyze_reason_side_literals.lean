@@ -19,6 +19,8 @@ import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Analyze
 
@@ -143,7 +145,8 @@ private theorem reasons_push_cov {h h_a : FullHdr} {mrk : List (BitVec 8)}
     (hp.cur_vars ▸ hp.max_vars ▸ hcv_le)
     (hp.max_vars ▸ hml) (hp.max_vars ▸ hwl) hcov
     (hp.cur_vars ▸ hov_lt) hmrk0 (by decide : (1#8 : BitVec 8) ≠ 0#8)
-  have hov_bv : BitVec.ofNat 32 ov.toNat = ov := BitVec.eq_of_toNat_eq (by simp)
+  have hov_bv : BitVec.ofNat 32 ov.toNat = ov :=
+    BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt ov.isLt])
   refine ⟨hp.cur_vars ▸ hpush.1, ?_⟩
   have h2 := hpush.2; rw [hov_bv] at h2; exact h2
 
@@ -164,30 +167,30 @@ private theorem reasons_clear_step {h_p : FullHdr} {mrk : List (BitVec 8)} {ws1 
   · rw [List.getElem?_set_ne (Ne.symm hvc)] at hnz
     obtain ⟨k, hge, hlt, heq⟩ := hrem v hv hnz
     have hne : k ≠ ci.toNat := fun hk => hvc (by subst hk; exact heq.symm.trans hcvi_eq.symm)
-    exact ⟨k, by omega, hlt, heq⟩
+    exact ⟨k, by wnf_omega, hlt, heq⟩
 
 private theorem bv32_zext_add2_toNat (x : BitVec 32) :
     (x.setWidth 64 + 2#64).toNat = x.toNat + 2 := by
   have hx := x.isLt
   rw [BitVec.toNat_add, Common.bv32_setWidth64_toNat, show (2#64 : BitVec 64).toNat = 2 from rfl,
-    Nat.mod_eq_of_lt (by omega)]
+    Nat.mod_eq_of_lt (by wnf_omega)]
 
 private theorem bv32_zext_add3_toNat (x : BitVec 32) :
     (x.setWidth 64 + 3#64).toNat = x.toNat + 3 := by
   have hx := x.isLt
   rw [BitVec.toNat_add, Common.bv32_setWidth64_toNat, show (3#64 : BitVec 64).toNat = 3 from rfl,
-    Nat.mod_eq_of_lt (by omega)]
+    Nat.mod_eq_of_lt (by wnf_omega)]
 
 private theorem bv32_zext_add3_add_toNat (x y : BitVec 32) :
     (x.setWidth 64 + 3#64 + y.setWidth 64).toNat = x.toNat + 3 + y.toNat := by
   have hx := x.isLt; have hy := y.isLt
   rw [BitVec.toNat_add, bv32_zext_add3_toNat x, Common.bv32_setWidth64_toNat,
-    Nat.mod_eq_of_lt (by omega)]
+    Nat.mod_eq_of_lt (by wnf_omega)]
 
 private theorem bv64_mul4_mod4 {x : BitVec 64} (hx : x.toNat * 4 < 2 ^ 64) :
     (x * 4#64).toNat % 4 = 0 := by
   rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl, Nat.mod_eq_of_lt hx]
-  omega
+  wnf_omega
 
 private def ReasonsAllowInv (F : BitVec 64 → FullHdr → Mem 64 → Prop)
     (hp : BitVec 64) (h h1 : FullHdr) (ext1 : List (BitVec 64))
@@ -197,6 +200,73 @@ private def ReasonsAllowInv (F : BitVec 64 → FullHdr → Mem 64 → Prop)
     mrk_a.length = h.max_vars.toNat ∧ ws1_a.length = 2 * h.max_vars.toNat ∧
     AnaMarksCov h_a mrk_a ws1_a ∧
     (AnalyzeReasonsMem hp h_a ext1 mrk_a lvl rsns tmp ar ws1_a ⋆ F hp h_a ⋆ R) ma
+
+private def PushInv (hp : BitVec 64) (h h1 : FullHdr) (lvl : List (BitVec 32))
+    (Rest : Mem 64 → Prop) (ma : Mem 64) : Prop :=
+  ∃ (mcl_a tk_a : BitVec 64) (mrk_a : List (BitVec 8)) (ws1_a : List (BitVec 32)),
+    let h_a := analyzeReasonsHdr h1 mcl_a tk_a
+    mrk_a.length = h.max_vars.toNat ∧ ws1_a.length = 2 * h.max_vars.toNat ∧
+    AnaMarksCov h_a mrk_a ws1_a ∧
+    (Eq (h_a.At hp) ⋆ array (t := i8) h.mark mrk_a ⋆ array (t := i32) h.level lvl ⋆
+      array (t := i32) h.work_stk1 ws1_a ⋆ Rest) ma
+
+private def RsnInv (hp : BitVec 64) (h h1 : FullHdr) (lvl ar : List (BitVec 32))
+    (Rest : Mem 64 → Prop) (ma : Mem 64) : Prop :=
+  ∃ (mcl_a tk_a : BitVec 64) (mrk_a : List (BitVec 8)) (ws1_a : List (BitVec 32)),
+    let h_a := analyzeReasonsHdr h1 mcl_a tk_a
+    mrk_a.length = h.max_vars.toNat ∧ ws1_a.length = 2 * h.max_vars.toNat ∧
+    AnaMarksCov h_a mrk_a ws1_a ∧
+    (Eq (h_a.At hp) ⋆ array (t := i8) h.mark mrk_a ⋆ array (t := i32) h.level lvl ⋆
+      array (t := i32) h.arena ar ⋆ array (t := i32) h.work_stk1 ws1_a ⋆ Rest) ma
+
+private theorem rsnInv_to_pushInv {hp : BitVec 64} {h h1 : FullHdr} {lvl ar : List (BitVec 32)}
+    {Rest : Mem 64 → Prop} {m : Mem 64}
+    (hinv : RsnInv hp h h1 lvl ar Rest m) :
+    PushInv hp h h1 lvl (array (t := i32) h.arena ar ⋆ Rest) m := by
+  rcases hinv with ⟨mcl, tk, mrk, ws1, hml, hwl, hcov, hm⟩
+  exact ⟨mcl, tk, mrk, ws1, hml, hwl, hcov, by framecalc⟩
+
+private theorem pushInv_to_rsnInv {hp : BitVec 64} {h h1 : FullHdr} {lvl ar : List (BitVec 32)}
+    {Rest : Mem 64 → Prop} {m : Mem 64}
+    (hinv : PushInv hp h h1 lvl (array (t := i32) h.arena ar ⋆ Rest) m) :
+    RsnInv hp h h1 lvl ar Rest m := by
+  rcases hinv with ⟨mcl, tk, mrk, ws1, hml, hwl, hcov, hm⟩
+  exact ⟨mcl, tk, mrk, ws1, hml, hwl, hcov, by framecalc⟩
+
+private theorem allowInv_to_rsnInv {F : BitVec 64 → FullHdr → Mem 64 → Prop}
+    {hp : BitVec 64} {h h1 : FullHdr} {ext1 : List (BitVec 64)}
+    {lvl rsns tmp ar : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
+    (hF : ∀ hp h h', RestoreBumpHdrFrame h h' → F hp h = F hp h')
+    (hfr1 : RestoreBumpHdrFrame h h1)
+    (hinv : ReasonsAllowInv F hp h h1 ext1 lvl rsns tmp ar R m) :
+    RsnInv hp h h1 lvl ar (array64 (hp - 2304#64) ext1 ⋆ array (t := i32) h.reason rsns ⋆
+      array (t := i32) h.tmp_lits tmp ⋆ F hp h ⋆ R) m := by
+  rcases hinv with ⟨mcl, tk, mrk, ws1, hml, hwl, hcov, hm⟩
+  have hfr_a : RestoreBumpHdrFrame h (analyzeReasonsHdr h1 mcl tk) :=
+    RestoreBumpHdrFrame.trans hfr1 ⟨rfl, rfl, rfl⟩
+  have hp_a := reasons_hdr_ptrs_eq hfr_a
+  rw [← hF hp h _ hfr_a] at hm
+  dsimp only [AnalyzeReasonsMem] at hm
+  rw [hp_a.mark, hp_a.level, hp_a.reason, hp_a.tmp_lits, hp_a.arena, hp_a.work_stk1] at hm
+  exact ⟨mcl, tk, mrk, ws1, hml, hwl, hcov, by framecalc⟩
+
+private theorem rsnInv_to_allowInv {F : BitVec 64 → FullHdr → Mem 64 → Prop}
+    {hp : BitVec 64} {h h1 : FullHdr} {ext1 : List (BitVec 64)}
+    {lvl rsns tmp ar : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
+    (hF : ∀ hp h h', RestoreBumpHdrFrame h h' → F hp h = F hp h')
+    (hfr1 : RestoreBumpHdrFrame h h1)
+    (hinv : RsnInv hp h h1 lvl ar (array64 (hp - 2304#64) ext1 ⋆ array (t := i32) h.reason rsns ⋆
+      array (t := i32) h.tmp_lits tmp ⋆ F hp h ⋆ R) m) :
+    ReasonsAllowInv F hp h h1 ext1 lvl rsns tmp ar R m := by
+  rcases hinv with ⟨mcl, tk, mrk, ws1, hml, hwl, hcov, hm⟩
+  refine ⟨mcl, tk, mrk, ws1, hml, hwl, hcov, ?_⟩
+  have hfr_a : RestoreBumpHdrFrame h (analyzeReasonsHdr h1 mcl tk) :=
+    RestoreBumpHdrFrame.trans hfr1 ⟨rfl, rfl, rfl⟩
+  have hp_a := reasons_hdr_ptrs_eq hfr_a
+  rw [← hF hp h _ hfr_a]
+  dsimp only [AnalyzeReasonsMem]
+  rw [hp_a.mark, hp_a.level, hp_a.reason, hp_a.tmp_lits, hp_a.arena, hp_a.work_stk1]
+  framecalc
 
 private def ReasonsPostInv (exactHdr : Bool) (F : BitVec 64 → FullHdr → Mem 64 → Prop)
     (ExtRel : List (BitVec 64) → List (BitVec 64) → Prop)
@@ -255,28 +325,19 @@ private def arPushOvExpr {V : Ty → Type} {C : List Ty → Type}
     (.jump Jout ())
 
 private theorem reasons_push_ov_wp {Γ : Env} {Q : Post []} {X : XPost}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop}
-    {hp : BitVec 64} {h h1 : FullHdr} {ext ext1 : List (BitVec 64)}
-    {mrk : List (BitVec 8)} {lvl rsns tmp ar ws1 : List (BitVec 32)}
-    {R : Mem 64 → Prop} {ov : BitVec 32} {m0 : Mem 64} {Jout : Cont []}
-    (hF : ∀ hp h h', RestoreBumpHdrFrame h h' → F hp h = F hp h')
-    (hpre : AnalyzeReasonsPre hp h ext mrk lvl rsns tmp ar ws1)
+    {hp : BitVec 64} {h h1 : FullHdr} {lvl : List (BitVec 32)}
+    {Rest : Mem 64 → Prop} {ov : BitVec 32} {m0 : Mem 64} {Jout : Cont []}
+    (hmv_lt : h.max_vars.toNat < 2 * dimacsBound)
+    (hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat)
+    (hlvl0 : lvl.length = h.max_vars.toNat)
     (hfr1 : RestoreBumpHdrFrame h h1)
-    (hinv : ReasonsAllowInv F hp h h1 ext1 lvl rsns tmp ar R m0)
-    (hJ : ∀ m', ReasonsAllowInv F hp h h1 ext1 lvl rsns tmp ar R m' → Jout () m') :
+    (hinv : PushInv hp h h1 lvl Rest m0)
+    (hJ : ∀ m', PushInv hp h h1 lvl Rest m' → Jout () m') :
     wp Γ Q X (arPushOvExpr hp h.mark h.work_stk1 h.level h.cur_vars ov Jout) m0 := by
   rcases hinv with ⟨mcl_a, tk_a, mrk_a, ws1_a, hml_a, hwl_a, hcov_a, hm0⟩
   generalize hh_a : analyzeReasonsHdr h1 mcl_a tk_a = h_a at hcov_a hm0
   have hfr_a : RestoreBumpHdrFrame h h_a := hh_a ▸ RestoreBumpHdrFrame.trans hfr1 ⟨rfl, rfl, rfl⟩
-  have hp_a := reasons_hdr_ptrs_eq hfr_a
-  have hmv_lt := hpre.max_vars_lt; unfold dimacsBound at hmv_lt
-  have hcv_le := hpre.cur_vars_le; have hlvl0 := hpre.lvl_len
-  have hmark_eq : h_a.mark = h.mark := hp_a.mark
-  have hlvl_eq : h_a.level = h.level := hp_a.level
-  have hws1_eq : h_a.work_stk1 = h.work_stk1 := hp_a.work_stk1
   have hmcl_eq : h_a.min_clr_len = mcl_a := by rw [← hh_a]; rfl
-  dsimp only [AnalyzeReasonsMem] at hm0
-  rw [hmark_eq, hlvl_eq, hws1_eq] at hm0
   dsimp only [arPushOvExpr]
   sym =>
     fsteps_nogrp
@@ -284,48 +345,28 @@ private theorem reasons_push_ov_wp {Γ : Env} {Q : Post []} {X : XPost}
         rename_i pk_m hpm hpk_m _ _ pk_w hpw hpk_w _ _ _
         have hov_lt : ov.toNat < h.cur_vars.toNat := by
           have h1' : ov.toNat % 2 ^ 64 < h.cur_vars.toNat := by assumption
-          have := ov.isLt; omega
-        have hov_ml : ov.toNat < mrk_a.length := by omega
+          have := ov.isLt; wnf_omega
+        have hov_ml : ov.toNat < mrk_a.length := by wnf_omega
         have hmrk_eq0 : mrk_a[ov.toNat]?.getD 0#8 = 0#8 := by
           have h1' : BitVec.setWidth 32 (mrk_a[ov.toNat]'hov_ml) = 0#32 := by assumption
           rw [List.getElem?_eq_getElem hov_ml, Option.getD_some]
           exact (bv8_zext32_eq0_iff _).mp h1'
         have hpush := reasons_push_cov hmv_lt hcv_le hfr_a hml_a hwl_a hcov_a hov_lt hmrk_eq0
-        have hmcl_lt : mcl_a.toNat < h.cur_vars.toNat := hmcl_eq ▸ hpush.1
-        have hmcl_mul4 : (h_a.min_clr_len * 4#64).toNat / 4 = h_a.min_clr_len.toNat := by
-          rw [BitVec.toNat_mul, hmcl_eq]; exact idx_mul4_div4 (by omega)
         refine ⟨mcl_a + 1, tk_a, pk_m, pk_w, hpk_m.trans hml_a, hpk_w.trans hwl_a, ?_, ?_⟩
-        · rw [hpm, hpw]; simp only [hmcl_mul4]
+        · rw [hpm, hpw]
           have h2 := hpush.2
           rw [← hh_a, analyzeReasonsHdr_set_mcl] at h2
-          have hm0 : (analyzeReasonsHdr h1 mcl_a tk_a).min_clr_len = mcl_a := rfl
-          rw [hm0] at h2
+          have hm0' : (analyzeReasonsHdr h1 mcl_a tk_a).min_clr_len = mcl_a := rfl
+          rw [hm0'] at h2
           rw [hmcl_eq]; exact h2
         · have hsm : h_a.set_min_clr_len (h_a.min_clr_len + 1) =
               analyzeReasonsHdr h1 (mcl_a + 1) tk_a := by
             rw [← hh_a, analyzeReasonsHdr_set_mcl]; rfl
-          rw [← hF hp h_a (analyzeReasonsHdr h1 (mcl_a + 1) tk_a)
-            (hh_a ▸ ⟨rfl, rfl, rfl⟩), ← hsm]
-          dsimp only [AnalyzeReasonsMem]
-          change (Eq ((h_a.set_min_clr_len (h_a.min_clr_len + 1)).At hp) ⋆
-            array64 (hp - 2304#64) ext1 ⋆ array (t := i8) h_a.mark pk_m ⋆
-            array (t := i32) h_a.level lvl ⋆ array (t := i32) h_a.reason rsns ⋆
-            array (t := i32) h_a.tmp_lits tmp ⋆ array (t := i32) h_a.arena ar ⋆
-            array (t := i32) h_a.work_stk1 pk_w ⋆ F hp h_a ⋆ R) _
-          rw [hmark_eq, hlvl_eq, hws1_eq]
-          framecalc
-    · ftactic =>
-        refine ⟨mcl_a, tk_a, mrk_a, ws1_a, hml_a, hwl_a, hh_a ▸ hcov_a, ?_⟩
-        rw [hh_a]; dsimp only [AnalyzeReasonsMem]; rw [hmark_eq, hlvl_eq, hws1_eq]; exact hm0
-    · ftactic =>
-        refine ⟨mcl_a, tk_a, mrk_a, ws1_a, hml_a, hwl_a, hh_a ▸ hcov_a, ?_⟩
-        rw [hh_a]; dsimp only [AnalyzeReasonsMem]; rw [hmark_eq, hlvl_eq, hws1_eq]; exact hm0
-    · ftactic =>
-        refine ⟨mcl_a, tk_a, mrk_a, ws1_a, hml_a, hwl_a, hh_a ▸ hcov_a, ?_⟩
-        rw [hh_a]; dsimp only [AnalyzeReasonsMem]; rw [hmark_eq, hlvl_eq, hws1_eq]; exact hm0
-    · ftactic =>
-        refine ⟨mcl_a, tk_a, mrk_a, ws1_a, hml_a, hwl_a, hh_a ▸ hcov_a, ?_⟩
-        rw [hh_a]; dsimp only [AnalyzeReasonsMem]; rw [hmark_eq, hlvl_eq, hws1_eq]; exact hm0
+          rw [← hsm]; framecalc
+    · ftactic => exact ⟨mcl_a, tk_a, mrk_a, ws1_a, hml_a, hwl_a, hh_a ▸ hcov_a, hh_a ▸ hm0⟩
+    · ftactic => exact ⟨mcl_a, tk_a, mrk_a, ws1_a, hml_a, hwl_a, hh_a ▸ hcov_a, hh_a ▸ hm0⟩
+    · ftactic => exact ⟨mcl_a, tk_a, mrk_a, ws1_a, hml_a, hwl_a, hh_a ▸ hcov_a, hh_a ▸ hm0⟩
+    · ftactic => exact ⟨mcl_a, tk_a, mrk_a, ws1_a, hml_a, hwl_a, hh_a ▸ hcov_a, hh_a ▸ hm0⟩
 
 private def arClearExpr {V : Ty → Type} {C : List Ty → Type}
     (hp pMrk pAna cv : V i64) : Expr V C [] :=
@@ -373,90 +414,84 @@ private theorem reasons_clear_wp {Γ : Env} {Q : Post []} {X : XPost} {exactHdr 
   have hmv_lt := hpre.max_vars_lt; unfold dimacsBound at hmv_lt
   have hcv_le := hpre.cur_vars_le
   have hmcl_p_cv : h_p.min_clr_len.toNat ≤ h.cur_vars.toNat := hp_p.cur_vars ▸ hcov_p.1
-  have hmark_eq : h_p.mark = h.mark := hp_p.mark
-  have hws1_eq : h_p.work_stk1 = h.work_stk1 := hp_p.work_stk1
+  let Rest : Mem 64 → Prop :=
+    array64 (hp - 2304#64) ext_p ⋆ array (t := i32) h.level lvl ⋆
+      array (t := i32) h.reason rsns ⋆ array (t := i32) h.tmp_lits tmp ⋆
+      array (t := i32) h.arena ar ⋆ F hp h_p ⋆ R
+  have hm_p' :
+      (Eq (h_p.At hp) ⋆ array (t := i8) h.mark mrk_p ⋆ array (t := i32) h.work_stk1 ws1_p ⋆ Rest)
+        mp := by
+    dsimp only [AnalyzeReasonsMem] at hm_p
+    rw [hp_p.mark, hp_p.level, hp_p.reason, hp_p.tmp_lits, hp_p.arena, hp_p.work_stk1] at hm_p
+    dsimp only [Rest]; framecalc
   dsimp only [arClearExpr]
   refine wp_loop_inv (ts := [i64])
     (fun (ci, ()) mc => ci.toNat ≤ h_p.min_clr_len.toNat ∧
       ∃ mrkC : List (BitVec 8), mrkC.length = h.max_vars.toNat ∧
         (∀ v < h_p.max_vars.toNat, mrkC[v]?.getD 0#8 ≠ 0#8 →
           ∃ k, ci.toNat ≤ k ∧ k < h_p.min_clr_len.toNat ∧ (ws1_p[k]?.getD 0#32).toNat = v) ∧
-        (AnalyzeReasonsMem hp h_p ext_p mrkC lvl rsns tmp ar ws1_p ⋆ F hp h_p ⋆ R) mc)
+        (Eq (h_p.At hp) ⋆ array (t := i8) h.mark mrkC ⋆
+          array (t := i32) h.work_stk1 ws1_p ⋆ Rest) mc)
     (fun (ci, ()) _ => h_p.min_clr_len.toNat - ci.toNat) ?_ ?_
   · intro _ _
     sym =>
       fsteps_nogrp
       ftactic =>
-        refine ⟨Nat.zero_le _, mrk_p, hml_p, fun v hv hnz => ?_, hm_p⟩
+        refine ⟨Nat.zero_le _, mrk_p, hml_p, fun v hv hnz => ?_, hm_p'⟩
         obtain ⟨k, hk, heq⟩ := hcov_p.2.2.2 v hv hnz
         exact ⟨k, Nat.zero_le _, hk, heq⟩
   · rintro _ ⟨ci, ⟨⟩⟩ mc ⟨hci_le, mrkC, hmlC, hremC, hmc⟩ _
     rw [Blocks.get_here]; dsimp only
-    dsimp only [AnalyzeReasonsMem] at hmc
-    rw [hmark_eq, hws1_eq] at hmc
     sym =>
       fsteps_nogrp
       · ftactic =>
           have hci_lt : ci.toNat < h_p.min_clr_len.toNat := by assumption
-          have hci_ws : ci.toNat < ws1_p.length := by omega
-          have hidx_ci : ci.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = ci.toNat :=
-            idx_mul4_div4 (by omega)
-          have hci_mul4 : (ci * 4#64).toNat / 4 = ci.toNat := by
-            rw [BitVec.toNat_mul]; exact hidx_ci
+          have hci_ws : ci.toNat < ws1_p.length := by wnf_omega
           have hcvi_eq : (ws1_p[ci.toNat]'hci_ws).toNat = (ws1_p[ci.toNat]?.getD 0#32).toNat := by
             rw [List.getElem?_eq_getElem hci_ws, Option.getD_some]
           have hcvi_cv : (ws1_p[ci.toNat]'hci_ws).toNat < h.cur_vars.toNat :=
             hp_p.cur_vars ▸ (hcvi_eq ▸ (hcov_p.2.2.1 ci.toNat hci_lt).1)
-          have hcvi_ml : (ws1_p[ci.toNat]'hci_ws).toNat < mrkC.length := by omega
+          have hcvi_ml : (ws1_p[ci.toNat]'hci_ws).toNat < mrkC.length := by wnf_omega
           refine wp_join_group (ts := [])
             (fun () mc' => ∃ mrk' : List (BitVec 8), mrk'.length = h.max_vars.toNat ∧
               (∀ v < h_p.max_vars.toNat, mrk'[v]?.getD 0#8 ≠ 0#8 →
                 ∃ k, (ci + 1).toNat ≤ k ∧ k < h_p.min_clr_len.toNat ∧
                   (ws1_p[k]?.getD 0#32).toNat = v) ∧
-              (AnalyzeReasonsMem hp h_p ext_p mrk' lvl rsns tmp ar ws1_p ⋆ F hp h_p ⋆ R) mc') ?_ ?_
+              (Eq (h_p.At hp) ⋆ array (t := i8) h.mark mrk' ⋆
+                array (t := i32) h.work_stk1 ws1_p ⋆ Rest) mc') ?_ ?_
           · rintro _ ⟨⟩ mc' ⟨mrk', hml', hrem', hmc'⟩
             rw [Blocks.get_here]
             sym =>
               fsteps_nogrp
               ftactic =>
-                have hci1 : (ci + 1).toNat = ci.toNat + 1 := bv64_add1_toNat_lt hci_lt; omega
+                have hci1 : (ci + 1).toNat = ci.toNat + 1 := bv64_add1_toNat_lt hci_lt; wnf_omega
               ftactic =>
                 have hci1 : (ci + 1).toNat = ci.toNat + 1 := bv64_add1_toNat_lt hci_lt
-                exact ⟨by omega, mrk', hml', hrem', hmc'⟩
+                exact ⟨by wnf_omega, mrk', hml', hrem', hmc'⟩
           · intro _ _
             sym =>
               fsteps_nogrp
-              · ftactic =>
-                  rename_i pk_m hpm hpk_m _
-                  refine ⟨pk_m, hpk_m.trans hmlC, ?_, ?_⟩
-                  · rw [hpm]; simp only [hci_mul4]
-                    exact reasons_clear_step hremC hci_lt hcvi_eq hcvi_ml
-                  · change (Eq (h_p.At hp) ⋆ array64 (hp - 2304#64) ext_p ⋆
-                      array (t := i8) h_p.mark pk_m ⋆ array (t := i32) h_p.level lvl ⋆
-                      array (t := i32) h_p.reason rsns ⋆ array (t := i32) h_p.tmp_lits tmp ⋆
-                      array (t := i32) h_p.arena ar ⋆ array (t := i32) h_p.work_stk1 ws1_p ⋆
-                      F hp h_p ⋆ R) _
-                    rw [hmark_eq, hws1_eq]; framecalc
-              · ftactic =>
-                  exfalso
-                  have h1' : ¬ (ws1_p[ci.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                      rw [hidx_ci]; exact hci_ws)).toNat % 2 ^ 64 < h.cur_vars.toNat := by
-                    assumption
-                  simp only [hidx_ci] at h1'
-                  have := (ws1_p[ci.toNat]'hci_ws).isLt; omega
+              ftactic =>
+                rename_i pk_m hpm hpk_m _
+                refine ⟨pk_m, hpk_m.trans hmlC, ?_, ?_⟩
+                · rw [hpm]
+                  exact reasons_clear_step hremC hci_lt hcvi_eq hcvi_ml
+                · framecalc
       · ftactic =>
           have hci_eq : ci.toNat = h_p.min_clr_len.toNat := by
             have h1' : ¬ ci.toNat < h_p.min_clr_len.toNat := by assumption
-            omega
+            wnf_omega
           have hmz : MrkZero h mrkC := fun v hv =>
             Classical.byContradiction fun hnz => by
-              obtain ⟨k, hge, hlt, _⟩ := hremC v (hp_p.max_vars.symm ▸ hv) hnz; omega
+              obtain ⟨k, hge, hlt, _⟩ := hremC v (hp_p.max_vars.symm ▸ hv) hnz; wnf_omega
           refine hQ h_p h_p.min_clr_len ext_p mrkC ws1_p mc hout_p
             ⟨hm6_p, hw2a_p, hmlC.trans hpre.mrk_len.symm, hwl_p.trans hpre.ws1_len.symm,
               Nat.le_trans hmcl_p_cv hcv_le, hmz,
               fun _ => ⟨hmcl_p_cv, fun k hk => hp_p.cur_vars ▸ (hcov_p.2.2.1 k hk).1⟩,
               fun hne => absurd hprob0 hne⟩ ?_
-          rw [hmark_eq, hws1_eq]; exact hmc
+          dsimp only [AnalyzeReasonsMem, Rest] at hmc ⊢
+          rw [hp_p.mark, hp_p.level, hp_p.reason, hp_p.tmp_lits, hp_p.arena, hp_p.work_stk1]
+          framecalc
 
 private def arRollbackExpr {V : Ty → Type} {C : List Ty → Type}
     (hp pMrk pAna cv saved lim : V i64) (Jpost : C []) : Expr V C [] :=
@@ -553,6 +588,10 @@ private theorem reasons_rollback_wp {Γ : Env} {Q : Post []} {X : XPost} {exactH
     (fun _ ⟨⟩ mp hpp => by rw [Blocks.get_here]; exact hJpost mp hpp) (fun J24 hJ24 => ?_)
   rcases hinv_a with ⟨mcl_a, tk_a, mrk_a, ws1_a, hml_a, hwl_a, hcov_a, hmr⟩
   generalize hh_a : analyzeReasonsHdr h1 mcl_a tk_a = h_a at hcov_a hmr
+  let RestR : Mem 64 → Prop :=
+    array64 (hp - 2304#64) ext1 ⋆ array (t := i32) h.level lvl ⋆
+      array (t := i32) h.reason rsns ⋆ array (t := i32) h.tmp_lits tmp ⋆
+      array (t := i32) h.arena ar ⋆ F hp h ⋆ R
   sym =>
     fsteps_nogrp
     · ftactic =>
@@ -563,38 +602,37 @@ private theorem reasons_rollback_wp {Γ : Env} {Q : Post []} {X : XPost} {exactH
             let h_r := analyzeReasonsHdr h1 st.1 st.2.1
             st.2.2.1.length = h.max_vars.toNat ∧ st.2.2.2.length = 2 * h.max_vars.toNat ∧
             AnaMarksCov h_r st.2.2.1 st.2.2.2 ∧
-            (AnalyzeReasonsMem hp h_r ext1 st.2.2.1 lvl rsns tmp ar st.2.2.2 ⋆ F hp h_r ⋆ R) mr')
+            (Eq (h_r.At hp) ⋆ array (t := i8) h.mark st.2.2.1 ⋆
+              array (t := i32) h.work_stk1 st.2.2.2 ⋆ RestR) mr')
           (fun Jr hJr => by
             sym =>
               fsteps_nogrp
               ftactic =>
-                exact hJr (mcl_a, tk_a, mrk_a, ws1_a) mr
-                  ⟨hml_a, hwl_a, hh_a ▸ hcov_a, hh_a ▸ hmr⟩)
+                refine hJr (mcl_a, tk_a, mrk_a, ws1_a) mr
+                  ⟨hml_a, hwl_a, hh_a ▸ hcov_a, ?_⟩
+                have hfa : RestoreBumpHdrFrame h h_a :=
+                  hh_a ▸ RestoreBumpHdrFrame.trans hfr1 ⟨rfl, rfl, rfl⟩
+                have hpa := reasons_hdr_ptrs_eq hfa
+                rw [← hF hp h h_a hfa] at hmr
+                rw [hpa.mark, hpa.level, hpa.reason, hpa.tmp_lits, hpa.arena, hpa.work_stk1] at hmr
+                rw [hh_a]; dsimp only [RestR]; framecalc)
           (fun Jr ⟨mcl_r, tk_r, mrk_r, ws1_r⟩ mr' ⟨hml_r, hwl_r, hcov_r, hmr'⟩ ihr => ?_)
         rw [Blocks.get_here]; dsimp only at hml_r hwl_r hcov_r hmr' ⊢
         generalize hh_r : analyzeReasonsHdr h1 mcl_r tk_r = h_r at hcov_r hmr'
         have hfr_r : RestoreBumpHdrFrame h h_r :=
           hh_r ▸ RestoreBumpHdrFrame.trans hfr1 ⟨rfl, rfl, rfl⟩
         have hp_r := reasons_hdr_ptrs_eq hfr_r
-        have hmark_r : h_r.mark = h.mark := hp_r.mark
-        have hws1_r : h_r.work_stk1 = h.work_stk1 := hp_r.work_stk1
         have hmcl_r_eq : h_r.min_clr_len = mcl_r := by rw [← hh_r]; rfl
         have hmcl_r_cv : mcl_r.toNat ≤ h.cur_vars.toNat := hmcl_r_eq ▸ (hp_r.cur_vars ▸ hcov_r.1)
-        dsimp only [AnalyzeReasonsMem] at hmr'
-        rw [hmark_r, hws1_r] at hmr'
         sym =>
           fsteps_nogrp
           · ftactic =>
               have hmcl_pos : 0 < mcl_r.toNat := by
                 have h1' : w2.toNat < h_r.min_clr_len.toNat := by assumption
-                rw [hmcl_r_eq] at h1'; omega
+                rw [hmcl_r_eq] at h1'; wnf_omega
               have hm1_toNat : (mcl_r - 1).toNat = mcl_r.toNat - 1 :=
                 bv64_sub1_toNat_of_pos hmcl_pos
-              have hm1_ws : (mcl_r - 1).toNat < ws1_r.length := by omega
-              have hm1_mul4 : ((h_r.min_clr_len - 1) * 4#64).toNat / 4 = (mcl_r - 1).toNat := by
-                rw [hmcl_r_eq, BitVec.toNat_mul]; exact idx_mul4_div4 (by omega)
-              have hm1_mod4 : ((h_r.min_clr_len - 1) * 4#64).toNat % 4 = 0 := by
-                rw [hmcl_r_eq]; exact bv64_mul4_mod4 (by omega)
+              have hm1_ws : (mcl_r - 1).toNat < ws1_r.length := by wnf_omega
               have hpop := anaMarksCov_pop (hp_r.cur_vars ▸ hp_r.max_vars ▸ hcv_le)
                 (hp_r.max_vars ▸ hml_r) (hp_r.max_vars ▸ hwl_r) hcov_r (hmcl_r_eq.symm ▸ hmcl_pos)
               have hrv_cv : (ws1_r[(mcl_r - 1).toNat]'hm1_ws).toNat < h.cur_vars.toNat := by
@@ -602,19 +640,20 @@ private theorem reasons_rollback_wp {Γ : Env} {Q : Post []} {X : XPost} {exactH
                 rw [hmcl_r_eq] at h1'
                 change (ws1_r[(mcl_r - 1).toNat]?.getD 0#32).toNat < h.cur_vars.toNat at h1'
                 rwa [List.getElem?_eq_getElem hm1_ws, Option.getD_some] at h1'
-              have hrv_ml : (ws1_r[(mcl_r - 1).toNat]'hm1_ws).toNat < mrk_r.length := by omega
+              have hrv_ml : (ws1_r[(mcl_r - 1).toNat]'hm1_ws).toNat < mrk_r.length := by wnf_omega
               sym =>
                 fsteps_nogrp
                 ftactic =>
                   refine wp_join_group (ts := [])
                     (fun () mr'' => ∃ mrk'' : List (BitVec 8), mrk''.length = h.max_vars.toNat ∧
                       AnaMarksCov (analyzeReasonsHdr h1 (mcl_r - 1) tk_r) mrk'' ws1_r ∧
-                      (AnalyzeReasonsMem hp (analyzeReasonsHdr h1 (mcl_r - 1) tk_r) ext1 mrk''
-                        lvl rsns tmp ar ws1_r ⋆ F hp (analyzeReasonsHdr h1 (mcl_r - 1) tk_r) ⋆ R)
-                        mr'') ?_ ?_
+                      (Eq ((analyzeReasonsHdr h1 (mcl_r - 1) tk_r).At hp) ⋆
+                        array (t := i8) h.mark mrk'' ⋆ array (t := i32) h.work_stk1 ws1_r ⋆
+                        RestR) mr'') ?_ ?_
                   · rintro _ ⟨⟩ mr'' ⟨mrk'', hml'', hcov'', hmr''⟩
                     rw [Blocks.get_here]
-                    exact ihr (mcl_r - 1, tk_r, mrk'', ws1_r) mr'' (by dsimp only; omega)
+                    exact ihr (mcl_r - 1, tk_r, mrk'', ws1_r) mr''
+                      (hm1_toNat ▸ Nat.sub_lt hmcl_pos Nat.one_pos)
                       ⟨hml'', hwl_r, hcov'', hmr''⟩
                   · intro _ _
                     sym =>
@@ -623,16 +662,9 @@ private theorem reasons_rollback_wp {Γ : Env} {Q : Post []} {X : XPost} {exactH
                           rename_i pk_m hpm hpk_m _
                           refine ⟨pk_m, hpk_m.trans hml_r, ?_, ?_⟩
                           · rw [hpm]
-                            have hidx' : (h_r.min_clr_len - 1#64).toNat *
-                                (4 % 2 ^ 64) % 2 ^ 64 / 4 = (mcl_r - 1).toNat := by
-                              rw [hmcl_r_eq]
-                              exact idx_mul4_div4 (by
-                                have : (mcl_r - 1#64).toNat = mcl_r.toNat - 1 := by bv_omega
-                                omega)
-                            have hmul' : ((h_r.min_clr_len - 1#64) * 4#64).toNat / 4 =
-                                (mcl_r - 1).toNat := by
-                              rw [BitVec.toNat_mul]; exact hidx'
-                            simp only [hmul']
+                            have hsub_idx : h_r.min_clr_len.toNat - 1 = (mcl_r - 1).toNat := by
+                              rw [hmcl_r_eq, hm1_toNat]
+                            simp only [hsub_idx]
                             have h2 := hpop.2
                             rw [hmcl_r_eq] at h2
                             change AnaMarksCov (h_r.set_min_clr_len (mcl_r - 1))
@@ -644,25 +676,33 @@ private theorem reasons_rollback_wp {Γ : Env} {Q : Post []} {X : XPost} {exactH
                           · have hsm : h_r.set_min_clr_len (h_r.min_clr_len - 1) =
                                 analyzeReasonsHdr h1 (mcl_r - 1) tk_r := by
                               rw [← hh_r, analyzeReasonsHdr_set_mcl]; rfl
-                            rw [← hF hp h_r (analyzeReasonsHdr h1 (mcl_r - 1) tk_r)
-                              (hh_r ▸ ⟨rfl, rfl, rfl⟩), ← hsm]
-                            change (Eq ((h_r.set_min_clr_len (h_r.min_clr_len - 1)).At hp) ⋆
-                              array64 (hp - 2304#64) ext1 ⋆ array (t := i8) h_r.mark pk_m ⋆
-                              array (t := i32) h_r.level lvl ⋆ array (t := i32) h_r.reason rsns ⋆
-                              array (t := i32) h_r.tmp_lits tmp ⋆ array (t := i32) h_r.arena ar ⋆
-                              array (t := i32) h_r.work_stk1 ws1_r ⋆ F hp h_r ⋆ R) _
-                            rw [hmark_r, hws1_r]; framecalc
+                            rw [← hsm]; framecalc
                       · ftactic =>
                           exfalso
-                          have h1' : ¬ (ws1_r[((h_r.min_clr_len - 1) * 4#64).toNat / 4]'(by
-                              rw [hm1_mul4]; exact hm1_ws)).toNat % 2 ^ 64 < h.cur_vars.toNat := by
+                          have h1' : ¬ (ws1_r[h_r.min_clr_len.toNat - 1]'(by
+                              rw [hmcl_r_eq, ← hm1_toNat]; exact hm1_ws)).toNat % 2 ^ 64 <
+                              h.cur_vars.toNat := by
                             assumption
-                          simp only [hm1_mul4] at h1'
-                          have := (ws1_r[(mcl_r - 1).toNat]'hm1_ws).isLt; omega
+                          have hlt_cur : (ws1_r[h_r.min_clr_len.toNat - 1]'(by
+                              rw [hmcl_r_eq, ← hm1_toNat]; exact hm1_ws)).toNat <
+                              h.cur_vars.toNat := by
+                            have heq_el : ws1_r[h_r.min_clr_len.toNat - 1]'(by
+                                rw [hmcl_r_eq, ← hm1_toNat]; exact hm1_ws) =
+                                ws1_r[(mcl_r - 1).toNat]'hm1_ws :=
+                              getElem_congr_idx (by rw [hmcl_r_eq, hm1_toNat])
+                            rw [heq_el]; exact hrv_cv
+                          have h32 := (ws1_r[h_r.min_clr_len.toNat - 1]'(by
+                              rw [hmcl_r_eq, ← hm1_toNat]; exact hm1_ws)).isLt
+                          rw [Nat.mod_eq_of_lt
+                            (Nat.lt_trans h32 (by decide : 2 ^ 32 < 2 ^ 64))] at h1'
+                          exact h1' hlt_cur
           · ftactic =>
               refine callDelay "kissat_bump_delay" hBumpDelay mcl_r tk_r mrk_r ws1_r mr' J24
                 hml_r hwl_r (hh_r ▸ hcov_r) ?_ (fun mp hpp => hJ24 () mp hpp)
-              rw [hh_r]; rw [hmark_r, hws1_r]; exact hmr'
+              rw [hh_r]; rw [← hF hp h h_r hfr_r]
+              dsimp only [AnalyzeReasonsMem, RestR] at hmr' ⊢
+              rw [hp_r.mark, hp_r.level, hp_r.reason, hp_r.tmp_lits, hp_r.arena, hp_r.work_stk1]
+              framecalc
     · ftactic =>
         exact callDelay "kissat_reduce_delay" hReduceDelay mcl_a tk_a mrk_a ws1_a mr J24
           hml_a hwl_a (hh_a ▸ hcov_a) (hh_a ▸ hmr) (fun mp hpp => hJ24 () mp hpp)
@@ -745,19 +785,18 @@ private def arRsnBodyExpr {V : Ty → Type} {C : List Ty → Type}
            (.jump J32.fst ()))
         (.jump J32.fst ())
 
-private theorem reasons_rsn_body_wp {Γ : Env} {Q : Post []} {X : XPost}
-    {F : BitVec 64 → FullHdr → Mem 64 → Prop}
-    {hp : BitVec 64} {h h1 : FullHdr} {ext ext1 : List (BitVec 64)}
-    {mrk : List (BitVec 8)} {lvl rsns tmp ar ws1 : List (BitVec 32)}
-    {R : Mem 64 → Prop} {lim : BitVec 64} {rsn : BitVec 32} {mi : Mem 64} {Jrs : Cont []}
-    (hF : ∀ hp h h', RestoreBumpHdrFrame h h' → F hp h = F hp h')
-    (hpre : AnalyzeReasonsPre hp h ext mrk lvl rsns tmp ar ws1)
+private theorem reasons_rsn_body_wp_core {Γ : Env} {Q : Post []} {X : XPost}
+    {hp : BitVec 64} {h h1 : FullHdr} {lvl ar : List (BitVec 32)}
+    {Rest : Mem 64 → Prop} {lim : BitVec 64} {rsn : BitVec 32} {mi : Mem 64} {Jrs : Cont []}
+    (hal_le : h.arena_len.toNat ≤ h.arena_cap.toNat)
+    (har0 : ar.length = h.arena_cap.toNat)
+    (hmv_lt : h.max_vars.toNat < 2 * dimacsBound)
+    (hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat)
+    (hlvl0 : lvl.length = h.max_vars.toNat)
     (hfr1 : RestoreBumpHdrFrame h h1)
-    (hinv_i : ReasonsAllowInv F hp h h1 ext1 lvl rsns tmp ar R mi)
-    (hJrs : ∀ m', ReasonsAllowInv F hp h h1 ext1 lvl rsns tmp ar R m' → Jrs () m') :
+    (hinv_i : RsnInv hp h h1 lvl ar Rest mi)
+    (hJrs : ∀ m', RsnInv hp h h1 lvl ar Rest m' → Jrs () m') :
     wp Γ Q X (arRsnBodyExpr hp h.mark h.work_stk1 h.level h.arena h.cur_vars lim rsn Jrs) mi := by
-  have hac_lt := hpre.arena_cap_lt; unfold dimacsBound at hac_lt
-  have hal_le := hpre.arena_len_le; have har0 := hpre.ar_len
   dsimp only [arRsnBodyExpr]
   refine wp_join_group (ts := []) (fun () m' => mi = m') ?_ ?_
   · rintro _ ⟨⟩ m' hm'
@@ -768,13 +807,9 @@ private theorem reasons_rsn_body_wp {Γ : Env} {Q : Post []} {X : XPost}
     have hfr_i : RestoreBumpHdrFrame h h_i :=
       hh_i ▸ RestoreBumpHdrFrame.trans hfr1 ⟨rfl, rfl, rfl⟩
     have hp_i := reasons_hdr_ptrs_eq hfr_i
-    have har_i : h_i.arena = h.arena := hp_i.arena
     have hal_i : h_i.arena_len = h.arena_len := hp_i.arena_len
-    have htk_i_eq : h_i.search_ticks = tk_i := by rw [← hh_i]; rfl
-    dsimp only [AnalyzeReasonsMem] at hmi
-    rw [har_i] at hmi
     refine wp_join_group (ts := [])
-      (fun () m' => ReasonsAllowInv F hp h h1 ext1 lvl rsns tmp ar R m')
+      (fun () m' => RsnInv hp h h1 lvl ar Rest m')
       (fun _ ⟨⟩ m' hst => by rw [Blocks.get_here]; exact hJrs m' hst) (fun J34 hJ34 => ?_)
     sym =>
       fsteps_nogrp
@@ -783,22 +818,22 @@ private theorem reasons_rsn_body_wp {Γ : Env} {Q : Post []} {X : XPost}
             have h1' : (rsn.setWidth 64 + 3#64).toNat ≤ h_i.arena_len.toNat := by assumption
             rw [bv32_zext_add3_toNat, hal_i] at h1'; exact h1'
           have hsz_lt : (rsn.setWidth 64 + 2#64).toNat < ar.length := by
-            rw [bv32_zext_add2_toNat, har0]; omega
+            rw [bv32_zext_add2_toNat, har0]; wnf_omega
           have hsz_idx : (rsn.toNat + 2) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 = rsn.toNat + 2 := by
             have := rsn.isLt
-            rw [Nat.mod_eq_of_lt (by omega : rsn.toNat + 2 < 2 ^ 64)]
-            exact idx_mul4_div4 (by omega)
+            rw [Nat.mod_eq_of_lt (by wnf_omega : rsn.toNat + 2 < 2 ^ 64)]
+            exact idx_mul4_div4 (by wnf_omega)
           have hsz_mul4 : ((rsn.setWidth 64 + 2#64) * 4#64).toNat / 4 = rsn.toNat + 2 := by
-            rw [BitVec.toNat_mul, bv32_zext_add2_toNat]; exact idx_mul4_div4 (by omega)
+            rw [BitVec.toNat_mul, bv32_zext_add2_toNat]; exact idx_mul4_div4 (by wnf_omega)
           have hsz_mod4 : ((rsn.setWidth 64 + 2#64) * 4#64).toNat % 4 = 0 :=
-            bv64_mul4_mod4 (by rw [bv32_zext_add2_toNat]; omega)
+            bv64_mul4_mod4 (by rw [bv32_zext_add2_toNat]; wnf_omega)
           dsimp only
           sym =>
             fsteps_nogrp
             ftactic =>
-              let sz := ar[rsn.toNat + 2]'(by rw [har0]; omega)
+              let sz := ar[rsn.toNat + 2]'(by rw [har0]; wnf_omega)
               refine wp_join_group (ts := [])
-                (fun () m' => ReasonsAllowInv F hp h h1 ext1 lvl rsns tmp ar R m')
+                (fun () m' => RsnInv hp h h1 lvl ar Rest m')
                 (fun _ ⟨⟩ m' hst => by rw [Blocks.get_here]; exact hJ34 () m' hst)
                 (fun J40 hJ40 => ?_)
               sym =>
@@ -806,20 +841,20 @@ private theorem reasons_rsn_body_wp {Γ : Env} {Q : Post []} {X : XPost}
                 · ftactic =>
                     have hfit : rsn.toNat + 3 + sz.toNat ≤ h.arena_len.toNat := by
                       have h1' : (rsn.toNat + BitVec.toNat (3#64) +
-                          (ar[(rsn.toNat + 2) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                            rw [hsz_idx, har0]; omega)).toNat) % 2 ^ 64 ≤
+                          (ar[rsn.toNat + 2]'(by rw [har0]; wnf_omega)).toNat) % 2 ^ 64 ≤
                           h_i.arena_len.toNat := by assumption
-                      simp only [hsz_idx] at h1'
-                      rw [hal_i] at h1'
                       have := rsn.isLt; have := sz.isLt
-                      change (rsn.toNat + 3 + sz.toNat) % 2 ^ 64 ≤ h.arena_len.toNat at h1'
-                      omega
+                      have hal_nat : h_i.arena_len.toNat = h.arena_len.toNat :=
+                        congrArg BitVec.toNat hal_i
+                      change (rsn.toNat + 3 + sz.toNat) % 2 ^ 64 ≤ h_i.arena_len.toNat at h1'
+                      rw [hal_nat] at h1'
+                      wnf_omega
                     have htk_hdr : h_i.set_search_ticks (h_i.search_ticks + 1) =
                         analyzeReasonsHdr h1 mcl_i (tk_i + 1) := by
                       rw [← hh_i, analyzeReasonsHdr_set_ticks]; rfl
                     refine wp_loop_inv (ts := [i32])
                       (fun (j, ()) mj => j.toNat ≤ sz.toNat ∧
-                        ReasonsAllowInv F hp h h1 ext1 lvl rsns tmp ar R mj)
+                        RsnInv hp h h1 lvl ar Rest mj)
                       (fun (j, ()) _ => sz.toNat - j.toNat) ?_ ?_
                     · intro _ _
                       sym =>
@@ -830,49 +865,35 @@ private theorem reasons_rsn_body_wp {Γ : Env} {Q : Post []} {X : XPost}
                               (h' := analyzeReasonsHdr h1 mcl_i (tk_i + 1))
                               (by rw [← hh_i]; rfl) (by rw [← hh_i]; rfl) (by rw [← hh_i]; rfl)
                               hcov_i, ?_⟩
-                          rw [← hF hp h_i (analyzeReasonsHdr h1 mcl_i (tk_i + 1))
-                            (hh_i ▸ ⟨rfl, rfl, rfl⟩), ← htk_hdr]
-                          dsimp only [AnalyzeReasonsMem]
-                          change (Eq ((h_i.set_search_ticks (h_i.search_ticks + 1)).At hp) ⋆
-                            array64 (hp - 2304#64) ext1 ⋆ array (t := i8) h_i.mark mrk_i ⋆
-                            array (t := i32) h_i.level lvl ⋆ array (t := i32) h_i.reason rsns ⋆
-                            array (t := i32) h_i.tmp_lits tmp ⋆ array (t := i32) h_i.arena ar ⋆
-                            array (t := i32) h_i.work_stk1 ws1_i ⋆ F hp h_i ⋆ R) _
-                          rw [har_i]; framecalc
+                          rw [← htk_hdr]; framecalc
                     · rintro _ ⟨j, ⟨⟩⟩ mj ⟨hj_le, mcl_j, tk_j, mrk_j, ws1_j, hml_j, hwl_j,
                           hcov_j, hmj⟩ _
                       rw [Blocks.get_here]; dsimp only
                       generalize hh_j : analyzeReasonsHdr h1 mcl_j tk_j = h_j at hcov_j hmj
-                      have hfr_j : RestoreBumpHdrFrame h h_j :=
-                        hh_j ▸ RestoreBumpHdrFrame.trans hfr1 ⟨rfl, rfl, rfl⟩
-                      have har_j : h_j.arena = h.arena := (reasons_hdr_ptrs_eq hfr_j).arena
-                      dsimp only [AnalyzeReasonsMem] at hmj
-                      rw [har_j] at hmj
                       sym =>
                         fsteps_nogrp
                         · ftactic =>
                             have hj_lt : j.toNat < sz.toNat := by
-                              have h1' : j.toNat < (ar[(rsn.toNat + 2) % 2 ^ 64 * (4 % 2 ^ 64) %
-                                  2 ^ 64 / 4]'(by rw [hsz_idx, har0]; omega)).toNat := by
+                              have h1' : j.toNat < (ar[rsn.toNat + 2]'(by
+                                  rw [har0]; wnf_omega)).toNat := by
                                 assumption
-                              simpa only [hsz_idx] using h1'
+                              exact h1'
                             have hj_ar : (rsn.setWidth 64 + 3#64 + j.setWidth 64).toNat <
                                 ar.length := by
-                              rw [bv32_zext_add3_add_toNat, har0]; omega
+                              rw [bv32_zext_add3_add_toNat, har0]; wnf_omega
                             have hj_mul4 : ((rsn.setWidth 64 + 3#64 + j.setWidth 64) *
                                 4#64).toNat / 4 = rsn.toNat + 3 + j.toNat := by
                               rw [BitVec.toNat_mul, bv32_zext_add3_add_toNat]
-                              exact idx_mul4_div4 (by omega)
+                              exact idx_mul4_div4 (by wnf_omega)
                             have hj_mod4 : ((rsn.setWidth 64 + 3#64 + j.setWidth 64) *
                                 4#64).toNat % 4 = 0 :=
-                              bv64_mul4_mod4 (by rw [bv32_zext_add3_add_toNat]; omega)
+                              bv64_mul4_mod4 (by rw [bv32_zext_add3_add_toNat]; wnf_omega)
                             dsimp only
                             sym =>
                               fsteps_nogrp
                               ftactic =>
                                 refine wp_join_group (ts := [])
-                                  (fun () mj' =>
-                                    ReasonsAllowInv F hp h h1 ext1 lvl rsns tmp ar R mj') ?_ ?_
+                                  (fun () mj' => RsnInv hp h h1 lvl ar Rest mj') ?_ ?_
                                 · rintro _ ⟨⟩ mj' hst'
                                   rw [Blocks.get_here]
                                   sym =>
@@ -880,44 +901,339 @@ private theorem reasons_rsn_body_wp {Γ : Env} {Q : Post []} {X : XPost}
                                     ftactic =>
                                       have hj1 : (j + 1).toNat = j.toNat + 1 :=
                                         bv32_add1_toNat hj_lt sz.isLt
-                                      omega
+                                      wnf_omega
                                     ftactic =>
                                       have hj1 : (j + 1).toNat = j.toNat + 1 :=
                                         bv32_add1_toNat hj_lt sz.isLt
-                                      exact ⟨by omega, hst'⟩
+                                      exact ⟨by wnf_omega, hst'⟩
                                 · intro J52 hJ52
-                                  refine reasons_push_ov_wp hF hpre hfr1
-                                    ⟨mcl_j, tk_j, mrk_j, ws1_j, hml_j, hwl_j, hh_j ▸ hcov_j, ?_⟩
-                                    (fun m' hst => hJ52 () m' hst)
-                                  rw [hh_j]; dsimp only [AnalyzeReasonsMem]; rw [har_j]; exact hmj
+                                  exact reasons_push_ov_wp hmv_lt hcv_le hlvl0 hfr1
+                                    (rsnInv_to_pushInv ⟨mcl_j, tk_j, mrk_j, ws1_j, hml_j, hwl_j,
+                                      hh_j ▸ hcov_j, hh_j ▸ hmj⟩)
+                                    (fun m' hst => hJ52 () m' (pushInv_to_rsnInv hst))
                         · ftactic =>
-                            refine ⟨mcl_j, tk_j, mrk_j, ws1_j, hml_j, hwl_j, hh_j ▸ hcov_j, ?_⟩
-                            rw [hh_j]; dsimp only [AnalyzeReasonsMem]; rw [har_j]; exact hmj
+                            exact ⟨mcl_j, tk_j, mrk_j, ws1_j, hml_j, hwl_j, hh_j ▸ hcov_j,
+                              hh_j ▸ hmj⟩
                         · ftactic =>
-                            refine ⟨mcl_j, tk_j, mrk_j, ws1_j, hml_j, hwl_j, hh_j ▸ hcov_j, ?_⟩
-                            rw [hh_j]; dsimp only [AnalyzeReasonsMem]; rw [har_j]; exact hmj
+                            exact ⟨mcl_j, tk_j, mrk_j, ws1_j, hml_j, hwl_j, hh_j ▸ hcov_j,
+                              hh_j ▸ hmj⟩
                 · ftactic =>
-                    refine ⟨mcl_i, tk_i, mrk_i, ws1_i, hml_i, hwl_i, hh_i ▸ hcov_i, ?_⟩
-                    rw [hh_i]; dsimp only [AnalyzeReasonsMem]; rw [har_i]; exact hmi
+                    exact ⟨mcl_i, tk_i, mrk_i, ws1_i, hml_i, hwl_i, hh_i ▸ hcov_i, hh_i ▸ hmi⟩
                 · ftactic =>
-                    refine ⟨mcl_i, tk_i, mrk_i, ws1_i, hml_i, hwl_i, hh_i ▸ hcov_i, ?_⟩
-                    rw [hh_i]; dsimp only [AnalyzeReasonsMem]; rw [har_i]; exact hmi
+                    exact ⟨mcl_i, tk_i, mrk_i, ws1_i, hml_i, hwl_i, hh_i ▸ hcov_i, hh_i ▸ hmi⟩
       · ftactic =>
-          refine ⟨mcl_i, tk_i, mrk_i, ws1_i, hml_i, hwl_i, hh_i ▸ hcov_i, ?_⟩
-          rw [hh_i]; dsimp only [AnalyzeReasonsMem]; rw [har_i]; exact hmi
+          exact ⟨mcl_i, tk_i, mrk_i, ws1_i, hml_i, hwl_i, hh_i ▸ hcov_i, hh_i ▸ hmi⟩
       · ftactic =>
-          refine ⟨mcl_i, tk_i, mrk_i, ws1_i, hml_i, hwl_i, hh_i ▸ hcov_i, ?_⟩
-          rw [hh_i]; dsimp only [AnalyzeReasonsMem]; rw [har_i]; exact hmi
+          exact ⟨mcl_i, tk_i, mrk_i, ws1_i, hml_i, hwl_i, hh_i ▸ hcov_i, hh_i ▸ hmi⟩
   · intro _ _
     sym =>
       fsteps_nogrp
       · ftactic =>
           refine wp_join_group (ts := [])
-            (fun () m'' => ReasonsAllowInv F hp h h1 ext1 lvl rsns tmp ar R m'')
+            (fun () m'' => RsnInv hp h h1 lvl ar Rest m'')
             (fun _ ⟨⟩ m'' hst => by rw [Blocks.get_here]; exact hJrs m'' hst)
-            (fun J38 hJ38 => reasons_push_ov_wp hF hpre hfr1 hinv_i (fun m' hst => hJ38 () m' hst))
+            (fun J38 hJ38 => reasons_push_ov_wp hmv_lt hcv_le hlvl0 hfr1
+              (rsnInv_to_pushInv hinv_i)
+              (fun m' hst => hJ38 () m' (pushInv_to_rsnInv hst)))
       · ftactic => rfl
       · ftactic => rfl
+
+private theorem reasons_rsn_body_wp {Γ : Env} {Q : Post []} {X : XPost}
+    {F : BitVec 64 → FullHdr → Mem 64 → Prop}
+    {hp : BitVec 64} {h h1 : FullHdr} {ext ext1 : List (BitVec 64)}
+    {mrk : List (BitVec 8)} {lvl rsns tmp ar ws1 : List (BitVec 32)}
+    {R : Mem 64 → Prop} {lim : BitVec 64} {rsn : BitVec 32} {mi : Mem 64} {Jrs : Cont []}
+    (hF : ∀ hp h h', RestoreBumpHdrFrame h h' → F hp h = F hp h')
+    (hpre : AnalyzeReasonsPre hp h ext mrk lvl rsns tmp ar ws1)
+    (hfr1 : RestoreBumpHdrFrame h h1)
+    (hinv_i : ReasonsAllowInv F hp h h1 ext1 lvl rsns tmp ar R mi)
+    (hJrs : ∀ m', ReasonsAllowInv F hp h h1 ext1 lvl rsns tmp ar R m' → Jrs () m') :
+    wp Γ Q X (arRsnBodyExpr hp h.mark h.work_stk1 h.level h.arena h.cur_vars lim rsn Jrs) mi :=
+  reasons_rsn_body_wp_core hpre.arena_len_le hpre.ar_len hpre.max_vars_lt hpre.cur_vars_le
+    hpre.lvl_len hfr1 (allowInv_to_rsnInv hF hfr1 hinv_i)
+    (fun m' hst => hJrs m' (rsnInv_to_allowInv hF hfr1 hst))
+
+private def arMarkStepExpr {V : Ty → Type} {C : List Ty → Type}
+    (pMrk pAna cv w : V i64) (av : V i32) (J : C [i64]) : Expr V C [] :=
+  let op64 (c : OpCode [i64, i64] [i64]) (a b : Arg V i64) := Op.mk c (a, b, ())
+  .let_ (Op.mk (.zext 32 64) (.var av, ())) fun p1 =>
+  .let_ (Op.mk (.cmp .ult i64 .bool rfl) (.var p1.fst, .var cv, ())) fun p2 =>
+  .jnz (.var p2.fst)
+    (.let_ (Op.mk (.zext 32 64) (.var av, ())) fun p3 =>
+     .let_ (op64 (.add i64) (.var pMrk) (.var p3.fst)) fun p4 =>
+     .load i8 (.var p4.fst) fun ld =>
+     .let_ (Op.mk (.trunc 32 8) (.imm 0, ())) fun p5 =>
+     .let_ (Op.mk (.zext 8 32) (.var ld, ())) fun p6 =>
+     .let_ (Op.mk (.zext 8 32) (.var p5.fst, ())) fun p7 =>
+     .let_ (Op.mk (.cmp .eq i32 .bool rfl) (.var p6.fst, .var p7.fst, ())) fun p8 =>
+     .jnz (.var p8.fst)
+       (.let_ (Op.mk (.zext 32 64) (.var av, ())) fun p9 =>
+        .let_ (op64 (.add i64) (.var pMrk) (.var p9.fst)) fun p10 =>
+        .let_ (Op.mk (.trunc 32 8) (.imm 1, ())) fun p11 =>
+        .store (.var p11.fst) (.var p10.fst)
+          (.let_ (op64 (.mul i64) (.var w) (.imm 4)) fun p12 =>
+           .let_ (op64 (.add i64) (.var pAna) (.var p12.fst)) fun p13 =>
+           .store (.var av) (.var p13.fst)
+             (.let_ (op64 (.add i64) (.var w) (.imm 1)) fun w1 =>
+              .jump J (.var w1.fst, ()))))
+       (.jump J (.var w, ())))
+    (.jump J (.var w, ()))
+
+private theorem reasons_mark_step_wp {Γ : Env} {Q : Post []} {X : XPost}
+    {h : FullHdr} {mrk1 : List (BitVec 8)} {ws1_1 : List (BitVec 32)}
+    {Rest : Mem 64 → Prop} {w : BitVec 64} {av : BitVec 32} {ml : Mem 64} {J : Cont [i64]}
+    (hmv_lt : h.max_vars.toNat < 2 * 2 ^ 28)
+    (hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat)
+    (hml1 : mrk1.length = h.max_vars.toNat) (hwl1 : ws1_1.length = 2 * h.max_vars.toNat)
+    (hcov1 : AnaMarksCov (h.set_min_clr_len w) mrk1 ws1_1)
+    (hm : (array (t := i8) h.mark mrk1 ⋆ array (t := i32) h.work_stk1 ws1_1 ⋆ Rest) ml)
+    (hJ : ∀ w' mrk' ws1' ml',
+      mrk'.length = h.max_vars.toNat → ws1'.length = 2 * h.max_vars.toNat →
+      AnaMarksCov (h.set_min_clr_len w') mrk' ws1' →
+      (array (t := i8) h.mark mrk' ⋆ array (t := i32) h.work_stk1 ws1' ⋆ Rest) ml' →
+      J (w', ()) ml') :
+    wp Γ Q X (arMarkStepExpr h.mark h.work_stk1 h.cur_vars w av J) ml := by
+  dsimp only [arMarkStepExpr]
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        rename_i pk_m hpm hpk_m _
+        have hav_lt : av.toNat < h.cur_vars.toNat := by
+          have h1 : av.toNat % 2 ^ 64 < h.cur_vars.toNat := by assumption
+          have := av.isLt; wnf_omega
+        have hav_ml : av.toNat < mrk1.length := by wnf_omega
+        have hmrk_eq0 : mrk1[av.toNat]?.getD 0#8 = 0#8 := by
+          have h1 : BitVec.setWidth 32 (mrk1[av.toNat]'hav_ml) = 0#32 := by assumption
+          rw [List.getElem?_eq_getElem hav_ml, Option.getD_some]
+          exact (bv8_zext32_eq0_iff _).mp h1
+        have hpush := reasons_push_cov hmv_lt hcv_le (h_a := h.set_min_clr_len w) ⟨rfl, rfl, rfl⟩
+          hml1 hwl1 hcov1 hav_lt hmrk_eq0
+        have hw_lt : w.toNat < h.cur_vars.toNat := hpush.1
+        have hw_ws1 : w.toNat < ws1_1.length := by wnf_omega
+        dsimp only
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            rename_i pk_w hpw hpk_w _
+            refine hJ (w + 1) pk_m pk_w _ (hpk_m.trans hml1) (hpk_w.trans hwl1) ?_ (by framecalc)
+            rw [hpm, hpw]
+            have hcov2 := hpush.2
+            have hsh :
+                (h.set_min_clr_len w).set_min_clr_len ((h.set_min_clr_len w).min_clr_len + 1) =
+                h.set_min_clr_len (w + 1) := by cases h; rfl
+            have hmw : (h.set_min_clr_len w).min_clr_len = w := rfl
+            rw [hsh, hmw] at hcov2; exact hcov2
+    · ftactic => exact hJ w mrk1 ws1_1 ml hml1 hwl1 hcov1 hm
+    · ftactic => exact hJ w mrk1 ws1_1 ml hml1 hwl1 hcov1 hm
+
+private def arTmpStepExpr {V : Ty → Type} {C : List Ty → Type}
+    (pMrk pLvl pAna cv w : V i64) (tv : V i32) (J : C [i64]) : Expr V C [] :=
+  let op64 (c : OpCode [i64, i64] [i64]) (a b : Arg V i64) := Op.mk c (a, b, ())
+  .let_ (Op.mk (.zext 32 64) (.var tv, ())) fun p1 =>
+  .let_ (Op.mk (.cmp .ult i64 .bool rfl) (.var p1.fst, .var cv, ())) fun p2 =>
+  .jnz (.var p2.fst)
+    (.let_ (Op.mk (.zext 32 64) (.var tv, ())) fun p3 =>
+     .let_ (op64 (.mul i64) (.var p3.fst) (.imm 4)) fun p4 =>
+     .let_ (op64 (.add i64) (.var pLvl) (.var p4.fst)) fun p5 =>
+     .load i32 (.var p5.fst) fun lval =>
+     .let_ (Op.mk (.cmp .ugt i32 .bool rfl) (.var lval, .imm 0, ())) fun p6 =>
+     .jnz (.var p6.fst)
+       (.let_ (Op.mk (.zext 32 64) (.var tv, ())) fun p7 =>
+        .let_ (op64 (.add i64) (.var pMrk) (.var p7.fst)) fun p8 =>
+        .load i8 (.var p8.fst) fun ld =>
+        .let_ (Op.mk (.trunc 32 8) (.imm 0, ())) fun p9 =>
+        .let_ (Op.mk (.zext 8 32) (.var ld, ())) fun p10 =>
+        .let_ (Op.mk (.zext 8 32) (.var p9.fst, ())) fun p11 =>
+        .let_ (Op.mk (.cmp .eq i32 .bool rfl) (.var p10.fst, .var p11.fst, ())) fun p12 =>
+        .jnz (.var p12.fst)
+          (.let_ (Op.mk (.cmp .ult i64 .bool rfl) (.var w, .var cv, ())) fun p13 =>
+           .jnz (.var p13.fst)
+             (.let_ (Op.mk (.zext 32 64) (.var tv, ())) fun p14 =>
+              .let_ (op64 (.add i64) (.var pMrk) (.var p14.fst)) fun p15 =>
+              .let_ (Op.mk (.trunc 32 8) (.imm 1, ())) fun p16 =>
+              .store (.var p16.fst) (.var p15.fst)
+                (.let_ (op64 (.mul i64) (.var w) (.imm 4)) fun p17 =>
+                 .let_ (op64 (.add i64) (.var pAna) (.var p17.fst)) fun p18 =>
+                 .store (.var tv) (.var p18.fst)
+                   (.let_ (op64 (.add i64) (.var w) (.imm 1)) fun w1 =>
+                    .jump J (.var w1.fst, ()))))
+             (.jump J (.var w, ())))
+          (.jump J (.var w, ())))
+       (.jump J (.var w, ())))
+    (.jump J (.var w, ()))
+
+private theorem reasons_tmp_step_wp {Γ : Env} {Q : Post []} {X : XPost}
+    {h : FullHdr} {mrk2 : List (BitVec 8)} {lvl ws1_2 : List (BitVec 32)}
+    {Rest : Mem 64 → Prop} {w2 : BitVec 64} {tv : BitVec 32} {m2 : Mem 64} {J : Cont [i64]}
+    (hmv_lt : h.max_vars.toNat < 2 * 2 ^ 28)
+    (hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat)
+    (hlvl0 : lvl.length = h.max_vars.toNat)
+    (hml2 : mrk2.length = h.max_vars.toNat) (hwl2 : ws1_2.length = 2 * h.max_vars.toNat)
+    (hcov2 : AnaMarksCov (h.set_min_clr_len w2) mrk2 ws1_2)
+    (hm : (array (t := i8) h.mark mrk2 ⋆ array (t := i32) h.level lvl ⋆
+      array (t := i32) h.work_stk1 ws1_2 ⋆ Rest) m2)
+    (hJ : ∀ w' mrk' ws1' m',
+      mrk'.length = h.max_vars.toNat → ws1'.length = 2 * h.max_vars.toNat →
+      AnaMarksCov (h.set_min_clr_len w') mrk' ws1' →
+      (array (t := i8) h.mark mrk' ⋆ array (t := i32) h.level lvl ⋆
+        array (t := i32) h.work_stk1 ws1' ⋆ Rest) m' →
+      J (w', ()) m') :
+    wp Γ Q X (arTmpStepExpr h.mark h.level h.work_stk1 h.cur_vars w2 tv J) m2 := by
+  dsimp only [arTmpStepExpr]
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        rename_i pk_m hpm hpk_m _ _ pk_w hpw hpk_w _
+        have htv_lt : tv.toNat < h.cur_vars.toNat := by
+          have h1 : tv.toNat % 2 ^ 64 < h.cur_vars.toNat := by assumption
+          have := tv.isLt; wnf_omega
+        have htv_ml : tv.toNat < mrk2.length := by wnf_omega
+        have hmrk_eq0 : mrk2[tv.toNat]?.getD 0#8 = 0#8 := by
+          have h1 : BitVec.setWidth 32 (mrk2[tv.toNat]'htv_ml) = 0#32 := by assumption
+          rw [List.getElem?_eq_getElem htv_ml, Option.getD_some]
+          exact (bv8_zext32_eq0_iff _).mp h1
+        have hpush := reasons_push_cov hmv_lt hcv_le (h_a := h.set_min_clr_len w2) ⟨rfl, rfl, rfl⟩
+          hml2 hwl2 hcov2 htv_lt hmrk_eq0
+        have hw2_lt : w2.toNat < h.cur_vars.toNat := hpush.1
+        refine hJ (w2 + 1) pk_m pk_w _ (hpk_m.trans hml2) (hpk_w.trans hwl2) ?_ (by framecalc)
+        rw [hpm, hpw]
+        have hcov3 := hpush.2
+        have hsh : (h.set_min_clr_len w2).set_min_clr_len ((h.set_min_clr_len w2).min_clr_len + 1) =
+            h.set_min_clr_len (w2 + 1) := by cases h; rfl
+        have hmw : (h.set_min_clr_len w2).min_clr_len = w2 := rfl
+        rw [hsh, hmw] at hcov3; exact hcov3
+    · ftactic => exact hJ w2 mrk2 ws1_2 m2 hml2 hwl2 hcov2 hm
+    · ftactic => exact hJ w2 mrk2 ws1_2 m2 hml2 hwl2 hcov2 hm
+    · ftactic => exact hJ w2 mrk2 ws1_2 m2 hml2 hwl2 hcov2 hm
+    · ftactic => exact hJ w2 mrk2 ws1_2 m2 hml2 hwl2 hcov2 hm
+
+private def arAllowLoopExpr {V : Ty → Type} {C : List Ty → Type}
+    (hp pMrk pAna pLvl pTmp pRsn pAr cv tlen_r w2 lim : V i64) (Jpost : C []) : Expr V C [] :=
+  let op64 (c : OpCode [i64, i64] [i64]) (a b : Arg V i64) := Op.mk c (a, b, ())
+  .group (sig := [[i64]]) (fun Jloop => .cons (fun (xs : Tup V [i64]) =>
+    let i := xs.fst
+    .group (sig := [[]]) (fun _ => .cons (fun _ =>
+      arRollbackExpr hp pMrk pAna cv w2 lim Jpost) .nil)
+      fun Jr =>
+      .let_ (Op.mk (.cmp .ult i64 .bool rfl) (.var i, .var tlen_r, ())) fun p1 =>
+      .jnz (.var p1.fst)
+        (.let_ (op64 (.add i64) (.var hp) (.imm 272)) fun p2 =>
+         .load i64 (.var p2.fst) fun mcl =>
+         .let_ (Op.mk (.cmp .ule i64 .bool rfl) (.var mcl, .var lim, ())) fun p3 =>
+         .jnz (.var p3.fst)
+           (.let_ (op64 (.mul i64) (.var i) (.imm 4)) fun p4 =>
+            .let_ (op64 (.add i64) (.var pTmp) (.var p4.fst)) fun p5 =>
+            .load i32 (.var p5.fst) fun raw =>
+            .let_ (Op.mk (.lshr i32) (.var raw, .imm 1, ())) fun uv =>
+            .group (sig := [[i32]]) (fun _ => .cons (fun (rsn_t : Tup V [i32]) =>
+              .group (sig := [[]]) (fun _ => .cons (fun _ =>
+                .let_ (op64 (.add i64) (.var i) (.imm 1)) fun i1 =>
+                .jump Jloop.fst (.var i1.fst, ())) .nil)
+                fun Jrs => arRsnBodyExpr hp pMrk pAna pLvl pAr cv lim rsn_t.fst Jrs.fst) .nil)
+              fun Jgot =>
+              .let_ (Op.mk (.zext 32 64) (.var uv.fst, ())) fun p6 =>
+              .let_ (Op.mk (.cmp .ult i64 .bool rfl) (.var p6.fst, .var cv, ())) fun p7 =>
+              .jnz (.var p7.fst)
+                (.let_ (Op.mk (.zext 32 64) (.var uv.fst, ())) fun p8 =>
+                 .let_ (op64 (.mul i64) (.var p8.fst) (.imm 4)) fun p9 =>
+                 .let_ (op64 (.add i64) (.var pRsn) (.var p9.fst)) fun p10 =>
+                 .load i32 (.var p10.fst) fun rsn =>
+                 .jump Jgot.fst (.var rsn, ()))
+                (.jump Jgot.fst (.imm 4294967295, ())))
+           (.jump Jr.fst ()))
+        (.jump Jr.fst ())) .nil)
+    fun Jloop => .jump Jloop.fst (.imm 0, ())
+
+private theorem reasons_allow_loop_wp {Γ : Env} {Q : Post []} {X : XPost} {exactHdr : Bool}
+    {F : BitVec 64 → FullHdr → Mem 64 → Prop}
+    {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop}
+    {hp : BitVec 64} {h h1 : FullHdr} {ext ext1 : List (BitVec 64)}
+    {mrk : List (BitVec 8)} {lvl rsns tmp ar ws1 : List (BitVec 32)}
+    {R : Mem 64 → Prop} {mrk2 : List (BitVec 8)} {ws1_2 : List (BitVec 32)}
+    {tlen_r w2 : BitVec 64} {m1 : Mem 64} {Jpost : Cont []}
+    (hExtTrans : ∀ {e1 e2 e3}, ExtRel e1 e2 → ExtRel e2 e3 → ExtRel e1 e3)
+    (hF : ∀ hp h h', RestoreBumpHdrFrame h h' → F hp h = F hp h')
+    (hBumpDelay : Γ.Has "kissat_bump_delay" (reasonsM6CallSpecWith exactHdr F [i64] [] ExtRel))
+    (hReduceDelay : Γ.Has "kissat_reduce_delay" (reasonsM6CallSpecWith exactHdr F [i64] [] ExtRel))
+    (hpre : AnalyzeReasonsPre hp h ext mrk lvl rsns tmp ar ws1)
+    (hout1 : reasonsOutHdrRel exactHdr h h1 w2)
+    (hm6_1 : M6Geom hp ext1) (hw2a_01 : ExtRel ext ext1)
+    (hml2 : mrk2.length = h.max_vars.toNat) (hwl2 : ws1_2.length = 2 * h.max_vars.toNat)
+    (hcov1' : AnaMarksCov h1 mrk2 ws1_2)
+    (hm1 : (AnalyzeReasonsMem hp h1 ext1 mrk2 lvl rsns tmp ar ws1_2 ⋆ F hp h1 ⋆ R) m1)
+    (htr_le : tlen_r.toNat ≤ h.cur_vars.toNat)
+    (hJpost : ∀ mp, ReasonsPostInv exactHdr F ExtRel hp h ext lvl rsns tmp ar R mp → Jpost () mp) :
+    wp Γ Q X (arAllowLoopExpr hp h.mark h.work_stk1 h.level h.tmp_lits h.reason h.arena h.cur_vars
+      tlen_r w2 (w2 * 10#64) Jpost) m1 := by
+  have hfr1 := reasonsOutHdrRel_frame hout1
+  have hmv_lt := hpre.max_vars_lt; unfold dimacsBound at hmv_lt
+  have hcv_le := hpre.cur_vars_le; have hrsn0 := hpre.rsns_len; have htmp0 := hpre.tmp_len_arr
+  dsimp only [arAllowLoopExpr]
+  refine wp_loop_inv (ts := [i64])
+    (fun (i, ()) mi => i.toNat ≤ tlen_r.toNat ∧
+      ReasonsAllowInv F hp h h1 ext1 lvl rsns tmp ar R mi)
+    (fun (i, ()) _ => tlen_r.toNat - i.toNat) ?_ ?_
+  · intro _ _
+    sym =>
+      fsteps_nogrp
+      ftactic =>
+        have heq1 : analyzeReasonsHdr h1 h1.min_clr_len h1.search_ticks = h1 := by cases h1; rfl
+        exact ⟨Nat.zero_le _, h1.min_clr_len, h1.search_ticks, mrk2, ws1_2, hml2, hwl2,
+          heq1.symm ▸ hcov1', heq1.symm ▸ hm1⟩
+  · rintro _ ⟨i, ⟨⟩⟩ mi ⟨hi_le, mcl_i, tk_i, mrk_i, ws1_i, hml_i, hwl_i, hcov_i, hmi⟩ _
+    rw [Blocks.get_here]; dsimp only
+    generalize hh_i : analyzeReasonsHdr h1 mcl_i tk_i = h_i at hcov_i hmi
+    have hfr_i : RestoreBumpHdrFrame h h_i := hh_i ▸ RestoreBumpHdrFrame.trans hfr1 ⟨rfl, rfl, rfl⟩
+    have hp_i := reasons_hdr_ptrs_eq hfr_i
+    refine wp_join_group (ts := [])
+      (fun () mr => ReasonsAllowInv F hp h h1 ext1 lvl rsns tmp ar R mr)
+      (fun _ ⟨⟩ mr hinv_a => by
+        rw [Blocks.get_here]
+        exact reasons_rollback_wp (ExtRel := ExtRel) (fun {_ _ _} h1 h2 => hExtTrans h1 h2)
+          hF hBumpDelay hReduceDelay hpre hout1 hm6_1 hw2a_01 hinv_a hJpost)
+      (fun _ _ => ?_)
+    have htmp_i : h_i.tmp_lits = h.tmp_lits := hp_i.tmp_lits
+    have hrsn_i : h_i.reason = h.reason := hp_i.reason
+    dsimp only [AnalyzeReasonsMem] at hmi
+    rw [htmp_i, hrsn_i] at hmi
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hi_lt : i.toNat < tlen_r.toNat := by assumption
+          have hi_tmp : i.toNat < tmp.length := by wnf_omega
+          have hidx_i : i.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = i.toNat :=
+            idx_mul4_div4 (by wnf_omega)
+          refine wp_join_group (ts := [i32]) (fun (_, ()) m' => mi = m') ?_ ?_
+          · rintro _ ⟨rsn, ⟨⟩⟩ m' hm'
+            subst m'
+            rw [Blocks.get_here]
+            refine wp_join_group (ts := [])
+              (fun () mi' => ReasonsAllowInv F hp h h1 ext1 lvl rsns tmp ar R mi')
+              (fun _ ⟨⟩ mi' hst => by
+                rw [Blocks.get_here]
+                sym =>
+                  fsteps_nogrp
+                  ftactic =>
+                    have hi1 : (i + 1).toNat = i.toNat + 1 := bv64_add1_toNat_lt hi_lt; wnf_omega
+                  ftactic =>
+                    have hi1 : (i + 1).toNat = i.toNat + 1 := bv64_add1_toNat_lt hi_lt
+                    exact ⟨by wnf_omega, hst⟩)
+              (fun Jrs hJrs =>
+                reasons_rsn_body_wp hF hpre hfr1
+                  ⟨mcl_i, tk_i, mrk_i, ws1_i, hml_i, hwl_i, hh_i ▸ hcov_i, by
+                    rw [hh_i]; dsimp only [AnalyzeReasonsMem]; rw [htmp_i, hrsn_i]; exact hmi⟩
+                  (fun m' hst => hJrs () m' hst))
+          · intro _ _
+            sym =>
+              fsteps_nogrp
+              · ftactic => rfl
+              · ftactic => rfl
+      · ftactic =>
+          refine ⟨mcl_i, tk_i, mrk_i, ws1_i, hml_i, hwl_i, hh_i ▸ hcov_i, ?_⟩
+          rw [hh_i]; dsimp only [AnalyzeReasonsMem]; rw [htmp_i, hrsn_i]; exact hmi
+      · ftactic =>
+          refine ⟨mcl_i, tk_i, mrk_i, ws1_i, hml_i, hwl_i, hh_i ▸ hcov_i, ?_⟩
+          rw [hh_i]; dsimp only [AnalyzeReasonsMem]; rw [htmp_i, hrsn_i]; exact hmi
 
 /-! ## 3. Main Framed & Pure WP Theorems -/
 
@@ -940,11 +1256,15 @@ public theorem kissat_analyze_reason_side_literals_wp_framed (Γ : Env) (exactHd
   have hcv_le := hpre.cur_vars_le
   have hmrk0 := hpre.mrk_len; have hlvl0 := hpre.lvl_len; have hrsn0 := hpre.rsns_len
   have htmp0 := hpre.tmp_len_arr; have hws10 := hpre.ws1_len
+  let RestLoop : Mem 64 → Prop :=
+    array64 (hp - 2304#64) ext ⋆ array (t := i32) h.reason rsns ⋆
+      array (t := i32) h.arena ar ⋆ F hp h ⋆ R
   let LoopState : BitVec 64 → Mem 64 → Prop := fun w ml =>
     ∃ (mrk1 : List (BitVec 8)) (ws1_1 : List (BitVec 32)),
       mrk1.length = h.max_vars.toNat ∧ ws1_1.length = 2 * h.max_vars.toNat ∧
       AnaMarksCov (h.set_min_clr_len w) mrk1 ws1_1 ∧
-      (AnalyzeReasonsMem hp h ext mrk1 lvl rsns tmp ar ws1_1 ⋆ F hp h ⋆ R) ml
+      (Eq (h.toBytes.At hp) ⋆ array (t := i8) h.mark mrk1 ⋆ array (t := i32) h.level lvl ⋆
+        array (t := i32) h.tmp_lits tmp ⋆ array (t := i32) h.work_stk1 ws1_1 ⋆ RestLoop) ml
   unfold Func.wp kissat_analyze_reason_side_literals_body
   sym =>
     fsteps_nogrp
@@ -973,17 +1293,18 @@ public theorem kissat_analyze_reason_side_literals_wp_framed (Γ : Env) (exactHd
                 sym =>
                   fsteps_nogrp
                   ftactic =>
-                    exact ⟨Nat.zero_le _, mrk, ws1, hmrk0, hws10,
-                      anaMarksCov_empty hpre.mrk_zero rfl, hm⟩
+                    refine ⟨Nat.zero_le _, mrk, ws1, hmrk0, hws10,
+                      anaMarksCov_empty hpre.mrk_zero rfl, ?_⟩
+                    dsimp only [RestLoop]; framecalc
               · rintro _ ⟨w, k, ⟨⟩⟩ ml ⟨hk_le, mrk1, ws1_1, hml1, hwl1, hcov1, hm1⟩ _
                 rw [Blocks.get_here]; dsimp only
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
                       have hk_lt : k.toNat < ana_n.toNat := by assumption
-                      have hk_ws1 : k.toNat < ws1_1.length := by omega
+                      have hk_ws1 : k.toNat < ws1_1.length := by wnf_omega
                       have hidx_k : k.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = k.toNat :=
-                        idx_mul4_div4 (by omega)
+                        idx_mul4_div4 (by wnf_omega)
                       refine wp_join_group (ts := [i64]) (fun (w', ()) m2 => LoopState w' m2) ?_ ?_
                       · rintro _ ⟨w', ⟨⟩⟩ m2 hst2
                         rw [Blocks.get_here]; dsimp only
@@ -991,60 +1312,23 @@ public theorem kissat_analyze_reason_side_literals_wp_framed (Γ : Env) (exactHd
                           fsteps_nogrp
                           ftactic =>
                             have hk1 : (k + 1).toNat = k.toNat + 1 := bv64_add1_toNat_lt hk_lt
-                            omega
+                            wnf_omega
                           ftactic =>
                             have hk1 : (k + 1).toNat = k.toNat + 1 := bv64_add1_toNat_lt hk_lt
-                            exact ⟨by omega, hst2⟩
-                      · intro _ _
-                        sym =>
-                          fsteps_nogrp
-                          · ftactic =>
-                              rename_i pk_m hpm hpk_m _
-                              have hav_lt : (ws1_1[k.toNat]'hk_ws1).toNat < h.cur_vars.toNat := by
-                                have h1 : (ws1_1[k.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                                    rw [hidx_k]; exact hk_ws1)).toNat % 2 ^ 64 <
-                                    h.cur_vars.toNat := by assumption
-                                simp only [hidx_k] at h1
-                                have := (ws1_1[k.toNat]'hk_ws1).isLt; omega
-                              have hav_ml : (ws1_1[k.toNat]'hk_ws1).toNat < mrk1.length := by omega
-                              have hmrk_eq0 : mrk1[(ws1_1[k.toNat]'hk_ws1).toNat]?.getD 0#8 =
-                                  0#8 := by
-                                have h1 : BitVec.setWidth 32 (mrk1[(ws1_1[k.toNat * (4 % 2 ^ 64) %
-                                    2 ^ 64 / 4]'(by rw [hidx_k]; exact hk_ws1)).toNat]'(by
-                                    simp only [hidx_k]; exact hav_ml)) = 0#32 := by assumption
-                                simp only [hidx_k] at h1
-                                rw [List.getElem?_eq_getElem hav_ml, Option.getD_some]
-                                exact (bv8_zext32_eq0_iff _).mp h1
-                              have hpush := reasons_push_cov hmv_lt hcv_le
-                                (h_a := h.set_min_clr_len w) ⟨rfl, rfl, rfl⟩ hml1 hwl1 hcov1
-                                hav_lt hmrk_eq0
-                              have hw_lt : w.toNat < h.cur_vars.toNat := hpush.1
-                              have hw_ws1 : w.toNat < ws1_1.length := by omega
-                              have hk_mul4 : (k * 4#64).toNat / 4 = k.toNat := by
-                                rw [BitVec.toNat_mul]; exact hidx_k
-                              have hw_mul4 : (w * 4#64).toNat / 4 = w.toNat := by
-                                rw [BitVec.toNat_mul]; exact idx_mul4_div4 (by omega)
-                              have hw_mod4 : (w * 4#64).toNat % 4 = 0 := bv64_mul4_mod4 (by omega)
-                              dsimp only
-                              sym =>
-                                fsteps_nogrp
-                                ftactic =>
-                                  rename_i pk_w hpw hpk_w _
-                                  refine ⟨pk_m, pk_w, hpk_m.trans hml1, hpk_w.trans hwl1, ?_,
-                                    by framecalc⟩
-                                  rw [hpm, hpw]; simp only [hk_mul4, hw_mul4]
-                                  have hcov2 := hpush.2
-                                  have hsh : (h.set_min_clr_len w).set_min_clr_len
-                                      ((h.set_min_clr_len w).min_clr_len + 1) =
-                                      h.set_min_clr_len (w + 1) := by cases h; rfl
-                                  have hmw : (h.set_min_clr_len w).min_clr_len = w := rfl
-                                  rw [hsh, hmw] at hcov2; exact hcov2
-                          · ftactic => exact ⟨mrk1, ws1_1, hml1, hwl1, hcov1, hm1⟩
-                          · ftactic => exact ⟨mrk1, ws1_1, hml1, hwl1, hcov1, hm1⟩
+                            exact ⟨by wnf_omega, hst2⟩
+                      · intro _ hJ
+                        refine reasons_mark_step_wp hmv_lt hcv_le hml1 hwl1 hcov1
+                          (Rest := Eq (h.toBytes.At hp) ⋆ array (t := i32) h.level lvl ⋆
+                            array (t := i32) h.tmp_lits tmp ⋆ RestLoop)
+                          (by framecalc)
+                          fun w' mrk' ws1' ml' hml' hwl' hcov' hm' => by
+                            refine hJ (w', ()) ml' ⟨mrk', ws1', hml', hwl', hcov', ?_⟩
+                            framecalc
                   · ftactic =>
                       refine wp_join_group (ts := [i64]) (fun (w2, ()) m2 => LoopState w2 m2) ?_ ?_
                       · rintro _ ⟨w2, ⟨⟩⟩ m2 ⟨mrk2, ws1_2, hml2, hwl2, hcov2, hm2⟩
                         rw [Blocks.get_here]; dsimp only
+                        dsimp only [RestLoop] at hm2
                         sym =>
                           fsteps_nogrp
                           · ftactic =>
@@ -1060,7 +1344,7 @@ public theorem kissat_analyze_reason_side_literals_wp_framed (Γ : Env) (exactHd
                                     hcov2 rfl),
                                   fun _ => ⟨by change (0#64 : BitVec 64).toNat ≤ _
                                                exact Nat.zero_le _,
-                                    fun k hk => by change k < 0 at hk; omega⟩,
+                                    fun k hk => by change k < 0 at hk; wnf_omega⟩,
                                   fun hne => absurd hprob0 hne⟩ ?_
                               rw [← hF hp h h1 ⟨rfl, rfl, rfl⟩]
                               dsimp only [AnalyzeReasonsMem, h1]; framecalc
@@ -1113,120 +1397,16 @@ public theorem kissat_analyze_reason_side_literals_wp_framed (Γ : Env) (exactHd
                                       sym =>
                                         fsteps_nogrp
                                         · ftactic =>
-                                            let lim := w2 * 10#64
                                             refine wp_join_group (ts := [i64])
                                               (fun (tlen_r, ()) mt =>
                                                 tlen_r.toNat ≤ h.cur_vars.toNat ∧ mt = m1) ?_ ?_
                                             · rintro _ ⟨tlen_r, ⟨⟩⟩ _ ⟨htr_le, rfl⟩
                                               rw [Blocks.get_here]; dsimp only
-                                              sym =>
-                                                fsteps_nogrp
-                                                ftactic =>
-                                                  refine wp_loop_inv (ts := [i64])
-                                                    (fun (i, ()) mi => i.toNat ≤ tlen_r.toNat ∧
-                                                      ReasonsAllowInv F hp h h1 ext1 lvl rsns tmp
-                                                        ar R mi)
-                                                    (fun (i, ()) _ => tlen_r.toNat - i.toNat) ?_ ?_
-                                                  · intro _ _
-                                                    sym =>
-                                                      fsteps_nogrp
-                                                      ftactic =>
-                                                        have heq1 :
-                                                            analyzeReasonsHdr h1 h1.min_clr_len
-                                                              h1.search_ticks = h1 := by
-                                                          cases h1; rfl
-                                                        exact ⟨Nat.zero_le _, h1.min_clr_len,
-                                                          h1.search_ticks, mrk2, ws1_2, hml2, hwl2,
-                                                          heq1.symm ▸ hcov1', heq1.symm ▸ hm1⟩
-                                                  · rintro _ ⟨i, ⟨⟩⟩ mi ⟨hi_le, mcl_i, tk_i, mrk_i,
-                                                        ws1_i, hml_i, hwl_i, hcov_i, hmi⟩ _
-                                                    rw [Blocks.get_here]; dsimp only
-                                                    generalize hh_i :
-                                                        analyzeReasonsHdr h1 mcl_i tk_i = h_i
-                                                      at hcov_i hmi
-                                                    have hfr_i : RestoreBumpHdrFrame h h_i :=
-                                                      hh_i ▸ RestoreBumpHdrFrame.trans hfr1
-                                                        ⟨rfl, rfl, rfl⟩
-                                                    have hp_i := reasons_hdr_ptrs_eq hfr_i
-                                                    refine wp_join_group (ts := [])
-                                                      (fun () mr =>
-                                                        ReasonsAllowInv F hp h h1 ext1 lvl rsns
-                                                          tmp ar R mr)
-                                                      (fun _ ⟨⟩ mr hinv_a => by
-                                                        rw [Blocks.get_here]
-                                                        exact reasons_rollback_wp
-                                                          (ExtRel := ExtRel)
-                                                          (fun {_ _ _} h1 h2 => hExtTrans h1 h2) hF
-                                                          hBumpDelay hReduceDelay hpre hout1 hm6_1
-                                                          hw2a_01 hinv_a
-                                                          (fun mp hpp => hJpost () mp hpp))
-                                                      (fun _ _ => ?_)
-                                                    have htmp_i : h_i.tmp_lits = h.tmp_lits :=
-                                                      hp_i.tmp_lits
-                                                    have hrsn_i : h_i.reason = h.reason :=
-                                                      hp_i.reason
-                                                    dsimp only [AnalyzeReasonsMem] at hmi
-                                                    rw [htmp_i, hrsn_i] at hmi
-                                                    sym =>
-                                                      fsteps_nogrp
-                                                      · ftactic =>
-                                                          have hi_lt : i.toNat < tlen_r.toNat := by
-                                                            assumption
-                                                          have hi_tmp : i.toNat < tmp.length := by
-                                                            omega
-                                                          have hidx_i : i.toNat * (4 % 2 ^ 64) %
-                                                              2 ^ 64 / 4 = i.toNat :=
-                                                            idx_mul4_div4 (by omega)
-                                                          refine wp_join_group (ts := [i32])
-                                                            (fun (_, ()) m' => mi = m') ?_ ?_
-                                                          · rintro _ ⟨rsn, ⟨⟩⟩ m' hm'
-                                                            subst m'
-                                                            rw [Blocks.get_here]
-                                                            refine wp_join_group (ts := [])
-                                                              (fun () mi' =>
-                                                                ReasonsAllowInv F hp h h1 ext1
-                                                                  lvl rsns tmp ar R mi')
-                                                              (fun _ ⟨⟩ mi' hst => by
-                                                                rw [Blocks.get_here]
-                                                                sym =>
-                                                                  fsteps_nogrp
-                                                                  ftactic =>
-                                                                    have hi1 : (i + 1).toNat =
-                                                                        i.toNat + 1 :=
-                                                                      bv64_add1_toNat_lt hi_lt
-                                                                    omega
-                                                                  ftactic =>
-                                                                    have hi1 : (i + 1).toNat =
-                                                                        i.toNat + 1 :=
-                                                                      bv64_add1_toNat_lt hi_lt
-                                                                    exact ⟨by omega, hst⟩)
-                                                              (fun Jrs hJrs =>
-                                                                reasons_rsn_body_wp hF hpre hfr1
-                                                                  ⟨mcl_i, tk_i, mrk_i, ws1_i,
-                                                                    hml_i, hwl_i, hh_i ▸ hcov_i,
-                                                                    by rw [hh_i]
-                                                                       dsimp only
-                                                                         [AnalyzeReasonsMem]
-                                                                       rw [htmp_i, hrsn_i]
-                                                                       exact hmi⟩
-                                                                  (fun m' hst => hJrs () m' hst))
-                                                          · intro _ _
-                                                            sym =>
-                                                              fsteps_nogrp
-                                                              · ftactic => rfl
-                                                              · ftactic => rfl
-                                                      · ftactic =>
-                                                          refine ⟨mcl_i, tk_i, mrk_i, ws1_i,
-                                                            hml_i, hwl_i, hh_i ▸ hcov_i, ?_⟩
-                                                          rw [hh_i]
-                                                          dsimp only [AnalyzeReasonsMem]
-                                                          rw [htmp_i, hrsn_i]; exact hmi
-                                                      · ftactic =>
-                                                          refine ⟨mcl_i, tk_i, mrk_i, ws1_i,
-                                                            hml_i, hwl_i, hh_i ▸ hcov_i, ?_⟩
-                                                          rw [hh_i]
-                                                          dsimp only [AnalyzeReasonsMem]
-                                                          rw [htmp_i, hrsn_i]; exact hmi
+                                              exact reasons_allow_loop_wp (ExtRel := ExtRel)
+                                                (fun {_ _ _} h1 h2 => hExtTrans h1 h2) hF
+                                                hBumpDelay hReduceDelay hpre hout1 hm6_1 hw2a_01
+                                                hml2 hwl2 hcov1' hm1 htr_le
+                                                (fun mp hpp => hJpost () mp hpp)
                                             · intro _ _
                                               sym =>
                                                 fsteps_nogrp
@@ -1236,7 +1416,7 @@ public theorem kissat_analyze_reason_side_literals_wp_framed (Γ : Env) (exactHd
                                                         h.cur_vars.toNat := by
                                                       have h1' : ¬ h.cur_vars < h1.tmp_len := by
                                                         assumption
-                                                      bv_omega
+                                                      wnf_omega
                                                     exact ⟨hle, rfl⟩
                                         · ftactic =>
                                             exact ⟨h1, ext1, mrk2, ws1_2,
@@ -1265,15 +1445,23 @@ public theorem kissat_analyze_reason_side_literals_wp_framed (Γ : Env) (exactHd
                                       have hti_pos : 0 < ti.toNat := by
                                         have h1 : (0#64 : BitVec 64).toNat < ti.toNat := by
                                           assumption
-                                        simpa using h1
+                                        exact h1
                                       have hti1_to : (ti - 1#64).toNat = ti.toNat - 1 :=
                                         bv64_sub1_toNat_of_pos hti_pos
-                                      have hti1_lt : (ti - 1#64).toNat < h.tmp_len.toNat := by omega
-                                      have hti1_tmp : (ti - 1#64).toNat < tmp.length := by omega
+                                      have hti1_lt : (ti - 1#64).toNat < h.tmp_len.toNat :=
+                                        hti1_to ▸ Nat.lt_of_lt_of_le
+                                          (Nat.sub_lt hti_pos Nat.one_pos) hti_le
+                                      have hti1_tmp : (ti - 1#64).toNat < tmp.length := by
+                                        rw [htmp0]; exact Nat.lt_of_lt_of_le hti1_lt hpre.tmp_len_le
                                       have hidx_ti :
                                           (ti - 1#64).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                                            (ti - 1#64).toNat :=
-                                        idx_mul4_div4 (by omega)
+                                            (ti - 1#64).toNat := by
+                                        have hbound : (ti - 1#64).toNat < 2 * 2 ^ 28 :=
+                                          Nat.lt_of_lt_of_le hti1_lt
+                                            (Nat.le_trans hpre.tmp_len_le (Nat.le_of_lt hmv_lt))
+                                        exact idx_mul4_div4 (Nat.lt_of_le_of_lt
+                                          (Nat.mul_le_mul_left 4 (Nat.le_of_lt hbound))
+                                          (by decide : 4 * (2 * 2 ^ 28) < 2 ^ 64))
                                       refine wp_join_group (ts := [i64])
                                         (fun (w3, ()) m3 => LoopState w3 m3) ?_ ?_
                                       · rintro _ ⟨w3, ⟨⟩⟩ m3 hst3
@@ -1282,62 +1470,20 @@ public theorem kissat_analyze_reason_side_literals_wp_framed (Γ : Env) (exactHd
                                           fsteps_nogrp
                                           ftactic =>
                                             have hti1 : (ti - 1).toNat = ti.toNat - 1 := hti1_to
-                                            omega
+                                            rw [hti1]; exact Nat.sub_lt hti_pos Nat.one_pos
                                           ftactic =>
                                             have hti1 : (ti - 1).toNat = ti.toNat - 1 := hti1_to
-                                            exact ⟨by omega, hst3⟩
-                                      · intro _ _
-                                        sym =>
-                                          fsteps_nogrp
-                                          · ftactic =>
-                                              rename_i pk_m hpm hpk_m _ _ pk_w hpw hpk_w _
-                                              let tv := (tmp[(ti - 1#64).toNat]'hti1_tmp) >>> 1
-                                              have htv_lt : tv.toNat < h.cur_vars.toNat := by
-                                                have h1 : ((tmp[(ti - 1#64).toNat * (4 % 2 ^ 64) %
-                                                    2 ^ 64 / 4]'(by
-                                                    rw [hidx_ti]; exact hti1_tmp)) >>> 1).toNat %
-                                                    2 ^ 64 < h.cur_vars.toNat := by assumption
-                                                simp only [hidx_ti] at h1
-                                                change tv.toNat % 2 ^ 64 < h.cur_vars.toNat at h1
-                                                have := tv.isLt; omega
-                                              have htv_ml : tv.toNat < mrk2.length := by omega
-                                              have hmrk_eq0 : mrk2[tv.toNat]?.getD 0#8 = 0#8 := by
-                                                have h1 : BitVec.setWidth 32
-                                                    (mrk2[((tmp[(ti - 1#64).toNat * (4 % 2 ^ 64) %
-                                                      2 ^ 64 / 4]'(by
-                                                      rw [hidx_ti]; exact hti1_tmp)) >>>
-                                                      1).toNat]'(by
-                                                      simp only [hidx_ti]; exact htv_ml)) =
-                                                    0#32 := by assumption
-                                                simp only [hidx_ti] at h1
-                                                rw [List.getElem?_eq_getElem htv_ml,
-                                                  Option.getD_some]
-                                                exact (bv8_zext32_eq0_iff _).mp h1
-                                              have hpush := reasons_push_cov hmv_lt hcv_le
-                                                (h_a := h.set_min_clr_len w2) ⟨rfl, rfl, rfl⟩
-                                                hml2 hwl2 hcov2 htv_lt hmrk_eq0
-                                              have hw2_lt : w2.toNat < h.cur_vars.toNat := hpush.1
-                                              have hti_mul4 :
-                                                  ((ti - 1#64) * 4#64).toNat / 4 =
-                                                    (ti - 1#64).toNat := by
-                                                rw [BitVec.toNat_mul]; exact hidx_ti
-                                              have hw2_mul4 : (w2 * 4#64).toNat / 4 = w2.toNat := by
-                                                rw [BitVec.toNat_mul]
-                                                exact idx_mul4_div4 (by omega)
-                                              refine ⟨pk_m, pk_w, hpk_m.trans hml2,
-                                                hpk_w.trans hwl2, ?_, by framecalc⟩
-                                              rw [hpm, hpw]; simp only [hti_mul4, hw2_mul4]
-                                              have hcov3 := hpush.2
-                                              have hsh : (h.set_min_clr_len w2).set_min_clr_len
-                                                  ((h.set_min_clr_len w2).min_clr_len + 1) =
-                                                  h.set_min_clr_len (w2 + 1) := by cases h; rfl
-                                              have hmw : (h.set_min_clr_len w2).min_clr_len =
-                                                  w2 := rfl
-                                              rw [hsh, hmw] at hcov3; exact hcov3
-                                          · ftactic => exact ⟨mrk2, ws1_2, hml2, hwl2, hcov2, hm2⟩
-                                          · ftactic => exact ⟨mrk2, ws1_2, hml2, hwl2, hcov2, hm2⟩
-                                          · ftactic => exact ⟨mrk2, ws1_2, hml2, hwl2, hcov2, hm2⟩
-                                          · ftactic => exact ⟨mrk2, ws1_2, hml2, hwl2, hcov2, hm2⟩
+                                            rw [hti1]
+                                            exact ⟨Nat.le_trans (Nat.sub_le _ _) hti_le, hst3⟩
+                                      · intro _ hJ
+                                        refine reasons_tmp_step_wp hmv_lt hcv_le hlvl0 hml2 hwl2
+                                          hcov2 (Rest := Eq (h.toBytes.At hp) ⋆
+                                            array (t := i32) h.tmp_lits tmp ⋆ RestLoop)
+                                          (by framecalc)
+                                          fun w' mrk' ws1' m' hml' hwl' hcov' hm' => by
+                                            refine hJ (w', ()) m'
+                                              ⟨mrk', ws1', hml', hwl', hcov', ?_⟩
+                                            framecalc
                                   · ftactic => exact ⟨mrk2, ws1_2, hml2, hwl2, hcov2, hm2⟩
                           · ftactic => exact ⟨mrk1, ws1_1, hml1, hwl1, hcov1, hm1⟩
         · intro _ _
@@ -1347,7 +1493,7 @@ public theorem kissat_analyze_reason_side_literals_wp_framed (Γ : Env) (exactHd
             · ftactic =>
                 have hle : h.res_sz.toNat ≤ h.cur_vars.toNat := by
                   have h1 : ¬ h.cur_vars < h.res_sz := by assumption
-                  bv_omega
+                  wnf_omega
                 exact ⟨hle, rfl⟩
 
 public theorem kissat_analyze_reason_side_literals_wp (Γ : Env)
