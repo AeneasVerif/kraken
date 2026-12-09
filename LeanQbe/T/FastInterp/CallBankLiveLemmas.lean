@@ -1348,8 +1348,16 @@ private theorem stepBankAux_preserves_live {P : Prog} (hg : ProgLiveGate P)
       simp only [Bool.true_eq_false, ↓reduceDIte]
       dsimp only [VM.stepSafeAux]
       rw [VM.execCall_nil_toStepOut]
+      have hk1 : k + 1 < P.fns[idx].codeLen.toNat :=
+        hg.nonTerm_next_lt hidx hk (by rw [← hins_eq]; rfl)
+      have hfn_wf := hg.fn_wf hidx
+      have hpc1 : (pc + 1).toNat = P.fns[idx].entry.toNat + (k + 1) := by
+        have := hg.pc_add1_toNat (pc := pc) (by omega); omega
+      have hpc1_lt61 : (pc + 1).toNat < 2 ^ 61 := by
+        have hcs : P.code.size < 2 ^ 32 := hg.code_lt
+        omega
       have hspec := CallBank.execCall_spec P.fns pc hiB bank fnIdx argBase retBase
-        hhiB hbankOk hinsB.1 (hinsB.2 hinsB.1).1 (hinsB.2 hinsB.1).2
+        hhiB hbankOk hpc1_lt61 hinsB.1 (hinsB.2 hinsB.1).1 (hinsB.2 hinsB.1).2
       dsimp only at hspec
       rcases hspec with ⟨hpc', hok', hrc', hts', callee0, hcal_ge, hcal_lt, hhi'⟩
       have hfn_idx : fnIdx.toNat < P.fns.size := hinsB.1
@@ -1362,11 +1370,6 @@ private theorem stepBankAux_preserves_live {P : Prog} (hg : ProgLiveGate P)
       have huse_c := huse_ins
       dsimp only [forEachUse] at huse_c; rw [Array.getElem?_eq_getElem hfn_idx] at huse_c
       have harg_live := (rangeAll_iff argBase.toNat callee.arity.toNat _).mp huse_c
-      have hk1 : k + 1 < P.fns[idx].codeLen.toNat :=
-        hg.nonTerm_next_lt hidx hk (by rw [← hins_eq]; rfl)
-      have hfn_wf := hg.fn_wf hidx
-      have hpc1 : (pc + 1).toNat = P.fns[idx].entry.toNat + (k + 1) := by
-        have := hg.pc_add1_toNat (pc := pc) (by omega); omega
       have hsucc_mem : k + 1 ∈ instrSuccs P.fns[idx].entry.toNat P.fns[idx].codeLen.toNat k
           ((extractSlice P.code P.fns[idx])[k]'(by rw [extractSlice_size]; exact hk)) := by
         rw [← hins_eq]; dsimp only [instrSuccs]; simp only [hk1, ↓reduceIte]

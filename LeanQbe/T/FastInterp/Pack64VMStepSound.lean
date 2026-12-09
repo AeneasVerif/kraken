@@ -289,7 +289,7 @@ public theorem CallBank.execCallK_spec
         k env w pcByte' hi' mem bank' inv' hlt := by
   unfold CallBank.execCallK
   dsimp only
-  erw [CallBank.execCallCPS_eq]
+  erw [CallBank.execCallByteCPS_eq]
   refine ⟨_, _, _, _, _, ?_, rfl⟩
   have hm := (checkPacked_sound hchk).1
   have hfns : env.fns = P.fns := henv ▸ checkMeta_fns_eq hm
@@ -347,7 +347,7 @@ public theorem CallBank.execRetK_spec
         k env w pcByte' hi' mem' bank' inv' hlt) := by
   unfold CallBank.execRetK
   dsimp only
-  erw [CallBank.execRetCPS_eq]
+  erw [CallBank.execRetByteCPS_eq]
   have hm := (checkPacked_sound hchk).1
   have hp := packLoopInv_props inv
   have hhi : hi.size < USize.size := hp.2.1
