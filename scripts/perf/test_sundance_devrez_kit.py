@@ -770,6 +770,29 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
         self.assertIn("SUNDANCE_CHECK_ENTRY", rmb.SUNDANCE_CHECK_BENCH_CLI_C)
         self.assertIn("checkCoreExtMod", rmb.SUN_CHK_FI_LEAN_SRC)
 
+    def test_stage_sundance_emit_lean_inline_policy_and_sources(self) -> None:
+        self.assertIn(
+            "LeanQbe/T/Examples/Sundance/Src/ArrayTheory.lean",
+            stg_sun.SUNDANCE_SRC_LEAN_FILES,
+        )
+        for arch in ("x86_64", "aarch64"):
+            for checker in ("checkcore", "legacy"):
+                src = stg_sun._build_emit_sundance_lean_source(arch, checker=checker)
+                self.assertIn("abiPol", src)
+                self.assertIn("abiMod", src)
+                self.assertIn("InlinePolicy.generic with", src)
+                self.assertIn("fn.size > 4000", src)
+                self.assertIn("sundance__build_bv_op", src)
+                self.assertNotIn("none => 20", src)
+                self.assertNotIn("fn.size > 1500", src)
+                for sym in stg_sun._SOL_KEEP_OUT_OF_LINE:
+                    self.assertIn(f'"{sym}"', src)
+                if checker == "checkcore":
+                    for sym in stg_sun._CHK_KEEP_OUT_OF_LINE:
+                        self.assertIn(f'"{sym}"', src)
+                else:
+                    self.assertIn("sundanceCheckModule.optInlinePolicy InlinePolicy.generic", src)
+
 
 if __name__ == "__main__":
     unittest.main()
