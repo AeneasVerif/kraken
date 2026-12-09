@@ -210,24 +210,6 @@ def aesPostBody {var fn} (rotlBytes : fn (.pair (.bits 2) (.bits 32)) (.bits 32)
 
 /-! ## 4. Standalone Primitives & Sequential Modules (`64` FF Exact) -/
 
-def qGfMul8 : QCombModule (.pair (.bits 8) (.bits 8)) (.bits 8) where
-  name := "gfMul8"
-  body := fun _ _ => withAesGf256 fun _ gfMul8 _ => (quartz| fn gfMul8(ab) := gfMul8(ab))
-
-def qGfInv8 : QCombModule (.bits 8) (.bits 8) where
-  name := "gfInv8"
-  body := fun _ _ => withAesGf256 fun _ _ gfInv8 => (quartz| fn gfInv8(x) := gfInv8(x))
-
-def qAesSBox : QCombModule (.bits 8) (.bits 8) where
-  name := "aesSBox"
-  body := fun _ _ => withAesGf256 fun _ _ gfInv8 =>
-    (quartz| fn aesSBox(x) := let y := gfInv8(x); $aesFwdAffBody(y))
-
-def qAesInvSBox : QCombModule (.bits 8) (.bits 8) where
-  name := "aesInvSBox"
-  body := fun _ _ => withAesGf256 fun _ _ gfInv8 =>
-    (quartz| fn aesInvSBox(x) := let ia := $aesInvAff(x); gfInv8(ia))
-
 def qRomAddr : QCombModule AesRomAddrIn.qtype (.bits 9) :=
   mkComb "aes_rom_addr" fun inp => romAddrExpr (quartz| inp.op) (quartz| inp.bs) (quartz| inp.rs2)
 
@@ -277,10 +259,6 @@ theorem aesZkn_layout_checks :
     AesZknState.qtype.hasNoPadding = true := by
   decide
 
-theorem qGfMul8_wf : qGfMul8.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
-theorem qGfInv8_wf : qGfInv8.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
-theorem qAesSBox_wf : qAesSBox.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
-theorem qAesInvSBox_wf : qAesInvSBox.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 theorem qRomAddr_wf : qRomAddr.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 theorem qRomSeq_wf : qRomSeq.Wf := QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 theorem qAesPost_wf : qAesPost.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)

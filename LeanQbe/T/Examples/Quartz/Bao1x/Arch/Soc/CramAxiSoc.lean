@@ -39,8 +39,7 @@ Clock-domain totals: **`4,313 aclk↑ + 1,362 always_on↑ + 128 aclk↓ = 5,803
 Async-reset totals: **`1,210` async-clear** (`713 + 248 + 248 + 1`) + **`3` async-set**
 (`wSelectNew` on M0/M1/M2) + **`38` sync-only arbiter** flops preserved.
 
-Strictly RTL + `.Wf` + `stepFn_eq` + per-domain quiescence lemmas (`<= std3`, `0` warnings, `0`
-`sorry`).
+Strictly RTL + `.Wf` proofs (`<= std3`, `0` warnings, `0` `sorry`).
 -/
 
 set_option autoImplicit false
@@ -524,7 +523,7 @@ def stepCramAxiSocAclkNeg (st : CramAxiSocState.interp) (inp : CramAxiSocIn.inte
     CramAxiSocState.interp × CramAxiSocOut.interp :=
   qCramAxiSoc.stepFn st ((0#1, 0#1, 1#1, ()), inp.2)
 
-/-! ## 6. Modular `.Wf` Certificate & Quiescence Lemmas (`<= std3`) -/
+/-! ## 6. Modular `.Wf` Certificate (`<= std3`) -/
 
 set_option maxHeartbeats 800000 in
 /-- Modular `.Wf` proof composing all `7` pre-verified child `*_wf` certificates
@@ -541,43 +540,6 @@ theorem qCramAxiSoc_wf : qCramAxiSoc.Wf := by
   refine FastWf.QFnsRel.bindClosed csrBridgeFn_wf fun _ _ => ?_
   refine FastWf.QFnsRel.bindClosed qCsrSubsys_wf.1 fun _ _ => ?_
   fast_quartz_wf
-
-/-- Direct denotational equation for `qCramAxiSoc.stepFn`. -/
-theorem qCramAxiSoc_stepFn_eq (st : CramAxiSocState.interp)
-    (inp : CramAxiSocIn.interp) :
-    qCramAxiSoc.stepFn st inp =
-      (cramAxiSocStepFn QType.interp QType.interpFn).interp (st, inp) :=
-  rfl
-
-/-- `aclk↓` quiescence: when `tickAclkNeg = 0#1`, both `64`-FF Mailbox SRAM wrappers hold state. -/
-theorem qCramAxiSoc_mboxSram_quiescent (st : CramAxiSocState.interp)
-    (inp : CramAxiSocIn.interp) (hNeg : inp.1.2.2.1 = 0#1) :
-    let st' := (qCramAxiSoc.stepFn st inp).1
-    st'.2.2.2.2.1 = st.2.2.2.2.1 ∧ st'.2.2.2.2.2.1 = st.2.2.2.2.2.1 := by
-  rcases inp with ⟨⟨tkPos, tkAon, tkNeg, ⟨⟩⟩, rest⟩
-  dsimp only at hNeg
-  subst hNeg
-  dsimp only [QSeqModule.stepFn, qCramAxiSoc, mkSeq, cramAxiSocStepFn]
-  rw [FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
-      FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
-      FastWf.bindQFns_interp]
-  exact ⟨rfl, rfl⟩
-
-/-- `aclk↑` quiescence (with `rst = 0#1`): when `tickAclkPos = 0#1 ∧ rst = 0#1`, all `1,251`
-`AxiFabric` + `fdreCosim` flops hold state unchanged. -/
-theorem qCramAxiSoc_fabric_quiescent (st : CramAxiSocState.interp)
-    (inp : CramAxiSocIn.interp)
-    (hPos : inp.1.1 = 0#1) (hRst : inp.2.1 = 0#1) :
-    let st' := (qCramAxiSoc.stepFn st inp).1
-    st'.1 = st.1 ∧ st'.2.1 = st.2.1 ∧ st'.2.2.1 = st.2.2.1 ∧ st'.2.2.2.1 = st.2.2.2.1 := by
-  rcases inp with ⟨⟨tkPos, tkAon, tkNeg, ⟨⟩⟩, rst, rest⟩
-  dsimp only at hPos hRst
-  subst hPos; subst hRst
-  dsimp only [QSeqModule.stepFn, qCramAxiSoc, mkSeq, cramAxiSocStepFn]
-  rw [FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
-      FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
-      FastWf.bindQFns_interp]
-  exact ⟨rfl, rfl, rfl, rfl⟩
 
 end
 

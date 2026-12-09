@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
+public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AddrMap
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AxiTypes
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
@@ -86,8 +87,9 @@ end
 
 @[expose] public section
 
-/-- Upper 14-bit address tag (`PA[31:18] = 0x3800`, i.e. `0xE000_0000..0xE003_FFFF`). -/
-abbrev csrBaseTag : BitVec 14 := 0x3800#14
+-- Upper 14-bit address tag (`PA[31:18] = 0x3800`, i.e. `0xE000_0000..0xE003_FFFF`),
+-- re-exported from `AddrMap.csrBaseTag`.
+export LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AddrMap (csrBaseTag)
 
 /-- Compose a 16-bit CSR address from a 6-bit bank ID and 10-bit register offset. -/
 abbrev csrAddrVal (bank regOff : Nat) : Nat := ((bank &&& 0x3F) <<< 10) ||| (regOff &&& 0x3FF)
