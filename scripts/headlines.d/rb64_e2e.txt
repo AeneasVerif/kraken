@@ -15,6 +15,12 @@ LeanQbe.T.FastInterp.RB64.ToFILemmas LeanQbe.T.FastInterp.RB64.toFI_run_eq
 LeanQbe.T.FastInterp.RB64.ToFILemmas LeanQbe.T.FastInterp.RB64.toFI_injective_on_canon
 LeanQbe.T.FastInterp.RB64.ToFILemmas LeanQbe.T.FastInterp.RB64.lower_shape
 LeanQbe.T.FastInterp.RB64.ToFILemmas LeanQbe.T.FastInterp.RB64.lower_sound
+LeanQbe.T.FastInterp.RB64.ProgPassSim LeanQbe.T.FastInterp.RB64.ProgSimSpec.sim_init
+LeanQbe.T.FastInterp.RB64.SlotAllocLemmas LeanQbe.T.FastInterp.RB64.slotAlloc_wf
+LeanQbe.T.FastInterp.RB64.SlotAllocLemmas LeanQbe.T.FastInterp.RB64.slotAlloc_closed
+LeanQbe.T.FastInterp.RB64.SlotAllocLemmas LeanQbe.T.FastInterp.RB64.slotAlloc_fn_spec
+LeanQbe.T.FastInterp.RB64.SlotAllocLemmas LeanQbe.T.FastInterp.RB64.slotAlloc_findFn
+LeanQbe.T.FastInterp.RB64.SlotAllocLemmas LeanQbe.T.FastInterp.RB64.slotAlloc_sound
 LeanQbe.T.FastInterp.RB64.EmitLemmas LeanQbe.T.FastInterp.RB64.emitOp_sound
 LeanQbe.T.FastInterp.RB64.EmitLemmasMemRet LeanQbe.T.FastInterp.RB64.emitLoad_sound
 LeanQbe.T.FastInterp.RB64.EmitLemmasMemRet LeanQbe.T.FastInterp.RB64.emitStore_sound

@@ -120,8 +120,15 @@ public import LeanQbe.T.FastInterp.RB64.EmitLemmasShift
 public import LeanQbe.T.FastInterp.RB64.EmitLemmasWideDiv
 public import LeanQbe.T.FastInterp.RB64.Isa
 public import LeanQbe.T.FastInterp.RB64.KernelParityLemmas
+public import LeanQbe.T.FastInterp.RB64.Live
+public import LeanQbe.T.FastInterp.RB64.ProgPassSim
 public import LeanQbe.T.FastInterp.RB64.Sem
 public import LeanQbe.T.FastInterp.RB64.SemLemmas
+public import LeanQbe.T.FastInterp.RB64.SlotAlloc
+public import LeanQbe.T.FastInterp.RB64.SlotAllocCertLemmas
+public import LeanQbe.T.FastInterp.RB64.SlotAllocCopyProp
+public import LeanQbe.T.FastInterp.RB64.SlotAllocLemmas
+public import LeanQbe.T.FastInterp.RB64.SlotAllocSpecLemmas
 public import LeanQbe.T.FastInterp.RB64.Statements
 public import LeanQbe.T.FastInterp.RB64.ToFI
 public import LeanQbe.T.FastInterp.RB64.ToFILemmas
