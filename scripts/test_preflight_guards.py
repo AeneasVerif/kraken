@@ -156,6 +156,7 @@ class _PreflightWorkRepo:
         for name in (
             "preflight.sh",
             "_common.py",
+            "_lean_lexer.py",
             "lean_imports.py",
             "c0_layout.py",
             "check_claims_parity.py",
@@ -1941,7 +1942,7 @@ class TestByteArrayLEPolyfillAllowlist(unittest.TestCase):
             tmp = Path(td)
             repo, cache_home = tmp / "repo", tmp / "cache"
             (repo / "scripts").mkdir(parents=True)
-            for name in ("preflight.sh", "_common.py", "lean_imports.py", "c0_layout.py"):
+            for name in ("preflight.sh", "_common.py", "_lean_lexer.py", "lean_imports.py", "c0_layout.py"):
                 shutil.copy2(SCRIPTS_DIR / name, repo / "scripts" / name)
             for dn in ("c0_scopes.d", "c0_legacy_baseline.d"):
                 shutil.copytree(SCRIPTS_DIR / dn, repo / "scripts" / dn)

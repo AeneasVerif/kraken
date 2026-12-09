@@ -596,7 +596,7 @@ def split_lean_file(text: str) -> ParsedLeanFile:
 
 
 try:
-    from scripts._common import (  # type: ignore[import-not-found]
+    from scripts._lean_lexer import (  # type: ignore[import-not-found]
         _GUILLEMET_SANITIZE_RE,
         _STRIP_COMMENT_RE,
         _STRIP_INTERP_CODE_RE,
@@ -607,7 +607,7 @@ try:
         strip_lean_code,
     )
 except ImportError:
-    from _common import (  # type: ignore[import-not-found]
+    from _lean_lexer import (  # type: ignore[import-not-found]
         _GUILLEMET_SANITIZE_RE,
         _STRIP_COMMENT_RE,
         _STRIP_INTERP_CODE_RE,
