@@ -1,34 +1,70 @@
-# Baochip-1x (`cram_axi`) Quartz Silicon-Equivalence Audit Guide
+# Baochip-1x (`cram_axi`) Quartz Silicon-Equivalence & RV32 Refinement Audit Guide
 
-This document is the self-contained auditor guide for the **Baochip-1x (`cram_axi` + `VexRiscvAxi4`) formal silicon-equivalence and ISA-proof-ready architecture** under `LeanQbe/T/Examples/Quartz/Bao1x/`.
+This document is the self-contained auditor guide for the **Baochip-1x (`cram_axi` + `VexRiscvAxi4`) formal silicon-equivalence and concrete `11,548`-FF RV32 ISA refinement stack** under `LeanQbe/T/Examples/Quartz/Bao1x/`.
 
-All `76` Lean modules under `LeanQbe/T/Examples/Quartz/Bao1x/` compile by default via `lake build` with **zero compile-time dependency** on the external taped-out netlist `vex-redacted-clean.v`. Live direct-to-silicon Native CEC runners under `Silicon/` locate `vex-redacted-clean.v` via `BAOCHIP_NETLIST_DIR` (fetched and SHA-256-verified with `Silicon/fetch_netlist.sh`).
+Everything culminates in **one comprehensive, zero-external-CLI top-level theorem**:
+
+- **`WholeAttest.baochip1x_silicon_correctness`** (`<= std3`, arch-free, zero netlist needed), instantiated live against taped-out `vex-redacted-clean.v` as:
+- **`LiveWholeChip.Live.silicon_correctness`** (`∀ w, Baochip1xSiliconCert w.netStep w.rmap w.invBit`, strictly `<= std3` + narrow `_native_obs` execution-observation axioms only — zero custom axioms, zero external CLI binaries, zero manual JSON ledgers).
+
+All core Lean modules (`Arch/`, `Verify/`, `Silicon/`) and the default CI targets of `Netlist/` (`JitCecCore`, `AriscaMulBridge`, `SyntheticCec`, `WholeAttest`) compile with **zero compile-time dependency** on `vex-redacted-clean.v`. Building the opt-in live whole-chip theorem (`LiveWholeChip`) reads `vex-redacted-clean.v` via `BAOCHIP_NETLIST_DIR` (fallback `/tmp/bao1x_netlist`, fetched with `Silicon/fetch_netlist.sh`) and verifies both pinned SHA-256 digests in pure Lean (fail-closed) before dispatching any proof check.
 
 ---
 
 ## 1. Executive Summary
 
-| Metric | Verified Result | Ground-Truth Module / Artifact |
+| Metric | Verified Result | Ground-Truth Module / Theorem |
 | :--- | :--- | :--- |
+| **Top-Level Silicon + ISA Certificate** | **`Baochip1xSiliconCert`** (`11,548` FF + `2,319` POs + `TraceEquiv` + concrete `Rv32Trace`) | `Netlist/WholeAttest.lean` (`baochip1x_silicon_correctness`) & `Netlist/LiveWholeChip.lean` (`Live.silicon_correctness`) |
 | **Whole-Chip Functional Flip-Flops** | **`11,548 / 11,548` FF (`100.0%`)** (`hasNoPadding = true`) | `Arch/Baochip1x.lean` (`baochip1x_exact_11548_flops`) |
-| **Whole-Chip Closed-Loop CEC** | **`58 / 58` PASS** (`52 / 52` `rc=20 EQUIVALENT` + `6 / 6` `rc=10 COUNTEREXAMPLE`) | `Silicon/Baochip1xWholeCec.lean` |
-| **Whole-Chip Connected POs** | **`2,319 / 2,319`** connected POs (`16` named PO shards, `0` uncovered) | `Silicon/Baochip1xWholeCec.lean` |
-| **Core & SoC Subsystem CEC** | `VexCore`: **`32 / 32`** (`4,625` FF, `1,077` POs); `CramAxiSoc`: **`27 / 27`** (`5,803` FF, `663` POs) | `Silicon/VexCoreWholeCec.lean`, `Silicon/CramAxiSocCec.lean` |
-| **Canonical Direct-to-Silicon Ledger** | **`173 / 173` PASS** (`143 / 143` positive + `30 / 30` mutants across `6` canonical suites) | `Silicon/AuditStatement.lean` (`verifiedNativeCecSuites_all_passed`) |
-| **Bijective State Mapping (`RMap`)** | **`checkBijectivePermRMap(11548) == true`** (zero dropped/aliased/duplicate flops) | `Silicon/RMapBuilder.lean`, `Silicon/Baochip1xWholeCec.lean` |
-| **Lean Kernel & Axiom Hygiene** | **`0` `sorry`, `0` `native_decide`, `0` `bv_decide`, `0` custom axioms, `0` warnings, strictly `<= std3`** | Verified via `audit_axioms` on `Silicon/AuditStatement.lean` & `Verify/` |
-
-**What is proved:** Under the explicit minimal-TCB assumptions in Section 2, the modular Quartz specification `LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x.qBaochip1x` (and its 5-clock-domain wrapper `qBaochip1xSiliconWrap`) is bit-for-bit, cycle-for-cycle equivalent across all **`11,548` flip-flops** and **`2,319` connected primary outputs** to the taped-out `vex-redacted-clean.v` (`cram_axi`) post-layout gate-level netlist, and lifts from single-step bijective CEC to arbitrary-length multi-cycle `TraceEquiv` from every power-on state (including `.undef`).
+| **Zero-CLI Whole-Chip JIT Shards** | **`52 / 52` positive `rc=20`** (`48` `cecFdProc` + `4` `shippedAriscaProc`) + **`6 / 6` mutants `rc=10`** | `Silicon/AuditStatement.lean` (`canonicalWholeShardPlan_valid`), `Netlist/LiveWholeChip.lean` |
+| **Unconditional `MulStage1` Equivalence** | **`132 / 132` FF** (`4× 16×16` lanes + cut shell composed with **`0` axioms**) | `Netlist/AriscaMulBridge.lean` (`mulStage1_uncond_equiv_of_lanes_and_shell`) |
+| **Bijective State Mapping (`RMap`)** | **`checkBijectivePermRMap(11548) == true`** (zero dropped/aliased/duplicate flops) | `Cec/Netlist/RMapBuilder.lean`, `Netlist/WholeChipAlign.lean` |
+| **Concrete `11,548`-FF RV32 ISA Refinement** | Zero-hypothesis Netlist → `qBaochip1xSiliconWrap` → `Rv32Trace` | `Verify/Invariants/Baochip1xRefinesRv32.lean` (`baochip1x_netlistTrace_refines_rv32_of_dispatch`) |
+| **Auditable Silicon TCB Surface** | **`~1,100` LOC Lean** + `203` LOC Verilog (`6` pinned SHA-256 digests, `13` truth-table proofs) | `Silicon/{StdCells51,StdCellsSeq,CellLibAudit,AuditStatement}.lean`, `Silicon/Cells/tsmc_seq_wrappers*.v` |
+| **Axiom Hygiene** | Core `Arch/`/`Verify/`/`Silicon/`/`WholeAttest`: **`<= std3`**; `LiveWholeChip`: **`<= std3` + `_native_obs` only** | `#guard_msgs`, `audit_axioms`, `JitCecCore.auditStd3PlusNativeObs` |
 
 ---
 
-## 2. Minimal TCB Checklist (What an Auditor Must Inspect — and Nothing Else)
+## 2. Three-File Auditor Reading Guide
 
-An auditor only needs to inspect five concrete, pinned components:
+An independent auditor does **not** need to read `30,000+` lines of RTL or proof scripts to check what is proved and what is trusted. Inspect **three files in order**:
 
-### 2.1 Pinned Netlist & TSMC 22ULP Cell-Library Root (`Silicon/CellLibAudit.lean`, `242` LOC)
+1. **`Silicon/CellLibAudit.lean` (`~250` LOC, `<= std3`):**
+   - Inspect the `6` pinned SHA-256 artifact digests (`vex-redacted-clean.v`, `Silicon/Cells/tsmc_seq_wrappers*.v`, `Silicon/StdCells51.lean`, `stdcells_rtl.v`, `mbdff.v`),
+   - Inspect the `114` `tsmcLib` entries (`87` combinational + `24` sequential/ICG/latch primitives + `3` SRAM blackbox macros) + `12` composite Verilog wrappers (`Cells/tsmc_seq_wrappers.v`), and their `13` kernel-checked truth-table & inventory theorems (`cell_inventory_accounting`, `tsmcEntries_names_nodup`, `stdCells51_all_wf`, `cklnqd_icg_truth_table`, `mb_cdn_async_vs_vendor_sync`, etc.).
+2. **`Netlist/WholeAttest.lean` (`~676` LOC, `<= std3`):**
+   - Read the exact statement of **`Baochip1xSiliconCert`** and **`baochip1x_silicon_correctness`** (plus `Baochip1xWholeWitness`), which bundles all `10` end-to-end guarantees in one theorem:
+     1. `cellLibAudit`: all `13` `CellLibAudit` TCB theorems,
+     2. `assumptionsValid`: `18` cut SRAMs (`allowBlackboxOracle = false`), `5` clock domains, `3` CTS ties, `2` tied-low CTS pins, `test_se = 0`, `4` confirmed `AuditCaveats`,
+     3. `shardPlanValid`: `48` `cecFdProc` + `4` `shippedAriscaProc` = `52` positive shards covering `11,548` FFs and `2,319` connected POs,
+     4. `stateSchemaNoPadding`: `Baochip1xState.size = 11548`, `hasNoPadding = true`, `4,625 + 1,120 + 5,803 = 11,548`,
+     5. `bijectiveRMap`: `Nonempty (BijectiveRMap 11548 rmap)`,
+     6. `singleStepEquiv`: `SingleStepEquiv qBaochip1xSiliconWrap netStep rmap invBit` stitched in-kernel via `mulStage1_uncond_equiv_of_lanes_and_shell` + `StepMiter.shard_equiv_of_eval_agree`,
+     7. `siliconWrapTraceEquiv`: multi-cycle `TraceEquiv` across all `5` clock domains from **every** arbitrary power-on state `a0 : BitVec 11548` (including `.undef`),
+     8. `functionalTraceEquiv`: functional-mode transfer (`testSe = 0#1 ∧ ClockTicks5.allActive`) to clean `qBaochip1x`,
+     9. `atpgObsErasure` & `debugDecoupling`: `1,248`-FF SRAM ATPG erasure + `412`-FF `DebugAclk` decoupling,
+     10. `wholeChipNetlistRefinesRv32`: concrete, zero-hypothesis `11,548`-FF taped-out Netlist → `qBaochip1xSiliconWrap` → `Rv32Trace` ISA refinement (`Baochip1xRefinesRv32.baochip1x_netlistTrace_refines_rv32_of_dispatch`), plus generic `rv32RefinementHook`.
+3. **`Netlist/LiveWholeChip.lean` (`~900` LOC, `<= std3` + `_native_obs`):**
+   - Inspect `attest_baochip1x_whole_chip`: pure-Lean FIPS 180-4 SHA-256 verification of `vex-redacted-clean.v` and `tsmc_seq_wrappers.v` (fail-closed), `checkBijectivePermRMap fullRMap 11548 == true`, concurrent `LeanQbe.Attest.runExecBatch` dispatch of `48` `cecFdProc` shards + `6` negative-control mutants (`CecFdHost`) and `4` `16×16` `MulStage1` lanes (`shippedAriscaRealX64`), declaration of **`LiveWholeChip.Live.silicon_correctness`**, and compile-time `auditStd3PlusNativeObs` + `#print axioms` audit (`52` positive + `6` mutant `_native_obs` axioms, `0` custom axioms).
 
-All `6` lowest-layer silicon and cell-library artifacts are cryptographically pinned by disk-verified SHA-256 digests (`CellLibAudit.pinnedArtifactDigests_wellFormed`):
+---
+
+## 3. Explicit Trust Boundary Table
+
+| Layer | Components | Trust Status | How Audited / Discharged |
+| :--- | :--- | :--- | :--- |
+| **1. Lean 4 Kernel** | `Arch/`, `Verify/`, `Silicon/`, `Netlist/{JitCecCore,AriscaMulBridge,WholeAttest}`, `Cec/Netlist/{SeqBridge,RMapBuilder,SiliconAlign}` | **Trusted (standard Lean 4)** | `#guard_msgs`, `audit_axioms`, `scripts/headlines.d/bao1x.txt` enforce strictly `<= std3` (`propext`, `Classical.choice`, `Quot.sound`; `0` `sorry`, `0` `native_decide`, `0` `bv_decide`, `0` unsafe). |
+| **2. Verified x86-64 JIT Images** | `CecFdHost` (`cecFdProc`, 541-function `CecFrontDoor`) & `NativeAriscaWasm` (`shippedAriscaRealX64`, `shippedAriscaProc`) | **Machine-checked QBE→x86-64 proofs; narrow `_native_obs` runtime execution axiom** | Compiled & verified inside `LeanQbe`; `LeanQbe.Attest.runExecBatch` pins image digests and emits only narrow `_native_obs` axioms, audited by `auditStd3PlusNativeObs` (`imgs == 2`, `52` pos + `6` mut obs). |
+| **3. TSMC Cell Library & Pinned Artifacts** | `Silicon/StdCells{51,Seq}.lean`, `Silicon/Cells/tsmc_seq_wrappers*.v`, `Silicon/CellLibAudit.lean`, `Silicon/AuditStatement.lean` | **Auditable TCB (`~1,100` LOC Lean + `203` LOC Verilog)** | `6` pinned SHA-256 digests verified fail-closed in pure Lean (`sha256HexBA`) inside `LiveWholeChip.lean`; `13` kernel-checked truth-table & inventory proofs in `CellLibAudit.lean`. |
+| **4. Front-End Lowering & COI-Cover Contract** | `WholeAttest.Baochip1xWholeWitness` (`netStep`, `rmap`, `invBit`, `coi_cover_agree`, `miter_implies_step`, `MulStage1` cut correspondence) | **Explicit, auditor-visible theorem hypothesis** | Surfaced verbatim as a parameter of `Live.silicon_correctness` so zero lowering assumptions are hidden behind custom axioms; backed by `<= std3` `Cec/Netlist/SeqBridge.lean` (`fastElabToAigerSeq_toSeqCircuit_eq`, `checkRMapWf_sound`) and `Quartz/Backend/FastLower.lean`. |
+| **5. Untrusted Alignment Glue** | `Netlist/WholeChipAlign.lean` (`11,548`-FF `RMap` rules, PI/PO alignment, `6` mutants, `MulStage1` lane cutter) | **Untrusted** | Checked fail-closed at attestation time by `checkBijectivePermRMap fullRMap 11548 == true`, `0` uncovered connected POs (`2,319/2,319`), `52/52` `rc=20 EQUIVALENT` shards, and `6/6` cross-subsystem/PO mutants `rc=10 COUNTEREXAMPLE`. |
+
+---
+
+## 4. Minimal-TCB Artifacts, Boundary Assumptions & Silicon Caveats
+
+### 4.1 Pinned SHA-256 Artifact Digests (`Silicon/CellLibAudit.lean`)
 
 | Artifact | Location | SHA-256 Digest |
 | :--- | :--- | :--- |
@@ -36,46 +72,23 @@ All `6` lowest-layer silicon and cell-library artifacts are cryptographically pi
 | `tsmc_seq_wrappers.v` | `LeanQbe/T/Examples/Quartz/Bao1x/Silicon/Cells/tsmc_seq_wrappers.v` | `7c61b69aec448544e062cc0621c55b6819072ec5312855985d6e69a7ce08e157` |
 | `tsmc_seq_wrappers_vendor_sync.v` | `LeanQbe/T/Examples/Quartz/Bao1x/Silicon/Cells/tsmc_seq_wrappers_vendor_sync.v` | `3d3c02931891ef1fc501455935ad40f2ab39cf51d2c5ba00d06c63f6deb93e8f` |
 | `StdCells51.lean` | `LeanQbe/T/Examples/Quartz/Bao1x/Silicon/StdCells51.lean` | `da4a49fd43f2b7aa9f69e60eedd01fc3c4c226ec4a309e933b2e0a8074dcfd74` |
-| `stdcells_rtl.v` | External vendor reference (`vex-sim/lib/netlist/stdcells_rtl.v`) | `652d02b7e98376548dd9667f84f8e8db67ab172d66d1fbc15d7187b990458531` |
-| `mbdff.v` | External vendor reference (`vex-sim/lib/netlist/mbdff.v`) | `a112c50daf1200892447ef9d132be9ebb1ec6acab0b13642d13575e97b4c4cff` |
+| `stdcells_rtl.v` | External vendor reference (`stdcells_rtl.v`) | `652d02b7e98376548dd9667f84f8e8db67ab172d66d1fbc15d7187b990458531` |
+| `mbdff.v` | External vendor reference (`mbdff.v`) | `a112c50daf1200892447ef9d132be9ebb1ec6acab0b13642d13575e97b4c4cff` |
 
-- **Cell inventory (`cell_inventory_accounting`, `tsmcEntries_names_nodup`, `stdCells51_all_wf`):**
-  - **`114` `tsmcLib` entries** (`87` combinational `StdCells51` cells + `24` sequential/ICG/latch primitives across `12` archetypes + `3` SRAM blackbox macros), pairwise-distinct names.
-  - **`12` out-of-lib composite Verilog wrappers** (`6` `SDFK*` sync clear/set + `6` `MB2*`/`MB4*` multi-bit flops), provably disjoint from `tsmcLib`.
-  - **`13` kernel-checked `<= std3` theorems** verifying truth tables for key combinational gates, `CKLNQD` ICG, `SDFQD` scan DFF, `SDFKCSND` wrapper, `MB2` daisy-chain scan, `D-MB-CDN` async-clear vs vendor-sync delta, `SDFSNQOPPSBD` async-set, and `SDFND` negedge flops.
-
-### 2.2 Explicit Physical & Boundary Assumptions (`TopLevelAssumptions` in `Verify/Invariants/Baochip1xAudit.lean` & `Silicon/AuditStatement.lean`)
+### 4.2 Explicit Physical & Boundary Assumptions (`Silicon/AuditStatement.lean`)
 
 | Parameter | Value | Description |
 | :--- | :--- | :--- |
-| `cutSramMacroCount` | `18` | `4×` ICache banks (`512×64`), `4×` ICache tags (`128×22`), `4×` DCache tags (`128×22`), `4×` DCache data (`1024×32` 4-byte-masked), `2×` Mailbox (`1024×32` unmasked); their `1,248` `aclk↓` wrapper flops are verified in-netlist, while the underlying `rdram*` macro arrays are cut as explicit PI/PO boundaries. |
+| `cutSramMacroCount` | `18` | `4×` ICache banks (`512×64`), `4×` ICache tags (`128×22`), `4×` DCache tags (`128×22`), `4×` DCache data (`1024×32` 4-byte-masked), `2×` Mailbox (`1024×32` unmasked); their `1,248` `aclk↓` wrapper flops are verified in-netlist, while the underlying `rdram*` arrays are cut as explicit PI/PO boundaries. |
 | `allowBlackboxOracle` | `false` | Zero unverified blackbox oracles anywhere in the elaboration or CEC pipeline. |
 | `alwaysOnCtsNets` | `3` | `ZCTSNET_22`, `ZCTSNET_24`, `ZCTSNET_26` clock-tree synthesis always-on ties. |
 | `tiedLowCtsPins` | `2` | `cts0`, `cts1` tied-low CTS pins. |
 | `clockDomainCount` | `5` | Independent tick enables (`ClockTicks5`): `8,853 aclk↑` + `1,362 always_on↑` + `1,248 aclk↓` + `84 tck↑` + `1 tck↓` = `11,548` FF. |
 | `functionalTestSeVal` | `0#1` | Functional mode (`test_se = 0`), disabling DFT scan shift. |
 | **Reset-domain partition** | `10,335 + 1,210 + 3` | `10,335` sync/no-reset + `1,210` `D-MB-CDN` async-clear (`713` crossbar + `2×248` adapters + `1` `fdreCosim`) + `3` `SDFSNQOPPSBD` async-set (`wSelectNew` on M0/M1/M2), preserving all `38` sync-only crossbar arbiter flops. |
+| **Zero-CLI Shard Plan** | `48 + 4 = 52` | `31` non-`MulStage1` FF shards (`11,416` FF) + `16` connected PO shards (`2,319` POs) + `1` unconditional `132`-FF `MulStage1` shell (`cecFdProc`) + `4` `16×16` `MulStage1` lanes (`shippedAriscaProc`), plus `6` negative-control wiring/PO mutants (`rc=10`). |
 
-### 2.3 Formal Multi-Cycle `TraceEquiv` Bridge (`Quartz/Backend/TraceEquiv.lean` → `Verify/Invariants/Baochip1xAudit.lean` → `Silicon/AuditStatement.lean`)
-
-- `LeanQbe.T.Examples.Quartz.Backend.TraceEquiv.traceEquiv_of_singleStepEquiv`: kernel-checked inductive theorem lifting any single-step bijective equivalence (`SingleStepEquiv`) to arbitrary-length multi-cycle `TraceEquiv`.
-- `Verify.Invariants.Baochip1xAudit.qBaochip1xSiliconWrap_traceEquiv_of_singleStep` & `qBaochip1x_functional_traceEquiv`: instantiate `TraceEquiv` on the `11,548`-FF `Baochip1xState` (with `hasNoPadding = true`), proving that for **every** arbitrary netlist power-on state `a0` (including `.undef`), a matching Quartz initial state `q0` exists (`qBaochip1x_exists_related_quartzInit`) and all states and outputs match at every cycle `t`.
-- `Arch.Baochip1x.qBaochip1xSiliconWrap_functional_transparent`: proves that at `testSe = 0#1 ∧ ClockTicks5.allActive`, `qBaochip1xSiliconWrap.stepFn = qBaochip1x.stepFn` identically.
-
-### 2.4 Native/JIT CEC Engine, Bijective `RMap` & Negative-Control Mutants (`Silicon/*Cec.lean`)
-
-- **Full-chip AIG sizes (`Baochip1xWholeCec`):** `91,956` silicon impl ANDs vs `210,927` Quartz gold ANDs; `checkBijectivePermRMap(11548) == true`.
-- **Positive shards (`52 / 52` `rc=20 EQUIVALENT`):** `31` non-Mul1 FF shards (`11,416` FF) + `5` Mul1 shards (`132` FF: enable shell + `4× 16×16` partial-product lanes via `cec_hyb_cli --art-cut`) + `16` PO shards covering all `2,319 / 2,319` connected POs.
-- **Negative-control mutants (`6 / 6` `rc=10 COUNTEREXAMPLE` in `Baochip1xWholeCec`):**
-  1. `mut1_vex_to_xbar_dbus` (VexCore → Crossbar DBus wiring)
-  2. `mut2_soc_to_vex_irq` (SoC → VexCore `cpuIrq` wiring)
-  3. `mut3_vex_to_cache_sram` (VexCore → 16× Cache SRAM command wiring)
-  4. `mut4_wfi_to_sleep_req` (VexCore `inWfi` → `IdleSleep` → `sleep_req` PO)
-  5. `mut5_dbg_rst_to_sync` (VexCore `dbgResetOut` → `DebugResetSync` → `vexReset`)
-  6. `mut6_po_only_ibus` (PO-only `ibus_axi` mutation proving PO cones are genuinely checked)
-- **Full Canonical Native CEC Ledger (`AuditStatement.verifiedNativeCecSuites_all_passed`):** `6` canonical suites (`Baochip1xWholeCec`, `VexCoreWholeCec`, `CramAxiSocCec`, `CsrSubsysCec`, `MemMmuCec`, `AxiFabricCec`), `143 / 143` positive + `30 / 30` mutants = **`173 / 173` PASS**.
-
-### 2.5 Explicit `AuditCaveats` (4 Confirmed Taped-Out Silicon Quirks)
+### 4.3 Explicit `AuditCaveats` (4 Confirmed Taped-Out Silicon Quirks)
 
 Recorded verbatim in `Verify/AuditCaveats.lean` (`canonicalAuditCaveatList`) and re-exported in `Silicon/AuditStatement.lean`:
 1. **`NoAesMemStall`**: No MEM-stage stall while an AES op occupies MEM (`aes.romOut` has unconditional reload `.en(1'h1)`).
@@ -85,164 +98,91 @@ Recorded verbatim in `Verify/AuditCaveats.lean` (`canonicalAuditCaveatList`) and
 
 ---
 
-## 3. Clean ISA-Proof-Ready Architecture (`Arch/`, `37` files, `15,739` LOC)
+## 5. Consolidated Directory Layout (`LeanQbe/T/Examples/Quartz/Bao1x/`)
 
-`Arch/Baochip1x.lean` contains **zero mutants, stubs, or netlist parsers** (all CEC harnesses and negative controls live strictly under `Silicon/`). Every module uses `camelCase`, `quartz_struct!`, totalized `quartz_enum!`s, `.array` (`QVec`) collections, explicit top-level `rst : .bool`, and modular `FastWf.QFnsRel.bindClosed` `.Wf` proofs.
+### 5.1 Auditable Silicon TCB (`Silicon/`, ~`1,100` LOC Lean + `203` LOC Verilog, `<= std3`)
 
-### 3.1 Core Infrastructure & Top-Level Composition (`Arch/` & `Silicon/` Audit Roots)
+| File (under `Bao1x/Silicon/`) | Role |
+| :--- | :--- |
+| `Cells/tsmc_seq_wrappers.v` (`104` LOC) & `tsmc_seq_wrappers_vendor_sync.v` (`99` LOC) | `12` composite TSMC 22ULP sequential wrappers (`6` `SDFK*` + `6` `MB2*`/`MB4*`) |
+| `StdCells51.lean` (`371` LOC) | `87` TSMC 22ULP combinational standard cells |
+| `StdCellsSeq.lean` (`322` LOC) | `24` sequential/ICG/latch primitives across `12` archetypes + `3` SRAM blackbox macros (`114` `tsmcLib` entries total) |
+| `CellLibAudit.lean` (`249` LOC) | `6` pinned SHA-256 digests + `13` kernel-checked inventory & truth-table proofs |
+| `AuditStatement.lean` (`~180` LOC) | Minimal-TCB entrypoint: `TopLevelAssumptions`, `4` `AuditCaveats`, `Baochip1xWholeShardPlan` (`canonicalWholeShardPlan_valid`), and `TraceEquiv` re-exports |
+| `fetch_netlist.sh` (`56` LOC) | Fetches `vex-redacted-clean.v` and checks pinned SHA-256 (`b04ba39c...`) |
 
-| File (under `LeanQbe/T/Examples/Quartz/Bao1x/`) | LOC | Owned FF | Role |
-| :--- | ---: | ---: | :--- |
-| `Arch/Prelude.lean` | 185 | — | Shared SRAM port schemas (`Ram1w1rsCmd`), `mkComb`/`mkSeq`, core combinators |
-| `Arch/WfHelpers.lean` | 131 | — | Relational parametricity (`*_rel`) helpers for shared combinators |
-| `Arch/FastWf.lean` | 483 | — | Shared `bindQFns`, `QFnsRel.bindClosed`, unified `fast_quartz_wf`, 9 register/array combinators |
-| `Arch/Baochip1x.lean` | 711 | **11,548** | Closed-loop 4-phase whole-chip composition (`qBaochip1x`, `qBaochip1xSiliconWrap`, `ClockTicks5`, `16×` cache SRAM array stepper) |
-| `Silicon/CellLibAudit.lean` | 242 | — | 6 pinned SHA-256 digests, `114 + 12` TSMC cell inventory, 13 truth-table theorems |
-| `Silicon/AuditStatement.lean` | 231 | — | Minimal-TCB top-level auditor entrypoint & `6`-suite Native CEC ledger |
+*(Chip-agnostic netlist soundness and alignment infrastructure lives cleanly in `LeanQbe/T/Examples/Cec/Netlist/{SeqBridge,RMapBuilder,SiliconAlign}.lean`.)*
 
-### 3.2 `VexRiscvAxi4` Core (`Arch/VexRiscv/*` — `18` files, `4,625` FF)
+### 5.2 Nested Zero-CLI Native-JIT Sub-Package (`Netlist/`, standalone `lakefile.lean`)
 
-| File (under `Arch/VexRiscv/`) | LOC | Owned FF | Role |
-| :--- | ---: | ---: | :--- |
-| `Types.lean` | 164 | — | Shared totalized bijective `quartz_enum!`s (`PrivMode`, `AluCtrl`, `EnvCtrl`, `PtwState`, `MulOp`, ...) and cross-unit structs |
-| `Decode.lean` | 726 | 0 | Combinational RVC 16→32 decompressor & RV32IMAC+Zkn+Sv32+Zicsr decoder |
-| `PipeArb.lean` | 256 | 0 | 4-stage pipeline arbitration, WB commit evaluator, jump priority mux |
-| `Fetch.lean` | 453 | 120 | `FetchState` (`68`) + `DecompState` (`52`), RVC stitcher, `qNextPc` |
-| `StageRegs.lean` | 365 | 508 | `ExStage` (`169`) + `MemStage` (`221`) + `WbStage` (`116`) + `PtwDbusShare` (`2`) |
-| `RegFile.lean` | 320 | 1,063 | `bootX0Clr` (`1`) + `wbBuf` (`38`) + `regFile` (`1,024`), 4-tier operand forwarding |
-| `AluBranchShift.lean` | 261 | 0 | `SrcPlugin`, `IntAlu`, `BranchUnit`, 2-stage shifter, `MemResultMux` |
-| `MulDiv.lean` | 340 | 352 | `DivRegs` (`136`) + `MulStage1` (`132`, 4 explicit `16×16` lanes) + `MulWb` (`84`) |
-| `AesZkn.lean` | 315 | 64 | `romOut` (`32`, unconditional reload) + `m2wCalc` (`32`), GF($2^8$) SBox/InvSBox |
-| `CsrTrap.lean` | 974 | 709 | Privileged M/S/U CSR file (`CsrFile` 590 + `CsrMicro` 119), trap delegation, WFI, `satp` |
-| `Mmu.lean` | 596 | 831 | Sv32 2-level PTW & ITLB/DTLB (`8`-way CAMs) + post-latch `itlbFault`/`dtlbFault` |
-| `CacheCommon.lean` | 311 | — | Shared 4-way cache tag/address/hit/OR-select & SRAM fanout helpers |
-| `ICache.lean` | 391 | 114 | 4-way ICache controller, line loader, 128-cycle post-reset flush |
-| `Lsu.lean` | 231 | 0 | Load sign/zero-extension, store byte-lane alignment, RV32A AMO ALU |
-| `DataCache.lean` | 521 | 264 | 4-way write-through/allocate DCache, LR/SC reservation, AMO/IO path |
-| `DbusAxi.lean` | 290 | 188 | AXI4 master bridge, 2-way `StreamFork2`, W-before-R ordering fence |
-| `Debug.lean` | 835 | 412 | `DebugAclk` (`327`, incl. 36-FF `DebugInject`) + `JtagTckPos` (`84`) + `JtagTckNeg` (`1`) |
-| `Core.lean` | 944 | **4,625** | 4-wave acyclic `stepCpuAclk` (`4,213` FF) + 4 tick-free domain steppers + `qVexRiscvCore` |
+Exempted from root `LeanQbe`'s strict `<= std3`-only hub gate so it can invoke `LeanQbe.Attest.runExecBatch` while keeping core `LeanQbe/` completely free of `LeanQbeAttest`:
 
-### 3.3 `cram_axi` SoC (`Arch/Soc/*` — `15` files, `5,803` FF SoC + `1,120` FF Vex Cache SRAM Wrappers)
+| Module (under `Bao1x/Netlist/`) | Default Target? | External Netlist? | Role |
+| :--- | :---: | :---: | :--- |
+| `JitCecCore.lean` | Yes | No | `<= std3` `SizedBytes` `FDP1` packing, `MiterEquiv` / `ShardCover` / `StepMiter` → `TraceEquiv` bridges, `jit_cecfd_*` tactics, `auditStd3PlusNativeObs` |
+| `AriscaMulBridge.lean` | Yes | No | `<= std3` DAG-shared AIG-pair → `BVP1` encoder (`encodeAigPairToBvp1`), `aigPair_evalComb_eq_of_ariscaWasmPost`, `0`-axiom `mulStage1_uncond_equiv_of_lanes_and_shell`, `jit_arisca_aig_pair(s)` tactics |
+| `SyntheticCec.lean` | Yes | No | Zero-netlist end-to-end JIT-attested Netlist-to-Quartz CI suite (`qDualPipe`, `qFdreCosim` + mutant, `AddrMap`, `Lsu`) |
+| `WholeChipAlign.lean` | Yes | No | Untrusted declarative `11,548`-FF `RMap` rules, PI/PO alignment, `6` cross-subsystem/PO mutants, and `MulStage1` lane/shell cutter |
+| `WholeAttest.lean` | Yes | No | Arch-free `<= std3` top-level `Baochip1xSiliconCert`, `Baochip1xWholeWitness`, `baochip1x_silicon_correctness` (including concrete `wholeChipNetlistRefinesRv32`), and `declareLiveWholeChipCert` |
+| `LiveWholeChip.lean` | Opt-in | Yes | Fail-closed pure-Lean SHA-256 verification + concurrent `runExecBatch` (`48` `cecFdProc` + `4` `shippedAriscaProc` + `6` mutants) → **`LiveWholeChip.Live.silicon_correctness`** (`<= std3` + `_native_obs` only) |
 
-| File (under `Arch/Soc/`) | LOC | Owned FF | Role |
-| :--- | ---: | ---: | :--- |
-| `AddrMap.lean` | 188 | 0 | Disjoint M0/M1/M2/DECERR apertures, PMA `isIoRange`, CSR bridge tag `0x3800` |
-| `AxiTypes.lean` | 360 | 0 | Canonical AXI4 / AXI4-Lite channel structs & totalized enums |
-| `AxiFabric.lean` | 993 | 1,250 | `1→3` AXI4 crossbar (`754` FF) + `2×` AXI4→AXI4-Lite adapters (`2×248` FF) |
-| `SramWrappers.lean` | 277 | 1,249 | Parametric `qRam1w1rs` (`18×` = `1,248` `aclk↓` FF: `1,120` cache + `128` mailbox) + `qFdreCosim` (`1` FF) |
-| `CsrBus.lean` | 612 | 21 | Shared `21`-FF AXI4-Lite → CSR bridge, `CsrTxn`, `stepReadBankTable`, `EventMgr` |
-| `Cdc.lean` | 304 | — | Dual-clock `MultiReg` (`14×1b` + `2×64b`) CDC synchronizers |
-| `IrqMap.lean` | 107 | 0 | `20`-bank `irq_remap0..19` table & `25`-line `{0..23, 30}` IRQ mask |
-| `IrqArray.lean` | 200 | 2,600 | `20×` dual-clock IRQ banks (`98 aclk↑ + 32 aon↑` = `130` FF each, co-owning `readBank`) |
-| `Mailbox.lean` | 547 | 250 | Host `mailbox` + client `mbClient` endpoints, `SyncFifo`, `AbortFsm`, loopback |
-| `TicktimerSusres.lean` | 368 | 926 | `ticktimer` + `susres` + `16×` CDC multiregs (`238 aclk↑ + 688 aon↑`) |
-| `Timers.lean` | 260 | 265 | `cramsoc_timer` (`168` FF) + dual-clock `d11ctime` (`64 aclk↑ + 33 aon↑` = `97` FF) |
-| `CoreUser.lean` | 220 | 219 | 8-entry `.array` ASID→user CAM, 1-hot-complement encoder (`0x18/0x24/0x42/0x81`), `protect` |
-| `SysCtrl.lean` | 303 | 143 | `idleSleep` (`13` FF), `resetStatus` (`64` FF), `debugResetSync` (`2` FF), `csr_wtest` (`64` FF) |
-| `CsrSubsys.lean` | 592 | 4,424 | Complete dual-clock CSR subsystem (`3,062 aclk↑ + 1,362 aon↑`) |
-| `CramAxiSoc.lean` | 605 | **5,803** | Closed-loop 3-domain SoC (`4,313 aclk↑ + 1,362 aon↑ + 128 aclk↓`), exact async-reset overlay |
+### 5.3 Clean Modular Quartz RTL (`Arch/`, `36` files, `13,863` LOC, `<= std3`)
+
+`Arch/` contains **zero mutants, stubs, or netlist parsers** — only executable PHOAS RTL, zero-padding schema proofs, `.Wf`, `stepFn_eq`, and domain-quiescence lemmas:
+
+- **Top-Level & Shared (`3` files, `995` LOC):** `Prelude.lean` (`170`), `FastWf.lean` (`266`), `Baochip1x.lean` (`559`, **`11,548` FF** closed-loop 4-phase composition `qBaochip1x` & `qBaochip1xSiliconWrap`).
+- **`VexRiscvAxi4` Core (`Arch/VexRiscv/`, `18` files, `7,719` LOC, `4,625` FF):** `Types` (`226`), `Decode` (`611`), `PipeArb` (`250`), `Fetch` (`352`, `120` FF), `StageRegs` (`333`, `508` FF), `RegFile` (`280`, `1,063` FF), `AluBranchShift` (`248`), `MulDiv` (`323`, `352` FF incl. `132`-FF `MulStage1`), `AesZkn` (`291`, `64` FF), `CsrTrap` (`975`, `709` FF), `Mmu` (`559`, `831` FF), `CacheCommon` (`254`), `ICache` (`347`, `114` FF), `Lsu` (`225`), `DataCache` (`505`, `264` FF), `DbusAxi` (`276`, `188` FF), `Debug` (`746`, `412` FF), `Core` (`895`, **`4,625` FF**).
+- **`cram_axi` SoC (`Arch/Soc/`, `15` files, `5,149` LOC, `5,803` FF SoC + `1,120` FF Vex Cache SRAM Wrappers):** `AddrMap` (`160`), `AxiTypes` (`360`), `AxiFabric` (`928`, `1,250` FF), `SramWrappers` (`269`, `1,249` FF across `18` macros + `fdreCosim`), `CsrBus` (`414`, `21` FF), `Cdc` (`225`), `IrqMap` (`107`), `IrqArray` (`144`, `2,600` FF), `Mailbox` (`449`, `250` FF), `TicktimerSusres` (`361`, `926` FF), `Timers` (`253`, `265` FF), `CoreUser` (`211`, `219` FF), `SysCtrl` (`295`, `143` FF), `CsrSubsys` (`412`, `4,424` FF), `CramAxiSoc` (`584`, **`5,803` FF**).
+
+### 5.4 Verification, Invariants & Concrete RV32 Refinement (`Verify/`, `28` files, `18,833` LOC, `<= std3`)
+
+- **Core/Chip Invariants & Concrete RV32 Refinement (`Verify/Invariants/`, `10` files, `7,824` LOC):**
+  - `Rv32IsaSpec.lean` (`483`): plain-Lean RV32IMAC+Zkn+Zicsr+Sv32 ISA spec.
+  - `CoreInv.lean` (`340`), `CoreInvConcrete.lean` (`1,034`), `CoreInvPreservation.lean` (`1,898`): concrete 10-unit `CoreInvBundle` reset & preservation proofs.
+  - `CoreRefinesStep.lean` (`1,212`), `CoreRefinesDispatch.lean` (`1,278`): 9-way single-step ISA refinement (`vexCore_refines_rv32_dispatch`).
+  - **`Baochip1xRefinesRv32.lean` (`569`)**: lifts `vexCore_refines_rv32_dispatch` across the `16` cache SRAM wrappers (`qStepVexCacheSrams_projCmds_transparent`) to the full `11,548`-FF `qBaochip1xSiliconWrap` (`baochip1x_refines_rv32_dispatch` & `baochip1x_netlistTrace_refines_rv32_of_dispatch`).
+  - `CoreBridge.lean` (`346`), `SocBridge.lean` (`419`), `Baochip1xAudit.lean` (`250`): debug decoupling (`412` FF), SoC async-reset (`1,210 + 3`), whole-chip `TraceEquiv` & `1,248`-FF ATPG erasure.
+- **Component & Datasheet Specs (`Verify/Specs/` + shared, `18` files, `11,009` LOC):** `AuditCaveats`, `QuartzSimp`, `SramModel`, `RtlBridgeSpecs`, `Rv32DecodeRef`, `DecodeSpecs`, `Rv32DatapathRef`, `DatapathIsaSpecs`, `CoreStageSpecs`, `CoreUnitsSpecs`, `PipeArbFetchRegSpecs`, `CsrMmuSpecs`, `CacheSpecs`, `DebugSpecs`, `AxiFabricSpecs`, `SocDatasheetSpecs`, `SocLiveDatasheetSpecs`, `SocUnitsSpecs`.
 
 ---
 
-## 4. Verification & Specification Layer (`Verify/`, `21` files, `11,149` LOC, `407` theorems)
+## 6. One-Command Reproduction & Axiom Audit
 
-All `21` modules in `Verify/` (plus the generic `Quartz/Backend/TraceEquiv.lean` lifting kernel) compile strictly `<= std3` with `0` `sorry`, `0` `native_decide`, and `0` `bv_decide`:
+### 6.1 Build & Audit the Netlist-Free Core Proof Stack (`<= std3`)
 
-| Module (under `LeanQbe/T/Examples/Quartz/Bao1x/Verify/`) | LOC | Theorems | Scope |
-| :--- | ---: | ---: | :--- |
-| `AuditCaveats.lean` | 57 | 1 | `AuditCaveats` structure & `4` confirmed taped-out silicon caveats |
-| `QuartzSimp.lean` | 332 | 59 | Reusable `QExpr`/`QEExpr`/`QPath` denotational simplification library |
-| `SramModel.lean` | 370 | 14 | Plain-Lean 1W1RS SRAM model (RDW nondeterminism), `CacheRams16`, `ChipRams18` |
-| `Invariants/Rv32IsaSpec.lean` | 483 | 15 | Plain-Lean RV32IMAC + Zkn + Zicsr + Sv32 architectural ISA reference spec |
-| `Invariants/CoreInv.lean` | 339 | 8 | `CoreWithRams`/`ChipWithRams`, `CoreInvBundle`, `coreMultiStep_refines_rv32`, `netlistTrace_refines_rv32_of_traceEquiv` |
-| `Invariants/CoreBridge.lean` | 344 | 6 | `qVexRiscvCore_debugIdle_decouples_cpu`, 16-RAM composition, `Core` `TraceEquiv` |
-| `Invariants/SocBridge.lean` | 417 | 11 | `CramAxiSoc` domain quiescence, async-reset preservation, SoC `TraceEquiv` |
-| `Invariants/Baochip1xAudit.lean` | 246 | 6 | Whole-chip `11,548`-FF `TraceEquiv`, `1,248`-FF ATPG erasure, minimal-TCB root |
-| `Specs/RtlBridgeSpecs.lean` | 412 | 18 | Live `qRam1w1rs_functional_transparent` & `qRam1w1rs_obs_irrelevant` (all 18 macros), `itlbFault`/`dtlbFault`, `dbusAxi` fence |
-| `Specs/Rv32DecodeRef.lean` | 795 | 21 | Plain-Lean RV32IMAC+Zkn+Sv32 decode & RVC reference specification |
-| `Specs/DecodeSpecs.lean` | 620 | 27 | Live `Decode.rv32Decode` & `Decode.rvcDecomp` ISA soundness proofs |
-| `Specs/Rv32DatapathRef.lean` | 880 | 38 | Plain-Lean ALU, branch, shift, MulDiv, AMO, LSU & AES reference specs |
-| `Specs/DatapathIsaSpecs.lean` | 730 | 17 | Live `AluBranchShift`, `MulDiv`, `Lsu.amoAlu` → `Rv32DatapathRef` proofs |
-| `Specs/CoreUnitsSpecs.lean` | 933 | 41 | Live FIPS-197 `AesZkn`, `CsrTrap`/`Mmu`/`Cache`/`MulDiv` reset & `irqArb` specs |
-| `Specs/PipeArbFetchRegSpecs.lean` | 416 | 14 | 4-stage stall monotonicity & flush dominance, jump priority, `RegFile` `x0 = 0` |
-| `Specs/CsrMmuSpecs.lean` | 1,459 | 37 | Live privileged CSR trap/xret/event-patch merge & Sv32 `sv32Translate` / PTW proofs |
-| `Specs/CacheSpecs.lean` | 378 | 8 | ICache/DCache post-reset 128-cycle flush, `oneHotSelect4`, `amoResultValid` invariants |
-| `Specs/DebugSpecs.lean` | 480 | 12 | `stepDebugAclk_preserves_debugIdle`, JTAG TAP 5-tick reset, domain quiescence |
-| `Specs/AxiFabricSpecs.lean` | 299 | 8 | Adapter `mRready` invariant, `AdapterWrFsm` `isArch`, crossbar async-reset partition |
-| `Specs/SocDatasheetSpecs.lean` | 577 | 23 | SoC datasheet reference specs, inductive `syncFifo_inv_preserved` & `syncFifo_ramCmd_no_rdw` |
-| `Specs/SocUnitsSpecs.lean` | 582 | 23 | Live SoC peripheral reset/quiescence, `coreUser` Hamming ≥ 2 & protect, `csrPulseReg`, `syncFifo_no_rdw` |
-
-*(Additionally, `LeanQbe/T/Examples/Quartz/Backend/TraceEquiv.lean` provides the reusable `251`-LOC, `9`-theorem `SingleStepEquiv → TraceEquiv` lifting kernel shared across Quartz.)*
-
----
-
-## 5. Exact One-Command Reproduction Instructions
-
-Run all commands from the `LeanQbe` repository root using bounded `systemd-run` memory/thread limits:
-
-### 5.1 Build the Lean Formal Proof & Audit Stack (`0` warnings, no external netlist needed)
+From the `LeanQbe` repository root:
 
 ```bash
+# 1. Build TCB root, whole-chip architecture, and concrete 11,548-FF RV32 refinement (<= std3)
 systemd-run --user --scope --quiet --slice=leanqbe-builds.slice \
   -p MemoryMax=24G -p MemorySwapMax=4G env LEAN_NUM_THREADS=4 \
-  lake build LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit \
-             LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x \
-             LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit \
-             LeanQbe.T.Examples.Quartz.Bao1x.Silicon.AuditStatement
-```
+  lake build LeanQbe.T.Examples.Quartz.Bao1x.Silicon.AuditStatement \
+             LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xRefinesRv32
 
-### 5.2 Audit Axiom Hygiene (`<= std3`, `0` unsafe, `0` `sorry`, `0` `native_decide`)
-
-```bash
+# 2. Verify all 125+ curated Bao1x headlines are strictly <= std3 (0 sorry, 0 unsafe)
 lake build audit_axioms
-lake env .lake/build/bin/audit_axioms <(cat <<'EOF'
-LeanQbe.T.Examples.Quartz.Bao1x.Silicon.AuditStatement
-  LeanQbe.T.Examples.Quartz.Bao1x.Silicon.AuditStatement.canonicalArtifacts_matches_cellLibAudit
-  LeanQbe.T.Examples.Quartz.Bao1x.Silicon.AuditStatement.canonicalAssumptions_and_caveats_valid
-  LeanQbe.T.Examples.Quartz.Bao1x.Silicon.AuditStatement.verifiedNativeCecSuites_all_passed
-  LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit.cell_inventory_accounting
-  LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit.tsmcEntries_names_nodup
-  LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit.stdCells51_all_wf
-  LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x.baochip1x_exact_11548_flops
-  LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x.qBaochip1x_wf
-  LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x.qBaochip1xSiliconWrap_wf
-  LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x.qBaochip1xSiliconWrap_functional_transparent
-  LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit.qBaochip1xSiliconWrap_traceEquiv_of_singleStep
-  LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit.qBaochip1x_functional_traceEquiv
-EOF
-)
+lake env .lake/build/bin/audit_axioms scripts/headlines.d/bao1x.txt
+
+# 3. Run the self-contained zero-netlist JIT-CEC CI targets (JitCecCore + AriscaMulBridge +
+#    SyntheticCec + WholeAttest)
+(cd LeanQbe/T/Examples/Quartz/Bao1x/Netlist && ./check.sh)
 ```
 
-### 5.3 Fetch Netlist & Re-Run Whole-Chip / Subsystem Native Silicon CEC Suites
+### 6.2 Fetch Netlist & Build the Live Whole-Chip Theorem (`LiveWholeChip.Live.silicon_correctness`)
 
 ```bash
-# 0. Fetch or point to the external taped-out netlist (SHA-256 verified)
-BAOCHIP_NETLIST_SRC="/path/to/vex-redacted-clean.v" \
+# 1. Fetch / copy vex-redacted-clean.v and verify its pinned SHA-256 digest
+BAOCHIP_NETLIST_SRC=/path/to/vex-redacted-clean.v \
   LeanQbe/T/Examples/Quartz/Bao1x/Silicon/fetch_netlist.sh /tmp/bao1x_netlist
-export BAOCHIP_NETLIST_DIR=/tmp/bao1x_netlist
 
-# 1. Whole-Chip Closed-Loop CEC (11,548 FF + 2,319 connected POs + 6 mutants -> 58/58 PASS)
-systemd-run --user --scope --quiet --slice=leanqbe-builds.slice \
-  -p MemoryMax=24G -p MemorySwapMax=4G env LEAN_NUM_THREADS=4 \
-  lake env lean --run LeanQbe/T/Examples/Quartz/Bao1x/Silicon/Baochip1xWholeCec.lean
-
-# 2. VexRiscvCore Closed-Loop CEC (4,625 FF + 1,077 POs + 6 mutants -> 32/32 PASS)
-systemd-run --user --scope --quiet --slice=leanqbe-builds.slice \
-  -p MemoryMax=24G -p MemorySwapMax=4G env LEAN_NUM_THREADS=4 \
-  lake env lean --run LeanQbe/T/Examples/Quartz/Bao1x/Silicon/VexCoreWholeCec.lean
-
-# 3. CramAxiSoc Closed-Loop CEC (5,803 FF + 663 POs + 6 mutants -> 27/27 PASS)
-systemd-run --user --scope --quiet --slice=leanqbe-builds.slice \
-  -p MemoryMax=24G -p MemorySwapMax=4G env LEAN_NUM_THREADS=4 \
-  lake env lean --run LeanQbe/T/Examples/Quartz/Bao1x/Silicon/CramAxiSocCec.lean
+# 2. Build all default CI targets + LiveWholeChip (pure-Lean SHA-256 check, 48 cecFdProc +
+#    4 shippedAriscaProc + 6 mutants via runExecBatch, #print axioms + auditStd3PlusNativeObs)
+cd LeanQbe/T/Examples/Quartz/Bao1x/Netlist
+BAOCHIP_NETLIST_DIR=/tmp/bao1x_netlist ./check.sh
 ```
 
-### 5.4 Verify Pinned SHA-256 Digests Against Disk
-
-```bash
-sha256sum "${BAOCHIP_NETLIST_DIR}/vex-redacted-clean.v" \
-          LeanQbe/T/Examples/Quartz/Bao1x/Silicon/Cells/tsmc_seq_wrappers.v \
-          LeanQbe/T/Examples/Quartz/Bao1x/Silicon/Cells/tsmc_seq_wrappers_vendor_sync.v \
-          LeanQbe/T/Examples/Quartz/Bao1x/Silicon/StdCells51.lean
-```
+A successful build of `LiveWholeChip` guarantees:
+1. Both `vex-redacted-clean.v` (`b04ba39c...`) and `tsmc_seq_wrappers.v` (`7c61b69a...`) matched their pinned `CellLibAudit` SHA-256 digests in pure Lean,
+2. `checkBijectivePermRMap fullRMap 11548 == true` and `0` connected POs were uncovered (`2,319/2,319`),
+3. All `52/52` positive whole-chip shards returned `rc = 20#64` (`EQUIVALENT`) and all `6/6` negative-control mutants returned `rc = 10#64` (`COUNTEREXAMPLE`) via verified in-process x86-64 JIT images (`imgs == 2`, zero external CLI binaries), and
+4. `LiveWholeChip.Live.silicon_correctness` passed `auditStd3PlusNativeObs` with strictly `<= std3` + `_native_obs` axioms only (`0` custom axioms, `0` `sorry`, `0` unsafe).
