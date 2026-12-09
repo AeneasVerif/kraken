@@ -20,6 +20,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Crypto.HmacHkdf
 open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.SemExt LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.Crypto.CtKit
 open scoped LeanQbe.T.C0Grind
 /-! ## 1. `bswapBits` (32/64-bit), Byte/Array/Region Marshaling, & SWAR Pad-XOR -/
 private theorem bswapBits_go_toNat {w : Nat} (x : BitVec w) (n : Nat) :
@@ -1826,17 +1827,6 @@ public theorem hkdfExtract_wp (Γ : Env) (hHmac : ∀ xs m Q X, hmacSha256Spec x
   · rw [ite_eq_left hok] at hspec ⊢; rcases hspec with ⟨sbs, ibs, R, hslen, hilen, hm, hQ⟩
     exact ⟨sbs, ibs, R, hslen, hilen, hm, fun m' hm' => hQ m' (by rwa [hkdfExtract_eq_hmacSha256])⟩
   · rw [ite_eq_right hok] at hspec ⊢; exact hspec
-local syntax "t_ct_unfold" : tactic
-local macro_rules | `(tactic| t_ct_unfold) => `(tactic|
-  simp only [wpGen_ct_ret, wpGen_ct_let, wpGen_ct_load, wpGen_ct_store, wpGen_ct_jnz,
-    wpGen_ct_jump, Op.wp, op1, op2, op3, vals, Arg.val, Blocks.get_here, Blocks.get_there,
-    OpCode.isDoitSafe, Ty.hasFloat, Ty.bswapOk, Bool.not_false, Bool.not_true,
-    Bool.false_eq_true, ite_false, OpCode.wp_add, OpCode.wp_sub, OpCode.wp_and, OpCode.wp_or,
-    OpCode.wp_xor, OpCode.wp_not, OpCode.wp_shl, OpCode.wp_lshr, OpCode.wp_rotr,
-    OpCode.wp_bswap, OpCode.wp_cmp, OpCode.wp_copy, OpCode.wp_select, OpCode.wp_trunc,
-    show (8 : Nat) ≤ 64 ↔ True by decide, show (!32 % 8 == 0) = false from rfl,
-    show (!64 % 8 == 0) = false from rfl, BitVec.ofNat_eq_ofNat, lift1, lift2, lift3, liftCmp,
-    cast_eq, eq_self, true_and, and_true])
 public theorem sha256HashK_ct : ∀ xs m tr Q X, sha256HashKCtSpec xs m tr Q X →
       Func.wpGen ObsSem.ct hmacHkdfCtEnv sha256HashKBody xs m tr Q X := by
   rintro ⟨out, msg, mlen, kptr, ctx, ⟨⟩⟩ m tr Q X ⟨R, hm, hQ⟩

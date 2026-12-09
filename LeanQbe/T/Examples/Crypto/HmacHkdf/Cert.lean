@@ -27,6 +27,7 @@ namespace LeanQbe.T.Examples.Crypto.HmacHkdf
 open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.SemExt LeanQbe.T.Native
 open LeanQbe.T.FastInterp LeanQbe.T.Examples.FastInterp
+open LeanQbe.T.Examples.Crypto.CtKit
 private theorem split_work680 (ws : BitVec 64) : region ws hkdfExpandWorkBytes =
       (region ws 256 ⋆ region (ws + 256) 160 ⋆ region (ws + 416) 64 ⋆
         region (ws + 480) 64 ⋆ region (ws + 544) 64 ⋆ region (ws + 608) 32 ⋆
@@ -675,41 +676,6 @@ public theorem hmacHkdfMod_ok : ModuleOk hmacHkdfEnv hmacHkdfMod :=
           (fun _ _ _ _ h => h) xs m Q X hc
       · exact hmacHkdfFiExec_wp hmacHkdfEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
           (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) xs m Q X hc)
-local syntax "t_ct_unfold" : tactic
-local macro_rules | `(tactic| t_ct_unfold) => `(tactic|
-  simp only [wpGen_ct_ret, wpGen_ct_let, wpGen_ct_load, wpGen_ct_store, wpGen_ct_jnz,
-    wpGen_ct_jump, Op.wp, op1, op2, op3, vals, Arg.val, Blocks.get_here, Blocks.get_there,
-    OpCode.isDoitSafe, Ty.hasFloat, Ty.bswapOk, Bool.not_false, Bool.not_true,
-    Bool.false_eq_true, ite_false, OpCode.wp_add, OpCode.wp_sub, OpCode.wp_and, OpCode.wp_or,
-    OpCode.wp_xor, OpCode.wp_not, OpCode.wp_shl, OpCode.wp_lshr, OpCode.wp_rotr,
-    OpCode.wp_bswap, OpCode.wp_cmp, OpCode.wp_copy, OpCode.wp_select, OpCode.wp_trunc,
-    show (8 : Nat) ≤ 64 ↔ True by decide, show (!32 % 8 == 0) = false from rfl,
-    show (!64 % 8 == 0) = false from rfl, BitVec.ofNat_eq_ofNat, lift1, lift2, lift3, liftCmp,
-    cast_eq, eq_self, true_and, and_true])
-private theorem iterLeak_append_one (i n : Nat) (f : Nat → LeakTrace) :
-    iterLeak i n f ++ f (i + n) = iterLeak i (n + 1) f := by
-  induction n generalizing i with
-  | zero => simp [iterLeak]
-  | succ k ih =>
-    simpa [iterLeak, List.append_assoc, Nat.add_assoc, Nat.add_comm 1 k] using ih (i + 1)
-private theorem doWhileLeak_step (tr0 : LeakTrace) (start k count : Nat) (body : Nat → LeakTrace)
-    (hk : k + 1 < count) :
-    (tr0 ++ iterLeak start k fun j => body j ++ [.branch (decide (j + 1 < start + count))]) ++
-      body (start + k) ++ [.branch true] =
-      tr0 ++ iterLeak start (k + 1) fun j =>
-        body j ++ [.branch (decide (j + 1 < start + count))] := by
-  have h := iterLeak_append_one start k
-    (fun j => body j ++ [.branch (decide (j + 1 < start + count))])
-  have ht : decide (start + k + 1 < start + count) = true := decide_eq_true (by omega)
-  rw [List.append_assoc tr0, List.append_assoc tr0, ← h, ht]; simp [List.append_assoc]
-private theorem doWhileLeak_last (tr0 : LeakTrace) (start k count : Nat) (body : Nat → LeakTrace)
-    (hk : k + 1 = count) :
-    (tr0 ++ iterLeak start k fun j => body j ++ [.branch (decide (j + 1 < start + count))]) ++
-      body (start + k) ++ [.branch false] = tr0 ++ doWhileLeak start count body := by
-  subst hk; have h := iterLeak_append_one start k
-    (fun j => body j ++ [.branch (decide (j + 1 < start + (k + 1)))])
-  have hf : decide (start + k + 1 < start + (k + 1)) = false := decide_eq_false (by omega)
-  dsimp only [doWhileLeak]; rw [← h, hf]; simp [List.append_assoc]
 public theorem hmacSha256_ct : ∀ xs m tr Q X, hmacSha256CtSpec xs m tr Q X →
       Func.wpGen ObsSem.ct hmacHkdfCtEnv hmacSha256Body xs m tr Q X := by
   rintro ⟨(out : BitVec 64), (key : BitVec 64), (klen : BitVec 64), (msg : BitVec 64),
@@ -786,6 +752,21 @@ public theorem hmacSha256_ct : ∀ xs m tr Q X, hmacSha256CtSpec xs m tr Q X →
       t_ct_unfold; dsimp only [Arg.val] at hm10
       simpa [hmacSha256Leak, hkok, hmok, ctx, kblk, pad, idig, List.append_assoc,
         BitVec.ofNat_eq_ofNat] using hQ m10 (sep_ac hm10)
+private theorem ctCallCond1 {rs as : List Ty} {Q : PostG LeakTrace rs} {X : XPostG LeakTrace}
+    {f : Sym} {args : Tup (Arg Val) as} {k : Tup Val [i64] → Expr Val (ContG LeakTrace) rs}
+    {cond : Prop} [Decidable cond] {P R : Mem 64 → Prop} {l : LeakTrace} {m : Mem 64}
+    {tr : LeakTrace} (hcond : cond)
+    (hspec : hmacHkdfCtEnv.call f as [i64] (vals args) m (tr ++ [.call f]) =
+      fun Q0 _ => ctSpecCond1 cond P l Q0 m (tr ++ [.call f]))
+    (hm : (P ⋆ R) m)
+    (hk : ∀ m', (P ⋆ R) m' →
+      wpGen ObsSem.ct hmacHkdfCtEnv Q X (k (1#64, ())) m' ((tr ++ [.call f]) ++ l)) :
+    wpGen ObsSem.ct hmacHkdfCtEnv Q X (.call (as := as) (bs := [i64]) f args k) m tr := by
+  refine wpGen_ct_call_has (fun r m1 tr1 => r = (1#64, ()) ∧ (P ⋆ R) m1 ∧
+      tr1 = (tr ++ [.call f]) ++ l)
+    (by rw [hspec]; dsimp only [ctSpecCond1]; rw [ite_eq_left hcond]
+        exact ⟨R, hm, fun _ h => ⟨rfl, h, rfl⟩⟩) ?_
+  rintro _ m1 _ ⟨rfl, hm1, rfl⟩; exact hk m1 hm1
 public theorem hmacSha256Verify_ct : ∀ xs m tr Q X, hmacSha256VerifyCtSpec xs m tr Q X →
       Func.wpGen ObsSem.ct hmacHkdfCtEnv hmacSha256VerifyBody xs m tr Q X := by
   rintro ⟨tag, key, klen, msg, mlen, work, ⟨⟩⟩ m tr Q X hpre
@@ -797,18 +778,11 @@ public theorem hmacSha256Verify_ct : ∀ xs m tr Q X, hmacSha256VerifyCtSpec xs 
         (region work 32 ⋆ region (work + 32#64) hmacWorkBytes) :=
       region_split (a := work) (n1 := 32) (n2 := hmacWorkBytes) (by decide)
     have hm0 := hm; rw [hspW] at hm0
-    refine wpGen_ct_call_has (fun r m1 tr1 => r = (1#64, ()) ∧
-        (region work 32 ⋆ region key klen.toNat ⋆ region msg mlen.toNat ⋆
-          region (work + 32#64) hmacWorkBytes ⋆ (region tag 32 ⋆ R)) m1 ∧
-        tr1 = (tr ++ [.call "hmac_sha256"]) ++
-          hmacSha256Leak work key klen msg mlen (work + 32#64))
-      (by rw [show hmacHkdfCtEnv.call "hmac_sha256" [i64, i64, i64, i64, i64, i64] [i64] =
-            hmacSha256CtSpec from rfl]
-          dsimp only [hmacSha256CtSpec, ctSpecCond1, vals, Arg.val]; rw [ite_eq_left hok]
-          exact ⟨region tag 32 ⋆ R, sep_ac hm0,
-            fun _ h => ⟨rfl, h, by simp only [List.append_assoc]⟩⟩)
-      ?_
-    rintro _ m1 _ ⟨rfl, hm1, rfl⟩; t_ct_unfold; dsimp only [CmpOp.evalBits]
+    refine ctCallCond1 (P := region work 32 ⋆ region key klen.toNat ⋆ region msg mlen.toNat ⋆
+        region (work + 32#64) hmacWorkBytes) (R := region tag 32 ⋆ R)
+      (l := hmacSha256Leak work key klen msg mlen (work + 32#64)) hok rfl (sep_ac hm0)
+      fun m1 hm1 => ?_
+    t_ct_unfold; dsimp only [CmpOp.evalBits]
     rw [show decide (1#64 = 0#64) = false from rfl]
     refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
     refine wpGen_ct_call_has (fun r m2 tr2 =>
@@ -1161,6 +1135,41 @@ public theorem hmacHkdfFiExec_ct : ∀ xs m tr Q X, hmacHkdfFiExecCtSpec xs m tr
   rcases hval with ⟨hin1Ok, hin2Ok, hcases⟩
   have hm0 : (bytes p1 hdr.encode ⋆ region (p1 + 16#64) (len1.toNat - 16) ⋆
       region p2 len2.toNat ⋆ region po n.toNat ⋆ R) m := hm
+  have digest2 {f : Sym} {l : LeakTrace} {trB : LeakTrace}
+      (hnCap : fiDigestMinOutBytes ≤ n.toNat)
+      (hspec : hmacHkdfCtEnv.call f [i64, i64, i64, i64, i64, i64] [i64]
+        (po, p1 + 16#64, len1 - 16#64, p2, len2, po + 32#64, ()) m
+        ((trB ++ [.branch false]) ++ [.call f]) =
+        fun Q0 _ => ctSpecCond1 ((len1 - 16#64).toNat < maxMsgBytes ∧ len2.toNat < maxMsgBytes)
+          (region po 32 ⋆ region (p1 + 16#64) (len1 - 16#64).toNat ⋆ region p2 len2.toNat ⋆
+            region (po + 32#64) hmacWorkBytes) l Q0 m
+          ((trB ++ [.branch false]) ++ [.call f]))
+      (hQ1 : ∀ m1, (bytes p1 hdr.encode ⋆ region (p1 + 16#64) (len1.toNat - 16) ⋆
+        region p2 len2.toNat ⋆ region po n.toNat ⋆ R) m1 →
+        Q (1#64, ()) m1 (((trB ++ [.branch false]) ++ [.call f]) ++ l)) :
+      (n.ult 608#64 = true → wpGen ObsSem.ct hmacHkdfCtEnv Q X (.ret (.imm 0, ())) m
+        (trB ++ [.branch (n.ult 608#64)])) ∧
+      (n.ult 608#64 = false → wpGen ObsSem.ct hmacHkdfCtEnv Q X
+        (.call (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64]) f
+          (.var po, .var (p1 + 16#64), .var (len1 - 16#64), .var p2, .var len2,
+           .var (po + 32#64), ()) fun (r, ()) => .ret (.var r, ())) m
+        (trB ++ [.branch (n.ult 608#64)])) := by
+    rw [show n.ult 608#64 = false by simp [BitVec.ult, fiDigestMinOutBytes] at hnCap ⊢; omega]
+    refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
+    have hsp := fi_split_po po 32 hmacWorkBytes n.toNat
+      (by dsimp [hmacWorkBytes, fiDigestMinOutBytes] at hnCap ⊢; omega) hcapFit
+    have hmS := hm0; rw [hsp] at hmS; let Rf := region (po + BitVec.ofNat 64 (32 + hmacWorkBytes))
+      (n.toNat - 32 - hmacWorkBytes) ⋆ bytes p1 hdr.encode ⋆ R
+    refine ctCallCond1 (cond := (len1 - 16#64).toNat < maxMsgBytes ∧ len2.toNat < maxMsgBytes)
+      (P := region po 32 ⋆ region (p1 + 16#64) (len1 - 16#64).toNat ⋆ region p2 len2.toNat ⋆
+        region (po + 32#64) hmacWorkBytes) (R := Rf) (l := l) ⟨hsub1.symm ▸ hin1Ok, hin2Ok⟩ hspec
+      (by dsimp only [Rf, hdr] at hmS ⊢; rw [hsub1]; exact sep_ac hmS) fun m1 hm1 => ?_
+    t_ct_unfold; dsimp only [Rf] at hm1; rw [hsub1] at hm1
+    have hm1M : (bytes p1 hdr.encode ⋆ region (p1 + 16#64) (len1.toNat - 16) ⋆
+        region p2 len2.toNat ⋆ (region po 32 ⋆ region (po + 32#64) hmacWorkBytes ⋆
+          region (po + BitVec.ofNat 64 (32 + hmacWorkBytes)) (n.toNat - 32 - hmacWorkBytes)) ⋆
+        R) m1 := sep_ac hm1
+    rw [← hsp] at hm1M; exact hQ1 m1 hm1M
   rcases hcases with ⟨rfl, hnCap⟩ | ⟨rfl, hnCap⟩ | ⟨rfl, hnCap⟩ | ⟨rfl, hpMax, hpMin, hnCap⟩
   · rw [decide_eq_true rfl]; refine ⟨fun _ => ?_, fun h => Bool.noConfusion h⟩
     rw [show n.ult 608#64 = false by simp [BitVec.ult, fiDigestMinOutBytes] at hnCap ⊢; omega]
@@ -1170,19 +1179,11 @@ public theorem hmacHkdfFiExec_ct : ∀ xs m tr Q X, hmacHkdfFiExecCtSpec xs m tr
     have hmS := hm0; rw [hsp] at hmS
     let Rf := region (po + BitVec.ofNat 64 (32 + sha256WorkBytes))
       (n.toNat - 32 - sha256WorkBytes) ⋆ bytes p1 hdr.encode ⋆ region p2 len2.toNat ⋆ R
-    refine wpGen_ct_call_has (fun r m1 tr1 => r = (1#64, ()) ∧
-        (region po 32 ⋆ region (p1 + 16#64) (len1 - 16#64).toNat ⋆
-          region (po + 32#64) sha256WorkBytes ⋆ Rf) m1 ∧
-        tr1 = (((((tr ++ [.branch false]) ++ [.load i64 p1]) ++ [.load i64 (p1 + 8#64)]) ++
-          [.branch true]) ++ [.branch false]) ++ [.call "sha256_hash"] ++
-          sha256HashLeak po (p1 + 16#64) (len1 - 16#64) (po + 32#64))
-      (by rw [show hmacHkdfCtEnv.call "sha256_hash" [i64, i64, i64, i64] [i64] =
-            sha256HashCtSpec from rfl]
-          dsimp only [sha256HashCtSpec, ctSpecCond1, vals, Arg.val]
-          rw [ite_eq_left (hsub1.symm ▸ hin1Ok), hsub1]
-          exact ⟨Rf, by dsimp only [Rf, hdr] at hmS ⊢; exact sep_ac hmS,
-            fun _ h => ⟨rfl, hsub1 ▸ h, rfl⟩⟩) ?_
-    rintro _ m1 _ ⟨rfl, hm1, rfl⟩; t_ct_unfold; dsimp only [Rf] at hm1; rw [hsub1] at hm1
+    refine ctCallCond1 (P := region po 32 ⋆ region (p1 + 16#64) (len1 - 16#64).toNat ⋆
+        region (po + 32#64) sha256WorkBytes) (R := Rf)
+      (l := sha256HashLeak po (p1 + 16#64) (len1 - 16#64) (po + 32#64)) (hsub1.symm ▸ hin1Ok) rfl
+      (by dsimp only [Rf, hdr] at hmS ⊢; rw [hsub1]; exact sep_ac hmS) fun m1 hm1 => ?_
+    t_ct_unfold; dsimp only [Rf] at hm1; rw [hsub1] at hm1
     have hm1M : (bytes p1 hdr.encode ⋆ region (p1 + 16#64) (len1.toNat - 16) ⋆
         region p2 len2.toNat ⋆ (region po 32 ⋆ region (po + 32#64) sha256WorkBytes ⋆
           region (po + BitVec.ofNat 64 (32 + sha256WorkBytes)) (n.toNat - 32 - sha256WorkBytes)) ⋆
@@ -1191,60 +1192,13 @@ public theorem hmacHkdfFiExec_ct : ∀ xs m tr Q X, hmacHkdfFiExecCtSpec xs m tr
     simpa [hmacHkdfFiExecLeak, List.append_assoc, BitVec.ofNat_eq_ofNat] using hQ m1 hm1M
   · rw [decide_eq_false (by decide)]; refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
     rw [decide_eq_true rfl]; refine ⟨fun _ => ?_, fun h => Bool.noConfusion h⟩
-    rw [show n.ult 608#64 = false by simp [BitVec.ult, fiDigestMinOutBytes] at hnCap ⊢; omega]
-    refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
-    have hsp := fi_split_po po 32 hmacWorkBytes n.toNat
-      (by dsimp [hmacWorkBytes, fiDigestMinOutBytes] at hnCap ⊢; omega) hcapFit
-    have hmS := hm0; rw [hsp] at hmS; let Rf := region (po + BitVec.ofNat 64 (32 + hmacWorkBytes))
-      (n.toNat - 32 - hmacWorkBytes) ⋆ bytes p1 hdr.encode ⋆ R
-    refine wpGen_ct_call_has (fun r m1 tr1 => r = (1#64, ()) ∧
-        (region po 32 ⋆ region (p1 + 16#64) (len1 - 16#64).toNat ⋆ region p2 len2.toNat ⋆
-          region (po + 32#64) hmacWorkBytes ⋆ Rf) m1 ∧
-        tr1 = ((((((tr ++ [.branch false]) ++ [.load i64 p1]) ++ [.load i64 (p1 + 8#64)]) ++
-          [.branch false]) ++ [.branch true]) ++ [.branch false]) ++ [.call "hmac_sha256"] ++
-          hmacSha256Leak po (p1 + 16#64) (len1 - 16#64) p2 len2 (po + 32#64))
-      (by rw [show hmacHkdfCtEnv.call "hmac_sha256" [i64, i64, i64, i64, i64, i64] [i64] =
-            hmacSha256CtSpec from rfl]
-          dsimp only [hmacSha256CtSpec, ctSpecCond1, vals, Arg.val]
-          rw [ite_eq_left ⟨hsub1.symm ▸ hin1Ok, hin2Ok⟩, hsub1]
-          exact ⟨Rf, by dsimp only [Rf, hdr] at hmS ⊢; exact sep_ac hmS,
-            fun _ h => ⟨rfl, hsub1 ▸ h, rfl⟩⟩) ?_
-    rintro _ m1 _ ⟨rfl, hm1, rfl⟩; t_ct_unfold; dsimp only [Rf] at hm1; rw [hsub1] at hm1
-    have hm1M : (bytes p1 hdr.encode ⋆ region (p1 + 16#64) (len1.toNat - 16) ⋆
-        region p2 len2.toNat ⋆ (region po 32 ⋆ region (po + 32#64) hmacWorkBytes ⋆
-          region (po + BitVec.ofNat 64 (32 + hmacWorkBytes)) (n.toNat - 32 - hmacWorkBytes)) ⋆
-        R) m1 := sep_ac hm1
-    rw [← hsp] at hm1M
-    simpa [hmacHkdfFiExecLeak, List.append_assoc, BitVec.ofNat_eq_ofNat] using hQ m1 hm1M
+    exact digest2 hnCap rfl fun m1 hm1 => by
+      simpa [hmacHkdfFiExecLeak, List.append_assoc, BitVec.ofNat_eq_ofNat] using hQ m1 hm1
   · rw [decide_eq_false (by decide)]; refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
     rw [decide_eq_false (by decide)]; refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
     rw [decide_eq_true rfl]; refine ⟨fun _ => ?_, fun h => Bool.noConfusion h⟩
-    rw [show n.ult 608#64 = false by simp [BitVec.ult, fiDigestMinOutBytes] at hnCap ⊢; omega]
-    refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
-    have hsp := fi_split_po po 32 hmacWorkBytes n.toNat
-      (by dsimp [hmacWorkBytes, fiDigestMinOutBytes] at hnCap ⊢; omega) hcapFit
-    have hmS := hm0; rw [hsp] at hmS; let Rf := region (po + BitVec.ofNat 64 (32 + hmacWorkBytes))
-      (n.toNat - 32 - hmacWorkBytes) ⋆ bytes p1 hdr.encode ⋆ R
-    refine wpGen_ct_call_has (fun r m1 tr1 => r = (1#64, ()) ∧
-        (region po 32 ⋆ region (p1 + 16#64) (len1 - 16#64).toNat ⋆ region p2 len2.toNat ⋆
-          region (po + 32#64) hmacWorkBytes ⋆ Rf) m1 ∧
-        tr1 = (((((((tr ++ [.branch false]) ++ [.load i64 p1]) ++ [.load i64 (p1 + 8#64)]) ++
-          [.branch false]) ++ [.branch false]) ++ [.branch true]) ++ [.branch false]) ++
-          [.call "hkdf_extract_sha256"] ++
-          hkdfExtractLeak po (p1 + 16#64) (len1 - 16#64) p2 len2 (po + 32#64))
-      (by rw [show hmacHkdfCtEnv.call "hkdf_extract_sha256" [i64, i64, i64, i64, i64, i64] [i64] =
-            hkdfExtractCtSpec from rfl]
-          dsimp only [hkdfExtractCtSpec, ctSpecCond1, vals, Arg.val]
-          rw [ite_eq_left ⟨hsub1.symm ▸ hin1Ok, hin2Ok⟩, hsub1]
-          exact ⟨Rf, by dsimp only [Rf, hdr] at hmS ⊢; exact sep_ac hmS,
-            fun _ h => ⟨rfl, hsub1 ▸ h, rfl⟩⟩) ?_
-    rintro _ m1 _ ⟨rfl, hm1, rfl⟩; t_ct_unfold; dsimp only [Rf] at hm1; rw [hsub1] at hm1
-    have hm1M : (bytes p1 hdr.encode ⋆ region (p1 + 16#64) (len1.toNat - 16) ⋆
-        region p2 len2.toNat ⋆ (region po 32 ⋆ region (po + 32#64) hmacWorkBytes ⋆
-          region (po + BitVec.ofNat 64 (32 + hmacWorkBytes)) (n.toNat - 32 - hmacWorkBytes)) ⋆
-        R) m1 := sep_ac hm1
-    rw [← hsp] at hm1M
-    simpa [hmacHkdfFiExecLeak, List.append_assoc, BitVec.ofNat_eq_ofNat] using hQ m1 hm1M
+    exact digest2 hnCap rfl fun m1 hm1 => by
+      simpa [hmacHkdfFiExecLeak, List.append_assoc, BitVec.ofNat_eq_ofNat] using hQ m1 hm1
   · rw [decide_eq_false (by decide)]; refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
     rw [decide_eq_false (by decide)]; refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
     rw [decide_eq_false (by decide)]; refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
@@ -1270,19 +1224,11 @@ public theorem hmacHkdfFiExec_ct : ∀ xs m tr Q X, hmacHkdfFiExecCtSpec xs m tr
       (n.toNat - param.toNat - hkdfExpandWorkBytes) ⋆ bytes p1 hdr.encode ⋆ R
     have hvExp : hkdfExpandValid param (len1 - 16#64) len2 :=
       ⟨hpMax, hsub1.symm ▸ hpMin, hsub1.symm ▸ hin1Ok, hin2Ok⟩
-    refine wpGen_ct_call_has (fun r m1 tr1 => r = (1#64, ()) ∧
-        (region po (param.toNat + hkdfExpandWorkBytes) ⋆
-          region (p1 + 16#64) (len1 - 16#64).toNat ⋆ region p2 len2.toNat ⋆ Rf) m1 ∧
-        tr1 = (((((((((tr ++ [.branch false]) ++ [.load i64 p1]) ++ [.load i64 (p1 + 8#64)]) ++
-          [.branch false]) ++ [.branch false]) ++ [.branch false]) ++ [.branch true]) ++
-          [.branch false]) ++ [.branch false]) ++ [.call "hkdf_expand_sha256"] ++
-          hkdfExpandLeak po param (p1 + 16#64) (len1 - 16#64) p2 len2)
-      (by rw [show hmacHkdfCtEnv.call "hkdf_expand_sha256" [i64, i64, i64, i64, i64, i64] [i64] =
-            hkdfExpandCtSpec from rfl]
-          dsimp only [hkdfExpandCtSpec, ctSpecCond1, vals, Arg.val]; rw [ite_eq_left hvExp, hsub1]
-          exact ⟨Rf, by dsimp only [Rf, hdr] at hmS ⊢; exact sep_ac hmS,
-            fun _ h => ⟨rfl, hsub1 ▸ h, rfl⟩⟩) ?_
-    rintro _ m1 _ ⟨rfl, hm1, rfl⟩; t_ct_unfold; dsimp only [Rf] at hm1; rw [hsub1] at hm1
+    refine ctCallCond1 (P := region po (param.toNat + hkdfExpandWorkBytes) ⋆
+        region (p1 + 16#64) (len1 - 16#64).toNat ⋆ region p2 len2.toNat) (R := Rf)
+      (l := hkdfExpandLeak po param (p1 + 16#64) (len1 - 16#64) p2 len2) hvExp rfl
+      (by dsimp only [Rf, hdr] at hmS ⊢; rw [hsub1]; exact sep_ac hmS) fun m1 hm1 => ?_
+    t_ct_unfold; dsimp only [Rf] at hm1; rw [hsub1] at hm1
     have hm1M : (bytes p1 hdr.encode ⋆ region (p1 + 16#64) (len1.toNat - 16) ⋆
         region p2 len2.toNat ⋆ (region po (param.toNat + hkdfExpandWorkBytes) ⋆
           region (po + BitVec.ofNat 64 (param.toNat + hkdfExpandWorkBytes))
@@ -1314,15 +1260,6 @@ public theorem hmacHkdfMod_ct_ok : ModuleOkG ObsSem.ct hmacHkdfCtEnv hmacHkdfMod
       · exact hkdfExtract_ct xs m tr Q X hc
       · exact hkdfExpand_ct xs m tr Q X hc
       · exact hmacHkdfFiExec_ct xs m tr Q X hc)
-private theorem wp_and_ct_conj_false {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
-    {args : Tup Val as} {m : Mem 64} {tr₀ : LeakTrace} {Q : Post rs} {Q_ct : PostG LeakTrace rs}
-    (hwp : f.wp hmacHkdfEnv args m Q (fun _ _ _ _ => False))
-    (hct : f.wpGen ObsSem.ct hmacHkdfCtEnv args m tr₀ Q_ct (fun _ _ _ _ _ => False)) :
-    f.wpGen (ObsSem.plain.prod ObsSem.ct) ((WpEnvG.ofEnv hmacHkdfEnv).Prod hmacHkdfCtEnv)
-      args m ((), tr₀) (fun vs m' w => Q vs m' ∧ Q_ct vs m' w.2) (fun _ _ _ _ _ => False) :=
-  Func.wpGen_conseq (ObsSem.prod_mono ObsSem.plain_mono ObsSem.ct_mono)
-    (fun _ _ _ _ _ _ _ _ h => h) hf (fun _ _ _ h => h) (fun _ _ _ _ _ h => h.1)
-    (Func.wp_and_ct_conj hf hwp hct)
 public theorem hmacSha256_isCT : Func.IsCT hmacHkdfCtEnv hmacSha256Body
       (fun (out, key, klen, msg, mlen, work) (_ : Mem 64 × (Mem 64 → Prop)) =>
         (out, key, klen, msg, mlen, work, ()))
@@ -1416,25 +1353,17 @@ public theorem hmacSha256_wp_and_ct {out key klen msg mlen work : BitVec 64}
           Eq (mbs.At msg) ⋆ Eq ((List.replicate hmacWorkBytes 0).At work) ⋆ R) m') ∧
         w.2 = tr₀ ++ hmacSha256Leak out key klen msg mlen work)
       (fun _ _ _ _ _ => False) := by
-  have hspec : hmacSha256Spec (out, key, klen, msg, mlen, work, ()) m
-      (fun r m' => r = (1#64, ()) ∧ (Eq ((hmacSha256 kbs mbs).At out) ⋆ Eq (kbs.At key) ⋆
-        Eq (mbs.At msg) ⋆ Eq ((List.replicate hmacWorkBytes 0).At work) ⋆ R) m')
-      (fun _ _ _ _ => False) := by
-    dsimp only [hmacSha256Spec]; rw [ite_eq_left ⟨hkok, hmok⟩]
-    exact ⟨kbs, mbs, R, hklen, hmlen, hm, fun _ h => ⟨rfl, h⟩⟩
-  have hwp := hmacSha256_wp hmacHkdfEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-    (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-    (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) _ m _ _ hspec
   have hr1 := sep_bytes_to_region hklen.symm (sep_ac hm :
     (Eq (kbs.At key) ⋆ (region out 32 ⋆ Eq (mbs.At msg) ⋆ region work hmacWorkBytes ⋆ R)) m)
   have hr2 := sep_bytes_to_region hmlen.symm (sep_ac hr1 :
     (Eq (mbs.At msg) ⋆ (region out 32 ⋆ region key klen.toNat ⋆ region work hmacWorkBytes ⋆ R)) m)
-  have hctSpec : hmacSha256CtSpec (out, key, klen, msg, mlen, work, ()) m tr₀
-      (fun _ _ t => t = tr₀ ++ hmacSha256Leak out key klen msg mlen work)
-      (fun _ _ _ _ _ => False) := by
-    dsimp only [hmacSha256CtSpec, ctSpecCond1]; rw [ite_eq_left ⟨hkok, hmok⟩]
-    exact ⟨R, sep_ac hr2, fun _ _ => rfl⟩
-  exact wp_and_ct_conj_false hmacSha256_wf hwp (hmacSha256_ct _ m tr₀ _ _ hctSpec)
+  exact wp_and_ct_conj_false hmacSha256_wf
+    (hmacSha256_wp hmacHkdfEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+      (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+      (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) _ m _ _
+      (by dsimp only [hmacSha256Spec]; rw [ite_eq_left ⟨hkok, hmok⟩]
+          exact ⟨kbs, mbs, R, hklen, hmlen, hm, fun _ h => ⟨rfl, h⟩⟩))
+    (hmacSha256_isCT (out, key, klen, msg, mlen, work) (m, R) tr₀ ⟨hkok, hmok, sep_ac hr2⟩)
 public theorem hmacSha256Verify_wp_and_ct {tag key klen msg mlen work : BitVec 64}
     {tbs kbs mbs : List UInt8} {R : Mem 64 → Prop} {m : Mem 64} {tr₀ : LeakTrace}
     (htlen : tbs.length = 32) (hklen : klen.toNat = kbs.length) (hmlen : mlen.toNat = mbs.length)
@@ -1450,15 +1379,6 @@ public theorem hmacSha256Verify_wp_and_ct {tag key klen msg mlen work : BitVec 6
             Eq ((List.replicate hmacVerifyWorkBytes 0).At work) ⋆ R) m') ∧
         w.2 = tr₀ ++ hmacSha256VerifyLeak tag key klen msg mlen work)
       (fun _ _ _ _ _ => False) := by
-  have hspec : hmacSha256VerifySpec (tag, key, klen, msg, mlen, work, ()) m
-      (fun r m' => r = ((if hmacSha256Verify tbs kbs mbs then 1#64 else 0#64), ()) ∧
-        (Eq (tbs.At tag) ⋆ Eq (kbs.At key) ⋆ Eq (mbs.At msg) ⋆
-          Eq ((List.replicate hmacVerifyWorkBytes 0).At work) ⋆ R) m')
-      (fun _ _ _ _ => False) := by
-    dsimp only [hmacSha256VerifySpec]; rw [ite_eq_left ⟨hkok, hmok⟩]
-    exact ⟨tbs, kbs, mbs, R, htlen, hklen, hmlen, hm, fun _ h => ⟨rfl, h⟩⟩
-  have hwp := hmacSha256Verify_wp hmacHkdfEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-    (fun _ _ _ _ h => h) _ m _ _ hspec
   have hr0 := sep_bytes_to_region htlen (sep_ac hm :
     (Eq (tbs.At tag) ⋆ (Eq (kbs.At key) ⋆ Eq (mbs.At msg) ⋆
       region work hmacVerifyWorkBytes ⋆ R)) m)
@@ -1467,12 +1387,12 @@ public theorem hmacSha256Verify_wp_and_ct {tag key klen msg mlen work : BitVec 6
   have hr2 := sep_bytes_to_region hmlen.symm (sep_ac hr1 :
     (Eq (mbs.At msg) ⋆ (region tag 32 ⋆ region key klen.toNat ⋆
       region work hmacVerifyWorkBytes ⋆ R)) m)
-  have hctSpec : hmacSha256VerifyCtSpec (tag, key, klen, msg, mlen, work, ()) m tr₀
-      (fun _ _ t => t = tr₀ ++ hmacSha256VerifyLeak tag key klen msg mlen work)
-      (fun _ _ _ _ _ => False) := by
-    dsimp only [hmacSha256VerifyCtSpec]; rw [ite_eq_left ⟨hkok, hmok⟩]
-    exact ⟨R, sep_ac hr2, fun _ _ _ => rfl⟩
-  exact wp_and_ct_conj_false hmacSha256Verify_wf hwp (hmacSha256Verify_ct _ m tr₀ _ _ hctSpec)
+  exact wp_and_ct_conj_false hmacSha256Verify_wf
+    (hmacSha256Verify_wp hmacHkdfEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+      (fun _ _ _ _ h => h) _ m _ _
+      (by dsimp only [hmacSha256VerifySpec]; rw [ite_eq_left ⟨hkok, hmok⟩]
+          exact ⟨tbs, kbs, mbs, R, htlen, hklen, hmlen, hm, fun _ h => ⟨rfl, h⟩⟩))
+    (hmacSha256Verify_isCT (tag, key, klen, msg, mlen, work) (m, R) tr₀ ⟨hkok, hmok, sep_ac hr2⟩)
 public theorem hkdfExpand_wp_and_ct {out_ws okm_len prk prk_len info info_len : BitVec 64}
     {pbs ibs : List UInt8} {R : Mem 64 → Prop} {m : Mem 64} {tr₀ : LeakTrace}
     (hv : hkdfExpandValid okm_len prk_len info_len)
@@ -1488,28 +1408,19 @@ public theorem hkdfExpand_wp_and_ct {out_ws okm_len prk prk_len info info_len : 
           Eq (pbs.At prk) ⋆ Eq (ibs.At info) ⋆ R) m') ∧
         w.2 = tr₀ ++ hkdfExpandLeak out_ws okm_len prk prk_len info info_len)
       (fun _ _ _ _ _ => False) := by
-  have hspec : hkdfExpandSpec (out_ws, okm_len, prk, prk_len, info, info_len, ()) m
-      (fun r m' => r = (1#64, ()) ∧ (Eq ((hkdfExpand pbs ibs okm_len.toNat).At out_ws) ⋆
-        Eq ((List.replicate hkdfExpandWorkBytes 0).At (out_ws + okm_len)) ⋆
-        Eq (pbs.At prk) ⋆ Eq (ibs.At info) ⋆ R) m')
-      (fun _ _ _ _ => False) := by
-    dsimp only [hkdfExpandSpec]; rw [ite_eq_left hv]
-    exact ⟨pbs, ibs, R, hplen, hilen, hm, fun _ h => ⟨rfl, h⟩⟩
-  have hwp := hkdfExpand_wp hmacHkdfEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-    (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-    (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) _ m _ _ hspec
   have hr1 := sep_bytes_to_region hplen.symm (sep_ac hm :
     (Eq (pbs.At prk) ⋆ (region out_ws (okm_len.toNat + hkdfExpandWorkBytes) ⋆
       Eq (ibs.At info) ⋆ R)) m)
   have hr2 := sep_bytes_to_region hilen.symm (sep_ac hr1 :
     (Eq (ibs.At info) ⋆ (region out_ws (okm_len.toNat + hkdfExpandWorkBytes) ⋆
       region prk prk_len.toNat ⋆ R)) m)
-  have hctSpec : hkdfExpandCtSpec (out_ws, okm_len, prk, prk_len, info, info_len, ()) m tr₀
-      (fun _ _ t => t = tr₀ ++ hkdfExpandLeak out_ws okm_len prk prk_len info info_len)
-      (fun _ _ _ _ _ => False) := by
-    dsimp only [hkdfExpandCtSpec, ctSpecCond1]; rw [ite_eq_left hv]
-    exact ⟨R, sep_ac hr2, fun _ _ => rfl⟩
-  exact wp_and_ct_conj_false hkdfExpand_wf hwp (hkdfExpand_ct _ m tr₀ _ _ hctSpec)
+  exact wp_and_ct_conj_false hkdfExpand_wf
+    (hkdfExpand_wp hmacHkdfEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+      (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+      (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) _ m _ _
+      (by dsimp only [hkdfExpandSpec]; rw [ite_eq_left hv]
+          exact ⟨pbs, ibs, R, hplen, hilen, hm, fun _ h => ⟨rfl, h⟩⟩))
+    (hkdfExpand_isCT (out_ws, okm_len, prk, prk_len, info, info_len) (m, R) tr₀ ⟨hv, sep_ac hr2⟩)
 /-! ## 3. Base-0 Fuel-Free `FastInterp.Spec6At` & `Verified6` (`hmac_hkdf_fi_exec`) -/
 @[expose] public def hmacHkdfFiPre (bs1 bs2 : List UInt8) (n : Nat) : Prop :=
   ∃ (mode param : BitVec 64) (in1 : List UInt8),

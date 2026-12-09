@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Crypto.Sha256.Program
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.SemExt.CT
+import LeanQbe.T.Examples.Crypto.CtKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.WfLemmas
@@ -37,6 +38,7 @@ namespace LeanQbe.T.Examples.Crypto.Sha256
 
 open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.SemExt LeanQbe.T.C0Grind LeanQbe.T.LimbGrind
+open LeanQbe.T.Examples.Crypto.CtKit
 open scoped LeanQbe.T.C0Grind LeanQbe.T.LimbGrind
 
 /-! ## 1. `bswapBits` Equivalence & Little-Endian `i32` Byte Marshaling -/
@@ -885,72 +887,6 @@ public structure Sha256Sec where
             Q () m' (tr ++ loadK8Leak out batch.toNat)
     | _, _, _ => fun _ _ _ _ _ => False
 
-private theorem wpGen_loop_group {W : Type} {S : ObsSem W} {Γ : WpEnvG W} {rs ts : List Ty}
-    {Q : PostG W rs} {X : XPostG W} {m : Mem 64} {w : W}
-    {bodies : Tup (ContG W) [ts] → Blocks Val (ContG W) rs [ts]}
-    {entry : Tup (ContG W) [ts] → Expr Val (ContG W) rs}
-    (Inv : Nat → Tup Val ts → Mem 64 → W → Prop)
-    (hbody : ∀ (J : ContG W ts) n xs m' w',
-      (∀ n' ys m'' w'', n' < n → Inv n' ys m'' w'' → J ys m'' w'') →
-      Inv n xs m' w' →
-      wpGen S Γ Q X (Blocks.get (bodies (J, ())) .here xs) m' w')
-    (hentry : ∀ (J : ContG W ts),
-      (∀ n xs m' w', Inv n xs m' w' → J xs m' w') →
-      wpGen S Γ Q X (entry (J, ())) m w) :
-    wpGen S Γ Q X (.group (sig := [ts]) bodies entry) m w := by
-  dsimp only [wpGen]
-  intro Js hc
-  rcases Js with ⟨J, ⟨⟩⟩
-  cases hcons : bodies (J, ()) with
-  | cons b bs =>
-    have hc' : ∀ xs m' w', wpGen S Γ Q X (b xs) m' w' → J xs m' w' := by
-      rw [hcons] at hc; exact hc.1
-    apply hentry J
-    intro n
-    induction n using Nat.strongRecOn with
-    | _ n ih =>
-      intro xs m' w' hinv
-      refine hc' xs m' w' ?_
-      have hb := hbody J n xs m' w' (fun n' ys m'' w'' h => ih n' h ys m'' w'') hinv
-      simpa [hcons] using hb
-
-private theorem wpGen_join_group {W : Type} {S : ObsSem W} {Γ : WpEnvG W} {rs ts : List Ty}
-    {Q : PostG W rs} {X : XPostG W} {m : Mem 64} {w : W}
-    {bodies : Tup (ContG W) [ts] → Blocks Val (ContG W) rs [ts]}
-    {entry : Tup (ContG W) [ts] → Expr Val (ContG W) rs}
-    (P : Tup Val ts → Mem 64 → W → Prop)
-    (hbody : ∀ (J : ContG W ts) xs m' w',
-      P xs m' w' → wpGen S Γ Q X (Blocks.get (bodies (J, ())) .here xs) m' w')
-    (hentry : ∀ (J : ContG W ts),
-      (∀ xs m' w', P xs m' w' → J xs m' w') → wpGen S Γ Q X (entry (J, ())) m w) :
-    wpGen S Γ Q X (.group (sig := [ts]) bodies entry) m w :=
-  wpGen_loop_group (fun _ => P) (fun J _ xs m' w' _ h => hbody J xs m' w' h)
-    fun J hJ => hentry J (hJ 0)
-
-private theorem wpGen_loop_break_group {W : Type} {S : ObsSem W} {Γ : WpEnvG W}
-    {rs brkTs lpTs : List Ty} {Q : PostG W rs} {X : XPostG W} {m : Mem 64} {w : W}
-    {outerBodies : Tup (ContG W) [brkTs] → Blocks Val (ContG W) rs [brkTs]}
-    {innerBodies : Tup (ContG W) [brkTs] → Tup (ContG W) [lpTs] → Blocks Val (ContG W) rs [lpTs]}
-    {innerEntry : Tup (ContG W) [brkTs] → Tup (ContG W) [lpTs] → Expr Val (ContG W) rs}
-    (BrkPost : Tup Val brkTs → Mem 64 → W → Prop)
-    (Inv : Nat → Tup Val lpTs → Mem 64 → W → Prop)
-    (hafter : ∀ (B : ContG W brkTs) xs m' w', BrkPost xs m' w' →
-      wpGen S Γ Q X (Blocks.get (outerBodies (B, ())) .here xs) m' w')
-    (hbody : ∀ (B : ContG W brkTs) (L : ContG W lpTs) n xs m' w',
-      (∀ r m'' w'', BrkPost r m'' w'' → B r m'' w'') →
-      (∀ n' ys m'' w'', n' < n → Inv n' ys m'' w'' → L ys m'' w'') →
-      Inv n xs m' w' →
-      wpGen S Γ Q X (Blocks.get (innerBodies (B, ()) (L, ())) .here xs) m' w')
-    (hentry : ∀ (B : ContG W brkTs) (L : ContG W lpTs),
-      (∀ r m'' w'', BrkPost r m'' w'' → B r m'' w'') →
-      (∀ n xs m'' w'', Inv n xs m'' w'' → L xs m'' w'') →
-      wpGen S Γ Q X (innerEntry (B, ()) (L, ())) m w) :
-    wpGen S Γ Q X (.group (sig := [brkTs]) outerBodies
-      (fun oJs => .group (sig := [lpTs]) (innerBodies oJs) (innerEntry oJs))) m w :=
-  wpGen_join_group BrkPost hafter fun B hB =>
-    wpGen_loop_group Inv (fun L n xs m' w' hL hinv => hbody B L n xs m' w' hB hL hinv)
-      fun L hL => hentry B L hB hL
-
 private theorem loadWordK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
     {base : BitVec 64} {xs : List Word} {R : Mem 64 → Prop} (idx : Nat)
@@ -958,9 +894,7 @@ private theorem loadWordK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {k : Word → Expr Val (ContG LeakTrace) rs}
     (hk : ∀ v, wpGen ObsSem.ct Γ Q X (k v) m (tr ++ loadWordLeak base idx)) :
     wpGen ObsSem.ct Γ Q X (loadWordK base idx k) m tr := by
-  dsimp only [loadWordK, wpGen, op2, Op.wp, OpCode.wp, vals, Arg.val, lift2,
-    ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat]
-  simp only [Bool.not_false, true_and]
+  dsimp only [loadWordK]; t_ct_unfold
   exact ⟨xs[idx], loadVal_array (t := i32) (by decide) hi hm, hk _⟩
 
 private theorem storeWordK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
@@ -971,29 +905,17 @@ private theorem storeWordK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     (hk : ∀ m', (array (t := i32) base (xs.set idx v) ⋆ R) m' →
       wpGen ObsSem.ct Γ Q X k m' (tr ++ storeWordLeak base idx)) :
     wpGen ObsSem.ct Γ Q X (storeWordK base idx v k) m tr := by
-  dsimp only [storeWordK, wpGen, op2, Op.wp, OpCode.wp, vals, Arg.val, lift2,
-    ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat]
-  simp only [Bool.not_false, true_and]
+  dsimp only [storeWordK]; t_ct_unfold
   obtain ⟨hok, hm'⟩ := store_array (t := i32) v (by decide) hi hm
   exact ⟨hok, hk _ hm'⟩
-
-private theorem stepCall_ct {Γ : WpEnvG LeakTrace} {as bs rs : List Ty}
-    {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
-    (f : Sym) (args : Tup (Arg Val) as) {k : Tup Val bs → Expr Val (ContG LeakTrace) rs}
-    (P : PostG LeakTrace bs)
-    (hcall : Γ.call f as bs (vals args) m (tr ++ [.call f]) P (fun _ _ _ _ _ => False))
-    (hk : ∀ r m' tr', P r m' tr' → wpGen ObsSem.ct Γ Q X (k r) m' tr') :
-    wpGen ObsSem.ct Γ Q X (.call f (as := as) (bs := bs) args k) m tr :=
-  ⟨P, fun _ _ _ _ _ => False, hcall, hk, fun _ _ _ _ _ hf => False.elim hf⟩
 
 private theorem stepLet_ct {Γ : WpEnvG LeakTrace} {r₀ : Ty} {lrs rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
     (op : Op Val (r₀ :: lrs)) {k : Tup Val (r₀ :: lrs) → Expr Val (ContG LeakTrace) rs}
     {r : Tup Val (r₀ :: lrs)} (hdoit : OpCode.isDoitSafe op.code = true)
-    (hwp : op.wp (fun v => v = r))
-    (hk : wpGen ObsSem.ct Γ Q X (k r) m tr) :
+    (hwp : op.wp (fun v => v = r)) (hk : wpGen ObsSem.ct Γ Q X (k r) m tr) :
     wpGen ObsSem.ct Γ Q X (.let_ op k) m tr := by
-  dsimp only [wpGen, ObsSem.ct, Op.wp] at hwp ⊢
+  rw [wpGen_ct_let]
   exact OpCode.wp_mono op.code (vals op.args) (fun v (hv : v = r) => hv ▸ ⟨hdoit, hk⟩) hwp
 
 private theorem storeK8BatchK_ct {Γ : WpEnvG LeakTrace} {Q : PostG LeakTrace []}
@@ -1013,14 +935,8 @@ private theorem storeK8BatchK_ct {Γ : WpEnvG LeakTrace} {Q : PostG LeakTrace []
   refine stepLet_ct _ rfl rfl (storeWordK_ct 5 _ (by simp [hout]) hm5 fun m6 hm6 => ?_)
   refine stepLet_ct _ rfl rfl (storeWordK_ct 6 _ (by simp [hout]) hm6 fun m7 hm7 => ?_)
   refine stepLet_ct _ rfl rfl (storeWordK_ct 7 _ (by simp [hout]) hm7 fun m8 hm8 => ?_)
-  dsimp only [wpGen, vals]
-  have htr : tr ++ storeWordLeak out 0 ++ storeWordLeak out 1 ++ storeWordLeak out 2 ++
-      storeWordLeak out 3 ++ storeWordLeak out 4 ++ storeWordLeak out 5 ++
-      storeWordLeak out 6 ++ storeWordLeak out 7 =
-      tr ++ (List.range 8).flatMap (storeWordLeak out) := by
-    simp [List.range_succ, List.append_assoc]
-  rw [htr]
-  exact hQ _ m8 (by simp [hout]) hm8
+  t_ct_unfold
+  simpa [List.range_succ, List.append_assoc] using hQ _ m8 (by simp [hout]) hm8
 
 /-- `sha256LoadK8` satisfies its DOIT constant-time contract in `sha256CtEnv`. -/
 public theorem sha256LoadK8_ct_sound (Γ : WpEnvG LeakTrace) :
@@ -1035,9 +951,7 @@ public theorem sha256LoadK8_ct_sound (Γ : WpEnvG LeakTrace) :
       wpGen ObsSem.ct Γ Q X
         (.let_ (Op.mk (.cmp .ult i32 .bool (by decide)) (.var c, .imm n, ()))
           fun (b, ()) => .jnz (.var b) t e) m tr' := by
-    intro c n t e tr' h
-    dsimp only [wpGen, Op.wp, OpCode.wp, vals, Arg.val, liftCmp, CmpOp.evalBits,
-      ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat]
+    intro c n t e tr' h; t_ct_unfold; dsimp only [CmpOp.evalBits]
     cases hc : c.ult n <;> simp [hc] at h ⊢ <;> exact h
   rcases batch_lt8_cases hlt8 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     (repeat (apply hjnz; first | rw [ite_eq_left (by decide)] | rw [ite_eq_right (by decide)]);
@@ -1051,10 +965,7 @@ private theorem roundDynK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
       Expr Val (ContG LeakTrace) rs)
     (hk : ∀ a' b' c' d' e' f' g' h', wpGen ObsSem.ct Γ Q X (k a' b' c' d' e' f' g' h') m tr) :
     wpGen ObsSem.ct Γ Q X (roundDynK a b c d e f g h kt w k) m tr := by
-  dsimp only [roundDynK, wpGen, op2, Op.wp, OpCode.wp, vals, Arg.val, lift2,
-    ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat, Ty.isFloatTree]
-  simp only [Bool.not_false, Bool.false_eq_true, ↓reduceIte, true_and]
-  exact hk _ _ _ _ _ _ _ _
+  dsimp only [roundDynK]; t_ct_unfold; exact hk _ _ _ _ _ _ _ _
 
 private theorem loadStateK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace}
@@ -1075,12 +986,7 @@ private theorem loadStateK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
   refine loadWordK_ct 5 (by omega) hm fun h5 => ?_
   refine loadWordK_ct 6 (by omega) hm fun h6 => ?_
   refine loadWordK_ct 7 (by omega) hm fun h7 => ?_
-  have htr : tr ++ loadWordLeak state 0 ++ loadWordLeak state 1 ++ loadWordLeak state 2 ++
-      loadWordLeak state 3 ++ loadWordLeak state 4 ++ loadWordLeak state 5 ++
-      loadWordLeak state 6 ++ loadWordLeak state 7 = tr ++ loadStateLeak state := by
-    simp [loadStateLeak, List.range_succ, List.append_assoc]
-  rw [htr]
-  exact hk h0 h1 h2 h3 h4 h5 h6 h7
+  simpa [loadStateLeak, List.range_succ, List.append_assoc] using hk h0 h1 h2 h3 h4 h5 h6 h7
 
 private theorem addStoreWordK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace}
@@ -1098,17 +1004,12 @@ private theorem addStoreWordK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
   have hmSt : (array (t := i32) state stWords ⋆ (array (t := i32) out outWords ⋆ R)) m :=
     sep_ac hm
   refine loadWordK_ct idx (by omega) hmSt fun h => ?_
-  dsimp only [wpGen, op2, Op.wp, OpCode.wp, vals, Arg.val, lift2,
-    ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat]
-  simp only [Bool.not_false, true_and]
+  t_ct_unfold
   have hmOut : (array (t := i32) out outWords ⋆ (array (t := i32) state stWords ⋆ R)) m :=
     sep_ac hm
   refine storeWordK_ct idx (v + h) (by omega) hmOut fun m' hm' => ?_
-  have htr : tr ++ loadWordLeak state idx ++ storeWordLeak out idx =
-      tr ++ (loadWordLeak state idx ++ storeWordLeak out idx) := by
-    simp [List.append_assoc]
-  rw [htr]
-  exact hk (outWords.set idx (v + h)) m' (by rw [List.length_set]; exact hout) (sep_ac hm')
+  simpa [List.append_assoc] using
+    hk (outWords.set idx (v + h)) m' (by rw [List.length_set]; exact hout) (sep_ac hm')
 
 private theorem finishStateK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace}
@@ -1131,18 +1032,7 @@ private theorem finishStateK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
   refine addStoreWordK_ct 5 (by decide) ho5 hst f hm5 fun o6 m6 ho6 hm6 => ?_
   refine addStoreWordK_ct 6 (by decide) ho6 hst g hm6 fun o7 m7 ho7 hm7 => ?_
   refine addStoreWordK_ct 7 (by decide) ho7 hst h hm7 fun o8 m8 ho8 hm8 => ?_
-  have htr : tr ++ (loadWordLeak state 0 ++ storeWordLeak out 0) ++
-      (loadWordLeak state 1 ++ storeWordLeak out 1) ++
-      (loadWordLeak state 2 ++ storeWordLeak out 2) ++
-      (loadWordLeak state 3 ++ storeWordLeak out 3) ++
-      (loadWordLeak state 4 ++ storeWordLeak out 4) ++
-      (loadWordLeak state 5 ++ storeWordLeak out 5) ++
-      (loadWordLeak state 6 ++ storeWordLeak out 6) ++
-      (loadWordLeak state 7 ++ storeWordLeak out 7) =
-      tr ++ finishStateLeak out state := by
-    simp [finishStateLeak, List.range_succ, List.append_assoc]
-  rw [htr]
-  exact hk o8 m8 ho8 hm8
+  simpa [finishStateLeak, List.range_succ, List.append_assoc] using hk o8 m8 ho8 hm8
 
 private theorem in1RangeLeak_snoc (out block work : BitVec 64) (b j : Nat) (hj : j < 8) :
     in1RangeLeak out block work b 0 (j + 1) =
@@ -1182,7 +1072,7 @@ private theorem stepLoadK8_ct {rs : List Ty} {Q : PostG LeakTrace rs} {X : XPost
         (.var out, .var (BitVec.ofNat 32 b), ()) k) m trB := by
   have hbn : (BitVec.ofNat 32 b).toNat = b := by
     rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
-  refine stepCall_ct _ _ (fun () mK trK =>
+  refine wpGen_ct_call_has (fun () mK trK =>
       trK = trB ++ [.call "sha256_load_k8"] ++ loadK8Leak out b ∧
       ∃ outK : List Word, outK.length = 8 ∧
         sha256BufMem out state block work outK stW blkW workB R mK) ?_
@@ -1219,7 +1109,7 @@ public theorem sha256Compress_isCT :
   refine loadStateK_ct (by simp [State.toWords]) hmSt fun h0 h1 h2 h3 h4 h5 h6 h7 => ?_
   let trS := tr₀ ++ loadStateLeak pub.state
   -- Phase 1 outer loop (@b1)
-  refine wpGen_loop_break_group
+  refine wpGen_ct_loop_break_group
     (fun _ m1 tr1 =>
       tr1 = trS ++ b1RangeLeak pub.out pub.block pub.work 0 2 ∧
       ∃ out1 work1 : List Word, out1.length = 8 ∧ work1.length = 16 ∧
@@ -1235,7 +1125,7 @@ public theorem sha256Compress_isCT :
       ⟨htr1, out1, work1, hout1, hwork1, hm1⟩
     dsimp only [Blocks.get_here]
     let trB1 := trS ++ b1RangeLeak pub.out pub.block pub.work 0 2
-    refine wpGen_loop_break_group
+    refine wpGen_ct_loop_break_group
       (fun _ m2 tr2 =>
         tr2 = trB1 ++ b2RangeLeak pub.out pub.work 2 6 ∧
         ∃ out2 work2 : List Word, out2.length = 8 ∧ work2.length = 16 ∧
@@ -1254,7 +1144,7 @@ public theorem sha256Compress_isCT :
         unfold sha256BufMem at hm2; exact sep_ac hm2
       refine finishStateK_ct hout2 (by simp [State.toWords]) hmFin
         fa fb fc fd fe ff fg fh fun _ m3 _ _ => ?_
-      dsimp only [wpGen]; rw [htr2]
+      t_ct_unfold; rw [htr2]
       simp [trB1, trS, sha256PubLeak, List.append_assoc]
     · -- Body of @b2 (`2 ≤ b < 8`)
       rintro B2 L2 rem2 ⟨a2, b2, c2, d2, e2, f2, g2, h2, batch2, ⟨⟩⟩ mB trB hB2 hL2
@@ -1263,7 +1153,7 @@ public theorem sha256Compress_isCT :
       refine stepLoadK8_ct b hb8 houtB hmB fun outK mK trK htrK houtK hmK => ?_
       refine stepLet_ct _ rfl rfl ?_
       -- Inner loop @in2
-      refine wpGen_loop_break_group
+      refine wpGen_ct_loop_break_group
         (fun _ mIn trIn =>
           trIn = trK ++ in2RangeLeak pub.out pub.work b 0 8 ∧
           ∃ workIn : List Word, workIn.length = 16 ∧
@@ -1276,11 +1166,11 @@ public theorem sha256Compress_isCT :
         ?_ ?_ ?_
       · -- After @in2
         rintro _ ⟨na, nb, nc, nd, ne, nf, ng, nh, ⟨⟩⟩ mIn trIn ⟨htrIn, workIn, hworkIn, hmIn⟩
-        dsimp only [Blocks.get_here, wpGen, op2, Op.wp, OpCode.wp, vals, Arg.val, lift2,
-          liftCmp, CmpOp.evalBits, OpCode.isDoitSafe, Ty.hasFloat]
-        rw [add_u32_nat b (c := 1) 1 (by omega), bv32_ult_decide (b + 1) (k := 8) 8 (by omega)]
+        t_ct_unfold; dsimp only [CmpOp.evalBits]
+        rw [add_u32_nat b (c := 1) 1#32 (by omega),
+          bv32_ult_decide (b + 1) (k := 8) 8#32 (by omega)]
         have hsp := b2RangeLeak_snoc pub.out pub.work b hb2 hb8
-        refine ⟨rfl, rfl, fun hlt => ?_, fun hge => ?_⟩
+        refine ⟨fun hlt => ?_, fun hge => ?_⟩
         · have hb1lt : b + 1 < 8 := of_decide_eq_true hlt
           refine hL2 (8 - (b + 1)) _ mIn _ (by omega)
             ⟨b + 1, by omega, hb1lt, rfl, rfl, ?_, outK, workIn, houtK, hworkIn, hmIn⟩
@@ -1302,19 +1192,15 @@ public theorem sha256Compress_isCT :
             (array (t := i32) pub.out outK ⋆ array (t := i32) pub.state init.toWords ⋆
               array (t := i32) pub.block raw ⋆ R)) mJ := by
             unfold sha256BufMem at hmJ; exact sep_ac hmJ
-        have hz32 : (32 : Nat) ≤ 64 := by decide
-        dsimp only [wpGen, op1, op2, Op.wp, OpCode.wp, vals, Arg.val, lift2,
-          ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat, Ty.isFloatTree]
-        simp only [hz32, Bool.not_false, Bool.false_eq_true, ↓reduceIte, true_and,
-          show (2 : BitVec 64).toNat % 64 = 2 from rfl,
-          show (3 : BitVec 32).toNat % 32 = 3 from rfl]
+        t_ct_unfold; simp only [show (2#64).toNat % 64 = 2 from rfl,
+          show (3#32).toNat % 32 = 3 from rfl, show 15#32 = (15 : Word) from rfl]
         rw [zext32_shl2_nat jn (by omega), shl3_add_u32_nat b jn hb8 hjn8,
           and15_u32 t (by omega), zext32_shl2_nat (t % 16) (by omega),
-          add_u32_nat t (c := 9) 9 (by omega), and15_u32 (t + 9) (by omega),
+          add_u32_nat t (c := 9) 9#32 (by omega), and15_u32 (t + 9) (by omega),
           zext32_shl2_nat ((t + 9) % 16) (by omega),
-          add_u32_nat t (c := 1) 1 (by omega), and15_u32 (t + 1) (by omega),
+          add_u32_nat t (c := 1) 1#32 (by omega), and15_u32 (t + 1) (by omega),
           zext32_shl2_nat ((t + 1) % 16) (by omega),
-          add_u32_nat t (c := 14) 14 (by omega), and15_u32 (t + 14) (by omega),
+          add_u32_nat t (c := 14) 14#32 (by omega), and15_u32 (t + 14) (by omega),
           zext32_shl2_nat ((t + 14) % 16) (by omega)]
         refine ⟨outK[jn]'(by omega), loadVal_array hb32 (by omega) hmOutJ,
           workJ[t % 16]'(by omega), loadVal_array hb32 (by omega) hmWrkJ,
@@ -1323,11 +1209,11 @@ public theorem sha256Compress_isCT :
           workJ[(t + 14) % 16]'(by omega), loadVal_array hb32 (by omega) hmWrkJ, ?_⟩
         obtain ⟨hokW, hmJ'⟩ := store_array (t := i32) (i := t % 16) _ hb32 (by omega) hmWrkJ
         refine ⟨hokW, roundDynK_ct ca cb cc cd ce cf cg ch _ _ _ fun a1 b1 c1 d1 e1 f1 g1 h1 => ?_⟩
-        dsimp only [wpGen, op2, Op.wp, OpCode.wp, vals, Arg.val, lift2, liftCmp, CmpOp.evalBits,
-          OpCode.isDoitSafe, Ty.hasFloat]
-        rw [add_u32_nat jn (c := 1) 1 (by omega), bv32_ult_decide (jn + 1) (k := 8) 8 (by omega)]
+        t_ct_unfold; dsimp only [CmpOp.evalBits]
+        rw [add_u32_nat jn (c := 1) 1#32 (by omega),
+          bv32_ult_decide (jn + 1) (k := 8) 8#32 (by omega)]
         have hsp := in2RangeLeak_snoc pub.out pub.work b jn hjn8
-        refine ⟨rfl, rfl, fun hlt => ?_, fun hge => ?_⟩
+        refine ⟨fun hlt => ?_, fun hge => ?_⟩
         · have hj1 : jn + 1 < 8 := of_decide_eq_true hlt
           refine hLI2 (8 - (jn + 1)) _ _ _ (by omega)
             ⟨jn + 1, hj1, rfl, rfl, ?_, workJ.set (t % 16) _, by simp [hworkJ],
@@ -1355,7 +1241,7 @@ public theorem sha256Compress_isCT :
     refine stepLoadK8_ct b (by omega) houtB hmB fun outK mK trK htrK houtK hmK => ?_
     refine stepLet_ct _ rfl rfl ?_
     -- Inner loop @in1
-    refine wpGen_loop_break_group
+    refine wpGen_ct_loop_break_group
       (fun _ mIn trIn =>
         trIn = trK ++ in1RangeLeak pub.out pub.block pub.work b 0 8 ∧
         ∃ workIn : List Word, workIn.length = 16 ∧
@@ -1368,10 +1254,9 @@ public theorem sha256Compress_isCT :
       ?_ ?_ ?_
     · -- After @in1
       rintro _ ⟨na, nb, nc, nd, ne, nf, ng, nh, ⟨⟩⟩ mIn trIn ⟨htrIn, workIn, hworkIn, hmIn⟩
-      dsimp only [Blocks.get_here, wpGen, op2, Op.wp, OpCode.wp, vals, Arg.val, lift2,
-        liftCmp, CmpOp.evalBits, OpCode.isDoitSafe, Ty.hasFloat]
-      rw [add_u32_nat b (c := 1) 1 (by omega), bv32_ult_decide (b + 1) (k := 2) 2 (by omega)]
-      refine ⟨rfl, rfl, fun hlt => ?_, fun hge => ?_⟩
+      t_ct_unfold; dsimp only [CmpOp.evalBits]
+      rw [add_u32_nat b (c := 1) 1#32 (by omega), bv32_ult_decide (b + 1) (k := 2) 2#32 (by omega)]
+      refine ⟨fun hlt => ?_, fun hge => ?_⟩
       · have hb1lt : b + 1 < 2 := of_decide_eq_true hlt
         have hb0 : b = 0 := by omega
         subst hb0
@@ -1399,25 +1284,19 @@ public theorem sha256Compress_isCT :
           (array (t := i32) pub.out outK ⋆ array (t := i32) pub.state init.toWords ⋆
             array (t := i32) pub.block raw ⋆ R)) mJ := by
             unfold sha256BufMem at hmJ; exact sep_ac hmJ
-      have hz32 : (32 : Nat) ≤ 64 := by decide
-      dsimp only [wpGen, op1, op2, Op.wp, OpCode.wp, vals, Arg.val, lift1, lift2,
-        ObsSem.ct, OpCode.isDoitSafe, Ty.hasFloat, Ty.bswapOk]
-      have hmod8 : (32 % 8 == 0) = true := rfl
-      simp only [hz32, hmod8, Bool.not_true, Bool.not_false, Bool.false_eq_true,
-        ↓reduceIte, true_and,
-        show (2 : BitVec 64).toNat % 64 = 2 from rfl,
-        show (3 : BitVec 32).toNat % 32 = 3 from rfl]
+      t_ct_unfold; simp only [show (2#64).toNat % 64 = 2 from rfl,
+        show (3#32).toNat % 32 = 3 from rfl]
       rw [zext32_shl2_nat jn (by omega), shl3_add_u32_nat b jn (by omega) hjn8,
         zext32_shl2_nat t (by omega)]
       refine ⟨outK[jn]'(by omega), loadVal_array hb32 (by omega) hmOutJ,
         raw[t]'(by omega), loadVal_array hb32 (by omega) hmBlkJ, ?_⟩
       obtain ⟨hokW, hmJ'⟩ := store_array (t := i32) (i := t) _ hb32 (by omega) hmWrkJ
       refine ⟨hokW, roundDynK_ct ca cb cc cd ce cf cg ch _ _ _ fun a1 b1 c1 d1 e1 f1 g1 h1 => ?_⟩
-      dsimp only [wpGen, op2, Op.wp, OpCode.wp, vals, Arg.val, lift2, liftCmp, CmpOp.evalBits,
-        OpCode.isDoitSafe, Ty.hasFloat]
-      rw [add_u32_nat jn (c := 1) 1 (by omega), bv32_ult_decide (jn + 1) (k := 8) 8 (by omega)]
+      t_ct_unfold; dsimp only [CmpOp.evalBits]
+      rw [add_u32_nat jn (c := 1) 1#32 (by omega),
+        bv32_ult_decide (jn + 1) (k := 8) 8#32 (by omega)]
       have hsp := in1RangeLeak_snoc pub.out pub.block pub.work b jn hjn8
-      refine ⟨rfl, rfl, fun hlt => ?_, fun hge => ?_⟩
+      refine ⟨fun hlt => ?_, fun hge => ?_⟩
       · have hj1 : jn + 1 < 8 := of_decide_eq_true hlt
         refine hLI1 (8 - (jn + 1)) _ _ _ (by omega)
           ⟨jn + 1, hj1, rfl, rfl, ?_, workJ.set t _, by simp [hworkJ],
@@ -1466,23 +1345,16 @@ public theorem sha256Compress_wp_and_ct
         w.2 = sha256PubLeak pub)
       (fun _ _ _ _ _ => False) := by
   rcases hv with ⟨hout, hblk, hwork, hm⟩
-  have hwp : sha256Compress.wp sha256Env (pub.out, pub.state, pub.block, pub.work, ()) sec.m
-      (fun (rc, ()) m' => rc = 0#64 ∧ ∃ work' : List UInt8, work'.length = 64 ∧
-        (Eq ((compressBytes sec.init sec.blk).toLEBytes.At pub.out) ⋆
-          Eq (sec.init.toLEBytes.At pub.state) ⋆
-          Eq (sec.blk.At pub.block) ⋆ Eq (work'.At pub.work) ⋆ sec.R) m')
-      (fun _ _ _ _ => False) :=
-    sha256Compress_correct sha256Env (fun _ _ _ _ h => h)
+  exact wp_and_ct_conj_false sha256Compress_wf
+    (Q := fun (rc, ()) m' => rc = 0#64 ∧ ∃ work' : List UInt8, work'.length = 64 ∧
+      (Eq ((compressBytes sec.init sec.blk).toLEBytes.At pub.out) ⋆
+        Eq (sec.init.toLEBytes.At pub.state) ⋆
+        Eq (sec.blk.At pub.block) ⋆ Eq (work'.At pub.work) ⋆ sec.R) m')
+    (Q_ct := fun _ _ tr => tr = sha256PubLeak pub)
+    (sha256Compress_correct sha256Env (fun _ _ _ _ h => h)
       (pub.out, pub.state, pub.block, pub.work, ()) sec.m _ _
       ⟨sec.init, sec.out0, sec.blk, sec.work0, sec.R, hout, hblk, hwork, hm,
-        fun work' _ hw' hm' => ⟨rfl, work', hw', hm'⟩⟩
-  have hct := sha256Compress_isCT pub sec [] ⟨hout, hblk, hwork, hm⟩
-  simp only [List.nil_append] at hct
-  have hcomb := Func.wp_and_ct_conj sha256Compress_wf hwp hct
-  exact Func.wpGen_conseq (ObsSem.prod_mono ObsSem.plain_mono ObsSem.ct_mono)
-    (fun _ _ _ _ _ _ _ _ h => h) sha256Compress_wf
-    (fun _ _ _ h => h)
-    (fun _ _ _ _ _ ⟨hf, _⟩ => False.elim hf)
-    hcomb
+        fun work' _ hw' hm' => ⟨rfl, work', hw', hm'⟩⟩)
+    (by simpa only [List.nil_append] using sha256Compress_isCT pub sec [] ⟨hout, hblk, hwork, hm⟩)
 
 end LeanQbe.T.Examples.Crypto.Sha256

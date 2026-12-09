@@ -6,6 +6,7 @@ module
 public import LeanQbe.T.Notation
 public import LeanQbe.T.Module
 public import LeanQbe.T.Examples.Crypto.HmacHkdf.Spec
+public import LeanQbe.T.Examples.Crypto.CtKit
 public import LeanQbe.T.Examples.FastInterp.KitLemmas
 public import LeanQbe.T.SemExt.CT
 public import LeanQbe.T.Logic.Bytes
@@ -23,6 +24,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Crypto.HmacHkdf
 open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.SemExt LeanQbe.T.Examples.FastInterp
+open LeanQbe.T.Examples.Crypto.CtKit
 /-! ## 2. PHOAS Code Combinators & Low-Level Constant-Time Helpers -/
 
 @[expose] public def initKRangeK {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
@@ -614,46 +616,6 @@ public theorem hkdfExtract_doitSafe : fnIsDoitSafe hkdfExtractFn = true := by t_
 public theorem hkdfExpand_doitSafe : fnIsDoitSafe hkdfExpandFn = true := by t_kernel_rfl
 /-- Static DOIT safety: every procedure in `hmacHkdfMod` uses exclusively data-oblivious opcodes. -/
 public theorem hmacHkdf_all_doitSafe : hmacHkdfMod.fns.all fnIsDoitSafe = true := by t_kernel_rfl
-private theorem region_slice (a : BitVec 64) {off slice len : Nat}
-    (h1 : off + slice ≤ len) (h2 : len ≤ 2 ^ 64) :
-    region a len = (region a off ⋆ region (a + BitVec.ofNat 64 off) slice ⋆
-      region (a + BitVec.ofNat 64 (off + slice)) (len - off - slice)) := by
-  have hs1 : region a (off + (len - off)) =
-      region a off ⋆ region (a + BitVec.ofNat 64 off) (len - off) := region_split (by omega)
-  have hs2 : region (a + BitVec.ofNat 64 off) (slice + (len - off - slice)) =
-      region (a + BitVec.ofNat 64 off) slice ⋆
-        region (a + BitVec.ofNat 64 (off + slice)) (len - off - slice) := by
-    rw [region_split (by omega), bv_add_ofNat_add]
-  rw [show off + (len - off) = len by omega] at hs1
-  rw [show slice + (len - off - slice) = len - off by omega] at hs2; rw [hs1, hs2]; ac_rfl
-private theorem load_region_bits {b : Nat} {base : BitVec 64} {len off : Nat}
-    {R : Mem 64 → Prop} {m : Mem 64} (hb : (Ty.bits (8 * b)).bytes ≤ 2 ^ 64)
-    (hoff : off + b ≤ len) (hlen : len ≤ 2 ^ 64) (hm : (region base len ⋆ R) m) :
-    ∃ v : BitVec (8 * b), loadVal m (.bits (8 * b)) (base + BitVec.ofNat 64 off) = some v := by
-  rw [region_slice base hoff hlen] at hm
-  have hmC := sep_mono (fun _ hf => region_to_cell_bits (b := b) hf)
-    (sep_ac hm : (region (base + BitVec.ofNat 64 off) b ⋆
-      (region base off ⋆ region (base + BitVec.ofNat 64 (off + b)) (len - off - b) ⋆ R)) m)
-  rw [sep_ex_l] at hmC; obtain ⟨v, hv⟩ := hmC; exact ⟨v, loadVal_cell (t := .bits (8 * b)) hb hv⟩
-private theorem store_region_bits {b : Nat} {base : BitVec 64} {len off : Nat}
-    (v : BitVec (8 * b)) {R : Mem 64 → Prop} {m : Mem 64} (hb : (Ty.bits (8 * b)).bytes ≤ 2 ^ 64)
-    (hoff : off + b ≤ len) (hlen : len ≤ 2 ^ 64) (hm : (region base len ⋆ R) m) :
-    storeOk m (.bits (8 * b)) (base + BitVec.ofNat 64 off) ∧
-      (region base len ⋆ R) (storeMem m (.bits (8 * b)) (base + BitVec.ofNat 64 off) v) := by
-  have hsp := region_slice base hoff hlen; have hmS := hm; rw [hsp] at hmS
-  have hmC := sep_mono (fun _ hf => region_to_cell_bits (b := b) hf)
-    (sep_ac hmS : (region (base + BitVec.ofNat 64 off) b ⋆
-      (region base off ⋆ region (base + BitVec.ofNat 64 (off + b)) (len - off - b) ⋆ R)) m)
-  rw [sep_ex_l] at hmC; obtain ⟨v0, hv0⟩ := hmC
-  obtain ⟨hok, hm1⟩ := store_cell (t := .bits (8 * b)) v hb hv0
-  have hmR : (region (base + BitVec.ofNat 64 off) b ⋆
-      (region base off ⋆ region (base + BitVec.ofNat 64 (off + b)) (len - off - b) ⋆ R))
-      (storeMem m (.bits (8 * b)) (base + BitVec.ofNat 64 off) v) :=
-    sep_mono (fun _ hf => cell_to_region (b := b) hf) hm1
-  have hmM : ((region base off ⋆ region (base + BitVec.ofNat 64 off) b ⋆
-      region (base + BitVec.ofNat 64 (off + b)) (len - off - b)) ⋆ R)
-      (storeMem m (.bits (8 * b)) (base + BitVec.ofNat 64 off) v) := sep_ac hmR
-  rw [← hsp] at hmM; exact ⟨hok, hmM⟩
 public theorem load_region_u8 {a : BitVec 64} {len off : Nat} {R : Mem 64 → Prop} {m : Mem 64}
     (hoff : off + 1 ≤ len) (hlen : len ≤ 2 ^ 64) (hm : (region a len ⋆ R) m) :
     ∃ v : BitVec 8, loadVal m i8 (a + BitVec.ofNat 64 off) = some v :=
@@ -684,139 +646,6 @@ public theorem store_region_u64 {a : BitVec 64} {len off : Nat} (v : BitVec 64)
     storeOk m i64 (a + BitVec.ofNat 64 off) ∧
       (region a len ⋆ R) (storeMem m i64 (a + BitVec.ofNat 64 off) v) :=
   store_region_bits (b := 8) v (by decide) hoff hlen hm
-public theorem wpGen_ct_store_at {Γ : WpEnvG LeakTrace} {rs : List Ty}
-    {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {b : Nat} {base : BitVec 64}
-    {len off : Nat} {v : Arg Val (.bits (8 * b))} {a : Arg Val i64}
-    {R : Mem 64 → Prop} {k : Expr Val (ContG LeakTrace) rs} {m : Mem 64} {tr : LeakTrace}
-    (hb : (Ty.bits (8 * b)).bytes ≤ 2 ^ 64) (ha : a.val = base + BitVec.ofNat 64 off)
-    (hoff : off + b ≤ len) (hlen : len ≤ 2 ^ 64) (hm : (region base len ⋆ R) m)
-    (hk : ∀ m', (region base len ⋆ R) m' →
-      wpGen ObsSem.ct Γ Q X k m' (tr ++ [.store (.bits (8 * b)) a.val])) :
-    wpGen ObsSem.ct Γ Q X (.store v a k) m tr := by
-  obtain ⟨hok, hm'⟩ := store_region_bits v.val hb hoff hlen hm
-  exact ⟨ha ▸ hok, hk _ (ha ▸ hm')⟩
-@[expose] public def iterLeak : Nat → Nat → (Nat → LeakTrace) → LeakTrace
-  | _, 0, _ => [] | i, n + 1, f => f i ++ iterLeak (i + 1) n f
-@[expose] public def doWhileLeak (start count : Nat) (body : Nat → LeakTrace) : LeakTrace :=
-  iterLeak start count fun i => body i ++ [.branch (decide (i + 1 < start + count))]
-private theorem iterLeak_append_one (i n : Nat) (f : Nat → LeakTrace) :
-    iterLeak i n f ++ f (i + n) = iterLeak i (n + 1) f := by
-  induction n generalizing i with
-  | zero => simp [iterLeak]
-  | succ k ih =>
-    simpa [iterLeak, List.append_assoc, Nat.add_assoc, Nat.add_comm 1 k] using ih (i + 1)
-private theorem doWhileLeak_step (tr0 : LeakTrace) (start k count : Nat) (body : Nat → LeakTrace)
-    (hk : k + 1 < count) :
-    (tr0 ++ iterLeak start k fun j => body j ++ [.branch (decide (j + 1 < start + count))]) ++
-      body (start + k) ++ [.branch true] =
-      tr0 ++ iterLeak start (k + 1) fun j =>
-        body j ++ [.branch (decide (j + 1 < start + count))] := by
-  have h := iterLeak_append_one start k
-    (fun j => body j ++ [.branch (decide (j + 1 < start + count))])
-  have ht : decide (start + k + 1 < start + count) = true := decide_eq_true (by omega)
-  rw [List.append_assoc tr0, List.append_assoc tr0, ← h, ht]; simp [List.append_assoc]
-private theorem doWhileLeak_last (tr0 : LeakTrace) (start k count : Nat) (body : Nat → LeakTrace)
-    (hk : k + 1 = count) :
-    (tr0 ++ iterLeak start k fun j => body j ++ [.branch (decide (j + 1 < start + count))]) ++
-      body (start + k) ++ [.branch false] = tr0 ++ doWhileLeak start count body := by
-  subst hk; have h := iterLeak_append_one start k
-    (fun j => body j ++ [.branch (decide (j + 1 < start + (k + 1)))])
-  have hf : decide (start + k + 1 < start + (k + 1)) = false := decide_eq_false (by omega)
-  dsimp only [doWhileLeak]; rw [← h, hf]; simp [List.append_assoc]
-public theorem wpGen_ct_ret {Γ : WpEnvG LeakTrace} {rs : List Ty} {Q : PostG LeakTrace rs}
-    {X : XPostG LeakTrace} {vs : Tup (Arg Val) rs} {m : Mem 64} {tr : LeakTrace} :
-    wpGen ObsSem.ct Γ Q X (.ret vs) m tr = Q (vals vs) m tr := rfl
-public theorem wpGen_ct_let {Γ : WpEnvG LeakTrace} {rs : List Ty} {t : Ty} {ts : List Ty}
-    {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {op : Op Val (t :: ts)}
-    {k : Tup Val (t :: ts) → Expr Val (ContG LeakTrace) rs} {m : Mem 64} {tr : LeakTrace} :
-    wpGen ObsSem.ct Γ Q X (.let_ op k) m tr =
-      op.wp (fun vs => OpCode.isDoitSafe op.code = true ∧ wpGen ObsSem.ct Γ Q X (k vs) m tr) := rfl
-public theorem wpGen_ct_load {Γ : WpEnvG LeakTrace} {rs : List Ty} {Q : PostG LeakTrace rs}
-    {X : XPostG LeakTrace} {t : Ty} {a : Arg Val i64}
-    {k : Val t → Expr Val (ContG LeakTrace) rs} {m : Mem 64} {tr : LeakTrace} :
-    wpGen ObsSem.ct Γ Q X (.load t a k) m tr = (∃ v, loadVal m t a.val = some v ∧
-        wpGen ObsSem.ct Γ Q X (k v) m (tr ++ [.load t a.val])) := rfl
-public theorem wpGen_ct_store {Γ : WpEnvG LeakTrace} {rs : List Ty} {Q : PostG LeakTrace rs}
-    {X : XPostG LeakTrace} {t : Ty} {v : Arg Val t} {a : Arg Val i64}
-    {k : Expr Val (ContG LeakTrace) rs} {m : Mem 64} {tr : LeakTrace} :
-    wpGen ObsSem.ct Γ Q X (.store v a k) m tr = (storeOk m t a.val ∧
-        wpGen ObsSem.ct Γ Q X k (storeMem m t a.val v.val) (tr ++ [.store t a.val])) := rfl
-public theorem wpGen_ct_jnz {Γ : WpEnvG LeakTrace} {rs : List Ty} {Q : PostG LeakTrace rs}
-    {X : XPostG LeakTrace} {c : Arg Val .bool} {t e : Expr Val (ContG LeakTrace) rs}
-    {m : Mem 64} {tr : LeakTrace} :
-    wpGen ObsSem.ct Γ Q X (.jnz c t e) m tr =
-      ((c.val = true → wpGen ObsSem.ct Γ Q X t m (tr ++ [.branch c.val])) ∧
-       (c.val = false → wpGen ObsSem.ct Γ Q X e m (tr ++ [.branch c.val]))) := rfl
-public theorem wpGen_ct_jump {Γ : WpEnvG LeakTrace} {rs ts : List Ty} {Q : PostG LeakTrace rs}
-    {X : XPostG LeakTrace} {J : ContG LeakTrace ts} {args : Tup (Arg Val) ts}
-    {m : Mem 64} {tr : LeakTrace} :
-    wpGen ObsSem.ct Γ Q X (.jump J args) m tr = J (vals args) m tr := rfl
-local syntax "t_ct_unfold" : tactic
-local macro_rules | `(tactic| t_ct_unfold) => `(tactic|
-  simp only [wpGen_ct_ret, wpGen_ct_let, wpGen_ct_load, wpGen_ct_store, wpGen_ct_jnz,
-    wpGen_ct_jump, Op.wp, op1, op2, op3, vals, Arg.val, Blocks.get_here, Blocks.get_there,
-    OpCode.isDoitSafe, Ty.hasFloat, Ty.bswapOk, Bool.not_false, Bool.not_true, Bool.false_eq_true,
-    ite_false, OpCode.wp_add, OpCode.wp_sub, OpCode.wp_and, OpCode.wp_or, OpCode.wp_xor,
-    OpCode.wp_not, OpCode.wp_shl, OpCode.wp_lshr, OpCode.wp_rotr, OpCode.wp_bswap, OpCode.wp_cmp,
-    OpCode.wp_copy, OpCode.wp_select, OpCode.wp_trunc, show (8 : Nat) ≤ 64 ↔ True by decide,
-    show (!32 % 8 == 0) = false from rfl, show (!64 % 8 == 0) = false from rfl,
-    BitVec.ofNat_eq_ofNat, lift1, lift2, lift3, liftCmp, cast_eq, eq_self, true_and, and_true])
-public theorem wpGen_ct_call_has {Γ : WpEnvG LeakTrace} {rs as bs : List Ty}
-    {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {f : Sym} {args : Tup (Arg Val) as}
-    {k : Tup Val bs → Expr Val (ContG LeakTrace) rs} {m : Mem 64} {tr : LeakTrace}
-    (P : PostG LeakTrace bs)
-    (hp : Γ.call f as bs (vals args) m (tr ++ [.call f]) P (fun _ _ _ _ _ => False))
-    (hk : ∀ r m' tr', P r m' tr' → wpGen ObsSem.ct Γ Q X (k r) m' tr') :
-    wpGen ObsSem.ct Γ Q X (.call f args k) m tr :=
-  ⟨P, fun _ _ _ _ _ => False, hp, hk, fun _ _ _ _ _ hf => False.elim hf⟩
-public theorem wpGen_ct_join_group {Γ : WpEnvG LeakTrace} {rs ts : List Ty}
-    {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
-    {bodies : Tup (ContG LeakTrace) [ts] → Blocks Val (ContG LeakTrace) rs [ts]}
-    {entry : Tup (ContG LeakTrace) [ts] → Expr Val (ContG LeakTrace) rs}
-    (P : Tup Val ts → Mem 64 → LeakTrace → Prop)
-    (hb : ∀ (J : ContG LeakTrace ts) xs m' tr', P xs m' tr' →
-      wpGen ObsSem.ct Γ Q X ((bodies (J, ())).get .here xs) m' tr')
-    (he : ∀ (J : ContG LeakTrace ts), (∀ xs m' tr', P xs m' tr' → J xs m' tr') →
-      wpGen ObsSem.ct Γ Q X (entry (J, ())) m tr) :
-    wpGen ObsSem.ct Γ Q X (.group bodies entry) m tr := by
-  rintro ⟨J, ⟨⟩⟩ hcl; have hcl' := (closedG_iff ObsSem.ct Γ Q X (bodies (J, ())) (J, ())).mp hcl
-  exact he J fun xs m' tr' hp => hcl' ts .here xs m' tr' (hb J xs m' tr' hp)
-public theorem wpGen_ct_loop_group {Γ : WpEnvG LeakTrace} {rs ts : List Ty}
-    {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
-    {bodies : Tup (ContG LeakTrace) [ts] → Blocks Val (ContG LeakTrace) rs [ts]}
-    {entry : Tup (ContG LeakTrace) [ts] → Expr Val (ContG LeakTrace) rs}
-    (Inv : Nat → Tup Val ts → Mem 64 → LeakTrace → Prop)
-    (hb : ∀ (J : ContG LeakTrace ts) n xs m' tr',
-      (∀ n' ys m'' tr'', n' < n → Inv n' ys m'' tr'' → J ys m'' tr'') →
-      Inv n xs m' tr' → wpGen ObsSem.ct Γ Q X ((bodies (J, ())).get .here xs) m' tr')
-    (he : ∀ (J : ContG LeakTrace ts), (∀ n xs m' tr', Inv n xs m' tr' → J xs m' tr') →
-      wpGen ObsSem.ct Γ Q X (entry (J, ())) m tr) :
-    wpGen ObsSem.ct Γ Q X (.group bodies entry) m tr := by
-  rintro ⟨J, ⟨⟩⟩ hcl; have hcl' := (closedG_iff ObsSem.ct Γ Q X (bodies (J, ())) (J, ())).mp hcl
-  exact he J fun n => Nat.strongRecOn n fun k ih xs m' tr' hinv => hcl' ts .here xs m' tr'
-    (hb J k xs m' tr' (fun n' ys m'' tr'' hlt h => ih n' hlt ys m'' tr'' h) hinv)
-public theorem wpGen_ct_loop_break_group {Γ : WpEnvG LeakTrace} {rs brkTs lpTs : List Ty}
-    {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
-    {outerBodies : Tup (ContG LeakTrace) [brkTs] → Blocks Val (ContG LeakTrace) rs [brkTs]}
-    {innerBodies : Tup (ContG LeakTrace) [brkTs] → Tup (ContG LeakTrace) [lpTs] →
-      Blocks Val (ContG LeakTrace) rs [lpTs]}
-    {innerEntry : Tup (ContG LeakTrace) [brkTs] → Tup (ContG LeakTrace) [lpTs] →
-      Expr Val (ContG LeakTrace) rs}
-    (Pexit : Tup Val brkTs → Mem 64 → LeakTrace → Prop)
-    (Inv : Nat → Tup Val lpTs → Mem 64 → LeakTrace → Prop)
-    (hexit : ∀ B xs m' tr', Pexit xs m' tr' →
-      wpGen ObsSem.ct Γ Q X ((outerBodies (B, ())).get .here xs) m' tr')
-    (hloop : ∀ B L n xs m' tr', (∀ ys m'' tr'', Pexit ys m'' tr'' → B ys m'' tr'') →
-      (∀ n' ys m'' tr'', n' < n → Inv n' ys m'' tr'' → L ys m'' tr'') →
-      Inv n xs m' tr' → wpGen ObsSem.ct Γ Q X ((innerBodies (B, ()) (L, ())).get .here xs) m' tr')
-    (hentry : ∀ B L, (∀ ys m'' tr'', Pexit ys m'' tr'' → B ys m'' tr'') →
-      (∀ n ys m'' tr'', Inv n ys m'' tr'' → L ys m'' tr'') →
-      wpGen ObsSem.ct Γ Q X (innerEntry (B, ()) (L, ())) m tr) :
-    wpGen ObsSem.ct Γ Q X (.group (sig := [brkTs]) outerBodies
-      fun oJs => .group (sig := [lpTs]) (innerBodies oJs) (innerEntry oJs)) m tr :=
-  wpGen_ct_join_group Pexit hexit fun B hB =>
-    wpGen_ct_loop_group Inv (fun L n xs m' tr' hL hinv => hloop B L n xs m' tr' hB hL hinv)
-      fun L hL => hentry B L hB hL
 @[expose] public def loads8_32 (st : BitVec 64) : LeakTrace :=
   ([st, st + 4, st + 8, st + 12, st + 16, st + 20, st + 24, st + 28] : List _).map (.load i32)
 @[expose] public def stores8_32 (st : BitVec 64) : LeakTrace :=
@@ -1138,31 +967,13 @@ public theorem sha256InitK_ct (Γ : WpEnvG LeakTrace) :
       Func.wpGen ObsSem.ct Γ sha256InitKBody xs m tr Q X := by
   rintro ⟨kptr, ⟨⟩⟩ m tr Q X ⟨R, hm, hQ⟩
   exact initKRangeK_ct 64 0 (by decide) hm fun m' hm' => by t_ct_unfold; exact hQ m' hm'
-private theorem store8_32_ct (a : BitVec 64) (v0 v1 v2 v3 v4 v5 v6 v7 : Word)
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (region a 32 ⋆ R) m) :
-    let m1 := storeMem m i32 a v0; let m2 := storeMem m1 i32 (a + 4) v1
-    let m3 := storeMem m2 i32 (a + 8) v2; let m4 := storeMem m3 i32 (a + 12) v3
-    let m5 := storeMem m4 i32 (a + 16) v4; let m6 := storeMem m5 i32 (a + 20) v5
-    let m7 := storeMem m6 i32 (a + 24) v6
-    storeOk m i32 a ∧ storeOk m1 i32 (a + 4) ∧ storeOk m2 i32 (a + 8) ∧
-    storeOk m3 i32 (a + 12) ∧ storeOk m4 i32 (a + 16) ∧ storeOk m5 i32 (a + 20) ∧
-    storeOk m6 i32 (a + 24) ∧ storeOk m7 i32 (a + 28) ∧
-    (region a 32 ⋆ R) (storeMem m7 i32 (a + 28) v7) := by
-  have st v o {m' : Mem 64} (ho : o + 4 ≤ 32) (h : (region a 32 ⋆ R) m') :=
-    store_region_u32 v (a := a) (len := 32) (off := o) ho (by decide) h
-  have s0 := st v0 0 (by decide) hm
-  rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] at s0
-  have s1 := st v1 4 (by decide) s0.2; have s2 := st v2 8 (by decide) s1.2
-  have s3 := st v3 12 (by decide) s2.2; have s4 := st v4 16 (by decide) s3.2
-  have s5 := st v5 20 (by decide) s4.2; have s6 := st v6 24 (by decide) s5.2
-  have s7 := st v7 28 (by decide) s6.2
-  exact ⟨s0.1, s1.1, s2.1, s3.1, s4.1, s5.1, s6.1, s7.1, s7.2⟩
 public theorem sha256InitIv_ct (Γ : WpEnvG LeakTrace) :
     ∀ xs m tr Q X, sha256InitIvCtSpec xs m tr Q X →
       Func.wpGen ObsSem.ct Γ sha256InitIvBody xs m tr Q X := by
   rintro ⟨st, ⟨⟩⟩ m tr Q X ⟨R, hm, hQ⟩
   dsimp only [Func.wpGen, sha256InitIvBody]; t_ct_unfold
-  have s := store8_32_ct st H0.h0 H0.h1 H0.h2 H0.h3 H0.h4 H0.h5 H0.h6 H0.h7 hm
+  have s := store8_region_bits (b := 4) (by decide) (by decide) st
+    H0.h0 H0.h1 H0.h2 H0.h3 H0.h4 H0.h5 H0.h6 H0.h7 hm
   exact ⟨s.1, s.2.1, s.2.2.1, s.2.2.2.1, s.2.2.2.2.1, s.2.2.2.2.2.1, s.2.2.2.2.2.2.1,
     s.2.2.2.2.2.2.2.1, by
       simpa [sha256InitIvLeak, stores8_32, List.append_assoc, BitVec.ofNat_eq_ofNat]
@@ -1195,24 +1006,14 @@ public theorem ctEq32_ct (Γ : WpEnvG LeakTrace) :
       Func.wpGen ObsSem.ct Γ ctEq32Body xs m tr Q X := by
   rintro ⟨pa, pb, ⟨⟩⟩ m tr Q X ⟨R, hm, hQ⟩
   dsimp only [Func.wpGen, ctEq32Body]; t_ct_unfold
-  have hma : (region pa 32 ⋆ (region pb 32 ⋆ R)) m := sep_ac hm
-  have hmb : (region pb 32 ⋆ (region pa 32 ⋆ R)) m := sep_ac hm
-  have la0 := load_region_u64 (a := pa) (len := 32) (off := 0) (by decide) (by decide) hma
-  rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] at la0; obtain ⟨a0, ha0⟩ := la0
-  obtain ⟨a1, ha1⟩ := load_region_u64 (a := pa) (len := 32) (off := 8) (by decide) (by decide) hma
-  obtain ⟨a2, ha2⟩ := load_region_u64 (a := pa) (len := 32) (off := 16) (by decide) (by decide) hma
-  obtain ⟨a3, ha3⟩ := load_region_u64 (a := pa) (len := 32) (off := 24) (by decide) (by decide) hma
-  have lb0 := load_region_u64 (a := pb) (len := 32) (off := 0) (by decide) (by decide) hmb
-  rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] at lb0; obtain ⟨b0, hb0⟩ := lb0
-  obtain ⟨b1, hb1⟩ := load_region_u64 (a := pb) (len := 32) (off := 8) (by decide) (by decide) hmb
-  obtain ⟨b2, hb2⟩ := load_region_u64 (a := pb) (len := 32) (off := 16) (by decide) (by decide) hmb
-  obtain ⟨b3, hb3⟩ := load_region_u64 (a := pb) (len := 32) (off := 24) (by decide) (by decide) hmb
+  obtain ⟨a0, a1, a2, a3, ha0, ha1, ha2, ha3⟩ :=
+    load4_region_bits (b := 8) (by decide) (by decide) pa
+      (sep_ac hm : (region pa 32 ⋆ (region pb 32 ⋆ R)) m)
+  obtain ⟨b0, b1, b2, b3, hb0, hb1, hb2, hb3⟩ :=
+    load4_region_bits (b := 8) (by decide) (by decide) pb
+      (sep_ac hm : (region pb 32 ⋆ (region pa 32 ⋆ R)) m)
   exact ⟨a0, ha0, a1, ha1, a2, ha2, a3, ha3, b0, hb0, b1, hb1, b2, hb2, b3, hb3, by
     simpa [ctEq32Leak, List.append_assoc, BitVec.ofNat_eq_ofNat] using hQ _ m hm⟩
-public theorem bv64_add1_ult {i : Nat} (hi : i + 1 < 2 ^ 64) (c : BitVec 64) :
-    CmpOp.ult.evalBits (BitVec.ofNat 64 i + 1#64) c = decide (i + 1 < c.toNat) := by
-  simp only [CmpOp.evalBits, BitVec.ult, BitVec.toNat_add, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega : i < 2 ^ 64), Nat.mod_eq_of_lt hi]
 public theorem hmacMemzero_ct (Γ : WpEnvG LeakTrace) :
     ∀ xs m tr Q X, hmacMemzeroCtSpec xs m tr Q X →
       Func.wpGen ObsSem.ct Γ hmacMemzeroBody xs m tr Q X := by
@@ -1222,39 +1023,14 @@ public theorem hmacMemzero_ct (Γ : WpEnvG LeakTrace) :
   · subst h0; rw [decide_eq_true rfl]
     exact ⟨fun _ => by simpa [hmacMemzeroLeak] using hQ m hm, fun h => Bool.noConfusion h⟩
   · rw [decide_eq_false h0]; refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
-    have hpos : 0 < len.toNat := by
-      have : len.toNat ≠ 0 := fun hz => h0 (BitVec.eq_of_toNat_eq (by simpa using hz)); omega
-    let body : Nat → LeakTrace := fun i => [.store i8 (buf + BitVec.ofNat 64 i)]
-    let tr0 := tr ++ [.branch false]
-    refine wpGen_ct_loop_break_group
-      (fun () mEnd trEnd =>
-        (region buf blen ⋆ R) mEnd ∧ trEnd = tr0 ++ doWhileLeak 0 len.toNat body)
-      (fun n (iv, ()) mL trL => 1 ≤ n ∧ n ≤ len.toNat ∧ iv = BitVec.ofNat 64 (len.toNat - n) ∧
-        (region buf blen ⋆ R) mL ∧
-        trL = tr0 ++ iterLeak 0 (len.toNat - n) fun j =>
-          body j ++ [.branch (decide (j + 1 < len.toNat))])
-      (fun _ () mEnd trEnd ⟨hmE, htrE⟩ => by
-        t_ct_unfold; rw [htrE]
-        simpa [hmacMemzeroLeak, h0, tr0, List.append_assoc] using hQ mEnd hmE)
-      ?_ (fun _ L _ hL => by
-        t_ct_unfold
-        exact hL len.toNat (0#64, ()) m tr0 ⟨hpos, Nat.le_refl _, by simp, hm, by simp [iterLeak]⟩)
-    rintro B L n ⟨iv, ⟨⟩⟩ mL trL hB hL ⟨hn1, hnLe, rfl, hmL, htrL⟩
-    t_ct_unfold; let i := len.toNat - n
-    have hi1Lt64 : i + 1 < 2 ^ 64 := Nat.lt_of_le_of_lt (by omega) len.isLt
+    refine wpGen_ct_doWhile_u64 (region buf blen ⋆ R) len (fun _ => ())
+      (fun i => [.store i8 (buf + BitVec.ofNat 64 i)]) h0 hm
+      (fun _ mEnd hmE => by
+        t_ct_unfold; simpa [hmacMemzeroLeak, h0, List.append_assoc] using hQ mEnd hmE)
+      (fun _ _ hL => by t_ct_unfold; exact hL) fun _ _ i mL _ hi hmL hjmp => ?_
+    t_ct_unfold
     have hst := store_region_u8 0#8 (a := buf) (len := blen) (off := i) (by omega) hble hmL
-    rw [show len.toNat - n = i from rfl, bv64_add1_ult hi1Lt64 len, bv64_ofNat_add1 i hi1Lt64]
-    refine ⟨hst.1, fun hlt => ?_, fun hge => ?_⟩
-    · rw [hlt]; have hi1 : i + 1 < len.toNat := of_decide_eq_true hlt
-      have hsub : len.toNat - (len.toNat - (i + 1)) = i + 1 := by omega
-      refine hL (len.toNat - (i + 1)) _ _ _ (by omega)
-        ⟨by omega, by omega, by rw [hsub], hst.2, ?_⟩
-      rw [hsub, htrL]
-      simpa [body, List.append_assoc] using doWhileLeak_step tr0 0 i len.toNat body hi1
-    · rw [hge]; have heq : i + 1 = len.toNat := by have := of_decide_eq_false hge; omega
-      refine hB () _ _ ⟨hst.2, ?_⟩
-      rw [htrL]
-      simpa [body, List.append_assoc] using doWhileLeak_last tr0 0 i len.toNat body heq
+    exact ⟨hst.1, hjmp _ _ hst.2 rfl⟩
 public theorem hmacCopyBytes_ct (Γ : WpEnvG LeakTrace) :
     ∀ xs m tr Q X, hmacCopyBytesCtSpec xs m tr Q X →
       Func.wpGen ObsSem.ct Γ hmacCopyBytesBody xs m tr Q X := by
@@ -1264,43 +1040,17 @@ public theorem hmacCopyBytes_ct (Γ : WpEnvG LeakTrace) :
   · subst h0; rw [decide_eq_true rfl]
     exact ⟨fun _ => by simpa [hmacCopyBytesLeak] using hQ m hm, fun h => Bool.noConfusion h⟩
   · rw [decide_eq_false h0]; refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
-    have hpos : 0 < len.toNat := by
-      have : len.toNat ≠ 0 := fun hz => h0 (BitVec.eq_of_toNat_eq (by simpa using hz)); omega
-    let body : Nat → LeakTrace := fun i =>
-      [.load i8 (src + BitVec.ofNat 64 i), .store i8 (dst + BitVec.ofNat 64 i)]
-    let tr0 := tr ++ [.branch false]
-    refine wpGen_ct_loop_break_group
-      (fun () mEnd trEnd => (region dst dlen ⋆ region src slen ⋆ R) mEnd ∧
-        trEnd = tr0 ++ doWhileLeak 0 len.toNat body)
-      (fun n (iv, ()) mL trL => 1 ≤ n ∧ n ≤ len.toNat ∧ iv = BitVec.ofNat 64 (len.toNat - n) ∧
-        (region dst dlen ⋆ region src slen ⋆ R) mL ∧
-        trL = tr0 ++ iterLeak 0 (len.toNat - n) fun j =>
-          body j ++ [.branch (decide (j + 1 < len.toNat))])
-      (fun _ () mEnd trEnd ⟨hmE, htrE⟩ => by
-        t_ct_unfold; rw [htrE]
-        simpa [hmacCopyBytesLeak, h0, tr0, List.append_assoc] using hQ mEnd hmE)
-      ?_ (fun _ L _ hL => by
-        t_ct_unfold
-        exact hL len.toNat (0#64, ()) m tr0 ⟨hpos, Nat.le_refl _, by simp, hm, by simp [iterLeak]⟩)
-    rintro B L n ⟨iv, ⟨⟩⟩ mL trL hB hL ⟨hn1, hnLe, rfl, hmL, htrL⟩
-    t_ct_unfold; let i := len.toNat - n
-    have hi1Lt64 : i + 1 < 2 ^ 64 := Nat.lt_of_le_of_lt (by omega) len.isLt
+    refine wpGen_ct_doWhile_u64 (region dst dlen ⋆ region src slen ⋆ R) len (fun _ => ())
+      (fun i => [.load i8 (src + BitVec.ofNat 64 i), .store i8 (dst + BitVec.ofNat 64 i)]) h0 hm
+      (fun _ mEnd hmE => by
+        t_ct_unfold; simpa [hmacCopyBytesLeak, h0, List.append_assoc] using hQ mEnd hmE)
+      (fun _ _ hL => by t_ct_unfold; exact hL) fun _ _ i mL _ hi hmL hjmp => ?_
+    t_ct_unfold
     obtain ⟨v, hv⟩ := load_region_u8 (a := src) (len := slen) (off := i) (by omega) hsLe
       (sep_ac hmL : (region src slen ⋆ (region dst dlen ⋆ R)) mL)
     have hst := store_region_u8 v (a := dst) (len := dlen) (off := i) (by omega) hdLe
       (sep_ac hmL : (region dst dlen ⋆ (region src slen ⋆ R)) mL)
-    rw [show len.toNat - n = i from rfl, bv64_add1_ult hi1Lt64 len, bv64_ofNat_add1 i hi1Lt64]
-    refine ⟨v, hv, hst.1, fun hlt => ?_, fun hge => ?_⟩
-    · rw [hlt]; have hi1 : i + 1 < len.toNat := of_decide_eq_true hlt
-      have hsub : len.toNat - (len.toNat - (i + 1)) = i + 1 := by omega
-      refine hL (len.toNat - (i + 1)) _ _ _ (by omega)
-        ⟨by omega, by omega, by rw [hsub], sep_ac hst.2, ?_⟩
-      rw [hsub, htrL]
-      simpa [body, List.append_assoc] using doWhileLeak_step tr0 0 i len.toNat body hi1
-    · rw [hge]; have heq : i + 1 = len.toNat := by have := of_decide_eq_false hge; omega
-      refine hB () _ _ ⟨sep_ac hst.2, ?_⟩
-      rw [htrL]
-      simpa [body, List.append_assoc] using doWhileLeak_last tr0 0 i len.toNat body heq
+    exact ⟨v, hv, hst.1, hjmp _ _ (sep_ac hst.2) (by simp [List.append_assoc])⟩
 private theorem xorPadRangeK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty} {Q : PostG LeakTrace rs}
     {X : XPostG LeakTrace} {dst src pad : BitVec 64} {R : Mem 64 → Prop}
     {k : Expr Val (ContG LeakTrace) rs} (count start : Nat) (hbound : start + count ≤ 8)
@@ -1337,13 +1087,9 @@ public theorem sha256CompressW_ct (Γ : WpEnvG LeakTrace) :
       Func.wpGen ObsSem.ct Γ sha256CompressWBody xs m tr Q X := by
   rintro ⟨st, blk, kptr, wptr, ⟨⟩⟩ m tr Q X ⟨R, hm, hQ⟩
   dsimp only [Func.wpGen, sha256CompressWBody]; t_ct_unfold
-  have hms : (region st 32 ⋆ (region blk 64 ⋆ region kptr 256 ⋆ region wptr 64 ⋆ R)) m := sep_ac hm
-  have hl o (ho : o + 4 ≤ 32) := load_region_u32 (a := st) (len := 32) (off := o) ho (by decide) hms
-  have l0 := hl 0 (by decide); rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] at l0
-  obtain ⟨h0, hl0⟩ := l0; obtain ⟨h1, hl1⟩ := hl 4 (by decide)
-  obtain ⟨h2, hl2⟩ := hl 8 (by decide); obtain ⟨h3, hl3⟩ := hl 12 (by decide)
-  obtain ⟨h4, hl4⟩ := hl 16 (by decide); obtain ⟨h5, hl5⟩ := hl 20 (by decide)
-  obtain ⟨h6, hl6⟩ := hl 24 (by decide); obtain ⟨h7, hl7⟩ := hl 28 (by decide)
+  obtain ⟨h0, h1, h2, h3, h4, h5, h6, h7, hl0, hl1, hl2, hl3, hl4, hl5, hl6, hl7⟩ :=
+    load8_region_bits (b := 4) (by decide) (by decide) st
+      (sep_ac hm : (region st 32 ⋆ (region blk 64 ⋆ region kptr 256 ⋆ region wptr 64 ⋆ R)) m)
   refine ⟨h0, hl0, h1, hl1, h2, hl2, h3, hl3, h4, hl4, h5, hl5, h6, hl6, h7, hl7, ?_⟩
   let InvM : Mem 64 → Prop :=
     region st 32 ⋆ region blk 64 ⋆ region kptr 256 ⋆ region wptr 64 ⋆ R
@@ -1384,8 +1130,8 @@ public theorem sha256CompressW_ct (Γ : WpEnvG LeakTrace) :
           ⟨by decide, Nat.le_refl _, rfl, hm1, by simp [iterLeak]⟩)
     · rintro _ ⟨oa, ob, oc, od, oe, of_, og, oh, ⟨⟩⟩ m2 tr2 ⟨hm2, rfl⟩
       t_ct_unfold; dsimp only [InvM] at hm2
-      have s := store8_32_ct st (oa + h0) (ob + h1) (oc + h2) (od + h3) (oe + h4) (of_ + h5)
-        (og + h6) (oh + h7) (sep_ac hm2 :
+      have s := store8_region_bits (b := 4) (by decide) (by decide) st (oa + h0) (ob + h1)
+        (oc + h2) (od + h3) (oe + h4) (of_ + h5) (og + h6) (oh + h7) (sep_ac hm2 :
           (region st 32 ⋆ (region blk 64 ⋆ region kptr 256 ⋆ region wptr 64 ⋆ R)) m2)
       exact ⟨s.1, s.2.1, s.2.2.1, s.2.2.2.1, s.2.2.2.2.1, s.2.2.2.2.2.1, s.2.2.2.2.2.2.1,
         s.2.2.2.2.2.2.2.1, by
@@ -1422,23 +1168,9 @@ public theorem sha256CompressW_ct (Γ : WpEnvG LeakTrace) :
         (by decide) (sep_ac hmSt :
           (region kptr 256 ⋆ (region st 32 ⋆ region blk 64 ⋆ region wptr 64 ⋆ R)) mSt)
       refine ⟨kt, hkt, sha256Round1K_ct _ _ _ _ _ _ _ _ kt _ _ fun _ _ _ _ _ _ _ _ => ?_⟩
-      t_ct_unfold
-      rw [bv64_add1_ult (i := i) (by omega) 64#64, bv64_ofNat_add1 i (by omega),
-        show (64#64).toNat = 64 from rfl]
-      have hmNext : InvM mSt := by dsimp only [InvM]; exact sep_ac hmSt
-      refine ⟨fun hlt => ?_, fun hge => ?_⟩
-      · rw [hlt]; have hi1 : (48 - n) + 1 < 48 := by have := of_decide_eq_true hlt; omega
-        have hsub : 48 - (64 - (i + 1)) = 48 - n + 1 := by omega
-        refine hL2 (64 - (i + 1)) _ _ _ (by omega) ⟨by omega, by omega,
-          by dsimp; rw [show 64 - (64 - (i + 1)) = i + 1 by omega], hmNext, ?_⟩
-        rw [hsub, htrL]
-        simpa [body2, List.append_assoc, show 16 + (48 - n) = i by omega] using
-          doWhileLeak_step tr1 16 (48 - n) 48 body2 hi1
-      · rw [hge]; have heq : (48 - n) + 1 = 48 := by have := of_decide_eq_false hge; omega
-        refine hB2 _ _ _ ⟨hmNext, ?_⟩
-        rw [htrL]
-        simpa [body2, List.append_assoc, show 16 + (48 - n) = i by omega] using
-          doWhileLeak_last tr1 16 (48 - n) 48 body2 heq
+      exact wpGen_ct_doWhile8_step (wt := i32) (start := 16) (count := 48) (body := body2)
+        (Inv := InvM) hn1 hn48 (by decide) rfl (by dsimp only [InvM]; exact sep_ac hmSt)
+        (by rw [htrL]; simp only [body2, List.append_assoc]; rfl) hL2 hB2
   · rintro B1 L1 n ⟨t, a, b, c, d, e, f, g, h, ⟨⟩⟩ mL trL hB1 hL1 ⟨hn1, hn16, htEq, hmL, htrL⟩
     change t = BitVec.ofNat 64 (16 - n) at htEq; subst htEq
     t_ct_unfold; dsimp only [InvM] at hmL; let i := 16 - n
@@ -1454,21 +1186,10 @@ public theorem sha256CompressW_ct (Γ : WpEnvG LeakTrace) :
         (region kptr 256 ⋆ (region st 32 ⋆ region blk 64 ⋆ region wptr 64 ⋆ R)) mSt1)
     refine ⟨rw, hrw, hst.1, kt, hkt,
       sha256Round1K_ct _ _ _ _ _ _ _ _ kt _ _ fun _ _ _ _ _ _ _ _ => ?_⟩
-    t_ct_unfold
-    rw [bv64_add1_ult (i := i) (by omega) 16#64, bv64_ofNat_add1 i (by omega),
-        show (16#64).toNat = 16 from rfl]
-    have hmNext : InvM mSt1 := by dsimp only [InvM]; exact sep_ac hst.2
-    refine ⟨fun hlt => ?_, fun hge => ?_⟩
-    · rw [hlt]; have hi1 : i + 1 < 16 := of_decide_eq_true hlt
-      have hsub : 16 - (16 - (i + 1)) = i + 1 := by omega
-      refine hL1 (16 - (i + 1)) _ _ _ (by omega)
-        ⟨by omega, by omega, by dsimp; rw [hsub], hmNext, ?_⟩
-      rw [hsub, htrL]
-      simpa [body1, i, List.append_assoc] using doWhileLeak_step tr0 0 i 16 body1 hi1
-    · rw [hge]; have heq : i + 1 = 16 := by have := of_decide_eq_false hge; omega
-      refine hB1 _ _ _ ⟨hmNext, ?_⟩
-      rw [htrL]
-      simpa [body1, tr1, i, List.append_assoc] using doWhileLeak_last tr0 0 i 16 body1 heq
+    exact wpGen_ct_doWhile8_step (wt := i32) (start := 0) (count := 16) (body := body1)
+      (Inv := InvM) hn1 hn16 (by decide) rfl (by dsimp only [InvM]; exact sep_ac hst.2)
+      (by rw [htrL]; simp only [body1, i, List.append_assoc]; rfl)
+      hL1 fun ys m' tr' ⟨hm', htr'⟩ => hB1 ys m' tr' ⟨hm', htr'⟩
 public theorem ctCall0 {rs as : List Ty} {Q : PostG LeakTrace rs} {X : XPostG LeakTrace}
     {f : Sym} {args : Tup (Arg Val) as} {k : Tup Val [] → Expr Val (ContG LeakTrace) rs}
     {P R : Mem 64 → Prop} {l : LeakTrace} {m : Mem 64} {tr : LeakTrace}
@@ -1543,64 +1264,35 @@ public theorem sha256CompressBlocks_ct :
   · subst h0; rw [decide_eq_true rfl]
     exact ⟨fun _ => by simpa [sha256CompressBlocksLeak] using hQ m hm, fun h => Bool.noConfusion h⟩
   · rw [decide_eq_false h0]; refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
-    have hpos : 0 < nblocks.toNat := by
-      have : nblocks.toNat ≠ 0 := fun hz => h0 (BitVec.eq_of_toNat_eq (by simpa using hz)); omega
-    let InvM : Mem 64 → Prop :=
-      region st 32 ⋆ region data dataLen ⋆ region kptr 256 ⋆ region wptr 64 ⋆ R
-    let body : Nat → LeakTrace := fun i =>
-      [.call "sha256_compress_w"] ++
-        sha256CompressWLeak st (data + BitVec.ofNat 64 (64 * i)) kptr wptr
-    let tr0 := tr ++ [.branch false]
-    refine wpGen_ct_loop_break_group
-      (fun () mEnd trEnd => InvM mEnd ∧ trEnd = tr0 ++ doWhileLeak 0 nblocks.toNat body)
-      (fun n (iv, ptr, ()) mL trL => 1 ≤ n ∧ n ≤ nblocks.toNat ∧
-        iv = BitVec.ofNat 64 (nblocks.toNat - n) ∧
-        ptr = data + BitVec.ofNat 64 (64 * (nblocks.toNat - n)) ∧ InvM mL ∧
-        trL = tr0 ++ iterLeak 0 (nblocks.toNat - n) fun j =>
-          body j ++ [.branch (decide (j + 1 < nblocks.toNat))])
-      (fun _ () mEnd trEnd ⟨hmE, htrE⟩ => by
-        t_ct_unfold; dsimp only [InvM] at hmE; rw [htrE]
-        have hEnd := hQ mEnd hmE
-        dsimp only [sha256CompressBlocksLeak, tr0, body] at hEnd ⊢
-        rw [ite_eq_right h0] at hEnd
+    refine wpGen_ct_doWhile_u64
+      (region st 32 ⋆ region data dataLen ⋆ region kptr 256 ⋆ region wptr 64 ⋆ R) nblocks
+      (fun i => (data + BitVec.ofNat 64 (64 * i), ()))
+      (fun i => [.call "sha256_compress_w"] ++
+        sha256CompressWLeak st (data + BitVec.ofNat 64 (64 * i)) kptr wptr) h0 hm
+      (fun _ mEnd hmE => by
+        t_ct_unfold; have hEnd := hQ mEnd hmE
+        dsimp only [sha256CompressBlocksLeak] at hEnd; rw [ite_eq_right h0] at hEnd
         simpa only [List.cons_append, List.nil_append, List.append_assoc] using hEnd)
-      ?_ (fun _ L _ hL => by
-        t_ct_unfold
-        exact hL nblocks.toNat (0#64, data, ()) m tr0
-          ⟨hpos, Nat.le_refl _, by simp, by simp [Nat.sub_self], hm, by simp [iterLeak]⟩)
-    rintro B L n ⟨iv, ptr, ⟨⟩⟩ mL trL hB hL ⟨hn1, hnLe, rfl, rfl, hmL, htrL⟩
-    dsimp only [Blocks.get_here, InvM] at hmL ⊢; let i := nblocks.toNat - n
-    have hi1Lt64 : i + 1 < 2 ^ 64 := Nat.lt_of_le_of_lt (by omega) nblocks.isLt
+      (fun _ _ hL => by
+        t_ct_unfold; simpa [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] using hL)
+      fun _ _ i mL _ hi hmL hjmp => ?_
+    dsimp only [Blocks.get_here]
     have hsp := region_slice data (off := 64 * i) (slice := 64) (len := dataLen) (by omega) hdLe
     have hmS := hmL; rw [hsp] at hmS
     let Rf := region data (64 * i) ⋆ region (data + BitVec.ofNat 64 (64 * i + 64))
       (dataLen - 64 * i - 64) ⋆ R
     refine ctCall0 (P := region st 32 ⋆ region (data + BitVec.ofNat 64 (64 * i)) 64 ⋆
-        region kptr 256 ⋆ region wptr 64) (R := Rf)
-      (fun _ _ h => h)
+        region kptr 256 ⋆ region wptr 64) (R := Rf) (fun _ _ h => h)
       (by dsimp only [Rf]; exact sep_ac hmS) fun m1 hm1 => ?_
     t_ct_unfold; dsimp only [Rf] at hm1
     have hmM : (region st 32 ⋆ (region data (64 * i) ⋆ region (data + BitVec.ofNat 64 (64 * i)) 64 ⋆
         region (data + BitVec.ofNat 64 (64 * i + 64)) (dataLen - 64 * i - 64)) ⋆
         region kptr 256 ⋆ region wptr 64 ⋆ R) m1 := sep_ac hm1
     rw [← hsp] at hmM
-    rw [show nblocks.toNat - n = i from rfl, bv64_add1_ult hi1Lt64 nblocks,
-        bv64_ofNat_add1 i hi1Lt64]
-    have hptrNext : data + BitVec.ofNat 64 (64 * i) + 64#64 =
-        data + BitVec.ofNat 64 (64 * (i + 1)) := by
+    rw [show data + BitVec.ofNat 64 (64 * i) + 64#64 = data + BitVec.ofNat 64 (64 * (i + 1)) by
       rw [show (64#64 : BitVec 64) = BitVec.ofNat 64 64 from rfl, bv_add_ofNat_add,
-          show 64 * i + 64 = 64 * (i + 1) by omega]
-    refine ⟨fun hlt => ?_, fun hge => ?_⟩
-    · rw [hlt]; have hi1 : i + 1 < nblocks.toNat := of_decide_eq_true hlt
-      have hsub : nblocks.toNat - (nblocks.toNat - (i + 1)) = i + 1 := by omega
-      refine hL (nblocks.toNat - (i + 1)) _ _ _ (by omega)
-        ⟨by omega, by omega, by rw [hsub], by rw [hsub, hptrNext], hmM, ?_⟩
-      rw [hsub, htrL]
-      simpa [body, List.append_assoc] using doWhileLeak_step tr0 0 i nblocks.toNat body hi1
-    · rw [hge]; have heq : i + 1 = nblocks.toNat := by have := of_decide_eq_false hge; omega
-      refine hB () _ _ ⟨hmM, ?_⟩
-      rw [htrL]
-      simpa [body, List.append_assoc] using doWhileLeak_last tr0 0 i nblocks.toNat body heq
+          show 64 * i + 64 = 64 * (i + 1) by omega]]
+    exact hjmp _ _ hmM (by simp [List.append_assoc])
 public theorem split_ctx160 (ctx : BitVec 64) :
     region ctx 160 = (region ctx 32 ⋆ region (ctx + 32#64) 64 ⋆ region (ctx + 96#64) 64) := by
   rw [show (160 : Nat) = 32 + (64 + 64) from rfl, region_split (by decide),
@@ -1788,73 +1480,64 @@ public theorem sha256CtxFinal_ct :
           rw [← bv64_ofNat_add1 (total &&& 63#64).toNat (by omega), hblenBv],
         ← BitVec.add_assoc (ctx + 32#64) (total &&& 63#64) 1#64] at hs
     exact hs
-  dsimp only [CmpOp.evalBits]
+  have emitTail {v : Arg Val i64} {mB : Mem 64} {trB : LeakTrace}
+      (hmB : (region (ctx + 32#64) 64 ⋆ (region out 32 ⋆ region ctx 32 ⋆
+        region (ctx + 96#64) 64 ⋆ region kptr 256 ⋆ R)) mB)
+      (htrB : ∀ mF, (region out 32 ⋆ region ctx 160 ⋆ region kptr 256 ⋆ R) mF →
+        Q () mF (trB ++ [.store i64 ((ctx + 32#64) + 56#64), .call "sha256_compress_w"] ++
+          sha256CompressWLeak ctx (ctx + 32#64) kptr (ctx + 96#64) ++
+          [.call "sha256_store_be"] ++ sha256StoreBeLeak out ctx)) :
+      wpGen ObsSem.ct hmacHkdfCtEnv Q X
+        (.store v (.var ((ctx + 32#64) + 56#64))
+          (.call (as := [i64, i64, i64, i64]) (bs := []) "sha256_compress_w"
+            (.var ctx, .var (ctx + 32#64), .var kptr, .var (ctx + 96#64), ()) fun () =>
+           .call (as := [i64, i64]) (bs := []) "sha256_store_be" (.var out, .var ctx, ()) fun () =>
+           .ret ())) mB trB := by
+    refine wpGen_ct_store_at (b := 8) (base := ctx + 32#64) (len := 64) (off := 56) (by decide)
+      rfl (by decide) (by decide) hmB fun m1 hm1 =>
+      ctCall0 (P := region ctx 32 ⋆ region (ctx + 32#64) 64 ⋆ region kptr 256 ⋆
+          region (ctx + 96#64) 64) (R := region out 32 ⋆ R) (fun _ _ h => h) (sep_ac hm1)
+        fun m2 hm2 => ctCall0 (P := region out 32 ⋆ region ctx 32)
+          (R := region (ctx + 32#64) 64 ⋆ region (ctx + 96#64) 64 ⋆ region kptr 256 ⋆ R)
+          (fun _ _ h => h) (sep_ac hm2) fun m3 hm3 => ?_
+    t_ct_unfold
+    have hm3M : (region out 32 ⋆ (region ctx 32 ⋆ region (ctx + 32#64) 64 ⋆
+        region (ctx + 96#64) 64) ⋆ region kptr 256 ⋆ R) m3 := sep_ac hm3
+    rw [← hspCtx] at hm3M; simpa [List.append_assoc, BitVec.ofNat_eq_ofNat] using htrB m3 hm3M
+  have hm1 := hst80.2; rw [hspZp] at hm1; dsimp only [CmpOp.evalBits]
   change ((total &&& 63#64).ult 56#64 = true → _) ∧ ((total &&& 63#64).ult 56#64 = false → _)
   by_cases h56 : (total &&& 63#64).ult 56#64 = true
   · rw [h56]; refine ⟨fun _ => ?_, fun h => Bool.noConfusion h⟩
     have hlt56 : (total &&& 63#64).toNat < 56 := by simpa [BitVec.ult] using h56
-    have hm1 := hst80.2; rw [hspZp] at hm1
-    have hz1Nat : (55#64 - (total &&& 63#64)).toNat = 55 - (total &&& 63#64).toNat := by
-      simp only [BitVec.toNat_sub, BitVec.toNat_ofNat]; omega
     refine ctCallMemzero (blen := 63 - (total &&& 63#64).toNat)
       (R := region (ctx + 32#64) ((total &&& 63#64).toNat + 1) ⋆ region out 32 ⋆ region ctx 32 ⋆
         region (ctx + 96#64) 64 ⋆ region kptr 256 ⋆ R)
-      (by dsimp only [Arg.val]; rw [hz1Nat]; omega) (by omega)
-      (by dsimp only [Arg.val]; exact sep_ac hm1) fun m2 hm2 => ?_
-    dsimp only [Arg.val] at hm2
-    have hm2B : (region (ctx + 32#64) 64 ⋆ (region out 32 ⋆ region ctx 32 ⋆
-        region (ctx + 96#64) 64 ⋆ region kptr 256 ⋆ R)) m2 := by
-      rw [hspZp]; exact sep_ac hm2
-    refine wpGen_ct_store_at (b := 8) (base := ctx + 32#64) (len := 64) (off := 56) (by decide)
-      (by rfl) (by decide) (by decide) hm2B fun m2' hm2' => ?_
-    refine ctCall0 (P := region ctx 32 ⋆ region (ctx + 32#64) 64 ⋆
-        region kptr 256 ⋆ region (ctx + 96#64) 64)
-      (R := region out 32 ⋆ R) (fun _ _ h => h) (sep_ac hm2') fun m3 hm3 => ?_
-    refine ctCall0 (P := region out 32 ⋆ region ctx 32)
-      (R := region (ctx + 32#64) 64 ⋆ region (ctx + 96#64) 64 ⋆ region kptr 256 ⋆ R)
-      (fun _ _ h => h) (sep_ac hm3) fun m4 hm4 => ?_
-    t_ct_unfold
-    have hm4M : (region out 32 ⋆ (region ctx 32 ⋆ region (ctx + 32#64) 64 ⋆
-        region (ctx + 96#64) 64) ⋆ region kptr 256 ⋆ R) m4 := sep_ac hm4
-    rw [← hspCtx] at hm4M
-    simpa [sha256CtxFinalLeak, h56, List.append_assoc, BitVec.ofNat_eq_ofNat] using hQ m4 hm4M
+      (by dsimp only [Arg.val]; simp only [BitVec.toNat_sub, BitVec.toNat_ofNat]; omega)
+      (by omega) (by dsimp only [Arg.val]; exact sep_ac hm1) fun m2 hm2 =>
+      emitTail (by dsimp only [Arg.val] at hm2; rw [hspZp]; exact sep_ac hm2) fun m4 hm4 => by
+        simpa [sha256CtxFinalLeak, h56, List.append_assoc, BitVec.ofNat_eq_ofNat] using hQ m4 hm4
   · have h56F : (total &&& 63#64).ult 56#64 = false := Bool.eq_false_iff.mpr h56
     rw [h56F]; refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
     have hge56 : 56 ≤ (total &&& 63#64).toNat := by
       have : ¬ (total &&& 63#64).toNat < 56 := by simpa [BitVec.ult] using h56
       omega
-    have hm1 := hst80.2; rw [hspZp] at hm1
-    have hz2Nat : (63#64 - (total &&& 63#64)).toNat = 63 - (total &&& 63#64).toNat := by
-      simp only [BitVec.toNat_sub, BitVec.toNat_ofNat]; omega
     refine ctCallMemzero (blen := 63 - (total &&& 63#64).toNat)
       (R := region (ctx + 32#64) ((total &&& 63#64).toNat + 1) ⋆ region out 32 ⋆ region ctx 32 ⋆
         region (ctx + 96#64) 64 ⋆ region kptr 256 ⋆ R)
-      (by dsimp only [Arg.val]; rw [hz2Nat]; omega) (by omega)
-      (by dsimp only [Arg.val]; exact sep_ac hm1) fun m2 hm2 => ?_
-    dsimp only [Arg.val] at hm2
+      (by dsimp only [Arg.val]; simp only [BitVec.toNat_sub, BitVec.toNat_ofNat]; omega)
+      (by omega) (by dsimp only [Arg.val]; exact sep_ac hm1) fun m2 hm2 => ?_
     have hm2B : (region ctx 32 ⋆ region (ctx + 32#64) 64 ⋆ region kptr 256 ⋆
-        region (ctx + 96#64) 64 ⋆ (region out 32 ⋆ R)) m2 := by rw [hspZp]; exact sep_ac hm2
+        region (ctx + 96#64) 64 ⋆ (region out 32 ⋆ R)) m2 := by
+      dsimp only [Arg.val] at hm2; rw [hspZp]; exact sep_ac hm2
     refine ctCall0 (P := region ctx 32 ⋆ region (ctx + 32#64) 64 ⋆
         region kptr 256 ⋆ region (ctx + 96#64) 64)
-      (R := region out 32 ⋆ R) (fun _ _ h => h) hm2B fun m3 hm3 => ?_
-    refine ctCallMemzero (blen := 64)
-      (R := region out 32 ⋆ region ctx 32 ⋆ region (ctx + 96#64) 64 ⋆ region kptr 256 ⋆ R)
-      (by decide) (by decide)
-      (by dsimp only [Arg.val]; exact sep_ac hm3) fun m4 hm4 => ?_
-    dsimp only [Arg.val] at hm4
-    refine wpGen_ct_store_at (b := 8) (base := ctx + 32#64) (len := 64) (off := 56) (by decide)
-      (by rfl) (by decide) (by decide) hm4 fun m4' hm4' => ?_
-    refine ctCall0 (P := region ctx 32 ⋆ region (ctx + 32#64) 64 ⋆
-        region kptr 256 ⋆ region (ctx + 96#64) 64)
-      (R := region out 32 ⋆ R) (fun _ _ h => h) (sep_ac hm4') fun m5 hm5 => ?_
-    refine ctCall0 (P := region out 32 ⋆ region ctx 32)
-      (R := region (ctx + 32#64) 64 ⋆ region (ctx + 96#64) 64 ⋆ region kptr 256 ⋆ R)
-      (fun _ _ h => h) (sep_ac hm5) fun m6 hm6 => ?_
-    t_ct_unfold
-    have hm6M : (region out 32 ⋆ (region ctx 32 ⋆ region (ctx + 32#64) 64 ⋆
-        region (ctx + 96#64) 64) ⋆ region kptr 256 ⋆ R) m6 := sep_ac hm6
-    rw [← hspCtx] at hm6M
-    simpa [sha256CtxFinalLeak, h56F, List.append_assoc, BitVec.ofNat_eq_ofNat] using hQ m6 hm6M
+      (R := region out 32 ⋆ R) (fun _ _ h => h) hm2B fun m3 hm3 =>
+      ctCallMemzero (blen := 64)
+        (R := region out 32 ⋆ region ctx 32 ⋆ region (ctx + 96#64) 64 ⋆ region kptr 256 ⋆ R)
+        (by decide) (by decide) (by dsimp only [Arg.val]; exact sep_ac hm3) fun m4 hm4 =>
+        emitTail (by dsimp only [Arg.val] at hm4; exact hm4) fun m6 hm6 => by
+          simpa [sha256CtxFinalLeak, h56F, List.append_assoc, BitVec.ofNat_eq_ofNat]
+            using hQ m6 hm6
 public theorem hmacOuterHash_ct :
     ∀ xs m tr Q X, hmacOuterHashCtSpec xs m tr Q X →
       Func.wpGen ObsSem.ct hmacHkdfCtEnv hmacOuterHashBody xs m tr Q X := by
