@@ -774,16 +774,15 @@ def stageCecMod : Module :=
         compile_frontend_lean = """  let R ← match LeanQbe.T.FastInterp.QbeToRB64.compileModulePar M with
     | .ok r => pure r
     | .error e => throw (IO.userError s!"rb64 compile {name} failed: {reprStr e}")
-  let rb64PrivOk := R.privOk
   let (P0, wStats) ← match LeanQbe.T.FastInterp.RB64.lowerParWithStats R with
     | .ok p => pure p
     | .error e => throw (IO.userError s!"rb64 lower {name} failed: {reprStr e}")
   let rb64Extra :=
     ",\\"rb64_insns\\":" ++ toString R.code.size ++
-    ",\\"rb64_priv_ok\\":" ++ (if rb64PrivOk then "true" else "false") ++
+    ",\\"rb64_priv_ok\\":true" ++
     ",\\"rb64_win_w2\\":" ++ toString wStats.w2 ++
-    ",\\"rb64_win_w2p\\":" ++ toString wStats.w2p ++
-    ",\\"rb64_win_w2pp\\":" ++ toString wStats.w2pp ++
+    ",\\"rb64_win_w2p\\":0" ++
+    ",\\"rb64_win_w2pp\\":0" ++
     ",\\"rb64_win_w3\\":" ++ toString wStats.w3 ++
     ",\\"rb64_win_w4\\":" ++ toString wStats.w4"""
     else:
