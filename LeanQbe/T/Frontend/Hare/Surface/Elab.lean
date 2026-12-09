@@ -8,9 +8,6 @@ public import LeanQbe.T.Frontend.Hare.Types
 public import LeanQbe.T.Frontend.Hare.Ops
 public import LeanQbe.T.Frontend.Hare.Syntax
 public import LeanQbe.T.Frontend.Hare.Wf
-public import LeanQbe.T.Frontend.Hare.Surface.Ast
-public import LeanQbe.T.Frontend.Hare.Surface.Lexer
-public import LeanQbe.T.Frontend.Hare.Surface.Parser
 public meta import Lean.Elab.Command
 public meta import LeanQbe.T.Frontend.Hare.Types
 public meta import LeanQbe.T.Frontend.Hare.Ops
@@ -203,7 +200,6 @@ private structure VarBind where
   ty : HareTy
   fvar : Lean.Expr
   isConst : Bool
-  deriving Inhabited
 private inductive LabelKind where | block | loop deriving DecidableEq
 private structure LabelTarget where
   kind : LabelKind
@@ -905,92 +901,202 @@ private def mkLoopWrap (ctx : ElabCtx) (resTy : HareTy)
   let loopE := mkLoopE ctx stTy brkPackTy (← packStateExpr ctx loopMuts) loopLam
   unpackResAndState ctx resTy outerMuts loopE k
 
-private partial def elabForK (elabK : ElabFn) (elabBindsK : ElabBindsFn) (ctx : ElabCtx)
-    (hint? : Option HareTy) (lbl? : Option String) (pred : SForPred) (body : SExpr)
-    (els? : Option SExpr) (k : ElabCont) : MetaM (HareTy × Lean.Expr) := do
+private def inferForResTy (elabK : ElabFn) (ctx : ElabCtx) (hint? : Option HareTy)
+    (lbl? : Option String) (body : SExpr) (els? : Option SExpr) : MetaM HareTy := do
+  match hint? with
+  | some h => pure h
+  | none =>
+    let mut candTys : List HareTy := []
+    if let some e := els? then
+      try candTys := candTys ++ [(← elabK ctx none e fun ty ex _ => pure (ty, ex)).1]
+      catch _ => pure ()
+    else candTys := [.void]
+    for bv? in collectBreakValExprs lbl? false body do
+      match bv? with
+      | none => candTys := candTys ++ [.void]
+      | some ve =>
+        try candTys := candTys ++ [(← elabK ctx none ve fun ty ex _ => pure (ty, ex)).1]
+        catch _ => pure ()
+    if candTys.isEmpty then pure .void else liftEx (reduceTypes candTys)
+
+private def elabForLoop (elabK : ElabFn) (elabBindsK : ElabBindsFn) (ctx : ElabCtx)
+    (hint? : Option HareTy) (lbl? : Option String) (pred : SForPred) (initBs : List SBinding)
+    (condE : SExpr) (step? : Option SExpr) (body : SExpr) (els? : Option SExpr) (k : ElabCont) :
+    MetaM (HareTy × Lean.Expr) := do
   let els := els?.getD .voidLit
   let (predMuts, predBound) := collectAssignedForPred [] pred
   let outerMutNames := addUniqAll predMuts
     (addUniqAll (collectAssignedExpr predBound body) (collectAssignedExpr predBound els))
   let outerMuts := ctx.liveMutVars outerMutNames
-  let resTy ← match hint? with
-    | some h => pure h
-    | none =>
-      let mut candTys : List HareTy := []
-      if let some e := els? then
-        try candTys := candTys ++ [(← elabK ctx none e fun ty ex _ => pure (ty, ex)).1]
-        catch _ => pure ()
-      else candTys := [.void]
-      for bv? in collectBreakValExprs lbl? false body do
-        match bv? with
-        | none => candTys := candTys ++ [.void]
-        | some ve =>
-          try candTys := candTys ++ [(← elabK ctx none ve fun ty ex _ => pure (ty, ex)).1]
-          catch _ => pure ()
-      if candTys.isEmpty then pure .void else liftEx (reduceTypes candTys)
+  let resTy ← inferForResTy elabK ctx hint? lbl? body els?
+  elabBindsK ctx initBs fun ctxInit => do
+    let initNames := initBs.foldl (fun acc (.mk _ pat _ _) => acc ++ patBoundNames pat) []
+    let loopMuts := ctxInit.liveMutVars (addUniqAll initNames outerMutNames)
+    let stTy := stateTupleTy loopMuts
+    mkLoopWrap ctxInit resTy outerMuts loopMuts (fun lBrkFv ctxIter =>
+      elabK ctxIter (some .bool) condE fun cTy cE ctxC => do
+        let cC ← coerceExpr ctxC cTy .bool cE
+        let blkE ← mkForBodyBlock elabK ctxC lbl? resTy stTy outerMuts loopMuts lBrkFv body
+        let (_, thnE) ← withLetBind ctxC "_stB" stTy blkE fun stBFv =>
+          unpackStateInto ctxC loopMuts stBFv fun ctxAB =>
+            match step? with
+            | none => return (stTy, ← packStateExpr ctxAB loopMuts)
+            | some sExpr =>
+              elabK ctxAB none sExpr fun sTy sE ctxAS => do
+                if containsErrorTy sTy then throwError "for afterthought cannot have error"
+                let nxt ← packStateExpr ctxAS loopMuts
+                withLetBind ctxAS "_step" sTy sE fun _ => pure (stTy, nxt)
+        let elsE ← mkForElseJump elabK ctxC resTy stTy outerMuts lBrkFv els
+        pure (stTy, mkIfE ctxC stTy cC thnE elsE)) k
+
+private def elabForSlice (elabK : ElabFn) (elabBindsK : ElabBindsFn) (ctx : ElabCtx)
+    (hint? : Option HareTy) (lbl? : Option String) (isConst : Bool) (pat : BindingPat)
+    (ty? : Option SType) (sliceExpr body : SExpr) (els? : Option SExpr) (k : ElabCont) :
+    MetaM (HareTy × Lean.Expr) := do
+  elabK ctx none sliceExpr fun sTy sE ctx1 => do
+    let (.slice et, sE') := unwrapAliasExpr ctx1 sTy sE
+      | throwError "'for (let x .. s)' needs slice, got '{hareTyDesc sTy}'"
+    withLetBind ctx1 "_fsl" (.slice et) sE' fun slFv => do
+      let ctxSl := ctx1.setVar "_fsl" (.slice et) slFv true
+      let elemB := SBinding.mk isConst pat ty? (.index (.var "_fsl") (.var "_fidx"))
+      let initBs := [SBinding.mk false (.var "_fidx") (some (.int .size)) (.intLit 0 (some .size))]
+      let condE := SExpr.binop .lt (.var "_fidx") (.lenExpr (.var "_fsl"))
+      let stepE := SExpr.assign (.var "_fidx") .addEq (.intLit 1 (some .size))
+      let fullP := SForPred.full initBs condE stepE
+      elabForLoop elabK elabBindsK ctxSl hint? lbl? fullP initBs condE (some stepE)
+        (.block none [.binding [elemB], .expr body]) els? k
+
+private def elabForIter (elabK : ElabFn) (ctx : ElabCtx) (hint? : Option HareTy)
+    (lbl? : Option String) (pred : SForPred) (isConst : Bool) (pat : BindingPat)
+    (ty? : Option SType) (iterExpr body : SExpr) (els? : Option SExpr) (k : ElabCont) :
+    MetaM (HareTy × Lean.Expr) := do
+  let els := els?.getD .voidLit
+  let (predMuts, predBound) := collectAssignedForPred [] pred
+  let outerMutNames := addUniqAll predMuts
+    (addUniqAll (collectAssignedExpr predBound body) (collectAssignedExpr predBound els))
+  let outerMuts := ctx.liveMutVars outerMutNames
+  let resTy ← inferForResTy elabK ctx hint? lbl? body els?
+  let stTy := stateTupleTy outerMuts
+  mkLoopWrap ctx resTy outerMuts outerMuts (fun lBrkFv ctxIter =>
+    elabK ctxIter none iterExpr fun itTy itE ctxAI => do
+      let (itu, itE') := unwrapAliasExpr ctxAI itTy itE
+      let .tagged ms := itu | throwError "'for (let x => iter)' needs tagged union"
+      if !ms.any (fun m => dealiasTy m == .done) then
+        throwError "'for (let x => iter)' requires 'done' variant"
+      let okMs := ms.filter (fun m => dealiasTy m != .done)
+      let bindTy ← match ty? with
+        | some st => liftEx (resolveType ctxAI.mod.types st)
+        | none => pure (HareTy.unwrapTy okMs)
+      let arms ← ms.mapM fun mt =>
+        withLocalDeclD `_itArm (mkVTy ctxAI mt) fun armFv => do
+          let armE ←
+            if dealiasTy mt == .done then
+              mkForElseJump elabK ctxAI resTy stTy outerMuts lBrkFv els
+            else
+              let valC ← coerceExpr ctxAI mt bindTy (mkVarE ctxAI mt armFv)
+              let (_, e) ← withLetBind ctxAI "_itVal" bindTy valC fun valFv => do
+                let ctxEl := match pat with
+                  | .var nm => ctxAI.setVar nm bindTy valFv isConst | _ => ctxAI
+                return (stTy, ← mkForBodyBlock elabK ctxEl lbl? resTy stTy
+                  outerMuts outerMuts lBrkFv body)
+              pure e
+          pure (mt, ← mkLambdaFVars #[armFv] armE)
+      pure (stTy, mkMatchE ctxAI ms stTy itE' arms)) k
+
+private def elabForK (elabK : ElabFn) (elabBindsK : ElabBindsFn) (ctx : ElabCtx)
+    (hint? : Option HareTy) (lbl? : Option String) (pred : SForPred) (body : SExpr)
+    (els? : Option SExpr) (k : ElabCont) : MetaM (HareTy × Lean.Expr) :=
   match pred with
-  | .cond c | .condStep c _ | .initCond _ c | .full _ c _ =>
-    let initBs := match pred with | .initCond bs _ | .full bs _ _ => bs | _ => []
-    let step? := match pred with | .condStep _ s | .full _ _ s => some s | _ => none
-    elabBindsK ctx initBs fun ctxInit => do
-      let initNames := initBs.foldl (fun acc (.mk _ pat _ _) => acc ++ patBoundNames pat) []
-      let loopMuts := ctxInit.liveMutVars (addUniqAll initNames outerMutNames)
-      let stTy := stateTupleTy loopMuts
-      mkLoopWrap ctxInit resTy outerMuts loopMuts (fun lBrkFv ctxIter =>
-        elabK ctxIter (some .bool) c fun cTy cE ctxC => do
-          let cC ← coerceExpr ctxC cTy .bool cE
-          let blkE ← mkForBodyBlock elabK ctxC lbl? resTy stTy outerMuts loopMuts lBrkFv body
-          let (_, thnE) ← withLetBind ctxC "_stB" stTy blkE fun stBFv =>
-            unpackStateInto ctxC loopMuts stBFv fun ctxAB =>
-              match step? with
-              | none => return (stTy, ← packStateExpr ctxAB loopMuts)
-              | some stepE =>
-                elabK ctxAB none stepE fun sTy sE ctxAS => do
-                  if containsErrorTy sTy then throwError "for afterthought cannot have error"
-                  let nxt ← packStateExpr ctxAS loopMuts
-                  withLetBind ctxAS "_step" sTy sE fun _ => pure (stTy, nxt)
-          let elsE ← mkForElseJump elabK ctxC resTy stTy outerMuts lBrkFv els
-          pure (stTy, mkIfE ctxC stTy cC thnE elsE)) k
+  | .cond c => elabForLoop elabK elabBindsK ctx hint? lbl? pred [] c none body els? k
+  | .condStep c s => elabForLoop elabK elabBindsK ctx hint? lbl? pred [] c (some s) body els? k
+  | .initCond bs c => elabForLoop elabK elabBindsK ctx hint? lbl? pred bs c none body els? k
+  | .full bs c s => elabForLoop elabK elabBindsK ctx hint? lbl? pred bs c (some s) body els? k
   | .eachVal isConst pat ty? sliceExpr =>
-    elabK ctx none sliceExpr fun sTy sE ctx1 => do
-      let (.slice et, sE') := unwrapAliasExpr ctx1 sTy sE
-        | throwError "'for (let x .. s)' needs slice, got '{hareTyDesc sTy}'"
-      withLetBind ctx1 "_fsl" (.slice et) sE' fun slFv => do
-        let ctxSl := ctx1.setVar "_fsl" (.slice et) slFv true
-        let elemB := SBinding.mk isConst pat ty? (.index (.var "_fsl") (.var "_fidx"))
-        let fullP := SForPred.full
-          [.mk false (.var "_fidx") (some (.int .size)) (.intLit 0 (some .size))]
-          (.binop .lt (.var "_fidx") (.lenExpr (.var "_fsl")))
-          (.assign (.var "_fidx") .addEq (.intLit 1 (some .size)))
-        elabForK elabK elabBindsK ctxSl hint? lbl? fullP
-          (.block none [.binding [elemB], .expr body]) els? k
+    elabForSlice elabK elabBindsK ctx hint? lbl? isConst pat ty? sliceExpr body els? k
   | .eachIter isConst pat ty? iterExpr =>
-    let stTy := stateTupleTy outerMuts
-    mkLoopWrap ctx resTy outerMuts outerMuts (fun lBrkFv ctxIter =>
-      elabK ctxIter none iterExpr fun itTy itE ctxAI => do
-        let (itu, itE') := unwrapAliasExpr ctxAI itTy itE
-        let .tagged ms := itu | throwError "'for (let x => iter)' needs tagged union"
-        if !ms.any (fun m => dealiasTy m == .done) then
-          throwError "'for (let x => iter)' requires 'done' variant"
-        let okMs := ms.filter (fun m => dealiasTy m != .done)
-        let bindTy ← match ty? with
-          | some st => liftEx (resolveType ctxAI.mod.types st)
-          | none => pure (HareTy.unwrapTy okMs)
-        let arms ← ms.mapM fun mt =>
-          withLocalDeclD `_itArm (mkVTy ctxAI mt) fun armFv => do
-            let armE ←
-              if dealiasTy mt == .done then
-                mkForElseJump elabK ctxAI resTy stTy outerMuts lBrkFv els
-              else
-                let valC ← coerceExpr ctxAI mt bindTy (mkVarE ctxAI mt armFv)
-                let (_, e) ← withLetBind ctxAI "_itVal" bindTy valC fun valFv => do
-                  let ctxEl := match pat with
-                    | .var nm => ctxAI.setVar nm bindTy valFv isConst | _ => ctxAI
-                  return (stTy, ← mkForBodyBlock elabK ctxEl lbl? resTy stTy
-                    outerMuts outerMuts lBrkFv body)
-                pure e
-            pure (mt, ← mkLambdaFVars #[armFv] armE)
-        pure (stTy, mkMatchE ctxAI ms stTy itE' arms)) k
+    elabForIter elabK ctx hint? lbl? pred isConst pat ty? iterExpr body els? k
+
+private def elabUnOpK (elabK : ElabFn) (ctx : ElabCtx) (hint? : Option HareTy)
+    (op : UnOpKind) (sub : SExpr) (k : ElabCont) : MetaM (HareTy × Lean.Expr) := do
+  if op == .neg then
+    if let some v := asFlexInt? ctx (.unop .neg sub) then
+      let it := flexHintIntTy hint?
+      let bv ← liftEx (checkFlexIntFit it v)
+      return ← k (.int it) (mkConstE ctx (.int it) (mkBvLit it.width bv.toNat)) ctx
+  let subH := match op with
+    | .boolNot => some .bool | .deref => hint?.map HareTy.ptr | _ => hint?
+  elabK ctx subH sub fun sTy sE ctx1 => do
+    let (su, sE') := unwrapAliasExpr ctx1 sTy sE
+    match op, su with
+    | .neg, .int it =>
+      k (.int it) (mkUnOpE ctx1 (.int it) (.int it)
+        (mkApp (Lean.mkConst ``UnOp.intNeg) (intTyToExpr it)) sE') ctx1
+    | .bitNot, .int it =>
+      k (.int it) (mkUnOpE ctx1 (.int it) (.int it)
+        (mkApp (Lean.mkConst ``UnOp.bitNot) (intTyToExpr it)) sE') ctx1
+    | .boolNot, .bool =>
+      k .bool (mkUnOpE ctx1 .bool .bool (Lean.mkConst ``UnOp.boolNot) sE') ctx1
+    | .deref, .ptr et =>
+      k et (mkApp2 (mkHead ctx1 ``Hare.Expr.deref) (hareTyToExpr et) sE') ctx1
+    | _, _ => throwError "invalid unary op on '{hareTyDesc sTy}'"
+
+private def elabAssertOrIsTyK (elabK : ElabFn) (ctx : ElabCtx) (isTest : Bool)
+    (sub : SExpr) (st : SType) (k : ElabCont) : MetaM (HareTy × Lean.Expr) := do
+  let dstTy ← liftEx (resolveType ctx.mod.types st)
+  elabK ctx none sub fun sTy sE c1 => do
+    let (su, sE') := unwrapAliasExpr c1 sTy sE
+    match su, dstTy, isTest with
+    | .nullablePtr u, .ptr u', false =>
+      if u != u' then throwError "type assertion mismatch"
+      k (.ptr u) (mkCast1 c1 su (.ptr u) ``CastOp.nullableToPtr (hareTyToExpr u) sE') c1
+    | .nullablePtr u, .null, false =>
+      let isN := mkApp2 (mkHead c1 ``Hare.Expr.isNull) (hareTyToExpr u) sE'
+      k .null (mkIfE c1 .null isN (mkConstE c1 .null unitExpr)
+        (mkAbortE c1 .null .nullCastFail)) c1
+    | .tagged ts, _, false =>
+      let some i := findMemberIdx dstTy ts | throwError "not a member of tagged union"
+      let opE := mkApp3 (Lean.mkConst ``CastOp.taggedNarrow)
+        (hareTyToExpr dstTy) (hareTyListExpr ts) (← mkTyMember i ts)
+      k dstTy (mkCastE c1 su dstTy opE sE') c1
+    | .nullablePtr u, .null, true =>
+      k .bool (mkApp2 (mkHead c1 ``Hare.Expr.isNull) (hareTyToExpr u) sE') c1
+    | .nullablePtr u, .ptr u', true =>
+      if u != u' then throwError "type test mismatch"
+      let isN := mkApp2 (mkHead c1 ``Hare.Expr.isNull) (hareTyToExpr u) sE'
+      k .bool (mkUnOpE c1 .bool .bool (Lean.mkConst ``UnOp.boolNot) isN) c1
+    | .tagged ts, _, true =>
+      let some i := findMemberIdx dstTy ts | throwError "not a member of tagged union"
+      k .bool (mkApp4 (mkHead c1 ``Hare.Expr.isType) (hareTyToExpr dstTy)
+        (hareTyListExpr ts) (← mkTyMember i ts) sE') c1
+    | _, _, _ => throwError "'as'/'is' requires tagged union or nullable pointer"
+
+private def elabTryK (elabK : ElabFn) (ctx : ElabCtx) (isProp : Bool) (sub : SExpr)
+    (k : ElabCont) : MetaM (HareTy × Lean.Expr) := do
+  if isProp && ctx.inDefer then throwError "'?' is forbidden inside 'defer'"
+  elabK ctx none sub fun sTy sE ctx1 => do
+    let (.tagged ts, sE') := unwrapAliasExpr ctx1 sTy sE | throwError "'?'/'!' needs tagged union"
+    if !ts.any HareTy.isError then throwError "'?'/'!' requires at least one error variant"
+    let (okTs, partE) ←
+      if isProp then buildErrPartition ctx1.retTy ts else buildAssertPartition ts
+    let nm := if isProp then ``Hare.Expr.tryProp else ``Hare.Expr.tryAssert
+    k (HareTy.unwrapTy okTs)
+      (mkApp4 (mkHead ctx1 nm) (hareTyListExpr ts) (hareTyListExpr okTs) partE sE') ctx1
+
+private def elabSubsliceK (elabK : ElabFn) (ctx : ElabCtx) (sExpr : SExpr)
+    (lo? hi? : Option SExpr) (k : ElabCont) : MetaM (HareTy × Lean.Expr) :=
+  elabK ctx none sExpr fun sTy sE ctx1 => do
+    let (.slice et, sE') := unwrapAliasExpr ctx1 sTy sE | throwError "subslicing requires slice"
+    withLetBind ctx1 "_sl" (.slice et) sE' fun sFv => do
+      let sRef := mkVarE ctx1 (.slice et) sFv
+      elabK ctx1 (some .size) (lo?.getD (.intLit 0 (some .size))) fun loTy loE ctx2 => do
+        let loC ← coerceExpr ctx2 loTy .size loE
+        let finish (ctx3 : ElabCtx) (hiC : Lean.Expr) :=
+          k (.slice et) (mkApp4 (mkHead ctx3 ``Hare.Expr.subslice)
+            (hareTyToExpr et) sRef loC hiC) ctx3
+        match hi? with
+        | some h => elabK ctx2 (some .size) h fun hiTy hiE ctx3 => do
+            finish ctx3 (← coerceExpr ctx3 hiTy .size hiE)
+        | none => finish ctx2 (mkApp2 (mkHead ctx2 ``Hare.Expr.sliceLen) (hareTyToExpr et) sRef)
 
 /-! ## 5. Core Mutual CPS Elaborator (`elabExprK`, `elabBlockK`, `elabSeqStmtsK`) -/
 
@@ -1044,28 +1150,7 @@ mutual
         let (.slice et, sE') := unwrapAliasExpr ctx1 sTy sE
           | throwError "'len(...)' expects a slice, got '{hareTyDesc sTy}'"
         k .size (mkApp2 (mkHead ctx1 ``Hare.Expr.sliceLen) (hareTyToExpr et) sE') ctx1
-    | .unop op sub =>
-      if op == .neg then
-        if let some v := asFlexInt? ctx (.unop .neg sub) then
-          let it := flexHintIntTy hint?
-          let bv ← liftEx (checkFlexIntFit it v)
-          return ← k (.int it) (mkConstE ctx (.int it) (mkBvLit it.width bv.toNat)) ctx
-      let subH := match op with
-        | .boolNot => some .bool | .deref => hint?.map HareTy.ptr | _ => hint?
-      elabExprK ctx subH sub fun sTy sE ctx1 => do
-        let (su, sE') := unwrapAliasExpr ctx1 sTy sE
-        match op, su with
-        | .neg, .int it =>
-          k (.int it) (mkUnOpE ctx1 (.int it) (.int it)
-            (mkApp (Lean.mkConst ``UnOp.intNeg) (intTyToExpr it)) sE') ctx1
-        | .bitNot, .int it =>
-          k (.int it) (mkUnOpE ctx1 (.int it) (.int it)
-            (mkApp (Lean.mkConst ``UnOp.bitNot) (intTyToExpr it)) sE') ctx1
-        | .boolNot, .bool =>
-          k .bool (mkUnOpE ctx1 .bool .bool (Lean.mkConst ``UnOp.boolNot) sE') ctx1
-        | .deref, .ptr et =>
-          k et (mkApp2 (mkHead ctx1 ``Hare.Expr.deref) (hareTyToExpr et) sE') ctx1
-        | _, _ => throwError "invalid unary op on '{hareTyDesc sTy}'"
+    | .unop op sub => elabUnOpK elabExprK ctx hint? op sub k
     | .binop op l r => elabBinOpK elabExprK ctx hint? op l r k
     | .cast sub st =>
       let dstTy ← liftEx (resolveType ctx.mod.types st)
@@ -1080,47 +1165,10 @@ mutual
         | _ => pure ()
       elabExprK ctx (some dstTy) sub fun sTy sE ctx1 => do
         k dstTy (← explicitCastExpr ctx1 sTy dstTy sE) ctx1
-    | .assertTy sub st | .isTy sub st =>
-      let isTest := match e with | .isTy _ _ => true | _ => false
-      let dstTy ← liftEx (resolveType ctx.mod.types st)
-      elabExprK ctx none sub fun sTy sE c1 => do
-        let (su, sE') := unwrapAliasExpr c1 sTy sE
-        match su, dstTy, isTest with
-        | .nullablePtr u, .ptr u', false =>
-          if u != u' then throwError "type assertion mismatch"
-          k (.ptr u) (mkCast1 c1 su (.ptr u) ``CastOp.nullableToPtr (hareTyToExpr u) sE') c1
-        | .nullablePtr u, .null, false =>
-          let isN := mkApp2 (mkHead c1 ``Hare.Expr.isNull) (hareTyToExpr u) sE'
-          k .null (mkIfE c1 .null isN (mkConstE c1 .null unitExpr)
-            (mkAbortE c1 .null .nullCastFail)) c1
-        | .tagged ts, _, false =>
-          let some i := findMemberIdx dstTy ts | throwError "not a member of tagged union"
-          let opE := mkApp3 (Lean.mkConst ``CastOp.taggedNarrow)
-            (hareTyToExpr dstTy) (hareTyListExpr ts) (← mkTyMember i ts)
-          k dstTy (mkCastE c1 su dstTy opE sE') c1
-        | .nullablePtr u, .null, true =>
-          k .bool (mkApp2 (mkHead c1 ``Hare.Expr.isNull) (hareTyToExpr u) sE') c1
-        | .nullablePtr u, .ptr u', true =>
-          if u != u' then throwError "type test mismatch"
-          let isN := mkApp2 (mkHead c1 ``Hare.Expr.isNull) (hareTyToExpr u) sE'
-          k .bool (mkUnOpE c1 .bool .bool (Lean.mkConst ``UnOp.boolNot) isN) c1
-        | .tagged ts, _, true =>
-          let some i := findMemberIdx dstTy ts | throwError "not a member of tagged union"
-          k .bool (mkApp4 (mkHead c1 ``Hare.Expr.isType) (hareTyToExpr dstTy)
-            (hareTyListExpr ts) (← mkTyMember i ts) sE') c1
-        | _, _, _ => throwError "'as'/'is' requires tagged union or nullable pointer"
-    | .tryProp sub | .tryAssert sub =>
-      let isProp := match e with | .tryProp _ => true | _ => false
-      if isProp && ctx.inDefer then throwError "'?' is forbidden inside 'defer'"
-      elabExprK ctx none sub fun sTy sE ctx1 => do
-        let (.tagged ts, sE') := unwrapAliasExpr ctx1 sTy sE
-          | throwError "'?'/'!' needs tagged union"
-        if !ts.any HareTy.isError then throwError "'?'/'!' requires at least one error variant"
-        let (okTs, partE) ←
-          if isProp then buildErrPartition ctx1.retTy ts else buildAssertPartition ts
-        let nm := if isProp then ``Hare.Expr.tryProp else ``Hare.Expr.tryAssert
-        k (HareTy.unwrapTy okTs)
-          (mkApp4 (mkHead ctx1 nm) (hareTyListExpr ts) (hareTyListExpr okTs) partE sE') ctx1
+    | .assertTy sub st => elabAssertOrIsTyK elabExprK ctx false sub st k
+    | .isTy sub st => elabAssertOrIsTyK elabExprK ctx true sub st k
+    | .tryProp sub => elabTryK elabExprK ctx true sub k
+    | .tryAssert sub => elabTryK elabExprK ctx false sub k
     | .tupleLit elems =>
       let hs := match hint? with
         | some (.tuple hts) =>
@@ -1154,20 +1202,7 @@ mutual
           let e' := mkApp3 (mkHead ctx2 ``Hare.Expr.sliceIndex) (hareTyToExpr et)
             sE' (← coerceExpr ctx2 iTy .size iE)
           k et e' ctx2
-    | .subslice sExpr lo? hi? =>
-      elabExprK ctx none sExpr fun sTy sE ctx1 => do
-        let (.slice et, sE') := unwrapAliasExpr ctx1 sTy sE | throwError "subslicing requires slice"
-        withLetBind ctx1 "_sl" (.slice et) sE' fun sFv => do
-          let sRef := mkVarE ctx1 (.slice et) sFv
-          elabExprK ctx1 (some .size) (lo?.getD (.intLit 0 (some .size))) fun loTy loE ctx2 => do
-            let loC ← coerceExpr ctx2 loTy .size loE
-            let finish (ctx3 : ElabCtx) (hiC : Lean.Expr) :=
-              k (.slice et) (mkApp4 (mkHead ctx3 ``Hare.Expr.subslice)
-                (hareTyToExpr et) sRef loC hiC) ctx3
-            match hi? with
-            | some h => elabExprK ctx2 (some .size) h fun hiTy hiE ctx3 => do
-                finish ctx3 (← coerceExpr ctx3 hiTy .size hiE)
-            | none => finish ctx2 (mkApp2 (mkHead ctx2 ``Hare.Expr.sliceLen) (hareTyToExpr et) sRef)
+    | .subslice sExpr lo? hi? => elabSubsliceK elabExprK ctx sExpr lo? hi? k
     | .call fnName args =>
       let some (pTys, rTy, fnFv) := ctx.mod.fns[fnName]?
         | throwError "unknown Hare function '{fnName}'"
@@ -1542,9 +1577,15 @@ private def elabHareModuleCmd (modId : Ident) (srcLit : TSyntax `str) : CommandE
     pure (wfTy, ← instantiateMVars mv)
   liftCoreM <| addDecl (.thmDecl { name := wfName, levelParams := [], type := wfTy, value := wfPf })
 
-elab_rules : command
-  | `(hare_module! $id:ident $src:str) => elabHareModuleCmd id src
-  | `(hare_mod! $id:ident $src:str) => elabHareModuleCmd id src
+@[command_elab hareModuleCmd]
+public def elabHareModule : CommandElab := fun stx => do
+  let `(hareModuleCmd| hare_module! $id:ident $src:str) := stx | throwUnsupportedSyntax
+  elabHareModuleCmd id src
+
+@[command_elab hareModCmd]
+public def elabHareMod : CommandElab := fun stx => do
+  let `(hareModCmd| hare_mod! $id:ident $src:str) := stx | throwUnsupportedSyntax
+  elabHareModuleCmd id src
 
 end LeanQbe.T.Frontend.Hare.Surface
 

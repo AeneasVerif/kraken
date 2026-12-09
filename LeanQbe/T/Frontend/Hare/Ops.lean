@@ -39,14 +39,14 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Frontend.Hare
 
-@[expose] public section
+public section
 
 open LeanQbe.T (Member loadVal storeOk storeMem sdivDefined i32 i64)
 
 /-! ## 1. Deterministic Runtime Abort Reasons (§6.7.21–22; `harec` `gen_fixed_abort`) -/
 
 /-- Canonical QBE abnormal-exit symbol for Hare runtime aborts. -/
-def hareAbortSym : String := "hare_abort"
+@[expose] def hareAbortSym : String := "hare_abort"
 
 /-- Explicit deterministic runtime abort reasons in Hare (NEVER silent UB; NEVER runs `defer`).
 NOTE (draft spec vs `harec` divergence): §6.7.22 states that failed `assert` / `abort`
@@ -64,10 +64,10 @@ inductive AbortReason where
   | nullCastFail
   | errorAssertFail
   | staticCapOverflow
-  deriving DecidableEq, Repr, Inhabited, Hashable
+  deriving DecidableEq, Inhabited, Hashable
 
 /-- Stable 32-bit exit code passed to `.exit "hare_abort" [i32] (reason.code, ())`. -/
-def AbortReason.code : AbortReason → BitVec 32
+@[expose] def AbortReason.code : AbortReason → BitVec 32
   | .assertFail => 1#32
   | .abortCall => 2#32
   | .indexOob => 3#32
@@ -80,11 +80,11 @@ def AbortReason.code : AbortReason → BitVec 32
 /-! ## 2. Exact Hare Shift & Division Helpers (§6.7.37, §6.7.39) -/
 
 /-- Exact left shift by `k < it.width`. -/
-def evalShlExact (it : IntTy) (a : BitVec it.width) (k : Nat) : BitVec it.width :=
+@[expose] def evalShlExact (it : IntTy) (a : BitVec it.width) (k : Nat) : BitVec it.width :=
   a <<< k
 
 /-- Exact right shift by `k < it.width`: arithmetic for signed `it`, logical for unsigned `it`. -/
-def evalShrExact (it : IntTy) (a : BitVec it.width) (k : Nat) : BitVec it.width :=
+@[expose] def evalShrExact (it : IntTy) (a : BitVec it.width) (k : Nat) : BitVec it.width :=
   if it.isSigned then a.sshiftRight k else a >>> k
 
 /-- Relational WP for Hare left shift `a << b` (§6.7.39):
@@ -93,7 +93,7 @@ def evalShrExact (it : IntTy) (a : BitVec it.width) (k : Nat) : BitVec it.width 
 - Signed RHS `rt`: non-negative `n = b.toInt` shifts left by `n.toNat`; negative `n < 0`
   flips direction to right shift by `(-n).toNat` (arithmetic if `lt` signed, logical if
   unsigned); magnitudes `≥ lt.width` are implementation-defined (`∀ r, Q r`). -/
-def shlWp (lt rt : IntTy) (a : BitVec lt.width) (b : BitVec rt.width)
+@[expose] def shlWp (lt rt : IntTy) (a : BitVec lt.width) (b : BitVec rt.width)
     (Q : BitVec lt.width → Prop) : Prop :=
   if rt.isSigned then
     let n : Int := b.toInt
@@ -109,7 +109,7 @@ def shlWp (lt rt : IntTy) (a : BitVec lt.width) (b : BitVec rt.width)
 
 /-- Relational WP for Hare right shift `a >> b` (§6.7.39): symmetric to `shlWp`, flipping
 negative signed RHS counts to left shift by `(-n).toNat`. -/
-def shrWp (lt rt : IntTy) (a : BitVec lt.width) (b : BitVec rt.width)
+@[expose] def shrWp (lt rt : IntTy) (a : BitVec lt.width) (b : BitVec rt.width)
     (Q : BitVec lt.width → Prop) : Prop :=
   if rt.isSigned then
     let n : Int := b.toInt
@@ -125,7 +125,7 @@ def shrWp (lt rt : IntTy) (a : BitVec lt.width) (b : BitVec rt.width)
 
 /-- Relational WP for Hare division `a / b` (§6.7.37):
 UB (`False`) on divisor `0` or signed `INT_MIN / -1`; truncating toward zero otherwise. -/
-def divWp (it : IntTy) (a b : BitVec it.width) (Q : BitVec it.width → Prop) : Prop :=
+@[expose] def divWp (it : IntTy) (a b : BitVec it.width) (Q : BitVec it.width → Prop) : Prop :=
   if it.isSigned then
     sdivDefined a b = true ∧ Q (a.sdiv b)
   else
@@ -135,7 +135,7 @@ def divWp (it : IntTy) (a b : BitVec it.width) (Q : BitVec it.width → Prop) : 
 UB (`False`) on divisor `0` or signed `INT_MIN % -1` (matching `harec` `src/eval.c` division
 overflow and QBE `rem`, though literal §6.7.37.4 words overflow in terms of result
 representability); sign matches dividend otherwise. -/
-def remWp (it : IntTy) (a b : BitVec it.width) (Q : BitVec it.width → Prop) : Prop :=
+@[expose] def remWp (it : IntTy) (a b : BitVec it.width) (Q : BitVec it.width → Prop) : Prop :=
   if it.isSigned then
     sdivDefined a b = true ∧ Q (a.srem b)
   else
@@ -146,10 +146,10 @@ def remWp (it : IntTy) (a b : BitVec it.width) (Q : BitVec it.width → Prop) : 
 /-- Comparison predicates shared across integer and `rune` comparisons. -/
 inductive HareCmp where
   | eq | ne | lt | le | gt | ge
-  deriving DecidableEq, Repr, Inhabited, Hashable
+  deriving DecidableEq, Inhabited, Hashable
 
 /-- Evaluate a comparison predicate on `BitVec w` according to signedness. -/
-def HareCmp.evalBits {w : Nat} (signed : Bool) (o : HareCmp) (a b : BitVec w) : Bool :=
+@[expose] def HareCmp.evalBits {w : Nat} (signed : Bool) (o : HareCmp) (a b : BitVec w) : Bool :=
   match o, signed with
   | .eq, _ => a == b
   | .ne, _ => a != b
@@ -172,13 +172,13 @@ inductive UnOp : HareTy → HareTy → Type where
   | boolNot : UnOp .bool .bool
 
 /-- Pure evaluation of `UnOp`. -/
-def UnOp.eval {a b : HareTy} : UnOp a b → Val a → Val b
+@[expose] def UnOp.eval {a b : HareTy} : UnOp a b → Val a → Val b
   | .intNeg _, x => -x
   | .bitNot _, x => ~~~x
   | .boolNot, x => !x
 
 /-- Relational WP of `UnOp`. -/
-def UnOp.wp {a b : HareTy} (op : UnOp a b) (x : Val a) (Q : Val b → Prop) : Prop :=
+@[expose] def UnOp.wp {a b : HareTy} (op : UnOp a b) (x : Val a) (Q : Val b → Prop) : Prop :=
   Q (op.eval x)
 
 /-- Strongly-typed Hare binary operators (strict left-to-right; short-circuit `&&`/`||`
@@ -206,7 +206,7 @@ inductive BinOp : HareTy → HareTy → HareTy → Type where
   | nullablePtrNe (t : HareTy) : BinOp (.nullablePtr t) (.nullablePtr t) .bool
 
 /-- Relational WP of `BinOp` (`UB = False`, implementation-defined = `∀`). -/
-def BinOp.wp {a b c : HareTy} : BinOp a b c → Val a → Val b → (Val c → Prop) → Prop
+@[expose] def BinOp.wp {a b c : HareTy} : BinOp a b c → Val a → Val b → (Val c → Prop) → Prop
   | .add _, x, y, Q => Q (x + y)
   | .sub _, x, y, Q => Q (x - y)
   | .mul _, x, y, Q => Q (x * y)
@@ -229,7 +229,7 @@ def BinOp.wp {a b c : HareTy} : BinOp a b c → Val a → Val b → (Val c → P
 
 /-- Integer cast following Hare §6.7.36.8–10: sign-extends when `src` is signed, zero-extends
 when `src` is unsigned, and truncates toward the least significant bit when narrowing. -/
-def evalIntCast (src dst : IntTy) (x : BitVec src.width) : BitVec dst.width :=
+@[expose] def evalIntCast (src dst : IntTy) (x : BitVec src.width) : BitVec dst.width :=
   if src.isSigned then x.signExtend dst.width else x.setWidth dst.width
 
 /-- Strongly-typed Hare type-cast (`:`, §6.7.36.3 — never aborts) and checked type-assertion
@@ -260,7 +260,7 @@ inductive CastOp : HareTy → HareTy → Type where
   | taggedNarrow {t : HareTy} {ts : List HareTy} (m : Member t ts) : CastOp (.tagged ts) t
 
 /-- Relational WP of `CastOp`, routing failed checked assertions directly to abort post `A`. -/
-def CastOp.wp {a b : HareTy} :
+@[expose] def CastOp.wp {a b : HareTy} :
     CastOp a b → Val a → (Val b → Prop) → (AbortReason → Prop) → Prop
   | .intCast src dst, x, Q, _ => Q (evalIntCast src dst x)
   | .runeToU32, r, Q, _ => Q r
@@ -291,7 +291,7 @@ mutual
   /-- Load a Hare value of type `t` from address `a` in partial memory `m : Mem 64`.
   Returns `none` (UB) if any required byte is unmapped, or if an invariant is violated
   (`bool` byte `∉ {0, 1}`, `*T` zero, `null` non-zero, or unknown tagged-union `typeId`). -/
-  def loadHare (m : Mem 64) : (t : HareTy) → BitVec 64 → Option (Val t)
+  @[expose] def loadHare (m : Mem 64) : (t : HareTy) → BitVec 64 → Option (Val t)
     | .int it, a => loadVal m it.toQbeTy a
     | .bool, a => loadVal m .bool a
     | .rune, a => loadVal m i32 a
@@ -319,7 +319,7 @@ mutual
         (loadVal m i32 a).bind fun tag => loadTagged m a tag ms
 
   /-- Load tuple elements sequentially at LP64 aligned offsets from `base`. -/
-  def loadTuple (m : Mem 64) (base : BitVec 64) (cursor : Nat) :
+  @[expose] def loadTuple (m : Mem 64) (base : BitVec 64) (cursor : Nat) :
       (ts : List HareTy) → Option (ValTuple ts)
     | [] => some ()
     | t :: ts =>
@@ -328,7 +328,7 @@ mutual
         (loadTuple m base (off + t.byteSize) ts).map fun vs => (v, vs)
 
   /-- Load struct fields sequentially from `base` (aligned or `@packed`). -/
-  def loadStruct (m : Mem 64) (packed : Bool) (base : BitVec 64) (cursor : Nat) :
+  @[expose] def loadStruct (m : Mem 64) (packed : Bool) (base : BitVec 64) (cursor : Nat) :
       (fs : StructFields) → Option (ValStruct fs)
     | [] => some ()
     | (_, t) :: fs =>
@@ -337,7 +337,7 @@ mutual
         (loadStruct m packed base (off + t.byteSize) fs).map fun vs => (v, vs)
 
   /-- Dispatch on a loaded `u32` Type ID tag and load the active tagged-union payload. -/
-  def loadTagged (m : Mem 64) (base : BitVec 64) (tag : BitVec 32) :
+  @[expose] def loadTagged (m : Mem 64) (base : BitVec 64) (tag : BitVec 32) :
       (ms : List HareTy) → Option (ValTagged ms)
     | [] => none
     | t :: ms =>
@@ -349,7 +349,7 @@ end
 
 mutual
   /-- Definedness predicate for storing `v : Val t` at address `a` in `m : Mem 64`. -/
-  def storeOkHare (m : Mem 64) : (t : HareTy) → BitVec 64 → Val t → Prop
+  @[expose] def storeOkHare (m : Mem 64) : (t : HareTy) → BitVec 64 → Val t → Prop
     | .int it, a, _ => storeOk m it.toQbeTy a
     | .bool, a, _ => storeOk m .bool a
     | .rune, a, _ => storeOk m i32 a
@@ -368,7 +368,7 @@ mutual
     | .tagged ms, a, v => storeOk m i32 a ∧ storeOkTagged m a ms v
 
   /-- Store definedness across tuple elements. -/
-  def storeOkTuple (m : Mem 64) (base : BitVec 64) (cursor : Nat) :
+  @[expose] def storeOkTuple (m : Mem 64) (base : BitVec 64) (cursor : Nat) :
       (ts : List HareTy) → ValTuple ts → Prop
     | [], () => True
     | t :: ts, (v, vs) =>
@@ -377,7 +377,7 @@ mutual
           storeOkTuple m base (off + t.byteSize) ts vs
 
   /-- Store definedness across struct fields. -/
-  def storeOkStruct (m : Mem 64) (packed : Bool) (base : BitVec 64) (cursor : Nat) :
+  @[expose] def storeOkStruct (m : Mem 64) (packed : Bool) (base : BitVec 64) (cursor : Nat) :
       (fs : StructFields) → ValStruct fs → Prop
     | [], () => True
     | (_, t) :: fs, (v, vs) =>
@@ -386,7 +386,7 @@ mutual
           storeOkStruct m packed base (off + t.byteSize) fs vs
 
   /-- Store definedness for the active payload of a tagged union. -/
-  def storeOkTagged (m : Mem 64) (base : BitVec 64) :
+  @[expose] def storeOkTagged (m : Mem 64) (base : BitVec 64) :
       (ms : List HareTy) → ValTagged ms → Prop
     | [], v => nomatch v
     | t :: _, .inl v => storeOkHare m t (base + BitVec.ofNat 64 (alignUp 4 t.align)) v
@@ -395,7 +395,7 @@ end
 
 mutual
   /-- Store a Hare value `v : Val t` at address `a` in LP64 little-endian byte order. -/
-  def storeMemHare (m : Mem 64) : (t : HareTy) → BitVec 64 → Val t → Mem 64
+  @[expose] def storeMemHare (m : Mem 64) : (t : HareTy) → BitVec 64 → Val t → Mem 64
     | .int it, a, v => storeMem m it.toQbeTy a v
     | .bool, a, v => storeMem m .bool a v
     | .rune, a, v => storeMem m i32 a v
@@ -418,7 +418,7 @@ mutual
         storeMemTagged m1 a ms v
 
   /-- Store tuple elements sequentially from `base`. -/
-  def storeMemTuple (m : Mem 64) (base : BitVec 64) (cursor : Nat) :
+  @[expose] def storeMemTuple (m : Mem 64) (base : BitVec 64) (cursor : Nat) :
       (ts : List HareTy) → ValTuple ts → Mem 64
     | [], () => m
     | t :: ts, (v, vs) =>
@@ -427,7 +427,7 @@ mutual
         storeMemTuple m1 base (off + t.byteSize) ts vs
 
   /-- Store struct fields sequentially from `base`. -/
-  def storeMemStruct (m : Mem 64) (packed : Bool) (base : BitVec 64) (cursor : Nat) :
+  @[expose] def storeMemStruct (m : Mem 64) (packed : Bool) (base : BitVec 64) (cursor : Nat) :
       (fs : StructFields) → ValStruct fs → Mem 64
     | [], () => m
     | (_, t) :: fs, (v, vs) =>
@@ -436,7 +436,7 @@ mutual
         storeMemStruct m1 packed base (off + t.byteSize) fs vs
 
   /-- Store the active payload of a tagged union at its aligned offset. -/
-  def storeMemTagged (m : Mem 64) (base : BitVec 64) :
+  @[expose] def storeMemTagged (m : Mem 64) (base : BitVec 64) :
       (ms : List HareTy) → ValTagged ms → Mem 64
     | [], v => nomatch v
     | t :: _, .inl v => storeMemHare m t (base + BitVec.ofNat 64 (alignUp 4 t.align)) v
