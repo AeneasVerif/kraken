@@ -77,8 +77,8 @@ def bvaHop1Diamond : Func [i32, i32, i32] [i32] := fun _ _ (ol, sl, dst, ()) =>
 
 theorem bvaHop1Diamond_out : ifSimpBits bvaHop1Diamond = fun _ _ (ol, sl, dst, ()) =>
     .let_ (op2 (.lshr i32) (.var ol) (.imm 1)) fun (v, ()) =>
-    .let_ (op2 (.cmp .eq i32) (.var v) (.var dst)) fun (c2, ()) =>
     .let_ (op2 (.xor i32) (.var ol) (.imm 1)) fun (flp, ()) =>
+    .let_ (op2 (.cmp .eq i32) (.var v) (.var dst)) fun (c2, ()) =>
     .let_ (op3 (.select i32) (.var c2) (.var flp) (.var ol)) fun (s1, ()) =>
     .let_ (op2 (.cmp .ne i32) (.var ol) (.var sl)) fun (c1, ()) =>
     .let_ (op3 (.select i32) (.var c1) (.var s1) (.var sl)) fun (s2, ()) =>
@@ -104,11 +104,11 @@ theorem bvaHop1Diamond_spec (Γ : Env) (ol sl dst : BitVec 32) (m : Mem 64) :
   · have h1 : ol ≠ sl := of_decide_eq_true hc1
     refine ⟨fun hc2 => ?_, fun hc2 => ?_⟩
     · have h2 : ol >>> 1 = dst := of_decide_eq_true hc2
-      exact hJ.1 ((ol ^^^ 1#32), ()) m ⟨by simp [h1, h2], rfl⟩
+      exact hJ.1 ((ol ^^^ 1#32), ()) m ⟨by simp [vals, Arg.val, h1, h2], rfl⟩
     · have h2 : ol >>> 1 ≠ dst := of_decide_eq_false hc2
-      exact hJ.1 (ol, ()) m ⟨by simp [h1, h2], rfl⟩
+      exact hJ.1 (ol, ()) m ⟨by simp [vals, Arg.val, h1, h2], rfl⟩
   · have h1 : ol = sl := Classical.not_not.mp (of_decide_eq_false hc1)
-    exact hJ.1 (sl, ()) m ⟨by simp [h1], rfl⟩
+    exact hJ.1 (sl, ()) m ⟨by simp [vals, Arg.val, h1], rfl⟩
 
 /-- `full_prop_lit_raw`-style 2-level unassigned clamp:
 `if ((fl &&& 1) != 0) { if (unass >u 0) { unass - 1 } else { 0 } } else { unass }`. -/
@@ -152,12 +152,12 @@ theorem propLitRawClamp_spec (Γ : Env) (fl unass : BitVec 32) (m : Mem 64) :
   · have h1 : fl &&& 1#32 ≠ 0#32 := of_decide_eq_true hc1
     refine ⟨fun hc2 => ?_, fun hc2 => ?_⟩
     · have h2 : 0#32 < unass := BitVec.ult_iff_lt.mp hc2
-      exact hJ.1 (unass - 1#32, ()) m ⟨by simp [h1, h2], rfl⟩
+      exact hJ.1 (unass - 1#32, ()) m ⟨by simp [vals, Arg.val, h1, h2], rfl⟩
     · have h2 : ¬(0#32 < unass) := fun h =>
         Bool.false_ne_true (hc2.symm.trans (BitVec.ult_iff_lt.mpr h))
-      exact hJ.1 (0#32, ()) m ⟨by simp [h1, h2], rfl⟩
+      exact hJ.1 (0#32, ()) m ⟨by simp [vals, Arg.val, h1, h2], rfl⟩
   · have h1 : fl &&& 1#32 = 0#32 := Classical.not_not.mp (of_decide_eq_false hc1)
-    exact hJ.1 (unass, ()) m ⟨by simp [h1], rfl⟩
+    exact hJ.1 (unass, ()) m ⟨by simp [vals, Arg.val, h1], rfl⟩
 
 /-- 3-level nested diamond (`jnzFuel = 2`) with `.call` prefix + 2-arg `[i64, i64]` join. -/
 def threeLevelCallDiamond : Func [.bool, .bool, .bool, i64, i64] [i64] :=

@@ -490,15 +490,16 @@ reduction without `WellFounded.fix`). -/
   | _ => none
 termination_by structural tf
 
-/-- Direct `TFlat` mirror of `IfOptImpl.checkStoreArms`. -/
-@[expose] def checkStoreArmsFlat (bitsOnly : Bool) (tgt : ArmTarget)
-    (inVD : Nat) (inVE : Trie ((t : Ty) × IVal K t))
+/-- Bi-environment direct `TFlat` mirror of `IfOptImpl.checkStoreArms`. -/
+@[expose] def checkStoreArmsBiFlat (bitsOnly : Bool) (tgt : ArmTarget)
+    (inVDT : Nat) (inVET : Trie ((t : Ty) × IVal K t))
+    (inVDE : Nat) (inVEE : Trie ((t : Ty) × IVal K t))
     (inLD : Nat) (inLE : Trie ((ts : List Ty) × JLabel KL ts))
     (outVD : Nat) {rs : List Ty} (t e : TFlat rs) : Option StoreDiamondPlan := do
   let tbl0 : SymTbl := ⟨outVD, [], []⟩
-  let (apT, tbl1) ← checkStoreArmFlat tgt true 12 2 tbl0 [] inVD inVE inLD inLE t
+  let (apT, tbl1) ← checkStoreArmFlat tgt true 12 2 tbl0 [] inVDT inVET inLD inLE t
   guard (isSelectTyWith bitsOnly apT.storeTy)
-  let (apE, _) ← checkStoreArmFlat tgt false 12 0 tbl1 [] inVD inVE inLD inLE e
+  let (apE, _) ← checkStoreArmFlat tgt false 12 0 tbl1 [] inVDE inVEE inLD inLE e
   match tyDecEq apT.storeTy apE.storeTy with
   | isFalse _ => none
   | isTrue _ =>
@@ -506,6 +507,13 @@ termination_by structural tf
     let numLoads := tbl1.loads.length
     guard ((List.range numLoads).all fun s => apE.hitSlots.contains s)
     pure ⟨apT.step, apE.step, apT.storeTy, numLoads⟩
+
+/-- Direct `TFlat` mirror of `IfOptImpl.checkStoreArms`. -/
+@[expose] def checkStoreArmsFlat (bitsOnly : Bool) (tgt : ArmTarget)
+    (inVD : Nat) (inVE : Trie ((t : Ty) × IVal K t))
+    (inLD : Nat) (inLE : Trie ((ts : List Ty) × JLabel KL ts))
+    (outVD : Nat) {rs : List Ty} (t e : TFlat rs) : Option StoreDiamondPlan :=
+  checkStoreArmsBiFlat bitsOnly tgt inVD inVE inVD inVE inLD inLE outVD t e
 
 /-- Direct `TFlat` mirror of `IfOptImpl.checkDiamondWith`. -/
 @[expose] def checkDiamondFlat (bitsOnly : Bool) (jId : Nat) (jTs : List Ty)
@@ -627,14 +635,22 @@ termination_by structural tf
     emitSelectTupIValFlat c' jTs od₂ argsT argsE cont
   | _, _, _, _, _, _ => .hlt
 
+/-- Bi-environment direct `TFlat` mirror of `IfOptImpl.hoistJnzArms`. -/
+@[expose] def hoistJnzArmsBiFlat {rs : List Ty} (jTs : List Ty)
+    (pT pE : ArmPlan) (c : Arg K .bool) (t e : TFlat rs)
+    (inVDT : Nat) (inVET : Trie ((t : Ty) × IVal K t))
+    (inVDE : Nat) (inVEE : Trie ((t : Ty) × IVal K t)) (outVD : Nat)
+    (fin : Nat → Tup (Arg K) jTs → TFlat rs) : TFlat rs :=
+  hoistArmFlat jTs pT t inVDT inVET outVD fun od₁ argsT =>
+  hoistArmFlat jTs pE e inVDE inVEE od₁ fun od₂ argsE =>
+  emitSelectTupFlat c jTs od₂ argsT argsE fin
+
 /-- Direct `TFlat` mirror of `IfOptImpl.hoistJnzArms`. -/
 @[expose] def hoistJnzArmsFlat {rs : List Ty} (jTs : List Ty)
     (pT pE : ArmPlan) (c : Arg K .bool) (t e : TFlat rs)
     (inVD : Nat) (inVE : Trie ((t : Ty) × IVal K t)) (outVD : Nat)
     (fin : Nat → Tup (Arg K) jTs → TFlat rs) : TFlat rs :=
-  hoistArmFlat jTs pT t inVD inVE outVD fun od₁ argsT =>
-  hoistArmFlat jTs pE e inVD inVE od₁ fun od₂ argsE =>
-  emitSelectTupFlat c jTs od₂ argsT argsE fin
+  hoistJnzArmsBiFlat jTs pT pE c t e inVD inVE inVD inVE outVD fin
 
 /-- Direct `TFlat` mirror of `IfOptImpl.hoistStoreTail`. -/
 @[expose] def hoistStoreTailFlat {rs : List Ty} (jTs : List Ty) :
@@ -696,16 +712,24 @@ termination_by structural tf
     | isFalse _ => .hlt
   | _, _, _, _, _, _, _ => .hlt
 
+/-- Bi-environment direct `TFlat` mirror of `IfOptImpl.hoistStoreArms`. -/
+@[expose] def hoistStoreArmsBiFlat {rs : List Ty} (jTs : List Ty)
+    (sp : StoreDiamondPlan) (c : Arg K .bool) (t e : TFlat rs)
+    (inVDT : Nat) (inVET : Trie ((t : Ty) × IVal K t))
+    (inVDE : Nat) (inVEE : Trie ((t : Ty) × IVal K t)) (outVD : Nat)
+    (fin : Nat → Tup (Arg K) jTs → TFlat rs) : TFlat rs :=
+  hoistStoreStepFlat jTs sp.storeTy sp.armT t inVDT inVET outVD [] fun od₁ loads₁ vT aT argsT =>
+  hoistStoreStepFlat jTs sp.storeTy sp.armE e inVDE inVEE od₁ loads₁ fun od₂ _ vE _ argsE =>
+  emitSelectTyFlat c sp.storeTy od₂ vT vE fun od₃ selVal =>
+  .store (idxArg od₃ selVal) (idxArg od₃ (iout aT))
+    (emitSelectTupFlat c jTs od₃ argsT argsE fin)
+
 /-- Direct `TFlat` mirror of `IfOptImpl.hoistStoreArms`. -/
 @[expose] def hoistStoreArmsFlat {rs : List Ty} (jTs : List Ty)
     (sp : StoreDiamondPlan) (c : Arg K .bool) (t e : TFlat rs)
     (inVD : Nat) (inVE : Trie ((t : Ty) × IVal K t)) (outVD : Nat)
     (fin : Nat → Tup (Arg K) jTs → TFlat rs) : TFlat rs :=
-  hoistStoreStepFlat jTs sp.storeTy sp.armT t inVD inVE outVD [] fun od₁ loads₁ vT aT argsT =>
-  hoistStoreStepFlat jTs sp.storeTy sp.armE e inVD inVE od₁ loads₁ fun od₂ _ vE _ argsE =>
-  emitSelectTyFlat c sp.storeTy od₂ vT vE fun od₃ selVal =>
-  .store (idxArg od₃ selVal) (idxArg od₃ (iout aT))
-    (emitSelectTupFlat c jTs od₃ argsT argsE fin)
+  hoistStoreArmsBiFlat jTs sp c t e inVD inVE inVD inVE outVD fin
 
 /-- Direct `TFlat` mirror of `IfOptImpl.hoistDiamond`. -/
 @[expose] def hoistDiamondFlat {rs : List Ty} {jTs : List Ty} (jLbl : KL jTs) :
@@ -742,10 +766,11 @@ termination_by structural tf
         (outVD + bs.length) outLD)
   | _, _, _, _, _, _ => .hlt
 
-/-- Direct `TFlat` mirror of `IfOptImpl.tryPureJnzDiamond`. -/
-@[expose] def tryPureJnzDiamondFlat {rs : List Ty} (bitsOnly : Bool)
+/-- Bi-environment direct `TFlat` mirror of `IfOptImpl.tryPureJnzDiamond`. -/
+@[expose] def tryPureJnzDiamondBiFlat {rs : List Ty} (bitsOnly : Bool)
     (c : Arg K .bool) (t e : TFlat rs)
-    (inVD : Nat) (inVE : Trie ((t : Ty) × IVal K t))
+    (inVDT : Nat) (inVET : Trie ((t : Ty) × IVal K t))
+    (inVDE : Nat) (inVEE : Trie ((t : Ty) × IVal K t))
     (inLD : Nat) (inLE : Trie ((ts : List Ty) × JLabel KL ts))
     (outVD outLD : Nat) : Option (TFlat rs) :=
   match findFirstJumpFlat 8 inLD inLE t with
@@ -754,7 +779,7 @@ termination_by structural tf
       match checkArmFlat (.tag jId jTs) 2 4 inLD inLE t,
             checkArmFlat (.tag jId jTs) 2 4 inLD inLE e with
       | some (pT, _), some (pE, _) =>
-        some (hoistJnzArmsFlat jTs pT pE c t e inVD inVE outVD fun od' selArgs =>
+        some (hoistJnzArmsBiFlat jTs pT pE c t e inVDT inVET inVDE inVEE outVD fun od' selArgs =>
           .jump (idxLabel outLD jLbl) (idxArgs od' selArgs))
       | _, _ => none
     else none
@@ -763,9 +788,40 @@ termination_by structural tf
       match checkArmFlat .ret 2 4 inLD inLE t,
             checkArmFlat .ret 2 4 inLD inLE e with
       | some (pT, _), some (pE, _) =>
-        some (hoistJnzArmsFlat rs pT pE c t e inVD inVE outVD fun od' selArgs =>
+        some (hoistJnzArmsBiFlat rs pT pE c t e inVDT inVET inVDE inVEE outVD fun od' selArgs =>
           .ret (idxArgs od' selArgs))
       | _, _ => none
+    else none
+
+/-- Direct `TFlat` mirror of `IfOptImpl.tryPureJnzDiamond`. -/
+@[expose] def tryPureJnzDiamondFlat {rs : List Ty} (bitsOnly : Bool)
+    (c : Arg K .bool) (t e : TFlat rs)
+    (inVD : Nat) (inVE : Trie ((t : Ty) × IVal K t))
+    (inLD : Nat) (inLE : Trie ((ts : List Ty) × JLabel KL ts))
+    (outVD outLD : Nat) : Option (TFlat rs) :=
+  tryPureJnzDiamondBiFlat bitsOnly c t e inVD inVE inVD inVE inLD inLE outVD outLD
+
+/-- Bi-environment direct `TFlat` mirror of `IfOptImpl.tryStoreJnzDiamond`. -/
+@[expose] def tryStoreJnzDiamondBiFlat {rs : List Ty} (bitsOnly : Bool)
+    (c : Arg K .bool) (t e : TFlat rs)
+    (inVDT : Nat) (inVET : Trie ((t : Ty) × IVal K t))
+    (inVDE : Nat) (inVEE : Trie ((t : Ty) × IVal K t))
+    (inLD : Nat) (inLE : Trie ((ts : List Ty) × JLabel KL ts))
+    (outVD outLD : Nat) : Option (TFlat rs) :=
+  match findFirstJumpStoreFlat 16 inLD inLE t with
+  | some ⟨jTs, jId, jLbl⟩ =>
+    if isSelectSigWith bitsOnly jTs then
+      (checkStoreArmsBiFlat bitsOnly (.tag jId jTs)
+          inVDT inVET inVDE inVEE inLD inLE outVD t e).map fun sp =>
+        hoistStoreArmsBiFlat jTs sp c t e inVDT inVET inVDE inVEE outVD fun od' selArgs =>
+          .jump (idxLabel outLD jLbl) (idxArgs od' selArgs)
+    else none
+  | none =>
+    if isSelectSigWith bitsOnly rs then
+      (checkStoreArmsBiFlat bitsOnly .ret
+          inVDT inVET inVDE inVEE inLD inLE outVD t e).map fun sp =>
+        hoistStoreArmsBiFlat rs sp c t e inVDT inVET inVDE inVEE outVD fun od' selArgs =>
+          .ret (idxArgs od' selArgs)
     else none
 
 /-- Direct `TFlat` mirror of `IfOptImpl.tryStoreJnzDiamond`. -/
@@ -774,19 +830,18 @@ termination_by structural tf
     (inVD : Nat) (inVE : Trie ((t : Ty) × IVal K t))
     (inLD : Nat) (inLE : Trie ((ts : List Ty) × JLabel KL ts))
     (outVD outLD : Nat) : Option (TFlat rs) :=
-  match findFirstJumpStoreFlat 16 inLD inLE t with
-  | some ⟨jTs, jId, jLbl⟩ =>
-    if isSelectSigWith bitsOnly jTs then
-      (checkStoreArmsFlat bitsOnly (.tag jId jTs) inVD inVE inLD inLE outVD t e).map fun sp =>
-        hoistStoreArmsFlat jTs sp c t e inVD inVE outVD fun od' selArgs =>
-          .jump (idxLabel outLD jLbl) (idxArgs od' selArgs)
-    else none
-  | none =>
-    if isSelectSigWith bitsOnly rs then
-      (checkStoreArmsFlat bitsOnly .ret inVD inVE inLD inLE outVD t e).map fun sp =>
-        hoistStoreArmsFlat rs sp c t e inVD inVE outVD fun od' selArgs =>
-          .ret (idxArgs od' selArgs)
-    else none
+  tryStoreJnzDiamondBiFlat bitsOnly c t e inVD inVE inVD inVE inLD inLE outVD outLD
+
+/-- Bi-environment direct `TFlat` mirror of `IfOptImpl.tryJnzDiamond`. -/
+@[expose] def tryJnzDiamondBiFlat {rs : List Ty} (bitsOnly : Bool)
+    (c : Arg K .bool) (t e : TFlat rs)
+    (inVDT : Nat) (inVET : Trie ((t : Ty) × IVal K t))
+    (inVDE : Nat) (inVEE : Trie ((t : Ty) × IVal K t))
+    (inLD : Nat) (inLE : Trie ((ts : List Ty) × JLabel KL ts))
+    (outVD outLD : Nat) : Option (TFlat rs) :=
+  match tryPureJnzDiamondBiFlat bitsOnly c t e inVDT inVET inVDE inVEE inLD inLE outVD outLD with
+  | some r => some r
+  | none => tryStoreJnzDiamondBiFlat bitsOnly c t e inVDT inVET inVDE inVEE inLD inLE outVD outLD
 
 /-- Direct `TFlat` mirror of `IfOptImpl.tryJnzDiamond`. -/
 @[expose] def tryJnzDiamondFlat {rs : List Ty} (bitsOnly : Bool)
@@ -794,9 +849,158 @@ termination_by structural tf
     (inVD : Nat) (inVE : Trie ((t : Ty) × IVal K t))
     (inLD : Nat) (inLE : Trie ((ts : List Ty) × JLabel KL ts))
     (outVD outLD : Nat) : Option (TFlat rs) :=
-  match tryPureJnzDiamondFlat bitsOnly c t e inVD inVE inLD inLE outVD outLD with
-  | some r => some r
-  | none => tryStoreJnzDiamondFlat bitsOnly c t e inVD inVE inLD inLE outVD outLD
+  tryJnzDiamondBiFlat bitsOnly c t e inVD inVE inVD inVE inLD inLE outVD outLD
+
+/-- Direct `TFlat` mirror of `IfOptImpl.isJumpTag0`. -/
+@[expose] def isJumpTag0Flat (bId inLD : Nat)
+    (inLE : Trie ((ts : List Ty) × JLabel KL ts)) {rs : List Ty} : TFlat rs → Bool
+  | .jump (ts := ts) j _ =>
+    match ts with
+    | [] =>
+      match resolveLabel inLD inLE [] j with
+      | some (.tag id _) => id == bId
+      | _ => false
+    | _ :: _ => false
+  | _ => false
+
+/-- Direct `TFlat` mirror of `IfOptImpl.noTagJump`. -/
+@[expose] def noTagJumpFlat :
+    Nat → Nat → Nat → Trie ((ts : List Ty) × JLabel KL ts) → {rs : List Ty} → TFlat rs → Bool
+  | 0, _, _, _, _, _ => false
+  | fuel + 1, bId, inLD, inLE, _, .let_ _ k => noTagJumpFlat fuel bId inLD inLE k
+  | fuel + 1, bId, inLD, inLE, _, .load _ _ k => noTagJumpFlat fuel bId inLD inLE k
+  | fuel + 1, bId, inLD, inLE, _, .store _ _ k => noTagJumpFlat fuel bId inLD inLE k
+  | fuel + 1, bId, inLD, inLE, _, .call _ _ _ k => noTagJumpFlat fuel bId inLD inLE k
+  | fuel + 1, bId, inLD, inLE, _, .jnz _ t e =>
+    noTagJumpFlat fuel bId inLD inLE t && noTagJumpFlat fuel bId inLD inLE e
+  | _ + 1, bId, inLD, inLE, _, .jump (ts := ts) j _ =>
+    match resolveLabel inLD inLE ts j with
+    | some (.tag id _) => id != bId
+    | _ => true
+  | _ + 1, _, _, _, _, .ret _ | _ + 1, _, _, _, _, .exit _ _
+  | _ + 1, _, _, _, _, .hlt => true
+  | _ + 1, _, _, _, _, .group _ _ => false
+
+/-- Direct `TFlat` mirror of `IfOptImpl.noGroupExpr`. -/
+@[expose] def noGroupFlat : Nat → {rs : List Ty} → TFlat rs → Bool
+  | 0, _, _ => false
+  | fuel + 1, _, .let_ _ k => noGroupFlat fuel k
+  | fuel + 1, _, .load _ _ k => noGroupFlat fuel k
+  | fuel + 1, _, .store _ _ k => noGroupFlat fuel k
+  | fuel + 1, _, .call _ _ _ k => noGroupFlat fuel k
+  | fuel + 1, _, .jnz _ t e => noGroupFlat fuel t && noGroupFlat fuel e
+  | _ + 1, _, .jump _ _ | _ + 1, _, .ret _ | _ + 1, _, .exit _ _ | _ + 1, _, .hlt => true
+  | _ + 1, _, .group _ _ => false
+
+/-- Direct `TFlat` mirror of `IfOptImpl.tryShortJnz`. -/
+@[expose] def tryShortJnzFlat {rs : List Ty}
+    (bId : Nat) (b0 : TFlat rs) (inVD0 : Nat) (inVE0 : Trie ((t : Ty) × IVal K t))
+    (c : Arg K .bool) (t e : TFlat rs)
+    (inVD : Nat) (inVE : Trie ((t : Ty) × IVal K t))
+    (inLD : Nat) (inLE : Trie ((ts : List Ty) × JLabel KL ts))
+    (outVD outLD : Nat) : Option (TFlat rs) :=
+  if noTagJumpFlat 32 bId inLD inLE t && noTagJumpFlat 32 bId inLD inLE e then
+    tryJnzDiamondFlat true c t e inVD inVE inLD inLE outVD outLD
+  else if isJumpTag0Flat bId inLD inLE e && noTagJumpFlat 32 bId inLD inLE t then
+    tryJnzDiamondBiFlat true c t b0 inVD inVE inVD0 inVE0 inLD inLE outVD outLD
+  else if isJumpTag0Flat bId inLD inLE t && noTagJumpFlat 32 bId inLD inLE e then
+    tryJnzDiamondBiFlat true c b0 e inVD0 inVE0 inVD inVE inLD inLE outVD outLD
+  else none
+
+/-- Direct `TFlat` mirror of `IfOptImpl.hasShortCand`. -/
+@[expose] def hasShortCandFlat {rs : List Ty}
+    (bId : Nat) (b0 : TFlat rs) (inVD0 : Nat) (inVE0 : Trie ((t : Ty) × IVal K t)) :
+    Nat → Nat → Trie ((t : Ty) × IVal K t) →
+    Nat → Trie ((ts : List Ty) × JLabel KL ts) → Nat → TFlat rs → Bool
+  | 0, _, _, _, _, _, _ => false
+  | fuel + 1, inVD, inVE, inLD, inLE, outVD, .let_ (ts := ts) _ k =>
+    let wrapped := dummyIVals (V := K) ts outVD
+    hasShortCandFlat bId b0 inVD0 inVE0 fuel
+      (inVD + ts.length) (insertTupEnv inVD inVE wrapped) inLD inLE (outVD + ts.length) k
+  | fuel + 1, inVD, inVE, inLD, inLE, outVD, .load t _ k =>
+    let inVE' := inVE.insert inVD ⟨t, (.imm default, .var outVD)⟩
+    hasShortCandFlat bId b0 inVD0 inVE0 fuel (inVD + 1) inVE' inLD inLE (outVD + 1) k
+  | fuel + 1, inVD, inVE, inLD, inLE, outVD, .store _ _ k =>
+    hasShortCandFlat bId b0 inVD0 inVE0 fuel inVD inVE inLD inLE outVD k
+  | fuel + 1, inVD, inVE, inLD, inLE, outVD, .call _ bs _ k =>
+    let wrapped := dummyIVals (V := K) bs outVD
+    hasShortCandFlat bId b0 inVD0 inVE0 fuel
+      (inVD + bs.length) (insertTupEnv inVD inVE wrapped) inLD inLE (outVD + bs.length) k
+  | fuel + 1, inVD, inVE, inLD, inLE, outVD, .jnz c t e =>
+    let c' := iout (resolveEnvArg inVD inVE c)
+    if noTagJumpFlat 32 bId inLD inLE t && noTagJumpFlat 32 bId inLD inLE e then
+      if (tryJnzDiamondFlat true c' t e inVD inVE inLD inLE outVD 0).isSome then false
+      else
+        hasShortCandFlat bId b0 inVD0 inVE0 fuel inVD inVE inLD inLE outVD t ||
+        hasShortCandFlat bId b0 inVD0 inVE0 fuel inVD inVE inLD inLE outVD e
+    else if isJumpTag0Flat bId inLD inLE e && noTagJumpFlat 32 bId inLD inLE t then
+      (tryJnzDiamondBiFlat true c' t b0 inVD inVE inVD0 inVE0 inLD inLE outVD 0).isSome ||
+      hasShortCandFlat bId b0 inVD0 inVE0 fuel inVD inVE inLD inLE outVD t
+    else if isJumpTag0Flat bId inLD inLE t && noTagJumpFlat 32 bId inLD inLE e then
+      (tryJnzDiamondBiFlat true c' b0 e inVD0 inVE0 inVD inVE inLD inLE outVD 0).isSome ||
+      hasShortCandFlat bId b0 inVD0 inVE0 fuel inVD inVE inLD inLE outVD e
+    else
+      hasShortCandFlat bId b0 inVD0 inVE0 fuel inVD inVE inLD inLE outVD t ||
+      hasShortCandFlat bId b0 inVD0 inVE0 fuel inVD inVE inLD inLE outVD e
+  | _ + 1, _, _, _, _, _, _ => false
+
+/-- Direct `TFlat` mirror of `IfOptImpl.canShortGroup`. -/
+@[expose] def canShortGroupFlat {rs : List Ty}
+    (bId : Nat) (b0 : TFlat rs) (inVD0 : Nat) (inVE0 : Trie ((t : Ty) × IVal K t))
+    (inLD : Nat) (inLE : Trie ((ts : List Ty) × JLabel KL ts))
+    (outVD : Nat) (k : TFlat rs) : Bool :=
+  noTagJumpFlat 32 bId inLD inLE b0 && noGroupFlat 32 k &&
+    hasShortCandFlat bId b0 inVD0 inVE0 32 inVD0 inVE0 inLD inLE outVD k
+
+/-- Direct `TFlat` mirror of `IfOptImpl.ifOptShort`. -/
+@[expose] def ifOptShortFlat {rs : List Ty}
+    (bId : Nat) (b0 : TFlat rs) (inVD0 : Nat) (inVE0 : Trie ((t : Ty) × IVal K t)) :
+    Nat → TFlat rs → Nat → Trie ((t : Ty) × IVal K t) →
+    Nat → Trie ((ts : List Ty) × JLabel KL ts) → Nat → Nat → TFlat rs
+  | 0, _, _, _, _, _, _, _ => .hlt
+  | fuel + 1, .let_ (ts := ts) op k, inVD, inVE, inLD, inLE, outVD, outLD =>
+    let args' := resolveEnvArgs inVD inVE op.args
+    let wrapped := freshIVals ts (Tup.levels ts outVD) outVD
+    .let_ ⟨op.code, idxArgs outVD (tupIOut args')⟩
+      (ifOptShortFlat bId b0 inVD0 inVE0 fuel k
+        (inVD + ts.length) (insertTupEnv inVD inVE wrapped) inLD inLE (outVD + ts.length) outLD)
+  | fuel + 1, .load t a k, inVD, inVE, inLD, inLE, outVD, outLD =>
+    let a' := iout (resolveEnvArg inVD inVE a)
+    let inVE' := inVE.insert inVD ⟨t, (.var outVD, .var outVD)⟩
+    .load t (idxArg outVD a')
+      (ifOptShortFlat bId b0 inVD0 inVE0 fuel k (inVD + 1) inVE' inLD inLE (outVD + 1) outLD)
+  | fuel + 1, .store v a k, inVD, inVE, inLD, inLE, outVD, outLD =>
+    let v' := iout (resolveEnvArg inVD inVE v)
+    let a' := iout (resolveEnvArg inVD inVE a)
+    .store (idxArg outVD v') (idxArg outVD a')
+      (ifOptShortFlat bId b0 inVD0 inVE0 fuel k inVD inVE inLD inLE outVD outLD)
+  | fuel + 1, .call f bs args k, inVD, inVE, inLD, inLE, outVD, outLD =>
+    let args' := resolveEnvArgs inVD inVE args
+    let wrapped := freshIVals bs (Tup.levels bs outVD) outVD
+    .call f bs (idxArgs outVD (tupIOut args'))
+      (ifOptShortFlat bId b0 inVD0 inVE0 fuel k
+        (inVD + bs.length) (insertTupEnv inVD inVE wrapped) inLD inLE (outVD + bs.length) outLD)
+  | fuel + 1, .jnz c t e, inVD, inVE, inLD, inLE, outVD, outLD =>
+    let c' := iout (resolveEnvArg inVD inVE c)
+    let fallback :=
+      .jnz (idxArg outVD c')
+        (ifOptShortFlat bId b0 inVD0 inVE0 fuel t inVD inVE inLD inLE outVD outLD)
+        (ifOptShortFlat bId b0 inVD0 inVE0 fuel e inVD inVE inLD inLE outVD outLD)
+    (tryShortJnzFlat bId b0 inVD0 inVE0 c' t e inVD inVE inLD inLE outVD outLD).getD fallback
+  | _ + 1, .jump (ts := ts) j args, inVD, inVE, inLD, inLE, outVD, outLD =>
+    match resolveLabel inLD inLE ts j with
+    | some jl =>
+      match unwrapJLabel jl with
+      | some l =>
+        .jump (idxLabel outLD l) (idxArgs outVD (tupIOut (resolveEnvArgs inVD inVE args)))
+      | none => .hlt
+    | none => .hlt
+  | _ + 1, .ret vs, inVD, inVE, _, _, outVD, _ =>
+    .ret (idxArgs outVD (tupIOut (resolveEnvArgs inVD inVE vs)))
+  | _ + 1, .exit f args, inVD, inVE, _, _, outVD, _ =>
+    .exit f (idxArgs outVD (tupIOut (resolveEnvArgs inVD inVE args)))
+  | _ + 1, .hlt, _, _, _, _, _, _ => .hlt
+  | _ + 1, .group _ _, _, _, _, _, _, _ => .hlt
 
 mutual
 /-- Recursive `TFlat` mirror of `LeanQbe.T.ifOptWith`. -/
@@ -848,15 +1052,38 @@ mutual
     .exit f (idxArgs outVD (tupIOut (resolveEnvArgs inVD inVE args)))
   | .hlt, _, _, _, _, _, _ => .hlt
   | .group (sig := sig) bodies k, inVD, inVE, inLD, inLE, outVD, outLD =>
-    let outJs := Tup.levels sig outLD
     let inLD' := inLD + sig.length
     let outLD' := outLD + sig.length
     if bitsOnly then
-      let tagged := tagLabels depth outJs
-      let inLE' := insertTupEnv inLD inLE tagged
-      .group (sig := sig)
-        (ifOptBWithFlat true (depth + sig.length) bodies inVD inVE inLD' inLE' outVD outLD')
-        (ifOptWithFlat true (depth + sig.length) k inVD inVE inLD' inLE' outVD outLD')
+      match sig, bodies with
+      | [], bodies =>
+        .group (sig := [])
+          (ifOptBWithFlat true depth bodies inVD inVE inLD inLE outVD outLD)
+          (ifOptWithFlat true depth k inVD inVE inLD inLE outVD outLD)
+      | [ts], bodies =>
+        let inLE' := inLE.insert inLD ⟨ts, .tag depth outLD⟩
+        .group (sig := [ts])
+          (ifOptBWithFlat true (depth + 1) bodies inVD inVE (inLD + 1) inLE' outVD (outLD + 1))
+          (match ts, bodies with
+           | [], .cons b0 .nil =>
+             if canShortGroupFlat depth b0 inVD inVE (inLD + 1) inLE' outVD k then
+               ifOptShortFlat depth b0 inVD inVE 32 k inVD inVE (inLD + 1) inLE' outVD (outLD + 1)
+             else
+               ifOptWithFlat true (depth + 1) k inVD inVE (inLD + 1) inLE' outVD (outLD + 1)
+           | _ :: _, _ =>
+             ifOptWithFlat true (depth + 1) k inVD inVE (inLD + 1) inLE' outVD (outLD + 1))
+      | ts₁ :: ts₂ :: rest, bodies =>
+        let sig' := ts₁ :: ts₂ :: rest
+        let outJs' := Tup.levels sig' outLD
+        let tagged := tagLabels depth outJs'
+        let inLE' := insertTupEnv inLD inLE tagged
+        let inLD'' := inLD + sig'.length
+        let outLD'' := outLD + sig'.length
+        .group (sig := sig')
+          (ifOptBWithFlat true (depth + rest.length + 2) bodies
+            inVD inVE inLD'' inLE' outVD outLD'')
+          (ifOptWithFlat true (depth + rest.length + 2) k
+            inVD inVE inLD'' inLE' outVD outLD'')
     else
       match sig, bodies with
       | [], bodies =>
@@ -1067,7 +1294,11 @@ def ifOptCoreFlat (bitsOnly : Bool) (as : List Ty) {rs : List Ty} (tf : TFlat rs
 `else reifyFunc (Func.ifOpt (denoteFunc tf))`. -/
 @[expose]
 def ifOptFlat (bitsOnly : Bool) (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
-  if bitsOnly then cmpSinkFlat as (ifOptCoreFlat true as tf)
+  if bitsOnly then
+    let tf1 := ifOptCoreFlat true as tf
+    let tf2 := ifOptCoreFlat true as tf1
+    let tf3 := ifOptCoreFlat true as tf2
+    cmpSinkFlat as tf3
   else ifOptCoreFlat false as tf
 
 /-- `TFlatFn` wrapper for `ifOptFlat`. -/

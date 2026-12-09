@@ -1412,16 +1412,20 @@ private theorem storeStepSpec_of_checkStoreArm {rs jTs : List Ty}
     intro _ _ _ _ _ _ _ _ _ _ _ hc _
     simp [checkStoreArm] at hc
 
-private theorem storeDiamondSpec_of_checkStoreArms {rs jTs : List Ty}
+theorem storeDiamondSpec_of_checkStoreArms {rs jTs : List Ty}
     (bitsOnly : Bool) (tgt : ArmTarget) (tgt2 : TermTarget rs jTs) (next : Nat) (ρ : FEnv)
-    {G : Ctx (IVal Val) Val} {D : Ctx (JLabel Cont) Cont}
-    (htail : ∀ {G' : Ctx (IVal Val) Val}
+    {G : Ctx (IVal Val) Val} {D_T D_E : Ctx (JLabel Cont) Cont}
+    (htailT : ∀ {G' : Ctx (IVal Val) Val}
       {e₁ : Expr (IVal Val) (JLabel Cont) rs} {e₂ : Expr Val Cont rs}
       {letFuel : Nat} {p : StoreTail},
-      Wf G' D e₁ e₂ → checkStoreTail tgt letFuel e₁ = some p → StoreTailSpec tgt2 p e₂)
+      Wf G' D_T e₁ e₂ → checkStoreTail tgt letFuel e₁ = some p → StoreTailSpec tgt2 p e₂)
+    (htailE : ∀ {G' : Ctx (IVal Val) Val}
+      {e₁ : Expr (IVal Val) (JLabel Cont) rs} {e₂ : Expr Val Cont rs}
+      {letFuel : Nat} {p : StoreTail},
+      Wf G' D_E e₁ e₂ → checkStoreTail tgt letFuel e₁ = some p → StoreTailSpec tgt2 p e₂)
     {t₁ e₁ : Expr (IVal Val) (JLabel Cont) rs} {t₂ e₂ : Expr Val Cont rs}
     {sp : StoreDiamondPlan}
-    (ht : Wf G D t₁ t₂) (he : Wf G D e₁ e₂)
+    (ht : Wf G D_T t₁ t₂) (he : Wf G D_E e₁ e₂)
     (hSym : SymGIn ρ next (fun i => decide (i < next)) G)
     (hsp : checkStoreArms bitsOnly tgt next t₁ e₁ = some sp) :
     StoreDiamondSpec tgt2 sp next ρ t₂ e₂ := by
@@ -1461,9 +1465,9 @@ private theorem storeDiamondSpec_of_checkStoreArms {rs jTs : List Ty}
                 exact List.contains_iff_mem.1 (List.all_eq_true.1 hhit s (List.mem_range.2 hs))
               refine ⟨isSelectTyWith_imp bitsOnly _ hsel, r1.2, r1.1.storeAddr,
                 hwf1.1, rfl, hwf1.2.2.1, fun ρT hEq => ?_, fun ρE hEq => ?_⟩
-              · exact storeStepSpec_of_checkStoreArm tgt tgt2 true next htail ht
+              · exact storeStepSpec_of_checkStoreArm tgt tgt2 true next htailT ht
                   (symTblWf_empty next) (hSym.congr hEq) h1 rfl
-              · have hsE := storeStepSpec_of_checkStoreArm tgt tgt2 false next htail he
+              · have hsE := storeStepSpec_of_checkStoreArm tgt tgt2 false next htailE he
                   hwf1.1 ((hSym.congr hEq).mono_b hwf1.2.1) h2
                   (Qend := fun hits tbl => tbl.loads = r1.2.loads ∧
                     ∀ s, s < r1.2.loads.length → s ∈ hits) ⟨hwf2.2.2.2 rfl, hhits⟩
@@ -1481,6 +1485,7 @@ theorem storeDiamondSpec_of_checkStoreArms_tag {rs : List Ty} (bitsOnly : Bool)
     (hsp : checkStoreArms bitsOnly (.tag jId jTs) next t₁ e₁ = some sp) :
     StoreDiamondSpec (.jump j) sp next ρ t₂ e₂ :=
   storeDiamondSpec_of_checkStoreArms bitsOnly (.tag jId jTs) (.jump j) next ρ
+    (fun hwf => storeTailSpec_of_checkStoreTail_tag jId l₀ j depth hwf hD hj₀)
     (fun hwf => storeTailSpec_of_checkStoreTail_tag jId l₀ j depth hwf hD hj₀) ht he hSym hsp
 
 theorem storeDiamondSpec_of_checkStoreArms_ret {rs : List Ty} (bitsOnly : Bool)
@@ -1492,6 +1497,7 @@ theorem storeDiamondSpec_of_checkStoreArms_ret {rs : List Ty} (bitsOnly : Bool)
     (hsp : checkStoreArms bitsOnly .ret next t₁ e₁ = some sp) :
     StoreDiamondSpec (rs := rs) .ret sp next ρ t₂ e₂ :=
   storeDiamondSpec_of_checkStoreArms bitsOnly .ret .ret next ρ
+    (fun hwf => storeTailSpec_of_checkStoreTail_ret hwf)
     (fun hwf => storeTailSpec_of_checkStoreTail_ret hwf) ht he hSym hsp
 
 theorem diamondSpec_of_checkDiamond {rs : List Ty} (bitsOnly : Bool)
@@ -1517,6 +1523,7 @@ theorem diamondSpec_of_checkDiamond {rs : List Ty} (bitsOnly : Bool)
     (fun ht he hsel hsp ρ' hSym' =>
       ⟨isSelectSigWith_imp bitsOnly jTs hsel,
         storeDiamondSpec_of_checkStoreArms bitsOnly (.loc jId jTs) (.jump j) _ ρ'
+          (fun hwf => storeTailSpec_of_checkStoreTail_loc jId j depth hD hwf)
           (fun hwf => storeTailSpec_of_checkStoreTail_loc jId j depth hD hwf) ht he hSym' hsp⟩)
     next plan hwf hc ρ hSym
 
@@ -1684,10 +1691,10 @@ private theorem hoistArm_taken_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
 theorem hoistJnzArms_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {jTs : List Ty} (tgt : TermTarget rs jTs) (hsel : isSelectSig jTs = true)
     (pT pE : ArmPlan) (next : Nat) {ρ : FEnv} {G : Ctx (IVal Val) Val}
-    {D : Ctx (JLabel Cont) Cont}
+    {D_T D_E : Ctx (JLabel Cont) Cont}
     {c₁ : Arg (IVal Val) .bool} {c₂ : Arg Val .bool}
     {t₁ e₁ : Expr (IVal Val) (JLabel Cont) rs} {t₂ e₂ : Expr Val Cont rs}
-    (hc : ArgRel G .bool c₁ c₂) (ht : Wf G D t₁ t₂) (he : Wf G D e₁ e₂)
+    (hc : ArgRel G .bool c₁ c₂) (ht : Wf G D_T t₁ t₂) (he : Wf G D_E e₁ e₂)
     (hspT : ArmSpec tgt pT t₂) (hspE : ArmSpec tgt pE e₂) (hG : IGood ρ next G)
     (hwp : wp Γ Q X (.jnz c₂ t₂ e₂) m)
     {fin : Tup (Arg Val) jTs → Expr Val Cont rs}
