@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import LeanQbe.T.Examples.Sundance.Tactic.Refute
+import LeanQbe.T.Examples.Sundance.Tactic.RefuteCheckCoreExt
 
 /-!
 # Tests for `Sundance/Tactic/Extends.lean`, `ExtendsDecode.lean` and `Refute.lean`
@@ -180,6 +181,98 @@ theorem nodesOkB_fallback : nodesOkB #[5, 0] 0 1 [⟨1, 1, 0, .pooled, 0⟩] = t
 
 theorem nodesOkB_rejects : nodesOkB #[5, 0] 0 1 [⟨0, 1, 0, .pooled, 0⟩] = false := by decide +kernel
 
+/-! ## 4b. Prefix-only kernel check: `checkProbPrefixNat` & `checkProbPrefixExtNat` -/
+
+theorem propOr_checkProbPrefixExtNat :
+    checkProbPrefixExtNat propOrGoal propOrSized.len propOrSized.n = true := by
+  decide +kernel
+
+theorem propOr_checkProbPrefixExtNat_fewer_roots :
+    checkProbPrefixExtNat { propOrGoal with roots := [4, 5] } propOrSized.len propOrSized.n =
+      false := by
+  decide +kernel
+
+theorem propOr_checkProbPrefixNat_rejects_bad_len :
+    (match encode propOrGoal with
+     | some p => checkProbPrefixNat p (propOrSized.len + 1) propOrSized.n
+     | none => true) = false := by
+  decide +kernel
+
+theorem propOr_checkProbPrefixNat_rejects_tampered_node :
+    (match encode propOrGoal with
+     | some p =>
+       let p' := { p with nodes := p.nodes.set! 0 (mkNodeRec .boolFalse .inline0 0 0 .bool) }
+       checkProbPrefixNat p' propOrSized.len propOrSized.n
+     | none => true) = false := by
+  decide +kernel
+
+theorem propOr_checkProbPrefixNat_rejects_lemmas :
+    (match encode propOrGoal, decodeProbBytes? propOrDriverBytes with
+     | some p, some q =>
+       let qLem := mkSundanceProb q.sorts q.syms q.nodes q.pool q.lits q.asserts #[0] #[]
+       let sb := SizedBytes.ofByteArray qLem.toProb.toByteArray
+       checkProbPrefixNat p sb.len sb.n
+     | _, _ => true) = false := by
+  decide +kernel
+
+theorem propOr_checkProbPrefixNat_rejects_dts :
+    (match encode propOrGoal, decodeProbBytes? propOrDriverBytes with
+     | some p, some q =>
+       let qDt := mkSundanceProb q.sorts q.syms q.nodes q.pool q.lits q.asserts #[] #[⟨0, #[]⟩]
+       let sb := SizedBytes.ofByteArray qDt.toProb.toByteArray
+       checkProbPrefixNat p sb.len sb.n
+     | _, _ => true) = false := by
+  decide +kernel
+
+theorem propOr_checkProbPrefixNat_accepts_extended_tail :
+    (match encode propOrGoal, decodeProbBytes? propOrDriverBytes with
+     | some p, some q =>
+       let qExt := mkSundanceProb q.sorts q.syms
+         (q.nodes.push (mkNodeRec .boolTrue .inline0 0 0 .bool))
+         (q.pool.push 42) (q.lits.push 99) q.asserts #[] #[]
+       let sb := SizedBytes.ofByteArray qExt.toProb.toByteArray
+       checkProbPrefixNat p sb.len sb.n
+     | _, _ => false) = true := by
+  decide +kernel
+
+/-- Exercises non-empty `syms`, `pool`, and `lits` prefixes (`2 * x = 3` + UF app). -/
+def poolLitGoal : Goal :=
+  { funs := [⟨[.int], .bool⟩]
+    nodes := [.tt, .ff, .atom .int, .mulLit 2 2, .intLit 3, .eq .int 3 4, .app 0 [2], .and 5 6]
+    srts := .branch 2 (.leaf .bool) (.branch 5 (.leaf .int) (.leaf .bool))
+    roots := [7] }
+
+theorem poolLit_checkProbPrefixExtNat :
+    (match encode poolLitGoal with
+     | some p =>
+       let qExt := mkSundanceProb p.sorts p.syms
+         (p.nodes.push (mkNodeRec .boolTrue .inline0 0 0 .bool))
+         (p.pool.push 77) (p.lits.push 88) p.asserts #[] #[]
+       let sb := SizedBytes.ofByteArray qExt.toProb.toByteArray
+       checkProbPrefixExtNat poolLitGoal sb.len sb.n
+     | none => false) = true := by
+  decide +kernel
+
+theorem poolLit_checkProbPrefixNat_rejects_bad_pool :
+    (match encode poolLitGoal with
+     | some p =>
+       let qBad := mkSundanceProb p.sorts p.syms p.nodes
+         (p.pool.set! 0 99) p.lits p.asserts #[] #[]
+       let sb := SizedBytes.ofByteArray qBad.toProb.toByteArray
+       checkProbPrefixNat p sb.len sb.n
+     | none => true) = false := by
+  decide +kernel
+
+theorem poolLit_checkProbPrefixNat_rejects_bad_lit :
+    (match encode poolLitGoal with
+     | some p =>
+       let qBad := mkSundanceProb p.sorts p.syms p.nodes
+         p.pool (p.lits.set! 0 99) p.asserts #[] #[]
+       let sb := SizedBytes.ofByteArray qBad.toProb.toByteArray
+       checkProbPrefixNat p sb.len sb.n
+     | none => true) = false := by
+  decide +kernel
+
 /-! ## 5. Axiom audit -/
 
 /-- info: 'LeanQbe.T.Examples.Sundance.Tactic.probExtends_unsat' depends on axioms:
@@ -201,5 +294,15 @@ theorem nodesOkB_rejects : nodesOkB #[5, 0] 0 1 [⟨0, 1, 0, .pooled, 0⟩] = fa
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms sundance_refute_sized
+
+/-- info: 'LeanQbe.T.Examples.Sundance.Tactic.checkProbPrefixNat_of_decodeProbBytes?' depends on
+axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms checkProbPrefixNat_of_decodeProbBytes?
+
+/-- info: 'LeanQbe.T.Examples.Sundance.Tactic.checkCoreExt_refute_prefix_sized' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms checkCoreExt_refute_prefix_sized
 
 end LeanQbeTest.T.SundanceTacticExtendsTest

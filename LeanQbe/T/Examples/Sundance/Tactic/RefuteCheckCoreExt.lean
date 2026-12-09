@@ -24,9 +24,9 @@ checker (`checkCoreExtSundanceProc`, `checkCoreExtSundancePost`, `Prob.UnsatDt`)
 2. **`encode_tacticWf` & semantic bridge**: every model `M` of `evalProb p` (`encode g = some p`)
    is a model of `q.toProb` in `Cpc.CheckCore.Proofs.DagBridges` whenever `probExtends p q = true`
    and `q.lemmas = #[]`, so `q.toProb.UnsatDt → SundanceUnsat p`.
-3. **`checkCoreExt_refute` & `checkCoreExt_refute_sized`** (`<= std3`, `#assert_std3` audited):
-   kernel-fast `SizedBytes` refutation soundness over `checkCoreExtSundanceProc`, alongside
-   `sundance_refute` / `sundance_refute_sized`.
+3. **`checkCoreExt_refute`, `checkCoreExt_refute_sized`, & `checkCoreExt_refute_prefix_sized`**
+   (`<= std3`, `#assert_std3` audited): kernel-fast `SizedBytes` refutation soundness over
+   `checkCoreExtSundanceProc` (`O(|p| log |p|)` prefix-only via `checkProbPrefixExtNat`).
 -/
 
 set_option autoImplicit false
@@ -55,6 +55,14 @@ def checkProbExtNat (g : Goal) (len n : Nat) : Bool :=
   match encode g, decodeProbNat? len n with
   | some p, some q => probExtends p q && q.lemmas.toList.isEmpty
   | _, _ => false
+
+/-- `O(|p| log |p|)` prefix-only kernel check for `checkCoreExtSundanceProc`: encodes `g` to `p`
+and verifies `p`'s prefix, header, and lemma/datatype emptiness directly from `(len, n)` without
+decoding solver-appended `q` sections. -/
+def checkProbPrefixExtNat (g : Goal) (len n : Nat) : Bool :=
+  match encode g with
+  | some p => checkProbPrefixNat p len n
+  | none => false
 
 end -- @[expose] public section
 
@@ -201,17 +209,25 @@ private theorem decodeRec16Array?_aligned {α : Type} {pre suf : List UInt8}
     decodeRec16ListAux_spec enc dec hlen16 xs [] hinv]
   simp
 
-/-- Exact wire agreement between `Cpc.Wire.splitIn0` and `Sundance.Ref.decodeProbBytes?`:
-when both succeed on `bs`, `rom = []` and `p = q.toProb`. -/
-theorem splitIn0_eq_decodeProbBytes? {bs : List UInt8} {p : Prob} {rom : List UInt8}
-    {q : SundanceProb}
-    (hsp : splitIn0 bs = some (p, rom)) (hdec : decodeProbBytes? bs = some q) :
-    p = q.toProb ∧ rom = [] := by
+private theorem splitIn0_decode_sections {bs : List UInt8} {p : Prob} {rom : List UInt8}
+    (hsp : splitIn0 bs = some (p, rom)) :
+    p.header.headerValid = true ∧ p.header.probBytes.toNat = p.header.layout.totalBytes ∧
+    p.header.layout.totalBytes = p.toBytes.length ∧ p.toBytes ++ rom = bs ∧
+    p.dt.size = p.header.nDt.toNat ∧
+    decodeU32Array? bs 0 probHeaderWords = some p.header.toWords ∧
+    decodeSortRecs? bs p.header.layout.sortOff p.header.nSorts.toNat = some p.sorts ∧
+    decodeSymRecs? bs p.header.layout.symOff p.header.nSyms.toNat = some p.syms ∧
+    decodeNodeRecs? bs p.header.layout.nodeOff p.header.nNodes.toNat = some p.nodes ∧
+    decodeU32Array? bs p.header.layout.poolOff p.header.nPool.toNat = some p.pool ∧
+    decodeU64Array? bs p.header.layout.litOff p.header.nLit.toNat = some p.lits ∧
+    decodeU32Array? bs p.header.layout.assertOff p.header.nAsserts.toNat = some p.asserts ∧
+    decodeU32Array? bs p.header.layout.lemmaOff p.header.nLemmas.toNat = some p.lemmas ∧
+    decodeU32Array? bs p.header.layout.dtOff p.header.nDt.toNat = some p.dt := by
   obtain ⟨hwf, _, hcat⟩ := eq_append_of_splitIn0 hsp
   subst hcat
   unfold Prob.WellFramed Prob.wellFramedB at hwf
   simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at hwf
-  rcases hwf with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, hSorts⟩, hSyms⟩, hNodes⟩, hPool⟩, hLit⟩,
+  rcases hwf with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hHdrV, hSorts⟩, hSyms⟩, hNodes⟩, hPool⟩, hLit⟩,
     hAsserts⟩, hLemmas⟩, hDt⟩, hProbB⟩, hSymAr⟩
   let lay := p.header.layout
   let s0 := encodeChunks u32ToBytesLE p.header.toWords.toList
@@ -353,25 +369,20 @@ theorem splitIn0_eq_decodeProbBytes? {bs : List UInt8} {p : Prob} {rom : List UI
     simpa [Array.toArray_toList] using
       decodeU32Array?_aligned (pre := s0 ++ eS ++ eY ++ eN ++ eP ++ eL ++ eA ++ eM)
         (suf := rom) p.dt.toList
+  exact ⟨hHdrV, hProbB, hoT, rfl, hDt, hHdrDec, hSortsDec, hSymsDec, hNodesDec, hPoolDec,
+    hLitsDec, hAssertsDec, hLemmasDec, hDtDec⟩
+
+/-- Exact wire agreement between `Cpc.Wire.splitIn0` and `Sundance.Ref.decodeProbBytes?`:
+when both succeed on `bs`, `rom = []` and `p = q.toProb`. -/
+theorem splitIn0_eq_decodeProbBytes? {bs : List UInt8} {p : Prob} {rom : List UInt8}
+    {q : SundanceProb}
+    (hsp : splitIn0 bs = some (p, rom)) (hdec : decodeProbBytes? bs = some q) :
+    p = q.toProb ∧ rom = [] := by
+  obtain ⟨_, _, hoT, hcat, _, hHdrDec, hSortsDec, hSymsDec, hNodesDec, hPoolDec, hLitsDec,
+    hAssertsDec, hLemmasDec, hDtDec⟩ := splitIn0_decode_sections hsp
+  subst hcat
   unfold decodeProbBytes? at hdec
   simp only [bind, Option.bind, hHdrDec, ProbHeader.ofWords?_toWords] at hdec
-  change (if !p.header.headerValid then none
-    else if p.header.probBytes.toNat != lay.totalBytes then none
-    else if (p.toBytes ++ rom).length != lay.totalBytes then none
-    else Option.bind (decodeSortRecs? (p.toBytes ++ rom) lay.sortOff p.header.nSorts.toNat)
-      fun sorts => Option.bind (decodeSymRecs? (p.toBytes ++ rom) lay.symOff p.header.nSyms.toNat)
-      fun syms => Option.bind (decodeNodeRecs? (p.toBytes ++ rom) lay.nodeOff p.header.nNodes.toNat)
-      fun nodes => Option.bind (decodeU32Array? (p.toBytes ++ rom) lay.poolOff p.header.nPool.toNat)
-      fun pool => Option.bind (decodeU64Array? (p.toBytes ++ rom) lay.litOff p.header.nLit.toNat)
-      fun lits => Option.bind
-        (decodeU32Array? (p.toBytes ++ rom) lay.assertOff p.header.nAsserts.toNat)
-      fun asserts => Option.bind
-        (decodeU32Array? (p.toBytes ++ rom) lay.lemmaOff p.header.nLemmas.toNat)
-      fun lemmas => Option.bind (decodeU32Array? (p.toBytes ++ rom) lay.dtOff p.header.nDt.toNat)
-      fun dtRaw => Option.bind (decodeDtTable? dtRaw)
-      fun dts => some
-        { hdr := p.header, sorts, syms, nodes, pool, lits, asserts, lemmas, dtRaw, dts })
-    = some q at hdec
   split at hdec
   · cases hdec
   · split at hdec
@@ -382,14 +393,48 @@ theorem splitIn0_eq_decodeProbBytes? {bs : List UInt8} {p : Prob} {rom : List UI
         simp only [bne_iff_ne, ne_eq, Classical.not_not, List.length_append, ← hoT] at hLenEq
         have hrom : rom = [] := List.eq_nil_of_length_eq_zero (by omega)
         simp only [hSortsDec, hSymsDec, hNodesDec, hPoolDec, hLitsDec, hAssertsDec,
-          hLemmasDec, hDtDec, Option.bind_some] at hdec
+          hLemmasDec, hDtDec] at hdec
         cases hdt : decodeDtTable? p.dt with
         | none => rw [hdt] at hdec; cases hdec
         | some dts =>
           rw [hdt] at hdec
-          simp only [Option.bind_some, Option.some.injEq] at hdec
+          simp only [Option.some.injEq] at hdec
           subst hdec
           exact ⟨rfl, hrom⟩
+
+private theorem decodeProbBytes?_of_splitIn0_prefix {pT : SundanceProb} {len n : Nat}
+    {p : Prob} {rom : List UInt8}
+    (hsp : splitIn0 (SizedBytes.toList ⟨len, n⟩) = some (p, rom))
+    (hchk : checkProbPrefixNat pT len n = true) :
+    ∃ q : SundanceProb, decodeProbBytes? (SizedBytes.toList ⟨len, n⟩) = some q ∧
+      q.toProb = p ∧ q.dts = #[] := by
+  obtain ⟨hv, hpb, _, _, hdtSz, hHdrDec, hSortsDec, hSymsDec, hNodesDec, hPoolDec, hLitsDec,
+    hAssertsDec, hLemmasDec, hDtDec⟩ := splitIn0_decode_sections hsp
+  obtain ⟨hdr, h0, _, _, hlenEq, _, hdt0⟩ := checkProbPrefixNat_hdr hchk
+  have hHdrNat : decodeU32Array? (SizedBytes.toList ⟨len, n⟩) 0 probHeaderWords =
+      some hdr.toWords := by
+    rw [SizedBytes.toList, decodeU32Array?_bytes, ← natU32Array?_probHdrBitsK]
+    exact h0
+  rw [hHdrDec, Option.some.injEq] at hHdrNat
+  have hHdrEq : p.header = hdr := by
+    have := congrArg ProbHeader.ofWords? hHdrNat
+    simpa [ProbHeader.ofWords?_toWords] using this
+  have hdtNil : p.dt = #[] := by
+    apply Array.ext'
+    apply List.eq_nil_of_length_eq_zero
+    have : p.header.nDt.toNat = 0 := by rw [hHdrEq, hdt0]; rfl
+    simpa [this] using hdtSz
+  have hdtTab : decodeDtTable? p.dt = some #[] := by rw [hdtNil]; rfl
+  have hBsLen : (SizedBytes.toList ⟨len, n⟩).length = p.header.layout.totalBytes := by
+    rw [SizedBytes.toList_length, hlenEq, hHdrEq]
+  let q : SundanceProb :=
+    ⟨p.header, p.sorts, p.syms, p.nodes, p.pool, p.lits, p.asserts, p.lemmas, p.dt, #[]⟩
+  refine ⟨q, ?_, rfl, rfl⟩
+  unfold decodeProbBytes?
+  simp only [bind, Option.bind, hHdrDec, ProbHeader.ofWords?_toWords, hv, Bool.not_true,
+    Bool.false_eq_true, ↓reduceIte, hpb, bne_self_eq_false, hBsLen, hSortsDec, hSymsDec,
+    hNodesDec, hPoolDec, hLitsDec, hAssertsDec, hLemmasDec, hDtDec, hdtTab]
+  rfl
 
 private theorem decodeProbBytes?_dtRaw {bs : List UInt8} {q : SundanceProb}
     (hdec : decodeProbBytes? bs = some q) : decodeDtTable? q.dtRaw = some q.dts := by
@@ -1976,11 +2021,32 @@ theorem checkCoreExt_refute_sized (g : Goal) (ins : NativeInputs) (obs : NativeO
   checkCoreExt_refute g ins obs hpost hrc h0
     (by rw [hins, ← checkProbExtNat_eq]; exact hchk) c hc
 
+/-- `checkCoreExt_refute` with the `O(|p| log |p|)` prefix-only `checkProbPrefixExtNat` check for
+a `SizedBytes` input `ins[0] = ⟨len, n⟩` (`<= std3`). -/
+theorem checkCoreExt_refute_prefix_sized (g : Goal) (ins : NativeInputs) (obs : NativeObs)
+    (hpost : checkCoreExtSundancePost ins obs) (hrc : obs.rc = 1#64) (h0 : 0 < ins.size)
+    (len n : Nat) (hins : ins[0] = SizedBytes.toList ⟨len, n⟩)
+    (hchk : checkProbPrefixExtNat g len n = true) (c : Ctx) (hc : g.Holds c) : False := by
+  obtain ⟨_, _, pCpc, rom, _, hsp, _, _, hunsat⟩ := hpost.2 hrc
+  cases he : encode g with
+  | none => simp [checkProbPrefixExtNat, he] at hchk
+  | some p =>
+    simp only [checkProbPrefixExtNat, he] at hchk
+    rw [hins] at hsp
+    obtain ⟨q, hdec, hqEq, hdtsNil⟩ := decodeProbBytes?_of_splitIn0_prefix hsp hchk
+    obtain ⟨hext, hlems⟩ := checkProbPrefixNat_of_decodeProbBytes? hdec hchk
+    have hdts : decodeDtTable? q.dtRaw = some #[] := by
+      have h1 := decodeProbBytes?_dtRaw hdec
+      rwa [hdtsNil] at h1
+    rw [← hqEq] at hunsat
+    exact encode_sound he c hc (probExtends_unsatDt he hext hlems hdts hunsat)
+
 #assert_std3 splitIn0_eq_decodeProbBytes?
 #assert_std3 encode_tacticWf
 #assert_std3 probExtends_unsatDt
 #assert_std3 checkCoreExt_refute
 #assert_std3 checkCoreExt_refute_sized
+#assert_std3 checkCoreExt_refute_prefix_sized
 
 end -- public section
 
