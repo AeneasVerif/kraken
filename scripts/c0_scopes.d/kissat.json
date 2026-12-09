@@ -17,31 +17,7 @@
   "exempt_spec_grab_bag": [
     "LeanQbe/T/Examples/Kissat/Spec/Lib/Contracts.lean"
   ],
-  "gf_public_section": [
-    "LeanQbe/T/Examples/Kissat/Proofs/Config.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/Basic.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_flag.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_get.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_has_id.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_masks.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_presets.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_restartint.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_stable.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_target.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_set_configuration.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/Basic.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_check_model.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_is_digit.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_is_ws.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_next_lit.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_parse_header.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_read_nat.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_skip_clause.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_skip_ws1.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_skip_ws_comments.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Lib/ContractLemmas.lean"
-  ],
+  "gf_public_section": [],
   "gf_spec_fn_universe": [
     "LeanQbe/T/Examples/Kissat/Spec/Config/kissat_config_masks.lean",
     "LeanQbe/T/Examples/Kissat/Spec/Config/kissat_config_presets.lean"

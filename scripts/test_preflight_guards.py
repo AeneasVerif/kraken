@@ -473,6 +473,11 @@ class TestPreflightGuards(unittest.TestCase):
                 "module\npublic section\ntheorem cert : True := trivial\nend\n"
             ),
         }
+        dimacs_digit = "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_is_digit.lean"
+        if dimacs_digit not in c0_layout.KISSAT_GF_PUBLIC_SECTION:
+            bad_pub_sec[dimacs_digit] = (
+                "module\npublic section\ntheorem ok_dimacs : True := trivial\nend\n"
+            )
         res_pub_bad = self._run_guards({"README.md": "ok\n"}, bad_pub_sec, mode="tcb_c0")
         self.assertNotEqual(res_pub_bad.returncode, 0, res_pub_bad.stdout + res_pub_bad.stderr)
         self.assertIn("module-wide `public section` forbidden", res_pub_bad.stderr)
@@ -480,29 +485,48 @@ class TestPreflightGuards(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertIn(f"{path}:", res_pub_bad.stderr)
 
-        # Clean Proofs/ leaf using `public theorem` + `private def`, comment mention,
-        # Spec/ files, legacy Proof/ files, and grandfathered Config/Dimacs files must pass.
-        res_ok = self._run_guards(
-            {"README.md": "ok\n"},
-            {
-                "LeanQbe/T/Examples/Kissat/Proofs/Tiers/kissat_tiers_init.lean": (
-                    "module\n"
-                    "-- Do not use `public section` here.\n"
-                    "private def helper : Nat := 1\n"
-                    "public theorem kissat_tiers_init_wp : helper = 1 := rfl\n"
-                ),
-                "LeanQbe/T/Examples/Kissat/Spec/Tiers/kissat_tiers_init.lean": (
-                    "module\npublic section\n@[expose] def tiersInitSpec : Nat := 1\nend\n"
-                ),
-                "LeanQbe/T/Examples/Kissat/Proof/Arena/Wp0.lean": (
-                    "module\npublic section\ntheorem legacy_ok : True := trivial\nend\n"
-                ),
-                "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_is_digit.lean": (
-                    "module\npublic section\ntheorem ok_dimacs : True := trivial\nend\n"
-                ),
-            },
-        )
+        # Clean Proofs/ leaves using `public theorem` + `private def`, comment mention,
+        # Spec/ files, and legacy Proof/ files must pass.
+        ok_files = {
+            "LeanQbe/T/Examples/Kissat/Proofs/Tiers/kissat_tiers_init.lean": (
+                "module\n"
+                "-- Do not use `public section` here.\n"
+                "private def helper : Nat := 1\n"
+                "public theorem kissat_tiers_init_wp : helper = 1 := rfl\n"
+            ),
+            dimacs_digit: (
+                "module\n"
+                "public theorem ok_dimacs : True := trivial\n"
+            ),
+            "LeanQbe/T/Examples/Kissat/Spec/Tiers/kissat_tiers_init.lean": (
+                "module\npublic section\n@[expose] def tiersInitSpec : Nat := 1\nend\n"
+            ),
+            "LeanQbe/T/Examples/Kissat/Proof/Arena/Wp0.lean": (
+                "module\npublic section\ntheorem legacy_ok : True := trivial\nend\n"
+            ),
+        }
+        if c0_layout.KISSAT_GF_PUBLIC_SECTION:
+            gf_path = sorted(c0_layout.KISSAT_GF_PUBLIC_SECTION)[0]
+            ok_files[gf_path] = "module\npublic section\ntheorem ok_gf : True := trivial\nend\n"
+        res_ok = self._run_guards({"README.md": "ok\n"}, ok_files)
         self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
+
+        if not c0_layout.KISSAT_GF_PUBLIC_SECTION:
+            syn_scope = dataclasses.replace(
+                c0_layout.KISSAT, gf_public_section=frozenset({dimacs_digit})
+            )
+            pub_sec_src = "module\npublic section\ntheorem ok_dimacs : True := trivial\nend\n"
+            with tempfile.TemporaryDirectory() as td, mock.patch.object(
+                c0_layout, "SCOPES", (syn_scope,)
+            ):
+                gf_errs = c0_layout.check_changed_file(
+                    dimacs_digit,
+                    pub_sec_src,
+                    strip_lean_code(pub_sec_src).splitlines(),
+                    {2},
+                    Path(td),
+                )
+                self.assertEqual(gf_errs, [])
 
     def test_kissat_spec_base_no_spec_contracts(self) -> None:
         bad_specs = [

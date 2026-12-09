@@ -578,24 +578,17 @@ root = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(root / "scripts"))
 import check_pack64_vm as cp
 
-if not (hasattr(cp, "find_lean_src") and hasattr(cp, "analyze_pack64_source")):
-    os.execvp("python3", ["python3", "-B", str(root / "scripts/check_pack64_vm.py"), "--root", str(root)])
-
-lean_src = cp.find_lean_src(root, None)
-if lean_src.is_file():
-    res = cp.analyze_pack64_source(lean_src.read_text(encoding="utf-8"), source_name=lean_src.name)
-    if res.errors:
-        for e in res.errors:
-            print(f"ERROR: {e}", file=sys.stderr)
-        sys.exit(1)
-    print(
-        f"check_pack64_vm: source OK ({lean_src.name}; "
-        f"primary_arms={len(res.primary_literals)}<=42, "
-        f"wildcards={res.primary_wildcards}, "
-        f"secondary_arms={len(res.secondary_literals)}) [obj check skipped: FastInterp unchanged vs base]"
+if hasattr(cp, "check_pack64_sources"):
+    sys.exit(
+        cp.check_pack64_sources(
+            root,
+            source_ok_suffix=" [obj check skipped: FastInterp unchanged vs base]",
+        )
     )
-else:
-    print(f"check_pack64_vm: SKIP source (missing `{lean_src}`)")
+os.execvp(
+    "python3",
+    ["python3", "-B", str(root / "scripts/check_pack64_vm.py"), "--root", str(root)],
+)
 PY
       return $?
     fi
