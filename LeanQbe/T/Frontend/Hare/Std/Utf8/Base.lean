@@ -68,14 +68,14 @@ inductive Utf8StepResult where
   | ok (cp : BitVec 32) (sz : Nat)
   | more
   | invalid
-  deriving DecidableEq, Repr
+  deriving DecidableEq
 
 /-- Outcome of bulk `utf8_decode_all`. -/
 inductive Utf8DecodeAllResult where
   | invalid
   | truncated
   | ok (out : List (BitVec 32))
-  deriving DecidableEq, Repr
+  deriving DecidableEq
 
 /-- Canonical UTF-8 byte width for a scalar code point (`none` on surrogates / `> 0x10FFFF`). -/
 def utf8ScalarLenNat (cp : Nat) : Option Nat :=
@@ -210,10 +210,8 @@ end
 
 /-! ## 2. RFC 3629 Strict Canonicality, Inverse & Round-Trip Theorems (`<= std3`) -/
 
-public section
-
 /-- UTF-8 byte length of a valid scalar equals `(utf8EncodeScalar cp).length`. -/
-theorem utf8ScalarLenNat_of_valid {cp : Nat} (h : isUnicodeScalar cp = true) :
+public theorem utf8ScalarLenNat_of_valid {cp : Nat} (h : isUnicodeScalar cp = true) :
     utf8ScalarLenNat cp = some (utf8EncodeScalar cp).length := by
   simp only [utf8ScalarLenNat, utf8EncodeScalar, h, ↓reduceIte]
   split
@@ -223,7 +221,7 @@ theorem utf8ScalarLenNat_of_valid {cp : Nat} (h : isUnicodeScalar cp = true) :
     · split <;> rfl
 
 /-- `utf8ScalarLenNat cp = none` iff `cp` is invalid (`0xD800..0xDFFF` or `> 0x10FFFF`). -/
-theorem utf8ScalarLenNat_eq_none_iff (cp : Nat) :
+public theorem utf8ScalarLenNat_eq_none_iff (cp : Nat) :
     utf8ScalarLenNat cp = none ↔ isUnicodeScalar cp = false := by
   cases h : isUnicodeScalar cp <;> simp [utf8ScalarLenNat, h]
 
@@ -254,145 +252,544 @@ public theorem ui8_eq_of_toNat_eq {a b : UInt8} (h : a.toNat = b.toNat) : a = b 
 private theorem ui8_ofNat_toNat {n : Nat} (h : n < 256) : (UInt8.ofNat n).toNat = n := by
   rw [UInt8.toNat_ofNat', Nat.mod_eq_of_lt h]
 
-private theorem not_and_decide {P Q : Prop} [Decidable P] [Decidable Q] (h : ¬(P ∧ Q)) :
-    !(decide P && decide Q) = true := by
-  by_cases hp : P <;> by_cases hq : Q <;> simp [hp, hq] at h ⊢
+private theorem ui8_ofNat_eq_of_toNat {n : Nat} {b : UInt8} (h : n = b.toNat) :
+    UInt8.ofNat n = b := by
+  subst h; exact UInt8.ofNat_toNat
+
+private theorem isUnicodeScalar_of_parts {cp : Nat}
+    (hmax : cp ≤ 0x10FFFF) (hsur : cp < 0xD800 ∨ 0xDFFF < cp) :
+    isUnicodeScalar cp = true := by
+  simp only [isUnicodeScalar, Bool.and_eq_true, decide_eq_true_eq,
+    Bool.not_eq_true', Bool.and_eq_false_iff, decide_eq_false_iff_not]
+  refine ⟨hmax, ?_⟩
+  cases hsur with
+  | inl h => exact Or.inl (Nat.not_le_of_gt h)
+  | inr h => exact Or.inr (Nat.not_le_of_gt h)
+
+private theorem utf8_lt_2pow32 {cp : Nat} (h : cp ≤ 0x10FFFF) : cp < 2 ^ 32 :=
+  Nat.lt_of_le_of_lt h (of_decide_eq_true rfl)
+
+private theorem add_mul_div_self_of_lt {x y m : Nat} (hm : 0 < m) (hy : y < m) :
+    (x * m + y) / m = x := by
+  rw [Nat.add_comm, Nat.add_mul_div_right _ _ hm, Nat.div_eq_of_lt hy, Nat.zero_add]
+
+private theorem add_mul_mod_self_of_lt {x y m : Nat} (hy : y < m) : (x * m + y) % m = y := by
+  rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hy]
+
+private theorem b64_pos : 0 < 64 := of_decide_eq_true (rfl : decide (0 < 64) = true)
+
+private theorem mod32_C0 {n : Nat} (h1 : 0xC2 ≤ n) (h2 : n ≤ 0xDF) : n % 32 = n - 0xC0 := by omega
+private theorem mod16_E0 {n : Nat} (h1 : 0xE0 ≤ n) (h2 : n ≤ 0xEF) : n % 16 = n - 0xE0 := by omega
+private theorem mod8_F0 {n : Nat} (h1 : 0xF0 ≤ n) (h2 : n ≤ 0xF4) : n % 8 = n - 0xF0 := by omega
+private theorem mod64_80 {n : Nat} (h1 : 0x80 ≤ n) (h2 : n ≤ 0xBF) : n % 64 = n - 0x80 := by omega
+
+private theorem u8_cont_bounds {d : Nat} (hd : d < 64) :
+    0x80 + d < 256 ∧ 0x80 ≤ 0x80 + d ∧ 0x80 + d ≤ 0xBF := by omega
+
+private theorem u8_c0_bounds {d : Nat} (h1 : 2 ≤ d) (h2 : d < 32) :
+    0xC0 + d < 256 ∧ 0xC2 ≤ 0xC0 + d ∧ 0xC0 + d ≤ 0xDF := by omega
+
+private theorem u8_e0_bounds {d : Nat} (hd : d < 16) :
+    0xE0 + d < 256 ∧ 0xE0 ≤ 0xE0 + d ∧ 0xE0 + d ≤ 0xEF := by omega
+
+private theorem u8_f0_bounds {d : Nat} (hd : d < 5) :
+    0xF0 + d < 256 ∧ 0xF0 ≤ 0xF0 + d ∧ 0xF0 + d ≤ 0xF4 := by omega
+
+private theorem pack3_no_over {c2 c1 c0 : Nat} (hc1 : c1 < 64) (hc0 : c0 < 64)
+    (hlo : 0x800 ≤ c2 * 4096 + c1 * 64 + c0) : ¬ (0xE0 + c2 = 0xE0 ∧ 0x80 + c1 < 0xA0) := by
+  omega
+
+private theorem pack3_no_sur {c2 c1 c0 : Nat}
+    (hsur : c2 * 4096 + c1 * 64 + c0 < 0xD800 ∨ 0xDFFF < c2 * 4096 + c1 * 64 + c0)
+    (hc1 : c1 < 64) (hc0 : c0 < 64) : ¬ (0xE0 + c2 = 0xED ∧ 0xA0 ≤ 0x80 + c1) := by
+  omega
+
+private theorem pack4_no_over {c3 c2 c1 c0 : Nat} (hc2 : c2 < 64) (hc1 : c1 < 64) (hc0 : c0 < 64)
+    (hlo : 0x10000 ≤ c3 * 262144 + c2 * 4096 + c1 * 64 + c0) :
+    ¬ (0xF0 + c3 = 0xF0 ∧ 0x80 + c2 < 0x90) := by
+  omega
+
+private theorem pack4_no_max {c3 c2 c1 c0 : Nat}
+    (hhi : c3 * 262144 + c2 * 4096 + c1 * 64 + c0 ≤ 0x10FFFF) :
+    ¬ (0xF0 + c3 = 0xF4 ∧ 0x90 ≤ 0x80 + c2) := by
+  omega
+
+private theorem utf8_cont_sub {n : Nat} (h : 0x80 ≤ n ∧ n ≤ 0xBF) :
+    0x80 + (n - 0x80) = n ∧ n - 0x80 < 64 := by
+  omega
+
+private theorem unpack2_lin {n0 n1 : Nat} (h0 : 0xC2 ≤ n0 ∧ n0 ≤ 0xDF)
+    (h1 : 0x80 ≤ n1 ∧ n1 ≤ 0xBF) :
+    let d0 := n0 - 0xC0; let d1 := n1 - 0x80; let cp := d0 * 64 + d1
+    0x80 ≤ cp ∧ cp ≤ 0x7FF ∧ 0xC0 + d0 = n0 ∧ 0x80 + d1 = n1 ∧ d1 < 64 := by
+  obtain ⟨hc1, hd1⟩ := utf8_cont_sub h1
+  exact ⟨by omega, by omega, by omega, hc1, hd1⟩
+
+private theorem unpack3_lin {n0 n1 n2 : Nat}
+    (h0 : 0xE0 ≤ n0 ∧ n0 ≤ 0xEF) (h1 : 0x80 ≤ n1 ∧ n1 ≤ 0xBF) (h2 : 0x80 ≤ n2 ∧ n2 ≤ 0xBF)
+    (hOver : ¬ (n0 = 0xE0 ∧ n1 < 0xA0)) (hSur : ¬ (n0 = 0xED ∧ 0xA0 ≤ n1)) :
+    let d0 := n0 - 0xE0; let d1 := n1 - 0x80; let d2 := n2 - 0x80
+    let cp := d0 * 4096 + d1 * 64 + d2
+    0x800 ≤ cp ∧ cp ≤ 0xFFFF ∧ (cp < 0xD800 ∨ 0xDFFF < cp) ∧
+    0xE0 + d0 = n0 ∧ 0x80 + d1 = n1 ∧ 0x80 + d2 = n2 ∧ d1 < 64 ∧ d2 < 64 := by
+  obtain ⟨hc1, hd1⟩ := utf8_cont_sub h1
+  obtain ⟨hc2, hd2⟩ := utf8_cont_sub h2
+  have hlo : 0x800 ≤ (n0 - 0xE0) * 4096 + (n1 - 0x80) * 64 + (n2 - 0x80) := by
+    by_cases he : n0 = 0xE0
+    · have : 0xA0 ≤ n1 := Nat.not_lt.mp fun hn => hOver ⟨he, hn⟩; omega
+    · have : 0xE1 ≤ n0 := by omega
+      omega
+  have hhi : (n0 - 0xE0) * 4096 + (n1 - 0x80) * 64 + (n2 - 0x80) ≤ 0xFFFF := by omega
+  have hns : (n0 - 0xE0) * 4096 + (n1 - 0x80) * 64 + (n2 - 0x80) < 0xD800 ∨
+      0xDFFF < (n0 - 0xE0) * 4096 + (n1 - 0x80) * 64 + (n2 - 0x80) := by
+    by_cases he : n0 = 0xED
+    · left; have hn1 : n1 < 0xA0 := Nat.lt_of_not_ge fun hn => hSur ⟨he, hn⟩; omega
+    · by_cases hlt : n0 < 0xED
+      · left; omega
+      · right; omega
+  exact ⟨hlo, hhi, hns, by omega, hc1, hc2, hd1, hd2⟩
+
+private theorem unpack4_lin {n0 n1 n2 n3 : Nat}
+    (h0 : 0xF0 ≤ n0 ∧ n0 ≤ 0xF4) (h1 : 0x80 ≤ n1 ∧ n1 ≤ 0xBF)
+    (h2 : 0x80 ≤ n2 ∧ n2 ≤ 0xBF) (h3 : 0x80 ≤ n3 ∧ n3 ≤ 0xBF)
+    (hOver : ¬ (n0 = 0xF0 ∧ n1 < 0x90)) (hMax : ¬ (n0 = 0xF4 ∧ 0x90 ≤ n1)) :
+    let d0 := n0 - 0xF0; let d1 := n1 - 0x80; let d2 := n2 - 0x80; let d3 := n3 - 0x80
+    let cp := d0 * 262144 + d1 * 4096 + d2 * 64 + d3
+    0x10000 ≤ cp ∧ cp ≤ 0x10FFFF ∧
+    0xF0 + d0 = n0 ∧ 0x80 + d1 = n1 ∧ 0x80 + d2 = n2 ∧ 0x80 + d3 = n3 ∧
+    d1 < 64 ∧ d2 < 64 ∧ d3 < 64 := by
+  obtain ⟨hc1, hd1⟩ := utf8_cont_sub h1
+  obtain ⟨hc2, hd2⟩ := utf8_cont_sub h2
+  obtain ⟨hc3, hd3⟩ := utf8_cont_sub h3
+  have hlo : 0x10000 ≤ (n0 - 0xF0) * 262144 + (n1 - 0x80) * 4096 +
+      (n2 - 0x80) * 64 + (n3 - 0x80) := by
+    by_cases hf : n0 = 0xF0
+    · have : 0x90 ≤ n1 := Nat.not_lt.mp fun hn => hOver ⟨hf, hn⟩; omega
+    · have : 0xF1 ≤ n0 := by omega
+      omega
+  have hhi : (n0 - 0xF0) * 262144 + (n1 - 0x80) * 4096 + (n2 - 0x80) * 64 + (n3 - 0x80) ≤
+      0x10FFFF := by
+    by_cases hf : n0 = 0xF4
+    · have : n1 < 0x90 := Nat.lt_of_not_ge fun hn => hMax ⟨hf, hn⟩; omega
+    · have : n0 ≤ 0xF3 := by omega
+      omega
+  exact ⟨hlo, hhi, by omega, hc1, hc2, hc3, hd1, hd2, hd3⟩
+
+private theorem utf8_pack2_nat {cp : Nat} (hlo : 0x80 ≤ cp) (hhi : cp ≤ 0x7FF) :
+    0xC0 + cp / 64 < 256 ∧ 0x80 + cp % 64 < 256 ∧
+    0xC2 ≤ 0xC0 + cp / 64 ∧ 0xC0 + cp / 64 ≤ 0xDF ∧
+    0x80 ≤ 0x80 + cp % 64 ∧ 0x80 + cp % 64 ≤ 0xBF ∧
+    ((0xC0 + cp / 64) % 32) * 64 + (0x80 + cp % 64) % 64 = cp := by
+  have hd0 : cp % 64 < 64 := Nat.mod_lt cp b64_pos
+  have hq_lo : 2 ≤ cp / 64 := Nat.div_le_div_right (c := 64) hlo
+  have hq_lt : cp / 64 < 32 :=
+    Nat.div_lt_of_lt_mul
+      (Nat.lt_of_le_of_lt hhi (of_decide_eq_true (rfl : decide (0x7FF < 64 * 32) = true)))
+  obtain ⟨h0_lt, h0_lo, h0_hi⟩ := u8_c0_bounds hq_lo hq_lt
+  obtain ⟨h1_lt, h1_lo, h1_hi⟩ := u8_cont_bounds hd0
+  have h0m : (0xC0 + cp / 64) % 32 = cp / 64 := by
+    rw [show (0xC0 : Nat) = 6 * 32 from rfl]; exact add_mul_mod_self_of_lt hq_lt
+  have h1m : (0x80 + cp % 64) % 64 = cp % 64 := by
+    rw [show (0x80 : Nat) = 2 * 64 from rfl]; exact add_mul_mod_self_of_lt hd0
+  have heq : (cp / 64) * 64 + cp % 64 = cp := by rw [Nat.mul_comm]; exact Nat.div_add_mod cp 64
+  refine ⟨h0_lt, h1_lt, h0_lo, h0_hi, h1_lo, h1_hi, ?_⟩
+  rw [h0m, h1m]; exact heq
+
+private theorem utf8_pack3_nat {cp : Nat} (hlo : 0x800 ≤ cp) (hhi : cp ≤ 0xFFFF)
+    (hsur : cp < 0xD800 ∨ 0xDFFF < cp) :
+    0xE0 + cp / 4096 < 256 ∧ 0x80 + (cp / 64) % 64 < 256 ∧ 0x80 + cp % 64 < 256 ∧
+    0xE0 ≤ 0xE0 + cp / 4096 ∧ 0xE0 + cp / 4096 ≤ 0xEF ∧
+    0x80 ≤ 0x80 + (cp / 64) % 64 ∧ 0x80 + (cp / 64) % 64 ≤ 0xBF ∧
+    0x80 ≤ 0x80 + cp % 64 ∧ 0x80 + cp % 64 ≤ 0xBF ∧
+    ¬ (0xE0 + cp / 4096 = 0xE0 ∧ 0x80 + (cp / 64) % 64 < 0xA0) ∧
+    ¬ (0xE0 + cp / 4096 = 0xED ∧ 0xA0 ≤ 0x80 + (cp / 64) % 64) ∧
+    ((0xE0 + cp / 4096) % 16) * 4096 + ((0x80 + (cp / 64) % 64) % 64) * 64 +
+      (0x80 + cp % 64) % 64 = cp := by
+  have hd0 : cp % 64 < 64 := Nat.mod_lt _ b64_pos
+  have hd1 : (cp / 64) % 64 < 64 := Nat.mod_lt _ b64_pos
+  have hdiv : cp / 64 / 64 = cp / 4096 := Nat.div_div_eq_div_mul cp 64 64
+  have hq2_lt : cp / 4096 < 16 :=
+    Nat.div_lt_of_lt_mul
+      (Nat.lt_of_le_of_lt hhi (of_decide_eq_true (rfl : decide (0xFFFF < 4096 * 16) = true)))
+  obtain ⟨h0_lt, h0_lo, h0_hi⟩ := u8_e0_bounds hq2_lt
+  obtain ⟨h1_lt, h1_lo, h1_hi⟩ := u8_cont_bounds hd1
+  obtain ⟨h2_lt, h2_lo, h2_hi⟩ := u8_cont_bounds hd0
+  have hb0m : (0xE0 + cp / 4096) % 16 = cp / 4096 := by
+    rw [show (0xE0 : Nat) = 14 * 16 from rfl]; exact add_mul_mod_self_of_lt hq2_lt
+  have hb1m : (0x80 + (cp / 64) % 64) % 64 = (cp / 64) % 64 := by
+    rw [show (0x80 : Nat) = 2 * 64 from rfl]; exact add_mul_mod_self_of_lt hd1
+  have hb2m : (0x80 + cp % 64) % 64 = cp % 64 := by
+    rw [show (0x80 : Nat) = 2 * 64 from rfl]; exact add_mul_mod_self_of_lt hd0
+  have heq : (cp / 4096) * 4096 + ((cp / 64) % 64) * 64 + cp % 64 = cp := by
+    rw [← hdiv, Nat.add_assoc]
+    have hq1 : (cp / 64 / 64) * 64 + (cp / 64) % 64 = cp / 64 := by
+      rw [Nat.mul_comm]; exact Nat.div_add_mod (cp / 64) 64
+    have hq0 : (cp / 64) * 64 + cp % 64 = cp := by
+      rw [Nat.mul_comm]; exact Nat.div_add_mod cp 64
+    calc (cp / 64 / 64) * (64 * 64) + ((cp / 64) % 64 * 64 + cp % 64)
+        = ((cp / 64 / 64) * 64 + (cp / 64) % 64) * 64 + cp % 64 := by
+          rw [Nat.add_mul, Nat.mul_assoc]; simp only [Nat.add_assoc]
+      _ = cp := by rw [hq1, hq0]
+  have hNoOver := pack3_no_over hd1 hd0 (heq.symm ▸ hlo)
+  have hNoSur := pack3_no_sur (heq.symm ▸ hsur) hd1 hd0
+  refine ⟨h0_lt, h1_lt, h2_lt, h0_lo, h0_hi, h1_lo, h1_hi, h2_lo, h2_hi,
+    hNoOver, hNoSur, ?_⟩
+  rw [hb0m, hb1m, hb2m]; exact heq
+
+private theorem utf8_pack4_nat {cp : Nat} (hlo : 0x10000 ≤ cp) (hhi : cp ≤ 0x10FFFF) :
+    0xF0 + cp / 262144 < 256 ∧ 0x80 + (cp / 4096) % 64 < 256 ∧
+    0x80 + (cp / 64) % 64 < 256 ∧ 0x80 + cp % 64 < 256 ∧
+    0xF0 ≤ 0xF0 + cp / 262144 ∧ 0xF0 + cp / 262144 ≤ 0xF4 ∧
+    0x80 ≤ 0x80 + (cp / 4096) % 64 ∧ 0x80 + (cp / 4096) % 64 ≤ 0xBF ∧
+    0x80 ≤ 0x80 + (cp / 64) % 64 ∧ 0x80 + (cp / 64) % 64 ≤ 0xBF ∧
+    0x80 ≤ 0x80 + cp % 64 ∧ 0x80 + cp % 64 ≤ 0xBF ∧
+    ¬ (0xF0 + cp / 262144 = 0xF0 ∧ 0x80 + (cp / 4096) % 64 < 0x90) ∧
+    ¬ (0xF0 + cp / 262144 = 0xF4 ∧ 0x90 ≤ 0x80 + (cp / 4096) % 64) ∧
+    ((0xF0 + cp / 262144) % 8) * 262144 + ((0x80 + (cp / 4096) % 64) % 64) * 4096 +
+      ((0x80 + (cp / 64) % 64) % 64) * 64 + (0x80 + cp % 64) % 64 = cp := by
+  have hd0 : cp % 64 < 64 := Nat.mod_lt _ b64_pos
+  have hd1 : (cp / 64) % 64 < 64 := Nat.mod_lt _ b64_pos
+  have hd2 : (cp / 4096) % 64 < 64 := Nat.mod_lt _ b64_pos
+  have hdiv2 : cp / 64 / 64 = cp / 4096 := Nat.div_div_eq_div_mul cp 64 64
+  have hdiv3 : cp / 4096 / 64 = cp / 262144 := Nat.div_div_eq_div_mul cp 4096 64
+  have hq3_lt5 : cp / 262144 < 5 :=
+    Nat.div_lt_of_lt_mul
+      (Nat.lt_of_le_of_lt hhi (of_decide_eq_true (rfl : decide (0x10FFFF < 262144 * 5) = true)))
+  have hq3_lt8 : cp / 262144 < 8 :=
+    Nat.lt_trans hq3_lt5 (of_decide_eq_true (rfl : decide (5 < 8) = true))
+  obtain ⟨h0_lt, h0_lo, h0_hi⟩ := u8_f0_bounds hq3_lt5
+  obtain ⟨h1_lt, h1_lo, h1_hi⟩ := u8_cont_bounds hd2
+  obtain ⟨h2_lt, h2_lo, h2_hi⟩ := u8_cont_bounds hd1
+  obtain ⟨h3_lt, h3_lo, h3_hi⟩ := u8_cont_bounds hd0
+  have hb0m : (0xF0 + cp / 262144) % 8 = cp / 262144 := by
+    rw [show (0xF0 : Nat) = 30 * 8 from rfl]; exact add_mul_mod_self_of_lt hq3_lt8
+  have hb1m : (0x80 + (cp / 4096) % 64) % 64 = (cp / 4096) % 64 := by
+    rw [show (0x80 : Nat) = 2 * 64 from rfl]; exact add_mul_mod_self_of_lt hd2
+  have hb2m : (0x80 + (cp / 64) % 64) % 64 = (cp / 64) % 64 := by
+    rw [show (0x80 : Nat) = 2 * 64 from rfl]; exact add_mul_mod_self_of_lt hd1
+  have hb3m : (0x80 + cp % 64) % 64 = cp % 64 := by
+    rw [show (0x80 : Nat) = 2 * 64 from rfl]; exact add_mul_mod_self_of_lt hd0
+  have heq : (cp / 262144) * 262144 + ((cp / 4096) % 64) * 4096 +
+      ((cp / 64) % 64) * 64 + cp % 64 = cp := by
+    have hq2 : (cp / 4096 / 64) * 64 + (cp / 4096) % 64 = cp / 4096 := by
+      rw [Nat.mul_comm]; exact Nat.div_add_mod (cp / 4096) 64
+    have hq1 : (cp / 64 / 64) * 64 + (cp / 64) % 64 = cp / 64 := by
+      rw [Nat.mul_comm]; exact Nat.div_add_mod (cp / 64) 64
+    have hq0 : (cp / 64) * 64 + cp % 64 = cp := by
+      rw [Nat.mul_comm]; exact Nat.div_add_mod cp 64
+    calc (cp / 262144) * 262144 + ((cp / 4096) % 64) * 4096 + ((cp / 64) % 64) * 64 + cp % 64
+        = (cp / 4096 / 64 * 64 + (cp / 4096) % 64) * 4096 + ((cp / 64) % 64) * 64 + cp % 64 := by
+          rw [← hdiv3, Nat.add_mul, Nat.mul_assoc]
+      _ = ((cp / 64 / 64 * 64 + (cp / 64) % 64) * 64) + cp % 64 := by
+          rw [hq2, ← hdiv2]; simp only [Nat.add_mul, Nat.mul_assoc]
+      _ = cp := by rw [hq1, hq0]
+  have hNoOver := pack4_no_over hd2 hd1 hd0 (heq.symm ▸ hlo)
+  have hNoMax := pack4_no_max (heq.symm ▸ hhi)
+  refine ⟨h0_lt, h1_lt, h2_lt, h3_lt, h0_lo, h0_hi,
+    h1_lo, h1_hi, h2_lo, h2_hi, h3_lo, h3_hi, hNoOver, hNoMax, ?_⟩
+  rw [hb0m, hb1m, hb2m, hb3m]; exact heq
+
+private theorem utf8_unpack2_nat {n0 n1 : Nat}
+    (h0 : 0xC2 ≤ n0 ∧ n0 ≤ 0xDF) (h1 : 0x80 ≤ n1 ∧ n1 ≤ 0xBF) :
+    let cp := (n0 % 32) * 64 + n1 % 64
+    0x80 ≤ cp ∧ cp ≤ 0x7FF ∧ 0xC0 + cp / 64 = n0 ∧ 0x80 + cp % 64 = n1 := by
+  have hm0 := mod32_C0 h0.1 h0.2
+  have hm1 := mod64_80 h1.1 h1.2
+  obtain ⟨hlo, hhi, en0, en1, hd1⟩ := unpack2_lin h0 h1
+  dsimp only
+  rw [hm0, hm1]
+  refine ⟨hlo, hhi, ?_, ?_⟩
+  · rw [add_mul_div_self_of_lt b64_pos hd1]; exact en0
+  · rw [add_mul_mod_self_of_lt hd1]; exact en1
+
+private theorem utf8_unpack3_nat {n0 n1 n2 : Nat}
+    (h0 : 0xE0 ≤ n0 ∧ n0 ≤ 0xEF) (h1 : 0x80 ≤ n1 ∧ n1 ≤ 0xBF) (h2 : 0x80 ≤ n2 ∧ n2 ≤ 0xBF)
+    (hOver : ¬ (n0 = 0xE0 ∧ n1 < 0xA0)) (hSur : ¬ (n0 = 0xED ∧ 0xA0 ≤ n1)) :
+    let cp := (n0 % 16) * 4096 + (n1 % 64) * 64 + n2 % 64
+    0x800 ≤ cp ∧ cp ≤ 0xFFFF ∧ (cp < 0xD800 ∨ 0xDFFF < cp) ∧
+    0xE0 + cp / 4096 = n0 ∧ 0x80 + (cp / 64) % 64 = n1 ∧ 0x80 + cp % 64 = n2 := by
+  have hm0 := mod16_E0 h0.1 h0.2
+  have hm1 := mod64_80 h1.1 h1.2
+  have hm2 := mod64_80 h2.1 h2.2
+  obtain ⟨hlo, hhi, hns, en0, en1, en2, hd1, hd2⟩ := unpack3_lin h0 h1 h2 hOver hSur
+  dsimp only
+  rw [hm0, hm1, hm2]
+  let d0 := n0 - 0xE0; let d1 := n1 - 0x80; let d2 := n2 - 0x80
+  let q1 := d0 * 64 + d1
+  have hcp : d0 * 4096 + d1 * 64 + d2 = q1 * 64 + d2 := by
+    dsimp [q1]; rw [Nat.add_mul, Nat.mul_assoc]
+  have hdiv1 : (d0 * 4096 + d1 * 64 + d2) / 64 = q1 := by
+    rw [hcp]; exact add_mul_div_self_of_lt b64_pos hd2
+  refine ⟨hlo, hhi, hns, ?_, ?_, ?_⟩
+  · rw [← Nat.div_div_eq_div_mul _ 64 64, hdiv1, add_mul_div_self_of_lt b64_pos hd1]; exact en0
+  · rw [hdiv1, add_mul_mod_self_of_lt hd1]; exact en1
+  · rw [hcp, add_mul_mod_self_of_lt hd2]; exact en2
+
+private theorem utf8_unpack4_nat {n0 n1 n2 n3 : Nat}
+    (h0 : 0xF0 ≤ n0 ∧ n0 ≤ 0xF4) (h1 : 0x80 ≤ n1 ∧ n1 ≤ 0xBF)
+    (h2 : 0x80 ≤ n2 ∧ n2 ≤ 0xBF) (h3 : 0x80 ≤ n3 ∧ n3 ≤ 0xBF)
+    (hOver : ¬ (n0 = 0xF0 ∧ n1 < 0x90)) (hMax : ¬ (n0 = 0xF4 ∧ 0x90 ≤ n1)) :
+    let cp := (n0 % 8) * 262144 + (n1 % 64) * 4096 + (n2 % 64) * 64 + n3 % 64
+    0x10000 ≤ cp ∧ cp ≤ 0x10FFFF ∧
+    0xF0 + cp / 262144 = n0 ∧ 0x80 + (cp / 4096) % 64 = n1 ∧
+    0x80 + (cp / 64) % 64 = n2 ∧ 0x80 + cp % 64 = n3 := by
+  have hm0 := mod8_F0 h0.1 h0.2
+  have hm1 := mod64_80 h1.1 h1.2
+  have hm2 := mod64_80 h2.1 h2.2
+  have hm3 := mod64_80 h3.1 h3.2
+  obtain ⟨hlo, hhi, en0, en1, en2, en3, hd1, hd2, hd3⟩ := unpack4_lin h0 h1 h2 h3 hOver hMax
+  dsimp only
+  rw [hm0, hm1, hm2, hm3]
+  let d0 := n0 - 0xF0; let d1 := n1 - 0x80; let d2 := n2 - 0x80; let d3 := n3 - 0x80
+  let q2 := d0 * 64 + d1
+  let q1 := q2 * 64 + d2
+  have hq1eq : q1 = d0 * 4096 + d1 * 64 + d2 := by dsimp [q1, q2]; rw [Nat.add_mul, Nat.mul_assoc]
+  have hcp : d0 * 262144 + d1 * 4096 + d2 * 64 + d3 = q1 * 64 + d3 := by
+    rw [hq1eq, Nat.add_mul, Nat.add_mul, Nat.mul_assoc, Nat.mul_assoc]
+  have hdiv1 : (d0 * 262144 + d1 * 4096 + d2 * 64 + d3) / 64 = q1 := by
+    rw [hcp]; exact add_mul_div_self_of_lt b64_pos hd3
+  have hdiv2 : (d0 * 262144 + d1 * 4096 + d2 * 64 + d3) / 4096 = q2 := by
+    rw [← Nat.div_div_eq_div_mul _ 64 64, hdiv1]; exact add_mul_div_self_of_lt b64_pos hd2
+  refine ⟨hlo, hhi, ?_, ?_, ?_, ?_⟩
+  · rw [← Nat.div_div_eq_div_mul _ 4096 64, hdiv2, add_mul_div_self_of_lt b64_pos hd1]
+    exact en0
+  · rw [hdiv2, add_mul_mod_self_of_lt hd1]; exact en1
+  · rw [hdiv1, add_mul_mod_self_of_lt hd2]; exact en2
+  · rw [hcp, add_mul_mod_self_of_lt hd3]; exact en3
+
+private theorem utf8StepList_encodeScalar_2 {cp : Nat} (h1 : ¬ cp ≤ 0x7f) (h2 : cp ≤ 0x7ff)
+    (suf : List UInt8) :
+    utf8StepList (utf8EncodeScalar cp ++ suf) =
+      .ok (BitVec.ofNat 32 cp) (utf8EncodeScalar cp).length := by
+  have hlo : 0x80 ≤ cp := Nat.lt_of_not_ge h1
+  obtain ⟨hc0_lt, hc1_lt, hb0_lo, hb0_hi, h1lo, h1hi, hEq⟩ := utf8_pack2_nat hlo h2
+  have hb0_nlt80 : ¬ (UInt8.ofNat (0xC0 + cp / 64)).toNat < 0x80 := by
+    rw [ui8_ofNat_toNat hc0_lt]; exact Nat.not_lt.mpr (Nat.le_trans (by decide) hb0_lo)
+  have hcont1 : isUtf8Cont (UInt8.ofNat (0x80 + cp % 64)) = true := utf8Cont_of_range h1lo h1hi
+  have hYes2 : (decide (0xC2 ≤ (UInt8.ofNat (0xC0 + cp / 64)).toNat) &&
+      decide ((UInt8.ofNat (0xC0 + cp / 64)).toNat ≤ 0xDF)) = true := by
+    rw [ui8_ofNat_toNat hc0_lt]; simp only [Bool.and_eq_true, decide_eq_true_eq]
+    exact ⟨hb0_lo, hb0_hi⟩
+  simp only [utf8EncodeScalar, h1, h2, ↓reduceIte, List.cons_append, List.nil_append]
+  unfold utf8StepList
+  simp only [hb0_nlt80, hYes2, hcont1, ↓reduceIte, List.length_cons, List.length_nil]
+  apply congrArg (fun x => Utf8StepResult.ok x 2)
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_ofNat, ui8_ofNat_toNat hc0_lt, ui8_ofNat_toNat hc1_lt]
+  rw [hEq, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt h2 (of_decide_eq_true rfl))]
+
+private theorem utf8_cond3_true (b0 b1 b2 : UInt8)
+    (hc1 : isUtf8Cont b1 = true) (hc2 : isUtf8Cont b2 = true)
+    (h1 : ¬ (b0.toNat = 0xE0 ∧ b1.toNat < 0xA0))
+    (h2 : ¬ (b0.toNat = 0xED ∧ 0xA0 ≤ b1.toNat)) :
+    (isUtf8Cont b1 && isUtf8Cont b2 &&
+      !(decide (b0.toNat = 0xE0) && decide (b1.toNat < 0xA0)) &&
+      !(decide (b0.toNat = 0xED) && decide (0xA0 ≤ b1.toNat))) = true := by
+  by_cases a : b0.toNat = 0xE0 <;> by_cases b : b1.toNat < 0xA0 <;>
+    by_cases c : b0.toNat = 0xED <;> by_cases d : 0xA0 ≤ b1.toNat <;>
+    simp_all
+
+private theorem utf8_cond4_true (b0 b1 b2 b3 : UInt8)
+    (hc1 : isUtf8Cont b1 = true) (hc2 : isUtf8Cont b2 = true) (hc3 : isUtf8Cont b3 = true)
+    (h1 : ¬ (b0.toNat = 0xF0 ∧ b1.toNat < 0x90))
+    (h2 : ¬ (b0.toNat = 0xF4 ∧ 0x90 ≤ b1.toNat)) :
+    (isUtf8Cont b1 && isUtf8Cont b2 && isUtf8Cont b3 &&
+      !(decide (b0.toNat = 0xF0) && decide (b1.toNat < 0x90)) &&
+      !(decide (b0.toNat = 0xF4) && decide (0x90 ≤ b1.toNat))) = true := by
+  by_cases a : b0.toNat = 0xF0 <;> by_cases b : b1.toNat < 0x90 <;>
+    by_cases c : b0.toNat = 0xF4 <;> by_cases d : 0x90 ≤ b1.toNat <;>
+    simp_all
+
+private theorem utf8StepList_encodeScalar_3 {cp : Nat} (h1 : ¬ cp ≤ 0x7f) (h2 : ¬ cp ≤ 0x7ff)
+    (h3 : cp ≤ 0xffff) (hsur : cp < 0xD800 ∨ 0xDFFF < cp) (suf : List UInt8) :
+    utf8StepList (utf8EncodeScalar cp ++ suf) =
+      .ok (BitVec.ofNat 32 cp) (utf8EncodeScalar cp).length := by
+  have hlo : 0x800 ≤ cp := Nat.lt_of_not_ge h2
+  obtain ⟨hc0_lt, hc1_lt, hc2_lt, hb0_lo, hb0_hi, h1lo, h1hi, h2lo, h2hi,
+      hNoE0, hNoED, hEq⟩ := utf8_pack3_nat hlo h3 hsur
+  have ht0 := ui8_ofNat_toNat hc0_lt
+  have ht1 := ui8_ofNat_toNat hc1_lt
+  have hb0_nlt80 : ¬ (UInt8.ofNat (0xE0 + cp / 4096)).toNat < 0x80 := by
+    rw [ht0]; exact Nat.not_lt.mpr (Nat.le_trans (by decide) hb0_lo)
+  have hcont1 := utf8Cont_of_range h1lo h1hi
+  have hcont2 := utf8Cont_of_range h2lo h2hi
+  have hNo2 : (decide (0xC2 ≤ (UInt8.ofNat (0xE0 + cp / 4096)).toNat) &&
+      decide ((UInt8.ofNat (0xE0 + cp / 4096)).toNat ≤ 0xDF)) = false := by
+    rw [ht0]; simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]
+    exact Or.inr (Nat.not_le_of_gt (Nat.lt_of_lt_of_le (by decide) hb0_lo))
+  have hYes3 : (decide (0xE0 ≤ (UInt8.ofNat (0xE0 + cp / 4096)).toNat) &&
+      decide ((UInt8.ofNat (0xE0 + cp / 4096)).toNat ≤ 0xEF)) = true := by
+    rw [ht0]; simp only [Bool.and_eq_true, decide_eq_true_eq]; exact ⟨hb0_lo, hb0_hi⟩
+  have hcond3 := utf8_cond3_true _ _ (UInt8.ofNat (0x80 + cp % 64)) hcont1 hcont2
+    (by rwa [ht0, ht1]) (by rwa [ht0, ht1])
+  simp only [utf8EncodeScalar, h1, h2, h3, ↓reduceIte, List.cons_append, List.nil_append]
+  unfold utf8StepList
+  simp only [hb0_nlt80, hNo2, Bool.false_eq_true, ↓reduceIte, hYes3, hcond3,
+    List.length_cons, List.length_nil]
+  apply congrArg (fun x => Utf8StepResult.ok x 3)
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_ofNat, ht0, ht1, ui8_ofNat_toNat hc2_lt]
+  rw [hEq, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt h3 (of_decide_eq_true rfl))]
+
+private theorem utf8StepList_encodeScalar_4 {cp : Nat} (h1 : ¬ cp ≤ 0x7f) (h2 : ¬ cp ≤ 0x7ff)
+    (h3 : ¬ cp ≤ 0xffff) (hmax : cp ≤ 0x10FFFF) (suf : List UInt8) :
+    utf8StepList (utf8EncodeScalar cp ++ suf) =
+      .ok (BitVec.ofNat 32 cp) (utf8EncodeScalar cp).length := by
+  have hlo : 0x10000 ≤ cp := Nat.lt_of_not_ge h3
+  obtain ⟨hc0_lt, hc1_lt, hc2_lt, hc3_lt, hb0_lo, hb0_hi, h1lo, h1hi, h2lo, h2hi,
+      h3lo, h3hi, hNoF0, hNoF4, hEq⟩ := utf8_pack4_nat hlo hmax
+  have ht0 := ui8_ofNat_toNat hc0_lt
+  have ht1 := ui8_ofNat_toNat hc1_lt
+  have hb0_nlt80 : ¬ (UInt8.ofNat (0xF0 + cp / 262144)).toNat < 0x80 := by
+    rw [ht0]; exact Nat.not_lt.mpr (Nat.le_trans (by decide) hb0_lo)
+  have hcont1 := utf8Cont_of_range h1lo h1hi
+  have hcont2 := utf8Cont_of_range h2lo h2hi
+  have hcont3 := utf8Cont_of_range h3lo h3hi
+  have hNo2 : (decide (0xC2 ≤ (UInt8.ofNat (0xF0 + cp / 262144)).toNat) &&
+      decide ((UInt8.ofNat (0xF0 + cp / 262144)).toNat ≤ 0xDF)) = false := by
+    rw [ht0]; simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]
+    exact Or.inr (Nat.not_le_of_gt (Nat.lt_of_lt_of_le (by decide) hb0_lo))
+  have hNo3 : (decide (0xE0 ≤ (UInt8.ofNat (0xF0 + cp / 262144)).toNat) &&
+      decide ((UInt8.ofNat (0xF0 + cp / 262144)).toNat ≤ 0xEF)) = false := by
+    rw [ht0]; simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]
+    exact Or.inr (Nat.not_le_of_gt (Nat.lt_of_lt_of_le (by decide) hb0_lo))
+  have hYes4 : (decide (0xF0 ≤ (UInt8.ofNat (0xF0 + cp / 262144)).toNat) &&
+      decide ((UInt8.ofNat (0xF0 + cp / 262144)).toNat ≤ 0xF4)) = true := by
+    rw [ht0]; simp only [Bool.and_eq_true, decide_eq_true_eq]; exact ⟨hb0_lo, hb0_hi⟩
+  have hcond4 := utf8_cond4_true _ _ (UInt8.ofNat (0x80 + (cp / 64) % 64))
+    (UInt8.ofNat (0x80 + cp % 64)) hcont1 hcont2 hcont3
+    (by rwa [ht0, ht1]) (by rwa [ht0, ht1])
+  simp only [utf8EncodeScalar, h1, h2, h3, ↓reduceIte, List.cons_append, List.nil_append]
+  unfold utf8StepList
+  simp only [hb0_nlt80, hNo2, hNo3, Bool.false_eq_true, ↓reduceIte, hYes4, hcond4,
+    List.length_cons, List.length_nil]
+  apply congrArg (fun x => Utf8StepResult.ok x 4)
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_ofNat, ht0, ht1, ui8_ofNat_toNat hc2_lt, ui8_ofNat_toNat hc3_lt]
+  rw [hEq, Nat.mod_eq_of_lt (utf8_lt_2pow32 hmax)]
 
 /-- Decoding the head of `utf8EncodeScalar cp ++ suf` recovers `(BitVec.ofNat 32 cp, width)`. -/
-theorem utf8StepList_encodeScalar {cp : Nat} (h : isUnicodeScalar cp = true) (suf : List UInt8) :
+private theorem utf8StepList_encodeScalar {cp : Nat} (h : isUnicodeScalar cp = true)
+    (suf : List UInt8) :
     utf8StepList (utf8EncodeScalar cp ++ suf) =
       .ok (BitVec.ofNat 32 cp) (utf8EncodeScalar cp).length := by
   have hmax := cp_lt_110000_of_isUnicodeScalar h
   have hsur := scalar_not_surrogate h
   by_cases h1 : cp ≤ 0x7f
-  · have hcp : cp < 256 := by omega
-    simp only [utf8EncodeScalar, h1, ↓reduceIte, List.cons_append, List.nil_append, utf8StepList,
-      UInt8.toNat_ofNat', Nat.mod_eq_of_lt hcp, show cp < 0x80 by omega, List.length_singleton]
+  · have hcp : cp < 256 := Nat.lt_of_le_of_lt h1 (of_decide_eq_true rfl)
+    have hlt80 : cp < 0x80 := Nat.lt_succ_of_le h1
+    simp only [utf8EncodeScalar, h1, ↓reduceIte, List.cons_append, List.nil_append]
+    unfold utf8StepList
+    simp only [UInt8.toNat_ofNat', Nat.mod_eq_of_lt hcp, hlt80, ↓reduceIte, List.length_singleton]
     apply congrArg (fun x => Utf8StepResult.ok x 1)
     apply BitVec.eq_of_toNat_eq
     simp only [BitVec.toNat_setWidth, UInt8.toNat_toBitVec, ui8_ofNat_toNat hcp, BitVec.toNat_ofNat]
   · by_cases h2 : cp ≤ 0x7ff
-    · have hc0_lt : 0xC0 + cp / 64 < 256 := by omega
-      have hc1_lt : 0x80 + cp % 64 < 256 := by omega
-      have hb0_lo : 0xC2 ≤ (UInt8.ofNat (0xC0 + cp / 64)).toNat := by
-        rw [ui8_ofNat_toNat hc0_lt]; omega
-      have hb0_hi : (UInt8.ofNat (0xC0 + cp / 64)).toNat ≤ 0xDF := by
-        rw [ui8_ofNat_toNat hc0_lt]; omega
-      have hb0_nlt80 : ¬ (UInt8.ofNat (0xC0 + cp / 64)).toNat < 0x80 := by
-        rw [ui8_ofNat_toNat hc0_lt]; omega
-      have hcont1 : isUtf8Cont (UInt8.ofNat (0x80 + cp % 64)) = true :=
-        utf8Cont_of_range (by omega) (by omega)
-      have hYes2 : (decide (0xC2 ≤ (UInt8.ofNat (0xC0 + cp / 64)).toNat) &&
-          decide ((UInt8.ofNat (0xC0 + cp / 64)).toNat ≤ 0xDF)) = true := by
-        simp only [Bool.and_eq_true, decide_eq_true_eq]; exact ⟨hb0_lo, hb0_hi⟩
-      simp only [utf8EncodeScalar, h1, h2, ↓reduceIte, List.cons_append, List.nil_append,
-        utf8StepList, hb0_nlt80, hYes2, hcont1, List.length_cons, List.length_nil]
-      apply congrArg (fun x => Utf8StepResult.ok x 2)
-      apply BitVec.eq_of_toNat_eq
-      simp only [BitVec.toNat_ofNat, ui8_ofNat_toNat hc0_lt, ui8_ofNat_toNat hc1_lt]
-      have hEq : ((0xC0 + cp / 64) % 32) * 64 + (0x80 + cp % 64) % 64 = cp := by omega
-      rw [hEq, Nat.mod_eq_of_lt (by omega)]
+    · exact utf8StepList_encodeScalar_2 h1 h2 suf
     · by_cases h3 : cp ≤ 0xffff
-      · have hc0_lt : 0xE0 + cp / 4096 < 256 := by omega
-        have hc1_lt : 0x80 + (cp / 64) % 64 < 256 := by omega
-        have hc2_lt : 0x80 + cp % 64 < 256 := by omega
-        have hb0_lo : 0xE0 ≤ (UInt8.ofNat (0xE0 + cp / 4096)).toNat := by
-          rw [ui8_ofNat_toNat hc0_lt]; omega
-        have hb0_hi : (UInt8.ofNat (0xE0 + cp / 4096)).toNat ≤ 0xEF := by
-          rw [ui8_ofNat_toNat hc0_lt]; omega
-        have hb0_nlt80 : ¬ (UInt8.ofNat (0xE0 + cp / 4096)).toNat < 0x80 := by
-          rw [ui8_ofNat_toNat hc0_lt]; omega
-        have hcont1 : isUtf8Cont (UInt8.ofNat (0x80 + (cp / 64) % 64)) = true :=
-          utf8Cont_of_range (by omega) (by omega)
-        have hcont2 : isUtf8Cont (UInt8.ofNat (0x80 + cp % 64)) = true :=
-          utf8Cont_of_range (by omega) (by omega)
-        have hNo2 : (decide (0xC2 ≤ (UInt8.ofNat (0xE0 + cp / 4096)).toNat) &&
-            decide ((UInt8.ofNat (0xE0 + cp / 4096)).toNat ≤ 0xDF)) = false := by
-          simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]; omega
-        have hYes3 : (decide (0xE0 ≤ (UInt8.ofNat (0xE0 + cp / 4096)).toNat) &&
-            decide ((UInt8.ofNat (0xE0 + cp / 4096)).toNat ≤ 0xEF)) = true := by
-          simp only [Bool.and_eq_true, decide_eq_true_eq]; exact ⟨hb0_lo, hb0_hi⟩
-        simp only [utf8EncodeScalar, h1, h2, h3, ↓reduceIte, List.cons_append, List.nil_append,
-          utf8StepList, hb0_nlt80, hNo2, Bool.false_eq_true, hYes3, hcont1, hcont2,
-          Bool.and_self, List.length_cons, List.length_nil]
-        split
-        · apply congrArg (fun x => Utf8StepResult.ok x 3)
-          apply BitVec.eq_of_toNat_eq
-          simp only [BitVec.toNat_ofNat, ui8_ofNat_toNat hc0_lt, ui8_ofNat_toNat hc1_lt,
-            ui8_ofNat_toNat hc2_lt]
-          have hEq : ((0xE0 + cp / 4096) % 16) * 4096 +
-              ((0x80 + (cp / 64) % 64) % 64) * 64 + (0x80 + cp % 64) % 64 = cp := by omega
-          rw [hEq, Nat.mod_eq_of_lt (by omega)]
-        · rename_i hcond
-          exfalso
-          simp only [Bool.true_and, Bool.and_eq_true, Bool.not_eq_true',
-            Bool.and_eq_false_iff, decide_eq_false_iff_not] at hcond
-          rw [ui8_ofNat_toNat hc0_lt, ui8_ofNat_toNat hc1_lt] at hcond
-          omega
-      · have hc0_lt : 0xF0 + cp / 262144 < 256 := by omega
-        have hc1_lt : 0x80 + (cp / 4096) % 64 < 256 := by omega
-        have hc2_lt : 0x80 + (cp / 64) % 64 < 256 := by omega
-        have hc3_lt : 0x80 + cp % 64 < 256 := by omega
-        have hb0_lo : 0xF0 ≤ (UInt8.ofNat (0xF0 + cp / 262144)).toNat := by
-          rw [ui8_ofNat_toNat hc0_lt]; omega
-        have hb0_hi : (UInt8.ofNat (0xF0 + cp / 262144)).toNat ≤ 0xF4 := by
-          rw [ui8_ofNat_toNat hc0_lt]; omega
-        have hb0_nlt80 : ¬ (UInt8.ofNat (0xF0 + cp / 262144)).toNat < 0x80 := by
-          rw [ui8_ofNat_toNat hc0_lt]; omega
-        have hcont1 : isUtf8Cont (UInt8.ofNat (0x80 + (cp / 4096) % 64)) = true :=
-          utf8Cont_of_range (by omega) (by omega)
-        have hcont2 : isUtf8Cont (UInt8.ofNat (0x80 + (cp / 64) % 64)) = true :=
-          utf8Cont_of_range (by omega) (by omega)
-        have hcont3 : isUtf8Cont (UInt8.ofNat (0x80 + cp % 64)) = true :=
-          utf8Cont_of_range (by omega) (by omega)
-        have hNo2 : (decide (0xC2 ≤ (UInt8.ofNat (0xF0 + cp / 262144)).toNat) &&
-            decide ((UInt8.ofNat (0xF0 + cp / 262144)).toNat ≤ 0xDF)) = false := by
-          simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]; omega
-        have hNo3 : (decide (0xE0 ≤ (UInt8.ofNat (0xF0 + cp / 262144)).toNat) &&
-            decide ((UInt8.ofNat (0xF0 + cp / 262144)).toNat ≤ 0xEF)) = false := by
-          simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]; omega
-        have hYes4 : (decide (0xF0 ≤ (UInt8.ofNat (0xF0 + cp / 262144)).toNat) &&
-            decide ((UInt8.ofNat (0xF0 + cp / 262144)).toNat ≤ 0xF4)) = true := by
-          simp only [Bool.and_eq_true, decide_eq_true_eq]; exact ⟨hb0_lo, hb0_hi⟩
-        simp only [utf8EncodeScalar, h1, h2, h3, ↓reduceIte, List.cons_append, List.nil_append,
-          utf8StepList, hb0_nlt80, hNo2, hNo3, Bool.false_eq_true, hYes4, hcont1, hcont2,
-          hcont3, Bool.and_self, List.length_cons, List.length_nil]
-        split
-        · apply congrArg (fun x => Utf8StepResult.ok x 4)
-          apply BitVec.eq_of_toNat_eq
-          simp only [BitVec.toNat_ofNat, ui8_ofNat_toNat hc0_lt, ui8_ofNat_toNat hc1_lt,
-            ui8_ofNat_toNat hc2_lt, ui8_ofNat_toNat hc3_lt]
-          have hEq : ((0xF0 + cp / 262144) % 8) * 262144 +
-              ((0x80 + (cp / 4096) % 64) % 64) * 4096 +
-              ((0x80 + (cp / 64) % 64) % 64) * 64 + (0x80 + cp % 64) % 64 = cp := by omega
-          rw [hEq, Nat.mod_eq_of_lt (by omega)]
-        · rename_i hcond
-          exfalso
-          simp only [Bool.true_and, Bool.and_eq_true, Bool.not_eq_true',
-            Bool.and_eq_false_iff, decide_eq_false_iff_not] at hcond
-          rw [ui8_ofNat_toNat hc0_lt, ui8_ofNat_toNat hc1_lt] at hcond
-          omega
+      · exact utf8StepList_encodeScalar_3 h1 h2 h3 hsur suf
+      · exact utf8StepList_encodeScalar_4 h1 h2 h3 hmax suf
 
-/-- Canonicality & shortest-form guarantee of a successful `utf8StepList` decode step. -/
-theorem utf8StepList_ok_spec {bs : List UInt8} {cp : BitVec 32} {sz : Nat}
+private theorem utf8StepList_ok_1 (b0 : UInt8) (h1 : b0.toNat < 0x80) :
+    isUnicodeScalar (b0.toBitVec.setWidth 32).toNat = true ∧
+      utf8EncodeScalar (b0.toBitVec.setWidth 32).toNat = [b0] := by
+  have hle7f : b0.toNat ≤ 0x7f := Nat.le_of_lt_succ h1
+  have hcp : (b0.toBitVec.setWidth 32).toNat = b0.toNat := by
+    rw [BitVec.toNat_setWidth, UInt8.toNat_toBitVec,
+      Nat.mod_eq_of_lt (Nat.lt_trans h1 (of_decide_eq_true rfl))]
+  have hmax : b0.toNat ≤ 0x10FFFF := Nat.le_trans hle7f (of_decide_eq_true rfl)
+  have hscal : isUnicodeScalar (b0.toBitVec.setWidth 32).toNat = true := by
+    rw [hcp]
+    exact isUnicodeScalar_of_parts hmax (Or.inl (Nat.lt_trans h1 (of_decide_eq_true rfl)))
+  refine ⟨hscal, ?_⟩
+  simp only [utf8EncodeScalar, hcp, hle7f, ↓reduceIte, UInt8.ofNat_toNat]
+
+private theorem utf8StepList_ok_2 (b0 b1 : UInt8)
+    (h2 : 0xC2 ≤ b0.toNat ∧ b0.toNat ≤ 0xDF) (hc1 : isUtf8Cont b1 = true) :
+    let cp := BitVec.ofNat 32 ((b0.toNat % 32) * 64 + b1.toNat % 64)
+    isUnicodeScalar cp.toNat = true ∧ utf8EncodeScalar cp.toNat = [b0, b1] := by
+  have hb1 := (isUtf8Cont_iff b1).mp hc1
+  obtain ⟨hlo, hhi, eb0, eb1⟩ := utf8_unpack2_nat h2 hb1
+  have hmax : (b0.toNat % 32) * 64 + b1.toNat % 64 ≤ 0x10FFFF :=
+    Nat.le_trans hhi (of_decide_eq_true (rfl : decide (0x7FF ≤ 0x10FFFF) = true))
+  have hbv : (BitVec.ofNat 32 ((b0.toNat % 32) * 64 + b1.toNat % 64)).toNat =
+      (b0.toNat % 32) * 64 + b1.toNat % 64 := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (utf8_lt_2pow32 hmax)]
+  refine ⟨?_, ?_⟩
+  · rw [hbv]
+    exact isUnicodeScalar_of_parts hmax
+      (Or.inl (Nat.lt_of_le_of_lt hhi (of_decide_eq_true (rfl : decide (0x7FF < 0xD800) = true))))
+  · rw [hbv]
+    simp only [utf8EncodeScalar, Nat.not_le_of_gt hlo, hhi, ↓reduceIte,
+      ui8_ofNat_eq_of_toNat eb0, ui8_ofNat_eq_of_toNat eb1]
+
+private theorem utf8StepList_ok_3 (b0 b1 b2 : UInt8)
+    (h3 : 0xE0 ≤ b0.toNat ∧ b0.toNat ≤ 0xEF)
+    (hb1 : 0x80 ≤ b1.toNat ∧ b1.toNat ≤ 0xBF) (hb2 : 0x80 ≤ b2.toNat ∧ b2.toNat ≤ 0xBF)
+    (hOver : ¬ (b0.toNat = 0xE0 ∧ b1.toNat < 0xA0))
+    (hSur : ¬ (b0.toNat = 0xED ∧ 0xA0 ≤ b1.toNat)) :
+    let cp := BitVec.ofNat 32 ((b0.toNat % 16) * 4096 + (b1.toNat % 64) * 64 + b2.toNat % 64)
+    isUnicodeScalar cp.toNat = true ∧ utf8EncodeScalar cp.toNat = [b0, b1, b2] := by
+  obtain ⟨hlo, hhi, hNoSur, eb0, eb1, eb2⟩ := utf8_unpack3_nat h3 hb1 hb2 hOver hSur
+  have hmax : (b0.toNat % 16) * 4096 + (b1.toNat % 64) * 64 + b2.toNat % 64 ≤ 0x10FFFF :=
+    Nat.le_trans hhi (of_decide_eq_true (rfl : decide (0xFFFF ≤ 0x10FFFF) = true))
+  have hbv : (BitVec.ofNat 32
+      ((b0.toNat % 16) * 4096 + (b1.toNat % 64) * 64 + b2.toNat % 64)).toNat =
+      (b0.toNat % 16) * 4096 + (b1.toNat % 64) * 64 + b2.toNat % 64 := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (utf8_lt_2pow32 hmax)]
+  have hn1 : ¬ (b0.toNat % 16) * 4096 + (b1.toNat % 64) * 64 + b2.toNat % 64 ≤ 0x7f :=
+    Nat.not_le_of_gt
+      (Nat.lt_of_lt_of_le (of_decide_eq_true (rfl : decide (0x7f < 0x800) = true)) hlo)
+  refine ⟨?_, ?_⟩
+  · rw [hbv]; exact isUnicodeScalar_of_parts hmax hNoSur
+  · rw [hbv]
+    simp only [utf8EncodeScalar, hn1, Nat.not_le_of_gt hlo, hhi, ↓reduceIte,
+      ui8_ofNat_eq_of_toNat eb0, ui8_ofNat_eq_of_toNat eb1, ui8_ofNat_eq_of_toNat eb2]
+
+private theorem utf8StepList_ok_4 (b0 b1 b2 b3 : UInt8)
+    (h4 : 0xF0 ≤ b0.toNat ∧ b0.toNat ≤ 0xF4)
+    (hb1 : 0x80 ≤ b1.toNat ∧ b1.toNat ≤ 0xBF) (hb2 : 0x80 ≤ b2.toNat ∧ b2.toNat ≤ 0xBF)
+    (hb3 : 0x80 ≤ b3.toNat ∧ b3.toNat ≤ 0xBF)
+    (hOver : ¬ (b0.toNat = 0xF0 ∧ b1.toNat < 0x90))
+    (hMax : ¬ (b0.toNat = 0xF4 ∧ 0x90 ≤ b1.toNat)) :
+    let cp := BitVec.ofNat 32
+      ((b0.toNat % 8) * 262144 + (b1.toNat % 64) * 4096 + (b2.toNat % 64) * 64 + b3.toNat % 64)
+    isUnicodeScalar cp.toNat = true ∧ utf8EncodeScalar cp.toNat = [b0, b1, b2, b3] := by
+  obtain ⟨hlo, hhi, eb0, eb1, eb2, eb3⟩ := utf8_unpack4_nat h4 hb1 hb2 hb3 hOver hMax
+  have hbv : (BitVec.ofNat 32 ((b0.toNat % 8) * 262144 +
+      (b1.toNat % 64) * 4096 + (b2.toNat % 64) * 64 + b3.toNat % 64)).toNat =
+      (b0.toNat % 8) * 262144 + (b1.toNat % 64) * 4096 +
+        (b2.toNat % 64) * 64 + b3.toNat % 64 := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (utf8_lt_2pow32 hhi)]
+  have hn1 : ¬ (b0.toNat % 8) * 262144 + (b1.toNat % 64) * 4096 +
+      (b2.toNat % 64) * 64 + b3.toNat % 64 ≤ 0x7f :=
+    Nat.not_le_of_gt
+      (Nat.lt_of_lt_of_le (of_decide_eq_true (rfl : decide (0x7f < 0x10000) = true)) hlo)
+  have hn2 : ¬ (b0.toNat % 8) * 262144 + (b1.toNat % 64) * 4096 +
+      (b2.toNat % 64) * 64 + b3.toNat % 64 ≤ 0x7ff :=
+    Nat.not_le_of_gt
+      (Nat.lt_of_lt_of_le (of_decide_eq_true (rfl : decide (0x7ff < 0x10000) = true)) hlo)
+  refine ⟨?_, ?_⟩
+  · rw [hbv]
+    exact isUnicodeScalar_of_parts hhi
+      (Or.inr (Nat.lt_of_lt_of_le (of_decide_eq_true (rfl : decide (0xDFFF < 0x10000) = true)) hlo))
+  · rw [hbv]
+    simp only [utf8EncodeScalar, hn1, hn2, Nat.not_le_of_gt hlo, ↓reduceIte,
+      ui8_ofNat_eq_of_toNat eb0, ui8_ofNat_eq_of_toNat eb1,
+      ui8_ofNat_eq_of_toNat eb2, ui8_ofNat_eq_of_toNat eb3]
+
+private theorem utf8StepList_ok_spec_aux {bs : List UInt8} {cp : BitVec 32} {sz : Nat}
     (h : utf8StepList bs = .ok cp sz) :
     0 < sz ∧ sz ≤ bs.length ∧ isUnicodeScalar cp.toNat = true ∧
       utf8EncodeScalar cp.toNat = bs.take sz := by
   rcases bs with _ | ⟨b0, rest⟩
   · cases h
-  dsimp only [utf8StepList] at h
+  unfold utf8StepList at h
   by_cases h1 : b0.toNat < 0x80
   · simp only [h1, ↓reduceIte, Utf8StepResult.ok.injEq] at h
     rcases h with ⟨rfl, rfl⟩
-    have hlt : b0.toNat < 0x80 := h1
-    have hcp : (b0.toBitVec.setWidth 32).toNat = b0.toNat := by
-      rw [BitVec.toNat_setWidth, UInt8.toNat_toBitVec, Nat.mod_eq_of_lt (by omega)]
-    have hscal : isUnicodeScalar (b0.toBitVec.setWidth 32).toNat = true := by
-      rw [hcp]; simp only [isUnicodeScalar, Bool.and_eq_true, decide_eq_true_eq,
-        Bool.not_eq_true', Bool.and_eq_false_iff, decide_eq_false_iff_not]; omega
-    refine ⟨by omega, by simp, hscal, ?_⟩
-    simp only [utf8EncodeScalar, hcp, show b0.toNat ≤ 0x7f by omega, ↓reduceIte,
-      List.take_succ_cons, List.take_zero, UInt8.ofNat_toNat]
+    obtain ⟨hs, he⟩ := utf8StepList_ok_1 b0 h1
+    exact ⟨Nat.zero_lt_one, Nat.succ_le_succ (Nat.zero_le _), hs, he⟩
   · simp only [h1, ↓reduceIte] at h
     by_cases h2 : 0xC2 ≤ b0.toNat ∧ b0.toNat ≤ 0xDF
     · have h2b : (decide (0xC2 ≤ b0.toNat) && decide (b0.toNat ≤ 0xDF)) = true := by
@@ -402,29 +799,14 @@ theorem utf8StepList_ok_spec {bs : List UInt8} {cp : BitVec 32} {sz : Nat}
       · cases h
       dsimp only at h
       by_cases hc1 : isUtf8Cont b1 = true
-      · simp only [hc1, ↓reduceIte] at h
-        simp only [Utf8StepResult.ok.injEq] at h
+      · simp only [hc1, ↓reduceIte, Utf8StepResult.ok.injEq] at h
         rcases h with ⟨rfl, rfl⟩
-        have hb1 := (isUtf8Cont_iff b1).mp hc1
-        let cpN := (b0.toNat % 32) * 64 + b1.toNat % 64
-        have hRange : 0x80 ≤ cpN ∧ cpN ≤ 0x7FF := by dsimp [cpN]; omega
-        have hbv : (BitVec.ofNat 32 cpN).toNat = cpN := by
-          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-        have hscal : isUnicodeScalar cpN = true := by
-          simp only [isUnicodeScalar, Bool.and_eq_true, decide_eq_true_eq,
-            Bool.not_eq_true', Bool.and_eq_false_iff, decide_eq_false_iff_not]; omega
-        refine ⟨by omega, by simp, by rw [hbv]; exact hscal, ?_⟩
-        rw [hbv]
-        simp only [utf8EncodeScalar, show ¬ (cpN ≤ 0x7f) by omega,
-          show cpN ≤ 0x7ff by omega, ↓reduceIte, List.take_succ_cons, List.take_zero]
-        have e0 : UInt8.ofNat (0xC0 + cpN / 64) = b0 := by
-          apply ui8_eq_of_toNat_eq; rw [ui8_ofNat_toNat (by omega)]; dsimp [cpN]; omega
-        have e1 : UInt8.ofNat (0x80 + cpN % 64) = b1 := by
-          apply ui8_eq_of_toNat_eq; rw [ui8_ofNat_toNat (by omega)]; dsimp [cpN]; omega
-        rw [e0, e1]
+        obtain ⟨hs, he⟩ := utf8StepList_ok_2 b0 b1 h2 hc1
+        exact ⟨Nat.zero_lt_succ 1, Nat.succ_le_succ (Nat.succ_le_succ (Nat.zero_le _)), hs, he⟩
       · simp [hc1] at h
     · have h2f : (decide (0xC2 ≤ b0.toNat) && decide (b0.toNat ≤ 0xDF)) = false := by
-        simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]; omega
+        simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]
+        exact Decidable.not_and_iff_not_or_not.mp h2
       simp only [h2f, Bool.false_eq_true, ↓reduceIte] at h
       by_cases h3 : 0xE0 ≤ b0.toNat ∧ b0.toNat ≤ 0xEF
       · have h3b : (decide (0xE0 ≤ b0.toNat) && decide (b0.toNat ≤ 0xEF)) = true := by
@@ -441,29 +823,15 @@ theorem utf8StepList_ok_spec {bs : List UInt8} {cp : BitVec 32} {sz : Nat}
           simp only [Bool.and_eq_true, Bool.not_eq_true', Bool.and_eq_false_iff,
             decide_eq_false_iff_not, isUtf8Cont_iff] at hcond
           rcases hcond with ⟨⟨⟨hb1, hb2⟩, hOver⟩, hSur⟩
-          let cpN := (b0.toNat % 16) * 4096 + (b1.toNat % 64) * 64 + b2.toNat % 64
-          have hRange : 0x800 ≤ cpN ∧ cpN ≤ 0xFFFF := by dsimp [cpN]; omega
-          have hNoSur : cpN < 0xD800 ∨ 0xDFFF < cpN := by dsimp [cpN]; omega
-          have hbv : (BitVec.ofNat 32 cpN).toNat = cpN := by
-            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-          have hscal : isUnicodeScalar cpN = true := by
-            simp only [isUnicodeScalar, Bool.and_eq_true, decide_eq_true_eq,
-              Bool.not_eq_true', Bool.and_eq_false_iff, decide_eq_false_iff_not]; omega
-          refine ⟨by omega, by simp, by rw [hbv]; exact hscal, ?_⟩
-          rw [hbv]
-          simp only [utf8EncodeScalar, show ¬ (cpN ≤ 0x7f) by omega,
-            show ¬ (cpN ≤ 0x7ff) by omega, show cpN ≤ 0xffff by omega,
-            ↓reduceIte, List.take_succ_cons, List.take_zero]
-          have e0 : UInt8.ofNat (0xE0 + cpN / 4096) = b0 := by
-            apply ui8_eq_of_toNat_eq; rw [ui8_ofNat_toNat (by omega)]; dsimp [cpN]; omega
-          have e1 : UInt8.ofNat (0x80 + (cpN / 64) % 64) = b1 := by
-            apply ui8_eq_of_toNat_eq; rw [ui8_ofNat_toNat (by omega)]; dsimp [cpN]; omega
-          have e2 : UInt8.ofNat (0x80 + cpN % 64) = b2 := by
-            apply ui8_eq_of_toNat_eq; rw [ui8_ofNat_toNat (by omega)]; dsimp [cpN]; omega
-          rw [e0, e1, e2]
+          obtain ⟨hs, he⟩ := utf8StepList_ok_3 b0 b1 b2 h3 hb1 hb2
+            (not_and.mpr fun ha hb => (hOver.elim (fun hn => hn ha) (fun hn => hn hb)))
+            (not_and.mpr fun ha hb => (hSur.elim (fun hn => hn ha) (fun hn => hn hb)))
+          exact ⟨Nat.zero_lt_succ 2,
+            Nat.succ_le_succ (Nat.succ_le_succ (Nat.succ_le_succ (Nat.zero_le _))), hs, he⟩
         · cases h
       · have h3f : (decide (0xE0 ≤ b0.toNat) && decide (b0.toNat ≤ 0xEF)) = false := by
-          simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]; omega
+          simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]
+          exact Decidable.not_and_iff_not_or_not.mp h3
         simp only [h3f, Bool.false_eq_true, ↓reduceIte] at h
         by_cases h4 : 0xF0 ≤ b0.toNat ∧ b0.toNat ≤ 0xF4
         · have h4b : (decide (0xF0 ≤ b0.toNat) && decide (b0.toNat ≤ 0xF4)) = true := by
@@ -481,44 +849,36 @@ theorem utf8StepList_ok_spec {bs : List UInt8} {cp : BitVec 32} {sz : Nat}
             simp only [Bool.and_eq_true, Bool.not_eq_true', Bool.and_eq_false_iff,
               decide_eq_false_iff_not, isUtf8Cont_iff] at hcond
             rcases hcond with ⟨⟨⟨⟨hb1, hb2⟩, hb3⟩, hOver⟩, hMax⟩
-            let cpN := (b0.toNat % 8) * 262144 + (b1.toNat % 64) * 4096 +
-              (b2.toNat % 64) * 64 + b3.toNat % 64
-            have hRange : 0x10000 ≤ cpN ∧ cpN ≤ 0x10FFFF := by dsimp [cpN]; omega
-            have hbv : (BitVec.ofNat 32 cpN).toNat = cpN := by
-              rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-            have hscal : isUnicodeScalar cpN = true := by
-              simp only [isUnicodeScalar, Bool.and_eq_true, decide_eq_true_eq,
-                Bool.not_eq_true', Bool.and_eq_false_iff, decide_eq_false_iff_not]; omega
-            refine ⟨by omega, by simp, by rw [hbv]; exact hscal, ?_⟩
-            rw [hbv]
-            simp only [utf8EncodeScalar, show ¬ (cpN ≤ 0x7f) by omega,
-              show ¬ (cpN ≤ 0x7ff) by omega, show ¬ (cpN ≤ 0xffff) by omega,
-              ↓reduceIte, List.take_succ_cons, List.take_zero]
-            have e0 : UInt8.ofNat (0xF0 + cpN / 262144) = b0 := by
-              apply ui8_eq_of_toNat_eq; rw [ui8_ofNat_toNat (by omega)]; dsimp [cpN]; omega
-            have e1 : UInt8.ofNat (0x80 + (cpN / 4096) % 64) = b1 := by
-              apply ui8_eq_of_toNat_eq; rw [ui8_ofNat_toNat (by omega)]; dsimp [cpN]; omega
-            have e2 : UInt8.ofNat (0x80 + (cpN / 64) % 64) = b2 := by
-              apply ui8_eq_of_toNat_eq; rw [ui8_ofNat_toNat (by omega)]; dsimp [cpN]; omega
-            have e3 : UInt8.ofNat (0x80 + cpN % 64) = b3 := by
-              apply ui8_eq_of_toNat_eq; rw [ui8_ofNat_toNat (by omega)]; dsimp [cpN]; omega
-            rw [e0, e1, e2, e3]
+            obtain ⟨hs, he⟩ := utf8StepList_ok_4 b0 b1 b2 b3 h4 hb1 hb2 hb3
+              (not_and.mpr fun ha hb => (hOver.elim (fun hn => hn ha) (fun hn => hn hb)))
+              (not_and.mpr fun ha hb => (hMax.elim (fun hn => hn ha) (fun hn => hn hb)))
+            exact ⟨Nat.zero_lt_succ 3,
+              Nat.succ_le_succ (Nat.succ_le_succ (Nat.succ_le_succ (Nat.succ_le_succ
+                (Nat.zero_le _)))), hs, he⟩
           · cases h
         · have h4f : (decide (0xF0 ≤ b0.toNat) && decide (b0.toNat ≤ 0xF4)) = false := by
-            simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]; omega
+            simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]
+            exact Decidable.not_and_iff_not_or_not.mp h4
           simp only [h4f, Bool.false_eq_true, ↓reduceIte] at h
           cases h
 
+/-- Canonicality & shortest-form guarantee of a successful `utf8StepList` decode step. -/
+public theorem utf8StepList_ok_spec {bs : List UInt8} {cp : BitVec 32} {sz : Nat}
+    (h : utf8StepList bs = .ok cp sz) :
+    0 < sz ∧ sz ≤ bs.length ∧ isUnicodeScalar cp.toNat = true ∧
+      utf8EncodeScalar cp.toNat = bs.take sz :=
+  utf8StepList_ok_spec_aux h
+
 /-- Relating a single decode step to `utf8DecodeList` cleanly (`bs ≠ []`). -/
-theorem utf8DecodeList_eq_step {bs : List UInt8} (hne : bs ≠ []) :
+private theorem utf8DecodeList_eq_step_aux {bs : List UInt8} (hne : bs ≠ []) :
     utf8DecodeList bs =
       match utf8StepList bs with
       | .ok cp sz => (utf8DecodeList (bs.drop sz)).map (cp :: ·)
       | .more | .invalid => none := by
   rcases bs with _ | ⟨b0, rest⟩
   · exact absurd rfl hne
-  conv => lhs; rw [utf8DecodeList.eq_def]
-  conv => rhs; rw [utf8StepList.eq_def]
+  conv => lhs; unfold utf8DecodeList
+  conv => rhs; unfold utf8StepList
   by_cases h1 : b0.toNat < 0x80
   · simp [h1]
   · simp only [h1, ↓reduceIte]
@@ -544,6 +904,13 @@ theorem utf8DecodeList_eq_step {bs : List UInt8} (hne : bs ≠ []) :
           · dsimp only; split <;> simp
         · simp only [h4, Bool.false_eq_true, ↓reduceIte]
 
+public theorem utf8DecodeList_eq_step {bs : List UInt8} (hne : bs ≠ []) :
+    utf8DecodeList bs =
+      match utf8StepList bs with
+      | .ok cp sz => (utf8DecodeList (bs.drop sz)).map (cp :: ·)
+      | .more | .invalid => none :=
+  utf8DecodeList_eq_step_aux hne
+
 private theorem utf8_cond3_eq (b0 b1 b2 : UInt8) :
     (isUtf8Cont b1 && isUtf8Cont b2 &&
       !(decide (b0.toNat = 0xE0) && decide (b1.toNat < 0xA0)) &&
@@ -567,7 +934,7 @@ private theorem utf8_cond4_eq (b0 b1 b2 b3 : UInt8) :
     simp [h0, h1, h2, h3]
 
 /-- `utf8DecodeList bs` succeeds iff `Bare.utf8ValidList bs = true`. -/
-theorem utf8DecodeList_isSome_iff_validList (bs : List UInt8) :
+private theorem utf8DecodeList_isSome_iff_validList_aux (bs : List UInt8) :
     (utf8DecodeList bs).isSome ↔ utf8ValidList bs = true := by
   suffices h : ∀ n (xs : List UInt8), xs.length ≤ n →
       ((utf8DecodeList xs).isSome ↔ utf8ValidList xs = true) by
@@ -577,17 +944,17 @@ theorem utf8DecodeList_isSome_iff_validList (bs : List UInt8) :
   | zero =>
       intro xs hlen
       rcases xs with _ | _
-      · simp [utf8DecodeList, utf8ValidList]
-      · simp at hlen
+      · rfl
+      · cases hlen
   | succ n ih =>
       intro xs hlen
       rcases xs with _ | ⟨b0, rest⟩
-      · simp [utf8DecodeList, utf8ValidList]
-      · conv => lhs; rw [utf8DecodeList.eq_def]
-        conv => rhs; rw [utf8ValidList.eq_def]
+      · rfl
+      · conv => lhs; unfold utf8DecodeList
+        conv => rhs; unfold utf8ValidList
         by_cases h1 : b0.toNat < 0x80
         · simp only [h1, ↓reduceIte, Option.isSome_map]
-          exact ih rest (by simp at hlen; omega)
+          exact ih rest (Nat.le_of_succ_le_succ hlen)
         · simp only [h1, ↓reduceIte]
           by_cases h2 : 0xC2 ≤ b0.toNat ∧ b0.toNat ≤ 0xDF
           · have h2b : (decide (0xC2 ≤ b0.toNat) && decide (b0.toNat ≤ 0xDF)) = true := by
@@ -600,9 +967,10 @@ theorem utf8DecodeList_isSome_iff_validList (bs : List UInt8) :
               cases hc1 : isUtf8Cont b1
               · simp
               · simp only [↓reduceIte, Option.isSome_map, Bool.true_and]
-                exact ih rest' (by simp at hlen; omega)
+                exact ih rest' (Nat.le_trans (Nat.le_succ _) (Nat.le_of_succ_le_succ hlen))
           · have h2f : (decide (0xC2 ≤ b0.toNat) && decide (b0.toNat ≤ 0xDF)) = false := by
-              simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]; omega
+              simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]
+              exact Decidable.not_and_iff_not_or_not.mp h2
             conv => lhs; simp only [h2f, Bool.false_eq_true, ↓reduceIte]
             conv => rhs; simp only [h2, ↓reduceIte]
             by_cases h3 : 0xE0 ≤ b0.toNat ∧ b0.toNat ≤ 0xEF
@@ -620,9 +988,11 @@ theorem utf8DecodeList_isSome_iff_validList (bs : List UInt8) :
                     !decide (b0.toNat = 0xED ∧ 0xA0 ≤ b1.toNat)
                 · simp
                 · simp only [↓reduceIte, Option.isSome_map, Bool.true_and]
-                  exact ih rest' (by simp at hlen; omega)
+                  exact ih rest' (Nat.le_trans (Nat.le_succ _)
+                    (Nat.le_trans (Nat.le_succ _) (Nat.le_of_succ_le_succ hlen)))
             · have h3f : (decide (0xE0 ≤ b0.toNat) && decide (b0.toNat ≤ 0xEF)) = false := by
-                simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]; omega
+                simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]
+                exact Decidable.not_and_iff_not_or_not.mp h3
               conv => lhs; simp only [h3f, Bool.false_eq_true, ↓reduceIte]
               conv => rhs; simp only [h3, ↓reduceIte]
               by_cases h4 : 0xF0 ≤ b0.toNat ∧ b0.toNat ≤ 0xF4
@@ -641,24 +1011,30 @@ theorem utf8DecodeList_isSome_iff_validList (bs : List UInt8) :
                       !decide (b0.toNat = 0xF4 ∧ 0x90 ≤ b1.toNat)
                   · simp
                   · simp only [↓reduceIte, Option.isSome_map, Bool.true_and]
-                    exact ih rest' (by simp at hlen; omega)
+                    exact ih rest' (Nat.le_trans (Nat.le_succ _) (Nat.le_trans (Nat.le_succ _)
+                      (Nat.le_trans (Nat.le_succ _) (Nat.le_of_succ_le_succ hlen))))
               · have h4f : (decide (0xF0 ≤ b0.toNat) && decide (b0.toNat ≤ 0xF4)) = false := by
-                  simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]; omega
+                  simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]
+                  exact Decidable.not_and_iff_not_or_not.mp h4
                 simp [h4f, h4]
 
+public theorem utf8DecodeList_isSome_iff_validList (bs : List UInt8) :
+    (utf8DecodeList bs).isSome ↔ utf8ValidList bs = true :=
+  utf8DecodeList_isSome_iff_validList_aux bs
+
 /-- Exact parity between `utf8DecodeList` success and Lean's `ByteArray.IsValidUTF8`. -/
-theorem utf8DecodeList_isSome_iff_isValidUTF8 (bs : List UInt8) :
+public theorem utf8DecodeList_isSome_iff_isValidUTF8 (bs : List UInt8) :
     (utf8DecodeList bs).isSome ↔ (ByteArray.mk bs.toArray).IsValidUTF8 := by
   rw [utf8DecodeList_isSome_iff_validList]
   simpa [utf8ValidBytes] using utf8ValidBytes_iff_isValidUTF8 (ByteArray.mk bs.toArray)
 
 /-- Exact parity between `utf8DecodeList` success and `Bare.Utf8ValidList`. -/
-theorem utf8DecodeList_isSome_iff_Utf8ValidList (bs : List UInt8) :
+public theorem utf8DecodeList_isSome_iff_Utf8ValidList (bs : List UInt8) :
     (utf8DecodeList bs).isSome ↔ Utf8ValidList bs :=
   (utf8DecodeList_isSome_iff_validList bs).trans (utf8ValidList_iff_Utf8ValidList bs)
 
 /-- Every decoded byte list re-encodes identically back to the original UTF-8 byte sequence. -/
-theorem utf8EncodeList_decodeList {bs : List UInt8} {rs : List (BitVec 32)}
+private theorem utf8EncodeList_decodeList_aux {bs : List UInt8} {rs : List (BitVec 32)}
     (h : utf8DecodeList bs = some rs) : utf8EncodeList rs = some bs := by
   suffices gen : ∀ n (xs : List UInt8) rs, xs.length ≤ n →
       utf8DecodeList xs = some rs → utf8EncodeList rs = some xs by
@@ -668,12 +1044,12 @@ theorem utf8EncodeList_decodeList {bs : List UInt8} {rs : List (BitVec 32)}
   | zero =>
       intro xs rs hlen hd
       rcases xs with _ | _
-      · simp [utf8DecodeList] at hd; subst hd; rfl
-      · simp at hlen
+      · unfold utf8DecodeList at hd; cases hd; rfl
+      · cases hlen
   | succ n ih =>
       intro xs rs hlen hd
       rcases xs with _ | ⟨b0, rest⟩
-      · simp [utf8DecodeList] at hd; subst hd; rfl
+      · unfold utf8DecodeList at hd; cases hd; rfl
       · have hne : (b0 :: rest) ≠ [] := List.cons_ne_nil _ _
         rw [utf8DecodeList_eq_step hne] at hd
         cases hstep : utf8StepList (b0 :: rest) with
@@ -686,19 +1062,26 @@ theorem utf8EncodeList_decodeList {bs : List UInt8} {rs : List (BitVec 32)}
             have hspec := utf8StepList_ok_spec hstep
             have hszPos : 0 < sz := hspec.1
             have hdropLen : ((b0 :: rest).drop sz).length ≤ n := by
-              rw [List.length_drop]; omega
+              rw [List.length_drop]
+              exact Nat.le_trans (Nat.sub_le_sub_right hlen sz)
+                (Nat.sub_le_sub_left hszPos (n + 1))
             have ihRes := ih ((b0 :: rest).drop sz) rs' hdropLen hrs'
-            simp only [utf8EncodeList, hspec.2.2.1, ↓reduceIte, ihRes, Option.map_some,
+            unfold utf8EncodeList
+            simp only [hspec.2.2.1, ↓reduceIte, ihRes, Option.map_some,
               Option.some.injEq, hspec.2.2.2]
             exact List.take_append_drop sz (b0 :: rest)
 
+public theorem utf8EncodeList_decodeList {bs : List UInt8} {rs : List (BitVec 32)}
+    (h : utf8DecodeList bs = some rs) : utf8EncodeList rs = some bs :=
+  utf8EncodeList_decodeList_aux h
+
 /-- Every valid Unicode scalar list encodes and decodes back to the exact same scalar list. -/
-theorem utf8DecodeList_encodeList {rs : List (BitVec 32)} {bs : List UInt8}
+private theorem utf8DecodeList_encodeList_aux {rs : List (BitVec 32)} {bs : List UInt8}
     (h : utf8EncodeList rs = some bs) : utf8DecodeList bs = some rs := by
   induction rs generalizing bs with
-  | nil => simp [utf8EncodeList] at h; subst h; rfl
+  | nil => unfold utf8EncodeList at h; cases h; rfl
   | cons r rs ih =>
-      simp only [utf8EncodeList] at h
+      unfold utf8EncodeList at h
       split at h
       · rename_i hscal
         simp only [Option.map_eq_some_iff] at h
@@ -719,12 +1102,16 @@ theorem utf8DecodeList_encodeList {rs : List (BitVec 32)} {bs : List UInt8}
         rw [hdrop, ih hbs', hcp]; rfl
       · cases h
 
+public theorem utf8DecodeList_encodeList {rs : List (BitVec 32)} {bs : List UInt8}
+    (h : utf8EncodeList rs = some bs) : utf8DecodeList bs = some rs :=
+  utf8DecodeList_encodeList_aux h
+
 private theorem utf8EncodeList_all_scalar {rs : List (BitVec 32)} {bs : List UInt8}
     (h : utf8EncodeList rs = some bs) : ∀ r ∈ rs, isUnicodeScalar r.toNat = true := by
   induction rs generalizing bs with
   | nil => intro r hr; cases hr
   | cons x xs ih =>
-      simp only [utf8EncodeList] at h
+      unfold utf8EncodeList at h
       split at h
       · rename_i hx
         simp only [Option.map_eq_some_iff] at h
@@ -739,39 +1126,40 @@ private theorem utf8EncodeList_all_scalar {rs : List (BitVec 32)} {bs : List UIn
 /-- Strict canonicality: overlong encodings, UTF-16 surrogates, and `> 0x10FFFF` are rejected
 by `utf8DecodeList`, and every decoded rune is a canonical scalar `≤ 0x10FFFF` excluding
 `0xD800..0xDFFF`. -/
-theorem utf8DecodeList_canonical {bs : List UInt8} {rs : List (BitVec 32)}
+public theorem utf8DecodeList_canonical {bs : List UInt8} {rs : List (BitVec 32)}
     (h : utf8DecodeList bs = some rs) :
     ∀ r ∈ rs, isUnicodeScalar r.toNat = true :=
   utf8EncodeList_all_scalar (utf8EncodeList_decodeList h)
 
+private theorem utf8_bad_lead_conds {n : Nat}
+    (hbad : (0x80 ≤ n ∧ n ≤ 0xC1) ∨ 0xF5 ≤ n) :
+    ¬ n < 0x80 ∧ ¬ (0xC2 ≤ n ∧ n ≤ 0xDF) ∧ ¬ (0xE0 ≤ n ∧ n ≤ 0xEF) ∧
+      ¬ (0xF0 ≤ n ∧ n ≤ 0xF4) := by
+  omega
+
 /-- Overlong lead bytes (`0xC0..0xC1`), stray continuations (`0x80..0xBF`), and `≥ 0xF5` are
 immediately rejected by `utf8DecodeList`. -/
-theorem utf8DecodeList_rejects_bad_lead (b0 : UInt8) (rest : List UInt8)
+private theorem utf8DecodeList_rejects_bad_lead_aux (b0 : UInt8) (rest : List UInt8)
     (hbad : (0x80 ≤ b0.toNat ∧ b0.toNat ≤ 0xC1) ∨ 0xF5 ≤ b0.toNat) :
     utf8DecodeList (b0 :: rest) = none := by
-  rw [utf8DecodeList.eq_def]
-  have hn1 : ¬ b0.toNat < 0x80 := by omega
-  have hn2 : ¬ (0xC2 ≤ b0.toNat ∧ b0.toNat ≤ 0xDF) := by omega
-  have hn3 : ¬ (0xE0 ≤ b0.toNat ∧ b0.toNat ≤ 0xEF) := by omega
-  have hn4 : ¬ (0xF0 ≤ b0.toNat ∧ b0.toNat ≤ 0xF4) := by omega
+  unfold utf8DecodeList
+  obtain ⟨hn1, hn2, hn3, hn4⟩ := utf8_bad_lead_conds hbad
   simp [hn1, hn2, hn3, hn4]
 
+public theorem utf8DecodeList_rejects_bad_lead (b0 : UInt8) (rest : List UInt8)
+    (hbad : (0x80 ≤ b0.toNat ∧ b0.toNat ≤ 0xC1) ∨ 0xF5 ≤ b0.toNat) :
+    utf8DecodeList (b0 :: rest) = none :=
+  utf8DecodeList_rejects_bad_lead_aux b0 rest hbad
+
 /-- Encoding preserves canonicality uniquely: equal encoded UTF-8 implies equal scalar lists. -/
-theorem utf8EncodeList_inj {rs₁ rs₂ : List (BitVec 32)} {bs : List UInt8}
+public theorem utf8EncodeList_inj {rs₁ rs₂ : List (BitVec 32)} {bs : List UInt8}
     (h1 : utf8EncodeList rs₁ = some bs) (h2 : utf8EncodeList rs₂ = some bs) : rs₁ = rs₂ := by
   have d1 := utf8DecodeList_encodeList h1
   have d2 := utf8DecodeList_encodeList h2
   rw [d1] at d2
   exact Option.some.inj d2
 
-end
-
 /-! ## 3. Shared Slice-Rune & Byte Load/Store WP Infrastructure -/
-
-public theorem u_sep_swap2 {key value : Type} [BEq key] [EquivBEq key] [Hashable key]
-    [LawfulHashable key] [LawfulBEq key]
-    (P Q R : Std.ExtHashMap key value → Prop) : (P ⋆ (Q ⋆ R)) = (Q ⋆ (P ⋆ R)) := by
-  rw [← Std.ExtHashMap.sep_assoc, Std.ExtHashMap.sep_comm P Q, Std.ExtHashMap.sep_assoc]
 
 private theorem sliceRunes_sep_elim {s : SliceVal} {rs : List (BitVec 32)}
     {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64} (hm : (sliceRunes s rs ⋆ R) m) :
@@ -865,30 +1253,6 @@ private theorem store_sliceRunes {s : SliceVal} {rs : List (BitVec 32)} {i : Nat
         · rw [List.length_set]; exact h.2.1
         · rw [hd]; exact ⟨by rw [List.length_set]; exact h.2.2.1, hm1⟩
 
-public theorem u_wp_let {retTy t₁ t₂ : HareTy} {ρ : _} {Q : Post t₂} {Qret : Post retTy}
-    {A : AbortPost} {e₁ : Expr Val Label FnSpec retTy t₁}
-    {e₂ : Val t₁ → Expr Val Label FnSpec retTy t₂} {m : _root_.Mem 64}
-    (h : Expr.Wp ρ (fun v m' => Expr.Wp ρ Q Qret A (e₂ v) m') Qret A e₁ m) :
-    Expr.Wp ρ Q Qret A (Expr.let_ e₁ e₂) m := h
-
-public theorem u_wp_if {retTy t : HareTy} {ρ : _} {Q : Post t} {Qret : Post retTy}
-    {A : AbortPost} {c : Expr Val Label FnSpec retTy .bool}
-    {tBr fBr : Expr Val Label FnSpec retTy t} {m : _root_.Mem 64}
-    (h : Expr.Wp ρ (fun (b : Val .bool) m' =>
-      (b = true → Expr.Wp ρ Q Qret A tBr m') ∧
-      (b = false → Expr.Wp ρ Q Qret A fBr m')) Qret A c m) :
-    Expr.Wp ρ Q Qret A (Expr.if_ c tBr fBr) m := h
-
-public theorem u_wp_const {retTy t : HareTy} {ρ : _} {Q : Post t} {Qret : Post retTy}
-    {A : AbortPost} (v : Val t) (m : _root_.Mem 64) (h : Q v m) :
-    Expr.Wp ρ Q Qret A (.const v) m := h
-
-public theorem u_wp_cmpSize {retTy : HareTy} {ρ : _} (op : HareCmp) (a b : BitVec 64)
-    (m : _root_.Mem 64) {Q : Post .bool} {Qret : Post retTy} {A : AbortPost}
-    (h : Q (op.evalBits false a b) m) :
-    Expr.Wp ρ Q Qret A
-      (Builders.cmp op (.var (V := Val) (t := .size) a) (.const (t := .size) b)) m := h
-
 private theorem wp_cmpSize_vars {retTy : HareTy} {ρ : _} (op : HareCmp) (a b : BitVec 64)
     (m : _root_.Mem 64) {Q : Post .bool} {Qret : Post retTy} {A : AbortPost}
     (h : Q (op.evalBits false a b) m) :
@@ -904,10 +1268,6 @@ public theorem wp_cmpU32 {retTy : HareTy} {ρ : _} (op : HareCmp) (a b : BitVec 
     (m : _root_.Mem 64) {Q : Post .bool} {Qret : Post retTy} {A : AbortPost}
     (h : Q (op.evalBits false a b) m) :
     Expr.Wp ρ Q Qret A (Builders.cmp op (.var (V := Val) a) (.const (t := .u32) b)) m := h
-
-public theorem u_wp_sliceLen {retTy : HareTy} (elem : HareTy) {ρ : _} (s : SliceVal)
-    (m : _root_.Mem 64) {Q : Post .size} {Qret : Post retTy} {A : AbortPost} (h : Q s.len m) :
-    Expr.Wp ρ Q Qret A (Expr.sliceLen (.var (V := Val) (t := .slice elem) s)) m := h
 
 public theorem wp_sliceIndexByte {retTy : HareTy} {ρ : _} {s : SliceVal}
     {bs : List UInt8} {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64}
