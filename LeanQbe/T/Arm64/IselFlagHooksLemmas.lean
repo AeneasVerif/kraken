@@ -210,8 +210,7 @@ theorem armTestOp_boolFlag_spec (_ : armGpr.hasTestFlags = true)
         armMach.PDstHolds s' .bool pd res ∧ armMach.evalCond s' cnd = res ∧
         armMach.mem s' = armMach.mem s) post := by
   have hcond : cnd = if neg then .ne else .eq := by
-    cases neg <;> simp only [Function.comp_def, armCmpCond, Option.some.injEq] at hcc <;>
-      exact hcc.symm
+    cases neg <;> exact (Option.some.inj hcc).symm
   subst hcond
   refine armFallsTo_of_wp (armWp_mono (armTestOp_wp neg pa pb pd hc0 hargs hd hpa hpb) ?_)
   rintro s' ⟨⟨hpd, _, hst⟩, hdm, hfr⟩
@@ -241,10 +240,9 @@ theorem flagCmpOk_eqNe_of_status_z {s' : MachineData} {n : Nat} {rv : BitVec n}
     (hz : s'.status.z = (rv == 0#n)) : FlagCmpOk armMach armGpr s' rv 0#n true := by
   intro co cnd hco hcc
   simp only [Bool.not_true, Bool.false_or, Bool.or_eq_true, beq_iff_eq] at hco
-  rcases hco with rfl | rfl <;>
-    (simp only at hcc; cases hcc;
-     simpa [Machine.evalCond, armMach, ArmCond.interp, ArmCond.toKraken, CondCode.interp,
-       armCmpCond, CmpOp.evalBits] using (by first | exact hz | exact congrArg not hz))
+  rcases hco with rfl | rfl <;> (simp only at hcc; cases hcc)
+  · exact hz.trans (by by_cases h : rv = 0#n <;> simp [CmpOp.evalBits, h])
+  · exact (congrArg not hz).trans (by by_cases h : rv = 0#n <;> simp [CmpOp.evalBits, h])
 
 theorem armBinDirFlags_wp [Host] (k : ArmBinK) (hk : k = .add ∨ k = .sub ∨ k = .and)
     (w : RegWidth) (d ra rb : XReg) (s : MachineData) :

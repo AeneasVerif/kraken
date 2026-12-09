@@ -300,7 +300,7 @@ public theorem reg64s_getXReg_setXReg (regs : Reg64s) (r r' : XReg) (v : BitVec 
       if r' == r then v else (regs.getXReg r').toBitVec := by
   by_cases h : r' = r
   · subst h; simp only [xreg_beq_self, ↓reduceIte]
-    cases r' <;> simp [Reg64s.setXReg, Reg64s.getXReg]
+    cases r' <;> rfl
   · simp only [xreg_beq_false h, Bool.false_eq_true, ↓reduceIte]
     cases r <;> cases r' <;> first | exact absurd rfl h | rfl
 

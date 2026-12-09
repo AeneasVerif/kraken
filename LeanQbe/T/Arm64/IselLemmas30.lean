@@ -230,8 +230,10 @@ theorem testCond_eq_of_z {w n : Nat} (neg : Bool) (r1 : BitVec w) (r2 : BitVec n
       (if neg then CmpOp.ne else CmpOp.eq).evalBits r2 0#n := by
   have hzd : (r1 == 0#w) = decide (r2 = 0#n) := by
     cases h1 : (r1 == 0#w) <;> cases h2 : (r2 == 0#n) <;> simp_all [beq_iff_eq]
-  cases neg <;> simp [ArmCond.interp, ArmCond.toKraken, CondCode.interp,
-    StatusFlags.from_result, CmpOp.evalBits, BitVec.zero, hzd]
+  cases neg <;>
+    dsimp only [ArmCond.interp, ArmCond.toKraken, CondCode.interp,
+      StatusFlags.from_result, CmpOp.evalBits] <;>
+    simp [BitVec.zero, hzd]
 
 theorem armAndsImm_wp [Host] (w : RegWidth) (rx : XReg) (c64 : BitVec 64)
     (s : MachineData) :
@@ -1094,8 +1096,8 @@ private theorem cmp_cmn816_eval {n : Nat} (hn' : n = 8 ∨ n = 16) (o : CmpOp)
   cases o <;> simp only [armIsSignedCmp] at ho
   all_goals first
     | (cases ho; done)
-    | (simp only [armCmpCond, ArmCond.interp, ArmCond.toKraken, CondCode.interp,
-        CmpOp.evalBits, BitVec.slt, BitVec.sle, BitVec.toInt_zero, hzero, hmsb, hmsb_int];
+    | (dsimp only [armCmpCond, ArmCond.interp, ArmCond.toKraken, CondCode.interp, CmpOp.evalBits];
+       simp only [BitVec.slt, BitVec.sle, BitVec.toInt_zero, hzero, hmsb, hmsb_int];
        rw [Bool.eq_iff_iff]; simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true',
          bne_iff_ne, ne_eq, beq_iff_eq, beq_eq_false_iff_ne,
          decide_eq_true_eq, decide_eq_false_iff_not, hv0]; omega)
@@ -1171,12 +1173,11 @@ private theorem armCmp_adds_self_eval {n : Nat} (hn' : n = 32 ∨ n = 64) (o : C
     · have hmod : (va.toNat + va.toNat) % 2 ^ n < 2 ^ n := Nat.mod_lt _ (by omega)
       constructor <;> intro _ <;> omega
   have hpow : (1#n <<< (n - 1)).toNat = 2 ^ (n - 1) := by rcases hn' with rfl | rfl <;> decide
-  cases o <;> simp only [Bool.or_eq_true, beq_iff_eq, reduceCtorEq, or_self] at ho
-  · simp only [armCmpCond, ArmCond.interp, ArmCond.toKraken, CondCode.interp,
-      StatusFlags.adds, StatusFlags.from_result, hcarry, CmpOp.evalBits, BitVec.ult, hpow]
-    rw [Bool.eq_iff_iff]; simp
-  · simp only [armCmpCond, ArmCond.interp, ArmCond.toKraken, CondCode.interp,
-      StatusFlags.adds, StatusFlags.from_result, hcarry, CmpOp.evalBits, BitVec.ule, hpow]
+  cases o <;> simp only [Bool.or_eq_true, beq_iff_eq, reduceCtorEq, or_self] at ho <;>
+    (dsimp only [armCmpCond, ArmCond.interp, ArmCond.toKraken, CondCode.interp,
+       StatusFlags.adds, StatusFlags.from_result, CmpOp.evalBits];
+     simp only [hcarry, BitVec.ult, BitVec.ule, hpow];
+     try (rw [Bool.eq_iff_iff]; simp))
 
 private theorem armCmpPow2?_spec {n : Nat} {c : BitVec n} {k : Nat}
     (h : armCmpPow2? c = some k) : 0 < k ∧ k < n ∧ c = 1#n <<< k := by
@@ -1253,8 +1254,9 @@ private theorem armCmpRangeMask_eval {n : Nat} (o : CmpOp) {cb : BitVec n}
         (StatusFlags.from_result (va &&& ~~~((1#n <<< k) - 1#n)) { c := false, v := false }) =
       if wantZero then (va &&& ~~~((1#n <<< k) - 1#n) == 0#n)
       else !(va &&& ~~~((1#n <<< k) - 1#n) == 0#n) := by
-    cases wantZero <;> simp [ArmCond.interp, ArmCond.toKraken, CondCode.interp,
-      StatusFlags.from_result, BitVec.zero]
+    cases wantZero <;>
+      dsimp only [ArmCond.interp, ArmCond.toKraken, CondCode.interp, StatusFlags.from_result] <;>
+      simp [BitVec.zero]
   have hcbPlus1 : ∀ {k' : Nat}, cb ≠ ~~~0#n → armCmpPow2? (cb + 1#n) = some k' →
       k' < n ∧ cb.toNat + 1 = 2 ^ k' := by
     intro k' hne' hk'
