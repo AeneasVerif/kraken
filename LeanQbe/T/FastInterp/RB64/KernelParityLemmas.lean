@@ -25,7 +25,7 @@ Closes the PR4 kernel-template parity proof obligations (`<= std3`, `0` sorry, `
    minimal top-level frame/stack hypotheses without editing frozen `Statements.lean`.)*
 2. **Post-FI-ROAD-6b `KernelCheckPackedCompat` bridges:**
    Connects `RB64.CompiledProg.isReady = true` to `RB64.KernelCheckPackedCompat`
-   (`checkPacked P pp = true ∧ pp.dirtyOk = true`) and extracts post-6b `verifySuperDead` plus
+   (`checkPacked P pp = true`) and extracts post-6b `verifySuperDead` plus
    per-word `Float64`, `NatGcd`, `NatDiv` (`op 129`), and `AddMul` (`subop = 9`) guarantees.
 -/
 
@@ -248,22 +248,22 @@ public theorem natGcd_rb64_closure_transfer {P0 P : FastInterp.Prog} {idx0 fnIdx
 /-! ## 2. Post-FI-ROAD-6b `KernelCheckPackedCompat` Bridges -/
 
 /-- Any ready `RB64.CompiledProg` (`cp.isReady = true`) satisfies `KernelCheckPackedCompat`
-against post-FI-ROAD-6b `Pack64.checkPacked` (`verifySuperDead` + `pp.dirtyOk = true`). -/
+against post-FI-ROAD-6b `Pack64.checkPacked` (`verifySuperDead`). -/
 public theorem compiledProg_kernelCheckPackedCompat {cp : RB64.CompiledProg}
     (hready : cp.isReady = true)
-    (hvalid : cp.packedValid = FastInterp.checkPacked cp.optLir cp.packed)
-    (hdirty : cp.dirtyOk = cp.packed.dirtyOk) :
+    (hvalid : cp.packedValid = FastInterp.checkPacked cp.optLir cp.packed) :
     KernelCheckPackedCompat cp.optLir cp.packed := by
   unfold CompiledProg.isReady CompiledProg.isValid at hready
   simp only [Bool.and_eq_true] at hready
-  exact ⟨hvalid ▸ hready.1.2, hdirty ▸ hready.2⟩
+  show FastInterp.checkPacked cp.optLir cp.packed = true
+  exact hvalid ▸ hready.2
 
 /-- `KernelCheckPackedCompat` guarantees post-6b `verifySuperDead P pp = true` together with
-`verifyMacroWords P pp = true` and `pp.dirtyOk = true`. -/
+`verifyMacroWords P pp = true`. -/
 public theorem kernelCheckPackedCompat_verifySuperDead {P : FastInterp.Prog} {pp : PackedProg}
     (h : KernelCheckPackedCompat P pp) :
-    verifySuperDead P pp = true ∧ verifyMacroWords P pp = true ∧ pp.dirtyOk = true :=
-  ⟨checkPacked_verifySuperDead h.1, checkPacked_verifyMacroWords h.1, h.2⟩
+    verifySuperDead P pp = true ∧ verifyMacroWords P pp = true :=
+  ⟨checkPacked_verifySuperDead h, checkPacked_verifyMacroWords h⟩
 
 /-- From `KernelCheckPackedCompat` and any `stdKernelOpcode` (`130`) word with `.float64 op`,
 extract `checkFloat64Canon` and full `AVM.run` exactness (`checkFloat64Canon_avm_exact`). -/
@@ -273,11 +273,11 @@ public theorem kernelCheckPackedCompat_float64_exact {P : FastInterp.Prog} {pp :
     (hop : @pb0 pp.words (pc * 8) hf = stdKernelOpcode)
     {op : Float64Op}
     (hdesc : ∀ (hk : (pfn23 pp.words (pc * 8) hf
-        (checkMeta_words_lt (checkPacked_sound h.1).1)).toNat < pp.stdKernels.size),
+        (checkMeta_words_lt (checkPacked_sound h).1)).toNat < pp.stdKernels.size),
       (pp.stdKernels[(pfn23 pp.words (pc * 8) hf
-        (checkMeta_words_lt (checkPacked_sound h.1).1)).toNat]'hk).desc = .float64 op)
+        (checkMeta_words_lt (checkPacked_sound h).1)).toNat]'hk).desc = .float64 op)
     (a b : UInt64) (m : Mem 64) :
-    let hlt := checkMeta_words_lt (checkPacked_sound h.1).1
+    let hlt := checkMeta_words_lt (checkPacked_sound h).1
     let kIdx := (pfn23 pp.words (pc * 8) hf hlt).toNat
     ∃ (hk : kIdx < pp.stdKernels.size)
       (hfn : (pp.stdKernels[kIdx]'hk).fnIdx.toNat < P.fns.size) (k : Nat),
@@ -288,7 +288,7 @@ public theorem kernelCheckPackedCompat_float64_exact {P : FastInterp.Prog} {pp :
           FastInterp.AVM.initFrame
             (P.fns[(pp.stdKernels[kIdx]'hk).fnIdx.toNat]'hfn).numSlots.toNat [a, b], 1, m, []⟩ =
         .done [op.eval a b] m := by
-  obtain ⟨hk, _, hfn, hword⟩ := checkPacked_stdKernel_sound h.1 hpc hop
+  obtain ⟨hk, _, hfn, hword⟩ := checkPacked_stdKernel_sound h hpc hop
   rw [hdesc hk] at hword
   obtain ⟨hwf, _, hpcEnt, hcanon⟩ := checkStdKernelWord_float64 hword
   obtain ⟨_, k, hkPos, hkRun⟩ := checkFloat64Canon_avm_exact hwf hcanon a b m
@@ -301,16 +301,16 @@ public theorem kernelCheckPackedCompat_natGcd_canon {P : FastInterp.Prog} {pp : 
     {hf : (pc * 8).toNat + 8 ≤ pp.words.size}
     (hop : @pb0 pp.words (pc * 8) hf = stdKernelOpcode)
     (hdesc : ∀ (hk : (pfn23 pp.words (pc * 8) hf
-        (checkMeta_words_lt (checkPacked_sound h.1).1)).toNat < pp.stdKernels.size),
+        (checkMeta_words_lt (checkPacked_sound h).1)).toNat < pp.stdKernels.size),
       (pp.stdKernels[(pfn23 pp.words (pc * 8) hf
-        (checkMeta_words_lt (checkPacked_sound h.1).1)).toNat]'hk).desc = .natGcd) :
-    let hlt := checkMeta_words_lt (checkPacked_sound h.1).1
+        (checkMeta_words_lt (checkPacked_sound h).1)).toNat]'hk).desc = .natGcd) :
+    let hlt := checkMeta_words_lt (checkPacked_sound h).1
     let kIdx := (pfn23 pp.words (pc * 8) hf hlt).toNat
     ∃ (hk : kIdx < pp.stdKernels.size)
       (hfn : (pp.stdKernels[kIdx]'hk).fnIdx.toNat < P.fns.size),
       pc.toNat = (P.fns[(pp.stdKernels[kIdx]'hk).fnIdx.toNat]'hfn).entry.toNat ∧
       checkBnNatGcdCanon P (pp.stdKernels[kIdx]'hk).fnIdx.toNat = true := by
-  obtain ⟨hk, _, hfn, hword⟩ := checkPacked_stdKernel_sound h.1 hpc hop
+  obtain ⟨hk, _, hfn, hword⟩ := checkPacked_stdKernel_sound h hpc hop
   rw [hdesc hk] at hword
   obtain ⟨_, _, hpcEnt, hcanon⟩ := checkStdKernelWord_natGcd hword
   exact ⟨hk, hfn, hpcEnt, hcanon⟩
@@ -321,12 +321,12 @@ public theorem kernelCheckPackedCompat_natDiv_canon {P : FastInterp.Prog} {pp : 
     (h : KernelCheckPackedCompat P pp) {pc : USize} (hpc : pc.toNat < P.code.size)
     {hf : (pc * 8).toNat + 8 ≤ pp.words.size}
     (hop : @pb0 pp.words (pc * 8) hf = natDivOpcode) :
-    let hlt := checkMeta_words_lt (checkPacked_sound h.1).1
+    let hlt := checkMeta_words_lt (checkPacked_sound h).1
     let fnIdx := (pfn12 pp.words (pc * 8) hf hlt).toNat
     ∃ (hfn : fnIdx < P.fns.size),
       pc.toNat = (P.fns[fnIdx]'hfn).entry.toNat ∧
       checkBnDivModCanon P fnIdx = true := by
-  obtain ⟨_, _, hfn, hpcEnt, hcanon⟩ := checkPacked_natDiv_sound h.1 hpc hop
+  obtain ⟨_, _, hfn, hpcEnt, hcanon⟩ := checkPacked_natDiv_sound h hpc hop
   exact ⟨hfn, hpcEnt, hcanon⟩
 
 end LeanQbe.T.FastInterp.RB64

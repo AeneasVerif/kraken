@@ -329,7 +329,7 @@ structure WindowStats where
   w2 : Nat := 0
   w3 : Nat := 0
   w4 : Nat := 0
-  deriving DecidableEq, Repr, Inhabited
+  deriving Inhabited
 
 /-- Total number of window fusions recorded (`0` post-L2 direct emit). -/
 def WindowStats.total (st : WindowStats) : Nat :=

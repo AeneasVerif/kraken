@@ -33,8 +33,6 @@ public `.olean` (`A8`):
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.FastInterp.RB64
 
 open LeanQbe.T
@@ -137,54 +135,37 @@ private theorem toFI_evalRotrI_64 {amt : UInt8} (h : amt.toNat < 64) (a : UInt64
   rw [toFI_u64_and_mask64, toFI_u8_and_63 h]
   have hsub : ((64 : UInt8) - amt).toUInt64 = 64 - amt.toUInt64 := by
     apply UInt64.toNat.inj
-    rw [UInt8.toNat_toUInt64, UInt8.toNat_sub,
-      UInt64.toNat_sub_of_le _ _ (by
-        rw [UInt64.le_iff_toNat_le, UInt8.toNat_toUInt64]; show amt.toNat ≤ 64; omega),
-      UInt8.toNat_toUInt64]
-    have h64_8 : (64 : UInt8).toNat = 64 := rfl
-    have h64_64 : (64 : UInt64).toNat = 64 := rfl
-    have hsz : UInt8.size = 256 := rfl
-    omega
+    have hle8 : amt ≤ (64 : UInt8) := UInt8.le_iff_toNat_le.mpr (by show amt.toNat ≤ 64; omega)
+    have hle64 : amt.toUInt64 ≤ 64 := UInt64.le_iff_toNat_le.mpr (by
+      rw [UInt8.toNat_toUInt64]; show amt.toNat ≤ 64; omega)
+    rw [UInt8.toNat_toUInt64, UInt8.toNat_sub_of_le _ _ hle8,
+      UInt64.toNat_sub_of_le _ _ hle64, UInt8.toNat_toUInt64]
+    rfl
   rw [hsub, toFI_u64_shl_64_sub]
 
 private theorem toFI_ctz64_le_64 (a : UInt64) : (ctz64 a).toNat ≤ 64 := by
   unfold ctz64
   by_cases ha0 : (a == 0) = true
   · simp only [ha0, ↓reduceIte]; decide
-  · simp only [ha0]
-    have hstep : ∀ (x y : UInt64) (k m : Nat), x.toNat ≤ k → y.toNat ≤ m → k + m < 2 ^ 64 →
-        (x + y).toNat ≤ k + m := by
-      intro x y k m hx hy hlt
-      rw [UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)]
-      omega
+  · simp only [ha0, Bool.false_eq_true, ↓reduceIte]
+    have hstep : ∀ (x d : UInt64) (k : Nat) (b : Bool),
+        x.toNat ≤ k → d.toNat ≤ 32 → k + d.toNat ≤ 64 →
+        (if b = true then x + d else x).toNat ≤ k + d.toNat := by
+      intro x d k b hx hd hk
+      by_cases hb : b = true
+      · simp only [hb, ↓reduceIte, UInt64.toNat_add]
+        rw [Nat.mod_eq_of_lt (by omega)]; omega
+      · simp only [hb, Bool.false_eq_true, ↓reduceIte]; omega
     have h1 : (if (a &&& 0x00000000ffffffff == 0) = true then (32 : UInt64) else 0).toNat ≤ 32 := by
-      split <;> decide
-    have h2 : ∀ (n1 : UInt64) (b : Bool), n1.toNat ≤ 32 →
-        (if b = true then n1 + 16 else n1).toNat ≤ 48 := fun n1 b hn => by
-      split
-      · exact hstep n1 16 32 16 hn (by decide) (by decide)
-      · omega
-    have h3 : ∀ (n2 : UInt64) (b : Bool), n2.toNat ≤ 48 →
-        (if b = true then n2 + 8 else n2).toNat ≤ 56 := fun n2 b hn => by
-      split
-      · exact hstep n2 8 48 8 hn (by decide) (by decide)
-      · omega
-    have h4 : ∀ (n3 : UInt64) (b : Bool), n3.toNat ≤ 56 →
-        (if b = true then n3 + 4 else n3).toNat ≤ 60 := fun n3 b hn => by
-      split
-      · exact hstep n3 4 56 4 hn (by decide) (by decide)
-      · omega
-    have h5 : ∀ (n4 : UInt64) (b : Bool), n4.toNat ≤ 60 →
-        (if b = true then n4 + 2 else n4).toNat ≤ 62 := fun n4 b hn => by
-      split
-      · exact hstep n4 2 60 2 hn (by decide) (by decide)
-      · omega
-    have h6 : ∀ (n5 : UInt64) (b : Bool), n5.toNat ≤ 62 →
-        (if b = true then n5 + 1 else n5).toNat ≤ 63 := fun n5 b hn => by
-      split
-      · exact hstep n5 1 62 1 hn (by decide) (by decide)
-      · omega
-    exact Nat.le_trans (h6 _ _ (h5 _ _ (h4 _ _ (h3 _ _ (h2 _ _ h1))))) (by decide)
+      by_cases hb : (a &&& 0x00000000ffffffff == 0) = true
+      · simp only [hb, ↓reduceIte]; decide
+      · simp only [hb, Bool.false_eq_true, ↓reduceIte]; decide
+    exact Nat.le_trans
+      (hstep _ 1 62 _ (hstep _ 2 60 _ (hstep _ 4 56 _ (hstep _ 8 48 _
+        (hstep _ 16 32 _ h1 (by decide) (by decide))
+        (by decide) (by decide)) (by decide) (by decide)) (by decide) (by decide))
+        (by decide) (by decide))
+      (by decide)
 
 private theorem toFI_evalCtz_64 (a : UInt64) : evalCtz 64 a = ctz64 a := by
   dsimp only [evalCtz]
@@ -279,7 +260,7 @@ private theorem fbrOp_toFI_wf (fns : Array FnInfo) (caller : FnInfo) (i : FbrOp)
   cases i <;> exact hwf
 
 /-- `Instr.toFI` preserves instruction well-formedness across all 4 families. -/
-theorem instr_toFI_wf (fns : Array FnInfo) (caller : FnInfo) (ins : Instr)
+public theorem instr_toFI_wf (fns : Array FnInfo) (caller : FnInfo) (ins : Instr)
     (hwf : ins.wf fns caller = true) :
     FastInterp.Instr.wf fns caller ins.toFI = true := by
   cases ins with
@@ -305,7 +286,7 @@ private theorem wfRange_toFI (code : Array Instr) (fns : Array FnInfo) (caller :
       exact ⟨instr_toFI_wf fns caller ins h.1, wfRange_toFI code fns caller (start + 1) k h.2⟩
 
 /-- `Prog.toFI` preserves `Prog.wf`. -/
-theorem prog_toFI_wf {P : Prog} (hwf : P.wf = true) :
+public theorem prog_toFI_wf {P : Prog} (hwf : P.wf = true) :
     FastInterp.Prog.wf P.toFI = true := by
   dsimp only [Prog.wf] at hwf
   dsimp only [FastInterp.Prog.wf, Prog.toFI]
@@ -315,7 +296,7 @@ theorem prog_toFI_wf {P : Prog} (hwf : P.wf = true) :
   exact ⟨hfn.1, wfRange_toFI P.code P.fns P.fns[i] _ _ hfn.2⟩
 
 /-- `Instr.toFI` preserves `isTerminator` exactly. -/
-theorem instr_toFI_isTerminator (ins : Instr) :
+public theorem instr_toFI_isTerminator (ins : Instr) :
     FastInterp.Instr.isTerminator ins.toFI = ins.isTerminator := by
   cases ins with
   | core i =>
@@ -331,7 +312,7 @@ theorem instr_toFI_isTerminator (ins : Instr) :
   | fbr i => cases i <;> rfl
 
 /-- `Prog.toFI` preserves `Prog.closed`. -/
-theorem prog_toFI_closed {P : Prog} (hcl : P.closed = true) :
+public theorem prog_toFI_closed {P : Prog} (hcl : P.closed = true) :
     FastInterp.Prog.closed P.toFI = true := by
   dsimp only [Prog.closed] at hcl
   dsimp only [FastInterp.Prog.closed, Prog.toFI]
@@ -355,157 +336,96 @@ private theorem coreOp_toFI_exec (P : Prog) (caller : FnInfo) (i : CoreOp) (s : 
     (hwf : i.wf P.fns caller = true) :
     FastInterp.AVM.dstep P.toFI i.toFI.sem s = execCore P.fns i s := by
   cases i with
-  | add d a b =>
+  | add _ _ _ | sub _ _ _ | mul _ _ _ | addi _ _ _ | neg _ _ | not _ _ =>
     dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
     rw [toFI_u64_and_mask64]
-  | sub d a b =>
-    dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
-    rw [toFI_u64_and_mask64]
-  | mul d a b =>
-    dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
-    rw [toFI_u64_and_mask64]
-  | sll d a b =>
+  | sll _ _ _ =>
     dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
     rw [toFI_u64_mod_64, toFI_u64_and_mask64]
-  | srl d a b =>
+  | srl _ _ _ =>
     dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
     rw [toFI_u64_mod_64]
-  | sra d a b =>
+  | sra _ _ _ =>
     dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
     rw [toFI_evalAshr_64]
-  | rol d a b =>
+  | rol _ _ _ =>
     dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
     rw [toFI_evalRotl_64]
-  | ror d a b =>
+  | ror _ _ _ =>
     dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
     rw [toFI_evalRotr_64]
-  | sllzw d a b =>
+  | sllzw _ _ _ | srlzw _ _ _ =>
     dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
     rw [toFI_u64_mod_32]
-  | srazw d a b =>
+  | srazw _ _ _ =>
     dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
     rw [toFI_evalAshr_32]
-  | srlzw d a b =>
-    dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
-    rw [toFI_u64_mod_32]
-  | addi d a imm =>
-    dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
-    rw [toFI_u64_and_mask64]
-  | sllizw d a amt =>
+  | sllizw _ _ _ =>
     dsimp only [CoreOp.wf] at hwf
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
     dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
     rw [toFI_u8_and_31 hwf.2]
-  | sraiw d a amt =>
+  | sraiw _ _ _ =>
     dsimp only [CoreOp.wf] at hwf
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
     dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
     rw [toFI_evalAshrI_32 hwf.2]
-  | slli d a amt =>
+  | slli _ _ _ =>
     dsimp only [CoreOp.wf] at hwf
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
     dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
     rw [toFI_u8_and_63 hwf.2, toFI_u64_and_mask64]
-  | srli d a amt =>
+  | srli _ _ _ =>
     dsimp only [CoreOp.wf] at hwf
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
     dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
     rw [toFI_u8_and_63 hwf.2]
-  | srai d a amt =>
+  | srai _ _ _ =>
     dsimp only [CoreOp.wf] at hwf
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
     dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
     rw [toFI_evalAshrI_0 hwf.2]
-  | rori d a amt =>
+  | rori _ _ _ =>
     dsimp only [CoreOp.wf] at hwf
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
     dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
     rw [toFI_evalRotrI_64 hwf.2]
-  | neg d a =>
-    dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
-    rw [toFI_u64_and_mask64]
-  | not d a =>
-    dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
-    rw [toFI_u64_and_mask64]
-  | sextb d a =>
+  | sextb _ _ =>
     dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
     rw [toFI_evalSext_56]
-  | sexth d a =>
+  | sexth _ _ =>
     dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
     rw [toFI_evalSext_48]
-  | sextw d a =>
+  | sextw _ _ =>
     dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
     rw [toFI_evalSext_32]
-  | clz d a =>
+  | clz _ _ =>
     dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
     rw [show (0 : UInt8).toUInt64 = 0 from rfl, UInt64.sub_zero]
-  | ctz d a =>
+  | ctz _ _ =>
     dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
     rw [toFI_evalCtz_64]
-  | rev8 d a =>
+  | rev8 _ _ =>
     dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
     rw [show (0 : UInt8).toUInt64 = 0 from rfl, UInt64.shiftRight_zero]
-  | udivt d a b =>
+  | udivt _ _ b | uremt _ _ b =>
     dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
     cases (AVM.frameGet s.frame b == 0) <;> rfl
-  | uremt d a b =>
-    dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
-    cases (AVM.frameGet s.frame b == 0) <;> rfl
-  | lbu d b disp =>
+  | lbu _ _ disp | lwu _ _ disp | ld _ _ disp | sb _ _ disp | sw _ _ disp | sd _ _ disp =>
     dsimp only [CoreOp.toFI, execCore]
     by_cases h0 : disp = 0
     · subst h0
-      change FastInterp.AVM.dstep P.toFI (FastInterp.Instr.ld1 d b 0xff).sem s = _
-      dsimp only [FastInterp.Instr.sem, FastInterp.AVM.dstep]; rw [UInt64.add_zero]; rfl
+      simp only [beq_self_eq_true, ↓reduceIte]
+      dsimp only [FastInterp.Instr.sem, FastInterp.AVM.dstep]
+      rw [UInt64.add_zero]; rfl
     · rw [beq_false_of_ne h0]; rfl
-  | lhu d b disp =>
+  | lhu _ _ disp | sh _ _ disp =>
     dsimp only [CoreOp.wf] at hwf
     have h0 : disp = 0 := beq_iff_eq.mp ((Bool.and_eq_true _ _).mp hwf).2
     subst h0
     dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
     rw [UInt64.add_zero]; rfl
-  | lwu d b disp =>
-    dsimp only [CoreOp.toFI, execCore]
-    by_cases h0 : disp = 0
-    · subst h0
-      change FastInterp.AVM.dstep P.toFI (FastInterp.Instr.ld4 d b mask32).sem s = _
-      dsimp only [FastInterp.Instr.sem, FastInterp.AVM.dstep]; rw [UInt64.add_zero]; rfl
-    · rw [beq_false_of_ne h0]; rfl
-  | ld d b disp =>
-    dsimp only [CoreOp.toFI, execCore]
-    by_cases h0 : disp = 0
-    · subst h0
-      change FastInterp.AVM.dstep P.toFI (FastInterp.Instr.ld8 d b mask64).sem s = _
-      dsimp only [FastInterp.Instr.sem, FastInterp.AVM.dstep]; rw [UInt64.add_zero]; rfl
-    · rw [beq_false_of_ne h0]; rfl
-  | sb v b disp =>
-    dsimp only [CoreOp.toFI, execCore]
-    by_cases h0 : disp = 0
-    · subst h0
-      change FastInterp.AVM.dstep P.toFI (FastInterp.Instr.st1 v b).sem s = _
-      dsimp only [FastInterp.Instr.sem, FastInterp.AVM.dstep]; rw [UInt64.add_zero]; rfl
-    · rw [beq_false_of_ne h0]; rfl
-  | sh v b disp =>
-    dsimp only [CoreOp.wf] at hwf
-    have h0 : disp = 0 := beq_iff_eq.mp ((Bool.and_eq_true _ _).mp hwf).2
-    subst h0
-    dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
-    rw [UInt64.add_zero]; rfl
-  | sw v b disp =>
-    dsimp only [CoreOp.toFI, execCore]
-    by_cases h0 : disp = 0
-    · subst h0
-      change FastInterp.AVM.dstep P.toFI (FastInterp.Instr.st4 v b).sem s = _
-      dsimp only [FastInterp.Instr.sem, FastInterp.AVM.dstep]; rw [UInt64.add_zero]; rfl
-    · rw [beq_false_of_ne h0]; rfl
-  | sd v b disp =>
-    dsimp only [CoreOp.toFI, execCore]
-    by_cases h0 : disp = 0
-    · subst h0
-      change FastInterp.AVM.dstep P.toFI (FastInterp.Instr.st8 v b).sem s = _
-      dsimp only [FastInterp.Instr.sem, FastInterp.AVM.dstep]; rw [UInt64.add_zero]; rfl
-    · rw [beq_false_of_ne h0]; rfl
-  | umulw d0 d1 a b =>
+  | umulw _ _ _ _ =>
     dsimp only [CoreOp.toFI, FastInterp.Instr.sem, FastInterp.AVM.dstep, execCore]
     rw [toFI_evalUmulw_64]
   | _ => rfl
@@ -531,7 +451,7 @@ private theorem fbrOp_toFI_exec (P : Prog) (i : FbrOp) (s : AVM.State) :
 
 /-- Exact single-instruction semantic equivalence between `FastInterp.AVM.dstep` on `ins.toFI`
 and `RB64.execIns` for every well-formed instruction across all 4 families. -/
-theorem toFI_execIns (P : Prog) (caller : FnInfo) (ins : Instr) (s : AVM.State)
+public theorem toFI_execIns (P : Prog) (caller : FnInfo) (ins : Instr) (s : AVM.State)
     (hwf : ins.wf P.fns caller = true) :
     FastInterp.AVM.dstep P.toFI ins.toFI.sem s = execIns P.fns ins s := by
   cases ins with
@@ -564,6 +484,83 @@ private theorem tgtInRange_pcInFn {P : Prog} {fn : FnInfo} (hfn : fn ∈ P.fns.t
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
   exact ⟨fn, hfn, h.1, h.2⟩
 
+private theorem br_pcInFn {P : Prog} {fn : FnInfo} (hfn : fn ∈ P.fns.toList)
+    {s : AVM.State} (hnext : PcInFn P (s.pc + 1)) {tgt : UInt32}
+    (htgt : tgtInRange fn tgt = true) (c : Prop) [Decidable c] :
+    PcInFn P (if c then tgt.toNat else s.pc + 1) := by
+  by_cases hc : c
+  · simp only [hc, ↓reduceIte]; exact tgtInRange_pcInFn hfn htgt
+  · simp only [hc, ↓reduceIte]; exact hnext
+
+private theorem next_of_ite_trap {c : Bool} {s1 s' : AVM.State}
+    (h : (if c = true then AVM.StepResult.trap else .next s1) = .next s') : s1 = s' := by
+  by_cases hc : c = true
+  · simp only [hc, ↓reduceIte] at h; cases h
+  · simp only [hc, Bool.false_eq_true, ↓reduceIte] at h; injection h
+
+private theorem next_of_load_trap {o : Option UInt64} {f : UInt64 → AVM.State} {s' : AVM.State}
+    (h : execCore.match_1 (fun _ => AVM.StepResult) o (fun _ => .trap)
+      (fun v => .next (f v)) = .next s') : ∃ v, f v = s' := by
+  cases o with
+  | none =>
+    have h' : AVM.StepResult.trap = .next s' := h
+    cases h'
+  | some v =>
+    have h' : AVM.StepResult.next (f v) = .next s' := h
+    injection h' with hs; exact ⟨v, hs⟩
+
+private theorem next_of_store_trap {o : Option (Mem 64)} {f : Mem 64 → AVM.State} {s' : AVM.State}
+    (h : execCore.match_3 (fun _ => AVM.StepResult) o (fun _ => .trap)
+      (fun m => .next (f m)) = .next s') : ∃ m, f m = s' := by
+  cases o with
+  | none =>
+    have h' : AVM.StepResult.trap = .next s' := h
+    cases h'
+  | some m =>
+    have h' : AVM.StepResult.next (f m) = .next s' := h
+    injection h' with hs; exact ⟨m, hs⟩
+
+private theorem execOpt_step_next {i : OptOp} {s s' : AVM.State}
+    (h : execOpt i s = .next s') : s'.pc = s.pc + 1 ∧ s'.stk = s.stk := by
+  cases i <;> (dsimp only [execOpt] at h; injection h with hs; rw [← hs]; exact ⟨rfl, rfl⟩)
+
+private theorem execAmode_step_next {i : AmodeOp} {s s' : AVM.State}
+    (h : execAmode i s = .next s') : s'.pc = s.pc + 1 ∧ s'.stk = s.stk := by
+  cases i with
+  | ld1x _ _ _ _ | ld4x _ _ _ _ | ld8x _ _ _ _ =>
+    dsimp only [execAmode] at h
+    obtain ⟨_, hv⟩ := next_of_load_trap h
+    rw [← hv]; exact ⟨rfl, rfl⟩
+  | st1x _ _ _ _ | st4x _ _ _ _ | st8x _ _ _ _ =>
+    dsimp only [execAmode] at h
+    obtain ⟨_, hm⟩ := next_of_store_trap h
+    rw [← hm]; exact ⟨rfl, rfl⟩
+
+private theorem execFbr_step_preserves {P : Prog} {fn : FnInfo} (hfn : fn ∈ P.fns.toList)
+    {s s' : AVM.State} (hnext : PcInFn P (s.pc + 1)) (hstk : ∀ sf ∈ s.stk, PcInFn P sf.pc)
+    {i : FbrOp} (hwf : i.wf fn = true) (hstep : execFbr i s = .next s') :
+    StateInFns P s' := by
+  cases i with
+  | jvgt b idx tgt | jvge b idx tgt =>
+    dsimp only [FbrOp.wf] at hwf
+    have htgt := ((Bool.and_eq_true _ _).mp hwf).2
+    dsimp only [execFbr] at hstep
+    cases hld :
+        AVM.memLoad s.mem 1 false (AVM.frameGet s.frame b + AVM.frameGet s.frame idx) 0xff with
+    | none => rw [hld] at hstep; cases hstep
+    | some v =>
+      rw [hld] at hstep
+      injection hstep with hs; subst hs
+      exact ⟨br_pcInFn hfn hnext htgt _, hstk⟩
+  | _ =>
+    dsimp only [FbrOp.wf] at hwf
+    have htgt := ((Bool.and_eq_true _ _).mp hwf).2
+    dsimp only [execFbr] at hstep
+    injection hstep with hs; subst hs
+    refine ⟨?_, hstk⟩
+    dsimp only
+    exact br_pcInFn hfn hnext htgt _
+
 private theorem step_preserves_stateInFns {P : Prog} (hwf : P.wf = true) (hcl : P.closed = true)
     {s s' : AVM.State} (hinv : StateInFns P s) (hstep : step P s = .next s') :
     StateInFns P s' := by
@@ -577,24 +574,21 @@ private theorem step_preserves_stateInFns {P : Prog} (hwf : P.wf = true) (hcl : 
     ⟨fn, hfn, by omega, closed_next_in_range hfnCl hpos hlo hhi hget hnt⟩
   cases ins with
   | core i =>
+    dsimp only [execIns] at hstep
     cases i with
     | jmp tgt =>
       dsimp only [Instr.wf, CoreOp.wf] at hinsWf
-      dsimp only [execIns, execCore] at hstep
+      dsimp only [execCore] at hstep
       injection hstep with hs; subst hs
       exact ⟨tgtInRange_pcInFn hfn hinsWf, hstk⟩
     | beqz c tgt | bnez c tgt | beq c _ tgt | bne c _ tgt | bltu c _ tgt | bgeu c _ tgt =>
       dsimp only [Instr.wf, CoreOp.wf] at hinsWf
       have htgt := ((Bool.and_eq_true _ _).mp hinsWf).2
-      dsimp only [execIns, execCore] at hstep
+      dsimp only [execCore] at hstep
       injection hstep with hs; subst hs
-      refine ⟨?_, hstk⟩
-      dsimp only
-      split
-      · exact tgtInRange_pcInFn hfn htgt
-      · exact hnextPc rfl
+      exact ⟨br_pcInFn hfn (hnextPc rfl) htgt _, hstk⟩
     | bcall fnIdx argBase retBase =>
-      dsimp only [execIns, execCore] at hstep
+      dsimp only [execCore] at hstep
       cases hcal : P.fns[fnIdx.toNat]? with
       | none => rw [hcal] at hstep; cases hstep
       | some callee =>
@@ -611,7 +605,7 @@ private theorem step_preserves_stateInFns {P : Prog} (hwf : P.wf = true) (hcl : 
         · exact hnextPc rfl
         · exact hstk sf hsf
     | bret resBase =>
-      dsimp only [execIns, execCore] at hstep
+      dsimp only [execCore] at hstep
       cases hst : s.stk with
       | nil => rw [hst] at hstep; cases hstep
       | cons saved rest =>
@@ -620,61 +614,30 @@ private theorem step_preserves_stateInFns {P : Prog} (hwf : P.wf = true) (hcl : 
         exact ⟨hstk saved (hst ▸ List.mem_cons_self),
           fun sf hsf => hstk sf (hst ▸ List.mem_cons_of_mem _ hsf)⟩
     | trap => cases hstep
-    | udivt d a b | uremt d a b =>
-      dsimp only [execIns, execCore] at hstep
-      split at hstep
-      · cases hstep
-      · injection hstep with hs; subst hs; exact ⟨hnextPc rfl, hstk⟩
-    | sdivt d a b w | sremt d a b w =>
-      dsimp only [execIns, execCore] at hstep
-      split at hstep
-      · cases hstep
-      · injection hstep with hs; subst hs; exact ⟨hnextPc rfl, hstk⟩
-    | lbu _ _ _ | lhu _ _ _ | lwu _ _ _ | ld _ _ _
+    | udivt _ _ _ | uremt _ _ _ =>
+      dsimp only [execCore] at hstep
+      have hs := next_of_ite_trap hstep
+      subst hs; exact ⟨hnextPc rfl, hstk⟩
+    | sdivt _ _ _ _ | sremt _ _ _ _
+    | lbu _ _ _ | lhu _ _ _ | lwu _ _ _ | ld _ _ _ =>
+      dsimp only [execCore] at hstep
+      obtain ⟨_, hv⟩ := next_of_load_trap hstep
+      rw [← hv]; exact ⟨hnextPc rfl, hstk⟩
     | sb _ _ _ | sh _ _ _ | sw _ _ _ | sd _ _ _ =>
-      dsimp only [execIns, execCore] at hstep
-      split at hstep
-      · cases hstep
-      · injection hstep with hs; subst hs; exact ⟨hnextPc rfl, hstk⟩
+      dsimp only [execCore] at hstep
+      obtain ⟨_, hm⟩ := next_of_store_trap hstep
+      rw [← hm]; exact ⟨hnextPc rfl, hstk⟩
     | _ =>
-      dsimp only [execIns, execCore] at hstep
+      dsimp only [execCore] at hstep
       injection hstep with hs; subst hs
       exact ⟨hnextPc rfl, hstk⟩
   | opt i =>
-    cases i <;> (
-      dsimp only [execIns, execOpt] at hstep
-      injection hstep with hs; subst hs
-      exact ⟨hnextPc rfl, hstk⟩)
+    have hps := execOpt_step_next hstep
+    exact ⟨hps.1 ▸ hnextPc rfl, hps.2 ▸ hstk⟩
   | amode i =>
-    cases i <;> (
-      dsimp only [execIns, execAmode] at hstep
-      split at hstep
-      · cases hstep
-      · injection hstep with hs; subst hs; exact ⟨hnextPc rfl, hstk⟩)
-  | fbr i =>
-    cases i with
-    | jvgt b idx tgt | jvge b idx tgt =>
-      dsimp only [Instr.wf, FbrOp.wf] at hinsWf
-      have htgt := ((Bool.and_eq_true _ _).mp hinsWf).2
-      dsimp only [execIns, execFbr] at hstep
-      split at hstep
-      · cases hstep
-      · injection hstep with hs; subst hs
-        refine ⟨?_, hstk⟩
-        dsimp only
-        split
-        · exact tgtInRange_pcInFn hfn htgt
-        · exact hnextPc rfl
-    | _ =>
-      dsimp only [Instr.wf, FbrOp.wf] at hinsWf
-      have htgt := ((Bool.and_eq_true _ _).mp hinsWf).2
-      dsimp only [execIns, execFbr] at hstep
-      injection hstep with hs; subst hs
-      refine ⟨?_, hstk⟩
-      dsimp only
-      split
-      · exact tgtInRange_pcInFn hfn htgt
-      · exact hnextPc rfl
+    have hps := execAmode_step_next hstep
+    exact ⟨hps.1 ▸ hnextPc rfl, hps.2 ▸ hstk⟩
+  | fbr i => exact execFbr_step_preserves hfn (hnextPc rfl) hstk hinsWf hstep
 
 private theorem toFI_run_eq_aux {P : Prog} (hwf : P.wf = true) (hcl : P.closed = true) :
     ∀ (fuel : Nat) (s : AVM.State), StateInFns P s →
@@ -689,7 +652,7 @@ private theorem toFI_run_eq_aux {P : Prog} (hwf : P.wf = true) (hcl : P.closed =
     | next s' => exact toFI_run_eq_aux hwf hcl fuel s' (step_preserves_stateInFns hwf hcl hinv hs)
 
 /-- `FastInterp.AVM.init P.toFI` equals `RB64.init P` identically. -/
-theorem toFI_init_eq (P : Prog) (entry : String) (args : List UInt64) (m : Mem 64) :
+public theorem toFI_init_eq (P : Prog) (entry : String) (args : List UInt64) (m : Mem 64) :
     FastInterp.AVM.init P.toFI entry args m = init P entry args m := by
   dsimp only [FastInterp.AVM.init, init, Prog.toFI, FastInterp.Prog.findFn, Prog.findFn]
   rw [Array.size_map]; rfl
@@ -697,7 +660,7 @@ theorem toFI_init_eq (P : Prog) (entry : String) (args : List UInt64) (m : Mem 6
 /-- **Exact Two-Way Run Equivalence (`toFI_run_eq`):**
 For any well-formed, closed `P : RB64.Prog`, `FastInterp.AVM.run P.toFI` and `RB64.run P`
 produce identical outcomes at every fuel bound. -/
-theorem toFI_run_eq {P : Prog} (hwf : P.wf = true) (hcl : P.closed = true)
+public theorem toFI_run_eq {P : Prog} (hwf : P.wf = true) (hcl : P.closed = true)
     (fuel : Nat) (entry : String) (args : List UInt64) (m : Mem 64) :
     FastInterp.AVM.run P.toFI fuel (FastInterp.AVM.init P.toFI entry args m) =
       run P fuel (init P entry args m) := by
@@ -784,7 +747,7 @@ private theorem fbrOp_fromFI?_toFI (i : FbrOp) (hc : i.canon = true) :
   | _ => rfl
 
 /-- Linear left-inverse theorem (`A1`–`A3`): `fromFI? i.toFI = some i` on all canonical ops. -/
-theorem instr_fromFI?_toFI (i : Instr) (hc : i.canon = true) :
+public theorem instr_fromFI?_toFI (i : Instr) (hc : i.canon = true) :
     Instr.fromFI? i.toFI = some i := by
   cases i with
   | core c => exact coreOp_fromFI?_toFI c hc
@@ -793,7 +756,7 @@ theorem instr_fromFI?_toFI (i : Instr) (hc : i.canon = true) :
   | fbr f => exact fbrOp_fromFI?_toFI f hc
 
 /-- **Total 1-to-1 Injectivity (`A1`–`A3`):** `Instr.toFI` is injective on canonical ops. -/
-theorem toFI_injective_on_canon {i1 i2 : Instr}
+public theorem toFI_injective_on_canon {i1 i2 : Instr}
     (hc1 : i1.canon = true) (hc2 : i2.canon = true) (heq : i1.toFI = i2.toFI) :
     i1 = i2 := by
   have h1 := instr_fromFI?_toFI i1 hc1
@@ -811,7 +774,7 @@ private theorem lower_eq_toFI {R : Prog} {P : FastInterp.Prog}
   rfl
 
 /-- Structural invariants preserved by `RB64.lower` (`= Prog.toFI`, matching `LowerShape`). -/
-theorem lower_shape : LowerShape := by
+public theorem lower_shape : LowerShape := by
   intro R P hwf hl
   have hP := lower_eq_toFI hwf hl
   subst hP
@@ -820,17 +783,17 @@ theorem lower_shape : LowerShape := by
   exact ⟨rInfo, hget, rfl, rfl⟩
 
 /-- Exact simulation of `RB64.lower` (`= Prog.toFI`, matching `LowerSound`, `<= std3`). -/
-theorem lower_sound : LowerSound := by
+public theorem lower_sound : LowerSound := by
   intro R P hwf hcl hl entry args m m' res fuel hrun
   have hP := lower_eq_toFI hwf hl
   subst hP
   exact ⟨fuel, (toFI_run_eq hwf hcl fuel entry args m).trans hrun⟩
 
 /-- Parallel `lowerParWithStats` equals `lowerWithStats` definitionally (`rfl`). -/
-theorem lowerParWithStats_eq (R : Prog) (workers threshold : Nat) :
+public theorem lowerParWithStats_eq (R : Prog) (workers threshold : Nat) :
     RB64.lowerParWithStats R workers threshold = RB64.lowerWithStats R := rfl
 
 /-- Parallel `lowerPar` equals `lower` definitionally (`rfl`, matching `LowerParEq`). -/
-theorem lowerPar_eq : LowerParEq := fun _ _ _ => rfl
+public theorem lowerPar_eq : LowerParEq := fun _ _ _ => rfl
 
 end LeanQbe.T.FastInterp.RB64
