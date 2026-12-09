@@ -36,7 +36,7 @@ static uint8_t *read_file_bytes(const char *path, size_t *out_len) {
   return buf;
 }
 
-/* FullHdr layout (144 u64 words = 1152 bytes, LeanQbe/T/Examples/Kissat/Full1.lean:35-69).
+/* FullHdr layout (144 u64 words = 1152 bytes, LeanQbe/T/Examples/Kissat/Src/Header.lean:120-154).
  * Note: M2 (FullFastSched / FullFast) aliases hdr[140] (fwd_sub_cnt) -> last_probe_ticks
  * and hdr[141] (fwd_str_cnt) -> last_elim_ticks. */
 #define FULL_HDR_BYTES 1152ULL

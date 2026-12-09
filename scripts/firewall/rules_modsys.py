@@ -272,9 +272,6 @@ _M3_PUBLIC_ELAB_PAIR_ALLOWLIST: dict[str, frozenset[str]] = {
     "LeanQbe/T/Examples/FastInterp/CecHybridFi.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
     "LeanQbe/T/Examples/FastInterp/KissatFi.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
     "LeanQbe/T/Examples/FastInterp/VibesatFi.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
-    "LeanQbe/T/Examples/GrindCheckers/AC/Program.lean": frozenset(
-        {"LeanQbe.T.Examples.GrindCheckers.AC.Elab"}
-    ),
     "LeanQbeTest/T/FrameCalc/RecordBytesTest.lean": frozenset(
         {"LeanQbe.T.Frontend.C0.RecordBytesElab"}
     ),
