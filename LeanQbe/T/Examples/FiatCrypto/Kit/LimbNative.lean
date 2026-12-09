@@ -198,11 +198,94 @@ private theorem map_toNat_inj :
     simp only [List.map_cons, List.cons.injEq] at h
     rw [BitVec.eq_of_toNat_eq h.1, map_toNat_inj h.2]
 
+public theorem limbs_eq_of_map_toNat {xs ys : List (BitVec 64)}
+    (h : xs.map BitVec.toNat = ys.map BitVec.toNat) : xs = ys :=
+  map_toNat_inj h
+
 public theorem out_bytes_unique_toNat (n : Nat) {b1 b2 : List UInt8}
     (h1 : b1.length = 8 * n) (h2 : b2.length = 8 * n)
     (hv : (decodeLimbs64 n b1).map BitVec.toNat = (decodeLimbs64 n b2).map BitVec.toNat) :
     b1 = b2 := by
   rw [← bytes64_decodeLimbs64 n b1 h1, ← bytes64_decodeLimbs64 n b2 h2, map_toNat_inj hv]
+
+private theorem list3_bv_eq {xs : List (BitVec 64)} (h : xs.length = 3) :
+    ∃ x0 x1 x2, xs = [x0, x1, x2] := by
+  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | _⟩⟩⟩ <;> simp at h
+  exact ⟨x0, x1, x2, rfl⟩
+
+private theorem list5_bv_eq {xs : List (BitVec 64)} (h : xs.length = 5) :
+    ∃ x0 x1 x2 x3 x4, xs = [x0, x1, x2, x3, x4] := by
+  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | ⟨x4, _ | _⟩⟩⟩⟩⟩ <;> simp at h
+  exact ⟨x0, x1, x2, x3, x4, rfl⟩
+
+public theorem limbsBounds3_iff {xs his : List (BitVec 64)} {h0 h1 h2 : Nat}
+    (hlen : xs.length = 3) (hhis : his.map BitVec.toNat = [h0, h1, h2]) :
+    (∀ (i : Nat) (h : i < xs.length),
+      xs[i].toNat ≤ (his[i]'(by have := congrArg List.length hhis; simp at this; omega)).toNat) ↔
+      (xs[0]?.getD 0#64).toNat ≤ h0 ∧ (xs[1]?.getD 0#64).toNat ≤ h1 ∧
+      (xs[2]?.getD 0#64).toNat ≤ h2 := by
+  obtain ⟨x0, x1, x2, rfl⟩ := list3_bv_eq hlen
+  obtain ⟨b0, b1, b2, rfl⟩ := list3_bv_eq (by have := congrArg List.length hhis; simpa using this)
+  simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at hhis
+  rcases hhis with ⟨rfl, rfl, rfl⟩
+  refine ⟨fun hall => ⟨hall 0 (by show 0 < 3; decide), hall 1 (by show 1 < 3; decide),
+    hall 2 (by show 2 < 3; decide)⟩, ?_⟩
+  rintro ⟨a0, a1, a2⟩ i hi
+  rcases i with _ | _ | _ | i
+  · exact a0
+  · exact a1
+  · exact a2
+  · exact absurd hi (by omega)
+
+public theorem limbsBounds5_iff {xs his : List (BitVec 64)} {h0 h1 h2 h3 h4 : Nat}
+    (hlen : xs.length = 5) (hhis : his.map BitVec.toNat = [h0, h1, h2, h3, h4]) :
+    (∀ (i : Nat) (h : i < xs.length),
+      xs[i].toNat ≤ (his[i]'(by have := congrArg List.length hhis; simp at this; omega)).toNat) ↔
+      (xs[0]?.getD 0#64).toNat ≤ h0 ∧ (xs[1]?.getD 0#64).toNat ≤ h1 ∧
+      (xs[2]?.getD 0#64).toNat ≤ h2 ∧ (xs[3]?.getD 0#64).toNat ≤ h3 ∧
+      (xs[4]?.getD 0#64).toNat ≤ h4 := by
+  obtain ⟨x0, x1, x2, x3, x4, rfl⟩ := list5_bv_eq hlen
+  obtain ⟨b0, b1, b2, b3, b4, rfl⟩ :=
+    list5_bv_eq (by have := congrArg List.length hhis; simpa using this)
+  simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at hhis
+  rcases hhis with ⟨rfl, rfl, rfl, rfl, rfl⟩
+  refine ⟨fun hall => ⟨hall 0 (by show 0 < 5; decide), hall 1 (by show 1 < 5; decide),
+    hall 2 (by show 2 < 5; decide), hall 3 (by show 3 < 5; decide),
+    hall 4 (by show 4 < 5; decide)⟩, ?_⟩
+  rintro ⟨a0, a1, a2, a3, a4⟩ i hi
+  rcases i with _ | _ | _ | _ | _ | i
+  · exact a0
+  · exact a1
+  · exact a2
+  · exact a3
+  · exact a4
+  · exact absurd hi (by omega)
+
+public theorem limbs3_eq_of_getD {xs ys : List (BitVec 64)}
+    (hx : xs.length = 3) (hy : ys.length = 3)
+    (h0 : (xs[0]?.getD 0#64).toNat = (ys[0]?.getD 0#64).toNat)
+    (h1 : (xs[1]?.getD 0#64).toNat = (ys[1]?.getD 0#64).toNat)
+    (h2 : (xs[2]?.getD 0#64).toNat = (ys[2]?.getD 0#64).toNat) : xs = ys := by
+  obtain ⟨a0, a1, a2, rfl⟩ := list3_bv_eq hx
+  obtain ⟨b0, b1, b2, rfl⟩ := list3_bv_eq hy
+  rw [BitVec.eq_of_toNat_eq (x := a0) (y := b0) h0,
+    BitVec.eq_of_toNat_eq (x := a1) (y := b1) h1,
+    BitVec.eq_of_toNat_eq (x := a2) (y := b2) h2]
+
+public theorem limbs5_eq_of_getD {xs ys : List (BitVec 64)}
+    (hx : xs.length = 5) (hy : ys.length = 5)
+    (h0 : (xs[0]?.getD 0#64).toNat = (ys[0]?.getD 0#64).toNat)
+    (h1 : (xs[1]?.getD 0#64).toNat = (ys[1]?.getD 0#64).toNat)
+    (h2 : (xs[2]?.getD 0#64).toNat = (ys[2]?.getD 0#64).toNat)
+    (h3 : (xs[3]?.getD 0#64).toNat = (ys[3]?.getD 0#64).toNat)
+    (h4 : (xs[4]?.getD 0#64).toNat = (ys[4]?.getD 0#64).toNat) : xs = ys := by
+  obtain ⟨a0, a1, a2, a3, a4, rfl⟩ := list5_bv_eq hx
+  obtain ⟨b0, b1, b2, b3, b4, rfl⟩ := list5_bv_eq hy
+  rw [BitVec.eq_of_toNat_eq (x := a0) (y := b0) h0,
+    BitVec.eq_of_toNat_eq (x := a1) (y := b1) h1,
+    BitVec.eq_of_toNat_eq (x := a2) (y := b2) h2,
+    BitVec.eq_of_toNat_eq (x := a3) (y := b3) h3,
+    BitVec.eq_of_toNat_eq (x := a4) (y := b4) h4]
 
 /-! ## 2. Per-Limb & 4-Limb `< P` Upper-Bound Check Combinators -/
 
@@ -451,114 +534,543 @@ public theorem fiatUnaryDom_sized (outBytes inBytes : Nat) (x : SizedBytes)
   simp
   omega
 
-/-! ## 4. Shared `n`-Limb Wrapper Bodies, WP Proofs & `QbeCallSpec` Builders -/
+/-! ## 4. Parametric Byte-Buffer Postconditions, Env Specs & String-Free Env Dispatcher -/
+
+/-- Generic binary `n`-limb byte-buffer postcondition parameterized by limb count `n`,
+input validity predicate `InPred` on decoded limbs, and output relation `Rel`. -/
+@[expose] public def fiatBinPost (n : Nat) (InPred : List (BitVec 64) → Prop)
+    (Rel : List (BitVec 64) → List (BitVec 64) → List (BitVec 64) → Prop) : NativePost :=
+  fun ins obs =>
+    obs.outs.size = 1 ∧ obs.outs[0]!.length = 8 * n ∧
+    (obs.rc = 0#64 ∨ obs.rc = 1#64) ∧
+    (obs.rc = 0#64 → obs.outs[0]! = List.replicate (8 * n) 0) ∧
+    ((_ : 1 < ins.size) →
+      (obs.rc = 1#64 ↔
+        ins[0].length = 8 * n ∧ ins[1].length = 8 * n ∧
+        InPred (decodeLimbs64 n ins[0]) ∧ InPred (decodeLimbs64 n ins[1]))) ∧
+    (obs.rc = 1#64 → (_ : 1 < ins.size) →
+      ins[0].length = 8 * n ∧ ins[1].length = 8 * n ∧
+      InPred (decodeLimbs64 n ins[0]) ∧ InPred (decodeLimbs64 n ins[1]) ∧
+      Rel (decodeLimbs64 n ins[0]) (decodeLimbs64 n ins[1]) (decodeLimbs64 n obs.outs[0]!))
+
+/-- Generic unary `n`-limb byte-buffer postcondition parameterized by limb count `n`,
+input validity predicate `InPred` on decoded limbs, and output relation `Rel`. -/
+@[expose] public def fiatUnaryPost (n : Nat) (InPred : List (BitVec 64) → Prop)
+    (Rel : List (BitVec 64) → List (BitVec 64) → Prop) : NativePost :=
+  fun ins obs =>
+    obs.outs.size = 1 ∧ obs.outs[0]!.length = 8 * n ∧
+    (obs.rc = 0#64 ∨ obs.rc = 1#64) ∧
+    (obs.rc = 0#64 → obs.outs[0]! = List.replicate (8 * n) 0) ∧
+    ((_ : 0 < ins.size) →
+      (obs.rc = 1#64 ↔ ins[0].length = 8 * n ∧ InPred (decodeLimbs64 n ins[0]))) ∧
+    (obs.rc = 1#64 → (_ : 0 < ins.size) →
+      ins[0].length = 8 * n ∧ InPred (decodeLimbs64 n ins[0]) ∧
+      Rel (decodeLimbs64 n ins[0]) (decodeLimbs64 n obs.outs[0]!))
+
+/-- Generic binary `n`-limb wrapper QBE environment specification parameterized by limb count `n`,
+input validity predicate `InPred` on decoded limbs, and output relation `Rel`. -/
+@[expose] public def fiatBinLimbsEnvSpec (n : Nat) (InPred : List (BitVec 64) → Prop)
+    (Rel : List (BitVec 64) → List (BitVec 64) → List (BitVec 64) → Prop) :
+    Spec [i64, i64, i64, i64, i64] [i64] :=
+  fun (out, pa, alen, pb, blen, ()) m Q _ =>
+    ∃ (in0 in1 : List UInt8) (R : Mem 64 → Prop),
+      in0.length ≤ maxNativeArenaBytes ∧ in1.length ≤ maxNativeArenaBytes ∧
+      (Eq (in0.At pa) ⋆ Eq (in1.At pb) ⋆ Eq ((List.replicate (8 * n) 0).At out) ⋆ R) m ∧
+      alen = BitVec.ofNat 64 in0.length ∧ blen = BitVec.ofNat 64 in1.length ∧
+      ∀ (rc : BitVec 64) (outBs : List UInt8) (m' : Mem 64),
+        outBs.length = 8 * n → (rc = 0#64 ∨ rc = 1#64) →
+        (rc = 0#64 → outBs = List.replicate (8 * n) 0) →
+        (rc = 1#64 ↔
+          in0.length = 8 * n ∧ in1.length = 8 * n ∧
+          InPred (decodeLimbs64 n in0) ∧ InPred (decodeLimbs64 n in1)) →
+        (rc = 1#64 → Rel (decodeLimbs64 n in0) (decodeLimbs64 n in1) (decodeLimbs64 n outBs)) →
+        (Eq (outBs.At out) ⋆ Eq (in0.At pa) ⋆ Eq (in1.At pb) ⋆ R) m' → Q (rc, ()) m'
+
+/-- Generic unary `n`-limb wrapper QBE environment specification parameterized by limb count `n`,
+input validity predicate `InPred` on decoded limbs, and output relation `Rel`. -/
+@[expose] public def fiatUnaryLimbsEnvSpec (n : Nat) (InPred : List (BitVec 64) → Prop)
+    (Rel : List (BitVec 64) → List (BitVec 64) → Prop) :
+    Spec [i64, i64, i64] [i64] :=
+  fun (out, pa, alen, ()) m Q _ =>
+    ∃ (in0 : List UInt8) (R : Mem 64 → Prop),
+      in0.length ≤ maxNativeArenaBytes ∧
+      (Eq (in0.At pa) ⋆ Eq ((List.replicate (8 * n) 0).At out) ⋆ R) m ∧
+      alen = BitVec.ofNat 64 in0.length ∧
+      ∀ (rc : BitVec 64) (outBs : List UInt8) (m' : Mem 64),
+        outBs.length = 8 * n → (rc = 0#64 ∨ rc = 1#64) →
+        (rc = 0#64 → outBs = List.replicate (8 * n) 0) →
+        (rc = 1#64 ↔ in0.length = 8 * n ∧ InPred (decodeLimbs64 n in0)) →
+        (rc = 1#64 → Rel (decodeLimbs64 n in0) (decodeLimbs64 n outBs)) →
+        (Eq (outBs.At out) ⋆ Eq (in0.At pa) ⋆ R) m' → Q (rc, ()) m'
+
+/-- String-matcher-free `Spec` lookup via boolean `==` comparisons (reduces by `rfl` on concrete
+symbols without synthesizing string-literal matcher equations). -/
+@[expose] public def lookupSpec {as rs : List Ty} (name : Sym) :
+    List (Sym × Spec as rs) → Spec as rs
+  | [] => fun _ _ _ _ => False
+  | (k, s) :: rest => fun args m Q X =>
+      cond (name == k) (s args m Q X) (lookupSpec name rest args m Q X)
+
+/-- Signature-indexed contract environment builder for FiatCrypto native units (avoids per-module
+string-literal matcher `.olean` bloat while reducing by `rfl` on concrete symbols). -/
+@[expose] public def fiatNativeEnv
+    (coreBin : List (Sym × Spec [i64, i64, i64] []))
+    (coreUnary : List (Sym × Spec [i64, i64] []))
+    (wrapBin : List (Sym × Spec [i64, i64, i64, i64, i64] [i64]))
+    (wrapUnary : List (Sym × Spec [i64, i64, i64] [i64]))
+    (core4 : List (Sym × Spec [i64, i64, i64, i64] []) := [])
+    (wrap6 : List (Sym × Spec [i64, i64, i64, i64, i64, i64] [i64]) := []) : Env
+  | name, [.bits 64, .bits 64, .bits 64], [] => lookupSpec name coreBin
+  | name, [.bits 64, .bits 64], [] => lookupSpec name coreUnary
+  | name, [.bits 64, .bits 64, .bits 64, .bits 64], [] => lookupSpec name core4
+  | name, [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => lookupSpec name wrapBin
+  | name, [.bits 64, .bits 64, .bits 64], [.bits 64] => lookupSpec name wrapUnary
+  | name, [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+      lookupSpec name wrap6
+  | _, _, _ => fun _ _ _ _ => False
+
+/-! ## 5. Shared `n`-Limb Wrapper Bodies, Unified WP Proofs & `QbeCallSpec` Builders -/
+
+/-- Generic guarded binary `n`-limb wrapper checking `alen = 8 * n`, `blen = 8 * n`, and
+`guard pa` / `guard pb`, then invoking `callee(out, pa, pb)`. -/
+@[expose] public def fiatBinGuardLimbsBody (n : Nat) (callee : Sym)
+    (guard : ∀ {V : Ty → Type} {L : List Ty → Type} {rs : List Ty},
+      V i64 → (Arg V .bool → Expr V L rs) → Expr V L rs) :
+    Func [i64, i64, i64, i64, i64] [i64] :=
+  fun {_ _} (out, pa, alen, pb, blen, ()) =>
+    .let_ (Op.mk (OpCode.eq i64) (.var alen, .imm (BitVec.ofNat 64 (8 * n)), ())) fun (oka, ()) =>
+    .jnz (.var oka)
+      (.let_ (Op.mk (OpCode.eq i64) (.var blen, .imm (BitVec.ofNat 64 (8 * n)), ()))
+        fun (okb, ()) =>
+       .jnz (.var okb)
+         (guard pa fun ba =>
+          .jnz ba
+            (guard pb fun bb =>
+             .jnz bb
+               (fiatCallVoid3K callee out pa pb (.ret (.imm 1#64, ())))
+               (.ret (.imm 0#64, ())))
+            (.ret (.imm 0#64, ())))
+         (.ret (.imm 0#64, ())))
+      (.ret (.imm 0#64, ()))
+
+/-- Generic guarded unary `n`-limb wrapper checking `alen = 8 * n` and `guard pa`,
+then invoking `callee(out, pa)`. -/
+@[expose] public def fiatUnaryGuardLimbsBody (n : Nat) (callee : Sym)
+    (guard : ∀ {V : Ty → Type} {L : List Ty → Type} {rs : List Ty},
+      V i64 → (Arg V .bool → Expr V L rs) → Expr V L rs) :
+    Func [i64, i64, i64] [i64] :=
+  fun {_ _} (out, pa, alen, ()) =>
+    .let_ (Op.mk (OpCode.eq i64) (.var alen, .imm (BitVec.ofNat 64 (8 * n)), ())) fun (oka, ()) =>
+    .jnz (.var oka)
+      (guard pa fun ba =>
+       .jnz ba
+         (fiatCallVoid2K callee out pa (.ret (.imm 1#64, ())))
+         (.ret (.imm 0#64, ())))
+      (.ret (.imm 0#64, ()))
+
+/-- Generic length-only binary `n`-limb wrapper checking `alen = 8 * n` and `blen = 8 * n`,
+then invoking `callee(out, pa, pb)`. -/
+@[expose] public def fiatBinLenLimbsBody (n : Nat) (callee : Sym) :
+    Func [i64, i64, i64, i64, i64] [i64] :=
+  fun {_ _} (out, pa, alen, pb, blen, ()) =>
+    .let_ (Op.mk (OpCode.eq i64) (.var alen, .imm (BitVec.ofNat 64 (8 * n)), ())) fun (oka, ()) =>
+    .jnz (.var oka)
+      (.let_ (Op.mk (OpCode.eq i64) (.var blen, .imm (BitVec.ofNat 64 (8 * n)), ()))
+        fun (okb, ()) =>
+       .jnz (.var okb)
+         (fiatCallVoid3K callee out pa pb (.ret (.imm 1#64, ())))
+         (.ret (.imm 0#64, ())))
+      (.ret (.imm 0#64, ()))
+
+/-- Generic length-only unary `n`-limb wrapper checking `alen = 8 * n`,
+then invoking `callee(out, pa)`. -/
+@[expose] public def fiatUnaryLenLimbsBody (n : Nat) (callee : Sym) :
+    Func [i64, i64, i64] [i64] :=
+  fun {_ _} (out, pa, alen, ()) =>
+    .let_ (Op.mk (OpCode.eq i64) (.var alen, .imm (BitVec.ofNat 64 (8 * n)), ())) fun (oka, ()) =>
+    .jnz (.var oka)
+      (fiatCallVoid2K callee out pa (.ret (.imm 1#64, ())))
+      (.ret (.imm 0#64, ()))
 
 /-- Generic binary `n`-limb wrapper checking `alen = 8 * n`, `blen = 8 * n`, and per-limb
 `checkLimbsBoundsK his`, then invoking `callee(out, pa, pb)`. -/
 @[expose] public def fiatBinBoundsLimbsBody (n : Nat) (callee : Sym) (his : List (BitVec 64)) :
     Func [i64, i64, i64, i64, i64] [i64] :=
-  fun {_ _} (out, pa, alen, pb, blen, ()) =>
-    .let_ (Op.mk (OpCode.eq i64) (.var alen, .imm (BitVec.ofNat 64 (8 * n)), ())) fun (oka, ()) =>
-    .jnz (.var oka)
-      (.let_ (Op.mk (OpCode.eq i64) (.var blen, .imm (BitVec.ofNat 64 (8 * n)), ()))
-        fun (okb, ()) =>
-       .jnz (.var okb)
-         (loadNK n pa fun xs =>
-          checkLimbsBoundsK his xs fun ba =>
-          .jnz (.var ba)
-            (loadNK n pb fun ys =>
-             checkLimbsBoundsK his ys fun bb =>
-             .jnz (.var bb)
-               (fiatCallVoid3K callee out pa pb (.ret (.imm 1#64, ())))
-               (.ret (.imm 0#64, ())))
-            (.ret (.imm 0#64, ())))
-         (.ret (.imm 0#64, ())))
-      (.ret (.imm 0#64, ()))
+  fiatBinGuardLimbsBody n callee fun p k =>
+    loadNK n p fun xs => checkLimbsBoundsK his xs fun b => k (.var b)
 
 /-- Generic unary `n`-limb wrapper checking `alen = 8 * n` and per-limb `checkLimbsBoundsK his`,
 then invoking `callee(out, pa)`. -/
 @[expose] public def fiatUnaryBoundsLimbsBody (n : Nat) (callee : Sym) (his : List (BitVec 64)) :
     Func [i64, i64, i64] [i64] :=
-  fun {_ _} (out, pa, alen, ()) =>
-    .let_ (Op.mk (OpCode.eq i64) (.var alen, .imm (BitVec.ofNat 64 (8 * n)), ())) fun (oka, ()) =>
-    .jnz (.var oka)
-      (loadNK n pa fun xs =>
-       checkLimbsBoundsK his xs fun ba =>
-       .jnz (.var ba)
-         (fiatCallVoid2K callee out pa (.ret (.imm 1#64, ())))
-         (.ret (.imm 0#64, ())))
-      (.ret (.imm 0#64, ()))
+  fiatUnaryGuardLimbsBody n callee fun p k =>
+    loadNK n p fun xs => checkLimbsBoundsK his xs fun b => k (.var b)
 
 /-- Generic binary `n`-limb wrapper checking `alen = 8 * n`, `blen = 8 * n`, and uniform per-limb
 `checkLimbsLeK inHi`, then invoking `callee(out, pa, pb)`. -/
 @[expose] public def fiatBinLeLimbsBody (n : Nat) (callee : Sym) (inHi : BitVec 64) :
     Func [i64, i64, i64, i64, i64] [i64] :=
-  fun {_ _} (out, pa, alen, pb, blen, ()) =>
-    .let_ (Op.mk (OpCode.eq i64) (.var alen, .imm (BitVec.ofNat 64 (8 * n)), ())) fun (oka, ()) =>
-    .jnz (.var oka)
-      (.let_ (Op.mk (OpCode.eq i64) (.var blen, .imm (BitVec.ofNat 64 (8 * n)), ()))
-        fun (okb, ()) =>
-       .jnz (.var okb)
-         (loadNK n pa fun xs =>
-          checkLimbsLeK inHi xs fun ba =>
-          .jnz (.var ba)
-            (loadNK n pb fun ys =>
-             checkLimbsLeK inHi ys fun bb =>
-             .jnz (.var bb)
-               (fiatCallVoid3K callee out pa pb (.ret (.imm 1#64, ())))
-               (.ret (.imm 0#64, ())))
-            (.ret (.imm 0#64, ())))
-         (.ret (.imm 0#64, ())))
-      (.ret (.imm 0#64, ()))
+  fiatBinGuardLimbsBody n callee fun p k =>
+    loadNK n p fun xs => checkLimbsLeK inHi xs fun b => k (.var b)
 
 /-- Generic unary `n`-limb wrapper checking `alen = 8 * n` and uniform per-limb
 `checkLimbsLeK inHi`, then invoking `callee(out, pa)`. -/
 @[expose] public def fiatUnaryLeLimbsBody (n : Nat) (callee : Sym) (inHi : BitVec 64) :
     Func [i64, i64, i64] [i64] :=
-  fun {_ _} (out, pa, alen, ()) =>
-    .let_ (Op.mk (OpCode.eq i64) (.var alen, .imm (BitVec.ofNat 64 (8 * n)), ())) fun (oka, ()) =>
-    .jnz (.var oka)
-      (loadNK n pa fun xs =>
-       checkLimbsLeK inHi xs fun ba =>
-       .jnz (.var ba)
-         (fiatCallVoid2K callee out pa (.ret (.imm 1#64, ())))
-         (.ret (.imm 0#64, ())))
-      (.ret (.imm 0#64, ()))
+  fiatUnaryGuardLimbsBody n callee fun p k =>
+    loadNK n p fun xs => checkLimbsLeK inHi xs fun b => k (.var b)
 
 /-- Generic binary 4-limb `< P` wrapper checking `alen = 32`, `blen = 32`, and `ltLimbs4K`. -/
 @[expose] public def fiatBinLt4LimbsBody (c0 c1 c2 c3 : BitVec 64) (callee : Sym) :
     Func [i64, i64, i64, i64, i64] [i64] :=
-  tqbe(%out:l, %pa:l, %alen:l, %pb:l, %blen:l) -> l {
-    %oka =b ceql %alen, 32
-    jnz %oka, {
-      %okb =b ceql %blen, 32
-      jnz %okb, {
-        %a0:l, %a1:l, %a2:l, %a3:l <- load4K(%pa)
-        %lta:b <- ltLimbs4K(⟨c0⟩, ⟨c1⟩, ⟨c2⟩, ⟨c3⟩, %a0, %a1, %a2, %a3)
-        jnz %lta, {
-          %b0:l, %b1:l, %b2:l, %b3:l <- load4K(%pb)
-          %ltb:b <- ltLimbs4K(⟨c0⟩, ⟨c1⟩, ⟨c2⟩, ⟨c3⟩, %b0, %b1, %b2, %b3)
-          jnz %ltb, {
-            ⟨fiatCallVoid3K callee out pa pb (.ret (Arg.imm 1#64, ()))⟩
-          }, { ret 0 }
-        }, { ret 0 }
-      }, { ret 0 }
-    }, { ret 0 }
-  }
+  fiatBinGuardLimbsBody 4 callee fun p k =>
+    load4K p fun a0 a1 a2 a3 => ltLimbs4K c0 c1 c2 c3 a0 a1 a2 a3 fun w => k (.var w)
 
 /-- Generic unary 4-limb `< P` wrapper checking `alen = 32` and `ltLimbs4K`. -/
 @[expose] public def fiatUnaryLt4LimbsBody (c0 c1 c2 c3 : BitVec 64) (callee : Sym) :
     Func [i64, i64, i64] [i64] :=
-  tqbe(%out:l, %pa:l, %alen:l) -> l {
-    %oka =b ceql %alen, 32
-    jnz %oka, {
-      %a0:l, %a1:l, %a2:l, %a3:l <- load4K(%pa)
-      %lta:b <- ltLimbs4K(⟨c0⟩, ⟨c1⟩, ⟨c2⟩, ⟨c3⟩, %a0, %a1, %a2, %a3)
-      jnz %lta, {
-        ⟨fiatCallVoid2K callee out pa (.ret (Arg.imm 1#64, ()))⟩
-      }, { ret 0 }
-    }, { ret 0 }
-  }
+  fiatUnaryGuardLimbsBody 4 callee fun p k =>
+    load4K p fun a0 a1 a2 a3 => ltLimbs4K c0 c1 c2 c3 a0 a1 a2 a3 fun w => k (.var w)
+
+private theorem fiatBinCall_wp_aux {Γ : Env} {n : Nat} (hn : 8 * n < 2 ^ 64) {callee : Sym}
+    {InPred : List (BitVec 64) → Prop}
+    {Rel : List (BitVec 64) → List (BitVec 64) → List (BitVec 64) → Prop}
+    (hCallee : ∀ args m Q,
+      binDisjointSpec n (fun as bs => InPred as ∧ InPred bs) Rel args m Q (fun _ _ _ _ => False) →
+      Γ callee [i64, i64, i64] [] args m Q (fun _ _ _ _ => False))
+    {out pa pb : BitVec 64} {m : Mem 64} {Q : Post [i64]} {X : XPost}
+    {in0 in1 : List UInt8} {R : Mem 64 → Prop}
+    (hlen0 : in0.length = 8 * n) (hlen1 : in1.length = 8 * n)
+    (hAtA : Eq (in0.At pa) = array64 pa (decodeLimbs64 n in0))
+    (hAtB : Eq (in1.At pb) = array64 pb (decodeLimbs64 n in1))
+    (hm' : (array64 out (List.replicate n 0#64) ⋆ array64 pa (decodeLimbs64 n in0) ⋆
+      array64 pb (decodeLimbs64 n in1) ⋆ R) m)
+    (hboundA : InPred (decodeLimbs64 n in0)) (hboundB : InPred (decodeLimbs64 n in1))
+    (hQ : ∀ (rc : BitVec 64) (outBs : List UInt8) (m' : Mem 64),
+      outBs.length = 8 * n → (rc = 0#64 ∨ rc = 1#64) →
+      (rc = 0#64 → outBs = List.replicate (8 * n) 0) →
+      (rc = 1#64 ↔ in0.length = 8 * n ∧ in1.length = 8 * n ∧
+        InPred (decodeLimbs64 n in0) ∧ InPred (decodeLimbs64 n in1)) →
+      (rc = 1#64 → Rel (decodeLimbs64 n in0) (decodeLimbs64 n in1) (decodeLimbs64 n outBs)) →
+      (Eq (outBs.At out) ⋆ Eq (in0.At pa) ⋆ Eq (in1.At pb) ⋆ R) m' → Q (rc, ()) m') :
+    wp Γ Q X (fiatCallVoid3K callee out pa pb (.ret (.imm 1#64, ()))) m := by
+  dsimp only [fiatCallVoid3K, wp, vals, Arg.val]
+  refine ⟨_, fun _ _ _ _ => False, hCallee (out, pa, pb, ()) m _
+    ⟨decodeLimbs64 n in0, decodeLimbs64 n in1, List.replicate n 0#64, R,
+      decodeLimbs64_length n in0, decodeLimbs64_length n in1, List.length_replicate,
+      ⟨hboundA, hboundB⟩, hm', fun rs m' hrs hrel hm'' => ?_⟩,
+    fun _ m' hp => hp, fun _ _ _ _ hx => nomatch hx⟩
+  have hAtRs : array64 out rs = Eq ((bytes64 rs).At out) :=
+    array64_eq_bytes64_At out rs (by omega)
+  have hmOut : (Eq ((bytes64 rs).At out) ⋆ Eq (in0.At pa) ⋆ Eq (in1.At pb) ⋆ R) m' := by
+    rw [← hAtRs, hAtA, hAtB]; exact sep_ac hm''
+  have hdec : decodeLimbs64 n (bytes64 rs) = rs := by
+    simpa [hrs] using decodeLimbs64_bytes64 rs
+  exact hQ 1#64 (bytes64 rs) m' (by rw [bytes64_length, hrs]) (Or.inr rfl)
+    (fun h => absurd h (by decide))
+    ⟨fun _ => ⟨hlen0, hlen1, hboundA, hboundB⟩, fun _ => rfl⟩
+    (fun _ => hdec.symm ▸ hrel) hmOut
+
+private theorem fiatUnaryCall_wp_aux {Γ : Env} {n : Nat} (hn : 8 * n < 2 ^ 64) {callee : Sym}
+    {InPred : List (BitVec 64) → Prop}
+    {Rel : List (BitVec 64) → List (BitVec 64) → Prop}
+    (hCallee : ∀ args m Q,
+      unaryDisjointSpec n InPred Rel args m Q (fun _ _ _ _ => False) →
+      Γ callee [i64, i64] [] args m Q (fun _ _ _ _ => False))
+    {out pa : BitVec 64} {m : Mem 64} {Q : Post [i64]} {X : XPost}
+    {in0 : List UInt8} {R : Mem 64 → Prop}
+    (hlen0 : in0.length = 8 * n)
+    (hAtA : Eq (in0.At pa) = array64 pa (decodeLimbs64 n in0))
+    (hm' : (array64 out (List.replicate n 0#64) ⋆ array64 pa (decodeLimbs64 n in0) ⋆ R) m)
+    (hboundA : InPred (decodeLimbs64 n in0))
+    (hQ : ∀ (rc : BitVec 64) (outBs : List UInt8) (m' : Mem 64),
+      outBs.length = 8 * n → (rc = 0#64 ∨ rc = 1#64) →
+      (rc = 0#64 → outBs = List.replicate (8 * n) 0) →
+      (rc = 1#64 ↔ in0.length = 8 * n ∧ InPred (decodeLimbs64 n in0)) →
+      (rc = 1#64 → Rel (decodeLimbs64 n in0) (decodeLimbs64 n outBs)) →
+      (Eq (outBs.At out) ⋆ Eq (in0.At pa) ⋆ R) m' → Q (rc, ()) m') :
+    wp Γ Q X (fiatCallVoid2K callee out pa (.ret (.imm 1#64, ()))) m := by
+  dsimp only [fiatCallVoid2K, wp, vals, Arg.val]
+  refine ⟨_, fun _ _ _ _ => False, hCallee (out, pa, ()) m _
+    ⟨decodeLimbs64 n in0, List.replicate n 0#64, R,
+      decodeLimbs64_length n in0, List.length_replicate,
+      hboundA, hm', fun rs m' hrs hrel hm'' => ?_⟩,
+    fun _ m' hp => hp, fun _ _ _ _ hx => nomatch hx⟩
+  have hAtRs : array64 out rs = Eq ((bytes64 rs).At out) :=
+    array64_eq_bytes64_At out rs (by omega)
+  have hmOut : (Eq ((bytes64 rs).At out) ⋆ Eq (in0.At pa) ⋆ R) m' := by
+    rw [← hAtRs, hAtA]; exact sep_ac hm''
+  have hdec : decodeLimbs64 n (bytes64 rs) = rs := by
+    simpa [hrs] using decodeLimbs64_bytes64 rs
+  exact hQ 1#64 (bytes64 rs) m' (by rw [bytes64_length, hrs]) (Or.inr rfl)
+    (fun h => absurd h (by decide)) ⟨fun _ => ⟨hlen0, hboundA⟩, fun _ => rfl⟩
+    (fun _ => hdec.symm ▸ hrel) hmOut
+
+private theorem eq_At_zero_array64 (out : BitVec 64) (n : Nat) (hn : 8 * n ≤ 2 ^ 64) :
+    Eq ((List.replicate (8 * n) 0).At out) = array64 out (List.replicate n 0#64) := by
+  rw [array64_eq_bytes64_At out (List.replicate n 0#64) (by simp; exact hn),
+    bytes64_replicate_zero]
+
+private theorem zero_ne_one64 : (0#64 : BitVec 64) ≠ 1#64 := by decide
+
+private theorem fiatBin_reject {n : Nat} {out pa pb : BitVec 64} {m : Mem 64} {Q : Post [i64]}
+    {in0 in1 : List UInt8} {R : Mem 64 → Prop} {InPred : List (BitVec 64) → Prop}
+    {Rel : List (BitVec 64) → List (BitVec 64) → List (BitVec 64) → Prop}
+    (hm : (Eq (in0.At pa) ⋆ Eq (in1.At pb) ⋆ Eq ((List.replicate (8 * n) 0).At out) ⋆ R) m)
+    (hQ : ∀ (rc : BitVec 64) (outBs : List UInt8) (m' : Mem 64),
+      outBs.length = 8 * n → (rc = 0#64 ∨ rc = 1#64) →
+      (rc = 0#64 → outBs = List.replicate (8 * n) 0) →
+      (rc = 1#64 ↔ in0.length = 8 * n ∧ in1.length = 8 * n ∧
+        InPred (decodeLimbs64 n in0) ∧ InPred (decodeLimbs64 n in1)) →
+      (rc = 1#64 → Rel (decodeLimbs64 n in0) (decodeLimbs64 n in1) (decodeLimbs64 n outBs)) →
+      (Eq (outBs.At out) ⋆ Eq (in0.At pa) ⋆ Eq (in1.At pb) ⋆ R) m' → Q (rc, ()) m')
+    (hfail : ¬ (in0.length = 8 * n ∧ in1.length = 8 * n ∧
+      InPred (decodeLimbs64 n in0) ∧ InPred (decodeLimbs64 n in1))) :
+    Q (0#64, ()) m :=
+  hQ 0#64 (List.replicate (8 * n) 0) m List.length_replicate (Or.inl rfl) (fun _ => rfl)
+    ⟨fun h => absurd h zero_ne_one64, fun h => absurd h hfail⟩
+    (fun h => absurd h zero_ne_one64) (sep_ac hm)
+
+private theorem fiatUnary_reject {n : Nat} {out pa : BitVec 64} {m : Mem 64} {Q : Post [i64]}
+    {in0 : List UInt8} {R : Mem 64 → Prop} {InPred : List (BitVec 64) → Prop}
+    {Rel : List (BitVec 64) → List (BitVec 64) → Prop}
+    (hm : (Eq (in0.At pa) ⋆ Eq ((List.replicate (8 * n) 0).At out) ⋆ R) m)
+    (hQ : ∀ (rc : BitVec 64) (outBs : List UInt8) (m' : Mem 64),
+      outBs.length = 8 * n → (rc = 0#64 ∨ rc = 1#64) →
+      (rc = 0#64 → outBs = List.replicate (8 * n) 0) →
+      (rc = 1#64 ↔ in0.length = 8 * n ∧ InPred (decodeLimbs64 n in0)) →
+      (rc = 1#64 → Rel (decodeLimbs64 n in0) (decodeLimbs64 n outBs)) →
+      (Eq (outBs.At out) ⋆ Eq (in0.At pa) ⋆ R) m' → Q (rc, ()) m')
+    (hfail : ¬ (in0.length = 8 * n ∧ InPred (decodeLimbs64 n in0))) :
+    Q (0#64, ()) m :=
+  hQ 0#64 (List.replicate (8 * n) 0) m List.length_replicate (Or.inl rfl) (fun _ => rfl)
+    ⟨fun h => absurd h zero_ne_one64, fun h => absurd h hfail⟩
+    (fun h => absurd h zero_ne_one64) (sep_ac hm)
+
+/-- Master WP theorem for any guarded binary `n`-limb wrapper (`fiatBinGuardLimbsBody`) directly
+against `fiatBinLimbsEnvSpec`. -/
+public theorem fiatBinGuardLimbs_wp (Γ : Env) (n : Nat) (hn : 8 * n < 2 ^ 64) (callee : Sym)
+    (guard : ∀ {V : Ty → Type} {L : List Ty → Type} {rs : List Ty},
+      V i64 → (Arg V .bool → Expr V L rs) → Expr V L rs)
+    (InPred : List (BitVec 64) → Prop)
+    (hGuard : ∀ {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+      {p : BitVec 64} {xs : List (BitVec 64)} {R : Mem 64 → Prop}
+      (k : Arg Val .bool → Expr Val Cont rs),
+      xs.length = n → (array64 p xs ⋆ R) m →
+      (∀ w : Arg Val .bool, (w.val = true ↔ InPred xs) → wp Γ Q X (k w) m) →
+      wp Γ Q X (guard p k) m)
+    (Rel : List (BitVec 64) → List (BitVec 64) → List (BitVec 64) → Prop)
+    (hCallee : ∀ args m Q,
+      binDisjointSpec n (fun as bs => InPred as ∧ InPred bs) Rel args m Q (fun _ _ _ _ => False) →
+      Γ callee [i64, i64, i64] [] args m Q (fun _ _ _ _ => False)) :
+    ∀ args m Q X, fiatBinLimbsEnvSpec n InPred Rel args m Q X →
+      Func.wp Γ (fiatBinGuardLimbsBody n callee guard) args m Q X := by
+  rintro ⟨out, pa, alen, pb, blen, ⟨⟩⟩ m Q X ⟨in0, in1, R, hle0, hle1, hm, rfl, rfl, hQ⟩
+  dsimp only [Func.wp, fiatBinGuardLimbsBody]; t_wp_unfold
+  refine ⟨fun hoka => ?_, fun hoka => fiatBin_reject hm hQ
+    (fun ⟨h, _⟩ => hoka ((bv64_ofNat_eq_iff hle0 hn).mpr h))⟩
+  have hlen0 : in0.length = 8 * n := (bv64_ofNat_eq_iff hle0 hn).mp hoka
+  refine ⟨fun hokb => ?_, fun hokb => fiatBin_reject hm hQ
+    (fun ⟨_, h, _⟩ => hokb ((bv64_ofNat_eq_iff hle1 hn).mpr h))⟩
+  have hlen1 : in1.length = 8 * n := (bv64_ofNat_eq_iff hle1 hn).mp hokb
+  have hAtA := eq_At_to_array64_n (p := pa) n (Nat.le_of_lt hn) hlen0
+  have hAtB := eq_At_to_array64_n (p := pb) n (Nat.le_of_lt hn) hlen1
+  have hAtOut := eq_At_zero_array64 out n (Nat.le_of_lt hn)
+  have hm' : (array64 out (List.replicate n 0#64) ⋆ array64 pa (decodeLimbs64 n in0) ⋆
+      array64 pb (decodeLimbs64 n in1) ⋆ R) m := by
+    rw [← hAtA, ← hAtB, ← hAtOut]; exact sep_ac hm
+  refine hGuard (R := array64 out (List.replicate n 0#64) ⋆
+      array64 pb (decodeLimbs64 n in1) ⋆ R) _
+    (decodeLimbs64_length n in0) (sep_ac hm') fun wA hwA => ?_
+  dsimp only [wp]
+  refine ⟨fun hbaT => ?_, fun hbaF => fiatBin_reject hm hQ
+    (fun ⟨_, _, h, _⟩ => Bool.false_ne_true (hbaF.symm.trans (hwA.mpr h)))⟩
+  refine hGuard (R := array64 out (List.replicate n 0#64) ⋆
+      array64 pa (decodeLimbs64 n in0) ⋆ R) _
+    (decodeLimbs64_length n in1) (sep_ac hm') fun wB hwB => ?_
+  dsimp only [wp]
+  exact ⟨fun hbbT => fiatBinCall_wp_aux hn hCallee hlen0 hlen1 hAtA hAtB hm'
+      (hwA.mp hbaT) (hwB.mp hbbT) hQ,
+    fun hbbF => fiatBin_reject hm hQ
+      (fun ⟨_, _, _, h⟩ => Bool.false_ne_true (hbbF.symm.trans (hwB.mpr h)))⟩
+
+/-- Master WP theorem for any guarded unary `n`-limb wrapper (`fiatUnaryGuardLimbsBody`) directly
+against `fiatUnaryLimbsEnvSpec`. -/
+public theorem fiatUnaryGuardLimbs_wp (Γ : Env) (n : Nat) (hn : 8 * n < 2 ^ 64) (callee : Sym)
+    (guard : ∀ {V : Ty → Type} {L : List Ty → Type} {rs : List Ty},
+      V i64 → (Arg V .bool → Expr V L rs) → Expr V L rs)
+    (InPred : List (BitVec 64) → Prop)
+    (hGuard : ∀ {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+      {p : BitVec 64} {xs : List (BitVec 64)} {R : Mem 64 → Prop}
+      (k : Arg Val .bool → Expr Val Cont rs),
+      xs.length = n → (array64 p xs ⋆ R) m →
+      (∀ w : Arg Val .bool, (w.val = true ↔ InPred xs) → wp Γ Q X (k w) m) →
+      wp Γ Q X (guard p k) m)
+    (Rel : List (BitVec 64) → List (BitVec 64) → Prop)
+    (hCallee : ∀ args m Q,
+      unaryDisjointSpec n InPred Rel args m Q (fun _ _ _ _ => False) →
+      Γ callee [i64, i64] [] args m Q (fun _ _ _ _ => False)) :
+    ∀ args m Q X, fiatUnaryLimbsEnvSpec n InPred Rel args m Q X →
+      Func.wp Γ (fiatUnaryGuardLimbsBody n callee guard) args m Q X := by
+  rintro ⟨out, pa, alen, ⟨⟩⟩ m Q X ⟨in0, R, hle0, hm, rfl, hQ⟩
+  dsimp only [Func.wp, fiatUnaryGuardLimbsBody]; t_wp_unfold
+  refine ⟨fun hoka => ?_, fun hoka => fiatUnary_reject hm hQ
+    (fun ⟨h, _⟩ => hoka ((bv64_ofNat_eq_iff hle0 hn).mpr h))⟩
+  have hlen0 : in0.length = 8 * n := (bv64_ofNat_eq_iff hle0 hn).mp hoka
+  have hAtA := eq_At_to_array64_n (p := pa) n (Nat.le_of_lt hn) hlen0
+  have hAtOut := eq_At_zero_array64 out n (Nat.le_of_lt hn)
+  have hm' : (array64 out (List.replicate n 0#64) ⋆ array64 pa (decodeLimbs64 n in0) ⋆ R) m := by
+    rw [← hAtA, ← hAtOut]; exact sep_ac hm
+  refine hGuard (R := array64 out (List.replicate n 0#64) ⋆ R) _
+    (decodeLimbs64_length n in0) (sep_ac hm') fun wA hwA => ?_
+  dsimp only [wp]
+  exact ⟨fun hbaT => fiatUnaryCall_wp_aux hn hCallee hlen0 hAtA hm' (hwA.mp hbaT) hQ,
+    fun hbaF => fiatUnary_reject hm hQ
+      (fun ⟨_, h⟩ => Bool.false_ne_true (hbaF.symm.trans (hwA.mpr h)))⟩
+
+/-- WP theorem for length-only binary `n`-limb wrappers (`fiatBinLenLimbsBody`). -/
+public theorem fiatBinLenLimbs_wp (Γ : Env) (n : Nat) (hn : 8 * n < 2 ^ 64) (callee : Sym)
+    (Rel : List (BitVec 64) → List (BitVec 64) → List (BitVec 64) → Prop)
+    (hCallee : ∀ args m Q,
+      binDisjointSpec n (fun _ _ => True) Rel args m Q (fun _ _ _ _ => False) →
+      Γ callee [i64, i64, i64] [] args m Q (fun _ _ _ _ => False)) :
+    ∀ args m Q X, fiatBinLimbsEnvSpec n (fun _ => True) Rel args m Q X →
+      Func.wp Γ (fiatBinLenLimbsBody n callee) args m Q X := by
+  rintro ⟨out, pa, alen, pb, blen, ⟨⟩⟩ m Q X ⟨in0, in1, R, hle0, hle1, hm, rfl, rfl, hQ⟩
+  dsimp only [Func.wp, fiatBinLenLimbsBody]; t_wp_unfold
+  refine ⟨fun hoka => ?_, fun hoka => fiatBin_reject (InPred := fun _ => True) hm hQ
+    (fun ⟨h, _⟩ => hoka ((bv64_ofNat_eq_iff hle0 hn).mpr h))⟩
+  have hlen0 : in0.length = 8 * n := (bv64_ofNat_eq_iff hle0 hn).mp hoka
+  refine ⟨fun hokb => ?_, fun hokb => fiatBin_reject (InPred := fun _ => True) hm hQ
+    (fun ⟨_, h, _⟩ => hokb ((bv64_ofNat_eq_iff hle1 hn).mpr h))⟩
+  have hlen1 : in1.length = 8 * n := (bv64_ofNat_eq_iff hle1 hn).mp hokb
+  have hAtA := eq_At_to_array64_n (p := pa) n (Nat.le_of_lt hn) hlen0
+  have hAtB := eq_At_to_array64_n (p := pb) n (Nat.le_of_lt hn) hlen1
+  have hAtOut := eq_At_zero_array64 out n (Nat.le_of_lt hn)
+  have hm' : (array64 out (List.replicate n 0#64) ⋆ array64 pa (decodeLimbs64 n in0) ⋆
+      array64 pb (decodeLimbs64 n in1) ⋆ R) m := by
+    rw [← hAtA, ← hAtB, ← hAtOut]; exact sep_ac hm
+  exact fiatBinCall_wp_aux (InPred := fun _ => True) hn
+    (by
+      rintro args m Q ⟨as, bs, out0, R, has, hbs, ho, _, hm0, hk⟩
+      exact hCallee args m Q ⟨as, bs, out0, R, has, hbs, ho, trivial, hm0, hk⟩)
+    hlen0 hlen1 hAtA hAtB hm' trivial trivial hQ
+
+/-- WP theorem for length-only unary `n`-limb wrappers (`fiatUnaryLenLimbsBody`). -/
+public theorem fiatUnaryLenLimbs_wp (Γ : Env) (n : Nat) (hn : 8 * n < 2 ^ 64) (callee : Sym)
+    (Rel : List (BitVec 64) → List (BitVec 64) → Prop)
+    (hCallee : ∀ args m Q,
+      unaryDisjointSpec n (fun _ => True) Rel args m Q (fun _ _ _ _ => False) →
+      Γ callee [i64, i64] [] args m Q (fun _ _ _ _ => False)) :
+    ∀ args m Q X, fiatUnaryLimbsEnvSpec n (fun _ => True) Rel args m Q X →
+      Func.wp Γ (fiatUnaryLenLimbsBody n callee) args m Q X := by
+  rintro ⟨out, pa, alen, ⟨⟩⟩ m Q X ⟨in0, R, hle0, hm, rfl, hQ⟩
+  dsimp only [Func.wp, fiatUnaryLenLimbsBody]; t_wp_unfold
+  refine ⟨fun hoka => ?_, fun hoka => fiatUnary_reject (InPred := fun _ => True) hm hQ
+    (fun ⟨h, _⟩ => hoka ((bv64_ofNat_eq_iff hle0 hn).mpr h))⟩
+  have hlen0 : in0.length = 8 * n := (bv64_ofNat_eq_iff hle0 hn).mp hoka
+  have hAtA := eq_At_to_array64_n (p := pa) n (Nat.le_of_lt hn) hlen0
+  have hAtOut := eq_At_zero_array64 out n (Nat.le_of_lt hn)
+  have hm' : (array64 out (List.replicate n 0#64) ⋆ array64 pa (decodeLimbs64 n in0) ⋆ R) m := by
+    rw [← hAtA, ← hAtOut]; exact sep_ac hm
+  exact fiatUnaryCall_wp_aux (InPred := fun _ => True) hn hCallee hlen0 hAtA hm' trivial hQ
+
+/-- `fiatBinLimbsEnvSpec`-level WP for per-limb bounded binary `n`-limb wrappers. -/
+public theorem fiatBinBoundsLimbs_envWp (Γ : Env) (n : Nat) (hn : 8 * n < 2 ^ 64) (callee : Sym)
+    (his : List (BitVec 64)) (hhisLen : his.length = n)
+    (InPred : List (BitVec 64) → Prop)
+    (hPred : ∀ xs (hlen : xs.length = n),
+      ((∀ (i : Nat) (h : i < xs.length), xs[i].toNat ≤ (his[i]'(by omega)).toNat) ↔ InPred xs))
+    (Rel : List (BitVec 64) → List (BitVec 64) → List (BitVec 64) → Prop)
+    (hCallee : ∀ args m Q,
+      binDisjointSpec n (fun as bs => InPred as ∧ InPred bs) Rel args m Q (fun _ _ _ _ => False) →
+      Γ callee [i64, i64, i64] [] args m Q (fun _ _ _ _ => False)) :
+    ∀ args m Q X, fiatBinLimbsEnvSpec n InPred Rel args m Q X →
+      Func.wp Γ (fiatBinBoundsLimbsBody n callee his) args m Q X :=
+  fiatBinGuardLimbs_wp Γ n hn callee _ InPred
+    (fun _ hlen hm hk => loadNK_spec hlen hm <|
+      checkLimbsBoundsK_spec his _ _ (by omega) fun b hb => hk (.var b) (hb.trans (hPred _ hlen)))
+    Rel hCallee
+
+/-- `fiatUnaryLimbsEnvSpec`-level WP for per-limb bounded unary `n`-limb wrappers. -/
+public theorem fiatUnaryBoundsLimbs_envWp (Γ : Env) (n : Nat) (hn : 8 * n < 2 ^ 64) (callee : Sym)
+    (his : List (BitVec 64)) (hhisLen : his.length = n)
+    (InPred : List (BitVec 64) → Prop)
+    (hPred : ∀ xs (hlen : xs.length = n),
+      ((∀ (i : Nat) (h : i < xs.length), xs[i].toNat ≤ (his[i]'(by omega)).toNat) ↔ InPred xs))
+    (Rel : List (BitVec 64) → List (BitVec 64) → Prop)
+    (hCallee : ∀ args m Q,
+      unaryDisjointSpec n InPred Rel args m Q (fun _ _ _ _ => False) →
+      Γ callee [i64, i64] [] args m Q (fun _ _ _ _ => False)) :
+    ∀ args m Q X, fiatUnaryLimbsEnvSpec n InPred Rel args m Q X →
+      Func.wp Γ (fiatUnaryBoundsLimbsBody n callee his) args m Q X :=
+  fiatUnaryGuardLimbs_wp Γ n hn callee _ InPred
+    (fun _ hlen hm hk => loadNK_spec hlen hm <|
+      checkLimbsBoundsK_spec his _ _ (by omega) fun b hb => hk (.var b) (hb.trans (hPred _ hlen)))
+    Rel hCallee
+
+/-- `fiatBinLimbsEnvSpec`-level WP for uniform-bound binary `n`-limb wrappers. -/
+public theorem fiatBinLeLimbs_envWp (Γ : Env) (n : Nat) (hn : 8 * n < 2 ^ 64) (callee : Sym)
+    (inHiBV : BitVec 64) (InPred : List (BitVec 64) → Prop)
+    (hPred : ∀ xs, xs.length = n → ((∀ x ∈ xs, x.toNat ≤ inHiBV.toNat) ↔ InPred xs))
+    (Rel : List (BitVec 64) → List (BitVec 64) → List (BitVec 64) → Prop)
+    (hCallee : ∀ args m Q,
+      binDisjointSpec n (fun as bs => InPred as ∧ InPred bs) Rel args m Q (fun _ _ _ _ => False) →
+      Γ callee [i64, i64, i64] [] args m Q (fun _ _ _ _ => False)) :
+    ∀ args m Q X, fiatBinLimbsEnvSpec n InPred Rel args m Q X →
+      Func.wp Γ (fiatBinLeLimbsBody n callee inHiBV) args m Q X :=
+  fiatBinGuardLimbs_wp Γ n hn callee _ InPred
+    (fun _ hlen hm hk => loadNK_spec hlen hm <|
+      checkLimbsLeK_spec inHiBV _ _ fun b hb => hk (.var b) (hb.trans (hPred _ hlen)))
+    Rel hCallee
+
+/-- `fiatUnaryLimbsEnvSpec`-level WP for uniform-bound unary `n`-limb wrappers. -/
+public theorem fiatUnaryLeLimbs_envWp (Γ : Env) (n : Nat) (hn : 8 * n < 2 ^ 64) (callee : Sym)
+    (inHiBV : BitVec 64) (InPred : List (BitVec 64) → Prop)
+    (hPred : ∀ xs, xs.length = n → ((∀ x ∈ xs, x.toNat ≤ inHiBV.toNat) ↔ InPred xs))
+    (Rel : List (BitVec 64) → List (BitVec 64) → Prop)
+    (hCallee : ∀ args m Q,
+      unaryDisjointSpec n InPred Rel args m Q (fun _ _ _ _ => False) →
+      Γ callee [i64, i64] [] args m Q (fun _ _ _ _ => False)) :
+    ∀ args m Q X, fiatUnaryLimbsEnvSpec n InPred Rel args m Q X →
+      Func.wp Γ (fiatUnaryLeLimbsBody n callee inHiBV) args m Q X :=
+  fiatUnaryGuardLimbs_wp Γ n hn callee _ InPred
+    (fun _ hlen hm hk => loadNK_spec hlen hm <|
+      checkLimbsLeK_spec inHiBV _ _ fun b hb => hk (.var b) (hb.trans (hPred _ hlen)))
+    Rel hCallee
+
+/-- `fiatBinLimbsEnvSpec`-level WP for 4-limb `< P` binary wrappers. -/
+public theorem fiatBinLt4Limbs_envWp (Γ : Env) {c0 c1 c2 c3 : BitVec 64} {P : Nat}
+    (hP : limbsVal [c0, c1, c2, c3] = P) (callee : Sym)
+    (Rel : List (BitVec 64) → List (BitVec 64) → List (BitVec 64) → Prop)
+    (hCallee : ∀ args m Q,
+      binDisjointSpec 4 (fun as bs => limbsVal as < P ∧ limbsVal bs < P) Rel args m Q
+        (fun _ _ _ _ => False) →
+      Γ callee [i64, i64, i64] [] args m Q (fun _ _ _ _ => False)) :
+    ∀ args m Q X, fiatBinLimbsEnvSpec 4 (fun xs => limbsVal xs < P) Rel args m Q X →
+      Func.wp Γ (fiatBinLt4LimbsBody c0 c1 c2 c3 callee) args m Q X :=
+  fiatBinGuardLimbs_wp Γ 4 (by decide) callee _ (fun xs => limbsVal xs < P)
+    (fun _ hlen hm hk => by
+      obtain ⟨x0, x1, x2, x3, rfl⟩ := list4_bv_eq hlen
+      exact load4K_spec x0 x1 x2 x3 hm <|
+        ltLimbs4K_spec hP x0 x1 x2 x3 _ fun w hw => hk (.var w) hw)
+    Rel hCallee
+
+/-- `fiatUnaryLimbsEnvSpec`-level WP for 4-limb `< P` unary wrappers. -/
+public theorem fiatUnaryLt4Limbs_envWp (Γ : Env) {c0 c1 c2 c3 : BitVec 64} {P : Nat}
+    (hP : limbsVal [c0, c1, c2, c3] = P) (callee : Sym)
+    (Rel : List (BitVec 64) → List (BitVec 64) → Prop)
+    (hCallee : ∀ args m Q,
+      unaryDisjointSpec 4 (fun as => limbsVal as < P) Rel args m Q (fun _ _ _ _ => False) →
+      Γ callee [i64, i64] [] args m Q (fun _ _ _ _ => False)) :
+    ∀ args m Q X, fiatUnaryLimbsEnvSpec 4 (fun xs => limbsVal xs < P) Rel args m Q X →
+      Func.wp Γ (fiatUnaryLt4LimbsBody c0 c1 c2 c3 callee) args m Q X :=
+  fiatUnaryGuardLimbs_wp Γ 4 (by decide) callee _ (fun xs => limbsVal xs < P)
+    (fun _ hlen hm hk => by
+      obtain ⟨x0, x1, x2, x3, rfl⟩ := list4_bv_eq hlen
+      exact load4K_spec x0 x1 x2 x3 hm <|
+        ltLimbs4K_spec hP x0 x1 x2 x3 _ fun w hw => hk (.var w) hw)
+    Rel hCallee
 
 public theorem fiatBinBoundsLimbs_wp (Γ : Env) (n : Nat) (hn : 8 * n < 2 ^ 64) (callee : Sym)
     (his : List (BitVec 64)) (hhisLen : his.length = n)
@@ -581,70 +1093,10 @@ public theorem fiatBinBoundsLimbs_wp (Γ : Env) (n : Nat) (hn : 8 * n < 2 ^ 64) 
         InPred (decodeLimbs64 n in0) ∧ InPred (decodeLimbs64 n in1)) →
       (rc = 1#64 → Rel (decodeLimbs64 n in0) (decodeLimbs64 n in1) (decodeLimbs64 n outBs)) →
       (Eq (outBs.At out) ⋆ Eq (in0.At pa) ⋆ Eq (in1.At pb) ⋆ R) m' → Q (rc, ()) m') :
-    Func.wp Γ (fiatBinBoundsLimbsBody n callee his) (out, pa, alen, pb, blen, ()) m Q X := by
-  subst halen; subst hblen
-  dsimp only [Func.wp, fiatBinBoundsLimbsBody]; t_wp_unfold
-  refine ⟨fun hoka => ?_, fun hoka => ?_⟩
-  · have hlen0 : in0.length = 8 * n := (bv64_ofNat_eq_iff hle0 hn).mp hoka
-    refine ⟨fun hokb => ?_, fun hokb => ?_⟩
-    · have hlen1 : in1.length = 8 * n := (bv64_ofNat_eq_iff hle1 hn).mp hokb
-      have hAtA := eq_At_to_array64_n (p := pa) n (Nat.le_of_lt hn) hlen0
-      have hAtB := eq_At_to_array64_n (p := pb) n (Nat.le_of_lt hn) hlen1
-      let out0 : List (BitVec 64) := List.replicate n 0#64
-      have hout0 : out0.length = n := List.length_replicate
-      have hAtOut : Eq ((List.replicate (8 * n) 0).At out) = array64 out out0 := by
-        rw [array64_eq_bytes64_At out out0 (by rw [hout0]; exact Nat.le_of_lt hn),
-          bytes64_replicate_zero]
-      have hm' : (array64 out out0 ⋆ array64 pa (decodeLimbs64 n in0) ⋆
-          array64 pb (decodeLimbs64 n in1) ⋆ R) m := by
-        rw [← hAtA, ← hAtB, ← hAtOut]; exact sep_ac hm
-      have hdecA := decodeLimbs64_length n in0
-      have hdecB := decodeLimbs64_length n in1
-      refine loadNK_spec hdecA
-        (R := array64 out out0 ⋆ array64 pb (decodeLimbs64 n in1) ⋆ R) (sep_ac hm') ?_
-      refine checkLimbsBoundsK_spec his _ _ (by omega) fun ba hba => ?_
-      t_wp_unfold
-      refine ⟨fun hbaT => ?_, fun hbaF => ?_⟩
-      · have hboundA : InPred (decodeLimbs64 n in0) := (hPred _ hdecA).mp (hba.mp hbaT)
-        refine loadNK_spec hdecB
-          (R := array64 out out0 ⋆ array64 pa (decodeLimbs64 n in0) ⋆ R) (sep_ac hm') ?_
-        refine checkLimbsBoundsK_spec his _ _ (by omega) fun bb hbb => ?_
-        t_wp_unfold
-        refine ⟨fun hbbT => ?_, fun hbbF => ?_⟩
-        · have hboundB : InPred (decodeLimbs64 n in1) := (hPred _ hdecB).mp (hbb.mp hbbT)
-          dsimp only [fiatCallVoid3K, wp, vals, Arg.val]
-          refine ⟨_, fun _ _ _ _ => False, hCallee (out, pa, pb, ()) m _ _
-            ⟨decodeLimbs64 n in0, decodeLimbs64 n in1, out0, R,
-              hdecA, hdecB, hout0, ⟨hboundA, hboundB⟩, hm', fun rs m' hrs hrel hm'' => ?_⟩,
-            fun _ m' hp => hp, fun _ _ _ _ hx => nomatch hx⟩
-          have hAtRs : array64 out rs = Eq ((bytes64 rs).At out) :=
-            array64_eq_bytes64_At out rs (by omega)
-          have hmOut : (Eq ((bytes64 rs).At out) ⋆ Eq (in0.At pa) ⋆ Eq (in1.At pb) ⋆ R) m' := by
-            rw [← hAtRs, hAtA, hAtB]; exact sep_ac hm''
-          have hdec : decodeLimbs64 n (bytes64 rs) = rs := by
-            simpa [hrs] using decodeLimbs64_bytes64 rs
-          exact hQ 1#64 (bytes64 rs) m' (by rw [bytes64_length, hrs]) (Or.inr rfl)
-            (fun h => absurd h (by decide))
-            ⟨fun _ => ⟨hlen0, hlen1, hboundA, hboundB⟩, fun _ => rfl⟩
-            (fun _ => hdec.symm ▸ hrel) hmOut
-        · have hnb : ¬ InPred (decodeLimbs64 n in1) := fun h =>
-            Bool.false_ne_true (hbbF.symm.trans (hbb.mpr ((hPred _ hdecB).mpr h)))
-          exact hQ 0#64 (List.replicate (8 * n) 0) m List.length_replicate (Or.inl rfl)
-            (fun _ => rfl) ⟨fun h => absurd h (by decide), fun ⟨_, _, _, h⟩ => absurd h hnb⟩
-            (fun h => absurd h (by decide)) (sep_ac hm)
-      · have hna : ¬ InPred (decodeLimbs64 n in0) := fun h =>
-          Bool.false_ne_true (hbaF.symm.trans (hba.mpr ((hPred _ hdecA).mpr h)))
-        exact hQ 0#64 (List.replicate (8 * n) 0) m List.length_replicate (Or.inl rfl)
-          (fun _ => rfl) ⟨fun h => absurd h (by decide), fun ⟨_, _, h, _⟩ => absurd h hna⟩
-          (fun h => absurd h (by decide)) (sep_ac hm)
-    · have hne1 : in1.length ≠ 8 * n := fun h => hokb ((bv64_ofNat_eq_iff hle1 hn).mpr h)
-      exact hQ 0#64 (List.replicate (8 * n) 0) m List.length_replicate (Or.inl rfl) (fun _ => rfl)
-        ⟨fun h => absurd h (by decide), fun ⟨_, h, _⟩ => absurd h hne1⟩
-        (fun h => absurd h (by decide)) (sep_ac hm)
-  · have hne0 : in0.length ≠ 8 * n := fun h => hoka ((bv64_ofNat_eq_iff hle0 hn).mpr h)
-    exact hQ 0#64 (List.replicate (8 * n) 0) m List.length_replicate (Or.inl rfl) (fun _ => rfl)
-      ⟨fun h => absurd h (by decide), fun ⟨h, _⟩ => absurd h hne0⟩
-      (fun h => absurd h (by decide)) (sep_ac hm)
+    Func.wp Γ (fiatBinBoundsLimbsBody n callee his) (out, pa, alen, pb, blen, ()) m Q X :=
+  fiatBinBoundsLimbs_envWp Γ n hn callee his hhisLen InPred hPred Rel
+    (fun args m0 Q0 => hCallee args m0 Q0 _) _ m Q X
+    ⟨in0, in1, R, hle0, hle1, hm, halen, hblen, hQ⟩
 
 public theorem fiatUnaryBoundsLimbs_wp (Γ : Env) (n : Nat) (hn : 8 * n < 2 ^ 64) (callee : Sym)
     (his : List (BitVec 64)) (hhisLen : his.length = n)
@@ -665,47 +1117,10 @@ public theorem fiatUnaryBoundsLimbs_wp (Γ : Env) (n : Nat) (hn : 8 * n < 2 ^ 64
       (rc = 1#64 ↔ in0.length = 8 * n ∧ InPred (decodeLimbs64 n in0)) →
       (rc = 1#64 → Rel (decodeLimbs64 n in0) (decodeLimbs64 n outBs)) →
       (Eq (outBs.At out) ⋆ Eq (in0.At pa) ⋆ R) m' → Q (rc, ()) m') :
-    Func.wp Γ (fiatUnaryBoundsLimbsBody n callee his) (out, pa, alen, ()) m Q X := by
-  subst halen
-  dsimp only [Func.wp, fiatUnaryBoundsLimbsBody]; t_wp_unfold
-  refine ⟨fun hoka => ?_, fun hoka => ?_⟩
-  · have hlen0 : in0.length = 8 * n := (bv64_ofNat_eq_iff hle0 hn).mp hoka
-    have hAtA := eq_At_to_array64_n (p := pa) n (Nat.le_of_lt hn) hlen0
-    let out0 : List (BitVec 64) := List.replicate n 0#64
-    have hout0 : out0.length = n := List.length_replicate
-    have hAtOut : Eq ((List.replicate (8 * n) 0).At out) = array64 out out0 := by
-      rw [array64_eq_bytes64_At out out0 (by rw [hout0]; exact Nat.le_of_lt hn),
-        bytes64_replicate_zero]
-    have hm' : (array64 out out0 ⋆ array64 pa (decodeLimbs64 n in0) ⋆ R) m := by
-      rw [← hAtA, ← hAtOut]; exact sep_ac hm
-    have hdecA := decodeLimbs64_length n in0
-    refine loadNK_spec hdecA (R := array64 out out0 ⋆ R) (sep_ac hm') ?_
-    refine checkLimbsBoundsK_spec his _ _ (by omega) fun ba hba => ?_
-    t_wp_unfold
-    refine ⟨fun hbaT => ?_, fun hbaF => ?_⟩
-    · have hboundA : InPred (decodeLimbs64 n in0) := (hPred _ hdecA).mp (hba.mp hbaT)
-      dsimp only [fiatCallVoid2K, wp, vals, Arg.val]
-      refine ⟨_, fun _ _ _ _ => False, hCallee (out, pa, ()) m _ _
-        ⟨decodeLimbs64 n in0, out0, R, hdecA, hout0, hboundA, hm', fun rs m' hrs hrel hm'' => ?_⟩,
-        fun _ m' hp => hp, fun _ _ _ _ hx => nomatch hx⟩
-      have hAtRs : array64 out rs = Eq ((bytes64 rs).At out) :=
-        array64_eq_bytes64_At out rs (by omega)
-      have hmOut : (Eq ((bytes64 rs).At out) ⋆ Eq (in0.At pa) ⋆ R) m' := by
-        rw [← hAtRs, hAtA]; exact sep_ac hm''
-      have hdec : decodeLimbs64 n (bytes64 rs) = rs := by
-        simpa [hrs] using decodeLimbs64_bytes64 rs
-      exact hQ 1#64 (bytes64 rs) m' (by rw [bytes64_length, hrs]) (Or.inr rfl)
-        (fun h => absurd h (by decide)) ⟨fun _ => ⟨hlen0, hboundA⟩, fun _ => rfl⟩
-        (fun _ => hdec.symm ▸ hrel) hmOut
-    · have hna : ¬ InPred (decodeLimbs64 n in0) := fun h =>
-        Bool.false_ne_true (hbaF.symm.trans (hba.mpr ((hPred _ hdecA).mpr h)))
-      exact hQ 0#64 (List.replicate (8 * n) 0) m List.length_replicate (Or.inl rfl) (fun _ => rfl)
-        ⟨fun h => absurd h (by decide), fun ⟨_, h⟩ => absurd h hna⟩
-        (fun h => absurd h (by decide)) (sep_ac hm)
-  · have hne0 : in0.length ≠ 8 * n := fun h => hoka ((bv64_ofNat_eq_iff hle0 hn).mpr h)
-    exact hQ 0#64 (List.replicate (8 * n) 0) m List.length_replicate (Or.inl rfl) (fun _ => rfl)
-      ⟨fun h => absurd h (by decide), fun ⟨h, _⟩ => absurd h hne0⟩
-      (fun h => absurd h (by decide)) (sep_ac hm)
+    Func.wp Γ (fiatUnaryBoundsLimbsBody n callee his) (out, pa, alen, ()) m Q X :=
+  fiatUnaryBoundsLimbs_envWp Γ n hn callee his hhisLen InPred hPred Rel
+    (fun args m0 Q0 => hCallee args m0 Q0 _) _ m Q X
+    ⟨in0, R, hle0, hm, halen, hQ⟩
 
 public theorem fiatBinLeLimbs_wp (Γ : Env) (n : Nat) (hn : 8 * n < 2 ^ 64) (callee : Sym)
     (inHiBV : BitVec 64) (InPred : List (BitVec 64) → Prop)
@@ -726,70 +1141,10 @@ public theorem fiatBinLeLimbs_wp (Γ : Env) (n : Nat) (hn : 8 * n < 2 ^ 64) (cal
         InPred (decodeLimbs64 n in0) ∧ InPred (decodeLimbs64 n in1)) →
       (rc = 1#64 → Rel (decodeLimbs64 n in0) (decodeLimbs64 n in1) (decodeLimbs64 n outBs)) →
       (Eq (outBs.At out) ⋆ Eq (in0.At pa) ⋆ Eq (in1.At pb) ⋆ R) m' → Q (rc, ()) m') :
-    Func.wp Γ (fiatBinLeLimbsBody n callee inHiBV) (out, pa, alen, pb, blen, ()) m Q X := by
-  subst halen; subst hblen
-  dsimp only [Func.wp, fiatBinLeLimbsBody]; t_wp_unfold
-  refine ⟨fun hoka => ?_, fun hoka => ?_⟩
-  · have hlen0 : in0.length = 8 * n := (bv64_ofNat_eq_iff hle0 hn).mp hoka
-    refine ⟨fun hokb => ?_, fun hokb => ?_⟩
-    · have hlen1 : in1.length = 8 * n := (bv64_ofNat_eq_iff hle1 hn).mp hokb
-      have hAtA := eq_At_to_array64_n (p := pa) n (Nat.le_of_lt hn) hlen0
-      have hAtB := eq_At_to_array64_n (p := pb) n (Nat.le_of_lt hn) hlen1
-      let out0 : List (BitVec 64) := List.replicate n 0#64
-      have hout0 : out0.length = n := List.length_replicate
-      have hAtOut : Eq ((List.replicate (8 * n) 0).At out) = array64 out out0 := by
-        rw [array64_eq_bytes64_At out out0 (by rw [hout0]; exact Nat.le_of_lt hn),
-          bytes64_replicate_zero]
-      have hm' : (array64 out out0 ⋆ array64 pa (decodeLimbs64 n in0) ⋆
-          array64 pb (decodeLimbs64 n in1) ⋆ R) m := by
-        rw [← hAtA, ← hAtB, ← hAtOut]; exact sep_ac hm
-      have hdecA := decodeLimbs64_length n in0
-      have hdecB := decodeLimbs64_length n in1
-      refine loadNK_spec hdecA
-        (R := array64 out out0 ⋆ array64 pb (decodeLimbs64 n in1) ⋆ R) (sep_ac hm') ?_
-      refine checkLimbsLeK_spec inHiBV _ _ fun ba hba => ?_
-      t_wp_unfold
-      refine ⟨fun hbaT => ?_, fun hbaF => ?_⟩
-      · have hboundA : InPred (decodeLimbs64 n in0) := (hPred _ hdecA).mp (hba.mp hbaT)
-        refine loadNK_spec hdecB
-          (R := array64 out out0 ⋆ array64 pa (decodeLimbs64 n in0) ⋆ R) (sep_ac hm') ?_
-        refine checkLimbsLeK_spec inHiBV _ _ fun bb hbb => ?_
-        t_wp_unfold
-        refine ⟨fun hbbT => ?_, fun hbbF => ?_⟩
-        · have hboundB : InPred (decodeLimbs64 n in1) := (hPred _ hdecB).mp (hbb.mp hbbT)
-          dsimp only [fiatCallVoid3K, wp, vals, Arg.val]
-          refine ⟨_, fun _ _ _ _ => False, hCallee (out, pa, pb, ()) m _ _
-            ⟨decodeLimbs64 n in0, decodeLimbs64 n in1, out0, R,
-              hdecA, hdecB, hout0, ⟨hboundA, hboundB⟩, hm', fun rs m' hrs hrel hm'' => ?_⟩,
-            fun _ m' hp => hp, fun _ _ _ _ hx => nomatch hx⟩
-          have hAtRs : array64 out rs = Eq ((bytes64 rs).At out) :=
-            array64_eq_bytes64_At out rs (by omega)
-          have hmOut : (Eq ((bytes64 rs).At out) ⋆ Eq (in0.At pa) ⋆ Eq (in1.At pb) ⋆ R) m' := by
-            rw [← hAtRs, hAtA, hAtB]; exact sep_ac hm''
-          have hdec : decodeLimbs64 n (bytes64 rs) = rs := by
-            simpa [hrs] using decodeLimbs64_bytes64 rs
-          exact hQ 1#64 (bytes64 rs) m' (by rw [bytes64_length, hrs]) (Or.inr rfl)
-            (fun h => absurd h (by decide))
-            ⟨fun _ => ⟨hlen0, hlen1, hboundA, hboundB⟩, fun _ => rfl⟩
-            (fun _ => hdec.symm ▸ hrel) hmOut
-        · have hnb : ¬ InPred (decodeLimbs64 n in1) := fun h =>
-            Bool.false_ne_true (hbbF.symm.trans (hbb.mpr ((hPred _ hdecB).mpr h)))
-          exact hQ 0#64 (List.replicate (8 * n) 0) m List.length_replicate (Or.inl rfl)
-            (fun _ => rfl) ⟨fun h => absurd h (by decide), fun ⟨_, _, _, h⟩ => absurd h hnb⟩
-            (fun h => absurd h (by decide)) (sep_ac hm)
-      · have hna : ¬ InPred (decodeLimbs64 n in0) := fun h =>
-          Bool.false_ne_true (hbaF.symm.trans (hba.mpr ((hPred _ hdecA).mpr h)))
-        exact hQ 0#64 (List.replicate (8 * n) 0) m List.length_replicate (Or.inl rfl)
-          (fun _ => rfl) ⟨fun h => absurd h (by decide), fun ⟨_, _, h, _⟩ => absurd h hna⟩
-          (fun h => absurd h (by decide)) (sep_ac hm)
-    · have hne1 : in1.length ≠ 8 * n := fun h => hokb ((bv64_ofNat_eq_iff hle1 hn).mpr h)
-      exact hQ 0#64 (List.replicate (8 * n) 0) m List.length_replicate (Or.inl rfl) (fun _ => rfl)
-        ⟨fun h => absurd h (by decide), fun ⟨_, h, _⟩ => absurd h hne1⟩
-        (fun h => absurd h (by decide)) (sep_ac hm)
-  · have hne0 : in0.length ≠ 8 * n := fun h => hoka ((bv64_ofNat_eq_iff hle0 hn).mpr h)
-    exact hQ 0#64 (List.replicate (8 * n) 0) m List.length_replicate (Or.inl rfl) (fun _ => rfl)
-      ⟨fun h => absurd h (by decide), fun ⟨h, _⟩ => absurd h hne0⟩
-      (fun h => absurd h (by decide)) (sep_ac hm)
+    Func.wp Γ (fiatBinLeLimbsBody n callee inHiBV) (out, pa, alen, pb, blen, ()) m Q X :=
+  fiatBinLeLimbs_envWp Γ n hn callee inHiBV InPred hPred Rel
+    (fun args m0 Q0 => hCallee args m0 Q0 _) _ m Q X
+    ⟨in0, in1, R, hle0, hle1, hm, halen, hblen, hQ⟩
 
 public theorem fiatUnaryLeLimbs_wp (Γ : Env) (n : Nat) (hn : 8 * n < 2 ^ 64) (callee : Sym)
     (inHiBV : BitVec 64) (InPred : List (BitVec 64) → Prop)
@@ -808,47 +1163,10 @@ public theorem fiatUnaryLeLimbs_wp (Γ : Env) (n : Nat) (hn : 8 * n < 2 ^ 64) (c
       (rc = 1#64 ↔ in0.length = 8 * n ∧ InPred (decodeLimbs64 n in0)) →
       (rc = 1#64 → Rel (decodeLimbs64 n in0) (decodeLimbs64 n outBs)) →
       (Eq (outBs.At out) ⋆ Eq (in0.At pa) ⋆ R) m' → Q (rc, ()) m') :
-    Func.wp Γ (fiatUnaryLeLimbsBody n callee inHiBV) (out, pa, alen, ()) m Q X := by
-  subst halen
-  dsimp only [Func.wp, fiatUnaryLeLimbsBody]; t_wp_unfold
-  refine ⟨fun hoka => ?_, fun hoka => ?_⟩
-  · have hlen0 : in0.length = 8 * n := (bv64_ofNat_eq_iff hle0 hn).mp hoka
-    have hAtA := eq_At_to_array64_n (p := pa) n (Nat.le_of_lt hn) hlen0
-    let out0 : List (BitVec 64) := List.replicate n 0#64
-    have hout0 : out0.length = n := List.length_replicate
-    have hAtOut : Eq ((List.replicate (8 * n) 0).At out) = array64 out out0 := by
-      rw [array64_eq_bytes64_At out out0 (by rw [hout0]; exact Nat.le_of_lt hn),
-        bytes64_replicate_zero]
-    have hm' : (array64 out out0 ⋆ array64 pa (decodeLimbs64 n in0) ⋆ R) m := by
-      rw [← hAtA, ← hAtOut]; exact sep_ac hm
-    have hdecA := decodeLimbs64_length n in0
-    refine loadNK_spec hdecA (R := array64 out out0 ⋆ R) (sep_ac hm') ?_
-    refine checkLimbsLeK_spec inHiBV _ _ fun ba hba => ?_
-    t_wp_unfold
-    refine ⟨fun hbaT => ?_, fun hbaF => ?_⟩
-    · have hboundA : InPred (decodeLimbs64 n in0) := (hPred _ hdecA).mp (hba.mp hbaT)
-      dsimp only [fiatCallVoid2K, wp, vals, Arg.val]
-      refine ⟨_, fun _ _ _ _ => False, hCallee (out, pa, ()) m _ _
-        ⟨decodeLimbs64 n in0, out0, R, hdecA, hout0, hboundA, hm', fun rs m' hrs hrel hm'' => ?_⟩,
-        fun _ m' hp => hp, fun _ _ _ _ hx => nomatch hx⟩
-      have hAtRs : array64 out rs = Eq ((bytes64 rs).At out) :=
-        array64_eq_bytes64_At out rs (by omega)
-      have hmOut : (Eq ((bytes64 rs).At out) ⋆ Eq (in0.At pa) ⋆ R) m' := by
-        rw [← hAtRs, hAtA]; exact sep_ac hm''
-      have hdec : decodeLimbs64 n (bytes64 rs) = rs := by
-        simpa [hrs] using decodeLimbs64_bytes64 rs
-      exact hQ 1#64 (bytes64 rs) m' (by rw [bytes64_length, hrs]) (Or.inr rfl)
-        (fun h => absurd h (by decide)) ⟨fun _ => ⟨hlen0, hboundA⟩, fun _ => rfl⟩
-        (fun _ => hdec.symm ▸ hrel) hmOut
-    · have hna : ¬ InPred (decodeLimbs64 n in0) := fun h =>
-        Bool.false_ne_true (hbaF.symm.trans (hba.mpr ((hPred _ hdecA).mpr h)))
-      exact hQ 0#64 (List.replicate (8 * n) 0) m List.length_replicate (Or.inl rfl) (fun _ => rfl)
-        ⟨fun h => absurd h (by decide), fun ⟨_, h⟩ => absurd h hna⟩
-        (fun h => absurd h (by decide)) (sep_ac hm)
-  · have hne0 : in0.length ≠ 8 * n := fun h => hoka ((bv64_ofNat_eq_iff hle0 hn).mpr h)
-    exact hQ 0#64 (List.replicate (8 * n) 0) m List.length_replicate (Or.inl rfl) (fun _ => rfl)
-      ⟨fun h => absurd h (by decide), fun ⟨h, _⟩ => absurd h hne0⟩
-      (fun h => absurd h (by decide)) (sep_ac hm)
+    Func.wp Γ (fiatUnaryLeLimbsBody n callee inHiBV) (out, pa, alen, ()) m Q X :=
+  fiatUnaryLeLimbs_envWp Γ n hn callee inHiBV InPred hPred Rel
+    (fun args m0 Q0 => hCallee args m0 Q0 _) _ m Q X
+    ⟨in0, R, hle0, hm, halen, hQ⟩
 
 public theorem fiatBinLt4Limbs_wp (Γ : Env) {c0 c1 c2 c3 : BitVec 64} {P : Nat}
     (hP : limbsVal [c0, c1, c2, c3] = P) (callee : Sym)
@@ -874,69 +1192,19 @@ public theorem fiatBinLt4Limbs_wp (Γ : Env) {c0 c1 c2 c3 : BitVec 64} {P : Nat}
       (rc = 1#64 → Rel (decodeLimbs64 4 in0) (decodeLimbs64 4 in1) (decodeLimbs64 4 outBs)) →
       (Eq (outBs.At out) ⋆ Eq (in0.At pa) ⋆ Eq (in1.At pb) ⋆ R) m' → Q (rc, ()) m') :
     Func.wp Γ (fiatBinLt4LimbsBody c0 c1 c2 c3 callee) (out, pa, alen, pb, blen, ()) m Q X := by
-  subst halen; subst hblen
-  dsimp only [Func.wp, fiatBinLt4LimbsBody]; t_wp_unfold
-  refine ⟨fun hoka => ?_, fun hoka => ?_⟩
-  · have hlen0 : in0.length = 32 := (bv64_ofNat_eq_iff hle0 (by decide)).mp hoka
-    refine ⟨fun hokb => ?_, fun hokb => ?_⟩
-    · have hlen1 : in1.length = 32 := (bv64_ofNat_eq_iff hle1 (by decide)).mp hokb
-      have hAtA := eq_At_to_array64_n (p := pa) 4 (by decide) hlen0
-      have hAtB := eq_At_to_array64_n (p := pb) 4 (by decide) hlen1
-      have hvalA := limbsVal_decodeLimbs64 (n := 4) hlen0
-      have hvalB := limbsVal_decodeLimbs64 (n := 4) hlen1
-      obtain ⟨a0, a1, a2, a3, hdecA⟩ := list4_bv_eq (decodeLimbs64_length 4 in0)
-      obtain ⟨b0, b1, b2, b3, hdecB⟩ := list4_bv_eq (decodeLimbs64_length 4 in1)
-      let out0 : List (BitVec 64) := List.replicate 4 0#64
-      have hout0 : out0.length = 4 := List.length_replicate
-      have hAtOut : Eq ((List.replicate 32 0).At out) = array64 out out0 := by
-        rw [array64_eq_bytes64_At out out0 (by simp [out0]), bytes64_replicate_zero]
-      have hm' : (array64 out out0 ⋆ array64 pa [a0, a1, a2, a3] ⋆
-          array64 pb [b0, b1, b2, b3] ⋆ R) m := by
-        rw [← hdecA, ← hdecB, ← hAtA, ← hAtB, ← hAtOut]; exact sep_ac hm
-      refine load4K_spec a0 a1 a2 a3 (R := array64 out out0 ⋆ array64 pb _ ⋆ R) (sep_ac hm') ?_
-      refine ltLimbs4K_spec hP a0 a1 a2 a3 _ fun wA hwA => ?_
-      t_wp_unfold
-      refine ⟨fun hta => ?_, fun hta => ?_⟩
-      · have haLt : limbsVal [a0, a1, a2, a3] < P := hwA.mp hta
-        refine load4K_spec b0 b1 b2 b3 (R := array64 out out0 ⋆ array64 pa _ ⋆ R) (sep_ac hm') ?_
-        refine ltLimbs4K_spec hP b0 b1 b2 b3 _ fun wB hwB => ?_
-        t_wp_unfold
-        refine ⟨fun htb => ?_, fun htb => ?_⟩
-        · have hbLt : limbsVal [b0, b1, b2, b3] < P := hwB.mp htb
-          dsimp only [fiatCallVoid3K, wp, vals, Arg.val]
-          refine ⟨_, fun _ _ _ _ => False,
-            hCallee [a0, a1, a2, a3] [b0, b1, b2, b3] out0 R out pa pb m _
-              rfl rfl hout0 haLt hbLt hm' (fun rs m' hrs hrel hm'' => ?_),
-            fun _ m' hp => hp, fun _ _ _ _ hx => nomatch hx⟩
-          have hAtRs : array64 out rs = Eq ((bytes64 rs).At out) :=
-            array64_eq_bytes64_At out rs (by omega)
-          have hmOut : (Eq ((bytes64 rs).At out) ⋆ Eq (in0.At pa) ⋆ Eq (in1.At pb) ⋆ R) m' := by
-            rw [hAtRs, ← hdecA, ← hdecB, ← hAtA, ← hAtB] at hm''; exact hm''
-          have hdecRs : decodeLimbs64 4 (bytes64 rs) = rs := by
-            simpa [hrs] using decodeLimbs64_bytes64 rs
-          rw [← hdecA] at haLt hrel; rw [← hdecB] at hbLt hrel
-          exact hQ 1#64 (bytes64 rs) m' (by rw [bytes64_length, hrs]) (Or.inr rfl)
-            (fun h => absurd h (by decide))
-            ⟨fun _ => ⟨hlen0, hlen1, hvalA ▸ haLt, hvalB ▸ hbLt⟩, fun _ => rfl⟩
-            (fun _ => hdecRs.symm ▸ hrel) hmOut
-        · have hbGe : ¬ littleEndian in1 < P := fun h =>
-            Bool.false_ne_true (htb.symm.trans (hwB.mpr (hdecB ▸ hvalB.symm ▸ h)))
-          exact hQ 0#64 (List.replicate 32 0) m List.length_replicate (Or.inl rfl) (fun _ => rfl)
-            ⟨fun h => absurd h (by decide), fun ⟨_, _, _, h⟩ => absurd h hbGe⟩
-            (fun h => absurd h (by decide)) (sep_ac hm)
-      · have haGe : ¬ littleEndian in0 < P := fun h =>
-          Bool.false_ne_true (hta.symm.trans (hwA.mpr (hdecA ▸ hvalA.symm ▸ h)))
-        exact hQ 0#64 (List.replicate 32 0) m List.length_replicate (Or.inl rfl) (fun _ => rfl)
-          ⟨fun h => absurd h (by decide), fun ⟨_, _, h, _⟩ => absurd h haGe⟩
-          (fun h => absurd h (by decide)) (sep_ac hm)
-    · have hne1 : in1.length ≠ 32 := fun h => hokb ((bv64_ofNat_eq_iff hle1 (by decide)).mpr h)
-      exact hQ 0#64 (List.replicate 32 0) m List.length_replicate (Or.inl rfl) (fun _ => rfl)
-        ⟨fun h => absurd h (by decide), fun ⟨_, h, _⟩ => absurd h hne1⟩
-        (fun h => absurd h (by decide)) (sep_ac hm)
-  · have hne0 : in0.length ≠ 32 := fun h => hoka ((bv64_ofNat_eq_iff hle0 (by decide)).mpr h)
-    exact hQ 0#64 (List.replicate 32 0) m List.length_replicate (Or.inl rfl) (fun _ => rfl)
-      ⟨fun h => absurd h (by decide), fun ⟨h, _⟩ => absurd h hne0⟩
-      (fun h => absurd h (by decide)) (sep_ac hm)
+  refine fiatBinLt4Limbs_envWp Γ hP callee Rel ?_ _ m Q X
+    ⟨in0, in1, R, hle0, hle1, hm, halen, hblen, ?_⟩
+  · rintro ⟨o, a, b, ⟨⟩⟩ m0 Q0 ⟨as, bs, out0, R0, has, hbs, ho, ⟨ha, hb⟩, hm0, hk⟩
+    exact hCallee as bs out0 R0 o a b m0 Q0 has hbs ho ha hb hm0 hk
+  · intro rc outBs m' hlen h01 h0eq hiff hrel hmOut
+    refine hQ rc outBs m' hlen h01 h0eq (hiff.trans ⟨?_, ?_⟩) hrel hmOut
+    · rintro ⟨h0, h1, ha, hb⟩
+      exact ⟨h0, h1, limbsVal_decodeLimbs64 (n := 4) h0 ▸ ha,
+        limbsVal_decodeLimbs64 (n := 4) h1 ▸ hb⟩
+    · rintro ⟨h0, h1, ha, hb⟩
+      exact ⟨h0, h1,
+        Eq.mp (congrArg (· < P) (limbsVal_decodeLimbs64 (n := 4) h0).symm) ha,
+        Eq.mp (congrArg (· < P) (limbsVal_decodeLimbs64 (n := 4) h1).symm) hb⟩
 
 public theorem fiatUnaryLt4Limbs_wp (Γ : Env) {c0 c1 c2 c3 : BitVec 64} {P : Nat}
     (hP : limbsVal [c0, c1, c2, c3] = P) (callee : Sym)
@@ -960,48 +1228,16 @@ public theorem fiatUnaryLt4Limbs_wp (Γ : Env) {c0 c1 c2 c3 : BitVec 64} {P : Na
       (rc = 1#64 → Rel (decodeLimbs64 4 in0) (decodeLimbs64 4 outBs)) →
       (Eq (outBs.At out) ⋆ Eq (in0.At pa) ⋆ R) m' → Q (rc, ()) m') :
     Func.wp Γ (fiatUnaryLt4LimbsBody c0 c1 c2 c3 callee) (out, pa, alen, ()) m Q X := by
-  subst halen
-  dsimp only [Func.wp, fiatUnaryLt4LimbsBody]; t_wp_unfold
-  refine ⟨fun hoka => ?_, fun hoka => ?_⟩
-  · have hlen0 : in0.length = 32 := (bv64_ofNat_eq_iff hle0 (by decide)).mp hoka
-    have hAtA := eq_At_to_array64_n (p := pa) 4 (by decide) hlen0
-    have hvalA := limbsVal_decodeLimbs64 (n := 4) hlen0
-    obtain ⟨a0, a1, a2, a3, hdecA⟩ := list4_bv_eq (decodeLimbs64_length 4 in0)
-    let out0 : List (BitVec 64) := List.replicate 4 0#64
-    have hout0 : out0.length = 4 := List.length_replicate
-    have hAtOut : Eq ((List.replicate 32 0).At out) = array64 out out0 := by
-      rw [array64_eq_bytes64_At out out0 (by simp [out0]), bytes64_replicate_zero]
-    have hm' : (array64 out out0 ⋆ array64 pa [a0, a1, a2, a3] ⋆ R) m := by
-      rw [← hdecA, ← hAtA, ← hAtOut]; exact sep_ac hm
-    refine load4K_spec a0 a1 a2 a3 (R := array64 out out0 ⋆ R) (sep_ac hm') ?_
-    refine ltLimbs4K_spec hP a0 a1 a2 a3 _ fun wA hwA => ?_
-    t_wp_unfold
-    refine ⟨fun hta => ?_, fun hta => ?_⟩
-    · have haLt : limbsVal [a0, a1, a2, a3] < P := hwA.mp hta
-      dsimp only [fiatCallVoid2K, wp, vals, Arg.val]
-      refine ⟨_, fun _ _ _ _ => False,
-        hCallee [a0, a1, a2, a3] out0 R out pa m _
-          rfl hout0 haLt hm' (fun rs m' hrs hrel hm'' => ?_),
-        fun _ m' hp => hp, fun _ _ _ _ hx => nomatch hx⟩
-      have hAtRs : array64 out rs = Eq ((bytes64 rs).At out) :=
-        array64_eq_bytes64_At out rs (by omega)
-      have hmOut : (Eq ((bytes64 rs).At out) ⋆ Eq (in0.At pa) ⋆ R) m' := by
-        rw [hAtRs, ← hdecA, ← hAtA] at hm''; exact hm''
-      have hdecRs : decodeLimbs64 4 (bytes64 rs) = rs := by
-        simpa [hrs] using decodeLimbs64_bytes64 rs
-      rw [← hdecA] at haLt hrel
-      exact hQ 1#64 (bytes64 rs) m' (by rw [bytes64_length, hrs]) (Or.inr rfl)
-        (fun h => absurd h (by decide)) ⟨fun _ => ⟨hlen0, hvalA ▸ haLt⟩, fun _ => rfl⟩
-        (fun _ => hdecRs.symm ▸ hrel) hmOut
-    · have haGe : ¬ littleEndian in0 < P := fun h =>
-        Bool.false_ne_true (hta.symm.trans (hwA.mpr (hdecA ▸ hvalA.symm ▸ h)))
-      exact hQ 0#64 (List.replicate 32 0) m List.length_replicate (Or.inl rfl) (fun _ => rfl)
-        ⟨fun h => absurd h (by decide), fun ⟨_, h⟩ => absurd h haGe⟩
-        (fun h => absurd h (by decide)) (sep_ac hm)
-  · have hne0 : in0.length ≠ 32 := fun h => hoka ((bv64_ofNat_eq_iff hle0 (by decide)).mpr h)
-    exact hQ 0#64 (List.replicate 32 0) m List.length_replicate (Or.inl rfl) (fun _ => rfl)
-      ⟨fun h => absurd h (by decide), fun ⟨h, _⟩ => absurd h hne0⟩
-      (fun h => absurd h (by decide)) (sep_ac hm)
+  refine fiatUnaryLt4Limbs_envWp Γ hP callee Rel ?_ _ m Q X
+    ⟨in0, R, hle0, hm, halen, ?_⟩
+  · rintro ⟨o, a, ⟨⟩⟩ m0 Q0 ⟨as, out0, R0, has, ho, ha, hm0, hk⟩
+    exact hCallee as out0 R0 o a m0 Q0 has ho ha hm0 hk
+  · intro rc outBs m' hlen h01 h0eq hiff hrel hmOut
+    refine hQ rc outBs m' hlen h01 h0eq (hiff.trans ⟨?_, ?_⟩) hrel hmOut
+    · rintro ⟨h0, ha⟩
+      exact ⟨h0, limbsVal_decodeLimbs64 (n := 4) h0 ▸ ha⟩
+    · rintro ⟨h0, ha⟩
+      exact ⟨h0, Eq.mp (congrArg (· < P) (limbsVal_decodeLimbs64 (n := 4) h0).symm) ha⟩
 
 /-- Build `QbeCallSpec` for any binary `fiatBinAbi outBytes` wrapper via
 `Exec.QbeCallSpec.ofOutBuf2`. -/
@@ -1061,7 +1297,47 @@ public theorem fiatUnaryCallSpec {U : QbeUnit} {fn : Sym} {outBytes : Nat} {post
       houtLen] using hr
   exact ⟨#[outBs], hro, hpost⟩
 
-/-! ## 5. Target-Free Dual-Architecture `Realization` Bundle (`DualArchCert`) -/
+/-- Lift any binary `n`-limb wrapper in `U : QbeUnit` whose `U.env` contract is
+`fiatBinLimbsEnvSpec n InPred Rel` directly to `QbeCallSpec` via `U.modOk`. -/
+public theorem fiatBinLimbs_callSpec_of_unit {U : QbeUnit} {fn : Sym} (n : Nat)
+    {InPred : List (BitVec 64) → Prop}
+    {Rel : List (BitVec 64) → List (BitVec 64) → List (BitVec 64) → Prop}
+    (body : Func [i64, i64, i64, i64, i64] [i64])
+    (hmem : (⟨fn, [i64, i64, i64, i64, i64], [i64], body⟩ : Fn) ∈ U.mod.fns)
+    (henv : ∀ args m Q X, fiatBinLimbsEnvSpec n InPred Rel args m Q X →
+      U.env fn [i64, i64, i64, i64, i64] [i64] args m Q X) :
+    QbeCallSpec U fn (fiatBinAbi (8 * n)) (fiatBinDom (8 * n)) (fiatBinPost n InPred Rel) := by
+  obtain ⟨pre, post, hsplit⟩ := List.mem_iff_append.mp hmem
+  have hwp := (U.modOk.fnsOk pre _ post hsplit).2.2
+  exact fiatBinCallSpec hmem fun _ _ _ _ R m hle0 hle1 hm =>
+    hwp _ m _ _ (henv _ m _ _ ⟨_, _, R, hle0, hle1, hm, rfl, rfl,
+      fun _ outBs _ hlen h01 h0eq hiff hrel hmOut =>
+        ⟨outBs, hlen, hmOut, rfl, hlen, h01, h0eq, fun _ => hiff, fun hrc _ =>
+          let ⟨h1, h2, h3, h4⟩ := hiff.mp hrc
+          ⟨h1, h2, h3, h4, hrel hrc⟩⟩⟩)
+
+/-- Lift any unary `n`-limb wrapper in `U : QbeUnit` whose `U.env` contract is
+`fiatUnaryLimbsEnvSpec n InPred Rel` directly to `QbeCallSpec` via `U.modOk`. -/
+public theorem fiatUnaryLimbs_callSpec_of_unit {U : QbeUnit} {fn : Sym} (n : Nat)
+    (hout : 8 * n ≤ 2 ^ 64)
+    {InPred : List (BitVec 64) → Prop}
+    {Rel : List (BitVec 64) → List (BitVec 64) → Prop}
+    (body : Func [i64, i64, i64] [i64])
+    (hmem : (⟨fn, [i64, i64, i64], [i64], body⟩ : Fn) ∈ U.mod.fns)
+    (henv : ∀ args m Q X, fiatUnaryLimbsEnvSpec n InPred Rel args m Q X →
+      U.env fn [i64, i64, i64] [i64] args m Q X) :
+    QbeCallSpec U fn (fiatUnaryAbi (8 * n)) (fiatUnaryDom (8 * n))
+      (fiatUnaryPost n InPred Rel) := by
+  obtain ⟨pre, post, hsplit⟩ := List.mem_iff_append.mp hmem
+  have hwp := (U.modOk.fnsOk pre _ post hsplit).2.2
+  exact fiatUnaryCallSpec hout hmem fun _ _ _ R m hle0 hm =>
+    hwp _ m _ _ (henv _ m _ _ ⟨_, R, hle0, hm, rfl,
+      fun _ outBs _ hlen h01 h0eq hiff hrel hmOut =>
+        ⟨outBs, hlen, hmOut, rfl, hlen, h01, h0eq, fun _ => hiff, fun hrc _ =>
+          let ⟨h1, h2⟩ := hiff.mp hrc
+          ⟨h1, h2, hrel hrc⟩⟩⟩)
+
+/-! ## 6. Target-Free Dual-Architecture `Realization` Bundle (`DualArchCert`) -/
 
 @[expose] public section
 
@@ -1118,6 +1394,64 @@ theorem obs_eq_of_single_out {obsX obsA : NativeObs} {P : Prop} {zeroBs : List U
   rcases obsX with ⟨rc1, outs1⟩; rcases obsA with ⟨rc2, outs2⟩
   dsimp only at hrc_eq hszX hszA hout0_eq
   rw [hrc_eq, array_size1_eq hszX hszA hout0_eq]
+
+/-- Generic binary cross-arch observation equality (plus postcondition witness) for any
+`fiatBinPost n InPred Rel` whose relation uniquely determines the output limbs. -/
+theorem fiatBin_cross_arch_eq {x64Sem arm64Sem : NativeSem}
+    {imgX imgA : CodeImage} {fn : Sym} (n : Nat)
+    {InPred : List (BitVec 64) → Prop}
+    {Rel : List (BitVec 64) → List (BitVec 64) → List (BitVec 64) → Prop}
+    (hs : imgX.Spec x64Sem (fiatBinDom (8 * n)) fn (fiatBinAbi (8 * n))
+            (fiatBinPost n InPred Rel) ∧
+          imgA.Spec arm64Sem (fiatBinDom (8 * n)) fn (fiatBinAbi (8 * n))
+            (fiatBinPost n InPred Rel))
+    {ins : NativeInputs} (hdom : fiatBinDom (8 * n) ins = true)
+    {obsX obsA : NativeObs}
+    (hrX : imgX.Returns x64Sem fn (fiatBinAbi (8 * n)) ins obsX)
+    (hrA : imgA.Returns arm64Sem fn (fiatBinAbi (8 * n)) ins obsA)
+    (huniq : ∀ a b r1 r2, InPred a → InPred b → Rel a b r1 → Rel a b r2 →
+      r1.length = n → r2.length = n → r1 = r2) :
+    obsX = obsA ∧ fiatBinPost n InPred Rel ins obsX :=
+  let hpX := CodeImage.post_of_returns hs.1 hdom hrX
+  let hpA := CodeImage.post_of_returns hs.2 hdom hrA
+  let hsz := fiatBinDom_ins_gt1 hdom
+  ⟨obs_eq_of_single_out hpX.1 hpA.1 hpX.2.2.1 hpA.2.2.1 hpX.2.2.2.1 hpA.2.2.2.1
+    (hpX.2.2.2.2.1 hsz) (hpA.2.2.2.2.1 hsz) fun hx ha => by
+      have h1 := hpX.2.2.2.2.2 hx hsz
+      have h2 := hpA.2.2.2.2.2 ha hsz
+      have hlist := huniq _ _ _ _ h1.2.2.1 h1.2.2.2.1 h1.2.2.2.2 h2.2.2.2.2
+        (decodeLimbs64_length n _) (decodeLimbs64_length n _)
+      rw [← bytes64_decodeLimbs64 n _ hpX.2.1, ← bytes64_decodeLimbs64 n _ hpA.2.1, hlist],
+    hpX⟩
+
+/-- Generic unary cross-arch observation equality (plus postcondition witness) for any
+`fiatUnaryPost n InPred Rel` whose relation uniquely determines the output limbs. -/
+theorem fiatUnary_cross_arch_eq {x64Sem arm64Sem : NativeSem}
+    {imgX imgA : CodeImage} {fn : Sym} (n : Nat)
+    {InPred : List (BitVec 64) → Prop}
+    {Rel : List (BitVec 64) → List (BitVec 64) → Prop}
+    (hs : imgX.Spec x64Sem (fiatUnaryDom (8 * n)) fn (fiatUnaryAbi (8 * n))
+            (fiatUnaryPost n InPred Rel) ∧
+          imgA.Spec arm64Sem (fiatUnaryDom (8 * n)) fn (fiatUnaryAbi (8 * n))
+            (fiatUnaryPost n InPred Rel))
+    {ins : NativeInputs} (hdom : fiatUnaryDom (8 * n) ins = true)
+    {obsX obsA : NativeObs}
+    (hrX : imgX.Returns x64Sem fn (fiatUnaryAbi (8 * n)) ins obsX)
+    (hrA : imgA.Returns arm64Sem fn (fiatUnaryAbi (8 * n)) ins obsA)
+    (huniq : ∀ a r1 r2, InPred a → Rel a r1 → Rel a r2 →
+      r1.length = n → r2.length = n → r1 = r2) :
+    obsX = obsA ∧ fiatUnaryPost n InPred Rel ins obsX :=
+  let hpX := CodeImage.post_of_returns hs.1 hdom hrX
+  let hpA := CodeImage.post_of_returns hs.2 hdom hrA
+  let hsz := fiatUnaryDom_ins_gt0 hdom
+  ⟨obs_eq_of_single_out hpX.1 hpA.1 hpX.2.2.1 hpA.2.2.1 hpX.2.2.2.1 hpA.2.2.2.1
+    (hpX.2.2.2.2.1 hsz) (hpA.2.2.2.2.1 hsz) fun hx ha => by
+      have h1 := hpX.2.2.2.2.2 hx hsz
+      have h2 := hpA.2.2.2.2.2 ha hsz
+      have hlist := huniq _ _ _ h1.2.1 h1.2.2 h2.2.2
+        (decodeLimbs64_length n _) (decodeLimbs64_length n _)
+      rw [← bytes64_decodeLimbs64 n _ hpX.2.1, ← bytes64_decodeLimbs64 n _ hpA.2.1, hlist],
+    hpX⟩
 
 end DualArchCert
 
