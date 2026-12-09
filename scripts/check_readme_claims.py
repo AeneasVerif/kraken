@@ -30,7 +30,12 @@ if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from lean_imports import (  # noqa: E402
+    ANY_IMPORT_ALL_RE,
+    AXIOM_DECL_RE,
+    BANNED_ATTR_RE,
+    BANNED_TOKEN_RE,
     expand_braces as _expand_braces,
+    parse_imports_text,
     strip_lean_code as strip_lean_comments_and_strings,
 )
 
@@ -56,12 +61,8 @@ _POSITIVE_CLAIM_RE = re.compile(
     r"\b(?:proved|proven|verified|landed|established|discharged|completed)\b",
     re.IGNORECASE,
 )
-_FORBIDDEN_CLAIMS_TOKENS_RE = re.compile(
-    r"\b(sorry|admit|axiom|unsafe|native_decide|bv_decide|opaque|partial|"
-    r"ofReduceBool|ofReduceNat|trustCompiler|macro|macro_rules|elab|elab_rules)\b"
-)
-_FORBIDDEN_CLAIMS_ATTR_RE = re.compile(
-    r"@\[[^\]]*\b(?:implemented_by|extern)\b"
+_CLAIMS_EXTRA_FORBIDDEN_RE = re.compile(
+    r"\b(?:unsafe|opaque|partial|macro|macro_rules|elab|elab_rules)\b"
 )
 _BARE_PRINT_AXIOMS_ALLOWLIST: frozenset[str] = frozenset()
 _KEY_DEFINITIONS_RE = re.compile(r"\bsection\s+KeyDefinitions\b")
@@ -107,9 +108,6 @@ _TIER1_CLAIM_PKG_PREFIXES: tuple[str, ...] = (
     "bench/grind_checkers/",
 )
 _TIER1_CLAIM_SRC_SUBDIRS: tuple[str, ...] = ("Test/", "field/")
-_IMPORT_STMT_RE = re.compile(
-    r"^\s*(?:(?:public|meta)\s+)*import\s+([A-Za-z0-9_.']+)"
-)
 _IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.']*")
 _THEOREM_DECL_RE = re.compile(
     r"^(?:@\[[^\]]*\]\s*)*(?:(public|protected|private)\s+)?theorem\s+([^\s:(\[{⟨]+)"
@@ -1194,38 +1192,56 @@ def check_claims_dir_hygiene(root: Path) -> list[str]:
                     f"without '#guard_msgs'"
                 )
 
-        for lineno, sline in enumerate(stripped.splitlines(), 1):
-            m_imp = _IMPORT_STMT_RE.match(sline)
-            if m_imp:
-                mod = m_imp.group(1)
-                if "Core" in dir_parts:
-                    if re.search(
-                        r"\bKraken\.(?:X64|AArch64)\b|\b(?:X64|Amd64|Arm64|AArch64)\b|Audit(?:X64|Arm64)\b",
-                        mod,
-                    ):
-                        errors.append(
-                            f"{rel}:{lineno}: Core/ Claims file must not import ISA module '{mod}'"
-                        )
-                if "X64" in dir_parts or "Amd64" in dir_parts:
-                    if re.search(r"Arm64|AArch64", mod, re.IGNORECASE):
-                        errors.append(
-                            f"{rel}:{lineno}: X64/ Claims file must not import Arm64/AArch64 module '{mod}'"
-                        )
-                if "Arm64" in dir_parts or "AArch64" in dir_parts:
-                    if re.search(r"X64|Amd64", mod, re.IGNORECASE):
-                        errors.append(
-                            f"{rel}:{lineno}: Arm64/ Claims file must not import X64/Amd64 module '{mod}'"
-                        )
-                continue
+        try:
+            _uses_mod, parsed_imports = parse_imports_text(raw)
+        except ValueError as exc:
+            errors.append(f"{rel}: header import parse error ({exc})")
+            parsed_imports = []
 
-            for tok_m in _FORBIDDEN_CLAIMS_TOKENS_RE.finditer(sline):
+        for imp in parsed_imports:
+            lineno, mod = imp.line, imp.module
+            if imp.is_all:
                 errors.append(
-                    f"{rel}:{lineno}: forbidden token '{tok_m.group(1)}' in LeanQbe/Claims/"
+                    f"{rel}:{lineno}: forbidden token 'import all {mod}' in LeanQbe/Claims/"
                 )
-            for attr_m in _FORBIDDEN_CLAIMS_ATTR_RE.finditer(sline):
+            if "Core" in dir_parts:
+                if re.search(
+                    r"\bKraken\.(?:X64|AArch64)\b|\b(?:X64|Amd64|Arm64|AArch64)\b|Audit(?:X64|Arm64)\b",
+                    mod,
+                ):
+                    errors.append(
+                        f"{rel}:{lineno}: Core/ Claims file must not import ISA module '{mod}'"
+                    )
+            if "X64" in dir_parts or "Amd64" in dir_parts:
+                if re.search(r"Arm64|AArch64", mod, re.IGNORECASE):
+                    errors.append(
+                        f"{rel}:{lineno}: X64/ Claims file must not import Arm64/AArch64 module '{mod}'"
+                    )
+            if "Arm64" in dir_parts or "AArch64" in dir_parts:
+                if re.search(r"X64|Amd64", mod, re.IGNORECASE):
+                    errors.append(
+                        f"{rel}:{lineno}: Arm64/ Claims file must not import X64/Amd64 module '{mod}'"
+                    )
+
+        for lineno, sline in enumerate(stripped.splitlines(), 1):
+            if ANY_IMPORT_ALL_RE.match(sline):
                 errors.append(
-                    f"{rel}:{lineno}: forbidden attribute '{attr_m.group(0)}' in LeanQbe/Claims/"
+                    f"{rel}:{lineno}: forbidden token 'import all' in LeanQbe/Claims/"
                 )
+
+        for tok_pat in (BANNED_TOKEN_RE, AXIOM_DECL_RE, _CLAIMS_EXTRA_FORBIDDEN_RE):
+            for tok_m in tok_pat.finditer(stripped):
+                lineno = stripped.count("\n", 0, tok_m.start()) + 1
+                tok = " ".join(tok_m.group(0).split())
+                errors.append(
+                    f"{rel}:{lineno}: forbidden token '{tok}' in LeanQbe/Claims/"
+                )
+        for attr_m in BANNED_ATTR_RE.finditer(stripped):
+            lineno = stripped.count("\n", 0, attr_m.start()) + 1
+            attr = " ".join(attr_m.group(0).split())
+            errors.append(
+                f"{rel}:{lineno}: forbidden attribute '{attr}' in LeanQbe/Claims/"
+            )
 
     return errors
 

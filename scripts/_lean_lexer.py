@@ -10,6 +10,12 @@ _STRIP_COMMENT_RE = re.compile(r'/-|-/')
 _STRIP_STR_RE = re.compile(r'\\|"')
 _STRIP_INTERP_STR_RE = re.compile(r'\\|"|\{')
 _GUILLEMET_SANITIZE_RE = re.compile(r'["\'/{}\-\\]')
+_BANG_IDENT_TAIL_RE = re.compile(
+    r"(?:^|(?<=[^\w'!?]))"
+    r"(?:[^\W\d\u03bb\u03a0\u03a3\u2080-\u2089]|[\u2100-\u214f\u1f00-\u1ffe\U0001d49c-\U0001d59f])"
+    r"(?:[^\W\u03bb\u03a0\u03a3]|['!?\u2080-\u2089\u2090-\u209c\u1d62-\u1d6a\u2c7c"
+    r"\u2100-\u214f\u1f00-\u1ffe\U0001d49c-\U0001d59f])*!$"
+)
 
 
 def _strip_lean_lines(src: str) -> tuple[str, list[bool]]:
@@ -22,6 +28,7 @@ def _strip_lean_lines(src: str) -> tuple[str, list[bool]]:
     depth = 0
     in_str = False
     in_interp_str = False
+    prev_bang_ident = False
     interp_braces: list[int] = []
     find_nl = src.find
     count_nl = src.count
@@ -30,6 +37,7 @@ def _strip_lean_lines(src: str) -> tuple[str, list[bool]]:
     search_comment = _STRIP_COMMENT_RE.search
     search_str = _STRIP_STR_RE.search
     search_interp_str = _STRIP_INTERP_STR_RE.search
+    search_bang_tail = _BANG_IDENT_TAIL_RE.search
 
     def _record_newlines(nl_cnt: int, *, emit: bool) -> None:
         nonlocal cur_doc
@@ -72,11 +80,13 @@ def _strip_lean_lines(src: str) -> tuple[str, list[bool]]:
                     i = pos + 1
             elif ch_s == '"':
                 in_str = in_interp_str = False
+                prev_bang_ident = False
                 i = pos + 1
             else:
                 out.append(" {")
                 interp_braces.append(1)
                 in_interp_str = False
+                prev_bang_ident = False
                 i = pos + 1
             continue
 
@@ -102,6 +112,7 @@ def _strip_lean_lines(src: str) -> tuple[str, list[bool]]:
                     out.append(src[i:r_start])
                     _record_newlines(count_nl("\n", i, r_start), emit=False)
                 out.append('""')
+                prev_bang_ident = False
                 n_hashes = pos - h
                 close_delim = '"' + ("#" * n_hashes)
                 end_pos = find_nl(close_delim, pos + 1)
@@ -113,8 +124,12 @@ def _strip_lean_lines(src: str) -> tuple[str, list[bool]]:
                 continue
 
         if pos > i:
-            out.append(src[i:pos])
+            chunk = src[i:pos]
+            out.append(chunk)
             _record_newlines(count_nl("\n", i, pos), emit=False)
+            stripped_chunk = chunk.rstrip()
+            if stripped_chunk:
+                prev_bang_ident = bool(search_bang_tail(stripped_chunk))
 
         if ch == "-":
             nl = find_nl("\n", pos + 2)
@@ -127,15 +142,15 @@ def _strip_lean_lines(src: str) -> tuple[str, list[bool]]:
             depth = 1
             i = pos + 2
         elif ch == '"':
-            if pos >= 2 and src[pos - 1] == "!" and (src[pos - 2].isalnum() or src[pos - 2] in "_'"):
+            if prev_bang_ident:
                 in_interp_str = True
-                out.append('""')
-                i = pos + 1
             else:
                 in_str = True
-                out.append('""')
-                i = pos + 1
+            prev_bang_ident = False
+            out.append('""')
+            i = pos + 1
         elif ch == "«":
+            prev_bang_ident = False
             end_g = find_nl("»", pos + 1)
             if end_g == -1:
                 out.append("«")
@@ -146,10 +161,12 @@ def _strip_lean_lines(src: str) -> tuple[str, list[bool]]:
                 out.append("«" + _GUILLEMET_SANITIZE_RE.sub("_", inner) + "»")
                 i = end_g + 1
         elif ch == "{":
+            prev_bang_ident = False
             interp_braces[-1] += 1
             out.append("{")
             i = pos + 1
         elif ch == "}":
+            prev_bang_ident = False
             interp_braces[-1] -= 1
             if interp_braces[-1] == 0:
                 interp_braces.pop()
@@ -166,6 +183,7 @@ def _strip_lean_lines(src: str) -> tuple[str, list[bool]]:
                         j += 1
                     if j < n and src[j] == "'":
                         out.append("''")
+                        prev_bang_ident = False
                         i = j + 1
                         continue
                 elif (
@@ -174,8 +192,10 @@ def _strip_lean_lines(src: str) -> tuple[str, list[bool]]:
                     and src[pos + 2] == "'"
                 ):
                     out.append("''")
+                    prev_bang_ident = False
                     i = pos + 3
                     continue
+            prev_bang_ident = False
             out.append("'")
             i = pos + 1
 

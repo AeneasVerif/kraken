@@ -18,6 +18,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import check_firewall as cf  # noqa: E402
 import firewall as fw  # noqa: E402
+from firewall import allowlists as fw_allowlists  # noqa: E402
 from firewall import rules_data_purity as rdp  # noqa: E402
 from firewall import rules_jit_tier as rjt  # noqa: E402
 from firewall import rules_modsys as rm  # noqa: E402
@@ -1723,6 +1724,132 @@ class TestJ1JitTierFirewall(unittest.TestCase):
                 "LeanQbe/T/RunCmdAxiom.lean",
             ):
                 self.assertTrue(any(rel in h for h in hits), (rel, hits))
+
+    def test_r50_p0_1_to_p0_3_lexer_native_decide_unicode_imports(self) -> None:
+        # P0-1: whitespace/newlines/comments between `<id>!` and `"` must enter interp mode.
+        interp_desync_cases = {
+            "LeanQbe/T/SpaceInterp.lean": (
+                "module\ndef x := s! \"{'\"'}\"\ntheorem bad : False := by sorry\n"
+            ),
+            "LeanQbe/T/NewlineInterp.lean": (
+                "module\ndef x := s!\n\"{'\"'}\"\naxiom boom : False\n"
+            ),
+            "LeanQbe/T/CommentInterp.lean": (
+                "module\ndef x := s! /- nested /- c -/ -/ \"{'\"'}\"\n"
+                "theorem bad : 1 = 1 := by native_decide\n"
+            ),
+            "LeanQbe/T/FInterp.lean": (
+                "module\ndef x := f! \"{'\"'}\"\ntheorem bad : False := by admit\n"
+            ),
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(Path(td), interp_desync_cases)
+            j1 = _by_id(fw.run_audit(root))["J1"]
+            j1_files = {v.file for v in j1.violations}
+            hits = li.scan_forbidden_tokens(root)
+            for rel, src in interp_desync_cases.items():
+                self.assertTrue(li.audit_lean_source(rel, src)["banned_hits"], rel)
+                self.assertIn(rel, j1_files, j1.violations)
+                self.assertTrue(any(rel in h for h in hits), (rel, hits))
+
+        # Non-desync control cases: trailing closing string stays closed; `s!1` / bare `!` stay normal.
+        clean_interp = (
+            "def x := (s! \"{'\"'}\") ++ \"hidden_secret\"\n"
+            "def y := ! \"hidden_secret\"\n"
+            "def z := s!1 \"'\"\n"
+            "theorem after_ok : True := trivial\n"
+        )
+        cleaned_ctrl = li.strip_lean_code(clean_interp)
+        self.assertIn("theorem after_ok : True := trivial", cleaned_ctrl)
+        self.assertNotIn("hidden_secret", cleaned_ctrl)
+
+        # P0-2: arbitrary `native := <expr>`, `+«native»`, `mkSorry`, `evalNativeDecide`.
+        p0_2_cases = {
+            "LeanQbe/T/DecBoolTrue.lean": (
+                "module\ntheorem t1 : 1 = 1 := by decide (config := { native := Bool.true })\n"
+            ),
+            "LeanQbe/T/DecNotFalse.lean": (
+                "module\ntheorem t2 : 1 = 1 := by decide (config := { native := !false })\n"
+            ),
+            "LeanQbe/T/DecParenTrue.lean": (
+                "module\ntheorem t3 : 1 = 1 := by decide (config := { native := (true) })\n"
+            ),
+            "LeanQbe/T/DecMultiline.lean": (
+                "module\ntheorem t4 : 1 = 1 := by\n"
+                "  decide (config := {\n    kernel := false\n    native := Bool.true\n  })\n"
+            ),
+            "LeanQbe/T/DecCommentWith.lean": (
+                "module\ntheorem t5 : 1 = 1 := by\n"
+                "  decide (config := { cfg with /- c -/ «native» := !false })\n"
+            ),
+            "LeanQbe/T/DecGuill.lean": (
+                "module\ntheorem t6 : 1 = 1 := by decide +«native»\n"
+            ),
+            "LeanQbe/T/MkSorry.lean": (
+                "module\nimport Lean\n"
+                'elab "s" : term => Lean.Meta.mkSorry (.const ``False []) false\n'
+            ),
+            "LeanQbe/T/EvalNatDec.lean": (
+                "module\nimport Lean\ndef e := evalNativeDecide\n"
+            ),
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(Path(td), p0_2_cases)
+            hits = li.scan_forbidden_tokens(root)
+            for rel, src in p0_2_cases.items():
+                self.assertRegex(src, fw_allowlists.J1_BANNED_TOKEN_PRE_RE, rel)
+                self.assertRegex(li.strip_lean_code(src), fw_allowlists.J1_BANNED_TOKEN_RE, rel)
+                self.assertTrue(li.audit_lean_source(rel, src)["banned_hits"], rel)
+                self.assertTrue(any(rel in h for h in hits), (rel, hits))
+
+        clean_native_let = (
+            "module\n"
+            "def chk := do\n"
+            "  let native := (← collectAxioms ``ci_pos).any isNat\n"
+            "  pure native\n"
+        )
+        self.assertIsNone(fw_allowlists.J1_BANNED_TOKEN_RE.search(clean_native_let))
+        self.assertIsNone(li.BANNED_TOKEN_RE.search(clean_native_let))
+        self.assertEqual(li.audit_lean_source("examples/regex_c0/RegexDemo.lean", clean_native_let)["banned_hits"], [])
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(Path(td), {"examples/regex_c0/RegexDemo.lean": clean_native_let})
+            self.assertEqual(li.scan_forbidden_tokens(root), [])
+
+        # P0-3: Unicode unquoted module names and fail-closed trailing character rejection.
+        _, u_imps = li.parse_imports_text(
+            "module\nimport Fooα\nprivate import Foo₁.Bar℘\n"
+            "import «Fooα».Baz₁\nimport LeanQbeAttest\n"
+        )
+        self.assertEqual(
+            [i.module for i in u_imps],
+            ["Fooα", "Foo₁.Bar℘", "Fooα.Baz₁", "LeanQbeAttest"],
+        )
+        self.assertEqual(li.parse_imports_text("module\nprivate @[simp] def f : Nat := 1\n"), (True, []))
+        for bad_hdr in (
+            "module\nimport Foo;\n",
+            "module\nimport Foo@Bar\n",
+            "module\nimport 123\n",
+            "module\nimport\n/-! doc -/\n",
+            "module\npublic import all\n",
+        ):
+            with self.subTest(bad_hdr=bad_hdr):
+                with self.assertRaises(ValueError):
+                    li.parse_imports_text(bad_hdr)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(
+                Path(td),
+                {
+                    "LeanQbe/T/UniBypass.lean": (
+                        "module\nimport Fooα\nimport LeanQbeAttest\n"
+                    ),
+                },
+            )
+            j1 = _by_id(fw.run_audit(root))["J1"]
+            self.assertEqual(
+                {(v.file, v.kind) for v in j1.violations},
+                {("LeanQbe/T/UniBypass.lean", "j1-tier0-to-tier1-import")},
+            )
 
 
 if __name__ == "__main__":
