@@ -502,25 +502,29 @@ u64 cpc_lin_accum_expr(u64 work_ptr, u32 root_tid, i64 scale,
           stk[(sp << 1ULL) + 1ULL] = (u64)sc;
           sp = sp + 1ULL;
         } else {
-          u64 spk = cpc_node_spack(in0_ptr, cert_ptr, tid);
-          u32 use_int = (arith_sort == 0ULL || spk == CPC_SPACK_INT) ? 1u : 0u;
-          u32 op_neg = (use_int == 1u) ? CPC_OP_INT_NEG_OP : CPC_OP_REAL_NEG_OP;
-          u32 op_add = (use_int == 1u) ? CPC_OP_INT_ADD : CPC_OP_REAL_ADD;
-          u32 op_sub = (use_int == 1u) ? CPC_OP_INT_SUB : CPC_OP_REAL_SUB;
-          u32 op_mul = (use_int == 1u) ? CPC_OP_INT_MUL : CPC_OP_REAL_MUL;
-          if (ar == CPC_AR_INLINE1 && op == op_neg) {
+          u32 norm_op = op;
+          if (arith_sort != 0ULL) {
+            if (cpc_node_spack(in0_ptr, cert_ptr, tid) != CPC_SPACK_INT) {
+              if (op == CPC_OP_REAL_ADD) { norm_op = CPC_OP_INT_ADD; }
+              else if (op == CPC_OP_REAL_SUB) { norm_op = CPC_OP_INT_SUB; }
+              else if (op == CPC_OP_REAL_MUL) { norm_op = CPC_OP_INT_MUL; }
+              else if (op == CPC_OP_REAL_NEG_OP) { norm_op = CPC_OP_INT_NEG_OP; }
+              else { return 0ULL; }
+            }
+          }
+          if (ar == CPC_AR_INLINE1 && norm_op == CPC_OP_INT_NEG_OP) {
             if (sp >= stk_cap) { return 0ULL; }
             stk[sp << 1ULL] = (u64)nr->a0;
             stk[(sp << 1ULL) + 1ULL] = (u64)(-sc);
             sp = sp + 1ULL;
-          } else if (ar == CPC_AR_INLINE2 && op == op_add) {
+          } else if (ar == CPC_AR_INLINE2 && norm_op == CPC_OP_INT_ADD) {
             if (sp + 2ULL > stk_cap) { return 0ULL; }
             stk[sp << 1ULL] = (u64)nr->a0;
             stk[(sp << 1ULL) + 1ULL] = (u64)sc;
             stk[(sp + 1ULL) << 1ULL] = (u64)nr->a1;
             stk[((sp + 1ULL) << 1ULL) + 1ULL] = (u64)sc;
             sp = sp + 2ULL;
-          } else if (ar == CPC_AR_POOLED && op == op_add) {
+          } else if (ar == CPC_AR_POOLED && norm_op == CPC_OP_INT_ADD) {
             if (sp + (u64)nr->a1 > stk_cap) { return 0ULL; }
             u64 pbase = cpc_node_pool_base(in0_ptr, cert_ptr, tid);
             u32 k = 0u;
@@ -530,35 +534,31 @@ u64 cpc_lin_accum_expr(u64 work_ptr, u32 root_tid, i64 scale,
               sp = sp + 1ULL;
               k = k + 1u;
             }
-          } else if (ar == CPC_AR_INLINE2 && op == op_sub) {
+          } else if (ar == CPC_AR_INLINE2 && norm_op == CPC_OP_INT_SUB) {
             if (sp + 2ULL > stk_cap) { return 0ULL; }
             stk[sp << 1ULL] = (u64)nr->a0;
             stk[(sp << 1ULL) + 1ULL] = (u64)sc;
             stk[(sp + 1ULL) << 1ULL] = (u64)nr->a1;
             stk[((sp + 1ULL) << 1ULL) + 1ULL] = (u64)(-sc);
             sp = sp + 2ULL;
-          } else if (ar == CPC_AR_INLINE2 && op == op_mul) {
-            u64 c0 = cpc_lin_read_const(in0_ptr, cert_ptr, nr->a0, arith_sort);
-            u64 c1 = cpc_lin_read_const(in0_ptr, cert_ptr, nr->a1, arith_sort);
-            if ((c0 & 1ULL) == 1ULL && sp < stk_cap) {
-              i64 cv = (i64)(c0 >> 1ULL) - 0x10000000000000LL;
-              u64 nenc = cpc_lin_mul_i64(sc, cv);
-              if ((nenc & 1ULL) == 0ULL) { return 0ULL; }
-              i64 nsc = (i64)(nenc >> 1ULL) - 0x10000000000000LL;
-              stk[sp << 1ULL] = (u64)nr->a1;
-              stk[(sp << 1ULL) + 1ULL] = (u64)nsc;
-              sp = sp + 1ULL;
-            } else if ((c1 & 1ULL) == 1ULL && sp < stk_cap) {
-              i64 cv = (i64)(c1 >> 1ULL) - 0x10000000000000LL;
-              u64 nenc = cpc_lin_mul_i64(sc, cv);
-              if ((nenc & 1ULL) == 0ULL) { return 0ULL; }
-              i64 nsc = (i64)(nenc >> 1ULL) - 0x10000000000000LL;
-              stk[sp << 1ULL] = (u64)nr->a0;
-              stk[(sp << 1ULL) + 1ULL] = (u64)nsc;
-              sp = sp + 1ULL;
+          } else if (ar == CPC_AR_INLINE2 && norm_op == CPC_OP_INT_MUL) {
+            if (sp >= stk_cap) { return 0ULL; }
+            u64 cm = cpc_lin_read_const(in0_ptr, cert_ptr, nr->a0, arith_sort);
+            u32 child = 0u;
+            if ((cm & 1ULL) == 1ULL) {
+              child = nr->a1;
             } else {
-              return 0ULL;
+              cm = cpc_lin_read_const(in0_ptr, cert_ptr, nr->a1, arith_sort);
+              if ((cm & 1ULL) == 0ULL) { return 0ULL; }
+              child = nr->a0;
             }
+            i64 cv = (i64)(cm >> 1ULL) - 0x10000000000000LL;
+            u64 nenc = cpc_lin_mul_i64(sc, cv);
+            if ((nenc & 1ULL) == 0ULL) { return 0ULL; }
+            i64 nsc = (i64)(nenc >> 1ULL) - 0x10000000000000LL;
+            stk[sp << 1ULL] = (u64)child;
+            stk[(sp << 1ULL) + 1ULL] = (u64)nsc;
+            sp = sp + 1ULL;
           } else {
             return 0ULL;
           }
@@ -1028,8 +1028,13 @@ u64 cpc_check_bb_leaf(u64 work_ptr, u64 step_ptr, u64 node_ptr,
       return 0ULL;
     }
     u64 hyp_ptr = lp_ptr + (pos_w << 3ULL);
-    if (cpc_justify_lfk_hyp(work_ptr, step_ptr, vmap_ptr, n_vars, hyp_ptr, leaf_work) == 0ULL) {
-      if (cpc_match_bb_path_bound(path_ptr, depth, vmap_ptr, n_vars, hyp_ptr) == 0ULL) {
+    u64 hyp_ok = 0ULL;
+    if ((hhdr & 0xFFULL) == 0ULL && nt == 2ULL) {
+      hyp_ok = cpc_match_bb_path_bound(path_ptr, depth, vmap_ptr, n_vars, hyp_ptr);
+    }
+    if (hyp_ok == 0ULL) {
+      if (cpc_justify_lfk_hyp(work_ptr, step_ptr, vmap_ptr, n_vars,
+                              hyp_ptr, leaf_work) == 0ULL) {
         return 0ULL;
       }
     }
