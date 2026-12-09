@@ -36,8 +36,8 @@ Composes the 3 clean SoC subsystems into the exact **`5,803`-FF** taped-out
     `265` Timers + `219` CoreUser + `143` SysCtrl.
 
 Clock-domain totals: **`4,313 aclk↑ + 1,362 always_on↑ + 128 aclk↓ = 5,803` FF**.
-Async-reset totals (per `WholeChipWiringSpec`): **`1,210` async-clear** (`713 + 248 + 248 + 1`) +
-**`3` async-set** (`wSelectNew` on M0/M1/M2) + **`38` sync-only arbiter** flops preserved.
+Async-reset totals: **`1,210` async-clear** (`713 + 248 + 248 + 1`) + **`3` async-set**
+(`wSelectNew` on M0/M1/M2) + **`38` sync-only arbiter** flops preserved.
 
 Strictly RTL + `.Wf` + `stepFn_eq` + per-domain quiescence lemmas (`<= std3`, `0` warnings, `0`
 `sorry`).
@@ -228,7 +228,7 @@ theorem cramAxiSoc_exact_5803 :
     CramAxiSocState.hasNoPadding = true := by
   decide
 
-/-! ## 3. Standalone `WholeChipWiringSpec` Async-Reset Overlay & Channel Helpers -/
+/-! ## 3. Standalone `1,210`-Clear + `3`-Set Async-Reset Overlay & Channel Helpers -/
 
 /-- Standalone combinational async-reset overlay for `CrossbarState` (`713` async-clear + `3`
 async-set `wSelectNew:= 1` + `38` sync-only arbiter flops preserved: `rArb` `10` + `bArb` `10` +
@@ -463,7 +463,7 @@ def cramAxiSocStepFn (var : QType → Type) (fn : QType → QType → Type) :
       let (fdRun, _fdQ) :=
         fdFn(st.fdreCosim, { rst := rst, ce := csrOut.coreuserProtectCe, d := true })
 
-      -- Phase 4: 3-domain clock gating + exact `WholeChipWiringSpec` async-reset overlay
+      -- Phase 4: 3-domain clock gating + `1,210`-clear / `3`-set async-reset overlay
       let cbNxt    := if tkPos then cbRun else if rst then cbAsyncFn(st.crossbar) else st.crossbar
       let ad0Nxt   :=
         if rst then default(AxiAxilAdapterState) else if tkPos then ad0Run else st.adapter0

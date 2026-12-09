@@ -20,7 +20,8 @@ SRAM macro ports):
 
 1. **`BijectiveRMap n rmap`**: formal bijection on `Fin n` with inverse `inv`, left/right
    inverse laws, computable `Array Nat` checker (`checkBijectiveArrayPerm`), and signed-bit
-   state transport (`applyRMap`, `unapplyRMap`) matching `WholeChipInfra.checkBijectivePermRMap`.
+   state transport (`applyRMap`, `unapplyRMap`) matching
+   `Cec.Netlist.SiliconAlign.checkBijectivePermRMap`.
 2. **`SingleStepEquiv`**: single-cycle bit-exact equivalence between `QSeqModule.stepFn`
    (under `QType.pack`) and `netStep` up to `BijectiveRMap` (and optional per-flop polarity
    inversion `invBit : Fin State.size → Bool`).
@@ -66,7 +67,7 @@ def BijectiveRMap.id (n : Nat) : BijectiveRMap n (fun i => i) where
 
 /-- Computable checker for a pair of forward/inverse `Array Nat` tables representing a
 bijection on `0 .. n - 1` (kernel-checkable via `decide` or `rfl`, bridging directly from
-`WholeChipInfra.checkBijectivePermRMap`). -/
+`Cec.Netlist.SiliconAlign.checkBijectivePermRMap`). -/
 def checkBijectiveArrayPair (fwd bwd : Array Nat) (n : Nat) : Bool :=
   fwd.size == n && bwd.size == n &&
   (List.range n).all fun i =>
@@ -170,7 +171,7 @@ def StatesRelated {State : QType} (rmap : Fin State.size → Fin State.size)
 /-- Single-cycle bit-exact equivalence between a Quartz `QSeqModule In State Out` and a
 bit-level sequential transition system `netStep` under bijective signed `RMap` (`rmap`, `invBit`).
 This is the exact single-step proposition discharged by Native CEC (`cec_pair_fd_cli` /
-`VexCoreWholeCec` / `Baochip1xWholeCec`) on the single miter over all flip-flops and POs. -/
+`Bao1x/Netlist/LiveWholeChip`) on the single miter over all flip-flops and POs. -/
 def SingleStepEquiv {In State Out : QType}
     (m : QSeqModule In State Out)
     (netStep : BitVec State.size → BitVec In.size → BitVec State.size × BitVec Out.size)

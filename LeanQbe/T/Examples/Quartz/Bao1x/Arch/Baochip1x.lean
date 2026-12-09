@@ -342,8 +342,8 @@ theorem qStepVexCacheSrams_wf : qStepVexCacheSrams.Wf := by
 Breaks all combinational cycles via a strict 4-phase Read-then-Update DAG:
 1. Pure Moore `VexCore` outputs (`dbusAxiFullOut`, `satpAsid`, `effPriv`, `inWfi`, `dbgResetOut`,
 `ibusArValid`) & `16×` SRAM `rdData` (`cmAtpg ? undftQa: bbOutQa`),
-2. `qCramAxiSoc` (`5,803` FF, with exact `WholeChipWiringSpec` async-reset overlay on `!aclkPos &&
-rst`),
+2. `qCramAxiSoc` (`5,803` FF, with the `1,210`-clear + `3`-set async-reset overlay on
+`!aclkPos && rst`),
 3. `qVexRiscvCore` (`4,625` FF, receiving `socOut` DBus/reset/boot/IRQ + `sramRd`),
 4. `qStepVexCacheSrams` (`1,120` FF, receiving `vexOut.sramCmd` + `aclkNeg`). -/
 def baochip1xCoreStepFn (var : QType → Type) (fn : QType → QType → Type) :
@@ -486,8 +486,8 @@ def qBaochip1x : QSeqModule Baochip1xIn Baochip1xState Baochip1xOut :=
 /-- Thin 5-clock-domain + `testSe` silicon-boundary wrapper over `qBaochip1x` (`11,548` FF):
   - Gates all 5 domains (`aclk↑` 8,853, `aon↑` 1,362, `aclk↓` 1,248, `tck↑` 84, `tck↓` 1)
   independently,
-  - Applies exact `WholeChipWiringSpec` async-reset overlay (`1,210` clear + `3` set, preserving
-  `38` arb),
+  - Applies the `1,210`-clear + `3`-set async-reset overlay (preserving `38` sync-only arbiter
+  flops),
 - Transparently reduces to `qBaochip1x` at `testSe = 0#1` & `ClockTicks5.allActive`. -/
 def qBaochip1xSiliconWrap : QSeqModule Baochip1xSiliconWrapIn Baochip1xState Baochip1xOut :=
   mkSeq "baochip1x_silicon_wrap" fun {_ _} =>
