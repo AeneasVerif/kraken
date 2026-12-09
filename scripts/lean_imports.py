@@ -84,13 +84,21 @@ LOCAL_MODULE_ROOTS: frozenset[str] = frozenset({
 })
 HUNK_NEW_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 
-NATIVE_CFG_PRE_RE_S = r"\+(?:native\b|«native»)|«?native»?\s*:="
+_DECIDE_CFG_RE_S = (
+    r"\bdecide\b(?:\s+[+-](?:«[^»\n]+»|\w+)"
+    r"|\s*\(\s*«?(?:kernel|native|zetaReduce|revert|config)»?\s*:=(?:[^()]|\([^()]*\))*\))*"
+    r"\s*\(\s*«?config»?\s*:="
+)
+NATIVE_CFG_PRE_RE_S = (
+    r"\b(?:native|config|DecideConfig|evalDecideCore|elabDecideConfig)\b|«decide»"
+)
 NATIVE_CFG_RE_S = (
     r"\+(?:native\b|«native»)|(?:^[ \t]*|(?:[({,;]|with\b)\s*)«?native»?\s*:="
+    rf"|{_DECIDE_CFG_RE_S}|«decide»|(?:«DecideConfig»|\bDecideConfig\b)"
 )
 BANNED_TOKEN_RE = re.compile(
-    r"\b(?:sorry|sorryAx|mkSorry|evalNativeDecide|admit|bv_decide|native_decide"
-    r"|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom)\b"
+    r"\b(?:sorry|sorryAx|mkSorry|evalNativeDecide|evalDecideCore|elabDecideConfig"
+    r"|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom)\b"
     rf"|{NATIVE_CFG_RE_S}",
     re.MULTILINE,
 )
@@ -635,8 +643,10 @@ try:
         _STRIP_INTERP_STR_RE,
         _STRIP_NORMAL_RE,
         _STRIP_STR_RE,
+        _scan_lean_lines,
         _strip_lean_lines,
         strip_lean_code,
+        strip_lean_code_checked,
     )
 except ImportError:
     from _lean_lexer import (  # type: ignore[import-not-found]
@@ -646,8 +656,10 @@ except ImportError:
         _STRIP_INTERP_STR_RE,
         _STRIP_NORMAL_RE,
         _STRIP_STR_RE,
+        _scan_lean_lines,
         _strip_lean_lines,
         strip_lean_code,
+        strip_lean_code_checked,
     )
 
 
@@ -915,7 +927,9 @@ def audit_lean_source(
         if imp.is_public or imp.module == "LeanQbe" or imp.module.startswith("LeanQbe."):
             bad_import_all.append(imp.line)
 
-    cleaned, doc_opens = _strip_lean_lines(text)
+    cleaned, doc_opens, unclosed_err = _scan_lean_lines(text)
+    if unclosed_err is not None:
+        banned_by_line.setdefault(max(1, loc), unclosed_err)
     if "@[" in cleaned and ("extern" in cleaned or "implemented_by" in cleaned):
         for m in BANNED_ATTR_RE.finditer(cleaned):
             full = _ATTR_BLOCK_RE.match(cleaned, m.start())
@@ -923,7 +937,7 @@ def audit_lean_source(
                 continue
             lineno = cleaned.count("\n", 0, m.start()) + 1
             banned_by_line.setdefault(lineno, m.group(0).replace("\n", " ")[:120])
-    if "native" in cleaned:
+    if "native" in cleaned or "decide" in cleaned:
         for m in _MULTILINE_NATIVE_CFG_RE.finditer(cleaned):
             lineno = cleaned.count("\n", 0, m.start()) + 1
             banned_by_line.setdefault(lineno, m.group(0).replace("\n", " ")[:120])
@@ -1936,7 +1950,9 @@ def _scan_forbidden_one(args: tuple[str, str]) -> list[str]:
     is_polyfill = rel_str.lstrip("./") in EXTERN_C_INLINE_POLYFILL_ALLOWLIST
     if not is_polyfill and not FORBIDDEN_TOKENS_PRE_RE.search(raw_txt):
         return []
-    cleaned = strip_lean_code(raw_txt)
+    cleaned, unclosed_err = strip_lean_code_checked(raw_txt)
+    if unclosed_err is not None:
+        return [f"{rel_str}:{max(1, raw_txt.count(chr(10)) + 1)}: {unclosed_err}"]
     has_tok = bool(FORBIDDEN_TOKENS_PRE_RE.search(cleaned))
     has_opaque = is_polyfill and ("opaque" in cleaned)
     if not has_tok and not has_opaque:
@@ -1953,7 +1969,7 @@ def _scan_forbidden_one(args: tuple[str, str]) -> list[str]:
             or (has_opaque and _POLYFILL_OPAQUE_RE.search(line))
         ):
             hits.append(f"{rel_str}:{lineno}: {line.strip()}")
-    if has_tok and "native" in cleaned:
+    if has_tok and ("native" in cleaned or "decide" in cleaned):
         for m in _MULTILINE_NATIVE_CFG_RE.finditer(cleaned):
             ln_no = cleaned.count(chr(10), 0, m.start()) + 1
             hit_str = f"{rel_str}:{ln_no}: {m.group(0).replace(chr(10), ' ')}"
@@ -1974,7 +1990,13 @@ _SCAN_CACHE_MAX_ENTRIES = 30000
 def _scan_cache_version() -> str:
     """Return a short hash invalidating cached clean verdicts if scanner rules change."""
     h = hashlib.sha256()
-    h.update(b"lexer:v3:r50\0")
+    self_path = Path(__file__).resolve()
+    lexer_mod = sys.modules.get(_strip_lean_lines.__module__)
+    lexer_file = getattr(lexer_mod, "__file__", None)
+    lexer_path = Path(lexer_file).resolve() if lexer_file else (self_path.parent / "_lean_lexer.py")
+    for src_path in (lexer_path, self_path):
+        h.update(src_path.read_bytes())
+        h.update(b"\0")
     for pat in (
         FORBIDDEN_TOKENS_PRE_RE.pattern,
         BANNED_TOKEN_RE.pattern,
@@ -2462,11 +2484,14 @@ def _tcb_c0_file_worker(
     else:
         raw_lines = raw_text.splitlines()
 
-    cleaned_lines = strip_lean_code(raw_text).splitlines()
+    cleaned, unclosed_err = strip_lean_code_checked(raw_text)
+    cleaned_lines = cleaned.splitlines()
     while len(cleaned_lines) < len(raw_lines):
         cleaned_lines.append("")
 
     errs: list[str] = []
+    if changed_lines and unclosed_err is not None:
+        errs.append(f"{rel}:{max(1, len(raw_lines))}: {unclosed_err}")
     if changed_lines:
         n_clean = len(cleaned_lines)
         for ln in sorted(changed_lines):

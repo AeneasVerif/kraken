@@ -10,16 +10,15 @@ _STRIP_COMMENT_RE = re.compile(r'/-|-/')
 _STRIP_STR_RE = re.compile(r'\\|"')
 _STRIP_INTERP_STR_RE = re.compile(r'\\|"|\{')
 _GUILLEMET_SANITIZE_RE = re.compile(r'["\'/{}\-\\]')
-_BANG_IDENT_TAIL_RE = re.compile(
-    r"(?:^|(?<=[^\w'!?]))"
-    r"(?:[^\W\d\u03bb\u03a0\u03a3\u2080-\u2089]|[\u2100-\u214f\u1f00-\u1ffe\U0001d49c-\U0001d59f])"
-    r"(?:[^\W\u03bb\u03a0\u03a3]|['!?\u2080-\u2089\u2090-\u209c\u1d62-\u1d6a\u2c7c"
-    r"\u2100-\u214f\u1f00-\u1ffe\U0001d49c-\U0001d59f])*!$"
+_INTERP_PREFIX_TAIL_RE = re.compile(
+    r"(?:^|(?<=[^\w'.!?\u2080-\u2089\u2090-\u209c\u1d62-\u1d6a\u2c7c"
+    r"\u2100-\u214f\u1f00-\u1ffe\U0001d49c-\U0001d59f]))"
+    r"(?:s|m|f|println)!$"
 )
 
 
-def _strip_lean_lines(src: str) -> tuple[str, list[bool]]:
-    """Strip Lean comments, normal/raw/interpolated strings, and char literals; flag doc opens."""
+def _scan_lean_lines(src: str) -> tuple[str, list[bool], str | None]:
+    """Strip Lean comments, normal/raw/interpolated strings, and char literals; flag doc opens & EOF state."""
     out: list[str] = []
     doc_opens: list[bool] = []
     cur_doc = False
@@ -37,7 +36,7 @@ def _strip_lean_lines(src: str) -> tuple[str, list[bool]]:
     search_comment = _STRIP_COMMENT_RE.search
     search_str = _STRIP_STR_RE.search
     search_interp_str = _STRIP_INTERP_STR_RE.search
-    search_bang_tail = _BANG_IDENT_TAIL_RE.search
+    search_interp_tail = _INTERP_PREFIX_TAIL_RE.search
 
     def _record_newlines(nl_cnt: int, *, emit: bool) -> None:
         nonlocal cur_doc
@@ -118,6 +117,7 @@ def _strip_lean_lines(src: str) -> tuple[str, list[bool]]:
                 end_pos = find_nl(close_delim, pos + 1)
                 if end_pos == -1:
                     _record_newlines(count_nl("\n", pos + 1, n), emit=True)
+                    in_str = True
                     break
                 _record_newlines(count_nl("\n", pos + 1, end_pos), emit=True)
                 i = end_pos + 1 + n_hashes
@@ -127,9 +127,12 @@ def _strip_lean_lines(src: str) -> tuple[str, list[bool]]:
             chunk = src[i:pos]
             out.append(chunk)
             _record_newlines(count_nl("\n", i, pos), emit=False)
-            stripped_chunk = chunk.rstrip()
-            if stripped_chunk:
-                prev_bang_ident = bool(search_bang_tail(stripped_chunk))
+            end_ws = pos
+            while end_ws > i and src[end_ws - 1].isspace():
+                end_ws -= 1
+            if end_ws > i:
+                lo = max(0, end_ws - 10)
+                prev_bang_ident = bool(search_interp_tail(src[lo:end_ws]))
 
         if ch == "-":
             nl = find_nl("\n", pos + 2)
@@ -200,10 +203,32 @@ def _strip_lean_lines(src: str) -> tuple[str, list[bool]]:
             i = pos + 1
 
     doc_opens.append(cur_doc)
-    return "".join(out), doc_opens
+    if depth > 0:
+        unclosed_err: str | None = "unterminated block comment at EOF"
+    elif in_interp_str:
+        unclosed_err = "unterminated interpolated string at EOF"
+    elif interp_braces:
+        unclosed_err = "unterminated string interpolation hole at EOF"
+    elif in_str:
+        unclosed_err = "unterminated string literal at EOF"
+    else:
+        unclosed_err = None
+    return "".join(out), doc_opens, unclosed_err
+
+
+def _strip_lean_lines(src: str) -> tuple[str, list[bool]]:
+    """Strip Lean comments, normal/raw/interpolated strings, and char literals; flag doc opens."""
+    cleaned, doc_opens, _ = _scan_lean_lines(src)
+    return cleaned, doc_opens
+
+
+def strip_lean_code_checked(src: str) -> tuple[str, str | None]:
+    """Strip Lean comments/strings/chars and also return any unclosed EOF lexer error."""
+    cleaned, _, unclosed_err = _scan_lean_lines(src)
+    return cleaned, unclosed_err
 
 
 def strip_lean_code(src: str) -> str:
     """Strip Lean comments, strings, and char literals, preserving line numbers."""
-    cleaned, _ = _strip_lean_lines(src)
+    cleaned, _, _ = _scan_lean_lines(src)
     return cleaned

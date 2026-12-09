@@ -73,8 +73,14 @@ _IDENT_FIRST_CH_RE = re.compile(rf"^{_IDENT_FIRST_RE_S}$")
 _IDENT_REST_CH_RE = re.compile(rf"^{_IDENT_REST_RE_S}$")
 _COMMENT_DELIM_RE = re.compile(r"/-|-/")
 _GUILLEMET_SANITIZE_RE = re.compile(r'["\'/{}\-\\]')
+_DECIDE_CFG_RE_S = (
+    r"\bdecide\b(?:\s+[+-](?:«[^»\n]+»|\w+)"
+    r"|\s*\(\s*«?(?:kernel|native|zetaReduce|revert|config)»?\s*:=(?:[^()]|\([^()]*\))*\))*"
+    r"\s*\(\s*«?config»?\s*:="
+)
 _NATIVE_CFG_RE_S = (
     r"\+(?:native\b|«native»)|(?:^[ \t]*|(?:[({,;]|with\b)\s*)«?native»?\s*:="
+    rf"|{_DECIDE_CFG_RE_S}|«decide»|(?:«DecideConfig»|\bDecideConfig\b)"
 )
 
 
@@ -84,7 +90,7 @@ def _normalize_mod_ident(raw_mod: str) -> str:
 
 def _scan_lean(
     src: str, *, keep_strings: bool = False, track_states: bool = False
-) -> tuple[str, list[tuple[int, bool]]]:
+) -> tuple[str, list[tuple[int, bool]], str | None]:
     """Lex Lean 4 comments, normal/raw/interpolated strings, guillemets, and char literals."""
     out: list[str] = []
     states: list[tuple[int, bool]] = [(0, False)]
@@ -94,7 +100,7 @@ def _scan_lean(
     in_str = False
     in_interp_str = False
     prev_bang_ident = False
-    saw_ident_char = False
+    cur_tok = ""
     interp_braces: list[int] = []
 
     def _emit_span(a: int, b: int, *, emit_text: bool, in_lit: bool) -> None:
@@ -143,7 +149,7 @@ def _scan_lean(
                     out.append('"')
                 in_str = False
                 prev_bang_ident = False
-                saw_ident_char = False
+                cur_tok = ""
                 i += 1
                 continue
             if keep_strings:
@@ -170,7 +176,7 @@ def _scan_lean(
                     out.append('"')
                 in_interp_str = False
                 prev_bang_ident = False
-                saw_ident_char = False
+                cur_tok = ""
                 i += 1
                 continue
             if ch == "{":
@@ -178,7 +184,7 @@ def _scan_lean(
                 interp_braces.append(1)
                 in_interp_str = False
                 prev_bang_ident = False
-                saw_ident_char = False
+                cur_tok = ""
                 i += 1
                 continue
             if keep_strings:
@@ -191,7 +197,7 @@ def _scan_lean(
             continue
 
         if ch == "-" and nxt == "-":
-            saw_ident_char = False
+            cur_tok = ""
             nl_pos = src.find("\n", i + 2)
             if nl_pos == -1:
                 break
@@ -199,7 +205,7 @@ def _scan_lean(
             continue
 
         if ch == "/" and nxt == "-":
-            saw_ident_char = False
+            cur_tok = ""
             depth = 1
             i += 2
             continue
@@ -210,7 +216,7 @@ def _scan_lean(
                 h += 1
             if h < n and src[h] == '"':
                 prev_bang_ident = False
-                saw_ident_char = False
+                cur_tok = ""
                 n_hashes = h - (i + 1)
                 close_delim = '"' + ("#" * n_hashes)
                 end_pos = src.find(close_delim, h + 1)
@@ -220,6 +226,7 @@ def _scan_lean(
                     else:
                         out.append('""')
                         _emit_span(h + 1, n, emit_text=False, in_lit=True)
+                    in_str = True
                     break
                 end_after = end_pos + 1 + n_hashes
                 if keep_strings:
@@ -239,13 +246,13 @@ def _scan_lean(
                 in_str = True
                 out.append('"' if keep_strings else '""')
             prev_bang_ident = False
-            saw_ident_char = False
+            cur_tok = ""
             i += 1
             continue
 
         if ch == "«":
             prev_bang_ident = False
-            saw_ident_char = False
+            cur_tok = ""
             end_g = src.find("»", i + 1)
             if end_g == -1:
                 out.append("«")
@@ -266,14 +273,14 @@ def _scan_lean(
         if interp_braces:
             if ch == "{":
                 prev_bang_ident = False
-                saw_ident_char = False
+                cur_tok = ""
                 interp_braces[-1] += 1
                 out.append("{")
                 i += 1
                 continue
             if ch == "}":
                 prev_bang_ident = False
-                saw_ident_char = False
+                cur_tok = ""
                 interp_braces[-1] -= 1
                 if interp_braces[-1] == 0:
                     interp_braces.pop()
@@ -293,46 +300,64 @@ def _scan_lean(
                     if j < n and src[j] == "'":
                         out.append(src[i : j + 1] if keep_strings else "''")
                         prev_bang_ident = False
-                        saw_ident_char = False
+                        cur_tok = ""
                         i = j + 1
                         continue
                 elif i + 2 < n and nxt not in ("\\", "\n", "'") and src[i + 2] == "'":
                     out.append(src[i : i + 3] if keep_strings else "''")
                     prev_bang_ident = False
-                    saw_ident_char = False
+                    cur_tok = ""
                     i += 3
                     continue
-            saw_ident_char = i > 0 and (src[i - 1].isalnum() or src[i - 1] in "_'!?")
+            if i > 0 and (
+                src[i - 1].isalnum()
+                or src[i - 1] in "_'!?."
+                or (not src[i - 1].isascii() and _IDENT_REST_CH_RE.match(src[i - 1]))
+            ):
+                cur_tok += "'"
+            else:
+                cur_tok = ""
             prev_bang_ident = False
             out.append("'")
             i += 1
             continue
 
         if ch.isspace():
-            saw_ident_char = False
+            cur_tok = ""
         elif ch == "!":
-            prev_bang_ident = saw_ident_char or prev_bang_ident
-            saw_ident_char = False
+            prev_bang_ident = cur_tok in ("s", "m", "f", "println")
+            cur_tok += "!"
         elif (
             "a" <= ch <= "z"
             or "A" <= ch <= "Z"
-            or ch == "_"
-            or (not ch.isascii() and _IDENT_FIRST_CH_RE.match(ch))
+            or "0" <= ch <= "9"
+            or ch in "_?."
+            or (
+                not ch.isascii()
+                and (_IDENT_FIRST_CH_RE.match(ch) or _IDENT_REST_CH_RE.match(ch))
+            )
         ):
-            saw_ident_char = True
-            prev_bang_ident = False
-        elif "0" <= ch <= "9" or ch == "?" or (not ch.isascii() and _IDENT_REST_CH_RE.match(ch)):
-            saw_ident_char = saw_ident_char or prev_bang_ident
+            cur_tok += ch
             prev_bang_ident = False
         else:
             prev_bang_ident = False
-            saw_ident_char = False
+            cur_tok = ""
         out.append(ch)
         if track_states and ch == "\n":
             states.append((0, bool(interp_braces)))
         i += 1
 
-    return "".join(out), states
+    if depth > 0:
+        unclosed_err: str | None = "unterminated block comment at EOF"
+    elif in_interp_str:
+        unclosed_err = "unterminated interpolated string at EOF"
+    elif interp_braces:
+        unclosed_err = "unterminated string interpolation hole at EOF"
+    elif in_str:
+        unclosed_err = "unterminated string literal at EOF"
+    else:
+        unclosed_err = None
+    return "".join(out), states, unclosed_err
 
 
 def strip_comments_only(src: str) -> str:
@@ -343,6 +368,12 @@ def strip_comments_only(src: str) -> str:
 def strip_comments_and_strings(src: str) -> str:
     """Strip Lean comments and replace string/char literals, preserving newlines."""
     return _scan_lean(src, keep_strings=False)[0]
+
+
+def strip_comments_and_strings_checked(src: str) -> tuple[str, str | None]:
+    """Strip Lean comments/strings/chars and also return any unclosed EOF lexer error."""
+    cleaned, _, unclosed_err = _scan_lean(src, keep_strings=False)
+    return cleaned, unclosed_err
 
 
 def line_start_states(src: str) -> list[tuple[int, bool]]:
@@ -489,8 +520,8 @@ sorry_ax_test_allow = {
     "attest/Test/AttestInterpArm64Test.lean",
 }
 banned_tok = re.compile(
-    r"\b(?:sorry|sorryAx|mkSorry|evalNativeDecide|admit|bv_decide|native_decide"
-    r"|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom|unsafe)\b"
+    r"\b(?:sorry|sorryAx|mkSorry|evalNativeDecide|evalDecideCore|elabDecideConfig"
+    r"|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom|unsafe)\b"
     rf"|{_NATIVE_CFG_RE_S}",
     re.MULTILINE,
 )
@@ -522,7 +553,9 @@ if not native_mod.is_file():
 else:
     raw = native_mod.read_text(encoding="utf-8")
     no_comments = strip_comments_only(raw)
-    code_only = strip_comments_and_strings(raw)
+    code_only, unclosed_native_main = strip_comments_and_strings_checked(raw)
+    if unclosed_native_main is not None:
+        errs.append(f"native/LeanQbeNative.lean: {unclosed_native_main}")
 
     # 1a. Extract all `@[extern ...]` strings, check <= 40 C lines, 0 `%:` digraphs, 0 RC ops,
     # and every @[extern] decl must be `private`.
@@ -587,7 +620,9 @@ else:
                     f"{rel}:{imp_ln}: forbidden test import `{mod}` "
                     "(tests may only import Init, LeanQbeNative, or Test.*)"
                 )
-        cleaned = strip_comments_and_strings(txt)
+        cleaned, unclosed_nat = strip_comments_and_strings_checked(txt)
+        if unclosed_nat is not None:
+            errs.append(f"{rel}: {unclosed_nat}")
         for lineno, ln in enumerate(cleaned.splitlines(), 1):
             if _has_banned_tok(rel, ln) or axiom_re.search(ln) or imp_by_re.search(ln):
                 errs.append(f"{rel}:{lineno}: forbidden token in `{ln.strip()[:80]}`")
@@ -639,11 +674,11 @@ axiom_bypass_re = re.compile(
 )
 axiom_bypass_seen: set[str] = set()
 repo_p03_pre_re = re.compile(
-    r"\b(?:axiom|sorryAx|mkSorry|evalNativeDecide|elabAxiom)\b"
-    r"|\+(?:native\b|«native»)|«?native»?\s*:="
+    r"\b(?:axiom|sorryAx|mkSorry|evalNativeDecide|evalDecideCore|elabDecideConfig"
+    r"|DecideConfig|elabAxiom|native|config)\b|«decide»"
 )
 repo_p03_tok_re = re.compile(
-    r"(?<!«)\baxiom\b|\b(?:sorryAx|mkSorry|evalNativeDecide|elabAxiom)\b"
+    r"(?<!«)\baxiom\b|\b(?:sorryAx|mkSorry|evalNativeDecide|evalDecideCore|elabDecideConfig|elabAxiom)\b"
     rf"|{_NATIVE_CFG_RE_S}",
     re.MULTILINE,
 )
@@ -698,7 +733,9 @@ for p in sorted(set(lean_files)):
             )
     cleaned_repo: str | None = None
     if not rel.startswith("archive/") and repo_p03_pre_re.search(txt):
-        cleaned_repo = strip_comments_and_strings(txt)
+        cleaned_repo, unclosed_repo = strip_comments_and_strings_checked(txt)
+        if unclosed_repo is not None:
+            errs.append(f"{rel}: {unclosed_repo}")
         allow_quoted_sa = rel in sorry_ax_test_allow
         for m_p03 in repo_p03_tok_re.finditer(cleaned_repo):
             tok_p03 = m_p03.group(0)
@@ -713,7 +750,12 @@ for p in sorted(set(lean_files)):
             errs.append(f"{rel}:{ln_p03}: forbidden token `{tok_p03}`")
             break
     if "terpHook" in txt or "_interp_hook_obs" in txt:
-        cleaned = cleaned_repo if cleaned_repo is not None else strip_comments_and_strings(txt)
+        if cleaned_repo is not None:
+            cleaned = cleaned_repo
+        else:
+            cleaned, unclosed_hook = strip_comments_and_strings_checked(txt)
+            if unclosed_hook is not None:
+                errs.append(f"{rel}: {unclosed_hook}")
         m_hook = interp_hook_ban_re.search(cleaned)
         if m_hook:
             errs.append(
@@ -778,7 +820,9 @@ elif attest_mod.is_file() and native_mod.is_file():
                         f"{rel}:{imp_ln}: forbidden import `{mod}` "
                         f"(the hook imports only {sorted(attest_imports)})"
                     )
-        att_cleaned = strip_comments_and_strings(txt)
+        att_cleaned, unclosed_att = strip_comments_and_strings_checked(txt)
+        if unclosed_att is not None:
+            errs.append(f"{rel}: {unclosed_att}")
         att_banned_line = False
         for lineno, ln in enumerate(att_cleaned.splitlines(), 1):
             if _has_banned_tok(rel, ln) or axiom_re.search(ln) or imp_by_re.search(ln):
@@ -857,7 +901,9 @@ elif exec_elab_mod.is_file():
     tcb_multiline_tok_re = re.compile(
         rf"{_NATIVE_CFG_RE_S}|\bimport\s+all\b", re.DOTALL | re.MULTILINE
     )
-    exec_code = strip_comments_and_strings(exec_raw)
+    exec_code, unclosed_exec = strip_comments_and_strings_checked(exec_raw)
+    if unclosed_exec is not None:
+        errs.append(f"{exec_elab_rel}: {unclosed_exec}")
     for imp_ln, mod, _is_pub, _is_meta, is_all in _safe_parse_imports(exec_elab_rel, exec_raw):
         if is_all:
             errs.append(f"{exec_elab_rel}:{imp_ln}: forbidden `import all` in `import all {mod}`")
@@ -1003,10 +1049,12 @@ elif std3_guard_mod.is_file():
         errs.append(
             f"{std3_guard_rel}: {std3_code_lines} code lines exceeds <= {std3_max_code_lines} limit"
         )
-    std3_code = strip_comments_and_strings(std3_raw)
+    std3_code, unclosed_std3 = strip_comments_and_strings_checked(std3_raw)
+    if unclosed_std3 is not None:
+        errs.append(f"{std3_guard_rel}: {unclosed_std3}")
     std3_banned_tok = re.compile(
-        r"\b(?:sorry|sorryAx|mkSorry|evalNativeDecide|admit|bv_decide|native_decide"
-        r"|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom)\b"
+        r"\b(?:sorry|sorryAx|mkSorry|evalNativeDecide|evalDecideCore|elabDecideConfig"
+        r"|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom)\b"
         rf"|(?<!\.)\bunsafe\b|{_NATIVE_CFG_RE_S}",
         re.MULTILINE,
     )
@@ -1101,7 +1149,9 @@ for rel in native_runtime_files:
             errs.append(f"{rel}:{imp_ln}: forbidden `meta import` in pure runtime `meta import {mod}`")
         if mod == "Lean" or mod.startswith("Lean."):
             errs.append(f"{rel}:{imp_ln}: forbidden `Lean` import `{mod}` in pure runtime")
-    rt_code = strip_comments_and_strings(rt_raw)
+    rt_code, unclosed_rt = strip_comments_and_strings_checked(rt_raw)
+    if unclosed_rt is not None:
+        errs.append(f"{rel}: {unclosed_rt}")
     for lineno, ln in enumerate(rt_code.splitlines(), 1):
         if (
             banned_tok.search(ln)

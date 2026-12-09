@@ -744,6 +744,66 @@ class TestClaimsDirHygieneAndHeadlines(unittest.TestCase):
                 "def s := s! \"{'\"'}\"\ntheorem sneaky : False := by sorry\n" + hdr_tail,
                 "forbidden token 'sorry'",
             ),
+            (
+                "LeanQbe/Claims/Core/BadPanicBrace.lean",
+                'def a := panic! "{"\ntheorem sneaky : False := by sorry\n' + hdr_tail,
+                "forbidden token 'sorry'",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadUnclosedStr.lean",
+                'def a := "unclosed\n' + hdr_tail,
+                "unterminated string literal at EOF",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadDecAnon.lean",
+                hdr_tail + "theorem a : 1 + 1 = 2 := by decide (config := ⟨false, true, false, false⟩)\n",
+                "forbidden token 'decide (config :='",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadDecMk.lean",
+                hdr_tail + "theorem a : 1 + 1 = 2 := by decide (config := .mk false true false false)\n",
+                "forbidden token 'decide (config :='",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadDecGuillCfg.lean",
+                hdr_tail + "theorem a : 1 + 1 = 2 := by decide («config» := ⟨false, true, false, false⟩)\n",
+                "forbidden token 'decide («config» :='",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadDecRevCfg.lean",
+                hdr_tail + "theorem a : 1 + 1 = 2 := by decide +revert (config := ⟨false, true, false, false⟩)\n",
+                "forbidden token 'decide +revert (config :='",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadDecMlCfg.lean",
+                hdr_tail + "theorem a : 1 + 1 = 2 := by\n  decide\n    (config := ⟨false, true, false, false⟩)\n",
+                "forbidden token 'decide (config :='",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadDecideCfgTy.lean",
+                hdr_tail + "def c : DecideConfig := ⟨false, true, false, false⟩\n",
+                "forbidden token 'DecideConfig'",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadGuillDecide.lean",
+                hdr_tail + "theorem a : 1 = 1 := by «decide»\n",
+                "forbidden token '«decide»'",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadEvalDecCore.lean",
+                hdr_tail + "def f := evalDecideCore\n",
+                "forbidden token 'evalDecideCore'",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadGuillNatBrace.lean",
+                hdr_tail + "theorem a : 1 + 1 = 2 := by decide (config := { «native» := true })\n",
+                "forbidden token '{ «native» :='",
+            ),
+            (
+                "LeanQbe/Claims/Core/BadCmtNatBrace.lean",
+                hdr_tail + "theorem a : 1 + 1 = 2 := by decide (config := { native /- c -/ := true })\n",
+                "forbidden token '{ native :='",
+            ),
         ]
         with tempfile.TemporaryDirectory() as td:
             root = _make_sample_repo(
@@ -760,6 +820,26 @@ class TestClaimsDirHygieneAndHeadlines(unittest.TestCase):
                         any(rel in e and needle in e for e in errs),
                         (rel, needle, errs),
                     )
+
+        # Benign `panic! "{"` + benign `decide (config = 0)` + `println! "{'"'}"` stay clean.
+        clean_r51 = {
+            "LeanQbe/Claims/Core/CleanR51.lean": (
+                "module\n"
+                'def ok1 := panic! "{" ++ "hidden"\n'
+                'def ok2 := println! "{\'\"\'}" ++ "hidden"\n'
+                "def ok3 (config : Nat) : Bool := decide (config = 0)\n"
+                + hdr_tail
+            )
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_sample_repo(
+                Path(td),
+                readme="# Claims\n",
+                manifest=manifest,
+                lean_files=clean_r51,
+                headline_files={},
+            )
+            self.assertEqual(crc.run_checks(root, fast=True, verify_headlines=False), [])
 
     def test_verify_headlines_rejects_empty_headlines_file_on_std3_and_attest_obs(self) -> None:
         manifest = {
