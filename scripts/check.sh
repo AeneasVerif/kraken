@@ -268,6 +268,17 @@ gate_conflicts() {
   return "$rc"
 }
 
+run_scripts_unit_tests() {
+  local no_lake="${1:-0}"
+  local -a env_args=(PYTHONDONTWRITEBYTECODE=1)
+  [ "$no_lake" = "1" ] && env_args+=(CHECK_NO_LAKE_TESTS=1)
+  if [ -f "$ROOT/scripts/run_py_tests.sh" ]; then
+    env "${env_args[@]}" bash "$ROOT/scripts/run_py_tests.sh" --suite scripts_core
+  else
+    timeout 180 env "${env_args[@]}" python3 -B -m unittest discover -s "$ROOT/scripts" -p 'test_*.py'
+  fi
+}
+
 GATE_HEADERS=()
 GATE_MSGS=()
 GATE_LOGS=()
@@ -325,8 +336,8 @@ if [ "$RESOLVED_SCOPE" = "class0" ]; then
   gidx=0
   launch_gate "== 1c0. shell syntax (bash -n)" "bash -n failed on one or more .sh files" "$TMP/c0_gate_$((gidx++)).log" 0 gate_bash_n
   launch_gate "== 2c0. python syntax (py_compile)" "python3 -m py_compile failed" "$TMP/c0_gate_$((gidx++)).log" 0 gate_py_compile
-  launch_gate "== 2c0b. Python unit tests & pure-Python gates (0 lake calls)" "scripts unit tests failed (unittest discover)" "$TMP/scripts_unittest.log" 30 \
-    timeout 180 env PYTHONDONTWRITEBYTECODE=1 CHECK_NO_LAKE_TESTS=1 python3 -B -m unittest discover -s "$ROOT/scripts" -p 'test_*.py'
+  launch_gate "== 2c0b. Python unit tests & pure-Python gates (0 lake calls)" "scripts unit tests failed (scripts_core)" "$TMP/scripts_unittest.log" 60 \
+    run_scripts_unit_tests 1
   launch_gate "" "run_py_tests.sh failed" "$TMP/run_py_tests.log" 60 \
     env CHECK_NO_LAKE_TESTS=1 bash "$ROOT/scripts/run_py_tests.sh"
   launch_gate "" "incrementality firewall check failed (check_firewall.py)" "$TMP/c0_gate_$((gidx++)).log" 0 \
@@ -516,9 +527,9 @@ if [ -f "$ROOT/scripts/sync_hubs.py" ]; then
     "$TMP/gate_$((gidx++)).log" 0 timeout 60 python3 -B "$ROOT/scripts/sync_hubs.py" --root "$ROOT" --check --strict
 fi
 if [ "$RESOLVED_SCOPE" = "full" ] || printf '%s\n' "$CHANGED_FILES" | grep -q '^scripts/'; then
-  launch_gate "== 3c. scripts unit tests (unittest discover)" \
-    "scripts unit tests failed (unittest discover)" "$TMP/scripts_unittest.log" 30 \
-    timeout 180 env PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s "$ROOT/scripts" -p 'test_*.py'
+  launch_gate "== 3c. scripts unit tests (scripts_core)" \
+    "scripts unit tests failed (scripts_core)" "$TMP/scripts_unittest.log" 60 \
+    run_scripts_unit_tests 0
 fi
 if [ "$RESOLVED_SCOPE" = "full" ]; then
   launch_gate "== 3c1. fast Python unit suites (run_py_tests.sh)" \
@@ -526,18 +537,23 @@ if [ "$RESOLVED_SCOPE" = "full" ]; then
     bash "$ROOT/scripts/run_py_tests.sh"
 else
   py_suites=()
-  if printf '%s\n' "$CHANGED_FILES" | grep -qE '^(scripts/perf/|bench/kissat/)'; then
-    py_suites+=(--suite perf)
-  fi
-  if printf '%s\n' "$CHANGED_FILES" | grep -q '^bench/kissat/'; then
-    py_suites+=(--suite kissat)
-  fi
-  if printf '%s\n' "$CHANGED_FILES" | grep -q '^bv_decide_qbe/scripts/'; then
-    py_suites+=(--suite bv_decide)
-  fi
-  if printf '%s\n' "$CHANGED_FILES" | grep -q '^tools/cec/'; then
-    py_suites+=(--suite cec)
-  fi
+  py_suite_rules=(
+    'perf:^(scripts/perf/|bench/kissat/)'
+    'kissat:^bench/kissat/'
+    'bv_decide:^bv_decide_qbe/scripts/'
+    'cec:^tools/cec/'
+    'bench_sundance:^(scripts|bench)/sundance/'
+    'sundance:^scripts/sundance/'
+    'firewall:^scripts/firewall/'
+    'fi_v6:^scripts/tests/'
+  )
+  for rule in "${py_suite_rules[@]}"; do
+    suite="${rule%%:*}"
+    pat="${rule#*:}"
+    if printf '%s\n' "$CHANGED_FILES" | grep -qE "$pat"; then
+      py_suites+=(--suite "$suite")
+    fi
+  done
   if [ "${#py_suites[@]}" -gt 0 ]; then
     launch_gate "== 3c1. incremental Python unit suites (${py_suites[*]})" \
       "run_py_tests.sh (${py_suites[*]}) failed" "$TMP/run_py_tests.log" 60 \

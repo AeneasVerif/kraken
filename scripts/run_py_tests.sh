@@ -1,19 +1,23 @@
 #!/usr/bin/env bash
 # Fast zero-Lake Python unittest runner for LeanQbe dark and tooling test suites.
 #
-# Suites (99 tests without optional matplotlib):
-#   perf       scripts/perf (test_*.py)                   -- dark PR-CLEAN-5 suite
-#   cec        tools/cec (test_*.py)                      -- dark PR-CLEAN-5 suite
-#   bv_decide  bv_decide_qbe/scripts (test_*.py)          -- bv_decide tactic harness tests
-#   firewall   scripts/firewall (test_*.py)               -- module-system firewall tests
-#   kissat     bench/kissat (test_extract_c0_direct.py;   -- C0/plot checks
-#              plus test_plot_dual_arch_survival.py when matplotlib is installed)
-#   fi_v6      scripts/tests (test_*.py)                  -- FastInterp V6 & C shim tests
+# Suites (149 tests without optional matplotlib):
+#   fi_v6          scripts/tests (test_*.py)                  -- FastInterp V6 & C shim tests
+#   perf           scripts/perf (test_*.py)                   -- dark PR-CLEAN-5 suite
+#   cec            tools/cec (test_*.py)                      -- dark PR-CLEAN-5 suite
+#   sundance       scripts/sundance (test_*.py)               -- Sundance fuzzer/oracle/ddmin tests
+#   kissat         bench/kissat (test_extract_c0_direct.py;   -- C0/plot checks
+#                  plus test_plot_dual_arch_survival.py when matplotlib is installed)
+#   bench_sundance bench/sundance (test_*.py)                 -- Sundance curation/bench/plot tests
+#   firewall       scripts/firewall (test_*.py)               -- module-system firewall tests
+#   bv_decide      bv_decide_qbe/scripts (test_*.py)          -- bv_decide tactic harness tests
 #
-# Note: scripts/test_*.py is intentionally omitted here; scripts/check.sh runs it directly.
+# Opt-in suite (run via `--suite scripts_core` from `scripts/check.sh`):
+#   scripts_core   scripts/test_*.py (parallel per-file)      -- core gate/infra unit tests
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
 JOBS="${PY_TEST_JOBS:-4}"
 DARK_ONLY=0
 REQUIRE_MPL=0
@@ -22,7 +26,7 @@ WERROR=0
 LIST_ONLY=0
 SELECTED_SUITES=()
 
-ALL_SUITES=(perf cec bv_decide firewall kissat fi_v6)
+ALL_SUITES=(fi_v6 perf cec sundance kissat bench_sundance firewall bv_decide)
 DARK_SUITES=(perf cec)
 
 usage() {
@@ -31,8 +35,9 @@ Usage: scripts/run_py_tests.sh [options]
 
 Options:
   --dark-only            Run only the PR-CLEAN-5 dark suites (perf, cec)
-  --suite <name>         Run a specific suite (repeatable: perf, cec, bv_decide,
-                         firewall, kissat, fi_v6)
+  --suite <name>         Run a specific suite (repeatable: fi_v6, perf, cec,
+                         sundance, kissat, bench_sundance, firewall, bv_decide,
+                         scripts_core)
   -j, --jobs <N>         Max parallel suites (default: PY_TEST_JOBS or 4)
   --sequential           Run suites sequentially (same as -j 1)
   --werror               Run python3 with -W error
@@ -114,12 +119,66 @@ fi
 
 for s in "${SUITES[@]}"; do
   case "$s" in
-    perf|cec|bv_decide|firewall|kissat|fi_v6) ;;
+    fi_v6|perf|cec|sundance|kissat|bench_sundance|firewall|bv_decide|scripts_core) ;;
     *)
-      echo "run_py_tests.sh: unknown suite '$s' (valid: ${ALL_SUITES[*]})" >&2
+      echo "run_py_tests.sh: unknown suite '$s' (valid: ${ALL_SUITES[*]} scripts_core)" >&2
       exit 2
       ;;
   esac
+done
+
+collect_scripts_core_modules() {
+  # Schedule known slowest core test files first to minimize parallel tail latency,
+  # then remaining top-level `scripts/test_*.py` files in descending byte-size order.
+  local -a priority=(test_preflight_guards test_l2_train_tools test_infra_speedup)
+  local -a rest=()
+  local f mod p skip
+  for p in "${priority[@]}"; do
+    [ -f "$ROOT/scripts/${p}.py" ] && printf '%s\n' "$p"
+  done
+  for f in "$ROOT"/scripts/test_*.py; do
+    [ -f "$f" ] || continue
+    mod="${f##*/}"
+    mod="${mod%.py}"
+    skip=0
+    for p in "${priority[@]}"; do
+      if [ "$mod" = "$p" ]; then
+        skip=1
+        break
+      fi
+    done
+    [ "$skip" -eq 0 ] && rest+=("$f")
+  done
+  if [ "${#rest[@]}" -gt 0 ]; then
+    for f in "${rest[@]}"; do
+      mod="${f##*/}"
+      mod="${mod%.py}"
+      printf '%012d %s\n' "$(wc -c <"$f" | tr -d ' ')" "$mod"
+    done | LC_ALL=C sort -r | while read -r _ mod; do
+      printf '%s\n' "$mod"
+    done
+  fi
+}
+
+TASK_LABELS=()
+TASK_SPECS=()
+for s in "${SUITES[@]}"; do
+  if [ "$s" = "scripts_core" ]; then
+    core_found=0
+    while IFS= read -r mod; do
+      [ -n "$mod" ] || continue
+      TASK_LABELS+=("$mod")
+      TASK_SPECS+=("pyfile:$mod")
+      core_found=1
+    done < <(collect_scripts_core_modules)
+    if [ "$core_found" -eq 0 ]; then
+      echo "run_py_tests.sh: no scripts/test_*.py files found for scripts_core" >&2
+      exit 2
+    fi
+  else
+    TASK_LABELS+=("$s")
+    TASK_SPECS+=("suite:$s")
+  fi
 done
 
 HAS_MPL=0
@@ -149,44 +208,70 @@ run_unittest_dir() {
     "${UNITTEST_ARGS[@]}" -s "$dir" -p "$pat"
 }
 
-run_one_suite() {
-  local suite="$1"
-  local log="$TMP/${suite}.log"
-  local rc_file="$TMP/${suite}.rc"
-  local note_file="$TMP/${suite}.note"
+run_unittest_file() {
+  local sec="$1"
+  local mod="$2"
+  timeout "$sec" env PYTHONDONTWRITEBYTECODE=1 \
+    python3 "${PY_FLAGS[@]}" -c '
+import sys, unittest
+sys.path.insert(0, sys.argv[1])
+mod = sys.argv[2]
+sys.argv = [mod, *sys.argv[3:]]
+unittest.main(module=mod)
+' "$ROOT/scripts" "$mod" "${UNITTEST_ARGS[@]}"
+}
+
+run_one_task() {
+  local idx="$1"
+  local spec="$2"
+  local log="$TMP/${idx}.log"
+  local rc_file="$TMP/${idx}.rc"
+  local note_file="$TMP/${idx}.note"
+  local kind="${spec%%:*}"
+  local arg="${spec#*:}"
   local rc=0
   local note=""
 
   {
-    case "$suite" in
-      perf)
-        run_unittest_dir 180 "$ROOT/scripts/perf" 'test_*.py'
-        ;;
-      cec)
-        run_unittest_dir 180 "$ROOT/tools/cec" 'test_*.py'
-        ;;
-      bv_decide)
-        run_unittest_dir 60 "$ROOT/bv_decide_qbe/scripts" 'test_*.py'
-        ;;
-      firewall)
-        run_unittest_dir 60 "$ROOT/scripts/firewall" 'test_*.py'
-        ;;
-      fi_v6)
-        run_unittest_dir 180 "$ROOT/scripts/tests" 'test_*.py'
-        ;;
-      kissat)
-        if [ "$HAS_MPL" -eq 1 ]; then
-          run_unittest_dir 180 "$ROOT/bench/kissat" 'test_*.py'
-        elif [ "$REQUIRE_MPL" -eq 1 ]; then
-          echo "ERROR: matplotlib is required for bench/kissat/test_plot_dual_arch_survival.py"
-          rc=1
-        else
-          echo "[note] skipping test_plot_dual_arch_survival.py (matplotlib not installed)"
-          note="skipped plot tests (no matplotlib)"
-          run_unittest_dir 180 "$ROOT/bench/kissat" 'test_[!p]*.py'
-        fi
-        ;;
-    esac
+    if [ "$kind" = "pyfile" ]; then
+      run_unittest_file 300 "$arg"
+    else
+      case "$arg" in
+        fi_v6)
+          run_unittest_dir 180 "$ROOT/scripts/tests" 'test_*.py'
+          ;;
+        perf)
+          run_unittest_dir 180 "$ROOT/scripts/perf" 'test_*.py'
+          ;;
+        cec)
+          run_unittest_dir 180 "$ROOT/tools/cec" 'test_*.py'
+          ;;
+        sundance)
+          run_unittest_dir 180 "$ROOT/scripts/sundance" 'test_*.py'
+          ;;
+        kissat)
+          if [ "$HAS_MPL" -eq 1 ]; then
+            run_unittest_dir 180 "$ROOT/bench/kissat" 'test_*.py'
+          elif [ "$REQUIRE_MPL" -eq 1 ]; then
+            echo "ERROR: matplotlib is required for bench/kissat/test_plot_dual_arch_survival.py"
+            rc=1
+          else
+            echo "[note] skipping test_plot_dual_arch_survival.py (matplotlib not installed)"
+            note="skipped plot tests (no matplotlib)"
+            run_unittest_dir 180 "$ROOT/bench/kissat" 'test_[!p]*.py'
+          fi
+          ;;
+        bench_sundance)
+          run_unittest_dir 180 "$ROOT/bench/sundance" 'test_*.py'
+          ;;
+        firewall)
+          run_unittest_dir 60 "$ROOT/scripts/firewall" 'test_*.py'
+          ;;
+        bv_decide)
+          run_unittest_dir 60 "$ROOT/bv_decide_qbe/scripts" 'test_*.py'
+          ;;
+      esac
+    fi
   } >"$log" 2>&1 || rc=$?
 
   printf '%s\n' "$rc" >"$rc_file"
@@ -200,12 +285,12 @@ extract_test_count() {
   printf '%s' "${count:-0}"
 }
 
-echo "== run_py_tests.sh: ${#SUITES[@]} suites (jobs=$JOBS, matplotlib=$HAS_MPL)"
+echo "== run_py_tests.sh: ${#TASK_SPECS[@]} suites (jobs=$JOBS, matplotlib=$HAS_MPL)"
 
 PIDS=()
 RUNNING=0
-for suite in "${SUITES[@]}"; do
-  run_one_suite "$suite" &
+for idx in "${!TASK_SPECS[@]}"; do
+  run_one_task "$idx" "${TASK_SPECS[$idx]}" &
   PIDS+=("$!")
   RUNNING=$((RUNNING + 1))
   if [ "$RUNNING" -ge "$JOBS" ]; then
@@ -218,28 +303,50 @@ for pid in "${PIDS[@]}"; do
   wait "$pid" || true
 done
 
+LABEL_WIDTH=10
+for label in "${TASK_LABELS[@]}"; do
+  if [ "${#label}" -gt "$LABEL_WIDTH" ]; then
+    LABEL_WIDTH="${#label}"
+  fi
+done
+
 TOTAL_TESTS=0
 FAIL_COUNT=0
-for suite in "${SUITES[@]}"; do
-  log="$TMP/${suite}.log"
-  rc="$(cat "$TMP/${suite}.rc" 2>/dev/null || echo 1)"
-  note="$(cat "$TMP/${suite}.note" 2>/dev/null || true)"
+PASS_LINES=()
+PASS_LOGS=()
+FAIL_LINES=()
+FAIL_LOGS=()
+for idx in "${!TASK_SPECS[@]}"; do
+  label="${TASK_LABELS[$idx]}"
+  log="$TMP/${idx}.log"
+  rc="$(cat "$TMP/${idx}.rc" 2>/dev/null || echo 1)"
+  note="$(cat "$TMP/${idx}.note" 2>/dev/null || true)"
   tests_n="$(extract_test_count "$log")"
   TOTAL_TESTS=$((TOTAL_TESTS + tests_n))
   suffix=""
   [ -n "$note" ] && suffix=" [$note]"
 
   if [ "$rc" -eq 0 ]; then
-    printf "  [PASS] %-10s (%s tests)%s\n" "$suite" "$tests_n" "$suffix"
-    if [ "$VERBOSE" -eq 1 ]; then
-      sed 's/^/    | /' "$log"
-    fi
+    PASS_LINES+=("$(printf "  [PASS] %-${LABEL_WIDTH}s (%s tests)%s" "$label" "$tests_n" "$suffix")")
+    PASS_LOGS+=("$log")
   else
-    printf "  [FAIL] %-10s (rc=%s, %s tests)%s\n" "$suite" "$rc" "$tests_n" "$suffix"
-    sed 's/^/    | /' "$log"
+    FAIL_LINES+=("$(printf "  [FAIL] %-${LABEL_WIDTH}s (rc=%s, %s tests)%s" "$label" "$rc" "$tests_n" "$suffix")")
+    FAIL_LOGS+=("$log")
     FAIL_COUNT=$((FAIL_COUNT + 1))
   fi
 done
 
-echo "== run_py_tests.sh: total=$TOTAL_TESTS tests across ${#SUITES[@]} suites, failed=$FAIL_COUNT"
+for i in "${!PASS_LINES[@]}"; do
+  printf '%s\n' "${PASS_LINES[$i]}"
+  if [ "$VERBOSE" -eq 1 ]; then
+    sed 's/^/    | /' "${PASS_LOGS[$i]}"
+  fi
+done
+
+for i in "${!FAIL_LINES[@]}"; do
+  printf '%s\n' "${FAIL_LINES[$i]}"
+  sed 's/^/    | /' "${FAIL_LOGS[$i]}"
+done
+
+echo "== run_py_tests.sh: total=$TOTAL_TESTS tests across ${#TASK_SPECS[@]} suites, failed=$FAIL_COUNT"
 [ "$FAIL_COUNT" -eq 0 ]
