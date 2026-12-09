@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Native.InterpVM
 public import LeanQbe.T.Examples.Sundance.Src.Driver
 public import Lean.Data.Options
+import Std.Sync.Mutex
 public meta import Lean
 
 /-!
@@ -20,8 +21,9 @@ that the tactic re-checks with the verified checker.
 Backends (`SolveConfig.backend`, option `sundance.solver`):
 - `interp`: the verified flat interpreter `interpFlatCallBA` on `FlatModule.ofModule
   sundanceSolverMod` (flattened once per process and cached).
-- `native`: the `sundance-solve` executable (stdin: input bytes, stdout: the `"SUND"` bundle),
-  built from the same module via `PrintC` + `cc` by `sundance_tactic/native/build.sh`.
+- `native`: a persistent `sundance-solve --serve` child process (kept alive per process behind a
+  `Std.Mutex` and respawned on broken pipe or EOF), built from the same module via `PrintC` + `cc`
+  by `sundance_tactic/native/build.sh`.
 - `auto`: `native` if the executable exists, else `interp`.
 -/
 
@@ -167,24 +169,117 @@ def resolveNativeBin (cfg : SolveConfig) : IO System.FilePath := do
     if !p.isEmpty then return p
   return defaultNativeBin
 
-/-- `native` backend: run `sundance-solve <out_cap> <work_cap>` with the input on stdin. -/
+end -- @[expose] public section
+
+section Worker
+
+private abbrev WorkerChild :=
+  IO.Process.Child { stdin := .piped, stdout := .piped, stderr := .piped }
+
+private structure SolverWorker where
+  bin : System.FilePath
+  outCap : Nat
+  workCap : Nat
+  child : WorkerChild
+
+private initialize solverWorkerRef : Std.Mutex (Option SolverWorker) ←
+  Std.Mutex.new none
+
+private def wrU32LE (n : Nat) : ByteArray :=
+  ByteArray.mk #[
+    (n &&& 0xff).toUInt8,
+    ((n >>> 8) &&& 0xff).toUInt8,
+    ((n >>> 16) &&& 0xff).toUInt8,
+    ((n >>> 24) &&& 0xff).toUInt8
+  ]
+
+private def readExact (h : IO.FS.Handle) (n : Nat) : IO (Option ByteArray) := do
+  if n == 0 then return some ByteArray.empty
+  let first ← h.read n.toUSize
+  if first.isEmpty then return none
+  if first.size == n then return some first
+  let mut buf := first
+  while buf.size < n do
+    let chunk ← h.read (n - buf.size).toUSize
+    if chunk.isEmpty then return none
+    buf := buf ++ chunk
+  return some buf
+
+private def spawnWorker (bin : System.FilePath) (outCap workCap : Nat) : IO SolverWorker := do
+  let child ← IO.Process.spawn {
+    cmd := bin.toString
+    args := #["--serve", toString outCap, toString workCap]
+    stdin := .piped, stdout := .piped, stderr := .piped }
+  return { bin, outCap, workCap, child }
+
+private def stopWorker (w : SolverWorker) : IO (Option (UInt32 × String)) := do
+  try
+    let (_, child') ← w.child.takeStdin
+    let rc ← child'.wait
+    let err ← child'.stderr.readToEnd
+    return some (rc, err)
+  catch _ =>
+    return none
+
+private def requestWorker (w : SolverWorker) (input : ByteArray) :
+    IO (Except String ByteArray) := do
+  try
+    w.child.stdin.write (wrU32LE input.size)
+    if !input.isEmpty then
+      w.child.stdin.write input
+    w.child.stdin.flush
+    let some hdr ← readExact w.child.stdout 4
+      | return .error "EOF while reading response length"
+    let outLen := rdU32 hdr 0
+    let some out ← readExact w.child.stdout outLen
+      | return .error "EOF while reading response payload"
+    return .ok out
+  catch e =>
+    return .error s!"{e}"
+
+private def formatWorkerError (diag : Option (UInt32 × String)) (errMsg : String) : String :=
+  match diag with
+  | some (rc, err) =>
+    if rc != 0 then s!"native solver exited with {rc}: {err.trimAscii}"
+    else if !err.trimAscii.isEmpty then s!"native solver worker failed: {err.trimAscii}"
+    else s!"native solver worker failed: {errMsg}"
+  | none => s!"native solver worker failed: {errMsg}"
+
+end Worker
+
+public section
+
+/-- `native` backend: send `input` to the persistent `sundance-solve --serve` worker (respawning
+once on broken pipe or EOF). -/
 def solveNative (input : ByteArray) (cfg : SolveConfig := {}) : IO SolveResult := do
   let bin ← resolveNativeBin cfg
   unless ← bin.pathExists do
     return .unknown 0 s!"native solver not found at {bin} (run sundance_tactic/native/build.sh)"
-  let child ← IO.Process.spawn {
-    cmd := bin.toString, args := #[toString cfg.outCap, toString cfg.workCap]
-    stdin := .piped, stdout := .piped, stderr := .piped }
-  let (stdin, child) ← child.takeStdin
-  stdin.write input
-  stdin.flush
-  let errTask ← IO.asTask child.stderr.readToEnd
-  let out ← child.stdout.readBinToEnd
-  let rc ← child.wait
-  let err := match errTask.get with | .ok s => s | .error _ => ""
-  if rc != 0 then
-    return .unknown 0 s!"native solver exited with {rc}: {err.trimAscii}"
-  return parseBundle out
+  if input.size > 0xffffffff then
+    return .unknown 0 s!"native solver input too large ({input.size} B)"
+  solverWorkerRef.atomically do
+    let mut cached ← get
+    set (none : Option SolverWorker)
+    for attempt in [:2] do
+      let (reused, w) ← match cached with
+        | some cur =>
+          cached := none
+          if cur.bin == bin && cur.outCap == cfg.outCap && cur.workCap == cfg.workCap then
+            pure (true, cur)
+          else
+            let _ ← stopWorker cur
+            pure (false, ← spawnWorker bin cfg.outCap cfg.workCap)
+        | none =>
+          pure (false, ← spawnWorker bin cfg.outCap cfg.workCap)
+      match ← requestWorker w input with
+      | .ok out =>
+        set (some w : Option SolverWorker)
+        return parseBundle out
+      | .error err =>
+        let diag ← stopWorker w
+        if !reused || attempt == 1 then
+          return .unknown 0 (formatWorkerError diag err)
+    return .unknown 0 "native solver worker failed"
 
 /-- Whether the `native` backend is available. -/
 def nativeAvailable (cfg : SolveConfig := {}) : IO Bool := do
@@ -197,7 +292,7 @@ def solve (input : ByteArray) (cfg : SolveConfig := {}) : IO SolveResult := do
   | .native => solveNative input cfg
   | .auto => if ← nativeAvailable cfg then solveNative input cfg else return solveInterp input cfg
 
-end -- @[expose] public section
+end -- public section
 
 register_option sundance.solver : String := {
   defValue := "auto"
