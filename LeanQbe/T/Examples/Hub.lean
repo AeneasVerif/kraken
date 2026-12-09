@@ -653,6 +653,7 @@ public import LeanQbe.T.Examples.Cec.Netlist.Cells
 public import LeanQbe.T.Examples.Cec.Netlist.ClockTrace
 public import LeanQbe.T.Examples.Cec.Netlist.ClockTraceProofs
 public import LeanQbe.T.Examples.Cec.Netlist.Hier
+public import LeanQbe.T.Examples.Cec.Netlist.HierCore
 public import LeanQbe.T.Examples.Cec.Netlist.Lower
 public import LeanQbe.T.Examples.Cec.Netlist.Parser
 public import LeanQbe.T.Examples.Cec.Netlist.Syntax
@@ -1042,6 +1043,7 @@ public import LeanQbe.T.Examples.Cpc.Wire.EncodeProb
 public import LeanQbe.T.Examples.Cpc.Wire.Format
 public import LeanQbe.T.Examples.Cpc.Wire.FormatLemmas
 public import LeanQbe.T.Examples.Cpc.Wire.KModel
+public import LeanQbe.T.Examples.Cpc.Wire.KModelCore
 public import LeanQbe.T.Examples.Cpc.Wire.Opcodes
 public import LeanQbe.T.Examples.Cpc.Wire.Wf
 public import LeanQbe.T.Examples.Cpc.Wire.WfCore
