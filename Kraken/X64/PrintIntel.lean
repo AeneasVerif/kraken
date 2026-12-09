@@ -125,6 +125,9 @@ instance : ToString ShiftCountExpr where toString
   | .cl => "cl"
   | .imm8 v => ToString.toString v
 
+instance : ToString PrefetchLevel where toString
+  | .t0 => "t0" | .t1 => "t1" | .t2 => "t2" | .nta => "nta"
+
 /-- The width letter Intel syntax gives a string instruction. -/
 def stringSuffix : Width → String | .W8 => "b" | .W16 => "w" | .W32 => "d" | .W64 => "q"
 
@@ -196,6 +199,7 @@ def Operation.toStr {w} (op : Operation w) (addr_w : Width := .W64) : String := 
   | .nop n => s!".nops {n}"
   | .nopalign a none => s!".align {a}"
   | .nopalign a (some p) => s!".align {a}, {p}"
+  | .prefetch h src => s!"prefetch{h} BYTE PTR {src.toStr addr_w}"
 instance {w} : ToString (Operation w) where toString op := op.toStr
 
 /-- The mnemonic of a move between a vector register and 32 or 64 bits elsewhere. -/

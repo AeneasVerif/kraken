@@ -474,6 +474,12 @@ declare_syntax_cat x64_jcc_op (behavior := both)
 /-- Conditional relative jump to label if condition holds. -/
 syntax_affixed (suffixes := cc) "j" : x64_jcc_op
 
+declare_syntax_cat x64_prefetch_op (behavior := both)
+syntax &"prefetcht0" : x64_prefetch_op
+syntax &"prefetcht1" : x64_prefetch_op
+syntax &"prefetcht2" : x64_prefetch_op
+syntax &"prefetchnta" : x64_prefetch_op
+
 -- ============================================================================
 -- Instruction, Directive & Program Syntax
 -- ============================================================================
@@ -528,6 +534,7 @@ syntax withPosition(&"jmp"   ppSpace lineEq x64_operand) : x64_instr
 syntax withPosition(&"jmpq"  ppSpace lineEq x64_operand) : x64_instr
 syntax &"nop" : x64_instr
 syntax withPosition(&"nop" ppSpace lineEq num) : x64_instr
+syntax withPosition(x64_prefetch_op ppSpace lineEq x64_mem) : x64_instr
 syntax withPosition(x64_jcc_op ppSpace lineEq x64_ident) : x64_instr
 
 /-- X64 directive (label declaration, instruction, data word, or Lean term antiquotation). -/

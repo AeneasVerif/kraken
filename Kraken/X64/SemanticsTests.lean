@@ -74,6 +74,13 @@ private def busy : MachineData :=
 #guard (runOp .std busy >>= runOp .std) == some { busy with df := true }
 #guard (runOp .std busy >>= runOp .cld) == some busy
 
+#guard ([PrefetchLevel.t0, .t1, .t2, .nta].all fun h =>
+  runOp (.prefetch h ⟨none, none, .int64 0⟩) busy == some busy &&
+  letI : Labels := ⟨fun _ => none⟩
+  letI : AddressSize := ⟨.W64⟩
+  accessChecks (Operation.interp (w := .W64) (.prefetch h ⟨none, none, .int64 0⟩) ⟨0, 1⟩ busy
+    (fun s => .done ⟨s, 1⟩) (fun _ _ => .unimplemented "jump")) == some ([], []))
+
 /-! `interp!` and `jcc` resolve labels through the `Labels` instance. -/
 
 @[instance_reducible] private def known : Labels := ⟨fun l => if l == "known" then some 16 else none⟩

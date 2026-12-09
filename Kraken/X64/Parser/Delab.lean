@@ -805,6 +805,16 @@ private def delabOperation (aw : Width) (w? : Option Width) : X64DelabM (TSyntax
       let padStx := Syntax.mkNumLit (toString pad)
       `(x64_instr| .align $alignStx:num, $padStx:num)
     | _ => failure
+  | Operation.prefetch _ hintExpr _ =>
+    unless w? == some .W64 do failure
+    let op ← match_expr hintExpr with
+      | PrefetchLevel.t0  => `(x64_prefetch_op| prefetcht0)
+      | PrefetchLevel.t1  => `(x64_prefetch_op| prefetcht1)
+      | PrefetchLevel.t2  => `(x64_prefetch_op| prefetcht2)
+      | PrefetchLevel.nta => `(x64_prefetch_op| prefetchnta)
+      | _                 => failure
+    let src ← withNaryArg 2 (delabMem aw)
+    `(x64_instr| $op:x64_prefetch_op $src:x64_mem)
   | _ => failure
 
 private def avxOperandDeterminesWidth (stx : TSyntax `x64_avx_operand) : Bool :=
