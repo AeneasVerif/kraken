@@ -415,6 +415,14 @@ def verify_lakefile(
     return errors
 
 
+# Standalone nested Lake sub-packages under `LeanQbe/` that carry their own
+# `lakefile.lean` (e.g. requiring `leanqbe_attest` for JIT-attested CEC proofs)
+# and therefore must not be pulled into root `LeanQbe`'s hub/barrel re-exports.
+NESTED_SUBPACKAGE_PREFIXES: tuple[str, ...] = (
+    "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/",
+)
+
+
 def list_tracked_lean_modules(root: Path) -> dict[str, Path]:
     """Return `{module_name: abs_path}` for tracked `.lean` files under `LeanQbe/`."""
     inside_git = subprocess.run(
@@ -434,13 +442,15 @@ def list_tracked_lean_modules(root: Path) -> dict[str, Path]:
             if not raw:
                 continue
             rel = Path(raw.decode("utf-8"))
-            if rel.suffix == ".lean":
+            if rel.suffix == ".lean" and not rel.as_posix().startswith(NESTED_SUBPACKAGE_PREFIXES):
                 rel_paths.append(rel)
     else:
         lean_dir = root / "LeanQbe"
         if lean_dir.is_dir():
             for p in sorted(lean_dir.rglob("*.lean")):
-                rel_paths.append(p.relative_to(root))
+                rel = p.relative_to(root)
+                if not rel.as_posix().startswith(NESTED_SUBPACKAGE_PREFIXES):
+                    rel_paths.append(rel)
 
     out: dict[str, Path] = {}
     for rel in sorted(set(rel_paths)):

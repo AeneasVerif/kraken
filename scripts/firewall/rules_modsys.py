@@ -52,7 +52,16 @@ def _discover_modsys_files(
     rels = list_lean_file_strs(
         root,
         *present,
-        excludes=("Kraken", "LeanQbe/Bedrock2", "bv_decide_qbe", "native", "archive", ".lake", ".git"),
+        excludes=(
+            "Kraken",
+            "LeanQbe/Bedrock2",
+            "LeanQbe/T/Examples/Quartz/Bao1x/Netlist",
+            "bv_decide_qbe",
+            "native",
+            "archive",
+            ".lake",
+            ".git",
+        ),
     )
     return [
         r
