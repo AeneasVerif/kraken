@@ -62,6 +62,7 @@ public import LeanQbe.T.FastInterp.MemBitKernelBase
 public import LeanQbe.T.FastInterp.MemBitKernelLemmas
 public import LeanQbe.T.FastInterp.MemBitKernelStepLemmas
 public import LeanQbe.T.FastInterp.MemKernel
+public import LeanQbe.T.FastInterp.MemKernelBaseLemmas
 public import LeanQbe.T.FastInterp.MemKernelLemmas
 public import LeanQbe.T.FastInterp.MemKernelLin
 public import LeanQbe.T.FastInterp.MemLemmas

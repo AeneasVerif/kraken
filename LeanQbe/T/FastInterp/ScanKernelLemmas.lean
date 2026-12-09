@@ -1357,8 +1357,15 @@ private theorem checkScanU32ShlEqForm1_sound {P : Prog} {fn : FnInfo} {slice : A
   have hOkLim : sLim.toNat * 8 + 7 < hi.size := slotOk_of_lt hns hLimLt
   have hOkBase : sBase.toNat * 8 + 7 < hi.size := slotOk_of_lt hns hBaseLt
   have hOkTgt : sTarget.toNat * 8 + 7 < hi.size := slotOk_of_lt hns hTgtLt
-  unfold execScanU32ShlEqHi at hexec; dsimp only at hexec
-  simp only [hOkIdx, hOkLim, hOkBase, hOkTgt, ↓reduceDIte] at hexec
+  unfold execScanU32ShlEqHi execScanU32ShlEqStep at hexec
+  have hnotAnd :
+      ScanU32ShlEqDesc.isAndNz {
+        sIdx := sIdx, sLim := sLim, sBase := sBase, sTarget := sTarget,
+        sh := sh, maskSh := maskSh, idx32 := idx32, isRotated := false,
+        headerOff := st, foundOff := foundPc.toNat - fn.entry.toNat, exitOff := st + 1 } = false :=
+    sk_isAndNz_false_of_lt64 hShLt
+  simp only [hOkIdx, hOkLim, hOkBase, hOkTgt, hnotAnd, Bool.false_eq_true, ↓reduceDIte,
+    ↓reduceIte] at hexec
   cases hrun : scanU32ShlEq idx32 false sh maskSh (Frame.get hi sIdx hOkIdx hhi)
       (Frame.get hi sLim hOkLim hhi) (Frame.get hi sBase hOkBase hhi)
       (Frame.get hi sTarget hOkTgt hhi) mem with
@@ -1836,9 +1843,14 @@ public theorem checkScanU32ShlEqAt_sound {P : Prog} {fn : FnInfo} {slice : Array
         liveIn.size != slice.size) = false := Bool.eq_false_iff.mpr hpre
     simp only [hpreF, Bool.false_eq_true, ↓reduceIte] at hchk
     split at hchk
-    · rename_i d1 hf1; simp only [Option.some.injEq] at hchk; subst hchk
+    · rename_i d1 hf1; simp only [Option.some.injEq] at hchk; subst d1
       exact checkScanU32ShlEqForm1_sound hwf hcode hsz hhi hns hbank hpc hf1 hexec
-    · exact checkScanU32ShlEqForm2_sound hwf hcode hsz hhi hns hbank hpc hchk hexec
+    · rename_i hnf1; clear hnf1
+      split at hchk
+      · rename_i d2 hf2; simp only [Option.some.injEq] at hchk; subst d2
+        exact checkScanU32ShlEqForm2_sound hwf hcode hsz hhi hns hbank hpc hf2 hexec
+      · rename_i hnf2; clear hnf2
+        exact checkScanU32AndNzAt_sound hwf hcode hsz hhi hns hbank hpc hchk hexec
 
 
 /-! ## 5. Mode C (`u32_u32_count`) Soundness -/

@@ -14,27 +14,8 @@ public import LeanQbe.T.FastInterp.FuseLive
 # Generic Pure-Lean Byte/Word Scan Kernels (`LeanQbe.T.FastInterp.ScanKernel`)
 
 Standalone M1-clean (zero proof imports, zero `@[extern]`, zero `unsafe`, zero `partial`)
-generic stdlib byte/word scan kernels:
-1. `scanU64AndNz`: linear 64-bit word bitmask scan
-   `do { v = mem64[base + i*8] & mask; if (v != 0) goto found; i = step(i); } while (i < lim);`
-   (recognizes Arisca `ar_apply` bitmask scan and any generic `u64` masked linear search).
-2. `scanU8SkipWs`: ASCII whitespace skip (`' '` / `'\t'..'\r'`)
-   `while (p != end) { c = mem8[p]; if (c == 32 || (c - 9) < 5) p++; else break; }`
-   (recognizes LRAT `lb_parse_dimacs_header` / `lb_parse_dimacs_body` whitespace loops).
-3. `scanU8ParseDec`: ASCII unsigned base-10 digit parser with overflow limit (`strtoul`-style)
-   `while (p != end) { c = mem8[p]; d = c - '0'; if (d >= 10) break; val = val*10 + d;`
-   `if (val >= lim) goto ovf; p++; }`
-   (recognizes LRAT `lb_parse_dimacs_header` / `lb_parse_dimacs_body` decimal loops).
-
-Provides:
-- Scalar descriptors `ScanU64AndNzDesc`, `ScanU8WsDesc`, `ScanU8DecDesc`, and `ScanKernelDesc`.
-- Abstract `Mem 64` / `AVM.State` semantics (`execScanU64AVM`, `execScanU8WsAVM`,
-  `execScanU8DecAVM`).
-- Zero-bounds-check tail-recursive pure-Lean `ByteArray` kernels (`scanU64AndNz`, `scanU8SkipWs`,
-  `scanU8ParseDec`) guarded by `O(1)` up-front bounds/wrap checks.
-- Abstract-frame (`execScan*Frame`) and flat-frame (`execScan*Hi`) executors ready for `Pack64VM`.
-- Decidable structural recognizers (`checkScanU64AndNzAt`, `checkScanU8WsAt`, `checkScanU8DecAt`,
-  `checkScanKernelAt`, `recognizeFnScanKernels`, `recognizeProgScanKernels`).
+generic stdlib byte/word scan kernels (`scanU64AndNz`, `scanU8SkipWs`, `scanU8ParseDec`,
+`scanU8SkipWsRot`, `scanU32OrEq`, `scanU32ShlEq`, and strided `scanU32AndNz`).
 -/
 
 namespace LeanQbe.T.FastInterp
@@ -104,8 +85,11 @@ structure ScanU32OrEqDesc where
   exitOff : Nat
   deriving DecidableEq, Repr, BEq, Inhabited
 
-/-- Verified descriptor for `scanU32ShlEq`:
-linear `u32` scan searching for `((mem32[base + i*4] <<< sh) &&& maskSh) == target`. -/
+/-- Verified descriptor for `scanU32ShlEq` and strided `u32AndNz`:
+- `sh < 0x80`: linear `u32` scan searching for `((mem32[base + i*4] <<< sh) &&& maskSh) == target`.
+- `sh ≥ 0x80` (`isAndNz`): strided `u32` bit-test scan (`stride = sh &&& 0x7f`, `mask32 = maskSh &&&
+  0xffffffff`, `sVal = (maskSh >>> 32).toUInt16`, `sTarget = sIdx`) searching for
+  `(mem32[base + i*4] &&& mask32) != 0`. -/
 structure ScanU32ShlEqDesc where
   sIdx : Slot
   sLim : Slot
@@ -120,6 +104,22 @@ structure ScanU32ShlEqDesc where
   exitOff : Nat
   postInc : Bool := false
   deriving DecidableEq, Repr, BEq, Inhabited
+
+/-- True iff `d` encodes strided `u32AndNz` mode (`sh` bit 7 set). -/
+@[inline] def ScanU32ShlEqDesc.isAndNz (d : ScanU32ShlEqDesc) : Bool :=
+  (d.sh &&& 0x80) != 0
+
+/-- Stride (`1..63`) for `u32AndNz` mode (`sh &&& 0x7f`). -/
+@[inline] def ScanU32ShlEqDesc.andNzStride (d : ScanU32ShlEqDesc) : UInt64 :=
+  (d.sh &&& 0x7f).toUInt64
+
+/-- 32-bit immediate test mask for `u32AndNz` mode (`maskSh &&& 0xffffffff`). -/
+@[inline] def ScanU32ShlEqDesc.andNzMask (d : ScanU32ShlEqDesc) : UInt64 :=
+  d.maskSh &&& 0xffffffff
+
+/-- Destination value slot `sVal` of `ld4x` for `u32AndNz` mode (`(maskSh >>> 32).toUInt16`). -/
+@[inline] def ScanU32ShlEqDesc.andNzValSlot (d : ScanU32ShlEqDesc) : Slot :=
+  (d.maskSh >>> 32).toUInt16
 
 /-- Unified generic `ScanKernel` descriptor for `Pack64` side-table attachment. -/
 inductive ScanKernelDesc where
@@ -444,7 +444,49 @@ compiles to `lean_usize_dec_lt` without boxed `Nat` arithmetic). -/
   else
     false
 
+/-- Wrap-free precondition for strided `u32AndNz` (`1 ≤ stride ≤ 63`). -/
+@[inline] def scanStrideNoWrapB (idx32 : Bool) (stride i0 lim : UInt64) : Bool :=
+  0 < stride && stride ≤ 63 &&
+    if idx32 then i0 ≤ 0xffffffff - stride && lim ≤ 0xffffffff - stride
+    else i0 ≤ 0xffffffffffffffff - stride && lim ≤ 0xffffffffffffffff - stride
+
+/-- `O(1)` up-front bounds & wrap-free guard for strided rotated `scanU32AndNz`. -/
+@[always_inline] def checkScanU32AndNzBounds (idx32 : Bool) (stride i0 lim base : UInt64)
+    (mem : ByteArray) : Bool :=
+  if _hsz : mem.size < USize.size then
+    let sz := scanMemU64Size mem
+    scanStrideNoWrapB idx32 stride i0 lim &&
+      scanAddr4OkU64 sz (scanU32Addr base i0) &&
+      scanRange4OkU64 sz (i0 + stride) lim base
+  else
+    false
+
 end
+
+public theorem scanStrideNoWrapB_bounds {idx32 : Bool} {stride i0 lim : UInt64}
+    (hok : scanStrideNoWrapB idx32 stride i0 lim = true) :
+    0 < stride.toNat ∧ stride.toNat ≤ 63 ∧
+    i0.toNat + stride.toNat < 2 ^ 64 ∧ lim.toNat + stride.toNat < 2 ^ 64 ∧
+    (idx32 = true → i0.toNat + stride.toNat < 2 ^ 32 ∧ lim.toNat + stride.toNat < 2 ^ 32) := by
+  unfold scanStrideNoWrapB at hok
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hok
+  have hpos : 0 < stride.toNat := hok.1.1
+  have hle63 : stride.toNat ≤ 63 := hok.1.2
+  cases h32 : idx32
+  · simp only [h32, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq] at hok
+    have hmax : (0xffffffffffffffff - stride).toNat = 2 ^ 64 - 1 - stride.toNat := by
+      rw [UInt64.toNat_sub_of_le _ _ (by rw [UInt64.le_iff_toNat_le]; change _ ≤ 2 ^ 64 - 1; omega)]
+      rfl
+    have hi : i0.toNat ≤ (0xffffffffffffffff - stride).toNat := hok.2.1
+    have hl : lim.toNat ≤ (0xffffffffffffffff - stride).toNat := hok.2.2
+    exact ⟨hpos, hle63, by omega, by omega, fun h => by cases h⟩
+  · simp only [h32, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq] at hok
+    have hmax : (0xffffffff - stride).toNat = 2 ^ 32 - 1 - stride.toNat := by
+      rw [UInt64.toNat_sub_of_le _ _ (by rw [UInt64.le_iff_toNat_le]; change _ ≤ 2 ^ 32 - 1; omega)]
+      rfl
+    have hi : i0.toNat ≤ (0xffffffff - stride).toNat := hok.2.1
+    have hl : lim.toNat ≤ (0xffffffff - stride).toNat := hok.2.2
+    exact ⟨hpos, hle63, by omega, by omega, fun _ => ⟨by omega, by omega⟩⟩
 
 public theorem scanAddr4OkU64_lt {memSize : Nat} {addr : UInt64}
     (hsz : memSize < USize.size) (hok : scanAddr4OkU64 memSize.toUInt64 addr = true) :
@@ -1271,6 +1313,56 @@ Returns `some (found, iFinal)`. -/
   else
     none
 
+/-- Tail-recursive zero-bounds-check strided `u32AndNz` loop over `[i, lim)`, returning the first
+`iF < lim` with `(mem32[base + iF*4] &&& mask32) != 0`, or the first `iF ≥ lim`. -/
+def scanU32AndNzIdxFast (base mask32 stride lim : UInt64)
+    (hpos : 0 < stride.toNat) (hnow : lim.toNat + stride.toNat < 2 ^ 64)
+    (mem : @& ByteArray) (hsz : mem.size < USize.size)
+    (hfit : base.toNat + lim.toNat * 4 ≤ mem.size) (i : UInt64) : UInt64 :=
+  if hlt : i < lim then
+    let v := ld4 mem (scanU32Addr base i).toUSize (scanRange4_addr_ok hfit hsz hlt) hsz
+    if (v &&& mask32) != 0 then i
+    else scanU32AndNzIdxFast base mask32 stride lim hpos hnow mem hsz hfit (i + stride)
+  else i
+termination_by lim.toNat - i.toNat
+decreasing_by
+  have hltNat : i.toNat < lim.toNat := hlt
+  have hstep : (i + stride).toNat = i.toNat + stride.toNat := by
+    rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt (by omega)
+  omega
+
+/-- Pure-Lean zero-bounds-check strided rotated `scanU32AndNz` kernel over `ByteArray`.
+Returns `some (found, iFinal, vFinal)`. -/
+@[always_inline] def scanU32AndNz (idx32 : Bool) (stride mask32 i0 lim base : UInt64)
+    (mem : @& ByteArray) : Option (Bool × UInt64 × UInt64) :=
+  if hchk : checkScanU32AndNzBounds idx32 stride i0 lim base mem then
+    have hsz : mem.size < USize.size := by
+      by_cases h : mem.size < USize.size; exact h
+      simp [checkScanU32AndNzBounds, h] at hchk
+    have hparts : scanStrideNoWrapB idx32 stride i0 lim = true ∧
+        scanAddr4OkU64 mem.size.toUInt64 (scanU32Addr base i0) = true ∧
+        scanRange4OkU64 mem.size.toUInt64 (i0 + stride) lim base = true := by
+      simpa [checkScanU32AndNzBounds, hsz, scanMemU64Size_eq_toUInt64 hsz,
+        Bool.and_eq_true, and_assoc] using hchk
+    have hsw := scanStrideNoWrapB_bounds hparts.1
+    let v0 := ld4 mem (scanU32Addr base i0).toUSize (scanAddr4OkU64_lt hsz hparts.2.1) hsz
+    if (v0 &&& mask32) != 0 then
+      some (true, i0, v0)
+    else
+      let i1 := i0 + stride
+      if hlt1 : i1 < lim then
+        let hfit := scanRange4OkU64_fit hsz hlt1 hparts.2.2
+        let iF := scanU32AndNzIdxFast base mask32 stride lim hsw.1 hsw.2.2.2.1 mem hsz hfit i1
+        if hltF : iF < lim then
+          let vF := ld4 mem (scanU32Addr base iF).toUSize (scanRange4_addr_ok hfit hsz hltF) hsz
+          some (true, iF, vF)
+        else
+          some (false, iF, 0)
+      else
+        some (false, i1, 0)
+  else
+    none
+
 /-! ## 4. Abstract-Frame (`List UInt64`) & Flat-Frame (`ByteArray`) Executors -/
 
 /-- Execute `ScanU64AndNzDesc` on an abstract frame `f` and `ByteArray` `mem`, returning
@@ -1542,6 +1634,31 @@ theorem execScanU32OrEqHi_eq_scan (desc : ScanU32OrEqDesc) (hi mem : ByteArray)
     · rfl
   · simp only [hchk, Bool.not_eq_true', Bool.false_eq_true, ↓reduceDIte]
 
+/-- Inner dispatch helper for `execScanU32ShlEqHi` / `execScanU32ShlEqHiLin` handling both
+`u32ShlEq` (`sh < 0x80`) and strided `u32AndNz` (`sh ≥ 0x80`). -/
+@[always_inline] def execScanU32ShlEqStep (desc : @& ScanU32ShlEqDesc) (hi : ByteArray)
+    (mem : @& ByteArray) (hhi : hi.size < USize.size)
+    (hsIdx : desc.sIdx.toNat * 8 + 7 < hi.size)
+    (i0 lim base target : UInt64) : Option (Bool × ByteArray) :=
+  if desc.isAndNz then
+    let sVal := desc.andNzValSlot
+    @dite _ (sVal.toNat * 8 + 7 < hi.size) (scanSlotByteDecU hi hhi sVal) (fun hsVal =>
+      match scanU32AndNz desc.idx32 desc.andNzStride desc.andNzMask i0 lim base mem with
+      | none => none
+      | some (found, iFinal, vFinal) =>
+        let r1 := frameSetSzHi hi.size hhi hi rfl desc.sIdx iFinal hsIdx
+        if found then
+          some (true, (frameSetSzHi hi.size hhi r1.1 r1.2 sVal vFinal hsVal).1)
+        else
+          some (false, r1.1))
+      (fun _ => none)
+  else
+    match scanU32ShlEq desc.idx32 desc.isRotated desc.sh desc.maskSh i0 lim base target mem with
+    | none => none
+    | some (found, iFinal) =>
+      let iOut := if found && desc.postInc then iFinal + 1 else iFinal
+      some (found, Frame.set hi desc.sIdx iOut hsIdx hhi)
+
 /-- Execute `ScanU32ShlEqDesc` on a flat `ByteArray` register frame `hi` and memory `mem`. -/
 @[always_inline] def execScanU32ShlEqHi (desc : ScanU32ShlEqDesc) (hi mem : ByteArray)
     (hhi : hi.size < USize.size) : Option (Nat × ByteArray) :=
@@ -1555,12 +1672,9 @@ theorem execScanU32OrEqHi_eq_scan (desc : ScanU32OrEqDesc) (hi mem : ByteArray)
             let lim := Frame.get hi desc.sLim hsLim hhi
             let base := Frame.get hi desc.sBase hsBase hhi
             let target := Frame.get hi desc.sTarget hsTgt hhi
-            match scanU32ShlEq desc.idx32 desc.isRotated desc.sh desc.maskSh
-                i0 lim base target mem with
+            match execScanU32ShlEqStep desc hi mem hhi hsIdx i0 lim base target with
             | none => none
-            | some (found, iFinal) =>
-              let iOut := if found && desc.postInc then iFinal + 1 else iFinal
-              let hi1 := Frame.set hi desc.sIdx iOut hsIdx hhi
+            | some (found, hi1) =>
               some (if found then desc.foundOff else desc.exitOff, hi1))
           (fun _ => none))
         (fun _ => none))
@@ -1590,16 +1704,7 @@ theorem execScanU32OrEqHi_eq_scan (desc : ScanU32OrEqDesc) (hi mem : ByteArray)
 @[inline] def scanSlotNotIn (s : Slot) (xs : List Slot) : Bool :=
   xs.all (· != s)
 
-/-- Recognize a 7-op `scanU64AndNz` loop at offset `st` inside `fn`:
-```
-0: shlI t0, idx, 3, ~0   (or mulI t0, idx, 8, ~0)
-1: addM t1, base, t0, ~0 (commutative)
-2: ld8  t2, t1, ~0
-3: and  t3, t2, mask     (commutative)
-4: jneI t3, 0, foundPc   (or jnz t3, foundPc)
-5: addI idx, idx, 1, (0xffffffff | ~0)
-6: jult idx, lim, hdrPc
-``` -/
+/-- Recognize a 7-op `scanU64AndNz` loop at offset `st` inside `fn`. -/
 def checkScanU64AndNzAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
     (st : Nat) : Option ScanU64AndNzDesc :=
   let ns := fn.numSlots.toNat
@@ -1609,12 +1714,8 @@ def checkScanU64AndNzAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Arr
     let exitOff := st + 7
     match slice[st]?, slice[st + 1]?, slice[st + 2]?, slice[st + 3]?,
           slice[st + 4]?, slice[st + 5]?, slice[st + 6]? with
-    | some i0,
-      some (.addM t1 a1 b1 0xffffffffffffffff),
-      some (.ld8 t2 t1' 0xffffffffffffffff),
-      some (.and t3 a3 b3),
-      some i4,
-      some (.addI sIdx5d sIdx5s 1 maskIdx),
+    | some i0, some (.addM t1 a1 b1 0xffffffffffffffff), some (.ld8 t2 t1' 0xffffffffffffffff),
+      some (.and t3 a3 b3), some i4, some (.addI sIdx5d sIdx5s 1 maskIdx),
       some (.jult sIdx6 sLim backPc) =>
       let scale? : Option (Slot × Slot) := match i0 with
         | .shlI t0 sIdx0 3 0xffffffffffffffff => some (t0, sIdx0)
@@ -1677,14 +1778,9 @@ def checkScanU8WsFormAAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Ar
     let nonWsOff := st + 8
     match slice[st]?, slice[st + 1]?, slice[st + 2]?, slice[st + 3]?,
           slice[st + 4]?, slice[st + 5]?, slice[st + 6]?, slice[st + 7]? with
-    | some (.jeq a0 b0 eofPc),
-      some (.ld1 sC sP 255),
-      some (.addI sP1 sP2 1 0xffffffffffffffff),
-      some (.cmpI 0 t5 sC3 32 _),
-      some (.subI t6 sC4 9 0xffffffffffffffff),
-      some (.cmpI 2 t7 t6' 5 _),
-      some (.or t8 a6 b6),
-      some (.jnz t8' contPc) =>
+    | some (.jeq a0 b0 eofPc), some (.ld1 sC sP 255), some (.addI sP1 sP2 1 0xffffffffffffffff),
+      some (.cmpI 0 t5 sC3 32 _), some (.subI t6 sC4 9 0xffffffffffffffff),
+      some (.cmpI 2 t7 t6' 5 _), some (.or t8 a6 b6), some (.jnz t8' contPc) =>
       match matchCommArg? a0 b0 sP with
       | some sEnd =>
         if e ≤ eofPc.toNat && e ≤ contPc.toNat then
@@ -1734,13 +1830,9 @@ def checkScanU8WsFormBAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Ar
   else
     match slice[st]?, slice[st + 1]?, slice[st + 2]?, slice[st + 3]?,
           slice[st + 4]?, slice[st + 5]?, slice[st + 6]? with
-    | some (.jeq a0 b0 eofPc),
-      some (.ld1 sC sP 255),
-      some (.cmpI 0 t5 sC2 32 _),
-      some (.subI t6 sC3 9 0xffffffffffffffff),
-      some (.cmpI 2 t7 t6' 5 _),
-      some (.or t8 a5 b5),
-      some i6 =>
+    | some (.jeq a0 b0 eofPc), some (.ld1 sC sP 255), some (.cmpI 0 t5 sC2 32 _),
+      some (.subI t6 sC3 9 0xffffffffffffffff), some (.cmpI 2 t7 t6' 5 _),
+      some (.or t8 a5 b5), some i6 =>
       match matchCommArg? a0 b0 sP with
       | some sEnd =>
         if e ≤ eofPc.toNat then
@@ -2069,14 +2161,7 @@ def checkScanU8DecAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array 
         else none
       | _, _ => none
 
-/-- Recognize `scanU32OrEq` (`ar_ttsim`):
-```
-st+0: ld4x t0, sBase, sIdx, 0, 0xffffffff
-st+1: cmp  0, t1, a1, b1, _     ; {a1, b1} = {t0, sTarget}
-st+2: or   sAcc, a2, b2         ; {a2, b2} = {t1, sAcc}
-st+3: addI sIdx, sIdx, 1, maskIdx
-st+4: jult sIdx, sLim, backPc   ; backPc = e + st, exitOff = st + 5
-``` -/
+/-- Recognize `scanU32OrEq` (`ar_ttsim`). -/
 def checkScanU32OrEqAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
     (st : Nat) : Option ScanU32OrEqDesc :=
   let ns := fn.numSlots.toNat
@@ -2085,11 +2170,8 @@ def checkScanU32OrEqAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Arra
   else
     let exitOff := st + 5
     match slice[st]?, slice[st + 1]?, slice[st + 2]?, slice[st + 3]?, slice[st + 4]? with
-    | some (.ld4x t0 sBase sIdx 0 0xffffffff),
-      some (.cmp 0 t1 a1 b1 _),
-      some (.or sAcc a2 b2),
-      some (.addI sIdx3d sIdx3s 1 maskIdx),
-      some (.jult sIdx4 sLim backPc) =>
+    | some (.ld4x t0 sBase sIdx 0 0xffffffff), some (.cmp 0 t1 a1 b1 _), some (.or sAcc a2 b2),
+      some (.addI sIdx3d sIdx3s 1 maskIdx), some (.jult sIdx4 sLim backPc) =>
       let idx32? : Option Bool :=
         if maskIdx == 0xffffffff then some true
         else if maskIdx == 0xffffffffffffffff then some false
@@ -2117,7 +2199,87 @@ def checkScanU32OrEqAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Arra
       | _, _, _ => none
     | _, _, _, _, _ => none
 
-/-- Recognize `scanU32ShlEq` Form 1 (top-tested, `ar_do_gate`) and Form 2 (rotated, `ar_ttsim`). -/
+/-- Construct a validated strided `u32AndNz` `ScanU32ShlEqDesc` (`sh = 0x80 ||| stride`). -/
+def mkScanU32AndNzDesc (ns : Nat) (sliceSz : Nat) (liveIn : Array (Array Bool))
+    (st : Nat) (sIdx sLim sBase sVal : Slot) (stride imm : UInt64) (idx32 : Bool)
+    (foundOff exitOff : Nat) : Option ScanU32ShlEqDesc :=
+  let mask32 := imm &&& 0xffffffff
+  let foundLive := liveIn.getD foundOff #[]
+  let exitLive := liveIn.getD exitOff #[]
+  if 1 ≤ stride && stride ≤ 63 && mask32 != 0 &&
+      foundOff < sliceSz && exitOff < sliceSz &&
+      foundLive.size == ns && exitLive.size == ns &&
+      sIdx.toNat < ns && sLim.toNat < ns && sBase.toNat < ns && sVal.toNat < ns &&
+      sIdx != sLim && sIdx != sBase && sIdx != sVal &&
+      sLim != sBase && sLim != sVal && sBase != sVal &&
+      !(exitLive.getD sVal.toNat false) then
+    some {
+      sIdx := sIdx, sLim := sLim, sBase := sBase, sTarget := sIdx,
+      sh := 0x80 ||| stride.toUInt8, maskSh := mask32 ||| (sVal.toUInt64 <<< 32),
+      idx32 := idx32, isRotated := true,
+      headerOff := st, foundOff := foundOff, exitOff := exitOff, postInc := false }
+  else none
+
+/-- Recognize strided rotated `scanU32AndNz` (`ld4x ; jtst ; addI ; jult` and
+`ld4x ; jntst -> incjlt / (addI ; jult)`). -/
+def checkScanU32AndNzAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
+    (st : Nat) : Option ScanU32ShlEqDesc :=
+  let ns := fn.numSlots.toNat
+  let e := fn.entry.toNat
+  let form3a : Option ScanU32ShlEqDesc :=
+    if st + 4 < slice.size then
+      match slice[st]?, slice[st + 1]?, slice[st + 2]?, slice[st + 3]? with
+      | some (.ld4x sVal sBase sIdx 0 0xffffffff), some (.jtst sVal1 imm foundPc),
+        some (.addI sIdx2d sIdx2s stride maskIdx), some (.jult sIdx3 sLim backPc) =>
+        let idx32? : Option Bool :=
+          if maskIdx == 0xffffffff then some true
+          else if maskIdx == 0xffffffffffffffff then some false else none
+        match idx32? with
+        | some idx32 =>
+          if e ≤ foundPc.toNat && sVal1 == sVal && sIdx2d == sIdx && sIdx2s == sIdx &&
+              sIdx3 == sIdx && backPc.toNat == e + st then
+            mkScanU32AndNzDesc ns slice.size liveIn st sIdx sLim sBase sVal stride imm idx32
+              (foundPc.toNat - e) (st + 4)
+          else none
+        | none => none
+      | _, _, _, _ => none
+    else none
+  match form3a with
+  | some d => some d
+  | none =>
+    if st + 2 < slice.size then
+      match slice[st]?, slice[st + 1]? with
+      | some (.ld4x sVal sBase sIdx 0 0xffffffff), some (.jntst sVal1 imm latchPc) =>
+        if e ≤ latchPc.toNat && sVal1 == sVal then
+          let lt := latchPc.toNat - e
+          if lt + 1 < slice.size then
+            match slice[lt]? with
+            | some (.incjlt sIdxL sLim backPc) =>
+              if sIdxL == sIdx && backPc.toNat == e + st then
+                mkScanU32AndNzDesc ns slice.size liveIn st sIdx sLim sBase sVal 1 imm false
+                  (st + 2) (lt + 1)
+              else none
+            | some (.addI sIdxLd sIdxLs stride maskIdx) =>
+              if lt + 2 < slice.size then
+                let idx32? : Option Bool :=
+                  if maskIdx == 0xffffffff then some true
+                  else if maskIdx == 0xffffffffffffffff then some false else none
+                match idx32?, slice[lt + 1]? with
+                | some idx32, some (.jult sIdxJ sLim backPc) =>
+                  if sIdxLd == sIdx && sIdxLs == sIdx && sIdxJ == sIdx &&
+                      backPc.toNat == e + st then
+                    mkScanU32AndNzDesc ns slice.size liveIn st sIdx sLim sBase sVal stride imm
+                      idx32 (st + 2) (lt + 2)
+                  else none
+                | _, _ => none
+              else none
+            | _ => none
+          else none
+        else none
+      | _, _ => none
+    else none
+
+/-- Recognize `scanU32ShlEq` Form 1 (top-tested), Form 2 (rotated), and Form 3 (`u32AndNz`). -/
 def checkScanU32ShlEqAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
     (st : Nat) : Option ScanU32ShlEqDesc :=
   let ns := fn.numSlots.toNat
@@ -2180,82 +2342,86 @@ def checkScanU32ShlEqAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Arr
     match form1 with
     | some d => some d
     | none =>
-      if st + 4 < slice.size then
-        match slice[st]?, slice[st + 1]?, slice[st + 2]?, slice[st + 3]? with
-        | some (.ld4x t0 sBase sIdx 0 0xffffffff),
-          some (.jeq a1 b1 foundPc),
-          some (.addI sIdx2d sIdx2s 1 maskIdx),
-          some (.jult sIdx3 sLim backPc) =>
-          let idx32? : Option Bool :=
-            if maskIdx == 0xffffffff then some true
-            else if maskIdx == 0xffffffffffffffff then some false
-            else none
-          match idx32?, matchCommArg? a1 b1 t0 with
-          | some idx32, some sTarget =>
-            if e ≤ foundPc.toNat then
-              let foundOff := foundPc.toNat - e
-              let exitOff := st + 4
-              let foundLive := liveIn.getD foundOff #[]
-              let exitLive := liveIn.getD exitOff #[]
-              let core : List Slot := [sIdx, sLim, sBase, sTarget]
-              let pcsOk :=
-                foundOff < slice.size && backPc.toNat == e + st &&
-                foundLive.size == ns && exitLive.size == ns
-              let regsOk := sIdx2d == sIdx && sIdx2s == sIdx && sIdx3 == sIdx
-              let boundsOk := core.all (·.toNat < ns) && t0.toNat < ns
-              let disjointOk :=
-                sIdx != sLim && sIdx != sBase && sIdx != sTarget &&
-                sLim != sBase && sLim != sTarget && sBase != sTarget &&
-                scanSlotNotIn t0 core
-              let deadOk :=
-                !(foundLive.getD t0.toNat false) && !(exitLive.getD t0.toNat false)
-              if pcsOk && regsOk && boundsOk && disjointOk && deadOk then
-                some {
-                  sIdx := sIdx, sLim := sLim, sBase := sBase, sTarget := sTarget,
-                  sh := 0, maskSh := 0xffffffff, idx32 := idx32, isRotated := true,
-                  headerOff := st, foundOff := foundOff, exitOff := exitOff, postInc := false
-                }
+      let form2 : Option ScanU32ShlEqDesc :=
+        if st + 4 < slice.size then
+          match slice[st]?, slice[st + 1]?, slice[st + 2]?, slice[st + 3]? with
+          | some (.ld4x t0 sBase sIdx 0 0xffffffff),
+            some (.jeq a1 b1 foundPc),
+            some (.addI sIdx2d sIdx2s 1 maskIdx),
+            some (.jult sIdx3 sLim backPc) =>
+            let idx32? : Option Bool :=
+              if maskIdx == 0xffffffff then some true
+              else if maskIdx == 0xffffffffffffffff then some false
               else none
-            else none
-          | _, _ => none
-        | some (.ld4x t0 sBase sIdx 0 0xffffffff),
-          some (.addI sIdx1d sIdx1s 1 maskIdx),
-          some (.jeq a2 b2 foundPc),
-          some (.jult sIdx3 sLim backPc) =>
-          let idx32? : Option Bool :=
-            if maskIdx == 0xffffffff then some true
-            else if maskIdx == 0xffffffffffffffff then some false
-            else none
-          match idx32?, matchCommArg? a2 b2 t0 with
-          | some idx32, some sTarget =>
-            if e ≤ foundPc.toNat then
-              let foundOff := foundPc.toNat - e
-              let exitOff := st + 4
-              let foundLive := liveIn.getD foundOff #[]
-              let exitLive := liveIn.getD exitOff #[]
-              let core : List Slot := [sIdx, sLim, sBase, sTarget]
-              let pcsOk :=
-                foundOff < slice.size && backPc.toNat == e + st &&
-                foundLive.size == ns && exitLive.size == ns
-              let regsOk := sIdx1d == sIdx && sIdx1s == sIdx && sIdx3 == sIdx
-              let boundsOk := core.all (·.toNat < ns) && t0.toNat < ns
-              let disjointOk :=
-                sIdx != sLim && sIdx != sBase && sIdx != sTarget &&
-                sLim != sBase && sLim != sTarget && sBase != sTarget &&
-                scanSlotNotIn t0 core
-              let deadOk :=
-                !(foundLive.getD t0.toNat false) && !(exitLive.getD t0.toNat false)
-              if pcsOk && regsOk && boundsOk && disjointOk && deadOk then
-                some {
-                  sIdx := sIdx, sLim := sLim, sBase := sBase, sTarget := sTarget,
-                  sh := 0, maskSh := 0xffffffff, idx32 := idx32, isRotated := true,
-                  headerOff := st, foundOff := foundOff, exitOff := exitOff, postInc := true
-                }
+            match idx32?, matchCommArg? a1 b1 t0 with
+            | some idx32, some sTarget =>
+              if e ≤ foundPc.toNat then
+                let foundOff := foundPc.toNat - e
+                let exitOff := st + 4
+                let foundLive := liveIn.getD foundOff #[]
+                let exitLive := liveIn.getD exitOff #[]
+                let core : List Slot := [sIdx, sLim, sBase, sTarget]
+                let pcsOk :=
+                  foundOff < slice.size && backPc.toNat == e + st &&
+                  foundLive.size == ns && exitLive.size == ns
+                let regsOk := sIdx2d == sIdx && sIdx2s == sIdx && sIdx3 == sIdx
+                let boundsOk := core.all (·.toNat < ns) && t0.toNat < ns
+                let disjointOk :=
+                  sIdx != sLim && sIdx != sBase && sIdx != sTarget &&
+                  sLim != sBase && sLim != sTarget && sBase != sTarget &&
+                  scanSlotNotIn t0 core
+                let deadOk :=
+                  !(foundLive.getD t0.toNat false) && !(exitLive.getD t0.toNat false)
+                if pcsOk && regsOk && boundsOk && disjointOk && deadOk then
+                  some {
+                    sIdx := sIdx, sLim := sLim, sBase := sBase, sTarget := sTarget,
+                    sh := 0, maskSh := 0xffffffff, idx32 := idx32, isRotated := true,
+                    headerOff := st, foundOff := foundOff, exitOff := exitOff, postInc := false
+                  }
+                else none
               else none
-            else none
-          | _, _ => none
-        | _, _, _, _ => none
-      else none
+            | _, _ => none
+          | some (.ld4x t0 sBase sIdx 0 0xffffffff),
+            some (.addI sIdx1d sIdx1s 1 maskIdx),
+            some (.jeq a2 b2 foundPc),
+            some (.jult sIdx3 sLim backPc) =>
+            let idx32? : Option Bool :=
+              if maskIdx == 0xffffffff then some true
+              else if maskIdx == 0xffffffffffffffff then some false
+              else none
+            match idx32?, matchCommArg? a2 b2 t0 with
+            | some idx32, some sTarget =>
+              if e ≤ foundPc.toNat then
+                let foundOff := foundPc.toNat - e
+                let exitOff := st + 4
+                let foundLive := liveIn.getD foundOff #[]
+                let exitLive := liveIn.getD exitOff #[]
+                let core : List Slot := [sIdx, sLim, sBase, sTarget]
+                let pcsOk :=
+                  foundOff < slice.size && backPc.toNat == e + st &&
+                  foundLive.size == ns && exitLive.size == ns
+                let regsOk := sIdx1d == sIdx && sIdx1s == sIdx && sIdx3 == sIdx
+                let boundsOk := core.all (·.toNat < ns) && t0.toNat < ns
+                let disjointOk :=
+                  sIdx != sLim && sIdx != sBase && sIdx != sTarget &&
+                  sLim != sBase && sLim != sTarget && sBase != sTarget &&
+                  scanSlotNotIn t0 core
+                let deadOk :=
+                  !(foundLive.getD t0.toNat false) && !(exitLive.getD t0.toNat false)
+                if pcsOk && regsOk && boundsOk && disjointOk && deadOk then
+                  some {
+                    sIdx := sIdx, sLim := sLim, sBase := sBase, sTarget := sTarget,
+                    sh := 0, maskSh := 0xffffffff, idx32 := idx32, isRotated := true,
+                    headerOff := st, foundOff := foundOff, exitOff := exitOff, postInc := true
+                  }
+                else none
+              else none
+            | _, _ => none
+          | _, _, _, _ => none
+        else none
+      match form2 with
+      | some d => some d
+      | none => checkScanU32AndNzAt fn slice liveIn st
 
 /-- Unified decidable recognizer for all generic `ScanKernel` families at offset `st`. -/
 def checkScanKernelAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))

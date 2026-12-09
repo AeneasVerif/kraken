@@ -25,7 +25,6 @@ Returns `none` iff any required slot is out of bounds or any `O(1)` runtime guar
 (causing safe fallthrough to bytecode); otherwise returns `some (hi', mem')`. -/
 @[inline] def memSlotByteOkU (hiSz sU : USize) : Bool :=
   sU * 8 + 7 < hiSz
-
 public theorem memSlotByteOkU_iff {hi : ByteArray} {s : Slot}
     (hhi : hi.size < USize.size) :
     memSlotByteOkU hi.usize s.toUSize = true ↔ s.toNat * 8 + 7 < hi.size := by
@@ -46,7 +45,6 @@ public theorem memSlotByteOkU_iff {hi : ByteArray} {s : Slot}
     rw [ByteArray.usize, USize.toNat_ofNat', ← USize.size_eq_two_pow, Nat.mod_eq_of_lt hhi]
   unfold memSlotByteOkU
   rw [decide_eq_true_iff, USize.lt_iff_toNat_lt, hadd, hhiU]
-
 @[always_inline] def withMemSlotHi {α : Type} (hi : @& ByteArray) (hhi : hi.size < USize.size)
     (s : Slot) (onFail : Unit → α) (k : UInt64 → Frame.SlotOk hi s → α) : α :=
   match h : memSlotByteOkU hi.usize s.toUSize with
@@ -54,13 +52,11 @@ public theorem memSlotByteOkU_iff {hi : ByteArray} {s : Slot}
     let hs : Frame.SlotOk hi s := (memSlotByteOkU_iff hhi).mp h
     k (Frame.get hi s hs hhi) hs
   | false => onFail ()
-
 @[always_inline] def withMemOptSlotHi {α : Type} (hi : @& ByteArray) (hhi : hi.size < USize.size)
     (s? : Option Slot) (onFail : Unit → α) (k : UInt64 → α) : α :=
   match s? with
   | none => k 0
   | some s => withMemSlotHi hi hhi s onFail fun v _ => k v
-
 @[always_inline] def withTripCount {α : Type} (i0 limVal : UInt64)
     (inclusive idx32 isRotated : Bool) (onFail : Unit → α) (k : UInt64 → UInt64 → α) : α :=
   let afterEff (effLim : UInt64) : α :=
@@ -81,7 +77,6 @@ public theorem memSlotByteOkU_iff {hi : ByteArray} {s : Slot}
     if inclusive then
       if limVal < 0xffffffffffffffff then afterEff (limVal + 1) else onFail ()
     else afterEff limVal
-
 public theorem checkAddrRangeU64_of_hasOff {sz : UInt64} {w : MemWidth}
     {idx0 nU64 base off disp : UInt64} {hasOff off32 : Bool}
     (hhas : hasOff = true) (h1 : off ≤ 0xffffffffffffffff - idx0)
@@ -93,7 +88,6 @@ public theorem checkAddrRangeU64_of_hasOff {sz : UInt64} {w : MemWidth}
       some ((base + disp) + ((off + idx0) <<< w.shift.toUInt64)) := by
   subst hhas; unfold checkAddrRangeU64; dsimp only
   simp only [↓reduceIte, h1, h2, h3, hbd, hsh]
-
 public theorem checkAddrRangeU64_of_noOff {sz : UInt64} {w : MemWidth}
     {idx0 nU64 base off disp : UInt64} {hasOff off32 : Bool}
     (hhas : hasOff = false) (h1 : nU64 ≤ 0xffffffffffffffff - idx0)
@@ -103,7 +97,6 @@ public theorem checkAddrRangeU64_of_noOff {sz : UInt64} {w : MemWidth}
       some ((base + disp) + (idx0 <<< w.shift.toUInt64)) := by
   subst hhas; unfold checkAddrRangeU64; dsimp only
   simp only [Bool.false_eq_true, ↓reduceIte, h1, hbd, hsh]
-
 @[always_inline] def withAddrRangeU64 {α : Type} (sz : UInt64) (w : MemWidth)
     (idx0 nU64 base off disp : UInt64) (hasOff off32 : Bool)
     (onFail : Unit → α)
@@ -138,7 +131,6 @@ public theorem checkAddrRangeU64_of_noOff {sz : UInt64} {w : MemWidth}
       afterE0 idx0 (idx0 + nU64) (fun hbd hsh =>
         checkAddrRangeU64_of_noOff hhas h1 hbd hsh)
     else onFail ()
-
 public theorem mem_usize_toUInt64 {mem : ByteArray} (hmem : mem.size < USize.size) :
     mem.usize.toUInt64 = mem.size.toUInt64 := by
   have h1 : mem.usize.toNat = mem.size := by
@@ -147,7 +139,6 @@ public theorem mem_usize_toUInt64 {mem : ByteArray} (hmem : mem.size < USize.siz
   apply UInt64.toNat.inj
   show mem.usize.toUInt64.toNat = mem.size.toUInt64.toNat
   rw [USize.toNat_toUInt64, h1, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
-
 public theorem withTripCount_eq {α : Type} (i0 limVal : UInt64)
     (inclusive idx32 isRotated : Bool) (onFail : Unit → α) (k : UInt64 → UInt64 → α) :
     withTripCount i0 limVal inclusive idx32 isRotated onFail k =
@@ -191,7 +182,6 @@ public theorem withTripCount_eq {α : Type} (i0 limVal : UInt64)
   · by_cases h : limVal < 0xffffffff
     · simp only [h, ↓reduceIte]; exact hfin _
     · simp [h]
-
 public theorem withAddrRangeU64_ok {sz : UInt64} {w : MemWidth}
     {idx0 nU64 base off disp : UInt64} {hasOff off32 : Bool}
     {hi mem hi' mem' : ByteArray}
@@ -227,7 +217,6 @@ public theorem withAddrRangeU64_ok {sz : UInt64} {w : MemWidth}
         · simp only [h3, Bool.false_eq_true, ↓reduceDIte] at h; cases h
       · simp only [h2, ↓reduceDIte] at h; cases h
     · simp only [h1, ↓reduceDIte] at h; cases h
-
 private theorem withMemSlotHi_fallback {hi mem hi' mem' : ByteArray}
     {hhi : hi.size < USize.size} {s : Slot}
     {k : UInt64 → Frame.SlotOk hi s → KernelLinOut Unit}
@@ -238,7 +227,6 @@ private theorem withMemSlotHi_fallback {hi mem hi' mem' : ByteArray}
   split at h
   · exact hk _ _ h
   · cases h; exact ⟨rfl, rfl⟩
-
 private theorem withMemOptSlotHi_fallback {hi mem hi' mem' : ByteArray}
     {hhi : hi.size < USize.size} {s? : Option Slot}
     {k : UInt64 → KernelLinOut Unit}
@@ -249,7 +237,6 @@ private theorem withMemOptSlotHi_fallback {hi mem hi' mem' : ByteArray}
   cases s? with
   | none => exact hk 0 h
   | some s => exact withMemSlotHi_fallback h fun v _ hv => hk v hv
-
 private theorem withTripCount_fallback {i0 limVal : UInt64}
     {inclusive idx32 isRotated : Bool} {hi mem hi' mem' : ByteArray}
     {k : UInt64 → UInt64 → KernelLinOut Unit}
@@ -261,7 +248,6 @@ private theorem withTripCount_fallback {i0 limVal : UInt64}
   cases hc : computeTripCount? i0 limVal inclusive idx32 isRotated with
   | none => rw [hc] at h; cases h; exact ⟨rfl, rfl⟩
   | some p => rw [hc] at h; exact hk p.1 p.2 h
-
 private theorem withAddrRangeU64_fallback {sz : UInt64} {w : MemWidth}
     {idx0 nU64 base off disp : UInt64} {hasOff off32 : Bool}
     {hi mem hi' mem' : ByteArray}
@@ -291,12 +277,30 @@ private theorem withAddrRangeU64_fallback {sz : UInt64} {w : MemWidth}
         · cases h; exact ⟨rfl, rfl⟩
       · cases h; exact ⟨rfl, rfl⟩
     · cases h; exact ⟨rfl, rfl⟩
-
 @[inline] def memConstFixupOkU (fix? : @& Option (Slot × UInt64)) (hiSz : USize) : Bool :=
   match fix? with
   | none => true
   | some (sC, _) => memSlotByteOkU hiSz sC.toUSize
-
+@[always_inline] def memFinishHi (desc : @& MemKernelDesc) (hi mOut : ByteArray)
+    (hhi : hi.size < USize.size) (hasDstUpd : Bool) (sO : Slot)
+    (hsIdx : Frame.SlotOk hi desc.sIdx) (hsO : hasDstUpd = true → Frame.SlotOk hi sO)
+    (hfix : memConstFixupOkU desc.constFixup? hi.usize = true)
+    (iEnd oEnd : UInt64) : KernelLinOut Unit :=
+  let hi1 := Frame.set hi desc.sIdx iEnd hsIdx hhi
+  have hsz1 : hi1.size = hi.size := Frame.set_size hi desc.sIdx iEnd hsIdx hhi
+  let hi2 := if hd : hasDstUpd = true then
+    have hsO1 : Frame.SlotOk hi1 sO := by unfold Frame.SlotOk; rw [hsz1]; exact hsO hd
+    Frame.set hi1 sO oEnd hsO1 (by rw [hsz1]; exact hhi)
+  else hi1
+  have hsz2 : hi2.size = hi.size := by dsimp only [hi2]; split <;> simp [Frame.set_size, hsz1]
+  match hcf : desc.constFixup? with
+  | none => .ok () hi2 mOut
+  | some (sC, cVal) =>
+    have hhi2 : hi2.size < USize.size := by rw [hsz2]; exact hhi
+    have hsC0 : sC.toNat * 8 + 7 < hi.size :=
+      (memSlotByteOkU_iff hhi).mp (by simpa [memConstFixupOkU, hcf] using hfix)
+    have hsC : Frame.SlotOk hi2 sC := by unfold Frame.SlotOk; rw [hsz2]; exact hsC0
+    .ok () (Frame.set hi2 sC cVal hsC hhi2) mOut
 @[inline] def execMemKernelCore (desc : @& MemKernelDesc) (hi mem : ByteArray)
     (hhi : hi.size < USize.size) (hmem : mem.size < USize.size)
     (i0 dstBase dstOff dstIdx0 : UInt64) (hasDstUpd : Bool) (sO : Slot)
@@ -305,7 +309,22 @@ private theorem withAddrRangeU64_fallback {sz : UInt64} {w : MemWidth}
     (nU64 iEnd oEnd : UInt64) : KernelLinOut Unit :=
   let sz : UInt64 := mem.usize.toUInt64
   have hszEq : sz = mem.size.toUInt64 := mem_usize_toUInt64 hmem
-  if desc.dstIdxSub1 && dstIdx0 == 0 then .fallback hi mem
+  if desc.isIndScatter4 then
+    match desc.op with
+    | .memcpy src =>
+      withMemSlotHi hi hhi src.sBase (fun _ => .fallback hi mem) fun srcBase _ =>
+      withAddrRangeU64 sz .w4 i0 nU64 srcBase 0 0 false false (fun _ => .fallback hi mem)
+          fun srcStart hsrc =>
+        have hfitS : srcStart.toNat + nU64.toNat * 4 ≤ mem.size :=
+          checkAddrRangeU64_fit (w := .w4) hmem (hszEq ▸ hsrc)
+        if checkMemIndScatter4U sz dstBase srcStart nU64 mem hmem hfitS then
+          let val := if desc.dst.sOff?.isSome then dstOff else src.disp
+          memFinishHi desc hi
+            (runMemIndScatter4U sz dstBase val srcStart nU64 mem hmem hszEq hfitS)
+            hhi hasDstUpd sO hsIdx hsO hfix iEnd oEnd
+        else .fallback hi mem
+    | .memset _ => .fallback hi mem
+  else if desc.dstIdxSub1 && dstIdx0 == 0 then .fallback hi mem
   else
   let dstEff := if desc.dstIdxSub1 then dstIdx0 - 1 else dstIdx0
   withAddrRangeU64 sz desc.width dstEff nU64 dstBase dstOff
@@ -313,32 +332,16 @@ private theorem withAddrRangeU64_fallback {sz : UInt64} {w : MemWidth}
       fun dstStart hdst =>
     have hfitD : dstStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
       checkAddrRangeU64_fit hmem (hszEq ▸ hdst)
-    let finishMem (mOut : ByteArray) : KernelLinOut Unit :=
-      let hi1 := Frame.set hi desc.sIdx iEnd hsIdx hhi
-      have hsz1 : hi1.size = hi.size := Frame.set_size hi desc.sIdx iEnd hsIdx hhi
-      let hi2 := if hd : hasDstUpd = true then
-        have hsO1 : Frame.SlotOk hi1 sO := by
-          unfold Frame.SlotOk; rw [hsz1]; exact hsO hd
-        Frame.set hi1 sO oEnd hsO1 (hsz1 ▸ hhi)
-      else hi1
-      have hsz2 : hi2.size = hi.size := by
-        dsimp only [hi2]
-        split <;> simp [Frame.set_size, hsz1]
-      match hcf : desc.constFixup? with
-      | none => .ok () hi2 mOut
-      | some (sC, cVal) =>
-        have hhi2 : hi2.size < USize.size := hsz2 ▸ hhi
-        have hsC0 : sC.toNat * 8 + 7 < hi.size :=
-          (memSlotByteOkU_iff hhi).mp (by simpa [memConstFixupOkU, hcf] using hfix)
-        have hsC : Frame.SlotOk hi2 sC := by unfold Frame.SlotOk; rw [hsz2]; exact hsC0
-        .ok () (Frame.set hi2 sC cVal hsC hhi2) mOut
     match desc.op with
     | .memset valSrc =>
       match valSrc with
-      | .const c => finishMem (runMemSetU desc.width c dstStart nU64 mem hmem hfitD)
+      | .const c =>
+        memFinishHi desc hi (runMemSetU desc.width c dstStart nU64 mem hmem hfitD)
+          hhi hasDstUpd sO hsIdx hsO hfix iEnd oEnd
       | .slot sV =>
         withMemSlotHi hi hhi sV (fun _ => .fallback hi mem) fun v _ =>
-          finishMem (runMemSetU desc.width v dstStart nU64 mem hmem hfitD)
+          memFinishHi desc hi (runMemSetU desc.width v dstStart nU64 mem hmem hfitD)
+            hhi hasDstUpd sO hsIdx hsO hfix iEnd oEnd
     | .memcpy src =>
       withMemSlotHi hi hhi src.sBase (fun _ => .fallback hi mem) fun srcBase _ =>
       withMemOptSlotHi hi hhi src.sOff? (fun _ => .fallback hi mem) fun srcOff =>
@@ -346,8 +349,8 @@ private theorem withAddrRangeU64_fallback {sz : UInt64} {w : MemWidth}
           src.disp src.sOff?.isSome src.off32 (fun _ => .fallback hi mem) fun srcStart hsrc =>
         have hfitS : srcStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
           checkAddrRangeU64_fit hmem (hszEq ▸ hsrc)
-        finishMem (runMemCpyU desc.width dstStart srcStart nU64 mem hmem hfitD hfitS)
-
+        memFinishHi desc hi (runMemCpyU desc.width dstStart srcStart nU64 mem hmem hfitD hfitS)
+          hhi hasDstUpd sO hsIdx hsO hfix iEnd oEnd
 private theorem execMemKernelCore_fallback_eq {desc : MemKernelDesc}
     {hi mem hi' mem' : ByteArray} {hhi : hi.size < USize.size} {hmem : mem.size < USize.size}
     {i0 dstBase dstOff dstIdx0 : UInt64} {hasDstUpd : Bool} {sO : Slot}
@@ -356,26 +359,39 @@ private theorem execMemKernelCore_fallback_eq {desc : MemKernelDesc}
     (h : execMemKernelCore desc hi mem hhi hmem i0 dstBase dstOff dstIdx0 hasDstUpd sO hsIdx hsO
         hfix nU64 iEnd oEnd = .fallback hi' mem') :
     hi' = hi ∧ mem' = mem := by
-  rcases desc with ⟨w, op, dst, sIdx, sDstIdx?, lim, inc, i32, cf, hOff, bOff, eOff, rot, sub1⟩
   unfold execMemKernelCore at h; dsimp only at h
-  by_cases hsub : (sub1 && dstIdx0 == 0) = true
-  · simp only [hsub, ↓reduceIte, KernelLinOut.fallback.injEq] at h; exact ⟨h.1.symm, h.2.symm⟩
-  · simp only [Bool.eq_false_iff.mpr hsub, Bool.false_eq_true, ↓reduceIte] at h
-    refine withAddrRangeU64_fallback h fun dstStart hdst h1 => ?_
-    cases op with
-    | memset valSrc =>
-      dsimp only at h1
-      cases valSrc with
-      | const c => cases cf <;> cases h1
-      | slot sV =>
-        refine withMemSlotHi_fallback h1 fun _ _ hv => ?_
-        cases cf <;> cases hv
+  by_cases hsc : desc.isIndScatter4 = true
+  · simp only [hsc, ↓reduceIte] at h
+    cases hop : desc.op with
+    | memset _ => rw [hop] at h; cases h; exact ⟨rfl, rfl⟩
     | memcpy src =>
-      dsimp only at h1
-      refine withMemSlotHi_fallback h1 fun _ _ h2 =>
-        withMemOptSlotHi_fallback h2 fun _ h3 =>
-          withAddrRangeU64_fallback h3 fun _ _ h4 => ?_
-      cases cf <;> cases h4
+      rw [hop] at h; dsimp only at h
+      refine withMemSlotHi_fallback h fun _ _ h2 =>
+        withAddrRangeU64_fallback h2 fun _ _ h3 => ?_
+      split at h3
+      · unfold memFinishHi at h3; dsimp only at h3; split at h3 <;> cases h3
+      · cases h3; exact ⟨rfl, rfl⟩
+  · simp only [Bool.eq_false_iff.mpr hsc, Bool.false_eq_true, ↓reduceIte] at h
+    rcases desc with ⟨w, op, dst, sIdx, sDstIdx?, lim, inc, i32, cf, hOff, bOff, eOff, rot, sub1⟩
+    dsimp only at h
+    by_cases hsub : (sub1 && dstIdx0 == 0) = true
+    · simp only [hsub, ↓reduceIte, KernelLinOut.fallback.injEq] at h; exact ⟨h.1.symm, h.2.symm⟩
+    · simp only [Bool.eq_false_iff.mpr hsub, Bool.false_eq_true, ↓reduceIte] at h
+      refine withAddrRangeU64_fallback h fun dstStart hdst h1 => ?_
+      cases op with
+      | memset valSrc =>
+        dsimp only at h1
+        cases valSrc with
+        | const c => unfold memFinishHi at h1; dsimp only at h1; cases cf <;> cases h1
+        | slot sV =>
+          refine withMemSlotHi_fallback h1 fun _ _ hv => ?_
+          unfold memFinishHi at hv; dsimp only at hv; cases cf <;> cases hv
+      | memcpy src =>
+        dsimp only at h1
+        refine withMemSlotHi_fallback h1 fun _ _ h2 =>
+          withMemOptSlotHi_fallback h2 fun _ h3 =>
+            withAddrRangeU64_fallback h3 fun _ _ h4 => ?_
+        unfold memFinishHi at h4; dsimp only at h4; cases cf <;> cases h4
 
 /-- Execute a `MemKernelDesc` directly on flat `ByteArray` frame `hi` and memory `mem`,
 threading `hi` and `mem` linearly (`KernelLinOut Unit`, pure-`USize` loops, zero COW fallback
@@ -408,7 +424,6 @@ clone and zero self-`copySlice` clone). -/
       | .slot sL => withMemSlotHi hi hhi sL (fun _ => .fallback hi mem) fun v _ => afterLim v
     else .fallback hi mem
   else .fallback hi mem
-
 public theorem execMemKernelHi_fallback_eq {desc : MemKernelDesc} {hi mem hi' mem' : ByteArray}
     {hhi : hi.size < USize.size}
     (h : execMemKernelHi desc hi mem hhi = .fallback hi' mem') :
@@ -462,21 +477,18 @@ def memLinOutDispatch {α : Type} (o : KernelLinOut Unit)
   @KernelLinOut.casesOn Unit (fun x => o = x → α) o
     (fun u hi' mem' h => by cases u; exact kOk hi' mem' h)
     (fun hi' mem' h => kFail hi' mem' h) rfl
-
 private theorem memLinOutDispatch_ok {α : Type} {o : KernelLinOut Unit}
     (kOk : (hi' mem' : ByteArray) → o = .ok () hi' mem' → α)
     (kFail : (hi' mem' : ByteArray) → o = .fallback hi' mem' → α)
     {hi' mem' : ByteArray} (h : o = .ok () hi' mem') :
     kOk hi' mem' h = memLinOutDispatch o kOk kFail := by
   subst h; rfl
-
 private theorem memLinOutDispatch_fallback {α : Type} {o : KernelLinOut Unit}
     (kOk : (hi' mem' : ByteArray) → o = .ok () hi' mem' → α)
     (kFail : (hi' mem' : ByteArray) → o = .fallback hi' mem' → α)
     {hi' mem' : ByteArray} (h : o = .fallback hi' mem') :
     kFail hi' mem' h = memLinOutDispatch o kOk kFail := by
   subst h; rfl
-
 public theorem withMemSlotHi_true {α : Type} {hi : ByteArray} {hhi : hi.size < USize.size}
     {s : Slot} {f : Unit → α} {g : UInt64 → Frame.SlotOk hi s → α}
     (h : memSlotByteOkU hi.usize s.toUSize = true) :
@@ -486,7 +498,6 @@ public theorem withMemSlotHi_true {α : Type} {hi : ByteArray} {hhi : hi.size < 
   split
   · rfl
   · next h' => rw [h] at h'; cases h'
-
 public theorem withMemSlotHi_false {α : Type} {hi : ByteArray} {hhi : hi.size < USize.size}
     {s : Slot} {f : Unit → α} {g : UInt64 → Frame.SlotOk hi s → α}
     (h : memSlotByteOkU hi.usize s.toUSize = false) :
@@ -495,7 +506,6 @@ public theorem withMemSlotHi_false {α : Type} {hi : ByteArray} {hhi : hi.size <
   split
   · next h' => rw [h] at h'; cases h'
   · rfl
-
 @[always_inline] def withMemSlotHiD {α : Type} (hi : @& ByteArray) (hhi : hi.size < USize.size)
     (s : Slot) (onFail : (memSlotByteOkU hi.usize s.toUSize = false) → α)
     (k : (v : UInt64) → (hs : Frame.SlotOk hi s) →
@@ -505,7 +515,6 @@ public theorem withMemSlotHi_false {α : Type} {hi : ByteArray} {hhi : hi.size <
     let hs : Frame.SlotOk hi s := (memSlotByteOkU_iff hhi).mp h
     k (Frame.get hi s hs hhi) hs h rfl
   | false => onFail h
-
 @[always_inline] def withMemOptSlotHiD {α : Type} (hi : @& ByteArray) (hhi : hi.size < USize.size)
     (s? : Option Slot)
     (onFail : (∀ {β : Type} (f : Unit → β) (g : UInt64 → β),
@@ -520,7 +529,6 @@ public theorem withMemSlotHi_false {α : Type} {hi : ByteArray} {hhi : hi.size <
       (fun h => onFail (fun _ _ => by unfold withMemOptSlotHi; exact withMemSlotHi_false h))
       (fun v hs h hv =>
         k v (fun _ _ => by unfold withMemOptSlotHi; dsimp only; rw [withMemSlotHi_true h, ← hv]))
-
 @[always_inline] def withTripCountAfterD {α : Type} (i0 limVal : UInt64)
     (inclusive idx32 isRotated : Bool)
     (onFail : computeTripCount? i0 limVal inclusive idx32 isRotated = none → α)
@@ -547,7 +555,6 @@ public theorem withMemSlotHi_false {α : Type} {hi : ByteArray} {hhi : hi.size <
       k (effLim - i0) effLim (heff.trans (by simp [hlt]))
     else
       k 0 i0 (heff.trans (by simp [hlt]))
-
 @[always_inline] def withTripCountD {α : Type} (i0 limVal : UInt64)
     (inclusive idx32 isRotated : Bool)
     (onFail : computeTripCount? i0 limVal inclusive idx32 isRotated = none → α)
@@ -580,7 +587,6 @@ public theorem withMemSlotHi_false {α : Type} {hi : ByteArray} {hhi : hi.size <
     withTripCountAfterD i0 limVal false false isRotated onFail k limVal (by
       unfold computeTripCount?; dsimp only
       rw [ite_eq_right Bool.false_ne_true, ite_eq_right Bool.false_ne_true])
-
 @[always_inline] def withAddrRangeAfterD {α : Type} (sz : UInt64) (w : MemWidth)
     (idx0 nU64 base off disp : UInt64) (hasOff off32 : Bool)
     (onFail : checkAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 = none → α)
@@ -601,7 +607,6 @@ public theorem withMemSlotHi_false {α : Type} {hi : ByteArray} {hhi : hi.size <
       k (baseDisp + (e0 <<< w.shift.toUInt64)) (he hbd hsh)
     else onFail (heN fun h => hsh h.2)
   else onFail (heN fun h => hbd h.1)
-
 @[always_inline] def withAddrRangeU64D {α : Type} (sz : UInt64) (w : MemWidth)
     (idx0 nU64 base off disp : UInt64) (hasOff off32 : Bool)
     (onFail : checkAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 = none → α)
@@ -647,7 +652,6 @@ public theorem withMemSlotHi_false {α : Type} {hi : ByteArray} {hhi : hi.size <
     else onFail (by
       unfold checkAddrRangeU64; dsimp only
       rw [ite_eq_right Bool.false_ne_true, ite_eq_right h1])
-
 private theorem withAddrRangeU64_eq_check {α : Type} (sz : UInt64) (w : MemWidth)
     (idx0 nU64 base off disp : UInt64) (hasOff off32 : Bool)
     (onFail : Unit → α)
@@ -718,7 +722,6 @@ private theorem withAddrRangeU64_eq_check {α : Type} (sz : UInt64) (w : MemWidt
           · rw [ite_eq_right h3] at h; cases h
         · rw [ite_eq_right h2] at h; cases h
       · rw [ite_eq_left rfl, ite_eq_right h1] at h; cases h
-
 @[inline] def execMemKernelCoreCPS {α : Type} (desc : @& MemKernelDesc) (hi mem : ByteArray)
     (hhi : hi.size < USize.size) (hmem : mem.size < USize.size)
     (i0 dstBase dstOff dstIdx0 : UInt64) (hasDstUpd : Bool) (sO : Slot)
@@ -733,45 +736,87 @@ private theorem withAddrRangeU64_eq_check {α : Type} (sz : UInt64) (w : MemWidt
     α :=
   let sz : UInt64 := mem.usize.toUInt64
   have hszEq : sz = mem.size.toUInt64 := mem_usize_toUInt64 hmem
-  if hsub : desc.dstIdxSub1 && dstIdx0 == 0 then
-    kFail hi mem (hInv.trans (by unfold execMemKernelCore; simp [hsub]))
+  let finishMemCPS (mOut : ByteArray)
+      (hfm : execMemKernelHi desc hi mem hhi =
+        memFinishHi desc hi mOut hhi hasDstUpd sO hsIdx hsO hfix iEnd oEnd) : α :=
+    let hi1 := Frame.set hi desc.sIdx iEnd hsIdx hhi
+    have hsz1 : hi1.size = hi.size := Frame.set_size hi desc.sIdx iEnd hsIdx hhi
+    let hi2 := if hd : hasDstUpd = true then
+      have hsO1 : Frame.SlotOk hi1 sO := by unfold Frame.SlotOk; rw [hsz1]; exact hsO hd
+      Frame.set hi1 sO oEnd hsO1 (by rw [hsz1]; exact hhi)
+    else hi1
+    have hsz2 : hi2.size = hi.size := by dsimp only [hi2]; split <;> simp [Frame.set_size, hsz1]
+    match hcf : desc.constFixup? with
+    | none =>
+      kOk hi2 mOut (hfm.trans (by unfold memFinishHi; dsimp only [hi1, hi2]; split <;> simp_all))
+    | some (sC, cVal) =>
+      have hhi2 : hi2.size < USize.size := by rw [hsz2]; exact hhi
+      have hsC0 : sC.toNat * 8 + 7 < hi.size :=
+        (memSlotByteOkU_iff hhi).mp (by simpa [memConstFixupOkU, hcf] using hfix)
+      have hsC : Frame.SlotOk hi2 sC := by unfold Frame.SlotOk; rw [hsz2]; exact hsC0
+      kOk (Frame.set hi2 sC cVal hsC hhi2) mOut
+        (hfm.trans (by unfold memFinishHi; dsimp only [hi1, hi2]; split <;> simp_all))
+  if hsc : desc.isIndScatter4 then
+    match hop : desc.op with
+    | .memset _ =>
+      kFail hi mem (hInv.trans (by unfold execMemKernelCore; simp [hsc, hop]))
+    | .memcpy src =>
+      withMemSlotHiD hi hhi src.sBase
+        (fun hF => kFail hi mem (hInv.trans (by
+          unfold execMemKernelCore; dsimp only; rw [ite_eq_left hsc]
+          simp only [hop]; exact withMemSlotHi_false hF)))
+        fun srcBase _ hT1 hv1 =>
+      withAddrRangeU64D sz .w4 i0 nU64 srcBase 0 0 false false
+        (fun hN => kFail hi mem (hInv.trans (by
+          unfold execMemKernelCore; dsimp only; rw [ite_eq_left hsc]
+          simp only [hop]; rw [withMemSlotHi_true hT1, ← hv1]
+          exact (withAddrRangeU64_eq_check sz .w4 i0 nU64 srcBase 0 0 false false _ _).1 hN)))
+        fun srcStart hsrc =>
+          have hfitS : srcStart.toNat + nU64.toNat * 4 ≤ mem.size :=
+            checkAddrRangeU64_fit (w := .w4) hmem (hszEq ▸ hsrc)
+          have hInvSc : execMemKernelHi desc hi mem hhi =
+              (if checkMemIndScatter4U sz dstBase srcStart nU64 mem hmem hfitS then
+                 let val := if desc.dst.sOff?.isSome then dstOff else src.disp
+                 memFinishHi desc hi
+                   (runMemIndScatter4U sz dstBase val srcStart nU64 mem hmem hszEq hfitS)
+                   hhi hasDstUpd sO hsIdx hsO hfix iEnd oEnd
+               else .fallback hi mem) :=
+            hInv.trans (by
+              unfold execMemKernelCore; dsimp only; rw [ite_eq_left hsc]
+              simp only [hop]; rw [withMemSlotHi_true hT1, ← hv1]
+              exact (withAddrRangeU64_eq_check sz .w4 i0 nU64 srcBase 0 0 false false _ _).2
+                srcStart hsrc)
+          if hck : checkMemIndScatter4U sz dstBase srcStart nU64 mem hmem hfitS then
+            let val := if desc.dst.sOff?.isSome then dstOff else src.disp
+            finishMemCPS (runMemIndScatter4U sz dstBase val srcStart nU64 mem hmem hszEq hfitS)
+              (hInvSc.trans (ite_eq_left hck))
+          else
+            kFail hi mem (hInvSc.trans (ite_eq_right hck))
+  else if hsub : desc.dstIdxSub1 && dstIdx0 == 0 then
+    kFail hi mem (hInv.trans (by unfold execMemKernelCore; simp [hsc, hsub]))
   else
   let dstEff := if desc.dstIdxSub1 then dstIdx0 - 1 else dstIdx0
   withAddrRangeU64D sz desc.width dstEff nU64 dstBase dstOff
       desc.dst.disp desc.dst.sOff?.isSome desc.dst.off32
       (fun hN => kFail hi mem (hInv.trans (by
         unfold execMemKernelCore; dsimp only
-        rw [ite_eq_right hsub]
+        rw [ite_eq_right hsc, ite_eq_right hsub]
         exact (withAddrRangeU64_eq_check sz desc.width dstEff nU64 dstBase dstOff
           desc.dst.disp desc.dst.sOff?.isSome desc.dst.off32 _ _).1 hN)))
       fun dstStart hdst =>
     have hfitD : dstStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
       checkAddrRangeU64_fit hmem (hszEq ▸ hdst)
     have hInvDst : execMemKernelHi desc hi mem hhi =
-        (let finishMem (mOut : ByteArray) : KernelLinOut Unit :=
-           let hi1 := Frame.set hi desc.sIdx iEnd hsIdx hhi
-           have hsz1 : hi1.size = hi.size := Frame.set_size hi desc.sIdx iEnd hsIdx hhi
-           let hi2 := if hd : hasDstUpd = true then
-             have hsO1 : Frame.SlotOk hi1 sO := by unfold Frame.SlotOk; rw [hsz1]; exact hsO hd
-             Frame.set hi1 sO oEnd hsO1 (hsz1 ▸ hhi)
-           else hi1
-           have hsz2 : hi2.size = hi.size := by
-             dsimp only [hi2]; split <;> simp [Frame.set_size, hsz1]
-           match hcf : desc.constFixup? with
-           | none => .ok () hi2 mOut
-           | some (sC, cVal) =>
-             have hhi2 : hi2.size < USize.size := hsz2 ▸ hhi
-             have hsC0 : sC.toNat * 8 + 7 < hi.size :=
-               (memSlotByteOkU_iff hhi).mp (by simpa [memConstFixupOkU, hcf] using hfix)
-             have hsC : Frame.SlotOk hi2 sC := by unfold Frame.SlotOk; rw [hsz2]; exact hsC0
-             .ok () (Frame.set hi2 sC cVal hsC hhi2) mOut
-         match desc.op with
+        (match desc.op with
          | .memset valSrc =>
            match valSrc with
-           | .const c => finishMem (runMemSetU desc.width c dstStart nU64 mem hmem hfitD)
+           | .const c =>
+             memFinishHi desc hi (runMemSetU desc.width c dstStart nU64 mem hmem hfitD)
+               hhi hasDstUpd sO hsIdx hsO hfix iEnd oEnd
            | .slot sV =>
              withMemSlotHi hi hhi sV (fun _ => .fallback hi mem) fun v _ =>
-               finishMem (runMemSetU desc.width v dstStart nU64 mem hmem hfitD)
+               memFinishHi desc hi (runMemSetU desc.width v dstStart nU64 mem hmem hfitD)
+                 hhi hasDstUpd sO hsIdx hsO hfix iEnd oEnd
          | .memcpy src =>
            withMemSlotHi hi hhi src.sBase (fun _ => .fallback hi mem) fun srcBase _ =>
            withMemOptSlotHi hi hhi src.sOff? (fun _ => .fallback hi mem) fun srcOff =>
@@ -779,48 +824,13 @@ private theorem withAddrRangeU64_eq_check {α : Type} (sz : UInt64) (w : MemWidt
                src.disp src.sOff?.isSome src.off32 (fun _ => .fallback hi mem) fun srcStart hsrc =>
              have hfitS : srcStart.toNat + nU64.toNat * desc.width.bytes ≤ mem.size :=
                checkAddrRangeU64_fit hmem (hszEq ▸ hsrc)
-             finishMem (runMemCpyU desc.width dstStart srcStart nU64 mem hmem hfitD hfitS)) :=
+             memFinishHi desc hi (runMemCpyU desc.width dstStart srcStart nU64 mem hmem hfitD hfitS)
+               hhi hasDstUpd sO hsIdx hsO hfix iEnd oEnd) :=
       hInv.trans (by
         unfold execMemKernelCore; dsimp only
-        rw [ite_eq_right hsub]
+        rw [ite_eq_right hsc, ite_eq_right hsub]
         exact (withAddrRangeU64_eq_check sz desc.width dstEff nU64 dstBase dstOff
           desc.dst.disp desc.dst.sOff?.isSome desc.dst.off32 _ _).2 dstStart hdst)
-    let finishMemCPS (mOut : ByteArray)
-        (hfm : execMemKernelHi desc hi mem hhi =
-          (let hi1 := Frame.set hi desc.sIdx iEnd hsIdx hhi
-           have hsz1 : hi1.size = hi.size := Frame.set_size hi desc.sIdx iEnd hsIdx hhi
-           let hi2 := if hd : hasDstUpd = true then
-             have hsO1 : Frame.SlotOk hi1 sO := by unfold Frame.SlotOk; rw [hsz1]; exact hsO hd
-             Frame.set hi1 sO oEnd hsO1 (hsz1 ▸ hhi)
-           else hi1
-           have hsz2 : hi2.size = hi.size := by
-             dsimp only [hi2]; split <;> simp [Frame.set_size, hsz1]
-           match hcf : desc.constFixup? with
-           | none => .ok () hi2 mOut
-           | some (sC, cVal) =>
-             have hhi2 : hi2.size < USize.size := hsz2 ▸ hhi
-             have hsC0 : sC.toNat * 8 + 7 < hi.size :=
-               (memSlotByteOkU_iff hhi).mp (by simpa [memConstFixupOkU, hcf] using hfix)
-             have hsC : Frame.SlotOk hi2 sC := by unfold Frame.SlotOk; rw [hsz2]; exact hsC0
-             .ok () (Frame.set hi2 sC cVal hsC hhi2) mOut)) : α :=
-      let hi1 := Frame.set hi desc.sIdx iEnd hsIdx hhi
-      have hsz1 : hi1.size = hi.size := Frame.set_size hi desc.sIdx iEnd hsIdx hhi
-      let hi2 := if hd : hasDstUpd = true then
-        have hsO1 : Frame.SlotOk hi1 sO := by unfold Frame.SlotOk; rw [hsz1]; exact hsO hd
-        Frame.set hi1 sO oEnd hsO1 (hsz1 ▸ hhi)
-      else hi1
-      have hsz2 : hi2.size = hi.size := by
-        dsimp only [hi2]; split <;> simp [Frame.set_size, hsz1]
-      match hcf : desc.constFixup? with
-      | none =>
-        kOk hi2 mOut (hfm.trans (by dsimp only [hi1, hi2]; split <;> simp_all))
-      | some (sC, cVal) =>
-        have hhi2 : hi2.size < USize.size := hsz2 ▸ hhi
-        have hsC0 : sC.toNat * 8 + 7 < hi.size :=
-          (memSlotByteOkU_iff hhi).mp (by simpa [memConstFixupOkU, hcf] using hfix)
-        have hsC : Frame.SlotOk hi2 sC := by unfold Frame.SlotOk; rw [hsz2]; exact hsC0
-        kOk (Frame.set hi2 sC cVal hsC hhi2) mOut
-          (hfm.trans (by dsimp only [hi1, hi2]; split <;> simp_all))
     match hop : desc.op with
     | .memset valSrc =>
       match valSrc with
@@ -955,7 +965,6 @@ private theorem withAddrRangeU64_eq_check {α : Type} (sz : UInt64) (w : MemWidt
       unfold execMemKernelHi; simp only [hmem, ↓reduceDIte]
       rw [withMemSlotHi_true hTIdx]; exact dite_eq_right_of_eq_false (eq_false hfix))
   else kFail hi mem (by unfold execMemKernelHi; exact dite_eq_right_of_eq_false (eq_false hmem))
-
 private theorem withMemSlotHiD_eq {α : Type} {hi : ByteArray} {hhi : hi.size < USize.size}
     {s : Slot} {x : α}
     {onFail : memSlotByteOkU hi.usize s.toUSize = false → α}
@@ -964,7 +973,6 @@ private theorem withMemSlotHiD_eq {α : Type} {hi : ByteArray} {hhi : hi.size < 
     (hF : ∀ h, onFail h = x) (hT : ∀ v hs h hv, k v hs h hv = x) :
     withMemSlotHiD hi hhi s onFail k = x := by
   unfold withMemSlotHiD; split; exact hT _ _ _ _; exact hF _
-
 private theorem withMemOptSlotHiD_eq {α : Type} {hi : ByteArray} {hhi : hi.size < USize.size}
     {s? : Option Slot} {x : α}
     {onFail : (∀ {β : Type} (f : Unit → β) (g : UInt64 → β),
@@ -976,7 +984,6 @@ private theorem withMemOptSlotHiD_eq {α : Type} {hi : ByteArray} {hhi : hi.size
   unfold withMemOptSlotHiD; cases s?
   · exact hT _ _
   · exact withMemSlotHiD_eq (fun _ => hF _) (fun _ _ _ _ => hT _ _)
-
 private theorem withTripCountAfterD_eq {α : Type} {i0 limVal : UInt64}
     {inclusive idx32 isRotated : Bool} {x : α}
     {onFail : computeTripCount? i0 limVal inclusive idx32 isRotated = none → α}
@@ -997,7 +1004,6 @@ private theorem withTripCountAfterD_eq {α : Type} {i0 limVal : UInt64}
       · split; exact hT _ _ _; exact hT _ _ _
       · exact hF _
   · split; exact hT _ _ _; exact hT _ _ _
-
 private theorem withTripCountD_eq {α : Type} {i0 limVal : UInt64}
     {inclusive idx32 isRotated : Bool} {x : α}
     {onFail : computeTripCount? i0 limVal inclusive idx32 isRotated = none → α}
@@ -1011,7 +1017,6 @@ private theorem withTripCountD_eq {α : Type} {i0 limVal : UInt64}
   · split; exact withTripCountAfterD_eq hF hT; exact hF _
   · split; exact withTripCountAfterD_eq hF hT; exact hF _
   · exact withTripCountAfterD_eq hF hT
-
 private theorem withAddrRangeAfterD_eq {α : Type} {sz : UInt64} {w : MemWidth}
     {idx0 nU64 base off disp : UInt64} {hasOff off32 : Bool} {x : α}
     {onFail : checkAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 = none → α}
@@ -1023,7 +1028,6 @@ private theorem withAddrRangeAfterD_eq {α : Type} {sz : UInt64} {w : MemWidth}
   split
   · dsimp only; split; exact hT _ _; exact hF _
   · exact hF _
-
 private theorem withAddrRangeU64D_eq {α : Type} {sz : UInt64} {w : MemWidth}
     {idx0 nU64 base off disp : UInt64} {hasOff off32 : Bool} {x : α}
     {onFail : checkAddrRangeU64 sz w idx0 nU64 base off disp hasOff off32 = none → α}
@@ -1038,7 +1042,6 @@ private theorem withAddrRangeU64D_eq {α : Type} {sz : UInt64} {w : MemWidth}
       · exact hF _
     · exact hF _
   · split; exact withAddrRangeAfterD_eq hF hT; exact hF _
-
 public theorem execMemKernelHiCPS_eq {α : Type} (desc : MemKernelDesc)
     (hi mem : ByteArray) (hhi : hi.size < USize.size)
     (kOk : (hi' mem' : ByteArray) → execMemKernelHi desc hi mem hhi = .ok () hi' mem' → α)
@@ -1061,17 +1064,25 @@ public theorem execMemKernelHiCPS_eq {α : Type} (desc : MemKernelDesc)
     intro hmem i0 dstBase dstOff dstIdx0 hasDstUpd sO hsIdx hsO hfix nU64 iEnd oEnd hInv
     unfold execMemKernelCoreCPS; dsimp only
     split
-    · exact hFl _
-    · refine withAddrRangeU64D_eq (fun _ => hFl _) fun dstStart hdst => ?_
-      split
-      · split
-        · split <;> exact hOk _
-        · refine withMemSlotHiD_eq (fun _ => hFl _) fun _ _ _ _ => ?_
-          split <;> exact hOk _
+    · split
+      · exact hFl _
       · refine withMemSlotHiD_eq (fun _ => hFl _) fun _ _ _ _ => ?_
-        refine withMemOptSlotHiD_eq (fun _ => hFl _) fun _ _ => ?_
         refine withAddrRangeU64D_eq (fun _ => hFl _) fun _ _ => ?_
-        split <;> exact hOk _
+        split
+        · split <;> exact hOk _
+        · exact hFl _
+    · split
+      · exact hFl _
+      · refine withAddrRangeU64D_eq (fun _ => hFl _) fun dstStart hdst => ?_
+        split
+        · split
+          · split <;> exact hOk _
+          · refine withMemSlotHiD_eq (fun _ => hFl _) fun _ _ _ _ => ?_
+            split <;> exact hOk _
+        · refine withMemSlotHiD_eq (fun _ => hFl _) fun _ _ _ _ => ?_
+          refine withMemOptSlotHiD_eq (fun _ => hFl _) fun _ _ => ?_
+          refine withAddrRangeU64D_eq (fun _ => hFl _) fun _ _ => ?_
+          split <;> exact hOk _
   unfold execMemKernelHiCPS
   split
   · refine withMemSlotHiD_eq (fun _ => hFl _) fun i0 hsIdx hTIdx hvIdx => ?_
@@ -1196,6 +1207,306 @@ public theorem stepMemStore_props {st st' : MemSymState} {w : MemWidth} {dstIdx 
     all_goals cases hs
 
 end
+
+/-! ## Pure `MemKernel` & Symbolic Trace Helpers (split to preserve `< 2,500` LOC) -/
+private theorem memIndScatter4Exec_size_aux (n : Nat) (sz dstBase val : UInt64)
+    (srcOff rem : USize) (hn : rem.toNat = n) (mem : ByteArray) (hsz : mem.size < USize.size)
+    (hszEq : sz = mem.size.toUInt64) (hfitS : srcOff.toNat + rem.toNat * 4 ≤ mem.size) :
+    (memIndScatter4Exec sz dstBase val srcOff rem mem hsz hszEq hfitS).size = mem.size := by
+  induction n generalizing srcOff rem mem with
+  | zero =>
+    have heq : (rem == 0) = true := beq_iff_eq.mpr (by rw [← @USize.ofNat_toNat rem, hn]; rfl)
+    rw [memIndScatter4Exec]; simp [heq]
+  | succ k ih =>
+    have hbeqF : (rem == 0) = false := beq_false_of_ne fun h => by subst h; simp at hn
+    have hsub : (rem - 1).toNat = k := by
+      rw [USize.toNat_sub_of_le _ _ (by rw [USize.le_iff_toNat_le, usize_one_toNat, hn]; omega),
+        usize_one_toNat, hn]; omega
+    rw [memIndScatter4Exec]; simp only [hbeqF, Bool.false_eq_true, ↓reduceDIte]
+    split
+    · exact (ih (srcOff + 4) (rem - 1) hsub _ _ _ _).trans
+        (by unfold st4; exact ByteArray.size_usetUInt32LE ..)
+    · rfl
+
+public theorem runMemIndScatter4U_size (sz dstBase val srcStart nU64 : UInt64)
+    (mem : ByteArray) (hsz : mem.size < USize.size) (hszEq : sz = mem.size.toUInt64)
+    (hfitS : srcStart.toNat + nU64.toNat * 4 ≤ mem.size) :
+    (runMemIndScatter4U sz dstBase val srcStart nU64 mem hsz hszEq hfitS).size = mem.size :=
+  memIndScatter4Exec_size_aux nU64.toUSize.toNat sz dstBase val _ _ rfl mem hsz hszEq _
+
+public theorem runMemIndScatter4U_congr_sz {sz1 sz2 dstBase val srcStart nU64 : UInt64}
+    {mem : ByteArray} {hsz : mem.size < USize.size}
+    (heq1 : sz1 = mem.size.toUInt64) (heq2 : sz2 = mem.size.toUInt64)
+    {hf1 : srcStart.toNat + nU64.toNat * 4 ≤ mem.size}
+    {hf2 : srcStart.toNat + nU64.toNat * 4 ≤ mem.size} :
+    runMemIndScatter4U sz1 dstBase val srcStart nU64 mem hsz heq1 hf1 =
+      runMemIndScatter4U sz2 dstBase val srcStart nU64 mem hsz heq2 hf2 := by
+  subst heq1; subst heq2; rfl
+
+public theorem memIndScatter4Check_congr (sz dstBase : UInt64) (srcOff srcEndU rem : USize)
+    (m1 m2 : ByteArray) (hsz1 : m1.size < USize.size) (hsz2 : m2.size < USize.size)
+    (hfit1 : srcOff.toNat + rem.toNat * 4 ≤ m1.size)
+    (hfit2 : srcOff.toNat + rem.toNat * 4 ≤ m2.size)
+    (hag : ∀ j (hj : j < rem.toNat * 4),
+      m1[srcOff.toNat + j]'(by omega) = m2[srcOff.toNat + j]'(by omega)) :
+    memIndScatter4Check sz dstBase srcOff srcEndU rem m1 hsz1 hfit1 =
+      memIndScatter4Check sz dstBase srcOff srcEndU rem m2 hsz2 hfit2 := by
+  generalize hn : rem.toNat = n
+  induction n generalizing srcOff rem with
+  | zero =>
+    have heq : (rem == 0) = true := beq_iff_eq.mpr (by rw [← @USize.ofNat_toNat rem, hn]; rfl)
+    rw [memIndScatter4Check, memIndScatter4Check]; simp [heq]
+  | succ k ih =>
+    have hbeqF : (rem == 0) = false := beq_false_of_ne fun h => by subst h; simp at hn
+    have hsub : (rem - 1).toNat = k := by
+      rw [USize.toNat_sub_of_le _ _ (by rw [USize.le_iff_toNat_le, usize_one_toNat, hn]; omega),
+        usize_one_toNat, hn]; omega
+    have hmul : 4 ≤ rem.toNat * 4 := by omega
+    have hld : ld4 m1 srcOff (by omega) hsz1 = ld4 m2 srcOff (by omega) hsz2 := by
+      unfold ld4; congr 1
+      rw [ByteArray.ugetUInt32LE_eq_bytes, ByteArray.ugetUInt32LE_eq_bytes]
+      have h0 := hag 0 (by omega); simp only [Nat.add_zero] at h0
+      rw [h0, hag 1 (by omega), hag 2 (by omega), hag 3 (by omega)]
+    have haddS : (srcOff + 4).toNat = srcOff.toNat + 4 := by
+      have hsz1' : m1.size < 2 ^ System.Platform.numBits := hsz1
+      rw [USize.toNat_add, usize_four_toNat]; exact Nat.mod_eq_of_lt (by omega)
+    conv => lhs; rw [memIndScatter4Check]
+    conv => rhs; rw [memIndScatter4Check]
+    simp only [hbeqF, Bool.false_eq_true, ↓reduceDIte, hld]
+    split
+    · split
+      · exact ih (srcOff + 4) (rem - 1) _ _
+          (fun j hj => by simpa [haddS, Nat.add_assoc] using hag (4 + j) (by omega)) hsub
+      · rfl
+    · rfl
+
+public theorem u64_and_all1 (x : UInt64) : x &&& 0xffffffffffffffff = x :=
+  UInt64.toNat.inj (by rw [UInt64.toNat_and]; change x.toNat &&& (2 ^ 64 - 1) = x.toNat
+                       rw [Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt x.toNat_lt])
+public theorem u64_shl0 (x : UInt64) : x <<< 0 = x :=
+  UInt64.toNat.inj (by rw [UInt64.toNat_shiftLeft]; change (x.toNat <<< 0) % 2 ^ 64 = x.toNat
+                       rw [Nat.shiftLeft_zero, Nat.mod_eq_of_lt x.toNat_lt])
+public theorem u64_mul4_eq_shl2 (x : UInt64) : x * (4 : UInt64) = x <<< 2 :=
+  UInt64.toNat.inj (by
+    rw [UInt64.toNat_mul, UInt64.toNat_shiftLeft]
+    change (x.toNat * 4) % 2 ^ 64 = (x.toNat <<< 2) % 2 ^ 64; rw [Nat.shiftLeft_eq])
+public theorem u64_mul8_eq_shl3 (x : UInt64) : x * (8 : UInt64) = x <<< 3 :=
+  UInt64.toNat.inj (by
+    rw [UInt64.toNat_mul, UInt64.toNat_shiftLeft]
+    change (x.toNat * 8) % 2 ^ 64 = (x.toNat <<< 3) % 2 ^ 64; rw [Nat.shiftLeft_eq])
+public theorem u64_not_lt_iff_le (a b : UInt64) : ¬ (a < b) ↔ b ≤ a := by
+  rw [UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le]; omega
+public theorem u64_not_le_iff_lt (a b : UInt64) : ¬ (a ≤ b) ↔ b < a := by
+  rw [UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le]; omega
+public theorem loadWidthBA_mask {w : MemWidth} {mem : ByteArray} {off : USize}
+    (hfit : off.toNat + w.bytes ≤ mem.size) (hsz : mem.size < USize.size) :
+    loadWidthBA w mem off hfit hsz &&& w.loadMask = loadWidthBA w mem off hfit hsz := by
+  cases w with
+  | w1 =>
+    have hlt : (loadWidthBA .w1 mem off hfit hsz).toNat < 2 ^ 8 := by
+      unfold loadWidthBA ld1; rw [UInt8.toNat_toUInt64]
+      exact (mem.uget off (by simp [MemWidth.bytes] at hfit; omega)).toBitVec.isLt
+    apply UInt64.toNat.inj; rw [UInt64.toNat_and]
+    change _ &&& (2 ^ 8 - 1) = _; rw [Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hlt]
+  | w4 =>
+    have hlt : (loadWidthBA .w4 mem off hfit hsz).toNat < 2 ^ 32 := by
+      unfold loadWidthBA ld4; rw [UInt32.toNat_toUInt64]
+      exact (mem.ugetUInt32LE off (by simp [MemWidth.bytes] at hfit; omega)).toBitVec.isLt
+    apply UInt64.toNat.inj; rw [UInt64.toNat_and]
+    change _ &&& (2 ^ 32 - 1) = _; rw [Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hlt]
+  | w8 => exact u64_and_all1 _
+public theorem getD_ne_unk_lt {a : Array MemSymVal} {s : Slot}
+    (hne : a.getD s.toNat .unk ≠ .unk) : s.toNat < a.size :=
+  Nat.lt_of_not_ge fun h => hne (by simp [Array.getD, show ¬ s.toNat < a.size by omega])
+public theorem ite_some_eq_some {α : Type} {c : Bool} {a b : α}
+    (h : (if c = true then some a else none) = some b) : c = true ∧ a = b := by
+  cases c <;> simp at h; exact ⟨rfl, h⟩
+public theorem findMemRotLatchAux_sound {fnEntry hdr fuel cur : Nat} {slice : Array Instr}
+    {linfo : MemRotLatchInfo} (hf : findMemRotLatchAux fnEntry slice hdr fuel cur = some linfo) :
+    ∃ latch, matchMemRotLatch? fnEntry slice hdr latch = some linfo := by
+  induction fuel generalizing cur with
+  | zero => simp [findMemRotLatchAux] at hf
+  | succ _ ih =>
+    unfold findMemRotLatchAux at hf; cases hm : matchMemRotLatch? fnEntry slice hdr cur with
+    | some _ => simp [hm] at hf; subst hf; exact ⟨cur, hm⟩
+    | none => simp only [hm] at hf; exact ih hf
+public theorem matchMemRotLatch?_latch_lt {fnEntry hdr latch : Nat} {slice : Array Instr}
+    {linfo : MemRotLatchInfo} (hm : matchMemRotLatch? fnEntry slice hdr latch = some linfo) :
+    linfo.latchOff < slice.size := by
+  unfold matchMemRotLatch? at hm; split at hm; rotate_left; cases hm
+  split at hm <;> try cases hm
+  all_goals
+    split at hm; rotate_left; cases hm; rename_i hc
+    first
+    | (cases Option.some.inj hm
+       simp only [Bool.and_eq_true, decide_eq_true_eq] at hc; dsimp only; omega)
+    | (split at hm; rotate_left; cases hm; split at hm; rotate_left; cases hm
+       cases Option.some.inj hm
+       simp only [Bool.and_eq_true, decide_eq_true_eq] at hc; dsimp only; omega)
+public theorem memLim_eq_of_beq {a b : MemLim} (h : (a == b) = true) : a = b := by
+  cases a <;> cases b <;> try cases h
+  · change (_ == _) = true at h; exact congrArg MemLim.slot (beq_iff_eq.mp h)
+  · change (_ == _) = true at h; exact congrArg MemLim.imm (beq_iff_eq.mp h)
+
+@[expose] public def StepTracePost (ns : Nat) (st st' : MemSymState) : Prop :=
+  st'.slots.size = ns ∧ st'.written.size = ns ∧
+  (∀ v, st.written.getD v false = true → st'.written.getD v false = true) ∧
+  (st.hasLoad = true → st'.hasLoad = true) ∧
+  (st.hasLoad = false → st'.hasLoad = true → st'.stored = false) ∧
+  (st.stored = true → st'.stored = true ∧ st'.storeWidth? = st.storeWidth? ∧
+    st'.dstIdx? = st.dstIdx? ∧ st'.dstAddr? = st.dstAddr? ∧
+    st'.dstIdxSub1 = st.dstIdxSub1 ∧ st'.op? = st.op?) ∧
+  (st.hasLoad = false → NoLoaded st → st'.hasLoad = false → NoLoaded st') ∧
+  (∀ wL srcL, st.hasLoad = true → AllLoadedEq st wL srcL →
+    AllLoadedEq st' wL srcL ∧
+    (st.stored = false → st'.stored = true →
+      st'.storeWidth? = some wL ∧ st'.op? = some (.memcpy srcL)))
+public theorem stepMemSym_trace {sIdx : Slot} {st st' : MemSymState} {ins : Instr} {ns : Nat}
+    (hsz : st.slots.size = ns ∧ st.written.size = ns)
+    (hstep : stepMemSym sIdx st ins = some st') : StepTracePost ns st st' := by
+  have hNonLdSet : ∀ {d : Slot} {v : MemSymVal},
+      (∀ w src, v ≠ .loaded w src) → st.setSlot d v = some st' → StepTracePost ns st st' :=
+    fun hnv hset => by
+      obtain ⟨_, h1, h2, hhl, hst, hsw, hdi, hda, hds, hop, hgS, hgW⟩ := setSlot_props hsz hset
+      refine ⟨h1, h2, fun u hu => by rw [hgW]; split <;> first | rfl | exact hu,
+        fun h => hhl.trans h, fun hf ht => absurd (hhl.symm.trans ht) (by simp [hf]),
+        fun h => ⟨hst.trans h, hsw, hdi, hda, hds, hop⟩,
+        fun _ hnl _ u w src => by rw [hgS]; split; exact hnv w src; exact hnl u w src,
+        fun wL srcL _ hall => ⟨fun u w src hget => by
+          rw [hgS] at hget; split at hget; exact absurd hget (hnv w src); exact hall u w src hget,
+          fun hf ht => absurd (hst.symm.trans ht) (by simp [hf])⟩⟩
+  have hCopySet : ∀ {d : Slot} {a : Nat},
+      st.setSlot d (st.slots.getD a .unk) = some st' → StepTracePost ns st st' :=
+    fun hset => by
+      obtain ⟨_, h1, h2, hhl, hst, hsw, hdi, hda, hds, hop, hgS, hgW⟩ := setSlot_props hsz hset
+      refine ⟨h1, h2, fun u hu => by rw [hgW]; split <;> first | rfl | exact hu,
+        fun h => hhl.trans h, fun hf ht => absurd (hhl.symm.trans ht) (by simp [hf]),
+        fun h => ⟨hst.trans h, hsw, hdi, hda, hds, hop⟩,
+        fun _ hnl _ u w src => by rw [hgS]; split; exact hnl _ w src; exact hnl u w src,
+        fun wL srcL _ hall => ⟨fun u w src hget => by
+          rw [hgS] at hget; split at hget; exact hall _ w src hget; exact hall u w src hget,
+          fun hf ht => absurd (hst.symm.trans ht) (by simp [hf])⟩⟩
+  have hLdSet : ∀ {d : Slot} {w : MemWidth} {addr : MemAddrSpec},
+      st.stored = false → st.hasLoad = false →
+      MemSymState.setSlot { st with hasLoad := true } d (.loaded w addr) = some st' →
+      StepTracePost ns st st' := fun hst0 hhl0 hset => by
+    obtain ⟨_, h1, h2, hhl, hst, hsw, hdi, hda, hds, hop, _, hgW⟩ :=
+      setSlot_props (st := { st with hasLoad := true }) hsz hset
+    refine ⟨h1, h2, fun u hu => by rw [hgW]; split <;> first | rfl | exact hu,
+      fun _ => hhl, fun _ _ => hst.trans hst0, fun h => ⟨hst.trans h, hsw, hdi, hda, hds, hop⟩,
+      fun _ _ hhlF => absurd hhl (by simp [hhlF]),
+      fun _ _ hhlT => absurd hhlT (by simp [hhl0])⟩
+  have hStore : ∀ {w : MemWidth} {dstIdx : Slot} {dstAddr : MemAddrSpec} {vSlot : Slot}
+      {sub1 : Bool},
+      stepMemStore st w dstIdx dstAddr vSlot sub1 = some st' → StepTracePost ns st st' :=
+    fun {w dstIdx dstAddr vSlot sub1} hst => by
+    obtain ⟨hst0, _, hsl, hwr, hhl, hsw, _, _, _, op, hop, hmatch⟩ := stepMemStore_props hst
+    refine ⟨by rw [hsl]; exact hsz.1, by rw [hwr]; exact hsz.2,
+      fun u hu => by rw [hwr]; exact hu, fun h => hhl.trans h,
+      fun hf ht => absurd (hhl.symm.trans ht) (by simp [hf]),
+      fun h => absurd h (by simp [hst0]),
+      fun _ hnl _ u w' src' => by rw [hsl]; exact hnl u w' src',
+      fun wL srcL hhlT hall => ⟨fun u w' src' hget => by
+          rw [hsl] at hget; exact hall u w' src' hget,
+        fun _ _ => by
+          cases hv : st.slots.getD vSlot.toNat .unk with
+          | init _ => simp only [hv] at hmatch; exact absurd hhlT (by simp [hmatch.1])
+          | const _ => simp only [hv] at hmatch; exact absurd hhlT (by simp [hmatch.1])
+          | loaded w' src' =>
+            simp only [hv] at hmatch
+            obtain ⟨rfl, rfl⟩ := hall vSlot.toNat w' src' hv
+            rw [hsw, hop, hmatch.2.2, hmatch.2.1]; exact ⟨rfl, rfl⟩
+          | _ => simp only [hv] at hmatch⟩⟩
+  unfold stepMemSym at hstep
+  split at hstep
+  · rename_i d a; split at hstep; rotate_left; cases hstep
+    rename_i hlt; exact hCopySet (d := d) (a := a.toNat) (by simpa [Array.getD, hlt] using hstep)
+  · rename_i d a; split at hstep; rotate_left; cases hstep
+    rename_i hlt; exact hCopySet (d := d) (a := a.toNat) (by simpa [Array.getD, hlt] using hstep)
+  · exact hNonLdSet (fun _ _ h => by cases h) hstep
+  · split at hstep
+    · exact hNonLdSet (fun _ _ h => by cases h) hstep
+    · rename_i w src hv; split at hstep; rotate_left; cases hstep
+      exact hCopySet (by rw [hv]; exact hstep)
+    · cases hstep
+  · split at hstep; rotate_left; cases hstep
+    dsimp only at hstep; split at hstep; cases hstep
+    split at hstep <;> first | exact hNonLdSet (fun _ _ h => by cases h) hstep | cases hstep
+  · split at hstep; rotate_left; cases hstep
+    dsimp only at hstep; split at hstep; cases hstep
+    split at hstep <;> first | exact hNonLdSet (fun _ _ h => by cases h) hstep | cases hstep
+  · dsimp only at hstep; split at hstep
+    · split at hstep
+      · exact hNonLdSet (fun _ _ h => by cases h) hstep
+      · exact hNonLdSet (fun _ _ h => by cases h) hstep
+      · split at hstep
+        · exact hNonLdSet (fun _ _ h => by cases h) hstep
+        · split at hstep <;> first | exact hNonLdSet (fun _ _ h => by cases h) hstep | cases hstep
+      · cases hstep
+    · split at hstep; rotate_left; cases hstep
+      split at hstep
+      · split at hstep
+        · exact hNonLdSet (fun _ _ h => by cases h) hstep
+        · split at hstep <;> first | exact hNonLdSet (fun _ _ h => by cases h) hstep | cases hstep
+      · cases hstep
+  · split at hstep
+    · split at hstep <;> first | exact hNonLdSet (fun _ _ h => by cases h) hstep | cases hstep
+    · split at hstep; rotate_left; cases hstep
+      split at hstep <;> first | exact hNonLdSet (fun _ _ h => by cases h) hstep | cases hstep
+  · split at hstep; rotate_left; cases hstep
+    split at hstep <;> first | exact hNonLdSet (fun _ _ h => by cases h) hstep | cases hstep
+  all_goals
+    first
+    | (split at hstep; rotate_left; cases hstep
+       rename_i hc; simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
+       split at hstep; rotate_left; cases hstep
+       split at hstep <;> first | exact hLdSet hc.1.1 hc.1.2 hstep | cases hstep)
+    | (split at hstep <;> first | exact hStore hstep | cases hstep)
+    | cases hstep
+public theorem evalMemBody_trace {fnEntry : Nat} {slice : Array Instr} {sIdx : Slot}
+    {stopOff : Nat} {stopAtExact : Bool} {fuel cur ns : Nat} {st stEnd : MemSymState}
+    (hsz : st.slots.size = ns ∧ st.written.size = ns)
+    (heval : evalMemBody fnEntry slice sIdx stopOff stopAtExact fuel cur st = some stEnd) :
+    stEnd.slots.size = ns ∧ stEnd.written.size = ns ∧
+    (∀ v, st.written.getD v false = true → stEnd.written.getD v false = true) ∧
+    (st.hasLoad = true → stEnd.hasLoad = true) ∧
+    (st.stored = true → stEnd.stored = true ∧ stEnd.storeWidth? = st.storeWidth? ∧
+      stEnd.dstIdx? = st.dstIdx? ∧ stEnd.dstAddr? = st.dstAddr? ∧
+      stEnd.dstIdxSub1 = st.dstIdxSub1 ∧ stEnd.op? = st.op?) ∧
+    (∀ wL srcL, st.hasLoad = true → AllLoadedEq st wL srcL → st.stored = false →
+      stEnd.stored = true → stEnd.storeWidth? = some wL ∧ stEnd.op? = some (.memcpy srcL)) := by
+  induction fuel generalizing cur st with
+  | zero => simp [evalMemBody] at heval
+  | succ f ih =>
+    unfold evalMemBody at heval; split at heval
+    · simp only [Option.some.injEq] at heval; subst heval
+      exact ⟨hsz.1, hsz.2, fun _ h => h, fun h => h,
+        fun h => ⟨h, rfl, rfl, rfl, rfl, rfl⟩, fun _ _ _ _ hf ht => absurd ht (by simp [hf])⟩
+    split at heval; cases heval
+    split at heval
+    · cases heval
+    · split at heval; rotate_left; cases heval
+      simp only [Option.some.injEq] at heval; subst heval
+      exact ⟨hsz.1, hsz.2, fun _ h => h, fun h => h,
+        fun h => ⟨h, rfl, rfl, rfl, rfl, rfl⟩, fun _ _ _ _ hf ht => absurd ht (by simp [hf])⟩
+    · split at heval; cases heval
+      rename_i st1 hst
+      obtain ⟨hsz1, hsz2, hwr, hhl, _, hstM, _, hallM⟩ := stepMemSym_trace hsz hst
+      obtain ⟨he1, he2, heWr, heHl, heSt, heAll⟩ := ih ⟨hsz1, hsz2⟩ heval
+      refine ⟨he1, he2, fun v hv => heWr v (hwr v hv), fun h => heHl (hhl h),
+        fun h => by
+          obtain ⟨hs1, hsw1, hdi1, hda1, hds1, hop1⟩ := hstM h
+          obtain ⟨hs2, hsw2, hdi2, hda2, hds2, hop2⟩ := heSt hs1
+          exact ⟨hs2, hsw2.trans hsw1, hdi2.trans hdi1, hda2.trans hda1,
+            hds2.trans hds1, hop2.trans hop1⟩,
+        fun wL srcL hhl0 hall0 hst0 hstE => by
+          obtain ⟨hall1, hst1⟩ := hallM wL srcL hhl0 hall0
+          cases hst1b : st1.stored with
+          | true =>
+            obtain ⟨hsw1, hop1⟩ := hst1 hst0 hst1b
+            obtain ⟨_, hsw2, _, _, _, hop2⟩ := heSt hst1b
+            exact ⟨hsw2.trans hsw1, hop2.trans hop1⟩
+          | false => exact heAll wL srcL (hhl hhl0) hall1 hst1b hstE⟩
 
 public section
 
