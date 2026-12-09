@@ -24,7 +24,9 @@ Verifies Wave-B `ARM-1` Part 1 (`LeanQbe/T/Arm64/`) end-to-end through `Spill` -
    `VariantHint.disp`, keeping `0` `CSET`.
 3. `armGpr.cmpMemFlagsOut?` reuses signed `armCmpMem` (`LDRSB`/`LDRSH`/`LDRSW`/`LDR` + `SUBS`)
    flags directly across multi-consumer `.select`/`.jnz` without `CSET` or duplicate `SUBS`.
-4. `armOpAddrScr` preserves `.X16` `ScrAddr` across non-clobbering compares (`armCmpKeepSa`).
+4. `armOpAddrScr` preserves `.X16` `ScrAddr` across non-clobbering compares (`armCmpKeepSa`);
+   end-to-end scaled-pair loads hoist `b + (i << 2)` to a GPR (`ADD_s`, `0` `.X16`) and
+   coalesce `[p4]`/`[p8]` into `LDP`.
 5. `<= std3` axioms and Amd64/Vll isolation.
 -/
 
@@ -56,8 +58,17 @@ meta def isLdrsbDir : Directive → Bool
   | .instr { operation := .LDRSB .., .. } => true
   | _ => false
 
+meta def isLdpDir : Directive → Bool
+  | .instr { operation := .LDP .., .. } => true
+  | _ => false
+
 meta def isX16AddScaledDir : Directive → Bool
   | .instr { operation := .ADD_s (.low (.reg .X16) .W64) _ sr, .. } => sr.amount != 0
+  | _ => false
+
+meta def isNonX16AddScaledDir : Directive → Bool
+  | .instr { operation := .ADD_s (.low (.reg d) .W64) _ sr, .. } =>
+    d != .X16 && sr.amount != 0
   | _ => false
 
 /-! ## 1. `aluZeroOut?` (`ADDS`/`SUBS`/`ANDS` + `0` `CMP #0`) -/
@@ -180,8 +191,8 @@ meta def liveFlagAcrossAndVarFn : Fn :=
   countDirs isAndDir (armCode [liveFlagAcrossAndVarFn]) == 1 &&
   countDirs isCsetDir (armCode [liveFlagAcrossAndVarFn]) == 0
 
-/-- `ADDS` under `.X16` `ScrAddr` (`load [(b+4)+(i<<2)]`, `add x, y == 0`, `load [(b+8)+(i<<2)]`):
-preserves `.X16` (`1` `ADD_s x16`), emits `ADDS`, `0` `CMP #0`. -/
+/-- `ADDS` + indexed pair (`[(b+4)+(i<<2)]`, `[(b+8)+(i<<2)]`): hoists `b + (i << 2)` to a GPR
+(`1` non-`X16` `ADD_s`, `0` `X16`), coalesces to `1` `LDP`, and emits `ADDS` (`0` `CMP #0`). -/
 meta def addsUnderScrAddrFn : Fn :=
   ⟨"addsUnderScrAddr", [i64, i64, i64, i64], [i64], fun _ _ (b, i, x, y, ()) =>
     .let_ (op2 (.shl i64) (.var i) (.imm 2#64)) fun (s, ()) =>
@@ -201,9 +212,12 @@ meta def addsUnderScrAddrFn : Fn :=
 #guard armChk [addsUnderScrAddrFn] &&
   countDirs isAddsDir (armCode [addsUnderScrAddrFn]) == 1 &&
   countDirs isCmpSubsDir (armCode [addsUnderScrAddrFn]) == 0 &&
-  countDirs isX16AddScaledDir (armCode [addsUnderScrAddrFn]) == 1
+  countDirs isCsetDir (armCode [addsUnderScrAddrFn]) == 0 &&
+  countDirs isLdpDir (armCode [addsUnderScrAddrFn]) == 1 &&
+  countDirs isNonX16AddScaledDir (armCode [addsUnderScrAddrFn]) == 1 &&
+  countDirs isX16AddScaledDir (armCode [addsUnderScrAddrFn]) == 0
 
-/-- `cmpMemAddrScr` keeps `.X16` `ScrAddr` across `[p4] == 5` between two indexed loads. -/
+/-- Indexed pair loads around `[p] == 5` hoist `b + (i << 2)` to a GPR and coalesce to `LDP`. -/
 meta def cmpMemAddrScrKeepFn : Fn :=
   ⟨"cmpMemAddrScrKeep", [i64, i64, i64], [i32], fun _ _ (b, i, p, ()) =>
     .let_ (op2 (.shl i64) (.var i) (.imm 2#64)) fun (s, ()) =>
@@ -218,7 +232,7 @@ meta def cmpMemAddrScrKeepFn : Fn :=
     .let_ (op3 (.select i32) (.var c) (.var x) (.var y)) fun (r, ()) =>
     .ret (.var r, ())⟩
 
-/-- `loadSextAddrScr` preserves `.X16` `ScrAddr` across fused `LDRSW` between two indexed loads. -/
+/-- Indexed pair loads around fused `LDRSW` hoist `b + (i << 2)` to a GPR and coalesce to `LDP`. -/
 meta def loadSextAddrScrKeepFn : Fn :=
   ⟨"loadSextAddrScrKeep", [i64, i64, i64], [i64], fun _ _ (b, i, p, ()) =>
     .let_ (op2 (.shl i64) (.var i) (.imm 2#64)) fun (s, ()) =>
@@ -237,11 +251,17 @@ meta def loadSextAddrScrKeepFn : Fn :=
     .ret (.var r, ())⟩
 
 #guard armChk [cmpMemAddrScrKeepFn] &&
-  countDirs isX16AddScaledDir (armCode [cmpMemAddrScrKeepFn]) == 1
+  countDirs isCmpSubsDir (armCode [cmpMemAddrScrKeepFn]) == 1 &&
+  countDirs isCsetDir (armCode [cmpMemAddrScrKeepFn]) == 0 &&
+  countDirs isLdpDir (armCode [cmpMemAddrScrKeepFn]) == 1 &&
+  countDirs isNonX16AddScaledDir (armCode [cmpMemAddrScrKeepFn]) == 1 &&
+  countDirs isX16AddScaledDir (armCode [cmpMemAddrScrKeepFn]) == 0
 
 #guard armChk [loadSextAddrScrKeepFn] &&
   countDirs isLdrswDir (armCode [loadSextAddrScrKeepFn]) == 1 &&
-  countDirs isX16AddScaledDir (armCode [loadSextAddrScrKeepFn]) == 1
+  countDirs isLdpDir (armCode [loadSextAddrScrKeepFn]) == 1 &&
+  countDirs isNonX16AddScaledDir (armCode [loadSextAddrScrKeepFn]) == 1 &&
+  countDirs isX16AddScaledDir (armCode [loadSextAddrScrKeepFn]) == 0
 
 /-! ## 3. `armGpr.cmpMemFlagsOut?` Hook & Flag Reuse -/
 
@@ -279,8 +299,8 @@ meta def cmpMemSignedReuseFn : Fn :=
    | some (_, _, _, saOut) => saOut == some (.idxShift false (.reg .X1) (.reg .X2) .s4)
    | none => false
 
-/-- Indexed loads `[(b + 4) + (i << 2)]` and `[(b + 8) + (i << 2)]` separated by an imm-LHS
-compare reuse `.X16` (`1` `ADD_s x16`). -/
+/-- Indexed pair `[(b + 4) + (i << 2)]` / `[(b + 8) + (i << 2)]` across imm-LHS compare hoists
+`b + (i << 2)` (`1` non-`X16` `ADD_s`, `0` `X16`) and coalesces loads into `1` `LDP`. -/
 meta def cmpKeepSaLoadsFn : Fn :=
   ⟨"cmpKeepSaLoads", [i64, i64, i32], [i32], fun _ _ (b, i, k, ()) =>
     .let_ (op2 (.shl i64) (.var i) (.imm 2#64)) fun (s, ()) =>
@@ -295,7 +315,11 @@ meta def cmpKeepSaLoadsFn : Fn :=
     .ret (.var r, ())⟩
 
 #guard armChk [cmpKeepSaLoadsFn] &&
-  countDirs isX16AddScaledDir (armCode [cmpKeepSaLoadsFn]) == 1
+  countDirs isCmpSubsDir (armCode [cmpKeepSaLoadsFn]) == 1 &&
+  countDirs isCsetDir (armCode [cmpKeepSaLoadsFn]) == 0 &&
+  countDirs isLdpDir (armCode [cmpKeepSaLoadsFn]) == 1 &&
+  countDirs isNonX16AddScaledDir (armCode [cmpKeepSaLoadsFn]) == 1 &&
+  countDirs isX16AddScaledDir (armCode [cmpKeepSaLoadsFn]) == 0
 
 /-! ## 4b. Dead-Flag ALU `.noFlags` (`SpillFlags.fillDeadNoFlags`, `C3`) -/
 

@@ -31,8 +31,8 @@ meta import LeanQbeTest.T.RegaTestKit
 End-to-end compilation, `AsmV2` encode/decode round-trip, and `<= std3` soundness tests for:
 1. Unscaled loads/stores (`LDUR`/`STUR`/`LDURB`/`STURB`/`LDURSB`/`LDURH`/`STURH`/`LDURSH`/
    `LDURSW`) for signed byte displacements in `-256..255` (and out-of-range fallback).
-2. Constant multiply by `6`, `10`, `12` as 2-instruction shift-add (`ADD_s + UBFM`, 0 `MADD`),
-   including LRAT decimal-parse `mul 10` elimination.
+2. Constant multiply by `6`, `10`, `12` (`ADD_s + UBFM`) and `7` (`SUB_s + SUB`, `2^k - 1`) as
+   `0`-`MADD` sequences (`mul 11` positive `MADD` control), plus LRAT `mul 10` elimination.
 3. Large-immediate `ccmp` (`|imm| > 31`) via scratch `.X17` + `CCMP_reg`.
 4. Staged 3-chunk 64-bit constant materialization (`armMovImm3Chunk?` / `armMovImm3I`).
 -/
@@ -208,7 +208,7 @@ theorem stur64_asmV2_roundtrip :
   refine ⟨0xf8100020#32, henc, dec, hdec, ?_, hm⟩
   rw [h0] at hdec; cases hdec; rfl
 
-/-! ## 4. `mul` by `6`, `10`, `12` as Shift-Add (`0 MADD`) -/
+/-! ## 4. `mul` by `6`, `10`, `12`, `7` as Shift-Add/Sub (`0 MADD`) vs `mul 11` (`1 MADD`) -/
 
 def mul6Fn : Fn :=
   ⟨"mul6_64", [i64], [i64], fun _ _ (x, ()) =>
@@ -230,13 +230,19 @@ def mul7CtrlFn : Fn :=
   ⟨"mul7_64", [i64], [i64], fun _ _ (x, ()) =>
     .let_ (op2 (.mul i64) (.var x) (.imm 7)) fun (r, ()) => .ret (.var r, ())⟩
 
-#guard armChk [mul6Fn, mul10Fn, mul12Fn, mul10W32Fn, mul7CtrlFn]
+def mul11CtrlFn : Fn :=
+  ⟨"mul11_64", [i64], [i64], fun _ _ (x, ()) =>
+    .let_ (op2 (.mul i64) (.var x) (.imm 11)) fun (r, ()) => .ret (.var r, ())⟩
+
+#guard armChk [mul6Fn, mul10Fn, mul12Fn, mul10W32Fn, mul7CtrlFn, mul11CtrlFn]
 #guard countDirs isMaddDir (armCode [mul6Fn]) == 0
 #guard countDirs isMaddDir (armCode [mul10Fn]) == 0
 #guard countDirs isMaddDir (armCode [mul12Fn]) == 0
 #guard countDirs isMaddDir (armCode [mul10W32Fn]) == 0
-#guard countDirs isMaddDir (armCode [mul7CtrlFn]) == 1
-#guard asmRoundTripOk (armCode [mul6Fn, mul10Fn, mul12Fn, mul10W32Fn])
+#guard countDirs isMaddDir (armCode [mul7CtrlFn]) == 0
+#guard countDirs isSubZrDir (armCode [mul7CtrlFn]) == 1
+#guard countDirs isMaddDir (armCode [mul11CtrlFn]) == 1
+#guard asmRoundTripOk (armCode [mul6Fn, mul10Fn, mul12Fn, mul10W32Fn, mul7CtrlFn, mul11CtrlFn])
 
 -- Real LRAT decimal parser (`lratBytesFns`) eliminates ALL `MADD` (`mul 10`) instructions.
 #guard match Driver.compileFns armIsa armLegalTarget Examples.LratBytes.lratBytesFns with
