@@ -12,7 +12,7 @@ public import LeanQbe.T.Examples.Xed.Spec.Ast
 Core algebraic types shared by `Db/Lower.lean`, `Db/Semantics.lean`, and
 downstream verified assembler bridges (`A0-XED` `xed-x64-db-bridge`):
 - `XedMode`, `XedSpace`, `OpcodeCellKey`
-- `FieldEnv` (canonical finite field-value map with `DecidableEq`, `Repr`, and
+- `FieldEnv` (canonical finite field-value map with `BEq` and
   constructive lookup/update lemmas)
 - `LoweredForm`, `DecOp`, `XedDecodedInst`, `LowerCounts`, `LoweredXedDb`
 -/
@@ -28,7 +28,9 @@ public inductive XedMode where
   | real16
   | legacy32
   | long64
-  deriving DecidableEq, Repr, Inhabited
+  deriving Inhabited
+
+public instance : BEq XedMode := ⟨fun a b => a.ctorIdx == b.ctorIdx⟩
 
 /-- Numeric `MODE` field value matching Intel XED (`0`, `1`, `2`). -/
 @[expose] public def XedMode.toNat : XedMode → Nat
@@ -42,7 +44,18 @@ public inductive XedSpace where
   | vex
   | evex
   | xop
-  deriving DecidableEq, Repr, Inhabited
+  deriving Inhabited
+
+private def XedSpace.fromIdx : Nat → XedSpace
+  | 0 => .legacy | 1 => .vex | 2 => .evex | _ => .xop
+
+public instance : DecidableEq XedSpace :=
+  decEqInj XedSpace.ctorIdx fun x y h => by
+    exact injOfRetract XedSpace.fromIdx (fun z => by cases z <;> rfl) x y h
+
+-- Minimal `Repr` retained only for downstream `FormSig` (`DisjointSig.lean`).
+public instance : Repr XedSpace where
+  reprPrec s _ := Std.Format.text s!"XedSpace({s.ctorIdx})"
 
 /-- Numeric `VEXVALID` field value matching Intel XED (`0..3`). -/
 @[expose] public def XedSpace.toNat : XedSpace → Nat
@@ -56,12 +69,12 @@ public structure OpcodeCellKey where
   space : XedSpace
   mapNo : Nat
   opcode : UInt8
-  deriving DecidableEq, Repr, Inhabited
+  deriving BEq, Inhabited
 
 /-- Finite field environment mapping XED field names (`all-fields.txt`) to `Nat` values. -/
 public structure FieldEnv where
   entries : List (String × Nat) := []
-  deriving DecidableEq, Repr, Inhabited
+  deriving BEq, Inhabited
 
 /-- Empty field environment (all fields default to `0`). -/
 @[expose] public def FieldEnv.empty : FieldEnv := ⟨[]⟩
@@ -96,19 +109,29 @@ public theorem FieldEnv.get_empty (k : String) : FieldEnv.empty.get k = 0 := rfl
 
 private theorem FieldEnv.lookupAux_setAux_same (k : String) (v : Nat) :
     ∀ xs, FieldEnv.lookupAux k (FieldEnv.setAux k v xs) = some v
-  | [] => by simp [FieldEnv.setAux, FieldEnv.lookupAux]
+  | [] => by
+    dsimp only [FieldEnv.setAux, FieldEnv.lookupAux]
+    rw [beq_self_eq_true]
+    simp only [↓reduceIte]
   | (k', v') :: rest => by
     unfold FieldEnv.setAux
     cases h : (k == k') with
-    | true => simp [FieldEnv.lookupAux]
+    | true =>
+      simp only [↓reduceIte]
+      rw [FieldEnv.lookupAux, beq_self_eq_true]
+      simp only [↓reduceIte]
     | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte, FieldEnv.lookupAux, h]
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      rw [FieldEnv.lookupAux, h]
+      simp only [Bool.false_eq_true, ↓reduceIte]
       exact FieldEnv.lookupAux_setAux_same k v rest
 
 private theorem FieldEnv.lookupAux_setAux_ne {k1 k2 : String} (hne : k1 ≠ k2) (v : Nat) :
     ∀ xs, FieldEnv.lookupAux k1 (FieldEnv.setAux k2 v xs) = FieldEnv.lookupAux k1 xs
   | [] => by
-    simp [FieldEnv.setAux, FieldEnv.lookupAux, beq_eq_false_iff_ne.mpr hne]
+    dsimp only [FieldEnv.setAux, FieldEnv.lookupAux]
+    rw [beq_eq_false_iff_ne.mpr hne]
+    simp only [Bool.false_eq_true, ↓reduceIte]
   | (k', v') :: rest => by
     unfold FieldEnv.setAux
     cases h2 : (k2 == k') with
@@ -116,12 +139,24 @@ private theorem FieldEnv.lookupAux_setAux_ne {k1 k2 : String} (hne : k1 ≠ k2) 
       have hk2 : k2 = k' := beq_iff_eq.mp h2
       subst hk2
       have h1 : (k1 == k2) = false := beq_eq_false_iff_ne.mpr hne
-      simp [FieldEnv.lookupAux, h1]
+      simp only [↓reduceIte]
+      rw [FieldEnv.lookupAux, h1]
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      rw [FieldEnv.lookupAux, h1]
+      simp only [Bool.false_eq_true, ↓reduceIte]
     | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte, FieldEnv.lookupAux]
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      rw [FieldEnv.lookupAux]
       cases h1 : (k1 == k') with
-      | true => rfl
-      | false => exact FieldEnv.lookupAux_setAux_ne hne v rest
+      | true =>
+        simp only [↓reduceIte]
+        rw [FieldEnv.lookupAux, h1]
+        simp only [↓reduceIte]
+      | false =>
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        rw [FieldEnv.lookupAux, h1]
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        exact FieldEnv.lookupAux_setAux_ne hne v rest
 
 public theorem FieldEnv.get_set_same (env : FieldEnv) (k : String) (v : Nat) :
     (env.set k v).get k = v := by
@@ -155,7 +190,37 @@ public structure LoweredForm where
   space : XedSpace
   mapNo : Nat
   opcode? : Option UInt8
-  deriving DecidableEq, Repr, Inhabited
+  deriving Inhabited
+
+@[expose] public def LoweredForm.beq (a b : LoweredForm) : Bool :=
+  a.formId == b.formId && a.sectionNt == b.sectionNt && a.iclass == b.iclass &&
+  a.iform == b.iform && a.category == b.category && a.extension == b.extension &&
+  a.isaSet == b.isaSet && a.cpl == b.cpl && a.attributes == b.attributes &&
+  a.exceptions == b.exceptions && a.flags == b.flags && a.uname == b.uname &&
+  a.version == b.version && a.realOpcode == b.realOpcode && a.pattern == b.pattern &&
+  a.operands == b.operands && a.space == b.space && a.mapNo == b.mapNo &&
+  a.opcode? == b.opcode?
+
+public instance : BEq LoweredForm := ⟨LoweredForm.beq⟩
+
+public instance : LawfulBEq LoweredForm where
+  rfl {a} := by
+    change LoweredForm.beq a a = true; unfold LoweredForm.beq
+    simp only [beq_self_eq_true, Bool.and_self]
+  eq_of_beq {a b} h := by
+    rcases a with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩
+    rcases b with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩
+    change LoweredForm.beq _ _ = true at h; unfold LoweredForm.beq at h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    rcases h with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, rfl⟩, rfl⟩, rfl⟩, rfl⟩, rfl⟩,
+      rfl⟩, rfl⟩, rfl⟩, rfl⟩, rfl⟩, rfl⟩, rfl⟩, rfl⟩, rfl⟩, rfl⟩
+    rfl
+
+public instance : DecidableEq LoweredForm := decEqOfLawfulBEq
+
+-- Minimal `Repr` retained only for downstream `FormEntry` (`DisjointSig.lean`).
+public instance : Repr LoweredForm where
+  reprPrec f _ := Std.Format.text (s!"LoweredForm({f.iform})")
 
 /-- Decoded operand value produced by `XedDb.Decodes`. -/
 public structure DecOp where
@@ -167,7 +232,7 @@ public structure DecOp where
   xtype : Option String
   reg? : Option String := none
   imm? : Option Nat := none
-  deriving DecidableEq, Repr, Inhabited
+  deriving BEq, Inhabited
 
 /-- Complete decoded instruction record returned by `XedDb.Decodes`. -/
 public structure XedDecodedInst where
@@ -177,7 +242,7 @@ public structure XedDecodedInst where
   iform : String
   env : FieldEnv
   ops : List DecOp
-  deriving DecidableEq, Repr, Inhabited
+  deriving BEq, Inhabited
 
 /-- Exact record-count reconciliation summary matching Intel XED `v2026.08.23` (§2.4). -/
 public structure LowerCounts where
@@ -197,7 +262,7 @@ public structure LowerCounts where
   encRangeExpanded : Nat
   encFormsCount : Nat
   encStrictFormsCount : Nat
-  deriving DecidableEq, Repr, Inhabited
+  deriving BEq, Inhabited
 
 /-- Canonical lowered Intel XED database (`v2026.08.23`). -/
 public structure LoweredXedDb where
@@ -222,6 +287,5 @@ public structure LoweredXedDb where
   enc2Forms : Array LoweredForm
   counts : LowerCounts
   compat : CompatMode
-  deriving Repr
 
 end LeanQbe.T.Examples.Xed.Db

@@ -42,7 +42,9 @@ public inductive HasModrm where
   | var
   | ignoreMod
   | undef
-  deriving DecidableEq, Repr, Inhabited
+  deriving Inhabited
+
+public instance : BEq HasModrm := ⟨fun a b => a.ctorIdx == b.ctorIdx⟩
 
 /-- Displacement framing rule implied by map hints or `MEMDISP`/`BRDISP` NTs. -/
 public inductive DispRule where
@@ -54,7 +56,9 @@ public inductive DispRule where
   | d64
   | memdispVar
   | brdispZ
-  deriving DecidableEq, Repr, Inhabited
+  deriving Inhabited
+
+public instance : BEq DispRule := ⟨fun a b => a.ctorIdx == b.ctorIdx⟩
 
 /-- Immediate framing rule implied by map hints or `UIMM`/`SIMM` NTs. -/
 public inductive ImmRule where
@@ -68,7 +72,15 @@ public inductive ImmRule where
   | simm8
   | simmZ
   | uimmV
-  deriving DecidableEq, Repr, Inhabited
+  deriving Inhabited
+
+private def ImmRule.toKey : ImmRule → Nat × Nat
+  | .constBytes n => (2, n)
+  | r => (r.ctorIdx, 0)
+
+public def ImmRule.beq (a b : ImmRule) : Bool := a.toKey == b.toKey
+
+public instance : BEq ImmRule := ⟨ImmRule.beq⟩
 
 /-- Static ILD framing summary derived from one `MapDesc`. -/
 public structure IldMapRule where
@@ -79,7 +91,7 @@ public structure IldMapRule where
   dispRule : DispRule
   immRule : ImmRule
   opcPos : Int
-  deriving DecidableEq, Repr, Inhabited
+  deriving BEq, Inhabited
 
 /-- High-level ILD nonterminal role classification. -/
 public inductive IldNtClass where
@@ -89,7 +101,7 @@ public inductive IldNtClass where
   | disp (rule : DispRule)
   | imm (rule : ImmRule)
   | other
-  deriving DecidableEq, Repr, Inhabited
+  deriving BEq, Inhabited
 
 /-- Aggregate D0 ILD specification summary over spine, maps, and decode NTs. -/
 public structure IldSummary where
@@ -99,7 +111,7 @@ public structure IldSummary where
   immNtCount : Nat
   spineValid : Bool
   mapsConsistent : Bool
-  deriving DecidableEq, Repr, Inhabited
+  deriving BEq, Inhabited
 
 -- ============================================================================
 -- 2. Token, Rule & Nonterminal Framing Inspectors
@@ -304,16 +316,16 @@ public theorem mapToIldRule_modrm_eq (m : MapDesc) :
     (m.modrm = .no → (mapToIldRule m).hasModrm = .no) ∧
     (m.modrm = .yes → (mapToIldRule m).hasModrm = .yes) ∧
     (m.modrm = .var → (mapToIldRule m).hasModrm = .var) := by
-  refine ⟨fun h => ?_, fun h => ?_, fun h => ?_⟩ <;> simp [mapToIldRule, h]
+  refine ⟨fun h => ?_, fun h => ?_, fun h => ?_⟩ <;> (dsimp only [mapToIldRule]; rw [h])
 
 public theorem mapToIldRule_disp_eq (m : MapDesc) :
     (m.disp = .no → (mapToIldRule m).dispRule = .none) ∧
     (m.disp = .var → (mapToIldRule m).dispRule = .var) := by
-  refine ⟨fun h => ?_, fun h => ?_⟩ <;> simp [mapToIldRule, h]
+  refine ⟨fun h => ?_, fun h => ?_⟩ <;> (dsimp only [mapToIldRule]; rw [h])
 
 public theorem mapToIldRule_imm_zero (m : MapDesc) (h : m.imm = .const 0) :
     (mapToIldRule m).immRule = .none := by
-  simp [mapToIldRule, h]
+  dsimp only [mapToIldRule]; rw [h]; rfl
 
 public theorem checkSpineValid_sound (spine : NtDef) (decNts : Array NtDef)
     (h : checkSpineValid spine decNts = true) :
