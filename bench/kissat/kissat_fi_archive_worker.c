@@ -66,6 +66,7 @@ typedef struct {
   uint64_t start_ns;
   double xz_ms;
   uint64_t work_mb;
+  uint64_t oom_retries;
   uint32_t active;
   uint32_t emitted;
 } WorkerSlot;
@@ -509,6 +510,7 @@ static void worker_loop(
     ws->start_ns = t_wall0;
     ws->xz_ms = 0.0;
     ws->work_mb = 0ULL;
+    ws->oom_retries = 0ULL;
     ws->emitted = 0u;
     __atomic_store_n(&ws->active, 1u, __ATOMIC_RELEASE);
 
@@ -549,7 +551,8 @@ static void worker_loop(
     int model_ok = -1;
 
     for (;;) {
-      ws->work_mb = (uint64_t)(work_bytes >> 20);
+      __atomic_store_n(&ws->work_mb, (uint64_t)(work_bytes >> 20), __ATOMIC_RELAXED);
+      __atomic_store_n(&ws->oom_retries, oom_retries, __ATOMIC_RELAXED);
       size_t n_arg = align_pad + work_bytes;
       size_t total_mem = work_off + work_bytes;
       size_t map_len = 0u;
@@ -606,6 +609,8 @@ static void worker_loop(
           release_vm_result(res, mmap_mem, map_len);
           work_bytes = next_work;
           oom_retries++;
+          __atomic_store_n(&ws->work_mb, (uint64_t)(work_bytes >> 20), __ATOMIC_RELAXED);
+          __atomic_store_n(&ws->oom_retries, oom_retries, __ATOMIC_RELAXED);
           continue;
         }
       }
@@ -819,6 +824,8 @@ static pid_t spawn_worker_slot(
     const TaskRow *tasks, size_t num_tasks, SharedQueue *shm, int out_fd) {
   shm->slots[slot].active = 0u;
   shm->slots[slot].emitted = 1u;
+  shm->slots[slot].work_mb = 0ULL;
+  shm->slots[slot].oom_retries = 0ULL;
   pid_t pid = fork();
   if (pid < 0) {
     fprintf(stderr, "ERROR: fork() failed for worker slot %u: %s\n", slot, strerror(errno));
@@ -1033,8 +1040,10 @@ int main(int argc, char **argv) {
           double wall_ms = (double)(monotonic_ns() - ws->start_ns) / 1e6;
           double xz_ms = ws->xz_ms;
           double run_ms = (wall_ms > xz_ms) ? (wall_ms - xz_ms) : 0.0;
+          uint64_t work_mb = __atomic_load_n(&ws->work_mb, __ATOMIC_ACQUIRE);
+          uint64_t oom_retries = __atomic_load_n(&ws->oom_retries, __ATOMIC_ACQUIRE);
           if (emit_jsonl_row(out_fd, t, 124ULL, 0, -1, wall_ms, xz_ms,
-                             run_ms, ws->work_mb, 0ULL) != 0) {
+                             run_ms, work_mb, oom_retries) != 0) {
             master_rc = 5;
             __atomic_store_n(&shm->abort_flag, 1u, __ATOMIC_RELEASE);
           }

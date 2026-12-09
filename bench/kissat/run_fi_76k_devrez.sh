@@ -145,10 +145,10 @@ BUCKETS = [
 
 
 def norm_rc(v) -> int:
-    if v is None:
+    if v is None or isinstance(v, bool):
         return 0
     if isinstance(v, int):
-        return v
+        return v if v in (10, 20, 124) else 0
     s = str(v).strip().lower()
     if s in ("10", "sat", "satisfiable"):
         return 10
@@ -157,6 +157,14 @@ def norm_rc(v) -> int:
     if s in ("124", "timeout", "to"):
         return 124
     return 0
+
+
+def pick_verdict_field(rec: dict, *keys: str):
+    for k in keys:
+        val = rec.get(k)
+        if val is not None and str(val).strip() != "":
+            return val
+    return None
 
 
 def load_c1_baseline(c1_file_str: str) -> dict[str, tuple[int, float | None]]:
@@ -175,7 +183,7 @@ def load_c1_baseline(c1_file_str: str) -> dict[str, tuple[int, float | None]]:
                 v_rc = norm_rc(row.get("verdict"))
                 if raw_t:
                     t_ms = float(raw_t) * 1000.0
-                    sa_times[row["id"]] = (v_rc if v_rc in (10, 20) else 10, t_ms)
+                    sa_times[row["id"]] = (v_rc if v_rc in (10, 20) else 0, t_ms)
                 else:
                     sa_times[row["id"]] = (124, None)
         with open(suite_rec, encoding="utf-8") as f:
@@ -206,12 +214,15 @@ def load_c1_baseline(c1_file_str: str) -> dict[str, tuple[int, float | None]]:
                     continue
                 if "c1_ms" in row and (row["c1_ms"] or "").strip():
                     ms = float(row["c1_ms"])
-                    rc = norm_rc(row.get("c1_rc") or row.get("rc") or row.get("verdict"))
+                    rc = norm_rc(pick_verdict_field(row, "c1_rc", "rc", "verdict"))
                     c1_map[key] = (rc, ms)
                 elif col in row:
                     raw_t = (row.get(col) or "").strip()
-                    rc = norm_rc(row.get("verdict") or row.get("rc"))
-                    c1_map[key] = (rc if raw_t else 124, float(raw_t) * 1000.0 if raw_t else None)
+                    rc = norm_rc(pick_verdict_field(row, "verdict", "rc"))
+                    c1_map[key] = (
+                        (rc if rc in (10, 20) else 0) if raw_t else 124,
+                        float(raw_t) * 1000.0 if raw_t else None,
+                    )
     else:
         with open(p, encoding="utf-8") as f:
             for ln in f:
@@ -220,7 +231,7 @@ def load_c1_baseline(c1_file_str: str) -> dict[str, tuple[int, float | None]]:
                 r = json.loads(ln)
                 ms_val = r.get("c1_ms", r.get("wall_ms"))
                 ms = float(ms_val) if ms_val is not None else None
-                rc = norm_rc(r.get("c1_rc", r.get("rc", r.get("verdict"))))
+                rc = norm_rc(pick_verdict_field(r, "c1_rc", "rc", "verdict"))
                 aid = str(r.get("archive_id") or r.get("id") or "").strip()
                 if aid:
                     c1_map[aid] = (rc, ms)

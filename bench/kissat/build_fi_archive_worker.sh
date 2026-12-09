@@ -99,7 +99,13 @@ import asm_census as ac
 import c0_8suite_profile as prof
 import stage_c0_8suite_static as stg_c0
 import stage_fi_8suite_static as stg_fi
-from _common import find_lean_toolchain_dir
+from _common import (
+    artifact_mtime,
+    find_lean_toolchain_dir,
+    load_git_freshness_index,
+    source_freshness_mtime,
+)
+from lean_imports import parse_imports
 
 arches = ["x86_64", "aarch64"] if arch_arg == "both" else [arch_arg]
 tc_dir = find_lean_toolchain_dir(root)
@@ -113,10 +119,109 @@ ar_bin = str(llvm_ar) if llvm_ar.is_file() else (shutil.which("llvm-ar") or shut
 local_ir = root / ".lake/build/ir"
 warm_ir = pathlib.Path.home() / ".cache/lean-qbe/warm-main-wt/.lake/build/ir"
 
+git_idx = load_git_freshness_index(root)
+_imp_cache: dict[str, list] = {}
+_closure_deps_memo: dict[str, set[str]] = {}
+_closure_mtime_memo: dict[str, float] = {}
+
+
+def module_closure_deps(mod: str, _stack: set[str] | None = None) -> set[str]:
+    if mod in _closure_deps_memo:
+        return _closure_deps_memo[mod]
+    stack = set() if _stack is None else _stack
+    if mod in stack:
+        return set()
+    stack.add(mod)
+    deps: set[str] = set()
+    src_path = root / f"{mod.replace('.', '/')}.lean"
+    if src_path.is_file():
+        deps.add(mod)
+        imps = _imp_cache.get(mod)
+        if imps is None:
+            _, imps = parse_imports(src_path)
+            _imp_cache[mod] = imps
+        for imp in imps:
+            deps.update(module_closure_deps(imp.module, stack))
+    stack.remove(mod)
+    if not stack:
+        _closure_deps_memo[mod] = deps
+    return deps
+
+
+def module_closure_mtime(mod: str) -> float:
+    if mod in _closure_mtime_memo:
+        return _closure_mtime_memo[mod]
+    best = 0.0
+    for dep in module_closure_deps(mod):
+        src_path = root / f"{dep.replace('.', '/')}.lean"
+        exists, mtime = source_freshness_mtime(src_path, git_idx)
+        if exists and mtime is not None and mtime > best:
+            best = mtime
+    _closure_mtime_memo[mod] = best
+    return best
+
+
+def is_artifact_fresh(art_path: pathlib.Path, req_mtime: float, *, stem_trace: bool = False) -> bool:
+    if not art_path.is_file():
+        return False
+    return artifact_mtime(art_path, stem_trace=stem_trace) >= req_mtime
+
+
+def is_export_o_fresh(o_path: pathlib.Path, sib_c: pathlib.Path, req_mtime: float) -> bool:
+    if not is_artifact_fresh(o_path, req_mtime):
+        return False
+    if sib_c.is_file() and sib_c.stat().st_mtime > artifact_mtime(o_path):
+        return False
+    return True
+
+
+def sources_fingerprint(
+    mods: list[str],
+    extra_paths: list[pathlib.Path] | None = None,
+    extra_tag: str = "",
+) -> tuple[str, float]:
+    src_set: set[pathlib.Path] = set()
+    for mod in mods:
+        for dep in module_closure_deps(mod):
+            p = root / f"{dep.replace('.', '/')}.lean"
+            if p.is_file():
+                src_set.add(p)
+    for ep in extra_paths or ():
+        if ep.is_file():
+            src_set.add(ep)
+    items: list[tuple[str, pathlib.Path]] = []
+    for p in src_set:
+        try:
+            rel = p.resolve().relative_to(root).as_posix()
+        except ValueError:
+            rel = p.as_posix()
+        items.append((rel, p))
+    items.sort(key=lambda kv: kv[0])
+    h = hashlib.sha256()
+    if extra_tag:
+        h.update(extra_tag.encode("utf-8"))
+        h.update(b"\0")
+    max_mtime = 0.0
+    for rel, p in items:
+        h.update(rel.encode("utf-8"))
+        h.update(b"\0")
+        h.update(hashlib.sha256(p.read_bytes()).digest())
+        exists, mt = source_freshness_mtime(p, git_idx)
+        if exists and mt is not None and mt > max_mtime:
+            max_mtime = mt
+    return h.hexdigest(), max_mtime
+
 
 def have_all_closure_c(ir_base: pathlib.Path) -> bool:
     return all(
         (ir_base / f"{m.replace('.', '/')}.c").is_file()
+        for m in stg_fi.PACK64_VM_CLOSURE_MODULES
+    )
+
+
+def have_fresh_closure_c(ir_base: pathlib.Path) -> bool:
+    return all(
+        is_artifact_fresh(ir_base / f"{m.replace('.', '/')}.c", module_closure_mtime(m))
         for m in stg_fi.PACK64_VM_CLOSURE_MODULES
     )
 
@@ -342,15 +447,40 @@ def main : IO UInt32 := do
     emit_o = emit_dir / f"EmitKissatP64_{plan_sha}.o"
     emit_bin = emit_dir / f"emit_kissat_p64_{plan_sha}"
 
-    if not (out_p64.is_file() and meta_json.is_file() and emit_lean.is_file() and
-            emit_lean.read_text(encoding="utf-8") == emit_lean_src):
+    prepass_lean = root / "LeanQbe/T/Examples/FastInterp/KissatFiPrepass.lean"
+    instr_lean = root / "LeanQbe/T/FastInterp/Instr.lean"
+    emit_sha, emit_max_mtime = sources_fingerprint(
+        CODE_ONLY_EMIT_MODULES,
+        [prepass_lean, instr_lean],
+        extra_tag=f"{vm_ir}\n{emit_lean_src}",
+    )
+
+    p64_cache_fresh = False
+    if (
+        out_p64.is_file()
+        and meta_json.is_file()
+        and emit_lean.is_file()
+        and emit_lean.read_text(encoding="utf-8") == emit_lean_src
+        and out_p64.stat().st_mtime >= emit_max_mtime
+    ):
+        try:
+            cached_meta = json.loads(meta_json.read_text(encoding="utf-8"))
+            p64_cache_fresh = cached_meta.get("inputs_sha256") == emit_sha
+        except (OSError, json.JSONDecodeError):
+            p64_cache_fresh = False
+
+    if not p64_cache_fresh:
         lean_lib = root / ".lake/build/lib/lean"
-        missing_oleans = [
+        stale_oleans = [
             m for m in CODE_ONLY_EMIT_MODULES
-            if not (lean_lib / f"{m.replace('.', '/')}.olean").is_file()
+            if not is_artifact_fresh(
+                lean_lib / f"{m.replace('.', '/')}.olean",
+                module_closure_mtime(m),
+                stem_trace=True,
+            )
         ]
-        if missing_oleans:
-            ensure_code_only_targets(missing_oleans)
+        if stale_oleans and not skip_lean_build:
+            ensure_code_only_targets(stale_oleans)
         emit_lean.write_text(emit_lean_src, encoding="utf-8")
         prof._run(
             ["lake", "env", "lean", "-R", str(emit_dir), "-c", str(emit_c), str(emit_lean)],
@@ -382,23 +512,34 @@ def main : IO UInt32 := do
             if not m.startswith(("LeanQbe", "Kraken")):
                 continue
             rel = m.replace(".", "/")
-            pre_o = repo_ir / f"{rel}.c.o.export"
-            if not pre_o.is_file():
-                pre_o = warm_ir / f"{rel}.c.o.export"
-            if pre_o.is_file():
-                obj_list.append(str(pre_o))
+            req_t = module_closure_mtime(m)
+            repo_o = repo_ir / f"{rel}.c.o.export"
+            repo_c = repo_ir / f"{rel}.c"
+            warm_o = warm_ir / f"{rel}.c.o.export"
+            warm_c = warm_ir / f"{rel}.c"
+            if is_export_o_fresh(repo_o, repo_c, req_t):
+                obj_list.append(str(repo_o))
                 continue
-            csrc = repo_ir / f"{rel}.c"
-            if not csrc.is_file() and (warm_ir / f"{rel}.c").is_file():
-                csrc = warm_ir / f"{rel}.c"
-            if csrc.is_file():
-                ko = emit_dir / f"{m.replace('.', '_')}.o"
-                obj_list.append(str(ko))
-                needs, digest = prof._csrc_needs_cc(csrc, ko)
-                if needs:
-                    cc_jobs.append((csrc, ko, digest))
+            if is_artifact_fresh(repo_c, req_t):
+                csrc = repo_c
+            elif is_export_o_fresh(warm_o, warm_c, req_t):
+                obj_list.append(str(warm_o))
+                continue
+            elif is_artifact_fresh(warm_c, req_t):
+                csrc = warm_c
+            elif skip_lean_build and (repo_o.is_file() or warm_o.is_file()):
+                obj_list.append(str(repo_o if repo_o.is_file() else warm_o))
+                continue
+            elif skip_lean_build and (repo_c.is_file() or warm_c.is_file()):
+                csrc = repo_c if repo_c.is_file() else warm_c
             else:
                 missing_c.append(f"+{m}:c")
+                continue
+            ko = emit_dir / f"{m.replace('.', '_')}.o"
+            obj_list.append(str(ko))
+            needs, digest = prof._csrc_needs_cc(csrc, ko)
+            if needs:
+                cc_jobs.append((csrc, ko, digest))
         if missing_c:
             ensure_code_only_targets(missing_c)
             for m_spec in missing_c:
@@ -421,6 +562,9 @@ def main : IO UInt32 := do
         rsp.write_text("\n".join(obj_list) + "\n", encoding="utf-8")
         prof._run([leanc_bin, f"@{rsp}", "-o", str(emit_bin)], cwd=root, env=clean_env, timeout=240.0)
         prof._run([str(emit_bin)], cwd=root, env=clean_env, timeout=300.0)
+        meta_doc = json.loads(meta_json.read_text(encoding="utf-8"))
+        meta_doc["inputs_sha256"] = emit_sha
+        meta_json.write_text(json.dumps(meta_doc) + "\n", encoding="utf-8")
 
     dst_p64.parent.mkdir(parents=True, exist_ok=True)
     if out_p64.resolve() != dst_p64.resolve():
@@ -433,42 +577,111 @@ def main : IO UInt32 := do
     }
 
 
-if not skip_lean_build and not (have_all_closure_c(local_ir) or have_all_closure_c(warm_ir)):
-    ensure_code_only_targets(stg_fi.PACK64_VM_CLOSURE_MODULES)
+closure_mods = list(stg_fi.PACK64_VM_CLOSURE_MODULES)
+closure_sha, closure_max_mtime = sources_fingerprint(closure_mods)
+closure_stamp_path = work_dir / "closure_c_stamp.json"
 
-if have_all_closure_c(local_ir):
+
+def local_closure_stamp_valid() -> bool:
+    if not (closure_stamp_path.is_file() and have_all_closure_c(local_ir)):
+        return False
+    try:
+        st = json.loads(closure_stamp_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    if (
+        st.get("ir_dir") != str(local_ir)
+        or st.get("inputs_sha256") != closure_sha
+        or st.get("max_src_mtime") != closure_max_mtime
+    ):
+        return False
+    c_hashes = st.get("c_sha256")
+    if not isinstance(c_hashes, dict):
+        return False
+    for m in closure_mods:
+        c_file = local_ir / f"{m.replace('.', '/')}.c"
+        if hashlib.sha256(c_file.read_bytes()).hexdigest() != c_hashes.get(m):
+            return False
+    return True
+
+
+if have_fresh_closure_c(local_ir) or local_closure_stamp_valid():
     ir_dir = local_ir
-elif have_all_closure_c(warm_ir):
+elif have_fresh_closure_c(warm_ir):
     ir_dir = warm_ir
+elif skip_lean_build:
+    if have_all_closure_c(local_ir):
+        ir_dir = local_ir
+    elif have_all_closure_c(warm_ir):
+        ir_dir = warm_ir
+    else:
+        raise FileNotFoundError(
+            f"Missing Pack64VM closure C files under {local_ir} and {warm_ir} (--skip-lean-build)"
+        )
 else:
-    ensure_code_only_targets(stg_fi.PACK64_VM_CLOSURE_MODULES)
+    ensure_code_only_targets(closure_mods)
     if not have_all_closure_c(local_ir):
         raise FileNotFoundError(f"Missing Pack64VM closure C files under {local_ir}")
+    closure_stamp_path.write_text(
+        json.dumps({
+            "ir_dir": str(local_ir),
+            "inputs_sha256": closure_sha,
+            "max_src_mtime": closure_max_mtime,
+            "c_sha256": {
+                m: hashlib.sha256((local_ir / f"{m.replace('.', '/')}.c").read_bytes()).hexdigest()
+                for m in closure_mods
+            },
+        }) + "\n",
+        encoding="utf-8",
+    )
     ir_dir = local_ir
 
 # Emit FiPack64Loader.c (and kissat.p64 when requested).
 loader_lean = work_dir / "FiPack64Loader.lean"
 loader_c = work_dir / "FiPack64Loader.c"
+loader_stamp = work_dir / "FiPack64Loader.stamp.json"
 p64_info = None
 
 clean_env = {
     k: v for k, v in os.environ.items()
     if k not in ("CC", "LEAN_CC", "AARCH64_CC", "C_INCLUDE_PATH", "CPATH")
 }
-ctors = stg_fi.parse_instr_constructors(root / "LeanQbe/T/FastInterp/Instr.lean")
+instr_lean = root / "LeanQbe/T/FastInterp/Instr.lean"
+ctors = stg_fi.parse_instr_constructors(instr_lean)
 enc_fn, dec_fn = stg_fi.render_instr_codec_lean(ctors)
 loader_src = f"{stg_fi.LOADER_PREAMBLE}\n{dec_fn}\n{stg_fi.LOADER_POSTAMBLE}"
-need_loader = not (
-    loader_lean.is_file() and loader_c.is_file() and
-    loader_lean.read_text(encoding="utf-8") == loader_src
+loader_sha, loader_max_mtime = sources_fingerprint(
+    ["LeanQbe.T.FastInterp.Pack64"], [instr_lean], extra_tag=loader_src
 )
-if need_loader:
-    if not (root / ".lake/build/lib/lean/LeanQbe/T/FastInterp/Pack64.olean").is_file():
+
+loader_fresh = False
+if (
+    loader_lean.is_file()
+    and loader_c.is_file()
+    and loader_stamp.is_file()
+    and loader_lean.read_text(encoding="utf-8") == loader_src
+    and is_artifact_fresh(loader_c, loader_max_mtime)
+):
+    try:
+        lst = json.loads(loader_stamp.read_text(encoding="utf-8"))
+        loader_fresh = lst.get("inputs_sha256") == loader_sha
+    except (OSError, json.JSONDecodeError):
+        loader_fresh = False
+
+if not loader_fresh:
+    pack64_olean = root / ".lake/build/lib/lean/LeanQbe/T/FastInterp/Pack64.olean"
+    if not skip_lean_build and not is_artifact_fresh(
+        pack64_olean, module_closure_mtime("LeanQbe.T.FastInterp.Pack64"), stem_trace=True
+    ):
         ensure_code_only_targets(["LeanQbe.T.FastInterp.Pack64"])
     loader_lean.write_text(loader_src, encoding="utf-8")
     prof._run(
         ["lake", "env", "lean", "-R", str(work_dir), "-c", str(loader_c), str(loader_lean)],
         cwd=root, env=clean_env, timeout=180.0,
+    )
+    loader_stamp.write_text(
+        json.dumps({"inputs_sha256": loader_sha, "max_src_mtime": loader_max_mtime}) + "\n",
+        encoding="utf-8",
     )
 
 if emit_p64_arg:
