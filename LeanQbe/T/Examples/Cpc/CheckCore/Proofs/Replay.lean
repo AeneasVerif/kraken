@@ -301,12 +301,12 @@ private theorem isFalseNodeB_eq_raw {in0 cert : List UInt8} {p : Prob} {rom : Li
           have har0 : ar = .inline0 := by cases ar <;> first | rfl | cases har0B
           subst har0
           have hhi : (((UInt32.ofBitVec (rawNodeRec in0 cert tid.toNat).op_ar) >>> 16).toUInt16) =
-            0 := by
-            unfold ArityCode.ofUInt16? at har
-            split at har <;> simp_all
+            0 :=
+            (toUInt16_of_arityCodeOfUInt16? har).symm
           have hloN : (rawNodeRec in0 cert tid.toNat).op_ar.toNat % 65536 = 3 := by
             have := congrArg UInt16.toNat hlo
-            simpa [NodeOp.toUInt16, UInt32.toNat_toUInt16] using this
+            rw [show NodeOp.boolFalse.toUInt16 = 3 from rfl, UInt32.toNat_toUInt16] at this
+            exact this
           have hhiN : (rawNodeRec in0 cert tid.toNat).op_ar.toNat / 65536 = 0 := by
             have := congrArg UInt16.toNat hhi
             have hlt32 := (rawNodeRec in0 cert tid.toNat).op_ar.isLt
@@ -692,7 +692,8 @@ public theorem cpc_replay_loop_wp (Γ : Env) (R : RawStepRulePred)
     unfold ReplayWorkInv
     have hcd0 : ws0.state.cur_depth = 0#32 := by rw [hst0]; rfl
     rw [hcd0, show (0#32 : BitVec 32).toNat = 0 from rfl, decodeRawFacts_zero]
-    simp [decodeRawScopes, RawStepsOk]
+    dsimp only [decodeRawScopes, RawStepsOk]
+    exact ⟨rfl, rfl, rfl⟩
   have hmWs0 := hm0
   focus_slice .state at hmWs0
   dsimp only [Ws.Store.get] at hmWs0
