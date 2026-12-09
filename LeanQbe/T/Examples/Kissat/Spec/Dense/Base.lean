@@ -92,15 +92,19 @@ theorem enterDenseArrs_nodup : enterDenseArrs.Nodup := by decide
 
 theorem expectedArrLen_congr_hdr {h h' : FullHdr} (hc : h.CfgEq h') (a : ArrayFieldTag) :
     expectedArrLen h' a = expectedArrLen h a := by
-  have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hc
-  have hmd : h'.min_depth = h.min_depth := congrArg FullHdrCfg.min_depth hc
-  have hac : h'.arena_cap = h.arena_cap := congrArg FullHdrCfg.arena_cap hc
-  have hwc : h'.wcap = h.wcap := congrArg FullHdrCfg.wcap hc
-  have hdc : h'.delayed_cap = h.delayed_cap := congrArg FullHdrCfg.delayed_cap hc
-  have hrc : h'.red_cap = h.red_cap := congrArg FullHdrCfg.red_cap hc
-  have hec : h'.extend_cap = h.extend_cap := congrArg FullHdrCfg.extend_cap hc
-  have hsc : h'.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hc
-  cases a <;> simp only [expectedArrLen, hmv, hmd, hac, hwc, hdc, hrc, hec, hsc]
+  cases a <;> first
+    | rfl
+    | exact congrArg (fun c : FullHdrCfg => c.max_vars.toNat) hc
+    | exact congrArg (fun c : FullHdrCfg => 2 * c.max_vars.toNat) hc
+    | exact congrArg (fun c : FullHdrCfg => c.max_vars.toNat + 1) hc
+    | exact congrArg (fun c : FullHdrCfg => 4 * c.max_vars.toNat) hc
+    | exact congrArg (fun c : FullHdrCfg => 2 * c.min_depth.toNat) hc
+    | exact congrArg (fun c : FullHdrCfg => c.arena_cap.toNat) hc
+    | exact congrArg (fun c : FullHdrCfg => c.wcap.toNat) hc
+    | exact congrArg (fun c : FullHdrCfg => 3 * c.delayed_cap.toNat) hc
+    | exact congrArg (fun c : FullHdrCfg => c.red_cap.toNat) hc
+    | exact congrArg (fun c : FullHdrCfg => c.extend_cap.toNat) hc
+    | exact congrArg (fun c : FullHdrCfg => c.scratch_cap.toNat) hc
 
 /-! ## 2. Pure Arena & Watch Projections (Reusing `Spec.Arena.arenaNextOff`) -/
 

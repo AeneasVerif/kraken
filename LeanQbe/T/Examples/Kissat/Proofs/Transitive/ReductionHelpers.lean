@@ -535,11 +535,7 @@ public theorem tr_red_post_wp {Γ : Env}
                       ⟨hm6_ft, hrel_ft, hbase_ft, hps_ft.dense, hl_full_ft, hw_ft,
                         hwat_ft.2, hnd_ft, hstr_ft, hres, hu, hgu_out, hcx_ft,
                         hm_full_ft⟩
-        · ftactic => exact hJs (res, ext_ex, h_df, vs_df, F_cur_df, R_ctx_df) m_df h_df_inv
-        · ftactic => exact hJs (res, ext_ex, h_df, vs_df, F_cur_df, R_ctx_df) m_df h_df_inv
-        · ftactic => exact hJs (res, ext_ex, h_df, vs_df, F_cur_df, R_ctx_df) m_df h_df_inv
-        · ftactic => exact hJs (res, ext_ex, h_df, vs_df, F_cur_df, R_ctx_df) m_df h_df_inv
-        · ftactic => exact hJs (res, ext_ex, h_df, vs_df, F_cur_df, R_ctx_df) m_df h_df_inv
+        all_goals ftactic => exact hJs (res, ext_ex, h_df, vs_df, F_cur_df, R_ctx_df) m_df h_df_inv
   · intro Jdf hJdf
     dsimp only [RedMem] at hm
     sym =>
@@ -709,8 +705,8 @@ private theorem tr_red_step2_wp {Γ : Env}
     have hs1 : (BitVec.signExtend 64 1#32).toNat = 1 := rfl
     rw [hs1, tr_bv64_shl1_or1_toNat (by rw [hpv_bv]; omega), hpv_bv]
   have hpv_vlen : 2 * pv.toNat + 1 < vs_k.values.length := by
-    change 2 * pv.toNat + 1 < (vs_k.get .values).length
-    rw [hl .values (by decide)]; simp [expectedArrLen]; omega
+    have : vs_k.values.length = 2 * h_k.max_vars.toNat := hl .values (by decide)
+    omega
   have hm_split : (Eq (h_k.toBytes.At hp) ⋆ array (t := i8) h0.values vs_k.values ⋆
       ArrSet h_k (transReductionArrs.filter (· ∉ [.values])) vs_k ⋆
       array64 (hp - 2304#64) ext_k ⋆ R_ctx_k ⋆ R) m_k := by
@@ -955,8 +951,8 @@ private theorem tr_red_step1_wp {Γ : Env}
     have hs1 : (BitVec.signExtend 64 1#32).toNat = 1 := rfl
     rw [hs1, tr_bv64_shl1 (by rw [hpv_bv]; omega), hpv_bv]
   have hpv_vlen : 2 * pv.toNat < vs_k.values.length := by
-    change 2 * pv.toNat < (vs_k.get .values).length
-    rw [hl .values (by decide)]; simp [expectedArrLen]; omega
+    have : vs_k.values.length = 2 * h_k.max_vars.toNat := hl .values (by decide)
+    omega
   have hm_split : (Eq (h_k.toBytes.At hp) ⋆ array (t := i8) h0.values vs_k.values ⋆
       ArrSet h_k (transReductionArrs.filter (· ∉ [.values])) vs_k ⋆
       array64 (hp - 2304#64) ext_k ⋆ R_ctx_k ⋆ R) m_k := by
@@ -1061,24 +1057,12 @@ private theorem tr_red_step1_wp {Γ : Env}
                     exact hBrk 20#64 ext1 h_p vs_p F_cur_l R_p m_p hm6_p hrel_0p hbase_0p hb_p
                       hcap_p hl_p hw_p hwat_p hnd_p hstr_0p (Or.inr rfl) (fun _ => hu_p hr1)
                       hgu_0p hcx_p hm_p
-                · ftactic =>
-                    exact hBrk 1#64 ext1 h_p vs_p F_cur_l R_p m_p hm6_p hrel_0p hbase_0p hb_p
+                all_goals ftactic =>
+                  first
+                  | exact hBrk 1#64 ext1 h_p vs_p F_cur_l R_p m_p hm6_p hrel_0p hbase_0p hb_p
                       hcap_p hl_p hw_p hwat_p hnd_p hstr_0p (Or.inl rfl) (fun h => by cases h)
                       hgu_0p hcx_p hm_p
-                · ftactic =>
-                    exact hBrk 1#64 ext1 h_p vs_p F_cur_l R_p m_p hm6_p hrel_0p hbase_0p hb_p
-                      hcap_p hl_p hw_p hwat_p hnd_p hstr_0p (Or.inl rfl) (fun h => by cases h)
-                      hgu_0p hcx_p hm_p
-                · ftactic =>
-                    exact hBrk 1#64 ext1 h_p vs_p F_cur_l R_p m_p hm6_p hrel_0p hbase_0p hb_p
-                      hcap_p hl_p hw_p hwat_p hnd_p hstr_0p (Or.inl rfl) (fun h => by cases h)
-                      hgu_0p hcx_p hm_p
-                · ftactic =>
-                    exact hBrk 1#64 ext1 h_p vs_p F_cur_l R_p m_p hm6_p hrel_0p hbase_0p hb_p
-                      hcap_p hl_p hw_p hwat_p hnd_p hstr_0p (Or.inl rfl) (fun h => by cases h)
-                      hgu_0p hcx_p hm_p
-                · ftactic =>
-                    exact hCont ext1 h_p vs_p F_cur_l R_p m_p hm6_p hrel_0p hbase_0p hb_p hcap_p
+                  | exact hCont ext1 h_p vs_p F_cur_l R_p m_p hm6_p hrel_0p hbase_0p hb_p hcap_p
                       hl_p hw_p hwat_p hnd_p hstr_0p hws1_0p hgu_0p hcx_p hm_p
           · ftactic =>
               have hok : ok = false := by
@@ -1281,8 +1265,8 @@ public theorem tr_red_loop2_wp {Γ : Env}
           have hcv_eq : h_k.cur_vars.toNat = h0.cur_vars.toNat :=
             congrArg BitVec.toNat hbase_k.cur_vars
           have hpi_wlen : p_dec.toNat < vs_k.work_stk1.length := by
-            change p_dec.toNat < (vs_k.get .work_stk1).length
-            rw [hl_k .work_stk1 (by decide)]; simp [expectedArrLen]; omega
+            have : vs_k.work_stk1.length = 2 * h_k.max_vars.toNat := hl_k .work_stk1 (by decide)
+            omega
           have hpi_idx : ((pi_b - 1#64) * 4#64).toNat / 4 = (pi_b - 1#64).toNat := by bv_omega
           let pv := vs_k.work_stk1[((pi_b - 1#64) * 4#64).toNat / 4]'(by
             rw [hpi_idx]; exact hpi_wlen)
@@ -1292,8 +1276,8 @@ public theorem tr_red_loop2_wp {Γ : Env}
               simp only [pv, hpi_idx, List.getElem?_eq_getElem hpi_wlen]; rfl
             simpa only [hget, Option.getD_some] using h1
           have hpv_flen : pv.toNat < vs_k.flags.length := by
-            change pv.toNat < (vs_k.get .flags).length
-            rw [hl_k .flags (by decide)]; simp [expectedArrLen]; omega
+            have : vs_k.flags.length = h_k.max_vars.toNat := hl_k .flags (by decide)
+            omega
           have hpv_bv : (BitVec.setWidth 64 pv).toNat = pv.toNat := tr_bv32_setWidth64 pv
           have hpv_idx : (BitVec.setWidth 64 pv * 4#64).toNat / 4 = pv.toNat := by bv_omega
           sym =>
@@ -1422,17 +1406,8 @@ public theorem tr_red_loop2_wp {Γ : Env}
                             hJstep1 (ext', h', vs', F_cur', R_ctx') m'
                               ⟨hm6', hrel', hbase', hb', hcap', hl', hw', hwat', hnd', hstr',
                                 hws1', hgu'.trans hgu_f', hcx', hm'⟩)
-      · ftactic =>
-          exact hBrk 1#64 pi_b ext_k h_k vs_k F_cur_k R_ctx_k m_k hm6_k hrel_k hbase_k hb_k hl_k
-            hw_k hwat_k hnd_k hstr_k (Or.inl rfl) (fun h => by cases h) hgu_k hcx_k hm_read
-      · ftactic =>
-          exact hBrk 1#64 pi_b ext_k h_k vs_k F_cur_k R_ctx_k m_k hm6_k hrel_k hbase_k hb_k hl_k
-            hw_k hwat_k hnd_k hstr_k (Or.inl rfl) (fun h => by cases h) hgu_k hcx_k hm_read
-      · ftactic =>
-          exact hBrk 1#64 pi_b ext_k h_k vs_k F_cur_k R_ctx_k m_k hm6_k hrel_k hbase_k hb_k hl_k
-            hw_k hwat_k hnd_k hstr_k (Or.inl rfl) (fun h => by cases h) hgu_k hcx_k hm_read
-      · ftactic =>
-          exact hBrk 1#64 pi_b ext_k h_k vs_k F_cur_k R_ctx_k m_k hm6_k hrel_k hbase_k hb_k hl_k
-            hw_k hwat_k hnd_k hstr_k (Or.inl rfl) (fun h => by cases h) hgu_k hcx_k hm_read
+      all_goals ftactic =>
+        exact hBrk 1#64 pi_b ext_k h_k vs_k F_cur_k R_ctx_k m_k hm6_k hrel_k hbase_k hb_k hl_k
+          hw_k hwat_k hnd_k hstr_k (Or.inl rfl) (fun h => by cases h) hgu_k hcx_k hm_read
 
 end LeanQbe.T.Examples.Kissat.Proofs.Transitive
