@@ -975,7 +975,9 @@ public import LeanQbe.T.Amd64.LratBytesS3
 public import LeanQbe.T.Amd64.Native.AbiClean
 public import LeanQbe.T.Amd64.Native.ByteSem
 public import LeanQbe.T.Amd64.Native.ByteSemDecode
+public import LeanQbe.T.Amd64.Native.ByteSemDecodeCov
 public import LeanQbe.T.Amd64.Native.ByteSemInterp
+public import LeanQbe.T.Amd64.Native.ByteSemInterpCore
 public import LeanQbe.T.Amd64.Native.ByteSemInterpVec
 public import LeanQbe.T.Amd64.Native.CtCheck
 public import LeanQbe.T.Amd64.Native.CtEnv
