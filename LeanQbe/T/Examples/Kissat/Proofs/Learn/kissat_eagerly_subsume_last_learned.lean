@@ -24,6 +24,8 @@ FrameCalc WP soundness proof of `Src.Learn.kissat_eagerly_subsume_last_learned_b
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Learn
 
@@ -108,26 +110,7 @@ private theorem esub_shl1_toNat {cv : BitVec 64} (hcv : cv.toNat < 2 * 2 ^ 28) :
     (cv <<< 1#64).toNat = 2 * cv.toNat := by
   have h1 : (cv <<< 1#64) = cv <<< (1 : Nat) := rfl
   rw [h1, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
-  omega
-
-private theorem esub_rl_lt_of_zext {cv : BitVec 64} {rl : BitVec 32}
-    (hcv : cv.toNat < 2 * 2 ^ 28) (h : (rl.setWidth 64).toNat < (cv <<< 1#64).toNat) :
-    rl.toNat < 2 * cv.toNat := by
-  have hsh := esub_shl1_toNat hcv
-  have hzw : (rl.setWidth 64).toNat = rl.toNat := by
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans rl.isLt (by decide))]
-  omega
-
-private theorem esub_rl_ge_of_zext {cv : BitVec 64} {rl : BitVec 32}
-    (hcv : cv.toNat < 2 * 2 ^ 28) (h : ¬ (rl.setWidth 64).toNat < (cv <<< 1#64).toNat) :
-    ¬ rl.toNat < 2 * cv.toNat := by
-  have hsh := esub_shl1_toNat hcv
-  have hzw : (rl.setWidth 64).toNat = rl.toNat := by
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans rl.isLt (by decide))]
-  omega
-
-private theorem esub_off2_idx {x : Nat} (hx : x < 2 ^ 32) :
-    (x + 2) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 = x + 2 := by omega
+  wnf_omega
 
 private theorem esub_group_fwd {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
     {J : Cont [.bool]} {entry : Tup Cont [[.bool]] → Expr Val Cont []}
@@ -192,8 +175,8 @@ private theorem esub_mark_finish_wp {Γ : Env} {Q : Post []} {X : XPost} {J : Co
         array (t := i32) h.last_learned (ll.set i2.toNat 0xFFFFFFFF#32) ⋆ R_f) m' →
       J (true, ()) m') :
     wp Γ Q X (esubMarkFinishAst hp h.last_learned i2 J) m0 := by
-  have hi2_lt : i2.toNat < ll.length := by omega
-  have hi2_idx : (i2 * 4#64).toNat / 4 = i2.toNat := by bv_omega
+  have hi2_lt : i2.toNat < ll.length := by wnf_omega
+  have hi2_idx : (i2 * 4#64).toNat / 4 = i2.toNat := bv64_mul4_div4 (by wnf_omega)
   dsimp only [esubMarkFinishAst]
   refine wp_join_state0 (fun (nr' : BitVec 64) m1 =>
     (Eq ((eagerSubsumeHdr h ag' nr' es0).toBytes.At hp) ⋆
@@ -338,26 +321,29 @@ private theorem esub_phase34_wp {Γ : Env} {Q : Post []} {X : XPost}
                 fsteps_nogrp
                 · ftactic =>
                     have hk_pos : 0 < kv.toNat := by assumption
-                    have hk1_lt : kv.toNat - 1 < llk.length := by omega
-                    have hk_lt : kv.toNat < llk.length := by omega
+                    have hk1_lt : kv.toNat - 1 < llk.length := by wnf_omega
+                    have hk_lt : kv.toNat < llk.length := by wnf_omega
                     have hk_sub : (kv - 1#64).toNat = kv.toNat - 1 := bv64_sub1_toNat_of_pos hk_pos
                     sym =>
                       fsteps_nogrp
                       ftactic =>
                         let llk' := llk.set kv.toNat (llk[kv.toNat - 1]'hk1_lt)
-                        have hwf' := lastLearnedWf_shift_step hllk_wf hk_pos (by omega) (by omega)
-                        exact ihk (kv - 1#64, llk') _ (by dsimp only; rw [hk_sub]; omega)
-                          ⟨by rw [hk_sub]; omega, by simp [llk', hllk_len], hwf', by framecalc⟩
+                        have hwf' := lastLearnedWf_shift_step hllk_wf hk_pos (by wnf_omega)
+                          (by wnf_omega)
+                        exact ihk (kv - 1#64, llk') _ (by dsimp only; rw [hk_sub]; wnf_omega)
+                          ⟨by rw [hk_sub]; wnf_omega, List.length_set.trans hllk_len, hwf',
+                            by framecalc⟩
                 · ftactic =>
-                    have h0_lt : 0 < llk.length := by omega
+                    have h0_lt : 0 < llk.length := by wnf_omega
                     sym =>
                       fsteps_nogrp
                       ftactic =>
                         let ll5 := llk.set 0 (new_ref.setWidth 32)
-                        have hnr_tr : (new_ref.setWidth 32).toNat = new_ref.toNat := by bv_omega
+                        have hnr_tr : (new_ref.setWidth 32).toNat = new_ref.toNat :=
+                          bv64_setWidth32_toNat (Nat.lt_trans hnr_lt (by decide))
                         have hwf5 : LastLearnedWf h2 ar ll5 :=
                           lastLearnedWf_set_mem hllk_wf (Or.inr (hnr_tr.symm ▸ hnr_ref))
-                        exact hJ5 ll5 _ ⟨by simp [ll5, hllk_len], hwf5, by framecalc⟩
+                        exact hJ5 ll5 _ ⟨List.length_set.trans hllk_len, hwf5, by framecalc⟩
         · ftactic => exact hJ5 ll4 m4 ⟨hll4_len, hll4_wf, hm4⟩
   · intro J4 hJ4
     sym =>
@@ -376,9 +362,9 @@ private theorem esub_phase34_wp {Γ : Env} {Q : Post []} {X : XPost}
               fsteps_nogrp
               · ftactic =>
                   have hp_lt : pv.toNat < 4 := by assumption
-                  have hp_16 : pv.toNat < llp.length := by omega
-                  have hq_16 : qv.toNat < llp.length := by omega
-                  have hp1 : (pv + 1#64).toNat = pv.toNat + 1 := bv64_add1_toNat (by omega)
+                  have hp_16 : pv.toNat < llp.length := by wnf_omega
+                  have hq_16 : qv.toNat < llp.length := by wnf_omega
+                  have hp1 : (pv + 1#64).toNat = pv.toNat + 1 := bv64_add1_toNat (by wnf_omega)
                   sym =>
                     fsteps_nogrp
                     ftactic =>
@@ -392,8 +378,10 @@ private theorem esub_phase34_wp {Γ : Env} {Q : Post []} {X : XPost}
                         sym =>
                           fsteps_nogrp
                           ftactic =>
-                            exact ihp (qv', pv + 1#64, llp') mp' (by dsimp only; rw [hp1]; omega)
-                              ⟨by rw [hp1]; omega, by rw [hp1]; omega, hllp'_len, hllp'_wf, hmp'⟩
+                            exact ihp (qv', pv + 1#64, llp') mp'
+                              (by dsimp only; rw [hp1]; wnf_omega)
+                              ⟨by rw [hp1]; wnf_omega, by rw [hp1]; wnf_omega,
+                                hllp'_len, hllp'_wf, hmp'⟩
                       · intro Jpc hJpc
                         sym =>
                           fsteps_nogrp
@@ -401,39 +389,40 @@ private theorem esub_phase34_wp {Γ : Env} {Q : Post []} {X : XPost}
                               let crp := llp[pv.toNat]'hp_16
                               have hcrp_mem : crp = 0xFFFFFFFF#32 ∨
                                   crp.toNat ∈ arenaClauseRefs h2 ar := by
-                                have := hllp_wf pv.toNat (by omega)
+                                have := hllp_wf pv.toNat (by wnf_omega)
                                 rwa [List.getElem?_eq_getElem hp_16, Option.getD_some] at this
                               have hq1 : (qv + 1#64).toNat = qv.toNat + 1 :=
-                                bv64_add1_toNat (by omega)
+                                bv64_add1_toNat (by wnf_omega)
                               sym =>
                                 fsteps_nogrp
                                 ftactic =>
                                   exact hJpc (qv + 1#64, llp.set qv.toNat crp) _
-                                    ⟨by rw [hq1]; omega, by simp [hllp_len],
+                                    ⟨by rw [hq1]; wnf_omega, List.length_set.trans hllp_len,
                                      lastLearnedWf_set_mem hllp_wf hcrp_mem, by framecalc⟩
-                          · ftactic => exact hJpc (qv, llp) mp ⟨by omega, hllp_len, hllp_wf, hmp⟩
+                          · ftactic =>
+                              exact hJpc (qv, llp) mp ⟨by wnf_omega, hllp_len, hllp_wf, hmp⟩
               · ftactic =>
                   refine wp_while_state1 (fun st : BitVec 64 × List (BitVec 32) => st.1)
                     (fun st => 4 - st.1.toNat)
                     (fun (qq, llq) mq => qq.toNat ≤ 4 ∧ llq.length = 16 ∧
                       LastLearnedWf h2 ar llq ∧ (array (t := i32) ll_ptr llq ⋆ R_ll) mq) ?_ ?_
                   · intro Jq hJq
-                    exact hJq (qv, llp) mp ⟨by omega, hllp_len, hllp_wf, hmp⟩
+                    exact hJq (qv, llp) mp ⟨by wnf_omega, hllp_len, hllp_wf, hmp⟩
                   · intro Jq ⟨qq, llq⟩ mq ⟨hqq_le, hllq_len, hllq_wf, hmq⟩ ihq
                     rw [Blocks.get_here]
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
                           have hqq_lt : qq.toNat < 4 := by assumption
-                          have hqq_16 : qq.toNat < llq.length := by omega
+                          have hqq_16 : qq.toNat < llq.length := by wnf_omega
                           have hqq1 : (qq + 1#64).toNat = qq.toNat + 1 :=
-                            bv64_add1_toNat (by omega)
+                            bv64_add1_toNat (by wnf_omega)
                           sym =>
                             fsteps_nogrp
                             ftactic =>
                               exact ihq (qq + 1#64, llq.set qq.toNat 0xFFFFFFFF#32) _
-                                (by dsimp only; rw [hqq1]; omega)
-                                ⟨by rw [hqq1]; omega, by simp [hllq_len],
+                                (by dsimp only; rw [hqq1]; wnf_omega)
+                                ⟨by rw [hqq1]; wnf_omega, List.length_set.trans hllq_len,
                                  lastLearnedWf_set_sentinel hllq_wf qq.toNat, by framecalc⟩
                       · ftactic => exact hJ4 llq mq ⟨hllq_len, hllq_wf, hmq⟩
       · ftactic => exact hJ4 ll0 m3 ⟨hll0_len, hll0_wf, hm3⟩
@@ -464,8 +453,7 @@ private theorem esub_tail_wp {Γ : Env} {Q : Post []} {X : XPost}
     {hp new_ref : BitVec 64} {h : FullHdr} {lm0 lm1 vals : List (BitVec 8)}
     {tmp ar0 lvl rsns : List (BitVec 32)} {st2 : EsubSt} {sub2 : Bool}
     {R : Mem 64 → Prop} {m2 : Mem 64}
-    (hpre : EagerSubsumePre h new_ref lm0 vals tmp ar0 st2.ll lvl rsns → False → False)
-    (hmv : h.max_vars.toNat < 2 * 2 ^ 28) (htl_le : h.tmp_len.toNat ≤ h.max_vars.toNat)
+    (_hmv : h.max_vars.toNat < 2 * 2 ^ 28) (htl_le : h.tmp_len.toNat ≤ h.max_vars.toNat)
     (htmp_len : tmp.length = h.max_vars.toNat)
     (htmp_lt : ∀ k < h.tmp_len.toNat, (tmp[k]?.getD 0#32).toNat < 2 * h.max_vars.toNat)
     (hlm0_len : lm0.length = 2 * h.max_vars.toNat)
@@ -484,7 +472,6 @@ private theorem esub_tail_wp {Γ : Env} {Q : Post []} {X : XPost}
       LastLearnedWf h' ar' ll' →
       (EagerSubsumeMem hp h' lm0 vals tmp ar' ll' lvl rsns ⋆ R) m' → Q () m') :
     wp Γ Q X (esubTailAst h new_ref sub2) m2 := by
-  let _ := hpre
   let h2 := eagerSubsumeHdr h st2.ag st2.nr st2.es
   dsimp only [esubTailAst]
   refine wp_while_state1 (fun st : BitVec 64 × List (BitVec 8) => st.1)
@@ -504,17 +491,17 @@ private theorem esub_tail_wp {Γ : Env} {Q : Post []} {X : XPost}
       fsteps_nogrp
       · ftactic =>
           have hi3_lt : i3.toNat < h.tmp_len.toNat := by assumption
-          have hi3_tmp : i3.toNat < tmp.length := by rw [htmp_len]; omega
+          have hi3_tmp : i3.toNat < tmp.length := by rw [htmp_len]; wnf_omega
           have hlit_lt : (tmp[i3.toNat]'hi3_tmp).toNat < 2 * h.max_vars.toNat := by
             have := htmp_lt i3.toNat hi3_lt
             rwa [List.getElem?_eq_getElem hi3_tmp, Option.getD_some] at this
           sym =>
             fsteps_nogrp
             ftactic =>
-              have hi3_1 : (i3 + 1#64).toNat = i3.toNat + 1 := bv64_add1_toNat (by omega)
+              have hi3_1 : (i3 + 1#64).toNat = i3.toNat + 1 := bv64_add1_toNat (by wnf_omega)
               refine ih3 (i3 + 1#64, lm3.set (tmp[i3.toNat]'hi3_tmp).toNat 0#8) _
-                (by dsimp only; rw [hi3_1]; omega)
-                ⟨by rw [hi3_1]; omega, by simp [hlm3_len], ?_, by framecalc⟩
+                (by dsimp only; rw [hi3_1]; wnf_omega)
+                ⟨by rw [hi3_1]; wnf_omega, List.length_set.trans hlm3_len, ?_, by framecalc⟩
               rw [hi3_1]
               have hget : (tmp[i3.toNat]?.getD 0#32).toNat = (tmp[i3.toNat]'hi3_tmp).toNat := by
                 rw [List.getElem?_eq_getElem hi3_tmp, Option.getD_some]
@@ -522,7 +509,7 @@ private theorem esub_tail_wp {Γ : Env} {Q : Post []} {X : XPost}
       · ftactic =>
           have hi3_eq : i3.toNat = h.tmp_len.toNat := by
             have hge : ¬ (i3.toNat < h.tmp_len.toNat) := by assumption
-            omega
+            wnf_omega
           have hlm3_eq : lm3 = lm0 := by
             refine list_bv8_eq_of_zero hlm3_len hlm0_len (fun l hl => ?_) hlm0_zero
             exact Classical.byContradiction fun hnz => by
@@ -566,37 +553,10 @@ private theorem esub_mark_step_inv {hp i2 : BitVec 64} {h : FullHdr}
       ⟨st2.ag + 3#64 + csz.setWidth 64, nr', st2.es + 1#64,
         st2.ar.set cr.toNat (arenaHdr st2.ar cr.toNat ||| 0x00080000#32),
         st2.ll.set i2.toNat 0xFFFFFFFF#32⟩ m' :=
-  ⟨hrel2.trans hstep_rel, by simp [hll2_len],
+  ⟨hrel2.trans hstep_rel, List.length_set.trans hll2_len,
    lastLearnedWf_set_sentinel
      (lastLearnedWf_of_refs_subset hll2_wf fun r hr => hstep_rel.refs_eq.symm ▸ hr) i2.toNat,
    by dsimp only [EsubMem]; framecalc⟩
-
-private theorem esub_mark_mem_idx {i2 : BitVec 64} {ll ar : List (BitVec 32)}
-    (hi2_16 : i2.toNat < 16) (hll_len : ll.length = 16)
-    (hcr_lt : (ll[i2.toNat]'(by omega)).toNat < ar.length)
-    (hcr2_lt : (ll[i2.toNat]'(by omega)).toNat + 2 < ar.length) :
-    let cr := ll[i2.toNat]'(by omega)
-    let cr_r := ll[(i2 * 4#64).toNat / 4]'(by
-      have : (i2 * 4#64).toNat / 4 = i2.toNat := by bv_omega
-      omega)
-    cr_r = cr ∧
-    ar[((cr_r.setWidth 64 + 2#64) * 4#64).toNat / 4]'(by
-      have hi : (i2 * 4#64).toNat / 4 = i2.toNat := by bv_omega
-      have hc : cr_r = cr := getElem_congr_idx hi
-      rw [hc]
-      have := cr.isLt
-      have : ((cr.setWidth 64 + 2#64) * 4#64).toNat / 4 = cr.toNat + 2 := by bv_omega
-      rw [this]; exact hcr2_lt) = ar[cr.toNat + 2]'hcr2_lt ∧
-    ar[cr_r.toNat]'(by
-      have hi : (i2 * 4#64).toNat / 4 = i2.toNat := by bv_omega
-      have hc : cr_r = cr := getElem_congr_idx hi
-      rwa [hc]) = ar[cr.toNat]'hcr_lt := by
-  have hi : (i2 * 4#64).toNat / 4 = i2.toNat := by bv_omega
-  have hc : ll[(i2 * 4#64).toNat / 4]'(by omega) = ll[i2.toNat]'(by omega) :=
-    getElem_congr_idx hi
-  refine ⟨hc, ?_, getElem_congr_idx (congrArg BitVec.toNat hc)⟩
-  simp only [hc]
-  exact getElem_congr_idx (by have := (ll[i2.toNat]'(by omega)).isLt; bv_omega)
 
 private abbrev esubLoop2bAst (hp : BitVec 64) (h : FullHdr) (i2 : BitVec 64) (sub2 : Bool)
     (cr hdr csz : BitVec 32) (J : Cont [.bool]) : Expr Val Cont [] :=
@@ -754,10 +714,10 @@ private theorem esub_loop2b_wp {Γ : Env} {Q : Post []} {X : XPost} {J : Cont [.
       fsteps_nogrp
       · ftactic => exact hskip_m
       · ftactic =>
-          have hactf : act = false := by cases act <;> simp_all
+          have hactf : act = false := by cases act; rfl; contradiction
           have hnonact := esub_nonact_of_scan hcsz_eq (hact hactf)
           have hstep_rel := markGarb_eagerSubsumeArenaRel
-            (by omega : h.arena_len.toNat ≤ st2.ar.length) hast2 hcr_ref hng hnonact
+            (by wnf_omega : h.arena_len.toNat ≤ st2.ar.length) hast2 hcr_ref hng hnonact
           let ar' := st2.ar.set cr.toNat (arenaHdr st2.ar cr.toNat ||| 0x00080000#32)
           let ag' := st2.ag + 3#64 + csz.setWidth 64
           let R_f := array (t := i8) h.lit_mark lm1 ⋆ array (t := i32) h.tmp_lits tmp ⋆
@@ -775,15 +735,10 @@ private theorem esub_loop2b_wp {Γ : Env} {Q : Post []} {X : XPost} {J : Cont [.
       fsteps_nogrp
       · ftactic =>
           have hrj_lt : rj.toNat < csz.toNat := by assumption
-          have hrj_ar : cr.toNat + 3 + rj.toNat < st2.ar.length := by omega
+          have hrj_ar : cr.toNat + rj.toNat + 3 < st2.ar.length := by wnf_omega
           have hrj1 : (rj + 1).toNat = rj.toNat + 1 :=
-            bv32_add1_bv_toNat (by have := csz.isLt; omega)
-          have hrj_idx : ((cr.setWidth 64 + 3#64 + rj.setWidth 64) * 4#64).toNat / 4 =
-              cr.toNat + 3 + rj.toNat := by
-            have := cr.isLt; have := rj.isLt; bv_omega
-          let rl := st2.ar[cr.toNat + 3 + rj.toNat]'hrj_ar
-          have hrl_raw : st2.ar[((cr.setWidth 64 + 3#64 + rj.setWidth 64) * 4#64).toNat / 4]'(by
-              rw [hrj_idx]; exact hrj_ar) = rl := getElem_congr_idx hrj_idx
+            bv32_add1_bv_toNat (by have := csz.isLt; wnf_omega)
+          let rl := st2.ar[cr.toNat + rj.toNat + 3]'hrj_ar
           sym =>
             fsteps_nogrp
             ftactic =>
@@ -793,60 +748,60 @@ private theorem esub_loop2b_wp {Γ : Env} {Q : Post []} {X : XPost} {J : Cont [.
                 rcases hmb.symm with rfl; rw [Blocks.get_here]
                 sym =>
                   fsteps_nogrp
-                  · ftactic => rw [hrj1]; omega
+                  · ftactic => rw [hrj1]; wnf_omega
                   · ftactic =>
-                      refine ⟨by rw [hrj1]; omega, rfl, fun k hk => ?_⟩
+                      refine ⟨by rw [hrj1]; wnf_omega, rfl, fun k hk => ?_⟩
                       rw [hrj1] at hk
                       by_cases hkr : k = rj.toNat
                       · subst hkr
-                        rw [List.getElem?_eq_getElem hrj_ar, Option.getD_some]; exact hnot
-                      · exact hscan k (by omega)
+                        rw [Nat.add_right_comm cr.toNat 3 rj.toNat,
+                          List.getElem?_eq_getElem hrj_ar, Option.getD_some]; exact hnot
+                      · exact hscan k (by wnf_omega)
               · intro J2b hJ2b
-                rw [hrl_raw]
                 sym =>
                   fsteps_nogrp
                   · ftactic => exact hB2b (true, rj) m2 ⟨rfl, fun h => by cases h⟩
                   · ftactic =>
-                      have hsh := esub_shl1_toNat (cv := h.cur_vars) (by omega)
+                      have hsh := esub_shl1_toNat (cv := h.cur_vars) (by wnf_omega)
                       have hlt1 : rl.toNat % 2 ^ 64 < (h.cur_vars <<< 1#64).toNat := by assumption
                       have hrl_lt : rl.toNat < 2 * h.cur_vars.toNat := by
-                        have := rl.isLt; omega
-                      have hrl_r : rl.toNat / 2 < rsns.length := by rw [hrs_len]; omega
+                        have := rl.isLt; wnf_omega
+                      have hrl_r : rl.toNat / 2 < rsns.length := by rw [hrs_len]; wnf_omega
                       have hne : rsns[(rl >>> (1 : Nat)).toNat]'(by
                           change (rl >>> 1#32).toNat < rsns.length
                           rw [bv32_lshr_1]; exact hrl_r) ≠ cr := by assumption
                       exact hJ2b () m2 ⟨rfl, esub_not_act_rsn (hr := hrl_r) (by
                         rw [← getElem_congr_idx (bv32_lshr_1 rl)]; exact hne)⟩
                   · ftactic =>
-                      have hsh := esub_shl1_toNat (cv := h.cur_vars) (by omega)
+                      have hsh := esub_shl1_toNat (cv := h.cur_vars) (by wnf_omega)
                       have hlt1 : rl.toNat % 2 ^ 64 < (h.cur_vars <<< 1#64).toNat := by assumption
                       have hrl_lt : rl.toNat < 2 * h.cur_vars.toNat := by
-                        have := rl.isLt; omega
-                      have hrl_v : rl.toNat / 2 < lvl.length := by rw [hlvl_len]; omega
+                        have := rl.isLt; wnf_omega
+                      have hrl_v : rl.toNat / 2 < lvl.length := by rw [hlvl_len]; wnf_omega
                       have hle : ¬ (0#32).toNat < (lvl[(rl >>> (1 : Nat)).toNat]'(by
                           change (rl >>> 1#32).toNat < lvl.length
                           rw [bv32_lshr_1]; exact hrl_v)).toNat := by assumption
                       exact hJ2b () m2 ⟨rfl, esub_not_act_lvl (hv := hrl_v) (by
                         rw [← getElem_congr_idx (bv32_lshr_1 rl)]; exact hle)⟩
                   · ftactic =>
-                      have hsh := esub_shl1_toNat (cv := h.cur_vars) (by omega)
+                      have hsh := esub_shl1_toNat (cv := h.cur_vars) (by wnf_omega)
                       have hlt1 : rl.toNat % 2 ^ 64 < (h.cur_vars <<< 1#64).toNat := by assumption
                       have hrl_lt : rl.toNat < 2 * h.cur_vars.toNat := by
-                        have := rl.isLt; omega
-                      have hrl_vals : rl.toNat < vals.length := by rw [hvals_len]; omega
+                        have := rl.isLt; wnf_omega
+                      have hrl_vals : rl.toNat < vals.length := by rw [hvals_len]; wnf_omega
                       have hvf : (0#32).slt (BitVec.signExtend 32 (vals[rl.toNat]'hrl_vals)) =
                           false := by assumption
                       exact hJ2b () m2 ⟨rfl, esub_not_act_val (hv := hrl_vals) (by
                         rw [hvf]; decide)⟩
                   · ftactic =>
-                      have hsh := esub_shl1_toNat (cv := h.cur_vars) (by omega)
+                      have hsh := esub_shl1_toNat (cv := h.cur_vars) (by wnf_omega)
                       have hge1 : ¬ rl.toNat % 2 ^ 64 < (h.cur_vars <<< 1#64).toNat := by assumption
                       exact hJ2b () m2 ⟨rfl, fun hbad => by
-                        have := rl.isLt; have := hbad.1; omega⟩
+                        have := rl.isLt; have := hbad.1; wnf_omega⟩
       · ftactic =>
           have hrj_eq : rj.toNat = csz.toNat := by
             have hge : ¬ rj.toNat < csz.toNat := by assumption
-            omega
+            wnf_omega
           exact hB2b (false, rj) m2 ⟨rfl, fun _ => hrj_eq ▸ hscan⟩
   · intro _ L2b _ hL2b
     sym =>
@@ -882,17 +837,17 @@ public theorem kissat_eagerly_subsume_last_learned_wp (Γ : Env) :
           fsteps_nogrp
           · ftactic =>
               have hi_lt : i.toNat < h.tmp_len.toNat := by assumption
-              have hi_tmp : i.toNat < tmp.length := by rw [hpre.tmp_len_arr]; omega
+              have hi_tmp : i.toNat < tmp.length := by rw [hpre.tmp_len_arr]; wnf_omega
               have hlit_lt : (tmp[i.toNat]'hi_tmp).toNat < 2 * h.max_vars.toNat := by
                 have := hpre.tmp_lits_lt i.toNat hi_lt
                 rwa [List.getElem?_eq_getElem hi_tmp, Option.getD_some] at this
               sym =>
                 fsteps_nogrp
                 ftactic =>
-                  have hi1 : (i + 1#64).toNat = i.toNat + 1 := bv64_add1_toNat (by omega)
+                  have hi1 : (i + 1#64).toNat = i.toNat + 1 := bv64_add1_toNat (by wnf_omega)
                   refine ih1 (i + 1#64, lm1.set (tmp[i.toNat]'hi_tmp).toNat 1#8) _
-                    (by dsimp only; rw [hi1]; omega)
-                    ⟨by rw [hi1]; omega, by simp [hlm1_len], ?_, by framecalc⟩
+                    (by dsimp only; rw [hi1]; wnf_omega)
+                    ⟨by rw [hi1]; wnf_omega, List.length_set.trans hlm1_len, ?_, by framecalc⟩
                   rw [hi1]
                   have hget : (tmp[i.toNat]?.getD 0#32).toNat = (tmp[i.toNat]'hi_tmp).toNat := by
                     rw [List.getElem?_eq_getElem hi_tmp, Option.getD_some]
@@ -900,7 +855,7 @@ public theorem kissat_eagerly_subsume_last_learned_wp (Γ : Env) :
           · ftactic =>
               have hi_eq : i.toNat = h.tmp_len.toNat := by
                 have hge : ¬ (i.toNat < h.tmp_len.toNat) := by assumption
-                omega
+                wnf_omega
               have hlm1_sub : ∀ l < 2 * h.max_vars.toNat, lm1[l]?.getD 0#8 ≠ 0#8 →
                   ∃ j < h.tmp_len.toNat, (tmp[j]?.getD 0#32).toNat = l :=
                 hi_eq ▸ hlm1_inv
@@ -925,8 +880,9 @@ public theorem kissat_eagerly_subsume_last_learned_wp (Γ : Env) :
                   fsteps_nogrp
                   · ftactic =>
                       have hi2_lt : i2.toNat < 4 := by assumption
-                      have hi2_16 : i2.toNat < st2.ll.length := by omega
-                      have hi2_add : (i2 + 1#64).toNat = i2.toNat + 1 := bv64_add1_toNat (by omega)
+                      have hi2_16 : i2.toNat < st2.ll.length := by wnf_omega
+                      have hi2_add : (i2 + 1#64).toNat = i2.toNat + 1 :=
+                        bv64_add1_toNat (by wnf_omega)
                       sym =>
                         fsteps_nogrp
                         ftactic =>
@@ -939,8 +895,8 @@ public theorem kissat_eagerly_subsume_last_learned_wp (Γ : Env) :
                               fsteps_nogrp
                               ftactic =>
                                 exact ih2 (i2 + 1#64, sub', st') m'
-                                  (by dsimp only; rw [hi2_add]; omega)
-                                  ⟨by rw [hi2_add]; omega, hinv'⟩
+                                  (by dsimp only; rw [hi2_add]; wnf_omega)
+                                  ⟨by rw [hi2_add]; wnf_omega, hinv'⟩
                           · intro J2s hJ2s
                             have hdone : ∀ (sb : Bool) (st' : EsubSt) (m' : Mem 64),
                                 EsubInv hp h lm1 vals tmp ar0 lvl rsns R st' m' →
@@ -951,23 +907,19 @@ public theorem kissat_eagerly_subsume_last_learned_wp (Γ : Env) :
                             sym =>
                               fsteps_nogrp
                               · ftactic =>
-                                  have hi2_idx : i2.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                                      i2.toNat := by omega
                                   have hcr_ne : st2.ll[i2.toNat]'hi2_16 ≠ 0xFFFFFFFF#32 := by
-                                    have h1 : ¬ st2.ll[i2.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                                        omega) = 4294967295#32 := by assumption
-                                    rwa [getElem_congr_idx hi2_idx] at h1
+                                    assumption
                                   have hcr_ref : (st2.ll[i2.toNat]'hi2_16).toNat ∈
                                       arenaClauseRefs h st2.ar := by
-                                    have hwf_i := hll2_wf i2.toNat (by omega)
+                                    have hwf_i := hll2_wf i2.toNat (by wnf_omega)
                                     dsimp only at hwf_i
                                     rw [List.getElem?_eq_getElem hi2_16, Option.getD_some] at hwf_i
                                     exact hwf_i.resolve_left hcr_ne
                                   have hcr_wf := hast2.refs_wf _ hcr_ref
                                   have hcr_lt_ar : (st2.ll[i2.toNat]'hi2_16).toNat <
-                                      st2.ar.length := by omega
+                                      st2.ar.length := by wnf_omega
                                   have hcr2_lt_ar : (st2.ll[i2.toNat]'hi2_16).toNat + 2 <
-                                      st2.ar.length := by omega
+                                      st2.ar.length := by wnf_omega
                                   sym =>
                                     fsteps_nogrp
                                     ftactic =>
@@ -984,24 +936,10 @@ public theorem kissat_eagerly_subsume_last_learned_wp (Γ : Env) :
                                             let cr := st2.ll[i2.toNat]'hi2_16
                                             let hdr := st2.ar[cr.toNat]'hcr_lt_ar
                                             let csz := st2.ar[cr.toNat + 2]'hcr2_lt_ar
-                                            let cr_raw := st2.ll[i2.toNat * (4 % 2 ^ 64) %
-                                              2 ^ 64 / 4]'(by omega)
-                                            have hcr_raw : cr_raw.toNat = cr.toNat :=
-                                              congrArg BitVec.toNat (getElem_congr_idx hi2_idx)
-                                            let csz_raw := st2.ar[(cr_raw.toNat + 2) % 2 ^ 64 *
-                                              (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-                                                rw [esub_off2_idx cr_raw.isLt, hcr_raw]
-                                                exact hcr2_lt_ar)
-                                            have hcsz_raw : csz_raw = csz :=
-                                              getElem_congr_idx
-                                                ((esub_off2_idx cr_raw.isLt).trans
-                                                  (congrArg (· + 2) hcr_raw))
                                             have hng : arenaClauseGarb st2.ar cr.toNat =
                                                 false := by
-                                              have h0 : (st2.ar[cr_raw.toNat]'(by
-                                                  rw [hcr_raw]; exact hcr_lt_ar) &&&
+                                              have h0 : (st2.ar[cr.toNat]'hcr_lt_ar &&&
                                                   0x00080000#32) = 0#32 := by assumption
-                                              rw [getElem_congr_idx (hj := hcr_lt_ar) hcr_raw] at h0
                                               unfold arenaClauseGarb arenaHdr
                                               rw [List.getElem?_eq_getElem hcr_lt_ar,
                                                 Option.getD_some, h0]
@@ -1016,7 +954,7 @@ public theorem kissat_eagerly_subsume_last_learned_wp (Γ : Env) :
                                               have := hcr_wf.2.2.1; have := hcr_wf.2.2.2.1
                                               change cr.toNat + 3 +
                                                 arenaClauseSize st2.ar cr.toNat ≤ _ at *
-                                              omega
+                                              wnf_omega
                                             refine wp_while_break_state
                                               (brkTs := [i64, i64, i32]) (lpTs := [i64, i64, i32])
                                               (fun st : BitVec 64 × BitVec 64 × BitVec 32 =>
@@ -1047,15 +985,12 @@ public theorem kissat_eagerly_subsume_last_learned_wp (Γ : Env) :
                                                       unfold arenaHdr
                                                       rw [List.getElem?_eq_getElem hcr_lt_ar,
                                                         Option.getD_some]
-                                                    obtain ⟨hcr_e, hcsz_e, hhdr_e⟩ :=
-                                                      esub_mark_mem_idx (by omega : i2.toNat < 16)
-                                                        hll2_len hcr_lt_ar hcr2_lt_ar
-                                                    rw [hcsz_e, hhdr_e, hcr_e]
                                                     exact esub_loop2b_wp hmv hcv_le hal_le
                                                       hpre.vals_len hpre.lvl_len hpre.rsns_len
-                                                      (by omega : i2.toNat < 16) hll2_len har2_len
+                                                      (by wnf_omega : i2.toNat < 16) hll2_len
+                                                        har2_len
                                                       hrel2 hast2 hll2_wf hcr_ref hcr_lt_ar
-                                                      (by omega) hng hhdr_eq hcsz_eq
+                                                      (by wnf_omega) hng hhdr_eq hcsz_eq
                                                       hm2 hdone_n hskip_n
                                                 · ftactic => exact hskip_n
                                             · intro B2a L2a ⟨nv, rv, jv⟩ ma hB2a hL2a ⟨hj_le, hma⟩
@@ -1064,11 +999,9 @@ public theorem kissat_eagerly_subsume_last_learned_wp (Γ : Env) :
                                                 fsteps_nogrp
                                                 · ftactic =>
                                                     have hj_lt : jv.toNat < csz.toNat := by
-                                                      have h1 : jv.toNat < csz_raw.toNat := by
-                                                        assumption
-                                                      rwa [hcsz_raw] at h1
+                                                      assumption
                                                     have hj_ar : cr.toNat + 3 + jv.toNat <
-                                                        st2.ar.length := by omega
+                                                        st2.ar.length := by wnf_omega
                                                     have hlit_mem :
                                                         (st2.ar[cr.toNat + 3 +
                                                           jv.toNat]'hj_ar).toNat ∈
@@ -1084,10 +1017,10 @@ public theorem kissat_eagerly_subsume_last_learned_wp (Γ : Env) :
                                                         lm1.length := by
                                                       have h1 := hast2.lits_lt cr.toNat hcr_ref
                                                         hng _ hlit_mem
-                                                      omega
+                                                      wnf_omega
                                                     have hj1 : (jv + 1#32).toNat = jv.toNat + 1 :=
                                                       bv32_add1_bv_toNat
-                                                        (by have := csz.isLt; omega)
+                                                        (by have := csz.isLt; wnf_omega)
                                                     refine wp_join_state (ts := [i64, i64])
                                                       (fun st : BitVec 64 × BitVec 64 =>
                                                         (st.1, st.2, ()))
@@ -1098,8 +1031,8 @@ public theorem kissat_eagerly_subsume_last_learned_wp (Γ : Env) :
                                                         fsteps_nogrp
                                                         ftactic =>
                                                           exact hL2a (nv', rv', jv + 1#32) m2
-                                                            (by dsimp only; rw [hj1]; omega)
-                                                            ⟨by rw [hj1]; omega, rfl⟩
+                                                            (by dsimp only; rw [hj1]; wnf_omega)
+                                                            ⟨by rw [hj1]; wnf_omega, rfl⟩
                                                     · intro J2a_c hJ2a_c
                                                       sym =>
                                                         fsteps_nogrp
@@ -1116,7 +1049,7 @@ public theorem kissat_eagerly_subsume_last_learned_wp (Γ : Env) :
                                               sym =>
                                                 fsteps_nogrp
                                                 ftactic =>
-                                                  exact hL2a (h.tmp_len, csz_raw.setWidth 64, 0#32)
+                                                  exact hL2a (h.tmp_len, csz.setWidth 64, 0#32)
                                                     m2 ⟨Nat.zero_le _, rfl⟩
                                         · ftactic => exact hskip_i
                                         · ftactic => exact hskip_i
@@ -1126,7 +1059,7 @@ public theorem kissat_eagerly_subsume_last_learned_wp (Γ : Env) :
                               · ftactic => exact hskip
                   · ftactic =>
                       clear ih2 hi2_le
-                      exact esub_tail_wp (fun _ h => h) hmv htl_le hpre.tmp_len_arr hpre.tmp_lits_lt
+                      exact esub_tail_wp hmv htl_le hpre.tmp_len_arr hpre.tmp_lits_lt
                         hpre.lm_len hpre.lm_zero hlm1_len hlm1_sub hrel2 hll2_len hll2_wf
                         hpre.new_ref_ok hm2 hQ
 
