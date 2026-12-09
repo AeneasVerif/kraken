@@ -1,5 +1,7 @@
 module
 
+public import Kraken.X64.BitVec
+
 @[expose] public section
 
 /-- The four dwords of an xmm register's value, from the lowest up. -/
@@ -23,13 +25,13 @@ def BitVec.packedBinOp {w : Nat} (c : Nat) (op : BitVec c → BitVec c → BitVe
     a -- Fallback/Base case (w = 0 or invalid chunk size)
   else
     -- Extract the lowest chunk
-    let a_low := a.extractLsb' 0 c
-    let b_low := b.extractLsb' 0 c
+    let a_low := a.take c
+    let b_low := b.take c
     let res_low := op a_low b_low
 
     -- Recursively process the remaining high bits
-    let a_high := a.extractLsb' c (w - c)
-    let b_high := b.extractLsb' c (w - c)
+    let a_high := a.drop c
+    let b_high := b.drop c
     let res_high := BitVec.packedBinOp c op a_high b_high
 
     -- Recombine: res_high is the high part, res_low is the low part
