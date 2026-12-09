@@ -175,7 +175,7 @@ private theorem stageC_call_wp (Γ : Env) (m : Mem 64) (Q : Post [i64]) (X : XPo
     fun _ _ ⟨hr, hm⟩ => ?_, fun _ _ _ _ hf => hf.elim⟩
   rw [hr, hm]
   exact stageC_leaf_wp Γ m Q X (.add i64) (.imm k) target k [⟨i64, x⟩] (.inr rfl)
-    (by simpa [Ty.hasFloat, OpCode.wp, lift2] using hpost)
+    (by dsimp only [OpCode.wp, Ty.hasFloat, lift2]; exact hpost)
 
 /-- All kernels satisfy their operational specifications under `stageCEnv`. -/
 theorem stageC_moduleOk : ModuleOk stageCEnv stageCMod := by
@@ -192,9 +192,9 @@ theorem stageC_moduleOk : ModuleOk stageCEnv stageCMod := by
          first
          | exact stageC_call_wp stageCEnv m Q X _ x _ _ ⟨rfl, rfl⟩ hΓ
          | exact stageC_leaf_wp stageCEnv m Q X _ _ x x [] (.inl ⟨rfl, rfl⟩)
-             (by simpa [Ty.hasFloat, OpCode.wp, lift2] using hΓ)
+             (by dsimp only [OpCode.wp, Ty.hasFloat, lift2]; exact hΓ)
          | exact stageC_leaf_wp stageCEnv m Q X _ _ x _ [] (.inr rfl)
-             (by simpa [Ty.hasFloat, OpCode.wp, lift2] using hΓ))
+             (by dsimp only [OpCode.wp, Ty.hasFloat, lift2]; exact hΓ))
 
 /-! ## 4. Verified Host Layout & Concrete Machine Semantics -/
 
