@@ -132,7 +132,10 @@ def dummyGuestPkg : AriscaWasmGuestPkg where
   mem_topo := dummy_mem_topo
   disj_host := dummy_disj
 
-@[interp_realization] def dummyInterpReal : InterpRealization (ariscaWasmUnit dummyGuestPkg) :=
+def dummyAriscaWasmUnit : QbeUnit :=
+  ariscaWasmUnit dummyGuestPkg
+
+@[interp_realization] def dummyInterpReal : InterpRealization dummyAriscaWasmUnit :=
   ariscaInterpRealOf dummyGuestPkg
 
 def dummyProcTier0 : NativeProc :=

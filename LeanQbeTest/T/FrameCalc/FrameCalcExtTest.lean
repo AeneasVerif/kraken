@@ -282,7 +282,7 @@ theorem fjoin0_and_tac_mode_test (Γ : Env) (Q : Post [i64]) (X : XPost)
   fjoin0 fun m' => m' = m
   · sym =>
       fsteps
-      tactic => simp_all
+      tactic => simp_all [vals]
   · fjump
     rfl
 
@@ -305,7 +305,7 @@ theorem fjoin_seq_test (Γ : Env) (Q : Post [i64]) (X : XPost)
     fjoin_seq (fun (y : Tup Val [i64]) m1 => y.1 = x ∧ m1 = m)
       (fun (y : Tup Val [i64]) (z : Tup Val [i64]) m2 => y.1 = x ∧ z.1 = x ∧ m2 = m)
     · fsteps
-      tactic => simp_all
+      tactic => simp_all [vals]
     · fsteps
       tactic => simp_all
     · fjump
