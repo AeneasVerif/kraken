@@ -961,6 +961,7 @@ public import LeanQbe.T.Examples.Cpc.Rare.Match
 public import LeanQbe.T.Examples.Cpc.Rare.Pat
 public import LeanQbe.T.Examples.Cpc.Rare.Rom
 public import LeanQbe.T.Examples.Cpc.Rare.Sem
+public import LeanQbe.T.Examples.Cpc.Rare.SemFold
 public import LeanQbe.T.Examples.Cpc.Rare.Tactics
 public import LeanQbe.T.Examples.Cpc.Ref.Check
 public import LeanQbe.T.Examples.Cpc.Ref.Replay
