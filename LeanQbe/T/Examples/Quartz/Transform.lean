@@ -413,24 +413,28 @@ private theorem unpackArrayWith_packArrayWith {t : QType}
       QType.unpackArrayWith unpackElem n (QType.packArrayWith packElem n v) = v
   | 0, .nil => rfl
   | n + 1, .cons hd tl => by
-      simp only [QType.packArrayWith, QType.unpackArrayWith, bv_extract_append_hi,
-        bv_extract_append_lo, hinv hd,
+      change QVec.cons
+        (unpackElem ((QType.packArrayWith packElem n tl ++ packElem hd).extractLsb' 0 t.size))
+        (QType.unpackArrayWith unpackElem n
+          ((QType.packArrayWith packElem n tl ++ packElem hd).extractLsb'
+            t.size (t.size * n))) = _
+      rw [bv_extract_append_lo, bv_extract_append_hi, hinv hd,
         unpackArrayWith_packArrayWith packElem unpackElem hinv n tl]
 
 mutual
   theorem QType.unpack_pack : (t : QType) → (v : t.interp) → t.unpack (t.pack v) = v
     | .bits _, _ => rfl
     | .pair a b, (x, y) => by
-        simp only [QType.pack, QType.unpack, QType.size]
+        dsimp only [QType.pack, QType.unpack, QType.size]
         rw [bv_extract_append_hi, bv_extract_append_lo,
             QType.unpack_pack a x, QType.unpack_pack b y]
     | .either a b, Sum.inl v => by
-        simp only [QType.pack, QType.unpack, QType.size,
-          bv_getLsbD_append_zero1, Bool.false_eq_true, ↓reduceIte]
+        dsimp only [QType.pack, QType.unpack, QType.size]
+        simp only [bv_getLsbD_append_zero1, Bool.false_eq_true, ↓reduceIte]
         rw [bv_extract_append_setWidth (Nat.le_max_left a.size b.size), QType.unpack_pack a v]
     | .either a b, Sum.inr v => by
-        simp only [QType.pack, QType.unpack, QType.size,
-          bv_getLsbD_append_one1, ↓reduceIte]
+        dsimp only [QType.pack, QType.unpack, QType.size]
+        simp only [bv_getLsbD_append_one1, ↓reduceIte]
         rw [bv_extract_append_setWidth (Nat.le_max_right a.size b.size), QType.unpack_pack b v]
     | .struct _ fs, v => QType.unpackStruct_packStruct fs v
     | .array t n, v => unpackArrayWith_packArrayWith t.pack t.unpack (QType.unpack_pack t) n v
@@ -440,7 +444,7 @@ mutual
       QType.unpackStruct fs (QType.packStruct fs v) = v
     | [], () => rfl
     | (_, t) :: rest, (v, vs) => by
-        simp only [QType.packStruct, QType.unpackStruct, QType.sizeStruct]
+        dsimp only [QType.packStruct, QType.unpackStruct, QType.sizeStruct]
         rw [bv_extract_append_hi, bv_extract_append_lo,
             QType.unpack_pack t v, QType.unpackStruct_packStruct rest vs]
 end
@@ -458,7 +462,9 @@ theorem QType.packedValid_pack (t : QType) (v : t.interp) :
   congrArg t.pack (QType.unpack_pack t v)
 
 theorem QType.pack_inj {t : QType} {v1 v2 : t.interp} (h : t.pack v1 = t.pack v2) : v1 = v2 := by
-  simpa only [QType.unpack_pack] using congrArg t.unpack h
+  have h' := congrArg t.unpack h
+  rw [QType.unpack_pack, QType.unpack_pack] at h'
+  exact h'
 
 private theorem packArrayWith_unpackArrayWith {t : QType}
     (packElem : t.interp → BitVec t.size)
@@ -468,21 +474,25 @@ private theorem packArrayWith_unpackArrayWith {t : QType}
       QType.packArrayWith packElem n (QType.unpackArrayWith unpackElem n bv) = bv
   | 0, _ => by bv_bit_grind
   | n + 1, bv => by
-      simp only [QType.unpackArrayWith, QType.packArrayWith,
-        packArrayWith_unpackArrayWith packElem unpackElem hinv n, hinv, bv_append_extract_hi_lo]
+      change QType.packArrayWith packElem n
+          (QType.unpackArrayWith unpackElem n (bv.extractLsb' t.size (t.size * n))) ++
+        packElem (unpackElem (bv.extractLsb' 0 t.size)) = bv
+      rw [packArrayWith_unpackArrayWith packElem unpackElem hinv n, hinv, bv_append_extract_hi_lo]
 
 mutual
   theorem QType.packedValid_of_hasNoPadding :
       {t : QType} → t.hasNoPadding = true → (bv : BitVec t.size) → t.PackedValid bv
     | .bits _, _, _ => rfl
     | .pair a b, h, bv => by
-        simp only [QType.hasNoPadding, Bool.and_eq_true] at h
+        dsimp only [QType.hasNoPadding] at h
+        rw [Bool.and_eq_true] at h
         unfold QType.PackedValid
-        simp only [QType.unpack, QType.pack]
+        dsimp only [QType.unpack, QType.pack]
         rw [QType.packedValid_of_hasNoPadding h.1, QType.packedValid_of_hasNoPadding h.2]
         exact bv_append_extract_hi_lo bv
     | .either a b, h, bv => by
-        simp only [QType.hasNoPadding, Bool.and_eq_true, beq_iff_eq] at h
+        dsimp only [QType.hasNoPadding] at h
+        simp only [Bool.and_eq_true, beq_iff_eq] at h
         rcases h with ⟨⟨hsz, ha⟩, hb⟩
         unfold QType.PackedValid; dsimp only [QType.unpack, QType.size] at bv ⊢
         split <;> dsimp only [QType.pack]
@@ -499,8 +509,9 @@ mutual
       QType.packStruct fs (QType.unpackStruct fs bv) = bv
     | [], _, _ => BitVec.eq_of_getLsbD_eq fun _ hi => nomatch hi
     | (_, t) :: rest, h, bv => by
-        simp only [QType.hasNoPaddingStruct, Bool.and_eq_true] at h
-        simp only [QType.unpackStruct, QType.packStruct]
+        dsimp only [QType.hasNoPaddingStruct] at h
+        rw [Bool.and_eq_true] at h
+        dsimp only [QType.unpackStruct, QType.packStruct]
         rw [QType.packedValid_of_hasNoPadding h.1, QType.packedValidStruct_of_hasNoPadding h.2]
         exact bv_append_extract_hi_lo bv
 end
@@ -509,9 +520,10 @@ end
 
 theorem QStruct.fieldNamesDistinct_iff_nodup :
     ∀ (fs : QStruct), QStruct.fieldNamesDistinct fs = true ↔ (fs.map Prod.fst).Nodup
-  | [] => by simp [QStruct.fieldNamesDistinct]
+  | [] => by dsimp only [QStruct.fieldNamesDistinct]; simp
   | (_, _) :: rest => by
-      simp [QStruct.fieldNamesDistinct, QStruct.fieldNamesDistinct_iff_nodup rest]; grind
+      dsimp only [QStruct.fieldNamesDistinct]
+      simp [QStruct.fieldNamesDistinct_iff_nodup rest]; grind
 
 /-! ### `QResetTree.toResetBits` Length -/
 
@@ -523,11 +535,11 @@ theorem bitsToResetBits_length {w : Nat} (bv : BitVec w) :
 mutual
   theorem QResetTree.toResetBits_length :
       {t : QType} → (r : QResetTree t) → r.toResetBits.length = t.size
-    | _, .det val => by simp [QResetTree.toResetBits]
-    | _, .undef t => by simp [QResetTree.toResetBits]
+    | _, .det val => by dsimp only [QResetTree.toResetBits]; exact bitsToResetBits_length _
+    | _, .undef t => by dsimp only [QResetTree.toResetBits]; exact List.length_replicate ..
     | _, .pair ra rb => by
-        simp only [QResetTree.toResetBits, List.length_append, QType.size,
-          ra.toResetBits_length, rb.toResetBits_length]
+        dsimp only [QResetTree.toResetBits, QType.size]
+        rw [List.length_append, ra.toResetBits_length, rb.toResetBits_length]
         omega
     | _, .struct _ rfs => QResetFields.toResetBits_length rfs
     | _, .array elems => QResetArray.toResetBits_length elems
@@ -537,8 +549,9 @@ mutual
       (QResetFields.toResetBits rfs).length = QType.sizeStruct fs
     | [], .nil => rfl
     | (_, _) :: _, .cons hd tl => by
-        simp only [QResetFields.toResetBits, List.length_append, QType.sizeStruct,
-          hd.toResetBits_length, QResetFields.toResetBits_length tl]
+        change (QResetFields.toResetBits tl ++ hd.toResetBits).length = _
+        dsimp only [QType.sizeStruct]
+        rw [List.length_append, hd.toResetBits_length, QResetFields.toResetBits_length tl]
         omega
 
   theorem QResetArray.toResetBits_length {t : QType} :
@@ -546,8 +559,9 @@ mutual
       (QResetArray.toResetBits elems).length = t.size * n
     | 0, .nil => rfl
     | _ + 1, .cons hd tl => by
-        simp only [QResetArray.toResetBits, List.length_append,
-          hd.toResetBits_length, QResetArray.toResetBits_length tl, Nat.mul_succ]
+        change (hd.toResetBits ++ QResetArray.toResetBits tl).length = _
+        rw [List.length_append, hd.toResetBits_length, QResetArray.toResetBits_length tl,
+          Nat.mul_succ]
         omega
 end
 
@@ -562,18 +576,20 @@ theorem QExpr.interp_rmap
   | _, .const c => hf (.const c)
   | _, .var x => hf (.var x)
   | _, .get p r idx => by
-      simp only [QExpr.rmap, hf, QExpr.interp, QExpr.interp_rmap f hf r,
-        QExpr.interp_rmap f hf idx]
+      dsimp only [QExpr.rmap]; rw [hf]; dsimp only [QExpr.interp]
+      rw [QExpr.interp_rmap f hf r, QExpr.interp_rmap f hf idx]
   | _, .unop op e1 => by
-      simp only [QExpr.rmap, hf, QExpr.interp, QExpr.interp_rmap f hf e1]
+      dsimp only [QExpr.rmap]; rw [hf]; dsimp only [QExpr.interp]
+      rw [QExpr.interp_rmap f hf e1]
   | _, .binop op e1 e2 => by
-      simp only [QExpr.rmap, hf, QExpr.interp, QExpr.interp_rmap f hf e1,
-        QExpr.interp_rmap f hf e2]
+      dsimp only [QExpr.rmap]; rw [hf]; dsimp only [QExpr.interp]
+      rw [QExpr.interp_rmap f hf e1, QExpr.interp_rmap f hf e2]
   | _, .ite c a b => by
-      simp only [QExpr.rmap, hf, QExpr.interp, QExpr.interp_rmap f hf c,
-        QExpr.interp_rmap f hf a, QExpr.interp_rmap f hf b]
+      dsimp only [QExpr.rmap]; rw [hf]; dsimp only [QExpr.interp]
+      rw [QExpr.interp_rmap f hf c, QExpr.interp_rmap f hf a, QExpr.interp_rmap f hf b]
   | _, .call fnv arg => by
-      simp only [QExpr.rmap, hf, QExpr.interp, QExpr.interp_rmap f hf arg]
+      dsimp only [QExpr.rmap]; rw [hf]; dsimp only [QExpr.interp]
+      rw [QExpr.interp_rmap f hf arg]
 
 theorem QEExpr.interp_rmap
     (fe : ∀ {t : QType}, QExpr QType.interp QType.interpFn t →
@@ -585,24 +601,31 @@ theorem QEExpr.interp_rmap
     ∀ {t : QType} (e : QEExpr QType.interp QType.interpFn t),
       (QEExpr.rmap fe fee e).interp = e.interp
   | _, .ret e => by
-      simp only [QEExpr.rmap, hfee, QEExpr.interp, QExpr.interp_rmap fe hfe e]
+      dsimp only [QEExpr.rmap]; rw [hfee]; dsimp only [QEExpr.interp]
+      exact QExpr.interp_rmap fe hfe e
   | _, .letE h a body => by
-      simp only [QEExpr.rmap, hfee, QEExpr.interp, QExpr.interp_rmap fe hfe a]
+      dsimp only [QEExpr.rmap]; rw [hfee]; dsimp only [QEExpr.interp]
+      rw [QExpr.interp_rmap fe hfe a]
       exact QEExpr.interp_rmap fe fee hfe hfee (body a.interp)
   | _, .bind h a body => by
-      simp only [QEExpr.rmap, hfee, QEExpr.interp, QEExpr.interp_rmap fe fee hfe hfee a]
+      dsimp only [QEExpr.rmap]; rw [hfee]; dsimp only [QEExpr.interp]
+      rw [QEExpr.interp_rmap fe fee hfe hfee a]
       exact QEExpr.interp_rmap fe fee hfe hfee (body a.interp)
   | _, .ite c a b => by
-      simp only [QEExpr.rmap, hfee, QEExpr.interp, QExpr.interp_rmap fe hfe c,
-        QEExpr.interp_rmap fe fee hfe hfee a, QEExpr.interp_rmap fe fee hfe hfee b]
+      dsimp only [QEExpr.rmap]; rw [hfee]; dsimp only [QEExpr.interp]
+      rw [QExpr.interp_rmap fe hfe c, QEExpr.interp_rmap fe fee hfe hfee a,
+        QEExpr.interp_rmap fe fee hfe hfee b]
   | _, .case s onL onR => by
-      simp only [QEExpr.rmap, hfee, QEExpr.interp, QExpr.interp_rmap fe hfe s]
+      dsimp only [QEExpr.rmap]; rw [hfee]
+      conv => lhs; unfold QEExpr.interp
+      conv => rhs; unfold QEExpr.interp
+      rw [QExpr.interp_rmap fe hfe s]
       cases s.interp with
       | inl v => exact QEExpr.interp_rmap fe fee hfe hfee (onL v)
       | inr v => exact QEExpr.interp_rmap fe fee hfe hfee (onR v)
   | _, .upd p idx s v => by
-      simp only [QEExpr.rmap, hfee, QEExpr.interp, QExpr.interp_rmap fe hfe idx,
-        QExpr.interp_rmap fe hfe s, QExpr.interp_rmap fe hfe v]
+      dsimp only [QEExpr.rmap]; rw [hfee]; dsimp only [QEExpr.interp]
+      rw [QExpr.interp_rmap fe hfe idx, QExpr.interp_rmap fe hfe s, QExpr.interp_rmap fe hfe v]
 
 theorem QFns.interp_rmap
     (fe : ∀ {t : QType}, QExpr QType.interp QType.interpFn t →
@@ -619,23 +642,24 @@ theorem QFns.interp_rmap
     ∀ (fs : QFns QType.interp QType.interpFn a b) (x : a.interp),
       (QFns.rmap fe fee ffns fs).interp x = fs.interp x
   | .letFn fnH argH body cont, x => by
-      simp only [QFns.rmap, hffns, QFns.interp]
+      dsimp only [QFns.rmap]; rw [hffns]; dsimp only [QFns.interp]
       have hfun : (fun v => (QEExpr.rmap fe fee (body v)).interp) = (fun v => (body v).interp) :=
         funext fun v => QEExpr.interp_rmap fe fee hfe hfee (body v)
       rw [hfun]
       exact QFns.interp_rmap fe fee ffns hfe hfee hffns (cont (fun v => (body v).interp)) x
   | .retFn fnH argH body, x => by
-      simp only [QFns.rmap, hffns, QFns.interp]
+      dsimp only [QFns.rmap]; rw [hffns]; dsimp only [QFns.interp]
       exact QEExpr.interp_rmap fe fee hfe hfee (body x)
 
 theorem interp_unapp0l {t : QType} (e : QExpr QType.interp QType.interpFn t) :
     (QExpr.unapp0l e).interp = e.interp := by
   cases e with
-  | binop op _ _ =>
+  | binop op e1 e2 =>
       cases op with
-      | @app n _ =>
+      | @app n m =>
           cases n
-          · simp only [QExpr.unapp0l, QExpr.interp, QUnop.interp, QBinop.interp]; bv_bit_grind
+          · change e2.interp.setWidth (0 + m) = (e2.interp ++ e1.interp).cast (Nat.add_comm m 0)
+            bv_bit_grind
           · rfl
       | _ => rfl
   | _ => rfl
@@ -643,11 +667,12 @@ theorem interp_unapp0l {t : QType} (e : QExpr QType.interp QType.interpFn t) :
 theorem interp_unapp0r {t : QType} (e : QExpr QType.interp QType.interpFn t) :
     (QExpr.unapp0r e).interp = e.interp := by
   cases e with
-  | binop op _ _ =>
+  | binop op e1 e2 =>
       cases op with
-      | @app _ m =>
+      | @app n m =>
           cases m
-          · simp only [QExpr.unapp0r, QExpr.interp, QUnop.interp, QBinop.interp]; bv_bit_grind
+          · change e1.interp.setWidth (n + 0) = (e2.interp ++ e1.interp).cast (Nat.add_comm 0 n)
+            bv_bit_grind
           · rfl
       | _ => rfl
   | _ => rfl
@@ -658,8 +683,8 @@ theorem interp_unresizesame {t : QType} (e : QExpr QType.interp QType.interpFn t
   | unop op _ =>
       cases op with
       | resize signed =>
-          simp only [QExpr.unresizesame]; split
-          · next h => subst h; cases signed <;> simp [QExpr.interp, QUnop.interp]
+          dsimp only [QExpr.unresizesame]; split
+          · next h => subst h; cases signed <;> dsimp only [QExpr.interp, QUnop.interp] <;> simp
           · rfl
       | _ => rfl
   | _ => rfl
@@ -704,7 +729,9 @@ private theorem structDrop_snd :
           ((List.append_assoc l [(n, t)] r).symm ▸ v)
   | [], _, _, _, (_, _) => rfl
   | (n0, t0) :: l', n, t, r, (v0, rest) => by
-      simp only [QType.structDrop, List.cons_append]
+      dsimp only [QType.structDrop]
+      simp only [List.cons_append]
+      dsimp only [QType.structDrop]
       have h := ndrec_cons_snd (n0 := n0) (t0 := t0)
         (List.append_assoc ((n0, t0) :: l') [(n, t)] r).symm
         (List.append_assoc l' [(n, t)] r).symm (v0, rest)
@@ -714,10 +741,10 @@ private theorem structDrop_snd :
 private theorem getD_sliceFrom {α : Type} (d : α) {n : Nat} (v : QVec α n) :
     ∀ (k off j : Nat), j < k → (v.sliceFrom d off k).getD d j = v.getD d (off + j)
   | 0, _, _, h => absurd h (Nat.not_lt_zero _)
-  | _ + 1, off, 0, _ => by simp [QVec.sliceFrom]
+  | _ + 1, off, 0, _ => by dsimp only [QVec.sliceFrom, QVec.getD]; rw [Nat.add_zero]
   | k + 1, off, j + 1, h => by
-      simp only [QVec.sliceFrom, QVec.getD_cons_succ]
-      rw [getD_sliceFrom d v k (off + 1) j (Nat.lt_of_succ_lt_succ h)]
+      dsimp only [QVec.sliceFrom]
+      rw [QVec.getD_cons_succ, getD_sliceFrom d v k (off + 1) j (Nat.lt_of_succ_lt_succ h)]
       congr 1
       omega
 
@@ -752,9 +779,12 @@ private theorem interp_eexpr_packArrayWith {t : QType}
   | off, k' + 1, hle => by
       have hmod : off % 2 ^ QType.indexWidth n = off :=
         Nat.mod_eq_of_lt (lt_two_pow_indexWidth (by omega))
-      simp only [QEExpr.packArrayWith, QEExpr.interp, castBits_interp, QExpr.interp, QBinop.interp,
-        hpack, interp_eexpr_packArrayWith packElem hpack n e (off + 1) k' (by omega),
-        QPath.get, BitVec.toNat_ofNat, hmod, QVec.sliceFrom, QType.packArrayWith]
+      dsimp only [QEExpr.packArrayWith, QEExpr.interp]
+      rw [castBits_interp]
+      dsimp only [QExpr.interp, QBinop.interp]
+      rw [hpack, interp_eexpr_packArrayWith packElem hpack n e (off + 1) k' (by omega)]
+      dsimp only [QExpr.interp, QPath.get, QVec.sliceFrom, QType.packArrayWith]
+      rw [BitVec.toNat_ofNat, hmod]
       exact cast_comm_app _ _
 
 mutual
@@ -763,20 +793,25 @@ mutual
       (QEExpr.pack t e).interp = t.pack e.interp
     | .bits _, _ => rfl
     | .pair a b, e => by
-        simp only [QEExpr.pack, QEExpr.interp, QType.size, castBits_interp, QExpr.interp,
-          QBinop.interp, interp_eexpr_pack a, interp_eexpr_pack b, QType.pack]
+        dsimp only [QEExpr.pack, QEExpr.interp, QType.size]
+        rw [castBits_interp]
+        dsimp only [QExpr.interp, QBinop.interp, QPath.get, QType.pack]
+        rw [interp_eexpr_pack a, interp_eexpr_pack b]
         exact cast_comm_app _ _
     | .either l r, e => by
-        simp only [QEExpr.pack, QEExpr.interp, QType.size]
-        cases e.interp <;> dsimp only <;>
-          simp only [castBits_interp, QExpr.interp, QUnop.interp, QBinop.interp,
-            interp_eexpr_pack l, interp_eexpr_pack r, QType.pack] <;>
-          exact cast_comm_app _ _
+        dsimp only [QEExpr.pack, QType.size]
+        conv => lhs; unfold QEExpr.interp
+        cases e.interp <;>
+          (dsimp only [QEExpr.interp]
+           rw [castBits_interp]
+           dsimp only [QExpr.interp, QUnop.interp, QBinop.interp, QType.pack]
+           rw [interp_eexpr_pack]
+           exact cast_comm_app _ _)
     | .struct name fs, e => interp_eexpr_packStruct name [] fs e
     | .array t n, e => by
         dsimp only [QEExpr.pack, QType.pack, QType.size]
-        simpa only [sliceFrom_zero_eq] using
-          interp_eexpr_packArrayWith (QEExpr.pack t) (interp_eexpr_pack t) n e 0 n (by omega)
+        rw [← sliceFrom_zero_eq t.default e.interp]
+        exact interp_eexpr_packArrayWith (QEExpr.pack t) (interp_eexpr_pack t) n e 0 n (by omega)
 
   theorem interp_eexpr_packStruct (name : String) (l : QStruct) :
       (r : QStruct) → (e : QExpr QType.interp QType.interpFn (.struct name (l ++ r))) →
@@ -784,11 +819,12 @@ mutual
         QType.packStruct r (QType.structDrop l e.interp)
     | [], _ => rfl
     | (n, t) :: fs', e => by
-        simp only [QEExpr.packStruct, QEExpr.interp, QType.sizeStruct]
+        dsimp only [QEExpr.packStruct, QEExpr.interp, QType.sizeStruct]
         rw [castBits_interp]
-        simp only [QExpr.interp, QBinop.interp, interp_eexpr_pack t,
-          interp_eexpr_packStruct name (l ++ [(n, t)]) fs', castStruct_interp,
-          QPath.get, QType.packStruct]
+        dsimp only [QExpr.interp, QBinop.interp]
+        rw [interp_eexpr_pack t, interp_eexpr_packStruct name (l ++ [(n, t)]) fs',
+          castStruct_interp]
+        dsimp only [QExpr.interp, QPath.get, QType.packStruct]
         rw [cast_comm_app, structDrop_fst l e.interp, structDrop_snd l e.interp]
         rfl
 end
