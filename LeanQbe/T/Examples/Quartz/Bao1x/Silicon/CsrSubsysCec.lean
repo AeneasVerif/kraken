@@ -98,10 +98,10 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Silicon.WholeChipInfra
 open LeanQbe.T.Examples.Quartz.Bao1x.Silicon.RMapBuilder
 
 def summaryJsonPath : String := "native_cec/results/csr_subsys_cec_summary.json"
-def netlistPath     : String := "../vex-sim/lib/netlist/vex-redacted-clean.v"
-def canonWrapPath   : String := "Cells/tsmc_seq_wrappers.v"
-def vsyncWrapPath   : String := "Cells/tsmc_seq_wrappers_vendor_sync.v"
-def flopTablePath   : String := "audit/flop_table.jsonl"
+def netlistPath     : String := ""
+def canonWrapPath   : String := defaultCanonWrappersPath
+def vsyncWrapPath   : String := defaultVsyncWrappersPath
+def flopTablePath   : String := ""
 
 def xbarModName  : String :=
   "axi_crossbar_1_3_20_20_1_1_0_1_0_1_0_1_0_1_0_1_0_0_0_0_0_15_2a_15_15_2a_152255"
@@ -911,10 +911,8 @@ def runCsrSubsysCec (maxJobs : Nat := 16) : IO UInt32 := do
   let tAll0 ← IO.monoMsNow
   IO.println "=== Clean V2 Closed-Loop 4,424-FF CSR Subsystem Parallel Native CEC ==="
 
-  let pinPath ← if ← System.FilePath.pathExists "PIN.json"
-    then pure "PIN.json" else pure "../lean_proof_q/PIN.json"
   let tLoad0 ← IO.monoMsNow
-  let ctx ← loadSiliconDesignCtx netlistPath canonWrapPath vsyncWrapPath flopTablePath pinPath
+  let ctx ← loadSiliconDesignCtx netlistPath canonWrapPath vsyncWrapPath flopTablePath ""
   let tLoad1 ← IO.monoMsNow
   let el ← elabCramAxiCsr4424 ctx
   IO.println (
@@ -1064,7 +1062,8 @@ def runCsrSubsysCec (maxJobs : Nat := 16) : IO UInt32 := do
     , ("max_rss_kib", Json.num (Nat.max posSum.maxRssKib mutMaxRss))
     , ("positive_shards", Json.arr (posSum.shards.map shardResultToJson))
     , ("mutant_shards", Json.arr (mutResults.map shardResultToJson)) ]
-  let fp := System.FilePath.mk summaryJsonPath
+  let outPath ← resolveNativeCecResultsPath "csr_subsys_cec_summary.json"
+  let fp := System.FilePath.mk outPath
   if let some parent := fp.parent then IO.FS.createDirAll parent
   IO.FS.writeFile fp (summaryJson.pretty 2 ++ "\n")
 
@@ -1074,7 +1073,7 @@ def runCsrSubsysCec (maxJobs : Nat := 16) : IO UInt32 := do
     s!"  FFs: {seenL.size}/4424 | Connected POs: {allPoIdxs.size} | Positive: " ++
       s!"{posSum.passedShards}/{posSum.totalShards} | Mutants: {mutPassed}/{mutResults.size} " ++
       s!"| Total wall: {totalWallMs}ms (posCEC={posSum.totalWallMs}ms, mutCEC={mutWallMs}ms)")
-  IO.println s!"  Summary JSON: {summaryJsonPath}"
+  IO.println s!"  Summary JSON: {outPath}"
   return if allPassed then 0 else 1
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CsrSubsysCec

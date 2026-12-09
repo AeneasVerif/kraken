@@ -248,11 +248,7 @@ structure FullChipIcgElab where
   domainAudit      : Array ClockDomainAuditEntry
 
 def elabFullCramAxi11548WithSramIcgs : IO FullChipIcgElab := do
-  let pinPath ← if ← System.FilePath.pathExists "PIN.json"
-    then pure "PIN.json" else pure "../lean_proof_q/PIN.json"
-  let ctx ← loadSiliconDesignCtx "../vex-sim/lib/netlist/vex-redacted-clean.v"
-    "Cells/tsmc_seq_wrappers.v" "Cells/tsmc_seq_wrappers_vendor_sync.v" "audit/flop_table.jsonl"
-      pinPath
+  let ctx ← loadSiliconDesignCtx
   let harness ← IO.ofExcept (buildCramAxiTopHarness ctx.rawDesign "H_cram_axi_11548")
   let designH ← IO.ofExcept (appendHarnessToDesign ctx.canonDesign tsmcLib harness.harnessVerilog)
   let (flatMod0, flatLib) ← IO.ofExcept (Hier.flattenDesign designH harness.harnessName tsmcLib {})
@@ -1527,7 +1523,9 @@ def isIrqGroup (lo hi : Nat) (p : List String) : Bool :=
 
 def runAll : IO UInt32 := do
   let tAll0 ← IO.monoMsNow
-  IO.FS.createDirAll "./native_cec/results"
+  let summaryPath ← resolveNativeCecResultsPath "baochip1x_whole_cec_summary.json"
+  if let some p := (System.FilePath.mk summaryPath).parent then
+    IO.FS.createDirAll p
   IO.println "=== [Baochip1xWholeCec] 100%-V2 Whole-Chip 11,548-FF + PO Native Silicon CEC ==="
 
   -- 1. Concurrently lower Gold `qBaochip1xSiliconWrap` + 6 mutants AND elaborate 11,548-FF
@@ -1777,12 +1775,12 @@ def runAll : IO UInt32 := do
     , ("total_checks", Json.num allRecs.size)
     , ("wall_ms", Json.num (tAll1 - tAll0))
     , ("checks", Json.arr (allRecs.map shardResultToJson)) ]
-  IO.FS.writeFile summaryOutPath (summaryJson.pretty 2 ++ "\n")
+  IO.FS.writeFile summaryPath (summaryJson.pretty 2 ++ "\n")
   IO.println (
     s!"\n=== Baochip1xWholeCec SUMMARY: {posPass}/{allPos.size} positive EQUIVALENT (rc=20, " ++
       s!"{verifiedFf}/11548 FF = 100.0%, {verifiedPo} connected POs), {mutPass}/{mutRes.size} " ++
       s!"cross-subsystem/PO mutants COUNTEREXAMPLE (rc=10) | wall_ms={tAll1 - tAll0} -> " ++
-      s!"{summaryOutPath} ===")
+      s!"{summaryPath} ===")
   return if allPassed then 0 else 1
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Silicon.Baochip1xWholeCec

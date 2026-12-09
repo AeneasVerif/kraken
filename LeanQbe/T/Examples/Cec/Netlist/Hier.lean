@@ -1658,9 +1658,17 @@ def elaborateGlueModule (topMod : NetModule) (subPls : List ModulePortLayout)
         | some tp => findPortSignal? decls inst.conns tp
         | none => .ok none
       let clkOrig ← traceClockSignalFast drvMap (drvMap.size + 2) {} clkSig spec.edgePol []
-      let (_, st1) := st.internSignal clkOrig.rootClock
+      let (rcNSig, st1) := st.internSignal clkOrig.rootClock
       let (_, st2) := st1.internSignal enSig
       st := match teSig? with | none => st2 | some ts => (st2.internSignal ts).2
+      match ← findPortSignal? decls inst.conns spec.gclkPin with
+      | none => pure ()
+      | some (.const _) =>
+        .error s!"ICG `{inst.instName}` output `.{spec.gclkPin}` cannot drive constant"
+      | some (.net gNb) =>
+        let (gid, st4) := st.internBit gNb
+        st := st4
+        drivers := drivers.push { outId := gid, expr := netSigToCombExpr rcNSig }
     | some (.dff _) => pure ()
     | some (.blackbox _) => .error s!"blackbox `{inst.cellType}` not supported in glue"
   for tf in report.flops do

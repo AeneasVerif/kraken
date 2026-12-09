@@ -454,6 +454,217 @@ def sanitizeIdent (s : String) : String :=
   String.ofList <| s.toList.map fun c =>
     if c.isAlphanum || c == '_' then c else '_'
 
+/-- Tie completely undriven module `output` port bits and undriven `SYNOPSYS_UNCONNECTED*` wires
+left body-less by Synopsys DC dead-logic pruning to constant `1'b0`, preserving strict drivenness
+for all live functional nets (`S5-13`). -/
+def tieDeadSynopsysOutputs (design : Array Hier.NetModule) (lib : CellLib) :
+    Array Hier.NetModule := Id.run do
+  let mut modOutPorts : Std.HashMap String (Std.HashSet String) := {}
+  for m in design do
+    let dt := buildDeclTable m.raw
+    let mut outs : Std.HashSet String := {}
+    for p in m.raw.ports do
+      if let some d := dt.get? p then
+        if d.dir == some .output then outs := outs.insert p
+    modOutPorts := modOutPorts.insert m.name outs
+  let mut outDesign : Array Hier.NetModule := Array.mkEmpty design.size
+  for m in design do
+    if m.raw.isBlackbox then
+      outDesign := outDesign.push m
+    else
+      let dt := buildDeclTable m.raw
+      let mut driven : Std.HashSet NetBit := {}
+      for a in m.raw.assigns do
+        if let .ok sigs := flattenExpr dt a.lhs then
+          for s in sigs do
+            if let .net nb := s then driven := driven.insert nb
+      for inst in m.raw.insts do
+        match lib.lookup inst.cellType with
+        | some (.comb spec) =>
+          for (outPin, _) in spec.outputs do
+            if let some (some e) := (inst.conns.find? (·.port == outPin)).map (·.expr) then
+              if let .ok sigs := flattenExpr dt e then
+                for s in sigs do
+                  if let .net nb := s then driven := driven.insert nb
+        | some (.icg spec) =>
+          if let some (some e) := (inst.conns.find? (·.port == spec.gclkPin)).map (·.expr) then
+            if let .ok sigs := flattenExpr dt e then
+              for s in sigs do
+                if let .net nb := s then driven := driven.insert nb
+        | some (.dff spec) =>
+          for lane in spec.lanes do
+            for pin in [lane.qPin] ++ lane.qnPin.toList do
+              if let some (some e) := (inst.conns.find? (·.port == pin)).map (·.expr) then
+                if let .ok sigs := flattenExpr dt e then
+                  for s in sigs do
+                    if let .net nb := s then driven := driven.insert nb
+        | some (.latch spec) =>
+          for pin in [spec.qPin] ++ spec.qnPin.toList do
+            if let some (some e) := (inst.conns.find? (·.port == pin)).map (·.expr) then
+              if let .ok sigs := flattenExpr dt e then
+                for s in sigs do
+                  if let .net nb := s then driven := driven.insert nb
+        | some (.blackbox spec) =>
+          for bp in spec.ports do
+            if bp.dir == .output then
+              if let some (some e) := (inst.conns.find? (·.port == bp.name)).map (·.expr) then
+                if let .ok sigs := flattenExpr dt e then
+                  for s in sigs do
+                    if let .net nb := s then driven := driven.insert nb
+        | none =>
+          let subOuts := modOutPorts.getD inst.cellType {}
+          for c in inst.conns do
+            if subOuts.contains c.port then
+              if let some e := c.expr then
+                if let .ok sigs := flattenExpr dt e then
+                  for s in sigs do
+                    if let .net nb := s then driven := driven.insert nb
+      let mut extraAssigns : Array AssignStmt := #[]
+      for d in m.raw.decls do
+        let isOut := d.dir == some .output
+        let isSynUnconn := d.dir.isNone && d.name.startsWith "SYNOPSYS_UNCONNECTED"
+        if isOut || isSynUnconn then
+          for b in d.indices do
+            let nb : NetBit := { name := d.name, bit := if d.range.isSome then b else 0 }
+            if !driven.contains nb then
+              driven := driven.insert nb
+              let lhsE : Expr := if d.range.isSome then .bitSelect d.name b else .ident d.name
+              extraAssigns := extraAssigns.push { lhs := lhsE, rhs := .const [false] }
+      if extraAssigns.isEmpty then
+        outDesign := outDesign.push m
+      else
+        outDesign := outDesign.push
+          { m with raw := { m.raw with assigns := m.raw.assigns ++ extraAssigns.toList } }
+  return outDesign
+
+/-- Fail-closed functional-mode pruner for DFT scan-chain lockup latches (`LNQD`/`LHQD`):
+computes the exact backward cone of influence of all functional primary outputs, flop functional
+pins (`CLK`, `D`, `EN`, `RST`, `SET`, `SE`, plus `SI` whenever `SE` is NOT provably
+constant-inactive), ICG pins, and blackbox inputs. A `.latch` instance is replaced by a constant
+tie (`Q := 0`, `QN := 1`) **only** when none of its outputs appear in the functional COI; any
+latch reaching functional logic is kept untouched for strict `Lower.validateTransparentLatchEnable`
+checking (`S5-15`). -/
+def pruneDeadScanLockups (m : NetlistModule) (lib : CellLib) : Except String NetlistModule := do
+  let hasLatch := m.insts.any fun inst =>
+    match lib.lookup inst.cellType with | some (.latch _) => true | _ => false
+  if !hasLatch then return m
+  let decls ← validateModuleDecls m
+  let drvMap ← buildTraceDriverMap m lib
+  let fuel := drvMap.size + 2
+  let mut combDeps : Std.HashMap NetBit (Array NetBit) := {}
+  let addDeps (mp : Std.HashMap NetBit (Array NetBit)) (outNb : NetBit) (inNbs : Array NetBit) :
+      Std.HashMap NetBit (Array NetBit) :=
+    mp.insert outNb (mp.getD outNb #[] ++ inNbs)
+  for a in m.assigns do
+    let lhsSigs ← flattenExpr decls a.lhs
+    let rhsSigs ← flattenExpr decls a.rhs
+    for (l, r) in lhsSigs.zip rhsSigs do
+      if let (.net lnb, .net rnb) := (l, r) then
+        combDeps := addDeps combDeps lnb #[rnb]
+  let mut roots : Array NetBit := #[]
+  for p in m.ports do
+    if !isScanOutPort p then
+      if let some d := decls.get? p then
+        if d.dir == some .output then
+          for b in d.indices do
+            roots := roots.push { name := p, bit := if d.range.isSome then b else 0 }
+  let pushPin (arr : Array NetBit) (conns : List PortConn) (pin : String) :
+      Except String (Array NetBit) := do
+    match (conns.find? (·.port == pin)).bind (·.expr) with
+    | none => pure arr
+    | some e =>
+      let mut out := arr
+      for s in ← flattenExpr decls e do
+        if let .net nb := s then out := out.push nb
+      pure out
+  for inst in m.insts do
+    match lib.lookup inst.cellType with
+    | some (.comb spec) =>
+      let mut inNbs : Array NetBit := #[]
+      for inPin in spec.inputs do
+        inNbs ← pushPin inNbs inst.conns inPin
+      for (outPin, _) in spec.outputs do
+        if let some (some e) := (inst.conns.find? (·.port == outPin)).map (·.expr) then
+          for s in ← flattenExpr decls e do
+            if let .net onb := s then
+              combDeps := addDeps combDeps onb inNbs
+    | some (.latch spec) =>
+      let mut inNbs : Array NetBit := #[]
+      inNbs ← pushPin inNbs inst.conns spec.dPin
+      inNbs ← pushPin inNbs inst.conns spec.enPin
+      for outPin in [spec.qPin] ++ spec.qnPin.toList do
+        if let some (some e) := (inst.conns.find? (·.port == outPin)).map (·.expr) then
+          for s in ← flattenExpr decls e do
+            if let .net onb := s then
+              combDeps := addDeps combDeps onb inNbs
+    | some (.dff spec) =>
+      roots ← pushPin roots inst.conns spec.clkPin
+      for lane in spec.lanes do
+        roots ← pushPin roots inst.conns lane.dPin
+        if let some es := lane.en then roots ← pushPin roots inst.conns es.pin
+        if let some rp := lane.rst.pin then roots ← pushPin roots inst.conns rp
+        if let some pp := lane.preset.pin then roots ← pushPin roots inst.conns pp
+        if let some sc := lane.scan then
+          roots ← pushPin roots inst.conns sc.sePin
+          let seInactive ←
+            match ← findPortSignal? decls inst.conns sc.sePin with
+            | some seSig =>
+              match traceResetSignalFast drvMap fuel {} seSig sc.sePol with
+              | .ok orig =>
+                match orig.rootReset with
+                | .const b => pure (!orig.pol.isActive b)
+                | .net _ => pure false
+              | .error _ => pure false
+            | none => pure false
+          if !seInactive then
+            roots ← pushPin roots inst.conns sc.siPin
+    | some (.icg spec) =>
+      roots ← pushPin roots inst.conns spec.clkPin
+      roots ← pushPin roots inst.conns spec.enPin
+      if let some tp := spec.tePin then roots ← pushPin roots inst.conns tp
+    | some (.blackbox spec) =>
+      for bp in spec.ports do
+        if bp.dir == .input then
+          roots ← pushPin roots inst.conns bp.name
+    | none => pure ()
+  let mut live : Std.HashSet NetBit := {}
+  let mut stack := roots
+  while !stack.isEmpty do
+    let nb := stack.back!
+    stack := stack.pop
+    if !live.contains nb then
+      live := live.insert nb
+      for dep in combDeps.getD nb #[] do
+        if !live.contains dep then
+          stack := stack.push dep
+  let mut keptInsts : Array CellInst := Array.mkEmpty m.insts.length
+  let mut extraAssigns : Array AssignStmt := #[]
+  for inst in m.insts do
+    match lib.lookup inst.cellType with
+    | some (.latch spec) =>
+      let mut outNbs : Array (NetBit × Bool) := #[]
+      if let some (some e) := (inst.conns.find? (·.port == spec.qPin)).map (·.expr) then
+        for s in ← flattenExpr decls e do
+          if let .net nb := s then outNbs := outNbs.push (nb, false)
+      if let some qnPin := spec.qnPin then
+        if let some (some e) := (inst.conns.find? (·.port == qnPin)).map (·.expr) then
+          for s in ← flattenExpr decls e do
+            if let .net nb := s then outNbs := outNbs.push (nb, true)
+      if outNbs.any (fun (nb, _) => live.contains nb) then
+        keptInsts := keptInsts.push inst
+      else
+        for (nb, val) in outNbs do
+          let lhsE : Expr :=
+            match decls.get? nb.name with
+            | some d => if d.range.isSome then .bitSelect nb.name nb.bit else .ident nb.name
+            | none => .bitSelect nb.name nb.bit
+          extraAssigns := extraAssigns.push { lhs := lhsE, rhs := .const [val] }
+    | _ =>
+      keptInsts := keptInsts.push inst
+  if extraAssigns.isEmpty && keptInsts.size == m.insts.length then
+    return m
+  return { m with insts := keptInsts.toList, assigns := m.assigns ++ extraAssigns.toList }
+
 /-- Cut all `.blackbox` instances in `flatMod` (according to `flatLib`) into explicit module ports:
 - Blackbox outputs (`dir == .output`) become module **input** ports driving the connected nets.
 - Blackbox inputs (`dir == .input`) become module **output** ports driven by the blackbox input
@@ -517,12 +728,13 @@ def cutBlackboxes (flatMod : NetlistModule) (flatLib : CellLib) :
     | _ =>
       keptInsts := keptInsts.push inst
 
-  let cutMod : NetlistModule :=
+  let cutMod0 : NetlistModule :=
     { flatMod with
       ports := flatMod.ports ++ extraPorts.toList
       decls := flatMod.decls ++ extraDecls.toList
       assigns := flatMod.assigns ++ extraAssigns.toList
       insts := keptInsts.toList }
+  let cutMod ← pruneDeadScanLockups cutMod0 flatLib
   .ok (cutMod, cutMeta.toList)
 
 /-! ## 7. Complete Unit Harness Builder (`buildModuleHarness`) -/

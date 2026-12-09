@@ -538,6 +538,38 @@ endmodule
       bitsToList (c.outFn (bitsOfList [true]) st0) == [true, false, true, false]
   | .error _ => false
 
+-- Positive 4h: post-CTS clock buffer (`BUF`) downstream of an ICG (`ICG_POS`) satisfies
+-- `checkAllNetsDriven` cleanly without weakening `latch_icg_gated` rejection above.
+#guard
+  match parseAndLower "
+module icg_cts_buf_ok (input clk, input en, input d, output q);
+  wire gclk, gclk_buf;
+  ICG_POS u_icg (.CLK(clk), .EN(en), .TE(1'b0), .GCLK(gclk));
+  BUF u_cts (.A(gclk), .Y(gclk_buf));
+  DFF u_ff (.CLK(gclk_buf), .D(d), .Q(q), .QN());
+endmodule
+" with
+  | .ok lc => checkAllNetsDriven lc.elabNet && lc.toSeqCircuit.nReg == 1
+  | .error _ => false
+
+-- Positive 4i: multi-clock `lowerNetlistDomains` accepts a lockup latch gated by one of the
+-- module's ungated root clocks (`clk0` in `{clk0, clk1}`), while single-clock `lowerNetlist`
+-- rejects it and arbitrary/ICG enables remain rejected in multi-clock mode.
+#guard
+  match parseModule "
+module multiclock_lockup_ok (
+  input clk0, input clk1, input d0, input d1, output q0, output q1, output lq
+);
+  DFF u0 (.CLK(clk0), .D(d0), .Q(q0), .QN());
+  DFF u1 (.CLK(clk1), .D(d1), .Q(q1), .QN());
+  LOCKUP_LATCH_L u_l (.D(q0), .EN(clk0), .Q(lq), .QN());
+endmodule
+" with
+  | .ok m =>
+    !(lowerNetlist m genericCellLib).isOk &&
+      (lowerNetlistDomains m genericCellLib).isOk
+  | .error _ => false
+
 /-! ## 5. `S5-16`: Escaped-Identifier Isolation, Child Port Directions, & Conflicting Decls -/
 
 -- Positive & Non-Shorting 5a: top-level escaped `\u0/x ` MUST NOT collide with or short to

@@ -159,15 +159,137 @@ def currentPeakRssKb : IO Nat := do
         return digits.foldl (fun acc c => acc * 10 + (c.toNat - '0'.toNat)) 0
   return 0
 
+def defaultCanonWrappersPath : String :=
+  "LeanQbe/T/Examples/Quartz/Bao1x/Silicon/Cells/tsmc_seq_wrappers.v"
+
+def defaultVsyncWrappersPath : String :=
+  "LeanQbe/T/Examples/Quartz/Bao1x/Silicon/Cells/tsmc_seq_wrappers_vendor_sync.v"
+
+def trimTrailingSlash (s : String) : String :=
+  if s.endsWith "/" && s.length > 1 then (s.dropEnd 1).toString else s
+
+def firstExistingPath (cands : List String) : IO (Option String) := do
+  for p in cands do
+    if !p.isEmpty then
+      if ← System.FilePath.pathExists p then
+        return some p
+  return none
+
+def baoNetlistEnvBase : IO (Option String) := do
+  match ← IO.getEnv "BAOCHIP_NETLIST_DIR" with
+  | some d =>
+    let t := trimTrailingSlash d.trimAscii.toString
+    pure (if t.isEmpty then none else some t)
+  | none => pure none
+
+def resolveNetlistPath (override : String := "") : IO String := do
+  let mut cands : Array String := #[]
+  if !override.isEmpty then cands := cands.push override
+  if let some dir ← baoNetlistEnvBase then
+    if dir.endsWith ".v" then cands := cands.push dir
+    cands := cands.push s!"{dir}/vex-redacted-clean.v"
+  cands := cands.push "vex-redacted-clean.v"
+  cands := cands.push "../vex-sim/lib/netlist/vex-redacted-clean.v"
+  cands := cands.push "/tmp/bao1x_netlist/vex-redacted-clean.v"
+  if let some hit ← firstExistingPath cands.toList then
+    return hit
+  if let some dir ← baoNetlistEnvBase then
+    return if dir.endsWith ".v" then dir else s!"{dir}/vex-redacted-clean.v"
+  return if !override.isEmpty then override else "../vex-sim/lib/netlist/vex-redacted-clean.v"
+
+def resolveWrappersPath (override : String := "") (vendorSync : Bool := false) : IO String := do
+  let repoDefault := if vendorSync then defaultVsyncWrappersPath else defaultCanonWrappersPath
+  let legacyDefault :=
+    if vendorSync then "Cells/tsmc_seq_wrappers_vendor_sync.v" else "Cells/tsmc_seq_wrappers.v"
+  let mut cands : Array String := #[]
+  if !override.isEmpty then cands := cands.push override
+  cands := cands.push repoDefault
+  cands := cands.push legacyDefault
+  if let some hit ← firstExistingPath cands.toList then
+    return hit
+  return if !override.isEmpty then override else repoDefault
+
+def resolveFlopTablePath (override : String := "") : IO String := do
+  let mut cands : Array String := #[]
+  if !override.isEmpty then cands := cands.push override
+  if let some p ← IO.getEnv "BAOCHIP_FLOP_TABLE" then
+    cands := cands.push p.trimAscii.toString
+  if let some d ← IO.getEnv "BAOCHIP_AUDIT_DIR" then
+    cands := cands.push s!"{trimTrailingSlash d.trimAscii.toString}/flop_table.jsonl"
+  if let some dir ← baoNetlistEnvBase then
+    let base := if dir.endsWith ".v" then
+      ((System.FilePath.mk dir).parent.map (·.toString)).getD dir else dir
+    cands := cands.push s!"{base}/flop_table.jsonl"
+    cands := cands.push s!"{base}/audit/flop_table.jsonl"
+    cands := cands.push s!"{base}/../audit/flop_table.jsonl"
+    cands := cands.push s!"{base}/../../../lean_proof_q/audit/flop_table.jsonl"
+  cands := cands.push "LeanQbe/T/Examples/Quartz/Bao1x/Silicon/audit/flop_table.jsonl"
+  cands := cands.push "audit/flop_table.jsonl"
+  cands := cands.push "../lean_proof_q/audit/flop_table.jsonl"
+  if let some hit ← firstExistingPath cands.toList then
+    return hit
+  return if !override.isEmpty then override else "audit/flop_table.jsonl"
+
+def resolvePinJsonPath? (override : String := "") : IO (Option String) := do
+  let mut cands : Array String := #[]
+  if !override.isEmpty then cands := cands.push override
+  if let some p ← IO.getEnv "BAOCHIP_PIN_JSON" then
+    cands := cands.push p.trimAscii.toString
+  if let some dir ← baoNetlistEnvBase then
+    let base := if dir.endsWith ".v" then
+      ((System.FilePath.mk dir).parent.map (·.toString)).getD dir else dir
+    cands := cands.push s!"{base}/PIN.json"
+    cands := cands.push s!"{base}/../../../lean_proof_q/PIN.json"
+  cands := cands.push "PIN.json"
+  cands := cands.push "../lean_proof_q/PIN.json"
+  firstExistingPath cands.toList
+
+def resolveNativeCecBin (binName : String) (override : String := "") : IO String := do
+  let mut cands : Array String := #[]
+  if !override.isEmpty then cands := cands.push override
+  if let some d ← IO.getEnv "BAOCHIP_NATIVE_CEC_BIN_DIR" then
+    cands := cands.push s!"{trimTrailingSlash d.trimAscii.toString}/{binName}"
+  cands := cands.push s!"./native_cec/bin/{binName}"
+  cands := cands.push s!"../lean_proof_q/native_cec/ram_bin/{binName}"
+  cands := cands.push s!"../lean_proof_q/native_cec/bin/{binName}"
+  if let some dir ← baoNetlistEnvBase then
+    let base := if dir.endsWith ".v" then
+      ((System.FilePath.mk dir).parent.map (·.toString)).getD dir else dir
+    cands := cands.push s!"{base}/../../../lean_proof_q/native_cec/ram_bin/{binName}"
+    cands := cands.push s!"{base}/../../../lean_proof_q/native_cec/bin/{binName}"
+    cands := cands.push s!"{base}/../../../baochip_quartz/native_cec/bin/{binName}"
+  if let some hit ← firstExistingPath cands.toList then
+    return hit
+  return if !override.isEmpty then override else s!"./native_cec/bin/{binName}"
+
+def resolveNativeCecResultsDir (defaultDir : String := "native_cec/results") : IO String := do
+  match ← IO.getEnv "BAOCHIP_RESULTS_DIR" with
+  | some d =>
+    let t := trimTrailingSlash d.trimAscii.toString
+    pure (if t.isEmpty then defaultDir else t)
+  | none => pure defaultDir
+
+def resolveNativeCecResultsPath (fileName : String)
+    (defaultDir : String := "native_cec/results") : IO String := do
+  let dir ← resolveNativeCecResultsDir defaultDir
+  return s!"{dir}/{fileName}"
+
 def loadSiliconDesignCtx
-    (netlistPath : String := "../vex-sim/lib/netlist/vex-redacted-clean.v")
-    (canonWrappersPath : String := "Cells/tsmc_seq_wrappers.v")
-    (vsyncWrappersPath : String := "Cells/tsmc_seq_wrappers_vendor_sync.v")
-    (flopTablePath : String := "audit/flop_table.jsonl")
-    (pinJsonPath : String := "PIN.json") : IO SiliconDesignCtx := do
-  let pinTxt ← IO.FS.readFile pinJsonPath
-  let pinJson ← IO.ofExcept (Json.parse pinTxt)
-  let pinSha ← IO.ofExcept (pinJson.getObjValAs? String "pin")
+    (netlistPath : String := "")
+    (canonWrappersPath : String := defaultCanonWrappersPath)
+    (vsyncWrappersPath : String := defaultVsyncWrappersPath)
+    (flopTablePath : String := "")
+    (pinJsonPath : String := "") : IO SiliconDesignCtx := do
+  let netlistPath ← resolveNetlistPath netlistPath
+  let canonWrappersPath ← resolveWrappersPath canonWrappersPath false
+  let vsyncWrappersPath ← resolveWrappersPath vsyncWrappersPath true
+  let flopTablePath ← resolveFlopTablePath flopTablePath
+  let pinSha ← match ← resolvePinJsonPath? pinJsonPath with
+    | some pp =>
+      let pinTxt ← IO.FS.readFile pp
+      let pinJson ← IO.ofExcept (Json.parse pinTxt)
+      IO.ofExcept (pinJson.getObjValAs? String "pin")
+    | none => pure "unpinned"
   let nlSha ← sha256File netlistPath
   let cwSha ← sha256File canonWrappersPath
   let vwSha ← sha256File vsyncWrappersPath
@@ -204,8 +326,10 @@ def loadSiliconDesignCtx
         , subInsts := subs.toList
         , classifiedInsts := classified.toList }
     .ok out
-  let canonDesign ← IO.ofExcept (classifyModules (rawDesign.modules ++ cwParsed.modules))
-  let vsyncDesign ← IO.ofExcept (classifyModules (rawDesign.modules ++ vwParsed.modules))
+  let canonDesign0 ← IO.ofExcept (classifyModules (rawDesign.modules ++ cwParsed.modules))
+  let vsyncDesign0 ← IO.ofExcept (classifyModules (rawDesign.modules ++ vwParsed.modules))
+  let canonDesign := tieDeadSynopsysOutputs canonDesign0 tsmcLib
+  let vsyncDesign := tieDeadSynopsysOutputs vsyncDesign0 tsmcLib
   let flopTable ← IO.ofExcept (parseFlopTableJsonl ftSrc)
   return
     { pinSha := pinSha

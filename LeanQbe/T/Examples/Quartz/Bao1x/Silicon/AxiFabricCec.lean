@@ -537,9 +537,11 @@ def runFdCheck (tag kind : String) (expectedRc : UInt32)
   let some prob := fastBuildStepMiterProb gGold gImpl rm
     | throw <| IO.userError s!"[{tag}] fastBuildStepMiterProb failed"
   IO.FS.writeBinFile c2Path (fastEncodeCecProbBA prob)
-  let genOut ← IO.Process.output { cmd := sweepGenBin, args := #[c2Path, hPath, "-q"] }
+  let sweepCmd ← resolveNativeCecBin "cec_sweep_gen" sweepGenBin
+  let cecCmd ← resolveNativeCecBin "cec_pair_fd_cli" cecCliBin
+  let genOut ← IO.Process.output { cmd := sweepCmd, args := #[c2Path, hPath, "-q"] }
   let hintsArg := if genOut.exitCode == 0 then hPath else "-"
-  let out ← IO.Process.output { cmd := cecCliBin, args := #[gPath, iPath, rPath, hintsArg,
+  let out ← IO.Process.output { cmd := cecCmd, args := #[gPath, iPath, rPath, hintsArg,
     "--work-mb", "64"] }
   let (verdict, timeMs) := parseFdStdout out.exitCode out.stdout
   let expVerdict := if expectedRc == 20 then "EQUIVALENT" else "COUNTEREXAMPLE"
@@ -580,9 +582,10 @@ def elaborateAxiTarget (ctx : SiliconDesignCtx) (tag instPath modName : String)
 
 def runAll : IO UInt32 := do
   let t0 ← IO.monoMsNow
+  let resDir ← resolveNativeCecResultsDir
   IO.FS.createDirAll workDir
-  IO.FS.createDirAll "native_cec/results"
-  let ctx ← loadSiliconDesignCtx (pinJsonPath := "../lean_proof_q/PIN.json")
+  IO.FS.createDirAll resDir
+  let ctx ← loadSiliconDesignCtx
 
   let cbModName := "axi_crossbar_1_3_20_20_1_1_0_1_0_1_0_1_0_1_0_1_0_0_0_0_0_15_2a_15_15_2a_152255"
   let (huAdp,   repAdp,
