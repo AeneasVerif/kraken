@@ -29,4 +29,7 @@ lean_lib WholeChipAlign
 @[default_target]
 lean_lib WholeAttest
 
+@[default_target]
+lean_lib Sha256Attest
+
 lean_lib LiveWholeChip
