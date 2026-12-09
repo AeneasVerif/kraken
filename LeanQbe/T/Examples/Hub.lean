@@ -887,6 +887,7 @@ public import LeanQbe.T.Examples.Codecs.JsonProofs1
 public import LeanQbe.T.Examples.Codecs.JsonProofs2
 public import LeanQbe.T.Examples.Codecs.JsonSpec
 public import LeanQbe.T.Examples.Codecs.Program
+public import LeanQbe.T.Examples.Codecs.ProofKit
 public import LeanQbe.T.Examples.Codecs.Proofs
 public import LeanQbe.T.Examples.Codecs.ProofsCrc
 public import LeanQbe.T.Examples.Codecs.ProofsLz4
