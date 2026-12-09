@@ -928,17 +928,17 @@ private theorem lfk_atom_holds_of_acc_zero_int {ctx : Lean.Grind.Linarith.Contex
     {ts : List Linarith.LinTerm} {hkind : Linarith.HypKind} {a b : Int} {rel tight : Nat}
     (hrel : (rel = 0 ∧ a ≤ b) ∨ (rel = 1 ∧ a < b) ∨ (rel = 2 ∧ a = b))
     (htight :
-      (hkind = .le ∧ ((rel = 1 ∧ tight = 1) ∨ ((rel = 0 ∨ rel = 2) ∧ tight = 0))) ∨
+      (hkind = .le ∧ ((rel = 1 ∧ tight = 1) ∨ ((rel = 0 ∨ rel = 1 ∨ rel = 2) ∧ tight = 0))) ∨
       (hkind = .lt ∧ rel = 1 ∧ tight = 0) ∨
       (hkind = .eq ∧ rel = 2 ∧ tight = 0))
     (hden : Linarith.denoteTerms ctx ts = (if tight = 1 then (1 : Int) else 0) + a - b) :
     Linarith.LinHyp.holds ctx ⟨hkind, ts⟩ := by
   unfold Linarith.LinHyp.holds
-  rcases htight with ⟨rfl, ⟨rfl, rfl⟩ | ⟨h02, rfl⟩⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩
+  rcases htight with ⟨rfl, ⟨rfl, rfl⟩ | ⟨h012, rfl⟩⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩
   · rcases hrel with ⟨h, _⟩ | ⟨_, hlt⟩ | ⟨h, _⟩ <;> try omega
     rw [hden]; simp; omega
-  · rcases h02 with rfl | rfl <;> (
-      rcases hrel with ⟨h, hle⟩ | ⟨h, _⟩ | ⟨h, heq⟩ <;> try omega
+  · rcases h012 with rfl | rfl | rfl <;> (
+      rcases hrel with ⟨h, hle⟩ | ⟨h, hlt⟩ | ⟨h, heq⟩ <;> try omega
       all_goals (rw [hden]; simp; omega))
   · rcases hrel with ⟨h, _⟩ | ⟨_, hlt⟩ | ⟨h, _⟩ <;> try omega
     rw [hden]; simp; omega
@@ -950,19 +950,20 @@ private theorem lfk_atom_holds_of_acc_zero_real {R : Type} [RealField R]
     {ts : List Linarith.LinTerm} {hkind : Linarith.HypKind} {a b : R} {rel : Nat}
     (hrel : (rel = 0 ∧ a ≤ b) ∨ (rel = 1 ∧ a < b) ∨ (rel = 2 ∧ a = b))
     (hmatch :
-      (hkind = .le ∧ (rel = 0 ∨ rel = 2)) ∨
+      (hkind = .le ∧ (rel = 0 ∨ rel = 1 ∨ rel = 2)) ∨
       (hkind = .lt ∧ rel = 1) ∨
       (hkind = .eq ∧ rel = 2))
     (hden : Linarith.denoteTerms ctx ts = a - b) :
     Linarith.LinHyp.holds ctx ⟨hkind, ts⟩ := by
   unfold Linarith.LinHyp.holds
-  rcases hmatch with ⟨rfl, rfl | rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-  · rcases hrel with ⟨_, hle⟩ | ⟨h, _⟩ | ⟨h, _⟩ <;> try omega
+  rcases hmatch with ⟨rfl, hr⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+  · have hle : a ≤ b := by
+      rcases hr with rfl | rfl | rfl <;> rcases hrel with ⟨_, h⟩ | ⟨_, h⟩ | ⟨_, h⟩ <;>
+        first | exact h | exact Std.le_of_lt h |
+          (rw [h]; exact Std.IsPreorder.le_refl _) | omega
     rw [hden]
     have h := Lean.Grind.OrderedAdd.add_le_left hle (-b)
     rwa [← Lean.Grind.AddCommGroup.sub_eq_add_neg, Lean.Grind.AddCommGroup.add_neg_cancel] at h
-  · rcases hrel with ⟨h, _⟩ | ⟨h, _⟩ | ⟨_, heq⟩ <;> try omega
-    rw [hden, heq, Lean.Grind.AddCommGroup.sub_self]; exact Std.IsPreorder.le_refl 0
   · rcases hrel with ⟨h, _⟩ | ⟨_, hlt⟩ | ⟨h, _⟩ <;> try omega
     rw [hden]
     have h := Lean.Grind.OrderedAdd.add_lt_left hlt (-b)
@@ -1394,7 +1395,7 @@ private theorem match_atom_finish_holds {d : DagView} {vmapTids : List UInt32}
       (nr.op = NodeOp.eq.toUInt16 ∧ effNeg = false ∧ rel = 2 ∧ aTid = nr.a0 ∧ bTid = nr.a1))
     (htight01 : tight = 0 ∨ (tight = 1 ∧ isIntAtom = true))
     (htightOk :
-      (h.kind = .le ∧ ((rel = 1 ∧ tight = 1) ∨ ((rel = 0 ∨ rel = 2) ∧ tight = 0))) ∨
+      (h.kind = .le ∧ ((rel = 1 ∧ tight = 1) ∨ ((rel = 0 ∨ rel = 1 ∨ rel = 2) ∧ tight = 0))) ∨
       (h.kind = .lt ∧ rel = 1 ∧ tight = 0) ∨
       (h.kind = .eq ∧ rel = 2 ∧ tight = 0))
     (hsum : MatchAccEvalEq d vmapTids arithSort tight aTid bTid acc4 h.terms) :
@@ -1457,11 +1458,11 @@ private theorem match_atom_finish_holds {d : DagView} {vmapTids : List UInt32}
         have hrel := order_rel_of_cmp (fun {x y} => Std.not_le) (fun {x y} => Std.not_lt)
           (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
           (by decide) (by decide) (by decide) (by decide) hcmp hAtom
-        have hmatchR : (h.kind = .le ∧ (rel = 0 ∨ rel = 2)) ∨
+        have hmatchR : (h.kind = .le ∧ (rel = 0 ∨ rel = 1 ∨ rel = 2)) ∨
             (h.kind = .lt ∧ rel = 1) ∨ (h.kind = .eq ∧ rel = 2) := by
-          rcases htightOk with ⟨hk, ⟨_, ht1⟩ | ⟨hr02, _⟩⟩ | ⟨hk, hr1, _⟩ | ⟨hk, hr2, _⟩
+          rcases htightOk with ⟨hk, ⟨_, ht1⟩ | ⟨hr012, _⟩⟩ | ⟨hk, hr1, _⟩ | ⟨hk, hr2, _⟩
           · omega
-          · exact Or.inl ⟨hk, hr02⟩
+          · exact Or.inl ⟨hk, hr012⟩
           · exact Or.inr (Or.inl ⟨hk, hr1⟩)
           · exact Or.inr (Or.inr ⟨hk, hr2⟩)
         rw [← hη]; exact lfk_atom_holds_of_acc_zero_real hrel hmatchR hden
@@ -1707,31 +1708,30 @@ local macro "step_match_lfk_tight" hypBs:ident "," hkDec:ident "," h:ident ","
           rw [← hkindNat]; exact congrArg BitVec.toNat (of_decide_eq_true hk0B)
         rw [h0] at $hkDec:ident; exact (Option.some.inj $hkDec).symm
       refine wp_fwd_grp_P (fun xs h' => by c0_hfast_nobound; exact $hJtight xs h') fun _ hJt0 => ?_
-      refine wp_join_grp_mem (fun _ => True)
-        (fun _ _ => by
-          c0_hstraight; refine wp_jnz_split' (fun _ => ?_) (fun hr0B => ?_)
-          · c0_hstraight
-            refine wp_jnz_split' (fun _ => by c0_hfast_nobound; exact $hret0_m)
-              (fun hr2B => by
-                c0_hfast_nogrp_nobound
-                have hr2 : ($relBv).toNat = 2 := congrArg BitVec.toNat (bne_eq_false_iff_eq.mp hr2B)
-                exact hJt0 (0#32, ()) ⟨Or.inl rfl, Or.inl rfl,
-                  Or.inl ⟨hkLe, Or.inr ⟨Or.inr hr2, rfl⟩⟩⟩)
-          · c0_hfast_nogrp_nobound
-            have hr0 : ($relBv).toNat = 0 := congrArg BitVec.toNat (bne_eq_false_iff_eq.mp hr0B)
-            exact hJt0 (0#32, ()) ⟨Or.inl rfl, Or.inl rfl,
-              Or.inl ⟨hkLe, Or.inr ⟨Or.inl hr0, rfl⟩⟩⟩)
-        (fun _ hJfall => ?_)
-      c0_hstraight
-      refine wp_jnz_split' (fun hr1B => ?_)
-        (fun _ => by c0_hfast_nogrp_nobound; exact hJfall () trivial)
-      c0_hstraight
-      refine wp_jnz_split' (fun hii1B => ?_)
-        (fun _ => by c0_hfast_nogrp_nobound; exact hJfall () trivial)
-      c0_hfast_nogrp_nobound
-      have hr1 : ($relBv).toNat = 1 := congrArg BitVec.toNat (of_decide_eq_true hr1B)
-      have hii1 : $isIntAtom = true := beq_iff_eq.mpr (of_decide_eq_true hii1B)
-      exact hJt0 (1#32, ()) ⟨Or.inr rfl, Or.inr ⟨rfl, hii1⟩, Or.inl ⟨hkLe, Or.inl ⟨hr1, rfl⟩⟩⟩
+      c0_hstraight; refine wp_jnz_split' (fun hr1B => ?_) (fun _ => ?_)
+      · refine wp_fwd_grp_P (fun xs h' => by c0_hfast_nobound; exact hJt0 xs h') fun _ hJt1 => ?_
+        c0_hstraight; refine wp_jnz_split' (fun hii1B => ?_) (fun _ => ?_)
+        · c0_hfast_nogrp_nobound
+          have hr1 : ($relBv).toNat = 1 := congrArg BitVec.toNat (of_decide_eq_true hr1B)
+          have hii1 : $isIntAtom = true := beq_iff_eq.mpr (of_decide_eq_true hii1B)
+          exact hJt1 (1#32, ()) ⟨Or.inr rfl, Or.inr ⟨rfl, hii1⟩, Or.inl ⟨hkLe, Or.inl ⟨hr1, rfl⟩⟩⟩
+        · c0_hfast_nogrp_nobound
+          have hr1 : ($relBv).toNat = 1 := congrArg BitVec.toNat (of_decide_eq_true hr1B)
+          exact hJt1 (0#32, ()) ⟨Or.inl rfl, Or.inl rfl,
+            Or.inl ⟨hkLe, Or.inr ⟨Or.inr (Or.inl hr1), rfl⟩⟩⟩
+      · c0_hstraight; refine wp_jnz_split' (fun _ => ?_) (fun hr0B => ?_)
+        · c0_hstraight
+          refine wp_jnz_split' (fun _ => by c0_hfast_nobound; exact $hret0_m)
+            (fun hr2B => by
+              c0_hfast_nogrp_nobound
+              have hr2 : ($relBv).toNat = 2 :=
+                congrArg BitVec.toNat (bne_eq_false_iff_eq.mp hr2B)
+              exact hJt0 (0#32, ()) ⟨Or.inl rfl, Or.inl rfl,
+                Or.inl ⟨hkLe, Or.inr ⟨Or.inr (Or.inr hr2), rfl⟩⟩⟩)
+        · c0_hfast_nogrp_nobound
+          have hr0 : ($relBv).toNat = 0 := congrArg BitVec.toNat (bne_eq_false_iff_eq.mp hr0B)
+          exact hJt0 (0#32, ()) ⟨Or.inl rfl, Or.inl rfl,
+            Or.inl ⟨hkLe, Or.inr ⟨Or.inl hr0, rfl⟩⟩⟩
     · refine wp_join_grp_mem
         (fun _ => (($h).kind = .lt ∧ ($relBv).toNat = 1) ∨ (($h).kind = .eq ∧ ($relBv).toNat = 2))
         (fun _ h' => by
@@ -2006,7 +2006,8 @@ public theorem cpc_match_lfk_atom_wp (Γ : Env)
             (fun (tightBv, ()) => (tightBv = 0#32 ∨ tightBv = 1#32) ∧
               (tightBv.toNat = 0 ∨ (tightBv.toNat = 1 ∧ isIntAtom = true)) ∧
               ((h.kind = .le ∧ ((relBv.toNat = 1 ∧ tightBv.toNat = 1) ∨
-                  ((relBv.toNat = 0 ∨ relBv.toNat = 2) ∧ tightBv.toNat = 0))) ∨
+                  ((relBv.toNat = 0 ∨ relBv.toNat = 1 ∨ relBv.toNat = 2) ∧
+                    tightBv.toNat = 0))) ∨
                (h.kind = .lt ∧ relBv.toNat = 1 ∧ tightBv.toNat = 0) ∨
                (h.kind = .eq ∧ relBv.toNat = 2 ∧ tightBv.toNat = 0)))
             (fun ⟨tightBv, ⟨⟩⟩ ⟨ht01, htight01, htightOk⟩ => ?_) (fun _ hJtight => ?_)

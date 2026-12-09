@@ -625,8 +625,11 @@ u64 cpc_match_lfk_atom(u64 work_ptr, u32 atom_tid, u64 neg_and_sort,
   }
   u32 tight_add = 0u;
   if (hkind == 0ULL) {
-    if (rel == 1u && is_int_atom == 1u) { tight_add = 1u; }
-    else if (rel != 0u && rel != 2u) { return 0ULL; }
+    if (rel == 1u) {
+      if (is_int_atom == 1u) { tight_add = 1u; }
+    } else if (rel != 0u && rel != 2u) {
+      return 0ULL;
+    }
   } else if (hkind == 1ULL) {
     if (rel != 1u) { return 0ULL; }
   } else if (hkind == 2ULL) {
