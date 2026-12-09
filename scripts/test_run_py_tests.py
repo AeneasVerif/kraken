@@ -40,6 +40,7 @@ class RunPyTestsTest(unittest.TestCase):
                 "bench_sundance",
                 "firewall",
                 "bv_decide",
+                "tools_roundtrip",
             ],
         )
 
@@ -54,7 +55,10 @@ class RunPyTestsTest(unittest.TestCase):
         )
         self.assertIn("sundance", hlp.stdout)
         self.assertIn("bench_sundance", hlp.stdout)
+        self.assertIn("tools_roundtrip", hlp.stdout)
         self.assertIn("scripts_core", hlp.stdout)
+        self.assertIn("tools_cpc", hlp.stdout)
+        self.assertIn("tools_run", hlp.stdout)
 
         bad = subprocess.run(
             ["bash", str(RUN_PY_TESTS), "--suite", "no_such_suite"],
@@ -143,6 +147,64 @@ class RunPyTestsTest(unittest.TestCase):
             self.assertIn("total=2 tests across 2 suites, failed=1", bad.stdout)
             self.assertIn("synthetic-failure-marker", bad.stdout)
             self.assertLess(bad.stdout.index("[PASS]"), bad.stdout.index("[FAIL]"))
+
+    def test_tools_suites_registered_and_dispatch(self) -> None:
+        for rel in (
+            "tools/roundtrip_audit/test_roundtrip_audit.py",
+            "tools/cpc/test_cpc_tools.py",
+            "tools/leanqbe_run/test_leanqbe_run.py",
+        ):
+            self.assertTrue((REPO_ROOT / rel).is_file(), f"missing {rel}")
+
+        rt = subprocess.run(
+            ["bash", str(RUN_PY_TESTS), "--suite", "tools_roundtrip"],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        self.assertEqual(rt.returncode, 0, rt.stdout + rt.stderr)
+        self.assertIn("[PASS] tools_roundtrip", rt.stdout)
+        self.assertIn("total=7 tests across 1 suites, failed=0", rt.stdout)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "repo"
+            (root / "scripts").mkdir(parents=True)
+            shutil.copy2(RUN_PY_TESTS, root / "scripts" / "run_py_tests.sh")
+            for sub in ("roundtrip_audit", "cpc", "leanqbe_run"):
+                d = root / "tools" / sub
+                d.mkdir(parents=True)
+                (d / "test_smoke.py").write_text(
+                    "import unittest\n"
+                    "class T(unittest.TestCase):\n"
+                    "    def test_ok(self):\n"
+                    "        self.assertTrue(True)\n",
+                    encoding="utf-8",
+                )
+            syn = subprocess.run(
+                [
+                    "bash",
+                    str(root / "scripts" / "run_py_tests.sh"),
+                    "--suite",
+                    "tools_roundtrip",
+                    "--suite",
+                    "tools_cpc",
+                    "--suite",
+                    "tools_run",
+                    "-j",
+                    "3",
+                ],
+                cwd=str(td),
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(syn.returncode, 0, syn.stdout + syn.stderr)
+            self.assertIn("total=3 tests across 3 suites, failed=0", syn.stdout)
+            for suite in ("tools_roundtrip", "tools_cpc", "tools_run"):
+                self.assertIn(f"[PASS] {suite}", syn.stdout)
 
 
 if __name__ == "__main__":

@@ -26,10 +26,5 @@
     "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_masks.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_presets.lean"
   ],
-  "gf_hub_imports": {
-    "LeanQbe/T/Examples/Kissat/Proofs/Lucky/Basic.lean": [
-      "LeanQbe.T.Examples.Kissat.Spec.Analyze",
-      "LeanQbe.T.Examples.Kissat.Spec.Lucky"
-    ]
-  }
+  "gf_hub_imports": {}
 }
