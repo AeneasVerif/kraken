@@ -1036,6 +1036,20 @@ vinserti64x4 $0, 32(%rsp), %zmm17, %zmm18
 #guard_msgs in
 #check ⸨prog| sha256rnds2 %xmm1, %xmm2, %xmm3 ⸩
 
+/-- error: type error: w128 != w256 -/
+#guard_msgs in
+#check ⸨prog| sha256msg1 %ymm1, %ymm2 ⸩
+
+-- An operation width other than the SHA operands' 128 bits is not canonical and prints as a term.
+/--
+info: ⸨prog|
+  ❰Directive.instr
+      (avx Width.W64 AvxWidth.W256
+        (AvxOperation.sha256msg1 ↑(⸨reg| %xmm1 ⸩) ↑(⸨reg| %xmm2 ⸩)))❱⸩ : List _root_.Directive
+-/
+#guard_msgs in
+#check ([.instr (.avx .W64 .W256 (.sha256msg1 (.avx (.xmm .mm1)) (.avx (.xmm .mm2))))] : Program)
+
 /-- error: type error: w256 != w512 -/
 #guard_msgs in
 #check ⸨prog| vinserti64x4 $1, %zmm14, %zmm15, %zmm16 ⸩

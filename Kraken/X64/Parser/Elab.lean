@@ -71,6 +71,11 @@ def setOperandWidth (w : Expr) : X64ElabM Unit := do
 def mkAppWidth (f : Expr) (args : Array Expr := #[]) : X64ElabM Expr :=
   return mkAppN (f.app <| ← getOperandWidth) args
 
+/-- The constructor `c` of an operation whose operands are 128 bits wide. -/
+def mkXmmOp (c : Name) : X64ElabM Expr := do
+  setOperandWidth (toExpr AvxWidth.W128)
+  return mkConst c
+
 /-- Run `body` with its own operation width, initially `w?`, and return the width it determined. -/
 private def withOperandWidth {α : Type} (w? : Option Width) (body : X64ElabM α) : X64ElabM (α × Expr) := do
   let saved ← getOperandWidth
@@ -596,14 +601,14 @@ def elabExtMovOp : String → TermElabM Expr
   | stem   => throwError "invalid extending move mnemonic '{stem}'"
 
 /-- The `AvxOperation` constructor of an `x64_avx_op`. -/
-def elabAvxOp (stx : TSyntax `x64_avx_op) : TermElabM Expr := withRef stx do
+def elabAvxOp (stx : TSyntax `x64_avx_op) : X64ElabM Expr := withRef stx do
   match stx with
   | `(x64_avx_op| movdqu)      => pure (mkConst ``AvxOperation.movdqu)
   | `(x64_avx_op| movdqa)      => pure (mkConst ``AvxOperation.movdqa)
   | `(x64_avx_op| paddd)       => pure (mkConst ``AvxOperation.paddd)
   | `(x64_avx_op| pshufb)      => pure (mkConst ``AvxOperation.pshufb)
-  | `(x64_avx_op| sha256msg1)  => pure (mkConst ``AvxOperation.sha256msg1)
-  | `(x64_avx_op| sha256msg2)  => pure (mkConst ``AvxOperation.sha256msg2)
+  | `(x64_avx_op| sha256msg1)  => mkXmmOp ``AvxOperation.sha256msg1
+  | `(x64_avx_op| sha256msg2)  => mkXmmOp ``AvxOperation.sha256msg2
   | _ =>
     let (stem, sfx) ← splitSuffixed stx
     match stem, sfx with
@@ -804,16 +809,18 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
       mkAppWidth mk #[dst, src]
   | `(x64_instr| sha256rnds2 $src:x64_avx_operand, $dst:x64_avx_operand) =>
     mkAvxInstr do
+      let mk ← mkXmmOp ``AvxOperation.sha256rnds2
       let src ← elabAvxRegOrMem src
       let dst ← elabAvxRegOrMem dst
-      mkAppWidth (mkConst ``AvxOperation.sha256rnds2) #[dst, src]
+      mkAppWidth mk #[dst, src]
   | `(x64_instr| sha256rnds2 $r0:x64_avx_reg, $src:x64_avx_operand, $dst:x64_avx_operand) =>
     unless (← evalAvxReg r0) == ⟨.W128, .xmm .mm0⟩ do
       throwErrorAt r0 "the implicit operand of sha256rnds2 is %xmm0"
     mkAvxInstr do
+      let mk ← mkXmmOp ``AvxOperation.sha256rnds2
       let src ← elabAvxRegOrMem src
       let dst ← elabAvxRegOrMem dst
-      mkAppWidth (mkConst ``AvxOperation.sha256rnds2) #[dst, src]
+      mkAppWidth mk #[dst, src]
   | `(x64_instr| $op:x64_avx3_op $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand) =>
     mkAvxInstr do
       let mk ← elabAvx3Op op
