@@ -1475,6 +1475,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Silicon.WholeChipInfra
 public import LeanQbe.T.Examples.Quartz.Bao1x.Silicon.WholeChipWiringSpec
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.AuditCaveats
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xRefinesRv32
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInv
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInvConcrete
