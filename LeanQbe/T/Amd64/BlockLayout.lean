@@ -110,14 +110,23 @@ def charsHasSubstr : List Char → List Char → Bool
   | [], _ :: _ => false
   | h :: t, needle => if charsHasPrefix (h :: t) needle then true else charsHasSubstr t needle
 
-/-- Heuristic cold-callee recognizer (`oom`, `abort`, `fatal`, `error`, `panic`). -/
+/-- Heuristic cold-callee recognizer (`oom`, `abort`, `fatal`, `error`, `panic`, `die`,
+`_slow`, `deactivate_variable`, `tiers_init`, `rescale_scores`, `overflow`). -/
 def isColdCalleeName (sym : Sym) : Bool :=
   let cs := sym.toList
+  sym == "die" ||
   charsHasSubstr cs ['o', 'o', 'm'] ||
   charsHasSubstr cs ['a', 'b', 'o', 'r', 't'] ||
   charsHasSubstr cs ['f', 'a', 't', 'a', 'l'] ||
   charsHasSubstr cs ['e', 'r', 'r', 'o', 'r'] ||
-  charsHasSubstr cs ['p', 'a', 'n', 'i', 'c']
+  charsHasSubstr cs ['p', 'a', 'n', 'i', 'c'] ||
+  charsHasSubstr cs ['_', 'd', 'i', 'e'] ||
+  charsHasSubstr cs ['_', 's', 'l', 'o', 'w'] ||
+  charsHasSubstr cs ['d', 'e', 'a', 'c', 't', 'i', 'v', 'a', 't', 'e', '_',
+    'v', 'a', 'r', 'i', 'a', 'b', 'l', 'e'] ||
+  charsHasSubstr cs ['t', 'i', 'e', 'r', 's', '_', 'i', 'n', 'i', 't'] ||
+  charsHasSubstr cs ['r', 'e', 's', 'c', 'a', 'l', 'e', '_', 's', 'c', 'o', 'r', 'e', 's'] ||
+  charsHasSubstr cs ['o', 'v', 'e', 'r', 'f', 'l', 'o', 'w']
 
 /-- Canonical x86-64 `jmp l` directive (matching `x64Gpr.jmp` and `x64Frame.exitJmp`). -/
 def x64MkJmp (l : Sym) : Directive :=

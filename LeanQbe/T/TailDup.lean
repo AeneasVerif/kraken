@@ -60,7 +60,10 @@ structure TailDupConfig where
   /-- Maximum non-terminator instructions in an eligible `.jnz` latch block. -/
   maxLatchInstrs : Nat := 2
   /-- Maximum incoming jump count (`1 .. maxLatchPreds`) for an eligible `.jnz` latch block. -/
-  maxLatchPreds : Nat := 8
+  maxLatchPreds : Nat := 2
+  /-- Allow duplicating a multi-pred `.jnz` latch when any incoming edge is a bare `.jnz` arm
+  (e.g., an OOB-skip or early-`continue` guard). -/
+  allowBareJnzLatch : Bool := false
   /-- Require `.jnz` latch candidates to target an enclosing self-loop header block. -/
   requireLoopHdr : Bool := true
   /-- Allow duplicating multi-arm `selectConst` (`cneg`/`csel`) compare-join blocks. -/
@@ -180,8 +183,14 @@ def collectLocal (lo len : Nat) (m : JumpMap) : List Nat :=
 /-- Post-simplification bottom-up summary of a `TFlat` subtree. -/
 structure PlanInfo where
   jumps : JumpMap
+  bareJnzJumps : JumpMap := .empty
   tailInstrs? : Option Nat
   changed : Bool
+
+/-- Record a direct `.jump j _` arm of a `.jnz` into `bareJnzJumps`. -/
+def bareJumpOf {rs : List Ty} (nl : Nat) : TFlat rs → JumpMap
+  | .jump j _ => if j < nl then JumpMap.singleton (nl - 1 - j) else .empty
+  | _ => .empty
 
 /-- Build `(blockId, localSuccs)` adjacency list from precomputed block summaries. -/
 def buildAdj (lo len : Nat) : Nat → List PlanInfo → List (Nat × List Nat)
@@ -196,6 +205,15 @@ def mergeReachJumps (nl : Nat) (dropDead : Bool) (reach : List Nat) :
     let isReach := !dropDead || reach.contains (nl + idx)
     let acc' := if isReach then acc.merge bi.jumps else acc
     mergeReachJumps nl dropDead reach (idx + 1) rest acc'
+
+/-- Accumulate bare `.jnz`-arm jump counts from all reachable blocks plus entry `ik`. -/
+def mergeReachBareJumps (nl : Nat) (dropDead : Bool) (reach : List Nat) :
+    Nat → List PlanInfo → JumpMap → JumpMap
+  | _, [], acc => acc
+  | idx, bi :: rest, acc =>
+    let isReach := !dropDead || reach.contains (nl + idx)
+    let acc' := if isReach then acc.merge bi.bareJnzJumps else acc
+    mergeReachBareJumps nl dropDead reach (idx + 1) rest acc'
 
 /-- Pure opcodes safe for compile-time constant folding during join specialization. -/
 def isSpecFoldOp {sig rs : List Ty} : OpCode sig rs → Bool
@@ -664,7 +682,7 @@ loop-latch candidate under `cfg` (targeting an enclosing loop header `< nl`, or 
 back-edge header `s < lvl` when the latch exits directly via `.ret`/`.exit`/`.hlt` with no
 second `.jump`). -/
 def isJnzLatchCandidate (cfg : TailDupConfig) (nl len : Nat) (adj : List (Nat × List Nat))
-    (entryJumps : JumpMap) (lvl : Nat) (totalJumps : JumpMap) (loopHdrs : List Nat)
+    (entryJumps : JumpMap) (lvl : Nat) (totalJumps totalBareJnz : JumpMap) (loopHdrs : List Nat)
     (bi : PlanInfo) (cand : Option (Nat × Bool)) : Bool :=
   if !cfg.allowJnzLatch then false
   else
@@ -673,7 +691,8 @@ def isJnzLatchCandidate (cfg : TailDupConfig) (nl len : Nat) (adj : List (Nat ×
     | some (ins, hasM) =>
       let preds := totalJumps.get lvl
       if !(ins ≤ cfg.maxLatchInstrs && 1 ≤ preds && preds ≤ cfg.maxLatchPreds &&
-          (cfg.allowMem || !hasM) && bi.jumps.get lvl == 0) then false
+          (cfg.allowMem || !hasM) && bi.jumps.get lvl == 0 &&
+          (preds == 1 || cfg.allowBareJnzLatch || totalBareJnz.get lvl == 0)) then false
       else if !cfg.requireLoopHdr then true
       else
         let outerSuccs := collectLocal 0 nl bi.jumps
@@ -690,8 +709,8 @@ def isJnzLatchCandidate (cfg : TailDupConfig) (nl len : Nat) (adj : List (Nat ×
 /-- Variant of `chooseActs` allowing cycle breaking when `defer` would stall a
 2-block mutual cycle: only defer to `t > lvl` when `t` does not jump back to `lvl`. -/
 def hasAcyclicHigherEligible (cfg : TailDupConfig) (nl len lvl : Nat)
-    (adj : List (Nat × List Nat)) (entryJumps totalJumps : JumpMap) (loopHdrs : List Nat)
-    (reach : List Nat) (bis : List PlanInfo) (cands : List ExtraDupCand)
+    (adj : List (Nat × List Nat)) (entryJumps totalJumps totalBareJnz : JumpMap)
+    (loopHdrs : List Nat) (reach : List Nat) (bis : List PlanInfo) (cands : List ExtraDupCand)
     (localSuccs : List Nat) : Bool :=
   let rec checkIdx (idx : Nat) : List PlanInfo → List ExtraDupCand → Bool
     | [], _ => false
@@ -699,7 +718,7 @@ def hasAcyclicHigherEligible (cfg : TailDupConfig) (nl len lvl : Nat)
       let t := nl + idx
       let (lc, sc) := lcs.headD (none, none)
       let elig := isDupCandidate cfg t totalJumps b ||
-        isJnzLatchCandidate cfg nl len adj entryJumps t totalJumps loopHdrs b lc ||
+        isJnzLatchCandidate cfg nl len adj entryJumps t totalJumps totalBareJnz loopHdrs b lc ||
         isSelCmpJoinCandidate t totalJumps b sc
       if t > lvl && localSuccs.contains t && (!cfg.dropDead || reach.contains t) &&
           elig && b.jumps.get lvl == 0 then true
@@ -709,46 +728,48 @@ def hasAcyclicHigherEligible (cfg : TailDupConfig) (nl len lvl : Nat)
 /-- Select `DupAct` for each block in a `.group`, guaranteeing no `.dup` block targets `.dup` or
 `.drop` in the same `.group` (including `.jnz` loop latches and `selectConst` compare joins). -/
 def chooseActs (cfg : TailDupConfig) (nl len : Nat) (adj : List (Nat × List Nat))
-    (entryJumps : JumpMap) (reach : List Nat) (totalJumps : JumpMap) (loopHdrs : List Nat)
-    (allBis : List PlanInfo) (allCands : List ExtraDupCand) :
+    (entryJumps : JumpMap) (reach : List Nat) (totalJumps totalBareJnz : JumpMap)
+    (loopHdrs : List Nat) (allBis : List PlanInfo) (allCands : List ExtraDupCand) :
     Nat → List PlanInfo → List ExtraDupCand → List Nat → List Nat → List DupAct
   | _, [], _, _, _ => []
   | idx, bi :: rest, lcRest, dupSet, dupTargets =>
     let lvl := nl + idx
     if cfg.dropDead && !reach.contains lvl then
-      .drop :: chooseActs cfg nl len adj entryJumps reach totalJumps loopHdrs allBis allCands
-        (idx + 1) rest (lcRest.drop 1) dupSet dupTargets
+      .drop :: chooseActs cfg nl len adj entryJumps reach totalJumps totalBareJnz loopHdrs allBis
+        allCands (idx + 1) rest (lcRest.drop 1) dupSet dupTargets
     else
       let localSuccs := collectLocal nl len bi.jumps
       let (lc, sc) := lcRest.headD (none, none)
       let cand := isDupCandidate cfg lvl totalJumps bi ||
-        isJnzLatchCandidate cfg nl len adj entryJumps lvl totalJumps loopHdrs bi lc ||
+        isJnzLatchCandidate cfg nl len adj entryJumps lvl totalJumps totalBareJnz loopHdrs bi lc ||
         isSelCmpJoinCandidate lvl totalJumps bi sc
       let conflict := dupTargets.contains lvl || localSuccs.any (fun t => dupSet.contains t)
-      let defer := hasAcyclicHigherEligible cfg nl len lvl adj entryJumps totalJumps loopHdrs
-        reach allBis allCands localSuccs
+      let defer := hasAcyclicHigherEligible cfg nl len lvl adj entryJumps totalJumps totalBareJnz
+        loopHdrs reach allBis allCands localSuccs
       if cand && !conflict && !defer then
-        .dup :: chooseActs cfg nl len adj entryJumps reach totalJumps loopHdrs allBis allCands
-          (idx + 1) rest (lcRest.drop 1) (lvl :: dupSet) (localSuccs ++ dupTargets)
+        .dup :: chooseActs cfg nl len adj entryJumps reach totalJumps totalBareJnz loopHdrs allBis
+          allCands (idx + 1) rest (lcRest.drop 1) (lvl :: dupSet) (localSuccs ++ dupTargets)
       else
-        .keep :: chooseActs cfg nl len adj entryJumps reach totalJumps loopHdrs allBis allCands
-          (idx + 1) rest (lcRest.drop 1) dupSet dupTargets
+        .keep :: chooseActs cfg nl len adj entryJumps reach totalJumps totalBareJnz loopHdrs allBis
+          allCands (idx + 1) rest (lcRest.drop 1) dupSet dupTargets
 
-/-- Merge outer jumps and `changed` flag across `acts` and `bis`, scaling `.dup` blocks' outer
-jumps by their incoming predecessor count `totalJumps.get (nl + idx)`. -/
+/-- Merge outer jumps, bare `.jnz` jumps, and `changed` flag across `acts` and `bis`, scaling
+`.dup` blocks' outer jumps by their incoming predecessor count `totalJumps.get (nl + idx)`. -/
 def mergeGroupInfo (nl len : Nat) (totalJumps : JumpMap) :
-    Nat → List DupAct → List PlanInfo → JumpMap → Bool → JumpMap × Bool
-  | _, [], _, jAcc, cAcc => (jAcc, cAcc)
-  | _, _, [], jAcc, cAcc => (jAcc, cAcc)
-  | idx, .keep :: acts, bi :: bis, jAcc, cAcc =>
+    Nat → List DupAct → List PlanInfo → JumpMap → JumpMap → Bool → JumpMap × JumpMap × Bool
+  | _, [], _, jAcc, bAcc, cAcc => (jAcc, bAcc, cAcc)
+  | _, _, [], jAcc, bAcc, cAcc => (jAcc, bAcc, cAcc)
+  | idx, .keep :: acts, bi :: bis, jAcc, bAcc, cAcc =>
     mergeGroupInfo nl len totalJumps (idx + 1) acts bis
-      (jAcc.merge (bi.jumps.eraseRange nl len)) (cAcc || bi.changed)
-  | idx, .dup :: acts, bi :: bis, jAcc, _ =>
+      (jAcc.merge (bi.jumps.eraseRange nl len))
+      (bAcc.merge (bi.bareJnzJumps.eraseRange nl len)) (cAcc || bi.changed)
+  | idx, .dup :: acts, bi :: bis, jAcc, bAcc, _ =>
     let preds := totalJumps.get (nl + idx)
     mergeGroupInfo nl len totalJumps (idx + 1) acts bis
-      (jAcc.addScaled (bi.jumps.eraseRange nl len) preds) true
-  | idx, .drop :: acts, _ :: bis, jAcc, _ =>
-    mergeGroupInfo nl len totalJumps (idx + 1) acts bis jAcc true
+      (jAcc.addScaled (bi.jumps.eraseRange nl len) preds)
+      (bAcc.merge (bi.bareJnzJumps.eraseRange nl len)) true
+  | idx, .drop :: acts, _ :: bis, jAcc, bAcc, _ =>
+    mergeGroupInfo nl len totalJumps (idx + 1) acts bis jAcc bAcc true
 
 /-- Decide the `.group` plan and post-duplication `PlanInfo`. -/
 def decideGroup (cfg : TailDupConfig) (nl : Nat) (loopHdrs : List Nat)
@@ -757,18 +778,20 @@ def decideGroup (cfg : TailDupConfig) (nl : Nat) (loopHdrs : List Nat)
     DupPlan × PlanInfo :=
   let len := sig.length
   if len == 0 then
-    (.group [] pbs pk, ⟨ik.jumps, ik.tailInstrs?, true⟩)
+    (.group [] pbs pk, ⟨ik.jumps, ik.bareJnzJumps, ik.tailInstrs?, true⟩)
   else
     let init := collectLocal nl len ik.jumps
     let adj := buildAdj nl len nl bis
     let reach :=
       if cfg.dropDead then reachFixpoint forwardReachStep adj (len + 1) init else []
     let totalJumps := mergeReachJumps nl cfg.dropDead reach 0 bis ik.jumps
-    let acts := chooseActs cfg nl len adj ik.jumps reach totalJumps loopHdrs bis cands 0 bis
-      cands [] []
-    let (jumps, changed) :=
-      mergeGroupInfo nl len totalJumps 0 acts bis (ik.jumps.eraseRange nl len) ik.changed
-    (.group acts pbs pk, ⟨jumps, none, changed⟩)
+    let totalBareJnz := mergeReachBareJumps nl cfg.dropDead reach 0 bis ik.bareJnzJumps
+    let acts := chooseActs cfg nl len adj ik.jumps reach totalJumps totalBareJnz loopHdrs bis
+      cands 0 bis cands [] []
+    let (jumps, bareJnz, changed) :=
+      mergeGroupInfo nl len totalJumps 0 acts bis (ik.jumps.eraseRange nl len)
+        (ik.bareJnzJumps.eraseRange nl len) ik.changed
+    (.group acts pbs pk, ⟨jumps, bareJnz, none, changed⟩)
 
 /-- Extend `loopHdrs` with any cyclic loop-header block `[nl, nl + bis.length)` from `bis`
 (either direct self-loop `bi.jumps.get lvl > 0` or multi-block cycle in `adj`). -/
@@ -819,28 +842,30 @@ def buildPlanWithHdrs (cfg : TailDupConfig) (stats : SpecStatTree) {rs : List Ty
     (loopHdrs : List Nat) (nl : Nat) : TFlat rs → DupPlan × PlanInfo
   | .let_ _ k =>
     let (pk, ik) := buildPlanWithHdrs cfg stats.sub1 loopHdrs nl k
-    (.node1 pk, ⟨ik.jumps, ik.tailInstrs?.map (· + 1), ik.changed⟩)
+    (.node1 pk, ⟨ik.jumps, ik.bareJnzJumps, ik.tailInstrs?.map (· + 1), ik.changed⟩)
   | .load _ _ k | .store _ _ k =>
     let (pk, ik) := buildPlanWithHdrs cfg stats.sub1 loopHdrs nl k
     let ti := if cfg.allowMem then ik.tailInstrs?.map (· + 1) else none
-    (.node1 pk, ⟨ik.jumps, ti, ik.changed⟩)
+    (.node1 pk, ⟨ik.jumps, ik.bareJnzJumps, ti, ik.changed⟩)
   | .call _ _ _ k =>
     let (pk, ik) := buildPlanWithHdrs cfg stats.sub1 loopHdrs nl k
     let ti := if cfg.allowCall then ik.tailInstrs?.map (· + 1) else none
-    (.node1 pk, ⟨ik.jumps, ti, ik.changed⟩)
+    (.node1 pk, ⟨ik.jumps, ik.bareJnzJumps, ti, ik.changed⟩)
   | .jnz _ t e =>
     let (pt, it) := buildPlanWithHdrs cfg stats.subT loopHdrs nl t
     let (pe, ie) := buildPlanWithHdrs cfg stats.subE loopHdrs nl e
-    (.node2 pt pe, ⟨it.jumps.merge ie.jumps, none, it.changed || ie.changed⟩)
+    let bare := (it.bareJnzJumps.merge ie.bareJnzJumps).merge
+      ((bareJumpOf nl t).merge (bareJumpOf nl e))
+    (.node2 pt pe, ⟨it.jumps.merge ie.jumps, bare, none, it.changed || ie.changed⟩)
   | .jump j _ =>
     if j < nl then
-      (.leaf, ⟨JumpMap.singleton (nl - 1 - j), some 0, false⟩)
+      (.leaf, ⟨JumpMap.singleton (nl - 1 - j), .empty, some 0, false⟩)
     else
-      (.leaf, ⟨.empty, some 0, false⟩)
+      (.leaf, ⟨.empty, .empty, some 0, false⟩)
   | .ret _ =>
-    (.leaf, ⟨.empty, if cfg.allowRet then some 0 else none, false⟩)
+    (.leaf, ⟨.empty, .empty, if cfg.allowRet then some 0 else none, false⟩)
   | .exit _ _ | .hlt =>
-    (.leaf, ⟨.empty, if cfg.allowExit then some 0 else none, false⟩)
+    (.leaf, ⟨.empty, .empty, if cfg.allowExit then some 0 else none, false⟩)
   | .group (sig := sig) bodies k =>
     let nl' := nl + sig.length
     let (gCalls, sbs, sk) := stats.grpParts
