@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Crypto.Ed25519.Proofs
+public import LeanQbe.T.Examples.FiatCrypto.Kit.LimbMem
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.LimbGrind
@@ -31,6 +32,7 @@ open LeanQbe.T.SemExt
 section Sec6
 
 open LeanQbe.T.Examples.Bignum
+open LeanQbe.T.Examples.FiatCrypto.Kit (store4K_ct)
 open LeanQbe.T.Examples.Crypto.X25519 (callFeBinPtK callFeAddK callFeSubK callFeMulK
   clampScalar4K extractBit4K feReduce5Prog feSqrProg feSqrNProg feMulPtProg
   feAddPtProg feSubPtProg feInvProg)
@@ -46,11 +48,8 @@ structure ModuleOkG {W : Type} (S : ObsSem W) (Γ : WpEnvG W) (M : Module) : Pro
       ∀ xs m w Q X, Γ.call fn.name fn.as fn.rs xs m w Q X →
         Func.wpGen S Γ fn.body xs m w Q X
 
-def load4Leak (p : BitVec 64) : LeakTrace :=
-  [.load i64 p, .load i64 (p + 8), .load i64 (p + 16), .load i64 (p + 24)]
-
-def store4Leak (p : BitVec 64) : LeakTrace :=
-  [.store i64 p, .store i64 (p + 8), .store i64 (p + 16), .store i64 (p + 24)]
+abbrev load4Leak := FiatCrypto.Kit.load4Leak
+abbrev store4Leak := FiatCrypto.Kit.store4Leak
 
 def feSqrBodyLeak : LeakTrace := [.call "fe_reduce5"]
 def feSqrCallLeak : LeakTrace := .call "fe_sqr" :: feSqrBodyLeak
@@ -330,71 +329,76 @@ def edBytes3CtSpec (callee : Sym) (req0 req1 reqOut : Nat)
 `ed25519Mod` (`0` external or dead `X25519`-only entries). -/
 def ed25519CtEnv : WpEnvG LeakTrace where
   call f as bs :=
-    match as, bs with
-    | [.bits 64, .bits 64, .bits 64, .bits 64],
-        [.bits 64, .bits 64, .bits 64, .bits 64] =>
-      match f with
-      | "fe_sqr" => fePure4CtSpec feSqrBodyLeak
-      | _ => fun _ _ _ _ _ => False
-    | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64],
-        [.bits 64, .bits 64, .bits 64, .bits 64] =>
-      match f with
-      | "fe_reduce5" => fePure5CtSpec []
-      | "fe_sqr_n" => feSqrNCtSpec
-      | "fe_mul_pt" => feReadPtCtSpec feMulPtBodyLeak
-      | "fe_add_pt" => feReadPtCtSpec load4Leak
-      | "fe_sub_pt" => feReadPtCtSpec load4Leak
-      | "fe_inv" => feInvCtSpec
-      | "fe_pow252m3" => fePow252m3CtSpec
-      | _ => fun _ _ _ _ _ => False
-    | [.bits 64, .bits 64, .bits 64], [] =>
-      match f with
-      | "ed25519_point_add" => edPointAddCtSpec
-      | "ed25519_scalarmult" => edScalarmultCtSpec
-      | _ => fun _ _ _ _ _ => False
-    | [.bits 64, .bits 64], [] =>
-      match f with
-      | "ed25519_point_double" => edPointDoubleCtSpec
-      | "ed25519_encode_point" => edEncodePointCtSpec
-      | "ed25519_scalarmult_base" => edScalarmultBaseCtSpec
-      | "ed25519_derive_pubkey" => edScalarmultBaseCtSpec
-      | "ed25519_scalar_reduce" => edScalarReduceCtSpec
-      | _ => fun _ _ _ _ _ => False
-    | [.bits 64, .bits 64], [.bits 64] =>
-      match f with
-      | "ed25519_point_decode" => edPointDecodeCtSpec
-      | _ => fun _ _ _ _ _ => False
-    | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [] =>
-      match f with
-      | "ed25519_scalarmult_base_raw" => edScalarmultBaseRawCtSpec
-      | _ => fun _ _ _ _ _ => False
-    | [.bits 64, .bits 64, .bits 64, .bits 64], [] =>
-      match f with
-      | "ed25519_scalar_muladd" => edScalarMuladdCtSpec
-      | _ => fun _ _ _ _ _ => False
-    | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-      match f with
-      | "ed25519_scalarmult_base_bytes" =>
-        edBytes2CtSpec "ed25519_scalarmult_base" 32 32 edScalarmultBaseBodyLeak
-      | "ed25519_derive_pubkey_bytes" =>
-        edBytes2CtSpec "ed25519_derive_pubkey" 32 32 edScalarmultBaseBodyLeak
-      | "ed25519_point_double_bytes" =>
-        edBytes2CtSpec "ed25519_point_double" 128 128 edPointDoubleBodyLeak
-      | "ed25519_encode_point_bytes" =>
-        edBytes2CtSpec "ed25519_encode_point" 128 32 edEncodePointBodyLeak
-      | "ed25519_scalar_reduce_bytes" =>
-        edBytes2CtSpec "ed25519_scalar_reduce" 64 32 edScalarReduceBodyLeak
-      | "ed25519_point_add_bytes" =>
-        edBytes3CtSpec "ed25519_point_add" 128 128 128 edPointAddBodyLeak
-      | "ed25519_scalarmult_bytes" =>
-        edBytes3CtSpec "ed25519_scalarmult" 32 128 128 edScalarmultBodyLeak
-      | "ed25519_point_decode_bytes" =>
-        edBytes2CtSpec "ed25519_point_decode" 32 128 edPointDecodeBodyLeak
-      | "ed25519_scalar_muladd_bytes" =>
-        edBytes3CtSpec "ed25519_scalar_muladd" 32 64 32
-          (fun pout p0 p1 => edScalarMuladdBodyLeak pout p0 p1 (p1 + 32#64))
-      | _ => fun _ _ _ _ _ => False
-    | _, _ => fun _ _ _ _ _ => False
+    if h : as = [i64, i64, i64, i64] ∧ bs = [i64, i64, i64, i64] then
+      Eq.ndrec (motive := fun a => SpecG LeakTrace a bs)
+        (Eq.ndrec (motive := fun r => SpecG LeakTrace [i64, i64, i64, i64] r)
+          (if f = "fe_sqr" then fePure4CtSpec feSqrBodyLeak else fun _ _ _ _ _ => False) h.2.symm)
+        h.1.symm
+    else if h : as = [i64, i64, i64, i64, i64] ∧ bs = [i64, i64, i64, i64] then
+      Eq.ndrec (motive := fun a => SpecG LeakTrace a bs)
+        (Eq.ndrec (motive := fun r => SpecG LeakTrace [i64, i64, i64, i64, i64] r)
+          (if f = "fe_reduce5" then fePure5CtSpec []
+           else if f = "fe_sqr_n" then feSqrNCtSpec
+           else if f = "fe_mul_pt" then feReadPtCtSpec feMulPtBodyLeak
+           else if f = "fe_add_pt" then feReadPtCtSpec load4Leak
+           else if f = "fe_sub_pt" then feReadPtCtSpec load4Leak
+           else if f = "fe_inv" then feInvCtSpec
+           else if f = "fe_pow252m3" then fePow252m3CtSpec
+           else fun _ _ _ _ _ => False) h.2.symm) h.1.symm
+    else if h : as = [i64, i64, i64] ∧ bs = [] then
+      Eq.ndrec (motive := fun a => SpecG LeakTrace a bs)
+        (Eq.ndrec (motive := fun r => SpecG LeakTrace [i64, i64, i64] r)
+          (if f = "ed25519_point_add" then edPointAddCtSpec
+           else if f = "ed25519_scalarmult" then edScalarmultCtSpec
+           else fun _ _ _ _ _ => False) h.2.symm) h.1.symm
+    else if h : as = [i64, i64] ∧ bs = [] then
+      Eq.ndrec (motive := fun a => SpecG LeakTrace a bs)
+        (Eq.ndrec (motive := fun r => SpecG LeakTrace [i64, i64] r)
+          (if f = "ed25519_point_double" then edPointDoubleCtSpec
+           else if f = "ed25519_encode_point" then edEncodePointCtSpec
+           else if f = "ed25519_scalarmult_base" then edScalarmultBaseCtSpec
+           else if f = "ed25519_derive_pubkey" then edScalarmultBaseCtSpec
+           else if f = "ed25519_scalar_reduce" then edScalarReduceCtSpec
+           else fun _ _ _ _ _ => False) h.2.symm) h.1.symm
+    else if h : as = [i64, i64] ∧ bs = [i64] then
+      Eq.ndrec (motive := fun a => SpecG LeakTrace a bs)
+        (Eq.ndrec (motive := fun r => SpecG LeakTrace [i64, i64] r)
+          (if f = "ed25519_point_decode" then edPointDecodeCtSpec else fun _ _ _ _ _ => False)
+          h.2.symm) h.1.symm
+    else if h : as = [i64, i64, i64, i64, i64] ∧ bs = [] then
+      Eq.ndrec (motive := fun a => SpecG LeakTrace a bs)
+        (Eq.ndrec (motive := fun r => SpecG LeakTrace [i64, i64, i64, i64, i64] r)
+          (if f = "ed25519_scalarmult_base_raw" then edScalarmultBaseRawCtSpec
+           else fun _ _ _ _ _ => False) h.2.symm) h.1.symm
+    else if h : as = [i64, i64, i64, i64] ∧ bs = [] then
+      Eq.ndrec (motive := fun a => SpecG LeakTrace a bs)
+        (Eq.ndrec (motive := fun r => SpecG LeakTrace [i64, i64, i64, i64] r)
+          (if f = "ed25519_scalar_muladd" then edScalarMuladdCtSpec else fun _ _ _ _ _ => False)
+          h.2.symm) h.1.symm
+    else if h : as = [i64, i64, i64, i64, i64, i64] ∧ bs = [i64] then
+      Eq.ndrec (motive := fun a => SpecG LeakTrace a bs)
+        (Eq.ndrec (motive := fun r => SpecG LeakTrace [i64, i64, i64, i64, i64, i64] r)
+          (if f = "ed25519_scalarmult_base_bytes" then
+             edBytes2CtSpec "ed25519_scalarmult_base" 32 32 edScalarmultBaseBodyLeak
+           else if f = "ed25519_derive_pubkey_bytes" then
+             edBytes2CtSpec "ed25519_derive_pubkey" 32 32 edScalarmultBaseBodyLeak
+           else if f = "ed25519_point_double_bytes" then
+             edBytes2CtSpec "ed25519_point_double" 128 128 edPointDoubleBodyLeak
+           else if f = "ed25519_encode_point_bytes" then
+             edBytes2CtSpec "ed25519_encode_point" 128 32 edEncodePointBodyLeak
+           else if f = "ed25519_scalar_reduce_bytes" then
+             edBytes2CtSpec "ed25519_scalar_reduce" 64 32 edScalarReduceBodyLeak
+           else if f = "ed25519_point_add_bytes" then
+             edBytes3CtSpec "ed25519_point_add" 128 128 128 edPointAddBodyLeak
+           else if f = "ed25519_scalarmult_bytes" then
+             edBytes3CtSpec "ed25519_scalarmult" 32 128 128 edScalarmultBodyLeak
+           else if f = "ed25519_point_decode_bytes" then
+             edBytes2CtSpec "ed25519_point_decode" 32 128 edPointDecodeBodyLeak
+           else if f = "ed25519_scalar_muladd_bytes" then
+             edBytes3CtSpec "ed25519_scalar_muladd" 32 64 32
+               (fun pout p0 p1 => edScalarMuladdBodyLeak pout p0 p1 (p1 + 32#64))
+           else fun _ _ _ _ _ => False) h.2.symm) h.1.symm
+    else fun _ _ _ _ _ => False
 
 /-- Public pointer tuple for `ed25519_scalarmult`. -/
 structure EdScalarmultPub where
@@ -454,32 +458,12 @@ private theorem moduleOkG_of_checkAcyclic {W : Type} {S : ObsSem W} {Γ : WpEnvG
   simpa using Module.checkFnsCallsOk_ok M.exits (M.externs.map Extern.sig)
     [] M.fns pre fn post hcheck.2 hsplit
 
-private theorem ct_onLoad (t : Ty) (a : BitVec 64) (tr : LeakTrace) (k : LeakTrace → Prop) :
-    ObsSem.ct.onLoad t a tr k = k (tr ++ [.load t a]) := rfl
-private theorem ct_onStore {t : Ty} (a : BitVec 64) (v : Val t) (tr : LeakTrace)
-    (k : LeakTrace → Prop) :
-    ObsSem.ct.onStore a v tr k = k (tr ++ [.store t a]) := rfl
 private theorem ct_onCall (f : Sym) (tr : LeakTrace) (k : LeakTrace → Prop) :
     ObsSem.ct.onCall f tr k = k (tr ++ [.call f]) := rfl
 private theorem ct_onJnz (b : Bool) (tr : LeakTrace) (k : LeakTrace → Prop) :
     ObsSem.ct.onJnz b tr k = k (tr ++ [.branch b]) := rfl
 private theorem ct_onJump (tr : LeakTrace) (k : LeakTrace → Prop) :
     ObsSem.ct.onJump tr k = k tr := rfl
-
-private theorem wpGen_load_eq {W : Type} (S : ObsSem W) (Γ : WpEnvG W) {rs : List Ty}
-    (Q : PostG W rs) (X : XPostG W) (t : Ty) (a : Arg Val i64)
-    (k : Val t → Expr Val (ContG W) rs) (m : Mem 64) (w : W) :
-    wpGen S Γ Q X (.load t a k) m w =
-      (∃ v, loadVal m t a.val = some v ∧ S.onLoad t a.val w fun w' => wpGen S Γ Q X (k v) m w') :=
-  rfl
-
-private theorem wpGen_store_eq {W : Type} (S : ObsSem W) (Γ : WpEnvG W) {rs : List Ty} {t : Ty}
-    (Q : PostG W rs) (X : XPostG W) (v : Arg Val t) (a : Arg Val i64)
-    (k : Expr Val (ContG W) rs) (m : Mem 64) (w : W) :
-    wpGen S Γ Q X (.store v a k) m w =
-      (storeOk m t a.val ∧
-        S.onStore a.val v.val w fun w' => wpGen S Γ Q X k (storeMem m t a.val v.val) w') :=
-  rfl
 
 private theorem wpGen_ct_loop_group {Γ : WpEnvG LeakTrace} {rs ts : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
@@ -617,39 +601,7 @@ private theorem load4K_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     (hk : ∀ x0 x1 x2 x3, wpGen ObsSem.ct Γ Q X (k x0 x1 x2 x3) m (tr ++ load4Leak p)) :
     wpGen ObsSem.ct Γ Q X (load4K p k) m tr := by
   obtain ⟨x0, x1, x2, x3, rfl⟩ := LimbGrind.list4_bv_eq hxs
-  unfold load4K
-  rw [wpGen_load_eq]; refine ⟨x0, by simpa using loadVal_array64 (i := 0) (by simp) hm, ?_⟩
-  rw [ct_onLoad]; step_one_let1
-  rw [wpGen_load_eq]; refine ⟨x1, by simpa using loadVal_array64 (i := 1) (by simp) hm, ?_⟩
-  rw [ct_onLoad]; step_one_let1
-  rw [wpGen_load_eq]; refine ⟨x2, by simpa using loadVal_array64 (i := 2) (by simp) hm, ?_⟩
-  rw [ct_onLoad]; step_one_let1
-  rw [wpGen_load_eq]; refine ⟨x3, by simpa using loadVal_array64 (i := 3) (by simp) hm, ?_⟩
-  rw [ct_onLoad]
-  simpa only [load4Leak, Arg.val, List.append_assoc, List.cons_append, List.nil_append]
-    using hk x0 x1 x2 x3
-
-private theorem store4K_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
-    {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
-    {p : BitVec 64} {old : List (BitVec 64)} {x0 x1 x2 x3 : BitVec 64} {R : Mem 64 → Prop}
-    {k : Expr Val (ContG LeakTrace) rs}
-    (hlen : old.length = 4) (hm : (array64 p old ⋆ R) m)
-    (hk : ∀ m', (array64 p [x0, x1, x2, x3] ⋆ R) m' →
-      wpGen ObsSem.ct Γ Q X k m' (tr ++ store4Leak p)) :
-    wpGen ObsSem.ct Γ Q X (store4K p x0 x1 x2 x3 k) m tr := by
-  obtain ⟨o0, o1, o2, o3, rfl⟩ := LimbGrind.list4_bv_eq hlen
-  unfold store4K
-  obtain ⟨h0, hm⟩ := store_array64 x0 (i := 0) (by simp) hm
-  rw [show p + BitVec.ofNat 64 (8 * 0) = p by simp] at h0 hm
-  obtain ⟨h1, hm⟩ := store_array64 x1 (i := 1) (by simp) hm
-  obtain ⟨h2, hm⟩ := store_array64 x2 (i := 2) (by simp) hm
-  obtain ⟨h3, hm⟩ := store_array64 x3 (i := 3) (by simp) hm
-  rw [wpGen_store_eq]; refine ⟨h0, ?_⟩; rw [ct_onStore]; step_one_let1
-  rw [wpGen_store_eq]; refine ⟨h1, ?_⟩; rw [ct_onStore]; step_one_let1
-  rw [wpGen_store_eq]; refine ⟨h2, ?_⟩; rw [ct_onStore]; step_one_let1
-  rw [wpGen_store_eq]; refine ⟨h3, ?_⟩; rw [ct_onStore]
-  simpa only [store4Leak, Arg.val, List.append_assoc, List.cons_append, List.nil_append]
-    using hk _ (by simpa using hm)
+  exact FiatCrypto.Kit.load4K_ct hm (hk x0 x1 x2 x3)
 
 private theorem load128K_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
@@ -1094,16 +1046,16 @@ theorem feSqrN_ed_ct : ∀ args m tr Q X, feSqrNCtSpec args m tr Q X →
     refine ct_countdown_jnz hk1 hk64 (fun hk => ?_) (fun k' hk => ?_)
     · subst hk; dsimp only [wpGen, vals, Arg.val]; rw [ct_onJump]
       refine hB _ m' _ ⟨hm', ?_⟩
-      simpa only [feSqrNBodyLeak, feSqrCallLeak, List.append_assoc, List.cons_append,
-        List.nil_append] using htr
+      dsimp only [feSqrNBodyLeak, feSqrCallLeak] at htr
+      simpa only [List.append_assoc, List.cons_append, List.nil_append] using htr
     · subst hk; dsimp only [wpGen, vals, Arg.val]; rw [ct_onJump]
       refine hL (k' + 1) _ m' _ (by omega) ⟨hm', by omega, by omega,
         by rw [show BitVec.ofNat 64 (k' + 2) - 1 = BitVec.ofNat 64 (k' + 1) by
           rw [show k' + 2 = k' + 1 + 1 by omega, BitVec.ofNat_add]
           exact BitVec.add_sub_cancel _ _],
         ?_⟩
-      simpa only [feSqrNBodyLeak, feSqrCallLeak, List.append_assoc, List.cons_append,
-        List.nil_append] using htr
+      dsimp only [feSqrNBodyLeak, feSqrCallLeak] at htr
+      simpa only [List.append_assoc, List.cons_append, List.nil_append] using htr
   · intro _ L _ hL; dsimp only [wpGen, vals, Arg.val]; rw [ct_onJump]
     exact hL n.toNat _ m tr₀ ⟨rfl, hn1, n.isLt, (BitVec.eq_of_toNat_eq (by simp)).symm, rfl⟩
 
@@ -1193,8 +1145,8 @@ private theorem edPointAddK_ct {rs Q X tmp tmp0 R m tr}
   rename_i m18 hm18
   refine (congrArg (wpGen ObsSem.ct ed25519CtEnv Q X _ m18) ?_).mp
     (hk _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m18 rfl hm18)
-  simp only [edPointAddCoreLeak, callFeAddLeak, callFeSubLeak, callFeMulLeak, feBinCallLeak,
-    List.append_assoc, List.cons_append, List.nil_append]
+  dsimp only [edPointAddCoreLeak, callFeAddLeak, callFeSubLeak, callFeMulLeak, feBinCallLeak]
+  simp only [List.append_assoc, List.cons_append, List.nil_append]
 
 private theorem edPointDoubleK_ct {rs Q X tmp tmp0 R m tr}
     (htmp0 : tmp0.length = 4) (hm : (array64 tmp tmp0 ⋆ R) m)
@@ -1218,8 +1170,9 @@ private theorem edPointDoubleK_ct {rs Q X tmp tmp0 R m tr}
   rename_i m11 hm11
   refine (congrArg (wpGen ObsSem.ct ed25519CtEnv Q X _ m11) ?_).mp
     (hk _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m11 rfl hm11)
-  simp only [edPointDoubleCoreLeak, callFeAddLeak, callFeSubLeak, callFeMulLeak, feBinCallLeak,
-    feSqrCallLeak, List.append_assoc, List.cons_append, List.nil_append]
+  dsimp only [edPointDoubleCoreLeak, callFeAddLeak, callFeSubLeak, callFeMulLeak, feBinCallLeak,
+    feSqrCallLeak]
+  simp only [List.append_assoc, List.cons_append, List.nil_append]
 
 private theorem edEncodePointK_ct {rs Q X out32 tmp0 R m tr}
     (htmp0 : tmp0.length = 4) (hm : (array64 out32 tmp0 ⋆ R) m)
@@ -1238,8 +1191,8 @@ private theorem edEncodePointK_ct {rs Q X out32 tmp0 R m tr}
   rename_i m3 hm3
   refine store4K_ct rfl hm3 fun m4 hm4 => ?_
   refine (congrArg (wpGen ObsSem.ct ed25519CtEnv Q X _ m4) ?_).mp (hk _ m4 rfl hm4)
-  simp only [edEncodePointCoreLeak, feInvCallLeak, callFeMulLeak, feBinCallLeak,
-    List.append_assoc, List.cons_append, List.nil_append]
+  dsimp only [edEncodePointCoreLeak, feInvCallLeak, callFeMulLeak, feBinCallLeak]
+  simp only [List.append_assoc, List.cons_append, List.nil_append]
 
 /-- Constant-time trace soundness of `ed25519_point_add`. -/
 theorem ed25519PointAdd_ct :
@@ -1357,9 +1310,9 @@ theorem ed25519PointDecode_ct :
     (by simp [htmp14, ho1, ho2, ho3]) hmRest fun out1 m' hoOut hm' => ?_
   dsimp only [wpGen, vals, Arg.val]
   refine (congrArg (Q (okAll, ()) m') ?_).mpr (hQ okAll out1 m' hoOut hm')
-  simp only [edPointDecodeBodyLeak, edDecodeXCoreLeak, fePow252m3CallLeak,
-    callFeSubLeak, callFeMulLeak, callFeAddLeak, feBinCallLeak, feSqrCallLeak,
-    List.append_assoc, List.cons_append, List.nil_append]
+  dsimp only [edPointDecodeBodyLeak, edDecodeXCoreLeak, fePow252m3CallLeak,
+    callFeSubLeak, callFeMulLeak, callFeAddLeak, feBinCallLeak, feSqrCallLeak]
+  simp only [List.append_assoc, List.cons_append, List.nil_append]
 
 /-- Constant-time trace soundness of `ed25519_scalarmult`. -/
 theorem ed25519Scalarmult_ct :
@@ -1424,16 +1377,16 @@ theorem ed25519Scalarmult_ct :
     refine ct_countdown_jnz hn1 (by omega) (fun hn => ?_) (fun k' hn => ?_)
     · subst hn; dsimp only [wpGen, vals, Arg.val]; rw [ct_onJump]
       refine hB _ m4 _ ⟨⟨outP, hoP, hm4⟩, ?_⟩
-      simpa only [edScalarmultLoopLeak, edScalarmultStepLeak, List.append_assoc,
-        List.cons_append, List.nil_append] using htr1
+      dsimp only [edScalarmultLoopLeak, edScalarmultStepLeak] at htr1
+      simpa only [List.append_assoc, List.cons_append, List.nil_append] using htr1
     · subst hn; dsimp only [wpGen, vals, Arg.val]; rw [ct_onJump]
       refine hL (k' + 1) _ m4 _ (by omega) ⟨by omega, by omega,
         by rw [show BitVec.ofNat 64 (k' + 2) - 1 = BitVec.ofNat 64 (k' + 1) by
           rw [show k' + 2 = k' + 1 + 1 by omega, BitVec.ofNat_add]
           exact BitVec.add_sub_cancel _ _],
         ⟨outP, hoP, hm4⟩, ?_⟩
-      simpa only [edScalarmultLoopLeak, edScalarmultStepLeak, List.append_assoc,
-        List.cons_append, List.nil_append] using htr1
+      dsimp only [edScalarmultLoopLeak, edScalarmultStepLeak] at htr1
+      simpa only [List.append_assoc, List.cons_append, List.nil_append] using htr1
   · intro _ L _ hL; dsimp only [wpGen, vals, Arg.val]; rw [ct_onJump]
     exact hL 256 _ m trInit ⟨by decide, by decide, rfl, ⟨out0, ho, sep_ac (by ac_rfl) hm⟩, rfl⟩
 
@@ -1474,18 +1427,40 @@ theorem ed25519ScalarmultBaseRaw_ct :
     refine ct_countdown_jnz hn1 (by omega) (fun hn => ?_) (fun k' hn => ?_)
     · subst hn; dsimp only [wpGen, vals, Arg.val]; rw [ct_onJump]
       refine hB _ m3 _ ⟨⟨tmp3, htmp3, hm3⟩, ?_⟩
-      simpa only [edScalarmultBaseRawLoopLeak, edScalarmultBaseRawStepLeak, List.append_assoc,
-        List.cons_append, List.nil_append] using htr1
+      dsimp only [edScalarmultBaseRawLoopLeak, edScalarmultBaseRawStepLeak] at htr1
+      simpa only [List.append_assoc, List.cons_append, List.nil_append] using htr1
     · subst hn; dsimp only [wpGen, vals, Arg.val]; rw [ct_onJump]
       refine hL (k' + 1) _ m3 _ (by omega) ⟨by omega, by omega,
         by rw [show BitVec.ofNat 64 (k' + 2) - 1 = BitVec.ofNat 64 (k' + 1) by
           rw [show k' + 2 = k' + 1 + 1 by omega, BitVec.ofNat_add]
           exact BitVec.add_sub_cancel _ _],
         ⟨tmp3, htmp3, hm3⟩, ?_⟩
-      simpa only [edScalarmultBaseRawLoopLeak, edScalarmultBaseRawStepLeak, List.append_assoc,
-        List.cons_append, List.nil_append] using htr1
+      dsimp only [edScalarmultBaseRawLoopLeak, edScalarmultBaseRawStepLeak] at htr1
+      simpa only [List.append_assoc, List.cons_append, List.nil_append] using htr1
   · intro _ L _ hL; dsimp only [wpGen, vals, Arg.val]; rw [ct_onJump]
     exact hL 256 _ m tr₀ ⟨by decide, by decide, rfl, ⟨out0, ho, hm⟩, rfl⟩
+
+private theorem callScalarmultBaseRaw_ct {Q : PostG LeakTrace []} {X : XPostG LeakTrace}
+    {m : Mem 64} {tr : LeakTrace} {out32 pscalar : BitVec 64} {out0 : List (BitVec 64)}
+    {R : Mem 64 → Prop}
+    (k0 k1 k2 k3 : BitVec 64) (ho : out0.length = 4) (hm : (array64 out32 out0 ⋆ R) m)
+    (hQ : ∀ out1 : List (BitVec 64), ∀ m', out1.length = 4 → (array64 out32 out1 ⋆ R) m' →
+      Q () m' (tr ++ edScalarmultBaseBodyLeak out32 pscalar)) :
+    wpGen ObsSem.ct ed25519CtEnv Q X
+      (.call "ed25519_scalarmult_base_raw" (as := [i64, i64, i64, i64, i64]) (bs := [])
+        (.var out32, .var k0, .var k1, .var k2, .var k3, ()) fun _ => .ret ())
+      m (tr ++ load4Leak pscalar) := by
+  dsimp only [wpGen, vals, Arg.val]; rw [ct_onCall]
+  exact ⟨fun _ m' tr' =>
+      (∃ out1 : List (BitVec 64), out1.length = 4 ∧ (array64 out32 out1 ⋆ R) m') ∧
+      tr' = ((tr ++ load4Leak pscalar) ++ [.call "ed25519_scalarmult_base_raw"]) ++
+        edScalarmultBaseRawBodyLeak out32,
+    fun _ _ _ _ _ => False,
+    ⟨out0, R, ho, hm, fun out1 m' ho1 hm' => ⟨⟨out1, ho1, hm'⟩, rfl⟩⟩,
+    fun ⟨⟩ m' _ ⟨⟨out1, ho1, hm'⟩, htr⟩ => by
+      rw [htr]; simpa only [edScalarmultBaseBodyLeak, List.append_assoc, List.cons_append,
+        List.nil_append] using hQ out1 m' ho1 hm',
+    fun _ _ _ _ _ hx => nomatch hx⟩
 
 /-- Constant-time trace soundness of `ed25519_scalarmult_base` and `ed25519_derive_pubkey`. -/
 theorem ed25519ScalarmultBase_ct :
@@ -1493,36 +1468,15 @@ theorem ed25519ScalarmultBase_ct :
       ed25519ScalarmultBaseProg.wpGen ObsSem.ct ed25519CtEnv args m tr Q X := by
   rintro ⟨out32, pscalar, ⟨⟩⟩ m tr Q X ⟨out0, ks, R, Rps, ho, hks, hm, hmps, hQ⟩
   dsimp only [Func.wpGen, ed25519ScalarmultBaseProg]
-  refine load4K_ct hks hmps fun _ _ _ _ => ?_
-  dsimp only [wpGen, vals, Arg.val]; rw [ct_onCall]
-  let P : PostG LeakTrace [] := fun _ m' tr' =>
-    (∃ out1 : List (BitVec 64), out1.length = 4 ∧ (array64 out32 out1 ⋆ R) m') ∧
-    tr' = ((tr ++ load4Leak pscalar) ++ [.call "ed25519_scalarmult_base_raw"]) ++
-      edScalarmultBaseRawBodyLeak out32
-  exact ⟨P, fun _ _ _ _ _ => False,
-    ⟨out0, R, ho, hm, fun out1 m' ho1 hm' => ⟨⟨out1, ho1, hm'⟩, rfl⟩⟩,
-    fun ⟨⟩ m' _ ⟨⟨out1, ho1, hm'⟩, htr⟩ => by
-      rw [htr]; simpa only [edScalarmultBaseBodyLeak, List.append_assoc, List.cons_append,
-        List.nil_append] using hQ out1 m' ho1 hm',
-    fun _ _ _ _ _ hx => nomatch hx⟩
+  exact load4K_ct hks hmps fun k0 k1 k2 k3 => callScalarmultBaseRaw_ct k0 k1 k2 k3 ho hm hQ
 
 theorem ed25519DerivePubkey_ct :
     ∀ args m tr Q X, edScalarmultBaseCtSpec args m tr Q X →
       ed25519DerivePubkeyProg.wpGen ObsSem.ct ed25519CtEnv args m tr Q X := by
   rintro ⟨out32, pscalar, ⟨⟩⟩ m tr Q X ⟨out0, ks, R, Rps, ho, hks, hm, hmps, hQ⟩
   dsimp only [Func.wpGen, ed25519DerivePubkeyProg]
-  refine load4K_ct hks hmps fun s0 s1 s2 s3 => clampScalar4K_ct s0 s1 s2 s3 fun _ _ _ _ => ?_
-  dsimp only [wpGen, vals, Arg.val]; rw [ct_onCall]
-  let P : PostG LeakTrace [] := fun _ m' tr' =>
-    (∃ out1 : List (BitVec 64), out1.length = 4 ∧ (array64 out32 out1 ⋆ R) m') ∧
-    tr' = ((tr ++ load4Leak pscalar) ++ [.call "ed25519_scalarmult_base_raw"]) ++
-      edScalarmultBaseRawBodyLeak out32
-  exact ⟨P, fun _ _ _ _ _ => False,
-    ⟨out0, R, ho, hm, fun out1 m' ho1 hm' => ⟨⟨out1, ho1, hm'⟩, rfl⟩⟩,
-    fun ⟨⟩ m' _ ⟨⟨out1, ho1, hm'⟩, htr⟩ => by
-      rw [htr]; simpa only [edScalarmultBaseBodyLeak, List.append_assoc, List.cons_append,
-        List.nil_append] using hQ out1 m' ho1 hm',
-    fun _ _ _ _ _ hx => nomatch hx⟩
+  exact load4K_ct hks hmps fun s0 s1 s2 s3 => clampScalar4K_ct s0 s1 s2 s3 fun k0 k1 k2 k3 =>
+    callScalarmultBaseRaw_ct k0 k1 k2 k3 ho hm hQ
 
 /-- Constant-time trace soundness of `ed25519_scalar_reduce` and `ed25519_scalar_muladd`. -/
 theorem ed25519ScalarReduce_ct :
@@ -1620,29 +1574,28 @@ theorem ed25519Scalarmult_wp_and_ct
     (fun _ _ _ _ _ _ _ _ h => h) ed25519Scalarmult_wf
     (fun _ _ _ h => h) (fun _ _ _ _ _ h => h.1) hconj
 
+private theorem edBase_isCT_of {f : Func [i64, i64] []}
+    (hf : ∀ args m tr Q X, edScalarmultBaseCtSpec args m tr Q X →
+      f.wpGen ObsSem.ct ed25519CtEnv args m tr Q X) :
+    Func.IsCT ed25519CtEnv f
+      (fun pub _ => (pub.out, pub.pscalar, ())) (fun _ sec => sec.m)
+      edBaseValid (fun pub => edScalarmultBaseBodyLeak pub.out pub.pscalar) := by
+  rintro ⟨out, pscalar⟩ ⟨ks, out0, R, m⟩ tr₀ ⟨hks, hout0, hm⟩
+  exact hf (out, pscalar, ()) m tr₀ _ _
+    ⟨out0, ks, array64 pscalar ks ⋆ R, array64 out out0 ⋆ R, hout0, hks,
+      sep_ac (by ac_rfl) hm, sep_ac (by ac_rfl) hm, fun _ _ _ _ => rfl⟩
+
 theorem ed25519ScalarmultBase_isCT :
     Func.IsCT ed25519CtEnv ed25519ScalarmultBaseProg
       (fun pub _ => (pub.out, pub.pscalar, ())) (fun _ sec => sec.m)
-      edBaseValid (fun pub => edScalarmultBaseBodyLeak pub.out pub.pscalar) := by
-  rintro ⟨out, pscalar⟩ ⟨ks, out0, R, m⟩ tr₀ hv
-  dsimp only [edBaseValid] at hv; dsimp only at hv ⊢; rcases hv with ⟨hks, hout0, hm⟩
-  have hmA : (array64 out out0 ⋆ (array64 pscalar ks ⋆ R)) m := sep_ac (by ac_rfl) hm
-  have hmB : (array64 pscalar ks ⋆ (array64 out out0 ⋆ R)) m := sep_ac (by ac_rfl) hm
-  exact ed25519ScalarmultBase_ct (out, pscalar, ()) m tr₀ _ _
-    ⟨out0, ks, array64 pscalar ks ⋆ R, array64 out out0 ⋆ R, hout0, hks,
-      hmA, hmB, fun _ _ _ _ => rfl⟩
+      edBaseValid (fun pub => edScalarmultBaseBodyLeak pub.out pub.pscalar) :=
+  edBase_isCT_of ed25519ScalarmultBase_ct
 
 theorem ed25519DerivePubkey_isCT :
     Func.IsCT ed25519CtEnv ed25519DerivePubkeyProg
       (fun pub _ => (pub.out, pub.pscalar, ())) (fun _ sec => sec.m)
-      edBaseValid (fun pub => edScalarmultBaseBodyLeak pub.out pub.pscalar) := by
-  rintro ⟨out, pscalar⟩ ⟨ks, out0, R, m⟩ tr₀ hv
-  dsimp only [edBaseValid] at hv; dsimp only at hv ⊢; rcases hv with ⟨hks, hout0, hm⟩
-  have hmA : (array64 out out0 ⋆ (array64 pscalar ks ⋆ R)) m := sep_ac (by ac_rfl) hm
-  have hmB : (array64 pscalar ks ⋆ (array64 out out0 ⋆ R)) m := sep_ac (by ac_rfl) hm
-  exact ed25519DerivePubkey_ct (out, pscalar, ()) m tr₀ _ _
-    ⟨out0, ks, array64 pscalar ks ⋆ R, array64 out out0 ⋆ R, hout0, hks,
-      hmA, hmB, fun _ _ _ _ => rfl⟩
+      edBaseValid (fun pub => edScalarmultBaseBodyLeak pub.out pub.pscalar) :=
+  edBase_isCT_of ed25519DerivePubkey_ct
 
 theorem ed25519ScalarmultBase_ct_noninterference (pub : EdBasePub) (s₁ s₂ : EdBaseSec)
     (h1 : edBaseValid pub s₁) (h2 : edBaseValid pub s₂) :
@@ -1726,6 +1679,27 @@ private theorem wrap3BufCheckK_ct (req0 req1 reqOut : Nat) (callee : Sym)
     (by simpa only [List.append_assoc, List.cons_append, List.nil_append] using hcall hc0 hc1 hco),
     fun ⟨⟩ _ _ htr => htr, fun _ _ _ _ _ hx => nomatch hx⟩
 
+private theorem edBaseBytes_ct_of (callee : Sym)
+    (hEnv : ∀ args m tr Q X, edScalarmultBaseCtSpec args m tr Q X →
+      ed25519CtEnv.call callee [i64, i64] [] args m tr Q X)
+    {in0Bs out0Bs : List UInt8} (h0 : in0Bs.length = 32) (hOut : out0Bs.length = 32)
+    {R : Mem 64 → Prop} {p0 p1 pout : BitVec 64} {m : Mem 64}
+    (hm : (Eq (in0Bs.At p0) ⋆ Eq (out0Bs.At pout) ⋆ R) m) (l1 : BitVec 64) (tr₀ : LeakTrace) :
+    (wrap2BufCheckK 32 32 callee).wpGen ObsSem.ct ed25519CtEnv
+      (p0, BitVec.ofNat 64 in0Bs.length, p1, l1, pout, BitVec.ofNat 64 out0Bs.length, ()) m tr₀
+      (fun _ _ tr => tr = tr₀ ++ bytes2CheckLeak callee 32 32
+        (BitVec.ofNat 64 in0Bs.length) (BitVec.ofNat 64 out0Bs.length)
+        (edScalarmultBaseBodyLeak pout p0))
+      (fun _ _ _ _ _ => False) := by
+  refine wrap2BufCheckK_ct 32 32 callee edScalarmultBaseBodyLeak p0 p1 pout _ l1 _ m tr₀
+    fun _ _ => hEnv _ _ _ _ _ ?_
+  obtain ⟨ks, hks, _, _, hksAt⟩ := bytes32_4words_of_At (p := p0) h0
+  obtain ⟨out0, hout, _, _, houtAt⟩ := bytes32_4words_of_At (p := pout) hOut
+  rw [hksAt, houtAt] at hm
+  exact ⟨out0, ks, array64 p0 ks ⋆ R, array64 pout out0 ⋆ R, hout, hks,
+    sep_ac (by ac_rfl) hm, sep_ac (by ac_rfl) hm, fun _ _ _ _ => by
+      simp [bytes2CheckLeak, h0, hOut, List.append_assoc]⟩
+
 /-- Constant-time trace determinism of all 9 6-arg C ABI `*_bytes` entry points
 (`ObsSem.ct`, trace depends only on public buffer pointers & public lengths). -/
 theorem ed25519ScalarmultBaseBytes_ct {in0Bs out0Bs : List UInt8}
@@ -1739,15 +1713,8 @@ theorem ed25519ScalarmultBaseBytes_ct {in0Bs out0Bs : List UInt8}
       (fun _ _ tr => tr = tr₀ ++ bytes2CheckLeak "ed25519_scalarmult_base" 32 32
         (BitVec.ofNat 64 in0Bs.length) (BitVec.ofNat 64 out0Bs.length)
         (edScalarmultBaseBodyLeak pout p0))
-      (fun _ _ _ _ _ => False) := by
-  refine wrap2BufCheckK_ct 32 32 "ed25519_scalarmult_base" edScalarmultBaseBodyLeak
-    p0 p1 pout _ l1 _ m tr₀ fun _ _ => ?_
-  obtain ⟨ks, hks, _, _, hksAt⟩ := bytes32_4words_of_At (p := p0) h0
-  obtain ⟨out0, hout, _, _, houtAt⟩ := bytes32_4words_of_At (p := pout) hOut
-  rw [hksAt, houtAt] at hm
-  exact ⟨out0, ks, array64 p0 ks ⋆ R, array64 pout out0 ⋆ R, hout, hks,
-    sep_ac (by ac_rfl) hm, sep_ac (by ac_rfl) hm, fun _ _ _ _ => by
-      simp [bytes2CheckLeak, h0, hOut, List.append_assoc]⟩
+      (fun _ _ _ _ _ => False) :=
+  edBaseBytes_ct_of "ed25519_scalarmult_base" (fun _ _ _ _ _ h => h) h0 hOut hm l1 tr₀
 
 theorem ed25519DerivePubkeyBytes_ct {in0Bs out0Bs : List UInt8}
     (h0 : in0Bs.length = 32) (hOut : out0Bs.length = 32) {R : Mem 64 → Prop}
@@ -1760,15 +1727,8 @@ theorem ed25519DerivePubkeyBytes_ct {in0Bs out0Bs : List UInt8}
       (fun _ _ tr => tr = tr₀ ++ bytes2CheckLeak "ed25519_derive_pubkey" 32 32
         (BitVec.ofNat 64 in0Bs.length) (BitVec.ofNat 64 out0Bs.length)
         (edScalarmultBaseBodyLeak pout p0))
-      (fun _ _ _ _ _ => False) := by
-  refine wrap2BufCheckK_ct 32 32 "ed25519_derive_pubkey" edScalarmultBaseBodyLeak
-    p0 p1 pout _ l1 _ m tr₀ fun _ _ => ?_
-  obtain ⟨ks, hks, _, _, hksAt⟩ := bytes32_4words_of_At (p := p0) h0
-  obtain ⟨out0, hout, _, _, houtAt⟩ := bytes32_4words_of_At (p := pout) hOut
-  rw [hksAt, houtAt] at hm
-  exact ⟨out0, ks, array64 p0 ks ⋆ R, array64 pout out0 ⋆ R, hout, hks,
-    sep_ac (by ac_rfl) hm, sep_ac (by ac_rfl) hm, fun _ _ _ _ => by
-      simp [bytes2CheckLeak, h0, hOut, List.append_assoc]⟩
+      (fun _ _ _ _ _ => False) :=
+  edBaseBytes_ct_of "ed25519_derive_pubkey" (fun _ _ _ _ _ h => h) h0 hOut hm l1 tr₀
 
 theorem ed25519ScalarReduceBytes_ct {in0Bs out0Bs : List UInt8}
     (h0 : in0Bs.length = 64) (hOut : out0Bs.length = 32) {R : Mem 64 → Prop}
@@ -2002,13 +1962,10 @@ private theorem ed25519Mod_sigs_eq :
       , ("fe_inv", [i64, i64, i64, i64, i64], [i64, i64, i64, i64])
       , ("fe_pow252m3", [i64, i64, i64, i64, i64], [i64, i64, i64, i64])
       , ("ed25519_point_add", [i64, i64, i64], [])
-      , ("ed25519_point_double", [i64, i64], [])
-      , ("ed25519_encode_point", [i64, i64], [])
-      , ("ed25519_point_decode", [i64, i64], [i64])
-      , ("ed25519_scalarmult", [i64, i64, i64], [])
+      , ("ed25519_point_double", [i64, i64], []), ("ed25519_encode_point", [i64, i64], [])
+      , ("ed25519_point_decode", [i64, i64], [i64]), ("ed25519_scalarmult", [i64, i64, i64], [])
       , ("ed25519_scalarmult_base_raw", [i64, i64, i64, i64, i64], [])
-      , ("ed25519_scalarmult_base", [i64, i64], [])
-      , ("ed25519_derive_pubkey", [i64, i64], [])
+      , ("ed25519_scalarmult_base", [i64, i64], []), ("ed25519_derive_pubkey", [i64, i64], [])
       , ("ed25519_scalar_reduce", [i64, i64], [])
       , ("ed25519_scalar_muladd", [i64, i64, i64, i64], [])
       , ("ed25519_scalarmult_base_bytes", [i64, i64, i64, i64, i64, i64], [i64])
@@ -2019,8 +1976,26 @@ private theorem ed25519Mod_sigs_eq :
       , ("ed25519_point_add_bytes", [i64, i64, i64, i64, i64, i64], [i64])
       , ("ed25519_scalarmult_bytes", [i64, i64, i64, i64, i64, i64], [i64])
       , ("ed25519_point_decode_bytes", [i64, i64, i64, i64, i64, i64], [i64])
-      , ("ed25519_scalar_muladd_bytes", [i64, i64, i64, i64, i64, i64], [i64])
-      ] := rfl
+      , ("ed25519_scalar_muladd_bytes", [i64, i64, i64, i64, i64, i64], [i64]) ] := rfl
+
+private theorem dite_sig_mem {sigs : List (Sym × List Ty × List Ty)} {as₀ rs₀ as rs : List Ty}
+    {f : Sym} {F : SpecG LeakTrace as₀ rs₀} {E : SpecG LeakTrace as rs} {xs m tr Q X}
+    (hF : ∀ xs₀ Q₀, F xs₀ m tr Q₀ X → (f, as₀, rs₀) ∈ sigs)
+    (hE : E xs m tr Q X → (f, as, rs) ∈ sigs)
+    (h : (if hs : as = as₀ ∧ rs = rs₀ then Eq.ndrec (motive := fun a => SpecG LeakTrace a rs)
+            (Eq.ndrec (motive := fun r => SpecG LeakTrace as₀ r) F hs.2.symm) hs.1.symm
+          else E) xs m tr Q X) : (f, as, rs) ∈ sigs := by
+  by_cases hs : as = as₀ ∧ rs = rs₀
+  · rw [dite_eq_left hs] at h; rcases hs with ⟨rfl, rfl⟩; exact hF xs Q h
+  · rw [dite_eq_right hs] at h; exact hE h
+
+private theorem ite_fn_mem {sigs : List (Sym × List Ty × List Ty)} {name f : Sym}
+    {as₀ rs₀ : List Ty} {S E : SpecG LeakTrace as₀ rs₀} {xs m tr Q X}
+    (hmem : (name, as₀, rs₀) ∈ sigs) (hE : E xs m tr Q X → (f, as₀, rs₀) ∈ sigs)
+    (h : (if f = name then S else E) xs m tr Q X) : (f, as₀, rs₀) ∈ sigs := by
+  by_cases hf : f = name
+  · rwa [hf]
+  · rw [ite_eq_right hf] at h; exact hE h
 
 /-- Every specification in `ed25519CtEnv` belongs to one of the 27 declared functions of
 `ed25519Mod` (`0` unproved external or dead `X25519`-only environment assumptions). -/
@@ -2030,11 +2005,13 @@ theorem ed25519CtEnv_only_mod_sigs :
   intro f as rs xs m tr Q X hc
   rw [ed25519Mod_sigs_eq]
   unfold ed25519CtEnv at hc; dsimp only at hc
-  split at hc <;> first
-    | exact False.elim hc
-    | (split at hc <;> first
-        | exact False.elim hc
-        | simp only [i64, List.mem_cons, true_or, or_true])
+  repeat (
+    refine dite_sig_mem (fun _ _ hc => ?_) (fun hc => ?_) hc
+    · repeat (
+        refine ite_fn_mem
+          (by repeat (first | exact List.Mem.head _ | apply List.Mem.tail)) (fun hc => ?_) hc)
+      exact False.elim hc)
+  exact False.elim hc
 
 /-- Closed 27-function `ModuleOkG ObsSem.ct ed25519CtEnv ed25519Mod` certificate:
 discharges every function in `ed25519Mod` (`fe_reduce5` through `ed25519_scalar_muladd_bytes`) in

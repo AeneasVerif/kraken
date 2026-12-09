@@ -1003,7 +1003,7 @@ private theorem twoStepsP256SetupK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     (k : Arg Val i64 → Arg Val i64 → Expr Val (ContG LeakTrace) rs)
     (hk : ∀ xp h0c, wpGen ObsSem.ct Γ Q X (k xp h0c) m tr) :
     wpGen ObsSem.ct Γ Q X (twoStepsP256SetupK x y k) m tr := by
-  dsimp only [twoStepsP256SetupK, wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe]
+  dsimp only [twoStepsP256SetupK, wpGen, Op.wp, OpCode.wp, ObsSem.ct]
   exact ⟨rfl, rfl, rfl, rfl, hk _ _⟩
 
 private theorem condSubP256K_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
@@ -1047,10 +1047,10 @@ private theorem p256SqrCoreK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     (hk : ∀ z0 z1 z2 z3, wpGen ObsSem.ct Γ Q X (k z0 z1 z2 z3) m tr) :
     wpGen ObsSem.ct Γ Q X (p256SqrCoreK x0 x1 x2 x3 k) m tr := by
   unfold p256SqrCoreK sqr4K
-  dsimp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe]
+  dsimp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct]
   refine ⟨rfl, productScanK_len_ct _ _ _ _ _ _ fun off5 o6 _ _ _ => ?_⟩
   refine addK_ct _ _ _ fun dbl6 c6 => ?_
-  dsimp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct, OpCode.isDoitSafe]
+  dsimp only [wpGen, Op.wp, OpCode.wp, ObsSem.ct]
   refine ⟨rfl, addDiagonalK_len_ct _ _ _ _ fun s8 _ hs8 => ?_⟩
   obtain ⟨s0, s1, s2, s3, s4, s5, s6, s7, rfl⟩ := list8_arg_eq hs8
   unfold twoStepsP256Red8K
