@@ -693,36 +693,13 @@ private theorem decAvxMov128 (L : Labels) {x : XedDecodedInst} {pc : Int64} (t :
     @decodeAvxRm?_of_matches L t.memW .W128 s o1 pc x.len hc1.1 hc1.2 hno.2 hs
   refine ⟨{ len := x.len, instr := .avx .W64 .W128 (t.toOp d' s') }, ?_, ?_, rfl,
     fun st next _ => ?_⟩
-  · cases t with
-    | movups =>
+  · cases t <;> (
       dsimp only [AvxMovTag.ic, AvxMovTag.memW] at hic hd' hs'
-      dsimp only [decodeAvxBody]; rw [hic, hops, hosz]
-      change (decodeAvxRm? "ps" .W128 o0 >>= fun d =>
-        decodeAvxRm? "ps" .W128 o1 >>= fun s =>
-          some { len := x.len, instr := .avx .W64 .W128 (.movups d s) }) >>= guardDirClean = _
-      rw [hd', hs']; rfl
-    | movaps =>
-      dsimp only [AvxMovTag.ic, AvxMovTag.memW] at hic hd' hs'
-      dsimp only [decodeAvxBody]; rw [hic, hops, hosz]
-      change (decodeAvxRm? "ps" .W128 o0 >>= fun d =>
-        decodeAvxRm? "ps" .W128 o1 >>= fun s =>
-          some { len := x.len, instr := .avx .W64 .W128 (.movaps d s) }) >>= guardDirClean = _
-      rw [hd', hs']; rfl
-    | movdqu =>
-      dsimp only [AvxMovTag.ic, AvxMovTag.memW] at hic hd' hs'
-      dsimp only [decodeAvxBody]; rw [hic, hops, hosz]
-      change (decodeAvxRm? "dq" .W128 o0 >>= fun d =>
-        decodeAvxRm? "dq" .W128 o1 >>= fun s =>
-          some { len := x.len, instr := .avx .W64 .W128 (.movdqu d s) }) >>= guardDirClean = _
-      rw [hd', hs']; rfl
-    | movdqa =>
-      have h6 := hp66 rfl
-      dsimp only [AvxMovTag.ic, AvxMovTag.memW] at hic hd' hs'
-      dsimp only [decodeAvxBody]; rw [hic, hops, hosz, h6]
-      change (decodeAvxRm? "dq" .W128 o0 >>= fun d =>
-        decodeAvxRm? "dq" .W128 o1 >>= fun s =>
-          some { len := x.len, instr := .avx .W64 .W128 (.movdqa d s) }) >>= guardDirClean = _
-      rw [hd', hs']; rfl
+      dsimp only [decodeAvxBody, decodeAvxBodyIc]
+      rw [hic, hops, hosz]
+      try rw [hp66 rfl]
+      dsimp only [bind, Option.bind]
+      rw [hd', hs']; rfl)
   · cases t <;> (rw [hic]; decide)
   · cases t <;> (
       dsimp only [Instr.interp, AvxOperation.interp, AvxMovTag.toOp]; congr 1; funext _
@@ -759,69 +736,15 @@ private theorem decAvxBin128 (L : Labels) {x : XedDecodedInst} {pc : Int64} (t :
   obtain ⟨s', hs', hsa⟩ := @decodeAvxRm?_of_matches L "dq" .W128 s o1 pc x.len hc1.1 hc1.2 hno hs
   refine ⟨{ len := x.len, instr := .avx .W64 .W128 (t.toOp (.avx (.xmm m)) s') }, ?_, ?_, rfl,
     fun st next _ => ?_⟩
-  · cases t with
-    | paddd =>
-      have h6 := hp66 (Or.inl rfl)
+  · cases t <;> (
       dsimp only [AvxBinTag.ic] at hic
-      dsimp only [decodeAvxBody]; rw [hic, hops, hosz, h6]
-      change (o0.reg? >>= fun nm0 => decodeXmm? nm0 >>= fun rd =>
-        decodeAvxRm? "dq" .W128 o1 >>= fun s =>
-          some { len := x.len,
-                 instr := .avx .W64 .W128 (.paddd (.avx (.xmm rd)) s) }) >>=
-        guardDirClean = _
-      rw [hr0]; change (decodeXmm? nm0 >>= _) >>= guardDirClean = _
-      rw [decodeXmm?_of_matches hm0]
-      change (decodeAvxRm? "dq" .W128 o1 >>= _) >>= guardDirClean = _
-      rw [hs']; rfl
-    | pshufb =>
-      have h6 := hp66 (Or.inr rfl)
-      dsimp only [AvxBinTag.ic] at hic
-      dsimp only [decodeAvxBody]; rw [hic, hops, hosz, h6]
-      change (o0.reg? >>= fun nm0 => decodeXmm? nm0 >>= fun rd =>
-        decodeAvxRm? "dq" .W128 o1 >>= fun s =>
-          some { len := x.len,
-                 instr := .avx .W64 .W128 (.pshufb (.avx (.xmm rd)) s) }) >>=
-        guardDirClean = _
-      rw [hr0]; change (decodeXmm? nm0 >>= _) >>= guardDirClean = _
-      rw [decodeXmm?_of_matches hm0]
-      change (decodeAvxRm? "dq" .W128 o1 >>= _) >>= guardDirClean = _
-      rw [hs']; rfl
-    | sha256rnds2 =>
-      dsimp only [AvxBinTag.ic] at hic
-      dsimp only [decodeAvxBody]; rw [hic, hops, hosz]
-      change (o0.reg? >>= fun nm0 => decodeXmm? nm0 >>= fun rd =>
-        decodeAvxRm? "dq" .W128 o1 >>= fun s =>
-          some { len := x.len,
-                 instr := .avx .W64 .W128 (.sha256rnds2 (.avx (.xmm rd)) s) }) >>=
-        guardDirClean = _
-      rw [hr0]; change (decodeXmm? nm0 >>= _) >>= guardDirClean = _
-      rw [decodeXmm?_of_matches hm0]
-      change (decodeAvxRm? "dq" .W128 o1 >>= _) >>= guardDirClean = _
-      rw [hs']; rfl
-    | sha256msg1 =>
-      dsimp only [AvxBinTag.ic] at hic
-      dsimp only [decodeAvxBody]; rw [hic, hops, hosz]
-      change (o0.reg? >>= fun nm0 => decodeXmm? nm0 >>= fun rd =>
-        decodeAvxRm? "dq" .W128 o1 >>= fun s =>
-          some { len := x.len,
-                 instr := .avx .W64 .W128 (.sha256msg1 (.avx (.xmm rd)) s) }) >>=
-        guardDirClean = _
-      rw [hr0]; change (decodeXmm? nm0 >>= _) >>= guardDirClean = _
-      rw [decodeXmm?_of_matches hm0]
-      change (decodeAvxRm? "dq" .W128 o1 >>= _) >>= guardDirClean = _
-      rw [hs']; rfl
-    | sha256msg2 =>
-      dsimp only [AvxBinTag.ic] at hic
-      dsimp only [decodeAvxBody]; rw [hic, hops, hosz]
-      change (o0.reg? >>= fun nm0 => decodeXmm? nm0 >>= fun rd =>
-        decodeAvxRm? "dq" .W128 o1 >>= fun s =>
-          some { len := x.len,
-                 instr := .avx .W64 .W128 (.sha256msg2 (.avx (.xmm rd)) s) }) >>=
-        guardDirClean = _
-      rw [hr0]; change (decodeXmm? nm0 >>= _) >>= guardDirClean = _
-      rw [decodeXmm?_of_matches hm0]
-      change (decodeAvxRm? "dq" .W128 o1 >>= _) >>= guardDirClean = _
-      rw [hs']; rfl
+      dsimp only [decodeAvxBody, decodeAvxBodyIc]
+      rw [hic, hops, hosz]
+      try (first | rw [hp66 (Or.inl rfl)] | rw [hp66 (Or.inr rfl)])
+      dsimp only [bind, Option.bind]
+      rw [hr0]; dsimp only [bind, Option.bind]
+      rw [decodeXmm?_of_matches hm0]; dsimp only [bind, Option.bind]
+      rw [hs']; rfl)
   · cases t <;> (rw [hic]; decide)
   · cases t <;> (
       dsimp only [Instr.interp, AvxOperation.interp, AvxBinTag.toOp]; congr 1; funext _
@@ -859,46 +782,14 @@ private theorem decAvxImm128 (L : Labels) {x : XedDecodedInst} {pc : Int64} (t :
   refine ⟨{ len := x.len,
             instr := .avx .W64 .W128 (t.toOp (.avx (.xmm m)) s' (.int64 (Int64.ofNat n.toNat))) },
     ?_, ?_, rfl, fun st next _ => ?_⟩
-  · cases t with
-    | pshufd =>
+  · cases t <;> (
       dsimp only [AvxImmTag.ic] at hic
-      dsimp only [decodeAvxBody]; rw [hic, hops, hosz, hp66]
-      change (o0.reg? >>= fun nm0 => decodeXmm? nm0 >>= fun rd =>
-        decodeAvxRm? "dq" .W128 o1 >>= fun s => o2.imm? >>= fun n =>
-          some { len := x.len,
-                 instr := .avx .W64 .W128
-                   (.pshufd (.avx (.xmm rd)) s (.int64 (Int64.ofNat n))) }) >>=
-        guardDirClean = _
-      rw [hr0]; change (decodeXmm? nm0 >>= _) >>= guardDirClean = _
-      rw [decodeXmm?_of_matches hm0]
-      change (decodeAvxRm? "dq" .W128 o1 >>= _) >>= guardDirClean = _
-      rw [hs', himm]; rfl
-    | palignr =>
-      dsimp only [AvxImmTag.ic] at hic
-      dsimp only [decodeAvxBody]; rw [hic, hops, hosz, hp66]
-      change (o0.reg? >>= fun nm0 => decodeXmm? nm0 >>= fun rd =>
-        decodeAvxRm? "dq" .W128 o1 >>= fun s => o2.imm? >>= fun n =>
-          some { len := x.len,
-                 instr := .avx .W64 .W128
-                   (.palignr (.avx (.xmm rd)) s (.int64 (Int64.ofNat n))) }) >>=
-        guardDirClean = _
-      rw [hr0]; change (decodeXmm? nm0 >>= _) >>= guardDirClean = _
-      rw [decodeXmm?_of_matches hm0]
-      change (decodeAvxRm? "dq" .W128 o1 >>= _) >>= guardDirClean = _
-      rw [hs', himm]; rfl
-    | pblendw =>
-      dsimp only [AvxImmTag.ic] at hic
-      dsimp only [decodeAvxBody]; rw [hic, hops, hosz, hp66]
-      change (o0.reg? >>= fun nm0 => decodeXmm? nm0 >>= fun rd =>
-        decodeAvxRm? "dq" .W128 o1 >>= fun s => o2.imm? >>= fun n =>
-          some { len := x.len,
-                 instr := .avx .W64 .W128
-                   (.pblendw (.avx (.xmm rd)) s (.int64 (Int64.ofNat n))) }) >>=
-        guardDirClean = _
-      rw [hr0]; change (decodeXmm? nm0 >>= _) >>= guardDirClean = _
-      rw [decodeXmm?_of_matches hm0]
-      change (decodeAvxRm? "dq" .W128 o1 >>= _) >>= guardDirClean = _
-      rw [hs', himm]; rfl
+      dsimp only [decodeAvxBody, decodeAvxBodyIc]
+      rw [hic, hops, hosz, hp66]
+      dsimp only [bind, Option.bind]
+      rw [hr0]; dsimp only [bind, Option.bind]
+      rw [decodeXmm?_of_matches hm0]; dsimp only [bind, Option.bind]
+      rw [hs', himm]; rfl)
   · cases t <;> (rw [hic]; decide)
   · cases t <;> (
       dsimp only [Instr.interp, AvxOperation.interp, AvxImmTag.toOp]; congr 1; funext _
@@ -929,23 +820,13 @@ private theorem decVmovPair (L : Labels) {x : XedDecodedInst} {pc : Int64} (isUp
   obtain ⟨s', hs', hsa⟩ := @decodeAvxRm?_of_matches L _ aw s o1 pc x.len hc1.1 hc1.2 hno.2 hs
   have hawDet := decodeAvxWidth_of_pair (L := L) hc0 hnotmm hd hs
   refine ⟨{ len := x.len, instr := .avx .W64 aw (mk d' s') }, ?_, ?_, rfl, fun st next _ => ?_⟩
-  · cases isUps
-    · dsimp only [decodeAvxBody]; rw [hic, hops, hosz]
-      change (decodeAvxPairWidth? o0 o1 >>= fun aw =>
-        let memW := if aw == .W256 then "qq" else "dq"
-        decodeAvxRm? memW aw o0 >>= fun d => decodeAvxRm? memW aw o1 >>= fun s =>
-          some { len := x.len, instr := .avx .W64 aw (.vmovdqu d s) }) >>= guardDirClean = _
-      rw [hawDet]; change (decodeAvxRm? _ aw o0 >>= _) >>= guardDirClean = _
-      rw [hd']; change (decodeAvxRm? _ aw o1 >>= _) >>= guardDirClean = _
-      rw [hs']; rfl
-    · dsimp only [decodeAvxBody]; rw [hic, hops, hosz]
-      change (decodeAvxPairWidth? o0 o1 >>= fun aw =>
-        let memW := if aw == .W256 then "qq" else "dq"
-        decodeAvxRm? memW aw o0 >>= fun d => decodeAvxRm? memW aw o1 >>= fun s =>
-          some { len := x.len, instr := .avx .W64 aw (.vmovups d s) }) >>= guardDirClean = _
-      rw [hawDet]; change (decodeAvxRm? _ aw o0 >>= _) >>= guardDirClean = _
-      rw [hd']; change (decodeAvxRm? _ aw o1 >>= _) >>= guardDirClean = _
-      rw [hs']; rfl
+  · cases isUps <;> (
+      dsimp only [decodeAvxBody, decodeAvxBodyIc]
+      rw [hic, hops, hosz]
+      dsimp only [bind, Option.bind]
+      rw [hawDet]; dsimp only [bind, Option.bind]
+      rw [hd']; dsimp only [bind, Option.bind]
+      rw [hs']; rfl)
   · cases isUps <;> (rw [hic]; decide)
   · cases isUps <;> (
       dsimp only [Instr.interp, AvxOperation.interp, mk]; congr 1; funext _
@@ -1057,15 +938,10 @@ public theorem decodeAvxBody_of_xedMatches (L : Labels) {x : XedDecodedInst} {az
           dsimp only [Instr.interp, AvxOperation.interp]; congr 1; funext _
           exact @rm_interp_congr (decLabels _ pc) L ⟨.W64⟩ n ⟨pc, pc + Int64.ofNat x.len⟩
             s' s hsa st _ _ (fun _ _ => rfl)⟩
-      · rcases hn with rfl | rfl
-        · have hic' : x.iclass = "VMOVD" := hic
-          dsimp only [decodeAvxBody]; rw [hic', hops, hosz]
-          dsimp only [decodeAvxBodyIc]; rw [ho0]
-          dsimp only [bind, Option.bind]; rw [hs']; rfl
-        · have hic' : x.iclass = "VMOVQ" := hic
-          dsimp only [decodeAvxBody]; rw [hic', hops, hosz]
-          dsimp only [decodeAvxBodyIc]; rw [ho0, hnotXmm]
-          dsimp only [bind, Option.bind]; rw [hs']; rfl
+      · rcases hn with rfl | rfl <;> (
+          dsimp only [decodeAvxBody]; rw [hic, hops, hosz]
+          dsimp only [decodeAvxBodyIc]; rw [ho0]; try rw [hnotXmm]
+          dsimp only [bind, Option.bind]; rw [hs']; rfl)
       · rcases hn with rfl | rfl <;> (rw [hic]; decide)
     | vmovOut n d src =>
       cases aw with | W256 | W512 => cases hm | W128 =>
@@ -1079,17 +955,11 @@ public theorem decodeAvxBody_of_xedMatches (L : Labels) {x : XedDecodedInst} {az
           dsimp only [Instr.interp, AvxOperation.interp]; congr 1; funext _
           exact @rm_set_congr (decLabels _ pc) L ⟨.W64⟩ n ⟨pc, pc + Int64.ofNat x.len⟩
             d' d hda st _ _ _ (fun _ => rfl)⟩
-      · rcases hn with rfl | rfl
-        · have hic' : x.iclass = "VMOVD" := hic
-          dsimp only [decodeAvxBody]; rw [hic', hops, hosz]
+      · rcases hn with rfl | rfl <;> (
+          dsimp only [decodeAvxBody]; rw [hic, hops, hosz]
           dsimp only [decodeAvxBodyIc]; rw [hnotXmm]
           dsimp only [bind, Option.bind]; rw [hd', hr1]
-          dsimp only [bind, Option.bind]; rw [decodeXmm?_of_matches hm1]; rfl
-        · have hic' : x.iclass = "VMOVQ" := hic
-          dsimp only [decodeAvxBody]; rw [hic', hops, hosz]
-          dsimp only [decodeAvxBodyIc]; rw [hnotXmm]
-          dsimp only [bind, Option.bind]; rw [hd', hr1]
-          dsimp only [bind, Option.bind]; rw [decodeXmm?_of_matches hm1]; rfl
+          dsimp only [bind, Option.bind]; rw [decodeXmm?_of_matches hm1]; rfl)
       · rcases hn with rfl | rfl <;> (rw [hic]; decide)
     | vmovq dst src =>
       cases aw with | W256 | W512 => cases hm | W128 =>
