@@ -93,7 +93,9 @@ def opCoverage : List (Name × Coverage) :=
    -- does not accept them (GAP-11, GAP-13).
    -- `nopalign` is the assembler's `.align a[, fill]`: the padding depends on the address and the
    -- assembler, so it is a directive (GAP-13, kraken#300; GAP-15, kraken#303).
-   (`nop, .proved), (`nopalign, .directive)]
+   (`nop, .proved), (`nopalign, .directive),
+   -- `prefetch` (kraken#336): the spec's `PREFETCHh` forms are not translated yet.
+   (`prefetch, .unmapped)]
 
 /-- Each constructor of Kraken's `AvxOperation`, in declaration order, with its coverage. -/
 def avxCoverage : List (Name × Coverage) :=
@@ -106,7 +108,10 @@ def avxCoverage : List (Name × Coverage) :=
    -- `KrakenSDM/interim/`.
    (`vzeroupper, .proved), (`sha256rnds2, .proved), (`sha256msg1, .proved), (`sha256msg2, .proved),
    (`vmovdqu32, .proved), (`vmovdqa32, .proved), (`vpaddd, .proved), (`vprord, .proved),
-   (`vpsrld, .proved), (`vpternlogd, .proved)]
+   (`vpsrld, .proved), (`vpternlogd, .proved),
+   -- kraken#321's permutes: not encoded yet.
+   (`vpshufb, .unmapped), (`vshufps, .unmapped), (`vpermi2q, .unmapped), (`vpermi2d, .unmapped),
+   (`vinserti64x4, .unmapped)]
 
 check_coverage opCoverage for Operation
 check_coverage avxCoverage for AvxOperation

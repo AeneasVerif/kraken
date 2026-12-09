@@ -1869,11 +1869,13 @@ theorem rows_ok64_avx (aw : AvxWidth) (op : AvxOperation aw) (val : Val) (hi : o
   case pblendw => exact sseImm_rows_ok _ _ _ _ _ _ _ (.inr (.inl ⟨rfl, rfl⟩))
   case pshufd => exact sseImm_rows_ok _ _ _ _ _ _ _ (.inr (.inr ⟨rfl, rfl⟩))
   case pshufb => exact pshufb_rows_ok _ _ _
-  case sha256msg1 => exact sha_rows_ok _ _ (.inl rfl) _ _ _
-  case sha256msg2 => exact sha_rows_ok _ _ (.inr (.inl rfl)) _ _ _
-  case sha256rnds2 => exact sha_rows_ok _ _ (.inr (.inr rfl)) _ _ _
+  case sha256msg1 => cases aw <;> first | exact sha_rows_ok _ _ (.inl rfl) _ _ _ | (intro r hr; cases hr)
+  case sha256msg2 => cases aw <;> first | exact sha_rows_ok _ _ (.inr (.inl rfl)) _ _ _ | (intro r hr; cases hr)
+  case sha256rnds2 => cases aw <;> first | exact sha_rows_ok _ _ (.inr (.inr rfl)) _ _ _ | (intro r hr; cases hr)
   case addps => exact ps_rows_ok _ _ (.inl rfl) _ _ _
   case subps => exact ps_rows_ok _ _ (.inr rfl) _ _ _
+  -- Not yet encoded (kraken#321's permutes): no rows.
+  case vpshufb | vshufps | vpermi2q | vpermi2d | vinserti64x4 => intro r hr; cases hr
   all_goals cases hi
 
 theorem rows_ok64 (i : Instr) (val : Val) (hi : i.addr64 = true) : ∀ r ∈ rows i val, r.Ok := by
@@ -1964,9 +1966,12 @@ theorem rows_ok32 (i : Instr) (val : Val) (hi : i.addr64 = false) (hl : i.legacy
     case vmovaps | vmovdqa => simp [Instr.legacy, AvxOperation.vex] at hl
     case addps dst src => exact rows32_ok _ _ (rows_ok64_avx w (.addps dst src) val rfl)
     case subps dst src => exact rows32_ok _ _ (rows_ok64_avx w (.subps dst src) val rfl)
-    case sha256msg1 dst src => exact rows32_ok _ _ (rows_ok64_avx w (.sha256msg1 dst src) val rfl)
-    case sha256msg2 dst src => exact rows32_ok _ _ (rows_ok64_avx w (.sha256msg2 dst src) val rfl)
-    case sha256rnds2 dst src => exact rows32_ok _ _ (rows_ok64_avx w (.sha256rnds2 dst src) val rfl)
+    case sha256msg1 dst src =>
+      cases w <;> first | exact rows32_ok _ _ (rows_ok64_avx .W128 (.sha256msg1 dst src) val rfl) | (intro r hr; cases hr)
+    case sha256msg2 dst src =>
+      cases w <;> first | exact rows32_ok _ _ (rows_ok64_avx .W128 (.sha256msg2 dst src) val rfl) | (intro r hr; cases hr)
+    case sha256rnds2 dst src =>
+      cases w <;> first | exact rows32_ok _ _ (rows_ok64_avx .W128 (.sha256rnds2 dst src) val rfl) | (intro r hr; cases hr)
     case pshufb dst src => exact rows32_ok _ _ (rows_ok64_avx w (.pshufb dst src) val rfl)
     case palignr dst src c => exact rows32_ok _ _ (rows_ok64_avx w (.palignr dst src c) val rfl)
     case pblendw dst src c => exact rows32_ok _ _ (rows_ok64_avx w (.pblendw dst src c) val rfl)

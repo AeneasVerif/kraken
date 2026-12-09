@@ -74,6 +74,13 @@ private def busy : MachineData :=
 #guard (runOp .std busy >>= runOp .std) == some { busy with df := true }
 #guard (runOp .std busy >>= runOp .cld) == some busy
 
+#guard ([PrefetchLevel.t0, .t1, .t2, .nta].all fun h =>
+  runOp (.prefetch h ⟨none, none, .int64 0⟩) busy == some busy &&
+  letI : Labels := ⟨fun _ => none⟩
+  letI : AddressSize := ⟨.W64⟩
+  accessChecks (Operation.interp (w := .W64) (.prefetch h ⟨none, none, .int64 0⟩) ⟨0, 1⟩ busy
+    (fun s => .done ⟨s, 1⟩) (fun _ _ => .unimplemented "jump")) == some ([], []))
+
 /-! `interp!` and `jcc` resolve labels through the `Labels` instance. -/
 
 @[instance_reducible] private def known : Labels := ⟨fun l => if l == "known" then some 16 else none⟩
@@ -84,3 +91,10 @@ private def busy : MachineData :=
     Operation.interp (w := .W64) (.jcc .z "known") ⟨0, 2⟩ { s with status := { s.status with zf := true } } (fun st => .done ⟨st, 2⟩) (fun a st => .done ⟨st, a⟩)) with
   | .done st => st.pc == 16
   | _ => false
+
+/-! `toBitVec32x4` and `ofBitVec32x4` order the dwords from the lowest up. -/
+
+#guard (0x33333333_22222222_11111111_00000000#128).toBitVec32x4 ==
+  (0x00000000#32, 0x11111111#32, 0x22222222#32, 0x33333333#32)
+#guard BitVec.ofBitVec32x4 (0x00000000#32, 0x11111111#32, 0x22222222#32, 0x33333333#32) ==
+  0x33333333_22222222_11111111_00000000#128

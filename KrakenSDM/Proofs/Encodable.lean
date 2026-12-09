@@ -1518,20 +1518,31 @@ theorem pshufb_encodable (aw : AvxWidth) (dst : AvxDst aw) (src : AvxRegOrMem aw
       !((Instr.avx .W64 aw (.pshufb dst src)).inScope && (Instr.avx .W64 aw (.pshufb dst src)).isEncodable val) :=
   ps_encodable _ _ aw dst src val _ rfl (by rcases aw with _ | _ | _ <;> rcases dst with (d | d | d) | md <;> rfl)
 
-theorem sha256msg1_encodable (aw : AvxWidth) (dst : AvxDst aw) (src : AvxRegOrMem aw) (val : Val) :
+/-- An instruction with no rows that is not encodable has no encodings, as it should. -/
+theorem encodings_nil (i : Instr) (val : Val) (hr : rows i val = []) (he : i.isEncodable val = false) :
+    (encodings i val).isEmpty = !(i.inScope && i.isEncodable val) := by
+  simp [encodings, hr, he]
+
+theorem sha256msg1_encodable (aw : AvxWidth) (dst : AvxDst .W128) (src : AvxRegOrMem .W128) (val : Val) :
     (encodings (.avx .W64 aw (.sha256msg1 dst src)) val).isEmpty =
-      !((Instr.avx .W64 aw (.sha256msg1 dst src)).inScope && (Instr.avx .W64 aw (.sha256msg1 dst src)).isEncodable val) :=
-  ps_encodable _ _ aw dst src val _ rfl (by rcases aw with _ | _ | _ <;> rcases dst with (d | d | d) | md <;> rfl)
+      !((Instr.avx .W64 aw (.sha256msg1 dst src)).inScope && (Instr.avx .W64 aw (.sha256msg1 dst src)).isEncodable val) := by
+  cases aw
+  case W128 => exact ps_encodable _ _ .W128 dst src val _ rfl (by rcases dst with (d | d | d) | md <;> rfl)
+  all_goals exact encodings_nil _ _ rfl rfl
 
-theorem sha256msg2_encodable (aw : AvxWidth) (dst : AvxDst aw) (src : AvxRegOrMem aw) (val : Val) :
+theorem sha256msg2_encodable (aw : AvxWidth) (dst : AvxDst .W128) (src : AvxRegOrMem .W128) (val : Val) :
     (encodings (.avx .W64 aw (.sha256msg2 dst src)) val).isEmpty =
-      !((Instr.avx .W64 aw (.sha256msg2 dst src)).inScope && (Instr.avx .W64 aw (.sha256msg2 dst src)).isEncodable val) :=
-  ps_encodable _ _ aw dst src val _ rfl (by rcases aw with _ | _ | _ <;> rcases dst with (d | d | d) | md <;> rfl)
+      !((Instr.avx .W64 aw (.sha256msg2 dst src)).inScope && (Instr.avx .W64 aw (.sha256msg2 dst src)).isEncodable val) := by
+  cases aw
+  case W128 => exact ps_encodable _ _ .W128 dst src val _ rfl (by rcases dst with (d | d | d) | md <;> rfl)
+  all_goals exact encodings_nil _ _ rfl rfl
 
-theorem sha256rnds2_encodable (aw : AvxWidth) (dst : AvxDst aw) (src : AvxRegOrMem aw) (val : Val) :
+theorem sha256rnds2_encodable (aw : AvxWidth) (dst : AvxDst .W128) (src : AvxRegOrMem .W128) (val : Val) :
     (encodings (.avx .W64 aw (.sha256rnds2 dst src)) val).isEmpty =
-      !((Instr.avx .W64 aw (.sha256rnds2 dst src)).inScope && (Instr.avx .W64 aw (.sha256rnds2 dst src)).isEncodable val) :=
-  ps_encodable _ _ aw dst src val _ rfl (by rcases aw with _ | _ | _ <;> rcases dst with (d | d | d) | md <;> rfl)
+      !((Instr.avx .W64 aw (.sha256rnds2 dst src)).inScope && (Instr.avx .W64 aw (.sha256rnds2 dst src)).isEncodable val) := by
+  cases aw
+  case W128 => exact ps_encodable _ _ .W128 dst src val _ rfl (by rcases dst with (d | d | d) | md <;> rfl)
+  all_goals exact encodings_nil _ _ rfl rfl
 
 /-- A `vexRow` with a register in `ModRM.reg` and a register in `ModRM.r/m` always encodes: a VEX
 prefix has no REX restriction. -/
@@ -2595,17 +2606,26 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
           (by cases w <;> rcases dst with (_ | _ | _) | _ <;> rcases src with (_ | _ | _) | _ <;> rfl)
           (inScope_of_avxMem32 dst src) (subps_encodable _ _ _ _)
       case sha256msg1 dst src =>
-        exact encodings32_isEmpty _ (.avx .W64 w (.sha256msg1 dst src)) (avxMem? dst src) val rfl rfl
-          (by cases w <;> rcases dst with (_ | _ | _) | _ <;> rcases src with (_ | _ | _) | _ <;> rfl)
-          (inScope_of_avxMem32 dst src) (sha256msg1_encodable _ _ _ _)
+        cases w
+        case W128 =>
+          exact encodings32_isEmpty _ (.avx .W64 .W128 (.sha256msg1 dst src)) (avxMem? dst src) val rfl rfl
+            (by rcases dst with (_ | _ | _) | _ <;> rcases src with (_ | _ | _) | _ <;> rfl)
+            (inScope_of_avxMem32 dst src) (sha256msg1_encodable _ _ _ _)
+        all_goals exact encodings_nil _ _ rfl (by rcases dst with (_ | _ | _) | _ <;> rfl)
       case sha256msg2 dst src =>
-        exact encodings32_isEmpty _ (.avx .W64 w (.sha256msg2 dst src)) (avxMem? dst src) val rfl rfl
-          (by cases w <;> rcases dst with (_ | _ | _) | _ <;> rcases src with (_ | _ | _) | _ <;> rfl)
-          (inScope_of_avxMem32 dst src) (sha256msg2_encodable _ _ _ _)
+        cases w
+        case W128 =>
+          exact encodings32_isEmpty _ (.avx .W64 .W128 (.sha256msg2 dst src)) (avxMem? dst src) val rfl rfl
+            (by rcases dst with (_ | _ | _) | _ <;> rcases src with (_ | _ | _) | _ <;> rfl)
+            (inScope_of_avxMem32 dst src) (sha256msg2_encodable _ _ _ _)
+        all_goals exact encodings_nil _ _ rfl (by rcases dst with (_ | _ | _) | _ <;> rfl)
       case sha256rnds2 dst src =>
-        exact encodings32_isEmpty _ (.avx .W64 w (.sha256rnds2 dst src)) (avxMem? dst src) val rfl rfl
-          (by cases w <;> rcases dst with (_ | _ | _) | _ <;> rcases src with (_ | _ | _) | _ <;> rfl)
-          (inScope_of_avxMem32 dst src) (sha256rnds2_encodable _ _ _ _)
+        cases w
+        case W128 =>
+          exact encodings32_isEmpty _ (.avx .W64 .W128 (.sha256rnds2 dst src)) (avxMem? dst src) val rfl rfl
+            (by rcases dst with (_ | _ | _) | _ <;> rcases src with (_ | _ | _) | _ <;> rfl)
+            (inScope_of_avxMem32 dst src) (sha256rnds2_encodable _ _ _ _)
+        all_goals exact encodings_nil _ _ rfl (by rcases dst with (_ | _ | _) | _ <;> rfl)
       case vmovdqu dst src =>
         exact encodings32_isEmpty _ (.avx .W64 w (.vmovdqu dst src)) (avxMem? dst src) val rfl rfl
           (by cases w <;> rcases dst with (_ | _ | _) | _ <;> rcases src with (_ | _ | _) | _ <;> rfl)

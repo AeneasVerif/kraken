@@ -178,6 +178,9 @@ inductive ShiftCountExpr | cl | imm8 (v : ConstExpr)
 inductive RelRegOrMem | rel (_ : ConstExpr) | reg (r : Reg .W64) | mem (_ : AddrExpr)
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 
+inductive PrefetchLevel | t0 | t1 | t2 | nta
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
 inductive Operation (w : Width)
   -- Data movement
   | mov (_ : Dst w) (src : Operand w)
@@ -246,6 +249,7 @@ inductive Operation (w : Width)
   -- TODO: optiona third argument, with the caveat that `.align 16,,0` is valid
   -- syntax
   | nopalign (alignment : Nat) (pad : Option Nat)
+  | prefetch (hint : PrefetchLevel) (src : AddrExpr)
   deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 -- The non-v* variants take SSE registers only.
@@ -274,9 +278,9 @@ inductive AvxOperation (w : AvxWidth)
   | vmovq (_ : AvxReg w) (src : AvxReg w)
   | vzeroupper
   -- SHA extensions
-  | sha256rnds2 (_ : AvxDst w) (src : AvxRegOrMem w)  -- reads xmm0 implicitly
-  | sha256msg1 (_ : AvxDst w) (src : AvxRegOrMem w)
-  | sha256msg2 (_ : AvxDst w) (src : AvxRegOrMem w)
+  | sha256rnds2 (_ : AvxDst .W128) (src : AvxRegOrMem .W128)  -- reads xmm0 implicitly
+  | sha256msg1 (_ : AvxDst .W128) (src : AvxRegOrMem .W128)
+  | sha256msg2 (_ : AvxDst .W128) (src : AvxRegOrMem .W128)
   -- AVX-512 integer operations, without write-masking
   | vmovdqu32 (_ : AvxDst w) (src : AvxRegOrMem w)
   | vmovdqa32 (_ : AvxDst w) (src : AvxRegOrMem w)
@@ -284,6 +288,11 @@ inductive AvxOperation (w : AvxWidth)
   | vprord (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
   | vpsrld (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
   | vpternlogd (_ : AvxDst w) (src2 src3 : AvxRegOrMem w) (imm : ConstExpr)
+  | vpshufb (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vshufps (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (imm : ConstExpr)
+  | vpermi2q (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpermi2d (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vinserti64x4 (_ : AvxDst w) (src1 : AvxRegOrMem w) (src2 : AvxRegOrMem .W256) (imm : ConstExpr)
   deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 inductive Instr

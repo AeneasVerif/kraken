@@ -164,9 +164,7 @@ instance (w : RegWidth) : NondetSupportingType w.type := .bitvec w
 instance : NondetSupportingType Bool := .bool
 instance : NondetSupportingType StatusFlags := .statusFlags
 
-structure MachineState where
-  data : MachineData
-  pc : Int64
+abbrev MachineState := Kraken.MachineState MachineData
 
 inductive Effects
   | done (a : MachineState)
@@ -221,7 +219,6 @@ def MachineData.store (s : MachineData) (addr : BitVec 64) {w : MemWidth} (v : w
     | .none => nonmem_store s.dmem addr v (fun dmem' => ret { s with dmem := dmem' }))
 
 open Kraken (Labels label!)
-
 @[kstep] def ConstExpr.interp! [Labels] : ConstExpr → Std.Rco Int64 → Int64
   | .label l, _ => label! l
   | .int64 i, _ => i

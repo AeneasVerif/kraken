@@ -34,14 +34,14 @@ theorem Isa.Rotate_Right_mk {n} (a : BitVec n) (k : Int) : Isa.Rotate_Right ⟨n
 theorem Isa.Shift_Right_Logical_mk {n} (a : BitVec n) (k : Int) :
     Isa.Shift_Right_Logical ⟨n, a⟩ k = ⟨n, a >>> k.toNat⟩ := rfl
 
-theorem Sigma0_mk (a : BitVec 32) : Sigma0 ⟨32, a⟩ = ⟨32, Sha256.σ₀ a⟩ := by
-  simp [Sigma0, Id.run, Isa.Rotate_Right_mk, Isa.Shift_Right_Logical_mk, Bits.xor_mk, Sha256.σ₀]; rfl
-theorem Sigma1_mk (a : BitVec 32) : Sigma1 ⟨32, a⟩ = ⟨32, Sha256.σ₁ a⟩ := by
-  simp [Sigma1, Id.run, Isa.Rotate_Right_mk, Isa.Shift_Right_Logical_mk, Bits.xor_mk, Sha256.σ₁]; rfl
-theorem SHA.S0_mk (a : BitVec 32) : SHA.S0 ⟨32, a⟩ = ⟨32, Sha256.«Σ₀» a⟩ := by
-  simp [SHA.S0, Id.run, Isa.Rotate_Right_mk, Bits.xor_mk, Sha256.«Σ₀»]; rfl
-theorem SHA.S1_mk (a : BitVec 32) : SHA.S1 ⟨32, a⟩ = ⟨32, Sha256.«Σ₁» a⟩ := by
-  simp [SHA.S1, Id.run, Isa.Rotate_Right_mk, Bits.xor_mk, Sha256.«Σ₁»]; rfl
+theorem Sigma0_mk (a : BitVec 32) : Sigma0 ⟨32, a⟩ = ⟨32, Sha256.sigma0 a⟩ := by
+  simp [Sigma0, Id.run, Isa.Rotate_Right_mk, Isa.Shift_Right_Logical_mk, Bits.xor_mk, Sha256.sigma0]; rfl
+theorem Sigma1_mk (a : BitVec 32) : Sigma1 ⟨32, a⟩ = ⟨32, Sha256.sigma1 a⟩ := by
+  simp [Sigma1, Id.run, Isa.Rotate_Right_mk, Isa.Shift_Right_Logical_mk, Bits.xor_mk, Sha256.sigma1]; rfl
+theorem SHA.S0_mk (a : BitVec 32) : SHA.S0 ⟨32, a⟩ = ⟨32, Sha256.Sigma0 a⟩ := by
+  simp [SHA.S0, Id.run, Isa.Rotate_Right_mk, Bits.xor_mk, Sha256.Sigma0]; rfl
+theorem SHA.S1_mk (a : BitVec 32) : SHA.S1 ⟨32, a⟩ = ⟨32, Sha256.Sigma1 a⟩ := by
+  simp [SHA.S1, Id.run, Isa.Rotate_Right_mk, Bits.xor_mk, Sha256.Sigma1]; rfl
 theorem SHA.Ch_mk (a b c : BitVec 32) : SHA.Ch ⟨32, a⟩ ⟨32, b⟩ ⟨32, c⟩ = ⟨32, Sha256.ch a b c⟩ := by
   simp [SHA.Ch, Id.run, Bits.xor_mk, Bits.and_mk, Bits.not_mk, Sha256.ch]; rfl
 theorem SHA.Maj_mk (a b c : BitVec 32) : SHA.Maj ⟨32, a⟩ ⟨32, b⟩ ⟨32, c⟩ = ⟨32, Sha256.maj a b c⟩ := by
@@ -80,12 +80,36 @@ theorem setSlice4 (a b c d : BitVec 32) :
   all_goals try omega
   all_goals simp (config := {decide := true})
 
+/-- Kraken's `toBitVec32x4` is its four 32-bit lanes. -/
+theorem toBitVec32x4_lanes (x : BitVec 128) :
+    x.toBitVec32x4 = (x.lane 32 0, x.lane 32 1, x.lane 32 2, x.lane 32 3) := rfl
+
+/-- Kraken's `ofBitVec32x4` is `ofLanes` over the four dwords, lowest first. -/
+theorem ofBitVec32x4_ofLanes (a b c d : BitVec 32) :
+    BitVec.ofBitVec32x4 (a, b, c, d) = BitVec.ofLanes 128 32 fun | 0 => a | 1 => b | 2 => c | _ => d := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  rw [BitVec.ofLanes, getLsbD_laneFold 128 32 (by decide)]
+  simp only [BitVec.ofBitVec32x4, BitVec.getLsbD_append]
+  obtain ⟨k, j, hj, rfl⟩ : ∃ k j, j < 32 ∧ i = 32 * k + j := ⟨i / 32, i % 32, Nat.mod_lt _ (by omega), by omega⟩
+  have hk : (32 * k + j) / 32 = k := by omega
+  have hm : (32 * k + j) % 32 = j := by omega
+  rw [hk, hm]
+  obtain _|_|_|_|k := k
+  all_goals try omega
+  all_goals simp only [show 32 * 0 + j = j by omega, show 32 * (0 + 1) + j = j + 32 by omega,
+    show 32 * (0 + 1 + 1) + j = j + 64 by omega, show 32 * (0 + 1 + 1 + 1) + j = j + 96 by omega]
+  all_goals simp (config := {decide := true}) [hj, show j < 128 by omega, show j + 32 < 128 by omega,
+    show j + 64 < 128 by omega, show j + 96 < 128 by omega]
+  all_goals (try congr 1) <;> (try omega)
+
 theorem Instr_SHA256MSG1_eq (x y : BitVec 128) :
     Instr_SHA256MSG1 ⟨128, x⟩ ⟨128, y⟩ = ⟨128, Sha256.msg1 x y⟩ := by
   simp only [Instr_SHA256MSG1, Id.run, slice32]
   simp only [show Int.toNat 0 = 0 from rfl, show Int.toNat 32 = 32 from rfl, show Int.toNat 64 = 64 from rfl,
     show Int.toNat 96 = 96 from rfl]
   simp only [pure, Sigma0_mk, Bits.add_mk, setSlice4]
+  simp only [Sha256.msg1, toBitVec32x4_lanes, ofBitVec32x4_ofLanes]
   congr 1
 
 theorem Instr_SHA256MSG2_eq (x y : BitVec 128) :
@@ -94,6 +118,7 @@ theorem Instr_SHA256MSG2_eq (x y : BitVec 128) :
   simp only [show Int.toNat 0 = 0 from rfl, show Int.toNat 32 = 32 from rfl, show Int.toNat 64 = 64 from rfl,
     show Int.toNat 96 = 96 from rfl]
   simp only [pure, Sigma1_mk, Bits.add_mk, setSlice4]
+  simp only [Sha256.msg2, toBitVec32x4_lanes, ofBitVec32x4_ofLanes]
   congr 1
 
 theorem Instr_SHA256RNDS2_eq (x y z : BitVec 128) :
@@ -101,8 +126,9 @@ theorem Instr_SHA256RNDS2_eq (x y z : BitVec 128) :
   simp only [Instr_SHA256RNDS2, Id.run, slice32, Isa.intRange]
   simp (config := {decide := true}) [List.range, List.range.loop]
   simp only [SHA.S0_mk, SHA.S1_mk, SHA.Ch_mk, SHA.Maj_mk, Bits.add_mk, pure, setSlice4]
+  simp only [Sha256.rounds2, Sha256.WorkingVars.iteration, toBitVec32x4_lanes, ofBitVec32x4_ofLanes,
+    BitVec.zero_add, BitVec.add_zero]
   congr 1
-  unfold Sha256.rounds2 Sha256.State.round
   apply ofLanes_congr
   intro i hi
   obtain _|_|_|_|i := i
@@ -398,32 +424,44 @@ theorem sha_m_placeable (o : ShaOp) (d : RegMm) (hd : d.num < 16) (m : AddrExpr)
 
 /-- Every `sha256msg1` at a 32-bit address size: from a memory operand in scope there
 (`AddrExpr.inScope32`) into `xmm0`..`xmm15`, the 64-bit row with a `67`; otherwise no rows. -/
-theorem sha256msg132_proved {v : AvxWidth} (dst : AvxDst v) (src : AvxRegOrMem v) :
-    MatchesSDM (.avx .W32 v (.sha256msg1 dst src)) ∧ Placeable (.avx .W32 v (.sha256msg1 dst src)) :=
-  sse32_proved (fun dst src => .sha256msg1 dst src) (fun _ _ _ => rfl)
-    (fun {v'} _ _ _ hv => by cases v' <;> first | exact absurd rfl hv | rfl)
-    (fun d m hs => sse32_of_row _ m hs (fun _ => rfl) (d.num < 16) (row0 .SHA256MSG1_XMMi32_MEMi32_SHA [.reg d.num false false, .rmMem m])
-      (fun _ => rfl) fun _ => sha_m_matches (.inl rfl) .msg1 d m)
-    (fun _ _ _ => avx32_no_rows _ _ (fun _ => rfl) fun _ => rfl) dst src
+theorem sha256msg132_proved {v : AvxWidth} (dst : AvxDst .W128) (src : AvxRegOrMem .W128) :
+    MatchesSDM (.avx .W32 v (.sha256msg1 dst src)) ∧ Placeable (.avx .W32 v (.sha256msg1 dst src)) := by
+  cases v
+  case W128 =>
+    refine avx32_of_mem _ (avxMem? dst src) (fun _ => rfl) fun a ha hs => ?_
+    rcases dst with (d | d | d) | m0 <;> rcases src with (s | s | s) | m <;> cases ha
+    all_goals first
+      | exact sse32_of_row _ a hs (fun _ => rfl) (d.num < 16)
+          (row0 .SHA256MSG1_XMMi32_MEMi32_SHA [.reg d.num false false, .rmMem a]) (fun _ => rfl) fun _ => sha_m_matches (.inl rfl) .msg1 d a
+      | exact avx32_no_rows _ _ (fun _ => rfl) fun _ => rfl
+  all_goals exact avx32_no_rows _ none (fun _ => rfl) fun _ => rfl
 
 /-- Every `sha256msg2` at a 32-bit address size: from a memory operand in scope there
 (`AddrExpr.inScope32`) into `xmm0`..`xmm15`, the 64-bit row with a `67`; otherwise no rows. -/
-theorem sha256msg232_proved {v : AvxWidth} (dst : AvxDst v) (src : AvxRegOrMem v) :
-    MatchesSDM (.avx .W32 v (.sha256msg2 dst src)) ∧ Placeable (.avx .W32 v (.sha256msg2 dst src)) :=
-  sse32_proved (fun dst src => .sha256msg2 dst src) (fun _ _ _ => rfl)
-    (fun {v'} _ _ _ hv => by cases v' <;> first | exact absurd rfl hv | rfl)
-    (fun d m hs => sse32_of_row _ m hs (fun _ => rfl) (d.num < 16) (row0 .SHA256MSG2_XMMi32_MEMi32_SHA [.reg d.num false false, .rmMem m])
-      (fun _ => rfl) fun _ => sha_m_matches (.inl rfl) .msg2 d m)
-    (fun _ _ _ => avx32_no_rows _ _ (fun _ => rfl) fun _ => rfl) dst src
+theorem sha256msg232_proved {v : AvxWidth} (dst : AvxDst .W128) (src : AvxRegOrMem .W128) :
+    MatchesSDM (.avx .W32 v (.sha256msg2 dst src)) ∧ Placeable (.avx .W32 v (.sha256msg2 dst src)) := by
+  cases v
+  case W128 =>
+    refine avx32_of_mem _ (avxMem? dst src) (fun _ => rfl) fun a ha hs => ?_
+    rcases dst with (d | d | d) | m0 <;> rcases src with (s | s | s) | m <;> cases ha
+    all_goals first
+      | exact sse32_of_row _ a hs (fun _ => rfl) (d.num < 16)
+          (row0 .SHA256MSG2_XMMi32_MEMi32_SHA [.reg d.num false false, .rmMem a]) (fun _ => rfl) fun _ => sha_m_matches (.inl rfl) .msg2 d a
+      | exact avx32_no_rows _ _ (fun _ => rfl) fun _ => rfl
+  all_goals exact avx32_no_rows _ none (fun _ => rfl) fun _ => rfl
 
 /-- Every `sha256rnds2` at a 32-bit address size: from a memory operand in scope there
 (`AddrExpr.inScope32`) into `xmm0`..`xmm15`, the 64-bit row with a `67`; otherwise no rows. -/
-theorem sha256rnds232_proved {v : AvxWidth} (dst : AvxDst v) (src : AvxRegOrMem v) :
-    MatchesSDM (.avx .W32 v (.sha256rnds2 dst src)) ∧ Placeable (.avx .W32 v (.sha256rnds2 dst src)) :=
-  sse32_proved (fun dst src => .sha256rnds2 dst src) (fun _ _ _ => rfl)
-    (fun {v'} _ _ _ hv => by cases v' <;> first | exact absurd rfl hv | rfl)
-    (fun d m hs => sse32_of_row _ m hs (fun _ => rfl) (d.num < 16) (row0 .SHA256RNDS2_XMMi32_MEMi32_SHA [.reg d.num false false, .rmMem m])
-      (fun _ => rfl) fun _ => sha_m_matches (.inl rfl) .rnds2 d m)
-    (fun _ _ _ => avx32_no_rows _ _ (fun _ => rfl) fun _ => rfl) dst src
+theorem sha256rnds232_proved {v : AvxWidth} (dst : AvxDst .W128) (src : AvxRegOrMem .W128) :
+    MatchesSDM (.avx .W32 v (.sha256rnds2 dst src)) ∧ Placeable (.avx .W32 v (.sha256rnds2 dst src)) := by
+  cases v
+  case W128 =>
+    refine avx32_of_mem _ (avxMem? dst src) (fun _ => rfl) fun a ha hs => ?_
+    rcases dst with (d | d | d) | m0 <;> rcases src with (s | s | s) | m <;> cases ha
+    all_goals first
+      | exact sse32_of_row _ a hs (fun _ => rfl) (d.num < 16)
+          (row0 .SHA256RNDS2_XMMi32_MEMi32_SHA [.reg d.num false false, .rmMem a]) (fun _ => rfl) fun _ => sha_m_matches (.inl rfl) .rnds2 d a
+      | exact avx32_no_rows _ _ (fun _ => rfl) fun _ => rfl
+  all_goals exact avx32_no_rows _ none (fun _ => rfl) fun _ => rfl
 
 end KrakenSDM.Spec

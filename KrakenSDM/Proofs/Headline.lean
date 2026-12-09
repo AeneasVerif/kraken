@@ -261,10 +261,16 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
       all_goals exact absurd h Bool.false_ne_true
     case W64 =>
       cases op
-      case paddd dst src | addps dst src | subps dst src | pshufb dst src | sha256msg1 dst src
-        | sha256msg2 dst src | sha256rnds2 dst src =>
+      case paddd dst src | addps dst src | subps dst src | pshufb dst src =>
         have hs := psOk_of w dst src (by rcases w with _ | _ | _ <;> rcases dst with (d | d | d) | md <;> rfl) h
         exact ofShape hs w dst src
+      -- The SHA operands are 128-bit at every operation width; only `.W128` is encodable.
+      case sha256msg1 dst src | sha256msg2 dst src | sha256rnds2 dst src =>
+        cases w
+        case W128 =>
+          have hs := psOk_of .W128 dst src (by rcases dst with (d | d | d) | md <;> rfl) h
+          exact (by rcases dst with (d | d | d) | m <;> rcases src with (s | s | s) | m' <;> exact hs)
+        all_goals exact (not_encodable (by rcases dst with (d | d | d) | md <;> rfl) h).elim
       case palignr dst src c | pblendw dst src c | pshufd dst src c =>
         have hs := sseImm_of w dst src c (by cases w <;> first | rfl | exact Bool.and_false _) h
         exact ofShape hs w dst src

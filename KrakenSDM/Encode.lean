@@ -1777,12 +1777,12 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .avx .W64 aw (.pshufd dst src c) =>
     sseImmRows .PSHUFD_XMMdq_XMMdq_IMMb .PSHUFD_XMMdq_MEMdq_IMMb val aw dst src c
   | .avx .W64 aw (.pshufb dst src) => psRows .PSHUFB_XMMdq_XMMdq .PSHUFB_XMMdq_MEMdq aw dst src
-  | .avx .W64 aw (.sha256msg1 dst src) =>
-    psRows .SHA256MSG1_XMMi32_XMMi32_SHA .SHA256MSG1_XMMi32_MEMi32_SHA aw dst src
-  | .avx .W64 aw (.sha256msg2 dst src) =>
-    psRows .SHA256MSG2_XMMi32_XMMi32_SHA .SHA256MSG2_XMMi32_MEMi32_SHA aw dst src
-  | .avx .W64 aw (.sha256rnds2 dst src) =>
-    psRows .SHA256RNDS2_XMMi32_XMMi32_SHA .SHA256RNDS2_XMMi32_MEMi32_SHA aw dst src
+  | .avx .W64 .W128 (.sha256msg1 dst src) =>
+    psRows .SHA256MSG1_XMMi32_XMMi32_SHA .SHA256MSG1_XMMi32_MEMi32_SHA .W128 dst src
+  | .avx .W64 .W128 (.sha256msg2 dst src) =>
+    psRows .SHA256MSG2_XMMi32_XMMi32_SHA .SHA256MSG2_XMMi32_MEMi32_SHA .W128 dst src
+  | .avx .W64 .W128 (.sha256rnds2 dst src) =>
+    psRows .SHA256RNDS2_XMMi32_XMMi32_SHA .SHA256RNDS2_XMMi32_MEMi32_SHA .W128 dst src
   -- Legacy SSE at a 32-bit address size: the rows at 64 bits with a `67` (`rows32`).
   | .avx .W32 aw (.paddd dst src) => rows32 (avxMem? dst src) (padddRows aw dst src)
   | .avx .W32 aw (.movdqa dst src) => rows32 (avxMem? dst src) (SseMov.movdqa.rows aw dst src)
@@ -1791,9 +1791,9 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .avx .W32 aw (.movdqu dst src) => rows32 (avxMem? dst src) (movdquRows aw dst src)
   | .avx .W32 aw (.addps dst src) => rows32 (avxMem? dst src) (psRows .ADDPS_XMMps_XMMps .ADDPS_XMMps_MEMps aw dst src)
   | .avx .W32 aw (.subps dst src) => rows32 (avxMem? dst src) (psRows .SUBPS_XMMps_XMMps .SUBPS_XMMps_MEMps aw dst src)
-  | .avx .W32 aw (.sha256msg1 dst src) => rows32 (avxMem? dst src) (psRows .SHA256MSG1_XMMi32_XMMi32_SHA .SHA256MSG1_XMMi32_MEMi32_SHA aw dst src)
-  | .avx .W32 aw (.sha256msg2 dst src) => rows32 (avxMem? dst src) (psRows .SHA256MSG2_XMMi32_XMMi32_SHA .SHA256MSG2_XMMi32_MEMi32_SHA aw dst src)
-  | .avx .W32 aw (.sha256rnds2 dst src) => rows32 (avxMem? dst src) (psRows .SHA256RNDS2_XMMi32_XMMi32_SHA .SHA256RNDS2_XMMi32_MEMi32_SHA aw dst src)
+  | .avx .W32 .W128 (.sha256msg1 dst src) => rows32 (avxMem? dst src) (psRows .SHA256MSG1_XMMi32_XMMi32_SHA .SHA256MSG1_XMMi32_MEMi32_SHA .W128 dst src)
+  | .avx .W32 .W128 (.sha256msg2 dst src) => rows32 (avxMem? dst src) (psRows .SHA256MSG2_XMMi32_XMMi32_SHA .SHA256MSG2_XMMi32_MEMi32_SHA .W128 dst src)
+  | .avx .W32 .W128 (.sha256rnds2 dst src) => rows32 (avxMem? dst src) (psRows .SHA256RNDS2_XMMi32_XMMi32_SHA .SHA256RNDS2_XMMi32_MEMi32_SHA .W128 dst src)
   | .avx .W32 aw (.pshufb dst src) => rows32 (avxMem? dst src) (psRows .PSHUFB_XMMdq_XMMdq .PSHUFB_XMMdq_MEMdq aw dst src)
   | .avx .W32 aw (.palignr dst src c) =>
     rows32 (avxMem? dst src) (sseImmRows .PALIGNR_XMMdq_XMMdq_IMMb .PALIGNR_XMMdq_MEMdq_IMMb val aw dst src c)

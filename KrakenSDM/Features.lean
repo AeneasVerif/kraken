@@ -48,7 +48,8 @@ def _root_.AvxOperation.features {w} : AvxOperation w → Features
   | .pshufd .. | .palignr .. | .pblendw .. => {}
   | .sha256rnds2 .. | .sha256msg1 .. | .sha256msg2 .. => { sha := true }
   | .vmovups .. | .vmovaps .. | .vmovdqa .. | .vmovdqu .. | .vmovIn .. | .vmovOut .. | .vmovq .. | .vzeroupper | .vmovdqu32 ..
-  | .vmovdqa32 .. | .vpaddd .. | .vprord .. | .vpsrld .. | .vpternlogd .. => { avx512 := true }
+  | .vmovdqa32 .. | .vpaddd .. | .vprord .. | .vpsrld .. | .vpternlogd .. | .vpshufb .. | .vshufps ..
+  | .vpermi2q .. | .vpermi2d .. | .vinserti64x4 .. => { avx512 := true }
 
 /-- The processor features instruction `i` assumes. -/
 def _root_.Instr.features : Instr → Features
