@@ -180,6 +180,7 @@ u64 kissat_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
       prop = prop + 1ULL;
       continue;
     }
+    // -- intentional deviation: (WAVE9-KISSAT-3) non-behavioral watch-slice prefetch0.
     c0_prefetch0(wstk + off);
     ticks = ticks + 1ULL + ((sz + 31ULL) >> 5ULL);
     u32 nl_lvl = lvl[not_lit >> 1];
@@ -236,6 +237,7 @@ u64 kissat_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
           tpos[bv64] = (u32)tend;
           trl[tend] = blk;
           tend = tend + 1ULL;
+          // -- intentional deviation: (WAVE9-KISSAT-3) non-behavioral unit watch prefetch0.
           c0_prefetch0(wstk + (u64)wvec[(u64)(blk ^ 1u) << 1]);
           continue;
         }
@@ -247,6 +249,7 @@ u64 kissat_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
           q = q + 2ULL;
           continue;
         }
+        // -- intentional deviation: (WAVE9-KISSAT-3) non-behavioral next-clause prefetch0.
         if (p + 1ULL < end) {
           u32 nw0 = wstk[p];
           if ((nw0 & PW_BIN_FLAG) == 0u) {
@@ -357,6 +360,7 @@ u64 kissat_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
         tpos[ov64] = (u32)tend;
         trl[tend] = other;
         tend = tend + 1ULL;
+        // -- intentional deviation: (WAVE9-KISSAT-3) non-behavioral unit watch prefetch0.
         c0_prefetch0(wstk + (u64)wvec[(u64)(other ^ 1u) << 1]);
       }
       if (ovf) {
@@ -415,6 +419,7 @@ u64 kissat_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
         u64 frw64 = (u64)frw << 1;
         u64 froff = (u64)wvec[frw64];
         u64 frsz = (u64)wvec[frw64 + 1ULL];
+        // -- intentional deviation: (WAVE9-KISSAT-3) non-behavioral next-delayed prefetch0.
         if (fj + 3ULL < di) {
           u64 nfrw64 = (u64)del[fj + 3ULL] << 1;
           c0_prefetch0(wstk + ((u64)wvec[nfrw64] + (u64)wvec[nfrw64 + 1ULL]));
@@ -534,6 +539,7 @@ u64 kissat_search_propagate(FullHdr *h) {
       prop = prop + 1ULL;
       continue;
     }
+    // -- intentional deviation: (WAVE9-KISSAT-3) non-behavioral watch-slice prefetch0.
     c0_prefetch0(wstk + off);
     ticks = ticks + 1ULL + ((sz + 31ULL) >> 5ULL);
     u32 nl_lvl = lvl[not_lit >> 1];
@@ -588,6 +594,7 @@ u64 kissat_search_propagate(FullHdr *h) {
           tpos[bv64] = (u32)tend;
           trl[tend] = blk;
           tend = tend + 1ULL;
+          // -- intentional deviation: (WAVE9-KISSAT-3) non-behavioral unit watch prefetch0.
           c0_prefetch0(wstk + (u64)wvec[(u64)(blk ^ 1u) << 1]);
           continue;
         }
@@ -599,6 +606,7 @@ u64 kissat_search_propagate(FullHdr *h) {
           q = q + 2ULL;
           continue;
         }
+        // -- intentional deviation: (WAVE9-KISSAT-3) non-behavioral next-clause prefetch0.
         if (p + 1ULL < end) {
           u32 nw0 = wstk[p];
           if ((nw0 & PW_BIN_FLAG) == 0u) {
@@ -699,6 +707,7 @@ u64 kissat_search_propagate(FullHdr *h) {
         tpos[ov64] = (u32)tend;
         trl[tend] = other;
         tend = tend + 1ULL;
+        // -- intentional deviation: (WAVE9-KISSAT-3) non-behavioral unit watch prefetch0.
         c0_prefetch0(wstk + (u64)wvec[(u64)(other ^ 1u) << 1]);
       }
       if (ovf) {
@@ -757,6 +766,7 @@ u64 kissat_search_propagate(FullHdr *h) {
         u64 frw64 = (u64)frw << 1;
         u64 froff = (u64)wvec[frw64];
         u64 frsz = (u64)wvec[frw64 + 1ULL];
+        // -- intentional deviation: (WAVE9-KISSAT-3) non-behavioral next-delayed prefetch0.
         if (fj + 3ULL < di) {
           u64 nfrw64 = (u64)del[fj + 3ULL] << 1;
           c0_prefetch0(wstk + ((u64)wvec[nfrw64] + (u64)wvec[nfrw64 + 1ULL]));
@@ -896,6 +906,7 @@ u64 kissat_propagate_beyond_conflicts(FullHdr *h) {
       prop = prop + 1ULL;
       continue;
     }
+    // -- intentional deviation: (WAVE9-KISSAT-3) non-behavioral watch-slice prefetch0.
     c0_prefetch0(wstk + off);
     ticks = ticks + 1ULL + ((sz + 31ULL) >> 5ULL);
     u32 nl_lvl = lvl[not_lit >> 1];
@@ -946,6 +957,7 @@ u64 kissat_propagate_beyond_conflicts(FullHdr *h) {
           tpos[bv64] = (u32)tend;
           trl[tend] = blk;
           tend = tend + 1ULL;
+          // -- intentional deviation: (WAVE9-KISSAT-3) non-behavioral unit watch prefetch0.
           c0_prefetch0(wstk + (u64)wvec[(u64)(blk ^ 1u) << 1]);
           continue;
         }
@@ -957,6 +969,7 @@ u64 kissat_propagate_beyond_conflicts(FullHdr *h) {
           q = q + 2ULL;
           continue;
         }
+        // -- intentional deviation: (WAVE9-KISSAT-3) non-behavioral next-clause prefetch0.
         if (p + 1ULL < end) {
           u32 nw0 = wstk[p];
           if ((nw0 & PW_BIN_FLAG) == 0u) {
@@ -1062,6 +1075,7 @@ u64 kissat_propagate_beyond_conflicts(FullHdr *h) {
         tpos[ov64] = (u32)tend;
         trl[tend] = other;
         tend = tend + 1ULL;
+        // -- intentional deviation: (WAVE9-KISSAT-3) non-behavioral unit watch prefetch0.
         c0_prefetch0(wstk + (u64)wvec[(u64)(other ^ 1u) << 1]);
       }
       if (ovf) {
@@ -1120,6 +1134,7 @@ u64 kissat_propagate_beyond_conflicts(FullHdr *h) {
         u64 frw64 = (u64)frw << 1;
         u64 froff = (u64)wvec[frw64];
         u64 frsz = (u64)wvec[frw64 + 1ULL];
+        // -- intentional deviation: (WAVE9-KISSAT-3) non-behavioral next-delayed prefetch0.
         if (fj + 3ULL < di) {
           u64 nfrw64 = (u64)del[fj + 3ULL] << 1;
           c0_prefetch0(wstk + ((u64)wvec[nfrw64] + (u64)wvec[nfrw64 + 1ULL]));

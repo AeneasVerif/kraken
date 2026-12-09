@@ -152,6 +152,7 @@ u64 kissat_determine_representatives(FullHdr *h) {
 bool kissat_substitute_eliminate_vars(FullHdr *h, u64 ucnt) {
   u32 *repr = (u32 *)h->repr; u32 *fl = (u32 *)h->flags;
   u64 cv = h->cur_vars;
+  // -- intentional deviation: (D6) sentinel ucnt == ~0ULL defers deactivate w/o ABI change.
   if (ucnt == 0xFFFFFFFFFFFFFFFFULL) {
     u64 v = 0ULL;
     while (v < cv) {

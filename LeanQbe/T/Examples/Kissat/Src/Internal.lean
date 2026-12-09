@@ -275,6 +275,7 @@ bool kissat_init_state_impl(u64 cnf_ptr, u64 cnf_end, u64 hdr_addr, u64 avail, u
       dyn = del_bytes + (ext_cap << 2) + (scr_cap << 2);
     }
     if (rem < dyn + nc * 40ULL + 136ULL) {
+      // -- intentional deviation: (9bb01ff2a RC-1) fail-fast h->oom = 1ULL in fixed workspace.
       if (rem >= 8192ULL) { h->oom = 1ULL; return false; }
       ext_cap = 0ULL; scr_cap = 0ULL; dyn = del_bytes;
     }
@@ -295,6 +296,7 @@ u64 kissat_init_workspace(u64 cnf_ptr, u64 cnf_end, u64 work_base, u64 avail, u6
   if (avail < M6_HDR_TOTAL_BYTES || work_base > 0xFFFFFFFFFFFFFFFFULL - avail) {
     return 0ULL;
   }
+  // -- intentional deviation: fixed-workspace layout prepends 2304B M6HdrExt before FullHdr.
   u64 hdr_addr = work_base + M6_EXT_BYTES;
   if (!kissat_init_state(cnf_ptr, cnf_end, hdr_addr, avail - M6_EXT_BYTES, fuel)) {
     return 0ULL;
@@ -337,6 +339,8 @@ void kissat_init_fresh_variable(FullHdr *h, u32 fv) {
 void kissat_classify(FullHdr *h) {
   u64 clauses = h->num_binary + h->num_irred;
   bool bigbig = false;
+  // -- suspected bug: (upstream classify.c:14-20 C14/UPBUG-1) uses 0.99% (99/10000) instead
+  // of 99.0% (bigbigfraction/1000.0); restored in 9bb01ff2a for upstream parity.
   if (clauses > 100000ULL && (h->num_binary * 10000ULL >= clauses * 99ULL)) {
     bigbig = true;
   }

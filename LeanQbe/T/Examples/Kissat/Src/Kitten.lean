@@ -1021,6 +1021,8 @@ void kitten_shuffle_clauses(FullHdr *h, u64 seed) {
         u32 j = 0u;
         if (kk != 0u) {
           rng = rng * 6364136223846793005ULL + 1442695040888963407ULL;
+          // -- suspected bug: (upstream kitten.c:765 C09) j < kk gives Sattolo derangement
+          // bias (j == kk impossible) instead of Fisher-Yates [0..kk].
           j = (u32)(((u64)kk * (rng >> 32)) >> 32);
         }
         if (j != kk) {
@@ -1044,6 +1046,8 @@ void kitten_shuffle_clauses(FullHdr *h, u64 seed) {
     u32 j = 0u;
     if (ui != 0u) {
       rng = rng * 6364136223846793005ULL + 1442695040888963407ULL;
+      // -- suspected bug: (upstream kitten.c:783 C09) j < ui gives Sattolo derangement
+      // bias (j == ui impossible) instead of Fisher-Yates [0..ui].
       j = (u32)(((u64)ui * (rng >> 32)) >> 32);
     }
     if (j != ui) { u32 t = units[ui]; units[ui] = units[j]; units[j] = t; }

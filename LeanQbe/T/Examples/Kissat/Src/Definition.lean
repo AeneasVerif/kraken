@@ -38,6 +38,8 @@ open LeanQbe.T.Examples.Kissat.Src
 @[expose] public section
 
 kissat_c0! definition "#include \"kissat_internal.h\"
+// -- intentional deviation: KM_CORE_FID (0x80000000u) kept pass-local (KM_CORE_M7 deleted in
+// 5ecd798af); excluded from kissat_internal.h to preserve compiled ASTs.
 #define KM_CORE_FID           0x80000000u
 #define KM_CORE               0x80000000u
 

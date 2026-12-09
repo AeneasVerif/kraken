@@ -128,6 +128,8 @@ bool kissat_transitive_reduce_literal(FullHdr *h, u32 src, bool stop_early) {
 
 bool kissat_transitive_less(FullHdr *h, u32 a, u32 b) {
   u32 *fl = (u32 *)h->flags;
+  // -- suspected bug: (upstream transitive.c:227,251 D1) probes stores var indices so
+  // a>>1, b>>1 aliases pairs (2k, 2k+1); restored in 9bb01ff2a for upstream parity.
   u32 i = a >> 1;
   u32 j = b >> 1;
   bool p = ((fl[i] & FL_TRANS) != 0u);

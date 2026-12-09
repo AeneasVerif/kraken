@@ -1758,6 +1758,8 @@ u64 kissat_congruence_forward_subsume(FullHdr *h, u64 tick_lim) {
     u32 least_r = 0xFFFFFFFFu; u32 least_cnt = 0xFFFFFFFFu;
     bool subsumed = false;
     k = 0u;
+    // -- suspected bug: (upstream congruence.c:4373 C02) scans raw csz literals without
+    // skipping root-falsified literals when choosing least_r and probing subsuming watches.
     while (k < csz && !subsumed && ticks < tick_lim) {
       u32 lk = ar[(u64)cref + 3ULL + (u64)k];
       u32 rk = (repr[lk] == lk) ? lk : kissat_congruence_find(repr, lk);
