@@ -36,6 +36,7 @@ Supports `--base <ref>` git-diff scoping and `--json` output for CI / preflight 
 from __future__ import annotations
 
 import argparse
+import bisect
 import collections
 import json
 import multiprocessing
@@ -87,7 +88,32 @@ IDENT_TOKEN_RE = re.compile(
 DELTA_TACTIC_RE = re.compile(r"(?<![A-Za-z0-9_.])delta(?![A-Za-z0-9_'])([^\n;·⊢]*)")
 SPLIT_TACTIC_RE = re.compile(r"(?<![A-Za-z0-9_.])split(?![A-Za-z0-9_'])")
 SPLIT_CONTEXT_KW_RE = re.compile(
-    r"(?<![A-Za-z0-9_.])(?:unfold|dsimp|rw)(?![A-Za-z0-9_'])([^\n;·⊢]*)"
+    r"(?<![A-Za-z0-9_.])(unfold|dsimp|rw)(?![A-Za-z0-9_'])([^\n;·⊢]*)"
+)
+DECL_START_RE = re.compile(
+    r"(?m)^(?:@[A-Za-z0-9_.\[\] ,:=]+\s+)*"
+    r"(?:(?:public|private|protected|noncomputable|partial|unsafe|local|scoped|meta)\s+)*"
+    r"(?:theorem|lemma|def|abbrev|instance|example)\b"
+    r"(?:\s+([A-Za-z_][A-Za-z0-9_.'?!]*))?"
+)
+SIMPLE_IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_'?!]*")
+LOCAL_LET_RE = re.compile(
+    r"(?<![A-Za-z0-9_.'])(?:let(?:\s+rec)?|let_fun|letI)\s+([A-Za-z_][A-Za-z0-9_'?!]*)(?![A-Za-z0-9_.'])"
+)
+LOCAL_TUPLE_BINDER_RE = re.compile(
+    r"(?<![A-Za-z0-9_.'])(?:let|obtain|rcases)\s+[^:=\n]*?⟨([^⟩\n]+)⟩"
+)
+LOCAL_HAVE_RE = re.compile(
+    r"(?<![A-Za-z0-9_.'])(?:have|haveI|suffices)\s+([A-Za-z_][A-Za-z0-9_'?!]*)\s*(?::|:=|←)"
+)
+LOCAL_INTRO_RE = re.compile(
+    r"(?<![A-Za-z0-9_.'])(?:intro|intros)\s+([^\n;·⊢:=]+)"
+)
+LOCAL_PARAM_RE = re.compile(
+    r"[\(\{]\s*([A-Za-z_][A-Za-z0-9_'?!]*(?:\s+[A-Za-z_][A-Za-z0-9_'?!]*)*)\s*:"
+)
+LOCAL_FUN_RE = re.compile(
+    r"(?<![A-Za-z0-9_.'])(?:fun|λ)\s+([A-Za-z_][A-Za-z0-9_'?!]*(?:\s+[A-Za-z_][A-Za-z0-9_'?!]*)*)\s*=>"
 )
 
 CENSUS_CLASSES: tuple[str, ...] = (
@@ -1674,18 +1700,229 @@ def _build_bomb_lookup(
     return suffix_to_roots
 
 
+def _parse_bare_simp_item(raw_item: str) -> tuple[str, bool] | None:
+    """Parse a single `[...]` simp/dsimp/rw item into `(ident, is_root_qualified)` if bare."""
+    s = raw_item.strip()
+    if not s or s.startswith("-"):
+        return None
+    while True:
+        if s.startswith(("←", "↑")):
+            s = s[1:].lstrip()
+        elif s.startswith("<-"):
+            s = s[2:].lstrip()
+        else:
+            break
+    m = IDENT_TOKEN_RE.fullmatch(s)
+    if m is None:
+        return None
+    return (m.group(1), m.group(0).startswith("_root_."))
+
+
+def _iter_bare_simp_tokens(bracket_body: str) -> Iterable[tuple[str, bool]]:
+    """Yield `(ident, is_root_qualified)` for bare items in a Lean `[...]` simp/rw list."""
+    inner = (
+        bracket_body[1:-1]
+        if bracket_body.startswith("[") and bracket_body.endswith("]")
+        else bracket_body
+    )
+    depth = 0
+    start = 0
+    for i, ch in enumerate(inner):
+        if ch in "([{⟨":
+            depth += 1
+        elif ch in ")]}⟩":
+            if depth > 0:
+                depth -= 1
+        elif ch == "," and depth == 0:
+            parsed = _parse_bare_simp_item(inner[start:i])
+            start = i + 1
+            if parsed is not None:
+                yield parsed
+    if start < len(inner):
+        parsed = _parse_bare_simp_item(inner[start:])
+        if parsed is not None:
+            yield parsed
+
+
+def _build_scope_index(stripped: str) -> tuple[list[int], list[frozenset[str]]]:
+    """Build per-offset active Lean namespace/`open` scope snapshots from stripped source."""
+    offsets: list[int] = [0]
+    snapshots: list[frozenset[str]] = [frozenset()]
+    ns_stack: list[str] = []
+    block_stack: list[tuple[str, list[str]]] = []
+    opened_stack: list[set[str]] = [set()]
+
+    def _current_scopes() -> frozenset[str]:
+        active: set[str] = set()
+        for i in range(1, len(ns_stack) + 1):
+            active.add(".".join(ns_stack[:i]))
+        for frame in opened_stack:
+            active.update(frame)
+        return frozenset(active)
+
+    pos = 0
+    for raw_line in stripped.splitlines(keepends=True):
+        s = raw_line.strip()
+        changed = False
+        if s:
+            m_ns = re.match(r"^namespace\s+([A-Za-z_][A-Za-z0-9_.]*)\b", s)
+            if m_ns:
+                parts = m_ns.group(1).split(".")
+                block_stack.append(("namespace", parts))
+                ns_stack.extend(parts)
+                opened_stack.append(set())
+                changed = True
+            elif (
+                m_sec := re.match(
+                    r"^(?:@\[[^\]]*\]\s*)*(?:(?:public|private|noncomputable|meta)\s+)*"
+                    r"section(?:\s+([A-Za-z_][A-Za-z0-9_.]*))?\s*$",
+                    s,
+                )
+            ) is not None:
+                sec_parts = m_sec.group(1).split(".") if m_sec.group(1) else []
+                block_stack.append(("section", sec_parts))
+                opened_stack.append(set())
+                changed = True
+            elif re.match(
+                r"^(?:@\[[^\]]*\]\s*)*(?:(?:public|private|noncomputable|meta)\s+)*mutual\s*$",
+                s,
+            ):
+                block_stack.append(("mutual", []))
+                opened_stack.append(set())
+                changed = True
+            else:
+                m_end = re.match(r"^end(?:\s+([A-Za-z_][A-Za-z0-9_.]*))?\s*$", s)
+                if m_end:
+                    if block_stack:
+                        end_name = m_end.group(1)
+                        if end_name is None:
+                            kind, parts = block_stack.pop()
+                            if kind == "namespace" and parts:
+                                del ns_stack[-len(parts) :]
+                            if len(opened_stack) > 1:
+                                opened_stack.pop()
+                            changed = True
+                        else:
+                            ep = end_name.split(".")
+                            kind, parts = block_stack[-1]
+                            if kind == "section" and parts == ep:
+                                block_stack.pop()
+                                if len(opened_stack) > 1:
+                                    opened_stack.pop()
+                                changed = True
+                            elif kind == "namespace" and len(ep) <= len(ns_stack) and ns_stack[-len(ep) :] == ep:
+                                del ns_stack[-len(ep) :]
+                                if parts == ep:
+                                    block_stack.pop()
+                                    if len(opened_stack) > 1:
+                                        opened_stack.pop()
+                                elif len(ep) < len(parts) and parts[-len(ep) :] == ep:
+                                    block_stack[-1] = ("namespace", parts[: -len(ep)])
+                                else:
+                                    rem = len(ep)
+                                    while rem > 0 and block_stack and block_stack[-1][0] == "namespace":
+                                        _, bparts = block_stack.pop()
+                                        if len(opened_stack) > 1:
+                                            opened_stack.pop()
+                                        rem -= len(bparts)
+                                changed = True
+                else:
+                    m_op = re.match(r"^(?:open(?:\s+scoped)?|export)\s+(.+)$", s)
+                    if m_op:
+                        rest = re.sub(r"\([^)]*\)", " ", m_op.group(1))
+                        rest = re.split(r"\b(?:in|hiding|renaming)\b", rest, maxsplit=1)[0]
+                        for tok in re.findall(r"[A-Za-z_][A-Za-z0-9_.]*", rest):
+                            opened_stack[-1].add(tok)
+                            for i in range(1, len(ns_stack) + 1):
+                                opened_stack[-1].add(".".join(ns_stack[:i]) + "." + tok)
+                        changed = True
+        if changed:
+            offsets.append(pos)
+            snapshots.append(_current_scopes())
+        pos += len(raw_line)
+    return offsets, snapshots
+
+
+def _build_decl_index(stripped: str) -> tuple[list[int], list[str]]:
+    """Index top-level declaration start offsets and names in stripped Lean source."""
+    starts: list[int] = []
+    names: list[str] = []
+    for m in DECL_START_RE.finditer(stripped):
+        starts.append(m.start())
+        names.append(m.group(1) or "")
+    return starts, names
+
+
+def _collect_local_binders_before(
+    stripped: str,
+    decl_start: int,
+    pos: int,
+) -> set[str]:
+    """Collect unqualified local binder names (`let`, `have`, `intro`, params, `fun`) before `pos`."""
+    if pos <= decl_start:
+        return set()
+    seg = stripped[decl_start:pos]
+    binders: set[str] = set()
+    for m in LOCAL_LET_RE.finditer(seg):
+        binders.add(m.group(1))
+    for m in LOCAL_TUPLE_BINDER_RE.finditer(seg):
+        for ident in SIMPLE_IDENT_RE.findall(m.group(1)):
+            if ident not in ("_", "rfl"):
+                binders.add(ident)
+    for m in LOCAL_HAVE_RE.finditer(seg):
+        binders.add(m.group(1))
+    for m in LOCAL_INTRO_RE.finditer(seg):
+        for tok in m.group(1).split():
+            if SIMPLE_IDENT_RE.fullmatch(tok) and tok != "_":
+                binders.add(tok)
+            else:
+                break
+    for m in LOCAL_FUN_RE.finditer(seg):
+        for ident in SIMPLE_IDENT_RE.findall(m.group(1)):
+            if ident != "_":
+                binders.add(ident)
+    sig_end = seg.find(":=")
+    sig = seg if sig_end == -1 else seg[:sig_end]
+    for m in LOCAL_PARAM_RE.finditer(sig):
+        for ident in SIMPLE_IDENT_RE.findall(m.group(1)):
+            if ident != "_":
+                binders.add(ident)
+    return binders
+
+
 def _resolve_bomb_token(
     tok: str,
     mod_name: str,
     suffix_to_roots: Mapping[str, list[str]],
     all_tails: Mapping[str, set[str]],
+    *,
+    active_scopes: frozenset[str] | set[str] | None = None,
+    local_binders: set[str] | None = None,
+    is_root_qualified: bool = False,
 ) -> str | None:
+    if "." not in tok and not is_root_qualified and local_binders and tok in local_binders:
+        return None
     cands = suffix_to_roots.get(tok)
     if not cands:
         return None
+    if is_root_qualified:
+        cands = [r for r in cands if r == tok]
+        if not cands:
+            return None
+    elif "." not in tok and active_scopes is not None:
+        cands = [
+            r for r in cands if ("." not in r) or (r.rsplit(".", 1)[0] in active_scopes)
+        ]
+        if not cands:
+            return None
     if len(cands) == 1:
         r = cands[0]
-        if "." not in tok and len(all_tails.get(tok, ())) > 1:
+        if (
+            active_scopes is None
+            and "." not in tok
+            and not is_root_qualified
+            and len(all_tails.get(tok, ())) > 1
+        ):
             mp = mod_name.split(".")[:2]
             if not any(c.split(".")[:2] == mp for c in cands):
                 return None
@@ -1700,11 +1937,14 @@ def find_split_bomb_hits(
     bomb_roots: Mapping[str, MatcherRootCensus],
     *,
     all_tails: Mapping[str, set[str]] | None = None,
+    _suffix_to_roots: Mapping[str, list[str]] | None = None,
 ) -> list[SplitBombHit]:
     """Flag `simp* [f]`, `delta f.match_N`, and `split` (after unfolding `f`) for bomb roots."""
     if not bomb_roots:
         return []
-    suffix_to_roots = _build_bomb_lookup(bomb_roots)
+    suffix_to_roots = (
+        _suffix_to_roots if _suffix_to_roots is not None else _build_bomb_lookup(bomb_roots)
+    )
     tails = all_tails if all_tails is not None else {
         r.rsplit(".", 1)[-1]: {r} for r in bomb_roots
     }
@@ -1713,6 +1953,55 @@ def find_split_bomb_hits(
     mod_name = rel_path[:-5].replace("/", ".") if rel_path.endswith(".lean") else rel_path.replace("/", ".")
     hits: list[SplitBombHit] = []
     seen_sites: set[tuple[int, str, str]] = set()
+    scope_index: tuple[list[int], list[frozenset[str]]] | None = None
+    decl_index: tuple[list[int], list[str]] | None = None
+    binders_cache: dict[tuple[int, int], set[str]] = {}
+
+    def _resolve_at(pos: int, tok: str, is_root_qualified: bool = False) -> str | None:
+        nonlocal scope_index, decl_index
+        if tok not in suffix_to_roots:
+            return None
+        if "." in tok or is_root_qualified:
+            return _resolve_bomb_token(
+                tok,
+                mod_name,
+                suffix_to_roots,
+                tails,
+                is_root_qualified=is_root_qualified,
+            )
+        if scope_index is None:
+            scope_index = _build_scope_index(stripped)
+        if decl_index is None:
+            decl_index = _build_decl_index(stripped)
+        s_offs, s_snaps = scope_index
+        s_idx = bisect.bisect_right(s_offs, pos) - 1
+        active: set[str] = set(s_snaps[s_idx]) if s_idx >= 0 else set()
+        d_starts, d_names = decl_index
+        d_idx = bisect.bisect_right(d_starts, pos) - 1
+        decl_start = d_starts[d_idx] if d_idx >= 0 else 0
+        decl_name = d_names[d_idx] if d_idx >= 0 else ""
+        if "." in decl_name:
+            dparts = decl_name.split(".")[:-1]
+            base_scopes = tuple(active)
+            for i in range(1, len(dparts) + 1):
+                sub = ".".join(dparts[:i])
+                active.add(sub)
+                for bs in base_scopes:
+                    active.add(f"{bs}.{sub}")
+        cache_key = (decl_start, pos)
+        local_binders = binders_cache.get(cache_key)
+        if local_binders is None:
+            local_binders = _collect_local_binders_before(stripped, decl_start, pos)
+            binders_cache[cache_key] = local_binders
+        return _resolve_bomb_token(
+            tok,
+            mod_name,
+            suffix_to_roots,
+            tails,
+            active_scopes=active,
+            local_binders=local_binders,
+            is_root_qualified=False,
+        )
 
     def _add_hit(pos: int, tactic: str, symbol: str, root_nm: str) -> None:
         ln = stripped.count("\n", 0, pos) + 1
@@ -1741,9 +2030,8 @@ def find_split_bomb_hits(
             continue
         b_start, b_end = span
         body = stripped[b_start:b_end]
-        for tm in IDENT_TOKEN_RE.finditer(body):
-            tok = tm.group(1)
-            r = _resolve_bomb_token(tok, mod_name, suffix_to_roots, tails)
+        for tok, is_root_q in _iter_bare_simp_tokens(body):
+            r = _resolve_at(m.start(), tok, is_root_qualified=is_root_q)
             if r is not None:
                 _add_hit(m.start(), m.group(1), tok, r)
 
@@ -1753,27 +2041,45 @@ def find_split_bomb_hits(
             if ".match_" not in tok:
                 continue
             base_tok = tok.split(".match_", 1)[0]
-            r = _resolve_bomb_token(base_tok, mod_name, suffix_to_roots, tails)
+            r = _resolve_at(
+                m.start(),
+                base_tok,
+                is_root_qualified=tm.group(0).startswith("_root_."),
+            )
             if r is not None:
                 _add_hit(m.start(), "delta", tok, r)
 
     for m in SPLIT_TACTIC_RE.finditer(stripped):
         win_start = max(0, m.start() - 180)
         win = stripped[win_start : m.start()]
+        win_base = win_start
         for sep in ("\ntheorem ", "\nlemma ", "\ndef ", "·", " by ", "\nby "):
             idx = win.rfind(sep)
             if idx != -1:
+                win_base += idx + len(sep)
                 win = win[idx + len(sep) :]
         prev_split = None
         for sm in SPLIT_TACTIC_RE.finditer(win):
             prev_split = sm
         if prev_split is not None:
+            win_base += prev_split.end()
             win = win[prev_split.end() :]
         for um in reversed(list(SPLIT_CONTEXT_KW_RE.finditer(win))):
             matched = False
-            for tm in IDENT_TOKEN_RE.finditer(um.group(1)):
-                tok = tm.group(1)
-                r = _resolve_bomb_token(tok, mod_name, suffix_to_roots, tails)
+            kw = um.group(1)
+            arg_text = um.group(2)
+            um_abs = win_base + um.start()
+            cand_tokens: list[tuple[str, bool]] = []
+            if kw in ("dsimp", "rw"):
+                span = _parse_simp_bracket_span(win, um.end(1))
+                if span is not None:
+                    cand_tokens.extend(_iter_bare_simp_tokens(win[span[0] : span[1]]))
+            else:
+                before_at = re.split(r"\bat\b", arg_text, maxsplit=1)[0]
+                for tm in IDENT_TOKEN_RE.finditer(before_at):
+                    cand_tokens.append((tm.group(1), tm.group(0).startswith("_root_.")))
+            for tok, is_root_q in cand_tokens:
+                r = _resolve_at(um_abs, tok, is_root_qualified=is_root_q)
                 if r is not None:
                     _add_hit(m.start(), "split", tok, r)
                     matched = True
@@ -1795,6 +2101,7 @@ def scan_split_bombs_in_files(
     """Scan `files` for census-discovered split/matcher bombs."""
     if not bomb_roots:
         return []
+    suffix_to_roots = _build_bomb_lookup(bomb_roots)
     root_resolved = root.resolve()
     hits: list[SplitBombHit] = []
     for f in files:
@@ -1806,7 +2113,15 @@ def scan_split_bombs_in_files(
             rel = f.resolve().relative_to(root_resolved).as_posix()
         except ValueError:
             rel = f.as_posix()
-        hits.extend(find_split_bomb_hits(text, rel, bomb_roots, all_tails=all_tails))
+        hits.extend(
+            find_split_bomb_hits(
+                text,
+                rel,
+                bomb_roots,
+                all_tails=all_tails,
+                _suffix_to_roots=suffix_to_roots,
+            )
+        )
     return hits
 
 
