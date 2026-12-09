@@ -11,8 +11,9 @@ Covers:
   3. `bench/sundance/run_devrez.sh`: `--verify-bins-only` (`x86_64` & `aarch64`),
      `>1h` duration guard, SmartNIC `0xd0c` rejection, and `trap cleanup EXIT`
      zero-leak `POST_AUDIT`.
-  4. 9th C0 compiler gate `--include-sundance-check` in `c0_8suite_profile.py` and
-     `stage_c0_8suite_static.py` (default OFF preserving 8-suite behavior).
+  4. 9th/10th C0 compiler gates `--include-sundance-check` and unified `CheckCoreExt`
+     (`292`-fn `checkCoreExtMod`, `cpc_check_sundance_core_bytes`, `0x0087 flags=1` Cutsat)
+     in `c0_8suite_profile.py`, `stage_sundance_static.py`, and `run_multilane_bench.py`.
 """
 from __future__ import annotations
 
@@ -30,14 +31,73 @@ sys.dont_write_bytecode = True
 
 PERF_DIR = pathlib.Path(__file__).resolve().parent
 ROOT = PERF_DIR.parents[1]
-if str(PERF_DIR) not in sys.path:
-    sys.path.insert(0, str(PERF_DIR))
+for _p in (str(PERF_DIR), str(ROOT / "scripts/sundance"), str(ROOT / "bench/sundance")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 import asm_census as ac  # noqa: E402
 import bench_util as bu  # noqa: E402
 import c0_8suite_profile as prof  # noqa: E402
+import fuzz_cert_adversarial as fca  # noqa: E402
+import gen_micro_suite  # noqa: E402
+import run_multilane_bench as rmb  # noqa: E402
 import stage_c0_8suite_static as stg8  # noqa: E402
 import stage_sundance_static as stg_sun  # noqa: E402
+
+
+def build_lia1_cutsat_cpcp_pair() -> tuple[bytes, bytes]:
+    """Build a valid CPCP v1 (`0x0087`, `flags=1`) `LIA1` Cutsat cert (`2*x <= 1 /\\ 1 <= 2*x`)."""
+    prob = fca.ProbSpec(
+        sorts=[fca.SortRec(0, fca.SORT_BOOL), fca.SortRec(1, fca.SORT_INT)],
+        syms=[fca.SymRec(0, fca.SYM_FUN, 0, 1, 0)],
+        lits=[1, 2],
+        nodes=[
+            fca.NodeRec(fca.NOP_SYM_REF, fca.AR_SYMREF, 1, 0, 0),       # 0: x
+            fca.NodeRec(fca.NOP_INT_POS, fca.AR_LITERAL, 1, 0, 1),      # 1: 1
+            fca.NodeRec(fca.NOP_INT_POS, fca.AR_LITERAL, 1, 1, 1),      # 2: 2
+            fca.NodeRec(fca.NOP_INT_MUL, fca.AR_INLINE2, 1, 2, 0),      # 3: 2*x
+            fca.NodeRec(fca.NOP_INT_LE, fca.AR_INLINE2, 0, 3, 1),       # 4: 2*x <= 1
+            fca.NodeRec(fca.NOP_INT_LE, fca.AR_INLINE2, 0, 1, 3),       # 5: 1 <= 2*x
+            fca.NodeRec(fca.NOP_BOOL_FALSE, fca.AR_INLINE0, 0, 0, 0),   # 6: false
+        ],
+        asserts=[4, 5],
+    ).encode()
+
+    # `LIA1` problem: hyp 0 is `2*x - 1 <= 0`, hyp 1 is `-2*x + 1 <= 0`
+    lp_words = [
+        0x3141494C | (1 << 32),  # LIA1 | (n_vars=1 << 32)
+        2,                       # n_hyps = 2
+        0 | (1 << 8), (-1) & 0xFFFFFFFFFFFFFFFF, 0, 0, 2,
+        0 | (1 << 8), 1, 0, 0, (-2) & 0xFFFFFFFFFFFFFFFF,
+    ]
+    lp = struct.pack(f"<{len(lp_words)}Q", *lp_words)
+
+    # `LIAC` Mode-0 certificate:
+    #   id 2: CEIL_DIV(0, 2) -> x + 0 <= 0
+    #   id 3: CEIL_DIV(1, 2) -> -x + 1 <= 0
+    #   id 4: FARKAS(LE, [(2, 1), (3, 1)]) -> 1 <= 0
+    #   UNSAT(4)
+    lc_words = [
+        0x4341494C, 0, 8, 2,     # LIAC magic, mode=0, max_facts=8, max_depth=2
+        2, 0, 2,                 # OP_CEIL_DIV, src=0, d=2
+        2, 1, 2,                 # OP_CEIL_DIV, src=1, d=2
+        1, 0, 2, 2, 1, 3, 1,     # OP_FARKAS, out_kind=LE, [(2,1),(3,1)]
+        6, 4,                    # OP_UNSAT, id=4
+    ]
+    lc = struct.pack(f"<{len(lc_words)}Q", *lc_words)
+    lp_pad = fca.pad8_bytes(lp)
+    lc_pad = fca.pad8_bytes(lc)
+    vmap = fca.u32s_to_bytes([0, 0, 0])  # [0, 0, x0_tid=0]
+    cert = fca.CertSpec(
+        steps=[
+            fca.StepRec(fca.STEP_ASSUME, 4, (), (0,)),
+            fca.StepRec(fca.STEP_ASSUME, 5, (), (1,)),
+            fca.StepRec(fca.STEP_SUB_LIA, 6, (0, 1), (0, len(lp), len(lp_pad), len(lc)), flags=1),
+        ],
+        aux=lp_pad + lc_pad + vmap,
+        scratch_bytes=16384,
+    ).encode()
+    return prob, cert
 
 
 def build_minimal_cpcp_bytes(opcodes: list[int]) -> bytes:
@@ -203,12 +263,23 @@ class TestSundanceDevRezKit(unittest.TestCase):
             capture_output=True, text=True, check=True,
         )
         plan = json.loads(proc.stdout)
+        self.assertEqual(plan["checker"], "checkcore")
+        self.assertEqual(plan["checker_entry"], "cpc_check_sundance_core_bytes")
         self.assertEqual(plan["arches"], ["x86_64", "aarch64"])
         self.assertEqual(plan["estimated_instances"], 324)
         self.assertEqual(
             plan["binaries_per_arch"],
             ["sundance_c", "sundance_qbe", "sundance_chk_c", "sundance_chk_qbe", "remote_sundance_runner"],
         )
+
+        proc_leg = subprocess.run(
+            [sys.executable, "-B", str(PERF_DIR / "stage_sundance_static.py"),
+             "--arch", "x86_64", "--tier", "dev", "--checker", "legacy", "--dry-run"],
+            capture_output=True, text=True, check=True,
+        )
+        plan_leg = json.loads(proc_leg.stdout)
+        self.assertEqual(plan_leg["checker"], "legacy")
+        self.assertEqual(plan_leg["checker_entry"], "sundance_check_bytes")
 
         with tempfile.TemporaryDirectory() as td:
             out_dir = pathlib.Path(td)
@@ -421,9 +492,52 @@ class TestSundanceDevRezKit(unittest.TestCase):
             manifest = stg_sun.stage_sundance_arch_bundle(
                 arch="x86_64", out_dir=bdir, tier="smoke", limit=4, jobs=8, skip_qbe=True,
             )
+            self.assertEqual(manifest["checker"], "checkcore")
+            self.assertEqual(manifest["checker_entry"], "cpc_check_sundance_core_bytes")
             self.assertIn("sundance_c", manifest["binaries"])
             self.assertIn("sundance_chk_c", manifest["binaries"])
             self.assertIn("remote_sundance_runner", manifest["binaries"])
+
+            # Verify unified `checkCoreExtMod` checker on valid micro CPCP certs + `0x0087 flags=1` Cutsat.
+            chk_bin = bdir / "bin/sundance_chk_c"
+            cut_dir = pathlib.Path(td) / "cutsat_case"
+            cut_dir.mkdir()
+            cut_prob, cut_cert = build_lia1_cutsat_cpcp_pair()
+            (cut_dir / "cutsat.prob").write_bytes(cut_prob)
+            (cut_dir / "cutsat.cpcp").write_bytes(cut_cert)
+            cut_res = subprocess.run(
+                [str(chk_bin), "--json", str(cut_dir / "cutsat.prob"), str(cut_dir / "cutsat.cpcp")],
+                capture_output=True, text=True, check=True,
+            )
+            self.assertEqual(json.loads(cut_res.stdout)["check_rc"], 1)
+
+            bad_cert = bytearray(cut_cert)
+            bad_cert[-1] ^= 0xFF
+            (cut_dir / "bad.cpcp").write_bytes(bytes(bad_cert))
+            bad_res = subprocess.run(
+                [str(chk_bin), "--json", str(cut_dir / "cutsat.prob"), str(cut_dir / "bad.cpcp")],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(bad_res.returncode, 1)
+            self.assertEqual(json.loads(bad_res.stdout)["check_rc"], 0)
+
+            valid_micro_ids = {"micro_chk_lrat_64", "micro_chk_lrat_512", "micro_chk_dt"}
+            micro_certs = [
+                m for m in gen_micro_suite.generate_micro_suite()
+                if m.cert_bytes is not None and m.case_id in valid_micro_ids
+            ]
+            self.assertEqual(len(micro_certs), 3)
+            for item in micro_certs:
+                assert item.prob_bytes is not None and item.cert_bytes is not None
+                pp = cut_dir / f"{item.case_id}.prob"
+                cp = cut_dir / f"{item.case_id}.cpcp"
+                pp.write_bytes(item.prob_bytes)
+                cp.write_bytes(item.cert_bytes)
+                mr = subprocess.run(
+                    [str(chk_bin), "--json", str(pp), str(cp)],
+                    capture_output=True, text=True, check=True,
+                )
+                self.assertEqual(json.loads(mr.stdout)["check_rc"], 1, item.case_id)
 
             out_jsonl = pathlib.Path(td) / "real_results.jsonl"
             subprocess.run(
@@ -619,6 +733,42 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
                 rep = ac.census_files(specs["SundanceCheck"]["objs"], arch=arch)
                 self.assertIn("sundance_check_bytes", rep.functions)
                 self.assertGreaterEqual(len(rep.functions), 145)
+
+    def test_checkcore_ext_c0_compiler_gate_292_fns_and_multilane_cutover(self) -> None:
+        self.assertIn(prof.CHECKCORE_EXT_SUITE, prof.SUITE_MODS)
+        self.assertEqual(prof.parse_suites("checkcore"), [prof.CHECKCORE_EXT_SUITE])
+        with tempfile.TemporaryDirectory() as td:
+            wdir = pathlib.Path(td)
+            _inc_dir, c_srcs = prof.extract_checkcore_ext_c0(ROOT, wdir / "checkcore_ext_c0")
+            self.assertEqual(len(c_srcs), 4)
+            for arch in ("x86_64", "aarch64"):
+                specs = prof._build_clang_suite_objs(ROOT, arch, [prof.CHECKCORE_EXT_SUITE], wdir, jobs=4)
+                rep = ac.census_files(specs[prof.CHECKCORE_EXT_SUITE]["objs"], arch=arch)
+                for sym in (
+                    "cpc_check_sundance_core_bytes",
+                    "cpc_dispatch_rule",
+                    "bn_divmod",
+                    "lia_check_bytes",
+                    "crp_bv64_check",
+                    "crp_int_check",
+                    "ac_check_bytes",
+                ):
+                    self.assertIn(sym, rep.functions, f"{arch}: missing {sym}")
+                self.assertGreaterEqual(len(rep.functions), 292)
+
+        # Verify `run_multilane_bench.py` cutover defaults and Lean/C99 emission switches.
+        args_def = rmb.build_arg_parser().parse_args([])
+        self.assertEqual(args_def.checker, "checkcore")
+        lean_cc = rmb._build_prod_emitter_lean_source("x86_64", checker="checkcore")
+        self.assertIn("checkCoreExtMod", lean_cc)
+        self.assertIn("cpc_check_sundance_core_bytes", lean_cc)
+        self.assertIn("sundanceCheckNewFns", lean_cc)
+        lean_leg = rmb._build_prod_emitter_lean_source("x86_64", checker="legacy")
+        self.assertIn("sundanceCheckModule.fns", lean_leg)
+        self.assertIn("sundance_check_bytes", rmb.SUNDANCE_SOLVER_BENCH_CLI_C)
+        self.assertIn("cpc_check_sundance_core_bytes", rmb.SUNDANCE_SOLVER_BENCH_CLI_C)
+        self.assertIn("SUNDANCE_CHECK_ENTRY", rmb.SUNDANCE_CHECK_BENCH_CLI_C)
+        self.assertIn("checkCoreExtMod", rmb.SUN_CHK_FI_LEAN_SRC)
 
 
 if __name__ == "__main__":

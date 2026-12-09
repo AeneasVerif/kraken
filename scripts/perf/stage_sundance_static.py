@@ -52,9 +52,21 @@ SUNDANCE_CHK_CLI_C = r"""#define _GNU_SOURCE
 #include <time.h>
 #include <unistd.h>
 
+#ifndef SUNDANCE_CHECKER_CHECKCORE
+#define SUNDANCE_CHECKER_CHECKCORE 1
+#endif
+
+#if SUNDANCE_CHECKER_CHECKCORE
+extern uint64_t cpc_check_sundance_core_bytes(uint64_t prob_ptr, uint64_t prob_len,
+                                              uint64_t cert_ptr, uint64_t cert_len,
+                                              uint64_t work_ptr, uint64_t work_len);
+#define SUNDANCE_CHECK_ENTRY cpc_check_sundance_core_bytes
+#else
 extern uint64_t sundance_check_bytes(uint64_t prob_ptr, uint64_t prob_len,
                                      uint64_t cert_ptr, uint64_t cert_len,
                                      uint64_t work_ptr, uint64_t work_len);
+#define SUNDANCE_CHECK_ENTRY sundance_check_bytes
+#endif
 
 typedef struct {
   void *map_base;
@@ -171,7 +183,7 @@ int main(int argc, char **argv) {
     uint64_t rc = 0ULL;
     clock_gettime(CLOCK_MONOTONIC, &t0);
     for (uint64_t k = 0ULL; k < iters; k++) {
-      rc = sundance_check_bytes((uint64_t)(uintptr_t)prob.ptr, (uint64_t)prob.len,
+      rc = SUNDANCE_CHECK_ENTRY((uint64_t)(uintptr_t)prob.ptr, (uint64_t)prob.len,
                                 (uint64_t)(uintptr_t)cert.ptr, (uint64_t)cert.len,
                                 (uint64_t)(uintptr_t)work.ptr, (uint64_t)work.len);
     }
@@ -217,12 +229,28 @@ SUNDANCE_SOLVER_CLI_C = r"""#define _GNU_SOURCE
 extern uint64_t sundance_solve_and_check(uint64_t in_ptr, uint64_t in_len_and_query,
                                          uint64_t out_ptr, uint64_t out_cap_and_fuel,
                                          uint64_t work_ptr, uint64_t work_cap);
+#ifndef SUNDANCE_CHECKER_CHECKCORE
+#define SUNDANCE_CHECKER_CHECKCORE 1
+#endif
+
 extern uint64_t sundance_validate_model_bytes(uint64_t prob_ptr, uint64_t prob_len,
                                               uint64_t mdl_ptr, uint64_t mdl_len,
                                               uint64_t work_ptr, uint64_t work_cap);
+#if SUNDANCE_CHECKER_CHECKCORE
+extern uint64_t cpc_check_sundance_core_bytes(uint64_t prob_ptr, uint64_t prob_len,
+                                              uint64_t cert_ptr, uint64_t cert_len,
+                                              uint64_t work_ptr, uint64_t work_len);
+uint64_t sundance_check_bytes(uint64_t prob_ptr, uint64_t prob_len,
+                              uint64_t cert_ptr, uint64_t cert_len,
+                              uint64_t work_ptr, uint64_t work_len) {
+  return cpc_check_sundance_core_bytes(prob_ptr, prob_len, cert_ptr, cert_len,
+                                       work_ptr, work_len);
+}
+#else
 extern uint64_t sundance_check_bytes(uint64_t prob_ptr, uint64_t prob_len,
                                      uint64_t cert_ptr, uint64_t cert_len,
                                      uint64_t work_ptr, uint64_t work_len);
+#endif
 extern uint64_t sundance_frontend_query_bytes(uint64_t in_ptr, uint64_t in_len_and_query,
                                               uint64_t out_ptr, uint64_t out_cap,
                                               uint64_t heap_ptr, uint64_t heap_cap);
@@ -800,14 +828,21 @@ def _unesc(raw: str) -> str:
     )
 
 
-def extract_sundance_c0_sources(root: pathlib.Path, work_dir: pathlib.Path) -> dict[str, Any]:
-    """Extract all C0 and C0++ translation units for `sundanceCheckModule` and `sundanceSolverMod`."""
-    ext_dir = work_dir / "sundance_ext"
+def extract_sundance_c0_sources(
+    root: pathlib.Path, work_dir: pathlib.Path, checker: str = "checkcore"
+) -> dict[str, Any]:
+    """Extract all C0 and C0++ TUs for `checkCoreExtMod` (or legacy `sundanceCheckModule`) + `sundanceSolverMod`."""
+    if checker not in ("checkcore", "legacy"):
+        raise ValueError(f"Unsupported checker '{checker}' (expected checkcore|legacy)")
+    ext_dir = work_dir / f"sundance_ext_{checker}"
     inc_dir = ext_dir / "inc"
     ks_dir = ext_dir / "kissat_split"
     inc_dir.mkdir(parents=True, exist_ok=True)
 
-    chk_inc, chk_c_srcs = prof.extract_sundance_check_c0(root, ext_dir)
+    if checker == "checkcore":
+        chk_inc, chk_c_srcs = prof.extract_checkcore_ext_c0(root, ext_dir)
+    else:
+        chk_inc, chk_c_srcs = prof.extract_sundance_check_c0(root, ext_dir)
     for hp in chk_inc.glob("*.h"):
         shutil.copy2(hp, inc_dir / hp.name)
 
@@ -837,38 +872,6 @@ def extract_sundance_c0_sources(root: pathlib.Path, work_dir: pathlib.Path) -> d
                     flags=re.M,
                 )
             (inc_dir / hname).write_text(f"#pragma once\n{hbody}\n", encoding="utf-8")
-
-    # Solver BigNum needs `bn_add_one` and `bn_sub` in addition to SundanceCheck's 7 `bn_*` fns.
-    sol_bn_c = ext_dir / "sundance_sol_bn.c"
-    if not sol_bn_c.is_file():
-        r1_txt = (root / "LeanQbe/T/LeanLCNF/LcnfC0BigNum.lean").read_text(encoding="utf-8")
-        r1_m = _BLK_RE.search(r1_txt)
-        assert r1_m is not None
-        r1_body = _unesc(r1_m.group(2))
-        wanted_bn = {
-            "bn_trim", "bn_copy", "bn_zero", "bn_cmp_fixed", "bn_cmp",
-            "bn_add", "bn_add_one", "bn_sub", "bn_mul",
-        }
-        fn_re = re.compile(
-            r"^(?:u64|i64|u32|i32|void|bool)\s+(bn_[A-Za-z0-9_]+)\s*\([^)]*\)\s*\{", re.M
-        )
-        kept = ['#include "c0.h"\n']
-        for fm in fn_re.finditer(r1_body):
-            if fm.group(1) not in wanted_bn:
-                continue
-            pos = fm.end() - 1
-            depth = 0
-            while pos < len(r1_body):
-                if r1_body[pos] == "{":
-                    depth += 1
-                elif r1_body[pos] == "}":
-                    depth -= 1
-                    if depth == 0:
-                        pos += 1
-                        break
-                pos += 1
-            kept.append(r1_body[fm.start() : pos])
-        sol_bn_c.write_text("\n\n".join(kept) + "\n", encoding="utf-8")
 
     def _dump_tu(rel_files: list[str], dest: pathlib.Path, *, is_cpp: bool = False) -> pathlib.Path:
         if not dest.is_file():
@@ -902,16 +905,28 @@ def extract_sundance_c0_sources(root: pathlib.Path, work_dir: pathlib.Path) -> d
     if not sol_cli_c.is_file():
         sol_cli_c.write_text(SUNDANCE_SOLVER_CLI_C, encoding="utf-8")
 
-    # Replace `sundance_chk_bn.c` with `sundance_sol_bn.c` in solver TUs so `bn_add_one`/`bn_sub` link.
-    sol_c_srcs = [
-        chk_c_srcs[0],  # lrat_bytes_c.c
-        sol_bn_c,
-        chk_c_srcs[2],  # sundance_chk_sub.c
-        chk_c_srcs[3],  # sundance_chk_core.c
-        alloc_c,
-        stdbn_c,
-        bb_c,
-    ]
+    if checker == "checkcore":
+        # `checkcore_ext_bn.c` already supplies all 10 `liaBnPrims` functions (strict superset).
+        sol_c_srcs = [*chk_c_srcs, alloc_c, stdbn_c, bb_c]
+    else:
+        # Legacy checker BigNum only has 7 `bn_*` fns; solver needs `bn_add_one` and `bn_sub`.
+        sol_bn_c = prof._extract_bn_c0(
+            root,
+            {
+                "bn_trim", "bn_copy", "bn_zero", "bn_cmp_fixed", "bn_cmp",
+                "bn_add", "bn_add_one", "bn_sub", "bn_mul",
+            },
+            ext_dir / "sundance_sol_bn.c",
+        )
+        sol_c_srcs = [
+            chk_c_srcs[0],  # lrat_bytes_c.c
+            sol_bn_c,
+            chk_c_srcs[2],  # sundance_chk_sub.c
+            chk_c_srcs[3],  # sundance_chk_core.c
+            alloc_c,
+            stdbn_c,
+            bb_c,
+        ]
     return {
         "inc_dir": inc_dir,
         "ks_dir": ks_dir,
@@ -933,17 +948,25 @@ def emit_sundance_leanqbe_asm(
     no_loop_align: bool = False,
     emit_bin_cache: pathlib.Path | None = None,
     skip_build: bool = False,
+    checker: str = "checkcore",
 ) -> dict[str, dict[str, pathlib.Path]]:
-    """Emit parallel LeanQbe `.s` assembly for `sundanceCheckModule` and `sundanceSolverMod`."""
-    qbe_dir = work_dir / "sundance_qbe_asm"
+    """Emit parallel LeanQbe `.s` assembly for `checkCoreExtMod` (or legacy `sundanceCheckModule`) + `sundanceSolverMod`."""
+    if checker not in ("checkcore", "legacy"):
+        raise ValueError(f"Unsupported checker '{checker}' (expected checkcore|legacy)")
+    qbe_dir = work_dir / "sundance_qbe_asm" / checker
     emit_obj_dir = work_dir / "sundance_emit_obj"
     qbe_dir.mkdir(parents=True, exist_ok=True)
     emit_obj_dir.mkdir(parents=True, exist_ok=True)
 
+    chk_mod_target = (
+        "LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia"
+        if checker == "checkcore"
+        else "LeanQbe.T.Examples.Sundance.Check.Full"
+    )
     targets = [
         "LeanQbe.T.MainInline",
         "LeanQbe.T.Driver",
-        "LeanQbe.T.Examples.Sundance.Check.Full",
+        chk_mod_target,
         "LeanQbe.T.Examples.Sundance.Src.Driver",
     ]
     for arch in arches:
@@ -977,13 +1000,13 @@ def emit_sundance_leanqbe_asm(
             continue
 
         if emit_bin_cache is not None:
-            emit_bin = emit_bin_cache.parent / f"{emit_bin_cache.name}_{arch}"
+            emit_bin = emit_bin_cache.parent / f"{emit_bin_cache.name}_{checker}_{arch}"
         else:
-            emit_bin = work_dir / "bin" / f"EmitSundance_{arch}"
+            emit_bin = work_dir / "bin" / f"EmitSundance_{checker}_{arch}"
         emit_bin.parent.mkdir(parents=True, exist_ok=True)
 
         if not emit_bin.is_file():
-            emit_lean = work_dir / f"EmitSundance_{arch}.lean"
+            emit_lean = work_dir / f"EmitSundance_{checker}_{arch}.lean"
             isa_mod = "LeanQbe.T.Amd64.Isa" if arch == "x86_64" else "LeanQbe.T.Arm64.Isa"
             pr_mod = "LeanQbe.T.Amd64.PrintATTAlign" if arch == "x86_64" else "LeanQbe.T.Arm64.PrintAlign"
             arch_ns = "LeanQbe.T.Amd64" if arch == "x86_64" else "LeanQbe.T.Arm64"
@@ -995,18 +1018,56 @@ def emit_sundance_leanqbe_asm(
                 if arch == "x86_64"
                 else '".p2align 2\\n" ++ toAsmWithAlign none c (some entryAlignDirective)'
             )
+            if checker == "checkcore":
+                chk_imp = "import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia"
+                chk_open = "open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia (checkCoreExtMod)"
+                is_arm = "true" if arch == "aarch64" else "false"
+                main_body = f"""  let chkFns := (checkCoreExtMod.optInlinePolicy InlinePolicy.generic).fns
+  emitParallel cfg alignFlag "CheckCoreExt" s!"{{outDir}}/sundance_chk_qbe.s" nw chkFns
+  let dropNames := (checkCoreExtMod.fns.map Fn.name) ++
+    (LeanQbe.T.Examples.Sundance.Check.sundanceCheckNewFns.map Fn.name)
+  let baseSolFns := checkCoreExtMod.fns ++
+    (sundanceSolverMod.fns.filter fun f => !dropNames.contains f.name)
+  let solMod : Module := {{ fns := baseSolFns, externs := [], exits := [] }}
+  let bigSet := (solMod.fns.filter (fun f => f.as.length > 6)).map
+    (fun f => (f.name, f.size + 4096))
+  let solPol : InlinePolicy := {{
+    budget := fun s => match bigSet.find? (fun p => p.1 == s) with
+      | some (_, b) => b
+      | none => 20
+  }}
+  let solFns := ((solMod.optInlinePolicy solPol).fns.filter
+    (fun f => f.as.length <= 6)).map (prepareArchFn {is_arm})
+  emitParallel cfg alignFlag "SundanceSolver" s!"{{outDir}}/sundance_solver_qbe.s" nw solFns"""
+            else:
+                chk_imp = "import LeanQbe.T.Examples.Sundance.Check.Full"
+                chk_open = "open LeanQbe.T.Examples.Sundance.Check"
+                is_arm = "true" if arch == "aarch64" else "false"
+                main_body = f"""  let chkFns := (sundanceCheckModule.optInlinePolicy InlinePolicy.generic).fns
+  emitParallel cfg alignFlag "SundanceCheck" s!"{{outDir}}/sundance_chk_qbe.s" nw chkFns
+  let bigSet := (sundanceSolverMod.fns.filter (fun f => f.as.length > 6)).map
+    (fun f => (f.name, f.size + 4096))
+  let solPol : InlinePolicy := {{
+    budget := fun s => match bigSet.find? (fun p => p.1 == s) with
+      | some (_, b) => b
+      | none => 20
+  }}
+  let solFns := ((sundanceSolverMod.optInlinePolicy solPol).fns.filter
+    (fun f => f.as.length <= 6)).map (prepareArchFn {is_arm})
+  emitParallel cfg alignFlag "SundanceSolver" s!"{{outDir}}/sundance_solver_qbe.s" nw solFns"""
+
             emit_src = "\n".join([
                 "import LeanQbe.T.MainInline",
                 "import LeanQbe.T.Driver",
                 f"import {isa_mod}",
                 f"import {pr_mod}",
-                "import LeanQbe.T.Examples.Sundance.Check.Full",
+                chk_imp,
                 "import LeanQbe.T.Examples.Sundance.Src.Driver",
                 "",
                 "set_option autoImplicit false",
                 "",
                 f"open LeanQbe.T {arch_ns}",
-                "open LeanQbe.T.Examples.Sundance.Check",
+                chk_open,
                 "open LeanQbe.T.Examples.Sundance.Src.Driver",
                 "",
                 """mutual
@@ -1066,11 +1127,11 @@ private def prepareArchFn (isArm64 : Bool) (fn : Fn) : Fn :=
       let mut idx := wi
       while h : idx < total do
         let fn := arr[idx]
-        let fnCfg := if fn.size > 600 then {{ cfg with enableLate := false }} else cfg
+        let fnCfg := if fn.size > 1500 then {{ cfg with enableLate := false }} else cfg
         let compiled := match Driver.compileFnFlatWith fnCfg {isa_expr} {legal_expr} fn with
           | .ok dirs => Except.ok dirs
           | .error _ =>
-            Driver.compileFnFlatWith {{ fnCfg with enableLate := false }} {isa_expr} {legal_expr} fn
+            Driver.compileFnFlatWith {{ fnCfg with enableLate := !fnCfg.enableLate }} {isa_expr} {legal_expr} fn
         match compiled with
         | .ok dirs => out := out.push (idx, pr dirs)
         | .error e => return (.error e : Except String (Array (Nat × String)))
@@ -1097,18 +1158,7 @@ def main (args : List String) : IO Unit := do
     | .ok c => pure c
     | .error e => throw (IO.userError e)
   let nw := workersStr.toNat?.getD 32
-  let chkFns := (sundanceCheckModule.optInlinePolicy InlinePolicy.generic).fns
-  emitParallel cfg alignFlag "SundanceCheck" s!"{{outDir}}/sundance_chk_qbe.s" nw chkFns
-  let bigSet := (sundanceSolverMod.fns.filter (fun f => f.as.length > 6)).map
-    (fun f => (f.name, f.size + 4096))
-  let solPol : InlinePolicy := {{
-    budget := fun s => match bigSet.find? (fun p => p.1 == s) with
-      | some (_, b) => b
-      | none => 20
-  }}
-  let solFns := ((sundanceSolverMod.optInlinePolicy solPol).fns.filter
-    (fun f => f.as.length <= 6)).map (prepareArchFn ({"true" if arch == "aarch64" else "false"}))
-  emitParallel cfg alignFlag "SundanceSolver" s!"{{outDir}}/sundance_solver_qbe.s" nw solFns
+{main_body}
 """,
             ])
             emit_lean.write_text(emit_src, encoding="utf-8")
@@ -1242,17 +1292,25 @@ def stage_sundance_corpus(
 
         for mc in micro_cases:
             if mc.prob_bytes is not None and mc.cert_bytes is not None:
+                prob_bytes = mc.prob_bytes
+                # `fuzz_cert_adversarial.quant_inst` encodes literal 0 as `INT_POS` with `a1=1, lit[0]=0`;
+                # `CheckCore.Validate` enforces canonical zero (`a1=0`) so normalize node 3 here.
+                if mc.case_id == "micro_chk_quant" and len(prob_bytes) >= 184:
+                    pb_arr = bytearray(prob_bytes)
+                    if pb_arr[176:184] == b"\x00\x00\x00\x00\x01\x00\x00\x00":
+                        pb_arr[180:184] = b"\x00\x00\x00\x00"
+                        prob_bytes = bytes(pb_arr)
                 p_rel = f"micro/{mc.case_id}.prob"
                 c_rel = f"micro/{mc.case_id}.cert"
                 (out_dir / p_rel).parent.mkdir(parents=True, exist_ok=True)
-                (out_dir / p_rel).write_bytes(mc.prob_bytes)
+                (out_dir / p_rel).write_bytes(prob_bytes)
                 (out_dir / c_rel).write_bytes(mc.cert_bytes)
                 rows.append({
                     "id": mc.case_id,
                     "theory": mc.theory,
                     "kind": "cpc1_chk",
                     "rel_path": p_rel,
-                    "sha256": hashlib.sha256(mc.prob_bytes).hexdigest(),
+                    "sha256": hashlib.sha256(prob_bytes).hexdigest(),
                     "expected": mc.expected_status,
                     "cert_rel": c_rel,
                 })
@@ -1353,8 +1411,11 @@ def stage_sundance_arch_bundle(
     keep_intermediates: bool = False,
     work_dir: pathlib.Path | None = None,
     pre_emitted_asms: dict[str, pathlib.Path] | None = None,
+    checker: str = "checkcore",
 ) -> dict[str, Any]:
     """Compile, statically link, verify (`0` `PT_INTERP`), and stage one arch bundle."""
+    if checker not in ("checkcore", "legacy"):
+        raise ValueError(f"Unsupported checker '{checker}' (expected checkcore|legacy)")
     cc_bin = stg8.resolve_cc_for_arch(arch, cc_override)
     if arch == "aarch64":
         os.environ["AARCH64_CC"] = cc_bin
@@ -1374,9 +1435,9 @@ def stage_sundance_arch_bundle(
         wdir = pathlib.Path(td_str)
         wdir.mkdir(parents=True, exist_ok=True)
         base_link_cmd, qbe_link_cmd = stg8.probe_static_linker(cc_bin, arch, wdir)
-        srcs = extract_sundance_c0_sources(ROOT, wdir)
+        srcs = extract_sundance_c0_sources(ROOT, wdir, checker=checker)
 
-        obj_dir = wdir / f"sundance_objs_{arch}"
+        obj_dir = wdir / f"sundance_objs_{checker}_{arch}"
         obj_dir.mkdir(parents=True, exist_ok=True)
         c0_flags = [
             "-std=c99", "-O3", "-fwrapv", "-fno-strict-aliasing",
@@ -1396,9 +1457,10 @@ def stage_sundance_arch_bundle(
             f"-I{ROOT / 'LeanQbe/T/Frontend/C0'}",
             f"-I{srcs['inc_dir']}",
         ]
+        chk_def = f"-DSUNDANCE_CHECKER_CHECKCORE={1 if checker == 'checkcore' else 0}"
         cli_flags = [
             "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
-            "-Wno-unused-command-line-argument",
+            "-Wno-unused-command-line-argument", chk_def,
         ]
 
         compile_tasks: list[tuple[list[str], pathlib.Path]] = []
@@ -1428,7 +1490,7 @@ def stage_sundance_arch_bundle(
                 else emit_sundance_leanqbe_asm(
                     ROOT, [arch], wdir, jobs=jobs, opt_flags=opt_flags,
                     no_loop_align=no_loop_align, emit_bin_cache=emit_bin_cache,
-                    skip_build=skip_build,
+                    skip_build=skip_build, checker=checker,
                 )[arch]
             )
             asm_extra = ["-Wno-unused-command-line-argument"] if "clang" in pathlib.Path(cc_bin).name else []
@@ -1526,6 +1588,8 @@ def stage_sundance_arch_bundle(
         "cc_version": cc_ver,
         "static_link_cmd": base_link_cmd,
         "qbe_static_link_cmd": qbe_link_cmd,
+        "checker": checker,
+        "checker_entry": "cpc_check_sundance_core_bytes" if checker == "checkcore" else "sundance_check_bytes",
         "opt_flags": opt_flags or "default",
         "no_loop_align": no_loop_align,
         "instances_tsv": "instances.tsv",
@@ -1558,6 +1622,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--work-dir", type=pathlib.Path, default=None, help="Shared scratch work directory")
     ap.add_argument("--skip-qbe", action="store_true", help="Compile C0/C0++ + C99 runner only (fast CI unit check)")
     ap.add_argument("--skip-build", action="store_true", help="Skip pre-running build_bounded.sh")
+    ap.add_argument(
+        "--checker",
+        choices=["checkcore", "legacy"],
+        default="checkcore",
+        help="Proof checker backend: checkcore (unified 292-fn checkCoreExtMod) or legacy (Sundance.Check)",
+    )
     ap.add_argument("--keep-intermediates", action="store_true", help="Keep LeanQbe .s files in intermediates/")
     ap.add_argument("--dry-run", action="store_true", help="Print staging plan JSON without compiling")
     args = ap.parse_args(argv)
@@ -1573,6 +1643,8 @@ def main(argv: list[str] | None = None) -> int:
             "mode": "dry_run",
             "arches": arches,
             "tier": args.tier,
+            "checker": args.checker,
+            "checker_entry": "cpc_check_sundance_core_bytes" if args.checker == "checkcore" else "sundance_check_bytes",
             "estimated_instances": est_inst,
             "binaries_per_arch": (
                 ["sundance_c", "sundance_chk_c", "remote_sundance_runner"]
@@ -1602,7 +1674,7 @@ def main(argv: list[str] | None = None) -> int:
             asms_by_arch = emit_sundance_leanqbe_asm(
                 ROOT, arches, shared_wdir, jobs=args.jobs, opt_flags=args.opt_flags,
                 no_loop_align=args.no_loop_align, emit_bin_cache=args.emit_bin_cache,
-                skip_build=args.skip_build,
+                skip_build=args.skip_build, checker=args.checker,
             )
 
         for arch in arches:
@@ -1630,6 +1702,7 @@ def main(argv: list[str] | None = None) -> int:
                 keep_intermediates=args.keep_intermediates,
                 work_dir=shared_wdir,
                 pre_emitted_asms=asms_by_arch.get(arch),
+                checker=args.checker,
             )
             print(
                 f"[staged {arch}] dir={dest} tier={manifest['tier']} "

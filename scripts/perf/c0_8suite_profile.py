@@ -38,6 +38,7 @@ import dup_edge_blocks as deb  # noqa: E402
 import link_native  # noqa: E402
 
 SUNDANCE_CHECK_SUITE = "SundanceCheck"
+CHECKCORE_EXT_SUITE = "CheckCoreExt"
 SUITES_ALL: list[str] = [
     "Collatz", "LRAT", "UnionFind", "BigNum", "Arisca", "Bitblast", "Cec", "Kissat",
 ]
@@ -56,6 +57,10 @@ SUITE_KEYS: dict[str, str] = {
     "sundancecheck": SUNDANCE_CHECK_SUITE,
     "sundance_check": SUNDANCE_CHECK_SUITE,
     "sundance-check": SUNDANCE_CHECK_SUITE,
+    "checkcore": CHECKCORE_EXT_SUITE,
+    "checkcoreext": CHECKCORE_EXT_SUITE,
+    "checkcore_ext": CHECKCORE_EXT_SUITE,
+    "checkcore-ext": CHECKCORE_EXT_SUITE,
 }
 
 COLLATZ_FNS = {"collatz_check", "collatz_sweep"}
@@ -73,6 +78,7 @@ SUITE_MODS: dict[str, list[str]] = {
     "Cec": ["LeanQbe.T.Examples.Cec.Src.Module", "LeanQbe.T.Examples.FastInterp.CecFi"],
     "Kissat": ["LeanQbe.T.Examples.Kissat.Src.Full", "LeanQbe.T.Examples.Kissat.Src.InlPolicy"],
     SUNDANCE_CHECK_SUITE: ["LeanQbe.T.Examples.Sundance.Check.Full"],
+    CHECKCORE_EXT_SUITE: ["LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia"],
 }
 ARCH_MODS: dict[str, list[str]] = {
     "x86_64": ["LeanQbe.T.Amd64.Isa", "LeanQbe.T.Amd64.PrintATTAlign"],
@@ -89,23 +95,33 @@ def suite_build_targets(arches: list[str], suites: list[str] = SUITES_ALL) -> li
     return list(dict.fromkeys(targets))
 
 
-def parse_suites(raw: str, *, include_sundance_check: bool = False) -> list[str]:
+def parse_suites(
+    raw: str,
+    *,
+    include_sundance_check: bool = False,
+    include_checkcore_ext: bool = False,
+) -> list[str]:
     if raw.strip().lower() in ("all", "*"):
-        return list(SUITES_WITH_SUNDANCE if include_sundance_check else SUITES_ALL)
-    out: list[str] = []
+        out = list(SUITES_WITH_SUNDANCE if include_sundance_check else SUITES_ALL)
+        if include_checkcore_ext and CHECKCORE_EXT_SUITE not in out:
+            out.append(CHECKCORE_EXT_SUITE)
+        return out
+    out = []
     for tok in raw.split(","):
         k = tok.strip().lower()
         if not k:
             continue
         if k not in SUITE_KEYS:
             raise ValueError(
-                f"Unknown suite '{tok}' (expected one of {', '.join(SUITES_WITH_SUNDANCE)})"
+                f"Unknown suite '{tok}' (expected one of {', '.join([*SUITES_WITH_SUNDANCE, CHECKCORE_EXT_SUITE])})"
             )
         name = SUITE_KEYS[k]
         if name not in out:
             out.append(name)
     if include_sundance_check and SUNDANCE_CHECK_SUITE not in out:
         out.append(SUNDANCE_CHECK_SUITE)
+    if include_checkcore_ext and CHECKCORE_EXT_SUITE not in out:
+        out.append(CHECKCORE_EXT_SUITE)
     if not out:
         raise ValueError("No suites selected")
     return out
@@ -120,77 +136,126 @@ def _unescape_lean_c0_str(raw: str) -> str:
     )
 
 
+def _c0_header_re():
+    import re
+    return re.compile(r'c0_header!\s+"([^"]+)"\s+"((?:\\.|[^"\\])*)"', re.S)
+
+
+def _c0_block_re():
+    import re
+    return re.compile(
+        r'(?:(?:sundance_c0!|grind_c0!|rt_r1_c0!)(?:\s*\([^)]*\))?\s+([A-Za-z0-9_]+)'
+        r'|(?:run_cmd\s+)?elabProjectC0(?:\s*\([^)]*\))?\s+`([A-Za-z0-9_]+))'
+        r'\s+"((?:\\.|[^"\\])*)"',
+        re.S,
+    )
+
+
+def _extract_c0_headers(
+    root: pathlib.Path, rel_files: list[str], inc_dir: pathlib.Path
+) -> None:
+    inc_dir.mkdir(parents=True, exist_ok=True)
+    hdr_re = _c0_header_re()
+    for rel in rel_files:
+        hdr_txt = (root / rel).read_text(encoding="utf-8")
+        for m in hdr_re.finditer(hdr_txt):
+            (inc_dir / m.group(1)).write_text(
+                f"#pragma once\n{_unescape_lean_c0_str(m.group(2))}\n", encoding="utf-8"
+            )
+
+
+def _extract_bn_c0(
+    root: pathlib.Path, wanted_bn: set[str], dest: pathlib.Path
+) -> pathlib.Path:
+    import re
+
+    if dest.is_file():
+        return dest
+    blk_re = _c0_block_re()
+    r1_txt = (root / "LeanQbe/T/LeanLCNF/LcnfC0BigNum.lean").read_text(encoding="utf-8")
+    r1_m = blk_re.search(r1_txt)
+    if not r1_m:
+        raise RuntimeError("Failed to locate rt_r1_c0! block in LcnfC0BigNum.lean")
+    r1_body = _unescape_lean_c0_str(r1_m.group(3))
+    fn_re = re.compile(
+        r"^(?:u64|i64|u32|i32|void|bool)\s+(bn_[A-Za-z0-9_]+)\s*\([^)]*\)\s*\{", re.M
+    )
+    kept = ['#include "c0.h"\n']
+    seen_bn: set[str] = set()
+    for fm in fn_re.finditer(r1_body):
+        fn_name = fm.group(1)
+        if fn_name not in wanted_bn:
+            continue
+        seen_bn.add(fn_name)
+        pos = fm.end() - 1
+        depth = 0
+        while pos < len(r1_body):
+            if r1_body[pos] == "{":
+                depth += 1
+            elif r1_body[pos] == "}":
+                depth -= 1
+                if depth == 0:
+                    pos += 1
+                    break
+            pos += 1
+        kept.append(r1_body[fm.start() : pos])
+    missing = wanted_bn - seen_bn
+    if missing:
+        raise RuntimeError(f"Missing BigNum functions in LcnfC0BigNum.lean: {sorted(missing)}")
+    dest.write_text("\n\n".join(kept) + "\n", encoding="utf-8")
+    return dest
+
+
+def _dump_c0_tu(
+    root: pathlib.Path,
+    rel_files: list[str],
+    dest: pathlib.Path,
+    *,
+    only_blocks: dict[str, set[str]] | None = None,
+) -> pathlib.Path:
+    if dest.is_file():
+        return dest
+    blk_re = _c0_block_re()
+    parts = ['#include "c0.h"\n']
+    for rel in rel_files:
+        txt = (root / rel).read_text(encoding="utf-8")
+        allowed = only_blocks.get(rel) if only_blocks else None
+        matched = 0
+        for bm in blk_re.finditer(txt):
+            bname = bm.group(1) or bm.group(2)
+            if allowed is not None and bname not in allowed:
+                continue
+            matched += 1
+            parts.append(f"/* {rel}:{bname} */\n{_unescape_lean_c0_str(bm.group(3))}\n")
+        if matched == 0:
+            raise RuntimeError(f"Failed to extract C0 block(s) from {rel} (allowed={allowed})")
+    dest.write_text("\n".join(parts), encoding="utf-8")
+    return dest
+
+
 def extract_sundance_check_c0(
     root: pathlib.Path, out_dir: pathlib.Path
 ) -> tuple[pathlib.Path, list[pathlib.Path]]:
     """Extract pure C99 C0 TUs for `sundanceCheckModule` (145 verified functions)."""
-    import re
-
     inc_dir = out_dir / "sundance_chk_inc"
-    inc_dir.mkdir(parents=True, exist_ok=True)
-    hdr_re = re.compile(r'c0_header!\s+"([^"]+)"\s+"((?:\\.|[^"\\])*)"', re.S)
-    blk_re = re.compile(
-        r'(?:sundance_c0!|grind_c0!|rt_r1_c0!)(?:\s*\([^)]*\))?\s+([A-Za-z0-9_]+)\s+"((?:\\.|[^"\\])*)"',
-        re.S,
+    _extract_c0_headers(root, ["LeanQbe/T/Examples/Sundance/Check/Header.lean"], inc_dir)
+    bn_c = _extract_bn_c0(
+        root,
+        {"bn_trim", "bn_copy", "bn_zero", "bn_cmp_fixed", "bn_cmp", "bn_add", "bn_mul"},
+        out_dir / "sundance_chk_bn.c",
     )
-
-    hdr_txt = (root / "LeanQbe/T/Examples/Sundance/Check/Header.lean").read_text(encoding="utf-8")
-    for m in hdr_re.finditer(hdr_txt):
-        (inc_dir / m.group(1)).write_text(
-            f"#pragma once\n{_unescape_lean_c0_str(m.group(2))}\n", encoding="utf-8"
-        )
-
-    bn_c = out_dir / "sundance_chk_bn.c"
-    if not bn_c.is_file():
-        r1_txt = (root / "LeanQbe/T/LeanLCNF/LcnfC0BigNum.lean").read_text(encoding="utf-8")
-        r1_m = blk_re.search(r1_txt)
-        if not r1_m:
-            raise RuntimeError("Failed to locate rt_r1_c0! block in LcnfC0BigNum.lean")
-        r1_body = _unescape_lean_c0_str(r1_m.group(2))
-        wanted_bn = {"bn_trim", "bn_copy", "bn_zero", "bn_cmp_fixed", "bn_cmp", "bn_add", "bn_mul"}
-        fn_re = re.compile(
-            r"^(?:u64|i64|u32|i32|void|bool)\s+(bn_[A-Za-z0-9_]+)\s*\([^)]*\)\s*\{", re.M
-        )
-        kept = ['#include "c0.h"\n']
-        for fm in fn_re.finditer(r1_body):
-            if fm.group(1) not in wanted_bn:
-                continue
-            pos = fm.end() - 1
-            depth = 0
-            while pos < len(r1_body):
-                if r1_body[pos] == "{":
-                    depth += 1
-                elif r1_body[pos] == "}":
-                    depth -= 1
-                    if depth == 0:
-                        pos += 1
-                        break
-                pos += 1
-            kept.append(r1_body[fm.start() : pos])
-        bn_c.write_text("\n\n".join(kept) + "\n", encoding="utf-8")
-
-    def _dump_tu(rel_files: list[str], dest: pathlib.Path) -> None:
-        if dest.is_file():
-            return
-        parts = ['#include "c0.h"\n']
-        for rel in rel_files:
-            txt = (root / rel).read_text(encoding="utf-8")
-            for bm in blk_re.finditer(txt):
-                parts.append(f"/* {rel}:{bm.group(1)} */\n{_unescape_lean_c0_str(bm.group(2))}\n")
-        dest.write_text("\n".join(parts), encoding="utf-8")
-
-    sub_c = out_dir / "sundance_chk_sub.c"
-    _dump_tu(
+    sub_c = _dump_c0_tu(
+        root,
         [
             "LeanQbe/T/Examples/GrindCheckers/CC/Program.lean",
             "LeanQbe/T/Examples/GrindCheckers/Linarith/LfkProgram.lean",
             "LeanQbe/T/Examples/GrindCheckers/Linarith/OrderProgram.lean",
             "LeanQbe/T/Examples/GrindCheckers/BvPoly/Program.lean",
         ],
-        sub_c,
+        out_dir / "sundance_chk_sub.c",
     )
-    chk_c = out_dir / "sundance_chk_core.c"
-    _dump_tu(
+    chk_c = _dump_c0_tu(
+        root,
         [
             "LeanQbe/T/Examples/Sundance/Check/Validate.lean",
             "LeanQbe/T/Examples/Sundance/Check/Rules.lean",
@@ -198,7 +263,63 @@ def extract_sundance_check_c0(
             "LeanQbe/T/Examples/Sundance/Check/SubBvpLrat.lean",
             "LeanQbe/T/Examples/Sundance/Check/Full.lean",
         ],
-        chk_c,
+        out_dir / "sundance_chk_core.c",
+    )
+    return inc_dir, [root / "bench/fastinterp/lrat_bytes_c.c", bn_c, sub_c, chk_c]
+
+
+def extract_checkcore_ext_c0(
+    root: pathlib.Path, out_dir: pathlib.Path
+) -> tuple[pathlib.Path, list[pathlib.Path]]:
+    """Extract pure C99 C0 TUs for unified 292-fn `checkCoreExtMod` (`cpc_check_sundance_core_bytes`)."""
+    inc_dir = out_dir / "checkcore_ext_inc"
+    _extract_c0_headers(
+        root,
+        [
+            "LeanQbe/T/Examples/Cpc/CheckCore/Src/Header.lean",
+            "LeanQbe/T/Examples/Cpc/CheckCore/Src/RulesHeader.lean",
+        ],
+        inc_dir,
+    )
+    bn_c = _extract_bn_c0(
+        root,
+        {
+            "bn_trim", "bn_copy", "bn_zero", "bn_cmp_fixed", "bn_cmp",
+            "bn_add", "bn_add_one", "bn_sub", "bn_mul", "bn_divmod",
+        },
+        out_dir / "checkcore_ext_bn.c",
+    )
+    sub_c = _dump_c0_tu(
+        root,
+        [
+            "LeanQbe/T/Examples/GrindCheckers/CC/Program.lean",
+            "LeanQbe/T/Examples/GrindCheckers/Linarith/LfkProgram.lean",
+            "LeanQbe/T/Examples/GrindCheckers/Linarith/OrderProgram.lean",
+            "LeanQbe/T/Examples/GrindCheckers/BvPoly/Program.lean",
+            "LeanQbe/T/Examples/GrindCheckers/AC/Program.lean",
+            "LeanQbe/T/Examples/GrindCheckers/Cutsat/ProgramFast.lean",
+            "LeanQbe/T/Examples/GrindCheckers/Cutsat/ProgramBn.lean",
+            "LeanQbe/T/Examples/GrindCheckers/CommRing/MonProg.lean",
+            "LeanQbe/T/Examples/GrindCheckers/CommRing/Bv64Prog.lean",
+            "LeanQbe/T/Examples/GrindCheckers/CommRing/IntProg.lean",
+        ],
+        out_dir / "checkcore_ext_sub.c",
+    )
+    # Guard against duplicate `cpc_dispatch_rule`: skip `DispatchFail.cpc_replay_dispatch_fail`
+    # and `CtrlEntry.cpc_replay_ctrl_entry` in `Replay.lean` (`SubAcCrpLia.lean` defines it).
+    chk_c = _dump_c0_tu(
+        root,
+        [
+            "LeanQbe/T/Examples/Cpc/CheckCore/Src/Validate.lean",
+            "LeanQbe/T/Examples/Cpc/CheckCore/Src/ValidateExt.lean",
+            "LeanQbe/T/Examples/Cpc/CheckCore/Src/Rules.lean",
+            "LeanQbe/T/Examples/Cpc/CheckCore/Src/SubCcLfk.lean",
+            "LeanQbe/T/Examples/Cpc/CheckCore/Src/SubBvpLrat.lean",
+            "LeanQbe/T/Examples/Cpc/CheckCore/Src/Replay.lean",
+            "LeanQbe/T/Examples/Cpc/CheckCore/Src/SubAcCrpLia.lean",
+        ],
+        out_dir / "checkcore_ext_core.c",
+        only_blocks={"LeanQbe/T/Examples/Cpc/CheckCore/Src/Replay.lean": {"cpc_replay"}},
     )
     return inc_dir, [root / "bench/fastinterp/lrat_bytes_c.c", bn_c, sub_c, chk_c]
 
@@ -362,6 +483,19 @@ def _build_clang_suite_objs(
             ))
         suite_specs[SUNDANCE_CHECK_SUITE] = {"objs": sc_objs, "include_fns": None, "alias_map": None}
 
+    if CHECKCORE_EXT_SUITE in suites:
+        cc_inc, cc_srcs = extract_checkcore_ext_c0(root, ext_dir)
+        cc_objs: list[pathlib.Path] = []
+        for src in cc_srcs:
+            obj = c_dir / f"checkcoreext_{src.stem}.o"
+            cc_objs.append(obj)
+            tasks.append((
+                f"checkcoreext_{src.stem}",
+                [cc_bin, *c0_flags, "-Wno-unused-function", f"-I{cc_inc}", "-c", str(src), "-o", str(obj)],
+                obj,
+            ))
+        suite_specs[CHECKCORE_EXT_SUITE] = {"objs": cc_objs, "include_fns": None, "alias_map": None}
+
     with ThreadPoolExecutor(max_workers=jobs) as ex:
         futs = [ex.submit(_run, cmd) for _, cmd, _ in tasks]
         for fut in futs:
@@ -388,13 +522,17 @@ def _emit_leanqbe_sources(
     emit_obj_dir.mkdir(parents=True, exist_ok=True)
 
     has_sundance = SUNDANCE_CHECK_SUITE in suites
-    emit_suite_universe = SUITES_WITH_SUNDANCE if has_sundance else SUITES_ALL
-    emit_stem = "EmitCensus9" if has_sundance else "EmitCensus"
+    has_checkcore = CHECKCORE_EXT_SUITE in suites
+    emit_suite_universe = list(SUITES_WITH_SUNDANCE if has_sundance else SUITES_ALL)
+    if has_checkcore and CHECKCORE_EXT_SUITE not in emit_suite_universe:
+        emit_suite_universe.append(CHECKCORE_EXT_SUITE)
+    stem_sfx = f"{'9' if has_sundance else ''}{'Ext' if has_checkcore else ''}"
+    emit_stem = f"EmitCensus{stem_sfx}"
     unique_targets = suite_build_targets(arches, emit_suite_universe)
     need_build = False
     for arch in arches:
         eb = (
-            emit_bin_cache.parent / f"{emit_bin_cache.name}{'9' if has_sundance else ''}_{arch}"
+            emit_bin_cache.parent / f"{emit_bin_cache.name}{stem_sfx}_{arch}"
             if emit_bin_cache is not None
             else work_dir / "bin" / f"{emit_stem}_{arch}"
         )
@@ -412,7 +550,7 @@ def _emit_leanqbe_sources(
     for arch in arches:
         (qbe_dir / arch).mkdir(parents=True, exist_ok=True)
         if emit_bin_cache is not None:
-            emit_bin = emit_bin_cache.parent / f"{emit_bin_cache.name}{'9' if has_sundance else ''}_{arch}"
+            emit_bin = emit_bin_cache.parent / f"{emit_bin_cache.name}{stem_sfx}_{arch}"
         else:
             emit_bin = work_dir / "bin" / f"{emit_stem}_{arch}"
         emit_bin.parent.mkdir(parents=True, exist_ok=True)
@@ -451,13 +589,24 @@ def _emit_leanqbe_sources(
                 "import LeanQbe.T.Examples.Kissat.Src.Full",
                 "import LeanQbe.T.Examples.Kissat.Src.InlPolicy",
                 *(["import LeanQbe.T.Examples.Sundance.Check.Full"] if has_sundance else []),
+                *(["import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia"] if has_checkcore else []),
             ]
-            sundance_open = ["open LeanQbe.T.Examples.Sundance.Check"] if has_sundance else []
+            sundance_open = [
+                *(["open LeanQbe.T.Examples.Sundance.Check"] if has_sundance else []),
+                *(["open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia"] if has_checkcore else []),
+            ]
             sundance_branch = (
                 '    else if s == "SundanceCheck" then\n'
                 '      emitOne cfg alignFlag s s!"{outDir}/sundancecheck_qbe.s" '
                 "(sundanceCheckModule.optInlinePolicy InlinePolicy.generic).fns\n"
                 if has_sundance
+                else ""
+            )
+            checkcore_branch = (
+                '    else if s == "CheckCoreExt" then\n'
+                '      emitOne cfg alignFlag s s!"{outDir}/checkcoreext_qbe.s" '
+                "(checkCoreExtMod.optInlinePolicy InlinePolicy.generic).fns\n"
+                if has_checkcore
                 else ""
             )
             emit_src = "\n".join([
@@ -608,7 +757,7 @@ def main (args : List String) : IO Unit := do
       emitOne cfg alignFlag s s!"{{outDir}}/cec_qbe.s" ((cecCoreModule.optInlinePolicy InlinePolicy.generic).fns ++ [cec_check_fi])
     else if s == "Kissat" then
       emitOne cfg alignFlag s s!"{{outDir}}/kissat_qbe.s" (kissatModule.optInlinePolicy kissatInlPolicy).fns
-{sundance_branch}    else
+{sundance_branch}{checkcore_branch}    else
       throw (IO.userError s!"unknown suite {{s}}")
 """,
             ])
@@ -868,6 +1017,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Include optional 9th C0 suite SundanceCheck (default: off)",
     )
+    ap.add_argument(
+        "--include-checkcore-ext",
+        action="store_true",
+        help="Include optional unified 292-fn CheckCoreExt suite (default: off)",
+    )
     ap.add_argument("-j", "--jobs", type=int, default=min(16, os.cpu_count() or 8), help="Parallel compile workers")
     ap.add_argument("--opt-flags", default="", help="Optional LeanQbe --opt-flags spec (e.g. no-merge-rets)")
     ap.add_argument("--no-loop-align", action="store_true", help="Disable LeanQbe loop-header alignment")
@@ -880,7 +1034,11 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     arches = parse_arches(args.arch)
-    suites = parse_suites(args.suites, include_sundance_check=args.include_sundance_check)
+    suites = parse_suites(
+        args.suites,
+        include_sundance_check=args.include_sundance_check,
+        include_checkcore_ext=args.include_checkcore_ext,
+    )
 
     if args.work_dir:
         wdir = args.work_dir.resolve()
