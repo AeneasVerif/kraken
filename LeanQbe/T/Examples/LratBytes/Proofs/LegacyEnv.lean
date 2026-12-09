@@ -78,19 +78,33 @@ public theorem lratCheckBytes_correct (Γ : Env)
   fun _ _ _ _ h => lratCheckBytes_exact Γ hParseHeader hParseBody hCheckPrf _ _ _ _
     (lratCheckBytesExactSpec_of_spec h)
 
+@[expose] public def lratBytesDisp (mainSpec : Spec [i64, i64, i64, i64, i64, i64] [i64])
+    (name : Sym) (m : Mem 64) (X : XPost) :
+    (as : List Ty) → (r : Ty) → Tup Val as → Post [r] → Prop
+  | [.bits 64, .bits 64, .bits 64], .bits 64, args, Q =>
+      cond (name == "lb_parse_dimacs_header") (lbParseDimacsHeaderSpec args m Q X) False
+  | [.bits 64, .bits 64], .bits 64, args, Q =>
+      cond (name == "lb_parse_dimacs_body") (lbParseDimacsBodySpec args m Q X)
+        (cond (name == "lb_read_add_lits") (lbReadAddLitsSpec args m Q X)
+          (cond (name == "lb_check_prf") (lbCheckPrfSpec args m Q X) False))
+  | [.bits 64, .bits 64, .bits 64, .bits 64], .bits 64, args, Q =>
+      cond (name == "lb_rat_exhaustive") (lbRatExhaustiveSpec args m Q X)
+        (cond (name == "lb_rup_check") (lbRupCheckSpec args m Q X) False)
+  | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], .bits 64, args, Q =>
+      cond (name == "lb_rat_check") (lbRatCheckSpec args m Q X) False
+  | [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], .bits 64, args, Q =>
+      cond (name == "lrat_check_bytes") (mainSpec args m Q X) False
+  | _, _, _, _ => False
+
 @[expose] public def mkLratBytesEnv (mainSpec : Spec [i64, i64, i64, i64, i64, i64] [i64]) : Env
-  | "lb_parse_dimacs_header", [.bits 64, .bits 64, .bits 64], [.bits 64] => lbParseDimacsHeaderSpec
-  | "lb_parse_dimacs_body",   [.bits 64, .bits 64], [.bits 64]           => lbParseDimacsBodySpec
-  | "lb_read_add_lits",       [.bits 64, .bits 64], [.bits 64]           => lbReadAddLitsSpec
-  | "lb_rat_exhaustive",      [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-      lbRatExhaustiveSpec
-  | "lb_rat_check", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
-      lbRatCheckSpec
-  | "lb_rup_check",           [.bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] => lbRupCheckSpec
-  | "lb_check_prf",           [.bits 64, .bits 64], [.bits 64]           => lbCheckPrfSpec
-  | "lrat_check_bytes", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64],
-      [.bits 64] => mainSpec
+  | name, as, [r] => fun args m Q X => lratBytesDisp mainSpec name m X as r args Q
   | _, _, _ => fun _ _ _ _ => False
+
+@[simp] public theorem lratBytesDisp_check_bytes
+    (mainSpec : Spec [i64, i64, i64, i64, i64, i64] [i64]) (m : Mem 64) (X : XPost)
+    (args : Tup Val [i64, i64, i64, i64, i64, i64]) (Q : Post [i64]) :
+    lratBytesDisp mainSpec "lrat_check_bytes" m X [i64, i64, i64, i64, i64, i64] i64 args Q =
+      mainSpec args m Q X := rfl
 
 private theorem mkLratBytesEnv_sound (mainSpec : Spec [i64, i64, i64, i64, i64, i64] [i64])
     (hweaken : ∀ args m Q X, mainSpec args m Q X → lratCheckBytesExactSpec args m Q X) :
