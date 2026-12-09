@@ -23,6 +23,9 @@ Zero `Proof.*` imports, zero `FullMem`, zero `public section`, `framecalc.check 
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
+set_option framecalc.normIdx true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Clause
 
@@ -267,85 +270,199 @@ public theorem newClauseLargeHdr_ok (h : FullHdr)
 
 /-! ## 2. HOAS Sub-Expression Extractors -/
 
-@[expose] public def ncDummyVal : (t : Ty) → Val t
+-- Explicit `Expr.rec`/`Expr.casesOn` definitions avoid `.match_*`/`.splitter`/`.congr_eq_*`
+-- equation constants when downstream `simp only [...]` unfolds `newClauseCopyExpr`.
+
+/-- Dummy `Val t` inhabitant used to skip dead continuations in HOAS step extractors. -/
+@[expose] public noncomputable def ncDummyVal : (t : Ty) → Val t
   | .bool => false
   | .bits n => 0#n
   | .float f => 0#f.width
   | .pair a b => (ncDummyVal a, ncDummyVal b)
 
-@[expose] public def ncDummyTup : (ts : List Ty) → Tup Val ts
+@[expose] public noncomputable def ncDummyTup : (ts : List Ty) → Tup Val ts
   | [] => ()
   | t :: ts => (ncDummyVal t, ncDummyTup ts)
 
-@[expose] public def eNcToStop {rs : List Ty} : Expr Val Cont rs → Expr Val Cont rs
-  | .let_ _ k => eNcToStop (k (ncDummyTup _))
-  | .load t _ k => eNcToStop (k (ncDummyVal t))
-  | .store _ _ k => eNcToStop k
-  | e => e
+@[expose] public noncomputable def eNcToStop {rs : List Ty} (e : Expr Val Cont rs) :
+    Expr Val Cont rs :=
+  @Expr.rec Val Cont rs (fun _ => Expr Val Cont rs) (fun _ _ => PUnit)
+    (fun {ts} _ _ ih => ih (ncDummyTup ts))
+    (fun t _ _ ih => ih (ncDummyVal t))
+    (fun _ _ _ ih => ih)
+    (fun f {_ _} args k _ => .call f args k)
+    (fun c t e' _ _ => .jnz c t e')
+    (fun j args => .jump j args)
+    (fun vs => .ret vs)
+    (fun f {_} args => .exit f args)
+    .hlt
+    (fun b k _ _ => .group b k)
+    PUnit.unit (fun _ _ _ _ => PUnit.unit) e
 
-@[expose] public def eNcLetSkip {rs : List Ty} : Expr Val Cont rs → Expr Val Cont rs
-  | .let_ _ k => eNcLetSkip (k (ncDummyTup _))
-  | e => e
+@[expose] public noncomputable def eNcLetSkip {rs : List Ty} (e : Expr Val Cont rs) :
+    Expr Val Cont rs :=
+  @Expr.rec Val Cont rs (fun _ => Expr Val Cont rs) (fun _ _ => PUnit)
+    (fun {ts} _ _ ih => ih (ncDummyTup ts))
+    (fun t a k _ => .load t a k)
+    (fun v a k _ => .store v a k)
+    (fun f {_ _} args k _ => .call f args k)
+    (fun c t e' _ _ => .jnz c t e')
+    (fun j args => .jump j args)
+    (fun vs => .ret vs)
+    (fun f {_} args => .exit f args)
+    .hlt
+    (fun b k _ _ => .group b k)
+    PUnit.unit (fun _ _ _ _ => PUnit.unit) e
 
-@[expose] public def eNcLd64 {rs : List Ty} (v : BitVec 64) : Expr Val Cont rs → Expr Val Cont rs
-  | .load (.bits 64) _ k => k v
-  | e => e
+@[expose] public noncomputable def eNcLd64 {rs : List Ty} (v : BitVec 64)
+    (e : Expr Val Cont rs) : Expr Val Cont rs :=
+  @Expr.casesOn Val Cont rs (fun _ => Expr Val Cont rs) e
+    (fun op k => .let_ op k)
+    (fun t a k =>
+      @Ty.casesOn (fun t' => (Val t' → Expr Val Cont rs) → Expr Val Cont rs) t
+        (fun k' => .load .bool a k')
+        (fun n k' => if h : n = 64 then k' (h ▸ v) else .load (.bits n) a k')
+        (fun f k' => .load (.float f) a k')
+        (fun p q k' => .load (.pair p q) a k')
+        k)
+    (fun u a k => .store u a k)
+    (fun f {_ _} args k => .call f args k)
+    (fun c t e' => .jnz c t e')
+    (fun j args => .jump j args)
+    (fun vs => .ret vs)
+    (fun f {_} args => .exit f args)
+    .hlt
+    (fun b k => .group b k)
 
-@[expose] public def eNcCall64 {rs : List Ty} (v : BitVec 64) : Expr Val Cont rs → Expr Val Cont rs
-  | e@(.call _ (bs := bs) _ k) =>
-    match bs with
-    | [.bits 64] => k (v, ())
-    | _ => e
-  | e => e
+@[expose] public noncomputable def eNcCall64 {rs : List Ty} (v : BitVec 64)
+    (e : Expr Val Cont rs) : Expr Val Cont rs :=
+  @Expr.casesOn Val Cont rs (fun _ => Expr Val Cont rs) e
+    (fun op k => .let_ op k)
+    (fun t a k => .load t a k)
+    (fun u a k => .store u a k)
+    (fun f {_ bs} args k =>
+      @List.casesOn Ty (fun bs' => (Tup Val bs' → Expr Val Cont rs) → Expr Val Cont rs) bs
+        (fun k' => .call f args k')
+        (fun t ts k' =>
+          @List.casesOn Ty (fun ts' => (Tup Val (t :: ts') → Expr Val Cont rs) → Expr Val Cont rs)
+            ts
+            (fun k'' =>
+              @Ty.casesOn (fun t' => (Val t' × PUnit → Expr Val Cont rs) → Expr Val Cont rs) t
+                (fun k''' => .call f (bs := [.bool]) args k''')
+                (fun n k''' =>
+                  if h : n = 64 then k''' (h ▸ v, ()) else .call f (bs := [.bits n]) args k''')
+                (fun fl k''' => .call f (bs := [.float fl]) args k''')
+                (fun p q k''' => .call f (bs := [.pair p q]) args k''')
+                k'')
+            (fun u us k'' => .call f (bs := t :: u :: us) args k'')
+            k')
+        k)
+    (fun c t e' => .jnz c t e')
+    (fun j args => .jump j args)
+    (fun vs => .ret vs)
+    (fun f {_} args => .exit f args)
+    .hlt
+    (fun b k => .group b k)
 
-@[expose] public def eNcCallBool {rs : List Ty} (v : Bool) : Expr Val Cont rs → Expr Val Cont rs
-  | e@(.call _ (bs := bs) _ k) =>
-    match bs with
-    | [.bool] => k (v, ())
-    | _ => e
-  | e => e
+@[expose] public noncomputable def eNcCallBool {rs : List Ty} (v : Bool)
+    (e : Expr Val Cont rs) : Expr Val Cont rs :=
+  @Expr.casesOn Val Cont rs (fun _ => Expr Val Cont rs) e
+    (fun op k => .let_ op k)
+    (fun t a k => .load t a k)
+    (fun u a k => .store u a k)
+    (fun f {_ bs} args k =>
+      @List.casesOn Ty (fun bs' => (Tup Val bs' → Expr Val Cont rs) → Expr Val Cont rs) bs
+        (fun k' => .call f args k')
+        (fun t ts k' =>
+          @List.casesOn Ty (fun ts' => (Tup Val (t :: ts') → Expr Val Cont rs) → Expr Val Cont rs)
+            ts
+            (fun k'' =>
+              @Ty.casesOn (fun t' => (Val t' × PUnit → Expr Val Cont rs) → Expr Val Cont rs) t
+                (fun k''' => k''' (v, ()))
+                (fun n k''' => .call f (bs := [.bits n]) args k''')
+                (fun fl k''' => .call f (bs := [.float fl]) args k''')
+                (fun p q k''' => .call f (bs := [.pair p q]) args k''')
+                k'')
+            (fun u us k'' => .call f (bs := t :: u :: us) args k'')
+            k')
+        k)
+    (fun c t e' => .jnz c t e')
+    (fun j args => .jump j args)
+    (fun vs => .ret vs)
+    (fun f {_} args => .exit f args)
+    .hlt
+    (fun b k => .group b k)
 
-@[expose] public def eNcJnzT {rs : List Ty} : Expr Val Cont rs → Expr Val Cont rs
-  | .jnz _ t _ => t
-  | e => e
+@[expose] public noncomputable def eNcJnzT {rs : List Ty} (e : Expr Val Cont rs) :
+    Expr Val Cont rs :=
+  @Expr.casesOn Val Cont rs (fun _ => Expr Val Cont rs) e
+    (fun op k => .let_ op k)
+    (fun t a k => .load t a k)
+    (fun u a k => .store u a k)
+    (fun f {_ _} args k => .call f args k)
+    (fun _ t _ => t)
+    (fun j args => .jump j args)
+    (fun vs => .ret vs)
+    (fun f {_} args => .exit f args)
+    .hlt
+    (fun b k => .group b k)
 
-@[expose] public def eNcJnzE {rs : List Ty} : Expr Val Cont rs → Expr Val Cont rs
-  | .jnz _ _ e => e
-  | e => e
+@[expose] public noncomputable def eNcJnzE {rs : List Ty} (e : Expr Val Cont rs) :
+    Expr Val Cont rs :=
+  @Expr.casesOn Val Cont rs (fun _ => Expr Val Cont rs) e
+    (fun op k => .let_ op k)
+    (fun t a k => .load t a k)
+    (fun u a k => .store u a k)
+    (fun f {_ _} args k => .call f args k)
+    (fun _ _ e' => e')
+    (fun j args => .jump j args)
+    (fun vs => .ret vs)
+    (fun f {_} args => .exit f args)
+    .hlt
+    (fun b k => .group b k)
 
-@[expose] public def eNcGrpBody32 {rs : List Ty} (J : Cont [i32]) (x : BitVec 32) :
-    Expr Val Cont rs → Expr Val Cont rs
-  | e@(.group (sig := sig) bs _) =>
-    match sig with
-    | [[.bits 32]] =>
-      match bs (J, ()) with
-      | .cons b _ => b (x, ())
-    | _ => e
-  | e => e
+c0_subexpr! newClauseBinFalseSub from kissat_new_clause_body at
+  [letSkip 1, loadSkip 1, to_jnz, jnzT]
 
-@[expose] public def newClauseBinExpr (flagsPhase : Bool) (hp : BitVec 64) (sz glue : BitVec 32)
-    (red : Bool) (tmpLits : BitVec 64) : Expr Val Cont [i64] :=
-  let e0 := kissat_new_clause_body Val Cont (hp, sz, glue, red, ())
-  let e1 := eNcJnzT (eNcToStop (eNcLd64 tmpLits (eNcLetSkip e0)))
+private c0_subexpr! newClauseBinTrueSub from newClauseBinFalseSub at
+  [to_call "kissat_push_watch", callSkip 1, to_jnz, jnzT,
+   to_call "kissat_push_watch", callSkip 1, to_jnz, jnzT]
+
+c0_subexpr! newClauseCopySub from kissat_new_clause_body at
+  [letSkip 1, loadSkip 1, to_jnz, jnzF, to_jnz, jnzF,
+   to_call "kissat_allocate_clause", callSkip 1, to_jnz, jnzF, letSkip 1, loadSkip 1]
+
+private c0_subexpr! newClausePushFalseSub from newClauseCopySub at
+  [to_group, body 0, to_jnz, jnzF]
+
+private c0_subexpr! newClausePushTrueSub from newClausePushFalseSub at
+  [to_call "kissat_push_watch", callSkip 1, to_jnz, jnzT,
+   to_call "kissat_push_watch", callSkip 1, to_jnz, jnzT]
+
+@[expose, reducible] public noncomputable def newClauseBinExpr (flagsPhase : Bool)
+    (hp : BitVec 64) (_sz _glue : BitVec 32) (_red : Bool) (tmpLits : BitVec 64) :
+    Expr Val Cont [i64] :=
   match flagsPhase with
-  | true => eNcJnzT (eNcCallBool true (eNcToStop (eNcJnzT (eNcCallBool true (eNcToStop e1)))))
-  | false => e1
+  | true =>
+    eNcJnzT (eNcCallBool true (eNcToStop
+      (eNcJnzT (eNcCallBool true (eNcToStop (newClauseBinFalseSub hp tmpLits))))))
+  | false => newClauseBinFalseSub hp tmpLits
 
-@[expose] public def newClauseCopyExpr (hp : BitVec 64) (sz glue : BitVec 32) (red : Bool)
-    (tmpLits cref arenaPtr : BitVec 64) : Expr Val Cont [i64] :=
+@[expose, reducible] public noncomputable def newClauseCopyExpr (hp : BitVec 64)
+    (sz glue : BitVec 32) (red : Bool) (tmpLits cref arenaPtr : BitVec 64) :
+    Expr Val Cont [i64] :=
   let e0 := kissat_new_clause_body Val Cont (hp, sz, glue, red, ())
   let e1 := eNcLd64 tmpLits (eNcLetSkip e0)
   let e2 := eNcJnzE (eNcToStop (eNcJnzE (eNcToStop e1)))
   let e3 := eNcJnzE (eNcToStop (eNcCall64 cref e2))
   eNcLd64 arenaPtr (eNcLetSkip e3)
 
-private def newClausePushExpr (retPhase : Bool) (hp : BitVec 64) (sz glue : BitVec 32)
-    (red : Bool) (tmpLits cref arenaPtr : BitVec 64) : Expr Val Cont [i64] :=
-  let eL := newClauseCopyExpr hp sz glue red tmpLits cref arenaPtr
-  let eP := eNcJnzE (eNcToStop (eNcGrpBody32 (fun _ _ => True) 0#32 eL))
-  match retPhase with
-  | true => eNcJnzT (eNcCallBool true (eNcToStop (eNcJnzT (eNcCallBool true (eNcToStop eP)))))
-  | false => eP
+private theorem newClauseCopyExpr_eq_sub (hp : BitVec 64) (sz glue : BitVec 32) (red : Bool)
+    (tmpLits cref arenaPtr : BitVec 64) :
+    newClauseCopyExpr hp sz glue red tmpLits cref arenaPtr =
+      newClauseCopySub hp sz red tmpLits cref arenaPtr := by
+  unfold newClauseCopyExpr newClauseCopySub
+  rfl
 
 /-! ## 3. Binary (`size = 2`) Phase Proofs -/
 
@@ -353,7 +470,7 @@ private theorem newClauseBinFlagsNb_wp (Γ : Env)
     (F : BitVec 64 → FullHdr → Mem 64 → Prop)
     (hF : ∀ hp h1 h2, h1.CfgEq h2 → F hp h1 = F hp h2)
     (hMark : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec)
-    {hp : BitVec 64} {sz glue : BitVec 32} {red : Bool}
+    {hp : BitVec 64}
     {h2 : FullHdr} {vs2 : ArrVals} {R : Mem 64 → Prop}
     {Q : Post [i64]} {X : XPost} {m2 : Mem 64}
     (hmv : h2.max_vars.toNat < 2 ^ 29)
@@ -374,7 +491,7 @@ private theorem newClauseBinFlagsNb_wp (Γ : Env)
           { vs2 with flags := flags', glue_used := glue_used' } ⋆
         F hp (h2.set_num_binary (h2.num_binary + 1#64)) ⋆ R) m' →
       Q (0xFFFFFFFE#64, ()) m') :
-    wp Γ Q X (newClauseBinExpr true hp sz glue red h2.tmp_lits) m2 := by
+    wp Γ Q X (newClauseBinTrueSub hp h2.tmp_lits) m2 := by
   let lit0 := vs2.tmp_lits[0]
   let lit1 := vs2.tmp_lits[1]
   have htl0_bd : (BitVec.setWidth 64 (BitVec.signExtend 64 0#32)).toNat < vs2.tmp_lits.length := by
@@ -385,8 +502,7 @@ private theorem newClauseBinFlagsNb_wp (Γ : Env)
   have hcv_le_fl : h2.cur_vars.toNat ≤ vs2.flags.length := by omega
   rw [arrSet_carve_newClause_mark h2 vs2] at hm2
   simp only [sep_assoc] at hm2
-  simp only [newClauseBinExpr, eNcToStop, eNcLd64, eNcJnzT, eNcCallBool, eNcLetSkip,
-    ncDummyTup, ncDummyVal, kissat_new_clause_body]
+  unfold newClauseBinTrueSub
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -604,8 +720,8 @@ private theorem newClauseBin_wp (Γ : Env)
     simpa only [FullHdr.At, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm'
   have hm_c := hcarve_tl h vs m hm
   clear hm
-  simp only [newClauseBinExpr, eNcToStop, eNcLd64, eNcJnzT, eNcLetSkip,
-    ncDummyTup, ncDummyVal, kissat_new_clause_body]
+  unfold newClauseBinExpr newClauseBinFalseSub
+  dsimp only
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -651,8 +767,8 @@ private theorem newClauseBin_wp (Γ : Env)
                       have h2_mv : h2.max_vars = h.max_vars := rfl
                       have h2_cv : h2.cur_vars = h.cur_vars := rfl
                       have h2_tl : h2.tmp_lits = h.tmp_lits := rfl
-                      have hfn := newClauseBinFlagsNb_wp Γ F hF hMark (hp := hp) (sz := sz)
-                        (glue := glue) (red := red) (h2 := h2) (vs2 := vs2) (Q := Q) (X := X)
+                      have hfn := newClauseBinFlagsNb_wp Γ F hF hMark (hp := hp)
+                        (h2 := h2) (vs2 := vs2) (Q := Q) (X := X)
                         (by rw [h2_mv]; exact hmv_29) (by rw [h2_mv]; exact htl_len)
                         (by rw [h2_mv]; exact hflg_len) hgu_len h2_le_tl
                         (by rw [h2_cv]; exact ha_lt) (by rw [h2_cv]; exact hb_lt)
@@ -666,8 +782,7 @@ private theorem newClauseBin_wp (Γ : Env)
                             wvec2 wstk2 wsort2 flags' glue_used' m'
                             (by rw [h2_mv] at hfl_eq; exact hfl_eq) hgu_eq hgu_23
                             hpost1 hpost2 hm')
-                      simp only [newClauseBinExpr, eNcToStop, eNcLd64, eNcJnzT, eNcCallBool,
-                        eNcLetSkip, ncDummyTup, ncDummyVal, kissat_new_clause_body] at hfn
+                      unfold newClauseBinTrueSub at hfn
                       rw [← h2_tl]
                       exact hfn
                   · fsteps_nogrp
@@ -735,8 +850,8 @@ private theorem newClausePostRet_wp
     (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 → Prop)
     (hF : ∀ hp h1 h2, h1.CfgEq h2 → F hp h1 = F hp h2)
     (hMark : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec)
-    (hp cref : BitVec 64) (sz glue : BitVec 32) (red : Bool)
-    (tmpLits arenaPtr : BitVec 64) (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop)
+    (hp cref : BitVec 64) (sz : BitVec 32) (red : Bool)
+    (tmpLits : BitVec 64) (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop)
     (m : Mem 64) (Q : Post [i64]) (X : XPost)
     (htmp_eq : tmpLits = h.tmp_lits)
     (hmv_lt : h.max_vars.toNat < 2 * dimacsBound)
@@ -756,7 +871,7 @@ private theorem newClausePostRet_wp
           { vs with flags := flags', glue_used := glue_used' } ⋆
         F hp (largeRetHdr h cref red) ⋆ R) m' →
       Q (cref, ()) m') :
-    wp Γ Q X (newClausePushExpr true hp sz glue red tmpLits cref arenaPtr) m := by
+    wp Γ Q X (newClausePushTrueSub hp sz red tmpLits cref) m := by
   subst htmp_eq
   let h' := largeRetHdr h cref red
   have hcfg : h.CfgEq h' := largeRetHdr_cfgEq h cref red
@@ -768,9 +883,7 @@ private theorem newClausePostRet_wp
   have hcv_eq : h'.cur_vars = h.cur_vars := by cases red <;> rfl
   have hcv_32 : h'.cur_vars.toNat < 2 ^ 32 := by rw [hcv_eq]; omega
   rw [FullHdr.At] at hm
-  simp only [newClausePushExpr, newClauseCopyExpr, eNcGrpBody32, eNcToStop, eNcLd64,
-    eNcJnzT, eNcJnzE, eNcCallBool, eNcCall64, eNcLetSkip, ncDummyTup, ncDummyVal,
-    kissat_new_clause_body]
+  unfold newClausePushTrueSub
   refine wp_join_group (P := fun _ m' =>
       ∃ fl gu, fl.length = h.max_vars.toNat ∧ gu.length = 64 ∧
         (red = true → fl = vs.flags ∧ gu = vs.glue_used) ∧
@@ -986,7 +1099,7 @@ private theorem newClausePush_wp
     (hPush : Γ.Has "kissat_push_watch" (pushWatchSpecWith newClauseArrs F W))
     (hPop : Γ.Has "kissat_pop_watch" (popWatchSpecWith newClauseArrs F W))
     (hMark : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec)
-    {hp cref : BitVec 64} {sz glue : BitVec 32} {red : Bool}
+    {hp cref : BitVec 64} {sz : BitVec 32} {red : Bool}
     {h : FullHdr} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
     {Q : Post [i64]} {X : XPost}
     (hmv_lt : h.max_vars.toNat < 2 * dimacsBound)
@@ -1055,7 +1168,7 @@ private theorem newClausePush_wp
               flags := flags', glue_used := glue_used' } ⋆
         F hp h' ⋆ R) m' →
       Q (cref, ()) m') :
-    wp Γ Q X (newClausePushExpr false hp sz glue red h.tmp_lits cref h.arena) m := by
+    wp Γ Q X (newClausePushFalseSub hp sz red h.tmp_lits cref) m := by
   have hmv_29 : h.max_vars.toNat < 2 ^ 29 := by unfold dimacsBound at hmv_lt; omega
   have htl_len : vs.tmp_lits.length = h.max_vars.toNat := hlen .tmp_lits (by decide)
   have h2_le_tl : 2 ≤ vs.tmp_lits.length := by omega
@@ -1099,8 +1212,7 @@ private theorem newClausePush_wp
     simpa only [FullHdr.At, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm'
   have hm_c := hcarve_tl h vs m hm
   clear hm
-  simp only [newClausePushExpr, newClauseCopyExpr, eNcGrpBody32, eNcToStop, eNcLd64,
-    eNcJnzE, eNcCall64, eNcLetSkip, ncDummyTup, ncDummyVal, kissat_new_clause_body]
+  unfold newClausePushFalseSub
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -1150,8 +1262,8 @@ private theorem newClausePush_wp
                       have hm2_pack : (Eq (h2.At hp) ⋆ ArrSet h2 newClauseArrs vs2 ⋆
                           F hp h2 ⋆ R) m2 := by
                         simpa only [FullHdr.At, sep_assoc] using hm2
-                      refine newClausePostRet_wp Γ F hF hMark hp cref sz glue red h.tmp_lits
-                        h.arena h2 vs2 R m2 Q X rfl hmv_lt hcv_le hsz_le_mv hlen2 hm2_pack ?_
+                      refine newClausePostRet_wp Γ F hF hMark hp cref sz red h.tmp_lits
+                        h2 vs2 R m2 Q X rfl hmv_lt hcv_le hsz_le_mv hlen2 hm2_pack ?_
                       intro flags' glue_used' m' hfl_l hgu_l hred hact hgu23 hm'
                       exact hRet_ok wlen1 wu1 wvec1 wstk1 wsort1 wlen2 wu2 wvec2 wstk2 wsort2
                         flags' glue_used' m' hfl_l hgu_l hred hact hgu23 hpost1 hpost2 hm'
@@ -1398,8 +1510,8 @@ public theorem newClauseCopyLoop
       (∀ k < cref.toNat + 3, ar'[k]? = vs.arena[k]?) ∧
       (∀ k < xs.1.toNat, ar'[cref.toNat + 3 + k]? = vs.tmp_lits[k]?) ∧
       (Eq (h.At hp) ⋆ ArrSet h newClauseArrs { vs with arena := ar' } ⋆ F hp h ⋆ R) m'
-  simp only [newClauseCopyExpr, eNcToStop, eNcLd64, eNcJnzE,
-    eNcCall64, eNcLetSkip, ncDummyTup, ncDummyVal, kissat_new_clause_body]
+  rw [newClauseCopyExpr_eq_sub]
+  unfold newClauseCopySub
   refine wp_loop_group Inv ?_ ?_
   · rintro J n ⟨i, ⟨⟩⟩ m1 hJ ⟨ar', hi_le, hn_eq, har_len, hpre, hcpy, hm1⟩
     rw [Blocks.get_here]
@@ -1442,7 +1554,7 @@ public theorem newClauseCopyLoop
             simpa only [sep_assoc] using hm1_c
           have hlen_copy := newClauseArrs_lens_arena hlen rfl rfl rfl har_len
           have hpush_wp := newClausePush_wp Γ F hF W hPush hPop hMark (hp := hp) (cref := cref)
-            (sz := sz) (glue := glue) (red := red) (h := h) (vs := { vs with arena := ar' })
+            (sz := sz) (red := red) (h := h) (vs := { vs with arena := ar' })
             (R := R) (m := m1) (Q := Q) (X := X) hmv_lt hwc_lt hcv_le hwl_le hmv_ge2
             hsz_le_mv hcref_lt hlen_copy hlay hW hW_push ha_lt hb_lt hne_ab hm1_pack
             (fun wlen1 wu1 wvec1 wstk1 wsort1 m' hpost1 hm' =>
@@ -1456,9 +1568,7 @@ public theorem newClauseCopyLoop
               hRet_ok ar' wlen1 wu1 wvec1 wstk1 wsort1 wlen2 wu2 wvec2 wstk2 wsort2
                 flags' glue_used' m' hfl_l hgu_l hred hact hgu23 har_len hpre hcpy_all hpost1 hpost2
                 hm')
-          simp only [newClausePushExpr, newClauseCopyExpr, eNcGrpBody32, eNcToStop, eNcLd64,
-            eNcJnzE, eNcCall64, eNcLetSkip, ncDummyTup, ncDummyVal,
-            kissat_new_clause_body] at hpush_wp
+          unfold newClausePushFalseSub at hpush_wp
           exact hpush_wp
   · intro J hJ
     have h0n : (0#32 : BitVec 32).toNat = 0 := rfl
