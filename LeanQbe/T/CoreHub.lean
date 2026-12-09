@@ -125,6 +125,7 @@ public import LeanQbe.T.Frontend.Hare.Ops
 public import LeanQbe.T.Frontend.Hare.Sem
 public import LeanQbe.T.Frontend.Hare.Std.Ascii
 public import LeanQbe.T.Frontend.Hare.Std.Asn1
+public import LeanQbe.T.Frontend.Hare.Std.Asn1.Spec
 public import LeanQbe.T.Frontend.Hare.Std.Base64
 public import LeanQbe.T.Frontend.Hare.Std.Base64.CodecChars
 public import LeanQbe.T.Frontend.Hare.Std.Base64.Decode
