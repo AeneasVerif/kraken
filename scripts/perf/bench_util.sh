@@ -77,6 +77,11 @@ bench_verify_static_elf_dir() {
   echo "PRE_FLIGHT: $checked_bins binaries verified static ELF64 with 0 PT_INTERP ($arch)."
 }
 
+bench_verify_ref_dir() {
+  local arch="$1" ref_dir="$2"
+  python3 -B "$BENCH_UTIL_PY" verify-ref-dir --arch "$arch" --ref-dir "$ref_dir"
+}
+
 devrez_ensure_prodssh() {
   if [[ -z "${SSH_AUTH_SOCK:-}" ]]; then
     SSH_AUTH_SOCK="$(ls "${HOME}"/.ssh/agent/s.* 2>/dev/null | head -n 1 || true)"

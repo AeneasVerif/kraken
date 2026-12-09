@@ -13,6 +13,7 @@ Also materializes deterministic benchmark inputs (`smt2/`, `micro/`) and relocat
 from __future__ import annotations
 
 import argparse
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
 import datetime
@@ -36,7 +37,14 @@ for _p in (str(PERF_DIR), str(ROOT / "test/common"), str(ROOT / "bench/sundance"
         sys.path.insert(0, _p)
 
 import asm_census as ac  # noqa: E402
-from bench_util import parse_arch_list, verify_static_binary  # noqa: E402
+from bench_util import (  # noqa: E402
+    REF_LD_NAME,
+    inspect_elf_needed,
+    inspect_elf_static,
+    parse_arch_list,
+    validate_ref_dir,
+    verify_static_binary,
+)
 import c0_8suite_profile as prof  # noqa: E402
 import link_native  # noqa: E402
 import stage_c0_8suite_static as stg8  # noqa: E402
@@ -1253,6 +1261,101 @@ def emit_sundance_leanqbe_asm(
     return out
 
 
+REF_LAUNCHER_STUB_C = r"""#define _POSIX_C_SOURCE 200809L
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#ifndef REF_LD_NAME
+#error "REF_LD_NAME must be defined"
+#endif
+#ifndef REF_ELF_NAME
+#error "REF_ELF_NAME must be defined"
+#endif
+
+int main(int argc, char **argv) {
+  char exe[4096], ld_path[4352], lib_dir[4352], elf_path[4352];
+  ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+  if (n <= 0 || (size_t)n >= sizeof(exe)) {
+    perror("readlink");
+    return 127;
+  }
+  exe[n] = '\0';
+  for (int i = 0; i < 2; i++) {
+    char *slash = strrchr(exe, '/');
+    if (!slash) return 127;
+    *slash = '\0';
+  }
+  if (snprintf(ld_path, sizeof(ld_path), "%s/ref/lib/%s", exe, REF_LD_NAME) >= (int)sizeof(ld_path) ||
+      snprintf(lib_dir, sizeof(lib_dir), "%s/ref/lib", exe) >= (int)sizeof(lib_dir) ||
+      snprintf(elf_path, sizeof(elf_path), "%s/ref/bin/%s", exe, REF_ELF_NAME) >= (int)sizeof(elf_path)) {
+    fprintf(stderr, "path overflow\n");
+    return 127;
+  }
+  unsetenv("LD_PRELOAD");
+  unsetenv("LD_LIBRARY_PATH");
+  int extra = (argc > 1) ? (argc - 1) : 0;
+  char **nargv = (char **)calloc((size_t)extra + 8u, sizeof(char *));
+  if (!nargv) return 127;
+  static char a_lp[] = "--library-path", a_ir[] = "--inhibit-rpath", a_em[] = "", a_ic[] = "--inhibit-cache";
+  nargv[0] = ld_path; nargv[1] = a_lp; nargv[2] = lib_dir;
+  nargv[3] = a_ir;    nargv[4] = a_em; nargv[5] = a_ic;
+  nargv[6] = elf_path;
+  for (int i = 1; i < argc; i++) nargv[6 + i] = argv[i];
+  nargv[7 + extra] = NULL;
+  execv(ld_path, nargv);
+  perror("execv");
+  return 127;
+}
+"""
+
+
+def _compile_static_c99_bin(
+    arch: str,
+    cc_bin: str,
+    base_link_cmd: list[str],
+    src_path: pathlib.Path,
+    out_bin: pathlib.Path,
+    *,
+    extra_cflags: list[str] | None = None,
+    cc_override: str | None = None,
+    label: str | None = None,
+) -> dict[str, Any]:
+    """Compile a standalone static C99 ELF64 binary (`0` `PT_INTERP`, `0` `PT_DYNAMIC`)."""
+    c_flags = [
+        "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+        "-Wno-unused-command-line-argument", *(extra_cflags or ()),
+    ]
+    attempts: list[list[str]] = []
+    if cc_override:
+        attempts.append([cc_override, *c_flags, "-static"])
+    elif arch == "x86_64":
+        gcc_hit = shutil.which("gcc")
+        if gcc_hit:
+            attempts.append([gcc_hit, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror", *(extra_cflags or ()), "-static"])
+        attempts.append([*base_link_cmd, *c_flags])
+    else:
+        attempts.append([*base_link_cmd, *c_flags])
+        attempts.append([cc_bin, *c_flags, "-static"])
+
+    out_bin.parent.mkdir(parents=True, exist_ok=True)
+    last_err = ""
+    for cmd in attempts:
+        res = subprocess.run(
+            [*cmd, str(src_path), "-o", str(out_bin)],
+            capture_output=True, text=True, check=False,
+        )
+        if res.returncode == 0:
+            try:
+                return verify_static_binary(out_bin, arch)
+            except RuntimeError as exc:
+                last_err = str(exc)
+                continue
+        last_err = res.stderr or res.stdout
+    raise RuntimeError(f"Failed compiling static {label or out_bin.name} for {arch}: {last_err}")
+
+
 def compile_remote_sundance_runner(
     root: pathlib.Path,
     arch: str,
@@ -1265,33 +1368,142 @@ def compile_remote_sundance_runner(
     runner_src = root / "bench/sundance/remote_sundance_runner.c"
     if not runner_src.is_file():
         raise FileNotFoundError(f"Missing {runner_src}")
-    c_flags = ["-std=c99", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-command-line-argument"]
-    attempts: list[list[str]] = []
-    if runner_cc_override:
-        attempts.append([runner_cc_override, *c_flags, "-static"])
-    elif arch == "x86_64":
-        gcc_hit = shutil.which("gcc")
-        if gcc_hit:
-            attempts.append([gcc_hit, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror", "-static"])
-        attempts.append([*base_link_cmd, *c_flags])
-    else:
-        attempts.append([*base_link_cmd, *c_flags])
-        attempts.append([cc_bin, *c_flags, "-static"])
+    return _compile_static_c99_bin(
+        arch, cc_bin, base_link_cmd, runner_src, out_bin,
+        cc_override=runner_cc_override, label="remote_sundance_runner",
+    )
 
-    last_err = ""
-    for cmd in attempts:
-        res = subprocess.run(
-            [*cmd, str(runner_src), "-o", str(out_bin)],
-            capture_output=True, text=True, check=False,
+
+def _resolve_arch_subdir(base_dir: pathlib.Path, arch: str, direct_probes: tuple[str, ...]) -> pathlib.Path:
+    if not any((base_dir / p).exists() for p in direct_probes) and (base_dir / arch).is_dir():
+        return base_dir / arch
+    return base_dir
+
+
+def stage_external_solvers(
+    arch: str,
+    out_dir: pathlib.Path,
+    external_dir: pathlib.Path,
+    *,
+    ref_libs_dir: pathlib.Path | None = None,
+    cc_bin: str | None = None,
+    base_link_cmd: list[str] | None = None,
+    runner_cc_override: str | None = None,
+    work_dir: pathlib.Path | None = None,
+) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    """Stage external reference solvers (`z3`, `cvc5`, `bitwuzla`) into `out_dir`.
+
+    Static ELFs (e.g. `cvc5`) are copied directly into `bin/`. Dynamically linked
+    ELFs (e.g. `z3`, `bitwuzla`) are staged under `ref/{bin,lib}` with their closed
+    shared-library closure and launched via a static C99 stub in `bin/`.
+    """
+    eff_ext_dir = _resolve_arch_subdir(external_dir, arch, ("z3", "cvc5", "bitwuzla"))
+    if not eff_ext_dir.is_dir():
+        raise FileNotFoundError(f"External solver directory not found for {arch}: {eff_ext_dir}")
+
+    bin_dir = out_dir / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    ref_dir = out_dir / "ref"
+
+    binaries: dict[str, dict[str, Any]] = {}
+    dynamic_solvers: list[tuple[str, pathlib.Path]] = []
+    for ext_name in ("z3", "cvc5", "bitwuzla"):
+        cand = eff_ext_dir / ext_name
+        if not (cand.is_file() and os.access(cand, os.X_OK)):
+            continue
+        info = inspect_elf_static(cand)
+        if info["elf_arch"] != arch:
+            raise RuntimeError(f"{cand}: ELF arch '{info['elf_arch']}' != target '{arch}'")
+        if not info["has_pt_interp"] and not info["has_pt_dynamic"]:
+            dst = bin_dir / ext_name
+            shutil.copy2(cand, dst)
+            dst.chmod(0o755)
+            binaries[ext_name] = verify_static_binary(dst, arch)
+        else:
+            dynamic_solvers.append((ext_name, cand))
+
+    if not dynamic_solvers:
+        if ref_dir.exists():
+            shutil.rmtree(ref_dir)
+        return binaries, [n for n in ("z3", "cvc5", "bitwuzla") if n in binaries]
+
+    if ref_libs_dir is not None:
+        eff_ref_libs = _resolve_arch_subdir(ref_libs_dir, arch, (REF_LD_NAME[arch], "libc.so.6"))
+    else:
+        eff_ref_libs = eff_ext_dir.parent / "ref_libs" / arch
+    if not eff_ref_libs.is_dir():
+        raise FileNotFoundError(
+            f"Missing ref_libs directory for dynamic external solvers ({arch}): {eff_ref_libs}"
         )
-        if res.returncode == 0:
-            try:
-                return verify_static_binary(out_bin, arch)
-            except RuntimeError as exc:
-                last_err = str(exc)
-                continue
-        last_err = res.stderr or res.stdout
-    raise RuntimeError(f"Failed compiling static remote_sundance_runner for {arch}: {last_err}")
+
+    if ref_dir.exists():
+        shutil.rmtree(ref_dir)
+    ref_bin_dir = ref_dir / "bin"
+    ref_lib_dir = ref_dir / "lib"
+    ref_bin_dir.mkdir(parents=True, exist_ok=True)
+    ref_lib_dir.mkdir(parents=True, exist_ok=True)
+
+    ld_name = REF_LD_NAME[arch]
+    queue: deque[str] = deque([ld_name])
+    seen_libs: set[str] = set()
+    for ext_name, cand in dynamic_solvers:
+        elf_dst = ref_bin_dir / f"{ext_name}.elf"
+        shutil.copy2(cand, elf_dst)
+        elf_dst.chmod(0o755)
+        e_arch, deps = inspect_elf_needed(elf_dst)
+        if e_arch != arch:
+            raise RuntimeError(f"{elf_dst}: ELF arch '{e_arch}' != target '{arch}'")
+        for dep in deps:
+            queue.append(dep)
+
+    while queue:
+        soname = queue.popleft()
+        if soname in seen_libs:
+            continue
+        seen_libs.add(soname)
+        src_lib = eff_ref_libs / soname
+        if not src_lib.is_file():
+            raise FileNotFoundError(
+                f"Missing required shared library '{soname}' for {arch} in {eff_ref_libs}"
+            )
+        dst_lib = ref_lib_dir / soname
+        shutil.copy2(src_lib.resolve(), dst_lib)
+        dst_lib.chmod(0o755)
+        l_arch, l_deps = inspect_elf_needed(dst_lib)
+        if l_arch != arch:
+            raise RuntimeError(f"{src_lib}: ELF arch '{l_arch}' != target '{arch}'")
+        for dep in l_deps:
+            if dep not in seen_libs:
+                queue.append(dep)
+
+    ctx = (
+        contextlib.nullcontext(str(work_dir.resolve()))
+        if work_dir is not None
+        else tempfile.TemporaryDirectory(prefix=f"ref_stub_{arch}_")
+    )
+    with ctx as wdir_str:
+        wdir = pathlib.Path(wdir_str)
+        wdir.mkdir(parents=True, exist_ok=True)
+        eff_cc = cc_bin or stg8.resolve_cc_for_arch(arch)
+        eff_link = base_link_cmd or stg8.probe_static_linker(eff_cc, arch, wdir)[0]
+        stub_src = wdir / "ref_launcher_stub.c"
+        if not stub_src.is_file():
+            stub_src.write_text(REF_LAUNCHER_STUB_C, encoding="utf-8")
+        for ext_name, _ in dynamic_solvers:
+            elf_name = f"{ext_name}.elf"
+            stub_out = bin_dir / ext_name
+            binfo = _compile_static_c99_bin(
+                arch, eff_cc, eff_link, stub_src, stub_out,
+                extra_cflags=[f'-DREF_LD_NAME="{ld_name}"', f'-DREF_ELF_NAME="{elf_name}"'],
+                cc_override=runner_cc_override, label=f"ref_stub({ext_name})",
+            )
+            binfo["ref_elf"] = f"ref/bin/{elf_name}"
+            binaries[ext_name] = binfo
+
+    ref_errs = validate_ref_dir(ref_dir, arch)
+    if ref_errs:
+        raise RuntimeError(f"Ref runtime closure check failed for {arch}:\n  " + "\n  ".join(ref_errs))
+    return binaries, [n for n in ("z3", "cvc5", "bitwuzla") if n in binaries]
 
 
 def stage_sundance_corpus(
@@ -1476,6 +1688,7 @@ def stage_sundance_arch_bundle(
     no_loop_align: bool = False,
     emit_bin_cache: pathlib.Path | None = None,
     external_dir: pathlib.Path | None = None,
+    ref_libs_dir: pathlib.Path | None = None,
     skip_qbe: bool = False,
     skip_build: bool = False,
     keep_intermediates: bool = False,
@@ -1624,15 +1837,16 @@ def stage_sundance_arch_bundle(
         )
 
         extra_solvers: list[str] = []
-        if external_dir is not None and external_dir.is_dir():
-            for ext_name in ("z3", "cvc5", "bitwuzla"):
-                cand = external_dir / ext_name
-                if cand.is_file() and os.access(cand, os.X_OK):
-                    dst = bin_dir / ext_name
-                    shutil.copy2(cand, dst)
-                    dst.chmod(0o755)
-                    binaries[ext_name] = verify_static_binary(dst, arch)
-                    extra_solvers.append(ext_name)
+        if external_dir is not None:
+            ext_bins, extra_solvers = stage_external_solvers(
+                arch, out_dir, external_dir,
+                ref_libs_dir=ref_libs_dir,
+                cc_bin=cc_bin,
+                base_link_cmd=base_link_cmd,
+                runner_cc_override=runner_cc_override,
+                work_dir=wdir,
+            )
+            binaries.update(ext_bins)
 
     instances = stage_sundance_corpus(ROOT, tier=tier, out_dir=out_dir, limit=limit)
     lanes = build_default_lanes(arch, extra_solvers=extra_solvers)
@@ -1670,6 +1884,11 @@ def stage_sundance_arch_bundle(
         "lanes": lanes,
         "binaries": binaries,
     }
+    if (out_dir / "ref").is_dir():
+        manifest["ref_runtime"] = {
+            "elfs": sorted(p.name for p in (out_dir / "ref/bin").iterdir() if p.is_file()),
+            "libs": sorted(p.name for p in (out_dir / "ref/lib").iterdir() if p.is_file()),
+        }
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return manifest
 
@@ -1688,7 +1907,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--opt-flags", default="", help="Optional LeanQbe --opt-flags spec")
     ap.add_argument("--no-loop-align", action="store_true", help="Disable LeanQbe loop-header alignment")
     ap.add_argument("--emit-bin-cache", type=pathlib.Path, default=None, help="Reusable Lean emitter cache prefix")
-    ap.add_argument("--external-dir", type=pathlib.Path, default=None, help="Optional dir with static z3/cvc5/bitwuzla")
+    ap.add_argument("--external-dir", type=pathlib.Path, default=None, help="Optional dir with z3/cvc5/bitwuzla")
+    ap.add_argument(
+        "--ref-libs-dir",
+        type=pathlib.Path,
+        default=None,
+        help="Optional dir with matched shared libs for dynamic z3/bitwuzla (default: <external-dir>/../ref_libs/<arch>)",
+    )
     ap.add_argument("--work-dir", type=pathlib.Path, default=None, help="Shared scratch work directory")
     ap.add_argument("--skip-qbe", action="store_true", help="Compile C0/C0++ + C99 runner only (fast CI unit check)")
     ap.add_argument("--skip-build", action="store_true", help="Skip pre-running build_bounded.sh")
@@ -1767,6 +1992,7 @@ def main(argv: list[str] | None = None) -> int:
                 no_loop_align=args.no_loop_align,
                 emit_bin_cache=args.emit_bin_cache,
                 external_dir=args.external_dir,
+                ref_libs_dir=args.ref_libs_dir,
                 skip_qbe=args.skip_qbe,
                 skip_build=True,
                 keep_intermediates=args.keep_intermediates,
@@ -1782,6 +2008,12 @@ def main(argv: list[str] | None = None) -> int:
                 print(
                     f"  [static ok] {bname:24s} {binfo['bytes']:10,d} B | "
                     f"{binfo['readelf_machine'] or binfo['elf_arch']} | dyn_deps=0"
+                )
+            if "ref_runtime" in manifest:
+                rr = manifest["ref_runtime"]
+                print(
+                    f"  [ref ok]    ref/bin={len(rr['elfs'])} ({', '.join(rr['elfs'])}) | "
+                    f"ref/lib={len(rr['libs'])} shared lib(s)"
                 )
     return 0
 

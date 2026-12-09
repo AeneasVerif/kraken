@@ -28,6 +28,10 @@ ARCH_FAMILIES: dict[str, list[tuple[str, str]]] = {
     "x86_64": [("astoria", "turin"), ("astoria", "genoa"), ("arcadia", "milan")],
     "aarch64": [("athena", "maple"), ("conan", "altra")],
 }
+REF_LD_NAME: dict[str, str] = {
+    "x86_64": "ld-linux-x86-64.so.2",
+    "aarch64": "ld-linux-aarch64.so.1",
+}
 SSH_OPTS = ["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no",
             "-o", "UserKnownHostsFile=/dev/null", "-o", "ConnectTimeout=15"]
 KISSAT_CNFS_REL: list[str] = [
@@ -142,6 +146,191 @@ def inspect_elf_static(path: pathlib.Path) -> dict[str, Any]:
     return {"elf_arch": elf_arch, "e_machine": e_machine, "has_pt_interp": has_interp, "has_pt_dynamic": has_dynamic}
 
 
+def inspect_elf_needed(path: pathlib.Path) -> tuple[str, list[str]]:
+    """Return `(elf_arch, dt_needed)` for a 64-bit little-endian ELF binary or shared library."""
+    with path.open("rb") as f:
+        ehdr = f.read(64)
+        if len(ehdr) < 64 or ehdr[:4] != b"\x7fELF":
+            raise RuntimeError(f"{path}: not an ELF file")
+        if ehdr[4] != 2 or ehdr[5] != 1:
+            raise RuntimeError(f"{path}: expected 64-bit little-endian ELF (class={ehdr[4]}, data={ehdr[5]})")
+        e_machine = struct.unpack_from("<H", ehdr, 18)[0]
+        e_phoff = struct.unpack_from("<Q", ehdr, 32)[0]
+        e_phentsize, e_phnum = struct.unpack_from("<HH", ehdr, 54)
+        elf_arch = {0x3E: "x86_64", 0xB7: "aarch64"}.get(e_machine, f"unknown(0x{e_machine:x})")
+        if not e_phoff or not e_phnum or e_phentsize < 56:
+            return elf_arch, []
+
+        loads: list[tuple[int, int, int]] = []
+        dyn_off = dyn_sz = 0
+        f.seek(e_phoff)
+        ph_raw = f.read(e_phentsize * e_phnum)
+        for idx in range(e_phnum):
+            base = idx * e_phentsize
+            if base + 56 > len(ph_raw):
+                break
+            p_type, _p_flags, p_offset, p_vaddr, _p_paddr, p_filesz, _p_memsz, _p_align = struct.unpack_from(
+                "<IIQQQQQQ", ph_raw, base
+            )
+            if p_type == 1:
+                loads.append((p_vaddr, p_filesz, p_offset))
+            elif p_type == 2:
+                dyn_off, dyn_sz = p_offset, p_filesz
+
+        if dyn_sz == 0:
+            return elf_arch, []
+        f.seek(dyn_off)
+        dyn_raw = f.read(dyn_sz)
+        needed_offs: list[int] = []
+        strtab_va: int | None = None
+        strsz: int | None = None
+        for off in range(0, len(dyn_raw) - (len(dyn_raw) % 16), 16):
+            d_tag, d_val = struct.unpack_from("<qQ", dyn_raw, off)
+            if d_tag == 0:
+                break
+            if d_tag == 1:
+                needed_offs.append(d_val)
+            elif d_tag == 5:
+                strtab_va = d_val
+            elif d_tag == 10:
+                strsz = d_val
+
+        if not needed_offs:
+            return elf_arch, []
+        if strtab_va is None:
+            raise RuntimeError(f"{path}: PT_DYNAMIC has DT_NEEDED without DT_STRTAB")
+        strtab_off: int | None = None
+        strtab_max = 0
+        for va, fsz, foff in loads:
+            if va <= strtab_va < va + fsz:
+                strtab_off = foff + (strtab_va - va)
+                strtab_max = min(strsz, va + fsz - strtab_va) if strsz else (va + fsz - strtab_va)
+                break
+        if strtab_off is None:
+            raise RuntimeError(f"{path}: DT_STRTAB vaddr 0x{strtab_va:x} not covered by PT_LOAD")
+        f.seek(strtab_off)
+        strtab = f.read(strtab_max)
+
+    needed: list[str] = []
+    for noff in needed_offs:
+        if noff >= len(strtab):
+            raise RuntimeError(f"{path}: DT_NEEDED offset {noff} out of DT_STRTAB range ({len(strtab)})")
+        end = strtab.find(b"\x00", noff)
+        if end < 0:
+            raise RuntimeError(f"{path}: unterminated DT_NEEDED string at offset {noff}")
+        needed.append(strtab[noff:end].decode("utf-8"))
+    return elf_arch, needed
+
+
+def _check_ref_verneed(elfs: list[pathlib.Path], libs: list[pathlib.Path]) -> list[str]:
+    readelf_bin = shutil.which("readelf")
+    if not readelf_bin:
+        return []
+    env = dict(os.environ, LC_ALL="C")
+    verdefs: dict[str, set[str]] = {}
+    for lib_p in libs:
+        res = subprocess.run([readelf_bin, "-V", str(lib_p)], env=env, capture_output=True, text=True, check=False)
+        if res.returncode != 0:
+            return [f"{lib_p}: readelf -V failed: {res.stderr.strip()}"]
+        defs: set[str] = set()
+        in_vd = False
+        for ln in res.stdout.splitlines():
+            if "Version definition section" in ln:
+                in_vd = True
+                continue
+            if "Version needs section" in ln or "Version symbols section" in ln:
+                in_vd = False
+                continue
+            if in_vd:
+                m = re.search(r"Name:\s*(\S+)", ln)
+                if m:
+                    defs.add(m.group(1))
+        verdefs[lib_p.name] = defs
+
+    errs: list[str] = []
+    for bin_p in [*elfs, *libs]:
+        res = subprocess.run([readelf_bin, "-V", str(bin_p)], env=env, capture_output=True, text=True, check=False)
+        if res.returncode != 0:
+            errs.append(f"{bin_p}: readelf -V failed: {res.stderr.strip()}")
+            continue
+        in_vn = False
+        cur_file: str | None = None
+        for ln in res.stdout.splitlines():
+            if "Version needs section" in ln:
+                in_vn = True
+                continue
+            if "Version symbols section" in ln or "Version definition section" in ln:
+                in_vn = False
+                continue
+            if not in_vn:
+                continue
+            mf = re.search(r"File:\s*(\S+)", ln)
+            if mf:
+                cur_file = mf.group(1)
+                continue
+            mn = re.search(r"Name:\s*(\S+)", ln)
+            if mn and cur_file and "Flags: WEAK" not in ln:
+                ver = mn.group(1)
+                if cur_file not in verdefs:
+                    errs.append(f"{bin_p}: VERNEED library '{cur_file}' missing from ref/lib/")
+                elif ver not in verdefs[cur_file]:
+                    errs.append(f"{bin_p}: missing symbol version {ver} in ref/lib/{cur_file}")
+    return errs
+
+
+def validate_ref_dir(ref_dir: pathlib.Path, target_arch: str) -> list[str]:
+    """Verify `ref/{bin,lib}` architecture, executable loader, closed `DT_NEEDED`, and `VERNEED`."""
+    target_arch = normalize_arch(target_arch, strict=True)
+    ref_bin = ref_dir / "bin"
+    ref_lib = ref_dir / "lib"
+    if not ref_bin.is_dir():
+        return [f"missing ref bin directory: {ref_bin}"]
+    if not ref_lib.is_dir():
+        return [f"missing ref lib directory: {ref_lib}"]
+
+    errs: list[str] = []
+    ld_name = REF_LD_NAME[target_arch]
+    ld_path = ref_lib / ld_name
+    if not ld_path.is_file() or not os.access(ld_path, os.X_OK):
+        errs.append(f"missing or non-executable dynamic linker: {ld_path}")
+
+    elfs = sorted(p for p in ref_bin.iterdir() if p.is_file())
+    if not elfs:
+        errs.append(f"no solver binaries found in {ref_bin}")
+
+    libs = sorted(p for p in ref_lib.iterdir() if p.is_file())
+    lib_deps: dict[str, list[str]] = {}
+    for lp in libs:
+        try:
+            l_arch, deps = inspect_elf_needed(lp)
+            if l_arch != target_arch:
+                errs.append(f"{lp}: ELF arch '{l_arch}' != target '{target_arch}'")
+            lib_deps[lp.name] = deps
+        except Exception as exc:
+            errs.append(str(exc))
+
+    elf_deps: dict[pathlib.Path, list[str]] = {}
+    for ep in elfs:
+        if not os.access(ep, os.X_OK):
+            errs.append(f"non-executable ref solver ELF: {ep}")
+        try:
+            e_arch, deps = inspect_elf_needed(ep)
+            if e_arch != target_arch:
+                errs.append(f"{ep}: ELF arch '{e_arch}' != target '{target_arch}'")
+            elf_deps[ep] = deps
+        except Exception as exc:
+            errs.append(str(exc))
+
+    for owner, deps in [*elf_deps.items(), *((ref_lib / k, v) for k, v in lib_deps.items())]:
+        for dep in deps:
+            if dep not in lib_deps:
+                errs.append(f"{owner}: unresolved DT_NEEDED '{dep}' (missing from {ref_lib})")
+
+    if not errs:
+        errs.extend(_check_ref_verneed(elfs, libs))
+    return errs
+
+
 def verify_static_binary(path: pathlib.Path, target_arch: str) -> dict[str, Any]:
     if not path.is_file() or not os.access(path, os.X_OK):
         raise RuntimeError(f"Missing or non-executable binary: {path}")
@@ -191,6 +380,8 @@ def validate_static_bundle(bundle_dir: pathlib.Path, target_arch: str) -> list[s
                 errs.append(f"{bp}: has PT_INTERP (must be statically linked)")
         except Exception as exc:
             errs.append(str(exc))
+    if (bundle_dir / "ref").is_dir():
+        errs.extend(validate_ref_dir(bundle_dir / "ref", target_arch))
     return errs
 
 
@@ -444,6 +635,9 @@ def main(argv: list[str] | None = None) -> int:
     p_ne.add_argument("--arch", required=True)
     sub.add_parser("parse-lease-req")
     sub.add_parser("assert-zero-leases").add_argument("--stage", default="audit")
+    p_ref = sub.add_parser("verify-ref-dir")
+    p_ref.add_argument("--arch", required=True)
+    p_ref.add_argument("--ref-dir", type=pathlib.Path, required=True)
 
     args = ap.parse_args(argv)
     if args.cmd == "pick-idle-cpu":
@@ -461,6 +655,14 @@ def main(argv: list[str] | None = None) -> int:
         active = parse_active_leases(sys.stdin.read())
         if active:
             raise SystemExit(f"ERROR: {args.stage} detected {len(active)} active DevRez lease(s): {active}")
+    elif args.cmd == "verify-ref-dir":
+        norm_arch = normalize_arch(args.arch, strict=True)
+        errs = validate_ref_dir(args.ref_dir, norm_arch)
+        if errs:
+            raise SystemExit("ERROR: ref runtime verification failed:\n  " + "\n  ".join(errs))
+        n_elfs = sum(1 for p in (args.ref_dir / "bin").iterdir() if p.is_file())
+        n_libs = sum(1 for p in (args.ref_dir / "lib").iterdir() if p.is_file())
+        print(f"PRE_FLIGHT: ref/ verified ({n_elfs} ELF(s), {n_libs} shared lib(s), closed DT_NEEDED for {norm_arch}).")
     return 0
 
 

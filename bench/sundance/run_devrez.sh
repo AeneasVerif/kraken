@@ -45,6 +45,9 @@ if [[ "${1:-}" == "--verify-bins-only" ]]; then
     *) echo "ERROR: unsupported ARCH='$ARCH' (expected x86_64 or aarch64)" >&2; exit 2 ;;
   esac
   bench_verify_static_elf_dir "$ARCH" "$BINS_DIR"
+  if [[ "$(basename "$BINS_DIR")" == "bin" && -d "$(dirname "$BINS_DIR")/ref" ]]; then
+    bench_verify_ref_dir "$ARCH" "$(dirname "$BINS_DIR")/ref"
+  fi
   exit 0
 fi
 
@@ -288,6 +291,9 @@ run_one_arch() {
 
   # Layer 1a: Verify every staged binary in bundle/bin is static ELF64 with 0 PT_INTERP.
   bench_verify_static_elf_dir "$arch" "$arch_bundle/bin"
+  if [[ -d "$arch_bundle/ref" ]]; then
+    bench_verify_ref_dir "$arch" "$arch_bundle/ref"
+  fi
   [[ -x "$arch_bundle/bin/remote_sundance_runner" ]] || {
     echo "ERROR: missing static $arch_bundle/bin/remote_sundance_runner" >&2
     exit 4
@@ -397,7 +403,7 @@ run_one_arch() {
         ssh "${DEVREZ_SSH_OPTS[@]}" "root@${COMPUTE_FQDN}" "tar -xzf - -C '${REMOTE_DIR}'"
       scp "${DEVREZ_SSH_OPTS[@]}" "$eff_lanes" "root@${COMPUTE_FQDN}:${REMOTE_DIR}/lanes.tsv"
       scp "${DEVREZ_SSH_OPTS[@]}" "$arch_out/tasks_remote.tsv" "root@${COMPUTE_FQDN}:${REMOTE_DIR}/tasks.tsv"
-      ssh "${DEVREZ_SSH_OPTS[@]}" "root@${COMPUTE_FQDN}" "chmod +x '${REMOTE_DIR}/bin'/*"
+      ssh "${DEVREZ_SSH_OPTS[@]}" "root@${COMPUTE_FQDN}" "chmod +x '${REMOTE_DIR}/bin'/* && { [[ ! -d '${REMOTE_DIR}/ref/bin' ]] || chmod +x '${REMOTE_DIR}/ref/bin'/* '${REMOTE_DIR}/ref/lib'/*; }"
 
       local stage_pids=() shard_f
       for shard_f in "$arch_out"/tar_shard_*.lst; do
@@ -420,7 +426,7 @@ run_one_arch() {
       if [[ "$eff_lanes" != "$arch_bundle/lanes.tsv" ]]; then
         scp "${DEVREZ_SSH_OPTS[@]}" "$eff_lanes" "root@${COMPUTE_FQDN}:${REMOTE_DIR}/lanes.tsv"
       fi
-      ssh "${DEVREZ_SSH_OPTS[@]}" "root@${COMPUTE_FQDN}" "chmod +x '${REMOTE_DIR}/bin'/*"
+      ssh "${DEVREZ_SSH_OPTS[@]}" "root@${COMPUTE_FQDN}" "chmod +x '${REMOTE_DIR}/bin'/* && { [[ ! -d '${REMOTE_DIR}/ref/bin' ]] || chmod +x '${REMOTE_DIR}/ref/bin'/* '${REMOTE_DIR}/ref/lib'/*; }"
       REMOTE_INSTANCES="${REMOTE_DIR}/instances.tsv"
       REMOTE_LIMIT_ARG=""
       [[ "$LIMIT_INST" -gt 0 ]] && REMOTE_LIMIT_ARG="--limit ${LIMIT_INST}"
