@@ -96,6 +96,13 @@ public import LeanQbe.T.FastInterp.ProgClosed
 public import LeanQbe.T.FastInterp.RB64
 public import LeanQbe.T.FastInterp.RB64.Compile
 public import LeanQbe.T.FastInterp.RB64.Emit
+public import LeanQbe.T.FastInterp.RB64.EmitLemmas
+public import LeanQbe.T.FastInterp.RB64.EmitLemmasArith
+public import LeanQbe.T.FastInterp.RB64.EmitLemmasBase
+public import LeanQbe.T.FastInterp.RB64.EmitLemmasCmpCast
+public import LeanQbe.T.FastInterp.RB64.EmitLemmasMemRet
+public import LeanQbe.T.FastInterp.RB64.EmitLemmasShift
+public import LeanQbe.T.FastInterp.RB64.EmitLemmasWideDiv
 public import LeanQbe.T.FastInterp.RB64.Isa
 public import LeanQbe.T.FastInterp.RB64.Lower
 public import LeanQbe.T.FastInterp.RB64.Sem
