@@ -1,7 +1,5 @@
 # One per line: <module to import> <fully qualified constant>.
 # Curated Bao1x SoC (CramAxiSoc + VexRiscv Quartz silicon, TCB root, invariants, and specs) <= std3 theorems.
-# Note: Verify.Invariants.CoreInvConcrete is omitted because transitive Verify.Specs.CacheSpecs has pre-existing
-# unused-simp warnings under `lake build --wfail`.
 
 # Silicon audit, cell library accounting, whole-chip netlist wiring & sequential equivalence bridge
 LeanQbe.T.Examples.Quartz.Bao1x.Silicon.AuditStatement LeanQbe.T.Examples.Quartz.Bao1x.Silicon.AuditStatement.canonicalArtifacts_matches_cellLibAudit
@@ -56,6 +54,15 @@ LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInv LeanQbe.T.Examples.Qua
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInv LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInv.coreMultiStep_refines_rv32
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInv LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInv.netlistTrace_refines_rv32_of_traceEquiv
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInv LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInv.netlistTrace_exists_quartz_state
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInvConcrete LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInvConcrete.absIsa_x0Zero_of_coreInv
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInvConcrete LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInvConcrete.coreInvConcrete_of_resetState
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInvConcrete LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInvConcrete.coreWithRamsStep_reset_establishes
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInvConcrete LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInvConcrete.coreStep_preserves_dbusAxiInv
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInvConcrete LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInvConcrete.coreStep_preserves_mulDivInv
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInvConcrete LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInvConcrete.coreStep_preserves_ptwState_isArch
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInvConcrete LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInvConcrete.coreStep_preserves_csrPrivMpp_isArch
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInvConcrete LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInvConcrete.coreStep_preserves_debugIdleInv
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInvConcrete LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInvConcrete.coreStep_preserves_regFileInv
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Rv32IsaSpec LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Rv32IsaSpec.ArchState.writeReg_x0_preserved
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Rv32IsaSpec LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Rv32IsaSpec.wbCommitFireSpec_includes_xret
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Rv32IsaSpec LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Rv32IsaSpec.arch_x0_zero_preserved

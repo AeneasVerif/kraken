@@ -81,8 +81,7 @@ theorem oneHotSelect4_spec {t : QType} (k : Fin 4) (ways : (QType.array t 4).int
   rcases k with ⟨kv, hkv⟩
   match kv with
   | 0 | 1 | 2 | 3 =>
-    simp [oneHotSelect4, oneHotIdx4, oneHot4, QExpr.interp, QUnop.interp, QBinop.interp,
-      QPath.get]; rfl
+    simp [oneHot4, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get]; rfl
   | _ + 4 => omega
 
 /-! ## 2. `ICache` (`114` FF + 8 SRAMs) Invariants & Reset/Flush Specs -/
