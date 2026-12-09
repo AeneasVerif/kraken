@@ -33,6 +33,9 @@ lean_lib AriscaMulBridge
 lean_lib Sha256Attest
 
 @[default_target]
+lean_lib WrapperAudit
+
+@[default_target]
 lean_lib SyntheticCec
 
 @[default_target]
