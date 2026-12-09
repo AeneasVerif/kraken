@@ -152,6 +152,13 @@ public import LeanQbe.T.Frontend.Hare.Surface.Parser
 public import LeanQbe.T.Frontend.Hare.Syntax
 public import LeanQbe.T.Frontend.Hare.Types
 public import LeanQbe.T.Frontend.Hare.Wf
+public import LeanQbe.T.Frontend.MiniRust.Compile
+public import LeanQbe.T.Frontend.MiniRust.CompileSound
+public import LeanQbe.T.Frontend.MiniRust.CompileSoundOps
+public import LeanQbe.T.Frontend.MiniRust.CompileWf
+public import LeanQbe.T.Frontend.MiniRust.Layout
+public import LeanQbe.T.Frontend.MiniRust.Sem
+public import LeanQbe.T.Frontend.MiniRust.Syntax
 public import LeanQbe.T.GroupLfpLemmas
 public import LeanQbe.T.Gvn
 public import LeanQbe.T.GvnLemmas
