@@ -311,9 +311,61 @@ private theorem elimVars_post_loop_wp (Γ : Env) (F : ElimExtraFrame) (hF : Elim
          all_goals ftactic => rfl
    · ftactic => exact hJe (hb, vsb) mb hsb
 
+/-- Factored `if (h->scratch_cap >= 2048) { hlen = (u64)scr_el[hidx_el]; }` reload block. -/
+private theorem elimVars_reload_hlen_wp (Γ : Env) (F : ElimExtraFrame)
+    (F0 : CNF Nat) (F_cur : List (List Nat)) (hp scr_p : BitVec 64) (hidx_el : BitVec 32)
+    (h0 h_in : FullHdr) (vs0 vs_in : ArrVals) (R : Mem 64 → Prop)
+    (hln_in : BitVec 64) (m_in : Mem 64)
+    (Q : Post [i64]) (X : XPost) (k : Tup Val [i64] → Expr Val Cont [i64])
+    (hs_in : ElimVarsInv F F0 F_cur hp h0 vs0 R h_in vs_in m_in)
+    (hscr_in : h_in.scratch_buf = scr_p) (hhidx_in : hidx_el.toNat = bveHeapIdx h_in)
+    (hhln_le : hln_in.toNat ≤ h0.cur_vars.toNat)
+    (hhi_in : 2048 ≤ h_in.scratch_cap.toNat →
+      (vs_in.scratch_buf[bveHeapIdx h_in]?.getD 0#32).toNat ≤ h_in.cur_vars.toNat)
+    (hK : ∀ (hln' : BitVec 64),
+      hln'.toNat ≤ h0.cur_vars.toNat → wp Γ Q X (k (hln', ())) m_in) :
+    wp Γ Q X
+      (Expr.group (fun (_Js : Tup Cont [[i64]]) => Blocks.cons k Blocks.nil) fun Js =>
+        Expr.let_ (Op.mk (OpCode.add i64) (Arg.var hp, Arg.imm 928, ())) fun p =>
+        Expr.load i64 (Arg.var p.fst) fun ld =>
+        Expr.let_ (Op.mk (OpCode.cmp CmpOp.uge i64 Ty.bool (by decide))
+          (Arg.var ld, Arg.imm 2048, ())) fun p =>
+        Expr.jnz (Arg.var p.fst)
+          (Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var hidx_el, ())) fun p =>
+          Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p.fst, Arg.imm 4, ())) fun p =>
+          Expr.let_ (Op.mk (OpCode.add i64) (Arg.var scr_p, Arg.var p.fst, ())) fun p =>
+          Expr.load i32 (Arg.var p.fst) fun ld =>
+          Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var ld, ())) fun p =>
+          Expr.jump Js.fst (Arg.var p.fst, ()))
+          (Expr.jump Js.fst (Arg.var hln_in, ()))) m_in := by
+  have hsc_lt : h_in.scratch_cap.toNat < dimacsBound := hs_in.cap.elim.scratch_cap_lt
+  unfold dimacsBound at hsc_lt
+  refine wp_join_state (ts := [i64]) (α := BitVec 64) (fun x => (x, ()))
+    (fun hln' m' => hln'.toNat ≤ h0.cur_vars.toNat ∧ m' = m_in) ?_ ?_
+  · rintro _ hln' m1 ⟨hhln', rfl⟩
+    rw [Blocks.get_here]
+    exact hK hln' hhln'
+  · intro _ _
+    have hm_sc := elimVars_carve_scr hs_in
+    rw [hscr_in] at hm_sc
+    have hscl : vs_in.scratch_buf.length = h_in.scratch_cap.toNat :=
+      hs_in.lens .scratch_buf (by decide)
+    have hidx_cv := elimVars_bveHeapIdx_cases hhidx_in
+    sym =>
+     fsteps_nogrp
+     · ftactic =>
+        refine ⟨?_, rfl⟩
+        have h2048 : 2048 ≤ h_in.scratch_cap.toNat := by assumption
+        have hget := hhi_in h2048
+        rw [← hhidx_in, List.getElem?_eq_getElem (by omega), Option.getD_some,
+          hs_in.frame.cur_vars] at hget
+        rw [FC.bv32_setWidth64_toNat]
+        exact hget
+     · ftactic => exact ⟨hhln_le, rfl⟩
+
 /-- Factored post-`kissat_eliminate_variable` continuation (reload `hlen` from `scr[hidx_el]`,
-check `st == 20 || inconsistent != 0`, check `st == 2`, flush units while connected, and update
-`round_elim`) for `kissat_eliminate_variables_wp_framed`. -/
+check `st == 20 || inconsistent != 0`, check `st == 2`, flush units while connected, reload `hlen`,
+and update `round_elim`) for `kissat_eliminate_variables_wp_framed`. -/
 private theorem elimVars_post_elimVar_wp (Γ : Env) (F : ElimExtraFrame) (hF : ElimFrameOk F)
     (hFl : Γ.Has "kissat_bve_flush_units_while_connected"
       (bveFlushUnitsWhileConnectedSpecWith F))
@@ -367,15 +419,30 @@ private theorem elimVars_post_elimVar_wp (Γ : Env) (F : ElimExtraFrame) (hF : E
                   "kissat_bve_flush_units_while_connected" (Arg.var hp, Arg.imm true, ())
                   fun p_85 =>
                 Expr.jnz (Arg.var p_85.fst)
-                  (Expr.group (fun (_Js : Tup Cont [[.bool]]) =>
-                    Blocks.cons (fun (p : Tup Val [.bool]) =>
-                      Expr.jump Jin (Arg.var p_80.fst, Arg.var p.fst, ())) Blocks.nil) fun Js =>
-                  Expr.let_ (Op.mk (OpCode.add i64) (Arg.var hp, Arg.imm 1088, ())) fun p =>
-                  Expr.load i64 (Arg.var p.fst) fun ld_22 =>
-                  Expr.let_ (Op.mk (OpCode.cmp CmpOp.ugt i64 Ty.bool (by decide))
-                    (Arg.var ld_22, Arg.var b0, ())) fun p =>
-                  Expr.jnz (Arg.var p.fst) (Expr.jump Js.fst (Arg.imm true, ()))
-                    (Expr.jump Js.fst (Arg.var rei, ())))
+                  (Expr.group (fun (_Js_h : Tup Cont [[i64]]) =>
+                    Blocks.cons (fun (p_h : Tup Val [i64]) =>
+                      Expr.group (fun (_Js : Tup Cont [[.bool]]) =>
+                        Blocks.cons (fun (p : Tup Val [.bool]) =>
+                          Expr.jump Jin (Arg.var p_h.fst, Arg.var p.fst, ())) Blocks.nil) fun Js =>
+                      Expr.let_ (Op.mk (OpCode.add i64) (Arg.var hp, Arg.imm 1088, ())) fun p =>
+                      Expr.load i64 (Arg.var p.fst) fun ld_22 =>
+                      Expr.let_ (Op.mk (OpCode.cmp CmpOp.ugt i64 Ty.bool (by decide))
+                        (Arg.var ld_22, Arg.var b0, ())) fun p =>
+                      Expr.jnz (Arg.var p.fst) (Expr.jump Js.fst (Arg.imm true, ()))
+                        (Expr.jump Js.fst (Arg.var rei, ()))) Blocks.nil) fun Js_h =>
+                    Expr.let_ (Op.mk (OpCode.add i64) (Arg.var hp, Arg.imm 928, ())) fun p_6 =>
+                    Expr.load i64 (Arg.var p_6.fst) fun ld =>
+                    Expr.let_ (Op.mk (OpCode.cmp CmpOp.uge i64 Ty.bool (by decide))
+                      (Arg.var ld, Arg.imm 2048, ())) fun p_7 =>
+                    Expr.jnz (Arg.var p_7.fst)
+                      (Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var hidx_el, ())) fun p =>
+                      Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p.fst, Arg.imm 4, ())) fun p =>
+                      Expr.let_ (Op.mk (OpCode.add i64) (Arg.var scr_p, Arg.var p.fst, ()))
+                        fun p =>
+                      Expr.load i32 (Arg.var p.fst) fun ld =>
+                      Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var ld, ())) fun p =>
+                      Expr.jump Js_h.fst (Arg.var p.fst, ()))
+                      (Expr.jump Js_h.fst (Arg.var p_80.fst, ())))
                   (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var hp, Arg.imm 1136, ())) fun p_a =>
                    Expr.store (t := i64) (Arg.imm 0) (Arg.var p_a.fst)
                      (Expr.ret (Arg.imm 20, ()))))))) Blocks.nil) fun Js =>
@@ -391,31 +458,10 @@ private theorem elimVars_post_elimVar_wp (Γ : Env) (F : ElimExtraFrame) (hF : E
           Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var ld, ())) fun p =>
           Expr.jump Js.fst (Arg.var p.fst, ()))
           (Expr.jump Js.fst (Arg.var hli1, ()))) mv := by
-  have hsc_lt : hv_h.scratch_cap.toNat < dimacsBound := hsv.cap.elim.scratch_cap_lt
-  unfold dimacsBound at hsc_lt
-  refine wp_join_state (ts := [i64]) (α := BitVec 64) (fun x => (x, ()))
-    (fun hln' m' => hln'.toNat ≤ h0.cur_vars.toNat ∧ m' = mv) ?_ ?_
-  rotate_left 1
-  · intro _ _
-    have hmv_sc := elimVars_carve_scr hsv
-    rw [hscr_v] at hmv_sc
-    have hscl_v : vsv.scratch_buf.length = hv_h.scratch_cap.toNat :=
-      hsv.lens .scratch_buf (by decide)
-    have hidx_cv := elimVars_bveHeapIdx_cases hhidx_v
-    sym =>
-     fsteps_nogrp
-     · ftactic =>
-        refine ⟨?_, rfl⟩
-        have h2048 : 2048 ≤ hv_h.scratch_cap.toNat := by assumption
-        have hget := hhi_v h2048
-        rw [← hhidx_v, List.getElem?_eq_getElem (by omega), Option.getD_some,
-          hsv.frame.cur_vars] at hget
-        rw [FC.bv32_setWidth64_toNat]
-        exact hget
-     · ftactic => exact ⟨hhli1_le, rfl⟩
-  rintro _ hln_v mv1 ⟨hhln_v, rfl⟩
-  rw [Blocks.get_here]; dsimp only
-  refine wp_join_state0 (α := Unit) (fun _ m' => m' = mv1 ∧ F0.Unsat) ?_ ?_
+  refine elimVars_reload_hlen_wp Γ F F0 F_cur hp scr_p hidx_el h0 hv_h vs0 vsv R hli1 mv Q X _
+    hsv hscr_v hhidx_v hhli1_le hhi_v ?_
+  intro hln_v hhln_v
+  refine wp_join_state0 (α := Unit) (fun _ m' => m' = mv ∧ F0.Unsat) ?_ ?_
   · rintro _ ⟨⟩ m' ⟨rfl, huns⟩
     rw [Blocks.get_here]
     have hmv_m := hsv.mem
@@ -430,24 +476,37 @@ private theorem elimVars_post_elimVar_wp (Γ : Env) (F : ElimExtraFrame) (hF : E
   have hmv_m := hsv.mem
   sym =>
    fsteps_nogrp
-   · ftactic => exact hJuns () mv1 ⟨rfl, hunsv (by assumption)⟩
-   · ftactic => exact hJuns () mv1 ⟨rfl, elimVars_unsat_of_inc hsv (by assumption)⟩
+   · ftactic => exact hJuns () mv ⟨rfl, hunsv (by assumption)⟩
+   · ftactic => exact hJuns () mv ⟨rfl, elimVars_unsat_of_inc hsv (by assumption)⟩
    · ftactic => exact hsv
    · ftactic =>
       clear hmv_m
       refine elimVars_call_flush_connected hFl hsv (fun _ => hhi_v) ?_
-      intro okf hf_h vsf_v mf_v hsf_v _ hunsf hfu_fl
+      intro okf hf_h vsf_v mf_v hsf_v hhi_fl hunsf hfu_fl
       have hmf_v := hsf_v.mem
       sym =>
        fsteps_nogrp
        · ftactic =>
+          clear hmf_v
+          have hsc_fl : hf_h.scratch_cap = hv_h.scratch_cap :=
+            (congrArg FullHdrCfg.scratch_cap hsf_v.frame.cfg).trans
+              (congrArg FullHdrCfg.scratch_cap hsv.frame.cfg).symm
+          have hscr_fl : hf_h.scratch_buf = scr_p :=
+            (congrArg FullHdrCfg.scratch_buf hsf_v.frame.cfg).trans
+              ((congrArg FullHdrCfg.scratch_buf hsv.frame.cfg).symm.trans hscr_v)
+          have hhidx_fl : hidx_el.toNat = bveHeapIdx hf_h := by
+            rw [hhidx_v]; simp only [bveHeapIdx, hsc_fl]
+          refine elimVars_reload_hlen_wp Γ F F0 F_cur hp scr_p hidx_el h0 hf_h vs0 vsf_v R hln_v
+            mf_v Q X _ hsf_v hscr_fl hhidx_fl hhln_v (hhi_fl rfl) ?_
+          intro hln_v' hhln_v'
+          have hmf_v := hsf_v.mem
           refine wp_join_state1 (t := .bool) (α := Bool) id (fun _ m' => m' = mf_v) ?_ ?_
           rotate_left 1
           · intro _ _
             sym => fsteps_nogrp; all_goals ftactic => rfl
           rintro _ re_e mf_v1 rfl
           rw [Blocks.get_here]
-          exact hJin hln_v re_e hf_h vsf_v mf_v1 hhln_v hfu_fl hsf_v
+          exact hJin hln_v' re_e hf_h vsf_v mf_v1 hhln_v' hfu_fl hsf_v
        · ftactic =>
           rename_i mA hmA
           have hsA := elimVars_set_scalar (h' := hf_h.set_ant_sz 0#64) hF hsf_v rfl rfl rfl rfl rfl

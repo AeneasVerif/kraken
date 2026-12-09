@@ -963,6 +963,7 @@ u64 kissat_eliminate_variables(FullHdr *h, u64 res_lim) {
       if (st == 20ULL || h->inconsistent != 0ULL) { h->ant_sz = 0ULL; return 20ULL; }
       if (st == 2ULL) { break; }
       if (!kissat_bve_flush_units_while_connected(h, true)) { h->ant_sz = 0ULL; return 20ULL; }
+      if (h->scratch_cap >= 2048ULL) { hlen = (u64)scr_el[hidx_el]; }
       if (h->bve_cnt > b0) { round_elim = true; }
     }
     h->ant_sz = 0ULL;
