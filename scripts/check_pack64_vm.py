@@ -1145,6 +1145,65 @@ def _find_default_c_files(root: Path) -> list[Path]:
     return [p for p, _ in select_default_c_files_with_origin(root, allow_warm_fallback=False)]
 
 
+def check_pack64_sources(
+    root: Path,
+    lean_src_override: str | None = None,
+    *,
+    max_primary_arms: int = 42,
+    require_source: bool = False,
+    source_ok_suffix: str = "",
+) -> int:
+    """Validate Pack64VMStep, Pack64Op, and all Pack64 support Lean modules."""
+    lean_src = find_lean_src(root, lean_src_override)
+    scan_dir = lean_src.parent if lean_src.is_file() else (root / "LeanQbe/T/FastInterp")
+    support_errors: list[str] = []
+    if scan_dir.is_dir():
+        lean_resolved = lean_src.resolve()
+        op_src = scan_dir / "Pack64Op.lean"
+        if op_src.is_file() and op_src.resolve() != lean_resolved:
+            support_errors.extend(
+                analyze_pack64_op_source(
+                    op_src.read_text(encoding="utf-8"), source_name=op_src.name
+                )
+            )
+        for sup_name in PACK64_SUPPORT_SOURCES:
+            sup_src = scan_dir / sup_name
+            if sup_src.is_file() and sup_src.resolve() != lean_resolved:
+                support_errors.extend(
+                    analyze_pack64_support_source(
+                        sup_src.read_text(encoding="utf-8"), source_name=sup_src.name
+                    )
+                )
+
+    if lean_src.is_file():
+        src_res = analyze_pack64_source(
+            lean_src.read_text(encoding="utf-8"),
+            max_primary_arms=max_primary_arms,
+            source_name=lean_src.name,
+        )
+        src_res.errors.extend(support_errors)
+        if src_res.errors:
+            for e in src_res.errors:
+                print(f"ERROR: {e}", file=sys.stderr)
+            return 1
+        print(
+            f"check_pack64_vm: source OK ({lean_src.name}; "
+            f"dispatch=flat_packop, flat_arms={len(src_res.flat_arms)}, "
+            f"wildcards={src_res.primary_wildcards}, runtime_args={src_res.runtime_args}<=6)"
+            f"{source_ok_suffix}"
+        )
+        return 0
+    if support_errors:
+        for e in support_errors:
+            print(f"ERROR: {e}", file=sys.stderr)
+        return 1
+    if require_source:
+        print(f"ERROR: missing Lean source `{lean_src}`", file=sys.stderr)
+        return 1
+    print(f"check_pack64_vm: SKIP source (missing `{lean_src}`)")
+    return 0
+
+
 def run_check(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--root", default=None, help="Repo root (defaults to parent of scripts/)")
@@ -1201,6 +1260,11 @@ def run_check(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Legacy flag retained for CLI compatibility (implies --require-built)",
     )
+    ap.add_argument(
+        "--source-only",
+        action="store_true",
+        help="Run static Lean source checks only (skip ELF/object/C checks)",
+    )
     ap.add_argument("--max-primary-arms", type=int, default=42)
     ap.add_argument(
         "--min-indirect-jmps",
@@ -1213,58 +1277,33 @@ def run_check(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     if args.require_threaded:
         args.require_built = True
+    if args.source_only and (
+        args.require_built
+        or args.require_fresh
+        or args.elf
+        or args.obj
+        or args.c_file
+        or args.compile_c
+    ):
+        ap.error("--source-only cannot be combined with binary/object verification flags")
     fail_on_stale = args.require_fresh or (args.require_built and not args.allow_stale)
 
     root = Path(args.root).resolve() if args.root else Path(__file__).resolve().parent.parent
+    src_rc = check_pack64_sources(
+        root,
+        args.lean_src,
+        max_primary_arms=args.max_primary_arms,
+        require_source=bool(args.lean_src or args.require_built),
+    )
+    if src_rc != 0 or args.source_only:
+        return src_rc
+
     warm_dir = Path(args.warm_dir) if args.warm_dir else None
     allow_warm = (not args.no_warm_fallback) and (not args.c_file)
     lean_src = find_lean_src(root, args.lean_src)
     has_split_src = (root / "LeanQbe/T/FastInterp/Pack64VMStep.lean").is_file()
     has_vm_src = (root / "LeanQbe/T/FastInterp/Pack64VM.lean").is_file()
     has_superchain_src = (root / "LeanQbe/T/FastInterp/Pack64SuperChain.lean").is_file()
-
-    scan_dir = lean_src.parent if lean_src.is_file() else (root / "LeanQbe/T/FastInterp")
-    support_errors: list[str] = []
-    if scan_dir.is_dir():
-        op_src = scan_dir / "Pack64Op.lean"
-        if op_src.is_file() and op_src != lean_src:
-            support_errors.extend(
-                analyze_pack64_op_source(op_src.read_text(encoding="utf-8"), source_name=op_src.name)
-            )
-        for sup_name in PACK64_SUPPORT_SOURCES:
-            sup_src = scan_dir / sup_name
-            if sup_src.is_file() and sup_src != lean_src:
-                support_errors.extend(
-                    analyze_pack64_support_source(
-                        sup_src.read_text(encoding="utf-8"), source_name=sup_src.name
-                    )
-                )
-
-    if lean_src.is_file():
-        src_res = analyze_pack64_source(
-            lean_src.read_text(encoding="utf-8"),
-            max_primary_arms=args.max_primary_arms,
-            source_name=lean_src.name,
-        )
-        src_res.errors.extend(support_errors)
-        if src_res.errors:
-            for e in src_res.errors:
-                print(f"ERROR: {e}", file=sys.stderr)
-            return 1
-        print(
-            f"check_pack64_vm: source OK ({lean_src.name}; "
-            f"dispatch=flat_packop, flat_arms={len(src_res.flat_arms)}, "
-            f"wildcards={src_res.primary_wildcards}, runtime_args={src_res.runtime_args}<=6)"
-        )
-    elif support_errors:
-        for e in support_errors:
-            print(f"ERROR: {e}", file=sys.stderr)
-        return 1
-    elif args.lean_src or args.require_built:
-        print(f"ERROR: missing Lean source `{lean_src}`", file=sys.stderr)
-        return 1
-    else:
-        print(f"check_pack64_vm: SKIP source (missing `{lean_src}`)")
 
     if args.elf:
         elf_path = Path(args.elf)

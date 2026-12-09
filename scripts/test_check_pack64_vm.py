@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import io
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -740,13 +741,7 @@ elif mode == "-dr":
                 (expected_tok, bad_code, errs),
             )
 
-        target_modules = (
-            "Pack64SuperChain.lean",
-            "Pack64Dec.lean",
-            "Pack64VM.lean",
-            "CallBank.lean",
-            "Pack64Mem.lean",
-        )
+        target_modules = cpvm.PACK64_SUPPORT_SOURCES
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             fi_dir = root / "LeanQbe/T/FastInterp"
@@ -1048,6 +1043,133 @@ elif mode == "-dr":
             )
             self.assertEqual(rc, 0, err)
             self.assertIn("Pack64SuperChain.c.o.export", out)
+
+    def test_source_only_and_preflight_3e_fast_path(self) -> None:
+        scripts_dir = Path(__file__).resolve().parent
+        git_env = {
+            **os.environ,
+            "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_AUTHOR_NAME": "Test",
+            "GIT_COMMITTER_NAME": "Test",
+            "GIT_AUTHOR_EMAIL": "test@example.com",
+            "GIT_COMMITTER_EMAIL": "test@example.com",
+        }
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            scripts = repo / "scripts"
+            scripts.mkdir()
+            for name in (
+                "preflight.sh",
+                "check_pack64_vm.py",
+                "_common.py",
+                "lean_imports.py",
+                "c0_layout.py",
+            ):
+                shutil.copy2(scripts_dir / name, scripts / name)
+            for dname in ("c0_scopes.d", "c0_legacy_baseline.d"):
+                shutil.copytree(scripts_dir / dname, scripts / dname)
+            (scripts / "check_firewall.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
+            (scripts / "sync_hubs.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
+
+            fi_dir = repo / "LeanQbe/T/FastInterp"
+            fi_dir.mkdir(parents=True)
+            (fi_dir / "Pack64VMStep.lean").write_text(_make_lean_src(138), encoding="utf-8")
+            (fi_dir / "Pack64Op.lean").write_text(_make_pack64_op_src(), encoding="utf-8")
+            for sup_name in cpvm.PACK64_SUPPORT_SOURCES:
+                (fi_dir / sup_name).write_text(
+                    "public def supOk : Nat := 1\n", encoding="utf-8"
+                )
+            (repo / "README.md").write_text("ok\n", encoding="utf-8")
+
+            # `--source-only` succeeds without `.c.o*` (even if corrupt `.c.o.export` exists).
+            ir_dir = repo / ".lake/build/ir/LeanQbe/T/FastInterp"
+            ir_dir.mkdir(parents=True)
+            (ir_dir / "Pack64VMStep.c.o.export").write_bytes(b"not an ELF")
+            rc, out, err = self._run_captured(["--root", str(repo), "--source-only"])
+            self.assertEqual(rc, 0, err)
+            self.assertIn(
+                "dispatch=flat_packop, flat_arms=138, wildcards=1, runtime_args=6<=6",
+                out,
+            )
+            self.assertNotIn("object", out)
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as cm:
+                cpvm.run_check(["--root", str(repo), "--source-only", "--require-built"])
+            self.assertEqual(cm.exception.code, 2)
+
+            subprocess.run(["git", "init", "-q"], cwd=repo, env=git_env, check=True)
+            subprocess.run(["git", "add", "-A"], cwd=repo, env=git_env, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=repo, env=git_env, check=True)
+            base_sha = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=repo, text=True
+            ).strip()
+
+            # Non-FastInterp edit keeps `FastInterp` unchanged vs `$BASE` -> hits step 3e fast-path.
+            (repo / "README.md").write_text("ok v2\n", encoding="utf-8")
+            subprocess.run(["git", "add", "README.md"], cwd=repo, env=git_env, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "docs"], cwd=repo, env=git_env, check=True)
+
+            pf_ok = subprocess.run(
+                ["bash", str(scripts / "preflight.sh"), base_sha],
+                cwd=repo,
+                env=git_env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(pf_ok.returncode, 0, pf_ok.stdout + pf_ok.stderr)
+            self.assertIn(
+                "check_pack64_vm: source OK (Pack64VMStep.lean; "
+                "dispatch=flat_packop, flat_arms=138, wildcards=1, runtime_args=6<=6) "
+                "[obj check skipped: FastInterp unchanged vs base]",
+                pf_ok.stdout,
+            )
+            self.assertNotIn("primary_arms=", pf_ok.stdout)
+            self.assertNotIn("secondary_arms=", pf_ok.stdout)
+
+            # Even when `FastInterp` is unchanged vs `$BASE`, step 3e fast-path still runs
+            # `analyze_pack64_support_source` / `analyze_pack64_op_source` and rejects violations.
+            for bad_rel, bad_body, needle in (
+                (
+                    "Pack64SuperChain.lean",
+                    '@[extern "bad_c"] public def badSup : Nat := 0\n',
+                    "@[extern]",
+                ),
+                (
+                    "Mem.lean",
+                    "unsafe def badMem : Nat := 0\n",
+                    "unsafe",
+                ),
+                (
+                    "Pack64Op.lean",
+                    _make_pack64_op_src().replace("@[expose, noinline]", "@[implemented_by fastOp]"),
+                    "implemented_by",
+                ),
+            ):
+                orig = (fi_dir / bad_rel).read_text(encoding="utf-8")
+                (fi_dir / bad_rel).write_text(bad_body, encoding="utf-8")
+                subprocess.run(["git", "add", "-A"], cwd=repo, env=git_env, check=True)
+                subprocess.run(
+                    ["git", "commit", "-q", "--amend", "--no-edit"],
+                    cwd=repo,
+                    env=git_env,
+                    check=True,
+                )
+                # Point BASE at HEAD so `FastInterp` is unchanged vs `$BASE`!
+                pf_bad = subprocess.run(
+                    ["bash", str(scripts / "preflight.sh"), "HEAD"],
+                    cwd=repo,
+                    env=git_env,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                )
+                self.assertNotEqual(pf_bad.returncode, 0, (bad_rel, pf_bad.stdout, pf_bad.stderr))
+                self.assertIn(bad_rel, pf_bad.stderr)
+                self.assertIn(needle, pf_bad.stderr)
+                (fi_dir / bad_rel).write_text(orig, encoding="utf-8")
 
     def test_live_repo_if_present(self) -> None:
         root = Path(__file__).resolve().parent.parent
