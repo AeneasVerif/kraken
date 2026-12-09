@@ -60,7 +60,7 @@ theories:
 | Mode | Entrypoint / Script | Target / Runtime | Formal Guarantee |
 | :--- | :--- | :--- | :--- |
 | **1. Standalone native CLIs (`tools/cec/`)** | [`build_cec_cli.sh`](../../../../tools/cec/build_cec_cli.sh), [`build_cec_pair_cli.sh`](../../../../tools/cec/build_cec_pair_cli.sh), [`build_cec_hyb_cli.sh`](../../../../tools/cec/build_cec_hyb_cli.sh) + [`cec_sweep_gen.cpp`](../../../../tools/cec/cec_sweep_gen.cpp), [`cec_hyb_gen.cpp`](../../../../tools/cec/cec_hyb_gen.cpp), [`cec_shard.py`](../../../../tools/cec/cec_shard.py) | Linux x86-64 / AArch64 (`cec_cli`, `cec_pair_cli`, `cec_hyb_cli`) | Closed Kraken Assembly certs + kernel `emit_eq` for checkers (conditional `.text`-only `obj_sound` with `lm.relocs = []` on `CecFrontDoor`/`19`/`AigerWitness`/`AigerBmc`; ELF64 container serialization, C CLI drivers, linking, and sweepers/sharding tools are outside proofs) |
-| **2. In-Lean native JIT / `runExec`** | [`examples/native_cec/`](../../../../examples/native_cec/README.md) (`cecProc`, `cecFdProc`, `LeanQbe.Attest.runExec`) | Linux x86-64 / AArch64 `byteSem` JIT or `.interp` / `.kernelOnly` fallback | Closed host-free `byteSem` realizations (`cecReal*`, `cecFdReal*`) + `≤ std3` `QbeUnit`; `runExec` mints 1 narrow observation axiom (`.kernelOnly`: `0`) |
+| **2. In-Lean native JIT / `runExec`** | [`tier1/Examples/NativeCec/`](../../../../tier1/Examples/NativeCec/CecCore.lean) ([guide](../../../../examples/native_cec/README.md); `cecProc`, `cecFdProc`, `LeanQbe.Attest.runExec`) | Linux x86-64 / AArch64 `byteSem` JIT or `.interp` / `.kernelOnly` fallback | Closed host-free `byteSem` realizations (`cecReal*`, `cecFdReal*`) + `≤ std3` `QbeUnit`; `runExec` mints 1 narrow observation axiom (`.kernelOnly`: `0`) |
 | **3. Experimental `cec_decide` tactic** | `cec_decide` / `bv_decide_qbe (cec := true)` ([`bv_decide_qbe/`](../../../../bv_decide_qbe/README.md)) | In-process `libcec_qbe.so` (`CecFFI.lean`) | `≤ std3` via kernel `Cec.verifyBvpFraig` when AIG `gates ≤ 256`; mints per-goal `_leanqbe.cec_check.ax` on larger miters |
 | **4. Verified bytecode VM (`FastInterp`)** | `fastinterp_bench cec` ([`BenchMain.lean`](../../FastInterp/BenchMain.lean)), [`stage_fi_8suite_static.py`](../../../../scripts/perf/stage_fi_8suite_static.py) | Pure-Lean `Pack64VM` (`521`-fn `cec.p64`; also `cecFdFi`, `cecHybFi`) | Fuel-free QBE-IR + VM soundness (`≤ std3`), zero C/CPU-ISA assumptions on the checker binary |
 | **5. Pure-Lean `Netlist` / `Seq` & `Claims/`** | [`scripts/build_bounded.sh`](../../../../scripts/build_bounded.sh), [`Netlist/Lower.lean`](Netlist/Lower.lean), [`test/cec/run_smoke.sh`](../../../../test/cec/run_smoke.sh) | Lean 4 kernel (`Claims.{Core,X64,Arm64}.*`) | Kernel-checked `Claims/` and `Netlist`/`Seq` theorems (`≤ std3`, `0` `sorry`, inline `#guard_msgs`) |
@@ -103,24 +103,27 @@ bash tools/cec/test_cec_hybrid_tools.sh && python3 -B -m unittest tools/cec/test
 bash test/cec/run_smoke.sh
 ```
 
-### 2 & 3. In-Lean Native JIT (`examples/native_cec/`) & Experimental `cec_decide`
+### 2 & 3. In-Lean Native JIT (`tier1/Examples/NativeCec/`) & Experimental `cec_decide`
 
 - **In-Lean `runExec` ([`examples/native_cec/README.md`](../../../../examples/native_cec/README.md)):**
   [`CecProc.lean`](../Native/CecProc.lean) (`520`-fn `cecUnit`) and
   [`CecFrontDoorProc.lean`](../Native/CecFrontDoorProc.lean) (`541`-fn `cecFdUnit`, `FDP1` pack)
   register closed host-free `byteSem` `@[native_realization]` images (`cecReal{X64,Arm64}`,
   `cecFdReal{X64,Arm64}`) and `@[interp_realization]` fallbacks for `LeanQbe.Attest.runExec`
-  (`.auto` / `.nativeOnly` / `.interpOnly` / `.kernelOnly`), covering combinational bitvector/netlist
-  miters (`NativeCecDemo`, `NativeCecCircuitDemo`) and sequential `RMAP1` `TraceEquiv`
-  (`NativeCecFdDemo`).
+  (`.auto` / `.nativeOnly` / `.interpOnly` / `.kernelOnly`), hosted in
+  [`tier1/Examples/NativeCec/`](../../../../tier1/Examples/NativeCec/) (`NativeCecDemo{X64,Arm64}`,
+  `NativeCecCircuitDemo{X64,Arm64}`, `NativeCecFdDemo{X64,Arm64}`, `NativeCecInterpDemo`) using
+  static `Tier1.Host.{Cec,CecFd}{X64,Arm64}` and `Tier1.Host.None` bundles to cover combinational
+  bitvector/netlist miters and sequential `RMAP1` `TraceEquiv`.
 - **Experimental `cec_decide` ([`bv_decide_qbe/README.md`](../../../../bv_decide_qbe/README.md)):**
   Alias for `bv_decide_qbe (cec := true)`; bitblasts `BVP1` goals to `CEC2`, checks them in-process
   via `libcec_qbe.so` ([`CecFFI.lean`](../../../../bv_decide_qbe/BvDecideQbe/CecFFI.lean)), and
   replays `FraigStep` proofs in-kernel (`≤ std3`) when `gates ≤ 256` (`defaultMaxKernelFraigGates`).
 
 ```bash
-(cd examples/native_cec && bash check.sh)          # Native JIT demos + host/none .interp fallback
-bash bv_decide_qbe/scripts/check.sh                # Full bv_decide_qbe check (includes CecTest)
+(cd tier1 && lake build --wfail NativeCecX64 NativeCecInterpDemo) # Native JIT demos + Tier1.Host.None .interp fallback
+bash scripts/tier1_check.sh --suite examples                      # Tier-1 examples build + axiom audit
+bash bv_decide_qbe/scripts/check.sh                               # Full bv_decide_qbe check (includes CecTest)
 bash bv_decide_qbe/scripts/so_layout_audit.sh --cec
 ```
 
@@ -261,9 +264,9 @@ Performance is empirical only (not formally proved). Full methodology and raw ta
 
 | Path | Contents |
 | :--- | :--- |
-| [`LeanQbe/T/Examples/Cec/`](.) (`366` total / `363` `.lean` files) | `Src/` (`9`: `39`-fn `cecCoreModule` + `14`-fn `ArtBridge` = `53`-fn `cecHybModule`), `Ref/` (`3`: `Miter`, `Wire`, `IndInv`), `Model/` (`5`), `Spec/` (`67`), `Proofs/` (`76`), `NvTier2/` (`17`), `Build/` (`52`: x64/Arm64 certs & oracles), `FrontDoor/` (`25`: `20`-fn AIGER+`RMAP1`), `FrontDoor19/` (`18`: `28`-fn AIGER 1.9), `Witness/` (`17`: `23`-fn HWMCC), `Bmc/` (`16`: `24`-fn BMC), `IndInv/` (`18`: `547`-fn `aigIndInvLinkedMod` + `583`-fn Wasm-SFI `aigPdrLinkedMod` IC3/PDR), `Seq/` (`19`: `Aiger*`, `KInduction`, `SelfComp`, `TernaryX`, `FieldCompose`), `Netlist/` (`7`: structural Verilog parser/lowerer/`Hier`), plus `17` root files (`16` `.lean` + `README.md`) |
+| [`LeanQbe/T/Examples/Cec/`](.) (`403` total / `400` `.lean` files) | `Src/` (`9`: `39`-fn `cecCoreModule` + `14`-fn `ArtBridge` = `53`-fn `cecHybModule`), `Ref/` (`3`: `Miter`, `Wire`, `IndInv`), `Model/` (`6`), `Spec/` (`67`), `Proofs/` (`76`), `NvTier2/` (`17`), `Build/` (`52`: x64/Arm64 certs & oracles), `FrontDoor/` (`26`: `20`-fn AIGER+`RMAP1`), `FrontDoor19/` (`18`: `28`-fn AIGER 1.9), `Witness/` (`17`: `23`-fn HWMCC), `Bmc/` (`16`: `24`-fn BMC), `IndInv/` (`18`: `547`-fn `aigIndInvLinkedMod` + `583`-fn Wasm-SFI `aigPdrLinkedMod` IC3/PDR), `Seq/` (`22`: `Aiger*`, `KInduction`, `SelfComp`, `TernaryX`, `FieldCompose`), `Netlist/` (`17`: structural Verilog parser/lowerer/`Hier`, reactive semantics, `RMapBijectivity`, `NativeWitnessEmit`), `ShardCoverNative/` (`4`), `MulCutNative/` (`4`), `ElabAigNative/` (`7`), `VerilogSpanNative/` (`6`), plus `18` root files (`17` `.lean` + `README.md`) |
 | [`tools/cec/`](../../../../tools/cec/) (`24` files) | Verified CLI builders & C99 drivers (`build_cec{,_pair,_hyb}_cli.sh`, `cec{,_pair,_hyb}_cli.c`), untrusted C++20 sweepers (`Makefile`, `cec_sweep_gen.cpp`, `cec_hyb_gen.cpp`, `cec_*.hpp`), Python front-ends (`aig2cec2.py`, `aig_rmap_gen.py`, `cec_shard.py`), and `4` test suites |
-| [`examples/native_cec/`](../../../../examples/native_cec/) (`9` files) | In-Lean `runExec` showcases (`NativeCecDemo`, `NativeCecCircuitDemo`, `FastBvMiter`, `NativeCecFdDemo`, `NativeCecInterpDemo`), `check.sh`, [`README.md`](../../../../examples/native_cec/README.md) (host selectors live in `examples/_common/`) |
+| [`tier1/Examples/NativeCec/`](../../../../tier1/Examples/NativeCec/) (`11` files) & [`examples/native_cec/README.md`](../../../../examples/native_cec/README.md) | In-Lean `runExec` showcases (`CecCore`, `CecCircuitCore`, `CecFdCore`, `FastBvMiter`, `NativeCec{,Circuit,Fd}Demo{X64,Arm64}`, `NativeCecInterpDemo`) hosted in [`tier1/`](../../../../tier1/lakefile.toml) using static host bundles in `tier1/Tier1/Host/` (`Tier1.Host.{Cec,CecFd}{X64,Arm64}`, `Tier1.Host.None`) |
 | [`test/cec/`](../../../../test/cec/) (`4` files) | C++20 ASan+UBSan hybrid smoke suite ([`run_smoke.sh`](../../../../test/cec/run_smoke.sh), `emit_cec_cpp.lean`, `produce_cec2.py`, `smoke_driver.cpp`) |
 
 **Further reading:** [LeanQbe-README.md](../../../../LeanQbe-README.md) ·
