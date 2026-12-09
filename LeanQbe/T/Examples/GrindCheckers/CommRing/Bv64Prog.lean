@@ -601,23 +601,7 @@ def Bv64Extends (hdr pool tmon tcoef hdr' pool' tmon' tcoef' : List (BitVec 64))
     hdr'.getD (1280 + t) 0#64 = hdr.getD (1280 + t) 0#64)
 
 /-- Contract for `crp_bv64_copy_terms(tmon, tcoef, tmp_mon, tmp_coef, base, k)`. -/
-def bv64CopyTermsSpec : Spec [i64, i64, i64, i64, i64, i64] [] :=
-  fun ⟨tmon, tcoef, tmpMon, tmpCoef, base, k, ⟨⟩⟩ mem Q _ =>
-    ∃ (tms tcs tmps tmpcs : List (BitVec 64)) (R : Mem 64 → Prop),
-      (array64 tmon tms ⋆ array64 tcoef tcs ⋆ array64 tmpMon tmps ⋆ array64 tmpCoef tmpcs ⋆ R)
-        mem ∧
-      tms.length < 2 ^ 59 ∧ tcs.length < 2 ^ 59 ∧ tmps.length < 2 ^ 59 ∧ tmpcs.length < 2 ^ 59 ∧
-      base.toNat + k.toNat ≤ tms.length ∧ base.toNat + k.toNat ≤ tcs.length ∧
-      k.toNat ≤ tmps.length ∧ k.toNat ≤ tmpcs.length ∧
-      ∀ (tms' tcs' : List (BitVec 64)) (mem' : Mem 64),
-        tms'.length = tms.length → tcs'.length = tcs.length →
-        (array64 tmon tms' ⋆ array64 tcoef tcs' ⋆ array64 tmpMon tmps ⋆ array64 tmpCoef tmpcs ⋆ R)
-          mem' →
-        tms'.take base.toNat = tms.take base.toNat →
-        tcs'.take base.toNat = tcs.take base.toNat →
-        (tms'.drop base.toNat).take k.toNat = tmps.take k.toNat →
-        (tcs'.drop base.toNat).take k.toNat = tmpcs.take k.toNat →
-        Q () mem'
+def bv64CopyTermsSpec : Spec [i64, i64, i64, i64, i64, i64] [] := crpCopyTermsSpec
 
 /-- Contract for `crp_bv64_scan_group(work, unit, base, n, i)`. -/
 def bv64ScanGroupSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
@@ -685,10 +669,7 @@ def bv64OpNegSpec : Spec [i64, i64] [i64] :=
           Bv64Extends hdr pool tmon tcoef hdr' pool tmon' tcoef' ∧
           hdr'.getD 2 0#64 = hdr.getD 2 0#64 ∧
           hdr'.getD 4 0#64 = hdr.getD 4 0#64 ∧
-          (∀ s < (hdr.getD 2 0#64).toNat - 1,
-            hdr'.getD (64 + s) 0#64 = hdr.getD (64 + s) 0#64 ∧
-            hdr'.getD (128 + s) 0#64 = hdr.getD (128 + s) 0#64 ∧
-            hdr'.getD (192 + s) 0#64 = hdr.getD (192 + s) 0#64) ∧
+          CrpStkPres hdr hdr' ((hdr.getD 2 0#64).toNat - 1) ∧
           (∀ ctx : Context (BitVec 64),
             bv64StkDen ctx hdr' pool tmon' tcoef' ((hdr.getD 2 0#64).toNat - 1) =
               - bv64StkDen ctx hdr pool tmon tcoef ((hdr.getD 2 0#64).toNat - 1))) →
@@ -711,10 +692,7 @@ def bv64OpAddSubSpec : Spec [i64, i64, i64] [i64] :=
           Bv64Extends hdr pool tmon tcoef hdr' pool tmon' tcoef' ∧
           (hdr'.getD 2 0#64).toNat = (hdr.getD 2 0#64).toNat - 1 ∧
           hdr'.getD 4 0#64 = hdr.getD 4 0#64 ∧
-          (∀ s < (hdr.getD 2 0#64).toNat - 2,
-            hdr'.getD (64 + s) 0#64 = hdr.getD (64 + s) 0#64 ∧
-            hdr'.getD (128 + s) 0#64 = hdr.getD (128 + s) 0#64 ∧
-            hdr'.getD (192 + s) 0#64 = hdr.getD (192 + s) 0#64) ∧
+          CrpStkPres hdr hdr' ((hdr.getD 2 0#64).toNat - 2) ∧
           (∀ ctx : Context (BitVec 64),
             bv64StkDen ctx hdr' pool tmon' tcoef' ((hdr.getD 2 0#64).toNat - 2) =
               if neg_b ≠ 0#64 then
@@ -775,10 +753,7 @@ def bv64MulSlicesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
           Bv64Extends hdr pool tmon tcoef hdr' pool' tmon' tcoef' ∧
           hdr'.getD 2 0#64 = hdr.getD 2 0#64 ∧
           hdr'.getD 4 0#64 = hdr.getD 4 0#64 ∧
-          (∀ s < (hdr.getD 2 0#64).toNat,
-            hdr'.getD (64 + s) 0#64 = hdr.getD (64 + s) 0#64 ∧
-            hdr'.getD (128 + s) 0#64 = hdr.getD (128 + s) 0#64 ∧
-            hdr'.getD (192 + s) 0#64 = hdr.getD (192 + s) 0#64) ∧
+          CrpStkPres hdr hdr' (hdr.getD 2 0#64).toNat ∧
           (∀ u, 10 ≤ u → u ≤ 13 → hdr'.getD u 0#64 = hdr.getD u 0#64) ∧
           (hdr'.getD 5 0#64).toNat + (hdr'.getD 6 0#64).toNat ≤ (hdr'.getD 1 0#64).toNat ∧
           (∀ ctx : Context (BitVec 64),
@@ -807,10 +782,7 @@ def bv64PowStepSpec : Spec [i64, i64, i64] [i64] :=
           Bv64Extends hdr pool tmon tcoef hdr' pool' tmon' tcoef' ∧
           hdr'.getD 2 0#64 = hdr.getD 2 0#64 ∧
           hdr'.getD 4 0#64 = hdr.getD 4 0#64 ∧
-          (∀ s < (hdr.getD 2 0#64).toNat,
-            hdr'.getD (64 + s) 0#64 = hdr.getD (64 + s) 0#64 ∧
-            hdr'.getD (128 + s) 0#64 = hdr.getD (128 + s) 0#64 ∧
-            hdr'.getD (192 + s) 0#64 = hdr.getD (192 + s) 0#64) ∧
+          CrpStkPres hdr hdr' (hdr.getD 2 0#64).toNat ∧
           (hdr'.getD 10 0#64).toNat + (hdr'.getD 11 0#64).toNat ≤ (hdr'.getD 1 0#64).toNat ∧
           (hdr'.getD 12 0#64).toNat + (hdr'.getD 13 0#64).toNat ≤ (hdr'.getD 1 0#64).toNat ∧
           (∀ ctx : Context (BitVec 64),
@@ -842,10 +814,7 @@ def bv64OpPowSpec : Spec [i64, i64, i64] [i64] :=
           Bv64Extends hdr pool tmon tcoef hdr' pool' tmon' tcoef' ∧
           hdr'.getD 2 0#64 = hdr.getD 2 0#64 ∧
           hdr'.getD 4 0#64 = hdr.getD 4 0#64 ∧
-          (∀ s < (hdr.getD 2 0#64).toNat - 1,
-            hdr'.getD (64 + s) 0#64 = hdr.getD (64 + s) 0#64 ∧
-            hdr'.getD (128 + s) 0#64 = hdr.getD (128 + s) 0#64 ∧
-            hdr'.getD (192 + s) 0#64 = hdr.getD (192 + s) 0#64) ∧
+          CrpStkPres hdr hdr' ((hdr.getD 2 0#64).toNat - 1) ∧
           (∀ ctx : Context (BitVec 64),
             bv64StkDen ctx hdr' pool' tmon' tcoef' ((hdr.getD 2 0#64).toNat - 1) =
               (bv64StkDen ctx hdr pool tmon tcoef ((hdr.getD 2 0#64).toNat - 1)) ^ exp.toNat)) →
@@ -1017,30 +986,11 @@ def bv64CheckCertUnsatSpec : Spec [i64, i64, i64, i64] [i64] :=
 
 /-- Contract for `crp_bv64_check_words`. -/
 def bv64CheckWordsSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
-  fun ⟨prob, pwords, cert, cwords, work, wwords, ⟨⟩⟩ mem Q _ =>
-    ∃ (ps cs ws : List (BitVec 64)) (R : Mem 64 → Prop),
-      (array64 prob ps ⋆ array64 cert cs ⋆ array64 work ws ⋆ R) mem ∧
-      ps.length = pwords.toNat ∧ cs.length = cwords.toNat ∧ ws.length = wwords.toNat ∧
-      ps.length < 2 ^ 58 ∧ cs.length < 2 ^ 58 ∧ ws.length < 2 ^ 58 ∧
-      ∀ (r : BitVec 64) (ws' : List (BitVec 64)) (mem' : Mem 64),
-        ws'.length = ws.length →
-        (array64 prob ps ⋆ array64 cert cs ⋆ array64 work ws' ⋆ R) mem' →
-        (r = 1#64 → Bv64ProbValid ps) →
-        Q (r, ()) mem'
+  crpCheckWordsSpec Bv64ProbValid
 
 /-- Byte-buffer `canon3BufAbi` contract for `crp_bv64_check`. -/
 def bv64CheckSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
-  fun ⟨prob, plen, cert, clen, work, wlen, ⟨⟩⟩ mem Q _ =>
-    ∃ (pb cb wb : List UInt8) (R : Mem 64 → Prop),
-      (bytes prob pb ⋆ bytes cert cb ⋆ bytes work wb ⋆ R) mem ∧
-      plen.toNat = pb.length ∧ clen.toNat = cb.length ∧ wlen.toNat = wb.length ∧
-      pb.length < 2 ^ 60 ∧ cb.length < 2 ^ 60 ∧ wb.length < 2 ^ 60 ∧
-      ∀ (r : BitVec 64) (wb' : List UInt8) (mem' : Mem 64),
-        wb'.length = wb.length →
-        (bytes prob pb ⋆ bytes cert cb ⋆ bytes work wb' ⋆ R) mem' →
-        (r = 1#64 →
-          ∃ ps : List (BitVec 64), bytes64 ps = pb ∧ Bv64ProbValid ps) →
-        Q (r, ()) mem'
+  crpCheckSpec Bv64ProbValid
 
 end
 

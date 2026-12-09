@@ -19,6 +19,7 @@ Proves (`<= std3`, `0` sorry):
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
@@ -63,7 +64,7 @@ private theorem int_words_init {prob pwords cert work wwords : BitVec 64}
     (hcW : ¬wwords.toNat < (3072#64 : BitVec 64).toNat)
     (hpk8 : pk8 = (((((((ws.set 0 1#64).set 1 0#64).set 2 0#64).set 3 0#64).set
       4 0#64).set 7 1#64).set 2048 0#64).set
-      (((2048#64 + 9#64 * ((wwords - 2048#64) >>> (4 : Nat))) * 8#64).toNat / 8) 0#64)
+      (9 * ((wwords.toNat - 2048) / 16) + 2048) 0#64)
     (hm1 : (array64 work pk8 ⋆ (array64 prob ps ⋆ array64 cert cs ⋆ R)) m1) :
     let u := (wwords - 2048#64) >>> (4 : Nat)
     2 ≤ ps.length ∧ 2048 + 16 * u.toNat ≤ ws.length ∧
@@ -81,7 +82,13 @@ private theorem int_words_init {prob pwords cert work wwords : BitVec 64}
   have hw3072 : 3072 ≤ ws.length := by
     rw [show (3072#64 : BitVec 64).toNat = 3072 from rfl] at hcW; omega
   obtain ⟨_, hu64, hfitW⟩ := int_unit_of_wwords hwsL hw3072 hws58
-  have hpk8' := hpk8.trans (int_pk8_full (by omega))
+  have huEq : (wwords.toNat - 2048) / 16 = u.toNat := by
+    dsimp only [u]
+    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
+      bv64_sub_ofNat_toNat wwords 2048 (by omega)]
+  have hpk8' : pk8 = (((((((ws.set 0 1#64).set 1 0#64).set 2 0#64).set 3 0#64).set
+      4 0#64).set 7 1#64).set 2048 0#64).set (2048 + 9 * u.toNat) 0#64 := by
+    rw [hpk8, huEq, Nat.add_comm]
   obtain ⟨hdr0, pool0, tm0, tc0, tmpM0, tmpC0, ix0, ix20, bp0, bnA0, bnB0, bnO0, tail,
     htailL, hwm0, hwf0, hideal0, hsp0, hnh0, hns0⟩ :=
     int_work_init_split hu64 hfitW hws58 hpk8' hm1
@@ -95,11 +102,12 @@ public theorem crp_int_check_words_wp (Γ : Env)
     (hCertEq : Γ.Has "crp_int_check_cert_eq" intCheckCertEqSpec)
     (hCertUnsat : Γ.Has "crp_int_check_cert_unsat" intCheckCertUnsatSpec) :
     ∀ xs m Q X, intCheckWordsSpec xs m Q X → Func.wp Γ crp_int_check_words_body xs m Q X := by
-  rintro ⟨prob, pwords, cert, cwords, work, wwords, ⟨⟩⟩ mem Q X
+  rintro ⟨(prob : BitVec 64), (pwords : BitVec 64), (cert : BitVec 64), (cwords : BitVec 64),
+      (work : BitVec 64), (wwords : BitVec 64), ⟨⟩⟩ mem Q X
     ⟨ps, cs, ws, R, hm, hpsL, hcsL, hwsL, hps58, hcs58, hws58, hQ⟩
   have hctx0 : IntWordsCtx0 prob cert work ps cs ws R Q := ⟨hQ⟩
   clear hQ
-  unfold Func.wp crp_int_check_words_body
+  unfold Func.wp crp_int_check_words_body; dsimp only
   sym =>
     fsteps_nogrp
     · tactic => exact hctx0.hQ 0#64 ws mem rfl hm (fun h => absurd h (by decide))
@@ -117,10 +125,10 @@ public theorem crp_int_check_words_wp (Γ : Env)
           int_words_init pk8 (cs := cs) (R := R) (m1 := m1) hpsL hwsL hws58 hcP hcW
             (by rw [hpk8, hpk7, hpk6, hpk5, hpk4, hpk3, hpk2, hpk1]) (by framecalc)
         have hmode0 : (ps.getD 0 0#64 >>> 32).toNat = 0 := by
-          rw [← bv64_getElem_getD0 ps (by omega : 0 / 8 < ps.length) rfl]; rw [hcMode0]; rfl
+          rw [← bv64_getElem_getD0 ps (by omega : 0 < ps.length) rfl]; rw [hcMode0]; rfl
         have hn2 : (ps.getD 1 0#64 &&& 0xFFFFFFFF#64).toNat = 2 := by
-          have h2 : ps[8 / 8]'(by omega) &&& 4294967295#64 = 2#64 := by simpa using hcNe
-          rw [← bv64_getElem_getD0 ps (by omega : 8 / 8 < ps.length) rfl,
+          have h2 : ps[1]'(by omega) &&& 4294967295#64 = 2#64 := by simpa using hcNe
+          rw [← bv64_getElem_getD0 ps (by omega : 1 < ps.length) rfl,
             show (0xFFFFFFFF#64 : BitVec 64) = 4294967295#64 from rfl, h2]; rfl
       fcall hDiff using hwmD
       rename_i rD hdr1 pool1 tm1 tc1 tmpM1 tmpC1 ix1a ix1b bp1 bnA1 bnB1 bnO1 m2 hdiffP
@@ -140,7 +148,7 @@ public theorem crp_int_check_words_wp (Γ : Env)
         fsteps_nogrp
         · tactic =>
             have hlen0 : hdr1.getD 128 0#64 = 0#64 := by
-              rw [← bv64_getElem_getD0 hdr1 (by omega : 1024 / 8 < hdr1.length) rfl]; exact hc
+              rw [← bv64_getElem_getD0 hdr1 (by omega : 128 < hdr1.length) rfl]; exact hc
             have hwm1 := hctxM0.hre1 hdr1 m2 hh1L hsep1
             obtain ⟨ws', hws'L, hmF⟩ := int_work_rejoin hctxM0.htailL hctxM0.hfitW hctxM0.hws58
               (m := m2) (by framecalc using hwm1)
@@ -173,21 +181,21 @@ public theorem crp_int_check_words_wp (Γ : Env)
           int_words_init pk8 (cs := cs) (R := R) (m1 := m1) hpsL hwsL hws58 hcP hcW
             (by rw [hpk8, hpk7, hpk6, hpk5, hpk4, hpk3, hpk2, hpk1]) (by framecalc)
         have hmode1 : (ps.getD 0 0#64 >>> 32).toNat = 1 := by
-          rw [← bv64_getElem_getD0 ps (by omega : 0 / 8 < ps.length) rfl]; rw [hcMode1]; rfl
-        have hw1Eq : ps[8 / 8]'(by omega) = ps.getD 1 0#64 := bv64_getElem_getD0 ps (by omega) rfl
+          rw [← bv64_getElem_getD0 ps (by omega : 0 < ps.length) rfl]; rw [hcMode1]; rfl
+        have hw1Eq : ps[1]'(by omega) = ps.getD 1 0#64 := bv64_getElem_getD0 ps (by omega) rfl
         have hn2 : 2 ≤ (ps.getD 1 0#64 &&& 0xFFFFFFFF#64).toNat := by
-          change ¬(ps[8 / 8]'(by omega) &&& 4294967295#64).toNat < (2#64 : BitVec 64).toNat at hcN2
+          change ¬(ps[1]'(by omega) &&& 4294967295#64).toNat < (2#64 : BitVec 64).toNat at hcN2
           rw [show (2#64 : BitVec 64).toNat = 2 from rfl] at hcN2
           rw [← hw1Eq, show (0xFFFFFFFF#64 : BitVec 64) = 4294967295#64 from rfl]; omega
-        have hmEq : ((ps[8 / 8]'(by omega) &&& 4294967295#64) - 2#64).toNat =
+        have hmEq : ((ps[1]'(by omega) &&& 4294967295#64) - 2#64).toNat =
             (ps.getD 1 0#64 &&& 0xFFFFFFFF#64).toNat - 2 := by
           rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
             rw [← hw1Eq, show (0xFFFFFFFF#64 : BitVec 64) = 4294967295#64 from rfl] at hn2
             rw [show (2#64 : BitVec 64).toNat = 2 from rfl]; exact hn2)),
             show (2#64 : BitVec 64).toNat = 2 from rfl, hw1Eq]
-        have hm256 : ((ps[8 / 8]'(by omega) &&& 4294967295#64) - 2#64).toNat ≤ 256 := by
+        have hm256 : ((ps[1]'(by omega) &&& 4294967295#64) - 2#64).toNat ≤ 256 := by
           change ¬ (256#64 : BitVec 64).toNat <
-            ((ps[8 / 8]'(by omega) &&& 4294967295#64) - 2#64).toNat at hcM256
+            ((ps[1]'(by omega) &&& 4294967295#64) - 2#64).toNat at hcM256
           rw [show (256#64 : BitVec 64).toNat = 256 from rfl] at hcM256; omega
       fcall hHyps using hwmH
       rename_i pos0 hdrH poolH tmH tcH tmpMH tmpCH ixH1 ixH2 bpH bnAH bnBH bnOH mH hhypsP
@@ -256,11 +264,11 @@ public theorem crp_int_check_words_wp (Γ : Env)
           int_words_init pk8 (cs := cs) (R := R) (m1 := m1) hpsL hwsL hws58 hcP hcW
             (by rw [hpk8, hpk7, hpk6, hpk5, hpk4, hpk3, hpk2, hpk1]) (by framecalc)
         have hmode2 : (ps.getD 0 0#64 >>> 32).toNat = 2 := by
-          rw [← bv64_getElem_getD0 ps (by omega : 0 / 8 < ps.length) rfl]; rw [hcMode2]; rfl
-        have hw1Eq : ps[8 / 8]'(by omega) = ps.getD 1 0#64 := bv64_getElem_getD0 ps (by omega) rfl
-        have hm256 : (ps[8 / 8]'(by omega) &&& 4294967295#64).toNat ≤ 256 := by
+          rw [← bv64_getElem_getD0 ps (by omega : 0 < ps.length) rfl]; rw [hcMode2]; rfl
+        have hw1Eq : ps[1]'(by omega) = ps.getD 1 0#64 := bv64_getElem_getD0 ps (by omega) rfl
+        have hm256 : (ps[1]'(by omega) &&& 4294967295#64).toNat ≤ 256 := by
           change ¬ (256#64 : BitVec 64).toNat <
-            (ps[8 / 8]'(by omega) &&& 4294967295#64).toNat at hcM256
+            (ps[1]'(by omega) &&& 4294967295#64).toNat at hcM256
           rw [show (256#64 : BitVec 64).toNat = 256 from rfl] at hcM256; omega
       fcall hHyps using hwmH
       rename_i pos0 hdrH poolH tmH tcH tmpMH tmpCH ixH1 ixH2 bpH bnAH bnBH bnOH mH hhypsP
@@ -299,9 +307,10 @@ public theorem crp_int_check_words_wp (Γ : Env)
 public theorem crp_int_check_wp (Γ : Env)
     (hWords : Γ.Has "crp_int_check_words" intCheckWordsSpec) :
     ∀ xs m Q X, intCheckSpec xs m Q X → Func.wp Γ crp_int_check_body xs m Q X := by
-  rintro ⟨prob, plen, cert, clen, work, wlen, ⟨⟩⟩ mem Q X
+  rintro ⟨(prob : BitVec 64), (plen : BitVec 64), (cert : BitVec 64), (clen : BitVec 64),
+      (work : BitVec 64), (wlen : BitVec 64), ⟨⟩⟩ mem Q X
     ⟨pb, cb, wb, R, hm, hpl, hcl, hwl, hpb60, hcb60, hwb60, hQ⟩
-  unfold Func.wp crp_int_check_body
+  unfold Func.wp crp_int_check_body; dsimp only
   sym =>
     fsteps_nogrp
     · tactic => exact hQ 0#64 wb mem rfl hm (fun h => absurd h (by decide))

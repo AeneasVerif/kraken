@@ -25,6 +25,7 @@ Proves (`<= std3`, `0` sorry):
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
@@ -39,8 +40,8 @@ export Common (bv64_mul8_div8 bv64_add_toNat bv64_add1_toNat
 
 public theorem bv64_slot_idx (c k : Nat) (sp : BitVec 64) (hc : c < 2000)
     (hk : k ≤ sp.toNat) (hsp : sp.toNat ≤ 64) :
-    ((BitVec.ofNat 64 c + sp - BitVec.ofNat 64 k) * 8#64).toNat / 8 = c + (sp.toNat - k) := by
-  bv_omega
+    ((BitVec.ofNat 64 c + sp - BitVec.ofNat 64 k) * 8#64).toNat / 8 = c + (sp.toNat - k) :=
+  bv64_slot_idx_fast c k sp hc hk hsp
 
 public theorem bv64_getElem_getD0 (l : List (BitVec 64)) {i j : Nat}
     (hi : i < l.length) (hij : i = j) : l[i] = l.getD j 0#64 :=
@@ -74,28 +75,42 @@ public abbrev bv64PtrIx2 (work unit : BitVec 64) : BitVec 64 :=
   bv64PtrIx work unit + unit * 8
 
 public theorem bv64PtrPool_eq (work : BitVec 64) :
-    bv64PtrPool work = work + BitVec.ofNat 64 (8 * 2048) := by bv_omega
+    bv64PtrPool work = work + BitVec.ofNat 64 (8 * 2048) := rfl
 
 public theorem bv64PtrTmon_eq (work unit : BitVec 64) :
-    bv64PtrTmon work unit = work + BitVec.ofNat 64 (8 * (2048 + 2 * unit.toNat)) := by bv_omega
+    bv64PtrTmon work unit = work + BitVec.ofNat 64 (8 * (2048 + 2 * unit.toNat)) := by
+  dsimp only [bv64PtrTmon]; rw [bv64PtrPool_eq]
+  exact bv64_ptr_add_k_unit work unit 2048 2
 
 public theorem bv64PtrTcoef_eq (work unit : BitVec 64) :
-    bv64PtrTcoef work unit = work + BitVec.ofNat 64 (8 * (2048 + 3 * unit.toNat)) := by bv_omega
+    bv64PtrTcoef work unit = work + BitVec.ofNat 64 (8 * (2048 + 3 * unit.toNat)) := by
+  dsimp only [bv64PtrTcoef]; rw [bv64PtrTmon_eq]
+  exact (bv64_ptr_add_unit work unit (2048 + 2 * unit.toNat)).trans (by congr 2; omega)
 
 public theorem bv64PtrTmpMon_eq (work unit : BitVec 64) :
-    bv64PtrTmpMon work unit = work + BitVec.ofNat 64 (8 * (2048 + 4 * unit.toNat)) := by bv_omega
+    bv64PtrTmpMon work unit = work + BitVec.ofNat 64 (8 * (2048 + 4 * unit.toNat)) := by
+  dsimp only [bv64PtrTmpMon]; rw [bv64PtrTcoef_eq]
+  exact (bv64_ptr_add_unit work unit (2048 + 3 * unit.toNat)).trans (by congr 2; omega)
 
 public theorem bv64PtrTmpCoef_eq (work unit : BitVec 64) :
-    bv64PtrTmpCoef work unit = work + BitVec.ofNat 64 (8 * (2048 + 5 * unit.toNat)) := by bv_omega
+    bv64PtrTmpCoef work unit = work + BitVec.ofNat 64 (8 * (2048 + 5 * unit.toNat)) := by
+  dsimp only [bv64PtrTmpCoef]; rw [bv64PtrTmpMon_eq]
+  exact (bv64_ptr_add_unit work unit (2048 + 4 * unit.toNat)).trans (by congr 2; omega)
 
 public theorem bv64PtrIx_eq (work unit : BitVec 64) :
-    bv64PtrIx work unit = work + BitVec.ofNat 64 (8 * (2048 + 6 * unit.toNat)) := by bv_omega
+    bv64PtrIx work unit = work + BitVec.ofNat 64 (8 * (2048 + 6 * unit.toNat)) := by
+  dsimp only [bv64PtrIx]; rw [bv64PtrTmpCoef_eq]
+  exact (bv64_ptr_add_unit work unit (2048 + 5 * unit.toNat)).trans (by congr 2; omega)
 
 public theorem bv64PtrIx_from_tcoef (work unit : BitVec 64) :
-    bv64PtrTcoef work unit + 3 * unit * 8 = bv64PtrIx work unit := by bv_omega
+    bv64PtrTcoef work unit + 3 * unit * 8 = bv64PtrIx work unit := by
+  rw [bv64PtrTcoef_eq, bv64PtrIx_eq]
+  exact (bv64_ptr_add_k_unit work unit (2048 + 3 * unit.toNat) 3).trans (by congr 2; omega)
 
 public theorem bv64PtrIx2_eq (work unit : BitVec 64) :
-    bv64PtrIx2 work unit = work + BitVec.ofNat 64 (8 * (2048 + 7 * unit.toNat)) := by bv_omega
+    bv64PtrIx2 work unit = work + BitVec.ofNat 64 (8 * (2048 + 7 * unit.toNat)) := by
+  dsimp only [bv64PtrIx2]; rw [bv64PtrIx_eq]
+  exact (bv64_ptr_add_unit work unit (2048 + 6 * unit.toNat)).trans (by congr 2; omega)
 
 public theorem bv64WorkMem_to_sep {work unit : BitVec 64}
     {hdr pool tmon tcoef tmpMon tmpCoef ix ix2 : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -169,6 +184,14 @@ public def Bv64PtrsEq (work unit pP pTM pTC pTmpM pTmpC pIx pIx2 : BitVec 64) : 
   pTmpM = bv64PtrTmpMon work unit ∧ pTmpC = bv64PtrTmpCoef work unit ∧
   pIx = bv64PtrIx work unit ∧ pIx2 = bv64PtrIx2 work unit
 
+public theorem bv64PtrsEq_mk {work unit pP pTM pTC pTmpM pTmpC pIx pIx2 : BitVec 64}
+    (h1 : pP = bv64PtrPool work) (h2 : pTM = bv64PtrTmon work unit)
+    (h3 : pTC = bv64PtrTcoef work unit) (h4 : pTmpM = bv64PtrTmpMon work unit)
+    (h5 : pTmpC = bv64PtrTmpCoef work unit) (h6 : pIx = bv64PtrIx work unit)
+    (h7 : pIx2 = bv64PtrIx2 work unit) :
+    Bv64PtrsEq work unit pP pTM pTC pTmpM pTmpC pIx pIx2 :=
+  ⟨h1, h2, h3, h4, h5, h6, h7⟩
+
 public theorem bv64WorkMem_to_ptrs {work unit pP pTM pTC pTmpM pTmpC pIx pIx2 : BitVec 64}
     {hdr pool tmon tcoef tmpMon tmpCoef ix ix2 : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
     (hp : Bv64PtrsEq work unit pP pTM pTC pTmpM pTmpC pIx pIx2)
@@ -210,17 +233,9 @@ public theorem bv64Extends_trans {h1 p1 m1 c1 h2 p2 m2 c2 h3 p3 m3 c3 : List (Bi
     Bv64Extends h1 p1 m1 c1 h3 p3 m3 c3 := by
   rcases e12 with ⟨hm1, ht1, hp1, htm1, htc1, hnh1, hns1, hhy1, hst1⟩
   rcases e23 with ⟨hm2, ht2, hp2, htm2, htc2, hnh2, hns2, hhy2, hst2⟩
-  refine ⟨Nat.le_trans hm1 hm2, Nat.le_trans ht1 ht2, ?_, ?_, ?_,
+  refine ⟨Nat.le_trans hm1 hm2, Nat.le_trans ht1 ht2,
+    take_prefix_trans hm1 hp1 hp2, take_prefix_trans ht1 htm1 htm2, take_prefix_trans ht1 htc1 htc2,
     hnh2.trans hnh1, Nat.le_trans hns1 hns2, ?_, ?_⟩
-  · have := congrArg (List.take (h1.getD 0 0#64).toNat) hp2
-    simp only [List.take_take, Nat.min_eq_left hm1] at this
-    exact this.trans hp1
-  · have := congrArg (List.take (h1.getD 1 0#64).toNat) htm2
-    simp only [List.take_take, Nat.min_eq_left ht1] at this
-    exact this.trans htm1
-  · have := congrArg (List.take (h1.getD 1 0#64).toNat) htc2
-    simp only [List.take_take, Nat.min_eq_left ht1] at this
-    exact this.trans htc1
   · intro h hh
     have ⟨a1, b1⟩ := hhy1 h hh
     have ⟨a2, b2⟩ := hhy2 h (by rw [hnh1]; exact hh)
@@ -320,23 +335,6 @@ private def CombineGrpInvA (pool tmon tcoef ixs : List (BitVec 64))
       polyDenA ctx pool (gatherTerms tmon tcoef base ((ixs.take n).drop j)) =
     polyDenA ctx pool (gatherTerms tmon tcoef base ((ixs.take n).drop i))
 
-private theorem gatherTerms_drop_cons (tmon tcoef ixs : List (BitVec 64))
-    (base n j : Nat) (hj : j < n) (hn : n ≤ ixs.length) :
-    gatherTerms tmon tcoef base ((ixs.take n).drop j) =
-      (tmon.getD (base + (ixs[j]'(by omega)).toNat) 0#64,
-       tcoef.getD (base + (ixs[j]'(by omega)).toNat) 0#64) ::
-      gatherTerms tmon tcoef base ((ixs.take n).drop (j + 1)) := by
-  have hcons : (ixs.take n).drop j = ixs[j]'(by omega) :: (ixs.take n).drop (j + 1) := by
-    apply List.ext_getElem
-    · simp [List.length_drop, List.length_take]; omega
-    · intro k hk1 hk2
-      cases k with
-      | zero => simp
-      | succ k' =>
-          simp only [List.getElem_drop, List.getElem_take, List.getElem_cons_succ]; congr 1; omega
-  unfold gatherTerms
-  rw [hcons, List.map_cons]
-
 private theorem bv64_combine_inner_step {pool tmon tcoef ixs : List (BitVec 64)}
     {base n i j : Nat} {m0 sum : BitVec 64}
     (hj : j < n) (hn : n ≤ ixs.length)
@@ -384,50 +382,14 @@ private theorem bv64_combine_outer_emit {pool tmon tcoef tmpMon tmpCoef ixs : Li
   simp only [polyDenA]
   rw [BitVec.add_zero, BitVec.add_assoc, h2, h1]
 
-private theorem perm_range_getD_lt_bv64 {ixs : List (BitVec 64)} {n : Nat}
-    (hn : n ≤ ixs.length) (hfit : n < 2 ^ 64)
-    (hp : (ixs.take n).Perm ((List.range n).map (BitVec.ofNat 64)))
-    (k : Nat) (hk : k < n) : (ixs.getD k 0#64).toNat < n := by
-  have hmem : ixs[k]'(by omega) ∈ ixs.take n := by
-    have h1 : (ixs.take n)[k]'(by simp [List.length_take]; omega) = ixs[k]'(by omega) := by simp
-    rw [← h1]; exact List.getElem_mem _
-  have hmemR := hp.subset hmem
-  rw [List.mem_map] at hmemR
-  rcases hmemR with ⟨r, hr, hrEq⟩
-  rw [List.mem_range] at hr
-  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega), Option.getD_some, ← hrEq,
-    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  exact hr
-
-private theorem copy_step_slice (dst src : List (BitVec 64)) (base t : Nat)
-    (hbt : base + t < dst.length) (ht : t < src.length)
-    (hprev : (dst.drop base).take t = src.take t) :
-    ((dst.set (base + t) (src[t]'ht)).drop base).take (t + 1) = src.take (t + 1) := by
-  rw [List.take_succ_eq_append_getElem ht, ← hprev]
-  apply List.ext_getElem
-  · simp [List.length_take, List.length_drop]; omega
-  · intro u hu1 hu2
-    have huk : u < t + 1 := by
-      have : u < min (t + 1) (dst.length - base) := by
-        simpa [List.length_take, List.length_drop, List.length_set] using hu1
-      omega
-    have hlen : ((dst.drop base).take t).length = t := by
-      simp [List.length_take, List.length_drop]; omega
-    simp only [List.getElem_take, List.getElem_drop]
-    by_cases hlt : u < t
-    · rw [List.getElem_set_ne (by omega), List.getElem_append_left (by rw [hlen]; exact hlt)]
-      simp
-    · have hue : u = t := by omega
-      subst hue
-      rw [List.getElem_set_self (by simp; omega), List.getElem_append_right (by rw [hlen]; omega)]
-      simp [hlen]
-
 /-- `crp_bv64_copy_terms` satisfies `bv64CopyTermsSpec`. -/
 public theorem crp_bv64_copy_terms_wp (Γ : Env) :
     ∀ xs m Q X, bv64CopyTermsSpec xs m Q X → Func.wp Γ crp_bv64_copy_terms_body xs m Q X := by
-  rintro ⟨tmon, tcoef, tmpMon, tmpCoef, base, k, ⟨⟩⟩ mem Q X
+  rintro ⟨(tmon : BitVec 64), (tcoef : BitVec 64), (tmpMon : BitVec 64), (tmpCoef : BitVec 64),
+    (base : BitVec 64), (k : BitVec 64), ⟨⟩⟩ mem Q X
     ⟨tms, tcs, tmps, tmpcs, R, hsep, htm59, htc59, htmp59, htmpc59, hbktm, hbktc, hktmp, hktmpc, hQ⟩
   unfold Func.wp crp_bv64_copy_terms_body
+  dsimp only
   refine wp_loop_inv (ts := [i64])
     (fun (t, ()) ml =>
       ∃ (tms' tcs' : List (BitVec 64)),
@@ -440,28 +402,20 @@ public theorem crp_bv64_copy_terms_wp (Γ : Env) :
         (tms'.drop base.toNat).take t.toNat = tmps.take t.toNat ∧
         (tcs'.drop base.toNat).take t.toNat = tmpcs.take t.toNat)
     (fun (t, ()) _ => k.toNat - t.toNat)
-    (fun J hJ => ?_) (fun J (t, ()) ml ht_inv ih => ?_)
+    (fun J hJ => ?_) (fun J ((t : BitVec 64), ()) ml ht_inv ih => ?_)
   · sym =>
       fsteps
       tactic => exact ⟨tms, tcs, rfl, rfl, hsep, Nat.zero_le _, rfl, rfl, by simp, by simp⟩
   · rcases ht_inv with ⟨tms', tcs', htm'L, htc'L, hml, htle, htmpref, htcpref, htmcopy, htccopy⟩
     sym =>
       fsteps
-      · tactic => bv_omega
+      · tactic => exact bv64_dec_measure hc
       · tactic =>
           rename_i _ pk1 hpk1 _ _ _ pk2 hpk2 _ hmem2
-          have htlt : t.toNat < k.toNat := by bv_omega
-          have ht_idx : (t * 8#64).toNat / 8 = t.toNat := bv64_mul8_div8 t (by omega)
-          have hbt_idx : ((base + t) * 8#64).toNat / 8 = base.toNat + t.toNat := by bv_omega
-          have htm_get : tmps[(t * 8#64).toNat / 8]'(by omega) =
-              tmps[t.toNat]'(by omega) := by congr 1
-          have htc_get : tmpcs[(t * 8#64).toNat / 8]'(by omega) =
-              tmpcs[t.toNat]'(by omega) := by congr 1
-          have hpk1' : pk1 = tms'.set (base.toNat + t.toNat) (tmps[t.toNat]'(by omega)) :=
-            hpk1.trans (by rw [htm_get, hbt_idx])
-          have hpk2' : pk2 = tcs'.set (base.toNat + t.toNat) (tmpcs[t.toNat]'(by omega)) :=
-            hpk2.trans (by rw [htc_get, hbt_idx])
-          have ht1 : (t + 1).toNat = t.toNat + 1 := by bv_omega
+          have htlt : t.toNat < k.toNat := hc
+          have hpk1' : pk1 = tms'.set (base.toNat + t.toNat) (tmps[t.toNat]'(by omega)) := hpk1
+          have hpk2' : pk2 = tcs'.set (base.toNat + t.toNat) (tmpcs[t.toNat]'(by omega)) := hpk2
+          have ht1 : (t + 1).toNat = t.toNat + 1 := bv64_add1_toNat t (by omega)
           refine ⟨pk1, pk2, by rw [hpk1']; simp [htm'L], by rw [hpk2']; simp [htc'L],
             by framecalc, by omega,
             by rw [hpk1', bv64_take_set_ge _ _ _ _ (by omega)]; exact htmpref,
@@ -471,14 +425,15 @@ public theorem crp_bv64_copy_terms_wp (Γ : Env) :
           · rw [ht1, hpk2']
             exact copy_step_slice tcs' tmpcs base.toNat t.toNat (by omega) (by omega) htccopy
       · tactic =>
-          have hteq : t.toNat = k.toNat := by bv_omega
+          have hteq : t.toNat = k.toNat := Nat.le_antisymm htle (Nat.not_lt.mp hc)
           rw [hteq] at htmcopy htccopy
           exact hQ tms' tcs' ml htm'L htc'L hml htmpref htcpref htmcopy htccopy
 
 /-- `crp_bv64_scan_group` satisfies `bv64ScanGroupSpec`. -/
 public theorem crp_bv64_scan_group_wp (Γ : Env) (hCmp : Γ.Has "crp_mon_cmp" monCmpSpec) :
     ∀ xs m Q X, bv64ScanGroupSpec xs m Q X → Func.wp Γ crp_bv64_scan_group_body xs m Q X := by
-  rintro ⟨work, unit, base, n, i, ⟨⟩⟩ mem Q X
+  rintro ⟨(work : BitVec 64), (unit : BitVec 64), (base : BitVec 64), (n : BitVec 64),
+    (i : BitVec 64), ⟨⟩⟩ mem Q X
     ⟨hdr, pool, tmon, tcoef, tmpMon, tmpCoef, ix, ix2, mtop, R, hm, hmtop, hbn, hilt,
       hixBnd, hmonV, hQ⟩
   obtain ⟨hhL, hpL, htmL, htcL, htmpML, htmpCL, hixL, hix2L, hu64, hu58, hsep⟩ :=
@@ -487,6 +442,7 @@ public theorem crp_bv64_scan_group_wp (Γ : Env) (hCmp : Γ.Has "crp_mon_cmp" mo
   dsimp only [bv64PtrPool, bv64PtrTmon, bv64PtrTcoef, bv64PtrTmpMon, bv64PtrTmpCoef,
     bv64PtrIx, bv64PtrIx2] at hsep
   unfold Func.wp crp_bv64_scan_group_body
+  dsimp only
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -505,39 +461,35 @@ public theorem crp_bv64_scan_group_wp (Γ : Env) (hCmp : Γ.Has "crp_mon_cmp" mo
       have hptrs : Bv64PtrsEq work unit pP pTM pTC pTmpM pTmpC pIx pIx2 :=
         ⟨hpP.symm, hpTM.symm, hpTC.symm, hpTmpM.symm, hpTmpC.symm, hpIxEq, hpIx2.symm⟩
       clear hpP hpTM hpTC hpTmpM hpTmpC hpIx hpIx2 hpIxEq hm
-      have hidx0 : (ix[(i * 8#64).toNat / 8]'(by bv_omega)).toNat < n.toNat := by
-        rw [bv64_getElem_getD0 ix (by bv_omega) (bv64_mul8_div8 i (by omega))]
+      have hidx0 : (ix[i.toNat]'(by omega)).toNat < n.toNat := by
+        rw [bv64_getElem_getD0 ix (by omega) rfl]
         exact hixBnd i.toNat hilt
-      have hbi0 : ((base + ix[(i * 8#64).toNat / 8]'(by bv_omega)) * 8#64).toNat / 8 =
-          base.toNat + (ix[(i * 8#64).toNat / 8]'(by bv_omega)).toNat := by bv_omega
     fsteps_nogrp
     ftactic =>
-      let idx0 := ix[(i * 8#64).toNat / 8]'(by bv_omega)
-      let m0 := tmon[((base + idx0) * 8#64).toNat / 8]'(by rw [hbi0]; omega)
-      let sum0 := tcoef[((base + idx0) * 8#64).toNat / 8]'(by rw [hbi0]; omega)
+      let idx0 := ix[i.toNat]'(by omega)
+      have hidx0' : idx0.toNat < n.toNat := hidx0
+      let m0 := tmon[base.toNat + idx0.toNat]'(by omega)
+      let sum0 := tcoef[base.toNat + idx0.toNat]'(by omega)
       have hm0V : MonValid pool mtop m0.toNat := by
         dsimp only [m0]
-        rw [bv64_getElem_getD0 tmon (by rw [hbi0]; omega) hbi0]
+        rw [bv64_getElem_getD0 tmon (by omega) rfl]
         exact hmonV idx0.toNat hidx0
       have hgrp0 : CombineGrpInvA pool tmon tcoef ix base.toNat n.toNat i.toNat
           (i.toNat + 1) m0 sum0 := by
         intro ctx
         rw [gatherTerms_drop_cons tmon tcoef ix base.toNat n.toNat i.toNat hilt (by omega)]
         simp only [polyDenA]
-        have hixEq : ix[i.toNat]'(by omega) = idx0 := by
-          dsimp only [idx0]; congr 1; exact (bv64_mul8_div8 i (by omega)).symm
-        have hm0Eq : m0 = tmon.getD (base.toNat + (ix[i.toNat]'(by omega)).toNat) 0#64 := by
-          dsimp only [m0]; rw [hixEq]
-          exact bv64_getElem_getD0 tmon (by rw [hbi0]; omega) hbi0
-        have hs0Eq : sum0 = tcoef.getD (base.toNat + (ix[i.toNat]'(by omega)).toNat) 0#64 := by
-          dsimp only [sum0]; rw [hixEq]
-          exact bv64_getElem_getD0 tcoef (by rw [hbi0]; omega) hbi0
+        have hm0Eq : m0 = tmon.getD (base.toNat + (ix[i.toNat]'(by omega)).toNat) 0#64 :=
+          bv64_getElem_getD0 tmon (by omega) rfl
+        have hs0Eq : sum0 = tcoef.getD (base.toNat + (ix[i.toNat]'(by omega)).toNat) 0#64 :=
+          bv64_getElem_getD0 tcoef (by omega) rfl
         rw [hm0Eq, hs0Eq]
       refine wp_join_group (ts := [i64, i64])
         (fun (sum, j, ()) mlj =>
           mlj = mem ∧ i.toNat < j.toNat ∧ j.toNat ≤ n.toNat ∧
           CombineGrpInvA pool tmon tcoef ix base.toNat n.toNat i.toNat j.toNat m0 sum)
-        (fun _ (sum, j, ()) mlj hj_exit => ?_) (fun Jexit hJexit => ?_)
+        (fun _ ((sum : BitVec 64), (j : BitVec 64), ()) mlj hj_exit => ?_)
+        (fun Jexit hJexit => ?_)
       · rcases hj_exit with ⟨rfl, hij, hjn, hgrp⟩
         sym =>
           fsteps
@@ -551,14 +503,14 @@ public theorem crp_bv64_scan_group_wp (Γ : Env) (hCmp : Γ.Has "crp_mon_cmp" mo
                 hixL hix2L hu64 hu58 (by framecalc)
             refine hQ j pk2 m2 hwm' ?_ hij hjn ?_ ?_
             · intro u hu14 hu15
-              rw [hpk2', bv64_getD_set_ne _ _ _ _ (by omega),
-                bv64_getD_set_ne _ _ _ _ (by omega)]
-            · rw [hpk2', bv64_getD_set_ne _ _ _ _ (by omega),
+              rw [hpk2', bv64_getD_set_ne _ _ _ _ (Ne.symm hu15),
+                bv64_getD_set_ne _ _ _ _ (Ne.symm hu14)]
+            · rw [hpk2', bv64_getD_set_ne _ _ _ _ (by decide),
                 bv64_getD_set_self _ _ _ (by omega)]
               exact hm0V
             · intro ctx
               rw [hpk2', bv64_getD_set_self _ _ _ (by simp; omega),
-                bv64_getD_set_ne _ _ _ _ (by omega),
+                bv64_getD_set_ne _ _ _ _ (by decide),
                 bv64_getD_set_self _ _ _ (by omega)]
               exact hgrp ctx
       · refine wp_loop_inv (ts := [i64, i64])
@@ -566,52 +518,44 @@ public theorem crp_bv64_scan_group_wp (Γ : Env) (hCmp : Γ.Has "crp_mon_cmp" mo
             mlj = mem ∧ i.toNat < j.toNat ∧ j.toNat ≤ n.toNat ∧
             CombineGrpInvA pool tmon tcoef ix base.toNat n.toNat i.toNat j.toNat m0 sum)
           (fun (_, j, ()) _ => n.toNat - j.toNat)
-          (fun J2 hJ2 => ?_) (fun J2 (sum, j, ()) mlj hj_inv ih2 => ?_)
+          (fun J2 hJ2 => ?_) (fun J2 ((sum : BitVec 64), (j : BitVec 64), ()) mlj hj_inv ih2 => ?_)
         · sym =>
             fsteps
             tactic =>
-              exact ⟨rfl, by bv_omega, by bv_omega, by
-                rw [show (i + 1).toNat = i.toNat + 1 by bv_omega]; exact hgrp0⟩
+              have hi1 : (i + 1).toNat = i.toNat + 1 := bv64_add1_toNat i (by omega)
+              exact ⟨rfl, by omega, by omega, by rw [hi1]; exact hgrp0⟩
         · rcases hj_inv with ⟨rfl, hij, hjn, hgrp⟩
           sym =>
             fsteps
             · ftactic =>
-                have hjlt : j.toNat < n.toNat := by bv_omega
-                have hidxj : (ix[(j * 8#64).toNat / 8]'(by bv_omega)).toNat < n.toNat := by
-                  rw [bv64_getElem_getD0 ix (by bv_omega) (bv64_mul8_div8 j (by omega))]
+                have hjlt : j.toNat < n.toNat := hc
+                have hidxj : (ix[j.toNat]'(by omega)).toNat < n.toNat := by
+                  rw [bv64_getElem_getD0 ix (by omega) rfl]
                   exact hixBnd j.toNat hjlt
               fsteps
               ftactic =>
-                have hbij : ((base + ix[(j * 8#64).toNat / 8]'(by bv_omega)) * 8#64).toNat / 8 =
-                    base.toNat + (ix[(j * 8#64).toNat / 8]'(by bv_omega)).toNat := by bv_omega
                 have hmjV : MonValid pool mtop
-                    (tmon[((base + ix[(j * 8#64).toNat / 8]'(by bv_omega)) * 8#64).toNat /
-                      8]'(by rw [hbij]; omega)).toNat := by
-                  rw [bv64_getElem_getD0 tmon (by rw [hbij]; omega) hbij]
+                    (tmon[base.toNat + (ix[j.toNat]'(by omega)).toNat]'(by omega)).toNat := by
+                  rw [bv64_getElem_getD0 tmon (by omega) rfl]
                   exact hmonV _ hidxj
               fcall hCmp
               fsteps
               · tactic => exact ⟨rfl, hij, hjn, hgrp⟩
-              · tactic => bv_omega
+              · tactic => exact bv64_dec_measure hjlt
               · tactic =>
                   rename_i cmp hcmp
-                  have hixEq : ix[j.toNat]'(by omega) = ix[(j * 8#64).toNat / 8]'(by bv_omega) := by
-                    congr 1; exact (bv64_mul8_div8 j (by omega)).symm
                   have heqSlice : monSlice pool
                       (tmon.getD (base.toNat + (ix[j.toNat]'(by omega)).toNat) 0#64).toNat =
                       monSlice pool m0.toNat := by
-                    have h0 := hcmp (by bv_omega)
-                    have hmjEq : tmon[((base + ix[(j * 8#64).toNat / 8]'(by bv_omega)) *
-                        8#64).toNat / 8]'(by rw [hbij]; omega) =
-                        tmon.getD (base.toNat + (ix[j.toNat]'(by omega)).toNat) 0#64 := by
-                      rw [hixEq]; exact bv64_getElem_getD0 tmon (by rw [hbij]; omega) hbij
-                    rw [← hmjEq]; exact h0
-                  have htcEq : tcoef[((base + ix[(j * 8#64).toNat / 8]'(by bv_omega)) *
-                      8#64).toNat / 8]'(by rw [hbij]; omega) =
-                      tcoef.getD (base.toNat + (ix[j.toNat]'(by omega)).toNat) 0#64 := by
-                    rw [hixEq]; exact bv64_getElem_getD0 tcoef (by rw [hbij]; omega) hbij
-                  refine ⟨rfl, by bv_omega, by bv_omega, ?_⟩
-                  rw [show (j + 1).toNat = j.toNat + 1 by bv_omega, htcEq]
+                    have h0 := hcmp hc
+                    rw [bv64_getElem_getD0 tmon (by omega) rfl] at h0
+                    exact h0
+                  have htcEq : tcoef[base.toNat + (ix[j.toNat]'(by omega)).toNat]'(by omega) =
+                      tcoef.getD (base.toNat + (ix[j.toNat]'(by omega)).toNat) 0#64 :=
+                    bv64_getElem_getD0 tcoef (by omega) rfl
+                  have hj1 : (j + 1).toNat = j.toNat + 1 := bv64_add1_toNat j (by omega)
+                  refine ⟨rfl, by omega, by omega, ?_⟩
+                  rw [hj1, htcEq]
                   exact bv64_combine_inner_step hjlt (by omega) heqSlice hgrp
             · tactic => exact ⟨rfl, hij, hjn, hgrp⟩
 
@@ -621,7 +565,7 @@ public theorem crp_bv64_combine_wp (Γ : Env)
     (hScan : Γ.Has "crp_bv64_scan_group" bv64ScanGroupSpec)
     (hCopy : Γ.Has "crp_bv64_copy_terms" bv64CopyTermsSpec) :
     ∀ xs m Q X, bv64CombineSpec xs m Q X → Func.wp Γ crp_bv64_combine_body xs m Q X := by
-  rintro ⟨work, unit, base, n, ⟨⟩⟩ mem Q X
+  rintro ⟨(work : BitVec 64), (unit : BitVec 64), (base : BitVec 64), (n : BitVec 64), ⟨⟩⟩ mem Q X
     ⟨hdr, pool, tmon, tcoef, tmpMon, tmpCoef, ix, ix2, mtop, R, hm, hmtop, hbn, hmonV, hQ⟩
   obtain ⟨hhL, hpL, htmL, htcL, htmpML, htmpCL, hixL, hix2L, hu64, hu58, hsep⟩ :=
     bv64WorkMem_to_sep hm
@@ -631,14 +575,13 @@ public theorem crp_bv64_combine_wp (Γ : Env)
       (array64 (work + 2048 * 8 + 2 * unit * 8) (tmon.take base.toNat) ⋆
        array64 (work + 2048 * 8 + 2 * unit * 8 + base * 8#64) (tmon.drop base.toNat)) := by
     have hsp := array64_split (work + 2048 * 8 + 2 * unit * 8) tmon base.toNat (by omega) (by omega)
-    have hp : work + 2048 * 8 + 2 * unit * 8 + BitVec.ofNat 64 (8 * base.toNat) =
-        work + 2048 * 8 + 2 * unit * 8 + base * 8#64 := by bv_omega
-    rw [hp] at hsp; exact hsp
+    rw [bv64_ptr_add_mul8] at hsp; exact hsp
   unfold Func.wp crp_bv64_combine_body
+  dsimp only
   sym =>
     fsteps_nogrp
     · tactic =>
-        have hn0 : n.toNat = 0 := by bv_omega
+        have hn0 : n.toNat = 0 := bv64_toNat_eq_zero_of_eq hc
         refine hQ 0#64 hdr tmon tcoef tmpMon tmpCoef ix ix2 mem hm (fun _ _ _ => rfl)
           (Nat.zero_le _) rfl rfl (fun _ hj => by simp at hj)
           (fun ctx => by simp [hn0, polySlice_zero])
@@ -677,7 +620,7 @@ public theorem crp_bv64_combine_wp (Γ : Env)
       rename_i ix' ix2' mem1 hix'L hix2'L hperm
       ftactic =>
         have hixBnd : ∀ u < n.toNat, (ix'.getD u 0#64).toNat < n.toNat :=
-          perm_range_getD_lt_bv64 (by omega) (by omega) hperm
+          perm_range_getD_lt (by omega) (by omega) hperm
         have hwm1 : (Bv64WorkMem work unit.toNat hdr pool tmon tcoef tmpMon tmpCoef ix' ix2' ⋆
             R) mem1 :=
           bv64WorkMem_of_ptrs hptrs hhL hpL htmL htcL htmpML htmpCL (by omega) (by omega) hu64
@@ -699,7 +642,7 @@ public theorem crp_bv64_combine_wp (Γ : Env)
               (∀ u < k.toNat, MonValid pool mtop (tm'.getD u 0#64).toNat) ∧
               CombineOutInvA pool tmon tcoef tm' tc' ix' base.toNat n.toNat i.toNat k.toNat)
           (fun (_, i, ()) _ => n.toNat - i.toNat)
-          (fun J hJ => ?_) (fun J (k, i, ()) ml hi_inv ih => ?_)
+          (fun J hJ => ?_) (fun J ((k : BitVec 64), (i : BitVec 64), ()) ml hi_inv ih => ?_)
         · sym =>
             fsteps
             tactic =>
@@ -710,7 +653,7 @@ public theorem crp_bv64_combine_wp (Γ : Env)
           sym =>
             fsteps
             · ftactic =>
-                have hilt : i.toNat < n.toNat := by bv_omega
+                have hilt : i.toNat < n.toNat := hc
               fcall hScan using hml
               rename_i j hdr'' mem2 hhdr2Eq hij hjn hm0V hgrp
               ftactic =>
@@ -725,7 +668,7 @@ public theorem crp_bv64_combine_wp (Γ : Env)
               · tactic => omega
               · tactic =>
                   have hs0 : hdr''.getD 15 0#64 = 0#64 := by
-                    rw [← bv64_getElem_getD0 hdr'' (by omega) rfl]; bv_omega
+                    rw [← bv64_getElem_getD0 hdr'' (by omega) rfl]; exact hc
                   rw [hs0] at hgrpInv
                   have hwm2 := bv64WorkMem_of_ptrs hptrs hh2L hpL htmL htcL htm'L htc'L
                     hix'L' hix2'L' hu64 hu58 hsep2
@@ -734,16 +677,15 @@ public theorem crp_bv64_combine_wp (Γ : Env)
               · tactic => omega
               · tactic =>
                   rename_i _ pk1 hpk1 _ _ m3 pk2 hpk2 _ _
-                  have hk_idx : (k * 8#64).toNat / 8 = k.toNat := bv64_mul8_div8 k (by omega)
                   have hm0g : hdr''[14]'(by omega) = hdr''.getD 14 0#64 :=
                     bv64_getElem_getD0 hdr'' (by omega) rfl
                   have hs0g : hdr''[15]'(by omega) = hdr''.getD 15 0#64 :=
                     bv64_getElem_getD0 hdr'' (by omega) rfl
                   have hpk1' : pk1 = tm'.set k.toNat (hdr''.getD 14 0#64) :=
-                    hpk1.trans (by rw [hm0g, hk_idx])
+                    hpk1.trans (by rw [hm0g])
                   have hpk2' : pk2 = tc'.set k.toNat (hdr''.getD 15 0#64) :=
-                    hpk2.trans (by rw [hs0g, hk_idx])
-                  have hk1 : (k + 1).toNat = k.toNat + 1 := by bv_omega
+                    hpk2.trans (by rw [hs0g])
+                  have hk1 : (k + 1).toNat = k.toNat + 1 := bv64_add1_toNat k (by omega)
                   have hwm3 : (Bv64WorkMem work unit.toNat hdr'' pool tmon tcoef pk1 pk2 ix' ix2' ⋆
                       R) m3 :=
                     bv64WorkMem_of_ptrs hptrs hh2L hpL htmL htcL (by rw [hpk1']; simp [htm'L])
@@ -758,7 +700,7 @@ public theorem crp_bv64_combine_wp (Γ : Env)
                   · rw [hk1, hpk1', hpk2']
                     exact bv64_combine_outer_emit (by omega) (by omega) houtDen hgrpInv
             · ftactic =>
-                have hieq : i.toNat = n.toNat := by bv_omega
+                have hieq : i.toNat = n.toNat := Nat.le_antisymm hile (Nat.not_lt.mp hc)
                 obtain ⟨hh'L, _, _, _, htm'L, htc'L, hix'L', hix2'L', _, _, hsepEnd⟩ :=
                   bv64WorkMem_to_ptrs hptrs hml
                 have hcopySep :
@@ -776,14 +718,7 @@ public theorem crp_bv64_combine_wp (Γ : Env)
                 refine hQ k hdr' tmon' tcoef' tm' tc' ix' ix2' mem3 hwmEnd hhdrEq (by omega)
                   htmpref htcpref ?_ ?_
                 · intro u hu
-                  have h1 : tmon'.getD (base.toNat + u) 0#64 = tm'.getD u 0#64 := by
-                    have he : ((tmon'.drop base.toNat).take k.toNat)[u]'(by
-                        simp [List.length_take, List.length_drop]; omega) =
-                        (tm'.take k.toNat)[u]'(by simp [List.length_take]; omega) := by congr 1
-                    simp only [List.getElem_take, List.getElem_drop] at he
-                    rw [← bv64_getElem_getD0 tmon' (by omega) rfl,
-                      ← bv64_getElem_getD0 tm' (by omega) rfl, he]
-                  rw [h1]; exact htmV u hu
+                  rw [getD_of_drop_take_eq htmcopy hu (by omega) (by omega)]; exact htmV u hu
                 · intro ctx
                   have hpsEq : polySlice tmon' tcoef' base.toNat k.toNat =
                       polySlice tm' tc' 0 k.toNat := by
@@ -798,66 +733,6 @@ public theorem crp_bv64_combine_wp (Γ : Env)
                   simpa [gatherTerms, polyDenA] using h
 
 /-! ## 4. `crp_bv64_op_neg_wp` & `crp_bv64_op_addsub_wp` -/
-
-private theorem bv64_polySlice_eq_of_getD {tm1 tc1 tm2 tc2 : List (BitVec 64)}
-    {b1 b2 len : Nat}
-    (hb1m : b1 + len ≤ tm1.length) (hb1c : b1 + len ≤ tc1.length)
-    (hb2m : b2 + len ≤ tm2.length) (hb2c : b2 + len ≤ tc2.length)
-    (hm : ∀ u < len, tm1.getD (b1 + u) 0#64 = tm2.getD (b2 + u) 0#64)
-    (hc : ∀ u < len, tc1.getD (b1 + u) 0#64 = tc2.getD (b2 + u) 0#64) :
-    polySlice tm1 tc1 b1 len = polySlice tm2 tc2 b2 len := by
-  apply List.ext_getElem
-  · rw [polySlice_length _ _ _ _ hb1m hb1c, polySlice_length _ _ _ _ hb2m hb2c]
-  · intro i hi1 hi2
-    have hlt : i < len := by rw [polySlice_length _ _ _ _ hb1m hb1c] at hi1; exact hi1
-    rw [polySlice_getElem _ _ _ _ i hlt hb1m hb1c, polySlice_getElem _ _ _ _ i hlt hb2m hb2c]
-    rw [bv64_getElem_getD0 tm1 (by omega) rfl, bv64_getElem_getD0 tc1 (by omega) rfl,
-      bv64_getElem_getD0 tm2 (by omega) rfl, bv64_getElem_getD0 tc2 (by omega) rfl,
-      hm i hlt, hc i hlt]
-
-private theorem bv64_polySlice_neg_of_getD {tm1 tc1 tm2 tc2 : List (BitVec 64)}
-    {b1 b2 len : Nat}
-    (hb1m : b1 + len ≤ tm1.length) (hb1c : b1 + len ≤ tc1.length)
-    (hb2m : b2 + len ≤ tm2.length) (hb2c : b2 + len ≤ tc2.length)
-    (hm : ∀ u < len, tm1.getD (b1 + u) 0#64 = tm2.getD (b2 + u) 0#64)
-    (hc : ∀ u < len, tc1.getD (b1 + u) 0#64 = 0#64 - tc2.getD (b2 + u) 0#64) :
-    polySlice tm1 tc1 b1 len =
-      (polySlice tm2 tc2 b2 len).map (fun t => (t.1, -t.2)) := by
-  apply List.ext_getElem
-  · rw [polySlice_length _ _ _ _ hb1m hb1c, List.length_map, polySlice_length _ _ _ _ hb2m hb2c]
-  · intro i hi1 hi2
-    have hlt : i < len := by rw [polySlice_length _ _ _ _ hb1m hb1c] at hi1; exact hi1
-    rw [polySlice_getElem _ _ _ _ i hlt hb1m hb1c, List.getElem_map,
-      polySlice_getElem _ _ _ _ i hlt hb2m hb2c]
-    rw [bv64_getElem_getD0 tm1 (by omega) rfl, bv64_getElem_getD0 tc1 (by omega) rfl,
-      bv64_getElem_getD0 tm2 (by omega) rfl, bv64_getElem_getD0 tc2 (by omega) rfl,
-      hm i hlt, hc i hlt]
-    simp
-
-private theorem bv64_polySlice_split {tm tc : List (BitVec 64)} {b n1 n2 : Nat}
-    (hm : b + (n1 + n2) ≤ tm.length) (hc : b + (n1 + n2) ≤ tc.length) :
-    polySlice tm tc b (n1 + n2) =
-      polySlice tm tc b n1 ++ polySlice tm tc (b + n1) n2 := by
-  apply List.ext_getElem
-  · rw [polySlice_length _ _ _ _ hm hc, List.length_append,
-      polySlice_length _ _ _ _ (by omega) (by omega),
-      polySlice_length _ _ _ _ (by omega) (by omega)]
-  · intro i hi1 hi2
-    have hlt : i < n1 + n2 := by rw [polySlice_length _ _ _ _ hm hc] at hi1; exact hi1
-    rw [polySlice_getElem _ _ _ _ i hlt hm hc]
-    have hl1 : (polySlice tm tc b n1).length = n1 :=
-      polySlice_length _ _ _ _ (by omega) (by omega)
-    by_cases h1 : i < n1
-    · rw [List.getElem_append_left (by omega), polySlice_getElem _ _ _ _ i h1 (by omega) (by omega)]
-    · rw [List.getElem_append_right (by omega)]
-      simp only [hl1]
-      rw [polySlice_getElem _ _ _ _ (i - n1) (by omega) (by omega) (by omega)]
-      congr 1 <;> congr 1 <;> omega
-
-private theorem bv64_band_ideal_eq1 {a b : BitVec 64}
-    (ha : a = 0#64 ∨ a = 1#64) (hb : b = 0#64 ∨ b = 1#64) :
-    (a &&& b = 0#64 ∨ a &&& b = 1#64) ∧ (a &&& b = 1#64 ↔ a = 1#64 ∧ b = 1#64) := by
-  rcases ha with rfl | rfl <;> rcases hb with rfl | rfl <;> decide
 
 /-- Pure postcondition assembly for `crp_bv64_op_neg`. -/
 private theorem bv64_op_neg_post {unit : Nat} {hdr pool tmon tcoef tm' tc' : List (BitVec 64)}
@@ -896,115 +771,78 @@ private theorem bv64_op_neg_post {unit : Nat} {hdr pool tmon tcoef tm' tc' : Lis
   have habnd : abase.toNat + alen.toNat ≤ ttop.toNat := by
     rw [habEq, halEq, httEq]
     exact (hwf.2.2.2.2.2.2.2.2.1 ((hdr.getD 2 0#64).toNat - 1) (by omega)).1
-  have htt1 : (ttop + alen).toNat = ttop.toNat + alen.toNat := by bv_omega
-  have hg1 : pk3.getD 1 0#64 = ttop + alen := by
-    dsimp only [pk3]
-    rw [bv64_getD_set_ne _ _ _ _ (by omega), bv64_getD_set_ne _ _ _ _ (by omega),
-      bv64_getD_set_self _ _ _ (by omega)]
-  have hgOth : ∀ u, u ≠ 1 → u ≠ 64 + ((hdr.getD 2 0#64).toNat - 1) →
-      u ≠ 128 + ((hdr.getD 2 0#64).toNat - 1) →
-      pk3.getD u 0#64 = hdr.getD u 0#64 := fun u h1 h2 h3 => by
-    dsimp only [pk3]
-    rw [bv64_getD_set_ne _ _ _ _ (by omega), bv64_getD_set_ne _ _ _ _ (by omega),
-      bv64_getD_set_ne _ _ _ _ (by omega)]
-  have hgTopB : pk3.getD (64 + ((hdr.getD 2 0#64).toNat - 1)) 0#64 = ttop := by
-    dsimp only [pk3]
-    rw [bv64_getD_set_ne _ _ _ _ (by omega),
-      bv64_getD_set_self _ _ _ (by simp only [List.length_set, hhL]; omega)]
-  have hgTopL : pk3.getD (128 + ((hdr.getD 2 0#64).toNat - 1)) 0#64 = alen := by
-    dsimp only [pk3]
-    rw [bv64_getD_set_self _ _ _ (by simp only [List.length_set, hhL]; omega)]
-  have hext : Bv64Extends hdr pool tmon tcoef pk3 pool tm' tc' := by
-    refine ⟨by rw [hgOth 0 (by omega) (by omega) (by omega)]; exact Nat.le_refl _,
-      by rw [hg1, htt1, httEq]; omega, rfl,
+  have htt1 : (ttop + alen).toNat = ttop.toNat + alen.toNat := bv64_add_toNat ttop alen (by omega)
+  obtain ⟨⟨hg0, hg3, hg4, hgHyp, hgStp⟩, _, hg1, hg2, hgTopB, hgTopL, hgIdAll, hgStkLt⟩ :=
+    hdr_set3_neg_slots (hdr := hdr) (sp1 := (hdr.getD 2 0#64).toNat - 1)
+      (v1 := ttop + alen) (v2 := ttop) (v3 := alen) hhL (by omega) (fun _ _ => rfl)
+  have hext : Bv64Extends hdr pool tmon tcoef pk3 pool tm' tc' :=
+    ⟨by rw [hg0]; exact Nat.le_refl _, by rw [hg1, htt1, httEq]; omega, rfl,
       by rw [← httEq]; exact htmpref, by rw [← httEq]; exact htcpref,
-      by rw [hgOth 3 (by omega) (by omega) (by omega)],
-      by rw [hgOth 4 (by omega) (by omega) (by omega)]; exact Nat.le_refl _,
-      fun h hh => ⟨hgOth (256 + h) (by omega) (by omega) (by omega),
-        hgOth (512 + h) (by omega) (by omega) (by omega)⟩,
-      fun t ht => ⟨hgOth (768 + t) (by omega) (by omega) (by omega),
-        hgOth (1280 + t) (by omega) (by omega) (by omega)⟩⟩
+      hg3, by rw [hg4]; exact Nat.le_refl _, fun h _ => hgHyp h, fun t _ => hgStp t⟩
   have hwf' : Bv64StateWf unit pk3 pool tm' tc' := by
     rcases hwf with ⟨hm1, hmle, hp0, _, hsp, hnh, hns, hmV, hstk, hhyp, hstp⟩
-    refine ⟨by rw [hgOth 0 (by omega) (by omega) (by omega)]; exact hm1,
-      by rw [hgOth 0 (by omega) (by omega) (by omega)]; exact hmle, hp0,
-      by rw [hg1, htt1]; exact hfit,
-      by rw [hgOth 2 (by omega) (by omega) (by omega)]; exact hsp,
-      by rw [hgOth 3 (by omega) (by omega) (by omega)]; exact hnh,
-      by rw [hgOth 4 (by omega) (by omega) (by omega)]; exact hns, ?_, ?_, ?_, ?_⟩
+    refine ⟨by rw [hg0]; exact hm1, by rw [hg0]; exact hmle, hp0,
+      by rw [hg1, htt1]; exact hfit, by rw [hg2]; exact hsp, by rw [hg3]; exact hnh,
+      by rw [hg4]; exact hns, ?_, ?_, ?_, ?_⟩
     · intro k hk
-      rw [hgOth 0 (by omega) (by omega) (by omega)]
-      rw [hg1, htt1] at hk
+      rw [hg0]; rw [hg1, htt1] at hk
       by_cases hkt : k < ttop.toNat
-      · have h1 : (tm'.take ttop.toNat)[k]'(by simp [List.length_take]; omega) =
-            (tmon.take ttop.toNat)[k]'(by simp [List.length_take]; omega) := by congr 1
-        simp only [List.getElem_take] at h1
-        rw [← bv64_getElem_getD0 tm' (by omega) rfl, h1, bv64_getElem_getD0 tmon (by omega) rfl]
+      · rw [← bv64_getElem_getD0 tm' (by omega) rfl,
+          getElem_of_take_eq htmpref rfl hkt (by omega) (by omega)]
         exact hmV k (by rw [← httEq]; exact hkt)
       · have hku : k - ttop.toNat < alen.toNat := by omega
         have hkeq : ttop.toNat + (k - ttop.toNat) = k := by omega
         rw [← hkeq, (hneg (k - ttop.toNat) hku).1]
         exact hmV (abase.toNat + (k - ttop.toNat)) (by rw [← httEq]; omega)
     · intro s hs
-      rw [hgOth 2 (by omega) (by omega) (by omega)] at hs
-      rw [hg1, htt1, hgOth (192 + s) (by omega) (by omega) (by omega)]
+      rw [hg2] at hs; rw [hg1, htt1, hgIdAll s (by omega)]
       by_cases hlt : s < (hdr.getD 2 0#64).toNat - 1
-      · rw [hgOth (64 + s) (by omega) (by omega) (by omega),
-          hgOth (128 + s) (by omega) (by omega) (by omega)]
+      · obtain ⟨hs1, hs2, _⟩ := hgStkLt s hlt
+        rw [hs1, hs2]
         have ⟨hb, hi⟩ := hstk s hs
         exact ⟨by rw [httEq]; omega, hi⟩
       · have hse : s = (hdr.getD 2 0#64).toNat - 1 := by omega
         subst hse; rw [hgTopB, hgTopL]
         exact ⟨Nat.le_refl _, (hstk _ hs).2⟩
     · intro h hh
-      rw [hgOth 3 (by omega) (by omega) (by omega)] at hh
-      rw [hg1, htt1, hgOth (256 + h) (by omega) (by omega) (by omega),
-        hgOth (512 + h) (by omega) (by omega) (by omega)]
-      have := hhyp h hh; rw [httEq]; omega
+      rw [hg3] at hh; obtain ⟨h1, h2⟩ := hgHyp h
+      rw [hg1, htt1, h1, h2]; have := hhyp h hh; rw [httEq]; omega
     · intro t ht
-      rw [hgOth 4 (by omega) (by omega) (by omega)] at ht
-      rw [hg1, htt1, hgOth (768 + t) (by omega) (by omega) (by omega),
-        hgOth (1280 + t) (by omega) (by omega) (by omega)]
-      have := hstp t ht; rw [httEq]; omega
+      rw [hg4] at ht; obtain ⟨t1, t2⟩ := hgStp t
+      rw [hg1, htt1, t1, t2]; have := hstp t ht; rw [httEq]; omega
   have htopDen : ∀ ctx : Context (BitVec 64),
       bv64StkDen ctx pk3 pool tm' tc' ((hdr.getD 2 0#64).toNat - 1) =
         - bv64StkDen ctx hdr pool tmon tcoef ((hdr.getD 2 0#64).toNat - 1) := by
     intro ctx
     unfold bv64StkDen
     rw [hgTopB, hgTopL, ← habEq, ← halEq]
-    have hps := bv64_polySlice_neg_of_getD (by omega) (by omega) (by omega) (by omega)
+    have hps := polySlice_neg_of_getD (by omega) (by omega) (by omega) (by omega)
       (fun u hu => (hneg u hu).1) (fun u hu => (hneg u hu).2)
     rw [hps, polyDenA_neg]
   have hideal' : Bv64IdealSound pk3 pool tm' tc' := by
     intro ctx hhyps
     have hhyps0 : ∀ h < (hdr.getD 3 0#64).toNat,
         bv64HypDen ctx hdr pool tmon tcoef h = 0#64 := fun h hh => by
-      have h1 := hhyps h (by rw [hgOth 3 (by omega) (by omega) (by omega)]; exact hh)
+      have h1 := hhyps h (by rw [hg3]; exact hh)
       rwa [bv64Extends_hypDen hwf hpL hpL htmL htm'L htcL htc'L hext hwf' hh ctx] at h1
     have ⟨hstk0, hstp0⟩ := hideal ctx hhyps0
     refine ⟨fun s hs hid => ?_, fun t ht => ?_⟩
-    · rw [hgOth 2 (by omega) (by omega) (by omega)] at hs
-      rw [hgOth (192 + s) (by omega) (by omega) (by omega)] at hid
+    · rw [hg2] at hs; rw [hgIdAll s (by omega)] at hid
       by_cases hlt : s < (hdr.getD 2 0#64).toNat - 1
-      · rw [bv64Extends_stkDen hwf hpL hpL htmL htm'L htcL htc'L hext hwf' hs
-          (hgOth (64 + s) (by omega) (by omega) (by omega))
-          (hgOth (128 + s) (by omega) (by omega) (by omega)) ctx]
+      · obtain ⟨hs1, hs2, _⟩ := hgStkLt s hlt
+        rw [bv64Extends_stkDen hwf hpL hpL htmL htm'L htcL htc'L hext hwf' hs hs1 hs2 ctx]
         exact hstk0 s hs hid
       · have hse : s = (hdr.getD 2 0#64).toNat - 1 := by omega
         subst hse; rw [htopDen ctx, hstk0 _ hs hid]; decide
-    · rw [hgOth 4 (by omega) (by omega) (by omega)] at ht
+    · rw [hg4] at ht
       rw [bv64Extends_stepDen hwf hpL hpL htmL htm'L htcL htc'L hext hwf' ht ctx]
       exact hstp0 t ht
-  exact ⟨hwf', hideal', hext, hgOth 2 (by omega) (by omega) (by omega),
-    hgOth 4 (by omega) (by omega) (by omega),
-    fun s hs => ⟨hgOth (64 + s) (by omega) (by omega) (by omega),
-      hgOth (128 + s) (by omega) (by omega) (by omega),
-      hgOth (192 + s) (by omega) (by omega) (by omega)⟩, htopDen⟩
+  exact ⟨hwf', hideal', hext, hg2, hg4, hgStkLt, htopDen⟩
 
 /-- `crp_bv64_op_neg` satisfies `bv64OpNegSpec`. -/
 public theorem crp_bv64_op_neg_wp (Γ : Env) :
     ∀ xs m Q X, bv64OpNegSpec xs m Q X → Func.wp Γ crp_bv64_op_neg_body xs m Q X := by
-  rintro ⟨work, unit, ⟨⟩⟩ mem Q X
+  rintro ⟨(work : BitVec 64), (unit : BitVec 64), ⟨⟩⟩ mem Q X
     ⟨hdr, pool, tmon, tcoef, tmpMon, tmpCoef, ix, ix2, R, hm, hwf, hideal, hQ⟩
   obtain ⟨hhL, hpL, htmL, htcL, htmpML, htmpCL, hixL, hix2L, hu64, hu58, hsep⟩ :=
     bv64WorkMem_to_sep hm
@@ -1013,54 +851,39 @@ public theorem crp_bv64_op_neg_wp (Γ : Env) :
   have hspLe0 : (hdr[2]'(by omega)).toNat ≤ 64 := by
     rw [bv64_getElem_getD0 hdr (by omega) rfl]; exact hwf.2.2.2.2.1
   unfold Func.wp crp_bv64_op_neg_body
+  dsimp only
   sym =>
     fsteps_nogrp
     · tactic => exact hQ 0#64 hdr tmon tcoef mem hm (fun h => absurd rfl h)
     · tactic => exact hQ 0#64 hdr tmon tcoef mem hm (fun h => absurd rfl h)
-    · ftactic =>
+    · tactic =>
         rename_i hcSp
         have hspEq0 : hdr[2]'(by omega) = hdr.getD 2 0#64 :=
           bv64_getElem_getD0 hdr (by omega) rfl
         have hsp1 : 1 ≤ (hdr.getD 2 0#64).toNat := by
-          have h1 : hdr[16 / 8]'(by omega) = hdr.getD 2 0#64 :=
-              bv64_getElem_getD0 hdr (by omega) rfl
-          rw [h1] at hcSp; change ¬(hdr.getD 2 0#64).toNat < 1 at hcSp; omega
+          rw [hspEq0] at hcSp; change ¬(hdr.getD 2 0#64).toNat < 1 at hcSp; omega
         have hspLe : (hdr.getD 2 0#64).toNat ≤ 64 := hwf.2.2.2.2.1
         have httopLe : (hdr.getD 1 0#64).toNat ≤ unit.toNat := hwf.2.2.2.1
-        have hidxA0 : ((64#64 + hdr[2]'(by omega) - 1#64) * 8#64).toNat / 8 =
-            64 + ((hdr.getD 2 0#64).toNat - 1) := by
-          rw [hspEq0]; exact bv64_slot_idx 64 1 _ (by omega) hsp1 hspLe
-        have hidxL0 : ((128#64 + hdr[2]'(by omega) - 1#64) * 8#64).toNat / 8 =
-            128 + ((hdr.getD 2 0#64).toNat - 1) := by
-          rw [hspEq0]; exact bv64_slot_idx 128 1 _ (by omega) hsp1 hspLe
-        have hfit0 : (hdr[8 / 8]'(by omega)).toNat +
-            (hdr[((128#64 + hdr[2]'(by omega) - 1#64) * 8#64).toNat / 8]'(by
-              rw [hidxL0]; omega)).toNat ≤ unit.toNat := by
-          have htt0 : (hdr[8 / 8]'(by omega)).toNat ≤ unit.toNat := by
+        have h63_0 : (hdr[2]'(by omega)).toNat + 63 = 64 + ((hdr.getD 2 0#64).toNat - 1) := by
+          rw [hspEq0]; omega
+        have h127_0 : (hdr[2]'(by omega)).toNat + 127 = 128 + ((hdr.getD 2 0#64).toNat - 1) := by
+          rw [hspEq0]; omega
+        have hfit0 : (hdr[1]'(by omega)).toNat +
+            (hdr[(hdr[2]'(by omega)).toNat + 127]'(by omega)).toNat ≤ unit.toNat := by
+          have htt0 : (hdr[1]'(by omega)).toNat ≤ unit.toNat := by
             rw [bv64_getElem_getD0 hdr (by omega) rfl]; exact httopLe
-          have heqIdx : (2 ^ 64 - 1 % 2 ^ 64 + (128 + (hdr[2]'(by omega)).toNat)) % 2 ^ 64 *
-              (8 % 2 ^ 64) % 2 ^ 64 / 8 =
-              ((128#64 + hdr[2]'(by omega) - 1#64) * 8#64).toNat / 8 := by
-            rw [hidxL0, hspEq0]; omega
-          simp only [heqIdx] at hc; omega
-        generalize habV : hdr[((64#64 + hdr[2]'(by omega) - 1#64) * 8#64).toNat / 8]'(by
-            rw [hidxA0]; omega) = abase
-        generalize halV : hdr[((128#64 + hdr[2]'(by omega) - 1#64) * 8#64).toNat / 8]'(by
-            rw [hidxL0]; omega) = alen at hfit0 ⊢
-        generalize httV : hdr[8 / 8]'(by omega) = ttop at hfit0 ⊢
-        generalize hspV : hdr[16 / 8]'(by omega) = sp
-        have hspEq : sp = hdr.getD 2 0#64 :=
-          hspV.symm.trans (bv64_getElem_getD0 hdr (by omega) rfl)
-        have hidxA : ((64#64 + sp - 1#64) * 8#64).toNat / 8 =
-            64 + ((hdr.getD 2 0#64).toNat - 1) := by
-          rw [hspEq]; exact bv64_slot_idx 64 1 _ (by omega) hsp1 hspLe
-        have hidxL : ((128#64 + sp - 1#64) * 8#64).toNat / 8 =
-            128 + ((hdr.getD 2 0#64).toNat - 1) := by
-          rw [hspEq]; exact bv64_slot_idx 128 1 _ (by omega) hsp1 hspLe
+          omega
+        generalize habV : hdr[(hdr[2]'(by omega)).toNat + 63]'(by omega) = abase
+        generalize halV : hdr[(hdr[2]'(by omega)).toNat + 127]'(by omega) = alen at hfit0 ⊢
+        generalize httV : hdr[1]'(by omega) = ttop at hfit0 ⊢
+        generalize hspV : hdr[2]'(by omega) = sp
+        have hspEq : sp = hdr.getD 2 0#64 := hspV.symm.trans hspEq0
+        have hspLeL : sp.toNat ≤ 64 := by rw [hspEq]; exact hspLe
+        have hsp1L : 1 ≤ sp.toNat := by rw [hspEq]; exact hsp1
         have habEq : abase = hdr.getD (64 + ((hdr.getD 2 0#64).toNat - 1)) 0#64 :=
-          habV.symm.trans (bv64_getElem_getD0 hdr (by rw [hidxA0]; omega) hidxA0)
+          habV.symm.trans (bv64_getElem_getD0 hdr (by omega) h63_0)
         have halEq : alen = hdr.getD (128 + ((hdr.getD 2 0#64).toNat - 1)) 0#64 :=
-          halV.symm.trans (bv64_getElem_getD0 hdr (by rw [hidxL0]; omega) hidxL0)
+          halV.symm.trans (bv64_getElem_getD0 hdr (by omega) h127_0)
         have httEq : ttop = hdr.getD 1 0#64 :=
           httV.symm.trans (bv64_getElem_getD0 hdr (by omega) rfl)
         have habnd : abase.toNat + alen.toNat ≤ ttop.toNat := by
@@ -1079,7 +902,7 @@ public theorem crp_bv64_op_neg_wp (Γ : Env) :
         generalize hpP : work + 2048 * 8 = pP at hsep ⊢
         have hptrs : Bv64PtrsEq work unit pP pTM pTC pTmpM pTmpC pIx pIx2 :=
           ⟨hpP.symm, hpTM.symm, hpTC.symm, hpTmpM.symm, hpTmpC.symm, hpIx.symm, hpIx2.symm⟩
-        clear hpP hpTM hpTC hpTmpM hpTmpC hpIx hpIx2 hm hspV hspEq0 hidxA0 hidxL0
+        clear hpP hpTM hpTC hpTmpM hpTmpC hpIx hpIx2 hm hspV hspEq0 h63_0 h127_0
           habV halV httV hcSp hc hspLe0
         refine wp_loop_inv (ts := [i64])
           (fun (i, ()) ml =>
@@ -1095,7 +918,7 @@ public theorem crp_bv64_op_neg_wp (Γ : Env) :
                 tm'.getD (ttop.toNat + u) 0#64 = tmon.getD (abase.toNat + u) 0#64 ∧
                 tc'.getD (ttop.toNat + u) 0#64 = 0#64 - tcoef.getD (abase.toNat + u) 0#64))
           (fun (i, ()) _ => alen.toNat - i.toNat)
-          (fun J hJ => ?_) (fun J (i, ()) ml hi_inv ih => ?_)
+          (fun J hJ => ?_) (fun J ((i : BitVec 64), ()) ml hi_inv ih => ?_)
         · sym =>
             fsteps
             tactic =>
@@ -1105,38 +928,20 @@ public theorem crp_bv64_op_neg_wp (Γ : Env) :
           clear hsep
           sym =>
             fsteps
-            · tactic =>
-                have : (i + 1).toNat = i.toNat + 1 := bv64_add1_toNat i (by omega)
-                omega
+            · tactic => exact bv64_dec_measure hc
             · tactic =>
                 rename_i _ pk1 hpk1 _ _ m2 pk2 hpk2 _ _
-                have hilt : i.toNat < alen.toNat := by omega
-                have hsrc : ((abase + i) * 8#64).toNat / 8 = abase.toNat + i.toNat :=
-                  bv64_add_mul8_div8 abase i (by omega)
-                have hdst : ((ttop + i) * 8#64).toNat / 8 = ttop.toNat + i.toNat :=
-                  bv64_add_mul8_div8 ttop i (by omega)
-                have hsrcM : tm'[((abase + i) * 8#64).toNat / 8]'(by omega) =
-                    tmon.getD (abase.toNat + i.toNat) 0#64 := by
-                  have h1 : (tm'.take ttop.toNat)[abase.toNat + i.toNat]'(by
-                      simp [List.length_take]; omega) =
-                      (tmon.take ttop.toNat)[abase.toNat + i.toNat]'(by
-                        simp [List.length_take]; omega) := by congr 1
-                  simp only [List.getElem_take] at h1
-                  rw [← bv64_getElem_getD0 tmon (by omega) rfl, ← h1]; congr 1
-                have hsrcC : tc'[((abase + i) * 8#64).toNat / 8]'(by omega) =
-                    tcoef.getD (abase.toNat + i.toNat) 0#64 := by
-                  have h1 : (tc'.take ttop.toNat)[abase.toNat + i.toNat]'(by
-                      simp [List.length_take]; omega) =
-                      (tcoef.take ttop.toNat)[abase.toNat + i.toNat]'(by
-                        simp [List.length_take]; omega) := by congr 1
-                  simp only [List.getElem_take] at h1
-                  rw [← bv64_getElem_getD0 tcoef (by omega) rfl, ← h1]; congr 1
+                have hilt : i.toNat < alen.toNat := hc
+                have hsrcM : tm'[abase.toNat + i.toNat]'(by omega) =
+                    tmon.getD (abase.toNat + i.toNat) 0#64 :=
+                  getElem_of_take_eq htmpref rfl (by omega) (by omega) (by omega)
+                have hsrcC : tc'[abase.toNat + i.toNat]'(by omega) =
+                    tcoef.getD (abase.toNat + i.toNat) 0#64 :=
+                  getElem_of_take_eq htcpref rfl (by omega) (by omega) (by omega)
                 have hpk1' : pk1 = tm'.set (ttop.toNat + i.toNat)
-                    (tmon.getD (abase.toNat + i.toNat) 0#64) :=
-                  hpk1.trans (by rw [hdst, hsrcM])
+                    (tmon.getD (abase.toNat + i.toNat) 0#64) := by rw [hpk1, hsrcM]
                 have hpk2' : pk2 = tc'.set (ttop.toNat + i.toNat)
-                    (0#64 - tcoef.getD (abase.toNat + i.toNat) 0#64) :=
-                  hpk2.trans (by rw [hdst, hsrcC])
+                    (0#64 - tcoef.getD (abase.toNat + i.toNat) 0#64) := by rw [hpk2, hsrcC]
                 have hi1 : (i + 1).toNat = i.toNat + 1 := bv64_add1_toNat i (by omega)
                 refine ⟨pk1, pk2, by rw [hpk1']; simp [htm'L], by rw [hpk2']; simp [htc'L],
                   by framecalc, by omega,
@@ -1155,10 +960,14 @@ public theorem crp_bv64_op_neg_wp (Γ : Env) :
                 rename_i _ pk1 hpk1 _ _ _ pk2 hpk2 _ _ m3 pk3 hpk3 _ _
                 have hieq : i.toNat = alen.toNat := by omega
                 rw [hieq] at hneg
+                have h63 : sp.toNat + 63 = 64 + ((hdr.getD 2 0#64).toNat - 1) := by
+                  rw [hspEq]; omega
+                have h127 : sp.toNat + 127 = 128 + ((hdr.getD 2 0#64).toNat - 1) := by
+                  rw [hspEq]; omega
                 have hpk3' : pk3 = ((hdr.set 1 (ttop + alen)).set
                     (64 + ((hdr.getD 2 0#64).toNat - 1)) ttop).set
                     (128 + ((hdr.getD 2 0#64).toNat - 1)) alen := by
-                  rw [hpk3, hpk2, hpk1, hidxA, hidxL]
+                  rw [hpk3, hpk2, hpk1, h63, h127]
                 have hwm3 : (Bv64WorkMem work unit.toNat pk3 pool tm' tc' tmpMon tmpCoef ix ix2 ⋆
                     R) m3 :=
                   bv64WorkMem_of_ptrs hptrs (by rw [hpk3']; simp [hhL]) hpL htm'L htc'L htmpML
@@ -1233,80 +1042,32 @@ private theorem bv64_op_addsub_post {unit : Nat}
   have hbInfo := hwf.2.2.2.2.2.2.2.2.1 ((hdr.getD 2 0#64).toNat - 1) (by omega)
   have habnd : abase.toNat + alen.toNat ≤ ttop.toNat := by rw [habEq, halEq, httEq]; exact haInfo.1
   have hbbnd : bbase.toNat + blen.toNat ≤ ttop.toNat := by rw [hbbEq, hblEq, httEq]; exact hbInfo.1
-  have habLen : (alen + blen).toNat = alen.toNat + blen.toNat := by bv_omega
-  have httNew : (ttop + k).toNat = ttop.toNat + k.toNat := by bv_omega
-  have hg1 : pk5.getD 1 0#64 = ttop + k := by
-    dsimp only [pk5]
-    rw [bv64_getD_set_ne _ _ _ _ (by omega), bv64_getD_set_ne _ _ _ _ (by omega),
-      bv64_getD_set_ne _ _ _ _ (by omega), bv64_getD_set_ne _ _ _ _ (by omega),
-      bv64_getD_set_self _ _ _ (by omega)]
-  have hg2 : pk5.getD 2 0#64 = hdr.getD 2 0#64 - 1#64 := by
-    dsimp only [pk5]
-    rw [bv64_getD_set_ne _ _ _ _ (by omega), bv64_getD_set_ne _ _ _ _ (by omega),
-      bv64_getD_set_ne _ _ _ _ (by omega),
-      bv64_getD_set_self _ _ _ (by simp only [List.length_set, hh'L]; omega)]
-  have hgTopB : pk5.getD (64 + ((hdr.getD 2 0#64).toNat - 2)) 0#64 = ttop := by
-    dsimp only [pk5]
-    rw [bv64_getD_set_ne _ _ _ _ (by omega), bv64_getD_set_ne _ _ _ _ (by omega),
-      bv64_getD_set_self _ _ _ (by simp only [List.length_set, hh'L]; omega)]
-  have hgTopL : pk5.getD (128 + ((hdr.getD 2 0#64).toNat - 2)) 0#64 = k := by
-    dsimp only [pk5]
-    rw [bv64_getD_set_ne _ _ _ _ (by omega),
-      bv64_getD_set_self _ _ _ (by simp only [List.length_set, hh'L]; omega)]
-  have hgTopI : pk5.getD (192 + ((hdr.getD 2 0#64).toNat - 2)) 0#64 = aid &&& bid := by
-    dsimp only [pk5]
-    rw [bv64_getD_set_self _ _ _ (by simp only [List.length_set, hh'L]; omega)]
-  have hgOth : ∀ u, u ≠ 1 → u ≠ 2 → u ≠ 14 → u ≠ 15 →
-      u ≠ 64 + ((hdr.getD 2 0#64).toNat - 2) → u ≠ 128 + ((hdr.getD 2 0#64).toNat - 2) →
-      u ≠ 192 + ((hdr.getD 2 0#64).toNat - 2) →
-      pk5.getD u 0#64 = hdr.getD u 0#64 := fun u h1 h2 h14 h15 h3 h4 h5 => by
-    dsimp only [pk5]
-    rw [bv64_getD_set_ne _ _ _ _ (by omega), bv64_getD_set_ne _ _ _ _ (by omega),
-      bv64_getD_set_ne _ _ _ _ (by omega), bv64_getD_set_ne _ _ _ _ (by omega),
-      bv64_getD_set_ne _ _ _ _ (by omega), hhdr'Eq u h14 h15]
-  have hspNew : (pk5.getD 2 0#64).toNat = (hdr.getD 2 0#64).toNat - 1 := by rw [hg2]; bv_omega
-  have hext : Bv64Extends hdr pool tmon tcoef pk5 pool tmon' tcoef' := by
-    refine ⟨by
-          rw [hgOth 0 (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-          (by omega)]; exact Nat.le_refl _,
-      by rw [hg1, httNew, httEq]; omega, rfl,
+  have habLen : (alen + blen).toNat = alen.toNat + blen.toNat := bv64_add_toNat alen blen (by omega)
+  have httNew : (ttop + k).toNat = ttop.toNat + k.toNat := bv64_add_toNat ttop k (by omega)
+  obtain ⟨⟨hg0, hg3, hg4, hgHyp, hgStp⟩, _, hg1, hg2, hgTopB, hgTopL, hgTopI, hgStkLt⟩ :=
+    hdr_set5_addsub_slots (hdr := hdr) (sp2 := (hdr.getD 2 0#64).toNat - 2)
+      (v1 := ttop + k) (v2 := hdr.getD 2 0#64 - 1#64)
+      (v3 := ttop) (v4 := k) (v5 := aid &&& bid) hh'L (by omega)
+      (fun u _ _ _ h14 h15 => hhdr'Eq u h14 h15)
+  have hspNew : (pk5.getD 2 0#64).toNat = (hdr.getD 2 0#64).toNat - 1 := by
+    rw [hg2]; exact bv64_sub_ofNat_toNat _ 1 (by omega)
+  have hext : Bv64Extends hdr pool tmon tcoef pk5 pool tmon' tcoef' :=
+    ⟨by rw [hg0]; exact Nat.le_refl _, by rw [hg1, httNew, httEq]; omega, rfl,
       by rw [← httEq]; exact htmPrefAll, by rw [← httEq]; exact htcPrefAll,
-      by rw [hgOth 3 (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-          (by omega)],
-      by rw [hgOth 4 (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-          (by omega)]; exact Nat.le_refl _,
-      fun h hh => ⟨hgOth (256 + h) (by omega) (by omega) (by omega) (by omega) (by omega)
-          (by omega) (by omega),
-        hgOth (512 + h) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-          (by omega)⟩,
-      fun t ht => ⟨hgOth (768 + t) (by omega) (by omega) (by omega) (by omega) (by omega)
-          (by omega) (by omega),
-        hgOth (1280 + t) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-          (by omega)⟩⟩
+      hg3, by rw [hg4]; exact Nat.le_refl _, fun h _ => hgHyp h, fun t _ => hgStp t⟩
   have haid01 : aid = 0#64 ∨ aid = 1#64 := by rw [haiEq]; exact haInfo.2
   have hbid01 : bid = 0#64 ∨ bid = 1#64 := by rw [hbiEq]; exact hbInfo.2
   have hband := bv64_band_ideal_eq1 haid01 hbid01
   have hwf' : Bv64StateWf unit pk5 pool tmon' tcoef' := by
     rcases hwf with ⟨hm1, hmle, hp0, _, hsp, hnh, hns, hmV, hstk, hhyp, hstp⟩
-    refine ⟨by
-          rw [hgOth 0 (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-          (by omega)]; exact hm1,
-      by rw [hgOth 0 (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-          (by omega)]; exact hmle, hp0,
-      by rw [hg1, httNew]; omega,
-      by rw [hspNew]; omega,
-      by rw [hgOth 3 (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-          (by omega)]; exact hnh,
-      by rw [hgOth 4 (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-          (by omega)]; exact hns, ?_, ?_, ?_, ?_⟩
+    refine ⟨by rw [hg0]; exact hm1, by rw [hg0]; exact hmle, hp0,
+      by rw [hg1, httNew]; omega, by rw [hspNew]; omega,
+      by rw [hg3]; exact hnh, by rw [hg4]; exact hns, ?_, ?_, ?_, ?_⟩
     · intro u hu
-      rw [hgOth 0 (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)]
-      rw [hg1, httNew] at hu
+      rw [hg0]; rw [hg1, httNew] at hu
       by_cases hut : u < ttop.toNat
-      · have h1 : (tmon'.take ttop.toNat)[u]'(by simp [List.length_take]; omega) =
-            (tmon.take ttop.toNat)[u]'(by simp [List.length_take]; omega) := by congr 1
-        simp only [List.getElem_take] at h1
-        rw [← bv64_getElem_getD0 tmon' (by omega) rfl, h1, bv64_getElem_getD0 tmon (by omega) rfl]
+      · rw [← bv64_getElem_getD0 tmon' (by omega) rfl,
+          getElem_of_take_eq htmPrefAll rfl hut (by omega) (by omega)]
         exact hmV u (by rw [← httEq]; exact hut)
       · have h1 := hmonV3 (u - ttop.toNat) (by omega)
         have hue : ttop.toNat + (u - ttop.toNat) = u := by omega
@@ -1314,35 +1075,19 @@ private theorem bv64_op_addsub_post {unit : Nat}
     · intro s hs
       rw [hspNew] at hs; rw [hg1, httNew]
       by_cases hlt : s < (hdr.getD 2 0#64).toNat - 2
-      · rw [hgOth (64 + s) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-            (by omega),
-          hgOth (128 + s) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-            (by omega),
-          hgOth (192 + s) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-            (by omega)]
+      · obtain ⟨hs1, hs2, hs3⟩ := hgStkLt s hlt
+        rw [hs1, hs2, hs3]
         have ⟨hb, hi⟩ := hstk s (by omega)
         exact ⟨by rw [httEq]; omega, hi⟩
       · have hse : s = (hdr.getD 2 0#64).toNat - 2 := by omega
         subst hse; rw [hgTopB, hgTopL, hgTopI]
         exact ⟨Nat.le_refl _, hband.1⟩
     · intro h hh
-      rw [hgOth 3 (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-          (by omega)] at hh
-      rw [hg1, httNew,
-        hgOth (256 + h) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-            (by omega),
-        hgOth (512 + h) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-            (by omega)]
-      have := hhyp h hh; rw [httEq]; omega
+      rw [hg3] at hh; obtain ⟨h1, h2⟩ := hgHyp h
+      rw [hg1, httNew, h1, h2]; have := hhyp h hh; rw [httEq]; omega
     · intro t ht
-      rw [hgOth 4 (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-          (by omega)] at ht
-      rw [hg1, httNew,
-        hgOth (768 + t) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-            (by omega),
-        hgOth (1280 + t) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-            (by omega)]
-      have := hstp t ht; rw [httEq]; omega
+      rw [hg4] at ht; obtain ⟨t1, t2⟩ := hgStp t
+      rw [hg1, httNew, t1, t2]; have := hstp t ht; rw [httEq]; omega
   have htopDen : ∀ ctx : Context (BitVec 64),
       bv64StkDen ctx pk5 pool tmon' tcoef' ((hdr.getD 2 0#64).toNat - 2) =
         if neg_b ≠ 0#64 then
@@ -1354,39 +1099,30 @@ private theorem bv64_op_addsub_post {unit : Nat}
     intro ctx
     unfold bv64StkDen
     rw [hgTopB, hgTopL, ← habEq, ← halEq, ← hbbEq, ← hblEq, hcombDen ctx,
-      habLen, bv64_polySlice_split (by omega) (by omega), polyDenA_append]
+      habLen, polySlice_split tm2 tc2 ttop.toNat alen.toNat blen.toNat (by omega) (by omega),
+      polyDenA_append]
     have hpsA : polySlice tm2 tc2 ttop.toNat alen.toNat =
         polySlice tmon tcoef abase.toNat alen.toNat := by
-      apply bv64_polySlice_eq_of_getD (by omega) (by omega) (by omega) (by omega)
+      apply polySlice_eq_of_getD (by omega) (by omega) (by omega) (by omega)
       · intro u hu
-        have h1 : (tm2.take (ttop.toNat + alen.toNat))[ttop.toNat + u]'(by
-            simp [List.length_take]; omega) =
-            (tm1.take (ttop.toNat + alen.toNat))[ttop.toNat + u]'(by
-              simp [List.length_take]; omega) := by congr 1
-        simp only [List.getElem_take] at h1
-        rw [← bv64_getElem_getD0 tm2 (by omega) rfl, h1,
-          bv64_getElem_getD0 tm1 (by omega) rfl, (hcopyA u hu).1]
+        rw [← bv64_getElem_getD0 tm2 (by omega) rfl,
+          getElem_of_take_eq htmpref2 rfl (by omega) (by omega) (by omega), (hcopyA u hu).1]
       · intro u hu
-        have h1 : (tc2.take (ttop.toNat + alen.toNat))[ttop.toNat + u]'(by
-            simp [List.length_take]; omega) =
-            (tc1.take (ttop.toNat + alen.toNat))[ttop.toNat + u]'(by
-              simp [List.length_take]; omega) := by congr 1
-        simp only [List.getElem_take] at h1
-        rw [← bv64_getElem_getD0 tc2 (by omega) rfl, h1,
-          bv64_getElem_getD0 tc1 (by omega) rfl, (hcopyA u hu).2]
+        rw [← bv64_getElem_getD0 tc2 (by omega) rfl,
+          getElem_of_take_eq htcpref2 rfl (by omega) (by omega) (by omega), (hcopyA u hu).2]
     rw [hpsA]
     split
     · rename_i hneg
       have hpsB : polySlice tm2 tc2 (ttop.toNat + alen.toNat) blen.toNat =
           (polySlice tmon tcoef bbase.toNat blen.toNat).map (fun t => (t.1, -t.2)) :=
-        bv64_polySlice_neg_of_getD (by omega) (by omega) (by omega) (by omega)
+        polySlice_neg_of_getD (by omega) (by omega) (by omega) (by omega)
           (fun u hu => (hcopyB u hu).1)
           (fun u hu => by have h := (hcopyB u hu).2; simpa [hneg] using h)
-      rw [hpsB, polyDenA_neg]; bv_omega
+      rw [hpsB, polyDenA_neg, BitVec.sub_eq_add_neg]
     · rename_i hneg
       have hpsB : polySlice tm2 tc2 (ttop.toNat + alen.toNat) blen.toNat =
           polySlice tmon tcoef bbase.toNat blen.toNat :=
-        bv64_polySlice_eq_of_getD (by omega) (by omega) (by omega) (by omega)
+        polySlice_eq_of_getD (by omega) (by omega) (by omega) (by omega)
           (fun u hu => (hcopyB u hu).1)
           (fun u hu => by have h := (hcopyB u hu).2; simpa [hneg] using h)
       rw [hpsB]
@@ -1394,21 +1130,15 @@ private theorem bv64_op_addsub_post {unit : Nat}
     intro ctx hhyps
     have hhyps0 : ∀ h < (hdr.getD 3 0#64).toNat,
         bv64HypDen ctx hdr pool tmon tcoef h = 0#64 := fun h hh => by
-      have h1 := hhyps h (by
-        rw [hgOth 3 (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)]
-        exact hh)
+      have h1 := hhyps h (by rw [hg3]; exact hh)
       rwa [bv64Extends_hypDen hwf hpL hpL htmL htm'L htcL htc'L hext hwf' hh ctx] at h1
     have ⟨hstk0, hstp0⟩ := hideal ctx hhyps0
     refine ⟨fun s hs hid => ?_, fun t ht => ?_⟩
     · rw [hspNew] at hs
       by_cases hlt : s < (hdr.getD 2 0#64).toNat - 2
-      · rw [hgOth (192 + s) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-            (by omega)] at hid
-        rw [bv64Extends_stkDen hwf hpL hpL htmL htm'L htcL htc'L hext hwf' (by omega)
-          (hgOth (64 + s) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-            (by omega))
-          (hgOth (128 + s) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-            (by omega)) ctx]
+      · obtain ⟨hs1, hs2, hs3⟩ := hgStkLt s hlt
+        rw [hs3] at hid
+        rw [bv64Extends_stkDen hwf hpL hpL htmL htm'L htcL htc'L hext hwf' (by omega) hs1 hs2 ctx]
         exact hstk0 s (by omega) hid
       · have hse : s = (hdr.getD 2 0#64).toNat - 2 := by omega
         subst hse; rw [hgTopI] at hid
@@ -1417,17 +1147,10 @@ private theorem bv64_op_addsub_post {unit : Nat}
         have hda := hstk0 ((hdr.getD 2 0#64).toNat - 2) (by omega) ha1
         have hdb := hstk0 ((hdr.getD 2 0#64).toNat - 1) (by omega) hb1
         rw [htopDen ctx, hda, hdb]; split <;> decide
-    · rw [hgOth 4 (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-          (by omega)] at ht
+    · rw [hg4] at ht
       rw [bv64Extends_stepDen hwf hpL hpL htmL htm'L htcL htc'L hext hwf' ht ctx]
       exact hstp0 t ht
-  exact ⟨hwf', hideal', hext, hspNew,
-    hgOth 4 (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega),
-    fun s hs => ⟨hgOth (64 + s) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-        (by omega),
-      hgOth (128 + s) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega),
-      hgOth (192 + s) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-        (by omega)⟩, htopDen⟩
+  exact ⟨hwf', hideal', hext, hspNew, hg4, hgStkLt, htopDen⟩
 
 private theorem bv64_addsub_loop2_step
     {tmon tcoef tm1 tc1 tm2 tc2 : List (BitVec 64)}
@@ -1449,10 +1172,9 @@ private theorem bv64_addsub_loop2_step
     {pk1 pk2 : List (BitVec 64)} {cv : BitVec 64}
     (hcv : cv = if neg_b ≠ 0#64 then 0#64 - tcoef.getD (bbase.toNat + j.toNat) 0#64
       else tcoef.getD (bbase.toNat + j.toNat) 0#64)
-    (hpk1 : pk1 = tm2.set (((ttop + alen + j) * 8#64).toNat / 8)
-      (tm2[((bbase + j) * 8#64).toNat / 8]'(by
-        rw [bv64_add_mul8_div8 bbase j (by omega)]; omega)))
-    (hpk2 : pk2 = tc2.set (((ttop + alen + j) * 8#64).toNat / 8) cv) :
+    (hpk1 : pk1 =
+      tm2.set (alen.toNat + ttop.toNat + j.toNat) (tm2[bbase.toNat + j.toNat]'(by omega)))
+    (hpk2 : pk2 = tc2.set (alen.toNat + ttop.toNat + j.toNat) cv) :
     pk1.length = unit.toNat ∧ pk2.length = unit.toNat ∧
     (j + 1).toNat ≤ blen.toNat ∧
     pk1.take (ttop.toNat + alen.toNat) = tm1.take (ttop.toNat + alen.toNat) ∧
@@ -1462,24 +1184,15 @@ private theorem bv64_addsub_loop2_step
       pk2.getD (ttop.toNat + alen.toNat + u) 0#64 =
         if neg_b ≠ 0#64 then 0#64 - tcoef.getD (bbase.toNat + u) 0#64
         else tcoef.getD (bbase.toNat + u) 0#64) := by
-  have hsrc : ((bbase + j) * 8#64).toNat / 8 = bbase.toNat + j.toNat :=
-    bv64_add_mul8_div8 bbase j (by omega)
-  have hdst : ((ttop + alen + j) * 8#64).toNat / 8 = ttop.toNat + alen.toNat + j.toNat :=
-    bv64_add3_mul8_div8 ttop alen j (by omega)
-  have htm2p : tm2.take ttop.toNat = tmon.take ttop.toNat := by
-    have h := congrArg (List.take ttop.toNat) htmpref2
-    simp only [List.take_take, Nat.min_eq_left (Nat.le_add_right _ _)] at h
-    exact h.trans htmpref1
-  have hsrcM : tm2[((bbase + j) * 8#64).toNat / 8]'(by rw [hsrc]; omega) =
-      tmon.getD (bbase.toNat + j.toNat) 0#64 := by
-    have h1 : (tm2.take ttop.toNat)[bbase.toNat + j.toNat]'(by simp [List.length_take]; omega) =
-        (tmon.take ttop.toNat)[bbase.toNat + j.toNat]'(by simp [List.length_take]; omega) := by
-      congr 1
-    simp only [List.getElem_take] at h1
-    rw [← bv64_getElem_getD0 tmon (by omega) rfl, ← h1]; congr 1
+  have htm2p : tm2.take ttop.toNat = tmon.take ttop.toNat :=
+    take_prefix_trans (Nat.le_add_right _ _) htmpref1 htmpref2
+  have hsrcM : tm2[bbase.toNat + j.toNat]'(by omega) = tmon.getD (bbase.toNat + j.toNat) 0#64 :=
+    getElem_of_take_eq htm2p rfl (by omega) (by omega) (by omega)
   have hpk1' : pk1 = tm2.set (ttop.toNat + alen.toNat + j.toNat)
-      (tmon.getD (bbase.toNat + j.toNat) 0#64) := hpk1.trans (by rw [hdst, hsrcM])
-  have hpk2' : pk2 = tc2.set (ttop.toNat + alen.toNat + j.toNat) cv := hpk2.trans (by rw [hdst])
+      (tmon.getD (bbase.toNat + j.toNat) 0#64) := by
+    rw [hpk1, hsrcM, Nat.add_comm alen.toNat ttop.toNat]
+  have hpk2' : pk2 = tc2.set (ttop.toNat + alen.toNat + j.toNat) cv := by
+    rw [hpk2, Nat.add_comm alen.toNat ttop.toNat]
   have hj1 : (j + 1).toNat = j.toNat + 1 := bv64_add1_toNat j (by omega)
   refine ⟨by rw [hpk1']; simp [htm2L], by rw [hpk2']; simp [htc2L], by omega,
     by rw [hpk1', bv64_take_set_ge _ _ _ _ (by omega)]; exact htmpref2,
@@ -1497,25 +1210,13 @@ private theorem bv64_addsub_loop2_step
 private theorem bv64_addsub_srcC
     {tcoef tc1 tc2 : List (BitVec 64)} {unit ttop alen bbase blen j : BitVec 64}
     (htcL : tcoef.length = unit.toNat) (htc2L : tc2.length = unit.toNat)
-    (hu58 : 2048 + 8 * unit.toNat < 2 ^ 58)
     (hfit0 : ttop.toNat + alen.toNat + blen.toNat ≤ unit.toNat)
     (hbbnd : bbase.toNat + blen.toNat ≤ ttop.toNat) (hjlt : j.toNat < blen.toNat)
     (htcpref1 : tc1.take ttop.toNat = tcoef.take ttop.toNat)
     (htcpref2 : tc2.take (ttop.toNat + alen.toNat) = tc1.take (ttop.toNat + alen.toNat)) :
-    tc2[((bbase + j) * 8#64).toNat / 8]'(by
-      rw [bv64_add_mul8_div8 bbase j (by omega)]; omega) =
-    tcoef.getD (bbase.toNat + j.toNat) 0#64 := by
-  have hsrc : ((bbase + j) * 8#64).toNat / 8 = bbase.toNat + j.toNat :=
-    bv64_add_mul8_div8 bbase j (by omega)
-  have htc2p : tc2.take ttop.toNat = tcoef.take ttop.toNat := by
-    have h := congrArg (List.take ttop.toNat) htcpref2
-    simp only [List.take_take, Nat.min_eq_left (Nat.le_add_right _ _)] at h
-    exact h.trans htcpref1
-  have h1 : (tc2.take ttop.toNat)[bbase.toNat + j.toNat]'(by simp [List.length_take]; omega) =
-      (tcoef.take ttop.toNat)[bbase.toNat + j.toNat]'(by simp [List.length_take]; omega) := by
-    congr 1
-  simp only [List.getElem_take] at h1
-  rw [← bv64_getElem_getD0 tcoef (by omega) rfl, ← h1]; congr 1
+    tc2[bbase.toNat + j.toNat]'(by omega) = tcoef.getD (bbase.toNat + j.toNat) 0#64 :=
+  getElem_of_take_eq (take_prefix_trans (Nat.le_add_right _ _) htcpref1 htcpref2) rfl
+    (by omega) (by omega) (by omega)
 
 private theorem bv64_addsub_loop1_step
     {tmon tcoef tm1 tc1 : List (BitVec 64)}
@@ -1532,12 +1233,8 @@ private theorem bv64_addsub_loop1_step
       tm1.getD (ttop.toNat + u) 0#64 = tmon.getD (abase.toNat + u) 0#64 ∧
       tc1.getD (ttop.toNat + u) 0#64 = tcoef.getD (abase.toNat + u) 0#64)
     {pk1 pk2 : List (BitVec 64)}
-    (hpk1 : pk1 = tm1.set (((ttop + i) * 8#64).toNat / 8)
-      (tm1[((abase + i) * 8#64).toNat / 8]'(by
-        rw [bv64_add_mul8_div8 abase i (by omega)]; omega)))
-    (hpk2 : pk2 = tc1.set (((ttop + i) * 8#64).toNat / 8)
-      (tc1[((abase + i) * 8#64).toNat / 8]'(by
-        rw [bv64_add_mul8_div8 abase i (by omega)]; omega))) :
+    (hpk1 : pk1 = tm1.set (ttop.toNat + i.toNat) (tm1[abase.toNat + i.toNat]'(by omega)))
+    (hpk2 : pk2 = tc1.set (ttop.toNat + i.toNat) (tc1[abase.toNat + i.toNat]'(by omega))) :
     pk1.length = unit.toNat ∧ pk2.length = unit.toNat ∧
     (i + 1).toNat ≤ alen.toNat ∧
     pk1.take ttop.toNat = tmon.take ttop.toNat ∧
@@ -1545,28 +1242,14 @@ private theorem bv64_addsub_loop1_step
     (∀ u < (i + 1).toNat,
       pk1.getD (ttop.toNat + u) 0#64 = tmon.getD (abase.toNat + u) 0#64 ∧
       pk2.getD (ttop.toNat + u) 0#64 = tcoef.getD (abase.toNat + u) 0#64) := by
-  have hsrc : ((abase + i) * 8#64).toNat / 8 = abase.toNat + i.toNat :=
-    bv64_add_mul8_div8 abase i (by omega)
-  have hdst : ((ttop + i) * 8#64).toNat / 8 = ttop.toNat + i.toNat :=
-    bv64_add_mul8_div8 ttop i (by omega)
-  have hsrcM : tm1[((abase + i) * 8#64).toNat / 8]'(by rw [hsrc]; omega) =
-      tmon.getD (abase.toNat + i.toNat) 0#64 := by
-    have h1 : (tm1.take ttop.toNat)[abase.toNat + i.toNat]'(by simp [List.length_take]; omega) =
-        (tmon.take ttop.toNat)[abase.toNat + i.toNat]'(by simp [List.length_take]; omega) := by
-      congr 1
-    simp only [List.getElem_take] at h1
-    rw [← bv64_getElem_getD0 tmon (by omega) rfl, ← h1]; congr 1
-  have hsrcC : tc1[((abase + i) * 8#64).toNat / 8]'(by rw [hsrc]; omega) =
-      tcoef.getD (abase.toNat + i.toNat) 0#64 := by
-    have h1 : (tc1.take ttop.toNat)[abase.toNat + i.toNat]'(by simp [List.length_take]; omega) =
-        (tcoef.take ttop.toNat)[abase.toNat + i.toNat]'(by simp [List.length_take]; omega) := by
-      congr 1
-    simp only [List.getElem_take] at h1
-    rw [← bv64_getElem_getD0 tcoef (by omega) rfl, ← h1]; congr 1
+  have hsrcM : tm1[abase.toNat + i.toNat]'(by omega) = tmon.getD (abase.toNat + i.toNat) 0#64 :=
+    getElem_of_take_eq htmpref1 rfl (by omega) (by omega) (by omega)
+  have hsrcC : tc1[abase.toNat + i.toNat]'(by omega) = tcoef.getD (abase.toNat + i.toNat) 0#64 :=
+    getElem_of_take_eq htcpref1 rfl (by omega) (by omega) (by omega)
   have hpk1' : pk1 = tm1.set (ttop.toNat + i.toNat) (tmon.getD (abase.toNat + i.toNat) 0#64) :=
-    hpk1.trans (by rw [hdst, hsrcM])
+    hpk1.trans (by rw [hsrcM])
   have hpk2' : pk2 = tc1.set (ttop.toNat + i.toNat) (tcoef.getD (abase.toNat + i.toNat) 0#64) :=
-    hpk2.trans (by rw [hdst, hsrcC])
+    hpk2.trans (by rw [hsrcC])
   have hi1 : (i + 1).toNat = i.toNat + 1 := bv64_add1_toNat i (by omega)
   refine ⟨by rw [hpk1']; simp [htm1L], by rw [hpk2']; simp [htc1L], by omega,
     by rw [hpk1', bv64_take_set_ge _ _ _ _ (by omega)]; exact htmpref1,
@@ -1607,27 +1290,18 @@ private theorem bv64_addsub_pre_combine
     tc2.take ttop.toNat = tcoef.take ttop.toNat ∧
     (∀ u < (alen + blen).toNat,
       MonValid pool (hdr.getD 0 0#64).toNat (tm2.getD (ttop.toNat + u) 0#64).toNat) := by
-  have htm2p : tm2.take ttop.toNat = tmon.take ttop.toNat := by
-    have h := congrArg (List.take ttop.toNat) htmpref2
-    simp only [List.take_take, Nat.min_eq_left (Nat.le_add_right _ _)] at h
-    exact h.trans htmpref1
-  have htc2p : tc2.take ttop.toNat = tcoef.take ttop.toNat := by
-    have h := congrArg (List.take ttop.toNat) htcpref2
-    simp only [List.take_take, Nat.min_eq_left (Nat.le_add_right _ _)] at h
-    exact h.trans htcpref1
+  have htm2p : tm2.take ttop.toNat = tmon.take ttop.toNat :=
+    take_prefix_trans (Nat.le_add_right _ _) htmpref1 htmpref2
+  have htc2p : tc2.take ttop.toNat = tcoef.take ttop.toNat :=
+    take_prefix_trans (Nat.le_add_right _ _) htcpref1 htcpref2
   have habLen : (alen + blen).toNat = alen.toNat + blen.toNat :=
     bv64_add_toNat alen blen (by omega)
   refine ⟨htm2p, htc2p, ?_⟩
   intro u hu
   rw [habLen] at hu
   by_cases hua : u < alen.toNat
-  · have h1 : (tm2.take (ttop.toNat + alen.toNat))[ttop.toNat + u]'(by
-        simp [List.length_take]; omega) =
-        (tm1.take (ttop.toNat + alen.toNat))[ttop.toNat + u]'(by
-          simp [List.length_take]; omega) := by congr 1
-    simp only [List.getElem_take] at h1
-    rw [← bv64_getElem_getD0 tm2 (by omega) rfl, h1,
-      bv64_getElem_getD0 tm1 (by omega) rfl, (hcopyA u hua).1]
+  · rw [← bv64_getElem_getD0 tm2 (by omega) rfl,
+      getElem_of_take_eq htmpref2 rfl (by omega) (by omega) (by omega), (hcopyA u hua).1]
     exact hwf.2.2.2.2.2.2.2.1 (abase.toNat + u) (by rw [← httEq]; omega)
   · have hub : u - alen.toNat < blen.toNat := by omega
     have hue : ttop.toNat + alen.toNat + (u - alen.toNat) = ttop.toNat + u := by omega
@@ -1638,7 +1312,7 @@ private theorem bv64_addsub_pre_combine
 public theorem crp_bv64_op_addsub_wp (Γ : Env)
     (hComb : Γ.Has "crp_bv64_combine" bv64CombineSpec) :
     ∀ xs m Q X, bv64OpAddSubSpec xs m Q X → Func.wp Γ crp_bv64_op_addsub_body xs m Q X := by
-  rintro ⟨work, unit, neg_b, ⟨⟩⟩ mem Q X
+  rintro ⟨(work : BitVec 64), (unit : BitVec 64), (neg_b : BitVec 64), ⟨⟩⟩ mem Q X
     ⟨hdr, pool, tmon, tcoef, tmpMon, tmpCoef, ix, ix2, R, hm, hwf, hideal, hQ⟩
   obtain ⟨hhL, hpL, htmL, htcL, htmpML, htmpCL, hixL, hix2L, hu64, hu58, hsep⟩ :=
     bv64WorkMem_to_sep hm
@@ -1647,92 +1321,61 @@ public theorem crp_bv64_op_addsub_wp (Γ : Env)
   have hspLe0 : (hdr[2]'(by omega)).toNat ≤ 64 := by
     rw [bv64_getElem_getD0 hdr (by omega) rfl]; exact hwf.2.2.2.2.1
   unfold Func.wp crp_bv64_op_addsub_body
+  dsimp only
   sym =>
     fsteps_nogrp
     · tactic => exact hQ 0#64 hdr tmon tcoef tmpMon tmpCoef ix ix2 mem hm (fun h => absurd rfl h)
     · tactic => exact hQ 0#64 hdr tmon tcoef tmpMon tmpCoef ix ix2 mem hm (fun h => absurd rfl h)
     · tactic => exact hQ 0#64 hdr tmon tcoef tmpMon tmpCoef ix ix2 mem hm (fun h => absurd rfl h)
-    · ftactic =>
+    · tactic =>
         rename_i hcSp hcFitA
         have hspEq0 : hdr[2]'(by omega) = hdr.getD 2 0#64 :=
           bv64_getElem_getD0 hdr (by omega) rfl
         have hsp2 : 2 ≤ (hdr.getD 2 0#64).toNat := by
-          have h1 : hdr[16 / 8]'(by omega) = hdr.getD 2 0#64 :=
-              bv64_getElem_getD0 hdr (by omega) rfl
-          rw [h1] at hcSp; change ¬(hdr.getD 2 0#64).toNat < 2 at hcSp; omega
+          rw [hspEq0] at hcSp; change ¬(hdr.getD 2 0#64).toNat < 2 at hcSp; omega
         have hspLe : (hdr.getD 2 0#64).toNat ≤ 64 := hwf.2.2.2.2.1
         have httopLe : (hdr.getD 1 0#64).toNat ≤ unit.toNat := hwf.2.2.2.1
-        have hidxAB0 : ((64#64 + hdr[2]'(by omega) - 2#64) * 8#64).toNat / 8 =
-            64 + ((hdr.getD 2 0#64).toNat - 2) := by
-          rw [hspEq0]; exact bv64_slot_idx 64 2 _ (by omega) hsp2 hspLe
-        have hidxAL0 : ((128#64 + hdr[2]'(by omega) - 2#64) * 8#64).toNat / 8 =
-            128 + ((hdr.getD 2 0#64).toNat - 2) := by
-          rw [hspEq0]; exact bv64_slot_idx 128 2 _ (by omega) hsp2 hspLe
-        have hidxAI0 : ((192#64 + hdr[2]'(by omega) - 2#64) * 8#64).toNat / 8 =
-            192 + ((hdr.getD 2 0#64).toNat - 2) := by
-          rw [hspEq0]; exact bv64_slot_idx 192 2 _ (by omega) hsp2 hspLe
-        have hidxBB0 : ((64#64 + hdr[2]'(by omega) - 1#64) * 8#64).toNat / 8 =
-            64 + ((hdr.getD 2 0#64).toNat - 1) := by
-          rw [hspEq0]; exact bv64_slot_idx 64 1 _ (by omega) (by omega) hspLe
-        have hidxBL0 : ((128#64 + hdr[2]'(by omega) - 1#64) * 8#64).toNat / 8 =
-            128 + ((hdr.getD 2 0#64).toNat - 1) := by
-          rw [hspEq0]; exact bv64_slot_idx 128 1 _ (by omega) (by omega) hspLe
-        have hidxBI0 : ((192#64 + hdr[2]'(by omega) - 1#64) * 8#64).toNat / 8 =
-            192 + ((hdr.getD 2 0#64).toNat - 1) := by
-          rw [hspEq0]; exact bv64_slot_idx 192 1 _ (by omega) (by omega) hspLe
-        have hfit0 : (hdr[8 / 8]'(by omega)).toNat +
-            (hdr[((128#64 + hdr[2]'(by omega) - 2#64) * 8#64).toNat / 8]'(by
-              rw [hidxAL0]; omega)).toNat +
-            (hdr[((128#64 + hdr[2]'(by omega) - 1#64) * 8#64).toNat / 8]'(by
-              rw [hidxBL0]; omega)).toNat ≤ unit.toNat := by
-          have htt0 : (hdr[8 / 8]'(by omega)).toNat ≤ unit.toNat := by
+        have h62_0 : (hdr[2]'(by omega)).toNat + 62 = 64 + ((hdr.getD 2 0#64).toNat - 2) := by
+          rw [hspEq0]; omega
+        have h126_0 : (hdr[2]'(by omega)).toNat + 126 = 128 + ((hdr.getD 2 0#64).toNat - 2) := by
+          rw [hspEq0]; omega
+        have h190_0 : (hdr[2]'(by omega)).toNat + 190 = 192 + ((hdr.getD 2 0#64).toNat - 2) := by
+          rw [hspEq0]; omega
+        have h63_0 : (hdr[2]'(by omega)).toNat + 63 = 64 + ((hdr.getD 2 0#64).toNat - 1) := by
+          rw [hspEq0]; omega
+        have h127_0 : (hdr[2]'(by omega)).toNat + 127 = 128 + ((hdr.getD 2 0#64).toNat - 1) := by
+          rw [hspEq0]; omega
+        have h191_0 : (hdr[2]'(by omega)).toNat + 191 = 192 + ((hdr.getD 2 0#64).toNat - 1) := by
+          rw [hspEq0]; omega
+        have hfit0 : (hdr[1]'(by omega)).toNat +
+            (hdr[(hdr[2]'(by omega)).toNat + 126]'(by omega)).toNat +
+            (hdr[(hdr[2]'(by omega)).toNat + 127]'(by omega)).toNat ≤ unit.toNat := by
+          have htt0 : (hdr[1]'(by omega)).toNat ≤ unit.toNat := by
             rw [bv64_getElem_getD0 hdr (by omega) rfl]; exact httopLe
-          have heqA : (2 ^ 64 - 2 % 2 ^ 64 + (128 + (hdr[2]'(by omega)).toNat)) % 2 ^ 64 *
-              (8 % 2 ^ 64) % 2 ^ 64 / 8 =
-              ((128#64 + hdr[2]'(by omega) - 2#64) * 8#64).toNat / 8 := by
-            rw [hidxAL0, hspEq0]; omega
-          have heqB : (2 ^ 64 - 1 % 2 ^ 64 + (128 + (hdr[2]'(by omega)).toNat)) % 2 ^ 64 *
-              (8 % 2 ^ 64) % 2 ^ 64 / 8 =
-              ((128#64 + hdr[2]'(by omega) - 1#64) * 8#64).toNat / 8 := by
-            rw [hidxBL0, hspEq0]; omega
-          simp only [heqA, heqB] at hcFitA hc; omega
-        generalize habV : hdr[((64#64 + hdr[2]'(by omega) - 2#64) * 8#64).toNat / 8]'(by
-            rw [hidxAB0]; omega) = abase
-        generalize halV : hdr[((128#64 + hdr[2]'(by omega) - 2#64) * 8#64).toNat / 8]'(by
-            rw [hidxAL0]; omega) = alen at hfit0 ⊢
-        generalize haiV : hdr[((192#64 + hdr[2]'(by omega) - 2#64) * 8#64).toNat / 8]'(by
-            rw [hidxAI0]; omega) = aid
-        generalize hbbV : hdr[((64#64 + hdr[2]'(by omega) - 1#64) * 8#64).toNat / 8]'(by
-            rw [hidxBB0]; omega) = bbase
-        generalize hblV : hdr[((128#64 + hdr[2]'(by omega) - 1#64) * 8#64).toNat / 8]'(by
-            rw [hidxBL0]; omega) = blen at hfit0 ⊢
-        generalize hbiV : hdr[((192#64 + hdr[2]'(by omega) - 1#64) * 8#64).toNat / 8]'(by
-            rw [hidxBI0]; omega) = bid
-        generalize httV : hdr[8 / 8]'(by omega) = ttop at hfit0 ⊢
-        generalize hspV : hdr[16 / 8]'(by omega) = sp
-        have hspEq : sp = hdr.getD 2 0#64 :=
-          hspV.symm.trans (bv64_getElem_getD0 hdr (by omega) rfl)
-        have hidxAB : ((64#64 + sp - 2#64) * 8#64).toNat / 8 =
-            64 + ((hdr.getD 2 0#64).toNat - 2) := by
-          rw [hspEq]; exact bv64_slot_idx 64 2 _ (by omega) hsp2 hspLe
-        have hidxAL : ((128#64 + sp - 2#64) * 8#64).toNat / 8 =
-            128 + ((hdr.getD 2 0#64).toNat - 2) := by
-          rw [hspEq]; exact bv64_slot_idx 128 2 _ (by omega) hsp2 hspLe
-        have hidxAI : ((192#64 + sp - 2#64) * 8#64).toNat / 8 =
-            192 + ((hdr.getD 2 0#64).toNat - 2) := by
-          rw [hspEq]; exact bv64_slot_idx 192 2 _ (by omega) hsp2 hspLe
+          omega
+        generalize habV : hdr[(hdr[2]'(by omega)).toNat + 62]'(by omega) = abase
+        generalize halV : hdr[(hdr[2]'(by omega)).toNat + 126]'(by omega) = alen at hfit0 ⊢
+        generalize haiV : hdr[(hdr[2]'(by omega)).toNat + 190]'(by omega) = aid
+        generalize hbbV : hdr[(hdr[2]'(by omega)).toNat + 63]'(by omega) = bbase
+        generalize hblV : hdr[(hdr[2]'(by omega)).toNat + 127]'(by omega) = blen at hfit0 ⊢
+        generalize hbiV : hdr[(hdr[2]'(by omega)).toNat + 191]'(by omega) = bid
+        generalize httV : hdr[1]'(by omega) = ttop at hfit0 ⊢
+        generalize hspV : hdr[2]'(by omega) = sp
+        have hspEq : sp = hdr.getD 2 0#64 := hspV.symm.trans hspEq0
+        have hspLeL : sp.toNat ≤ 64 := by rw [hspEq]; exact hspLe
+        have hsp2L : 2 ≤ sp.toNat := by rw [hspEq]; exact hsp2
         have habEq : abase = hdr.getD (64 + ((hdr.getD 2 0#64).toNat - 2)) 0#64 :=
-          habV.symm.trans (bv64_getElem_getD0 hdr (by rw [hidxAB0]; omega) hidxAB0)
+          habV.symm.trans (bv64_getElem_getD0 hdr (by omega) h62_0)
         have halEq : alen = hdr.getD (128 + ((hdr.getD 2 0#64).toNat - 2)) 0#64 :=
-          halV.symm.trans (bv64_getElem_getD0 hdr (by rw [hidxAL0]; omega) hidxAL0)
+          halV.symm.trans (bv64_getElem_getD0 hdr (by omega) h126_0)
         have haiEq : aid = hdr.getD (192 + ((hdr.getD 2 0#64).toNat - 2)) 0#64 :=
-          haiV.symm.trans (bv64_getElem_getD0 hdr (by rw [hidxAI0]; omega) hidxAI0)
+          haiV.symm.trans (bv64_getElem_getD0 hdr (by omega) h190_0)
         have hbbEq : bbase = hdr.getD (64 + ((hdr.getD 2 0#64).toNat - 1)) 0#64 :=
-          hbbV.symm.trans (bv64_getElem_getD0 hdr (by rw [hidxBB0]; omega) hidxBB0)
+          hbbV.symm.trans (bv64_getElem_getD0 hdr (by omega) h63_0)
         have hblEq : blen = hdr.getD (128 + ((hdr.getD 2 0#64).toNat - 1)) 0#64 :=
-          hblV.symm.trans (bv64_getElem_getD0 hdr (by rw [hidxBL0]; omega) hidxBL0)
+          hblV.symm.trans (bv64_getElem_getD0 hdr (by omega) h127_0)
         have hbiEq : bid = hdr.getD (192 + ((hdr.getD 2 0#64).toNat - 1)) 0#64 :=
-          hbiV.symm.trans (bv64_getElem_getD0 hdr (by rw [hidxBI0]; omega) hidxBI0)
+          hbiV.symm.trans (bv64_getElem_getD0 hdr (by omega) h191_0)
         have httEq : ttop = hdr.getD 1 0#64 :=
           httV.symm.trans (bv64_getElem_getD0 hdr (by omega) rfl)
         have habnd : abase.toNat + alen.toNat ≤ ttop.toNat := by
@@ -1754,8 +1397,8 @@ public theorem crp_bv64_op_addsub_wp (Γ : Env)
         generalize hpP : work + 2048 * 8 = pP at hsep ⊢
         have hptrs : Bv64PtrsEq work unit pP pTM pTC pTmpM pTmpC pIx pIx2 :=
           ⟨hpP.symm, hpTM.symm, hpTC.symm, hpTmpM.symm, hpTmpC.symm, hpIx.symm, hpIx2.symm⟩
-        clear hpP hpTM hpTC hpTmpM hpTmpC hpIx hpIx2 hm hspV hspEq0 hidxAB0 hidxAL0 hidxAI0
-          hidxBB0 hidxBL0 hidxBI0 habV halV haiV hbbV hblV hbiV httV hcSp hcFitA hc hspLe0
+        clear hpP hpTM hpTC hpTmpM hpTmpC hpIx hpIx2 hm hspV hspEq0 h62_0 h126_0 h190_0
+          h63_0 h127_0 h191_0 habV halV haiV hbbV hblV hbiV httV hcSp hcFitA hc hspLe0
         -- Loop 1: copy A into [ttop .. ttop + alen)
         refine wp_loop_inv (ts := [i64])
           (fun (i, ()) ml =>
@@ -1771,7 +1414,7 @@ public theorem crp_bv64_op_addsub_wp (Γ : Env)
                 tm1.getD (ttop.toNat + u) 0#64 = tmon.getD (abase.toNat + u) 0#64 ∧
                 tc1.getD (ttop.toNat + u) 0#64 = tcoef.getD (abase.toNat + u) 0#64))
           (fun (i, ()) _ => alen.toNat - i.toNat)
-          (fun J hJ => ?_) (fun J (i, ()) ml hi_inv ih => ?_)
+          (fun J hJ => ?_) (fun J ((i : BitVec 64), ()) ml hi_inv ih => ?_)
         · sym =>
             fsteps
             tactic =>
@@ -1781,9 +1424,7 @@ public theorem crp_bv64_op_addsub_wp (Γ : Env)
           clear hsep
           sym =>
             fsteps_nogrp
-            · tactic =>
-                have : (i + 1).toNat = i.toNat + 1 := bv64_add1_toNat i (by omega)
-                omega
+            · tactic => exact bv64_dec_measure hc
             · tactic =>
                 rename_i _ pk1 hpk1 _ _ m2 pk2 hpk2 _ _
                 have hst := bv64_addsub_loop1_step htmL htcL htm1L htc1L hu58 hfit0 habnd
@@ -1791,7 +1432,7 @@ public theorem crp_bv64_op_addsub_wp (Γ : Env)
                 exact ⟨pk1, pk2, hst.1, hst.2.1, by framecalc, hst.2.2.1,
                   hst.2.2.2.1, hst.2.2.2.2.1, hst.2.2.2.2.2⟩
             · -- Loop 1 done -> Loop 2: copy ±B into [ttop + alen .. ttop + alen + blen)
-              ftactic =>
+              tactic =>
                 have hieq : i.toNat = alen.toNat := by omega
                 rw [hieq] at hcopyA
                 refine wp_loop_inv (ts := [i64])
@@ -1811,7 +1452,7 @@ public theorem crp_bv64_op_addsub_wp (Γ : Env)
                           if neg_b ≠ 0#64 then 0#64 - tcoef.getD (bbase.toNat + u) 0#64
                           else tcoef.getD (bbase.toNat + u) 0#64))
                   (fun (j, ()) _ => blen.toNat - j.toNat)
-                  (fun J2 hJ2 => ?_) (fun J2 (j, ()) ml2 hj_inv ih2 => ?_)
+                  (fun J2 hJ2 => ?_) (fun J2 ((j : BitVec 64), ()) ml2 hj_inv ih2 => ?_)
                 · sym =>
                     fsteps
                     tactic =>
@@ -1825,17 +1466,15 @@ public theorem crp_bv64_op_addsub_wp (Γ : Env)
                     fstep
                     · ftactic =>
                         clear hComb hwf hideal hQ hcopyA hptrs hhL hpL htmpML htmpCL hixL hix2L hu64
-                          hsp2 hspLe httopLe hspEq hidxAB hidxAL hidxAI habEq halEq haiEq hbbEq
+                          hsp2 hspLe httopLe hspEq hspLeL hsp2L habEq halEq haiEq hbbEq
                           hblEq hbiEq httEq habnd hieq ih
                       fsteps_nogrp
-                      · tactic =>
-                          have : (j + 1).toNat = j.toNat + 1 := bv64_add1_toNat j (by omega)
-                          omega
+                      · tactic => exact bv64_dec_measure (by omega)
                       · tactic =>
                           rename_i _ pk1 hpk1 _ _ m2 pk2 hpk2 _ _
                           have hjlt : j.toNat < blen.toNat := by omega
                           have hnegNe : neg_b ≠ 0#64 := hc
-                          have hsrcC := bv64_addsub_srcC htcL htc2L hu58 hfit0 hbbnd hjlt
+                          have hsrcC := bv64_addsub_srcC htcL htc2L hfit0 hbbnd hjlt
                             htcpref1 htcpref2
                           have hst := bv64_addsub_loop2_step htmL htcL htm2L htc2L hu58 hfit0 hbbnd
                             hjlt htmpref1 htmpref2 htcpref2 hcopyB
@@ -1843,14 +1482,12 @@ public theorem crp_bv64_op_addsub_wp (Γ : Env)
                             (by simp [hnegNe]) hpk1 (hpk2.trans (by rw [hsrcC]))
                           exact ⟨pk1, pk2, hst.1, hst.2.1, by framecalc, hst.2.2.1,
                             hst.2.2.2.1, hst.2.2.2.2.1, hst.2.2.2.2.2⟩
-                      · tactic =>
-                          have : (j + 1).toNat = j.toNat + 1 := bv64_add1_toNat j (by omega)
-                          omega
+                      · tactic => exact bv64_dec_measure (by omega)
                       · tactic =>
                           rename_i _ pk1 hpk1 _ _ m2 pk2 hpk2 _ _
                           have hjlt : j.toNat < blen.toNat := by omega
                           have hnegEq : neg_b = 0#64 := hc
-                          have hsrcC := bv64_addsub_srcC htcL htc2L hu58 hfit0 hbbnd hjlt
+                          have hsrcC := bv64_addsub_srcC htcL htc2L hfit0 hbbnd hjlt
                             htcpref1 htcpref2
                           have hst := bv64_addsub_loop2_step htmL htcL htm2L htc2L hu58 hfit0 hbbnd
                             hjlt htmpref1 htmpref2 htcpref2 hcopyB
@@ -1879,17 +1516,23 @@ public theorem crp_bv64_op_addsub_wp (Γ : Env)
                       ftactic =>
                         obtain ⟨hh'L, _, htm'L, htc'L, htmpM'L, htmpC'L, hix'L, hix2'L, _, _,
                             hsep3⟩ := bv64WorkMem_to_ptrs hptrs hm
-                        clear hml2 hwm2 hm
+                        clear hml2 hwm2 hm hComb ih ih2 hile hjeq hieq hmonV2 hmtopLe habFit
                       fsteps_nogrp
                       tactic =>
                         rename_i _ pk1 hpk1 _ _ _ pk2 hpk2 _ _ _ pk3 hpk3 _ _ _ pk4 hpk4 _ _
                           m4 pk5 hpk5 _ _
+                        have h62 : sp.toNat + 62 = 64 + ((hdr.getD 2 0#64).toNat - 2) := by
+                          rw [hspEq]; omega
+                        have h126 : sp.toNat + 126 = 128 + ((hdr.getD 2 0#64).toNat - 2) := by
+                          rw [hspEq]; omega
+                        have h190 : sp.toNat + 190 = 192 + ((hdr.getD 2 0#64).toNat - 2) := by
+                          rw [hspEq]; omega
                         have hpk5' : pk5 = ((((hdr'.set 1 (ttop + k)).set 2
                             (hdr.getD 2 0#64 - 1#64)).set
                             (64 + ((hdr.getD 2 0#64).toNat - 2)) ttop).set
                             (128 + ((hdr.getD 2 0#64).toNat - 2)) k).set
                             (192 + ((hdr.getD 2 0#64).toNat - 2)) (aid &&& bid) := by
-                          rw [hpk5, hpk4, hpk3, hpk2, hpk1, hidxAB, hidxAL, hidxAI, hspEq]
+                          rw [hpk5, hpk4, hpk3, hpk2, hpk1, h62, h126, h190, hspEq]
                         have hwm4 : (Bv64WorkMem work unit.toNat pk5 pool tmon' tcoef' tmpMon'
                             tmpCoef' ix' ix2' ⋆ R) m4 :=
                           bv64WorkMem_of_ptrs hptrs (by rw [hpk5']; simp [hh'L]) hpL htm'L htc'L

@@ -744,4 +744,160 @@ public theorem pqTermsOfWords_take_eq {N : Nat} {xs : List (BitVec 64)}
                     intro k hk
                     simpa using hpres (k + 4) (by omega)
 
+/-! ## 4. Shared `stepRpnRat` & BitVec Index Helpers (`I64TopProofs` / `BnEvalTopProofs`) -/
+
+public theorem rat_add_neg_eq_sub (a b : Rat) : a + -b = a - b := by
+  simp only [Rat.add_def, Rat.sub_def, Rat.neg_num, Rat.neg_den, Int.neg_mul, Int.sub_eq_add_neg]
+
+public theorem bv64_toInt_nonneg_of_msb0 (ew : BitVec 64) (h : ew >>> 63#64 = 0#64) :
+    0 ≤ ew.toInt := by
+  have ht := congrArg BitVec.toNat h
+  change (ew >>> (63#64 : BitVec 64).toNat).toNat = 0 at ht
+  rw [BitVec.toNat_ushiftRight, show (63#64 : BitVec 64).toNat = 63 from rfl,
+    Nat.shiftRight_eq_div_pow] at ht
+  have hlt : ew.toNat < 2 ^ 63 := (Nat.div_eq_zero_iff.mp ht).resolve_left (by decide)
+  rw [BitVec.toInt_eq_toNat_cond]
+  simp [show 2 * ew.toNat < 2 ^ 64 by omega]
+
+public theorem bv64_add1_toNat_of_lt {a : BitVec 64} {n : Nat}
+    (hlt : a.toNat < n) (hn : n < 2 ^ 64) :
+    (a + 1#64).toNat = a.toNat + 1 := by
+  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hlt hn)]
+
+public theorem bv64_sub1_toNat_of_pos {a : BitVec 64} (h : 1 ≤ a.toNat) :
+    (a - 1#64).toNat = a.toNat - 1 := by
+  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (show (1#64 : BitVec 64).toNat ≤ a.toNat from h)),
+    show (1#64 : BitVec 64).toNat = 1 from rfl]
+
+public theorem stepRpnRat_lt1 {rem s : Nat} {stk : List Rat} (h : rem < 1) :
+    stepRpnRat rem s stk = none := by
+  unfold stepRpnRat; exact ite_eq_left h
+
+public theorem stepRpnRat_tag_default {rem s : Nat} {stk : List Rat}
+    (h1 : 1 ≤ rem) (htag : 12 ≤ (s &&& mask64) &&& 255) :
+    stepRpnRat rem s stk = none := by
+  unfold stepRpnRat
+  rw [ite_eq_right (Nat.not_lt.mpr h1)]
+  dsimp only
+  match (s &&& mask64) &&& 255, htag with
+  | n + 12, _ => rfl
+
+public theorem bv64_word_tag_eq {wXs : List (BitVec 64)} {pos ld tag : BitVec 64} {k : Nat}
+    (hposLt : pos.toNat < wXs.length) (hld : ld = wXs[pos.toNat]!)
+    (htag : tag = ld &&& 255#64) (heq : tag = BitVec.ofNat 64 k) (hk : k < 256) :
+    (limbsVal wXs >>> (64 * pos.toNat) &&& mask64) &&& 255 = k := by
+  rw [limbsVal_slice_eq_getElem hposLt, ← hld]
+  have ht := congrArg BitVec.toNat (htag.symm.trans heq)
+  rw [BitVec.toNat_and, show (255#64 : BitVec 64).toNat = 255 from rfl,
+    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hk (by decide))] at ht
+  exact ht
+
+private theorem shift_drop_one_pos (n pos : Nat) :
+    (n >>> (64 * pos)) >>> 64 = n >>> (64 * (pos + 1)) := by
+  rw [← Nat.shiftRight_add, show 64 * pos + 64 = 64 * (pos + 1) by omega]
+
+public theorem stepRpnRat_at_pos_tag01 {wXs : List (BitVec 64)} {pos pos1 ld tag : BitVec 64}
+    {b a : Rat} {restR : List Rat}
+    (hposLt : pos.toNat < wXs.length) (hwLen : wXs.length < 2 ^ 64)
+    (hpos1 : pos1 = pos + 1#64) (hld : ld = wXs[pos.toNat]!) (htag : tag = ld &&& 255#64)
+    (htag01 : tag = 0#64 ∨ tag = 1#64) :
+    stepRpnRat (wXs.length - pos.toNat) (limbsVal wXs >>> (64 * pos.toNat)) (b :: a :: restR) =
+      some (wXs.length - pos1.toNat, limbsVal wXs >>> (64 * pos1.toNat),
+        (a + (if tag = 1#64 then -b else b)) :: restR) := by
+  have hpos1N : pos1.toNat = pos.toNat + 1 := hpos1 ▸ bv64_add1_toNat_of_lt hposLt hwLen
+  have hrem : ¬ wXs.length - pos.toNat < 1 := by omega
+  have hsub : wXs.length - pos.toNat - 1 = wXs.length - pos1.toNat := by omega
+  rcases htag01 with heq0 | heq1
+  · have htw := bv64_word_tag_eq hposLt hld htag heq0 (by decide)
+    rw [ite_eq_right (by rw [heq0]; decide)]
+    unfold stepRpnRat; rw [ite_eq_right hrem]; dsimp only
+    rw [htw, hsub, hpos1N, shift_drop_one_pos]; rfl
+  · have htw := bv64_word_tag_eq hposLt hld htag heq1 (by decide)
+    rw [ite_eq_left heq1, rat_add_neg_eq_sub]
+    unfold stepRpnRat; rw [ite_eq_right hrem]; dsimp only
+    rw [htw, hsub, hpos1N, shift_drop_one_pos]; rfl
+
+public theorem stepRpnRat_at_pos_tag23 {wXs : List (BitVec 64)} {pos pos1 ld tag : BitVec 64}
+    {b a : Rat} {restR : List Rat}
+    (hposLt : pos.toNat < wXs.length) (hwLen : wXs.length < 2 ^ 64)
+    (hpos1 : pos1 = pos + 1#64) (hld : ld = wXs[pos.toNat]!) (htag : tag = ld &&& 255#64)
+    (htag23 : tag = 2#64 ∨ tag = 3#64) (hbnz : tag = 3#64 → b ≠ 0) :
+    stepRpnRat (wXs.length - pos.toNat) (limbsVal wXs >>> (64 * pos.toNat)) (b :: a :: restR) =
+      some (wXs.length - pos1.toNat, limbsVal wXs >>> (64 * pos1.toNat),
+        (a * (if tag = 3#64 then b⁻¹ else b)) :: restR) := by
+  have hpos1N : pos1.toNat = pos.toNat + 1 := hpos1 ▸ bv64_add1_toNat_of_lt hposLt hwLen
+  have hrem : ¬ wXs.length - pos.toNat < 1 := by omega
+  have hsub : wXs.length - pos.toNat - 1 = wXs.length - pos1.toNat := by omega
+  rcases htag23 with heq2 | heq3
+  · have htw := bv64_word_tag_eq hposLt hld htag heq2 (by decide)
+    rw [ite_eq_right (by rw [heq2]; decide)]
+    unfold stepRpnRat; rw [ite_eq_right hrem]; dsimp only
+    rw [htw, hsub, hpos1N, shift_drop_one_pos]; rfl
+  · have htw := bv64_word_tag_eq hposLt hld htag heq3 (by decide)
+    rw [ite_eq_left heq3, ← Rat.div_def]
+    unfold stepRpnRat; rw [ite_eq_right hrem]; dsimp only
+    rw [htw]
+    change (if (b == 0) = true then none
+      else some (wXs.length - pos.toNat - 1, (limbsVal wXs >>> (64 * pos.toNat)) >>> 64,
+        (a / b) :: restR)) = _
+    rw [beq_false_of_ne (hbnz heq3), ite_eq_right (by decide), hsub, hpos1N, shift_drop_one_pos]
+
+public theorem stepRpnRat_at_pos_tag67 {wXs : List (BitVec 64)}
+    {pos pos1 ld tag expAbs : BitVec 64} {a baseQ : Rat} {restR : List Rat}
+    (hposLt : pos.toNat < wXs.length) (hwLen : wXs.length < 2 ^ 64)
+    (hpos1 : pos1 = pos + 1#64) (hpos1Lt : pos1.toNat < wXs.length)
+    (hld : ld = wXs[pos.toNat]!) (htag : tag = ld &&& 255#64)
+    (htag67 : tag = 6#64 ∨ tag = 7#64)
+    (hcase6 : tag = 6#64 → expAbs = wXs[pos1.toNat]! ∧ baseQ = a)
+    (hcase7 : tag = 7#64 →
+      ¬ ((wXs[pos1.toNat]!).toInt < 0 ∧ a = 0) ∧
+      baseQ ^ expAbs.toNat = a ^ (wXs[pos1.toNat]!).toInt) :
+    stepRpnRat (wXs.length - pos.toNat) (limbsVal wXs >>> (64 * pos.toNat)) (a :: restR) =
+      some (wXs.length - (pos1 + 1#64).toNat, limbsVal wXs >>> (64 * (pos1 + 1#64).toNat),
+        (baseQ ^ expAbs.toNat) :: restR) := by
+  have hpos1N : pos1.toNat = pos.toNat + 1 := hpos1 ▸ bv64_add1_toNat_of_lt hposLt hwLen
+  have hpos2N : (pos1 + 1#64).toNat = pos.toNat + 2 := by
+    rw [bv64_add1_toNat_of_lt hpos1Lt hwLen, hpos1N]
+  have hewW : ((limbsVal wXs >>> (64 * pos.toNat) >>> 64) &&& mask64) =
+      (wXs[pos1.toNat]!).toNat := by
+    rw [shift_drop_one_pos, ← hpos1N, limbsVal_slice_eq_getElem hpos1Lt]
+  have hrem1 : ¬ wXs.length - pos.toNat < 1 := by omega
+  have hrem2 : ¬ wXs.length - pos.toNat - 1 < 1 := by omega
+  have hsub2 : wXs.length - pos.toNat - 1 - 1 = wXs.length - (pos1 + 1#64).toNat := by omega
+  have hsh2 : (limbsVal wXs >>> (64 * pos.toNat)) >>> 64 >>> 64 =
+      limbsVal wXs >>> (64 * (pos1 + 1#64).toNat) := by
+    rw [shift_drop_one_pos, shift_drop_one_pos, hpos2N]
+  unfold stepRpnRat; rw [ite_eq_right hrem1]; dsimp only
+  rcases htag67 with heq6 | heq7
+  · have htw := bv64_word_tag_eq hposLt hld htag heq6 (by decide)
+    have ⟨hexp, hbase⟩ := hcase6 heq6
+    rw [htw]
+    change (if wXs.length - pos.toNat - 1 < 1 then none else
+      some (wXs.length - pos.toNat - 1 - 1,
+        (limbsVal wXs >>> (64 * pos.toNat)) >>> 64 >>> 64,
+        (a ^ (((limbsVal wXs >>> (64 * pos.toNat)) >>> 64) &&& mask64)) :: restR)) = _
+    rw [ite_eq_right hrem2, hsub2, hsh2, hewW, hexp, hbase]
+  · have htw := bv64_word_tag_eq hposLt hld htag heq7 (by decide)
+    have ⟨hdiv, hpow⟩ := hcase7 heq7
+    have hewBV : BitVec.ofNat 64 (((limbsVal wXs >>> (64 * pos.toNat)) >>> 64) &&& mask64) =
+        wXs[pos1.toNat]! := by
+      apply BitVec.eq_of_toNat_eq
+      rw [hewW, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (wXs[pos1.toNat]!).isLt]
+    rw [htw]
+    change (if wXs.length - pos.toNat - 1 < 1 then none else
+      if (decide ((BitVec.ofNat 64 (((limbsVal wXs >>> (64 * pos.toNat)) >>> 64) &&&
+          mask64)).toInt < 0) && (a == 0)) = true then none
+      else some (wXs.length - pos.toNat - 1 - 1,
+        (limbsVal wXs >>> (64 * pos.toNat)) >>> 64 >>> 64,
+        (a ^ (BitVec.ofNat 64 (((limbsVal wXs >>> (64 * pos.toNat)) >>> 64) &&&
+          mask64)).toInt) :: restR)) = _
+    rw [ite_eq_right hrem2, hewBV]
+    have hcond : (decide ((wXs[pos1.toNat]!).toInt < 0) && (a == 0)) = false := by
+      cases hlt : decide ((wXs[pos1.toNat]!).toInt < 0)
+      · rfl
+      · simp only [Bool.true_and]
+        exact beq_false_of_ne (fun ha0 => hdiv ⟨of_decide_eq_true hlt, ha0⟩)
+    rw [hcond, ite_eq_right (by decide), hsub2, hsh2, hpow]
+
 end LeanQbe.T.Examples.GrindCheckers.Field.Proofs

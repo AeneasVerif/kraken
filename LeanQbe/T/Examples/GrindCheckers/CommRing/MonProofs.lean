@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.MonProg
+import LeanQbe.T.Examples.GrindCheckers.CommRing.PolyLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -22,6 +23,7 @@ Proves (`<= std3`, `0` sorry):
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
@@ -35,6 +37,16 @@ private theorem getElem_eq_getD0 (l : List (BitVec 64)) {i j : Nat}
     (hi : i < l.length) (hij : i = j) : l[i] = l.getD j 0#64 :=
   Common.getElem_eq_getD l 0#64 hi hij
 
+private theorem bv64_add1_add_mul8_div8 (a i : BitVec 64) (h : a.toNat + 1 + i.toNat < 2 ^ 60) :
+    ((a + 1#64 + i) * 8#64).toNat / 8 = a.toNat + 1 + i.toNat := by
+  simpa [show (1#64 : BitVec 64).toNat = 1 from rfl] using
+    bv64_add3_mul8_div8 a 1#64 i (by simpa [show (1#64 : BitVec 64).toNat = 1 from rfl] using h)
+
+private theorem bv64_add1_add_toNat (a i : BitVec 64) (h : a.toNat + 1 + i.toNat < 2 ^ 64) :
+    (a + 1#64 + i).toNat = a.toNat + 1 + i.toNat := by
+  simpa [show (1#64 : BitVec 64).toNat = 1 from rfl] using
+    bv64_add3_toNat a 1#64 i (by simpa [show (1#64 : BitVec 64).toNat = 1 from rfl] using h)
+
 /-! ## 1. `crp_min_wp` -/
 
 /-- `crp_min` satisfies `minSpec`. -/
@@ -45,15 +57,16 @@ public theorem crp_min_wp (Γ : Env) :
   unfold Func.wp crp_min_body
   sym =>
     fsteps
-    · tactic => simp only [show a.toNat < b.toNat by bv_omega, ↓reduceIte] at hQ; exact hQ
-    · tactic => simp only [show ¬ a.toNat < b.toNat by bv_omega, ↓reduceIte] at hQ; exact hQ
+    · tactic => simp only [hc, ↓reduceIte] at hQ; exact hQ
+    · tactic => simp only [hc, ↓reduceIte] at hQ; exact hQ
 
 /-! ## 2. `crp_mon_cmp_wp` -/
 
 /-- `crp_mon_cmp` satisfies `monCmpSpec`. -/
 public theorem crp_mon_cmp_wp (Γ : Env) :
     ∀ xs m Q X, monCmpSpec xs m Q X → Func.wp Γ crp_mon_cmp_body xs m Q X := by
-  rintro ⟨pool, a, b, ⟨⟩⟩ mem Q X ⟨ps, top, R, hm, hfit, hva, hvb, hQ⟩
+  rintro ⟨(pool : BitVec 64), (a : BitVec 64), (b : BitVec 64), ⟨⟩⟩ mem Q X
+    ⟨ps, top, R, hm, hfit, hva, hvb, hQ⟩
   rcases hva with ⟨haTop, htopLen, haEnd⟩
   rcases hvb with ⟨hbTop, _, hbEnd⟩
   have ha_idx : (a * 8#64).toNat / 8 = a.toNat := bv64_mul8_div8 a (by omega)
@@ -67,47 +80,50 @@ public theorem crp_mon_cmp_wp (Γ : Env) :
     · tactic => intro h; exact absurd h (by decide)
     · ftactic =>
         rename_i hlt_f
-        have h1 : ps[a.toNat * (8 % 2 ^ 64) % 2 ^ 64 / 8]'(by omega) = ps.getD a.toNat 0#64 :=
-          getElem_eq_getD0 ps (by omega) ha_nidx
-        have h2 : ps[b.toNat * (8 % 2 ^ 64) % 2 ^ 64 / 8]'(by omega) = ps.getD b.toNat 0#64 :=
-          getElem_eq_getD0 ps (by omega) hb_nidx
+        have h1 : ps[a.toNat]'(by omega) = ps.getD a.toNat 0#64 :=
+          getElem_eq_getD0 ps (by omega) rfl
+        have h2 : ps[b.toNat]'(by omega) = ps.getD b.toNat 0#64 :=
+          getElem_eq_getD0 ps (by omega) rfl
         rw [h1, h2] at hlt_f hc
-        have hla_eq_lb : ps.getD a.toNat 0#64 = ps.getD b.toNat 0#64 := by bv_omega
+        have hla_eq_lb : ps.getD a.toNat 0#64 = ps.getD b.toNat 0#64 :=
+          bv64_eq_of_not_lt_not_gt hlt_f hc
         refine wp_loop_inv (ts := [i64])
           (fun (i, ()) ml =>
             ml = mem ∧ i.toNat ≤ (ps.getD a.toNat 0#64).toNat ∧
             ∀ k < i.toNat, ps.getD (a.toNat + 1 + k) 0#64 = ps.getD (b.toNat + 1 + k) 0#64)
           (fun (i, ()) _ => (ps.getD a.toNat 0#64).toNat - i.toNat)
-          (fun J hJ => ?_) (fun J (i, ()) ml hi ih => ?_)
+          (fun J hJ => ?_) (fun J ((i : BitVec 64), ()) ml hi ih => ?_)
         · sym =>
             fsteps
             tactic => exact ⟨rfl, Nat.zero_le _, fun _ hk => by simp at hk⟩
         · rcases hi with ⟨rfl, hile, heq⟩
+          have haEnd' : a.toNat + 1 + (ps[a.toNat]'(by omega)).toNat ≤ ps.length := by
+            rw [h1]; omega
+          have hbEnd' : b.toNat + 1 + (ps[b.toNat]'(by omega)).toNat ≤ ps.length := by
+            rw [h2]; omega
           sym =>
             fsteps
             · tactic => intro h; exact absurd h (by decide)
             · tactic => intro h; exact absurd h (by decide)
             · tactic =>
                 rename_i hlt_i _
-                rw [h1] at hlt_i; bv_omega
+                rw [h1] at hlt_i
+                exact bv64_dec_measure (bv64_lt_of_lt hlt_i)
             · tactic =>
                 rename_i hlt_i hxa_lt
                 rw [h1] at hlt_i
-                have hilta : i.toNat < (ps.getD a.toNat 0#64).toNat := by bv_omega
-                have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
-                have hxa_idx : (a.toNat + 1 + i.toNat) % 2 ^ 64 * (8 % 2 ^ 64) %
-                    2 ^ 64 / 8 = a.toNat + 1 + i.toNat := by omega
-                have hxb_idx : (b.toNat + 1 + i.toNat) % 2 ^ 64 * (8 % 2 ^ 64) %
-                    2 ^ 64 / 8 = b.toNat + 1 + i.toNat := by omega
-                have hxa_eq : ps[(a.toNat + 1 + i.toNat) % 2 ^ 64 * (8 % 2 ^ 64) %
-                    2 ^ 64 / 8]'(by omega) = ps.getD (a.toNat + 1 + i.toNat) 0#64 :=
-                  getElem_eq_getD0 ps (by omega) hxa_idx
-                have hxb_eq : ps[(b.toNat + 1 + i.toNat) % 2 ^ 64 * (8 % 2 ^ 64) %
-                    2 ^ 64 / 8]'(by omega) = ps.getD (b.toNat + 1 + i.toNat) 0#64 :=
-                  getElem_eq_getD0 ps (by omega) hxb_idx
+                have hilta : i.toNat < (ps.getD a.toNat 0#64).toNat := bv64_lt_of_lt hlt_i
+                have hi1 : (i + 1).toNat = i.toNat + 1 := bv64_add1_toNat i (by omega)
+                have hxa_eq : ps[a.toNat + i.toNat + 1]'(by omega) =
+                    ps.getD (a.toNat + 1 + i.toNat) 0#64 :=
+                  getElem_eq_getD0 ps (by omega) (by omega)
+                have hxb_eq : ps[b.toNat + i.toNat + 1]'(by omega) =
+                    ps.getD (b.toNat + 1 + i.toNat) 0#64 :=
+                  getElem_eq_getD0 ps (by omega) (by omega)
                 rw [hxa_eq, hxb_eq] at hxa_lt hc
                 have hcur : ps.getD (a.toNat + 1 + i.toNat) 0#64 =
-                    ps.getD (b.toNat + 1 + i.toNat) 0#64 := by bv_omega
+                    ps.getD (b.toNat + 1 + i.toNat) 0#64 :=
+                  bv64_eq_of_not_lt_not_gt hxa_lt hc
                 refine ⟨rfl, by omega, fun k hk => ?_⟩
                 by_cases hki : k < i.toNat
                 · exact heq k hki
@@ -115,7 +131,8 @@ public theorem crp_mon_cmp_wp (Γ : Env) :
                   subst hke; exact hcur
             · tactic =>
                 rw [h1] at hc
-                have hieq : i.toNat = (ps.getD a.toNat 0#64).toNat := by bv_omega
+                have hieq : i.toNat = (ps.getD a.toNat 0#64).toNat :=
+                  bv64_eq_toNat_of_not_lt hile hc
                 intro _
                 unfold monSlice
                 rw [← hla_eq_lb] at hbEnd ⊢
@@ -150,6 +167,8 @@ private def monMulInv (pool a b dst : BitVec 64) (ps : List (BitVec 64)) (R : Me
 
 private theorem monMul_step_left {pool a b dst : BitVec 64} {ps ps' pk : List (BitVec 64)}
     {R : Mem 64 → Prop} {i j k : BitVec 64} {ml : Mem 64}
+    {ia idst : Nat} {hva : ia < ps'.length}
+    (hia : ia = a.toNat + 1 + i.toNat) (hidst : idst = dst.toNat + 1 + k.toNat)
     (hplen : ps'.length = ps.length) (hpklen : pk.length = ps'.length)
     (hml : (array64 pool pk ⋆ R) ml) (hpref : ps'.take dst.toNat = ps.take dst.toNat)
     (haEnd : a.toNat + 1 + (ps.getD a.toNat 0#64).toNat ≤ dst.toNat)
@@ -159,22 +178,18 @@ private theorem monMul_step_left {pool a b dst : BitVec 64} {ps ps' pk : List (B
     (hi_lt : i.toNat < (ps.getD a.toNat 0#64).toNat)
     (hjle : j.toNat ≤ (ps.getD b.toNat 0#64).toNat)
     (hkle : k.toNat ≤ i.toNat + j.toNat)
-    (hpkeq : pk = ps'.set (((dst + 1 + k) * 8).toNat / 8)
-      (ps'[((a + 1 + i) * 8).toNat / 8]'(by bv_omega)))
+    (hpkeq : pk = ps'.set idst (ps'[ia]'hva))
     (hden : MonMulDenEq ps ps' a.toNat b.toNat dst.toNat i.toNat j.toNat k.toNat) :
     monMulInv pool a b dst ps R (i + 1) j (k + 1) ml := by
-  have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
-  have hk1 : (k + 1).toNat = k.toNat + 1 := by bv_omega
-  have hwa_idx : ((a + 1 + i) * 8).toNat / 8 = a.toNat + 1 + i.toNat := by bv_omega
-  have hdst_idx : ((dst + 1 + k) * 8).toNat / 8 = dst.toNat + 1 + k.toNat := by bv_omega
-  have hwa_eq : ps'[((a + 1 + i) * 8).toNat / 8]'(by omega) =
-      ps[a.toNat + 1 + i.toNat]'(by omega) := by
-    rw [getElem_eq_getD0 ps' (by omega) hwa_idx, getElem_eq_getD0 ps (by omega) rfl]
-    exact list_getD_prefix 0#64 hpref (by omega) (by omega) (by omega)
+  have hi1 : (i + 1).toNat = i.toNat + 1 := bv64_add1_toNat i (by omega)
+  have hk1 : (k + 1).toNat = k.toNat + 1 := bv64_add1_toNat k (by omega)
+  have hwa_eq : ps'[ia]'hva = ps[a.toNat + 1 + i.toNat]'(by omega) :=
+    getElem_of_take_eq_getElem hpref hia (by omega) hva (by omega)
   have hpkeq' : pk = ps'.set (dst.toNat + 1 + k.toNat) (ps[a.toNat + 1 + i.toNat]'(by omega)) :=
-    hpkeq.trans (by rw [hwa_eq, hdst_idx])
-  refine ⟨pk, by omega, hml, ?_, by omega, hjle, by omega, ?_⟩
-  · rw [hpkeq', take_set_ge _ _ _ _ (by omega)]; exact hpref
+    hpkeq.trans (by rw [hwa_eq, hidst])
+  refine ⟨pk, hpklen.trans hplen, hml, ?_, by omega, hjle, by omega, ?_⟩
+  · rw [hpkeq', take_set_ge _ _ _ _ (Nat.le_trans (Nat.le_succ _) (Nat.le_add_right _ _))]
+    exact hpref
   · intro α _ ctx
     rw [hk1, hi1, hpkeq', drop_take_set_succ ps' (dst.toNat + 1) k.toNat _ (by omega)]
     have hsplitA := drop_take_succ_cons ps (a.toNat + 1)
@@ -186,6 +201,8 @@ private theorem monMul_step_left {pool a b dst : BitVec 64} {ps ps' pk : List (B
 
 private theorem monMul_step_right {pool a b dst : BitVec 64} {ps ps' pk : List (BitVec 64)}
     {R : Mem 64 → Prop} {i j k : BitVec 64} {ml : Mem 64}
+    {ib idst : Nat} {hvb : ib < ps'.length}
+    (hib : ib = b.toNat + 1 + j.toNat) (hidst : idst = dst.toNat + 1 + k.toNat)
     (hplen : ps'.length = ps.length) (hpklen : pk.length = ps'.length)
     (hml : (array64 pool pk ⋆ R) ml) (hpref : ps'.take dst.toNat = ps.take dst.toNat)
     (hbEnd : b.toNat + 1 + (ps.getD b.toNat 0#64).toNat ≤ dst.toNat)
@@ -195,22 +212,18 @@ private theorem monMul_step_right {pool a b dst : BitVec 64} {ps ps' pk : List (
     (hile : i.toNat ≤ (ps.getD a.toNat 0#64).toNat)
     (hj_lt : j.toNat < (ps.getD b.toNat 0#64).toNat)
     (hkle : k.toNat ≤ i.toNat + j.toNat)
-    (hpkeq : pk = ps'.set (((dst + 1 + k) * 8).toNat / 8)
-      (ps'[((b + 1 + j) * 8).toNat / 8]'(by bv_omega)))
+    (hpkeq : pk = ps'.set idst (ps'[ib]'hvb))
     (hden : MonMulDenEq ps ps' a.toNat b.toNat dst.toNat i.toNat j.toNat k.toNat) :
     monMulInv pool a b dst ps R i (j + 1) (k + 1) ml := by
-  have hj1 : (j + 1).toNat = j.toNat + 1 := by bv_omega
-  have hk1 : (k + 1).toNat = k.toNat + 1 := by bv_omega
-  have hwb_idx : ((b + 1 + j) * 8).toNat / 8 = b.toNat + 1 + j.toNat := by bv_omega
-  have hdst_idx : ((dst + 1 + k) * 8).toNat / 8 = dst.toNat + 1 + k.toNat := by bv_omega
-  have hwb_eq : ps'[((b + 1 + j) * 8).toNat / 8]'(by omega) =
-      ps[b.toNat + 1 + j.toNat]'(by omega) := by
-    rw [getElem_eq_getD0 ps' (by omega) hwb_idx, getElem_eq_getD0 ps (by omega) rfl]
-    exact list_getD_prefix 0#64 hpref (by omega) (by omega) (by omega)
+  have hj1 : (j + 1).toNat = j.toNat + 1 := bv64_add1_toNat j (by omega)
+  have hk1 : (k + 1).toNat = k.toNat + 1 := bv64_add1_toNat k (by omega)
+  have hwb_eq : ps'[ib]'hvb = ps[b.toNat + 1 + j.toNat]'(by omega) :=
+    getElem_of_take_eq_getElem hpref hib (by omega) hvb (by omega)
   have hpkeq' : pk = ps'.set (dst.toNat + 1 + k.toNat) (ps[b.toNat + 1 + j.toNat]'(by omega)) :=
-    hpkeq.trans (by rw [hwb_eq, hdst_idx])
-  refine ⟨pk, by omega, hml, ?_, hile, by omega, by omega, ?_⟩
-  · rw [hpkeq', take_set_ge _ _ _ _ (by omega)]; exact hpref
+    hpkeq.trans (by rw [hwb_eq, hidst])
+  refine ⟨pk, hpklen.trans hplen, hml, ?_, hile, by omega, by omega, ?_⟩
+  · rw [hpkeq', take_set_ge _ _ _ _ (Nat.le_trans (Nat.le_succ _) (Nat.le_add_right _ _))]
+    exact hpref
   · intro α _ ctx
     rw [hk1, hj1, hpkeq', drop_take_set_succ ps' (dst.toNat + 1) k.toNat _ (by omega)]
     have hsplitB := drop_take_succ_cons ps (b.toNat + 1)
@@ -222,6 +235,9 @@ private theorem monMul_step_right {pool a b dst : BitVec 64} {ps ps' pk : List (
 
 private theorem monMul_step_both {pool a b dst : BitVec 64} {ps ps' pk : List (BitVec 64)}
     {R : Mem 64 → Prop} {i j k : BitVec 64} {ml : Mem 64}
+    {ia ib idst : Nat} {hva1 hva2 : ia < ps'.length} {hvb : ib < ps'.length}
+    (hia : ia = a.toNat + 1 + i.toNat) (hib : ib = b.toNat + 1 + j.toNat)
+    (hidst : idst = dst.toNat + 1 + k.toNat)
     (hplen : ps'.length = ps.length) (hpklen : pk.length = ps'.length)
     (hml : (array64 pool pk ⋆ R) ml) (hpref : ps'.take dst.toNat = ps.take dst.toNat)
     (haEnd : a.toNat + 1 + (ps.getD a.toNat 0#64).toNat ≤ dst.toNat)
@@ -236,36 +252,32 @@ private theorem monMul_step_both {pool a b dst : BitVec 64} {ps ps' pk : List (B
       (ps[b.toNat + 1 + j.toNat]'(by omega)) >>> 32)
     (hpfit : monWordPow (ps[a.toNat + 1 + i.toNat]'(by omega)) +
       monWordPow (ps[b.toNat + 1 + j.toNat]'(by omega)) < 2 ^ 32)
-    (hpkeq : pk = ps'.set (((dst + 1 + k) * 8).toNat / 8)
-      ((((ps'[((a + 1 + i) * 8).toNat / 8]'(by bv_omega)) >>> 32) <<< 32) |||
-        ((ps'[((a + 1 + i) * 8).toNat / 8]'(by bv_omega) &&& 0xFFFFFFFF#64) +
-         (ps'[((b + 1 + j) * 8).toNat / 8]'(by bv_omega) &&& 0xFFFFFFFF#64))))
+    (hpkeq : pk = ps'.set idst
+      ((((ps'[ia]'hva1) >>> 32) <<< 32) |||
+        ((ps'[ia]'hva2 &&& 0xFFFFFFFF#64) +
+         (ps'[ib]'hvb &&& 0xFFFFFFFF#64))))
     (hden : MonMulDenEq ps ps' a.toNat b.toNat dst.toNat i.toNat j.toNat k.toNat) :
     monMulInv pool a b dst ps R (i + 1) (j + 1) (k + 1) ml := by
-  have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
-  have hj1 : (j + 1).toNat = j.toNat + 1 := by bv_omega
-  have hk1 : (k + 1).toNat = k.toNat + 1 := by bv_omega
-  have hwa_idx : ((a + 1 + i) * 8).toNat / 8 = a.toNat + 1 + i.toNat := by bv_omega
-  have hwb_idx : ((b + 1 + j) * 8).toNat / 8 = b.toNat + 1 + j.toNat := by bv_omega
-  have hdst_idx : ((dst + 1 + k) * 8).toNat / 8 = dst.toNat + 1 + k.toNat := by bv_omega
-  have hwa_eq : ps'[((a + 1 + i) * 8).toNat / 8]'(by omega) =
-      ps[a.toNat + 1 + i.toNat]'(by omega) := by
-    rw [getElem_eq_getD0 ps' (by omega) hwa_idx, getElem_eq_getD0 ps (by omega) rfl]
-    exact list_getD_prefix 0#64 hpref (by omega) (by omega) (by omega)
-  have hwb_eq : ps'[((b + 1 + j) * 8).toNat / 8]'(by omega) =
-      ps[b.toNat + 1 + j.toNat]'(by omega) := by
-    rw [getElem_eq_getD0 ps' (by omega) hwb_idx, getElem_eq_getD0 ps (by omega) rfl]
-    exact list_getD_prefix 0#64 hpref (by omega) (by omega) (by omega)
+  have hi1 : (i + 1).toNat = i.toNat + 1 := bv64_add1_toNat i (by omega)
+  have hj1 : (j + 1).toNat = j.toNat + 1 := bv64_add1_toNat j (by omega)
+  have hk1 : (k + 1).toNat = k.toNat + 1 := bv64_add1_toNat k (by omega)
+  have hwa_eq : ps'[ia]'hva1 = ps[a.toNat + 1 + i.toNat]'(by omega) :=
+    getElem_of_take_eq_getElem hpref hia (by omega) hva1 (by omega)
+  have hwb_eq : ps'[ib]'hvb = ps[b.toNat + 1 + j.toNat]'(by omega) :=
+    getElem_of_take_eq_getElem hpref hib (by omega) hvb (by omega)
   let wa := ps[a.toNat + 1 + i.toNat]'(by omega)
   let wb := ps[b.toNat + 1 + j.toNat]'(by omega)
   have hpsEq : (wa &&& 0xFFFFFFFF#64) + (wb &&& 0xFFFFFFFF#64) =
       BitVec.ofNat 64 (monWordPow wa + monWordPow wb) := by
-    unfold monWordPow; apply BitVec.eq_of_toNat_eq; bv_omega
+    unfold monWordPow
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat]
   have hpkeq' : pk = ps'.set (dst.toNat + 1 + k.toNat)
       (packMonWord (wa >>> 32) (BitVec.ofNat 64 (monWordPow wa + monWordPow wb))) :=
-    hpkeq.trans (by rw [hwa_eq, hwb_eq, hdst_idx, hpsEq])
-  refine ⟨pk, by omega, hml, ?_, by omega, by omega, by omega, ?_⟩
-  · rw [hpkeq', take_set_ge _ _ _ _ (by omega)]; exact hpref
+    hpkeq.trans (by rw [hwa_eq, hwb_eq, hidst, hpsEq])
+  refine ⟨pk, hpklen.trans hplen, hml, ?_, by omega, by omega, by omega, ?_⟩
+  · rw [hpkeq', take_set_ge _ _ _ _ (Nat.le_trans (Nat.le_succ _) (Nat.le_add_right _ _))]
+    exact hpref
   · intro α _ ctx
     rw [hk1, hi1, hj1, hpkeq', drop_take_set_succ ps' (dst.toNat + 1) k.toNat _ (by omega)]
     have hsplitA := drop_take_succ_cons ps (a.toNat + 1)
@@ -286,6 +298,8 @@ public theorem crp_mon_mul_wp (Γ : Env) :
   rcases hvb with ⟨hbDst, _, hbEnd⟩
   have ha_nidx : a.toNat * (8 % 2 ^ 64) % 2 ^ 64 / 8 = a.toNat := nat_mul8_div8 a.toNat (by omega)
   have hb_nidx : b.toNat * (8 % 2 ^ 64) % 2 ^ 64 / 8 = b.toNat := nat_mul8_div8 b.toNat (by omega)
+  have ha_idx : (a * 8#64).toNat / 8 = a.toNat := bv64_mul8_div8 a (by omega)
+  have hb_idx : (b * 8#64).toNat / 8 = b.toNat := bv64_mul8_div8 b (by omega)
   have herr0 : ∀ ps' ml, ps'.length = ps.length → (array64 pool ps' ⋆ R) ml →
       ps'.take dst.toNat = ps.take dst.toNat → Q (0#64, ()) ml :=
     fun ps' ml hl hml hp => hQ 0#64 ps' ml hl hml hp (fun h => absurd rfl h)
@@ -298,21 +312,21 @@ public theorem crp_mon_mul_wp (Γ : Env) :
     · tactic => exact herr0 ps mem rfl hm rfl
     · ftactic =>
         rename_i h_la h_lb h_maxk
-        have h1 : ps[a.toNat * (8 % 2 ^ 64) % 2 ^ 64 / 8]'(by omega) = ps.getD a.toNat 0#64 :=
-          getElem_eq_getD0 ps (by omega) ha_nidx
-        have h2 : ps[b.toNat * (8 % 2 ^ 64) % 2 ^ 64 / 8]'(by omega) = ps.getD b.toNat 0#64 :=
-          getElem_eq_getD0 ps (by omega) hb_nidx
+        have h1 : ps[a.toNat]'(by omega) = ps.getD a.toNat 0#64 :=
+          getElem_eq_getD0 ps (by omega) rfl
+        have h2 : ps[b.toNat]'(by omega) = ps.getD b.toNat 0#64 :=
+          getElem_eq_getD0 ps (by omega) rfl
         rw [h1] at h_la h_maxk hc
         rw [h2] at h_lb h_maxk hc
         have hfitDst : dst.toNat + 1 + (ps.getD a.toNat 0#64).toNat +
-            (ps.getD b.toNat 0#64).toNat ≤ cap.toNat := by bv_omega
-        have hla_eq_d : ps[(a * 8#64).toNat / 8]'(by bv_omega) = ps.getD a.toNat 0#64 :=
-          getElem_eq_getD0 ps (by bv_omega) (bv64_mul8_div8 a (by omega))
-        have hlb_eq_d : ps[(b * 8#64).toNat / 8]'(by bv_omega) = ps.getD b.toNat 0#64 :=
-          getElem_eq_getD0 ps (by bv_omega) (bv64_mul8_div8 b (by omega))
+            (ps.getD b.toNat 0#64).toNat ≤ cap.toNat := by
+          have h1eq : BitVec.toNat (1 : BitVec 64) = 1 := rfl
+          rw [h1eq] at hc; omega
+        have hla_eq_d := h1
+        have hlb_eq_d := h2
         clear h_la h_lb h_maxk hc h1 h2
-        generalize hla : ps[(a * 8#64).toNat / 8]'(by bv_omega) = la at hla_eq_d ⊢
-        generalize hlb : ps[(b * 8#64).toNat / 8]'(by bv_omega) = lb at hlb_eq_d ⊢
+        generalize hla : ps[a.toNat]'(by omega) = la at hla_eq_d ⊢
+        generalize hlb : ps[b.toNat]'(by omega) = lb at hlb_eq_d ⊢
         clear hla hlb
         have hla_le : a.toNat + 1 + la.toNat ≤ dst.toNat := by rw [hla_eq_d]; exact haEnd
         have hlb_le : b.toNat + 1 + lb.toNat ≤ dst.toNat := by rw [hlb_eq_d]; exact hbEnd
@@ -334,51 +348,59 @@ public theorem crp_mon_mul_wp (Γ : Env) :
           sym =>
             fsteps
             · -- j >= lb: take left
-              tactic => bv_omega
+              tactic =>
+                rename_i hij _ _ _ _ _
+                have hi_lt : i.toNat < la.toNat := by omega
+                exact bv64_dec_measure_left hi_lt
             · tactic =>
-                rename_i _ _ pk hpkeq hpklen hmem'
-                exact monMul_step_left hplen hpklen hmem' hpref haEnd (by omega) hfit
-                  (by rw [← hla_eq_d]; bv_omega) hjle hkle hpkeq hden
+                rename_i hij _ pk hpkeq hpklen hmem'
+                exact monMul_step_left (by omega) (by omega) hplen hpklen hmem' hpref haEnd
+                  (by omega) hfit (by rw [← hla_eq_d]; omega) hjle hkle hpkeq hden
             · -- i >= la: take right
-              tactic => bv_omega
+              tactic =>
+                rename_i _ hjlt _ _ _ _ _
+                exact bv64_dec_measure_right (Nat.lt_of_not_le hjlt)
             · tactic =>
-                rename_i _ _ _ pk hpkeq hpklen hmem'
-                exact monMul_step_right hplen hpklen hmem' hpref hbEnd (by omega) hfit
-                  hile (by rw [← hlb_eq_d]; bv_omega) hkle hpkeq hden
+                rename_i _ hjlt _ pk hpkeq hpklen hmem'
+                exact monMul_step_right (by omega) (by omega) hplen hpklen hmem' hpref hbEnd
+                  (by omega) hfit hile (by rw [← hlb_eq_d]; exact Nat.lt_of_not_le hjlt)
+                  hkle hpkeq hden
             · -- va < vb: take left
-              tactic => bv_omega
+              tactic =>
+                rename_i _ _ hilt _ _ _ _ _
+                exact bv64_dec_measure_left (Nat.lt_of_not_le hilt)
             · tactic =>
-                rename_i _ _ _ _ pk hpkeq hpklen hmem'
-                exact monMul_step_left hplen hpklen hmem' hpref haEnd (by omega) hfit
-                  (by rw [← hla_eq_d]; bv_omega) hjle hkle hpkeq hden
+                rename_i _ _ hilt _ pk hpkeq hpklen hmem'
+                exact monMul_step_left (by omega) (by omega) hplen hpklen hmem' hpref haEnd
+                  (by omega) hfit (by rw [← hla_eq_d]; exact Nat.lt_of_not_le hilt) hjle hkle
+                  hpkeq hden
             · -- va > vb: take right
-              tactic => bv_omega
+              tactic =>
+                rename_i _ hjlt _ _ _ _ _ _ _
+                exact bv64_dec_measure_right (Nat.lt_of_not_le hjlt)
             · tactic =>
-                rename_i _ _ _ _ _ pk hpkeq hpklen hmem'
-                exact monMul_step_right hplen hpklen hmem' hpref hbEnd (by omega) hfit
-                  hile (by rw [← hlb_eq_d]; bv_omega) hkle hpkeq hden
+                rename_i _ hjlt _ _ _ pk hpkeq hpklen hmem'
+                exact monMul_step_right (by omega) (by omega) hplen hpklen hmem' hpref hbEnd
+                  (by omega) hfit hile (by rw [← hlb_eq_d]; exact Nat.lt_of_not_le hjlt)
+                  hkle hpkeq hden
             · -- va == vb, overflow -> return 0
               tactic => exact herr0 ps' ml hplen hml hpref
             · -- va == vb, combine
-              tactic => bv_omega
+              tactic =>
+                rename_i _ hjlt hilt _ _ _ _ _ _ _
+                exact bv64_dec_measure_both (Nat.lt_of_not_le hilt) (Nat.lt_of_not_le hjlt)
             · tactic =>
-                rename_i hva_nlt hva_ngt _ pk hpkeq hpklen hmem'
+                rename_i _ hjlt hilt hva_nlt hva_ngt _ pk hpkeq hpklen hmem'
                 have hi_lt : i.toNat < (ps.getD a.toNat 0#64).toNat := by
-                  rw [← hla_eq_d]; bv_omega
+                  rw [← hla_eq_d]; exact Nat.lt_of_not_le hilt
                 have hj_lt : j.toNat < (ps.getD b.toNat 0#64).toNat := by
-                  rw [← hlb_eq_d]; bv_omega
-                have hwa_nidx : (a.toNat + 1 + i.toNat) % 2 ^ 64 * (8 % 2 ^ 64) %
-                    2 ^ 64 / 8 = a.toNat + 1 + i.toNat := by omega
-                have hwb_nidx : (b.toNat + 1 + j.toNat) % 2 ^ 64 * (8 % 2 ^ 64) %
-                    2 ^ 64 / 8 = b.toNat + 1 + j.toNat := by omega
-                have hwa_neq : ps'[(a.toNat + 1 + i.toNat) % 2 ^ 64 * (8 % 2 ^ 64) %
-                    2 ^ 64 / 8]'(by omega) = ps[a.toNat + 1 + i.toNat]'(by omega) := by
-                  rw [getElem_eq_getD0 ps' (by omega) hwa_nidx, getElem_eq_getD0 ps (by omega) rfl]
-                  exact list_getD_prefix 0#64 hpref (by omega) (by omega) (by omega)
-                have hwb_neq : ps'[(b.toNat + 1 + j.toNat) % 2 ^ 64 * (8 % 2 ^ 64) %
-                    2 ^ 64 / 8]'(by omega) = ps[b.toNat + 1 + j.toNat]'(by omega) := by
-                  rw [getElem_eq_getD0 ps' (by omega) hwb_nidx, getElem_eq_getD0 ps (by omega) rfl]
-                  exact list_getD_prefix 0#64 hpref (by omega) (by omega) (by omega)
+                  rw [← hlb_eq_d]; exact Nat.lt_of_not_le hjlt
+                have hwa_neq : ps'[a.toNat + i.toNat + 1]'(by omega) =
+                    ps[a.toNat + 1 + i.toNat]'(by omega) :=
+                  getElem_of_take_eq_getElem hpref (by omega) (by omega) (by omega) (by omega)
+                have hwb_neq : ps'[b.toNat + j.toNat + 1]'(by omega) =
+                    ps[b.toNat + 1 + j.toNat]'(by omega) :=
+                  getElem_of_take_eq_getElem hpref (by omega) (by omega) (by omega) (by omega)
                 simp only [hwa_neq, hwb_neq] at hva_nlt hva_ngt hc
                 have hvar : (ps[a.toNat + 1 + i.toNat]'(by omega)) >>> 32 =
                     (ps[b.toNat + 1 + j.toNat]'(by omega)) >>> 32 :=
@@ -398,25 +420,21 @@ public theorem crp_mon_mul_wp (Γ : Env) :
                     ((ps[a.toNat + 1 + i.toNat]'(by omega) &&& 0xFFFFFFFF#64).toNat +
                      (ps[b.toNat + 1 + j.toNat]'(by omega) &&& 0xFFFFFFFF#64).toNat) % 2 ^ 64 at hc
                   rw [h42] at hc; omega
-                exact monMul_step_both hplen hpklen hmem' hpref haEnd hbEnd (by omega) hfit
-                  hi_lt hj_lt hkle hvar hpfit hpkeq hden
+                exact monMul_step_both (by omega) (by omega) (by omega) hplen hpklen hmem' hpref
+                  haEnd hbEnd (by omega) hfit hi_lt hj_lt hkle hvar hpfit hpkeq hden
             · -- Exit loop: store pool[dst] = k; return dst + 1 + k
               tactic =>
                 rename_i _ pk hpkeq hpklen hmem'
-                have hi_eq : i.toNat = (ps.getD a.toNat 0#64).toNat := by
-                  rw [← hla_eq_d]; bv_omega
-                have hj_eq : j.toNat = (ps.getD b.toNat 0#64).toNat := by
-                  rw [← hlb_eq_d]; bv_omega
-                have hdst0 : (dst * 8#64).toNat / 8 = dst.toNat := bv64_mul8_div8 dst (by omega)
-                have hpkeq' : pk = ps'.set dst.toNat k := hpkeq.trans (by rw [hdst0])
-                have hr_toNat : (dst + 1 + k).toNat = dst.toNat + 1 + k.toNat := by bv_omega
-                refine hQ (dst + 1 + k) pk _ (by omega)
+                have hi_eq : i.toNat = (ps.getD a.toNat 0#64).toNat := by rw [← hla_eq_d]; omega
+                have hj_eq : j.toNat = (ps.getD b.toNat 0#64).toNat := by rw [← hlb_eq_d]; omega
+                have hpkeq' : pk = ps'.set dst.toNat k := hpkeq
+                have hr_toNat : (dst + 1 + k).toNat = dst.toNat + 1 + k.toNat :=
+                  bv64_add1_add_toNat dst k (by omega)
+                refine hQ (dst + 1 + k) pk _ (hpklen.trans hplen)
                   hmem' (by rw [hpkeq', take_set_ge _ _ _ _ (Nat.le_refl _)]; exact hpref)
                   (fun _ => ?_)
                 have hpkDst : pk.getD dst.toNat 0#64 = k := by
-                  rw [hpkeq', List.getD_eq_getElem?_getD,
-                    List.getElem?_eq_getElem (by simp [hplen]; omega),
-                    Option.getD_some, List.getElem_set_self (by simp [hplen]; omega)]
+                  rw [hpkeq', getD_set_self _ _ _ _ (by omega)]
                 refine ⟨by omega, by omega,
                   ⟨by omega, by omega, by rw [hpkDst]; omega⟩, fun ctx => ?_⟩
                 have hms : monSlice pk dst.toNat = (ps'.drop (dst.toNat + 1)).take k.toNat := by
@@ -453,6 +471,68 @@ private def mergeInnerInv (pool tmon ix ix2 : BitVec 64)
       ((ixs.drop q.toNat).take (hi.toNat - q.toNat))).Perm
       ((ixs.drop lo.toNat).take (hi.toNat - lo.toNat))
 
+private theorem mergeInner_step_p {pool tmon ix ix2 lo mid hi p q o : BitVec 64}
+    {ps tms ixs ix2s_lo ix2s1 pk : List (BitVec 64)} {R : Mem 64 → Prop} {ml : Mem 64}
+    {hvp : p.toNat < ixs.length}
+    (hlen1 : ix2s1.length = ix2s_lo.length) (hpklen : pk.length = ix2s1.length)
+    (hmem : (array64 pool ps ⋆ array64 tmon tms ⋆ array64 ix ixs ⋆ array64 ix2 pk ⋆ R) ml)
+    (hpref1 : ix2s1.take lo.toNat = ix2s_lo.take lo.toNat)
+    (hhi_i : hi.toNat ≤ ixs.length) (hhi_i2 : hi.toNat ≤ ix2s_lo.length)
+    (_hfit : ix2s_lo.length < 2 ^ 59)
+    (hlo_p : lo.toNat ≤ p.toNat) (hp_lt : p.toNat < mid.toNat)
+    (hmid_q : mid.toNat ≤ q.toNat) (hq_hi : q.toNat ≤ hi.toNat)
+    (ho_eq : o.toNat = lo.toNat + (p.toNat - lo.toNat) + (q.toNat - mid.toNat))
+    (hpkeq : pk = ix2s1.set o.toNat (ixs[p.toNat]'hvp))
+    (hperm1 : (((ix2s1.drop lo.toNat).take (o.toNat - lo.toNat)) ++
+      ((ixs.drop p.toNat).take (mid.toNat - p.toNat)) ++
+      ((ixs.drop q.toNat).take (hi.toNat - q.toNat))).Perm
+      ((ixs.drop lo.toNat).take (hi.toNat - lo.toNat))) :
+    mergeInnerInv pool tmon ix ix2 ps tms ixs ix2s_lo R lo mid hi (p + 1) q (o + 1) ml := by
+  have hp1 : (p + 1).toNat = p.toNat + 1 := bv64_add1_toNat p (by omega)
+  have ho1 : (o + 1).toNat = o.toNat + 1 := bv64_add1_toNat o (by omega)
+  refine ⟨pk, hpklen.trans hlen1, hmem, ?_, by omega, by omega, hmid_q, hq_hi, by omega, ?_⟩
+  · rw [hpkeq, take_set_ge _ _ _ _ (by omega)]; exact hpref1
+  · rw [ho1, hp1, hpkeq, drop_take_set_succ' ix2s1 lo.toNat o.toNat _ (by omega) (by omega)]
+    have hcons := drop_take_cons_left ixs p.toNat mid.toNat hp_lt (by omega)
+    rw [hcons] at hperm1
+    simpa [List.append_assoc] using hperm1
+
+private theorem mergeInner_step_q {pool tmon ix ix2 lo mid hi p q o : BitVec 64}
+    {ps tms ixs ix2s_lo ix2s1 pk : List (BitVec 64)} {R : Mem 64 → Prop} {ml : Mem 64}
+    {hvq : q.toNat < ixs.length}
+    (hlen1 : ix2s1.length = ix2s_lo.length) (hpklen : pk.length = ix2s1.length)
+    (hmem : (array64 pool ps ⋆ array64 tmon tms ⋆ array64 ix ixs ⋆ array64 ix2 pk ⋆ R) ml)
+    (hpref1 : ix2s1.take lo.toNat = ix2s_lo.take lo.toNat)
+    (hhi_i : hi.toNat ≤ ixs.length) (hhi_i2 : hi.toNat ≤ ix2s_lo.length)
+    (_hfit : ix2s_lo.length < 2 ^ 59)
+    (hlo_p : lo.toNat ≤ p.toNat) (hp_mid : p.toNat ≤ mid.toNat)
+    (hmid_q : mid.toNat ≤ q.toNat) (hq_lt : q.toNat < hi.toNat)
+    (ho_eq : o.toNat = lo.toNat + (p.toNat - lo.toNat) + (q.toNat - mid.toNat))
+    (hpkeq : pk = ix2s1.set o.toNat (ixs[q.toNat]'hvq))
+    (hperm1 : (((ix2s1.drop lo.toNat).take (o.toNat - lo.toNat)) ++
+      ((ixs.drop p.toNat).take (mid.toNat - p.toNat)) ++
+      ((ixs.drop q.toNat).take (hi.toNat - q.toNat))).Perm
+      ((ixs.drop lo.toNat).take (hi.toNat - lo.toNat))) :
+    mergeInnerInv pool tmon ix ix2 ps tms ixs ix2s_lo R lo mid hi p (q + 1) (o + 1) ml := by
+  have hq1 : (q + 1).toNat = q.toNat + 1 := bv64_add1_toNat q (by omega)
+  have ho1 : (o + 1).toNat = o.toNat + 1 := bv64_add1_toNat o (by omega)
+  refine ⟨pk, hpklen.trans hlen1, hmem, ?_, hlo_p, hp_mid, by omega, by omega, by omega, ?_⟩
+  · rw [hpkeq, take_set_ge _ _ _ _ (by omega)]; exact hpref1
+  · rw [ho1, hq1, hpkeq, drop_take_set_succ' ix2s1 lo.toNat o.toNat _ (by omega) (by omega)]
+    have hcons := drop_take_cons_left ixs q.toNat hi.toNat hq_lt (by omega)
+    rw [hcons] at hperm1
+    have hmidPerm :
+        (((ix2s1.drop lo.toNat).take (o.toNat - lo.toNat) ++ [ixs[q.toNat]'(by omega)]) ++
+          (ixs.drop p.toNat).take (mid.toNat - p.toNat) ++
+          (ixs.drop (q.toNat + 1)).take (hi.toNat - (q.toNat + 1))).Perm
+        (((ix2s1.drop lo.toNat).take (o.toNat - lo.toNat) ++
+          (ixs.drop p.toNat).take (mid.toNat - p.toNat)) ++
+          (ixs[q.toNat]'(by omega) ::
+            (ixs.drop (q.toNat + 1)).take (hi.toNat - (q.toNat + 1)))) := by
+      simp only [List.append_assoc, List.singleton_append]
+      exact List.Perm.append_left _ List.perm_middle.symm
+    exact hmidPerm.trans hperm1
+
 /-- `crp_merge_pass` satisfies `mergePassSpec`. -/
 public theorem crp_merge_pass_wp (Γ : Env) (hMin : Γ.Has "crp_min" minSpec)
     (hCmp : Γ.Has "crp_mon_cmp" monCmpSpec) :
@@ -485,10 +565,11 @@ public theorem crp_merge_pass_wp (Γ : Env) (hMin : Γ.Has "crp_min" minSpec)
             fcall hMin
             ftactic =>
               have hn59 : n.toNat < 2 ^ 59 := by omega
-              have hlo_n : lo.toNat < n.toNat := by bv_omega
+              have hlo_n : lo.toNat < n.toNat := hc
               have hlo59 : lo.toNat < 2 ^ 59 := by omega
-              have hlow : (lo + w).toNat = lo.toNat + w.toNat := by bv_omega
-              have hlow2 : (lo + w + w).toNat = lo.toNat + w.toNat + w.toNat := by bv_omega
+              have hlow : (lo + w).toNat = lo.toNat + w.toNat := bv64_add_toNat lo w (by omega)
+              have hlow2 : (lo + w + w).toNat = lo.toNat + w.toNat + w.toNat :=
+                bv64_add3_toNat lo w w (by omega)
               let midBv := if (lo + w).toNat < n.toNat then lo + w else n
               let hiBv := if (lo + w + w).toNat < n.toNat then lo + w + w else n
               have hmid_mod : (if (lo.toNat + w.toNat) % 2 ^ 64 < n.toNat then lo + w else n) =
@@ -528,143 +609,69 @@ public theorem crp_merge_pass_wp (Γ : Env) (hMin : Γ.Has "crp_min" minSpec)
                   · -- q >= hi: take p
                     tactic =>
                       rename_i ho_lt _ _ _ _ _
-                      rw [hhi_mod] at ho_lt; bv_omega
+                      rw [hhi_mod] at ho_lt
+                      exact bv64_dec_measure ho_lt
                   · tactic =>
                       rename_i ho_lt _ pk hpkeq hpklen hmem'
                       rw [hhi_mod] at ho_lt hc
-                      have hp_lt : p.toNat < midBv.toNat := by omega
-                      have hp_idx : (p * 8#64).toNat / 8 = p.toNat := bv64_mul8_div8 p (by omega)
-                      have ho_idx : (o * 8#64).toNat / 8 = o.toNat := bv64_mul8_div8 o (by omega)
-                      have hp_get : ixs[(p * 8#64).toNat / 8]'(by omega) =
-                          ixs[p.toNat]'(by omega) := by congr 1
-                      have hpkeq' : pk = ix2s1.set o.toNat (ixs[p.toNat]'(by omega)) := by
-                        rw [hpkeq]; congr 1
-                      have hp1 : (p + 1).toNat = p.toNat + 1 := by bv_omega
-                      have ho1 : (o + 1).toNat = o.toNat + 1 := by bv_omega
-                      refine ⟨pk, by omega, by framecalc, ?_,
-                        by omega, by omega, hmid_q, hq_hi, by omega, ?_⟩
-                      · rw [hpkeq', take_set_ge _ _ _ _ (by omega)]; exact hpref1
-                      · rw [ho1, hp1, hpkeq',
-                          drop_take_set_succ' ix2s1 lo.toNat o.toNat _ (by omega) (by omega)]
-                        have hcons := drop_take_cons_left ixs p.toNat midBv.toNat hp_lt (by omega)
-                        rw [hcons] at hperm1
-                        simpa [List.append_assoc] using hperm1
+                      exact mergeInner_step_p hlen1 hpklen (by framecalc) hpref1 (by omega)
+                        (by omega) (by omega) hlo_p (by omega) hmid_q hq_hi ho_eq hpkeq hperm1
                   · -- p >= mid: take q
                     tactic =>
                       rename_i ho_lt _ _ _ _ _ _
-                      rw [hhi_mod] at ho_lt; bv_omega
+                      rw [hhi_mod] at ho_lt
+                      exact bv64_dec_measure ho_lt
                   · tactic =>
                       rename_i ho_lt hq_lt _ pk hpkeq hpklen hmem'
                       rw [hhi_mod] at ho_lt hq_lt
-                      rw [hmid_mod] at hc
-                      have hq_lt' : q.toNat < hiBv.toNat := by omega
-                      have hp_eq : p.toNat = midBv.toNat := by omega
-                      have hq_idx : (q * 8#64).toNat / 8 = q.toNat := bv64_mul8_div8 q (by omega)
-                      have ho_idx : (o * 8#64).toNat / 8 = o.toNat := bv64_mul8_div8 o (by omega)
-                      have hq_get : ixs[(q * 8#64).toNat / 8]'(by omega) =
-                          ixs[q.toNat]'(by omega) := by congr 1
-                      have hpkeq' : pk = ix2s1.set o.toNat (ixs[q.toNat]'(by omega)) := by
-                        rw [hpkeq]; congr 1
-                      have hq1 : (q + 1).toNat = q.toNat + 1 := by bv_omega
-                      have ho1 : (o + 1).toNat = o.toNat + 1 := by bv_omega
-                      refine ⟨pk, by omega, by framecalc, ?_,
-                        hlo_p, hp_mid, by omega, by omega, by omega, ?_⟩
-                      · rw [hpkeq', take_set_ge _ _ _ _ (by omega)]; exact hpref1
-                      · rw [ho1, hq1, hpkeq',
-                          drop_take_set_succ' ix2s1 lo.toNat o.toNat _ (by omega) (by omega)]
-                        have hcons := drop_take_cons_left ixs q.toNat hiBv.toNat hq_lt' (by omega)
-                        rw [hcons, hp_eq, Nat.sub_self, List.take_zero, List.append_nil] at hperm1
-                        rw [hp_eq, Nat.sub_self, List.take_zero, List.append_nil]
-                        simpa [List.append_assoc] using hperm1
+                      exact mergeInner_step_q hlen1 hpklen (by framecalc) hpref1 (by omega)
+                        (by omega) (by omega) hlo_p hp_mid hmid_q (Nat.lt_of_not_le hq_lt)
+                        ho_eq hpkeq hperm1
                   · -- Both p < mid and q < hi: bounds for tmon[ip], tmon[iq], then fcall hCmp
                     ftactic =>
                       rename_i ho_lt hq_lt
                       rw [hhi_mod] at ho_lt hq_lt
                       rw [hmid_mod] at hc
-                      have hq_lt' : q.toNat < hiBv.toNat := by omega
-                      have hp_lt' : p.toNat < midBv.toNat := by omega
-                      have hp_idx : (p * 8#64).toNat / 8 = p.toNat := bv64_mul8_div8 p (by omega)
-                      have hq_idx : (q * 8#64).toNat / 8 = q.toNat := bv64_mul8_div8 q (by omega)
-                      have hip_bnd : (ixs[(p * 8#64).toNat / 8]'(by omega)).toNat < n.toNat := by
-                        rw [getElem_eq_getD0 ixs (by omega) hp_idx]; exact hixBnd p.toNat (by omega)
-                      have hiq_bnd : (ixs[(q * 8#64).toNat / 8]'(by omega)).toNat < n.toNat := by
-                        rw [getElem_eq_getD0 ixs (by omega) hq_idx]; exact hixBnd q.toNat (by omega)
+                      have hq_lt' : q.toNat < hiBv.toNat := Nat.lt_of_not_le hq_lt
+                      have hp_lt' : p.toNat < midBv.toNat := Nat.lt_of_not_le hc
+                      have hip_bnd : (ixs[p.toNat]'(by omega)).toNat < n.toNat := by
+                        rw [getElem_eq_getD0 ixs (by omega) rfl]; exact hixBnd p.toNat (by omega)
+                      have hiq_bnd : (ixs[q.toNat]'(by omega)).toNat < n.toNat := by
+                        rw [getElem_eq_getD0 ixs (by omega) rfl]; exact hixBnd q.toNat (by omega)
                     fsteps
                     ftactic =>
                       have ht_ip : MonValid ps top
-                          (tms[(ixs[(p * 8#64).toNat / 8]'(by omega) *
-                              8#64).toNat / 8]'(by bv_omega)).toNat := by
-                        rw [getElem_eq_getD0 tms (by bv_omega) (bv64_mul8_div8 _ (by omega))]
-                        exact hmonV _ hip_bnd
+                          (tms[(ixs[p.toNat]'(by omega)).toNat]'(by omega)).toNat := by
+                        rw [getElem_eq_getD0 tms (by omega) rfl]; exact hmonV _ hip_bnd
                       have ht_iq : MonValid ps top
-                          (tms[(ixs[(q * 8#64).toNat / 8]'(by omega) *
-                              8#64).toNat / 8]'(by bv_omega)).toNat := by
-                        rw [getElem_eq_getD0 tms (by bv_omega) (bv64_mul8_div8 _ (by omega))]
-                        exact hmonV _ hiq_bnd
+                          (tms[(ixs[q.toNat]'(by omega)).toNat]'(by omega)).toNat := by
+                        rw [getElem_eq_getD0 tms (by omega) rfl]; exact hmonV _ hiq_bnd
                     fcall hCmp
                     fsteps
                     · -- cmp <= 0: take ip
-                      tactic => bv_omega
+                      tactic => exact bv64_dec_measure ho_lt
                     · tactic =>
                         rename_i _ pk hpkeq hpklen hmem'
-                        have ho_idx : (o * 8#64).toNat / 8 = o.toNat := bv64_mul8_div8 o (by omega)
-                        have hp_get : ixs[(p * 8#64).toNat / 8]'(by omega) =
-                            ixs[p.toNat]'(by omega) := by congr 1
-                        have hpkeq' : pk = ix2s1.set o.toNat (ixs[p.toNat]'(by omega)) := by
-                          rw [hpkeq]; congr 1
-                        have hp1 : (p + 1).toNat = p.toNat + 1 := by bv_omega
-                        have ho1 : (o + 1).toNat = o.toNat + 1 := by bv_omega
-                        refine ⟨pk, by omega, by framecalc, ?_,
-                          by omega, by omega, hmid_q, hq_hi, by omega, ?_⟩
-                        · rw [hpkeq', take_set_ge _ _ _ _ (by omega)]; exact hpref1
-                        · rw [ho1, hp1, hpkeq',
-                            drop_take_set_succ' ix2s1 lo.toNat o.toNat _ (by omega) (by omega)]
-                          have hcons := drop_take_cons_left ixs p.toNat midBv.toNat hp_lt'
-                              (by omega)
-                          rw [hcons] at hperm1
-                          simpa [List.append_assoc] using hperm1
+                        exact mergeInner_step_p hlen1 hpklen (by framecalc) hpref1 (by omega)
+                          (by omega) (by omega) hlo_p hp_lt' hmid_q hq_hi ho_eq hpkeq hperm1
                     · -- cmp > 0: take iq
-                      tactic => bv_omega
+                      tactic => exact bv64_dec_measure ho_lt
                     · tactic =>
                         rename_i _ pk hpkeq hpklen hmem'
-                        have ho_idx : (o * 8#64).toNat / 8 = o.toNat := bv64_mul8_div8 o (by omega)
-                        have hq_get : ixs[(q * 8#64).toNat / 8]'(by omega) =
-                            ixs[q.toNat]'(by omega) := by congr 1
-                        have hpkeq' : pk = ix2s1.set o.toNat (ixs[q.toNat]'(by omega)) := by
-                          rw [hpkeq]; congr 1
-                        have hq1 : (q + 1).toNat = q.toNat + 1 := by bv_omega
-                        have ho1 : (o + 1).toNat = o.toNat + 1 := by bv_omega
-                        refine ⟨pk, by omega, by framecalc, ?_,
-                          hlo_p, hp_mid, by omega, by omega, by omega, ?_⟩
-                        · rw [hpkeq', take_set_ge _ _ _ _ (by omega)]; exact hpref1
-                        · rw [ho1, hq1, hpkeq',
-                            drop_take_set_succ' ix2s1 lo.toNat o.toNat _ (by omega) (by omega)]
-                          have hcons := drop_take_cons_left ixs q.toNat hiBv.toNat hq_lt' (by omega)
-                          rw [hcons] at hperm1
-                          have hmidPerm :
-                              (((ix2s1.drop lo.toNat).take (o.toNat - lo.toNat) ++
-                                  [ixs[q.toNat]'(by omega)]) ++
-                                (ixs.drop p.toNat).take (midBv.toNat - p.toNat) ++
-                                (ixs.drop (q.toNat + 1)).take (hiBv.toNat - (q.toNat + 1))).Perm
-                              (((ix2s1.drop lo.toNat).take (o.toNat - lo.toNat) ++
-                                (ixs.drop p.toNat).take (midBv.toNat - p.toNat)) ++
-                                (ixs[q.toNat]'(by omega) ::
-                                  (ixs.drop (q.toNat + 1)).take (hiBv.toNat - (q.toNat + 1)))) := by
-                            simp only [List.append_assoc, List.singleton_append]
-                            apply List.Perm.append_left
-                            exact List.perm_middle.symm
-                          exact hmidPerm.trans hperm1
+                        exact mergeInner_step_q hlen1 hpklen (by framecalc) hpref1 (by omega)
+                          (by omega) (by omega) hlo_p hp_mid hmid_q hq_lt' ho_eq hpkeq hperm1
                   · -- Exit inner loop (o == hi): measure decrease for outer loop lo := hi
                     tactic => change n.toNat - hiBv.toNat < n.toNat - lo.toNat; omega
                   · -- Exit inner loop (o == hi): outer loop invariant at lo := hi
                     tactic =>
                       rw [hhi_mod] at hc
-                      have ho_hi : o.toNat = hiBv.toNat := by omega
+                      have ho_hi : o.toNat = hiBv.toNat :=
+                        Nat.le_antisymm (by omega) (Nat.not_lt.mp hc)
                       have hp_eq : p.toNat = midBv.toNat := by omega
                       have hq_eq : q.toNat = hiBv.toNat := by omega
                       rw [hp_eq, hq_eq, ho_hi] at hperm1
                       simp only [Nat.sub_self, List.take_zero, List.append_nil] at hperm1
-                      refine ⟨ix2s1, by omega, hml1, hhi_n, ?_⟩
+                      refine ⟨ix2s1, hlen1.trans hlen_lo, hml1, hhi_n, ?_⟩
                       have hsplit1 : ix2s1.take hiBv.toNat =
                           ix2s1.take lo.toNat ++
                           (ix2s1.drop lo.toNat).take (hiBv.toNat - lo.toNat) := by
@@ -679,8 +686,7 @@ public theorem crp_merge_pass_wp (Γ : Env) (hMin : Γ.Has "crp_min" minSpec)
                       exact hperm_lo.append hperm1
           · -- Exit outer loop (lo == n)
             tactic =>
-              rename_i hlo_ge
-              have hlo_eq : lo.toNat = n.toNat := by bv_omega
+              have hlo_eq : lo.toNat = n.toNat := Nat.le_antisymm hlo_le (Nat.not_lt.mp hc)
               rw [hlo_eq] at hperm_lo
               exact hQ ix2s_lo ml hlen_lo hml_lo hperm_lo
 
@@ -688,22 +694,6 @@ private theorem range_map_succ (k : Nat) :
     (List.range (k + 1)).map (BitVec.ofNat 64) =
       (List.range k).map (BitVec.ofNat 64) ++ [BitVec.ofNat 64 k] := by
   rw [List.range_succ, List.map_append, List.map_singleton]
-
-private theorem perm_range_getD_lt {ixs : List (BitVec 64)} {n : Nat}
-    (hn : n ≤ ixs.length) (hfit : n < 2 ^ 64)
-    (hp : (ixs.take n).Perm ((List.range n).map (BitVec.ofNat 64)))
-    (k : Nat) (hk : k < n) : (ixs.getD k 0#64).toNat < n := by
-  have hmem : ixs[k]'(by omega) ∈ ixs.take n := by
-    have h1 : (ixs.take n)[k]'(by simp [List.length_take]; omega) = ixs[k]'(by omega) := by simp
-    rw [← h1]
-    exact List.getElem_mem _
-  have hmemR := hp.subset hmem
-  rw [List.mem_map] at hmemR
-  rcases hmemR with ⟨r, hr, hrEq⟩
-  rw [List.mem_range] at hr
-  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega), Option.getD_some, ← hrEq,
-    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  exact hr
 
 /-- `crp_sort_ix` satisfies `sortIxSpec`. -/
 public theorem crp_sort_ix_wp (Γ : Env) (hPass : Γ.Has "crp_merge_pass" mergePassSpec) :
@@ -729,19 +719,16 @@ public theorem crp_sort_ix_wp (Γ : Env) (hPass : Γ.Has "crp_merge_pass" mergeP
       · rcases hi with ⟨ixs1, hlen1, hml1, hile, htake1⟩
         sym =>
           fsteps
-          · tactic => bv_omega
+          · tactic => exact bv64_dec_measure hc
           · tactic =>
-              rename_i hilt _ pk hpkeq _ hmem'
-              have hi_lt : i.toNat < n.toNat := by bv_omega
-              have hi_idx : (i * 8#64).toNat / 8 = i.toNat := bv64_mul8_div8 i (by omega)
-              rw [hi_idx] at hpkeq
-              have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
+              rename_i _ pk hpkeq _ hmem'
+              have hi_lt : i.toNat < n.toNat := hc
+              have hi1 : (i + 1).toNat = i.toNat + 1 := bv64_add1_toNat i (by omega)
               refine ⟨pk, by rw [hpkeq]; simp [hlen1], by framecalc, by omega, ?_⟩
               rw [hi1, hpkeq, take_set_succ ixs1 i.toNat i (by omega), htake1, range_map_succ]
               simp [BitVec.ofNat_toNat]
           · ftactic =>
-              rename_i hige
-              have hieq : i.toNat = n.toNat := by bv_omega
+              have hieq : i.toNat = n.toNat := Nat.le_antisymm hile (Nat.not_lt.mp hc)
               rw [hieq] at htake1
               refine wp_loop_inv (ts := [i64])
                 (fun (w, ()) ml2 =>
@@ -761,8 +748,7 @@ public theorem crp_sort_ix_wp (Γ : Env) (hPass : Γ.Has "crp_merge_pass" mergeP
                 sym =>
                   fsteps
                   · ftactic =>
-                      rename_i hw_lt
-                      have hw_n : w.toNat < n.toNat := by bv_omega
+                      have hw_n : w.toNat < n.toNat := hc
                       have hixBnd := perm_range_getD_lt (by omega) (by omega) hperm2
                     fcall hPass
                     rename_i ix2s3 mem3 hlen3 hperm3
@@ -783,27 +769,24 @@ public theorem crp_sort_ix_wp (Γ : Env) (hPass : Γ.Has "crp_merge_pass" mergeP
                       · rcases hj with ⟨ixs3, hlen3a, hmlc, hjle, htakec⟩
                         sym =>
                           fsteps
-                          · tactic => bv_omega
+                          · tactic => exact bv64_dec_measure hc
                           · tactic =>
-                              rename_i hjlt _ pk hpkeq _ hmem'
-                              have hj_lt : j.toNat < n.toNat := by bv_omega
-                              have hj_idx : (j * 8#64).toNat / 8 = j.toNat :=
-                                bv64_mul8_div8 j (by omega)
-                              have hget2 : ix2s3[(j * 8#64).toNat / 8]'(by omega) =
-                                  ix2s3[j.toNat]'(by omega) := by congr 1
-                              have hpkeq' : pk = ixs3.set j.toNat (ix2s3[j.toNat]'(by omega)) := by
-                                rw [hpkeq, hget2, hj_idx]
-                              have hj1 : (j + 1).toNat = j.toNat + 1 := by bv_omega
-                              refine ⟨pk, by rw [hpkeq']; simp [hlen3a], by framecalc, by omega, ?_⟩
-                              rw [hj1, hpkeq', take_set_succ ixs3 j.toNat _ (by omega), htakec]
+                              rename_i _ pk hpkeq _ hmem'
+                              have hj_lt : j.toNat < n.toNat := hc
+                              have hj1 : (j + 1).toNat = j.toNat + 1 := bv64_add1_toNat j (by omega)
+                              refine ⟨pk, by rw [hpkeq]; simp [hlen3a], by framecalc, by omega, ?_⟩
+                              rw [hj1, hpkeq, take_set_succ ixs3 j.toNat _ (by omega), htakec]
                               exact (List.take_succ_eq_append_getElem (by omega)).symm
-                          · tactic => bv_omega
                           · tactic =>
-                              rename_i hjge
-                              have hjeq : j.toNat = n.toNat := by bv_omega
+                              have hww := bv64_add_self_toNat w (by omega)
+                              omega
+                          · tactic =>
+                              have hjeq : j.toNat = n.toNat :=
+                                Nat.le_antisymm hjle (Nat.not_lt.mp hc)
+                              have hww := bv64_add_self_toNat w (by omega)
                               rw [hjeq] at htakec
                               exact ⟨ixs3, ix2s3, hlen3a, hlen3.trans hlen2b, hmlc,
-                                by bv_omega, by bv_omega,
+                                by omega, by omega,
                                 by rw [htakec]; exact hperm3.trans hperm2⟩
                   · tactic => exact hQ ixs2 ix2s2 ml2 hlen2 hlen2b hml2 hperm2
 
