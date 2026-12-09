@@ -932,51 +932,54 @@ theorem c0BHeapFi6Spec_xfree : Spec.XFree c0BHeapFi6Spec := fun _ _ _ _ _ h => h
 
 theorem has_c0_bheap_init {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_bheap_init" c0BHeapInitSpec :=
-  h.has (e := e_c0_bheap_init) (by simp [specs]) c0BHeapInitSpec_xfree
+  h.has (e := e_c0_bheap_init) (List.mem_of_getElem? (i := 0) rfl) c0BHeapInitSpec_xfree
 
 theorem has_c0_bheap_clear {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_bheap_clear" c0BHeapClearSpec :=
-  h.has (e := e_c0_bheap_clear) (by simp [specs]) c0BHeapClearSpec_xfree
+  h.has (e := e_c0_bheap_clear) (List.mem_of_getElem? (i := 1) rfl) c0BHeapClearSpec_xfree
 
 theorem has_c0_bheap_len {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_bheap_len" c0BHeapLenSpec :=
-  h.has (e := e_c0_bheap_len) (by simp [specs]) c0BHeapLenSpec_xfree
+  h.has (e := e_c0_bheap_len) (List.mem_of_getElem? (i := 2) rfl) c0BHeapLenSpec_xfree
 
 theorem has_c0_bheap_empty {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_bheap_empty" c0BHeapEmptySpec :=
-  h.has (e := e_c0_bheap_empty) (by simp [specs]) c0BHeapEmptySpec_xfree
+  h.has (e := e_c0_bheap_empty) (List.mem_of_getElem? (i := 3) rfl) c0BHeapEmptySpec_xfree
 
 theorem has_c0_bheap_peek {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_bheap_peek" c0BHeapPeekSpec :=
-  h.has (e := e_c0_bheap_peek) (by simp [specs]) c0BHeapPeekSpec_xfree
+  h.has (e := e_c0_bheap_peek) (List.mem_of_getElem? (i := 4) rfl) c0BHeapPeekSpec_xfree
 
 theorem has_c0_bheap_sift_up {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_bheap_sift_up" c0BHeapSiftUpSpec :=
-  h.has (e := e_c0_bheap_sift_up) (by simp [specs]) c0BHeapSiftUpSpec_xfree
+  h.has (e := e_c0_bheap_sift_up)
+    (List.mem_of_getElem? (i := 5) rfl) c0BHeapSiftUpSpec_xfree
 
 theorem has_c0_bheap_sift_down {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_bheap_sift_down" c0BHeapSiftDownSpec :=
-  h.has (e := e_c0_bheap_sift_down) (by simp [specs]) c0BHeapSiftDownSpec_xfree
+  h.has (e := e_c0_bheap_sift_down)
+    (List.mem_of_getElem? (i := 6) rfl) c0BHeapSiftDownSpec_xfree
 
 theorem has_c0_bheap_push {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_bheap_push" c0BHeapPushSpec :=
-  h.has (e := e_c0_bheap_push) (by simp [specs]) c0BHeapPushSpec_xfree
+  h.has (e := e_c0_bheap_push) (List.mem_of_getElem? (i := 7) rfl) c0BHeapPushSpec_xfree
 
 theorem has_c0_bheap_pop {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_bheap_pop" c0BHeapPopSpec :=
-  h.has (e := e_c0_bheap_pop) (by simp [specs]) c0BHeapPopSpec_xfree
+  h.has (e := e_c0_bheap_pop) (List.mem_of_getElem? (i := 8) rfl) c0BHeapPopSpec_xfree
 
 theorem has_c0_bheap_heapify {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_bheap_heapify" c0BHeapHeapifySpec :=
-  h.has (e := e_c0_bheap_heapify) (by simp [specs]) c0BHeapHeapifySpec_xfree
+  h.has (e := e_c0_bheap_heapify)
+    (List.mem_of_getElem? (i := 9) rfl) c0BHeapHeapifySpec_xfree
 
 theorem has_c0_bheap_exec {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_bheap_exec" c0BHeapExecSpec :=
-  h.has (e := e_c0_bheap_exec) (by simp [specs]) c0BHeapExecSpec_xfree
+  h.has (e := e_c0_bheap_exec) (List.mem_of_getElem? (i := 10) rfl) c0BHeapExecSpec_xfree
 
 theorem has_c0_bheap_fi6 {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_bheap_fi6" c0BHeapFi6Spec :=
-  h.has (e := e_c0_bheap_fi6) (by simp [specs]) c0BHeapFi6Spec_xfree
+  h.has (e := e_c0_bheap_fi6) (List.mem_of_getElem? (i := 11) rfl) c0BHeapFi6Spec_xfree
 
 end
 

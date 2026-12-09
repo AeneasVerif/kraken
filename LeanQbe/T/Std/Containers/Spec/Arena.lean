@@ -312,23 +312,23 @@ theorem c0ArenaFreeSpec_xfree : Spec.XFree c0ArenaFreeSpec := fun _ _ _ _ _ h =>
 
 theorem has_c0_arena_init {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_arena_init" c0ArenaInitSpec :=
-  h.has (e := e_c0_arena_init) (by simp [specs]) c0ArenaInitSpec_xfree
+  h.has (e := e_c0_arena_init) (List.mem_of_getElem? (i := 0) rfl) c0ArenaInitSpec_xfree
 
 theorem has_c0_arena_alloc {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_arena_alloc" c0ArenaAllocSpec :=
-  h.has (e := e_c0_arena_alloc) (by simp [specs]) c0ArenaAllocSpec_xfree
+  h.has (e := e_c0_arena_alloc) (List.mem_of_getElem? (i := 1) rfl) c0ArenaAllocSpec_xfree
 
 theorem has_c0_arena_mark {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_arena_mark" c0ArenaMarkSpec :=
-  h.has (e := e_c0_arena_mark) (by simp [specs]) c0ArenaMarkSpec_xfree
+  h.has (e := e_c0_arena_mark) (List.mem_of_getElem? (i := 2) rfl) c0ArenaMarkSpec_xfree
 
 theorem has_c0_arena_reset {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_arena_reset" c0ArenaResetSpec :=
-  h.has (e := e_c0_arena_reset) (by simp [specs]) c0ArenaResetSpec_xfree
+  h.has (e := e_c0_arena_reset) (List.mem_of_getElem? (i := 3) rfl) c0ArenaResetSpec_xfree
 
 theorem has_c0_arena_free {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_arena_free" c0ArenaFreeSpec :=
-  h.has (e := e_c0_arena_free) (by simp [specs]) c0ArenaFreeSpec_xfree
+  h.has (e := e_c0_arena_free) (List.mem_of_getElem? (i := 4) rfl) c0ArenaFreeSpec_xfree
 
 theorem align16_toNat (x : BitVec 64) (hx : x.toNat + 15 < 2 ^ 64) :
     ((x + 15#64) &&& (~~~ 15#64)).toNat = x.toNat + 15 - (x.toNat + 15) % 16 := by

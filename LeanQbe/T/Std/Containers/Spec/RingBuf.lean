@@ -543,59 +543,65 @@ theorem c0RingFi6Spec_xfree : Spec.XFree c0RingFi6Spec := fun _ _ _ _ _ h => h
 
 theorem has_c0_ring_init {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_ring_init" c0RingInitSpec :=
-  h.has (e := e_c0_ring_init) (by simp [specs]) c0RingInitSpec_xfree
+  h.has (e := e_c0_ring_init) (List.mem_of_getElem? (i := 0) rfl) c0RingInitSpec_xfree
 
 theorem has_c0_ring_clear {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_ring_clear" c0RingClearSpec :=
-  h.has (e := e_c0_ring_clear) (by simp [specs]) c0RingClearSpec_xfree
+  h.has (e := e_c0_ring_clear) (List.mem_of_getElem? (i := 1) rfl) c0RingClearSpec_xfree
 
 theorem has_c0_ring_len {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_ring_len" c0RingLenSpec :=
-  h.has (e := e_c0_ring_len) (by simp [specs]) c0RingLenSpec_xfree
+  h.has (e := e_c0_ring_len) (List.mem_of_getElem? (i := 2) rfl) c0RingLenSpec_xfree
 
 theorem has_c0_ring_cap {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_ring_cap" c0RingCapSpec :=
-  h.has (e := e_c0_ring_cap) (by simp [specs]) c0RingCapSpec_xfree
+  h.has (e := e_c0_ring_cap) (List.mem_of_getElem? (i := 3) rfl) c0RingCapSpec_xfree
 
 theorem has_c0_ring_empty {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_ring_empty" c0RingEmptySpec :=
-  h.has (e := e_c0_ring_empty) (by simp [specs]) c0RingEmptySpec_xfree
+  h.has (e := e_c0_ring_empty) (List.mem_of_getElem? (i := 4) rfl) c0RingEmptySpec_xfree
 
 theorem has_c0_ring_full {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_ring_full" c0RingFullSpec :=
-  h.has (e := e_c0_ring_full) (by simp [specs]) c0RingFullSpec_xfree
+  h.has (e := e_c0_ring_full) (List.mem_of_getElem? (i := 5) rfl) c0RingFullSpec_xfree
 
 theorem has_c0_ring_push_back {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_ring_push_back" c0RingPushBackSpec :=
-  h.has (e := e_c0_ring_push_back) (by simp [specs]) c0RingPushBackSpec_xfree
+  h.has (e := e_c0_ring_push_back)
+    (List.mem_of_getElem? (i := 6) rfl) c0RingPushBackSpec_xfree
 
 theorem has_c0_ring_pop_front {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_ring_pop_front" c0RingPopFrontSpec :=
-  h.has (e := e_c0_ring_pop_front) (by simp [specs]) c0RingPopFrontSpec_xfree
+  h.has (e := e_c0_ring_pop_front)
+    (List.mem_of_getElem? (i := 7) rfl) c0RingPopFrontSpec_xfree
 
 theorem has_c0_ring_peek_front {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_ring_peek_front" c0RingPeekFrontSpec :=
-  h.has (e := e_c0_ring_peek_front) (by simp [specs]) c0RingPeekFrontSpec_xfree
+  h.has (e := e_c0_ring_peek_front)
+    (List.mem_of_getElem? (i := 8) rfl) c0RingPeekFrontSpec_xfree
 
 theorem has_c0_ring_peek_at {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_ring_peek_at" c0RingPeekAtSpec :=
-  h.has (e := e_c0_ring_peek_at) (by simp [specs]) c0RingPeekAtSpec_xfree
+  h.has (e := e_c0_ring_peek_at)
+    (List.mem_of_getElem? (i := 9) rfl) c0RingPeekAtSpec_xfree
 
 theorem has_c0_ring_push_front {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_ring_push_front" c0RingPushFrontSpec :=
-  h.has (e := e_c0_ring_push_front) (by simp [specs]) c0RingPushFrontSpec_xfree
+  h.has (e := e_c0_ring_push_front)
+    (List.mem_of_getElem? (i := 10) rfl) c0RingPushFrontSpec_xfree
 
 theorem has_c0_ring_pop_back {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_ring_pop_back" c0RingPopBackSpec :=
-  h.has (e := e_c0_ring_pop_back) (by simp [specs]) c0RingPopBackSpec_xfree
+  h.has (e := e_c0_ring_pop_back)
+    (List.mem_of_getElem? (i := 11) rfl) c0RingPopBackSpec_xfree
 
 theorem has_c0_ring_exec {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_ring_exec" c0RingExecSpec :=
-  h.has (e := e_c0_ring_exec) (by simp [specs]) c0RingExecSpec_xfree
+  h.has (e := e_c0_ring_exec) (List.mem_of_getElem? (i := 12) rfl) c0RingExecSpec_xfree
 
 theorem has_c0_ring_fi6 {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "c0_ring_fi6" c0RingFi6Spec :=
-  h.has (e := e_c0_ring_fi6) (by simp [specs]) c0RingFi6Spec_xfree
+  h.has (e := e_c0_ring_fi6) (List.mem_of_getElem? (i := 13) rfl) c0RingFi6Spec_xfree
 
 end
 
