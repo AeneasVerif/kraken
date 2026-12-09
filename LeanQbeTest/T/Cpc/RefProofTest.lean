@@ -311,6 +311,25 @@ private theorem stepOp_lemma_ne0 : StepOp.lemma.toUInt16 ≠ 0 := by decide
 private theorem stepOp_push_ne0 : StepOp.push.toUInt16 ≠ 0 := by decide
 private theorem stepOp_pop_ne0 : StepOp.pop.toUInt16 ≠ 0 := by decide
 
+private theorem checkOpTypingB_boolTrue (acc : Array ValidNodeInfo) :
+    checkOpTypingB acc .boolTrue [] .bool = true := by
+  dsimp only [checkOpTypingB]; simp
+
+private theorem checkOpTypingB_boolFalse (acc : Array ValidNodeInfo) :
+    checkOpTypingB acc .boolFalse [] .bool = true := by
+  dsimp only [checkOpTypingB]; simp
+
+private theorem checkOpTypingB_not_eq (acc : Array ValidNodeInfo) (c : Nat) :
+    checkOpTypingB acc .not [c] .bool =
+      ((if h : c < acc.size then acc[c].sort else .bool) == .bool) := by
+  dsimp only [checkOpTypingB]; simp
+
+private theorem checkOpTypingB_implies_eq (acc : Array ValidNodeInfo) (a b : Nat) :
+    checkOpTypingB acc .implies [a, b] .bool =
+      ((if h : a < acc.size then acc[a].sort else .bool) == .bool &&
+       (if h : b < acc.size then acc[b].sort else .bool) == .bool) := by
+  dsimp only [checkOpTypingB]; simp
+
 private theorem unwind_step1 :
     unwindLiveFacts 1 #[some (0 : TermId), some 1] #[0, 1] = (#[some 0, none], #[0]) := by
   rw [unwindLiveFacts_pop_eq (n := 1) _ _ _ rfl (by decide)]
@@ -332,7 +351,8 @@ private theorem check_baseBool_nested : check baseBoolProb certNestedScopes = tr
   simp only [hwfC, hwfP, Bool.not_true, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
   simp [baseBoolProb, certNestedScopes, mkProb, mkCert, mkStep, StepRec.frameValidB,
     resolveSortTable?, resolveSortRec?, resolveSymTable?, resolveSymRec?, resolvePoolSorts?,
-    validateNodeTable?, validateNodeRec?, checkOpTypingB, allBoolNodeIdsB,
+    validateNodeTable?, validateNodeRec?, checkOpTypingB_boolFalse, checkOpTypingB_not_eq,
+    checkOpTypingB_implies_eq, allBoolNodeIdsB,
     replayWith, replayStepsLoop, replayStep, resolveRefPrems?,
     RefState.init, RefState.pushFact, ValidatedDag.isImpliesNode, ValidatedDag.isFalseNode,
     ValidatedDag.nodeRec?, NodeOp.ofUInt16?_toUInt16, StepOp.ofUInt16?_toUInt16,
@@ -396,7 +416,8 @@ private theorem check_lepSample : check lepSampleProb lepSampleCert = true := by
   simp only [hwfC, hwfP, Bool.not_true, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
   simp [lepSampleProb, lepSampleCert, mkProb, mkCert, mkStep, StepRec.frameValidB,
     resolveSortTable?, resolveSortRec?, resolveSymTable?, resolveSymRec?, resolvePoolSorts?,
-    validateNodeTable?, validateNodeRec?, checkOpTypingB, allBoolNodeIdsB,
+    validateNodeTable?, validateNodeRec?, checkOpTypingB_boolFalse, checkOpTypingB_not_eq,
+    allBoolNodeIdsB,
     replayWith, replayStepsLoop, replayStep, resolveRefPrems?,
     RefState.init, RefState.pushFact, ValidatedDag.isFalseNode, ValidatedDag.nodeRec?,
     NodeOp.ofUInt16?_toUInt16, StepOp.ofUInt16?_toUInt16, stepOp_lemma_ne0,
@@ -465,7 +486,8 @@ private theorem check_lepValidLemma :
   simp only [hwfC, hwfP, Bool.not_true, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
   simp [lepValidLemmaProb, mkProb, mkCert, mkStep, StepRec.frameValidB,
     resolveSortTable?, resolveSortRec?, resolveSymTable?,
-    validateNodeTable?, validateNodeRec?, checkOpTypingB, allBoolNodeIdsB,
+    validateNodeTable?, validateNodeRec?, checkOpTypingB_boolTrue, checkOpTypingB_boolFalse,
+    allBoolNodeIdsB,
     replayWith, replayStepsLoop, replayStep, resolveRefPrems?,
     RefState.init, RefState.pushFact, ValidatedDag.isFalseNode, ValidatedDag.nodeRec?,
     NodeOp.ofUInt16?_toUInt16, StepOp.ofUInt16?_toUInt16, stepOp_assume_ne0,

@@ -812,50 +812,55 @@ private theorem libCTestDag_wf : libCTestDag.Wf := by
     apply vNode_cons (vNode_intPos0 rfl)
     apply vNode_cons
       (vNode_inline2 (declSort := .bool) rfl rfl rfl (by decide) (by decide)
-        (by simp [checkOpTypingB]))
+        (by dsimp only [checkOpTypingB]; simp))
     apply vNode_cons
       (vNode_inline2 (declSort := .bool) rfl rfl rfl (by decide) (by decide)
-        (by simp [checkOpTypingB]))
+        (by dsimp only [checkOpTypingB]; simp))
     apply vNode_cons
       (vNode_inline2 (declSort := .bool) rfl rfl rfl (by decide) (by decide)
-        (by simp [checkOpTypingB, allEqSort]))
+        (by dsimp only [checkOpTypingB]; simp [allEqSort]))
     apply vNode_cons
       (vNode_inline2 (declSort := .int) rfl rfl rfl (by decide) (by decide)
-        (by simp [checkOpTypingB]))
+        (by dsimp only [checkOpTypingB]; simp))
     apply vNode_cons
       (vNode_inline2 (declSort := .bool) rfl rfl rfl (by decide) (by decide)
-        (by simp [checkOpTypingB, allEqSort]))
+        (by dsimp only [checkOpTypingB]; simp [allEqSort]))
     apply vNode_cons (vNode_symRef rfl rfl)
     apply vNode_cons
-      (vNode_inline1 (declSort := .real) rfl rfl rfl (by decide) (by simp [checkOpTypingB]))
+      (vNode_inline1 (declSort := .real) rfl rfl rfl (by decide)
+        (by dsimp only [checkOpTypingB]; simp))
     apply vNode_cons
-      (vNode_inline1 (declSort := .real) rfl rfl rfl (by decide) (by simp [checkOpTypingB]))
+      (vNode_inline1 (declSort := .real) rfl rfl rfl (by decide)
+        (by dsimp only [checkOpTypingB]; simp))
     apply vNode_cons
       (vNode_inline2 (declSort := .real) rfl rfl rfl (by decide) (by decide)
-        (by simp [checkOpTypingB, allEqSort]))
+        (by dsimp only [checkOpTypingB]; simp [allEqSort]))
     apply vNode_cons
       (vNode_inline2 (declSort := .bool) rfl rfl rfl (by decide) (by decide)
-        (by simp [checkOpTypingB, allEqSort]))
+        (by dsimp only [checkOpTypingB]; simp [allEqSort]))
     apply vNode_cons
-      (vNode_inline1 (declSort := .bool) rfl rfl rfl (by decide) (by simp [checkOpTypingB]))
+      (vNode_inline1 (declSort := .bool) rfl rfl rfl (by decide)
+        (by dsimp only [checkOpTypingB]; simp))
     apply vNode_cons
-      (vNode_inline1 (declSort := .int) rfl rfl rfl (by decide) (by simp [checkOpTypingB]))
+      (vNode_inline1 (declSort := .int) rfl rfl rfl (by decide)
+        (by dsimp only [checkOpTypingB]; simp))
     apply vNode_cons
-      (vNode_inline1 (declSort := .real) rfl rfl rfl (by decide) (by simp [checkOpTypingB]))
+      (vNode_inline1 (declSort := .real) rfl rfl rfl (by decide)
+        (by dsimp only [checkOpTypingB]; simp))
     apply vNode_cons
       (vNode_inline2 (declSort := .bool) rfl rfl rfl (by decide) (by decide)
-        (by simp [checkOpTypingB, allEqSort]))
+        (by dsimp only [checkOpTypingB]; simp [allEqSort]))
     apply vNode_cons
       (vNode_inline2 (declSort := .bool) rfl rfl rfl (by decide) (by decide)
-        (by simp [checkOpTypingB, allEqSort]))
+        (by dsimp only [checkOpTypingB]; simp [allEqSort]))
     apply vNode_cons (vNode_symRef rfl rfl)
     apply vNode_cons (vNode_bvLit0 (w := 8) rfl rfl (by decide))
     apply vNode_cons
       (vNode_inline2 (declSort := .bv 8) rfl rfl rfl (by decide) (by decide)
-        (by simp [checkOpTypingB, allEqSort]))
+        (by dsimp only [checkOpTypingB]; simp [allEqSort]))
     apply vNode_cons
       (vNode_inline2 (declSort := .bool) rfl rfl rfl (by decide) (by decide)
-        (by simp [checkOpTypingB, allEqSort]))
+        (by dsimp only [checkOpTypingB]; simp [allEqSort]))
     rfl
   have hAss : allBoolNodeIdsB libCNodes libCTestDag.prob.asserts.toList = true := by
     simp [allBoolNodeIdsB, libCNodes, libCTestDag, finalizeTestProb]
