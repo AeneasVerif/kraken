@@ -1423,9 +1423,70 @@ def addrGrindConfig (base : Lean.Grind.Config := {}) : Lean.Grind.Config :=
     funext := false
     mbtc := false }
 
+private partial def closedNatConst? (e : Expr) : Option Nat :=
+  match e.nat? <|> e.rawNatLit? with
+  | some n => some n
+  | none =>
+    if e.isAppOfArity ``HAdd.hAdd 6 && (e.getArg! 0).isConstOf ``Nat then
+      return (← closedNatConst? (e.getArg! 4)) + (← closedNatConst? (e.getArg! 5))
+    else if e.isAppOfArity ``HMul.hMul 6 && (e.getArg! 0).isConstOf ``Nat then
+      return (← closedNatConst? (e.getArg! 4)) * (← closedNatConst? (e.getArg! 5))
+    else none
+
+private def foldBv64OfNatLits (e : Expr) : Expr :=
+  e.replace fun sub =>
+    if sub.isAppOfArity ``BitVec.ofNat 2 &&
+        ((sub.getArg! 0).nat? <|> (sub.getArg! 0).rawNatLit?) == some 64 then
+      (closedNatConst? (sub.getArg! 1)).map fun n =>
+        let raw64 := mkRawNatLit 64
+        let w := mkApp3 (mkConst ``OfNat.ofNat [Level.zero]) (mkConst ``Nat) raw64
+          (mkApp (mkConst ``instOfNatNat) raw64)
+        let nLit := mkRawNatLit n
+        mkApp3 (mkConst ``OfNat.ofNat [Level.zero]) (mkApp (mkConst ``BitVec) w) nLit
+          (mkApp2 (mkConst ``BitVec.instOfNat) w nLit)
+    else none
+
+private def hasBv64RingHead (e : Expr) : Bool :=
+  let fn := e.consumeMData.getAppFn
+  fn.isConstOf ``HAdd.hAdd || fn.isConstOf ``HSub.hSub || fn.isConstOf ``HMul.hMul ||
+  fn.isConstOf ``Neg.neg || fn.isConstOf ``HShiftLeft.hShiftLeft ||
+  fn.isConstOf ``HShiftRight.hShiftRight || fn.isConstOf ``BitVec.ofNat ||
+  fn.isConstOf ``BitVec.ofInt || fn.isConstOf ``OfNat.ofNat ||
+  fn.isConstOf ``BitVec.setWidth || fn.isConstOf ``BitVec.zeroExtend ||
+  fn.isConstOf ``BitVec.extractLsb' || fn.isConstOf ``Prod.fst
+
+/-- Pre-normalize `BitVec 64` endpoints via conditional `zetaReduce`, `foldBv64OfNatLits`, and
+`Sym.preprocessExpr`, closing definitionally identical endpoints via `Eq.refl` and forwarding
+distinct endpoints to `addrRingEqHookRef` (preventing `OfNat.ofNat` vs `BitVec.ofNat` oscillation
+in `Sym.simp`). -/
+private def tryAddrRingEq? (a b : Expr) (useSolver : Bool) : GrindContextM (Option Expr) :=
+    withCtx do
+  if a == b || a.hasExprMVar || b.hasExprMVar then return none
+  let lctx ← getLCtx
+  let hasLet (e : Expr) : Bool :=
+    e.hasFVar && (e.find? fun s => s.isFVar && ((lctx.find? s.fvarId!).any (·.isLet))).isSome
+  let aLet := hasLet a
+  let bLet := hasLet b
+  unless aLet || bLet || hasBv64RingHead a || hasBv64RingHead b do return none
+  let isBv64 (ty : Expr) : MetaM Bool := do
+    return FastProp.bitVecWidth? ty == some 64 ||
+      FastProp.bitVecWidth? (← whnfR ty) == some 64
+  unless ← isBv64 (← inferType a) do return none
+  unless ← isBv64 (← inferType b) do return none
+  let aZ := foldBv64OfNatLits (← if aLet then zetaReduce a else pure a)
+  let bZ := foldBv64OfNatLits (← if bLet then zetaReduce b else pure b)
+  let (aPre, bPre) ← Lean.Elab.Tactic.Grind.liftGrindM do
+    pure (← Sym.preprocessExpr aZ, ← Sym.preprocessExpr bZ)
+  let eqTy ← mkEq a b
+  if aPre == bPre then
+    return some (← mkExpectedTypeHint (← mkEqRefl aPre) eqTy)
+  let some pfPre ← (← addrRingEqHookRef.get) aPre bPre useSolver | return none
+  return some (← if aPre == a && bPre == b then pure pfPre else mkExpectedTypeHint pfPre eqTy)
+
 /-- Prove a pure proposition by contradiction on a copy of the E-graph with Grind's search
 (normaliser, `[grind hom]` rules, ring, CutSat, case splits) and E-matching off. -/
-def solverProve? (prop : Expr) (mode : SolverMode := .general) : GrindContextM (Option Expr) := do
+private def solverProveWithRing? (prop : Expr) (mode : SolverMode) (tryRingEq : Bool) :
+    GrindContextM (Option Expr) := do
   let prop ← instantiateMVars prop
   let cacheable := !prop.hasExprMVar
   if cacheable then
@@ -1473,7 +1534,7 @@ def solverProve? (prop : Expr) (mode : SolverMode := .general) : GrindContextM (
         return some pf
       if a' != a || b' != b then
         let prop' ← withCtx (mkEq a' b')
-        match ← solverProveNoProj? prop' true with
+        match ← solverProveNoProj? prop' prop' true with
         | some pf' =>
           let pf ← withCtx do
             share (← wrapW (← pGet (← pTrans ha? (← pTrans (some pf') (← pSymm hb?))) a))
@@ -1488,9 +1549,9 @@ def solverProve? (prop : Expr) (mode : SolverMode := .general) : GrindContextM (
       checkPf "reduceProjView" pf prop
       if cacheable then modify fun s => { s with memo := s.memo.insert prop pf }
       return some pf
-  solverProveNoProj? prop false
+  solverProveNoProj? prop propW false
 where
-  solverProveNoProj? (prop : Expr) (checkMemo : Bool) : GrindContextM (Option Expr) := do
+  solverProveNoProj? (prop propW : Expr) (checkMemo : Bool) : GrindContextM (Option Expr) := do
     let cacheable := !prop.hasExprMVar
     if checkMemo && cacheable then
       if let some pf := (← get).memo[prop]? then
@@ -1525,6 +1586,15 @@ where
       match ← tryFastProp with
       | some r => return r
       | none => pure ()
+    if tryRingEq && (← get).cfg.fastProp then
+      if let some (_, a, b) := propW.eq? then
+        if let some pf0 ← tryAddrRingEq? a b true then
+          let pf ← withCtx do
+            share (← if propW == prop then pure pf0 else mkExpectedTypeHint pf0 prop)
+          checkPf "ringEq" pf prop
+          trace[framecalc.solver] "ringEq: {prop}"
+          if cacheable then modify fun s => { s with memo := s.memo.insert prop pf }
+          return some pf
     let r ← withTraceNode `framecalc.solver (fun
       | .ok (some _) => withCtx <| addMessageContext m!"proved: {prop}"
       | _ => withCtx <| addMessageContext m!"failed: {prop}") do
@@ -1577,6 +1647,11 @@ where
           return some pf
       recordAddrStat fun st => { st with addrGrindFailed := st.addrGrindFailed + 1 }
       return none
+
+/-- Prove a pure proposition by contradiction on a copy of the E-graph with Grind's search
+(normaliser, `[grind hom]` rules, ring, CutSat, case splits) and E-matching off. -/
+def solverProve? (prop : Expr) (mode : SolverMode := .general) : GrindContextM (Option Expr) :=
+  solverProveWithRing? prop mode true
 
 /-- Try `FastProp.fastBitVecEq?` on `a = b`; returns `some (some pf)` if proved,
 `some none` if refuted, or `none` if undecided / not a `BitVec`. -/
@@ -2029,12 +2104,6 @@ partial def proveArgEq? (a b : Expr) (useSolver := true) (allowListFallback := t
   | some (some pf) => return some (some pf)
   | some none => return none
   | none => pure ()
-  if framecalc.canonAddr.get (← getOptions) then
-    if let some pf ← (← addrRingEqHookRef.get) a b useSolver then
-      checkPf "ringEq" pf eqProp
-      let pf ← share pf
-      if cacheable then modify fun s => { s with memo := s.memo.insert eqProp pf }
-      return some (some pf)
   let env ← getEnv
   if a.isApp && b.isApp && a.appFn! == b.appFn! then
     if let some vn := a.getAppFn.constName? then
@@ -2077,6 +2146,12 @@ partial def proveArgEq? (a b : Expr) (useSolver := true) (allowListFallback := t
     else if let some pf ← proveProjViaViewEq? a b then
       let pf ← share pf
       checkPf "reduceProjView" pf eqProp
+      if cacheable then modify fun s => { s with memo := s.memo.insert eqProp pf }
+      return some (some pf)
+  if (← get).cfg.fastProp then
+    if let some pf ← tryAddrRingEq? a b useSolver then
+      checkPf "ringEq" pf eqProp
+      let pf ← share pf
       if cacheable then modify fun s => { s with memo := s.memo.insert eqProp pf }
       return some (some pf)
   if a.isAppOfArity ``Int.toBytes 2 && b.isAppOfArity ``Int.toBytes 2 &&
@@ -2144,7 +2219,7 @@ partial def proveArgEq? (a b : Expr) (useSolver := true) (allowListFallback := t
           return some (some h)
       return none
   let mode : SolverMode := if isBv64 then .addr else .general
-  if let some h ← solverProve? eqProp (mode := mode) then return some (some h)
+  if let some h ← solverProveWithRing? eqProp mode false then return some (some h)
   if allowListFallback && (!cacheable || !(← get).listEqFailed.contains eqProp) then
     let aTy ← whnfR (← inferType a)
     if aTy.isAppOf ``List then

@@ -34,7 +34,7 @@ register_option framecalc.check : Bool := {
 
 register_option framecalc.fastProp : Bool := {
   defValue := true
-  descr := "use fast E-graph Nat/BitVec decision path before Grind solvers"
+  descr := "use fast E-graph Nat/BitVec decision path and Sym.Arith ring certs before Grind solvers"
 }
 
 register_option framecalc.addr.prune : Bool := {
@@ -60,7 +60,7 @@ register_option framecalc.addr.boundedFirst : Bool := {
 register_option framecalc.canonAddr : Bool := {
   defValue := false
   descr :=
-    "framecalc: use canonical Sym.Arith address focusing, ring certs, and wnf normalization"
+    "framecalc: use canonical Sym.Arith address focusing and wnf index normalization"
 }
 
 register_option framecalc.normIdx : Bool := {
