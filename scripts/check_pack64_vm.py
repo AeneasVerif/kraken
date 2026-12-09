@@ -1,23 +1,25 @@
 #!/usr/bin/env python3
-"""Guard flat-dispatch Pack64Op / Pack64VMStep / Pack64VM against switch regressions, OOL calls, and 64B header straddles.
+"""Guard flat-dispatch Pack64Op / Pack64SuperChain / Pack64VMStep / Pack64VM against regressions.
 
 Checks two levels:
-1. Lean source (`LeanQbe/T/FastInterp/Pack64VMStep.lean` and `Pack64Op.lean`):
+1. Lean sources (`Pack64VMStep.lean`, `Pack64Op.lean`, `Pack64SuperChain.lean`, `Pack64Dec.lean`,
+   `Pack64VM.lean`, `CallBank.lean`, `Mem.lean` / `Pack64Mem.lean`, `VMTypes.lean`):
    - Flat 256-constructor `PackOp` single-match dispatch in `stepPacked` / `stepPackedOp`
      (no obsolete `stepPackSecondary` two-tier dispatch), unique `.op<N>` arms in `0..255`,
      at most one `_` wildcard, `<= 6` runtime C arguments on `stepPacked`, and zero
-     `@[extern]` / `@[implemented_by]` / `unsafe` on `PackOp.ofByte` / `packOpOfByte` /
-     `stepPacked*`.
-2. Built C object(s) (`.lake/build/ir/LeanQbe/T/FastInterp/Pack64VMStep.c.o.export` / `.c.o`
-   and `Pack64VM.c.o.export` / `.c.o`, or `--obj`, `--compile-c`, or linked `--elf`):
+     `@[extern]` / `@[implemented_by]` / `unsafe` across the pure-Lean Pack64 VM & SuperChain
+     modules.
+2. Built C object(s) (`.lake/build/ir/LeanQbe/T/FastInterp/Pack64VMStep.c.o.export` / `.c.o`,
+   `Pack64VM.c.o.export` / `.c.o`, and `Pack64SuperChain.c.o.export` / `.c.o`, or `--obj`,
+   `--compile-c`, or linked `--elf`):
    - `stepPacked` / `stepPacked___redArg` and `runPackedLoop` / `runPackedLoop___redArg`
      compile opcode dispatch to `1` single opcode `jmp *` jump table (`0%` depth-2 indirect
      jumps, `.rodata` >= `0x200` / `0x400`).
    - 64B loop-header straddle check on `runPackedLoop`: dispatch header block start through
      last byte of the opcode `jmp *` must not straddle a 64-byte cache-line boundary
      (`STRADDLE_64B=NO`), reporting `header_mod64`.
-   - Hot VM functions (`stepPacked*`, `stepSuper*`, `runPackedLoop*`, `stepPackCold*`,
-     excluding `___boxed` and `___splitter`) contain 0 out-of-line calls to
+   - Hot VM functions (`stepPacked*`, `stepSuper*`, `execSup*`, `cset*`, `runPackedLoop*`,
+     `stepPackCold*`, excluding `___boxed` and `___splitter`) contain 0 out-of-line calls to
      `Mem`, `Frame`, `ByteArrayLE`, `uget`/`uset`, `ld*`/`st*`/`pg*`/`pb*`/`ps*`/`pimm`/`decC`,
      or unexpected non-allowlisted functions (`0` `ofByte` calls in `stepPacked` and linked ELFs).
 
@@ -65,12 +67,30 @@ DEFAULT_WARM_IR_DIR = (
 )
 
 
+PACK64_ARTIFACT_TARGETS: tuple[str, ...] = (
+    "Pack64VMStep",
+    "Pack64VM",
+    "Pack64SuperChain",
+)
+
+PACK64_SUPPORT_SOURCES: tuple[str, ...] = (
+    "Pack64SuperChain.lean",
+    "Pack64Dec.lean",
+    "Pack64VM.lean",
+    "CallBank.lean",
+    "Pack64Mem.lean",
+    "Mem.lean",
+    "VMTypes.lean",
+)
+
 HOT_FUNC_PREFIXES = (
     "lp_LeanQbe_LeanQbe_T_FastInterp_stepPacked",
     "lp_LeanQbe_LeanQbe_T_FastInterp_stepSuperPair",
     "lp_LeanQbe_LeanQbe_T_FastInterp_stepSuperTriple",
     "lp_LeanQbe_LeanQbe_T_FastInterp_runPackedLoop",
     "lp_LeanQbe_LeanQbe_T_FastInterp_stepPackCold",
+    "lp_LeanQbe_LeanQbe_T_FastInterp_execSup",
+    "lp_LeanQbe_LeanQbe_T_FastInterp_cset",
 )
 
 ALLOWED_VM_CALL_SUBSTRS = (
@@ -90,6 +110,10 @@ ALLOWED_VM_CALL_SUBSTRS = (
 ALLOWED_NONLTO_LOOP_DECODE_SUBSTRS = (
     "packOpOfByte",
     "PackOp_ofByte",
+)
+
+ALLOWED_NONLTO_SUPERCHAIN_CALLS = (
+    "lean_apply_3",
 )
 
 ALLOWED_COLD_ONLY_SUBSTRS = (
@@ -154,6 +178,7 @@ class ObjCheckResult:
     errors: list[str] = field(default_factory=list)
     loop_layouts: dict[str, LoopLayoutInfo] = field(default_factory=dict)
     opcode_jmp_table_counts: dict[str, int] = field(default_factory=dict)
+    superchain_syms: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -295,6 +320,7 @@ def _count_runtime_args(decl_lines: list[str]) -> int:
 
 
 _EXTERN_ATTR_RE = re.compile(r"@\[[^\]]*\bextern\b")
+_ATTRIBUTE_EXTERN_RE = re.compile(r"\battribute\s*\[[^\]]*\bextern\b")
 _IMPLEMENTED_BY_ATTR_RE = re.compile(r"@\[[^\]]*\bimplemented_by\b")
 _IMPLEMENTED_BY_WORD_RE = re.compile(r"\bimplemented_by\b")
 
@@ -309,18 +335,34 @@ def _scan_forbidden_lean_constructs(
     errs: list[tuple[str, str]] = []
     if _EXTERN_ATTR_RE.search(text):
         errs.append(("extern", f"{label}: forbidden `@[extern]`"))
+    elif _ATTRIBUTE_EXTERN_RE.search(text):
+        errs.append(("extern", f"{label}: forbidden `attribute [extern]`"))
     if _IMPLEMENTED_BY_ATTR_RE.search(text):
         errs.append(("implemented_by", f"{label}: forbidden `@[implemented_by]`"))
     elif _IMPLEMENTED_BY_WORD_RE.search(text):
         errs.append(("implemented_by", f"{label}: forbidden `implemented_by`"))
     unsafe_pat = (
-        r"(?m)^\s*(?:@\[[^\]]*\]\s*)*(?:(?:public|private|protected)\s+)*unsafe\b"
+        r"(?m)^\s*(?:@\[[^\]]*\]\s*)*(?:(?:public|private|protected|noncomputable|local|scoped|meta|partial)\s+)*unsafe\b"
         if line_start_unsafe
         else r"\bunsafe\b"
     )
     if re.search(unsafe_pat, text):
         errs.append(("unsafe", f"{label}: forbidden `unsafe`"))
     return errs
+
+
+def analyze_pack64_support_source(
+    text: str,
+    source_name: str,
+) -> list[str]:
+    """Validate pure-Lean Pack64VM/SuperChain support module has no extern/implemented_by/unsafe."""
+    clean = strip_lean_comments_and_strings(text)
+    return [
+        msg
+        for _, msg in _scan_forbidden_lean_constructs(
+            clean, source_name, line_start_unsafe=True
+        )
+    ]
 
 
 def analyze_pack64_op_source(
@@ -524,7 +566,6 @@ ALLOWED_LINKED_ELF_INLINED_SUBSTRS = (
     "__free",
     "fi_alloc_small_refill",
     "Frame_initRegs",
-    "acquireCleanFrame",
     "Frame_copySliceU",
     "Frame_readSliceAux",
     "zeroBytes",
@@ -546,6 +587,12 @@ def _check_allowed_call(caller: str, target: str, *, linked_elf: bool = False) -
         not linked_elf
         and "runPackedLoop" in caller
         and any(sub in target for sub in ALLOWED_NONLTO_LOOP_DECODE_SUBSTRS)
+    ):
+        return None
+    if (
+        not linked_elf
+        and "execSup" in caller
+        and target in ALLOWED_NONLTO_SUPERCHAIN_CALLS
     ):
         return None
     if "stepPackCold" in caller and any(sub in target for sub in ALLOWED_COLD_ONLY_SUBSTRS):
@@ -651,6 +698,7 @@ def analyze_pack64_objdump(
     *,
     linked_elf: bool = False,
     check_straddle: bool = True,
+    require_superchain: bool = False,
 ) -> ObjCheckResult:
     """Inspect `objdump -h` and `objdump -dr`/`-d` outputs for flat-dispatch Pack64VM invariants."""
     rodata_sizes = parse_section_rodata_sizes(objdump_h)
@@ -661,7 +709,8 @@ def analyze_pack64_objdump(
     hot_syms = sorted(sym for sym in funcs if _is_hot_vm_symbol(sym))
     if not hot_syms:
         return ObjCheckResult(
-            [], [], [], {}, rodata_sizes, ["no Pack64VMStep/Pack64VM hot symbols found in object"]
+            [], [], [], {}, rodata_sizes,
+            ["no Pack64VMStep/Pack64VM/Pack64SuperChain hot symbols found in object"],
         )
 
     jmp_re = X86_INDIRECT_JMP_RE if arch == "x86_64" else ARM64_INDIRECT_BR_RE
@@ -679,6 +728,16 @@ def analyze_pack64_objdump(
             if err and tgt not in seen_err_targets:
                 seen_err_targets.add(tgt)
                 errors.append(err)
+
+    superchain_syms = [
+        sym for sym in hot_syms
+        if sym.startswith("lp_LeanQbe_LeanQbe_T_FastInterp_execSup")
+        or sym.startswith("lp_LeanQbe_LeanQbe_T_FastInterp_cset")
+    ]
+    if require_superchain and not superchain_syms:
+        errors.append(
+            "missing `execSup*`/`cset*` symbols in Pack64SuperChain object"
+        )
 
     step_syms = [
         sym for sym in hot_syms
@@ -754,6 +813,7 @@ def analyze_pack64_objdump(
         errors,
         loop_layouts=loop_layouts,
         opcode_jmp_table_counts=opcode_table_counts,
+        superchain_syms=superchain_syms,
     )
 
 
@@ -824,7 +884,7 @@ def select_built_objs_with_origin(
         except OSError:
             pass
     selected: list[tuple[Path, str]] = []
-    for target in ("Pack64VMStep", "Pack64VM"):
+    for target in PACK64_ARTIFACT_TARGETS:
         rels = (f"{target}.c.o.export", f"{target}.c.o")
         local_cand = _find_first_file(local_ir, rels) if local_ir.is_dir() else None
         warm_cand = _find_first_file(warm_ir, rels) if warm_ir is not None else None
@@ -878,7 +938,7 @@ def select_default_c_files_with_origin(
         except OSError:
             pass
     selected: list[tuple[Path, str]] = []
-    for target in ("Pack64VMStep", "Pack64VM"):
+    for target in PACK64_ARTIFACT_TARGETS:
         fname = f"{target}.c"
         local_cand = (local_ir / fname) if (local_ir / fname).is_file() else None
         warm_cand = (
@@ -890,41 +950,85 @@ def select_default_c_files_with_origin(
     return selected
 
 
+def _resolve_target_primary(root: Path, lean_src: Path, target_lean: str) -> Path:
+    cand = root / "LeanQbe/T/FastInterp" / target_lean
+    if cand.is_file():
+        return cand
+    sib = lean_src.parent / target_lean
+    if sib.is_file():
+        return sib
+    return lean_src
+
+
+def _collect_existing_deps(primary: Path, dep_names: tuple[str, ...]) -> list[Path]:
+    deps = [primary]
+    for dep_name in dep_names:
+        dep = primary.parent / dep_name
+        if dep.is_file() and dep not in deps:
+            deps.append(dep)
+    return deps
+
+
 def _expected_sources_for_artifact(
     art_path: Path, root: Path, lean_src: Path, explicit_src: str | None = None
 ) -> list[Path]:
     """Return `[primary_source, *upstream_deps]` governing `art_path` freshness."""
     name = art_path.name
+    if "Pack64SuperChain" in name:
+        primary = _resolve_target_primary(root, lean_src, "Pack64SuperChain.lean")
+        return _collect_existing_deps(
+            primary,
+            ("Pack64Dec.lean", "CallBank.lean", "Pack64Mem.lean", "Mem.lean", "VMTypes.lean"),
+        )
     if "Pack64VMStep" in name:
-        if explicit_src:
-            primary = lean_src
-        else:
-            step_src = root / "LeanQbe/T/FastInterp/Pack64VMStep.lean"
-            primary = step_src if step_src.is_file() else lean_src
-        deps = [primary]
-        op_src = primary.parent / "Pack64Op.lean"
-        if op_src.is_file() and op_src != primary:
-            deps.append(op_src)
-        return deps
+        primary = lean_src if explicit_src else _resolve_target_primary(
+            root, lean_src, "Pack64VMStep.lean"
+        )
+        return _collect_existing_deps(
+            primary,
+            (
+                "Pack64Op.lean",
+                "Pack64SuperChain.lean",
+                "Pack64Dec.lean",
+                "CallBank.lean",
+                "Pack64Mem.lean",
+                "Mem.lean",
+                "VMTypes.lean",
+            ),
+        )
     if (
         name.startswith("Pack64VM.")
         or name.startswith("Pack64VM_")
         or "_Pack64VM." in name
         or art_path.stem == "Pack64VM"
     ):
-        vm_src = root / "LeanQbe/T/FastInterp/Pack64VM.lean"
-        primary = vm_src if vm_src.is_file() else lean_src
-        deps = [primary]
-        for dep_name in ("Pack64VMStep.lean", "Pack64Op.lean"):
-            dep = primary.parent / dep_name
-            if dep.is_file() and dep not in deps:
-                deps.append(dep)
-        return deps
-    deps = [lean_src]
-    op_src = lean_src.parent / "Pack64Op.lean"
-    if op_src.is_file() and op_src != lean_src:
-        deps.append(op_src)
-    return deps
+        primary = _resolve_target_primary(root, lean_src, "Pack64VM.lean")
+        return _collect_existing_deps(
+            primary,
+            (
+                "Pack64VMStep.lean",
+                "Pack64Op.lean",
+                "Pack64SuperChain.lean",
+                "Pack64Dec.lean",
+                "CallBank.lean",
+                "Pack64Mem.lean",
+                "Mem.lean",
+                "VMTypes.lean",
+            ),
+        )
+    return _collect_existing_deps(
+        lean_src,
+        (
+            "Pack64Op.lean",
+            "Pack64SuperChain.lean",
+            "Pack64Dec.lean",
+            "Pack64VM.lean",
+            "CallBank.lean",
+            "Pack64Mem.lean",
+            "Mem.lean",
+            "VMTypes.lean",
+        ),
+    )
 
 
 def _expected_source_for_artifact(
@@ -965,6 +1069,27 @@ def check_artifacts_freshness(
                 if gov_mtime is None or dep_mtime > gov_mtime:
                     gov_src, gov_mtime = dep, dep_mtime
         if gov_mtime is not None and art_mtime < gov_mtime:
+            # In Lake 5.0, upstream Lean edits that leave `<mod>.c` content identical update
+            # `<mod>.c.hash` without touching `<mod>.c.o*`. If sibling `<mod>.c` already absorbed
+            # `gov_mtime` and its raw `.c` mtime did not advance past `art_mtime`, `.c.o*` is fresh.
+            absorbed_by_unchanged_c = False
+            if ".c.o" in art.name:
+                stem = art.name.split(".c.o", 1)[0]
+                sib_c = art.parent / f"{stem}.c"
+                if sib_c.is_file():
+                    try:
+                        sib_c_eff = artifact_mtime(sib_c)
+                        sib_c_raw = sib_c.stat().st_mtime
+                        absorbed_by_unchanged_c = (
+                            sib_c_eff >= gov_mtime and sib_c_raw <= art_mtime
+                        )
+                    except OSError:
+                        absorbed_by_unchanged_c = False
+            if absorbed_by_unchanged_c:
+                results.append(
+                    ArtifactFreshness(art, gov_src, origin, False, art_mtime, gov_mtime, "")
+                )
+                continue
             prefix = "" if gov_src == primary else f"{gov_src.name}:"
             results.append(
                 ArtifactFreshness(
@@ -1096,6 +1221,24 @@ def run_check(argv: list[str] | None = None) -> int:
     lean_src = find_lean_src(root, args.lean_src)
     has_split_src = (root / "LeanQbe/T/FastInterp/Pack64VMStep.lean").is_file()
     has_vm_src = (root / "LeanQbe/T/FastInterp/Pack64VM.lean").is_file()
+    has_superchain_src = (root / "LeanQbe/T/FastInterp/Pack64SuperChain.lean").is_file()
+
+    scan_dir = lean_src.parent if lean_src.is_file() else (root / "LeanQbe/T/FastInterp")
+    support_errors: list[str] = []
+    if scan_dir.is_dir():
+        op_src = scan_dir / "Pack64Op.lean"
+        if op_src.is_file() and op_src != lean_src:
+            support_errors.extend(
+                analyze_pack64_op_source(op_src.read_text(encoding="utf-8"), source_name=op_src.name)
+            )
+        for sup_name in PACK64_SUPPORT_SOURCES:
+            sup_src = scan_dir / sup_name
+            if sup_src.is_file() and sup_src != lean_src:
+                support_errors.extend(
+                    analyze_pack64_support_source(
+                        sup_src.read_text(encoding="utf-8"), source_name=sup_src.name
+                    )
+                )
 
     if lean_src.is_file():
         src_res = analyze_pack64_source(
@@ -1103,11 +1246,7 @@ def run_check(argv: list[str] | None = None) -> int:
             max_primary_arms=args.max_primary_arms,
             source_name=lean_src.name,
         )
-        op_src = lean_src.parent / "Pack64Op.lean"
-        if op_src.is_file():
-            src_res.errors.extend(
-                analyze_pack64_op_source(op_src.read_text(encoding="utf-8"), source_name=op_src.name)
-            )
+        src_res.errors.extend(support_errors)
         if src_res.errors:
             for e in src_res.errors:
                 print(f"ERROR: {e}", file=sys.stderr)
@@ -1117,6 +1256,10 @@ def run_check(argv: list[str] | None = None) -> int:
             f"dispatch=flat_packop, flat_arms={len(src_res.flat_arms)}, "
             f"wildcards={src_res.primary_wildcards}, runtime_args={src_res.runtime_args}<=6)"
         )
+    elif support_errors:
+        for e in support_errors:
+            print(f"ERROR: {e}", file=sys.stderr)
+        return 1
     elif args.lean_src or args.require_built:
         print(f"ERROR: missing Lean source `{lean_src}`", file=sys.stderr)
         return 1
@@ -1219,10 +1362,10 @@ def run_check(argv: list[str] | None = None) -> int:
                 seen_fresh_paths = {p for p, _ in freshness_inputs}
                 for obj_p, origin in selected_objs:
                     sib_c: Path | None = None
-                    if obj_p.name.startswith("Pack64VMStep"):
-                        sib_c = obj_p.parent / "Pack64VMStep.c"
-                    elif obj_p.name.startswith("Pack64VM."):
-                        sib_c = obj_p.parent / "Pack64VM.c"
+                    for target in PACK64_ARTIFACT_TARGETS:
+                        if obj_p.name.startswith(f"{target}."):
+                            sib_c = obj_p.parent / f"{target}.c"
+                            break
                     if sib_c is not None and sib_c.is_file() and sib_c not in seen_fresh_paths:
                         seen_fresh_paths.add(sib_c)
                         freshness_inputs.append((sib_c, origin))
@@ -1239,13 +1382,18 @@ def run_check(argv: list[str] | None = None) -> int:
                 return 1
             print(
                 "check_pack64_vm: SKIP object "
-                "(Pack64VMStep/Pack64VM .c.o not built; pass --require-built to enforce)"
+                "(Pack64VMStep/Pack64VM/Pack64SuperChain .c.o not built; "
+                "pass --require-built to enforce)"
             )
             return 0
 
         names = {p.name for p in obj_paths}
         has_step_obj = any("Pack64VMStep" in n for n in names)
-        has_vm_obj = any("Pack64VM." in n or n.endswith("Pack64VM") for n in names)
+        has_vm_obj = any(
+            n.startswith("Pack64VM.") or "_Pack64VM." in n or Path(n).stem == "Pack64VM"
+            for n in names
+        )
+        has_sc_obj = any("Pack64SuperChain" in n for n in names)
         if args.require_built and not args.obj and not args.c_file and has_split_src:
             if not has_step_obj:
                 print("ERROR: built Pack64VMStep object not found", file=sys.stderr)
@@ -1253,24 +1401,26 @@ def run_check(argv: list[str] | None = None) -> int:
             if has_vm_src and not has_vm_obj:
                 print("ERROR: built Pack64VM object not found", file=sys.stderr)
                 return 1
+            if has_superchain_src and not has_sc_obj:
+                print("ERROR: built Pack64SuperChain object not found", file=sys.stderr)
+                return 1
 
         if args.obj or args.c_file:
-            if len(obj_paths) == 1 and "Pack64VMStep" in next(iter(names)):
-                require_step, require_loop = True, False
-            elif (
-                len(obj_paths) == 1
-                and has_split_src
-                and any(n.startswith("Pack64VM.") or "_Pack64VM." in n for n in names)
-            ):
-                require_step, require_loop = False, True
+            has_any_split_obj = has_step_obj or has_vm_obj or has_sc_obj
+            if has_any_split_obj and (has_split_src or has_sc_obj or has_step_obj):
+                require_step = has_step_obj
+                require_loop = has_vm_obj
+                require_superchain = has_sc_obj
             else:
-                require_step, require_loop = True, True
+                require_step, require_loop, require_superchain = True, True, False
         elif has_split_src:
             require_step = has_step_obj
             require_loop = has_vm_obj
+            require_superchain = has_sc_obj
         else:
             require_step = True
             require_loop = True
+            require_superchain = has_sc_obj
 
         min_loop_jmps = args.min_indirect_jmps if args.min_indirect_jmps is not None else 1
 
@@ -1289,6 +1439,7 @@ def run_check(argv: list[str] | None = None) -> int:
             require_run_loop=require_loop,
             linked_elf=False,
             check_straddle=True,
+            require_superchain=require_superchain,
         )
         freshness_res = check_artifacts_freshness(root, freshness_inputs, lean_src, args.lean_src)
         stale_items = [f for f in freshness_res if f.stale]
@@ -1334,17 +1485,18 @@ def run_check(argv: list[str] | None = None) -> int:
             for s in bin_res.step_packed_syms + bin_res.run_loop_syms
             if s in bin_res.rodata_sizes
         }
+        jmp_desc = ", ".join(p for p in (step_desc, loop_desc) if p)
         obj_names = " + ".join(p.name for p in obj_paths)
         if stale_items:
             print(
                 f"check_pack64_vm: object [STALE] ({obj_names}; source={origin_desc}, "
                 f"stale=[{stale_desc}], hot_funcs={len(bin_res.checked_funcs)}, "
-                f"opcode_jmp*=[{step_desc}, {loop_desc}], rodata={ro_hex}{layout_suffix})"
+                f"opcode_jmp*=[{jmp_desc}], rodata={ro_hex}{layout_suffix})"
             )
         else:
             print(
                 f"check_pack64_vm: object OK ({obj_names}; source={origin_desc}, "
-                f"hot_funcs={len(bin_res.checked_funcs)}, opcode_jmp*=[{step_desc}, {loop_desc}], "
+                f"hot_funcs={len(bin_res.checked_funcs)}, opcode_jmp*=[{jmp_desc}], "
                 f"rodata={ro_hex}{layout_suffix})"
             )
     return 0
