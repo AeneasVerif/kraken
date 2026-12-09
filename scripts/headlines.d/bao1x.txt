@@ -113,6 +113,16 @@ LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xRefinesRv32 LeanQbe.T
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xRefinesRv32 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xRefinesRv32.baochip1xSiliconWrap_step_vex_eq
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xRefinesRv32 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xRefinesRv32.baochip1x_refines_rv32_dispatch
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xRefinesRv32 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xRefinesRv32.baochip1x_netlistTrace_refines_rv32_of_dispatch
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xChipRams18 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xChipRams18.feedChipRams18_eq_feedCache_feedMbox
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xChipRams18 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xChipRams18.projRamCmdUnmasked_eq_mboxCmdFromRamOut
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xChipRams18 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xChipRams18.qCramAxiSoc_projMboxCmds_transparent
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xChipRams18 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xChipRams18.qBaochip1xSiliconWrap_out_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xChipRams18 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xChipRams18.projChipRams18Cmd_transparent
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xChipRams18 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xChipRams18.projChipRams18Cmd_transparent_functional
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xChipRams18 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xChipRams18.NetlistWithChipRams18Run.exists_run
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xChipRams18 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xChipRams18.netlistWithChipRams18_bisim_siliconWrap
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xChipRams18 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xChipRams18.netlistWithChipRams18_bisim_functional
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xChipRams18 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xChipRams18.netlistWithChipRams18_refines_rv32
 
 # Hardware datasheet & subsystem verification specs
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreStageSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreStageSpecs.regFile_reset_establishes_hwInv
