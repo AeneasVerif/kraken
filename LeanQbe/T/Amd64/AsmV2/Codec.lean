@@ -1125,7 +1125,9 @@ at byte offset `0`. Returns `(effectiveProg, infixStartIdx)`. -/
     if off == 0 then
       pure (prog, 0)
     else
-      let jmpTramp : Directive := .instr (.regular .W64 .W64 (.jmp (.rel (.label entryLbl))))
+      let jmpTramp : Directive :=
+        .instr (.regular .W64 .W64
+          (.jmp (.rel (.sub (.label entryLbl) .after_current_instruction))))
       pure (jmpTramp :: prog, 1)
 
 /-- Assemble `prog` into a closed, relocation-free `CodeBlob` (entry at offset `0`),

@@ -503,7 +503,8 @@ theorem placeEntryZero_sound {rc : RelaxChoices} {prog effProg : _root_.Program}
     prog.IsInfixAt effProg k₀ ∧
     ((k₀ = 0 ∧ effProg = prog) ∨
       ∃ entryLbl : String, entry? = some entryLbl ∧ k₀ = 1 ∧
-        effProg = .instr (.regular .W64 .W64 (.jmp (.rel (.label entryLbl)))) :: prog) := by
+        effProg = .instr (.regular .W64 .W64
+          (.jmp (.rel (.sub (.label entryLbl) .after_current_instruction)))) :: prog) := by
   unfold placeEntryZero at h
   cases entry? with
   | none =>

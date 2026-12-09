@@ -49,14 +49,15 @@ private def ins (op : Operation .W64) : _root_.Directive := .instr (.regular .W6
 `L_data`, and is followed by raw bytes and data words. -/
 def smallProg : _root_.Program :=
   [ .label "main_fn"
-  , ins (.call (.rel (.label "helper_fn")))
+  , ins (.call (.rel (.sub (.label "helper_fn") .after_current_instruction)))
   , ins (.jcc .z "L_done")
-  , ins (.lea (.low .rax .W64) { base := some .rip, idx := none, disp := .label "L_data" })
+  , ins (.lea (.low .rax .W64)
+      { base := some .rip, idx := none, disp := .sub (.label "L_data") .after_current_instruction })
   , .label "L_done"
   , ins .ret
   , .label "helper_fn"
   , ins (.mov (.reg (.low .rax .W64)) (.imm (.int64 7)))
-  , ins (.jmp (.rel (.label "L_done")))
+  , ins (.jmp (.rel (.sub (.label "L_done") .after_current_instruction)))
   , .label "L_data"
   , .byteArray ⟨#[0x90, 0x90]⟩
   , .word 4 (.int64 0x12345678)
@@ -151,7 +152,9 @@ run_meta do
 
 /-- error: x64_native_image: undefined label 'nowhere' -/
 #guard_msgs in
-x64_native_image badRef := [.label "f", ins (.jmp (.rel (.label "nowhere")))] exports ["f"]
+x64_native_image badRef :=
+  [.label "f", ins (.jmp (.rel (.sub (.label "nowhere") .after_current_instruction)))]
+  exports ["f"]
 
 /-- error: x64_native_image: duplicate label 'f' -/
 #guard_msgs in
