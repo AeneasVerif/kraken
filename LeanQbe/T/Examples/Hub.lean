@@ -967,6 +967,8 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Replay
 public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Rules
 public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Solver
 public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatch
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatchCcBvp
+public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatchPreds
 public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
 public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.ValidateExt
 public import LeanQbe.T.Examples.Cpc.CheckCore.Src.Header
