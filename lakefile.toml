@@ -581,6 +581,7 @@ globs = [
   "LeanQbe.T.FastInterp.Pack64NatDivCodec",
   "LeanQbe.T.FastInterp.Pack64NatDivLoops",
   "LeanQbe.T.FastInterp.Pack64NatGcd",
+  "LeanQbe.T.FastInterp.Pack64Op",
   "LeanQbe.T.FastInterp.Pack64StdKernel",
   "LeanQbe.T.FastInterp.Pack64SuperChain",
   "LeanQbe.T.FastInterp.Pack64VMStep",
