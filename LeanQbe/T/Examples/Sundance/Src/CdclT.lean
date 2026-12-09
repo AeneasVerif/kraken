@@ -415,12 +415,15 @@ static u64 cd_dag_hash(const DagView * d, u32 a0, u32 a1, u32 op_ar, u32 sort_id
 static bool cd_is_supported_prob(const DagView * d, u32 orig_nn) {
   for (u32 s = 0u; s < d->n_sorts; s = s + 1u) {
     u32 k = d->sorts[s].kind;
-    if (k == SORT_ARRAY || (k > SORT_USORT && k != SORT_DT)) { return false; }
+    if (k > SORT_USORT && k != SORT_DT) { return false; }
   }
   for (u32 i = 0u; i < orig_nn; i = i + 1u) {
     NodeRec const & nd = d->nodes[i];
     u32 op = node_op(nd); u32 ar = node_ar(nd);
-    if (op >= 0x0020u && op < 0x00A0u) { return false; }
+    bool is_arr_op = (op == OP_ARRAY_SELECT || op == OP_ARRAY_STORE ||
+                      op == OP_ARRAY_CONST || op == OP_ARRAY_DEQ_DIFF);
+    bool is_int_term_op = (op >= 0x0020u && op <= 0x0024u);
+    if (op >= 0x0020u && op < 0x00A0u && !is_arr_op && !is_int_term_op) { return false; }
     if (op == OP_ITE && nd.sort_id != d->bool_sort) { return false; }
     if (op == OP_DISTINCT && ar != AR_INLINE2) { return false; }
     if (op == OP_EQ && ar != AR_INLINE2) { return false; }
@@ -428,8 +431,10 @@ static bool cd_is_supported_prob(const DagView * d, u32 orig_nn) {
   return true;
 }
 
-static void cd_import_ground_nodes(CdclTState * st, u32 orig_nn, u8 * has_var) {
+static bool cd_import_ground_nodes(CdclTState * st, u32 orig_nn, u8 * has_var) {
   DagView * d = st->dag;
+  eg_import_dag_term(st->eg, d, d->true_term);
+  eg_import_dag_term(st->eg, d, d->false_term);
   for (u32 i = 0u; i < orig_nn; i = i + 1u) {
     NodeRec const & nd = d->nodes[i]; u32 op = node_op(nd); u32 ar = node_ar(nd);
     u8 hv = 0u;
@@ -447,11 +452,20 @@ static void cd_import_ground_nodes(CdclTState * st, u32 orig_nn, u8 * has_var) {
       for (u32 j = 0u; j < nd.a1; j = j + 1u) { hv = hv | has_var[d->pool[nd.a0 + j]]; }
     }
     has_var[i] = hv;
-    if (hv == 0u && ((op == OP_SYM_REF && nd.sort_id != d->bool_sort) || op == OP_SYM_APP)) {
-      eg_import_dag_term(st->eg, d, i);
+    if (hv != 0u && op >= 0x0020u && op <= 0x0024u) { return false; }
+    if (hv == 0u) {
+      if (op == OP_INT_NEG && ar == AR_LITERAL) {
+        eg_register_atom(st->eg, i, true);
+      } else if ((op == OP_SYM_REF && nd.sort_id != d->bool_sort) || op == OP_SYM_APP ||
+                 op == OP_INT_POS || (op >= 0x0020u && op <= 0x0024u) ||
+                 op == OP_ARRAY_SELECT || op == OP_ARRAY_STORE ||
+                 op == OP_ARRAY_CONST || op == OP_ARRAY_DEQ_DIFF) {
+        eg_import_dag_term(st->eg, d, i);
+      }
     }
   }
   pf_sync_from_egraph(st->pf, st->eg);
+  return true;
 }
 
 static bool cd_encode_prob_asserts(CdclTState * st) {
@@ -590,7 +604,12 @@ bool cdclt_load_prob_bytes(CdclTState * st, const u8 * prob_ptr, u64 prob_len,
   }
   for (u32 i = 0u; i < ndt; i = i + 1u) { st->prob_dt[i] = cd_rd32(prob_ptr, off_dt + i * 4ULL); }
   if (ndt > 0u && !dt_load_prob_table(st->dq, d, st->prob_dt, ndt)) { return false; }
-  cd_import_ground_nodes(st, nn, has_var);
+  if (!cd_import_ground_nodes(st, nn, has_var)) { return false; }
+  if (st->at != nullptr) {
+    if (!arr_import_dag(st->at, st->eg)) { return false; }
+    pf_sync_from_egraph(st->pf, st->eg);
+    if (arr_num_pending_lemmas(st->at) > 0u) { cdclt_cpcp_flush_arr(st); }
+  }
   return cd_encode_prob_asserts(st);
 }
 
@@ -961,13 +980,77 @@ static u64 cd_serialize_out_prob(const CdclTState * st, u8 * dst, u64 cap) {
   return tot;
 }
 
+static u32 cd_model_eid_val(const CdclTState * st, u32 eid, u32 sort_id) {
+  const DagView * d = st->dag; const Egraph * eg = st->eg;
+  if (eid >= eg->n_terms) { return 0u; }
+  if (sort_id == d->bool_sort) {
+    if (d->true_term < eg->cap_dag_terms && eg->term_to_eid[d->true_term] != CPC_NONE_ID &&
+        eg_are_equal(eg, eid, eg->term_to_eid[d->true_term])) { return 1u; }
+    if (d->false_term < eg->cap_dag_terms && eg->term_to_eid[d->false_term] != CPC_NONE_ID &&
+        eg_are_equal(eg, eid, eg->term_to_eid[d->false_term])) { return 0u; }
+    u32 et = eg->node_term[eid];
+    if (et < d->n_nodes && node_op(d->nodes[et]) == OP_BOOL_TRUE) { return 1u; }
+    if (et < d->n_nodes && node_op(d->nodes[et]) == OP_BOOL_FALSE) { return 0u; }
+    u32 bv = (et < eg->cap_dag_terms) ? st->term_to_var[et] : 0u;
+    return (bv > 0u && st->assignments[bv] > 0) ? 1u : 0u;
+  }
+  return eg_find(eg, eid);
+}
+
+static u64 cd_collect_arr_pairs(CdclTState * st, u32 rep, u32 arr_sort) {
+  const DagView * d = st->dag; const Egraph * eg = st->eg; const ArrayTheoryEngine * at = st->at;
+  u32 def_val = 0u;
+  if (at == nullptr || arr_sort >= d->n_sorts) { return 0ULL; }
+  u32 idx_sort = d->sorts[arr_sort].a; u32 elem_sort = d->sorts[arr_sort].b;
+  u32 max_p = (st->cap_vars >= 16u) ? (st->cap_vars >> 1u) : 8u;
+  if (max_p > 256u) { max_p = 256u; }
+  u32 np = 0u; u32 cur_r = rep; bool has_def = false;
+  for (u32 hop = 0u; hop < 16u; hop = hop + 1u) {
+    for (u32 ci = 0u; ci < at->n_consts && !has_def; ci = ci + 1u) {
+      if (at->consts[ci].arr_sort == arr_sort &&
+          eg_are_equal(eg, cur_r, at->consts[ci].const_eid)) {
+        def_val = cd_model_eid_val(st, at->consts[ci].val_eid, elem_sort);
+        has_def = true;
+      }
+    }
+    for (u32 si = 0u; si < at->n_selects && np < max_p; si = si + 1u) {
+      if (at->selects[si].arr_sort != arr_sort ||
+          !eg_are_equal(eg, cur_r, at->selects[si].arr_eid)) {
+        continue;
+      }
+      u32 iv = cd_model_eid_val(st, at->selects[si].idx_eid, idx_sort);
+      u32 ev = cd_model_eid_val(st, at->selects[si].sel_eid, elem_sort);
+      bool seen = false;
+      for (u32 k = 0u; k < np; k = k + 1u) { if (st->scratch_tids[k * 2u] == iv) { seen = true; } }
+      if (!seen) { st->scratch_tids[np * 2u] = iv; st->scratch_tids[np * 2u + 1u] = ev; np += 1u; }
+    }
+    u32 next_r = CPC_NONE_ID;
+    for (u32 wi = 0u; wi < at->n_stores && np < max_p; wi = wi + 1u) {
+      if (at->stores[wi].arr_sort != arr_sort ||
+          !eg_are_equal(eg, cur_r, at->stores[wi].store_eid)) {
+        continue;
+      }
+      u32 iv = cd_model_eid_val(st, at->stores[wi].idx_eid, idx_sort);
+      u32 ev = cd_model_eid_val(st, at->stores[wi].val_eid, elem_sort);
+      bool seen = false;
+      for (u32 k = 0u; k < np; k = k + 1u) { if (st->scratch_tids[k * 2u] == iv) { seen = true; } }
+      if (!seen) { st->scratch_tids[np * 2u] = iv; st->scratch_tids[np * 2u + 1u] = ev; np += 1u; }
+      u32 br = eg_find(eg, at->stores[wi].base_eid);
+      if (br != cur_r && next_r == CPC_NONE_ID) { next_r = br; }
+    }
+    if (next_r == CPC_NONE_ID) { break; }
+    cur_r = next_r;
+  }
+  return (static_cast<u64>(def_val) << 32ULL) | static_cast<u64>(np);
+}
+
 static u64 cd_emit_uf_dt_model(CdclTState * st, u8 * dst, u64 cap) {
   if (cap < 32ULL) { return 0ULL; }
   const DagView * d = st->dag; const Egraph * eg = st->eg;
   u32 magic = (st->dq->n_dt_sorts > 0u) ? DTMD_MAGIC_U32 : UFMD_MAGIC_U32;
   u64 pos = 16ULL; u32 n_ent = 0u;
   if (magic == DTMD_MAGIC_U32) {
-    u32 n_cls = 0u;
+    u32 n_cls = 0u; u32 fresh_leaf = 1u;
     for (u32 e = 0u; e < eg->n_terms; e = e + 1u) {
       if (eg_find(eg, e) == e) { n_cls = n_cls + 1u; }
     }
@@ -975,7 +1058,7 @@ static u64 cd_emit_uf_dt_model(CdclTState * st, u8 * dst, u64 cap) {
     cd_wr32(dst, pos, n_cls); cd_wr32(dst, pos + 4ULL, 0u); pos = pos + 8ULL;
     for (u32 e = 0u; e < eg->n_terms; e = e + 1u) {
       if (eg_find(eg, e) != e) { continue; }
-      u32 csym = CPC_NONE_ID; u32 c_eid = e; u32 cur = e; u32 g = 0u;
+      u32 csym = CPC_NONE_ID; u32 c_eid = e; u32 t_ci = CPC_NONE_ID; u32 cur = e; u32 g = 0u;
       while (g <= eg->n_terms) {
         g = g + 1u; u32 ci = dt_eid_ctor_idx(st->dq, eg, cur);
         if (ci != CPC_NONE_ID) { csym = st->dq->dt_ctors[ci].ctor_sym; c_eid = cur; break; }
@@ -983,11 +1066,35 @@ static u64 cd_emit_uf_dt_model(CdclTState * st, u8 * dst, u64 cap) {
       }
       u32 tid = eg->node_term[e]; u32 sid = (tid < d->n_nodes) ? d->nodes[tid].sort_id : 0u;
       u32 car = (csym != CPC_NONE_ID) ? eg->node_arity[c_eid] : 0u;
+      if (csym == CPC_NONE_ID && dt_find_sort_idx(st->dq, sid) != CPC_NONE_ID) {
+        for (u32 k = 0u; k < st->dq->n_tester_asns; k = k + 1u) {
+          if (st->dq->tester_asns[k].tester_lit > 0 &&
+              eg_find(eg, st->dq->tester_asns[k].term_eid) == e) {
+            t_ci = st->dq->tester_asns[k].ctor_idx;
+            csym = st->dq->dt_ctors[t_ci].ctor_sym;
+            car = st->dq->dt_ctors[t_ci].arity;
+            break;
+          }
+        }
+      }
       if (pos + 16ULL + static_cast<u64>(car) * 4ULL > cap) { return 0ULL; }
       cd_wr32(dst, pos, e); cd_wr32(dst, pos + 4ULL, sid);
       cd_wr32(dst, pos + 8ULL, csym); cd_wr32(dst, pos + 12ULL, car); pos = pos + 16ULL;
       for (u32 j = 0u; j < car; j = j + 1u) {
-        u32 ae = eg_find(eg, eg->arg_pool[eg->node_args_off[c_eid] + j]);
+        u32 ae = 0u;
+        if (t_ci == CPC_NONE_ID) {
+          ae = eg_find(eg, eg->arg_pool[eg->node_args_off[c_eid] + j]);
+        } else {
+          u32 want_sel = st->dq->sel_syms[st->dq->dt_ctors[t_ci].sel_off + j];
+          bool found_sel = false;
+          for (u32 se = 0u; se < eg->n_terms; se = se + 1u) {
+            if (eg->node_sym[se] == want_sel && eg->node_arity[se] == 1u &&
+                eg_find(eg, eg->arg_pool[eg->node_args_off[se]]) == e) {
+              ae = eg_find(eg, se); found_sel = true; break;
+            }
+          }
+          if (!found_sel) { ae = eg->n_terms + fresh_leaf; fresh_leaf = fresh_leaf + 1u; }
+        }
         cd_wr32(dst, pos, ae); pos = pos + 4ULL;
       }
     }
@@ -997,9 +1104,35 @@ static u64 cd_emit_uf_dt_model(CdclTState * st, u8 * dst, u64 cap) {
   }
   for (u32 s = 0u; s < st->orig_n_syms; s = s + 1u) {
     SymRec const & sy = d->syms[s];
-    if (sym_kind(sy) != SYM_FUN) { continue; }
+    u32 sk = sym_kind(sy);
+    if (sk != SYM_FUN && sk != SYM_SEL) { continue; }
     u32 ar = sym_arity(sy);
-    if (ar == 0u) {
+    if (ar == 0u && sk == SYM_FUN) {
+      if (sy.ret_sort < d->n_sorts && d->sorts[sy.ret_sort].kind == SORT_ARRAY) {
+        u32 rep = 0u;
+        for (u32 t = 0u; t < st->orig_n_nodes; t = t + 1u) {
+          if (node_op(d->nodes[t]) == OP_SYM_REF && d->nodes[t].a0 == s) {
+            if (t < eg->cap_dag_terms && eg->term_to_eid[t] != CPC_NONE_ID) {
+              rep = eg_find(eg, eg->term_to_eid[t]);
+            }
+            break;
+          }
+        }
+        u64 arr_pk = cd_collect_arr_pairs(st, rep, sy.ret_sort);
+        u32 np = static_cast<u32>(arr_pk & 0xFFFFFFFFULL);
+        u32 def_val = static_cast<u32>(arr_pk >> 32ULL);
+        if (pos + 16ULL + static_cast<u64>(np) * 8ULL > cap) { return 0ULL; }
+        cd_wr32(dst, pos, s); cd_wr32(dst, pos + 4ULL, 3u);
+        cd_wr32(dst, pos + 8ULL, np); cd_wr32(dst, pos + 12ULL, def_val);
+        pos = pos + 16ULL;
+        for (u32 k = 0u; k < np; k = k + 1u) {
+          cd_wr32(dst, pos, st->scratch_tids[k * 2u]);
+          cd_wr32(dst, pos + 4ULL, st->scratch_tids[k * 2u + 1u]);
+          pos = pos + 8ULL;
+        }
+        n_ent = n_ent + 1u;
+        continue;
+      }
       if (pos + 16ULL > cap) { return 0ULL; }
       if (sy.ret_sort == d->bool_sort) {
         u32 bval = 0u;
@@ -1026,11 +1159,12 @@ static u64 cd_emit_uf_dt_model(CdclTState * st, u8 * dst, u64 cap) {
         cd_wr32(dst, pos + 8ULL, rep); cd_wr32(dst, pos + 12ULL, sy.ret_sort);
       }
       pos = pos + 16ULL; n_ent = n_ent + 1u;
-    } else {
+    } else if (ar > 0u) {
       u32 nrows = 0u;
       for (u32 e = 0u; e < eg->n_terms; e = e + 1u) {
         if (eg->node_sym[e] == s && eg->node_arity[e] == ar) { nrows = nrows + 1u; }
       }
+      if (sk == SYM_SEL && nrows == 0u) { continue; }
       u64 rbytes = static_cast<u64>(nrows) * static_cast<u64>(ar + 1u) * 4ULL;
       u64 abytes = (rbytes + 7ULL) & (~7ULL);
       if (pos + 16ULL + abytes > cap) { return 0ULL; }
@@ -1040,18 +1174,25 @@ static u64 cd_emit_uf_dt_model(CdclTState * st, u8 * dst, u64 cap) {
       for (u32 e = 0u; e < eg->n_terms; e = e + 1u) {
         if (eg->node_sym[e] != s || eg->node_arity[e] != ar) { continue; }
         for (u32 j = 0u; j < ar; j = j + 1u) {
-          cd_wr32(dst, pos, eg_find(eg, eg->arg_pool[eg->node_args_off[e] + j])); pos = pos + 4ULL;
+          u32 ae = eg->arg_pool[eg->node_args_off[e] + j];
+          u32 asid = (sy.pool_off + j < d->n_pool) ? d->pool[sy.pool_off + j] : 0xFFFFFFFFu;
+          cd_wr32(dst, pos, cd_model_eid_val(st, ae, asid)); pos = pos + 4ULL;
         }
-        u32 res = eg_find(eg, e);
-        if (sy.ret_sort == d->bool_sort) {
-          u32 et = eg->node_term[e];
-          u32 bv = (et < eg->cap_dag_terms) ? st->term_to_var[et] : 0u;
-          res = (bv > 0u && st->assignments[bv] > 0) ? 1u : 0u;
-        }
-        cd_wr32(dst, pos, res); pos = pos + 4ULL;
+        cd_wr32(dst, pos, cd_model_eid_val(st, e, sy.ret_sort)); pos = pos + 4ULL;
       }
       for (u64 z = pos; z < rstart + abytes; z = z + 1ULL) { dst[z] = 0u; }
       pos = rstart + abytes; n_ent = n_ent + 1u;
+    }
+  }
+  for (u32 t = 0u; t < st->orig_n_nodes; t = t + 1u) {
+    u32 op = node_op(d->nodes[t]);
+    if ((op == OP_INT_POS || op == OP_INT_NEG || (op >= 0x0020u && op <= 0x0024u)) &&
+        t < eg->cap_dag_terms && eg->term_to_eid[t] != CPC_NONE_ID) {
+      if (pos + 16ULL > cap) { return 0ULL; }
+      cd_wr32(dst, pos, t); cd_wr32(dst, pos + 4ULL, 4u);
+      cd_wr32(dst, pos + 8ULL, eg_find(eg, eg->term_to_eid[t]));
+      cd_wr32(dst, pos + 12ULL, d->nodes[t].sort_id);
+      pos = pos + 16ULL; n_ent = n_ent + 1u;
     }
   }
   u64 tot = (pos + 7ULL) & (~7ULL);
@@ -1147,14 +1288,14 @@ extern \"C\" u64 sundance_cdclt_solve_fe_bytes(const u8 * fe_ptr, u64 fe_len_and
 
 /-- Functions elaborated in `Sundance.Src.CdclT`. -/
 def cdclt_fns : List Fn :=
-  cdclt_base_fns ++ cdclt_cpcp_core_fns ++ cdclt_coord_fns ++
+  cdclt_base_fns ++ cdclt_cpcp_tseitin_fns ++ cdclt_cpcp_theory_fns ++ cdclt_coord_fns ++
   cdclt_solver_fns ++ cdclt_prob_load_fns ++ cdclt_cpcp_lrat_fns ++ cdclt_cpcp_out_fns
 
-/-- Complete topological function list across all 5 `P1-3` `C0++` modules. -/
+/-- Complete topological function list across all 6 `P1-3` `C0++` modules. -/
 def cdclTFullFns : List Fn :=
-  egraph_fns ++ proof_forest_fns ++ ematch_fns ++ dt_quant_fns ++ cdclt_fns
+  egraph_fns ++ proof_forest_fns ++ ematch_fns ++ dt_quant_fns ++ array_theory_fns ++ cdclt_fns
 
-/-- Closed acyclic `LeanQbe.T.Module` linking all 5 `P1-3` `C0++` modules (`0` externs). -/
+/-- Closed acyclic `LeanQbe.T.Module` linking all 6 `P1-3` `C0++` modules (`0` externs). -/
 def cdclTFullModule : LeanQbe.T.Module :=
   { fns := cdclTFullFns, externs := [], exits := [] }
 
@@ -1170,9 +1311,10 @@ public section
 
 theorem cdclt_fns_wf : ∀ f ∈ cdclt_fns, f.Wf := fun f hf => by
   simp only [cdclt_fns, List.mem_append] at hf
-  rcases hf with (((((h | h) | h) | h) | h) | h) | h
+  rcases hf with ((((((h | h) | h) | h) | h) | h) | h) | h
   · exact cdclt_base_fns_wf f h
-  · exact cdclt_cpcp_core_fns_wf f h
+  · exact cdclt_cpcp_tseitin_fns_wf f h
+  · exact cdclt_cpcp_theory_fns_wf f h
   · exact cdclt_coord_fns_wf f h
   · exact cdclt_solver_fns_wf f h
   · exact cdclt_prob_load_fns_wf f h
@@ -1180,15 +1322,14 @@ theorem cdclt_fns_wf : ∀ f ∈ cdclt_fns, f.Wf := fun f hf => by
   · exact cdclt_cpcp_out_fns_wf f h
 
 theorem cdclTFull_fns_wf : ∀ f ∈ cdclTFullFns, f.Wf := fun f hf => by
-  rcases List.mem_append.mp hf with h1234 | h5
-  · rcases List.mem_append.mp h1234 with h123 | h4
-    · rcases List.mem_append.mp h123 with h12 | h3
-      · rcases List.mem_append.mp h12 with h1 | h2
-        · exact egraph_fns_wf f h1
-        · exact proof_forest_fns_wf f h2
-      · exact ematch_fns_wf f h3
-    · exact dt_quant_fns_wf f h4
-  · exact cdclt_fns_wf f h5
+  simp only [cdclTFullFns, List.mem_append] at hf
+  rcases hf with ((((h | h) | h) | h) | h) | h
+  · exact egraph_fns_wf f h
+  · exact proof_forest_fns_wf f h
+  · exact ematch_fns_wf f h
+  · exact dt_quant_fns_wf f h
+  · exact array_theory_fns_wf f h
+  · exact cdclt_fns_wf f h
 
 end
 

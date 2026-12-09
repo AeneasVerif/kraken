@@ -10,11 +10,13 @@ public import LeanQbe.T.Examples.Sundance.Src.Egraph
 public import LeanQbe.T.Examples.Sundance.Src.ProofForest
 public import LeanQbe.T.Examples.Sundance.Src.Ematch
 public import LeanQbe.T.Examples.Sundance.Src.DtQuant
+public import LeanQbe.T.Examples.Sundance.Src.ArrayTheory
 import LeanQbe.T.Frontend.C0.Cpp.Elab
 meta import LeanQbe.T.Examples.Sundance.Src.Egraph
 meta import LeanQbe.T.Examples.Sundance.Src.ProofForest
 meta import LeanQbe.T.Examples.Sundance.Src.Ematch
 meta import LeanQbe.T.Examples.Sundance.Src.DtQuant
+meta import LeanQbe.T.Examples.Sundance.Src.ArrayTheory
 
 /-!
 # `Sundance.Src.CdclTBase`: CDCL(T) State, `CPCP`/`CC01` Core & Theory Callbacks (`CdclT` Part 1)
@@ -38,6 +40,7 @@ cpp0_header! "sundance_p1_3_cdclt.hpp" "
 #define SUNDANCE_P1_3_CDCLT_HPP
 
 #include \"sundance_p1_3_dtq.hpp\"
+#include \"sundance_p1_3_array.hpp\"
 
 namespace sundance {
 
@@ -46,7 +49,10 @@ static constexpr u32 ATOM_EQ        = 1u;
 static constexpr u32 ATOM_DT_TESTER = 2u;
 static constexpr u32 ATOM_QUANT     = 3u;
 static constexpr u32 ATOM_DISEQ     = 4u;
+static constexpr u32 OP_INT_NEG     = 0x0005u;
 static constexpr u32 OP_XOR         = 0x000Bu;
+static constexpr u32 STEP_SUB_LFK   = 0x0084u;
+static constexpr u64 LFK1_MAGIC_U64 = 0x314B464CULL;
 static constexpr u32 UFMD_MAGIC_U32 = 0x444D4655u;
 static constexpr u32 DTMD_MAGIC_U32 = 0x444D5444u;
 static constexpr u32 SCPR_MAGIC_U32 = 0x52504353u;
@@ -56,7 +62,8 @@ _Static_assert(sizeof(AtomInfo) == 16, \"AtomInfo must be 16B\");
 
 struct CdclTState {
   ArenaBump arena;
-  DagView * dag; Egraph * eg; ProofForest * pf; EmatchEngine * em; DtQuantEngine * dq;
+  DagView * dag; Egraph * eg; ProofForest * pf; EmatchEngine * em;
+  DtQuantEngine * dq; ArrayTheoryEngine * at;
   AtomInfo * atoms; u32 * term_to_var; i32 * assignments; u8 * tseitin_done; i32 * tseitin_lits;
   i32 * ext_lits; u32 ext_read_pos, ext_write_pos, cap_ext_lits;
   u32 * step_words; u8 * aux_bytes; u32 * cc01_offs, * cc01_lens;
@@ -89,6 +96,7 @@ u32 cdclt_emit_cc01_blob(CdclTState * st, bool mode_diseq, u32 lhs_eid, u32 rhs_
 void cdclt_queue_ext_clause(CdclTState * st, const i32 * lits, u32 n_lits);
 void cdclt_record_uf_conflict(CdclTState * st);
 void cdclt_flush_dt_lemmas(CdclTState * st);
+void cdclt_flush_arr_lemmas(CdclTState * st);
 bool cdclt_materialize_one_qi(CdclTState * st);
 void cdclt_notify_assignment(CdclTState * st, i32 lit);
 bool cdclt_notify_new_level(CdclTState * st);
@@ -98,9 +106,11 @@ bool cdclt_cb_check_found_model(CdclTState * st);
 
 bool cdclt_cpcp_add_base_cl(CdclTState * st, const i32 * lits, u32 nl);
 u32  cdclt_cpcp_mk_pooled_or(DagView * d, const u32 * lits, u32 n_lits);
+i32  cdclt_cpcp_pos_lit(CdclTState * st, u32 tid);
 i32  cdclt_cpcp_tseitin_encode(CdclTState * st, u32 root_tid);
 void cdclt_cpcp_record_uf(CdclTState * st);
 void cdclt_cpcp_flush_dt(CdclTState * st);
+void cdclt_cpcp_flush_arr(CdclTState * st);
 bool cdclt_cpcp_materialize_qi(CdclTState * st);
 u32  cdclt_cpcp_dt_split_or(CdclTState * st, u32 n_ctors);
 bool cdclt_cpcp_check_ext(CdclTState * st);
@@ -114,6 +124,17 @@ static inline void cdclt_queue_ext_unit(CdclTState * st, i32 lit) {
   if (2u > st->cap_ext_lits - st->ext_write_pos) { return; }
   u32 w = st->ext_write_pos;
   st->ext_lits[w] = lit; st->ext_lits[w + 1u] = 0; st->ext_write_pos = w + 2u;
+}
+
+static inline u32 cdclt_mk_not(DagView * d, u32 t) {
+  return dag_mk_node(d, OP_NOT, AR_INLINE1, t, 0u, d->bool_sort);
+}
+static inline u32 cdclt_mk_or2(DagView * d, u32 a, u32 b) {
+  return dag_mk_node(d, OP_OR, AR_INLINE2, a, b, d->bool_sort);
+}
+static inline u32 cdclt_mk_or3(CdclTState * st, u32 a, u32 b, u32 c) {
+  st->u32_scr[12] = a; st->u32_scr[13] = b; st->u32_scr[14] = c;
+  return cdclt_cpcp_mk_pooled_or(st->dag, &st->u32_scr[12], 3u);
 }
 
 } // namespace sundance
@@ -140,8 +161,10 @@ bool cdclt_init_state(CdclTState * st, u8 * buf, u64 cap,
   st->pf = reinterpret_cast<ProofForest *>(st->arena.alloc_bytes(sizeof(ProofForest), 8ULL));
   st->em = reinterpret_cast<EmatchEngine *>(st->arena.alloc_bytes(sizeof(EmatchEngine), 8ULL));
   st->dq = reinterpret_cast<DtQuantEngine *>(st->arena.alloc_bytes(sizeof(DtQuantEngine), 8ULL));
+  st->at = reinterpret_cast<ArrayTheoryEngine *>(
+      st->arena.alloc_bytes(sizeof(ArrayTheoryEngine), 8ULL));
   if (st->dag == nullptr || st->eg == nullptr || st->pf == nullptr ||
-      st->em == nullptr || st->dq == nullptr) {
+      st->em == nullptr || st->dq == nullptr || st->at == nullptr) {
     return false;
   }
   if (!dag_init(st->dag, &st->arena, 32u, cap_terms * 2u, cap_dag, cap_dag * 4u)) { return false; }
@@ -150,6 +173,7 @@ bool cdclt_init_state(CdclTState * st, u8 * buf, u64 cap,
   if (!ematch_init(st->em, &st->arena, cap_terms * 2u, 64u, 256u, cap_dag)) { return false; }
   if (!dtq_init(st->dq, &st->arena, cap_terms, cap_dag, max_lvls)) { return false; }
   st->dq->dag = st->dag;
+  if (!arr_init(st->at, &st->arena, st->dag, cap_terms, max_lvls)) { return false; }
 
   u32 cap_ext = cap_clauses * 8u;
   u32 cap_steps_w = cap_clauses * 8u;
@@ -440,7 +464,7 @@ void cdclt_queue_ext_clause(CdclTState * st, const i32 * lits, u32 n_lits) {
 } // namespace sundance
 "
 
-cpp0_decl! (wf := true, prune_inline := true) cdclt_cpcp_core "
+cpp0_decl! (wf := true, prune_inline := true) cdclt_cpcp_tseitin "
 #include \"sundance_p1_3_cdclt.hpp\"
 
 namespace sundance {
@@ -485,18 +509,8 @@ static bool cdclt_cpcp_cl3(CdclTState * st, u32 opc, u32 concl, i32 a, i32 b, i3
   st->i32_scr[0] = a; st->i32_scr[1] = b; st->i32_scr[2] = c;
   return cdclt_cpcp_emit_cl(st, opc, concl, st->i32_scr, 3u);
 }
-static u32 cdclt_mk_not(DagView * d, u32 t) {
-  return dag_mk_node(d, OP_NOT, AR_INLINE1, t, 0u, d->bool_sort);
-}
-static u32 cdclt_mk_or2(DagView * d, u32 a, u32 b) {
-  return dag_mk_node(d, OP_OR, AR_INLINE2, a, b, d->bool_sort);
-}
-static u32 cdclt_mk_or3(CdclTState * st, u32 a, u32 b, u32 c) {
-  st->u32_scr[12] = a; st->u32_scr[13] = b; st->u32_scr[14] = c;
-  return cdclt_cpcp_mk_pooled_or(st->dag, &st->u32_scr[12], 3u);
-}
 
-static i32 cdclt_cpcp_pos_lit(CdclTState * st, u32 tid) {
+i32 cdclt_cpcp_pos_lit(CdclTState * st, u32 tid) {
   i32 l = st->tseitin_lits[tid];
   if (l >= 0) { return l; }
   if (tid < st->eg->cap_dag_terms && st->not_alias_var[tid] != 0u) {
@@ -655,6 +669,30 @@ i32 cdclt_cpcp_tseitin_encode(CdclTState * st, u32 root_tid) {
   return st->tseitin_lits[root_tid];
 }
 
+} // namespace sundance
+"
+
+cpp0_decl! (wf := true, prune_inline := true) cdclt_cpcp_theory "
+#include \"sundance_p1_3_cdclt.hpp\"
+
+namespace sundance {
+
+static bool cdclt_th_emit_cl(CdclTState * st, u32 opc, u32 concl, const i32 * lits, u32 nl) {
+  if (concl == CPC_NONE_ID) { st->cpcp_failed = 1u; return false; }
+  cdclt_emit_step(st, opc, concl, nullptr, 0u);
+  cdclt_cpcp_add_base_cl(st, lits, nl);
+  cdclt_queue_ext_clause(st, lits, nl);
+  return true;
+}
+static bool cdclt_th_cl2(CdclTState * st, u32 opc, u32 concl, i32 a, i32 b) {
+  st->i32_scr[0] = a; st->i32_scr[1] = b;
+  return cdclt_th_emit_cl(st, opc, concl, st->i32_scr, 2u);
+}
+static bool cdclt_th_cl3(CdclTState * st, u32 opc, u32 concl, i32 a, i32 b, i32 c) {
+  st->i32_scr[0] = a; st->i32_scr[1] = b; st->i32_scr[2] = c;
+  return cdclt_th_emit_cl(st, opc, concl, st->i32_scr, 3u);
+}
+
 static u32 cdclt_cpcp_lits_to_or(CdclTState * st, const i32 * lits, u32 n_lits) {
   if (n_lits == 0u) { return st->dag->false_term; }
   for (u32 i = 0u; i < n_lits; i = i + 1u) {
@@ -745,8 +783,93 @@ static i32 cdclt_mk_eq_ordered(CdclTState * st, u32 u_eid, u32 v_eid, u32 ut, u3
   return cdclt_new_var(st, ATOM_EQ, u_eid, v_eid, eq_tid);
 }
 
+static constexpr i64 CDCLT_BAD_I64 = 0x7FFFFFFFFFFFFFFFLL;
+
+static i64 cdclt_read_int_i64(const CdclTState * st, u32 tid) {
+  const DagView * d = st->dag;
+  if (tid >= d->n_nodes) { return CDCLT_BAD_I64; }
+  NodeRec const & nd = d->nodes[tid];
+  if (nd.sort_id >= d->n_sorts || d->sorts[nd.sort_id].kind != SORT_INT) { return CDCLT_BAD_I64; }
+  u32 op = node_op(nd);
+  if ((op != OP_INT_POS && op != OP_INT_NEG) || node_ar(nd) != AR_LITERAL) {
+    return CDCLT_BAD_I64;
+  }
+  if (nd.a1 == 0u) { return (op == OP_INT_NEG) ? CDCLT_BAD_I64 : 0LL; }
+  if (nd.a1 != 1u || st->prob_lits == nullptr || nd.a0 >= st->n_prob_lits) {
+    return CDCLT_BAD_I64;
+  }
+  u64 limb = st->prob_lits[nd.a0];
+  if (limb >= 0x0008000000000000ULL) { return CDCLT_BAD_I64; }
+  return (op == OP_INT_NEG) ? -static_cast<i64>(limb) : static_cast<i64>(limb);
+}
+
+static void cdclt_wr_u64_le(u8 * p, u64 off, u64 v) {
+  for (u64 b = 0ULL; b < 8ULL; b = b + 1ULL) {
+    p[off + b] = static_cast<u8>((v >> (b * 8ULL)) & 0xFFULL);
+  }
+}
+
+static bool cdclt_emit_int_const_neq_lfk(CdclTState * st, u32 eq_tid, i32 eq_v) {
+  const DagView * d = st->dag;
+  if (eq_v <= 0 || eq_tid >= d->n_nodes) { return false; }
+  i64 ca = cdclt_read_int_i64(st, d->nodes[eq_tid].a0);
+  i64 cb = cdclt_read_int_i64(st, d->nodes[eq_tid].a1);
+  if (ca == CDCLT_BAD_I64 || cb == CDCLT_BAD_I64 || ca == cb) { return false; }
+  i64 diff = ca - cb;
+  u64 abs_d = static_cast<u64>((diff > 0LL) ? diff : -diff);
+  u32 neq_tid = cdclt_mk_not(st->dag, eq_tid);
+  u32 lp_off = (st->n_aux_bytes + 7u) & (~7u);
+  if (neq_tid == CPC_NONE_ID || lp_off + 104u > st->cap_aux_bytes) { return false; }
+  for (u32 b = st->n_aux_bytes; b < lp_off + 104u; b = b + 1u) { st->aux_bytes[b] = 0u; }
+  u8 * p = st->aux_bytes + lp_off;
+  cdclt_wr_u64_le(p, 0ULL,  LFK1_MAGIC_U64 | (1ULL << 32ULL));
+  cdclt_wr_u64_le(p, 8ULL,  2ULL | (2ULL << 32ULL));
+  cdclt_wr_u64_le(p, 16ULL, 2ULL | (1ULL << 8ULL));
+  cdclt_wr_u64_le(p, 24ULL, 0ULL);
+  cdclt_wr_u64_le(p, 32ULL, static_cast<u64>(diff));
+  cdclt_wr_u64_le(p, 40ULL, 1ULL | (1ULL << 8ULL));
+  cdclt_wr_u64_le(p, 48ULL, 0ULL);
+  cdclt_wr_u64_le(p, 56ULL, 0xFFFFFFFFFFFFFFFFULL);
+  cdclt_wr_u64_le(p, 64ULL, 2ULL | (1ULL << 32ULL));
+  cdclt_wr_u64_le(p, 72ULL, 0ULL);
+  cdclt_wr_u64_le(p, 80ULL, (diff > 0LL) ? 1ULL : 0xFFFFFFFFFFFFFFFFULL);
+  cdclt_wr_u64_le(p, 88ULL, abs_d);
+  st->n_aux_bytes = lp_off + 104u;
+  st->u32_scr[0] = lp_off; st->u32_scr[1] = 64u;
+  st->u32_scr[2] = lp_off + 64u; st->u32_scr[3] = 32u;
+  cdclt_emit_step(st, STEP_SUB_LFK, neq_tid, st->u32_scr, 4u);
+  st->i32_scr[0] = -eq_v;
+  cdclt_cpcp_add_base_cl(st, st->i32_scr, 1u);
+  cdclt_queue_ext_clause(st, st->i32_scr, 1u);
+  return true;
+}
+
 void cdclt_cpcp_record_uf(CdclTState * st) {
   if (st->eg->has_conflict == 0u) { return; }
+  if (st->eg->conflict_diseq_lit == 0) {
+    u32 cu = st->eg->conflict_lhs; u32 cv = st->eg->conflict_rhs;
+    u32 tu = (cu < st->eg->n_terms) ? st->eg->node_term[cu] : CPC_NONE_ID;
+    u32 tv = (cv < st->eg->n_terms) ? st->eg->node_term[cv] : CPC_NONE_ID;
+    if (tu < st->dag->n_nodes && tv < st->dag->n_nodes) {
+      if (st->dag->nodes[tu].sort_id == st->dag->bool_sort) {
+        u32 eq_tid = dag_mk_node(st->dag, OP_EQ, AR_INLINE2, tu, tv, st->dag->bool_sort);
+        i32 veq = (eq_tid != CPC_NONE_ID) ? cdclt_cpcp_tseitin_encode(st, eq_tid) : 0;
+        if (veq > 0 && cdclt_cpcp_emit_cc_step(st, false, cu, cv, veq)) {
+          st->stat_conflicts = st->stat_conflicts + 1ULL;
+          return;
+        }
+      } else {
+        i32 eq_v = cdclt_mk_eq_ordered(st, cu, cv, tu, tv);
+        u32 eq_tid = (eq_v > 0) ? st->atoms[static_cast<u32>(eq_v)].term_id : CPC_NONE_ID;
+        if (cdclt_emit_int_const_neq_lfk(st, eq_tid, eq_v) &&
+            cdclt_cpcp_emit_cc_step(st, false, cu, cv, eq_v)) {
+          st->stat_conflicts = st->stat_conflicts + 1ULL;
+          return;
+        }
+      }
+    }
+    st->cpcp_failed = 1u;
+  }
   cdclt_cpcp_emit_cc_step(st, true, st->eg->conflict_lhs, st->eg->conflict_rhs,
                           st->eg->conflict_diseq_lit);
   st->stat_conflicts = st->stat_conflicts + 1ULL;
@@ -778,6 +901,8 @@ static void cdclt_cpcp_handle_dt_cycle(CdclTState * st, TheoryLemma const & lem)
       cur_tid = dag_mk_sym_app(st->dag, csym, &st->u32_scr[8], na, pn.sort_id);
       if (cur_tid == CPC_NONE_ID) { st->cpcp_failed = 1u; return; }
     }
+    eg_import_dag_term(st->eg, st->dag, cur_tid);
+    pf_sync_from_egraph(st->pf, st->eg);
     st->u32_scr[1u + step] = cur_tid;
   }
   u32 y_eid = eg_import_dag_term(st->eg, st->dag, cur_tid);
@@ -815,7 +940,7 @@ void cdclt_cpcp_flush_dt(CdclTState * st) {
         ? cdclt_mk_or2(st->dag, cdclt_mk_not(st->dag, eq_top_tid),
                        st->atoms[static_cast<u32>(eq_arg)].term_id)
         : CPC_NONE_ID;
-      cdclt_cpcp_cl2(st, STEP_DT_INJECTIVE, concl, -eq_top, eq_arg);
+      cdclt_th_cl2(st, STEP_DT_INJECTIVE, concl, -eq_top, eq_arg);
       if (e1 != e2 && pf_explain_lca(st->pf, st->eg, e1, e2)) {
         cdclt_cpcp_emit_cc_step(st, false, e1, e2, eq_top);
       }
@@ -831,7 +956,7 @@ void cdclt_cpcp_flush_dt(CdclTState * st) {
         u32 neq = (eq_v > 0) ? cdclt_mk_not(st->dag, st->atoms[static_cast<u32>(eq_v)].term_id)
                              : CPC_NONE_ID;
         st->i32_scr[0] = -eq_v;
-        cdclt_cpcp_emit_cl(st, STEP_DT_CLASH, neq, st->i32_scr, 1u);
+        cdclt_th_emit_cl(st, STEP_DT_CLASH, neq, st->i32_scr, 1u);
         if (u_eid != v_eid && pf_explain_lca(st->pf, st->eg, u_eid, v_eid)) {
           cdclt_cpcp_emit_cc_step(st, false, u_eid, v_eid, eq_v);
         }
@@ -843,11 +968,11 @@ void cdclt_cpcp_flush_dt(CdclTState * st) {
         u32 ttid = (tlit > 0) ? st->atoms[static_cast<u32>(tlit)].term_id : CPC_NONE_ID;
         if (real_c == test_c) {
           st->i32_scr[0] = tlit;
-          cdclt_cpcp_emit_cl(st, STEP_DT_COLLAPSE_TEST, ttid, st->i32_scr, 1u);
+          cdclt_th_emit_cl(st, STEP_DT_COLLAPSE_TEST, ttid, st->i32_scr, 1u);
         } else {
           st->i32_scr[0] = -tlit;
-          cdclt_cpcp_emit_cl(st, STEP_DT_COLLAPSE_TEST, cdclt_mk_not(st->dag, ttid),
-                             st->i32_scr, 1u);
+          cdclt_th_emit_cl(st, STEP_DT_COLLAPSE_TEST, cdclt_mk_not(st->dag, ttid),
+                           st->i32_scr, 1u);
         }
       } else {
         st->cpcp_failed = 1u;
@@ -860,6 +985,28 @@ void cdclt_cpcp_flush_dt(CdclTState * st) {
     }
   }
   dtq_clear_lemmas(dq);
+}
+
+void cdclt_cpcp_flush_arr(CdclTState * st) {
+  ArrayTheoryEngine * at = st->at;
+  if (at == nullptr) { return; }
+  while (at->lemma_head < at->lemma_tail) {
+    u32 idx = arr_pop_lemma_idx(at);
+    ArrLemma const & lem = at->lemmas[idx];
+    if (lem.n_lits == 0u || lem.n_lits > st->cap_vars) { continue; }
+    bool ok = true;
+    for (u32 k = 0u; k < lem.n_lits; k = k + 1u) {
+      u32 ltid = at->lemma_lits[lem.lits_off + k];
+      i32 slit = cdclt_cpcp_tseitin_encode(st, ltid);
+      if (slit == 0) { ok = false; break; }
+      st->scratch_lits[k] = slit;
+    }
+    if (!ok) { st->cpcp_failed = 1u; continue; }
+    cdclt_emit_step(st, lem.step_op, lem.concl_tid, nullptr, 0u);
+    cdclt_cpcp_add_base_cl(st, st->scratch_lits, lem.n_lits);
+    cdclt_queue_ext_clause(st, st->scratch_lits, lem.n_lits);
+  }
+  arr_clear_lemmas(at);
 }
 
 bool cdclt_cpcp_materialize_qi(CdclTState * st) {
@@ -946,8 +1093,8 @@ bool cdclt_cpcp_check_ext(CdclTState * st) {
                            : 0;
               if (eq_v > 0) {
                 st->i32_scr[0] = eq_v;
-                cdclt_cpcp_emit_cl(st, STEP_DT_COLLAPSE_SEL,
-                                   st->atoms[static_cast<u32>(eq_v)].term_id, st->i32_scr, 1u);
+                cdclt_th_emit_cl(st, STEP_DT_COLLAPSE_SEL,
+                                 st->atoms[static_cast<u32>(eq_v)].term_id, st->i32_scr, 1u);
                 return true;
               }
             }
@@ -976,10 +1123,10 @@ bool cdclt_cpcp_check_ext(CdclTState * st) {
       u32 nt1 = cdclt_mk_not(d, t1); u32 nt2 = cdclt_mk_not(d, t2);
       if (veq <= 0 || neq == CPC_NONE_ID || nt1 == CPC_NONE_ID || nt2 == CPC_NONE_ID) { continue; }
       if (!cdclt_cpcp_emit_cc_step(st, false, e1, e2, veq)) { return true; }
-      cdclt_cpcp_cl3(st, 0x0047u, cdclt_mk_or3(st, neq, nt1, t2),
-                     -veq, -static_cast<i32>(v1), static_cast<i32>(v2));
-      cdclt_cpcp_cl3(st, 0x0048u, cdclt_mk_or3(st, neq, t1, nt2),
-                     -veq, static_cast<i32>(v1), -static_cast<i32>(v2));
+      cdclt_th_cl3(st, 0x0047u, cdclt_mk_or3(st, neq, nt1, t2),
+                   -veq, -static_cast<i32>(v1), static_cast<i32>(v2));
+      cdclt_th_cl3(st, 0x0048u, cdclt_mk_or3(st, neq, t1, nt2),
+                   -veq, static_cast<i32>(v1), -static_cast<i32>(v2));
       return true;
     }
   }
@@ -1194,6 +1341,27 @@ i32 cdclt_tseitin_encode(CdclTState * st, u32 root_tid) {
   return st->tseitin_lits[root_tid];
 }
 
+void cdclt_flush_arr_lemmas(CdclTState * st) {
+  if (st->cpcp_mode != 0u) { cdclt_cpcp_flush_arr(st); return; }
+  ArrayTheoryEngine * at = st->at;
+  if (at == nullptr) { return; }
+  while (at->lemma_head < at->lemma_tail) {
+    u32 idx = arr_pop_lemma_idx(at);
+    ArrLemma const & lem = at->lemmas[idx];
+    if (lem.n_lits == 0u || lem.n_lits > st->cap_vars) { continue; }
+    bool ok = true;
+    for (u32 k = 0u; k < lem.n_lits; k = k + 1u) {
+      i32 slit = cdclt_tseitin_encode(st, at->lemma_lits[lem.lits_off + k]);
+      if (slit == 0) { ok = false; break; }
+      st->scratch_lits[k] = slit;
+    }
+    if (!ok) { continue; }
+    cdclt_emit_step(st, lem.step_op, lem.concl_tid, nullptr, 0u);
+    cdclt_queue_ext_clause(st, st->scratch_lits, lem.n_lits);
+  }
+  arr_clear_lemmas(at);
+}
+
 bool cdclt_materialize_one_qi(CdclTState * st) {
   if (st->cpcp_mode != 0u) { return cdclt_cpcp_materialize_qi(st); }
   u32 idx = quant_pop_deferred_idx(st->dq);
@@ -1228,9 +1396,24 @@ void cdclt_notify_assignment(CdclTState * st, i32 lit) {
     bool ok = (lit > 0) ? pf_assert_equal(st->pf, st->eg, at.lhs_eid, at.rhs_or_ctor, lit)
                         : pf_assert_disequal(st->pf, st->eg, at.lhs_eid, at.rhs_or_ctor, lit);
     if (!ok) { cdclt_record_uf_conflict(st); }
+    else if (lit < 0 && st->at != nullptr &&
+             at.lhs_eid < st->eg->n_terms && at.rhs_or_ctor < st->eg->n_terms) {
+      u32 lt = st->eg->node_term[at.lhs_eid]; u32 rt = st->eg->node_term[at.rhs_or_ctor];
+      if (arr_is_array_term(st->dag, lt)) {
+        arr_notify_diseq(st->at, st->eg, lt, rt, lit);
+        pf_sync_from_egraph(st->pf, st->eg);
+      }
+    }
   } else if (at.kind == ATOM_DISEQ && lit > 0) {
     if (!pf_assert_disequal(st->pf, st->eg, at.lhs_eid, at.rhs_or_ctor, lit)) {
       cdclt_record_uf_conflict(st);
+    } else if (st->at != nullptr &&
+               at.lhs_eid < st->eg->n_terms && at.rhs_or_ctor < st->eg->n_terms) {
+      u32 lt = st->eg->node_term[at.lhs_eid]; u32 rt = st->eg->node_term[at.rhs_or_ctor];
+      if (arr_is_array_term(st->dag, lt)) {
+        arr_notify_diseq(st->at, st->eg, lt, rt, lit);
+        pf_sync_from_egraph(st->pf, st->eg);
+      }
     }
   } else if (at.kind == ATOM_DT_TESTER) {
     if (!dt_notify_tester(st->dq, st->eg, st->pf, at.lhs_eid, at.rhs_or_ctor, lit)) {
@@ -1241,7 +1424,8 @@ void cdclt_notify_assignment(CdclTState * st, i32 lit) {
 
 bool cdclt_notify_new_level(CdclTState * st) {
   if (st->decision_level >= st->max_levels || !eg_push_level(st->eg) ||
-      !pf_push_level(st->pf, st->eg) || !dtq_push_level(st->dq)) { return false; }
+      !pf_push_level(st->pf, st->eg) || !dtq_push_level(st->dq) ||
+      (st->at != nullptr && !arr_push_level(st->at))) { return false; }
   st->decision_level += 1u; st->stat_decisions += 1ULL;
   return true;
 }
@@ -1253,6 +1437,7 @@ void cdclt_notify_backtrack(CdclTState * st, u32 target_lvl) {
     i32 a = st->assignments[v];
     if (((a >= 0) ? a : -a) > keep_lim) { st->assignments[v] = 0; }
   }
+  if (st->at != nullptr) { arr_backtrack(st->at, target_lvl); }
   dtq_backtrack(st->dq, target_lvl); pf_backtrack(st->pf, target_lvl);
   eg_backtrack(st->eg, target_lvl); st->decision_level = target_lvl;
 }
@@ -1276,10 +1461,11 @@ static inline bool cdclt_check_dt_splits(CdclTState * st) {
     if (tid == CPC_NONE_ID || tid >= st->dag->n_nodes) { continue; }
     u32 dt_idx = dt_find_sort_idx(dq, st->dag->nodes[tid].sort_id);
     if (dt_idx == CPC_NONE_ID) { continue; }
-    u32 r = eg_find(st->eg, eid); bool has_active = false;
+    u32 r = eg_find(st->eg, eid); bool has_active = false; bool has_neg_tester = false;
     for (u32 k = 0u; k < dq->n_tester_asns; k = k + 1u) {
-      if (dq->tester_asns[k].tester_lit > 0 && eg_find(st->eg, dq->tester_asns[k].term_eid) == r) {
-        has_active = true; break;
+      if (eg_find(st->eg, dq->tester_asns[k].term_eid) == r) {
+        if (dq->tester_asns[k].tester_lit > 0) { has_active = true; break; }
+        if (dq->tester_asns[k].tester_lit < 0) { has_neg_tester = true; }
       }
     }
     if (!has_active) {
@@ -1290,7 +1476,7 @@ static inline bool cdclt_check_dt_splits(CdclTState * st) {
         cur = st->eg->class_next[cur]; if (cur == r) { break; }
       }
     }
-    if (has_active) { continue; }
+    if (has_active || (st->cpcp_mode != 0u && !has_neg_tester)) { continue; }
     DtSortDesc const & ds = dq->dt_sorts[dt_idx];
     if (ds.n_ctors == 0u || ds.n_ctors > st->cap_vars) { continue; }
     for (u32 c = 0u; c < ds.n_ctors; c = c + 1u) {
@@ -1310,11 +1496,16 @@ static inline bool cdclt_check_dt_splits(CdclTState * st) {
 bool cdclt_cb_check_found_model(CdclTState * st) {
   if (st->ext_read_pos < st->ext_write_pos || st->trail_notified < st->trail_len) { return false; }
   if (st->cpcp_mode != 0u && cdclt_cpcp_check_ext(st)) { return false; }
+  if (st->at != nullptr && arr_propagate_all(st->at, st->eg) > 0u) {
+    pf_sync_from_egraph(st->pf, st->eg);
+    cdclt_flush_arr_lemmas(st);
+    return false;
+  }
   if (!dt_check_eclasses(st->dq, st->eg, st->pf)) { cdclt_flush_dt_lemmas(st); return false; }
   if (!dt_occurs_check(st->dq, st->eg, st->pf)) { cdclt_flush_dt_lemmas(st); return false; }
   if (cdclt_check_dt_splits(st) || cdclt_materialize_one_qi(st)) { return false; }
   if (quant_enqueue_round(st->dq, st->dag, st->eg, st->em,
-                          st->assignments, st->n_vars, true) > 0u) {
+                          st->assignments, st->n_vars, st->cpcp_mode == 0u) > 0u) {
     if (cdclt_materialize_one_qi(st)) { return false; }
   }
   return true;

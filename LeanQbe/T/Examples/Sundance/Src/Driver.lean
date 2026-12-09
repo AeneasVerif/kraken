@@ -173,6 +173,7 @@ static constexpr u32 DVAL_BOOL    = 1u;
 static constexpr u32 DVAL_BV      = 2u;
 static constexpr u32 DVAL_RAT     = 3u;
 static constexpr u32 DVAL_DOM     = 4u;
+static constexpr u32 DVAL_ARR     = 5u;
 
 struct SundHdr {
   u32 magic;
@@ -216,11 +217,16 @@ struct DrvEvalWs {
   DrvVal *vals;
   DrvVal *sym_vals;
   u32 *fun_arity, *fun_nrows, *fun_off, *fun_words;
-  u32 *dt_eid, *dt_csym, *dt_ar, *dt_aoff, *dt_args;
+  u32 *dt_eid, *dt_sid, *dt_csym, *dt_ar, *dt_aoff, *dt_args;
   u32 *sel_csym, *sel_fidx, *dfs_col, *dfs_stk, *ctor_scr;
+  u32 *arr_base, *arr_def, *arr_poff, *arr_plen, *arr_sid, *arr_pairs;
+  u32 *node_dom_eid, *dom_rat_eid, *q_dom_buf;
+  u64 *dom_rat_num, *dom_rat_den;
   u64 *bv_pool, *limb_scr;
   u32 n_fun_words, cap_fun_words;
   u32 n_dt_cls, cap_dt_cls, n_dt_args, cap_dt_args, next_fresh_eid;
+  u32 n_arrs, cap_arrs, n_arr_pairs, cap_arr_pairs;
+  u32 n_dom_rats, cap_dom_rats, cap_q_dom, quant_closed_usort;
   u32 n_bv_words, cap_bv_words, cap_limb_scr, mdl_magic, oom;
 };
 
@@ -243,6 +249,12 @@ static inline u32 pv_sort_kind(DrvProbView const &pv, u32 s) {
 }
 static inline u32 pv_sort_a(DrvProbView const &pv, u32 s) {
   return drv_rd32(pv.base, pv.sort_off + static_cast<u64>(s) * 16ULL + 8ULL);
+}
+static inline u32 pv_sort_b(DrvProbView const &pv, u32 s) {
+  return drv_rd32(pv.base, pv.sort_off + static_cast<u64>(s) * 16ULL + 12ULL);
+}
+static inline u32 pv_sym_poff(DrvProbView const &pv, u32 y) {
+  return drv_rd32(pv.base, pv.sym_off + static_cast<u64>(y) * 16ULL + 12ULL);
 }
 static inline u32 pv_sym_ka(DrvProbView const &pv, u32 y) {
   return drv_rd32(pv.base, pv.sym_off + static_cast<u64>(y) * 16ULL + 4ULL);
@@ -367,17 +379,26 @@ bool drv_init_eval_ws(DrvEvalWs &ws, const u8 *prob_ptr, u64 prob_len, u64 mdl_l
   u32 nn = ws.pv.n_nodes + 1u; u32 nsy = ws.pv.n_syms + 1u;
   u32 c_cls = nn + nsy + 64u;  u32 c_dargs = c_cls * 4u + 64u;
   u32 c_fwords = static_cast<u32>((mdl_len >> 2) + 64ULL);
+  u32 c_arrs = nn + nsy + 32u; u32 c_apairs = c_fwords + nn * 2u + 32u;
+  u32 c_drats = nn + 32u;      u32 c_qdom = 256u;
   u32 c_lscr = 256u;
   u64 cur = 0ULL;
   u64 b_vals = align8_u64(static_cast<u64>(nn) * sizeof(DrvVal));
   u64 b_sval = align8_u64(static_cast<u64>(nsy) * sizeof(DrvVal));
   u64 b_sy4  = align8_u64(static_cast<u64>(nsy) * 4ULL);
+  u64 b_nn4  = align8_u64(static_cast<u64>(nn) * 4ULL);
   u64 b_fw   = align8_u64(static_cast<u64>(c_fwords) * 4ULL);
   u64 b_cls4 = align8_u64(static_cast<u64>(c_cls) * 4ULL);
   u64 b_da4  = align8_u64(static_cast<u64>(c_dargs) * 4ULL);
+  u64 b_ar4  = align8_u64(static_cast<u64>(c_arrs) * 4ULL);
+  u64 b_ap4  = align8_u64(static_cast<u64>(c_apairs) * 8ULL);
+  u64 b_dr4  = align8_u64(static_cast<u64>(c_drats) * 4ULL);
+  u64 b_dr8  = align8_u64(static_cast<u64>(c_drats) * 8ULL);
+  u64 b_qd4  = align8_u64(static_cast<u64>(c_qdom) * 4ULL);
   u64 b_cscr = 256ULL;
   u64 b_lscr = align8_u64(static_cast<u64>(c_lscr) * 8ULL);
-  u64 fixed  = b_vals + b_sval + 5ULL * b_sy4 + b_fw + 6ULL * b_cls4 + b_da4 + b_cscr + b_lscr;
+  u64 fixed  = b_vals + b_sval + 5ULL * b_sy4 + b_nn4 + b_fw + 7ULL * b_cls4 + b_da4 +
+               5ULL * b_ar4 + b_ap4 + b_dr4 + 2ULL * b_dr8 + b_qd4 + b_cscr + b_lscr;
   if (wcap <= fixed + 8192ULL) { return false; }
   ws.vals      = reinterpret_cast<DrvVal *>(wbase + cur); cur = cur + b_vals;
   ws.sym_vals  = reinterpret_cast<DrvVal *>(wbase + cur); cur = cur + b_sval;
@@ -386,14 +407,26 @@ bool drv_init_eval_ws(DrvEvalWs &ws, const u8 *prob_ptr, u64 prob_len, u64 mdl_l
   ws.fun_off   = reinterpret_cast<u32 *>(wbase + cur);    cur = cur + b_sy4;
   ws.sel_csym  = reinterpret_cast<u32 *>(wbase + cur);    cur = cur + b_sy4;
   ws.sel_fidx  = reinterpret_cast<u32 *>(wbase + cur);    cur = cur + b_sy4;
+  ws.node_dom_eid = reinterpret_cast<u32 *>(wbase + cur); cur = cur + b_nn4;
   ws.fun_words = reinterpret_cast<u32 *>(wbase + cur);    cur = cur + b_fw;
   ws.dt_eid    = reinterpret_cast<u32 *>(wbase + cur);    cur = cur + b_cls4;
+  ws.dt_sid    = reinterpret_cast<u32 *>(wbase + cur);    cur = cur + b_cls4;
   ws.dt_csym   = reinterpret_cast<u32 *>(wbase + cur);    cur = cur + b_cls4;
   ws.dt_ar     = reinterpret_cast<u32 *>(wbase + cur);    cur = cur + b_cls4;
   ws.dt_aoff   = reinterpret_cast<u32 *>(wbase + cur);    cur = cur + b_cls4;
   ws.dfs_col   = reinterpret_cast<u32 *>(wbase + cur);    cur = cur + b_cls4;
   ws.dfs_stk   = reinterpret_cast<u32 *>(wbase + cur);    cur = cur + b_cls4;
   ws.dt_args   = reinterpret_cast<u32 *>(wbase + cur);    cur = cur + b_da4;
+  ws.arr_base  = reinterpret_cast<u32 *>(wbase + cur);    cur = cur + b_ar4;
+  ws.arr_def   = reinterpret_cast<u32 *>(wbase + cur);    cur = cur + b_ar4;
+  ws.arr_poff  = reinterpret_cast<u32 *>(wbase + cur);    cur = cur + b_ar4;
+  ws.arr_plen  = reinterpret_cast<u32 *>(wbase + cur);    cur = cur + b_ar4;
+  ws.arr_sid   = reinterpret_cast<u32 *>(wbase + cur);    cur = cur + b_ar4;
+  ws.arr_pairs = reinterpret_cast<u32 *>(wbase + cur);    cur = cur + b_ap4;
+  ws.dom_rat_eid = reinterpret_cast<u32 *>(wbase + cur);  cur = cur + b_dr4;
+  ws.dom_rat_num = reinterpret_cast<u64 *>(wbase + cur);  cur = cur + b_dr8;
+  ws.dom_rat_den = reinterpret_cast<u64 *>(wbase + cur);  cur = cur + b_dr8;
+  ws.q_dom_buf = reinterpret_cast<u32 *>(wbase + cur);    cur = cur + b_qd4;
   ws.ctor_scr  = reinterpret_cast<u32 *>(wbase + cur);    cur = cur + b_cscr;
   ws.limb_scr  = reinterpret_cast<u64 *>(wbase + cur);    cur = cur + b_lscr;
   u64 rem = wcap - cur;
@@ -407,9 +440,13 @@ bool drv_init_eval_ws(DrvEvalWs &ws, const u8 *prob_ptr, u64 prob_len, u64 mdl_l
   if (bi_pool_init(&ws.bi_pool, bi_buf, bi_words, bi_words >> 2) == 0ULL) { return false; }
   ws.n_fun_words = 0u; ws.cap_fun_words = c_fwords;
   ws.n_dt_cls = 0u; ws.cap_dt_cls = c_cls; ws.n_dt_args = 0u; ws.cap_dt_args = c_dargs;
+  ws.n_arrs = 0u; ws.cap_arrs = c_arrs; ws.n_arr_pairs = 0u; ws.cap_arr_pairs = c_apairs;
+  ws.n_dom_rats = 0u; ws.cap_dom_rats = c_drats; ws.cap_q_dom = c_qdom;
+  ws.quant_closed_usort = 0u; ws.mdl_magic = 0u;
   ws.next_fresh_eid = 0x40000000u; ws.cap_limb_scr = c_lscr; ws.oom = 0u;
   for (u32 i = 0u; i < nn; i = i + 1u) {
     ws.vals[i].kind = DVAL_UNKNOWN; ws.vals[i].aux = 0u; ws.vals[i].w0 = 0ULL; ws.vals[i].w1 = 0ULL;
+    ws.node_dom_eid[i] = CPC_NONE_ID;
   }
   for (u32 y = 0u; y < nsy; y = y + 1u) {
     ws.sym_vals[y].kind = DVAL_UNKNOWN; ws.sym_vals[y].aux = 0u;
@@ -569,6 +606,17 @@ u32 drv_find_dt_cls(DrvEvalWs const &ws, u32 eid) {
   return CPC_NONE_ID;
 }
 
+u32 drv_alloc_arr(DrvEvalWs &ws, u32 base_arr, u32 def_val, u32 arr_sid, u32 np) {
+  if (ws.oom != 0u || ws.n_arrs >= ws.cap_arrs || np > ws.cap_arr_pairs - ws.n_arr_pairs) {
+    ws.oom = 1u; return 0u;
+  }
+  u32 ai = ws.n_arrs; u32 po = ws.n_arr_pairs;
+  ws.arr_base[ai] = base_arr; ws.arr_def[ai] = def_val;
+  ws.arr_poff[ai] = po; ws.arr_plen[ai] = np; ws.arr_sid[ai] = arr_sid;
+  ws.n_arrs = ai + 1u; ws.n_arr_pairs = po + np;
+  return ai;
+}
+
 u32 drv_intern_ctor_val(DrvEvalWs &ws, u32 csym, const u32 *args, u32 ar) {
   for (u32 i = 0u; i < ws.n_dt_cls; i = i + 1u) {
     if (ws.dt_csym[i] != csym || ws.dt_ar[i] != ar) { continue; }
@@ -583,7 +631,8 @@ u32 drv_intern_ctor_val(DrvEvalWs &ws, u32 csym, const u32 *args, u32 ar) {
   }
   u32 eid = ws.next_fresh_eid; ws.next_fresh_eid = eid + 1u;
   u32 ci = ws.n_dt_cls; u32 ao = ws.n_dt_args;
-  ws.dt_eid[ci] = eid; ws.dt_csym[ci] = csym; ws.dt_ar[ci] = ar; ws.dt_aoff[ci] = ao;
+  ws.dt_eid[ci] = eid; ws.dt_sid[ci] = pv_sym_rsid(ws.pv, csym);
+  ws.dt_csym[ci] = csym; ws.dt_ar[ci] = ar; ws.dt_aoff[ci] = ao;
   for (u32 j = 0u; j < ar; j = j + 1u) { ws.dt_args[ao + j] = args[j]; }
   ws.n_dt_cls = ci + 1u; ws.n_dt_args = ao + ar;
   return eid;
@@ -634,7 +683,13 @@ static bool drv_load_uf_sym_entries(DrvEvalWs &ws, const u8 *mdl, u64 tot, u64 p
   for (u32 i = 0u; i < n_ent; i = i + 1u) {
     if (pos + 16ULL > tot) { return false; }
     u32 sid = drv_rd32(mdl, pos); u32 kind = drv_rd32(mdl, pos + 4ULL);
-    u32 w2 = drv_rd32(mdl, pos + 8ULL); pos = pos + 16ULL;
+    u32 w2 = drv_rd32(mdl, pos + 8ULL); u32 w3 = drv_rd32(mdl, pos + 12ULL);
+    pos = pos + 16ULL;
+    if (kind == 4u) {
+      if (sid >= ws.pv.n_nodes) { return false; }
+      ws.node_dom_eid[sid] = w2;
+      continue;
+    }
     if (sid >= ws.pv.n_syms) { return false; }
     u32 rsk = pv_sort_kind(ws.pv, pv_sym_rsid(ws.pv, sid));
     if (kind == 0u) {
@@ -668,6 +723,23 @@ static bool drv_load_uf_sym_entries(DrvEvalWs &ws, const u8 *mdl, u64 tot, u64 p
       ws.fun_arity[sid] = ar; ws.fun_nrows[sid] = nrows; ws.fun_off[sid] = foff;
       ws.n_fun_words = foff + static_cast<u32>(rwords);
       pos = pos + abytes;
+    } else if (kind == 3u) {
+      if (rsk != 4u || pos + static_cast<u64>(w2) * 8ULL > tot) { return false; }
+      u32 ai = drv_alloc_arr(ws, CPC_NONE_ID, w3, pv_sym_rsid(ws.pv, sid), w2);
+      if (ws.oom != 0u) { return false; }
+      u32 po = ws.arr_poff[ai];
+      for (u32 k = 0u; k < w2; k = k + 1u) {
+        u32 iv = drv_rd32(mdl, pos + static_cast<u64>(k) * 8ULL);
+        u32 ev = drv_rd32(mdl, pos + static_cast<u64>(k) * 8ULL + 4ULL);
+        for (u32 p2 = 0u; p2 < k; p2 = p2 + 1u) {
+          if (ws.arr_pairs[(po + p2) * 2u] == iv &&
+              ws.arr_pairs[(po + p2) * 2u + 1u] != ev) { return false; }
+        }
+        ws.arr_pairs[(po + k) * 2u] = iv;
+        ws.arr_pairs[(po + k) * 2u + 1u] = ev;
+      }
+      pos = pos + static_cast<u64>(w2) * 8ULL;
+      ws.sym_vals[sid].kind = DVAL_ARR; ws.sym_vals[sid].aux = ai;
     } else { return false; }
   }
   return pos <= tot;
@@ -678,6 +750,7 @@ bool drv_load_ufmd_or_dtmd(DrvEvalWs &ws, const u8 *mdl, u64 mlen) {
   u32 magic = drv_rd32(mdl, 0ULL);
   u32 n_ent = drv_rd32(mdl, 8ULL); u32 tot = drv_rd32(mdl, 12ULL);
   if (tot > mlen || (magic != UFMD_MAGIC_U32 && magic != DTMD_MAGIC_U32)) { return false; }
+  ws.mdl_magic = magic;
   u64 pos = 16ULL;
   if (magic == DTMD_MAGIC_U32) {
     if (tot < 24u) { return false; }
@@ -685,7 +758,8 @@ bool drv_load_ufmd_or_dtmd(DrvEvalWs &ws, const u8 *mdl, u64 mlen) {
     if (n_cls > ws.cap_dt_cls) { return false; }
     for (u32 i = 0u; i < n_cls; i = i + 1u) {
       if (pos + 16ULL > tot) { return false; }
-      u32 eid = drv_rd32(mdl, pos); u32 csym = drv_rd32(mdl, pos + 8ULL);
+      u32 eid = drv_rd32(mdl, pos); u32 dsid = drv_rd32(mdl, pos + 4ULL);
+      u32 csym = drv_rd32(mdl, pos + 8ULL);
       u32 car = drv_rd32(mdl, pos + 12ULL); pos = pos + 16ULL;
       if (pos + static_cast<u64>(car) * 4ULL > tot || ws.n_dt_args + car > ws.cap_dt_args) {
         return false;
@@ -695,7 +769,8 @@ bool drv_load_ufmd_or_dtmd(DrvEvalWs &ws, const u8 *mdl, u64 mlen) {
         ws.dt_args[ao + j] = drv_rd32(mdl, pos + static_cast<u64>(j) * 4ULL);
       }
       pos = pos + static_cast<u64>(car) * 4ULL;
-      ws.dt_eid[i] = eid; ws.dt_csym[i] = csym; ws.dt_ar[i] = car; ws.dt_aoff[i] = ao;
+      ws.dt_eid[i] = eid; ws.dt_sid[i] = dsid;
+      ws.dt_csym[i] = csym; ws.dt_ar[i] = car; ws.dt_aoff[i] = ao;
       ws.n_dt_args = ao + car;
       if (eid >= ws.next_fresh_eid) { ws.next_fresh_eid = eid + 1u; }
     }
@@ -1145,10 +1220,56 @@ namespace sundance::drv {
 
 u32 drv_bv_alloc(DrvEvalWs &ws, u32 n_limbs);
 
-static inline void set_rat_val(DrvEvalWs &ws, u32 tid, u64 num, u64 den) {
-  if (num != BI_OOM && den != BI_OOM) {
-    ws.vals[tid].kind = DVAL_RAT; ws.vals[tid].w0 = num; ws.vals[tid].w1 = den;
+static inline bool drv_val_as_rat(DrvEvalWs &ws, DrvVal const &v, BigRat *out) {
+  if (v.kind == DVAL_RAT) { out->num = v.w0; out->den = v.w1; return true; }
+  if (v.kind == DVAL_DOM && (ws.mdl_magic == UFMD_MAGIC_U32 || ws.mdl_magic == DTMD_MAGIC_U32)) {
+    for (u32 k = 0u; k < ws.n_dom_rats; k = k + 1u) {
+      if (ws.dom_rat_eid[k] == v.aux) {
+        out->num = ws.dom_rat_num[k]; out->den = ws.dom_rat_den[k]; return true;
+      }
+    }
   }
+  return false;
+}
+
+static inline void set_rat_val(DrvEvalWs &ws, u32 tid, u64 num, u64 den) {
+  if (num == BI_OOM || den == BI_OOM) { return; }
+  if (ws.mdl_magic == UFMD_MAGIC_U32 || ws.mdl_magic == DTMD_MAGIC_U32) {
+    ws.br0.num = num; ws.br0.den = den;
+    u32 matched_eid = CPC_NONE_ID;
+    for (u32 k = 0u; k < ws.n_dom_rats; k = k + 1u) {
+      ws.br1.num = ws.dom_rat_num[k]; ws.br1.den = ws.dom_rat_den[k];
+      i64 c = br_cmp(&ws.bi_pool, &ws.br0, &ws.br1);
+      if (c == -2) { ws.oom = 1u; return; }
+      if (c == 0) { matched_eid = ws.dom_rat_eid[k]; break; }
+    }
+    u32 want_eid = ws.node_dom_eid[tid];
+    if (want_eid != CPC_NONE_ID) {
+      if (matched_eid != CPC_NONE_ID && matched_eid != want_eid) { ws.oom = 1u; return; }
+      for (u32 k = 0u; k < ws.n_dom_rats; k = k + 1u) {
+        if (ws.dom_rat_eid[k] == want_eid && matched_eid != want_eid) { ws.oom = 1u; return; }
+      }
+      if (matched_eid == CPC_NONE_ID) {
+        if (ws.n_dom_rats >= ws.cap_dom_rats) { ws.oom = 1u; return; }
+        u32 idx = ws.n_dom_rats; ws.n_dom_rats = idx + 1u;
+        ws.dom_rat_eid[idx] = want_eid; ws.dom_rat_num[idx] = num; ws.dom_rat_den[idx] = den;
+      }
+      ws.vals[tid].kind = DVAL_DOM; ws.vals[tid].aux = want_eid;
+      ws.vals[tid].w0 = num; ws.vals[tid].w1 = den;
+      return;
+    }
+    u32 use_eid = matched_eid;
+    if (use_eid == CPC_NONE_ID) {
+      if (ws.n_dom_rats >= ws.cap_dom_rats) { ws.oom = 1u; return; }
+      use_eid = ws.next_fresh_eid; ws.next_fresh_eid = use_eid + 1u;
+      u32 idx = ws.n_dom_rats; ws.n_dom_rats = idx + 1u;
+      ws.dom_rat_eid[idx] = use_eid; ws.dom_rat_num[idx] = num; ws.dom_rat_den[idx] = den;
+    }
+    ws.vals[tid].kind = DVAL_DOM; ws.vals[tid].aux = use_eid;
+    ws.vals[tid].w0 = num; ws.vals[tid].w1 = den;
+    return;
+  }
+  ws.vals[tid].kind = DVAL_RAT; ws.vals[tid].w0 = num; ws.vals[tid].w1 = den;
 }
 
 void drv_eval_arith_node(DrvEvalWs &ws, u32 tid, u32 op, u32 ar) {
@@ -1231,32 +1352,31 @@ void drv_eval_arith_node(DrvEvalWs &ws, u32 tid, u32 op, u32 ar) {
   }
   if (nc == 1u) {
     DrvVal const &v0 = ws.vals[pv_ch(ws.pv, tid, 0u)];
-    if (v0.kind != DVAL_RAT) { return; }
-    if (op == 0x0030u) { drv_copy_val(&ws.vals[tid], &v0); return; }
+    if (!drv_val_as_rat(ws, v0, &ws.br0)) { return; }
+    u64 n0 = ws.br0.num; u64 d0 = ws.br0.den;
+    if (op == 0x0030u) { set_rat_val(ws, tid, n0, d0); return; }
     if (op == 0x0020u || op == 0x0033u) {
-      set_rat_val(ws, tid, bi_neg(&ws.bi_pool, v0.w0), v0.w1); return;
+      set_rat_val(ws, tid, bi_neg(&ws.bi_pool, n0), d0); return;
     }
     if (op == 0x0021u || op == 0x0034u) {
-      u64 nn = (bi_is_neg(&ws.bi_pool, v0.w0) != 0ULL) ? bi_neg(&ws.bi_pool, v0.w0) : v0.w0;
-      set_rat_val(ws, tid, nn, v0.w1); return;
+      u64 nn = (bi_is_neg(&ws.bi_pool, n0) != 0ULL) ? bi_neg(&ws.bi_pool, n0) : n0;
+      set_rat_val(ws, tid, nn, d0); return;
     }
     if (op == 0x0031u) {
-      ws.br0.num = v0.w0; ws.br0.den = v0.w1;
+      ws.br0.num = n0; ws.br0.den = d0;
       set_rat_val(ws, tid, br_floor(&ws.bi_pool, &ws.br0), BI_ONE); return;
     }
     if (op == 0x0032u) {
-      ws.vals[tid].kind = DVAL_BOOL; ws.vals[tid].aux = (v0.w1 == BI_ONE) ? 1u : 0u; return;
+      ws.vals[tid].kind = DVAL_BOOL; ws.vals[tid].aux = (d0 == BI_ONE) ? 1u : 0u; return;
     }
     return;
   }
   if ((op == 0x0022u || op == 0x0035u || op == 0x0024u || op == 0x0037u) && nc >= 2u) {
     DrvVal const &v0 = ws.vals[pv_ch(ws.pv, tid, 0u)];
-    if (v0.kind != DVAL_RAT) { return; }
-    ws.br0.num = v0.w0; ws.br0.den = v0.w1;
+    if (!drv_val_as_rat(ws, v0, &ws.br0)) { return; }
     for (u32 k = 1u; k < nc; k = k + 1u) {
       DrvVal const &vk = ws.vals[pv_ch(ws.pv, tid, k)];
-      if (vk.kind != DVAL_RAT) { return; }
-      ws.br1.num = vk.w0; ws.br1.den = vk.w1;
+      if (!drv_val_as_rat(ws, vk, &ws.br1)) { return; }
       u64 rc = (op == 0x0022u || op == 0x0035u) ? br_add(&ws.bi_pool, &ws.br2, &ws.br0, &ws.br1)
                                                 : br_mul(&ws.bi_pool, &ws.br2, &ws.br0, &ws.br1);
       if (rc == 0ULL) { return; }
@@ -1267,29 +1387,29 @@ void drv_eval_arith_node(DrvEvalWs &ws, u32 tid, u32 op, u32 ar) {
   if (nc != 2u) { return; }
   DrvVal const &a = ws.vals[pv_ch(ws.pv, tid, 0u)];
   DrvVal const &b = ws.vals[pv_ch(ws.pv, tid, 1u)];
-  if (a.kind != DVAL_RAT || b.kind != DVAL_RAT) { return; }
-  ws.br0.num = a.w0; ws.br0.den = a.w1; ws.br1.num = b.w0; ws.br1.den = b.w1;
+  if (!drv_val_as_rat(ws, a, &ws.br0) || !drv_val_as_rat(ws, b, &ws.br1)) { return; }
+  u64 an = ws.br0.num; u64 ad = ws.br0.den; u64 bn = ws.br1.num; u64 bd = ws.br1.den;
   if (op == 0x0023u || op == 0x0036u) {
     if (br_sub(&ws.bi_pool, &ws.br2, &ws.br0, &ws.br1) != 0ULL) {
       set_rat_val(ws, tid, ws.br2.num, ws.br2.den);
     }
   } else if (op == 0x0038u) {
-    if (b.w0 != BI_ZERO && br_div(&ws.bi_pool, &ws.br2, &ws.br0, &ws.br1) != 0ULL) {
+    if (bn != BI_ZERO && br_div(&ws.bi_pool, &ws.br2, &ws.br0, &ws.br1) != 0ULL) {
       set_rat_val(ws, tid, ws.br2.num, ws.br2.den);
     }
   } else if (op == 0x0025u || op == 0x0026u) {
-    if (a.w1 != BI_ONE || b.w1 != BI_ONE || b.w0 == BI_ZERO) { return; }
-    u64 b_neg = bi_is_neg(&ws.bi_pool, b.w0);
-    u64 b_abs = (b_neg != 0ULL) ? bi_neg(&ws.bi_pool, b.w0) : b.w0;
-    if (b_abs == BI_OOM || br_normalize(&ws.bi_pool, &ws.br2, a.w0, b_abs) == 0ULL) { return; }
+    if (ad != BI_ONE || bd != BI_ONE || bn == BI_ZERO) { return; }
+    u64 b_neg = bi_is_neg(&ws.bi_pool, bn);
+    u64 b_abs = (b_neg != 0ULL) ? bi_neg(&ws.bi_pool, bn) : bn;
+    if (b_abs == BI_OOM || br_normalize(&ws.bi_pool, &ws.br2, an, b_abs) == 0ULL) { return; }
     u64 q_abs = br_floor(&ws.bi_pool, &ws.br2);
     u64 q = (b_neg != 0ULL && q_abs != BI_OOM) ? bi_neg(&ws.bi_pool, q_abs) : q_abs;
     if (q == BI_OOM) { return; }
     if (op == 0x0025u) {
       set_rat_val(ws, tid, q, BI_ONE);
     } else {
-      u64 bq = bi_mul(&ws.bi_pool, b.w0, q);
-      u64 r  = (bq != BI_OOM) ? bi_sub(&ws.bi_pool, a.w0, bq) : BI_OOM;
+      u64 bq = bi_mul(&ws.bi_pool, bn, q);
+      u64 r  = (bq != BI_OOM) ? bi_sub(&ws.bi_pool, an, bq) : BI_OOM;
       set_rat_val(ws, tid, r, BI_ONE);
     }
   } else if ((op >= 0x0029u && op <= 0x002Cu) || (op >= 0x003Au && op <= 0x003Du)) {
@@ -1301,6 +1421,107 @@ void drv_eval_arith_node(DrvEvalWs &ws, u32 tid, u32 op, u32 ar) {
     else if (op == 0x002Bu || op == 0x003Cu) { res = (c >= 0); }
     else { res = (c > 0); }
     ws.vals[tid].kind = DVAL_BOOL; ws.vals[tid].aux = res ? 1u : 0u;
+  }
+}
+
+} // namespace sundance::drv
+"
+
+cpp0_decl! (wf := true, prune_inline := true) drv_arr_eval "
+#include \"sundance_driver.hpp\"
+
+namespace sundance::drv {
+
+u32 drv_alloc_arr(DrvEvalWs &ws, u32 base_arr, u32 def_val, u32 arr_sid, u32 np);
+
+u32 drv_arr_eval_at(DrvEvalWs const &ws, u32 ai, u32 idx_raw) {
+  u32 cur = ai; u32 guard = 0u;
+  while (cur < ws.n_arrs && guard <= ws.n_arrs) {
+    guard = guard + 1u;
+    u32 po = ws.arr_poff[cur]; u32 pl = ws.arr_plen[cur];
+    u32 k = pl;
+    while (k > 0u) {
+      k = k - 1u;
+      if (ws.arr_pairs[(po + k) * 2u] == idx_raw) { return ws.arr_pairs[(po + k) * 2u + 1u]; }
+    }
+    if (ws.arr_base[cur] == CPC_NONE_ID) { return ws.arr_def[cur]; }
+    cur = ws.arr_base[cur];
+  }
+  return 0u;
+}
+
+static u32 drv_arr_root_def(DrvEvalWs const &ws, u32 ai) {
+  u32 cur = ai; u32 guard = 0u;
+  while (cur < ws.n_arrs && guard <= ws.n_arrs) {
+    guard = guard + 1u;
+    if (ws.arr_base[cur] == CPC_NONE_ID) { return ws.arr_def[cur]; }
+    cur = ws.arr_base[cur];
+  }
+  return 0u;
+}
+
+i32 drv_arr_equal(DrvEvalWs const &ws, u32 a_ai, u32 b_ai) {
+  if (a_ai >= ws.n_arrs || b_ai >= ws.n_arrs || ws.arr_sid[a_ai] != ws.arr_sid[b_ai]) { return -1; }
+  if (a_ai == b_ai) { return 1; }
+  if (drv_arr_root_def(ws, a_ai) != drv_arr_root_def(ws, b_ai)) { return 0; }
+  for (u32 side = 0u; side < 2u; side = side + 1u) {
+    u32 cur = (side == 0u) ? a_ai : b_ai;
+    u32 guard = 0u;
+    while (cur < ws.n_arrs && guard <= ws.n_arrs) {
+      guard = guard + 1u;
+      u32 po = ws.arr_poff[cur]; u32 pl = ws.arr_plen[cur];
+      for (u32 k = 0u; k < pl; k = k + 1u) {
+        u32 idx = ws.arr_pairs[(po + k) * 2u];
+        if (drv_arr_eval_at(ws, a_ai, idx) != drv_arr_eval_at(ws, b_ai, idx)) { return 0; }
+      }
+      if (ws.arr_base[cur] == CPC_NONE_ID) { break; }
+      cur = ws.arr_base[cur];
+    }
+  }
+  return 1;
+}
+
+void drv_eval_array_node(DrvEvalWs &ws, u32 tid, u32 op) {
+  u32 sid = pv_node_sid(ws.pv, tid); u32 nc = pv_nch(ws.pv, tid);
+  if (op == 0x0082u && nc == 1u) {
+    if (pv_sort_kind(ws.pv, sid) != 4u) { return; }
+    u32 esk = pv_sort_kind(ws.pv, pv_sort_b(ws.pv, sid));
+    DrvVal const &v0 = ws.vals[pv_ch(ws.pv, tid, 0u)];
+    if ((esk == 0u) ? (v0.kind != DVAL_BOOL) : (v0.kind != DVAL_DOM)) { return; }
+    u32 ai = drv_alloc_arr(ws, CPC_NONE_ID, v0.aux, sid, 0u);
+    if (ws.oom == 0u) { ws.vals[tid].kind = DVAL_ARR; ws.vals[tid].aux = ai; }
+    return;
+  }
+  if (op == 0x0081u && nc == 3u) {
+    if (pv_sort_kind(ws.pv, sid) != 4u) { return; }
+    u32 isk = pv_sort_kind(ws.pv, pv_sort_a(ws.pv, sid));
+    u32 esk = pv_sort_kind(ws.pv, pv_sort_b(ws.pv, sid));
+    DrvVal const &va = ws.vals[pv_ch(ws.pv, tid, 0u)];
+    DrvVal const &vi = ws.vals[pv_ch(ws.pv, tid, 1u)];
+    DrvVal const &vv = ws.vals[pv_ch(ws.pv, tid, 2u)];
+    if (va.kind != DVAL_ARR || ws.arr_sid[va.aux] != sid) { return; }
+    if ((isk == 0u) ? (vi.kind != DVAL_BOOL) : (vi.kind != DVAL_DOM)) { return; }
+    if ((esk == 0u) ? (vv.kind != DVAL_BOOL) : (vv.kind != DVAL_DOM)) { return; }
+    u32 ai = drv_alloc_arr(ws, va.aux, 0u, sid, 1u);
+    if (ws.oom != 0u) { return; }
+    u32 po = ws.arr_poff[ai];
+    ws.arr_pairs[po * 2u] = vi.aux; ws.arr_pairs[po * 2u + 1u] = vv.aux;
+    ws.vals[tid].kind = DVAL_ARR; ws.vals[tid].aux = ai;
+    return;
+  }
+  if (op == 0x0080u && nc == 2u) {
+    u32 c_arr = pv_ch(ws.pv, tid, 0u); u32 asid = pv_node_sid(ws.pv, c_arr);
+    if (pv_sort_kind(ws.pv, asid) != 4u) { return; }
+    u32 isk = pv_sort_kind(ws.pv, pv_sort_a(ws.pv, asid));
+    u32 esk = pv_sort_kind(ws.pv, sid);
+    DrvVal const &va = ws.vals[c_arr];
+    DrvVal const &vi = ws.vals[pv_ch(ws.pv, tid, 1u)];
+    if (va.kind != DVAL_ARR || ((isk == 0u) ? (vi.kind != DVAL_BOOL) : (vi.kind != DVAL_DOM))) {
+      return;
+    }
+    u32 res = drv_arr_eval_at(ws, va.aux, vi.aux);
+    ws.vals[tid].kind = (esk == 0u) ? DVAL_BOOL : DVAL_DOM;
+    ws.vals[tid].aux = res;
   }
 }
 
@@ -1323,10 +1544,13 @@ u32  drv_intern_ctor_val(DrvEvalWs &ws, u32 csym, const u32 *args, u32 ar);
 void drv_eval_bv_node(DrvEvalWs &ws, u32 tid, u32 op, u32 w);
 void drv_eval_bv_pred(DrvEvalWs &ws, u32 tid, u32 op);
 void drv_eval_arith_node(DrvEvalWs &ws, u32 tid, u32 op, u32 ar);
+i32  drv_arr_equal(DrvEvalWs const &ws, u32 a_ai, u32 b_ai);
+void drv_eval_array_node(DrvEvalWs &ws, u32 tid, u32 op);
 
 static i32 drv_vals_equal(DrvEvalWs &ws, DrvVal const &a, DrvVal const &b) {
   if (a.kind == DVAL_UNKNOWN || a.kind != b.kind) { return -1; }
   if (a.kind == DVAL_BOOL || a.kind == DVAL_DOM) { return (a.aux == b.aux) ? 1 : 0; }
+  if (a.kind == DVAL_ARR) { return drv_arr_equal(ws, a.aux, b.aux); }
   if (a.kind == DVAL_BV) {
     if (a.aux != b.aux || a.w1 != b.w1) { return -1; }
     for (u32 i = 0u; i < static_cast<u32>(a.w1); i = i + 1u) {
@@ -1343,7 +1567,27 @@ static i32 drv_vals_equal(DrvEvalWs &ws, DrvVal const &a, DrvVal const &b) {
   return -1;
 }
 
-static void drv_eval_one_node(DrvEvalWs &ws, u32 tid) {
+static bool drv_lookup_fun_table(DrvEvalWs &ws, u32 sy, u32 tid, u32 nc, u32 sk) {
+  if (ws.fun_arity[sy] != nc || ws.fun_nrows[sy] == 0u) { return false; }
+  u32 foff = ws.fun_off[sy];
+  for (u32 r = 0u; r < ws.fun_nrows[sy]; r = r + 1u) {
+    const u32 *row = ws.fun_words + foff + r * (nc + 1u);
+    bool m = true;
+    for (u32 c = 0u; c < nc; c = c + 1u) {
+      if (row[c] != ws.vals[pv_ch(ws.pv, tid, c)].aux) { m = false; break; }
+    }
+    if (m) {
+      ws.vals[tid].kind = (sk == 0u) ? DVAL_BOOL : DVAL_DOM;
+      ws.vals[tid].aux = row[nc]; return true;
+    }
+  }
+  ws.vals[tid].kind = (sk == 0u) ? DVAL_BOOL : DVAL_DOM;
+  ws.vals[tid].aux = ws.fun_words[foff + nc];
+  return true;
+}
+
+static void drv_eval_ground_node(DrvEvalWs &ws, u32 tid) {
+  ws.vals[tid].kind = DVAL_UNKNOWN;
   u32 oa = pv_node_oa(ws.pv, tid); u32 op = oa & 0xFFFFu; u32 ar = oa >> 16;
   u32 sid = pv_node_sid(ws.pv, tid); u32 sk = pv_sort_kind(ws.pv, sid);
   u32 nc = pv_nch(ws.pv, tid);
@@ -1354,33 +1598,27 @@ static void drv_eval_one_node(DrvEvalWs &ws, u32 tid) {
   }
   if (op == 0x0000u && ar == 5u) {
     u32 sy = pv_node_a0(ws.pv, tid);
-    if ((pv_sym_ka(ws.pv, sy) & 0xFFu) != 1u) { drv_copy_val(&ws.vals[tid], &ws.sym_vals[sy]); }
+    if ((pv_sym_ka(ws.pv, sy) & 0xFFu) != 1u || ws.sym_vals[sy].kind != DVAL_UNKNOWN) {
+      drv_copy_val(&ws.vals[tid], &ws.sym_vals[sy]);
+    }
     return;
   }
   if (op == 0x0001u && ar == 6u) {
     u32 sy = pv_pool(ws.pv, pv_node_a0(ws.pv, tid));
     u32 syk = pv_sym_ka(ws.pv, sy) & 0xFFu;
     if (syk == 0u) {
-      if (ws.fun_arity[sy] != nc || ws.fun_nrows[sy] == 0u) { return; }
       for (u32 k = 0u; k < nc; k = k + 1u) {
-        if (ws.vals[pv_ch(ws.pv, tid, k)].kind != DVAL_DOM) { return; }
+        u32 ck = ws.vals[pv_ch(ws.pv, tid, k)].kind;
+        if (ck != DVAL_DOM && ck != DVAL_BOOL) { return; }
       }
-      u32 foff = ws.fun_off[sy];
-      for (u32 r = 0u; r < ws.fun_nrows[sy]; r = r + 1u) {
-        const u32 *row = ws.fun_words + foff + r * (nc + 1u);
-        bool m = true;
-        for (u32 c = 0u; c < nc; c = c + 1u) {
-          if (row[c] != ws.vals[pv_ch(ws.pv, tid, c)].aux) { m = false; break; }
-        }
-        if (m) {
-          ws.vals[tid].kind = (sk == 0u) ? DVAL_BOOL : DVAL_DOM;
-          ws.vals[tid].aux = row[nc]; return;
-        }
+      if (!drv_lookup_fun_table(ws, sy, tid, nc, sk)) {
+        ws.vals[tid].kind = (sk == 0u) ? DVAL_BOOL : DVAL_DOM;
+        ws.vals[tid].aux = 0u;
       }
     } else if (syk == 2u && nc <= 64u) {
       for (u32 k = 0u; k < nc; k = k + 1u) {
         DrvVal const &vk = ws.vals[pv_ch(ws.pv, tid, k)];
-        if (vk.kind != DVAL_DOM) { return; }
+        if (vk.kind != DVAL_DOM && vk.kind != DVAL_BOOL) { return; }
         ws.ctor_scr[k] = vk.aux;
       }
       u32 eid = drv_intern_ctor_val(ws, sy, ws.ctor_scr, nc);
@@ -1393,8 +1631,12 @@ static void drv_eval_one_node(DrvEvalWs &ws, u32 tid) {
       u32 ci = drv_find_dt_cls(ws, v0.aux);
       if (ci != CPC_NONE_ID && ws.dt_csym[ci] == ws.sel_csym[sy] &&
           ws.sel_fidx[sy] < ws.dt_ar[ci]) {
-        ws.vals[tid].kind = DVAL_DOM;
-        ws.vals[tid].aux = ws.dt_args[ws.dt_aoff[ci] + ws.sel_fidx[sy]];
+        u32 fv = ws.dt_args[ws.dt_aoff[ci] + ws.sel_fidx[sy]];
+        ws.vals[tid].kind = (sk == 0u) ? DVAL_BOOL : DVAL_DOM;
+        ws.vals[tid].aux = fv;
+      } else if (!drv_lookup_fun_table(ws, sy, tid, 1u, sk)) {
+        ws.vals[tid].kind = (sk == 0u) ? DVAL_BOOL : DVAL_DOM;
+        ws.vals[tid].aux = 0u;
       }
     }
     return;
@@ -1409,6 +1651,7 @@ static void drv_eval_one_node(DrvEvalWs &ws, u32 tid) {
     }
     return;
   }
+  if (op >= 0x0080u && op <= 0x0082u) { drv_eval_array_node(ws, tid, op); return; }
   if (op == 0x0008u && nc == 1u) {
     DrvVal const &v0 = ws.vals[pv_ch(ws.pv, tid, 0u)];
     if (v0.kind == DVAL_BOOL) { ws.vals[tid].kind = DVAL_BOOL; ws.vals[tid].aux = 1u - v0.aux; }
@@ -1481,6 +1724,167 @@ static void drv_eval_one_node(DrvEvalWs &ws, u32 tid) {
   }
 }
 
+static u32 drv_push_uniq_dom(u32 *dst, u32 cnt, u32 max_c, u32 val) {
+  for (u32 i = 0u; i < cnt; i = i + 1u) { if (dst[i] == val) { return cnt; } }
+  if (cnt < max_c) { dst[cnt] = val; return cnt + 1u; }
+  return cnt;
+}
+
+static bool drv_is_enum_dt(DrvProbView const &pv, u32 sid) {
+  if (pv_sort_kind(pv, sid) != 9u) { return false; }
+  u32 dpos = 0u;
+  while (dpos + 2u <= pv.n_dt) {
+    u32 dsid = drv_rd32(pv.base, pv.dt_off + static_cast<u64>(dpos) * 4ULL);
+    u32 n_ct = drv_rd32(pv.base, pv.dt_off + static_cast<u64>(dpos + 1u) * 4ULL);
+    dpos = dpos + 2u;
+    bool all_zero = (n_ct > 0u);
+    for (u32 c = 0u; c < n_ct && dpos + 2u <= pv.n_dt; c = c + 1u) {
+      u32 n_sl = drv_rd32(pv.base, pv.dt_off + static_cast<u64>(dpos + 1u) * 4ULL);
+      if (n_sl != 0u) { all_zero = false; }
+      dpos = dpos + 2u + n_sl;
+    }
+    if (dsid == sid) { return all_zero; }
+  }
+  return false;
+}
+
+static u32 drv_collect_quant_dom(DrvEvalWs const &ws, u32 q_tid, u32 vsort, u32 v_idx, u32 *dst) {
+  u32 vsk = pv_sort_kind(ws.pv, vsort);
+  if (vsk == 0u) { dst[0] = 0u; dst[1] = 1u; return 2u; }
+  if (vsk != 1u && vsk != 2u && vsk != 5u && vsk != 9u) { return 0u; }
+  if (ws.mdl_magic != UFMD_MAGIC_U32 && ws.mdl_magic != DTMD_MAGIC_U32) { return 0u; }
+  u32 cnt = 0u;
+  for (u32 s = 0u; s < ws.pv.n_syms; s = s + 1u) {
+    if ((pv_sym_ka(ws.pv, s) & 0xFFu) != 1u && pv_sym_rsid(ws.pv, s) == vsort &&
+        ws.sym_vals[s].kind == DVAL_DOM) {
+      cnt = drv_push_uniq_dom(dst, cnt, 32u, ws.sym_vals[s].aux);
+    }
+    u32 nr = ws.fun_nrows[s]; u32 ar = ws.fun_arity[s];
+    if (nr > 0u && ar > 0u) {
+      u32 foff = ws.fun_off[s]; u32 spoff = pv_sym_poff(ws.pv, s);
+      for (u32 r = 0u; r < nr; r = r + 1u) {
+        const u32 *row = ws.fun_words + foff + r * (ar + 1u);
+        if (pv_sym_rsid(ws.pv, s) == vsort) { cnt = drv_push_uniq_dom(dst, cnt, 32u, row[ar]); }
+        for (u32 c = 0u; c < ar; c = c + 1u) {
+          if (spoff + c < ws.pv.n_pool && pv_pool(ws.pv, spoff + c) == vsort) {
+            cnt = drv_push_uniq_dom(dst, cnt, 32u, row[c]);
+          }
+        }
+      }
+    }
+  }
+  for (u32 i = 0u; i < ws.n_dt_cls; i = i + 1u) {
+    if (ws.dt_sid[i] == vsort) { cnt = drv_push_uniq_dom(dst, cnt, 32u, ws.dt_eid[i]); }
+  }
+  for (u32 i = 0u; i < q_tid; i = i + 1u) {
+    if (pv_node_sid(ws.pv, i) == vsort && ws.vals[i].kind == DVAL_DOM) {
+      cnt = drv_push_uniq_dom(dst, cnt, 32u, ws.vals[i].aux);
+    }
+  }
+  if (drv_is_enum_dt(ws.pv, vsort) || (vsk == 5u && ws.quant_closed_usort != 0u)) { return cnt; }
+  for (u32 f = 0u; f <= v_idx && cnt < 32u; f = f + 1u) {
+    cnt = drv_push_uniq_dom(dst, cnt, 32u, 0x70000000u + f);
+  }
+  return cnt;
+}
+
+static void drv_eval_quant_node(DrvEvalWs &ws, u32 q_tid) {
+  ws.vals[q_tid].kind = DVAL_UNKNOWN;
+  u32 oa = pv_node_oa(ws.pv, q_tid); u32 op = oa & 0xFFFFu; u32 ar = oa >> 16;
+  u32 a0 = pv_node_a0(ws.pv, q_tid); u32 a1 = pv_node_a1(ws.pv, q_tid);
+  if (ar != 3u || a1 < 2u || a1 > 5u) { return; }
+  u32 nv = a1 - 1u; u32 body_tid = pv_pool(ws.pv, a0 + nv);
+  if (body_tid >= q_tid) { return; }
+  u32 *bsyms = ws.q_dom_buf; u32 *bsks = ws.q_dom_buf + 4u;
+  u32 *cnts = ws.q_dom_buf + 8u; u32 *ivec = ws.q_dom_buf + 12u;
+  u32 *saved_k = ws.q_dom_buf + 16u; u32 *saved_a = ws.q_dom_buf + 20u;
+  u32 *doms = ws.q_dom_buf + 32u;
+  u64 tot_comb = 1ULL;
+  for (u32 v = 0u; v < nv; v = v + 1u) {
+    u32 btid = pv_pool(ws.pv, a0 + v);
+    if (btid >= q_tid || (pv_node_oa(ws.pv, btid) & 0xFFFFu) != 0x0000u) { return; }
+    u32 vsym = pv_node_a0(ws.pv, btid);
+    if (vsym >= ws.pv.n_syms || (pv_sym_ka(ws.pv, vsym) & 0xFFu) != 1u) { return; }
+    u32 vsort = pv_sym_rsid(ws.pv, vsym);
+    bsyms[v] = vsym; bsks[v] = pv_sort_kind(ws.pv, vsort);
+    saved_k[v] = ws.sym_vals[vsym].kind; saved_a[v] = ws.sym_vals[vsym].aux;
+    u32 dc = drv_collect_quant_dom(ws, q_tid, vsort, v, doms + v * 32u);
+    if (dc == 0u) { return; }
+    cnts[v] = dc; ivec[v] = 0u; tot_comb = tot_comb * static_cast<u64>(dc);
+    if (tot_comb > 64ULL) { return; }
+  }
+  for (u32 u = 0u; u <= body_tid; u = u + 1u) {
+    u32 uoa = pv_node_oa(ws.pv, u); u32 uop = uoa & 0xFFFFu; u32 uar = uoa >> 16;
+    u32 dep = 0u;
+    if (uop == 0x0000u && uar == 5u) {
+      u32 usy = pv_node_a0(ws.pv, u);
+      for (u32 v = 0u; v < nv; v = v + 1u) { if (bsyms[v] == usy) { dep = 1u; } }
+    } else if (uop == 0x00A0u || uop == 0x00A1u) {
+      u32 ua0 = pv_node_a0(ws.pv, u); u32 ua1 = pv_node_a1(ws.pv, u);
+      if (uar != 3u || ua1 < 2u || pv_pool(ws.pv, ua0 + ua1 - 1u) >= u) { return; }
+      u32 ub = pv_pool(ws.pv, ua0 + ua1 - 1u);
+      if (ws.dfs_col[ub] != 0u) {
+        for (u32 v = 0u; v < nv; v = v + 1u) {
+          bool sh = false;
+          for (u32 k = 0u; k + 1u < ua1; k = k + 1u) {
+            if (pv_node_a0(ws.pv, pv_pool(ws.pv, ua0 + k)) == bsyms[v]) { sh = true; }
+          }
+          if (!sh) { return; }
+        }
+      }
+    } else {
+      u32 unc = pv_nch(ws.pv, u);
+      for (u32 k = 0u; k < unc; k = k + 1u) {
+        u32 ch = pv_ch(ws.pv, u, k);
+        if (ch < u && ws.dfs_col[ch] != 0u) { dep = 1u; }
+      }
+    }
+    ws.dfs_col[u] = dep;
+  }
+  bool is_forall = (op == 0x00A0u);
+  bool decided = false; u32 res_b = is_forall ? 1u : 0u; bool unk = false;
+  for (u32 step = 0u; step < static_cast<u32>(tot_comb); step = step + 1u) {
+    for (u32 v = 0u; v < nv; v = v + 1u) {
+      ws.sym_vals[bsyms[v]].kind = (bsks[v] == 0u) ? DVAL_BOOL : DVAL_DOM;
+      ws.sym_vals[bsyms[v]].aux = doms[v * 32u + ivec[v]];
+    }
+    for (u32 u = 0u; u <= body_tid; u = u + 1u) {
+      if (ws.dfs_col[u] != 0u) { drv_eval_ground_node(ws, u); }
+    }
+    if (ws.oom != 0u || ws.vals[body_tid].kind != DVAL_BOOL) { unk = true; break; }
+    if (is_forall && ws.vals[body_tid].aux == 0u) { res_b = 0u; decided = true; break; }
+    if (!is_forall && ws.vals[body_tid].aux == 1u) { res_b = 1u; decided = true; break; }
+    u32 carry = 1u;
+    for (u32 v = 0u; v < nv && carry != 0u; v = v + 1u) {
+      ivec[v] = ivec[v] + 1u;
+      if (ivec[v] < cnts[v]) { carry = 0u; } else { ivec[v] = 0u; }
+    }
+    if (carry != 0u) { break; }
+  }
+  for (u32 v = 0u; v < nv; v = v + 1u) {
+    ws.sym_vals[bsyms[v]].kind = saved_k[v]; ws.sym_vals[bsyms[v]].aux = saved_a[v];
+  }
+  if (!unk || decided) { ws.vals[q_tid].kind = DVAL_BOOL; ws.vals[q_tid].aux = res_b; }
+}
+
+static void drv_eval_one_node(DrvEvalWs &ws, u32 tid) {
+  u32 op = pv_node_oa(ws.pv, tid) & 0xFFFFu;
+  if (op == 0x00A0u || op == 0x00A1u) { drv_eval_quant_node(ws, tid); }
+  else { drv_eval_ground_node(ws, tid); }
+}
+
+static bool drv_eval_all_asserts(DrvEvalWs &ws) {
+  for (u32 i = 0u; i < ws.pv.n_nodes; i = i + 1u) {
+    drv_eval_one_node(ws, i);
+    if (ws.oom != 0u) { return false; }
+  }
+  for (u32 a = 0u; a < ws.pv.n_asserts; a = a + 1u) {
+    u32 atid = drv_rd32(ws.pv.base, ws.pv.assert_off + static_cast<u64>(a) * 4ULL);
+    if (ws.vals[atid].kind != DVAL_BOOL || ws.vals[atid].aux != 1u) { return false; }
+  }
+  return true;
+}
+
 extern \"C\" u64 sundance_validate_model_bytes(const u8 *prob_ptr, u64 prob_len,
                                                const u8 *mdl_ptr, u64 mdl_len,
                                                u8 *work_ptr, u64 work_cap) {
@@ -1506,15 +1910,12 @@ extern \"C\" u64 sundance_validate_model_bytes(const u8 *prob_ptr, u64 prob_len,
     loaded = drv_load_ufmd_or_dtmd(*ws, mdl_ptr, mdl_len);
   }
   if (!loaded || ws->oom != 0u) { return 0ULL; }
-  for (u32 i = 0u; i < ws->pv.n_nodes; i = i + 1u) {
-    drv_eval_one_node(*ws, i);
-    if (ws->oom != 0u) { return 0ULL; }
+  if (drv_eval_all_asserts(*ws)) { return 1ULL; }
+  if (ws->oom == 0u && (magic == UFMD_MAGIC_U32 || magic == DTMD_MAGIC_U32)) {
+    ws->quant_closed_usort = 1u;
+    if (drv_eval_all_asserts(*ws)) { return 1ULL; }
   }
-  for (u32 a = 0u; a < ws->pv.n_asserts; a = a + 1u) {
-    u32 atid = drv_rd32(ws->pv.base, ws->pv.assert_off + static_cast<u64>(a) * 4ULL);
-    if (ws->vals[atid].kind != DVAL_BOOL || ws->vals[atid].aux != 1u) { return 0ULL; }
-  }
-  return 1ULL;
+  return 0ULL;
 }
 
 } // namespace sundance::drv
@@ -1530,6 +1931,21 @@ namespace sundance::drv {
 extern \"C\" u64 sundance_validate_model_bytes(const u8 *prob_ptr, u64 prob_len,
                                                const u8 *mdl_ptr, u64 mdl_len,
                                                u8 *work_ptr, u64 work_cap);
+
+static bool drv_prob_has_arith_preds_or_div(const u8 *p, u64 plen) {
+  if (p == nullptr || plen < 64ULL) { return false; }
+  u32 ns  = drv_rd32(p, 8ULL);
+  u32 nsy = drv_rd32(p, 12ULL);
+  u32 nn  = drv_rd32(p, 16ULL);
+  u64 node_off = align8_u64(align8_u64(64ULL + static_cast<u64>(ns) * 16ULL) +
+                            static_cast<u64>(nsy) * 16ULL);
+  if (node_off + static_cast<u64>(nn) * 16ULL > plen) { return false; }
+  for (u32 i = 0u; i < nn; i = i + 1u) {
+    u32 op = drv_rd32(p, node_off + static_cast<u64>(i) * 16ULL + 8ULL) & 0xFFFFu;
+    if (op >= 0x0025u && op <= 0x003Eu) { return true; }
+  }
+  return false;
+}
 
 static u64 drv_cert_exact_bytes(const u8 *c, u64 max_cap) {
   if (max_cap < 64ULL || drv_rd32(c, 0ULL) != CPC_CERT_MAGIC ||
@@ -1731,7 +2147,7 @@ extern \"C\" u64 sundance_solve_and_check(const u8 *in_ptr, u64 in_len_and_query
   if (fe_plen == 0ULL || fe_poff + fe_plen > fe_cap) { return 0ULL; }
   drv_copy_prob_to_sund(out_ptr, out_cap, fe_buf + fe_poff, fe_plen);
 
-  if (unsup != 0u || (tmask & THEORY_ARRAY) != 0u) {
+  if ((unsup & ~UNSUP_ARRAY) != 0u) {
     drv_wr32(out_ptr, 16ULL, SUND_FLAG_UNSUP_FAILCLOSE);
     return 0ULL;
   }
@@ -1752,7 +2168,10 @@ extern \"C\" u64 sundance_solve_and_check(const u8 *in_ptr, u64 in_len_and_query
     eng = ENG_BV;
     rc = drv_solve_bv_prob_to_scpr(fe_buf + fe_poff, fe_plen | fuel_hi,
                                    scpr_buf, scpr_cap, eng_work, eng_wcap);
-  } else if ((tmask & ~(THEORY_UF | THEORY_DT | THEORY_QUANT)) == 0u) {
+  } else if ((tmask & ~(THEORY_UF | THEORY_DT | THEORY_QUANT | THEORY_ARRAY)) == 0u ||
+             ((tmask & (THEORY_DT | THEORY_QUANT | THEORY_ARRAY)) != 0u &&
+              (tmask & ~(THEORY_UF | THEORY_DT | THEORY_QUANT | THEORY_ARRAY | THEORY_LIA)) == 0u &&
+              !drv_prob_has_arith_preds_or_div(fe_buf + fe_poff, fe_plen))) {
     eng = ENG_CDCLT;
     u64 pk_fe = (fe_cap > 0xFFFFFFFFULL ? 0xFFFFFFFFULL : fe_cap) | fuel_hi;
     rc = sundance_cdclt_solve_fe_bytes(fe_buf, pk_fe, scpr_buf, scpr_cap, eng_work, eng_wcap);
@@ -1798,7 +2217,7 @@ extern \"C\" u64 sundance_solve_smt2_bytes(const u8 *in_ptr, u64 in_len,
 /-- Functions elaborated in `Sundance.Src.Driver`. -/
 def sundanceDriverFns : List Fn :=
   drv_prob_loader_fns ++ drv_ufdt_loader_fns ++ drv_bv_ops_fns ++ drv_bv_preds_fns ++
-  drv_arith_eval_fns ++ drv_dag_eval_fns ++ drv_router_gate_fns
+  drv_arith_eval_fns ++ drv_arr_eval_fns ++ drv_dag_eval_fns ++ drv_router_gate_fns
 
 /-- Deduplicated callee-first topological function list uniting `C0Alloc` (`27`), `Std.BigNum` +
 `bn_mul` (`45`), verified sub-checkers (`LratBytes` `8` + `CC` `14` + `LfkCore` `10` + `Order` `4`
@@ -1961,6 +2380,7 @@ theorem sundanceDriverFns_wf : ∀ f ∈ sundanceDriverFns, f.Wf := by
   have h := append_wf h drv_bv_ops_fns_wf
   have h := append_wf h drv_bv_preds_fns_wf
   have h := append_wf h drv_arith_eval_fns_wf
+  have h := append_wf h drv_arr_eval_fns_wf
   have h := append_wf h drv_dag_eval_fns_wf
   exact append_wf h drv_router_gate_fns_wf
 
