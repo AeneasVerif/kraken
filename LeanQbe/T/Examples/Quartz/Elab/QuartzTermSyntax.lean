@@ -215,7 +215,7 @@ end LeanQbe.T.Examples.Quartz.Elab
 
 end
 
-public meta section
+meta section
 
 namespace LeanQbe.T.Examples.Quartz.Elab
 
@@ -226,7 +226,7 @@ open Lean Meta Elab Term PrettyPrinter Delaborator SubExpr
 /-- `(quartz| ...)` is already delimited by parentheses; isolate inner `qterm` precedences
 so Lean function applications render `f (quartz| px.red)` rather than `f ((quartz| px.red))`. -/
 @[parenthesizer LeanQbe.T.Examples.Quartz.Elab.quartzTerm]
-def parenthesizeQuartzTerm : PrettyPrinter.Parenthesizer := do
+public def parenthesizeQuartzTerm : PrettyPrinter.Parenthesizer := do
   PrettyPrinter.Parenthesizer.visitArgs do
     PrettyPrinter.Parenthesizer.visitToken
     let st ← get
@@ -290,21 +290,25 @@ private def delabNatLit? (e : Expr) : Option Nat :=
   | OfNat.ofNat _ n _ => n.rawNatLit?
   | _ => e.rawNatLit?
 
+private def isZeroBitType (t : Expr) : Bool :=
+  match_expr t with
+  | QType.unit => true
+  | QType.bits n => delabNatLit? n == some 0
+  | _ => false
+
 private def isZeroBitVec0 (e : Expr) : Bool :=
   match_expr e with
   | QExpr.tt _ _ => true
   | QFnExpr.tt _ => true
-  | QExpr.const _ _ t _ =>
-    match_expr t with
-    | QType.unit => true
-    | QType.bits n => delabNatLit? n == some 0
-    | _ => false
-  | QFnExpr.const _ t _ =>
-    match_expr t with
-    | QType.unit => true
-    | QType.bits n => delabNatLit? n == some 0
-    | _ => false
+  | QExpr.const _ _ t _ => isZeroBitType t
+  | QFnExpr.const _ t _ => isZeroBitType t
   | _ => false
+
+private def delabRawQuartz : DelabM Term :=
+  withOptions (·.setBool `pp.quartz false) delab
+
+private def delabQBvWidthNum (w : Nat) : DelabM (TSyntax `qbvWidth) :=
+  `(qbvWidth| $(Syntax.mkNumLit (toString w)):num)
 
 private def isBitsWidthOne (t : Expr) : Bool :=
   match_expr t with
@@ -373,11 +377,7 @@ private def mkQPatBvSpliceStx (vStx : Term) (wStx : TSyntax `qbvWidth) : TSyntax
   ⟨Syntax.node .none ``qPatBvSplice #[lhs, mkAtom "#", wStx.raw]⟩
 
 private def delabFallbackSplice (disableQuartzAtRoot : Bool) : DelabM (TSyntax `qterm) := do
-  let t ←
-    if disableQuartzAtRoot then
-      withOptions (·.setBool `pp.quartz false) delab
-    else
-      delab
+  let t ← if disableQuartzAtRoot then delabRawQuartz else delab
   if t.raw.isIdent then
     return mkQSpliceIdent ⟨t.raw⟩
   else
@@ -399,23 +399,32 @@ private def delabBinderWithName (argIdx : Nat) (hintStr? : Option String)
       let body ← delabBody
       return (⟨stx⟩, body)
 
+private def mkQPrefixStx (kind : Name) (tok : String) (aRaw : TSyntax `qterm) :
+    DelabM (TSyntax `qterm) := do
+  let a ← qParenIf (qtermPrec aRaw < 85) aRaw
+  return ⟨Syntax.node .none kind #[mkAtom tok, a.raw]⟩
+
+private def mkQInfixStx (kind : Name) (tok : String) (precL precR : Nat)
+    (strictL strictR : Bool) (aRaw bRaw : TSyntax `qterm) : DelabM (TSyntax `qterm) := do
+  let a ← qParenIf (if strictL then qtermPrec aRaw ≤ precL else qtermPrec aRaw < precL) aRaw
+  let b ← qParenIf (if strictR then qtermPrec bRaw ≤ precR else qtermPrec bRaw < precR) bRaw
+  return ⟨Syntax.node .none kind #[a.raw, mkAtom tok, b.raw]⟩
+
+private def mkQRetFnDynStx (fnTerm : Term) (xId : Ident) (body : TSyntax `qterm) : TSyntax `qterm :=
+  ⟨Syntax.node .none ``qRetFnDyn
+    #[mkAtom "fn", mkAtom "$", mkAtom "(", fnTerm.raw, mkAtom ")",
+      mkAtom "(", xId.raw, mkNullNode, mkAtom ")", mkNullNode, mkAtom ":=", body.raw]⟩
+
 private def isQuartzExprHead (e : Expr) : Bool :=
-  let fn := e.getAppFn
-  match fn with
-  | .const nm _ =>
-    nm == ``QExpr.const || nm == ``QExpr.var || nm == ``QExpr.get ||
-    nm == ``QExpr.unop || nm == ``QExpr.binop || nm == ``QExpr.ite ||
-    nm == ``QExpr.call || nm == ``QExpr.tt || nm == ``QExpr.btrue ||
-    nm == ``QExpr.bfalse || nm == ``QExpr.zero ||
-    nm == ``QFnExpr.const || nm == ``QFnExpr.var || nm == ``QFnExpr.get ||
-    nm == ``QFnExpr.unop || nm == ``QFnExpr.binop || nm == ``QFnExpr.ite ||
-    nm == ``QFnExpr.call || nm == ``QFnExpr.tt || nm == ``QFnExpr.btrue ||
-    nm == ``QFnExpr.bfalse || nm == ``QFnExpr.zero ||
-    nm == ``QEExpr.ret || nm == ``QEExpr.letE || nm == ``QEExpr.bind ||
-    nm == ``QEExpr.ite || nm == ``QEExpr.case || nm == ``QEExpr.upd ||
-    nm == ``QFnEExpr.ret || nm == ``QFnEExpr.letE || nm == ``QFnEExpr.bind ||
-    nm == ``QFnEExpr.ite || nm == ``QFnEExpr.case || nm == ``QFnEExpr.upd ||
-    nm == ``QFn.mk || nm == ``QFns.letFn || nm == ``QFns.retFn
+  match e.getAppFn with
+  | .const (.str p s) _ =>
+    if p == ``QExpr || p == ``QFnExpr then
+      s == "const" || s == "var" || s == "get" || s == "unop" || s == "binop" ||
+      s == "ite" || s == "call" || s == "tt" || s == "btrue" || s == "bfalse" || s == "zero"
+    else if p == ``QEExpr || p == ``QFnEExpr then
+      s == "ret" || s == "letE" || s == "bind" || s == "ite" || s == "case" || s == "upd"
+    else if p == ``QFns then s == "letFn" || s == "retFn"
+    else p == ``QFn && s == "mk"
   | _ => false
 
 /-- Check if `baseExpr` is `.const structTy (QType.default structTy')`. -/
@@ -622,20 +631,18 @@ private partial def delabMatchCondPats (off : Nat) : DelabM (Array (TSyntax `qpa
         let pat : TSyntax `qpat := ⟨Syntax.node .none ``qPatMask #[mkAtom "b", strStx.raw]⟩
         return #[pat]
       if let some (v, w) := extractBitVecConst? valC then
-        let wStx ← `(qbvWidth| $(Syntax.mkNumLit (toString w)):num)
+        let wStx ← delabQBvWidthNum w
         let pat ← `(qpat| $(Syntax.mkNumLit (toString v)):num#$wStx:qbvWidth)
         return #[pat]
       if valC.isAppOfArity ``BitVec.ofNat 2 then
         let wArg := valC.getArg! 0
         let vArg := valC.getArg! 1
-        let wTerm ← withNaryArg (6 + off) (withNaryArg (2 + off) (withNaryArg 0
-          (withOptions (·.setBool `pp.quartz false) delab)))
+        let wTerm ← withNaryArg (6 + off) (withNaryArg (2 + off) (withNaryArg 0 delabRawQuartz))
         let wStx ← mkQBvWidthStx wTerm wArg
         if let some vn := delabNatLit? vArg then
           let pat ← `(qpat| $(Syntax.mkNumLit (toString vn)):num#$wStx:qbvWidth)
           return #[pat]
-        let vTerm ← withNaryArg (6 + off) (withNaryArg (2 + off) (withNaryArg 1
-          (withOptions (·.setBool `pp.quartz false) delab)))
+        let vTerm ← withNaryArg (6 + off) (withNaryArg (2 + off) (withNaryArg 1 delabRawQuartz))
         return #[mkQPatBvSpliceStx vTerm wStx]
       failure
     | _ => failure
@@ -683,8 +690,7 @@ private partial def delabQExprCore : DelabM (TSyntax `qterm) := do
   if e.isAppOfArity ``QExpr.zero 3 || e.isAppOfArity ``QFnExpr.zero 2 then
     let wArg := if e.isAppOfArity ``QExpr.zero 3 then e.getArg! 2 else e.getArg! 1
     if let some w := delabNatLit? wArg then
-      let wStx ← `(qbvWidth| $(Syntax.mkNumLit (toString w)):num)
-      return ← mkQBvLitFromWidth 0 wStx
+      return ← mkQBvLitFromWidth 0 (← delabQBvWidthNum w)
     failure
   -- Determine `off`: `1` for `QExpr` (has `fn`), `0` for `QFnExpr`
   let fnName := e.getAppFn.constName?
@@ -702,21 +708,18 @@ private partial def delabQExprCore : DelabM (TSyntax `qterm) := do
         if v == 1 then return ← `(qterm| true)
         if v == 0 then return ← `(qterm| false)
     if let some (v, w) := extractBitVecConst? cExpr then
-      let wStx ← `(qbvWidth| $(Syntax.mkNumLit (toString w)):num)
-      return ← mkQBvLitFromWidth v wStx
+      return ← mkQBvLitFromWidth v (← delabQBvWidthNum w)
     -- Parametric value and/or width: `BitVec.ofNat w v`
     if cExpr.isAppOfArity ``BitVec.ofNat 2 then
       let wArg := cExpr.getArg! 0
       let vArg := cExpr.getArg! 1
-      let wTerm ← withNaryArg (2 + off) (withNaryArg 0
-        (withOptions (·.setBool `pp.quartz false) delab))
+      let wTerm ← withNaryArg (2 + off) (withNaryArg 0 delabRawQuartz)
       let wStx ← mkQBvWidthStx wTerm wArg
       if let some vn := delabNatLit? vArg then
         return ← mkQBvLitFromWidth vn wStx
-      let vTerm ← withNaryArg (2 + off) (withNaryArg 1
-        (withOptions (·.setBool `pp.quartz false) delab))
+      let vTerm ← withNaryArg (2 + off) (withNaryArg 1 delabRawQuartz)
       return mkQBvSpliceTermStx vTerm wStx
-    let cStx ← withNaryArg (2 + off) (withOptions (·.setBool `pp.quartz false) delab)
+    let cStx ← withNaryArg (2 + off) delabRawQuartz
     `(qterm| const($cStx))
   | ``QExpr.var | ``QFnExpr.var =>
     let off := if nm == ``QExpr.var then 1 else 0
@@ -732,23 +735,23 @@ private partial def delabQExprCore : DelabM (TSyntax `qterm) := do
     unless e.getAppNumArgs == 5 + off do failure
     let pExpr := e.getArg! (2 + off)
     let idxExpr := e.getArg! (4 + off)
+    let delabRec := do
+      let rRaw ← withNaryArg (3 + off) delabQExprAt
+      qParenIf (qtermPrec rRaw < 90) rRaw
     match_expr pExpr with
     | QPath.pairL inner _ =>
       unless inner.isConstOf ``QPath.hole && isZeroBitVec0 idxExpr do failure
-      let rRaw ← withNaryArg (3 + off) delabQExprAt
-      let r ← qParenIf (qtermPrec rRaw < 90) rRaw
+      let r ← delabRec
       `(qterm| $r.$(Syntax.mkNumLit "1"):num)
     | QPath.pairR _ inner =>
       unless inner.isConstOf ``QPath.hole && isZeroBitVec0 idxExpr do failure
-      let rRaw ← withNaryArg (3 + off) delabQExprAt
-      let r ← qParenIf (qtermPrec rRaw < 90) rRaw
+      let r ← delabRec
       `(qterm| $r.$(Syntax.mkNumLit "2"):num)
     | QPath.struct _ _ fname inner _ =>
       unless inner.isConstOf ``QPath.hole && isZeroBitVec0 idxExpr do failure
       let .lit (.strVal s) := fname | failure
       unless isSimpleIdentStr s do failure
-      let rRaw ← withNaryArg (3 + off) delabQExprAt
-      let r ← qParenIf (qtermPrec rRaw < 90) rRaw
+      let r ← delabRec
       let fId := mkIdent (Name.mkSimple s)
       `(qterm| $r.$fId:ident)
     | QPath.array _ inner _ =>
@@ -759,8 +762,7 @@ private partial def delabQExprCore : DelabM (TSyntax `qterm) := do
         (off == 0 && idxExpr.isAppOfArity ``QFnExpr.binop 7 &&
           (idxExpr.getArg! 4).isAppOf ``QBinop.mkPair && isZeroBitVec0 (idxExpr.getArg! 6))
       unless idxOk do failure
-      let rRaw ← withNaryArg (3 + off) delabQExprAt
-      let r ← qParenIf (qtermPrec rRaw < 90) rRaw
+      let r ← delabRec
       let iStx ← withNaryArg (4 + off) (withNaryArg (5 + off) delabQExprAt)
       `(qterm| $r[$iStx:qterm])
     | _ => failure
@@ -780,28 +782,13 @@ private partial def delabQExprCore : DelabM (TSyntax `qterm) := do
       if isEqBits then
         let aRaw ← withNaryArg (4 + off) (withNaryArg (5 + off) delabQExprAt)
         let bRaw ← withNaryArg (4 + off) (withNaryArg (6 + off) delabQExprAt)
-        let a ← qParenIf (qtermPrec aRaw ≤ 50) aRaw
-        let b ← qParenIf (qtermPrec bRaw ≤ 50) bRaw
-        return ← `(qterm| $a != $b)
+        return ← mkQInfixStx ``qNe "!=" 50 50 true true aRaw bRaw
       let aRaw ← withNaryArg (4 + off) delabQExprAt
-      let a ← qParenIf (qtermPrec aRaw < 85) aRaw
-      `(qterm| !$a)
-    | QUnop.not _ =>
-      let aRaw ← withNaryArg (4 + off) delabQExprAt
-      let a ← qParenIf (qtermPrec aRaw < 85) aRaw
-      `(qterm| ~~~$a)
-    | QUnop.opp _ =>
-      let aRaw ← withNaryArg (4 + off) delabQExprAt
-      let a ← qParenIf (qtermPrec aRaw < 85) aRaw
-      `(qterm| -$a)
-    | QUnop.left _ _ =>
-      let aRaw ← withNaryArg (4 + off) delabQExprAt
-      let a ← qParenIf (qtermPrec aRaw < 85) aRaw
-      `(qterm| inl $a)
-    | QUnop.right _ _ =>
-      let aRaw ← withNaryArg (4 + off) delabQExprAt
-      let a ← qParenIf (qtermPrec aRaw < 85) aRaw
-      `(qterm| inr $a)
+      mkQPrefixStx ``qBoolNot "!" aRaw
+    | QUnop.not _ => mkQPrefixStx ``qBitNot "~~~" (← withNaryArg (4 + off) delabQExprAt)
+    | QUnop.opp _ => mkQPrefixStx ``qNeg "-" (← withNaryArg (4 + off) delabQExprAt)
+    | QUnop.left _ _ => mkQPrefixStx ``qInl "inl" (← withNaryArg (4 + off) delabQExprAt)
+    | QUnop.right _ _ => mkQPrefixStx ``qInr "inr" (← withNaryArg (4 + off) delabQExprAt)
     | QUnop.resize signedE _ _ =>
       let mStx ← withNaryArg (3 + off) (withNaryArg 2 delab)
       let a ← withNaryArg (4 + off) delabQExprAt
@@ -841,72 +828,45 @@ private partial def delabQExprCore : DelabM (TSyntax `qterm) := do
       `(qterm| ($aRaw, $[$rest],*))
     | QBinop.app _ _ =>
       -- MSB-first: `.binop .app lo hi` prints `hi ++ lo` (right-assoc prec 65)
-      let hi ← qParenIf (qtermPrec bRaw ≤ 65) bRaw
-      let lo ← qParenIf (qtermPrec aRaw < 65) aRaw
-      `(qterm| $hi ++ $lo)
-    | QBinop.add _ =>
-      let a ← qParenIf (qtermPrec aRaw < 65) aRaw
-      let b ← qParenIf (qtermPrec bRaw ≤ 65) bRaw
-      `(qterm| $a + $b)
-    | QBinop.sub _ =>
-      let a ← qParenIf (qtermPrec aRaw < 65) aRaw
-      let b ← qParenIf (qtermPrec bRaw ≤ 65) bRaw
-      `(qterm| $a - $b)
+      mkQInfixStx ``qAppend "++" 65 65 true false bRaw aRaw
+    | QBinop.add _ => mkQInfixStx ``qAdd "+" 65 65 false true aRaw bRaw
+    | QBinop.sub _ => mkQInfixStx ``qSub "-" 65 65 false true aRaw bRaw
     | QBinop.mul nE mE zE =>
       if (← isDefEq nE mE) && (← isDefEq mE zE) then
-        let a ← qParenIf (qtermPrec aRaw < 70) aRaw
-        let b ← qParenIf (qtermPrec bRaw ≤ 70) bRaw
-        `(qterm| $a * $b)
+        mkQInfixStx ``qMul "*" 70 70 false true aRaw bRaw
       else
         let zStx ← withNaryArg (4 + off) (withNaryArg 2 delab)
         `(qterm| mul($zStx, $aRaw, $bRaw))
     | QBinop.and wE =>
       if delabNatLit? wE == some 1 then
-        let a ← qParenIf (qtermPrec aRaw ≤ 35) aRaw
-        let b ← qParenIf (qtermPrec bRaw < 35) bRaw
-        `(qterm| $a && $b)
+        mkQInfixStx ``qBoolAnd "&&" 35 35 true false aRaw bRaw
       else
-        let a ← qParenIf (qtermPrec aRaw < 60) aRaw
-        let b ← qParenIf (qtermPrec bRaw ≤ 60) bRaw
-        `(qterm| $a &&& $b)
+        mkQInfixStx ``qBitAnd "&&&" 60 60 false true aRaw bRaw
     | QBinop.or wE =>
       if delabNatLit? wE == some 1 then
-        let a ← qParenIf (qtermPrec aRaw ≤ 30) aRaw
-        let b ← qParenIf (qtermPrec bRaw < 30) bRaw
-        `(qterm| $a || $b)
+        mkQInfixStx ``qBoolOr "||" 30 30 true false aRaw bRaw
       else
-        let a ← qParenIf (qtermPrec aRaw < 55) aRaw
-        let b ← qParenIf (qtermPrec bRaw ≤ 55) bRaw
-        `(qterm| $a ||| $b)
-    | QBinop.xor _ =>
-      let a ← qParenIf (qtermPrec aRaw < 58) aRaw
-      let b ← qParenIf (qtermPrec bRaw ≤ 58) bRaw
-      `(qterm| $a ^^^ $b)
-    | QBinop.slu _ =>
-      let a ← qParenIf (qtermPrec aRaw < 75) aRaw
-      let b ← qParenIf (qtermPrec bRaw ≤ 75) bRaw
-      `(qterm| $a <<< $b)
-    | QBinop.sru _ =>
-      let a ← qParenIf (qtermPrec aRaw < 75) aRaw
-      let b ← qParenIf (qtermPrec bRaw ≤ 75) bRaw
-      `(qterm| $a >>> $b)
-    | QBinop.srs _ =>
-      let a ← qParenIf (qtermPrec aRaw < 75) aRaw
-      let b ← qParenIf (qtermPrec bRaw ≤ 75) bRaw
-      `(qterm| $a .>>> $b)
-    | QBinop.eqBits _ =>
-      let a ← qParenIf (qtermPrec aRaw ≤ 50) aRaw
-      let b ← qParenIf (qtermPrec bRaw ≤ 50) bRaw
-      `(qterm| $a == $b)
+        mkQInfixStx ``qBitOr "|||" 55 55 false true aRaw bRaw
+    | QBinop.xor _ => mkQInfixStx ``qBitXor "^^^" 58 58 false true aRaw bRaw
+    | QBinop.slu _ => mkQInfixStx ``qShl "<<<" 75 75 false true aRaw bRaw
+    | QBinop.sru _ => mkQInfixStx ``qShr ">>>" 75 75 false true aRaw bRaw
+    | QBinop.srs _ => mkQInfixStx ``qSrs ".>>>" 75 75 false true aRaw bRaw
+    | QBinop.eqBits _ => mkQInfixStx ``qEq "==" 50 50 true true aRaw bRaw
     | QBinop.compare signedE cmpE _ =>
-      let a ← qParenIf (qtermPrec aRaw ≤ 50) aRaw
-      let b ← qParenIf (qtermPrec bRaw ≤ 50) bRaw
       let signed := signedE.isConstOf ``Bool.true
       match cmpE.constName? with
-      | some ``QCompare.lt => if signed then `(qterm| $a .< $b) else `(qterm| $a < $b)
-      | some ``QCompare.le => if signed then `(qterm| $a .<= $b) else `(qterm| $a <= $b)
-      | some ``QCompare.gt => if signed then `(qterm| $a .> $b) else `(qterm| $a > $b)
-      | some ``QCompare.ge => if signed then `(qterm| $a .>= $b) else `(qterm| $a >= $b)
+      | some ``QCompare.lt =>
+        mkQInfixStx (if signed then ``qSlt else ``qLt) (if signed then ".<" else "<")
+          50 50 true true aRaw bRaw
+      | some ``QCompare.le =>
+        mkQInfixStx (if signed then ``qSle else ``qLe) (if signed then ".<=" else "<=")
+          50 50 true true aRaw bRaw
+      | some ``QCompare.gt =>
+        mkQInfixStx (if signed then ``qSgt else ``qGt) (if signed then ".>" else ">")
+          50 50 true true aRaw bRaw
+      | some ``QCompare.ge =>
+        mkQInfixStx (if signed then ``qSge else ``qGe) (if signed then ".>=" else ">=")
+          50 50 true true aRaw bRaw
       | _ => failure
     | _ => failure
   | ``QExpr.ite | ``QFnExpr.ite =>
@@ -921,7 +881,7 @@ private partial def delabQExprCore : DelabM (TSyntax `qterm) := do
   | ``QExpr.call | ``QFnExpr.call =>
     let off := if nm == ``QExpr.call then 1 else 0
     unless e.getAppNumArgs == 5 + off do failure
-    let fStx ← withNaryArg (3 + off) (withOptions (·.setBool `pp.quartz false) delab)
+    let fStx ← withNaryArg (3 + off) delabRawQuartz
     let argStx ← withNaryArg (4 + off) delabQExprAt
     let argCall ← `(qcallArg| $argStx:qterm)
     if fStx.raw.isIdent then
@@ -1006,7 +966,7 @@ private partial def tryDelabBindStructChain (off : Nat) :
   if let some structTy := extractDefaultStructConst? off baseExpr then
     if ← coversAllStructFields structTy allAssigns then
       let tyStx ← withNaryArg (4 + off) (withNaryArg (4 + off) (withNaryArg (1 + off)
-        (withOptions (·.setBool `pp.quartz false) delab)))
+        delabRawQuartz))
       return some (← `(qterm| { $[$assignStxs],* : $tyStx }))
   let baseStx ← withNaryArg (4 + off) (withNaryArg (4 + off) delabQExprAt)
   return some (← `(qterm| { $baseStx with $[$assignStxs],* }))
@@ -1066,8 +1026,7 @@ private partial def delabQEExprCore : DelabM (TSyntax `qterm) := do
       let v ← withNaryArg (5 + off) delabQExprAt
       if let some structTy := extractDefaultStructConst? off baseExpr then
         if ← coversAllStructFields structTy #[(fields, v)] then
-          let tyStx ← withNaryArg (4 + off) (withNaryArg (1 + off)
-            (withOptions (·.setBool `pp.quartz false) delab))
+          let tyStx ← withNaryArg (4 + off) (withNaryArg (1 + off) delabRawQuartz)
           let fId := mkDottedIdent fields
           let assign ← `(qfieldAssign| $fId:ident := $v)
           return ← `(qterm| { $assign : $tyStx })
@@ -1105,8 +1064,8 @@ private partial def delabQFnsCore : DelabM (TSyntax `qterm) := do
     let argHintE := e.getArg! 7
     let fnHint? := match fnHintE with | .lit (.strVal s) => some s | _ => none
     let argHint? := match argHintE with | .lit (.strVal s) => some s | _ => none
-    let faStx ← withNaryArg 4 (withOptions (·.setBool `pp.quartz false) delab)
-    let fbStx ← withNaryArg 5 (withOptions (·.setBool `pp.quartz false) delab)
+    let faStx ← withNaryArg 4 delabRawQuartz
+    let fbStx ← withNaryArg 5 delabRawQuartz
     let (xId, bodyRaw) ← delabBinderWithName 8 argHint? delabQEExprAt
     let body ← qParenIf (endsWithLet bodyRaw.raw) bodyRaw
     let (fId, contStx) ← delabBinderWithName 9 fnHint? delabQFnsAt
@@ -1132,15 +1091,11 @@ private partial def delabQFnsCore : DelabM (TSyntax `qterm) := do
       if isSimpleIdentStr s then
         let fnId := mkIdent (Name.mkSimple s)
         return ← `(qterm| fn $fnId:ident($xId:ident) := $body)
-      let fnTerm ← withNaryArg 4 (withOptions (·.setBool `pp.quartz false) delab)
-      return ⟨Syntax.node .none ``qRetFnDyn
-        #[mkAtom "fn", mkAtom "$", mkAtom "(", fnTerm.raw, mkAtom ")",
-          mkAtom "(", xId.raw, mkNullNode, mkAtom ")", mkNullNode, mkAtom ":=", body.raw]⟩
+      let fnTerm ← withNaryArg 4 delabRawQuartz
+      return mkQRetFnDynStx fnTerm xId body
     | _ =>
-      let fnTerm ← withNaryArg 4 (withOptions (·.setBool `pp.quartz false) delab)
-      return ⟨Syntax.node .none ``qRetFnDyn
-        #[mkAtom "fn", mkAtom "$", mkAtom "(", fnTerm.raw, mkAtom ")",
-          mkAtom "(", xId.raw, mkNullNode, mkAtom ")", mkNullNode, mkAtom ":=", body.raw]⟩
+      let fnTerm ← withNaryArg 4 delabRawQuartz
+      return mkQRetFnDynStx fnTerm xId body
   | _ => failure
 
 end
@@ -1153,7 +1108,7 @@ end
   app_delab QFnExpr.unop, app_delab QFnExpr.binop, app_delab QFnExpr.ite,
   app_delab QFnExpr.call, app_delab QFnExpr.tt, app_delab QFnExpr.btrue,
   app_delab QFnExpr.bfalse, app_delab QFnExpr.zero]
-def delabQExprTerm : Delab := do
+public def delabQExprTerm : Delab := do
   unless ← ppQuartzEnabled do failure
   let s ← delabQExprCore
   let qt ← `(quartzTerm| (quartz| $s))
@@ -1163,14 +1118,14 @@ def delabQExprTerm : Delab := do
   app_delab QEExpr.ite, app_delab QEExpr.case, app_delab QEExpr.upd,
   app_delab QFnEExpr.ret, app_delab QFnEExpr.letE, app_delab QFnEExpr.bind,
   app_delab QFnEExpr.ite, app_delab QFnEExpr.case, app_delab QFnEExpr.upd]
-def delabQEExprTerm : Delab := do
+public def delabQEExprTerm : Delab := do
   unless ← ppQuartzEnabled do failure
   let s ← delabQEExprCore
   let qt ← `(quartzTerm| (quartz| $s))
   annotateTermInfo ⟨qt.raw⟩
 
 @[app_delab QFn.mk]
-def delabQFnTerm : Delab := do
+public def delabQFnTerm : Delab := do
   unless ← ppQuartzEnabled do failure
   let e ← getExpr
   unless e.isAppOfArity ``QFn.mk 4 do failure
@@ -1180,7 +1135,7 @@ def delabQFnTerm : Delab := do
   annotateTermInfo ⟨qt.raw⟩
 
 @[app_delab QFns.letFn, app_delab QFns.retFn]
-def delabQFnsTerm : Delab := do
+public def delabQFnsTerm : Delab := do
   unless ← ppQuartzEnabled do failure
   let s ← delabQFnsCore
   let qt ← `(quartzTerm| (quartz| $s))
