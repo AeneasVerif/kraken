@@ -55,12 +55,10 @@ def Effects.run {Data : Type} (h : UInt64) : Effects Data → Except String (Mac
   | .nonmem_store _ addr _ _ => .error s!"Store at unmapped address {repr addr}"
   | @Effects.undefined _ _ t cont => (cont (t.from_hash h)).run h
 
-def Effects.eval {Data : Type} (h : UInt64) (sawUndef : Bool := false) :
-    Effects Data → Option (Data × Bool)
-  | .done st => some (st.data, sawUndef)
+def Effects.deterministic {Data : Type} : Effects Data → Bool
+  | @Effects.undefined _ _ _ _ => false
   | .require_read_access _ ok | .require_write_access _ ok | .require_exec_access _ ok =>
-    (ok ()).eval h sawUndef
-  | @Effects.undefined _ _ t cont => (cont (t.from_hash h)).eval h true
-  | _ => none
+    (ok ()).deterministic
+  | _ => true
 
 end Kraken

@@ -156,7 +156,9 @@ def fuzzConfig : FuzzConfig MachineData StatusFlags StateSummary where
     let exe := prog.fakeLayout
     let := exe.labels
     return exe.withAddresses.map fun d : Kraken.Addressable Directive =>
-      { d with directive := fun s p h => (d.directive.interp s p (fun s => .done ⟨s, p.upper⟩) (fun _ _ => .unimplemented "jump")).eval h }
+      { d with directive := fun s p h =>
+          let e := d.directive.interp s p (fun s => .done ⟨s, p.upper⟩) (fun _ _ => .unimplemented "jump")
+          (e.run h).toOption.map fun st => (st.data, e.deterministic) }
   summarize := summarize
   genInstr := Kraken.X64.ATT.instr <$> gen
   runAssembler path := IO.Process.output { cmd := "as", args := #["-march=+noapx_f+noavx512f", "-o", "/dev/null", path.toString] }
