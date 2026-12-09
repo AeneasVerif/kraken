@@ -5,6 +5,7 @@ public import LeanQbe.T.Arm64.IselLemmas1
 public import LeanQbe.T.Arm64.IselCorePure
 public import LeanQbe.T.Arm64.FrameLemmas
 public import Kraken.AArch64.Neon
+import LeanQbe.T.IselVecBytesKit
 
 /-!
 # AArch64 NEON Vector Target Verification — Part 1
@@ -24,8 +25,6 @@ public import Kraken.AArch64.Neon
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Arm64
 
 open Std Std.ExtHashMap
@@ -33,24 +32,32 @@ open LeanQbe.T
 
 /-! ## 1. Bank Invariants & Slot-Width Classification -/
 
-theorem armVec_disj : ∀ r ∈ armVecScratch,
-    r ∉ armVecAllocatable ∧ r ∉ armVecArgRegs ∧ r ∉ armVecRetRegs := by
-  intro r hr
-  simp only [armVecScratch, List.mem_cons, List.not_mem_nil, or_false] at hr
-  rcases hr with rfl | rfl <;>
-    simp [armVecAllocatable, armVecArgRegs, armVecRetRegs]
+private theorem not_mem_of_all_ne {xs ys : List VReg}
+    (h : xs.all (fun x => ys.all (fun y => x != y)) = true) {v : VReg} (hv : v ∈ xs) :
+    v ∉ ys := by
+  intro hvy
+  have h1 := List.all_eq_true.mp (List.all_eq_true.mp h v hv) v hvy
+  have : (v != v) = false := by cases v <;> rfl
+  rw [this] at h1; cases h1
 
-theorem armVec_calleeSaved_disj : ∀ v ∈ armVecCalleeSaved,
-    v ∉ armVecAllocatable ∧ v ∉ armVecScratch ∧ v ∉ armVecArgRegs ∧ v ∉ armVecRetRegs := by
-  intro v hv
-  simp only [armVecCalleeSaved, List.mem_cons, List.not_mem_nil, or_false] at hv
-  rcases hv with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    simp [armVecAllocatable, armVecScratch, armVecArgRegs, armVecRetRegs]
+public theorem armVec_disj : ∀ r ∈ armVecScratch,
+    r ∉ armVecAllocatable ∧ r ∉ armVecArgRegs ∧ r ∉ armVecRetRegs := fun _ hr =>
+  ⟨not_mem_of_all_ne (by decide) hr,
+   not_mem_of_all_ne (by decide) hr,
+   not_mem_of_all_ne (by decide) hr⟩
 
-theorem armVecArgRegs_nodup : armVecArgRegs.Nodup := by decide
-theorem armVecRetRegs_nodup : armVecRetRegs.Nodup := by decide
+public theorem armVec_calleeSaved_disj : ∀ v ∈ armVecCalleeSaved,
+    v ∉ armVecAllocatable ∧ v ∉ armVecScratch ∧ v ∉ armVecArgRegs ∧ v ∉ armVecRetRegs :=
+  fun _ hv =>
+    ⟨not_mem_of_all_ne (by decide) hv,
+     not_mem_of_all_ne (by decide) hv,
+     not_mem_of_all_ne (by decide) hv,
+     not_mem_of_all_ne (by decide) hv⟩
 
-theorem armAbiVec_slot : ∀ t, armIsAbiVec t = true → (armVecSlotWidth t).isSome = true := by
+public theorem armVecArgRegs_nodup : armVecArgRegs.Nodup := by decide
+public theorem armVecRetRegs_nodup : armVecRetRegs.Nodup := by decide
+
+public theorem armAbiVec_slot : ∀ t, armIsAbiVec t = true → (armVecSlotWidth t).isSome = true := by
   intro t ht
   cases t with
   | pair a b =>
@@ -61,15 +68,15 @@ theorem armAbiVec_slot : ∀ t, armIsAbiVec t = true → (armVecSlotWidth t).isS
   | bool | bits _ | float _ =>
     dsimp only [armIsAbiVec, armIs128Vec] at ht; cases ht
 
-theorem ne_of_not_mem_armVecScratch {r : VReg} (hr : r ∉ armVecScratch) :
+public theorem ne_of_not_mem_armVecScratch {r : VReg} (hr : r ∉ armVecScratch) :
     r ≠ .V30 ∧ r ≠ .V31 := by
   simp only [armVecScratch, List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
   exact hr
 
-theorem armVRegOfIdx?_armVRegIdx (v : VReg) : armVRegOfIdx? (armVRegIdx v) = some v := by
+public theorem armVRegOfIdx?_armVRegIdx (v : VReg) : armVRegOfIdx? (armVRegIdx v) = some v := by
   cases v <;> rfl
 
-theorem armVRegIdx_lt32 (v : VReg) : armVRegIdx v < 32 := by
+public theorem armVRegIdx_lt32 (v : VReg) : armVRegIdx v < 32 := by
   cases v <;> decide
 
 private theorem armIsI32Vec_bits {n : Nat} : armIsI32Vec (.bits n) = (n == 32) := by
@@ -88,18 +95,9 @@ private theorem armIsI64Vec_bits {n : Nat} : armIsI64Vec (.bits n) = (n == 64) :
     dsimp only
     rw [dite_eq_right (fun h => absurd h hn)]
 
-private theorem vecPred_size_bytes (P : Ty → Bool)
-    (hleaf : ∀ t, P t = true → (∀ a b, t ≠ .pair a b) → 8 * t.bytes = t.size)
-    (hpair : ∀ a b, P (.pair a b) = true → a = b ∧ P a = true) :
-    ∀ t, P t = true → 8 * t.bytes = t.size
-  | .pair a b, h => by
-    obtain ⟨rfl, ha⟩ := hpair a b h
-    have := vecPred_size_bytes P hleaf hpair a ha
-    simp only [Ty.size, Ty.bytes] at this ⊢; omega
-  | .bool, h | .bits _, h | .float _, h => hleaf _ h (by simp)
-
-theorem armIsI32Vec_size_bytes {t : Ty} (h : armIsI32Vec t = true) : 8 * t.bytes = t.size :=
-  vecPred_size_bytes armIsI32Vec (fun u hu hnp => by
+public theorem armIsI32Vec_size_bytes {t : Ty} (h : armIsI32Vec t = true) :
+    8 * t.bytes = t.size :=
+  LeanQbe.T.vecPred_size_bytes armIsI32Vec (fun u hu hnp => by
     cases u with
     | bool | float _ => dsimp only [armIsI32Vec] at hu; cases hu
     | pair a b => exact absurd rfl (hnp a b)
@@ -113,8 +111,9 @@ theorem armIsI32Vec_size_bytes {t : Ty} (h : armIsI32Vec t = true) : 8 * t.bytes
       exact hab)
     t h
 
-theorem armIsI64Vec_size_bytes {t : Ty} (h : armIsI64Vec t = true) : 8 * t.bytes = t.size :=
-  vecPred_size_bytes armIsI64Vec (fun u hu hnp => by
+public theorem armIsI64Vec_size_bytes {t : Ty} (h : armIsI64Vec t = true) :
+    8 * t.bytes = t.size :=
+  LeanQbe.T.vecPred_size_bytes armIsI64Vec (fun u hu hnp => by
     cases u with
     | bool | float _ => dsimp only [armIsI64Vec] at hu; cases hu
     | pair a b => exact absurd rfl (hnp a b)
@@ -128,23 +127,26 @@ theorem armIsI64Vec_size_bytes {t : Ty} (h : armIsI64Vec t = true) : 8 * t.bytes
       exact hab)
     t h
 
-theorem armIsVecBits_size_bytes {t : Ty} (h : armIsVecBits t = true) : 8 * t.bytes = t.size := by
+public theorem armIsVecBits_size_bytes {t : Ty} (h : armIsVecBits t = true) :
+    8 * t.bytes = t.size := by
   rcases Bool.or_eq_true_iff.mp h with h1 | h2
   · exact armIsI32Vec_size_bytes h1
   · exact armIsI64Vec_size_bytes h2
 
-theorem armVecSlotWidth_bits_eq {t : Ty} {w : SlotWidth} (hw : armVecSlotWidth t = some w) :
+public theorem armVecSlotWidth_bits_eq {t : Ty} {w : SlotWidth} (hw : armVecSlotWidth t = some w) :
     w.bits = t.size := by
   cases t with
   | pair a b =>
     dsimp only [armVecSlotWidth] at hw
     cases hb : armIsVecBits (.pair a b)
-    · simp [hb] at hw
-    · simp only [hb, ↓reduceIte] at hw
-      split at hw <;> first | (cases hw; simp_all [SlotWidth.bits]) | cases hw
+    · rw [hb] at hw; cases hw
+    · rw [hb] at hw
+      cases h64 : ((Ty.pair a b).size == 64) <;> cases h128 : ((Ty.pair a b).size == 128) <;>
+        cases h256 : ((Ty.pair a b).size == 256) <;> cases h512 : ((Ty.pair a b).size == 512) <;>
+        simp_all [SlotWidth.bits] <;> (cases hw; rfl)
   | bool | bits _ | float _ => cases hw
 
-theorem armVecSlotWidth_bytes {t : Ty} {w : SlotWidth} (hw : armVecSlotWidth t = some w) :
+public theorem armVecSlotWidth_bytes {t : Ty} {w : SlotWidth} (hw : armVecSlotWidth t = some w) :
     t.bytes = 8 * w.slots := by
   cases t with
   | pair a b =>
@@ -157,7 +159,7 @@ theorem armVecSlotWidth_bytes {t : Ty} {w : SlotWidth} (hw : armVecSlotWidth t =
     omega
   | bool | bits _ | float _ => cases hw
 
-theorem armIs128Vec_size {t : Ty} (h : armIs128Vec t = true) : t.size = 128 := by
+public theorem armIs128Vec_size {t : Ty} (h : armIs128Vec t = true) : t.size = 128 := by
   cases t with
   | pair a b =>
     dsimp only [armIs128Vec] at h
@@ -165,7 +167,7 @@ theorem armIs128Vec_size {t : Ty} (h : armIs128Vec t = true) : t.size = 128 := b
     exact h.2
   | bool | bits _ | float _ => dsimp only [armIs128Vec] at h; cases h
 
-theorem armIs128Vec_bytes {t : Ty} (h : armIs128Vec t = true) : t.bytes = 16 := by
+public theorem armIs128Vec_bytes {t : Ty} (h : armIs128Vec t = true) : t.bytes = 16 := by
   cases t with
   | pair a b =>
     dsimp only [armIs128Vec] at h
@@ -174,7 +176,10 @@ theorem armIs128Vec_bytes {t : Ty} (h : armIs128Vec t = true) : t.bytes = 16 := 
     omega
   | bool | bits _ | float _ => dsimp only [armIs128Vec] at h; cases h
 
-theorem bytes8ToU64_u64ToBytes8 (x : BitVec 64) :
+private theorem step_byte (n p : Nat) : n / p % 256 + 256 * (n / (256 * p)) = n / p := by
+  rw [Nat.mul_comm 256 p, ← Nat.div_div_eq_div_mul, Nat.add_comm, Nat.div_add_mod]
+
+public theorem bytes8ToU64_u64ToBytes8 (x : BitVec 64) :
     match u64ToBytes8 x with
     | [b0, b1, b2, b3, b4, b5, b6, b7] => bytes8ToU64 b0 b1 b2 b3 b4 b5 b6 b7 = x
     | _ => False := by
@@ -183,41 +188,80 @@ theorem bytes8ToU64_u64ToBytes8 (x : BitVec 64) :
   have hx : x.toNat < 2 ^ 64 := x.isLt
   have hu : ∀ n : Nat, (UInt8.ofNat n).toNat = n % 256 := fun n => by
     change (BitVec.ofNat 8 n).toNat = n % 256; simp
-  simp only [BitVec.toNat_ofNat, hu]
-  omega
+  simp only [BitVec.toNat_ofNat, hu, Nat.mod_mod]
+  have h7 : (x.toNat / 72057594037927936) % 256 = x.toNat / 72057594037927936 :=
+    Nat.mod_eq_of_lt (Nat.div_lt_of_lt_mul hx)
+  rw [h7, step_byte x.toNat 281474976710656, step_byte x.toNat 1099511627776,
+    step_byte x.toNat 4294967296, step_byte x.toNat 16777216, step_byte x.toNat 65536,
+    step_byte x.toNat 256, Nat.add_comm, Nat.div_add_mod, Nat.mod_eq_of_lt hx]
 
-theorem decodeArmWideSentinel_encode (ws : ArmWideSentinel) :
+private theorem u8_toNat_armVRegIdx (v : VReg) :
+    (UInt8.ofNat (armVRegIdx v)).toNat = armVRegIdx v := by
+  have := armVRegIdx_lt32 v
+  change (BitVec.ofNat 8 (armVRegIdx v)).toNat = _
+  rw [BitVec.toNat_ofNat]
+  exact Nat.mod_eq_of_lt (Nat.lt_trans this (by decide))
+
+private theorem decode_vmov_raw (d s : UInt8) :
+    decodeArmWideSentinel (ByteArray.mk #[0xAE, 0x51, 0x4E, 0x01, 0x00, d, s, 0x00]) =
+      (do
+        let vd ← armVRegOfIdx? d.toNat
+        let vs ← armVRegOfIdx? s.toNat
+        some (.vmov vd vs)) := rfl
+
+private theorem decode_vslotSt_raw (is512 : Bool) (r b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) :
+    decodeArmWideSentinel (ByteArray.mk (#[0xAE, 0x51, 0x4E, 0x02,
+      if is512 then 1 else 0, r, 0x00, 0x00] ++ [b0, b1, b2, b3, b4, b5, b6, b7].toArray)) =
+        (do
+          let vr ← armVRegOfIdx? r.toNat
+          some (.vslotSt is512 (bytes8ToU64 b0 b1 b2 b3 b4 b5 b6 b7) vr)) := by
+  cases is512 <;> rfl
+
+private theorem decode_vslotLd_raw (is512 : Bool) (d b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) :
+    decodeArmWideSentinel (ByteArray.mk (#[0xAE, 0x51, 0x4E, 0x03,
+      if is512 then 1 else 0, d, 0x00, 0x00] ++ [b0, b1, b2, b3, b4, b5, b6, b7].toArray)) =
+        (do
+          let vd ← armVRegOfIdx? d.toNat
+          some (.vslotLd is512 vd (bytes8ToU64 b0 b1 b2 b3 b4 b5 b6 b7))) := by
+  cases is512 <;> rfl
+
+public theorem decodeArmWideSentinel_encode (ws : ArmWideSentinel) :
     decodeArmWideSentinel (encodeArmWideSentinel ws) = some ws := by
   cases ws with
   | vmov vd vs =>
-    have hd : (UInt8.ofNat (armVRegIdx vd)).toNat = armVRegIdx vd := by
-      have := armVRegIdx_lt32 vd
-      change (BitVec.ofNat 8 (armVRegIdx vd)).toNat = _; simp; omega
-    have hs : (UInt8.ofNat (armVRegIdx vs)).toNat = armVRegIdx vs := by
-      have := armVRegIdx_lt32 vs
-      change (BitVec.ofNat 8 (armVRegIdx vs)).toNat = _; simp; omega
-    dsimp only [encodeArmWideSentinel, decodeArmWideSentinel]
-    simp [hd, hs, armVRegOfIdx?_armVRegIdx]
+    change decodeArmWideSentinel (ByteArray.mk #[0xAE, 0x51, 0x4E, 0x01, 0x00,
+      UInt8.ofNat (armVRegIdx vd), UInt8.ofNat (armVRegIdx vs), 0x00]) = _
+    rw [decode_vmov_raw, u8_toNat_armVRegIdx, u8_toNat_armVRegIdx,
+      armVRegOfIdx?_armVRegIdx, armVRegOfIdx?_armVRegIdx]
+    rfl
   | vslotSt is512 off vr =>
-    have hr : (UInt8.ofNat (armVRegIdx vr)).toNat = armVRegIdx vr := by
-      have := armVRegIdx_lt32 vr
-      change (BitVec.ofNat 8 (armVRegIdx vr)).toNat = _; simp; omega
     have hb := bytes8ToU64_u64ToBytes8 off
-    dsimp only [u64ToBytes8] at hb
-    cases is512 <;> (
-      dsimp only [encodeArmWideSentinel, decodeArmWideSentinel, u64ToBytes8]
-      simp [hr, armVRegOfIdx?_armVRegIdx, hb])
+    change bytes8ToU64 _ _ _ _ _ _ _ _ = off at hb
+    change decodeArmWideSentinel (ByteArray.mk (#[0xAE, 0x51, 0x4E, 0x02,
+      if is512 then 1 else 0, UInt8.ofNat (armVRegIdx vr), 0x00, 0x00] ++
+        [UInt8.ofNat (off.toNat % 256), UInt8.ofNat ((off.toNat / 256) % 256),
+         UInt8.ofNat ((off.toNat / 65536) % 256), UInt8.ofNat ((off.toNat / 16777216) % 256),
+         UInt8.ofNat ((off.toNat / 4294967296) % 256),
+         UInt8.ofNat ((off.toNat / 1099511627776) % 256),
+         UInt8.ofNat ((off.toNat / 281474976710656) % 256),
+         UInt8.ofNat ((off.toNat / 72057594037927936) % 256)].toArray)) = _
+    rw [decode_vslotSt_raw, u8_toNat_armVRegIdx, armVRegOfIdx?_armVRegIdx, hb]
+    rfl
   | vslotLd is512 vd off =>
-    have hd : (UInt8.ofNat (armVRegIdx vd)).toNat = armVRegIdx vd := by
-      have := armVRegIdx_lt32 vd
-      change (BitVec.ofNat 8 (armVRegIdx vd)).toNat = _; simp; omega
     have hb := bytes8ToU64_u64ToBytes8 off
-    dsimp only [u64ToBytes8] at hb
-    cases is512 <;> (
-      dsimp only [encodeArmWideSentinel, decodeArmWideSentinel, u64ToBytes8]
-      simp [hd, armVRegOfIdx?_armVRegIdx, hb])
+    change bytes8ToU64 _ _ _ _ _ _ _ _ = off at hb
+    change decodeArmWideSentinel (ByteArray.mk (#[0xAE, 0x51, 0x4E, 0x03,
+      if is512 then 1 else 0, UInt8.ofNat (armVRegIdx vd), 0x00, 0x00] ++
+        [UInt8.ofNat (off.toNat % 256), UInt8.ofNat ((off.toNat / 256) % 256),
+         UInt8.ofNat ((off.toNat / 65536) % 256), UInt8.ofNat ((off.toNat / 16777216) % 256),
+         UInt8.ofNat ((off.toNat / 4294967296) % 256),
+         UInt8.ofNat ((off.toNat / 1099511627776) % 256),
+         UInt8.ofNat ((off.toNat / 281474976710656) % 256),
+         UInt8.ofNat ((off.toNat / 72057594037927936) % 256)].toArray)) = _
+    rw [decode_vslotLd_raw, u8_toNat_armVRegIdx, armVRegOfIdx?_armVRegIdx, hb]
+    rfl
 
-theorem encodeArmWideSentinel_size_pos (ws : ArmWideSentinel) :
+public theorem encodeArmWideSentinel_size_pos (ws : ArmWideSentinel) :
     0 < (encodeArmWideSentinel ws).size := by
   cases ws with
   | vmov _ _ => dsimp only [encodeArmWideSentinel, ByteArray.size]; simp
@@ -227,11 +271,11 @@ theorem encodeArmWideSentinel_size_pos (ws : ArmWideSentinel) :
 /-! ## 2. `maskOutsideHost` & `DirPreserves` Lifting Engine -/
 
 /-- True iff `d` is NOT a `.NEON` instruction (so executing `d` leaves `s.vregs` unchanged). -/
-@[expose] def isNonNeonDir : Directive → Bool
+@[expose] public def isNonNeonDir : Directive → Bool
   | .instr ⟨_, .NEON _⟩ => false
   | _ => true
 
-theorem isNonNeonDir_of_isPureDir {d : Directive} (h : isPureDir d = true) :
+public theorem isNonNeonDir_of_isPureDir {d : Directive} (h : isPureDir d = true) :
     isNonNeonDir d = true := by
   cases d with
   | instr i =>
@@ -242,7 +286,7 @@ theorem isNonNeonDir_of_isPureDir {d : Directive} (h : isPureDir d = true) :
   | label _ | byteArray _ | word _ _ => rfl
 
 /-- Directive `d` preserves a state relation `Inv` across every `next` and `jmp` continuation. -/
-@[expose] def DirPreserves (Inv : MachineData → MachineData → Prop) (d : Directive) : Prop :=
+@[expose] public def DirPreserves (Inv : MachineData → MachineData → Prop) (d : Directive) : Prop :=
   ∀ [Labels] (s : MachineData) (p : Std.Rco Int64)
     (next1 next2 : MachineData → Effects) (jmp1 jmp2 : Int64 → MachineData → Effects)
     (P1 P2 : MachineState → Prop),
@@ -250,7 +294,7 @@ theorem isNonNeonDir_of_isPureDir {d : Directive} (h : isPureDir d = true) :
     (∀ a s', Inv s s' → (jmp1 a s').All P1 → (jmp2 a s').All P2) →
     (d.interp s p next1 jmp1).All P1 → (d.interp s p next2 jmp2).All P2
 
-theorem effects_all_mono {P1 P2 : MachineState → Prop} (h12 : ∀ st, P1 st → P2 st) :
+public theorem effects_all_mono {P1 P2 : MachineState → Prop} (h12 : ∀ st, P1 st → P2 st) :
     ∀ (e : Effects), e.All P1 → e.All P2
   | .done st, h => h12 st h
   | .unimplemented _, h => False.elim h
@@ -262,7 +306,7 @@ theorem effects_all_mono {P1 P2 : MachineState → Prop} (h12 : ∀ st, P1 st �
   | .require_write_access _ _ k, h => effects_all_mono h12 (k ()) h
   | .require_exec_access _ k, h => effects_all_mono h12 (k ()) h
 
-theorem load_all_inv {s : MachineData} {addr : BitVec 64} {w : MemWidth}
+public theorem load_all_inv {s : MachineData} {addr : BitVec 64} {w : MemWidth}
     {r1 r2 : w.type → MachineData → Effects} {P1 P2 : MachineState → Prop}
     (h : (s.load addr w r1).All P1) (hr : ∀ v, (r1 v s).All P1 → (r2 v s).All P2) :
     (s.load addr w r2).All P2 := by
@@ -271,7 +315,7 @@ theorem load_all_inv {s : MachineData} {addr : BitVec 64} {w : MemWidth}
   | none => rw [hl] at h; exact False.elim h
   | some i => rw [hl] at h; exact hr (.ofInt w.bits i) h
 
-theorem store_all_inv {s : MachineData} {addr : BitVec 64} {w : MemWidth} {v : w.type}
+public theorem store_all_inv {s : MachineData} {addr : BitVec 64} {w : MemWidth} {v : w.type}
     {r1 r2 : MachineData → Effects} {P1 P2 : MachineState → Prop}
     (h : (s.store addr v r1).All P1)
     (hr : (r1 { s with dmem := Mem.storeInt s.dmem addr w.bytes v.toInt }).All P1 →
@@ -282,7 +326,15 @@ theorem store_all_inv {s : MachineData} {addr : BitVec 64} {w : MemWidth} {v : w
   | none => rw [hl] at h; exact False.elim h
   | some _ => rw [hl] at h; exact hr h
 
-theorem checkSP_all_inv {m : AddrExpr} {s : MachineData} {k1 k2 : Unit → Effects}
+private theorem of_ite_all {p : Prop} [Decidable p] {t1 t2 f1 f2 : Effects}
+    {P1 P2 : MachineState → Prop} (h : (if p then t1 else f1).All P1)
+    (ht : p → t1.All P1 → t2.All P2) (hf : ¬p → f1.All P1 → f2.All P2) :
+    (if p then t2 else f2).All P2 := by
+  by_cases hp : p
+  · simp only [hp, ↓reduceIte] at h ⊢; exact ht hp h
+  · simp only [hp, ↓reduceIte] at h ⊢; exact hf hp h
+
+public theorem checkSP_all_inv {m : AddrExpr} {s : MachineData} {k1 k2 : Unit → Effects}
     {P1 P2 : MachineState → Prop}
     (h : (m.checkSPAlignment s k1).All P1) (hk : (k1 ()).All P1 → (k2 ()).All P2) :
     (m.checkSPAlignment s k2).All P2 := by
@@ -291,12 +343,10 @@ theorem checkSP_all_inv {m : AddrExpr} {s : MachineData} {k1 k2 : Unit → Effec
   cases x with
   | SP =>
     dsimp only [AddrExpr.checkSPAlignment] at h ⊢
-    split at h
-    · simp [Effects.All] at h
-    · rename_i hsp; simp only [hsp]; exact hk h
+    exact of_ite_all h (fun _ ht => by simp [Effects.All] at ht) (fun _ hf => hk hf)
   | reg _ => exact hk h
 
-theorem unscaled_checkSP_all_inv {m : UnscaledAddrExpr} {s : MachineData}
+public theorem unscaled_checkSP_all_inv {m : UnscaledAddrExpr} {s : MachineData}
     {k1 k2 : Unit → Effects} {P1 P2 : MachineState → Prop}
     (h : (m.checkSPAlignment s k1).All P1) (hk : (k1 ()).All P1 → (k2 ()).All P2) :
     (m.checkSPAlignment s k2).All P2 := by
@@ -305,9 +355,7 @@ theorem unscaled_checkSP_all_inv {m : UnscaledAddrExpr} {s : MachineData}
   cases x with
   | SP =>
     dsimp only [UnscaledAddrExpr.checkSPAlignment] at h ⊢
-    split at h
-    · simp [Effects.All] at h
-    · rename_i hsp; simp only [hsp]; exact hk h
+    exact of_ite_all h (fun _ ht => by simp [Effects.All] at ht) (fun _ hf => hk hf)
   | reg _ => exact hk h
 
 private theorem addrExpr_eval_vregs [Labels] (m : AddrExpr) (s : MachineData) (p : Std.Rco Int64) :
@@ -321,7 +369,7 @@ private theorem addrExpr_eval_vregs [Labels] (m : AddrExpr) (s : MachineData) (p
     | none => rfl
     | some ix => cases ix <;> rfl
 
-theorem addrExpr_interpLoad_vregs [Labels] {w : MemWidth} (m : AddrExpr) (s : MachineData)
+public theorem addrExpr_interpLoad_vregs [Labels] {w : MemWidth} (m : AddrExpr) (s : MachineData)
     (p : Std.Rco Int64) {r1 r2 : w.type → MachineData → Effects} {P1 P2 : MachineState → Prop}
     (h : (m.interpLoad (w := w) s p r1).All P1)
     (hr : ∀ v s', s'.vregs = s.vregs → (r1 v s').All P1 → (r2 v s').All P2) :
@@ -330,7 +378,7 @@ theorem addrExpr_interpLoad_vregs [Labels] {w : MemWidth} (m : AddrExpr) (s : Ma
   refine checkSP_all_inv h fun h1 => ?_
   exact load_all_inv h1 fun v h2 => hr v (m.eval s p).2 (addrExpr_eval_vregs m s p) h2
 
-theorem addrExpr_interpStore_vregs [Labels] {w : MemWidth} (m : AddrExpr) (s : MachineData)
+public theorem addrExpr_interpStore_vregs [Labels] {w : MemWidth} (m : AddrExpr) (s : MachineData)
     (p : Std.Rco Int64) (v : w.type) {r1 r2 : MachineData → Effects} {P1 P2 : MachineState → Prop}
     (h : (m.interpStore (w := w) s p v r1).All P1)
     (hr : ∀ s', s'.vregs = s.vregs → (r1 s').All P1 → (r2 s').All P2) :
@@ -339,7 +387,7 @@ theorem addrExpr_interpStore_vregs [Labels] {w : MemWidth} (m : AddrExpr) (s : M
   refine checkSP_all_inv h fun h1 => ?_
   exact store_all_inv h1 fun h2 => hr _ (addrExpr_eval_vregs m s p) h2
 
-theorem addrOrLit_interpLoad_vregs [Labels] {w : MemWidth} (m : AddrOrLit)
+public theorem addrOrLit_interpLoad_vregs [Labels] {w : MemWidth} (m : AddrOrLit)
     (s : MachineData) (p : Std.Rco Int64) {r1 r2 : w.type → MachineData → Effects}
     {P1 P2 : MachineState → Prop}
     (h : (m.interpLoad (w := w) s p r1).All P1)
@@ -352,7 +400,7 @@ theorem addrOrLit_interpLoad_vregs [Labels] {w : MemWidth} (m : AddrOrLit)
     | addr _ => exact load_all_inv h fun v h1 => hr v s rfl h1
     | pool _ => exact hr _ s rfl h
 
-theorem unscaled_interpLoad_vregs [Labels] {w : MemWidth} (m : UnscaledAddrExpr)
+public theorem unscaled_interpLoad_vregs [Labels] {w : MemWidth} (m : UnscaledAddrExpr)
     (s : MachineData) (p : Std.Rco Int64) {r1 r2 : w.type → MachineData → Effects}
     {P1 P2 : MachineState → Prop}
     (h : (m.interpLoad (w := w) s p r1).All P1)
@@ -361,7 +409,7 @@ theorem unscaled_interpLoad_vregs [Labels] {w : MemWidth} (m : UnscaledAddrExpr)
   dsimp only [UnscaledAddrExpr.interpLoad] at h ⊢
   exact unscaled_checkSP_all_inv h fun h1 => load_all_inv h1 fun v h2 => hr v s rfl h2
 
-theorem unscaled_interpStore_vregs [Labels] {w : MemWidth} (m : UnscaledAddrExpr)
+public theorem unscaled_interpStore_vregs [Labels] {w : MemWidth} (m : UnscaledAddrExpr)
     (s : MachineData) (p : Std.Rco Int64) (v : w.type) {r1 r2 : MachineData → Effects}
     {P1 P2 : MachineState → Prop}
     (h : (m.interpStore (w := w) s p v r1).All P1)
@@ -371,16 +419,14 @@ theorem unscaled_interpStore_vregs [Labels] {w : MemWidth} (m : UnscaledAddrExpr
   exact unscaled_checkSP_all_inv h fun h1 => store_all_inv h1 fun h2 => hr _ rfl h2
 
 /-- Every non-NEON directive preserves `s.vregs` identically across execution. -/
-theorem nonNeonDir_preserves_vregs {d : Directive} (hd : isNonNeonDir d = true) :
+public theorem nonNeonDir_preserves_vregs {d : Directive} (hd : isNonNeonDir d = true) :
     DirPreserves (fun s s' => s'.vregs = s.vregs) d := by
   intro _ s p next1 next2 jmp1 jmp2 P1 P2 hnext hjmp h
   cases d with
   | label _ => exact hnext s rfl h
   | byteArray bs =>
     dsimp only [Directive.interp] at h ⊢
-    split at h
-    · rename_i he; simp only [he, ↓reduceIte]; exact hnext s rfl h
-    · exact False.elim h
+    exact of_ite_all h (fun _ ht => hnext s rfl ht) (fun _ hf => False.elim hf)
   | word n e =>
     cases n with
     | zero => exact hnext s rfl h
@@ -413,32 +459,30 @@ theorem nonNeonDir_preserves_vregs {d : Directive} (hd : isNonNeonDir d = true) 
     | B _ | BL _ | BLR _ | BR _ | RET _ => exact hjmp _ _ rfl h
     | B_cond _ _ | CBZ _ _ | CBNZ _ _ | TBZ _ _ _ | TBNZ _ _ _ =>
       dsimp only [Operation.interp] at h ⊢
-      split at h
-      · rename_i hc; simp only [hc]; exact hjmp _ _ rfl h
-      · rename_i hc; simp only [hc]; exact hnext _ rfl h
+      exact of_ite_all h (fun _ ht => hjmp _ _ rfl ht) (fun _ hf => hnext _ rfl hf)
     | _ => exact hnext _ rfl h
 
 /-- Mask directive `d` at index `i` outside `[k, k + len)` into a same-size trapping `.word`
 (preserving `.label` directives verbatim). -/
-@[expose] def maskDirOutside (l : LayoutSpec) (k len i : Nat) (d : Directive) : Directive :=
+@[expose] public def maskDirOutside (l : LayoutSpec) (k len i : Nat) (d : Directive) : Directive :=
   if k ≤ i && i < k + len then d
   else match d with
     | .label lab => .label lab
     | _ => .word (l.size d i) (.int64 0)
 
 /-- Replace every non-label directive outside `[k, k + len)` by a same-size trapping `.word`. -/
-@[expose] def maskProgOutside (l : LayoutSpec) (p : Program) (k len : Nat) : Program :=
+@[expose] public def maskProgOutside (l : LayoutSpec) (p : Program) (k len : Nat) : Program :=
   p.mapIdx (maskDirOutside l k len)
 
-theorem maskProgOutside_length (l : LayoutSpec) (p : Program) (k len : Nat) :
+public theorem maskProgOutside_length (l : LayoutSpec) (p : Program) (k len : Nat) :
     (maskProgOutside l p k len).length = p.length := by
   simp [maskProgOutside]
 
-theorem maskProgOutside_getElem? (l : LayoutSpec) (p : Program) (k len i : Nat) :
+public theorem maskProgOutside_getElem? (l : LayoutSpec) (p : Program) (k len i : Nat) :
     (maskProgOutside l p k len)[i]? = p[i]?.map (maskDirOutside l k len i) := by
   simp [maskProgOutside]
 
-theorem maskDirOutside_size (l : LayoutSpec) (k len i : Nat) (d : Directive) :
+public theorem maskDirOutside_size (l : LayoutSpec) (k len i : Nat) (d : Directive) :
     l.size (maskDirOutside l k len i d) i = l.size d i := by
   dsimp only [maskDirOutside]
   by_cases h : k ≤ i && i < k + len
@@ -469,7 +513,7 @@ private theorem maskProgOutside_addrOf (l : LayoutSpec) (p : Program) (k len n :
   rw [maskProgOutside_sizeBefore]
 
 /-- Same-address, same-label `Host` trapping outside `[k, k + len)`. -/
-@[expose, instance_reducible] def maskOutsideHost (h : Host) (k len : Nat) : Host where
+@[expose, instance_reducible] public def maskOutsideHost (h : Host) (k len : Nat) : Host where
   prog := maskProgOutside h.layout.toSpec h.prog k len
   layout := h.layout.toSpec.toLayout _
   addr_determines_offset m n heq := by
@@ -481,11 +525,11 @@ private theorem maskProgOutside_addrOf (l : LayoutSpec) (p : Program) (k len n :
     rw [maskProgOutside_sizeBefore, maskProgOutside_sizeBefore]
     exact h.addr_determines_offset m n heq
 
-theorem maskOutsideHost_addrOf (h : Host) (k len n : Nat) :
+public theorem maskOutsideHost_addrOf (h : Host) (k len n : Nat) :
     @Host.addrOf (maskOutsideHost h k len) n = @Host.addrOf h n :=
   maskProgOutside_addrOf h.layout.toSpec h.prog k len n
 
-theorem maskOutsideHost_exe_getElem? (h : Host) (k len i : Nat) :
+public theorem maskOutsideHost_exe_getElem? (h : Host) (k len i : Nat) :
     (@Host.exe (maskOutsideHost h k len)).program[i]? =
       h.prog[i]?.map (fun d =>
         ⟨maskDirOutside h.layout.toSpec k len i d, h.layout.toSpec.size d i⟩) := by
@@ -498,7 +542,7 @@ theorem maskOutsideHost_exe_getElem? (h : Host) (k len i : Nat) :
     congr 1; congr 1
     exact maskDirOutside_size h.layout.toSpec k len i d
 
-theorem maskOutsideHost_infix (h : Host) {k : Nat} {c : List Directive}
+public theorem maskOutsideHost_infix (h : Host) {k : Nat} {c : List Directive}
     (hc : c.IsInfixAt h.prog k) :
     c.IsInfixAt (maskOutsideHost h k c.length).prog k := by
   rw [List.isInfixAt_iff_getElem?] at hc ⊢
@@ -507,9 +551,9 @@ theorem maskOutsideHost_infix (h : Host) {k : Nat} {c : List Directive}
   rw [maskProgOutside_getElem?, hc i hi]
   have hcond : (k ≤ k + i && k + i < k + c.length) = true := by
     simp only [Bool.and_eq_true, decide_eq_true_eq]; omega
-  simp only [Option.map_some, maskDirOutside, hcond, ↓reduceIte]
+  rw [Option.map_some]; dsimp only [maskDirOutside]; simp only [hcond, ↓reduceIte]
 
-theorem maskOutsideHost_labels (h : Host) (k len : Nat) :
+public theorem maskOutsideHost_labels (h : Host) (k len : Nat) :
     Executable.labels (@Host.exe (maskOutsideHost h k len)) = Executable.labels (@Host.exe h) := by
   dsimp only [Executable.labels]
   congr 1; funext lab
@@ -543,7 +587,7 @@ theorem maskOutsideHost_labels (h : Host) (k len : Nat) :
     (@Host.exe h).withAddresses.findSome? f
   rw [findSome_eq_map, findSome_eq_map, hmap]
 
-theorem maskOutsideHost_labelAddr (h : Host) (k len : Nat) (l : Sym) :
+public theorem maskOutsideHost_labelAddr (h : Host) (k len : Nat) (l : Sym) :
     hostLabel (maskOutsideHost h k len) l = hostLabel h l := by
   dsimp only [hostLabel]
   change (Executable.labels (@Host.exe (maskOutsideHost h k len))).label l =
@@ -745,9 +789,10 @@ private theorem directives_interp_mask_lift {h : Host} {k len : Nat}
         have ih := directives_interp_mask_lift hrefl htrans hinv hnsent rest s
           (pc + Int64.ofNat (h.layout.size i)) Q hq
         refine ⟨?_, ih.2⟩
-        dsimp only [armWideSentinelAt]; simp [hz, ih.1]
+        dsimp only [armWideSentinelAt]
+        simp only [hz, beq_self_eq_true, ↓reduceIte]; exact ih.1
       · by_cases hkr : k ≤ i && i < k + len
-        · have hd1 : d1 = d := by dsimp only [d1, maskDirOutside]; simp [hkr]
+        · have hd1 : d1 = d := by dsimp only [d1, maskDirOutside]; simp only [hkr, ↓reduceIte]
           rw [hd1] at hq
           have hkr' : k ≤ i ∧ i < k + len := by simpa [Bool.and_eq_true] using hkr
           have hpr := hinv i hkr'.1 hkr'.2 d hd
@@ -765,7 +810,7 @@ private theorem directives_interp_mask_lift {h : Host} {k len : Nat}
               | byteArray arr =>
                 dsimp only [isArmWideSentinelDir] at hns
                 cases hdec : decodeArmWideSentinel arr with
-                | none => simp [hdec]
+                | none => dsimp only; rw [hdec]; rfl
                 | some _ => rw [hdec] at hns; cases hns
               | instr _ | label _ | word _ _ => rfl
           refine ⟨hsent_none, ?_⟩
@@ -778,7 +823,7 @@ private theorem directives_interp_mask_lift {h : Host} {k len : Nat}
           exact effects_all_mono (fun st ⟨hqst, hInv2⟩ => ⟨hqst, htrans s s' st.data hInv hInv2⟩)
             _ ih.2
         · have hd1_word : d1 = .word (h.layout.size i) (.int64 0) := by
-            simp only [d1, maskDirOutside, hkr, Bool.false_eq_true, ↓reduceIte]
+            dsimp only [d1, maskDirOutside]; simp only [hkr, Bool.false_eq_true, ↓reduceIte]
             cases d with
             | label _ =>
               have hlab0 : h.layout.size i = 0 := by unfold Kraken.Layout.size; rw [hd]
@@ -789,7 +834,7 @@ private theorem directives_interp_mask_lift {h : Host} {k len : Nat}
           rw [hm] at hq
           exact False.elim hq
 
-theorem step1_maskOutsideHost_inv {h : Host} {k len : Nat}
+public theorem step1_maskOutsideHost_inv {h : Host} {k len : Nat}
     {Inv : MachineData → MachineData → Prop}
     (hrefl : ∀ s, Inv s s) (htrans : ∀ a b c, Inv a b → Inv b c → Inv a c)
     (hinv : ∀ i, k ≤ i → i < k + len → ∀ d, h.prog[i]? = some d → DirPreserves Inv d)
@@ -805,7 +850,7 @@ theorem step1_maskOutsideHost_inv {h : Host} {k len : Nat}
   rw [h2]
   exact directives_interp_mask_lift hrefl htrans hinv hnsent idxs st.data st.pc mid hs
 
-theorem eventually_step1_maskOutsideHost_inv {h : Host} {k len : Nat}
+public theorem eventually_step1_maskOutsideHost_inv {h : Host} {k len : Nat}
     {Inv : MachineData → MachineData → Prop}
     (hrefl : ∀ s, Inv s s) (htrans : ∀ a b c, Inv a b → Inv b c → Inv a c)
     (hinv : ∀ i, k ≤ i → i < k + len → ∀ d, h.prog[i]? = some d → DirPreserves Inv d)
@@ -824,7 +869,7 @@ theorem eventually_step1_maskOutsideHost_inv {h : Host} {k len : Nat}
     rintro st2 ⟨hp2, hInv2⟩
     exact ⟨hp2, htrans s.data st1.data st2.data hInv1 hInv2⟩
 
-theorem eventually_armNeon_maskOutsideHost_inv {h : Host} {k len : Nat}
+public theorem eventually_armNeon_maskOutsideHost_inv {h : Host} {k len : Nat}
     {Inv : MachineData → MachineData → Prop}
     (hrefl : ∀ s, Inv s s) (htrans : ∀ a b c, Inv a b → Inv b c → Inv a c)
     (hinv : ∀ i, k ≤ i → i < k + len → ∀ d, h.prog[i]? = some d → DirPreserves Inv d)
@@ -851,7 +896,7 @@ theorem eventually_armNeon_maskOutsideHost_inv {h : Host} {k len : Nat}
       rintro st2 ⟨hp2, hhi2, hInv2⟩
       exact ⟨hp2, hhi2, htrans s.data b1 st2.data.base hInv1 hInv2⟩
 
-theorem armWideSentinelAt_none_of_maskOutsideHost {h : Host} {k len : Nat}
+public theorem armWideSentinelAt_none_of_maskOutsideHost {h : Host} {k len : Nat}
     (hnsent : ∀ i, k ≤ i → i < k + len → ∀ d, h.prog[i]? = some d →
       isArmWideSentinelDir d = false)
     (pc : Int64) :
@@ -882,9 +927,12 @@ theorem armWideSentinelAt_none_of_maskOutsideHost {h : Host} {k len : Nat}
   | nil => rfl
   | cons sd rest ih =>
     dsimp only [armWideSentinelAt]
-    split
-    · exact ih fun x hx => hall x (List.mem_cons_of_mem _ hx)
-    · cases rest with
+    by_cases hsz : sd.size = 0
+    · simp only [hsz, beq_self_eq_true, ↓reduceIte]
+      exact ih fun x hx => hall x (List.mem_cons_of_mem _ hx)
+    · have hne : (sd.size == 0) = false := beq_eq_false_iff_ne.mpr hsz
+      simp only [hne, Bool.false_eq_true, ↓reduceIte]
+      cases rest with
       | cons _ _ => rfl
       | nil =>
         have hns := hall sd List.mem_cons_self
@@ -893,13 +941,13 @@ theorem armWideSentinelAt_none_of_maskOutsideHost {h : Host} {k len : Nat}
           rw [hd] at hns
           dsimp only [isArmWideSentinelDir] at hns
           cases hdec : decodeArmWideSentinel arr with
-          | none => simp [hdec]
+          | none => dsimp only; rw [hdec]; rfl
           | some _ => rw [hdec] at hns; cases hns
         | instr _ | label _ | word _ _ => rfl
 
 /-- Project `Eventually (armNeonStep (maskOutsideHost h k len))` to real `Eventually (step1 h.exe)`
 while threading any invariant `Inv` preserved by every directive in `[k, k + len)`. -/
-theorem eventually_step1_of_armNeon_maskOutsideHost {h : Host} {k len : Nat}
+public theorem eventually_step1_of_armNeon_maskOutsideHost {h : Host} {k len : Nat}
     {Inv : MachineData → MachineData → Prop}
     (hrefl : ∀ s, Inv s s) (htrans : ∀ a b c, Inv a b → Inv b c → Inv a c)
     (hinv : ∀ i, k ≤ i → i < k + len → ∀ d, h.prog[i]? = some d → DirPreserves Inv d)
@@ -925,69 +973,41 @@ theorem eventually_step1_of_armNeon_maskOutsideHost {h : Host} {k len : Nat}
       exact ih ⟨⟨ms.data, st'.data.hi⟩, ms.pc⟩ hmid
   exact eventually_step1_maskOutsideHost_inv hrefl htrans hinv hnsent (h1 ⟨⟨s, hi⟩, pc⟩ hev)
 
-theorem dirPreserves_true (d : Directive) : DirPreserves (fun _ _ => True) d := by
+public theorem dirPreserves_true (d : Directive) : DirPreserves (fun _ _ => True) d := by
   intro _ s p next1 next2 jmp1 jmp2 P1 P2 hnext hjmp h
-  cases d with
-  | label _ => exact hnext s trivial h
-  | byteArray bs =>
-    dsimp only [Directive.interp] at h ⊢
-    split at h
-    · rename_i he; simp only [he, ↓reduceIte]; exact hnext s trivial h
-    · exact False.elim h
-  | word n e =>
-    cases n with
-    | zero => exact hnext s trivial h
-    | succ _ => exact False.elim h
-  | instr ins =>
-    rcases ins with ⟨w, op⟩
-    dsimp only [Directive.interp, Instr.interp, Effects.All] at h ⊢
-    cases op with
-    | NEON nop =>
-      cases nop with
-      | VLDR ww vt src =>
-        cases ww <;> exact addrExpr_interpLoad_vregs src s p h fun _ _ _ h1 => hnext _ trivial h1
-      | VSTR ww vt dst =>
-        cases ww <;> exact addrExpr_interpStore_vregs dst s p _ h fun _ _ h1 => hnext _ trivial h1
-      | VLDUR ww vt src =>
-        cases ww <;> exact unscaled_interpLoad_vregs src s p h fun _ _ _ h1 => hnext _ trivial h1
-      | VSTUR ww vt dst =>
-        cases ww <;> exact unscaled_interpStore_vregs dst s p _ h fun _ _ h1 => hnext _ trivial h1
-      | SHL_I arr vd vn sh | USHR_I arr vd vn sh =>
-        dsimp only [Operation.interp, NeonOp.interp] at h ⊢
-        split at h
-        · rename_i hc; simp only [hc, ↓reduceIte]; exact hnext _ trivial h
-        · exact False.elim h
-      | UMOV_W_S xd vn idx | EXT_16B xd vn _ idx =>
-        dsimp only [Operation.interp, NeonOp.interp] at h ⊢
-        split at h
-        · rename_i hc; simp only [hc, ↓reduceIte]; exact hnext _ trivial h
-        · exact False.elim h
-      | _ => exact hnext _ trivial h
-    | LDR _ src | LDRSW _ src =>
-      exact addrOrLit_interpLoad_vregs src s p h fun _ _ _ h1 => hnext _ trivial h1
-    | STR _ dst | STRB _ dst | STRH _ dst =>
-      exact addrExpr_interpStore_vregs dst s p _ h fun _ _ h1 => hnext _ trivial h1
-    | LDUR _ src | LDURB _ src | LDURSB _ src | LDURH _ src | LDURSH _ src | LDURSW _ src =>
-      exact unscaled_interpLoad_vregs src s p h fun _ _ _ h1 => hnext _ trivial h1
-    | STUR _ dst | STURB _ dst | STURH _ dst =>
-      exact unscaled_interpStore_vregs dst s p _ h fun _ _ h1 => hnext _ trivial h1
-    | LDRB _ src | LDRSB _ src | LDRH _ src | LDRSH _ src =>
-      exact addrExpr_interpLoad_vregs src s p h fun _ _ _ h1 => hnext _ trivial h1
-    | LDP _ _ src | LDPSW _ _ src =>
-      dsimp only [Operation.interp] at h ⊢
-      refine checkSP_all_inv h fun h1 =>
-        load_all_inv h1 fun _ h2 => load_all_inv h2 fun _ h3 => hnext _ trivial h3
-    | STP _ _ dst =>
-      dsimp only [Operation.interp] at h ⊢
-      refine checkSP_all_inv h fun h1 =>
-        store_all_inv h1 fun h2 => store_all_inv h2 fun h3 => hnext _ trivial h3
-    | B _ | BL _ | BLR _ | BR _ | RET _ => exact hjmp _ _ trivial h
-    | B_cond _ _ | CBZ _ _ | CBNZ _ _ | TBZ _ _ _ | TBNZ _ _ _ =>
-      dsimp only [Operation.interp] at h ⊢
-      split at h
-      · rename_i hc; simp only [hc]; exact hjmp _ _ trivial h
-      · rename_i hc; simp only [hc]; exact hnext _ trivial h
-    | _ => exact hnext _ trivial h
+  cases hd : isNonNeonDir d with
+  | true =>
+    exact nonNeonDir_preserves_vregs hd s p next1 next2 jmp1 jmp2 P1 P2
+      (fun s' _ => hnext s' trivial) (fun a s' _ => hjmp a s' trivial) h
+  | false =>
+    cases d with
+    | instr ins =>
+      rcases ins with ⟨w, op⟩
+      cases op with
+      | NEON nop =>
+        dsimp only [Directive.interp, Instr.interp, Effects.All] at h ⊢
+        cases nop with
+        | VLDR ww vt src =>
+          cases ww <;>
+            exact addrExpr_interpLoad_vregs src s p h fun _ _ _ h1 => hnext _ trivial h1
+        | VSTR ww vt dst =>
+          cases ww <;>
+            exact addrExpr_interpStore_vregs dst s p _ h fun _ _ h1 => hnext _ trivial h1
+        | VLDUR ww vt src =>
+          cases ww <;>
+            exact unscaled_interpLoad_vregs src s p h fun _ _ _ h1 => hnext _ trivial h1
+        | VSTUR ww vt dst =>
+          cases ww <;>
+            exact unscaled_interpStore_vregs dst s p _ h fun _ _ h1 => hnext _ trivial h1
+        | SHL_I arr vd vn sh | USHR_I arr vd vn sh =>
+          dsimp only [Operation.interp, NeonOp.interp] at h ⊢
+          exact of_ite_all h (fun _ ht => hnext _ trivial ht) (fun _ hf => False.elim hf)
+        | UMOV_W_S xd vn idx | EXT_16B xd vn _ idx =>
+          dsimp only [Operation.interp, NeonOp.interp] at h ⊢
+          exact of_ite_all h (fun _ ht => hnext _ trivial ht) (fun _ hf => False.elim hf)
+        | _ => exact hnext _ trivial h
+      | _ => dsimp only [isNonNeonDir] at hd; cases hd
+    | label _ | byteArray _ | word _ _ => dsimp only [isNonNeonDir] at hd; cases hd
 
 private theorem mem_infix_of_range {p c : List Directive} {k i : Nat} {d : Directive}
     (hc : c.IsInfixAt p k) (hi1 : k ≤ i) (hi2 : i < k + c.length) (hd : p[i]? = some d) :
@@ -999,7 +1019,7 @@ private theorem mem_infix_of_range {p c : List Directive} {k i : Nat} {d : Direc
 
 /-- Lift any host-polymorphic `Program.wp` over non-sentinel directives (e.g. `emitClean is`)
 into `armNeonMach.FallsTo`. -/
-theorem armNeonFallsTo_of_wp {h : Host} {k : Nat} {c : List Directive}
+public theorem armNeonFallsTo_of_wp {h : Host} {k : Nat} {c : List Directive}
     {gClob : List Reg} {vClob : List VReg} {fClob : FlagMask}
     {s : ArmNeonMData} {Q : ArmNeonMData → Prop} {post : ArmNeonState → Prop}
     (hnsent : ∀ d ∈ c, isArmWideSentinelDir d = false)
@@ -1027,15 +1047,35 @@ theorem armNeonFallsTo_of_wp {h : Host} {k : Nat} {c : List Directive}
     exact hk ⟨b', shi⟩ hq hfr
   · exact False.elim hf
 
-theorem emitClean_noWideSentinel (is : List Instr) :
+public theorem emitClean_noWideSentinel (is : List Instr) :
     ∀ d ∈ emitClean (D := ConstExpr) is, isArmWideSentinelDir d = false := by
   intro d hd
   obtain ⟨_, _, rfl⟩ := List.mem_map.mp hd
   rfl
 
+private theorem armNeon_maskOutside_vregs {h : Host} {k : Nat} {c : List Directive}
+    {s : MachineData} {hi : VReg → BitVec 384} {P : MachineState → Prop}
+    (hc : c.IsInfixAt h.prog k) (hnon : ∀ d ∈ c, isNonNeonDir d = true)
+    (hnsent : ∀ d ∈ c, isArmWideSentinelDir d = false)
+    (hev : Eventually (step1 (@Host.exe (maskOutsideHost h k c.length))) P
+      ⟨s, @Host.addrOf (maskOutsideHost h k c.length) k⟩) :
+    Eventually (armNeonStep h)
+      (fun st' => P ⟨st'.data.base, st'.pc⟩ ∧ st'.data.hi = hi ∧ st'.data.base.vregs = s.vregs)
+      ⟨⟨s, hi⟩, @Host.addrOf h k⟩ := by
+  have hinv : ∀ i, k ≤ i → i < k + c.length → ∀ d, h.prog[i]? = some d →
+      DirPreserves (fun a b => b.vregs = a.vregs) d :=
+    fun _ hi1 hi2 _ hd => nonNeonDir_preserves_vregs (hnon _ (mem_infix_of_range hc hi1 hi2 hd))
+  have hns : ∀ i, k ≤ i → i < k + c.length → ∀ d, h.prog[i]? = some d →
+      isArmWideSentinelDir d = false :=
+    fun _ hi1 hi2 _ hd => hnsent _ (mem_infix_of_range hc hi1 hi2 hd)
+  have hl := eventually_armNeon_maskOutsideHost_inv (h := h) (k := k) (len := c.length)
+    (Inv := fun a b => b.vregs = a.vregs) (fun _ => rfl) (fun _ _ _ h1 h2 => h2.trans h1)
+    hinv hns (hi := hi) hev
+  rwa [maskOutsideHost_addrOf] at hl
+
 /-- Lift any host-polymorphic `armMach.FallsTo` over non-NEON non-sentinel directives into
 `armNeonMach.FallsTo` (threading `s'.vregs = s.vregs` and `hi` unchanged). -/
-theorem armNeonFallsTo_of_scalar {h : Host} {k : Nat} {c : List Directive}
+public theorem armNeonFallsTo_of_scalar {h : Host} {k : Nat} {c : List Directive}
     {gClob : List Reg} {fClob : FlagMask}
     {s : ArmNeonMData} {Q : MachineData → Prop} {post : ArmNeonState → Prop}
     (hnon : ∀ d ∈ c, isNonNeonDir d = true)
@@ -1045,33 +1085,22 @@ theorem armNeonFallsTo_of_scalar {h : Host} {k : Nat} {c : List Directive}
     armNeonMach.FallsTo armCondReads h k c gClob [] fClob s (fun s' => Q s'.base) post := by
   rcases s with ⟨sb, shi⟩
   intro hc hk
-  let hm := maskOutsideHost h k c.length
-  have hcm : c.IsInfixAt hm.prog k := maskOutsideHost_infix h hc
   let post' : MachineState → Prop := fun st =>
-    st.pc = @Host.addrOf hm (k + c.length) ∧ Q st.data ∧
+    st.pc = @Host.addrOf (maskOutsideHost h k c.length) (k + c.length) ∧ Q st.data ∧
       armMach.Frame armCondReads sb st.data gClob [] fClob
-  have hev : Eventually (step1 (@Host.exe hm)) post' ⟨sb, @Host.addrOf hm k⟩ :=
-    harm hcm fun s' hq hfr => Eventually.done _ ⟨rfl, hq, hfr⟩
-  have hinv : ∀ i, k ≤ i → i < k + c.length → ∀ d, h.prog[i]? = some d →
-      DirPreserves (fun a b => b.vregs = a.vregs) d :=
-    fun _ hi1 hi2 _ hd => nonNeonDir_preserves_vregs (hnon _ (mem_infix_of_range hc hi1 hi2 hd))
-  have hns : ∀ i, k ≤ i → i < k + c.length → ∀ d, h.prog[i]? = some d →
-      isArmWideSentinelDir d = false :=
-    fun _ hi1 hi2 _ hd => hnsent _ (mem_infix_of_range hc hi1 hi2 hd)
-  have hl := eventually_armNeon_maskOutsideHost_inv (h := h) (k := k) (len := c.length)
-    (Inv := fun a b => b.vregs = a.vregs) (fun _ => rfl) (fun _ _ _ h1 h2 => h2.trans h1)
-    hinv hns (hi := shi) hev
-  dsimp only [post'] at hl
-  simp only [maskOutsideHost_addrOf] at hl
-  dsimp only [armNeonMach, Machine.Run]
-  refine eventually_trans _ _ _ _ hl ?_
-  rintro ⟨⟨b', hi'⟩, pc'⟩ ⟨⟨hpc, hq, hfr⟩, hhi, hv⟩
-  dsimp only at hpc hhi hv hq hfr
-  cases hpc; cases hhi
-  exact hk ⟨b', shi⟩ hq ⟨hfr.1, fun v _ => by simp only [hv], hfr.2.2⟩
+  have hev : Eventually (step1 (@Host.exe (maskOutsideHost h k c.length))) post'
+      ⟨sb, @Host.addrOf (maskOutsideHost h k c.length) k⟩ :=
+    harm (maskOutsideHost_infix h hc) fun s' hq hfr => Eventually.done _ ⟨rfl, hq, hfr⟩
+  dsimp only [armNeonMach, Machine.Run] at hk ⊢
+  refine eventually_trans _ _ _ _ (armNeon_maskOutside_vregs hc hnon hnsent hev) ?_
+  rintro ⟨⟨b', hi'⟩, pc'⟩ ⟨⟨hpc, hq, hfr⟩, rfl, hv⟩
+  dsimp only at hpc hq hfr hv
+  simp only [maskOutsideHost_addrOf] at hpc
+  cases hpc
+  exact hk ⟨b', hi'⟩ hq ⟨hfr.1, fun v _ => by simp only [hv], hfr.2.2⟩
 
 /-- Lift any scalar control-flow/branch execution from `armMach` to `armNeonMach`. -/
-theorem armNeonRun_of_scalar {h : Host} {k len : Nat} {c : List Directive}
+public theorem armNeonRun_of_scalar {h : Host} {k len : Nat} {c : List Directive}
     {s : ArmNeonMData} {P : MachineState → Prop} {post : ArmNeonState → Prop}
     (hc : c.IsInfixAt h.prog k) (hlen : len = c.length)
     (hnon : ∀ d ∈ c, isNonNeonDir d = true)
@@ -1081,19 +1110,8 @@ theorem armNeonRun_of_scalar {h : Host} {k len : Nat} {c : List Directive}
     (hdone : ∀ st : MachineState, P st → st.data.vregs = s.base.vregs →
       Eventually (armNeonStep h) post ⟨⟨st.data, s.hi⟩, st.pc⟩) :
     armNeonMach.Run h k s post := by
-  rcases s with ⟨sb, shi⟩
   subst hlen
-  have hinv : ∀ i, k ≤ i → i < k + c.length → ∀ d, h.prog[i]? = some d →
-      DirPreserves (fun a b => b.vregs = a.vregs) d :=
-    fun _ hi1 hi2 _ hd => nonNeonDir_preserves_vregs (hnon _ (mem_infix_of_range hc hi1 hi2 hd))
-  have hns : ∀ i, k ≤ i → i < k + c.length → ∀ d, h.prog[i]? = some d →
-      isArmWideSentinelDir d = false :=
-    fun _ hi1 hi2 _ hd => hnsent _ (mem_infix_of_range hc hi1 hi2 hd)
-  have hl := eventually_armNeon_maskOutsideHost_inv (h := h) (k := k) (len := c.length)
-    (Inv := fun a b => b.vregs = a.vregs) (fun _ => rfl) (fun _ _ _ h1 h2 => h2.trans h1)
-    hinv hns (hi := shi) hev
-  rw [maskOutsideHost_addrOf] at hl
-  refine eventually_trans _ _ _ _ hl ?_
+  refine eventually_trans _ _ _ _ (armNeon_maskOutside_vregs hc hnon hnsent hev) ?_
   rintro ⟨⟨b', hi'⟩, pc'⟩ ⟨hp, rfl, hv⟩
   exact hdone ⟨b', pc'⟩ hp hv
 
@@ -1106,10 +1124,11 @@ private theorem armWideSentinelAt_append_zero (pre : List (Kraken.Sized Directiv
   | nil => rfl
   | cons c rest ih =>
     have hc0 : c.size = 0 := hpre c List.mem_cons_self
-    simp only [List.cons_append, armWideSentinelAt, hc0, beq_self_eq_true, ↓reduceIte]
+    rw [List.cons_append]; dsimp only [armWideSentinelAt]
+    simp only [hc0, beq_self_eq_true, ↓reduceIte]
     exact ih fun x hx => hpre x (List.mem_cons_of_mem _ hx)
 
-theorem armWideSentinel_run {h : Host} {k : Nat} (ws : ArmWideSentinel)
+public theorem armWideSentinel_run {h : Host} {k : Nat} (ws : ArmWideSentinel)
     {s : ArmNeonMData} {post : ArmNeonState → Prop}
     (hc : [.byteArray (encodeArmWideSentinel ws)].IsInfixAt h.prog k)
     (hstep : armWideStep ws s (@Host.addrOf h (k + 1)) (Eventually (armNeonStep h) post)) :
@@ -1143,15 +1162,15 @@ theorem armWideSentinel_run {h : Host} {k : Nat} (ws : ArmWideSentinel)
   rwa [hsucc]
 
 /-- Vector register write helper preserving `regs`, `status`, and `dmem`. -/
-abbrev wrV (s : MachineData) (d : VReg) (v : BitVec 128) : MachineData :=
+public abbrev wrV (s : MachineData) (d : VReg) (v : BitVec 128) : MachineData :=
   { s with vregs := s.vregs.set128 d v }
 
-theorem bv_append_setWidth_le {m n k : Nat} (hk : k ≤ n) (hi : BitVec m) (lo : BitVec n) :
+public theorem bv_append_setWidth_le {m n k : Nat} (hk : k ≤ n) (hi : BitVec m) (lo : BitVec n) :
     (hi ++ lo).setWidth k = lo.setWidth k := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi'
   simp [BitVec.getLsbD_append, show (i : Nat) < n by omega, show (i : Nat) < k from hi']
 
-theorem armNeonFrame_upd_base {s : ArmNeonMData} {b' : MachineData}
+public theorem armNeonFrame_upd_base {s : ArmNeonMData} {b' : MachineData}
     {gClob : List Reg} {vClob : List VReg} {fClob : FlagMask}
     (hg : ∀ r, r ∉ gClob → get b' r = get s.base r)
     (hv : ∀ vr, vr ∉ vClob → b'.vregs.get128 vr = s.base.vregs.get128 vr)
@@ -1161,35 +1180,35 @@ theorem armNeonFrame_upd_base {s : ArmNeonMData} {b' : MachineData}
 
 /-- Shared single-step frame invariant for NEON ops writing only `armScratch`, `vd`, and
 `armVecScratch` while preserving `dmem` and `status`. -/
-def ArmVecStepFrame (vd : VReg) (s s' : MachineData) : Prop :=
+public def ArmVecStepFrame (vd : VReg) (s s' : MachineData) : Prop :=
   s'.dmem = s.dmem ∧ s'.status = s.status ∧
   (∀ r, r ∉ armScratch → get s' r = get s r) ∧
   (∀ vr, vr ≠ vd → vr ∉ armVecScratch → s'.vregs.get128 vr = s.vregs.get128 vr)
 
-theorem ArmVecStepFrame.refl (vd : VReg) (s : MachineData) : ArmVecStepFrame vd s s :=
+public theorem ArmVecStepFrame.refl (vd : VReg) (s : MachineData) : ArmVecStepFrame vd s s :=
   ⟨rfl, rfl, fun _ _ => rfl, fun _ _ _ => rfl⟩
 
-theorem ArmVecStepFrame.trans {vd : VReg} {s₁ s₂ s₃ : MachineData}
+public theorem ArmVecStepFrame.trans {vd : VReg} {s₁ s₂ s₃ : MachineData}
     (h1 : ArmVecStepFrame vd s₁ s₂) (h2 : ArmVecStepFrame vd s₂ s₃) :
     ArmVecStepFrame vd s₁ s₃ :=
   ⟨h2.1.trans h1.1, h2.2.1.trans h1.2.1,
    fun r hr => (h2.2.2.1 r hr).trans (h1.2.2.1 r hr),
    fun vr h1d h2s => (h2.2.2.2 vr h1d h2s).trans (h1.2.2.2 vr h1d h2s)⟩
 
-theorem ArmVecStepFrame.of_wr_x16 (vd : VReg) (s : MachineData) (v : BitVec 64) :
+public theorem ArmVecStepFrame.of_wr_x16 (vd : VReg) (s : MachineData) (v : BitVec 64) :
     ArmVecStepFrame vd s (wr s .X16 v) :=
   ⟨rfl, rfl,
    fun r hr => get_wr_of_ne s .X16 v r (ne_of_not_mem_armScratch hr).1,
    fun _ _ _ => rfl⟩
 
-theorem ArmVecStepFrame.of_wrV (vd d : VReg) (s : MachineData) (v : BitVec 128)
+public theorem ArmVecStepFrame.of_wrV (vd d : VReg) (s : MachineData) (v : BitVec 128)
     (hd : d = vd ∨ d ∈ armVecScratch) :
     ArmVecStepFrame vd s (wrV s d v) :=
   ⟨rfl, rfl, fun _ _ => rfl, fun vr h1 h2 => by
     have hne : d ≠ vr := by rcases hd with rfl | hm <;> intro e <;> subst e <;> contradiction
     exact RegVs.get128_set128_of_ne _ _ _ _ hne⟩
 
-theorem ArmVecStepFrame.toFrame {vd : VReg} {s : ArmNeonMData} {b' : MachineData}
+public theorem ArmVecStepFrame.toFrame {vd : VReg} {s : ArmNeonMData} {b' : MachineData}
     (h : ArmVecStepFrame vd s.base b') :
     armNeonMach.Frame armCondReads s ⟨b', s.hi⟩ armScratch (vd :: armVecScratch) FlagMask.none :=
   armNeonFrame_upd_base h.2.2.1
@@ -1200,112 +1219,19 @@ theorem ArmVecStepFrame.toFrame {vd : VReg} {s : ArmNeonMData} {b' : MachineData
 
 /-! ## 4. `array64` / `bytes64` / `Int.toBytes` Bridges -/
 
-theorem array64_eq_bytes64 (a : BitVec 64) (xs : List (BitVec 64)) (h : 8 * xs.length ≤ 2 ^ 64) :
-    array64 a xs = Eq ((bytes64 xs).At a) := by
-  induction xs generalizing a with
-  | nil => rw [array64_nil, bytes64, List.flatMap_nil]; exact eq_nil_At a
-  | cons x xs ih =>
-    have hl : (Int.toBytes 8 x.toInt).length + (bytes64 xs).length ≤ 2 ^ 64 := by
-      simp only [Int.toBytes_length, bytes64_length] at *; simp at h; omega
-    rw [array64_cons, ih (a + 8) (by simp at h; omega),
-      show bytes64 (x :: xs) = Int.toBytes 8 x.toInt ++ bytes64 xs from rfl]
-    show (Eq ((Int.toBytes 8 x.toInt).At a) ⋆ Eq ((bytes64 xs).At (a + BitVec.ofNat 64 8))) = _
-    rw [Mem.At_append_sep _ _ a hl, Int.toBytes_length]
+public theorem array64_eq_bytes64 (a : BitVec 64) (xs : List (BitVec 64))
+    (h : 8 * xs.length ≤ 2 ^ 64) :
+    array64 a xs = Eq ((bytes64 xs).At a) :=
+  LeanQbe.T.array64_eq_bytes64 a xs h
 
-private theorem toBytes_append_nat (a b n : Nat) :
-    Int.toBytes (a + b) (n : Int) =
-      Int.toBytes a (n : Int) ++ Int.toBytes b ((n / 256 ^ a : Nat) : Int) := by
-  induction a generalizing n with
-  | zero => simp [Int.toBytes]
-  | succ a ih =>
-    rw [Nat.succ_add, Int.toBytes, Int.toBytes, List.cons_append]
-    congr 1
-    rw [show (n : Int) / 256 = ((n / 256 : Nat) : Int) by omega, ih (n / 256), Nat.pow_succ,
-      Nat.mul_comm (256 ^ a) 256, ← Nat.div_div_eq_div_mul]
-
-private theorem toBytes_bitvec_eq_toNat {m n : Nat} (h : m = 8 * n) (x : BitVec m) :
-    Int.toBytes n x.toInt = Int.toBytes n (x.toNat : Int) := by
-  rw [← Int.toBytes_emod, ← Int.toBytes_emod (x := (x.toNat : Int)), Int.take, Int.take, ← h]
-  congr 1
-  rw [BitVec.toInt_eq_msb_cond]
-  have hlt : (x.toNat : Int) < 2 ^ m := by exact_mod_cast x.isLt
-  have hnn : (0 : Int) ≤ x.toNat := Int.natCast_nonneg _
-  cases x.msb
-  · simp [Int.emod_eq_of_lt hnn hlt]
-  · simp only [↓reduceIte, Int.natCast_pow, Int.cast_ofNat_Int]
-    rw [Int.sub_emod_right, Int.emod_eq_of_lt hnn hlt]
-
-private theorem toBytes_extract_step {m : Nat} (k : Nat) (hk : 64 + 8 * k = m) (v : BitVec m) :
-    Int.toBytes (8 + k) (v.toNat : Int) =
-      Int.toBytes 8 (v.extractLsb' 0 64).toInt ++
-        Int.toBytes k ((v.extractLsb' 64 (8 * k)).toNat : Int) := by
-  rw [toBytes_append_nat 8 k v.toNat, toBytes_bitvec_eq_toNat (n := 8) rfl]
-  have hlo : Int.toBytes 8 ((v.extractLsb' 0 64).toNat : Int) = Int.toBytes 8 (v.toNat : Int) := by
-    rw [← Int.toBytes_emod, ← Int.toBytes_emod (x := (v.toNat : Int)), Int.take, Int.take]
-    congr 1
-    simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_zero,
-      show (8 * 8 : Nat) = 64 from rfl]
-    exact_mod_cast Nat.mod_eq_of_lt (Nat.mod_lt v.toNat (by decide : 0 < 2 ^ 64))
-  have hhi : v.toNat / 256 ^ 8 = (v.extractLsb' 64 (8 * k)).toNat := by
-    rw [show (256 : Nat) ^ 8 = 2 ^ 64 by decide, BitVec.extractLsb', BitVec.toNat_ofNat,
-      Nat.shiftRight_eq_div_pow]
-    symm; apply Nat.mod_eq_of_lt
-    have hv : v.toNat < 2 ^ m := v.isLt
-    rw [Nat.div_lt_iff_lt_mul (Nat.pow_pos (by decide)), ← Nat.pow_add, Nat.add_comm (8 * k) 64, hk]
-    exact hv
-  rw [hlo, hhi]
-
-private theorem toBytes_bitvec64_split {m k : Nat} (h : 64 + 8 * k = m) (v : BitVec m) :
-    Int.toBytes (8 + k) v.toInt =
-      Int.toBytes 8 (v.extractLsb' 0 64).toInt ++
-        Int.toBytes k (v.extractLsb' 64 (8 * k)).toInt := by
-  rw [toBytes_bitvec_eq_toNat (m := m) (n := 8 + k) (by omega) v,
-    toBytes_extract_step k h v, toBytes_bitvec_eq_toNat (m := 8 * k) (n := k) rfl]
-
-private def extract64List (bv : BitVec 512) (off : Nat) : Nat → List (BitVec 64)
-  | 0 => []
-  | k + 1 => bv.extractLsb' off 64 :: extract64List bv (off + 64) k
-
-private theorem extract64_zero {w : Nat} (bv : BitVec w) (off len : Nat) (hlen : 64 ≤ len) :
-    (bv.extractLsb' off len).extractLsb' 0 64 = bv.extractLsb' off 64 := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp [show (i : Nat) < 64 from hi, show (i : Nat) < len by omega]
-
-private theorem extract64_step_toInt {w : Nat} (bv : BitVec w) (off lo m1 m2 m3 : Nat)
-    (hm1 : m1 = m2) (hm3 : m3 = lo + m2) :
-    ((bv.extractLsb' off m3).extractLsb' lo m1).toInt =
-      (bv.extractLsb' (off + lo) m2).toInt := by
-  subst m1; subst m3
-  congr 1; apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp [show (i : Nat) < m2 from hi, Nat.add_assoc]
-
-private theorem bytes64_extract64List (bv : BitVec 512) :
-    ∀ (k off : Nat), off + 64 * k ≤ 512 →
-      bytes64 (extract64List bv off k) = Int.toBytes (8 * k) (bv.extractLsb' off (64 * k)).toInt
-  | 0, _, _ => rfl
-  | k + 1, off, _ => by
-    dsimp only [extract64List]
-    rw [show bytes64 (bv.extractLsb' off 64 :: extract64List bv (off + 64) k) =
-        Int.toBytes 8 (bv.extractLsb' off 64).toInt ++ bytes64 (extract64List bv (off + 64) k)
-        from rfl,
-      bytes64_extract64List bv k (off + 64) (by omega),
-      show 8 * (k + 1) = 8 + 8 * k from by omega,
-      toBytes_bitvec64_split (m := 64 * (k + 1)) (k := 8 * k) (by omega)
-        (bv.extractLsb' off (64 * (k + 1))),
-      extract64_zero bv off (64 * (k + 1)) (by omega),
-      extract64_step_toInt bv off 64 (8 * (8 * k)) (64 * k) (64 * (k + 1)) (by omega) (by omega)]
-
-theorem bytes64_unpackSlotWords (w : SlotWidth) (bv : BitVec 512) :
+public theorem bytes64_unpackSlotWords (w : SlotWidth) (bv : BitVec 512) :
     bytes64 (unpackSlotWords w bv) =
-      Int.toBytes (8 * w.slots) (bv.setWidth (64 * w.slots)).toInt := by
-  have hlist : unpackSlotWords w bv = extract64List bv 0 w.slots := by cases w <;> rfl
-  have hex : bv.extractLsb' 0 (64 * w.slots) = bv.setWidth (64 * w.slots) := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [show (i : Nat) < 64 * w.slots from hi]
-  rw [hlist, bytes64_extract64List bv w.slots 0 (by have := w.slots_le_eight; omega), hex]
+      Int.toBytes (8 * w.slots) (bv.setWidth (64 * w.slots)).toInt :=
+  LeanQbe.T.bytes64_unpackSlotWords w bv
 
 /-! ## 5. Single-Instruction NEON Helpers & Non-Op `VecTarget` Specifications -/
 
-theorem armNeon_orr_fallsTo (vd vn vm : VReg) (s : MachineData) :
+public theorem armNeon_orr_fallsTo (vd vn vm : VReg) (s : MachineData) :
     armDirFallsTo (armNeonD (.VBIT2 .orr vd vn vm)) s
       (· = wrV s vd (s.vregs.get128 vn ||| s.vregs.get128 vm)) := by
   intro _ p next jmp P hk
@@ -1313,7 +1239,7 @@ theorem armNeon_orr_fallsTo (vd vn vm : VReg) (s : MachineData) :
     Operation.interp, NeonOp.interp]
   exact hk _ rfl
 
-theorem armNeon_fmovDX_fallsTo (vd : VReg) (x : XReg) (s : MachineData) :
+public theorem armNeon_fmovDX_fallsTo (vd : VReg) (x : XReg) (s : MachineData) :
     armDirFallsTo (armNeonD (.FMOV_D_X vd (zr x .W64))) s
       (· = wrV s vd ((s.regs.getXReg x).toBitVec.setWidth 128)) := by
   intro _ p next jmp P hk
@@ -1322,7 +1248,7 @@ theorem armNeon_fmovDX_fallsTo (vd : VReg) (x : XReg) (s : MachineData) :
   simp only [Reg64s.getRegOrZr_reg64]
   exact hk _ rfl
 
-theorem armNeon_insD1X_fallsTo (vd : VReg) (x : XReg) (s : MachineData) :
+public theorem armNeon_insD1X_fallsTo (vd : VReg) (x : XReg) (s : MachineData) :
     armDirFallsTo (armNeonD (.INS_D1_X vd (zr x .W64))) s
       (· = wrV s vd ((s.regs.getXReg x).toBitVec ++ (s.vregs.get128 vd).extractLsb' 0 64)) := by
   intro _ p next jmp P hk
@@ -1331,22 +1257,35 @@ theorem armNeon_insD1X_fallsTo (vd : VReg) (x : XReg) (s : MachineData) :
   simp only [Reg64s.getRegOrZr_reg64, BitVec.take]
   exact hk _ rfl
 
-theorem armVmovi64_wp [Host] (vd : VReg) (lo : BitVec 64) (s : MachineData) :
+private theorem armVmovi64_x16_wp [Host] (vd : VReg) (lo : BitVec 64) (s : MachineData) :
     _root_.Program.wp (emitClean (armVmovi64Ins vd lo))
-      (fun s' => ArmVecStepFrame vd s s' ∧
-        (s'.vregs.get128 vd) = lo.setWidth 128)
-      (fun _ _ => False) s := by
-  dsimp only [armVmovi64Ins]
-  rw [emitClean_append, emitClean_cons, emitClean_nil]
-  refine armWp_append (armMovImm_wp .X16 lo s) ?_
-  rintro s1 rfl
-  refine armWp_mono (armDirFallsTo_wp (armNeon_fmovDX_fallsTo vd .X16 _)) ?_
-  rintro s2 rfl
-  refine ⟨(ArmVecStepFrame.of_wr_x16 vd s lo).trans
-    (ArmVecStepFrame.of_wrV vd vd _ _ (Or.inl rfl)), ?_⟩
-  simp [RegVs.get128_set128_same]
+      (fun s' => ArmVecStepFrame vd s s' ∧ s'.vregs.get128 vd = lo.setWidth 128 ∧
+        (s'.regs.getXReg .X16).toBitVec = lo) (fun _ _ => False) s := by
+  dsimp only [armVmovi64Ins]; rw [emitClean_append, emitClean_cons, emitClean_nil]
+  refine armWp_append (armMovImm_wp .X16 lo s) ?_; rintro s1 rfl
+  refine armWp_mono (armDirFallsTo_wp (armNeon_fmovDX_fallsTo vd .X16 _)) ?_; rintro s2 rfl
+  exact ⟨(ArmVecStepFrame.of_wr_x16 vd s lo).trans (ArmVecStepFrame.of_wrV vd vd _ _ (Or.inl rfl)),
+    by simp [RegVs.get128_set128_same],
+    by simp [Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec]⟩
 
-theorem armVmovi128_wp [Host] (vd : VReg) (c : BitVec 128) (s : MachineData) :
+public theorem armVmovi64_wp [Host] (vd : VReg) (lo : BitVec 64) (s : MachineData) :
+    _root_.Program.wp (emitClean (armVmovi64Ins vd lo))
+      (fun s' => ArmVecStepFrame vd s s' ∧ (s'.vregs.get128 vd) = lo.setWidth 128)
+      (fun _ _ => False) s :=
+  armWp_mono (armVmovi64_x16_wp vd lo s) fun _ ⟨hf, hv, _⟩ => ⟨hf, hv⟩
+
+private theorem armVmovi128_insD1_wp [Host] (vd : VReg) (lo hi : BitVec 64) (s : MachineData)
+    (hlo : (s.vregs.get128 vd).extractLsb' 0 64 = lo)
+    (hx16 : (s.regs.getXReg .X16).toBitVec = hi) :
+    _root_.Program.wp (emitClean [armNeonI (.INS_D1_X vd (zr .X16 .W64))])
+      (fun s' => ArmVecStepFrame vd s s' ∧ s'.vregs.get128 vd = hi ++ lo)
+      (fun _ _ => False) s := by
+  rw [emitClean_cons, emitClean_nil]
+  refine armWp_mono (armDirFallsTo_wp (armNeon_insD1X_fallsTo vd .X16 s)) ?_; rintro s' rfl
+  exact ⟨ArmVecStepFrame.of_wrV vd vd _ _ (Or.inl rfl),
+    by rw [RegVs.get128_set128_same, hx16, hlo]⟩
+
+public theorem armVmovi128_wp [Host] (vd : VReg) (c : BitVec 128) (s : MachineData) :
     _root_.Program.wp (emitClean (armVmovi128Ins vd c))
       (fun s' => ArmVecStepFrame vd s s' ∧ s'.vregs.get128 vd = c)
       (fun _ _ => False) s := by
@@ -1356,8 +1295,7 @@ theorem armVmovi128_wp [Host] (vd : VReg) (c : BitVec 128) (s : MachineData) :
     by_cases h64 : i < 64
     · simp [h64, show i < 128 from hi]
     · simp [h64, show i - 64 < 64 by omega, show 64 + (i - 64) = i by omega]
-  have hzero : c.extractLsb' 64 64 = 0#64 → (c.extractLsb' 0 64).setWidth 128 = c := by
-    intro hz
+  have hzero : c.extractLsb' 64 64 = 0#64 → (c.extractLsb' 0 64).setWidth 128 = c := fun hz => by
     apply BitVec.eq_of_getLsbD_eq; intro i hi
     simp only [BitVec.getLsbD_setWidth, show i < 128 from hi, decide_true, Bool.true_and,
       BitVec.getLsbD_extractLsb', Nat.zero_add]
@@ -1365,58 +1303,43 @@ theorem armVmovi128_wp [Host] (vd : VReg) (c : BitVec 128) (s : MachineData) :
     · simp only [h64, decide_true, Bool.true_and]
     · simp only [h64, decide_false, Bool.false_and]
       have hbit := congrArg (fun bv => bv.getLsbD (i - 64)) hz
-      simp only [BitVec.getLsbD_extractLsb', show i - 64 < 64 by omega, decide_true, Bool.true_and,
-        show 64 + (i - 64) = i by omega, BitVec.getLsbD_zero] at hbit
+      simp only [BitVec.getLsbD_extractLsb', show i - 64 < 64 by omega, decide_true,
+        Bool.true_and, show 64 + (i - 64) = i by omega, BitVec.getLsbD_zero] at hbit
       exact hbit.symm
   have hlo64 : ((c.extractLsb' 0 64).setWidth 128).extractLsb' 0 64 = c.extractLsb' 0 64 := by
     apply BitVec.eq_of_getLsbD_eq; intro i hi
     simp [show (i : Nat) < 64 from hi, show (i : Nat) < 128 by omega]
   dsimp only [armVmovi128Ins]
   by_cases hz : (c.extractLsb' 64 64 == 0#64) = true
-  · simp only [hz, ↓reduceIte, emitClean_append, emitClean_cons, emitClean_nil]
-    refine armWp_append (armMovImm_wp .X16 (c.extractLsb' 0 64) s) ?_
-    rintro s1 rfl
-    refine armWp_mono (armDirFallsTo_wp (armNeon_fmovDX_fallsTo vd .X16 _)) ?_
-    rintro s2 rfl
-    refine ⟨(ArmVecStepFrame.of_wr_x16 vd s _).trans
-      (ArmVecStepFrame.of_wrV vd vd _ _ (Or.inl rfl)), ?_⟩
-    simp [RegVs.get128_set128_same, hzero (beq_iff_eq.mp hz)]
-  · have hzf : (c.extractLsb' 64 64 == 0#64) = false := Bool.eq_false_iff.mpr hz
-    simp only [hzf, Bool.false_eq_true, ↓reduceIte]
+  · simp only [hz, ↓reduceIte]
+    exact armWp_mono (armVmovi64_x16_wp vd _ s) fun _ ⟨hf, hv, _⟩ =>
+      ⟨hf, hv.trans (hzero (beq_iff_eq.mp hz))⟩
+  · simp only [Bool.eq_false_iff.mpr hz, Bool.false_eq_true, ↓reduceIte]
     by_cases heq : (c.extractLsb' 64 64 == c.extractLsb' 0 64) = true
-    · simp only [heq, ↓reduceIte, emitClean_append, emitClean_cons, emitClean_nil]
-      refine armWp_append (armMovImm_wp .X16 (c.extractLsb' 0 64) s) ?_
-      rintro s1 rfl
-      refine arm_wp_step_dir (armNeon_fmovDX_fallsTo vd .X16 _) ?_
-      rintro s2 rfl
-      refine armWp_mono (armDirFallsTo_wp (armNeon_insD1X_fallsTo vd .X16 _)) ?_
-      rintro s3 rfl
-      refine ⟨((ArmVecStepFrame.of_wr_x16 vd s _).trans
-        (ArmVecStepFrame.of_wrV vd vd _ _ (Or.inl rfl))).trans
-        (ArmVecStepFrame.of_wrV vd vd _ _ (Or.inl rfl)), ?_⟩
-      simp only [RegVs.get128_set128_same, Reg64s.getXReg_setXReg_same,
-        UInt64.toBitVec_ofBitVec, hlo64]
-      rw [show c.extractLsb' 0 64 ++ c.extractLsb' 0 64 =
-        c.extractLsb' 64 64 ++ c.extractLsb' 0 64 by rw [beq_iff_eq.mp heq], hsplit]
-    · have heqf : (c.extractLsb' 64 64 == c.extractLsb' 0 64) = false := Bool.eq_false_iff.mpr heq
-      simp only [heqf, Bool.false_eq_true, ↓reduceIte, emitClean_append, emitClean_cons,
-        emitClean_nil, List.append_assoc, List.singleton_append]
-      refine armWp_append (armMovImm_wp .X16 (c.extractLsb' 0 64) s) ?_
-      rintro s1 rfl
-      refine arm_wp_step_dir (armNeon_fmovDX_fallsTo vd .X16 _) ?_
-      rintro s2 rfl
-      refine armWp_append (armMovImm_wp .X16 (c.extractLsb' 64 64) _) ?_
-      rintro s3 rfl
-      refine armWp_mono (armDirFallsTo_wp (armNeon_insD1X_fallsTo vd .X16 _)) ?_
-      rintro s4 rfl
-      refine ⟨(((ArmVecStepFrame.of_wr_x16 vd s _).trans
-        (ArmVecStepFrame.of_wrV vd vd _ _ (Or.inl rfl))).trans
-        (ArmVecStepFrame.of_wr_x16 vd _ _)).trans
-        (ArmVecStepFrame.of_wrV vd vd _ _ (Or.inl rfl)), ?_⟩
-      simp only [RegVs.get128_set128_same, Reg64s.getXReg_setXReg_same,
-        UInt64.toBitVec_ofBitVec, hlo64, hsplit]
+    · simp only [heq, ↓reduceIte]
+      rw [show armMovImmI .X16 (c.extractLsb' 0 64) ++
+          [armNeonI (.FMOV_D_X vd (zr .X16 .W64)), armNeonI (.INS_D1_X vd (zr .X16 .W64))] =
+          armVmovi64Ins vd (c.extractLsb' 0 64) ++ [armNeonI (.INS_D1_X vd (zr .X16 .W64))] by
+        simp [armVmovi64Ins], emitClean_append]
+      refine armWp_append (armVmovi64_x16_wp vd _ s) ?_; rintro s1 ⟨hf1, hv1, hx1⟩
+      refine armWp_mono (armVmovi128_insD1_wp vd _ _ s1 (by rw [hv1, hlo64])
+        (hx1.trans (beq_iff_eq.mp heq).symm)) ?_
+      rintro s2 ⟨hf2, hv2⟩; exact ⟨hf1.trans hf2, hv2.trans hsplit⟩
+    · simp only [Bool.eq_false_iff.mpr heq, Bool.false_eq_true, ↓reduceIte]
+      rw [show armMovImmI .X16 (c.extractLsb' 0 64) ++ [armNeonI (.FMOV_D_X vd (zr .X16 .W64))] ++
+          armMovImmI .X16 (c.extractLsb' 64 64) ++ [armNeonI (.INS_D1_X vd (zr .X16 .W64))] =
+          armVmovi64Ins vd (c.extractLsb' 0 64) ++
+            (armMovImmI .X16 (c.extractLsb' 64 64) ++ [armNeonI (.INS_D1_X vd (zr .X16 .W64))]) by
+        simp [armVmovi64Ins, List.append_assoc], emitClean_append, emitClean_append]
+      refine armWp_append (armVmovi64_x16_wp vd _ s) ?_; rintro s1 ⟨hf1, hv1, _⟩
+      refine armWp_append (armMovImm_wp .X16 _ s1) ?_; rintro s2 rfl
+      refine armWp_mono (armVmovi128_insD1_wp vd (c.extractLsb' 0 64) (c.extractLsb' 64 64) _
+        (by rw [hv1, hlo64])
+        (by simp [Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec])) ?_
+      rintro s3 ⟨hf3, hv3⟩
+      exact ⟨(hf1.trans (ArmVecStepFrame.of_wr_x16 vd s1 _)).trans hf3, hv3.trans hsplit⟩
 
-theorem armVmov_spec {h : Host} {k : Nat} {w : SlotWidth} {vd vs : VReg} {s : ArmNeonMData}
+public theorem armVmov_spec {h : Host} {k : Nat} {w : SlotWidth} {vd vs : VReg} {s : ArmNeonMData}
     {post : ArmNeonState → Prop} :
     armNeonMach.FallsTo armCondReads h k (armVmov w vd vs) [] [vd] FlagMask.none s
       (fun s' => (armNeonMach.getVec s' vd).setWidth w.bits =
@@ -1443,7 +1366,7 @@ theorem armVmov_spec {h : Host} {k : Nat} {w : SlotWidth} {vd vs : VReg} {s : Ar
     · have hne : vd ≠ vr := fun e => hvr (e ▸ List.mem_cons_self)
       simp [Ne.symm hne, RegVs.get128_set128_of_ne _ _ _ _ hne]
 
-theorem armVmovi_spec {h : Host} {k : Nat} {w : SlotWidth} {vd : VReg} {c : BitVec 512}
+public theorem armVmovi_spec {h : Host} {k : Nat} {w : SlotWidth} {vd : VReg} {c : BitVec 512}
     {code : List Directive} {s : ArmNeonMData} {post : ArmNeonState → Prop}
     (hcode : armVmovi w vd c = some code) (_hvd : vd ∉ armVecScratch) :
     armNeonMach.FallsTo armCondReads h k code armScratch (vd :: armVecScratch) FlagMask.none s
@@ -1487,7 +1410,8 @@ private theorem addr_checkSP_ok {addr : AddrExpr} {s : MachineData} {k : Unit �
   | reg _ => rfl
   | SP =>
     have h0 := sp_mod16_eq_zero (hsp rfl)
-    simp [AddrExpr.checkSPAlignment, Reg64s.getRegOrSp_sp64, h0]
+    dsimp only [AddrExpr.checkSPAlignment]
+    rw [Reg64s.getRegOrSp_sp64, h0, show (0#64 != 0#64) = false from rfl]; rfl
 
 private theorem unscaled_checkSP_ok {u : UnscaledAddrExpr} {s : MachineData} {k : Unit → Effects}
     {P : MachineState → Prop} (hsp : u.base = .low .SP .W64 → s.regs.SP.toNat % 16 = 0) :
@@ -1498,7 +1422,8 @@ private theorem unscaled_checkSP_ok {u : UnscaledAddrExpr} {s : MachineData} {k 
   | reg _ => rfl
   | SP =>
     have h0 := sp_mod16_eq_zero (hsp rfl)
-    simp [UnscaledAddrExpr.checkSPAlignment, Reg64s.getRegOrSp_sp64, h0]
+    dsimp only [UnscaledAddrExpr.checkSPAlignment]
+    rw [Reg64s.getRegOrSp_sp64, h0, show (0#64 != 0#64) = false from rfl]; rfl
 
 private theorem armVstr_fallsTo (w : VecMemW) (vs : VReg) (addr : AddrExpr) (a : BitVec 64)
     (s : MachineData)
@@ -1589,49 +1514,84 @@ private theorem unscaled_sp_eval [Labels] (s : MachineData) (o : Nat) (ho : o < 
   simp only [UnscaledAddrExpr.eval, ConstExpr.interp!, Reg64s.getRegOrSp_sp64, BitVec.signed,
     BitVec.ofInt_add, BitVec.ofInt_toInt, Int64.toInt_ofNat_of_lt ho, BitVec.ofInt_natCast]
 
-private theorem armUnscaledAddr_base {scale : Nat} {addr : AddrExpr}
-    {u : UnscaledAddrExpr} (hu : armUnscaledAddr? scale addr = some u) :
-    u.base = addr.base := by
+private theorem armUnscaledAddr_some {scale : Nat} {addr : AddrExpr} {u : UnscaledAddrExpr}
+    (hu : armUnscaledAddr? scale addr = some u) :
+    ∃ disp : Int64, addr.off = .imm ⟨.int64 disp, none⟩ ∧
+      u = { base := addr.base, imm := .int64 disp } := by
   rcases addr with ⟨base, off⟩
   cases off with
-  | reg _ => simp [armUnscaledAddr?] at hu
+  | reg _ => dsimp only [armUnscaledAddr?] at hu; cases hu
   | imm ia =>
     rcases ia with ⟨imm, idx⟩
     cases imm with
     | int64 disp =>
       cases idx with
-      | some _ => simp [armUnscaledAddr?] at hu
+      | some _ => dsimp only [armUnscaledAddr?] at hu; cases hu
       | none =>
         dsimp only [armUnscaledAddr?] at hu
         split at hu
-        · injection hu with hu; subst hu; rfl
+        · injection hu with hu; exact ⟨disp, rfl, hu.symm⟩
         · cases hu
-    | _ => simp [armUnscaledAddr?] at hu
+    | _ => dsimp only [armUnscaledAddr?] at hu; cases hu
+
+private theorem armUnscaledAddr_base {scale : Nat} {addr : AddrExpr}
+    {u : UnscaledAddrExpr} (hu : armUnscaledAddr? scale addr = some u) : u.base = addr.base :=
+  (armUnscaledAddr_some hu).choose_spec.2 ▸ rfl
 
 private theorem armUnscaledAddr_eval [Labels] {scale : Nat} {addr : AddrExpr}
     {u : UnscaledAddrExpr} (hu : armUnscaledAddr? scale addr = some u) (s : MachineData)
-    (p : Std.Rco Int64) :
-    u.eval s p = (addr.eval s p).1 := by
-  rcases addr with ⟨base, off⟩
-  cases off with
-  | reg _ => simp [armUnscaledAddr?] at hu
-  | imm ia =>
-    rcases ia with ⟨imm, idx⟩
-    cases imm with
-    | int64 disp =>
-      cases idx with
-      | some _ => simp [armUnscaledAddr?] at hu
-      | none =>
-        dsimp only [armUnscaledAddr?] at hu
-        split at hu
-        · injection hu with hu; subst hu; rfl
-        · cases hu
-    | _ => simp [armUnscaledAddr?] at hu
+    (p : Std.Rco Int64) : u.eval s p = (addr.eval s p).1 := by
+  obtain ⟨disp, hoff, rfl⟩ := armUnscaledAddr_some hu
+  rcases addr with ⟨base, off⟩; dsimp only at hoff; subst hoff; rfl
 
 private theorem take64_eq_setWidth (x : BitVec 128) : x.take 64 = x.setWidth 64 := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [BitVec.take, show (i : Nat) < 64 from hi]
 
-theorem armVslotSt_spec {h : Host} {k : Nat} {w : SlotWidth} {i : Nat} {vr : VReg}
+private theorem armVslotSt_wp [Host] (mw : VecMemW) (i : Nat) (vr : VReg) (s : ArmNeonMData)
+    (pre : List Instr) (addr : AddrExpr) (b0 : MachineData)
+    (hpre : _root_.Program.wp (emitClean pre) (· = b0) (fun _ _ => False) s.base)
+    (hg : ∀ r, r ∉ armScratch → get b0 r = get s.base r)
+    (hv : b0.vregs = s.base.vregs) (hd : b0.dmem = s.base.dmem) (hst : b0.status = s.base.status)
+    (hsp : addr.base = .low .SP .W64 → b0.regs.SP.toNat % 16 = 0)
+    (heval : ∀ [Labels] p, addr.eval b0 p = (s.base.regs.SP.toBitVec + BitVec.ofNat 64 (8 * i), b0))
+    (hload : ∃ iv, Mem.loadInt s.base.dmem (s.base.regs.SP.toBitVec + BitVec.ofNat 64 (8 * i))
+      (match mw with | .w64 => 8 | .w128 => 16) = some iv)
+    {Q : Mem 64 → Prop} (hq : Q (Mem.storeInt s.base.dmem
+      (s.base.regs.SP.toBitVec + BitVec.ofNat 64 (8 * i))
+      (match mw with | .w64 => 8 | .w128 => 16)
+      (match mw with
+       | .w64 => ((s.base.vregs.get128 vr).take 64).toInt
+       | .w128 => (s.base.vregs.get128 vr).toInt))) :
+    _root_.Program.wp (emitClean (pre ++ [armNeonI (.VSTR mw vr addr)]))
+      (fun b' => Q b'.dmem ∧ armNeonMach.Frame armCondReads s ⟨b', s.hi⟩
+        armScratch armVecScratch FlagMask.none) (fun _ _ => False) s.base := by
+  rw [emitClean_append, emitClean_cons, emitClean_nil]
+  refine armWp_append hpre ?_; rintro b1 rfl
+  refine armWp_mono (armDirFallsTo_wp (armVstr_fallsTo mw vr addr
+    (s.base.regs.SP.toBitVec + BitVec.ofNat 64 (8 * i)) b1 hsp heval (hd ▸ hload))) ?_
+  rintro s' rfl
+  cases mw <;> exact ⟨by dsimp only; rw [hd, hv]; exact hq,
+    armNeonFrame_upd_base hg (fun _ _ => by rw [hv]) hst⟩
+
+private theorem armVslotSt_wide {h : Host} {k : Nat} (is512 : Bool) {w : SlotWidth}
+    (i : Nat) (vr : VReg) (s : ArmNeonMData) {P : Mem 64 → Prop} {post : ArmNeonState → Prop}
+    (hw : w = if is512 then .w512 else .w256)
+    (hsp : s.base.regs.SP.toNat % 16 = 0)
+    (hload : ∃ iv, Mem.loadInt s.base.dmem
+      (s.base.regs.SP.toBitVec + BitVec.ofNat 64 (8 * i)) (8 * w.slots) = some iv)
+    (hp : P (Mem.storeInt s.base.dmem (s.base.regs.SP.toBitVec + BitVec.ofNat 64 (8 * i))
+      (8 * w.slots) ((armNeonMach.getVec s vr).setWidth w.bits).toInt)) :
+    armNeonMach.FallsTo armCondReads h k (armVslotSt w i vr) armScratch armVecScratch
+      FlagMask.none s (fun s' => P (armNeonMach.mem s')) post := by
+  rcases s with ⟨sb, shi⟩; intro hc hk; obtain ⟨_, hl⟩ := hload
+  cases is512 <;> subst hw <;>
+  · dsimp only [armVslotSt] at hc
+    refine armWideSentinel_run (.vslotSt _ (BitVec.ofNat 64 (8 * i)) vr) hc ?_
+    dsimp only [armWideStep, Bool.false_eq_true, ↓reduceIte]
+    refine ⟨hsp, by rw [hl]; rfl,
+      hk _ hp (armNeonFrame_upd_base (fun _ _ => rfl) (fun _ _ => rfl) rfl)⟩
+
+public theorem armVslotSt_spec {h : Host} {k : Nat} {w : SlotWidth} {i : Nat} {vr : VReg}
     {s : ArmNeonMData} {G : Mem 64 → Prop} {post : ArmNeonState → Prop}
     (_hvr : vr ∉ armVecScratch) (hsp : armNeonFramePreds.spOk (armNeonMach.getGpr s armFrame.sp))
     (hmem : armNeonMach.mem s =⋆
@@ -1655,9 +1615,8 @@ theorem armVslotSt_spec {h : Host} {k : Nat} {w : SlotWidth} {i : Nat} {vr : VRe
   have hstoreSep : ∀ v : BitVec (64 * w.slots),
       v = (armNeonMach.getVec s vr).setWidth (64 * w.slots) →
       (array64 a (unpackSlotWords w (armNeonMach.getVec s vr)) ⋆ G)
-        (Mem.storeInt s.base.dmem a (8 * w.slots) v.toInt) := by
-    intro v hv; rw [harr, hv]
-    exact Mem.storeInt_sep a (8 * w.slots) bs G s.base.dmem ⟨hbs_mem, hbs_len⟩ _
+        (Mem.storeInt s.base.dmem a (8 * w.slots) v.toInt) := fun v hv => by
+    rw [harr, hv]; exact Mem.storeInt_sep a (8 * w.slots) bs G s.base.dmem ⟨hbs_mem, hbs_len⟩ _
   cases w with
   | w64 =>
     have hv64 : (s.base.vregs.get128 vr).take 64 = (armNeonMach.getVec s vr).setWidth 64 := by
@@ -1665,82 +1624,56 @@ theorem armVslotSt_spec {h : Host} {k : Nat} {w : SlotWidth} {i : Nat} {vr : VRe
     refine armNeonFallsTo_of_wp (emitClean_noWideSentinel _) (by
       intro _
       dsimp only [armVslotSt, armVslotSt128Ins]
-      split
-      · rename_i hlt
-        have hlt' : 8 * i < 32768 := Nat.blt_eq.mp hlt
-        simp only [emitClean_cons, emitClean_nil]
-        refine armWp_mono (armDirFallsTo_wp (armVstr_fallsTo .w64 vr (atOff .SP (8 * i)) a s.base
-          (fun _ => hsp') (fun {_} p => atOff_sp_eval s.base (8 * i) (by omega) p) ⟨_, hload⟩)) ?_
-        rintro s' rfl
-        exact ⟨hstoreSep _ hv64, armNeonFrame_upd_base (fun _ _ => rfl) (fun _ _ => rfl) rfl⟩
-      · simp only [emitClean_append, emitClean_cons, emitClean_nil]
-        refine armWp_append (armMovImm_wp .X16 (BitVec.ofNat 64 (8 * i)) s.base) ?_
-        rintro s1 rfl
-        refine armWp_mono (armDirFallsTo_wp (armVstr_fallsTo .w64 vr (armAtSpIdx .X16) a
-          (wr s.base .X16 (BitVec.ofNat 64 (8 * i)))
+      by_cases hlt : Nat.blt (8 * i) 32768 = true
+      · simp only [hlt, ↓reduceIte]
+        exact armVslotSt_wp .w64 i vr s [] (atOff .SP (8 * i)) s.base (_root_.Program.wp_nil rfl)
+          (fun _ _ => rfl) rfl rfl rfl (fun _ => hsp')
+          (fun {_} p => atOff_sp_eval s.base (8 * i) (by have := Nat.blt_eq.mp hlt; omega) p)
+          ⟨_, hload⟩ (hstoreSep _ hv64)
+      · simp only [Bool.eq_false_iff.mpr hlt, Bool.false_eq_true, ↓reduceIte]
+        exact armVslotSt_wp .w64 i vr s (armMovImmI .X16 (BitVec.ofNat 64 (8 * i)))
+          (armAtSpIdx .X16) (wr s.base .X16 (BitVec.ofNat 64 (8 * i)))
+          (armMovImm_wp .X16 (BitVec.ofNat 64 (8 * i)) s.base)
+          (fun r hr => get_wr_of_ne s.base .X16 _ r (ne_of_not_mem_armScratch hr).1) rfl rfl rfl
           (fun _ => by simpa [Reg64s.SP_setXReg] using hsp')
           (fun {_} p => by
             rw [armAtSpIdx_eval, Reg64s.SP_setXReg, Reg64s.getXReg_setXReg_same,
               UInt64.toBitVec_ofBitVec])
-          ⟨_, hload⟩)) ?_
-        rintro s2 rfl
-        exact ⟨hstoreSep _ hv64,
-          armNeonFrame_upd_base
-            (fun r hr => get_wr_of_ne s.base .X16 _ r (ne_of_not_mem_armScratch hr).1)
-            (fun _ _ => rfl) rfl⟩)
+          ⟨_, hload⟩ (hstoreSep _ hv64))
   | w128 =>
     have hv128 : s.base.vregs.get128 vr = (armNeonMach.getVec s vr).setWidth 128 := by
-      dsimp only [armNeonMach]
-      rw [bv_append_setWidth_le (by decide), BitVec.setWidth_eq]
+      dsimp only [armNeonMach]; rw [bv_append_setWidth_le (by decide), BitVec.setWidth_eq]
     refine armNeonFallsTo_of_wp (emitClean_noWideSentinel _) (by
       intro _
       dsimp only [armVslotSt, armVslotSt128Ins]
-      split
-      · rename_i hlt
-        have hlt' : 8 * i < 65536 := Nat.blt_eq.mp (Bool.and_eq_true_iff.mp hlt).2
-        simp only [emitClean_cons, emitClean_nil]
-        refine armWp_mono (armDirFallsTo_wp (armVstr_fallsTo .w128 vr (atOff .SP (8 * i)) a s.base
-          (fun _ => hsp') (fun {_} p => atOff_sp_eval s.base (8 * i) (by omega) p) ⟨_, hload⟩)) ?_
-        rintro s' rfl
-        exact ⟨hstoreSep _ hv128, armNeonFrame_upd_base (fun _ _ => rfl) (fun _ _ => rfl) rfl⟩
-      · split
-        · rename_i hle
-          have hle' : 8 * i ≤ 255 := Nat.ble_eq.mp hle
-          simp only [emitClean_cons, emitClean_nil]
+      by_cases hlt : (i % 2 == 0 && Nat.blt (8 * i) 65536) = true
+      · simp only [hlt, ↓reduceIte]
+        exact armVslotSt_wp .w128 i vr s [] (atOff .SP (8 * i)) s.base (_root_.Program.wp_nil rfl)
+          (fun _ _ => rfl) rfl rfl rfl (fun _ => hsp')
+          (fun {_} p => atOff_sp_eval s.base (8 * i)
+            (by have := Nat.blt_eq.mp (Bool.and_eq_true_iff.mp hlt).2; omega) p)
+          ⟨_, hload⟩ (hstoreSep _ hv128)
+      · simp only [Bool.eq_false_iff.mpr hlt, Bool.false_eq_true, ↓reduceIte]
+        by_cases hle : Nat.ble (8 * i) 255 = true
+        · simp only [hle, ↓reduceIte, emitClean_cons, emitClean_nil]
+          have hle' := Nat.ble_eq.mp hle
           refine armWp_mono (armDirFallsTo_wp (armVstur_fallsTo .w128 vr _ a s.base
             (fun _ => hsp') (fun {_} p => unscaled_sp_eval s.base (8 * i) (by omega) p)
             ⟨_, hload⟩)) ?_
           rintro s' rfl
           exact ⟨hstoreSep _ hv128, armNeonFrame_upd_base (fun _ _ => rfl) (fun _ _ => rfl) rfl⟩
-        · simp only [emitClean_append, emitClean_cons, emitClean_nil]
-          refine armWp_append (armMovImm_wp .X16 (BitVec.ofNat 64 (8 * i)) s.base) ?_
-          rintro s1 rfl
-          refine armWp_mono (armDirFallsTo_wp (armVstr_fallsTo .w128 vr (armAtSpIdx .X16) a
-            (wr s.base .X16 (BitVec.ofNat 64 (8 * i)))
+        · simp only [Bool.eq_false_iff.mpr hle, Bool.false_eq_true, ↓reduceIte]
+          exact armVslotSt_wp .w128 i vr s (armMovImmI .X16 (BitVec.ofNat 64 (8 * i)))
+            (armAtSpIdx .X16) (wr s.base .X16 (BitVec.ofNat 64 (8 * i)))
+            (armMovImm_wp .X16 (BitVec.ofNat 64 (8 * i)) s.base)
+            (fun r hr => get_wr_of_ne s.base .X16 _ r (ne_of_not_mem_armScratch hr).1) rfl rfl rfl
             (fun _ => by simpa [Reg64s.SP_setXReg] using hsp')
             (fun {_} p => by
               rw [armAtSpIdx_eval, Reg64s.SP_setXReg, Reg64s.getXReg_setXReg_same,
                 UInt64.toBitVec_ofBitVec])
-            ⟨_, hload⟩)) ?_
-          rintro s2 rfl
-          exact ⟨hstoreSep _ hv128,
-            armNeonFrame_upd_base
-              (fun r hr => get_wr_of_ne s.base .X16 _ r (ne_of_not_mem_armScratch hr).1)
-              (fun _ _ => rfl) rfl⟩)
-  | w256 =>
-    intro hc hk
-    refine armWideSentinel_run (.vslotSt false (BitVec.ofNat 64 (8 * i)) vr) hc ?_
-    dsimp only [armWideStep, Bool.false_eq_true, ↓reduceIte]
-    refine ⟨hsp', by simp [a] at hload; simp [hload], ?_⟩
-    exact hk _ (hstoreSep ((armNeonMach.getVec s vr).setWidth 256) rfl)
-      (armNeonFrame_upd_base (fun _ _ => rfl) (fun _ _ => rfl) rfl)
-  | w512 =>
-    intro hc hk
-    refine armWideSentinel_run (.vslotSt true (BitVec.ofNat 64 (8 * i)) vr) hc ?_
-    dsimp only [armWideStep, ↓reduceIte]
-    refine ⟨hsp', by simp [a] at hload; simp [hload], ?_⟩
-    exact hk _ (hstoreSep ((armNeonMach.getVec s vr).setWidth 512) rfl)
-      (armNeonFrame_upd_base (fun _ _ => rfl) (fun _ _ => rfl) rfl)
+            ⟨_, hload⟩ (hstoreSep _ hv128))
+  | w256 => exact armVslotSt_wide false i vr s rfl hsp' ⟨_, hload⟩ (hstoreSep _ rfl)
+  | w512 => exact armVslotSt_wide true i vr s rfl hsp' ⟨_, hload⟩ (hstoreSep _ rfl)
 
 private theorem bv512_split (x : BitVec 512) :
     x.extractLsb' 128 384 ++ x.extractLsb' 0 128 = x := by
@@ -1750,7 +1683,60 @@ private theorem bv512_split (x : BitVec 512) :
   · simp [h128, show j < 512 from hj]
   · simp [h128, show j - 128 < 384 by omega, show 128 + (j - 128) = j by omega]
 
-theorem armVslotLd_spec {h : Host} {k : Nat} {w : SlotWidth} {i : Nat} {vd : VReg}
+private theorem armVslotLd_wp [Host] (mw : VecMemW) (i : Nat) (vd : VReg)
+    (iv : Int) (bv : BitVec 512) (s : ArmNeonMData) (pre : List Instr) (addr : AddrExpr)
+    (b0 : MachineData) (hpre : _root_.Program.wp (emitClean pre) (· = b0) (fun _ _ => False) s.base)
+    (hfr : ArmVecStepFrame vd s.base b0) (hd : b0.dmem = s.base.dmem)
+    (hsp : addr.base = .low .SP .W64 → b0.regs.SP.toNat % 16 = 0)
+    (heval : ∀ [Labels] p, addr.eval b0 p = (s.base.regs.SP.toBitVec + BitVec.ofNat 64 (8 * i), b0))
+    (hload : Mem.loadInt s.base.dmem (s.base.regs.SP.toBitVec + BitVec.ofNat 64 (8 * i))
+      (match mw with | .w64 => 8 | .w128 => 16) = some iv)
+    (hrt : BitVec.ofInt (match mw with | .w64 => 64 | .w128 => 128) iv =
+      bv.setWidth (match mw with | .w64 => 64 | .w128 => 128)) :
+    _root_.Program.wp (emitClean (pre ++ [armNeonI (.VLDR mw vd addr)]))
+      (fun b' => ((armNeonMach.getVec ⟨b', s.hi⟩ vd).setWidth
+          (match mw with | .w64 => 64 | .w128 => 128) =
+          bv.setWidth (match mw with | .w64 => 64 | .w128 => 128) ∧
+          armNeonMach.mem ⟨b', s.hi⟩ = armNeonMach.mem s) ∧
+        armNeonMach.Frame armCondReads s ⟨b', s.hi⟩
+          armScratch (vd :: armVecScratch) FlagMask.none) (fun _ _ => False) s.base := by
+  rw [emitClean_append, emitClean_cons, emitClean_nil]
+  refine armWp_append hpre ?_; rintro b1 rfl
+  refine armWp_mono (armDirFallsTo_wp (armVldr_fallsTo mw vd addr
+    (s.base.regs.SP.toBitVec + BitVec.ofNat 64 (8 * i)) iv b1 hsp heval (hd ▸ hload))) ?_
+  rintro s' rfl
+  refine ⟨⟨?_, hd⟩, (hfr.trans (ArmVecStepFrame.of_wrV vd vd _ _ (Or.inl rfl))).toFrame⟩
+  cases mw <;> dsimp only [armNeonMach] <;> rw [bv_append_setWidth_le (by decide)] <;>
+    simp only [RegVs.get128_set128_same]
+  · rw [BitVec.setWidth_setWidth_of_le _ (by decide : 64 ≤ 128)]; exact hrt
+  · rw [BitVec.setWidth_eq]; exact hrt
+
+private theorem armVslotLd_wide {h : Host} {k : Nat} (is512 : Bool) {w : SlotWidth}
+    (i : Nat) (vd : VReg) (iv : Int) (bv : BitVec 512) (s : ArmNeonMData)
+    {post : ArmNeonState → Prop} (hw : w = if is512 then .w512 else .w256)
+    (hload : Mem.loadInt s.base.dmem
+      (s.base.regs.SP.toBitVec + BitVec.ofNat 64 (8 * i)) (8 * w.slots) = some iv)
+    (hrt : BitVec.ofInt w.bits iv = bv.setWidth w.bits) :
+    armNeonMach.FallsTo armCondReads h k (armVslotLd w vd i) armScratch (vd :: armVecScratch)
+      FlagMask.none s (fun s' => (armNeonMach.getVec s' vd).setWidth w.bits = bv.setWidth w.bits ∧
+        armNeonMach.mem s' = armNeonMach.mem s) post := by
+  intro hc hk; cases is512 <;>
+  · simp only [Bool.false_eq_true, ↓reduceIte] at hw; subst hw
+    dsimp only [armVslotLd] at hc
+    refine armWideSentinel_run (.vslotLd _ vd (BitVec.ofNat 64 (8 * i))) hc ?_
+    dsimp only [armWideStep]; simp only [Bool.false_eq_true, ↓reduceIte]
+    change match Mem.loadInt s.base.dmem _ _ with | none => False | some _ => _
+    rw [hload]; dsimp only
+    refine hk _ ⟨?_, rfl⟩ ⟨fun _ _ => rfl, fun vr hvr => ?_, fun _ _ => rfl⟩
+    · simp only [↓reduceIte, RegVs.get128_set128_same, bv512_split]
+      first
+      | (rw [BitVec.setWidth_setWidth_of_le _ (by decide : 256 ≤ 512)]; exact hrt)
+      | (change ((BitVec.ofInt 512 _).setWidth 512).setWidth 512 = _
+         rw [BitVec.setWidth_eq, BitVec.setWidth_eq]; exact hrt)
+    · rw [List.mem_cons, not_or] at hvr
+      simp [hvr.1, RegVs.get128_set128_of_ne _ _ _ _ (Ne.symm hvr.1)]
+
+public theorem armVslotLd_spec {h : Host} {k : Nat} {w : SlotWidth} {i : Nat} {vd : VReg}
     {bv : BitVec 512} {s : ArmNeonMData} {G : Mem 64 → Prop} {post : ArmNeonState → Prop}
     (_hvd : vd ∉ armVecScratch) (hsp : armNeonFramePreds.spOk (armNeonMach.getGpr s armFrame.sp))
     (hmem : armNeonMach.mem s =⋆
@@ -1782,111 +1768,55 @@ theorem armVslotLd_spec {h : Host} {k : Nat} {w : SlotWidth} {i : Nat} {vd : VRe
     refine armNeonFallsTo_of_wp (emitClean_noWideSentinel _) (by
       intro _
       dsimp only [armVslotLd, armVslotLd128Ins]
-      split
-      · rename_i hlt
-        have hlt' : 8 * i < 32768 := Nat.blt_eq.mp hlt
-        simp only [emitClean_cons, emitClean_nil]
-        refine armWp_mono (armDirFallsTo_wp (armVldr_fallsTo .w64 vd (atOff .SP (8 * i)) a _ s.base
-          (fun _ => hsp') (fun {_} p => atOff_sp_eval s.base (8 * i) (by omega) p) hload)) ?_
-        rintro s' rfl
-        refine ⟨⟨?_, rfl⟩, (ArmVecStepFrame.of_wrV vd vd _ _ (Or.inl rfl)).toFrame⟩
-        dsimp only [armNeonMach, SlotWidth.bits]
-        rw [bv_append_setWidth_le (by decide)]
-        simp only [RegVs.get128_set128_same,
-          BitVec.setWidth_setWidth_of_le _ (by decide : 64 ≤ 128)]
-        exact hrt
-      · simp only [emitClean_append, emitClean_cons, emitClean_nil]
-        refine armWp_append (armMovImm_wp .X16 (BitVec.ofNat 64 (8 * i)) s.base) ?_
-        rintro s1 rfl
-        refine armWp_mono (armDirFallsTo_wp (armVldr_fallsTo .w64 vd (armAtSpIdx .X16) a _
-          (wr s.base .X16 (BitVec.ofNat 64 (8 * i)))
+      by_cases hlt : Nat.blt (8 * i) 32768 = true
+      · simp only [hlt, ↓reduceIte]
+        exact armVslotLd_wp .w64 i vd _ bv s [] (atOff .SP (8 * i)) s.base
+          (_root_.Program.wp_nil rfl) (ArmVecStepFrame.refl vd s.base) rfl (fun _ => hsp')
+          (fun {_} p => atOff_sp_eval s.base (8 * i) (by have := Nat.blt_eq.mp hlt; omega) p)
+          hload hrt
+      · simp only [Bool.eq_false_iff.mpr hlt, Bool.false_eq_true, ↓reduceIte]
+        exact armVslotLd_wp .w64 i vd _ bv s (armMovImmI .X16 (BitVec.ofNat 64 (8 * i)))
+          (armAtSpIdx .X16) (wr s.base .X16 (BitVec.ofNat 64 (8 * i)))
+          (armMovImm_wp .X16 (BitVec.ofNat 64 (8 * i)) s.base)
+          (ArmVecStepFrame.of_wr_x16 vd s.base _) rfl
           (fun _ => by simpa [Reg64s.SP_setXReg] using hsp')
           (fun {_} p => by
             rw [armAtSpIdx_eval, Reg64s.SP_setXReg, Reg64s.getXReg_setXReg_same,
               UInt64.toBitVec_ofBitVec])
-          hload)) ?_
-        rintro s2 rfl
-        refine ⟨⟨?_, rfl⟩, ((ArmVecStepFrame.of_wr_x16 vd s.base _).trans
-          (ArmVecStepFrame.of_wrV vd vd _ _ (Or.inl rfl))).toFrame⟩
-        dsimp only [armNeonMach, SlotWidth.bits]
-        rw [bv_append_setWidth_le (by decide)]
-        simp only [RegVs.get128_set128_same,
-          BitVec.setWidth_setWidth_of_le _ (by decide : 64 ≤ 128)]
-        exact hrt)
+          hload hrt)
   | w128 =>
     refine armNeonFallsTo_of_wp (emitClean_noWideSentinel _) (by
       intro _
       dsimp only [armVslotLd, armVslotLd128Ins]
-      split
-      · rename_i hlt
-        have hlt' : 8 * i < 65536 := Nat.blt_eq.mp (Bool.and_eq_true_iff.mp hlt).2
-        simp only [emitClean_cons, emitClean_nil]
-        refine armWp_mono (armDirFallsTo_wp (armVldr_fallsTo .w128 vd (atOff .SP (8 * i)) a _
-          s.base (fun _ => hsp') (fun {_} p => atOff_sp_eval s.base (8 * i) (by omega) p) hload)) ?_
-        rintro s' rfl
-        refine ⟨⟨?_, rfl⟩, (ArmVecStepFrame.of_wrV vd vd _ _ (Or.inl rfl)).toFrame⟩
-        dsimp only [armNeonMach, SlotWidth.bits]
-        rw [bv_append_setWidth_le (by decide)]
-        simp only [RegVs.get128_set128_same, BitVec.setWidth_eq]
-        exact hrt
-      · split
-        · rename_i hle
-          have hle' : 8 * i ≤ 255 := Nat.ble_eq.mp hle
-          simp only [emitClean_cons, emitClean_nil]
+      by_cases hlt : (i % 2 == 0 && Nat.blt (8 * i) 65536) = true
+      · simp only [hlt, ↓reduceIte]
+        exact armVslotLd_wp .w128 i vd _ bv s [] (atOff .SP (8 * i)) s.base
+          (_root_.Program.wp_nil rfl) (ArmVecStepFrame.refl vd s.base) rfl (fun _ => hsp')
+          (fun {_} p => atOff_sp_eval s.base (8 * i)
+            (by have := Nat.blt_eq.mp (Bool.and_eq_true_iff.mp hlt).2; omega) p)
+          hload hrt
+      · simp only [Bool.eq_false_iff.mpr hlt, Bool.false_eq_true, ↓reduceIte]
+        by_cases hle : Nat.ble (8 * i) 255 = true
+        · simp only [hle, ↓reduceIte, emitClean_cons, emitClean_nil]
+          have hle' := Nat.ble_eq.mp hle
           refine armWp_mono (armDirFallsTo_wp (armVldur_fallsTo .w128 vd _ a _ s.base
             (fun _ => hsp') (fun {_} p => unscaled_sp_eval s.base (8 * i) (by omega) p) hload)) ?_
           rintro s' rfl
           refine ⟨⟨?_, rfl⟩, (ArmVecStepFrame.of_wrV vd vd _ _ (Or.inl rfl)).toFrame⟩
-          dsimp only [armNeonMach, SlotWidth.bits]
-          rw [bv_append_setWidth_le (by decide)]
-          simp only [RegVs.get128_set128_same, BitVec.setWidth_eq]
-          exact hrt
-        · simp only [emitClean_append, emitClean_cons, emitClean_nil]
-          refine armWp_append (armMovImm_wp .X16 (BitVec.ofNat 64 (8 * i)) s.base) ?_
-          rintro s1 rfl
-          refine armWp_mono (armDirFallsTo_wp (armVldr_fallsTo .w128 vd (armAtSpIdx .X16) a _
-            (wr s.base .X16 (BitVec.ofNat 64 (8 * i)))
+          dsimp only [armNeonMach, SlotWidth.bits]; rw [bv_append_setWidth_le (by decide)]
+          simp only [RegVs.get128_set128_same, BitVec.setWidth_eq]; exact hrt
+        · simp only [Bool.eq_false_iff.mpr hle, Bool.false_eq_true, ↓reduceIte]
+          exact armVslotLd_wp .w128 i vd _ bv s (armMovImmI .X16 (BitVec.ofNat 64 (8 * i)))
+            (armAtSpIdx .X16) (wr s.base .X16 (BitVec.ofNat 64 (8 * i)))
+            (armMovImm_wp .X16 (BitVec.ofNat 64 (8 * i)) s.base)
+            (ArmVecStepFrame.of_wr_x16 vd s.base _) rfl
             (fun _ => by simpa [Reg64s.SP_setXReg] using hsp')
             (fun {_} p => by
               rw [armAtSpIdx_eval, Reg64s.SP_setXReg, Reg64s.getXReg_setXReg_same,
                 UInt64.toBitVec_ofBitVec])
-            hload)) ?_
-          rintro s2 rfl
-          refine ⟨⟨?_, rfl⟩, ((ArmVecStepFrame.of_wr_x16 vd s.base _).trans
-            (ArmVecStepFrame.of_wrV vd vd _ _ (Or.inl rfl))).toFrame⟩
-          dsimp only [armNeonMach, SlotWidth.bits]
-          rw [bv_append_setWidth_le (by decide)]
-          simp only [RegVs.get128_set128_same, BitVec.setWidth_eq]
-          exact hrt)
-  | w256 =>
-    intro hc hk
-    refine armWideSentinel_run (.vslotLd false vd (BitVec.ofNat 64 (8 * i))) hc ?_
-    dsimp only [armWideStep, Bool.false_eq_true, ↓reduceIte]
-    change match Mem.loadInt s.base.dmem a (8 * SlotWidth.w256.slots) with
-      | none => False | some _ => _
-    rw [hload]; dsimp only
-    refine hk _ ⟨?_, rfl⟩ ⟨fun _ _ => rfl, fun vr hvr => ?_, fun _ _ => rfl⟩
-    · simp only [↓reduceIte, RegVs.get128_set128_same, bv512_split]
-      rw [BitVec.setWidth_setWidth_of_le _ (by decide : 256 ≤ 512)]
-      exact hrt
-    · rw [List.mem_cons, not_or] at hvr
-      have hne : vd ≠ vr := Ne.symm hvr.1
-      simp [hvr.1, RegVs.get128_set128_of_ne _ _ _ _ hne]
-  | w512 =>
-    intro hc hk
-    refine armWideSentinel_run (.vslotLd true vd (BitVec.ofNat 64 (8 * i))) hc ?_
-    dsimp only [armWideStep, ↓reduceIte]
-    change match Mem.loadInt s.base.dmem a (8 * SlotWidth.w512.slots) with
-      | none => False | some _ => _
-    rw [hload]; dsimp only
-    refine hk _ ⟨?_, rfl⟩ ⟨fun _ _ => rfl, fun vr hvr => ?_, fun _ _ => rfl⟩
-    · simp only [↓reduceIte, RegVs.get128_set128_same, bv512_split]
-      change ((BitVec.ofInt SlotWidth.w512.bits _).setWidth 512).setWidth 512 = _
-      rw [BitVec.setWidth_eq, BitVec.setWidth_eq]
-      exact hrt
-    · rw [List.mem_cons, not_or] at hvr
-      have hne : vd ≠ vr := Ne.symm hvr.1
-      simp [hvr.1, RegVs.get128_set128_of_ne _ _ _ _ hne]
+            hload hrt)
+  | w256 => exact armVslotLd_wide false i vd _ bv s rfl hload hrt
+  | w512 => exact armVslotLd_wide true i vd _ bv s rfl hload hrt
 
 private theorem armSetupAddr_vregs_wp [hh : Host] (scale : Nat) (a : AddrArg Reg) (s : MachineData)
     (haregs : ∀ r ∈ a.regs, r ∉ armScratch) (hva : armAddrValid scale a = true) :
@@ -1926,15 +1856,82 @@ private theorem armSetupAddr_vregs_wp [hh : Host] (scale : Nat) (a : AddrArg Reg
     exact ⟨hpc, hevA, hv, hdmem, hst, fun r hr => hfr.1 r (fun e => hr (by simp_all [armScratch]))⟩
   · exact False.elim hf
 
-private theorem setWidth_ofInt_of_eq {m n : Nat} (h : n = m) (i : Int) :
-    (BitVec.ofInt m i).setWidth n = BitVec.ofInt n i := by
-  subst h; exact BitVec.setWidth_eq _
+private def armVloadVal (mw : VecMemW) (iv : Int) : BitVec 128 :=
+  match mw with | .w64 => (BitVec.ofInt 64 iv).setWidth 128 | .w128 => BitVec.ofInt 128 iv
 
-private theorem toInt_eq_of_cast {m n : Nat} (h : m = n) (u : BitVec m) (v : BitVec n)
-    (heq : u.cast h = v) : u.toInt = v.toInt := by
-  subst h; cases heq; rfl
+private theorem armVloadDir_wp (mw : VecMemW) (sc : Nat) (vd : VReg) (a : BitVec 64)
+    (iv : Int) (s : MachineData) (addr : AddrExpr)
+    (hsc : sc = match mw with | .w64 => 8 | .w128 => 16)
+    (hbase : ∃ rx, addr.base = .low (.reg rx) .W64)
+    (heval : ∀ [Labels] p, addr.eval s p = (a, s))
+    (hload : Mem.loadInt s.dmem a sc = some iv) :
+    armDirFallsTo (.instr (armVloadDirI mw vd addr)) s
+      (fun s' => s' = wrV s vd (armVloadVal mw iv)) := by
+  obtain ⟨rx, hrx⟩ := hbase
+  intro _ p next jmp P hk
+  cases mw <;>
+  · dsimp only [armVloadDirI] at hsc ⊢
+    rw [← hsc]
+    cases hu : armUnscaledAddr? sc addr with
+    | some u =>
+      dsimp only
+      have hub := armUnscaledAddr_base hu
+      refine armVldur_fallsTo _ vd u a iv s (fun hsp => by rw [hub, hrx] at hsp; cases hsp)
+        (fun {_} p => by rw [armUnscaledAddr_eval hu s p, heval p]) ?_ p next jmp P ?_
+      · exact hsc ▸ hload
+      · intro s' hs'; exact hk s' (by dsimp only [armVloadVal]; exact hs')
+    | none =>
+      dsimp only
+      refine armVldr_fallsTo _ vd addr a iv s (fun hsp => by rw [hrx] at hsp; cases hsp)
+        heval ?_ p next jmp P ?_
+      · exact hsc ▸ hload
+      · intro s' hs'; exact hk s' (by dsimp only [armVloadVal]; exact hs')
 
-theorem armVload_spec {h : Host} {k : Nat} {t : Ty} {vd : VReg} {a : AddrArg Reg}
+private theorem armVload_mem_wp {h : Host} {k : Nat} (mw : VecMemW) (sc bits : Nat)
+    {t : Ty} {vd : VReg} {a : AddrArg Reg} {iv : Int} {val : Val t} {s : ArmNeonMData}
+    {post : ArmNeonState → Prop} {ci : List Instr} {clob : FlagMask}
+    (hsc : sc = match mw with | .w64 => 8 | .w128 => 16)
+    (hbits_eq : bits = match mw with | .w64 => 64 | .w128 => 128)
+    (hbytes : t.bytes = sc) (hbits : bits = t.size)
+    (ha : ∀ r ∈ a.regs, r ∉ armScratch)
+    (hci : (if !armAddrValid sc a then none else
+      some ((armSetupAddrIns sc a).1 ++ [armVloadDirI mw vd (armSetupAddrIns sc a).2],
+        maskNone)) = some (ci, clob))
+    (hiv : Mem.loadInt s.base.dmem (a.eval (get s.base)) t.bytes = some iv)
+    (hval : val = ofBits t (BitVec.ofInt t.size iv)) :
+    armNeonMach.FallsTo armCondReads h k (emitClean ci) armScratch (vd :: armVecScratch) clob s
+      (fun s' => VecHolds (armNeonMach.getVec s' vd) t val ∧
+        armNeonMach.mem s' = armNeonMach.mem s) post := by
+  have hle : t.size ≤ 512 := by cases mw <;> dsimp only at hbits_eq <;> omega
+  by_cases hva : armAddrValid sc a = true
+  · simp only [hva, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+      Option.some.injEq, Prod.mk.injEq] at hci
+    obtain ⟨rfl, rfl⟩ := hci
+    refine armNeonFallsTo_of_wp (emitClean_noWideSentinel _) (by
+      intro _
+      rw [emitClean_append, emitClean_cons, emitClean_nil]
+      have ⟨hbase, hsetup⟩ := armSetupAddr_vregs_wp sc a s.base ha hva
+      refine armWp_append hsetup ?_
+      rintro s1 ⟨hevA, hv1, hd1, hst1, hg1⟩
+      have hmem1 : Mem.loadInt s1.dmem (a.eval (get s.base)) sc = some iv := by
+        rw [hd1, ← hbytes]; exact hiv
+      refine armWp_mono (armDirFallsTo_wp (armVloadDir_wp mw sc vd (a.eval (get s.base)) iv s1
+        (armSetupAddrIns sc a).2 hsc hbase hevA hmem1)) ?_
+      rintro s2 rfl
+      refine ⟨⟨⟨hle, ?_⟩, hd1⟩, armNeonFrame_upd_base hg1
+        (fun vr hvr => by
+          rw [List.mem_cons, not_or] at hvr
+          rw [RegVs.get128_set128_of_ne _ _ _ _ (Ne.symm hvr.1), hv1]) hst1⟩
+      dsimp only [armNeonMach]
+      rw [bv_append_setWidth_le (by cases mw <;> dsimp only at hbits_eq <;> omega),
+        hval, toBits_ofBits, RegVs.get128_set128_same]
+      cases mw <;> dsimp only [armVloadVal] at hsc hbits_eq ⊢
+      · rw [BitVec.setWidth_setWidth_of_le _ (by omega)]
+        exact LeanQbe.T.setWidth_ofInt_of_eq (by omega) iv
+      · exact LeanQbe.T.setWidth_ofInt_of_eq (by omega) iv)
+  · simp [Bool.eq_false_iff.mpr hva] at hci
+
+public theorem armVload_spec {h : Host} {k : Nat} {t : Ty} {vd : VReg} {a : AddrArg Reg}
     {c : List Directive} {clob : FlagMask} {val : Val t} {s : ArmNeonMData}
     {post : ArmNeonState → Prop}
     (hv : armVload t vd a = some (c, clob)) (_hvd : vd ∉ armVecScratch)
@@ -1961,95 +1958,100 @@ theorem armVload_spec {h : Host} {k : Nat} {t : Ty} {vd : VReg} {a : AddrArg Reg
     cases sw with
     | w64 =>
       dsimp only [SlotWidth.bits, SlotWidth.slots] at hbits hbytes
-      dsimp only at hci
-      by_cases hva : armAddrValid 8 a = true
-      · simp only [hva, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-          Option.some.injEq, Prod.mk.injEq] at hci
-        obtain ⟨rfl, rfl⟩ := hci
-        refine armNeonFallsTo_of_wp (emitClean_noWideSentinel _) (by
-          intro _
-          rw [emitClean_append, emitClean_cons, emitClean_nil]
-          have ⟨⟨rx, hbase⟩, hsetup⟩ := armSetupAddr_vregs_wp 8 a s.base ha hva
-          refine armWp_append hsetup ?_
-          rintro s1 ⟨hevA, hv1, hd1, hst1, hg1⟩
-          have hmem1 : Mem.loadInt s1.dmem (a.eval (get s.base)) 8 = some iv := by
-            rw [hd1, ← show (Ty.pair x y).bytes = 8 from hbytes]; exact hiv
-          dsimp only [armVloadDirI]
-          cases hu : armUnscaledAddr? 8 (armSetupAddrIns 8 a).2 with
-          | some u =>
-            have hub := armUnscaledAddr_base hu
-            refine armWp_mono (armDirFallsTo_wp (armVldur_fallsTo .w64 vd u _ iv s1
-              (fun hsp => by rw [hub, hbase] at hsp; cases hsp)
-              (fun {_} p => by rw [armUnscaledAddr_eval hu s1 p, hevA p]) hmem1)) ?_
-            rintro s2 rfl
-            refine ⟨⟨⟨by omega, ?_⟩, hd1⟩, armNeonFrame_upd_base hg1
-              (fun vr hvr => by
-                rw [List.mem_cons, not_or] at hvr
-                rw [RegVs.get128_set128_of_ne _ _ _ _ (Ne.symm hvr.1), hv1]) hst1⟩
-            dsimp only [armNeonMach]
-            rw [bv_append_setWidth_le (by omega)]
-            simp only [RegVs.get128_set128_same, toBits_ofBits]
-            rw [BitVec.setWidth_setWidth_of_le _ (by omega), setWidth_ofInt_of_eq hbits.symm]
-          | none =>
-            refine armWp_mono (armDirFallsTo_wp (armVldr_fallsTo .w64 vd _ _ iv s1
-              (fun hsp => by rw [hbase] at hsp; cases hsp) hevA hmem1)) ?_
-            rintro s2 rfl
-            refine ⟨⟨⟨by omega, ?_⟩, hd1⟩, armNeonFrame_upd_base hg1
-              (fun vr hvr => by
-                rw [List.mem_cons, not_or] at hvr
-                rw [RegVs.get128_set128_of_ne _ _ _ _ (Ne.symm hvr.1), hv1]) hst1⟩
-            dsimp only [armNeonMach]
-            rw [bv_append_setWidth_le (by omega)]
-            simp only [RegVs.get128_set128_same, toBits_ofBits]
-            rw [BitVec.setWidth_setWidth_of_le _ (by omega), setWidth_ofInt_of_eq hbits.symm])
-      · simp [hva] at hci
+      exact armVload_mem_wp .w64 8 64 rfl rfl hbytes hbits ha hci hiv rfl
     | w128 =>
       dsimp only [SlotWidth.bits, SlotWidth.slots] at hbits hbytes
-      dsimp only at hci
-      by_cases hva : armAddrValid 16 a = true
-      · simp only [hva, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-          Option.some.injEq, Prod.mk.injEq] at hci
-        obtain ⟨rfl, rfl⟩ := hci
-        refine armNeonFallsTo_of_wp (emitClean_noWideSentinel _) (by
-          intro _
-          rw [emitClean_append, emitClean_cons, emitClean_nil]
-          have ⟨⟨rx, hbase⟩, hsetup⟩ := armSetupAddr_vregs_wp 16 a s.base ha hva
-          refine armWp_append hsetup ?_
-          rintro s1 ⟨hevA, hv1, hd1, hst1, hg1⟩
-          have hmem1 : Mem.loadInt s1.dmem (a.eval (get s.base)) 16 = some iv := by
-            rw [hd1, ← show (Ty.pair x y).bytes = 16 from hbytes]; exact hiv
-          dsimp only [armVloadDirI]
-          cases hu : armUnscaledAddr? 16 (armSetupAddrIns 16 a).2 with
-          | some u =>
-            have hub := armUnscaledAddr_base hu
-            refine armWp_mono (armDirFallsTo_wp (armVldur_fallsTo .w128 vd u _ iv s1
-              (fun hsp => by rw [hub, hbase] at hsp; cases hsp)
-              (fun {_} p => by rw [armUnscaledAddr_eval hu s1 p, hevA p]) hmem1)) ?_
-            rintro s2 rfl
-            refine ⟨⟨⟨by omega, ?_⟩, hd1⟩, armNeonFrame_upd_base hg1
-              (fun vr hvr => by
-                rw [List.mem_cons, not_or] at hvr
-                rw [RegVs.get128_set128_of_ne _ _ _ _ (Ne.symm hvr.1), hv1]) hst1⟩
-            dsimp only [armNeonMach]
-            rw [bv_append_setWidth_le (by omega)]
-            simp only [RegVs.get128_set128_same, toBits_ofBits]
-            rw [setWidth_ofInt_of_eq hbits.symm]
-          | none =>
-            refine armWp_mono (armDirFallsTo_wp (armVldr_fallsTo .w128 vd _ _ iv s1
-              (fun hsp => by rw [hbase] at hsp; cases hsp) hevA hmem1)) ?_
-            rintro s2 rfl
-            refine ⟨⟨⟨by omega, ?_⟩, hd1⟩, armNeonFrame_upd_base hg1
-              (fun vr hvr => by
-                rw [List.mem_cons, not_or] at hvr
-                rw [RegVs.get128_set128_of_ne _ _ _ _ (Ne.symm hvr.1), hv1]) hst1⟩
-            dsimp only [armNeonMach]
-            rw [bv_append_setWidth_le (by omega)]
-            simp only [RegVs.get128_set128_same, toBits_ofBits]
-            rw [setWidth_ofInt_of_eq hbits.symm])
-      · simp [hva] at hci
+      exact armVload_mem_wp .w128 16 128 rfl rfl hbytes hbits ha hci hiv rfl
     | w256 | w512 => cases hci
 
-theorem armVstore_spec {h : Host} {k : Nat} {t : Ty} {vs : VReg} {a : AddrArg Reg}
+private def armVstoreVal (mw : VecMemW) (v : BitVec 128) : Int :=
+  match mw with | .w64 => (v.take 64).toInt | .w128 => v.toInt
+
+private theorem armVstoreDir_wp (mw : VecMemW) (sc : Nat) (vs : VReg) (a : BitVec 64)
+    (s : MachineData) (addr : AddrExpr) (hsc : sc = match mw with | .w64 => 8 | .w128 => 16)
+    (hbase : ∃ rx, addr.base = .low (.reg rx) .W64)
+    (heval : ∀ [Labels] p, addr.eval s p = (a, s))
+    (hload : ∃ iv, Mem.loadInt s.dmem a sc = some iv) :
+    armDirFallsTo (.instr (armVstoreDirI mw vs addr)) s
+      (fun s' => s' = { s with
+        dmem := Mem.storeInt s.dmem a sc (armVstoreVal mw (s.vregs.get128 vs)) }) := by
+  obtain ⟨rx, hrx⟩ := hbase
+  intro _ p next jmp P hk
+  cases mw <;>
+  · dsimp only [armVstoreDirI] at hsc ⊢
+    rw [← hsc]
+    cases hu : armUnscaledAddr? sc addr with
+    | some u =>
+      dsimp only
+      have hub := armUnscaledAddr_base hu
+      refine armVstur_fallsTo _ vs u a s (fun hsp => by rw [hub, hrx] at hsp; cases hsp)
+        (fun {_} p => by rw [armUnscaledAddr_eval hu s p, heval p]) ?_ p next jmp P ?_
+      · exact hsc ▸ hload
+      · intro s' hs'; exact hk s' (by dsimp only [armVstoreVal]; rw [hsc]; exact hs')
+    | none =>
+      dsimp only
+      refine armVstr_fallsTo _ vs addr a s (fun hsp => by rw [hrx] at hsp; cases hsp)
+        heval ?_ p next jmp P ?_
+      · exact hsc ▸ hload
+      · intro s' hs'; exact hk s' (by dsimp only [armVstoreVal]; rw [hsc]; exact hs')
+
+private theorem armVstore_mem_wp {h : Host} {k : Nat} (mw : VecMemW) (sc bits : Nat) {t : Ty}
+    {vs : VReg} {a : AddrArg Reg} {iv : Int} {val : Val t} {s : ArmNeonMData}
+    {post : ArmNeonState → Prop} {ci : List Instr} {clob : FlagMask}
+    (hsc : sc = match mw with | .w64 => 8 | .w128 => 16)
+    (hbits_eq : bits = match mw with | .w64 => 64 | .w128 => 128)
+    (hbytes : t.bytes = sc) (hbits : bits = t.size)
+    (ha : ∀ r ∈ a.regs, r ∉ armScratch)
+    (hhold : VecHolds (armNeonMach.getVec s vs) t val)
+    (hci : (if !armAddrValid sc a then none else
+      some ((armSetupAddrIns sc a).1 ++ [armVstoreDirI mw vs (armSetupAddrIns sc a).2],
+        maskNone)) = some (ci, clob))
+    (hiv : Mem.loadInt s.base.dmem (a.eval (get s.base)) t.bytes = some iv) :
+    armNeonMach.FallsTo armCondReads h k (emitClean ci) armScratch armVecScratch clob s
+      (fun s' => armNeonMach.mem s' =
+        storeMem (armNeonMach.mem s) t (a.eval (armNeonMach.getGpr s)) val) post := by
+  have hvalEq : armVstoreVal mw (s.base.vregs.get128 vs) =
+      ((toBits t val).setWidth (8 * t.bytes)).toInt := by
+    have hbit : ∀ j, j < t.size →
+        (s.base.vregs.get128 vs).getLsbD j = (toBits t val).getLsbD j := by
+      intro j hj
+      have h2 := congrArg (fun bv => bv.getLsbD j) hhold.2
+      have h128 := congrArg (fun bv => bv.getLsbD j)
+        (bv_append_setWidth_le (k := t.size) (by cases mw <;> dsimp only at hsc hbits_eq <;> omega)
+          (s.hi vs) (s.base.vregs.get128 vs))
+      simp only [BitVec.getLsbD_setWidth, hj, decide_true, Bool.true_and] at h2 h128
+      exact h128.symm.trans h2
+    cases mw <;> dsimp only [armVstoreVal] at hsc hbits_eq ⊢
+    · rw [take64_eq_setWidth]
+      refine LeanQbe.T.toInt_eq_of_cast (by omega) _ _ (BitVec.eq_of_getLsbD_eq fun j hj => ?_)
+      simp only [BitVec.getLsbD_cast, BitVec.getLsbD_setWidth, show j < 64 by omega,
+        show j < 8 * t.bytes by omega, decide_true, Bool.true_and]
+      exact hbit j (by omega)
+    · refine LeanQbe.T.toInt_eq_of_cast (by omega) _ _ (BitVec.eq_of_getLsbD_eq fun j hj => ?_)
+      simp only [BitVec.getLsbD_cast, BitVec.getLsbD_setWidth, show j < 8 * t.bytes by omega,
+        decide_true, Bool.true_and]
+      exact hbit j (by omega)
+  by_cases hva : armAddrValid sc a = true
+  · simp only [hva, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+      Option.some.injEq, Prod.mk.injEq] at hci
+    obtain ⟨rfl, rfl⟩ := hci
+    refine armNeonFallsTo_of_wp (emitClean_noWideSentinel _) (by
+      intro _
+      rw [emitClean_append, emitClean_cons, emitClean_nil]
+      have ⟨hbase, hsetup⟩ := armSetupAddr_vregs_wp sc a s.base ha hva
+      refine armWp_append hsetup ?_
+      rintro s1 ⟨hevA, hv1, hd1, hst1, hg1⟩
+      have hmem1 : Mem.loadInt s1.dmem (a.eval (get s.base)) sc = some iv := by
+        rw [hd1, ← hbytes]; exact hiv
+      refine armWp_mono (armDirFallsTo_wp (armVstoreDir_wp mw sc vs (a.eval (get s.base)) s1
+        (armSetupAddrIns sc a).2 hsc hbase hevA ⟨_, hmem1⟩)) ?_
+      rintro s2 rfl
+      refine ⟨?_, armNeonFrame_upd_base hg1 (fun _ _ => by rw [hv1]) hst1⟩
+      change Mem.storeInt s1.dmem _ sc _ = storeMem s.base.dmem t (a.eval (get s.base)) val
+      rw [hd1, hv1, hvalEq]; simp [storeMem, hbytes])
+  · simp [Bool.eq_false_iff.mpr hva] at hci
+
+public theorem armVstore_spec {h : Host} {k : Nat} {t : Ty} {vs : VReg} {a : AddrArg Reg}
     {c : List Directive} {clob : FlagMask} {val : Val t} {s : ArmNeonMData}
     {post : ArmNeonState → Prop}
     (hv : armVstore t vs a = some (c, clob)) (ha : ∀ r ∈ a.regs, r ∉ armScratch)
@@ -2070,134 +2072,42 @@ theorem armVstore_spec {h : Host} {k : Nat} {t : Ty} {vs : VReg} {a : AddrArg Re
     cases sw with
     | w64 =>
       dsimp only [SlotWidth.bits, SlotWidth.slots] at hbits hbytes
-      dsimp only at hci
-      by_cases hva : armAddrValid 8 a = true
-      · simp only [hva, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-          Option.some.injEq, Prod.mk.injEq] at hci
-        obtain ⟨rfl, rfl⟩ := hci
-        have hvalEq : ((s.base.vregs.get128 vs).take 64).toInt =
-            ((toBits t val).setWidth (8 * t.bytes)).toInt := by
-          rw [take64_eq_setWidth]
-          refine toInt_eq_of_cast (show 64 = 8 * t.bytes by omega) _ _ ?_
-          apply BitVec.eq_of_getLsbD_eq; intro j hj
-          have h2 := congrArg (fun bv => bv.getLsbD j) hhold.2
-          have h128 := congrArg (fun bv => bv.getLsbD j)
-            (bv_append_setWidth_le (k := t.size) (by omega) (s.hi vs) (s.base.vregs.get128 vs))
-          have hj64 : j < 64 := by omega
-          have hjt : j < t.size := by omega
-          simp [hjt, show j < 8 * t.bytes from hj] at h2 h128 ⊢
-          exact h128.symm.trans h2
-        refine armNeonFallsTo_of_wp (emitClean_noWideSentinel _) (by
-          intro _
-          rw [emitClean_append, emitClean_cons, emitClean_nil]
-          have ⟨⟨rx, hbase⟩, hsetup⟩ := armSetupAddr_vregs_wp 8 a s.base ha hva
-          refine armWp_append hsetup ?_
-          rintro s1 ⟨hevA, hv1, hd1, hst1, hg1⟩
-          have hmem1 : Mem.loadInt s1.dmem (a.eval (get s.base)) 8 = some iv := by
-            rw [hd1, ← show t.bytes = 8 from hbytes]; exact hiv
-          dsimp only [armVstoreDirI]
-          cases hu : armUnscaledAddr? 8 (armSetupAddrIns 8 a).2 with
-          | some u =>
-            have hub := armUnscaledAddr_base hu
-            refine armWp_mono (armDirFallsTo_wp (armVstur_fallsTo .w64 vs u _ s1
-              (fun hsp => by rw [hub, hbase] at hsp; cases hsp)
-              (fun {_} p => by rw [armUnscaledAddr_eval hu s1 p, hevA p]) ⟨_, hmem1⟩)) ?_
-            rintro s2 rfl
-            refine ⟨?_, armNeonFrame_upd_base hg1 (fun _ _ => by rw [hv1]) hst1⟩
-            change Mem.storeInt s1.dmem _ 8 ((s1.vregs.get128 vs).take 64).toInt =
-              storeMem s.base.dmem t (a.eval (get s.base)) val
-            rw [hd1, hv1, hvalEq]; simp [storeMem, show t.bytes = 8 from hbytes]
-          | none =>
-            refine armWp_mono (armDirFallsTo_wp (armVstr_fallsTo .w64 vs _ _ s1
-              (fun hsp => by rw [hbase] at hsp; cases hsp) hevA ⟨_, hmem1⟩)) ?_
-            rintro s2 rfl
-            refine ⟨?_, armNeonFrame_upd_base hg1 (fun _ _ => by rw [hv1]) hst1⟩
-            change Mem.storeInt s1.dmem _ 8 ((s1.vregs.get128 vs).take 64).toInt =
-              storeMem s.base.dmem t (a.eval (get s.base)) val
-            rw [hd1, hv1, hvalEq]; simp [storeMem, show t.bytes = 8 from hbytes])
-      · simp [hva] at hci
+      exact armVstore_mem_wp .w64 8 64 rfl rfl hbytes hbits ha hhold hci hiv
     | w128 =>
       dsimp only [SlotWidth.bits, SlotWidth.slots] at hbits hbytes
-      dsimp only at hci
-      by_cases hva : armAddrValid 16 a = true
-      · simp only [hva, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-          Option.some.injEq, Prod.mk.injEq] at hci
-        obtain ⟨rfl, rfl⟩ := hci
-        have hvalEq : (s.base.vregs.get128 vs).toInt =
-            ((toBits t val).setWidth (8 * t.bytes)).toInt := by
-          refine toInt_eq_of_cast (show 128 = 8 * t.bytes by omega) _ _ ?_
-          apply BitVec.eq_of_getLsbD_eq; intro j hj
-          have h2 := congrArg (fun bv => bv.getLsbD j) hhold.2
-          have h128 := congrArg (fun bv => bv.getLsbD j)
-            (bv_append_setWidth_le (k := t.size) (by omega) (s.hi vs) (s.base.vregs.get128 vs))
-          have hj128 : j < 128 := by omega
-          have hjt : j < t.size := by omega
-          simp [hj128, hjt, show j < 8 * t.bytes from hj] at h2 h128 ⊢
-          exact h128.symm.trans h2
-        refine armNeonFallsTo_of_wp (emitClean_noWideSentinel _) (by
-          intro _
-          rw [emitClean_append, emitClean_cons, emitClean_nil]
-          have ⟨⟨rx, hbase⟩, hsetup⟩ := armSetupAddr_vregs_wp 16 a s.base ha hva
-          refine armWp_append hsetup ?_
-          rintro s1 ⟨hevA, hv1, hd1, hst1, hg1⟩
-          have hmem1 : Mem.loadInt s1.dmem (a.eval (get s.base)) 16 = some iv := by
-            rw [hd1, ← show t.bytes = 16 from hbytes]; exact hiv
-          dsimp only [armVstoreDirI]
-          cases hu : armUnscaledAddr? 16 (armSetupAddrIns 16 a).2 with
-          | some u =>
-            have hub := armUnscaledAddr_base hu
-            refine armWp_mono (armDirFallsTo_wp (armVstur_fallsTo .w128 vs u _ s1
-              (fun hsp => by rw [hub, hbase] at hsp; cases hsp)
-              (fun {_} p => by rw [armUnscaledAddr_eval hu s1 p, hevA p]) ⟨_, hmem1⟩)) ?_
-            rintro s2 rfl
-            refine ⟨?_, armNeonFrame_upd_base hg1 (fun _ _ => by rw [hv1]) hst1⟩
-            change Mem.storeInt s1.dmem _ 16 (s1.vregs.get128 vs).toInt =
-              storeMem s.base.dmem t (a.eval (get s.base)) val
-            rw [hd1, hv1, hvalEq]; simp [storeMem, show t.bytes = 16 from hbytes]
-          | none =>
-            refine armWp_mono (armDirFallsTo_wp (armVstr_fallsTo .w128 vs _ _ s1
-              (fun hsp => by rw [hbase] at hsp; cases hsp) hevA ⟨_, hmem1⟩)) ?_
-            rintro s2 rfl
-            refine ⟨?_, armNeonFrame_upd_base hg1 (fun _ _ => by rw [hv1]) hst1⟩
-            change Mem.storeInt s1.dmem _ 16 (s1.vregs.get128 vs).toInt =
-              storeMem s.base.dmem t (a.eval (get s.base)) val
-            rw [hd1, hv1, hvalEq]; simp [storeMem, show t.bytes = 16 from hbytes])
-      · simp [hva] at hci
+      exact armVstore_mem_wp .w128 16 128 rfl rfl hbytes hbits ha hhold hci hiv
     | w256 | w512 => cases hci
 
 /-! ## 6. `NoLab` Theorems (Part 1) -/
 
-theorem armVmov_noLab (w : SlotWidth) (vd vs : VReg) (l : Sym) :
+public theorem armVmov_noLab (w : SlotWidth) (vd vs : VReg) (l : Sym) :
     Kraken.Directive.label l ∉ armVmov w vd vs := by
   cases w with
   | w64 | w128 => exact emitClean_noLab _ l
-  | w256 | w512 =>
-    dsimp only [armVmov]; intro hm; cases List.mem_singleton.mp hm
+  | w256 | w512 => dsimp only [armVmov]; simp
 
-theorem armVmovi_noLab {w : SlotWidth} {vd : VReg} {c : BitVec 512} {code : List Directive}
+public theorem armVmovi_noLab {w : SlotWidth} {vd : VReg} {c : BitVec 512} {code : List Directive}
     (h : armVmovi w vd c = some code) (l : Sym) : Kraken.Directive.label l ∉ code :=
   emitCleanOpt_noLab h l
 
-theorem armVslotSt_noLab (w : SlotWidth) (i : Nat) (vs : VReg) (l : Sym) :
+public theorem armVslotSt_noLab (w : SlotWidth) (i : Nat) (vs : VReg) (l : Sym) :
     Kraken.Directive.label l ∉ armVslotSt w i vs := by
   cases w with
   | w64 | w128 => exact emitClean_noLab _ l
-  | w256 | w512 =>
-    dsimp only [armVslotSt]; intro hm; cases List.mem_singleton.mp hm
+  | w256 | w512 => dsimp only [armVslotSt]; simp
 
-theorem armVslotLd_noLab (w : SlotWidth) (vd : VReg) (i : Nat) (l : Sym) :
+public theorem armVslotLd_noLab (w : SlotWidth) (vd : VReg) (i : Nat) (l : Sym) :
     Kraken.Directive.label l ∉ armVslotLd w vd i := by
   cases w with
   | w64 | w128 => exact emitClean_noLab _ l
-  | w256 | w512 =>
-    dsimp only [armVslotLd]; intro hm; cases List.mem_singleton.mp hm
+  | w256 | w512 => dsimp only [armVslotLd]; simp
 
-theorem armVload_noLab {t : Ty} {vd : VReg} {a : AddrArg Reg} {c : List Directive}
+public theorem armVload_noLab {t : Ty} {vd : VReg} {a : AddrArg Reg} {c : List Directive}
     {clob : FlagMask} (h : armVload t vd a = some (c, clob)) (l : Sym) :
     Kraken.Directive.label l ∉ c :=
   emitCleanPair_noLab h l
 
-theorem armVstore_noLab {t : Ty} {vs : VReg} {a : AddrArg Reg} {c : List Directive}
+public theorem armVstore_noLab {t : Ty} {vs : VReg} {a : AddrArg Reg} {c : List Directive}
     {clob : FlagMask} (h : armVstore t vs a = some (c, clob)) (l : Sym) :
     Kraken.Directive.label l ∉ c :=
   emitCleanPair_noLab h l
