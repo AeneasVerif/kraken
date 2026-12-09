@@ -335,8 +335,20 @@ import subprocess
 import sys
 
 root = Path(sys.argv[1]).resolve()
+sys.path.insert(0, str(root / "scripts"))
+from lean_imports import (  # noqa: E402
+    compute_import_closure,
+    parse_imports,
+    parse_imports_text,
+)
+
 native_check = root / "native" / "check.sh"
-script_sha = hashlib.sha256(native_check.read_bytes()).hexdigest()
+lean_imports_py = root / "scripts" / "lean_imports.py"
+sha_h = hashlib.sha256(native_check.read_bytes())
+if lean_imports_py.is_file():
+    sha_h.update(b"\0")
+    sha_h.update(lean_imports_py.read_bytes())
+script_sha = sha_h.hexdigest()
 
 cache_home = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
 cache_path = cache_home / "lean-qbe" / "native_static_scan_v1.json"
@@ -488,17 +500,58 @@ if targeted_dirty or targeted_key not in targeted_keys:
     sys.exit(0)
 
 # 3. Cache hit for native/attest/allowlist Checks 1, 3b/3c allowlists, 4..8.
+# First verify live transitive closure from native/attest runtime seeds (<5ms)
+# so indirect transitive paths (`Interp -> ... -> FastInterp.* -> ByteArrayLE`)
+# always trigger `native/check.sh --static-only` even when `ByteArrayLE` was not
+# directly imported in the edited file.
+NATIVE_CLOSURE_SEED_RELS = (
+    "LeanQbe/T/Native/ExecConfigElab.lean",
+    "LeanQbe/T/Native/Std3GuardElab.lean",
+    "LeanQbe/T/Native/ExecConfig.lean",
+    "LeanQbe/T/Native/Std3Guard.lean",
+    "LeanQbe/T/Native/Spec.lean",
+    "LeanQbe/T/Native/NatBytes.lean",
+    "LeanQbe/T/Native/Arena.lean",
+    "LeanQbe/T/Native/VerifiedImage.lean",
+    "LeanQbe/T/Native/Image.lean",
+    "LeanQbe/T/Native/Portable.lean",
+    "LeanQbe/T/Native/InterpArenaBytes.lean",
+    "LeanQbe/T/Native/InterpArena.lean",
+    "LeanQbe/T/Native/InterpVM.lean",
+    "LeanQbe/T/Native/Interp.lean",
+    "LeanQbe/T/Native/InterpCodecBytes.lean",
+    "LeanQbe/T/Native/InterpCodec.lean",
+)
+closure_seed_mods: list[str] = [
+    rel[:-5].replace("/", ".")
+    for rel in NATIVE_CLOSURE_SEED_RELS
+    if (root / rel).is_file()
+]
+attest_hook = root / "attest" / "LeanQbeAttest.lean"
+if attest_hook.is_file():
+    closure_seed_mods.extend(imp.module for imp in parse_imports(attest_hook)[1])
+if (
+    closure_seed_mods
+    and "LeanQbe.T.FastInterp.ByteArrayLE" in compute_import_closure(closure_seed_mods, root)
+):
+    sys.exit(run_full_static())
+
 # Pre-screen only dirty, untracked, or uncached `.lean` files using exact
 # repo-wide triggers from native/check.sh; any candidate hit delegates to
 # full `native/check.sh --static-only` for exact comment/string stripping & msgs.
-import_all_native_re = re.compile(
-    r"^\s*(?:(?:public|private|meta)\s+)*import\s+all\s+"
-    r"(?:LeanQbeNative|LeanQbe\.Native|LeanQbeAttest)\b"
-)
 axiom_decl_re = re.compile(r"(?<![A-Za-z0-9_'])axiomDecl(?![A-Za-z0-9_'])")
 axiom_bypass_re = re.compile(
-    r"(?<![A-Za-z0-9_'])(?:axiomInfo|AxiomVal|addDeclWithoutChecking)(?![A-Za-z0-9_'])"
+    r"(?<![A-Za-z0-9_'])(?:axiomInfo|AxiomVal|addDeclWithoutChecking|elabAxiom)(?![A-Za-z0-9_'])"
 )
+p03_pre_re = re.compile(r"\b(?:axiom|sorryAx|elabAxiom)\b|\+native\b|\bnative\s*:=\s*true\b")
+
+
+def _is_protected_native_mod(mod: str) -> bool:
+    return (
+        mod in ("LeanQbeNative", "LeanQbe.Native", "LeanQbeAttest", "LeanQbe.Attest", "LeanQbe.T.Native")
+        or mod.startswith(("LeanQbe.Native.", "LeanQbe.Attest.", "LeanQbe.T.Native."))
+    )
+
 
 to_scan: list[tuple[str, str | None]] = []
 seen_rel: set[str] = set()
@@ -518,9 +571,9 @@ for rel, clean_blob in to_scan:
         continue
     txt = p.read_text(encoding="utf-8")
     hit = False
-    if "import" in txt:
-        for raw_ln in txt.splitlines():
-            if import_all_native_re.match(raw_ln.split("--", 1)[0]):
+    if "import" in txt and "all" in txt:
+        for imp in parse_imports_text(txt)[1]:
+            if imp.is_all and _is_protected_native_mod(imp.module):
                 hit = True
                 break
     if not hit and "runAttestedWith" in txt:
@@ -529,18 +582,9 @@ for rel, clean_blob in to_scan:
         hit = True
     if not hit and ("xiom" in txt or "addDeclWithoutChecking" in txt) and axiom_bypass_re.search(txt):
         hit = True
-    if not hit and ("terpHook" in txt or "_interp_hook_obs" in txt):
+    if not hit and not rel.startswith("archive/") and p03_pre_re.search(txt):
         hit = True
-    if (
-        not hit
-        and "ByteArrayLE" in txt
-        and not rel.startswith(("LeanQbe/T/FastInterp/", "LeanQbeTest/", "examples/", "bench/", "tier1/"))
-        and re.search(
-            r"^\s*(?:(?:public|private)\s+)?(?:meta\s+)?import\s+(?:all\s+)?LeanQbe\.T\.FastInterp\.ByteArrayLE\b",
-            txt,
-            re.M,
-        )
-    ):
+    if not hit and ("terpHook" in txt or "_interp_hook_obs" in txt):
         hit = True
     if hit:
         rc = run_full_static()

@@ -19,7 +19,9 @@ if str(SCRIPTS_DIR) not in sys.path:
 import check_firewall as cf  # noqa: E402
 import firewall as fw  # noqa: E402
 from firewall import rules_data_purity as rdp  # noqa: E402
+from firewall import rules_jit_tier as rjt  # noqa: E402
 from firewall import rules_modsys as rm  # noqa: E402
+import lean_imports as li  # noqa: E402
 
 
 def _write_files(root: Path, files: dict[str, str]) -> Path:
@@ -960,8 +962,27 @@ class TestJ1JitTierFirewall(unittest.TestCase):
             "sundance_tactic/SundanceTactic/Tactic.lean",
             "attest/LeanQbeAttest.lean",
             "native/LeanQbeNative.lean",
+            "scripts/GenOracleX64.lean",
+            "bench/lcnf/BenchKernels.lean",
+            "test/cec/emit_cec_cpp.lean",
+            "tools/roundtrip_audit/RoundtripX64.lean",
         ):
             self.assertIn(expected, scanned)
+
+        # Invariant (R49 P1-3): 100% of git-tracked non-archive `.lean` files belong to J1.
+        ls_res = subprocess.run(
+            ["git", "-C", str(repo_root), "ls-files", "-z", "--cached", "*.lean"],
+            capture_output=True,
+            check=True,
+        )
+        tracked_non_archive = {
+            b.decode("utf-8")
+            for b in ls_res.stdout.split(b"\0")
+            if b
+            and b.endswith(b".lean")
+            and not b.decode("utf-8").startswith(("archive/", "third_party/"))
+        }
+        self.assertEqual(tracked_non_archive - scanned, set())
 
         wrapper = str(SCRIPTS_DIR / "check_firewall.py")
         res = subprocess.run(
@@ -1353,6 +1374,355 @@ class TestJ1JitTierFirewall(unittest.TestCase):
                 )
                 self.assertEqual(bad_res.returncode, 1, bad_res.stdout + bad_res.stderr)
                 self.assertIn("[J1] FAIL", bad_res.stdout)
+
+    def test_r49_p0_1_import_header_bypasses_caught(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(
+                Path(td),
+                {
+                    "LeanQbe/T/CleanBody.lean": (
+                        "module\n"
+                        "public import LeanQbe.T.Base\n\n"
+                        "public section\n"
+                        "public meta def okMeta : Nat := 1\n"
+                        "end\n"
+                    ),
+                    "LeanQbe/T/Base.lean": "module\n",
+                    "LeanQbe/T/ModPrelude.lean": "module\nprelude\nimport LeanQbeAttest\n",
+                    "LeanQbe/T/MultilineImp.lean": "module\nimport\n  LeanQbeAttest\n",
+                    "LeanQbe/T/PublicNlImp.lean": "module\npublic\nimport LeanQbeAttest\n",
+                    "LeanQbe/T/MetaNlImp.lean": "module\nmeta\nimport\n  LeanQbeAttest\n",
+                    "LeanQbe/T/BlockCommentImp.lean": (
+                        "module\nimport /-\n  nested /- comment -/\n-/ LeanQbeAttest\n"
+                    ),
+                    "LeanQbe/T/GuillemetImp.lean": "module\nimport «LeanQbeAttest»\n",
+                    "LeanQbe/T/GuillemetPathImp.lean": (
+                        "module\nimport «LeanQbe».«T».«GuillemetImp»\n"
+                    ),
+                    "LeanQbe/T/SameLineImp.lean": (
+                        "module import LeanQbe.T.Base import LeanQbeAttest\n"
+                    ),
+                    "LeanQbe/T/CommentImportAll.lean": (
+                        "module\n/- -/ import\n  all\n  «LeanQbe».«T».«Base»\n"
+                    ),
+                },
+            )
+            by_id = _by_id(fw.run_audit(root, modsys=True))
+            j1_files = {v.file for v in by_id["J1"].violations}
+            self.assertEqual(
+                j1_files,
+                {
+                    "LeanQbe/T/ModPrelude.lean",
+                    "LeanQbe/T/MultilineImp.lean",
+                    "LeanQbe/T/PublicNlImp.lean",
+                    "LeanQbe/T/MetaNlImp.lean",
+                    "LeanQbe/T/BlockCommentImp.lean",
+                    "LeanQbe/T/GuillemetImp.lean",
+                    "LeanQbe/T/GuillemetPathImp.lean",
+                    "LeanQbe/T/SameLineImp.lean",
+                },
+            )
+            self.assertEqual(
+                [(v.file, v.module, v.kind) for v in by_id["M5"].violations],
+                [("LeanQbe/T/CommentImportAll.lean", "LeanQbe.T.Base", "bad-import-all")],
+            )
+
+    def test_r49_p0_2_string_lexer_desync_bypasses_caught(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(
+                Path(td),
+                {
+                    "LeanQbe/T/CleanStrings.lean": (
+                        "module\n"
+                        'def r0 := r"sorry native_decide \\"\n'
+                        'def r1 := r#"""#\n'
+                        'def r2 := r#"sorry bv_decide "inner""#\n'
+                        'def s1 := s!"{\'\"\'} sorry native_decide"\n'
+                        'def s2 := s!"\\{not_a_hole} sorry"\n'
+                        'def cpair := (\'\\\'\',\'"\')\n'
+                        'def «"» : Nat := 1\n'
+                    ),
+                    "LeanQbe/T/RawQuoteDesync.lean": (
+                        "module\n"
+                        'def s := r#"""#\n'
+                        "theorem bad : False := by sorry\n"
+                        'def t := r#"""#\n'
+                    ),
+                    "LeanQbe/T/RawZeroHashBackslashDesync.lean": (
+                        "module\n"
+                        'def s := r"\\"\n'
+                        "theorem bad : 1 = 1 := by native_decide\n"
+                        'def t := r"\\"\n'
+                    ),
+                    "LeanQbe/T/InterpCharDesync.lean": (
+                        "module\n"
+                        'def s := s!"{\'\"\'}"\n'
+                        "theorem bad : False := by sorry\n"
+                        'def t := s!"{\'\"\'}"\n'
+                    ),
+                    "LeanQbe/T/InterpNestedStrDesync.lean": (
+                        "module\n"
+                        'def s := f!"{"a" ++ s!"{\'\"\'}"}"\n'
+                        "def bad := Lean.ofReduceBool\n"
+                    ),
+                    "LeanQbe/T/InterpHoleBannedCode.lean": (
+                        "module\n"
+                        'def s := s!"hole {by sorry : Nat}"\n'
+                    ),
+                    "LeanQbe/T/EscapedQuoteCharPairDesync.lean": (
+                        "module\n"
+                        'def p := (\'\\\'\',\'"\')\n'
+                        "theorem bad : False := by sorry\n"
+                        'def q := (\'\\\'\',\'"\')\n'
+                    ),
+                    "LeanQbe/T/GuillemetQuoteDesync.lean": (
+                        "module\n"
+                        'def «"» := 1\n'
+                        "theorem bad : False := by sorry\n"
+                        'def «"2» := 2\n'
+                    ),
+                },
+            )
+            j1 = _by_id(fw.run_audit(root))["J1"]
+            self.assertEqual(
+                {v.file for v in j1.violations},
+                {
+                    "LeanQbe/T/RawQuoteDesync.lean",
+                    "LeanQbe/T/RawZeroHashBackslashDesync.lean",
+                    "LeanQbe/T/InterpCharDesync.lean",
+                    "LeanQbe/T/InterpNestedStrDesync.lean",
+                    "LeanQbe/T/InterpHoleBannedCode.lean",
+                    "LeanQbe/T/EscapedQuoteCharPairDesync.lean",
+                    "LeanQbe/T/GuillemetQuoteDesync.lean",
+                },
+            )
+
+    def test_r49_p0_3_decide_flags_sorryax_and_metaprogramming_axiom_caught(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(
+                Path(td),
+                {
+                    "attest/Test/AttestTest.lean": (
+                        "module\n"
+                        "def okNeg := mkConst ``sorryAx\n"
+                    ),
+                    "LeanQbe/T/DecideRevertNative.lean": (
+                        "module\ntheorem t : 1 + 1 = 2 := by decide +revert +native\n"
+                    ),
+                    "LeanQbe/T/DecideCfgNative.lean": (
+                        "module\ntheorem t : 1 + 1 = 2 := by decide (config := { native := true })\n"
+                    ),
+                    "LeanQbe/T/DirectSorryAx.lean": (
+                        "module\ntheorem bad : False := sorryAx False false\n"
+                    ),
+                    "LeanQbe/T/GuillemetSorryAx.lean": (
+                        "module\ntheorem bad : False := «sorryAx» False false\n"
+                    ),
+                    "LeanQbe/T/QuotedSorryAxOutsideAllowlist.lean": (
+                        "module\ndef sneaky := mkConst ``sorryAx\n"
+                    ),
+                    "LeanQbe/T/RunCmdQuotedAxiom.lean": (
+                        "module\n"
+                        "run_cmd elabCommand (← `(command| axiom $(mkIdent `sneaky) : False))\n"
+                    ),
+                    "LeanQbe/T/RunCmdShortQuotedAxiom.lean": (
+                        "module\n"
+                        "run_cmd elabCommand (← `(axiom $(mkIdent `sneaky) : False))\n"
+                    ),
+                    "LeanQbe/T/DirectElabAxiom.lean": (
+                        "module\ndef f := Lean.Elab.Command.elabAxiom\n"
+                    ),
+                },
+            )
+            j1 = _by_id(fw.run_audit(root))["J1"]
+            self.assertEqual(
+                {v.file for v in j1.violations},
+                {
+                    "LeanQbe/T/DecideRevertNative.lean",
+                    "LeanQbe/T/DecideCfgNative.lean",
+                    "LeanQbe/T/DirectSorryAx.lean",
+                    "LeanQbe/T/GuillemetSorryAx.lean",
+                    "LeanQbe/T/QuotedSorryAxOutsideAllowlist.lean",
+                    "LeanQbe/T/RunCmdQuotedAxiom.lean",
+                    "LeanQbe/T/RunCmdShortQuotedAxiom.lean",
+                    "LeanQbe/T/DirectElabAxiom.lean",
+                },
+            )
+            # Even inside AttestTest.lean, unquoted `sorryAx` term application is rejected.
+            _write_files(
+                root,
+                {
+                    "attest/Test/AttestTest.lean": (
+                        "module\ntheorem bad : False := sorryAx False false\n"
+                    ),
+                },
+            )
+            j1_att = _by_id(fw.run_audit(root))["J1"]
+            self.assertIn("attest/Test/AttestTest.lean", {v.file for v in j1_att.violations})
+
+    def test_r49_p1_1_j1e_normpath_lakefile_lean_plugin_extern_lib_top_srcdir(self) -> None:
+        for bad_dir in (
+            "./native",
+            "LeanQbe/../native",
+            "LeanQbe/T/../../attest/sub",
+            "../outside",
+            "/abs/native",
+        ):
+            self.assertTrue(rjt._is_forbidden_src_dir(bad_dir), bad_dir)
+        for ok_dir in ("", ".", "./", "./LeanQbe", "LeanQbe/T/../Claims"):
+            self.assertFalse(rjt._is_forbidden_src_dir(ok_dir), ok_dir)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(
+                Path(td),
+                {
+                    "lakefile.lean": "import Lake\nopen Lake DSL\npackage LeanQbe\n",
+                    "lakefile.toml": (
+                        'name = "LeanQbe"\n'
+                        'srcDir = "./tier1"\n'
+                        'plugins = ["evil_plugin"]\n'
+                        '[[lean_plugin]]\n'
+                        'name = "SneakyPlugin"\n'
+                        '[[extern_lib]]\n'
+                        'name = "SneakyFFI"\n'
+                        '[[lean_lib]]\n'
+                        'name = "SneakyLib"\n'
+                        'srcDir = "LeanQbe/../native"\n'
+                    ),
+                },
+            )
+            j1 = _by_id(fw.run_audit(root))["J1"]
+            self.assertEqual(
+                {(v.file, v.kind) for v in j1.violations},
+                {
+                    ("lakefile.lean", "j1-root-lakefile-lean"),
+                    ("lakefile.toml", "j1-root-lakefile-srcdir"),
+                    ("lakefile.toml", "j1-root-lakefile-plugin"),
+                    ("lakefile.toml", "j1-root-lakefile-extern-lib"),
+                    ("lakefile.toml", "j1-root-lakefile-tier1-target"),
+                },
+            )
+
+    def test_r49_p1_2_m5_and_scan_import_all_cover_bv_decide_qbe_and_tier1(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(
+                Path(td),
+                {
+                    "bv_decide_qbe/BvDecideQbe/Sneaky.lean": (
+                        "module\nimport all LeanQbe.T.Native.Std3GuardElab\n"
+                    ),
+                    "tier1/Host/Sneaky.lean": (
+                        "module\nimport all LeanQbe.T.Native.ExecConfigElab\n"
+                    ),
+                    "attest/Test/Sneaky.lean": "module\nimport all Init.Data.Nat.Basic\n",
+                    "examples/demo/Sneaky.lean": "module\nimport all LeanQbe.T.Core\n",
+                },
+            )
+            expected_files = {
+                "bv_decide_qbe/BvDecideQbe/Sneaky.lean",
+                "tier1/Host/Sneaky.lean",
+                "attest/Test/Sneaky.lean",
+                "examples/demo/Sneaky.lean",
+            }
+            self.assertEqual({rel for rel, _ in li.scan_import_all_sites(root)}, expected_files)
+            self.assertEqual(
+                {v.file for v in rm.check_m5_import_all_repo_wide(root)},
+                expected_files,
+            )
+            m5 = _by_id(fw.run_audit(root, modsys=True))["M5"]
+            self.assertEqual({v.file for v in m5.violations}, expected_files)
+
+    def test_r49_p1_3_j1c_bao1x_netlist_transitive_test_leak_and_script_coverage(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(
+                Path(td),
+                {
+                    "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/StepA.lean": (
+                        "module\nimport StepB\n"
+                    ),
+                    "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/StepB.lean": (
+                        "module\nimport LeanQbeTest.T.Helper\n"
+                    ),
+                    "LeanQbe/T/OuterViaBao.lean": (
+                        "module\nimport LeanQbe.T.Examples.Quartz.Bao1x.Netlist.StepA\n"
+                    ),
+                    "LeanQbe/Claims/X64/ClaimsViaBao.lean": (
+                        "module\nimport LeanQbe.T.Examples.Quartz.Bao1x.Netlist.StepA\n"
+                    ),
+                    "scripts/GenOracleX64.lean": (
+                        "module\nimport LeanQbeTest.T.SegCertOracleDriver\n"
+                    ),
+                    "LeanQbe/T/OuterViaScript.lean": (
+                        "module\nimport scripts.GenOracleX64\n"
+                    ),
+                    "tools/roundtrip_audit/RoundtripX64.lean": (
+                        "module\ntheorem bad : False := by sorry\n"
+                    ),
+                    "bench/lcnf/BenchKernels.lean": (
+                        "module\ntheorem bad : 1 = 1 := by native_decide\n"
+                    ),
+                    "test/cec/emit_cec_cpp.lean": "module\nimport LeanQbeAttest\n",
+                },
+            )
+            j1 = _by_id(fw.run_audit(root))["J1"]
+            hits = {(v.file, v.kind) for v in j1.violations}
+            self.assertNotIn(("scripts/GenOracleX64.lean", "j1-leanqbe-to-test-import"), hits)
+            self.assertEqual(
+                hits,
+                {
+                    ("LeanQbe/T/OuterViaBao.lean", "j1-leanqbe-to-test-import"),
+                    ("LeanQbe/Claims/X64/ClaimsViaBao.lean", "j1-claims-to-test-import"),
+                    ("LeanQbe/T/OuterViaScript.lean", "j1-leanqbe-to-test-import"),
+                    ("tools/roundtrip_audit/RoundtripX64.lean", "j1-banned-eval-token"),
+                    ("bench/lcnf/BenchKernels.lean", "j1-banned-eval-token"),
+                    ("test/cec/emit_cec_cpp.lean", "j1-tier0-to-tier1-import"),
+                },
+            )
+
+    def test_r49_lean_imports_parser_hygiene_and_scan_forbidden(self) -> None:
+        uses_mod, imps = li.parse_imports_text(
+            "module\nprelude\npublic\n  import\n  LeanQbe.T.IL\n"
+            "import /-\n  nested /- c -/\n-/ all «LeanQbe».«T».«FastInterp».«ByteArrayLE»\n"
+            "public section\npublic def x : Nat := 1\n"
+        )
+        self.assertTrue(uses_mod)
+        self.assertEqual(
+            [(i.module, i.is_public, i.is_meta, i.is_all) for i in imps],
+            [
+                ("LeanQbe.T.IL", True, False, False),
+                ("LeanQbe.T.FastInterp.ByteArrayLE", False, False, True),
+            ],
+        )
+        exploits = {
+            "LeanQbe/T/RawDesync.lean": (
+                'module\ndef a := r#"""#\ntheorem bad : False := by sorry\ndef b := r#"""#\n'
+            ),
+            "LeanQbe/T/RawZeroHash.lean": (
+                'module\ndef a := r"\\"\ntheorem bad : 1 = 1 := by decide +revert +native\ndef b := r"\\"\n'
+            ),
+            "LeanQbe/T/InterpCharDesync.lean": (
+                'module\ndef a := s!"{\'\"\'}"\ntheorem bad : False := sorryAx False false\ndef b := s!"{\'\"\'}"\n'
+            ),
+            "LeanQbe/T/RunCmdAxiom.lean": (
+                "module\nrun_cmd elabCommand (← `(command| axiom $(mkIdent `sneaky) : False))\n"
+            ),
+            "LeanQbe/T/MultilineImportAll.lean": (
+                "module\n/- -/ public\n  import\n  all\n  «LeanQbe».«T».«IL»\n"
+            ),
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(Path(td), exploits)
+            for rel, src in exploits.items():
+                rep = li.audit_lean_source(rel, src)
+                self.assertTrue(li.collect_hygiene_violations(rel, rep), rel)
+            hits = li.scan_forbidden_tokens(root)
+            for rel in (
+                "LeanQbe/T/RawDesync.lean",
+                "LeanQbe/T/RawZeroHash.lean",
+                "LeanQbe/T/InterpCharDesync.lean",
+                "LeanQbe/T/RunCmdAxiom.lean",
+            ):
+                self.assertTrue(any(rel in h for h in hits), (rel, hits))
 
 
 if __name__ == "__main__":
