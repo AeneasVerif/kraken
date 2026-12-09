@@ -512,8 +512,6 @@ end
 
 /-! ## 4. Mathematical Round-Trip & Canonicality Theorems (`<= std3`) -/
 
-public section
-
 private theorem b64Val_encChar (s : UInt8) (hs : s < 64) : b64ValSpec (b64EncChar s) = s := by
   cases s with | ofBitVec s => revert hs s; decide
 
@@ -685,7 +683,7 @@ private theorem b64DecodeClean_encode (bs : List UInt8) :
         b64DecodeClean_encode rest]
 
 /-- **Headline RFC 4648 Base64 exact round-trip theorem (`<= std3`).** -/
-theorem pemB64_roundtrip (bs : List UInt8) :
+public theorem pemB64_roundtrip (bs : List UInt8) :
     pemB64DecodeSpec (b64EncodeSpec bs) = .ok bs := by
   unfold pemB64DecodeSpec
   rw [List.filter_eq_self.mpr (fun c hc => by simp [b64EncodeSpec_no_ws bs c hc])]
@@ -742,7 +740,7 @@ private theorem b64DecodeClean_canonical (s out : List UInt8)
           · cases hdec
 
 /-- **Headline RFC 4648 Base64 strict canonicality theorem (`<= std3`).** -/
-theorem pemB64Decode_canonical {s out : List UInt8}
+public theorem pemB64Decode_canonical {s out : List UInt8}
     (hno : ∀ c ∈ s, isAsciiWs c = false)
     (hdec : pemB64DecodeSpec s = .ok out) : b64EncodeSpec out = s := by
   unfold pemB64DecodeSpec at hdec
@@ -825,7 +823,7 @@ local macro "hare_wf_pem" : tactic =>
       | refine Expr.Wf.call (by simp) ?_
       | (refine Expr.Wf.var ?_; simp [Tup.zip])))
 
-theorem pemMod_wf : pemMod.Wf := by
+public theorem pemMod_wf : pemMod.Wf := by
   intro V₁ V₂ L₁ L₂ F₁ F₂; unfold pemMod
   refine Module.Wf.letFn _ bytesEqualBody_wf fun _ _ =>
     Module.Wf.letFn _ (fun ⟨_, ⟨⟩⟩ ⟨_, ⟨⟩⟩ => by unfold pemIsLabelCharBody; hare_wf_pem) fun _ _ =>
@@ -887,15 +885,15 @@ private theorem pemValidLabelBody_wp :
       intro d; induction d with
       | zero =>
           intro i prevSep hid hqd; apply hclosed
-          simp only [vt_get_here, vt_get_there, UnOp.wp, UnOp.eval,
-            List.length_nil, Nat.sub_self, unwind]
+          dsimp only [vt_get_here, vt_get_there, UnOp.wp, UnOp.eval,
+            List.length_nil, Nat.sub_zero, unwind]
           have hult : i.ult s.len = false := by
             simpa [BitVec.ult] using (by omega : ¬ i.toNat < s.len.toNat)
           exact ⟨fun h => absurd h (by simp [hult]), fun _ => by simpa [pemValidLabelAux] using hqd⟩
       | succ d ih =>
           intro i prevSep hid hqd; apply hclosed
-          simp only [vt_get_here, vt_get_there, HareCmp.evalBits, Expr.and_, Expr.or_,
-            Expr.Wp, BinOp.wp, UnOp.wp, UnOp.eval, List.length_nil, Nat.sub_self, unwind]
+          dsimp only [vt_get_here, vt_get_there, HareCmp.evalBits, Expr.and_, Expr.or_,
+            Expr.Wp, BinOp.wp, UnOp.wp, UnOp.eval, List.length_nil, Nat.sub_zero, unwind]
           have hlt : i.toNat < s.len.toNat := by omega
           have hult : i.ult s.len = true := by simpa [BitVec.ult] using hlt
           refine ⟨fun _ => ?_, fun h => absurd h (by simp [hult])⟩
@@ -968,14 +966,14 @@ private theorem findEolBody_wp :
       Q (BitVec.ofNat 64 (findEolSpec.go bs d i.toNat)) m → Inv i m := by
     intro d; induction d with
     | zero =>
-        intro i hid hqd; apply hclosed; simp only [List.length_nil, Nat.sub_self, unwind]
+        intro i hid hqd; apply hclosed; dsimp only [List.length_nil, Nat.sub_zero, unwind]
         have hult : i.ult s.len = false := by
           simpa [BitVec.ult] using (by omega : ¬ i.toNat < s.len.toNat)
         have hiBv : BitVec.ofNat 64 i.toNat = i := BitVec.eq_of_toNat_eq (by simp)
         exact ⟨fun h => absurd h (by simp [hult]),
           fun _ => by simpa [findEolSpec.go, hiBv] using hqd⟩
     | succ d ih =>
-        intro i hid hqd; apply hclosed; simp only [List.length_nil, Nat.sub_self, unwind]
+        intro i hid hqd; apply hclosed; dsimp only [List.length_nil, Nat.sub_zero, unwind]
         have hlt : i.toNat < s.len.toNat := by omega
         have hult : i.ult s.len = true := by simpa [BitVec.ult] using hlt
         refine ⟨fun _ => ?_, fun h => absurd h (by simp [hult])⟩
@@ -1046,10 +1044,9 @@ private theorem pemHasDashes5Body_wp :
   rintro ⟨s, off, ⟨⟩⟩ m Q A ⟨bs, R, hs, hQ⟩
   have hlenS := hs.1
   unfold Func.wpBody pemHasDashes5Body
-  rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]
-  dsimp only [BinOp.wp, HareCmp.evalBits]
+  dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
   constructor
-  · intro hlt; rw [Expr.Wp]
+  · intro hlt
     have : s.len.toNat < off.toNat := by simpa [BitVec.ult, IntTy.width] using hlt
     simpa [show ¬ off.toNat + 5 ≤ bs.length by omega] using hQ
   · intro hnlt
@@ -1058,10 +1055,8 @@ private theorem pemHasDashes5Body_wp :
       omega
     have hsubNat : (s.len - off).toNat = bs.length - off.toNat := by
       rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr hle), hlenS]
-    rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]; dsimp only [BinOp.wp]
-    rw [Expr.Wp]; dsimp only [BinOp.wp, HareCmp.evalBits]
     constructor
-    · intro hlt5; rw [Expr.Wp]
+    · intro hlt5
       have : (s.len - off).toNat < 5 := by simpa [BitVec.ult, IntTy.width] using hlt5
       simpa [show ¬ off.toNat + 5 ≤ bs.length by omega] using hQ
     · intro hnlt5
@@ -1079,9 +1074,9 @@ private theorem pemHasPrefixBody_wp (pat : List UInt8) (hpat : pat.length < 2 ^ 
   have hpn : (BitVec.ofNat 64 pat.length).toNat = pat.length := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hpat]
   unfold Func.wpBody pemHasPrefixBody
-  rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]; dsimp only [BinOp.wp, HareCmp.evalBits]
+  dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
   constructor
-  · intro hlt; rw [Expr.Wp]
+  · intro hlt
     have hltN : bs.length < pat.length := by
       have : s.len.toNat < (BitVec.ofNat 64 pat.length).toNat := by
         simpa [BitVec.ult, IntTy.width] using hlt
@@ -1095,7 +1090,6 @@ private theorem pemHasPrefixBody_wp (pat : List UInt8) (hpat : pat.length < 2 ^ 
       have : ¬ s.len.toNat < (BitVec.ofNat 64 pat.length).toNat := by
         simpa [BitVec.ult, IntTy.width] using hnlt
       omega
-    rw [Expr.Wp, Expr.Wp]
     refine checkBytesAtExpr_wp hs pat 0 (by simp; omega) ?_
     simpa [isPrefixOf_eq_subBytes pat bs hge] using hQ
 
@@ -1161,7 +1155,6 @@ private theorem pemStepLine_wp {s : SliceVal} {bs : List UInt8} {R : Mem 64 → 
   have heolNat : (BitVec.ofNat 64 eolN).toNat = eolN := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   let nextN := if eolN < bs.length then eolN + 1 else eolN
-  rw [Expr.Wp, Expr.Wp, ExprList.Wp, Expr.Wp, ExprList.Wp, Expr.Wp, ExprList.Wp]
   refine ⟨fun v m' => v = BitVec.ofNat 64 eolN ∧ m' = m, fun _ _ => False,
     ⟨bs, R, hs, Nat.le_of_lt hlt, rfl, rfl⟩, ?_, fun _ _ h => h.elim⟩
   rintro _ m1 ⟨rfl, hm1⟩; rw [hm1]
@@ -1174,29 +1167,26 @@ private theorem pemStepLine_wp {s : SliceVal} {bs : List UInt8} {R : Mem 64 → 
       (by omega) (by omega)
       (K := fun raw => .let_ (call1 pemStripCrSpecFn (.var raw)) fun line =>
         bodyK (BitVec.ofNat 64 nextN) line) fun raw ⟨Rr, hraw⟩ => by
-        rw [Expr.Wp, Expr.Wp]; dsimp only [ExprList.Wp]; rw [Expr.Wp]
         let lineBs := stripCrSpec (subBytes bs pos.toNat eolN)
         refine ⟨fun lineS m' => (∃ Rl, sliceBytes lineS lineBs Rl m') ∧ m' = m, fun _ _ => False,
           ⟨subBytes bs pos.toNat eolN, Rr, by simpa [heolNat] using hraw,
             fun s' hs' => ⟨hs', rfl⟩⟩, ?_, fun _ _ h => h.elim⟩
         rintro lineS m2 ⟨hlin, hm2⟩; subst hm2; exact hk lineS hlin
-    simpa only [Expr.Wp, ExprList.Wp] using hsub
-  rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]; dsimp only [BinOp.wp, HareCmp.evalBits]
+    dsimp only [Expr.Wp, ExprList.Wp] at hsub ⊢; exact hsub
   constructor
   · intro hltE
     have he : eolN < bs.length := by
       have : (BitVec.ofNat 64 eolN).toNat < s.len.toNat := by
-        simpa [BitVec.ult, IntTy.width] using hltE
+        simpa [HareCmp.evalBits, BitVec.ult, IntTy.width] using hltE
       omega
-    rw [Expr.Wp, Expr.Wp, Expr.Wp]; dsimp only [BinOp.wp]
     refine hAfter _ (BitVec.eq_of_toNat_eq ?_)
     rw [BitVec.toNat_add, heolNat, BitVec.toNat_ofNat]; simp [nextN, he]
   · intro hnltE
     have hne : ¬ eolN < bs.length := by
       have : ¬ (BitVec.ofNat 64 eolN).toNat < s.len.toNat := by
-        simpa [BitVec.ult, IntTy.width] using hnltE
+        simpa [HareCmp.evalBits, BitVec.ult, IntTy.width] using hnltE
       omega
-    rw [Expr.Wp]; exact hAfter _ (by simp [nextN, hne])
+    exact hAfter _ (by simp [nextN, hne])
 
 private theorem pemBoundaryLabel_wp {lineS : Val (.slice .u8)} {lineBs : List UInt8}
     {Rl : Mem 64 → Prop} {m : Mem 64} {Inv : Post .size} {Q : Post PemNextResTy} {A : AbortPost}
@@ -1223,13 +1213,11 @@ private theorem pemBoundaryLabel_wp {lineS : Val (.slice .u8)} {lineBs : List UI
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hmin64]
   have hpfxNat : (BitVec.ofNat 64 pfxLen).toNat = pfxLen := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]
-  dsimp only [BinOp.wp, HareCmp.evalBits]
   constructor
   · intro hge
     have hMin : minLen ≤ lineBs.length := by
       have : (BitVec.ofNat 64 minLen).toNat ≤ lineS.len.toNat := by
-        simpa [BitVec.ule, IntTy.width] using hge
+        simpa [HareCmp.evalBits, BitVec.ule, IntTy.width] using hge
       omega
     have hm5Nat : (lineS.len - 5#64).toNat = lineBs.length - 5 := by
       rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by simp; omega))]; simp; omega
@@ -1239,8 +1227,6 @@ private theorem pemBoundaryLabel_wp {lineS : Val (.slice .u8)} {lineBs : List UI
         pemDashes5.isSuffixOf lineBs := by
       rw [hm5Nat, show lineBs.length - 5 + 5 = lineBs.length by omega,
         pemDashes5_isSuffix_iff (by omega)]; simp
-    rw [Expr.Wp, Expr.Wp]; dsimp only [ExprList.Wp]
-    rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]; dsimp only [BinOp.wp]
     refine ⟨fun b m' => b = pemDashes5.isSuffixOf lineBs ∧ m' = m, fun _ _ => False,
       ⟨lineBs, Rl, hline, hdashEq, rfl⟩, ?_, fun _ _ h => h.elim⟩
     rintro _ m4 ⟨rfl, hm4⟩; rw [hm4]
@@ -1248,11 +1234,11 @@ private theorem pemBoundaryLabel_wp {lineS : Val (.slice .u8)} {lineBs : List UI
     have hsub := subslice_wp_elim hline (lo := BitVec.ofNat 64 pfxLen) (hi := lineS.len - 5#64)
       (by omega) (by omega) fun lblS ⟨Rlbl, hlbl⟩ =>
         hOk hMin hD lblS ⟨Rlbl, by simpa [hpfxNat, hm5Nat] using hlbl⟩
-    simpa only [Expr.Wp, BinOp.wp] using hsub
+    dsimp only [Expr.Wp, BinOp.wp] at hsub ⊢; exact hsub
   · intro hlt
     have hnot : ¬ lineBs.length ≥ minLen := by
       have : ¬ (BitVec.ofNat 64 minLen).toNat ≤ lineS.len.toNat := by
-        simpa [BitVec.ule, IntTy.width] using hlt
+        simpa [HareCmp.evalBits, BitVec.ule, IntTy.width] using hlt
       omega
     exact hInv fun ⟨h, _⟩ => hnot h
 
@@ -1262,9 +1248,9 @@ private theorem pemScanEndBody_wp :
         pemHasDashes5SpecFn (pemHasPrefixSpecFn pemEndPrefix)) args m Q A := by
   rintro ⟨s, lblOff, lblLen, bodyOff, ⟨⟩⟩ m Q A ⟨bs, R, hs, hlblLe, hboLe, hQ⟩
   have hlenS := hs.1; have hbound : bs.length < 2 ^ 64 := sliceBytes_len_lt hs
-  unfold Func.wpBody pemScanEndBody; rw [Expr.Wp, Expr.Wp, Expr.Wp]
+  unfold Func.wpBody pemScanEndBody
   refine subslice_add_wp_elim hs hlblLe fun wantLbl ⟨Rw, hwant⟩ => ?_
-  rw [Expr.Wp, Expr.Wp]; intro Inv hclosed
+  intro Inv hclosed
   have hinv : ∀ d (pos : BitVec 64),
       bodyOff.toNat ≤ pos.toNat → pos.toNat ≤ bs.length → bs.length - pos.toNat ≤ d →
       Q (pemNextResultToVal (pemScanEndSpec bs lblOff.toNat lblLen.toNat bodyOff.toNat
@@ -1272,20 +1258,18 @@ private theorem pemScanEndBody_wp :
     intro d; induction d with
     | zero =>
         intro pos _ hposLe hd hqp; apply hclosed
-        rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]; dsimp only [BinOp.wp, HareCmp.evalBits]
         have hult : pos.ult s.len = false := by
           simpa [BitVec.ult] using (by omega : ¬ pos.toNat < s.len.toNat)
-        refine ⟨fun h => absurd h (by simp [hult]), fun _ => ?_⟩
+        refine ⟨fun h => absurd h (by dsimp only [HareCmp.evalBits]; simp [hult]), fun _ => ?_⟩
         dsimp only [pemBrkInv, Expr.Wp, Expr.mkTagged, CastOp.wp, List.length_nil, Nat.sub_self,
           unwind]
         unfold pemScanEndSpec at hqp
         simp only [show pos.toNat ≥ bs.length by omega, ↓reduceIte] at hqp; exact hqp
     | succ d ih =>
         intro pos hboP hposLe hd hqp; apply hclosed
-        rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]; dsimp only [BinOp.wp, HareCmp.evalBits]
         by_cases hlt : pos.toNat < s.len.toNat
         · have hult : pos.ult s.len = true := by simpa [BitVec.ult] using hlt
-          refine ⟨fun _ => ?_, fun h => absurd h (by simp [hult])⟩
+          refine ⟨fun _ => ?_, fun h => absurd h (by dsimp only [HareCmp.evalBits]; simp [hult])⟩
           unfold pemScanEndSpec at hqp
           simp only [show ¬ pos.toNat ≥ bs.length by omega, ↓reduceIte] at hqp
           refine pemStepLine_wp (pos := pos) hs (by omega) fun lineS ⟨Rl, hline⟩ => ?_
@@ -1297,7 +1281,6 @@ private theorem pemScanEndBody_wp :
               pos.toNat ≤ nextN := by dsimp only [nextN, eolN]; split <;> omega
           have hnextNat : (BitVec.ofNat 64 nextN).toNat = nextN := by
             rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-          rw [Expr.Wp, Expr.Wp, ExprList.Wp, Expr.Wp, ExprList.Wp]
           refine ⟨fun b m' => b = pemEndPrefix.isPrefixOf lineBs ∧ m' = m, fun _ _ => False,
             ⟨lineBs, Rl, hline, rfl, rfl⟩, ?_, fun _ _ h => h.elim⟩
           rintro _ m3 ⟨rfl, hm3⟩; rw [hm3]; constructor
@@ -1343,7 +1326,7 @@ private theorem pemScanEndBody_wp :
             exact ih (BitVec.ofNat 64 nextN) (by rw [hnextNat]; omega) (by rw [hnextNat]; omega)
               (by rw [hnextNat]; omega) (by simpa [hnextNat, nextN, eolN] using hqp)
         · have hult : pos.ult s.len = false := by simpa [BitVec.ult] using hlt
-          refine ⟨fun h => absurd h (by simp [hult]), fun _ => ?_⟩
+          refine ⟨fun h => absurd h (by dsimp only [HareCmp.evalBits]; simp [hult]), fun _ => ?_⟩
           dsimp only [pemBrkInv, Expr.Wp, Expr.mkTagged, CastOp.wp, List.length_nil, Nat.sub_self,
             unwind]
           unfold pemScanEndSpec at hqp
@@ -1357,7 +1340,7 @@ private theorem pemNextSpanBody_wp :
   rintro ⟨s, ⟨⟩⟩ m Q A ⟨bs, R, hs, hQ⟩
   have hlenS := hs.1; have hbound : bs.length < 2 ^ 64 := sliceBytes_len_lt hs
   unfold Func.wpBody pemNextSpanBody
-  rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]; intro Inv hclosed
+  intro Inv hclosed
   have hinv : ∀ d (pos : BitVec 64),
       pos.toNat ≤ bs.length → bs.length - pos.toNat ≤ d →
       Q (pemNextResultToVal (pemScanBeginSpec bs (bs.length - pos.toNat + 1) pos.toNat)) m →
@@ -1365,19 +1348,17 @@ private theorem pemNextSpanBody_wp :
     intro d; induction d with
     | zero =>
         intro pos hposLe hd hqp; apply hclosed
-        rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]; dsimp only [BinOp.wp, HareCmp.evalBits]
         have hult : pos.ult s.len = false := by
           simpa [BitVec.ult] using (by omega : ¬ pos.toNat < s.len.toNat)
-        refine ⟨fun h => absurd h (by simp [hult]), fun _ => ?_⟩
+        refine ⟨fun h => absurd h (by dsimp only [HareCmp.evalBits]; simp [hult]), fun _ => ?_⟩
         dsimp only [Expr.Wp, Expr.mkTagged, CastOp.wp, List.length_nil, Nat.sub_self, unwind]
         unfold pemScanBeginSpec at hqp
         simp only [show pos.toNat ≥ bs.length by omega, ↓reduceIte] at hqp; exact hqp
     | succ d ih =>
         intro pos hposLe hd hqp; apply hclosed
-        rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]; dsimp only [BinOp.wp, HareCmp.evalBits]
         by_cases hlt : pos.toNat < s.len.toNat
         · have hult : pos.ult s.len = true := by simpa [BitVec.ult] using hlt
-          refine ⟨fun _ => ?_, fun h => absurd h (by simp [hult])⟩
+          refine ⟨fun _ => ?_, fun h => absurd h (by dsimp only [HareCmp.evalBits]; simp [hult])⟩
           unfold pemScanBeginSpec at hqp
           simp only [show ¬ pos.toNat ≥ bs.length by omega, ↓reduceIte] at hqp
           refine pemStepLine_wp (pos := pos) hs (by omega) fun lineS ⟨Rl, hline⟩ => ?_
@@ -1398,7 +1379,6 @@ private theorem pemNextSpanBody_wp :
                 omega
               · rw [subBytes_length (by omega) (by omega)]; exact Nat.le_refl _
             · rw [subBytes_length (by omega) (by omega)]; exact Nat.le_refl _
-          rw [Expr.Wp, Expr.Wp, ExprList.Wp, Expr.Wp, ExprList.Wp]
           refine ⟨fun b m' => b = pemBeginPrefix.isPrefixOf lineBs ∧ m' = m, fun _ _ => False,
             ⟨lineBs, Rl, hline, rfl, rfl⟩, ?_, fun _ _ h => h.elim⟩
           rintro _ m3 ⟨rfl, hm3⟩; rw [hm3]; constructor
@@ -1450,7 +1430,7 @@ private theorem pemNextSpanBody_wp :
             exact ih (BitVec.ofNat 64 nextN) (by rw [hnextNat]; omega) (by rw [hnextNat]; omega)
               (by simpa [hnextNat, nextN, eolN] using hqp)
         · have hult : pos.ult s.len = false := by simpa [BitVec.ult] using hlt
-          refine ⟨fun h => absurd h (by simp [hult]), fun _ => ?_⟩
+          refine ⟨fun h => absurd h (by dsimp only [HareCmp.evalBits]; simp [hult]), fun _ => ?_⟩
           dsimp only [Expr.Wp, Expr.mkTagged, CastOp.wp, List.length_nil, Nat.sub_self, unwind]
           unfold pemScanBeginSpec at hqp
           simp only [show pos.toNat ≥ bs.length by omega, ↓reduceIte] at hqp; exact hqp
@@ -1501,14 +1481,14 @@ private theorem pemNextNonWsBody_wp :
       Q (BitVec.ofNat 64 (nextNonWsSpec.go bs d i.toNat)) m → Inv i m := by
     intro d; induction d with
     | zero =>
-        intro i hid hqd; apply hclosed; simp only [List.length_nil, Nat.sub_self, unwind]
+        intro i hid hqd; apply hclosed; dsimp only [List.length_nil, Nat.sub_zero, unwind]
         have hult : i.ult s.len = false := by
           simpa [BitVec.ult] using (by omega : ¬ i.toNat < s.len.toNat)
         refine ⟨fun h => absurd h (by simp [hult]), fun _ => ?_⟩
         have hiBv : BitVec.ofNat 64 i.toNat = i := BitVec.eq_of_toNat_eq (by simp)
         simpa [nextNonWsSpec.go, hiBv] using hqd
     | succ d ih =>
-        intro i hid hqd; apply hclosed; simp only [List.length_nil, Nat.sub_self, unwind]
+        intro i hid hqd; apply hclosed; dsimp only [List.length_nil, Nat.sub_zero, unwind]
         have hlt : i.toNat < s.len.toNat := by omega
         have hult : i.ult s.len = true := by simpa [BitVec.ult] using hlt
         refine ⟨fun _ => ?_, fun h => absurd h (by simp [hult])⟩
@@ -1654,7 +1634,7 @@ private theorem pemB64ReadNext_wp {body : Val (.slice .u8)} {bs : List UInt8} {R
     (fun hlt => by
       have hlt' : nextNonWsSpec bs nextN < bs.length := by rwa [← hnext]
       simpa only [hnext] using hChar hlt')
-  simpa only [Expr.Wp, ExprList.Wp, BinOp.wp] using h
+  dsimp only [Expr.Wp, ExprList.Wp, BinOp.wp] at h ⊢; exact h
 
 private theorem pemB64Pad_wp {body dst : Val (.slice .u8)} {bs ds acc : List UInt8}
     {Rb : Mem 64 → Prop} {mc : Mem 64} {Inv : Post (.tuple [.size, .size])}
@@ -1682,44 +1662,40 @@ private theorem pemB64Pad_wp {body dst : Val (.slice .u8)} {bs ds acc : List UIn
     Bool.eq_iff_iff.mpr <| by
       simp only [bne_iff_ne, ne_eq]
       exact ⟨fun h he => h (congrArg UInt8.toBitVec he), fun h he => h (UInt8.toBitVec_inj.mp he)⟩
-  rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]; dsimp only [BinOp.wp]
-  rw [Expr.Wp]; dsimp only [BinOp.wp, HareCmp.evalBits]; rw [hmaskEq]
   by_cases hpad : (ck &&& mask) = 0
-  · have hpadF : ((ck &&& mask) != 0) = false := by simp [hpad]
-    refine ⟨fun h => absurd h (by simp [hpadF]), fun _ => ?_⟩
+  · have hpadF : ((ck.toBitVec &&& mask.toBitVec) != 0#8) = false := by
+      rw [hmaskEq]; simp [hpad]
+    refine ⟨fun h => absurd h (by dsimp only [HareCmp.evalBits]; simp [hpadF]), fun _ => ?_⟩
     let i4N := nextNonWsSpec bs (i3N + 1)
     have ⟨_, h4b, _⟩ := nextNonWs_filter bs (i3N + 1) hi3Le
     have hi4Nat : (BitVec.ofNat 64 i4N).toNat = i4N := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    rw [Expr.Wp, Expr.Wp, Expr.Wp]; dsimp only [ExprList.Wp]
-    rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]; dsimp only [BinOp.wp, HareCmp.evalBits]
     refine ⟨fun v m' => v = BitVec.ofNat 64 i4N ∧ m' = mc, fun _ _ => False,
       ⟨bs, Rb, hbc, by omega, by rw [hi3p1], rfl⟩, ?_, fun _ _ h => h.elim⟩
     rintro _ m9 ⟨rfl, hm9⟩; rw [hm9]
     by_cases htr : i4N < bs.length
     · have htrT : (BitVec.ofNat 64 i4N).ult body.len = true := by simp [BitVec.ult, hi4Nat]; omega
-      refine ⟨fun _ => ?_, fun h => absurd h (by simp [htrT])⟩
+      refine ⟨fun _ => ?_, fun h => absurd h (by dsimp only [HareCmp.evalBits]; simp [htrT])⟩
       dsimp only [b64BrkInv, Expr.Wp, Expr.mkTagged, CastOp.wp, List.length_nil, Nat.sub_self,
         unwind]
       dsimp only [i4N] at htr; exact hInv (by simp [htr])
     · have htrF : (BitVec.ofNat 64 i4N).ult body.len = false := by simp [BitVec.ult, hi4Nat]; omega
-      refine ⟨fun h => absurd h (by simp [htrF]), fun _ => ?_⟩
-      rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]; dsimp only [BinOp.wp]
-      rw [Expr.Wp]; dsimp only [BinOp.wp, HareCmp.evalBits]
+      refine ⟨fun h => absurd h (by dsimp only [HareCmp.evalBits]; simp [htrF]), fun _ => ?_⟩
       refine ⟨fun hsm => ?_, fun hnsm => ?_⟩
       · have : (dst.len - out).toNat < (BitVec.ofNat 64 need).toNat := by
-          simpa [BitVec.ult, IntTy.width] using hsm
+          simpa [HareCmp.evalBits, BitVec.ult, IntTy.width] using hsm
         have : (BitVec.ofNat 64 need).toNat ≤ need := Nat.mod_le _ _
         dsimp only [b64BrkSmall, Expr.Wp, Expr.mkTagged, CastOp.wp, List.length_nil, Nat.sub_self,
           unwind]
         exact hSmall hpad htr (by omega)
       · have : ¬ (dst.len - out).toNat < (BitVec.ofNat 64 need).toNat := by
-          simpa [BitVec.ult, IntTy.width] using hnsm
+          simpa [HareCmp.evalBits, BitVec.ult, IntTy.width] using hnsm
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hneed64] at this; exact hOk hpad htr (by omega)
-  · have hpadT : ((ck &&& mask) != 0) = true := by simp [hpad]
-    refine ⟨fun _ => ?_, fun h => absurd h (by simp [hpadT])⟩
+  · have hpadT : ((ck.toBitVec &&& mask.toBitVec) != 0#8) = true := by
+      rw [hmaskEq]; simp [hpad]
+    refine ⟨fun _ => ?_, fun h => absurd h (by dsimp only [HareCmp.evalBits]; simp [hpadT])⟩
     dsimp only [b64BrkInv, Expr.Wp, Expr.mkTagged, CastOp.wp, List.length_nil, Nat.sub_self, unwind]
-    exact hInv (by simp [hpadT])
+    exact hInv (by simp [hpad])
 
 private theorem pemB64DecodeBody_wp :
     ∀ args m Q A, pemB64DecodeSpecFn args m Q A →
@@ -1740,8 +1716,6 @@ private theorem pemB64DecodeBody_wp :
   have hBvNat : ∀ (n : Nat), n < 2 ^ 64 → (BitVec.ofNat 64 n).toNat = n := fun n hn => by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
   unfold Func.wpBody pemB64DecodeBody
-  rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp,
-    ExprList.Wp, Expr.Wp, ExprList.Wp, Expr.Wp, ExprList.Wp]; dsimp only [ValTuple.ofTup]
   intro Inv hclosed
   have hOnEnd : ∀ (pos out : BitVec 64) (acc : List UInt8) (mc : Mem 64),
       pos.toNat ≤ bs.length → nextNonWsSpec bs pos.toNat ≥ bs.length →
@@ -1772,18 +1746,15 @@ private theorem pemB64DecodeBody_wp :
     intro d; induction d with
     | zero =>
         intro pos out acc mc hposLe hd houtEq _ haccLe hbc hdc hrel; apply hclosed
-        rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]
-        simp only [vt_get_here, vt_get_there]
-        exact pemB64ReadChar_wp hbc hposLe
+        exact pemB64ReadChar_wp (pos := pos) hbc hposLe
           (fun hE => hOnEnd pos out acc mc hposLe hE houtEq haccLe hdc hrel)
           (fun hlt => by have ⟨h0a, _, _⟩ := nextNonWs_filter bs pos.toNat hposLe; omega)
     | succ d ih =>
         intro pos out acc mc hposLe hd houtEq haccPos haccLe hbc hdc hrel; apply hclosed
-        rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]
-        simp only [vt_get_here, vt_get_there]
         have ⟨h0a, _, h0f⟩ := nextNonWs_filter bs pos.toNat hposLe
-        refine pemB64ReadChar_wp hbc hposLe
+        refine pemB64ReadChar_wp (pos := pos) hbc hposLe
           (fun hE0 => hOnEnd pos out acc mc hposLe hE0 houtEq haccLe hdc hrel) (fun hi0Lt => ?_)
+        dsimp only [vt_get_here, vt_get_there]
         let i0N := nextNonWsSpec bs pos.toNat
         have hi0p1 := hBvAdd (BitVec.ofNat 64 i0N) i0N 1 (hBvNat _ (by omega)) (by omega)
         simp only [hi0Lt, ↓reduceDIte] at h0f
@@ -1967,7 +1938,7 @@ private theorem pemB64DecodeBody_wp :
   dsimp only [BitVec.toNat_ofNat, Nat.zero_mod, List.drop_zero, List.reverse_nil, List.nil_append]
   cases h : b64DecodeClean (bs.filter fun b => !isAsciiWs b) <;> simp [pemB64DecodeSpec, h]
 
-theorem pemMod_wp : pemMod.Wp pemSpecs := by
+public theorem pemMod_wp : pemMod.Wp pemSpecs := by
   unfold ClosedModule.Wp pemMod pemSpecs
   exact ⟨bytesEqualSpecFn, bytesEqualBody_wp,
     pemIsLabelCharSpecFn, pemIsLabelCharBody_wp,
@@ -1985,13 +1956,11 @@ theorem pemMod_wp : pemMod.Wp pemSpecs := by
     trel_fnSpec_refl _⟩
 
 /-- **Headline `ClosedModule.toT_ok` theorem for `Hare.Std.Pem` (`<= std3`, abort-free).** -/
-theorem pemMod_toT_ok :
+public theorem pemMod_toT_ok :
     ∃ Γ : LeanQbe.T.Env,
       ModuleOk Γ pemTMod ∧
       TRel (fun sig spec sym => FnOk Γ sig.1 sig.2 spec sym)
         pemSpecs pemMod.exportSyms :=
   pemMod.toT_ok pemMod_wf pemMod_wp
-
-end
 
 end LeanQbe.T.Frontend.Hare.Std.Pem

@@ -521,15 +521,6 @@ private def crc32ByteSpecFn : FnSpec [.u32, .u8] .u32 :=
 private def crc64ByteSpecFn : FnSpec [.u64, .u8] .u64 :=
   fun (crc, b, ()) m Q _ => Q (crc64IsoStep crc (UInt8.ofBitVec b)) m
 
-public section
-
-private theorem vt_get_here {t : HareTy} {ts : List HareTy} (p : Val t × ValTuple ts) :
-    ValTuple.get (ts := t :: ts) p .here = p.1 := rfl
-
-private theorem vt_get_there {t u : HareTy} {ts : List HareTy} (p : Val t × ValTuple ts)
-    (m : Member u ts) :
-    ValTuple.get (ts := t :: ts) p (.there m) = ValTuple.get p.2 m := rfl
-
 private theorem foldl_take_succ {α : Type} (step : α → UInt8 → α) (init : α)
     (bs : List UInt8) (i : Nat) (hi : i < bs.length) :
     (bs.take (i + 1)).foldl step init = step ((bs.take i).foldl step init) bs[i] := by
@@ -793,7 +784,7 @@ private theorem siphash24Body_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
         (.cons (Expr.Wf.projTuple _ (.var (by simp [Tup.zip])))
           (.cons (Expr.Wf.projTuple _ (.var (by simp [Tup.zip]))) .nil)))))))))))))))))
 
-theorem hashMod_wf : hashMod.Wf := by
+public theorem hashMod_wf : hashMod.Wf := by
   intro V₁ V₂ L₁ L₂ F₁ F₂
   unfold hashMod
   refine Module.Wf.letFn _ fnv32aBody_wf fun _ _ => ?_
@@ -829,8 +820,8 @@ private theorem fnv32aBody_wp :
     | zero =>
         intro i hid
         apply hclosed
-        simp only [vt_get_here, vt_get_there, BinOp.wp, HareCmp.evalBits,
-          List.length_nil, Nat.sub_self, unwind]
+        dsimp only [vt_get_here, vt_get_there, BinOp.wp, HareCmp.evalBits,
+          List.length_nil, Nat.sub_zero, unwind]
         have hnlt : ¬ i.toNat < s.len.toNat := by omega
         have hult : i.ult s.len = false := by simpa [BitVec.ult] using hnlt
         refine ⟨fun h => absurd h (by simp [hult]), fun _ => ?_⟩
@@ -839,7 +830,7 @@ private theorem fnv32aBody_wp :
     | succ d ih =>
         intro i hid
         apply hclosed
-        simp only [vt_get_here, vt_get_there, BinOp.wp, CastOp.wp,
+        dsimp only [vt_get_here, vt_get_there, BinOp.wp, CastOp.wp,
           HareCmp.evalBits, evalIntCast, IntTy.isSigned]
         have hlt : i.toNat < s.len.toNat := by omega
         have hult : i.ult s.len = true := by simpa [BitVec.ult] using hlt
@@ -869,8 +860,8 @@ private theorem fnv64aBody_wp :
     | zero =>
         intro i hid
         apply hclosed
-        simp only [vt_get_here, vt_get_there, BinOp.wp, HareCmp.evalBits,
-          List.length_nil, Nat.sub_self, unwind]
+        dsimp only [vt_get_here, vt_get_there, BinOp.wp, HareCmp.evalBits,
+          List.length_nil, Nat.sub_zero, unwind]
         have hnlt : ¬ i.toNat < s.len.toNat := by omega
         have hult : i.ult s.len = false := by simpa [BitVec.ult] using hnlt
         refine ⟨fun h => absurd h (by simp [hult]), fun _ => ?_⟩
@@ -879,7 +870,7 @@ private theorem fnv64aBody_wp :
     | succ d ih =>
         intro i hid
         apply hclosed
-        simp only [vt_get_here, vt_get_there, BinOp.wp, CastOp.wp,
+        dsimp only [vt_get_here, vt_get_there, BinOp.wp, CastOp.wp,
           HareCmp.evalBits, evalIntCast, IntTy.isSigned]
         have hlt : i.toNat < s.len.toNat := by omega
         have hult : i.ult s.len = true := by simpa [BitVec.ult] using hlt
@@ -910,8 +901,8 @@ private theorem adler32Body_wp :
     | zero =>
         intro i hid
         apply hclosed
-        simp only [vt_get_here, vt_get_there, BinOp.wp, HareCmp.evalBits, shlWp,
-          evalShlExact, IntTy.isSigned, IntTy.width, List.length_nil, Nat.sub_self, unwind]
+        dsimp only [vt_get_here, vt_get_there, BinOp.wp, HareCmp.evalBits, shlWp,
+          evalShlExact, IntTy.isSigned, IntTy.width, List.length_nil, Nat.sub_zero, unwind]
         have hnlt : ¬ i.toNat < s.len.toNat := by omega
         have hult : i.ult s.len = false := by simpa [BitVec.ult] using hnlt
         refine ⟨fun h => absurd h (by simp [hult]), fun _ r hr => ?_⟩
@@ -923,7 +914,7 @@ private theorem adler32Body_wp :
     | succ d ih =>
         intro i hid
         apply hclosed
-        simp only [vt_get_here, vt_get_there, BinOp.wp, CastOp.wp,
+        dsimp only [vt_get_here, vt_get_there, BinOp.wp, CastOp.wp,
           HareCmp.evalBits, remWp, evalIntCast, IntTy.isSigned]
         have hlt : i.toNat < s.len.toNat := by omega
         have hult : i.ult s.len = true := by simpa [BitVec.ult] using hlt
@@ -954,8 +945,8 @@ private theorem crc32ByteBody_wp :
     | zero =>
         intro k hkd c hqc
         apply hclosed
-        simp only [vt_get_here, vt_get_there, HareCmp.evalBits,
-          List.length_nil, Nat.sub_self, unwind]
+        dsimp only [vt_get_here, vt_get_there, HareCmp.evalBits,
+          List.length_nil, Nat.sub_zero, unwind]
         have hnlt : ¬ k.toNat < (8#32 : BitVec 32).toNat := by simp; omega
         have hult : k.ult 8#32 = false := by simpa [BitVec.ult] using hnlt
         exact ⟨fun h => absurd h (by simp [hult]), fun _ => hqc⟩
@@ -997,8 +988,8 @@ private theorem crc32IeeeBody_wp :
     | zero =>
         intro i hid
         apply hclosed
-        simp only [vt_get_here, vt_get_there, BinOp.wp, HareCmp.evalBits,
-          List.length_nil, Nat.sub_self, unwind]
+        dsimp only [vt_get_here, vt_get_there, BinOp.wp, HareCmp.evalBits,
+          List.length_nil, Nat.sub_zero, unwind]
         have hnlt : ¬ i.toNat < s.len.toNat := by omega
         have hult : i.ult s.len = false := by simpa [BitVec.ult] using hnlt
         refine ⟨fun h => absurd h (by simp [hult]), fun _ => ?_⟩
@@ -1007,7 +998,7 @@ private theorem crc32IeeeBody_wp :
     | succ d ih =>
         intro i hid
         apply hclosed
-        simp only [vt_get_here, vt_get_there, BinOp.wp, HareCmp.evalBits]
+        dsimp only [vt_get_here, vt_get_there, BinOp.wp, HareCmp.evalBits]
         have hlt : i.toNat < s.len.toNat := by omega
         have hult : i.ult s.len = true := by simpa [BitVec.ult] using hlt
         refine ⟨fun _ => ?_, fun h => absurd h (by simp [hult])⟩
@@ -1042,8 +1033,8 @@ private theorem crc64ByteBody_wp :
     | zero =>
         intro k hkd c hqc
         apply hclosed
-        simp only [vt_get_here, vt_get_there, HareCmp.evalBits,
-          List.length_nil, Nat.sub_self, unwind]
+        dsimp only [vt_get_here, vt_get_there, HareCmp.evalBits,
+          List.length_nil, Nat.sub_zero, unwind]
         have hnlt : ¬ k.toNat < (8#32 : BitVec 32).toNat := by simp; omega
         have hult : k.ult 8#32 = false := by simpa [BitVec.ult] using hnlt
         exact ⟨fun h => absurd h (by simp [hult]), fun _ => hqc⟩
@@ -1085,8 +1076,8 @@ private theorem crc64IsoBody_wp :
     | zero =>
         intro i hid
         apply hclosed
-        simp only [vt_get_here, vt_get_there, BinOp.wp, HareCmp.evalBits,
-          List.length_nil, Nat.sub_self, unwind]
+        dsimp only [vt_get_here, vt_get_there, BinOp.wp, HareCmp.evalBits,
+          List.length_nil, Nat.sub_zero, unwind]
         have hnlt : ¬ i.toNat < s.len.toNat := by omega
         have hult : i.ult s.len = false := by simpa [BitVec.ult] using hnlt
         refine ⟨fun h => absurd h (by simp [hult]), fun _ => ?_⟩
@@ -1095,7 +1086,7 @@ private theorem crc64IsoBody_wp :
     | succ d ih =>
         intro i hid
         apply hclosed
-        simp only [vt_get_here, vt_get_there, BinOp.wp, HareCmp.evalBits]
+        dsimp only [vt_get_here, vt_get_there, BinOp.wp, HareCmp.evalBits]
         have hlt : i.toNat < s.len.toNat := by omega
         have hult : i.ult s.len = true := by simpa [BitVec.ult] using hlt
         refine ⟨fun _ => ?_, fun h => absurd h (by simp [hult])⟩
@@ -1130,8 +1121,8 @@ private theorem packLe64Body_wp :
     | zero =>
         intro j hjd
         apply hclosed
-        simp only [vt_get_here, vt_get_there, BinOp.wp, HareCmp.evalBits,
-          List.length_nil, Nat.sub_self, unwind]
+        dsimp only [vt_get_here, vt_get_there, BinOp.wp, HareCmp.evalBits,
+          List.length_nil, Nat.sub_zero, unwind]
         have hnlt : ¬ j.toNat < cnt.toNat := by omega
         have hult : j.ult cnt = false := by simpa [BitVec.ult] using hnlt
         refine ⟨fun h => absurd h (by simp [hult]), fun _ => ?_⟩
@@ -1140,7 +1131,7 @@ private theorem packLe64Body_wp :
     | succ d ih =>
         intro j hjd
         apply hclosed
-        simp only [vt_get_here, vt_get_there, BinOp.wp, CastOp.wp,
+        dsimp only [vt_get_here, vt_get_there, BinOp.wp, CastOp.wp,
           HareCmp.evalBits, shlWp, evalShlExact, evalIntCast, IntTy.isSigned, IntTy.width]
         have hlt : j.toNat < cnt.toNat := by omega
         have hult : j.ult cnt = true := by simpa [BitVec.ult] using hlt
@@ -1245,7 +1236,7 @@ private theorem sipAbsorb2Body_wp :
   refine ⟨fun r m' => r = sipValToTuple s2 ∧ m' = m, fun _ _ => False,
     ⟨by simp only [vt_get_here, vt_get_there]; rw [hs2], rfl⟩, ?_, fun _ _ h => h.elim⟩
   rintro r2 m2 ⟨rfl, hm2⟩; rw [hm2]
-  simp only [ValTuple.ofTup, sipValToTuple]
+  dsimp only [ValTuple.ofTup, sipValToTuple]
   exact hQ
 
 private theorem sipFinalize4Body_wp :
@@ -1310,9 +1301,9 @@ private theorem siphash24Body_wp :
     | zero =>
         intro k hkd
         apply hclosed
-        simp only [vt_get_here, vt_get_there, CastOp.wp, HareCmp.evalBits,
+        dsimp only [vt_get_here, vt_get_there, CastOp.wp, HareCmp.evalBits,
           evalIntCast, shlWp, evalShlExact, IntTy.isSigned, IntTy.width,
-          List.length_nil, Nat.sub_self, unwind]
+          List.length_nil, Nat.sub_zero, unwind]
         have hkEq : k = bs.length / 8 := by omega
         have hoffNat : (BitVec.ofNat 64 (k * 8)).toNat = bs.length / 8 * 8 := by
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), hkEq]
@@ -1385,13 +1376,13 @@ private theorem siphash24Body_wp :
   simpa [sipBlocksSpec, ← hinit] using h0
 
 /-- **Headline SipHash-2-4 functional correctness & abort-freedom theorem (`<= std3`).** -/
-theorem siphash_2_4_spec :
+public theorem siphash_2_4_spec :
     ∀ args m Q A, siphash24SpecFn args m Q A →
       Func.wpBody (siphash24Body packLe64SpecFn sipAbsorb2SpecFn sipFinalize4SpecFn)
         args m Q A :=
   siphash24Body_wp
 
-theorem hashMod_wp : hashMod.Wp hashSpecs := by
+public theorem hashMod_wp : hashMod.Wp hashSpecs := by
   unfold ClosedModule.Wp hashMod hashSpecs
   exact ⟨fnv32aSpecFn, fnv32aBody_wp,
     fnv64aSpecFn, fnv64aBody_wp,
@@ -1409,13 +1400,11 @@ theorem hashMod_wp : hashMod.Wp hashSpecs := by
     trel_fnSpec_refl _⟩
 
 /-- **Headline `ClosedModule.toT_ok` theorem for `Hare.Std.Hash` (`<= std3`, abort-free).** -/
-theorem hashMod_toT_ok :
+public theorem hashMod_toT_ok :
     ∃ Γ : LeanQbe.T.Env,
       ModuleOk Γ hashTMod ∧
       TRel (fun sig spec sym => FnOk Γ sig.1 sig.2 spec sym)
         hashSpecs hashMod.exportSyms :=
   hashMod.toT_ok hashMod_wf hashMod_wp
-
-end
 
 end LeanQbe.T.Frontend.Hare.Std.Hash

@@ -1031,7 +1031,7 @@ private theorem bytesIndexByteBody_wp :
         refine ⟨fun h => absurd h (by simp [hult]), fun _ => ?_⟩
         have hnone : bytesIndexByteSpec bs (UInt8.ofBitVec b) = none :=
           findIdx?_eq_none_of_all (fun j hj => hpre j (by omega))
-        simpa [hnone, unwind] using hQ
+        rw [hnone] at hQ; exact hQ
     | succ d ih =>
         intro i hid hpre
         apply hclosed
@@ -1049,7 +1049,7 @@ private theorem bytesIndexByteBody_wp :
           have hsome : bytesIndexByteSpec bs (UInt8.ofBitVec b) = some i.toNat :=
             findIdx?_eq_some_of_hit (by omega) hpre hhit
           have hiEq : BitVec.ofNat 64 i.toNat = i := BitVec.eq_of_toNat_eq (by simp)
-          simpa [hsome, hiEq, unwind] using hQ
+          rw [hsome] at hQ; dsimp only at hQ; rw [hiEq] at hQ; exact hQ
         · intro hne
           have hmiss : (bs[i.toNat]'(by omega) == UInt8.ofBitVec b) = false := by
             have hbv : (bs[i.toNat]'(by omega)).toBitVec ≠ b := by simpa using hne
@@ -1403,8 +1403,7 @@ theorem checkBytesAtExpr_wp {r : HareTy} {s : Val (.slice .u8)} {off : Val .size
         rw [BitVec.toNat_add, BitVec.toNat_ofNat]; simp [IntTy.width]; omega
       have hltS : (off + BitVec.ofNat 64 k).toNat < s.len.toNat := by simp at hle; omega
       unfold checkBytesAtExpr Expr.and_
-      rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]
-      dsimp only [BinOp.wp, HareCmp.evalBits]
+      dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
       simp only [hltS, ↓reduceIte]; obtain ⟨p, hp, hload⟩ := sliceBytes_load hs hltS
       refine ⟨p, _, hp, hload, ?_, ?_⟩
       · intro hEq
@@ -1424,7 +1423,6 @@ theorem checkBytesAtExpr_wp {r : HareTy} {s : Val (.slice .u8)} {off : Val .size
               off.toNat + (k + 1) + (b' :: rest).length by simp; omega]
         rwa [hEqL] at hQ
       · intro hNe
-        rw [Expr.Wp]
         have hneB : bs[off.toNat + k]'(by simp at hle; omega) ≠ b := fun he => by
           have hget : bs[(off + BitVec.ofNat 64 k).toNat]'(by omega) =
               bs[off.toNat + k]'(by simp at hle; omega) := by congr 1
@@ -1446,7 +1444,7 @@ theorem subslice_wp_elim {t r : HareTy} {s : Val (.slice .u8)} {bs : List UInt8}
       Expr.Wp [] Inv Q A (K sub) m) :
     Expr.Wp [] Inv Q A (.let_ (.subslice (.var s) (.var lo) (.var hi)) K) m := by
   have hlenS := hs.1
-  rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]
+  dsimp only [Expr.Wp]
   have hbd : lo.toNat ≤ hi.toNat ∧ hi.toNat ≤ s.len.toNat := ⟨hlo, by omega⟩
   simp only [hbd, and_self, ↓reduceIte]
   have hsub := sliceBytes_subslice hs (lo := lo) (hi := hi) hlo (by omega)
@@ -1470,7 +1468,8 @@ theorem subslice_add_wp_elim {t r : HareTy} {s : Val (.slice .u8)} {bs : List UI
     rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by show lo.toNat + len.toNat < 2 ^ 64; omega)]
   have hsub := subslice_wp_elim hs (lo := lo) (hi := lo + len) (by omega) (by omega) (K := K)
     (fun sub ⟨R', hsb⟩ => hK sub ⟨R', by simpa [hhiNat] using hsb⟩)
-  simpa only [Expr.Wp, BinOp.wp] using hsub
+  dsimp only [Expr.Wp, BinOp.wp] at hsub ⊢
+  exact hsub
 
 theorem ifOr_wp {t r : HareTy} {e1 e2 : Expr Val Label FnSpec r .bool}
     {et ef : Expr Val Label FnSpec r t} {Inv : Post t} {Q : Post r} {A : AbortPost} {m : Mem 64}
@@ -1480,9 +1479,9 @@ theorem ifOr_wp {t r : HareTy} {e1 e2 : Expr Val Label FnSpec r .bool}
     (ht : (b1 || b2) = true → Expr.Wp [] Inv Q A et m)
     (hf : (b1 || b2) = false → Expr.Wp [] Inv Q A ef m) :
     Expr.Wp [] Inv Q A (ifₕ (e1 ||ₕ e2) thenₕ et elseₕ ef) m := by
-  unfold Expr.or_; rw [Expr.Wp, Expr.Wp]
+  unfold Expr.or_; dsimp only [Expr.Wp]
   refine he1 _ ⟨fun h1 => ?_, fun h1 => ?_⟩
-  · rw [Expr.Wp]; exact ⟨fun _ => ht (by simp [h1]), fun h => absurd h (by decide)⟩
+  · exact ⟨fun _ => ht (by simp [h1]), fun h => absurd h (by decide)⟩
   · refine he2 _ ⟨fun h2 => ht (by simp [h1, h2]), fun h2 => hf (by simp [h1, h2])⟩
 
 theorem ifAnd_wp {t r : HareTy} {e1 e2 : Expr Val Label FnSpec r .bool}
@@ -1493,10 +1492,10 @@ theorem ifAnd_wp {t r : HareTy} {e1 e2 : Expr Val Label FnSpec r .bool}
     (ht : (b1 && b2) = true → Expr.Wp [] Inv Q A et m)
     (hf : (b1 && b2) = false → Expr.Wp [] Inv Q A ef m) :
     Expr.Wp [] Inv Q A (ifₕ (e1 &&ₕ e2) thenₕ et elseₕ ef) m := by
-  unfold Expr.and_; rw [Expr.Wp, Expr.Wp]
+  unfold Expr.and_; dsimp only [Expr.Wp]
   refine he1 _ ⟨fun h1 => ?_, fun h1 => ?_⟩
   · refine he2 _ ⟨fun h2 => ht (by simp [h1, h2]), fun h2 => hf (by simp [h1, h2])⟩
-  · rw [Expr.Wp]; exact ⟨fun h => absurd h (by decide), fun _ => hf (by simp [h1])⟩
+  · exact ⟨fun h => absurd h (by decide), fun _ => hf (by simp [h1])⟩
 
 /-- Exact constant-byte-sequence slice equality check (`s.len == pat.length && s[0..] == pat`). -/
 def sliceEqConstExpr {V L F} {r : HareTy} (s : V (.slice .u8)) (pat : List UInt8) :
@@ -1525,17 +1524,15 @@ theorem sliceEqConstExpr_wp {r : HareTy} {s : Val (.slice .u8)} {bs : List UInt8
   have hpn : (BitVec.ofNat 64 pat.length).toNat = pat.length := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hpat]
   unfold sliceEqConstExpr
-  rw [Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp, Expr.Wp]; dsimp only [BinOp.wp, HareCmp.evalBits]
+  dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
   constructor
   · intro heq
     have hlenEq : bs.length = pat.length := by
       have := congrArg BitVec.toNat (eq_of_beq heq); omega
-    rw [Expr.Wp, Expr.Wp]
     refine checkBytesAtExpr_wp hs pat 0 (by simp; omega) ?_
     have hsub : subBytes bs 0 pat.length = bs := by simp [subBytes, ← hlenEq]
     simpa [hsub] using hQ
   · intro hne
-    rw [Expr.Wp]
     have hneLen : bs.length ≠ pat.length := fun he => by
       have hbv : s.len = BitVec.ofNat 64 pat.length := BitVec.eq_of_toNat_eq (by omega)
       simp [hbv] at hne

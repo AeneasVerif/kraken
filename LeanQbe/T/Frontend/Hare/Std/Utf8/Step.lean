@@ -592,7 +592,7 @@ public theorem utf8ScalarLenBody_wp {retTy : HareTy} {ρ : _} (r : BitVec 32)
       | some n => BitVec.ofNat 64 n) m) :
     Expr.Wp ρ Q Qret A (utf8ScalarLenBody (V := Val) r) m := by
   unfold utf8ScalarLenBody
-  simp only [Expr.Wp, CastOp.wp, BinOp.wp, HareCmp.evalBits]
+  dsimp only [Expr.Wp, CastOp.wp, BinOp.wp, HareCmp.evalBits]
   by_cases h1 : r.toNat ≤ 0x7f
   · have hsc : isUnicodeScalar r.toNat = true := by
       simp only [isUnicodeScalar, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true',
