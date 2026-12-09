@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import lzma
 import math
 from pathlib import Path
 import statistics
@@ -42,6 +43,69 @@ CANONICAL_THEORIES: tuple[str, ...] = (
     "Quant",
 )
 
+ARCHIVE_THEORIES: tuple[str, ...] = (
+    "Prop",
+    "QF_UF",
+    "QF_LRA",
+    "QF_LIA",
+    "QF_LIRA",
+    "QF_DT",
+    "QF_BV",
+    "QF_Array",
+    "Quant",
+    "Other",
+)
+
+# Maps all 41 SMT-LIB2 archive logics (plus canonical tags) into the 10 Sundance families.
+LOGIC_TO_THEORY: dict[str, str] = {
+    "PROP": "Prop",
+    "QF_BOOL": "Prop",
+    "BOOL": "Prop",
+    "QF_UF": "QF_UF",
+    "QF_LRA": "QF_LRA",
+    "QF_RDL": "QF_LRA",
+    "QF_LIA": "QF_LIA",
+    "QF_IDL": "QF_LIA",
+    "QF_LIRA": "QF_LIRA",
+    "QF_UFLIA": "QF_LIRA",
+    "QF_UFLRA": "QF_LIRA",
+    "QF_UFLIRA": "QF_LIRA",
+    "QF_UFIDL": "QF_LIRA",
+    "QF_DT": "QF_DT",
+    "QF_UFDT": "QF_DT",
+    "QF_UFDTLIA": "QF_DT",
+    "QF_UFDTLIRA": "QF_DT",
+    "QF_UFBVDT": "QF_DT",
+    "QF_BV": "QF_BV",
+    "QF_UFBV": "QF_BV",
+    "QF_AX": "QF_Array",
+    "QF_ALIA": "QF_Array",
+    "QF_AUFLIA": "QF_Array",
+    "QF_ABV": "QF_Array",
+    "QF_AUFBV": "QF_Array",
+    "QF_ARRAY": "QF_Array",
+    "QUANT": "Quant",
+    "UF": "Quant",
+    "LIA": "Quant",
+    "LRA": "Quant",
+    "BV": "Quant",
+    "UFLIA": "Quant",
+    "UFLRA": "Quant",
+    "UFIDL": "Quant",
+    "UFBV": "Quant",
+    "UFDT": "Quant",
+    "UFDTLIA": "Quant",
+    "UFDTLIRA": "Quant",
+    "ABV": "Quant",
+    "ALIA": "Quant",
+    "AUFLIA": "Quant",
+    "AUFLIRA": "Quant",
+    "AUFBVFPDTNIRA": "Quant",
+    "QF_NIA": "Other",
+    "QF_SLIA": "Other",
+    "OTHER": "Other",
+}
+
 CHECKER_LANE_FIELD_MAP: dict[str, str] = {
     "sun_chk_qbe": "check_native_ms",
     "sun_chk_c0": "check_c0_ms",
@@ -55,33 +119,48 @@ UNCLAMPED_FLOOR_MS = 1e-4
 
 
 def canonicalize_theory(raw_logic: str) -> str:
-    """Map raw SMT-LIB2 logic / manifest theory tag into the 8 canonical Sundance families."""
+    """Map raw SMT-LIB2 logic / manifest theory tag into the canonical Sundance families."""
     u = (raw_logic or "").strip()
-    up = u.upper()
-    if up in ("PROP", "QF_BOOL", "BOOL"):
-        return "Prop"
-    if up == "QF_UF":
-        return "QF_UF"
-    if up in ("QF_LRA", "QF_RDL"):
-        return "QF_LRA"
-    if up in ("QF_LIA", "QF_IDL"):
-        return "QF_LIA"
-    if up in ("QF_LIRA", "QF_UFLIA", "QF_UFLRA", "QF_UFLIRA"):
-        return "QF_LIRA"
-    if up in ("QF_DT", "QF_UFDT"):
-        return "QF_DT"
-    if up in ("QF_BV", "QF_UFBV", "BV"):
-        return "QF_BV"
-    if up in ("QUANT", "UF", "LIA", "LRA", "UFLIA", "AUFLIA", "AUFLIRA"):
-        return "Quant"
+    mapped = LOGIC_TO_THEORY.get(u.upper())
+    if mapped is not None:
+        return mapped
     return u or "Unknown"
 
 
+def canonical_instance_id(rec: dict[str, Any]) -> str:
+    """Return normalized instance key preferring `instance_id` over `instance`."""
+    val = rec.get("instance_id")
+    if val is not None and str(val).strip():
+        return str(val)
+    inst = rec.get("instance")
+    if inst is not None and str(inst).strip():
+        return str(inst)
+    raise ValueError("sundance_bench_v1 record missing both 'instance_id' and 'instance'")
+
+
+def normalize_arch(raw_arch: Any, lane: str = "") -> str:
+    """Normalize architecture tag to `x86_64` or `aarch64`."""
+    low = str(raw_arch or "").strip().lower()
+    if low in ("aarch64", "arm64", "arm"):
+        return "aarch64"
+    if low in ("x86_64", "x64", "x86-64", "amd64"):
+        return "x86_64"
+    ln = lane.strip().lower()
+    if ln.endswith(("_arm64", "_aarch64")):
+        return "aarch64"
+    return "x86_64"
+
+
 def load_jsonl_records(paths: Sequence[Path]) -> list[dict[str, Any]]:
-    """Load and schema-check `sundance_bench_v1` JSONL records from one or more files."""
+    """Load and schema-check `sundance_bench_v1` JSONL (or `.jsonl.xz`) records."""
     records: list[dict[str, Any]] = []
     for p in paths:
-        for line_no, raw in enumerate(p.read_text(encoding="utf-8").splitlines(), start=1):
+        raw_text = (
+            lzma.decompress(p.read_bytes()).decode("utf-8")
+            if p.suffix == ".xz"
+            else p.read_text(encoding="utf-8")
+        )
+        for line_no, raw in enumerate(raw_text.splitlines(), start=1):
             s = raw.strip()
             if not s:
                 continue
@@ -90,6 +169,7 @@ def load_jsonl_records(paths: Sequence[Path]) -> list[dict[str, Any]]:
                 raise ValueError(
                     f"{p}:{line_no}: expected schema {REQUIRED_SCHEMA!r}, got {rec.get('schema')!r}"
                 )
+            canonical_instance_id(rec)
             raw_th = rec.get("raw_logic") or rec.get("theory") or "Unknown"
             rec["raw_logic"] = raw_th
             rec["theory"] = canonicalize_theory(str(rec.get("theory") or raw_th))
@@ -100,11 +180,12 @@ def load_jsonl_records(paths: Sequence[Path]) -> list[dict[str, Any]]:
 
 
 def _dedup_median_reps(records: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Aggregate repeated `(arch, lane, instance)` runs by median `solve_ms`."""
+    """Aggregate repeated `(arch, lane, instance_id)` runs by median `solve_ms`."""
     grouped: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
     order: list[tuple[str, str, str]] = []
     for r in records:
-        key = (str(r.get("arch", "x86_64")), str(r["lane"]), str(r["instance"]))
+        ln = str(r["lane"])
+        key = (normalize_arch(r.get("arch"), ln), ln, canonical_instance_id(r))
         if key not in grouped:
             grouped[key] = []
             order.append(key)
@@ -125,10 +206,11 @@ def _dedup_median_reps(records: Sequence[dict[str, Any]]) -> list[dict[str, Any]
     )
     for key in order:
         grp = grouped[key]
-        if len(grp) == 1:
-            out.append(dict(grp[0]))
-            continue
         merged = dict(grp[0])
+        merged["theory"] = canonicalize_theory(str(merged.get("theory") or merged.get("raw_logic") or "Unknown"))
+        if len(grp) == 1:
+            out.append(merged)
+            continue
         for nf in num_fields:
             vals = [float(x[nf]) for x in grp if x.get(nf) is not None]
             if vals:
@@ -169,10 +251,11 @@ def audit_integrity(
 
     for r in records:
         lane = str(r["lane"])
-        inst = str(r["instance"])
+        inst = canonical_instance_id(r)
         v = str(r.get("verdict", "unknown")).lower()
+        lane_key = f"{normalize_arch(r.get('arch'), lane)}:{lane}" if r.get("arch") else lane
         if v in ("sat", "unsat"):
-            by_inst_verdicts.setdefault(inst, {})[lane] = v
+            by_inst_verdicts.setdefault(inst, {})[lane_key] = v
             exp = r.get("expected_status")
             if exp in ("sat", "unsat") and exp != v:
                 item = {"instance": inst, "lane": lane, "verdict": v, "expected": exp}
@@ -185,7 +268,11 @@ def audit_integrity(
             continue
         if v == "sat" and r.get("model_ok") is False:
             invalid_models.append({"instance": inst, "lane": lane})
-        if v == "unsat" and r.get("proof_mode") == "cpcp_checked" and r.get("check_rc") != 1:
+        if (
+            (v == "unsat" and r.get("proof_mode") == "cpcp_checked" and r.get("check_rc") != 1)
+            or (r.get("proof_mode") == "cpcp_checked" and r.get("check_rc") == 0)
+            or r.get("error_tag") == "cert_check_failed"
+        ):
             invalid_certs.append({"instance": inst, "lane": lane, "check_rc": r.get("check_rc")})
 
     for inst, lmap in by_inst_verdicts.items():
@@ -233,7 +320,7 @@ def compute_solver_metrics(
         all_insts: list[str] = []
         seen_insts: set[str] = set()
         for r in sub_recs:
-            inst = str(r["instance"])
+            inst = canonical_instance_id(r)
             if inst not in seen_insts:
                 seen_insts.add(inst)
                 all_insts.append(inst)
@@ -279,7 +366,7 @@ def compute_solver_metrics(
                         to_c += 1
                     elif v == "oom":
                         oom_c += 1
-                    elif v == "error":
+                    elif v in ("error", "err"):
                         err_c += 1
                     else:
                         unk_c += 1
@@ -315,12 +402,17 @@ def compute_solver_metrics(
 
     overall = summarize_subset(solver_recs)
     by_theory: dict[str, dict[str, dict[str, Any]]] = {}
-    present_theories = list(CANONICAL_THEORIES)
+    present_theories = list(ARCHIVE_THEORIES)
     for r in solver_recs:
-        if r["theory"] not in present_theories:
-            present_theories.append(str(r["theory"]))
+        th = canonicalize_theory(str(r.get("theory") or r.get("raw_logic") or "Unknown"))
+        if th not in present_theories:
+            present_theories.append(th)
     for th in present_theories:
-        sub = [r for r in solver_recs if r["theory"] == th]
+        sub = [
+            r
+            for r in solver_recs
+            if canonicalize_theory(str(r.get("theory") or r.get("raw_logic") or "Unknown")) == th
+        ]
         if sub:
             by_theory[th] = summarize_subset(sub)
 
@@ -343,9 +435,9 @@ def _extract_checker_timings(
     """
     out: dict[tuple[str, str], dict[str, float]] = {}
     for r in records:
-        arch = str(r.get("arch", "x86_64"))
-        inst = str(r["instance"])
         ln = str(r["lane"])
+        arch = normalize_arch(r.get("arch"), ln)
+        inst = canonical_instance_id(r)
         slot = out.setdefault((arch, inst), {})
         if ln in CHECKER_LANE_FIELD_MAP:
             val = r.get("check_ms")
@@ -490,6 +582,18 @@ def compute_4stage_proof_overhead(records: Sequence[dict[str, Any]]) -> dict[str
             return "sun_chk_qbe"
         return checker_lanes_present[0] if checker_lanes_present else "inline"
 
+    theory_order = list(CANONICAL_THEORIES)
+    present_set = {
+        canonicalize_theory(str(r.get("theory") or r.get("raw_logic") or "Unknown"))
+        for r in sundance_solver_recs
+    }
+    for th in ARCHIVE_THEORIES:
+        if th in present_set and th not in theory_order:
+            theory_order.append(th)
+    for th in sorted(present_set):
+        if th not in theory_order:
+            theory_order.append(th)
+
     by_solver_lane: dict[str, Any] = {}
     for sol_lane in solver_lanes:
         l_recs = [r for r in sundance_solver_recs if str(r["lane"]) == sol_lane]
@@ -498,8 +602,8 @@ def compute_4stage_proof_overhead(records: Sequence[dict[str, Any]]) -> dict[str
         def build_rows(sub_recs: Sequence[dict[str, Any]], chk_lane: str) -> list[dict[str, float]]:
             rows: list[dict[str, float]] = []
             for r in sub_recs:
-                arch = str(r.get("arch", "x86_64"))
-                inst = str(r["instance"])
+                arch = normalize_arch(r.get("arch"), str(r["lane"]))
+                inst = canonical_instance_id(r)
                 c_ms = chk_index.get((arch, inst), {}).get(chk_lane)
                 if c_ms is None and chk_lane == "inline" and r.get("check_ms") is not None:
                     c_ms = float(r["check_ms"])
@@ -519,16 +623,24 @@ def compute_4stage_proof_overhead(records: Sequence[dict[str, Any]]) -> dict[str
             return rows
 
         per_theory: dict[str, Any] = {}
-        for th in CANONICAL_THEORIES:
-            th_recs = [r for r in l_recs if r["theory"] == th]
+        for th in theory_order:
+            th_recs = [
+                r
+                for r in l_recs
+                if canonicalize_theory(str(r.get("theory") or r.get("raw_logic") or "Unknown")) == th
+            ]
             per_theory[th] = _summarize_4stage_group(build_rows(th_recs, paired_chk))
 
         across_checkers: dict[str, Any] = {}
         for chk_ln in checker_lanes_present:
             chk_rows = build_rows(l_recs, chk_ln)
             chk_by_th: dict[str, Any] = {}
-            for th in CANONICAL_THEORIES:
-                th_recs = [r for r in l_recs if r["theory"] == th]
+            for th in theory_order:
+                th_recs = [
+                    r
+                    for r in l_recs
+                    if canonicalize_theory(str(r.get("theory") or r.get("raw_logic") or "Unknown")) == th
+                ]
                 chk_by_th[th] = _summarize_4stage_group(build_rows(th_recs, chk_ln))
             across_checkers[chk_ln] = {
                 "overall": _summarize_4stage_group(chk_rows),
@@ -574,6 +686,7 @@ def compute_4stage_proof_overhead(records: Sequence[dict[str, Any]]) -> dict[str
         "solver_lanes": solver_lanes,
         "checker_lanes": checker_lanes_present,
         "canonical_theories": list(CANONICAL_THEORIES),
+        "theories": theory_order,
         "by_solver_lane": by_solver_lane,
         "checker_lane_comparison": checker_comparison,
     }
@@ -666,7 +779,8 @@ def format_analysis_markdown(report: dict[str, Any]) -> str:
             "`check_ms` (sum / `% vs solve` / `% of cert`) | `total_certified_ms` (sum / `cert/solve`) |",
             "|---|---:|---:|---:|---:|---:|",
         ])
-        for label, st in [*( (th, ps["by_theory"][th]) for th in CANONICAL_THEORIES ), ("**ALL**", ps["overall"])]:
+        theory_rows = prf.get("theories") or list(CANONICAL_THEORIES)
+        for label, st in [*( (th, ps["by_theory"][th]) for th in theory_rows if th in ps["by_theory"] ), ("**ALL**", ps["overall"])]:
             if st.get("count", 0) == 0:
                 lines.append(f"| {label} | `0` | - | - | - | - |")
                 continue

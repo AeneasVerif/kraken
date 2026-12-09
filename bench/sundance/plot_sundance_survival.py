@@ -193,7 +193,9 @@ def records_to_arch_dataset(
 
     by_arch: dict[str, dict[str, dict[str, Any]]] = {"x64": {}, "arm64": {}}
     solvers_by_arch: dict[str, list[str]] = {"x64": [], "arm64": []}
-    timeout_s = DEFAULT_TIMEOUT_S
+    timeout_s = max(
+        [DEFAULT_TIMEOUT_S, *(float(r["timeout_s"]) for r in deduped if r.get("timeout_s"))]
+    )
     commit = ""
     suite = "dev"
 
@@ -201,20 +203,18 @@ def records_to_arch_dataset(
         ln = str(r["lane"])
         if ln.startswith("sun_chk_"):
             continue
-        raw_arch = str(r.get("arch", ""))
         arch_k, stem = normalize_lane_stem(ln)
-        if raw_arch in ("aarch64", "arm64"):
-            arch_k = "arm64"
-        elif raw_arch in ("x86_64", "x64"):
-            arch_k = "x64"
-        if r.get("timeout_s"):
-            timeout_s = max(timeout_s, float(r["timeout_s"]))
+        if r.get("arch"):
+            norm_arch = asb.normalize_arch(r.get("arch"), ln)
+            arch_k = "arm64" if norm_arch == "aarch64" else "x64"
+        else:
+            norm_arch = "aarch64" if arch_k == "arm64" else "x86_64"
         if not commit and r.get("git_sha"):
             commit = str(r["git_sha"])
         if r.get("suite_tier"):
             suite = str(r["suite_tier"])
 
-        inst = str(r["instance"])
+        inst = asb.canonical_instance_id(r)
         th = asb.canonicalize_theory(str(r.get("theory") or r.get("raw_logic") or "Unknown"))
         v = str(r.get("verdict", "unknown")).lower()
         row = by_arch[arch_k].setdefault(
@@ -227,8 +227,9 @@ def records_to_arch_dataset(
         if stem not in solvers_by_arch[arch_k]:
             solvers_by_arch[arch_k].append(stem)
 
-        if v in ("sat", "unsat") and r.get("solve_ms") is not None:
-            t_ms = float(r["solve_ms"])
+        solve_val = r.get("solve_ms") if r.get("solve_ms") is not None else r.get("solve_emit_ms")
+        if v in ("sat", "unsat") and solve_val is not None:
+            t_ms = float(solve_val)
             if t_ms <= timeout_s * 1000.0 + 1e-3:
                 row["times_ms"][stem] = t_ms
 
@@ -238,17 +239,30 @@ def records_to_arch_dataset(
             cert_stem = "sun_qbe_cert"
             if cert_stem not in solvers_by_arch[arch_k]:
                 solvers_by_arch[arch_k].append(cert_stem)
-            if v == "sat" and r.get("solve_ms") is not None:
-                row["times_ms"][cert_stem] = float(r["solve_ms"])
+            if v == "sat":
+                cert_sat = (
+                    r.get("total_certified_ms")
+                    if r.get("total_certified_ms") is not None
+                    else (
+                        r.get("solve_emit_ms")
+                        if r.get("solve_emit_ms") is not None
+                        else r.get("solve_ms")
+                    )
+                )
+                if cert_sat is not None and float(cert_sat) <= timeout_s * 1000.0 + 1e-3:
+                    row["times_ms"][cert_stem] = float(cert_sat)
             elif v == "unsat" and r.get("check_rc") == 1:
                 s_emit = r.get("solve_emit_ms")
-                c_ms = chk_idx.get((raw_arch or "x86_64", inst), {}).get("sun_chk_qbe")
+                c_ms = chk_idx.get((norm_arch, inst), {}).get("sun_chk_qbe")
                 if c_ms is None and r.get("check_native_ms") is not None:
                     c_ms = float(r["check_native_ms"])
+                tot_ms: float | None = None
                 if s_emit is not None and c_ms is not None:
                     tot_ms = float(s_emit) + float(c_ms)
-                    if tot_ms <= timeout_s * 1000.0 + 1e-3:
-                        row["times_ms"][cert_stem] = tot_ms
+                elif r.get("total_certified_ms") is not None:
+                    tot_ms = float(r["total_certified_ms"])
+                if tot_ms is not None and tot_ms <= timeout_s * 1000.0 + 1e-3:
+                    row["times_ms"][cert_stem] = tot_ms
 
     return {
         "x64_rows": list(by_arch["x64"].values()),
@@ -452,9 +466,11 @@ def load_exported_dataset(csv_xz_bytes: bytes) -> dict[str, Any]:
     x64_rows: list[dict[str, Any]] = []
     arm64_rows: list[dict[str, Any]] = []
     for row in reader:
+        rid = row.get("id") or row.get("sha12") or ""
+        raw_th = row.get("theory") or row.get("logic") or "Prop"
         base = {
-            "id": row["id"],
-            "theory": asb.canonicalize_theory(row.get("theory", "Prop")),
+            "id": rid,
+            "theory": asb.canonicalize_theory(raw_th),
             "verdict": row.get("verdict", "unknown"),
         }
         if x64_sols:
@@ -740,11 +756,18 @@ def render_per_theory_survival_svg(
         leg_items.append((leg_x, leg_y, lbl, sty, dash_attr))
         leg_x += item_w
 
+    present_set = {str(r.get("theory", "")) for r in rows}
+    grid_theories = list(asb.CANONICAL_THEORIES)
+    for th in asb.ARCHIVE_THEORIES:
+        if th not in grid_theories and th in present_set:
+            grid_theories.append(th)
+
     extra_y = max(0.0, leg_y - 36.5)
-    height = int(round(500 + extra_y))
     pw, ph = 195.0, 165.0
     x0, y0 = 46.0, 68.0 + extra_y
     dx, dy = 236.0, 212.0
+    n_rows = max(2, (len(grid_theories) + 3) // 4)
+    height = int(round(500 + extra_y + (n_rows - 2) * dy))
 
     def _build_svg(max_verts: int) -> str:
         out = [
@@ -753,7 +776,7 @@ def render_per_theory_survival_svg(
             '<rect width="100%" height="100%" fill="#ffffff"/>',
             f'<text x="{width / 2:.1f}" y="22" text-anchor="middle" font-size="14" '
             f'font-weight="700" fill="#0f172a">'
-            f"{xml_escape(f'Sundance 8-Theory Survival Grid ({cpu_lbl}, {suite}, timeout={timeout_s:g}s)')}</text>",
+            f"{xml_escape(f'Sundance {len(grid_theories)}-Theory Survival Grid ({cpu_lbl}, {suite}, timeout={timeout_s:g}s)')}</text>",
         ]
         for lx, ly, lbl, sty, dash_attr in leg_items:
             out.append(
@@ -764,7 +787,7 @@ def render_per_theory_survival_svg(
                 f'<text x="{lx + 25:.1f}" y="{ly + 3.5:.1f}" font-size="9.5" fill="#0f172a">'
                 f"{xml_escape(lbl)}</text>"
             )
-        for idx, th in enumerate(asb.CANONICAL_THEORIES):
+        for idx, th in enumerate(grid_theories):
             col = idx % 4
             row_i = idx // 4
             px = x0 + col * dx
@@ -793,8 +816,8 @@ def render_per_theory_survival_svg(
         out.append("</svg>\n")
         return "\n".join(out)
 
-    # 2x4 grid of the 8 canonical Sundance theories (adaptive vertex cap + decimation keeps < 40 KB)
-    max_verts = min(56, max(16, 1200 // max(1, 8 * len(sols))))
+    # Grid of canonical Sundance theories (adaptive vertex cap + decimation keeps < 40 KB)
+    max_verts = min(56, max(12, 1200 // max(1, len(grid_theories) * len(sols))))
     while True:
         svg_text = _build_svg(max_verts)
         if len(svg_text.encode("utf-8")) <= MAX_SVG_BYTES or max_verts <= 10:
