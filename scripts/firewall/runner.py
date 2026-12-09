@@ -9,7 +9,7 @@ import time
 from collections.abc import Mapping, Set as AbstractSet
 from pathlib import Path
 
-from lean_imports import ImportStmt, _map_fork_or_inline, parse_imports
+from lean_imports import ImportStmt, _map_fork_or_inline, parse_imports, rel_path_to_mod
 
 from .allowlists import (
     M5_KRAKEN_READONLY_ALLOWLIST,
@@ -18,7 +18,7 @@ from .allowlists import (
     PURITY_SPEC_PATH_RE,
     SCOPES,
 )
-from .models import LeakGroupReport, Violation, load_imports
+from .models import LeakGroupReport, Violation, load_imports, root_prefix
 from .rules_boundaries import (
     check_boundary_files,
     check_direct_lemmas,
@@ -50,37 +50,46 @@ _DEFAULT_CHECK_M5 = check_m5_import_all_repo_wide
 _MODSYS_EXCLUDED_DIRS = frozenset({"Kraken", "bv_decide_qbe", "native", "archive", ".lake", ".git"})
 
 
-def _parse_imports_worker(item: tuple[str, str]) -> tuple[str, list[ImportStmt]]:
-    """Worker: parse header imports for `(root_str, rel_path)`."""
-    root_str, rel = item
-    _, imps = parse_imports(Path(root_str) / rel)
-    return rel, imps
+_PREWARM_ROOT_PFX: str = ""
+
+
+def _parse_imports_worker(rel: str) -> list[ImportStmt]:
+    """Worker: parse header imports for `rel` under `_PREWARM_ROOT_PFX`."""
+    _, imps = parse_imports(_PREWARM_ROOT_PFX + rel)
+    return imps
 
 
 def _prewarm_import_cache(
     root: Path,
     rel_files: list[str],
-    cache: dict[Path, list[ImportStmt]],
+    cache: dict[str, list[ImportStmt]],
 ) -> None:
     """Populate `cache` in parallel via `_map_fork_or_inline` when many files are uncached."""
-    root_str = os.fspath(root)
-    missing = [(root_str, rel) for rel in rel_files if (root / rel) not in cache]
+    global _PREWARM_ROOT_PFX
+    pfx = root_prefix(root)
+    missing = [rel for rel in rel_files if (pfx + rel) not in cache]
     if not missing:
         return
     if len(missing) < 256:
-        for _, rel in missing:
-            load_imports(root / rel, cache)
+        for rel in missing:
+            load_imports(pfx + rel, cache)
         return
-    for rel, imps in _map_fork_or_inline(
-        _parse_imports_worker, missing, threshold=256, chunksize=128
-    ):
-        cache[root / rel] = imps
+    prev_pfx = _PREWARM_ROOT_PFX
+    _PREWARM_ROOT_PFX = pfx
+    try:
+        imps_list = _map_fork_or_inline(
+            _parse_imports_worker, missing, threshold=256, chunksize=128
+        )
+    finally:
+        _PREWARM_ROOT_PFX = prev_pfx
+    for rel, imps in zip(missing, imps_list):
+        cache[pfx + rel] = imps
 
 
 def _all_scopes_under_modsys_roots() -> bool:
     """Return True iff every C0 scope root is covered by `_discover_modsys_files`."""
     for scope in SCOPES:
-        parts = Path(scope.root).parts
+        parts = [p for p in scope.root.split("/") if p]
         if not parts or parts[0] not in MODSYS_ROOTS:
             return False
         if any(part in _MODSYS_EXCLUDED_DIRS for part in parts):
@@ -91,14 +100,15 @@ def _all_scopes_under_modsys_roots() -> bool:
 def _check_m5_from_cache(
     root: Path,
     all_files: list[str],
-    cache: dict[Path, list[ImportStmt]],
+    cache: dict[str, list[ImportStmt]],
     allowlist: AbstractSet[str] | Mapping[str, AbstractSet[str]] | None = None,
 ) -> list[Violation]:
     """M5: Reuse cached header imports across `all_files` instead of rescanning disk."""
     eff_allowlist = M5_KRAKEN_READONLY_ALLOWLIST if allowlist is None else allowlist
+    pfx = root_prefix(root)
     violations: list[Violation] = []
     for rel in all_files:
-        for imp in load_imports(root / rel, cache):
+        for imp in load_imports(pfx + rel, cache):
             if not imp.is_all:
                 continue
             if not imp.is_public and not imp.is_meta:
@@ -140,9 +150,12 @@ def run_audit(
     hints_gf_claims: AbstractSet[str] | None = None,
 ) -> list[LeakGroupReport]:
     """Run firewall checks (`L1-L5`, optional `D1-D2`, `P-Ref`, `P-Spec`, `M1-M6`) against `root`."""
-    cache: dict[Path, list[ImportStmt]] = {}
+    cache: dict[str, list[ImportStmt]] = {}
+    path_exists: dict[str, bool] = {}
+    pfx = root_prefix(root)
     all_modsys_files = _discover_modsys_files(root)
     _prewarm_import_cache(root, all_modsys_files, cache)
+    mod_by_rel = {rel: rel_path_to_mod(rel) for rel in all_modsys_files}
 
     l1_files = ["LeanQbe/T/MainLemmas.lean"]
     l2_files = ["LeanQbe/T/Amd64/Targ.lean", "LeanQbe/T/Arm64/Targ.lean"]
@@ -162,14 +175,16 @@ def run_audit(
         "LeanQbe/T/Arm64/TargLemmas.lean": {"LeanQbe.T.MainLemmas"},
     }
 
-    l1_missing = [f for f in l1_files if not (root / f).is_file()]
-    l2_missing = [f for f in l2_files if not (root / f).is_file()]
-    l3_missing = [f for f in l3_files if not (root / f).is_file()]
+    l1_missing = [f for f in l1_files if (pfx + f) not in cache and not os.path.isfile(pfx + f)]
+    l2_missing = [f for f in l2_files if (pfx + f) not in cache and not os.path.isfile(pfx + f)]
+    l3_missing = [f for f in l3_files if (pfx + f) not in cache and not os.path.isfile(pfx + f)]
 
     l1_viols = check_direct_lemmas(root, "L1", l1_files, {}, cache)
     l2_viols = check_direct_lemmas(root, "L2", l2_files, {}, cache)
     l3_viols = check_direct_lemmas(root, "L3", l3_files, l3_allowlist, cache)
-    l4_missing, l4_viols = check_boundary_files(root, "L4", l4_files, cache)
+    l4_missing, l4_viols = check_boundary_files(
+        root, "L4", l4_files, cache, path_exists=path_exists
+    )
 
     if require_isa:
         for rel in l4_missing:
@@ -184,7 +199,9 @@ def run_audit(
                 )
             )
 
-    l5_files, l5_viols = check_l5_param_and_guards(root, cache)
+    l5_files, l5_viols = check_l5_param_and_guards(
+        root, cache, path_exists=path_exists
+    )
 
     reports = [
         LeakGroupReport(
@@ -250,7 +267,7 @@ def run_audit(
         if scopes_in_modsys and discover_purity_ref_files is _DEFAULT_DISCOVER_PURITY_REF:
             ref_files = sorted(
                 (rel for rel in all_modsys_files if PURITY_REF_PATH_RE.search(rel)),
-                key=Path,
+                key=lambda s: s.split("/"),
             )
         else:
             ref_files = discover_purity_ref_files(root)
@@ -268,7 +285,7 @@ def run_audit(
         if scopes_in_modsys and discover_purity_spec_files is _DEFAULT_DISCOVER_PURITY_SPEC:
             spec_files = sorted(
                 (rel for rel in all_modsys_files if PURITY_SPEC_PATH_RE.search(rel)),
-                key=Path,
+                key=lambda s: s.split("/"),
             )
         else:
             spec_files = discover_purity_spec_files(root)
@@ -281,7 +298,11 @@ def run_audit(
             )
         )
     h1_files, h1_viols = check_h1_hints_firewall(
-        root, all_modsys_files, cache, gf_claims=hints_gf_claims
+        root,
+        all_modsys_files,
+        cache,
+        gf_claims=hints_gf_claims,
+        mod_by_rel=mod_by_rel,
     )
     h1_report = LeakGroupReport(
         leak_id="H1",
@@ -307,11 +328,17 @@ def run_audit(
         report_only=False,
     )
     if modsys or modsys_report_only:
-        m1_files, m1_viols = check_m1_exec_meta_firewall(root, cache)
+        m1_files, m1_viols = check_m1_exec_meta_firewall(
+            root, cache, all_files=all_modsys_files, path_exists=path_exists
+        )
         m2_files, m2_viols = check_m2_build_cert_imports(root, all_modsys_files, cache)
-        m3_viols = check_m3_public_meta_allowlist(root, all_modsys_files, cache)
+        m3_viols = check_m3_public_meta_allowlist(
+            root, all_modsys_files, cache, mod_by_rel=mod_by_rel
+        )
         m4_files, m4_viols = check_m4_proof_public_imports(root, all_modsys_files, cache)
-        m6_viols = check_m6_hub_and_leaf_tests(root, all_modsys_files, cache)
+        m6_viols = check_m6_hub_and_leaf_tests(
+            root, all_modsys_files, cache, mod_by_rel=mod_by_rel
+        )
         reports.extend(
             [
                 h1_report,

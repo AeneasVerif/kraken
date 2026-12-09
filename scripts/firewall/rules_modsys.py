@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import collections
+import os
 from collections.abc import Mapping, Set as AbstractSet
 from pathlib import Path
 
 from lean_imports import (
     BARRELS,
     ImportStmt,
-    list_lean_files,
-    module_to_path,
+    list_lean_file_strs,
     rel_path_to_mod,
     scan_import_all_sites,
 )
@@ -33,25 +33,27 @@ from .allowlists import (
     M5_KRAKEN_READONLY_ALLOWLIST,
     MODSYS_ROOTS,
 )
-from .models import Violation, load_imports
+from .models import Violation, load_imports, load_module_imports, rel_stem, root_prefix
 
 
 def _discover_modsys_files(
     root: Path, roots: tuple[str, ...] = MODSYS_ROOTS
 ) -> list[str]:
     """List repo-relative `.lean` paths under `roots`, excluding `.lake`/`.git`/`Kraken`."""
-    present = tuple(r for r in roots if (root / r).is_dir())
+    pfx = root_prefix(root)
+    present = tuple(r for r in roots if os.path.isdir(pfx + r))
     if not present:
         return []
-    rels = list_lean_files(
+    rels = list_lean_file_strs(
         root,
         *present,
         excludes=("Kraken", "LeanQbe/Bedrock2", "bv_decide_qbe", "native", "archive", ".lake", ".git"),
     )
     return [
-        r.as_posix()
+        r
         for r in rels
-        if ".lake" not in r.parts and ".git" not in r.parts
+        if (".lake" not in r and ".git" not in r)
+        or (".lake" not in r.split("/") and ".git" not in r.split("/"))
     ]
 
 
@@ -72,9 +74,13 @@ def _is_m1_proof_module(mod: str) -> bool:
 def _walk_m1_shortest_proof_hits(
     root: Path,
     start_imports: list[ImportStmt],
-    cache: dict[Path, list[ImportStmt]],
+    cache: dict[str, list[ImportStmt]],
+    *,
+    root_pfx: str | None = None,
+    path_exists: dict[str, bool] | None = None,
 ) -> list[tuple[str, list[str], int]]:
     """BFS over ALL import edges (public, private, meta, all) stopping at proof hits."""
+    pfx = root_prefix(root) if root_pfx is None else root_pfx
     q: collections.deque[tuple[str, list[str], int]] = collections.deque(
         (imp.module, [imp.module], imp.line) for imp in start_imports
     )
@@ -88,10 +94,10 @@ def _walk_m1_shortest_proof_hits(
         if _is_m1_proof_module(mod):
             hits.append((mod, chain, first_line))
             continue
-        path = module_to_path(root, mod)
-        if path is None or not path.is_file():
+        imps = load_module_imports(pfx, mod, cache, path_exists)
+        if imps is None:
             continue
-        for nxt in load_imports(path, cache):
+        for nxt in imps:
             if nxt.module not in visited:
                 q.append((nxt.module, [*chain, nxt.module], first_line))
     return hits
@@ -99,30 +105,45 @@ def _walk_m1_shortest_proof_hits(
 
 def check_m1_exec_meta_firewall(
     root: Path,
-    cache: dict[Path, list[ImportStmt]],
+    cache: dict[str, list[ImportStmt]],
+    *,
+    all_files: list[str] | None = None,
+    path_exists: dict[str, bool] | None = None,
 ) -> tuple[list[str], list[Violation]]:
     """M1: Executable-root zero-proof `metaTransTrace` firewall (walks private imports!)."""
+    pfx = root_prefix(root)
+    eff_exists = path_exists if path_exists is not None else {}
     exec_files = [
         rel
         for rel in M1_DIRECT_EXEC_ROOTS
-        if rel not in M1_VERIFIED_EXEC_ALLOWLIST and (root / rel).is_file()
+        if rel not in M1_VERIFIED_EXEC_ALLOWLIST
+        and ((pfx + rel) in cache or os.path.isfile(pfx + rel))
     ]
     cert_elab_set: set[str] = set()
-    t_dir = root / "LeanQbe" / "T"
-    if t_dir.is_dir():
-        for p in sorted(t_dir.rglob("*Cert*Elab*.lean")):
-            if ".lake" in p.parts or ".git" in p.parts:
-                continue
-            cert_elab_set.add(p.relative_to(root).as_posix())
+    if all_files is not None:
+        for rel in all_files:
+            if rel.startswith("LeanQbe/T/") and rel.endswith(".lean"):
+                name = rel.rsplit("/", 1)[-1]
+                if "Cert" in name and "Elab" in name:
+                    cert_elab_set.add(rel)
+    else:
+        t_dir = root / "LeanQbe" / "T"
+        if t_dir.is_dir():
+            for p in sorted(t_dir.rglob("*Cert*Elab*.lean")):
+                if ".lake" in p.parts or ".git" in p.parts:
+                    continue
+                cert_elab_set.add(p.relative_to(root).as_posix())
     for rel in M1_EXTRA_CERT_ELAB_FILES:
-        if (root / rel).is_file():
+        if (pfx + rel) in cache or os.path.isfile(pfx + rel):
             cert_elab_set.add(rel)
     cert_elab_files = sorted(cert_elab_set)
 
     violations: list[Violation] = []
     for rel in exec_files:
-        imps = load_imports(root / rel, cache)
-        for mod, chain, line in _walk_m1_shortest_proof_hits(root, imps, cache):
+        imps = load_imports(pfx + rel, cache)
+        for mod, chain, line in _walk_m1_shortest_proof_hits(
+            root, imps, cache, root_pfx=pfx, path_exists=eff_exists
+        ):
             violations.append(
                 Violation(
                     leak_id="M1",
@@ -138,9 +159,11 @@ def check_m1_exec_meta_firewall(
             )
 
     for rel in cert_elab_files:
-        imps = load_imports(root / rel, cache)
+        imps = load_imports(pfx + rel, cache)
         meta_imps = [imp for imp in imps if imp.is_meta]
-        for mod, chain, line in _walk_m1_shortest_proof_hits(root, meta_imps, cache):
+        for mod, chain, line in _walk_m1_shortest_proof_hits(
+            root, meta_imps, cache, root_pfx=pfx, path_exists=eff_exists
+        ):
             violations.append(
                 Violation(
                     leak_id="M1",
@@ -161,13 +184,14 @@ def check_m1_exec_meta_firewall(
 def check_m2_build_cert_imports(
     root: Path,
     all_files: list[str],
-    cache: dict[Path, list[ImportStmt]],
+    cache: dict[str, list[ImportStmt]],
 ) -> tuple[list[str], list[Violation]]:
     """M2: `Build/*` & `*Cert*` elaborator (`import *Elab`) and target (`meta import *.Isa`) firewall."""
+    pfx = root_prefix(root)
     scoped = [rel for rel in all_files if M2_SCOPE_RE.match(rel)]
     violations: list[Violation] = []
     for rel in scoped:
-        imps = load_imports(root / rel, cache)
+        imps = load_imports(pfx + rel, cache)
         for imp in imps:
             if not imp.is_meta:
                 continue
@@ -203,7 +227,7 @@ def check_m2_build_cert_imports(
     return scoped, violations
 
 
-def _is_m3_allowlisted(rel: str) -> bool:
+def _is_m3_allowlisted(rel: str, stem: str | None = None) -> bool:
     """Return True if `rel` is allowlisted to use `public meta import`."""
     if rel.startswith(("LeanQbeTest/", "LeanQbeBootstrap0Test/")):
         return False
@@ -211,16 +235,16 @@ def _is_m3_allowlisted(rel: str) -> bool:
         return False
     if "/Proof/" in f"/{rel}":
         return False
-    stem = Path(rel).stem
-    if "Lemmas" in stem or stem.startswith(("Wp", "Helpers")):
+    eff_stem = rel_stem(rel) if stem is None else stem
+    if "Lemmas" in eff_stem or eff_stem.startswith(("Wp", "Helpers")):
         return False
     if rel in M3_ALLOWLIST_EXACT_PATHS:
         return True
-    if stem in M3_ALLOWLIST_EXACT_STEMS:
+    if eff_stem in M3_ALLOWLIST_EXACT_STEMS:
         return True
-    if stem.endswith(("Elab", "Attr", "Syntax")) or stem.startswith("Notation"):
+    if eff_stem.endswith(("Elab", "Attr", "Syntax")) or eff_stem.startswith("Notation"):
         return True
-    if "Tactics" in stem or "Splice" in stem:
+    if "Tactics" in eff_stem or "Splice" in eff_stem:
         return True
     return False
 
@@ -263,15 +287,18 @@ _M3_PUBLIC_ELAB_PAIR_ALLOWLIST: dict[str, frozenset[str]] = {
 def check_m3_public_meta_allowlist(
     root: Path,
     all_files: list[str],
-    cache: dict[Path, list[ImportStmt]],
+    cache: dict[str, list[ImportStmt]],
+    *,
+    mod_by_rel: Mapping[str, str] | None = None,
 ) -> list[Violation]:
     """M3: Ban `public meta import` outside allowlisted meta/elab/syntax modules and `public import *Elab` outside `*Elab`/`*Hub`."""
+    pfx = root_prefix(root)
     violations: list[Violation] = []
     for rel in all_files:
-        stem = Path(rel).stem
-        mod = rel_path_to_mod(Path(rel))
-        imps = load_imports(root / rel, cache)
-        if not _is_m3_allowlisted(rel):
+        stem = rel_stem(rel)
+        mod = mod_by_rel[rel] if (mod_by_rel is not None and rel in mod_by_rel) else rel_path_to_mod(rel)
+        imps = load_imports(pfx + rel, cache)
+        if not _is_m3_allowlisted(rel, stem=stem):
             allowed_mods = M3_EXACT_PAIR_ALLOWLIST.get(rel, frozenset())
             for imp in imps:
                 if imp.is_public and imp.is_meta and imp.module not in allowed_mods:
@@ -292,11 +319,10 @@ def check_m3_public_meta_allowlist(
             continue
         allowed_elab = _M3_PUBLIC_ELAB_PAIR_ALLOWLIST.get(rel, frozenset())
         for imp in imps:
-            leaf = imp.module.rsplit(".", 1)[-1]
             if (
                 imp.is_public
                 and not imp.is_meta
-                and leaf.endswith("Elab")
+                and imp.module.endswith("Elab")
                 and imp.module not in allowed_elab
             ):
                 violations.append(
@@ -332,18 +358,19 @@ def _is_m4_proof_tactic_module(mod: str) -> bool:
 def check_m4_proof_public_imports(
     root: Path,
     all_files: list[str],
-    cache: dict[Path, list[ImportStmt]],
+    cache: dict[str, list[ImportStmt]],
 ) -> tuple[list[str], list[Violation]]:
     """M4: Ban `public import` of pure tactic/proof-automation modules in `Proof/` & `*Lemmas*`."""
+    pfx = root_prefix(root)
     scoped = [
         rel
         for rel in all_files
         if rel.startswith("LeanQbe/")
-        and ("/Proof/" in f"/{rel}" or "Lemmas" in Path(rel).stem)
+        and ("/Proof/" in rel or "Lemmas" in rel_stem(rel))
     ]
     violations: list[Violation] = []
     for rel in scoped:
-        imps = load_imports(root / rel, cache)
+        imps = load_imports(pfx + rel, cache)
         for imp in imps:
             if imp.is_public and _is_m4_proof_tactic_module(imp.module):
                 violations.append(
@@ -399,14 +426,17 @@ def check_m5_import_all_repo_wide(
 def check_m6_hub_and_leaf_tests(
     root: Path,
     all_files: list[str],
-    cache: dict[Path, list[ImportStmt]],
+    cache: dict[str, list[ImportStmt]],
+    *,
+    mod_by_rel: Mapping[str, str] | None = None,
 ) -> list[Violation]:
     """M6: Ban `*Hub` imports in library/test modules and `public [meta] import` in leaf tests."""
+    pfx = root_prefix(root)
     rdep_counts: dict[str, int] = collections.defaultdict(int)
     file_imps: list[tuple[str, str, list[ImportStmt]]] = []
     for rel in all_files:
-        mod = rel_path_to_mod(Path(rel))
-        imps = load_imports(root / rel, cache)
+        mod = mod_by_rel[rel] if (mod_by_rel is not None and rel in mod_by_rel) else rel_path_to_mod(rel)
+        imps = load_imports(pfx + rel, cache)
         file_imps.append((rel, mod, imps))
         if mod in BARRELS:
             continue
@@ -415,7 +445,7 @@ def check_m6_hub_and_leaf_tests(
     scripts_dir = root / "scripts"
     if scripts_dir.is_dir():
         for sp in sorted(scripts_dir.rglob("*.lean")):
-            for imp in load_imports(sp, cache):
+            for imp in load_imports(os.fspath(sp), cache):
                 rdep_counts[imp.module] += 1
 
     violations: list[Violation] = []
@@ -517,12 +547,14 @@ def _shortest_chain_from_imps(
 def check_h1_hints_firewall(
     root: Path,
     all_files: list[str],
-    cache: dict[Path, list[ImportStmt]],
+    cache: dict[str, list[ImportStmt]],
     *,
     scoped_files: list[str] | None = None,
     gf_claims: AbstractSet[str] | None = None,
+    mod_by_rel: Mapping[str, str] | None = None,
 ) -> tuple[list[str], list[Violation]]:
     """H1: Ban `{Build/*, Vibesat/Link/*, MainCert*, Claims/*}` transitive paths to Live/Spill."""
+    pfx = root_prefix(root)
     eff_gf = H1_CLAIMS_GF if gf_claims is None else gf_claims
     graph_files = (
         all_files
@@ -537,8 +569,8 @@ def check_h1_hints_firewall(
     rev_adj: dict[str, list[str]] = collections.defaultdict(list)
     imps_by_rel: dict[str, list[ImportStmt]] = {}
     for rel in graph_files:
-        mod = rel_path_to_mod(Path(rel))
-        imps = load_imports(root / rel, cache)
+        mod = mod_by_rel[rel] if (mod_by_rel is not None and rel in mod_by_rel) else rel_path_to_mod(rel)
+        imps = load_imports(pfx + rel, cache)
         imps_by_rel[rel] = imps
         for imp in imps:
             rev_adj[imp.module].append(mod)
@@ -551,7 +583,7 @@ def check_h1_hints_firewall(
             continue
         imps = imps_by_rel.get(rel)
         if imps is None:
-            imps = load_imports(root / rel, cache)
+            imps = load_imports(pfx + rel, cache)
         hit = _shortest_chain_from_imps(imps, core_dist) or _shortest_chain_from_imps(
             imps, bridge_dist
         )

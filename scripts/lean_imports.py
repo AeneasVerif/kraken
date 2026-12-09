@@ -239,8 +239,14 @@ def mod_to_rel_path(mod: str) -> Path:
     return Path(mod.replace(".", "/") + ".lean")
 
 
-def rel_path_to_mod(rel: Path) -> str:
+def rel_path_to_mod(rel: Path | str) -> str:
     """Convert a relative `.lean` path into its Lean module name."""
+    if isinstance(rel, str):
+        s = rel[:-5] if rel.endswith(".lean") else os.path.splitext(rel)[0]
+        return s.replace("/", ".")
+    s = rel.as_posix()
+    if s.endswith(".lean"):
+        return s[:-5].replace("/", ".")
     return ".".join(rel.with_suffix("").parts)
 
 
@@ -359,7 +365,7 @@ def parse_imports_text(text: str) -> tuple[bool, list[ImportStmt]]:
     return _parse_imports_lines(text.splitlines())
 
 
-def parse_imports(path: Path) -> tuple[bool, list[ImportStmt]]:
+def parse_imports(path: Path | str) -> tuple[bool, list[ImportStmt]]:
     """Parse header import statements from a Lean file quickly.
 
     Stops immediately at the first non-comment, non-import line so large proof
@@ -1121,16 +1127,20 @@ def modules_to_lake_targets(mods: Iterable[str]) -> list[str]:
     return sorted({EXE_ROOT_TO_TARGET.get(m, m) for m in mods})
 
 
-def list_lean_files(
-    root: Path, *paths: str, include_untracked: bool = True, excludes: tuple[str, ...] = ()
-) -> list[Path]:
-    """List `.lean` repo-relative paths via `git ls-files` (with `rglob` fallback)."""
+def list_lean_file_strs(
+    root: Path | str,
+    *paths: str,
+    include_untracked: bool = True,
+    excludes: tuple[str, ...] = (),
+) -> list[str]:
+    """List `.lean` repo-relative POSIX paths via `git ls-files` (with `rglob` fallback)."""
+    root_path = root if isinstance(root, Path) else Path(root)
     cmd = ["ls-files", "-z", "--cached"]
     if include_untracked:
         cmd.extend(["--others", "--exclude-standard"])
     cmd.extend(paths if paths else ("*.lean",))
     cmd.extend(f":(exclude){ex}" for ex in excludes)
-    res = run_git(root, *cmd, text=False)
+    res = run_git(root_path, *cmd, text=False)
     if res.returncode == 0:
         rel_strs = {
             b.decode("utf-8")
@@ -1138,19 +1148,32 @@ def list_lean_files(
             if b.endswith(b".lean") and b != b".lean" and not b.endswith(b"/.lean")
         }
         if not any("//" in s or s.startswith("./") for s in rel_strs):
-            return [Path(s) for s in sorted(rel_strs, key=lambda s: s.split("/"))]
-        return sorted(Path(s) for s in rel_strs)
-    bases = [root / p for p in paths] if paths else [root]
+            return sorted(rel_strs, key=lambda s: s.split("/"))
+        return [p.as_posix() for p in sorted(Path(s) for s in rel_strs)]
+    bases = [root_path / p for p in paths] if paths else [root_path]
+    ex_parts = [Path(ex).parts for ex in excludes]
     out = {
-        p.relative_to(root)
+        p.relative_to(root_path)
         for base in bases if base.is_dir()
         for p in base.rglob("*.lean")
         if not any(
-            p.relative_to(root).parts[: len(Path(ex).parts)] == Path(ex).parts
-            for ex in excludes
+            p.relative_to(root_path).parts[: len(ep)] == ep
+            for ep in ex_parts
         )
     }
-    return sorted(out)
+    return [p.as_posix() for p in sorted(out)]
+
+
+def list_lean_files(
+    root: Path, *paths: str, include_untracked: bool = True, excludes: tuple[str, ...] = ()
+) -> list[Path]:
+    """List `.lean` repo-relative paths via `git ls-files` (with `rglob` fallback)."""
+    return [
+        Path(s)
+        for s in list_lean_file_strs(
+            root, *paths, include_untracked=include_untracked, excludes=excludes
+        )
+    ]
 
 
 def compute_import_closure(
