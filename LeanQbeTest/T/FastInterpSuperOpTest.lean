@@ -185,16 +185,4 @@ private def progCallBoundary : Prog := {
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.safeHalts_step3
 
-/-- info:
-'LeanQbe.T.FastInterp.poolHalts_step2' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.poolHalts_step2
-
-/-- info:
-'LeanQbe.T.FastInterp.poolHalts_step3' depends on axioms:
-[propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.poolHalts_step3
-
 end LeanQbeTest.T.FastInterpSuperOpTest

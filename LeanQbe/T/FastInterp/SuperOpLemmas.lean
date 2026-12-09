@@ -16,9 +16,8 @@ Establishes (`<= std3`, zero `sorry`/`unsafe`/`maxHeartbeats`/`native_decide`/`b
 1. `computeSuperTargets_complete`, `verifySuperScan_sound`, and `verifySuperWords_sound`:
    decidable validation guarantees no superinstruction ever spans across PC `0`, a function
    entry/end, a jump/branch target, or a `.call` return site.
-2. Generic `Acc (Relation.TransGen R)`, 2-step & 3-step `VM.SafeHalts` / `VM.PoolHalts`
-   composition soundness theorems (`safeHalts_step2`, `safeHalts_step3`, `poolHalts_step2`,
-   `poolHalts_step3`).
+2. Generic `Acc (Relation.TransGen R)`, 2-step & 3-step `VM.SafeHalts`
+   composition soundness theorems (`safeHalts_step2`, `safeHalts_step3`).
 3. Minimal `BaseKind` safety/mask/PC helper lemmas shared by `Pack64SuperChain*` and `Pack64VMStep`.
 -/
 
@@ -641,40 +640,6 @@ public theorem safeHalts_step3 {P : Prog} {n : Nat} {s0 s1 s2 s3 : VM.State}
   obtain ⟨m, rfl, hm⟩ := safeHaltsIn_step_pred hn2 hs2 h3
   have hS3 : VM.SafeHalts P s3 := ⟨m, hm⟩
   exact ⟨m, hS3, rfl, hm, (runSafeSlow_next_eq hS2 hS3 h3).trans hr2⟩
-
-/-- Unfold one `.next` step of `VM.PoolHaltsIn`. -/
-public theorem poolHaltsIn_step_pred {P : Prog} {n : Nat} {c : VM.LoopCfg}
-    {pc' : USize} {hi' mem' : ByteArray} {ctl' : VM.CallStk}
-    (hn : VM.PoolHaltsIn P n c) (hc : VM.PoolSafe P c)
-    (hstep : VM.stepLoop P c hc = .next pc' hi' mem' ctl') :
-    ∃ m, n = m + 1 ∧ VM.PoolHaltsIn P m ⟨pc', hi', mem', ctl'⟩ := by
-  cases hn with
-  | zero _ hdone =>
-    obtain ⟨rs, mem0, hd⟩ := hdone
-    rw [hd] at hstep; cases hstep
-  | succ hc0 hnext =>
-    exact ⟨_, rfl, hnext pc' hi' mem' ctl' hstep⟩
-
-/-- Generic 2-step `VM.PoolHalts` composition theorem. -/
-public theorem poolHalts_step2 {P : Prog} {n : Nat} {c0 c1 c2 : VM.LoopCfg}
-    (hn : VM.PoolHaltsIn P n c0)
-    (hc0 : VM.PoolSafe P c0) (h1 : VM.stepLoop P c0 hc0 = .next c1.pc c1.hi c1.mem c1.ctl)
-    (hc1 : VM.PoolSafe P c1) (h2 : VM.stepLoop P c1 hc1 = .next c2.pc c2.hi c2.mem c2.ctl) :
-    ∃ m, n = m + 2 ∧ VM.PoolHaltsIn P m c2 ∧ VM.PoolHalts P c2 := by
-  obtain ⟨n1, rfl, hn1⟩ := poolHaltsIn_step_pred hn hc0 h1
-  obtain ⟨m, rfl, hm⟩ := poolHaltsIn_step_pred hn1 hc1 h2
-  exact ⟨m, rfl, hm, ⟨m, hm⟩⟩
-
-/-- Generic 3-step `VM.PoolHalts` composition theorem. -/
-public theorem poolHalts_step3 {P : Prog} {n : Nat} {c0 c1 c2 c3 : VM.LoopCfg}
-    (hn : VM.PoolHaltsIn P n c0)
-    (hc0 : VM.PoolSafe P c0) (h1 : VM.stepLoop P c0 hc0 = .next c1.pc c1.hi c1.mem c1.ctl)
-    (hc1 : VM.PoolSafe P c1) (h2 : VM.stepLoop P c1 hc1 = .next c2.pc c2.hi c2.mem c2.ctl)
-    (hc2 : VM.PoolSafe P c2) (h3 : VM.stepLoop P c2 hc2 = .next c3.pc c3.hi c3.mem c3.ctl) :
-    ∃ m, n = m + 3 ∧ VM.PoolHaltsIn P m c3 ∧ VM.PoolHalts P c3 := by
-  obtain ⟨n2, rfl, hn2, _⟩ := poolHalts_step2 hn hc0 h1 hc1 h2
-  obtain ⟨m, rfl, hm⟩ := poolHaltsIn_step_pred hn2 hc2 h3
-  exact ⟨m, rfl, hm, ⟨m, hm⟩⟩
 
 /-! ## 3. Shared `BaseKind` Safety, Mask, & PC Helpers -/
 
