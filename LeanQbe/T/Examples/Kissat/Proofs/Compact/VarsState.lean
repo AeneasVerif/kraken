@@ -30,7 +30,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Compact
 open LeanQbe.T.Examples.Kissat.Proofs.Common
 
-public structure VarsArrLens (h : FullHdr) (vs : ArrVals) where
+public structure VarsArrLens (h : FullHdr) (vs : ArrVals) : Prop where
   values : vs.values.length = 2 * h.max_vars.toNat
   flags : h.max_vars.toNat ≤ vs.flags.length
   level : h.max_vars.toNat ≤ vs.level.length
@@ -79,6 +79,8 @@ public theorem vars_arrLens_of_ok {h : FullHdr} {vs : ArrVals}
       omega
     glue_used := le .glue_used (by decide) rfl }
 
+set_option genInjectivity false in
+set_option genSizeOf false in
 public structure VarsMfSt (vs0 : ArrVals) (ncv old_cv : Nat) where
   mf_nv : BitVec 64
   mf_val : BitVec 8
@@ -87,10 +89,8 @@ public structure VarsMfSt (vs0 : ArrVals) (ncv old_cv : Nat) where
       vs0.work_stk2[mf_nv.toNat]? = some ov ∧ ov.toNat < old_cv ∧ vs0.level[ov.toNat]? = some 0#32 ∧
       vs0.values[2 * ov.toNat]? = some mf_val ∧ mf_val ≠ 0#8)
 
-public structure VarsMfLoopSt (ncv : Nat) where
-  nv : BitVec 64
-  hnv : nv.toNat ≤ ncv
-
+set_option genInjectivity false in
+set_option genSizeOf false in
 public structure VarsMidSt (vs0 : ArrVals) where
   valsL : List (BitVec 8)
   flagsL : List (BitVec 32)
@@ -143,6 +143,8 @@ public structure VarsMidSt (vs0 : ArrVals) where
     (vals0 : List (BitVec 8)) (lvl0 rsn0 rsnL : List (BitVec 32)) : Prop :=
   ∀ nv < lim, rsnL[nv]? = some (VarsRsnAt old_cv wk1 vals0 lvl0 rsn0 (wk2[nv]?.getD 0#32).toNat)
 
+set_option genInjectivity false in
+set_option genSizeOf false in
 public structure VarsLoop2St (vs0 : ArrVals) (ncv old_cv : Nat) where
   tgt_asg : BitVec 64
   bst_asg : BitVec 64
@@ -164,6 +166,8 @@ public structure VarsLoop2St (vs0 : ArrVals) (ncv old_cv : Nat) where
   htail_sc : ∀ k, nv.toNat ≤ k → mid.scL[k]? = vs0.score[k]?
   htail_qs : ∀ k, nv.toNat ≤ k → mid.qsL[k]? = vs0.q_stamp[k]?
 
+set_option genInjectivity false in
+set_option genSizeOf false in
 public structure VarsLoop2BodySt (vs0 : ArrVals) (nv old_cv : Nat) where
   tgt_asg : BitVec 64
   bst_asg : BitVec 64
@@ -183,12 +187,16 @@ public structure VarsLoop2BodySt (vs0 : ArrVals) (nv old_cv : Nat) where
   htail_sc : ∀ k, nv + 1 ≤ k → mid.scL[k]? = vs0.score[k]?
   htail_qs : ∀ k, nv + 1 ≤ k → mid.qsL[k]? = vs0.q_stamp[k]?
 
+set_option genInjectivity false in
+set_option genSizeOf false in
 public structure VarsLoop2RsnSt (vs0 : ArrVals) (nv old_cv : Nat) where
   rsnL : List (BitVec 32)
   hrsn_len : rsnL.length = vs0.reason.length
   hrsn : VarsRsnOk (nv + 1) old_cv vs0.work_stk2 vs0.work_stk1 vs0.values vs0.level vs0.reason rsnL
   htail : ∀ k, nv + 1 ≤ k → rsnL[k]? = vs0.reason[k]?
 
+set_option genInjectivity false in
+set_option genSizeOf false in
 public structure VarsLoop3St (vs0 : ArrVals) (ncv old_cv : Nat) where
   v : BitVec 64
   mid : VarsMidSt vs0
@@ -198,6 +206,21 @@ public structure VarsLoop3St (vs0 : ArrVals) (ncv old_cv : Nat) where
   hrsn : VarsRsnOk ncv old_cv vs0.work_stk2 vs0.work_stk1 vs0.values vs0.level vs0.reason
     mid.reasonL
 
+/-- Trail and frame-decision invariant packaged separately so `VarsCurLvlOut` stays small. -/
+@[expose] public def VarsCurLvlTrailOk (h : FullHdr) (vs0 : ArrVals)
+    (trlL tposL fdecL : List (BitVec 32)) : Prop :=
+  0 < h.cur_level.toNat → (∀ i < h.trail_end.toNat,
+      let tl := (vs0.trail[i]?.getD 0#32).toNat
+      let mv := (vs0.work_stk1[tl / 2]?.getD 0xFFFFFFFF#32).toNat
+      trlL[i]? = some (BitVec.ofNat 32 (2 * mv + tl % 2)) ∧ ((∀ j, i < j → j < h.trail_end.toNat →
+        (vs0.work_stk1[(vs0.trail[j]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32).toNat ≠ mv) →
+        (tposL[mv]?.getD 0#32).toNat = i)) ∧ (∀ L, 1 ≤ L → L ≤ h.cur_level.toNat →
+      let dl := (vs0.frame_dec[L]?.getD 0#32).toNat
+      let mv := (vs0.work_stk1[dl / 2]?.getD 0xFFFFFFFF#32).toNat
+      fdecL[L]? = some (BitVec.ofNat 32 (2 * mv + dl % 2)))
+
+set_option genInjectivity false in
+set_option genSizeOf false in
 public structure VarsCurLvlOut (h : FullHdr) (ncv : BitVec 64) (vs0 : ArrVals) where
   trlL : List (BitVec 32)
   tposL : List (BitVec 32)
@@ -211,15 +234,7 @@ public structure VarsCurLvlOut (h : FullHdr) (ncv : BitVec 64) (vs0 : ArrVals) w
   hprop_eq : prop' = if h.cur_level = 0#64 then 0#64 else h.propagated
   hfdec0 : h.cur_level = 0#64 → fdecL = vs0.frame_dec.set 0 0xFFFFFFFF#32
   hfdec_ok : FrameDecOk { h with cur_vars := ncv } fdecL
-  htrl_ok : 0 < h.cur_level.toNat → (∀ i < h.trail_end.toNat,
-      let tl := (vs0.trail[i]?.getD 0#32).toNat
-      let mv := (vs0.work_stk1[tl / 2]?.getD 0xFFFFFFFF#32).toNat
-      trlL[i]? = some (BitVec.ofNat 32 (2 * mv + tl % 2)) ∧ ((∀ j, i < j → j < h.trail_end.toNat →
-        (vs0.work_stk1[(vs0.trail[j]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32).toNat ≠ mv) →
-        (tposL[mv]?.getD 0#32).toNat = i)) ∧ (∀ L, 1 ≤ L → L ≤ h.cur_level.toNat →
-      let dl := (vs0.frame_dec[L]?.getD 0#32).toNat
-      let mv := (vs0.work_stk1[dl / 2]?.getD 0xFFFFFFFF#32).toNat
-      fdecL[L]? = some (BitVec.ofNat 32 (2 * mv + dl % 2)))
+  htrl_ok : VarsCurLvlTrailOk h vs0 trlL tposL fdecL
 
 @[expose] public def VarsMidSt.apply (vs0 : ArrVals)
     (trlL tposL ftL fdL guL : List (BitVec 32)) (mid : VarsMidSt vs0) : ArrVals := { vs0 with
@@ -248,22 +263,7 @@ public theorem vars_apply_lensOk {h : FullHdr} {vs0 : ArrVals}
     | exact mid.hpos.trans (hl .pos ha) | exact hl .work_stk1 ha | exact hl .work_stk2 ha
     | exact hgu.trans (hl .glue_used ha) | exact absurd ha (by decide)
 
-public theorem vars_apply_arrSet {h : FullHdr} {vs0 : ArrVals}
-    {trlL tposL ftL fdL guL : List (BitVec 32)} {mid : VarsMidSt vs0} :
-    ArrSet h compactVarsArrs (mid.apply vs0 trlL tposL ftL fdL guL) =
-      (array (t := i8) h.values mid.valsL ⋆ array (t := i32) h.flags mid.flagsL ⋆
-       array (t := i32) h.level mid.levelL ⋆ array (t := i32) h.reason mid.reasonL ⋆
-       array (t := i32) h.trail trlL ⋆ array (t := i32) h.trail_pos tposL ⋆
-       array (t := i32) h.frame_trail ftL ⋆ array (t := i32) h.frame_dec fdL ⋆
-       array (t := i8) h.phases mid.phL ⋆ array (t := i8) h.phases_target mid.ptL ⋆
-       array (t := i8) h.phases_best mid.pbL ⋆ array (t := i8) h.walk_best mid.wbL ⋆
-       array64 h.score mid.scL ⋆ array (t := i32) h.q_stamp mid.qsL ⋆
-       array (t := i32) h.q_prev mid.qpL ⋆ array (t := i32) h.q_next mid.qnL ⋆
-       array (t := i32) h.pos mid.posL ⋆ array (t := i32) h.work_stk1 vs0.work_stk1 ⋆
-       array (t := i32) h.work_stk2 vs0.work_stk2 ⋆ array (t := i32) h.glue_used guL) := by
-  rw [compactVars_arrSet_eq]; rfl
-
-public theorem vars_valLvlOk_step {nv ov : Nat} {wk2 : List (BitVec 32)}
+private theorem vars_valLvlOk_step {nv ov : Nat} {wk2 : List (BitVec 32)}
     {vals0 : List (BitVec 8)} {lvl0 : List (BitVec 32)}
     {valsL : List (BitVec 8)} {lvlL : List (BitVec 32)} {v0 v1 : BitVec 8} {lv : BitVec 32}
     (hvl : VarsValLvlOk nv wk2 vals0 lvl0 valsL lvlL)
@@ -289,7 +289,7 @@ public theorem vars_valLvlOk_step {nv ov : Nat} {wk2 : List (BitVec 32)}
     · rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]; exact hv0_k
     · rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]; exact hv1_k
 
-public theorem vars_valLvlOk_clear {ncv v : Nat} {wk2 : List (BitVec 32)}
+private theorem vars_valLvlOk_clear {ncv v : Nat} {wk2 : List (BitVec 32)}
     {vals0 : List (BitVec 8)} {lvl0 lvlL : List (BitVec 32)} (vals8 : List (BitVec 8))
     (hv : ncv ≤ v) (hvl : VarsValLvlOk ncv wk2 vals0 lvl0 vals8 lvlL) :
     VarsValLvlOk ncv wk2 vals0 lvl0
@@ -308,20 +308,16 @@ public theorem vars_rsnOk_step {nv old_cv : Nat} {wk2 wk1 : List (BitVec 32)}
   · subst hkn; rw [List.getElem?_set_self hlen, hrv]
   · rw [List.getElem?_set_ne (Ne.symm hkn)]; exact hrsn k (by omega)
 
-public theorem vars_rsnOk_clear {ncv old_cv v : Nat} {wk2 wk1 : List (BitVec 32)}
+private theorem vars_rsnOk_clear {ncv old_cv v : Nat} {wk2 wk1 : List (BitVec 32)}
     {vals0 : List (BitVec 8)} {lvl0 rsn0 rsnL : List (BitVec 32)}
     (hv : ncv ≤ v) (hrsn : VarsRsnOk ncv old_cv wk2 wk1 vals0 lvl0 rsn0 rsnL) :
     VarsRsnOk ncv old_cv wk2 wk1 vals0 lvl0 rsn0 (rsnL.set v 0xFFFFFFFF#32) := by
   intro k hk; rw [List.getElem?_set_ne (by omega)]; exact hrsn k hk
 
-public theorem vars_loop2_tail_set_self {α : Type _} {xs xs0 : List α} {nv : Nat} {v : α}
+private theorem vars_loop2_tail_set_self {α : Type _} {xs xs0 : List α} {nv : Nat} {v : α}
     (htail : ∀ k, nv ≤ k → xs[k]? = xs0[k]?) :
     ∀ k, nv + 1 ≤ k → (xs.set nv v)[k]? = xs0[k]? := fun k hk => by
   rw [List.getElem?_set_ne (by omega)]; exact htail k (by omega)
-
-public theorem vars_loop2_tail_succ {α : Type _} {xs xs0 : List α} {nv : Nat}
-    (htail : ∀ k, nv ≤ k → xs[k]? = xs0[k]?) :
-    ∀ k, nv + 1 ≤ k → xs[k]? = xs0[k]? := fun k hk => htail k (by omega)
 
 public theorem vars_mul48_bd (x : BitVec 64) (hx : x.toNat < 2 ^ 60) :
     (x * 4#64).toNat / 4 = x.toNat ∧ (x * 4#64).toNat % 4 = 0 ∧
@@ -332,7 +328,7 @@ public theorem vars_arrSet_compactVarsUpdHdr (h : FullHdr) (ncv tgt bst n_un qsi
       ArrSet h compactVarsArrs vs := by
   dsimp only [compactVarsUpdHdr]; split <;> simp only [compactVars_arrSet_eq] <;> rfl
 
-public theorem vars_swp_base_eq (h : FullHdr) (hmax_bd : h.max_vars.toNat < 2 ^ 60) :
+private theorem vars_swp_base_eq (h : FullHdr) (hmax_bd : h.max_vars.toNat < 2 ^ 60) :
     h.arena - ((((h.max_vars + 1#64) <<< 2#64) + 7#64) &&& ~~~7#64) =
       h.arena - BitVec.ofNat 64 (swpSchedBytes h) := by
   congr 1; apply BitVec.eq_of_toNat_eq
@@ -375,6 +371,8 @@ public theorem vars_swp_region_close {h : FullHdr} {sched : List (BitVec 32)}
   unfold swpSchedRegion; rw [← vars_swp_base_eq h hmax_bd, hbytes_eq]
   exact array_to_region (t := i32) hcap_le hm1
 
+set_option genInjectivity false in
+set_option genSizeOf false in
 public structure VarsTrailSt (trl0 tpos0 wk1 : List (BitVec 32)) (tend ncv : Nat) where
   ti : BitVec 64
   trlL : List (BitVec 32)
@@ -418,6 +416,8 @@ public theorem vars_trail_step {trl0 wk1 trlL tposL : List (BitVec 32)}
         rw [← htl_eq]; exact huniq ti.toNat (by omega) (by omega)
       rw [List.getElem?_set_ne hne]; exact h2 (fun j hj1 hj2 => huniq j hj1 (by omega))
 
+set_option genInjectivity false in
+set_option genSizeOf false in
 public structure VarsFdecSt (fdec0 wk1 : List (BitVec 32)) (clvl : Nat) where
   li : BitVec 64
   fdecL : List (BitVec 32)
@@ -441,15 +441,6 @@ public theorem vars_fdec_step {fdec0 wk1 fdecL : List (BitVec 32)}
   intro L hL1 hL2; by_cases hLi : L = li.toNat
   · subst hLi; rw [List.getElem?_set_self hli_bd, hml_eq]
   · rw [List.getElem?_set_ne (Ne.symm hLi)]; exact hok L hL1 (by omega)
-
-public structure VarsSwpSt (sched0 : List (BitVec 32)) (lim : Nat) where
-  sq : BitVec 32
-  si : BitVec 32
-  schedL : List (BitVec 32)
-  hsq_le : sq.toNat ≤ si.toNat
-  hsi_le : si.toNat ≤ lim
-  hlen : schedL.length = sched0.length
-
 
 public theorem vars_rsnAt_neg1 {old_cv : Nat} {wk1 : List (BitVec 32)}
     {vals0 : List (BitVec 8)} {lvl0 rsn0 : List (BitVec 32)} {ov : Nat}
@@ -503,7 +494,53 @@ public theorem vars_shl1_or1_nat {x : BitVec 64} (hx : x.toNat < 2 ^ 63) :
 public theorem vars_neg_sext_trunc (v : BitVec 8) :
     BitVec.setWidth 8 (-BitVec.signExtend 32 v) = -v := by grind
 
-@[expose] public def vars_loop2_mf_body {vs0 : ArrVals} {ncv old_cv : Nat}
+public theorem vars_loop2_mf_body_proofs {vs0 : ArrVals} {ncv old_cv : Nat}
+    (st2 : VarsLoop2St vs0 ncv old_cv) {ov : BitVec 32} {mf_val : BitVec 8}
+    {vL0 vL1 phL ptL pbL wbL : List (BitVec 8)}
+    {fl1 lvL rsL qsL : List (BitVec 32)} {scL : List (BitVec 64)}
+    (hwk : vs0.work_stk2[st2.nv.toNat]? = some ov) (hlv0 : vs0.level[ov.toNat]? = some 0#32)
+    (hv00 : vs0.values[2 * ov.toNat]? = some mf_val) (hmf_ne : mf_val ≠ 0#8)
+    (hv0 : vL0 = st2.mid.valsL.set (2 * st2.nv.toNat) mf_val)
+    (hv1 : vL1 = vL0.set (2 * st2.nv.toNat + 1) (-mf_val))
+    (hfl : fl1 = st2.mid.flagsL.set st2.nv.toNat (st2.mid.flagsL[ov.toNat]?.getD 0#32))
+    (hlv : lvL = st2.mid.levelL.set st2.nv.toNat 0#32)
+    (hrs : rsL = st2.mid.reasonL.set st2.nv.toNat 0xFFFFFFFF#32)
+    (hph : phL = st2.mid.phL.set st2.nv.toNat 0#8) (hpt : ptL = st2.mid.ptL.set st2.nv.toNat 0#8)
+    (hpb : pbL = st2.mid.pbL.set st2.nv.toNat 0#8) (hwb : wbL = st2.mid.wbL.set st2.nv.toNat 1#8)
+    (hsc : scL = st2.mid.scL.set st2.nv.toNat 0#64) (hqs : qsL = st2.mid.qsL.set st2.nv.toNat 0#32)
+    (h20 : 2 * st2.nv.toNat < st2.mid.valsL.length) (h21 : 2 * st2.nv.toNat + 1 < vL0.length)
+    (hlv_bd : st2.nv.toNat < st2.mid.levelL.length)
+    (hrs_bd : st2.nv.toNat < st2.mid.reasonL.length) :
+    VarsValLvlOk (st2.nv.toNat + 1) vs0.work_stk2 vs0.values vs0.level vL1 lvL ∧
+    VarsRsnOk (st2.nv.toNat + 1) old_cv
+      vs0.work_stk2 vs0.work_stk1 vs0.values vs0.level vs0.reason rsL ∧
+    (∀ k, 2 * (st2.nv.toNat + 1) ≤ k → vL1[k]? = vs0.values[k]?) ∧
+    (∀ k, st2.nv.toNat + 1 ≤ k → lvL[k]? = vs0.level[k]?) ∧
+    (∀ k, st2.nv.toNat + 1 ≤ k → rsL[k]? = vs0.reason[k]?) ∧
+    (∀ k, st2.nv.toNat + 1 ≤ k → fl1[k]? = vs0.flags[k]?) ∧
+    (∀ k, st2.nv.toNat + 1 ≤ k → phL[k]? = vs0.phases[k]?) ∧
+    (∀ k, st2.nv.toNat + 1 ≤ k → ptL[k]? = vs0.phases_target[k]?) ∧
+    (∀ k, st2.nv.toNat + 1 ≤ k → pbL[k]? = vs0.phases_best[k]?) ∧
+    (∀ k, st2.nv.toNat + 1 ≤ k → wbL[k]? = vs0.walk_best[k]?) ∧
+    (∀ k, st2.nv.toNat + 1 ≤ k → scL[k]? = vs0.score[k]?) ∧
+    (∀ k, st2.nv.toNat + 1 ≤ k → qsL[k]? = vs0.q_stamp[k]?) := by
+  have hwk_n : (vs0.work_stk2[st2.nv.toNat]?.getD 0#32).toNat = ov.toNat := by
+    rw [hwk, Option.getD_some]
+  refine ⟨?_, ?_, ?_, hlv ▸ vars_loop2_tail_set_self st2.htail_lvl,
+    hrs ▸ vars_loop2_tail_set_self st2.htail_rsn, hfl ▸ vars_loop2_tail_set_self st2.htail_fl,
+    hph ▸ vars_loop2_tail_set_self st2.htail_ph, hpt ▸ vars_loop2_tail_set_self st2.htail_pt,
+    hpb ▸ vars_loop2_tail_set_self st2.htail_pb, hwb ▸ vars_loop2_tail_set_self st2.htail_wb,
+    hsc ▸ vars_loop2_tail_set_self st2.htail_sc, hqs ▸ vars_loop2_tail_set_self st2.htail_qs⟩
+  · rw [hv1, hv0, hlv]
+    refine vars_valLvlOk_step st2.hvl h20 (hv0 ▸ h21) hlv_bd hwk_n hlv0.symm hv00.symm
+      (Or.inr ⟨hlv0, by rw [hv00, Option.getD_some]; exact hmf_ne, by rw [hv00, Option.getD_some]⟩)
+  · rw [hrs]; refine vars_rsnOk_step st2.hrsn hrs_bd ?_
+    rw [hwk_n]; simp only [VarsRsnAt, hlv0, Option.getD_some, or_true, ↓reduceIte]
+  · intro k hk
+    rw [hv1, hv0, List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+    exact st2.htail_vals k (by omega)
+
+@[expose] public noncomputable def vars_loop2_mf_body {vs0 : ArrVals} {ncv old_cv : Nat}
     (st2 : VarsLoop2St vs0 ncv old_cv) {ov : BitVec 32} {mf_val : BitVec 8}
     {vL0 vL1 phL ptL pbL wbL : List (BitVec 8)}
     {fl1 lvL rsL qsL qpL qnL psL : List (BitVec 32)} {scL : List (BitVec 64)}
@@ -527,19 +564,8 @@ public theorem vars_neg_sext_trunc (v : BitVec 8) :
     (h20 : 2 * st2.nv.toNat < st2.mid.valsL.length) (h21 : 2 * st2.nv.toNat + 1 < vL0.length)
     (hlv_bd : st2.nv.toNat < st2.mid.levelL.length)
     (hrs_bd : st2.nv.toNat < st2.mid.reasonL.length) : VarsLoop2BodySt vs0 st2.nv.toNat old_cv :=
-  have hwk_n : (vs0.work_stk2[st2.nv.toNat]?.getD 0#32).toNat = ov.toNat := by
-    rw [hwk, Option.getD_some]
-  have hvl' : VarsValLvlOk (st2.nv.toNat + 1) vs0.work_stk2 vs0.values vs0.level vL1 lvL := by
-    rw [hv1, hv0, hlv]
-    refine vars_valLvlOk_step st2.hvl h20 (hv0 ▸ h21) hlv_bd hwk_n hlv0.symm hv00.symm
-      (Or.inr ⟨hlv0, by rw [hv00, Option.getD_some]; exact hmf_ne, by rw [hv00, Option.getD_some]⟩)
-  have hrsn' : VarsRsnOk (st2.nv.toNat + 1) old_cv
-      vs0.work_stk2 vs0.work_stk1 vs0.values vs0.level vs0.reason rsL := by
-    rw [hrs]; refine vars_rsnOk_step st2.hrsn hrs_bd ?_
-    rw [hwk_n]; simp only [VarsRsnAt, hlv0, Option.getD_some, or_true, ↓reduceIte]
-  have ht_vals : ∀ k, 2 * (st2.nv.toNat + 1) ≤ k → vL1[k]? = vs0.values[k]? := fun k hk => by
-    rw [hv1, hv0, List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
-    exact st2.htail_vals k (by omega)
+  let pf := vars_loop2_mf_body_proofs st2 hwk hlv0 hv00 hmf_ne hv0 hv1 hfl hlv hrs hph hpt hpb
+    hwb hsc hqs h20 h21 hlv_bd hrs_bd
   { tgt_asg := st2.tgt_asg, bst_asg := st2.bst_asg, n_unass := st2.n_unass
     mid := ⟨vL1, fl1, lvL, rsL, phL, ptL, pbL, wbL, scL, qsL, qpL, qnL, psL,
       hlen_v1.trans hlen_v0 |>.trans st2.mid.hvals,
@@ -548,18 +574,56 @@ public theorem vars_neg_sext_trunc (v : BitVec 8) :
       hlen_pb.trans st2.mid.hpb, hlen_wb.trans st2.mid.hwb, hlen_sc.trans st2.mid.hsc,
       hlen_qs.trans st2.mid.hqs, hlen_qp.trans st2.mid.hqp, hlen_qn.trans st2.mid.hqn,
       hlen_ps.trans st2.mid.hpos⟩
-    hvl := hvl', hrsn := hrsn', htail_vals := ht_vals
-    htail_lvl := hlv ▸ vars_loop2_tail_set_self st2.htail_lvl
-    htail_rsn := hrs ▸ vars_loop2_tail_set_self st2.htail_rsn
-    htail_fl := hfl ▸ vars_loop2_tail_set_self st2.htail_fl
-    htail_ph := hph ▸ vars_loop2_tail_set_self st2.htail_ph
-    htail_pt := hpt ▸ vars_loop2_tail_set_self st2.htail_pt
-    htail_pb := hpb ▸ vars_loop2_tail_set_self st2.htail_pb
-    htail_wb := hwb ▸ vars_loop2_tail_set_self st2.htail_wb
-    htail_sc := hsc ▸ vars_loop2_tail_set_self st2.htail_sc
-    htail_qs := hqs ▸ vars_loop2_tail_set_self st2.htail_qs }
+    hvl := pf.1, hrsn := pf.2.1, htail_vals := pf.2.2.1, htail_lvl := pf.2.2.2.1,
+    htail_rsn := pf.2.2.2.2.1, htail_fl := pf.2.2.2.2.2.1, htail_ph := pf.2.2.2.2.2.2.1,
+    htail_pt := pf.2.2.2.2.2.2.2.1, htail_pb := pf.2.2.2.2.2.2.2.2.1,
+    htail_wb := pf.2.2.2.2.2.2.2.2.2.1, htail_sc := pf.2.2.2.2.2.2.2.2.2.2.1,
+    htail_qs := pf.2.2.2.2.2.2.2.2.2.2.2 }
 
-@[expose] public def vars_loop2_reg_body {vs0 : ArrVals} {ncv old_cv : Nat}
+public theorem vars_loop2_reg_body_proofs {vs0 : ArrVals} {ncv old_cv : Nat}
+    (st2 : VarsLoop2St vs0 ncv old_cv) {ov : BitVec 32} {vL0 vL1 phL ptL pbL wbL : List (BitVec 8)}
+    {fl1 lvL qsL : List (BitVec 32)} {scL : List (BitVec 64)}
+    (hwk : vs0.work_stk2[st2.nv.toNat]? = some ov)
+    (hv0 : vL0 = st2.mid.valsL.set (2 * st2.nv.toNat) (vs0.values[2 * ov.toNat]?.getD 0#8))
+    (hv1 : vL1 = vL0.set (2 * st2.nv.toNat + 1) (vs0.values[2 * ov.toNat + 1]?.getD 0#8))
+    (hfl : fl1 = st2.mid.flagsL.set st2.nv.toNat (st2.mid.flagsL[ov.toNat]?.getD 0#32))
+    (hlv : lvL = st2.mid.levelL.set st2.nv.toNat (vs0.level[ov.toNat]?.getD 0#32))
+    (hph : phL = st2.mid.phL.set st2.nv.toNat (vs0.phases[ov.toNat]?.getD 0#8))
+    (hpt : ptL = st2.mid.ptL.set st2.nv.toNat (vs0.phases_target[ov.toNat]?.getD 0#8))
+    (hpb : pbL = st2.mid.pbL.set st2.nv.toNat (vs0.phases_best[ov.toNat]?.getD 0#8))
+    (hwb : wbL = st2.mid.wbL.set st2.nv.toNat (vs0.walk_best[ov.toNat]?.getD 0#8))
+    (hsc : scL = st2.mid.scL.set st2.nv.toNat (vs0.score[ov.toNat]?.getD 0#64))
+    (hqs : qsL = st2.mid.qsL.set st2.nv.toNat (vs0.q_stamp[ov.toNat]?.getD 0#32))
+    (h20 : 2 * st2.nv.toNat < st2.mid.valsL.length)
+    (h21 : 2 * st2.nv.toNat + 1 < vL0.length) (hlv_bd : st2.nv.toNat < st2.mid.levelL.length)
+    (hov20 : 2 * ov.toNat < vs0.values.length) (hov21 : 2 * ov.toNat + 1 < vs0.values.length)
+    (hovlv : ov.toNat < vs0.level.length) :
+    VarsValLvlOk (st2.nv.toNat + 1) vs0.work_stk2 vs0.values vs0.level vL1 lvL ∧
+    (∀ k, 2 * (st2.nv.toNat + 1) ≤ k → vL1[k]? = vs0.values[k]?) ∧
+    (∀ k, st2.nv.toNat + 1 ≤ k → lvL[k]? = vs0.level[k]?) ∧
+    (∀ k, st2.nv.toNat + 1 ≤ k → fl1[k]? = vs0.flags[k]?) ∧
+    (∀ k, st2.nv.toNat + 1 ≤ k → phL[k]? = vs0.phases[k]?) ∧
+    (∀ k, st2.nv.toNat + 1 ≤ k → ptL[k]? = vs0.phases_target[k]?) ∧
+    (∀ k, st2.nv.toNat + 1 ≤ k → pbL[k]? = vs0.phases_best[k]?) ∧
+    (∀ k, st2.nv.toNat + 1 ≤ k → wbL[k]? = vs0.walk_best[k]?) ∧
+    (∀ k, st2.nv.toNat + 1 ≤ k → scL[k]? = vs0.score[k]?) ∧
+    (∀ k, st2.nv.toNat + 1 ≤ k → qsL[k]? = vs0.q_stamp[k]?) := by
+  have hwk_n : (vs0.work_stk2[st2.nv.toNat]?.getD 0#32).toNat = ov.toNat := by
+    rw [hwk, Option.getD_some]
+  refine ⟨?_, ?_, hlv ▸ vars_loop2_tail_set_self st2.htail_lvl,
+    hfl ▸ vars_loop2_tail_set_self st2.htail_fl, hph ▸ vars_loop2_tail_set_self st2.htail_ph,
+    hpt ▸ vars_loop2_tail_set_self st2.htail_pt, hpb ▸ vars_loop2_tail_set_self st2.htail_pb,
+    hwb ▸ vars_loop2_tail_set_self st2.htail_wb, hsc ▸ vars_loop2_tail_set_self st2.htail_sc,
+    hqs ▸ vars_loop2_tail_set_self st2.htail_qs⟩
+  · rw [hv1, hv0, hlv]
+    refine vars_valLvlOk_step st2.hvl h20 (hv0 ▸ h21) hlv_bd hwk_n ?_ ?_ (Or.inl ⟨rfl, hov21⟩)
+    · rw [List.getElem?_eq_getElem hovlv, Option.getD_some]
+    · rw [List.getElem?_eq_getElem hov20, Option.getD_some]
+  · intro k hk
+    rw [hv1, hv0, List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+    exact st2.htail_vals k (by omega)
+
+@[expose] public noncomputable def vars_loop2_reg_body {vs0 : ArrVals} {ncv old_cv : Nat}
     (st2 : VarsLoop2St vs0 ncv old_cv) (stR : VarsLoop2RsnSt vs0 st2.nv.toNat old_cv)
     (tgt' bst' n_un' : BitVec 64) {ov : BitVec 32} {vL0 vL1 phL ptL pbL wbL : List (BitVec 8)}
     {fl1 lvL qsL qpL qnL psL : List (BitVec 32)} {scL : List (BitVec 64)}
@@ -584,16 +648,8 @@ public theorem vars_neg_sext_trunc (v : BitVec 8) :
     (h21 : 2 * st2.nv.toNat + 1 < vL0.length) (hlv_bd : st2.nv.toNat < st2.mid.levelL.length)
     (hov20 : 2 * ov.toNat < vs0.values.length) (hov21 : 2 * ov.toNat + 1 < vs0.values.length)
     (hovlv : ov.toNat < vs0.level.length) : VarsLoop2BodySt vs0 st2.nv.toNat old_cv :=
-  have hwk_n : (vs0.work_stk2[st2.nv.toNat]?.getD 0#32).toNat = ov.toNat := by
-    rw [hwk, Option.getD_some]
-  have hvl' : VarsValLvlOk (st2.nv.toNat + 1) vs0.work_stk2 vs0.values vs0.level vL1 lvL := by
-    rw [hv1, hv0, hlv]
-    refine vars_valLvlOk_step st2.hvl h20 (hv0 ▸ h21) hlv_bd hwk_n ?_ ?_ (Or.inl ⟨rfl, hov21⟩)
-    · rw [List.getElem?_eq_getElem hovlv, Option.getD_some]
-    · rw [List.getElem?_eq_getElem hov20, Option.getD_some]
-  have ht_vals : ∀ k, 2 * (st2.nv.toNat + 1) ≤ k → vL1[k]? = vs0.values[k]? := fun k hk => by
-    rw [hv1, hv0, List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
-    exact st2.htail_vals k (by omega)
+  let pf := vars_loop2_reg_body_proofs st2 hwk hv0 hv1 hfl hlv hph hpt hpb hwb hsc hqs h20 h21
+    hlv_bd hov20 hov21 hovlv
   { tgt_asg := tgt', bst_asg := bst', n_unass := n_un'
     mid := ⟨vL1, fl1, lvL, stR.rsnL, phL, ptL, pbL, wbL, scL, qsL, qpL, qnL, psL,
       hlen_v1.trans hlen_v0 |>.trans st2.mid.hvals,
@@ -601,17 +657,27 @@ public theorem vars_neg_sext_trunc (v : BitVec 8) :
       hlen_ph.trans st2.mid.hph, hlen_pt.trans st2.mid.hpt, hlen_pb.trans st2.mid.hpb,
       hlen_wb.trans st2.mid.hwb, hlen_sc.trans st2.mid.hsc, hlen_qs.trans st2.mid.hqs,
       hlen_qp.trans st2.mid.hqp, hlen_qn.trans st2.mid.hqn, hlen_ps.trans st2.mid.hpos⟩
-    hvl := hvl', hrsn := stR.hrsn, htail_vals := ht_vals, htail_rsn := stR.htail
-    htail_lvl := hlv ▸ vars_loop2_tail_set_self st2.htail_lvl
-    htail_fl := hfl ▸ vars_loop2_tail_set_self st2.htail_fl
-    htail_ph := hph ▸ vars_loop2_tail_set_self st2.htail_ph
-    htail_pt := hpt ▸ vars_loop2_tail_set_self st2.htail_pt
-    htail_pb := hpb ▸ vars_loop2_tail_set_self st2.htail_pb
-    htail_wb := hwb ▸ vars_loop2_tail_set_self st2.htail_wb
-    htail_sc := hsc ▸ vars_loop2_tail_set_self st2.htail_sc
-    htail_qs := hqs ▸ vars_loop2_tail_set_self st2.htail_qs }
+    hvl := pf.1, hrsn := stR.hrsn, htail_vals := pf.2.1, htail_rsn := stR.htail,
+    htail_lvl := pf.2.2.1, htail_fl := pf.2.2.2.1, htail_ph := pf.2.2.2.2.1,
+    htail_pt := pf.2.2.2.2.2.1, htail_pb := pf.2.2.2.2.2.2.1, htail_wb := pf.2.2.2.2.2.2.2.1,
+    htail_sc := pf.2.2.2.2.2.2.2.2.1, htail_qs := pf.2.2.2.2.2.2.2.2.2 }
 
-@[expose] public def vars_loop3_step {vs0 : ArrVals} {ncv old_cv : Nat}
+public theorem vars_loop3_step_proofs {vs0 : ArrVals} {ncv old_cv : Nat}
+    (st3 : VarsLoop3St vs0 ncv old_cv) (hv_lt : st3.v.toNat < old_cv)
+    (hv1_bd : st3.v.toNat + 1 < 2 ^ 64) {vL0 vL1 : List (BitVec 8)} {lv1 rs1 : List (BitVec 32)}
+    (hv0 : vL0 = st3.mid.valsL.set (2 * st3.v.toNat) 0#8)
+    (hv1 : vL1 = vL0.set (2 * st3.v.toNat + 1) 0#8)
+    (hlv : lv1 = st3.mid.levelL.set st3.v.toNat 0#32)
+    (hrs : rs1 = st3.mid.reasonL.set st3.v.toNat 0xFFFFFFFF#32) :
+    ncv ≤ (st3.v + 1#64).toNat ∧ (st3.v + 1#64).toNat ≤ old_cv ∧
+    VarsValLvlOk ncv vs0.work_stk2 vs0.values vs0.level vL1 lv1 ∧
+    VarsRsnOk ncv old_cv vs0.work_stk2 vs0.work_stk1 vs0.values vs0.level vs0.reason rs1 := by
+  have hv_add := bv64_add1_toNat hv1_bd
+  refine ⟨by rw [hv_add]; have := st3.hv_ge; omega, by rw [hv_add]; exact hv_lt, ?_, ?_⟩
+  · rw [hv1, hv0, hlv]; exact vars_valLvlOk_clear _ st3.hv_ge st3.hvl
+  · rw [hrs]; exact vars_rsnOk_clear st3.hv_ge st3.hrsn
+
+@[expose] public noncomputable def vars_loop3_step {vs0 : ArrVals} {ncv old_cv : Nat}
     (st3 : VarsLoop3St vs0 ncv old_cv) (hv_lt : st3.v.toNat < old_cv)
     (hv1_bd : st3.v.toNat + 1 < 2 ^ 64) {vL0 vL1 ph1 pt1 pb1 wb1 : List (BitVec 8)}
     {fl1 lv1 rs1 qs1 qp1 qn1 ps1 : List (BitVec 32)} {sc1 : List (BitVec 64)}
@@ -626,11 +692,8 @@ public theorem vars_neg_sext_trunc (v : BitVec 8) :
     (hlen_pb : pb1.length = st3.mid.pbL.length) (hlen_wb : wb1.length = st3.mid.wbL.length)
     (hlen_qs : qs1.length = st3.mid.qsL.length) (hlen_qp : qp1.length = st3.mid.qpL.length)
     (hlen_qn : qn1.length = st3.mid.qnL.length) (hlen_ps : ps1.length = st3.mid.posL.length) :
-    VarsLoop3St vs0 ncv old_cv := have hv_add := bv64_add1_toNat hv1_bd
-  have hvl' : VarsValLvlOk ncv vs0.work_stk2 vs0.values vs0.level vL1 lv1 := by
-    rw [hv1, hv0, hlv]; exact vars_valLvlOk_clear _ st3.hv_ge st3.hvl
-  have hrsn' : VarsRsnOk ncv old_cv vs0.work_stk2 vs0.work_stk1 vs0.values vs0.level vs0.reason
-      rs1 := by rw [hrs]; exact vars_rsnOk_clear st3.hv_ge st3.hrsn
+    VarsLoop3St vs0 ncv old_cv :=
+  let pf := vars_loop3_step_proofs st3 hv_lt hv1_bd hv0 hv1 hlv hrs
   { v := st3.v + 1#64
     mid := ⟨vL1, fl1, lv1, rs1, ph1, pt1, pb1, wb1, sc1, qs1, qp1, qn1, ps1,
       hlen_v1.trans hlen_v0 |>.trans st3.mid.hvals,
@@ -639,11 +702,9 @@ public theorem vars_neg_sext_trunc (v : BitVec 8) :
       hlen_pb.trans st3.mid.hpb, hlen_wb.trans st3.mid.hwb, hlen_sc.trans st3.mid.hsc,
       hlen_qs.trans st3.mid.hqs, hlen_qp.trans st3.mid.hqp, hlen_qn.trans st3.mid.hqn,
       hlen_ps.trans st3.mid.hpos⟩
-    hv_ge := by rw [hv_add]; have := st3.hv_ge; omega
-    hv := by rw [hv_add]; exact hv_lt
-    hvl := hvl', hrsn := hrsn' }
+    hv_ge := pf.1, hv := pf.2.1, hvl := pf.2.2.1, hrsn := pf.2.2.2 }
 
-public structure VarsMfLoopBds (vs : ArrVals) (nv : BitVec 64) (old_cv : Nat) where
+public structure VarsMfLoopBds (vs : ArrVals) (nv : BitVec 64) (old_cv : Nat) : Prop where
   hnv_wk : nv.toNat < vs.work_stk2.length
   hnv4_div : (nv * 4#64).toNat / 4 = nv.toNat
   hnv_idx : (nv * 4#64).toNat / 4 < vs.work_stk2.length
@@ -697,7 +758,7 @@ public theorem vars_mf_loop_bds {h : FullHdr} {vs : ArrVals} {old_cv ncv nv : Bi
     hov_lt_l := by have := hL.level; omega }
 
 public structure VarsLoop2Bds (vs : ArrVals) (mid : VarsMidSt vs) (nv : BitVec 64)
-    (old_cv : Nat) where
+    (old_cv : Nat) : Prop where
   hnv_wk : nv.toNat < vs.work_stk2.length
   hnv4_div : (nv * 4#64).toNat / 4 = nv.toNat
   hnv4_mod : (nv * 4#64).toNat % 4 = 0

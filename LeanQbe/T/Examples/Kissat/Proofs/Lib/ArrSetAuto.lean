@@ -123,48 +123,46 @@ meta section
 open Lean Meta Elab Tactic
 open LeanQbe.T.Examples.Kissat.Spec
 
-private def tagShortName : ArrayFieldTag → String
-  | .values => "values"
-  | .lit_mark => "lit_mark"
-  | .mark => "mark"
-  | .flags => "flags"
-  | .level => "level"
-  | .reason => "reason"
-  | .trail => "trail"
-  | .trail_pos => "trail_pos"
-  | .tmp_lits => "tmp_lits"
-  | .min_clr => "min_clr"
-  | .frame_trail => "frame_trail"
-  | .frame_dec => "frame_dec"
-  | .watch_vec => "watch_vec"
-  | .repr => "repr"
-  | .min_stk => "min_stk"
-  | .arena => "arena"
-  | .watch_stk => "watch_stk"
-  | .walk_vals => "walk_vals"
-  | .phases => "phases"
-  | .phases_target => "phases_target"
-  | .phases_best => "phases_best"
-  | .walk_best => "walk_best"
-  | .heap => "heap"
-  | .pos => "pos"
-  | .shrink_stk => "shrink_stk"
-  | .q_prev => "q_prev"
-  | .q_next => "q_next"
-  | .q_stamp => "q_stamp"
-  | .wsort => "wsort"
-  | .work_stk1 => "work_stk1"
-  | .work_stk2 => "work_stk2"
-  | .tarjan_mark => "tarjan_mark"
-  | .tarjan_reach => "tarjan_reach"
-  | .score => "score"
-  | .sim_sig => "sim_sig"
-  | .glue_used => "glue_used"
-  | .last_learned => "last_learned"
-  | .delayed => "delayed"
-  | .red_refs => "red_refs"
-  | .extend_stk => "extend_stk"
-  | .scratch_buf => "scratch_buf"
+/-- Comma-separated tag names in `ArrayFieldTag` constructor order, split once at init to
+avoid 41 separate string literal IR closures. -/
+private def tagNamesCsv : String :=
+  "values,lit_mark,mark,flags,level,reason,trail,trail_pos,tmp_lits,min_clr," ++
+  "frame_trail,frame_dec,watch_vec,repr,min_stk,arena,watch_stk,walk_vals," ++
+  "phases,phases_target,phases_best,walk_best,heap,pos,shrink_stk,q_prev," ++
+  "q_next,q_stamp,wsort,work_stk1,work_stk2,tarjan_mark,tarjan_reach,score," ++
+  "sim_sig,glue_used,last_learned,delayed,red_refs,extend_stk,scratch_buf"
+
+private def tagNamesArr : Array String :=
+  (tagNamesCsv.splitOn ",").toArray
+
+private def tagIdx : ArrayFieldTag → Nat
+  | .values => 0 | .lit_mark => 1 | .mark => 2 | .flags => 3
+  | .level => 4 | .reason => 5 | .trail => 6 | .trail_pos => 7
+  | .tmp_lits => 8 | .min_clr => 9 | .frame_trail => 10 | .frame_dec => 11
+  | .watch_vec => 12 | .repr => 13 | .min_stk => 14 | .arena => 15
+  | .watch_stk => 16 | .walk_vals => 17 | .phases => 18 | .phases_target => 19
+  | .phases_best => 20 | .walk_best => 21 | .heap => 22 | .pos => 23
+  | .shrink_stk => 24 | .q_prev => 25 | .q_next => 26 | .q_stamp => 27
+  | .wsort => 28 | .work_stk1 => 29 | .work_stk2 => 30 | .tarjan_mark => 31
+  | .tarjan_reach => 32 | .score => 33 | .sim_sig => 34 | .glue_used => 35
+  | .last_learned => 36 | .delayed => 37 | .red_refs => 38 | .extend_stk => 39
+  | .scratch_buf => 40
+
+private def tagOfIdx? : Nat → Option ArrayFieldTag
+  | 0 => some .values | 1 => some .lit_mark | 2 => some .mark | 3 => some .flags
+  | 4 => some .level | 5 => some .reason | 6 => some .trail | 7 => some .trail_pos
+  | 8 => some .tmp_lits | 9 => some .min_clr | 10 => some .frame_trail | 11 => some .frame_dec
+  | 12 => some .watch_vec | 13 => some .repr | 14 => some .min_stk | 15 => some .arena
+  | 16 => some .watch_stk | 17 => some .walk_vals | 18 => some .phases | 19 => some .phases_target
+  | 20 => some .phases_best | 21 => some .walk_best | 22 => some .heap | 23 => some .pos
+  | 24 => some .shrink_stk | 25 => some .q_prev | 26 => some .q_next | 27 => some .q_stamp
+  | 28 => some .wsort | 29 => some .work_stk1 | 30 => some .work_stk2 | 31 => some .tarjan_mark
+  | 32 => some .tarjan_reach | 33 => some .score | 34 => some .sim_sig | 35 => some .glue_used
+  | 36 => some .last_learned | 37 => some .delayed | 38 => some .red_refs | 39 => some .extend_stk
+  | 40 => some .scratch_buf | _ => none
+
+private def tagShortName (t : ArrayFieldTag) : String :=
+  tagNamesArr.getD (tagIdx t) ""
 
 private def tagCtorName (t : ArrayFieldTag) : Name :=
   ``ArrayFieldTag ++ Name.mkSimple (tagShortName t)
@@ -176,7 +174,7 @@ private def tagValsProjName (t : ArrayFieldTag) : Name :=
   ``ArrVals ++ Name.mkSimple (tagShortName t)
 
 private def tagEq (a b : ArrayFieldTag) : Bool :=
-  tagShortName a == tagShortName b
+  tagIdx a == tagIdx b
 
 private def tagListContains (xs : List ArrayFieldTag) (t : ArrayFieldTag) : Bool :=
   xs.any (tagEq · t)
@@ -188,18 +186,17 @@ private def tagElemTyExpr : ArrayFieldTag → Lean.Expr
   | .score | .sim_sig => mkConst ``LeanQbe.T.i64
   | _ => mkConst ``LeanQbe.T.i32
 
-private def allTagsList : List ArrayFieldTag :=
-  [.values, .lit_mark, .mark, .flags, .level, .reason, .trail, .trail_pos, .tmp_lits,
-   .min_clr, .frame_trail, .frame_dec, .watch_vec, .repr, .min_stk, .arena, .watch_stk,
-   .walk_vals, .phases, .phases_target, .phases_best, .walk_best, .heap, .pos, .shrink_stk,
-   .q_prev, .q_next, .q_stamp, .wsort, .work_stk1, .work_stk2, .tarjan_mark, .tarjan_reach,
-   .score, .sim_sig, .glue_used, .last_learned, .delayed, .red_refs, .extend_stk, .scratch_buf]
+private def tagByShortName? (s : String) : Option ArrayFieldTag :=
+  let rec go (i : Nat) : Option ArrayFieldTag :=
+    if h : i < tagNamesArr.size then
+      if tagNamesArr[i] == s then tagOfIdx? i else go (i + 1)
+    else none
+  go 0
 
-private def ctorToTagMap : Std.HashMap Name ArrayFieldTag :=
-  allTagsList.foldl (fun m t => m.insert (tagCtorName t) t) {}
-
-private def hdrProjToTagMap : Std.HashMap Name ArrayFieldTag :=
-  allTagsList.foldl (fun m t => m.insert (tagHdrProjName t) t) {}
+private def tagOfPrefix? (pfx cn : Name) : Option ArrayFieldTag :=
+  match cn with
+  | .str pre s => if pre == pfx then tagByShortName? s else none
+  | _ => none
 
 private initialize tagListCacheRef : IO.Ref (Std.HashMap Lean.Expr (Option (List ArrayFieldTag))) ←
   IO.mkRef {}
@@ -209,7 +206,7 @@ initialize FC.registerAddrCacheClearer (tagListCacheRef.set {})
 private def evalTag? (e : Lean.Expr) : MetaM (Option ArrayFieldTag) := do
   let e ← whnf e
   let some cn := e.getAppFn.constName? | return none
-  return ctorToTagMap[cn]?
+  return tagOfPrefix? ``ArrayFieldTag cn
 
 private partial def evalTagList? (e0 : Lean.Expr) : MetaM (Option (List ArrayFieldTag)) := do
   let e ← instantiateMVars e0
@@ -253,24 +250,24 @@ private def mkNodupProp (xs : Lean.Expr) : MetaM Lean.Expr :=
 private def mkMemProp (a xs : Lean.Expr) : MetaM Lean.Expr :=
   mkAppM ``Membership.mem #[xs, a]
 
-private def mkFilterNotMem (as sub : Lean.Expr) : MetaM Lean.Expr := do
-  let tagTy := mkConst ``ArrayFieldTag
-  withLocalDeclD `x tagTy fun x => do
-    let memP ← mkMemProp x sub
-    let predBody ← mkAppM ``Not #[memP]
-    let decInst ← synthInstance (← mkAppM ``Decidable #[predBody])
-    let decPredBody ← mkAppOptM ``decide #[predBody, some decInst]
-    let pred ← mkLambdaFVars #[x] decPredBody
-    mkAppM ``List.filter #[pred, as]
+@[noinline] private def mkLam1 (n : Name) (ty : Lean.Expr) (body : Lean.Expr → MetaM Lean.Expr) :
+    MetaM Lean.Expr :=
+  withLocalDeclD n ty fun x => do
+    mkLambdaFVars #[x] (← body x)
 
-private def mkFilterNe (as a : Lean.Expr) : MetaM Lean.Expr := do
-  let tagTy := mkConst ``ArrayFieldTag
-  withLocalDeclD `x tagTy fun x => do
-    let neP ← mkAppM ``Ne #[x, a]
-    let decInst ← synthInstance (← mkAppM ``Decidable #[neP])
-    let decNe ← mkAppOptM ``decide #[neP, some decInst]
-    let pred ← mkLambdaFVars #[x] decNe
-    mkAppM ``List.filter #[pred, as]
+private def mkTagFilterExpr (as : Lean.Expr) (mkProp : Lean.Expr → MetaM Lean.Expr) :
+    MetaM Lean.Expr := do
+  let pred ← mkLam1 `x (mkConst ``ArrayFieldTag) fun x => do
+    let predBody ← mkProp x
+    let decInst ← synthInstance (← mkAppM ``Decidable #[predBody])
+    mkAppOptM ``decide #[predBody, some decInst]
+  mkAppM ``List.filter #[pred, as]
+
+private def mkFilterNotMem (as sub : Lean.Expr) : MetaM Lean.Expr :=
+  mkTagFilterExpr as fun x => do mkAppM ``Not #[← mkMemProp x sub]
+
+private def mkFilterNe (as a : Lean.Expr) : MetaM Lean.Expr :=
+  mkTagFilterExpr as fun x => mkAppM ``Ne #[x, a]
 
 /-! ## 3. Header & `ArrVals` Congruence Proofs -/
 
@@ -279,42 +276,69 @@ private def dischargeCfgEq? (h h' : Lean.Expr) : FC.GrindContextM (Option Lean.E
     return some (← FC.withCtx (mkAppM ``FullHdr.CfgEq.refl #[h]))
   FC.discharge? (mkApp2 (mkConst ``FullHdr.CfgEq) h h')
 
+private def reduceMatchersLoop (e : Lean.Expr) (fuel : Nat := 8) : MetaM Lean.Expr := do
+  match fuel with
+  | 0 => return e
+  | n + 1 =>
+    match ← reduceMatcher? e with
+    | .reduced e' => reduceMatchersLoop e'.headBeta n
+    | _ => return e
+
 /-- Reduce `ArrVals.get v tag` (for concrete `tag`) to a field projection or update-normalized
 list expression, returning `(val, eq : ArrVals.get v tag = val)`. -/
 private partial def reduceArrValsSetToCtor (v0 : Lean.Expr) (fuel : Nat := 16) :
     MetaM Lean.Expr := do
   if fuel == 0 then return v0
-  let v ← if v0.isFVar then
+  let vNorm ← if v0.isFVar then
       match ← v0.fvarId!.getValue? with
       | some val => pure val
       | none => pure v0
     else pure v0
-  if v.isAppOfArity ``ArrVals.set 3 then
-    let inner ← reduceArrValsSetToCtor (v.getArg! 0) (fuel - 1)
-    let app := mkApp3 (mkConst ``ArrVals.set) inner (v.getArg! 1) (v.getArg! 2)
+  if vNorm.isAppOfArity ``ArrVals.set 3 then
+    let inner ← reduceArrValsSetToCtor (vNorm.getArg! 0) (fuel - 1)
+    let app := mkApp3 (mkConst ``ArrVals.set) inner (vNorm.getArg! 1) (vNorm.getArg! 2)
     let some unf0 ← withDefault (unfoldDefinition? app) | return app
-    let mut cur := unf0.headBeta
-    for _ in [:8] do
-      match ← reduceMatcher? cur with
-      | .reduced e' => cur := e'.headBeta
-      | _ => break
-    return cur
-  return v
+    return ← reduceMatchersLoop unf0.headBeta
+  return vNorm
 
 private def reduceArrValsGet? (v tagE : Lean.Expr) : MetaM (Option (Lean.Expr × Lean.Expr)) := do
   let e := mkApp2 (mkConst ``ArrVals.get) v tagE
   let vNorm ← reduceArrValsSetToCtor v
   let eNorm := mkApp2 (mkConst ``ArrVals.get) vNorm tagE
   let some eUnf0 ← withDefault (unfoldDefinition? eNorm) | return none
-  let mut cur := eUnf0.headBeta
-  for _ in [:8] do
-    match ← reduceMatcher? cur with
-    | .reduced e' => cur := e'.headBeta
-    | _ => break
+  let cur ← reduceMatchersLoop eUnf0.headBeta
   let (res, pf) ← match ← FC.reduceRecordProjChainProof? cur (unfoldLets := true) with
     | some (r, p) => pure (r, ← mkExpectedTypeHint p (← mkEq e r))
     | none => pure (cur, ← mkExpectedTypeHint (← mkEqRefl cur) (← mkEq e cur))
   return some (res, pf)
+
+/-- Peel one `ArrVals.set inner tagE valE` whose tag is outside `keepTags`, returning
+`(inner, hStep : ArrSet h listExpr setE = ArrSet h listExpr inner)`. -/
+private def peelNonMemSet? (hExpr listExpr : Lean.Expr) (keepTags : List ArrayFieldTag)
+    (setE : Lean.Expr) : MetaM (Option (Lean.Expr × Lean.Expr)) := do
+  unless setE.isAppOfArity ``ArrVals.set 3 do return none
+  let vsInner := setE.getArg! 0
+  let tagE := setE.getArg! 1
+  let valE := setE.getArg! 2
+  let some tag ← evalTag? tagE | return none
+  if tagListContains keepTags tag then return none
+  let notMem ← mkAppM ``Not #[← mkMemProp tagE listExpr]
+  let some hnin ← tryMkDecideProof notMem | return none
+  let hStep := mkAppN (mkConst ``ArrSet.set_of_not_mem)
+    #[hExpr, listExpr, vsInner, tagE, hnin, valE]
+  return some (vsInner, hStep)
+
+private def wrapSubExprCongr (hExpr subExpr litExpr vsSrc vsTgt hLit : Lean.Expr) :
+    MetaM (Option Lean.Expr) := do
+  if subExpr == litExpr then
+    return some hLit
+  let some hSubEq ← tryMkDecideProof (← mkEq subExpr litExpr) | return none
+  let subTy ← inferType subExpr
+  let fnS ← mkLam1 `l subTy fun l => pure (mkApp3 (mkConst ``ArrSet) hExpr l vsSrc)
+  let fnT ← mkLam1 `l subTy fun l => pure (mkApp3 (mkConst ``ArrSet) hExpr l vsTgt)
+  let h1 ← mkCongrArg fnS hSubEq
+  let h2 ← mkCongrArg fnT (← mkEqSymm hSubEq)
+  return some (← mkEqTrans h1 (← mkEqTrans hLit h2))
 
 /-- Prove `ArrSet h sub vsSrc = ArrSet h sub vsTgt` by peeling non-member `ArrVals.set` updates
 and falling back to pointwise `ArrVals.get` + `FC.proveArgEq?` along `subList`. -/
@@ -322,61 +346,33 @@ private partial def proveArrSetValsEq? (hExpr subExpr : Lean.Expr) (subList : Li
     (vsSrc vsTgt : Lean.Expr) : FC.GrindContextM (Option Lean.Expr) := do
   if vsSrc == vsTgt then
     return some (← FC.withCtx (mkEqRefl (mkApp3 (mkConst ``ArrSet) hExpr subExpr vsSrc)))
-  if vsTgt.isAppOfArity ``ArrVals.set 3 then
-    let vsInner := vsTgt.getArg! 0
-    let tagE := vsTgt.getArg! 1
-    let valE := vsTgt.getArg! 2
-    if let some tag ← FC.withCtx (evalTag? tagE) then
-      if !tagListContains subList tag then
-        let notMem ← FC.withCtx do mkAppM ``Not #[← mkMemProp tagE subExpr]
-        if let some hnin ← FC.withCtx (tryMkDecideProof notMem) then
-          if let some hRest ← proveArrSetValsEq? hExpr subExpr subList vsSrc vsInner then
-            let hStep := mkAppN (mkConst ``ArrSet.set_of_not_mem)
-              #[hExpr, subExpr, vsInner, tagE, hnin, valE]
-            return some (← FC.withCtx (mkEqTrans hRest (← mkEqSymm hStep)))
-  if vsSrc.isAppOfArity ``ArrVals.set 3 then
-    let vsInner := vsSrc.getArg! 0
-    let tagE := vsSrc.getArg! 1
-    let valE := vsSrc.getArg! 2
-    if let some tag ← FC.withCtx (evalTag? tagE) then
-      if !tagListContains subList tag then
-        let notMem ← FC.withCtx do mkAppM ``Not #[← mkMemProp tagE subExpr]
-        if let some hnin ← FC.withCtx (tryMkDecideProof notMem) then
-          if let some hRest ← proveArrSetValsEq? hExpr subExpr subList vsInner vsTgt then
-            let hStep := mkAppN (mkConst ``ArrSet.set_of_not_mem)
-              #[hExpr, subExpr, vsInner, tagE, hnin, valE]
-            return some (← FC.withCtx (mkEqTrans hStep hRest))
+  if let some (vsInner, hStep) ← FC.withCtx (peelNonMemSet? hExpr subExpr subList vsTgt) then
+    if let some hRest ← proveArrSetValsEq? hExpr subExpr subList vsSrc vsInner then
+      return some (← FC.withCtx (mkEqTrans hRest (← mkEqSymm hStep)))
+  if let some (vsInner, hStep) ← FC.withCtx (peelNonMemSet? hExpr subExpr subList vsSrc) then
+    if let some hRest ← proveArrSetValsEq? hExpr subExpr subList vsInner vsTgt then
+      return some (← FC.withCtx (mkEqTrans hStep hRest))
   let litExpr := mkTagListExpr subList
   let rec goList : List ArrayFieldTag → FC.GrindContextM (Option Lean.Expr)
     | [] =>
       return some (mkApp3 (mkConst ``arrSet_congr_vals_nil) hExpr vsSrc vsTgt)
     | t :: ts => do
       let tE := mkConst (tagCtorName t)
-      let some (valS, hGetS) ← FC.withCtx (reduceArrValsGet? vsSrc tE) | return none
-      let some (valT, hGetT) ← FC.withCtx (reduceArrValsGet? vsTgt tE) | return none
+      let some (valS, valT, hGetS, hGetT) ← FC.withCtx do
+        let some (valS, hGetS) ← reduceArrValsGet? vsSrc tE | return none
+        let some (valT, hGetT) ← reduceArrValsGet? vsTgt tE | return none
+        return some (valS, valT, hGetS, hGetT) | return none
       let some hVal? ← FC.withCtx (FC.proveArgEq? valS valT) | return none
       let hSlot ← FC.withCtx do
         let lhsGet := mkApp2 (mkConst ``ArrVals.get) vsSrc tE
-        let rhsGet := mkApp2 (mkConst ``ArrVals.get) vsTgt tE
         let hEq ← FC.pGet (← FC.pTrans (some hGetS) (← FC.pTrans hVal? (← FC.pSymm (some hGetT))))
           lhsGet
-        mkExpectedTypeHint hEq (← mkEq lhsGet rhsGet)
+        mkExpectedTypeHint hEq (← mkEq lhsGet (mkApp2 (mkConst ``ArrVals.get) vsTgt tE))
       let some hTail ← goList ts | return none
-      let tsE := mkTagListExpr ts
-      return some
-        (mkAppN (mkConst ``arrSet_congr_vals_cons) #[hExpr, tE, tsE, vsSrc, vsTgt, hSlot, hTail])
+      return some (mkAppN (mkConst ``arrSet_congr_vals_cons)
+        #[hExpr, tE, mkTagListExpr ts, vsSrc, vsTgt, hSlot, hTail])
   let some hLit ← goList subList | return none
-  if subExpr == litExpr then
-    return some hLit
-  let some hSubEq ← FC.withCtx (tryMkDecideProof (← mkEq subExpr litExpr)) | return none
-  FC.withCtx do
-    let fnS ← withLocalDeclD `l (← inferType subExpr) fun l =>
-      mkLambdaFVars #[l] (mkApp3 (mkConst ``ArrSet) hExpr l vsSrc)
-    let fnT ← withLocalDeclD `l (← inferType subExpr) fun l =>
-      mkLambdaFVars #[l] (mkApp3 (mkConst ``ArrSet) hExpr l vsTgt)
-    let h1 ← mkCongrArg fnS hSubEq
-    let h2 ← mkCongrArg fnT (← mkEqSymm hSubEq)
-    return some (← mkEqTrans h1 (← mkEqTrans hLit h2))
+  FC.withCtx (wrapSubExprCongr hExpr subExpr litExpr vsSrc vsTgt hLit)
 
 private def proveArrSetHdrValsEq? (hSrc subExpr vsSrc hTgt vsTgt : Lean.Expr)
     (subList : List ArrayFieldTag) : FC.GrindContextM (Option Lean.Expr) := do
@@ -396,25 +392,31 @@ private def proveArrSetHdrValsEq? (hSrc subExpr vsSrc hTgt vsTgt : Lean.Expr)
 /-! ## 4. Lazy `@[frameproc]` for `Spec.ArrSet` -/
 
 private def mkArrAtomToArrayPf (hExpr vsExpr : Lean.Expr) (tag : ArrayFieldTag)
-    (isArray64 : Bool) : MetaM (Lean.Expr × Lean.Expr) := do
+    (isArray64 : Bool) : Lean.Expr × Lean.Expr :=
   let tagE := mkConst (tagCtorName tag)
   let hdrProj := mkConst (tagHdrProjName tag)
   let valsProj := mkConst (tagValsProjName tag)
   let hTy := mkConst ``FullHdr
   let vsTy := mkConst ``ArrVals
-  withLocalDeclD `hVar hTy fun hVar =>
-    withLocalDeclD `vsVar vsTy fun vsVar => do
-      let lhsAbs := mkApp3 (mkConst ``arrAtom) hVar tagE vsVar
-      let rhsAbs := if isArray64 then
-          mkApp2 (mkConst ``LeanQbe.T.array64) (mkApp hdrProj hVar) (mkApp valsProj vsVar)
-        else
-          mkApp3 (mkConst ``LeanQbe.T.array) (tagElemTyExpr tag)
-            (mkApp hdrProj hVar) (mkApp valsProj vsVar)
-      let stepTy ← mkForallFVars #[hVar, vsVar] (← mkEq lhsAbs rhsAbs)
-      let stepPf ← mkLambdaFVars #[hVar, vsVar] (← mkEqRefl rhsAbs)
-      let pf := mkApp (mkLambda `step .default stepTy (mkApp2 (mkBVar 0) hExpr vsExpr)) stepPf
-      let rhs := rhsAbs.replaceFVars #[hVar, vsVar] #[hExpr, vsExpr]
-      return (rhs, pf)
+  let mem64 := mkApp (mkConst ``Mem) (mkNatLit 64)
+  let predTy := Lean.Expr.forallE `m mem64 (Lean.Expr.sort .zero) .default
+  let mkArr (h vs : Lean.Expr) := if isArray64 then
+      mkApp2 (mkConst ``LeanQbe.T.array64) (mkApp hdrProj h) (mkApp valsProj vs)
+    else
+      mkApp3 (mkConst ``LeanQbe.T.array) (tagElemTyExpr tag) (mkApp hdrProj h) (mkApp valsProj vs)
+  let lhsAbs := mkApp3 (mkConst ``arrAtom) (.bvar 1) tagE (.bvar 0)
+  let rhsAbs := mkArr (.bvar 1) (.bvar 0)
+  let stepTy :=
+    Lean.Expr.forallE `hVar hTy
+      (Lean.Expr.forallE `vsVar vsTy (mkApp3 (mkConst ``Eq [.one]) predTy lhsAbs rhsAbs) .default)
+      .default
+  let stepPf :=
+    Lean.Expr.lam `hVar hTy
+      (Lean.Expr.lam `vsVar vsTy (mkApp2 (mkConst ``Eq.refl [.one]) predTy rhsAbs) .default)
+      .default
+  let pf :=
+    mkApp (Lean.Expr.lam `step stepTy (mkApp2 (.bvar 0) hExpr vsExpr) .default) stepPf
+  (mkArr hExpr vsExpr, pf)
 
 private def matchSingleArrayTarget? (asList : List ArrayFieldTag) (hSrc tgt : Lean.Expr) :
     FC.GrindContextM (Option (ArrayFieldTag × Lean.Expr × Bool × Option Lean.Expr)) := do
@@ -432,7 +434,7 @@ private def matchSingleArrayTarget? (asList : List ArrayFieldTag) (hSrc tgt : Le
     | none => pure addr
   if addrRed.isApp then
     if let some projName := addrRed.getAppFn.constName? then
-      if let some tag := hdrProjToTagMap[projName]? then
+      if let some tag := tagOfPrefix? ``FullHdr projName then
         if tagListContains asList tag && (← FC.withCtx (isDefEq (tagElemTyExpr tag) elemTy)) then
           return some (tag, addrRed.appArg!, isArray64, none)
   if addrRed.isAppOfArity ``ArrayFieldTag.ptr 2 then
@@ -440,12 +442,16 @@ private def matchSingleArrayTarget? (asList : List ArrayFieldTag) (hSrc tgt : Le
       if tagListContains asList tag && (← FC.withCtx (isDefEq (tagElemTyExpr tag) elemTy)) then
         return some (tag, addrRed.getArg! 0, isArray64, none)
   -- E-graph fallback for aliased array base pointers (`p = h.heap`)
-  for tag in asList do
-    unless ← FC.withCtx (isDefEq (tagElemTyExpr tag) elemTy) do continue
-    let srcPtr := mkApp (mkConst (tagHdrProjName tag)) hSrc
-    if let some hEq ← FC.egraphEq? srcPtr addr then
-      return some (tag, hSrc, isArray64, some hEq)
-  return none
+  let rec goAlias : List ArrayFieldTag →
+      FC.GrindContextM (Option (ArrayFieldTag × Lean.Expr × Bool × Option Lean.Expr))
+    | [] => return none
+    | tag :: rest => do
+      if ← FC.withCtx (isDefEq (tagElemTyExpr tag) elemTy) then
+        let srcPtr := mkApp (mkConst (tagHdrProjName tag)) hSrc
+        if let some hEq ← FC.egraphEq? srcPtr addr then
+          return some (tag, hSrc, isArray64, some hEq)
+      goAlias rest
+  goAlias asList
 
 private def parseArrAtomOrArray (tag : ArrayFieldTag) (isArray64 : Bool) (atom : Lean.Expr) :
     MetaM (Option (Lean.Expr × Lean.Expr)) := do
@@ -460,20 +466,32 @@ private def parseArrAtomOrArray (tag : ArrayFieldTag) (isArray64 : Bool) (atom :
 
 private def mkMergedArrValsExpr (subList : List ArrayFieldTag) (vsSub vsRem : Lean.Expr) :
     Lean.Expr :=
-  let fields := allTagsList.toArray.map fun t =>
-    let proj := mkConst (tagValsProjName t)
-    mkApp proj (if tagListContains subList t then vsSub else vsRem)
-  mkAppN (mkConst ``ArrVals.mk) fields
-
-private def valsProjNamesSet : Std.HashSet Name :=
-  allTagsList.foldl (fun s t => s.insert (tagValsProjName t)) {}
+  let rec go (i : Nat) (acc : Array Lean.Expr) : Array Lean.Expr :=
+    if i < 41 then
+      match tagOfIdx? i with
+      | some t =>
+        let proj := mkConst (tagValsProjName t)
+        go (i + 1) (acc.push (mkApp proj (if tagListContains subList t then vsSub else vsRem)))
+      | none => acc
+    else acc
+  mkAppN (mkConst ``ArrVals.mk) (go 0 #[])
 
 private def isSynthesizedMergedArrVals (e : Lean.Expr) : Bool :=
   e.isAppOfArity ``ArrVals.mk 41 &&
   let args := e.getAppArgs
-  (args.all fun a =>
-    a.isApp && (a.getAppFn.constName?.any valsProjNamesSet.contains)) &&
-  (args.any fun a => a.appArg! != args[0]!.appArg!)
+  let rec go (i : Nat) (diff : Bool) : Bool :=
+    if h : i < args.size then
+      let a := args[i]
+      if a.isApp then
+        match a.getAppFn.constName? with
+        | some cn =>
+          if (tagOfPrefix? ``ArrVals cn).isSome then
+            go (i + 1) (diff || a.appArg! != args[0]!.appArg!)
+          else false
+        | none => false
+      else false
+    else diff
+  go 0 false
 
 private partial def collectMergedArrValsAux (e : Lean.Expr)
     (acc : Array (Name × Lean.Expr)) : Array (Name × Lean.Expr) :=
@@ -502,16 +520,7 @@ private def buildArrSetValsCongrList? (hExpr subExpr vsSrc vsTgt : Lean.Expr)
       return some
         (mkAppN (mkConst ``arrSet_congr_vals_cons) #[hExpr, tE, tsE, vsSrc, vsTgt, hSlot, hTail])
   let some hLit ← go subList | return none
-  if subExpr == litExpr then
-    return some hLit
-  let some hSubEq ← tryMkDecideProof (← mkEq subExpr litExpr) | return none
-  let fnS ← withLocalDeclD `l (← inferType subExpr) fun l =>
-    mkLambdaFVars #[l] (mkApp3 (mkConst ``ArrSet) hExpr l vsSrc)
-  let fnT ← withLocalDeclD `l (← inferType subExpr) fun l =>
-    mkLambdaFVars #[l] (mkApp3 (mkConst ``ArrSet) hExpr l vsTgt)
-  let h1 ← mkCongrArg fnS hSubEq
-  let h2 ← mkCongrArg fnT (← mkEqSymm hSubEq)
-  return some (← mkEqTrans h1 (← mkEqTrans hLit h2))
+  wrapSubExprCongr hExpr subExpr litExpr vsSrc vsTgt hLit
 
 private def unwrapArrValsGet? (e : Lean.Expr) : Option (Lean.Expr × Lean.Expr) :=
   let e := e.consumeMData
@@ -522,10 +531,20 @@ private def unwrapArrValsGet? (e : Lean.Expr) : Option (Lean.Expr × Lean.Expr) 
   else
     none
 
+private def lctxNonImplDecls (lctx : LocalContext) : Array LocalDecl :=
+  let raw := lctx.decls.toArray
+  let rec go (i : Nat) (acc : Array LocalDecl) : Array LocalDecl :=
+    if h : i < raw.size then
+      match raw[i] with
+      | some d => go (i + 1) (if d.isImplementationDetail then acc else acc.push d)
+      | none => go (i + 1) acc
+    else acc
+  go 0 #[]
+
 private partial def collectLocalValsAndUnivEqs (vsSrc vsTgt : Lean.Expr) :
     MetaM (Array (Lean.Expr × Lean.Expr × Lean.Expr) × Array Lean.Expr) := do
   let env ← getEnv
-  let lctx ← getLCtx
+  let decls := lctxNonImplDecls (← getLCtx)
   let rec scan (ty pf : Lean.Expr) (depth : Nat)
       (eqs : Array (Lean.Expr × Lean.Expr × Lean.Expr)) (univs : Array Lean.Expr) :
       MetaM (Array (Lean.Expr × Lean.Expr × Lean.Expr) × Array Lean.Expr) := do
@@ -546,93 +565,106 @@ private partial def collectLocalValsAndUnivEqs (vsSrc vsTgt : Lean.Expr) :
         if isStructure env sName && !isClass env sName then
           let ctor := getStructureCtor env sName
           if ctor.numFields ≤ 24 && (ty.getAppArgs.any (·.isFVar)) then
-            let mut accEqs := eqs
-            let mut accUnivs := univs
-            for j in [:ctor.numFields] do
+            let rec scanFields (j : Nat)
+                (accEqs : Array (Lean.Expr × Lean.Expr × Lean.Expr))
+                (accUnivs : Array Lean.Expr) :
+                MetaM (Array (Lean.Expr × Lean.Expr × Lean.Expr) × Array Lean.Expr) := do
+              if j >= ctor.numFields then return (accEqs, accUnivs)
               let projPf := Expr.proj sName j pf
               let projTy ← instantiateMVars (← inferType projPf)
-              if ← isProp projTy then
-                (accEqs, accUnivs) ← scan projTy projPf (depth - 1) accEqs accUnivs
-            return (accEqs, accUnivs)
+              let (e', u') ← if ← isProp projTy then
+                  scan projTy projPf (depth - 1) accEqs accUnivs
+                else pure (accEqs, accUnivs)
+              scanFields (j + 1) e' u'
+            return ← scanFields 0 eqs univs
     return (eqs, univs)
-  let mut eqs := #[]
-  let mut univs := #[]
-  for d in lctx do
-    if d.isImplementationDetail then continue
-    let ty ← instantiateMVars d.type
-    if ty.hasExprMVar then continue
-    if !(← isProp ty) then continue
-    (eqs, univs) ← scan ty d.toExpr 1 eqs univs
-  return (eqs, univs)
+  let rec goDecls (i : Nat) (eqs : Array (Lean.Expr × Lean.Expr × Lean.Expr))
+      (univs : Array Lean.Expr) :
+      MetaM (Array (Lean.Expr × Lean.Expr × Lean.Expr) × Array Lean.Expr) := do
+    if h : i < decls.size then
+      let d := decls[i]
+      let ty ← instantiateMVars d.type
+      let (eqs', univs') ← if !ty.hasExprMVar && (← isProp ty) then
+          scan ty d.toExpr 1 eqs univs
+        else pure (eqs, univs)
+      goDecls (i + 1) eqs' univs'
+    else return (eqs, univs)
+  goDecls 0 #[] #[]
+
+private def assignPropMVars (xs : Array Lean.Expr) (i : Nat := 0) : MetaM Bool := do
+  if h : i < xs.size then
+    let id := xs[i].mvarId!
+    if ← id.isAssigned then
+      return ← assignPropMVars xs (i + 1)
+    let xTy ← instantiateMVars (← id.getType)
+    unless ← isProp xTy do return false
+    if xTy.hasExprMVar then return false
+    let some xPf ← tryMkDecideProof xTy | return false
+    id.assign xPf
+    assignPropMVars xs (i + 1)
+  else return true
 
 private def tryUnivPresForTag? (univs : Array Lean.Expr) (vsSrc vsTgt tE : Lean.Expr) :
     MetaM (Option Lean.Expr) := do
-  for uPf in univs do
-    let res? ← withNewMCtxDepth do
-      let (pf0, xs, body) ← FC.instRuleExprMeta uPf
-      let some (_, l, r) := body.eq? | return none
-      let (some (lvE, tagVar), some (rvE, _)) := (unwrapArrValsGet? l, unwrapArrValsGet? r)
-        | return none
-      unless tagVar.isMVar do return none
-      unless ← isDefEq tagVar tE do return none
-      let lv ← instantiateMVars lvE
-      let rv ← instantiateMVars rvE
-      let sym ← if lv == vsSrc && rv == vsTgt then pure false
-        else if lv == vsTgt && rv == vsSrc then pure true
-        else return none
-      for x in xs do
-        let id := x.mvarId!
-        if ← id.isAssigned then continue
-        let xTy ← instantiateMVars (← id.getType)
-        unless ← isProp xTy do return none
-        if xTy.hasExprMVar then return none
-        let some xPf ← tryMkDecideProof xTy | return none
-        id.assign xPf
-      let pf ← instantiateMVars pf0
-      let pf ← if sym then mkEqSymm pf else pure pf
-      let lhsGet := mkApp2 (mkConst ``ArrVals.get) vsSrc tE
-      let rhsGet := mkApp2 (mkConst ``ArrVals.get) vsTgt tE
-      return some (← mkExpectedTypeHint pf (← mkEq lhsGet rhsGet))
-    if res?.isSome then return res?
-  return none
+  let rec go (i : Nat) : MetaM (Option Lean.Expr) := do
+    if h : i < univs.size then
+      let uPf := univs[i]
+      let res? ← withNewMCtxDepth do
+        let (pf0, xs, body) ← FC.instRuleExprMeta uPf
+        let some (_, l, r) := body.eq? | return none
+        let (some (lvE, tagVar), some (rvE, _)) := (unwrapArrValsGet? l, unwrapArrValsGet? r)
+          | return none
+        unless tagVar.isMVar do return none
+        unless ← isDefEq tagVar tE do return none
+        let lv ← instantiateMVars lvE
+        let rv ← instantiateMVars rvE
+        let sym ← if lv == vsSrc && rv == vsTgt then pure false
+          else if lv == vsTgt && rv == vsSrc then pure true
+          else return none
+        unless ← assignPropMVars xs do return none
+        let pf ← instantiateMVars pf0
+        let pf ← if sym then mkEqSymm pf else pure pf
+        let lhsGet := mkApp2 (mkConst ``ArrVals.get) vsSrc tE
+        let rhsGet := mkApp2 (mkConst ``ArrVals.get) vsTgt tE
+        return some (← mkExpectedTypeHint pf (← mkEq lhsGet rhsGet))
+      if res?.isSome then return res?
+      go (i + 1)
+    else return none
+  go 0
+
+private def findLocalEqPf? (eqs : Array (Lean.Expr × Lean.Expr × Lean.Expr)) (a b : Lean.Expr)
+    (i : Nat := 0) : MetaM (Option Lean.Expr) := do
+  if i == 0 then
+    if a == b || (← withNewMCtxDepth (withReducible (isDefEq a b))) then
+      return some (← mkExpectedTypeHint (← mkEqRefl a) (← mkEq a b))
+  if h : i < eqs.size then
+    let (l, r, pf) := eqs[i]
+    if l == a && r == b then
+      return some (← mkExpectedTypeHint pf (← mkEq a b))
+    if r == a && l == b then
+      return some (← mkExpectedTypeHint (← mkEqSymm pf) (← mkEq a b))
+    findLocalEqPf? eqs a b (i + 1)
+  else return none
 
 private partial def proveRemValsPreservedMeta? (hMid remExpr : Lean.Expr)
     (remList : List ArrayFieldTag) (vsRem vsOut : Lean.Expr) :
     MetaM (Option Lean.Expr) := do
   if vsRem == vsOut then
     return some (← mkEqRefl (mkApp3 (mkConst ``ArrSet) hMid remExpr vsRem))
-  if vsOut.isAppOfArity ``ArrVals.set 3 then
-    let vsInner := vsOut.getArg! 0
-    let tagE := vsOut.getArg! 1
-    let valE := vsOut.getArg! 2
-    if let some tag ← evalTag? tagE then
-      if !tagListContains remList tag then
-        let notMem ← mkAppM ``Not #[← mkMemProp tagE remExpr]
-        if let some hnin ← tryMkDecideProof notMem then
-          if let some hRest ← proveRemValsPreservedMeta? hMid remExpr remList vsRem vsInner then
-            let hStep := mkAppN (mkConst ``ArrSet.set_of_not_mem)
-              #[hMid, remExpr, vsInner, tagE, hnin, valE]
-            return some (← mkEqTrans hRest (← mkEqSymm hStep))
+  if let some (vsInner, hStep) ← peelNonMemSet? hMid remExpr remList vsOut then
+    if let some hRest ← proveRemValsPreservedMeta? hMid remExpr remList vsRem vsInner then
+      return some (← mkEqTrans hRest (← mkEqSymm hStep))
   let (eqs, univs) ← collectLocalValsAndUnivEqs vsRem vsOut
-  let findEq (a b : Lean.Expr) : MetaM (Option Lean.Expr) := do
-    if a == b || (← withNewMCtxDepth (withReducible (isDefEq a b))) then
-      return some (← mkExpectedTypeHint (← mkEqRefl a) (← mkEq a b))
-    for (l, r, pf) in eqs do
-      if l == a && r == b then
-        return some (← mkExpectedTypeHint pf (← mkEq a b))
-      if r == a && l == b then
-        return some (← mkExpectedTypeHint (← mkEqSymm pf) (← mkEq a b))
-    return none
   buildArrSetValsCongrList? hMid remExpr vsRem vsOut remList fun _ tE => do
     if let some pf ← tryUnivPresForTag? univs vsRem vsOut tE then
       return some pf
     let lhsGet := mkApp2 (mkConst ``ArrVals.get) vsRem tE
     let rhsGet := mkApp2 (mkConst ``ArrVals.get) vsOut tE
-    if let some pf ← findEq lhsGet rhsGet then
+    if let some pf ← findLocalEqPf? eqs lhsGet rhsGet then
       return some pf
     let some (valR, hGetR) ← reduceArrValsGet? vsRem tE | return none
     let some (valO, hGetO) ← reduceArrValsGet? vsOut tE | return none
-    let some hMidEq ← findEq valR valO | return none
+    let some hMidEq ← findLocalEqPf? eqs valR valO | return none
     let pf ← mkEqTrans hGetR (← mkEqTrans hMidEq (← mkEqSymm hGetO))
     return some (← mkExpectedTypeHint pf (← mkEq lhsGet rhsGet))
 
@@ -677,6 +709,162 @@ private def buildArrSetMergePf? (hOut subExpr vsOut hRem remExpr vsRem _asExpr :
   let eqMerge ← mkAppM ``arrSet_merge_congr_both #[hsub, hnd_as, hnd_sub, hIn, hOutTotal]
   return some (vsMerged, eqMerge, hyps)
 
+/-- Pure `Eq.mp (congrFun pf m) h` heap cast avoiding `withLocalDeclD` IR specializations. -/
+private def mkCastHeapImp (srcPred dstPred pf : Lean.Expr) : Lean.Expr :=
+  let mem64 := mkApp (mkConst ``Mem) (mkNatLit 64)
+  let betaLam := Lean.Expr.lam `_ mem64 (Lean.Expr.sort .zero) .default
+  let eqApp := mkApp6 (mkConst ``congrFun [.one, .one]) mem64 betaLam srcPred dstPred pf (.bvar 1)
+  let castBody := mkApp4 (mkConst ``Eq.mp [.zero]) (mkApp srcPred (.bvar 1))
+    (mkApp dstPred (.bvar 1)) eqApp (.bvar 0)
+  Lean.Expr.lam `m mem64 (Lean.Expr.lam `h (mkApp srcPred (.bvar 0)) castBody .default) .default
+
+private def mkPermFold (asExpr subExpr nilExpr hnd_as hnd_sub : Lean.Expr) : FC.Fold :=
+  fun outs => do
+    let #[subAtom] := outs | return none
+    let subAtom ← instantiateMVars subAtom
+    unless subAtom.isAppOfArity ``ArrSet 3 do return none
+    let hOut := subAtom.getArg! 0
+    let subOut := subAtom.getArg! 1
+    let vsOut := subAtom.getArg! 2
+    unless subOut == subExpr do return none
+    let some hInv ← tryMkDecideProof (← mkSubsetProp asExpr subExpr) | return none
+    let remBack ← mkFilterNotMem subExpr asExpr
+    let some hremB ← tryMkDecideProof (← mkEq remBack nilExpr) | return none
+    let hRefl ← mkEqRefl (mkApp3 (mkConst ``ArrSet) hOut asExpr vsOut)
+    let pf ← mkAppM ``arrSet_carve_empty_rem #[hInv, hnd_sub, hnd_as, hremB, hRefl]
+    let lhs := mkApp3 (mkConst ``ArrSet) hOut asExpr vsOut
+    return some (lhs, mkCastHeapImp subAtom lhs pf, #[])
+
+private def mkCarveFold (asExpr subExpr remExpr hsub hnd_as hnd_sub : Lean.Expr)
+    (subList remList : List ArrayFieldTag) : FC.Fold :=
+  fun outs => do
+    let #[subAtom, remAtom] := outs | return none
+    let subAtom ← instantiateMVars subAtom
+    let remAtom ← instantiateMVars remAtom
+    unless subAtom.isAppOfArity ``ArrSet 3 && remAtom.isAppOfArity ``ArrSet 3 do return none
+    let hOut := subAtom.getArg! 0
+    let subOut := subAtom.getArg! 1
+    let vsOut := subAtom.getArg! 2
+    let hRem := remAtom.getArg! 0
+    let remOut := remAtom.getArg! 1
+    let vsRem := remAtom.getArg! 2
+    unless subOut == subExpr && remOut == remExpr do return none
+    let some (vsFinal, eqMerge, hyps) ←
+      buildArrSetMergePf? hOut subExpr vsOut hRem remExpr vsRem asExpr subList remList
+        hsub hnd_as hnd_sub
+      | return none
+    let lhs := mkApp3 (mkConst ``ArrSet) hOut asExpr vsFinal
+    let rhsM ← mkAppM ``Std.ExtHashMap.sep #[subAtom, remAtom]
+    return some (lhs, mkCastHeapImp rhsM lhs eqMerge, hyps)
+
+private def carveArrSetBranch (hSrc asExpr vsSrc : Lean.Expr) (asList : List ArrayFieldTag)
+    (tgt : Lean.Expr) : FC.GrindContextM FC.ProcResult := do
+  let hTgt := tgt.getArg! 0
+  let subExpr := tgt.getArg! 1
+  let vsTgt := tgt.getArg! 2
+  let some subList ← FC.withCtx (evalTagList? subExpr) | return .noProgress
+  if subList.isEmpty then return .noProgress
+  unless subList.all (tagListContains asList ·) do return .noProgress
+  let some (hsub, hnd_as, hnd_sub) ← FC.withCtx do
+      let some hsub ← tryMkDecideProof (← mkSubsetProp subExpr asExpr) | return none
+      let some hnd_as ← tryMkDecideProof (← mkNodupProp asExpr) | return none
+      let some hnd_sub ← tryMkDecideProof (← mkNodupProp subExpr) | return none
+      return some (hsub, hnd_as, hnd_sub)
+    | return .noProgress
+  let remList := asList.filter (!tagListContains subList ·)
+  let isPerm := remList.isEmpty
+  if isPerm && subExpr == asExpr && (hTgt == hSrc || hTgt.hasExprMVar) &&
+      (vsTgt == vsSrc || vsTgt.hasExprMVar) then
+    return .noProgress
+  let hFirstOut := if !hTgt.hasExprMVar && hTgt != hSrc then hTgt else hSrc
+  let vsFirstOut := if !vsTgt.hasExprMVar && vsTgt != vsSrc then vsTgt else vsSrc
+  let some hCon ← proveArrSetHdrValsEq? hSrc subExpr vsSrc hFirstOut vsFirstOut subList
+    | return .noProgress
+  if isPerm then
+    let nilExpr := mkTagListExpr []
+    let some eq ← FC.withCtx do
+        let remExpr ← mkFilterNotMem asExpr subExpr
+        let some hrem ← tryMkDecideProof (← mkEq remExpr nilExpr) | return none
+        return some (← mkAppM ``arrSet_carve_empty_rem #[hsub, hnd_as, hnd_sub, hrem, hCon])
+      | return .noProgress
+    let rhs := mkApp3 (mkConst ``ArrSet) hFirstOut subExpr vsFirstOut
+    let fold := mkPermFold asExpr subExpr nilExpr hnd_as hnd_sub
+    return .rewrite rhs eq m!"ArrSet congruence/perm ({subList.length} tags)" fold
+  let some (eq, rhs, remExpr) ← FC.withCtx do
+      let eq ← mkAppM ``arrSet_carve_congr_left #[hsub, hnd_as, hnd_sub, hCon]
+      let some (_, _, rhs) := (← inferType eq).eq? | return none
+      let remExpr ← if rhs.appArg!.isAppOfArity ``ArrSet 3 then pure (rhs.appArg!.getArg! 1)
+        else mkFilterNotMem asExpr subExpr
+      return some (eq, rhs, remExpr)
+    | return .noProgress
+  FC.recordArrSetCarve asExpr subExpr remExpr
+  let fold := mkCarveFold asExpr subExpr remExpr hsub hnd_as hnd_sub subList remList
+  return .rewrite rhs eq m!"carve ArrSet ({subList.length}/{asList.length} tags)" fold
+
+private def mkExtractFold (hSrc asExpr vsSrc tagE remExpr ha hnd : Lean.Expr)
+    (tag : ArrayFieldTag) (isArray64 : Bool) : FC.Fold :=
+  fun outs => do
+    let #[elemOut, remOut] := outs | return none
+    let elemOut ← instantiateMVars elemOut
+    let remOut ← instantiateMVars remOut
+    unless remOut.isAppOfArity ``ArrSet 3 do return none
+    let hRem := remOut.getArg! 0
+    let remListOut := remOut.getArg! 1
+    let vsRem := remOut.getArg! 2
+    unless remListOut == remExpr do return none
+    let some (_, newList) ← parseArrAtomOrArray tag isArray64 elemOut | return none
+    unless hRem == hSrc && vsRem == vsSrc do return none
+    let vsNew := mkApp3 (mkConst ``ArrVals.set) vsSrc tagE newList
+    let (_, hUnfoldBack) := mkArrAtomToArrayPf hSrc vsNew tag isArray64
+    let some hnin ← tryMkDecideProof (← mkAppM ``Not #[← mkMemProp tagE remExpr]) | return none
+    let hRemEq ← mkEqSymm
+      (mkAppN (mkConst ``ArrSet.set_of_not_mem) #[hSrc, remExpr, vsSrc, tagE, hnin, newList])
+    let hAtomBack ← mkEqSymm hUnfoldBack
+    let hAtomBack' ← mkExpectedTypeHint hAtomBack
+      (← mkEq elemOut (mkApp3 (mkConst ``arrAtom) hSrc tagE vsNew))
+    let eqIns ← mkAppM ``arrSet_insert_filter_congr #[ha, hnd, hAtomBack', hRemEq]
+    let lhs := mkApp3 (mkConst ``ArrSet) hSrc asExpr vsNew
+    let rhsM ← mkAppM ``Std.ExtHashMap.sep #[elemOut, remOut]
+    return some (lhs, mkCastHeapImp rhsM lhs eqIns, #[])
+
+private def extractSingleArrayBranch (hSrc asExpr vsSrc : Lean.Expr) (asList : List ArrayFieldTag)
+    (tgt : Lean.Expr) : FC.GrindContextM FC.ProcResult := do
+  let some (tag, hTgt, isArray64, hAddrEq?) ← matchSingleArrayTarget? asList hSrc tgt
+    | return .noProgress
+  let tagE := mkConst (tagCtorName tag)
+  let some (ha, hnd) ← FC.withCtx do
+      let some ha ← tryMkDecideProof (← mkMemProp tagE asExpr) | return none
+      let some hnd ← tryMkDecideProof (← mkNodupProp asExpr) | return none
+      return some (ha, hnd)
+    | return .noProgress
+  let hAtom := if !hTgt.hasExprMVar && hTgt != hSrc then hTgt else hSrc
+  let hHdr? ← if hAtom != hSrc then do
+      let some hc ← dischargeCfgEq? hSrc hAtom | return .noProgress
+      pure (some (← FC.withCtx (mkAppM ``arrAtom_congr_hdr #[hc, tagE, vsSrc])))
+    else pure none
+  let some (eq, rhs, remExpr) ← FC.withCtx do
+      let (atomExpr0, hUnfold) := mkArrAtomToArrayPf hAtom vsSrc tag isArray64
+      let pf0 ← match hHdr? with
+        | some hh => mkEqTrans (← mkEqSymm hh) hUnfold
+        | none => pure hUnfold
+      let (_, hAtomEq) ← match hAddrEq? with
+        | none => pure (atomExpr0, pf0)
+        | some hAE =>
+          let some (_, _, r) := (← inferType hAE).eq? | pure (atomExpr0, pf0)
+          let fn := atomExpr0.appFn!.appFn!
+          let valsArg := atomExpr0.appArg!
+          let hCongr ← mkCongrFun (← mkCongrArg fn hAE) valsArg
+          let pf1 ← mkEqTrans pf0 hCongr
+          pure (mkApp2 fn r valsArg, pf1)
+      let eq ← mkAppM ``arrSet_extract_congr #[ha, hnd, hAtomEq]
+      let some (_, _, rhs) := (← inferType eq).eq? | return none
+      let remExpr ← if rhs.appArg!.isAppOfArity ``ArrSet 3 then pure (rhs.appArg!.getArg! 1)
+        else mkFilterNe asExpr tagE
+      return some (eq, rhs, remExpr)
+    | return .noProgress
+  let fold := mkExtractFold hSrc asExpr vsSrc tagE remExpr ha hnd tag isArray64
+  return .rewrite rhs eq m!"extract {tagShortName tag} from ArrSet" fold
+
 /-- Lazy goal-driven `@[frameproc]` for `Spec.ArrSet`:
 1. If an unmatched target atom is `ArrSet h' sub vs'`, carves `sub` from `ArrSet h as vs` via
    `ArrSet.carve` + `decide` (or permutes/transports via `ArrSet.congr_hdr`/`congr_vals` when
@@ -693,139 +881,9 @@ public def arrSetCarveProc : FC.FrameProc := fun inp => do
   let asExpr := src.getArg! 1
   let vsSrc := src.getArg! 2
   let some asList ← FC.withCtx (evalTagList? asExpr) | return .noProgress
-  -- Case 1: Target is `ArrSet h' sub vs'`
   if tgt.isAppOfArity ``ArrSet 3 then
-    let hTgt := tgt.getArg! 0
-    let subExpr := tgt.getArg! 1
-    let vsTgt := tgt.getArg! 2
-    let some subList ← FC.withCtx (evalTagList? subExpr) | return .noProgress
-    if subList.isEmpty then return .noProgress
-    unless subList.all (tagListContains asList ·) do return .noProgress
-    let some hsub ← FC.withCtx (tryMkDecideProof (← mkSubsetProp subExpr asExpr))
-      | return .noProgress
-    let some hnd_as ← FC.withCtx (tryMkDecideProof (← mkNodupProp asExpr)) | return .noProgress
-    let some hnd_sub ← FC.withCtx (tryMkDecideProof (← mkNodupProp subExpr)) | return .noProgress
-    let remList := asList.filter (!tagListContains subList ·)
-    let isPerm := remList.isEmpty
-    if isPerm && subExpr == asExpr && (hTgt == hSrc || hTgt.hasExprMVar) &&
-        (vsTgt == vsSrc || vsTgt.hasExprMVar) then
-      return .noProgress
-    let hFirstOut := if !hTgt.hasExprMVar && hTgt != hSrc then hTgt else hSrc
-    let vsFirstOut := if !vsTgt.hasExprMVar && vsTgt != vsSrc then vsTgt else vsSrc
-    let some hCon ← proveArrSetHdrValsEq? hSrc subExpr vsSrc hFirstOut vsFirstOut subList
-      | return .noProgress
-    if isPerm then
-      let remExpr ← FC.withCtx (mkFilterNotMem asExpr subExpr)
-      let nilExpr := mkTagListExpr []
-      let some hrem ← FC.withCtx (tryMkDecideProof (← mkEq remExpr nilExpr))
-        | return .noProgress
-      let eq ← FC.withCtx (mkAppM ``arrSet_carve_empty_rem #[hsub, hnd_as, hnd_sub, hrem, hCon])
-      let rhs := mkApp3 (mkConst ``ArrSet) hFirstOut subExpr vsFirstOut
-      let fold : FC.Fold := fun outs => do
-        let #[subAtom] := outs | return none
-        let subAtom ← instantiateMVars subAtom
-        unless subAtom.isAppOfArity ``ArrSet 3 do return none
-        let hOut := subAtom.getArg! 0
-        let subOut := subAtom.getArg! 1
-        let vsOut := subAtom.getArg! 2
-        unless subOut == subExpr do return none
-        let some hInv ← tryMkDecideProof (← mkSubsetProp asExpr subExpr) | return none
-        let remBack ← mkFilterNotMem subExpr asExpr
-        let some hremB ← tryMkDecideProof (← mkEq remBack nilExpr) | return none
-        let hRefl ← mkEqRefl (mkApp3 (mkConst ``ArrSet) hOut asExpr vsOut)
-        let pf ← mkAppM ``arrSet_carve_empty_rem #[hInv, hnd_sub, hnd_as, hremB, hRefl]
-        let lhs := mkApp3 (mkConst ``ArrSet) hOut asExpr vsOut
-        let imp ← withLocalDeclD `m (mkApp (mkConst ``Mem) (mkNatLit 64)) fun m =>
-          withLocalDeclD `h (mkApp subAtom m) fun hh => do
-            mkLambdaFVars #[m, hh] (← FC.castHeap hh (some pf) m)
-        return some (lhs, imp, #[])
-      return .rewrite rhs eq m!"ArrSet congruence/perm ({subList.length} tags)" fold
-    -- Strict subset carve:
-    -- `ArrSet h as vs = (ArrSet h' sub vs' ⋆ ArrSet h (as.filter (· ∉ sub)) vs)`
-    let eq ← FC.withCtx (mkAppM ``arrSet_carve_congr_left #[hsub, hnd_as, hnd_sub, hCon])
-    let some (_, _, rhs) := (← FC.withCtx (inferType eq)).eq? | return .noProgress
-    let remExpr ← if rhs.appArg!.isAppOfArity ``ArrSet 3 then pure (rhs.appArg!.getArg! 1)
-      else FC.withCtx (mkFilterNotMem asExpr subExpr)
-    let fold : FC.Fold := fun outs => do
-      let #[subAtom, remAtom] := outs | return none
-      let subAtom ← instantiateMVars subAtom
-      let remAtom ← instantiateMVars remAtom
-      unless subAtom.isAppOfArity ``ArrSet 3 && remAtom.isAppOfArity ``ArrSet 3 do return none
-      let hOut := subAtom.getArg! 0
-      let subOut := subAtom.getArg! 1
-      let vsOut := subAtom.getArg! 2
-      let hRem := remAtom.getArg! 0
-      let remOut := remAtom.getArg! 1
-      let vsRem := remAtom.getArg! 2
-      unless subOut == subExpr && remOut == remExpr do return none
-      let some (vsFinal, eqMerge, hyps) ←
-        buildArrSetMergePf? hOut subExpr vsOut hRem remExpr vsRem asExpr subList remList
-          hsub hnd_as hnd_sub
-        | return none
-      let lhs := mkApp3 (mkConst ``ArrSet) hOut asExpr vsFinal
-      let rhsM ← mkAppM ``Std.ExtHashMap.sep #[subAtom, remAtom]
-      let imp ← withLocalDeclD `m (mkApp (mkConst ``Mem) (mkNatLit 64)) fun m =>
-        withLocalDeclD `h (mkApp rhsM m) fun hh => do
-          mkLambdaFVars #[m, hh] (← FC.castHeap hh (some eqMerge) m)
-      return some (lhs, imp, hyps)
-    FC.recordArrSetCarve asExpr subExpr remExpr
-    return .rewrite rhs eq m!"carve ArrSet ({subList.length}/{asList.length} tags)" fold
-  -- Case 2: Target is a single `array` or `array64` at `h'.<tag>`
-  let some (tag, hTgt, isArray64, hAddrEq?) ← matchSingleArrayTarget? asList hSrc tgt
-    | return .noProgress
-  let tagE := mkConst (tagCtorName tag)
-  let some ha ← FC.withCtx (tryMkDecideProof (← mkMemProp tagE asExpr)) | return .noProgress
-  let some hnd ← FC.withCtx (tryMkDecideProof (← mkNodupProp asExpr)) | return .noProgress
-  let hAtom := if !hTgt.hasExprMVar && hTgt != hSrc then hTgt else hSrc
-  let hHdr? ← if hAtom != hSrc then do
-      let some hc ← dischargeCfgEq? hSrc hAtom | return .noProgress
-      pure (some (← FC.withCtx (mkAppM ``arrAtom_congr_hdr #[hc, tagE, vsSrc])))
-    else pure none
-  let (atomExpr0, hUnfold) ← FC.withCtx (mkArrAtomToArrayPf hAtom vsSrc tag isArray64)
-  let (_, hAtomEq) ← FC.withCtx do
-    let pf0 ← match hHdr? with
-      | some hh => mkEqTrans (← mkEqSymm hh) hUnfold
-      | none => pure hUnfold
-    match hAddrEq? with
-    | none => pure (atomExpr0, pf0)
-    | some hAE =>
-      let some (_, _, r) := (← inferType hAE).eq? | return (atomExpr0, pf0)
-      let fn := atomExpr0.appFn!.appFn!
-      let valsArg := atomExpr0.appArg!
-      let hCongr ← mkCongrFun (← mkCongrArg fn hAE) valsArg
-      let pf1 ← mkEqTrans pf0 hCongr
-      pure (mkApp2 fn r valsArg, pf1)
-  let eq ← FC.withCtx (mkAppM ``arrSet_extract_congr #[ha, hnd, hAtomEq])
-  let some (_, _, rhs) := (← FC.withCtx (inferType eq)).eq? | return .noProgress
-  let remExpr ← if rhs.appArg!.isAppOfArity ``ArrSet 3 then pure (rhs.appArg!.getArg! 1)
-    else FC.withCtx (mkFilterNe asExpr tagE)
-  let fold : FC.Fold := fun outs => do
-    let #[elemOut, remOut] := outs | return none
-    let elemOut ← instantiateMVars elemOut
-    let remOut ← instantiateMVars remOut
-    unless remOut.isAppOfArity ``ArrSet 3 do return none
-    let hRem := remOut.getArg! 0
-    let remListOut := remOut.getArg! 1
-    let vsRem := remOut.getArg! 2
-    unless remListOut == remExpr do return none
-    let some (_, newList) ← parseArrAtomOrArray tag isArray64 elemOut | return none
-    unless hRem == hSrc && vsRem == vsSrc do return none
-    let vsNew := mkApp3 (mkConst ``ArrVals.set) vsSrc tagE newList
-    let (_, hUnfoldBack) ← mkArrAtomToArrayPf hSrc vsNew tag isArray64
-    let some hnin ← tryMkDecideProof (← mkAppM ``Not #[← mkMemProp tagE remExpr]) | return none
-    let hRemEq ← mkEqSymm
-      (mkAppN (mkConst ``ArrSet.set_of_not_mem) #[hSrc, remExpr, vsSrc, tagE, hnin, newList])
-    let hAtomBack ← mkEqSymm hUnfoldBack
-    let hAtomBack' ← mkExpectedTypeHint hAtomBack
-      (← mkEq elemOut (mkApp3 (mkConst ``arrAtom) hSrc tagE vsNew))
-    let eqIns ← mkAppM ``arrSet_insert_filter_congr #[ha, hnd, hAtomBack', hRemEq]
-    let lhs := mkApp3 (mkConst ``ArrSet) hSrc asExpr vsNew
-    let rhsM ← mkAppM ``Std.ExtHashMap.sep #[elemOut, remOut]
-    let imp ← withLocalDeclD `m (mkApp (mkConst ``Mem) (mkNatLit 64)) fun m =>
-      withLocalDeclD `h (mkApp rhsM m) fun hh => do
-        mkLambdaFVars #[m, hh] (← FC.castHeap hh (some eqIns) m)
-    return some (lhs, imp, #[])
-  return .rewrite rhs eq m!"extract {tagShortName tag} from ArrSet" fold
+    return ← carveArrSetBranch hSrc asExpr vsSrc asList tgt
+  extractSingleArrayBranch hSrc asExpr vsSrc asList tgt
 
 /-! ## 5. `fcarve` Tactic (`by` and `sym =>` Modes) -/
 
@@ -873,7 +931,7 @@ private partial def collectSpecTags (e : Lean.Expr) (acc : List ArrayFieldTag) :
     let addr := if e.isAppOfArity ``LeanQbe.T.array64 2 then e.getArg! 0 else e.getArg! 1
     if addr.isApp then
       if let some pn := addr.getAppFn.constName? then
-        if let some t := hdrProjToTagMap[pn]? then
+        if let some t := tagOfPrefix? ``FullHdr pn then
           return if tagListContains acc t then acc else acc ++ [t]
   match e with
   | .app f a =>
@@ -929,6 +987,21 @@ private def carveExprAtSub (e subExpr : Lean.Expr) (subList : List ArrayFieldTag
           return some (eNew, pf)
   return none
 
+private def applyCarveToDecl (mvarId : MVarId) (d : LocalDecl) (ty' eq : Lean.Expr)
+    (inGrind : Bool) : MetaM MVarId := do
+  if inGrind then
+    let pf' ← mkEqMP eq d.toExpr
+    let mAssert ← mvarId.assert d.userName ty' pf'
+    let (_, mIntro) ← mAssert.intro1P
+    let dIntro ← mIntro.getDecl
+    let lctx' := dIntro.lctx.setKind d.fvarId .implDetail
+    let mClean ← mkFreshExprMVarAt lctx' dIntro.localInstances dIntro.type
+      .syntheticOpaque dIntro.userName
+    mIntro.assign mClean
+    return mClean.mvarId!
+  else
+    return (← mvarId.replaceLocalDecl d.fvarId ty' eq).mvarId
+
 private def runFcarveCore (mvarId : MVarId) (subExpr : Lean.Expr) (subList : List ArrayFieldTag)
     (hyp? : Option Ident) (inGrind : Bool) : MetaM MVarId := mvarId.withContext do
   let lctx ← getLCtx
@@ -938,104 +1011,116 @@ private def runFcarveCore (mvarId : MVarId) (subExpr : Lean.Expr) (subList : Lis
     let ty ← instantiateMVars d.type
     let some (ty', eq) ← carveExprAtSub ty subExpr subList |
       throwError "fcarve: no matching `ArrSet` containing `{subExpr}` in `{hId.getId}`"
-    if inGrind then
-      let pf' ← mkEqMP eq d.toExpr
-      let mAssert ← mvarId.assert d.userName ty' pf'
-      let (_, mIntro) ← mAssert.intro1P
-      let dIntro ← mIntro.getDecl
-      let lctx' := dIntro.lctx.setKind d.fvarId .implDetail
-      let mClean ← mkFreshExprMVarAt lctx' dIntro.localInstances dIntro.type
-        .syntheticOpaque dIntro.userName
-      mIntro.assign mClean
-      return mClean.mvarId!
-    else
-      return (← mvarId.replaceLocalDecl d.fvarId ty' eq).mvarId
+    return ← applyCarveToDecl mvarId d ty' eq inGrind
   let tgt ← instantiateMVars (← mvarId.getType)
   if let some (tgt', eq) ← carveExprAtSub tgt subExpr subList then
     return ← mvarId.replaceTargetEq tgt' eq
-  for d in lctx do
-    if d.isImplementationDetail then continue
-    let ty ← instantiateMVars d.type
-    if let some (ty', eq) ← carveExprAtSub ty subExpr subList then
-      if inGrind then
-        let pf' ← mkEqMP eq d.toExpr
-        let mAssert ← mvarId.assert d.userName ty' pf'
-        let (_, mIntro) ← mAssert.intro1P
-        let dIntro ← mIntro.getDecl
-        let lctx' := dIntro.lctx.setKind d.fvarId .implDetail
-        let mClean ← mkFreshExprMVarAt lctx' dIntro.localInstances dIntro.type
-          .syntheticOpaque dIntro.userName
-        mIntro.assign mClean
-        return mClean.mvarId!
-      else
-        return (← mvarId.replaceLocalDecl d.fvarId ty' eq).mvarId
+  let decls := lctxNonImplDecls lctx
+  let rec goDecls (i : Nat) : MetaM (Option MVarId) := do
+    if h : i < decls.size then
+      let d := decls[i]
+      let ty ← instantiateMVars d.type
+      if let some (ty', eq) ← carveExprAtSub ty subExpr subList then
+        return some (← applyCarveToDecl mvarId d ty' eq inGrind)
+      goDecls (i + 1)
+    else return none
+  if let some m' ← goDecls 0 then
+    return m'
   throwError "fcarve: no `ArrSet` containing `{subExpr}` found in target or hypotheses"
+
+private def findCarvePairIndices (atoms : Array Lean.Expr) (subExpr remExpr : Lean.Expr) :
+    Option (Nat × Nat) :=
+  let rec go (i : Nat) (iSub? iRem? : Option Nat) : Option (Nat × Nat) :=
+    if h : i < atoms.size then
+      let a := atoms[i]
+      let (iSub?', iRem?') :=
+        if a.isAppOfArity ``ArrSet 3 then
+          let aTags := a.getArg! 1
+          if iSub?.isNone && aTags == subExpr then (some i, iRem?)
+          else if iRem?.isNone && aTags == remExpr then (iSub?, some i)
+          else (iSub?, iRem?)
+        else (iSub?, iRem?)
+      go (i + 1) iSub?' iRem?'
+    else match iSub?, iRem? with
+      | some iSub, some iRem => if iSub == iRem then none else some (iSub, iRem)
+      | _, _ => none
+  go 0 none none
+
+private def collectOtherAtomsOrder (atoms : Array Lean.Expr) (iSub iRem : Nat) :
+    Array Lean.Expr × Array Nat :=
+  let rec go (idx : Nat) (others : Array Lean.Expr) (restOrd : Array Nat) :
+      Array Lean.Expr × Array Nat :=
+    if h : idx < atoms.size then
+      if idx == iSub || idx == iRem then go (idx + 1) others restOrd
+      else go (idx + 1) (others.push atoms[idx]) (restOrd.push idx)
+    else (others, #[iSub, iRem] ++ restOrd)
+  go 0 #[] #[]
+
+private def mergeOneCarve (curPf asExpr subExpr remExpr : Lean.Expr) :
+    FC.GrindContextM (Option Lean.Expr) := do
+  let dTy ← FC.withCtx do return (← instantiateMVars (← inferType curPf)).headBeta
+  let some (pred, mem) ← FC.withCtx (FC.spatialView? dTy) | return none
+  let sc ← FC.ensureSC (← FC.withCtx (inferType mem))
+  let (atoms0, hCanon) ← FC.withCtx (sc.toCanon pred)
+  let some (asList, subList) ← FC.withCtx do
+      let some a ← evalTagList? asExpr | return none
+      let some s ← evalTagList? subExpr | return none
+      return some (a, s)
+    | return none
+  let remList := asList.filter (!tagListContains subList ·)
+  let some (iSub, iRem) := findCarvePairIndices atoms0 subExpr remExpr | return none
+  let subAtom := atoms0[iSub]!
+  let remAtom := atoms0[iRem]!
+  let hOut := subAtom.getArg! 0
+  let vsOut := subAtom.getArg! 2
+  let hRem := remAtom.getArg! 0
+  let vsRem := remAtom.getArg! 2
+  let some (vsFinal, eqMerge, hyps) ← FC.withCtx do
+      let some hsub ← tryMkDecideProof (← mkSubsetProp subExpr asExpr) | return none
+      let some hnd_as ← tryMkDecideProof (← mkNodupProp asExpr) | return none
+      let some hnd_sub ← tryMkDecideProof (← mkNodupProp subExpr) | return none
+      buildArrSetMergePf? hOut subExpr vsOut hRem remExpr vsRem asExpr subList remList
+        hsub hnd_as hnd_sub
+    | return none
+  let blocked ← if hyps.isEmpty then pure #[] else FC.dischargeRuleHyps hyps
+  unless blocked.isEmpty do return none
+  let mergedAtom := mkApp3 (mkConst ``ArrSet) hOut asExpr vsFinal
+  let (others, order) := collectOtherAtomsOrder atoms0 iSub iRem
+  let pfNext ← FC.withCtx do
+    let hPerm ← sc.permute atoms0 order
+    let pf0 ← FC.castHeap curPf (← FC.pTrans hCanon hPerm) mem
+    if others.isEmpty then
+      FC.castHeap pf0 (some eqMerge) mem
+    else
+      let hSplit ← FC.pSymm (← sc.appendCanon #[subAtom, remAtom] others)
+      let pfa ← FC.castHeap pf0 hSplit mem
+      let hSep ← sc.congrSep (sc.mkSep subAtom remAtom)
+        (sc.canon others) (some eqMerge) none
+      let pf1 ← FC.castHeap pfa hSep mem
+      let (_, hJoin) ← sc.toCanon (sc.mkSep mergedAtom (sc.canon others))
+      FC.castHeap pf1 hJoin mem
+  return some pfNext
 
 private def postHeapArrSetMergeFallback (hProof : Lean.Expr)
     (carves : Array (Lean.Expr × Lean.Expr × Lean.Expr)) :
     FC.GrindContextM (Option (Lean.Expr × Lean.Expr)) := do
   if carves.isEmpty then return none
-  let mut curPf := hProof
-  let mut changed := false
-  for (asExpr, subExpr, remExpr) in carves do
-    let dTy ← FC.withCtx do return (← instantiateMVars (← inferType curPf)).headBeta
-    let some (pred, mem) ← FC.withCtx (FC.spatialView? dTy) | break
-    let sc ← FC.ensureSC (← FC.withCtx (inferType mem))
-    let (atoms0, hCanon) ← FC.withCtx (sc.toCanon pred)
-    let some asList ← FC.withCtx (evalTagList? asExpr) | continue
-    let some subList ← FC.withCtx (evalTagList? subExpr) | continue
-    let remList := asList.filter (!tagListContains subList ·)
-    let mut iSub? : Option Nat := none
-    let mut iRem? : Option Nat := none
-    for i in [:atoms0.size] do
-      let a := atoms0[i]!
-      if a.isAppOfArity ``ArrSet 3 then
-        let aTags := a.getArg! 1
-        if iSub?.isNone && aTags == subExpr then
-          iSub? := some i
-        else if iRem?.isNone && aTags == remExpr then
-          iRem? := some i
-    let (some iSub, some iRem) := (iSub?, iRem?) | continue
-    if iSub == iRem then continue
-    let some hsub ← FC.withCtx (tryMkDecideProof (← mkSubsetProp subExpr asExpr)) | continue
-    let some hnd_as ← FC.withCtx (tryMkDecideProof (← mkNodupProp asExpr)) | continue
-    let some hnd_sub ← FC.withCtx (tryMkDecideProof (← mkNodupProp subExpr)) | continue
-    let subAtom := atoms0[iSub]!
-    let remAtom := atoms0[iRem]!
-    let hOut := subAtom.getArg! 0
-    let vsOut := subAtom.getArg! 2
-    let hRem := remAtom.getArg! 0
-    let vsRem := remAtom.getArg! 2
-    let some (vsFinal, eqMerge, hyps) ← FC.withCtx <|
-      buildArrSetMergePf? hOut subExpr vsOut hRem remExpr vsRem asExpr subList remList
-        hsub hnd_as hnd_sub
-      | continue
-    let blocked ← if hyps.isEmpty then pure #[] else FC.dischargeRuleHyps hyps
-    unless blocked.isEmpty do continue
-    let mergedAtom := mkApp3 (mkConst ``ArrSet) hOut asExpr vsFinal
-    let others := (List.range atoms0.size).toArray.filterMap fun idx =>
-      if idx == iSub || idx == iRem then none else some atoms0[idx]!
-    let order := #[iSub, iRem] ++ (List.range atoms0.size).toArray.filter
-      (fun idx => idx != iSub && idx != iRem)
-    let pfNext ← FC.withCtx do
-      let hPerm ← sc.permute atoms0 order
-      let pf0 ← FC.castHeap curPf (← FC.pTrans hCanon hPerm) mem
-      if others.isEmpty then
-        FC.castHeap pf0 (some eqMerge) mem
+  let rec goCarves (i : Nat) (curPf : Lean.Expr) (changed : Bool) :
+      FC.GrindContextM (Lean.Expr × Bool) := do
+    if h : i < carves.size then
+      let (asExpr, subExpr, remExpr) := carves[i]
+      if let some pfNext ← mergeOneCarve curPf asExpr subExpr remExpr then
+        goCarves (i + 1) pfNext true
       else
-        let hSplit ← FC.pSymm (← sc.appendCanon #[subAtom, remAtom] others)
-        let pfa ← FC.castHeap pf0 hSplit mem
-        let hSep ← sc.congrSep (sc.mkSep subAtom remAtom)
-          (sc.canon others) (some eqMerge) none
-        let pf1 ← FC.castHeap pfa hSep mem
-        let (_, hJoin) ← sc.toCanon (sc.mkSep mergedAtom (sc.canon others))
-        FC.castHeap pf1 hJoin mem
-    curPf := pfNext
-    changed := true
+        goCarves (i + 1) curPf changed
+    else
+      return (curPf, changed)
+  let (curPf, changed) ← goCarves 0 hProof false
   if !changed then return none
-  let pfFinal ← FC.withCtx (instantiateMVars curPf)
-  let ty' ← FC.withCtx do return (← instantiateMVars (← inferType pfFinal)).headBeta
-  return some (pfFinal, ty')
+  FC.withCtx do
+    let pfFinal ← instantiateMVars curPf
+    let ty' := (← instantiateMVars (← inferType pfFinal)).headBeta
+    return some (pfFinal, ty')
 
 private def reduceArrValsGetSide? (e : Lean.Expr) : MetaM (Option (Lean.Expr × Lean.Expr)) := do
   let some (v, tagE) := unwrapArrValsGet? e | return none
@@ -1090,36 +1175,34 @@ syntax (name := grindFcarveList) "fcarve " "[" term,* "]" (" at " ident)? : grin
 /-- Carve tags required by `tgtSpec` out of `ArrSet h as vs` (`sym =>` mode). -/
 syntax (name := grindFcarveFor) "fcarve " "for " term (" at " ident)? : grind
 
+/-- Core handler shared by `fcarve` and `sym => fcarve` tactic elaborators. -/
+private def runFcarveElab (mvarId : MVarId) (stxTerm : Term) (isList : Bool)
+    (hyp? : Option Ident) (inGrind : Bool) : TermElabM MVarId := do
+  let (subExpr, subList) ← mvarId.withContext (resolveCarveSubExpr stxTerm isList)
+  runFcarveCore mvarId subExpr subList hyp? inGrind
+
 @[tactic tacFcarveList] def evalTacFcarveList : Tactic := fun stx => do
   let `(tactic| fcarve [$ts,*] $[at $h?]?) := stx | throwUnsupportedSyntax
   let listStx : Term ← `([$ts,*])
-  let g ← getMainGoal
-  let (subExpr, subList) ← g.withContext (resolveCarveSubExpr listStx true)
-  let g' ← runFcarveCore g subExpr subList h? false
-  replaceMainGoal [g']
+  replaceMainGoal [← runFcarveElab (← getMainGoal) listStx true h? false]
 
 @[tactic tacFcarveFor] def evalTacFcarveFor : Tactic := fun stx => do
   let `(tactic| fcarve for $spec $[at $h?]?) := stx | throwUnsupportedSyntax
-  let g ← getMainGoal
-  let (subExpr, subList) ← g.withContext (resolveCarveSubExpr spec false)
-  let g' ← runFcarveCore g subExpr subList h? false
-  replaceMainGoal [g']
+  replaceMainGoal [← runFcarveElab (← getMainGoal) spec false h? false]
 
 @[grind_tactic grindFcarveList] def evalGrindFcarveList :
     Lean.Elab.Tactic.Grind.GrindTactic := fun stx => do
   let `(grind| fcarve [$ts,*] $[at $h?]?) := stx | throwUnsupportedSyntax
   let listStx : Term ← `([$ts,*])
   let g ← Lean.Elab.Tactic.Grind.getMainGoal
-  let (subExpr, subList) ← g.mvarId.withContext (resolveCarveSubExpr listStx true)
-  let m' ← runFcarveCore g.mvarId subExpr subList h? true
+  let m' ← runFcarveElab g.mvarId listStx true h? true
   Lean.Elab.Tactic.Grind.replaceMainGoal [{ g with mvarId := m' }]
 
 @[grind_tactic grindFcarveFor] def evalGrindFcarveFor :
     Lean.Elab.Tactic.Grind.GrindTactic := fun stx => do
   let `(grind| fcarve for $spec $[at $h?]?) := stx | throwUnsupportedSyntax
   let g ← Lean.Elab.Tactic.Grind.getMainGoal
-  let (subExpr, subList) ← g.mvarId.withContext (resolveCarveSubExpr spec false)
-  let m' ← runFcarveCore g.mvarId subExpr subList h? true
+  let m' ← runFcarveElab g.mvarId spec false h? true
   Lean.Elab.Tactic.Grind.replaceMainGoal [{ g with mvarId := m' }]
 
 end
@@ -1199,49 +1282,171 @@ public theorem ArrSet.sepL_pred_eq (sepL' : List (Mem 64 → Prop) → Mem 64 �
 
 public meta section
 
-open Lean Elab Command in
+section
+open Lean Meta Elab Command
+
+private def mkListTyExpr (α : Lean.Expr) : Lean.Expr :=
+  mkApp (mkConst ``List [.zero]) α
+
+/-- Build `arrSetLens`, `arrSet_eq_wsAt`, `wsAt_eq_arrSet`, and `arrSetLens_congr_hdr`
+directly in `MetaM` without syntax quotations to minimize exported `Lean.IR` bloat. -/
+private def addArrSetLensDecls (ns : Name) : MetaM Unit := do
+  let env ← getEnv
+  let nLens := mkPrivateName env (ns ++ `arrSetLens)
+  let nEqWs := mkPrivateName env (ns ++ `arrSet_eq_wsAt)
+  let nWsEq := mkPrivateName env (ns ++ `wsAt_eq_arrSet)
+  let nCongr := mkPrivateName env (ns ++ `arrSetLens_congr_hdr)
+  let lvl2 : Level := .succ .one
+  let fullHdr := mkConst ``FullHdr
+  let tagTy := mkConst ``ArrayFieldTag
+  let arrVals := mkConst ``ArrVals
+  let listTag := mkListTyExpr tagTy
+  let listTy := mkConst ``List [.zero]
+  let listVal (e : Lean.Expr) :=
+    mkApp listTy (mkApp (mkConst ``LeanQbe.T.Val) (mkApp (mkConst ``ArrayFieldTag.elemTy) e))
+  let mem64 := mkApp (mkConst ``Mem) (mkNatLit 64)
+  let predTy := Lean.Expr.forallE `m mem64 (Lean.Expr.sort .zero) .default
+  let listPred := mkListTyExpr predTy
+  let lensTy := mkApp2 (mkConst `LeanQbe.T.FC.Ext.SetLens [.zero, .zero, .zero]) tagTy arrVals
+  let lensCtor := mkConst `LeanQbe.T.FC.Ext.SetLens.mk [.zero, .zero, .zero]
+  let toSL := mkConst `LeanQbe.T.FC.Ext.SetLens.toStateLens [.zero, .zero, .zero]
+  let wsAt := mkConst `LeanQbe.T.FC.Ext.Ws.At [.zero, .zero]
+  let wsSepL := mkConst `LeanQbe.T.FC.Ext.Ws.sepL
+  let nodupFn := mkConst ``List.Nodup [.zero]
+  let lensVal := Lean.Expr.lam `a tagTy (listVal (.bvar 0)) .default
+  let getFn := mkConst ``ArrVals.get
+  let setFn := mkConst ``ArrVals.set
+  let selfPf := mkConst ``ArrVals.get_set_self_get
+  let nePf :=
+    Lean.Expr.lam `vs arrVals
+      (Lean.Expr.lam `a tagTy
+        (Lean.Expr.lam `b tagTy
+          (Lean.Expr.lam `v (listVal (.bvar 1))
+            (Lean.Expr.lam `hne (mkApp3 (mkConst ``Ne [.one]) tagTy (.bvar 1) (.bvar 2))
+              (mkApp5 (mkConst ``ArrVals.get_set_ne_get)
+                (.bvar 4) (.bvar 3) (.bvar 2) (.bvar 0) (.bvar 1))
+              .default)
+            .default)
+          .default)
+        .default)
+      .default
+  let mkLensBody (as hnd predE : Lean.Expr) :=
+    mkAppN lensCtor #[tagTy, arrVals, as, hnd, lensVal, getFn, setFn, predE, selfPf, nePf]
+  let lensType :=
+    Lean.Expr.forallE `h fullHdr
+      (Lean.Expr.forallE `as listTag
+        (Lean.Expr.forallE `hnd (mkApp2 nodupFn tagTy (.bvar 0)) lensTy .default)
+        .default)
+      .default
+  let lensValExpr :=
+    Lean.Expr.lam `h fullHdr
+      (Lean.Expr.lam `as listTag
+        (Lean.Expr.lam `hnd (mkApp2 nodupFn tagTy (.bvar 0))
+          (mkLensBody (.bvar 1) (.bvar 0) (mkApp (mkConst ``ArrSet.pred) (.bvar 2)))
+          .default)
+        .default)
+      .default
+  addAndCompile (.defnDecl {
+    name := nLens, levelParams := [], type := lensType, value := lensValExpr,
+    hints := .abbrev, safety := .safe
+  })
+  setReducibleAttribute nLens
+  let hnilPf :=
+    mkApp2 (mkConst ``Eq.refl [.one]) predTy
+      (mkApp wsSepL (mkApp (mkConst ``List.nil [.zero]) predTy))
+  let hconsPf :=
+    Lean.Expr.lam `p predTy
+      (Lean.Expr.lam `ps listPred
+        (mkApp2 (mkConst ``Eq.refl [.one]) predTy
+          (mkApp wsSepL (mkApp3 (mkConst ``List.cons [.zero]) predTy (.bvar 1) (.bvar 0))))
+        .default)
+      .default
+  let mkBridgeTy (mkEqBody : Lean.Expr → Lean.Expr → Lean.Expr) :=
+    Lean.Expr.forallE `h fullHdr
+      (Lean.Expr.forallE `as listTag
+        (Lean.Expr.forallE `hnd (mkApp2 nodupFn tagTy (.bvar 0))
+          (Lean.Expr.forallE `vs arrVals
+            (let arrE := mkApp3 (mkConst ``ArrSet) (.bvar 3) (.bvar 2) (.bvar 0)
+             let sl :=
+               mkApp3 toSL tagTy arrVals (mkApp3 (mkConst nLens) (.bvar 3) (.bvar 2) (.bvar 1))
+             let wsE := mkApp4 wsAt tagTy arrVals sl (.bvar 0)
+             mkEqBody arrE wsE)
+            .default)
+          .default)
+        .default)
+      .default
+  let mkBridgeLam (body : Lean.Expr) :=
+    Lean.Expr.lam `h fullHdr
+      (Lean.Expr.lam `as listTag
+        (Lean.Expr.lam `hnd (mkApp2 nodupFn tagTy (.bvar 0))
+          (Lean.Expr.lam `vs arrVals body .default)
+          .default)
+        .default)
+      .default
+  let eqWsVal :=
+    mkBridgeLam
+      (mkApp6 (mkConst ``ArrSet.sepL_pred_eq) wsSepL hnilPf hconsPf (.bvar 3) (.bvar 2) (.bvar 0))
+  addDecl (.thmDecl {
+    name := nEqWs, levelParams := [],
+    type := mkBridgeTy (fun arrE wsE => mkApp3 (mkConst ``Eq [.one]) predTy arrE wsE),
+    value := eqWsVal
+  })
+  let wsEqVal :=
+    mkBridgeLam
+      (let arrE := mkApp3 (mkConst ``ArrSet) (.bvar 3) (.bvar 2) (.bvar 0)
+       let sl :=
+         mkApp3 toSL tagTy arrVals (mkApp3 (mkConst nLens) (.bvar 3) (.bvar 2) (.bvar 1))
+       let wsE := mkApp4 wsAt tagTy arrVals sl (.bvar 0)
+       mkApp4 (mkConst ``Eq.symm [.one]) predTy arrE wsE
+         (mkApp4 (mkConst nEqWs) (.bvar 3) (.bvar 2) (.bvar 1) (.bvar 0)))
+  addDecl (.thmDecl {
+    name := nWsEq, levelParams := [],
+    type := mkBridgeTy (fun arrE wsE => mkApp3 (mkConst ``Eq [.one]) predTy wsE arrE),
+    value := wsEqVal
+  })
+  let arrPredTy :=
+    Lean.Expr.forallE `a tagTy (Lean.Expr.forallE `xs (listVal (.bvar 0)) predTy .default) .default
+  let congrType :=
+    Lean.Expr.forallE `h fullHdr
+      (Lean.Expr.forallE `h' fullHdr
+        (Lean.Expr.forallE `hc (mkApp2 (mkConst ``FullHdr.CfgEq) (.bvar 1) (.bvar 0))
+          (Lean.Expr.forallE `as listTag
+            (Lean.Expr.forallE `hnd (mkApp2 nodupFn tagTy (.bvar 0))
+              (mkApp3 (mkConst ``Eq [lvl2]) lensTy
+                (mkApp3 (mkConst nLens) (.bvar 3) (.bvar 1) (.bvar 0))
+                (mkApp3 (mkConst nLens) (.bvar 4) (.bvar 1) (.bvar 0)))
+              .default)
+            .default)
+          .default)
+        .implicit)
+      .implicit
+  let congrVal :=
+    Lean.Expr.lam `h fullHdr
+      (Lean.Expr.lam `h' fullHdr
+        (Lean.Expr.lam `hc (mkApp2 (mkConst ``FullHdr.CfgEq) (.bvar 1) (.bvar 0))
+          (Lean.Expr.lam `as listTag
+            (Lean.Expr.lam `hnd (mkApp2 nodupFn tagTy (.bvar 0))
+              (let fn :=
+                 Lean.Expr.lam `p arrPredTy (mkLensBody (.bvar 2) (.bvar 1) (.bvar 0)) .default
+               let hp := mkApp3 (mkConst ``ArrSet.pred_congr_hdr) (.bvar 4) (.bvar 3) (.bvar 2)
+               mkApp6 (mkConst ``congrArg [.one, lvl2]) arrPredTy lensTy
+                 (mkApp (mkConst ``ArrSet.pred) (.bvar 3))
+                 (mkApp (mkConst ``ArrSet.pred) (.bvar 4))
+                 fn hp)
+              .default)
+            .default)
+          .default)
+        .implicit)
+      .implicit
+  addDecl (.thmDecl { name := nCongr, levelParams := [], type := congrType, value := congrVal })
 /-- Emit local `arrSetLens` (`SetLens ArrayFieldTag ArrVals`) and `Ws.At` ↔ `ArrSet` bridges in
 any proof module that privately imports `LeanQbe.T.Logic.FrameCalcExt.StateLens` (kept private so
 `StateLens`'s `"slice"` syntax token never pollutes unrelated downstream modules). -/
 elab "c0_arr_set_lens!" : command => do
-  let idLens := mkIdent `arrSetLens
-  let idEqWs := mkIdent `arrSet_eq_wsAt
-  let idWsEq := mkIdent `wsAt_eq_arrSet
-  let idCongr := mkIdent `arrSetLens_congr_hdr
-  elabCommand (← `(command|
-    @[reducible] private def $idLens (h : LeanQbe.T.Examples.Kissat.Spec.FullHdr)
-        (as : List LeanQbe.T.Examples.Kissat.Spec.ArrayFieldTag) (hnd : as.Nodup) :
-        LeanQbe.T.FC.Ext.SetLens
-          LeanQbe.T.Examples.Kissat.Spec.ArrayFieldTag
-          LeanQbe.T.Examples.Kissat.Spec.ArrVals :=
-      { tags := as, nodup := hnd, Val := fun a => List (LeanQbe.T.Val a.elemTy),
-        get := LeanQbe.T.Examples.Kissat.Spec.ArrVals.get,
-        set := LeanQbe.T.Examples.Kissat.Spec.ArrVals.set,
-        pred := LeanQbe.T.Examples.Kissat.Spec.ArrSet.pred h,
-        get_set_self := LeanQbe.T.Examples.Kissat.Spec.ArrVals.get_set_self_get,
-        get_set_ne := fun vs _ _ v hne =>
-          LeanQbe.T.Examples.Kissat.Spec.ArrVals.get_set_ne_get vs hne v }))
-  elabCommand (← `(command|
-    private theorem $idEqWs (h : LeanQbe.T.Examples.Kissat.Spec.FullHdr)
-        (as : List LeanQbe.T.Examples.Kissat.Spec.ArrayFieldTag) (hnd : as.Nodup)
-        (vs : LeanQbe.T.Examples.Kissat.Spec.ArrVals) :
-        LeanQbe.T.Examples.Kissat.Spec.ArrSet h as vs =
-          LeanQbe.T.FC.Ext.Ws.At ($idLens h as hnd).toStateLens vs :=
-      LeanQbe.T.Examples.Kissat.Spec.ArrSet.sepL_pred_eq
-        LeanQbe.T.FC.Ext.Ws.sepL rfl (fun _ _ => rfl) h as vs))
-  elabCommand (← `(command|
-    private theorem $idWsEq (h : LeanQbe.T.Examples.Kissat.Spec.FullHdr)
-        (as : List LeanQbe.T.Examples.Kissat.Spec.ArrayFieldTag) (hnd : as.Nodup)
-        (vs : LeanQbe.T.Examples.Kissat.Spec.ArrVals) :
-        LeanQbe.T.FC.Ext.Ws.At ($idLens h as hnd).toStateLens vs =
-          LeanQbe.T.Examples.Kissat.Spec.ArrSet h as vs :=
-      ($idEqWs h as hnd vs).symm))
-  elabCommand (← `(command|
-    private theorem $idCongr {h h' : LeanQbe.T.Examples.Kissat.Spec.FullHdr}
-        (hc : h.CfgEq h') (as : List LeanQbe.T.Examples.Kissat.Spec.ArrayFieldTag)
-        (hnd : as.Nodup) : $idLens h' as hnd = $idLens h as hnd := by
-      unfold $idLens
-      rw [LeanQbe.T.Examples.Kissat.Spec.ArrSet.pred_congr_hdr hc]))
+  let ns ← getCurrNamespace
+  liftTermElabM (addArrSetLensDecls ns)
+
+end
 
 end
 
