@@ -296,10 +296,6 @@ def qMulWbResult : QCombModule MulWbResultIn.qtype (.bits 32) :=
   mkCombE "mul_wb_result" fun x =>
     mulWbResultCore (quartz| x.op) (quartz| x.mulLow) (quartz| x.mulHH)
 
-def qDivRegs : QSeqModule DivRegsIn.qtype DivRegsState.qtype DivRegsOut.qtype :=
-  mkSeq "div_regs" (quartz|
-    fn step_div_regs (arg) := $stepDivRegs(arg.1, arg.2))
-
 def qMulDiv : QSeqModule MulDivIn.qtype MulDivState.qtype MulDivOut.qtype :=
   mkSeq "mul_div" (quartz|
     fn step_mul_div (arg : .pair MulDivState.qtype MulDivIn.qtype) :
@@ -315,7 +311,6 @@ theorem mulDiv_layout_checks :
   decide
 
 theorem qMulWbResult_wf : qMulWbResult.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
-theorem qDivRegs_wf : qDivRegs.Wf := QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 theorem qMulDiv_wf : qMulDiv.Wf := QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 
 end

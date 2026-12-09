@@ -70,6 +70,31 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreBridge
 
 /-! ## 1. Whole-Chip `11,548`-FF Formal Multi-Cycle Trace Equivalence -/
 
+set_option maxRecDepth 200000 in
+/-- Direct denotational equation for `qBaochip1x.stepFn`. -/
+theorem qBaochip1x_stepFn_eq (st : Baochip1xState.interp) (inp : Baochip1xIn.interp) :
+    qBaochip1x.stepFn st inp =
+      (baochip1xCoreStepFn QType.interp QType.interpFn).interp
+        (st, (ClockTicks5.allActive, inp)) := by
+  dsimp only [QSeqModule.stepFn, qBaochip1x, mkSeq]
+  rw [FastWf.bindQFns_interp]
+  rfl
+
+set_option maxRecDepth 200000 in
+/-- **Functional transparency of `qBaochip1xSiliconWrap` (`<= std3`):**
+At `testSe = 0#1` and `ClockTicks5.allActive`, the 5-clock-domain silicon wrapper reduces
+identically to `qBaochip1x.stepFn`. -/
+theorem qBaochip1xSiliconWrap_functional_transparent
+    (st : Baochip1xState.interp) (inp : Baochip1xIn.interp) :
+    qBaochip1xSiliconWrap.stepFn st (ClockTicks5.allActive, 0#1, inp, ()) =
+      qBaochip1x.stepFn st inp := by
+  dsimp only [QSeqModule.stepFn, qBaochip1xSiliconWrap, qBaochip1x, mkSeq]
+  rw [FastWf.bindQFns_interp, FastWf.bindQFns_interp]
+  dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QPath.get, QType.structGetAt]
+  generalize (baochip1xCoreStepFn QType.interp QType.interpFn).interp
+    (st, (ClockTicks5.allActive, inp)) = res
+  rfl
+
 /-- Exact `11,548`-FF state size & zero-padding witness for `Baochip1xState`. -/
 theorem baochip1x_state_hasNoPadding :
     Baochip1xState.size = 11548 ∧ Baochip1xState.hasNoPadding = true :=
@@ -186,5 +211,10 @@ abbrev qBaochip1x_sram_wrappers_functional_transparent :=
 
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit
+
+namespace LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x
+export LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit
+  (qBaochip1x_stepFn_eq qBaochip1xSiliconWrap_functional_transparent)
+end LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x
 
 end

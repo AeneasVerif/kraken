@@ -15,8 +15,8 @@ LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x LeanQbe.T.Examples.Quartz.Bao1x.A
 LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x.baochip1xCoreStepFn_wf
 LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x.qBaochip1x_wf
 LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x.qBaochip1xSiliconWrap_wf
-LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x.qBaochip1x_stepFn_eq
-LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x.qBaochip1xSiliconWrap_functional_transparent
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit.qBaochip1x_stepFn_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit.qBaochip1xSiliconWrap_functional_transparent
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit.baochip1x_state_hasNoPadding
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit.qBaochip1x_exists_related_quartzInit
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit.qBaochip1xSiliconWrap_traceEquiv_of_singleStep

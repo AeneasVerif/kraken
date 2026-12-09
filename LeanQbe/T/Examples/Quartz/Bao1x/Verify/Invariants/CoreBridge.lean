@@ -201,6 +201,75 @@ def absIsa (st : CpuAclkState.interp) (mem : PhysMem) : ArchState :=
 
 /-! ## 3. Whole-Core Debug Decoupling & Per-Domain Quiescence -/
 
+/-- Compositional `stepFn` equation decomposing `qVexRiscvCore.stepFn` cleanly into the
+`4` tick-free domain steppers (`stepCpuAclk`, `stepDebugAclk`, `stepJtagTckPos`, `stepJtagTckNeg`).
+-/
+theorem qVexRiscvCore_stepFn_eq
+    (st : VexCoreState.interp) (inp : VexCoreIn.interp) :
+    let (cpuSt, dbgSt, tckPosSt, tckNegSt, ()) := st
+    let (ticks, rst, debugReset, resetVec, extIrq, jtag, ibusRsp, dbusAxi, sramRd, ()) := inp
+    let (tickTckPos, tickTckNeg, tickAclkPos, ()) := ticks
+    let dbgMoore := combEval Debug.debugAclkMooreOut dbgSt
+    let cpuOut   := combEval stepCpuAclk (cpuSt, (rst, resetVec, extIrq, ibusRsp, dbusAxi, sramRd,
+      dbgMoore, tckNegSt.1, ()))
+    let (cpuNext, coreOut, dbgTap, decStuck, decFiring, ()) := cpuOut
+    let dbgAclkNext := (combEval Debug.stepDebugAclk (dbgSt, (rst, debugReset, tckPosSt.2.1,
+      dbgTap, decStuck, decFiring, ()))).1
+    let tckPosNext  := combEval Debug.stepJtagTckPos (tckPosSt, (jtag, dbgMoore.2.2.2.2.2.1, ()))
+    let tckNegNext  := combEval Debug.stepJtagTckNeg (tckNegSt, (tckPosSt.1, ()))
+    qVexRiscvCore.stepFn st inp =
+      (( (if tickAclkPos != 0#1 then cpuNext    else cpuSt)
+       , (if tickAclkPos != 0#1 then dbgAclkNext else dbgSt)
+       , (if tickTckPos  != 0#1 then tckPosNext  else tckPosSt)
+       , (if tickTckNeg  != 0#1 then tckNegNext  else tckNegSt)
+       , ()), coreOut) := by
+  rcases st with ⟨cpuSt, dbgSt, tckPosSt, tckNegSt, ⟨⟩⟩
+  rcases inp with ⟨⟨tickTckPos, tickTckNeg, tickAclkPos, ⟨⟩⟩, rst, debugReset, resetVec, extIrq,
+    jtag, ibusRsp, dbusAxi, sramRd, ⟨⟩⟩
+  dsimp only [QSeqModule.stepFn, qVexRiscvCore, mkSeq, combEval]
+  rw [FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp,
+      FastWf.bindQFns_interp, FastWf.bindQFns_interp]
+  rfl
+
+/-- Per-domain quiescence: when `tickAclkPos = 0`, both `cpuAclk` (`4,213` FF) and `debugAclk`
+  (`327`
+  FF) hold state. -/
+theorem qVexRiscvCore_aclk_quiescent
+    (st : VexCoreState.interp) (inp : VexCoreIn.interp)
+    (hNoAclk : inp.1.2.2.1 = 0#1) :
+    (qVexRiscvCore.stepFn st inp).1.1 = st.1 ∧
+    (qVexRiscvCore.stepFn st inp).1.2.1 = st.2.1 := by
+  rcases st with ⟨cpuSt, dbgSt, tckPosSt, tckNegSt, ⟨⟩⟩
+  rcases inp with ⟨⟨tickTckPos, tickTckNeg, tickAclkPos, ⟨⟩⟩, rst, debugReset, resetVec, extIrq,
+    jtag, ibusRsp, dbusAxi, sramRd, ⟨⟩⟩
+  dsimp only at hNoAclk
+  subst hNoAclk
+  have h := qVexRiscvCore_stepFn_eq (cpuSt, dbgSt, tckPosSt, tckNegSt, ())
+              ((tickTckPos, tickTckNeg, 0#1, ()), rst, debugReset, resetVec, extIrq, jtag, ibusRsp,
+                dbusAxi, sramRd, ())
+  simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte] at h
+  rw [h]
+  exact ⟨rfl, rfl⟩
+
+/-- Per-domain quiescence: when `tickTckPos = 0 ∧ tickTckNeg = 0`, both `jtagTckPos` (`84` FF) and
+  `jtagTckNeg` (`1` FF) hold state. -/
+theorem qVexRiscvCore_tck_quiescent
+    (st : VexCoreState.interp) (inp : VexCoreIn.interp)
+    (hNoTckPos : inp.1.1 = 0#1) (hNoTckNeg : inp.1.2.1 = 0#1) :
+    (qVexRiscvCore.stepFn st inp).1.2.2.1 = st.2.2.1 ∧
+    (qVexRiscvCore.stepFn st inp).1.2.2.2.1 = st.2.2.2.1 := by
+  rcases st with ⟨cpuSt, dbgSt, tckPosSt, tckNegSt, ⟨⟩⟩
+  rcases inp with ⟨⟨tickTckPos, tickTckNeg, tickAclkPos, ⟨⟩⟩, rst, debugReset, resetVec, extIrq,
+    jtag, ibusRsp, dbusAxi, sramRd, ⟨⟩⟩
+  dsimp only at hNoTckPos hNoTckNeg
+  subst hNoTckPos; subst hNoTckNeg
+  have h := qVexRiscvCore_stepFn_eq (cpuSt, dbgSt, tckPosSt, tckNegSt, ())
+              ((0#1, 0#1, tickAclkPos, ()), rst, debugReset, resetVec, extIrq, jtag, ibusRsp,
+                dbusAxi, sramRd, ())
+  simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte] at h
+  rw [h]
+  exact ⟨rfl, rfl⟩
+
 /-- **Whole-Core Debug Decoupling Theorem on Live `Core.qVexRiscvCore`:**
     Whenever `DebugAclkIdle st.debugAclk`, `tickAclkPos = 1#1`, JTAG CDC `flowCcSrc.target` is
     quiescent (`st.jtagTckPos.flowCcSrc.target = st.debugAclk.jtagAclk.flowCcDst.buf0`), and
@@ -342,5 +411,10 @@ theorem qVexRiscvCore_traceEquiv_of_singleStep
 
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreBridge
+
+namespace LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Core
+export LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreBridge
+  (qVexRiscvCore_stepFn_eq qVexRiscvCore_aclk_quiescent qVexRiscvCore_tck_quiescent)
+end LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Core
 
 end
