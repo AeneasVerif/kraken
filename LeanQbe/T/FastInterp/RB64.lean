@@ -9,6 +9,9 @@ public import LeanQbe.T.FastInterp.RB64.Sem
 public import LeanQbe.T.FastInterp.RB64.Live
 public import LeanQbe.T.FastInterp.RB64.SlotAllocCopyProp
 public import LeanQbe.T.FastInterp.RB64.SlotAlloc
+public import LeanQbe.T.FastInterp.RB64.BlockOptCheck
+public import LeanQbe.T.FastInterp.RB64.OptPasses
+public import LeanQbe.T.FastInterp.RB64.BlockOpt
 public import LeanQbe.T.FastInterp.RB64.ToFI
 public import LeanQbe.T.FastInterp.RB64.Emit
 public import LeanQbe.T.FastInterp.RB64.Compile
@@ -69,6 +72,11 @@ def compileModuleToVM (M : Module) : Except PipelineError CompiledProg :=
     match RB64.compileVM R with
     | .error e => .error (.lower e)
     | .ok cp => .ok cp
+
+/-- Compute legacy `FastInterp` macro-kernel protection masks on an `RB64.Prog` via `Prog.toFI`
+for untrusted `RB64.optProg` / `RB64.optProgPar` (keeps `RB64/` strictly A7-clean). -/
+def fiKernelProt (P : Prog) : Array (Array Bool) × Array Bool :=
+  FastInterp.computeKernelProt P.toFI
 
 /-- Parallel variant of `compileModuleToVM`. -/
 def compileModuleToVMPar (M : Module) (workers : Nat := 24) (threshold : Nat := 16) :
