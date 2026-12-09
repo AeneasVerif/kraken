@@ -1330,7 +1330,7 @@ def encodeModWordFn (f : ModWordFn) : List UInt8 :=
 /-- Kernel-fast `SizedBytes` encoder for one `ModWordOp` (`≤ 5` words for non-const ops). -/
 def encodeModWordOpSized (op : ModWordOp) : SizedBytes :=
   let ws := encodeModWordOpWords op
-  ⟨4 * ws.length, packWordsRev 1 ws.reverse⟩
+  ⟨4 * ws.length, packWordsRev 1 (ws.reverse.map (· &&& 0xFFFFFFFF))⟩
 
 /-- Single pairwise `sbConcat` merge pass (halves list length per pass). -/
 def sbPairPass : List SizedBytes → List SizedBytes
@@ -1349,7 +1349,8 @@ def sbConcatBalancedAux : Nat → List SizedBytes → SizedBytes
 /-- Kernel-fast `O(N log N)` `SizedBytes` encoder for one `ModWordFn`
 (ready for per-module `.olean`-cached `rfl` certs concatenated via `FastEncode.sbConcatList`). -/
 def encodeModWordFnSized (f : ModWordFn) : SizedBytes :=
-  let hdr : SizedBytes := ⟨16, packWordsRev 1 [f.stmts.size, f.outSlot, f.outW, f.inW]⟩
+  let hdr : SizedBytes :=
+    ⟨16, packWordsRev 1 ([f.stmts.size, f.outSlot, f.outW, f.inW].map (· &&& 0xFFFFFFFF))⟩
   sbConcat hdr (sbConcatBalancedAux 20 (f.stmts.toList.map encodeModWordOpSized))
 
 def pushWord32LE (ba : ByteArray) (w : Nat) : ByteArray :=
@@ -1523,6 +1524,154 @@ def parseModWordPkg (bs : List UInt8) : Option ModWordPkg := do
 
 end
 
+public section
+
+private theorem sbConcat_assoc {a b c : SizedBytes}
+    (ha : a.Valid) (hb : b.Valid) (hc : c.Valid) :
+    sbConcat (sbConcat a b) c = sbConcat a (sbConcat b c) := by
+  rw [sbConcat_eq_ofList (sbConcat_valid ha hb) hc,
+    sbConcat_eq_ofList ha (sbConcat_valid hb hc),
+    toList_sbConcat ha hb, toList_sbConcat hb hc, List.append_assoc]
+
+private theorem sbConcat_empty_right {a : SizedBytes} (ha : a.Valid) :
+    sbConcat a sbEmpty = a := by
+  rw [sbConcat_eq_ofList ha sbEmpty_valid, toList_sbEmpty, List.append_nil,
+    SizedBytes.ofList_toList ha]
+
+private theorem sbPairPass_valid : ∀ (xs : List SizedBytes),
+    (∀ x ∈ xs, x.Valid) → ∀ y ∈ sbPairPass xs, y.Valid
+  | [], _, _, hy => nomatch hy
+  | [a], hxs, y, hy => by
+    simp only [sbPairPass, List.mem_singleton] at hy
+    subst hy
+    exact hxs y List.mem_cons_self
+  | a :: b :: rest, hxs, y, hy => by
+    have ha := hxs a (by simp)
+    have hb := hxs b (by simp)
+    rcases List.mem_cons.mp hy with rfl | hy'
+    · exact sbConcat_valid ha hb
+    · exact sbPairPass_valid rest (fun z hz => hxs z (by simp [hz])) y hy'
+
+/-- One pairwise `sbConcat` pass preserves `sbConcatList` on valid chunks (`<= std3`). -/
+theorem sbPairPass_eq_concat : ∀ (xs : List SizedBytes),
+    (∀ x ∈ xs, x.Valid) → sbConcatList (sbPairPass xs) = sbConcatList xs
+  | [], _ => rfl
+  | [_], _ => rfl
+  | a :: b :: rest, hxs => by
+    have ha := hxs a (by simp)
+    have hb := hxs b (by simp)
+    have hrest : ∀ z ∈ rest, z.Valid := fun z hz => hxs z (by simp [hz])
+    dsimp only [sbPairPass, sbConcatList]
+    rw [sbPairPass_eq_concat rest hrest,
+      sbConcat_assoc ha hb (sbConcatList_valid rest hrest)]
+
+/-- Balanced tree concatenation equals linear `sbConcatList` on valid chunks (`<= std3`). -/
+theorem sbConcatBalancedAux_eq_sbConcatList : ∀ (d : Nat) (xs : List SizedBytes),
+    (∀ x ∈ xs, x.Valid) → sbConcatBalancedAux d xs = sbConcatList xs
+  | d, [], _ => by cases d <;> rfl
+  | d, [a], hxs => by
+    have ha := hxs a List.mem_cons_self
+    cases d <;> exact (sbConcat_empty_right ha).symm
+  | 0, _ :: _ :: _, _ => rfl
+  | d + 1, a :: b :: rest, hxs => by
+    dsimp only [sbConcatBalancedAux]
+    rw [sbConcatBalancedAux_eq_sbConcatList d _ (sbPairPass_valid _ hxs),
+      sbPairPass_eq_concat _ hxs]
+
+private theorem packWordsRev_add (acc : Nat) : ∀ (ws : List Nat),
+    packWordsRev acc ws = packWordsRev 0 ws + acc * 2 ^ (32 * ws.length)
+  | [] => by simp [packWordsRev]
+  | w :: ws => by
+    dsimp only [packWordsRev]
+    rw [packWordsRev_add ((acc <<< 32) + w) ws, packWordsRev_add ((0 <<< 32) + w) ws]
+    simp only [Nat.shiftLeft_eq, Nat.zero_mul, Nat.zero_add, List.length_cons,
+      Nat.mul_add, Nat.mul_one, Nat.pow_add, Nat.add_mul, Nat.mul_assoc]
+    rw [Nat.mul_comm (2 ^ 32) (2 ^ (32 * ws.length))]
+    omega
+
+private theorem u8_and_ff (n : Nat) : (UInt8.ofNat (n &&& 0xFF)).toNat = n % 256 := by
+  rw [show (0xFF : Nat) = 2 ^ 8 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod,
+    UInt8.toNat_ofNat', Nat.mod_mod]
+
+private theorem littleEndian_u32LE (w : Nat) :
+    littleEndian (u32LE w) = w &&& 0xFFFFFFFF := by
+  rw [show (0xFFFFFFFF : Nat) = 2 ^ 32 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]
+  simp only [u32LE, littleEndian, u8_and_ff, Nat.shiftRight_eq_div_pow]
+  omega
+
+private theorem u32sLE_length (xs : List Nat) : (u32sLE xs).length = 4 * xs.length := by
+  induction xs with
+  | nil => rfl
+  | cons _ xs ih =>
+    unfold u32sLE at ih ⊢
+    rw [List.flatMap_cons, List.length_append, show (u32LE _).length = 4 from rfl, ih]
+    simp only [List.length_cons]
+    omega
+
+private theorem packWordsRev_zero_masked : ∀ (rev : List Nat),
+    packWordsRev 0 (rev.map (· &&& 0xFFFFFFFF)) = littleEndian (u32sLE rev.reverse)
+  | [] => rfl
+  | w :: rest => by
+    simp only [List.map_cons, packWordsRev, Nat.zero_shiftLeft, Nat.zero_add,
+      packWordsRev_add (w &&& 0xFFFFFFFF), packWordsRev_zero_masked rest,
+      List.reverse_cons, u32sLE, List.flatMap_append, List.flatMap_cons,
+      List.flatMap_nil, List.append_nil, littleEndian_append, littleEndian_u32LE,
+      List.length_map]
+    rw [← show u32sLE rest.reverse = rest.reverse.flatMap u32LE from rfl,
+      u32sLE_length, List.length_reverse,
+      show 8 * (4 * rest.length) = 32 * rest.length by omega,
+      Nat.mul_comm _ (w &&& 0xFFFFFFFF)]
+
+private theorem packWordsRev_masked_eq_ofList (ws : List Nat) :
+    (⟨4 * ws.length, packWordsRev 1 (ws.reverse.map (· &&& 0xFFFFFFFF))⟩ : SizedBytes) =
+      SizedBytes.ofList (u32sLE ws) := by
+  simp only [SizedBytes.ofList, encodeBytes, SizedBytes.mk.injEq, u32sLE_length, true_and]
+  rw [packWordsRev_add 1, packWordsRev_zero_masked, List.reverse_reverse,
+    List.length_map, List.length_reverse, Nat.one_mul,
+    show 32 * ws.length = 8 * (4 * ws.length) by omega]
+
+/-- Unconditional equivalence between `encodeModWordOpSized` and `u32sLE` bytes (`<= std3`). -/
+theorem encodeModWordOpSized_eq_ofList (op : ModWordOp) :
+    encodeModWordOpSized op = SizedBytes.ofList (u32sLE (encodeModWordOpWords op)) :=
+  packWordsRev_masked_eq_ofList (encodeModWordOpWords op)
+
+private theorem sbConcatList_map_encodeModWordOpSized : ∀ (ops : List ModWordOp),
+    sbConcatList (ops.map encodeModWordOpSized) =
+      SizedBytes.ofList (u32sLE (ops.flatMap encodeModWordOpWords))
+  | [] => rfl
+  | op :: rest => by
+    simp only [List.map_cons, sbConcatList, List.flatMap_cons, encodeModWordOpSized_eq_ofList,
+      sbConcatList_map_encodeModWordOpSized rest,
+      sbConcat_eq_ofList (SizedBytes.ofList_valid _) (SizedBytes.ofList_valid _),
+      SizedBytes.toList_ofList, u32sLE, List.flatMap_append]
+
+/-- Unconditional equivalence between `encodeModWordFnSized` and `encodeModWordFn` (`<= std3`). -/
+theorem encodeModWordFnSized_eq_ofList (f : ModWordFn) :
+    encodeModWordFnSized f = SizedBytes.ofList (encodeModWordFn f) := by
+  have hopsValid : ∀ x ∈ f.stmts.toList.map encodeModWordOpSized, x.Valid := by
+    intro x hx
+    rcases List.mem_map.mp hx with ⟨op, _, rfl⟩
+    rw [encodeModWordOpSized_eq_ofList]
+    exact SizedBytes.ofList_valid _
+  have hhdr :
+      (⟨16, packWordsRev 1 ([f.stmts.size, f.outSlot, f.outW, f.inW].map
+        (· &&& 0xFFFFFFFF))⟩ : SizedBytes) =
+      SizedBytes.ofList (u32sLE [f.inW, f.outW, f.outSlot, f.stmts.size]) :=
+    packWordsRev_masked_eq_ofList [f.inW, f.outW, f.outSlot, f.stmts.size]
+  dsimp only [encodeModWordFnSized, encodeModWordFn, encodeModWordFnWords]
+  rw [hhdr, sbConcatBalancedAux_eq_sbConcatList 20 _ hopsValid,
+    sbConcatList_map_encodeModWordOpSized,
+    sbConcat_eq_ofList (SizedBytes.ofList_valid _) (SizedBytes.ofList_valid _),
+    SizedBytes.toList_ofList, SizedBytes.toList_ofList]
+  simp only [u32sLE, List.flatMap_append]
+
+/-- Unconditional `SizedBytes.Valid` certificate for `encodeModWordFnSized` (`<= std3`). -/
+theorem encodeModWordFnSized_valid (f : ModWordFn) : (encodeModWordFnSized f).Valid := by
+  rw [encodeModWordFnSized_eq_ofList]
+  exact SizedBytes.ofList_valid _
+
+end
+
 /-! ## 5. Multi-Call Modular Kernel Self-Tests & Axiom Hygiene (`<= std3`) -/
 
 section SelfTest
@@ -1564,6 +1713,19 @@ private theorem testModFn0_sized_len :
     (encodeModWordFnSized testModFn0).len = (encodeModWordFn testModFn0).length := rfl
 private theorem testModFn0_sized_valid : (encodeModWordFnSized testModFn0).Valid := rfl
 private theorem testModFn2_sized_valid : (encodeModWordFnSized testModFn2).Valid := rfl
+
+private def testModFnLargeField : ModWordFn :=
+  { inW := 2 ^ 32 + 5
+  , outW := 8
+  , stmts := #[.prim (.not (2 ^ 32 + 1) 0)]
+  , outSlot := 2 ^ 33 + 3 }
+
+private theorem testModFnLargeField_sized_valid :
+    (encodeModWordFnSized testModFnLargeField).Valid := rfl
+
+private theorem testModFnLargeField_sized_eq :
+    encodeModWordFnSized testModFnLargeField =
+      SizedBytes.ofList (encodeModWordFn testModFnLargeField) := rfl
 
 private theorem testLeafAdd_wf : QFns.Wf testLeafAdd := fun _ _ _ _ =>
   .retFn _ _ fun _ _ => .ret (.binop _ (.get _ (.var (.head _)) (.const _))
@@ -1615,6 +1777,14 @@ public section
 /-- info: 'LeanQbe.T.Examples.Quartz.Backend.calleesOk_bindQFns' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms calleesOk_bindQFns
+
+/-- info: 'LeanQbe.T.Examples.Quartz.Backend.encodeModWordFnSized_eq_ofList' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms encodeModWordFnSized_eq_ofList
+
+/-- info: 'LeanQbe.T.Examples.Quartz.Backend.encodeModWordFnSized_valid' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms encodeModWordFnSized_valid
 
 end
 
