@@ -1,19 +1,22 @@
 #!/usr/bin/env bash
 # Fast zero-Lake Python unittest runner for LeanQbe dark and tooling test suites.
 #
-# Suites (149 tests without optional matplotlib):
-#   fi_v6          scripts/tests (test_*.py)                  -- FastInterp V6 & C shim tests
-#   perf           scripts/perf (test_*.py)                   -- dark PR-CLEAN-5 suite
-#   cec            tools/cec (test_*.py)                      -- dark PR-CLEAN-5 suite
-#   sundance       scripts/sundance (test_*.py)               -- Sundance fuzzer/oracle/ddmin tests
-#   kissat         bench/kissat (test_extract_c0_direct.py;   -- C0/plot checks
-#                  plus test_plot_dual_arch_survival.py when matplotlib is installed)
-#   bench_sundance bench/sundance (test_*.py)                 -- Sundance curation/bench/plot tests
-#   firewall       scripts/firewall (test_*.py)               -- module-system firewall tests
-#   bv_decide      bv_decide_qbe/scripts (test_*.py)          -- bv_decide tactic harness tests
+# Suites (156 tests without optional matplotlib):
+#   fi_v6           scripts/tests (test_*.py)                  -- FastInterp V6 & C shim tests
+#   perf            scripts/perf (test_*.py)                   -- dark PR-CLEAN-5 suite
+#   cec             tools/cec (test_*.py)                      -- dark PR-CLEAN-5 suite
+#   sundance        scripts/sundance (test_*.py)               -- Sundance fuzzer/oracle/ddmin tests
+#   kissat          bench/kissat (test_extract_c0_direct.py;   -- C0/plot checks
+#                   plus test_plot_dual_arch_survival.py when matplotlib is installed)
+#   bench_sundance  bench/sundance (test_*.py)                 -- Sundance curation/bench/plot tests
+#   firewall        scripts/firewall (test_*.py)               -- module-system firewall tests
+#   bv_decide       bv_decide_qbe/scripts (test_*.py)          -- bv_decide tactic harness tests
+#   tools_roundtrip tools/roundtrip_audit (test_*.py)          -- ASM split/blame/scoreboard unit tests
 #
-# Opt-in suite (run via `--suite scripts_core` from `scripts/check.sh`):
-#   scripts_core   scripts/test_*.py (parallel per-file)      -- core gate/infra unit tests
+# Opt-in suites (via `--suite <name>`):
+#   scripts_core    scripts/test_*.py (parallel per-file)      -- core gate/infra unit tests (via check.sh)
+#   tools_cpc       tools/cpc (test_*.py)                      -- CPC corpus/mutant/scale tests
+#   tools_run       tools/leanqbe_run (test_*.py)              -- leanqbe_run CLI & Lake integration tests
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -26,7 +29,7 @@ WERROR=0
 LIST_ONLY=0
 SELECTED_SUITES=()
 
-ALL_SUITES=(fi_v6 perf cec sundance kissat bench_sundance firewall bv_decide)
+ALL_SUITES=(fi_v6 perf cec sundance kissat bench_sundance firewall bv_decide tools_roundtrip)
 DARK_SUITES=(perf cec)
 
 usage() {
@@ -37,7 +40,7 @@ Options:
   --dark-only            Run only the PR-CLEAN-5 dark suites (perf, cec)
   --suite <name>         Run a specific suite (repeatable: fi_v6, perf, cec,
                          sundance, kissat, bench_sundance, firewall, bv_decide,
-                         scripts_core)
+                         tools_roundtrip, scripts_core, tools_cpc, tools_run)
   -j, --jobs <N>         Max parallel suites (default: PY_TEST_JOBS or 4)
   --sequential           Run suites sequentially (same as -j 1)
   --werror               Run python3 with -W error
@@ -119,9 +122,9 @@ fi
 
 for s in "${SUITES[@]}"; do
   case "$s" in
-    fi_v6|perf|cec|sundance|kissat|bench_sundance|firewall|bv_decide|scripts_core) ;;
+    fi_v6|perf|cec|sundance|kissat|bench_sundance|firewall|bv_decide|tools_roundtrip|scripts_core|tools_cpc|tools_run) ;;
     *)
-      echo "run_py_tests.sh: unknown suite '$s' (valid: ${ALL_SUITES[*]} scripts_core)" >&2
+      echo "run_py_tests.sh: unknown suite '$s' (valid: ${ALL_SUITES[*]} scripts_core tools_cpc tools_run)" >&2
       exit 2
       ;;
   esac
@@ -269,6 +272,15 @@ run_one_task() {
           ;;
         bv_decide)
           run_unittest_dir 60 "$ROOT/bv_decide_qbe/scripts" 'test_*.py'
+          ;;
+        tools_roundtrip)
+          run_unittest_dir 60 "$ROOT/tools/roundtrip_audit" 'test_*.py'
+          ;;
+        tools_cpc)
+          run_unittest_dir 180 "$ROOT/tools/cpc" 'test_*.py'
+          ;;
+        tools_run)
+          run_unittest_dir 300 "$ROOT/tools/leanqbe_run" 'test_*.py'
           ;;
       esac
     fi
