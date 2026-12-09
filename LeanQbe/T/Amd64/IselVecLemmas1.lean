@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Amd64.IselVec
 public import LeanQbe.T.Amd64.FrameLemmas
 public import LeanQbe.T.Amd64.IselStepRules
+public import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.PeelTactics
 import LeanQbe.T.IselVecBytesKit
 

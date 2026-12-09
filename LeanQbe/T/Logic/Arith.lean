@@ -1,6 +1,6 @@
 module
 
-public import LeanQbe.T.OpsLemmas
+public import LeanQbe.T.Ops
 
 /-!
 # Big-integer, signed multiplication, and scalar bitvector arithmetic
