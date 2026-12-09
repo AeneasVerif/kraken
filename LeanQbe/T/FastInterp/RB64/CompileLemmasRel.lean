@@ -21,8 +21,8 @@ Provides the simulation relations and non-op instruction execution lemmas over `
 * `RB64LsDepthOk`, `RB64LblFrameOk`, `RB64LblRel`: lexical group depth and label-to-PC invariants
   carrying `reqSlotsTFlat ... ≤ fnInfo.privBase.toNat`.
 * `rb64_reachIn_materializeArg`, `rb64_reachIn_emitArgsTo`, `rb64_reachIn_emitJumpMoves`.
-* `emitLoad_sound : EmitLoadSound`, `emitStore_sound : EmitStoreSound`,
-  `emitRet_sound : EmitRetSound` matching `RB64.Statements`.
+* `compileEmitLoad_sound : EmitLoadSound`, `compileEmitStore_sound : EmitStoreSound`,
+  `compileEmitRet_sound : EmitRetSound` matching `RB64.Statements`.
 -/
 
 set_option autoImplicit false
@@ -968,7 +968,7 @@ private theorem memLoad_bits_mask_split {m : Mem 64} {n b : Nat} (hn : n ≤ 64)
     exact Nat.mod_mod_of_dvd _ hdvd
 
 /-- Soundness of `QbeToRB64.emitLoad` matching the frozen `EmitLoadSound` contract. -/
-theorem emitLoad_sound : EmitLoadSound := by
+theorem compileEmitLoad_sound : EmitLoadSound := by
   intro R info _ h65 s vs t a addr v hsup hcode _ _ hrel hreq hpriv hlen ha hld
   dsimp only [QbeToRB64.emitLoad] at hcode ⊢
   have hmat := rb64_reachIn_materializeArg (R := R) (numSlots := info.numSlots.toNat)
@@ -1077,7 +1077,7 @@ theorem emitLoad_sound : EmitLoadSound := by
   | float _ | pair _ _ => simp [tyFiMemSupported] at hsup
 
 /-- Soundness of `QbeToRB64.emitStore` matching the frozen `EmitStoreSound` contract. -/
-theorem emitStore_sound : EmitStoreSound := by
+theorem compileEmitStore_sound : EmitStoreSound := by
   intro R info _ h65 s vs t v a vv addr hsup hcode _ _ hrel hreq hpriv hlen hv ha hok
   have hstoreOk : storeOk s.mem t addr := Eq.mp hok.symm rfl
   rcases hstoreOk with ⟨li, hload⟩
@@ -1173,7 +1173,7 @@ theorem emitStore_sound : EmitStoreSound := by
   rw [hpres2 k (by rw [hsc1]; omega), hpres1 k hk]
 
 /-- Soundness of `QbeToRB64.emitRet` matching the frozen `EmitRetSound` contract. -/
-theorem emitRet_sound : EmitRetSound := by
+theorem compileEmitRet_sound : EmitRetSound := by
   intro R info _ h65 s vs rs args r hcode _ _ hrel hreq hpriv hlen hrc heval
   cases rs with
   | nil =>

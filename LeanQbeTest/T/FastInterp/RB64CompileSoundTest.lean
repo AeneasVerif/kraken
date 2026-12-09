@@ -39,9 +39,9 @@ example : CompileModuleWf := compileModule_wf
 example : CompileModuleSoundOfBundle := compileModule_sound_of_bundle
 example : CompileModuleSoundOf := compileModule_sound_of
 example : CompileModuleParEq := compileModulePar_eq
-example : EmitLoadSound := emitLoad_sound
-example : EmitStoreSound := emitStore_sound
-example : EmitRetSound := emitRet_sound
+example : EmitLoadSound := compileEmitLoad_sound
+example : EmitStoreSound := compileEmitStore_sound
+example : EmitRetSound := compileEmitRet_sound
 
 example {M : Module} {R : RB64.Prog} (hc : QbeToRB64.compileModule M = .ok R)
     {fn : Fn} (hfn : fn ∈ M.fns) :
@@ -62,18 +62,18 @@ example {M : Module} {R : RB64.Prog} (hc : QbeToRB64.compileModule M = .ok R)
 
 #assert_std3 LeanQbe.T.FastInterp.RB64.reqSlots_lt_of_compile
 #assert_std3 LeanQbe.T.FastInterp.RB64.compileModule_wf
-#assert_std3 LeanQbe.T.FastInterp.RB64.emitLoad_sound
-#assert_std3 LeanQbe.T.FastInterp.RB64.emitStore_sound
-#assert_std3 LeanQbe.T.FastInterp.RB64.emitRet_sound
+#assert_std3 LeanQbe.T.FastInterp.RB64.compileEmitLoad_sound
+#assert_std3 LeanQbe.T.FastInterp.RB64.compileEmitStore_sound
+#assert_std3 LeanQbe.T.FastInterp.RB64.compileEmitRet_sound
 #assert_std3 LeanQbe.T.FastInterp.RB64.compileModule_sound_of_bundle
 #assert_std3 LeanQbe.T.FastInterp.RB64.compileModule_sound_of
 
 #eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
   ``LeanQbe.T.FastInterp.RB64.reqSlots_lt_of_compile,
   ``LeanQbe.T.FastInterp.RB64.compileModule_wf,
-  ``LeanQbe.T.FastInterp.RB64.emitLoad_sound,
-  ``LeanQbe.T.FastInterp.RB64.emitStore_sound,
-  ``LeanQbe.T.FastInterp.RB64.emitRet_sound,
+  ``LeanQbe.T.FastInterp.RB64.compileEmitLoad_sound,
+  ``LeanQbe.T.FastInterp.RB64.compileEmitStore_sound,
+  ``LeanQbe.T.FastInterp.RB64.compileEmitRet_sound,
   ``LeanQbe.T.FastInterp.RB64.compileModule_sound_of_bundle,
   ``LeanQbe.T.FastInterp.RB64.compileModule_sound_of
 ]
@@ -81,9 +81,9 @@ example {M : Module} {R : RB64.Prog} (hc : QbeToRB64.compileModule M = .ok R)
 #eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
   ``LeanQbe.T.FastInterp.RB64.reqSlots_lt_of_compile,
   ``LeanQbe.T.FastInterp.RB64.compileModule_wf,
-  ``LeanQbe.T.FastInterp.RB64.emitLoad_sound,
-  ``LeanQbe.T.FastInterp.RB64.emitStore_sound,
-  ``LeanQbe.T.FastInterp.RB64.emitRet_sound,
+  ``LeanQbe.T.FastInterp.RB64.compileEmitLoad_sound,
+  ``LeanQbe.T.FastInterp.RB64.compileEmitStore_sound,
+  ``LeanQbe.T.FastInterp.RB64.compileEmitRet_sound,
   ``LeanQbe.T.FastInterp.RB64.compileModule_sound_of_bundle,
   ``LeanQbe.T.FastInterp.RB64.compileModule_sound_of,
   ``LeanQbe.T.FastInterp.RB64.compileModulePar_eq

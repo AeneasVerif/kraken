@@ -1,0 +1,30 @@
+# One per line: <module to import> <fully qualified constant>.
+# RB64 end-to-end verified compiler & lowering headlines across PR1, PR2, PR3, and PR6
+# (0 @[extern], 0 Task.spawn, <= std3).
+# Note: Parallel Task.spawn equivalences (compileModulePar_eq, lowerPar_eq, compileVMPar_eq,
+# compileModuleToLIRPar_eq, compileModuleToVMPar_eq) and Pack64VM/ByteArrayLE (@[extern c inline])
+# bridges (compileVM_runPackedSafe_sound, compileModuleToVM_runPackedSafe_sound,
+# compileToPack64RB64_sound, FastInterpRealization.compileRB64Strict) are additionally
+# #guard_msgs in #print axioms + checkAllowedAxioms audited (<= std3) in
+# LeanQbeTest.T.FastInterp.RB64E2ESoundTest.
+LeanQbe.T.FastInterp.RB64.Statements LeanQbe.T.FastInterp.RB64.rb64_verifiedModSpec_of
+LeanQbe.T.FastInterp.RB64.LowerLemmas LeanQbe.T.FastInterp.RB64.lower_shape
+LeanQbe.T.FastInterp.RB64.LowerLemmas LeanQbe.T.FastInterp.RB64.lower_sound
+LeanQbe.T.FastInterp.RB64.EmitLemmas LeanQbe.T.FastInterp.RB64.emitOp_sound
+LeanQbe.T.FastInterp.RB64.EmitLemmasMemRet LeanQbe.T.FastInterp.RB64.emitLoad_sound
+LeanQbe.T.FastInterp.RB64.EmitLemmasMemRet LeanQbe.T.FastInterp.RB64.emitStore_sound
+LeanQbe.T.FastInterp.RB64.EmitLemmasMemRet LeanQbe.T.FastInterp.RB64.emitRet_sound
+LeanQbe.T.FastInterp.RB64.EmitLemmas LeanQbe.T.FastInterp.RB64.emitSoundBundle
+LeanQbe.T.FastInterp.RB64.WfLemmas LeanQbe.T.FastInterp.RB64.reqSlots_lt_of_compile
+LeanQbe.T.FastInterp.RB64.WfLemmas LeanQbe.T.FastInterp.RB64.compileModule_wf
+LeanQbe.T.FastInterp.RB64.CompileLemmas LeanQbe.T.FastInterp.RB64.compileModule_sound_of_bundle
+LeanQbe.T.FastInterp.RB64.CompileLemmas LeanQbe.T.FastInterp.RB64.compileModule_sound_of
+LeanQbe.T.FastInterp.RB64.E2ELemmas LeanQbe.T.FastInterp.RB64.compileModule_sound
+LeanQbe.T.FastInterp.RB64.E2ELemmas LeanQbe.T.FastInterp.RB64.compileModuleToLIR_spec
+LeanQbe.T.FastInterp.RB64.E2ELemmas LeanQbe.T.FastInterp.RB64.qbe_to_fusedLir_rb64_verifiedModProp
+LeanQbe.T.FastInterp.RB64.E2ELemmas LeanQbe.T.FastInterp.RB64.qbe_to_fusedLir_rb64_sound
+LeanQbe.T.FastInterp.RB64.E2ELemmas LeanQbe.T.FastInterp.RB64.rb64_to_fusedLir_sound
+LeanQbe.T.FastInterp.Entry LeanQbe.T.FastInterp.VerifiedModProp.ofRB64Split
+LeanQbe.T.FastInterp.Entry LeanQbe.T.FastInterp.VerifiedModProp.ofRB64
+LeanQbe.T.FastInterp.Entry LeanQbe.T.FastInterp.VerifiedProg.ofVerifiedModProp
+LeanQbe.T.FastInterp.Entry LeanQbe.T.FastInterp.VerifiedProg.ofRB64

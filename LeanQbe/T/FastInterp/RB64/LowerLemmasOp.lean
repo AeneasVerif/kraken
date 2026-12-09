@@ -391,7 +391,7 @@ private theorem sim_alu64 {R : RB64.Prog} {P : FastInterp.Prog} {rFn : RB64.FnIn
     simp only [RB64.step, hrc, AVM.StepResult.next.injEq] at hstep
     subst hstep
     apply stepPost_set1 hc _ hlr hlp hagree hmem
-    simp only [AVM.dstep, Instr.sem, hga, hgb, u64_and_mask64, u64_mod_64_eq_and_63,
+    simp only [AVM.dstep, Instr.sem, hga, hgb, lower_u64_and_mask64, u64_mod_64_eq_and_63,
       evalAshr_64_eq, evalRotl_64_eq, evalRotr_64_eq, evalCmp, evalCmpBool, sext64_0,
       decide_eq_true_eq]
 
@@ -465,14 +465,14 @@ private theorem sim_imm {R : RB64.Prog} {P : FastInterp.Prog} {rFn : RB64.FnInfo
     by_cases h1 : imm ≤ mask32
     · simp only [h1, ↓reduceIte] at hslice ⊢
       apply stepPost_set1 (fiCodeSliceAt_map_1 hremap hslice) _ hlr hlp hagree hmem
-      simp only [AVM.dstep, Instr.sem, hga, u64_and_mask64]
+      simp only [AVM.dstep, Instr.sem, hga, lower_u64_and_mask64]
     · by_cases h2 : (0 - imm) ≤ mask32
       · simp only [h1, h2, ↓reduceIte] at hslice ⊢
         apply stepPost_set1 (fiCodeSliceAt_map_1 hremap hslice) _ hlr hlp hagree hmem
-        simp only [AVM.dstep, Instr.sem, hga, u64_and_mask64, u64_sub_neg_eq_add]
+        simp only [AVM.dstep, Instr.sem, hga, lower_u64_and_mask64, u64_sub_neg_eq_add]
       · simp only [h1, h2, ↓reduceIte] at hslice ⊢
         apply stepPost_set1 (fiCodeSliceAt_map_1 hremap hslice) _ hlr hlp hagree hmem
-        simp only [AVM.dstep, Instr.sem, hga, u64_and_mask64]
+        simp only [AVM.dstep, Instr.sem, hga, lower_u64_and_mask64]
   case xori d a imm =>
     simp only [RB64.step, hrc, AVM.StepResult.next.injEq] at hstep; subst hstep
     dsimp only [lowerOne] at hslice ⊢
@@ -480,7 +480,7 @@ private theorem sim_imm {R : RB64.Prog} {P : FastInterp.Prog} {rFn : RB64.FnInfo
     · simp only [hm, ↓reduceIte] at hslice ⊢
       have himm : imm = mask64 := beq_iff_eq.mp hm
       apply stepPost_set1 (fiCodeSliceAt_map_1 hremap hslice) _ hlr hlp hagree hmem
-      simp only [AVM.dstep, Instr.sem, hga, himm, u64_and_mask64, u64_xor_mask64_eq_not]
+      simp only [AVM.dstep, Instr.sem, hga, himm, lower_u64_and_mask64, u64_xor_mask64_eq_not]
     · have hmf : (imm == mask64) = false := Bool.eq_false_iff.mpr hm
       simp only [hmf, Bool.false_eq_true, ↓reduceIte] at hslice ⊢
       apply stepPost_set1 (fiCodeSliceAt_map_1 hremap hslice) _ hlr hlp hagree hmem
@@ -530,7 +530,7 @@ private theorem sim_imm {R : RB64.Prog} {P : FastInterp.Prog} {rFn : RB64.FnInfo
     simp only [RB64.step, hrc, AVM.StepResult.next.injEq] at hstep; subst hstep
     dsimp only [lowerOne] at hslice ⊢
     apply stepPost_set1 (fiCodeSliceAt_map_1 hremap hslice) _ hlr hlp hagree hmem
-    simp only [AVM.dstep, Instr.sem, hga, u64_and_mask64, u64_add_and_mask32,
+    simp only [AVM.dstep, Instr.sem, hga, lower_u64_and_mask64, u64_add_and_mask32,
       evalCmp, evalCmpBool, sext64_0, decide_eq_true_eq]
     try rw [u8_and_31_of_lt hwf.2]
     try rw [u8_and_63_of_lt hwf.2]
@@ -632,7 +632,7 @@ private theorem sim_unary_div {R : RB64.Prog} {P : FastInterp.Prog} {rFn : RB64.
     have hga := frameAgreeBelow_frameGet hagree hpb.2
     simp only [RB64.step, hrc, AVM.StepResult.next.injEq] at hstep; subst hstep
     apply stepPost_set1 hc _ hlr hlp hagree hmem
-    simp only [AVM.dstep, Instr.sem, hga, id_eq, u64_and_mask64,
+    simp only [AVM.dstep, Instr.sem, hga, id_eq, lower_u64_and_mask64,
       evalSext_56_eq, evalSext_48_eq, evalSext_32_eq, zext16, zext32,
       evalCtz_64_eq, show (0 : UInt8).toUInt64 = 0 from rfl, UInt64.sub_zero]
 
@@ -758,7 +758,7 @@ private theorem sim_load {R : RB64.Prog} {P : FastInterp.Prog} {rFn : RB64.FnInf
         let addr := AVM.frameGet s.frame b + disp
         let sm : AVM.State := { s' with pc := s'.pc + 1, frame := AVM.frameSet s'.frame d addr }
         have hr1 : FiReachIn P 1 s' sm := fiReachIn_dstep hc0 (by
-          simp [AVM.dstep, Instr.sem, ← hgb, u64_and_mask64, addr, sm])
+          simp [AVM.dstep, Instr.sem, ← hgb, lower_u64_and_mask64, addr, sm])
         have hr2 : FiReachIn P 1 sm
             { s' with pc := s'.pc + 2, frame := AVM.frameSet s'.frame d v } := by
           apply fiReachIn_dstep (by simpa [sm] using hc1)
@@ -830,7 +830,7 @@ private theorem sim_load {R : RB64.Prog} {P : FastInterp.Prog} {rFn : RB64.FnInf
         let sm1 : AVM.State := { s' with pc := s'.pc + 1, frame := AVM.frameSet s'.frame d addr }
         let sm2 : AVM.State := { s' with pc := s'.pc + 2, frame := AVM.frameSet s'.frame d v }
         have hr1 : FiReachIn P 1 s' sm1 := fiReachIn_dstep hc0 (by
-          simp [AVM.dstep, Instr.sem, ← hgb, u64_and_mask64, addr, sm1])
+          simp [AVM.dstep, Instr.sem, ← hgb, lower_u64_and_mask64, addr, sm1])
         have hr2 : FiReachIn P 1 sm1 sm2 := by
           apply fiReachIn_dstep (by simpa [sm1] using hc1)
           simp [AVM.dstep, Instr.sem, sm1, sm2, frameGet_frameSet_self _ hd_lt,
@@ -890,7 +890,7 @@ private theorem sim_store {R : RB64.Prog} {P : FastInterp.Prog} {rFn : RB64.FnIn
         let sm : AVM.State :=
           { s' with pc := s'.pc + 1, frame := AVM.frameSet s'.frame scratch addr }
         have hr1 : FiReachIn P 1 s' sm := fiReachIn_dstep hc0 (by
-          simp [AVM.dstep, Instr.sem, ← hgb, u64_and_mask64, addr, sm])
+          simp [AVM.dstep, Instr.sem, ← hgb, lower_u64_and_mask64, addr, sm])
         have hr2 : FiReachIn P 1 sm
             { s' with pc := s'.pc + 2
                       frame := AVM.frameSet s'.frame scratch addr

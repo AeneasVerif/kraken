@@ -101,6 +101,7 @@ public import LeanQbe.T.FastInterp.RB64.Compile
 public import LeanQbe.T.FastInterp.RB64.CompileLemmas
 public import LeanQbe.T.FastInterp.RB64.CompileLemmasCode
 public import LeanQbe.T.FastInterp.RB64.CompileLemmasRel
+public import LeanQbe.T.FastInterp.RB64.E2ELemmas
 public import LeanQbe.T.FastInterp.RB64.Emit
 public import LeanQbe.T.FastInterp.RB64.EmitLemmas
 public import LeanQbe.T.FastInterp.RB64.EmitLemmasArith
