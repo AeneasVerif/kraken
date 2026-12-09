@@ -530,13 +530,18 @@ extern uint64_t sundance_cdclt_solve_fe_bytes(uint64_t,uint64_t,uint64_t,uint64_
 extern uint64_t sundance_lira_solve_smt2(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 extern uint64_t sundance_lira_solve_cpcp(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 
-#define THEORY_UF    (1u << 0)
-#define THEORY_LRA   (1u << 1)
-#define THEORY_LIA   (1u << 2)
-#define THEORY_BV    (1u << 3)
-#define THEORY_ARRAY (1u << 4)
-#define THEORY_DT    (1u << 5)
-#define THEORY_QUANT (1u << 6)
+#define THEORY_UF       (1u << 0)
+#define THEORY_LIA      (1u << 1)
+#define THEORY_LRA      (1u << 2)
+#define THEORY_BV       (1u << 3)
+#define THEORY_DT       (1u << 4)
+#define THEORY_ARRAY    (1u << 5)
+#define THEORY_QUANT    (1u << 6)
+#define UNSUP_NONE      0u
+#define UNSUP_ARRAY     (1u << 0)
+#define UNSUP_NONLINEAR (1u << 1)
+#define UNSUP_SEQ_STR   (1u << 2)
+#define UNSUP_LAMBDA    (1u << 3)
 #define CPC_NONE_ID  0xFFFFFFFFu
 #define DEFAULT_FUEL 4000000ULL
 
@@ -580,6 +585,29 @@ static inline uint32_t rd32(const uint8_t *p, size_t o) {
 
 static inline uint64_t align8(uint64_t x) { return (x + 7ULL) & ~7ULL; }
 
+static int prob_has_arith_preds_or_div(const uint8_t *p, uint64_t plen) {
+  if (p == NULL || plen < 64ULL) return 0;
+  uint32_t ns = rd32(p, 8u);
+  uint32_t nsy = rd32(p, 12u);
+  uint32_t nn = rd32(p, 16u);
+  uint64_t node_off = align8(align8(64ULL + (uint64_t)ns * 16ULL) +
+                             (uint64_t)nsy * 16ULL);
+  if (node_off + (uint64_t)nn * 16ULL > plen) return 0;
+  for (uint32_t i = 0u; i < nn; i++) {
+    uint32_t op = rd32(p, node_off + (uint64_t)i * 16ULL + 8ULL) & 0xFFFFu;
+    if (op >= 0x0025u && op <= 0x003Eu) return 1;
+  }
+  return 0;
+}
+
+static int can_route_cdclt(uint32_t tmask, const uint8_t *prob_p, uint64_t plen) {
+  if (tmask == 0u || (tmask & THEORY_BV) != 0u) return 0;
+  if ((tmask & ~(THEORY_UF | THEORY_DT | THEORY_QUANT | THEORY_ARRAY)) == 0u) return 1;
+  return (tmask & (THEORY_DT | THEORY_QUANT | THEORY_ARRAY)) != 0u &&
+         (tmask & ~(THEORY_UF | THEORY_DT | THEORY_QUANT | THEORY_ARRAY | THEORY_LIA)) == 0u &&
+         !prob_has_arith_preds_or_div(prob_p, plen);
+}
+
 /* Stage 1: Raw solver without proof emission or certificate checking (`solve_only_ms`). */
 static uint64_t run_stage1_solve_only(const uint8_t *in_ptr, size_t in_len,
                                       size_t out_cap, uint8_t *work_ptr, size_t work_cap,
@@ -617,7 +645,7 @@ static uint64_t run_stage1_solve_only(const uint8_t *in_ptr, size_t in_len,
   uint32_t ncl = rd32(fe_buf, 32u);
   uint32_t unsup = rd32(fe_buf, 84u);
   uint32_t aoff = rd32(fe_buf, 100u);
-  if (plen == 0ULL || poff + plen > fe_cap || unsup != 0u || (tmask & THEORY_ARRAY) != 0u) {
+  if (plen == 0ULL || poff + plen > fe_cap || (unsup & ~UNSUP_ARRAY) != 0u) {
     return 0ULL;
   }
 
@@ -646,7 +674,7 @@ static uint64_t run_stage1_solve_only(const uint8_t *in_ptr, size_t in_len,
     return bv_solve_bytes((uint64_t)(uintptr_t)aux_buf, bvp32,
                           (uint64_t)(uintptr_t)eng_work, eng_wcap, eff_fuel);
   }
-  if ((tmask & ~(THEORY_UF | THEORY_DT | THEORY_QUANT)) == 0u) {
+  if (can_route_cdclt(tmask, fe_buf + poff, plen)) {
     const uint8_t *prob_p = fe_buf + poff;
     uint32_t nn_est = (plen >= 64ULL) ? (uint32_t)(prob_p[16] | (prob_p[17] << 8) | (prob_p[18] << 16)) : 128u;
     uint32_t cap_t = (nn_est + 256u < 256u) ? 256u : (nn_est + 256u);
@@ -700,7 +728,7 @@ static uint64_t run_stage2_solve_emit(const uint8_t *in_ptr, size_t in_len,
   uint64_t poff = (uint64_t)rd32(fe_buf, 48u);
   uint64_t plen = (uint64_t)rd32(fe_buf, 52u);
   uint32_t unsup = rd32(fe_buf, 84u);
-  if (plen == 0ULL || poff + plen > fe_cap || unsup != 0u || (tmask & THEORY_ARRAY) != 0u) {
+  if (plen == 0ULL || poff + plen > fe_cap || (unsup & ~UNSUP_ARRAY) != 0u) {
     return 0ULL;
   }
   uint64_t pk_fe = (fe_cap > 0xFFFFFFFFULL ? 0xFFFFFFFFULL : fe_cap) | fuel_hi;
@@ -720,7 +748,7 @@ static uint64_t run_stage2_solve_emit(const uint8_t *in_ptr, size_t in_len,
         (uint64_t)(uintptr_t)scpr_buf, scpr_cap,
         (uint64_t)(uintptr_t)eng_work, eng_wcap);
   }
-  if ((tmask & ~(THEORY_UF | THEORY_DT | THEORY_QUANT)) == 0u) {
+  if (can_route_cdclt(tmask, fe_buf + poff, plen)) {
     return sundance_cdclt_solve_fe_bytes((uint64_t)(uintptr_t)fe_buf, pk_fe,
                                          (uint64_t)(uintptr_t)scpr_buf, scpr_cap,
                                          (uint64_t)(uintptr_t)eng_work, eng_wcap);
