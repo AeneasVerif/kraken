@@ -9,7 +9,7 @@ public import LeanQbe.T.FastInterp.RB64.Isa
 public import LeanQbe.T.FastInterp.RB64.Lower
 public import LeanQbe.T.Flat
 import LeanQbe.T.FastInterp.RB64.CompileLemmasCode
-import LeanQbe.T.FastInterp.CodeAtLemmas
+import LeanQbe.T.FastInterp.CompileSoundCommon
 import LeanQbe.T.FastInterp.EnvRelLemmas
 
 /-!

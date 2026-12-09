@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.FastInterp.Compile
+public import LeanQbe.T.FastInterp.CompileSoundCommon
 public import LeanQbe.T.FastInterp.Descr
 public import LeanQbe.T.FastInterp.CodeLemmas
 public import LeanQbe.T.FastInterp.EnvRelLemmas
@@ -41,27 +42,6 @@ execution of `fn ∈ M.fns` (at index `idx`) simulates to `SimCont P s rets m'`.
       s.mem = m →
       interpFlat M ffuel [] (pushTup vargs []) (reifyFunc fn.body) m = .ok rets m' →
       SimCont P s rets m'
-
-theorem nodup_getElem?_inj {α : Type} :
-    ∀ {l : List α} {i j : Nat} {x : α},
-    l.Nodup → l[i]? = some x → l[j]? = some x → i = j
-  | [], _, _, _, _, hi, _ => by simp at hi
-  | _ :: xs, 0, 0, _, _, _, _ => rfl
-  | _ :: xs, 0, j + 1, _, hnd, hi, hj => by
-    simp only [List.nodup_cons] at hnd
-    simp only [List.getElem?_cons_zero, Option.some.injEq] at hi
-    simp only [List.getElem?_cons_succ] at hj
-    subst hi
-    exact absurd (List.mem_of_getElem? hj) hnd.1
-  | _ :: xs, i + 1, 0, _, hnd, hi, hj => by
-    simp only [List.nodup_cons] at hnd
-    simp only [List.getElem?_cons_zero, Option.some.injEq] at hj
-    simp only [List.getElem?_cons_succ] at hi
-    subst hj
-    exact absurd (List.mem_of_getElem? hi) hnd.1
-  | _ :: xs, i + 1, j + 1, _, hnd, hi, hj => by
-    simp only [List.nodup_cons] at hnd
-    exact congrArg Nat.succ (nodup_getElem?_inj hnd.2 hi hj)
 
 theorem compile_namesNodup {M : Module} {P : Prog} (h : compile M = .ok P) :
     (M.fns.map Fn.name).Nodup := by

@@ -8,7 +8,7 @@ public import LeanQbe.T.FastInterp.RB64.Statements
 public import LeanQbe.T.FastInterp.RB64.CompileLemmasCode
 import LeanQbe.T.FastInterp.RB64.SemLemmas
 import LeanQbe.T.FastInterp.AVMFrameLemmas
-import LeanQbe.T.FastInterp.CodeAtLemmas
+import LeanQbe.T.FastInterp.CompileSoundCommon
 import LeanQbe.T.FastInterp.EnvRelLemmas
 import LeanQbe.T.FastInterp.WordDescrLemmas
 import LeanQbe.T.FastInterp.WordLemmas

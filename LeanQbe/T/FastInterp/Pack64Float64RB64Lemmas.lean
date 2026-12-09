@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.FastInterp.Pack64Float64
-public import LeanQbe.T.FastInterp.Pack64Float64LegacyLemmas
+public import LeanQbe.T.FastInterp.Pack64Float64CommonLemmas
 
 /-!
 # RB64 `Float64` Canonical Template Symbolic Proofs (`Pack64Float64RB64Lemmas`)
@@ -70,8 +70,6 @@ local macro_rules
 
 /-! ## 1. Exact Symbolic Verification of RB64 `f64u_round_pack`, `f64u_add_slow`, `f64u_add`,
 and `f64u_mul` -/
-
-private theorem f64uMsb64CanonRB64_eq_legacy : f64uMsb64CanonRB64 = f64uMsb64Canon := rfl
 
 private theorem f64uRoundPackRB64_tail_exact {P : Prog} {e : UInt32} {fnMap : Array UInt32}
     {msbSlot : UInt32}
@@ -263,7 +261,7 @@ private theorem f64uRoundPackRB64_avm_exact {P : Prog} {e eMsb : UInt32} {fnMap 
         simp only [AVM.initFrame, AVM.readSlice, u16_1, u16_5, List.getD_cons_zero,
           List.getD_cons_succ, List.length_cons, List.length_nil, Nat.reduceAdd, Nat.reduceSub,
           List.take, List.replicate, List.cons_append, List.nil_append]
-        exact f64uMsb64_avm_exact (f64uMsb64CanonRB64_eq_legacy ▸ hmsbSeg) sig m _
+        exact f64uMsb64_avm_exact hmsbSeg sig m _
       · dsimp only [AVM.writeSlice]
         simp only [u16_2, List.set_cons_zero, List.set_cons_succ, Nat.add_assoc, Nat.reduceAdd]
         generalize f64uMsb64 sig = msb
@@ -285,7 +283,7 @@ private theorem f64uRoundPackRB64_avm_exact {P : Prog} {e eMsb : UInt32} {fnMap 
             simp only [AVM.initFrame, AVM.readSlice, u16_1, u16_5, List.getD_cons_zero,
               List.getD_cons_succ, List.length_cons, List.length_nil, Nat.reduceAdd, Nat.reduceSub,
               List.take, List.replicate, List.cons_append, List.nil_append]
-            exact f64uMsb64_avm_exact (f64uMsb64CanonRB64_eq_legacy ▸ hmsbSeg) sig m _
+            exact f64uMsb64_avm_exact hmsbSeg sig m _
           · dsimp only [AVM.writeSlice]
             simp only [u16_2, List.set_cons_zero, List.set_cons_succ, Nat.add_assoc, Nat.reduceAdd]
             generalize f64uMsb64 sig = msb
@@ -740,7 +738,7 @@ private theorem f64uMulRB64_avm_exact {P : Prog} {e eMsb eRp : UInt32} {fnMap : 
                 simp only [AVM.initFrame, AVM.readSlice, u16_1, u16_5, List.getD_cons_zero,
                   List.getD_cons_succ, List.length_cons, List.length_nil, Nat.reduceAdd,
                   Nat.reduceSub, List.take, List.replicate, List.cons_append, List.nil_append]
-                exact f64uMsb64_avm_exact (f64uMsb64CanonRB64_eq_legacy ▸ hmsbSeg) mb0 m _
+                exact f64uMsb64_avm_exact hmsbSeg mb0 m _
               · dsimp only [AVM.writeSlice]
                 simp only [u16_3, List.set_cons_zero, List.set_cons_succ, Nat.add_assoc,
                   Nat.reduceAdd]
@@ -767,7 +765,7 @@ private theorem f64uMulRB64_avm_exact {P : Prog} {e eMsb eRp : UInt32} {fnMap : 
               simp only [AVM.initFrame, AVM.readSlice, u16_1, u16_2, u16_5, List.getD_cons_zero,
                 List.getD_cons_succ, List.length_cons, List.length_nil, Nat.reduceAdd,
                 Nat.reduceSub, List.take, List.replicate, List.cons_append, List.nil_append]
-              exact f64uMsb64_avm_exact (f64uMsb64CanonRB64_eq_legacy ▸ hmsbSeg) ma0 m _
+              exact f64uMsb64_avm_exact hmsbSeg ma0 m _
             · dsimp only [AVM.writeSlice]
               simp only [u16_3, List.set_cons_zero, List.set_cons_succ, Nat.add_assoc,
                 Nat.reduceAdd]

@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.FastInterp.Compile
+public import LeanQbe.T.FastInterp.CompileSoundCommon
 public import LeanQbe.T.FastInterp.CompileWfLemmas
 public import LeanQbe.T.FastInterp.Descr
 public import LeanQbe.T.FlatInterp
@@ -308,19 +309,6 @@ theorem emitRet_length (depth : Nat) :
   | _ :: _ :: _, vs => by
     simp only [emitRet, sizeRet, List.length_append, List.length_singleton, emitArgsTo_length]
 
-theorem sizeRet_pos : {rs : List Ty} → (vs : Tup (Arg K) rs) → 0 < sizeRet vs
-  | [], () => by simp [sizeRet]
-  | [_], (.var _, ()) => by simp [sizeRet]
-  | [_], (.imm _, ()) => by simp [sizeRet]
-  | _ :: _ :: _, _ => by simp [sizeRet]
-
-theorem listNatGet?_map_savedDepth :
-    ∀ (lbls : List LblInfo) (j : Nat),
-      listNatGet? (lbls.map (·.savedDepth)) j = (listLblGet? lbls j).map (·.savedDepth)
-  | [], _ => rfl
-  | _ :: _, 0 => rfl
-  | _ :: xs, k + 1 => listNatGet?_map_savedDepth xs k
-
 theorem emitJumpMoves_length (depth dstBase tgtPc : Nat) {ts : List Ty} (args : Tup (Arg K) ts) :
     (emitJumpMoves depth dstBase tgtPc args).length = sizeJumpMoves depth dstBase args := by
   dsimp only [emitJumpMoves, sizeJumpMoves]
@@ -329,11 +317,6 @@ theorem emitJumpMoves_length (depth dstBase tgtPc : Nat) {ts : List Ty} (args : 
   · simp only [h, Bool.false_eq_true, ↓reduceIte, List.length_append, List.length_mapIdx,
       List.length_singleton]
     omega
-
-theorem sizeJumpMoves_pos (depth dstBase : Nat) {ts : List Ty} (args : Tup (Arg K) ts) :
-    0 < sizeJumpMoves depth dstBase args := by
-  dsimp only [sizeJumpMoves]
-  split <;> omega
 
 theorem collectGroupLbls_append {rs : List Ty} (dctx' : DepthCtx) (savedDepth : Nat) :
     {sig : List (List Ty)} → (bodies : TBlocks rs sig) → (pc : Nat) → (acc : List LblInfo) →
@@ -365,9 +348,6 @@ theorem collectGroupLbls_length {rs : List Ty} (dctx' : DepthCtx) (savedDepth : 
     dsimp only [collectGroupLbls]
     rw [collectGroupLbls_length dctx' savedDepth bs _ _]
     simp; omega
-
-theorem ctx_pushDepth_toDepth (ctx : Ctx) (k : Nat) :
-    (ctx.pushDepth k).toDepth = ctx.toDepth.pushDepth k := rfl
 
 mutual
 theorem emit_length (base : Nat) (ctx : Ctx) {rs : List Ty} :
@@ -545,16 +525,6 @@ theorem codeAt_group {P : Prog} {pc : Nat} {ctx : Ctx} {rs : List Ty}
     groupInnerCtx_toDepth pc ctx bodies k
   rw [← hto, emit_length] at hb
   exact ⟨hk, hb⟩
-
-theorem listLblGet?_eq_getElem? : ∀ (l : List LblInfo) (i : Nat), listLblGet? l i = l[i]?
-  | [], _ => rfl
-  | _ :: _, 0 => rfl
-  | _ :: xs, k + 1 => listLblGet?_eq_getElem? xs k
-
-theorem listGet?_eq_getElem? {α : Type} : ∀ (l : List α) (i : Nat), listGet? l i = l[i]?
-  | [], _ => rfl
-  | _ :: _, 0 => rfl
-  | _ :: xs, k + 1 => listGet?_eq_getElem? xs k
 
 theorem codeSliceAt_blocks_lookup {P : Prog} {rs : List Ty} (ctx' : Ctx) (savedDepth : Nat) :
     {sig : List (List Ty)} → (bodies : TBlocks rs sig) → (curPc : Nat) →

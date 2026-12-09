@@ -18,6 +18,7 @@ public import LeanQbe.T.FastInterp.CodeLemmas
 public import LeanQbe.T.FastInterp.Compile
 public import LeanQbe.T.FastInterp.CompileSound
 public import LeanQbe.T.FastInterp.CompileSoundCall
+public import LeanQbe.T.FastInterp.CompileSoundCommon
 public import LeanQbe.T.FastInterp.CompileWfLemmas
 public import LeanQbe.T.FastInterp.Descr
 public import LeanQbe.T.FastInterp.DetBridgeLemmas
@@ -25,6 +26,7 @@ public import LeanQbe.T.FastInterp.Entry
 public import LeanQbe.T.FastInterp.EnvRelLemmas
 public import LeanQbe.T.FastInterp.Frame
 public import LeanQbe.T.FastInterp.FrameLemmas
+public import LeanQbe.T.FastInterp.FrontendCommon
 public import LeanQbe.T.FastInterp.Fuse
 public import LeanQbe.T.FastInterp.FuseAmode
 public import LeanQbe.T.FastInterp.FuseAmodeFoldLemmas
@@ -74,6 +76,7 @@ public import LeanQbe.T.FastInterp.OpSimLemmas
 public import LeanQbe.T.FastInterp.Pack64
 public import LeanQbe.T.FastInterp.Pack64Dec
 public import LeanQbe.T.FastInterp.Pack64Float64
+public import LeanQbe.T.FastInterp.Pack64Float64CommonLemmas
 public import LeanQbe.T.FastInterp.Pack64Float64LegacyLemmas
 public import LeanQbe.T.FastInterp.Pack64Float64Lemmas
 public import LeanQbe.T.FastInterp.Pack64Float64RB64
