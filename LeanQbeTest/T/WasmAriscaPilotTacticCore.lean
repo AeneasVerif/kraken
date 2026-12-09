@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Arisca.WasmFull.Proof
+import LeanQbe.T.Examples.Arisca.WasmFull.Proof
 import LeanQbe.T.Examples.Bitblast.Ref.Aig
 meta import LeanQbeTest.T.Common.AxiomAudit
 meta import LeanQbe.T.CopyWiden
@@ -27,7 +27,7 @@ open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Arisca.Spec LeanQbe.T.Examples.Arisca.Proofs.BitblastBridge
 open LeanQbe.T.Examples.Arisca.WasmFull
 
-public section
+section
 
 /-- Reflected bitvector AST parameterized by bitwidth `w`. -/
 inductive ArExpr : Nat → Type where
@@ -47,16 +47,16 @@ inductive ArExpr : Nat → Type where
   deriving Repr, DecidableEq
 
 /-- Variable valuation reading `w` consecutive 1-based AIG atoms starting at `base`. -/
-@[expose] def evalVar (σ : Nat → Bool) (base w : Nat) : BitVec w :=
+def evalVar (σ : Nat → Bool) (base w : Nat) : BitVec w :=
   (BitVec.ofBoolListLE ((List.range w).map fun i => σ (base + i))).cast (by simp)
 
 /-- Canonical atom valuation packing a list of `w`-bit variables at `1 + k * w`. -/
-@[expose] def envAtom (w : Nat) (xs : List (BitVec w)) (n : Nat) : Bool :=
+def envAtom (w : Nat) (xs : List (BitVec w)) (n : Nat) : Bool :=
   if n = 0 then false
   else (xs.getD ((n - 1) / w) 0#w).getLsbD ((n - 1) % w)
 
 /-- Pure `BitVec w` evaluation of `ArExpr w` under atom valuation `σ` and DAG environment `env`. -/
-@[expose] def ArExpr.evalEnv (σ : Nat → Bool) (env : List (Σ w, BitVec w)) :
+def ArExpr.evalEnv (σ : Nat → Bool) (env : List (Σ w, BitVec w)) :
     {w : Nat} → ArExpr w → BitVec w
   | _, .var base w => evalVar σ base w
   | _, .const _ v => v
@@ -73,18 +73,18 @@ inductive ArExpr : Nat → Type where
   | _, .sext w' a => (a.evalEnv σ env).signExtend w'
 
 /-- Pure `BitVec w` evaluation of closed `ArExpr w` under atom valuation `σ : Nat → Bool`. -/
-@[expose] def ArExpr.eval (σ : Nat → Bool) {w : Nat} (e : ArExpr w) : BitVec w :=
+def ArExpr.eval (σ : Nat → Bool) {w : Nat} (e : ArExpr w) : BitVec w :=
   e.evalEnv σ []
 
 /-- Evaluate a reverse-ordered `let`-DAG (`head` = newest binding) under `σ`. -/
-@[expose] def evalProgRev (σ : Nat → Bool) : List (Σ w, ArExpr w) → List (Σ w, BitVec w)
+def evalProgRev (σ : Nat → Bool) : List (Σ w, ArExpr w) → List (Σ w, BitVec w)
   | [] => []
   | ⟨w, e⟩ :: rest =>
     let env := evalProgRev σ rest
     ⟨w, e.evalEnv σ env⟩ :: env
 
 /-- Checks that every `.var` lies in `[1 .. nAtoms]` and every `.ref` matches `ws`. -/
-@[expose] def ArExpr.varsInEnv (nAtoms : Nat) (ws : List Nat) : {w : Nat} → ArExpr w → Bool
+def ArExpr.varsInEnv (nAtoms : Nat) (ws : List Nat) : {w : Nat} → ArExpr w → Bool
   | _, .var base w => decide (1 ≤ base ∧ base + w ≤ nAtoms + 1)
   | _, .const _ _ => true
   | _, .ref idx w => decide (idx < ws.length ∧ ws.getD idx 0 == w)
@@ -100,38 +100,38 @@ inductive ArExpr : Nat → Type where
   | _, .sext _ a => a.varsInEnv nAtoms ws
 
 /-- Checks that every `.var base w` in `e` lies inside `[1 .. nAtoms]`. -/
-@[expose] def ArExpr.varsIn (nAtoms : Nat) {w : Nat} (e : ArExpr w) : Bool :=
+def ArExpr.varsIn (nAtoms : Nat) {w : Nat} (e : ArExpr w) : Bool :=
   e.varsInEnv nAtoms []
 
 /-- Width table of a reverse-ordered `let`-DAG. -/
-@[expose] def progWidths (prog : List (Σ w, ArExpr w)) : List Nat :=
+def progWidths (prog : List (Σ w, ArExpr w)) : List Nat :=
   prog.map Sigma.fst
 
 /-- Well-formedness check for a reverse-ordered `let`-DAG. -/
-@[expose] def progVarsIn (nAtoms : Nat) : List (Σ w, ArExpr w) → Bool
+def progVarsIn (nAtoms : Nat) : List (Σ w, ArExpr w) → Bool
   | [] => true
   | ⟨_, e⟩ :: rest => e.varsInEnv nAtoms (progWidths rest) && progVarsIn nAtoms rest
 
 /-- Constant-folding AND gate constructor on `Bitblast.Ref.Aig`. -/
-@[expose] def mkAnd (g : Aig) (a b : UInt32) : Aig × UInt32 :=
+def mkAnd (g : Aig) (a b : UInt32) : Aig × UInt32 :=
   if a == 0 || b == 0 then (g, 0)
   else if a == 1 then (g, b)
   else if b == 1 then (g, a)
   else g.pushNode a b
 
 /-- Constant-folding OR gate constructor on `Bitblast.Ref.Aig`. -/
-@[expose] def mkOr (g : Aig) (a b : UInt32) : Aig × UInt32 :=
+def mkOr (g : Aig) (a b : UInt32) : Aig × UInt32 :=
   let res := mkAnd g (a ^^^ 1) (b ^^^ 1)
   (res.1, res.2 ^^^ 1)
 
 /-- Constant-folding 3-AND XOR gate constructor matching `arisca_certgen_cpp` XOR extraction. -/
-@[expose] def mkXor (g : Aig) (a b : UInt32) : Aig × UInt32 :=
+def mkXor (g : Aig) (a b : UInt32) : Aig × UInt32 :=
   let r0 := mkAnd g a b
   let r1 := mkAnd r0.1 (a ^^^ 1) (b ^^^ 1)
   mkAnd r1.1 (r0.2 ^^^ 1) (r1.2 ^^^ 1)
 
 /-- Bitwise map over one slice. -/
-@[expose] def blastMap (f : Aig → UInt32 → Aig × UInt32) (g : Aig) :
+def blastMap (f : Aig → UInt32 → Aig × UInt32) (g : Aig) :
     List UInt32 → Aig × List UInt32
   | [] => (g, [])
   | x :: xs =>
@@ -140,7 +140,7 @@ inductive ArExpr : Nat → Type where
     (r2.1, r1.2 :: r2.2)
 
 /-- Bitwise zip over two slices of equal length. -/
-@[expose] def blastZip (f : Aig → UInt32 → UInt32 → Aig × UInt32) (g : Aig) :
+def blastZip (f : Aig → UInt32 → UInt32 → Aig × UInt32) (g : Aig) :
     List UInt32 → List UInt32 → Aig × List UInt32
   | [], _ => (g, [])
   | _, [] => (g, [])
@@ -150,7 +150,7 @@ inductive ArExpr : Nat → Type where
     (r2.1, r1.2 :: r2.2)
 
 /-- Ripple-carry adder on AIG literal slices. -/
-@[expose] def blastAddAux (g : Aig) (c : UInt32) : List UInt32 → List UInt32 → Aig × List UInt32
+def blastAddAux (g : Aig) (c : UInt32) : List UInt32 → List UInt32 → Aig × List UInt32
   | [], _ => (g, [])
   | _, [] => (g, [])
   | x :: xs, y :: ys =>
@@ -163,18 +163,18 @@ inductive ArExpr : Nat → Type where
     (r6.1, r2.2 :: r6.2)
 
 /-- Top-level `w`-bit adder on AIG slices. -/
-@[expose] def blastAdd (g : Aig) (xs ys : List UInt32) : Aig × List UInt32 :=
+def blastAdd (g : Aig) (xs ys : List UInt32) : Aig × List UInt32 :=
   blastAddAux g 0 xs ys
 
 /-- Partial product `xs &&& bit` shifted left by `s` inside width `w`. -/
-@[expose] def blastPProd (w s : Nat) (g : Aig) (xs : List UInt32) (bit : UInt32) :
+def blastPProd (w s : Nat) (g : Aig) (xs : List UInt32) (bit : UInt32) :
     Aig × List UInt32 :=
   let hi := xs.take (w - s)
   let r := blastMap (fun g0 x => mkAnd g0 x bit) g hi
   (r.1, List.replicate (min s w) 0 ++ r.2)
 
 /-- Shift-and-add multiplier loop `s = 0 .. last`. -/
-@[expose] def blastMulAux (w : Nat) (xs ys : List UInt32) : Nat → Aig → Aig × List UInt32
+def blastMulAux (w : Nat) (xs ys : List UInt32) : Nat → Aig → Aig × List UInt32
   | 0, g => blastPProd w 0 g xs (ys.getD 0 0)
   | s + 1, g =>
     let rAcc := blastMulAux w xs ys s g
@@ -182,30 +182,30 @@ inductive ArExpr : Nat → Type where
     blastAdd rPP.1 rAcc.2 rPP.2
 
 /-- Top-level `w`-bit multiplier (`w ≥ 1`) on AIG slices. -/
-@[expose] def blastMul (w : Nat) (g : Aig) (xs ys : List UInt32) : Aig × List UInt32 :=
+def blastMul (w : Nat) (g : Aig) (xs ys : List UInt32) : Aig × List UInt32 :=
   match w with
   | 0 => (g, [])
   | w' + 1 => blastMulAux (w' + 1) xs ys w' g
 
 /-- Logical shift left by constant `k` on a `w`-bit AIG slice. -/
-@[expose] def blastShl (w k : Nat) (xs : List UInt32) : List UInt32 :=
+def blastShl (w k : Nat) (xs : List UInt32) : List UInt32 :=
   List.replicate (min k w) 0 ++ xs.take (w - k)
 
 /-- Logical shift right by constant `k` on a `w`-bit AIG slice. -/
-@[expose] def blastLshr (w k : Nat) (xs : List UInt32) : List UInt32 :=
+def blastLshr (w k : Nat) (xs : List UInt32) : List UInt32 :=
   xs.drop (min k w) ++ List.replicate (min k w) 0
 
 /-- Zero-extension / truncation of a `w`-bit AIG slice to `w'` bits. -/
-@[expose] def blastZext (w w' : Nat) (xs : List UInt32) : List UInt32 :=
+def blastZext (w w' : Nat) (xs : List UInt32) : List UInt32 :=
   xs.take w' ++ List.replicate (w' - w) 0
 
 /-- Sign-extension / truncation of a `w`-bit AIG slice to `w'` bits. -/
-@[expose] def blastSext (w w' : Nat) (xs : List UInt32) : List UInt32 :=
+def blastSext (w w' : Nat) (xs : List UInt32) : List UInt32 :=
   let msb := if w == 0 then 0 else xs.getD (w - 1) 0
   xs.take w' ++ List.replicate (w' - w) msb
 
 /-- Pure AIG bitblaster for `ArExpr w` with DAG binding environment `aigEnv`. -/
-@[expose] def blastExprEnv (g : Aig) (aigEnv : List (List UInt32)) :
+def blastExprEnv (g : Aig) (aigEnv : List (List UInt32)) :
     {w : Nat} → ArExpr w → Aig × List UInt32
   | _, .var base w => (g, (List.range w).map fun i => UInt32.ofNat (2 * (base + i)))
   | _, .const w v => (g, (List.range w).map fun i => if v.getLsbD i then 1 else 0)
@@ -247,11 +247,11 @@ inductive ArExpr : Nat → Type where
     (ra.1, blastSext w w' ra.2)
 
 /-- Pure AIG bitblaster for closed `ArExpr w`. -/
-@[expose] def blastExpr (g : Aig) {w : Nat} (e : ArExpr w) : Aig × List UInt32 :=
+def blastExpr (g : Aig) {w : Nat} (e : ArExpr w) : Aig × List UInt32 :=
   blastExprEnv g [] e
 
 /-- Bitblast a reverse-ordered `let`-DAG from `g`. -/
-@[expose] def blastProgRev (g : Aig) : List (Σ w, ArExpr w) → Aig × List (List UInt32)
+def blastProgRev (g : Aig) : List (Σ w, ArExpr w) → Aig × List (List UInt32)
   | [] => (g, [])
   | ⟨_, e⟩ :: rest =>
     let rRest := blastProgRev g rest
@@ -259,14 +259,14 @@ inductive ArExpr : Nat → Type where
     (rCur.1, rCur.2 :: rRest.2)
 
 /-- Bitblast two `ArExpr w` terms sequentially from `Aig.empty nAtoms`. -/
-@[expose] def blastTwo (nAtoms w : Nat) (lhs rhs : ArExpr w) : Aig × List UInt32 × List UInt32 :=
+def blastTwo (nAtoms w : Nat) (lhs rhs : ArExpr w) : Aig × List UInt32 × List UInt32 :=
   let g0 : Aig := { A := nAtoms, nodes := #[] }
   let ra := blastExpr g0 lhs
   let rb := blastExpr ra.1 rhs
   (rb.1, ra.2, rb.2)
 
 /-- Bitblast a `let`-DAG and two `ArExpr w` terms sequentially from `Aig.empty nAtoms`. -/
-@[expose] def blastDag (nAtoms w : Nat) (prog : List (Σ w, ArExpr w)) (lhs rhs : ArExpr w) :
+def blastDag (nAtoms w : Nat) (prog : List (Σ w, ArExpr w)) (lhs rhs : ArExpr w) :
     Aig × List UInt32 × List UInt32 :=
   let g0 : Aig := { A := nAtoms, nodes := #[] }
   let rProg := blastProgRev g0 prog
@@ -275,7 +275,7 @@ inductive ArExpr : Nat → Type where
   (rb.1, ra.2, rb.2)
 
 /-- Conservative upper bound on AIG AND-nodes emitted for `ArExpr w`. -/
-@[expose] def ArExpr.exprNodesBound : {w : Nat} → ArExpr w → Nat
+def ArExpr.exprNodesBound : {w : Nat} → ArExpr w → Nat
   | _, .var _ _ => 0
   | _, .const _ _ => 0
   | _, .ref _ _ => 0
@@ -291,12 +291,12 @@ inductive ArExpr : Nat → Type where
   | _, .sext _ a => a.exprNodesBound
 
 /-- Conservative upper bound on AIG AND-nodes emitted for reverse `let`-DAG `prog`. -/
-@[expose] def progNodesBound : List (Σ w, ArExpr w) → Nat
+def progNodesBound : List (Σ w, ArExpr w) → Nat
   | [] => 0
   | ⟨_, e⟩ :: rest => e.exprNodesBound + progNodesBound rest
 
 /-- Algebraic upper bound on `A + 1 + nodes.size` of `blastDag` (`O(|AST|)` in kernel). -/
-@[expose] def dagSizeBound (nAtoms : Nat) (prog : List (Σ w, ArExpr w)) {w : Nat}
+def dagSizeBound (nAtoms : Nat) (prog : List (Σ w, ArExpr w)) {w : Nat}
     (lhs rhs : ArExpr w) : Nat :=
   nAtoms + 1 + progNodesBound prog + lhs.exprNodesBound + rhs.exprNodesBound
 
@@ -1739,7 +1739,7 @@ private theorem blastDag_size_le (nAtoms w : Nat) (prog : List (Σ w, ArExpr w))
   have hgn0 : ({ A := nAtoms, nodes := #[] } : Aig).nodes.size = 0 := rfl
   omega
 
-public section
+section
 
 /-- Equate `evalVar σ base w` with a `BitVec w` agreeing on atom bits `[base .. base+w)`. -/
 theorem evalVar_eq_of_agree {σ : Nat → Bool} {base w : Nat} {v : BitVec w}
@@ -1772,12 +1772,12 @@ theorem evalVar_slot {w : Nat} (hw : 0 < w) (xs : List (BitVec w)) (k base : Nat
   exact evalVar_envAtom hw xs hk
 
 /-- Auxiliary helper for mixed-width variable valuation `envBits`. -/
-@[expose] def envBitsAux : List (Σ w, BitVec w) → Nat → Bool
+def envBitsAux : List (Σ w, BitVec w) → Nat → Bool
   | [], _ => false
   | ⟨w, v⟩ :: rest, k => if k < w then v.getLsbD k else envBitsAux rest (k - w)
 
 /-- Heterogeneous atom valuation packing mixed-width `BitVec` variables sequentially at `1..`. -/
-@[expose] def envBits (xs : List (Σ w, BitVec w)) : Nat → Bool
+def envBits (xs : List (Σ w, BitVec w)) : Nat → Bool
   | 0 => false
   | n + 1 => envBitsAux xs n
 

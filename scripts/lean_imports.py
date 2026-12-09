@@ -70,6 +70,16 @@ BANNED_ATTR_RE = re.compile(r"@\[[^\]]*\b(?:implemented_by|extern)\b")
 EXTERN_C_INLINE_POLYFILL_ALLOWLIST: frozenset[str] = frozenset({
     "LeanQbe/T/FastInterp/ByteArrayLE.lean",
 })
+# Standalone/Wave-1 FFI modules permitted `@[extern c inline "..."]` (arbitrary `@[extern "..."]`,
+# `@[implemented_by ...]`, `unsafe`, `axiom`, `sorry`, and `native_decide` remain banned).
+EXTERN_C_INLINE_FFI_ALLOWLIST: frozenset[str] = frozenset({
+    "native/LeanQbeNative.lean",
+    "bv_decide_qbe/BvDecideQbe/FFI.lean",
+    "bv_decide_qbe/BvDecideQbe/AriscaFFI.lean",
+    "bv_decide_qbe/BvDecideQbe/CecFFI.lean",
+    "bv_decide_qbe/BvDecideQbe/FFIUtil.lean",
+    "bv_decide_qbe/BvDecideQbePlugin.lean",
+})
 _ATTR_BLOCK_RE = re.compile(r"@\[[^\]]*\]")
 _EXTERN_C_INLINE_ATTR_RE = re.compile(
     r'^@\[(?:\s*(?:expose|inline)\s*,)*\s*extern\s+c\s+inline\s+""'
@@ -89,8 +99,9 @@ UNSAFE_ALLOWLIST: frozenset[str] = frozenset({"examples/wordloop/WordLoopExec.le
 
 def is_allowed_extern_attr(rel_path: str, cleaned_attr: str) -> bool:
     """True when `cleaned_attr` is an allowlisted `@[... extern c inline ""]` attribute."""
+    norm = rel_path.lstrip("./")
     return (
-        rel_path.lstrip("./") in EXTERN_C_INLINE_POLYFILL_ALLOWLIST
+        (norm in EXTERN_C_INLINE_POLYFILL_ALLOWLIST or norm in EXTERN_C_INLINE_FFI_ALLOWLIST)
         and bool(_EXTERN_C_INLINE_ATTR_RE.match(cleaned_attr.strip()))
     )
 
@@ -1446,7 +1457,7 @@ def scan_import_all_sites(
         root,
         *present_roots,
         excludes=(
-            "Kraken", "LeanQbe/Bedrock2", "bv_decide_qbe", "sundance_tactic",
+            "Kraken", "LeanQbe/Bedrock2",
             "native", "archive", ".lake", ".git",
         ),
     )
@@ -1830,6 +1841,8 @@ def _scan_cache_version() -> str:
         h.update(b"\0")
     for rel in sorted(EXTERN_C_INLINE_POLYFILL_ALLOWLIST):
         h.update(f"polyfill:{rel}\0".encode("utf-8"))
+    for rel in sorted(EXTERN_C_INLINE_FFI_ALLOWLIST):
+        h.update(f"ffi:{rel}\0".encode("utf-8"))
     for rel, toks in sorted(BANNED_TOKEN_ALLOWLIST.items()):
         h.update(f"tok:{rel}:{','.join(sorted(toks))}\0".encode("utf-8"))
     return h.hexdigest()[:16]
@@ -1938,7 +1951,7 @@ def scan_forbidden_tokens(root: Path) -> list[str]:
     """Scan all tracked/untracked non-Kraken `.lean` files for banned tokens/axioms."""
     excludes = (
         "Kraken", "Kraken*.lean", "LeanQbe/Bedrock2", "LeanQbeBedrock2.lean",
-        "Att2Intel.lean", "Bedrock2C.lean", "bv_decide_qbe", "native",
+        "Att2Intel.lean", "Bedrock2C.lean",
     )
     root_str = os.fspath(root)
     cache_path = _forbidden_scan_cache_path()
@@ -1959,6 +1972,7 @@ def scan_forbidden_tokens(root: Path) -> list[str]:
             if sha is not None and rel_str not in dirty_or_untracked:
                 is_allowlisted = (
                     rel_str.lstrip("./") in EXTERN_C_INLINE_POLYFILL_ALLOWLIST
+                    or rel_str.lstrip("./") in EXTERN_C_INLINE_FFI_ALLOWLIST
                     or rel_str in BANNED_TOKEN_ALLOWLIST
                 )
                 ckey = f"{sha}:{rel_str}" if is_allowlisted else sha
@@ -2375,7 +2389,7 @@ def run_preflight_tcb_c0_guards(root: Path, base: str) -> tuple[int, list[str]]:
     work_items: list[tuple[str, str, set[int], str | None]] = []
     touched_scopes: dict[str, object] = {}
     for rel in sorted(changed_lines_map):
-        if rel.startswith(("bv_decide_qbe/", "sundance_tactic/", "archive/")) or is_kraken_path(rel):
+        if rel.startswith("archive/") or is_kraken_path(rel):
             continue
         if not os.path.isfile(os.path.join(root_str, rel)):
             continue

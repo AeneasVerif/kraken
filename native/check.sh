@@ -278,9 +278,8 @@ import_all_native_re = re.compile(
 attest_rel = "attest/LeanQbeAttest.lean"
 axiom_decl_allow = {
     attest_rel,
-    # `.so`-path conclusion axioms (outside the in-process consolidation).
+    # Wave-1 `.so`-path conclusion axioms (outside the in-process consolidation).
     "bv_decide_qbe/BvDecideQbe/FFI.lean",
-    "LeanQbeTest/T/WasmAriscaBVFfi.lean",
     # Tests (negative tests declare fake axioms).
     "LeanQbeTest/T/Std3GuardTest.lean",
     "attest/Test/AttestTest.lean",
@@ -476,9 +475,20 @@ elif exec_elab_mod.is_file():
     exec_lines = exec_raw.splitlines()
     states = line_start_states(exec_raw)
 
-    for lineno, ln in enumerate(strip_comments_and_strings(exec_raw).splitlines(), 1):
-        if any_import_all_re.match(ln):
-            errs.append(f"{exec_elab_rel}:{lineno}: forbidden `import all` in `{ln.strip()[:80]}`")
+    for lineno, raw_ln in enumerate(exec_lines, 1):
+        if len(raw_ln) > 100:
+            errs.append(f"{exec_elab_rel}:{lineno}: line width {len(raw_ln)} > 100")
+
+    tcb_add_decl_re = re.compile(
+        r"\b(?:addDecl|addDeclWithoutChecking|axiomDecl|axiomInfo|AxiomVal)\b"
+    )
+    tcb_multiline_attr_re = re.compile(
+        r"@\[[^\]]*\b(?:extern|implemented_by)\b", re.DOTALL
+    )
+    tcb_multiline_tok_re = re.compile(
+        r"\bdecide\s+\+native\b|\bimport\s+all\b", re.DOTALL
+    )
+    exec_code = strip_comments_and_strings(exec_raw)
 
     begin_idxs = [
         i for i, ln in enumerate(exec_lines)
@@ -490,24 +500,43 @@ elif exec_elab_mod.is_file():
     ]
     raw_begin_hits = [i for i, ln in enumerate(exec_lines) if "BEGIN TCB_RUNTIME_ENCODE" in ln]
     raw_end_hits = [i for i, ln in enumerate(exec_lines) if "END TCB_RUNTIME_ENCODE" in ln]
-    if (
-        len(begin_idxs) != 1
-        or len(end_idxs) != 1
-        or begin_idxs != raw_begin_hits
-        or end_idxs != raw_end_hits
-        or begin_idxs[0] >= end_idxs[0]
-    ):
+    markers_ok = (
+        len(begin_idxs) == 1
+        and len(end_idxs) == 1
+        and begin_idxs == raw_begin_hits
+        and end_idxs == raw_end_hits
+        and begin_idxs[0] < end_idxs[0]
+    )
+
+    for lineno, ln in enumerate(exec_code.splitlines(), 1):
+        if any_import_all_re.match(ln):
+            errs.append(f"{exec_elab_rel}:{lineno}: forbidden `import all` in `{ln.strip()[:80]}`")
+        if (
+            banned_tok.search(ln)
+            or axiom_re.search(ln)
+            or imp_by_re.search(ln)
+            or any_extern_re.search(ln)
+            or eval_re.search(ln)
+            or tcb_add_decl_re.search(ln)
+        ):
+            in_tcb_sec = markers_ok and (begin_idxs[0] + 2 <= lineno <= end_idxs[0])
+            where = "TCB_RUNTIME_ENCODE" if in_tcb_sec else "ExecConfigElab"
+            errs.append(
+                f"{exec_elab_rel}:{lineno}: forbidden token in {where}: `{ln.strip()[:80]}`"
+            )
+    if tcb_multiline_attr_re.search(exec_code) or tcb_multiline_tok_re.search(exec_code):
+        errs.append(
+            f"{exec_elab_rel}: forbidden multi-line attr/`decide +native`/`import all` "
+            "in ExecConfigElab"
+        )
+
+    if not markers_ok:
         errs.append(
             f"{exec_elab_rel}: expected exact top-level `{begin_marker}` ... "
             f"`{end_marker}` section"
         )
     else:
         b_idx, e_idx = begin_idxs[0], end_idxs[0]
-        for lineno in range(b_idx + 1, e_idx + 2):
-            if len(exec_lines[lineno - 1]) > 100:
-                errs.append(
-                    f"{exec_elab_rel}:{lineno}: line width {len(exec_lines[lineno - 1])} > 100"
-                )
         sec_raw = "\n".join(exec_lines[b_idx + 1 : e_idx])
         tcb_code_lines = sum(
             1 for ln in strip_comments_only(sec_raw).splitlines() if ln.strip()
@@ -519,9 +548,6 @@ elif exec_elab_mod.is_file():
             )
 
         sec_code = strip_comments_and_strings(sec_raw)
-        tcb_add_decl_re = re.compile(
-            r"\b(?:addDecl|addDeclWithoutChecking|axiomDecl|axiomInfo|AxiomVal)\b"
-        )
         tcb_scope_re = re.compile(
             r"^\s*(?:namespace|section|end|open|variable|universe|set_option|"
             r"attribute|mutual|run_cmd|#eval|#check|#print|#reduce|#guard|import)\b"
@@ -534,25 +560,10 @@ elif exec_elab_mod.is_file():
             r"declare_syntax_cat|initialize|builtin_initialize)\b"
             r"(?:\s+([A-Za-z_][A-Za-z0-9_'.]*))?"
         )
-        tcb_multiline_attr_re = re.compile(
-            r"@\[[^\]]*\b(?:extern|implemented_by)\b", re.DOTALL
-        )
-        tcb_multiline_tok_re = re.compile(
-            r"\bdecide\s+\+native\b|\bimport\s+all\b", re.DOTALL
-        )
 
         found_decls: list[tuple[int, str, str | None]] = []
         for off, ln in enumerate(sec_code.splitlines(), b_idx + 2):
-            if (
-                banned_tok.search(ln)
-                or axiom_re.search(ln)
-                or imp_by_re.search(ln)
-                or any_extern_re.search(ln)
-                or eval_re.search(ln)
-                or any_import_all_re.match(ln)
-                or tcb_add_decl_re.search(ln)
-                or tcb_scope_re.match(ln)
-            ):
+            if tcb_scope_re.match(ln):
                 errs.append(
                     f"{exec_elab_rel}:{off}: forbidden token in TCB_RUNTIME_ENCODE: "
                     f"`{ln.strip()[:80]}`"
@@ -560,12 +571,6 @@ elif exec_elab_mod.is_file():
             dm = tcb_decl_re.match(ln)
             if dm:
                 found_decls.append((off, dm.group(1), dm.group(2)))
-
-        if tcb_multiline_attr_re.search(sec_code) or tcb_multiline_tok_re.search(sec_code):
-            errs.append(
-                f"{exec_elab_rel}: forbidden multi-line attr/`decide +native`/`import all` "
-                "in TCB_RUNTIME_ENCODE"
-            )
 
         helper_counts = {h: 0 for h in tcb_helpers}
         for off, kind, name in found_decls:
@@ -594,9 +599,9 @@ elif exec_elab_mod.is_file():
                 )
 
         exec_elab_summary = (
-            f"exec-config-elab TCB guard: OK ({exec_elab_rel}: {len(tcb_helpers)} helpers in "
-            f"TCB_RUNTIME_ENCODE, {tcb_code_lines} code lines <= {tcb_max_code_lines}, "
-            "0 sorry/admit/unsafe/@[extern]/evalExpr/import all/addDecl/"
+            f"exec-config-elab TCB guard: OK ({exec_elab_rel}: full-file TCB scan + "
+            f"{len(tcb_helpers)} helpers in TCB_RUNTIME_ENCODE, {tcb_code_lines} code lines <= "
+            f"{tcb_max_code_lines}, 0 sorry/admit/unsafe/@[extern]/evalExpr/import all/addDecl/"
             "native_decide/bv_decide/implemented_by)"
         )
 
@@ -726,9 +731,65 @@ for rel in native_runtime_files:
             errs.append(f"{rel}:{lineno}: forbidden `Lean` import `{m.group(1)}` in pure runtime")
     if rt_ml_attr_re.search(rt_code) or rt_ml_tok_re.search(rt_code):
         errs.append(f"{rel}: forbidden multi-line @[extern]/@[implemented_by]/`import all`")
+from collections import deque
+
+forbidden_le_mod = "LeanQbe.T.FastInterp.ByteArrayLE"
+imp_cache: dict[Path, list[str]] = {}
+
+
+def _read_imports(p: Path) -> list[str]:
+    cached = imp_cache.get(p)
+    if cached is not None:
+        return cached
+    mods: list[str] = []
+    cleaned = strip_comments_and_strings(p.read_text(encoding="utf-8"))
+    for ln in cleaned.splitlines():
+        m = imp_re.match(ln)
+        if m:
+            mods.append(m.group(1))
+    imp_cache[p] = mods
+    return mods
+
+
+closure_seeds: list[tuple[str, Path]] = []
+for seed_rel, seed_path in (
+    (attest_rel, attest_mod),
+    (exec_elab_rel, exec_elab_mod),
+    (std3_guard_rel, std3_guard_mod),
+    ("LeanQbe/T/Native/ExecConfig.lean", repo_root / "LeanQbe/T/Native/ExecConfig.lean"),
+    ("LeanQbe/T/Native/Std3Guard.lean", repo_root / "LeanQbe/T/Native/Std3Guard.lean"),
+    *((r, repo_root / r) for r in native_runtime_files),
+):
+    if seed_path.is_file():
+        closure_seeds.append((seed_rel, seed_path))
+
+for seed_rel, seed_path in closure_seeds:
+    q: deque[tuple[str, list[str]]] = deque()
+    seen_mods: set[str] = set()
+    for mod in _read_imports(seed_path):
+        if mod not in seen_mods:
+            seen_mods.add(mod)
+            q.append((mod, [seed_rel, mod]))
+    while q:
+        mod, chain = q.popleft()
+        if mod == forbidden_le_mod:
+            errs.append(
+                f"{seed_rel}: transitive import reaches forbidden `{forbidden_le_mod}` "
+                f"via `{' -> '.join(chain)}`"
+            )
+            break
+        mod_path = repo_root / (mod.replace(".", "/") + ".lean")
+        if not mod_path.is_file():
+            continue
+        for nxt in _read_imports(mod_path):
+            if nxt not in seen_mods:
+                seen_mods.add(nxt)
+                q.append((nxt, [*chain, nxt]))
+
 native_runtime_summary = (
     f"native-runtime purity guard: OK ({native_runtime_scanned} files: "
-    "0 @[implemented_by], 0 @[extern], 0 unsafe, 0 `import all`, 0 `Lean` meta imports)"
+    "0 @[implemented_by], 0 @[extern], 0 unsafe, 0 `import all`, 0 `Lean` meta imports, "
+    "0 ByteArrayLE)"
     if native_runtime_scanned
     else ""
 )
