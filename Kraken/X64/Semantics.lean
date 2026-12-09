@@ -6,6 +6,7 @@ public import Kraken.Mem
 meta import Kraken.Mem
 public import Kraken.X64.Syntax
 meta import Kraken.X64.Syntax
+public import Kraken.X64.SIMD
 public import Lean.ToExpr
 meta import Lean.Elab.Deriving.ToExpr
 
@@ -313,6 +314,27 @@ def BitVec.ternaryLogic {w : Nat} (a b c : BitVec w) (imm : BitVec 8) : BitVec w
     if imm.getLsbD k then
       acc ||| (pick (k / 4 % 2 == 1) a &&& pick (k / 2 % 2 == 1) b &&& pick (k % 2 == 1) c)
     else acc) 0#w
+
+/-- Within each 16-byte block: two dwords of `a`, then two of `b`, each picked by two bits of `imm`. -/
+def BitVec.shuffleDwordPairs {w : Nat} (a b : BitVec w) (imm : BitVec 8) : BitVec w :=
+  BitVec.ofLanes w 128 fun block =>
+    let a := a.lane 128 block
+    let b := b.lane 128 block
+    .ofUInt32x4 (a.selectDword (imm.extractLsb' 0 2), a.selectDword (imm.extractLsb' 2 2),
+                 b.selectDword (imm.extractLsb' 4 2), b.selectDword (imm.extractLsb' 6 2))
+
+/-- Lanes of `c` bits picked from two tables by the lanes of `idx`.
+
+The number of lanes per vector must be a power of two. An index's low bits pick a lane, and the
+next bit up picks `b` over `a`. -/
+def BitVec.permute2 {w : Nat} (c : Nat) (idx a b : BitVec w) : BitVec w :=
+  let laneCount := w / c
+  let laneMask := laneCount - 1
+  let tableBit := laneCount
+  BitVec.ofLanes w c fun j =>
+    let index := (idx.lane c j).toNat
+    let table := if index &&& tableBit == 0 then a else b
+    table.lane c (index &&& laneMask)
 
 def BitVec.toFloat32 (v : BitVec 32) : Float32 :=
   Float32.ofBits (UInt32.ofBitVec v)
@@ -1055,6 +1077,31 @@ match i with
     src2.interp s p (fun b s =>
     dst.interp s p (fun a s =>
       s.setAvx dst (BitVec.ternaryLogic a b c ((imm.interp! p).toBitVec.take 8)) p next)))
+  | .vpshufb dst src1 src2 =>
+    src2.interp s p (fun m s =>
+    src1.interp s p (fun a s =>
+      s.setAvx dst (a.shuffleBytes m) p next))
+  | .vshufps dst src1 src2 imm =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      s.setAvx dst (a.shuffleDwordPairs b ((imm.interp! p).toBitVec.take 8)) p next))
+  -- The destination holds the indices, and is then overwritten.
+  | .vpermi2q dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+    dst.interp s p (fun idx s =>
+      s.setAvx dst (BitVec.permute2 64 idx a b) p next)))
+  | .vpermi2d dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+    dst.interp s p (fun idx s =>
+      s.setAvx dst (BitVec.permute2 32 idx a b) p next)))
+  -- Bit 0 of the immediate picks which 256-bit half of the first source is replaced.
+  | .vinserti64x4 dst src1 src2 imm =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      let half := ((imm.interp! p).toBitVec.take 8).toNat % 2
+      s.setAvx dst (BitVec.ofLanes _ 256 fun i => if i == half then b else a.lane 256 i) p next))
 
 @[kstep]
 def Instr.interp [Labels]
