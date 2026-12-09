@@ -41,15 +41,13 @@ def RelocCfg.fieldRangesScalar (cfg : RelocCfg) : Bool :=
 
 end
 
-public section
-
 /-! ## 1. BitVec, Divisibility, and `Kraken.Mem 64` Helpers -/
 
-theorem bv64_shift_add (b1 b2 off : BitVec 64) :
+public theorem bv64_shift_add (b1 b2 off : BitVec 64) :
     b1 + off + (b2 - b1) = b2 + off := by
   bv_omega
 
-theorem bv64_add_delta_sub_delta (x d : BitVec 64) : (x + d) - d = x := by
+public theorem bv64_add_delta_sub_delta (x d : BitVec 64) : (x + d) - d = x := by
   bv_omega
 
 private theorem dvd_step_lift {x lo₁ lo₂ s₁ s₂ : Nat}
@@ -61,6 +59,12 @@ private theorem dvd_step_lift {x lo₁ lo₂ s₁ s₂ : Nat}
   have heq : x - lo₂ = (x - lo₁) + (lo₁ - lo₂) := by omega
   rw [heq]
   exact Nat.dvd_add (Nat.dvd_trans hd1 h1) hd2
+
+private theorem range_join_comm (lo₁ s₁ lo₂ s₂ : Nat) :
+    Nat.gcd (Nat.gcd s₁ s₂) (if lo₁ ≤ lo₂ then lo₂ - lo₁ else lo₁ - lo₂) =
+    Nat.gcd (Nat.gcd s₂ s₁) (if lo₂ ≤ lo₁ then lo₁ - lo₂ else lo₂ - lo₁) := by
+  rw [Nat.gcd_comm s₁ s₂]
+  congr 1; split <;> split <;> omega
 
 private theorem range_le_join_left (lo₁ hi₁ s₁ lo₂ hi₂ s₂ : Nat) :
     (ScalInfo.range lo₁ hi₁ s₁).le (.range (min lo₁ lo₂) (max hi₁ hi₂)
@@ -83,15 +87,23 @@ private theorem range_le_join_left (lo₁ hi₁ s₁ lo₂ hi₂ s₂ : Nat) :
       simp only [ite_eq_right hle]
       exact Nat.mod_eq_zero_of_dvd (Nat.gcd_dvd_right _ _)
 
-private theorem range_le_join_right (lo₁ hi₁ s₁ lo₂ hi₂ s₂ : Nat) :
-    (ScalInfo.range lo₂ hi₂ s₂).le (.range (min lo₁ lo₂) (max hi₁ hi₂)
-      (Nat.gcd (Nat.gcd s₁ s₂) (if lo₁ ≤ lo₂ then lo₂ - lo₁ else lo₁ - lo₂))) = true := by
-  have hcomm : Nat.gcd (Nat.gcd s₁ s₂) (if lo₁ ≤ lo₂ then lo₂ - lo₁ else lo₁ - lo₂) =
-      Nat.gcd (Nat.gcd s₂ s₁) (if lo₂ ≤ lo₁ then lo₁ - lo₂ else lo₂ - lo₁) := by
-    rw [Nat.gcd_comm s₁ s₂]
-    congr 1; split <;> split <;> omega
-  rw [Nat.min_comm, Nat.max_comm, hcomm]
-  exact range_le_join_left lo₂ hi₂ s₂ lo₁ hi₁ s₁
+private theorem ScalInfo.join_comm (s₁ s₂ : ScalInfo) : s₁.join s₂ = s₂.join s₁ := by
+  cases s₁ <;> cases s₂ <;> dsimp only [ScalInfo.join]
+  case range.range => rw [Nat.min_comm, Nat.max_comm, range_join_comm]
+  case regCap.regCap r₁ lo₁ r₂ lo₂ =>
+    by_cases hr : r₁ = r₂
+    · subst hr; simp only [beq_self_eq_true, ↓reduceIte, Nat.min_comm]
+    · simp only [beq_false_of_ne hr, beq_false_of_ne (Ne.symm hr), Bool.false_eq_true, ↓reduceIte]
+  case totalCap.totalCap => rw [Nat.min_comm]
+  case baseCap.baseCap r₁ lo₁ r₂ lo₂ =>
+    by_cases hr : r₁ = r₂
+    · subst hr; simp only [beq_self_eq_true, ↓reduceIte, Nat.min_comm]
+    · simp only [beq_false_of_ne hr, beq_false_of_ne (Ne.symm hr), Bool.false_eq_true, ↓reduceIte]
+  case invBaseCap.invBaseCap r₁ r₂ =>
+    by_cases hr : r₁ = r₂
+    · subst hr; simp only [beq_self_eq_true, ↓reduceIte]
+    · simp only [beq_false_of_ne hr, beq_false_of_ne (Ne.symm hr), Bool.false_eq_true, ↓reduceIte]
+  all_goals rfl
 
 private theorem ScalInfo.le_join_left (s₁ s₂ : ScalInfo) : s₁.le (s₁.join s₂) = true := by
   cases s₁ <;> cases s₂ <;> dsimp only [ScalInfo.join]
@@ -100,17 +112,18 @@ private theorem ScalInfo.le_join_left (s₁ s₂ : ScalInfo) : s₁.le (s₁.joi
     by_cases hr : r₁ = r₂
     · subst hr
       simp only [beq_self_eq_true, ↓reduceIte]
-      dsimp only [ScalInfo.le]
+      change (r₁ == r₁ && decide (min lo₁ lo₂ ≤ lo₁)) = true
       simp only [beq_self_eq_true, Bool.true_and, decide_eq_true_eq]
       exact Nat.min_le_left _ _
     · simp only [beq_false_of_ne hr, Bool.false_eq_true, ↓reduceIte]; rfl
   case totalCap.totalCap lo₁ lo₂ =>
-    dsimp only [ScalInfo.le]; simp only [decide_eq_true_eq]; exact Nat.min_le_left _ _
+    change decide (min lo₁ lo₂ ≤ lo₁) = true
+    exact decide_eq_true (Nat.min_le_left _ _)
   case baseCap.baseCap r₁ lo₁ r₂ lo₂ =>
     by_cases hr : r₁ = r₂
     · subst hr
       simp only [beq_self_eq_true, ↓reduceIte]
-      dsimp only [ScalInfo.le]
+      change (r₁ == r₁ && decide (min lo₁ lo₂ ≤ lo₁)) = true
       simp only [beq_self_eq_true, Bool.true_and, decide_eq_true_eq]
       exact Nat.min_le_left _ _
     · simp only [beq_false_of_ne hr, Bool.false_eq_true, ↓reduceIte]; rfl
@@ -118,37 +131,16 @@ private theorem ScalInfo.le_join_left (s₁ s₂ : ScalInfo) : s₁.le (s₁.joi
     by_cases hr : r₁ = r₂
     · subst hr
       simp only [beq_self_eq_true, ↓reduceIte]
-      dsimp only [ScalInfo.le]; exact beq_self_eq_true r₁
+      exact beq_self_eq_true r₁
     · simp only [beq_false_of_ne hr, Bool.false_eq_true, ↓reduceIte]; rfl
   all_goals rfl
 
-private theorem ScalInfo.le_join_right (s₁ s₂ : ScalInfo) : s₂.le (s₁.join s₂) = true := by
-  cases s₁ <;> cases s₂ <;> dsimp only [ScalInfo.join]
-  case range.range => exact range_le_join_right _ _ _ _ _ _
-  case regCap.regCap r₁ lo₁ r₂ lo₂ =>
-    by_cases hr : r₁ = r₂
-    · subst hr
-      simp only [beq_self_eq_true, ↓reduceIte]
-      dsimp only [ScalInfo.le]
-      simp only [beq_self_eq_true, Bool.true_and, decide_eq_true_eq]
-      exact Nat.min_le_right _ _
-    · simp only [beq_false_of_ne hr, Bool.false_eq_true, ↓reduceIte]; rfl
-  case totalCap.totalCap lo₁ lo₂ =>
-    dsimp only [ScalInfo.le]; simp only [decide_eq_true_eq]; exact Nat.min_le_right _ _
-  case baseCap.baseCap r₁ lo₁ r₂ lo₂ =>
-    by_cases hr : r₁ = r₂
-    · subst hr
-      simp only [beq_self_eq_true, ↓reduceIte]
-      dsimp only [ScalInfo.le]
-      simp only [beq_self_eq_true, Bool.true_and, decide_eq_true_eq]
-      exact Nat.min_le_right _ _
-    · simp only [beq_false_of_ne hr, Bool.false_eq_true, ↓reduceIte]; rfl
-  case invBaseCap.invBaseCap r₁ r₂ =>
-    by_cases hr : r₁ = r₂
-    · subst hr
-      simp only [beq_self_eq_true, ↓reduceIte]
-      dsimp only [ScalInfo.le]; exact beq_self_eq_true r₁
-    · simp only [beq_false_of_ne hr, Bool.false_eq_true, ↓reduceIte]; rfl
+private theorem ScalInfo.le_join_right (s₁ s₂ : ScalInfo) : s₂.le (s₁.join s₂) = true :=
+  ScalInfo.join_comm s₁ s₂ ▸ ScalInfo.le_join_left s₂ s₁
+
+private theorem PtrBnd.join_comm (pb₁ pb₂ : PtrBnd) : pb₁.join pb₂ = pb₂.join pb₁ := by
+  cases pb₁ <;> cases pb₂ <;> dsimp only [PtrBnd.join]
+  case bnd.bnd => rw [Nat.max_comm, Nat.min_comm]
   all_goals rfl
 
 private theorem PtrBnd.le_join_left (pb₁ pb₂ : PtrBnd) : pb₁.le (pb₁.join pb₂) = true := by
@@ -157,51 +149,30 @@ private theorem PtrBnd.le_join_left (pb₁ pb₂ : PtrBnd) : pb₁.le (pb₁.joi
   case strictInReg.bnd _ sl =>
     by_cases hsl : sl ≤ relocSlack
     · simp only [hsl, ↓reduceIte]
-      dsimp only [PtrBnd.le]
-      simp only [Bool.and_eq_true, beq_self_eq_true, decide_eq_true_eq, true_and]; exact hsl
+      change ((0 == 0) && decide (sl ≤ relocSlack)) = true
+      simp only [beq_self_eq_true, Bool.true_and, decide_eq_true_eq]; exact hsl
     · simp only [hsl, ↓reduceIte]; rfl
   case bnd.strictInReg _ sl =>
     by_cases hsl : sl ≤ relocSlack
     · simp only [hsl, ↓reduceIte]
-      dsimp only [PtrBnd.le]
+      change ((decide (0 ≤ _) && decide (sl ≤ sl)) && decide (sl ≤ relocSlack)) = true
       simp only [Bool.and_eq_true, decide_eq_true_eq]
       exact ⟨⟨Nat.zero_le _, Nat.le_refl _⟩, hsl⟩
     · simp only [hsl, ↓reduceIte]; rfl
   case bnd.bnd lo₁ sl₁ lo₂ sl₂ =>
     by_cases hsl : max sl₁ sl₂ ≤ relocSlack
     · simp only [hsl, ↓reduceIte]
-      dsimp only [PtrBnd.le]
+      change ((decide (min lo₁ lo₂ ≤ lo₁) && decide (sl₁ ≤ max sl₁ sl₂)) &&
+        decide (max sl₁ sl₂ ≤ relocSlack)) = true
       simp only [Bool.and_eq_true, decide_eq_true_eq]
       exact ⟨⟨Nat.min_le_left _ _, Nat.le_max_left _ _⟩, hsl⟩
     · simp only [hsl, ↓reduceIte]; rfl
   all_goals rfl
 
-private theorem PtrBnd.le_join_right (pb₁ pb₂ : PtrBnd) : pb₂.le (pb₁.join pb₂) = true := by
-  cases pb₁ <;> cases pb₂ <;> dsimp only [PtrBnd.join]
-  case strictInReg.strictInReg => rfl
-  case strictInReg.bnd _ sl =>
-    by_cases hsl : sl ≤ relocSlack
-    · simp only [hsl, ↓reduceIte]
-      dsimp only [PtrBnd.le]
-      simp only [Bool.and_eq_true, decide_eq_true_eq]
-      exact ⟨⟨Nat.zero_le _, Nat.le_refl _⟩, hsl⟩
-    · simp only [hsl, ↓reduceIte]; rfl
-  case bnd.strictInReg _ sl =>
-    by_cases hsl : sl ≤ relocSlack
-    · simp only [hsl, ↓reduceIte]
-      dsimp only [PtrBnd.le]
-      simp only [Bool.and_eq_true, beq_self_eq_true, decide_eq_true_eq, true_and]; exact hsl
-    · simp only [hsl, ↓reduceIte]; rfl
-  case bnd.bnd lo₁ sl₁ lo₂ sl₂ =>
-    by_cases hsl : max sl₁ sl₂ ≤ relocSlack
-    · simp only [hsl, ↓reduceIte]
-      dsimp only [PtrBnd.le]
-      simp only [Bool.and_eq_true, decide_eq_true_eq]
-      exact ⟨⟨Nat.min_le_right _ _, Nat.le_max_right _ _⟩, hsl⟩
-    · simp only [hsl, ↓reduceIte]; rfl
-  all_goals rfl
+private theorem PtrBnd.le_join_right (pb₁ pb₂ : PtrBnd) : pb₂.le (pb₁.join pb₂) = true :=
+  PtrBnd.join_comm pb₁ pb₂ ▸ PtrBnd.le_join_left pb₂ pb₁
 
-theorem mapM_id_getElem?_iff {α : Type} :
+public theorem mapM_id_getElem?_iff {α : Type} :
     ∀ (xs : List (Option α)) (ys : List α),
       xs.mapM id = some ys ↔
         xs.length = ys.length ∧ ∀ i < xs.length, xs[i]? = some (ys[i]?) := by
@@ -258,7 +229,7 @@ theorem mapM_id_getElem?_iff {α : Type} :
           change Option.bind (xs.mapM id) (fun tl => some (x :: tl)) = some (x :: ys')
           rw [htl]; rfl
 
-theorem loadBytes_eq_some_iff {m : Mem 64} {a : BitVec 64} {n : Nat} {bs : List UInt8} :
+public theorem loadBytes_eq_some_iff {m : Mem 64} {a : BitVec 64} {n : Nat} {bs : List UInt8} :
     m.loadBytes a n = some bs ↔
       bs.length = n ∧ ∀ i < n, m.get? (a + BitVec.ofNat 64 i) = bs[i]? := by
   rw [mem_loadBytes_def, mapM_id_getElem?_iff]
@@ -274,7 +245,7 @@ theorem loadBytes_eq_some_iff {m : Mem 64} {a : BitVec 64} {n : Nat} {bs : List 
     rw [List.getElem?_map, List.getElem?_range hi, Option.map_some, Option.some.injEq]
     exact hget i hi
 
-theorem loadBytes_isSome_iff {m : Mem 64} {a : BitVec 64} {n : Nat} :
+public theorem loadBytes_isSome_iff {m : Mem 64} {a : BitVec 64} {n : Nat} :
     (m.loadBytes a n).isSome ↔ ∀ i < n, (m.get? (a + BitVec.ofNat 64 i)).isSome := by
   constructor
   · intro h i hi
@@ -303,7 +274,7 @@ theorem loadBytes_isSome_iff {m : Mem 64} {a : BitVec 64} {n : Nat} :
     obtain ⟨bs, hlen, hget⟩ := haux n (Nat.le_refl n)
     exact ⟨bs, loadBytes_eq_some_iff.mpr ⟨hlen, hget⟩⟩
 
-theorem loadBytes_congr {m₁ m₂ : Mem 64} {a₁ a₂ : BitVec 64} {n : Nat}
+public theorem loadBytes_congr {m₁ m₂ : Mem 64} {a₁ a₂ : BitVec 64} {n : Nat}
     (h : ∀ i < n, m₁.get? (a₁ + BitVec.ofNat 64 i) = m₂.get? (a₂ + BitVec.ofNat 64 i)) :
     m₁.loadBytes a₁ n = m₂.loadBytes a₂ n := by
   rw [mem_loadBytes_def, mem_loadBytes_def]
@@ -312,31 +283,31 @@ theorem loadBytes_congr {m₁ m₂ : Mem 64} {a₁ a₂ : BitVec 64} {n : Nat}
   intro i hi
   exact h i (List.mem_range.mp hi)
 
-theorem loadVal_congr {m₁ m₂ : Mem 64} {t : Ty} {a₁ a₂ : BitVec 64}
+public theorem loadVal_congr {m₁ m₂ : Mem 64} {t : Ty} {a₁ a₂ : BitVec 64}
     (h : ∀ i < t.bytes, m₁.get? (a₁ + BitVec.ofNat 64 i) = m₂.get? (a₂ + BitVec.ofNat 64 i)) :
     loadVal m₁ t a₁ = loadVal m₂ t a₂ := by
   unfold loadVal
   rw [mem_loadInt_def, mem_loadInt_def, loadBytes_congr h]
 
-theorem loadVal_some_loadBytes {m : Mem 64} {t : Ty} {a : BitVec 64} {v : Val t}
+public theorem loadVal_some_loadBytes {m : Mem 64} {t : Ty} {a : BitVec 64} {v : Val t}
     (h : loadVal m t a = some v) :
     ∃ bs, m.loadBytes a t.bytes = some bs := by
   unfold loadVal at h; rw [mem_loadInt_def] at h; peel1 h => bs hbs; exact ⟨bs, rfl⟩
 
-theorem loadVal_i64_of_loadBytes {m : Mem 64} {a : BitVec 64} {bs : List UInt8}
+public theorem loadVal_i64_of_loadBytes {m : Mem 64} {a : BitVec 64} {bs : List UInt8}
     (hbs : m.loadBytes a 8 = some bs) :
     loadVal m i64 a = some (BitVec.ofInt 64 (Int.ofBytes bs)) := by
   unfold loadVal
   have hb : i64.bytes = 8 := rfl
   rw [mem_loadInt_def, hb, hbs]; rfl
 
-theorem storeBytes_get? {m : Mem 64} {a p : BitVec 64} {bs : List UInt8}
+public theorem storeBytes_get? {m : Mem 64} {a p : BitVec 64} {bs : List UInt8}
     (hlen : bs.length ≤ 2 ^ 64) :
     (m.storeBytes a bs).get? p = (bs[(p - a).toNat]?).or (m.get? p) := by
   rw [mem_storeBytes_def, ExtHashMap.get?_eq_getElem?, ExtHashMap.union_eq,
     ExtHashMap.getElem?_union, get?_At bs a p hlen, ExtHashMap.get?_eq_getElem?]
 
-theorem storeMem_get? {m : Mem 64} {t : Ty} {a p : BitVec 64} {v : Val t}
+public theorem storeMem_get? {m : Mem 64} {t : Ty} {a p : BitVec 64} {v : Val t}
     (hlen : t.bytes ≤ 2 ^ 64) :
     (storeMem m t a v).get? p =
       ((Int.toBytes t.bytes ((toBits t v).setWidth (8 * t.bytes)).toInt)[(p - a).toNat]?).or
@@ -345,7 +316,7 @@ theorem storeMem_get? {m : Mem 64} {t : Ty} {a p : BitVec 64} {v : Val t}
   rw [mem_storeInt_def]
   exact storeBytes_get? (by rw [Int.toBytes_length]; exact hlen)
 
-theorem storeMem_preserves_isSome {m : Mem 64} {t : Ty} {a p : BitVec 64} {v : Val t}
+public theorem storeMem_preserves_isSome {m : Mem 64} {t : Ty} {a p : BitVec 64} {v : Val t}
     {i : Int} (hok : m.loadInt a t.bytes = some i) (hlen : t.bytes ≤ 2 ^ 64) :
     ((storeMem m t a v).get? p).isSome ↔ (m.get? p).isSome := by
   rw [storeMem_get? hlen]
@@ -370,7 +341,7 @@ theorem storeMem_preserves_isSome {m : Mem 64} {t : Ty} {a p : BitVec 64} {v : V
     · have hnone : wbs[(p - a).toNat]? = none := List.getElem?_eq_none (by omega)
       rw [hnone, Option.none_or]
 
-theorem loadBytes_storeBytes_self {m : Mem 64} {a : BitVec 64} {bs : List UInt8}
+public theorem loadBytes_storeBytes_self {m : Mem 64} {a : BitVec 64} {bs : List UInt8}
     (hlen : bs.length < 2 ^ 64) :
     (m.storeBytes a bs).loadBytes a bs.length = some bs := by
   rw [loadBytes_eq_some_iff]
@@ -381,7 +352,7 @@ theorem loadBytes_storeBytes_self {m : Mem 64} {a : BitVec 64} {bs : List UInt8}
       Nat.mod_eq_of_lt (Nat.lt_trans hi hlen)]
   rw [hsub, List.getElem?_eq_getElem hi, Option.some_or]
 
-theorem loadVal_storeMem_self_i64 {m : Mem 64} {a v : BitVec 64} :
+public theorem loadVal_storeMem_self_i64 {m : Mem 64} {a v : BitVec 64} :
     loadVal (storeMem m i64 a v) i64 a = some v := by
   unfold storeMem
   rw [mem_storeInt_def]
@@ -396,7 +367,7 @@ theorem loadVal_storeMem_self_i64 {m : Mem 64} {a v : BitVec 64} :
   have hb8 : i64.bytes = 8 := rfl
   rw [hsw, hb8, loadVal_i64_of_loadBytes hbs, BitVec.ofInt_ofBytes_toBytes 64 8 rfl v]
 
-theorem int_ofBytes_eq_nat (bs : List UInt8) : Int.ofBytes bs = (Nat.ofBytes bs : Int) := by
+public theorem int_ofBytes_eq_nat (bs : List UInt8) : Int.ofBytes bs = (Nat.ofBytes bs : Int) := by
   induction bs with
   | nil => rfl
   | cons b bs ih =>
@@ -421,7 +392,7 @@ private theorem bv_toInt_emod_pow {w : Nat} (x : BitVec w) :
     rw [h1]
     exact Int.emod_eq_of_lt (Int.natCast_nonneg _) hlt
 
-theorem nat_ofBytes_toBytes_bits {n : Nat} (v : BitVec n) :
+public theorem nat_ofBytes_toBytes_bits {n : Nat} (v : BitVec n) :
     Nat.ofBytes (Int.toBytes (Ty.bits n).bytes
       ((toBits (.bits n) v).setWidth (8 * (Ty.bits n).bytes)).toInt) = v.toNat := by
   have hle : n ≤ 8 * (Ty.bits n).bytes := by
@@ -439,7 +410,7 @@ theorem nat_ofBytes_toBytes_bits {n : Nat} (v : BitVec n) :
 
 /-! ## 2. `ValRel` Subtyping (`le_sound`) and Join (`join_sound`) -/
 
-theorem valRel_bits64_of_nonScal {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k : RKind}
+public theorem valRel_bits64_of_nonScal {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k : RKind}
     {t : Ty} {v₁ v₂ : Val t} (hns : k.isScal = false) (h : ValRel cfg ρ₁ ρ₂ k t v₁ v₂) :
     t = i64 := by
   cases k with
@@ -454,22 +425,7 @@ theorem valRel_bits64_of_nonScal {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k :
         simp only [hn, ↓reduceDIte] at h
     | _ => delta ValRel ValRel.match_1 ScalRel._sparseCasesOn_1 at h; cases h
 
-private theorem valRel_region_lt_of_nonScal {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
-    {k : RKind} {v₁ v₂ : Val i64} (h : ValRel cfg ρ₁ ρ₂ k i64 v₁ v₂) :
-    match k with
-    | .scal _ => True
-    | .ptr r pb => r < cfg.numRegions ∧ (∀ lo sl, pb = .bnd lo sl → sl ≤ relocSlack)
-    | .hdr r _ _ _ | .optPtr r _ | .optHdr r _ | .optPtrOff r | .wrapLimit r =>
-        r < cfg.numRegions := by
-  cases k with
-  | scal _ => trivial
-  | ptr r pb =>
-    cases pb with
-    | unbnd | strictInReg => exact ⟨h.1, fun _ _ hc => by cases hc⟩
-    | bnd _ _ => exact ⟨h.1, fun _ _ hc => by cases hc; exact h.2.1⟩
-  | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => exact h.1
-
-theorem ValRel.of_totalCap_of_totalFit {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+public theorem ValRel.of_totalCap_of_totalFit {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     (hsz : ∀ r < cfg.numRegions, ρ₁.size r = ρ₂.size r)
     (ht1 : TotalFit cfg ρ₁) (ht2 : TotalFit cfg ρ₂)
     {lo : Nat} {v : BitVec 64} (hlo : lo ≤ v.toNat) (hhi : v.toNat ≤ totalRegionSize cfg ρ₁) :
@@ -478,7 +434,18 @@ theorem ValRel.of_totalCap_of_totalFit {cfg : RelocCfg} {ρ₁ ρ₂ : Placement
   refine ⟨rfl, hlo, hhi, fun r hr => by have := ht1 r hr; omega, fun r hr => ?_⟩
   have := ht2 r hr; rw [← totalRegionSize_eq_of_sameSize hsz] at this; omega
 
-theorem ScalRel.le_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {s₁ s₂ : ScalInfo}
+private theorem dvd_step_of_cond {x lo₁ hi₁ s₁ lo₂ s₂ : Nat}
+    (hlo : lo₂ ≤ lo₁) (hxlo : lo₁ ≤ x) (hxhi : x ≤ hi₁) (hdvd : s₁ ∣ (x - lo₁))
+    (hst : (s₂ = 1 ∨ (s₂ = 0 ∧ lo₁ = lo₂) ∧ (s₁ = 0 ∨ lo₁ = hi₁)) ∨
+      (s₂ > 0 ∧ s₁ % s₂ = 0) ∧ (lo₁ - lo₂) % s₂ = 0) :
+    s₂ ∣ (x - lo₂) := by
+  rcases hst with (rfl | ⟨⟨rfl, rfl⟩, rfl | rfl⟩) | ⟨⟨hgt, hm1⟩, hm2⟩
+  · exact Nat.one_dvd _
+  · exact hdvd
+  · rw [show x = lo₁ by omega, Nat.sub_self]; exact Nat.dvd_refl 0
+  · exact dvd_step_lift hlo hxlo hdvd ⟨hgt, hm1, hm2⟩
+
+public theorem ScalRel.le_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {s₁ s₂ : ScalInfo}
     (hle : s₁.le s₂ = true) {t : Ty} {v : Val t} (h : ScalRel cfg ρ₁ ρ₂ s₁ t v) :
     ScalRel cfg ρ₁ ρ₂ s₂ t v := by
   cases s₂ with
@@ -493,12 +460,7 @@ theorem ScalRel.le_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {s₁ s₂ :
         simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq] at hle
         rcases hle with ⟨⟨hlo, hhi⟩, hst⟩
         rcases h with ⟨hvlo, hvhi, hvdvd⟩
-        refine ⟨by omega, by omega, ?_⟩
-        rcases hst with (rfl | ⟨⟨rfl, rfl⟩, rfl | rfl⟩) | ⟨⟨hgt, hm1⟩, hm2⟩
-        · exact Nat.one_dvd _
-        · exact hvdvd
-        · rw [show v.toNat = lo₁ by omega, Nat.sub_self]; exact Nat.dvd_refl 0
-        · exact dvd_step_lift hlo hvlo hvdvd ⟨hgt, hm1, hm2⟩
+        exact ⟨by omega, by omega, dvd_step_of_cond hlo hvlo hvhi hvdvd hst⟩
       | _ => trivial
     | _ => cases hle
   | regCap r₂ lo₂ =>
@@ -565,7 +527,7 @@ theorem ScalRel.le_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {s₁ s₂ :
       simp only [beq_iff_eq] at hle; subst hle; exact h
     | _ => cases hle
 
-theorem PtrBndRel.le_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {r : RegionId}
+public theorem PtrBndRel.le_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {r : RegionId}
     {pb₁ pb₂ : PtrBnd} (hle : pb₁.le pb₂ = true) {v₁ v₂ : BitVec 64}
     (h : PtrBndRel cfg ρ₁ ρ₂ r pb₁ v₁ v₂) :
     PtrBndRel cfg ρ₁ ρ₂ r pb₂ v₁ v₂ := by
@@ -597,7 +559,7 @@ theorem PtrBndRel.le_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {r : Regio
       exact ⟨hr, hsl2, off, by omega, by omega, rfl, rfl⟩
     | unbnd => cases hle
 
-theorem ValRel.le_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k₁ k₂ : RKind} {t : Ty}
+public theorem ValRel.le_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k₁ k₂ : RKind} {t : Ty}
     (hle : k₁.le cfg t k₂ = true) {v₁ v₂ : Val t}
     (h : ValRel cfg ρ₁ ρ₂ k₁ t v₁ v₂) :
     ValRel cfg ρ₁ ρ₂ k₂ t v₁ v₂ := by
@@ -608,169 +570,119 @@ theorem ValRel.le_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k₁ k₂ : 
     | ptr r₁ pb₁ =>
       cases k₂ with
       | ptr r₂ pb₂ =>
-        dsimp only [RKind.le] at hle
+        change (r₁ == r₂ && pb₁.le pb₂) = true at hle
         simp only [Bool.and_eq_true, beq_iff_eq] at hle; rcases hle with ⟨rfl, hb⟩
         exact PtrBndRel.le_sound hb h
       | optPtr r₂ b₂ =>
         cases pb₁ with
-        | unbnd =>
-          delta RKind.le RKind.le.match_1 RKind.le._sparseCasesOn_1 RKind.le._sparseCasesOn_2
-            RKind.le._sparseCasesOn_3 RKind.le._sparseCasesOn_4 RKind.le._sparseCasesOn_5
-            RKind.le._sparseCasesOn_6 RKind.le._sparseCasesOn_7 RKind.le._sparseCasesOn_8
-            RKind.le._sparseCasesOn_9 at hle
-          dsimp only at hle; cases b₂ <;> cases hle
+        | unbnd => cases b₂ <;> cases hle
         | bnd lo₁ sl₁ =>
           cases b₂
-          · dsimp only [RKind.le] at hle
+          · change (r₁ == r₂ && decide (sl₁ ≤ relocSlack)) = true at hle
             simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hle
             rcases hle with ⟨rfl, _⟩; rcases h with ⟨hr, _, off, _, hoff, rfl, rfl⟩
-            exact ⟨hr, Or.inr ⟨off, by simp; omega, rfl, rfl⟩⟩
-          · dsimp only [RKind.le] at hle
+            exact ⟨hr, Or.inr ⟨off, by simp only [Bool.false_eq_true, ↓reduceIte]; omega, rfl, rfl⟩⟩
+          · change (r₁ == r₂ && (sl₁ == 0)) = true at hle
             simp only [Bool.and_eq_true, beq_iff_eq] at hle; rcases hle with ⟨rfl, rfl⟩
             rcases h with ⟨hr, _, off, _, hoff, rfl, rfl⟩
-            exact ⟨hr, Or.inr ⟨off, by simpa using hoff, rfl, rfl⟩⟩
+            exact ⟨hr, Or.inr ⟨off, by simp only [↓reduceIte]; omega, rfl, rfl⟩⟩
         | strictInReg =>
-          dsimp only [RKind.le] at hle
-          simp only [beq_iff_eq] at hle; subst hle; rcases h with ⟨hr, off, hoff, rfl, rfl⟩
-          exact ⟨hr, Or.inr ⟨off, by split <;> omega, rfl, rfl⟩⟩
+          obtain rfl : r₁ = r₂ := beq_iff_eq.mp (by cases b₂ <;> exact hle)
+          rcases h with ⟨hr, off, hoff, rfl, rfl⟩
+          exact ⟨hr, Or.inr ⟨off, by
+            cases b₂ <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega, rfl, rfl⟩⟩
       | optPtrOff r₂ =>
-        dsimp only [RKind.le] at hle
-        simp only [beq_iff_eq] at hle; subst hle
+        obtain rfl : r₁ = r₂ := beq_iff_eq.mp hle
         have hu := PtrBndRel.le_sound (pb₂ := .unbnd) rfl h; exact ⟨hu.1, Or.inr hu.2⟩
-      | _ =>
-        delta RKind.le RKind.le.match_1 RKind.le._sparseCasesOn_1 RKind.le._sparseCasesOn_2
-          RKind.le._sparseCasesOn_3 RKind.le._sparseCasesOn_4 RKind.le._sparseCasesOn_5
-          RKind.le._sparseCasesOn_6 RKind.le._sparseCasesOn_7 RKind.le._sparseCasesOn_8
-          RKind.le._sparseCasesOn_9 at hle
-        dsimp only at hle; cases hle
+      | _ => cases hle
     | hdr r₁ lo₁ hi₁ s₁ =>
       cases k₂ with
       | hdr r₂ lo₂ hi₂ s₂ =>
-        dsimp only [RKind.le] at hle
+        change (((r₁ == r₂ && decide (lo₂ ≤ lo₁)) && decide (hi₁ ≤ hi₂)) && _) = true at hle
         simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at hle
         rcases hle with ⟨⟨⟨rfl, hlo'⟩, hhi'⟩, hst⟩
         rcases h with ⟨hr, off, hlo, hhi, hdvd, hoff_sl, rfl, rfl⟩
-        refine ⟨hr, off, by omega, by omega, ?_, hoff_sl, rfl, rfl⟩
-        rcases hst with (rfl | ⟨⟨rfl, rfl⟩, rfl | rfl⟩) | ⟨⟨hgt, hm1⟩, hm2⟩
-        · exact Nat.one_dvd _
-        · exact hdvd
-        · rw [show off = lo₁ by omega, Nat.sub_self]; exact Nat.dvd_refl 0
-        · exact dvd_step_lift hlo' hlo hdvd ⟨hgt, hm1, hm2⟩
+        exact ⟨hr, off, by omega, by omega, dvd_step_of_cond hlo' hlo hhi hdvd hst,
+          hoff_sl, rfl, rfl⟩
       | ptr r₂ pb₂ =>
         cases pb₂ with
         | unbnd =>
-          dsimp only [RKind.le] at hle
-          simp only [beq_iff_eq] at hle; subst hle
+          obtain rfl : r₁ = r₂ := beq_iff_eq.mp hle
           rcases h with ⟨hr, off, _, _, _, _, rfl, rfl⟩
           exact ⟨hr, (bv64_shift_add _ _ _).symm⟩
         | bnd lo₂ sl₂ =>
-          dsimp only [RKind.le] at hle
+          change (((r₁ == r₂ && decide (lo₂ ≤ lo₁)) && decide (hi₁ ≤ sl₂)) &&
+            decide (sl₂ ≤ relocSlack)) = true at hle
           simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hle
           rcases hle with ⟨⟨⟨rfl, _⟩, _⟩, hsl2⟩
           rcases h with ⟨hr, off, _, _, _, _, rfl, rfl⟩
           exact ⟨hr, hsl2, off, by omega, by omega, rfl, rfl⟩
-        | strictInReg =>
-          delta RKind.le RKind.le.match_1 RKind.le._sparseCasesOn_1 RKind.le._sparseCasesOn_2
-            RKind.le._sparseCasesOn_3 RKind.le._sparseCasesOn_4 RKind.le._sparseCasesOn_5
-            RKind.le._sparseCasesOn_6 RKind.le._sparseCasesOn_7 RKind.le._sparseCasesOn_8
-            RKind.le._sparseCasesOn_9 at hle
-          dsimp only at hle; cases hle
+        | strictInReg => cases hle
       | optPtr r₂ b₂ =>
         cases b₂
-        · dsimp only [RKind.le] at hle
-          simp only [beq_iff_eq] at hle; subst hle
+        · obtain rfl : r₁ = r₂ := beq_iff_eq.mp hle
           rcases h with ⟨hr, off, _, _, _, hsl, rfl, rfl⟩
-          exact ⟨hr, Or.inr ⟨off, by simpa using hsl, rfl, rfl⟩⟩
-        · dsimp only [RKind.le] at hle
+          exact ⟨hr, Or.inr ⟨off, hsl, rfl, rfl⟩⟩
+        · change (r₁ == r₂ && (hi₁ == 0)) = true at hle
           simp only [Bool.and_eq_true, beq_iff_eq] at hle; rcases hle with ⟨rfl, rfl⟩
           rcases h with ⟨hr, off, _, _, _, _, rfl, rfl⟩
-          exact ⟨hr, Or.inr ⟨off, by simp; omega, rfl, rfl⟩⟩
+          exact ⟨hr, Or.inr ⟨off, by simp only [↓reduceIte]; omega, rfl, rfl⟩⟩
       | optHdr r₂ off₂ =>
-        dsimp only [RKind.le] at hle
+        change ((r₁ == r₂ && (lo₁ == off₂)) && (hi₁ == off₂)) = true at hle
         simp only [Bool.and_eq_true, beq_iff_eq] at hle; rcases hle with ⟨⟨rfl, rfl⟩, hhi_eq⟩
         rcases h with ⟨hr, off, hlo, hhi, _, hsl, rfl, rfl⟩
         obtain rfl : off = lo₁ := by omega
         exact ⟨hr, Or.inr ⟨hsl, rfl, rfl⟩⟩
       | optPtrOff r₂ =>
-        dsimp only [RKind.le] at hle
-        simp only [beq_iff_eq] at hle; subst hle
+        obtain rfl : r₁ = r₂ := beq_iff_eq.mp hle
         rcases h with ⟨hr, off, _, _, _, _, rfl, rfl⟩
         exact ⟨hr, Or.inr (bv64_shift_add _ _ _).symm⟩
-      | _ =>
-        delta RKind.le RKind.le.match_1 RKind.le._sparseCasesOn_1 RKind.le._sparseCasesOn_2
-          RKind.le._sparseCasesOn_3 RKind.le._sparseCasesOn_4 RKind.le._sparseCasesOn_5
-          RKind.le._sparseCasesOn_6 RKind.le._sparseCasesOn_7 RKind.le._sparseCasesOn_8
-          RKind.le._sparseCasesOn_9 at hle
-        dsimp only at hle; cases hle
+      | _ => cases hle
     | optPtr r₁ b₁ =>
       cases k₂ with
       | optPtr r₂ b₂ =>
-        dsimp only [RKind.le] at hle
+        change (r₁ == r₂ && (b₁ || !b₂)) = true at hle
         simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', beq_iff_eq] at hle
         rcases hle with ⟨rfl, hb⟩; rcases h with ⟨hr, h0 | ⟨off, hoff, rfl, rfl⟩⟩
         · exact ⟨hr, Or.inl h0⟩
-        · exact ⟨hr, Or.inr ⟨off, by split at hoff <;> split <;> simp_all <;> omega, rfl, rfl⟩⟩
+        · exact ⟨hr, Or.inr ⟨off, by
+            cases b₁ <;> cases b₂ <;> simp_all <;> omega, rfl, rfl⟩⟩
       | optPtrOff r₂ =>
-        dsimp only [RKind.le] at hle
-        simp only [beq_iff_eq] at hle; subst hle
+        obtain rfl : r₁ = r₂ := beq_iff_eq.mp hle
         rcases h with ⟨hr, ⟨rfl, rfl⟩ | ⟨off, _, rfl, rfl⟩⟩
         · exact ⟨hr, Or.inl rfl⟩
         · exact ⟨hr, Or.inr (bv64_shift_add _ _ _).symm⟩
-      | _ =>
-        delta RKind.le RKind.le.match_1 RKind.le._sparseCasesOn_1 RKind.le._sparseCasesOn_2
-          RKind.le._sparseCasesOn_3 RKind.le._sparseCasesOn_4 RKind.le._sparseCasesOn_5
-          RKind.le._sparseCasesOn_6 RKind.le._sparseCasesOn_7 RKind.le._sparseCasesOn_8
-          RKind.le._sparseCasesOn_9 at hle
-        dsimp only at hle; cases hle
+      | _ => cases hle
     | optHdr r₁ o₁ =>
       cases k₂ with
       | optHdr r₂ o₂ =>
-        dsimp only [RKind.le] at hle
+        change (r₁ == r₂ && (o₁ == o₂)) = true at hle
         simp only [Bool.and_eq_true, beq_iff_eq] at hle; rcases hle with ⟨rfl, rfl⟩; exact h
       | optPtr r₂ b₂ =>
         cases b₂
-        · dsimp only [RKind.le] at hle
-          simp only [beq_iff_eq] at hle; subst hle; rcases h with ⟨hr, h0 | ⟨hoff, rfl, rfl⟩⟩
+        · obtain rfl : r₁ = r₂ := beq_iff_eq.mp hle
+          rcases h with ⟨hr, h0 | ⟨hoff, rfl, rfl⟩⟩
           · exact ⟨hr, Or.inl h0⟩
-          · exact ⟨hr, Or.inr ⟨_, by simpa using hoff, rfl, rfl⟩⟩
-        · dsimp only [RKind.le] at hle
+          · exact ⟨hr, Or.inr ⟨_, hoff, rfl, rfl⟩⟩
+        · change (r₁ == r₂ && (o₁ == 0)) = true at hle
           simp only [Bool.and_eq_true, beq_iff_eq] at hle; rcases hle with ⟨rfl, rfl⟩
           rcases h with ⟨hr, h0 | ⟨_, rfl, rfl⟩⟩
           · exact ⟨hr, Or.inl h0⟩
-          · exact ⟨hr, Or.inr ⟨0, by simp, rfl, rfl⟩⟩
+          · exact ⟨hr, Or.inr ⟨0, by simp only [↓reduceIte]; omega, rfl, rfl⟩⟩
       | optPtrOff r₂ =>
-        dsimp only [RKind.le] at hle
-        simp only [beq_iff_eq] at hle; subst hle; rcases h with ⟨hr, ⟨rfl, rfl⟩ | ⟨_, rfl, rfl⟩⟩
+        obtain rfl : r₁ = r₂ := beq_iff_eq.mp hle
+        rcases h with ⟨hr, ⟨rfl, rfl⟩ | ⟨_, rfl, rfl⟩⟩
         · exact ⟨hr, Or.inl rfl⟩
         · exact ⟨hr, Or.inr (bv64_shift_add _ _ _).symm⟩
-      | _ =>
-        delta RKind.le RKind.le.match_1 RKind.le._sparseCasesOn_1 RKind.le._sparseCasesOn_2
-          RKind.le._sparseCasesOn_3 RKind.le._sparseCasesOn_4 RKind.le._sparseCasesOn_5
-          RKind.le._sparseCasesOn_6 RKind.le._sparseCasesOn_7 RKind.le._sparseCasesOn_8
-          RKind.le._sparseCasesOn_9 at hle
-        dsimp only at hle; cases hle
+      | _ => cases hle
     | optPtrOff r₁ =>
       cases k₂ with
-      | optPtrOff r₂ =>
-        dsimp only [RKind.le] at hle
-        simp only [beq_iff_eq] at hle; subst hle; exact h
-      | _ =>
-        delta RKind.le RKind.le.match_1 RKind.le._sparseCasesOn_1 RKind.le._sparseCasesOn_2
-          RKind.le._sparseCasesOn_3 RKind.le._sparseCasesOn_4 RKind.le._sparseCasesOn_5
-          RKind.le._sparseCasesOn_6 RKind.le._sparseCasesOn_7 RKind.le._sparseCasesOn_8
-          RKind.le._sparseCasesOn_9 at hle
-        dsimp only at hle; cases hle
+      | optPtrOff r₂ => obtain rfl : r₁ = r₂ := beq_iff_eq.mp hle; exact h
+      | _ => cases hle
     | wrapLimit r₁ =>
       cases k₂ with
-      | wrapLimit r₂ =>
-        dsimp only [RKind.le] at hle
-        simp only [beq_iff_eq] at hle; subst hle; exact h
-      | _ =>
-        delta RKind.le RKind.le.match_1 RKind.le._sparseCasesOn_1 RKind.le._sparseCasesOn_2
-          RKind.le._sparseCasesOn_3 RKind.le._sparseCasesOn_4 RKind.le._sparseCasesOn_5
-          RKind.le._sparseCasesOn_6 RKind.le._sparseCasesOn_7 RKind.le._sparseCasesOn_8
-          RKind.le._sparseCasesOn_9 at hle
-        dsimp only at hle; cases hle
+      | wrapLimit r₂ => obtain rfl : r₁ = r₂ := beq_iff_eq.mp hle; exact h
+      | _ => cases hle
   · cases k₁ with
     | scal s₁ =>
       cases k₂ with
@@ -778,64 +690,108 @@ theorem ValRel.le_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k₁ k₂ : 
       | optPtr r₂ _ | optHdr r₂ _ =>
         cases s₁ with
         | range lo hi _ =>
-          cases lo with
-          | succ _ =>
-            delta RKind.le RKind.le.match_1 RKind.le._sparseCasesOn_1 RKind.le._sparseCasesOn_2
-              RKind.le._sparseCasesOn_3 RKind.le._sparseCasesOn_4 RKind.le._sparseCasesOn_5
-              RKind.le._sparseCasesOn_6 RKind.le._sparseCasesOn_7 RKind.le._sparseCasesOn_8
-              RKind.le._sparseCasesOn_9 at hle
-            dsimp only at hle; cases hle
-          | zero =>
-            cases hi with
-            | succ _ =>
-              delta RKind.le RKind.le.match_1 RKind.le._sparseCasesOn_1 RKind.le._sparseCasesOn_2
-                RKind.le._sparseCasesOn_3 RKind.le._sparseCasesOn_4 RKind.le._sparseCasesOn_5
-                RKind.le._sparseCasesOn_6 RKind.le._sparseCasesOn_7 RKind.le._sparseCasesOn_8
-                RKind.le._sparseCasesOn_9 at hle
-              dsimp only at hle; cases hle
-            | zero =>
-              dsimp only [RKind.le] at hle
-              simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hle
-              rcases hle with ⟨rfl, hr₂⟩; rcases h with ⟨rfl, _, hhi, _⟩
-              have h0 : v₁ = 0#64 := BitVec.eq_of_toNat_eq (by simp; omega)
-              exact ⟨hr₂, Or.inl ⟨h0, h0⟩⟩
-        | _ =>
-          delta RKind.le RKind.le.match_1 RKind.le._sparseCasesOn_1 RKind.le._sparseCasesOn_2
-            RKind.le._sparseCasesOn_3 RKind.le._sparseCasesOn_4 RKind.le._sparseCasesOn_5
-            RKind.le._sparseCasesOn_6 RKind.le._sparseCasesOn_7 RKind.le._sparseCasesOn_8
-            RKind.le._sparseCasesOn_9 at hle
-          dsimp only at hle; cases hle
+          cases lo <;> cases hi <;> try cases hle
+          change (t == i64 && decide (r₂ < cfg.numRegions)) = true at hle
+          simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hle
+          rcases hle with ⟨rfl, hr₂⟩; rcases h with ⟨rfl, _, hhi, _⟩
+          have h0 : v₁ = 0#64 := BitVec.eq_of_toNat_eq (by change v₁.toNat = 0; omega)
+          exact ⟨hr₂, Or.inl ⟨h0, h0⟩⟩
+        | _ => cases hle
       | optPtrOff r₂ =>
-        dsimp only [RKind.le] at hle
+        change (t == i64 && decide (r₂ < cfg.numRegions)) = true at hle
         simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hle
         rcases hle with ⟨rfl, hr₂⟩; exact ⟨hr₂, Or.inl h.1⟩
-      | _ =>
-        delta RKind.le RKind.le.match_1 RKind.le._sparseCasesOn_1 RKind.le._sparseCasesOn_2
-          RKind.le._sparseCasesOn_3 RKind.le._sparseCasesOn_4 RKind.le._sparseCasesOn_5
-          RKind.le._sparseCasesOn_6 RKind.le._sparseCasesOn_7 RKind.le._sparseCasesOn_8
-          RKind.le._sparseCasesOn_9 at hle
-        dsimp only at hle; cases hle
+      | _ => cases hle
     | _ => exact absurd rfl hns
 
-theorem ScalRel.join_left {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {s₁ s₂ : ScalInfo}
+public theorem ScalRel.join_left {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {s₁ s₂ : ScalInfo}
     {t : Ty} {v : Val t} (h : ScalRel cfg ρ₁ ρ₂ s₁ t v) :
     ScalRel cfg ρ₁ ρ₂ (s₁.join s₂) t v :=
   ScalRel.le_sound (ScalInfo.le_join_left s₁ s₂) h
 
-theorem ScalRel.join_right {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {s₁ s₂ : ScalInfo}
+public theorem ScalRel.join_right {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {s₁ s₂ : ScalInfo}
     {t : Ty} {v : Val t} (h : ScalRel cfg ρ₁ ρ₂ s₂ t v) :
     ScalRel cfg ρ₁ ρ₂ (s₁.join s₂) t v :=
   ScalRel.le_sound (ScalInfo.le_join_right s₁ s₂) h
 
-theorem PtrBndRel.join_left {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {r : RegionId}
+public theorem PtrBndRel.join_left {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {r : RegionId}
     {pb₁ pb₂ : PtrBnd} {v₁ v₂ : BitVec 64} (h : PtrBndRel cfg ρ₁ ρ₂ r pb₁ v₁ v₂) :
     PtrBndRel cfg ρ₁ ρ₂ r (pb₁.join pb₂) v₁ v₂ :=
   PtrBndRel.le_sound (PtrBnd.le_join_left pb₁ pb₂) h
 
-theorem PtrBndRel.join_right {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {r : RegionId}
+public theorem PtrBndRel.join_right {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {r : RegionId}
     {pb₁ pb₂ : PtrBnd} {v₁ v₂ : BitVec 64} (h : PtrBndRel cfg ρ₁ ρ₂ r pb₂ v₁ v₂) :
     PtrBndRel cfg ρ₁ ρ₂ r (pb₁.join pb₂) v₁ v₂ :=
   PtrBndRel.le_sound (PtrBnd.le_join_right pb₁ pb₂) h
+
+private theorem of_ite_some {α : Type} {c : Bool} {a b : α}
+    (h : (if c = true then some a else none) = some b) : c = true ∧ a = b := by
+  cases c with
+  | false => cases h
+  | true => cases h; exact ⟨rfl, rfl⟩
+
+private theorem eq_of_ite_beq_some {α : Type} {r₁ r₂ : Nat} {a b : α}
+    (h : (if (r₁ == r₂) = true then some a else none) = some b) : r₁ = r₂ ∧ a = b := by
+  obtain ⟨hr, heq⟩ := of_ite_some h
+  exact ⟨beq_iff_eq.mp hr, heq⟩
+
+private theorem ptr_le_ptr_of_bnd (cfg : RelocCfg) (r : RegionId) (b₁ b₂ : PtrBnd)
+    (h : b₁.le b₂ = true) : (RKind.ptr r b₁).le cfg i64 (.ptr r b₂) = true := by
+  change (r == r && b₁.le b₂) = true
+  rw [beq_self_eq_true, Bool.true_and, h]
+
+private theorem optPtr_le_optPtr_self (cfg : RelocCfg) (r : RegionId) (b : Bool) :
+    (RKind.optPtr r b).le cfg i64 (.optPtr r b) = true := by
+  cases b <;> (change (r == r && true) = true; rw [beq_self_eq_true]; rfl)
+
+private theorem optPtr_le_optPtr_and_left (cfg : RelocCfg) (r : RegionId) (b₁ b₂ : Bool) :
+    (RKind.optPtr r b₁).le cfg i64 (.optPtr r (b₁ && b₂)) = true := by
+  cases b₁ <;> cases b₂ <;> (change (r == r && true) = true; rw [beq_self_eq_true]; rfl)
+
+private theorem optPtr_le_optPtr_and_right (cfg : RelocCfg) (r : RegionId) (b₁ b₂ : Bool) :
+    (RKind.optPtr r b₂).le cfg i64 (.optPtr r (b₁ && b₂)) = true :=
+  Bool.and_comm b₁ b₂ ▸ optPtr_le_optPtr_and_left cfg r b₂ b₁
+
+private theorem ptr_strictInReg_le_optPtr (cfg : RelocCfg) (r : RegionId) (b : Bool) :
+    (RKind.ptr r .strictInReg).le cfg i64 (.optPtr r b) = true := by
+  cases b <;> exact beq_self_eq_true r
+
+private theorem ptr_bnd_le_optPtr_and (cfg : RelocCfg) (r lo sl : Nat) (b : Bool)
+    (hsl : sl ≤ relocSlack) :
+    (RKind.ptr r (.bnd lo sl)).le cfg i64 (.optPtr r (b && (sl == 0))) = true := by
+  cases b with
+  | false =>
+    change (r == r && decide (sl ≤ relocSlack)) = true
+    rw [beq_self_eq_true, decide_eq_true hsl]; rfl
+  | true =>
+    cases sl with
+    | zero => change (r == r && true) = true; rw [beq_self_eq_true]; rfl
+    | succ s =>
+      change (r == r && decide (s + 1 ≤ relocSlack)) = true
+      rw [beq_self_eq_true, decide_eq_true hsl]; rfl
+
+private theorem hdr_le_optPtr_and (cfg : RelocCfg) (r lo hi st : Nat) (b : Bool) :
+    (RKind.hdr r lo hi st).le cfg i64 (.optPtr r (b && (hi == 0))) = true := by
+  cases b with
+  | false => exact beq_self_eq_true r
+  | true =>
+    cases hi with
+    | zero => change (r == r && true) = true; rw [beq_self_eq_true]; rfl
+    | succ _ => exact beq_self_eq_true r
+
+private theorem hdr_le_hdr_join_left (cfg : RelocCfg) (r lo₁ hi₁ s₁ lo₂ hi₂ s₂ : Nat) :
+    (RKind.hdr r lo₁ hi₁ s₁).le cfg i64 (.hdr r (min lo₁ lo₂) (max hi₁ hi₂)
+      (Nat.gcd (Nat.gcd s₁ s₂) (if lo₁ ≤ lo₂ then lo₂ - lo₁ else lo₁ - lo₂))) = true := by
+  have h := range_le_join_left lo₁ hi₁ s₁ lo₂ hi₂ s₂
+  dsimp only [ScalInfo.le] at h
+  change (((r == r && _) && _) && _) = true
+  rw [beq_self_eq_true, Bool.true_and]; exact h
+
+private theorem hdr_le_hdr_join_right (cfg : RelocCfg) (r lo₁ hi₁ s₁ lo₂ hi₂ s₂ : Nat) :
+    (RKind.hdr r lo₂ hi₂ s₂).le cfg i64 (.hdr r (min lo₁ lo₂) (max hi₁ hi₂)
+      (Nat.gcd (Nat.gcd s₁ s₂) (if lo₁ ≤ lo₂ then lo₂ - lo₁ else lo₁ - lo₂))) = true := by
+  rw [Nat.min_comm, Nat.max_comm, range_join_comm]
+  exact hdr_le_hdr_join_left cfg r lo₂ hi₂ s₂ lo₁ hi₁ s₁
 
 private theorem hdr_le_ptr_join (cfg : RelocCfg) (r lo hi st : Nat) (b₂ : PtrBnd) :
     (RKind.hdr r lo hi st).le cfg i64
@@ -843,47 +799,59 @@ private theorem hdr_le_ptr_join (cfg : RelocCfg) (r lo hi st : Nat) (b₂ : PtrB
   by_cases hsl : hi ≤ relocSlack
   · simp only [hsl, ↓reduceIte]
     cases b₂ with
-    | unbnd => dsimp only [PtrBnd.join, RKind.le]; exact beq_self_eq_true r
+    | unbnd => exact beq_self_eq_true r
     | strictInReg =>
       dsimp only [PtrBnd.join]; simp only [hsl, ↓reduceIte]
-      dsimp only [RKind.le]
+      change (((r == r && decide (0 ≤ lo)) && decide (hi ≤ hi)) && decide (hi ≤ relocSlack)) = true
       simp only [Bool.and_eq_true, beq_self_eq_true, Nat.zero_le, decide_true,
         Bool.true_and, decide_eq_true_eq]
       exact ⟨Nat.le_refl _, hsl⟩
     | bnd lo₂ sl₂ =>
       dsimp only [PtrBnd.join]
       by_cases hm : max hi sl₂ ≤ relocSlack
-      · simp only [hm, ↓reduceIte]; dsimp only [RKind.le]
+      · simp only [hm, ↓reduceIte]
+        change (((r == r && decide (min lo lo₂ ≤ lo)) && decide (hi ≤ max hi sl₂)) &&
+          decide (max hi sl₂ ≤ relocSlack)) = true
         simp only [Bool.and_eq_true, beq_self_eq_true, decide_eq_true_eq, Bool.true_and]
         exact ⟨⟨Nat.min_le_left _ _, Nat.le_max_left _ _⟩, hm⟩
-      · simp only [hm, ↓reduceIte]; dsimp only [RKind.le]; exact beq_self_eq_true r
+      · simp only [hm, ↓reduceIte]; exact beq_self_eq_true r
   · simp only [hsl, ↓reduceIte]
-    cases b₂ <;> dsimp only [PtrBnd.join, RKind.le] <;> exact beq_self_eq_true r
+    cases b₂ <;> exact beq_self_eq_true r
 
 private theorem hdr_le_ptr_join_right (cfg : RelocCfg) (r lo hi st : Nat) (b₁ : PtrBnd) :
     (RKind.hdr r lo hi st).le cfg i64
-      (.ptr r (b₁.join (if hi ≤ relocSlack then PtrBnd.bnd lo hi else .unbnd))) = true := by
-  by_cases hsl : hi ≤ relocSlack
-  · simp only [hsl, ↓reduceIte]
-    cases b₁ with
-    | unbnd => dsimp only [PtrBnd.join, RKind.le]; exact beq_self_eq_true r
-    | strictInReg =>
-      dsimp only [PtrBnd.join]; simp only [hsl, ↓reduceIte]
-      dsimp only [RKind.le]
-      simp only [Bool.and_eq_true, beq_self_eq_true, Nat.zero_le, decide_true,
-        Bool.true_and, decide_eq_true_eq]
-      exact ⟨Nat.le_refl _, hsl⟩
-    | bnd lo₁ sl₁ =>
-      dsimp only [PtrBnd.join]
-      by_cases hm : max sl₁ hi ≤ relocSlack
-      · simp only [hm, ↓reduceIte]; dsimp only [RKind.le]
-        simp only [Bool.and_eq_true, beq_self_eq_true, decide_eq_true_eq, Bool.true_and]
-        exact ⟨⟨Nat.min_le_right _ _, Nat.le_max_right _ _⟩, hm⟩
-      · simp only [hm, ↓reduceIte]; dsimp only [RKind.le]; exact beq_self_eq_true r
-  · simp only [hsl, ↓reduceIte]
-    cases b₁ <;> dsimp only [PtrBnd.join, RKind.le] <;> exact beq_self_eq_true r
+      (.ptr r (b₁.join (if hi ≤ relocSlack then PtrBnd.bnd lo hi else .unbnd))) = true :=
+  PtrBnd.join_comm _ _ ▸ hdr_le_ptr_join cfg r lo hi st b₁
 
-theorem ValRel.join_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k₁ k₂ k : RKind}
+private theorem scal0_le_optPtr {cfg : RelocCfg} {r s : Nat} {b : Bool}
+    (hr : r < cfg.numRegions) :
+    (RKind.scal (.range 0 0 s)).le cfg i64 (.optPtr r b) = true := by
+  change (i64 == i64 && decide (r < cfg.numRegions)) = true
+  rw [beq_self_eq_true, decide_eq_true hr]; rfl
+
+private theorem scal0_le_optHdr {cfg : RelocCfg} {r o s : Nat}
+    (hr : r < cfg.numRegions) :
+    (RKind.scal (.range 0 0 s)).le cfg i64 (.optHdr r o) = true := by
+  change (i64 == i64 && decide (r < cfg.numRegions)) = true
+  rw [beq_self_eq_true, decide_eq_true hr]; rfl
+
+private theorem scal_le_optPtrOff {cfg : RelocCfg} {s : ScalInfo} {r : RegionId}
+    (hr : r < cfg.numRegions) :
+    (RKind.scal s).le cfg i64 (.optPtrOff r) = true := by
+  change (i64 == i64 && decide (r < cfg.numRegions)) = true
+  rw [beq_self_eq_true, decide_eq_true hr]; rfl
+
+private theorem optHdr_le_self (cfg : RelocCfg) (r o : Nat) :
+    (RKind.optHdr r o).le cfg i64 (.optHdr r o) = true := by
+  change (r == r && (o == o)) = true
+  rw [beq_self_eq_true, beq_self_eq_true]; rfl
+
+private theorem hdr_exact_le_optHdr (cfg : RelocCfg) (r o s : Nat) :
+    (RKind.hdr r o o s).le cfg i64 (.optHdr r o) = true := by
+  change ((r == r && (o == o)) && (o == o)) = true
+  rw [beq_self_eq_true, beq_self_eq_true]; rfl
+
+public theorem ValRel.join_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k₁ k₂ k : RKind}
     (hjoin : k₁.join k₂ = some k) {t : Ty} {x₁ x₂ y₁ y₂ : Val t}
     (ha : ValRel cfg ρ₁ ρ₂ k₁ t x₁ x₂) (hb : ValRel cfg ρ₁ ρ₂ k₂ t y₁ y₂) :
     ValRel cfg ρ₁ ρ₂ k t x₁ x₂ ∧ ValRel cfg ρ₁ ρ₂ k t y₁ y₂ := by
@@ -898,293 +866,138 @@ theorem ValRel.join_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k₁ k₂ 
         · exact valRel_bits64_of_nonScal hs2 hb
         · exact absurd ⟨hs1, hs2⟩ hscal
     subst ht
-    have hra := valRel_region_lt_of_nonScal ha
-    have hrb := valRel_region_lt_of_nonScal hb
     suffices hle : k₁.le cfg i64 k = true ∧ k₂.le cfg i64 k = true from
       ⟨ValRel.le_sound hle.1 ha, ValRel.le_sound hle.2 hb⟩
     cases k₁ with
     | scal s₁ =>
       cases k₂ with
-      | scal s₂ => exact absurd ⟨rfl, rfl⟩ hscal
+      | scal _ => exact absurd ⟨rfl, rfl⟩ hscal
       | optPtr r₂ b₂ =>
         cases s₁ with
         | range lo hi _ =>
-          cases lo with
-          | succ _ =>
-            delta RKind.join RKind.join.match_1 RKind.join._sparseCasesOn_1
-              RKind.join._sparseCasesOn_2 RKind.join._sparseCasesOn_3
-              RKind.join._sparseCasesOn_4 at hjoin
-            dsimp only at hjoin; cases hjoin
-          | zero =>
-            cases hi with
-            | succ _ =>
-              delta RKind.join RKind.join.match_1 RKind.join._sparseCasesOn_1
-                RKind.join._sparseCasesOn_2 RKind.join._sparseCasesOn_3
-                RKind.join._sparseCasesOn_4 at hjoin
-              dsimp only at hjoin; cases hjoin
-            | zero =>
-              dsimp only [RKind.join] at hjoin; cases hjoin
-              dsimp only at hrb
-              dsimp only [RKind.le]
-              refine ⟨by simp [hrb], ?_⟩
-              cases b₂ <;> simp
-        | _ =>
-          delta RKind.join RKind.join.match_1 RKind.join._sparseCasesOn_1
-            RKind.join._sparseCasesOn_2 RKind.join._sparseCasesOn_3
-            RKind.join._sparseCasesOn_4 at hjoin
-          dsimp only at hjoin; cases hjoin
+          cases lo <;> cases hi <;> cases hjoin
+          exact ⟨scal0_le_optPtr hb.1, optPtr_le_optPtr_self cfg r₂ b₂⟩
+        | _ => cases hjoin
       | optHdr r₂ o₂ =>
         cases s₁ with
         | range lo hi _ =>
-          cases lo with
-          | succ _ =>
-            delta RKind.join RKind.join.match_1 RKind.join._sparseCasesOn_1
-              RKind.join._sparseCasesOn_2 RKind.join._sparseCasesOn_3
-              RKind.join._sparseCasesOn_4 at hjoin
-            dsimp only at hjoin; cases hjoin
-          | zero =>
-            cases hi with
-            | succ _ =>
-              delta RKind.join RKind.join.match_1 RKind.join._sparseCasesOn_1
-                RKind.join._sparseCasesOn_2 RKind.join._sparseCasesOn_3
-                RKind.join._sparseCasesOn_4 at hjoin
-              dsimp only at hjoin; cases hjoin
-            | zero =>
-              dsimp only [RKind.join] at hjoin; cases hjoin
-              dsimp only at hrb
-              dsimp only [RKind.le]; simp [hrb]
-        | _ =>
-          delta RKind.join RKind.join.match_1 RKind.join._sparseCasesOn_1
-            RKind.join._sparseCasesOn_2 RKind.join._sparseCasesOn_3
-            RKind.join._sparseCasesOn_4 at hjoin
-          dsimp only at hjoin; cases hjoin
-      | optPtrOff r₂ =>
-        dsimp only [RKind.join] at hjoin; cases hjoin
-        dsimp only at hrb
-        dsimp only [RKind.le]; simp [hrb]
-      | _ =>
-        delta RKind.join RKind.join.match_1 RKind.join._sparseCasesOn_1
-          RKind.join._sparseCasesOn_2 RKind.join._sparseCasesOn_3
-          RKind.join._sparseCasesOn_4 at hjoin
-        dsimp only at hjoin; cases hjoin
+          cases lo <;> cases hi <;> cases hjoin
+          exact ⟨scal0_le_optHdr hb.1, optHdr_le_self cfg r₂ o₂⟩
+        | _ => cases hjoin
+      | optPtrOff r₂ => cases hjoin; exact ⟨scal_le_optPtrOff hb.1, beq_self_eq_true r₂⟩
+      | _ => cases hjoin
     | ptr r₁ b₁ =>
       cases k₂ with
       | ptr r₂ b₂ =>
-        dsimp only [RKind.join] at hjoin
-        peel1 hjoin => _ hr; simp only [beq_iff_eq] at hr; subst hr; rcases hjoin with ⟨rfl⟩
-        dsimp only [RKind.le]
-        simp [PtrBnd.le_join_left, PtrBnd.le_join_right]
+        obtain ⟨rfl, rfl⟩ := eq_of_ite_beq_some hjoin
+        exact ⟨ptr_le_ptr_of_bnd cfg r₁ _ _ (PtrBnd.le_join_left _ _),
+          ptr_le_ptr_of_bnd cfg r₁ _ _ (PtrBnd.le_join_right _ _)⟩
       | hdr r₂ lo₂ hi₂ _ =>
-        dsimp only [RKind.join] at hjoin
-        peel1 hjoin => _ hr; simp only [beq_iff_eq] at hr; subst hr; rcases hjoin with ⟨rfl⟩
-        dsimp only [RKind.le]
-        exact ⟨by simp [PtrBnd.le_join_left], hdr_le_ptr_join_right cfg _ _ _ _ _⟩
+        obtain ⟨rfl, rfl⟩ := eq_of_ite_beq_some hjoin
+        exact ⟨ptr_le_ptr_of_bnd cfg r₁ _ _ (PtrBnd.le_join_left _ _),
+          hdr_le_ptr_join_right cfg r₁ lo₂ hi₂ _ b₁⟩
       | optPtr r₂ b₂ =>
         cases b₁ with
-        | unbnd =>
-          delta RKind.join RKind.join.match_1 RKind.join._sparseCasesOn_1
-            RKind.join._sparseCasesOn_2 RKind.join._sparseCasesOn_3
-            RKind.join._sparseCasesOn_4 at hjoin
-          dsimp only at hjoin; cases hjoin
+        | unbnd => cases hjoin
         | strictInReg =>
-          dsimp only [RKind.join] at hjoin
-          peel1 hjoin => _ hr; simp only [beq_iff_eq] at hr; subst hr; rcases hjoin with ⟨rfl⟩
-          dsimp only [RKind.le]
-          cases b₂ <;> simp
+          obtain ⟨rfl, rfl⟩ := eq_of_ite_beq_some hjoin
+          exact ⟨ptr_strictInReg_le_optPtr cfg r₁ b₂, optPtr_le_optPtr_self cfg r₁ b₂⟩
         | bnd lo₁ sl₁ =>
-          dsimp only [RKind.join] at hjoin
-          peel1 hjoin => _ hc
+          obtain ⟨hc, rfl⟩ := of_ite_some hjoin
           simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
-          rcases hc with ⟨rfl, hsl₁⟩; rcases hjoin with ⟨rfl⟩
-          dsimp only [RKind.le]
-          cases b₂ <;> cases h0 : (sl₁ == 0) <;> simp [hsl₁, h0]
+          rcases hc with ⟨rfl, hsl₁⟩
+          exact ⟨ptr_bnd_le_optPtr_and cfg r₁ lo₁ sl₁ b₂ hsl₁,
+            optPtr_le_optPtr_and_left cfg r₁ b₂ _⟩
       | optPtrOff r₂ =>
-        dsimp only [RKind.join] at hjoin
-        peel1 hjoin => _ hr; simp only [beq_iff_eq] at hr; subst hr; rcases hjoin with ⟨rfl⟩
-        dsimp only [RKind.le]; simp
-      | _ =>
-        delta RKind.join RKind.join.match_1 RKind.join._sparseCasesOn_1
-          RKind.join._sparseCasesOn_2 RKind.join._sparseCasesOn_3
-          RKind.join._sparseCasesOn_4 at hjoin
-        dsimp only at hjoin; cases hjoin
+        obtain ⟨rfl, rfl⟩ := eq_of_ite_beq_some hjoin
+        exact ⟨beq_self_eq_true r₁, beq_self_eq_true r₁⟩
+      | _ => cases hjoin
     | hdr r₁ lo₁ hi₁ s₁ =>
       cases k₂ with
       | hdr r₂ lo₂ hi₂ s₂ =>
-        dsimp only [RKind.join] at hjoin
-        peel1 hjoin => _ hr; simp only [beq_iff_eq] at hr; subst hr; rcases hjoin with ⟨rfl⟩
-        have h1 := range_le_join_left lo₁ hi₁ s₁ lo₂ hi₂ s₂
-        have h2 := range_le_join_right lo₁ hi₁ s₁ lo₂ hi₂ s₂
-        dsimp only [ScalInfo.le] at h1 h2
-        dsimp only [RKind.le]; simp only [beq_self_eq_true, Bool.true_and]; exact ⟨h1, h2⟩
+        obtain ⟨rfl, rfl⟩ := eq_of_ite_beq_some hjoin
+        exact ⟨hdr_le_hdr_join_left cfg r₁ lo₁ hi₁ s₁ lo₂ hi₂ s₂,
+          hdr_le_hdr_join_right cfg r₁ lo₁ hi₁ s₁ lo₂ hi₂ s₂⟩
       | ptr r₂ b₂ =>
-        dsimp only [RKind.join] at hjoin
-        peel1 hjoin => _ hr; simp only [beq_iff_eq] at hr; subst hr; rcases hjoin with ⟨rfl⟩
-        dsimp only [RKind.le]
-        exact ⟨hdr_le_ptr_join cfg _ _ _ _ _, by simp [PtrBnd.le_join_right]⟩
+        obtain ⟨rfl, rfl⟩ := eq_of_ite_beq_some hjoin
+        exact ⟨hdr_le_ptr_join cfg r₁ lo₁ hi₁ s₁ b₂,
+          ptr_le_ptr_of_bnd cfg r₁ _ _ (PtrBnd.le_join_right _ _)⟩
       | optPtr r₂ b₂ =>
-        dsimp only [RKind.join] at hjoin
-        peel1 hjoin => _ hr; simp only [beq_iff_eq] at hr; subst hr; rcases hjoin with ⟨rfl⟩
-        dsimp only [RKind.le]
-        cases b₂
-        · simp
-        · by_cases h0 : hi₁ == 0 <;> simp [h0]
+        obtain ⟨rfl, rfl⟩ := eq_of_ite_beq_some hjoin
+        exact ⟨hdr_le_optPtr_and cfg r₁ lo₁ hi₁ s₁ b₂, optPtr_le_optPtr_and_left cfg r₁ b₂ _⟩
       | optHdr r₂ o₂ =>
-        dsimp only [RKind.join] at hjoin
-        peel1 hjoin => _ hc
-        simp only [Bool.and_eq_true, beq_iff_eq] at hc
-        rcases hc with ⟨⟨rfl, rfl⟩, rfl⟩; rcases hjoin with ⟨rfl⟩
-        dsimp only [RKind.le]; simp
+        obtain ⟨hc, rfl⟩ := of_ite_some hjoin
+        simp only [Bool.and_eq_true, beq_iff_eq] at hc; rcases hc with ⟨⟨rfl, rfl⟩, rfl⟩
+        exact ⟨hdr_exact_le_optHdr cfg r₁ _ s₁, optHdr_le_self cfg r₁ _⟩
       | optPtrOff r₂ =>
-        dsimp only [RKind.join] at hjoin
-        peel1 hjoin => _ hr; simp only [beq_iff_eq] at hr; subst hr; rcases hjoin with ⟨rfl⟩
-        dsimp only [RKind.le]; simp
-      | _ =>
-        delta RKind.join RKind.join.match_1 RKind.join._sparseCasesOn_1
-          RKind.join._sparseCasesOn_2 RKind.join._sparseCasesOn_3
-          RKind.join._sparseCasesOn_4 at hjoin
-        dsimp only at hjoin; cases hjoin
+        obtain ⟨rfl, rfl⟩ := eq_of_ite_beq_some hjoin
+        exact ⟨beq_self_eq_true r₁, beq_self_eq_true r₁⟩
+      | _ => cases hjoin
     | optPtr r₁ b₁ =>
       cases k₂ with
       | scal s₂ =>
         cases s₂ with
         | range lo hi _ =>
-          cases lo with
-          | succ _ =>
-            delta RKind.join RKind.join.match_1 RKind.join._sparseCasesOn_1
-              RKind.join._sparseCasesOn_2 RKind.join._sparseCasesOn_3
-              RKind.join._sparseCasesOn_4 at hjoin
-            dsimp only at hjoin; cases hjoin
-          | zero =>
-            cases hi with
-            | succ _ =>
-              delta RKind.join RKind.join.match_1 RKind.join._sparseCasesOn_1
-                RKind.join._sparseCasesOn_2 RKind.join._sparseCasesOn_3
-                RKind.join._sparseCasesOn_4 at hjoin
-              dsimp only at hjoin; cases hjoin
-            | zero =>
-              dsimp only [RKind.join] at hjoin; cases hjoin
-              dsimp only at hra
-              dsimp only [RKind.le]
-              refine ⟨?_, by simp [hra]⟩
-              cases b₁ <;> simp
-        | _ =>
-          delta RKind.join RKind.join.match_1 RKind.join._sparseCasesOn_1
-            RKind.join._sparseCasesOn_2 RKind.join._sparseCasesOn_3
-            RKind.join._sparseCasesOn_4 at hjoin
-          dsimp only at hjoin; cases hjoin
+          cases lo <;> cases hi <;> cases hjoin
+          exact ⟨optPtr_le_optPtr_self cfg r₁ b₁, scal0_le_optPtr ha.1⟩
+        | _ => cases hjoin
       | optPtr r₂ b₂ =>
-        dsimp only [RKind.join] at hjoin
-        peel1 hjoin => _ hr; simp only [beq_iff_eq] at hr; subst hr; rcases hjoin with ⟨rfl⟩
-        dsimp only [RKind.le]
-        cases b₁ <;> cases b₂ <;> simp
+        obtain ⟨rfl, rfl⟩ := eq_of_ite_beq_some hjoin
+        exact ⟨optPtr_le_optPtr_and_left cfg r₁ b₁ b₂, optPtr_le_optPtr_and_right cfg r₁ b₁ b₂⟩
       | ptr r₂ pb₂ =>
         cases pb₂ with
-        | unbnd =>
-          delta RKind.join RKind.join.match_1 RKind.join._sparseCasesOn_1
-            RKind.join._sparseCasesOn_2 RKind.join._sparseCasesOn_3
-            RKind.join._sparseCasesOn_4 at hjoin
-          dsimp only at hjoin; cases hjoin
+        | unbnd => cases hjoin
         | strictInReg =>
-          dsimp only [RKind.join] at hjoin
-          peel1 hjoin => _ hr; simp only [beq_iff_eq] at hr; subst hr; rcases hjoin with ⟨rfl⟩
-          dsimp only [RKind.le]; cases b₁ <;> simp
+          obtain ⟨rfl, rfl⟩ := eq_of_ite_beq_some hjoin
+          exact ⟨optPtr_le_optPtr_self cfg r₁ b₁, ptr_strictInReg_le_optPtr cfg r₁ b₁⟩
         | bnd lo₂ sl₂ =>
-          dsimp only [RKind.join] at hjoin
-          peel1 hjoin => _ hc
+          obtain ⟨hc, rfl⟩ := of_ite_some hjoin
           simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
-          rcases hc with ⟨rfl, hsl₂⟩; rcases hjoin with ⟨rfl⟩
-          dsimp only [RKind.le]; cases b₁ <;> cases h0 : (sl₂ == 0) <;> simp [hsl₂, h0]
-      | hdr r₂ lo₂ hi₂ _ =>
-        dsimp only [RKind.join] at hjoin
-        peel1 hjoin => _ hr; simp only [beq_iff_eq] at hr; subst hr; rcases hjoin with ⟨rfl⟩
-        dsimp only [RKind.le]
-        cases b₁
-        · simp
-        · by_cases h0 : hi₂ == 0 <;> simp [h0]
+          rcases hc with ⟨rfl, hsl₂⟩
+          exact ⟨optPtr_le_optPtr_and_left cfg r₁ b₁ _,
+            ptr_bnd_le_optPtr_and cfg r₁ lo₂ sl₂ b₁ hsl₂⟩
+      | hdr r₂ lo₂ hi₂ s₂ =>
+        obtain ⟨rfl, rfl⟩ := eq_of_ite_beq_some hjoin
+        exact ⟨optPtr_le_optPtr_and_left cfg r₁ b₁ _, hdr_le_optPtr_and cfg r₁ lo₂ hi₂ s₂ b₁⟩
       | optPtrOff r₂ =>
-        dsimp only [RKind.join] at hjoin
-        peel1 hjoin => _ hr; simp only [beq_iff_eq] at hr; subst hr; rcases hjoin with ⟨rfl⟩
-        dsimp only [RKind.le]; simp
-      | _ =>
-        delta RKind.join RKind.join.match_1 RKind.join._sparseCasesOn_1
-          RKind.join._sparseCasesOn_2 RKind.join._sparseCasesOn_3
-          RKind.join._sparseCasesOn_4 at hjoin
-        dsimp only at hjoin; cases hjoin
+        obtain ⟨rfl, rfl⟩ := eq_of_ite_beq_some hjoin
+        exact ⟨beq_self_eq_true r₁, beq_self_eq_true r₁⟩
+      | _ => cases hjoin
     | optHdr r₁ o₁ =>
       cases k₂ with
       | scal s₂ =>
         cases s₂ with
         | range lo hi _ =>
-          cases lo with
-          | succ _ =>
-            delta RKind.join RKind.join.match_1 RKind.join._sparseCasesOn_1
-              RKind.join._sparseCasesOn_2 RKind.join._sparseCasesOn_3
-              RKind.join._sparseCasesOn_4 at hjoin
-            dsimp only at hjoin; cases hjoin
-          | zero =>
-            cases hi with
-            | succ _ =>
-              delta RKind.join RKind.join.match_1 RKind.join._sparseCasesOn_1
-                RKind.join._sparseCasesOn_2 RKind.join._sparseCasesOn_3
-                RKind.join._sparseCasesOn_4 at hjoin
-              dsimp only at hjoin; cases hjoin
-            | zero =>
-              dsimp only [RKind.join] at hjoin; cases hjoin
-              dsimp only at hra
-              dsimp only [RKind.le]; simp [hra]
-        | _ =>
-          delta RKind.join RKind.join.match_1 RKind.join._sparseCasesOn_1
-            RKind.join._sparseCasesOn_2 RKind.join._sparseCasesOn_3
-            RKind.join._sparseCasesOn_4 at hjoin
-          dsimp only at hjoin; cases hjoin
+          cases lo <;> cases hi <;> cases hjoin
+          exact ⟨optHdr_le_self cfg r₁ o₁, scal0_le_optHdr ha.1⟩
+        | _ => cases hjoin
       | optHdr r₂ o₂ =>
-        dsimp only [RKind.join] at hjoin
-        peel1 hjoin => _ hc
-        simp only [Bool.and_eq_true, beq_iff_eq] at hc
-        rcases hc with ⟨rfl, rfl⟩; rcases hjoin with ⟨rfl⟩
-        dsimp only [RKind.le]; simp
-      | hdr r₂ lo₂ hi₂ _ =>
-        dsimp only [RKind.join] at hjoin
-        peel1 hjoin => _ hc
-        simp only [Bool.and_eq_true, beq_iff_eq] at hc
-        rcases hc with ⟨⟨rfl, rfl⟩, rfl⟩; rcases hjoin with ⟨rfl⟩
-        dsimp only [RKind.le]; simp
+        obtain ⟨hc, rfl⟩ := of_ite_some hjoin
+        simp only [Bool.and_eq_true, beq_iff_eq] at hc; rcases hc with ⟨rfl, rfl⟩
+        exact ⟨optHdr_le_self cfg r₁ o₁, optHdr_le_self cfg r₁ o₁⟩
+      | hdr r₂ lo₂ hi₂ s₂ =>
+        obtain ⟨hc, rfl⟩ := of_ite_some hjoin
+        simp only [Bool.and_eq_true, beq_iff_eq] at hc; rcases hc with ⟨⟨rfl, rfl⟩, rfl⟩
+        exact ⟨optHdr_le_self cfg r₁ _, hdr_exact_le_optHdr cfg r₁ _ s₂⟩
       | optPtrOff r₂ =>
-        dsimp only [RKind.join] at hjoin
-        peel1 hjoin => _ hr; simp only [beq_iff_eq] at hr; subst hr; rcases hjoin with ⟨rfl⟩
-        dsimp only [RKind.le]; simp
-      | _ =>
-        delta RKind.join RKind.join.match_1 RKind.join._sparseCasesOn_1
-          RKind.join._sparseCasesOn_2 RKind.join._sparseCasesOn_3
-          RKind.join._sparseCasesOn_4 at hjoin
-        dsimp only at hjoin; cases hjoin
+        obtain ⟨rfl, rfl⟩ := eq_of_ite_beq_some hjoin
+        exact ⟨beq_self_eq_true r₁, beq_self_eq_true r₁⟩
+      | _ => cases hjoin
     | optPtrOff r₁ =>
       cases k₂ with
-      | scal _ =>
-        dsimp only [RKind.join] at hjoin; cases hjoin
-        dsimp only at hra
-        dsimp only [RKind.le]; simp [hra]
+      | scal _ => cases hjoin; exact ⟨beq_self_eq_true r₁, scal_le_optPtrOff ha.1⟩
       | optPtr r₂ _ | optHdr r₂ _ | ptr r₂ _ | hdr r₂ _ _ _ | optPtrOff r₂ =>
-        dsimp only [RKind.join] at hjoin
-        peel1 hjoin => _ hr; simp only [beq_iff_eq] at hr; subst hr; rcases hjoin with ⟨rfl⟩
-        dsimp only [RKind.le]; simp
-      | _ =>
-        delta RKind.join RKind.join.match_1 RKind.join._sparseCasesOn_1
-          RKind.join._sparseCasesOn_2 RKind.join._sparseCasesOn_3
-          RKind.join._sparseCasesOn_4 at hjoin
-        dsimp only at hjoin; cases hjoin
+        obtain ⟨rfl, rfl⟩ := eq_of_ite_beq_some hjoin
+        exact ⟨beq_self_eq_true r₁, beq_self_eq_true r₁⟩
+      | _ => cases hjoin
     | wrapLimit r₁ =>
       cases k₂ with
       | wrapLimit r₂ =>
-        dsimp only [RKind.join] at hjoin
-        peel1 hjoin => _ hr; simp only [beq_iff_eq] at hr; subst hr; rcases hjoin with ⟨rfl⟩
-        dsimp only [RKind.le]; simp
-      | _ =>
-        delta RKind.join RKind.join.match_1 RKind.join._sparseCasesOn_1
-          RKind.join._sparseCasesOn_2 RKind.join._sparseCasesOn_3
-          RKind.join._sparseCasesOn_4 at hjoin
-        dsimp only at hjoin; cases hjoin
+        obtain ⟨rfl, rfl⟩ := eq_of_ite_beq_some hjoin
+        exact ⟨beq_self_eq_true r₁, beq_self_eq_true r₁⟩
+      | _ => cases hjoin
 
+public section
 namespace DetGrind
 attribute [scoped grind =]
   VarInfo.ofKind
@@ -1194,7 +1007,6 @@ attribute [scoped grind →]
   ScalRel.le_sound PtrBndRel.le_sound ValRel.le_sound
   valRel_bits64_of_nonScal
 end DetGrind
-
 end
 
 end LeanQbe.T
