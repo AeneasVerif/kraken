@@ -1874,8 +1874,6 @@ theorem rows_ok64_avx (aw : AvxWidth) (op : AvxOperation aw) (val : Val) (hi : o
   case sha256rnds2 => cases aw <;> first | exact sha_rows_ok _ _ (.inr (.inr rfl)) _ _ _ | (intro r hr; cases hr)
   case addps => exact ps_rows_ok _ _ (.inl rfl) _ _ _
   case subps => exact ps_rows_ok _ _ (.inr rfl) _ _ _
-  -- Not yet encoded (kraken#321's permutes): no rows.
-  case vpshufb | vshufps | vpermi2q | vpermi2d | vinserti64x4 => intro r hr; cases hr
   all_goals cases hi
 
 theorem rows_ok64 (i : Instr) (val : Val) (hi : i.addr64 = true) : ∀ r ∈ rows i val, r.Ok := by
@@ -1977,6 +1975,7 @@ theorem rows_ok32 (i : Instr) (val : Val) (hi : i.addr64 = false) (hl : i.legacy
     case pblendw dst src c => exact rows32_ok _ _ (rows_ok64_avx w (.pblendw dst src c) val rfl)
     case pshufd dst src c => exact rows32_ok _ _ (rows_ok64_avx w (.pshufd dst src c) val rfl)
     case vpaddd | vpternlogd | vprord => simp [Instr.legacy, AvxOperation.vex] at hl
+    case vpshufb | vshufps | vpermi2q | vpermi2d | vinserti64x4 => simp [Instr.legacy, AvxOperation.vex] at hl
     case vmovIn | vmovOut => simp [Instr.legacy, AvxOperation.vex] at hl
     all_goals intro r hr; cases hr
   all_goals intro r hr; cases hr

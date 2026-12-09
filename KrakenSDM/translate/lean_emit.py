@@ -1409,8 +1409,8 @@ def disp8n(f: Form, evex: bool) -> int:
     """The scale `N` of an 8-bit displacement (EVEX's compressed displacement, disp8*N) that form
     `f` passes to `Effective_Address`: the value of its `let disp8n := e`, with `EVEX.b = 0` (the
     encoder never sets `EVEX.b` on a memory form). It is 1 for legacy and VEX forms. Only the
-    expressions the forms in scope use are read: a literal, `element_size / 8` with `element_size`
-    a literal of the form, and `if context.evex_b == 0b1 then element_size / 8 else N`. The value
+    expressions the forms in scope use are read: a literal, `element_size / k` with `element_size`
+    a literal of the form and `k` a literal (8 for one element, 2 for `vinserti64x4`'s four), and `if context.evex_b == 0b1 then element_size / 8 else N`. The value
     is used only by the encoder (`FormEncoding.disp8n`), so it is not trusted: a wrong one makes
     the encoder lemmas fail."""
     loc = Loc(f.file + ":" + f.name, 0)
@@ -1426,11 +1426,11 @@ def disp8n(f: Form, evex: bool) -> int:
         n = int(e)
     elif m is not None:
         n = int(m.group(1))
-    elif e == "element_size / 8":
+    elif (d := re.fullmatch(r"element_size / (\d+)", e)) is not None:
         sizes = SIZE_LET.findall(text)
         if len(sizes) != 1:
             raise TranslateError(loc, f"disp8n := {e!r} without a literal element_size")
-        n = int(sizes[0]) // 8
+        n = int(sizes[0]) // int(d.group(1))
     else:
         raise TranslateError(loc, f"unsupported disp8n expression {e!r}")
     if not evex and n != 1:

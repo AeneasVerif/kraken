@@ -47,6 +47,10 @@ public import KrakenSDM.Proofs.EvexPrord
 public import KrakenSDM.Proofs.EvexVmovd
 public import KrakenSDM.Proofs.EvexPaddd
 public import KrakenSDM.Proofs.EvexPsrld
+public import KrakenSDM.Proofs.Vpshufb
+public import KrakenSDM.Proofs.Vshufps
+public import KrakenSDM.Proofs.Vpermi2
+public import KrakenSDM.Proofs.Vinserti64x4
 
 /-!
 # Everything `Instr.proved` admits is proved
@@ -1153,6 +1157,11 @@ theorem proved_matches (i : Instr) (h : i.proved) : MatchesSDM i ∧ Placeable i
       case pshufd => exact pshufd32_proved _ _ _
       case vpaddd => exact vpaddd32_proved _ _ _ _
       case vpternlogd => exact tern32_proved _ _ _ _ _
+      case vpshufb => exact vpshufb32_proved _ _ _ _
+      case vshufps => exact vshufps32_proved _ _ _ _ _
+      case vpermi2q => exact vpermi2q32_proved _ _ _ _
+      case vpermi2d => exact vpermi2d32_proved _ _ _ _
+      case vinserti64x4 => exact vinserti64x4_32_proved _ _ _ _ _
       case vprord => exact prord32_proved _ _ _ _
       case vpsrld => exact vpsrld32_proved _ _ _ _
       case vmovIn => exact vmovIn32_proved _ _ _
@@ -1218,6 +1227,11 @@ theorem proved_matches (i : Instr) (h : i.proved) : MatchesSDM i ∧ Placeable i
     case vmovdqu32 dst src => exact ecopy_proved .dqu (.inl rfl) _ _ _ h
     case vmovdqa32 dst src => exact ecopy_proved .dqa (.inr rfl) _ _ _ h
     case vpternlogd dst a b c => exact tern_proved _ dst a b c h
+    case vpshufb dst a b => exact vpshufb_proved _ dst a b h
+    case vshufps dst a b c => exact vshufps_proved _ dst a b c h
+    case vpermi2q dst a b => exact vpermi2q_proved _ dst a b h
+    case vpermi2d dst a b => exact vpermi2d_proved _ dst a b h
+    case vinserti64x4 dst a b c => exact vinserti64x4_proved _ dst a b c h
     case vprord dst src c => exact prord_proved _ dst src c h
     -- the other 128-bit operations are not proved; the 256- and 512-bit goals are still unsplit
     all_goals first
@@ -1230,6 +1244,11 @@ theorem proved_matches (i : Instr) (h : i.proved) : MatchesSDM i ∧ Placeable i
          case vmovdqu32 dst src => exact ecopy_proved .dqu (.inl rfl) _ _ _ h
          case vmovdqa32 dst src => exact ecopy_proved .dqa (.inr rfl) _ _ _ h
          case vpternlogd dst a b c => exact tern_proved _ dst a b c h
+         case vpshufb dst a b => exact vpshufb_proved _ dst a b h
+         case vshufps dst a b c => exact vshufps_proved _ dst a b c h
+         case vpermi2q dst a b => exact vpermi2q_proved _ dst a b h
+         case vpermi2d dst a b => exact vpermi2d_proved _ dst a b h
+         case vinserti64x4 dst a b c => exact vinserti64x4_proved _ dst a b c h
          case vprord dst src c => exact prord_proved _ dst src c h
          case vpaddd dst a b => exact vpaddd_proved _ dst a b h
          case vpsrld dst src c => exact vpsrld_proved _ dst src c h

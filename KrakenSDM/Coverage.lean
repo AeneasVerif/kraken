@@ -108,10 +108,8 @@ def avxCoverage : List (Name × Coverage) :=
    -- `KrakenSDM/interim/`.
    (`vzeroupper, .proved), (`sha256rnds2, .proved), (`sha256msg1, .proved), (`sha256msg2, .proved),
    (`vmovdqu32, .proved), (`vmovdqa32, .proved), (`vpaddd, .proved), (`vprord, .proved),
-   (`vpsrld, .proved), (`vpternlogd, .proved),
-   -- kraken#321's permutes: not encoded yet.
-   (`vpshufb, .unmapped), (`vshufps, .unmapped), (`vpermi2q, .unmapped), (`vpermi2d, .unmapped),
-   (`vinserti64x4, .unmapped)]
+   (`vpsrld, .proved), (`vpternlogd, .proved), (`vpshufb, .proved), (`vshufps, .proved),
+   (`vpermi2q, .proved), (`vpermi2d, .proved), (`vinserti64x4, .proved)]
 
 check_coverage opCoverage for Operation
 check_coverage avxCoverage for AvxOperation
@@ -252,6 +250,13 @@ def vpsrldProved : (w : AvxWidth) → AvxDst w → AvxRegOrMem w → ConstExpr �
   | _, .avx _, .mem m, _ => m.inScope
   | _, _, _, _ => false
 
+/-- `Instr.proved` for AVX-512 `vinserti64x4` (EVEX, zmm only): the destination and the first source
+two of the 32 zmm registers, the second a ymm register or a 256-bit memory operand in scope. -/
+def insProved : (w : AvxWidth) → AvxDst w → AvxRegOrMem w → AvxRegOrMem .W256 → Bool
+  | .W512, .avx _, .avx _, .avx _ => true
+  | .W512, .avx _, .avx _, .mem m => m.inScope
+  | _, _, _, _ => false
+
 /-- `Instr.proved` for an SSE or AVX operation at 64-bit address size. -/
 def avxProved : (w : AvxWidth) → AvxOperation w → Bool
   | .W128, .paddd (.avx (.xmm d)) (.avx (.xmm s)) => d.num < 16 && s.num < 16
@@ -284,6 +289,9 @@ def avxProved : (w : AvxWidth) → AvxOperation w → Bool
   | w, .vmovdqu32 dst src | w, .vmovdqa32 dst src | w, .vmovups dst src => evexMovProved w dst src
   | w, .vmovaps dst src | w, .vmovdqa dst src => evexMovProved w dst src
   | w, .vpternlogd dst a b _ => ternProved w dst a b
+  | w, .vshufps dst a b _ => ternProved w dst a b
+  | w, .vpshufb dst a b | w, .vpermi2q dst a b | w, .vpermi2d dst a b => vpadddProved w dst a b
+  | w, .vinserti64x4 dst a b _ => insProved w dst a b
   | w, .vprord dst src _ => prordProved w dst src
   | .W128, .vmovIn n d src => vmovInProved n d src
   | .W128, .vmovOut n dst s => vmovOutProved n dst s
@@ -408,7 +416,13 @@ none (an absolute address, or an index alone), with or without an index, or `rip
   admits;
 - AVX-512 `vprord` (EVEX) at every vector length on the 32 vector registers, the source a register
   or a memory operand in scope, with any constant as the immediate, likewise; from memory also at a
-  32-bit address size (`67` before the EVEX prefix), every operand `AddrExpr.inScope32` admits. -/
+  32-bit address size (`67` before the EVEX prefix), every operand `AddrExpr.inScope32` admits;
+- AVX `vpshufb` and `vshufps` (any constant as the immediate) on any of the 32 registers at every
+  vector length (VEX for xmm and ymm registers 0 to 15, EVEX elsewhere), and AVX-512 `vpermi2q` and
+  `vpermi2d` (EVEX) at every vector length, the last source a register or a memory operand in
+  scope, and AVX-512 `vinserti64x4` (EVEX, zmm) with a ymm register or 256-bit memory operand in
+  scope as the inserted half, any constant as the immediate; from memory also at a 32-bit address size (`67` before the VEX/EVEX prefix), every operand
+  `AddrExpr.inScope32` admits. -/
 def _root_.Instr.proved : Instr → Bool
   | .regular .W64 w op => opProved w op
   | .avx .W64 w op => avxProved w op
@@ -453,6 +467,9 @@ def _root_.Instr.proved : Instr → Bool
   | .avx .W32 _ (.pshufb dst src) | .avx .W32 _ (.palignr dst src _) | .avx .W32 _ (.pblendw dst src _)
   | .avx .W32 _ (.pshufd dst src _) => memInScope32 (avxMem? dst src)
   | .avx .W32 _ (.vpaddd dst a b) | .avx .W32 _ (.vpternlogd dst a b _) => memInScope32 (avxMem3? dst a b)
+  | .avx .W32 _ (.vpshufb dst a b) | .avx .W32 _ (.vpermi2q dst a b) | .avx .W32 _ (.vpermi2d dst a b)
+  | .avx .W32 _ (.vshufps dst a b _) => memInScope32 (avxMem3? dst a b)
+  | .avx .W32 _ (.vinserti64x4 dst a b _) => memInScope32 (avxMemIns? dst a b)
   | .avx .W32 _ (.vprord dst src _) => memInScope32 (avxMem? dst src)
   | .avx .W32 _ (.vpsrld dst src _) => memInScope32 (avxMem? dst src)
   | _ => false
