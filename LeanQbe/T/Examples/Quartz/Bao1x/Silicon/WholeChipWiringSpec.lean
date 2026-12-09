@@ -23,7 +23,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Silicon.WholeChipInfra
 
 Exact, machine-verified wiring ledger extracted from `vex-redacted-clean.v` (`cram_axi` top module,
 `11,548` flip-flops) via `WholeChipInfra.elabFullCramAxi11548` and `auditCramAxiToVexWiring` to
-accelerate Milestone B (`CramAxiSoc.lean` + `CramAxiSocCec.lean`) and Milestone A
+support closed-loop `CramAxiSoc` and whole-chip `Baochip1x`
 (`Baochip1x.lean` + `Baochip1xWholeCec.lean`):
 
 1. **`VexRiscvAxi4 ↔ CramAxiSoc` Signal Bindings:** IBus (`18` ports / `134` bits), DBus (`39`
@@ -72,7 +72,7 @@ structure VexSocBinding where
   notes : String := ""
   deriving DecidableEq, Repr, Inhabited
 
-/-- Exact `VexRiscvAxi4 ↔ CramAxiSoc` functional signal binding table (for Milestone A stitching).
+/-- Exact `VexRiscvAxi4 ↔ CramAxiSoc` functional signal binding table (for whole-chip stitching).
 -/
 def vexSocBindings : List VexSocBinding :=
   [ -- Clocks (8 ports, 8 bits; all trace back to top `aclk` posedge)

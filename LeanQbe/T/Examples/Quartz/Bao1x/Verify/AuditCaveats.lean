@@ -4,13 +4,20 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+/-!
+# Confirmed Baochip-1x Silicon Caveats (`LeanQbe.T.Examples.Quartz.Bao1x.Verify.AuditCaveats`)
+
+Explicit, auditor-visible specification of the `4` confirmed taped-out silicon behavioral caveats
+on Baochip-1x (`NoAesMemStall`, `NoIoAtomics`, `TlbSingleHitDiscipline`, `SiliconCsrSemantics`).
+Every top-level refinement and audit theorem takes `AuditCaveats` explicitly rather than burying
+software-discipline or hardware-nuance assumptions inside proof scripts.
+-/
+
 set_option autoImplicit false
 
 @[expose] public section
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.AuditCaveats
-
-/-! ## 3. Confirmed Silicon Caveats (`AuditCaveats`, §0.3 of Verification Blueprint) -/
 
 /-- Explicit, auditor-visible bundle of the 4 confirmed Baochip-1x silicon caveats
 (never hidden inside proofs; surfaced directly by `Bao1x.Silicon.AuditStatement`). -/

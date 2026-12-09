@@ -34,7 +34,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Silicon.NativeCecRunner
 Engine
   (`LeanQbe.T.Examples.Quartz.Bao1x.Silicon.WholeChipInfra`)
 
-Reusable verification infrastructure for Milestone A (`Baochip1xWholeCec.lean`):
+Reusable verification infrastructure for whole-chip `Baochip1xWholeCec.lean`:
 1. **Bijective Permutation `RMap` Verification (`checkBijectivePermRMap`, `verifyBijectivePermRMap`,
    `invertBijectivePermRMap`, `goldLatchesToImplLatches`):** enforces `rm.entries.size == numFlops`
    and a strict 1-to-1 signed bijection (`0` `.free`, `0` `.constVal`, `0` duplicate/uncovered
@@ -592,7 +592,7 @@ def slicePairCoi (gGold gImpl : AigerSeq) (rm : RMap)
 -- 2 PIs (p0, p1 with p1=1 const), 2 latches (l0, l1 where impl swaps+inverts l1):
 -- Gold: l0' = p0 & l0, l1' = (p1 & l1) = l1, out0 = l0 ^ l1 (here just l0 & l1)
 -- Impl: u0 maps to goldBit 1 true (so u0 = ~l1), u1 maps to goldBit 0 false (so u1 = l0)
---       u0' = ~l1' = u0, u1' = p0 & u1, out0 = u1 & (~u0)
+-- u0' = ~l1' = u0, u1' = p0 & u1, out0 = u1 & (~u0)
 def testGoldSeq : AigerSeq :=
   { I := 2, L := 2, O := 1, A := 3
   , latchNext := #[10, 12] -- and0 = p0(2) & l0(6), and1 = p1(4) & l1(8)
@@ -1545,7 +1545,7 @@ structure VexPortWireRow where
   peerSummary : String
   deriving Repr, Inhabited
 
-/-- Complete `cram_axi → VexRiscvAxi4` port-wiring audit summary for Milestone A stitching. -/
+/-- Complete `cram_axi → VexRiscvAxi4` port-wiring audit summary for whole-chip stitching. -/
 structure CramAxiVexWiringSummary where
   vexInstName : String
   totalPorts : Nat
@@ -1812,11 +1812,11 @@ concurrently with `maxJobs := 8`. -/
 def smokeTestParallelCec (opts : ParallelCecOpts := {}) : IO ParallelCecSummary := do
   -- Build a small 4-bit sequential circuit with an inverted permutation RMap and a constant PI:
   -- Gold: I=4 (p0,p1,p2,p3), L=4, O=2
-  --   l0' = p0 & l0
-  --   l1' = p1 & l1
-  --   l2' = (p0 & p1) & l2
-  --   l3' = p2 & l3
-  --   out0 = l0 & l1, out1 = l2 & l3
+  -- l0' = p0 & l0
+  -- l1' = p1 & l1
+  -- l2' = (p0 & p1) & l2
+  -- l3' = p2 & l3
+  -- out0 = l0 & l1, out1 = l2 & l3
   let gGold : AigerSeq :=
     { I := 4, L := 4, O := 2, A := 7
     , latchNext := #[18, 20, 24, 26] -- vars 9,10,11,12,13,14,15
@@ -1832,13 +1832,13 @@ def smokeTestParallelCec (opts : ParallelCecOpts := {}) : IO ParallelCecSummary 
          , (14, 16) -- var 15 (lit 30): l2 & l3
          ] }
   -- Impl: reverses latches [l3, l2, ~l1, l0] (bijective signed permutation!)
-  --   u0 = l3 (var 5, lit 10), u1 = l2 (var 6, lit 12), u2 = ~l1 (var 7, lit 14), u3 = l0 (var 8,
-  --   lit 16)
-  --   u0' = p2 & u0
-  --   u1' = (p0 & p1) & u1
-  --   u2' = ~(p1 & ~u2)
-  --   u3' = p0 & u3
-  --   out0 = u3 & ~u2, out1 = u1 & u0
+  -- u0 = l3 (var 5, lit 10), u1 = l2 (var 6, lit 12), u2 = ~l1 (var 7, lit 14), u3 = l0 (var 8,
+  -- lit 16)
+  -- u0' = p2 & u0
+  -- u1' = (p0 & p1) & u1
+  -- u2' = ~(p1 & ~u2)
+  -- u3' = p0 & u3
+  -- out0 = u3 & ~u2, out1 = u1 & u0
   let gImpl : AigerSeq :=
     { I := 4, L := 4, O := 2, A := 7
     , latchNext := #[18, 22, 25, 26]
@@ -1953,7 +1953,7 @@ def runWholeChipProbe : IO UInt32 := do
     s!"[ELAB] Timing: load={e.loadMs}ms flatten={e.flattenMs}ms cut={e.cutMs}ms " ++
       s!"elab={e.elabMs}ms wf={e.wfMs}ms total={e.totalMs}ms | peakRss={e.peakRssKb}KiB")
 
-  -- Also benchmark whole-chip `fastElabToAigerSeq nlTicks` (Milestone A silicon AIGER readiness!)
+  -- Also benchmark whole-chip `fastElabToAigerSeq nlTicks` (whole-chip silicon AIGER readiness)
   let tAig0 ← IO.monoMsNow
   let aigOk ← match fastElabToAigerSeq e.nlTicks with
     | some gImpl =>

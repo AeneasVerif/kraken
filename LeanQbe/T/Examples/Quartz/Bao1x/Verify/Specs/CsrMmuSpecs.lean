@@ -7,18 +7,20 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.CsrTrap
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Mmu
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
+import LeanQbe.T.Examples.Quartz.Elab.Notation
+meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 
 @[expose] public section
 
 /-!
-# Deep Sv32 MMU V2 & Privileged CSR Event-Patch Specifications
+# Deep Sv32 MMU & Privileged CSR Event-Patch Specifications
 (`LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CsrMmuSpecs`)
 
 Machine-checked (`<= std3`, `0` `sorry`, `0` `native_decide`, `0` warnings) architectural
-specifications proved directly against the live silicon-CEC-verified Quartz V2 modules:
-  - `LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Mmu` (`831` FF, 32/32 CEC PASS, Decision 17
+specifications proved directly against the live silicon-CEC-verified Quartz modules:
+  - `LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Mmu` (`831` FF, 32/32 CEC PASS
   `itlbFault`/`dtlbFault`)
-  - `LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.CsrTrap` (`709` FF, 5/5 CEC PASS, Decision 16
+  - `LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.CsrTrap` (`709` FF, 5/5 CEC PASS
   event-patch merge)
 
 ## Contents
@@ -28,13 +30,13 @@ specifications proved directly against the live silicon-CEC-verified Quartz V2 m
      `MXR`/`SUM`/user-page permissions, `isIoRangeHi3`, bypass identity, miss refill)
    - `mmu_tlbDropFaults_clears_exc` (`contextSwitching = 1 ∧ doRefill = 0` clears faulted ways)
    - `mmu_ptwState_isArch_preserved` (both `stepPtwBody` and `mmuNext` preserve `PtwState.isArch`)
-2. **`CsrTrap` Deep Privileged & Decision 16 Event-Patch Specs:**
+2. **`CsrTrap` Deep Privileged & Event-Patch Specs:**
    - `csrTrap_wbTrapXret_spec` & `csrTrap_redirect_mutex` (exact 5-way redirect mutual
      exclusion + `wbRedo` override under `PrivMode.isArch`)
-   - `csrTrap_eventPatchMerge_spec` (Decision 16 centerpiece directly on `csrTrapNextFn`:
+   - `csrTrap_eventPatchMerge_spec` (centerpiece directly on `csrTrapNextFn`:
      `MRET` incl. `MPRV` clear when `MPP ≠ M`, `SRET` incl. `MPRV` clear, M-trap entry,
      S-trap entry, and `mcycle`/`minstret` counter increments)
-3. **Compile-time `!isUnsafe` & `<= std3` (`Lean.collectAxioms`) audit gate.**
+3. **Axiom hygiene (`audit_axioms`):** all exported theorems verified `!isUnsafe` & `<= std3`.
 -/
 
 set_option autoImplicit false
@@ -42,6 +44,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CsrMmuSpecs
 
 open LeanQbe.T.Examples.Quartz
+open LeanQbe.T.Examples.Quartz.Elab
 open LeanQbe.T.Examples.Quartz.Backend
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AddrMap
@@ -96,7 +99,8 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Mmu
 
 /-- Plain-Lean Sv32 tag comparator (4 KiB page or 4 MiB superpage) on `Sv32Tag`. -/
 def sv32TagMatchRef (tag : Sv32Tag.qtype.interp) (vaVpn1 vaVpn0 : BitVec 10) : BitVec 1 :=
-  b1 (is1 tag.1 && (tag.2.2.1 == vaVpn1) && (is1 tag.2.1 || (tag.2.2.2.1 == vaVpn0)))
+  b1 (is1 qget(tag.valid) && (qget(tag.vpn1) == vaVpn1) &&
+      (is1 qget(tag.superPage) || (qget(tag.vpn0) == vaVpn0)))
 
 /-- **Theorem (`sv32TagMatch_spec`):** `sv32TagMatch` computes `sv32TagMatchRef`. -/
 theorem sv32TagMatch_spec (tag : Sv32Tag.qtype.interp) (vaVpn1 vaVpn0 : BitVec 10) :
@@ -214,12 +218,12 @@ def sv32ReqMmuRef (allowMprv : Bool) (satpMode mprv bypass godmode : BitVec 1)
 /-- Plain-Lean Sv32 PPN computation (4 KiB page vs 4 MiB superpage). -/
 def sv32EntryPaddrHiRef (e : TlbWay.qtype.interp) (vaVpn0 : BitVec 10) : BitVec 20 :=
   BitVec.cast (by decide : 10 + 10 = 20)
-    (e.2.1 ++ (if is1 e.1.2.1 then vaVpn0 else e.2.2.1))
+    (qget(e.ppn1) ++ (if is1 qget(e.tag.superPage) then vaVpn0 else qget(e.ppn0)))
 
 /-- Plain-Lean Sv32 permission/entry fault check (`entry.exception ∨ U-in-S-no-SUM ∨ S-in-U`). -/
 def sv32EntryFaultRef (e : TlbWay.qtype.interp) (effPriv : BitVec 2) (sum : BitVec 1) : Bool :=
-  let allowUser := e.2.2.2.2.2.2.1
-  let entryExc  := e.2.2.2.2.2.2.2.1
+  let allowUser := qget(e.allowUser)
+  let entryExc  := qget(e.exception)
   is1 entryExc || (is1 allowUser && (effPriv == 1#2) && !is1 sum) ||
     (!is1 allowUser && (effPriv == 0#2))
 
@@ -647,7 +651,7 @@ theorem mmu_ptwState_isArch_preserved
 
 end MmuSpecs
 
-/-! ## 2. `CsrTrap` Deep Privileged & Decision 16 Event-Patch Merge Specs -/
+/-! ## 2. `CsrTrap` Deep Privileged & Event-Patch Merge Specs -/
 
 section CsrTrapSpecs
 
@@ -916,7 +920,7 @@ theorem csrTrap_redirect_mutex
     simp only [hRedo, Bool.not_true, Bool.and_false, Bool.false_and, b1]
     rfl
 
-/-! ### 2.2 Decision 16 Centerpiece: `csrTrap_eventPatchMerge_spec` -/
+/-! ### 2.2 Centerpiece: `csrTrap_eventPatchMerge_spec` -/
 
 private theorem bv64_reassemble (x : BitVec 64) :
     BitVec.cast (by decide : 32 + 32 = 64) (x.extractLsb' 32 32 ++ x.extractLsb' 0 32) = x := by
@@ -1286,7 +1290,7 @@ private theorem csrTrapNext_file_noRst_noWr
     rfl
   exact hSimp rst wr hNoRst hNoWr
 
-/-- **Theorem (`csrTrap_eventPatchMerge_spec`, Decision 16 Centerpiece):**
+/-- **Theorem (`csrTrap_eventPatchMerge_spec` Centerpiece):**
 Directly on live `csrTrapNextFn` (`csrTrapNextMod.eval`), when `rst = 0#1`,
 `csrWrFire = 0#1`, and at most one of `{mretRaw, sretRaw, mTrapEnter, sTrapEnter}` fires:
 1. **`MRET` (`mretRaw = 1#1`, others `0#1`):** `privilege' = ms.mpp`, `mstatus'.mpp = user`,

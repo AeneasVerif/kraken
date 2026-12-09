@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Core
+import LeanQbe.T.Examples.Quartz.Elab.Notation
+meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.SramModel
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Rv32IsaSpec
@@ -57,6 +59,7 @@ set_option maxRecDepth 200000
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInvConcrete
 
 open LeanQbe.T.Examples.Quartz
+open LeanQbe.T.Examples.Quartz.Elab
 open LeanQbe.T.Examples.Quartz.Backend
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv
@@ -73,23 +76,19 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CsrMmuSpecs
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreStageSpecs
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DebugSpecs
 
-/-! ## 1. Named Unit Accessors on `Core.CpuAclkState.interp` -/
+/-! ## 1. Named Unit Accessors on `Core.CpuAclkState.interp` (`qget`) -/
 
-abbrev cpuFetch   (st : CpuAclkState.interp) : Fetch.FetchState.interp          := st.1
-abbrev cpuDecomp  (st : CpuAclkState.interp) : Fetch.DecompState.interp         := st.2.1
-abbrev cpuStages  (st : CpuAclkState.interp) : StageRegs.PipeStagesState.interp := st.2.2.1
-abbrev cpuRegFile (st : CpuAclkState.interp) : RegFile.RegFileState.interp      := st.2.2.2.1
-abbrev cpuMulDiv  (st : CpuAclkState.interp) : MulDiv.MulDivState.qtype.interp  := st.2.2.2.2.1
-abbrev cpuAesZkn  (st : CpuAclkState.interp) : AesZkn.AesZknState.qtype.interp  := st.2.2.2.2.2.1
-abbrev cpuCsrTrap (st : CpuAclkState.interp) : CsrTrap.CsrTrapState.interp      := st.2.2.2.2.2.2.1
-abbrev cpuMmu (st : CpuAclkState.interp) : Mmu.MmuState.qtype.interp :=
-  st.2.2.2.2.2.2.2.1
-abbrev cpuICache (st : CpuAclkState.interp) : ICache.ICacheState.interp :=
-  st.2.2.2.2.2.2.2.2.1
-abbrev cpuDCache (st : CpuAclkState.interp) : DataCache.DataCacheState.interp :=
-  st.2.2.2.2.2.2.2.2.2.1
-abbrev cpuDbusAxi (st : CpuAclkState.interp) : DbusAxi.DbusAxiState.interp :=
-  st.2.2.2.2.2.2.2.2.2.2.1
+abbrev cpuFetch   (st : CpuAclkState.interp) : Fetch.FetchState.interp          := qget(st.fetch)
+abbrev cpuDecomp  (st : CpuAclkState.interp) : Fetch.DecompState.interp         := qget(st.decomp)
+abbrev cpuStages  (st : CpuAclkState.interp) : StageRegs.PipeStagesState.interp := qget(st.stages)
+abbrev cpuRegFile (st : CpuAclkState.interp) : RegFile.RegFileState.interp      := qget(st.regFile)
+abbrev cpuMulDiv  (st : CpuAclkState.interp) : MulDiv.MulDivState.qtype.interp  := qget(st.mulDiv)
+abbrev cpuAesZkn  (st : CpuAclkState.interp) : AesZkn.AesZknState.qtype.interp  := qget(st.aesZkn)
+abbrev cpuCsrTrap (st : CpuAclkState.interp) : CsrTrap.CsrTrapState.interp      := qget(st.csrTrap)
+abbrev cpuMmu     (st : CpuAclkState.interp) : Mmu.MmuState.qtype.interp        := qget(st.mmu)
+abbrev cpuICache  (st : CpuAclkState.interp) : ICache.ICacheState.interp        := qget(st.icache)
+abbrev cpuDCache  (st : CpuAclkState.interp) : DataCache.DataCacheState.interp  := qget(st.dcache)
+abbrev cpuDbusAxi (st : CpuAclkState.interp) : DbusAxi.DbusAxiState.interp      := qget(st.dbusAxi)
 
 /-! ## 2. Concrete 10-Unit `CoreInvBundle` on `CoreWithRams CpuAclkState.interp` -/
 
@@ -130,19 +129,18 @@ def concreteAesZknInv (s : CoreBridge.CoreWithRams) : Prop :=
 /-- 6. Concrete CsrTrap hardware invariant (`privilege.isArch`, `mstatus.mpp.isArch`,
 `pendingIrq.valid → code ≤ 5`, and `libPcValids` thermometer code). -/
 def concreteCsrTrapInv (s : CoreBridge.CoreWithRams) : Prop :=
-  let csr := cpuCsrTrap s.1
-  let pi  := csr.2.1.1
-  let lib := csr.2.1.2.2.1.2.2.2.2.1
-  privBitsIsArch csr.1.1 ∧
-  privBitsIsArch csr.1.2.1.1 ∧
-  (pi.1 = 1#1 → pi.2.2.1.toNat ≤ 5) ∧
+  let lib := qget((cpuCsrTrap s.1) .micro.excPipe.libPcValids)
+  privBitsIsArch qget((cpuCsrTrap s.1) .file.privilege) ∧
+  privBitsIsArch qget((cpuCsrTrap s.1) .file.mstatus.mpp) ∧
+  (qget((cpuCsrTrap s.1) .micro.pendingIrq.valid) = 1#1 →
+    qget((cpuCsrTrap s.1) .micro.pendingIrq.code).toNat ≤ 5) ∧
   (lib = 0#3 ∨ lib = 1#3 ∨ lib = 3#3 ∨ lib = 7#3)
 
 /-- 7. Concrete Sv32 MMU hardware invariant (`ptw.state ≤ 4`, active `portSortedOh ∈ {01, 10}`). -/
 def concreteMmuInv (s : CoreBridge.CoreWithRams) : Prop :=
-  let ptw := (cpuMmu s.1).2.2.1
-  ptwStateIsArchBv (asPtwBv3 ptw.1) ∧
-  (ptw.1 ≠ 0#3 → ptw.2.1 = 1#2 ∨ ptw.2.1 = 2#2)
+  ptwStateIsArchBv (asPtwBv3 qget((cpuMmu s.1) .ptw.state)) ∧
+  (qget((cpuMmu s.1) .ptw.state) ≠ 0#3 →
+    qget((cpuMmu s.1) .ptw.portSortedOh) = 1#2 ∨ qget((cpuMmu s.1) .ptw.portSortedOh) = 2#2)
 
 /-- 8. Concrete ICache + DataCache + `CacheRams16` invariant (hardware control invariants +
 post-reset flush-parameterized tag uniqueness on `CacheRams16`). -/
@@ -256,9 +254,12 @@ theorem coreInvConcrete_of_resetState (s : CoreBridge.CoreWithRams)
   · dsimp only [coreInvConcrete, concreteMulDivInv]; rw [hDivCnt]; decide
   · intro h; exact absurd (hWbV.symm.trans h) (by decide)
   · refine ⟨?_, ?_, fun h => absurd (hPiV.symm.trans h) (by decide), Or.inl hLib⟩
-    · simp [privBitsIsArch, hPriv, PrivMode.toQ, PrivMode.ofQ, PrivMode.isArch]
-    · simp [privBitsIsArch, hMpp, PrivMode.toQ, PrivMode.ofQ, PrivMode.isArch]
+    · change privBitsIsArch (cpuCsrTrap s.1).1.1
+      simp [privBitsIsArch, hPriv, PrivMode.toQ, PrivMode.ofQ, PrivMode.isArch]
+    · change privBitsIsArch (cpuCsrTrap s.1).1.2.1.1
+      simp [privBitsIsArch, hMpp, PrivMode.toQ, PrivMode.ofQ, PrivMode.isArch]
   · refine ⟨?_, fun h => absurd hPtwSt h⟩
+    change ptwStateIsArchBv (asPtwBv3 (cpuMmu s.1).2.2.1.1)
     dsimp only [ptwStateIsArchBv, asPtwBv3]
     rw [hPtwSt]; decide
   · rcases hIcRst with ⟨hIcFp, hIcV, hIcErr, hIcCmd, _, hIcWi⟩

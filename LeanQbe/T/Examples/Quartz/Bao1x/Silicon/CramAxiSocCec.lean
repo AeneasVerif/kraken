@@ -33,18 +33,18 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Silicon.SocRMapRules
 @[expose] public section
 
 /-!
-# Stage 4 Finale: 100%-V2 Closed-Loop `5,803`-FF `cram_axi` ex-`VexRiscvAxi4` SoC Parallel Native
+# Closed-Loop `5,803`-FF `cram_axi` ex-`VexRiscvAxi4` SoC Parallel Native
 CEC
   (`LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CramAxiSocCec`)
 
-Directly verifies the clean 100%-V2 closed-loop `5,803`-FF `qCramAxiSoc` module
+Directly verifies the clean closed-loop `5,803`-FF `qCramAxiSoc` module
 (`LeanQbe.T.Examples.Quartz.Bao1x.Arch/Soc/CramAxiSoc.lean`, composing `AxiFabric` + `SramWrappers`
 + `CsrSubsys`)
 against Baochip-1x's taped-out `cram_axi` silicon netlist
 (`../vex-sim/lib/netlist/vex-redacted-clean.v`,
 cutting ONLY `VexRiscvAxi4` + the `2` Mailbox `rdram1kx32` SRAM macros, `0` uncut blackboxes):
 
-1. **Compile-Time `Lean.collectAxioms` Audit (`<= std3`, `0` custom axioms, `0` `sorry`).**
+1. **Axiom hygiene (`audit_axioms`) (`<= std3`, `0` custom axioms, `0` `sorry`).**
 2. **Full `5,803`-FF 3-Clock-Domain Elaboration & Live-Verified `SocRMapRules.buildSocPerm`:**
    - `4,313 aclk↑ + 1,362 always_on↑ + 128 aclk↓ = 5,803` FF; `1,210` async-clear + `3` async-set +
      `4,590` sync-only; `5,803 / 5,803` `audit/flop_table.jsonl` cross-check;
@@ -688,7 +688,7 @@ def remapImplAigerToGoldIo (gImplRaw : AigerSeq) (goldI goldO : Nat)
       , latchNext := newLatchNext, latchReset := Array.replicate nL .undef, outs := newOuts,
         ands := newAnds }
 
-/-! ## 5. Executable 100%-V2 SoC Parallel Native CEC Driver (`5,803` FF + `663` POs + `6` Mutants)
+/-! ## 5. Executable SoC Parallel Native CEC Driver (`5,803` FF + `663` POs + `6` Mutants)
 -/
 
 def selectImplLatchesByGoldPred (rm : RMap) (pred : List String → Bool) :
@@ -704,7 +704,7 @@ def isIrqGroup (lo hi : Nat) (p : List String) : Bool :=
 
 def runCramAxiSocCec (maxJobs : Nat := 16) : IO UInt32 := do
   let tAll0 ← IO.monoMsNow
-  IO.println "=== Stage 4 Finale: 100%-V2 Closed-Loop 5,803-FF CramAxiSoc Parallel Native CEC ==="
+  IO.println "=== Closed-Loop 5,803-FF CramAxiSoc Parallel Native CEC ==="
 
   let tLoad0 ← IO.monoMsNow
   let ctx ← loadSiliconDesignCtx netlistPath canonWrapPath vsyncWrapPath flopTablePath ""
@@ -917,7 +917,7 @@ def runCramAxiSocCec (maxJobs : Nat := 16) : IO UInt32 := do
   IO.FS.writeFile fp (summaryJson.pretty 2 ++ "\n")
 
   IO.println
-    s!"\n=== STAGE 4 FINALE (`CramAxiSoc`) VERDICT: {if allPassed then "PASS" else "FAIL"} ==="
+    s!"\n=== WHOLE-SOC (`CramAxiSoc`) VERDICT: {if allPassed then "PASS" else "FAIL"} ==="
   IO.println (
     s!"  FFs: {seenL.size}/5803 | Connected POs: {totalConnectedPos} | Positive: " ++
       s!"{posSum.passedShards}/{posSum.totalShards} | Mutants: {mutPassed}/{mutResults.size} " ++

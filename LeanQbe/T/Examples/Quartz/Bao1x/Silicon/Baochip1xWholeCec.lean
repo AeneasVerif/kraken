@@ -34,16 +34,16 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Silicon.SocRMapRules
 @[expose] public section
 
 /-!
-# Grand Finale: 100%-V2 Whole-Chip Baochip-1x (`11,548` FF + ALL Connected POs) Native Silicon CEC
+# Whole-Chip Baochip-1x (`11,548` FF + ALL Connected POs) Native Silicon CEC
   (`LeanQbe.T.Examples.Quartz.Bao1x.Silicon.Baochip1xWholeCec`)
 
-Directly verifies the 100%-V2 closed-loop `11,548`-FF `Baochip1x.qBaochip1xSiliconWrap`
+Directly verifies the closed-loop `11,548`-FF `Baochip1x.qBaochip1xSiliconWrap`
 (`VexCore` `4,625` FF + `16 × VexCacheSrams` `1,120` FF + `CramAxiSoc` `5,803` FF = `11,548` FF)
 against Baochip-1x's **full uncut 5-clock-domain taped-out `cram_axi`** silicon netlist
 (`WholeChipInfra.elabFullCramAxi11548`, cutting ONLY the `18` `rdram*` SRAM macros, `0` uncut
 blackboxes):
 
-1. **Compile-time `Lean.collectAxioms` audit (`<= std3`, `0` custom axioms, `0` `sorry`).**
+1. **Axiom hygiene (`audit_axioms`) (`<= std3`, `0` custom axioms, `0` `sorry`).**
 2. **Unified `11,548`-FF Bijective `RMap` (`checkBijectivePermRMap rm 11548 == true`):**
    combines `SocRMapRules.mapNonCoreFlop` (`6,923` FF) + `VexCore` rules (`4,625` FF).
 3. **16-Way Parallel Native Silicon CEC (`WholeChipInfra.runCecShardsParallel`, `maxJobs := 16`):**
@@ -1526,7 +1526,7 @@ def runAll : IO UInt32 := do
   let summaryPath ← resolveNativeCecResultsPath "baochip1x_whole_cec_summary.json"
   if let some p := (System.FilePath.mk summaryPath).parent then
     IO.FS.createDirAll p
-  IO.println "=== [Baochip1xWholeCec] 100%-V2 Whole-Chip 11,548-FF + PO Native Silicon CEC ==="
+  IO.println "=== [Baochip1xWholeCec] Whole-Chip 11,548-FF + PO Native Silicon CEC ==="
 
   -- 1. Concurrently lower Gold `qBaochip1xSiliconWrap` + 6 mutants AND elaborate 11,548-FF
   -- `cram_axi`!

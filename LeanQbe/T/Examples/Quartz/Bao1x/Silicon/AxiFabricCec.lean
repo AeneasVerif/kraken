@@ -27,10 +27,10 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AxiFabric
 @[expose] public section
 
 /-!
-# Native CEC Verification Harness for Stage-4 `AxiFabric.lean`
+# Native CEC Verification Harness for `AxiFabric.lean`
 (`LeanQbe.T.Examples.Quartz.Bao1x.Silicon.AxiFabricCec`)
 
-Proves **100% Native CEC equivalence (`rc = 20`)** of the refactored Stage-4 AXI4 fabric specs
+Proves **100% Native CEC equivalence (`rc = 20`)** of the AXI4 fabric specs
 (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AxiFabric`) against taped-out silicon
 (`vex-redacted-clean.v`, **1,250 FF**):
 

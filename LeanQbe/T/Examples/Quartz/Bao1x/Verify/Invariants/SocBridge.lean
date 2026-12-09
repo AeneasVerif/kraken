@@ -20,7 +20,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocUnitsSpecs
 @[expose] public section
 
 /-!
-# Stage-5 V2 SoC SRAM-Model, Async-Reset, Quiescence & TraceEquiv Bridge
+# SoC SRAM-Model, Async-Reset, Quiescence & TraceEquiv Bridge
   (`LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.SocBridge`)
 
 Zero-custom-axiom (`<= std3`, `!isUnsafe`, `0` `sorry`, `0` `native_decide`, `0` warnings)
@@ -48,9 +48,10 @@ system-level bridge proofs instantiated directly on the live, silicon-CEC-verifi
    - `tickAonPos = 0#1` holds all `1,362` `always_on↑` flops,
    - `tickAclkNeg = 0#1` holds all `128` `aclk↓` Mailbox SRAM wrapper flops.
 4. **`qCramAxiSoc_traceEquiv_of_singleStep` & `qCramAxiSoc_exists_related_quartzInit`:**
-   - Instantiates `TraceEquivCore.traceEquiv_of_singleStepEquiv` and `exists_related_quartzInit`
+   - Instantiates `Quartz.Backend.TraceEquiv.traceEquiv_of_singleStepEquiv` and
+     `exists_related_quartzInit`
      directly on `qCramAxiSoc` (`5,803` FF, `hasNoPadding = true`).
-5. **Compile-time `Lean.collectAxioms` Gate (`!isUnsafe` & `<= std3`).**
+5. **Axiom hygiene (`audit_axioms`) (`!isUnsafe` & `<= std3`).**
 -/
 
 set_option autoImplicit false
@@ -125,7 +126,7 @@ theorem qCrossbarAsyncRst_eq_crossbarAsyncRst (cb : CrossbarState.qtype.interp) 
 
 /-! ## 1. `SocWithMailboxRams`: Coupled `qCramAxiSoc ⊗ 2×SyncRamState` & ATPG Erasure -/
 
-/-- Closed-loop V2 SoC state coupled with behavioral `1024×32` 1W1RS SRAM models for
+/-- Closed-loop SoC state coupled with behavioral `1024×32` 1W1RS SRAM models for
 both Mailbox SRAM macros (`ram0` = TX `Ram_1w_1rs`, `ram1` = RX `Ram_1w_1rs_1`). -/
 structure SocWithMailboxRams where
   soc  : CramAxiSocState.interp
@@ -285,20 +286,24 @@ Directly on live `qCramAxiSoc.stepFn`, when all three clock ticks are inactive
 - `mboxSram0`/`mboxSram1` (`128` FF) and `csrSubsys` (`4,424` FF) hold unchanged. -/
 theorem qCramAxiSoc_asyncRst_exact_1210_3
     (st : CramAxiSocState.interp) (inp : CramAxiSocIn.interp)
-    (hPos : inp.1.1 = 0#1) (hAon : inp.1.2.1 = 0#1) (hNeg : inp.1.2.2.1 = 0#1)
-    (hRst : inp.2.1 = 1#1) :
+    (hPos : qget(inp.ticks.tickAclkPos) = 0#1)
+    (hAon : qget(inp.ticks.tickAonPos) = 0#1)
+    (hNeg : qget(inp.ticks.tickAclkNeg) = 0#1)
+    (hRst : qget(inp.rst) = 1#1) :
     let st' := (qCramAxiSoc.stepFn st inp).1
-    st'.1 = (crossbarAsyncRst (var := QType.interp) (fn := QType.interpFn) (.const st.1)).interp ∧
-    st'.2.1 = AxiAxilAdapterState.qtype.default ∧
-    st'.2.2.1 = AxiAxilAdapterState.qtype.default ∧
-    st'.2.2.2.1 = (0#1, ()) ∧
-    st'.2.2.2.2.1 = st.2.2.2.2.1 ∧
-    st'.2.2.2.2.2.1 = st.2.2.2.2.2.1 ∧
-    st'.2.2.2.2.2.2.1 = st.2.2.2.2.2.2.1 := by
+    st'.1 =
+      (crossbarAsyncRst (var := QType.interp) (fn := QType.interpFn)
+        (.const qget(st.crossbar))).interp ∧
+    qget(st'.adapter0) = AxiAxilAdapterState.qtype.default ∧
+    qget(st'.adapter1) = AxiAxilAdapterState.qtype.default ∧
+    qget(st'.fdreCosim) = (0#1, ()) ∧
+    qget(st'.mboxSram0) = qget(st.mboxSram0) ∧
+    qget(st'.mboxSram1) = qget(st.mboxSram1) ∧
+    qget(st'.csrSubsys) = qget(st.csrSubsys) := by
   rcases inp with ⟨⟨tkPos, tkAon, tkNeg, ⟨⟩⟩, rst, rest⟩
-  dsimp only at hPos hAon hNeg hRst
+  dsimp only [QPath.get, QType.structGetAt] at hPos hAon hNeg hRst
   subst hPos; subst hAon; subst hNeg; subst hRst
-  dsimp only [QSeqModule.stepFn, qCramAxiSoc, mkSeq, cramAxiSocStepFn]
+  dsimp only [QSeqModule.stepFn, qCramAxiSoc, mkSeq, cramAxiSocStepFn, QPath.get, QType.structGetAt]
   repeat rw [bindQFns_interp]
   dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
@@ -312,11 +317,11 @@ theorem qCramAxiSoc_asyncRst_exact_1210_3
 theorem cramAxiSoc_csr_step_exists (st : CramAxiSocState.interp)
     (inp : CramAxiSocIn.interp) :
     ∃ csrIn : CsrSubsysIn.qtype.interp,
-      csrIn.1.1 = inp.1.1 ∧
-      csrIn.1.2.1 = inp.1.2.1 ∧
-      (qCramAxiSoc.stepFn st inp).1.2.2.2.2.2.2.1 =
-        (qCsrSubsys.stepFn st.2.2.2.2.2.2.1 csrIn).1 := by
-  dsimp only [QSeqModule.stepFn, qCramAxiSoc, mkSeq, cramAxiSocStepFn]
+      qget(csrIn.ticks.tickAclk) = qget(inp.ticks.tickAclkPos) ∧
+      qget(csrIn.ticks.tickAon) = qget(inp.ticks.tickAonPos) ∧
+      qget(((qCramAxiSoc.stepFn st inp).1) .csrSubsys) =
+        (qCsrSubsys.stepFn qget(st.csrSubsys) csrIn).1 := by
+  dsimp only [QSeqModule.stepFn, qCramAxiSoc, mkSeq, cramAxiSocStepFn, QPath.get, QType.structGetAt]
   repeat rw [bindQFns_interp]
   dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
@@ -336,39 +341,50 @@ CSR),
 theorem qCramAxiSoc_domain_quiescence
     (st : CramAxiSocState.interp) (inp : CramAxiSocIn.interp) :
     let st' := (qCramAxiSoc.stepFn st inp).1
-    let csr  := st.2.2.2.2.2.2.1
-    let csr' := st'.2.2.2.2.2.2.1
-    (inp.1.1 = 0#1 → inp.2.1 = 0#1 →
-      st'.1 = st.1 ∧ st'.2.1 = st.2.1 ∧ st'.2.2.1 = st.2.2.1 ∧ st'.2.2.2.1 = st.2.2.2.1 ∧
+    let csr  := qget(st.csrSubsys)
+    let csr' := qget(st'.csrSubsys)
+    (qget(inp.ticks.tickAclkPos) = 0#1 → qget(inp.rst) = 0#1 →
+      st'.1 = st.1 ∧
+      qget(st'.adapter0) = qget(st.adapter0) ∧
+      qget(st'.adapter1) = qget(st.adapter1) ∧
+      qget(st'.fdreCosim) = qget(st.fdreCosim) ∧
       csr'.1 = csr.1 ∧
-      QVec.qvecMap Prod.fst csr'.2.1 = QVec.qvecMap Prod.fst csr.2.1 ∧
-      csr'.2.2.1 = csr.2.2.1 ∧
-      csr'.2.2.2.1.1 = csr.2.2.2.1.1 ∧
-      csr'.2.2.2.2.1 = csr.2.2.2.2.1 ∧
-      csr'.2.2.2.2.2.1.1 = csr.2.2.2.2.2.1.1 ∧
-      csr'.2.2.2.2.2.1.2.2.1 = csr.2.2.2.2.2.1.2.2.1 ∧
-      csr'.2.2.2.2.2.2.1 = csr.2.2.2.2.2.2.1 ∧
-      csr'.2.2.2.2.2.2.2.1.1 = csr.2.2.2.2.2.2.2.1.1 ∧
-      csr'.2.2.2.2.2.2.2.2.1 = csr.2.2.2.2.2.2.2.2.1 ∧
-      csr'.2.2.2.2.2.2.2.2.2.1 = csr.2.2.2.2.2.2.2.2.2.1 ∧
-      csr'.2.2.2.2.2.2.2.2.2.2.1 = csr.2.2.2.2.2.2.2.2.2.2.1) ∧
-    (inp.1.2.1 = 0#1 →
-      QVec.qvecMap (fun x => x.2.1) csr'.2.1 = QVec.qvecMap (fun x => x.2.1) csr.2.1 ∧
-      csr'.2.2.2.1.2.1 = csr.2.2.2.1.2.1 ∧
-      csr'.2.2.2.2.2.1.2.1 = csr.2.2.2.2.2.1.2.1 ∧
-      csr'.2.2.2.2.2.2.2.1.2.1 = csr.2.2.2.2.2.2.2.1.2.1) ∧
-    (inp.1.2.2.1 = 0#1 →
-      st'.2.2.2.2.1 = st.2.2.2.2.1 ∧ st'.2.2.2.2.2.1 = st.2.2.2.2.2.1) := by
+      QVec.qvecMap Prod.fst qget(csr'.irqBanks) = QVec.qvecMap Prod.fst qget(csr.irqBanks) ∧
+      qget(csr'.mailbox) = qget(csr.mailbox) ∧
+      qget(csr'.ticktimerSusres.aclk) = qget(csr.ticktimerSusres.aclk) ∧
+      qget(csr'.cramsocTimer) = qget(csr.cramsocTimer) ∧
+      qget(csr'.d11cTime.csr) = qget(csr.d11cTime.csr) ∧
+      qget(csr'.d11cTime.readBank) = qget(csr.d11cTime.readBank) ∧
+      qget(csr'.coreUser) = qget(csr.coreUser) ∧
+      qget(csr'.idleSleep.timeout) = qget(csr.idleSleep.timeout) ∧
+      qget(csr'.resetStatus) = qget(csr.resetStatus) ∧
+      qget(csr'.debugResetSync) = qget(csr.debugResetSync) ∧
+      qget(csr'.csrWtest) = qget(csr.csrWtest)) ∧
+    (qget(inp.ticks.tickAonPos) = 0#1 →
+      QVec.qvecMap (fun (x : Soc.IrqArray.IrqBankState.interp) => x.2.1) qget(csr'.irqBanks) =
+        QVec.qvecMap (fun (x : Soc.IrqArray.IrqBankState.interp) => x.2.1) qget(csr.irqBanks) ∧
+      qget(csr'.ticktimerSusres.aon) = qget(csr.ticktimerSusres.aon) ∧
+      qget(csr'.d11cTime.aon) = qget(csr.d11cTime.aon) ∧
+      qget(csr'.idleSleep.noIrqPending) = qget(csr.idleSleep.noIrqPending)) ∧
+    (qget(inp.ticks.tickAclkNeg) = 0#1 →
+      qget(st'.mboxSram0) = qget(st.mboxSram0) ∧
+      qget(st'.mboxSram1) = qget(st.mboxSram1)) := by
   obtain ⟨csrIn, hTkPos, hTkAon, hCsrEq⟩ := cramAxiSoc_csr_step_exists st inp
-  refine ⟨?_, ?_, fun hNeg => qCramAxiSoc_mboxSram_quiescent st inp hNeg⟩
+  have hFab := qCramAxiSoc_fabric_quiescent st inp
+  have hMbox := qCramAxiSoc_mboxSram_quiescent st inp
+  have hCsr := csrSubsys_aclk_aon_quiescent qget(st.csrSubsys) csrIn
+  dsimp only at hFab hMbox hCsr ⊢
+  generalize (qCramAxiSoc.stepFn st inp).1 = sNext at hCsrEq hFab hMbox ⊢
+  generalize (qCsrSubsys.stepFn qget(st.csrSubsys) csrIn).1 = csrNext at hCsrEq hCsr
+  refine ⟨?_, ?_, fun hNeg => hMbox hNeg⟩
   · intro hPos hRst
-    have hFab := qCramAxiSoc_fabric_quiescent st inp hPos hRst
-    refine ⟨hFab.1, hFab.2.1, hFab.2.2.1, hFab.2.2.2, ?_⟩
+    have hf := hFab hPos hRst
+    refine ⟨hf.1, hf.2.1, hf.2.2.1, hf.2.2.2, ?_⟩
     rw [hCsrEq]
-    exact (csrSubsys_aclk_aon_quiescent st.2.2.2.2.2.2.1 csrIn).1 (hTkPos.trans hPos)
+    exact hCsr.1 (hTkPos.trans hPos)
   · intro hAon
     rw [hCsrEq]
-    exact (csrSubsys_aclk_aon_quiescent st.2.2.2.2.2.2.1 csrIn).2 (hTkAon.trans hAon)
+    exact hCsr.2 (hTkAon.trans hAon)
 
 /-! ## 4. Inductive Multi-Cycle Trace Equivalence & Power-On State Correspondence (`5,803` FF) -/
 

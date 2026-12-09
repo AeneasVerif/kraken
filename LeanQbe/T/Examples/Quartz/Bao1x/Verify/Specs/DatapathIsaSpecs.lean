@@ -12,11 +12,11 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.Rv32DatapathRef
 @[expose] public section
 
 /-!
-# RV32I + RV32M + RV32A ISA Equivalence Proofs on Live CEC-Verified V2 RTL
+# RV32I + RV32M + RV32A ISA Equivalence Proofs on Live CEC-Verified Quartz RTL
   (`LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DatapathIsaSpecs`)
 
 Zero-sorry, zero-`native_decide`, zero-`bv_decide` (`<= std3`) proofs directly targeting the
-live silicon-CEC-verified V2 Quartz datapath modules:
+live silicon-CEC-verified Quartz datapath modules:
 
 1. **`AluBranchShift` (RV32I):**
    - `srcPlugin_less_spec`: under `useSub = 1#1 ∧ forceZero = 0#1`, `SrcOut.less` equals exact
@@ -702,23 +702,23 @@ theorem div_rv32m_spec (a b : BitVec 32) :
 all 9 atomic memory operations (`AMOADD`, `AMOSWAP`, `AMOXOR`, `AMOOR`, `AMOAND`, `AMOMIN`,
 `AMOMAX`, `AMOMINU`, `AMOMAXU`) over all `storeData memData : BitVec 32`. -/
 theorem amoAlu_eq_rv32a (st mem : BitVec 32) :
-    -- AMOADD   (0x00)
+    -- AMOADD (0x00)
     amoAluMod.eval (st, mem, 0#1, 0#3, ()) = st + mem ∧
-    -- AMOSWAP  (0x01)
+    -- AMOSWAP (0x01)
     amoAluMod.eval (st, mem, 1#1, 0#3, ()) = st ∧
-    -- AMOXOR   (0x04)
+    -- AMOXOR (0x04)
     amoAluMod.eval (st, mem, 0#1, 1#3, ()) = (st ^^^ mem) ∧
-    -- AMOOR    (0x08)
+    -- AMOOR (0x08)
     amoAluMod.eval (st, mem, 0#1, 2#3, ()) = (st ||| mem) ∧
-    -- AMOAND   (0x0C)
+    -- AMOAND (0x0C)
     amoAluMod.eval (st, mem, 0#1, 3#3, ()) = (st &&& mem) ∧
-    -- AMOMIN   (0x10)
+    -- AMOMIN (0x10)
     amoAluMod.eval (st, mem, 0#1, 4#3, ()) = (if st.slt mem then st else mem) ∧
-    -- AMOMAX   (0x14)
+    -- AMOMAX (0x14)
     amoAluMod.eval (st, mem, 0#1, 5#3, ()) = (if !st.slt mem then st else mem) ∧
-    -- AMOMINU  (0x18)
+    -- AMOMINU (0x18)
     amoAluMod.eval (st, mem, 0#1, 6#3, ()) = (if st.ult mem then st else mem) ∧
-    -- AMOMAXU  (0x1C)
+    -- AMOMAXU (0x1C)
     amoAluMod.eval (st, mem, 0#1, 7#3, ()) = (if !st.ult mem then st else mem) := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> rw [amoAlu_spec] <;> simp [rv32aAmoSpec]
   · cases st.slt mem <;> rfl

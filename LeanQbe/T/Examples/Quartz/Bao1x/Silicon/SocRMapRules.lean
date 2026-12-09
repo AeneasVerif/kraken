@@ -22,11 +22,11 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Silicon.RMapBuilder
 @[expose] public section
 
 /-!
-# Complete `6,923`-FF Non-Core V2 `RMap` Rules
+# Complete `6,923`-FF Non-Core `RMap` Rules
 (`LeanQbe.T.Examples.Quartz.Bao1x.Silicon.SocRMapRules`)
 
 Declarative, path-keyed `RMapBuilder` mapping rules binding ALL **`6,923` non-`VexCore` flip-flops**
-of `WholeChipInfra.elabFullCramAxi11548` directly to the clean V2 `QType` paths of:
+of `WholeChipInfra.elabFullCramAxi11548` directly to the `QType` paths of:
 
 1. **`AxiFabric` (`1,250` FF):**
    - `crossbar` (`754` FF, `.array`-indexed `masters[0..2]` / `threads[0..1]`),
@@ -65,7 +65,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.CsrSubsys
 open LeanQbe.T.Examples.Quartz.Bao1x.Silicon.WholeChipInfra
 open LeanQbe.T.Examples.Quartz.Bao1x.Silicon.RMapBuilder
 
-/-! ## 1. Canonical V2 Non-Core State Schemas (`5,803` FF & `6,923` FF) -/
+/-! ## 1. Canonical Non-Core State Schemas (`5,803` FF & `6,923` FF) -/
 
 /-- Exact `5,803`-FF `CramAxiSoc` state layout (matches
   `LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.CramAxiSoc.CramAxiSocState` 1:1). -/
@@ -86,7 +86,7 @@ abbrev VexCacheSramsState : QType := .struct "VexCacheSramsState"
   , ("dcacheTags",  .array (RamObsState 22) 4)
   , ("dcacheData",  .array (RamObsState 32) 4) ]
 
-/-- Complete `6,923`-FF non-`VexCore` V2 state (`5,803` `CramAxiSoc` + `1,120` `VexCacheSrams`). -/
+/-- Complete `6,923`-FF non-`VexCore` state (`5,803` `CramAxiSoc` + `1,120` `VexCacheSrams`). -/
 abbrev NonCoreState6923 : QType := .struct "NonCoreState6923"
   [ ("soc",           SocState5803)
   , ("vexCacheSrams", VexCacheSramsState) ]
@@ -131,7 +131,7 @@ def classifyNonCoreFlop (origInst : String) : Option NonCoreBucket :=
   else
     some .csrSubsys
 
-/-- Configurable mount prefixes for embedding V2 non-core subsystems inside any top-level `QType`.
+/-- Configurable mount prefixes for embedding non-core subsystems inside any top-level `QType`.
 -/
 structure SocMountConfig where
   crossbarPrefix      : List String := ["crossbar"]
@@ -742,7 +742,7 @@ def mapCsrSubsysKey (rk : String) : Except String (List String × Nat × Bool) :
 
 /-- Map any of the `6,923` non-`VexCore` silicon flops (given unwrapped `origInst`, `lane`, and
 `regKey`)
-to its exact V2 `(path, bitIdx, inv)` using `mount`. -/
+to its exact `(path, bitIdx, inv)` using `mount`. -/
 def mapNonCoreFlop (mount : SocMountConfig) (origInst rk : String) (lane : Nat) :
     Except String (List String × Nat × Bool) := do
   match classifyNonCoreFlop origInst with

@@ -5,14 +5,16 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AxiFabric
+import LeanQbe.T.Examples.Quartz.Elab.Notation
+meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 
 @[expose] public section
 
 /-!
-# Live V2 Functional Specifications & Inductive Invariants for `AxiFabric` (`1,250` FF)
+# Functional Specifications & Inductive Invariants for `AxiFabric` (`1,250` FF)
   (`LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.AxiFabricSpecs`)
 
-Plain-Lean specifications and zero-sorry (`<= std3`) proofs targeting the CEC-verified V2 AXI4
+Plain-Lean specifications and zero-sorry (`<= std3`) proofs targeting the CEC-verified AXI4
 fabric in `LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AxiFabric` (`754`-FF `qAxiCrossbar` + `248`-FF
 `qAxiAxilAdapter`):
 
@@ -21,7 +23,7 @@ fabric in `LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AxiFabric` (`754`-FF `qAxiCr
 2. **`adapter_rd_mRready_inv_preserved`:** proves directly on live `stepAdapterRd` (and lifted
    to `qAxiAxilAdapter`) that `rd.mRready = 1#1 → rd.state = 1#1 ∧ rd.sR.rvalid = 0#1 ∧
    rd.mAr.valid = 0#1` holds after reset and is inductively preserved by every cycle (discharging
-   `CsrBridge`'s read side-effect precondition on live V2 RTL).
+   `CsrBridge`'s read side-effect precondition on live RTL).
 3. **`adapter_wr_state_isArch`:** `wr.state ≠ AdapterWrFsm.reserved2` (`AdapterWrFsm.isArch`)
    holds after reset and is inductively preserved by every cycle of `stepAdapterWr` /
    `qAxiAxilAdapter`.
@@ -42,44 +44,45 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.AxiFabricSpecs
 
 open LeanQbe.T.Examples.Quartz
+open LeanQbe.T.Examples.Quartz.Elab
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AxiTypes
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AxiFabric
 
 /-! ## 1. `qAxiAxilAdapter` (`248` FF) Reset, `mRready` Invariant & `AdapterWrFsm.isArch` -/
 
-/-- Live V2 read-adapter invariant discharging `CsrBridge`'s read side-effect precondition:
+/-- Read-adapter invariant discharging `CsrBridge`'s read side-effect precondition:
 whenever `rd.mRready = 1#1`, the read adapter is active (`state = 1#1`), the slave R buffer is
 empty (`sR.rvalid = 0#1`), and no AR request is pending (`mAr.valid = 0#1`). -/
 def AdapterRdMRreadyInv (rd : AdapterRdState.qtype.interp) : Prop :=
-  rd.2.2.2.2.2.2.2.2.1 = 1#1 →
-    rd.1 = 1#1 ∧
-    rd.2.2.2.2.2.2.1.2.2.2.2.1 = 0#1 ∧
-    rd.2.2.2.2.2.2.2.1.2.2.1 = 0#1
+  qget(rd.mRready) = 1#1 →
+    qget(rd.state) = 1#1 ∧
+    qget(rd.sR.rvalid) = 0#1 ∧
+    qget(rd.mAr.valid) = 0#1
 
 /-- Architectural-state predicate on `AdapterWrState.state` (`≠ AdapterWrFsm.reserved2`). -/
 def AdapterWrStateIsArch (wr : AdapterWrState.qtype.interp) : Prop :=
-  (AdapterWrFsm.ofQ wr.1).isArch
+  (AdapterWrFsm.ofQ qget(wr.state)).isArch
 
 /-- **Theorem 1 (`adapter_reset_establishes`):** `rst = 1#1` clears all `248` FF of
 `qAxiAxilAdapter` (`wr.state = AdapterWrFsm.idle`, `rd.state = 0#1`, all valids/readys `0#1`),
 establishing both `AdapterRdMRreadyInv` and `AdapterWrStateIsArch`. -/
 theorem adapter_reset_establishes
     (st : AxiAxilAdapterState.qtype.interp) (inp : AxiAxilAdapterIn.qtype.interp)
-    (hRst : inp.1 = 1#1) :
+    (hRst : qget(inp.rst) = 1#1) :
     let st' := (qAxiAxilAdapter.stepFn st inp).1
     st' = AxiAxilAdapterState.qtype.default ∧
-    st'.1.1 = 0#1 ∧
-    st'.1.2.2.2.2.2.1 = 0#1 ∧
-    st'.1.2.2.2.2.2.2.1.2.2.2.2.1 = 0#1 ∧
-    st'.1.2.2.2.2.2.2.2.1.2.2.1 = 0#1 ∧
-    st'.1.2.2.2.2.2.2.2.2.1 = 0#1 ∧
-    st'.2.1.1 = AdapterWrFsm.idle.toQ ∧
-    st'.2.1.2.2.2.2.2.2.2.1 = AxiWrSlaveOut.qtype.default ∧
-    st'.2.1.2.2.2.2.2.2.2.2.1.2.2.1 = 0#1 ∧
-    st'.2.1.2.2.2.2.2.2.2.2.2.1.2.2.1 = 0#1 ∧
-    st'.2.1.2.2.2.2.2.2.2.2.2.2.1 = 0#1 ∧
-    AdapterRdMRreadyInv st'.1 ∧
-    AdapterWrStateIsArch st'.2.1 := by
+    qget(st'.rd.state) = 0#1 ∧
+    qget(st'.rd.sArready) = 0#1 ∧
+    qget(st'.rd.sR.rvalid) = 0#1 ∧
+    qget(st'.rd.mAr.valid) = 0#1 ∧
+    qget(st'.rd.mRready) = 0#1 ∧
+    qget(st'.wr.state) = AdapterWrFsm.idle.toQ ∧
+    qget(st'.wr.sOut) = AxiWrSlaveOut.qtype.default ∧
+    qget(st'.wr.mAw.valid) = 0#1 ∧
+    qget(st'.wr.mW.valid) = 0#1 ∧
+    qget(st'.wr.mBready) = 0#1 ∧
+    AdapterRdMRreadyInv qget(st'.rd) ∧
+    AdapterWrStateIsArch qget(st'.wr) := by
   rcases st with ⟨rd, wr, ⟨⟩⟩
   rcases inp with ⟨rst, sAw, sW, sBr, sAr, sRr, mAwr, mWr, mB, mArr, mR, ⟨⟩⟩
   change rst = 1#1 at hRst
@@ -143,7 +146,7 @@ theorem adapter_rd_mRready_inv_preserved
 
 /-- **Theorem 3a (`stepAdapterWr_state_isArch`):** directly on live `AxiFabric.stepAdapterWr`,
 `wr'.state` is ALWAYS an architectural `AdapterWrFsm` state (`≠ AdapterWrFsm.reserved2`), even
-starting from `reserved2` (Spec §5 fallback to `idle`). -/
+starting from `reserved2` (silicon fallback to `idle`). -/
 theorem stepAdapterWr_state_isArch
     (rst : BitVec 1) (sAw : AxiAdapterAddrChan.qtype.interp)
     (sW : AxiAdapterWChan.qtype.interp) (sBready mAwready mWready : BitVec 1)

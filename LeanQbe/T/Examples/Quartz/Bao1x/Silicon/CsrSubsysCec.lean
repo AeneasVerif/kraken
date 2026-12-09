@@ -32,10 +32,10 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Silicon.RMapBuilder
 @[expose] public section
 
 /-!
-# Closed-Loop Clean V2 `4,424`-FF CSR Subsystem Parallel Native CEC
+# Closed-Loop `4,424`-FF CSR Subsystem Parallel Native CEC
 (`LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CsrSubsysCec`)
 
-Directly verifies the clean V2 `4,424`-FF `qCsrSubsys` module
+Directly verifies the `4,424`-FF `qCsrSubsys` module
 (`LeanQbe.T.Examples.Quartz.Bao1x.Arch/Soc/CsrSubsys.lean`,
 composing `CsrBus`, `Cdc`, `IrqArray`, `Mailbox`, `TicktimerSusres`, `Timers`, `CoreUser`, and
 `SysCtrl`) against Baochip-1x's taped-out `cram_axi` silicon netlist
@@ -44,8 +44,8 @@ composing `CsrBus`, `Cdc`, `IrqArray`, `Mailbox`, `TicktimerSusres`, `Timers`, `
 `fdre_cosim`;
 `0` uncut blackboxes):
 
-1. **Compile-Time `Lean.collectAxioms` Audit:** enforces `<= std3` (`0` custom axioms, `0` `sorry`,
-   `0` `native_decide`) on every theorem across all clean V2 CSR subsystem modules.
+1. **Axiom hygiene (`audit_axioms`):** enforces `<= std3` (`0` custom axioms, `0` `sorry`,
+   `0` `native_decide`) on every theorem across all CSR subsystem modules.
 2. **Full `4,424`-FF 2-Clock-Domain Elaboration & Bijective `RMap` Verification:**
      - Elaborates `cram_axi`'s CSR subsystem (`3,062 aclk↑ + 1,362 always_on↑ = 4,424` FF, `0` async
      resets),
@@ -909,7 +909,7 @@ def isIrqGroup (lo hi : Nat) (p : List String) : Bool :=
 
 def runCsrSubsysCec (maxJobs : Nat := 16) : IO UInt32 := do
   let tAll0 ← IO.monoMsNow
-  IO.println "=== Clean V2 Closed-Loop 4,424-FF CSR Subsystem Parallel Native CEC ==="
+  IO.println "=== Closed-Loop 4,424-FF CSR Subsystem Parallel Native CEC ==="
 
   let tLoad0 ← IO.monoMsNow
   let ctx ← loadSiliconDesignCtx netlistPath canonWrapPath vsyncWrapPath flopTablePath ""
@@ -1068,7 +1068,7 @@ def runCsrSubsysCec (maxJobs : Nat := 16) : IO UInt32 := do
   IO.FS.writeFile fp (summaryJson.pretty 2 ++ "\n")
 
   IO.println
-    s!"\n=== CLEAN V2 CSR SUBSYSTEM CEC VERDICT: {if allPassed then "PASS" else "FAIL"} ==="
+    s!"\n=== CSR SUBSYSTEM CEC VERDICT: {if allPassed then "PASS" else "FAIL"} ==="
   IO.println (
     s!"  FFs: {seenL.size}/4424 | Connected POs: {allPoIdxs.size} | Positive: " ++
       s!"{posSum.passedShards}/{posSum.totalShards} | Mutants: {mutPassed}/{mutResults.size} " ++

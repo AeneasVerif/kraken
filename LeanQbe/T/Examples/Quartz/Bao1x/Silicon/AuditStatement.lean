@@ -69,8 +69,10 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit
 abbrev PinnedNetlistArtifacts :=
   LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit.PinnedNetlistArtifacts
 
+/-- Canonical instance of `PinnedNetlistArtifacts` pinning all 6 Baochip-1x disk artifacts. -/
 def canonicalArtifacts : PinnedNetlistArtifacts := canonicalPinnedArtifacts
 
+/-- Verify that every SHA-256 digest in `canonicalArtifacts` matches `CellLibAudit` verbatim. -/
 theorem canonicalArtifacts_matches_cellLibAudit :
     canonicalArtifacts.vexRedactedClean = sha256_vexRedactedClean ∧
     canonicalArtifacts.tsmcSeqWrappers = sha256_tsmcSeqWrappers ∧
@@ -96,14 +98,18 @@ abbrev tcb_stdCells51_wf := @CellLibAudit.stdCells51_all_wf
 abbrev TopLevelAssumptions :=
   LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit.TopLevelAssumptions
 
+/-- Canonical instance of `TopLevelAssumptions` for the taped-out `cram_axi` boundary. -/
 def canonicalAssumptions : TopLevelAssumptions := canonicalTopLevelAssumptions
 
 /-- Re-exported `AuditCaveats` structure & canonical list of `4` confirmed silicon caveats
 (`NoAesMemStall`, `NoIoAtomics`, `TlbSingleHitDiscipline`, `SiliconCsrSemantics`). -/
 abbrev SiliconAuditCaveats := LeanQbe.T.Examples.Quartz.Bao1x.Verify.AuditCaveats.AuditCaveats
 
+/-- Canonical name/scope list of the `4` confirmed Baochip-1x silicon caveats. -/
 def canonicalSiliconCaveats : List (String × String) := canonicalAuditCaveatList
 
+/-- Verify the exact boundary parameters (`18` cut SRAMs, `allowBlackboxOracle = false`, `3` CTS
+always-on ties, `2` tied-low pins, `5` clock domains, `test_se = 0`) and `4` silicon caveats. -/
 theorem canonicalAssumptions_and_caveats_valid :
     canonicalAssumptions.cutSramMacroCount = 18 ∧
     canonicalAssumptions.allowBlackboxOracle = false ∧
@@ -208,15 +214,20 @@ def verifiedNativeCecSuites : List NativeCecSuiteCert :=
     , mutantCaught := 3, mutantTotal := 3
     , resultArtifact := "native_cec/results/axi_fabric_cec_summary.json" } ]
 
+/-- Total passing positive direct-to-silicon CEC checks across all `6` canonical suites. -/
 def totalNativeCecPositive : Nat :=
   verifiedNativeCecSuites.foldl (fun acc s => acc + s.positivePassed) 0
 
+/-- Total negative-control wiring mutants caught across all `6` canonical suites. -/
 def totalNativeCecMutants : Nat :=
   verifiedNativeCecSuites.foldl (fun acc s => acc + s.mutantCaught) 0
 
+/-- Total direct-to-silicon CEC checks (positive + negative-control mutants). -/
 def totalNativeCecChecks : Nat :=
   totalNativeCecPositive + totalNativeCecMutants
 
+/-- Kernel-checked accounting confirming all `6` direct-to-silicon CEC suites (`143/143` positive
++ `30/30` mutants = `173/173` total checks) passed. -/
 theorem verifiedNativeCecSuites_all_passed :
     verifiedNativeCecSuites.length = 6 ∧
     verifiedNativeCecSuites.all (fun s =>

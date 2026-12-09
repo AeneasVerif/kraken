@@ -31,7 +31,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.DbusAxi
 @[expose] public section
 
 /-!
-# Native Silicon CEC Proof of Stage-2/3/4 V2 Memory & MMU Modules (`2,646` FF)
+# Native Silicon CEC Proof of Quartz Memory & MMU Modules (`2,646` FF)
   (`LeanQbe.T.Examples.Quartz.Bao1x.Silicon.MemMmuCec`)
 
 Proves **100% Native CEC equivalence (`rc = 20 EQUIVALENT`)** against taped-out TSMC 22ULP silicon
@@ -1492,7 +1492,7 @@ def mapDataCacheFlopPath (rk : String) : Except String (List String × Nat × Bo
     "loaderWays"], b, false)
   if rk == "loader_error_reg"           then return (["ctrl", "loaderError"], 0, false)
   if rk == "loader_valid_regNext_reg"   then return (["ctrl", "loaderValidPrev"], 0, false)
-  .error s!"unmapped DataCache V2 flop: `{rk}`"
+  .error s!"unmapped DataCache flop: `{rk}`"
 
 def verifyDataCache (ctx : SiliconDesignCtx) : IO (Array ShardCecResult) := do
   IO.println "=== [4/5] DataCache (`264` FF + 508 POs) ==="
@@ -1610,7 +1610,7 @@ def mapDbusAxiFlopPath (rk : String) : Except String (List String × Nat × Bool
   if rk == "dBus_rsp_regNext_payload_error_reg"  then return (["rsp", "error"], 0, false)
   if let some b := parseBracketBit? rk "dBus_rsp_regNext_payload_data_reg_[" then return (["rsp",
     "data"], b, false)
-  .error s!"unmapped DbusAxi V2 flop: `{rk}`"
+  .error s!"unmapped DbusAxi flop: `{rk}`"
 
 -- Lightweight gate-level slicer for `VexRiscvAxi4_*` DBus AXI4 bridge (188 FF)
 def findPortExpr? (conns : List PortConn) (port : String)
