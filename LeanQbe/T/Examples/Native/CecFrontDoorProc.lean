@@ -101,26 +101,31 @@ private theorem getLsbD_byteLane (v : BitVec 64) (k i : Nat) (hi : i < 64) :
       BitVec.getLsbD_ofNat, show i - 8 * k < 64 by omega, decide_true]
     change ((v >>> (8 * k)).setWidth 8).getLsbD (i - 8 * k) = v.getLsbD i
     rw [BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight]
-    simp [show i - 8 * k < 8 by omega, show 8 * k + (i - 8 * k) = i by omega]
+    simp only [show i - 8 * k < 8 by omega, decide_true, Bool.true_and,
+      show 8 * k + (i - 8 * k) = i by omega]
   · by_cases hlt : i < 8 * k
-    · simp [hlt, hdiv]
+    · simp only [hlt, decide_true, Bool.not_true, Bool.false_and, decide_eq_false hdiv]
     · have hnot : ¬ i - 8 * k < 8 := by omega
       simp only [hlt, decide_false, Bool.not_false, Bool.true_and, hdiv, Bool.false_and,
         BitVec.getLsbD_ofNat, show i - 8 * k < 64 by omega, decide_true]
       change ((v >>> (8 * k)).setWidth 8).getLsbD (i - 8 * k) = false
-      rw [BitVec.getLsbD_setWidth]; simp [hnot]
+      rw [BitVec.getLsbD_setWidth]
+      simp only [decide_eq_false hnot, Bool.false_and]
+
+private theorem lt8_add {off k len : Nat} (hoff : off + 8 ≤ len) (hk : k < 8) :
+    off + k < len := Nat.lt_of_lt_of_le (Nat.add_lt_add_left hk off) hoff
 
 private theorem fdPackRd64_wr64_at (v : BitVec 64) (bs : List UInt8) (off : Nat)
     (hoff : off + 8 ≤ bs.length)
-    (hget : ∀ k (hk : k < 8), bs[off + k]'(by omega) = (fdPackWr64 v)[k]'hk) :
+    (hget : ∀ k (hk : k < 8), bs[off + k]'(lt8_add hoff hk) = (fdPackWr64 v)[k]'hk) :
     fdPackRd64 bs off = v := by
   have hgd : ∀ k (hk : k < 8), bs.getD (off + k) 0 = (fdPackWr64 v)[k]'hk := fun k hk => by
-    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega), Option.getD_some,
-      hget k hk]
-  have h0 := hgd 0 (by decide); have h1 := hgd 1 (by decide)
-  have h2 := hgd 2 (by decide); have h3 := hgd 3 (by decide)
-  have h4 := hgd 4 (by decide); have h5 := hgd 5 (by decide)
-  have h6 := hgd 6 (by decide); have h7 := hgd 7 (by decide)
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (lt8_add hoff hk),
+      Option.getD_some, hget k hk]
+  have h0 := hgd 0 (by omega); have h1 := hgd 1 (by omega)
+  have h2 := hgd 2 (by omega); have h3 := hgd 3 (by omega)
+  have h4 := hgd 4 (by omega); have h5 := hgd 5 (by omega)
+  have h6 := hgd 6 (by omega); have h7 := hgd 7 (by omega)
   simp only [Nat.add_zero] at h0; dsimp only [fdPackRd64]; rw [h0, h1, h2, h3, h4, h5, h6, h7]
   dsimp only [fdPackWr64, List.getElem_cons_zero, List.getElem_cons_succ]
   apply BitVec.eq_of_getLsbD_eq; intro i hi; simp only [BitVec.getLsbD_or]
@@ -131,15 +136,20 @@ private theorem fdPackRd64_wr64_at (v : BitVec 64) (bs : List UInt8) (off : Nat)
   simp only [Nat.mul_zero, BitVec.ushiftRight_zero, BitVec.shiftLeft_zero] at l0
   simp only [Nat.reduceMul] at l1 l2 l3 l4 l5 l6 l7
   rw [l0, l1, l2, l3, l4, l5, l6, l7]
-  match hq : i / 8 with | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 => simp | _ + 8 => omega
+  match hq : i / 8 with
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 => cases v.getLsbD i <;> rfl
+  | _ + 8 => omega
 
 private theorem fdPackRd64_append (v : BitVec 64) (pfx sfx : List UInt8) :
     fdPackRd64 (pfx ++ fdPackWr64 v ++ sfx) pfx.length = v := by
   have hw := fdPackWr64_length v
-  refine fdPackRd64_wr64_at v _ pfx.length (by simp [List.length_append, hw]) (fun k hk => ?_)
+  refine fdPackRd64_wr64_at v _ pfx.length
+    (by simp only [List.length_append, hw]; omega) (fun k hk => ?_)
   have hr : (pfx ++ (fdPackWr64 v ++ sfx))[pfx.length + k]'(by
-      simp [List.length_append, hw]; omega) = (fdPackWr64 v)[k]'hk := by
-    simp [List.getElem_append_right, List.getElem_append_left, hw, hk]; rfl
+      simp only [List.length_append, hw]; omega) = (fdPackWr64 v)[k]'hk := by
+    rw [List.getElem_append_right (Nat.le_add_right _ _)]
+    simp only [Nat.add_sub_cancel_left]
+    exact List.getElem_append_left (hw ▸ hk)
   simpa only [List.append_assoc] using hr
 
 /-- Canonical `FDP1` round-trip whenever each payload length fits in `u64`. -/
@@ -154,31 +164,33 @@ public theorem parseFdPairPack_encodeFdPairPack {aig0Bs aig1Bs rmapBs : List UIn
     encodeFdPairPack_length aig0Bs aig1Bs rmapBs
   have h32 : ¬ bs.length < 32 := by omega
   have hm : fdPackRd64 bs 0 = fdPackMagicVer64 := by
-    simpa [bs, wM, encodeFdPairPack, List.append_assoc] using
-      fdPackRd64_append fdPackMagicVer64 [] (w0 ++ w1 ++ w2 ++ aig0Bs ++ aig1Bs ++ rmapBs)
+    simpa only [bs, wM, encodeFdPairPack, List.nil_append, List.append_assoc, List.length_nil]
+      using fdPackRd64_append fdPackMagicVer64 [] (w0 ++ w1 ++ w2 ++ aig0Bs ++ aig1Bs ++ rmapBs)
   have hl0 : fdPackRd64 bs 8 = BitVec.ofNat 64 aig0Bs.length := by
-    simpa [bs, wM, w0, encodeFdPairPack, fdPackWr64_length, List.append_assoc] using
+    simpa only [bs, wM, w0, encodeFdPairPack, fdPackWr64_length, List.append_assoc] using
       fdPackRd64_append (BitVec.ofNat 64 aig0Bs.length) wM (w1 ++ w2 ++ aig0Bs ++ aig1Bs ++ rmapBs)
   have hl1 : fdPackRd64 bs 16 = BitVec.ofNat 64 aig1Bs.length := by
-    simpa [bs, wM, w0, w1, encodeFdPairPack, fdPackWr64_length, List.append_assoc] using
-      fdPackRd64_append (BitVec.ofNat 64 aig1Bs.length) (wM ++ w0)
+    simpa only [bs, wM, w0, w1, encodeFdPairPack, fdPackWr64_length, List.length_append,
+      List.append_assoc] using fdPackRd64_append (BitVec.ofNat 64 aig1Bs.length) (wM ++ w0)
         (w2 ++ aig0Bs ++ aig1Bs ++ rmapBs)
   have hl2 : fdPackRd64 bs 24 = BitVec.ofNat 64 rmapBs.length := by
-    simpa [bs, wM, w0, w1, w2, encodeFdPairPack, fdPackWr64_length, List.append_assoc] using
-      fdPackRd64_append (BitVec.ofNat 64 rmapBs.length) (wM ++ w0 ++ w1)
-        (aig0Bs ++ aig1Bs ++ rmapBs)
+    simpa only [bs, wM, w0, w1, w2, encodeFdPairPack, fdPackWr64_length, List.length_append,
+      List.append_assoc] using fdPackRd64_append (BitVec.ofNat 64 rmapBs.length)
+        (wM ++ w0 ++ w1) (aig0Bs ++ aig1Bs ++ rmapBs)
   have hbody : bs.drop 32 = aig0Bs ++ aig1Bs ++ rmapBs := by
     let hdr := wM ++ w0 ++ w1 ++ w2
-    have hhdrLen : hdr.length = 32 := by simp [hdr, wM, w0, w1, w2, fdPackWr64_length]
+    have hhdrLen : hdr.length = 32 := by
+      simp only [hdr, wM, w0, w1, w2, List.length_append, fdPackWr64_length]
     have hcat : bs = hdr ++ (aig0Bs ++ aig1Bs ++ rmapBs) := by
-      simp [bs, hdr, wM, w0, w1, w2, encodeFdPairPack, List.append_assoc]
-    rw [hcat, List.drop_append, List.drop_of_length_le (by omega), hhdrLen, Nat.sub_self,
-      List.drop_zero, List.nil_append]
+      simp only [bs, hdr, wM, w0, w1, w2, encodeFdPairPack, List.append_assoc]
+    rw [hcat, List.drop_append, List.drop_of_length_le (Nat.le_of_eq hhdrLen), hhdrLen,
+      Nat.sub_self, List.drop_zero, List.nil_append]
   change parseFdPairPack bs = _; unfold parseFdPairPack
-  have hbne : (fdPackRd64 bs 0 != fdPackMagicVer64) = false := by simp [hm]
+  have hbne : (fdPackRd64 bs 0 != fdPackMagicVer64) = false := by
+    rw [hm]; exact bne_self_eq_false _
   have hsum : (aig0Bs.length + aig1Bs.length + rmapBs.length !=
       (aig0Bs ++ (aig1Bs ++ rmapBs)).length) = false := by
-    rw [bne_eq_false_iff_eq]; simp [List.length_append]; omega
+    rw [bne_eq_false_iff_eq]; simp only [List.length_append, Nat.add_assoc]
   simp only [h32, hbne, Bool.false_eq_true, ↓reduceIte, hl0, hl1, hl2, BitVec.toNat_ofNat,
     Nat.mod_eq_of_lt h0, Nat.mod_eq_of_lt h1, Nat.mod_eq_of_lt h2, hbody, List.append_assoc,
     List.take_left', List.drop_left', hsum]
@@ -352,15 +364,19 @@ private theorem load_pack_u64 (p : BitVec 64) (bs : List UInt8) (off : Nat) (R :
     (hm : (bytesMem p bs ⋆ R) m) :
     loadVal m i64 (p + BitVec.ofNat 64 off) = some (fdPackRd64 bs off) := by
   have hload := loadVal_bytes_u64 (off := off) hoff hlen (bytesMem_to_bytes_frame hlen hm)
-  have hget : ∀ k (hk : off + k < bs.length), bs.getD (off + k) 0 = bs[off + k]'hk :=
-    fun k hk => by simp [List.getD_eq_getElem?_getD, hk]
-  have h0 : bs.getD off 0 = bs[off]'(by omega) := by simpa using hget 0 (by omega)
-  rw [hload]; simp only [fdPackRd64, h0, hget 1 (by omega), hget 2 (by omega), hget 3 (by omega),
-    hget 4 (by omega), hget 5 (by omega), hget 6 (by omega), hget 7 (by omega)]
+  have hget : ∀ k (hk : k < 8), bs.getD (off + k) 0 = bs[off + k]'(lt8_add hoff hk) :=
+    fun k hk => by
+      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (lt8_add hoff hk), Option.getD_some]
+  have h0 : bs.getD off 0 = bs[off]'(lt8_add hoff (k := 0) (by decide)) := by
+    simpa only [Nat.add_zero] using hget 0 (by decide)
+  rw [hload]; simp only [fdPackRd64, h0, hget 1 (by decide), hget 2 (by decide), hget 3 (by decide),
+    hget 4 (by decide), hget 5 (by decide), hget 6 (by decide), hget 7 (by decide)]
 
 private theorem rep_add (a b : Nat) (x : UInt8) :
     List.replicate (a + b) x = List.replicate a x ++ List.replicate b x := by
-  induction a with | zero => simp | succ _ ih =>
+  induction a with
+  | zero => simp only [Nat.zero_add, List.replicate_zero, List.nil_append]
+  | succ _ ih =>
     rw [Nat.succ_add, List.replicate_succ, List.replicate_succ, List.cons_append, ih]
 
 private theorem rep64_eq_word8Array (p : BitVec 64) :
@@ -370,6 +386,106 @@ private theorem rep64_eq_word8Array (p : BitVec 64) :
 
 private theorem sep_rcomm (P Q R : Mem 64 → Prop) : (P ⋆ (Q ⋆ R)) = (Q ⋆ (P ⋆ R)) := by
   rw [← sep_assoc, sep_comm P Q, sep_assoc]
+
+private theorem fd_pack_bytes_split (packPtr : BitVec 64) (packBs : List UInt8)
+    (l0 l1 l2 : BitVec 64) (h32le : 32 ≤ packBs.length)
+    (h0eq : fdPackRd64 packBs 8 = l0) (h1eq : fdPackRd64 packBs 16 = l1)
+    (h2eq : fdPackRd64 packBs 24 = l2) (hmagic : fdPackRd64 packBs 0 = fdPackMagicVer64)
+    (hl0le : l0.toNat ≤ packBs.length - 32) (hl1le : l1.toNat ≤ packBs.length - 32 - l0.toNat)
+    (hl2eq : l2.toNat = packBs.length - 32 - l0.toNat - l1.toNat) :
+    let aig0Bs := (packBs.drop 32).take l0.toNat
+    let aig1Bs := ((packBs.drop 32).drop l0.toNat).take l1.toNat
+    let rmapBs := ((packBs.drop 32).drop l0.toNat).drop l1.toNat
+    parseFdPairPack packBs = some (aig0Bs, aig1Bs, rmapBs) ∧
+      aig0Bs.length = l0.toNat ∧ aig1Bs.length = l1.toNat ∧ rmapBs.length = l2.toNat ∧
+      bytesMem packPtr packBs = (bytesMem packPtr (packBs.take 32) ⋆
+        bytesMem (packPtr + 32#64) aig0Bs ⋆ bytesMem ((packPtr + 32#64) + l0) aig1Bs ⋆
+        bytesMem (((packPtr + 32#64) + l0) + l1) rmapBs) := by
+  let aig0Bs := (packBs.drop 32).take l0.toNat
+  let aig1Bs := ((packBs.drop 32).drop l0.toNat).take l1.toNat
+  let rmapBs := ((packBs.drop 32).drop l0.toNat).drop l1.toNat
+  have hparsePack : parseFdPairPack packBs = some (aig0Bs, aig1Bs, rmapBs) := by
+    have hmagF : (fdPackRd64 packBs 0 != fdPackMagicVer64) = false := by rw [hmagic]; rfl
+    have hsum : (l0.toNat + l1.toNat + l2.toNat != (packBs.drop 32).length) = false := by
+      rw [bne_eq_false_iff_eq, List.length_drop]; omega
+    unfold parseFdPairPack
+    rw [ite_eq_right (Nat.not_lt.mpr h32le), ite_eq_right (by rw [hmagF]; exact Bool.false_ne_true)]
+    dsimp only; rw [h0eq, h1eq, h2eq]
+    rw [ite_eq_right (by rw [hsum]; exact Bool.false_ne_true)]
+  have ha0Len : aig0Bs.length = l0.toNat := by
+    simp only [aig0Bs, List.length_take, List.length_drop]; omega
+  have ha1Len : aig1Bs.length = l1.toNat := by
+    simp only [aig1Bs, List.length_take, List.length_drop]; omega
+  have hrmLen : rmapBs.length = l2.toNat := by simp only [rmapBs, List.length_drop]; omega
+  have hpackSplit : packBs = packBs.take 32 ++ aig0Bs ++ aig1Bs ++ rmapBs := by
+    dsimp only [aig0Bs, aig1Bs, rmapBs]
+    rw [List.append_assoc (packBs.take 32 ++ _), List.take_append_drop,
+      List.append_assoc (packBs.take 32), List.take_append_drop, List.take_append_drop]
+  have hpackBytes : bytesMem packPtr packBs = (bytesMem packPtr (packBs.take 32) ⋆
+      bytesMem (packPtr + 32#64) aig0Bs ⋆ bytesMem ((packPtr + 32#64) + l0) aig1Bs ⋆
+      bytesMem (((packPtr + 32#64) + l0) + l1) rmapBs) := by
+    conv => lhs; rw [hpackSplit]; rw [bytesMem_append, bytesMem_append, bytesMem_append]
+    have ht : (packBs.take 32).length = 32 := by rw [List.length_take, Nat.min_eq_left h32le]
+    rw [show packPtr + BitVec.ofNat 64 (packBs.take 32).length = packPtr + 32#64 by rw [ht],
+      show packPtr + BitVec.ofNat 64 (packBs.take 32 ++ aig0Bs).length = (packPtr + 32#64) + l0 by
+        rw [List.length_append, ht, ha0Len, BitVec.ofNat_add, BitVec.ofNat_toNat,
+          ← BitVec.add_assoc]; rfl,
+      show packPtr + BitVec.ofNat 64 ((packBs.take 32 ++ aig0Bs) ++ aig1Bs).length =
+          ((packPtr + 32#64) + l0) + l1 by
+        rw [List.length_append, List.length_append, ht, ha0Len, ha1Len, BitVec.ofNat_add,
+          BitVec.ofNat_add, BitVec.ofNat_toNat, BitVec.ofNat_toNat, ← BitVec.add_assoc,
+          ← BitVec.add_assoc]; rfl]
+  exact ⟨hparsePack, ha0Len, ha1Len, hrmLen, hpackBytes⟩
+
+private theorem fd_work_bytes_split (workPtr workCap : BitVec 64) (workBs : List UInt8)
+    (hw0 : workPtr ≠ 0#64) (h72le : 72 ≤ workCap.toNat)
+    (hnwW : workPtr.toNat + workCap.toNat < 2 ^ 64)
+    (hWRep : workBs = List.replicate workCap.toNat 0) :
+    let pad := (8#64 - (workPtr &&& 7#64)) &&& 7#64
+    let descPtr := workPtr + pad
+    let iwPtr := descPtr + 64#64
+    let iwCap := workCap - (pad + 64#64)
+    descPtr ≠ 0#64 ∧
+      bytesMem workPtr workBs =
+        (bytesMem workPtr (List.replicate pad.toNat (0 : UInt8)) ⋆
+          word8Array descPtr (List.replicate 8 0#64) ⋆
+          bytesMem iwPtr (List.replicate iwCap.toNat (0 : UInt8))) := by
+  let remAl := workPtr &&& 7#64; let negAl := 8#64 - remAl; let pad := negAl &&& 7#64
+  let descPtr := workPtr + pad; let used := pad + 64#64
+  let iwPtr := descPtr + 64#64; let iwCap := workCap - used
+  have hpadLt : pad.toNat < 8 := by
+    dsimp only [pad, negAl, remAl]
+    rw [BitVec.toNat_and, show (7#64 : BitVec 64).toNat = 7 from rfl,
+      show (7 : Nat) = 2 ^ 3 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]
+    exact Nat.mod_lt _ (by decide)
+  have hdescSum : descPtr.toNat = workPtr.toNat + pad.toNat := by
+    dsimp only [descPtr]; rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+  have hdescNz : descPtr ≠ 0#64 := fun heq => by
+    have h0 := congrArg BitVec.toNat heq; rw [hdescSum] at h0
+    exact hw0 (BitVec.eq_of_toNat_eq
+      (by simp only [BitVec.toNat_ofNat, Nat.zero_mod] at h0 ⊢; omega))
+  have hused : used.toNat = pad.toNat + 64 := by
+    dsimp only [used]; rw [BitVec.toNat_add, show (64#64 : BitVec 64).toNat = 64 from rfl,
+      Nat.mod_eq_of_lt (by omega)]
+  have hiwCap : iwCap.toNat = workCap.toNat - (pad.toNat + 64) := by
+    dsimp only [iwCap]
+    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hused]; omega)), hused]
+  let padBs := List.replicate pad.toNat (0 : UInt8)
+  let descBs := List.replicate 64 (0 : UInt8); let iwBs := List.replicate iwCap.toNat (0 : UInt8)
+  have hworkSplit : workBs = padBs ++ descBs ++ iwBs := by
+    rw [hWRep, List.append_assoc, ← rep_add, ← rep_add,
+      show pad.toNat + (64 + iwCap.toNat) = workCap.toNat by omega]
+  have hdescAt : bytesMem descPtr descBs = word8Array descPtr (List.replicate 8 0#64) := by
+    rw [bytesMem_eq_At descPtr descBs (by rw [List.length_replicate]; decide)]
+    exact rep64_eq_word8Array descPtr
+  refine ⟨hdescNz, ?_⟩
+  conv => lhs; rw [hworkSplit]; rw [bytesMem_append, bytesMem_append]
+  rw [show workPtr + BitVec.ofNat 64 (padBs ++ descBs).length = iwPtr by
+      dsimp only [padBs, descBs, iwPtr, descPtr]; rw [List.length_append, List.length_replicate,
+        List.length_replicate, BitVec.ofNat_add, BitVec.ofNat_toNat, ← BitVec.add_assoc]; rfl,
+    show workPtr + BitVec.ofNat 64 padBs.length = descPtr by
+      dsimp only [padBs, descPtr]; rw [List.length_replicate, BitVec.ofNat_toNat]; rfl,
+    hdescAt]
 
 private theorem cec_fd_check_bytes_wp (Γ : Env)
     (hPair : ∀ xs m Q X,
@@ -391,14 +507,15 @@ private theorem cec_fd_check_bytes_wp (Γ : Env)
     have : ¬ workCap.toNat < 72 := by simpa [BitVec.ult] using hwsmall
     omega
   have hm_pack : (bytesMem packPtr packBs ⋆ (bytesMem hintsPtr hintsBs ⋆ bytesMem workPtr workBs ⋆
-      R)) m := by simpa [sep_assoc] using hm
-  have hm0 := load_pack_u64 packPtr packBs 0 _ m (by omega) (by omega) hm_pack
-  refine ⟨_, by simpa [BitVec.add_zero] using hm0, ⟨fun hmok => ?_, fun _ => hRej⟩⟩
-  have hmagicEq : fdPackRd64 packBs 0 = fdPackMagicVer64 := by
-    simpa [show (5122311238#64 : BitVec 64) = fdPackMagicVer64 from rfl] using hmok
-  refine ⟨_, load_pack_u64 packPtr packBs 8 _ m (by omega) (by omega) hm_pack,
-    ⟨_, load_pack_u64 packPtr packBs 16 _ m (by omega) (by omega) hm_pack,
-    ⟨_, load_pack_u64 packPtr packBs 24 _ m (by omega) (by omega) hm_pack, ?_⟩⟩⟩
+      R)) m := by simpa only [sep_assoc] using hm
+  have hbl : packBs.length ≤ 2 ^ 64 := Nat.le_of_lt (hPLen ▸ packLen.isLt)
+  have hm0 := load_pack_u64 packPtr packBs 0 _ m (Nat.le_trans (by decide) h32le) hbl hm_pack
+  refine ⟨_, by simpa only [BitVec.add_zero] using hm0, ⟨fun hmok => ?_, fun _ => hRej⟩⟩
+  have hmagicEq : fdPackRd64 packBs 0 = fdPackMagicVer64 := hmok
+  have hle32 : ∀ k, k ≤ 32 → k ≤ packBs.length := fun k hk => Nat.le_trans hk h32le
+  refine ⟨_, load_pack_u64 packPtr packBs 8 _ m (hle32 16 (by decide)) hbl hm_pack,
+    ⟨_, load_pack_u64 packPtr packBs 16 _ m (hle32 24 (by decide)) hbl hm_pack,
+    ⟨_, load_pack_u64 packPtr packBs 24 _ m h32le hbl hm_pack, ?_⟩⟩⟩
   let l0 := fdPackRd64 packBs 8; let l1 := fdPackRd64 packBs 16; let l2 := fdPackRd64 packBs 24
   have h32bv : (32#64 : BitVec 64) ≤ packLen := BitVec.le_def.mpr
     (by rw [show (32#64 : BitVec 64).toNat = 32 from rfl, hPLen]; exact h32le)
@@ -419,75 +536,17 @@ private theorem cec_fd_check_bytes_wp (Γ : Env)
   refine ⟨fun hok2 => ?_, fun _ => hRej⟩
   have hl2eq : l2.toNat = packBs.length - 32 - l0.toNat - l1.toNat := by
     rw [← hrem2]; exact congrArg BitVec.toNat hok2
-  have hparsePack : parseFdPairPack packBs =
-      some ((packBs.drop 32).take l0.toNat, ((packBs.drop 32).drop l0.toNat).take l1.toNat,
-        ((packBs.drop 32).drop l0.toNat).drop l1.toNat) := by
-    unfold parseFdPairPack
-    rw [ite_eq_right_iff.mpr (fun _ => by omega),
-      ite_eq_right_iff.mpr (fun h => by simp [hmagicEq] at h)]
-    have hsum : ¬ (l0.toNat + l1.toNat + l2.toNat != (packBs.drop 32).length) := by
-      simp [List.length_drop]; omega
-    exact ite_eq_right_iff.mpr (fun h => absurd h hsum)
+  obtain ⟨hparsePack, ha0Len, ha1Len, hrmLen, hpackBytes⟩ := fd_pack_bytes_split packPtr packBs
+    l0 l1 l2 h32le rfl rfl rfl hmagicEq hl0le hl1le hl2eq
+  obtain ⟨hdescNz, hworkBytes⟩ := fd_work_bytes_split workPtr workCap workBs hw0 h72le
+    (hWCap ▸ hnwW) hWRep
+  let pad := (8#64 - (workPtr &&& 7#64)) &&& 7#64
+  let descPtr := workPtr + pad; let iwPtr := descPtr + 64#64; let iwCap := workCap - (pad + 64#64)
   let aig0Bs := (packBs.drop 32).take l0.toNat
   let aig1Bs := ((packBs.drop 32).drop l0.toNat).take l1.toNat
   let rmapBs := ((packBs.drop 32).drop l0.toNat).drop l1.toNat
-  have ha0Len : aig0Bs.length = l0.toNat := by simp [aig0Bs]; omega
-  have ha1Len : aig1Bs.length = l1.toNat := by simp [aig1Bs]; omega
-  have hrmLen : rmapBs.length = l2.toNat := by simp [rmapBs]; omega
-  have hpackSplit : packBs = packBs.take 32 ++ aig0Bs ++ aig1Bs ++ rmapBs := by
-    dsimp only [aig0Bs, aig1Bs, rmapBs]
-    rw [List.append_assoc (packBs.take 32 ++ _), List.take_append_drop,
-      List.append_assoc (packBs.take 32), List.take_append_drop, List.take_append_drop]
-  let remAl := workPtr &&& 7#64; let negAl := 8#64 - remAl; let pad := negAl &&& 7#64
-  let descPtr := workPtr + pad; let used := pad + 64#64
-  let iwPtr := descPtr + 64#64; let iwCap := workCap - used
-  have hnwCap : workPtr.toNat + workCap.toNat < 2 ^ 64 := hWCap ▸ hnwW
-  have hpadLt : pad.toNat < 8 := by
-    dsimp only [pad, negAl, remAl]
-    rw [BitVec.toNat_and, show (7#64 : BitVec 64).toNat = 7 from rfl,
-      show (7 : Nat) = 2 ^ 3 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]
-    exact Nat.mod_lt _ (by decide)
-  have hdescSum : descPtr.toNat = workPtr.toNat + pad.toNat := by
-    dsimp only [descPtr]; rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
-  have hdescNz : descPtr ≠ 0#64 := fun heq => by
-    have h0 := congrArg BitVec.toNat heq; rw [hdescSum] at h0
-    exact hw0 (BitVec.eq_of_toNat_eq (by simp at h0 ⊢; omega))
-  have hused : used.toNat = pad.toNat + 64 := by
-    dsimp only [used]; rw [BitVec.toNat_add, show (64#64 : BitVec 64).toNat = 64 from rfl,
-      Nat.mod_eq_of_lt (by omega)]
-  have hiwCap : iwCap.toNat = workCap.toNat - (pad.toNat + 64) := by
-    dsimp only [iwCap]
-    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hused]; omega)), hused]
   let padBs := List.replicate pad.toNat (0 : UInt8)
-  let descBs := List.replicate 64 (0 : UInt8); let iwBs := List.replicate iwCap.toNat (0 : UInt8)
-  have hworkSplit : workBs = padBs ++ descBs ++ iwBs := by
-    rw [hWRep, List.append_assoc, ← rep_add, ← rep_add,
-      show pad.toNat + (64 + iwCap.toNat) = workCap.toNat by omega]
-  have hpackBytes : bytesMem packPtr packBs = (bytesMem packPtr (packBs.take 32) ⋆
-      bytesMem (packPtr + 32#64) aig0Bs ⋆ bytesMem ((packPtr + 32#64) + l0) aig1Bs ⋆
-      bytesMem (((packPtr + 32#64) + l0) + l1) rmapBs) := by
-    conv => lhs; rw [hpackSplit]; rw [bytesMem_append, bytesMem_append, bytesMem_append]
-    have ht : (packBs.take 32).length = 32 := by simp [List.length_take]; omega
-    rw [show packPtr + BitVec.ofNat 64 (packBs.take 32).length = packPtr + 32#64 by rw [ht],
-      show packPtr + BitVec.ofNat 64 (packBs.take 32 ++ aig0Bs).length = (packPtr + 32#64) + l0 by
-        rw [List.length_append, ht, ha0Len, BitVec.ofNat_add, BitVec.ofNat_toNat,
-          ← BitVec.add_assoc]; rfl,
-      show packPtr + BitVec.ofNat 64 ((packBs.take 32 ++ aig0Bs) ++ aig1Bs).length =
-          ((packPtr + 32#64) + l0) + l1 by
-        rw [List.length_append, List.length_append, ht, ha0Len, ha1Len, BitVec.ofNat_add,
-          BitVec.ofNat_add, BitVec.ofNat_toNat, BitVec.ofNat_toNat, ← BitVec.add_assoc,
-          ← BitVec.add_assoc]; rfl]
-  have hworkBytes : bytesMem workPtr workBs =
-      (bytesMem workPtr padBs ⋆ bytesMem descPtr descBs ⋆ bytesMem iwPtr iwBs) := by
-    conv => lhs; rw [hworkSplit]; rw [bytesMem_append, bytesMem_append]
-    rw [show workPtr + BitVec.ofNat 64 (padBs ++ descBs).length = iwPtr by
-        dsimp only [padBs, descBs, iwPtr, descPtr]; rw [List.length_append, List.length_replicate,
-          List.length_replicate, BitVec.ofNat_add, BitVec.ofNat_toNat, ← BitVec.add_assoc]; rfl,
-      show workPtr + BitVec.ofNat 64 padBs.length = descPtr by
-        dsimp only [padBs, descPtr]; rw [List.length_replicate]
-        exact congrArg (workPtr + ·) (BitVec.eq_of_toNat_eq (by simp))]
-  have hdescAt : bytesMem descPtr descBs = word8Array descPtr (List.replicate 8 0#64) := by
-    rw [bytesMem_eq_At descPtr descBs (by simp [descBs])]; exact rep64_eq_word8Array descPtr
+  let iwBs := List.replicate iwCap.toNat (0 : UInt8)
   let aig0Ptr := packPtr + 32#64; let aig1Ptr := aig0Ptr + l0; let rmapPtr := aig1Ptr + l1
   let d : CecPairDescState :=
     { aig0_ptr := aig0Ptr, aig0_len := l0, aig1_ptr := aig1Ptr, aig1_len := l1
@@ -496,7 +555,7 @@ private theorem cec_fd_check_bytes_wp (Γ : Env)
       (bytesMem aig0Ptr aig0Bs ⋆ bytesMem aig1Ptr aig1Bs ⋆ bytesMem rmapPtr rmapBs ⋆
        bytesMem hintsPtr hintsBs ⋆ bytesMem iwPtr iwBs ⋆
        bytesMem packPtr (packBs.take 32) ⋆ bytesMem workPtr padBs ⋆ R)) m := by
-    rw [hpackBytes, hworkBytes, hdescAt] at hm; simp only [sep_assoc] at hm
+    rw [hpackBytes, hworkBytes] at hm; simp only [sep_assoc] at hm
     rw [sep_rcomm (bytesMem workPtr padBs) _, sep_rcomm (bytesMem hintsPtr hintsBs) _,
       sep_rcomm (bytesMem rmapPtr rmapBs) _, sep_rcomm (bytesMem aig1Ptr aig1Bs) _,
       sep_rcomm (bytesMem aig0Ptr aig0Bs) _, sep_rcomm (bytesMem packPtr (packBs.take 32)) _,
@@ -509,15 +568,24 @@ private theorem cec_fd_check_bytes_wp (Γ : Env)
   let x0 : List (BitVec 64) := List.replicate 8 0#64
   let x1 := x0.set 0 aig0Ptr; let x2 := x1.set 1 l0; let x3 := x2.set 2 aig1Ptr
   let x4 := x3.set 3 l1; let x5 := x4.set 4 rmapPtr; let x6 := x5.set 5 l2; let x7 := x6.set 6 iwPtr
-  have s0 := store_word8Array (xs := x0) aig0Ptr (i := 0) (by decide) hmArr
-  rw [show descPtr + BitVec.ofNat 64 (8 * 0) = descPtr by simp] at s0
-  have s1 := store_word8Array (xs := x1) l0 (i := 1) (by simp [x1, x0]) s0.2
-  have s2 := store_word8Array (xs := x2) aig1Ptr (i := 2) (by simp [x2, x1, x0]) s1.2
-  have s3 := store_word8Array (xs := x3) l1 (i := 3) (by simp [x3, x2, x1, x0]) s2.2
-  have s4 := store_word8Array (xs := x4) rmapPtr (i := 4) (by simp [x4, x3, x2, x1, x0]) s3.2
-  have s5 := store_word8Array (xs := x5) l2 (i := 5) (by simp [x5, x4, x3, x2, x1, x0]) s4.2
-  have s6 := store_word8Array (xs := x6) iwPtr (i := 6) (by simp [x6, x5, x4, x3, x2, x1, x0]) s5.2
-  have s7 := store_word8Array iwCap (i := 7) (by simp [x6, x5, x4, x3, x2, x1, x0]) s6.2
+  have hl0 : x0.length = 8 := List.length_replicate ..
+  have hl1 : x1.length = 8 := (List.length_set ..).trans hl0
+  have hl2 : x2.length = 8 := (List.length_set ..).trans hl1
+  have hl3 : x3.length = 8 := (List.length_set ..).trans hl2
+  have hl4 : x4.length = 8 := (List.length_set ..).trans hl3
+  have hl5 : x5.length = 8 := (List.length_set ..).trans hl4
+  have hl6 : x6.length = 8 := (List.length_set ..).trans hl5
+  have hl7 : x7.length = 8 := (List.length_set ..).trans hl6
+  have s0 := store_word8Array (xs := x0) aig0Ptr (i := 0) (hl0 ▸ by decide) hmArr
+  rw [show descPtr + BitVec.ofNat 64 (8 * 0) = descPtr by
+    simp only [Nat.mul_zero, BitVec.add_zero]] at s0
+  have s1 := store_word8Array (xs := x1) l0 (i := 1) (hl1 ▸ by decide) s0.2
+  have s2 := store_word8Array (xs := x2) aig1Ptr (i := 2) (hl2 ▸ by decide) s1.2
+  have s3 := store_word8Array (xs := x3) l1 (i := 3) (hl3 ▸ by decide) s2.2
+  have s4 := store_word8Array (xs := x4) rmapPtr (i := 4) (hl4 ▸ by decide) s3.2
+  have s5 := store_word8Array (xs := x5) l2 (i := 5) (hl5 ▸ by decide) s4.2
+  have s6 := store_word8Array (xs := x6) iwPtr (i := 6) (hl6 ▸ by decide) s5.2
+  have s7 := store_word8Array iwCap (i := 7) (hl7 ▸ by decide) s6.2
   refine ⟨s0.1, s1.1, s2.1, s3.1, s4.1, s5.1, s6.1, s7.1, ?_⟩
   have hdMem : word8Array descPtr (x7.set 7 iwCap) = cecPairDescMem descPtr d := by
     rw [← array64_eq_word8Array]; rfl
@@ -525,7 +593,7 @@ private theorem cec_fd_check_bytes_wp (Γ : Env)
   have hcall := hPair _ _ _ _ (fdPair_linkedEnv_intro descPtr hintsPtr hintsLen d
     aig0Bs aig1Bs rmapBs hintsBs iwBs
     (bytesMem packPtr (packBs.take 32) ⋆ bytesMem workPtr padBs ⋆ R)
-    _ hdescNz ha0Len ha1Len hrmLen hHLen.symm (by simp [iwBs, d])
+    _ hdescNz ha0Len ha1Len hrmLen hHLen.symm (List.length_replicate ..)
     (by simpa only [sep_assoc] using s7.2))
   dsimp only [wp, vals, Arg.val]
   refine ⟨_, fun _ _ _ _ => False, hcall, fun ⟨res, ⟨⟩⟩ m' hpost => ?_,
@@ -537,9 +605,10 @@ private theorem cec_fd_check_bytes_wp (Γ : Env)
 /-- Closed `ModuleOk` for the 1-function wrapper module `cecFdWrapMod`. -/
 public theorem cecFdWrap_moduleOk : ModuleOk cecFdWrapEnv cecFdWrapMod :=
   Module.moduleOk_of_checkAcyclic cecFdWrapMod_acyclic
-    (fun _ h => by simp [cecFdWrapMod] at h; subst h; exact cecFdCheckBytes_wf)
+    (fun _ h => by
+      simp only [cecFdWrapMod, List.mem_singleton] at h; subst h; exact cecFdCheckBytes_wf)
     (fun _ h xs m Q X hc => by
-      simp [cecFdWrapMod] at h; subst h
+      simp only [cecFdWrapMod, List.mem_singleton] at h; subst h
       exact cec_fd_check_bytes_wp cecFdWrapEnv (fun _ _ _ _ h => h) xs m Q X hc)
 
 private theorem fd_wrap_disjoint :
@@ -574,7 +643,8 @@ public theorem cecFdUnit_externs : cecFdUnit.mod.externs = [] := rfl
 public theorem cecFdUnit_exits : cecFdUnit.mod.exits = [] := rfl
 /-- Exact fn count (`541`). -/
 public theorem cecFdMod_fns_length : cecFdUnit.mod.fns.length = 541 := by
-  simp [cecFdUnit, cecFdMod, Module.link, cecFrontDoorLinkedMod_fns_length, cecFdWrapMod]
+  simp only [cecFdUnit, cecFdMod, Module.link, cecFrontDoorLinkedMod_fns_length, cecFdWrapMod,
+    List.length_append, List.length_singleton]
 
 /-- Certified interpreter realization of `cecFdUnit` (`0` externs, `<= std3`). -/
 @[expose, interp_realization] public def cecFdInterpRealization : InterpRealization cecFdUnit :=
@@ -618,20 +688,24 @@ public theorem cecFd_callSpec (workCap : Nat := cecFdWorkCapDefault) :
       (cecFdAbi workCap).scratch.toList.sum ≤ maxNativeArenaBytes)) ins = true := hdom
   have hinsLen : 2 ≤ ins.size := by
     have hwf := NativeAbi.wellFormed_of_guardDom hdom'
-    simp [NativeAbi.wellFormed, cecFdAbi, NativeAbi.ofArgs] at hwf; omega
+    simp only [NativeAbi.wellFormed, cecFdAbi, NativeAbi.ofArgs, List.toList_toArray,
+      List.all_cons, List.all_nil, Bool.and_eq_true, Bool.and_true, decide_eq_true_eq] at hwf
+    omega
   rcases hin with ⟨hinLen, hinEq⟩; rcases hscr with ⟨hscrLen, hscrEq⟩
   have hinLen2 : 2 ≤ inBufs.length := by omega
-  have hscrLen1 : scrBufs.length = 1 := by simpa [cecFdAbi, NativeAbi.ofArgs] using hscrLen
+  have hscrLen1 : scrBufs.length = 1 := by
+    change scrBufs.length = #[workCap].size at hscrLen
+    exact hscrLen
   rcases inBufs with _ | ⟨⟨p0, b0⟩, _ | ⟨⟨p1, b1⟩, inRest⟩⟩
-  · simp at hinLen2
-  · simp at hinLen2
+  · cases hinLen2
+  · cases hinLen2; contradiction
   · rcases scrBufs with _ | ⟨⟨p2, b2⟩, _ | ⟨_, _⟩⟩
-    · simp at hscrLen1
-    · have hnw0 : p0.toNat + b0.length < 2 ^ 64 := hnwi (p0, b0) (by simp)
-      have hnw1 : p1.toNat + b1.length < 2 ^ 64 := hnwi (p1, b1) (by simp)
-      have hnw2 : p2.toNat + b2.length < 2 ^ 64 := hnws (p2, b2) (by simp)
-      have hb2eq : b2 = List.replicate workCap 0 := by
-        simpa [cecFdAbi, NativeAbi.ofArgs] using hscrEq 0 (by simp [cecFdAbi, NativeAbi.ofArgs])
+    · cases hscrLen1
+    · have hnw0 : p0.toNat + b0.length < 2 ^ 64 := hnwi (p0, b0) List.mem_cons_self
+      have hnw1 : p1.toNat + b1.length < 2 ^ 64 :=
+        hnwi (p1, b1) (List.mem_cons_of_mem _ List.mem_cons_self)
+      have hnw2 : p2.toNat + b2.length < 2 ^ 64 := hnws (p2, b2) List.mem_cons_self
+      have hb2eq : b2 = List.replicate workCap 0 := hscrEq 0 Nat.zero_lt_one
       have hb2len : b2.length = workCap := by rw [hb2eq, List.length_replicate]
       have hnat : ∀ n, n < 2 ^ 64 → (BitVec.ofNat 64 n).toNat = n :=
         fun n hn => by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
@@ -654,7 +728,7 @@ public theorem cecFd_callSpec (workCap : Nat := cecFdWorkCapDefault) :
         hm', fun res _ hrc hacc hsat => ⟨#[], ArenaReadsOuts.empty, hrc,
           fun h20 hpos => by have hb0 : b0 = ins[0] := hinEq 0 hpos; rw [← hb0]; exact hacc h20,
           fun h10 hpos => by have hb0 : b0 = ins[0] := hinEq 0 hpos; rw [← hb0]; exact hsat h10⟩⟩
-    · simp at hscrLen1
+    · cases hscrLen1
 
 /-- Alias for `cecFd_callSpec`: QBE-level soundness contract of `cecFdProc`. -/
 public theorem cecFdProc_sound (workCap : Nat := cecFdWorkCapDefault) :
@@ -674,7 +748,7 @@ public theorem cecFdDom_of_len_le {w : Nat} {packBs hintsBs : List UInt8}
     (hle : packBs.length + hintsBs.length + w ≤ maxNativeArenaBytes) :
     cecFdDom w #[packBs, hintsBs] = true := by
   simp only [cecFdDom, nativeArenaDom, NativeAbi.guardDom, Bool.and_eq_true, decide_eq_true_eq]
-  refine ⟨by simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, cecFdAbi, NativeAbi.ofArgs], ?_⟩
+  refine ⟨rfl, ?_⟩
   simp only [cecFdAbi, NativeAbi.ofArgs, List.toList_toArray, List.map_cons, List.map_nil,
     List.sum_cons, List.sum_nil]; omega
 
@@ -689,7 +763,7 @@ public theorem cecFdDom_pack_of_le {w : Nat} {aig0Bs aig1Bs rmapBs hintsBs : Lis
 public theorem cecFdDom_comb_of_le {w : Nat} {aig0Bs aig1Bs hintsBs : List UInt8}
     (hle : 32 + aig0Bs.length + aig1Bs.length + hintsBs.length + w ≤ maxNativeArenaBytes) :
     cecFdDom w #[encodeFdPairPack aig0Bs aig1Bs [], hintsBs] = true :=
-  cecFdDom_pack_of_le (by simpa using hle)
+  cecFdDom_pack_of_le (by rwa [List.length_nil, Nat.add_zero])
 
 /-- Domain validity of NV-1 fixtures (`combAccept`, `combCex`, `seqAccept`). -/
 public theorem cecFdDom_nvCombAccept :
@@ -756,23 +830,32 @@ public theorem cecFd_interpReal_returns {workCap fuel : Nat} (r : InterpRealizat
 /-! ## 5. One-Shot Sequential (`TraceEquiv`) & Combinational (`evalComb`) Bridges -/
 
 /-- Extract 1-step `FdStepEquiv` / `FdStepSat` from `cecFdPost` at `20#64` / `10#64`. -/
+private theorem fd_sizedInputs_pair (a b : SizedBytes) :
+    sizedInputs #[a, b] = #[a.toList, b.toList] := by
+  apply Array.ext'
+  simp only [sizedInputs, Array.toList_map, List.map_cons, List.map_nil]
+
 public theorem traceEquiv_of_cecFdPost {aig0Bs aig1Bs rmapBs hintsBs : List UInt8}
     {outs : NativeOutputs}
     (h0 : aig0Bs.length < 2 ^ 64) (h1 : aig1Bs.length < 2 ^ 64) (h2 : rmapBs.length < 2 ^ 64)
     (hpost : cecFdPost #[encodeFdPairPack aig0Bs aig1Bs rmapBs, hintsBs] ⟨fdAccept64, outs⟩) :
     FdStepEquiv aig0Bs aig1Bs rmapBs := by
-  obtain ⟨a0, a1, rmBs, hpack, hEq⟩ := hpost.2.1 rfl (by simp)
-  rcases (by simpa [parseFdPairPack_encodeFdPairPack h0 h1 h2] using hpack :
-    aig0Bs = a0 ∧ aig1Bs = a1 ∧ rmapBs = rmBs) with ⟨rfl, rfl, rfl⟩; exact hEq
+  obtain ⟨a0, a1, rmBs, hpack, hEq⟩ := hpost.2.1 rfl Nat.zero_lt_two
+  change parseFdPairPack (encodeFdPairPack aig0Bs aig1Bs rmapBs) = _ at hpack
+  rw [parseFdPairPack_encodeFdPairPack h0 h1 h2, Option.some.injEq, Prod.mk.injEq,
+    Prod.mk.injEq] at hpack
+  rcases hpack with ⟨rfl, rfl, rfl⟩; exact hEq
 
 public theorem miterNonEquiv_of_cecFdPost {aig0Bs aig1Bs rmapBs hintsBs : List UInt8}
     {outs : NativeOutputs}
     (h0 : aig0Bs.length < 2 ^ 64) (h1 : aig1Bs.length < 2 ^ 64) (h2 : rmapBs.length < 2 ^ 64)
     (hpost : cecFdPost #[encodeFdPairPack aig0Bs aig1Bs rmapBs, hintsBs] ⟨fdSat64, outs⟩) :
     FdStepSat aig0Bs aig1Bs rmapBs := by
-  obtain ⟨a0, a1, rmBs, hpack, hM⟩ := hpost.2.2 rfl (by simp)
-  rcases (by simpa [parseFdPairPack_encodeFdPairPack h0 h1 h2] using hpack :
-    aig0Bs = a0 ∧ aig1Bs = a1 ∧ rmapBs = rmBs) with ⟨rfl, rfl, rfl⟩; exact hM
+  obtain ⟨a0, a1, rmBs, hpack, hM⟩ := hpost.2.2 rfl Nat.zero_lt_two
+  change parseFdPairPack (encodeFdPairPack aig0Bs aig1Bs rmapBs) = _ at hpack
+  rw [parseFdPairPack_encodeFdPairPack h0 h1 h2, Option.some.injEq, Prod.mk.injEq,
+    Prod.mk.injEq] at hpack
+  rcases hpack with ⟨rfl, rfl, rfl⟩; exact hM
 
 /-- Extract existential combinational (`L = 0`, empty RMAP) `evalComb` agreement. -/
 public theorem combEquiv_of_cecFdPost {aig0Bs aig1Bs hintsBs : List UInt8} {outs : NativeOutputs}
@@ -813,7 +896,8 @@ public theorem cecFdProveCombEquivOfSized {aig0Bs aig1Bs : List UInt8} {g0 g1 : 
     (hsb0 : sb0.toList = encodeFdPairPack aig0Bs aig1Bs [])
     (hpost : cecFdPost (sizedInputs #[sb0, sb1]) ⟨fdAccept64, outs⟩) :
     g0.I = g1.I ∧ g0.O = g1.O ∧ ∀ iv : Nat → Bool, g0.evalComb iv = g1.evalComb iv :=
-  cecFdProveCombEquivOfPost h0 h1 hP0 hP1 hL0 hL1 (by simpa [sizedInputs, hsb0] using hpost)
+  cecFdProveCombEquivOfPost h0 h1 hP0 hP1 hL0 hL1
+    (by rw [fd_sizedInputs_pair, hsb0] at hpost; exact hpost)
 
 /-- One-shot combinational (`L = 0`, empty RMAP) AIGER equivalence via live `.interp`. -/
 public theorem cecFdProveCombEquivOfInterpBA {workCap fuel : Nat} (r : InterpRealization cecFdUnit)
@@ -861,7 +945,8 @@ public theorem cecFdProveSeqEquivOfSized {aig0Bs aig1Bs rmapBs : List UInt8} {g0
     (hsb0 : sb0.toList = encodeFdPairPack aig0Bs aig1Bs rmapBs)
     (hpost : cecFdPost (sizedInputs #[sb0, sb1]) ⟨fdAccept64, outs⟩) :
     FdSeqResult g0 g1 rm (parseRMap_wf hRm) :=
-  cecFdProveSeqEquivOfPost h0 h1 h2 hP0 hP1 hRm (by simpa [sizedInputs, hsb0] using hpost)
+  cecFdProveSeqEquivOfPost h0 h1 h2 hP0 hP1 hRm
+    (by rw [fd_sizedInputs_pair, hsb0] at hpost; exact hpost)
 
 /-- One-shot 1-step sequential `TraceEquiv` directly via live `.interp` (`interpFlatCallBA`). -/
 public theorem cecFdProveSeqEquivOfInterpBA {workCap fuel : Nat} (r : InterpRealization cecFdUnit)

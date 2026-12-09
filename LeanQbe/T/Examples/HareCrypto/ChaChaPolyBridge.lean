@@ -38,6 +38,9 @@ local notation "MPred" => Mem 64 → Prop
 local macro "EA(" bs:term ", " p:term ")" : term => `(Eq (($bs).At ($p)))
 local macro "step_call" : tactic =>
   `(tactic| (apply wp_call_direct; simp only [vals_cons, vals_nil, Arg.val_var, Arg.val_imm]))
+private theorem nat_le64 {k : Nat} (hk : k ≤ 4096) : k ≤ 2 ^ 64 := Nat.le_trans hk (by decide)
+private theorem nat_lt64 {k : Nat} (hk : k < 4096) : k < 2 ^ 64 := Nat.lt_of_lt_of_le hk (by decide)
+private theorem nat_mul8_le64_of {n : Nat} (h : n = 8) : 8 * n ≤ 2 ^ 64 := by rw [h]; decide
 private theorem sep_lc (A B C : MPred) : A ⋆ (B ⋆ C) = (B ⋆ (A ⋆ C)) := by
   rw [← sep_assoc, sep_comm A B, sep_assoc]
 private theorem sep_ac_mp {A B : MPred} (h : A = B) {m : Mem 64} : A m → B m := (h ▸ ·)
@@ -47,22 +50,28 @@ private theorem bv64_add64 (x : B64) (k : Nat) :
     Nat.mul_one]
 private theorem bv64_sub64 {n k : Nat} (hle : 64 ≤ n - 64 * k) (hn : n - 64 * k < 2 ^ 64) :
     b64 (n - 64 * k) - (64 : B64) = b64 (n - 64 * (k + 1)) := by
-  apply BitVec.eq_of_toNat_eq; have : b64 64 ≤ b64 (n - 64 * k) := by
-    simp [BitVec.le_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]; omega
-  simp [BitVec.toNat_sub_of_le this, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn,
-    Nat.mod_eq_of_lt (by omega : n - 64 * (k + 1) < 2 ^ 64)]; omega
+  apply BitVec.eq_of_toNat_eq
+  have hleBv : b64 64 ≤ b64 (n - 64 * k) := by
+    rw [BitVec.le_def, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn,
+      show (64 : Nat) % 2 ^ 64 = 64 from rfl]; exact hle
+  rw [show (64 : B64) = b64 64 from rfl, BitVec.toNat_sub_of_le hleBv, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt hn, BitVec.toNat_ofNat, show (64 : Nat) % 2 ^ 64 = 64 from rfl,
+    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : n - 64 * (k + 1) < 2 ^ 64)]
+  omega
 private theorem bv32_add1 (x : BitVec 32) (k : Nat) :
     x + BitVec.ofNat 32 k + (1 : BitVec 32) = x + BitVec.ofNat 32 (k + 1) := by
   rw [BitVec.add_assoc, show (1 : BitVec 32) = BitVec.ofNat 32 1 from rfl, ← BitVec.ofNat_add]
 private theorem bv64_ule_iff (a : Nat) {b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) :
     BitVec.ule (b64 a) (b64 b) = true ↔ a ≤ b := by
-  simp [BitVec.ule, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb]
+  rw [BitVec.ule, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt hb, decide_eq_true_iff]
 private theorem bv64_step_ult {s j : Nat} {b : B64} (hlt : s * (j + 1) < 2 ^ 64) :
     b64 (s * j) + b64 s = b64 (s * (j + 1)) ∧ BitVec.ult (b64 (s * j) + b64 s) b =
       decide (s * (j + 1) < b.toNat) := by
   have heq : b64 (s * j) + b64 s = b64 (s * (j + 1)) := by
     rw [← BitVec.ofNat_add, Nat.mul_add, Nat.mul_one]
-  exact ⟨heq, by rw [heq]; simp [BitVec.ult, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]⟩
+  refine ⟨heq, ?_⟩
+  rw [heq, BitVec.ult, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
 private abbrev xorLoopBody (t : Ty) (step : B64) (bound : Arg Val i64) (cinp pks cout k : B64)
     (Jback : Cont [i64]) (Jexit : Cont []) : Expr Val Cont [] :=
   .let_ { sig := [i64, i64], code := .add i64, args := (.var cinp, .var k, ()) } fun p3 =>
@@ -93,21 +102,32 @@ public theorem eq_At_split3 {p : B64} {bs : Bytes} (a b : Nat) (hab : a + b ≤ 
   rw [eq_At_split2 a (by omega) hle, eq_At_split2 (p := p + b64 a) (bs := bs.drop a) b
     (by rw [List.length_drop]; omega) (by rw [List.length_drop]; omega), BitVec.add_assoc,
     ← BitVec.ofNat_add, ← sep_assoc]
+private theorem u64ToLE_len (x : B64) : (u64ToLE x).length = 8 := natToLEBytes_length _ _
 private theorem eq_At_to_array32_1 {p : B64} {bs : Bytes} (h4 : bs.length = 4) :
     EA(bs, p) = array (t := i32) p [u32FromLE bs] := by
-  rw [array32_eq_At _ [u32FromLE bs] (by simp), List.flatMap_singleton,
-    u32ToLE_u32FromLE (by omega), List.take_of_length_le (by omega)]
+  rw [array32_eq_At _ [u32FromLE bs] (by rw [List.length_singleton]; exact (by decide)),
+    List.flatMap_singleton, u32ToLE_u32FromLE (by omega), List.take_of_length_le (by omega)]
 private theorem eq_At_to_array64_2 {p : B64} {bs : Bytes} (h16 : bs.length = 16) :
     ∃ a b : B64, EA(bs, p) = array64 p [a, b] := by
   obtain ⟨hl, hf⟩ := bytesToWords64_spec 2 bs (by omega)
-  rcases hw : bytesToWords64 2 bs with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> simp [hw] at hl
-  exact ⟨a, b, by rw [array64_eq_At _ [a, b] (by simp), ← hf, hw]⟩
+  rcases hw : bytesToWords64 2 bs with _ | ⟨a, _ | ⟨b, _ | _⟩⟩
+  · rw [hw, List.length_nil] at hl; cases hl
+  · rw [hw, List.length_cons, List.length_nil] at hl; cases hl
+  · exact ⟨a, b, by rw [array64_eq_At _ [a, b]
+      (by rw [List.length_cons, List.length_cons, List.length_nil]; decide), ← hf, hw]⟩
+  · rw [hw, List.length_cons, List.length_cons, List.length_cons] at hl; omega
 private theorem array64_2_eq_At_16 {p a b : B64} : ∃ bs : Bytes, bs.length = 16 ∧
     EA(bs, p) = array64 p [a, b] := ⟨[a, b].flatMap u64ToLE,
-  by simp [u64ToLE, natToLEBytes_length], (array64_eq_At p _ (by simp)).symm⟩
+  by simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, List.length_append,
+    u64ToLE_len],
+  (array64_eq_At p _ (by rw [List.length_cons, List.length_cons, List.length_nil]; decide)).symm⟩
 private theorem array64_3_eq_At_24 {p a b c : B64} : ∃ bs : Bytes, bs.length = 24 ∧
     EA(bs, p) = array64 p [a, b, c] := ⟨[a, b, c].flatMap u64ToLE,
-  by simp [u64ToLE, natToLEBytes_length], (array64_eq_At p _ (by simp)).symm⟩
+  by simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, List.length_append,
+    u64ToLE_len],
+  (array64_eq_At p _
+    (by rw [List.length_cons, List.length_cons, List.length_cons, List.length_nil]
+        exact nat_le64 (by decide))).symm⟩
 private theorem eq_replicate24_array64_0 (p : B64) : EA(List.replicate 24 0, p) =
     array64 p [0#64, 0#64, 0#64] := by rw [array64_eq_At p _ (by decide),
   show ([0#64, 0#64, 0#64] : List (B64)).flatMap u64ToLE = List.replicate 24 0 by decide]
@@ -122,18 +142,19 @@ private theorem chacha20XorAux_congr : ∀ f1 f2 (msg keyBs : Bytes) (ctr : BitV
   | f1 + 1, f2 + 1, b :: rest, keyBs, ctr, nonceBs, h1, h2 => by
       simp only [chacha20XorAux]; congr 1
       exact chacha20XorAux_congr f1 f2 ((b :: rest).drop 64) keyBs (ctr + 1#32) nonceBs
-        (by simp at h1 ⊢; omega) (by simp at h2 ⊢; omega)
+        (by rw [List.length_cons] at h1; rw [List.length_drop, List.length_cons]; omega)
+        (by rw [List.length_cons] at h2; rw [List.length_drop, List.length_cons]; omega)
 private theorem chacha20_xor_step (msg keyBs : Bytes) (ctr : BitVec 32) (nonceBs : Bytes)
     (hle : 64 ≤ msg.length) : chacha20_xor keyBs ctr nonceBs msg = xorBytes (msg.take 64)
       (chacha20BlockBytes keyBs ctr nonceBs) ++ chacha20_xor keyBs (ctr + 1#32) nonceBs
-      (msg.drop 64) := by cases msg with | nil => simp at hle | cons b rest =>
+      (msg.drop 64) := by cases msg with | nil => exact absurd hle (by decide) | cons b rest =>
   unfold chacha20_xor; rw [List.length_cons]; simp only [chacha20XorAux]; congr 1
   exact chacha20XorAux_congr rest.length ((b :: rest).drop 64).length _ _ _ _
     (by simp only [List.length_drop, List.length_cons]; omega) (Nat.le_refl _)
 private theorem chacha20_xor_le64 (msg keyBs : Bytes) (ctr : BitVec 32) (nonceBs : Bytes)
     (hpos : 1 ≤ msg.length) (hle : msg.length ≤ 64) :
     chacha20_xor keyBs ctr nonceBs msg = xorBytes msg (chacha20BlockBytes keyBs ctr nonceBs) := by
-  cases msg with | nil => simp at hpos | cons b rest =>
+  cases msg with | nil => exact absurd hpos (by decide) | cons b rest =>
     unfold chacha20_xor; rw [List.length_cons]; simp only [chacha20XorAux,
       List.take_of_length_le hle, List.drop_eq_nil_of_le hle]
     rw [show chacha20XorAux rest.length keyBs (ctr + 1#32) nonceBs [] = [] by cases rest <;> rfl,
@@ -157,7 +178,7 @@ private theorem chacha20XorCore_byteXor_wp {cout pks cinp clen : B64} {remOut ks
       t_wp_unfold; exact hQ m' (sep_ac hm')) (fun B L n ⟨idx, ⟨⟩⟩ m1 hB hL ⟨j, hjLt, hn, hidx,
       hm1⟩ => ?_) (fun B L _ hL => by
       t_wp_unfold; exact hL (clen.toNat - 1) (0#64, ()) m ⟨0, hpos, rfl, rfl,
-        by simpa using sep_ac hm⟩); subst hidx
+        by rw [List.take_zero, List.drop_zero, List.nil_append]; exact sep_ac hm⟩); subst hidx
   have hcurL : (List.take j (xorBytes remIn ks) ++ List.drop j remOut).length = clen.toNat := by
     rw [List.length_append, List.length_take_of_le (by omega), List.length_drop]; omega
   t_wp_unfold; rw [loadu8_At (base := cinp) (bs := remIn) (i := j) (by omega) (by omega)
@@ -194,10 +215,12 @@ private theorem chacha20XorCore_wordXor_wp {cout pks cinp : B64} {out64 ks64 in6
   obtain ⟨hlI, hfI⟩ := bytesToWords64_spec 8 in64 (by omega)
   let outW := bytesToWords64 8 out64; let ksW := bytesToWords64 8 ks64
   let inW := bytesToWords64 8 in64; let xorW := List.zipWith (· ^^^ ·) inW ksW
-  have hxorWL : xorW.length = 8 := by simp [xorW, inW, ksW, hlI, hlK]
+  have hxorWL : xorW.length = 8 := by
+    dsimp only [xorW, inW, ksW]; rw [List.length_zipWith, hlI, hlK]; rfl
   have hmArr : (array64 cout outW ⋆ array64 pks ksW ⋆ array64 cinp inW ⋆ R) m := by
-    rw [array64_eq_At cout outW (by rw [hlO]; decide), array64_eq_At pks ksW (by rw [hlK]; decide),
-      array64_eq_At cinp inW (by rw [hlI]; decide), hfO, hfK, hfI]; exact hm
+    rw [array64_eq_At cout outW (nat_mul8_le64_of hlO),
+      array64_eq_At pks ksW (nat_mul8_le64_of hlK),
+      array64_eq_At cinp inW (nat_mul8_le64_of hlI), hfO, hfK, hfI]; exact hm
   refine wp_loop_group (fun n (k, ()) m1 => ∃ j < 8, n = 7 - j ∧ k = b64 (8 * j) ∧ (array64 cout
       (List.take j xorW ++ List.drop j outW) ⋆ (array64 pks ksW ⋆ array64 cinp inW ⋆ R)) m1)
     (fun L n ⟨k, ⟨⟩⟩ m1 hL ⟨j, hjLt, hn, hk, hm1⟩ => ?_)
@@ -223,15 +246,18 @@ private theorem chacha20XorCore_wordXor_wp {cout pks cinp : B64} {out64 ks64 in6
     exact hL (7 - (j + 1)) _ _ (by omega) ⟨j + 1, by omega, rfl, rfl, hm2⟩
   · rw [hultEq, decide_eq_false_iff_not] at hdone; rw [show j + 1 = 8 by omega,
       List.take_of_length_le (by omega), List.drop_of_length_le (by rw [hlO]; omega),
-      List.append_nil, array64_eq_At cout xorW (by rw [hxorWL]; decide), array64_eq_At pks ksW
-      (by rw [hlK]; decide), array64_eq_At cinp inW (by rw [hlI]; decide),
+      List.append_nil, array64_eq_At cout xorW (nat_mul8_le64_of hxorWL),
+      array64_eq_At pks ksW (nat_mul8_le64_of hlK),
+      array64_eq_At cinp inW (nat_mul8_le64_of hlI),
       flatMap_u64ToLE_zipWith_xor inW ksW (by rw [hlI, hlK]), hfI, hfK] at hm2
     exact hJ _ (sep_ac hm2)
 private theorem chacha20_xor_split_blocks : ∀ k (msg keyBs : Bytes) (ctr : BitVec 32)
     (nonceBs : Bytes), 64 * k ≤ msg.length → chacha20_xor keyBs ctr nonceBs msg =
       chacha20_xor keyBs ctr nonceBs (msg.take (64 * k)) ++
         chacha20_xor keyBs (ctr + BitVec.ofNat 32 k) nonceBs (msg.drop (64 * k))
-  | 0, msg, _, _, _, _ => by cases msg <;> simp [chacha20_xor, chacha20XorAux]
+  | 0, msg, keyBs, ctr, nonceBs, _ => by
+      rw [Nat.mul_zero, List.take_zero, List.drop_zero,
+        show chacha20_xor keyBs ctr nonceBs [] = [] from rfl, List.nil_append, BitVec.add_zero]
   | k + 1, msg, keyBs, ctr, nonceBs, hle => by
     have hs1 := chacha20_xor_step msg keyBs ctr nonceBs (by omega)
     have htL : (msg.take (64 * (k + 1))).length = 64 * (k + 1) := List.length_take_of_le hle
@@ -275,12 +301,12 @@ private theorem aead_otk_split (keyBs nonceBs tail8 : Bytes) (base : B64) (htail
       (EA(otk, base) ⋆ EA(scr40, base + 32)) := by
   intro blk0 otk scr40; have hblk0L : blk0.length = 64 := chacha20BlockBytes_length _ _ _
   refine ⟨by dsimp only [otk, aeadPoly1305Key]; rw [List.length_take_of_le (by rw [hblk0L]; omega)],
-    by simp [scr40, hblk0L, htail8L], ?_⟩
-  rw [eq_At_split2 32 (by rw [hblk0L]; decide) (by rw [hblk0L]; decide),
+    by dsimp only [scr40]; rw [List.length_append, List.length_drop, hblk0L, htail8L], ?_⟩
+  rw [eq_At_split2 32 (by rw [hblk0L]; omega) (nat_le64 (by rw [hblk0L]; omega)),
     show scr40 = blk0.drop 32 ++ tail8 from rfl, show b64 32 = 32 from rfl, eq_app_At (base + 64)
-      (by rw [List.length_drop, hblk0L, htail8L]; decide)
+      (nat_le64 (by rw [List.length_drop, hblk0L, htail8L]; omega))
       (by rw [List.length_drop, hblk0L]; rw [BitVec.add_assoc]; rfl)]
-  dsimp only [otk, aeadPoly1305Key]; ac_rfl
+  dsimp only [otk, aeadPoly1305Key]; rw [sep_assoc]
 private theorem aead_otk_mac_wp {rs : List Ty} {tagPtr wsPtr keyPtr noncePtr aadPtr alen ctPtr clen
     : B64} {tag0 blk0 tail8 aadBs ctBs keyBs nonceBs : Bytes} {R : MPred} {Q : Post rs} {X : XPost}
     {m : Mem 64} {k : PUnit → Expr Val Cont rs} (htag0L : tag0.length = 16) (hblk0L : blk0.length =
@@ -328,17 +354,19 @@ private theorem poly1305_finish_post {pout pkey pmsg : B64} {Q : Post [i64]} {X 
     ((keyBs.drop 16).take 16)) % 2 ^ 128)
   have hws40At : EA(st24 ++ blk, pout + 16) =
       (array64 (pout + 16) [h0, h1, h2] ⋆ EA(blk, pout + 40)) := by
-    rw [eq_app_At (pout + 40) (by rw [hst24L, hblkL]; decide)
+    rw [eq_app_At (pout + 40) (nat_le64 (by rw [hst24L, hblkL]; omega))
       (by rw [hst24L, BitVec.add_assoc]; rfl), hst24Eq]
+  have hstblkL : (st24 ++ blk).length = 40 := by rw [List.length_append, hst24L, hblkL]
   step_call; refine ⟨st24 ++ blk, EA(tagOut, pout) ⋆ EA(keyBs, pkey) ⋆ EA(msgBs, pmsg) ⋆ R,
-    by simp [hst24L, hblkL], by simp [hst24L, hblkL],
+    by rw [hstblkL]; omega, by rw [hstblkL]; rfl,
     by rw [hws40At]; dsimp only [tagOut]; exact sep_ac hm3, fun m4 hm4 => ?_⟩
-  rw [show (st24 ++ blk).length = 40 by simp [hst24L, hblkL]] at hm4; t_wp_unfold
-  exact hQ 1#64 tagOut (List.replicate 40 0) m4 (natToLEBytes_length _ _) (by simp) (Or.inr rfl)
-    ⟨fun _ => hkey32, fun _ => rfl⟩
+  rw [hstblkL] at hm4; t_wp_unfold
+  exact hQ 1#64 tagOut (List.replicate 40 0) m4 (natToLEBytes_length _ _) List.length_replicate
+    (Or.inr rfl) ⟨fun _ => hkey32, fun _ => rfl⟩
     (fun _ => ⟨by unfold poly1305_mac; dsimp only; rw [← hblks], rfl⟩)
-    (by rw [eq_app_At (pout + 16) (by rw [natToLEBytes_length, List.length_replicate]; decide)
-      (by rw [natToLEBytes_length]; rfl)]; exact sep_ac hm4)
+    (by rw [eq_app_At (pout + 16)
+          (nat_le64 (by rw [natToLEBytes_length, List.length_replicate]; omega))
+          (by rw [natToLEBytes_length]; rfl)]; exact sep_ac hm4)
 private theorem poly1305_merge_msg {pmsg pt pout pkey h0 h1 h2 : B64} {msgBs msgPre msgTail tag0 blk
     keyBs : Bytes} {R : MPred} {m : Mem 64} (hm : (array64 (pout + 16) [h0, h1, h2] ⋆ EA(msgPre,
     pmsg) ⋆ EA(keyBs, pkey) ⋆ (EA(msgTail, pt) ⋆ EA(tag0, pout) ⋆ EA(blk, pout + 40) ⋆ R)) m)
@@ -379,15 +407,18 @@ public theorem chacha20XorCore_wp : ∀ args m Q X, chacha20XorCoreSpec args m Q
         (by rw [houtPreL, chacha20_xor_length, List.length_drop]; omega) (by rw [houtPreL]), hinSp]
     exact sep_ac hm2
   · t_wp_unfold; refine ⟨fun hge64 => ?_, fun hlt64 => ?_⟩
-    · have hlenGe := (bv64_ule_iff 64 (by decide) hinLt).mp (by simpa [hilenEq] using hge64)
+    · have hlenGe := (bv64_ule_iff 64 (nat_lt64 (by decide)) hinLt).mp (hilenEq ▸ hge64)
       refine wp_loop_break_group tailPost (fun n (co, ci, cl, cc, ()) m1 => ∃ d < totBlks,
           n = totBlks - 1 - d ∧ ∃ remOut ksCur, xorSt d remOut ksCur co ci cl cc m1)
         (fun _ xs m' htp => by t_wp_unfold; exact hJ 0 xs m' ⟨rfl, htp⟩) (fun B L n ⟨cout, cinp,
           clen, cctr, ⟨⟩⟩ m1 hB hL ⟨d, hdLt, hn, remOut, ksCur, hle, hcout, hcinp, hclen, hcctr,
           hroL, hksCurL, hm1⟩ => ?_) (fun B L _ hL => by
           t_wp_unfold; refine hL (totBlks - 1) (pout, pinp, ilen, ctr, ()) m ⟨0, Nat.div_pos hlenGe
-            (by decide), rfl, oldOut, oldKs, by simp, by simp, by simp, by simp [hilenEq], by simp,
-            by simp [houtL], hksL, ?_⟩
+            (by decide), rfl, oldOut, oldKs, Nat.zero_le _,
+            by rw [Nat.mul_zero]; exact (BitVec.add_zero pout).symm,
+            by rw [Nat.mul_zero]; exact (BitVec.add_zero pinp).symm,
+            by rw [Nat.mul_zero, Nat.sub_zero, hilenEq], by rw [BitVec.add_zero],
+            by rw [Nat.mul_zero, Nat.sub_zero, houtL], hksL, ?_⟩
           rw [Nat.mul_zero, List.take_zero, show chacha20_xor keyBs ctr nonceBs [] = [] from rfl,
             List.nil_append]; dsimp only [Rkn]; exact sep_ac hm); subst hcout hcinp hcctr
       have hoff64 : 64 * d + 64 ≤ inBs.length := (by have : d + 1 ≤ inBs.length / 64 := hdLt; omega)
@@ -400,7 +431,8 @@ public theorem chacha20XorCore_wp : ∀ args m Q X, chacha20XorCoreSpec args m Q
         dsimp only [outDone]; rw [chacha20_xor_length, List.length_take_of_le (by omega)]
       have houtBlkL : outBlk.length = 64 := List.length_take_of_le (by omega)
       have hinBlkL : inBlk.length = 64 := List.length_take_of_le (by rw [List.length_drop]; omega)
-      have hremOut'L : remOut'.length = inBs.length - (64 * d + 64) := (by simp [remOut']; omega)
+      have hremOut'L : remOut'.length = inBs.length - (64 * d + 64) := by
+        dsimp only [remOut']; rw [List.length_drop, hroL]; omega
       have houtSplit : EA(outDone ++ remOut, pout) =
           (EA(outDone, pout) ⋆ EA(outBlk, po1) ⋆ EA(remOut', po2)) := by
         rw [eq_app_At po1 (by rw [houtDoneL, hroL]; omega) (by rw [houtDoneL]),
@@ -437,15 +469,16 @@ public theorem chacha20XorCore_wp : ∀ args m Q X, chacha20XorCoreSpec args m Q
         exact sep_ac hm3
       t_wp_unfold; rw [hclen]; refine ⟨fun hmore => ?_, fun hdone => ?_⟩
       · have hltTot : d + 1 < totBlks := by
-          have hu : BitVec.ule 64 (b64 (inBs.length - 64 * d) - 64) = true := by simpa using hmore
-          rw [hlenSub] at hu; have hge := (bv64_ule_iff 64 (by decide) (by omega)).mp hu
+          have hu : BitVec.ule (b64 64) (b64 (inBs.length - 64 * d) - b64 64) = true := hmore
+          rw [show (b64 64 : B64) = (64 : B64) from rfl, hlenSub] at hu
+          have hge := (bv64_ule_iff 64 (nat_lt64 (by decide)) (by omega)).mp hu
           have hdiv := Nat.div_le_div_right (c := 64) (by omega : 64 * (d + 2) ≤ inBs.length)
           rw [Nat.mul_div_cancel_left _ (by decide)] at hdiv; omega
         rw [bv64_add64 pout, bv64_add64 pinp, hlenSub, bv32_add1]; exact hL (totBlks - 1 - (d + 1))
           _ _ (by omega) ⟨d + 1, hltTot, rfl, remOut', ks1, by omega, rfl, rfl, rfl, rfl,
             by rw [hremOut'L]; omega, hks1L, hm3'⟩
       · have hltRem : inBs.length - 64 * (d + 1) < 64 := Nat.not_le.mp fun hc => by
-          have hu := (bv64_ule_iff 64 (by decide) (by omega)).mpr hc
+          have hu := (bv64_ule_iff 64 (nat_lt64 (by decide)) (by omega)).mpr hc
           rw [← hlenSub, show b64 64 = 64 from rfl, hdone] at hu; cases hu
         have heqTot : d + 1 = totBlks := by
           rw [show totBlks = (64 * (d + 1) + (inBs.length - 64 * (d + 1))) / 64 from
@@ -457,13 +490,16 @@ public theorem chacha20XorCore_wp : ∀ args m Q X, chacha20XorCoreSpec args m Q
           ← heqTot]; exact hltRem
     · have hlenLt : inBs.length < 64 := Nat.not_le.mp fun hc => by
         have hu : BitVec.ule 64 ilen = true := by
-          rw [hilenEq]; exact (bv64_ule_iff 64 (by decide) hinLt).mpr hc
+          rw [hilenEq]; exact (bv64_ule_iff 64 (nat_lt64 (by decide)) hinLt).mpr hc
         rw [hlt64] at hu; cases hu
       have htot0 : totBlks = 0 := Nat.div_eq_of_lt hlenLt; have hclLt : ilen.toNat < 64 := by
         rw [hilenEq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hinLt]; exact hlenLt
-      refine hJ 0 (pout, pinp, ilen, ctr, ()) m ⟨rfl, hclLt, oldOut, oldKs, by simp [htot0],
-        by simp [htot0], by simp [htot0], by simp [htot0, hilenEq], by simp [htot0],
-        by simp [htot0, houtL], hksL, ?_⟩
+      refine hJ 0 (pout, pinp, ilen, ctr, ()) m ⟨rfl, hclLt, oldOut, oldKs,
+        by rw [htot0]; exact Nat.zero_le _,
+        by rw [htot0, Nat.mul_zero]; exact (BitVec.add_zero pout).symm,
+        by rw [htot0, Nat.mul_zero]; exact (BitVec.add_zero pinp).symm,
+        by rw [htot0, Nat.mul_zero, Nat.sub_zero, hilenEq],
+        by rw [htot0, BitVec.add_zero], by rw [htot0, Nat.mul_zero, Nat.sub_zero, houtL], hksL, ?_⟩
       rw [htot0, Nat.mul_zero, List.take_zero, show chacha20_xor keyBs ctr nonceBs [] = [] from rfl,
         List.nil_append]; dsimp only [Rkn]; exact sep_ac hm
 public theorem poly1305Mac_wp : ∀ args m Q X, poly1305MacEnvSpec args m Q X →
@@ -478,36 +514,41 @@ public theorem poly1305Mac_wp : ∀ args m Q X, poly1305MacEnvSpec args m Q X �
         at hk; exact hk
     let tag0 := ws0.take 16; let st0 := (ws0.drop 16).take 24; let blk0 := (ws0.drop 16).drop 24
     have htag0L : tag0.length = 16 := List.length_take_of_le (by omega)
-    have hblk0L : blk0.length = 16 := (by simp [blk0, hws0L])
+    have hblk0L : blk0.length = 16 := by
+      dsimp only [blk0]; rw [List.length_drop, List.length_drop, hws0L]
     have hwsSplit : EA(ws0, pout) = (EA(tag0, pout) ⋆ EA(st0, pout + 16) ⋆
         EA(blk0, pout + 40)) := by
-      rw [eq_At_split3 16 24 (by omega) (by rw [hws0L]; decide), show b64 16 = 16 from rfl,
-        show b64 (16 + 24) = 40 from rfl]
+      rw [eq_At_split3 16 24 (by omega) (nat_le64 (by rw [hws0L]; omega)),
+        show b64 16 = 16 from rfl, show b64 (16 + 24) = 40 from rfl]
+    have hst0L : st0.length = 24 := by
+      dsimp only [st0]; rw [List.length_take_of_le (by rw [List.length_drop, hws0L]; omega)]
     step_call; refine ⟨st0, EA(tag0, pout) ⋆ EA(blk0, pout + 40) ⋆ EA(keyBs, pkey) ⋆
-        EA(msgBs, pmsg) ⋆ R, by simp [st0, hws0L], by simp [st0, hws0L],
+        EA(msgBs, pmsg) ⋆ R, nat_le64 (by rw [hst0L]; omega), by rw [hst0L]; rfl,
       by rw [hwsSplit] at hm; exact sep_ac hm, fun m1 hm1 => ?_⟩
-    rw [show List.replicate st0.length (0 : UInt8) = List.replicate 24 0 by simp [st0, hws0L],
-      eq_replicate24_array64_0] at hm1
+    rw [hst0L, eq_replicate24_array64_0] at hm1
     obtain ⟨hnblkShift, hremShift, hshlShift, hremEqBv⟩ := feedPadded_shifts hmsgLt
     let nblk := msgBs.length / 16; let msgPre := msgBs.take (16 * nblk)
     let msgTail := msgBs.drop (16 * nblk); let pt := pmsg + b64 (16 * nblk)
     have hnblkToNat : (mlen >>> (4 : Nat)).toNat = nblk := hmlenEq ▸ hnblkShift
     have hpreL : msgPre.length = 16 * (mlen >>> (4 : Nat)).toNat :=
       hnblkToNat ▸ List.length_take_of_le (Nat.mul_div_le msgBs.length 16)
-    have htailL : msgTail.length = msgBs.length % 16 := by simp [msgTail]; omega
+    have htailL : msgTail.length = msgBs.length % 16 := by
+      have := Nat.div_add_mod msgBs.length 16
+      dsimp only [msgTail, nblk]; rw [List.length_drop]; omega
     have hmsgSplit : EA(msgBs, pmsg) = (EA(msgPre, pmsg) ⋆ EA(msgTail, pt)) :=
         eq_At_split2 (16 * nblk) (Nat.mul_div_le msgBs.length 16) (Nat.le_of_lt hmsgLt)
+    have hkeyLe : keyBs.length ≤ 2 ^ 64 := nat_le64 (by rw [hkey32]; omega)
     step_call; refine ⟨0#64, 0#64, 0#64, msgPre, keyBs, EA(msgTail, pt) ⋆
-        EA(tag0, pout) ⋆ EA(blk0, pout + 40) ⋆ R, by decide, by rw [hkey32]; decide,
+        EA(tag0, pout) ⋆ EA(blk0, pout + 40) ⋆ R, Nat.zero_le 4, by rw [hkey32]; decide,
       by omega, hpreL, by rw [hpreL, hnblkToNat]; omega, by rw [hmsgSplit] at hm1; exact sep_ac hm1,
       fun h0 h1 h2 m2 hh2 hacc hm2 => ?_⟩
-    rw [show poly1305AccVal 0#64 0#64 0#64 = 0 by simp [poly1305AccVal]] at hacc
+    rw [show poly1305AccVal 0#64 0#64 0#64 = 0 by simp only [poly1305AccVal]; rfl] at hacc
     have hremNat : (mlen &&& (15 : B64)).toNat = msgBs.length % 16 := hmlenEq ▸ hremShift
     have hshlEq := hmlenEq ▸ hshlShift; have hremEq := hmlenEq ▸ hremEqBv
     t_wp_unfold; refine ⟨fun hremNe => ?_, fun hremEq' => ?_⟩
     · have htailPos : 1 ≤ msgTail.length := by
         have hnz : (mlen &&& (15 : B64)).toNat ≠ 0 :=
-          fun h0 => hremNe (BitVec.eq_of_toNat_eq (by simpa using h0))
+          fun h0 => hremNe (BitVec.eq_of_toNat_eq h0)
         omega
       have htailLt : msgTail.length < 16 := htailL ▸ Nat.mod_lt _ (by decide)
       obtain ⟨b0, b1, hblkEq⟩ := eq_At_to_array64_2 hblk0L; rw [hblkEq] at hm2; step_call
@@ -524,27 +565,34 @@ public theorem poly1305Mac_wp : ∀ args m Q X, poly1305MacEnvSpec args m Q X �
         refine sep_ac_mp ?_ hm3; simp only [sep_assoc]
         rw [sep_lc (array64 (pout + 40) [lm0, lm1]) (array64 (pout + 16) [h0, h1, h2])]; ac_rfl
       t_wp_unfold
-      rw [show loadVal m3 i64 (pout + 40) = some lm0 by
-            simpa using loadVal_array64 (i := 0) (by simp) hm3a,
-          show loadVal m3 i64 (pout + 40 + 8) = some lm1 by
-            simpa [Nat.mul_one] using loadVal_array64 (i := 1) (by simp) hm3a]
+      have hld0 : loadVal m3 i64 (pout + 40) = some lm0 := by
+        have h := loadVal_array64 (i := 0)
+          (by rw [List.length_cons, List.length_cons]; exact Nat.zero_lt_succ 1) hm3a
+        rwa [Nat.mul_zero, BitVec.add_zero] at h
+      have hld1 : loadVal m3 i64 (pout + 40 + 8) = some lm1 := by
+        have h := loadVal_array64 (i := 1)
+          (by rw [List.length_cons, List.length_cons]; exact Nat.lt_succ_self 1) hm3a
+        rwa [Nat.mul_one] at h
+      rw [hld0, hld1]
       t_wp_unfold; step_call; refine ⟨h0, h1, h2, keyBs, EA(msgTail, pt) ⋆ array64 (pout + 40)
           [lm0, lm1] ⋆ EA(msgPre, pmsg) ⋆ EA(tag0, pout) ⋆ R, hh2,
-        by decide, by rw [hkey32]; decide, by rw [hkey32]; decide, sep_ac hm3a,
-        fun fh0 fh1 fh2 m4 hfh2 hfacc hm4 => ?_⟩
+        by decide, by rw [hkey32]; decide, by rw [hkey32]; decide,
+        sep_ac hm3a, fun fh0 fh1 fh2 m4 hfh2 hfacc hm4 => ?_⟩
       obtain ⟨blk1, hblk1L, hblk1Eq⟩ := array64_2_eq_At_16 (p := pout + 40) (a := lm0) (b := lm1)
       have hblks : poly1305AccVal fh0 fh1 fh2 =
           poly1305Blocks (poly1305Clamp (leBytesToNat (keyBs.take 16))) 0 msgBs := by
         rw [← List.take_append_drop (16 * nblk) msgBs, poly1305Blocks_append _ msgPre msgTail 0
-            (by simp [hpreL, hnblkToNat]), ← hacc, poly1305Blocks_chunk _ _ msgTail
-            (by intro h; simp [h] at htailPos), List.take_of_length_le (Nat.le_of_lt htailLt),
+            (by rw [hpreL, hnblkToNat, Nat.mul_mod_right]), ← hacc, poly1305Blocks_chunk _ _ msgTail
+            (fun h => by rw [h] at htailPos; cases htailPos),
+          List.take_of_length_le (Nat.le_of_lt htailLt),
           List.drop_eq_nil_of_le (Nat.le_of_lt htailLt), poly1305Blocks_nil, poly1305BlockVal,
-          hfacc, hlm]; simp [Nat.add_comm, Nat.mul_comm]
+          hfacc, hlm]
+        congr 2; rw [show (0 : B64).toNat = 0 from rfl, show (1 : B64).toNat = 1 from rfl]; omega
       rw [← hblk1Eq] at hm4; exact poly1305_finish_post htag0L hblk1L hkey32 hfh2
         (poly1305_merge_msg (sep_ac hm4) hmsgSplit) hblks hQ
     · have hmtNil : msgTail = [] := List.eq_nil_of_length_eq_zero (by
         have h0 : (mlen &&& (15 : B64)).toNat = 0 := by
-          rw [show mlen &&& 15 = 0 by simpa using hremEq']; rfl
+          rw [show mlen &&& 15 = 0 from hremEq']; rfl
         rw [hremNat] at h0; omega)
       have hmsgFull : msgPre = msgBs := by
         have h := List.take_append_drop (16 * nblk) msgBs; change msgPre ++ msgTail = msgBs at h
@@ -553,8 +601,9 @@ public theorem poly1305Mac_wp : ∀ args m Q X, poly1305MacEnvSpec args m Q X �
         (hmsgFull ▸ hacc) hQ
   · have hkeyNe : keyBs.length ≠ 32 := fun h32 => hkNot32 (by rw [hklenEq, h32]; rfl)
     exact hQ 0#64 (ws0.take 16) (ws0.drop 16) m (List.length_take_of_le (by omega))
-      (by simp [hws0L]) (Or.inl rfl) ⟨fun h => by simp at h, fun h => absurd h hkeyNe⟩
-      (fun h => by simp at h) (by simpa [List.take_append_drop] using hm)
+      (by rw [List.length_drop, hws0L]) (Or.inl rfl)
+      ⟨fun h => (by cases h), fun h => absurd h hkeyNe⟩
+      (fun h => by cases h) (by rwa [List.take_append_drop])
 public theorem chacha20Xor_wp : ∀ args m Q X, chacha20XorEnvSpec args m Q X →
       Func.spec chaChaPolyEnv chacha20XorBody args m Q X := by
   rintro ⟨pout, pks, pknc, klen, pinp, ilen, ⟨⟩⟩ m Q X
@@ -567,17 +616,21 @@ public theorem chacha20Xor_wp : ∀ args m Q X, chacha20XorEnvSpec args m Q X �
     let keyBs := kncBs.take 32; let nonceBs := (kncBs.drop 32).take 12
     let ctrBs := (kncBs.drop 32).drop 12
     have hkeyL : keyBs.length = 32 := List.length_take_of_le (by omega)
-    have hnonceL : nonceBs.length = 12 := (by simp [nonceBs, hknc48])
+    have hnonceL : nonceBs.length = 12 := by
+      dsimp only [nonceBs]; rw [List.length_take_of_le (by rw [List.length_drop, hknc48]; omega)]
     have hkncSplit : EA(kncBs, pknc) =
         (EA(keyBs, pknc) ⋆ EA(nonceBs, pknc + 32) ⋆ EA(ctrBs, pknc + 44)) := by
-      rw [eq_At_split3 32 12 (by omega) (by rw [hknc48]; decide), show b64 32 = 32 from rfl,
-        show b64 (32 + 12) = 44 from rfl]
-    have hctrL : ctrBs.length = 4 := by simp [ctrBs, hknc48]
+      rw [eq_At_split3 32 12 (by omega) (nat_le64 (by rw [hknc48]; omega)),
+        show b64 32 = 32 from rfl, show b64 (32 + 12) = 44 from rfl]
+    have hctrL : ctrBs.length = 4 := by
+      dsimp only [ctrBs]; rw [List.length_drop, List.length_drop, hknc48]
     have hm0 : (array (t := i32) (pknc + 44) [u32FromLE ctrBs] ⋆ (EA(out0, pout) ⋆ EA(ks0, pks) ⋆
         EA(inBs, pinp) ⋆ EA(keyBs, pknc) ⋆ EA(nonceBs, pknc + 32) ⋆ R)) m := by
       rw [hkncSplit, eq_At_to_array32_1 hctrL] at hm; exact sep_ac hm
     have hldCtr : loadVal m i32 (pknc + 44) = some (u32FromLE ctrBs) := by
-      simpa using loadVal_array (t := i32) (i := 0) (by decide) (by simp) hm0
+      have h := loadVal_array (t := i32) (i := 0) (by decide)
+        (by rw [List.length_singleton]; exact Nat.zero_lt_one) hm0
+      rwa [Nat.mul_zero, BitVec.add_zero] at h
     dsimp only [wp]; rw [hldCtr]
     refine ⟨u32FromLE ctrBs, rfl, _, X, ?_, fun _ _ h => h, fun _ _ _ _ h => h⟩
     simp only [vals_cons, vals_nil, Arg.val_var, Arg.val_imm]
@@ -586,14 +639,16 @@ public theorem chacha20Xor_wp : ∀ args m Q X, chacha20XorEnvSpec args m Q X �
     dsimp only; refine ⟨_, X, ?_, fun _ _ h => h, fun _ _ _ _ h => h⟩
     refine ⟨ks1, EA(chacha20_xor keyBs (u32FromLE ctrBs) nonceBs inBs, pout) ⋆ EA(inBs, pinp) ⋆
         EA(keyBs, pknc) ⋆ EA(nonceBs, pknc + 32) ⋆ EA(ctrBs, pknc + 44) ⋆ R,
-      by rw [hks1L]; decide, by rw [hks1L]; rfl, sep_ac hm1, fun m2 hm2 => ?_⟩; rw [hks1L] at hm2
+      nat_lt64 (by rw [hks1L]; omega), by rw [hks1L]; rfl, sep_ac hm1,
+      fun m2 hm2 => ?_⟩; rw [hks1L] at hm2
     refine hQ 1#64 (chacha20_xor keyBs (u32FromLE ctrBs) nonceBs inBs) (List.replicate 64 0) m2
-      (chacha20_xor_length _ _ _ _) (by simp) (Or.inr rfl) ⟨fun _ => hknc48, fun _ => rfl⟩
+      (chacha20_xor_length _ _ _ _) List.length_replicate (Or.inr rfl)
+      ⟨fun _ => hknc48, fun _ => rfl⟩
       (fun _ => ⟨by dsimp only [keyBs, nonceBs, ctrBs]; rw [List.drop_drop], rfl⟩)
       (by rw [hkncSplit]; exact sep_ac hm2)
   · have hne48 : kncBs.length ≠ 48 := fun h48 => hkNot48 (by rw [hklenEq, h48]; rfl)
     exact hQ 0#64 out0 ks0 m hout0L hks0L (Or.inl rfl)
-      ⟨fun h => by simp at h, fun h => absurd h hne48⟩ (fun h => by simp at h) hm
+      ⟨fun h => (by cases h), fun h => absurd h hne48⟩ (fun h => by cases h) hm
 public theorem aeadSeal_wp : ∀ args m Q X, aeadSealEnvSpec args m Q X →
       Func.spec chaChaPolyEnv aeadSealBody args m Q X := by
   rintro ⟨pout, pkn, paad, alen, ppt, plen, ⟨⟩⟩ m Q X hspec
@@ -613,13 +668,19 @@ public theorem aeadSeal_wp : ∀ args m Q X, aeadSealEnvSpec args m Q X →
     let tail8 := ((ws0.drop ptBs.length).drop 16).drop 64
     let keyBs := knBs.take 32; let nonceBs := knBs.drop 32
     have hct0L : ct0.length = ptBs.length := List.length_take_of_le (by omega)
-    have htag0L : tag0.length = 16 := (by simp [tag0, hws0L])
-    have hws64L : ws64.length = 64 := (by simp [ws64, hws0L])
-    have htail8L : tail8.length = 8 := (by simp [tail8, hws0L])
+    have htag0L : tag0.length = 16 := by
+      dsimp only [tag0]; rw [List.length_take_of_le (by rw [List.length_drop, hws0L]; omega)]
+    have hws64L : ws64.length = 64 := by
+      dsimp only [ws64]
+      rw [List.length_take_of_le (by rw [List.length_drop, List.length_drop, hws0L]; omega)]
+    have htail8L : tail8.length = 8 := by
+      dsimp only [tail8]
+      rw [List.length_drop, List.length_drop, List.length_drop, hws0L]; omega
     have hkeyL : keyBs.length = 32 := List.length_take_of_le (by omega)
-    have hnonceL : nonceBs.length = 12 := (by simp [nonceBs, hknL])
+    have hnonceL : nonceBs.length = 12 := by
+      dsimp only [nonceBs]; rw [List.length_drop, hknL]
     have hknSplit : EA(knBs, pkn) = (EA(keyBs, pkn) ⋆ EA(nonceBs, pkn + 32)) := by
-      rw [eq_At_split2 32 (by omega) (by rw [hknL]; decide)]; rfl
+      rw [eq_At_split2 32 (by omega) (nat_le64 (by rw [hknL]; omega))]; rfl
     have hwsSplit : EA(ws0, pout) = (EA(ct0, pout) ⋆ EA(tag0, pout + plen) ⋆
         EA(ws64, pout + plen + 16) ⋆ EA(tail8, pout + plen + 80)) := by
       rw [eq_At_split2 ptBs.length (by omega) (by rw [hws0L]; exact hwsLe), ← hplEq, eq_At_split3
@@ -642,21 +703,23 @@ public theorem aeadSeal_wp : ∀ args m Q X, aeadSealEnvSpec args m Q X →
           dsimp only [ct] at hm1 ⊢; exact sep_ac hm1) fun scr40' m3 hscr40'L hm3 => ?_
     let otk := aeadPoly1305Key keyBs nonceBs; let tag := poly1305_mac otk (aeadMacData aadBs ct)
     let ws72 := otk ++ scr40'
-    have hotkL : otk.length = 32 := by simp [otk, aeadPoly1305Key, chacha20BlockBytes_length]
+    have hotkL : otk.length = 32 := by
+      dsimp only [otk, aeadPoly1305Key]
+      rw [List.length_take_of_le (by rw [chacha20BlockBytes_length]; omega)]
     have htagL : tag.length = 16 := poly1305_mac_length _ _
-    have hws72L : ws72.length = 72 := by simp [ws72, otk, hotkL, hscr40'L]
+    have hws72L : ws72.length = 72 := by
+      dsimp only [ws72]; rw [List.length_append, hotkL, hscr40'L]
     step_call; refine ⟨ws72, EA(ct, pout) ⋆ EA(tag, pout + plen) ⋆ EA(aadBs, paad) ⋆
         EA(keyBs, pkn) ⋆ EA(nonceBs, pkn + 32) ⋆ EA(ptBs, ppt) ⋆ R, by rw [hws72L]; omega,
       by rw [hws72L]; rfl, ?_, fun m4 hm4 => ?_⟩
     · rw [eq_app_At (pout + plen + 16 + 32) (a := otk) (b := scr40')
-        (by rw [hotkL, hscr40'L]; decide) (by rw [hotkL]; rfl)]
+        (nat_le64 (by rw [hotkL, hscr40'L]; omega)) (by rw [hotkL]; rfl)]
       dsimp only [otk, tag] at hm3 ⊢; exact sep_ac hm3
     · rw [hws72L] at hm4; t_wp_unfold; refine hQ m4 ?_
-      rw [show aeadSealCombined keyBs nonceBs aadBs ptBs = ct ++ tag by
-            unfold aeadSealCombined; simp [ct, tag, otk],
+      rw [show aeadSealCombined keyBs nonceBs aadBs ptBs = ct ++ tag by rfl,
         eq_app3_At (pout + plen) (pout + plen + 16) (a := ct) (b := tag) (c := List.replicate 72 0)
           (by rw [hctL, htagL, List.length_replicate]; exact hwsLe) (by rw [hctL, hplEq])
-          (by rw [htagL]; rfl), hknSplit]; simp only [sep_assoc] at hm4 ⊢; exact sep_ac hm4
+          (by rw [htagL]; rfl), hknSplit]; exact sep_ac hm4
 public theorem aeadOpen_wp : ∀ args m Q X, aeadOpenEnvSpec args m Q X →
       Func.spec chaChaPolyEnv aeadOpenBody args m Q X := by
   rintro ⟨pout, pkn, paad, alen, pct, ctlen, ⟨⟩⟩ m Q X hspec; dsimp only [Func.spec, Func.wp,
@@ -673,13 +736,15 @@ public theorem aeadOpen_wp : ∀ args m Q X, aeadOpenEnvSpec args m Q X →
     · exact absurd h1 (by omega)
     · refine ⟨fun _ => hq, fun hnot => ?_⟩
       have hsub : (ctlen - 16).toNat = ctlen.toNat - 16 := by
-        rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by simpa using hgeNat))]; rfl
+        rw [BitVec.toNat_sub_of_le
+          (BitVec.le_def.mpr (show (16 : B64).toNat ≤ ctlen.toNat from hgeNat))]; rfl
       rw [show BitVec.ult 274877906880 (ctlen - 16) = true from by rw [BitVec.ult_iff_toNat_lt,
         hsub, show (274877906880 : B64).toNat = aeadMaxPtLen from rfl]; omega] at hnot; cases hnot
     have hsub16 : ctlen - 16 = b64 ctLen := BitVec.eq_of_toNat_eq (by
-      rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by simpa using hgeNat)), hctlEq, hctTagL,
+      rw [BitVec.toNat_sub_of_le
+          (BitVec.le_def.mpr (show (16 : B64).toNat ≤ ctlen.toNat from hgeNat)), hctlEq, hctTagL,
         BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : ctLen + 16 < 2 ^ 64), BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt (by omega : ctLen < 2 ^ 64)]; simp)
+        Nat.mod_eq_of_lt (by omega : ctLen < 2 ^ 64), show (16 : B64).toNat = 16 from rfl]; omega)
     have hctLt64 : ctLen < 2 ^ 64 := (by omega); refine ⟨fun htooLong => ?_, fun _ => ?_⟩
     · rw [hsub16, BitVec.ult_iff_toNat_lt, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hctLt64,
         show (274877906880 : B64).toNat = aeadMaxPtLen from rfl] at htooLong; omega
@@ -689,18 +754,23 @@ public theorem aeadOpen_wp : ∀ args m Q X, aeadOpenEnvSpec args m Q X →
     let tail8 := ((ws0.drop ctLen).drop 64).take 8
     let calcTag0 := ((ws0.drop ctLen).drop 64).drop 8
     have hkeyL : keyBs.length = 32 := List.length_take_of_le (by omega)
-    have hnonceL : nonceBs.length = 12 := (by simp [nonceBs, hknL])
+    have hnonceL : nonceBs.length = 12 := by dsimp only [nonceBs]; rw [List.length_drop, hknL]
     have hctBsL : ctBs.length = ctLen := List.length_take_of_le (by omega)
-    have htagInL : tagIn.length = 16 := (by simp [tagIn, hctTagL])
+    have htagInL : tagIn.length = 16 := by dsimp only [tagIn]; rw [List.length_drop, hctTagL]; omega
     have hout0L : out0.length = ctLen := List.length_take_of_le (by omega)
-    have hks0L : ks0.length = 64 := (by simp [ks0, hws0L])
-    have htail8L : tail8.length = 8 := (by simp [tail8, hws0L])
-    have hcalc0L : calcTag0.length = 16 := (by simp [calcTag0, hws0L])
+    have hks0L : ks0.length = 64 := by
+      dsimp only [ks0]; rw [List.length_take_of_le (by rw [List.length_drop, hws0L]; omega)]
+    have htail8L : tail8.length = 8 := by
+      dsimp only [tail8]
+      rw [List.length_take_of_le (by rw [List.length_drop, List.length_drop, hws0L]; omega)]
+    have hcalc0L : calcTag0.length = 16 := by
+      dsimp only [calcTag0]
+      rw [List.length_drop, List.length_drop, List.length_drop, hws0L]; omega
     have hknSplit : EA(knBs, pkn) = (EA(keyBs, pkn) ⋆ EA(nonceBs, pkn + 32)) := by
-      rw [eq_At_split2 32 (by omega) (by rw [hknL]; decide)]; rfl
+      rw [eq_At_split2 32 (by omega) (nat_le64 (by rw [hknL]; omega))]; rfl
     have hctSplit : EA(ctTagBs, pct) = (EA(ctBs, pct) ⋆ EA(tagIn, tag_in)) := by
       rw [eq_At_split2 ctLen (by omega) (by rw [hctTagL]; omega)]
-      simp only [BitVec.ofNat_eq_ofNat, ← hsub16]; rfl
+      dsimp only [tag_in]; rw [← hsub16]
     have hwsSplit : EA(ws0, pout) = (EA(out0, pout) ⋆ EA(ks0, ws72) ⋆
         EA(tail8, ws72 + 64) ⋆ EA(calcTag0, calc_tag)) := by
       rw [eq_At_split2 ctLen (by omega) (by rw [hws0L]; exact hwsLe),
@@ -716,7 +786,9 @@ public theorem aeadOpen_wp : ∀ args m Q X, aeadOpenEnvSpec args m Q X →
       (by rw [hwsSplit, hknSplit, hctSplit] at hm; exact sep_ac hm) fun scr40' m2 hscr40'L hm2 => ?_
     let otk := aeadPoly1305Key keyBs nonceBs
     let expTag := poly1305_mac otk (aeadMacData aadBs ctBs)
-    have hotkL : otk.length = 32 := by simp [otk, aeadPoly1305Key, chacha20BlockBytes_length]
+    have hotkL : otk.length = 32 := by
+      dsimp only [otk, aeadPoly1305Key]
+      rw [List.length_take_of_le (by rw [chacha20BlockBytes_length]; omega)]
     have hexpTagL : expTag.length = 16 := poly1305_mac_length _ _
     let Rf : MPred := EA(tagIn, tag_in) ⋆ EA(aadBs, paad) ⋆ EA(ctBs, pct) ⋆ EA(keyBs, pkn) ⋆
       EA(nonceBs, pkn + 32) ⋆ R
@@ -725,16 +797,19 @@ public theorem aeadOpen_wp : ∀ args m Q X, aeadOpenEnvSpec args m Q X →
       hexpTagL, by dsimp only [otk, expTag, ws72, calc_tag, tag_in] at hm2 ⊢; exact sep_ac hm2,
       fun m3 hm3 => ?_⟩
     let ks64_1 := otk ++ scr40'.take 32; let tail8_1 := scr40'.drop 32
-    have hks64_1L : ks64_1.length = 64 := by simp [ks64_1, otk, hotkL, hscr40'L]
-    have htail8_1L : tail8_1.length = 8 := by simp [tail8_1, hscr40'L]
+    have hks64_1L : ks64_1.length = 64 := by
+      dsimp only [ks64_1]
+      rw [List.length_append, hotkL, List.length_take_of_le (by rw [hscr40'L]; omega)]
+    have htail8_1L : tail8_1.length = 8 := by
+      dsimp only [tail8_1]; rw [List.length_drop, hscr40'L]
     have hAtKs64_1 : (EA(otk, ws72) ⋆ EA(scr40', ws72 + 32)) =
         (EA(ks64_1, ws72) ⋆ EA(tail8_1, ws72 + 64)) := by
       rw [eq_app_At (ws72 + 32) (a := otk)
-        (by rw [hotkL, List.length_take_of_le (by omega)]; decide)
+        (nat_le64 (by rw [hotkL, List.length_take_of_le (by omega)]; omega))
           (by rw [hotkL]; rfl), eq_At_split2 (p := ws72 + 32) (bs := scr40') 32 (by omega)
-          (by rw [hscr40'L]; decide), show b64 32 = 32 from rfl,
+          (nat_le64 (by rw [hscr40'L]; omega)), show b64 32 = 32 from rfl,
         show (ws72 + 32 + 32 : B64) = ws72 + 64 from by rw [BitVec.add_assoc]; rfl]
-      simp only [sep_assoc]; rfl
+      rw [sep_assoc]
     step_call; refine ⟨out0, ks64_1, ctBs, keyBs, nonceBs, EA(tail8_1, ws72 + 64) ⋆
         EA(expTag, calc_tag) ⋆ EA(tagIn, tag_in) ⋆ EA(aadBs, paad) ⋆ R, hout0L.trans hctBsL.symm,
       hks64_1L, hkeyL, hnonceL, by rw [hctBsL]; exact hctLt64, by rw [hsub16, hctBsL], ?_,
@@ -755,16 +830,21 @@ public theorem aeadOpen_wp : ∀ args m Q X, aeadOpenEnvSpec args m Q X →
           by cases ctEq16 tagIn expTag <;> rfl] at hm5
         let ws88 := ks64_2 ++ tail8_1 ++ expTag
         let ptOut := if ctEq16 tagIn expTag then decPt else List.replicate decPt.length 0
-        have hws88L : ws88.length = 88 := by simp [ws88, hks64_2L, htail8_1L, hexpTagL]
+        have hws88L : ws88.length = 88 := by
+          dsimp only [ws88]
+          rw [List.length_append, List.length_append, hks64_2L, htail8_1L, hexpTagL]
         step_call; refine ⟨ws88, EA(ptOut, pout) ⋆ Rf, by rw [hws88L]; omega, by rw [hws88L]; rfl,
           ?_, fun m6 hm6 => ?_⟩
         · rw [eq_app3_At (ws72 + 64) calc_tag (a := ks64_2) (b := tail8_1) (c := expTag)
-            (by rw [hks64_2L, htail8_1L, hexpTagL]; decide) (by rw [hks64_2L]; rfl)
+            (nat_le64 (by rw [hks64_2L, htail8_1L, hexpTagL]; omega)) (by rw [hks64_2L]; rfl)
             (by rw [htail8_1L]; dsimp only [calc_tag]; rw [BitVec.add_assoc]; rfl)]
           dsimp only [Rf, ws72, calc_tag, tag_in] at hm5 ⊢
           generalize pout + (ctlen - 16) = pws at hm5 ⊢; exact sep_ac hm5
         · rw [hws88L] at hm6; t_wp_unfold
-          have hptOutL : ptOut.length = ctLen := by dsimp only [ptOut]; split <;> simp [hdecPtL]
+          have hptOutL : ptOut.length = ctLen := by
+            dsimp only [ptOut]; split
+            · exact hdecPtL
+            · rw [List.length_replicate, hdecPtL]
           have hopenEq : aeadOpenCT keyBs nonceBs aadBs ctBs tagIn =
               (ctEq16 tagIn expTag, ptOut) := by
             unfold aeadOpenCT; rw [hctBsL, decide_eq_true hctLe]
