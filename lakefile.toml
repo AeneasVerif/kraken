@@ -46,6 +46,7 @@ globs = [
   "LeanQbe.T.Amd64.Examples.NativeGrindLinarith",
   "LeanQbe.T.Amd64.Examples.NativeLratBytes",
   "LeanQbe.T.Amd64.Examples.NativeMiniRust",
+  "LeanQbe.T.Amd64.Examples.NativeMiniRustSpec",
   "LeanQbe.T.Amd64.Examples.NativeMulCut",
   "LeanQbe.T.Amd64.Examples.NativeShardCover",
   "LeanQbe.T.Amd64.Examples.NativeVerilogSpan",
