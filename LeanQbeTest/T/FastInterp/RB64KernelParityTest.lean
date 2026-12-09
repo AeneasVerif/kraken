@@ -25,7 +25,7 @@ import LeanQbe.T.Examples.Kissat.Src.Float64
 import LeanQbe.T.Examples.Kissat.Src.Full
 import LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
 import LeanQbe.T.Examples.Bitblast.Src.Full
-import LeanQbe.T.Examples.Cec.KissatLink
+import LeanQbe.T.Examples.Cec.KissatLinkMod
 import LeanQbe.T.Examples.FastInterp.BenchCollatz
 import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
 import LeanQbe.T.Examples.FastInterp.AriscaFi
@@ -55,7 +55,7 @@ meta import LeanQbe.T.Examples.Kissat.Src.Float64
 meta import LeanQbe.T.Examples.Kissat.Src.Full
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
 meta import LeanQbe.T.Examples.Bitblast.Src.Full
-meta import LeanQbe.T.Examples.Cec.KissatLink
+meta import LeanQbe.T.Examples.Cec.KissatLinkMod
 meta import LeanQbe.T.Examples.FastInterp.BenchCollatz
 meta import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
 meta import LeanQbe.T.Examples.FastInterp.AriscaFi
@@ -356,13 +356,13 @@ private meta def runAVMEmpty (P : FastInterp.Prog) (entrySym : String) (args : L
   let lratMod := fiPrepassPar (policyToInlPlan InlinePolicy.b5 lratBytesModule) lratBytesModule
   let ariscaMod := fiPrepassPar ariscaFiPlan ariscaFiMod
   suiteParityOk lratMod 0 25 0 0 0 &&
-  suiteParityOk ariscaMod 0 40 0 0 0
+  suiteParityOk ariscaMod 0 38 0 0 0
 
--- Kissat (`kissatFiPlan`): 2/2 Float64 (`subop 8`), 188/188 op 130!
+-- Kissat (`kissatFiPlan`): 2/2 Float64 (`subop 8`), 172/172 op 130!
 #guard
-  suiteParityOk (fiPrepassPar kissatFiPlan kissatFiMod) 0 188 2 0 0
+  suiteParityOk (fiPrepassPar kissatFiPlan kissatFiMod) 0 172 2 0 0
 
--- Bitblast (`stageBvMod`) & Cec (`stageCecMod`): 2/2 Float64 (`subop 8`), 202/202 op 130 each!
+-- Bitblast (`stageBvMod`) & Cec (`stageCecMod`): 2/2 Float64 (`subop 8`), 186/186 op 130 each!
 #guard
   let bvMod : Module :=
     let kInl := LeanQbe.T.Examples.Kissat.Src.Full.kissatModule.inlinePlan
@@ -379,7 +379,7 @@ private meta def runAVMEmpty (P : FastInterp.Prog) (entrySym : String) (args : L
   let cecMod : Module :=
     let m0 := cecFiModOf LeanQbe.T.Examples.Cec.KissatLink.cecPlanLinkedMod
     fiPrepassPar (policyToInlPlan (InlinePolicy.const 40) m0) m0
-  suiteParityOk bvMod 0 202 2 0 0 &&
-  suiteParityOk cecMod 0 202 2 0 0
+  suiteParityOk bvMod 0 186 2 0 0 &&
+  suiteParityOk cecMod 0 186 2 0 0
 
 end LeanQbeTest.T.FastInterp.RB64KernelParityTest
