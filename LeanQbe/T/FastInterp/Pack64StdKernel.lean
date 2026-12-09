@@ -697,8 +697,16 @@ def encodeStdKernelEntry (out : ByteArray) (ent : StdKernelEntry) : ByteArray :=
     skPushU32 (skPushU32 (skPushU32 o (UInt32.ofNat d.headerOff)) (UInt32.ofNat d.breakOff))
       (UInt32.ofNat d.endOff)
   | .sortShift d =>
-    let o := skPushU16 (skPushU16 (skPushU16 (skPushU16 (o.push d.sh) d.sJ) d.sBase) d.sVal) d.sKey
-    skPushU32 (skPushU32 o (UInt32.ofNat d.headerOff)) (UInt32.ofNat d.exitOff)
+    match d.heapSiftUp? with
+    | some h =>
+      let o := skPushU16 (skPushU16 (skPushU16 (skPushU16 (o.push 0xff) h.sPp) h.sHp) h.sP) h.sPv
+      let o := skPushU32 (skPushU32 o (UInt32.ofNat h.headerOff)) 0xffffffff
+      let o := skPushU16 (skPushU16 (skPushU16 (skPushU16 o h.sPs) h.sSc) h.sNvars) h.sVsc
+      skPushU32 o (UInt32.ofNat h.exitOff)
+    | none =>
+      let o :=
+        skPushU16 (skPushU16 (skPushU16 (skPushU16 (o.push d.sh) d.sJ) d.sBase) d.sVal) d.sKey
+      skPushU32 (skPushU32 o (UInt32.ofNat d.headerOff)) (UInt32.ofNat d.exitOff)
   | .float64 op =>
     o.push (match op with | .add => 0 | .mul => 1)
   | .addMul d =>
@@ -962,10 +970,22 @@ def decodeStdKernelEntry (b : ByteArray) (o : Nat) : Option (StdKernelEntry × N
     let (sh, o) ← skRdU8 b o; let (sJ, o) ← skRdU16 b o; let (sBase, o) ← skRdU16 b o
     let (sVal, o) ← skRdU16 b o; let (sKey, o) ← skRdU16 b o; let (hdr, o) ← skRdU32 b o
     let (ex, o) ← skRdU32 b o
-    pure (⟨fnIdx, .sortShift {
-      sJ := sJ, sBase := sBase, sVal := sVal, sKey := sKey, sh := sh
-      headerOff := hdr.toNat, exitOff := ex.toNat
-    }⟩, o)
+    if sh == 0xff then
+      if ex != 0xffffffff then none
+      else
+        let (sPs, o) ← skRdU16 b o; let (sSc, o) ← skRdU16 b o
+        let (sNvars, o) ← skRdU16 b o; let (sVsc, o) ← skRdU16 b o
+        let (realEx, o) ← skRdU32 b o
+        pure (⟨fnIdx, .sortShift (SortShiftDesc.ofHeapSiftUp {
+          sP := sVal, sPp := sJ, sPv := sKey, sHp := sBase,
+          sPs := sPs, sSc := sSc, sNvars := sNvars, sVsc := sVsc,
+          headerOff := hdr.toNat, exitOff := realEx.toNat
+        })⟩, o)
+    else
+      pure (⟨fnIdx, .sortShift {
+        sJ := sJ, sBase := sBase, sVal := sVal, sKey := sKey, sh := sh
+        headerOff := hdr.toNat, exitOff := ex.toNat
+      }⟩, o)
   | 8 =>
     let (opB, o) ← skRdU8 b o
     match opB.toNat with
