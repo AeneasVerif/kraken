@@ -8,8 +8,13 @@
 # #guard_msgs in #print axioms + checkAllowedAxioms audited (<= std3) in
 # LeanQbeTest.T.FastInterp.RB64E2ESoundTest.
 LeanQbe.T.FastInterp.RB64.Statements LeanQbe.T.FastInterp.RB64.rb64_verifiedModSpec_of
-LeanQbe.T.FastInterp.RB64.LowerLemmas LeanQbe.T.FastInterp.RB64.lower_shape
-LeanQbe.T.FastInterp.RB64.LowerLemmas LeanQbe.T.FastInterp.RB64.lower_sound
+LeanQbe.T.FastInterp.RB64.ToFILemmas LeanQbe.T.FastInterp.RB64.prog_toFI_wf
+LeanQbe.T.FastInterp.RB64.ToFILemmas LeanQbe.T.FastInterp.RB64.prog_toFI_closed
+LeanQbe.T.FastInterp.RB64.ToFILemmas LeanQbe.T.FastInterp.RB64.toFI_execIns
+LeanQbe.T.FastInterp.RB64.ToFILemmas LeanQbe.T.FastInterp.RB64.toFI_run_eq
+LeanQbe.T.FastInterp.RB64.ToFILemmas LeanQbe.T.FastInterp.RB64.toFI_injective_on_canon
+LeanQbe.T.FastInterp.RB64.ToFILemmas LeanQbe.T.FastInterp.RB64.lower_shape
+LeanQbe.T.FastInterp.RB64.ToFILemmas LeanQbe.T.FastInterp.RB64.lower_sound
 LeanQbe.T.FastInterp.RB64.EmitLemmas LeanQbe.T.FastInterp.RB64.emitOp_sound
 LeanQbe.T.FastInterp.RB64.EmitLemmasMemRet LeanQbe.T.FastInterp.RB64.emitLoad_sound
 LeanQbe.T.FastInterp.RB64.EmitLemmasMemRet LeanQbe.T.FastInterp.RB64.emitStore_sound

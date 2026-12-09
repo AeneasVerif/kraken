@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.FastInterp.RB64.Isa
 public import LeanQbe.T.FastInterp.RB64.Sem
-public import LeanQbe.T.FastInterp.RB64.Lower
+public import LeanQbe.T.FastInterp.RB64.ToFI
 public import LeanQbe.T.FastInterp.RB64.Emit
 public import LeanQbe.T.FastInterp.RB64.Compile
 public import LeanQbe.T.FastInterp.RB64.VM

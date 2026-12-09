@@ -67,7 +67,7 @@ private theorem rb64_tgtInRange_of_bounds {caller : RB64.FnInfo} {pc : Nat}
     (h1 : caller.entry.toNat ≤ pc) (h2 : pc < caller.entry.toNat + caller.codeLen.toNat)
     (h3 : caller.entry.toNat + caller.codeLen.toNat < 2 ^ 32) :
     RB64.tgtInRange caller (UInt32.ofNat pc) = true := by
-  dsimp only [RB64.tgtInRange]
+  dsimp only [RB64.tgtInRange, FastInterp.tgtInRange]
   rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
   simp only [Bool.and_eq_true, decide_eq_true_eq]
   exact ⟨h1, h2⟩
@@ -151,7 +151,7 @@ private theorem emit_wf (sigs : List SigEntry) (fnTable : List FnEntry)
         rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt hidx32]
       have hu16 := u16_toNat_ofNat_lt (by omega : ctx.depth < 65536)
       exact allWf_singleton (by
-        dsimp only [RB64.Instr.wf]
+        dsimp only [RB64.Instr.wf, RB64.CoreOp.wf]
         simp only [hu32, hgetC, hu16, harC, hrcC, Bool.and_eq_true, decide_eq_true_eq]
         omega)
     have hih := emit_wf sigs fnTable fns caller hrc h65 h32 htbl
@@ -185,7 +185,9 @@ private theorem emit_wf (sigs : List SigEntry) (fnTable : List FnEntry)
       (by omega) (by omega) h32
     have hbrWf : (RB64.Instr.bnez (slotOf ctx.depth i) (UInt32.ofNat (base + 1 + szE))).wf
         fns caller = true := by
-      dsimp only [RB64.Instr.wf]; simp only [htgt, Bool.and_true, decide_eq_true_eq]; exact hsl
+      dsimp only [RB64.Instr.wf, RB64.CoreOp.wf]
+      simp only [htgt, Bool.and_true, decide_eq_true_eq]
+      exact hsl
     have hE := emit_wf sigs fnTable fns caller hrc h65 h32 htbl
       (base + 1) ctx Γ Δ e hft hlenG (by omega) (by omega) hlbls hsup.2 hwfc.2 hreqE
     have hT := emit_wf sigs fnTable fns caller hrc h65 h32 htbl

@@ -88,10 +88,7 @@ private theorem emitMaskTo_length (d : Slot) (n : Nat) :
   by_cases h64 : (n == 64) = true
   · simp [h64]
   · simp only [h64, Bool.false_eq_true, ↓reduceIte]
-    by_cases h32 : (n == 32) = true
-    · simp [h32]
-    · simp only [h32, Bool.false_eq_true, ↓reduceIte]
-      by_cases h16 : (n == 16) = true <;> simp [h16]
+    by_cases h32 : (n == 32) = true <;> simp [h32]
 
 private theorem emitUnary_length (depth : Nat) {t : Ty} (a : Arg K t)
     (mk : Slot → Slot → RB64.Instr) :
@@ -156,13 +153,16 @@ private theorem emitCmpRI_length (depth : Nat) (o : CmpOp) (w : Nat) (sa sb : Sl
       (QbeToRB64.emitCmpRI 0 o w sb rawImm).length := by
   dsimp only [QbeToRB64.emitCmpRI]
   split
-  · cases o <;> dsimp only <;> first | rfl | (split <;> rfl)
+  · cases o <;> dsimp only <;> first | rfl | (split <;> first | rfl | (split <;> rfl))
   · split
     · cases o <;> rfl
-    · cases o <;>
-        simp only [List.length_append, List.length_cons, List.length_nil, emitSextFixed_length]
-      all_goals try (split <;> simp only [List.length_append, List.length_cons, List.length_nil,
-        emitSextFixed_length])
+    · cases QbeToRB64.widthOfNat? w with
+      | some _ => cases o <;> dsimp only <;> first | rfl | (split <;> rfl)
+      | none =>
+        cases o <;>
+          simp only [List.length_append, List.length_cons, List.length_nil, emitSextFixed_length]
+        all_goals try (split <;> simp only [List.length_append, List.length_cons, List.length_nil,
+          emitSextFixed_length])
 
 private theorem emitCmpRR_length (depth : Nat) (o : CmpOp) (w : Nat)
     (sa sb sa0 sb0 : Slot) :
@@ -319,25 +319,18 @@ private theorem emitOp_length_aux (depth : Nat) :
           (if n % 8 != 0 then _ else if n == 0 then _ else if n == 64 then _ else _)
       split; · rfl
       split; · rfl
-      split
-      · exact (emitUnary_length depth a _).trans (emitUnary_length 0 a _).symm
-      · simp only [List.length_append, List.length_singleton, emitUnary_length]
+      split <;> exact (emitUnary_length depth a _).trans (emitUnary_length 0 a _).symm
     | bool | float _ | pair _ _ => rfl
   | _, ⟨.clz n, (a, ())⟩ => by
     change List.length (if n == 0 then _ else if n == 64 then _ else _) =
       List.length (if n == 0 then _ else if n == 64 then _ else _)
     split; · rfl
-    split
-    · exact (emitUnary_length depth a _).trans (emitUnary_length 0 a _).symm
-    · simp only [List.length_append, List.length_singleton, emitUnary_length]
+    split <;> exact (emitUnary_length depth a _).trans (emitUnary_length 0 a _).symm
   | _, ⟨.ctz n, (a, ())⟩ => by
     change List.length (if n == 0 then _ else if n == 64 then _ else _) =
       List.length (if n == 0 then _ else if n == 64 then _ else _)
     split; · rfl
-    split
-    · exact (emitUnary_length depth a _).trans (emitUnary_length 0 a _).symm
-    · simp only [List.length_append, List.length_cons, List.length_nil,
-        rb64_materializeArg_length]
+    split <;> exact (emitUnary_length depth a _).trans (emitUnary_length 0 a _).symm
   | _, ⟨.popcnt n, (a, ())⟩ => by
     change List.length (if n == 0 then _ else _) = List.length (if n == 0 then _ else _)
     split; · rfl
@@ -362,15 +355,13 @@ private theorem emitOp_length_aux (depth : Nat) :
       emitMaskTo_length]
   | _, ⟨.trunc m n, (a, ())⟩ => by
     change List.length (if !(n ≤ m) then _ else if n == 0 then _ else if n == m || n == 64 then _
-        else if n == 32 then _ else if n == 16 then _ else _) =
+        else if n == 32 then _ else _) =
       List.length (if !(n ≤ m) then _ else if n == 0 then _ else if n == m || n == 64 then _
-        else if n == 32 then _ else if n == 16 then _ else _)
+        else if n == 32 then _ else _)
     split; · rfl
     split; · rfl
     split; · rfl
-    split; · exact (emitUnary_length depth a _).trans (emitUnary_length 0 a _).symm
-    split; · exact (emitUnary_length depth a _).trans (emitUnary_length 0 a _).symm
-    exact (emitUnary_length depth a _).trans (emitUnary_length 0 a _).symm
+    split <;> exact (emitUnary_length depth a _).trans (emitUnary_length 0 a _).symm
   | _, ⟨.ofBool n, (_, ())⟩ => by
     change List.length (if n == 0 then _ else _) = List.length (if n == 0 then _ else _)
     split <;> rfl

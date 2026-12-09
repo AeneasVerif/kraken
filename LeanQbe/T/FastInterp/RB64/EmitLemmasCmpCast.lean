@@ -14,8 +14,8 @@ import LeanQbe.T.FastInterp.AVMFrameLemmas
 # Comparison, Select, Cast, and Prefetch Emission Soundness (`EmitLemmasCmpCast`)
 
 Proves `emitCmpRI_sound`, `emitCmpRR_sound`, `emitCmp_sound`, and `emitOp_cast_sound`
-covering `cmp` (all 10 predicates, `.bool` and `.bits n`), `select`, `zext`, `sext`, `trunc`,
-`ofBool`, `bitcast`, and `prefetch`.
+covering `cmp` (direct `OptOp.cmp`/`OptOp.cmpi`, all 10 predicates, `.bool` and `.bits n`),
+`select`, `zext`, `sext`, `trunc`, `ofBool`, `bitcast`, and `prefetch`.
 -/
 
 set_option autoImplicit false
@@ -30,23 +30,9 @@ open LeanQbe.T.FastInterp.QbeToRB64
 
 /-! ## Comparison Word Identities -/
 
-private theorem u64_ite01_xor1 (b : Bool) :
-    (if b then (1 : UInt64) else 0) ^^^ 1 = if !b then 1 else 0 := by
-  cases b <;> decide
-
 private theorem u64_lt_one_iff (x : UInt64) : (x < 1) ↔ x = 0 := by
   rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_one, Nat.lt_one_iff]
   exact ⟨fun h => UInt64.toNat.inj (h.trans UInt64.toNat_zero.symm), fun h => by subst h; rfl⟩
-
-private theorem u64_xor_lt_one_iff (x y : UInt64) : (x ^^^ y < 1) ↔ x = y := by
-  rw [u64_lt_one_iff]
-  constructor
-  · intro h
-    apply UInt64.eq_of_toBitVec_eq
-    have hb : x.toBitVec ^^^ y.toBitVec = 0#64 := by
-      rw [← UInt64.toBitVec_xor, h]; rfl
-    exact BitVec.xor_eq_zero_iff.mp hb
-  · intro h; subst h; simp
 
 private theorem u64_lt_add_one_iff {x y : UInt64} (hne : y ≠ RB64.mask64) :
     (x < y + 1) ↔ x ≤ y := by
@@ -143,10 +129,6 @@ private theorem int64_ge_min (x : Int64) :
   have h := BitVec.le_toInt x.toBitVec
   simpa using h
 
-private theorem evalCmp_ult_eq (sh : UInt8) (x y : UInt64) :
-    evalCmp (cmpCode .ult) sh x y = if x < y then 1 else 0 := by
-  simp [evalCmp, cmpCode, evalCmpBool]
-
 private theorem evalCmp_ule_eq (sh : UInt8) (x y : UInt64) :
     evalCmp (cmpCode .ule) sh x y = if x ≤ y then 1 else 0 := by
   simp [evalCmp, cmpCode, evalCmpBool]
@@ -175,7 +157,259 @@ private theorem evalCmp_sge_eq (sh : UInt8) (x y : UInt64) :
     evalCmp (cmpCode .sge) sh x y = if sext64 sh y ≤ sext64 sh x then 1 else 0 := by
   simp [evalCmp, cmpCode, evalCmpBool]
 
-/-! ## `emitCmpRI` & `emitCmpRR` Soundness -/
+private theorem evalCmp_0_eq (sh : UInt8) (x y : UInt64) :
+    evalCmp 0 sh x y = if x == y then 1 else 0 := by simp [evalCmp, evalCmpBool]
+
+private theorem evalCmp_1_eq (sh : UInt8) (x y : UInt64) :
+    evalCmp 1 sh x y = if x != y then 1 else 0 := by simp [evalCmp, evalCmpBool]
+
+private theorem evalCmp_2_eq (sh : UInt8) (x y : UInt64) :
+    evalCmp 2 sh x y = if x < y then 1 else 0 := by simp [evalCmp, evalCmpBool]
+
+private theorem evalCmp_5_eq (sh : UInt8) (x y : UInt64) :
+    evalCmp 5 sh x y = if y ≤ x then 1 else 0 := by simp [evalCmp, evalCmpBool]
+
+private theorem evalCmp_6_eq (sh : UInt8) (x y : UInt64) :
+    evalCmp 6 sh x y = if sext64 sh x < sext64 sh y then 1 else 0 := by simp [evalCmp, evalCmpBool]
+
+private theorem evalCmp_9_eq (sh : UInt8) (x y : UInt64) :
+    evalCmp 9 sh x y = if sext64 sh y ≤ sext64 sh x then 1 else 0 := by simp [evalCmp, evalCmpBool]
+
+private theorem sext64_0_eq (x : UInt64) : sext64 0 x = x.toInt64 := by
+  dsimp only [sext64]
+  apply Int64.toBitVec_inj.mp
+  simp
+
+private theorem sext64_and_widthMask (bw : Width) (x : UInt64) :
+    sext64 bw.shift (x &&& bw.mask) = sext64 bw.shift x := by
+  dsimp only [sext64]
+  have hshl : (x &&& bw.mask) <<< bw.shift.toUInt64 = x <<< bw.shift.toUInt64 := by
+    apply UInt64.toNat.inj
+    have hmul : ∀ (n m k : Nat), m * k = 2 ^ 64 → (n % m * k) % 2 ^ 64 = (n * k) % 2 ^ 64 := by
+      intro n m k hmk
+      have hdiv : n = m * (n / m) + n % m := (Nat.div_add_mod n m).symm
+      conv => rhs; rw [hdiv, Nat.add_mul, Nat.mul_right_comm m, hmk, Nat.mul_comm (2 ^ 64),
+        Nat.mul_add_mod_self_right]
+    cases bw with
+    | w8 =>
+      dsimp only [Width.shift, Width.mask]
+      rw [UInt64.toNat_shiftLeft, UInt64.toNat_shiftLeft, UInt64.toNat_and,
+        show (0xff : UInt64).toNat = 2 ^ 8 - 1 by decide, Nat.and_two_pow_sub_one_eq_mod,
+        show (56 : UInt8).toUInt64.toNat = 56 by decide, Nat.mod_eq_of_lt (by decide : 56 < 64),
+        Nat.shiftLeft_eq, Nat.shiftLeft_eq]
+      exact hmul x.toNat (2 ^ 8) (2 ^ 56) (by decide)
+    | w16 =>
+      dsimp only [Width.shift, Width.mask]
+      rw [UInt64.toNat_shiftLeft, UInt64.toNat_shiftLeft, UInt64.toNat_and,
+        show (0xffff : UInt64).toNat = 2 ^ 16 - 1 by decide, Nat.and_two_pow_sub_one_eq_mod,
+        show (48 : UInt8).toUInt64.toNat = 48 by decide, Nat.mod_eq_of_lt (by decide : 48 < 64),
+        Nat.shiftLeft_eq, Nat.shiftLeft_eq]
+      exact hmul x.toNat (2 ^ 16) (2 ^ 48) (by decide)
+    | w32 =>
+      dsimp only [Width.shift, Width.mask]
+      rw [UInt64.toNat_shiftLeft, UInt64.toNat_shiftLeft, UInt64.toNat_and,
+        show (0xffffffff : UInt64).toNat = 2 ^ 32 - 1 by decide, Nat.and_two_pow_sub_one_eq_mod,
+        show (32 : UInt8).toUInt64.toNat = 32 by decide, Nat.mod_eq_of_lt (by decide : 32 < 64),
+        Nat.shiftLeft_eq, Nat.shiftLeft_eq]
+      exact hmul x.toNat (2 ^ 32) (2 ^ 32) (by decide)
+    | w64 =>
+      dsimp only [Width.shift, Width.mask]
+      rw [show (0xffffffffffffffff : UInt64) = RB64.mask64 from rfl, u64_and_mask64]
+  rw [hshl]
+
+private theorem sext64_sext64_toUInt64 (bw : Width) (y : UInt64) :
+    sext64 bw.shift ((sext64 bw.shift y).toUInt64 &&& bw.mask) = sext64 bw.shift y := by
+  rw [sext64_and_widthMask]
+  dsimp only [sext64]
+  have hshl : ∀ (k : Nat), k < 64 →
+      (((y <<< (UInt8.ofNat k).toUInt64).toInt64 >>>
+          (UInt8.ofNat k).toUInt64.toInt64).toUInt64 <<< (UInt8.ofNat k).toUInt64) =
+        y <<< (UInt8.ofNat k).toUInt64 := by
+    intro k hk
+    apply UInt64.eq_of_toBitVec_eq
+    rw [UInt64.toBitVec_shiftLeft, Int64.toBitVec_toUInt64, Int64.toBitVec_shiftRight,
+      UInt64.toBitVec_toInt64, UInt64.toBitVec_shiftLeft, UInt64.toBitVec_toInt64]
+    have hku : (UInt8.ofNat k).toUInt64.toBitVec = BitVec.ofNat 64 k := by
+      apply BitVec.eq_of_toNat_eq
+      rw [UInt64.toNat_toBitVec, UInt8.toNat_toUInt64, UInt8.toNat_ofNat',
+        BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    rw [hku]
+    have hmodu : BitVec.ofNat 64 k % (64 : BitVec 64) = BitVec.ofNat 64 k := by
+      apply BitVec.eq_of_toNat_eq
+      rw [BitVec.toNat_umod, BitVec.toNat_ofNat, show (64 : BitVec 64).toNat = 64 by decide,
+        Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    have hmods : (BitVec.ofNat 64 k).smod (64 : BitVec 64) = BitVec.ofNat 64 k := by
+      apply BitVec.eq_of_toInt_eq
+      have h2k : 2 * k < 2 ^ 64 := by omega
+      rw [BitVec.toInt_smod, BitVec.toInt_eq_toNat_cond, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt (by omega : k < 2 ^ 64)]
+      simp only [h2k, ↓reduceIte, show (64 : BitVec 64).toInt = 64 by decide]
+      rw [Int.fmod_eq_emod_of_nonneg _ (by omega), Int.emod_eq_of_lt (by omega) (by omega)]
+    have hshlEq : ∀ (v : BitVec 64), v <<< (BitVec.ofNat 64 k % 64) = v <<< k := fun v => by
+      rw [hmodu]; apply BitVec.eq_of_toNat_eq
+      simp [BitVec.toNat_shiftLeft, Nat.mod_eq_of_lt (by omega : k < 2 ^ 64)]
+    have hsshEq : ∀ (v : BitVec 64),
+        v.sshiftRight' ((BitVec.ofNat 64 k).smod 64) = v.sshiftRight k :=
+      fun v => by
+        rw [hmods]
+        change v.sshiftRight (BitVec.ofNat 64 k).toNat = v.sshiftRight k
+        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : k < 2 ^ 64)]
+    rw [hshlEq, hshlEq, hsshEq]
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    simp only [BitVec.getLsbD_shiftLeft, BitVec.getLsbD_sshiftRight, hi, decide_true,
+      Bool.true_and]
+    by_cases hik : i < k
+    · simp [hik]
+    · have hadd : k + (i - k) = i := by omega
+      simp [hik, hadd, hi]
+      intro _; omega
+  cases bw with
+  | w8 =>
+    dsimp only [Width.shift]
+    rw [show (56 : UInt8) = UInt8.ofNat 56 from rfl, hshl 56 (by decide)]
+  | w16 =>
+    dsimp only [Width.shift]
+    rw [show (48 : UInt8) = UInt8.ofNat 48 from rfl, hshl 48 (by decide)]
+  | w32 =>
+    dsimp only [Width.shift]
+    rw [show (32 : UInt8) = UInt8.ofNat 32 from rfl, hshl 32 (by decide)]
+  | w64 =>
+    dsimp only [Width.shift]
+    rw [show (0 : UInt8) = UInt8.ofNat 0 from rfl, hshl 0 (by decide)]
+
+private theorem widthOfNat?_spec {w : Nat} {bw : Width} (h : QbeToRB64.widthOfNat? w = some bw) :
+    (w = 8 ∧ bw = .w8) ∨ (w = 16 ∧ bw = .w16) ∨ (w = 32 ∧ bw = .w32) ∨ (w = 64 ∧ bw = .w64) := by
+  dsimp only [QbeToRB64.widthOfNat?] at h
+  split at h <;> cases h <;> simp
+
+private theorem u64_eq_of_toInt64_toInt_eq {a b : UInt64} (h : a.toInt64.toInt = b.toInt64.toInt) :
+    a = b := by
+  have hi : a.toInt64 = b.toInt64 := Int64.toInt_inj.mp h
+  apply UInt64.eq_of_toBitVec_eq
+  simpa only [UInt64.toBitVec_toInt64] using congrArg Int64.toBitVec hi
+
+private theorem sext64_eq_self_of_range {w : Nat} {bw : Width}
+    (hw : QbeToRB64.widthOfNat? w = some bw)
+    {z : UInt64} (hlo : -(2 : Int) ^ (w - 1) ≤ z.toInt64.toInt)
+    (hhi : z.toInt64.toInt ≤ (2 : Int) ^ (w - 1) - 1) :
+    sext64 bw.shift z = z.toInt64 := by
+  apply Int64.toInt_inj.mp
+  have hzlt := z.toNat_lt_size; have hsz : UInt64.size = 2 ^ 64 := rfl
+  have hzInt : z.toInt64.toInt =
+      if 2 * z.toNat < 2 ^ 64 then (z.toNat : Int) else (z.toNat : Int) - (2 : Int) ^ 64 := by
+    rw [← Int64.toInt_toBitVec, UInt64.toBitVec_toInt64, BitVec.toInt_eq_toNat_cond,
+      UInt64.toNat_toBitVec]; rfl
+  rw [hzInt] at hlo hhi ⊢
+  have haux : ∀ (k : Nat) (hk0 : 0 < k) (hk64 : k ≤ 64) (sh : UInt8) (mask : UInt64),
+      sh = UInt8.ofNat (64 - k) → mask.toNat = 2 ^ k - 1 →
+      sext64 sh (z &&& mask) = sext64 sh z →
+      -(2 : Int) ^ (k - 1) ≤ (if 2 * z.toNat < 2 ^ 64 then (z.toNat : Int)
+        else (z.toNat : Int) - (2 : Int) ^ 64) →
+      (if 2 * z.toNat < 2 ^ 64 then (z.toNat : Int)
+        else (z.toNat : Int) - (2 : Int) ^ 64) ≤ (2 : Int) ^ (k - 1) - 1 →
+      (sext64 sh z).toInt =
+        if 2 * z.toNat < 2 ^ 64 then (z.toNat : Int) else (z.toNat : Int) - (2 : Int) ^ 64 := by
+    intro k hk0 hk64 sh mask hsh hm hmask h1 h2
+    have hbv : (sext64 sh z).toInt = (BitVec.ofNat k z.toNat).toInt := by
+      have he := sext64_eq_toInt64_sextWord hk0 hk64 (BitVec.ofNat k z.toNat)
+      have henc : enc (.bits k) (BitVec.ofNat k z.toNat) = z &&& mask := by
+        apply UInt64.toNat.inj
+        rw [enc_bits_toNat hk64, BitVec.toNat_ofNat, UInt64.toNat_and, hm,
+          Nat.and_two_pow_sub_one_eq_mod]
+      rw [← hmask, ← henc, hsh, he, sextWord_64_toInt hk0 hk64]
+    rw [hbv, BitVec.toInt_eq_toNat_cond, BitVec.toNat_ofNat]
+    have h2k : 2 ^ k = 2 * 2 ^ (k - 1) := by
+      conv => lhs; rw [show k = (k - 1) + 1 by omega, Nat.pow_succ, Nat.mul_comm]
+    by_cases hsign : 2 * z.toNat < 2 ^ 64
+    · simp only [hsign, ↓reduceIte] at h1 h2 ⊢
+      have hzk : z.toNat < 2 ^ (k - 1) := by
+        have hpow : ((2 ^ (k - 1) : Nat) : Int) = (2 : Int) ^ (k - 1) := by simp
+        omega
+      rw [Nat.mod_eq_of_lt (by omega : z.toNat < 2 ^ k)]
+      have hlt2 : 2 * z.toNat < 2 ^ k := by omega
+      simp only [hlt2, ↓reduceIte]
+    · simp only [hsign, ↓reduceIte] at h1 h2 ⊢
+      have hpow : ((2 ^ (k - 1) : Nat) : Int) = (2 : Int) ^ (k - 1) := by simp
+      have hpowk : ((2 ^ k : Nat) : Int) = (2 : Int) ^ k := by simp
+      have hge : 2 ^ 64 - 2 ^ (k - 1) ≤ z.toNat := by omega
+      have hlt64 : z.toNat < 2 ^ 64 := by rw [← hsz]; exact hzlt
+      have hk_le64 : 2 ^ k ≤ 2 ^ 64 := Nat.pow_le_pow_right (by decide) hk64
+      have hdvd : 2 ^ k ∣ 2 ^ 64 := ⟨2 ^ (64 - k), by rw [← Nat.pow_add, Nat.add_sub_cancel' hk64]⟩
+      have hmod : z.toNat % 2 ^ k = z.toNat + 2 ^ k - 2 ^ 64 := by
+        have hsum : z.toNat = (2 ^ 64 - 2 ^ k) + (z.toNat + 2 ^ k - 2 ^ 64) := by omega
+        have hd2 : 2 ^ k ∣ (2 ^ 64 - 2 ^ k) := by
+          rcases hdvd with ⟨q, hq⟩
+          refine ⟨q - 1, ?_⟩
+          rw [Nat.mul_sub_left_distrib, Nat.mul_one, ← hq]
+        conv => lhs; rw [hsum]
+        rcases hd2 with ⟨q, hq⟩
+        rw [hq, Nat.mul_add_mod_self_left, Nat.mod_eq_of_lt (by omega)]
+      rw [hmod]
+      have hge2 : ¬ (2 * (z.toNat + 2 ^ k - 2 ^ 64) < 2 ^ k) := by omega
+      simp only [hge2, ↓reduceIte]
+      omega
+  rcases widthOfNat?_spec hw with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+  · exact haux 8 (by decide) (by decide) 56 0xff rfl (by decide)
+      (sext64_and_widthMask .w8 z) hlo hhi
+  · exact haux 16 (by decide) (by decide) 48 0xffff rfl (by decide)
+      (sext64_and_widthMask .w16 z) hlo hhi
+  · exact haux 32 (by decide) (by decide) 32 0xffffffff rfl (by decide)
+      (sext64_and_widthMask .w32 z) hlo hhi
+  · rw [show Width.w64.shift = 0 from rfl, sext64_0_eq, hzInt]
+
+private theorem sext64_add_one_width {w : Nat} {bw : Width}
+    (hw : QbeToRB64.widthOfNat? w = some bw)
+    {y : UInt64} (hy : y.toNat < 2 ^ w)
+    (hne : (sext64 bw.shift y).toUInt64 ≠ ((1 : UInt64) <<< (w - 1).toUInt64) - 1) :
+    sext64 bw.shift (((sext64 bw.shift y).toUInt64 + 1) &&& bw.mask) =
+      ((sext64 bw.shift y).toUInt64 + 1).toInt64 := by
+  rw [sext64_and_widthMask]
+  have hcases := widthOfNat?_spec hw
+  have hw0 : 0 < w := by rcases hcases with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> decide
+  have hw64 : w ≤ 64 := by rcases hcases with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> decide
+  have hsh : bw.shift = UInt8.ofNat (64 - w) := by
+    rcases hcases with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rfl
+  have hr := sext64_toInt_range hw0 hw64 hy
+  rw [← hsh] at hr
+  have hmax := maxS_toInt hw0 hw64
+  have hsEq : ((sext64 bw.shift y).toUInt64).toInt64 = sext64 bw.shift y := by
+    apply Int64.toBitVec_inj.mp; simp
+  have hltMax : (sext64 bw.shift y).toInt < (2 : Int) ^ (w - 1) - 1 := by
+    have hneInt : (sext64 bw.shift y).toInt ≠ (2 : Int) ^ (w - 1) - 1 := by
+      intro heq
+      apply hne
+      apply u64_eq_of_toInt64_toInt_eq
+      rw [hsEq, heq, hmax]
+    omega
+  have hlt63 : ((sext64 bw.shift y).toUInt64).toInt64.toInt < 2 ^ 63 - 1 := by
+    have hpow : (2 : Int) ^ (w - 1) ≤ (2 : Int) ^ 63 := by
+      rcases hcases with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> decide
+    rw [hsEq]; omega
+  have hadd := int64_add_one_toInt hlt63
+  rw [hsEq] at hadd
+  exact sext64_eq_self_of_range hw (by omega) (by omega)
+
+private theorem reachIn_single_set {R : RB64.Prog} {info : RB64.FnInfo}
+    (h65 : info.numSlots.toNat < 65536) (s : AVM.State) (vs : List ((t : Ty) × Val t))
+    {ins : RB64.Instr} {v : UInt64}
+    (hstep : RB64.step R s = .next { s with
+      pc := s.pc + 1
+      frame := AVM.frameSet s.frame (UInt16.ofNat vs.length) v })
+    (hreq : vs.length + 1 ≤ info.numSlots.toNat) (hlen : s.frame.length = info.numSlots.toNat) :
+    ∃ frame',
+      RB64.ReachIn R [ins].length s { s with pc := s.pc + [ins].length, frame := frame' } ∧
+      frame'.length = info.numSlots.toNat ∧
+      (∀ k, k < vs.length → frame'[k]? = s.frame[k]?) ∧
+      frame'[vs.length]? = some v := by
+  have hdu : (UInt16.ofNat vs.length).toNat = vs.length := u16_toNat_ofNat_lt (by omega)
+  refine ⟨AVM.frameSet s.frame (UInt16.ofNat vs.length) v, reachIn_step hstep,
+    by rw [frameSet_length, hlen],
+    fun k hk => frameSet_getElem?_ne _ (by omega), ?_⟩
+  have hself := frameSet_getElem?_self (f := s.frame) (s := UInt16.ofNat vs.length) v (by omega)
+  rwa [hdu] at hself
+
+/-! ## `emitCmpRI` & `emitCmpRR` Soundness (Direct `OptOp.cmp`/`cmpi`) -/
 
 private theorem emitCmpRI_unsigned_sound {R : RB64.Prog} {info : RB64.FnInfo}
     (h65 : info.numSlots.toNat < 65536)
@@ -199,92 +433,56 @@ private theorem emitCmpRI_unsigned_sound {R : RB64.Prog} {info : RB64.FnInfo}
   simp only [huns, Bool.not_false, ↓reduceIte] at hcode ⊢
   cases o with
   | eq =>
-    have hev : evalCmp (cmpCode .eq) (if w == 0 then 0 else UInt8.ofNat (64 - w)) x y =
-        if x == y then 1 else 0 := rfl
-    rw [hev]
-    by_cases hy0 : y = 0
-    · subst hy0
-      simp only [beq_self_eq_true, ↓reduceIte] at hcode ⊢
-      have hs := step_of_codeAt_sltiu (codeSliceAt_singleton_get hcode)
-      have heq : (if x < 1 then (1 : UInt64) else 0) = if x == 0 then 1 else 0 := by
-        by_cases hx : x = 0 <;> simp [hx]
-      rw [hsa, heq] at hs
-      let f' := AVM.frameSet s.frame (UInt16.ofNat vs.length) (if x == 0 then 1 else 0)
-      exact ⟨f', reachIn_step hs, by rw [frameSet_length, hlen],
-        fun k hk => frameSet_getElem?_ne _ (by omega),
-        by simpa only [hdu] using frameSet_getElem?_self (f := s.frame)
-            (s := UInt16.ofNat vs.length) _ (by omega)⟩
-    · have hyf : (y == 0) = false := beq_false_of_ne hy0
-      simp only [hyf, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
-      rcases codeSliceAt_cons.mp hcode with ⟨hg0, hrest⟩
-      have hs0 := step_of_codeAt_xori hg0
-      rw [hsa] at hs0
-      let f1 := AVM.frameSet s.frame (UInt16.ofNat vs.length) (x ^^^ y)
-      let s1 : AVM.State := { s with pc := s.pc + 1, frame := f1 }
-      have hs1 := step_of_codeAt_sltiu (s := s1) (codeSliceAt_singleton_get hrest)
-      have hd1 : AVM.frameGet f1 (UInt16.ofNat vs.length) = x ^^^ y :=
-        frameGet_frameSet_self _ (by omega)
-      have heq : (if x ^^^ y < 1 then (1 : UInt64) else 0) = if x == y then 1 else 0 := by
-        by_cases hxy : x = y <;> simp [hxy]
-      rw [show s1.frame = f1 from rfl, hd1, heq] at hs1
-      let f2 := AVM.frameSet f1 (UInt16.ofNat vs.length) (if x == y then 1 else 0)
-      exact ⟨f2, by simpa only [s1, List.length_cons, List.length_nil, Nat.add_assoc] using
-          reachIn_trans (reachIn_step hs0) (reachIn_step hs1),
-        by rw [frameSet_length, frameSet_length, hlen],
-        fun k hk => (frameSet_getElem?_ne _ (by omega)).trans (frameSet_getElem?_ne _ (by omega)),
-        by simpa only [hdu] using frameSet_getElem?_self (f := f1)
-            (s := UInt16.ofNat vs.length) _ (by rw [frameSet_length, hlen]; omega)⟩
+    have hs := step_of_codeAt_cmpi (codeSliceAt_singleton_get hcode)
+    rw [hsa, evalCmp_0_eq] at hs
+    rw [show evalCmp (cmpCode .eq) (if w == 0 then 0 else UInt8.ofNat (64 - w)) x y =
+        if x == y then 1 else 0 from evalCmp_0_eq _ _ _]
+    exact reachIn_single_set h65 s vs hs (by omega) hlen
   | ne =>
-    have hev : evalCmp (cmpCode .ne) (if w == 0 then 0 else UInt8.ofNat (64 - w)) x y =
-        if x != y then 1 else 0 := rfl
-    rw [hev]
+    rw [show evalCmp (cmpCode .ne) (if w == 0 then 0 else UInt8.ofNat (64 - w)) x y =
+        if x != y then 1 else 0 from evalCmp_1_eq _ _ _]
     by_cases hy0 : y = 0
     · subst hy0
       simp only [beq_self_eq_true, ↓reduceIte] at hcode ⊢
-      rcases codeSliceAt_cons.mp hcode with ⟨hg0, hrest⟩
-      have hs0 := step_of_codeAt_sltiu hg0
-      rw [hsa] at hs0
-      let f1 := AVM.frameSet s.frame (UInt16.ofNat vs.length) (if x < 1 then 1 else 0)
-      let s1 : AVM.State := { s with pc := s.pc + 1, frame := f1 }
-      have hs1 := step_of_codeAt_xori (s := s1) (codeSliceAt_singleton_get hrest)
-      have hd1 : AVM.frameGet f1 (UInt16.ofNat vs.length) = if x < 1 then 1 else 0 :=
-        frameGet_frameSet_self _ (by omega)
-      have heq : (if x < 1 then (1 : UInt64) else 0) ^^^ 1 = if x != 0 then 1 else 0 := by
-        by_cases hx : x = 0 <;> simp [hx]
-      rw [show s1.frame = f1 from rfl, hd1, heq] at hs1
-      let f2 := AVM.frameSet f1 (UInt16.ofNat vs.length) (if x != 0 then 1 else 0)
-      exact ⟨f2, by simpa only [s1, List.length_cons, List.length_nil, Nat.add_assoc] using
-          reachIn_trans (reachIn_step hs0) (reachIn_step hs1),
-        by rw [frameSet_length, frameSet_length, hlen],
-        fun k hk => (frameSet_getElem?_ne _ (by omega)).trans (frameSet_getElem?_ne _ (by omega)),
-        by simpa only [hdu] using frameSet_getElem?_self (f := f1)
-            (s := UInt16.ofNat vs.length) _ (by rw [frameSet_length, hlen]; omega)⟩
+      have hs := step_of_codeAt_cmpi (codeSliceAt_singleton_get hcode)
+      rw [hsa, evalCmp_1_eq] at hs
+      exact reachIn_single_set h65 s vs hs (by omega) hlen
     · have hyf : (y == 0) = false := beq_false_of_ne hy0
       simp only [hyf, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
       rcases codeSliceAt_cons.mp hcode with ⟨hg0, hrest⟩
       have hs0 := step_of_codeAt_movi hg0
       let f1 := AVM.frameSet s.frame (UInt16.ofNat vs.length) y
       let s1 : AVM.State := { s with pc := s.pc + 1, frame := f1 }
-      have hs1 := step_of_codeAt_sne (s := s1) (codeSliceAt_singleton_get hrest)
+      have hs1 := step_of_codeAt_cmp (s := s1) (codeSliceAt_singleton_get hrest)
       have hd1 : AVM.frameGet f1 (UInt16.ofNat vs.length) = y := frameGet_frameSet_self _ (by omega)
       have hsa1 : AVM.frameGet f1 sa = x := by rw [frameGet_frameSet_ne _ (by omega), hsa]
-      rw [show s1.frame = f1 from rfl, hsa1, hd1] at hs1
+      rw [show s1.frame = f1 from rfl, hsa1, hd1, evalCmp_1_eq] at hs1
       let f2 := AVM.frameSet f1 (UInt16.ofNat vs.length) (if x != y then 1 else 0)
-      exact ⟨f2, by simpa only [s1, List.length_cons, List.length_nil, Nat.add_assoc] using
+      refine ⟨f2, by simpa only [s1, List.length_cons, List.length_nil, Nat.add_assoc] using
           reachIn_trans (reachIn_step hs0) (reachIn_step hs1),
         by rw [frameSet_length, frameSet_length, hlen],
         fun k hk => (frameSet_getElem?_ne _ (by omega)).trans (frameSet_getElem?_ne _ (by omega)),
-        by simpa only [hdu] using frameSet_getElem?_self (f := f1)
-            (s := UInt16.ofNat vs.length) _ (by rw [frameSet_length, hlen]; omega)⟩
+        ?_⟩
+      have hself := frameSet_getElem?_self (f := f1) (s := UInt16.ofNat vs.length)
+        (if x != y then 1 else 0) (by rw [frameSet_length, hlen]; omega)
+      rwa [hdu] at hself
   | ult =>
-    rw [evalCmp_ult_eq]
-    have hs := step_of_codeAt_sltiu (codeSliceAt_singleton_get hcode)
-    rw [hsa] at hs
-    let f' := AVM.frameSet s.frame (UInt16.ofNat vs.length) (if x < y then 1 else 0)
-    exact ⟨f', reachIn_step hs, by rw [frameSet_length, hlen],
-      fun k hk => frameSet_getElem?_ne _ (by omega),
-      by simpa only [hdu] using frameSet_getElem?_self (f := s.frame)
-          (s := UInt16.ofNat vs.length) _ (by omega)⟩
+    rw [show evalCmp (cmpCode .ult) (if w == 0 then 0 else UInt8.ofNat (64 - w)) x y =
+        if x < y then 1 else 0 from evalCmp_2_eq _ _ _]
+    by_cases hy1 : y = 1
+    · subst hy1
+      simp only [beq_self_eq_true, ↓reduceIte] at hcode ⊢
+      have hs := step_of_codeAt_cmpi (codeSliceAt_singleton_get hcode)
+      have heq : evalCmp 0 Width.w64.shift x 0 = if x < 1 then 1 else 0 := by
+        rw [evalCmp_0_eq]
+        by_cases hx : x = 0 <;> simp [hx]
+      rw [hsa, heq] at hs
+      exact reachIn_single_set h65 s vs hs (by omega) hlen
+    · have hyf : (y == 1) = false := beq_false_of_ne hy1
+      simp only [hyf, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
+      have hs := step_of_codeAt_cmpi (codeSliceAt_singleton_get hcode)
+      rw [hsa, evalCmp_2_eq] at hs
+      exact reachIn_single_set h65 s vs hs (by omega) hlen
   | uge =>
     rw [evalCmp_uge_eq]
     by_cases hy0 : y = 0
@@ -293,37 +491,30 @@ private theorem emitCmpRI_unsigned_sound {R : RB64.Prog} {info : RB64.FnInfo}
       have hs := step_of_codeAt_movi (codeSliceAt_singleton_get hcode)
       have hge : (0 : UInt64) ≤ x := by rw [UInt64.le_iff_toNat_le, UInt64.toNat_zero]; omega
       simp only [hge, ↓reduceIte]
-      let f' := AVM.frameSet s.frame (UInt16.ofNat vs.length) 1
-      exact ⟨f', reachIn_step hs, by rw [frameSet_length, hlen],
-        fun k hk => frameSet_getElem?_ne _ (by omega),
-        by simpa only [hdu] using frameSet_getElem?_self (f := s.frame)
-            (s := UInt16.ofNat vs.length) _ (by omega)⟩
-    · have hyf : (y == 0) = false := beq_false_of_ne hy0
-      simp only [hyf, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
-      rcases codeSliceAt_cons.mp hcode with ⟨hg0, hrest⟩
-      have hs0 := step_of_codeAt_sltiu hg0
-      rw [hsa] at hs0
-      let f1 := AVM.frameSet s.frame (UInt16.ofNat vs.length) (if x < y then 1 else 0)
-      let s1 : AVM.State := { s with pc := s.pc + 1, frame := f1 }
-      have hs1 := step_of_codeAt_xori (s := s1) (codeSliceAt_singleton_get hrest)
-      have hd1 : AVM.frameGet f1 (UInt16.ofNat vs.length) = if x < y then 1 else 0 :=
-        frameGet_frameSet_self _ (by omega)
-      have heq : (if x < y then (1 : UInt64) else 0) ^^^ 1 = if y ≤ x then 1 else 0 := by
-        by_cases hlt : x < y
-        · have hnge : ¬ (y ≤ x) := by
-            rw [UInt64.lt_iff_toNat_lt] at hlt; rw [UInt64.le_iff_toNat_le]; omega
-          simp [hlt, hnge]
-        · have hge : y ≤ x := by
-            rw [UInt64.lt_iff_toNat_lt] at hlt; rw [UInt64.le_iff_toNat_le]; omega
-          simp [hlt, hge]
-      rw [show s1.frame = f1 from rfl, hd1, heq] at hs1
-      let f2 := AVM.frameSet f1 (UInt16.ofNat vs.length) (if y ≤ x then 1 else 0)
-      exact ⟨f2, by simpa only [s1, List.length_cons, List.length_nil, Nat.add_assoc] using
-          reachIn_trans (reachIn_step hs0) (reachIn_step hs1),
-        by rw [frameSet_length, frameSet_length, hlen],
-        fun k hk => (frameSet_getElem?_ne _ (by omega)).trans (frameSet_getElem?_ne _ (by omega)),
-        by simpa only [hdu] using frameSet_getElem?_self (f := f1)
-            (s := UInt16.ofNat vs.length) _ (by rw [frameSet_length, hlen]; omega)⟩
+      exact reachIn_single_set h65 s vs hs (by omega) hlen
+    · have hy0f : (y == 0) = false := beq_false_of_ne hy0
+      simp only [hy0f, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
+      by_cases hy1 : y = 1
+      · subst hy1
+        simp only [beq_self_eq_true, ↓reduceIte] at hcode ⊢
+        have hs := step_of_codeAt_cmpi (codeSliceAt_singleton_get hcode)
+        have heq : evalCmp 1 Width.w64.shift x 0 = if (1 : UInt64) ≤ x then 1 else 0 := by
+          rw [evalCmp_1_eq]
+          by_cases hx : x = 0
+          · subst hx; decide
+          · have h1 : (1 : UInt64) ≤ x := by
+              rw [UInt64.le_iff_toNat_le, UInt64.toNat_one]
+              have hne : x.toNat ≠ 0 :=
+                fun h => hx (UInt64.toNat.inj (h.trans UInt64.toNat_zero.symm))
+              omega
+            simp [hx, h1]
+        rw [hsa, heq] at hs
+        exact reachIn_single_set h65 s vs hs (by omega) hlen
+      · have hy1f : (y == 1) = false := beq_false_of_ne hy1
+        simp only [hy1f, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
+        have hs := step_of_codeAt_cmpi (codeSliceAt_singleton_get hcode)
+        rw [hsa, evalCmp_5_eq] at hs
+        exact reachIn_single_set h65 s vs hs (by omega) hlen
   | ule =>
     rw [evalCmp_ule_eq]
     by_cases hym : y = RB64.mask64
@@ -334,21 +525,33 @@ private theorem emitCmpRI_unsigned_sound {R : RB64.Prog} {info : RB64.FnInfo}
         rw [UInt64.le_iff_toNat_le, show RB64.mask64.toNat = 2 ^ 64 - 1 by decide]
         have hx := x.toNat_lt_size; have hsz : UInt64.size = 2 ^ 64 := rfl; omega
       simp only [hle, ↓reduceIte]
-      let f' := AVM.frameSet s.frame (UInt16.ofNat vs.length) 1
-      exact ⟨f', reachIn_step hs, by rw [frameSet_length, hlen],
-        fun k hk => frameSet_getElem?_ne _ (by omega),
-        by simpa only [hdu] using frameSet_getElem?_self (f := s.frame)
-            (s := UInt16.ofNat vs.length) _ (by omega)⟩
-    · have hyf : (y == RB64.mask64) = false := beq_false_of_ne hym
-      simp only [hyf, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
-      have hs := step_of_codeAt_sltiu (codeSliceAt_singleton_get hcode)
-      rw [hsa] at hs
-      simp only [u64_lt_add_one_iff hym] at hs
-      let f' := AVM.frameSet s.frame (UInt16.ofNat vs.length) (if x ≤ y then 1 else 0)
-      exact ⟨f', reachIn_step hs, by rw [frameSet_length, hlen],
-        fun k hk => frameSet_getElem?_ne _ (by omega),
-        by simpa only [hdu] using frameSet_getElem?_self (f := s.frame)
-            (s := UInt16.ofNat vs.length) _ (by omega)⟩
+      exact reachIn_single_set h65 s vs hs (by omega) hlen
+    · have hymf : (y == RB64.mask64) = false := beq_false_of_ne hym
+      simp only [hymf, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
+      by_cases hy0 : y = 0
+      · subst hy0
+        simp only [beq_self_eq_true, ↓reduceIte] at hcode ⊢
+        have hs := step_of_codeAt_cmpi (codeSliceAt_singleton_get hcode)
+        have heq : evalCmp 0 Width.w64.shift x 0 = if x ≤ 0 then 1 else 0 := by
+          simp only [evalCmp, evalCmpBool]
+          by_cases hx : x = 0
+          · subst hx; decide
+          · have hne : ¬ (x ≤ 0) := by
+              rw [UInt64.le_iff_toNat_le, UInt64.toNat_zero]
+              intro h0; exact hx (UInt64.toNat.inj (Nat.eq_zero_of_le_zero h0))
+            simp [hx, hne]
+        rw [hsa, heq] at hs
+        exact reachIn_single_set h65 s vs hs (by omega) hlen
+      · have hy0f : (y == 0) = false := beq_false_of_ne hy0
+        simp only [hy0f, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
+        have hs := step_of_codeAt_cmpi (codeSliceAt_singleton_get hcode)
+        have heq : evalCmp 2 Width.w64.shift x (y + 1) = if x ≤ y then 1 else 0 := by
+          dsimp only [evalCmp, evalCmpBool]
+          by_cases hle : x ≤ y
+          · simp [u64_lt_add_one_iff hym, hle]
+          · simp [u64_lt_add_one_iff hym, hle]
+        rw [hsa, heq] at hs
+        exact reachIn_single_set h65 s vs hs (by omega) hlen
   | ugt =>
     rw [evalCmp_ugt_eq]
     by_cases hym : y = RB64.mask64
@@ -359,38 +562,38 @@ private theorem emitCmpRI_unsigned_sound {R : RB64.Prog} {info : RB64.FnInfo}
         rw [UInt64.lt_iff_toNat_lt, show RB64.mask64.toNat = 2 ^ 64 - 1 by decide]
         have hx := x.toNat_lt_size; have hsz : UInt64.size = 2 ^ 64 := rfl; omega
       simp only [hnlt, ↓reduceIte]
-      let f' := AVM.frameSet s.frame (UInt16.ofNat vs.length) 0
-      exact ⟨f', reachIn_step hs, by rw [frameSet_length, hlen],
-        fun k hk => frameSet_getElem?_ne _ (by omega),
-        by simpa only [hdu] using frameSet_getElem?_self (f := s.frame)
-            (s := UInt16.ofNat vs.length) _ (by omega)⟩
-    · have hyf : (y == RB64.mask64) = false := beq_false_of_ne hym
-      simp only [hyf, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
-      rcases codeSliceAt_cons.mp hcode with ⟨hg0, hrest⟩
-      have hs0 := step_of_codeAt_sltiu hg0
-      rw [hsa] at hs0
-      simp only [u64_lt_add_one_iff hym] at hs0
-      let f1 := AVM.frameSet s.frame (UInt16.ofNat vs.length) (if x ≤ y then 1 else 0)
-      let s1 : AVM.State := { s with pc := s.pc + 1, frame := f1 }
-      have hs1 := step_of_codeAt_xori (s := s1) (codeSliceAt_singleton_get hrest)
-      have hd1 : AVM.frameGet f1 (UInt16.ofNat vs.length) = if x ≤ y then 1 else 0 :=
-        frameGet_frameSet_self _ (by omega)
-      have heq : (if x ≤ y then (1 : UInt64) else 0) ^^^ 1 = if y < x then 1 else 0 := by
-        by_cases hle : x ≤ y
-        · have hnlt : ¬ (y < x) := by
-            rw [UInt64.le_iff_toNat_le] at hle; rw [UInt64.lt_iff_toNat_lt]; omega
-          simp [hle, hnlt]
-        · have hlt : y < x := by
-            rw [UInt64.le_iff_toNat_le] at hle; rw [UInt64.lt_iff_toNat_lt]; omega
-          simp [hle, hlt]
-      rw [show s1.frame = f1 from rfl, hd1, heq] at hs1
-      let f2 := AVM.frameSet f1 (UInt16.ofNat vs.length) (if y < x then 1 else 0)
-      exact ⟨f2, by simpa only [s1, List.length_cons, List.length_nil, Nat.add_assoc] using
-          reachIn_trans (reachIn_step hs0) (reachIn_step hs1),
-        by rw [frameSet_length, frameSet_length, hlen],
-        fun k hk => (frameSet_getElem?_ne _ (by omega)).trans (frameSet_getElem?_ne _ (by omega)),
-        by simpa only [hdu] using frameSet_getElem?_self (f := f1)
-            (s := UInt16.ofNat vs.length) _ (by rw [frameSet_length, hlen]; omega)⟩
+      exact reachIn_single_set h65 s vs hs (by omega) hlen
+    · have hymf : (y == RB64.mask64) = false := beq_false_of_ne hym
+      simp only [hymf, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
+      by_cases hy0 : y = 0
+      · subst hy0
+        simp only [beq_self_eq_true, ↓reduceIte] at hcode ⊢
+        have hs := step_of_codeAt_cmpi (codeSliceAt_singleton_get hcode)
+        have heq : evalCmp 1 Width.w64.shift x 0 = if (0 : UInt64) < x then 1 else 0 := by
+          simp only [evalCmp, evalCmpBool]
+          by_cases hx : x = 0
+          · subst hx; decide
+          · have hgt : (0 : UInt64) < x := by
+              rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_zero]
+              have hne : x.toNat ≠ 0 :=
+                fun h => hx (UInt64.toNat.inj (h.trans UInt64.toNat_zero.symm))
+              omega
+            simp [hx, hgt]
+        rw [hsa, heq] at hs
+        exact reachIn_single_set h65 s vs hs (by omega) hlen
+      · have hy0f : (y == 0) = false := beq_false_of_ne hy0
+        simp only [hy0f, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
+        have hs := step_of_codeAt_cmpi (codeSliceAt_singleton_get hcode)
+        have heq : evalCmp 5 Width.w64.shift x (y + 1) = if y < x then 1 else 0 := by
+          simp only [evalCmp, evalCmpBool]
+          have hiff : ((y + 1) ≤ x) ↔ (y < x) := by
+            have h1 := u64_lt_add_one_iff (x := x) hym
+            rw [UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt]
+            rw [UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le] at h1
+            omega
+          simp [hiff]
+        rw [hsa, heq] at hs
+        exact reachIn_single_set h65 s vs hs (by omega) hlen
   | slt | sle | sgt | sge => simp [isSignedCmp] at huns
 
 private theorem emitCmpRI_signed_sound {R : RB64.Prog} {info : RB64.FnInfo}
@@ -421,269 +624,259 @@ private theorem emitCmpRI_signed_sound {R : RB64.Prog} {info : RB64.FnInfo}
     have hx0 : x = 0 := UInt64.toNat.inj (by rw [UInt64.toNat_zero]; simp at hx; omega)
     have hy0 : y = 0 := UInt64.toNat.inj (by rw [UInt64.toNat_zero]; simp at hy; omega)
     subst hx0; subst hy0
+    have hs := step_of_codeAt_movi (codeSliceAt_singleton_get hcode)
     cases o with
     | slt =>
-      have hs := step_of_codeAt_movi (codeSliceAt_singleton_get hcode)
       rw [show evalCmp (cmpCode .slt) 0 0 0 = 0 by decide]
-      let f' := AVM.frameSet s.frame (UInt16.ofNat vs.length) 0
-      exact ⟨f', reachIn_step hs, by rw [frameSet_length, hlen],
-        fun k hk => frameSet_getElem?_ne _ (by omega),
-        by simpa only [hdu] using frameSet_getElem?_self (f := s.frame)
-            (s := UInt16.ofNat vs.length) 0 (by omega)⟩
-    | sgt =>
-      have hs := step_of_codeAt_movi (codeSliceAt_singleton_get hcode)
-      rw [show evalCmp (cmpCode .sgt) 0 0 0 = 0 by decide]
-      let f' := AVM.frameSet s.frame (UInt16.ofNat vs.length) 0
-      exact ⟨f', reachIn_step hs, by rw [frameSet_length, hlen],
-        fun k hk => frameSet_getElem?_ne _ (by omega),
-        by simpa only [hdu] using frameSet_getElem?_self (f := s.frame)
-            (s := UInt16.ofNat vs.length) 0 (by omega)⟩
+      exact reachIn_single_set h65 s vs hs (by omega) hlen
     | sle =>
-      have hs := step_of_codeAt_movi (codeSliceAt_singleton_get hcode)
       rw [show evalCmp (cmpCode .sle) 0 0 0 = 1 by decide]
-      let f' := AVM.frameSet s.frame (UInt16.ofNat vs.length) 1
-      exact ⟨f', reachIn_step hs, by rw [frameSet_length, hlen],
-        fun k hk => frameSet_getElem?_ne _ (by omega),
-        by simpa only [hdu] using frameSet_getElem?_self (f := s.frame)
-            (s := UInt16.ofNat vs.length) 1 (by omega)⟩
+      exact reachIn_single_set h65 s vs hs (by omega) hlen
+    | sgt =>
+      rw [show evalCmp (cmpCode .sgt) 0 0 0 = 0 by decide]
+      exact reachIn_single_set h65 s vs hs (by omega) hlen
     | sge =>
-      have hs := step_of_codeAt_movi (codeSliceAt_singleton_get hcode)
       rw [show evalCmp (cmpCode .sge) 0 0 0 = 1 by decide]
-      let f' := AVM.frameSet s.frame (UInt16.ofNat vs.length) 1
-      exact ⟨f', reachIn_step hs, by rw [frameSet_length, hlen],
-        fun k hk => frameSet_getElem?_ne _ (by omega),
-        by simpa only [hdu] using frameSet_getElem?_self (f := s.frame)
-            (s := UInt16.ofNat vs.length) 1 (by omega)⟩
+      exact reachIn_single_set h65 s vs hs (by omega) hlen
     | eq | ne | ult | ule | ugt | uge => simp [isSignedCmp] at hsig
-  · have hpos : 0 < w := Nat.pos_of_ne_zero hw0
-    have hne0 : (w == 0) = false := beq_false_of_ne hw0
-    simp only [hne0, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
+  · have hwpos : 0 < w := Nat.pos_of_ne_zero hw0
+    have hwne0 : (w == 0) = false := beq_false_of_ne hw0
+    simp only [hwne0, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
     let sh := UInt8.ofNat (64 - w)
     let simm := (sext64 sh y).toUInt64
     let maxS : UInt64 := ((1 : UInt64) <<< (w - 1).toUInt64) - 1
-    let sx := sext64 sh x
-    let sy := sext64 sh y
-    have hsx_rng := sext64_toInt_range hpos hw hx
-    have hsy_rng := sext64_toInt_range hpos hw hy
-    have hmax_int := maxS_toInt hpos hw
-    have hsimm_int : simm.toInt64 = sy := rfl
-    have hpow_le : (2 : Int) ^ (w - 1) ≤ (2 : Int) ^ 63 := by
-      have hnat : (2 : Nat) ^ (w - 1) ≤ 2 ^ 63 := Nat.pow_le_pow_right (by decide) (by omega)
-      exact_mod_cast hnat
-    have hrunSext : ∀ (tail : List RB64.Instr),
-        RB64.CodeSliceAt R.code s.pc ((QbeToRB64.emitSextFixed (UInt16.ofNat vs.length) sa w).1 ++
-          tail) →
-        ∃ f1,
-          RB64.ReachIn R (QbeToRB64.emitSextFixed (UInt16.ofNat vs.length) sa w).1.length s
-            { s with
-              pc := s.pc + (QbeToRB64.emitSextFixed (UInt16.ofNat vs.length) sa w).1.length
-              frame := f1 } ∧
-          f1.length = info.numSlots.toNat ∧
-          (∀ k, k < vs.length → f1[k]? = s.frame[k]?) ∧
-          AVM.frameGet f1 (QbeToRB64.emitSextFixed (UInt16.ofNat vs.length) sa w).2 = sx.toUInt64 ∧
-          RB64.CodeSliceAt R.code
-            (s.pc + (QbeToRB64.emitSextFixed (UInt16.ofNat vs.length) sa w).1.length) tail := by
-      intro tail hc
-      rcases reachIn_emitSextFixed (UInt16.ofNat vs.length) sa w hpos hw (by omega)
-          (codeSliceAt_append_left hc) with ⟨f1, hr1, hflen1, hpres1, hget1, _⟩
-      rw [hsa] at hget1
-      exact ⟨f1, hr1, by omega, fun k hk => hpres1 k (by omega), hget1,
-        codeSliceAt_append_right hc⟩
-    cases o with
-    | slt =>
-      rcases hrunSext _ hcode with ⟨f1, hr1, hflen1, hpres1, hget1, htail⟩
-      let s1 : AVM.State :=
-        { s with pc := s.pc + (QbeToRB64.emitSextFixed (UInt16.ofNat vs.length) sa w).1.length
-                 frame := f1 }
-      have hs1 := step_of_codeAt_slti (s := s1) (codeSliceAt_singleton_get htail)
-      rw [show s1.frame = f1 from rfl, hget1] at hs1
-      have hres : (if sx.toUInt64.toInt64 < simm.toInt64 then (1 : UInt64) else 0) =
-          evalCmp (cmpCode .slt) sh x y := (evalCmp_slt_eq sh x y).symm
-      rw [hres] at hs1
-      let f2 := AVM.frameSet f1 (UInt16.ofNat vs.length) (evalCmp (cmpCode .slt) sh x y)
-      rw [List.length_append, List.length_singleton]
-      exact ⟨f2, by simpa only [s1, Nat.add_assoc] using reachIn_trans hr1 (reachIn_step hs1),
-        by rw [frameSet_length, hflen1],
-        fun k hk => (frameSet_getElem?_ne _ (by omega)).trans (hpres1 k hk),
-        by simpa only [hdu] using frameSet_getElem?_self (f := f1)
-            (s := UInt16.ofNat vs.length) _ (by omega)⟩
-    | sge =>
-      by_cases hmin : (((sext64 (UInt8.ofNat (64 - w)) y).toUInt64 == 0x8000000000000000)
-        && w == 64) = true
-      · simp only [hmin, ↓reduceIte] at hcode ⊢
-        simp only [Bool.and_eq_true, beq_iff_eq] at hmin
-        have hsy_min : sy = (0x8000000000000000 : UInt64).toInt64 := by
-          rw [← hsimm_int]; exact congrArg UInt64.toInt64 hmin.1
-        have hge : sy ≤ sx := by rw [hsy_min]; exact int64_ge_min sx
-        have hev : evalCmp (cmpCode .sge) sh x y = 1 := by
-          rw [evalCmp_sge_eq]; dsimp only [sx, sy] at hge; simp [hge]
-        have hs := step_of_codeAt_movi (codeSliceAt_singleton_get hcode)
-        rw [← hev] at hs
-        let f' := AVM.frameSet s.frame (UInt16.ofNat vs.length) (evalCmp (cmpCode .sge) sh x y)
-        exact ⟨f', reachIn_step hs, by rw [frameSet_length, hlen],
-          fun k hk => frameSet_getElem?_ne _ (by omega),
-          by simpa only [hdu] using frameSet_getElem?_self (f := s.frame)
-              (s := UInt16.ofNat vs.length) _ (by omega)⟩
-      · have hminf : (((sext64 (UInt8.ofNat (64 - w)) y).toUInt64 == 0x8000000000000000)
-        && w == 64) = false :=
-          Bool.eq_false_iff.mpr hmin
-        simp only [hminf, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
-        rcases hrunSext _ hcode with ⟨f1, hr1, hflen1, hpres1, hget1, htail⟩
-        rcases codeSliceAt_cons.mp htail with ⟨hg1, hrest⟩
-        let pLen := (QbeToRB64.emitSextFixed (UInt16.ofNat vs.length) sa w).1.length
-        let s1 : AVM.State := { s with pc := s.pc + pLen, frame := f1 }
-        have hs1 := step_of_codeAt_slti (s := s1) hg1
-        rw [show s1.frame = f1 from rfl, hget1] at hs1
-        let f2 := AVM.frameSet f1 (UInt16.ofNat vs.length) (if sx < sy then 1 else 0)
-        let s2 : AVM.State := { s1 with pc := s1.pc + 1, frame := f2 }
-        have hs2 := step_of_codeAt_xori (s := s2)
-          (by simpa only [s2, s1, Nat.add_assoc] using codeSliceAt_singleton_get hrest)
-        have hd2 : AVM.frameGet f2 (UInt16.ofNat vs.length) = if sx < sy then 1 else 0 :=
-          frameGet_frameSet_self _ (by omega)
-        have heq : (if sx < sy then (1 : UInt64) else 0) ^^^ 1 =
-            evalCmp (cmpCode .sge) sh x y := by
-          rw [evalCmp_sge_eq]
-          change (if sext64 sh x < sext64 sh y then (1 : UInt64) else 0) ^^^ 1 = _
-          by_cases hlt : sext64 sh x < sext64 sh y
-          · have hnge : ¬ (sext64 sh y ≤ sext64 sh x) := by
-              rw [Int64.lt_iff_toInt_lt] at hlt; rw [Int64.le_iff_toInt_le]; omega
-            simp [hlt, hnge]
-          · have hge : sext64 sh y ≤ sext64 sh x := by
-              rw [Int64.lt_iff_toInt_lt] at hlt; rw [Int64.le_iff_toInt_le]; omega
-            simp [hlt, hge]
-        rw [show s2.frame = f2 from rfl, hd2, heq] at hs2
-        let f3 := AVM.frameSet f2 (UInt16.ofNat vs.length) (evalCmp (cmpCode .sge) sh x y)
-        simp only [List.length_append, List.length_cons, List.length_nil]
-        exact ⟨f3, by simpa only [s2, s1, Nat.add_assoc] using
-            reachIn_trans hr1 (reachIn_trans (reachIn_step hs1) (reachIn_step hs2)),
-          by rw [frameSet_length, frameSet_length, hflen1],
-          fun k hk => (frameSet_getElem?_ne _ (by omega)).trans
-            ((frameSet_getElem?_ne _ (by omega)).trans (hpres1 k hk)),
-          by simpa only [hdu] using frameSet_getElem?_self (f := f2)
-              (s := UInt16.ofNat vs.length) _ (by rw [frameSet_length, hflen1]; omega)⟩
-    | sle =>
-      by_cases hmx : (sext64 (UInt8.ofNat (64 - w)) y).toUInt64 = ((1 : UInt64) <<< (w -
-        1).toUInt64) - 1
-      · have hmxt : ((sext64 (UInt8.ofNat (64 - w)) y).toUInt64 == ((1 : UInt64) <<< (w -
-        1).toUInt64) - 1) = true :=
-          beq_iff_eq.mpr hmx
-        simp only [hmxt, ↓reduceIte] at hcode ⊢
-        have hle : sx ≤ sy := by
-          rw [Int64.le_iff_toInt_le, ← hsimm_int]; dsimp only [simm]; rw [hmx, hmax_int];
-            exact hsx_rng.2
-        have hev : evalCmp (cmpCode .sle) sh x y = 1 := by
-          rw [evalCmp_sle_eq]; dsimp only [sx, sy] at hle; simp [hle]
-        have hs := step_of_codeAt_movi (codeSliceAt_singleton_get hcode)
-        rw [← hev] at hs
-        let f' := AVM.frameSet s.frame (UInt16.ofNat vs.length) (evalCmp (cmpCode .sle) sh x y)
-        exact ⟨f', reachIn_step hs, by rw [frameSet_length, hlen],
-          fun k hk => frameSet_getElem?_ne _ (by omega),
-          by simpa only [hdu] using frameSet_getElem?_self (f := s.frame)
-              (s := UInt16.ofNat vs.length) _ (by omega)⟩
-      · have hmxf : ((sext64 (UInt8.ofNat (64 - w)) y).toUInt64 == ((1 : UInt64) <<< (w -
-        1).toUInt64) - 1) = false :=
-          beq_false_of_ne hmx
-        simp only [hmxf, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
-        have hsy_lt : simm.toInt64.toInt < 2 ^ 63 - 1 := by
-          have hne_int : simm.toInt64.toInt ≠ maxS.toInt64.toInt := fun h =>
-            hmx (UInt64.eq_of_toBitVec_eq (by
-              have := Int64.toInt.inj h
-              rw [← UInt64.toBitVec_toInt64, ← UInt64.toBitVec_toInt64]
-              exact congrArg Int64.toBitVec this))
-          rw [hmax_int] at hne_int
-          change sy.toInt < 2 ^ 63 - 1
-          change sy.toInt ≠ (2 : Int) ^ (w - 1) - 1 at hne_int
-          have hsy2 : sy.toInt ≤ (2 : Int) ^ (w - 1) - 1 := hsy_rng.2
-          omega
-        rcases hrunSext _ hcode with ⟨f1, hr1, hflen1, hpres1, hget1, htail⟩
-        let s1 : AVM.State :=
-          { s with pc := s.pc + (QbeToRB64.emitSextFixed (UInt16.ofNat vs.length) sa w).1.length
-                   frame := f1 }
-        have hs1 := step_of_codeAt_slti (s := s1) (codeSliceAt_singleton_get htail)
-        dsimp only [simm, sh] at hsy_lt
-        rw [show s1.frame = f1 from rfl, hget1] at hs1
-        simp only [int64_lt_add_one_iff hsy_lt] at hs1
-        have hres : (if sx.toUInt64.toInt64 ≤ simm.toInt64 then (1 : UInt64) else 0) =
-            evalCmp (cmpCode .sle) sh x y := (evalCmp_sle_eq sh x y).symm
-        rw [hres] at hs1
-        let f2 := AVM.frameSet f1 (UInt16.ofNat vs.length) (evalCmp (cmpCode .sle) sh x y)
-        rw [List.length_append, List.length_singleton]
-        exact ⟨f2, by simpa only [s1, Nat.add_assoc] using reachIn_trans hr1 (reachIn_step hs1),
-          by rw [frameSet_length, hflen1],
-          fun k hk => (frameSet_getElem?_ne _ (by omega)).trans (hpres1 k hk),
-          by simpa only [hdu] using frameSet_getElem?_self (f := f1)
-              (s := UInt16.ofNat vs.length) _ (by omega)⟩
-    | sgt =>
-      by_cases hmx : (sext64 (UInt8.ofNat (64 - w)) y).toUInt64 = ((1 : UInt64) <<< (w -
-        1).toUInt64) - 1
-      · have hmxt : ((sext64 (UInt8.ofNat (64 - w)) y).toUInt64 == ((1 : UInt64) <<< (w -
-        1).toUInt64) - 1) = true :=
-          beq_iff_eq.mpr hmx
-        simp only [hmxt, ↓reduceIte] at hcode ⊢
-        have hnlt : ¬ (sy < sx) := by
-          rw [Int64.lt_iff_toInt_lt, ← hsimm_int]; dsimp only [simm]; rw [hmx, hmax_int]
-          have hsx2 : sx.toInt ≤ (2 : Int) ^ (w - 1) - 1 := hsx_rng.2
-          omega
-        have hev : evalCmp (cmpCode .sgt) sh x y = 0 := by
-          rw [evalCmp_sgt_eq]; dsimp only [sx, sy] at hnlt; simp [hnlt]
-        have hs := step_of_codeAt_movi (codeSliceAt_singleton_get hcode)
-        rw [← hev] at hs
-        let f' := AVM.frameSet s.frame (UInt16.ofNat vs.length) (evalCmp (cmpCode .sgt) sh x y)
-        exact ⟨f', reachIn_step hs, by rw [frameSet_length, hlen],
-          fun k hk => frameSet_getElem?_ne _ (by omega),
-          by simpa only [hdu] using frameSet_getElem?_self (f := s.frame)
-              (s := UInt16.ofNat vs.length) _ (by omega)⟩
-      · have hmxf : ((sext64 (UInt8.ofNat (64 - w)) y).toUInt64 == ((1 : UInt64) <<< (w -
-        1).toUInt64) - 1) = false :=
-          beq_false_of_ne hmx
-        simp only [hmxf, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
-        have hsy_lt : simm.toInt64.toInt < 2 ^ 63 - 1 := by
-          have hne_int : simm.toInt64.toInt ≠ maxS.toInt64.toInt := fun h =>
-            hmx (UInt64.eq_of_toBitVec_eq (by
-              have := Int64.toInt.inj h
-              rw [← UInt64.toBitVec_toInt64, ← UInt64.toBitVec_toInt64]
-              exact congrArg Int64.toBitVec this))
-          rw [hmax_int] at hne_int
-          change sy.toInt < 2 ^ 63 - 1
-          change sy.toInt ≠ (2 : Int) ^ (w - 1) - 1 at hne_int
-          have hsy2 : sy.toInt ≤ (2 : Int) ^ (w - 1) - 1 := hsy_rng.2
-          omega
-        rcases hrunSext _ hcode with ⟨f1, hr1, hflen1, hpres1, hget1, htail⟩
-        rcases codeSliceAt_cons.mp htail with ⟨hg1, hrest⟩
-        let pLen := (QbeToRB64.emitSextFixed (UInt16.ofNat vs.length) sa w).1.length
-        let s1 : AVM.State := { s with pc := s.pc + pLen, frame := f1 }
-        have hs1 := step_of_codeAt_slti (s := s1) hg1
-        dsimp only [simm, sh] at hsy_lt
-        rw [show s1.frame = f1 from rfl, hget1] at hs1
-        simp only [int64_lt_add_one_iff hsy_lt] at hs1
-        let f2 := AVM.frameSet f1 (UInt16.ofNat vs.length) (if sx ≤ sy then 1 else 0)
-        let s2 : AVM.State := { s1 with pc := s1.pc + 1, frame := f2 }
-        have hs2 := step_of_codeAt_xori (s := s2)
-          (by simpa only [s2, s1, Nat.add_assoc] using codeSliceAt_singleton_get hrest)
-        have hd2 : AVM.frameGet f2 (UInt16.ofNat vs.length) = if sx ≤ sy then 1 else 0 :=
-          frameGet_frameSet_self _ (by omega)
-        have heq : (if sx ≤ sy then (1 : UInt64) else 0) ^^^ 1 =
-            evalCmp (cmpCode .sgt) sh x y := by
-          rw [evalCmp_sgt_eq]
-          change (if sext64 sh x ≤ sext64 sh y then (1 : UInt64) else 0) ^^^ 1 = _
-          by_cases hle : sext64 sh x ≤ sext64 sh y
-          · have hnlt : ¬ (sext64 sh y < sext64 sh x) := by
-              rw [Int64.le_iff_toInt_le] at hle; rw [Int64.lt_iff_toInt_lt]; omega
-            simp [hle, hnlt]
-          · have hlt : sext64 sh y < sext64 sh x := by
-              rw [Int64.le_iff_toInt_le] at hle; rw [Int64.lt_iff_toInt_lt]; omega
-            simp [hle, hlt]
-        rw [show s2.frame = f2 from rfl, hd2, heq] at hs2
-        let f3 := AVM.frameSet f2 (UInt16.ofNat vs.length) (evalCmp (cmpCode .sgt) sh x y)
-        simp only [List.length_append, List.length_cons, List.length_nil]
-        exact ⟨f3, by simpa only [s2, s1, Nat.add_assoc] using
-            reachIn_trans hr1 (reachIn_trans (reachIn_step hs1) (reachIn_step hs2)),
-          by rw [frameSet_length, frameSet_length, hflen1],
-          fun k hk => (frameSet_getElem?_ne _ (by omega)).trans
-            ((frameSet_getElem?_ne _ (by omega)).trans (hpres1 k hk)),
-          by simpa only [hdu] using frameSet_getElem?_self (f := f2)
-              (s := UInt16.ofNat vs.length) _ (by rw [frameSet_length, hflen1]; omega)⟩
-    | eq | ne | ult | ule | ugt | uge => simp [isSignedCmp] at hsig
+    have hsimmInt : simm.toInt64 = sext64 sh y := by apply Int64.toBitVec_inj.mp; simp [simm]
+    have hsimmToInt : simm.toInt64.toInt = (sext64 (UInt8.ofNat (64 - w)) y).toInt :=
+      congrArg Int64.toInt hsimmInt
+    have hrx := sext64_toInt_range hwpos hw hx
+    have hry := sext64_toInt_range hwpos hw hy
+    have hmaxInt := maxS_toInt hwpos hw
+    have hpow63 : (2 : Int) ^ (w - 1) ≤ (2 : Int) ^ 63 := by
+      have hn : 2 ^ (w - 1) ≤ 2 ^ 63 := Nat.pow_le_pow_right (by decide) (by omega)
+      exact_mod_cast hn
+    cases hwn : QbeToRB64.widthOfNat? w with
+    | some bw =>
+      simp only [hwn] at hcode ⊢
+      have hbwSh : bw.shift = sh := by
+        rcases widthOfNat?_spec hwn with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rfl
+      cases o with
+      | slt =>
+        rw [evalCmp_slt_eq]
+        have hs := step_of_codeAt_cmpi (codeSliceAt_singleton_get hcode)
+        have heq : evalCmp 6 bw.shift x (simm &&& bw.mask) =
+            if sext64 sh x < sext64 sh y then 1 else 0 := by
+          rw [evalCmp_6_eq]
+          have hse := sext64_sext64_toUInt64 bw y
+          rw [hbwSh] at hse ⊢; dsimp only [simm]; rw [hse]
+        rw [hsa, heq] at hs
+        exact reachIn_single_set h65 s vs hs (by omega) hlen
+      | sge =>
+        rw [evalCmp_sge_eq]
+        by_cases hmin : (simm == 0x8000000000000000 && w == 64) = true
+        · have hmin' : ((sext64 (UInt8.ofNat (64 - w)) y).toUInt64 ==
+              0x8000000000000000 && w == 64) = true := hmin
+          simp only [hmin', ↓reduceIte] at hcode ⊢
+          have hs := step_of_codeAt_movi (codeSliceAt_singleton_get hcode)
+          have hminEq : simm = 0x8000000000000000 :=
+            beq_iff_eq.mp (Bool.and_eq_true _ _ |>.mp hmin).1
+          have hge : sext64 (UInt8.ofNat (64 - w)) y ≤ sext64 (UInt8.ofNat (64 - w)) x := by
+            rw [← hsimmInt, hminEq]; exact int64_ge_min _
+          simp only [hge, ↓reduceIte]
+          exact reachIn_single_set h65 s vs hs (by omega) hlen
+        · have hminf : ((sext64 (UInt8.ofNat (64 - w)) y).toUInt64 ==
+              0x8000000000000000 && w == 64) = false :=
+            Bool.eq_false_iff.mpr hmin
+          simp only [hminf, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
+          have hs := step_of_codeAt_cmpi (codeSliceAt_singleton_get hcode)
+          have heq : evalCmp 9 bw.shift x (simm &&& bw.mask) =
+              if sext64 sh y ≤ sext64 sh x then 1 else 0 := by
+            rw [evalCmp_9_eq]
+            have hse := sext64_sext64_toUInt64 bw y
+            rw [hbwSh] at hse ⊢; dsimp only [simm]; rw [hse]
+          rw [hsa, heq] at hs
+          exact reachIn_single_set h65 s vs hs (by omega) hlen
+      | sle =>
+        rw [evalCmp_sle_eq]
+        by_cases hmx : simm = maxS
+        · have hmxb : ((sext64 (UInt8.ofNat (64 - w)) y).toUInt64 ==
+              ((1 : UInt64) <<< (w - 1).toUInt64) - 1) = true := beq_iff_eq.mpr hmx
+          simp only [hmxb, ↓reduceIte] at hcode ⊢
+          have hs := step_of_codeAt_movi (codeSliceAt_singleton_get hcode)
+          have hle : sext64 (UInt8.ofNat (64 - w)) x ≤ sext64 (UInt8.ofNat (64 - w)) y := by
+            rw [Int64.le_iff_toInt_le, ← hsimmInt, hmx, hmaxInt]; exact hrx.2
+          simp only [hle, ↓reduceIte]
+          exact reachIn_single_set h65 s vs hs (by omega) hlen
+        · have hmxf : ((sext64 (UInt8.ofNat (64 - w)) y).toUInt64 ==
+              ((1 : UInt64) <<< (w - 1).toUInt64) - 1) = false := beq_false_of_ne hmx
+          simp only [hmxf, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
+          have hs := step_of_codeAt_cmpi (codeSliceAt_singleton_get hcode)
+          have hne_lt : simm.toInt64.toInt < 2 ^ 63 - 1 := by
+            have hneInt : simm.toInt64.toInt ≠ (2 : Int) ^ (w - 1) - 1 := by
+              intro h; apply hmx; apply u64_eq_of_toInt64_toInt_eq
+              exact h.trans hmaxInt.symm
+            omega
+          have hadd := sext64_add_one_width hwn hy (by rwa [hbwSh])
+          rw [hbwSh] at hadd
+          have heq : evalCmp 6 bw.shift x ((simm + 1) &&& bw.mask) =
+              if sext64 sh x ≤ sext64 sh y then 1 else 0 := by
+            rw [evalCmp_6_eq, hbwSh]; dsimp only [simm]; rw [hadd]
+            have hiff : (sext64 sh x < ((sext64 sh y).toUInt64 + 1).toInt64) ↔
+                (sext64 sh x ≤ sext64 sh y) := by
+              rw [Int64.lt_iff_toInt_lt, Int64.le_iff_toInt_le, int64_add_one_toInt hne_lt,
+                hsimmToInt]
+              dsimp only [sh]; omega
+            simp only [hiff]
+          rw [hsa, heq] at hs
+          exact reachIn_single_set h65 s vs hs (by omega) hlen
+      | sgt =>
+        rw [evalCmp_sgt_eq]
+        by_cases hmx : simm = maxS
+        · have hmxb : ((sext64 (UInt8.ofNat (64 - w)) y).toUInt64 ==
+              ((1 : UInt64) <<< (w - 1).toUInt64) - 1) = true := beq_iff_eq.mpr hmx
+          simp only [hmxb, ↓reduceIte] at hcode ⊢
+          have hs := step_of_codeAt_movi (codeSliceAt_singleton_get hcode)
+          have hnlt : ¬ (sext64 (UInt8.ofNat (64 - w)) y < sext64 (UInt8.ofNat (64 - w)) x) := by
+            rw [Int64.lt_iff_toInt_lt, ← hsimmToInt, hmx, hmaxInt]; omega
+          simp only [hnlt, ↓reduceIte]
+          exact reachIn_single_set h65 s vs hs (by omega) hlen
+        · have hmxf : ((sext64 (UInt8.ofNat (64 - w)) y).toUInt64 ==
+              ((1 : UInt64) <<< (w - 1).toUInt64) - 1) = false := beq_false_of_ne hmx
+          simp only [hmxf, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
+          have hs := step_of_codeAt_cmpi (codeSliceAt_singleton_get hcode)
+          have hne_lt : simm.toInt64.toInt < 2 ^ 63 - 1 := by
+            have hneInt : simm.toInt64.toInt ≠ (2 : Int) ^ (w - 1) - 1 := by
+              intro h; apply hmx; apply u64_eq_of_toInt64_toInt_eq
+              exact h.trans hmaxInt.symm
+            omega
+          have hadd := sext64_add_one_width hwn hy (by rwa [hbwSh])
+          rw [hbwSh] at hadd
+          have heq : evalCmp 9 bw.shift x ((simm + 1) &&& bw.mask) =
+              if sext64 sh y < sext64 sh x then 1 else 0 := by
+            rw [evalCmp_9_eq, hbwSh]; dsimp only [simm]; rw [hadd]
+            have hiff : (((sext64 sh y).toUInt64 + 1).toInt64 ≤ sext64 sh x) ↔
+                (sext64 sh y < sext64 sh x) := by
+              rw [Int64.le_iff_toInt_le, Int64.lt_iff_toInt_lt, int64_add_one_toInt hne_lt,
+                hsimmToInt]
+              dsimp only [sh]; omega
+            simp only [hiff]
+          rw [hsa, heq] at hs
+          exact reachIn_single_set h65 s vs hs (by omega) hlen
+      | eq | ne | ult | ule | ugt | uge => simp [isSignedCmp] at hsig
+    | none =>
+      simp only [hwn] at hcode ⊢
+      let es := QbeToRB64.emitSextFixed (UInt16.ofNat vs.length) sa w
+      have hsext_after (k : CmpCode) (immVal : UInt64)
+          (hc : RB64.CodeSliceAt R.code s.pc
+            (es.1 ++ [RB64.Instr.opt (.cmpi k (UInt16.ofNat vs.length) es.2 immVal .w64)])) :
+          ∃ frame',
+            RB64.ReachIn R (es.1 ++
+                [RB64.Instr.opt (.cmpi k (UInt16.ofNat vs.length) es.2 immVal .w64)]).length s
+              { s with
+                pc := s.pc + (es.1 ++
+                  [RB64.Instr.opt (.cmpi k (UInt16.ofNat vs.length) es.2 immVal .w64)]).length
+                frame := frame' } ∧
+            frame'.length = info.numSlots.toNat ∧
+            (∀ i, i < vs.length → frame'[i]? = s.frame[i]?) ∧
+            frame'[vs.length]? = some (evalCmp k 0 (sext64 sh x).toUInt64 immVal) := by
+        rcases reachIn_emitSextFixed (UInt16.ofNat vs.length) sa w hwpos hw (by omega)
+            (codeSliceAt_append_left hc) with ⟨f1, hr1, hflen1, hpres1, hta1, _⟩
+        rw [hsa] at hta1
+        let s1 : AVM.State := { s with pc := s.pc + es.1.length, frame := f1 }
+        have hs1 := step_of_codeAt_cmpi (s := s1)
+          (codeSliceAt_singleton_get (codeSliceAt_append_right hc))
+        rw [show s1.frame = f1 from rfl, hta1] at hs1
+        have hsh0 : Width.w64.shift = 0 := rfl
+        rw [hsh0] at hs1
+        let f2 := AVM.frameSet f1 (UInt16.ofNat vs.length)
+          (evalCmp k 0 (sext64 sh x).toUInt64 immVal)
+        simp only [List.length_append, List.length_singleton]
+        refine ⟨f2, by simpa only [s1, Nat.add_assoc] using reachIn_trans hr1 (reachIn_step hs1),
+          by rw [frameSet_length, hflen1, hlen],
+          fun i hi => (frameSet_getElem?_ne _ (by omega)).trans (hpres1 i (by omega)), ?_⟩
+        have hself := frameSet_getElem?_self (f := f1)
+          (s := UInt16.ofNat vs.length) (evalCmp k 0 (sext64 sh x).toUInt64 immVal)
+          (by rw [hflen1, hlen]; omega)
+        rwa [hdu] at hself
+      have hsxInt : ((sext64 sh x).toUInt64).toInt64 = sext64 sh x := by
+        apply Int64.toBitVec_inj.mp; simp
+      cases o with
+      | slt =>
+        rcases hsext_after 6 simm hcode with ⟨f, hr, hflen, hpres, hv⟩
+        rw [evalCmp_slt_eq]
+        have heq : evalCmp 6 0 (sext64 sh x).toUInt64 simm =
+            if sext64 sh x < sext64 sh y then 1 else 0 := by
+          rw [evalCmp_6_eq, sext64_0_eq, sext64_0_eq, hsxInt, hsimmInt]
+        rw [heq] at hv
+        exact ⟨f, hr, hflen, hpres, hv⟩
+      | sge =>
+        rcases hsext_after 9 simm hcode with ⟨f, hr, hflen, hpres, hv⟩
+        rw [evalCmp_sge_eq]
+        have heq : evalCmp 9 0 (sext64 sh x).toUInt64 simm =
+            if sext64 sh y ≤ sext64 sh x then 1 else 0 := by
+          rw [evalCmp_9_eq, sext64_0_eq, sext64_0_eq, hsxInt, hsimmInt]
+        rw [heq] at hv
+        exact ⟨f, hr, hflen, hpres, hv⟩
+      | sle =>
+        rw [evalCmp_sle_eq]
+        by_cases hmx : simm = maxS
+        · have hmxb : ((sext64 (UInt8.ofNat (64 - w)) y).toUInt64 ==
+              ((1 : UInt64) <<< (w - 1).toUInt64) - 1) = true := beq_iff_eq.mpr hmx
+          simp only [hmxb, ↓reduceIte] at hcode ⊢
+          have hs := step_of_codeAt_movi (codeSliceAt_singleton_get hcode)
+          have hle : sext64 (UInt8.ofNat (64 - w)) x ≤ sext64 (UInt8.ofNat (64 - w)) y := by
+            rw [Int64.le_iff_toInt_le, ← hsimmInt, hmx, hmaxInt]; exact hrx.2
+          simp only [hle, ↓reduceIte]
+          exact reachIn_single_set h65 s vs hs (by omega) hlen
+        · have hmxf : ((sext64 (UInt8.ofNat (64 - w)) y).toUInt64 ==
+              ((1 : UInt64) <<< (w - 1).toUInt64) - 1) = false := beq_false_of_ne hmx
+          simp only [hmxf, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
+          rcases hsext_after 6 (simm + 1) hcode with ⟨f, hr, hflen, hpres, hv⟩
+          have hne_lt : simm.toInt64.toInt < 2 ^ 63 - 1 := by
+            have hneInt : simm.toInt64.toInt ≠ (2 : Int) ^ (w - 1) - 1 := by
+              intro h; apply hmx; apply u64_eq_of_toInt64_toInt_eq
+              exact h.trans hmaxInt.symm
+            omega
+          have heq : evalCmp 6 0 (sext64 sh x).toUInt64 (simm + 1) =
+              if sext64 sh x ≤ sext64 sh y then 1 else 0 := by
+            rw [evalCmp_6_eq, sext64_0_eq, sext64_0_eq, hsxInt]
+            have hiff : (sext64 sh x < (simm + 1).toInt64) ↔ (sext64 sh x ≤ sext64 sh y) := by
+              rw [Int64.lt_iff_toInt_lt, Int64.le_iff_toInt_le, int64_add_one_toInt hne_lt,
+                hsimmToInt]
+              dsimp only [sh]; omega
+            simp only [hiff]
+          rw [heq] at hv
+          exact ⟨f, hr, hflen, hpres, hv⟩
+      | sgt =>
+        rw [evalCmp_sgt_eq]
+        by_cases hmx : simm = maxS
+        · have hmxb : ((sext64 (UInt8.ofNat (64 - w)) y).toUInt64 ==
+              ((1 : UInt64) <<< (w - 1).toUInt64) - 1) = true := beq_iff_eq.mpr hmx
+          simp only [hmxb, ↓reduceIte] at hcode ⊢
+          have hs := step_of_codeAt_movi (codeSliceAt_singleton_get hcode)
+          have hnlt : ¬ (sext64 (UInt8.ofNat (64 - w)) y < sext64 (UInt8.ofNat (64 - w)) x) := by
+            rw [Int64.lt_iff_toInt_lt, ← hsimmToInt, hmx, hmaxInt]; omega
+          simp only [hnlt, ↓reduceIte]
+          exact reachIn_single_set h65 s vs hs (by omega) hlen
+        · have hmxf : ((sext64 (UInt8.ofNat (64 - w)) y).toUInt64 ==
+              ((1 : UInt64) <<< (w - 1).toUInt64) - 1) = false := beq_false_of_ne hmx
+          simp only [hmxf, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
+          rcases hsext_after 9 (simm + 1) hcode with ⟨f, hr, hflen, hpres, hv⟩
+          have hne_lt : simm.toInt64.toInt < 2 ^ 63 - 1 := by
+            have hneInt : simm.toInt64.toInt ≠ (2 : Int) ^ (w - 1) - 1 := by
+              intro h; apply hmx; apply u64_eq_of_toInt64_toInt_eq
+              exact h.trans hmaxInt.symm
+            omega
+          have heq : evalCmp 9 0 (sext64 sh x).toUInt64 (simm + 1) =
+              if sext64 sh y < sext64 sh x then 1 else 0 := by
+            rw [evalCmp_9_eq, sext64_0_eq, sext64_0_eq, hsxInt]
+            have hiff : ((simm + 1).toInt64 ≤ sext64 sh x) ↔ (sext64 sh y < sext64 sh x) := by
+              rw [Int64.le_iff_toInt_le, Int64.lt_iff_toInt_lt, int64_add_one_toInt hne_lt,
+                hsimmToInt]
+              dsimp only [sh]; omega
+            simp only [hiff]
+          rw [heq] at hv
+          exact ⟨f, hr, hflen, hpres, hv⟩
+      | eq | ne | ult | ule | ugt | uge => simp [isSignedCmp] at hsig
 
 private theorem emitCmpRR_sound {R : RB64.Prog} {info : RB64.FnInfo}
     (h65 : info.numSlots.toNat < 65536)
@@ -712,97 +905,38 @@ private theorem emitCmpRR_sound {R : RB64.Prog} {info : RB64.FnInfo}
     simp only [Bool.not_false, ↓reduceIte] at hcode ⊢
     cases o with
     | eq =>
-      have hev : evalCmp (cmpCode .eq) (if w == 0 then 0 else UInt8.ofNat (64 - w)) x y =
-          if x == y then 1 else 0 := rfl
-      rw [hev]
-      have hs := step_of_codeAt_seq (codeSliceAt_singleton_get hcode)
-      rw [hsa, hsb] at hs
-      let f' := AVM.frameSet s.frame (UInt16.ofNat vs.length) (if x == y then 1 else 0)
-      exact ⟨f', reachIn_step hs, by rw [frameSet_length, hlen],
-        fun k hk => frameSet_getElem?_ne _ (by omega),
-        by simpa only [hdu] using frameSet_getElem?_self (f := s.frame)
-            (s := UInt16.ofNat vs.length) (if x == y then 1 else 0) (by omega)⟩
+      have hs := step_of_codeAt_cmp (codeSliceAt_singleton_get hcode)
+      rw [hsa, hsb, evalCmp_0_eq] at hs
+      rw [show evalCmp (cmpCode .eq) (if w == 0 then 0 else UInt8.ofNat (64 - w)) x y =
+          if x == y then 1 else 0 from evalCmp_0_eq _ _ _]
+      exact reachIn_single_set h65 s vs hs (by omega) hlen
     | ne =>
-      have hev : evalCmp (cmpCode .ne) (if w == 0 then 0 else UInt8.ofNat (64 - w)) x y =
-          if x != y then 1 else 0 := rfl
-      rw [hev]
-      have hs := step_of_codeAt_sne (codeSliceAt_singleton_get hcode)
-      rw [hsa, hsb] at hs
-      let f' := AVM.frameSet s.frame (UInt16.ofNat vs.length) (if x != y then 1 else 0)
-      exact ⟨f', reachIn_step hs, by rw [frameSet_length, hlen],
-        fun k hk => frameSet_getElem?_ne _ (by omega),
-        by simpa only [hdu] using frameSet_getElem?_self (f := s.frame)
-            (s := UInt16.ofNat vs.length) (if x != y then 1 else 0) (by omega)⟩
+      have hs := step_of_codeAt_cmp (codeSliceAt_singleton_get hcode)
+      rw [hsa, hsb, evalCmp_1_eq] at hs
+      rw [show evalCmp (cmpCode .ne) (if w == 0 then 0 else UInt8.ofNat (64 - w)) x y =
+          if x != y then 1 else 0 from evalCmp_1_eq _ _ _]
+      exact reachIn_single_set h65 s vs hs (by omega) hlen
     | ult =>
-      rw [evalCmp_ult_eq]
-      have hs := step_of_codeAt_sltu (codeSliceAt_singleton_get hcode)
-      rw [hsa, hsb] at hs
-      let f' := AVM.frameSet s.frame (UInt16.ofNat vs.length) (if x < y then 1 else 0)
-      exact ⟨f', reachIn_step hs, by rw [frameSet_length, hlen],
-        fun k hk => frameSet_getElem?_ne _ (by omega),
-        by simpa only [hdu] using frameSet_getElem?_self (f := s.frame)
-            (s := UInt16.ofNat vs.length) _ (by omega)⟩
+      have hs := step_of_codeAt_cmp (codeSliceAt_singleton_get hcode)
+      rw [hsa, hsb, evalCmp_2_eq] at hs
+      rw [show evalCmp (cmpCode .ult) (if w == 0 then 0 else UInt8.ofNat (64 - w)) x y =
+          if x < y then 1 else 0 from evalCmp_2_eq _ _ _]
+      exact reachIn_single_set h65 s vs hs (by omega) hlen
     | ugt =>
+      have hs := step_of_codeAt_cmp (codeSliceAt_singleton_get hcode)
+      rw [hsa, hsb, evalCmp_2_eq] at hs
       rw [evalCmp_ugt_eq]
-      have hs := step_of_codeAt_sltu (codeSliceAt_singleton_get hcode)
-      rw [hsa, hsb] at hs
-      let f' := AVM.frameSet s.frame (UInt16.ofNat vs.length) (if y < x then 1 else 0)
-      exact ⟨f', reachIn_step hs, by rw [frameSet_length, hlen],
-        fun k hk => frameSet_getElem?_ne _ (by omega),
-        by simpa only [hdu] using frameSet_getElem?_self (f := s.frame)
-            (s := UInt16.ofNat vs.length) _ (by omega)⟩
+      exact reachIn_single_set h65 s vs hs (by omega) hlen
     | uge =>
+      have hs := step_of_codeAt_cmp (codeSliceAt_singleton_get hcode)
+      rw [hsa, hsb, evalCmp_5_eq] at hs
       rw [evalCmp_uge_eq]
-      rcases codeSliceAt_cons.mp hcode with ⟨hg0, hrest⟩
-      have hs0 := step_of_codeAt_sltu hg0
-      rw [hsa, hsb] at hs0
-      let f1 := AVM.frameSet s.frame (UInt16.ofNat vs.length) (if x < y then 1 else 0)
-      let s1 : AVM.State := { s with pc := s.pc + 1, frame := f1 }
-      have hs1 := step_of_codeAt_xori (s := s1) (codeSliceAt_singleton_get hrest)
-      have hd1 : AVM.frameGet f1 (UInt16.ofNat vs.length) = if x < y then 1 else 0 :=
-        frameGet_frameSet_self _ (by omega)
-      have heq : (if x < y then (1 : UInt64) else 0) ^^^ 1 = if y ≤ x then 1 else 0 := by
-        by_cases hlt : x < y
-        · have hnge : ¬ (y ≤ x) := by
-            rw [UInt64.lt_iff_toNat_lt] at hlt; rw [UInt64.le_iff_toNat_le]; omega
-          simp [hlt, hnge]
-        · have hge : y ≤ x := by
-            rw [UInt64.lt_iff_toNat_lt] at hlt; rw [UInt64.le_iff_toNat_le]; omega
-          simp [hlt, hge]
-      rw [show s1.frame = f1 from rfl, hd1, heq] at hs1
-      let f2 := AVM.frameSet f1 (UInt16.ofNat vs.length) (if y ≤ x then 1 else 0)
-      exact ⟨f2, by simpa only [s1, List.length_cons, List.length_nil, Nat.add_assoc] using
-          reachIn_trans (reachIn_step hs0) (reachIn_step hs1),
-        by rw [frameSet_length, frameSet_length, hlen],
-        fun k hk => (frameSet_getElem?_ne _ (by omega)).trans (frameSet_getElem?_ne _ (by omega)),
-        by simpa only [hdu] using frameSet_getElem?_self (f := f1)
-            (s := UInt16.ofNat vs.length) _ (by rw [frameSet_length, hlen]; omega)⟩
+      exact reachIn_single_set h65 s vs hs (by omega) hlen
     | ule =>
+      have hs := step_of_codeAt_cmp (codeSliceAt_singleton_get hcode)
+      rw [hsa, hsb, evalCmp_5_eq] at hs
       rw [evalCmp_ule_eq]
-      rcases codeSliceAt_cons.mp hcode with ⟨hg0, hrest⟩
-      have hs0 := step_of_codeAt_sltu hg0
-      rw [hsa, hsb] at hs0
-      let f1 := AVM.frameSet s.frame (UInt16.ofNat vs.length) (if y < x then 1 else 0)
-      let s1 : AVM.State := { s with pc := s.pc + 1, frame := f1 }
-      have hs1 := step_of_codeAt_xori (s := s1) (codeSliceAt_singleton_get hrest)
-      have hd1 : AVM.frameGet f1 (UInt16.ofNat vs.length) = if y < x then 1 else 0 :=
-        frameGet_frameSet_self _ (by omega)
-      have heq : (if y < x then (1 : UInt64) else 0) ^^^ 1 = if x ≤ y then 1 else 0 := by
-        by_cases hlt : y < x
-        · have hnle : ¬ (x ≤ y) := by
-            rw [UInt64.lt_iff_toNat_lt] at hlt; rw [UInt64.le_iff_toNat_le]; omega
-          simp [hlt, hnle]
-        · have hle : x ≤ y := by
-            rw [UInt64.lt_iff_toNat_lt] at hlt; rw [UInt64.le_iff_toNat_le]; omega
-          simp [hlt, hle]
-      rw [show s1.frame = f1 from rfl, hd1, heq] at hs1
-      let f2 := AVM.frameSet f1 (UInt16.ofNat vs.length) (if x ≤ y then 1 else 0)
-      exact ⟨f2, by simpa only [s1, List.length_cons, List.length_nil, Nat.add_assoc] using
-          reachIn_trans (reachIn_step hs0) (reachIn_step hs1),
-        by rw [frameSet_length, frameSet_length, hlen],
-        fun k hk => (frameSet_getElem?_ne _ (by omega)).trans (frameSet_getElem?_ne _ (by omega)),
-        by simpa only [hdu] using frameSet_getElem?_self (f := f1)
-            (s := UInt16.ofNat vs.length) _ (by rw [frameSet_length, hlen]; omega)⟩
+      exact reachIn_single_set h65 s vs hs (by omega) hlen
     | slt | sle | sgt | sge => simp [isSignedCmp] at hsig
   · rw [hsig] at hcode
     simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
@@ -812,174 +946,145 @@ private theorem emitCmpRR_sound {R : RB64.Prog} {info : RB64.FnInfo}
       have hx0 : x = 0 := UInt64.toNat.inj (by rw [UInt64.toNat_zero]; simp at hx; omega)
       have hy0 : y = 0 := UInt64.toNat.inj (by rw [UInt64.toNat_zero]; simp at hy; omega)
       subst hx0; subst hy0
+      have hs := step_of_codeAt_movi (codeSliceAt_singleton_get hcode)
       cases o with
       | slt =>
-        have hs := step_of_codeAt_movi (codeSliceAt_singleton_get hcode)
         rw [show evalCmp (cmpCode .slt) 0 0 0 = 0 by decide]
-        let f' := AVM.frameSet s.frame (UInt16.ofNat vs.length) 0
-        exact ⟨f', reachIn_step hs, by rw [frameSet_length, hlen],
-          fun k hk => frameSet_getElem?_ne _ (by omega),
-          by simpa only [hdu] using frameSet_getElem?_self (f := s.frame)
-              (s := UInt16.ofNat vs.length) 0 (by omega)⟩
-      | sgt =>
-        have hs := step_of_codeAt_movi (codeSliceAt_singleton_get hcode)
-        rw [show evalCmp (cmpCode .sgt) 0 0 0 = 0 by decide]
-        let f' := AVM.frameSet s.frame (UInt16.ofNat vs.length) 0
-        exact ⟨f', reachIn_step hs, by rw [frameSet_length, hlen],
-          fun k hk => frameSet_getElem?_ne _ (by omega),
-          by simpa only [hdu] using frameSet_getElem?_self (f := s.frame)
-              (s := UInt16.ofNat vs.length) 0 (by omega)⟩
+        exact reachIn_single_set h65 s vs hs (by omega) hlen
       | sle =>
-        have hs := step_of_codeAt_movi (codeSliceAt_singleton_get hcode)
         rw [show evalCmp (cmpCode .sle) 0 0 0 = 1 by decide]
-        let f' := AVM.frameSet s.frame (UInt16.ofNat vs.length) 1
-        exact ⟨f', reachIn_step hs, by rw [frameSet_length, hlen],
-          fun k hk => frameSet_getElem?_ne _ (by omega),
-          by simpa only [hdu] using frameSet_getElem?_self (f := s.frame)
-              (s := UInt16.ofNat vs.length) 1 (by omega)⟩
+        exact reachIn_single_set h65 s vs hs (by omega) hlen
+      | sgt =>
+        rw [show evalCmp (cmpCode .sgt) 0 0 0 = 0 by decide]
+        exact reachIn_single_set h65 s vs hs (by omega) hlen
       | sge =>
-        have hs := step_of_codeAt_movi (codeSliceAt_singleton_get hcode)
         rw [show evalCmp (cmpCode .sge) 0 0 0 = 1 by decide]
-        let f' := AVM.frameSet s.frame (UInt16.ofNat vs.length) 1
-        exact ⟨f', reachIn_step hs, by rw [frameSet_length, hlen],
-          fun k hk => frameSet_getElem?_ne _ (by omega),
-          by simpa only [hdu] using frameSet_getElem?_self (f := s.frame)
-              (s := UInt16.ofNat vs.length) 1 (by omega)⟩
+        exact reachIn_single_set h65 s vs hs (by omega) hlen
       | eq | ne | ult | ule | ugt | uge => simp [isSignedCmp] at hsig
-    · have hpos : 0 < w := Nat.pos_of_ne_zero hw0
-      have hne0 : (w == 0) = false := beq_false_of_ne hw0
-      simp only [hne0, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
-      let t1 : Slot := UInt16.ofNat (vs.length + 1)
-      have ht1_gt : vs.length < t1.toNat ∧ t1.toNat < info.numSlots.toNat := by
-        dsimp only [t1]
-        rw [u16_toNat_ofNat_lt (by omega)]; omega
-      let p1 := QbeToRB64.emitSextFixed (UInt16.ofNat vs.length) sa w
-      let p2 := QbeToRB64.emitSextFixed t1 sb w
-      have hc12 := codeSliceAt_append_left hcode
-      have hcBody := codeSliceAt_append_right hcode
-      rw [List.length_append] at hcBody
-      have hc1 := codeSliceAt_append_left hc12
-      have hc2 := codeSliceAt_append_right hc12
-      rcases reachIn_emitSextFixed (UInt16.ofNat vs.length) sa w hpos hw (by omega) hc1 with
-        ⟨f1, hr1, hflen1, hpres1, hga1, hta1⟩
-      rw [hsa] at hga1
-      let s1 : AVM.State := { s with pc := s.pc + p1.1.length, frame := f1 }
-      rcases reachIn_emitSextFixed (s := s1) t1 sb w hpos hw
-          (by rw [show s1.frame = f1 from rfl, hflen1, hlen]; exact ht1_gt.2) hc2 with
-        ⟨f2, hr2, hflen2, hpres2, hgb2, _⟩
+    · have hwpos : 0 < w := Nat.pos_of_ne_zero hw0
+      have hwne0 : (w == 0) = false := beq_false_of_ne hw0
+      simp only [hwne0, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
+      let d := UInt16.ofNat vs.length
+      have hdu' : d.toNat = vs.length := hdu
+      let t1 := UInt16.ofNat (vs.length + 1)
+      have ht1u : t1.toNat = vs.length + 1 := u16_toNat_ofNat_lt (by omega)
+      let e1 := QbeToRB64.emitSextFixed d sa w
+      let e2 := QbeToRB64.emitSextFixed t1 sb w
+      have hcode' := codeSliceAt_append.mp hcode
+      have hcode12 := codeSliceAt_append.mp hcode'.1
+      rcases reachIn_emitSextFixed d sa w hwpos hw (by omega) hcode12.1 with
+        ⟨f1, hr1, hflen1, hpres1, hta1, _⟩
+      rw [hsa] at hta1
+      let s1 : AVM.State := { s with pc := s.pc + e1.1.length, frame := f1 }
       have hsb1 : AVM.frameGet f1 sb = y := by
-        simp only [AVM.frameGet, List.getD_eq_getElem?_getD, hpres1 sb.toNat (by omega)]
-        simpa only [AVM.frameGet, List.getD_eq_getElem?_getD] using hsb
-      rw [show s1.frame = f1 from rfl, hsb1] at hgb2
-      have hta_ne_t1 : p1.2.toNat ≠ t1.toNat := by
-        by_cases h64 : w = 64
-        · subst h64; dsimp only [p1, QbeToRB64.emitSextFixed]; simp; omega
-        · rw [(hta1 h64).1]; omega
-      have hga2 : AVM.frameGet f2 p1.2 = (sext64 (UInt8.ofNat (64 - w)) x).toUInt64 := by
-        simp only [AVM.frameGet, List.getD_eq_getElem?_getD, hpres2 p1.2.toNat hta_ne_t1]
-        simpa only [AVM.frameGet, List.getD_eq_getElem?_getD] using hga1
-      have hr12 : RB64.ReachIn R (p1.1.length + p2.1.length) s
-          { s with pc := s.pc + (p1.1.length + p2.1.length), frame := f2 } := by
+        have hg := hpres1 sb.toNat (by omega)
+        rw [AVM.frameGet, List.getD_eq_getElem?_getD, hg, ← List.getD_eq_getElem?_getD]
+        exact hsb
+      rcases reachIn_emitSextFixed (s := s1) t1 sb w hwpos hw
+          (by rw [show s1.frame = f1 from rfl, hflen1, hlen]; omega) hcode12.2 with
+        ⟨f2, hr2, hflen2, hpres2, htb2, _⟩
+      rw [show s1.frame = f1 from rfl, hsb1] at htb2
+      have hta2 : AVM.frameGet f2 e1.2 = (sext64 (UInt8.ofNat (64 - w)) x).toUInt64 := by
+        have hlt : e1.2.toNat < t1.toNat := by
+          by_cases h64 : w = 64
+          · have : e1.2 = sa := by dsimp only [e1, QbeToRB64.emitSextFixed]; simp [h64]
+            rw [this]; omega
+          · have : e1.2 = d := by
+              dsimp only [e1, QbeToRB64.emitSextFixed]
+              have h64f : (w == 64) = false := beq_false_of_ne h64
+              simp only [h64f, Bool.false_eq_true, ↓reduceIte]
+              split <;> try rfl
+              split <;> try rfl
+              split <;> rfl
+            rw [this]; omega
+        have hg := hpres2 e1.2.toNat (by omega)
+        rw [AVM.frameGet, List.getD_eq_getElem?_getD, hg, ← List.getD_eq_getElem?_getD]
+        exact hta1
+      have hr12 : RB64.ReachIn R (e1.1.length + e2.1.length) s
+          { s with pc := s.pc + (e1.1.length + e2.1.length), frame := f2 } := by
         simpa only [s1, Nat.add_assoc] using reachIn_trans hr1 hr2
       have hpres12 : ∀ k, k < vs.length → f2[k]? = s.frame[k]? := fun k hk =>
         (hpres2 k (by omega)).trans (hpres1 k (by omega))
-      let s2 : AVM.State := { s with pc := s.pc + (p1.1.length + p2.1.length), frame := f2 }
-      have hrt : ∀ z : Int64, z.toUInt64.toInt64 = z := fun _ => rfl
+      let s2 : AVM.State := { s with pc := s.pc + (e1.1.length + e2.1.length), frame := f2 }
+      have hbody := codeSliceAt_append_right hcode
+      rw [List.length_append] at hbody
+      have hsxInt : ((sext64 (UInt8.ofNat (64 - w)) x).toUInt64).toInt64 =
+          sext64 (UInt8.ofNat (64 - w)) x := by apply Int64.toBitVec_inj.mp; simp
+      have hsyInt : ((sext64 (UInt8.ofNat (64 - w)) y).toUInt64).toInt64 =
+          sext64 (UInt8.ofNat (64 - w)) y := by apply Int64.toBitVec_inj.mp; simp
       cases o with
       | slt =>
-        rw [evalCmp_slt_eq]
-        have hs := step_of_codeAt_slt (s := s2) (codeSliceAt_singleton_get hcBody)
-        rw [show s2.frame = f2 from rfl, hga2, hgb2, hrt, hrt] at hs
-        let f3 := AVM.frameSet f2 (UInt16.ofNat vs.length)
-          (if sext64 (UInt8.ofNat (64 - w)) x < sext64 (UInt8.ofNat (64 - w)) y then 1 else 0)
+        have hs1 := step_of_codeAt_cmp (s := s2) (codeSliceAt_singleton_get hbody)
+        rw [show s2.frame = f2 from rfl, hta2, htb2] at hs1
+        have heq : evalCmp 6 Width.w64.shift (sext64 (UInt8.ofNat (64 - w)) x).toUInt64
+            (sext64 (UInt8.ofNat (64 - w)) y).toUInt64 =
+            evalCmp (cmpCode .slt) (UInt8.ofNat (64 - w)) x y := by
+          rw [evalCmp_6_eq, evalCmp_slt_eq, show Width.w64.shift = 0 from rfl,
+            sext64_0_eq, sext64_0_eq, hsxInt, hsyInt]
+        rw [heq] at hs1
+        let f3 := AVM.frameSet f2 d (evalCmp (cmpCode .slt) (UInt8.ofNat (64 - w)) x y)
         simp only [List.length_append, List.length_singleton]
-        exact ⟨f3, by simpa only [s2, Nat.add_assoc] using reachIn_trans hr12 (reachIn_step hs),
+        refine ⟨f3, by simpa only [s2, Nat.add_assoc] using reachIn_trans hr12 (reachIn_step hs1),
           by rw [frameSet_length, hflen2, hflen1, hlen],
-          fun k hk => (frameSet_getElem?_ne _ (by omega)).trans (hpres12 k hk),
-          by simpa only [hdu] using frameSet_getElem?_self (f := f2)
-              (s := UInt16.ofNat vs.length) _ (by rw [hflen2, hflen1, hlen]; omega)⟩
+          fun k hk => (frameSet_getElem?_ne _ (by omega)).trans (hpres12 k hk), ?_⟩
+        have hself := frameSet_getElem?_self (f := f2) (s := d)
+          (evalCmp (cmpCode .slt) (UInt8.ofNat (64 - w)) x y)
+          (by rw [hflen2, hflen1, hlen]; omega)
+        rwa [hdu'] at hself
       | sgt =>
-        rw [evalCmp_sgt_eq]
-        have hs := step_of_codeAt_slt (s := s2) (codeSliceAt_singleton_get hcBody)
-        rw [show s2.frame = f2 from rfl, hga2, hgb2, hrt, hrt] at hs
-        let f3 := AVM.frameSet f2 (UInt16.ofNat vs.length)
-          (if sext64 (UInt8.ofNat (64 - w)) y < sext64 (UInt8.ofNat (64 - w)) x then 1 else 0)
+        have hs1 := step_of_codeAt_cmp (s := s2) (codeSliceAt_singleton_get hbody)
+        rw [show s2.frame = f2 from rfl, hta2, htb2] at hs1
+        have heq : evalCmp 6 Width.w64.shift (sext64 (UInt8.ofNat (64 - w)) y).toUInt64
+            (sext64 (UInt8.ofNat (64 - w)) x).toUInt64 =
+            evalCmp (cmpCode .sgt) (UInt8.ofNat (64 - w)) x y := by
+          rw [evalCmp_6_eq, evalCmp_sgt_eq, show Width.w64.shift = 0 from rfl,
+            sext64_0_eq, sext64_0_eq, hsxInt, hsyInt]
+        rw [heq] at hs1
+        let f3 := AVM.frameSet f2 d (evalCmp (cmpCode .sgt) (UInt8.ofNat (64 - w)) x y)
         simp only [List.length_append, List.length_singleton]
-        exact ⟨f3, by simpa only [s2, Nat.add_assoc] using reachIn_trans hr12 (reachIn_step hs),
+        refine ⟨f3, by simpa only [s2, Nat.add_assoc] using reachIn_trans hr12 (reachIn_step hs1),
           by rw [frameSet_length, hflen2, hflen1, hlen],
-          fun k hk => (frameSet_getElem?_ne _ (by omega)).trans (hpres12 k hk),
-          by simpa only [hdu] using frameSet_getElem?_self (f := f2)
-              (s := UInt16.ofNat vs.length) _ (by rw [hflen2, hflen1, hlen]; omega)⟩
+          fun k hk => (frameSet_getElem?_ne _ (by omega)).trans (hpres12 k hk), ?_⟩
+        have hself := frameSet_getElem?_self (f := f2) (s := d)
+          (evalCmp (cmpCode .sgt) (UInt8.ofNat (64 - w)) x y)
+          (by rw [hflen2, hflen1, hlen]; omega)
+        rwa [hdu'] at hself
       | sge =>
-        rcases codeSliceAt_cons.mp hcBody with ⟨hg1, hrest⟩
-        have hs1 := step_of_codeAt_slt (s := s2) hg1
-        rw [show s2.frame = f2 from rfl, hga2, hgb2, hrt, hrt] at hs1
-        let f3 := AVM.frameSet f2 (UInt16.ofNat vs.length)
-          (if sext64 (UInt8.ofNat (64 - w)) x < sext64 (UInt8.ofNat (64 - w)) y then 1 else 0)
-        let s3 : AVM.State := { s2 with pc := s2.pc + 1, frame := f3 }
-        have hs2 := step_of_codeAt_xori (s := s3)
-          (by simpa only [s3, s2, Nat.add_assoc] using codeSliceAt_singleton_get hrest)
-        have hd3 : AVM.frameGet f3 (UInt16.ofNat vs.length) =
-            if sext64 (UInt8.ofNat (64 - w)) x < sext64 (UInt8.ofNat (64 - w)) y then 1 else 0 :=
-          frameGet_frameSet_self _ (by rw [hflen2, hflen1, hlen]; omega)
-        have heq : (if sext64 (UInt8.ofNat (64 - w)) x < sext64 (UInt8.ofNat (64 - w)) y
-              then (1 : UInt64) else 0) ^^^ 1 =
+        have hs1 := step_of_codeAt_cmp (s := s2) (codeSliceAt_singleton_get hbody)
+        rw [show s2.frame = f2 from rfl, hta2, htb2] at hs1
+        have heq : evalCmp 9 Width.w64.shift (sext64 (UInt8.ofNat (64 - w)) x).toUInt64
+            (sext64 (UInt8.ofNat (64 - w)) y).toUInt64 =
             evalCmp (cmpCode .sge) (UInt8.ofNat (64 - w)) x y := by
-          rw [evalCmp_sge_eq]
-          by_cases hlt : sext64 (UInt8.ofNat (64 - w)) x < sext64 (UInt8.ofNat (64 - w)) y
-          · have hnge : ¬ (sext64 (UInt8.ofNat (64 - w)) y ≤ sext64 (UInt8.ofNat (64 - w)) x) := by
-              rw [Int64.lt_iff_toInt_lt] at hlt; rw [Int64.le_iff_toInt_le]; omega
-            simp [hlt, hnge]
-          · have hge : sext64 (UInt8.ofNat (64 - w)) y ≤ sext64 (UInt8.ofNat (64 - w)) x := by
-              rw [Int64.lt_iff_toInt_lt] at hlt; rw [Int64.le_iff_toInt_le]; omega
-            simp [hlt, hge]
-        rw [show s3.frame = f3 from rfl, hd3, heq] at hs2
-        let f4 := AVM.frameSet f3 (UInt16.ofNat vs.length)
+          rw [evalCmp_9_eq, evalCmp_sge_eq, show Width.w64.shift = 0 from rfl,
+            sext64_0_eq, sext64_0_eq, hsxInt, hsyInt]
+        rw [heq] at hs1
+        let f3 := AVM.frameSet f2 d (evalCmp (cmpCode .sge) (UInt8.ofNat (64 - w)) x y)
+        simp only [List.length_append, List.length_singleton]
+        refine ⟨f3, by simpa only [s2, Nat.add_assoc] using reachIn_trans hr12 (reachIn_step hs1),
+          by rw [frameSet_length, hflen2, hflen1, hlen],
+          fun k hk => (frameSet_getElem?_ne _ (by omega)).trans (hpres12 k hk), ?_⟩
+        have hself := frameSet_getElem?_self (f := f2) (s := d)
           (evalCmp (cmpCode .sge) (UInt8.ofNat (64 - w)) x y)
-        simp only [List.length_append, List.length_cons, List.length_nil]
-        exact ⟨f4, by simpa only [s3, s2, Nat.add_assoc] using
-            reachIn_trans hr12 (reachIn_trans (reachIn_step hs1) (reachIn_step hs2)),
-          by rw [frameSet_length, frameSet_length, hflen2, hflen1, hlen],
-          fun k hk => (frameSet_getElem?_ne _ (by omega)).trans
-            ((frameSet_getElem?_ne _ (by omega)).trans (hpres12 k hk)),
-          by simpa only [hdu] using frameSet_getElem?_self (f := f3)
-              (s := UInt16.ofNat vs.length) _
-              (by rw [frameSet_length, hflen2, hflen1, hlen]; omega)⟩
+          (by rw [hflen2, hflen1, hlen]; omega)
+        rwa [hdu'] at hself
       | sle =>
-        rcases codeSliceAt_cons.mp hcBody with ⟨hg1, hrest⟩
-        have hs1 := step_of_codeAt_slt (s := s2) hg1
-        rw [show s2.frame = f2 from rfl, hga2, hgb2, hrt, hrt] at hs1
-        let f3 := AVM.frameSet f2 (UInt16.ofNat vs.length)
-          (if sext64 (UInt8.ofNat (64 - w)) y < sext64 (UInt8.ofNat (64 - w)) x then 1 else 0)
-        let s3 : AVM.State := { s2 with pc := s2.pc + 1, frame := f3 }
-        have hs2 := step_of_codeAt_xori (s := s3)
-          (by simpa only [s3, s2, Nat.add_assoc] using codeSliceAt_singleton_get hrest)
-        have hd3 : AVM.frameGet f3 (UInt16.ofNat vs.length) =
-            if sext64 (UInt8.ofNat (64 - w)) y < sext64 (UInt8.ofNat (64 - w)) x then 1 else 0 :=
-          frameGet_frameSet_self _ (by rw [hflen2, hflen1, hlen]; omega)
-        have heq : (if sext64 (UInt8.ofNat (64 - w)) y < sext64 (UInt8.ofNat (64 - w)) x
-              then (1 : UInt64) else 0) ^^^ 1 =
+        have hs1 := step_of_codeAt_cmp (s := s2) (codeSliceAt_singleton_get hbody)
+        rw [show s2.frame = f2 from rfl, hta2, htb2] at hs1
+        have heq : evalCmp 9 Width.w64.shift (sext64 (UInt8.ofNat (64 - w)) y).toUInt64
+            (sext64 (UInt8.ofNat (64 - w)) x).toUInt64 =
             evalCmp (cmpCode .sle) (UInt8.ofNat (64 - w)) x y := by
-          rw [evalCmp_sle_eq]
-          by_cases hlt : sext64 (UInt8.ofNat (64 - w)) y < sext64 (UInt8.ofNat (64 - w)) x
-          · have hnle : ¬ (sext64 (UInt8.ofNat (64 - w)) x ≤ sext64 (UInt8.ofNat (64 - w)) y) := by
-              rw [Int64.lt_iff_toInt_lt] at hlt; rw [Int64.le_iff_toInt_le]; omega
-            simp [hlt, hnle]
-          · have hle : sext64 (UInt8.ofNat (64 - w)) x ≤ sext64 (UInt8.ofNat (64 - w)) y := by
-              rw [Int64.lt_iff_toInt_lt] at hlt; rw [Int64.le_iff_toInt_le]; omega
-            simp [hlt, hle]
-        rw [show s3.frame = f3 from rfl, hd3, heq] at hs2
-        let f4 := AVM.frameSet f3 (UInt16.ofNat vs.length)
+          rw [evalCmp_9_eq, evalCmp_sle_eq, show Width.w64.shift = 0 from rfl,
+            sext64_0_eq, sext64_0_eq, hsxInt, hsyInt]
+        rw [heq] at hs1
+        let f3 := AVM.frameSet f2 d (evalCmp (cmpCode .sle) (UInt8.ofNat (64 - w)) x y)
+        simp only [List.length_append, List.length_singleton]
+        refine ⟨f3, by simpa only [s2, Nat.add_assoc] using reachIn_trans hr12 (reachIn_step hs1),
+          by rw [frameSet_length, hflen2, hflen1, hlen],
+          fun k hk => (frameSet_getElem?_ne _ (by omega)).trans (hpres12 k hk), ?_⟩
+        have hself := frameSet_getElem?_self (f := f2) (s := d)
           (evalCmp (cmpCode .sle) (UInt8.ofNat (64 - w)) x y)
-        simp only [List.length_append, List.length_cons, List.length_nil]
-        exact ⟨f4, by simpa only [s3, s2, Nat.add_assoc] using
-            reachIn_trans hr12 (reachIn_trans (reachIn_step hs1) (reachIn_step hs2)),
-          by rw [frameSet_length, frameSet_length, hflen2, hflen1, hlen],
-          fun k hk => (frameSet_getElem?_ne _ (by omega)).trans
-            ((frameSet_getElem?_ne _ (by omega)).trans (hpres12 k hk)),
-          by simpa only [hdu] using frameSet_getElem?_self (f := f3)
-              (s := UInt16.ofNat vs.length) _
-              (by rw [frameSet_length, hflen2, hflen1, hlen]; omega)⟩
+          (by rw [hflen2, hflen1, hlen]; omega)
+        rwa [hdu'] at hself
       | eq | ne | ult | ule | ugt | uge => simp [isSignedCmp] at hsig
 
 /-! ## `emitCmp_sound` and `emitOp_cast_sound` -/
@@ -1268,7 +1373,6 @@ theorem emitOp_cast_sound {R : RB64.Prog} {info : RB64.FnInfo} (h65 : info.numSl
       else if n == 0 then [.movi d 0]
       else if n == m || n == 64 then QbeToRB64.emitMoveArg vs.length a
       else if n == 32 then QbeToRB64.emitUnary vs.length a .zextw
-      else if n == 16 then QbeToRB64.emitUnary vs.length a .zexth
       else QbeToRB64.emitUnary vs.length a (fun dst sa => .andi dst sa (widthMask n))
     change RB64.CodeSliceAt R.code s.pc code at hcode
     change ∃ frame', RB64.ReachIn R code.length s
@@ -1302,17 +1406,9 @@ theorem emitOp_cast_sound {R : RB64.Prog} {info : RB64.FnInfo} (h65 : info.numSl
             (fun _ _ _ hg => step_of_codeAt_zextw hg) hf hcode hrel hreq hlen ha
         · have h32f : (n == 32) = false := beq_false_of_ne h32
           simp only [h32f, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
-          by_cases h16 : n = 16
-          · subst h16
-            simp only [beq_self_eq_true, ↓reduceIte] at hcode ⊢
-            rw [widthMask_16] at hf
-            exact reachIn_emitUnary h65 s vs a va vr .zexth zext16
-              (fun _ _ _ hg => step_of_codeAt_zexth hg) hf hcode hrel hreq hlen ha
-          · have h16f : (n == 16) = false := beq_false_of_ne h16
-            simp only [h16f, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
-            exact reachIn_emitUnary h65 s vs a va vr (fun dst sa => .andi dst sa (widthMask n))
-              (· &&& widthMask n) (fun _ _ _ hg => step_of_codeAt_andi hg) hf hcode hrel hreq
-              hlen ha
+          exact reachIn_emitUnary h65 s vs a va vr (fun dst sa => .andi dst sa (widthMask n))
+            (· &&& widthMask n) (fun _ _ _ hg => step_of_codeAt_andi hg) hf hcode hrel hreq
+            hlen ha
   | ofBool n =>
     clear hc
     rcases args with ⟨c0, ⟨⟩⟩; rcases xs with ⟨vc, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩

@@ -4,26 +4,24 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.FastInterp.Core.Slot
+public import LeanQbe.T.FastInterp.RB64.CoreIsa
 
 /-!
-# RB64 Virtual Machine ISA and Program Representation (`LeanQbe.T.FastInterp.RB64.Isa`)
+# Unified 4-Family RB64 Virtual Machine ISA (`LeanQbe.T.FastInterp.RB64.Isa`)
 
-Defines the 75-constructor RV64IM+Zbb-shaped 3-address virtual machine ISA (`RB64.Instr`),
-width tag (`RB64.Width`), per-function metadata (`RB64.FnInfo`), compiled module container
-(`RB64.Prog`), well-formedness (`Instr.wf`, `wfRange`, `Prog.wf`), control-flow closure
-(`Instr.isTerminator`, `FnInfo.closed`, `Prog.closed`), and branch target helper (`Instr.tgt?`).
+Defines the L2 unified 4-family RB64 instruction set (`core | opt | amode | fbr`, 93 leaves total,
+zero raw `(sh, m)` masks, 100% M1-clean with zero `FastInterp.Instr`/`Descr` imports):
+* `CoreOp` (68 leaves, re-exported from `RB64.CoreIsa`): clean Δ0 RV64IM+Zbb-aligned ops.
+* `OptOp` (10 leaves): direct/mid-tier specialized ops (`cmp`, `cmpi`, `muli`, `mulizw`, `subi`,
+  `subizw`, `negzw`, `clzw`, `ctzw`, `bswapw`).
+* `AmodeOp` (6 leaves): scaled/indexed loads & stores (`ld1x`, `st1x`, `ld4x`, `st4x`, `ld8x`,
+  `st8x`); displacement forms remain in `CoreOp`.
+* `FbrOp` (9 leaves): non-core fused branches (`jeqi`, `jnei`, `jtst`, `jntst`, `jvgt`, `jvge`,
+  `jsgt8`, `jslt8`, `incjlt`).
 
-Naming conventions:
-* Every shared RV64I/Zbb mnemonic (`add`, `sub`, `sll`, `srl`, `sra`, `mul`, `rol`, `ror`, `rori`,
-  `slt`, `sltu`, `addi`, `andi`, `ori`, `xori`, `slti`, `sltiu`, `slli`, `srli`, `srai`, `sraiw`,
-  `sextb`, `sexth`, `sextw`, `zexth`, `zextw`, `clz`, `ctz`, `cpop`, `rev8`, `lbu..sd`,
-  `beq..bgeu`) has exact RV64 semantics (64-bit shift amounts `& 63`, `clz/ctz(0) = 64`).
-* Zero-extended 32-bit operations carry the distinct `*zw` suffix (`addzw`, `subzw`, `mulzw`,
-  `sllzw`, `srazw`, `srlzw`, `addizw`, `sllizw`), all with total semantics.
-* Division/remainder VM intrinsics (`udivt`, `uremt`, `sdivt`, `sremt`, `udivz`, `sdivz`) map 1:1
-  onto FastInterp LIR division ops via `RB64.Width`, matching `LeanQbe.T.Ops` semantics directly.
-* CallBank operations use `bcall`/`bret` (avoiding collision with RV64 pseudo-instructions).
+Every operation on `RB64.Instr` (`tgt?`, `isTerminator`, `wf`, `canon`, `execIns`, `toFI`) uses
+strict 2-level dispatch (4-arm outer match delegating to 4 per-family helpers) to prevent
+quadratic `.olean` matcher blow-up (`A8`).
 -/
 
 set_option autoImplicit false
@@ -34,284 +32,260 @@ namespace LeanQbe.T.FastInterp.RB64
 
 open LeanQbe.T.FastInterp
 
-/-- Bit-width tag for signed division/remainder intrinsics (zero raw `(sh, m)` masks in ISA). -/
-inductive Width where
-  | w8
-  | w16
-  | w32
-  | w64
-  deriving DecidableEq, Repr, Inhabited
+/-- Family 2 (`OptOp`, 10 leaves): unified comparison ops (`cmp`/`cmpi`), `CopyProp`/immediate
+arithmetic specializations (`muli`/`mulizw`/`subi`/`subizw`/`negzw`), and sub-64 Zbb bitmanip
+ops (`clzw`/`ctzw`/`bswapw`). -/
+inductive OptOp where
+  /-- Integer comparison (`o < 10`, signed width `w`) `d := evalCmp o w.shift a b`. -/
+  | cmp (o : CmpCode) (d a b : Slot) (w : Width)
+  /-- Immediate integer comparison (`o < 10`, signed width `w`) `d := evalCmp o w.shift a imm`. -/
+  | cmpi (o : CmpCode) (d a : Slot) (imm : UInt64) (w : Width)
+  /-- 64-bit multiply immediate `d := a * imm`. -/
+  | muli (d a : Slot) (imm : UInt64)
+  /-- Zero-extended 32-bit multiply immediate `d := (a * imm) &&& mask32`. -/
+  | mulizw (d a : Slot) (imm : UInt64)
+  /-- 64-bit subtract immediate `d := a - imm`. -/
+  | subi (d a : Slot) (imm : UInt64)
+  /-- Zero-extended 32-bit subtract immediate `d := (a - imm) &&& mask32`. -/
+  | subizw (d a : Slot) (imm : UInt64)
+  /-- Zero-extended 32-bit negation `d := (0 - a) &&& mask32`. -/
+  | negzw (d a : Slot)
+  /-- Sub-64 count leading zeros `d := clz64 a - sh` (`canon`: `0 < sh < 64`). -/
+  | clzw (d a : Slot) (sh : UInt8)
+  /-- Sub-64 count trailing zeros `d := evalCtz n a` (`canon`: `1 ≤ n < 64`). -/
+  | ctzw (d a : Slot) (n : UInt8)
+  /-- Sub-64 byte swap `d := bswap64 a >>> sh` (`canon`: `0 < sh < 64`). -/
+  | bswapw (d a : Slot) (sh : UInt8)
+  deriving BEq, Inhabited
 
-/-- Sign-extension shift `64 - width` derived from `Width`. -/
-@[inline] def Width.shift : Width → UInt8
-  | .w8 => 56
-  | .w16 => 48
-  | .w32 => 32
-  | .w64 => 0
+/-- Family 3 (`AmodeOp`, 6 leaves): scaled/indexed zero-extending loads and stores
+(displacement forms `lbu`/`lwu`/`ld`/`sb`/`sw`/`sd` live in `CoreOp`). -/
+inductive AmodeOp where
+  /-- Indexed 1-byte LE load `[b + i + disp] &&& 0xff`. -/
+  | ld1x (d b i : Slot) (disp : UInt64)
+  /-- Indexed 1-byte LE store `[b + i + disp] := v`. -/
+  | st1x (v b i : Slot) (disp : UInt64)
+  /-- Scaled 4-byte LE load `[b + (i <<< 2) + disp] &&& mask32`. -/
+  | ld4x (d b i : Slot) (disp : UInt64)
+  /-- Scaled 4-byte LE store `[b + (i <<< 2) + disp] := v`. -/
+  | st4x (v b i : Slot) (disp : UInt64)
+  /-- Scaled 8-byte LE load `[b + (i <<< 3) + disp]`. -/
+  | ld8x (d b i : Slot) (disp : UInt64)
+  /-- Scaled 8-byte LE store `[b + (i <<< 3) + disp] := v`. -/
+  | st8x (v b i : Slot) (disp : UInt64)
+  deriving BEq, Inhabited
 
-/-- Low-bits truncation mask `2^width - 1` derived from `Width`. -/
-@[inline] def Width.mask : Width → UInt64
-  | .w8 => 0xff
-  | .w16 => 0xffff
-  | .w32 => 0xffffffff
-  | .w64 => 0xffffffffffffffff
+/-- Family 4 (`FbrOp`, 9 leaves): non-core fused conditional branches
+(`beqz`/`bnez`/`beq`/`bne`/`bltu`/`bgeu` live in `CoreOp`). -/
+inductive FbrOp where
+  /-- Conditional branch if `a == imm` (`canon`: `imm != 0`; `imm == 0` uses `CoreOp.beqz`). -/
+  | jeqi (a : Slot) (imm : UInt64) (tgt : UInt32)
+  /-- Conditional branch if `a != imm` (`canon` allows `imm == 0`, distinct from `bnez`). -/
+  | jnei (a : Slot) (imm : UInt64) (tgt : UInt32)
+  /-- Bit-test branch if `(a &&& imm) != 0`. -/
+  | jtst (a : Slot) (imm : UInt64) (tgt : UInt32)
+  /-- Bit-test branch if `(a &&& imm) == 0`. -/
+  | jntst (a : Slot) (imm : UInt64) (tgt : UInt32)
+  /-- Fused `i8` values-array branch: `sext8(ld1[b + i]) > 0`. -/
+  | jvgt (b i : Slot) (tgt : UInt32)
+  /-- Fused `i8` values-array branch: `sext8(ld1[b + i]) ≥ 0`. -/
+  | jvge (b i : Slot) (tgt : UInt32)
+  /-- Signed 8-bit positive branch: `sext8(a) > 0`. -/
+  | jsgt8 (a : Slot) (tgt : UInt32)
+  /-- Signed 8-bit negative branch: `sext8(a) < 0`. -/
+  | jslt8 (a : Slot) (tgt : UInt32)
+  /-- Loop increment-and-branch: `i := i + 1; if i < lim then goto tgt`. -/
+  | incjlt (i lim : Slot) (tgt : UInt32)
+  deriving BEq, Inhabited
 
-/-- 75-constructor RB64 virtual-machine instruction set with strictly scalar operands. -/
+/-- Unified 4-family RB64 instruction (`core | opt | amode | fbr`, 93 leaves total). -/
 inductive Instr where
-  /-- 64-bit wrapping addition `d := a + b`. -/
-  | add (d a b : Slot)
-  /-- 64-bit wrapping subtraction `d := a - b`. -/
-  | sub (d a b : Slot)
-  /-- 64-bit bitwise AND `d := a &&& b`. -/
-  | and (d a b : Slot)
-  /-- 64-bit bitwise OR `d := a ||| b`. -/
-  | or (d a b : Slot)
-  /-- 64-bit bitwise XOR `d := a ^^^ b`. -/
-  | xor (d a b : Slot)
-  /-- 64-bit logical left shift `d := a <<< (b &&& 63)`. -/
-  | sll (d a b : Slot)
-  /-- 64-bit logical right shift `d := a >>> (b &&& 63)`. -/
-  | srl (d a b : Slot)
-  /-- 64-bit arithmetic right shift `d := a >>s (b &&& 63)`. -/
-  | sra (d a b : Slot)
-  /-- 64-bit wrapping multiplication `d := a * b`. -/
-  | mul (d a b : Slot)
-  /-- 64-bit rotate left `d := rol64(a, b &&& 63)`. -/
-  | rol (d a b : Slot)
-  /-- 64-bit rotate right `d := ror64(a, b &&& 63)`. -/
-  | ror (d a b : Slot)
-  /-- 64-bit signed less-than `d := if a <s b then 1 else 0`. -/
-  | slt (d a b : Slot)
-  /-- 64-bit unsigned less-than `d := if a <u b then 1 else 0`. -/
-  | sltu (d a b : Slot)
-  /-- 64-bit equality `d := if a == b then 1 else 0`. -/
-  | seq (d a b : Slot)
-  /-- 64-bit inequality `d := if a != b then 1 else 0`. -/
-  | sne (d a b : Slot)
-  /-- Zero-extended 32-bit addition `d := (a + b) &&& mask32` (not RV64 sign-extending `addw`). -/
-  | addzw (d a b : Slot)
-  /-- Zero-extended 32-bit subtraction `d := (a - b) &&& mask32`. -/
-  | subzw (d a b : Slot)
-  /-- Zero-extended 32-bit multiplication `d := (a * b) &&& mask32`. -/
-  | mulzw (d a b : Slot)
-  /-- Zero-extended 32-bit logical left shift `d := (a <<< (b &&& 31)) &&& mask32`. -/
-  | sllzw (d a b : Slot)
-  /-- Zero-extended 32-bit arithmetic right shift `d := zext32(sext32(a) >>s (b &&& 31))`. -/
-  | srazw (d a b : Slot)
-  /-- Zero-extended 32-bit logical right shift `d := a >>> (b &&& 31)` (total). -/
-  | srlzw (d a b : Slot)
-  /-- 64-bit add immediate `d := a + imm`. -/
-  | addi (d a : Slot) (imm : UInt64)
-  /-- 64-bit bitwise AND immediate `d := a &&& imm`. -/
-  | andi (d a : Slot) (imm : UInt64)
-  /-- 64-bit bitwise OR immediate `d := a ||| imm`. -/
-  | ori (d a : Slot) (imm : UInt64)
-  /-- 64-bit bitwise XOR immediate `d := a ^^^ imm`. -/
-  | xori (d a : Slot) (imm : UInt64)
-  /-- 64-bit signed less-than immediate `d := if a <s imm then 1 else 0`. -/
-  | slti (d a : Slot) (imm : UInt64)
-  /-- 64-bit unsigned less-than immediate `d := if a <u imm then 1 else 0`. -/
-  | sltiu (d a : Slot) (imm : UInt64)
-  /-- Zero-extended 32-bit add immediate `d := (a + imm) &&& mask32`. -/
-  | addizw (d a : Slot) (imm : UInt64)
-  /-- Zero-extended 32-bit shift-left immediate `d := (a <<< amt) &&& mask32` (`amt < 32`). -/
-  | sllizw (d a : Slot) (amt : UInt8)
-  /-- RV64 32-bit sign-extending arithmetic right shift imm `d := sext32(a) >>s amt` (`< 32`). -/
-  | sraiw (d a : Slot) (amt : UInt8)
-  /-- 64-bit logical left shift immediate `d := a <<< amt` (`amt < 64`). -/
-  | slli (d a : Slot) (amt : UInt8)
-  /-- 64-bit logical right shift immediate `d := a >>> amt` (`amt < 64`). -/
-  | srli (d a : Slot) (amt : UInt8)
-  /-- 64-bit arithmetic right shift immediate `d := a >>s amt` (`amt < 64`). -/
-  | srai (d a : Slot) (amt : UInt8)
-  /-- 64-bit rotate right immediate `d := ror64(a, amt)` (`amt < 64`). -/
-  | rori (d a : Slot) (amt : UInt8)
-  /-- Slot-to-slot 64-bit copy `d := a`. -/
-  | mov (d a : Slot)
-  /-- 64-bit immediate materialization `d := imm`. -/
-  | movi (d : Slot) (imm : UInt64)
-  /-- 64-bit two's-complement negation `d := 0 - a`. -/
-  | neg (d a : Slot)
-  /-- 64-bit bitwise complement `d := ~~~a`. -/
-  | not (d a : Slot)
-  /-- Sign-extend low 8 bits to 64 bits `d := sext8(a)`. -/
-  | sextb (d a : Slot)
-  /-- Sign-extend low 16 bits to 64 bits `d := sext16(a)`. -/
-  | sexth (d a : Slot)
-  /-- Sign-extend low 32 bits to 64 bits `d := sext32(a)`. -/
-  | sextw (d a : Slot)
-  /-- Zero-extend low 16 bits to 64 bits `d := a &&& 0xffff`. -/
-  | zexth (d a : Slot)
-  /-- Zero-extend low 32 bits to 64 bits `d := a &&& 0xffffffff`. -/
-  | zextw (d a : Slot)
-  /-- 64-bit count leading zeros (`clz(0) = 64`). -/
-  | clz (d a : Slot)
-  /-- 64-bit count trailing zeros (`ctz(0) = 64`). -/
-  | ctz (d a : Slot)
-  /-- 64-bit population count. -/
-  | cpop (d a : Slot)
-  /-- 64-bit byte-order reversal (RV64 Zbb `rev8`). -/
-  | rev8 (d a : Slot)
-  /-- Trapping unsigned division (traps on `b == 0`; 1:1 with FI `.udiv`). -/
-  | udivt (d a b : Slot)
-  /-- Trapping unsigned remainder (traps on `b == 0`; 1:1 with FI `.urem`). -/
-  | uremt (d a b : Slot)
-  /-- Trapping signed division at width `w` (traps on `/0`, `intMin / -1`). -/
-  | sdivt (d a b : Slot) (w : Width)
-  /-- Trapping signed remainder at width `w` (traps on `%0`, `intMin % -1`). -/
-  | sremt (d a b : Slot) (w : Width)
-  /-- Total unsigned division returning `0` on `b == 0` (1:1 with FI `.udiv0`). -/
-  | udivz (d a b : Slot)
-  /-- Total signed division (`a/0 = 0`, `intMin / -1 = intMin`) at width `w`. -/
-  | sdivz (d a b : Slot) (w : Width)
-  /-- 1-byte LE zero-extending load from `base + disp` (traps on unmapped memory). -/
-  | lbu (d base : Slot) (disp : UInt64)
-  /-- 2-byte LE zero-extending load from `base + disp` (`wf` requires `disp = 0`). -/
-  | lhu (d base : Slot) (disp : UInt64)
-  /-- 4-byte LE zero-extending load from `base + disp` (traps on unmapped memory). -/
-  | lwu (d base : Slot) (disp : UInt64)
-  /-- 8-byte LE load from `base + disp` (traps on unmapped memory). -/
-  | ld (d base : Slot) (disp : UInt64)
-  /-- 1-byte LE store of `v` to `base + disp` (traps on unmapped memory). -/
-  | sb (v base : Slot) (disp : UInt64)
-  /-- 2-byte LE store of `v` to `base + disp` (`wf` requires `disp = 0`). -/
-  | sh (v base : Slot) (disp : UInt64)
-  /-- 4-byte LE store of `v` to `base + disp` (traps on unmapped memory). -/
-  | sw (v base : Slot) (disp : UInt64)
-  /-- 8-byte LE store of `v` to `base + disp` (traps on unmapped memory). -/
-  | sd (v base : Slot) (disp : UInt64)
-  /-- Unconditional jump to PC `tgt`. -/
-  | jmp (tgt : UInt32)
-  /-- Branch to `tgt` if `c == 0`. -/
-  | beqz (c : Slot) (tgt : UInt32)
-  /-- Branch to `tgt` if `c != 0`. -/
-  | bnez (c : Slot) (tgt : UInt32)
-  /-- Branch to `tgt` if `a == b`. -/
-  | beq (a b : Slot) (tgt : UInt32)
-  /-- Branch to `tgt` if `a != b`. -/
-  | bne (a b : Slot) (tgt : UInt32)
-  /-- Branch to `tgt` if `a <u b` (64-bit unsigned). -/
-  | bltu (a b : Slot) (tgt : UInt32)
-  /-- Branch to `tgt` if `a ≥u b` (64-bit unsigned). -/
-  | bgeu (a b : Slot) (tgt : UInt32)
-  /-- Conditional select `d := if c != 0 then a else b`. -/
-  | select (d c a b : Slot)
-  /-- 64-bit add with carry `(dsum, dcout) := evalAddc 64 mask64 a b c`. -/
-  | addc (dsum dcout a b c : Slot)
-  /-- 64-bit subtract with borrow `(ddiff, dbout) := evalSubb mask64 a b c`. -/
-  | subb (ddiff dbout a b c : Slot)
-  /-- 64×64→128 unsigned widening multiply `(dlo, dhi) := umul64 a b`. -/
-  | umulw (dlo dhi a b : Slot)
-  /-- CallBank function call reading `arity` args at `argBase`, writing results at `retBase`. -/
-  | bcall (fn : UInt32) (argBase retBase : Slot)
-  /-- CallBank return of `retCount` values starting at `resBase`. -/
-  | bret (resBase : Slot)
-  /-- Unconditional trap (undefined behavior / fault). -/
-  | trap
-  deriving DecidableEq, Repr, Inhabited
+  | core (i : CoreOp)
+  | opt (i : OptOp)
+  | amode (i : AmodeOp)
+  | fbr (i : FbrOp)
+  deriving BEq, Inhabited
 
-/-- Compiled RB64 function metadata. -/
-structure FnInfo where
-  entry : UInt32
-  codeLen : UInt32
-  arity : UInt16
-  retCount : UInt16
-  numSlots : UInt16
-  deriving DecidableEq, Repr, Inhabited
+/-! ## Lightweight Smart Constructors on `RB64.Instr` -/
 
-/-- Construct `FnInfo` from its five scalar fields. -/
-def FnInfo.ofSimple (entry codeLen : UInt32) (arity retCount numSlots : UInt16) : FnInfo :=
-  { entry, codeLen, arity, retCount, numSlots }
+namespace Instr
 
-/-- Project `RB64.FnInfo` to FastInterp LIR `FnInfo` (keeping `numSlots` or overriding it). -/
-def FnInfo.toFI (fn : FnInfo) (newEntry newCodeLen : UInt32)
-    (newNumSlots : UInt16 := fn.numSlots) : FastInterp.FnInfo :=
-  { entry := newEntry
-    codeLen := newCodeLen
-    arity := fn.arity
-    retCount := fn.retCount
-    numSlots := newNumSlots }
+@[inline] abbrev add (d a b : Slot) : Instr := .core (.add d a b)
+@[inline] abbrev sub (d a b : Slot) : Instr := .core (.sub d a b)
+@[inline] abbrev and (d a b : Slot) : Instr := .core (.and d a b)
+@[inline] abbrev or (d a b : Slot) : Instr := .core (.or d a b)
+@[inline] abbrev xor (d a b : Slot) : Instr := .core (.xor d a b)
+@[inline] abbrev sll (d a b : Slot) : Instr := .core (.sll d a b)
+@[inline] abbrev srl (d a b : Slot) : Instr := .core (.srl d a b)
+@[inline] abbrev sra (d a b : Slot) : Instr := .core (.sra d a b)
+@[inline] abbrev mul (d a b : Slot) : Instr := .core (.mul d a b)
+@[inline] abbrev rol (d a b : Slot) : Instr := .core (.rol d a b)
+@[inline] abbrev ror (d a b : Slot) : Instr := .core (.ror d a b)
+@[inline] abbrev addzw (d a b : Slot) : Instr := .core (.addzw d a b)
+@[inline] abbrev subzw (d a b : Slot) : Instr := .core (.subzw d a b)
+@[inline] abbrev mulzw (d a b : Slot) : Instr := .core (.mulzw d a b)
+@[inline] abbrev sllzw (d a b : Slot) : Instr := .core (.sllzw d a b)
+@[inline] abbrev srazw (d a b : Slot) : Instr := .core (.srazw d a b)
+@[inline] abbrev srlzw (d a b : Slot) : Instr := .core (.srlzw d a b)
+@[inline] abbrev addi (d a : Slot) (imm : UInt64) : Instr := .core (.addi d a imm)
+@[inline] abbrev andi (d a : Slot) (imm : UInt64) : Instr := .core (.andi d a imm)
+@[inline] abbrev ori (d a : Slot) (imm : UInt64) : Instr := .core (.ori d a imm)
+@[inline] abbrev xori (d a : Slot) (imm : UInt64) : Instr := .core (.xori d a imm)
+@[inline] abbrev addizw (d a : Slot) (imm : UInt64) : Instr := .core (.addizw d a imm)
+@[inline] abbrev sllizw (d a : Slot) (amt : UInt8) : Instr := .core (.sllizw d a amt)
+@[inline] abbrev sraiw (d a : Slot) (amt : UInt8) : Instr := .core (.sraiw d a amt)
+@[inline] abbrev slli (d a : Slot) (amt : UInt8) : Instr := .core (.slli d a amt)
+@[inline] abbrev srli (d a : Slot) (amt : UInt8) : Instr := .core (.srli d a amt)
+@[inline] abbrev srai (d a : Slot) (amt : UInt8) : Instr := .core (.srai d a amt)
+@[inline] abbrev rori (d a : Slot) (amt : UInt8) : Instr := .core (.rori d a amt)
+@[inline] abbrev mov (d a : Slot) : Instr := .core (.mov d a)
+@[inline] abbrev movi (d : Slot) (imm : UInt64) : Instr := .core (.movi d imm)
+@[inline] abbrev neg (d a : Slot) : Instr := .core (.neg d a)
+@[inline] abbrev not (d a : Slot) : Instr := .core (.not d a)
+@[inline] abbrev sextb (d a : Slot) : Instr := .core (.sextb d a)
+@[inline] abbrev sexth (d a : Slot) : Instr := .core (.sexth d a)
+@[inline] abbrev sextw (d a : Slot) : Instr := .core (.sextw d a)
+@[inline] abbrev zextw (d a : Slot) : Instr := .core (.zextw d a)
+@[inline] abbrev clz (d a : Slot) : Instr := .core (.clz d a)
+@[inline] abbrev ctz (d a : Slot) : Instr := .core (.ctz d a)
+@[inline] abbrev cpop (d a : Slot) : Instr := .core (.cpop d a)
+@[inline] abbrev rev8 (d a : Slot) : Instr := .core (.rev8 d a)
+@[inline] abbrev udivt (d a b : Slot) : Instr := .core (.udivt d a b)
+@[inline] abbrev uremt (d a b : Slot) : Instr := .core (.uremt d a b)
+@[inline] abbrev sdivt (d a b : Slot) (w : Width) : Instr := .core (.sdivt d a b w)
+@[inline] abbrev sremt (d a b : Slot) (w : Width) : Instr := .core (.sremt d a b w)
+@[inline] abbrev udivz (d a b : Slot) : Instr := .core (.udivz d a b)
+@[inline] abbrev sdivz (d a b : Slot) (w : Width) : Instr := .core (.sdivz d a b w)
+@[inline] abbrev lbu (d base : Slot) (disp : UInt64) : Instr := .core (.lbu d base disp)
+@[inline] abbrev lhu (d base : Slot) (disp : UInt64) : Instr := .core (.lhu d base disp)
+@[inline] abbrev lwu (d base : Slot) (disp : UInt64) : Instr := .core (.lwu d base disp)
+@[inline] abbrev ld (d base : Slot) (disp : UInt64) : Instr := .core (.ld d base disp)
+@[inline] abbrev sb (v base : Slot) (disp : UInt64) : Instr := .core (.sb v base disp)
+@[inline] abbrev sh (v base : Slot) (disp : UInt64) : Instr := .core (.sh v base disp)
+@[inline] abbrev sw (v base : Slot) (disp : UInt64) : Instr := .core (.sw v base disp)
+@[inline] abbrev sd (v base : Slot) (disp : UInt64) : Instr := .core (.sd v base disp)
+@[inline] abbrev jmp (tgt : UInt32) : Instr := .core (.jmp tgt)
+@[inline] abbrev beqz (c : Slot) (tgt : UInt32) : Instr := .core (.beqz c tgt)
+@[inline] abbrev bnez (c : Slot) (tgt : UInt32) : Instr := .core (.bnez c tgt)
+@[inline] abbrev beq (a b : Slot) (tgt : UInt32) : Instr := .core (.beq a b tgt)
+@[inline] abbrev bne (a b : Slot) (tgt : UInt32) : Instr := .core (.bne a b tgt)
+@[inline] abbrev bltu (a b : Slot) (tgt : UInt32) : Instr := .core (.bltu a b tgt)
+@[inline] abbrev bgeu (a b : Slot) (tgt : UInt32) : Instr := .core (.bgeu a b tgt)
+@[inline] abbrev select (d c a b : Slot) : Instr := .core (.select d c a b)
+@[inline] abbrev addc (dsum dcout a b c : Slot) : Instr := .core (.addc dsum dcout a b c)
+@[inline] abbrev subb (ddiff dbout a b c : Slot) : Instr := .core (.subb ddiff dbout a b c)
+@[inline] abbrev umulw (dlo dhi a b : Slot) : Instr := .core (.umulw dlo dhi a b)
+@[inline] abbrev bcall (fn : UInt32) (argBase retBase : Slot) : Instr :=
+  .core (.bcall fn argBase retBase)
+@[inline] abbrev bret (resBase : Slot) : Instr := .core (.bret resBase)
+@[inline] abbrev trap : Instr := .core .trap
+
+end Instr
+
+/-! ## Unified Program Container (`A3` / `A6`) -/
 
 /-- Compiled RB64 program container (append-only for future extensions). -/
 structure Prog where
   code : Array Instr
   fns : Array FnInfo
   fnNames : Array String
-  deriving DecidableEq, Repr, Inhabited
+  deriving BEq, Inhabited
 
 /-- Look up a function index by symbol name. -/
 def Prog.findFn (P : Prog) (name : String) : Option Nat :=
   P.fnNames.findIdx? (· == name)
 
-/-- Check that a PC target `tgt` falls within `caller`'s code range. -/
-def tgtInRange (caller : FnInfo) (tgt : UInt32) : Bool :=
-  caller.entry.toNat ≤ tgt.toNat &&
-    tgt.toNat < caller.entry.toNat + caller.codeLen.toNat
+/-! ## Strict 2-Level Structural Helpers (`tgt?`, `isTerminator`, `wf`, `canon`) -/
+
+/-- Extract the branch target `UInt32` of a `FbrOp` (always `some`). -/
+def FbrOp.tgt? : FbrOp → Option UInt32
+  | .jeqi _ _ tgt | .jnei _ _ tgt | .jtst _ _ tgt | .jntst _ _ tgt
+  | .jvgt _ _ tgt | .jvge _ _ tgt | .jsgt8 _ tgt | .jslt8 _ tgt
+  | .incjlt _ _ tgt => some tgt
 
 /-- Extract the branch target `UInt32` of `ins`, if `ins` is a jump or conditional branch. -/
 def Instr.tgt? : Instr → Option UInt32
-  | .jmp tgt | .beqz _ tgt | .bnez _ tgt
-  | .beq _ _ tgt | .bne _ _ tgt
-  | .bltu _ _ tgt | .bgeu _ _ tgt => some tgt
-  | _ => none
+  | .core i => i.tgt?
+  | .opt _ => none
+  | .amode _ => none
+  | .fbr i => i.tgt?
 
 /-- Instructions that never fall through sequentially to `pc + 1`. -/
 def Instr.isTerminator : Instr → Bool
-  | .jmp _ | .bret _ | .trap => true
-  | _ => false
+  | .core i => i.isTerminator
+  | .opt _ => false
+  | .amode _ => false
+  | .fbr _ => false
 
-/-- Check slot and scalar-field well-formedness for one `RB64.Instr` inside `caller`. -/
-def Instr.wf (fns : Array FnInfo) (caller : FnInfo) (ins : Instr) : Bool :=
+/-- Check slot and scalar-field well-formedness for one `OptOp` inside `caller`. -/
+def OptOp.wf (caller : FnInfo) (ins : OptOp) : Bool :=
+  let ns := caller.numSlots.toNat
+  let ok2 (a b : Slot) := a.toNat < ns && b.toNat < ns
+  let ok3 (a b c : Slot) := a.toNat < ns && b.toNat < ns && c.toNat < ns
+  match ins with
+  | .cmp o d a b _ => ok3 d a b && o.toNat < 10
+  | .cmpi o d a _ _ => ok2 d a && o.toNat < 10
+  | .muli d a _ | .mulizw d a _ | .subi d a _ | .subizw d a _ | .negzw d a => ok2 d a
+  | .clzw d a sh | .bswapw d a sh => ok2 d a && sh.toNat < 64
+  | .ctzw d a n => ok2 d a && 1 ≤ n.toNat && n.toNat ≤ 64
+
+/-- Check slot bounds for one `AmodeOp` inside `caller`. -/
+def AmodeOp.wf (caller : FnInfo) (ins : AmodeOp) : Bool :=
+  let ns := caller.numSlots.toNat
+  let ok3 (a b c : Slot) := a.toNat < ns && b.toNat < ns && c.toNat < ns
+  match ins with
+  | .ld1x d b i _ | .st1x d b i _
+  | .ld4x d b i _ | .st4x d b i _
+  | .ld8x d b i _ | .st8x d b i _ => ok3 d b i
+
+/-- Check slot and target bounds for one `FbrOp` inside `caller`. -/
+def FbrOp.wf (caller : FnInfo) (ins : FbrOp) : Bool :=
   let ns := caller.numSlots.toNat
   let ok1 (a : Slot) := a.toNat < ns
   let ok2 (a b : Slot) := a.toNat < ns && b.toNat < ns
-  let ok3 (a b c : Slot) := a.toNat < ns && b.toNat < ns && c.toNat < ns
-  let ok4 (a b c d : Slot) := ok3 a b c && d.toNat < ns
-  let ok5 (a b c d e : Slot) := ok4 a b c d && e.toNat < ns
   match ins with
-  | .add d a b | .sub d a b | .and d a b | .or d a b | .xor d a b
-  | .sll d a b | .srl d a b | .sra d a b | .mul d a b | .rol d a b | .ror d a b
-  | .slt d a b | .sltu d a b | .seq d a b | .sne d a b
-  | .addzw d a b | .subzw d a b | .mulzw d a b | .sllzw d a b | .srazw d a b | .srlzw d a b
-  | .udivt d a b | .uremt d a b | .udivz d a b
-  | .sdivt d a b _ | .sremt d a b _ | .sdivz d a b _ =>
-    ok3 d a b
-  | .addi d a _ | .andi d a _ | .ori d a _ | .xori d a _
-  | .slti d a _ | .sltiu d a _ | .addizw d a _
-  | .mov d a | .neg d a | .not d a
-  | .sextb d a | .sexth d a | .sextw d a | .zexth d a | .zextw d a
-  | .clz d a | .ctz d a | .cpop d a | .rev8 d a
-  | .lbu d a _ | .lwu d a _ | .ld d a _
-  | .sb d a _ | .sw d a _ | .sd d a _ =>
-    ok2 d a
-  | .lhu d a disp | .sh d a disp =>
-    ok2 d a && disp == 0
-  | .slli d a amt | .srli d a amt | .srai d a amt | .rori d a amt =>
-    ok2 d a && amt.toNat < 64
-  | .sllizw d a amt | .sraiw d a amt =>
-    ok2 d a && amt.toNat < 32
-  | .movi d _ =>
-    ok1 d
-  | .jmp tgt =>
-    tgtInRange caller tgt
-  | .beqz c tgt | .bnez c tgt =>
-    ok1 c && tgtInRange caller tgt
-  | .beq a b tgt | .bne a b tgt
-  | .bltu a b tgt | .bgeu a b tgt =>
-    ok2 a b && tgtInRange caller tgt
-  | .select d c a b | .umulw d c a b =>
-    ok4 d c a b
-  | .addc d0 d1 a b c | .subb d0 d1 a b c =>
-    ok5 d0 d1 a b c
-  | .bcall fnIdx argBase retBase =>
-    match fns[fnIdx.toNat]? with
-    | none => false
-    | some callee =>
-      argBase.toNat + callee.arity.toNat ≤ ns &&
-        retBase.toNat + callee.retCount.toNat ≤ ns
-  | .bret resBase =>
-    resBase.toNat + caller.retCount.toNat ≤ ns
-  | .trap => true
+  | .jeqi a _ tgt | .jnei a _ tgt | .jtst a _ tgt | .jntst a _ tgt
+  | .jsgt8 a tgt | .jslt8 a tgt => ok1 a && tgtInRange caller tgt
+  | .jvgt a b tgt | .jvge a b tgt | .incjlt a b tgt => ok2 a b && tgtInRange caller tgt
+
+/-- Check slot and scalar-field well-formedness for one `RB64.Instr` inside `caller`
+(strict 4-arm outer dispatch). -/
+def Instr.wf (fns : Array FnInfo) (caller : FnInfo) : Instr → Bool
+  | .core i => i.wf fns caller
+  | .opt i => i.wf caller
+  | .amode i => i.wf caller
+  | .fbr i => i.wf caller
+
+/-- Canonical-form predicate for `OptOp` enforcing disjoint shift/width bounds (`A3`). -/
+def OptOp.canon : OptOp → Bool
+  | .cmp o _ _ _ _ | .cmpi o _ _ _ _ => o.toNat < 10
+  | .muli _ _ _ | .mulizw _ _ _ | .subi _ _ _ | .subizw _ _ _ | .negzw _ _ => true
+  | .clzw _ _ sh | .bswapw _ _ sh => 0 < sh.toNat && sh.toNat < 64
+  | .ctzw _ _ n => 1 ≤ n.toNat && n.toNat < 64
+
+/-- Canonical-form predicate for `AmodeOp` (all 6 scaled/indexed forms are canonical). -/
+def AmodeOp.canon : AmodeOp → Bool
+  | .ld1x _ _ _ _ | .st1x _ _ _ _
+  | .ld4x _ _ _ _ | .st4x _ _ _ _
+  | .ld8x _ _ _ _ | .st8x _ _ _ _ => true
+
+/-- Canonical-form predicate for `FbrOp` (`A3`: rejects `jeqi _ 0 _` which collides with `beqz`,
+while allowing `jnei _ 0 _` which is distinct from `bnez` and required by `Pack64NatGcd`). -/
+def FbrOp.canon : FbrOp → Bool
+  | .jeqi _ imm _ => imm != 0
+  | .jnei _ _ _ | .jtst _ _ _ | .jntst _ _ _
+  | .jvgt _ _ _ | .jvge _ _ _ | .jsgt8 _ _ | .jslt8 _ _ | .incjlt _ _ _ => true
+
+/-- Single canonical-form predicate on `RB64.Instr` (`A1`–`A3`, strict 4-arm outer dispatch). -/
+def Instr.canon : Instr → Bool
+  | .core i => i.canon
+  | .opt i => i.canon
+  | .amode i => i.canon
+  | .fbr i => i.canon
+
+/-- Check that every instruction in `P` is in canonical form (`Instr.canon`). -/
+def Prog.canon (P : Prog) : Bool :=
+  P.code.all Instr.canon
 
 /-- Check that every instruction in `[start, start + count)` is well-formed for `caller`. -/
 def wfRange (code : Array Instr) (fns : Array FnInfo) (caller : FnInfo)

@@ -89,8 +89,25 @@ theorem allWf_cons {fns : Array RB64.FnInfo} {caller : RB64.FnInfo}
 /-! ## 2. Slot-Bound Arithmetic & Single-Instruction Helpers -/
 
 local macro "rb64_wf_close" : tactic =>
-  `(tactic| (dsimp only [RB64.Instr.wf]; simp only [Bool.and_eq_true, decide_eq_true_eq,
-    beq_self_eq_true, Bool.and_true, beq_iff_eq]; omega))
+  `(tactic| (dsimp only [RB64.Instr.wf, RB64.CoreOp.wf, RB64.OptOp.wf, RB64.AmodeOp.wf,
+    RB64.FbrOp.wf]; simp only [Bool.and_eq_true, decide_eq_true_eq,
+    beq_self_eq_true, Bool.and_true, beq_iff_eq]; try omega; try decide))
+
+private theorem mkAddI64_wf {fns : Array RB64.FnInfo} {caller : RB64.FnInfo}
+    {d a : Slot} (imm : UInt64)
+    (hd : d.toNat < caller.numSlots.toNat) (ha : a.toNat < caller.numSlots.toNat) :
+    (QbeToRB64.mkAddI64 d a imm).wf fns caller = true := by
+  dsimp only [QbeToRB64.mkAddI64]
+  split
+  · rb64_wf_close
+  · split <;> rb64_wf_close
+
+private theorem mkXorI_wf {fns : Array RB64.FnInfo} {caller : RB64.FnInfo}
+    {d a : Slot} (imm : UInt64)
+    (hd : d.toNat < caller.numSlots.toNat) (ha : a.toNat < caller.numSlots.toNat) :
+    (QbeToRB64.mkXorI d a imm).wf fns caller = true := by
+  dsimp only [QbeToRB64.mkXorI]
+  split <;> rb64_wf_close
 
 private theorem slotOf_lt_ns {depth i ns : Nat} (hi : i < depth) (hdp : depth ≤ ns)
     (h65 : ns < 65536) : (slotOf depth i).toNat < ns := by
@@ -204,8 +221,11 @@ private theorem emitSubW_wf {fns : Array RB64.FnInfo} {caller : RB64.FnInfo}
       cases is32 <;> dsimp only [QbeToRB64.emitSubW] <;>
         exact allWf_singleton (by simp only [Bool.false_eq_true, ↓reduceIte]; rb64_wf_close)
     | imm c =>
-      cases is32 <;> dsimp only [QbeToRB64.emitSubW] <;>
-        exact allWf_singleton (by simp only [Bool.false_eq_true, ↓reduceIte]; rb64_wf_close)
+      cases is32
+      · dsimp only [QbeToRB64.emitSubW]
+        exact allWf_singleton (mkAddI64_wf _ hdl hi)
+      · dsimp only [QbeToRB64.emitSubW]
+        exact allWf_singleton (by simp only [↓reduceIte]; rb64_wf_close)
   | imm c1 =>
     cases b with
     | var j =>
@@ -216,9 +236,12 @@ private theorem emitSubW_wf {fns : Array RB64.FnInfo} {caller : RB64.FnInfo}
       · cases is32 <;> exact allWf_cons (by rb64_wf_close)
           (allWf_singleton (by simp only [Bool.false_eq_true, ↓reduceIte]; rb64_wf_close))
     | imm c2 =>
-      cases is32 <;> dsimp only [QbeToRB64.emitSubW] <;>
+      cases is32
+      · dsimp only [QbeToRB64.emitSubW]
+        exact allWf_cons (by rb64_wf_close) (allWf_singleton (mkAddI64_wf _ hdl hdl))
+      · dsimp only [QbeToRB64.emitSubW]
         exact allWf_cons (by rb64_wf_close)
-          (allWf_singleton (by simp only [Bool.false_eq_true, ↓reduceIte]; rb64_wf_close))
+          (allWf_singleton (by simp only [↓reduceIte]; rb64_wf_close))
 
 private theorem emitShiftFixed_wf {fns : Array RB64.FnInfo} {caller : RB64.FnInfo}
     (h65 : caller.numSlots.toNat < 65536)
@@ -354,7 +377,6 @@ private theorem emitMaskTo_wf {fns : Array RB64.FnInfo} {caller : RB64.FnInfo}
   dsimp only [QbeToRB64.emitMaskTo]
   split; · exact allWf_nil
   split; · exact allWf_singleton (by rb64_wf_close)
-  split; · exact allWf_singleton (by rb64_wf_close)
   exact allWf_singleton (by rb64_wf_close)
 
 private theorem emitSignedDiv_wf {fns : Array RB64.FnInfo} {caller : RB64.FnInfo}
@@ -399,58 +421,52 @@ private theorem emitCmpRI_wf {fns : Array RB64.FnInfo} {caller : RB64.FnInfo}
     (hsa : sa.toNat < caller.numSlots.toNat) (hd : depth + 1 ≤ caller.numSlots.toNat) :
     AllWf fns caller (QbeToRB64.emitCmpRI depth o w sa rawImm) := by
   have hdl := u16_lt (by omega : depth < caller.numSlots.toNat) h65
+  have h0 : (0 : UInt8).toNat < 10 := by decide
+  have h1 : (1 : UInt8).toNat < 10 := by decide
+  have h2 : (2 : UInt8).toNat < 10 := by decide
+  have h5 : (5 : UInt8).toNat < 10 := by decide
+  have h6 : (6 : UInt8).toNat < 10 := by decide
+  have h9 : (9 : UInt8).toNat < 10 := by decide
   dsimp only [QbeToRB64.emitCmpRI]
   split
   · cases o with
-    | eq =>
-      dsimp only; split
-      · exact allWf_singleton (by rb64_wf_close)
-      · exact allWf_cons (by rb64_wf_close) (allWf_singleton (by rb64_wf_close))
+    | eq => exact allWf_singleton (by rb64_wf_close)
     | ne =>
       dsimp only; split
+      · exact allWf_singleton (by rb64_wf_close)
       · exact allWf_cons (by rb64_wf_close) (allWf_singleton (by rb64_wf_close))
-      · exact allWf_cons (by rb64_wf_close) (allWf_singleton (by rb64_wf_close))
-    | ult => exact allWf_singleton (by rb64_wf_close)
-    | ule =>
+    | ult =>
+      dsimp only; split <;> exact allWf_singleton (by rb64_wf_close)
+    | ule | ugt | uge =>
       dsimp only; split
       · exact allWf_singleton (by rb64_wf_close)
-      · exact allWf_singleton (by rb64_wf_close)
-    | ugt =>
-      dsimp only; split
-      · exact allWf_singleton (by rb64_wf_close)
-      · exact allWf_cons (by rb64_wf_close) (allWf_singleton (by rb64_wf_close))
-    | uge =>
-      dsimp only; split
-      · exact allWf_singleton (by rb64_wf_close)
-      · exact allWf_cons (by rb64_wf_close) (allWf_singleton (by rb64_wf_close))
+      · split <;> exact allWf_singleton (by rb64_wf_close)
     | _ => exact allWf_singleton rfl
   · by_cases hw0 : w = 0
     · subst hw0; simp only [beq_self_eq_true, ↓reduceIte]
       exact allWf_singleton (by rb64_wf_close)
     · have hne0 : (w == 0) = false := beq_false_of_ne hw0
       simp only [hne0, Bool.false_eq_true, ↓reduceIte]
-      have hsext := emitSextFixed_wf (fns := fns) (caller := caller) (UInt16.ofNat depth) sa w
-        (Nat.pos_of_ne_zero hw0) hw64 hdl hsa
-      rcases hs : QbeToRB64.emitSextFixed (UInt16.ofNat depth) sa w with ⟨pre, ta⟩
-      rw [hs] at hsext
-      have hta := hsext.2
-      cases o with
-      | slt => exact allWf_append hsext.1 (allWf_singleton (by rb64_wf_close))
-      | sle =>
-        dsimp only; split
-        · exact allWf_singleton (by rb64_wf_close)
-        · exact allWf_append hsext.1 (allWf_singleton (by rb64_wf_close))
-      | sgt =>
-        dsimp only; split
-        · exact allWf_singleton (by rb64_wf_close)
-        · exact allWf_append hsext.1
-            (allWf_cons (by rb64_wf_close) (allWf_singleton (by rb64_wf_close)))
-      | sge =>
-        dsimp only; split
-        · exact allWf_singleton (by rb64_wf_close)
-        · exact allWf_append hsext.1
-            (allWf_cons (by rb64_wf_close) (allWf_singleton (by rb64_wf_close)))
-      | _ => exact allWf_singleton rfl
+      cases QbeToRB64.widthOfNat? w with
+      | some bw =>
+        cases o with
+        | slt => exact allWf_singleton (by rb64_wf_close)
+        | sge | sle | sgt =>
+          dsimp only; split <;> exact allWf_singleton (by rb64_wf_close)
+        | _ => exact allWf_singleton rfl
+      | none =>
+        have hsext := emitSextFixed_wf (fns := fns) (caller := caller) (UInt16.ofNat depth) sa w
+          (Nat.pos_of_ne_zero hw0) hw64 hdl hsa
+        rcases hs : QbeToRB64.emitSextFixed (UInt16.ofNat depth) sa w with ⟨pre, ta⟩
+        rw [hs] at hsext
+        have hta := hsext.2
+        cases o with
+        | slt | sge => exact allWf_append hsext.1 (allWf_singleton (by rb64_wf_close))
+        | sle | sgt =>
+          dsimp only; split
+          · exact allWf_singleton (by rb64_wf_close)
+          · exact allWf_append hsext.1 (allWf_singleton (by rb64_wf_close))
+        | _ => exact allWf_singleton rfl
 
 private theorem emitCmpRR_wf {fns : Array RB64.FnInfo} {caller : RB64.FnInfo}
     (h65 : caller.numSlots.toNat < 65536)
@@ -459,15 +475,16 @@ private theorem emitCmpRR_wf {fns : Array RB64.FnInfo} {caller : RB64.FnInfo}
     (hd : depth + 2 ≤ caller.numSlots.toNat) :
     AllWf fns caller (QbeToRB64.emitCmpRR depth o w sa sb) := by
   have hdl := u16_lt (by omega : depth < caller.numSlots.toNat) h65
+  have h0 : (0 : UInt8).toNat < 10 := by decide
+  have h1 : (1 : UInt8).toNat < 10 := by decide
+  have h2 : (2 : UInt8).toNat < 10 := by decide
+  have h5 : (5 : UInt8).toNat < 10 := by decide
+  have h6 : (6 : UInt8).toNat < 10 := by decide
+  have h9 : (9 : UInt8).toNat < 10 := by decide
   dsimp only [QbeToRB64.emitCmpRR]
   split
   · cases o with
-    | eq => exact allWf_singleton (by rb64_wf_close)
-    | ne => exact allWf_singleton (by rb64_wf_close)
-    | ult => exact allWf_singleton (by rb64_wf_close)
-    | ugt => exact allWf_singleton (by rb64_wf_close)
-    | uge => exact allWf_cons (by rb64_wf_close) (allWf_singleton (by rb64_wf_close))
-    | ule => exact allWf_cons (by rb64_wf_close) (allWf_singleton (by rb64_wf_close))
+    | eq | ne | ult | ugt | uge | ule => exact allWf_singleton (by rb64_wf_close)
     | _ => exact allWf_singleton rfl
   · by_cases hw0 : w = 0
     · subst hw0; simp only [beq_self_eq_true, ↓reduceIte]
@@ -485,10 +502,7 @@ private theorem emitCmpRR_wf {fns : Array RB64.FnInfo} {caller : RB64.FnInfo}
       have hta := hs1.2; have htb := hs2.2
       refine allWf_append (allWf_append hs1.1 hs2.1) ?_
       cases o with
-      | slt => exact allWf_singleton (by rb64_wf_close)
-      | sgt => exact allWf_singleton (by rb64_wf_close)
-      | sge => exact allWf_cons (by rb64_wf_close) (allWf_singleton (by rb64_wf_close))
-      | sle => exact allWf_cons (by rb64_wf_close) (allWf_singleton (by rb64_wf_close))
+      | slt | sgt | sge | sle => exact allWf_singleton (by rb64_wf_close)
       | _ => exact allWf_singleton rfl
 
 private theorem emitCmp_wf {fns : Array RB64.FnInfo} {caller : RB64.FnInfo}
@@ -852,9 +866,8 @@ private theorem emitOp_wf_wide (fns : Array RB64.FnInfo) (caller : RB64.FnInfo)
         have hm := materializeArg_wf (fns := fns) h65 depth (depth + 2) c0 hc0 (by omega) (by omega)
         rcases h1 : QbeToRB64.materializeArg depth (depth + 2) c0 with ⟨pre, sc, _⟩
         rw [h1] at hm; have hsc := hm.2.1
-        exact allWf_append hm.1
-          (allWf_cons (by rb64_wf_close) (allWf_cons (by rb64_wf_close)
-            (allWf_singleton (by rb64_wf_close))))
+        have h1lt : (1 : UInt8).toNat < 10 := by decide
+        exact allWf_append hm.1 (allWf_cons (by rb64_wf_close) (allWf_singleton (by rb64_wf_close)))
       · have hne0 : (n == 0) = false := beq_false_of_ne hn0
         simp only [hne0, Bool.false_eq_true, ↓reduceIte]
         have hm0 := materializeArg_wf (fns := fns) h65 depth (depth + 2) a ha (by omega) (by omega)
@@ -868,10 +881,11 @@ private theorem emitOp_wf_wide (fns : Array RB64.FnInfo) (caller : RB64.FnInfo)
         rw [e2] at hm2
         have hsa := hm0.2.1; have hsb := hm1.2.1; have hsc := hm2.2.1
         have hnlt := u8_lt_64 (by omega : n < 64)
+        have h1lt : (1 : UInt8).toNat < 10 := by decide
         exact allWf_append (allWf_append (allWf_append hm0.1 hm1.1) hm2.1)
           (allWf_cons (by rb64_wf_close) (allWf_cons (by rb64_wf_close)
             (allWf_cons (by rb64_wf_close) (allWf_cons (by rb64_wf_close)
-              (allWf_cons (by rb64_wf_close) (allWf_singleton (by rb64_wf_close)))))))
+              (allWf_singleton (by rb64_wf_close))))))
   | subb n =>
     rcases args with ⟨a, b, c0, ⟨⟩⟩; rcases hin with ⟨ha, hb, hc0, _⟩
     dsimp only [opReqSlotsNorm] at hreq
@@ -889,9 +903,8 @@ private theorem emitOp_wf_wide (fns : Array RB64.FnInfo) (caller : RB64.FnInfo)
         have hm := materializeArg_wf (fns := fns) h65 depth (depth + 2) c0 hc0 (by omega) (by omega)
         rcases h1 : QbeToRB64.materializeArg depth (depth + 2) c0 with ⟨pre, sc, _⟩
         rw [h1] at hm; have hsc := hm.2.1
-        exact allWf_append hm.1
-          (allWf_cons (by rb64_wf_close) (allWf_cons (by rb64_wf_close)
-            (allWf_singleton (by rb64_wf_close))))
+        have h1lt : (1 : UInt8).toNat < 10 := by decide
+        exact allWf_append hm.1 (allWf_cons (by rb64_wf_close) (allWf_singleton (by rb64_wf_close)))
       · have hne0 : (n == 0) = false := beq_false_of_ne hn0
         simp only [hne0, Bool.false_eq_true, ↓reduceIte]
         exact allWf_append (emitTern2_wf h65 depth a b c0 .subb ha hb hc0 hreq
@@ -1026,13 +1039,13 @@ private theorem emitOp_wf_arith (fns : Array RB64.FnInfo) (caller : RB64.FnInfo)
         (if n == 0 then _ else if n == 64 then _ else if n == 32 then _ else _)
       split; · exact allWf_singleton (by rb64_wf_close)
       split
-      · exact emitBinComm_wf h65 depth a b .add .addi ha hb hreq
-          (fun _ _ _ _ _ _ => by rb64_wf_close) (fun _ _ _ _ _ => by rb64_wf_close)
+      · exact emitBinComm_wf h65 depth a b .add mkAddI64 ha hb hreq
+          (fun _ _ _ _ _ _ => by rb64_wf_close) (fun _ _ imm hd hx => mkAddI64_wf imm hd hx)
       split
       · exact emitBinComm_wf h65 depth a b .addzw .addizw ha hb hreq
           (fun _ _ _ _ _ _ => by rb64_wf_close) (fun _ _ _ _ _ => by rb64_wf_close)
-      exact allWf_append (emitBinComm_wf h65 depth a b .add .addi ha hb hreq
-        (fun _ _ _ _ _ _ => by rb64_wf_close) (fun _ _ _ _ _ => by rb64_wf_close))
+      exact allWf_append (emitBinComm_wf h65 depth a b .add mkAddI64 ha hb hreq
+        (fun _ _ _ _ _ _ => by rb64_wf_close) (fun _ _ imm hd hx => mkAddI64_wf imm hd hx))
         (allWf_singleton (by rb64_wf_close))
     | float _ | pair _ _ => dsimp only [opCodeFiSupported, tyFiSupported] at hsup; cases hsup
   | sub t =>
@@ -1105,8 +1118,8 @@ private theorem emitOp_wf_arith (fns : Array RB64.FnInfo) (caller : RB64.FnInfo)
     rcases args with ⟨a, b, ⟨⟩⟩; rcases hin with ⟨ha, hb, _⟩
     cases t with
     | bool | bits _ =>
-      exact emitBinComm_wf h65 depth a b .xor .xori ha hb hreq
-        (fun _ _ _ _ _ _ => by rb64_wf_close) (fun _ _ _ _ _ => by rb64_wf_close)
+      exact emitBinComm_wf h65 depth a b .xor mkXorI ha hb hreq
+        (fun _ _ _ _ _ _ => by rb64_wf_close) (fun _ _ imm hd hx => mkXorI_wf imm hd hx)
     | float _ | pair _ _ => dsimp only [opCodeFiSupported, tyFiSupported] at hsup; cases hsup
   | not t =>
     dsimp only [opReqSlotsNorm] at hreq
@@ -1155,30 +1168,40 @@ private theorem emitOp_wf_bitCastDiv (fns : Array RB64.FnInfo) (caller : RB64.Fn
         simp only [hne0, Bool.false_eq_true, ↓reduceIte]
         split; · exact emitUnary_wf h65 depth a .rev8 ha hreq (fun _ _ _ _ => by rb64_wf_close)
         have hsh := u8_lt_64 (by omega : 64 - n < 64)
-        exact allWf_append
-          (emitUnary_wf h65 depth a .rev8 ha hreq (fun _ _ _ _ => by rb64_wf_close))
-          (allWf_singleton (by rb64_wf_close))
+        exact emitUnary_wf h65 depth a (fun dst sa => .opt (.bswapw dst sa (UInt8.ofNat (64 - n))))
+          ha hreq (fun _ _ _ _ => by rb64_wf_close)
     | bool | float _ | pair _ _ => exact allWf_singleton rfl
   | clz n =>
     dsimp only [opReqSlotsNorm] at hreq
+    dsimp only [opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
     rcases args with ⟨a, ⟨⟩⟩; rcases hin with ⟨ha, _⟩
     have hdl := u16_lt (by omega : depth < caller.numSlots.toNat) h65
     change AllWf fns caller (if n == 0 then _ else if n == 64 then _ else _)
-    split; · exact allWf_singleton (by rb64_wf_close)
-    split; · exact emitUnary_wf h65 depth a .clz ha hreq (fun _ _ _ _ => by rb64_wf_close)
-    exact allWf_append (emitUnary_wf h65 depth a .clz ha hreq (fun _ _ _ _ => by rb64_wf_close))
-      (allWf_singleton (by rb64_wf_close))
+    by_cases hn0 : n = 0
+    · subst hn0; simp only [beq_self_eq_true, ↓reduceIte]
+      exact allWf_singleton (by rb64_wf_close)
+    · have hne0 : (n == 0) = false := beq_false_of_ne hn0
+      simp only [hne0, Bool.false_eq_true, ↓reduceIte]
+      split; · exact emitUnary_wf h65 depth a .clz ha hreq (fun _ _ _ _ => by rb64_wf_close)
+      have hsh := u8_lt_64 (by omega : 64 - n < 64)
+      exact emitUnary_wf h65 depth a (fun dst sa => .opt (.clzw dst sa (UInt8.ofNat (64 - n))))
+        ha hreq (fun _ _ _ _ => by rb64_wf_close)
   | ctz n =>
     dsimp only [opReqSlotsNorm] at hreq
+    dsimp only [opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
     rcases args with ⟨a, ⟨⟩⟩; rcases hin with ⟨ha, _⟩
     have hdl := u16_lt (by omega : depth < caller.numSlots.toNat) h65
     change AllWf fns caller (if n == 0 then _ else if n == 64 then _ else _)
-    split; · exact allWf_singleton (by rb64_wf_close)
-    split; · exact emitUnary_wf h65 depth a .ctz ha hreq (fun _ _ _ _ => by rb64_wf_close)
-    have hm := materializeArg_wf (fns := fns) h65 depth depth a ha (by omega) (by omega)
-    rcases h1 : QbeToRB64.materializeArg depth depth a with ⟨pre, sa, _⟩
-    rw [h1] at hm; have hsa := hm.2.1
-    exact allWf_append hm.1 (allWf_cons (by rb64_wf_close) (allWf_singleton (by rb64_wf_close)))
+    by_cases hn0 : n = 0
+    · subst hn0; simp only [beq_self_eq_true, ↓reduceIte]
+      exact allWf_singleton (by rb64_wf_close)
+    · have hne0 : (n == 0) = false := beq_false_of_ne hn0
+      simp only [hne0, Bool.false_eq_true, ↓reduceIte]
+      split; · exact emitUnary_wf h65 depth a .ctz ha hreq (fun _ _ _ _ => by rb64_wf_close)
+      have hnb : (UInt8.ofNat n).toNat = n := by
+        rw [UInt8.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+      exact emitUnary_wf h65 depth a (fun dst sa => .opt (.ctzw dst sa (UInt8.ofNat n)))
+        ha hreq (fun _ _ _ _ => by rb64_wf_close)
   | popcnt n =>
     dsimp only [opReqSlotsNorm] at hreq
     rcases args with ⟨a, ⟨⟩⟩; rcases hin with ⟨ha, _⟩
@@ -1219,12 +1242,11 @@ private theorem emitOp_wf_bitCastDiv (fns : Array RB64.FnInfo) (caller : RB64.Fn
     have hdl := u16_lt (by omega : depth < caller.numSlots.toNat) h65
     change AllWf fns caller
       (if !(n ≤ m) then _ else if n == 0 then _ else if n == m || n == 64 then _
-      else if n == 32 then _ else if n == 16 then _ else _)
+      else if n == 32 then _ else _)
     split; · exact allWf_singleton rfl
     split; · exact allWf_singleton (by rb64_wf_close)
     split; · exact emitMoveArg_wf h65 depth a ha hreq
     split; · exact emitUnary_wf h65 depth a .zextw ha hreq (fun _ _ _ _ => by rb64_wf_close)
-    split; · exact emitUnary_wf h65 depth a .zexth ha hreq (fun _ _ _ _ => by rb64_wf_close)
     exact emitUnary_wf h65 depth a (fun dst sa => .andi dst sa (widthMask n)) ha hreq
       (fun _ _ _ _ => by rb64_wf_close)
   | ofBool n =>
@@ -1450,8 +1472,8 @@ theorem emitRet_wf (fns : Array RB64.FnInfo) (caller : RB64.FnInfo)
   | nil =>
     rcases vs with ⟨⟩
     exact allWf_singleton (by
-      dsimp only [RB64.Instr.wf]; simp only [hrc, List.length_nil, UInt16.toNat_zero,
-        decide_eq_true_eq]; omega)
+      dsimp only [RB64.Instr.wf, RB64.CoreOp.wf]; simp only [hrc, List.length_nil,
+        UInt16.toNat_zero, decide_eq_true_eq]; omega)
   | cons r0 rs0 =>
     rcases vs with ⟨a0, as0⟩
     cases rs0 with
@@ -1461,20 +1483,22 @@ theorem emitRet_wf (fns : Array RB64.FnInfo) (caller : RB64.FnInfo)
       | var i =>
         have hi := slotOf_lt_ns hvs.1 (by omega : depth ≤ caller.numSlots.toNat) h65
         exact allWf_singleton (by
-          dsimp only [RB64.Instr.wf]; simp only [hrc, List.length_singleton,
+          dsimp only [RB64.Instr.wf, RB64.CoreOp.wf]; simp only [hrc, List.length_singleton,
             decide_eq_true_eq]; omega)
       | imm c =>
         have hpre := emitArgsTo_wf fns caller h65 depth depth (ts := [r0]) (.imm c, ())
           hvs (by omega) hd
         have hdl := u16_toNat_ofNat_lt (by omega : depth < 65536)
         exact allWf_append hpre (allWf_singleton (by
-          dsimp only [RB64.Instr.wf]; simp only [hrc, hdl, decide_eq_true_eq]; omega))
+          dsimp only [RB64.Instr.wf, RB64.CoreOp.wf]
+          simp only [hrc, hdl, decide_eq_true_eq]; omega))
     | cons r1 rs1 =>
       have hpre := emitArgsTo_wf fns caller h65 depth depth (ts := r0 :: r1 :: rs1)
         (a0, as0) hvs (by omega) hd
       have hdl := u16_toNat_ofNat_lt (by omega : depth < 65536)
       exact allWf_append hpre (allWf_singleton (by
-        dsimp only [RB64.Instr.wf]; simp only [hrc, hdl, decide_eq_true_eq]; omega))
+        dsimp only [RB64.Instr.wf, RB64.CoreOp.wf]
+        simp only [hrc, hdl, decide_eq_true_eq]; omega))
 
 private theorem collectJumpMoves_bounds {depth : Nat} (hd65 : depth < 65536) :
     {ts : List Ty} → (dstBase : Nat) → (args : Tup (Arg K) ts) →

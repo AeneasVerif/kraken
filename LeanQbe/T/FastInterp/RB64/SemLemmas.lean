@@ -11,14 +11,14 @@ public import LeanQbe.T.FastInterp.AVMFrameLemmas
 /-!
 # Core RB64 Semantic Lemmas (`LeanQbe.T.FastInterp.RB64.SemLemmas`)
 
-Provides foundational `<= std3` structural lemmas for `RB64.Sem` shared by PR1 (`Lower*Lemmas`),
-PR2 (`Op*Lemmas`), and PR3 (`Code/Wf/Rel/Sound*Lemmas`):
+Provides foundational `<= std3` structural lemmas for `RB64.Sem`:
 * `run` composition and fuel monotonicity (`run_add`, `run_done_mono`, `run_trap_mono`)
 * `ReachIn` combinators (`reachIn_zero`, `reachIn_step`, `reachIn_trans`, `reachIn_run_done`)
 * `CodeSliceAt` algebra (`codeSliceAt_append`, `codeSliceAt_getElem?`, `codeSliceAt_cons`)
 * `Prog.wf` / `wfRange` / `Prog.closed` extraction (`prog_wf_fn_props`, `wfRange_getElem`,
   `closed_next_in_range`)
-* Per-instruction `step_of_codeAt_*` unfolding lemmas across all 75 `RB64.Instr` constructors.
+* Per-instruction `step_of_codeAt_*` unfolding lemmas across `CoreOp` and `OptOp` using
+  `dsimp only [step]; rw [h]; rfl` (zero matcher realization in `.olean` per `A8`).
 -/
 
 set_option autoImplicit false
@@ -262,62 +262,62 @@ theorem closed_next_in_range {P : Prog} {fn : FnInfo} {pc : Nat} {ins : Instr}
     rw [← heq, hget] at hclosed
     simp [hnot] at hclosed
 
-/-! ## 4. Single-Step Unfolding Lemmas (`step_of_codeAt_*`) -/
+/-! ## 4. Single-Step Unfolding Lemmas (`step_of_codeAt_*`, zero matcher bloat) -/
 
 theorem step_of_codeAt_none {P : Prog} {s : AVM.State}
     (h : P.code[s.pc]? = none) : step P s = .trap := by
-  simp [step, h]
+  dsimp only [step]; rw [h]
 
 theorem step_of_codeAt_trap {P : Prog} {s : AVM.State}
     (h : P.code[s.pc]? = some .trap) : step P s = .trap := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_mov {P : Prog} {s : AVM.State} {d a : Slot}
     (h : P.code[s.pc]? = some (.mov d a)) :
     step P s = .next { s with
       pc := s.pc + 1
       frame := AVM.frameSet s.frame d (AVM.frameGet s.frame a) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_movi {P : Prog} {s : AVM.State} {d : Slot} {imm : UInt64}
     (h : P.code[s.pc]? = some (.movi d imm)) :
     step P s = .next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame d imm } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_add {P : Prog} {s : AVM.State} {d a b : Slot}
     (h : P.code[s.pc]? = some (.add d a b)) :
     step P s = .next { s with
       pc := s.pc + 1
       frame := AVM.frameSet s.frame d (AVM.frameGet s.frame a + AVM.frameGet s.frame b) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_sub {P : Prog} {s : AVM.State} {d a b : Slot}
     (h : P.code[s.pc]? = some (.sub d a b)) :
     step P s = .next { s with
       pc := s.pc + 1
       frame := AVM.frameSet s.frame d (AVM.frameGet s.frame a - AVM.frameGet s.frame b) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_and {P : Prog} {s : AVM.State} {d a b : Slot}
     (h : P.code[s.pc]? = some (.and d a b)) :
     step P s = .next { s with
       pc := s.pc + 1
       frame := AVM.frameSet s.frame d (AVM.frameGet s.frame a &&& AVM.frameGet s.frame b) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_or {P : Prog} {s : AVM.State} {d a b : Slot}
     (h : P.code[s.pc]? = some (.or d a b)) :
     step P s = .next { s with
       pc := s.pc + 1
       frame := AVM.frameSet s.frame d (AVM.frameGet s.frame a ||| AVM.frameGet s.frame b) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_xor {P : Prog} {s : AVM.State} {d a b : Slot}
     (h : P.code[s.pc]? = some (.xor d a b)) :
     step P s = .next { s with
       pc := s.pc + 1
       frame := AVM.frameSet s.frame d (AVM.frameGet s.frame a ^^^ AVM.frameGet s.frame b) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_sll {P : Prog} {s : AVM.State} {d a b : Slot}
     (h : P.code[s.pc]? = some (.sll d a b)) :
@@ -325,7 +325,7 @@ theorem step_of_codeAt_sll {P : Prog} {s : AVM.State} {d a b : Slot}
       pc := s.pc + 1
       frame := AVM.frameSet s.frame d
         (AVM.frameGet s.frame a <<< (AVM.frameGet s.frame b &&& 63)) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_srl {P : Prog} {s : AVM.State} {d a b : Slot}
     (h : P.code[s.pc]? = some (.srl d a b)) :
@@ -333,7 +333,7 @@ theorem step_of_codeAt_srl {P : Prog} {s : AVM.State} {d a b : Slot}
       pc := s.pc + 1
       frame := AVM.frameSet s.frame d
         (AVM.frameGet s.frame a >>> (AVM.frameGet s.frame b &&& 63)) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_sra {P : Prog} {s : AVM.State} {d a b : Slot}
     (h : P.code[s.pc]? = some (.sra d a b)) :
@@ -341,14 +341,14 @@ theorem step_of_codeAt_sra {P : Prog} {s : AVM.State} {d a b : Slot}
       pc := s.pc + 1
       frame := AVM.frameSet s.frame d
         (evalSra64 (AVM.frameGet s.frame a) (AVM.frameGet s.frame b)) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_mul {P : Prog} {s : AVM.State} {d a b : Slot}
     (h : P.code[s.pc]? = some (.mul d a b)) :
     step P s = .next { s with
       pc := s.pc + 1
       frame := AVM.frameSet s.frame d (AVM.frameGet s.frame a * AVM.frameGet s.frame b) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_rol {P : Prog} {s : AVM.State} {d a b : Slot}
     (h : P.code[s.pc]? = some (.rol d a b)) :
@@ -356,7 +356,7 @@ theorem step_of_codeAt_rol {P : Prog} {s : AVM.State} {d a b : Slot}
       pc := s.pc + 1
       frame := AVM.frameSet s.frame d
         (evalRol64 (AVM.frameGet s.frame a) (AVM.frameGet s.frame b)) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_ror {P : Prog} {s : AVM.State} {d a b : Slot}
     (h : P.code[s.pc]? = some (.ror d a b)) :
@@ -364,40 +364,7 @@ theorem step_of_codeAt_ror {P : Prog} {s : AVM.State} {d a b : Slot}
       pc := s.pc + 1
       frame := AVM.frameSet s.frame d
         (evalRor64 (AVM.frameGet s.frame a) (AVM.frameGet s.frame b)) } := by
-  simp [step, h]
-
-theorem step_of_codeAt_slt {P : Prog} {s : AVM.State} {d a b : Slot}
-    (h : P.code[s.pc]? = some (.slt d a b)) :
-    step P s = .next { s with
-      pc := s.pc + 1
-      frame := AVM.frameSet s.frame d
-        (if (AVM.frameGet s.frame a).toInt64 < (AVM.frameGet s.frame b).toInt64
-         then 1 else 0) } := by
-  simp [step, h]
-
-theorem step_of_codeAt_sltu {P : Prog} {s : AVM.State} {d a b : Slot}
-    (h : P.code[s.pc]? = some (.sltu d a b)) :
-    step P s = .next { s with
-      pc := s.pc + 1
-      frame := AVM.frameSet s.frame d
-        (if AVM.frameGet s.frame a < AVM.frameGet s.frame b then 1 else 0) } := by
-  simp [step, h]
-
-theorem step_of_codeAt_seq {P : Prog} {s : AVM.State} {d a b : Slot}
-    (h : P.code[s.pc]? = some (.seq d a b)) :
-    step P s = .next { s with
-      pc := s.pc + 1
-      frame := AVM.frameSet s.frame d
-        (if AVM.frameGet s.frame a == AVM.frameGet s.frame b then 1 else 0) } := by
-  simp [step, h]
-
-theorem step_of_codeAt_sne {P : Prog} {s : AVM.State} {d a b : Slot}
-    (h : P.code[s.pc]? = some (.sne d a b)) :
-    step P s = .next { s with
-      pc := s.pc + 1
-      frame := AVM.frameSet s.frame d
-        (if AVM.frameGet s.frame a != AVM.frameGet s.frame b then 1 else 0) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_addzw {P : Prog} {s : AVM.State} {d a b : Slot}
     (h : P.code[s.pc]? = some (.addzw d a b)) :
@@ -405,7 +372,7 @@ theorem step_of_codeAt_addzw {P : Prog} {s : AVM.State} {d a b : Slot}
       pc := s.pc + 1
       frame := AVM.frameSet s.frame d
         ((AVM.frameGet s.frame a + AVM.frameGet s.frame b) &&& mask32) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_subzw {P : Prog} {s : AVM.State} {d a b : Slot}
     (h : P.code[s.pc]? = some (.subzw d a b)) :
@@ -413,7 +380,7 @@ theorem step_of_codeAt_subzw {P : Prog} {s : AVM.State} {d a b : Slot}
       pc := s.pc + 1
       frame := AVM.frameSet s.frame d
         ((AVM.frameGet s.frame a - AVM.frameGet s.frame b) &&& mask32) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_mulzw {P : Prog} {s : AVM.State} {d a b : Slot}
     (h : P.code[s.pc]? = some (.mulzw d a b)) :
@@ -421,7 +388,7 @@ theorem step_of_codeAt_mulzw {P : Prog} {s : AVM.State} {d a b : Slot}
       pc := s.pc + 1
       frame := AVM.frameSet s.frame d
         ((AVM.frameGet s.frame a * AVM.frameGet s.frame b) &&& mask32) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_sllzw {P : Prog} {s : AVM.State} {d a b : Slot}
     (h : P.code[s.pc]? = some (.sllzw d a b)) :
@@ -429,7 +396,7 @@ theorem step_of_codeAt_sllzw {P : Prog} {s : AVM.State} {d a b : Slot}
       pc := s.pc + 1
       frame := AVM.frameSet s.frame d
         ((AVM.frameGet s.frame a <<< (AVM.frameGet s.frame b &&& 31)) &&& mask32) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_srazw {P : Prog} {s : AVM.State} {d a b : Slot}
     (h : P.code[s.pc]? = some (.srazw d a b)) :
@@ -437,7 +404,7 @@ theorem step_of_codeAt_srazw {P : Prog} {s : AVM.State} {d a b : Slot}
       pc := s.pc + 1
       frame := AVM.frameSet s.frame d
         (evalSrazw (AVM.frameGet s.frame a) (AVM.frameGet s.frame b)) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_srlzw {P : Prog} {s : AVM.State} {d a b : Slot}
     (h : P.code[s.pc]? = some (.srlzw d a b)) :
@@ -445,53 +412,38 @@ theorem step_of_codeAt_srlzw {P : Prog} {s : AVM.State} {d a b : Slot}
       pc := s.pc + 1
       frame := AVM.frameSet s.frame d
         (AVM.frameGet s.frame a >>> (AVM.frameGet s.frame b &&& 31)) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_addi {P : Prog} {s : AVM.State} {d a : Slot} {imm : UInt64}
     (h : P.code[s.pc]? = some (.addi d a imm)) :
     step P s = .next { s with
       pc := s.pc + 1, frame := AVM.frameSet s.frame d (AVM.frameGet s.frame a + imm) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_andi {P : Prog} {s : AVM.State} {d a : Slot} {imm : UInt64}
     (h : P.code[s.pc]? = some (.andi d a imm)) :
     step P s = .next { s with
       pc := s.pc + 1, frame := AVM.frameSet s.frame d (AVM.frameGet s.frame a &&& imm) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_ori {P : Prog} {s : AVM.State} {d a : Slot} {imm : UInt64}
     (h : P.code[s.pc]? = some (.ori d a imm)) :
     step P s = .next { s with
       pc := s.pc + 1, frame := AVM.frameSet s.frame d (AVM.frameGet s.frame a ||| imm) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_xori {P : Prog} {s : AVM.State} {d a : Slot} {imm : UInt64}
     (h : P.code[s.pc]? = some (.xori d a imm)) :
     step P s = .next { s with
       pc := s.pc + 1, frame := AVM.frameSet s.frame d (AVM.frameGet s.frame a ^^^ imm) } := by
-  simp [step, h]
-
-theorem step_of_codeAt_slti {P : Prog} {s : AVM.State} {d a : Slot} {imm : UInt64}
-    (h : P.code[s.pc]? = some (.slti d a imm)) :
-    step P s = .next { s with
-      pc := s.pc + 1
-      frame := AVM.frameSet s.frame d
-        (if (AVM.frameGet s.frame a).toInt64 < imm.toInt64 then 1 else 0) } := by
-  simp [step, h]
-
-theorem step_of_codeAt_sltiu {P : Prog} {s : AVM.State} {d a : Slot} {imm : UInt64}
-    (h : P.code[s.pc]? = some (.sltiu d a imm)) :
-    step P s = .next { s with
-      pc := s.pc + 1
-      frame := AVM.frameSet s.frame d (if AVM.frameGet s.frame a < imm then 1 else 0) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_addizw {P : Prog} {s : AVM.State} {d a : Slot} {imm : UInt64}
     (h : P.code[s.pc]? = some (.addizw d a imm)) :
     step P s = .next { s with
       pc := s.pc + 1
       frame := AVM.frameSet s.frame d ((AVM.frameGet s.frame a + imm) &&& mask32) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_sllizw {P : Prog} {s : AVM.State} {d a : Slot} {amt : UInt8}
     (h : P.code[s.pc]? = some (.sllizw d a amt)) :
@@ -499,108 +451,102 @@ theorem step_of_codeAt_sllizw {P : Prog} {s : AVM.State} {d a : Slot} {amt : UIn
       pc := s.pc + 1
       frame := AVM.frameSet s.frame d
         ((AVM.frameGet s.frame a <<< (amt &&& 31).toUInt64) &&& mask32) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_sraiw {P : Prog} {s : AVM.State} {d a : Slot} {amt : UInt8}
     (h : P.code[s.pc]? = some (.sraiw d a amt)) :
     step P s = .next { s with
       pc := s.pc + 1
       frame := AVM.frameSet s.frame d (evalSraiw amt (AVM.frameGet s.frame a)) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_slli {P : Prog} {s : AVM.State} {d a : Slot} {amt : UInt8}
     (h : P.code[s.pc]? = some (.slli d a amt)) :
     step P s = .next { s with
       pc := s.pc + 1
       frame := AVM.frameSet s.frame d (AVM.frameGet s.frame a <<< (amt &&& 63).toUInt64) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_srli {P : Prog} {s : AVM.State} {d a : Slot} {amt : UInt8}
     (h : P.code[s.pc]? = some (.srli d a amt)) :
     step P s = .next { s with
       pc := s.pc + 1
       frame := AVM.frameSet s.frame d (AVM.frameGet s.frame a >>> (amt &&& 63).toUInt64) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_srai {P : Prog} {s : AVM.State} {d a : Slot} {amt : UInt8}
     (h : P.code[s.pc]? = some (.srai d a amt)) :
     step P s = .next { s with
       pc := s.pc + 1
       frame := AVM.frameSet s.frame d (evalSrai64 amt (AVM.frameGet s.frame a)) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_rori {P : Prog} {s : AVM.State} {d a : Slot} {amt : UInt8}
     (h : P.code[s.pc]? = some (.rori d a amt)) :
     step P s = .next { s with
       pc := s.pc + 1
       frame := AVM.frameSet s.frame d (evalRori64 amt (AVM.frameGet s.frame a)) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_neg {P : Prog} {s : AVM.State} {d a : Slot}
     (h : P.code[s.pc]? = some (.neg d a)) :
     step P s = .next { s with
       pc := s.pc + 1, frame := AVM.frameSet s.frame d (0 - AVM.frameGet s.frame a) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_not {P : Prog} {s : AVM.State} {d a : Slot}
     (h : P.code[s.pc]? = some (.not d a)) :
     step P s = .next { s with
       pc := s.pc + 1, frame := AVM.frameSet s.frame d (~~~ AVM.frameGet s.frame a) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_sextb {P : Prog} {s : AVM.State} {d a : Slot}
     (h : P.code[s.pc]? = some (.sextb d a)) :
     step P s = .next { s with
       pc := s.pc + 1, frame := AVM.frameSet s.frame d (sext8U (AVM.frameGet s.frame a)) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_sexth {P : Prog} {s : AVM.State} {d a : Slot}
     (h : P.code[s.pc]? = some (.sexth d a)) :
     step P s = .next { s with
       pc := s.pc + 1, frame := AVM.frameSet s.frame d (sext16U (AVM.frameGet s.frame a)) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_sextw {P : Prog} {s : AVM.State} {d a : Slot}
     (h : P.code[s.pc]? = some (.sextw d a)) :
     step P s = .next { s with
       pc := s.pc + 1, frame := AVM.frameSet s.frame d (sext32U (AVM.frameGet s.frame a)) } := by
-  simp [step, h]
-
-theorem step_of_codeAt_zexth {P : Prog} {s : AVM.State} {d a : Slot}
-    (h : P.code[s.pc]? = some (.zexth d a)) :
-    step P s = .next { s with
-      pc := s.pc + 1, frame := AVM.frameSet s.frame d (zext16 (AVM.frameGet s.frame a)) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_zextw {P : Prog} {s : AVM.State} {d a : Slot}
     (h : P.code[s.pc]? = some (.zextw d a)) :
     step P s = .next { s with
       pc := s.pc + 1, frame := AVM.frameSet s.frame d (zext32 (AVM.frameGet s.frame a)) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_clz {P : Prog} {s : AVM.State} {d a : Slot}
     (h : P.code[s.pc]? = some (.clz d a)) :
     step P s = .next { s with
       pc := s.pc + 1, frame := AVM.frameSet s.frame d (clz64 (AVM.frameGet s.frame a)) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_ctz {P : Prog} {s : AVM.State} {d a : Slot}
     (h : P.code[s.pc]? = some (.ctz d a)) :
     step P s = .next { s with
       pc := s.pc + 1, frame := AVM.frameSet s.frame d (ctz64 (AVM.frameGet s.frame a)) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_cpop {P : Prog} {s : AVM.State} {d a : Slot}
     (h : P.code[s.pc]? = some (.cpop d a)) :
     step P s = .next { s with
       pc := s.pc + 1, frame := AVM.frameSet s.frame d (popcnt64 (AVM.frameGet s.frame a)) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_rev8 {P : Prog} {s : AVM.State} {d a : Slot}
     (h : P.code[s.pc]? = some (.rev8 d a)) :
     step P s = .next { s with
       pc := s.pc + 1, frame := AVM.frameSet s.frame d (bswap64 (AVM.frameGet s.frame a)) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_udivt {P : Prog} {s : AVM.State} {d a b : Slot}
     (h : P.code[s.pc]? = some (.udivt d a b)) :
@@ -609,7 +555,7 @@ theorem step_of_codeAt_udivt {P : Prog} {s : AVM.State} {d a b : Slot}
       else .next { s with
         pc := s.pc + 1
         frame := AVM.frameSet s.frame d (AVM.frameGet s.frame a / AVM.frameGet s.frame b) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_uremt {P : Prog} {s : AVM.State} {d a b : Slot}
     (h : P.code[s.pc]? = some (.uremt d a b)) :
@@ -618,7 +564,7 @@ theorem step_of_codeAt_uremt {P : Prog} {s : AVM.State} {d a b : Slot}
       else .next { s with
         pc := s.pc + 1
         frame := AVM.frameSet s.frame d (AVM.frameGet s.frame a % AVM.frameGet s.frame b) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_sdivt {P : Prog} {s : AVM.State} {d a b : Slot}
     {w : Width} (h : P.code[s.pc]? = some (.sdivt d a b w)) :
@@ -626,8 +572,7 @@ theorem step_of_codeAt_sdivt {P : Prog} {s : AVM.State} {d a b : Slot}
       match evalSdiv w.shift w.mask (AVM.frameGet s.frame a) (AVM.frameGet s.frame b) with
       | none => .trap
       | some v => .next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame d v } := by
-  simp only [step, h]
-  cases evalSdiv w.shift w.mask (AVM.frameGet s.frame a) (AVM.frameGet s.frame b) <;> rfl
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_sremt {P : Prog} {s : AVM.State} {d a b : Slot}
     {w : Width} (h : P.code[s.pc]? = some (.sremt d a b w)) :
@@ -635,8 +580,7 @@ theorem step_of_codeAt_sremt {P : Prog} {s : AVM.State} {d a b : Slot}
       match evalSrem w.shift w.mask (AVM.frameGet s.frame a) (AVM.frameGet s.frame b) with
       | none => .trap
       | some v => .next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame d v } := by
-  simp only [step, h]
-  cases evalSrem w.shift w.mask (AVM.frameGet s.frame a) (AVM.frameGet s.frame b) <;> rfl
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_udivz {P : Prog} {s : AVM.State} {d a b : Slot}
     (h : P.code[s.pc]? = some (.udivz d a b)) :
@@ -645,7 +589,7 @@ theorem step_of_codeAt_udivz {P : Prog} {s : AVM.State} {d a b : Slot}
       frame := AVM.frameSet s.frame d
         (if AVM.frameGet s.frame b == 0 then 0
          else AVM.frameGet s.frame a / AVM.frameGet s.frame b) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_sdivz {P : Prog} {s : AVM.State} {d a b : Slot}
     {w : Width} (h : P.code[s.pc]? = some (.sdivz d a b w)) :
@@ -653,7 +597,7 @@ theorem step_of_codeAt_sdivz {P : Prog} {s : AVM.State} {d a b : Slot}
       pc := s.pc + 1
       frame := AVM.frameSet s.frame d
         (evalSdiv0 w.shift w.mask (AVM.frameGet s.frame a) (AVM.frameGet s.frame b)) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_lbu {P : Prog} {s : AVM.State} {d b : Slot} {disp : UInt64}
     (h : P.code[s.pc]? = some (.lbu d b disp)) :
@@ -661,8 +605,7 @@ theorem step_of_codeAt_lbu {P : Prog} {s : AVM.State} {d b : Slot} {disp : UInt6
       match AVM.memLoad s.mem 1 false (AVM.frameGet s.frame b + disp) 0xff with
       | none => .trap
       | some v => .next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame d v } := by
-  simp only [step, h]
-  cases AVM.memLoad s.mem 1 false (AVM.frameGet s.frame b + disp) 0xff <;> rfl
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_lhu {P : Prog} {s : AVM.State} {d b : Slot} {disp : UInt64}
     (h : P.code[s.pc]? = some (.lhu d b disp)) :
@@ -670,8 +613,7 @@ theorem step_of_codeAt_lhu {P : Prog} {s : AVM.State} {d b : Slot} {disp : UInt6
       match AVM.memLoad s.mem 2 false (AVM.frameGet s.frame b + disp) 0xffff with
       | none => .trap
       | some v => .next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame d v } := by
-  simp only [step, h]
-  cases AVM.memLoad s.mem 2 false (AVM.frameGet s.frame b + disp) 0xffff <;> rfl
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_lwu {P : Prog} {s : AVM.State} {d b : Slot} {disp : UInt64}
     (h : P.code[s.pc]? = some (.lwu d b disp)) :
@@ -679,8 +621,7 @@ theorem step_of_codeAt_lwu {P : Prog} {s : AVM.State} {d b : Slot} {disp : UInt6
       match AVM.memLoad s.mem 4 false (AVM.frameGet s.frame b + disp) mask32 with
       | none => .trap
       | some v => .next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame d v } := by
-  simp only [step, h]
-  cases AVM.memLoad s.mem 4 false (AVM.frameGet s.frame b + disp) mask32 <;> rfl
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_ld {P : Prog} {s : AVM.State} {d b : Slot} {disp : UInt64}
     (h : P.code[s.pc]? = some (.ld d b disp)) :
@@ -688,8 +629,7 @@ theorem step_of_codeAt_ld {P : Prog} {s : AVM.State} {d b : Slot} {disp : UInt64
       match AVM.memLoad s.mem 8 false (AVM.frameGet s.frame b + disp) mask64 with
       | none => .trap
       | some v => .next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame d v } := by
-  simp only [step, h]
-  cases AVM.memLoad s.mem 8 false (AVM.frameGet s.frame b + disp) mask64 <;> rfl
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_sb {P : Prog} {s : AVM.State} {v b : Slot} {disp : UInt64}
     (h : P.code[s.pc]? = some (.sb v b disp)) :
@@ -697,8 +637,7 @@ theorem step_of_codeAt_sb {P : Prog} {s : AVM.State} {v b : Slot} {disp : UInt64
       match AVM.memStore s.mem 1 (AVM.frameGet s.frame b + disp) (AVM.frameGet s.frame v) with
       | none => .trap
       | some m' => .next { s with pc := s.pc + 1, mem := m' } := by
-  simp only [step, h]
-  cases AVM.memStore s.mem 1 (AVM.frameGet s.frame b + disp) (AVM.frameGet s.frame v) <;> rfl
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_sh {P : Prog} {s : AVM.State} {v b : Slot} {disp : UInt64}
     (h : P.code[s.pc]? = some (.sh v b disp)) :
@@ -706,8 +645,7 @@ theorem step_of_codeAt_sh {P : Prog} {s : AVM.State} {v b : Slot} {disp : UInt64
       match AVM.memStore s.mem 2 (AVM.frameGet s.frame b + disp) (AVM.frameGet s.frame v) with
       | none => .trap
       | some m' => .next { s with pc := s.pc + 1, mem := m' } := by
-  simp only [step, h]
-  cases AVM.memStore s.mem 2 (AVM.frameGet s.frame b + disp) (AVM.frameGet s.frame v) <;> rfl
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_sw {P : Prog} {s : AVM.State} {v b : Slot} {disp : UInt64}
     (h : P.code[s.pc]? = some (.sw v b disp)) :
@@ -715,8 +653,7 @@ theorem step_of_codeAt_sw {P : Prog} {s : AVM.State} {v b : Slot} {disp : UInt64
       match AVM.memStore s.mem 4 (AVM.frameGet s.frame b + disp) (AVM.frameGet s.frame v) with
       | none => .trap
       | some m' => .next { s with pc := s.pc + 1, mem := m' } := by
-  simp only [step, h]
-  cases AVM.memStore s.mem 4 (AVM.frameGet s.frame b + disp) (AVM.frameGet s.frame v) <;> rfl
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_sd {P : Prog} {s : AVM.State} {v b : Slot} {disp : UInt64}
     (h : P.code[s.pc]? = some (.sd v b disp)) :
@@ -724,49 +661,48 @@ theorem step_of_codeAt_sd {P : Prog} {s : AVM.State} {v b : Slot} {disp : UInt64
       match AVM.memStore s.mem 8 (AVM.frameGet s.frame b + disp) (AVM.frameGet s.frame v) with
       | none => .trap
       | some m' => .next { s with pc := s.pc + 1, mem := m' } := by
-  simp only [step, h]
-  cases AVM.memStore s.mem 8 (AVM.frameGet s.frame b + disp) (AVM.frameGet s.frame v) <;> rfl
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_jmp {P : Prog} {s : AVM.State} {tgt : UInt32}
     (h : P.code[s.pc]? = some (.jmp tgt)) :
     step P s = .next { s with pc := tgt.toNat } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_beqz {P : Prog} {s : AVM.State} {c : Slot} {tgt : UInt32}
     (h : P.code[s.pc]? = some (.beqz c tgt)) :
     step P s = .next { s with
       pc := if AVM.frameGet s.frame c == 0 then tgt.toNat else s.pc + 1 } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_bnez {P : Prog} {s : AVM.State} {c : Slot} {tgt : UInt32}
     (h : P.code[s.pc]? = some (.bnez c tgt)) :
     step P s = .next { s with
       pc := if AVM.frameGet s.frame c != 0 then tgt.toNat else s.pc + 1 } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_beq {P : Prog} {s : AVM.State} {a b : Slot} {tgt : UInt32}
     (h : P.code[s.pc]? = some (.beq a b tgt)) :
     step P s = .next { s with
       pc := if AVM.frameGet s.frame a == AVM.frameGet s.frame b then tgt.toNat else s.pc + 1 } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_bne {P : Prog} {s : AVM.State} {a b : Slot} {tgt : UInt32}
     (h : P.code[s.pc]? = some (.bne a b tgt)) :
     step P s = .next { s with
       pc := if AVM.frameGet s.frame a != AVM.frameGet s.frame b then tgt.toNat else s.pc + 1 } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_bltu {P : Prog} {s : AVM.State} {a b : Slot} {tgt : UInt32}
     (h : P.code[s.pc]? = some (.bltu a b tgt)) :
     step P s = .next { s with
       pc := if AVM.frameGet s.frame a < AVM.frameGet s.frame b then tgt.toNat else s.pc + 1 } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; dsimp only [execIns, execCore]; simp
 
 theorem step_of_codeAt_bgeu {P : Prog} {s : AVM.State} {a b : Slot} {tgt : UInt32}
     (h : P.code[s.pc]? = some (.bgeu a b tgt)) :
     step P s = .next { s with
       pc := if AVM.frameGet s.frame a ≥ AVM.frameGet s.frame b then tgt.toNat else s.pc + 1 } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; dsimp only [execIns, execCore]; simp
 
 theorem step_of_codeAt_select {P : Prog} {s : AVM.State} {d c a b : Slot}
     (h : P.code[s.pc]? = some (.select d c a b)) :
@@ -775,7 +711,7 @@ theorem step_of_codeAt_select {P : Prog} {s : AVM.State} {d c a b : Slot}
       frame := AVM.frameSet s.frame d
         (if AVM.frameGet s.frame c != 0 then AVM.frameGet s.frame a
          else AVM.frameGet s.frame b) } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_addc {P : Prog} {s : AVM.State} {d0 d1 a b c : Slot}
     (h : P.code[s.pc]? = some (.addc d0 d1 a b c)) :
@@ -785,7 +721,7 @@ theorem step_of_codeAt_addc {P : Prog} {s : AVM.State} {d0 d1 a b c : Slot}
       .next { s with
         pc := s.pc + 1
         frame := AVM.frameSet (AVM.frameSet s.frame d0 r0) d1 r1 } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_subb {P : Prog} {s : AVM.State} {d0 d1 a b c : Slot}
     (h : P.code[s.pc]? = some (.subb d0 d1 a b c)) :
@@ -795,7 +731,7 @@ theorem step_of_codeAt_subb {P : Prog} {s : AVM.State} {d0 d1 a b c : Slot}
       .next { s with
         pc := s.pc + 1
         frame := AVM.frameSet (AVM.frameSet s.frame d0 r0) d1 r1 } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_umulw {P : Prog} {s : AVM.State} {d0 d1 a b : Slot}
     (h : P.code[s.pc]? = some (.umulw d0 d1 a b)) :
@@ -804,7 +740,7 @@ theorem step_of_codeAt_umulw {P : Prog} {s : AVM.State} {d0 d1 a b : Slot}
       .next { s with
         pc := s.pc + 1
         frame := AVM.frameSet (AVM.frameSet s.frame d0 r0) d1 r1 } := by
-  simp [step, h]
+  dsimp only [step]; rw [h]; rfl
 
 theorem step_of_codeAt_bcall {P : Prog} {s : AVM.State} {fnIdx : UInt32}
     {argBase retBase : Slot} {callee : FnInfo}
@@ -817,12 +753,12 @@ theorem step_of_codeAt_bcall {P : Prog} {s : AVM.State} {fnIdx : UInt32}
       retCount := callee.retCount.toNat
       mem := s.mem
       stk := ⟨s.pc + 1, s.frame, s.retCount, retBase⟩ :: s.stk } := by
-  simp [step, h, hf]
+  dsimp only [step]; rw [h]; dsimp only [execIns, execCore]; rw [hf]
 
 theorem step_of_codeAt_bret_nil {P : Prog} {s : AVM.State} {resBase : Slot}
     (h : P.code[s.pc]? = some (.bret resBase)) (hstk : s.stk = []) :
     step P s = .done (AVM.readSlice s.frame resBase.toNat s.retCount) s.mem := by
-  simp [step, h, hstk]
+  dsimp only [step]; rw [h]; dsimp only [execIns, execCore]; rw [hstk]
 
 theorem step_of_codeAt_bret_cons {P : Prog} {s : AVM.State} {resBase : Slot}
     {saved : AVM.SavedFrame} {rest : List AVM.SavedFrame}
@@ -834,6 +770,50 @@ theorem step_of_codeAt_bret_cons {P : Prog} {s : AVM.State} {resBase : Slot}
       retCount := saved.retCount
       mem := s.mem
       stk := rest } := by
-  simp [step, h, hstk]
+  dsimp only [step]; rw [h]; dsimp only [execIns, execCore]; rw [hstk]
+
+/-! ## 5. Single-Step Unfolding Lemmas for `OptOp` -/
+
+theorem step_of_codeAt_cmp {P : Prog} {s : AVM.State} {o : CmpCode} {d a b : Slot} {w : Width}
+    (h : P.code[s.pc]? = some (.opt (.cmp o d a b w))) :
+    step P s = .next { s with
+      pc := s.pc + 1
+      frame := AVM.frameSet s.frame d
+        (evalCmp o w.shift (AVM.frameGet s.frame a) (AVM.frameGet s.frame b)) } := by
+  dsimp only [step]; rw [h]; rfl
+
+theorem step_of_codeAt_cmpi {P : Prog} {s : AVM.State} {o : CmpCode} {d a : Slot}
+    {imm : UInt64} {w : Width} (h : P.code[s.pc]? = some (.opt (.cmpi o d a imm w))) :
+    step P s = .next { s with
+      pc := s.pc + 1
+      frame := AVM.frameSet s.frame d (evalCmp o w.shift (AVM.frameGet s.frame a) imm) } := by
+  dsimp only [step]; rw [h]; rfl
+
+theorem step_of_codeAt_subi {P : Prog} {s : AVM.State} {d a : Slot} {imm : UInt64}
+    (h : P.code[s.pc]? = some (.opt (.subi d a imm))) :
+    step P s = .next { s with
+      pc := s.pc + 1, frame := AVM.frameSet s.frame d (AVM.frameGet s.frame a - imm) } := by
+  dsimp only [step]; rw [h]; rfl
+
+theorem step_of_codeAt_clzw {P : Prog} {s : AVM.State} {d a : Slot} {sh : UInt8}
+    (h : P.code[s.pc]? = some (.opt (.clzw d a sh))) :
+    step P s = .next { s with
+      pc := s.pc + 1
+      frame := AVM.frameSet s.frame d (clz64 (AVM.frameGet s.frame a) - sh.toUInt64) } := by
+  dsimp only [step]; rw [h]; rfl
+
+theorem step_of_codeAt_ctzw {P : Prog} {s : AVM.State} {d a : Slot} {n : UInt8}
+    (h : P.code[s.pc]? = some (.opt (.ctzw d a n))) :
+    step P s = .next { s with
+      pc := s.pc + 1
+      frame := AVM.frameSet s.frame d (evalCtz n (AVM.frameGet s.frame a)) } := by
+  dsimp only [step]; rw [h]; rfl
+
+theorem step_of_codeAt_bswapw {P : Prog} {s : AVM.State} {d a : Slot} {sh : UInt8}
+    (h : P.code[s.pc]? = some (.opt (.bswapw d a sh))) :
+    step P s = .next { s with
+      pc := s.pc + 1
+      frame := AVM.frameSet s.frame d (bswap64 (AVM.frameGet s.frame a) >>> sh.toUInt64) } := by
+  dsimp only [step]; rw [h]; rfl
 
 end LeanQbe.T.FastInterp.RB64

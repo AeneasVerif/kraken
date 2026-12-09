@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.FastInterp.RB64
 public import LeanQbe.T.FastInterp.RB64.Statements
-public import LeanQbe.T.FastInterp.RB64.LowerLemmas
+public import LeanQbe.T.FastInterp.RB64.ToFILemmas
 public import LeanQbe.T.FastInterp.RB64.EmitLemmas
 public import LeanQbe.T.FastInterp.RB64.CompileLemmas
 public import LeanQbe.T.FastInterp.RB64.WfLemmas
