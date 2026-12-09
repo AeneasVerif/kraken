@@ -71,7 +71,7 @@ run_meta do
     | .error e => throwError "serializeElf64 failed: {e}"
   if elf.size < 64 || elf.get! 0 != 0x7f || elf.get! 1 != 0x45 then
     throwError "invalid ELF64 header emitted for pf_arm64_fn"
-  -- Verify PR-K1b prefetch emission in `Kissat.Src.PropSearch.kissat_search_propagate`.
+  -- Verify prefetch emission in `Kissat.Src.PropSearch.kissat_search_propagate` (`c0_prefetch0`).
   let some propFn :=
     LeanQbe.T.Examples.Kissat.Src.PropSearch.fns.find? (·.name == "kissat_search_propagate")
     | throwError "missing kissat_search_propagate in Kissat.Src.PropSearch.fns"
@@ -81,8 +81,9 @@ run_meta do
   let propAsm := Kraken.AArch64.print propDirs
   let kp0 := countSub propAsm "prfm pldl1keep"
   let kp1 := countSub propAsm "prfm pldl2keep"
-  if kp0 < 1 || kp1 < 1 then
-    throwError "expected >= 1 pldl1keep & pldl2keep in kissat_search_propagate (got {kp0}, {kp1})"
+  if kp0 < 5 || kp1 != 0 then
+    throwError
+      "expected >= 5 pldl1keep & 0 pldl2keep in kissat_search_propagate (got {kp0}, {kp1})"
   IO.println <|
     s!"OK (PrefetchArm64Test): pldl1keep={n0}, pldl2keep={n1}, " ++
     s!"code={blob.bytes.size}B, elf={elf.size}B | kissat_search_propagate l1={kp0} l2={kp1}"

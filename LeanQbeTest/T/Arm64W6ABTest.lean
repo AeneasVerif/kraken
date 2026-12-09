@@ -83,6 +83,11 @@ meta def isAddrX16Dir : Directive → Bool
   | .instr { operation := .ADD_e (.low (.reg .X16) .W64) _ (.ext _), .. } => true
   | _ => false
 
+/-- `add xD, xB, #imm` (64-bit address offset materialization when `w6ab` address CSE is off). -/
+meta def isAddImmConst64Dir : Directive → Bool
+  | .instr ⟨.W64, .ADD_e _ _ (.imm _)⟩ => true
+  | _ => false
+
 /-- Any non-zero shifted-register `add` (`add xD, xB, xI, lsl #k`). -/
 meta def isAddShiftedDir : Directive → Bool
   | .instr { operation := .ADD_s _ _ sr, .. } => sr.amount != 0
@@ -160,7 +165,7 @@ meta def cseRmwFn : Fn :=
     .let_ (op2 (.add i32) (.var x) (.imm 1)) fun (y, ()) =>
     .store (.var y) (.var p4) (.ret (.var y, ()))⟩
 
-/-- Single access `[b + (i << 2) + 4]`: policy keeps the scratch form (no extra register). -/
+/-- Single access `[b + (i << 2) + 4]`: `addrCse` + `[x0, #4]` folding saves `add #4` (`3 < 4`). -/
 meta def cseSingleFn : Fn :=
   ⟨"w6b_cse_single", [i64, i64], [i32], fun _ _ (b, i, ()) =>
     .let_ (op2 (.shl i64) (.var i) (.imm 2)) fun (s, ()) =>
@@ -170,21 +175,33 @@ meta def cseSingleFn : Fn :=
 
 #guard armChk [cseStoresFn, cseLoadsFn, cseRmwFn, cseSingleFn]
 
-#guard countDirs isAddrX16Dir (armCodeOff [cseStoresFn]) == 4
+-- Note: `armAddrIdxValid` eliminates `add x16` indexed-disp traps in both `on` and `off`; with
+-- `w6ab` on, `addrCse` shares one `ADD_s` and folds all `add #disp` into `[x0, #disp]`.
+#guard countDirs isAddrX16Dir (armCodeOff [cseStoresFn]) == 0 &&
+  countDirs isAddImmConst64Dir (armCodeOff [cseStoresFn]) == 4
 #guard countDirs isAddrX16Dir (armCode [cseStoresFn]) == 0 &&
+  countDirs isAddImmConst64Dir (armCode [cseStoresFn]) == 0 &&
   countDirs isAddShiftedDir (armCode [cseStoresFn]) == 1
 #guard insnCount (armCode [cseStoresFn]) < insnCount (armCodeOff [cseStoresFn])
 
-#guard countDirs isAddrX16Dir (armCodeOff [cseLoadsFn]) == 4
+#guard countDirs isAddrX16Dir (armCodeOff [cseLoadsFn]) == 0 &&
+  countDirs isAddImmConst64Dir (armCodeOff [cseLoadsFn]) == 4
 #guard countDirs isAddrX16Dir (armCode [cseLoadsFn]) == 0 &&
+  countDirs isAddImmConst64Dir (armCode [cseLoadsFn]) == 0 &&
   countDirs isAddShiftedDir (armCode [cseLoadsFn]) == 1
 #guard insnCount (armCode [cseLoadsFn]) < insnCount (armCodeOff [cseLoadsFn])
 
-#guard countDirs isAddrX16Dir (armCodeOff [cseRmwFn]) == 2
+#guard countDirs isAddrX16Dir (armCodeOff [cseRmwFn]) == 0 &&
+  countDirs isAddImmConst64Dir (armCodeOff [cseRmwFn]) == 1
 #guard countDirs isAddrX16Dir (armCode [cseRmwFn]) == 0 &&
+  countDirs isAddImmConst64Dir (armCode [cseRmwFn]) == 0 &&
   countDirs isAddShiftedDir (armCode [cseRmwFn]) == 1
+#guard insnCount (armCode [cseRmwFn]) < insnCount (armCodeOff [cseRmwFn])
 
-#guard insnCount (armCode [cseSingleFn]) == insnCount (armCodeOff [cseSingleFn])
+#guard countDirs isAddrX16Dir (armCode [cseSingleFn]) == 0 &&
+  countDirs isAddImmConst64Dir (armCode [cseSingleFn]) == 0 &&
+  countDirs isAddImmConst64Dir (armCodeOff [cseSingleFn]) == 1 &&
+  insnCount (armCode [cseSingleFn]) < insnCount (armCodeOff [cseSingleFn])
 
 /-- Dominating `addrSum(b, i, 2, 0)` + distinct `addrSum(b, i, 2, {4, 8, 12})` siblings (`F1` CSE
 without `addImm64` links): shares one `add xP, b, i, lsl #2` with 0 `add x16`. -/
@@ -227,13 +244,17 @@ meta def cseZextArithFn : Fn :=
 
 #guard armChk [cseSibLoadsFn, cseZextArithFn]
 
-#guard countDirs isAddrX16Dir (armCodeOff [cseSibLoadsFn]) == 3
+#guard countDirs isAddrX16Dir (armCodeOff [cseSibLoadsFn]) == 0 &&
+  countDirs isAddImmConst64Dir (armCodeOff [cseSibLoadsFn]) == 3
 #guard countDirs isAddrX16Dir (armCode [cseSibLoadsFn]) == 0 &&
+  countDirs isAddImmConst64Dir (armCode [cseSibLoadsFn]) == 0 &&
   countDirs isAddShiftedDir (armCode [cseSibLoadsFn]) == 1
 #guard insnCount (armCode [cseSibLoadsFn]) < insnCount (armCodeOff [cseSibLoadsFn])
 
-#guard countDirs isAddrX16Dir (armCodeOff [cseZextArithFn]) >= 2
-#guard countDirs isAddrX16Dir (armCode [cseZextArithFn]) == 0
+#guard countDirs isAddrX16Dir (armCodeOff [cseZextArithFn]) == 0 &&
+  countDirs isAddImmConst64Dir (armCodeOff [cseZextArithFn]) == 3
+#guard countDirs isAddrX16Dir (armCode [cseZextArithFn]) == 0 &&
+  countDirs isAddImmConst64Dir (armCode [cseZextArithFn]) == 1
 #guard insnCount (armCode [cseZextArithFn]) < insnCount (armCodeOff [cseZextArithFn])
 
 /-! ## 3. W6-A litmus: zero-extension drop (`CBZ`/`CBNZ` and narrow `cmp` vs imm) -/

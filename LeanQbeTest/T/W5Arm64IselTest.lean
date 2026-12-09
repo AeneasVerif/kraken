@@ -133,13 +133,19 @@ meta def strX (s b : XReg) (o : Int64) : Directive :=
 #guard pairDirs [mkAddImm64 .X6 .X0 16, strX .X2 .X6 0, strX .X3 .X0 24] ==
   [mkAddImm64 .X6 .X0 16, .instr ⟨.W64, .STP (.low (.reg .X2) .W64) (.low (.reg .X3) .W64)
     (mkUnindexedImm (.low (.reg .X0) .W64) 16)⟩]
--- Hazards stay unpaired: `rd = rb`, first load overwriting `rb`, nonzero `[rd, #o]`.
+-- Nonzero `[rd, #4]` (`x6 + 4 = x0 + 16`) pairs with `[x0, #20]` into `ldp w22, w1, [x0, #16]`.
+#guard pairDirs [mkAddImm64 .X6 .X0 12, ldrW .X22 .X6 4, ldrW .X1 .X0 20] ==
+  [mkAddImm64 .X6 .X0 12, .instr ⟨.W32, .LDP (.low (.reg .X22) .W32) (.low (.reg .X1) .W32)
+    (mkUnindexedImm (.low (.reg .X0) .W64) 16)⟩]
+-- Hazards & non-adjacent offsets stay unpaired: `rd = rb`, overwrite of `rb`/`rd`, `16` vs `24`.
 #guard pairDirs [mkAddImm64 .X0 .X0 12, ldrW .X22 .X0 0, ldrW .X1 .X0 16] ==
   [mkAddImm64 .X0 .X0 12, ldrW .X22 .X0 0, ldrW .X1 .X0 16]
 #guard pairDirs [mkAddImm64 .X6 .X0 12, ldrW .X0 .X6 0, ldrW .X1 .X0 16] ==
   [mkAddImm64 .X6 .X0 12, ldrW .X0 .X6 0, ldrW .X1 .X0 16]
-#guard pairDirs [mkAddImm64 .X6 .X0 12, ldrW .X22 .X6 4, ldrW .X1 .X0 20] ==
-  [mkAddImm64 .X6 .X0 12, ldrW .X22 .X6 4, ldrW .X1 .X0 20]
+#guard pairDirs [mkAddImm64 .X6 .X0 12, ldrW .X22 .X6 4, ldrW .X1 .X0 24] ==
+  [mkAddImm64 .X6 .X0 12, ldrW .X22 .X6 4, ldrW .X1 .X0 24]
+#guard pairDirs [mkAddImm64 .X6 .X0 12, ldrW .X6 .X0 16, ldrW .X1 .X6 4] ==
+  [mkAddImm64 .X6 .X0 12, ldrW .X6 .X0 16, ldrW .X1 .X6 4]
 
 end LeanQbeTest.T.W5Arm64IselTest
 
