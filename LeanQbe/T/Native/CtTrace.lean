@@ -251,4 +251,33 @@ public theorem TaintVal.toPubOrSec_of {sp₀ : BitVec 64} {scrBases : List (BitV
   | _ => exact hv.eq_of_isPub rfl
 #assert_std3 TaintVal.toPubOrSec_of
 
+/-- Advance a pointer-provenance taint by a constant 64-bit byte offset `d`. -/
+@[expose] public def offsetTaint (baseT : Taint) (d : Int64) : Taint :=
+  match baseT with
+  | .spRel off => .spRel (off + d)
+  | .scrPtr idx off => .scrPtr idx (off + d)
+  | _ => .pub
+
+public theorem offsetTaint_add_sound {sp₀ : BitVec 64} {scrBases : List (BitVec 64)}
+    {curRa : Int64} {baseT : Taint} {b₁ b₂ : BitVec 64} (d : Int64)
+    (hb : TaintVal sp₀ scrBases curRa baseT b₁ b₂) (hpub : baseT.isPub = true) :
+    TaintVal sp₀ scrBases curRa (offsetTaint baseT d) (b₁ + d.toBitVec) (b₂ + d.toBitVec) ∧
+    b₁ + d.toBitVec = b₂ + d.toBitVec := by
+  have hbEq : b₁ = b₂ := hb.eq_of_isPub hpub
+  refine ⟨?_, by rw [hbEq]⟩
+  cases baseT with
+  | spRel off =>
+    dsimp only [offsetTaint, TaintVal] at hb ⊢
+    rw [hb.1, hb.2, Int64.toBitVec_add, BitVec.add_assoc]; exact ⟨rfl, rfl⟩
+  | scrPtr idx off =>
+    dsimp only [offsetTaint, TaintVal] at hb ⊢
+    cases hsb : scrBases[idx]? with
+    | none => rw [hsb] at hb; exact hb.elim
+    | some base =>
+      rw [hsb] at hb; dsimp only at hb ⊢
+      rw [hb.1, hb.2, Int64.toBitVec_add, BitVec.add_assoc]; exact ⟨rfl, rfl⟩
+  | pub | retAddr => dsimp only [offsetTaint, TaintVal]; rw [hbEq]
+  | sec => cases hpub
+#assert_std3 offsetTaint_add_sound
+
 end LeanQbe.T.Native

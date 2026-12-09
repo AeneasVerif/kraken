@@ -88,44 +88,38 @@ public theorem avxOpClean_of_mem {prog : List X64Dir} {asz : Width} {w : AvxWidt
 
 public theorem abiClean_no_std {prog : List X64Dir}
     (h : abiClean prog = true) (asz w : Width) :
-    .instr (.regular asz w .std) ∉ prog := by
-  intro hm
-  exact Bool.false_ne_true (dirClean_of_mem h hm)
+    .instr (.regular asz w .std) ∉ prog :=
+  LeanQbe.T.Native.not_mem_of_abiCleanList_false h rfl
 #assert_std3 abiClean_no_std
 
 public theorem abiClean_no_cld {prog : List X64Dir}
     (h : abiClean prog = true) (asz w : Width) :
-    .instr (.regular asz w .cld) ∉ prog := by
-  intro hm
-  exact Bool.false_ne_true (dirClean_of_mem h hm)
+    .instr (.regular asz w .cld) ∉ prog :=
+  LeanQbe.T.Native.not_mem_of_abiCleanList_false h rfl
 #assert_std3 abiClean_no_cld
 
 public theorem abiClean_no_movs {prog : List X64Dir}
     (h : abiClean prog = true) (asz w : Width) (rep : Bool) :
-    .instr (.regular asz w (.movs rep)) ∉ prog := by
-  intro hm
-  exact Bool.false_ne_true (dirClean_of_mem h hm)
+    .instr (.regular asz w (.movs rep)) ∉ prog :=
+  LeanQbe.T.Native.not_mem_of_abiCleanList_false h rfl
 #assert_std3 abiClean_no_movs
 
 public theorem abiClean_no_stos {prog : List X64Dir}
     (h : abiClean prog = true) (asz w : Width) (rep : Bool) :
-    .instr (.regular asz w (.stos rep)) ∉ prog := by
-  intro hm
-  exact Bool.false_ne_true (dirClean_of_mem h hm)
+    .instr (.regular asz w (.stos rep)) ∉ prog :=
+  LeanQbe.T.Native.not_mem_of_abiCleanList_false h rfl
 #assert_std3 abiClean_no_stos
 
 public theorem abiClean_no_byteArray {prog : List X64Dir}
     (h : abiClean prog = true) (arr : ByteArray) :
-    .byteArray arr ∉ prog := by
-  intro hm
-  exact Bool.false_ne_true (dirClean_of_mem h hm)
+    .byteArray arr ∉ prog :=
+  LeanQbe.T.Native.not_mem_of_abiCleanList_false h rfl
 #assert_std3 abiClean_no_byteArray
 
 public theorem abiClean_no_word {prog : List X64Dir}
     (h : abiClean prog = true) (bytes : Nat) (e : ConstExpr) :
-    .word bytes e ∉ prog := by
-  intro hm
-  exact Bool.false_ne_true (dirClean_of_mem h hm)
+    .word bytes e ∉ prog :=
+  LeanQbe.T.Native.not_mem_of_abiCleanList_false h rfl
 #assert_std3 abiClean_no_word
 
 end LeanQbe.T.Amd64.Native

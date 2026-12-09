@@ -129,23 +129,13 @@ namespace CtEnv
 end CtEnv
 
 /-- Constant-time checking specification for a single AArch64 function in `prog`. -/
-public structure CtFnSpec where
-  name : Kraken.Label
-  entryEnv : CtEnv
-  postEnv : CtEnv
-  frameBound : Nat
-  inv : List (Kraken.Label × CtEnv)
+public abbrev CtFnSpec := CtFnSpecGen CtEnv
 
-@[expose] public def CtFnSpec.lookupInv (fn : CtFnSpec) (lbl : Kraken.Label) : Option CtEnv :=
-  (fn.inv.find? (fun p => p.1 == lbl)).map Prod.snd
+public abbrev CtFnSpec.lookupInv (fn : CtFnSpec) (lbl : Kraken.Label) : Option CtEnv :=
+  CtFnSpecGen.lookupInv fn lbl
 
 /-- Control-flow outcome of checking one AArch64 instruction. -/
-public inductive InstrStepResult where
-  | fall (env' : CtEnv)
-  | jump (tgt : Kraken.Label) (env' : CtEnv)
-  | branch (tgt : Kraken.Label) (envTaken envFall : CtEnv)
-  | call (callee : Kraken.Label) (spOff : Int64) (envBefore : CtEnv)
-  | ret (envAtRet : CtEnv)
+public abbrev InstrStepResult := InstrStepResultGen CtEnv
 
 /-! ## 2. Relational Low-Equivalence (`CtLowEq`, `TaintValW`) -/
 
@@ -366,64 +356,9 @@ public theorem ctLowEq_mono
     CtLowEq sp₀ scrBases curRa e₂ d₁ d₂ := by
   unfold CtEnv.le at hle; simp only [Bool.and_eq_true, List.all_eq_true] at hle
   obtain ⟨⟨⟨hgpr, hsp⟩, hfl⟩, hslots⟩ := hle
-  refine ⟨fun r => (hlow.1 r).mono (hgpr r (mem_allXRegs r)), hlow.2.1.mono hsp,
-    fun hp => hlow.2.2.1 (Taint.isPub_of_le hfl hp), hlow.2.2.2.1, fun off hp => ?_⟩
-  unfold CtEnv.lookupSlot at hp ⊢
-  cases hf : e₂.slots.find? (fun p => p.1 == off) with
-  | none => rw [hf] at hp; cases hp
-  | some p =>
-    rw [hf] at hp; dsimp only at hp ⊢
-    have hpeq : p.1 = off :=
-      beq_iff_eq.mp (List.find?_some (p := fun q : Int64 × Taint => q.1 == off) hf)
-    have hleP : Taint.le (e₁.lookupSlot off) p.2 = true :=
-      hpeq ▸ hslots p (List.mem_of_find?_eq_some hf)
-    obtain ⟨i₁, i₂, hl1, hl2, hv⟩ := hlow.2.2.2.2 off (Taint.isPub_of_le hleP hp)
-    exact ⟨i₁, i₂, hl1, hl2, hv.mono hleP⟩
-
-private theorem slotEq_kept_of_filter_store {byteLen : Nat} {off sOff : Int64} {v₁ v₂ : Int}
-    (hboundMax : frameBound ≤ maxNativeStack)
-    (hslotsIn : ∀ p ∈ env.slots, CtEnv.slotInFrame frameBound p.1 = true)
-    (hlow : CtLowEq sp₀ scrBases curRa env d₁ d₂)
-    (hoff : -(frameBound : Int) ≤ off.toInt ∧ off.toInt + (byteLen : Int) ≤ 0)
-    (hp : (match (env.slots.filter (fun p : Int64 × Taint =>
-        !rangesOverlap p.1 8 off byteLen)).find?
-        (fun p : Int64 × Taint => p.1 == sOff) with | some p => p.2 | none => .sec).isPub =
-      true) :
-    ∃ i₁ i₂ : Int,
-      Mem.loadInt (Mem.storeInt d₁.dmem (sp₀ + off.toBitVec) byteLen v₁)
-        (sp₀ + sOff.toBitVec) 8 = some i₁ ∧
-      Mem.loadInt (Mem.storeInt d₂.dmem (sp₀ + off.toBitVec) byteLen v₂)
-        (sp₀ + sOff.toBitVec) 8 = some i₂ ∧
-      TaintVal sp₀ scrBases curRa
-        (match (env.slots.filter (fun p : Int64 × Taint =>
-            !rangesOverlap p.1 8 off byteLen)).find?
-            (fun p : Int64 × Taint => p.1 == sOff) with | some p => p.2 | none => .sec)
-        (BitVec.ofInt 64 i₁) (BitVec.ofInt 64 i₂) := by
-  have hmaxLt : maxNativeStack + 8 < 2 ^ 64 := by decide
-  cases hf : (env.slots.filter (fun p => !rangesOverlap p.1 8 off byteLen)).find?
-      (fun p => p.1 == sOff) with
-  | none => rw [hf] at hp; cases hp
-  | some p =>
-    rw [hf] at hp; dsimp only at hp ⊢
-    have ⟨hmemE, hnoov⟩ := List.mem_filter.mp (List.mem_of_find?_eq_some hf)
-    have hpeq : p.1 = sOff :=
-      beq_iff_eq.mp (List.find?_some (p := fun q : Int64 × Taint => q.1 == sOff) hf)
-    have hsin := hslotsIn p hmemE; rw [hpeq] at hsin hnoov
-    have hfindE :=
-      find?_filter_key_eq env.slots sOff (fun a => !rangesOverlap a 8 off byteLen) p hf
-    have hslotOld : SlotEq sp₀ scrBases curRa d₁.dmem d₂.dmem sOff p.2 := by
-      have := hlow.2.2.2.2 sOff; unfold CtEnv.lookupSlot at this; rw [hfindE] at this; exact this
-    obtain ⟨i₁, i₂, hm1, hm2, htv⟩ := hslotOld hp
-    simp only [CtEnv.slotInFrame, decide_eq_true_eq] at hsin
-    have hnoovF : rangesOverlap sOff 8 off byteLen = false := by
-      cases h : rangesOverlap sOff 8 off byteLen <;> simp [h] at hnoov ⊢
-    have hdisj : ∀ i < 8, ∀ j < byteLen,
-        sp₀ + sOff.toBitVec + BitVec.ofNat 64 i ≠ sp₀ + off.toBitVec + BitVec.ofNat 64 j :=
-      fun i hi j hj => bv64_stack_offset_ne (bound := frameBound) (by omega)
-        hsin.1 (by omega) hoff.1 (by omega) hi hj hnoovF
-    rw [loadInt_storeInt_disj d₁.dmem _ _ 8 byteLen v₁ hdisj,
-        loadInt_storeInt_disj d₂.dmem _ _ 8 byteLen v₂ hdisj]
-    exact ⟨i₁, i₂, hm1, hm2, htv⟩
+  exact ⟨fun r => (hlow.1 r).mono (hgpr r (mem_allXRegs r)), hlow.2.1.mono hsp,
+    fun hp => hlow.2.2.1 (Taint.isPub_of_le hfl hp), hlow.2.2.2.1,
+    slotsLowEq_mono hslots hlow.2.2.2.2⟩
 
 public theorem ctLowEq_writeStackSlot
     (hspEq : sp₀ = spTop + BitVec.ofInt 64 depthOff)
@@ -441,38 +376,15 @@ public theorem ctLowEq_writeStackSlot
     (∀ p ∈ (env.writeStackSlot frameBound off w valT).slots,
       CtEnv.slotInFrame frameBound p.1 = true) ∧
     CallerStackPres spTop depthOff d₁.dmem d₂.dmem d₁'.dmem d₂'.dmem := by
-  have hboundMax : frameBound ≤ maxNativeStack := by omega
-  have hdom' := storeInt_domEq hlow.2.2.2.1 v₁.toInt v₂.toInt hl1 hl2
-  refine ⟨⟨hlow.1, hlow.2.1, hlow.2.2.1, hdom', fun sOff hp => ?_⟩, ?_,
+  have hslotsB : ∀ p ∈ env.slots, -(frameBound : Int) ≤ p.1.toInt ∧ p.1.toInt ≤ 0 := fun p hp => by
+    have h := hslotsIn p hp; simp only [CtEnv.slotInFrame, decide_eq_true_eq] at h; omega
+  refine ⟨⟨hlow.1, hlow.2.1, hlow.2.2.1, storeInt_domEq hlow.2.2.2.1 v₁.toInt v₂.toInt hl1 hl2,
+    writeStackSlot_slots_sound (by omega) hslotsB hlow.2.2.2.2 hoff fun hw => ?_⟩,
+    writeStackSlot_slotsIn hslotsIn,
     callerStackPres_of_inFrame_store d₁.dmem d₂.dmem v₁.toInt v₂.toInt hspEq hdepth hoff⟩
-  · unfold CtEnv.lookupSlot CtEnv.writeStackSlot at hp ⊢; dsimp only at hp ⊢
-    by_cases hcond : (w == .W64 && CtEnv.slotInFrame frameBound off && valT.isPub) = true
-    · simp only [hcond, ↓reduceIte] at hp ⊢
-      simp only [Bool.and_eq_true] at hcond
-      have hwEq : w = .W64 := by cases w <;> first | rfl | cases hcond.1.1
-      subst hwEq
-      simp only [List.find?_cons] at hp ⊢
-      by_cases hsame : off == sOff
-      · simp only [hsame] at hp ⊢
-        have heqOff := beq_iff_eq.mp hsame; subst heqOff
-        refine ⟨Int.ofBytes (Int.toBytes 8 v₁.toInt), Int.ofBytes (Int.toBytes 8 v₂.toInt),
-          loadInt_storeInt_same d₁.dmem (sp₀ + off.toBitVec) v₁,
-          loadInt_storeInt_same d₂.dmem (sp₀ + off.toBitVec) v₂, ?_⟩
-        rw [ofInt_ofBytes_toBytes64 v₁, ofInt_ofBytes_toBytes64 v₂]
-        simpa using hv64 rfl
-      · simp only [hsame] at hp ⊢
-        exact slotEq_kept_of_filter_store hboundMax hslotsIn hlow hoff hp
-    · simp only [hcond, Bool.false_eq_true, ↓reduceIte] at hp ⊢
-      exact slotEq_kept_of_filter_store hboundMax hslotsIn hlow hoff hp
-  · intro p hp
-    unfold CtEnv.writeStackSlot at hp; dsimp only at hp
-    split at hp
-    · next hcond =>
-      simp only [Bool.and_eq_true] at hcond
-      rcases List.mem_cons.mp hp with rfl | hmem
-      · exact hcond.1.2
-      · exact hslotsIn p (List.mem_filter.mp hmem).1
-    · exact hslotsIn p (List.mem_filter.mp hp).1
+  cases w with
+  | W64 => exact ⟨rfl, v₁, v₂, rfl, rfl, by simpa using hv64 rfl⟩
+  | W32 | W16 | W8 | W128 => cases hw
 
 public theorem store_scrPtr_preserves
     (hspEq : sp₀ = spTop + BitVec.ofInt 64 depthOff)
@@ -491,66 +403,16 @@ public theorem store_scrPtr_preserves
     let d₂' := { d₂ with dmem := Mem.storeInt d₂.dmem addr w v₂ }
     CtLowEq sp₀ (scrBufs.map Prod.fst) curRa env d₁' d₂' ∧
     CallerStackPres spTop depthOff d₁.dmem d₂.dmem d₁'.dmem d₂'.dmem := by
-  have hltIdx : idx < scrBufs.length := by
-    have := (List.getElem?_eq_some_iff.mp hsz).1; simpa using this
-  have hszEq : scrBufs[idx].2.length = sz := by
-    have := (List.getElem?_eq_some_iff.mp hsz).2; simpa using this
-  have hbase : (scrBufs.map Prod.fst)[idx]? = some scrBufs[idx].1 := by
-    rw [List.getElem?_map, List.getElem?_eq_getElem hltIdx]; rfl
-  simp only [TaintVal, hbase, and_self] at haddr
-  have hbyteDisj : ∀ (j : Nat) (hj : j < w) (a : Int), -(maxNativeStack : Int) ≤ a → a < 0 →
-      addr + BitVec.ofNat 64 j ≠ spTop + BitVec.ofInt 64 a := fun j hj a ha1 ha2 => by
-    have hpLt : (off.toInt + (j : Int)).toNat < scrBufs[idx].2.length := by omega
-    have hadd : addr + BitVec.ofNat 64 j =
-        scrBufs[idx].1 + BitVec.ofNat 64 (off.toInt + (j : Int)).toNat := by
-      rw [haddr, BitVec.add_assoc]; congr 1
-      rw [int64_toBitVec_eq_ofInt, ← BitVec.ofInt_natCast 64 j, ← BitVec.ofInt_add,
-        ← BitVec.ofInt_natCast 64]; congr 1; omega
-    rw [hadd]; exact hdisjScr idx hltIdx _ hpLt a ha1 ha2
-  refine ⟨⟨hlow.1, hlow.2.1, hlow.2.2.1, storeInt_domEq hlow.2.2.2.1 v₁ v₂ hl1 hl2,
-    fun sOff hp => ?_⟩, fun k a ha1 ha2 hk => ?_⟩
-  · have hsin : CtEnv.slotInFrame frameBound sOff = true := by
-      unfold CtEnv.lookupSlot at hp
-      cases hf : env.slots.find? (fun p => p.1 == sOff) with
-      | none => rw [hf] at hp; cases hp
-      | some p =>
-        have hpeq : p.1 = sOff :=
-          beq_iff_eq.mp (List.find?_some (p := fun q : Int64 × Taint => q.1 == sOff) hf)
-        rw [← hpeq]; exact hslotsIn p (List.mem_of_find?_eq_some hf)
-    simp only [CtEnv.slotInFrame, decide_eq_true_eq] at hsin
-    obtain ⟨i₁, i₂, hm1, hm2, htv⟩ := hlow.2.2.2.2 sOff hp
-    have hdisj : ∀ i < 8, ∀ j < w,
-        sp₀ + sOff.toBitVec + BitVec.ofNat 64 i ≠ addr + BitVec.ofNat 64 j := by
-      intro i hi j hj heq
-      have hs : sp₀ + sOff.toBitVec + BitVec.ofNat 64 i =
-          spTop + BitVec.ofInt 64 (depthOff + sOff.toInt + (i : Int)) := by
-        rw [hspEq, BitVec.add_assoc, BitVec.add_assoc]; congr 1
-        rw [int64_toBitVec_eq_ofInt, ← BitVec.ofInt_natCast 64 i, ← BitVec.ofInt_add,
-          ← BitVec.ofInt_add, Int.add_assoc]
-      exact hbyteDisj j hj (depthOff + sOff.toInt + (i : Int)) (by omega) (by omega)
-        (heq.symm.trans hs)
-    rw [loadInt_storeInt_disj d₁.dmem _ _ 8 w v₁ hdisj,
-        loadInt_storeInt_disj d₂.dmem _ _ 8 w v₂ hdisj]
-    exact ⟨i₁, i₂, hm1, hm2, htv⟩
-  · subst hk
-    have hnotAt : ∀ v : Int, spTop + BitVec.ofInt 64 a ∉ (Int.toBytes w v).At addr := by
-      intro v hmem; rw [mem_At_iff, Int.toBytes_length] at hmem
-      rcases hmem with ⟨j, hj, heq⟩; exact hbyteDisj j hj a (by omega) ha2 heq.symm
-    have hunion : ∀ (m : DataMem) (v : Int),
-        (Mem.storeInt m addr w v).get? (spTop + BitVec.ofInt 64 a) =
-        m.get? (spTop + BitVec.ofInt 64 a) := fun m v => by
-      rw [mem_storeInt_def, mem_storeBytes_def, ExtHashMap.get?_eq_getElem?,
-        ExtHashMap.get?_eq_getElem?, ExtHashMap.union_eq, ExtHashMap.getElem?_union,
-        ExtHashMap.getElem?_eq_none (hnotAt v), Option.none_or]
-    exact ⟨hunion d₁.dmem v₁, hunion d₂.dmem v₂⟩
+  have hslotsB : ∀ p ∈ env.slots, -(frameBound : Int) ≤ p.1.toInt ∧ p.1.toInt + 8 ≤ 0 := by
+    intro p hp; have h := hslotsIn p hp; simp only [CtEnv.slotInFrame, decide_eq_true_eq] at h
+    exact h
+  obtain ⟨hdom', hslots', hpres⟩ := store_scrPtr_preserves_mem hspEq hdepth hdisjScr hslotsB
+    hlow.2.2.2.1 hlow.2.2.2.2 hsz hoff haddr hl1 hl2
+  exact ⟨⟨hlow.1, hlow.2.1, hlow.2.2.1, hdom', hslots'⟩, hpres⟩
 
 /-! ## 4. Address & Memory Operand Checkers (`AddrExpr`, `UnscaledAddrExpr`) -/
 
-@[expose] public def offsetTaint (baseT : Taint) (d : Int64) : Taint :=
-  match baseT with
-  | .spRel off => .spRel (off + d)
-  | .scrPtr idx off => .scrPtr idx (off + d)
-  | _ => .pub
+public abbrev offsetTaint := LeanQbe.T.Native.offsetTaint
 
 public theorem offsetTaint_sound
     {baseT : Taint} {b₁ b₂ : BitVec 64} (d : Int64)
@@ -558,24 +420,11 @@ public theorem offsetTaint_sound
     TaintVal sp₀ scrBases curRa (offsetTaint baseT d)
       (BitVec.ofInt 64 (b₁.signed + d.toInt)) (BitVec.ofInt 64 (b₂.signed + d.toInt)) ∧
     BitVec.ofInt 64 (b₁.signed + d.toInt) = BitVec.ofInt 64 (b₂.signed + d.toInt) := by
-  have hbEq : b₁ = b₂ := hb.eq_of_isPub hpub
-  have haddEq : ∀ b : BitVec 64, BitVec.ofInt 64 (b.signed + d.toInt) = b + d.toBitVec :=
-    fun b => by
-      simp only [BitVec.signed, BitVec.ofInt_add, BitVec.ofInt_toInt, ← int64_toBitVec_eq_ofInt]
-  refine ⟨?_, by rw [hbEq]⟩
+  have haddEq : ∀ b : BitVec 64,
+      BitVec.ofInt 64 (b.signed + d.toInt) = b + d.toBitVec := fun b => by
+    simp only [BitVec.signed, BitVec.ofInt_add, BitVec.ofInt_toInt, ← int64_toBitVec_eq_ofInt]
   rw [haddEq b₁, haddEq b₂]
-  cases baseT with
-  | spRel off =>
-    simp only [offsetTaint, TaintVal, hb.1, hb.2, bv64_int64_add, BitVec.add_assoc, and_self]
-  | scrPtr idx off =>
-    simp only [offsetTaint, TaintVal] at hb ⊢
-    cases hsb : scrBases[idx]? with
-    | none => rw [hsb] at hb; exact hb.elim
-    | some base =>
-      rw [hsb] at hb; dsimp only at hb ⊢
-      simp only [hb.1, hb.2, bv64_int64_add, BitVec.add_assoc, and_self]
-  | pub | retAddr => simp [offsetTaint, TaintVal, hbEq]
-  | sec => cases hpub
+  exact offsetTaint_add_sound d hb hpub
 
 /-- Check an `UnscaledAddrExpr`: requires public base register; tracks `spRel`/`scrPtr` offsets. -/
 @[expose] public def checkUnscaledAddr (env : CtEnv) (a : UnscaledAddrExpr) : Option Taint :=
@@ -761,17 +610,16 @@ public theorem checkStoreAt_sound
     · rw [decide_eq_false hoff] at hchk; cases hchk
   | scrPtr idx off =>
     unfold checkStoreAt at hchk; dsimp only at hchk
-    cases hsz : (scrBufs.map (fun b => b.2.length))[idx]? with
-    | none => rw [hsz] at hchk; cases hchk
-    | some sz =>
-      rw [hsz] at hchk; dsimp only at hchk
-      by_cases hoff : 0 ≤ off.toInt ∧ off.toInt + (w.bytes : Int) ≤ (sz : Int)
-      · simp only [hoff.1, hoff.2, and_self, decide_true, ↓reduceIte, Option.some.injEq] at hchk
-        subst hchk
-        obtain ⟨hlow', hpres⟩ :=
-          store_scrPtr_preserves hspEq hdepth hdisjScr hslotsIn hlow hsz hoff haddr hl1s hl2s
-        exact ⟨tr₁', tr₂', _, _, rfl, rfl, hlow', hslotsIn, hpres, hk1, hk2⟩
-      · rw [decide_eq_false hoff] at hchk; cases hchk
+    have hslotsB : ∀ p ∈ env.slots, -(frameBound : Int) ≤ p.1.toInt ∧ p.1.toInt + 8 ≤ 0 := by
+      intro p hp; have h := hslotsIn p hp
+      simp only [CtEnv.slotInFrame, decide_eq_true_eq] at h; exact h
+    obtain ⟨heq, hdom', hslots', hpres⟩ :=
+      checkWriteMem_scrPtr_gen (v₁ := v₁.toInt) (v₂ := v₂.toInt)
+        hspEq hdepth hdisjScr hslotsB hlow.2.2.2.1 hlow.2.2.2.2 haddr hl1s hl2s hchk
+    subst heq
+    exact ⟨tr₁', tr₂', { d₁ with dmem := Mem.storeInt d₁.dmem addr w.bytes v₁.toInt },
+      { d₂ with dmem := Mem.storeInt d₂.dmem addr w.bytes v₂.toInt }, rfl, rfl,
+      ⟨hlow.1, hlow.2.1, hlow.2.2.1, hdom', hslots'⟩, hslotsIn, hpres, hk1, hk2⟩
   | pub | retAddr | sec => cases hchk
 
 /-! ## 5. Single-Step Postcondition & Generic Combinators -/
@@ -789,26 +637,10 @@ public theorem checkStoreAt_sound
 @[expose] public def StepPost [Labels] (spTop sp₀ : BitVec 64) (depthOff : Int)
     (scrBufs : List (BitVec 64 × List UInt8)) (curRa : Int64) (frameBound : Nat)
     (env : CtEnv) (d₁ d₂ : MachineData) (p : Std.Rco Int64)
-    (st₁' st₂' : MachineState) : InstrStepResult → Prop
-  | .fall env' =>
-      st₁'.pc = p.upper ∧ st₂'.pc = p.upper ∧
-      CtLowEq sp₀ (scrBufs.map Prod.fst) curRa env' st₁'.data st₂'.data ∧
-      (∀ q ∈ env'.slots, CtEnv.slotInFrame frameBound q.1 = true) ∧
-      CallerStackPres spTop depthOff d₁.dmem d₂.dmem st₁'.data.dmem st₂'.data.dmem
-  | .jump tgt env' =>
-      st₁'.pc = Labels.label tgt ∧ st₂'.pc = Labels.label tgt ∧
-      CtLowEq sp₀ (scrBufs.map Prod.fst) curRa env' st₁'.data st₂'.data ∧
-      (∀ q ∈ env'.slots, CtEnv.slotInFrame frameBound q.1 = true) ∧
-      CallerStackPres spTop depthOff d₁.dmem d₂.dmem st₁'.data.dmem st₂'.data.dmem
-  | .branch tgt envT envF =>
-      ((st₁'.pc = Labels.label tgt ∧ st₂'.pc = Labels.label tgt ∧
-        CtLowEq sp₀ (scrBufs.map Prod.fst) curRa envT st₁'.data st₂'.data ∧
-        (∀ q ∈ envT.slots, CtEnv.slotInFrame frameBound q.1 = true)) ∨
-       (st₁'.pc = p.upper ∧ st₂'.pc = p.upper ∧
-        CtLowEq sp₀ (scrBufs.map Prod.fst) curRa envF st₁'.data st₂'.data ∧
-        (∀ q ∈ envF.slots, CtEnv.slotInFrame frameBound q.1 = true))) ∧
-      CallerStackPres spTop depthOff d₁.dmem d₂.dmem st₁'.data.dmem st₂'.data.dmem
-  | .call callee spOff envBefore =>
+    (st₁' st₂' : MachineState) : InstrStepResult → Prop :=
+  StepPostGen (topHi := 0) MachineState.pc MachineState.data MachineData.dmem CtEnv.slots
+    CtEnv.slotInFrame CtLowEq Labels.label
+    (fun callee spOff envBefore =>
       envBefore = env ∧ st₁'.pc = Labels.label callee ∧ st₂'.pc = Labels.label callee ∧
       st₁'.data.regs.SP.toBitVec = sp₀ + spOff.toBitVec ∧
       st₂'.data.regs.SP.toBitVec = sp₀ + spOff.toBitVec ∧
@@ -818,12 +650,13 @@ public theorem checkStoreAt_sound
         TaintVal sp₀ (scrBufs.map Prod.fst) curRa (env.gpr r)
           (st₁'.data.regs.getXReg r).toBitVec (st₂'.data.regs.getXReg r).toBitVec) ∧
       (env.flags.isPub = true → st₁'.data.status = st₂'.data.status) ∧
-      st₁'.data.dmem = d₁.dmem ∧ st₂'.data.dmem = d₂.dmem
-  | .ret envAtRet =>
+      st₁'.data.dmem = d₁.dmem ∧ st₂'.data.dmem = d₂.dmem)
+    (fun envAtRet =>
       envAtRet = env ∧ st₁'.pc = curRa ∧ st₂'.pc = curRa ∧
       st₁'.data.regs.SP.toBitVec = sp₀ ∧ st₂'.data.regs.SP.toBitVec = sp₀ ∧
       NonSpLowEq sp₀ (scrBufs.map Prod.fst) curRa env st₁'.data st₂'.data ∧
-      st₁'.data.dmem = d₁.dmem ∧ st₂'.data.dmem = d₂.dmem
+      st₁'.data.dmem = d₁.dmem ∧ st₂'.data.dmem = d₂.dmem)
+    spTop sp₀ depthOff scrBufs curRa frameBound d₁ d₂ p.upper st₁' st₂'
 
 public theorem step_done_fall [Labels] {d₁' d₂' : MachineData} {p : Std.Rco Int64}
     {tr₁ tr₂ : LeakTrace} {st₁' st₂' : MachineState}

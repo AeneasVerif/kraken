@@ -107,40 +107,33 @@ public theorem opClean_of_mem {prog : List Arm64Dir} {i : Instr}
 
 public theorem abiClean_no_movz_x18 {prog : List Arm64Dir} {w : RegWidth}
     (h : abiClean prog = true) (imm : ConstExpr) (shift : MovShift w) :
-    .instr ⟨w, .MOVZ (.low (.reg .X18) w) imm shift⟩ ∉ prog := by
-  intro hm
-  exact Bool.false_ne_true (dirClean_of_mem h hm)
+    .instr ⟨w, .MOVZ (.low (.reg .X18) w) imm shift⟩ ∉ prog :=
+  LeanQbe.T.Native.not_mem_of_abiCleanList_false h rfl
 #assert_std3 abiClean_no_movz_x18
 
 public theorem abiClean_no_str_pre_x18 {prog : List Arm64Dir} {w : RegWidth}
     (h : abiClean prog = true) (src : RegOrZr w) (imm : ConstExpr) :
-    .instr ⟨w, .STR src ⟨.X18, .imm ⟨imm, some .Pre⟩⟩⟩ ∉ prog := by
-  intro hm
-  exact Bool.false_ne_true (dirClean_of_mem h hm)
+    .instr ⟨w, .STR src ⟨.X18, .imm ⟨imm, some .Pre⟩⟩⟩ ∉ prog :=
+  LeanQbe.T.Native.not_mem_of_abiCleanList_false h rfl
 #assert_std3 abiClean_no_str_pre_x18
 
 public theorem abiClean_no_ldr_post_x18 {prog : List Arm64Dir} {w : RegWidth}
     (h : abiClean prog = true) (dst : RegOrZr w) (imm : ConstExpr) :
-    .instr ⟨w, .LDR dst (.addr ⟨.X18, .imm ⟨imm, some .Post⟩⟩)⟩ ∉ prog := by
-  intro hm
-  have hc := dirClean_of_mem h hm
-  dsimp only [dirClean, opClean, addrClean] at hc
-  rw [Bool.and_false] at hc
-  exact Bool.false_ne_true hc
+    .instr ⟨w, .LDR dst (.addr ⟨.X18, .imm ⟨imm, some .Post⟩⟩)⟩ ∉ prog :=
+  LeanQbe.T.Native.not_mem_of_abiCleanList_false h
+    (by dsimp only [dirClean, opClean, addrClean]; exact Bool.and_false _)
 #assert_std3 abiClean_no_ldr_post_x18
 
 public theorem abiClean_no_byteArray {prog : List Arm64Dir}
     (h : abiClean prog = true) (arr : ByteArray) :
-    .byteArray arr ∉ prog := by
-  intro hm
-  exact Bool.false_ne_true (dirClean_of_mem h hm)
+    .byteArray arr ∉ prog :=
+  LeanQbe.T.Native.not_mem_of_abiCleanList_false h rfl
 #assert_std3 abiClean_no_byteArray
 
 public theorem abiClean_no_word {prog : List Arm64Dir}
     (h : abiClean prog = true) (bytes : Nat) (e : ConstExpr) :
-    .word bytes e ∉ prog := by
-  intro hm
-  exact Bool.false_ne_true (dirClean_of_mem h hm)
+    .word bytes e ∉ prog :=
+  LeanQbe.T.Native.not_mem_of_abiCleanList_false h rfl
 #assert_std3 abiClean_no_word
 
 end LeanQbe.T.Arm64.Native
