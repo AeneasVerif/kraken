@@ -98,6 +98,11 @@ public import LeanQbe.T.FastInterp.RB64.Compile
 public import LeanQbe.T.FastInterp.RB64.Emit
 public import LeanQbe.T.FastInterp.RB64.Isa
 public import LeanQbe.T.FastInterp.RB64.Lower
+public import LeanQbe.T.FastInterp.RB64.LowerLemmas
+public import LeanQbe.T.FastInterp.RB64.LowerLemmasLoop
+public import LeanQbe.T.FastInterp.RB64.LowerLemmasOp
+public import LeanQbe.T.FastInterp.RB64.LowerLemmasWin
+public import LeanQbe.T.FastInterp.RB64.LowerLemmasWord
 public import LeanQbe.T.FastInterp.RB64.Sem
 public import LeanQbe.T.FastInterp.RB64.SemLemmas
 public import LeanQbe.T.FastInterp.RB64.Statements
