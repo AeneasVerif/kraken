@@ -184,25 +184,38 @@ Performance is empirical only (not formally proved). Full methodology, commit pi
 live in [`docs/details_and_claims.md`](../../../../docs/details_and_claims.md) and
 [`docs/benchmark_provenance.md`](../../../../docs/benchmark_provenance.md).
 
-### Native Dual-Arch Suite A (`N = 1,207 @ 30.0 s`, commit `eb5b9fc43`, `454`-fn Kissat V2 baseline)
+### Full-Archive Dual-Arch Native Benchmark (`N = 76,239 @ 15.0 s`, commit `43629c2d1`, `418`-fn `AsmV2`)
 
-`W-GM` is the geometric mean of per-instance wall-time ratios on commonly solved instances (`20 ms`
-floor; lower is faster). Across both architectures, there were `0` cross-solver or cross-ISA
-disagreements, `0` model errors, and `100%` 36-key algorithmic parity between `C0-direct` and
-`obj-certified`.
+`W-GM` is the geometric mean of per-instance wall-time ratios on mutually solved instances (`20 ms`
+floor; lower is faster), and `W-AM` is the total wall-time ratio on mutually solved instances.
+Across all `457,434` solver executions (`76,239 × 3 solvers × 2 architectures`, `512 MiB` adaptive
+workspace, `loopAlign = true`, `0` relocations), there were `0` solver-vs-solver disagreements, `0`
+I/O errors, and **`100.000%` bit-exact search parity** (identical conflicts, decisions, and search
+ticks) between `C4` and `C0-direct` (`63,130/63,130` on AMD EPYC Zen 5; `62,445/62,445` on Arm
+Neoverse-V2).
 
-| Hardware | Pipeline | Solved (`%`) | `PAR-2` | vs. `C1` (`W-GM`) | vs. `C0-direct` (`W-GM`) | Solver `.text` |
+![Verified Kissat Dual-Architecture Survival Curves — Full Archive (N = 76,239)](../../../../img/kissat_dual_arch_survival.svg)
+
+| Hardware | Pipeline | Solved / 76,239 (`%`) | `PAR-2` | vs. `C1` (`W-GM / W-AM`) | vs. `C0-direct` (`W-GM / W-AM`) | Solver `.text` |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **x86-64** (AMD EPYC Zen 5) | `C1` (upstream 4.0.4 `clang -O3`) | `1,162` (`96.27%`) | `3.863 s` | `1.0000×` | `0.9681×` | `1,006,845 B` *(bin)* |
-| | `C0-direct` (`clang -O3`, unverified) | `1,149` (`95.19%`) | `4.640 s` | `1.0329×` | `1.0000×` | `360,792 B` |
-| | `LeanQbe.T obj-certified` (`loopAlign=true`) | `1,150` (`95.28%`) | `4.634 s` | `1.0558×` | `1.0235×` | `408,881 B` |
-| **AArch64** (Arm Neoverse-V2) | `C1` (upstream 4.0.4 `clang -O3`) | `1,154` (`95.61%`) | `4.468 s` | `1.0000×` | `1.0743×` | `769,128 B` *(bin)* |
-| | `C0-direct` (`clang -O3`, unverified) | `1,146` (`94.95%`) | `4.917 s` | `0.9308×` | `1.0000×` | `356,272 B` |
-| | `LeanQbe.T obj-certified` (`loopAlign=true`) | `1,145` (`94.86%`) | `5.017 s` | `0.9954×` | `1.0691×` | `374,576 B` |
+| **x86-64** (AMD EPYC Zen 5) | `C1` (upstream 4.0.4 `clang -O3`) | `63,239` (`82.95%`) | `5.388 s` | `1.0000× / 1.0000×` | `1.0038× / 0.9874×` | `1,008,161 B` *(bin)* |
+| | `C0-direct` (`clang -O3`, unverified) | `63,137` (`82.81%`) | `5.424 s` | `0.9962× / 1.0127×` | `1.0000× / 1.0000×` | `791,869 B` *(bin)* |
+| | **`C4` (`LeanQbe` native `AsmV2`)** | **`63,159`** (`82.84%`) | **`5.418 s`** | **`0.9992× / 1.0075×`** | **`1.0030× / 0.9940×`** | **`292,049 B`** |
+| **AArch64** (Arm Neoverse-V2) | `C1` (upstream 4.0.4 `clang -O3`) | `62,390` (`81.83%`) | `5.708 s` | `1.0000× / 1.0000×` | `1.0350× / 1.1415×` | `712,536 B` *(bin)* |
+| | `C0-direct` (`clang -O3`, unverified) | `62,490` (`81.97%`) | `5.663 s` | `0.9662× / 0.8761×` | `1.0000× / 1.0000×` | `560,120 B` *(bin)* |
+| | **`C4` (`LeanQbe` native `AsmV2`)** | **`62,493`** (`81.97%`) | **`5.668 s`** | **`0.9761× / 0.8800×`** | **`1.0109× / 1.0146×`** | **`253,428 B`** |
 
-- **Larger archive (`76,239` CNFs `@ 15 s`, commit `e618f7d0`, historical `.s --allow-uncertified`):**
-  LeanQbe solved `63,067` vs `63,335` for upstream C on Zen 5 (`1.0287× W-GM` / `1.0933× W-AM`) and
-  `62,888` vs `62,921` on Neoverse-V2 (`0.9935× W-GM` / `1.0309× W-AM`), with `0` disagreements.
+- **Hard-bucket (`5–15 s` `C1` time) and algorithmic parity:** On `5–15 s` instances, `C4` runs at
+  `0.9742× W-GM` vs. `C1` (`0.9870×` vs. `C0-direct`, `N = 1,345`) on AMD EPYC Zen 5 and
+  `0.8218× W-GM` vs. `C1` (`0.9911×` vs. `C0-direct`, `N = 1,201`) on Arm Neoverse-V2. Against
+  upstream `C1`, `C4` matches exact conflict counts on `61,832/63,012` mutual solves on Zen 5
+  (conflicts GM `1.0013×`, median `1.0000×`) and `61,374/62,217` on Neoverse-V2 (conflicts GM
+  `1.0011×`, median `1.0000×`). `C4` and `C0-direct` return `UNKNOWN` (`147`/`141` on Zen 5;
+  `47`/`52` on Neoverse-V2) on instances exceeding the `512 MiB` bounded workspace.
+- **Prior `obj-certified` Suite A Reconciled (`N = 1,120 @ 30.0 s`, commit `05e693bb3`, `418`-fn):**
+  `C4 obj-certified` (`loopAlign = true`, matching `fid_{x64,arm64}_emit_eq`) solved `1,070/1,120`
+  on Zen 5 (`PAR-2 4.258 s`, `1.0038× W-GM` vs. `C0-direct`, `1.0062× W-GM` vs. `C1` `1,075`) and
+  `1,069/1,120` on Neoverse-V2 (`PAR-2 4.631 s`, `0.9349× W-GM` vs. `C1` `1,068`).
 - **Verified `FastInterp` (`Pack64VM`, commit `37596ed12`, `419`-fn `kissat.p64`, `514,832 B`):**
   In a local x86-64 `18`-CNF smoke run (`8` PHP/3SAT + `10` canaries), `FastInterp` ran at
   `13.143×` `clang -O3` (`11.933×` LeanQbe native) with `108/108` SAT/UNSAT model parity
@@ -210,7 +223,7 @@ disagreements, `0` model errors, and `100%` 36-key algorithmic parity between `C
   *(Note: `scripts/opt_pack64_c.py` now defaults to `--mode 256` 256-way direct-threaded
   computed-goto on GCC/Clang with ISO C `switch` fallback; the `37596ed12` AArch64 report measured
   the earlier `switch`-dispatch build.)*
-- **Lockstep fidelity vs. upstream Kissat 4.0.4:** On `106` deduplicated DevRez CNFs, historical
+- **Lockstep fidelity vs. upstream Kissat 4.0.4:** On `106` deduplicated test CNFs, historical
   baseline `6f898710a` matched upstream in `83 / 99` commonly solved exact `(status, conflicts,
   search_ticks)` lockstep (`85 / 99` ticks lockstep, `0` verdict disagreements; diagnosed in
   [`docs/reports/kissat_fid_compact3_spec.md`](../../../../docs/reports/kissat_fid_compact3_spec.md)).
