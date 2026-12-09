@@ -526,6 +526,33 @@ private theorem foldl_take_succ {α : Type} (step : α → UInt8 → α) (init :
     (bs.take (i + 1)).foldl step init = step ((bs.take i).foldl step init) bs[i] := by
   rw [List.take_succ_eq_append_getElem hi, List.foldl_append, List.foldl_cons, List.foldl_nil]
 
+local macro "hare_mem_zip" : tactic =>
+  `(tactic| (dsimp only [Tup.zip]; repeat (first | exact .head _ | apply List.Mem.tail)))
+
+local macro "hare_mem_elem" : tactic =>
+  `(tactic| (repeat (first | exact .head _ | apply List.Mem.tail)))
+
+private theorem crc32Bits_succ (n : Nat) (c : BitVec 32) :
+    crc32Bits (n + 1) c = crc32Bits n (crc32BitStep c) := rfl
+
+private theorem crc64Bits_succ (n : Nat) (c : BitVec 64) :
+    crc64Bits (n + 1) c = crc64Bits n (crc64BitStep c) := rfl
+
+private theorem packLe64Aux_zero (bs : List UInt8) (off : Nat) (acc : BitVec 64) :
+    packLe64Aux bs off 0 acc = acc := rfl
+
+private theorem packLe64Aux_succ (bs : List UInt8) (off j : Nat) (acc : BitVec 64) :
+    packLe64Aux bs off (j + 1) acc =
+      packLe64Aux bs off j acc ||| ((bs.getD (off + j) 0).toBitVec.setWidth 64 <<< (j * 8)) :=
+  rfl
+
+private theorem sipBlocksSpec_zero (bs : List UInt8) (st : SipState) :
+    sipBlocksSpec bs 0 st = st := rfl
+
+private theorem sipBlocksSpec_succ (bs : List UInt8) (k : Nat) (st : SipState) :
+    sipBlocksSpec bs (k + 1) st =
+      sipAbsorb2 (sipBlocksSpec bs k st) (packLe64Spec bs (k * 8) 8) := rfl
+
 private theorem rotl64Body_wf {V₁ V₂ L₁ L₂ : HareTy → Type} {F₁ F₂ : List HareTy → HareTy → Type}
     {Gf : FnCtx F₁ F₂} (xs₁ : Tup V₁ [.u64, .u64]) (xs₂ : Tup V₂ [.u64, .u64]) :
     Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) Gf (rotl64Body xs₁) (rotl64Body xs₂) := by
@@ -566,21 +593,22 @@ private theorem crc32IeeeBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
       (crc32IeeeBody f₁ xs₁) (crc32IeeeBody f₂ xs₂) := by
   rcases xs₁ with ⟨s₁, ⟨⟩⟩; rcases xs₂ with ⟨s₂, ⟨⟩⟩
   unfold crc32IeeeBody
-  refine Expr.Wf.let_ (Expr.Wf.sliceLen (.var (by simp [Tup.zip]))) (fun _ _ =>
+  refine Expr.Wf.let_ (Expr.Wf.sliceLen (.var (by hare_mem_zip))) (fun _ _ =>
     Expr.Wf.loop (Expr.Wf.mkTuple (.cons (.const _) (.cons (.const _) .nil)))
       (fun _ _ _ _ _ _ =>
-        Expr.Wf.let_ (Expr.Wf.projTuple _ (.var (by simp [Tup.zip]))) (fun _ _ =>
-          Expr.Wf.let_ (Expr.Wf.projTuple _ (.var (by simp [Tup.zip]))) (fun _ _ =>
-            Expr.Wf.if_ (Expr.Wf.binop _ (.var (by simp [Tup.zip])) (.var (by simp [Tup.zip])))
-              (Expr.Wf.let_ (Expr.Wf.sliceIndex (.var (by simp [Tup.zip]))
-                  (.var (by simp [Tup.zip])))
+        Expr.Wf.let_ (Expr.Wf.projTuple _ (.var (by hare_mem_zip))) (fun _ _ =>
+          Expr.Wf.let_ (Expr.Wf.projTuple _ (.var (by hare_mem_zip))) (fun _ _ =>
+            Expr.Wf.if_ (Expr.Wf.binop _ (.var (by hare_mem_zip)) (.var (by hare_mem_zip)))
+              (Expr.Wf.let_ (Expr.Wf.sliceIndex (.var (by hare_mem_zip))
+                  (.var (by hare_mem_zip)))
                 (fun _ _ =>
                   Expr.Wf.let_ (Expr.Wf.call hf
-                      (.cons (.var (by simp [Tup.zip])) (.cons (.var (by simp [Tup.zip])) .nil)))
+                      (.cons (.var (by hare_mem_zip)) (.cons (.var (by hare_mem_zip)) .nil)))
                     (fun _ _ =>
-                      Expr.Wf.mkTuple (.cons (Expr.Wf.binop _ (.var (by simp [Tup.zip])) (.const _))
-                        (.cons (.var (by simp [Tup.zip])) .nil)))))
-              (Expr.Wf.jump (by simp) (Expr.Wf.binop _ (.var (by simp [Tup.zip])) (.const _)))))))
+                      Expr.Wf.mkTuple (.cons (Expr.Wf.binop _ (.var (by hare_mem_zip)) (.const _))
+                        (.cons (.var (by hare_mem_zip)) .nil)))))
+              (Expr.Wf.jump (by hare_mem_elem)
+                (Expr.Wf.binop _ (.var (by hare_mem_zip)) (.const _)))))))
 
 private theorem crc64ByteBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {Gf : FnCtx F₁ F₂}
@@ -598,21 +626,22 @@ private theorem crc64IsoBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
       (crc64IsoBody f₁ xs₁) (crc64IsoBody f₂ xs₂) := by
   rcases xs₁ with ⟨s₁, ⟨⟩⟩; rcases xs₂ with ⟨s₂, ⟨⟩⟩
   unfold crc64IsoBody
-  refine Expr.Wf.let_ (Expr.Wf.sliceLen (.var (by simp [Tup.zip]))) (fun _ _ =>
+  refine Expr.Wf.let_ (Expr.Wf.sliceLen (.var (by hare_mem_zip))) (fun _ _ =>
     Expr.Wf.loop (Expr.Wf.mkTuple (.cons (.const _) (.cons (.const _) .nil)))
       (fun _ _ _ _ _ _ =>
-        Expr.Wf.let_ (Expr.Wf.projTuple _ (.var (by simp [Tup.zip]))) (fun _ _ =>
-          Expr.Wf.let_ (Expr.Wf.projTuple _ (.var (by simp [Tup.zip]))) (fun _ _ =>
-            Expr.Wf.if_ (Expr.Wf.binop _ (.var (by simp [Tup.zip])) (.var (by simp [Tup.zip])))
-              (Expr.Wf.let_ (Expr.Wf.sliceIndex (.var (by simp [Tup.zip]))
-                  (.var (by simp [Tup.zip])))
+        Expr.Wf.let_ (Expr.Wf.projTuple _ (.var (by hare_mem_zip))) (fun _ _ =>
+          Expr.Wf.let_ (Expr.Wf.projTuple _ (.var (by hare_mem_zip))) (fun _ _ =>
+            Expr.Wf.if_ (Expr.Wf.binop _ (.var (by hare_mem_zip)) (.var (by hare_mem_zip)))
+              (Expr.Wf.let_ (Expr.Wf.sliceIndex (.var (by hare_mem_zip))
+                  (.var (by hare_mem_zip)))
                 (fun _ _ =>
                   Expr.Wf.let_ (Expr.Wf.call hf
-                      (.cons (.var (by simp [Tup.zip])) (.cons (.var (by simp [Tup.zip])) .nil)))
+                      (.cons (.var (by hare_mem_zip)) (.cons (.var (by hare_mem_zip)) .nil)))
                     (fun _ _ =>
-                      Expr.Wf.mkTuple (.cons (Expr.Wf.binop _ (.var (by simp [Tup.zip])) (.const _))
-                        (.cons (.var (by simp [Tup.zip])) .nil)))))
-              (Expr.Wf.jump (by simp) (Expr.Wf.binop _ (.var (by simp [Tup.zip])) (.const _)))))))
+                      Expr.Wf.mkTuple (.cons (Expr.Wf.binop _ (.var (by hare_mem_zip)) (.const _))
+                        (.cons (.var (by hare_mem_zip)) .nil)))))
+              (Expr.Wf.jump (by hare_mem_elem)
+                (Expr.Wf.binop _ (.var (by hare_mem_zip)) (.const _)))))))
 
 private theorem packLe64Body_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {Gf : FnCtx F₁ F₂}
@@ -630,29 +659,29 @@ private theorem sipRoundBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
       (sipRoundBody fr₁ xs₁) (sipRoundBody fr₂ xs₂) := by
   rcases xs₁ with ⟨a₁, b₁, c₁, d₁, ⟨⟩⟩; rcases xs₂ with ⟨a₂, b₂, c₂, d₂, ⟨⟩⟩
   unfold sipRoundBody
-  refine Expr.Wf.let_ (Expr.Wf.binop _ (.var (by simp [Tup.zip])) (.var (by simp [Tup.zip])))
+  refine Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem_zip)) (.var (by hare_mem_zip)))
     (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.call hfr (.cons (.var (by simp [Tup.zip])) (.cons (.const _) .nil)))
+  Expr.Wf.let_ (Expr.Wf.call hfr (.cons (.var (by hare_mem_zip)) (.cons (.const _) .nil)))
     (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by simp [Tup.zip])) (.var (by simp [Tup.zip]))) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.call hfr (.cons (.var (by simp [Tup.zip])) (.cons (.const _) .nil)))
+  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem_zip)) (.var (by hare_mem_zip))) (fun _ _ =>
+  Expr.Wf.let_ (Expr.Wf.call hfr (.cons (.var (by hare_mem_zip)) (.cons (.const _) .nil)))
     (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by simp [Tup.zip])) (.var (by simp [Tup.zip]))) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.call hfr (.cons (.var (by simp [Tup.zip])) (.cons (.const _) .nil)))
+  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem_zip)) (.var (by hare_mem_zip))) (fun _ _ =>
+  Expr.Wf.let_ (Expr.Wf.call hfr (.cons (.var (by hare_mem_zip)) (.cons (.const _) .nil)))
     (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by simp [Tup.zip])) (.var (by simp [Tup.zip]))) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by simp [Tup.zip])) (.var (by simp [Tup.zip]))) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.call hfr (.cons (.var (by simp [Tup.zip])) (.cons (.const _) .nil)))
+  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem_zip)) (.var (by hare_mem_zip))) (fun _ _ =>
+  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem_zip)) (.var (by hare_mem_zip))) (fun _ _ =>
+  Expr.Wf.let_ (Expr.Wf.call hfr (.cons (.var (by hare_mem_zip)) (.cons (.const _) .nil)))
     (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by simp [Tup.zip])) (.var (by simp [Tup.zip]))) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by simp [Tup.zip])) (.var (by simp [Tup.zip]))) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.call hfr (.cons (.var (by simp [Tup.zip])) (.cons (.const _) .nil)))
+  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem_zip)) (.var (by hare_mem_zip))) (fun _ _ =>
+  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem_zip)) (.var (by hare_mem_zip))) (fun _ _ =>
+  Expr.Wf.let_ (Expr.Wf.call hfr (.cons (.var (by hare_mem_zip)) (.cons (.const _) .nil)))
     (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by simp [Tup.zip])) (.var (by simp [Tup.zip]))) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.call hfr (.cons (.var (by simp [Tup.zip])) (.cons (.const _) .nil)))
+  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem_zip)) (.var (by hare_mem_zip))) (fun _ _ =>
+  Expr.Wf.let_ (Expr.Wf.call hfr (.cons (.var (by hare_mem_zip)) (.cons (.const _) .nil)))
     (fun _ _ =>
-  Expr.Wf.mkTuple (.cons (.var (by simp [Tup.zip])) (.cons (.var (by simp [Tup.zip]))
-    (.cons (.var (by simp [Tup.zip])) (.cons (.var (by simp [Tup.zip])) .nil))))))))))))))))))
+  Expr.Wf.mkTuple (.cons (.var (by hare_mem_zip)) (.cons (.var (by hare_mem_zip))
+    (.cons (.var (by hare_mem_zip)) (.cons (.var (by hare_mem_zip)) .nil))))))))))))))))))
 
 private theorem sipAbsorb2Body_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {Gf : FnCtx F₁ F₂}
@@ -665,21 +694,21 @@ private theorem sipAbsorb2Body_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
       (sipAbsorb2Body f₁ xs₁) (sipAbsorb2Body f₂ xs₂) := by
   rcases xs₁ with ⟨a₁, b₁, c₁, d₁, w₁, ⟨⟩⟩; rcases xs₂ with ⟨a₂, b₂, c₂, d₂, w₂, ⟨⟩⟩
   unfold sipAbsorb2Body
-  refine Expr.Wf.let_ (Expr.Wf.binop _ (.var (by simp [Tup.zip])) (.var (by simp [Tup.zip])))
+  refine Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem_zip)) (.var (by hare_mem_zip)))
     (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.call hf (.cons (.var (by simp [Tup.zip])) (.cons (.var (by simp [Tup.zip]))
-    (.cons (.var (by simp [Tup.zip])) (.cons (.var (by simp [Tup.zip])) .nil))))) (fun _ _ =>
+  Expr.Wf.let_ (Expr.Wf.call hf (.cons (.var (by hare_mem_zip)) (.cons (.var (by hare_mem_zip))
+    (.cons (.var (by hare_mem_zip)) (.cons (.var (by hare_mem_zip)) .nil))))) (fun _ _ =>
   Expr.Wf.let_ (Expr.Wf.call hf
-    (.cons (Expr.Wf.projTuple _ (.var (by simp [Tup.zip])))
-      (.cons (Expr.Wf.projTuple _ (.var (by simp [Tup.zip])))
-        (.cons (Expr.Wf.projTuple _ (.var (by simp [Tup.zip])))
-          (.cons (Expr.Wf.projTuple _ (.var (by simp [Tup.zip]))) .nil))))) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (Expr.Wf.projTuple _ (.var (by simp [Tup.zip])))
-    (.var (by simp [Tup.zip]))) (fun _ _ =>
-  Expr.Wf.mkTuple (.cons (.var (by simp [Tup.zip]))
-    (.cons (Expr.Wf.projTuple _ (.var (by simp [Tup.zip])))
-      (.cons (Expr.Wf.projTuple _ (.var (by simp [Tup.zip])))
-        (.cons (Expr.Wf.projTuple _ (.var (by simp [Tup.zip]))) .nil))))))))
+    (.cons (Expr.Wf.projTuple _ (.var (by hare_mem_zip)))
+      (.cons (Expr.Wf.projTuple _ (.var (by hare_mem_zip)))
+        (.cons (Expr.Wf.projTuple _ (.var (by hare_mem_zip)))
+          (.cons (Expr.Wf.projTuple _ (.var (by hare_mem_zip))) .nil))))) (fun _ _ =>
+  Expr.Wf.let_ (Expr.Wf.binop _ (Expr.Wf.projTuple _ (.var (by hare_mem_zip)))
+    (.var (by hare_mem_zip))) (fun _ _ =>
+  Expr.Wf.mkTuple (.cons (.var (by hare_mem_zip))
+    (.cons (Expr.Wf.projTuple _ (.var (by hare_mem_zip)))
+      (.cons (Expr.Wf.projTuple _ (.var (by hare_mem_zip)))
+        (.cons (Expr.Wf.projTuple _ (.var (by hare_mem_zip))) .nil))))))))
 
 private theorem sipFinalize4Body_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {Gf : FnCtx F₁ F₂}
@@ -706,17 +735,17 @@ private theorem sipFinalize4Body_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     fun hr => Expr.Wf.call hfr (.cons (Expr.Wf.projTuple _ (.var hr))
       (.cons (Expr.Wf.projTuple _ (.var hr))
         (.cons (Expr.Wf.projTuple _ (.var hr)) (.cons (Expr.Wf.projTuple _ (.var hr)) .nil))))
-  refine Expr.Wf.let_ (Expr.Wf.binop _ (.var (by simp [Tup.zip])) (.const _)) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.call hfr (.cons (.var (by simp [Tup.zip])) (.cons (.var (by simp [Tup.zip]))
-    (.cons (.var (by simp [Tup.zip])) (.cons (.var (by simp [Tup.zip])) .nil))))) (fun _ _ =>
-  Expr.Wf.let_ (callRnd (by simp [Tup.zip])) (fun _ _ =>
-  Expr.Wf.let_ (callRnd (by simp [Tup.zip])) (fun _ _ =>
-  Expr.Wf.let_ (callRnd (by simp [Tup.zip])) (fun _ _ =>
+  refine Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem_zip)) (.const _)) (fun _ _ =>
+  Expr.Wf.let_ (Expr.Wf.call hfr (.cons (.var (by hare_mem_zip)) (.cons (.var (by hare_mem_zip))
+    (.cons (.var (by hare_mem_zip)) (.cons (.var (by hare_mem_zip)) .nil))))) (fun _ _ =>
+  Expr.Wf.let_ (callRnd (by hare_mem_zip)) (fun _ _ =>
+  Expr.Wf.let_ (callRnd (by hare_mem_zip)) (fun _ _ =>
+  Expr.Wf.let_ (callRnd (by hare_mem_zip)) (fun _ _ =>
   Expr.Wf.binop _
-    (Expr.Wf.binop _ (Expr.Wf.projTuple _ (.var (by simp [Tup.zip])))
-      (Expr.Wf.projTuple _ (.var (by simp [Tup.zip]))))
-    (Expr.Wf.binop _ (Expr.Wf.projTuple _ (.var (by simp [Tup.zip])))
-      (Expr.Wf.projTuple _ (.var (by simp [Tup.zip])))))))))
+    (Expr.Wf.binop _ (Expr.Wf.projTuple _ (.var (by hare_mem_zip)))
+      (Expr.Wf.projTuple _ (.var (by hare_mem_zip))))
+    (Expr.Wf.binop _ (Expr.Wf.projTuple _ (.var (by hare_mem_zip)))
+      (Expr.Wf.projTuple _ (.var (by hare_mem_zip)))))))))
 
 private theorem siphash24Body_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {Gf : FnCtx F₁ F₂}
@@ -732,57 +761,57 @@ private theorem siphash24Body_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
       (siphash24Body fp₁ fa₁ ff₁ xs₁) (siphash24Body fp₂ fa₂ ff₂ xs₂) := by
   rcases xs₁ with ⟨k0₁, k1₁, s₁, ⟨⟩⟩; rcases xs₂ with ⟨k0₂, k1₂, s₂, ⟨⟩⟩
   unfold siphash24Body
-  refine Expr.Wf.let_ (Expr.Wf.sliceLen (.var (by simp [Tup.zip]))) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by simp [Tup.zip]))
-    (Expr.Wf.binop _ (.var (by simp [Tup.zip])) (.const _))) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by simp [Tup.zip])) (.const _)) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by simp [Tup.zip])) (.const _)) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by simp [Tup.zip])) (.const _)) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by simp [Tup.zip])) (.const _)) (fun _ _ =>
+  refine Expr.Wf.let_ (Expr.Wf.sliceLen (.var (by hare_mem_zip))) (fun _ _ =>
+  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem_zip))
+    (Expr.Wf.binop _ (.var (by hare_mem_zip)) (.const _))) (fun _ _ =>
+  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem_zip)) (.const _)) (fun _ _ =>
+  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem_zip)) (.const _)) (fun _ _ =>
+  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem_zip)) (.const _)) (fun _ _ =>
+  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem_zip)) (.const _)) (fun _ _ =>
   Expr.Wf.let_ (Expr.Wf.loop
-    (Expr.Wf.mkTuple (.cons (.const _) (.cons (.var (by simp [Tup.zip]))
-      (.cons (.var (by simp [Tup.zip])) (.cons (.var (by simp [Tup.zip]))
-        (.cons (.var (by simp [Tup.zip])) .nil))))))
+    (Expr.Wf.mkTuple (.cons (.const _) (.cons (.var (by hare_mem_zip))
+      (.cons (.var (by hare_mem_zip)) (.cons (.var (by hare_mem_zip))
+        (.cons (.var (by hare_mem_zip)) .nil))))))
     (fun _ _ _ _ _ _ =>
-      Expr.Wf.let_ (Expr.Wf.projTuple _ (.var (by simp [Tup.zip]))) (fun _ _ =>
-      Expr.Wf.let_ (Expr.Wf.projTuple _ (.var (by simp [Tup.zip]))) (fun _ _ =>
-      Expr.Wf.let_ (Expr.Wf.projTuple _ (.var (by simp [Tup.zip]))) (fun _ _ =>
-      Expr.Wf.let_ (Expr.Wf.projTuple _ (.var (by simp [Tup.zip]))) (fun _ _ =>
-      Expr.Wf.let_ (Expr.Wf.projTuple _ (.var (by simp [Tup.zip]))) (fun _ _ =>
-      Expr.Wf.if_ (Expr.Wf.binop _ (.var (by simp [Tup.zip])) (.var (by simp [Tup.zip])))
-        (Expr.Wf.let_ (Expr.Wf.call hfp (.cons (.var (by simp [Tup.zip]))
-            (.cons (.var (by simp [Tup.zip])) (.cons (.const _) .nil)))) (fun _ _ =>
-          Expr.Wf.let_ (Expr.Wf.call hfa (.cons (.var (by simp [Tup.zip]))
-            (.cons (.var (by simp [Tup.zip])) (.cons (.var (by simp [Tup.zip]))
-              (.cons (.var (by simp [Tup.zip])) (.cons (.var (by simp [Tup.zip])) .nil))))))
+      Expr.Wf.let_ (Expr.Wf.projTuple _ (.var (by hare_mem_zip))) (fun _ _ =>
+      Expr.Wf.let_ (Expr.Wf.projTuple _ (.var (by hare_mem_zip))) (fun _ _ =>
+      Expr.Wf.let_ (Expr.Wf.projTuple _ (.var (by hare_mem_zip))) (fun _ _ =>
+      Expr.Wf.let_ (Expr.Wf.projTuple _ (.var (by hare_mem_zip))) (fun _ _ =>
+      Expr.Wf.let_ (Expr.Wf.projTuple _ (.var (by hare_mem_zip))) (fun _ _ =>
+      Expr.Wf.if_ (Expr.Wf.binop _ (.var (by hare_mem_zip)) (.var (by hare_mem_zip)))
+        (Expr.Wf.let_ (Expr.Wf.call hfp (.cons (.var (by hare_mem_zip))
+            (.cons (.var (by hare_mem_zip)) (.cons (.const _) .nil)))) (fun _ _ =>
+          Expr.Wf.let_ (Expr.Wf.call hfa (.cons (.var (by hare_mem_zip))
+            (.cons (.var (by hare_mem_zip)) (.cons (.var (by hare_mem_zip))
+              (.cons (.var (by hare_mem_zip)) (.cons (.var (by hare_mem_zip)) .nil))))))
             (fun _ _ =>
-              Expr.Wf.mkTuple (.cons (Expr.Wf.binop _ (.var (by simp [Tup.zip])) (.const _))
-                (.cons (Expr.Wf.projTuple _ (.var (by simp [Tup.zip])))
-                  (.cons (Expr.Wf.projTuple _ (.var (by simp [Tup.zip])))
-                    (.cons (Expr.Wf.projTuple _ (.var (by simp [Tup.zip])))
-                      (.cons (Expr.Wf.projTuple _ (.var (by simp [Tup.zip]))) .nil))))))))
-        (Expr.Wf.jump (by simp)
-          (Expr.Wf.mkTuple (.cons (.var (by simp [Tup.zip])) (.cons (.var (by simp [Tup.zip]))
-            (.cons (.var (by simp [Tup.zip])) (.cons (.var (by simp [Tup.zip])) .nil)))))))))))))
+              Expr.Wf.mkTuple (.cons (Expr.Wf.binop _ (.var (by hare_mem_zip)) (.const _))
+                (.cons (Expr.Wf.projTuple _ (.var (by hare_mem_zip)))
+                  (.cons (Expr.Wf.projTuple _ (.var (by hare_mem_zip)))
+                    (.cons (Expr.Wf.projTuple _ (.var (by hare_mem_zip)))
+                      (.cons (Expr.Wf.projTuple _ (.var (by hare_mem_zip))) .nil))))))))
+        (Expr.Wf.jump (by hare_mem_elem)
+          (Expr.Wf.mkTuple (.cons (.var (by hare_mem_zip)) (.cons (.var (by hare_mem_zip))
+            (.cons (.var (by hare_mem_zip)) (.cons (.var (by hare_mem_zip)) .nil)))))))))))))
   (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by simp [Tup.zip])) (.var (by simp [Tup.zip]))) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.call hfp (.cons (.var (by simp [Tup.zip]))
-    (.cons (.var (by simp [Tup.zip])) (.cons (.var (by simp [Tup.zip])) .nil)))) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.cast _ (.var (by simp [Tup.zip]))) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (Expr.Wf.binop _ (.var (by simp [Tup.zip])) (.const _)) (.const _))
+  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem_zip)) (.var (by hare_mem_zip))) (fun _ _ =>
+  Expr.Wf.let_ (Expr.Wf.call hfp (.cons (.var (by hare_mem_zip))
+    (.cons (.var (by hare_mem_zip)) (.cons (.var (by hare_mem_zip)) .nil)))) (fun _ _ =>
+  Expr.Wf.let_ (Expr.Wf.cast _ (.var (by hare_mem_zip))) (fun _ _ =>
+  Expr.Wf.let_ (Expr.Wf.binop _ (Expr.Wf.binop _ (.var (by hare_mem_zip)) (.const _)) (.const _))
     (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by simp [Tup.zip])) (.var (by simp [Tup.zip]))) (fun _ _ =>
+  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem_zip)) (.var (by hare_mem_zip))) (fun _ _ =>
   Expr.Wf.let_ (Expr.Wf.call hfa
-    (.cons (Expr.Wf.projTuple _ (.var (by simp [Tup.zip])))
-      (.cons (Expr.Wf.projTuple _ (.var (by simp [Tup.zip])))
-        (.cons (Expr.Wf.projTuple _ (.var (by simp [Tup.zip])))
-          (.cons (Expr.Wf.projTuple _ (.var (by simp [Tup.zip])))
-            (.cons (.var (by simp [Tup.zip])) .nil)))))) (fun _ _ =>
+    (.cons (Expr.Wf.projTuple _ (.var (by hare_mem_zip)))
+      (.cons (Expr.Wf.projTuple _ (.var (by hare_mem_zip)))
+        (.cons (Expr.Wf.projTuple _ (.var (by hare_mem_zip)))
+          (.cons (Expr.Wf.projTuple _ (.var (by hare_mem_zip)))
+            (.cons (.var (by hare_mem_zip)) .nil)))))) (fun _ _ =>
   Expr.Wf.call hff
-    (.cons (Expr.Wf.projTuple _ (.var (by simp [Tup.zip])))
-      (.cons (Expr.Wf.projTuple _ (.var (by simp [Tup.zip])))
-        (.cons (Expr.Wf.projTuple _ (.var (by simp [Tup.zip])))
-          (.cons (Expr.Wf.projTuple _ (.var (by simp [Tup.zip]))) .nil)))))))))))))))))
+    (.cons (Expr.Wf.projTuple _ (.var (by hare_mem_zip)))
+      (.cons (Expr.Wf.projTuple _ (.var (by hare_mem_zip)))
+        (.cons (Expr.Wf.projTuple _ (.var (by hare_mem_zip)))
+          (.cons (Expr.Wf.projTuple _ (.var (by hare_mem_zip))) .nil)))))))))))))))))
 
 public theorem hashMod_wf : hashMod.Wf := by
   intro V₁ V₂ L₁ L₂ F₁ F₂
@@ -791,18 +820,20 @@ public theorem hashMod_wf : hashMod.Wf := by
   refine Module.Wf.letFn _ fnv64aBody_wf fun _ _ => ?_
   refine Module.Wf.letFn _ adler32Body_wf fun _ _ => ?_
   refine Module.Wf.letFn _ crc32ByteBody_wf fun _ _ => ?_
-  refine Module.Wf.letFn _ (crc32IeeeBody_wf (by simp)) fun _ _ => ?_
+  refine Module.Wf.letFn _ (crc32IeeeBody_wf (by hare_mem_elem)) fun _ _ => ?_
   refine Module.Wf.letFn _ crc64ByteBody_wf fun _ _ => ?_
-  refine Module.Wf.letFn _ (crc64IsoBody_wf (by simp)) fun _ _ => ?_
+  refine Module.Wf.letFn _ (crc64IsoBody_wf (by hare_mem_elem)) fun _ _ => ?_
   refine Module.Wf.letFn _ packLe64Body_wf fun _ _ => ?_
   refine Module.Wf.letFn _ rotl64Body_wf fun _ _ => ?_
-  refine Module.Wf.letFn _ (sipRoundBody_wf (by simp)) fun _ _ => ?_
-  refine Module.Wf.letFn _ (sipAbsorb2Body_wf (by simp)) fun _ _ => ?_
-  refine Module.Wf.letFn _ (sipFinalize4Body_wf (by simp)) fun _ _ => ?_
-  refine Module.Wf.letFn _ (siphash24Body_wf (by simp) (by simp) (by simp)) fun _ _ => ?_
+  refine Module.Wf.letFn _ (sipRoundBody_wf (by hare_mem_elem)) fun _ _ => ?_
+  refine Module.Wf.letFn _ (sipAbsorb2Body_wf (by hare_mem_elem)) fun _ _ => ?_
+  refine Module.Wf.letFn _ (sipFinalize4Body_wf (by hare_mem_elem)) fun _ _ => ?_
+  refine Module.Wf.letFn _
+    (siphash24Body_wf (by hare_mem_elem) (by hare_mem_elem) (by hare_mem_elem)) fun _ _ => ?_
   refine Module.Wf.export_ ?_
-  exact TRel.cons (by simp) (TRel.cons (by simp) (TRel.cons (by simp)
-    (TRel.cons (by simp) (TRel.cons (by simp) (TRel.cons (by simp) .nil)))))
+  exact TRel.cons (by hare_mem_elem) (TRel.cons (by hare_mem_elem) (TRel.cons (by hare_mem_elem)
+    (TRel.cons (by hare_mem_elem) (TRel.cons (by hare_mem_elem)
+      (TRel.cons (by hare_mem_elem) .nil)))))
 
 /-! ## 5. Per-Function WP Proofs (`A := False` Abort-Freedom) -/
 
@@ -823,28 +854,30 @@ private theorem fnv32aBody_wp :
         dsimp only [vt_get_here, vt_get_there, BinOp.wp, HareCmp.evalBits,
           List.length_nil, Nat.sub_zero, unwind]
         have hnlt : ¬ i.toNat < s.len.toNat := by omega
-        have hult : i.ult s.len = false := by simpa [BitVec.ult] using hnlt
-        refine ⟨fun h => absurd h (by simp [hult]), fun _ => ?_⟩
+        have hult : i.ult s.len = false := by dsimp only [BitVec.ult]; rw [decide_eq_false hnlt]
+        refine ⟨fun h => absurd h (by rw [hult]; decide), fun _ => ?_⟩
         have htake : bs.take i.toNat = bs := List.take_of_length_le (by omega)
-        simpa [fnv32aSpec, htake] using hQ
+        dsimp only [fnv32aSpec] at hQ; rw [htake]; exact hQ
     | succ d ih =>
         intro i hid
         apply hclosed
         dsimp only [vt_get_here, vt_get_there, BinOp.wp, CastOp.wp,
           HareCmp.evalBits, evalIntCast, IntTy.isSigned]
         have hlt : i.toNat < s.len.toNat := by omega
-        have hult : i.ult s.len = true := by simpa [BitVec.ult] using hlt
-        refine ⟨fun _ => ?_, fun h => absurd h (by simp [hult])⟩
+        have hult : i.ult s.len = true := by dsimp only [BitVec.ult]; rw [decide_eq_true hlt]
+        refine ⟨fun _ => ?_, fun h => absurd h (by rw [hult]; decide)⟩
         simp only [hlt, ↓reduceIte]
         obtain ⟨p, hp, hload⟩ := sliceBytes_load hs hlt
         refine ⟨p, _, hp, hload, ?_⟩
         have hbound : bs.length < 2 ^ 64 := sliceBytes_len_lt hs
         have hi' : (i + 1#64).toNat = i.toNat + 1 := by
-          rw [BitVec.toNat_add]; simp; omega
+          rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 by decide,
+            Nat.mod_eq_of_lt (by omega)]
         have hstep := foldl_take_succ fnv32aStep 0x811c9dc5#32 bs i.toNat (by omega)
         have hres := ih (i + 1#64) (by omega)
-        simpa [hi', hstep, fnv32aStep] using hres
-  simpa using hinv bs.length 0#64 (by simp)
+        dsimp only [fnv32aStep] at hstep; rw [hi', hstep] at hres; exact hres
+  simpa only [BitVec.toNat_zero, List.take_zero, List.foldl_nil] using
+    hinv bs.length 0#64 (by rw [BitVec.toNat_zero, Nat.zero_add])
 
 private theorem fnv64aBody_wp :
     ∀ args m Q A, fnv64aSpecFn args m Q A → Func.wpBody fnv64aBody args m Q A := by
@@ -863,28 +896,30 @@ private theorem fnv64aBody_wp :
         dsimp only [vt_get_here, vt_get_there, BinOp.wp, HareCmp.evalBits,
           List.length_nil, Nat.sub_zero, unwind]
         have hnlt : ¬ i.toNat < s.len.toNat := by omega
-        have hult : i.ult s.len = false := by simpa [BitVec.ult] using hnlt
-        refine ⟨fun h => absurd h (by simp [hult]), fun _ => ?_⟩
+        have hult : i.ult s.len = false := by dsimp only [BitVec.ult]; rw [decide_eq_false hnlt]
+        refine ⟨fun h => absurd h (by rw [hult]; decide), fun _ => ?_⟩
         have htake : bs.take i.toNat = bs := List.take_of_length_le (by omega)
-        simpa [fnv64aSpec, htake] using hQ
+        dsimp only [fnv64aSpec] at hQ; rw [htake]; exact hQ
     | succ d ih =>
         intro i hid
         apply hclosed
         dsimp only [vt_get_here, vt_get_there, BinOp.wp, CastOp.wp,
           HareCmp.evalBits, evalIntCast, IntTy.isSigned]
         have hlt : i.toNat < s.len.toNat := by omega
-        have hult : i.ult s.len = true := by simpa [BitVec.ult] using hlt
-        refine ⟨fun _ => ?_, fun h => absurd h (by simp [hult])⟩
+        have hult : i.ult s.len = true := by dsimp only [BitVec.ult]; rw [decide_eq_true hlt]
+        refine ⟨fun _ => ?_, fun h => absurd h (by rw [hult]; decide)⟩
         simp only [hlt, ↓reduceIte]
         obtain ⟨p, hp, hload⟩ := sliceBytes_load hs hlt
         refine ⟨p, _, hp, hload, ?_⟩
         have hbound : bs.length < 2 ^ 64 := sliceBytes_len_lt hs
         have hi' : (i + 1#64).toNat = i.toNat + 1 := by
-          rw [BitVec.toNat_add]; simp; omega
+          rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 by decide,
+            Nat.mod_eq_of_lt (by omega)]
         have hstep := foldl_take_succ fnv64aStep 0xcbf29ce484222325#64 bs i.toNat (by omega)
         have hres := ih (i + 1#64) (by omega)
-        simpa [hi', hstep, fnv64aStep] using hres
-  simpa using hinv bs.length 0#64 (by simp)
+        dsimp only [fnv64aStep] at hstep; rw [hi', hstep] at hres; exact hres
+  simpa only [BitVec.toNat_zero, List.take_zero, List.foldl_nil] using
+    hinv bs.length 0#64 (by rw [BitVec.toNat_zero, Nat.zero_add])
 
 private theorem adler32Body_wp :
     ∀ args m Q A, adler32SpecFn args m Q A → Func.wpBody adler32Body args m Q A := by
@@ -904,31 +939,33 @@ private theorem adler32Body_wp :
         dsimp only [vt_get_here, vt_get_there, BinOp.wp, HareCmp.evalBits, shlWp,
           evalShlExact, IntTy.isSigned, IntTy.width, List.length_nil, Nat.sub_zero, unwind]
         have hnlt : ¬ i.toNat < s.len.toNat := by omega
-        have hult : i.ult s.len = false := by simpa [BitVec.ult] using hnlt
-        refine ⟨fun h => absurd h (by simp [hult]), fun _ r hr => ?_⟩
+        have hult : i.ult s.len = false := by dsimp only [BitVec.ult]; rw [decide_eq_false hnlt]
+        refine ⟨fun h => absurd h (by rw [hult]; decide), fun _ r hr => ?_⟩
         have htake : bs.take i.toNat = bs := List.take_of_length_le (by omega)
         have hrEq : r = ((bs.take i.toNat).foldl adler32Step (1#32, 0#32)).2 <<< 16 :=
           hr (by decide)
         rw [hrEq]
-        simpa [adler32Spec, htake] using hQ
+        dsimp only [adler32Spec] at hQ; rw [htake]; exact hQ
     | succ d ih =>
         intro i hid
         apply hclosed
         dsimp only [vt_get_here, vt_get_there, BinOp.wp, CastOp.wp,
           HareCmp.evalBits, remWp, evalIntCast, IntTy.isSigned]
         have hlt : i.toNat < s.len.toNat := by omega
-        have hult : i.ult s.len = true := by simpa [BitVec.ult] using hlt
-        refine ⟨fun _ => ?_, fun h => absurd h (by simp [hult])⟩
+        have hult : i.ult s.len = true := by dsimp only [BitVec.ult]; rw [decide_eq_true hlt]
+        refine ⟨fun _ => ?_, fun h => absurd h (by rw [hult]; decide)⟩
         simp only [hlt, ↓reduceIte]
         obtain ⟨p, hp, hload⟩ := sliceBytes_load hs hlt
         refine ⟨p, _, hp, hload, by decide, by decide, ?_⟩
         have hbound : bs.length < 2 ^ 64 := sliceBytes_len_lt hs
         have hi' : (i + 1#64).toNat = i.toNat + 1 := by
-          rw [BitVec.toNat_add]; simp; omega
+          rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 by decide,
+            Nat.mod_eq_of_lt (by omega)]
         have hstep := foldl_take_succ adler32Step (1#32, 0#32) bs i.toNat (by omega)
         have hres := ih (i + 1#64) (by omega)
-        simpa [hi', hstep, adler32Step] using hres
-  simpa using hinv bs.length 0#64 (by simp)
+        dsimp only [adler32Step] at hstep; rw [hi', hstep] at hres; exact hres
+  simpa only [BitVec.toNat_zero, List.take_zero, List.foldl_nil] using
+    hinv bs.length 0#64 (by rw [BitVec.toNat_zero, Nat.zero_add])
 
 private theorem crc32ByteBody_wp :
     ∀ args m Q A, crc32ByteSpecFn args m Q A → Func.wpBody crc32ByteBody args m Q A := by
@@ -947,31 +984,37 @@ private theorem crc32ByteBody_wp :
         apply hclosed
         dsimp only [vt_get_here, vt_get_there, HareCmp.evalBits,
           List.length_nil, Nat.sub_zero, unwind]
-        have hnlt : ¬ k.toNat < (8#32 : BitVec 32).toNat := by simp; omega
-        have hult : k.ult 8#32 = false := by simpa [BitVec.ult] using hnlt
-        exact ⟨fun h => absurd h (by simp [hult]), fun _ => hqc⟩
+        have hnlt : ¬ k.toNat < (8#32 : BitVec 32).toNat := by
+          rw [show (8#32 : BitVec 32).toNat = 8 by decide]; omega
+        have hult : k.ult 8#32 = false := by dsimp only [BitVec.ult]; rw [decide_eq_false hnlt]
+        exact ⟨fun h => absurd h (by rw [hult]; decide), fun _ => hqc⟩
     | succ d ih =>
         intro k hkd c hqc
         apply hclosed
         simp only [vt_get_here, vt_get_there,
           HareCmp.evalBits, shrWp, evalShrExact, IntTy.isSigned, IntTy.width]
-        have hlt : k.toNat < (8#32 : BitVec 32).toNat := by simp; omega
-        have hult : k.ult 8#32 = true := by simpa [BitVec.ult] using hlt
-        refine ⟨fun _ r hr => ?_, fun h => absurd h (by simp [hult])⟩
+        have hlt : k.toNat < (8#32 : BitVec 32).toNat := by
+          rw [show (8#32 : BitVec 32).toNat = 8 by decide]; omega
+        have hult : k.ult 8#32 = true := by dsimp only [BitVec.ult]; rw [decide_eq_true hlt]
+        refine ⟨fun _ r hr => ?_, fun h => absurd h (by rw [hult]; decide)⟩
         have hrEq : r = c >>> 1 := hr (by decide)
         subst hrEq
         have hk' : (k + 1#32).toNat = k.toNat + 1 := by
-          rw [BitVec.toNat_add]; simp; omega
+          rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 by decide,
+            Nat.mod_eq_of_lt (by omega)]
         constructor
         · intro hne
           have hbit : ((c &&& 1#32) != 0#32) = true := hne
           refine ih (k + 1#32) (by omega) ((c >>> 1) ^^^ 0xEDB88320#32) ?_
-          simpa [crc32Bits, crc32BitStep, hbit] using hqc
+          rw [crc32Bits_succ] at hqc; dsimp only [crc32BitStep] at hqc
+          simp only [hbit, ↓reduceIte] at hqc; exact hqc
         · intro heq
           have hbit : ((c &&& 1#32) != 0#32) = false := heq
           refine ih (k + 1#32) (by omega) (c >>> 1) ?_
-          simpa [crc32Bits, crc32BitStep, hbit] using hqc
-  exact hinv 8 0#32 (by simp) _ (by simpa [crc32IeeeStep, bitVec_ofBitVec_u8] using hQ)
+          rw [crc32Bits_succ] at hqc; dsimp only [crc32BitStep] at hqc
+          simp only [hbit, Bool.false_eq_true, ↓reduceIte] at hqc; exact hqc
+  exact hinv 8 0#32 (by rw [BitVec.toNat_zero, Nat.zero_add]) _
+    (by dsimp only [crc32IeeeStep] at hQ ⊢; exact hQ)
 
 private theorem crc32IeeeBody_wp :
     ∀ args m Q A, crc32IeeeSpecFn args m Q A →
@@ -991,17 +1034,17 @@ private theorem crc32IeeeBody_wp :
         dsimp only [vt_get_here, vt_get_there, BinOp.wp, HareCmp.evalBits,
           List.length_nil, Nat.sub_zero, unwind]
         have hnlt : ¬ i.toNat < s.len.toNat := by omega
-        have hult : i.ult s.len = false := by simpa [BitVec.ult] using hnlt
-        refine ⟨fun h => absurd h (by simp [hult]), fun _ => ?_⟩
+        have hult : i.ult s.len = false := by dsimp only [BitVec.ult]; rw [decide_eq_false hnlt]
+        refine ⟨fun h => absurd h (by rw [hult]; decide), fun _ => ?_⟩
         have htake : bs.take i.toNat = bs := List.take_of_length_le (by omega)
-        simpa [crc32IeeeSpec, htake] using hQ
+        dsimp only [crc32IeeeSpec] at hQ; rw [htake]; exact hQ
     | succ d ih =>
         intro i hid
         apply hclosed
         dsimp only [vt_get_here, vt_get_there, BinOp.wp, HareCmp.evalBits]
         have hlt : i.toNat < s.len.toNat := by omega
-        have hult : i.ult s.len = true := by simpa [BitVec.ult] using hlt
-        refine ⟨fun _ => ?_, fun h => absurd h (by simp [hult])⟩
+        have hult : i.ult s.len = true := by dsimp only [BitVec.ult]; rw [decide_eq_true hlt]
+        refine ⟨fun _ => ?_, fun h => absurd h (by rw [hult]; decide)⟩
         simp only [hlt, ↓reduceIte]
         obtain ⟨p, hp, hload⟩ := sliceBytes_load hs hlt
         refine ⟨p, _, hp, hload, ?_⟩
@@ -1012,11 +1055,13 @@ private theorem crc32IeeeBody_wp :
         rintro v m' ⟨rfl, rfl⟩
         have hbound : bs.length < 2 ^ 64 := sliceBytes_len_lt hs
         have hi' : (i + 1#64).toNat = i.toNat + 1 := by
-          rw [BitVec.toNat_add]; simp; omega
+          rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 by decide,
+            Nat.mod_eq_of_lt (by omega)]
         have hstep := foldl_take_succ crc32IeeeStep 0xFFFFFFFF#32 bs i.toNat (by omega)
         have hres := ih (i + 1#64) (by omega)
-        simpa [hi', hstep, nxt] using hres
-  simpa using hinv bs.length 0#64 (by simp)
+        dsimp only [nxt]; rw [hi', hstep] at hres; exact hres
+  simpa only [BitVec.toNat_zero, List.take_zero, List.foldl_nil] using
+    hinv bs.length 0#64 (by rw [BitVec.toNat_zero, Nat.zero_add])
 
 private theorem crc64ByteBody_wp :
     ∀ args m Q A, crc64ByteSpecFn args m Q A → Func.wpBody crc64ByteBody args m Q A := by
@@ -1035,31 +1080,37 @@ private theorem crc64ByteBody_wp :
         apply hclosed
         dsimp only [vt_get_here, vt_get_there, HareCmp.evalBits,
           List.length_nil, Nat.sub_zero, unwind]
-        have hnlt : ¬ k.toNat < (8#32 : BitVec 32).toNat := by simp; omega
-        have hult : k.ult 8#32 = false := by simpa [BitVec.ult] using hnlt
-        exact ⟨fun h => absurd h (by simp [hult]), fun _ => hqc⟩
+        have hnlt : ¬ k.toNat < (8#32 : BitVec 32).toNat := by
+          rw [show (8#32 : BitVec 32).toNat = 8 by decide]; omega
+        have hult : k.ult 8#32 = false := by dsimp only [BitVec.ult]; rw [decide_eq_false hnlt]
+        exact ⟨fun h => absurd h (by rw [hult]; decide), fun _ => hqc⟩
     | succ d ih =>
         intro k hkd c hqc
         apply hclosed
         simp only [vt_get_here, vt_get_there,
           HareCmp.evalBits, shrWp, evalShrExact, IntTy.isSigned, IntTy.width]
-        have hlt : k.toNat < (8#32 : BitVec 32).toNat := by simp; omega
-        have hult : k.ult 8#32 = true := by simpa [BitVec.ult] using hlt
-        refine ⟨fun _ r hr => ?_, fun h => absurd h (by simp [hult])⟩
+        have hlt : k.toNat < (8#32 : BitVec 32).toNat := by
+          rw [show (8#32 : BitVec 32).toNat = 8 by decide]; omega
+        have hult : k.ult 8#32 = true := by dsimp only [BitVec.ult]; rw [decide_eq_true hlt]
+        refine ⟨fun _ r hr => ?_, fun h => absurd h (by rw [hult]; decide)⟩
         have hrEq : r = c >>> 1 := hr (by decide)
         subst hrEq
         have hk' : (k + 1#32).toNat = k.toNat + 1 := by
-          rw [BitVec.toNat_add]; simp; omega
+          rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 by decide,
+            Nat.mod_eq_of_lt (by omega)]
         constructor
         · intro hne
           have hbit : ((c &&& 1#64) != 0#64) = true := hne
           refine ih (k + 1#32) (by omega) ((c >>> 1) ^^^ 0xD800000000000000#64) ?_
-          simpa [crc64Bits, crc64BitStep, hbit] using hqc
+          rw [crc64Bits_succ] at hqc; dsimp only [crc64BitStep] at hqc
+          simp only [hbit, ↓reduceIte] at hqc; exact hqc
         · intro heq
           have hbit : ((c &&& 1#64) != 0#64) = false := heq
           refine ih (k + 1#32) (by omega) (c >>> 1) ?_
-          simpa [crc64Bits, crc64BitStep, hbit] using hqc
-  exact hinv 8 0#32 (by simp) _ (by simpa [crc64IsoStep, bitVec_ofBitVec_u8] using hQ)
+          rw [crc64Bits_succ] at hqc; dsimp only [crc64BitStep] at hqc
+          simp only [hbit, Bool.false_eq_true, ↓reduceIte] at hqc; exact hqc
+  exact hinv 8 0#32 (by rw [BitVec.toNat_zero, Nat.zero_add]) _
+    (by dsimp only [crc64IsoStep] at hQ ⊢; exact hQ)
 
 private theorem crc64IsoBody_wp :
     ∀ args m Q A, crc64IsoSpecFn args m Q A →
@@ -1079,17 +1130,17 @@ private theorem crc64IsoBody_wp :
         dsimp only [vt_get_here, vt_get_there, BinOp.wp, HareCmp.evalBits,
           List.length_nil, Nat.sub_zero, unwind]
         have hnlt : ¬ i.toNat < s.len.toNat := by omega
-        have hult : i.ult s.len = false := by simpa [BitVec.ult] using hnlt
-        refine ⟨fun h => absurd h (by simp [hult]), fun _ => ?_⟩
+        have hult : i.ult s.len = false := by dsimp only [BitVec.ult]; rw [decide_eq_false hnlt]
+        refine ⟨fun h => absurd h (by rw [hult]; decide), fun _ => ?_⟩
         have htake : bs.take i.toNat = bs := List.take_of_length_le (by omega)
-        simpa [crc64IsoSpec, htake] using hQ
+        dsimp only [crc64IsoSpec] at hQ; rw [htake]; exact hQ
     | succ d ih =>
         intro i hid
         apply hclosed
         dsimp only [vt_get_here, vt_get_there, BinOp.wp, HareCmp.evalBits]
         have hlt : i.toNat < s.len.toNat := by omega
-        have hult : i.ult s.len = true := by simpa [BitVec.ult] using hlt
-        refine ⟨fun _ => ?_, fun h => absurd h (by simp [hult])⟩
+        have hult : i.ult s.len = true := by dsimp only [BitVec.ult]; rw [decide_eq_true hlt]
+        refine ⟨fun _ => ?_, fun h => absurd h (by rw [hult]; decide)⟩
         simp only [hlt, ↓reduceIte]
         obtain ⟨p, hp, hload⟩ := sliceBytes_load hs hlt
         refine ⟨p, _, hp, hload, ?_⟩
@@ -1100,11 +1151,13 @@ private theorem crc64IsoBody_wp :
         rintro v m' ⟨rfl, rfl⟩
         have hbound : bs.length < 2 ^ 64 := sliceBytes_len_lt hs
         have hi' : (i + 1#64).toNat = i.toNat + 1 := by
-          rw [BitVec.toNat_add]; simp; omega
+          rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 by decide,
+            Nat.mod_eq_of_lt (by omega)]
         have hstep := foldl_take_succ crc64IsoStep 0xFFFFFFFFFFFFFFFF#64 bs i.toNat (by omega)
         have hres := ih (i + 1#64) (by omega)
-        simpa [hi', hstep, nxt] using hres
-  simpa using hinv bs.length 0#64 (by simp)
+        dsimp only [nxt]; rw [hi', hstep] at hres; exact hres
+  simpa only [BitVec.toNat_zero, List.take_zero, List.foldl_nil] using
+    hinv bs.length 0#64 (by rw [BitVec.toNat_zero, Nat.zero_add])
 
 private theorem packLe64Body_wp :
     ∀ args m Q A, packLe64SpecFn args m Q A → Func.wpBody packLe64Body args m Q A := by
@@ -1124,18 +1177,18 @@ private theorem packLe64Body_wp :
         dsimp only [vt_get_here, vt_get_there, BinOp.wp, HareCmp.evalBits,
           List.length_nil, Nat.sub_zero, unwind]
         have hnlt : ¬ j.toNat < cnt.toNat := by omega
-        have hult : j.ult cnt = false := by simpa [BitVec.ult] using hnlt
-        refine ⟨fun h => absurd h (by simp [hult]), fun _ => ?_⟩
+        have hult : j.ult cnt = false := by dsimp only [BitVec.ult]; rw [decide_eq_false hnlt]
+        refine ⟨fun h => absurd h (by rw [hult]; decide), fun _ => ?_⟩
         have hjEq : j.toNat = cnt.toNat := by omega
-        simpa [packLe64Spec, hjEq] using hQ
+        dsimp only [packLe64Spec] at hQ; rw [hjEq]; exact hQ
     | succ d ih =>
         intro j hjd
         apply hclosed
         dsimp only [vt_get_here, vt_get_there, BinOp.wp, CastOp.wp,
           HareCmp.evalBits, shlWp, evalShlExact, evalIntCast, IntTy.isSigned, IntTy.width]
         have hlt : j.toNat < cnt.toNat := by omega
-        have hult : j.ult cnt = true := by simpa [BitVec.ult] using hlt
-        refine ⟨fun _ => ?_, fun h => absurd h (by simp [hult])⟩
+        have hult : j.ult cnt = true := by dsimp only [BitVec.ult]; rw [decide_eq_true hlt]
+        refine ⟨fun _ => ?_, fun h => absurd h (by rw [hult]; decide)⟩
         have hidxNat : (off + j).toNat = off.toNat + j.toNat := by
           rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by show off.toNat + j.toNat < 2 ^ 64; omega)]
         have hidxLt : (off + j).toNat < s.len.toNat := by omega
@@ -1143,13 +1196,17 @@ private theorem packLe64Body_wp :
         obtain ⟨p, hp, hload⟩ := sliceBytes_load hs hidxLt
         refine ⟨p, _, hp, hload, fun r hr => ?_⟩
         have hshNat : (j * 8#64).toNat = j.toNat * 8 := by
-          rw [BitVec.toNat_mul]; simp; omega
+          rw [BitVec.toNat_mul, show (8#64 : BitVec 64).toNat = 8 by decide,
+            Nat.mod_eq_of_lt (by omega)]
         have hrEq : r =
             (bs[(off + j).toNat]'(by omega)).toBitVec.setWidth 64 <<< (j.toNat * 8) := by
-          simpa [hshNat, IntTy.width] using hr (by rw [hshNat]; omega)
+          have h1 := hr (by rw [hshNat]; omega)
+          simp only [Bool.false_eq_true, ↓reduceIte, hshNat] at h1
+          exact h1
         rw [hrEq]
         have hj' : (j + 1#64).toNat = j.toNat + 1 := by
-          rw [BitVec.toNat_add]; simp; omega
+          rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 by decide,
+            Nat.mod_eq_of_lt (by omega)]
         have hgetD : bs.getD (off.toNat + j.toNat) 0 = bs[(off + j).toNat]'(by omega) := by
           have h1 : bs.getD (off.toNat + j.toNat) 0 = bs[off.toNat + j.toNat]?.getD 0 := rfl
           rw [h1, List.getElem?_eq_getElem (by omega : off.toNat + j.toNat < bs.length),
@@ -1160,9 +1217,10 @@ private theorem packLe64Body_wp :
         have hstep : packLe64Aux bs off.toNat (j.toNat + 1) 0#64 =
             packLe64Aux bs off.toNat j.toNat 0#64 |||
               (bs[(off + j).toNat]'(by omega)).toBitVec.setWidth 64 <<< (j.toNat * 8) := by
-          simp only [packLe64Aux, hgetD]
-        simpa [hj', hstep] using hres
-  simpa [packLe64Aux] using hinv cnt.toNat 0#64 (by simp)
+          rw [packLe64Aux_succ, hgetD]
+        rw [hj', hstep] at hres; exact hres
+  simpa only [packLe64Aux_zero, BitVec.toNat_zero, Nat.zero_add] using
+    hinv cnt.toNat 0#64 (by rw [BitVec.toNat_zero, Nat.zero_add])
 
 private theorem rotl64Body_wp :
     ∀ args m Q A, rotl64SpecFn args m Q A → Func.wpBody rotl64Body args m Q A := by
@@ -1172,7 +1230,9 @@ private theorem rotl64Body_wp :
     IntTy.isSigned, IntTy.width]
   intro r1 hr1 r2 hr2
   have hsub : (64#64 - k).toNat = 64 - k.toNat := by
-    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by simp; omega))]; simp
+    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr
+      (by rw [show (64#64 : BitVec 64).toNat = 64 by decide]; omega)),
+      show (64#64 : BitVec 64).toNat = 64 by decide]
   rw [hr1 hk2, hr2 (by rw [hsub]; omega), hsub]
   exact hQ
 
@@ -1309,8 +1369,8 @@ private theorem siphash24Body_wp :
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), hkEq]
         have hnlt : ¬ (BitVec.ofNat 64 (k * 8)).toNat < (s.len - s.len % 8#64).toNat := by omega
         have hult : (BitVec.ofNat 64 (k * 8)).ult (s.len - s.len % 8#64) = false := by
-          simpa [BitVec.ult] using hnlt
-        refine ⟨fun h => absurd h (by simp [hult]), fun _ => ?_⟩
+          dsimp only [BitVec.ult]; rw [decide_eq_false hnlt]
+        refine ⟨fun h => absurd h (by rw [hult]; decide), fun _ => ?_⟩
         have htailRemNat : (s.len - (s.len - s.len % 8#64)).toNat = bs.length % 8 := by
           have hle : (s.len - s.len % 8#64).toNat ≤ s.len.toNat := by omega
           rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr hle), hlenS, hfullNat]
@@ -1323,8 +1383,10 @@ private theorem siphash24Body_wp :
         · rintro vTail m1 ⟨hvTail, hm1⟩; rw [hvTail, hm1]
           intro rLen hrLen
           have hrLenEq : rLen = (s.len &&& 0xFF#64) <<< 56 := by
-            have := hrLen (by decide)
-            simpa [BitVec.setWidth_eq] using this
+            have h1 := hrLen (by decide)
+            simp only [Bool.false_eq_true, ↓reduceIte,
+              show (56#64 : BitVec 64).toNat = 56 by decide] at h1
+            exact h1
           rw [hrLenEq]
           have hlenBv : s.len = BitVec.ofNat 64 bs.length :=
             BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hbound, hlenS])
@@ -1351,12 +1413,13 @@ private theorem siphash24Body_wp :
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
         have hlt : (BitVec.ofNat 64 (k * 8)).toNat < (s.len - s.len % 8#64).toNat := by omega
         have hult : (BitVec.ofNat 64 (k * 8)).ult (s.len - s.len % 8#64) = true := by
-          simpa [BitVec.ult] using hlt
-        refine ⟨fun _ => ?_, fun h => absurd h (by simp [hult])⟩
+          dsimp only [BitVec.ult]; rw [decide_eq_true hlt]
+        refine ⟨fun _ => ?_, fun h => absurd h (by rw [hult]; decide)⟩
         obtain ⟨w, hw⟩ : ∃ w, packLe64Spec bs (k * 8) 8 = w := ⟨_, rfl⟩
         refine ⟨fun v m' => v = w ∧ m' = m, fun _ _ => False, ?_, ?_, fun _ _ h => h.elim⟩
         · refine ⟨bs, R, hs, by decide, ?_, ?_, rfl⟩
-          · rw [hoffNat]; show k * 8 + (8#64 : BitVec 64).toNat ≤ bs.length; simp; omega
+          · rw [hoffNat]; show k * 8 + (8#64 : BitVec 64).toNat ≤ bs.length
+            rw [show (8#64 : BitVec 64).toNat = 8 by decide]; omega
           · rw [hoffNat]; exact hw
         · rintro vW m1 ⟨hvW, hm1⟩; rw [hvW, hm1]
           obtain ⟨stNext, hstNext⟩ : ∃ stN, sipAbsorb2 (sipBlocksSpec bs k init) w = stN :=
@@ -1367,13 +1430,15 @@ private theorem siphash24Body_wp :
           simp only [sipValToTuple]
           have hoffNext : BitVec.ofNat 64 (k * 8) + 8#64 = BitVec.ofNat 64 ((k + 1) * 8) := by
             apply BitVec.eq_of_toNat_eq
-            rw [BitVec.toNat_add, hoffNat, BitVec.toNat_ofNat]
-            simp; omega
+            rw [BitVec.toNat_add, hoffNat, show (8#64 : BitVec 64).toNat = 8 by decide,
+              BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+            omega
           have hres := ih (k + 1) (by omega)
           rw [hoffNext]
-          simpa [sipBlocksSpec, hw, hstNext] using hres
-  have h0 := hinv (bs.length / 8) 0 (by simp)
-  simpa [sipBlocksSpec, ← hinit] using h0
+          rw [sipBlocksSpec_succ, hw, hstNext] at hres; exact hres
+  have h0 := hinv (bs.length / 8) 0 (Nat.zero_add _)
+  rw [sipBlocksSpec_zero] at h0
+  simpa only [Nat.zero_mul, ← hinit] using h0
 
 /-- **Headline SipHash-2-4 functional correctness & abort-freedom theorem (`<= std3`).** -/
 public theorem siphash_2_4_spec :

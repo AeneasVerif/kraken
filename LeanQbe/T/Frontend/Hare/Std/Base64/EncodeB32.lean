@@ -35,6 +35,52 @@ open scoped LeanQbe.T.Frontend.Hare.Notation
 local macro "hare_mem" : tactic =>
   `(tactic| (repeat (first | exact .head _ | assumption | apply List.Mem.tail)))
 
+private theorem b32EncodedLenNat_eq_0 (usePad : Bool) {n : Nat} (h : n % 5 = 0) :
+    b32EncodedLenNat usePad n = 8 * (n / 5) := by
+  dsimp only [b32EncodedLenNat]; rw [h]; cases usePad <;> exact Nat.mul_comm _ _
+
+private theorem b32EncodedLenNat_eq_tail (usePad : Bool) (n : Nat) :
+    (n % 5 = 1 → b32EncodedLenNat usePad n = 8 * (n / 5) + (if usePad then 8 else 2)) ∧
+    (n % 5 = 2 → b32EncodedLenNat usePad n = 8 * (n / 5) + (if usePad then 8 else 4)) ∧
+    (n % 5 = 3 → b32EncodedLenNat usePad n = 8 * (n / 5) + (if usePad then 8 else 5)) ∧
+    (n % 5 = 4 → b32EncodedLenNat usePad n = 8 * (n / 5) + (if usePad then 8 else 7)) := by
+  dsimp only [b32EncodedLenNat]
+  refine ⟨fun h => ?_, fun h => ?_, fun h => ?_, fun h => ?_⟩ <;>
+    · rw [h]; cases usePad <;> simp only [↓reduceIte, Bool.false_eq_true] <;>
+        exact congrArg (· + _) (Nat.mul_comm _ _)
+
+private theorem b32EncodedLenNat_ge_mul (usePad : Bool) (n : Nat) :
+    8 * (n / 5) ≤ b32EncodedLenNat usePad n := by
+  rcases (show n % 5 = 0 ∨ n % 5 = 1 ∨ n % 5 = 2 ∨ n % 5 = 3 ∨ n % 5 = 4 by omega) with
+    h | h | h | h | h
+  · rw [b32EncodedLenNat_eq_0 usePad h]
+    exact Nat.le_refl _
+  · rw [(b32EncodedLenNat_eq_tail usePad n).1 h]; omega
+  · rw [(b32EncodedLenNat_eq_tail usePad n).2.1 h]; omega
+  · rw [(b32EncodedLenNat_eq_tail usePad n).2.2.1 h]; omega
+  · rw [(b32EncodedLenNat_eq_tail usePad n).2.2.2 h]; omega
+
+private theorem b32EncodedLenNat_tail_ge (usePad : Bool) (n : Nat) :
+    (n % 5 = 1 → 8 * (n / 5) + 2 ≤ b32EncodedLenNat usePad n) ∧
+    (n % 5 = 2 → 8 * (n / 5) + 4 ≤ b32EncodedLenNat usePad n) ∧
+    (n % 5 = 3 → 8 * (n / 5) + 5 ≤ b32EncodedLenNat usePad n) ∧
+    (n % 5 = 4 → 8 * (n / 5) + 7 ≤ b32EncodedLenNat usePad n) := by
+  rcases Bool.eq_false_or_eq_true usePad with hU | hU
+  · rw [hU]
+    have hT := b32EncodedLenNat_eq_tail true n
+    refine ⟨fun h => ?_, fun h => ?_, fun h => ?_, fun h => ?_⟩
+    · rw [hT.1 h, show (if true = true then (8 : Nat) else 2) = 8 by decide]; omega
+    · rw [hT.2.1 h, show (if true = true then (8 : Nat) else 4) = 8 by decide]; omega
+    · rw [hT.2.2.1 h, show (if true = true then (8 : Nat) else 5) = 8 by decide]; omega
+    · rw [hT.2.2.2 h, show (if true = true then (8 : Nat) else 7) = 8 by decide]; omega
+  · rw [hU]
+    have hT := b32EncodedLenNat_eq_tail false n
+    refine ⟨fun h => ?_, fun h => ?_, fun h => ?_, fun h => ?_⟩
+    · rw [hT.1 h, show (if false = true then (8 : Nat) else 2) = 2 by decide]; omega
+    · rw [hT.2.1 h, show (if false = true then (8 : Nat) else 4) = 4 by decide]; omega
+    · rw [hT.2.2.1 h, show (if false = true then (8 : Nat) else 5) = 5 by decide]; omega
+    · rw [hT.2.2.2 h, show (if false = true then (8 : Nat) else 7) = 7 by decide]; omega
+
 private theorem wp_sliceStore_var_const {retTy : HareTy} {dst : SliceVal} {pref ys : List UInt8}
     {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64} {Q : Post .void} {Qret : Post retTy}
     {A : AbortPost} (base off : BitVec 64) (v : BitVec 8)
@@ -95,7 +141,7 @@ private theorem wp_guardStoreSeq {retTy : HareTy} {dst : SliceVal} {R : _root_.M
     have hLt : rBV.toNat < thresh.toNat := of_decide_eq_true hLtBV
     refine wp_const (t := .void) () m ?_
     refine hPost [] m (fun _ => rfl) (fun hGe => False.elim (by omega)) ?_
-    simpa using hm
+    simpa only [List.append_nil, List.length_nil, List.drop_zero] using hm
   · intro hGeBV
     have hGe : thresh.toNat ≤ rBV.toNat := by
       have h1 : ¬(rBV.toNat < thresh.toNat) := decide_eq_false_iff_not.mp hGeBV
@@ -103,7 +149,7 @@ private theorem wp_guardStoreSeq {retTy : HareTy} {dst : SliceVal} {R : _root_.M
     refine storeSeqExpr_wp vs off pref ys baseDstBV m (hOff hGe) (hLen hGe) hTot hm ?_
     intro m' hm'
     exact hPost (vs.map UInt8.ofBitVec) m' (fun hLt => False.elim (by omega)) (fun _ => rfl)
-      (by simpa using hm')
+      (by simpa only [List.length_map] using hm')
 
 private theorem wp_guardSliceStore1 {retTy : HareTy} {dst : SliceVal} {R : _root_.Mem 64 → Prop}
     {m : _root_.Mem 64} {Q : Post .void} {Qret : Post retTy} {A : AbortPost}
@@ -230,7 +276,9 @@ private theorem b32PadLoop_wp {retTy : HareTy} {dst : SliceVal}
     (sliceBytes dst ((pref ++ List.replicate (j.toNat - tailC.toNat) (61 : UInt8)) ++
       ys.drop (j.toNat - tailC.toNat)) ⋆ R) m'
   let μ : BitVec 64 → _root_.Mem 64 → Nat := fun j _ => 8 - j.toNat
-  have hBaseI : I tailC m := ⟨Nat.le_refl _, htC, by simpa using hm⟩
+  have hBaseI : I tailC m :=
+    ⟨Nat.le_refl _, htC, by simpa only [Nat.sub_self, List.replicate_zero, List.append_nil,
+      List.drop_zero] using hm⟩
   refine loop_inv_of_measure I μ Inv (fun j m' ⟨hjLo, hjHi, hm'⟩ hRec => ?_) hBaseI
   apply hInd j m'
   refine wp_if (wp_cmpSize .lt j 8#64 m' ?_)
@@ -238,7 +286,7 @@ private theorem b32PadLoop_wp {retTy : HareTy} {dst : SliceVal}
   · intro hjLtBV
     have hjLt : j.toNat < 8 := by
       have h1 := of_decide_eq_true hjLtBV
-      simpa [show (8#64 : BitVec 64).toNat = 8 by decide] using h1
+      simpa only [show (8#64 : BitVec 64).toNat = 8 by decide] using h1
     have hLenJ : baseDstBV.toNat + j.toNat =
         (pref ++ List.replicate (j.toNat - tailC.toNat) (61 : UInt8)).length := by
       rw [List.length_append, List.length_replicate]; omega
@@ -268,7 +316,8 @@ private theorem b32PadLoop_wp {retTy : HareTy} {dst : SliceVal}
   · intro hjGeBV
     have hjGe : 8 ≤ j.toNat := by
       have h1 : ¬(j.toNat < (8#64 : BitVec 64).toNat) := decide_eq_false_iff_not.mp hjGeBV
-      simpa [show (8#64 : BitVec 64).toNat = 8 by decide] using h1
+      rw [show (8#64 : BitVec 64).toNat = 8 by decide] at h1
+      omega
     have hjEq : j.toNat = 8 := by omega
     rw [hjEq] at hm'
     dsimp only [Expr.Wp, unwind, List.length_nil, Nat.sub_zero]
@@ -352,9 +401,9 @@ private theorem b32TailPad_wp {retTy : HareTy} {dst src : SliceVal}
     have hEq5 : ((b32EncodeBytes isHex usePad sbs).take (8 * (sbs.length / 5)) ++ tailPref) ++
         List.replicate (8 - (BitVec.ofNat 64 kVal).toNat) (61 : UInt8) =
         b32EncodeBytes isHex usePad sbs := by
-      rw [htNat, List.append_assoc]
+      rw [htNat]
       conv => rhs; rw [hTailOut]
-      simp [hP]
+      simp only [hP, ↓reduceIte]
     have hDrp5 : (dbs.drop (8 * (sbs.length / 5) + kVal)).drop
         (8 - (BitVec.ofNat 64 kVal).toNat) =
         dbs.drop (b32EncodedLenNat usePad sbs.length) := by
@@ -368,9 +417,9 @@ private theorem b32TailPad_wp {retTy : HareTy} {dst src : SliceVal}
     have hTailF : b32EncodeBytes isHex usePad sbs =
         (b32EncodeBytes isHex usePad sbs).take (8 * (sbs.length / 5)) ++ tailPref := by
       conv => lhs; rw [hTailOut]
-      simp [hPf]
+      simp only [hPf, Bool.false_eq_true, ↓reduceIte, List.append_nil]
     have hNeedF : b32EncodedLenNat usePad sbs.length = 8 * (sbs.length / 5) + kVal := by
-      rw [hNeedEq]; simp [hPf]
+      rw [hNeedEq]; simp only [hPf, Bool.false_eq_true, ↓reduceIte]
     rw [← hTailF, ← hNeedF] at hm4
     exact hPost m4 hm4
 
@@ -629,9 +678,9 @@ private theorem b32EncodeTail_wp {retTy : HareTy}
     have hz : (0 : UInt8).toBitVec = 0#8 := rfl
     have he := b32Enc_d6 b3 0
     rw [hz, show (5#32 : BitVec 32).toNat = 5 by decide, UInt8.toNat_zero] at he
-    change (((b3.toBitVec &&& 3#8) <<< (3#32).toNat) ||| (0#8 >>> 5)).toNat = b3.toNat % 4 * 8 + 0
-      at he
-    simpa using he
+    rw [show (0#8 >>> 5 : BitVec 8) = 0#8 by decide, Nat.add_zero] at he
+    rw [show (0#8 >>> (0#32).toNat : BitVec 8) = 0#8 by decide]
+    exact he
   refine wp_let (wp_call_encChar (b32EncodeChar isHex) flags _ m' hEncSpec ?_)
   refine wp_let (wp_call_encChar (b32EncodeChar isHex) flags _ m' hEncSpec ?_)
   refine wp_let (wp_call_encChar (b32EncodeChar isHex) flags _ m' hEncSpec ?_)
@@ -647,22 +696,21 @@ private theorem b32EncodeTail_wp {retTy : HareTy}
   let c5 := b32EncodeChar isHex (b3.toNat % 128 / 4)
   let c6 := b32EncodeChar isHex (b3.toNat % 4 * 8)
   rw [hd0, hd1, hd2, hd3, hd4, hd5, hd6]
-  have hr4lt : sbs.length % 5 < 5 := Nat.mod_lt _ (by decide)
-  have hYsLenMin : 8 * (sbs.length / 5) +
-      (if sbs.length % 5 = 1 then if usePad then 8 else 2
-       else if sbs.length % 5 = 2 then if usePad then 8 else 4
-       else if sbs.length % 5 = 3 then if usePad then 8 else 5
-       else if usePad then 8 else 7) ≤ dbs.length := by
-    unfold b32EncodedLenNat at hFit
-    rcases Bool.eq_false_or_eq_true usePad with hU | hU <;>
-      rcases (show sbs.length % 5 = 1 ∨ sbs.length % 5 = 2 ∨ sbs.length % 5 = 3 ∨
-        sbs.length % 5 = 4 by omega) with h | h | h | h <;> simp [hU, h] at hFit ⊢ <;> omega
+  have hMin : (sbs.length % 5 = 1 → 8 * (sbs.length / 5) + 2 ≤ dbs.length) ∧
+      (sbs.length % 5 = 2 → 8 * (sbs.length / 5) + 4 ≤ dbs.length) ∧
+      (sbs.length % 5 = 3 → 8 * (sbs.length / 5) + 5 ≤ dbs.length) ∧
+      (sbs.length % 5 = 4 → 8 * (sbs.length / 5) + 7 ≤ dbs.length) := by
+    have hT := b32EncodedLenNat_tail_ge usePad sbs.length
+    exact ⟨fun h => Nat.le_trans (hT.1 h) hFit, fun h => Nat.le_trans (hT.2.1 h) hFit,
+      fun h => Nat.le_trans (hT.2.2.1 h) hFit, fun h => Nat.le_trans (hT.2.2.2 h) hFit⟩
   have hYs2 : 2 ≤ (dbs.drop (8 * (sbs.length / 5))).length := by
     rw [List.length_drop]
-    rcases Bool.eq_false_or_eq_true usePad with hU | hU <;>
-      rcases (show sbs.length % 5 = 1 ∨ sbs.length % 5 = 2 ∨ sbs.length % 5 = 3 ∨
-        sbs.length % 5 = 4 by omega) with h | h | h | h <;> simp [hU, h] at hYsLenMin
-      <;> omega
+    rcases (show sbs.length % 5 = 1 ∨ sbs.length % 5 = 2 ∨ sbs.length % 5 = 3 ∨
+        sbs.length % 5 = 4 by omega) with h | h | h | h
+    · have := hMin.1 h; omega
+    · have := hMin.2.1 h; omega
+    · have := hMin.2.2.1 h; omega
+    · have := hMin.2.2.2 h; omega
   have hTotLt2 : (out.take (8 * (sbs.length / 5))).length +
       (dbs.drop (8 * (sbs.length / 5))).length < 2 ^ 64 := by
     rw [hPrefLen, List.length_drop]; omega
@@ -674,18 +722,22 @@ private theorem b32EncodeTail_wp {retTy : HareTy}
       dbs.drop (8 * (sbs.length / 5) + 2)) ⋆ (sliceBytes src sbs ⋆ R)) m1 := by
     rw [← list_drop_add]; exact hm1
   have hLen2 : baseDstBV.toNat + 2 = (out.take (8 * (sbs.length / 5)) ++ [c0, c1]).length := by
-    simp [hBD, hPrefLen]
+    rw [List.length_append, hPrefLen, List.length_cons, List.length_cons, List.length_nil]
+    omega
   have hYs23 : (2#64 : BitVec 64).toNat ≤ rBV.toNat →
       2 ≤ (dbs.drop (8 * (sbs.length / 5) + 2)).length := by
     intro hr2ge
     rw [show (2#64 : BitVec 64).toNat = 2 by decide, hrNat] at hr2ge
     rw [List.length_drop]
-    rcases Bool.eq_false_or_eq_true usePad with hU | hU <;>
-      rcases (show sbs.length % 5 = 2 ∨ sbs.length % 5 = 3 ∨ sbs.length % 5 = 4 by omega)
-        with h | h | h <;> simp [hU, h] at hYsLenMin <;> omega
+    rcases (show sbs.length % 5 = 2 ∨ sbs.length % 5 = 3 ∨ sbs.length % 5 = 4 by omega) with
+      h | h | h
+    · have := hMin.2.1 h; omega
+    · have := hMin.2.2.1 h; omega
+    · have := hMin.2.2.2 h; omega
   have hTot23 : (out.take (8 * (sbs.length / 5)) ++ [c0, c1]).length +
       (dbs.drop (8 * (sbs.length / 5) + 2)).length < 2 ^ 64 := by
-    rw [List.length_append, hPrefLen, List.length_drop]; simp; omega
+    rw [List.length_append, hPrefLen, List.length_drop]
+    simp only [List.length_cons, List.length_nil]; omega
   refine wp_seq.mpr (wp_guardStoreSeq rBV 2#64 baseDstBV 2
     (out.take (8 * (sbs.length / 5)) ++ [c0, c1]) [c2.toBitVec, c3.toBitVec]
     (dbs.drop (8 * (sbs.length / 5) + 2)) (fun _ => hLen2) hYs23 hTot23 hm1' ?_)
@@ -695,27 +747,32 @@ private theorem b32EncodeTail_wp {retTy : HareTy}
     rw [list_drop_add] at hm2
     simpa only [List.append_assoc] using hm2
   have hLenAdd23 : add23.length ≤ 2 := by
+    rw [show (2#64 : BitVec 64).toNat = 2 by decide] at hAdd23Lt hAdd23Ge
     by_cases h2 : rBV.toNat < 2
-    · rw [hAdd23Lt (by simpa [show (2#64 : BitVec 64).toNat = 2 by decide] using h2)]; simp
-    · rw [hAdd23Ge (by simpa [show (2#64 : BitVec 64).toNat = 2 by decide] using h2)]; simp
+    · rw [hAdd23Lt h2]; decide
+    · rw [hAdd23Ge (by omega)]
+      simp only [List.length_map, List.length_cons, List.length_nil]
+      exact Nat.le_refl _
   have hOff4 : (3#64 : BitVec 64).toNat ≤ rBV.toNat →
       baseDstBV.toNat + 4 = (out.take (8 * (sbs.length / 5)) ++ [c0, c1] ++ add23).length := by
     intro h3
     rw [show (3#64 : BitVec 64).toNat = 3 by decide] at h3
     have ha := hAdd23Ge (by rw [show (2#64 : BitVec 64).toNat = 2 by decide]; omega)
-    rw [ha]; simp [hBD, hPrefLen]
+    rw [ha, List.length_append, List.length_append, hPrefLen]
+    simp only [List.length_map, List.length_cons, List.length_nil]; omega
   have hYs4 : (3#64 : BitVec 64).toNat ≤ rBV.toNat →
       1 ≤ (dbs.drop (8 * (sbs.length / 5) + 2 + add23.length)).length := by
     intro h3
     rw [show (3#64 : BitVec 64).toNat = 3 by decide, hrNat] at h3
     have ha := hAdd23Ge (by rw [show (2#64 : BitVec 64).toNat = 2 by decide, hrNat]; omega)
     rw [ha, List.length_drop]; simp only [List.length_map, List.length_cons, List.length_nil]
-    rcases Bool.eq_false_or_eq_true usePad with hU | hU <;>
-      rcases (show sbs.length % 5 = 3 ∨ sbs.length % 5 = 4 by omega) with h | h <;>
-      simp [hU, h] at hYsLenMin <;> omega
+    rcases (show sbs.length % 5 = 3 ∨ sbs.length % 5 = 4 by omega) with h | h
+    · have := hMin.2.2.1 h; omega
+    · have := hMin.2.2.2 h; omega
   have hTot4 : (out.take (8 * (sbs.length / 5)) ++ [c0, c1] ++ add23).length +
       (dbs.drop (8 * (sbs.length / 5) + 2 + add23.length)).length < 2 ^ 64 := by
-    rw [List.length_append, List.length_append, hPrefLen, List.length_drop]; simp; omega
+    rw [List.length_append, List.length_append, hPrefLen, List.length_drop]
+    simp only [List.length_cons, List.length_nil]; omega
   refine wp_seq.mpr (wp_guardSliceStore1 rBV 3#64 baseDstBV 4
     (out.take (8 * (sbs.length / 5)) ++ [c0, c1] ++ add23) c4.toBitVec
     (dbs.drop (8 * (sbs.length / 5) + 2 + add23.length)) hOff4 hYs4 hTot4 hm2' ?_)
@@ -726,9 +783,12 @@ private theorem b32EncodeTail_wp {retTy : HareTy}
     rw [list_drop_add] at hm3
     simpa only [List.append_assoc] using hm3
   have hLenAdd4 : add4.length ≤ 1 := by
+    rw [show (3#64 : BitVec 64).toNat = 3 by decide] at hAdd4Lt hAdd4Ge
     by_cases h3 : rBV.toNat < 3
-    · rw [hAdd4Lt (by simpa [show (3#64 : BitVec 64).toNat = 3 by decide] using h3)]; simp
-    · rw [hAdd4Ge (by simpa [show (3#64 : BitVec 64).toNat = 3 by decide] using h3)]; simp
+    · rw [hAdd4Lt h3]; decide
+    · rw [hAdd4Ge (by omega)]
+      simp only [List.length_cons, List.length_nil]
+      exact Nat.le_refl _
   have hOff5 : (4#64 : BitVec 64).toNat ≤ rBV.toNat →
       baseDstBV.toNat + 5 =
         (out.take (8 * (sbs.length / 5)) ++ [c0, c1] ++ add23 ++ add4).length := by
@@ -736,7 +796,8 @@ private theorem b32EncodeTail_wp {retTy : HareTy}
     rw [show (4#64 : BitVec 64).toNat = 4 by decide] at h4
     have ha23 := hAdd23Ge (by rw [show (2#64 : BitVec 64).toNat = 2 by decide]; omega)
     have ha4 := hAdd4Ge (by rw [show (3#64 : BitVec 64).toNat = 3 by decide]; omega)
-    rw [ha23, ha4]; simp [hBD, hPrefLen]
+    rw [ha23, ha4, List.length_append, List.length_append, List.length_append, hPrefLen]
+    simp only [List.length_map, List.length_cons, List.length_nil]; omega
   have hYs5 : (4#64 : BitVec 64).toNat ≤ rBV.toNat →
       2 ≤ (dbs.drop (8 * (sbs.length / 5) + 2 + add23.length + add4.length)).length := by
     intro h4
@@ -746,12 +807,12 @@ private theorem b32EncodeTail_wp {retTy : HareTy}
     have hrEq4 : sbs.length % 5 = 4 := by omega
     rw [ha23, ha4, List.length_drop]
     simp only [List.length_map, List.length_cons, List.length_nil]
-    rcases Bool.eq_false_or_eq_true usePad with hU | hU <;>
-      simp [hU, hrEq4] at hYsLenMin <;> omega
+    have _ := hMin.2.2.2 hrEq4
+    omega
   have hTot5 : (out.take (8 * (sbs.length / 5)) ++ [c0, c1] ++ add23 ++ add4).length +
       (dbs.drop (8 * (sbs.length / 5) + 2 + add23.length + add4.length)).length < 2 ^ 64 := by
     rw [List.length_append, List.length_append, List.length_append, hPrefLen, List.length_drop]
-    simp; omega
+    simp only [List.length_cons, List.length_nil]; omega
   refine wp_seq.mpr (wp_guardStoreSeq rBV 4#64 baseDstBV 5
     (out.take (8 * (sbs.length / 5)) ++ [c0, c1] ++ add23 ++ add4) [c5.toBitVec, c6.toBitVec]
     (dbs.drop (8 * (sbs.length / 5) + 2 + add23.length + add4.length)) hOff5 hYs5 hTot5 hm3' ?_)
@@ -779,21 +840,26 @@ private theorem b32EncodeTail_wp {retTy : HareTy}
       have hs' := hSplit
       rw [hDrop, show b32EncodeBytes isHex usePad [b0] =
           [c0, c1] ++ (if usePad then List.replicate (8 - 2) (61 : UInt8) else []) by
-        cases usePad <;> simp [b32EncodeBytes, c0, c1, hb1, List.replicate]] at hs'
-      simpa [out, List.append_assoc] using hs'
+        dsimp only [b32EncodeBytes]
+        cases usePad <;> simp only [c0, c1, hb1, List.replicate, ↓reduceIte, Bool.false_eq_true,
+          List.append_nil, List.cons_append, List.nil_append, show (0 : UInt8).toNat = 0 by rfl,
+          Nat.zero_div, Nat.add_zero]] at hs'
+      simpa only [out, List.append_assoc] using hs'
     have hNeed : b32EncodedLenNat usePad sbs.length =
-        8 * (sbs.length / 5) + (if usePad then 8 else 2) := by
-      unfold b32EncodedLenNat; cases usePad <;> simp [hr] <;> omega
+        8 * (sbs.length / 5) + (if usePad then 8 else 2) :=
+      (b32EncodedLenNat_eq_tail usePad sbs.length).1 hr
     exact b32TailPad_wp isHex usePad rBV baseDstBV 2 rfl (by omega) hBD
-      (by simp [hrBV1]) hTailOut hNeed hFit
-      (by simpa [List.append_assoc] using hm4') hPost
+      (by rw [hrBV1]; rfl) hTailOut hNeed hFit
+      (by simpa only [List.length_cons, List.length_nil, Nat.add_zero, Nat.add_assoc,
+        List.append_assoc, List.append_nil] using hm4') hPost
   · have hrBV2 : rBV = 2#64 := BitVec.eq_of_toNat_eq (by rw [hrNat, hr]; decide)
     have hb1 : b1 = sbs[5 * (sbs.length / 5) + 1]'(by omega) := by
       rw [hb1Idx (by rw [show (2#64 : BitVec 64).toNat = 2 by decide, hrNat, hr]; omega)]
       congr 1; rw [hBS, show (1#64 : BitVec 64).toNat = 1 by decide]
     have hb2 : b2 = 0 := hb2Zero (by rw [hrNat, hr]; decide)
     have ha23 : add23 = [c2, c3] := by
-      simpa using hAdd23Ge (by rw [hrNat, hr]; decide)
+      simpa only [List.map_cons, List.map_nil, UInt8.ofBitVec_toBitVec] using
+        hAdd23Ge (by rw [hrNat, hr]; decide)
     have ha4 : add4 = [] := hAdd4Lt (by rw [hrNat, hr]; decide)
     have ha56 : add56 = [] := hAdd56Lt (by rw [hrNat, hr]; decide)
     rw [ha23, ha4, ha56] at hm4'
@@ -806,14 +872,18 @@ private theorem b32EncodeTail_wp {retTy : HareTy}
       have hs' := hSplit
       rw [hDrop, show b32EncodeBytes isHex usePad [b0, b1] =
           [c0, c1, c2, c3] ++ (if usePad then List.replicate (8 - 4) (61 : UInt8) else []) by
-        cases usePad <;> simp [b32EncodeBytes, c0, c1, c2, c3, hb2, List.replicate]] at hs'
-      simpa [out, List.append_assoc] using hs'
+        dsimp only [b32EncodeBytes]
+        cases usePad <;> simp only [c0, c1, c2, c3, hb2, List.replicate, ↓reduceIte,
+          Bool.false_eq_true, List.append_nil, List.cons_append, List.nil_append,
+          show (0 : UInt8).toNat = 0 by rfl, Nat.zero_div, Nat.add_zero]] at hs'
+      simpa only [out, List.append_assoc] using hs'
     have hNeed : b32EncodedLenNat usePad sbs.length =
-        8 * (sbs.length / 5) + (if usePad then 8 else 4) := by
-      unfold b32EncodedLenNat; cases usePad <;> simp [hr] <;> omega
+        8 * (sbs.length / 5) + (if usePad then 8 else 4) :=
+      (b32EncodedLenNat_eq_tail usePad sbs.length).2.1 hr
     exact b32TailPad_wp isHex usePad rBV baseDstBV 4 rfl (by omega) hBD
-      (by simp [hrBV2]) hTailOut hNeed hFit
-      (by simpa [List.append_assoc] using hm4') hPost
+      (by rw [hrBV2]; rfl) hTailOut hNeed hFit
+      (by simpa only [List.length_cons, List.length_nil, Nat.add_zero, Nat.add_assoc,
+        List.append_assoc, List.cons_append, List.nil_append] using hm4') hPost
   · have hrBV3 : rBV = 3#64 := BitVec.eq_of_toNat_eq (by rw [hrNat, hr]; decide)
     have hb1 : b1 = sbs[5 * (sbs.length / 5) + 1]'(by omega) := by
       rw [hb1Idx (by rw [show (2#64 : BitVec 64).toNat = 2 by decide, hrNat, hr]; omega)]
@@ -823,9 +893,11 @@ private theorem b32EncodeTail_wp {retTy : HareTy}
       congr 1; rw [hBS, show (2#64 : BitVec 64).toNat = 2 by decide]
     have hb3 : b3 = 0 := hb3Zero (by rw [hrNat, hr]; decide)
     have ha23 : add23 = [c2, c3] := by
-      simpa using hAdd23Ge (by rw [hrNat, hr]; decide)
+      simpa only [List.map_cons, List.map_nil, UInt8.ofBitVec_toBitVec] using
+        hAdd23Ge (by rw [hrNat, hr]; decide)
     have ha4 : add4 = [c4] := by
-      simpa using hAdd4Ge (by rw [hrNat, hr]; decide)
+      simpa only [List.map_cons, List.map_nil, UInt8.ofBitVec_toBitVec] using
+        hAdd4Ge (by rw [hrNat, hr]; decide)
     have ha56 : add56 = [] := hAdd56Lt (by rw [hrNat, hr]; decide)
     rw [ha23, ha4, ha56] at hm4'
     have hDrop : sbs.drop (5 * (sbs.length / 5)) = [b0, b1, b2] := by
@@ -838,14 +910,18 @@ private theorem b32EncodeTail_wp {retTy : HareTy}
       have hs' := hSplit
       rw [hDrop, show b32EncodeBytes isHex usePad [b0, b1, b2] =
           [c0, c1, c2, c3, c4] ++ (if usePad then List.replicate (8 - 5) (61 : UInt8) else []) by
-        cases usePad <;> simp [b32EncodeBytes, c0, c1, c2, c3, c4, hb3, List.replicate]] at hs'
-      simpa [out, List.append_assoc] using hs'
+        dsimp only [b32EncodeBytes]
+        cases usePad <;> simp only [c0, c1, c2, c3, c4, hb3, List.replicate, ↓reduceIte,
+          Bool.false_eq_true, List.append_nil, List.cons_append, List.nil_append,
+          show (0 : UInt8).toNat = 0 by rfl, Nat.zero_div, Nat.add_zero]] at hs'
+      simpa only [out, List.append_assoc] using hs'
     have hNeed : b32EncodedLenNat usePad sbs.length =
-        8 * (sbs.length / 5) + (if usePad then 8 else 5) := by
-      unfold b32EncodedLenNat; cases usePad <;> simp [hr] <;> omega
+        8 * (sbs.length / 5) + (if usePad then 8 else 5) :=
+      (b32EncodedLenNat_eq_tail usePad sbs.length).2.2.1 hr
     exact b32TailPad_wp isHex usePad rBV baseDstBV 5 rfl (by omega) hBD
-      (by simp [hrBV3]) hTailOut hNeed hFit
-      (by simpa [List.append_assoc] using hm4') hPost
+      (by rw [hrBV3]; rfl) hTailOut hNeed hFit
+      (by simpa only [List.length_cons, List.length_nil, Nat.add_zero, Nat.add_assoc,
+        List.append_assoc, List.cons_append, List.nil_append] using hm4') hPost
   · have hrBV4 : rBV = 4#64 := BitVec.eq_of_toNat_eq (by rw [hrNat, hr]; decide)
     have hb1 : b1 = sbs[5 * (sbs.length / 5) + 1]'(by omega) := by
       rw [hb1Idx (by rw [show (2#64 : BitVec 64).toNat = 2 by decide, hrNat, hr]; omega)]
@@ -857,11 +933,14 @@ private theorem b32EncodeTail_wp {retTy : HareTy}
       rw [hb3Idx (by rw [show (4#64 : BitVec 64).toNat = 4 by decide, hrNat, hr]; omega)]
       congr 1; rw [hBS, show (3#64 : BitVec 64).toNat = 3 by decide]
     have ha23 : add23 = [c2, c3] := by
-      simpa using hAdd23Ge (by rw [hrNat, hr]; decide)
+      simpa only [List.map_cons, List.map_nil, UInt8.ofBitVec_toBitVec] using
+        hAdd23Ge (by rw [hrNat, hr]; decide)
     have ha4 : add4 = [c4] := by
-      simpa using hAdd4Ge (by rw [hrNat, hr]; decide)
+      simpa only [List.map_cons, List.map_nil, UInt8.ofBitVec_toBitVec] using
+        hAdd4Ge (by rw [hrNat, hr]; decide)
     have ha56 : add56 = [c5, c6] := by
-      simpa using hAdd56Ge (by rw [hrNat, hr]; decide)
+      simpa only [List.map_cons, List.map_nil, UInt8.ofBitVec_toBitVec] using
+        hAdd56Ge (by rw [hrNat, hr]; decide)
     rw [ha23, ha4, ha56] at hm4'
     have hDrop : sbs.drop (5 * (sbs.length / 5)) = [b0, b1, b2, b3] := by
       rw [list_drop_eq_cons (5 * (sbs.length / 5)) sbs (by omega),
@@ -875,14 +954,17 @@ private theorem b32EncodeTail_wp {retTy : HareTy}
       rw [hDrop, show b32EncodeBytes isHex usePad [b0, b1, b2, b3] =
           [c0, c1, c2, c3, c4, c5, c6] ++
             (if usePad then List.replicate (8 - 7) (61 : UInt8) else []) by
-        cases usePad <;> simp [b32EncodeBytes, c0, c1, c2, c3, c4, c5, c6]] at hs'
-      simpa [out, List.append_assoc] using hs'
+        dsimp only [b32EncodeBytes]
+        cases usePad <;> simp only [c0, c1, c2, c3, c4, c5, c6, List.replicate, ↓reduceIte,
+          Bool.false_eq_true, List.append_nil, List.cons_append, List.nil_append]] at hs'
+      simpa only [out, List.append_assoc] using hs'
     have hNeed : b32EncodedLenNat usePad sbs.length =
-        8 * (sbs.length / 5) + (if usePad then 8 else 7) := by
-      unfold b32EncodedLenNat; cases usePad <;> simp [hr] <;> omega
+        8 * (sbs.length / 5) + (if usePad then 8 else 7) :=
+      (b32EncodedLenNat_eq_tail usePad sbs.length).2.2.2 hr
     exact b32TailPad_wp isHex usePad rBV baseDstBV 7 rfl (by omega) hBD
-      (by simp [hrBV4]) hTailOut hNeed hFit
-      (by simpa [List.append_assoc] using hm4') hPost
+      (by rw [hrBV4]; rfl) hTailOut hNeed hFit
+      (by simpa only [List.length_cons, List.length_nil, Nat.add_zero, Nat.add_assoc,
+        List.append_assoc, List.cons_append, List.nil_append] using hm4') hPost
 
 public theorem b32EncodeCore_wp {retTy : HareTy}
     {fEncChar : FnSpec [.u8, .u8] .u8} (flags : BitVec 8)
@@ -949,16 +1031,18 @@ public theorem b32EncodeCore_wp {retTy : HareTy}
         rw [hqNat, show (0x1fffffffffffffff#64 : BitVec 64).toNat = 0x1fffffffffffffff by decide]
           at this
         exact this
-      · intro h0; apply hr'; apply BitVec.eq_of_toNat_eq; simpa [rBV, hrNat] using h0
+      · intro h0; apply hr'; apply BitVec.eq_of_toNat_eq
+        simpa only [rBV, hrNat, BitVec.toNat_ofNat, show (0 : Nat) % 2 ^ 64 = 0 by decide] using h0
     · rintro ⟨hp, hq', hr'⟩
       refine ⟨hp, BitVec.eq_of_toNat_eq (by rw [hqNat, hq']; decide), fun h0 => ?_⟩
-      apply hr'; have := congrArg BitVec.toNat h0; simpa [rBV, hrNat] using this
+      apply hr'; have := congrArg BitVec.toNat h0
+      simpa only [rBV, hrNat, BitVec.toNat_ofNat, show (0 : Nat) % 2 ^ 64 = 0 by decide] using this
   have hOvfIff : (qHiBV || qEdgeBV) = true ↔ 2 ^ 64 ≤ b32EncodedLenNat usePad sbs.length := by
     rw [Bool.or_eq_true, ← b32EncodedLen_ovf_iff usePad sbs.length]
     have hHi : qHiBV = true ↔ ¬(sbs.length / 5 < 0x2000000000000000) := by
       dsimp only [qHiBV, qBV]
-      rw [hqNat]
-      simp [show (0x2000000000000000#64 : BitVec 64).toNat = 0x2000000000000000 by decide]
+      rw [hqNat, show (0x2000000000000000#64 : BitVec 64).toNat = 0x2000000000000000 by decide,
+        Bool.not_eq_true', decide_eq_false_iff_not]
     rw [hHi, hEqEdge]
   constructor
   · intro hOvf
@@ -988,7 +1072,7 @@ public theorem b32EncodeCore_wp {retTy : HareTy}
     · intro hShortBV
       have hShort : dbs.length < b32EncodedLenNat usePad sbs.length := by
         have h1 := of_decide_eq_true hShortBV
-        simpa [hdLen, hNeedNat] using h1
+        simpa only [hdLen, hNeedNat] using h1
       refine wp_mkTagged_const (ts := [.size, errTruncated]) Member.here.there () m ?_
       by_cases hc : dbs.length < b32EncodedLenNat usePad sbs.length
       · simp only [hc, ↓reduceIte] at hQ; exact hQ
@@ -1001,11 +1085,8 @@ public theorem b32EncodeCore_wp {retTy : HareTy}
       · exfalso; omega
       simp only [hc, ↓reduceIte] at hQ
       have hDiv5 := Nat.div_add_mod sbs.length 5
-      have hqMul8 : 8 * (sbs.length / 5) ≤ b32EncodedLenNat usePad sbs.length := by
-        unfold b32EncodedLenNat
-        rcases (show sbs.length % 5 = 0 ∨ sbs.length % 5 = 1 ∨ sbs.length % 5 = 2 ∨
-            sbs.length % 5 = 3 ∨ sbs.length % 5 = 4 by omega) with h | h | h | h | h
-        <;> cases usePad <;> simp [h] <;> omega
+      have hqMul8 : 8 * (sbs.length / 5) ≤ b32EncodedLenNat usePad sbs.length :=
+        b32EncodedLenNat_ge_mul usePad sbs.length
       dsimp only [Expr.forWhile]
       conv => whnf
       intro Inv hInd
@@ -1015,14 +1096,16 @@ public theorem b32EncodeCore_wp {retTy : HareTy}
         (sliceBytes dst (out.take (8 * k.toNat) ++ dbs.drop (8 * k.toNat)) ⋆
           (sliceBytes src sbs ⋆ R)) m'
       let μ : BitVec 64 → _root_.Mem 64 → Nat := fun k _ => sbs.length / 5 - k.toNat
-      have hBase : I 0#64 m := ⟨Nat.zero_le _, by simpa [out] using hm⟩
+      have hBase : I 0#64 m :=
+        ⟨Nat.zero_le _, by simpa only [out, BitVec.toNat_zero, Nat.mul_zero, List.take_zero,
+          List.nil_append, List.drop_zero] using hm⟩
       refine loop_inv_of_measure I μ Inv (fun k m' ⟨hkLe, hm'⟩ hRec => ?_) hBase
       apply hInd k m'
       refine wp_if (wp_var_lt k qBV m' ?_)
       constructor
       · intro hLtBV
         have hkLt : k.toNat < sbs.length / 5 := by
-          simpa [qBV, hqNat] using of_decide_eq_true hLtBV
+          simpa only [qBV, hqNat] using of_decide_eq_true hLtBV
         have hm'Src : (sliceBytes src sbs ⋆
             (sliceBytes dst (out.take (8 * k.toNat) ++ dbs.drop (8 * k.toNat)) ⋆ R)) m' := by
           rw [sep_swap2]; exact hm'
@@ -1125,8 +1208,9 @@ public theorem b32EncodeCore_wp {retTy : HareTy}
                c4.toBitVec, c5.toBitVec, c6.toBitVec, c7.toBitVec].map UInt8.ofBitVec =
               out.take (8 * (k + 1#64).toNat) := by
             rw [hk1]
-            simpa [out, c0, c1, c2, c3, c4, c5, c6, c7,
-              hbEq0, hbEq1, hbEq2, hbEq3, hbEq4] using hChunk.symm
+            simpa only [out, c0, c1, c2, c3, c4, c5, c6, c7,
+              hbEq0, hbEq1, hbEq2, hbEq3, hbEq4, List.map_cons, List.map_nil,
+              UInt8.ofBitVec_toBitVec] using hChunk.symm
           change (sliceBytes dst ((out.take (8 * k.toNat) ++
             [c0.toBitVec, c1.toBitVec, c2.toBitVec, c3.toBitVec,
              c4.toBitVec, c5.toBitVec, c6.toBitVec, c7.toBitVec].map UInt8.ofBitVec) ++
@@ -1158,7 +1242,8 @@ public theorem b32EncodeCore_wp {retTy : HareTy}
         · intro hr0BV
           have hr0 : sbs.length % 5 = 0 := by
             have := congrArg BitVec.toNat (of_decide_eq_true hr0BV)
-            simpa [rBV, hrNat] using this
+            simpa only [rBV, hrNat, BitVec.toNat_ofNat,
+              show (0 : Nat) % 2 ^ 64 = 0 by decide] using this
           refine wp_const (t := .void) () m' ?_
           refine wp_mkTagged_var (t := .size) (ts := [.size, errTruncated]) Member.here needBV m' ?_
           have hSplit := b32EncodeBytes_split isHex usePad sbs
@@ -1167,8 +1252,8 @@ public theorem b32EncodeCore_wp {retTy : HareTy}
           have hOutEq : out.take (8 * (sbs.length / 5)) = out := by
             rw [hDropNil, show b32EncodeBytes isHex usePad [] = [] by rfl] at hSplit
             simpa only [out, List.append_nil] using hSplit.symm
-          have hNeedEq : b32EncodedLenNat usePad sbs.length = 8 * (sbs.length / 5) := by
-            unfold b32EncodedLenNat; simp [hr0]; omega
+          have hNeedEq : b32EncodedLenNat usePad sbs.length = 8 * (sbs.length / 5) :=
+            b32EncodedLenNat_eq_0 usePad hr0
           rw [hOutEq, ← hNeedEq] at hm'
           have hNeedV : needBV = BitVec.ofNat 64 (b32EncodedLenNat usePad sbs.length) := by
             dsimp [needBV]; rw [hsLen]
@@ -1177,7 +1262,9 @@ public theorem b32EncodeCore_wp {retTy : HareTy}
         · intro hrNzBV
           have hrNz : sbs.length % 5 ≠ 0 := by
             intro h0; apply decide_eq_false_iff_not.mp hrNzBV
-            apply BitVec.eq_of_toNat_eq; simpa [rBV, hrNat] using h0
+            apply BitVec.eq_of_toNat_eq
+            simpa only [rBV, hrNat, BitVec.toNat_ofNat,
+              show (0 : Nat) % 2 ^ 64 = 0 by decide] using h0
           refine b32EncodeTail_wp flags hEncSpec rBV baseSrcBV baseDstBV hrNat hrNz hBSNat hBDNat
             hFit hdLt hm' ?_
           intro mFinal hmFinal
