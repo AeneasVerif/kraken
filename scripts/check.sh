@@ -50,8 +50,8 @@
 #     from `LeanQbe`, `LeanQbe{Amd64,Arm64}`, and `LeanQbeBootstrap0`; no retired untyped files).
 #  3b. Incrementality firewall (`check_firewall.py --require-isa --data-proof --purity-ref --modsys`)
 #      and barrel/hub lint (`sync_hubs.py --check --strict`).
-#  4. Single-session compiled `.olean` axiom & `isUnsafe` audit (`audit_axioms` over
-#     `importModules (loadExts := false)`) for active `scripts/headlines.d/*.txt`,
+#  4. Single-session compiled `.olean` axiom & `isUnsafe` audit (`audit_axioms --strict-std3`
+#     over `importModules (loadExts := true) (trustLevel := 0)`) for active `scripts/headlines.d/*.txt`,
 #     plus `#print axioms` verification from the Step 1 build log (`<= std3` and `!isUnsafe`).
 #  5. Standalone re-elaboration timing when `CHECK_TIMES=1`.
 #
@@ -270,7 +270,7 @@ gate_conflicts() {
 
 run_scripts_unit_tests() {
   local no_lake="${1:-0}"
-  local -a env_args=(PYTHONDONTWRITEBYTECODE=1)
+  local -a env_args=(-u CHECK_SCOPE -u CHECK_BASE PYTHONDONTWRITEBYTECODE=1)
   [ "$no_lake" = "1" ] && env_args+=(CHECK_NO_LAKE_TESTS=1)
   if [ -f "$ROOT/scripts/run_py_tests.sh" ]; then
     env "${env_args[@]}" bash "$ROOT/scripts/run_py_tests.sh" --suite scripts_core
@@ -631,7 +631,7 @@ if [ "$headline_total" -gt 0 ]; then
     fi
 
     if [ -n "$AUDIT_BIN" ]; then
-      if timeout "$LEAN_TIMEOUT" lake env "$AUDIT_BIN" "$TMP/audit_manifest.txt" \
+      if timeout "$LEAN_TIMEOUT" lake env "$AUDIT_BIN" --strict-std3 "$TMP/audit_manifest.txt" \
           >"$TMP/audit_axioms.out" 2>&1; then
         cat "$TMP/audit_axioms.out"
         got="$(sed -n 's/^audit_axioms: TOTAL \([0-9][0-9]*\) theorems verified.*/\1/p' \

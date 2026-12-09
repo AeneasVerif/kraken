@@ -1,0 +1,968 @@
+#!/usr/bin/env python3
+"""Unit and compiled-.olean tests for tiered `audit_axioms` and fail-closed `axiomsKind`."""
+
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPTS_DIR = Path(__file__).resolve().parent
+REPO_ROOT = SCRIPTS_DIR.parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import _common as common  # noqa: E402
+import check_readme_claims as crc  # noqa: E402
+
+
+def _write(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+
+
+def _ensure_audit_axioms_bin() -> Path:
+    found = common.resolve_audit_axioms_bin(REPO_ROOT)
+    if found is not None:
+        return found
+    res = subprocess.run(
+        [
+            "bash",
+            str(REPO_ROOT / "scripts" / "build_bounded.sh"),
+            "-j",
+            "4",
+            "-m",
+            "18G",
+            "-t",
+            "600",
+            "--wfail",
+            "audit_axioms",
+        ],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode != 0:
+        raise RuntimeError(
+            f"failed to build audit_axioms (rc={res.returncode}):\n{res.stdout}\n{res.stderr}"
+        )
+    local_bin = REPO_ROOT / ".lake" / "build" / "bin" / "audit_axioms"
+    key = common.audit_axioms_cache_key(REPO_ROOT)
+    if key and local_bin.is_file():
+        (REPO_ROOT / ".lake" / "build" / "bin" / "audit_axioms.key").write_text(
+            f"{key}\n", encoding="utf-8"
+        )
+    if not (local_bin.is_file() and os.access(local_bin, os.X_OK)):
+        raise RuntimeError(f"audit_axioms binary missing after build: {local_bin}")
+    return local_bin
+
+
+class TestFailClosedClaimsPython(unittest.TestCase):
+    """Zero-Lake pure-Python tests for fail-closed `axioms` checks and Tier-1 docs."""
+
+    def _make_repo(self, td: Path, claim_overrides: dict, *, headlines: dict | None = None) -> Path:
+        _write(
+            td / "LeanQbe" / "T" / "Sample.lean",
+            "module\npublic theorem sample_thm : True := trivial\n",
+        )
+        _write(
+            td / "tier1" / "Demo.lean",
+            "module\npublic theorem tier1_thm : True := trivial\n",
+        )
+        hl_map = headlines if headlines is not None else {
+            "scripts/headlines.d/sample.txt": "LeanQbe.T.Sample sample_thm\n",
+            "scripts/headlines.d/tier1/demo.txt": (
+                "GROUP tier1_demo TIER1_ATTEST_OBS\ntier1.Demo tier1_thm\n"
+            ),
+        }
+        for rel, body in hl_map.items():
+            _write(td / rel, body)
+        _write(td / "LeanQbe-README.md", "# Sample\n")
+        base_claim = {
+            "id": "c1",
+            "workstream": "Sample",
+            "status": "landed",
+            "level": "QBE",
+            "arch": "core",
+            "verdicts": ["ok"],
+            "witness": "none",
+            "file": "LeanQbe/T/Sample.lean",
+            "theorems": ["sample_thm"],
+            "headlines_file": "scripts/headlines.d/sample.txt",
+        }
+        base_claim.update(claim_overrides)
+        _write(
+            td / "docs" / "claims_meta.json",
+            json.dumps({"schema_version": 2, "readme": "LeanQbe-README.md", "counts": {}}) + "\n",
+        )
+        _write(
+            td / "docs" / "claims.d" / "sample.json",
+            json.dumps({"claims": [base_claim]}) + "\n",
+        )
+        return td
+
+    def test_unknown_and_non_string_axioms_fail_closed(self) -> None:
+        for bad_val in ("custom", "trusted", "", "none", "std3_plus_obs", 42, None, ["std3"], False):
+            with self.subTest(bad_val=bad_val), tempfile.TemporaryDirectory() as td:
+                repo = self._make_repo(Path(td), {"axioms": bad_val})
+                fast_errs = crc.run_checks(repo, fast=True, verify_headlines=False)
+                hl_errs = crc.run_checks(repo, fast=False, verify_headlines=True)
+                self.assertTrue(
+                    any("invalid 'axioms'" in e for e in fast_errs),
+                    f"expected fast rejection for {bad_val!r}, got {fast_errs}",
+                )
+                self.assertTrue(
+                    any("invalid 'axioms'" in e for e in hl_errs),
+                    f"expected verify-headlines rejection for {bad_val!r}, got {hl_errs}",
+                )
+
+    def test_attest_obs_rejected_on_tier0_namespaces(self) -> None:
+        tier0_cases = [
+            ("LeanQbe/T/Sample.lean", "LeanQbe.T.Sample"),
+            ("LeanQbe/T/Sample.lean", "LeanQbeClaimsX64"),
+            ("LeanQbe/T/Sample.lean", "LeanQbeTest.T.Foo"),
+            ("LeanQbe/T/Sample.lean", "Kraken.X64.Semantics"),
+            ("LeanQbe/T/Sample.lean", "Main"),
+        ]
+        for rel_file, mod in tier0_cases:
+            with self.subTest(mod=mod), tempfile.TemporaryDirectory() as td:
+                repo = self._make_repo(
+                    Path(td),
+                    {"file": rel_file, "module": mod, "axioms": "attest_obs", "headlines_file": ""},
+                )
+                fast_errs = crc.run_checks(repo, fast=True, verify_headlines=False)
+                hl_errs = crc.run_checks(repo, fast=False, verify_headlines=True)
+                self.assertTrue(any("forbidden on Tier-0 module" in e for e in fast_errs), fast_errs)
+                self.assertTrue(any("forbidden on Tier-0 module" in e for e in hl_errs), hl_errs)
+
+    def test_attest_obs_accepted_on_tier1_and_checks_optional_headlines(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = self._make_repo(
+                Path(td),
+                {
+                    "file": "tier1/Demo.lean",
+                    "module": "tier1.Demo",
+                    "theorems": ["tier1_thm"],
+                    "axioms": "attest_obs",
+                    "headlines_file": "scripts/headlines.d/tier1/demo.txt",
+                },
+            )
+            self.assertEqual(crc.run_checks(repo, fast=True, verify_headlines=True), [])
+
+        with tempfile.TemporaryDirectory() as td:
+            repo_missing = self._make_repo(
+                Path(td),
+                {
+                    "file": "tier1/Demo.lean",
+                    "module": "tier1.Demo",
+                    "theorems": ["tier1_thm"],
+                    "axioms": "attest_obs",
+                    "headlines_file": "scripts/headlines.d/tier1/empty.txt",
+                },
+                headlines={
+                    "scripts/headlines.d/tier1/empty.txt": "GROUP tier1_demo TIER1_ATTEST_OBS\n"
+                },
+            )
+            errs = crc.run_checks(repo_missing, fast=False, verify_headlines=True)
+            self.assertTrue(any("missing from scripts/headlines.d/tier1/empty.txt" in e for e in errs), errs)
+
+    def test_tier1_headlines_readme_and_check_sh_strict_std3_wiring(self) -> None:
+        tier1_readme = REPO_ROOT / "scripts" / "headlines.d" / "tier1" / "README.md"
+        self.assertTrue(tier1_readme.is_file())
+        text = tier1_readme.read_text(encoding="utf-8")
+        self.assertEqual(crc.check_readme_links(REPO_ROOT, tier1_readme, text), [])
+        self.assertEqual(crc.check_forbidden_doc_terms(REPO_ROOT, [tier1_readme]), [])
+
+        check_sh = (REPO_ROOT / "scripts" / "check.sh").read_text(encoding="utf-8")
+        self.assertIn('"$AUDIT_BIN" --strict-std3 "$TMP/audit_manifest.txt"', check_sh)
+
+
+class TestAuditAxiomsCompiledTierVerifier(unittest.TestCase):
+    """End-to-end compiled `.olean` positive and adversarial negative tests for `audit_axioms`."""
+
+    _td: tempfile.TemporaryDirectory[str]
+    _fx_dir: Path
+    _audit_bin: Path
+    _lean_bin: Path
+    _lean_env: dict[str, str]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        if os.environ.get("CHECK_NO_LAKE_TESTS") == "1":
+            raise unittest.SkipTest("CHECK_NO_LAKE_TESTS=1")
+        cls._audit_bin = _ensure_audit_axioms_bin()
+        tc_dir = common.find_lean_toolchain_dir(REPO_ROOT)
+        cls._lean_bin = tc_dir / "bin" / "lean"
+        tc_lib_lean = tc_dir / "lib" / "lean"
+
+        cls._td = tempfile.TemporaryDirectory(prefix="leanqbe_audit_tier_")
+        cls._fx_dir = Path(cls._td.name)
+        _write(
+            cls._fx_dir / "lean-toolchain",
+            (REPO_ROOT / "lean-toolchain").read_text(encoding="utf-8"),
+        )
+        env = dict(os.environ)
+        env["LEAN_SYSROOT"] = str(tc_dir)
+        env["LEAN_PATH"] = f"{cls._fx_dir}:{tc_lib_lean}"
+        env["PATH"] = f"{tc_dir / 'bin'}:{env.get('PATH', '')}"
+        cls._lean_env = env
+        cls._build_fixture_modules()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        if hasattr(cls, "_td"):
+            cls._td.cleanup()
+        super().tearDownClass()
+
+    @classmethod
+    def _compile_mod(cls, rel_lean: str, src: str) -> None:
+        src_path = cls._fx_dir / rel_lean
+        olean_path = src_path.with_suffix(".olean")
+        _write(src_path, src)
+        res = subprocess.run(
+            [
+                str(cls._lean_bin),
+                "-DwarningAsError=true",
+                "-R",
+                str(cls._fx_dir),
+                "-o",
+                str(olean_path),
+                str(src_path),
+            ],
+            cwd=str(cls._fx_dir),
+            env=cls._lean_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode != 0:
+            raise RuntimeError(f"failed compiling fixture {rel_lean}:\n{res.stdout}\n{res.stderr}")
+
+    @classmethod
+    def _build_fixture_modules(cls) -> None:
+        # Stage A: independent base modules.
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(
+                pool.map(
+                    lambda item: cls._compile_mod(*item),
+                    [
+                        (
+                            "LeanQbe/T/Native/Spec.lean",
+                            """module
+namespace LeanQbe.T.Native
+public structure CodeImage where
+  bytes : Nat
+public structure NativeSem where
+  mayReturn : CodeImage → String → Nat → Nat → Nat → Prop
+@[expose] public def CodeImage.Returns (img : CodeImage) (sem : NativeSem)
+    (entry : String) (abi ins obs : Nat) : Prop :=
+  sem.mayReturn img entry abi ins obs
+end LeanQbe.T.Native
+""",
+                        ),
+                        (
+                            "LeanQbe/T/Native/InterpVM.lean",
+                            """module
+namespace LeanQbe.T.Native
+public inductive InterpCallResult where
+  | ok (obs : Nat)
+  | outOfFuel
+  | ub
+  | badAbi
+  deriving DecidableEq
+end LeanQbe.T.Native
+""",
+                        ),
+                        (
+                            "LeanQbe/T/Native/Portable.lean",
+                            """module
+public structure NativeProc where
+  fn : String
+  abi : Nat
+""",
+                        ),
+                        (
+                            "LeanQbe/T/PureTier0.lean",
+                            """module
+namespace LeanQbe.T.PureTier0
+public theorem pure_thm (n : Nat) : n + 0 = n := Nat.add_zero n
+end LeanQbe.T.PureTier0
+""",
+                        ),
+                    ],
+                )
+            )
+
+        # Stage B: modules depending on Spec / InterpVM.
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(
+                pool.map(
+                    lambda item: cls._compile_mod(*item),
+                    [
+                        (
+                            "LeanQbe/T/Amd64/Native/ByteSem.lean",
+                            """module
+public import LeanQbe.T.Native.Spec
+namespace LeanQbe.T.Amd64.Native
+@[expose] public def byteSem : LeanQbe.T.Native.NativeSem :=
+  ⟨fun _ _ _ _ _ => True⟩
+end LeanQbe.T.Amd64.Native
+""",
+                        ),
+                        (
+                            "LeanQbe/T/Arm64/Native/ByteSem.lean",
+                            """module
+public import LeanQbe.T.Native.Spec
+namespace LeanQbe.T.Arm64.Native
+@[expose] public def byteSem : LeanQbe.T.Native.NativeSem :=
+  ⟨fun _ _ _ _ _ => True⟩
+end LeanQbe.T.Arm64.Native
+""",
+                        ),
+                        (
+                            "LeanQbe/T/Native/InterpCodec.lean",
+                            """module
+public import LeanQbe.T.Native.InterpVM
+namespace LeanQbe.T.Native
+@[expose] public def interpFlatNatResult (flatNat : Nat) (_fn : String)
+    (_abi _ins _fuel : Nat) : InterpCallResult :=
+  .ok flatNat
+end LeanQbe.T.Native
+""",
+                        ),
+                        (
+                            "Tier1/SpoofPinDef.lean",
+                            """module
+public import LeanQbe.T.Native.Spec
+namespace LeanQbe.T.Amd64.Native
+@[expose] public def byteSem : LeanQbe.T.Native.NativeSem :=
+  ⟨fun _ _ _ _ _ => True⟩
+end LeanQbe.T.Amd64.Native
+""",
+                        ),
+                    ],
+                )
+            )
+        # Stage C: leaf positive & negative modules (parallelized; private `public meta import Lean`
+        # so runtime `.olean` import closure stays `Init`-only and loads in <100ms!).
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(
+                pool.map(
+                    lambda item: cls._compile_mod(*item),
+                    [
+                        (
+                            "LeanQbe/T/ObsLeak.lean",
+                            """module
+public import LeanQbe.T.Native.Spec
+public import LeanQbe.T.Amd64.Native.ByteSem
+public meta import Lean
+public meta import LeanQbe.T.Native.Spec
+public meta import LeanQbe.T.Amd64.Native.ByteSem
+namespace LeanQbe.T.ObsLeak
+open LeanQbe.T.Native
+syntax (name := mintLeakTac) "mint_leak" : tactic
+public meta section
+open Lean Meta Elab Tactic in
+@[tactic mintLeakTac] def elabMintLeak : Tactic := fun _ => do
+  let img := mkApp (mkConst ``CodeImage.mk) (mkNatLit 1)
+  let pin := mkConst ``LeanQbe.T.Amd64.Native.byteSem
+  let ty := mkApp6 (mkConst ``CodeImage.Returns) img pin (mkStrLit "f")
+    (mkNatLit 0) (mkNatLit 0) (mkNatLit 0)
+  let ax ← mkAuxDeclName `_native_obs
+  addDecl (.axiomDecl { name := ax, levelParams := [], type := ty, isUnsafe := false })
+  (← getMainGoal).assign (mkConst ax)
+end
+public theorem leaked_thm :
+    CodeImage.Returns ⟨1⟩ LeanQbe.T.Amd64.Native.byteSem "f" 0 0 0 := by
+  mint_leak
+end LeanQbe.T.ObsLeak
+""",
+                        ),
+                        (
+                            "Tier1/GoodNativeX64.lean",
+                            """module
+public import LeanQbe.T.Native.Spec
+public import LeanQbe.T.Native.Portable
+public import LeanQbe.T.Amd64.Native.ByteSem
+public meta import Lean
+public meta import LeanQbe.T.Native.Spec
+public meta import LeanQbe.T.Native.Portable
+public meta import LeanQbe.T.Amd64.Native.ByteSem
+namespace Tier1.GoodNativeX64
+open LeanQbe.T.Native
+
+public def localUnexposedProc : NativeProc := ⟨"entry_x64", 7⟩
+
+syntax (name := mintGoodX64Tac) "mint_good_x64" : tactic
+public meta section
+open Lean Meta Elab Tactic in
+@[tactic mintGoodX64Tac] def elabMintGoodX64 : Tactic := fun _ => do
+  let proc := mkConst ``localUnexposedProc
+  let fnE := mkApp (mkConst ``NativeProc.fn) proc
+  let abiE := mkApp (mkConst ``NativeProc.abi) proc
+  let img := mkApp (mkConst ``CodeImage.mk) (mkNatLit 10)
+  let pin := mkConst ``LeanQbe.T.Amd64.Native.byteSem
+  let ty := mkApp6 (mkConst ``CodeImage.Returns) img pin fnE abiE (mkNatLit 1) (mkNatLit 42)
+  let ax ← mkAuxDeclName `_native_obs
+  addDecl (.axiomDecl { name := ax, levelParams := [], type := ty, isUnsafe := false })
+  (← getMainGoal).assign (mkConst ax)
+end
+
+public theorem sync_x64_thm :
+    CodeImage.Returns ⟨10⟩ LeanQbe.T.Amd64.Native.byteSem localUnexposedProc.fn
+      localUnexposedProc.abi 1 42 := by
+  mint_good_x64
+
+set_option Elab.async true in
+public theorem async_two_x64_thm :
+    CodeImage.Returns ⟨10⟩ LeanQbe.T.Amd64.Native.byteSem localUnexposedProc.fn
+      localUnexposedProc.abi 1 42 ∧
+    CodeImage.Returns ⟨10⟩ LeanQbe.T.Amd64.Native.byteSem localUnexposedProc.fn
+      localUnexposedProc.abi 1 42 := by
+  constructor
+  · mint_good_x64
+  · mint_good_x64
+end Tier1.GoodNativeX64
+""",
+                        ),
+                        (
+                            "Tier1/GoodNativeArm64.lean",
+                            """module
+public import LeanQbe.T.Native.Spec
+public import LeanQbe.T.Arm64.Native.ByteSem
+public meta import Lean
+public meta import LeanQbe.T.Native.Spec
+public meta import LeanQbe.T.Arm64.Native.ByteSem
+namespace Tier1.GoodNativeArm64
+open LeanQbe.T.Native
+syntax (name := mintGoodArm64Tac) "mint_good_arm64" : tactic
+public meta section
+open Lean Meta Elab Tactic in
+@[tactic mintGoodArm64Tac] def elabMintGoodArm64 : Tactic := fun _ => do
+  let img := mkApp (mkConst ``CodeImage.mk) (mkNatLit 20)
+  let pin := mkConst ``LeanQbe.T.Arm64.Native.byteSem
+  let ty := mkApp6 (mkConst ``CodeImage.Returns) img pin (mkStrLit "entry_arm64")
+    (mkNatLit 0) (mkNatLit 2) (mkNatLit 99)
+  let ax ← mkAuxDeclName `_native_obs
+  addDecl (.axiomDecl { name := ax, levelParams := [], type := ty, isUnsafe := false })
+  (← getMainGoal).assign (mkConst ax)
+end
+public theorem arm64_thm :
+    CodeImage.Returns ⟨20⟩ LeanQbe.T.Arm64.Native.byteSem "entry_arm64" 0 2 99 := by
+  mint_good_arm64
+end Tier1.GoodNativeArm64
+""",
+                        ),
+                        (
+                            "Tier1/GoodInterp.lean",
+                            """module
+public import LeanQbe.T.Native.InterpCodec
+public import LeanQbe.T.Native.Portable
+public meta import Lean
+public meta import LeanQbe.T.Native.InterpCodec
+public meta import LeanQbe.T.Native.Portable
+namespace Tier1.GoodInterp
+open LeanQbe.T.Native
+
+public def interpProc : NativeProc := ⟨"entry_interp", 3⟩
+
+syntax (name := mintGoodInterpTac) "mint_good_interp" : tactic
+public meta section
+open Lean Meta Elab Tactic in
+@[tactic mintGoodInterpTac] def elabMintGoodInterp : Tactic := fun _ => do
+  let fnE := mkApp (mkConst ``NativeProc.fn) (mkConst ``interpProc)
+  let lhs := mkApp5 (mkConst ``interpFlatNatResult)
+    (mkNatLit 55) fnE (mkNatLit 3) (mkNatLit 0) (mkNatLit 1000)
+  let rhs := mkApp (mkConst ``InterpCallResult.ok) (mkNatLit 55)
+  let ty := mkApp3 (mkConst ``Eq [Level.one]) (mkConst ``InterpCallResult) lhs rhs
+  let ax ← mkAuxDeclName `_interp_obs
+  addDecl (.axiomDecl { name := ax, levelParams := [], type := ty, isUnsafe := false })
+  (← getMainGoal).assign (mkConst ax)
+end
+
+public theorem interp_thm :
+    interpFlatNatResult 55 interpProc.fn 3 0 1000 = InterpCallResult.ok 55 := by
+  mint_good_interp
+end Tier1.GoodInterp
+""",
+                        ),
+                        (
+                            "Tier1/BadForgedShapes.lean",
+                            """module
+public import LeanQbe.T.Native.Spec
+public import LeanQbe.T.Native.InterpCodec
+public import LeanQbe.T.Amd64.Native.ByteSem
+public meta import Lean
+public meta import LeanQbe.T.Native.Spec
+public meta import LeanQbe.T.Native.InterpCodec
+public meta import LeanQbe.T.Amd64.Native.ByteSem
+
+namespace Tier1.BadForgedShapes
+open LeanQbe.T.Native
+
+public opaque symbolicEntry : String := "not_reducible"
+
+syntax (name := mintForgedFalseTac) "mint_forged_false" : tactic
+syntax (name := mintForgedInterpTac) "mint_forged_interp_eq" : tactic
+syntax (name := mintUnpinnedTac) "mint_unpinned" : tactic
+syntax (name := mintSymFnTac) "mint_symbolic_fn" : tactic
+
+public meta section
+open Lean Meta Elab Tactic in
+@[tactic mintForgedFalseTac] def elabForgedFalse : Tactic := fun _ => do
+  let ax ← mkAuxDeclName `_native_obs
+  addDecl (.axiomDecl { name := ax, levelParams := [], type := mkConst ``True, isUnsafe := false })
+  (← getMainGoal).assign (mkConst ax)
+
+open Lean Meta Elab Tactic in
+@[tactic mintForgedInterpTac] def elabForgedInterp : Tactic := fun _ => do
+  let rhs := mkApp (mkConst ``InterpCallResult.ok) (mkNatLit 1)
+  let ty := mkApp3 (mkConst ``Eq [Level.one]) (mkConst ``InterpCallResult) rhs rhs
+  let ax ← mkAuxDeclName `_interp_obs
+  addDecl (.axiomDecl { name := ax, levelParams := [], type := ty, isUnsafe := false })
+  (← getMainGoal).assign (mkConst ax)
+
+open Lean Meta Elab Tactic in
+@[tactic mintUnpinnedTac] def elabUnpinned : Tactic := fun _ => do
+  let img := mkApp (mkConst ``CodeImage.mk) (mkNatLit 1)
+  let pin := mkConst ``LeanQbe.T.Amd64.Native.byteSem
+  let ty := mkApp6 (mkConst ``CodeImage.Returns) img pin (mkStrLit "f")
+    (mkNatLit 0) (mkNatLit 0) (mkNatLit 0)
+  let ax ← mkAuxDeclName `_native_obs_unpinned
+  addDecl (.axiomDecl { name := ax, levelParams := [], type := ty, isUnsafe := false })
+  (← getMainGoal).assign (mkConst ax)
+
+open Lean Meta Elab Tactic in
+@[tactic mintSymFnTac] def elabSymFn : Tactic := fun _ => do
+  let img := mkApp (mkConst ``CodeImage.mk) (mkNatLit 1)
+  let ty := mkApp6 (mkConst ``CodeImage.Returns) img
+    (mkConst ``LeanQbe.T.Amd64.Native.byteSem) (mkConst ``symbolicEntry)
+    (mkNatLit 0) (mkNatLit 0) (mkNatLit 0)
+  let ax ← mkAuxDeclName `_native_obs
+  addDecl (.axiomDecl { name := ax, levelParams := [], type := ty, isUnsafe := false })
+  (← getMainGoal).assign (mkConst ax)
+end
+
+public theorem forged_native_true : True := by mint_forged_false
+
+public theorem forged_interp_bad_lhs :
+    InterpCallResult.ok 1 = InterpCallResult.ok 1 := by
+  mint_forged_interp_eq
+
+public theorem unpinned_obs_thm : True := by
+  have _ : CodeImage.Returns ⟨1⟩ LeanQbe.T.Amd64.Native.byteSem "f" 0 0 0 := by
+    mint_unpinned
+  trivial
+
+public theorem symbolic_fn_thm :
+    CodeImage.Returns ⟨1⟩ LeanQbe.T.Amd64.Native.byteSem symbolicEntry 0 0 0 := by
+  mint_symbolic_fn
+end Tier1.BadForgedShapes
+""",
+                        ),
+                        (
+                            "Tier1/BadSpoofPin.lean",
+                            """module
+public import LeanQbe.T.Native.Spec
+public import Tier1.SpoofPinDef
+public meta import Lean
+public meta import LeanQbe.T.Native.Spec
+meta import Tier1.SpoofPinDef
+namespace Tier1.BadSpoofPin
+open LeanQbe.T.Native
+syntax (name := mintSpoofPinTac) "mint_spoof_pin" : tactic
+public meta section
+open Lean Meta Elab Tactic in
+@[tactic mintSpoofPinTac] def elabSpoofPin : Tactic := fun _ => do
+  let img := mkApp (mkConst ``CodeImage.mk) (mkNatLit 1)
+  let spoofPin := mkConst ``LeanQbe.T.Amd64.Native.byteSem
+  let ty := mkApp6 (mkConst ``CodeImage.Returns) img spoofPin (mkStrLit "f")
+    (mkNatLit 0) (mkNatLit 0) (mkNatLit 0)
+  let ax ← mkAuxDeclName `_native_obs
+  addDecl (.axiomDecl { name := ax, levelParams := [], type := ty, isUnsafe := false })
+  (← getMainGoal).assign (mkConst ax)
+end
+public theorem spoof_pin_thm :
+    CodeImage.Returns ⟨1⟩ LeanQbe.T.Amd64.Native.byteSem "f" 0 0 0 := by
+  mint_spoof_pin
+end Tier1.BadSpoofPin
+""",
+                        ),
+                    ],
+                )
+            )
+
+        # Stage D: second-tier dependents (parallelized).
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(
+                pool.map(
+                    lambda item: cls._compile_mod(*item),
+                    [
+                        (
+                            "Kraken/ObsLeak.lean",
+                            """module
+public import LeanQbe.T.ObsLeak
+namespace Kraken.ObsLeak
+public theorem kraken_leaked_thm :
+    LeanQbe.T.Native.CodeImage.Returns ⟨1⟩ LeanQbe.T.Amd64.Native.byteSem "f" 0 0 0 :=
+  LeanQbe.T.ObsLeak.leaked_thm
+end Kraken.ObsLeak
+""",
+                        ),
+                        (
+                            "Tier1/AliasTier0.lean",
+                            """module
+public import LeanQbe.T.ObsLeak
+""",
+                        ),
+                        (
+                            "Tier1/CrossModConsumer.lean",
+                            """module
+public import Tier1.GoodNativeX64
+public import Tier1.GoodInterp
+namespace Tier1.CrossModConsumer
+public theorem combined_thm : True := by
+  have _ := Tier1.GoodNativeX64.sync_x64_thm
+  have _ := Tier1.GoodInterp.interp_thm
+  trivial
+end Tier1.CrossModConsumer
+""",
+                        ),
+                        (
+                            "Tier1/BadTypeClosureAndTrust.lean",
+                            """module
+public import LeanQbe.T.Native.Spec
+public import LeanQbe.T.Amd64.Native.ByteSem
+public import Tier1.GoodNativeX64
+public meta import Lean
+public meta import LeanQbe.T.Native.Spec
+public meta import LeanQbe.T.Amd64.Native.ByteSem
+meta import Tier1.GoodNativeX64
+
+namespace _leanqbe.bv_solve
+public axiom ax : True
+end _leanqbe.bv_solve
+
+namespace Lean
+public axiom ofReduceNat : (5 : Nat) = 5
+end Lean
+
+namespace Tier1.BadTypeClosureAndTrust
+open LeanQbe.T.Native
+
+public axiom secret_ax : Nat
+@[expose] public noncomputable def poisonedVal : Nat := secret_ax
+
+@[expose] public def stagedVal : Nat :=
+  let _ : CodeImage.Returns ⟨10⟩ LeanQbe.T.Amd64.Native.byteSem
+    Tier1.GoodNativeX64.localUnexposedProc.fn
+    Tier1.GoodNativeX64.localUnexposedProc.abi 1 42 := Tier1.GoodNativeX64.sync_x64_thm
+  7
+
+@[extern "fake_c_symbol"]
+public def externVal : Nat := 0
+
+public unsafe def unsafeThmDef : Bool := true
+
+syntax (name := mintObsArgTac) "mint_with_obs_arg " ident : tactic
+public meta section
+open Lean Meta Elab Tactic in
+@[tactic mintObsArgTac] def elabMintObsArg : Tactic := fun stx => do
+  let argN ← realizeGlobalConstNoOverloadWithInfo stx[1]
+  let img := mkApp (mkConst ``CodeImage.mk) (mkNatLit 1)
+  let pin := mkConst ``LeanQbe.T.Amd64.Native.byteSem
+  let ty := mkApp6 (mkConst ``CodeImage.Returns) img pin (mkStrLit "f")
+    (mkNatLit 0) (mkNatLit 0) (mkConst argN)
+  let ax ← mkAuxDeclName `_native_obs
+  addDecl (.axiomDecl { name := ax, levelParams := [], type := ty, isUnsafe := false })
+  (← getMainGoal).assign (mkConst ax)
+end
+
+public theorem poisoned_type_ax_thm : True := by
+  have _ : CodeImage.Returns ⟨1⟩ LeanQbe.T.Amd64.Native.byteSem "f" 0 0 poisonedVal := by
+    mint_with_obs_arg poisonedVal
+  trivial
+
+public theorem staged_bootstrap_thm : True := by
+  have _ : CodeImage.Returns ⟨1⟩ LeanQbe.T.Amd64.Native.byteSem "f" 0 0 stagedVal := by
+    mint_with_obs_arg stagedVal
+  trivial
+
+public theorem extern_in_obs_type_thm : True := by
+  have _ : CodeImage.Returns ⟨1⟩ LeanQbe.T.Amd64.Native.byteSem "f" 0 0 externVal := by
+    mint_with_obs_arg externVal
+  trivial
+
+public theorem native_decide_thm : (2 + 2 == 4) = true := by
+  native_decide
+
+public theorem reduce_nat_thm : (5 : Nat) = 5 :=
+  Lean.ofReduceNat
+
+public theorem custom_ax_thm : secret_ax = secret_ax := rfl
+
+public theorem legacy_ffi_ax_thm : True := _leanqbe.bv_solve.ax
+
+set_option warn.sorry false in
+public theorem sorry_ax_thm : True := sorry
+end Tier1.BadTypeClosureAndTrust
+""",
+                        ),
+                    ],
+                )
+            )
+
+    def _run_audit(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [str(self._audit_bin), *args],
+            cwd=str(self._fx_dir),
+            env=self._lean_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def _run_manifest(self, manifest_text: str, *flags: str) -> subprocess.CompletedProcess[str]:
+        with tempfile.NamedTemporaryFile(
+            "w", suffix=".txt", dir=str(self._fx_dir), delete=False, encoding="utf-8"
+        ) as fh:
+            fh.write(manifest_text)
+            mpath = Path(fh.name)
+        try:
+            return self._run_audit(*flags, str(mpath))
+        finally:
+            mpath.unlink(missing_ok=True)
+
+    def _run_claims(self, claims: list[dict]) -> subprocess.CompletedProcess[str]:
+        with tempfile.NamedTemporaryFile(
+            "w", suffix=".json", dir=str(self._fx_dir), delete=False, encoding="utf-8"
+        ) as fh:
+            json.dump({"claims": claims}, fh)
+            jpath = Path(fh.name)
+        try:
+            return self._run_audit("--check-binders", str(jpath))
+        finally:
+            jpath.unlink(missing_ok=True)
+
+    def test_cli_conflicting_and_unknown_flags_fail_closed(self) -> None:
+        m = "GROUP g\nLeanQbe.T.PureTier0 LeanQbe.T.PureTier0.pure_thm\n"
+        res_conflict = self._run_manifest(m, "--strict-std3", "--allow-attest-obs")
+        self.assertEqual(res_conflict.returncode, 2)
+        self.assertIn("conflicting flags", res_conflict.stderr)
+
+        res_unknown = self._run_audit("--not-a-flag")
+        self.assertEqual(res_unknown.returncode, 2)
+
+        tier1_m = "GROUP t1 TIER1_ATTEST_OBS\nTier1.GoodInterp Tier1.GoodInterp.interp_thm\n"
+        for flags in ((), ("--strict-std3",)):
+            res_no_optin = self._run_manifest(tier1_m, *flags)
+            self.assertEqual(res_no_optin.returncode, 2, res_no_optin.stdout + res_no_optin.stderr)
+            self.assertIn("without --allow-attest-obs", res_no_optin.stderr)
+
+        bad_tag_m = "GROUP g BOGUS_TAG\nLeanQbe.T.PureTier0 LeanQbe.T.PureTier0.pure_thm\n"
+        res_bad_tag = self._run_manifest(bad_tag_m)
+        self.assertEqual(res_bad_tag.returncode, 2)
+        self.assertIn("unknown tier tag 'BOGUS_TAG'", res_bad_tag.stderr)
+
+    def test_tier0_accepts_pure_std3_and_rejects_legitimate_obs(self) -> None:
+        pure_m = "GROUP tier0\nLeanQbe.T.PureTier0 LeanQbe.T.PureTier0.pure_thm\n"
+        for flags in ((), ("--strict-std3",), ("--strict-std3", "--fingerprints")):
+            res = self._run_manifest(pure_m, *flags)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertIn("audit_axioms: TOTAL 1 theorems verified (0 unsafe, <= std3)", res.stdout)
+
+        for mod, thm in (
+            ("LeanQbe.T.ObsLeak", "LeanQbe.T.ObsLeak.leaked_thm"),
+            ("Kraken.ObsLeak", "Kraken.ObsLeak.kraken_leaked_thm"),
+        ):
+            with self.subTest(mod=mod):
+                leak_m = f"GROUP g\n{mod} {thm}\n"
+                res_std3 = self._run_manifest(leak_m, "--strict-std3")
+                self.assertNotEqual(res_std3.returncode, 0)
+                self.assertIn("disallowed axiom", res_std3.stderr)
+
+                leak_t1 = f"GROUP g TIER1_ATTEST_OBS\n{mod} {thm}\n"
+                res_t1 = self._run_manifest(leak_t1, "--allow-attest-obs")
+                self.assertNotEqual(res_t1.returncode, 0)
+                self.assertIn("Tier-0 module", res_t1.stderr)
+
+                res_cb_std3 = self._run_claims(
+                    [{"id": "leak", "module": mod, "theorems": [thm], "axioms": "std3"}]
+                )
+                self.assertNotEqual(res_cb_std3.returncode, 0)
+                self.assertIn("disallowed axiom", res_cb_std3.stderr)
+
+                res_cb_obs = self._run_claims(
+                    [{"id": "leak", "module": mod, "theorems": [thm], "axioms": "attest_obs"}]
+                )
+                self.assertNotEqual(res_cb_obs.returncode, 0)
+                self.assertIn("forbidden on Tier-0 module", res_cb_obs.stderr)
+
+        # Anti-aliasing guard: Tier-1 wrapper module pointing to a Tier-0 constant.
+        alias_m = "GROUP g TIER1_ATTEST_OBS\nTier1.AliasTier0 LeanQbe.T.ObsLeak.leaked_thm\n"
+        res_alias = self._run_manifest(alias_m, "--allow-attest-obs")
+        self.assertNotEqual(res_alias.returncode, 0)
+        self.assertIn("Tier-0 declaration", res_alias.stderr)
+
+    def test_tier1_accepts_legitimate_native_and_interp_obs(self) -> None:
+        manifest = (
+            "GROUP tier1_x64 TIER1_ATTEST_OBS\n"
+            "Tier1.GoodNativeX64 Tier1.GoodNativeX64.sync_x64_thm\n"
+            "Tier1.GoodNativeX64 Tier1.GoodNativeX64.async_two_x64_thm\n"
+            "GROUP tier1_arm64 TIER1_ATTEST_OBS\n"
+            "Tier1.GoodNativeArm64 Tier1.GoodNativeArm64.arm64_thm\n"
+            "GROUP tier1_interp TIER1_ATTEST_OBS\n"
+            "Tier1.GoodInterp Tier1.GoodInterp.interp_thm\n"
+            "GROUP tier1_downstream TIER1_ATTEST_OBS\n"
+            "Tier1.CrossModConsumer Tier1.CrossModConsumer.combined_thm\n"
+        )
+        res = self._run_manifest(manifest, "--allow-attest-obs")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn(
+            "audit_axioms [tier1_x64]: 2 theorems checked (obs_native=3, obs_interp=0,",
+            res.stdout,
+        )
+        self.assertIn(
+            "audit_axioms [tier1_arm64]: 1 theorems checked (obs_native=1, obs_interp=0,",
+            res.stdout,
+        )
+        self.assertIn(
+            "audit_axioms [tier1_interp]: 1 theorems checked (obs_native=0, obs_interp=1,",
+            res.stdout,
+        )
+        self.assertIn(
+            "audit_axioms [tier1_downstream]: 1 theorems checked (obs_native=1, obs_interp=1,",
+            res.stdout,
+        )
+        self.assertIn(
+            "audit_axioms: TOTAL 5 theorems verified (0 unsafe, <= std3 + attest_obs)",
+            res.stdout,
+        )
+
+        # Same theorems MUST fail under strict std3.
+        strict_m = "GROUP g\nTier1.GoodNativeX64 Tier1.GoodNativeX64.sync_x64_thm\n"
+        res_strict = self._run_manifest(strict_m, "--strict-std3")
+        self.assertNotEqual(res_strict.returncode, 0)
+        self.assertIn("disallowed axiom", res_strict.stderr)
+
+        # Claims `--check-binders` accepts legitimate Tier-1 `attest_obs` claims.
+        res_claims = self._run_claims(
+            [
+                {
+                    "id": "t1_x64",
+                    "arch": "x64",
+                    "module": "Tier1.GoodNativeX64",
+                    "theorems": ["Tier1.GoodNativeX64.sync_x64_thm"],
+                    "axioms": "attest_obs",
+                },
+                {
+                    "id": "t1_interp",
+                    "arch": "generic",
+                    "module": "Tier1.GoodInterp",
+                    "theorems": ["Tier1.GoodInterp.interp_thm"],
+                    "axioms": "attest_obs",
+                },
+            ]
+        )
+        self.assertEqual(res_claims.returncode, 0, res_claims.stdout + res_claims.stderr)
+        self.assertIn("TOTAL 2 theorems verified (binders + std3/attest_obs)", res_claims.stdout)
+
+    def test_tier1_rejects_forged_obs_unpinned_spoofed_and_symbolic_fn(self) -> None:
+        manifest = (
+            "GROUP bad_shapes TIER1_ATTEST_OBS\n"
+            "Tier1.BadForgedShapes Tier1.BadForgedShapes.forged_native_true\n"
+            "Tier1.BadForgedShapes Tier1.BadForgedShapes.forged_interp_bad_lhs\n"
+            "Tier1.BadForgedShapes Tier1.BadForgedShapes.unpinned_obs_thm\n"
+            "Tier1.BadForgedShapes Tier1.BadForgedShapes.symbolic_fn_thm\n"
+            "GROUP bad_spoof TIER1_ATTEST_OBS\n"
+            "Tier1.BadSpoofPin Tier1.BadSpoofPin.spoof_pin_thm\n"
+        )
+        res = self._run_manifest(manifest, "--allow-attest-obs")
+        self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+        err_lines = res.stderr.splitlines()
+        expected = [
+            ("forged_native_true", "expected CodeImage.Returns"),
+            ("forged_interp_bad_lhs", "forged/malformed _interp_obs"),
+            ("unpinned_obs_thm", "disallowed axiom"),
+            ("symbolic_fn_thm", "non-literal entry symbol"),
+            ("spoof_pin_thm", "unpinned or spoofed byteSem"),
+        ]
+        for thm_leaf, needle in expected:
+            with self.subTest(thm=thm_leaf):
+                self.assertTrue(
+                    any(thm_leaf in ln and needle in ln for ln in err_lines),
+                    f"missing '{needle}' for '{thm_leaf}' in:\n{res.stderr}",
+                )
+
+    def test_tier1_rejects_poisoned_type_closure_compiler_trust_and_sorry(self) -> None:
+        mod = "Tier1.BadTypeClosureAndTrust"
+        bad_cases = [
+            ("poisoned_type_ax_thm", "type depends on non-std3 axiom"),
+            ("staged_bootstrap_thm", "type depends on non-std3 axiom"),
+            ("extern_in_obs_type_thm", "@[extern] decl"),
+            ("unsafeThmDef", "unsafe decl"),
+            ("native_decide_thm", "disallowed axiom"),
+            ("reduce_nat_thm", "disallowed axiom Lean.ofReduceNat"),
+            ("custom_ax_thm", "disallowed axiom"),
+            ("legacy_ffi_ax_thm", "disallowed axiom _leanqbe.bv_solve.ax"),
+            ("sorry_ax_thm", "disallowed axiom sorryAx"),
+        ]
+        manifest = "GROUP bad_trust TIER1_ATTEST_OBS\n" + "".join(
+            f"{mod} {mod}.{leaf}\n" for leaf, _ in bad_cases
+        )
+        res = self._run_manifest(manifest, "--allow-attest-obs")
+        self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+        err_lines = res.stderr.splitlines()
+        for leaf, needle in bad_cases:
+            with self.subTest(mode="manifest", thm=leaf):
+                self.assertTrue(
+                    any(leaf in ln and needle in ln for ln in err_lines),
+                    f"manifest missing '{needle}' for '{leaf}' in:\n{res.stderr}",
+                )
+
+        claims = [
+            {
+                "id": f"cid_{leaf}",
+                "arch": "x64",
+                "module": mod,
+                "theorems": [f"{mod}.{leaf}"],
+                "axioms": "attest_obs",
+            }
+            for leaf, _ in bad_cases
+        ]
+        res_cb = self._run_claims(claims)
+        self.assertNotEqual(res_cb.returncode, 0, res_cb.stdout + res_cb.stderr)
+        cb_lines = res_cb.stderr.splitlines()
+        for leaf, needle in bad_cases:
+            with self.subTest(mode="check_binders", thm=leaf):
+                self.assertTrue(
+                    any(leaf in ln and needle in ln for ln in cb_lines),
+                    f"check-binders missing '{needle}' for '{leaf}' in:\n{res_cb.stderr}",
+                )
+
+    def test_check_binders_fail_closed_axioms_kind_live_binary(self) -> None:
+        for bad_ax in ("custom", "", "trusted", "none", 123, None, ["std3"], False):
+            with self.subTest(bad_ax=bad_ax):
+                res = self._run_claims(
+                    [
+                        {
+                            "id": "bad_kind",
+                            "module": "Tier1.GoodInterp",
+                            "theorems": ["Tier1.GoodInterp.interp_thm"],
+                            "axioms": bad_ax,
+                        }
+                    ]
+                )
+                self.assertNotEqual(res.returncode, 0, f"bad_ax={bad_ax!r} unexpectedly passed")
+                self.assertIn("FAIL", res.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
