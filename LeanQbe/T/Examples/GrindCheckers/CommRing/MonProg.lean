@@ -242,6 +242,60 @@ def sortIxSpec : Spec [i64, i64, i64, i64, i64] [] :=
         (ixs'.take n.toNat).Perm ((List.range n.toNat).map (BitVec.ofNat 64)) →
         Q () mem'
 
+/-- Shared stack-prefix preservation predicate for Profile A and Profile B header slots. -/
+abbrev CrpStkPres (hdr hdr' : List (BitVec 64)) (n : Nat) : Prop :=
+  ∀ s < n,
+    hdr'.getD (64 + s) 0#64 = hdr.getD (64 + s) 0#64 ∧
+    hdr'.getD (128 + s) 0#64 = hdr.getD (128 + s) 0#64 ∧
+    hdr'.getD (192 + s) 0#64 = hdr.getD (192 + s) 0#64
+
+/-- Shared contract for `crp_{bv64,int}_copy_terms(tmon, tcoef, tmp_mon, tmp_coef, base, k)`. -/
+abbrev crpCopyTermsSpec : Spec [i64, i64, i64, i64, i64, i64] [] :=
+  fun ⟨tmon, tcoef, tmpMon, tmpCoef, base, k, ⟨⟩⟩ mem Q _ =>
+    ∃ (tms tcs tmps tmpcs : List (BitVec 64)) (R : Mem 64 → Prop),
+      (array64 tmon tms ⋆ array64 tcoef tcs ⋆ array64 tmpMon tmps ⋆ array64 tmpCoef tmpcs ⋆ R)
+        mem ∧
+      tms.length < 2 ^ 59 ∧ tcs.length < 2 ^ 59 ∧ tmps.length < 2 ^ 59 ∧ tmpcs.length < 2 ^ 59 ∧
+      base.toNat + k.toNat ≤ tms.length ∧ base.toNat + k.toNat ≤ tcs.length ∧
+      k.toNat ≤ tmps.length ∧ k.toNat ≤ tmpcs.length ∧
+      ∀ (tms' tcs' : List (BitVec 64)) (mem' : Mem 64),
+        tms'.length = tms.length → tcs'.length = tcs.length →
+        (array64 tmon tms' ⋆ array64 tcoef tcs' ⋆ array64 tmpMon tmps ⋆ array64 tmpCoef tmpcs ⋆ R)
+          mem' →
+        tms'.take base.toNat = tms.take base.toNat →
+        tcs'.take base.toNat = tcs.take base.toNat →
+        (tms'.drop base.toNat).take k.toNat = tmps.take k.toNat →
+        (tcs'.drop base.toNat).take k.toNat = tmpcs.take k.toNat →
+        Q () mem'
+
+/-- Shared word-buffer contract for `crp_{bv64,int}_check_words`. -/
+abbrev crpCheckWordsSpec (Valid : List (BitVec 64) → Prop) :
+    Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun ⟨prob, pwords, cert, cwords, work, wwords, ⟨⟩⟩ mem Q _ =>
+    ∃ (ps cs ws : List (BitVec 64)) (R : Mem 64 → Prop),
+      (array64 prob ps ⋆ array64 cert cs ⋆ array64 work ws ⋆ R) mem ∧
+      ps.length = pwords.toNat ∧ cs.length = cwords.toNat ∧ ws.length = wwords.toNat ∧
+      ps.length < 2 ^ 58 ∧ cs.length < 2 ^ 58 ∧ ws.length < 2 ^ 58 ∧
+      ∀ (r : BitVec 64) (ws' : List (BitVec 64)) (mem' : Mem 64),
+        ws'.length = ws.length →
+        (array64 prob ps ⋆ array64 cert cs ⋆ array64 work ws' ⋆ R) mem' →
+        (r = 1#64 → Valid ps) →
+        Q (r, ()) mem'
+
+/-- Shared byte-buffer `canon3BufAbi` contract for `crp_{bv64,int}_check`. -/
+abbrev crpCheckSpec (Valid : List (BitVec 64) → Prop) :
+    Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun ⟨prob, plen, cert, clen, work, wlen, ⟨⟩⟩ mem Q _ =>
+    ∃ (pb cb wb : List UInt8) (R : Mem 64 → Prop),
+      (bytes prob pb ⋆ bytes cert cb ⋆ bytes work wb ⋆ R) mem ∧
+      plen.toNat = pb.length ∧ clen.toNat = cb.length ∧ wlen.toNat = wb.length ∧
+      pb.length < 2 ^ 60 ∧ cb.length < 2 ^ 60 ∧ wb.length < 2 ^ 60 ∧
+      ∀ (r : BitVec 64) (wb' : List UInt8) (mem' : Mem 64),
+        wb'.length = wb.length →
+        (bytes prob pb ⋆ bytes cert cb ⋆ bytes work wb' ⋆ R) mem' →
+        (r = 1#64 → ∃ ps : List (BitVec 64), bytes64 ps = pb ∧ Valid ps) →
+        Q (r, ()) mem'
+
 end
 
 end LeanQbe.T.Examples.GrindCheckers.CommRing

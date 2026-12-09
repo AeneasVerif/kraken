@@ -18,6 +18,7 @@ Proves (`<= std3`, `0` sorry):
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
@@ -118,7 +119,8 @@ public theorem crp_int_check_cert_eq_wp (Γ : Env)
     (hRpn : Γ.Has "crp_int_eval_rpn" intEvalRpnSpec)
     (hAddSub : Γ.Has "crp_int_op_addsub" intOpAddSubSpec) :
     ∀ xs m Q X, intCheckCertEqSpec xs m Q X → Func.wp Γ crp_int_check_cert_eq_body xs m Q X := by
-  rintro ⟨cert, cwords, work, unit, ⟨⟩⟩ mem Q X
+  rintro ⟨(cert : BitVec 64), (cwords : BitVec 64), (work : BitVec 64), (unit : BitVec 64), ⟨⟩⟩
+    mem Q X
     ⟨hdr0, pool0, tm0, tc0, tmpM0, tmpC0, ix0, ix20, bp0, bnA0, bnB0, bnO0, cs, R, hm,
       hcsL, hcs58, hsp0, hwf0, hideal0, hQ⟩
   obtain ⟨hh0L, hp0L, htm0L, htc0L, hbp0L, _, _, R0, hsep0, hre0⟩ :=
@@ -127,7 +129,7 @@ public theorem crp_int_check_cert_eq_wp (Γ : Env)
       bnB0 bnO0 cs R R0 Q :=
     ⟨⟨hQ⟩, hp0L, htm0L, htc0L, hbp0L, hcsL, hcs58, hsp0, hwf0, hideal0, hre0⟩
   clear hm hp0L htm0L htc0L hbp0L hcsL hcs58 hsp0 hwf0 hideal0 hre0 hQ
-  unfold Func.wp crp_int_check_cert_eq_body
+  unfold Func.wp crp_int_check_cert_eq_body; dsimp only
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -167,9 +169,9 @@ public theorem crp_int_check_cert_eq_wp (Γ : Env)
       · ftactic =>
           rename_i hcSp1 _ pk1 hpk1 _ _ _ pk2 hpk2 _ _ _ pk3 hpk3 _ _ m3 pk4 hpk4 _ hm3
           have hsp1 : hdr1.getD 2 0#64 = 1#64 := by
-            rw [← bv64_getElem_getD0 hdr1 (by omega : 16 / 8 < hdr1.length) rfl]; exact hcSp1
+            rw [← bv64_getElem_getD0 hdr1 (by omega : 2 < hdr1.length) rfl]; exact hcSp1
           have hid1 : hdr1.getD 192 0#64 = 1#64 := by
-            rw [← bv64_getElem_getD0 hdr1 (by omega : 1536 / 8 < hdr1.length) rfl]; exact hc
+            rw [← bv64_getElem_getD0 hdr1 (by omega : 192 < hdr1.length) rfl]; exact hc
           have hpk4' : pk4 = (((hdr1.set 65 (hdr0.getD 64 0#64)).set
               129 (hdr0.getD 128 0#64)).set 193 0#64).set 2 2#64 := by
             rw [hpk4, hpk3, hpk2, hpk1, bv64_getElem_getD0 hdr0 (by omega) rfl,
@@ -220,7 +222,7 @@ public theorem crp_int_check_cert_eq_wp (Γ : Env)
           fsteps_nogrp
           · tactic =>
               have hlen0 : hdr2.getD 128 0#64 = 0#64 := by
-                rw [← bv64_getElem_getD0 hdr2 (by omega : 1024 / 8 < hdr2.length) rfl]; exact hc
+                rw [← bv64_getElem_getD0 hdr2 (by omega : 128 < hdr2.length) rfl]; exact hc
               have hwm2 := hctx4.hre2 hdr2 m4 hh2L hsep2; rw [← sep_assoc] at hwm2
               exact hctx4.q.hQ 1#64 _ _ _ _ _ _ _ _ _ _ _ _ m4 hwm2 fun _ => hctx4.hdone hlen0
           · tactic =>
@@ -269,7 +271,8 @@ public theorem crp_int_check_cert_unsat_wp (Γ : Env)
     (hRpn : Γ.Has "crp_int_eval_rpn" intEvalRpnSpec) :
     ∀ xs m Q X, intCheckCertUnsatSpec xs m Q X →
       Func.wp Γ crp_int_check_cert_unsat_body xs m Q X := by
-  rintro ⟨cert, cwords, work, unit, ⟨⟩⟩ mem Q X
+  rintro ⟨(cert : BitVec 64), (cwords : BitVec 64), (work : BitVec 64), (unit : BitVec 64), ⟨⟩⟩
+    mem Q X
     ⟨hdr0, pool0, tm0, tc0, tmpM0, tmpC0, ix0, ix20, bp0, bnA0, bnB0, bnO0, cs, R, hm,
       hcsL, hcs58, _, hwf0, hideal0, hQ⟩
   obtain ⟨_, hp0L, htm0L, htc0L, hbp0L, _, _, _, _, _⟩ :=
@@ -279,7 +282,7 @@ public theorem crp_int_check_cert_unsat_wp (Γ : Env)
   have hcsLe : cwords.toNat ≤ cs.length := by omega
   have hcs59 : cs.length < 2 ^ 59 := by omega
   clear hp0L htm0L htc0L hbp0L hcsL hcs58 hQ
-  unfold Func.wp crp_int_check_cert_unsat_body
+  unfold Func.wp crp_int_check_cert_unsat_body; dsimp only
   sym =>
     fcall hRpn using hm
     rename_i rC hdr1 pool1 tm1 tc1 tmpM1 tmpC1 ix1a ix1b bp1 bnA1 bnB1 bnO1 m1 hevalC
@@ -310,22 +313,20 @@ public theorem crp_int_check_cert_unsat_wp (Γ : Env)
           rename_i hcSp hcId
           have hcLen := hc
           have hsp1 : hdr1.getD 2 0#64 = 1#64 := by
-            rw [← bv64_getElem_getD0 hdr1 (by omega : 16 / 8 < hdr1.length) rfl]; exact hcSp
+            rw [← bv64_getElem_getD0 hdr1 (by omega : 2 < hdr1.length) rfl]; exact hcSp
           have hid1 : hdr1.getD 192 0#64 = 1#64 := by
-            rw [← bv64_getElem_getD0 hdr1 (by omega : 1536 / 8 < hdr1.length) rfl]; exact hcId
+            rw [← bv64_getElem_getD0 hdr1 (by omega : 192 < hdr1.length) rfl]; exact hcId
           have hlen1 : hdr1.getD 128 0#64 = 1#64 := by
-            rw [← bv64_getElem_getD0 hdr1 (by omega : 1024 / 8 < hdr1.length) rfl]; exact hcLen
+            rw [← bv64_getElem_getD0 hdr1 (by omega : 128 < hdr1.length) rfl]; exact hcLen
           have hb0Lt : (hdr1.getD 64 0#64).toNat < (hdr1.getD 1 0#64).toNat := by
             have h1 := (hctx1.hwf1.2.2.2.2.2.2.2.2.2.2.1 0 (by rw [hsp1]; decide)).1
             simp only [Nat.add_zero, hlen1, show (1#64 : BitVec 64).toNat = 1 from rfl] at h1; omega
           have htt1 : (hdr1.getD 1 0#64).toNat ≤ unit.toNat := hctx1.hwf1.2.2.2.2.2.1
-          generalize hb0V : hdr1[512 / 8]'(by omega) = b0 at ⊢
+          generalize hb0V : hdr1[64]'(by omega) = b0 at ⊢
           have hb0Eq : b0 = hdr1.getD 64 0#64 :=
             hb0V.symm.trans (bv64_getElem_getD0 hdr1 (by omega) rfl)
-          have hb0Idx : (b0 * 8#64).toNat / 8 = b0.toNat :=
-            bv64_mul8_div8 b0 (by rw [hb0Eq]; omega)
-          have hb0IdxLtM : (b0 * 8#64).toNat / 8 < tm1.length := by rw [hb0Idx, hb0Eq]; omega
-          have hb0IdxLtC : (b0 * 8#64).toNat / 8 < tc1.length := by rw [hb0Idx, hb0Eq]; omega
+          have hb0LtM : b0.toNat < tm1.length := by rw [hb0Eq]; omega
+          have hb0LtC : b0.toNat < tc1.length := by rw [hb0Eq]; omega
           dsimp only [intPtrPool, intPtrTmon, intPtrTcoef] at hsep1
           generalize hpTC : work + 2048 * 8 + 3 * unit * 8 + unit * 8 = pTC at hsep1 ⊢
           generalize hpTM : work + 2048 * 8 + 3 * unit * 8 = pTM at hsep1 ⊢
@@ -335,15 +336,13 @@ public theorem crp_int_check_cert_unsat_wp (Γ : Env)
           sym =>
             fsteps_nogrp
             tactic =>
-              generalize hm0V : tm1[(b0 * 8#64).toNat / 8]'hb0IdxLtM = m0 at ⊢
+              generalize hm0V : tm1[b0.toNat]'hb0LtM = m0 at ⊢
               have hm0Eq : m0 = tm1.getD b0.toNat 0#64 :=
-                hm0V.symm.trans (bv64_getElem_getD0 tm1 hb0IdxLtM hb0Idx)
+                hm0V.symm.trans (bv64_getElem_getD0 tm1 hb0LtM rfl)
               have hm0Val : MonValid pool1 (hdr1.getD 0 0#64).toNat m0.toNat := by
                 rw [hm0Eq, hb0Eq]; exact (hctx1.hwf1.2.2.2.2.2.2.2.2.2.1 _ hb0Lt).1
-              have hm0Idx : (m0 * 8#64).toNat / 8 = m0.toNat :=
-                bv64_mul8_div8 m0 (by have := hm0Val.1; have := hctx1.hwf1.2.1; omega)
-              have hm0IdxLt : (m0 * 8#64).toNat / 8 < pool1.length := by
-                rw [hm0Idx]; have := hm0Val.1; have := hm0Val.2.1; omega
+              have hm0Lt : m0.toNat < pool1.length := by
+                have := hm0Val.1; have := hm0Val.2.1; omega
               clear hm0V hm0Val
               sym =>
                 fsteps_nogrp
@@ -357,9 +356,9 @@ public theorem crp_int_check_cert_unsat_wp (Γ : Env)
                     have hcC0 := hc
                     have hp0Eq : pool1.getD (tm1.getD (hdr1.getD 64 0#64).toNat 0#64).toNat 0#64 =
                         0#64 := by
-                      rw [← hb0Eq, ← hm0Eq, ← bv64_getElem_getD0 pool1 hm0IdxLt hm0Idx]; exact hcP0
+                      rw [← hb0Eq, ← hm0Eq, ← bv64_getElem_getD0 pool1 hm0Lt rfl]; exact hcP0
                     have hc0Ne : tc1.getD (hdr1.getD 64 0#64).toNat 0#64 ≠ 1#64 := by
-                      rw [← hb0Eq, ← bv64_getElem_getD0 tc1 hb0IdxLtC hb0Idx]; exact hcC0
+                      rw [← hb0Eq, ← bv64_getElem_getD0 tc1 hb0LtC rfl]; exact hcC0
                     rw [hptrs.hpP, hptrs.hpTM, hptrs.hpTC] at hsep1
                     have hwm := hctx1.hre1 m1 hsep1; rw [← sep_assoc] at hwm
                     refine hctx1.c0.hQ 1#64 _ _ _ _ _ _ _ _ _ _ _ _ m1 hwm

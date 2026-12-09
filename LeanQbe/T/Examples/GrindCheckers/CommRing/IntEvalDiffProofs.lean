@@ -16,6 +16,7 @@ Proves `crp_int_eval_diff_wp` (`<= std3`, `0` sorry).
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
@@ -107,10 +108,11 @@ public theorem crp_int_eval_diff_wp (Γ : Env)
     (hEval : Γ.Has "crp_int_eval_rpn" intEvalRpnSpec)
     (hAdd : Γ.Has "crp_int_op_addsub" intOpAddSubSpec) :
     ∀ xs m Q X, intEvalDiffSpec xs m Q X → Func.wp Γ crp_int_eval_diff_body xs m Q X := by
-  rintro ⟨prob, pwords, work, unit, pos, ⟨⟩⟩ mem Q X
+  rintro ⟨(prob : BitVec 64), (pwords : BitVec 64), (work : BitVec 64), (unit : BitVec 64),
+      (pos : BitVec 64), ⟨⟩⟩ mem Q X
     ⟨hdr0, pool0, tmon0, tcoef0, tmpM0, tmpC0, ix0, ix20, bp0, bnA0, bnB0, bnO0, ps, R,
       hm, hpsL, hps58, hsp0, hwf0, hideal0, hQ⟩
-  unfold Func.wp crp_int_eval_diff_body
+  unfold Func.wp crp_int_eval_diff_body; dsimp only
   sym =>
     fsteps_nogrp
     · tactic => exact hQ 0#64 _ _ _ _ _ _ _ _ _ _ _ _ mem hm (fun h => absurd rfl h)
@@ -118,23 +120,15 @@ public theorem crp_int_eval_diff_wp (Γ : Env)
     · ftactic =>
         rename_i hcPos0; have hcL0 := hc
         have hpos0Lt : pos.toNat < ps.length := by omega
-        have hpos0Idx : (pos * 8#64).toNat / 8 = pos.toNat := bv64_mul8_div8 pos (by omega)
-        generalize hl0V : ps[(pos * 8#64).toNat / 8]'(by omega) = l0 at ⊢
-        have hl0Eq : l0 = ps[pos.toNat]'hpos0Lt := hl0V.symm.trans (by congr 1)
+        generalize hl0V : ps[pos.toNat]'hpos0Lt = l0 at ⊢
+        have hl0Eq : l0 = ps[pos.toNat]'hpos0Lt := hl0V.symm
         have hl0Fit : pos.toNat + 1 + l0.toNat ≤ ps.length := by
           have h1 : (1 : BitVec 64).toNat = 1 := rfl
-          have hidxP : pos.toNat * (8 % 2 ^ 64) % 2 ^ 64 / 8 = (pos * 8#64).toNat / 8 := by
-            rw [BitVec.toNat_mul]; rfl
-          simp only [h1, hidxP, hl0V] at hcL0; omega
+          simp only [h1, hl0V] at hcL0; omega
         have hspA := array64_split prob ps (pos.toNat + 1) (by omega) (by omega)
         have hptrA : prob + (pos + 1#64) * 8#64 =
             prob + BitVec.ofNat 64 (8 * (pos.toNat + 1)) := by
-          congr 1; apply BitVec.eq_of_toNat_eq
-          rw [BitVec.toNat_mul,
-            bv64_add_toNat pos 1#64 (by rw [show (1#64 : BitVec 64).toNat = 1 from rfl]; omega),
-            show (1#64 : BitVec 64).toNat = 1 from rfl,
-            show (8#64 : BitVec 64).toNat = 8 from rfl, BitVec.toNat_ofNat,
-            Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+          rw [← bv64_ptr_add_mul8, bv64_add_ofNat_toNat pos 1 (by omega)]
         have hwmE0 : (IntWorkMem work unit.toNat hdr0 pool0 tmon0 tcoef0 tmpM0 tmpC0 ix0 ix20
             bp0 bnA0 bnB0 bnO0 ⋆
             array64 (prob + (pos + 1#64) * 8#64) (ps.drop (pos.toNat + 1)) ⋆
@@ -171,40 +165,27 @@ public theorem crp_int_eval_diff_wp (Γ : Env)
             rename_i hcSp1 mR pkR hpkR _ _ hcPos1
             have hcL1 := hc
             have hsp1 : hdr1.getD 2 0#64 = 1#64 := by
-              rw [← bv64_getElem_getD0 hdr1 (by omega : 16 / 8 < hdr1.length) rfl]; exact hcSp1
+              rw [← bv64_getElem_getD0 hdr1 (by omega : 2 < hdr1.length) rfl]; exact hcSp1
             have hpkR' : pkR = hdr1.set 2 0#64 := hpkR
             have hwmR := hreH1 pkR mR (by rw [hpkR']; simp [hh1L]) (by framecalc)
             rw [sep_assoc] at hwmR
             obtain ⟨hwfR, hidealR, hspR, _, _, _⟩ := int_reset_sp0 hh1L hwf1 hideal1
             rw [← hpkR'] at hwfR hidealR hspR
             have hpos1Eq : (pos + 1#64 + l0).toNat = pos.toNat + 1 + l0.toNat := by
-              rw [bv64_add_toNat _ l0 (by
-                rw [bv64_add_toNat pos 1#64
-                    (by rw [show (1#64 : BitVec 64).toNat = 1 from rfl]; omega),
-                  show (1#64 : BitVec 64).toNat = 1 from rfl]; omega),
-                bv64_add_toNat pos 1#64
-                  (by rw [show (1#64 : BitVec 64).toNat = 1 from rfl]; omega)]; rfl
+              rw [bv64_add_toNat _ l0 (by rw [bv64_add_ofNat_toNat pos 1 (by omega)]; omega),
+                bv64_add_ofNat_toNat pos 1 (by omega)]
             have hpos1Lt : pos.toNat + 1 + l0.toNat < ps.length := by
               have h1 : (1 : BitVec 64).toNat = 1 := rfl; simp only [h1] at hcPos1; omega
-            have hpos1Idx : ((pos + 1#64 + l0) * 8#64).toNat / 8 = pos.toNat + 1 + l0.toNat := by
-              rw [bv64_mul8_div8 _ (by rw [hpos1Eq]; omega), hpos1Eq]
-            generalize hl1V : ps[((pos + 1#64 + l0) * 8#64).toNat / 8]'(by omega) = l1 at ⊢
-            have hl1Eq : l1 = ps[pos.toNat + 1 + l0.toNat]'hpos1Lt := hl1V.symm.trans (by congr 1)
+            generalize hl1V : ps[pos.toNat + l0.toNat + 1]'(by omega) = l1 at ⊢
+            have hl1Eq : l1 = ps[pos.toNat + 1 + l0.toNat]'hpos1Lt :=
+              hl1V.symm.trans (by congr 1; omega)
             have hl1Fit : pos.toNat + 1 + l0.toNat + 1 + l1.toNat ≤ ps.length := by
               have h1 : (1 : BitVec 64).toNat = 1 := rfl
-              have hidxP : (pos.toNat + 1 + l0.toNat) % 2 ^ 64 * (8 % 2 ^ 64) % 2 ^ 64 / 8 =
-                  ((pos + 1#64 + l0) * 8#64).toNat / 8 := by rw [hpos1Idx]; omega
-              simp only [h1, hidxP, hl1V] at hcL1; omega
+              simp only [h1, hl1V] at hcL1; omega
             have hspB := array64_split prob ps (pos.toNat + 1 + l0.toNat + 1) (by omega) (by omega)
             have hptrB : prob + (pos + 1#64 + l0 + 1#64) * 8#64 =
                 prob + BitVec.ofNat 64 (8 * (pos.toNat + 1 + l0.toNat + 1)) := by
-              congr 1; apply BitVec.eq_of_toNat_eq
-              rw [BitVec.toNat_mul,
-                bv64_add_toNat _ 1#64
-                  (by rw [hpos1Eq, show (1#64 : BitVec 64).toNat = 1 from rfl]; omega),
-                hpos1Eq, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                show (8#64 : BitVec 64).toNat = 8 from rfl, BitVec.toNat_ofNat,
-                Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+              rw [← bv64_ptr_add_mul8, bv64_add_ofNat_toNat _ 1 (by rw [hpos1Eq]; omega), hpos1Eq]
             have hwmE1 : (IntWorkMem work unit.toNat pkR pool1 tm1 tc1 tmpM1 tmpC1 ix1a ix1b
                 bp1 bnA1 bnB1 bnO1 ⋆
                 array64 (prob + (pos + 1#64 + l0 + 1#64) * 8#64)
@@ -234,7 +215,7 @@ public theorem crp_int_eval_diff_wp (Γ : Env)
                 rename_i _ pk1 hpk1 _ _ _ pk2 hpk2 _ _ _ pk3 hpk3 _ _ _ pk4 hpk4 _ _ _ pk5 hpk5 _ _
                   _ pk6 hpk6 _ _ m3 pk7 hpk7 _ hm3
                 have hsp2 : hdr2.getD 2 0#64 = 1#64 := by
-                  rw [← bv64_getElem_getD0 hdr2 (by omega : 16 / 8 < hdr2.length) rfl]; exact hc
+                  rw [← bv64_getElem_getD0 hdr2 (by omega : 2 < hdr2.length) rfl]; exact hc
                 have hpk1' : pk1 = hdr2.set 65 (hdr2.getD 64 0#64) := by
                   rw [hpk1, bv64_getElem_getD0 hdr2 (by omega) rfl]
                 have hg128_pk1 : pk1[128]'(by rw [hpk1']; simp [hh2L]) = hdr2.getD 128 0#64 := by
@@ -269,7 +250,8 @@ public theorem crp_int_eval_diff_wp (Γ : Env)
                       denoteHeadExprK ctx (wordStream (ps.drop pos.toNat)) := fun ctx => by
                   have hs := (hstk1 rfl).2 ctx; rw [hsp1, hsp0] at hs
                   simp only [show (1#64 : BitVec 64).toNat = 1 from rfl,
-                    show (0#64 : BitVec 64).toNat = 0 from rfl, intStkList] at hs
+                    show (0#64 : BitVec 64).toNat = 0 from rfl] at hs
+                  dsimp only [intStkList] at hs
                   rw [denoteHeadExprK_wordStream ctx ps pos.toNat hpos0Lt, ← hl0Eq]
                   unfold denoteExprK; rw [← hs]
                 have hrhs : ∀ {α : Type} [CommRing α] (ctx : Context α),
@@ -278,7 +260,8 @@ public theorem crp_int_eval_diff_wp (Γ : Env)
                   fun ctx => by
                     have hs := (hstk2 rfl).2 ctx; rw [hsp2, hspR] at hs
                     simp only [show (1#64 : BitVec 64).toNat = 1 from rfl,
-                      show (0#64 : BitVec 64).toNat = 0 from rfl, intStkList] at hs
+                      show (0#64 : BitVec 64).toNat = 0 from rfl] at hs
+                    dsimp only [intStkList] at hs
                     rw [skipOneExprK_wordStream ps pos.toNat hpos0Lt, ← hl0Eq,
                       denoteHeadExprK_wordStream ctx ps (pos.toNat + 1 + l0.toNat) hpos1Lt, ← hl1Eq]
                     unfold denoteExprK; rw [← hs]

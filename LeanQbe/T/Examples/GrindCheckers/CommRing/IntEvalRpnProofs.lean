@@ -18,6 +18,7 @@ Proves (`<= std3`, `0` sorry):
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
@@ -143,10 +144,11 @@ private structure EvalRpnIter (unit : Nat) (len allow_cert : BitVec 64)
 public theorem crp_int_eval_rpn_wp (Γ : Env)
     (hStep : Γ.Has "crp_int_eval_step" intEvalStepSpec) :
     ∀ xs m Q X, intEvalRpnSpec xs m Q X → Func.wp Γ crp_int_eval_rpn_body xs m Q X := by
-  rintro ⟨work, unit, code, len, allow_cert, ⟨⟩⟩ mem Q X
+  rintro ⟨(work : BitVec 64), (unit : BitVec 64), (code : BitVec 64), (len : BitVec 64),
+      (allow_cert : BitVec 64), ⟨⟩⟩ mem Q X
     ⟨hdr, pool, tmon, tcoef, tmpMon, tmpCoef, ix, ix2, bnPool, bnA, bnB, bnOut, cs, R,
       hm, hlenLe, hcsLt, hwf, hideal, hQ⟩
-  unfold Func.wp crp_int_eval_rpn_body
+  unfold Func.wp crp_int_eval_rpn_body; dsimp only
   sym =>
     fsteps_nogrp
     tactic =>
@@ -159,7 +161,7 @@ public theorem crp_int_eval_rpn_wp (Γ : Env)
             EvalRpnIter unit.toNat len allow_cert cs hdr pool tmon tcoef bnPool
               hdr1 pool1 tm1 tc1 bnPool1 pc)
         (fun (pc, ()) _ => len.toNat - pc.toNat)
-        (fun J hJ => ?_) (fun J (pc, ()) ml hinv ih => ?_)
+        (fun J hJ => ?_) (fun J ((pc : BitVec 64), ()) ml hinv ih => ?_)
       · sym =>
           fsteps_nogrp
           tactic =>
@@ -175,11 +177,9 @@ public theorem crp_int_eval_rpn_wp (Γ : Env)
           · -- pc < len
             ftactic =>
               have hpclt : pc.toNat < len.toNat := hc
-              have hidx : (pc * 8#64).toNat / 8 = pc.toNat := bv64_mul8_div8 pc (by omega)
               have hml' : (array64 code cs ⋆ (IntWorkMem work unit.toNat hdr1 pool1 tm1 tc1
                   tmpM1 tmpC1 ix1 ix2_1 bnPool1 bnA1 bnB1 bnOut1 ⋆ R)) ml := by framecalc
               clear hml
-              have hidxLt : (pc * 8#64).toNat / 8 < cs.length := by rw [hidx]; omega
             fsteps_nogrp
             ftactic =>
               have hwm1 : (IntWorkMem work unit.toNat hdr1 pool1 tm1 tc1 tmpM1 tmpC1 ix1 ix2_1
@@ -194,9 +194,7 @@ public theorem crp_int_eval_rpn_wp (Γ : Env)
             · tactic =>
                 exact hQ 0#64 hdr2 pool2 tm2 tc2 tmpM2 tmpC2 ix2_a ix2_b bnPool2 bnA2 bnB2 bnOut2
                   mem2 (by framecalc) (fun h => absurd rfl h)
-            · tactic =>
-                have : (pc + 1).toNat = pc.toNat + 1 := bv64_add1_toNat pc (by omega)
-                omega
+            · tactic => exact bv64_dec_measure hpclt
             · tactic =>
                 obtain ⟨hwf2, hideal2, hext2, hstk2⟩ := hstepP hc
                 have hpc1 : (pc + 1).toNat = pc.toNat + 1 := bv64_add1_toNat pc (by omega)
@@ -204,10 +202,8 @@ public theorem crp_int_eval_rpn_wp (Γ : Env)
                   bnOut2, by framecalc, by omega,
                   ⟨hwf2, hideal2, intExtends_trans hiter.hext1 hext2, fun h0 =>
                     ⟨(hstk2 h0).1.trans (hiter.hrpn1 h0).1, fun ctx => ?_⟩⟩⟩
-                rw [hpc1, (hstk2 h0).2 ctx]
-                have hcsEq : cs[(pc * 8#64).toNat / 8]'hidxLt = cs[pc.toNat]'(by omega) := by
-                  congr 1
-                rw [hcsEq, ← int_rpnLoopK_step_drop ctx cs pc.toNat len.toNat hpclt hlenLe,
+                rw [hpc1, (hstk2 h0).2 ctx,
+                  ← int_rpnLoopK_step_drop ctx cs pc.toNat len.toNat hpclt hlenLe,
                   (hiter.hrpn1 h0).2 ctx]
           · -- pc == len
             fsteps_nogrp
@@ -239,10 +235,11 @@ private structure LoadHypsIter (unit : Nat) (ps hdr1 pool1 tm1 tc1 bnPool1 : Lis
 public theorem crp_int_load_hyps_wp (Γ : Env)
     (hEval : Γ.Has "crp_int_eval_rpn" intEvalRpnSpec) :
     ∀ xs m Q X, intLoadHypsSpec xs m Q X → Func.wp Γ crp_int_load_hyps_body xs m Q X := by
-  rintro ⟨prob, pwords, work, unit, m, ⟨⟩⟩ mem Q X
+  rintro ⟨(prob : BitVec 64), (pwords : BitVec 64), (work : BitVec 64), (unit : BitVec 64),
+      (m : BitVec 64), ⟨⟩⟩ mem Q X
     ⟨hdr, pool, tmon, tcoef, tmpMon, tmpCoef, ix, ix2, bnPool, bnA, bnB, bnOut, ps, R,
       hm, hpsL, hps58, hps2, hm256, hsp0, hnh0, hns0, hwf, hideal, hQ⟩
-  unfold Func.wp crp_int_load_hyps_body
+  unfold Func.wp crp_int_load_hyps_body; dsimp only
   sym =>
     fsteps_nogrp
     tactic =>
@@ -254,7 +251,7 @@ public theorem crp_int_load_hyps_wp (Γ : Env)
             2 ≤ pos.toNat ∧ pos.toNat ≤ ps.length ∧ hi.toNat ≤ m.toNat ∧
             LoadHypsIter unit.toNat ps hdr1 pool1 tm1 tc1 bnPool1 pos hi)
         (fun (_, hi, ()) _ => m.toNat - hi.toNat)
-        (fun J hJ => ?_) (fun J (pos, hi, ()) ml hinv ih => ?_)
+        (fun J hJ => ?_) (fun J ((pos : BitVec 64), (hi : BitVec 64), ()) ml hinv ih => ?_)
       · sym =>
           fsteps_nogrp
           tactic =>
@@ -284,25 +281,15 @@ public theorem crp_int_load_hyps_wp (Γ : Env)
                 rename_i _ hcPos
                 have hposLt : pos.toNat < ps.length := by
                   change ¬pwords.toNat ≤ pos.toNat at hcPos; omega
-                have hposIdx : (pos * 8#64).toNat / 8 = pos.toNat := bv64_mul8_div8 pos (by omega)
-                have hposIdxLt : (pos * 8#64).toNat / 8 < ps.length := by rw [hposIdx]; exact hposLt
-                generalize hliV : ps[(pos * 8#64).toNat / 8]'hposIdxLt = li at ⊢
-                have hliEq : li = ps[pos.toNat]'hposLt := hliV.symm.trans (by congr 1)
+                generalize hliV : ps[pos.toNat]'hposLt = li at ⊢
+                have hliEq : li = ps[pos.toNat]'hposLt := hliV.symm
                 have hliFit : pos.toNat + 1 + li.toNat ≤ ps.length := by
-                  have hidxM : pos.toNat * (8 % 2 ^ 64) % 2 ^ 64 / 8 =
-                      (pos * 8#64).toNat / 8 := by rw [BitVec.toNat_mul]; rfl
                   have h1 : (1 : BitVec 64).toNat = 1 := rfl
-                  simp only [hidxM, hliV, h1] at hc; omega
+                  simp only [hliV, h1] at hc; omega
                 have hsplit := array64_split prob ps (pos.toNat + 1) (by omega) (by omega)
                 have hptrEq : prob + (pos + 1#64) * 8#64 =
                     prob + BitVec.ofNat 64 (8 * (pos.toNat + 1)) := by
-                  congr 1; apply BitVec.eq_of_toNat_eq
-                  rw [BitVec.toNat_mul,
-                    bv64_add_toNat pos 1#64
-                      (by rw [show (1#64 : BitVec 64).toNat = 1 from rfl]; omega),
-                    show (1#64 : BitVec 64).toNat = 1 from rfl,
-                    show (8#64 : BitVec 64).toNat = 8 from rfl, BitVec.toNat_ofNat,
-                    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+                  rw [← bv64_ptr_add_mul8, bv64_add_ofNat_toNat pos 1 (by omega)]
                 have hwmE : (IntWorkMem work unit.toNat hdr1 pool1 tm1 tc1 tmpM1 tmpC1 ix1 ix2_1
                     bnPool1 bnA1 bnB1 bnOut1 ⋆
                     array64 (prob + (pos + 1#64) * 8#64) (ps.drop (pos.toNat + 1)) ⋆
@@ -333,36 +320,24 @@ public theorem crp_int_load_hyps_wp (Γ : Env)
                   obtain ⟨hwf2, _, hext2, hstk2⟩ := hevalP hc
                   obtain ⟨hh2L, hp2L, htm2L, htc2L, hbp2L, _, _, Rh2, hsepH2, hreH2⟩ :=
                     intWorkMem_split_hdr (by rw [sep_assoc] at hml2; exact hml2)
-                  have hhiB : ((256#64 + hi) * 8#64).toNat / 8 = 256 + hi.toNat := by
-                    rw [bv64_add_mul8_div8 256#64 hi
-                      (by rw [show (256#64 : BitVec 64).toNat = 256 from rfl]; omega)]; rfl
-                  have hhiL : ((512#64 + hi) * 8#64).toNat / 8 = 512 + hi.toNat := by
-                    rw [bv64_add_mul8_div8 512#64 hi
-                      (by rw [show (512#64 : BitVec 64).toNat = 512 from rfl]; omega)]; rfl
-                  have hhiBLt : ((256#64 + hi) * 8#64).toNat / 8 < hdr2.length := by
-                    rw [hhiB]; omega
-                  have hhiLLt : ((512#64 + hi) * 8#64).toNat / 8 < hdr2.length := by
-                    rw [hhiL]; omega
                   clear hml2 hevalP hc
                 fsteps_nogrp
                 · tactic =>
                     have hwm2 := hreH2 hdr2 mem2 hh2L hsepH2; rw [← sep_assoc] at hwm2
                     exact hQ 0#64 hdr2 pool2 tm2 tc2 tmpM2 tmpC2 ix2_a ix2_b bnPool2 bnA2 bnB2
                       bnOut2 mem2 hwm2 (fun h => absurd rfl h)
-                · tactic =>
-                    have : (hi + 1).toNat = hi.toNat + 1 := bv64_add1_toNat hi (by omega)
-                    omega
+                · tactic => exact bv64_dec_measure hhilt
                 · tactic =>
                     rename_i _ pk1 hpk1 _ _ _ pk2 hpk2 _ _ _ pk3 hpk3 _ _ m3 pk4 hpk4 _ hm3
                     have hsp2 : hdr2.getD 2 0#64 = 1#64 := by
-                      rw [← bv64_getElem_getD0 hdr2 (by omega : 16 / 8 < hdr2.length) rfl]
-                      exact hc
+                      rw [← bv64_getElem_getD0 hdr2 (by omega : 2 < hdr2.length) rfl]; exact hc
                     have hnh2 : hdr2.getD 3 0#64 = hdr1.getD 3 0#64 := hext2.2.2.2.2.2.2.2.1
                     have hns2 : hdr2.getD 4 0#64 = 0#64 := (hstk2 rfl).1.trans hiter.hns1
                     have hpk1' : pk1 = hdr2.set (256 + hi.toNat) (hdr2.getD 64 0#64) := by
-                      rw [hpk1, hhiB, bv64_getElem_getD0 hdr2 (by omega) rfl]
+                      rw [hpk1, Nat.add_comm _ 256, bv64_getElem_getD0 hdr2 (by omega) rfl]
                     have hpk2' : pk2 = pk1.set (512 + hi.toNat) (hdr2.getD 128 0#64) := by
-                      rw [hpk2, hhiL, bv64_getElem_getD0 pk1 (by rw [hpk1']; simp [hh2L]) rfl,
+                      rw [hpk2, Nat.add_comm _ 512,
+                        bv64_getElem_getD0 pk1 (by rw [hpk1']; simp [hh2L]) rfl,
                         hpk1', bv64_getD_set_ne _ _ _ _ (by omega)]
                     have hpk4' : pk4 = (((hdr2.set (256 + hi.toNat) (hdr2.getD 64 0#64)).set
                         (512 + hi.toNat) (hdr2.getD 128 0#64)).set 2 0#64).set
@@ -391,7 +366,8 @@ public theorem crp_int_load_hyps_wp (Γ : Env)
                         subst hhe; rw [hpost.2.2.2.2.2.2 ctx]
                         have hs := (hstk2 rfl).2 ctx; rw [hsp2, hiter.hsp1] at hs
                         simp only [show (1#64 : BitVec 64).toNat = 1 from rfl,
-                          show (0#64 : BitVec 64).toNat = 0 from rfl, intStkList] at hs
+                          show (0#64 : BitVec 64).toNat = 0 from rfl] at hs
+                        dsimp only [intStkList] at hs
                         have hhead : intStkDen ctx hdr2 pool2 tm2 tc2 bnPool2 0 =
                             denoteExprK ctx li.toNat (wordStream (ps.drop (pos.toNat + 1))) := by
                           unfold denoteExprK; rw [← hs]

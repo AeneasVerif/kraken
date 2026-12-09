@@ -17,6 +17,7 @@ Defines `intMulRowSpec15` (incorporating `crp_int_mul`'s scratch slot `15` allow
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
@@ -163,7 +164,8 @@ public theorem crp_int_mul_row_wp (Γ : Env)
     (hIntMul : Γ.Has "crp_int_mul" intMulSpec)
     (hMonMul : Γ.Has "crp_mon_mul" monMulSpec) :
     ∀ xs m Q X, intMulRowSpec15 xs m Q X → Func.wp Γ crp_int_mul_row_body xs m Q X := by
-  rintro ⟨work, unit, ma, ca, bbase, blen, ⟨⟩⟩ mem Q X
+  rintro ⟨(work : BitVec 64), (unit : BitVec 64), (ma : BitVec 64), (ca : BitVec 64),
+      (bbase : BitVec 64), (blen : BitVec 64), ⟨⟩⟩ mem Q X
     ⟨hdr, pool, tmon, tcoef, tmpMon, tmpCoef, ix, ix2, bnPool, bnA, bnB, bnOut, R, hm,
      hmtop1, hmtopLe, hp0, hb1, hbLe, hfit0, hbbnd, hmaV, hcaV, hv0, hQ⟩
   obtain ⟨hhL, hpL, htmL, htcL, hbpL, hu64, hu58, Rhdr, hsepH, hreH⟩ := intWorkMem_split_hdr hm
@@ -173,13 +175,13 @@ public theorem crp_int_mul_row_wp (Γ : Env)
      hmaV, hcaV, hv0, hreH, hQ⟩
   clear hm hpL htmL htcL hbpL hu64 hu58 hmtop1 hmtopLe hp0 hb1 hbLe hfit0 hbbnd hmaV hcaV hv0
     hreH hQ
-  unfold Func.wp crp_int_mul_row_body
+  unfold Func.wp crp_int_mul_row_body; dsimp only
   sym =>
     fsteps_nogrp
     ftactic =>
-      generalize hmtopV : hdr[0 / 8]'(by omega) = mtop0 at *
-      generalize httopV : hdr[8 / 8]'(by omega) = ttop at *
-      generalize hcntV : hdr[112 / 8]'(by omega) = cnt0 at *
+      generalize hmtopV : hdr[0]'(by omega) = mtop0 at *
+      generalize httopV : hdr[1]'(by omega) = ttop at *
+      generalize hcntV : hdr[14]'(by omega) = cnt0 at *
       have hmtopEq : mtop0 = hdr.getD 0 0#64 :=
         hmtopV.symm.trans (bv64_getElem_getD0 hdr (by omega) rfl)
       have httopEq : ttop = hdr.getD 1 0#64 :=
@@ -204,7 +206,8 @@ public theorem crp_int_mul_row_wp (Γ : Env)
             MulRowIterCtx ma ca bbase mtop0 ttop cnt0 mtop cnt j unit.toNat
               hdr pool tmon tcoef bnPool hdr1 pool1 tm1 tc1 bnPool1)
         (fun (_, _, j, ()) _ => blen.toNat - j.toNat)
-        (fun J hJ => ?_) (fun J (mtop, cnt, j, ()) ml hinv ih => ?_)
+        (fun J hJ => ?_)
+        (fun J ((mtop : BitVec 64), (cnt : BitVec 64), (j : BitVec 64), ()) ml hinv ih => ?_)
       · sym =>
           fsteps_nogrp
           tactic =>
@@ -222,11 +225,9 @@ public theorem crp_int_mul_row_wp (Γ : Env)
             ftactic =>
               have hjlt : j.toNat < blen.toNat := hc
               obtain ⟨htm1L, htc1L, hu64, hu58, Rtc, hsepTC, hreTC⟩ := intWorkMem_split_tmc hwm1
-              have hsrc : ((bbase + j) * 8#64).toNat / 8 = bbase.toNat + j.toNat :=
-                bv64_add_mul8_div8 bbase j (by have := hctx.hbbnd; have := hctx.hfit0; omega)
               have hbjLt : bbase.toNat + j.toNat < ttop.toNat + cnt0.toNat := by
                 have := hctx.hbbnd; rw [← httopEq] at this; omega
-              have hsrcLtC : ((bbase + j) * 8#64).toNat / 8 < tc1.length := by
+              have hsrcLtC : bbase.toNat + j.toNat < tc1.length := by
                 have := hctx.hfit0; rw [← httopEq, ← hcntEq] at this; omega
               rw [intPtrTmon_eq_c0, intPtrTcoef_eq_c0] at hsepTC
               clear hwm1
@@ -236,9 +237,9 @@ public theorem crp_int_mul_row_wp (Γ : Env)
               have hwm1' := hreTC tm1 tc1 ml htm1L htc1L hsepTC
               have hbp1L : bnPool1.length = 4 * unit.toNat :=
                 (intWorkMem_to_sep hwm1').2.2.2.2.2.2.2.2.1
-              have hsrcC : tc1[((bbase + j) * 8#64).toNat / 8]'hsrcLtC =
+              have hsrcC : tc1[bbase.toNat + j.toNat]'hsrcLtC =
                   tcoef.getD (bbase.toNat + j.toNat) 0#64 := by
-                rw [bv64_getElem_getD0 tc1 hsrcLtC hsrc]
+                rw [bv64_getElem_getD0 tc1 hsrcLtC rfl]
                 have hf := hctx.hfit0; rw [← httopEq, ← hcntEq] at hf
                 exact list_getD_prefix 0#64 hictx.htc1Pref hbjLt
                   (by rw [hctx.htcL]; omega) (by omega)
@@ -250,7 +251,7 @@ public theorem crp_int_mul_row_wp (Γ : Env)
               have hcbV0 := (hctx.hv0 (bbase.toNat + j.toNat)
                 (by rw [← httopEq, ← hcntEq]; exact hbjLt)).2
               have hcbV1 : CoefValid bnPool1 (hdr1.getD 7 0#64).toNat
-                  (tc1[((bbase + j) * 8#64).toNat / 8]'hsrcLtC) := by
+                  (tc1[bbase.toNat + j.toNat]'hsrcLtC) := by
                 rw [hsrcC]
                 exact (coefValid_prefix hictx.hbp1Pref hictx.hbLe1 (by omega) hcbV0).1
               clear hsepTC hreTC hcbV0
@@ -260,10 +261,7 @@ public theorem crp_int_mul_row_wp (Γ : Env)
             · tactic =>
                 exact hctx.hQ 0#64 hdr2 pool1 tm1 tc1 bnPool2 bnA2 bnB2 bnOut2 m2 hm
                   (fun h => absurd rfl h)
-            · tactic =>
-                have : (j + 1).toNat = j.toNat + 1 := bv64_add1_toNat j (by
-                  have := hctx.hbbnd; have := hctx.hfit0; omega)
-                omega
+            · tactic => exact bv64_dec_measure hjlt
             · tactic =>
                 obtain ⟨_, hcVal⟩ := hmulP (by rw [hc]; decide)
                 rw [hsrcC] at hcVal
@@ -272,11 +270,7 @@ public theorem crp_int_mul_row_wp (Γ : Env)
                 have hp1L : pool1.length = 3 * unit.toNat := (intWorkMem_to_sep hm).2.1
                 have hj1 : (j + 1).toNat = j.toNat + 1 := bv64_add1_toNat j (by
                   have := hctx.hbbnd; have := hctx.hfit0; omega)
-                have hbp2p0 : bnPool2.take (hdr.getD 7 0#64).toNat =
-                    bnPool.take (hdr.getD 7 0#64).toNat := by
-                  have h := congrArg (List.take (hdr.getD 7 0#64).toNat) hbp2Pref
-                  rw [List.take_take, List.take_take, Nat.min_eq_left hictx.hbLe1] at h
-                  exact h.trans hictx.hbp1Pref
+                have hbp2p0 := take_prefix_trans hictx.hbLe1 hictx.hbp1Pref hbp2Pref
                 have hz : coefVal bnPool ca *
                     coefVal bnPool (tcoef.getD (bbase.toNat + j.toNat) 0#64) = 0 := by
                   have hcaE := (coefValid_prefix hictx.hbp1Pref hictx.hbLe1
@@ -324,16 +318,16 @@ public theorem crp_int_mul_row_wp (Γ : Env)
                     bnPool2 c := ⟨hh2Oth, hbLe2, hbU2, hbp2Pref, hcV, hcVal⟩
                 obtain ⟨hh2L, hp1L, htm1L', htc1L', hbp2L, _, _, Rrest, hsep, hre⟩ :=
                   intWorkMem_split_hptc hm
-                have hsrcLtM : ((bbase + j) * 8#64).toNat / 8 < tm1.length := by
+                have hsrcLtM : bbase.toNat + j.toNat < tm1.length := by
                   have := hctx.hfit0; rw [← httopEq, ← hcntEq] at this; omega
                 rw [intPtrPool_eq_c0, intPtrTmon_eq_c0, intPtrTcoef_eq_c0] at hsep
                 clear hm hh2Oth hbLe2 hbU2 hbp2Pref hmulP hcV hcVal hwm1' hsrcC hsrcLtC hb1Ge1 hb1U
                   hcaV1 hcbV1 hcnz hcn1 hc
               fsteps_nogrp
               ftactic =>
-                have hsrcM : tm1[((bbase + j) * 8#64).toNat / 8]'hsrcLtM =
+                have hsrcM : tm1[bbase.toNat + j.toNat]'hsrcLtM =
                     tmon.getD (bbase.toNat + j.toNat) 0#64 := by
-                  rw [bv64_getElem_getD0 tm1 hsrcLtM hsrc]
+                  rw [bv64_getElem_getD0 tm1 hsrcLtM rfl]
                   have hf := hctx.hfit0; rw [← httopEq, ← hcntEq] at hf
                   exact list_getD_prefix 0#64 hictx.htm1Pref hbjLt
                     (by rw [hctx.htmL]; omega) (by omega)
@@ -343,7 +337,7 @@ public theorem crp_int_mul_row_wp (Γ : Env)
                 have hmbV0 := (hctx.hv0 (bbase.toNat + j.toNat)
                   (by rw [← httopEq, ← hcntEq]; exact hbjLt)).1
                 have hmbV1 : MonValid pool1 mtop.toNat
-                    (tm1[((bbase + j) * 8#64).toNat / 8]'hsrcLtM).toNat := by
+                    (tm1[bbase.toNat + j.toNat]'hsrcLtM).toNat := by
                   rw [hsrcM]
                   exact (monValid_prefix hictx.hp1Pref hictx.hmLe
                     (by have := hictx.hmU; omega) (by rw [hmtopEq]; exact hmbV0)).1
@@ -359,12 +353,7 @@ public theorem crp_int_mul_row_wp (Γ : Env)
                 clear hsep hmbV0
               fcall hMonMul using hsepM
               rename_i nm pool2 m3 hp2L hp2Pref hnmPost
-              ftactic =>
-                have hdst : ((ttop + cnt) * 8#64).toNat / 8 = ttop.toNat + cnt.toNat :=
-                  bv64_add_mul8_div8 ttop cnt (by omega)
-                have hdstLtM : ((ttop + cnt) * 8#64).toNat / 8 < tm1.length := by omega
-                have hdstLtC : ((ttop + cnt) * 8#64).toNat / 8 < tc1.length := by omega
-                clear hsepM hmcapLe hmtopLeC hmaV1 hmbV1 hp1Lt59
+              ftactic => clear hsepM hmcapLe hmtopLeC hmaV1 hmbV1 hp1Lt59
               fsteps_nogrp
               · tactic =>
                   rw [← intPtrTcoef_eq_c0, ← intPtrTmon_eq_c0, ← intPtrPool_eq_c0] at hm
@@ -372,30 +361,18 @@ public theorem crp_int_mul_row_wp (Γ : Env)
                     (by framecalc using hm)
                   exact hctx.hQ 0#64 hdr2 pool2 tm1 tc1 bnPool2 bnA2 bnB2 bnOut2 m3 hwm3
                     (fun h => absurd rfl h)
-              · tactic =>
-                  have : (j + 1).toNat = j.toNat + 1 := bv64_add1_toNat j (by
-                    have := hctx.hbbnd; have := hctx.hfit0; omega)
-                  omega
+              · tactic => exact bv64_dec_measure hjlt
               · tactic =>
                   rename_i _ pk1 hpk1 _ _ m4 pk2 hpk2 _ hm4
                   obtain ⟨hnmGt, hnmLe, hnmV, hmonMulDen⟩ := hnmPost hc
                   have hp2L' : pool2.length = 3 * unit.toNat := hp2L.trans hp1L
-                  have hpk1' : pk1 = tm1.set (ttop.toNat + cnt.toNat) mtop :=
-                    hpk1.trans (by rw [hdst])
-                  have hpk2' : pk2 = tc1.set (ttop.toNat + cnt.toNat) c :=
-                    hpk2.trans (by rw [hdst])
+                  have hpk1' : pk1 = tm1.set (ttop.toNat + cnt.toNat) mtop := hpk1
+                  have hpk2' : pk2 = tc1.set (ttop.toNat + cnt.toNat) c := hpk2
                   have hcnt1 : (cnt + 1).toNat = cnt.toNat + 1 := bv64_add1_toNat cnt (by omega)
                   have hj1 : (j + 1).toNat = j.toNat + 1 := bv64_add1_toNat j (by
                     have := hctx.hbbnd; have := hctx.hfit0; omega)
-                  have hp2p0 : pool2.take mtop0.toNat = pool.take mtop0.toNat := by
-                    have h := congrArg (List.take mtop0.toNat) hp2Pref
-                    rw [List.take_take, List.take_take, Nat.min_eq_left hictx.hmLe] at h
-                    exact h.trans hictx.hp1Pref
-                  have hbp2p0 : bnPool2.take (hdr.getD 7 0#64).toNat =
-                      bnPool.take (hdr.getD 7 0#64).toNat := by
-                    have h := congrArg (List.take (hdr.getD 7 0#64).toNat) hpmctx.hbp2Pref
-                    rw [List.take_take, List.take_take, Nat.min_eq_left hictx.hbLe1] at h
-                    exact h.trans hictx.hbp1Pref
+                  have hp2p0 := take_prefix_trans hictx.hmLe hictx.hp1Pref hp2Pref
+                  have hbp2p0 := take_prefix_trans hictx.hbLe1 hictx.hbp1Pref hpmctx.hbp2Pref
                   have hnmU : nm.toNat ≤ 3 * unit.toNat := by rw [hmcapEq] at hnmLe; exact hnmLe
                   rw [← intPtrTcoef_eq_c0, ← intPtrTmon_eq_c0, ← intPtrPool_eq_c0] at hm4
                   have hwm4 := hre hdr2 pool2 pk1 pk2 m4 hh2L hp2L'

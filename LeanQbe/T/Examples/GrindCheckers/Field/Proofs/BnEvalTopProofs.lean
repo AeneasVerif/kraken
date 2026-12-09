@@ -74,19 +74,6 @@ public theorem frat_bn_eval_expr_call_wp {Γ : Env}
     hCallee _ m _ _ ⟨wXs, lhsSave, stkXs, R, hnW, hfit, hlhs, hstk, hm, hk⟩,
     fun _ _ h => h, fun _ _ _ _ h => h⟩
 
-private theorem rat_add_neg_sub (a b : Rat) : a + -b = a - b := by
-  simp only [Rat.add_def, Rat.sub_def, Rat.neg_num, Rat.neg_den, Int.neg_mul, Int.sub_eq_add_neg]
-
-private theorem bv64_toInt_nonneg_msb0 (ew : BitVec 64) (h : ew >>> 63#64 = 0#64) :
-    0 ≤ ew.toInt := by
-  have ht := congrArg BitVec.toNat h
-  change (ew >>> (63#64 : BitVec 64).toNat).toNat = 0 at ht
-  rw [BitVec.toNat_ushiftRight, show (63#64 : BitVec 64).toNat = 63 from rfl,
-    Nat.shiftRight_eq_div_pow] at ht
-  have hlt : ew.toNat < 2 ^ 63 := (Nat.div_eq_zero_iff.mp ht).resolve_left (by decide)
-  rw [BitVec.toInt_eq_toNat_cond]
-  simp [show 2 * ew.toNat < 2 ^ 64 by omega]
-
 /-! ## 2. Tag Proofs (`0/1`, `2/3`, `6/7`) for `frat_bn_eval_expr` -/
 
 private theorem bn_eval_tag01_wp {Γ : Env}
@@ -171,9 +158,7 @@ private theorem bn_eval_tag01_wp {Γ : Env}
       · exfalso; have := hinv.2.2.1; rw [h0] at this; simp at this; omega
       · exfalso; have := hinv.2.2.1; rw [h0] at this; simp at this; omega
       have hinvBA : BnStackInv stk sp.toNat (b :: a :: restR) := by simpa [h0] using hinv
-      have hsub1 : (sp - 1#64).toNat = sp.toNat - 1 := by
-        rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, show (1#64).toNat = 1 from rfl]; omega)]
-        rfl
+      have hsub1 : (sp - 1#64).toNat = sp.toNat - 1 := bv64_sub1_toNat_of_pos (by omega)
       intro ⟨Jadd, ⟨⟩⟩ ⟨hJadd, _⟩
       let target : Rat := if tag = 1#64 then -b else b
       have hDoAdd : ∀ (stk' : List (BitVec 64)) (ml' : Mem 64),
@@ -203,33 +188,12 @@ private theorem bn_eval_tag01_wp {Γ : Env}
           rw [← hsub1] at hinv2
           refine wp_step_sub_i64 ?_; rw [wp_jump]
           dsimp only [vals, Arg.val]
-          have hpos1N : pos1.toNat = pos.toNat + 1 := by
-            rw [hpos1, BitVec.toNat_add, BitVec.toNat_ofNat,
-              Nat.mod_eq_of_lt (by decide : 1 < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]
-          have hw : (limbsVal wXs >>> (64 * pos.toNat) &&& mask64) = ld.toNat := by
-            rw [limbsVal_drop_mask64 hposLt, hld]
-          have hres : a + target = if tag = 1#64 then a - b else a + b := by
-            dsimp only [target]
-            by_cases h1 : tag = 1#64
-            · simp [h1, rat_add_neg_sub]
-            · simp [h1]
+          have hpos1N : pos1.toNat = pos.toNat + 1 := hpos1 ▸ bv64_add1_toNat_of_lt hposLt hwLen
           have hstep : stepRpnRat (wXs.length - pos.toNat)
               (limbsVal wXs >>> (64 * pos.toNat)) rstk =
               some (wXs.length - pos1.toNat, limbsVal wXs >>> (64 * pos1.toNat),
-                (a + target) :: restR) := by
-            rw [h0, hres]
-            rcases htag01 with heq0 | heq1
-            · have htagW : (limbsVal wXs >>> (64 * pos.toNat) &&& mask64) &&& 255 = 0 := by
-                rw [hw]; have := congrArg BitVec.toNat heq0; rw [htag] at this
-                simpa [BitVec.toNat_and] using this
-              have hne1 : tag ≠ 1#64 := by rw [heq0]; decide
-              rw [ite_eq_right hne1, stepRpnRat_tag0 (by omega) htagW, hpos1N, nat_shift_drop_one,
-                show wXs.length - (pos.toNat + 1) = wXs.length - pos.toNat - 1 by omega]
-            · have htagW : (limbsVal wXs >>> (64 * pos.toNat) &&& mask64) &&& 255 = 1 := by
-                rw [hw]; have := congrArg BitVec.toNat heq1; rw [htag] at this
-                simpa [BitVec.toNat_and] using this
-              rw [ite_eq_left heq1, stepRpnRat_tag1 (by omega) htagW, hpos1N, nat_shift_drop_one,
-                show wXs.length - (pos.toNat + 1) = wXs.length - pos.toNat - 1 by omega]
+                (a + target) :: restR) :=
+            h0 ▸ stepRpnRat_at_pos_tag01 hposLt hwLen hpos1 hld htag htag01
           exact hJs pos1 (sp - 1#64) stk'' _ _ _ m'' (by omega) hlen'' hinv2 hstep rfl rfl hm''Out
       refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
       · intro heq1B
@@ -328,9 +292,7 @@ private theorem bn_eval_tag23_wp {Γ : Env}
       · exfalso; have := hinv.2.2.1; rw [h0] at this; simp at this; omega
       · exfalso; have := hinv.2.2.1; rw [h0] at this; simp at this; omega
       have hinvBA : BnStackInv stk sp.toNat (b :: a :: restR) := by simpa [h0] using hinv
-      have hsub1 : (sp - 1#64).toNat = sp.toNat - 1 := by
-        rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, show (1#64).toNat = 1 from rfl]; omega)]
-        rfl
+      have hsub1 : (sp - 1#64).toNat = sp.toNat - 1 := bv64_sub1_toNat_of_pos (by omega)
       intro ⟨Jmul, ⟨⟩⟩ ⟨hJmul, _⟩
       let target : Rat := if tag = 3#64 then b⁻¹ else b
       have hDoMul : ∀ (stk' : List (BitVec 64)) (ml' : Mem 64),
@@ -361,34 +323,12 @@ private theorem bn_eval_tag23_wp {Γ : Env}
           rw [← hsub1] at hinv2
           refine wp_step_sub_i64 ?_; rw [wp_jump]
           dsimp only [vals, Arg.val]
-          have hpos1N : pos1.toNat = pos.toNat + 1 := by
-            rw [hpos1, BitVec.toNat_add, BitVec.toNat_ofNat,
-              Nat.mod_eq_of_lt (by decide : 1 < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]
-          have hw : (limbsVal wXs >>> (64 * pos.toNat) &&& mask64) = ld.toNat := by
-            rw [limbsVal_drop_mask64 hposLt, hld]
-          have hres : a * target = if tag = 3#64 then a / b else a * b := by
-            dsimp only [target]
-            by_cases h3 : tag = 3#64
-            · simp [h3, Rat.div_def]
-            · simp [h3]
+          have hpos1N : pos1.toNat = pos.toNat + 1 := hpos1 ▸ bv64_add1_toNat_of_lt hposLt hwLen
           have hstep : stepRpnRat (wXs.length - pos.toNat)
               (limbsVal wXs >>> (64 * pos.toNat)) rstk =
               some (wXs.length - pos1.toNat, limbsVal wXs >>> (64 * pos1.toNat),
-                (a * target) :: restR) := by
-            rw [h0, hres]
-            rcases htag23 with heq2 | heq3
-            · have htagW : (limbsVal wXs >>> (64 * pos.toNat) &&& mask64) &&& 255 = 2 := by
-                rw [hw]; have := congrArg BitVec.toNat heq2; rw [htag] at this
-                simpa [BitVec.toNat_and] using this
-              have hne3 : tag ≠ 3#64 := by rw [heq2]; decide
-              rw [ite_eq_right hne3, stepRpnRat_tag2 (by omega) htagW, hpos1N, nat_shift_drop_one,
-                show wXs.length - (pos.toNat + 1) = wXs.length - pos.toNat - 1 by omega]
-            · have htagW : (limbsVal wXs >>> (64 * pos.toNat) &&& mask64) &&& 255 = 3 := by
-                rw [hw]; have := congrArg BitVec.toNat heq3; rw [htag] at this
-                simpa [BitVec.toNat_and] using this
-              rw [ite_eq_left heq3, stepRpnRat_tag3 (by omega) htagW (hbnz heq3), hpos1N,
-                nat_shift_drop_one,
-                show wXs.length - (pos.toNat + 1) = wXs.length - pos.toNat - 1 by omega]
+                (a * target) :: restR) :=
+            h0 ▸ stepRpnRat_at_pos_tag23 hposLt hwLen hpos1 hld htag htag23 hbnz
           exact hJs pos1 (sp - 1#64) stk'' _ _ _ m'' (by omega) hlen'' hinv2 hstep rfl rfl hm''Out
       refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
       · intro heq3B
@@ -494,9 +434,7 @@ private theorem bn_eval_tag67_wp {Γ : Env}
       rcases h0 : rstk with _ | ⟨a, restR⟩
       · exfalso; have := hinv.2.2.1; rw [h0] at this; simp at this; omega
       have hinvA : BnStackInv stk sp.toNat (a :: restR) := by simpa [h0] using hinv
-      have hpos1N : pos1.toNat = pos.toNat + 1 := by
-        rw [hpos1, BitVec.toNat_add, BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt (by decide : 1 < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]
+      have hpos1N : pos1.toNat = pos.toNat + 1 := hpos1 ▸ bv64_add1_toNat_of_lt hposLt hwLen
       refine wp_step_cmp_i64 .uge ?_; rw [wp_jnz]; constructor
       · intro _; rw [wp_ret]; exact hExit stk ml hinv.1 hm
       · intro hremB
@@ -506,9 +444,7 @@ private theorem bn_eval_tag67_wp {Γ : Env}
         refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
         refine bn_wp_load_words (idx := pos1.toNat)
           (by dsimp only [Arg.val]; exact bv64_words_addr wordsPtr pos1) hpos1Lt hm ?_
-        have hsub1 : (sp - 1#64).toNat = sp.toNat - 1 := by
-          rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, show (1#64).toNat = 1 from rfl]; omega)]
-          rfl
+        have hsub1 : (sp - 1#64).toNat = sp.toNat - 1 := bv64_sub1_toNat_of_pos hsp1
         refine wp_step_add_i64 ?_; refine wp_step_sub_i64 ?_
         refine wp_step_mul_i64 ?_; refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
         dsimp only [Arg.val]
@@ -563,41 +499,13 @@ private theorem bn_eval_tag67_wp {Γ : Env}
               (by rw [hjStk.2.1]; exact hslot'Ok hrc1)
             rw [wp_jump]
             have hpos2N : (pos1 + 1#64).toNat = pos.toNat + 2 := by
-              rw [BitVec.toNat_add, BitVec.toNat_ofNat,
-                Nat.mod_eq_of_lt (by decide : 1 < 2 ^ 64), hpos1N, Nat.mod_eq_of_lt (by omega)]
-            have hw : (limbsVal wXs >>> (64 * pos.toNat) &&& mask64) = ld.toNat := by
-              rw [limbsVal_drop_mask64 hposLt, hld]
-            have hewW : ((limbsVal wXs >>> (64 * pos.toNat) >>> 64) &&& mask64) = ew.toNat := by
-              rw [nat_shift_drop_one, ← hpos1N, limbsVal_drop_mask64 hpos1Lt]
+              rw [bv64_add1_toNat_of_lt hpos1Lt hwLen, hpos1N]
             have hstep : stepRpnRat (wXs.length - pos.toNat)
                 (limbsVal wXs >>> (64 * pos.toNat)) rstk =
                 some (wXs.length - (pos1 + 1#64).toNat,
                   limbsVal wXs >>> (64 * (pos1 + 1#64).toNat),
-                  (baseQ ^ expAbs.toNat) :: restR) := by
-              rw [h0]
-              rcases htag67 with heq6 | heq7
-              · have htagW : (limbsVal wXs >>> (64 * pos.toNat) &&& mask64) &&& 255 = 6 := by
-                  rw [hw]; have := congrArg BitVec.toNat heq6; rw [htag] at this
-                  simpa [BitVec.toNat_and] using this
-                have hc6 := hcase6 heq6
-                rw [stepRpnRat_tag6 (by omega) htagW, hc6.1, hc6.2, hewW, hpos2N,
-                  nat_shift_drop_one, nat_shift_drop_one,
-                  show wXs.length - (pos.toNat + 2) = wXs.length - pos.toNat - 2 by omega]
-              · have htagW : (limbsVal wXs >>> (64 * pos.toNat) &&& mask64) &&& 255 = 7 := by
-                  rw [hw]; have := congrArg BitVec.toNat heq7; rw [htag] at this
-                  simpa [BitVec.toNat_and] using this
-                have hc7 := hcase7 heq7
-                have hewBV :
-                    BitVec.ofNat 64 ((limbsVal wXs >>> (64 * pos.toNat) >>> 64) &&& mask64) =
-                    ew := by
-                  apply BitVec.eq_of_toNat_eq
-                  rw [hewW, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ew.isLt]
-                have hdiv0 : ¬ ((BitVec.ofNat 64 ((limbsVal wXs >>> (64 * pos.toNat) >>> 64) &&&
-                    mask64)).toInt < 0 ∧ a = 0) := by
-                  rw [hewBV]; exact hc7.1
-                rw [stepRpnRat_tag7 (by omega) htagW hdiv0, hewBV, hc7.2, hpos2N,
-                  nat_shift_drop_one, nat_shift_drop_one,
-                  show wXs.length - (pos.toNat + 2) = wXs.length - pos.toNat - 2 by omega]
+                  (baseQ ^ expAbs.toNat) :: restR) :=
+              h0 ▸ stepRpnRat_at_pos_tag67 hposLt hwLen hpos1 hpos1Lt hld htag htag67 hcase6 hcase7
             exact hJs (pos1 + 1#64) sp _ _ _ _ m'' (by omega) hjStk.1 hinv'' hstep rfl rfl hm''Out
         refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
         · intro heq7B
@@ -626,7 +534,7 @@ private theorem bn_eval_tag67_wp {Γ : Env}
             rw [wp_jump]
             exact hDoPow stk ew a ml hinv.1
               (fun h6 => absurd (h6.symm.trans heq7) (by decide))
-              (fun _ => ⟨fun h => absurd h.1 (Int.not_lt.mpr (bv64_toInt_nonneg_msb0 ew hmsb0)),
+              (fun _ => ⟨fun h => absurd h.1 (Int.not_lt.mpr (bv64_toInt_nonneg_of_msb0 ew hmsb0)),
                 (zpow_nonneg_bv64 a ew hmsb0).symm⟩)
               hinvA hm
         · intro hne7B
@@ -782,7 +690,7 @@ public theorem frat_bn_eval_expr_wp (Γ : Env)
         unfold BnEvalMem; ac_rfl
       exact hac ▸ hm
     exact hJ nOps.toNat (0#64, 0#64, 0#64, ()) m
-      ⟨stkXs, [], by simp, Nat.zero_le _, Nat.zero_le _, hstkInv0, by simp [runRpnPrefix], hm0⟩
+      ⟨stkXs, [], by simp, Nat.zero_le _, Nat.zero_le _, hstkInv0, rfl, hm0⟩
 
 /-! ## 4. `frat_eval_bn_wp` -/
 
