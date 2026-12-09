@@ -214,8 +214,10 @@ public theorem twoStepsP256SetupK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {
       h0c.val.toNat = h0.toNat + c0.toNat →
       wp Γ Q X (k xp h0c) m) :
     wp Γ Q X (twoStepsP256SetupK x y k) m := by
-  dsimp only [twoStepsP256SetupK, i64]
-  t_wp_unfold
+  change wp Γ Q X
+    (.let_ (Op.mk (.addc 64) (y, .var (x.val <<< (32 : Nat)), .imm false, ())) fun (xp, c0, ()) =>
+      .let_ (Op.mk (.addc 64) (.var (x.val >>> (32 : Nat)), .imm 0#64, .var c0, ()))
+        fun (h0c, _, ()) => k (.var xp) (.var h0c)) m
   refine wp_addc_mk y (.var (x.val <<< (32 : Nat))) (.imm false) _ fun xp c0 hc0 => ?_
   refine wp_addc_mk (.var (x.val >>> (32 : Nat))) (.imm 0#64) (.var c0) _ fun h0c c0' hc0' => ?_
   have hsplit := shl32_lshr32_split x.val
@@ -558,20 +560,15 @@ public theorem condSubP256K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     (by omega) (by simp [hlen]) (by rw [limbsArg_p256_5]; exact h256)
     (by rw [limbsArg_p256_5]; exact hsub_lt) k fun out4 hout hval => ?_
   rw [limbsArg_p256_5] at hval
-  refine hk out4 hout ?_ ?_
-  · split at hval
-    · rw [hval]
-    · rename_i hge
-      have hge' : P256ADX.p256 ≤ limbsArg w5 := Nat.le_of_not_lt hge
-      have heq : limbsArg w5 = limbsVal out4 + P256ADX.p256 := by
-        rw [hval, Nat.sub_add_cancel hge']
-      rw [heq, Nat.add_mod_right]
-  · intro h2p
-    split at hval
-    · rwa [hval]
-    · rename_i hge
-      rw [hval]
-      exact Nat.sub_lt_left_of_lt_add (Nat.le_of_not_lt hge) h2p
+  by_cases hge : limbsArg w5 < P256ADX.p256
+  · rw [ite_eq_left hge] at hval
+    exact hk out4 hout (by rw [hval]) fun _ => hval ▸ hge
+  · rw [ite_eq_right hge] at hval
+    have hge' : P256ADX.p256 ≤ limbsArg w5 := Nat.le_of_not_lt hge
+    refine hk out4 hout ?_ fun h2p => hval ▸ Nat.sub_lt_left_of_lt_add hge' h2p
+    have heq : limbsArg w5 = limbsVal out4 + P256ADX.p256 := by
+      rw [hval, Nat.sub_add_cancel hge']
+    rw [heq, Nat.add_mod_right]
 
 private theorem sqr4_offdiag_poly_lt {B : Nat} (hB : 4 ≤ B) :
     let M := (B - 1) * (B - 1)
@@ -909,7 +906,6 @@ public theorem p256_mul_correct (Γ : Env) :
     refine p256MulCoreK_spec (.var a0) (.var a1) (.var a2) (.var a3)
       (.var b0) (.var b1) (.var b2) (.var b3) hBlt _ fun z0 z1 z2 z3 hcong hmont_if => ?_
     refine store4K_spec hout0 hm fun m' hm' => ?_
-    wp_unfold
     refine hQ [z0, z1, z2, z3] m' rfl ⟨hcong, fun hAlt => ?_⟩ hm'
     obtain ⟨hlt, hmont⟩ := hmont_if hAlt
     have hpure_limbs := (P256ADX.eval_mul (bvVals [a0, a1, a2, a3]) (bvVals [b0, b1, b2, b3])
@@ -933,7 +929,6 @@ public theorem p256_sqr_correct (Γ : Env) :
     refine p256SqrCoreK_spec (.var a0) (.var a1) (.var a2) (.var a3) hAlt _
       fun z0 z1 z2 z3 hcong hlt hmont => ?_
     refine store4K_spec hout0 hm fun m' hm' => ?_
-    wp_unfold
     have hpure_limbs := (P256ADX.eval_sqr (bvVals [a0, a1, a2, a3]) (limbs64_bvVals rfl)
       (by unfold P256ADX.eval; rw [eval_bvVals]; exact hAlt)).2.1
     have hpure_mont := P256ADX.eval_sqr_mont (bvVals [a0, a1, a2, a3]) (limbs64_bvVals rfl)
@@ -958,7 +953,6 @@ public theorem p256_mul_alias_inputs (Γ : Env) (out pa : BitVec 64)
   refine p256MulCoreK_spec (.var a0) (.var a1) (.var a2) (.var a3)
     (.var a0) (.var a1) (.var a2) (.var a3) hAlt _ fun z0 z1 z2 z3 hcong hmont_if => ?_
   refine store4K_spec hout0 (R := array64 pa [a0, a1, a2, a3] ⋆ R) (sep_ac hm) fun m' hm' => ?_
-  wp_unfold
   obtain ⟨hlt, hmont⟩ := hmont_if hAlt
   have hpure_limbs := (P256ADX.eval_mul (bvVals [a0, a1, a2, a3]) (bvVals [a0, a1, a2, a3])
     (limbs64_bvVals rfl) (limbs64_bvVals rfl)
@@ -982,12 +976,14 @@ public theorem p256Module_checkAcyclic : p256Module.checkAcyclic = true := by rf
 public theorem p256_moduleOk : ModuleOk p256Env p256Module :=
   Module.moduleOk_of_checkAcyclic p256Module_checkAcyclic
     (fun f hf => by
-      simp only [p256Module, List.mem_cons, List.not_mem_nil, or_false] at hf
+      dsimp only [p256Module] at hf
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
       rcases hf with rfl | rfl
       · exact p256Mul_wf
       · exact p256Sqr_wf)
     (fun f hf => by
-      simp only [p256Module, List.mem_cons, List.not_mem_nil, or_false] at hf
+      dsimp only [p256Module] at hf
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
       rcases hf with rfl | rfl
       · exact p256_mul_correct p256Env
       · exact p256_sqr_correct p256Env)
@@ -1125,8 +1121,9 @@ private theorem p256Mul_ct_core (Γ : WpEnvG LeakTrace)
   refine load4K_ct hmb ?_
   refine p256MulCoreK_ct _ _ _ _ _ _ _ _ _ fun z0 z1 z2 z3 => ?_
   refine store4K_ct hout hmo fun m' hm' => ?_
-  dsimp only [wpGen]
-  simpa [p256MulLeak, List.append_assoc] using hk [z0, z1, z2, z3] m' rfl hm'
+  have hk' := hk [z0, z1, z2, z3] m' rfl hm'
+  dsimp only [wpGen, p256MulLeak] at hk' ⊢
+  simpa only [List.append_assoc] using hk'
 
 private theorem p256Sqr_ct_core (Γ : WpEnvG LeakTrace)
     {out pa : BitVec 64} {as out0 : List (BitVec 64)}
@@ -1142,8 +1139,9 @@ private theorem p256Sqr_ct_core (Γ : WpEnvG LeakTrace)
   refine load4K_ct hma ?_
   refine p256SqrCoreK_ct _ _ _ _ _ fun z0 z1 z2 z3 => ?_
   refine store4K_ct hout hmo fun m' hm' => ?_
-  dsimp only [wpGen]
-  simpa [p256SqrLeak, List.append_assoc] using hk [z0, z1, z2, z3] m' rfl hm'
+  have hk' := hk [z0, z1, z2, z3] m' rfl hm'
+  dsimp only [wpGen, p256SqrLeak] at hk' ⊢
+  simpa only [List.append_assoc] using hk'
 
 /-- Five-layout aliased DOIT `ObsSem.ct` specification (`disjoint ∨ out=pa ∨ out=pb ∨ out=pa=pb ∨
 pa=pb`) for `p256_mul`. -/

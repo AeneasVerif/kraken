@@ -38,56 +38,54 @@ def pairVals (pps : List (Arg Val i64 × Arg Val i64)) : List (Nat × Nat) :=
 
 end
 
-public section
-
 /-! ## 1. Limb-List Valuation Bridges (`WS.eval WS.bound64 ↔ limbsVal / limbsArg`) -/
 
-@[simp] theorem argVals_nil : argVals [] = [] := rfl
+@[simp] public theorem argVals_nil : argVals [] = [] := rfl
 
-@[simp] theorem argVals_cons (x : Arg Val i64) (xs : List (Arg Val i64)) :
+@[simp] public theorem argVals_cons (x : Arg Val i64) (xs : List (Arg Val i64)) :
     argVals (x :: xs) = x.val.toNat :: argVals xs := rfl
 
-@[simp] theorem argVals_length (xs : List (Arg Val i64)) :
+@[simp] public theorem argVals_length (xs : List (Arg Val i64)) :
     (argVals xs).length = xs.length := List.length_map _
 
-theorem argVals_append (xs ys : List (Arg Val i64)) :
+public theorem argVals_append (xs ys : List (Arg Val i64)) :
     argVals (xs ++ ys) = argVals xs ++ argVals ys := List.map_append
 
-theorem argVals_take (n : Nat) (xs : List (Arg Val i64)) :
+public theorem argVals_take (n : Nat) (xs : List (Arg Val i64)) :
     argVals (xs.take n) = (argVals xs).take n := List.map_take
 
-theorem argVals_tail (xs : List (Arg Val i64)) :
+public theorem argVals_tail (xs : List (Arg Val i64)) :
     argVals xs.tail = (argVals xs).tail := by cases xs <;> rfl
 
-theorem argVals_headD (xs : List (Arg Val i64)) :
+public theorem argVals_headD (xs : List (Arg Val i64)) :
     (xs.headD (.imm 0#64)).val.toNat = (argVals xs).headD 0 := by
   cases xs <;> rfl
 
-@[simp] theorem bvVals_nil : bvVals [] = [] := rfl
+@[simp] public theorem bvVals_nil : bvVals [] = [] := rfl
 
-@[simp] theorem bvVals_cons (x : BitVec 64) (xs : List (BitVec 64)) :
+@[simp] public theorem bvVals_cons (x : BitVec 64) (xs : List (BitVec 64)) :
     bvVals (x :: xs) = x.toNat :: bvVals xs := rfl
 
-@[simp] theorem bvVals_length (xs : List (BitVec 64)) :
+@[simp] public theorem bvVals_length (xs : List (BitVec 64)) :
     (bvVals xs).length = xs.length := List.length_map _
 
-@[simp] theorem pairVals_nil : pairVals [] = [] := rfl
+@[simp] public theorem pairVals_nil : pairVals [] = [] := rfl
 
-@[simp] theorem pairVals_cons (p : Arg Val i64 × Arg Val i64)
+@[simp] public theorem pairVals_cons (p : Arg Val i64 × Arg Val i64)
     (pps : List (Arg Val i64 × Arg Val i64)) :
     pairVals (p :: pps) = (p.1.val.toNat, p.2.val.toNat) :: pairVals pps := rfl
 
-@[simp] theorem pairVals_length (pps : List (Arg Val i64 × Arg Val i64)) :
+@[simp] public theorem pairVals_length (pps : List (Arg Val i64 × Arg Val i64)) :
     (pairVals pps).length = pps.length := List.length_map _
 
-theorem eval_bvVals : ∀ (xs : List (BitVec 64)),
+public theorem eval_bvVals : ∀ (xs : List (BitVec 64)),
     WS.eval WS.bound64 (bvVals xs) = limbsVal xs
   | [] => rfl
   | x :: xs => by
     change x.toNat + 2 ^ 64 * WS.eval WS.bound64 (bvVals xs) = x.toNat + 2 ^ 64 * limbsVal xs
     rw [eval_bvVals xs]
 
-theorem eval_argVals : ∀ (xs : List (Arg Val i64)),
+public theorem eval_argVals : ∀ (xs : List (Arg Val i64)),
     WS.eval WS.bound64 (argVals xs) = limbsArg xs
   | [] => rfl
   | x :: xs => by
@@ -95,25 +93,25 @@ theorem eval_argVals : ∀ (xs : List (Arg Val i64)),
       x.val.toNat + 2 ^ 64 * limbsArg xs
     rw [eval_argVals xs]
 
-theorem bounded_bvVals : ∀ (xs : List (BitVec 64)), WS.Bounded WS.bound64 (bvVals xs)
+public theorem bounded_bvVals : ∀ (xs : List (BitVec 64)), WS.Bounded WS.bound64 (bvVals xs)
   | [] => trivial
   | x :: xs => ⟨x.isLt, bounded_bvVals xs⟩
 
-theorem bounded_argVals : ∀ (xs : List (Arg Val i64)), WS.Bounded WS.bound64 (argVals xs)
+public theorem bounded_argVals : ∀ (xs : List (Arg Val i64)), WS.Bounded WS.bound64 (argVals xs)
   | [] => trivial
   | x :: xs => ⟨x.val.isLt, bounded_argVals xs⟩
 
-theorem limbs64_bvVals {n : Nat} {xs : List (BitVec 64)} (h : xs.length = n) :
+public theorem limbs64_bvVals {n : Nat} {xs : List (BitVec 64)} (h : xs.length = n) :
     WS.Limbs64 n (bvVals xs) := by
   rw [WS.limbs64_iff_bounded]
   exact ⟨by simp [h], bounded_bvVals xs⟩
 
-theorem limbs64_argVals {n : Nat} {xs : List (Arg Val i64)} (h : xs.length = n) :
+public theorem limbs64_argVals {n : Nat} {xs : List (Arg Val i64)} (h : xs.length = n) :
     WS.Limbs64 n (argVals xs) := by
   rw [WS.limbs64_iff_bounded]
   exact ⟨by simp [h], bounded_argVals xs⟩
 
-theorem bvVals_inj : ∀ {xs ys : List (BitVec 64)}, bvVals xs = bvVals ys → xs = ys
+public theorem bvVals_inj : ∀ {xs ys : List (BitVec 64)}, bvVals xs = bvVals ys → xs = ys
   | [], [], _ => rfl
   | [], _ :: _, h => by simp at h
   | _ :: _, [], h => by simp at h
@@ -136,7 +134,7 @@ private theorem argIsFalse_eq : ∀ {c : Arg Val .bool}, argIsFalse c = true →
   | .imm false, _ => rfl
   | .imm true, h => Bool.noConfusion h
 
-theorem shl32_lshr32_mod_div (x : BitVec 64) :
+public theorem shl32_lshr32_mod_div (x : BitVec 64) :
     (x <<< (32 : Nat)).toNat = (2 ^ 32 * x.toNat) % 2 ^ 64 ∧
     (x >>> (32 : Nat)).toNat = (2 ^ 32 * x.toNat) / 2 ^ 64 := by
   have hx : x.toNat < 2 ^ 64 := x.isLt
@@ -148,14 +146,14 @@ theorem shl32_lshr32_mod_div (x : BitVec 64) :
   rw [hshr]
   omega
 
-theorem shl32_lshr32_split (x : BitVec 64) :
+public theorem shl32_lshr32_split (x : BitVec 64) :
     (x >>> (32 : Nat)).toNat * 2 ^ 64 + (x <<< (32 : Nat)).toNat = 2 ^ 32 * x.toNat := by
   have ⟨h1, h2⟩ := shl32_lshr32_mod_div x
   rw [h1, h2]
   have hdm := Nat.mod_add_div (2 ^ 32 * x.toNat) (2 ^ 64)
   omega
 
-theorem addcOptK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+public theorem addcOptK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (a b : Arg Val i64) (c : Arg Val .bool)
     (k : Arg Val i64 → Arg Val .bool → Expr Val Cont rs)
     (hk : ∀ (s : Arg Val i64) (co : Arg Val .bool),
@@ -165,26 +163,28 @@ theorem addcOptK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : M
       co.val.toNat * 2 ^ 64 + s.val.toNat = sum →
       wp Γ Q X (k s co) m) :
     wp Γ Q X (addcOptK a b c k) m := by
-  unfold addcOptK
-  split
-  · rename_i h
-    have ⟨hb, hc⟩ := Bool.and_eq_true_iff.mp h
+  dsimp only [addcOptK]
+  cases h1 : argIsZero b && argIsFalse c with
+  | true =>
+    have ⟨hb, hc⟩ := Bool.and_eq_true_iff.mp h1
     refine hk a (.imm false) ?_
     have ha_lt : a.val.toNat < 2 ^ 64 := a.val.isLt
     rw [argIsZero_eq hb, argIsFalse_eq hc]
     have hf : (Arg.imm false : Arg Val .bool).val.toNat = 0 := rfl
     rw [hf]
     simp [Nat.mod_eq_of_lt ha_lt, Nat.div_eq_of_lt ha_lt]
-  · split
-    · rename_i h
-      have ⟨ha, hc⟩ := Bool.and_eq_true_iff.mp h
+  | false =>
+    cases h2 : argIsZero a && argIsFalse c with
+    | true =>
+      have ⟨ha, hc⟩ := Bool.and_eq_true_iff.mp h2
       refine hk b (.imm false) ?_
       have hb_lt : b.val.toNat < 2 ^ 64 := b.val.isLt
       rw [argIsZero_eq ha, argIsFalse_eq hc]
       have hf : (Arg.imm false : Arg Val .bool).val.toNat = 0 := rfl
       rw [hf]
       simp [Nat.mod_eq_of_lt hb_lt, Nat.div_eq_of_lt hb_lt]
-    · refine wp_addc_mk a b c _ fun s co hco => hk (.var s) (.var co) ?_
+    | false =>
+      refine wp_addc_mk a b c _ fun s co hco => hk (.var s) (.var co) ?_
       have hs_lt : s.toNat < 2 ^ 64 := s.isLt
       have hs_var : (Arg.var s : Arg Val i64).val.toNat = s.toNat := rfl
       have hco_var : (Arg.var co : Arg Val .bool).val.toNat = co.toNat := rfl
@@ -194,20 +194,21 @@ theorem addcOptK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : M
       · rw [heq, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hs_lt]
       · rw [heq, Nat.add_mul_div_left _ _ (by decide), Nat.div_eq_of_lt hs_lt, Nat.zero_add]
 
-theorem addcOptK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty} {Q : PostG LeakTrace rs}
+public theorem addcOptK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty} {Q : PostG LeakTrace rs}
     {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
     (a b : Arg Val i64) (c : Arg Val .bool)
     (k : Arg Val i64 → Arg Val .bool → Expr Val (ContG LeakTrace) rs)
     (hk : ∀ s co, wpGen ObsSem.ct Γ Q X (k s co) m tr) :
     wpGen ObsSem.ct Γ Q X (addcOptK a b c k) m tr := by
-  unfold addcOptK
-  split
-  · exact hk _ _
-  · split
-    · exact hk _ _
-    · exact ⟨rfl, hk _ _⟩
+  dsimp only [addcOptK]
+  cases argIsZero b && argIsFalse c with
+  | true => exact hk _ _
+  | false =>
+    cases argIsZero a && argIsFalse c with
+    | true => exact hk _ _
+    | false => exact ⟨rfl, hk _ _⟩
 
-theorem prodPairK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+public theorem prodPairK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (x y : Arg Val i64) (k : Arg Val i64 → Arg Val i64 → Expr Val Cont rs)
     (hk : ∀ lo hi : Arg Val i64,
       let prod := x.val.toNat * y.val.toNat
@@ -216,19 +217,20 @@ theorem prodPairK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : 
       hi.val.toNat * 2 ^ 64 + lo.val.toNat = prod →
       wp Γ Q X (k lo hi) m) :
     wp Γ Q X (prodPairK x y k) m := by
-  unfold prodPairK
-  split
-  · rename_i hz
+  dsimp only [prodPairK]
+  cases hz : argIsZero x || argIsZero y with
+  | true =>
     have hprod0 : x.val.toNat * y.val.toNat = 0 := by
       rcases Bool.or_eq_true_iff.mp hz with hx | hy
       · rw [argIsZero_eq hx, Nat.zero_mul]
       · rw [argIsZero_eq hy, Nat.mul_zero]
     refine hk (.imm 0#64) (.imm 0#64) ?_
     simp [hprod0]
-  · split
-    · rename_i hp32
+  | false =>
+    cases hp32x : argIsPow32 x with
+    | true =>
       refine hk (.var (y.val <<< (32 : Nat))) (.var (y.val >>> (32 : Nat))) ?_
-      have hx32 := argIsPow32_eq hp32
+      have hx32 := argIsPow32_eq hp32x
       have ⟨h1, h2⟩ := shl32_lshr32_mod_div y.val
       have hsp := shl32_lshr32_split y.val
       have hlo : (Arg.var (y.val <<< (32 : Nat)) : Arg Val i64).val.toNat =
@@ -237,10 +239,11 @@ theorem prodPairK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : 
           (y.val >>> (32 : Nat)).toNat := rfl
       rw [hx32, hlo, hhi]
       exact ⟨h1, h2, hsp⟩
-    · split
-      · rename_i hp32
+    | false =>
+      cases hp32y : argIsPow32 y with
+      | true =>
         refine hk (.var (x.val <<< (32 : Nat))) (.var (x.val >>> (32 : Nat))) ?_
-        have hy32 := argIsPow32_eq hp32
+        have hy32 := argIsPow32_eq hp32y
         have ⟨h1, h2⟩ := shl32_lshr32_mod_div x.val
         have hsp := shl32_lshr32_split x.val
         have hlo : (Arg.var (x.val <<< (32 : Nat)) : Arg Val i64).val.toNat =
@@ -249,7 +252,8 @@ theorem prodPairK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : 
             (x.val >>> (32 : Nat)).toNat := rfl
         rw [hy32, Nat.mul_comm x.val.toNat (2 ^ 32), hlo, hhi]
         exact ⟨h1, h2, hsp⟩
-      · refine wp_umulw_mk x y _ fun lo hi hmul => hk (.var lo) (.var hi) ?_
+      | false =>
+        refine wp_umulw_mk x y _ fun lo hi hmul => hk (.var lo) (.var hi) ?_
         have hlo_lt : lo.toNat < 2 ^ 64 := lo.isLt
         have hlo : (Arg.var lo : Arg Val i64).val.toNat = lo.toNat := rfl
         have hhi : (Arg.var hi : Arg Val i64).val.toNat = hi.toNat := rfl
@@ -259,24 +263,27 @@ theorem prodPairK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : 
         · rw [heq, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hlo_lt]
         · rw [heq, Nat.add_mul_div_left _ _ (by decide), Nat.div_eq_of_lt hlo_lt, Nat.zero_add]
 
-theorem prodPairK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty} {Q : PostG LeakTrace rs}
+public theorem prodPairK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty} {Q : PostG LeakTrace rs}
     {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
     (x y : Arg Val i64) (k : Arg Val i64 → Arg Val i64 → Expr Val (ContG LeakTrace) rs)
     (hk : ∀ lo hi, wpGen ObsSem.ct Γ Q X (k lo hi) m tr) :
     wpGen ObsSem.ct Γ Q X (prodPairK x y k) m tr := by
-  unfold prodPairK
-  split
-  · exact hk _ _
-  · split
-    · exact ⟨rfl, rfl, hk _ _⟩
-    · split
-      · exact ⟨rfl, rfl, hk _ _⟩
-      · exact ⟨rfl, hk _ _⟩
+  dsimp only [prodPairK]
+  cases argIsZero x || argIsZero y with
+  | true => exact hk _ _
+  | false =>
+    cases argIsPow32 x with
+    | true => exact ⟨rfl, rfl, hk _ _⟩
+    | false =>
+      cases argIsPow32 y with
+      | true => exact ⟨rfl, rfl, hk _ _⟩
+      | false => exact ⟨rfl, hk _ _⟩
 
 /-! ## 3. Pure-Model Refinement & DOIT CT Theorems for All `SatK` Combinators -/
 
 /-- Exact refinement of `WS.productScan' WS.bound64` by `productScanRawK`. -/
-theorem productScanRawK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64} :
+public theorem productScanRawK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64} :
     ∀ (acc : List (Arg Val i64)) (pps : List (Arg Val i64 × Arg Val i64))
       (h : Arg Val i64) (c o : Arg Val .bool)
       (k : List (Arg Val i64) → Arg Val i64 → Arg Val .bool → Arg Val .bool → Expr Val Cont rs),
@@ -302,7 +309,7 @@ theorem productScanRawK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     rfl
 
 /-- Exact refinement of `WS.productScan WS.bound64` by `productScanK`. -/
-theorem productScanK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+public theorem productScanK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (acc : List (Arg Val i64)) (pps : List (Arg Val i64 × Arg Val i64))
     (h : Arg Val i64) (c o : Arg Val .bool)
     (k : List (Arg Val i64) → Arg Val i64 → Arg Val .bool → Arg Val .bool → Expr Val Cont rs)
@@ -340,7 +347,7 @@ theorem productScanK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
   · simp only [hc1b, hc2b, Bool.toNat_true] at hsum; omega
 
 /-- Exact refinement of `WS.add' WS.bound64` by `addChainK`. -/
-theorem addChainK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64} :
+public theorem addChainK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64} :
     ∀ (as bs : List (Arg Val i64)) (cin : Arg Val .bool)
       (k : List (Arg Val i64) → Arg Val .bool → Expr Val Cont rs),
       (∀ ss co,
@@ -360,7 +367,7 @@ theorem addChainK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : 
     rw [hB, ← argVals_headD, ← hc', ← hs, hrec]
 
 /-- Exact refinement of `WS.add' WS.bound64 0` by `addK`. -/
-theorem addK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+public theorem addK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (as bs : List (Arg Val i64))
     (k : List (Arg Val i64) → Arg Val .bool → Expr Val Cont rs)
     (hk : ∀ ss co,
@@ -371,7 +378,7 @@ theorem addK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 6
   addChainK_spec as bs (.imm false) k hk
 
 /-- Exact refinement of `WS.subBorrow WS.bound64` by `subBorrowK`. -/
-theorem subBorrowK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64} :
+public theorem subBorrowK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64} :
     ∀ (as bs : List (Arg Val i64)) (bin : Arg Val .bool)
       (k : List (Arg Val i64) → Arg Val .bool → Expr Val Cont rs),
       (∀ ds bo,
@@ -405,7 +412,7 @@ theorem subBorrowK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m :
     rw [hB, ← argVals_headD, ← hbo_eq, hrec, hd_var, hd_eq]
 
 /-- Exact refinement of `WS.diagonal (2^64)` by `diagonalK`. -/
-theorem diagonalK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64} :
+public theorem diagonalK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64} :
     ∀ (xs : List (Arg Val i64)) (k : List (Arg Val i64) → Expr Val Cont rs),
       (∀ ds,
         ds.length = 2 * xs.length →
@@ -430,7 +437,7 @@ theorem diagonalK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : 
     rw [hlo_v, hhi_v, hval, hmod, hdiv]
 
 /-- Exact refinement of `WS.addDiagonal (2^64)` by `addDiagonalK`. -/
-theorem addDiagonalK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64} :
+public theorem addDiagonalK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64} :
     ∀ (acc xs : List (Arg Val i64)) (cin : Arg Val .bool)
       (k : List (Arg Val i64) → Arg Val .bool → Expr Val Cont rs),
       (∀ ss co,
@@ -466,7 +473,7 @@ theorem addDiagonalK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
     rw [← htt, ← ha0, ← ha1, hmod, hdiv, ← hc0, ← hs0, ← hc1, ← hs1, hrec]
 
 /-- Exact refinement of `WS.select'` by `selectNK`. -/
-theorem selectNK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+public theorem selectNK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (cond : Arg Val .bool) :
     ∀ (ts es : List (Arg Val i64)) (k : List (BitVec 64) → Expr Val Cont rs),
       ts.length = es.length →
@@ -487,7 +494,7 @@ theorem selectNK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : M
     · cases h : cond.val <;> simp [h] at hzv ⊢ <;> exact hzv
 
 /-- Exact refinement of `(WS.condSub WS.bound64).take outLen` by `condSubK`. -/
-theorem condSubK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+public theorem condSubK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (outLen : Nat) (as bs : List (Arg Val i64))
     (hout : outLen ≤ as.length) (hbs : bs.length ≤ as.length)
     (k : List (BitVec 64) → Expr Val Cont rs)
@@ -520,7 +527,7 @@ theorem condSubK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : M
 
 /-- Value corollary for `condSubK` when `eval bs < 2^(64*outLen)` and
 `eval as < eval bs + 2^(64*outLen)`. -/
-theorem condSubK_val_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+public theorem condSubK_val_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (outLen : Nat) (as bs : List (Arg Val i64))
     (hout : outLen ≤ as.length) (hbs : bs.length ≤ as.length)
     (hltB : limbsArg bs < 2 ^ (64 * outLen))
@@ -542,7 +549,9 @@ theorem condSubK_val_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
   have hcs_lt : WS.eval WS.bound64 (WS.condSub WS.bound64 (argVals as) (argVals bs)) <
       WS.weight WS.bound64 outLen := by
     rw [WS.weight_bound64, hev]
-    split <;> omega
+    by_cases hlt : limbsArg as < limbsArg bs
+    · rw [ite_eq_left hlt]; omega
+    · rw [ite_eq_right hlt]; omega
   have hmod := WS.eval_firstn WS.bound64 outLen (WS.condSub WS.bound64 (argVals as) (argVals bs))
   have htake_lt : WS.eval WS.bound64
       ((WS.condSub WS.bound64 (argVals as) (argVals bs)).take outLen) <
@@ -556,7 +565,7 @@ theorem condSubK_val_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
 
 /-! ## 4. DOIT Constant-Time (`wpGen ObsSem.ct`) Theorems -/
 
-theorem productScanRawK_len_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
+public theorem productScanRawK_len_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace} :
     ∀ (acc : List (Arg Val i64)) (pps : List (Arg Val i64 × Arg Val i64))
       (h : Arg Val i64) (c o : Arg Val .bool)
@@ -573,7 +582,7 @@ theorem productScanRawK_len_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
           productScanRawK_len_ct acc.tail pps h' c' o' _ fun zs hO cO oO hlen =>
             hk (z :: zs) hO cO oO (by simp [hlen])
 
-theorem productScanRawK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
+public theorem productScanRawK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
     (acc : List (Arg Val i64)) (pps : List (Arg Val i64 × Arg Val i64))
     (h : Arg Val i64) (c o : Arg Val .bool)
@@ -583,7 +592,7 @@ theorem productScanRawK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     wpGen ObsSem.ct Γ Q X (productScanRawK acc pps h c o k) m tr :=
   productScanRawK_len_ct acc pps h c o k fun zs h' c' o' _ => hk zs h' c' o'
 
-theorem productScanK_len_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
+public theorem productScanK_len_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
     (acc : List (Arg Val i64)) (pps : List (Arg Val i64 × Arg Val i64))
     (h : Arg Val i64) (c o : Arg Val .bool)
@@ -597,7 +606,7 @@ theorem productScanK_len_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     addcOptK_ct h' _ c' _ fun h1 c1 =>
       addcOptK_ct h1 _ o' _ fun h2 c2 => hk zs h2 c1 c2 hlen
 
-theorem productScanK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
+public theorem productScanK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
     (acc : List (Arg Val i64)) (pps : List (Arg Val i64 × Arg Val i64))
     (h : Arg Val i64) (c o : Arg Val .bool)
@@ -607,7 +616,7 @@ theorem productScanK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     wpGen ObsSem.ct Γ Q X (productScanK acc pps h c o k) m tr :=
   productScanK_len_ct acc pps h c o k fun zs top c1 c2 _ => hk zs top c1 c2
 
-theorem addChainK_len_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
+public theorem addChainK_len_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace} :
     ∀ (as bs : List (Arg Val i64)) (cin : Arg Val .bool)
       (k : List (Arg Val i64) → Arg Val .bool → Expr Val (ContG LeakTrace) rs),
@@ -619,7 +628,7 @@ theorem addChainK_len_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     exact addcOptK_ct a _ cin _ fun s c' =>
       addChainK_len_ct as bs.tail c' _ fun ss co hlen => hk (s :: ss) co (by simp [hlen])
 
-theorem addChainK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
+public theorem addChainK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
     (as bs : List (Arg Val i64)) (cin : Arg Val .bool)
     (k : List (Arg Val i64) → Arg Val .bool → Expr Val (ContG LeakTrace) rs)
@@ -627,7 +636,7 @@ theorem addChainK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     wpGen ObsSem.ct Γ Q X (addChainK as bs cin k) m tr :=
   addChainK_len_ct as bs cin k fun ss co _ => hk ss co
 
-theorem addK_len_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
+public theorem addK_len_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
     (as bs : List (Arg Val i64))
     (k : List (Arg Val i64) → Arg Val .bool → Expr Val (ContG LeakTrace) rs)
@@ -635,7 +644,7 @@ theorem addK_len_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     wpGen ObsSem.ct Γ Q X (addK as bs k) m tr :=
   addChainK_len_ct as bs (.imm false) k hk
 
-theorem addK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
+public theorem addK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
     (as bs : List (Arg Val i64))
     (k : List (Arg Val i64) → Arg Val .bool → Expr Val (ContG LeakTrace) rs)
@@ -643,7 +652,7 @@ theorem addK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     wpGen ObsSem.ct Γ Q X (addK as bs k) m tr :=
   addChainK_ct as bs (.imm false) k hk
 
-theorem subBorrowK_len_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
+public theorem subBorrowK_len_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace} :
     ∀ (as bs : List (Arg Val i64)) (bin : Arg Val .bool)
       (k : List (Arg Val i64) → Arg Val .bool → Expr Val (ContG LeakTrace) rs),
@@ -653,7 +662,7 @@ theorem subBorrowK_len_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
   | _ :: as, bs, bin, k, hk =>
     ⟨rfl, subBorrowK_len_ct as bs.tail _ _ fun ds bo hlen => hk (_ :: ds) bo (by simp [hlen])⟩
 
-theorem subBorrowK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
+public theorem subBorrowK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
     (as bs : List (Arg Val i64)) (bin : Arg Val .bool)
     (k : List (Arg Val i64) → Arg Val .bool → Expr Val (ContG LeakTrace) rs)
@@ -661,7 +670,7 @@ theorem subBorrowK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     wpGen ObsSem.ct Γ Q X (subBorrowK as bs bin k) m tr :=
   subBorrowK_len_ct as bs bin k fun ds bo _ => hk ds bo
 
-theorem diagonalK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
+public theorem diagonalK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace} :
     ∀ (xs : List (Arg Val i64)) (k : List (Arg Val i64) → Expr Val (ContG LeakTrace) rs),
       (∀ ds, wpGen ObsSem.ct Γ Q X (k ds) m tr) →
@@ -670,7 +679,7 @@ theorem diagonalK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
   | _ :: xs, _, hk =>
     ⟨rfl, diagonalK_ct xs _ fun rest => hk (_ :: _ :: rest)⟩
 
-theorem addDiagonalK_len_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
+public theorem addDiagonalK_len_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace} :
     ∀ (acc xs : List (Arg Val i64)) (cin : Arg Val .bool)
       (k : List (Arg Val i64) → Arg Val .bool → Expr Val (ContG LeakTrace) rs),
@@ -683,7 +692,7 @@ theorem addDiagonalK_len_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
         addDiagonalK_len_ct acc.tail.tail xs c1 _ fun rest co hlen =>
           hk (s0 :: s1 :: rest) co (by simp [hlen]; omega)⟩
 
-theorem addDiagonalK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
+public theorem addDiagonalK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
     (acc xs : List (Arg Val i64)) (cin : Arg Val .bool)
     (k : List (Arg Val i64) → Arg Val .bool → Expr Val (ContG LeakTrace) rs)
@@ -691,7 +700,7 @@ theorem addDiagonalK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     wpGen ObsSem.ct Γ Q X (addDiagonalK acc xs cin k) m tr :=
   addDiagonalK_len_ct acc xs cin k fun ss co _ => hk ss co
 
-theorem selectNK_len_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
+public theorem selectNK_len_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
     (cond : Arg Val .bool) :
     ∀ (ts es : List (Arg Val i64)) (k : List (BitVec 64) → Expr Val (ContG LeakTrace) rs),
@@ -705,7 +714,7 @@ theorem selectNK_len_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     ⟨rfl, selectNK_len_ct cond ts es _ (by simp at h; exact h) fun zs hlen =>
       hk (_ :: zs) (by simp [hlen])⟩
 
-theorem selectNK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
+public theorem selectNK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
     (cond : Arg Val .bool) :
     ∀ (ts es : List (Arg Val i64)) (k : List (BitVec 64) → Expr Val (ContG LeakTrace) rs),
@@ -716,7 +725,7 @@ theorem selectNK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
   | _ :: ts, _ :: es, _, hk =>
     ⟨rfl, selectNK_ct cond ts es _ fun zs => hk (_ :: zs)⟩
 
-theorem condSubK_len_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
+public theorem condSubK_len_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
     (outLen : Nat) (as bs : List (Arg Val i64)) (hout : outLen ≤ as.length)
     (k : List (BitVec 64) → Expr Val (ContG LeakTrace) rs)
@@ -728,7 +737,7 @@ theorem condSubK_len_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     (by simp [List.length_take_of_le hout, List.length_take_of_le (hdlen ▸ hout)])
     fun zs hzlen => hk zs (by simpa [List.length_take_of_le hout] using hzlen)
 
-theorem condSubK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
+public theorem condSubK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
     (outLen : Nat) (as bs : List (Arg Val i64))
     (k : List (BitVec 64) → Expr Val (ContG LeakTrace) rs)
@@ -737,7 +746,5 @@ theorem condSubK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
   unfold condSubK
   exact subBorrowK_ct as bs (.imm false) _ fun ds bo =>
     selectNK_ct bo (as.take outLen) (ds.take outLen) k hk
-
-end
 
 end LeanQbe.T.Examples.FiatCrypto.Sat
