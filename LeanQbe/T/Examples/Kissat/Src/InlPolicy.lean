@@ -24,6 +24,16 @@ budgets filtered strictly to the `418` live functions in `Src.Full.kissatFns`:
   `kissat_update_target_and_best_phases => 95`, and `kissat_assign_unit => 0` (+
   `"kissat_assign_unit"` in
   `keepOutOfLine`).
+* **Wave-10 `PR-R55-1` + `PR-R69-3` rebalance**: keep cold `kissat_propagate_watch_overflow => 0`
+  out-of-line in `keepOutOfLine` (restoring `WAVE9-KISSAT-2` `coldLoopCall` across all 3
+  propagators instead of inlining into `kissat_push_watch`), de-inline over-inlined bloaters and
+  cold inits (`f64u_add => 0`, `kissat_sort_u32 => 0`, `kissat_add_ticks => 0`,
+  `kissat_rescale_scores_impl => 0`, `kissat_rescale_scores => 0`, `kissat_decision_rate_init => 0`,
+  plus keeping `kissat_decision_rate_update`, `kissat_update_smooth`, `kissat_scale_delta`,
+  `kissat_scale_delta_probe`, and `kissat_walk_fit_cbval` at `0` so de-inlining `f64u_add` causes
+  zero cascade bloat), and inline hot helpers `kissat_mark_added_literal => 70` (`70` post-ext
+  leaf nodes), `kissat_bump_score_increment => 25`, `kissat_analyze => 35`, and
+  `kissat_sweep_schedule_inner => 125`.
 * **Parity guards**: every named override and `keepOutOfLine` symbol exists in
   `Src.Full.kissatFns`, `kissatPgoBudget` agrees with `kissatPgoOverrides`, every out-of-line
   entry has budget `0`, and `kissatInlChunkPolicy.singleSiteMax = 0`.
@@ -38,33 +48,38 @@ namespace LeanQbe.T.Examples.Kissat.Src.InlPolicy
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Src.Full
 
-/-- Exact `146`-entry per-callee PGO override table for `Src.Full.kissatFns` (`418` live fns),
+/-- Exact `151`-entry per-callee PGO override table for `Src.Full.kissatFns` (`418` live fns),
 combining `OPT-9` Arm B (`kissat_forward_scan_literal => 260`,
 `kissat_update_target_and_best_phases => 95`, `kissat_assign_unit => 0`),
 `W3-X64-INLINE-GPR` spill-bloat exclusions (`f64u_msb64 => 0`, `kissat_assign_at_level => 0`,
 `kissat_set_watermark => 0`, `kissat_reset_analyzed => 0`,
 `kissat_forward_mark_removed_clause => 0`, `kissat_walk_break_value => 0`), Wave-6 P3 C4 rebalance
 (`kissat_analyze_reason => 0`, `kissat_bump_variable => 0`, `kissat_move_to_front => 0`,
-`f64u_add => 165`, `kissat_minimize_mark => 45`), and live M6/M7/Fidelity PGO budgets in
-topological order. -/
+`kissat_minimize_mark => 45`), Wave-10 `PR-R55-1` + `PR-R69-3` rebalance
+(`kissat_propagate_watch_overflow => 0`, `f64u_add => 0`, `kissat_sort_u32 => 0`,
+`kissat_add_ticks => 0`, `kissat_rescale_scores{,_impl} => 0`, `kissat_decision_rate_init => 0`,
+`kissat_mark_added_literal => 70`, `kissat_bump_score_increment => 25`, `kissat_analyze => 35`,
+`kissat_sweep_schedule_inner => 125`, and `0`-cascade locks on soft-float helpers), and live
+M6/M7/Fidelity PGO budgets in topological order. -/
 @[expose] def kissatPgoOverrides : List (Sym × Nat) :=
   [ ("f64u_msb64", 0)
   , ("f64u_round_pack", 0)
   , ("f64u_add_slow", 0)
-  , ("f64u_add", 165)
+  , ("f64u_add", 0)
   , ("kissat_skip_ws_comments", 45)
   , ("kissat_read_nat", 69)
   , ("kissat_next_lit", 0)
   , ("kissat_isqrt", 38)
   , ("kissat_tick_reluctant", 96)
-  , ("kissat_scale_delta_probe", 101)
-  , ("kissat_update_smooth", 97)
-  , ("kissat_scale_delta", 103)
+  , ("kissat_scale_delta_probe", 0)
+  , ("kissat_update_smooth", 0)
+  , ("kissat_scale_delta", 0)
   , ("kissat_fill_u64", 40)
-  , ("kissat_sort_u32", 162)
+  , ("kissat_sort_u32", 0)
   , ("kissat_elim_delta_ticks", 42)
   , ("kissat_ext_get64", 24)
   , ("kissat_ext_set64", 24)
+  , ("kissat_mark_added_literal", 70)
   , ("kissat_arena_next", 55)
   , ("kissat_allocate_clause", 39)
   , ("kissat_vector_sift", 65)
@@ -86,7 +101,7 @@ topological order. -/
   , ("kissat_assign_unit", 0)
   , ("kissat_tiers_init", 0)
   , ("kissat_tiers_ensure_init", 75)
-  , ("kissat_add_ticks", 80)
+  , ("kissat_add_ticks", 0)
   , ("kissat_sync_tier_limits", 30)
   , ("kissat_update_tier_limits", 58)
   , ("kissat_record_glue_used", 60)
@@ -95,16 +110,18 @@ topological order. -/
   , ("kissat_reduce_delay", 48)
   , ("kissat_get_watermark", 21)
   , ("kissat_set_watermark", 0)
-  , ("kissat_decision_rate_init", 60)
-  , ("kissat_decision_rate_update", 109)
+  , ("kissat_decision_rate_init", 0)
+  , ("kissat_decision_rate_update", 0)
   , ("kissat_decision_rate_allow", 50)
-  , ("kissat_rescale_scores_impl", 36)
-  , ("kissat_rescale_scores", 38)
+  , ("kissat_rescale_scores_impl", 0)
+  , ("kissat_rescale_scores", 0)
   , ("kissat_bump_variable", 0)
+  , ("kissat_bump_score_increment", 25)
   , ("kissat_reassign_queue_stamps", 46)
   , ("kissat_move_to_front", 0)
   , ("kissat_bump_queue_sift", 77)
   , ("kissat_deactivate_variable", 53)
+  , ("kissat_propagate_watch_overflow", 0)
   , ("kissat_flush_delayed_slow", 0)
   , ("kissat_flush_delayed_watches", 0)
   , ("kissat_propagate_ignore_hot", 0)
@@ -125,6 +142,7 @@ topological order. -/
   , ("kissat_minimize_mark", 45)
   , ("kissat_shrink_lower_literal", 0)
   , ("kissat_determine_new_level", 18)
+  , ("kissat_analyze", 35)
   , ("kissat_decide_core", 265)
   , ("kissat_decide", 130)
   , ("kissat_restarting", 130)
@@ -166,6 +184,7 @@ topological order. -/
   , ("kissat_sweep_refine_signatures", 90)
   , ("kissat_sweep_randomize_phases", 110)
   , ("kissat_sweep_solve", 115)
+  , ("kissat_sweep_schedule_inner", 125)
   , ("kissat_forward_scan_literal", 260)
   , ("kissat_forward_mark_removed_clause", 0)
   , ("kissat_match_ternary_clause", 115)
@@ -189,7 +208,7 @@ topological order. -/
   , ("kissat_factor_match_large", 70)
   , ("kissat_factor_pick_candidate", 74)
   , ("kissat_reorder_sift", 105)
-  , ("kissat_walk_fit_cbval", 85)
+  , ("kissat_walk_fit_cbval", 0)
   , ("kissat_walk_effort", 38)
   , ("kissat_walk_break_value", 0)
   , ("kissat_walk_flip_literal", 0)
@@ -240,7 +259,19 @@ multi-site/soft-float callees kept out of line). -/
       , "kissat_bump_variable"
       , "kissat_move_to_front"
       , "kissat_analyze_reason"
-      , "kissat_shrink_lower_literal" ] }
+      , "kissat_shrink_lower_literal"
+      , "kissat_propagate_watch_overflow"
+      , "f64u_add"
+      , "kissat_sort_u32"
+      , "kissat_add_ticks"
+      , "kissat_rescale_scores_impl"
+      , "kissat_rescale_scores"
+      , "kissat_decision_rate_init"
+      , "kissat_decision_rate_update"
+      , "kissat_update_smooth"
+      , "kissat_scale_delta"
+      , "kissat_scale_delta_probe"
+      , "kissat_walk_fit_cbval" ] }
 
 /-- Zero-scan chunkable `InlinePolicy` matching `kissatInlPolicy`: sets `singleSiteMax := 0`,
 `maxTotalDup := 0`, and `requireLoopSite := false` so `inlSiteCounts` and `inlLoopCounts`
