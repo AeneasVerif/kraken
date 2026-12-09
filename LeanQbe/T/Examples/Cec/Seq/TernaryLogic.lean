@@ -35,8 +35,6 @@ open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Model
 open scoped LeanQbe.T.Examples.Cec.Seq.AigGrind
 
-local grind_pattern Aig.extends_trans => g₁ ≤ g₂, g₂ ≤ g₃
-
 @[expose] public section
 
 /-! ## 1. Three-Valued Logic (`Tri`), Information Ordering, & Kleene Gate Semantics -/
@@ -900,6 +898,74 @@ def aigMux (g : Aig) (sel t f : UInt32) : Aig × UInt32 :=
   let (g2, nsf) := aigMkAnd g1 (sel ^^^ 1) f
   aigOr g2 st nsf
 
+private theorem aigMkAnd_step {g₀ g : Aig} (hext₀ : g₀ ≤ g) (hwf : g.Wf) (ρ : Nat → Bool)
+    {lhs rhs : UInt32}
+    (hl : (lhs >>> 1).toNat < g.A + 1 + g.nodes.size)
+    (hr : (rhs >>> 1).toNat < g.A + 1 + g.nodes.size)
+    (hbd : 2 * (g.A + 1 + g.nodes.size) < 2 ^ 32) :
+    g₀ ≤ (aigMkAnd g lhs rhs).1 ∧ g ≤ (aigMkAnd g lhs rhs).1 ∧
+    (aigMkAnd g lhs rhs).1.A = g.A ∧ (aigMkAnd g lhs rhs).1.Wf ∧
+    (aigMkAnd g lhs rhs).1.nodes.size ≤ g.nodes.size + 1 ∧
+    ((aigMkAnd g lhs rhs).2 >>> 1).toNat <
+      (aigMkAnd g lhs rhs).1.A + 1 + (aigMkAnd g lhs rhs).1.nodes.size ∧
+    (aigMkAnd g lhs rhs).1.evalLit ρ (aigMkAnd g lhs rhs).2 =
+      (g.evalLit ρ lhs && g.evalLit ρ rhs) := by
+  have hp := aigMkAnd_props g lhs rhs none
+  exact ⟨Aig.extends_trans hext₀ hp.1, hp.1, hp.1.1.symm, hp.2.2.1 hwf hl hr, hp.2.1,
+    hp.2.2.2.1 hl hr hbd, hp.2.2.2.2 hwf ρ hl hr hbd⟩
+
+private theorem aigOr_step {g₀ g : Aig} (hext₀ : g₀ ≤ g) (hwf : g.Wf) (ρ : Nat → Bool)
+    {a b : UInt32}
+    (ha : (a >>> 1).toNat < g.A + 1 + g.nodes.size)
+    (hb : (b >>> 1).toNat < g.A + 1 + g.nodes.size)
+    (hbd : 2 * (g.A + 1 + g.nodes.size) < 2 ^ 32) :
+    g₀ ≤ (aigOr g a b).1 ∧ g ≤ (aigOr g a b).1 ∧
+    (aigOr g a b).1.A = g.A ∧ (aigOr g a b).1.Wf ∧
+    (aigOr g a b).1.nodes.size ≤ g.nodes.size + 1 ∧
+    ((aigOr g a b).2 >>> 1).toNat < (aigOr g a b).1.A + 1 + (aigOr g a b).1.nodes.size ∧
+    (aigOr g a b).1.evalLit ρ (aigOr g a b).2 = (g.evalLit ρ a || g.evalLit ρ b) := by
+  have ho := aigOr_ok hwf ρ ha hb hbd
+  exact ⟨Aig.extends_trans hext₀ ho.1, ho.1, ho.1.1.symm, ho.2.1, ho.2.2.1, ho.2.2.2.1, ho.2.2.2.2⟩
+
+private theorem aigDrDef_chain {g1 : Aig} (hwf1 : g1.Wf) (ρ : Nat → Bool)
+    {da db x y : UInt32}
+    (hda : (da >>> 1).toNat < g1.A + 1 + g1.nodes.size)
+    (hdb : (db >>> 1).toNat < g1.A + 1 + g1.nodes.size)
+    (hx : (x >>> 1).toNat < g1.A + 1 + g1.nodes.size)
+    (hy : (y >>> 1).toNat < g1.A + 1 + g1.nodes.size)
+    (hbd : 2 * (g1.A + 1 + g1.nodes.size + 5) < 2 ^ 32) :
+    let r2 := aigMkAnd g1 da db
+    let r3 := aigMkAnd r2.1 da x
+    let r4 := aigMkAnd r3.1 db y
+    let r5 := aigOr r4.1 r2.2 r3.2
+    let r6 := aigOr r5.1 r5.2 r4.2
+    g1 ≤ r6.1 ∧ r6.1.Wf ∧ r6.1.nodes.size ≤ g1.nodes.size + 5 ∧
+    (r6.2 >>> 1).toNat < r6.1.A + 1 + r6.1.nodes.size ∧
+    r6.1.evalLit ρ r6.2 =
+      (((g1.evalLit ρ da && g1.evalLit ρ db) || (g1.evalLit ρ da && g1.evalLit ρ x)) ||
+        (g1.evalLit ρ db && g1.evalLit ρ y)) := by
+  dsimp only
+  rcases aigMkAnd_step (Aig.extends_rfl g1) hwf1 ρ hda hdb (by omega) with
+    ⟨_, hext12, hA2, hwf2, hsz2, hd1, hev_d1⟩
+  rcases aigMkAnd_step hext12 hwf2 ρ (AigGrind.aig_extends_lit_lt hext12 hda)
+      (AigGrind.aig_extends_lit_lt hext12 hx) (by omega) with
+    ⟨hext13, hext23, hA3, hwf3, hsz3, hd2, hev_d2⟩
+  rcases aigMkAnd_step hext13 hwf3 ρ (AigGrind.aig_extends_lit_lt hext13 hdb)
+      (AigGrind.aig_extends_lit_lt hext13 hy) (by omega) with
+    ⟨hext14, hext34, hA4, hwf4, hsz4, hd3, hev_d3⟩
+  have hext24 := Aig.extends_trans hext23 hext34
+  rcases aigOr_step hext14 hwf4 ρ (AigGrind.aig_extends_lit_lt hext24 hd1)
+      (AigGrind.aig_extends_lit_lt hext34 hd2) (by omega) with
+    ⟨hext15, hext45, hA5, hwf5, hsz5, hd12, hev_d12⟩
+  rcases aigOr_step hext15 hwf5 ρ hd12 (AigGrind.aig_extends_lit_lt hext45 hd3) (by omega) with
+    ⟨hext16, hext56, hA6, hwf6, hsz6, hd, hev_d⟩
+  refine ⟨hext16, hwf6, by omega, hd, ?_⟩
+  rw [hev_d, hev_d12, Aig.evalLit_extend_node hext24 hd1, hev_d1,
+    Aig.evalLit_extend_node hext34 hd2, hev_d2,
+    Aig.evalLit_extend_node hext12 hda, Aig.evalLit_extend_node hext12 hx,
+    Aig.evalLit_extend_node hext45 hd3, hev_d3,
+    Aig.evalLit_extend_node hext13 hdb, Aig.evalLit_extend_node hext13 hy]
+
 theorem aigMux_ok {g : Aig} (hwf : g.Wf) (ρ : Nat → Bool) {sel t f : UInt32}
     (hs : (sel >>> 1).toNat < g.A + 1 + g.nodes.size)
     (ht : (t >>> 1).toNat < g.A + 1 + g.nodes.size)
@@ -909,7 +975,31 @@ theorem aigMux_ok {g : Aig} (hwf : g.Wf) (ρ : Nat → Bool) {sel t f : UInt32}
     g ≤ res.1 ∧ res.1.Wf ∧ res.1.nodes.size ≤ g.nodes.size + 3 ∧
     (res.2 >>> 1).toNat < res.1.A + 1 + res.1.nodes.size ∧
     res.1.evalLit ρ res.2 = (if g.evalLit ρ sel then g.evalLit ρ t else g.evalLit ρ f) := by
-  dsimp only [aigMux]; aig_step_grind
+  dsimp only [aigMux]
+  rcases aigMkAnd_step (Aig.extends_rfl g) hwf ρ hs ht (by omega) with
+    ⟨_, hext01, hA1, hwf1, hsz1, hst, hev_st⟩
+  have hsel1 : ((sel ^^^ 1) >>> 1).toNat <
+      (aigMkAnd g sel t).1.A + 1 + (aigMkAnd g sel t).1.nodes.size := by
+    rw [AigGrind.u32_lsr1_xor1]; exact AigGrind.aig_extends_lit_lt hext01 hs
+  rcases aigMkAnd_step hext01 hwf1 ρ hsel1 (AigGrind.aig_extends_lit_lt hext01 hf) (by omega) with
+    ⟨hext02, hext12, hA2, hwf2, hsz2, hnsf, hev_nsf⟩
+  rcases aigOr_step hext02 hwf2 ρ (AigGrind.aig_extends_lit_lt hext12 hst) hnsf (by omega) with
+    ⟨hext03, _, hA3, hwf3, hsz3, hout, hev_out⟩
+  refine ⟨hext03, hwf3, by omega, hout, ?_⟩
+  rw [hev_out, Aig.evalLit_extend_node hext12 hst, hev_st, hev_nsf, Aig.evalLit_xor_one,
+    Aig.evalLit_extend_node hext01 hs, Aig.evalLit_extend_node hext01 hf]
+  cases g.evalLit ρ sel <;> cases g.evalLit ρ t <;> cases g.evalLit ρ f <;> rfl
+
+private theorem evalDrPair_eq_and_decode {g : Aig} {ρ : Nat → Bool} {v d : UInt32}
+    {target : DualRail} {triTarget : Tri}
+    (hv : g.evalLit ρ v = target.val)
+    (hd : g.evalLit ρ d = target.defBit)
+    (hdec : target.decode = triTarget) :
+    evalDrPair g ρ (v, d) = target ∧ (evalDrPair g ρ (v, d)).decode = triTarget := by
+  have hev : evalDrPair g ρ (v, d) = target := by
+    rcases target with ⟨tv, td⟩
+    exact congr (congrArg DualRail.mk hv) hd
+  exact ⟨hev, by rw [hev, hdec]⟩
 
 theorem aigDrAnd_ok {g : Aig} (hwf : g.Wf) (ρ : Nat → Bool) {a b : UInt32 × UInt32}
     (ha1 : (a.1 >>> 1).toNat < g.A + 1 + g.nodes.size)
@@ -925,33 +1015,25 @@ theorem aigDrAnd_ok {g : Aig} (hwf : g.Wf) (ρ : Nat → Bool) {a b : UInt32 × 
     (evalDrPair res.1 ρ res.2).decode =
       triAnd (evalDrPair g ρ a).decode (evalDrPair g ρ b).decode := by
   dsimp only [aigDrAnd]
-  let r1 := aigMkAnd g a.1 b.1
-  let r2 := aigMkAnd r1.1 a.2 b.2
-  let r3 := aigMkAnd r2.1 a.2 (a.1 ^^^ 1)
-  have h3 : g ≤ r3.1 ∧ r3.1.Wf ∧ r3.1.nodes.size ≤ g.nodes.size + 3 ∧
-      (r1.2 >>> 1).toNat < r3.1.A + 1 + r3.1.nodes.size ∧
-      (r2.2 >>> 1).toNat < r3.1.A + 1 + r3.1.nodes.size ∧
-      (r3.2 >>> 1).toNat < r3.1.A + 1 + r3.1.nodes.size ∧
-      r3.1.evalLit ρ r1.2 = (g.evalLit ρ a.1 && g.evalLit ρ b.1) ∧
-      r3.1.evalLit ρ r2.2 = (g.evalLit ρ a.2 && g.evalLit ρ b.2) ∧
-      r3.1.evalLit ρ r3.2 = (g.evalLit ρ a.2 && !g.evalLit ρ a.1) := by
-    dsimp only [r1, r2, r3]
-    exact ⟨by aig_step_grind, by aig_step_grind, by aig_step_grind,
-      by aig_step_grind, by aig_step_grind, by aig_step_grind,
-      by aig_step_grind, by aig_step_grind, by aig_step_grind⟩
-  change g ≤ (aigOr (aigOr (aigMkAnd r3.1 b.2 (b.1 ^^^ 1)).1 r2.2 r3.2).1 _ _).1 ∧ _
-  generalize r3.1 = g3, r1.2 = v, r2.2 = d1, r3.2 = d2 at h3 ⊢
-  rcases h3 with ⟨_, _, _, _, _, _, _, _, _⟩
-  have hev : evalDrPair (aigOr (aigOr (aigMkAnd g3 b.2 (b.1 ^^^ 1)).1 d1 d2).1
-        (aigOr (aigMkAnd g3 b.2 (b.1 ^^^ 1)).1 d1 d2).2
-        (aigMkAnd g3 b.2 (b.1 ^^^ 1)).2).1 ρ
-      (v, (aigOr (aigOr (aigMkAnd g3 b.2 (b.1 ^^^ 1)).1 d1 d2).1
-        (aigOr (aigMkAnd g3 b.2 (b.1 ^^^ 1)).1 d1 d2).2
-        (aigMkAnd g3 b.2 (b.1 ^^^ 1)).2).2) =
-      drAnd (evalDrPair g ρ a) (evalDrPair g ρ b) := by
-    dsimp only [evalDrPair, drAnd]; congr 1 <;> aig_step_grind
-  exact ⟨by aig_step_grind, by aig_step_grind, by aig_step_grind,
-    by aig_step_grind, by aig_step_grind, hev, by rw [hev, drAnd_decode]⟩
+  rcases aigMkAnd_step (Aig.extends_rfl g) hwf ρ ha1 hb1 (by omega) with
+    ⟨_, hext01, hA1, hwf1, hsz1, hv, hev_v⟩
+  have hna1 : ((a.1 ^^^ 1) >>> 1).toNat <
+      (aigMkAnd g a.1 b.1).1.A + 1 + (aigMkAnd g a.1 b.1).1.nodes.size := by
+    rw [AigGrind.u32_lsr1_xor1]; exact AigGrind.aig_extends_lit_lt hext01 ha1
+  have hnb1 : ((b.1 ^^^ 1) >>> 1).toNat <
+      (aigMkAnd g a.1 b.1).1.A + 1 + (aigMkAnd g a.1 b.1).1.nodes.size := by
+    rw [AigGrind.u32_lsr1_xor1]; exact AigGrind.aig_extends_lit_lt hext01 hb1
+  rcases aigDrDef_chain hwf1 ρ (AigGrind.aig_extends_lit_lt hext01 ha2)
+      (AigGrind.aig_extends_lit_lt hext01 hb2) hna1 hnb1 (by omega) with
+    ⟨hext16, hwf6, hsz6, hd, hev_d⟩
+  exact ⟨Aig.extends_trans hext01 hext16, hwf6, by omega,
+    AigGrind.aig_extends_lit_lt hext16 hv, hd,
+    evalDrPair_eq_and_decode
+      (by rw [Aig.evalLit_extend_node hext16 hv, hev_v]; rfl)
+      (by rw [hev_d, Aig.evalLit_extend_node hext01 ha2, Aig.evalLit_extend_node hext01 hb2,
+          Aig.evalLit_xor_one, Aig.evalLit_xor_one,
+          Aig.evalLit_extend_node hext01 ha1, Aig.evalLit_extend_node hext01 hb1]; rfl)
+      (drAnd_decode _ _)⟩
 
 theorem aigDrOr_ok {g : Aig} (hwf : g.Wf) (ρ : Nat → Bool) {a b : UInt32 × UInt32}
     (ha1 : (a.1 >>> 1).toNat < g.A + 1 + g.nodes.size)
@@ -966,12 +1048,20 @@ theorem aigDrOr_ok {g : Aig} (hwf : g.Wf) (ρ : Nat → Bool) {a b : UInt32 × U
     evalDrPair res.1 ρ res.2 = drOr (evalDrPair g ρ a) (evalDrPair g ρ b) ∧
     (evalDrPair res.1 ρ res.2).decode =
       triOr (evalDrPair g ρ a).decode (evalDrPair g ρ b).decode := by
-  have hev : evalDrPair (aigDrOr g a b).1 ρ (aigDrOr g a b).2 =
-      drOr (evalDrPair g ρ a) (evalDrPair g ρ b) := by
-    dsimp only [aigDrOr, evalDrPair, drOr]; congr 1 <;> aig_step_grind
-  have hdec : (evalDrPair (aigDrOr g a b).1 ρ (aigDrOr g a b).2).decode =
-      triOr (evalDrPair g ρ a).decode (evalDrPair g ρ b).decode := by rw [hev, drOr_decode]
-  refine ⟨?_, ?_, ?_, ?_, ?_, hev, hdec⟩ <;> (dsimp only [aigDrOr]; aig_step_grind)
+  dsimp only [aigDrOr]
+  rcases aigOr_step (Aig.extends_rfl g) hwf ρ ha1 hb1 (by omega) with
+    ⟨_, hext01, hA1, hwf1, hsz1, hv, hev_v⟩
+  rcases aigDrDef_chain hwf1 ρ (AigGrind.aig_extends_lit_lt hext01 ha2)
+      (AigGrind.aig_extends_lit_lt hext01 hb2) (AigGrind.aig_extends_lit_lt hext01 ha1)
+      (AigGrind.aig_extends_lit_lt hext01 hb1) (by omega) with
+    ⟨hext16, hwf6, hsz6, hd, hev_d⟩
+  exact ⟨Aig.extends_trans hext01 hext16, hwf6, by omega,
+    AigGrind.aig_extends_lit_lt hext16 hv, hd,
+    evalDrPair_eq_and_decode
+      (by rw [Aig.evalLit_extend_node hext16 hv, hev_v]; rfl)
+      (by rw [hev_d, Aig.evalLit_extend_node hext01 ha2, Aig.evalLit_extend_node hext01 hb2,
+          Aig.evalLit_extend_node hext01 ha1, Aig.evalLit_extend_node hext01 hb1]; rfl)
+      (drOr_decode _ _)⟩
 
 theorem aigDrXor_ok {g : Aig} (hwf : g.Wf) (ρ : Nat → Bool) {a b : UInt32 × UInt32}
     (ha1 : (a.1 >>> 1).toNat < g.A + 1 + g.nodes.size)
@@ -986,12 +1076,17 @@ theorem aigDrXor_ok {g : Aig} (hwf : g.Wf) (ρ : Nat → Bool) {a b : UInt32 × 
     evalDrPair res.1 ρ res.2 = drXor (evalDrPair g ρ a) (evalDrPair g ρ b) ∧
     (evalDrPair res.1 ρ res.2).decode =
       triXor (evalDrPair g ρ a).decode (evalDrPair g ρ b).decode := by
-  have hev : evalDrPair (aigDrXor g a b).1 ρ (aigDrXor g a b).2 =
-      drXor (evalDrPair g ρ a) (evalDrPair g ρ b) := by
-    dsimp only [aigDrXor, evalDrPair, drXor]; congr 1 <;> aig_step_grind
-  have hdec : (evalDrPair (aigDrXor g a b).1 ρ (aigDrXor g a b).2).decode =
-      triXor (evalDrPair g ρ a).decode (evalDrPair g ρ b).decode := by rw [hev, drXor_decode]
-  refine ⟨?_, ?_, ?_, ?_, ?_, hev, hdec⟩ <;> (dsimp only [aigDrXor]; aig_step_grind)
+  dsimp only [aigDrXor]
+  rcases aigXor_ok hwf ρ ha1 hb1 (by omega) with ⟨hext01, hwf1, hsz1, hv, hev_v⟩
+  have hA1 : (aigXor g a.1 b.1).1.A = g.A := hext01.1.symm
+  rcases aigMkAnd_step hext01 hwf1 ρ (AigGrind.aig_extends_lit_lt hext01 ha2)
+      (AigGrind.aig_extends_lit_lt hext01 hb2) (by omega) with
+    ⟨hext02, hext12, hA2, hwf2, hsz2, hd, hev_d⟩
+  exact ⟨hext02, hwf2, by omega, AigGrind.aig_extends_lit_lt hext12 hv, hd,
+    evalDrPair_eq_and_decode
+      (by rw [Aig.evalLit_extend_node hext12 hv, hev_v]; rfl)
+      (by rw [hev_d, Aig.evalLit_extend_node hext01 ha2, Aig.evalLit_extend_node hext01 hb2]; rfl)
+      (drXor_decode _ _)⟩
 
 /-- Forward compiler mapping an original `Aig` into dual-rail form in `drBase`, given
 `atomMap k = (valLit, defLit)` for atom `k ∈ [1 .. orig.A]`. -/
@@ -1059,7 +1154,9 @@ private theorem aigCompileDualRailAux_ok (orig drBase : Aig) (hwfOrig : orig.Wf)
         (q.2 >>> 1).toNat < g.A + 1 + g.nodes.size := by
       have := hbdM _ hl
       simp only [AigGrind.aig_array_getD_eq_getElem hl, aigDrNot]
-      split <;> exact ⟨by aig_step_grind, by aig_step_grind⟩
+      split
+      · exact ⟨by rw [AigGrind.u32_lsr1_xor1]; exact this.1, this.2⟩
+      · exact this
     let a := if (orig.nodes[idx].1 &&& 1) != 0 then
       aigDrNot (mp.getD (orig.nodes[idx].1 >>> 1).toNat (0, 1))
       else mp.getD (orig.nodes[idx].1 >>> 1).toNat (0, 1)
