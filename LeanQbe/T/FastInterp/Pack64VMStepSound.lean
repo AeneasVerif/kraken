@@ -79,62 +79,60 @@ private theorem vmSext64_eq_packSext64 (sh : UInt8) (x : UInt64) :
 private theorem packSext8Cmp_eq (a b : UInt64) :
     packSext8Cmp a b = decide (sext64 56 b ≤ sext64 56 a) := rfl
 
+private theorem bool_toUInt64_eq_ite (b : Bool) : b.toUInt64 = if b then 1 else 0 := by
+  cases b <;> rfl
+
 private theorem vmEvalCmp_eq_0 (sh : UInt8) (a b : UInt64) :
-    VM.vmEvalCmp 0 sh a b = if a == b then 1 else 0 := by
-  rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool]
+    VM.vmEvalCmp 0 sh a b = (a == b).toUInt64 := by
+  rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool, bool_toUInt64_eq_ite]
 
 private theorem vmEvalCmp_eq_1 (sh : UInt8) (a b : UInt64) :
-    VM.vmEvalCmp 1 sh a b = if a != b then 1 else 0 := by
-  rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool]
+    VM.vmEvalCmp 1 sh a b = (a != b).toUInt64 := by
+  rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool, bool_toUInt64_eq_ite]
 
 private theorem vmEvalCmp_eq_2 (sh : UInt8) (a b : UInt64) :
-    VM.vmEvalCmp 2 sh a b = if a < b then 1 else 0 := by
-  rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool]; simp
+    VM.vmEvalCmp 2 sh a b = (decide (a < b)).toUInt64 := by
+  rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool, bool_toUInt64_eq_ite]
 
 private theorem vmEvalCmp_eq_3 (sh : UInt8) (a b : UInt64) :
-    VM.vmEvalCmp 3 sh a b = if a ≤ b then 1 else 0 := by
-  rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool]; simp
+    VM.vmEvalCmp 3 sh a b = (decide (a ≤ b)).toUInt64 := by
+  rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool, bool_toUInt64_eq_ite]
 
 private theorem vmEvalCmp_eq_4 (sh : UInt8) (a b : UInt64) :
-    VM.vmEvalCmp 4 sh a b = if b < a then 1 else 0 := by
-  rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool]; simp
+    VM.vmEvalCmp 4 sh a b = (decide (b < a)).toUInt64 := by
+  rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool, bool_toUInt64_eq_ite]
 
 private theorem vmEvalCmp_eq_5 (sh : UInt8) (a b : UInt64) :
-    VM.vmEvalCmp 5 sh a b = if b ≤ a then 1 else 0 := by
-  rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool]; simp
+    VM.vmEvalCmp 5 sh a b = (decide (b ≤ a)).toUInt64 := by
+  rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool, bool_toUInt64_eq_ite]
 
 private theorem vmEvalCmp_eq_6 (sh : UInt8) (a b : UInt64) :
-    VM.vmEvalCmp 6 sh a b = if packSext64 sh a < packSext64 sh b then 1 else 0 := by
-  rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool, packSext64_eq, packSext64_eq]; simp
+    VM.vmEvalCmp 6 sh a b = (decide (packSext64 sh a < packSext64 sh b)).toUInt64 := by
+  rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool, packSext64_eq, packSext64_eq, bool_toUInt64_eq_ite]
 
 private theorem vmEvalCmp_eq_7 (sh : UInt8) (a b : UInt64) :
-    VM.vmEvalCmp 7 sh a b = if packSext64 sh a ≤ packSext64 sh b then 1 else 0 := by
-  rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool, packSext64_eq, packSext64_eq]; simp
+    VM.vmEvalCmp 7 sh a b = (decide (packSext64 sh a ≤ packSext64 sh b)).toUInt64 := by
+  rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool, packSext64_eq, packSext64_eq, bool_toUInt64_eq_ite]
 
 private theorem vmEvalCmp_eq_8 (sh : UInt8) (a b : UInt64) :
-    VM.vmEvalCmp 8 sh a b = if packSext64 sh b < packSext64 sh a then 1 else 0 := by
-  rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool, packSext64_eq, packSext64_eq]; simp
+    VM.vmEvalCmp 8 sh a b = (decide (packSext64 sh b < packSext64 sh a)).toUInt64 := by
+  rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool, packSext64_eq, packSext64_eq, bool_toUInt64_eq_ite]
 
 private theorem vmEvalCmp_eq_9 (sh : UInt8) (a b : UInt64) :
-    VM.vmEvalCmp 9 sh a b = if packSext64 sh b ≤ packSext64 sh a then 1 else 0 := by
-  rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool, packSext64_eq, packSext64_eq]; simp
+    VM.vmEvalCmp 9 sh a b = (decide (packSext64 sh b ≤ packSext64 sh a)).toUInt64 := by
+  rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool, packSext64_eq, packSext64_eq, bool_toUInt64_eq_ite]
 
 private theorem vmEvalCmp_eq_sge8 (a b : UInt64) :
-    VM.vmEvalCmp 9 56 a b = if packSext8Cmp a b then 1 else 0 := by
-  rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool]
-  by_cases h : sext64 56 b ≤ sext64 56 a <;> simp [packSext8Cmp_eq, h]
+    VM.vmEvalCmp 9 56 a b = (packSext8Cmp a b).toUInt64 := by
+  rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool, packSext8Cmp_eq, bool_toUInt64_eq_ite]
 
 private theorem vmEvalCmp_eq_sge64 (a b : UInt64) :
-    VM.vmEvalCmp 9 0 a b = if b.toInt64 ≤ a.toInt64 then 1 else 0 := by
-  rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool]
-  rw [sext64_0_eq, sext64_0_eq]
-  simp
+    VM.vmEvalCmp 9 0 a b = (decide (b.toInt64 ≤ a.toInt64)).toUInt64 := by
+  rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool, sext64_0_eq, sext64_0_eq, bool_toUInt64_eq_ite]
 
 private theorem vmEvalCmp_eq_slt64 (a b : UInt64) :
-    VM.vmEvalCmp 6 0 a b = if a.toInt64 < b.toInt64 then 1 else 0 := by
-  rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool]
-  rw [sext64_0_eq, sext64_0_eq]
-  simp
+    VM.vmEvalCmp 6 0 a b = (decide (a.toInt64 < b.toInt64)).toUInt64 := by
+  rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool, sext64_0_eq, sext64_0_eq, bool_toUInt64_eq_ite]
 
 private theorem packBr_eq (w : ByteArray) (o : USize)
     (hf : o.toNat + 8 ≤ w.size) (hz : w.size < packWordsLimit)
@@ -510,7 +508,7 @@ local macro "arm_sup" hOp:ident hchk:ident hp:ident thm:ident : tactic =>
 
 private def isValidPackOp (op : UInt8) : Bool :=
   op.toNat < 127 || op == 128 || op == 129 || op == 130 ||
-    (136 ≤ op.toNat && op.toNat ≤ 142) || op == 255
+    (136 ≤ op.toNat && op.toNat ≤ 155) || op == 255
 
 private theorem superDescOfOp?_none_of_invalid {op : UInt8} (h : isValidPackOp op = false) :
     superDescOfOp? op = none := by
@@ -532,7 +530,7 @@ private theorem invalid_op_absurd {P : Prog} {pp : PackedProg}
     · rfl
     · rfl
     · rfl
-    · simp [hlo, hhi]
+    · simp [hlo, (by omega : op.toNat ≤ 155)]
     · rfl
   rw [hinv] at hvalid; cases hvalid
 
@@ -725,6 +723,22 @@ private theorem stepPackedOp_sound (P : Prog) (pp : PackedProg)
   | op140 => arm_op hOp hm hpcB hdecBase packArm140 dec_op140 140
   | op141 => arm_op hOp hm hpcB hdecBase packArm141 dec_op141 141
   | op142 => arm_op hOp hm hpcB hdecBase packArm142 dec_op142 142
+  | op143 =>
+    have hB := PackOp.byte_eq hOp
+    dsimp only [stepPackedOp]
+    exact execSup143_sound hchk rfl rfl hp _ hB
+  | op144 => arm_sup hOp hchk hp execSup144_sound
+  | op145 => arm_sup hOp hchk hp execSup145_sound
+  | op146 => arm_sup hOp hchk hp execSup146_sound
+  | op147 => arm_sup hOp hchk hp execSup147_sound
+  | op148 => arm_sup hOp hchk hp execSup148_sound
+  | op149 => arm_sup hOp hchk hp execSup149_sound
+  | op150 => arm_sup hOp hchk hp execSup150_sound
+  | op151 => arm_sup hOp hchk hp execSup151_sound
+  | op152 => arm_sup hOp hchk hp execSup152_sound
+  | op153 => arm_sup hOp hchk hp execSup153_sound
+  | op154 => arm_sup hOp hchk hp execSup154_sound
+  | op155 => arm_sup hOp hchk hp execSup155_sound
   | op255 =>
     have hOp := PackOp.byte_eq hOp; dsimp only [stepPackedOp, PackStepOutSpec]
     exact ⟨hf, Or.inr (Or.inr (Or.inr hOp))⟩

@@ -1903,7 +1903,15 @@ public def packProg (P : Prog) : PackedProg := Id.run do
           if tag != 0 then
             match superTable[tag - 1]? with
             | some desc =>
-              if desc.skipDead == 0 then
+              let tailOk : Bool :=
+                match desc.shape with
+                | .pair _ k2 =>
+                  pc + 1 < P.code.size && w[(pc + 1) * 8]! == k2.opcode
+                | .triple _ k2 k3 =>
+                  pc + 2 < P.code.size &&
+                    w[(pc + 1) * 8]! == k2.opcode && w[(pc + 2) * 8]! == k3.opcode
+              if !tailOk then pure ()
+              else if desc.skipDead == 0 then
                 w := w.set! (pc * 8) desc.op
               else
                 let liveOpt : Option (Array (Array UInt64)) :=
