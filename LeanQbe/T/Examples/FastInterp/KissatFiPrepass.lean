@@ -111,9 +111,10 @@ preserving `base` order so `planFor` finds the merged callee list on the first m
 /-- Additional FastInterp-tuned inlining edges atop `fullPlan` (leaving `FullInlPolicy` and
 `Kissat/Src` untouched). Keeps `kitten_propagate` out-of-line so its `op 130`
 `indirectScan.link32U8` and `u32U8` kernels fire, keeps `f64u_round_pack` un-inlined to preserve
-the `Pack64Float64` canonical call closures for `f64u_add` and `f64u_mul`, and lists
+the `Pack64Float64` canonical call closures for `f64u_add` and `f64u_mul`, lists
 `kitten_assign` / `kitten_analyze_clause` on both `kitten_analyze` and `kitten_solve` for
-single-pass callee-first `inlineFnsPlan`. -/
+single-pass callee-first `inlineFnsPlan`, and adds kernel-preserving search, Kitten, Vivify,
+Forward, Congruence, and watch-push call edges (`op 130` unchanged at `172`). -/
 @[expose] public def kissatFiExtraPlan : InlPlan :=
   [ ("f64u_from_u64", ["f64u_msb64"])
   , ("kissat_backtrack_without_updating_phases", ["kissat_push_heap"])
@@ -125,8 +126,38 @@ single-pass callee-first `inlineFnsPlan`. -/
   , ("kissat_shrink_lower_literal", ["kissat_minimize_mark"])
   , ("kissat_shrink_block", ["kissat_minimize_mark", "kissat_shrink_lower_literal"])
   , ("kissat_shrink_and_minimize_impl", ["kissat_minimize_mark"])
-  , ("kitten_analyze", ["kitten_move_to_front", "kitten_assign", "kitten_analyze_clause"])
+  , ("kitten_analyze",
+      ["kitten_move_to_front", "kitten_assign", "kitten_analyze_clause", "kitten_watch_clause"])
   , ("kitten_solve", ["kitten_analyze", "kitten_assign", "kitten_analyze_clause"])
+  , ("kitten_add_clause", ["kitten_watch_clause"])
+  , ("kissat_learn_clause", ["kissat_backtrack_after_conflict"])
+  , ("kissat_one_literal_on_conflict_level", ["kissat_backtrack_after_conflict"])
+  , ("kissat_next_random_decision_level", ["kissat_mode_state_init"])
+  , ("kissat_swap_averages", ["kissat_mode_state_init"])
+  , ("kissat_analyze_core", ["kissat_reset_analyzed"])
+  , ("kissat_restore_bump_analyzed_mode", ["kissat_reset_analyzed"])
+  , ("kissat_new_binary_clause_impl", ["kissat_mark_added_literal", "kissat_push_watch"])
+  , ("kissat_activate_literal", ["kissat_mark_added_literal"])
+  , ("kissat_bve_commit_resolvents", ["kissat_mark_added_literal"])
+  , ("kissat_forward_check_clause",
+      ["kissat_mark_added_literal", "kissat_forward_mark_removed_clause"])
+  , ("kissat_forward_scan_literal", ["kissat_forward_mark_removed_clause"])
+  , ("kissat_congruence_eval_gate", ["kissat_congruence_ht_remove"])
+  , ("kissat_congruence", ["kissat_push_watch"])
+  , ("kissat_enter_dense_mode_opts", ["kissat_push_watch"])
+  , ("kissat_cong_restore_bins", ["kissat_push_watch"])
+  , ("kissat_factor_connect_clauses", ["kissat_push_watch"])
+  , ("kissat_flush_delayed_slow", ["kissat_push_watch"])
+  , ("kissat_congruence_extract_ites", ["kissat_push_watch"])
+  , ("kissat_sweep_add_cone", ["kissat_sweep_add_imported_clause"])
+  , ("kissat_eliminate_variable_score", ["f64s_add"])
+  , ("kissat_switch_search_mode", ["kissat_push_heap"])
+  , ("kissat_vivify_finish", ["kissat_vivify_reestablish", "kissat_mark_added_literal"])
+  , ("kissat_vivify_commit", ["kissat_mark_added_literal"])
+  , ("kissat_binary_on_the_fly_strengthen", ["kissat_mark_added_literal"])
+  , ("kissat_large_on_the_fly_strengthen", ["kissat_mark_added_literal"])
+  , ("kissat_sweep_substitute_arena",
+      ["kissat_mark_added_literal", "kissat_forward_mark_removed_clause"])
   ]
 
 /-- Merged FastInterp-only `InlPlan` for `kissatFiMod`: strips `"f64u_add"` from `fullPlan` so
