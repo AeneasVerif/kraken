@@ -64,7 +64,7 @@ theorem rb64_emitArgsTo_length (depth dstBase : Nat) :
     (QbeToRB64.emitArgsTo depth dstBase args).length = ts.length
   | [], () => rfl
   | _ :: _, (_, as) => by
-    simp only [QbeToRB64.emitArgsTo, List.length_cons]
+    dsimp only [QbeToRB64.emitArgsTo, List.length_cons]
     rw [rb64_emitArgsTo_length depth (dstBase + 1) as]
 
 private theorem emitSextFixed_length (tmp src : Slot) (w : Nat) :
@@ -196,11 +196,13 @@ private theorem emitSignedDiv_length (depth n : Nat) (a b : Arg K (.bits n))
   | none =>
     simp only [List.length_append, List.length_cons, List.length_nil, rb64_materializeArg_length]
 
-private theorem emitOp_length_aux (depth : Nat) :
-    {ts : List Ty} → (op : Op K ts) →
-    (QbeToRB64.emitOp depth op).length = (QbeToRB64.emitOp 0 op).length
-  | _, ⟨.copy _, (_, ())⟩ => rfl
-  | _, ⟨.add t, (a, b, ())⟩ => by
+theorem rb64_emitOp_length (depth : Nat) {ts : List Ty} (op : Op K ts) :
+    (QbeToRB64.emitOp depth op).length = QbeToRB64.sizeOp op := by
+  rcases op with ⟨c, args⟩
+  cases c with
+  | copy _ => rcases args with ⟨_, ⟨⟩⟩; rfl
+  | add t =>
+    rcases args with ⟨a, b, ⟨⟩⟩
     cases t with
     | bool => exact (emitBinComm_length depth a b _ _).trans (emitBinComm_length 0 a b _ _).symm
     | bits n =>
@@ -211,7 +213,8 @@ private theorem emitOp_length_aux (depth : Nat) :
       split; · exact (emitBinComm_length depth a b _ _).trans (emitBinComm_length 0 a b _ _).symm
       simp only [List.length_append, List.length_singleton, emitBinComm_length]
     | float _ | pair _ _ => rfl
-  | _, ⟨.sub t, (a, b, ())⟩ => by
+  | sub t =>
+    rcases args with ⟨a, b, ⟨⟩⟩
     cases t with
     | bool => exact (emitBinComm_length depth a b _ _).trans (emitBinComm_length 0 a b _ _).symm
     | bits n =>
@@ -222,7 +225,8 @@ private theorem emitOp_length_aux (depth : Nat) :
       split; · exact emitSubW_length depth a b true
       simp only [List.length_append, List.length_singleton, emitSubW_length]
     | float _ | pair _ _ => rfl
-  | _, ⟨.mul t, (a, b, ())⟩ => by
+  | mul t =>
+    rcases args with ⟨a, b, ⟨⟩⟩
     cases t with
     | bool => exact (emitBinComm_length depth a b _ _).trans (emitBinComm_length 0 a b _ _).symm
     | bits n =>
@@ -233,7 +237,8 @@ private theorem emitOp_length_aux (depth : Nat) :
       split; · exact (emitBinNoImm_length depth a b _).trans (emitBinNoImm_length 0 a b _).symm
       simp only [List.length_append, List.length_singleton, emitBinNoImm_length]
     | float _ | pair _ _ => rfl
-  | _, ⟨.neg t, (a, ())⟩ => by
+  | neg t =>
+    rcases args with ⟨a, ⟨⟩⟩
     cases t with
     | bool => rfl
     | bits n =>
@@ -242,12 +247,14 @@ private theorem emitOp_length_aux (depth : Nat) :
       split; · rfl
       simp only [List.length_append, emitUnary_length, emitMaskTo_length]
     | float _ | pair _ _ => rfl
-  | _, ⟨.and t, (a, b, ())⟩ | _, ⟨.or t, (a, b, ())⟩ | _, ⟨.xor t, (a, b, ())⟩ => by
+  | and t | or t | xor t =>
+    rcases args with ⟨a, b, ⟨⟩⟩
     cases t with
     | bool | bits _ =>
       exact (emitBinComm_length depth a b _ _).trans (emitBinComm_length 0 a b _ _).symm
     | float _ | pair _ _ => rfl
-  | _, ⟨.not t, (a, ())⟩ => by
+  | not t =>
+    rcases args with ⟨a, ⟨⟩⟩
     cases t with
     | bool => cases a <;> rfl
     | bits n =>
@@ -256,7 +263,8 @@ private theorem emitOp_length_aux (depth : Nat) :
       split; · rfl
       split <;> exact (emitUnary_length depth a _).trans (emitUnary_length 0 a _).symm
     | float _ | pair _ _ => rfl
-  | _, ⟨.shl t, (a, b, ())⟩ | _, ⟨.lshr t, (a, b, ())⟩ => by
+  | shl t | lshr t =>
+    rcases args with ⟨a, b, ⟨⟩⟩
     cases t with
     | bool => rfl
     | bits n =>
@@ -271,7 +279,8 @@ private theorem emitOp_length_aux (depth : Nat) :
         simp only [List.length_append, List.length_cons, List.length_nil,
           rb64_materializeArg_length]
     | float _ | pair _ _ => rfl
-  | _, ⟨.ashr t, (a, b, ())⟩ => by
+  | ashr t =>
+    rcases args with ⟨a, b, ⟨⟩⟩
     cases t with
     | bool => rfl
     | bits n =>
@@ -286,7 +295,8 @@ private theorem emitOp_length_aux (depth : Nat) :
         simp only [List.length_append, List.length_cons, List.length_nil,
           rb64_materializeArg_length]
     | float _ | pair _ _ => rfl
-  | _, ⟨.rotl t, (a, b, ())⟩ | _, ⟨.rotr t, (a, b, ())⟩ => by
+  | rotl t | rotr t =>
+    rcases args with ⟨a, b, ⟨⟩⟩
     cases t with
     | bool => rfl
     | bits n =>
@@ -310,7 +320,8 @@ private theorem emitOp_length_aux (depth : Nat) :
           simp only [List.length_append, List.length_cons, List.length_nil,
             rb64_materializeArg_length]
     | float _ | pair _ _ => rfl
-  | _, ⟨.bswap t, (a, ())⟩ => by
+  | bswap t =>
+    rcases args with ⟨a, ⟨⟩⟩
     cases t with
     | bits n =>
       change List.length
@@ -321,31 +332,33 @@ private theorem emitOp_length_aux (depth : Nat) :
       split; · rfl
       split <;> exact (emitUnary_length depth a _).trans (emitUnary_length 0 a _).symm
     | bool | float _ | pair _ _ => rfl
-  | _, ⟨.clz n, (a, ())⟩ => by
+  | clz n | ctz n =>
+    rcases args with ⟨a, ⟨⟩⟩
     change List.length (if n == 0 then _ else if n == 64 then _ else _) =
       List.length (if n == 0 then _ else if n == 64 then _ else _)
     split; · rfl
     split <;> exact (emitUnary_length depth a _).trans (emitUnary_length 0 a _).symm
-  | _, ⟨.ctz n, (a, ())⟩ => by
-    change List.length (if n == 0 then _ else if n == 64 then _ else _) =
-      List.length (if n == 0 then _ else if n == 64 then _ else _)
-    split; · rfl
-    split <;> exact (emitUnary_length depth a _).trans (emitUnary_length 0 a _).symm
-  | _, ⟨.popcnt n, (a, ())⟩ => by
+  | popcnt n =>
+    rcases args with ⟨a, ⟨⟩⟩
     change List.length (if n == 0 then _ else _) = List.length (if n == 0 then _ else _)
     split; · rfl
     exact (emitUnary_length depth a _).trans (emitUnary_length 0 a _).symm
-  | _, ⟨.cmp o t _ rfl, (a, b, ())⟩ => by
+  | cmp o t _ hc =>
+    cases hc
+    rcases args with ⟨a, b, ⟨⟩⟩
     cases t with
     | bool => exact emitCmp_length depth o 1 a b
     | bits n => exact emitCmp_length depth o n a b
     | float _ | pair _ _ => rfl
-  | _, ⟨.select t, (c, a, b, ())⟩ => by
+  | select t =>
+    rcases args with ⟨c, a, b, ⟨⟩⟩
     cases t <;> cases c <;> cases a <;> cases b <;> rfl
-  | _, ⟨.zext m n, (a, ())⟩ => by
+  | zext m n =>
+    rcases args with ⟨_, ⟨⟩⟩
     change List.length (if m ≤ n then _ else _) = List.length (if m ≤ n then _ else _)
     split <;> rfl
-  | _, ⟨.sext m n, (a, ())⟩ => by
+  | sext m n =>
+    rcases args with ⟨a, ⟨⟩⟩
     change List.length (if !(m ≤ n) then _ else if m == 0 then _ else if m == n then _ else _) =
       List.length (if !(m ≤ n) then _ else if m == 0 then _ else if m == n then _ else _)
     split; · rfl
@@ -353,7 +366,8 @@ private theorem emitOp_length_aux (depth : Nat) :
     split; · rfl
     simp only [List.length_append, rb64_materializeArg_length, emitSextFixed_length,
       emitMaskTo_length]
-  | _, ⟨.trunc m n, (a, ())⟩ => by
+  | trunc m n =>
+    rcases args with ⟨a, ⟨⟩⟩
     change List.length (if !(n ≤ m) then _ else if n == 0 then _ else if n == m || n == 64 then _
         else if n == 32 then _ else _) =
       List.length (if !(n ≤ m) then _ else if n == 0 then _ else if n == m || n == 64 then _
@@ -362,17 +376,20 @@ private theorem emitOp_length_aux (depth : Nat) :
     split; · rfl
     split; · rfl
     split <;> exact (emitUnary_length depth a _).trans (emitUnary_length 0 a _).symm
-  | _, ⟨.ofBool n, (_, ())⟩ => by
+  | ofBool n =>
+    rcases args with ⟨_, ⟨⟩⟩
     change List.length (if n == 0 then _ else _) = List.length (if n == 0 then _ else _)
     split <;> rfl
-  | _, ⟨.addc n, (a, b, c, ())⟩ => by
+  | addc n =>
+    rcases args with ⟨a, b, c, ⟨⟩⟩
     change List.length (if n == 64 then _ else if n == 0 then _ else _) =
       List.length (if n == 64 then _ else if n == 0 then _ else _)
     split; · exact (emitTern2_length depth a b c _).trans (emitTern2_length 0 a b c _).symm
     split <;>
       simp only [List.length_append, List.length_cons, List.length_nil,
         rb64_materializeArg_length]
-  | _, ⟨.subb n, (a, b, c, ())⟩ => by
+  | subb n =>
+    rcases args with ⟨a, b, c, ⟨⟩⟩
     change List.length (if n == 64 then _ else if n == 0 then _ else _) =
       List.length (if n == 64 then _ else if n == 0 then _ else _)
     split; · exact (emitTern2_length depth a b c _).trans (emitTern2_length 0 a b c _).symm
@@ -380,7 +397,8 @@ private theorem emitOp_length_aux (depth : Nat) :
     · simp only [List.length_append, List.length_cons, List.length_nil,
         rb64_materializeArg_length]
     · simp only [List.length_append, List.length_singleton, emitTern2_length]
-  | _, ⟨.umulw n, (a, b, ())⟩ => by
+  | umulw n =>
+    rcases args with ⟨a, b, ⟨⟩⟩
     change List.length (if n == 0 then _ else if n == 64 then _ else if n == 32 then _ else
         if n < 32 then _ else _) =
       List.length (if n == 0 then _ else if n == 64 then _ else if n == 32 then _ else
@@ -393,39 +411,30 @@ private theorem emitOp_length_aux (depth : Nat) :
     · split <;>
         simp only [List.length_append, List.length_cons, List.length_nil,
           rb64_materializeArg_length]
-  | _, ⟨.smulw n, (a, b, ())⟩ => by
+  | smulw n =>
+    rcases args with ⟨a, b, ⟨⟩⟩
     change List.length (if n == 0 then _ else _) = List.length (if n == 0 then _ else _)
     split; · rfl
     simp only [List.length_append, List.length_cons, List.length_nil,
       rb64_materializeArg_length, emitSextFixed_length]
     split <;> rfl
-  | _, ⟨.udiv n, (a, b, ())⟩ | _, ⟨.urem n, (a, b, ())⟩ | _, ⟨.udiv0 n, (a, b, ())⟩ => by
+  | udiv n | urem n | udiv0 n =>
+    rcases args with ⟨a, b, ⟨⟩⟩
     change List.length (if n == 0 then _ else _) = List.length (if n == 0 then _ else _)
     split; · rfl
     exact (emitBinNoImm_length depth a b _).trans (emitBinNoImm_length 0 a b _).symm
-  | _, ⟨.sdiv n, (a, b, ())⟩ | _, ⟨.srem n, (a, b, ())⟩ | _, ⟨.sdiv0 n, (a, b, ())⟩ => by
+  | sdiv n | srem n | sdiv0 n =>
+    rcases args with ⟨a, b, ⟨⟩⟩
     change List.length (if n == 0 then _ else _) = List.length (if n == 0 then _ else _)
     split; · rfl
     exact emitSignedDiv_length depth n a b _
-  | _, ⟨.bitcast _ _ _, (_, ())⟩ => rfl
-  | _, ⟨.prefetch _, _⟩ => rfl
-  | _, ⟨.blend t _ h, _⟩ => by cases h; cases t <;> rfl
-  | _, ⟨.mkpair t u, _⟩ | _, ⟨.unpair t u, _⟩ => by cases t <;> cases u <;> rfl
-  | _, ⟨.ternlog t _, _⟩
-  | _, ⟨.shufd t _, _⟩ | _, ⟨.shufb t, _⟩ | _, ⟨.alignr t _, _⟩ | _, ⟨.blendw t _, _⟩
-  | _, ⟨.fadd t, _⟩ | _, ⟨.fsub t, _⟩ | _, ⟨.fmul t, _⟩ | _, ⟨.fdiv t, _⟩
-  | _, ⟨.ffma t, _⟩ | _, ⟨.fsqrt t, _⟩ | _, ⟨.fneg t, _⟩ | _, ⟨.fabs t, _⟩
-  | _, ⟨.fcmp _ t _ _, _⟩ => by cases t <;> rfl
-  | _, ⟨.fshl _, _⟩ | _, ⟨.fshr _, _⟩
-  | _, ⟨.cls _, _⟩ | _, ⟨.rbit _, _⟩
-  | _, ⟨.sha256rnds2, _⟩ | _, ⟨.sha256msg1, _⟩ | _, ⟨.sha256msg2, _⟩
-  | _, ⟨.fptoui _ _, _⟩ | _, ⟨.fptosi _ _, _⟩
-  | _, ⟨.uitofp _ _, _⟩ | _, ⟨.sitofp _ _, _⟩ | _, ⟨.fcvt _ _, _⟩
-  | _, ⟨.urem0 _, _⟩ | _, ⟨.srem0 _, _⟩ => rfl
-
-theorem rb64_emitOp_length (depth : Nat) {ts : List Ty} (op : Op K ts) :
-    (QbeToRB64.emitOp depth op).length = QbeToRB64.sizeOp op :=
-  emitOp_length_aux depth op
+  | bitcast _ _ _ => rcases args with ⟨_, ⟨⟩⟩; rfl
+  | blend t _ h => cases h; cases t <;> rfl
+  | mkpair t u | unpair t u => cases t <;> cases u <;> rfl
+  | ternlog t _ | shufd t _ | shufb t | alignr t _ | blendw t _
+  | fadd t | fsub t | fmul t | fdiv t | ffma t | fsqrt t | fneg t | fabs t
+  | fcmp _ t _ _ => cases t <;> rfl
+  | _ => rfl
 
 theorem rb64_emitLoad_length (depth : Nat) (t : Ty) (a : Arg K i64) :
     (QbeToRB64.emitLoad depth t a).length = QbeToRB64.sizeLoad t a := by
@@ -466,11 +475,11 @@ theorem rb64_emitRet_length (depth : Nat) :
   | [], () => rfl
   | [_], (.var _, ()) => rfl
   | [_], (.imm _, ()) => by
-    simp only [QbeToRB64.emitRet, sizeRet, List.length_append, List.length_singleton,
-      rb64_emitArgsTo_length]
+    dsimp only [QbeToRB64.emitRet, sizeRet]
+    simp only [List.length_append, List.length_singleton, rb64_emitArgsTo_length]
   | _ :: _ :: _, vs => by
-    simp only [QbeToRB64.emitRet, sizeRet, List.length_append, List.length_singleton,
-      rb64_emitArgsTo_length]
+    dsimp only [QbeToRB64.emitRet, sizeRet]
+    simp only [List.length_append, List.length_singleton, rb64_emitArgsTo_length]
 
 theorem rb64_emitJumpMoves_length (depth dstBase tgtPc : Nat) {ts : List Ty}
     (args : Tup (Arg K) ts) :
@@ -510,7 +519,7 @@ theorem rb64_collectGroupLbls_map_savedDepth {rs : List Ty} (dctx' : DepthCtx) (
 theorem rb64_collectGroupLbls_length {rs : List Ty} (dctx' : DepthCtx) (savedDepth : Nat) :
     {sig : List (List Ty)} → (bodies : TBlocks rs sig) → (pc : Nat) → (acc : List LblInfo) →
     (QbeToRB64.collectGroupLbls dctx' savedDepth bodies pc acc).length = sig.length + acc.length
-  | _, .nil, _, acc => by simp [QbeToRB64.collectGroupLbls]
+  | _, .nil, _, acc => (Nat.zero_add acc.length).symm
   | _, .cons _ bs, pc, acc => by
     dsimp only [QbeToRB64.collectGroupLbls]
     rw [rb64_collectGroupLbls_length dctx' savedDepth bs _ _]
@@ -593,11 +602,11 @@ theorem rb64_size_pos (dctx : DepthCtx) {rs : List Ty} :
   | .jump j args => by
     dsimp only [QbeToRB64.size]
     cases listNatGet? dctx.lbls j with
-    | none => simp
+    | none => exact Nat.zero_lt_one
     | some sd => exact sizeJumpMoves_pos dctx.depth sd args
   | .ret vs => sizeRet_pos vs
-  | .exit _ _ => by simp [QbeToRB64.size]
-  | .hlt => by simp [QbeToRB64.size]
+  | .exit _ _ => Nat.zero_lt_one
+  | .hlt => Nat.zero_lt_one
   | .group (sig := sig) _ k => by
     dsimp only [QbeToRB64.size]
     have := rb64_size_pos
@@ -801,178 +810,104 @@ theorem rb64CodeSliceAt_blocks_lookup {R : RB64.Prog} {rs : List Ty} (ctx' : Ctx
   | _, _, .udiv0 _ | _, _, .cmp _ _ _ _ => depth + 2
   | _, _, _ => depth + 1
 
-private theorem opReqSlots_eq_norm_arith (depth : Nat) {as ts : List Ty} (c : OpCode as ts)
-    (args : Tup (Arg K) as)
-    (h : match as, ts, c with
-      | _, _, .copy _ | _, _, .add _ | _, _, .sub _ | _, _, .mul _ | _, _, .neg _
-      | _, _, .and _ | _, _, .or _ | _, _, .xor _ | _, _, .not _
-      | _, _, .shl _ | _, _, .lshr _ | _, _, .ashr _ | _, _, .rotl _ | _, _, .rotr _
-      | _, _, .bswap _ => True
-      | _, _, _ => False) :
-    QbeToRB64.opReqSlots depth ⟨c, args⟩ = opReqSlotsNorm depth c := by
-  cases c with
-  | copy t | add t | sub t | mul t | neg t | and t | or t | xor t | not t
-  | shl t | lshr t | ashr t | rotl t | rotr t | bswap t =>
-    cases t with
-    | bits n =>
-      unfold QbeToRB64.opReqSlots QbeToRB64.opReqSlots.match_1
-      dsimp only [QbeToRB64.emitOp._sparseCasesOn_6, QbeToRB64.opReqSlots._sparseCasesOn_1]
-      split
-      · next he => subst he; rfl
-      · rfl
-    | bool | float _ | pair _ _ => rfl
-  | _ => exact False.elim h
+private theorem bind_bits_dite {n : Nat} (hn : n ≠ 64)
+    {t : (tail ts : List Ty) → n = 64 → OpCode (.bits n :: tail) ts →
+      Tup (Arg K) (.bits n :: tail) → Nat}
+    {e : (tail ts : List Ty) → ¬n = 64 → OpCode (.bits n :: tail) ts →
+      Tup (Arg K) (.bits n :: tail) → Nat}
+    {rhs : (tail ts : List Ty) → OpCode (.bits n :: tail) ts → Nat}
+    (k : let F : {tail ts : List Ty} → OpCode (.bits n :: tail) ts →
+        Tup (Arg K) (.bits n :: tail) → Nat := fun {tail ts} c args => e tail ts hn c args;
+      ∀ {tail ts : List Ty} (c : OpCode (.bits n :: tail) ts)
+        (args : Tup (Arg K) (.bits n :: tail)), rhs tail ts c = F c args) :
+    ∀ ⦃tail ts : List Ty⦄ (c : OpCode (.bits n :: tail) ts)
+      (args : Tup (Arg K) (.bits n :: tail)),
+      dite (n = 64) (fun h => t tail ts h c args) (fun h => e tail ts h c args) =
+        rhs tail ts c := by
+  intro tail ts c args
+  rw [dite_eq_right_of_eq_false (eq_false hn)]
+  exact (k c args).symm
 
-private theorem opReqSlots_eq_norm_nat1 (depth : Nat) {as ts : List Ty} (c : OpCode as ts)
-    (args : Tup (Arg K) as)
-    (h : match as, ts, c with
-      | _, _, .clz _ | _, _, .ctz _ | _, _, .popcnt _ | _, _, .zext _ _ | _, _, .sext _ _
-      | _, _, .trunc _ _ | _, _, .addc _ | _, _, .subb _ | _, _, .umulw _ => True
-      | _, _, _ => False) :
+private theorem opReqSlots_eq_of_bits_cons_ne64 (depth n : Nat) (hn : n ≠ 64) :
+    ∀ ⦃tail ts : List Ty⦄ (c : OpCode (.bits n :: tail) ts)
+      (args : Tup (Arg K) (.bits n :: tail)),
     QbeToRB64.opReqSlots depth ⟨c, args⟩ = opReqSlotsNorm depth c := by
+  intro tail ts c args
+  delta QbeToRB64.opReqSlots
+  unfold QbeToRB64.opReqSlots.match_1
+  delta Op.casesOn QbeToRB64.emitOp._sparseCasesOn_6 QbeToRB64.opReqSlots._sparseCasesOn_1
+  revert tail ts c args
+  apply bind_bits_dite hn
+  intro F tail ts c args
   cases c with
-  | clz n | ctz n | popcnt n | zext n _ | sext n _ | trunc n _
-  | addc n | subb n | umulw n =>
-    unfold QbeToRB64.opReqSlots QbeToRB64.opReqSlots.match_1
-    dsimp only [QbeToRB64.emitOp._sparseCasesOn_6, QbeToRB64.opReqSlots._sparseCasesOn_1]
-    split
-    · next he => subst he; rfl
-    · rfl
-  | _ => exact False.elim h
+  | prefetch _ => exact absurd rfl hn
+  | cmp _ _ _ hc | fcmp _ _ _ hc => cases hc; rfl
+  | blend t _ _ => cases t <;> rfl
+  | mkpair _ u => cases u <;> rfl
+  | _ => rfl
 
-private theorem opReqSlots_eq_norm_nat2 (depth : Nat) {as ts : List Ty} (c : OpCode as ts)
-    (args : Tup (Arg K) as)
-    (h : match as, ts, c with
-      | _, _, .smulw _ | _, _, .udiv _ | _, _, .sdiv _ | _, _, .urem _ | _, _, .srem _
-      | _, _, .udiv0 _ | _, _, .sdiv0 _ | _, _, .urem0 _ | _, _, .srem0 _ => True
-      | _, _, _ => False) :
+private theorem opReqSlots_eq_of_bits_cons (depth : Nat) {n : Nat} {tail ts : List Ty}
+    (c : OpCode (.bits n :: tail) ts) (args : Tup (Arg K) (.bits n :: tail)) :
     QbeToRB64.opReqSlots depth ⟨c, args⟩ = opReqSlotsNorm depth c := by
-  cases c with
-  | smulw n | udiv n | sdiv n | urem n | srem n
-  | udiv0 n | sdiv0 n | urem0 n | srem0 n =>
-    unfold QbeToRB64.opReqSlots QbeToRB64.opReqSlots.match_1
-    dsimp only [QbeToRB64.emitOp._sparseCasesOn_6, QbeToRB64.opReqSlots._sparseCasesOn_1]
-    split
-    · next he => subst he; rfl
-    · rfl
-  | _ => exact False.elim h
-
-private theorem opReqSlots_eq_norm_misc (depth : Nat) {as ts : List Ty} (c : OpCode as ts)
-    (args : Tup (Arg K) as)
-    (h : match as, ts, c with
-      | _, _, .cmp _ _ _ _ | _, _, .bitcast _ _ _ | _, _, .mkpair _ _
-      | _, _, .fshl _ | _, _, .fshr _ | _, _, .cls _ | _, _, .rbit _
-      | _, _, .uitofp _ _ | _, _, .sitofp _ _ => True
-      | _, _, _ => False) :
-    QbeToRB64.opReqSlots depth ⟨c, args⟩ = opReqSlotsNorm depth c := by
-  cases c with
-  | cmp _ t _ hc =>
-    cases hc
-    cases t with
-    | bits n =>
-      unfold QbeToRB64.opReqSlots QbeToRB64.opReqSlots.match_1
-      dsimp only [QbeToRB64.emitOp._sparseCasesOn_6, QbeToRB64.opReqSlots._sparseCasesOn_1]
-      split
-      · next he => subst he; rfl
-      · rfl
-    | bool | float _ | pair _ _ => rfl
-  | bitcast t _ _ =>
-    cases t with
-    | bits n =>
-      unfold QbeToRB64.opReqSlots QbeToRB64.opReqSlots.match_1
-      dsimp only [QbeToRB64.emitOp._sparseCasesOn_6, QbeToRB64.opReqSlots._sparseCasesOn_1]
-      split
-      · next he => subst he; rfl
-      · rfl
-    | bool | float _ | pair _ _ => rfl
-  | mkpair t u =>
-    cases t with
-    | bits n =>
-      cases u <;> (
-        unfold QbeToRB64.opReqSlots QbeToRB64.opReqSlots.match_1
-        dsimp only [QbeToRB64.emitOp._sparseCasesOn_6, QbeToRB64.opReqSlots._sparseCasesOn_1]
-        split
-        · next he => subst he; rfl
-        · rfl)
-    | bool | float _ | pair _ _ => rfl
-  | fshl n | fshr n | cls n | rbit n | uitofp n _ | sitofp n _ =>
-    unfold QbeToRB64.opReqSlots QbeToRB64.opReqSlots.match_1
-    dsimp only [QbeToRB64.emitOp._sparseCasesOn_6, QbeToRB64.opReqSlots._sparseCasesOn_1]
-    split
-    · next he => subst he; rfl
-    · rfl
-  | _ => exact False.elim h
-
-private theorem opReqSlots_eq_norm_fpVec (depth : Nat) {as ts : List Ty} (c : OpCode as ts)
-    (args : Tup (Arg K) as)
-    (h : match as, ts, c with
-      | _, _, .ternlog _ _ | _, _, .shufd _ _ | _, _, .shufb _ | _, _, .alignr _ _
-      | _, _, .blendw _ _ | _, _, .fadd _ | _, _, .fsub _ | _, _, .fmul _ | _, _, .fdiv _
-      | _, _, .ffma _ | _, _, .fsqrt _ | _, _, .fneg _ | _, _, .fabs _
-      | _, _, .fcmp _ _ _ _ => True
-      | _, _, _ => False) :
-    QbeToRB64.opReqSlots depth ⟨c, args⟩ = opReqSlotsNorm depth c := by
-  cases c with
-  | ternlog t _ | shufd t _ | shufb t | alignr t _ | blendw t _
-  | fadd t | fsub t | fmul t | fdiv t | ffma t | fsqrt t | fneg t | fabs t =>
-    cases t with
-    | bits n =>
-      unfold QbeToRB64.opReqSlots QbeToRB64.opReqSlots.match_1
-      dsimp only [QbeToRB64.emitOp._sparseCasesOn_6, QbeToRB64.opReqSlots._sparseCasesOn_1]
-      split
-      · next he => subst he; rfl
-      · rfl
-    | bool | float _ | pair _ _ => rfl
-  | fcmp _ t _ hc =>
-    cases hc
-    cases t with
-    | bits n =>
-      unfold QbeToRB64.opReqSlots QbeToRB64.opReqSlots.match_1
-      dsimp only [QbeToRB64.emitOp._sparseCasesOn_6, QbeToRB64.opReqSlots._sparseCasesOn_1]
-      split
-      · next he => subst he; rfl
-      · rfl
-    | bool | float _ | pair _ _ => rfl
-  | _ => exact False.elim h
+  by_cases hn : n = 64
+  · subst hn
+    cases c with
+    | cmp _ _ _ hc | fcmp _ _ _ hc => cases hc; rfl
+    | blend t _ _ => cases t <;> rfl
+    | mkpair _ u => cases u <;> rfl
+    | _ => rfl
+  · exact opReqSlots_eq_of_bits_cons_ne64 depth n hn c args
 
 theorem opReqSlots_eq_norm (depth : Nat) {ts : List Ty} (op : Op K ts) :
     QbeToRB64.opReqSlots depth op = opReqSlotsNorm depth op.code := by
   rcases op with ⟨c, args⟩
   cases c with
-  | copy _ | add _ | sub _ | mul _ | neg _ | and _ | or _ | xor _ | not _
-  | shl _ | lshr _ | ashr _ | rotl _ | rotr _ | bswap _ =>
-    exact opReqSlots_eq_norm_arith depth _ args trivial
   | clz _ | ctz _ | popcnt _ | zext _ _ | sext _ _ | trunc _ _
-  | addc _ | subb _ | umulw _ =>
-    exact opReqSlots_eq_norm_nat1 depth _ args trivial
-  | smulw _ | udiv _ | sdiv _ | urem _ | srem _
-  | udiv0 _ | sdiv0 _ | urem0 _ | srem0 _ =>
-    exact opReqSlots_eq_norm_nat2 depth _ args trivial
-  | cmp _ _ _ _ | bitcast _ _ _ | mkpair _ _
+  | addc _ | subb _ | umulw _ | smulw _ | udiv _ | sdiv _ | urem _ | srem _
+  | udiv0 _ | sdiv0 _ | urem0 _ | srem0 _ | prefetch _
   | fshl _ | fshr _ | cls _ | rbit _ | uitofp _ _ | sitofp _ _ =>
-    exact opReqSlots_eq_norm_misc depth _ args trivial
-  | ternlog _ _ | shufd _ _ | shufb _ | alignr _ _ | blendw _ _
-  | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _
-  | fcmp _ _ _ _ =>
-    exact opReqSlots_eq_norm_fpVec depth _ args trivial
+    exact opReqSlots_eq_of_bits_cons depth _ args
+  | copy t | add t | sub t | mul t | neg t | and t | or t | xor t | not t
+  | shl t | lshr t | ashr t | rotl t | rotr t | bswap t | bitcast t _ _
+  | ternlog t _ | shufd t _ | shufb t | alignr t _ | blendw t _
+  | fadd t | fsub t | fmul t | fdiv t | ffma t | fsqrt t | fneg t | fabs t =>
+    cases t with
+    | bits _ => exact opReqSlots_eq_of_bits_cons depth _ args
+    | _ => rfl
+  | cmp _ t _ hc | fcmp _ t _ hc =>
+    cases hc
+    cases t with
+    | bits _ => exact opReqSlots_eq_of_bits_cons depth _ args
+    | _ => rfl
+  | mkpair t _ =>
+    cases t with
+    | bits _ => exact opReqSlots_eq_of_bits_cons depth _ args
+    | _ => rfl
   | blend t _ hc =>
     cases hc; cases t <;> rfl
-  | unpair _ _ | select _ | ofBool _ | prefetch _ | sha256rnds2 | sha256msg1 | sha256msg2
-  | fptoui _ _ | fptosi _ _ | fcvt _ _ => rfl
+  | _ => rfl
+
+private theorem le_ite_add (d a b : Nat) (cond : Bool) :
+    d ≤ (if cond = true then d + a else d + b) := by
+  cases cond <;> exact Nat.le_add_right d _
+
+private theorem le_ite2_add (d a b e : Nat) (c1 c2 : Bool) :
+    d ≤ (if c1 = true then d + a else if c2 = true then d + b else d + e) := by
+  cases c1 <;> cases c2 <;> exact Nat.le_add_right d _
 
 theorem opReqSlots_ge_depth (depth : Nat) {ts : List Ty} (op : Op K ts) :
     depth ≤ QbeToRB64.opReqSlots depth op := by
   rw [opReqSlots_eq_norm]
   rcases op with ⟨c, _⟩
   cases c with
-  | addc n | umulw n | smulw n | sdiv n | srem n | sdiv0 n =>
-    dsimp only [opReqSlotsNorm]; split <;> omega
+  | prefetch _ => exact Nat.le_refl depth
+  | addc _ | umulw _ | smulw _ | sdiv _ | srem _ | sdiv0 _ =>
+    exact le_ite_add depth _ _ _
   | shl t | lshr t | ashr t =>
-    cases t <;> dsimp only [opReqSlotsNorm] <;> first | omega | (split <;> omega)
+    cases t <;> first | exact le_ite_add depth _ _ _ | exact Nat.le_add_right depth _
   | rotl t | rotr t =>
-    cases t <;> dsimp only [opReqSlotsNorm] <;>
-      first | omega | (split <;> first | omega | (split <;> omega))
-  | _ => dsimp only [opReqSlotsNorm]; omega
+    cases t <;> first | exact le_ite2_add depth _ _ _ _ _ | exact Nat.le_add_right depth _
+  | _ => exact Nat.le_add_right depth _
 
 theorem reqSlotsTFlat_ge_depth (dctx : DepthCtx) {rs : List Ty} :
     (tf : TFlat rs) → dctx.depth ≤ QbeToRB64.reqSlotsTFlat dctx tf
