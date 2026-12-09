@@ -650,7 +650,7 @@ class TestClaimsDirHygieneAndHeadlines(unittest.TestCase):
             self.assertTrue(any("missing 'section KeyDefinitions'" in e for e in errs))
             self.assertTrue(any("missing '#guard_msgs in #print axioms'" in e for e in errs))
 
-    def test_verify_headlines_rejects_empty_headlines_file_on_std3(self) -> None:
+    def test_verify_headlines_rejects_empty_headlines_file_on_std3_and_attest_obs(self) -> None:
         manifest = {
             "readme": "LeanQbe-README.md",
             "counts": {"sample_src": "LeanQbe/T/*.lean"},
@@ -666,13 +666,117 @@ class TestClaimsDirHygieneAndHeadlines(unittest.TestCase):
                     "layout": "n/a",
                     "axioms": "std3",
                     "headlines_file": "",
-                }
+                },
+                {
+                    "id": "no_hl_t1",
+                    "workstream": "Sample",
+                    "status": "landed",
+                    "file": "tier1/Tier1/Demo.lean",
+                    "module": "Tier1.Demo",
+                    "theorems": ["demo_obs"],
+                    "layout": "n/a",
+                    "axioms": "attest_obs",
+                    "headlines_file": "",
+                },
             ],
         }
         with tempfile.TemporaryDirectory() as td:
             root = _make_sample_repo(Path(td), manifest=manifest)
+            _write(root / "tier1" / "Tier1" / "Demo.lean", "public theorem demo_obs : True := trivial\n")
             errs = crc.run_checks(root, fast=False, verify_headlines=True)
-            self.assertTrue(any("std3 claim has empty 'headlines_file'" in e for e in errs))
+            self.assertTrue(any("std3 claim has empty 'headlines_file'" in e for e in errs), errs)
+            self.assertTrue(
+                any("attest_obs claim has empty 'headlines_file'" in e for e in errs), errs
+            )
+
+    def test_is_tier0_claim_module_and_file_module_agreement_guard(self) -> None:
+        # P0-4a + P2-2: `is_tier0_claim_module` checks BOTH `mod` and `rel_file`, including Claims & Main*.
+        self.assertTrue(crc.is_tier0_claim_module("Tier1.Fake", "LeanQbe/Claims/X64/Foo.lean"))
+        self.assertTrue(crc.is_tier0_claim_module("Tier1.Fake", "./LeanQbe/Claims/X64/Foo.lean"))
+        self.assertTrue(crc.is_tier0_claim_module("Tier1.Fake", "tier1/../LeanQbe/T/Sample.lean"))
+        self.assertTrue(crc.is_tier0_claim_module("Claims.X64.Foo", "tier1/Demo.lean"))
+        self.assertTrue(crc.is_tier0_claim_module("Tier1.Fake", "Claims/X64/Foo.lean"))
+        self.assertTrue(crc.is_tier0_claim_module("MainCustom", "tier1/Demo.lean"))
+        self.assertTrue(crc.is_tier0_claim_module("Tier1.Fake", "MainCustom.lean"))
+        self.assertFalse(crc.is_tier0_claim_module("Tier1.Demo", "tier1/Tier1/Demo.lean"))
+
+        # Split-brain `file` (`LeanQbe/Claims/...`) + `module` (`Tier1.Fake`) with `attest_obs` fails closed.
+        lean = {
+            "LeanQbe/Claims/X64/Foo.lean": (
+                "section KeyDefinitions\nend KeyDefinitions\n"
+                "public theorem foo_thm : True := trivial\n"
+                "#guard_msgs in #print axioms foo_thm\n"
+            ),
+            "tier1/Tier1/SubPkgDemo.lean": "public theorem sub_thm : True := trivial\n",
+        }
+        headlines = {
+            "scripts/headlines.d/tier1/sub.txt": (
+                "GROUP t1 TIER1_ATTEST_OBS\nTier1.SubPkgDemo sub_thm\n"
+            )
+        }
+        bad_manifest = {
+            "readme": "LeanQbe-README.md",
+            "counts": {},
+            "unlanded_denylist_in_status_table": [],
+            "claims": [
+                {
+                    "id": "r49_split_brain",
+                    "workstream": "Sample",
+                    "status": "landed",
+                    "file": "LeanQbe/Claims/X64/Foo.lean",
+                    "module": "Tier1.Fake",
+                    "theorems": ["foo_thm"],
+                    "layout": "n/a",
+                    "axioms": "attest_obs",
+                    "headlines_file": "scripts/headlines.d/tier1/sub.txt",
+                }
+            ],
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_sample_repo(
+                Path(td),
+                readme="# Ok\n",
+                manifest=bad_manifest,
+                lean_files=lean,
+                headline_files=headlines,
+            )
+            fast_errs = crc.run_checks(root, fast=True, verify_headlines=False)
+            hl_errs = crc.run_checks(root, fast=False, verify_headlines=True)
+            for errs in (fast_errs, hl_errs):
+                self.assertTrue(
+                    any("forbidden on Tier-0 module 'LeanQbe.Claims.X64.Foo'" in e for e in errs),
+                    errs,
+                )
+                self.assertTrue(any("does not match file" in e for e in errs), errs)
+
+        # Legitimate Tier-1 subpackage path `tier1/Tier1/SubPkgDemo.lean` -> `Tier1.SubPkgDemo` passes.
+        good_manifest = {
+            "readme": "LeanQbe-README.md",
+            "counts": {},
+            "unlanded_denylist_in_status_table": [],
+            "claims": [
+                {
+                    "id": "tier1_subpkg_ok",
+                    "workstream": "Sample",
+                    "status": "landed",
+                    "file": "tier1/Tier1/SubPkgDemo.lean",
+                    "module": "Tier1.SubPkgDemo",
+                    "theorems": ["sub_thm"],
+                    "layout": "n/a",
+                    "axioms": "attest_obs",
+                    "headlines_file": "scripts/headlines.d/tier1/sub.txt",
+                }
+            ],
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_sample_repo(
+                Path(td),
+                readme="# Ok\n",
+                manifest=good_manifest,
+                lean_files=lean,
+                headline_files=headlines,
+            )
+            self.assertEqual(crc.run_checks(root, fast=True, verify_headlines=True), [])
 
     def test_verify_headlines_detects_missing_entry_and_cli_exit_codes(self) -> None:
         with tempfile.TemporaryDirectory() as td:

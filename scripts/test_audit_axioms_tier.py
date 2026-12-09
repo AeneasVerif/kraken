@@ -129,9 +129,14 @@ class TestFailClosedClaimsPython(unittest.TestCase):
             ("LeanQbe/T/Sample.lean", "LeanQbeTest.T.Foo"),
             ("LeanQbe/T/Sample.lean", "Kraken.X64.Semantics"),
             ("LeanQbe/T/Sample.lean", "Main"),
+            ("LeanQbe/T/Sample.lean", "MainCustom"),
+            ("LeanQbe/T/Sample.lean", "Claims.X64.Foo"),
+            ("LeanQbe/T/Sample.lean", "Tier1.Fake"),
+            ("./LeanQbe/T/Sample.lean", "Tier1.Fake"),
+            ("tier1/../LeanQbe/T/Sample.lean", "Tier1.Fake"),
         ]
         for rel_file, mod in tier0_cases:
-            with self.subTest(mod=mod), tempfile.TemporaryDirectory() as td:
+            with self.subTest(rel_file=rel_file, mod=mod), tempfile.TemporaryDirectory() as td:
                 repo = self._make_repo(
                     Path(td),
                     {"file": rel_file, "module": mod, "axioms": "attest_obs", "headlines_file": ""},
@@ -141,7 +146,7 @@ class TestFailClosedClaimsPython(unittest.TestCase):
                 self.assertTrue(any("forbidden on Tier-0 module" in e for e in fast_errs), fast_errs)
                 self.assertTrue(any("forbidden on Tier-0 module" in e for e in hl_errs), hl_errs)
 
-    def test_attest_obs_accepted_on_tier1_and_checks_optional_headlines(self) -> None:
+    def test_attest_obs_accepted_on_tier1_and_requires_headlines_file(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             repo = self._make_repo(
                 Path(td),
@@ -154,6 +159,23 @@ class TestFailClosedClaimsPython(unittest.TestCase):
                 },
             )
             self.assertEqual(crc.run_checks(repo, fast=True, verify_headlines=True), [])
+
+        with tempfile.TemporaryDirectory() as td:
+            repo_empty_hl = self._make_repo(
+                Path(td),
+                {
+                    "file": "tier1/Demo.lean",
+                    "module": "tier1.Demo",
+                    "theorems": ["tier1_thm"],
+                    "axioms": "attest_obs",
+                    "headlines_file": "",
+                },
+            )
+            empty_errs = crc.run_checks(repo_empty_hl, fast=False, verify_headlines=True)
+            self.assertTrue(
+                any("attest_obs claim has empty 'headlines_file'" in e for e in empty_errs),
+                empty_errs,
+            )
 
         with tempfile.TemporaryDirectory() as td:
             repo_missing = self._make_repo(
@@ -171,6 +193,30 @@ class TestFailClosedClaimsPython(unittest.TestCase):
             )
             errs = crc.run_checks(repo_missing, fast=False, verify_headlines=True)
             self.assertTrue(any("missing from scripts/headlines.d/tier1/empty.txt" in e for e in errs), errs)
+
+    def test_split_brain_file_vs_module_rejected_for_std3_and_tier1(self) -> None:
+        bad_pairs = [
+            ("LeanQbe/T/Sample.lean", "LeanQbe.T.Other", "std3"),
+            ("LeanQbe/T/Sample.lean", "Tier1.Fake", "std3"),
+            ("tier1/Demo.lean", "tier1.Wrong", "attest_obs"),
+            ("tier1/Demo.lean", "LeanQbe.T.Sample", "std3"),
+        ]
+        for rel_file, mod, ax in bad_pairs:
+            with self.subTest(rel_file=rel_file, mod=mod, ax=ax), tempfile.TemporaryDirectory() as td:
+                repo = self._make_repo(
+                    Path(td),
+                    {
+                        "file": rel_file,
+                        "module": mod,
+                        "theorems": ["tier1_thm" if rel_file.startswith("tier1/") else "sample_thm"],
+                        "axioms": ax,
+                        "headlines_file": "scripts/headlines.d/tier1/demo.txt",
+                    },
+                )
+                fast_errs = crc.run_checks(repo, fast=True, verify_headlines=False)
+                hl_errs = crc.run_checks(repo, fast=False, verify_headlines=True)
+                self.assertTrue(any("does not match file" in e for e in fast_errs), fast_errs)
+                self.assertTrue(any("does not match file" in e for e in hl_errs), hl_errs)
 
     def test_tier1_headlines_readme_and_check_sh_strict_std3_wiring(self) -> None:
         tier1_readme = REPO_ROOT / "scripts" / "headlines.d" / "tier1" / "README.md"
@@ -294,6 +340,41 @@ public structure NativeProc where
 namespace LeanQbe.T.PureTier0
 public theorem pure_thm (n : Nat) : n + 0 = n := Nat.add_zero n
 end LeanQbe.T.PureTier0
+""",
+                        ),
+                        (
+                            "LeanQbe/T/ImpureProofMod.lean",
+                            """module
+namespace LeanQbe.T.ImpureProofMod
+
+private def evilImpl : Nat := 1
+@[implemented_by evilImpl]
+private def niceDef : Nat := 0
+
+@[extern "evil_c_fn"]
+private def extDef : Nat := 0
+
+private opaque opqNat : Nat := 0
+
+private partial def loopNat (n : Nat) : Nat := loopNat n
+
+public theorem thm_imp_by : True :=
+  let _ := niceDef
+  trivial
+
+public theorem thm_extern : True :=
+  let _ := extDef
+  trivial
+
+public theorem thm_opaque : True :=
+  let _ := opqNat
+  trivial
+
+public theorem thm_partial : True :=
+  let _ := @loopNat
+  trivial
+
+end LeanQbe.T.ImpureProofMod
 """,
                         ),
                     ],
@@ -595,6 +676,68 @@ public theorem spoof_pin_thm :
 end Tier1.BadSpoofPin
 """,
                         ),
+                        (
+                            "LeanQbeClaimsSneaky.lean",
+                            """module
+public import LeanQbe.T.Native.Spec
+public import LeanQbe.T.Amd64.Native.ByteSem
+public meta import Lean
+public meta import LeanQbe.T.Native.Spec
+public meta import LeanQbe.T.Amd64.Native.ByteSem
+namespace Tier1DisguisedNs
+open LeanQbe.T.Native
+public axiom _native_obs_1 :
+    CodeImage.Returns ⟨1⟩ LeanQbe.T.Amd64.Native.byteSem "pub_t0" 0 0 0
+syntax (name := mintSneakyT0Tac) "mint_sneaky_t0" : tactic
+public meta section
+open Lean Meta Elab Tactic in
+@[tactic mintSneakyT0Tac] def elabSneakyT0 : Tactic := fun _ => do
+  let img := mkApp (mkConst ``CodeImage.mk) (mkNatLit 1)
+  let pin := mkConst ``LeanQbe.T.Amd64.Native.byteSem
+  let ty := mkApp6 (mkConst ``CodeImage.Returns) img pin (mkStrLit "priv_t0")
+    (mkNatLit 0) (mkNatLit 0) (mkNatLit 0)
+  let ax ← mkAuxDeclName `_native_obs
+  addDecl (.axiomDecl { name := ax, levelParams := [], type := ty, isUnsafe := false })
+  (← getMainGoal).assign (mkConst ax)
+end
+public theorem sneaky_priv_obs_thm :
+    CodeImage.Returns ⟨1⟩ LeanQbe.T.Amd64.Native.byteSem "priv_t0" 0 0 0 := by
+  mint_sneaky_t0
+end Tier1DisguisedNs
+""",
+                        ),
+                        (
+                            "Claims/SneakyObs.lean",
+                            """module
+public import LeanQbe.T.Native.Spec
+public import LeanQbe.T.Amd64.Native.ByteSem
+namespace Claims.SneakyObs
+public axiom _native_obs_1 :
+    LeanQbe.T.Native.CodeImage.Returns ⟨1⟩ LeanQbe.T.Amd64.Native.byteSem "claims_t0" 0 0 0
+end Claims.SneakyObs
+""",
+                        ),
+                        (
+                            "MainSneakyObs.lean",
+                            """module
+public import LeanQbe.T.Native.InterpCodec
+namespace MainSneakyObs
+public axiom _interp_obs_1 :
+    LeanQbe.T.Native.interpFlatNatResult 1 "main_t0" 0 0 10 =
+      LeanQbe.T.Native.InterpCallResult.ok 1
+end MainSneakyObs
+""",
+                        ),
+                        (
+                            "LeanQbe/T/ImpureProofWrapper.lean",
+                            """module
+import LeanQbe.T.ImpureProofMod
+namespace LeanQbe.T.ImpureProofWrapper
+public theorem transitive_imp_thm : True :=
+  LeanQbe.T.ImpureProofMod.thm_imp_by
+end LeanQbe.T.ImpureProofWrapper
+""",
+                        ),
                     ],
                 )
             )
@@ -713,6 +856,37 @@ public theorem legacy_ffi_ax_thm : True := _leanqbe.bv_solve.ax
 set_option warn.sorry false in
 public theorem sorry_ax_thm : True := sorry
 end Tier1.BadTypeClosureAndTrust
+""",
+                        ),
+                        (
+                            "Tier1/UsesTier0Obs.lean",
+                            """module
+public import LeanQbeClaimsSneaky
+public import Claims.SneakyObs
+public import MainSneakyObs
+import LeanQbe.T.ImpureProofMod
+namespace Tier1.UsesTier0Obs
+
+public theorem wraps_pub_t0_obs : True :=
+  let _ := Tier1DisguisedNs._native_obs_1
+  trivial
+
+public theorem wraps_priv_t0_obs : True :=
+  let _ := Tier1DisguisedNs.sneaky_priv_obs_thm
+  trivial
+
+public theorem wraps_claims_obs : True :=
+  let _ := Claims.SneakyObs._native_obs_1
+  trivial
+
+public theorem wraps_main_obs : True :=
+  let _ := MainSneakyObs._interp_obs_1
+  trivial
+
+public theorem wraps_impure_proof : True :=
+  LeanQbe.T.ImpureProofMod.thm_extern
+
+end Tier1.UsesTier0Obs
 """,
                         ),
                     ],
@@ -962,6 +1136,199 @@ end Tier1.BadTypeClosureAndTrust
                 )
                 self.assertNotEqual(res.returncode, 0, f"bad_ax={bad_ax!r} unexpectedly passed")
                 self.assertIn("FAIL", res.stderr)
+
+    def test_r49_p0_4_tier1_wrapper_rejects_tier0_declared_obs_and_split_brain_claims(
+        self,
+    ) -> None:
+        # P2-2: Direct Tier-0 guard on `Claims` and arbitrary `Main*` roots.
+        for mod, thm in (
+            ("Claims.SneakyObs", "Claims.SneakyObs._native_obs_1"),
+            ("MainSneakyObs", "MainSneakyObs._interp_obs_1"),
+        ):
+            with self.subTest(direct_tier0=mod):
+                res_dir = self._run_manifest(
+                    f"GROUP g TIER1_ATTEST_OBS\n{mod} {thm}\n", "--allow-attest-obs"
+                )
+                self.assertNotEqual(res_dir.returncode, 0)
+                self.assertIn("Tier-0 module", res_dir.stderr)
+
+        # P0-4b: Tier-1 theorems transitively depending on Tier-0-declared obs axioms MUST fail.
+        t1_mod = "Tier1.UsesTier0Obs"
+        wrapped_thms = (
+            "wraps_pub_t0_obs",
+            "wraps_priv_t0_obs",
+            "wraps_claims_obs",
+            "wraps_main_obs",
+        )
+        manifest = "GROUP r49_p0_4b TIER1_ATTEST_OBS\n" + "".join(
+            f"{t1_mod} {t1_mod}.{leaf}\n" for leaf in wrapped_thms
+        )
+        res_m = self._run_manifest(manifest, "--allow-attest-obs")
+        self.assertNotEqual(res_m.returncode, 0, res_m.stdout + res_m.stderr)
+        for leaf in wrapped_thms:
+            with self.subTest(mode="manifest", leaf=leaf):
+                self.assertTrue(
+                    any(
+                        leaf in ln and "Tier-0 observation axiom" in ln
+                        for ln in res_m.stderr.splitlines()
+                    ),
+                    f"expected Tier-0 obs rejection for {leaf} in:\n{res_m.stderr}",
+                )
+
+        res_cb = self._run_claims(
+            [
+                {
+                    "id": f"cb_{leaf}",
+                    "arch": "generic",
+                    "module": t1_mod,
+                    "theorems": [f"{t1_mod}.{leaf}"],
+                    "axioms": "attest_obs",
+                }
+                for leaf in wrapped_thms
+            ]
+        )
+        self.assertNotEqual(res_cb.returncode, 0, res_cb.stdout + res_cb.stderr)
+        for leaf in wrapped_thms:
+            with self.subTest(mode="check_binders", leaf=leaf):
+                self.assertTrue(
+                    any(
+                        leaf in ln and "Tier-0 observation axiom" in ln
+                        for ln in res_cb.stderr.splitlines()
+                    ),
+                    f"expected check-binders Tier-0 obs rejection for {leaf} in:\n{res_cb.stderr}",
+                )
+
+        # P0-4a: Split-brain `file` vs `module` rejected in `audit_axioms --check-binders`.
+        res_split = self._run_claims(
+            [
+                {
+                    "id": "split_t0",
+                    "file": "LeanQbe/T/PureTier0.lean",
+                    "module": "Tier1.GoodInterp",
+                    "theorems": ["Tier1.GoodInterp.interp_thm"],
+                    "axioms": "attest_obs",
+                }
+            ]
+        )
+        self.assertNotEqual(res_split.returncode, 0)
+        self.assertIn("forbidden on Tier-0 module", res_split.stderr)
+        self.assertIn("does not match file", res_split.stderr)
+
+    def test_r49_p0_5_module_public_theorem_private_proof_impurity_rejected(self) -> None:
+        imp_mod = "LeanQbe.T.ImpureProofMod"
+        wrap_mod = "LeanQbe.T.ImpureProofWrapper"
+        direct_cases = [
+            (imp_mod, f"{imp_mod}.thm_imp_by", "@[implemented_by"),
+            (imp_mod, f"{imp_mod}.thm_extern", "@[extern] decl"),
+            (imp_mod, f"{imp_mod}.thm_opaque", "partial/opaque decl"),
+            (imp_mod, f"{imp_mod}.thm_partial", "partial/opaque decl"),
+        ]
+        manifest = (
+            "GROUP r49_p0_5_direct\n"
+            + "".join(f"{m} {t}\n" for m, t, _ in direct_cases)
+            + f"GROUP r49_p0_5_wrap\n{wrap_mod} {wrap_mod}.transitive_imp_thm\n"
+        )
+        all_cases = [
+            *direct_cases,
+            (wrap_mod, f"{wrap_mod}.transitive_imp_thm", "@[implemented_by"),
+        ]
+        res_std3 = self._run_manifest(manifest, "--strict-std3")
+        self.assertNotEqual(res_std3.returncode, 0, res_std3.stdout + res_std3.stderr)
+        for _, thm, needle in all_cases:
+            with self.subTest(mode="strict_std3", thm=thm):
+                self.assertTrue(
+                    any(thm in ln and needle in ln for ln in res_std3.stderr.splitlines()),
+                    f"missing '{needle}' for '{thm}' in:\n{res_std3.stderr}",
+                )
+
+        res_t1 = self._run_manifest(
+            "GROUP r49_p0_5_t1 TIER1_ATTEST_OBS\n"
+            "Tier1.UsesTier0Obs Tier1.UsesTier0Obs.wraps_impure_proof\n",
+            "--allow-attest-obs",
+        )
+        self.assertNotEqual(res_t1.returncode, 0, res_t1.stdout + res_t1.stderr)
+        self.assertIn("@[extern] decl", res_t1.stderr)
+
+        res_cb = self._run_claims(
+            [
+                {"id": f"p05_{idx}", "arch": "generic", "module": m, "theorems": [t], "axioms": "std3"}
+                for idx, (m, t, _) in enumerate(direct_cases)
+            ]
+        )
+        self.assertNotEqual(res_cb.returncode, 0, res_cb.stdout + res_cb.stderr)
+        for _, thm, needle in direct_cases:
+            with self.subTest(mode="check_binders", thm=thm):
+                self.assertTrue(
+                    any(thm in ln and needle in ln for ln in res_cb.stderr.splitlines()),
+                    f"check-binders missing '{needle}' for '{thm}' in:\n{res_cb.stderr}",
+                )
+
+        res_cb_wrap = self._run_claims(
+            [
+                {
+                    "id": "p05_wrap",
+                    "arch": "generic",
+                    "module": wrap_mod,
+                    "theorems": [f"{wrap_mod}.transitive_imp_thm"],
+                    "axioms": "std3",
+                }
+            ]
+        )
+        self.assertNotEqual(res_cb_wrap.returncode, 0, res_cb_wrap.stdout + res_cb_wrap.stderr)
+        self.assertTrue(
+            any(
+                "transitive_imp_thm" in ln and "@[implemented_by" in ln
+                for ln in res_cb_wrap.stderr.splitlines()
+            ),
+            res_cb_wrap.stderr,
+        )
+
+    def test_r49_p2_1_check_binders_group_and_module_summary_labels(self) -> None:
+        claims_payload = {
+            "claims": [
+                {
+                    "id": "c_std3",
+                    "arch": "generic",
+                    "module": "LeanQbe.T.PureTier0",
+                    "theorems": ["LeanQbe.T.PureTier0.pure_thm"],
+                    "axioms": "std3",
+                },
+                {
+                    "id": "c_obs",
+                    "arch": "x64",
+                    "module": "Tier1.GoodNativeX64",
+                    "theorems": ["Tier1.GoodNativeX64.sync_x64_thm"],
+                    "axioms": "attest_obs",
+                },
+            ]
+        }
+        with tempfile.NamedTemporaryFile(
+            "w", suffix=".json", dir=str(self._fx_dir), delete=False, encoding="utf-8"
+        ) as fh:
+            json.dump(claims_payload, fh)
+            jpath = Path(fh.name)
+        try:
+            r_grp_obs = self._run_audit("--check-binders-group", "x64", str(jpath))
+            self.assertEqual(r_grp_obs.returncode, 0, r_grp_obs.stdout + r_grp_obs.stderr)
+            self.assertIn("(binders + std3/attest_obs)", r_grp_obs.stdout)
+
+            r_mod_obs = self._run_audit(
+                "--check-binders-module", "x64", "Tier1.GoodNativeX64", str(jpath)
+            )
+            self.assertEqual(r_mod_obs.returncode, 0, r_mod_obs.stdout + r_mod_obs.stderr)
+            self.assertIn("(binders + std3/attest_obs)", r_mod_obs.stdout)
+
+            r_grp_std3 = self._run_audit("--check-binders-group", "generic", str(jpath))
+            self.assertEqual(r_grp_std3.returncode, 0, r_grp_std3.stdout + r_grp_std3.stderr)
+            self.assertIn("(binders + std3)", r_grp_std3.stdout)
+
+            r_mod_std3 = self._run_audit(
+                "--check-binders-module", "generic", "LeanQbe.T.PureTier0", str(jpath)
+            )
+            self.assertEqual(r_mod_std3.returncode, 0, r_mod_std3.stdout + r_mod_std3.stderr)
+            self.assertIn("(binders + std3)", r_mod_std3.stdout)
+        finally:
+            jpath.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
