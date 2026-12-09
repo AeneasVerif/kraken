@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Gates
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Gates.BasicM8
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
@@ -44,7 +45,7 @@ private theorem arrSet_bveElim_split (h : FullHdr) (vs : ArrVals) :
       (array (t := i32) h.arena vs.arena ⋆ array (t := i8) h.values vs.values ⋆
         array (t := i32) h.scratch_buf vs.scratch_buf ⋆ ArrSet h matchRestArrs vs) := by
   rw [bveElimClauseArrs, matchRestArrs]
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom]
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp]
   funext m
   exact propext ⟨fun hm => by framecalc, fun hm => by framecalc⟩
 

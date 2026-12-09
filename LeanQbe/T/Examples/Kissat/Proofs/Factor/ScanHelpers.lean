@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_scan_candidate
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.FilterHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 
@@ -551,7 +552,7 @@ public theorem scanMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     (hm : (Eq (h.At hp) ⋆ ArrSet h factorScanArrs vs ⋆ R) m) :
     ScanMem hp h vs.values vs.lit_mark vs.flags vs.watch_vec vs.repr vs.arena vs.watch_stk
       vs.wsort vs.work_stk1 vs.work_stk2 vs.scratch_buf R m := by
-  simp only [factorScanArrs, ArrSet, ArrSet.sepL, arrAtom, List.map] at hm
+  simp only [factorScanArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map] at hm
   dsimp only [ScanMem]
   framecalc
 
@@ -562,8 +563,8 @@ public theorem scanMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     (Eq ((h.set_ant_sz ant').At hp) ⋆
       ArrSet (h.set_ant_sz ant') factorScanArrs
         (((vs.set .wsort ws).set .work_stk1 ws1).set .work_stk2 ws2) ⋆ R) m := by
-  simp only [factorScanArrs, ArrSet, ArrSet.sepL, arrAtom, List.map,
-    FullHdr.set_ant_sz, ArrVals.set]
+  simp only [factorScanArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map,
+    FullHdr.set_ant_sz]
   dsimp only [ScanMem, FullHdr.set_ant_sz] at hm
   framecalc
 
@@ -602,7 +603,7 @@ public theorem scan_arrLensOk_set {h : FullHdr} {vs : ArrVals} {ant' : BitVec 64
     ArrLensOk (h.set_ant_sz ant') factorScanArrs
       (((vs.set .wsort ws).set .work_stk1 ws1).set .work_stk2 ws2) := by
   intro tag hmem
-  cases tag <;> simp only [ArrVals.set, FullHdr.set_ant_sz] at *
+  cases tag <;> dsimp only [ArrVals.set, FullHdr.set_ant_sz] at *
   all_goals first | exact hws | exact hws1 | exact hws2 | exact hlen _ hmem
 
 public theorem scan_bv8_and_fd (x : BitVec 8) :
@@ -865,8 +866,8 @@ public theorem scanMem_to_arrSet_ar {hp : BitVec 64} {h : FullHdr} {vs : ArrVals
     (Eq ((h.set_ant_sz ant').At hp) ⋆
       ArrSet (h.set_ant_sz ant') factorScanArrs
         ((((vs.set .arena ar).set .wsort ws).set .work_stk1 ws1).set .work_stk2 ws2) ⋆ R) m := by
-  simp only [factorScanArrs, ArrSet, ArrSet.sepL, arrAtom, List.map,
-    FullHdr.set_ant_sz, ArrVals.set]
+  simp only [factorScanArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map,
+    FullHdr.set_ant_sz]
   dsimp only [ScanMem, FullHdr.set_ant_sz] at hm
   framecalc
 
@@ -880,7 +881,7 @@ public theorem scan_arrLensOk_set_ar {h : FullHdr} {vs : ArrVals} {ant' : BitVec
     ArrLensOk (h.set_ant_sz ant') factorScanArrs
       ((((vs.set .arena ar).set .wsort ws).set .work_stk1 ws1).set .work_stk2 ws2) := by
   intro tag hmem
-  cases tag <;> simp only [ArrVals.set, FullHdr.set_ant_sz] at *
+  cases tag <;> dsimp only [ArrVals.set, FullHdr.set_ant_sz] at *
   all_goals first | exact har | exact hws | exact hws1 | exact hws2 | exact hlen _ hmem
 
 @[expose] public def ScanArState (h : FullHdr) (vs : ArrVals) (nql : Nat)

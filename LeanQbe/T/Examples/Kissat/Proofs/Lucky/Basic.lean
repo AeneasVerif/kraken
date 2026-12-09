@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 public import LeanQbe.T.Logic.FrameCalc.Registry
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared Pure Helpers, Invariants & Callee Contracts for `Proofs.Lucky` (`Proofs.Lucky.Basic`)
@@ -981,8 +982,8 @@ public theorem luckyMem_carve_scan (hp : BitVec 64) (h : FullHdr)
     (by decide) luckyArrays_nodup (by decide)
   dsimp only [LuckyMem]
   rw [hcarve]
-  simp only [luckyScanFocusTags, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, luckyScanRestTags,
-    sep_assoc]
+  simp only [luckyScanFocusTags, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp,
+    luckyScanRestTags, sep_assoc]
 
 public theorem luckyMem_carve_top (hp : BitVec 64) (h : FullHdr)
     (ext : List (BitVec 64)) (vs : ArrVals) :
@@ -996,8 +997,8 @@ public theorem luckyMem_carve_top (hp : BitVec 64) (h : FullHdr)
     (by decide) luckyArrays_nodup (by decide)
   dsimp only [LuckyMem]
   rw [hcarve]
-  simp only [luckyTopFocusTags, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, luckyTopRestTags,
-    sep_assoc]
+  simp only [luckyTopFocusTags, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp,
+    luckyTopRestTags, sep_assoc]
 
 public theorem luckyMem_carve_order (hp : BitVec 64) (h : FullHdr)
     (ext : List (BitVec 64)) (vs : ArrVals) :
@@ -1008,7 +1009,7 @@ public theorem luckyMem_carve_order (hp : BitVec 64) (h : FullHdr)
     (by decide) luckyArrays_nodup (by decide)
   dsimp only [LuckyMem, LuckyOrderMem]
   rw [hcarve]
-  simp only [luckyOrderTags, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, luckyOrderRestTags]
+  simp only [luckyOrderTags, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, luckyOrderRestTags]
   rw [sep_swap_23 (Eq (h.At hp)) (array64 (hp - 2304#64) ext)]
   simp only [sep_assoc]
 
@@ -1021,7 +1022,7 @@ public theorem luckyMem_carve_polar (hp : BitVec 64) (h : FullHdr)
     (by decide) luckyArrays_nodup (by decide)
   dsimp only [LuckyMem, LuckyPolarMem]
   rw [hcarve]
-  simp only [luckyPolarTags, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, luckyPolarRestTags]
+  simp only [luckyPolarTags, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, luckyPolarRestTags]
   rw [sep_swap_23 (Eq (h.At hp)) (array64 (hp - 2304#64) ext)]
   simp only [sep_assoc]
 

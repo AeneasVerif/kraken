@@ -13,6 +13,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Collect.SparseCollectHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
@@ -658,8 +659,7 @@ private theorem postCopy_rsn_check_wp (Γ : Env) (hp : BitVec 64) (mH : Mem 64)
         exact (ArrVals.get_set_ne vsC ha1 arH).trans
           ((ArrVals.get_set_ne _ ha2 rsns').trans (ArrVals.get_set_ne vsC ha1 ar')).symm
     rw [ArrSet.carve [.arena, .values, .reason] (by decide) (by decide) (by decide), ← hrest_eq]
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy, ArrayFieldTag.ptr]
-    dsimp only [ArrVals.get, ArrVals.set]
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp]
     framecalc using hm'
   sym =>
     fsteps_nogrp
@@ -987,9 +987,7 @@ private theorem postCopy_rsn_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr : BitVec 64
   have hmH_orig := hmH
   let avr := ([.arena, .values, .reason] : List ArrayFieldTag)
   rw [ArrSet.carve avr (by decide) (by decide) (by decide)] at hmH
-  simp only [avr, ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy,
-    ArrayFieldTag.ptr] at hmH
-  dsimp only [ArrVals.get, ArrVals.set] at hmH
+  simp only [avr, ArrSet.cons, ArrSet.nil, arrset_simp] at hmH
   rw [← harC_ptr, ← hvalC_ptr, ← hrsnC_ptr, ← hcvC]
   sym =>
     fsteps_nogrp
@@ -1209,7 +1207,7 @@ private theorem postCopy_postHdr_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr : BitVe
     · subst har; exact harC_len
     · rw [hCL, hna a har]; exact hlenL a ha
   have hvsC_v : vsC.values = vsL.values := by
-    simpa [ArrVals.get, ArrayFieldTag.elemTy] using hna .values (by decide)
+    simpa [arrset_simp] using hna .values (by decide)
   have hrelC : SweepHdrRel h0 hC vs0 vsC :=
     { cf := hCL ▸ hrelL.cf, cl_le := hCL ▸ hrelL.cl_le,
       ft_pos := fun hp => (hna .frame_trail (by decide)).trans (hrelL.ft_pos (hCL ▸ hp)),
@@ -1246,7 +1244,7 @@ private theorem postCopy_postHdr_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr : BitVe
       unw := fun a ha => (hrelL.unw a ha).trans (hpre_vs a (fun e => ha (e ▸ by decide))).symm,
       vals_mono0 := fun h0c l hl hne => by
         have hvsP_v : vsPre.values = vs0.values := by
-          simpa [ArrVals.get, ArrayFieldTag.elemTy] using hpre_vs .values (by decide)
+          simpa [arrset_simp] using hpre_vs .values (by decide)
         rw [hvsP_v] at hne ⊢
         exact hrelL.vals_mono0 h0c l hl hne }
   obtain ⟨hnew_lt0, hnew_sub0, hnew_drop0, hnew_ent0, hlayC, hltC⟩ :=
@@ -1549,8 +1547,7 @@ public theorem postCopy_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr : BitVec 64)
   have hst_ofNat32 : BitVec.setWidth 32 st = BitVec.ofNat 32 st.toNat := by bv_omega
   let arenaRest := sparseCollectArrs.filter (· ∉ ([.arena] : List ArrayFieldTag))
   rw [ArrSet.carve [.arena] (by decide) (by decide) (by decide)] at hmC
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy,
-    ArrayFieldTag.ptr, ArrVals.get] at hmC
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp] at hmC
   have pack_arC : ∀ (ar' : List (BitVec 32)) (m' : Mem 64),
       (Eq (hC.At hp) ⋆ array (t := i32) hC.arena ar' ⋆ ArrSet hC arenaRest vsC ⋆ R) m' →
       (Eq (hC.At hp) ⋆ ArrSet hC sparseCollectArrs (vsC.set .arena ar') ⋆ R) m' := by
@@ -1560,8 +1557,7 @@ public theorem postCopy_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr : BitVec 64)
         have hne : a ≠ .arena := fun e => by have := (List.mem_filter.mp ha).2; simp [e] at this
         exact (ArrVals.get_set_ne vsC hne ar').symm
     rw [ArrSet.carve [.arena] (by decide) (by decide) (by decide), ← hrest_eq]
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy,
-      ArrayFieldTag.ptr, ArrVals.get, ArrVals.set]
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp]
     framecalc using hm'
   rw [← harC_ptr]
   sym =>

@@ -11,6 +11,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_factor_unwatch_large`
@@ -49,7 +50,7 @@ private theorem funwMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ ArrSet h watchBaseArrs vs ⋆ R) m) :
     FunwMem hp h vs.watch_vec vs.watch_stk R m := by
-  simpa only [FunwMem, watchBaseArrs, ArrSet, ArrSet.sepL, arrAtom, List.map, sep_emp,
+  simpa only [FunwMem, watchBaseArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp,
     sep_assoc] using hm
 
 private theorem funwMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
@@ -61,8 +62,7 @@ private theorem funwMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
       ((vs.set .watch_vec wvec').set .watch_stk wstk') =
       (array (t := i32) (h.set_wusable wu').watch_vec wvec' ⋆
         array (t := i32) (h.set_wusable wu').watch_stk wstk') := by
-    simp only [watchBaseArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp]
-    rfl
+    simp only [watchBaseArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp]
   rw [harr]
   simpa only [FunwMem, sep_assoc] using hm
 

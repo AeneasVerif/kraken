@@ -12,6 +12,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Collect
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_flush_large_watches_dedup`
@@ -226,8 +227,7 @@ private theorem fld_defrag_post_no {hp : BitVec 64} {h : FullHdr}
   have hm' : (Eq (h'.At hp) ⋆ ArrSet h' collectFlushLargeDedupArrs vs' ⋆ R) ml := by
     dsimp only [h', vs']
     rw [fld_hdr_collect_eq]
-    simp only [collectFlushLargeDedupArrs, ArrSet.cons, ArrSet.nil, arrAtom_eq_array,
-      ArrayFieldTag.elemTy, ArrayFieldTag.ptr, ArrVals.get, ArrVals.set]
+    simp only [collectFlushLargeDedupArrs, ArrSet.cons, ArrSet.nil, arrset_simp]
     framecalc using hml
   exact hQ fl lm wvec wstk vs.wsort h.wlen wu nb ml hb' hlen'
     ⟨fb_modeWatchesInv_layout hwat_l, hbin_l⟩ hfl_ok hlm_ok hlm_tl hm'
@@ -282,8 +282,7 @@ private theorem fld_defrag_call_wp {Γ : Env} {Q : Post []} {X : XPost}
       (array (t := i32) hPre.flags vsPre.flags ⋆ array (t := i8) hPre.lit_mark vsPre.lit_mark ⋆
         R)) m' := by
     dsimp only [hPre, vsPre]
-    simp only [watchPushArrs, ArrSet.cons, ArrSet.nil, arrAtom_eq_array,
-      ArrayFieldTag.elemTy, ArrayFieldTag.ptr, ArrVals.get, ArrVals.set]
+    simp only [watchPushArrs, ArrSet.cons, ArrSet.nil, arrset_simp]
     framecalc using hm_fld
   refine LeanQbe.T.wp_call_of_spec _ _
     (hDefrag (hp, ()) m' _ X
@@ -316,8 +315,7 @@ private theorem fld_defrag_call_wp {Γ : Env} {Q : Post []} {X : XPost}
       rw [← hcfg_eq]
       dsimp only [hPre, vsPre, vsPost] at hm'' ⊢
       simp only [collectFlushLargeDedupArrs, watchPushArrs, ArrSet.cons, ArrSet.nil,
-        arrAtom_eq_array, ArrayFieldTag.elemTy, ArrayFieldTag.ptr, ArrVals.get, ArrVals.set]
-        at hm'' ⊢
+        arrset_simp] at hm'' ⊢
       framecalc using hm''
     rw [hcfg_eq] at hb'
     dsimp only [Func.wp, LeanQbe.T.wp]
@@ -1006,8 +1004,7 @@ public theorem kissat_flush_large_watches_dedup_wp (Γ : Env)
   have hm0_fld : FLD_Mem hp h h.wusable h.num_binary vs.flags vs.lit_mark vs.watch_vec
       vs.watch_stk vs.wsort R m0 := by
     unfold FLD_Mem; rw [fld_hdr_self h]
-    simp only [collectFlushLargeDedupArrs, ArrSet.cons, ArrSet.nil, arrAtom_eq_array,
-      ArrayFieldTag.elemTy, ArrayFieldTag.ptr, ArrVals.get] at hm0
+    simp only [collectFlushLargeDedupArrs, ArrSet.cons, ArrSet.nil, arrset_simp] at hm0
     framecalc using hm0
   clear hm0; sym => fsteps_nogrp; ftactic =>
     refine wp_while_state1 (t := i64) (α := Nat × List (BitVec 8))

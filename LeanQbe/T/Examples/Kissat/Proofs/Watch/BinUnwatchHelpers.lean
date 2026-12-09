@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared Pure & Spatial Helpers for `Proofs.Watch` Bin/Unwatch Shards (`BinUnwatchHelpers`)
@@ -41,14 +42,14 @@ open LeanQbe.T.Examples.Kissat.Spec.Watch
 public theorem wt_arrSet_watchBaseArrs (h : FullHdr) (vs : ArrVals) :
     ArrSet h watchBaseArrs vs =
       (array (t := i32) h.watch_vec vs.watch_vec ⋆ array (t := i32) h.watch_stk vs.watch_stk) := by
-  simp only [watchBaseArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp]
+  simp only [watchBaseArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
 
 public theorem wt_arrSet_deleteBinaryArrs (h : FullHdr) (vs : ArrVals) :
     ArrSet h deleteBinaryArrs vs =
       (array (t := i32) h.flags vs.flags ⋆
         array (t := i32) h.watch_vec vs.watch_vec ⋆
         array (t := i32) h.watch_stk vs.watch_stk) := by
-  simp only [deleteBinaryArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [deleteBinaryArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 /-! ## 2. Multi-Pair `array (t := i32)` Focusing & Reassembly (`u64 *` Casts) -/
 

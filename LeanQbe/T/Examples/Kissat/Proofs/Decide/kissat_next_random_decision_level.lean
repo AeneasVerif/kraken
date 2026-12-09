@@ -17,6 +17,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Decide.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Decide.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
@@ -72,13 +73,13 @@ private theorem randecArrs_unfold (h : FullHdr) (vs : ArrVals) :
     ArrSet h randecArrs vs =
       (array (t := i8) h.values vs.values ⋆ array (t := i32) h.flags vs.flags ⋆
         array (t := i32) h.glue_used vs.glue_used) := by
-  simp only [randecArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [randecArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 private theorem randecArrs_unfold_sep (h : FullHdr) (vs : ArrVals) (P Q : Mem 64 → Prop) :
     (P ⋆ ArrSet h randecArrs vs ⋆ Q) =
       (P ⋆ array (t := i8) h.values vs.values ⋆ array (t := i32) h.flags vs.flags ⋆
         array (t := i32) h.glue_used vs.glue_used ⋆ Q) := by
-  simp only [randecArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [randecArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 private theorem set_rng_state_self (h : FullHdr) : h.set_rng_state h.rng_state = h := by
   cases h; rfl

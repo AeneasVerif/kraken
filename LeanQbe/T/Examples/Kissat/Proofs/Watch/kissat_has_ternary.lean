@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
 public import LeanQbe.T.Examples.Kissat.Src.Watch
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -49,7 +50,7 @@ private theorem htMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ ArrSet h hasTernaryArrs vs ⋆ R) m) :
     HtMem hp h vs.values vs.watch_vec vs.arena vs.watch_stk R m := by
-  simpa only [HtMem, hasTernaryArrs, ArrSet, ArrSet.sepL, arrAtom, List.map, sep_emp,
+  simpa only [HtMem, hasTernaryArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp,
     sep_assoc] using hm
 
 private theorem modeWatchesInv_to_watches {F_cur : List (List Nat)} {cv al wl : Nat}

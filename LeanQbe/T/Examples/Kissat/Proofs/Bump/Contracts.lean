@@ -16,6 +16,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Bump.kissat_sort_bump_queue
 public import LeanQbe.T.Examples.Kissat.Spec.Bump.kissat_bump_analyzed
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Widened `ArrContract` Definitions for `Kissat.Spec.Bump` (`Proofs.Bump.Contracts`)
@@ -67,37 +68,37 @@ private theorem toBumpArrs_ofBumpArrs (vs : ArrVals) (arrs : BumpArrs) :
 
 private theorem scoreArrSet_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h scoreArrs vs = array64 h.score vs.score := by
-  simp only [scoreArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp]
+  simp only [scoreArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp]
 
 private theorem bumpVarArrSet_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h bumpVarArrs vs =
       (array (t := i32) h.heap vs.heap ⋆ array (t := i32) h.pos vs.pos ⋆
         array64 h.score vs.score) := by
-  simp only [bumpVarArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp, sep_assoc]
+  simp only [bumpVarArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp, sep_assoc]
 
 private theorem mtfArrSet_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h moveToFrontArrs vs =
       (array (t := i32) h.q_prev vs.q_prev ⋆ array (t := i32) h.q_next vs.q_next ⋆
         array (t := i32) h.q_stamp vs.q_stamp ⋆ array (t := i8) h.values vs.values) := by
-  simp only [moveToFrontArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp, sep_assoc]
+  simp only [moveToFrontArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp, sep_assoc]
 
 private theorem queueReassignArrSet_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h queueReassignArrs vs =
       (array (t := i32) h.q_next vs.q_next ⋆ array (t := i32) h.q_stamp vs.q_stamp) := by
-  simp only [queueReassignArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp]
+  simp only [queueReassignArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp]
 
 private theorem sortBumpArrSet_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h sortBumpQueueArrs vs =
       (array (t := i32) h.q_stamp vs.q_stamp ⋆ array (t := i32) h.work_stk1 vs.work_stk1 ⋆
         array (t := i32) h.repr vs.repr ⋆ array (t := i32) h.wsort vs.wsort ⋆
         array (t := i32) h.scratch_buf vs.scratch_buf) := by
-  simp only [sortBumpQueueArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp, sep_assoc]
+  simp only [sortBumpQueueArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp, sep_assoc]
 
 private theorem bumpMem_eq_arrSet (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec 64))
     (vs : ArrVals) :
     BumpMem hp h ext (toBumpArrs vs) =
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h bumpAnalyzedArrs vs) := by
-  simp only [BumpMem, toBumpArrs, bumpAnalyzedArrs, ArrSet, ArrSet.sepL, List.map, arrAtom,
+  simp only [BumpMem, toBumpArrs, bumpAnalyzedArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp,
     sep_emp, sep_assoc]
 
 /-! ## 2. Score & Variable Contracts -/

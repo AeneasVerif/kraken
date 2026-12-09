@@ -15,6 +15,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_update_literal
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
@@ -515,7 +516,7 @@ public theorem facSetZero_arrLensOk {h : FullHdr} {vs : ArrVals} {ws tm tr : Lis
     (htr : tr.length = 2 * h.max_vars.toNat) :
     ArrLensOk h factorAllArrs (facSetZero vs ws tm tr) := by
   refine fac_arrLensOk_congr (FullHdr.CfgEq.refl h) hlen fun a ha => ?_
-  cases a <;> simp [facSetZero, ArrVals.set, ArrVals.get] at *
+  cases a <;> simp [facSetZero, arrset_simp] at *
   · exact hws.trans (hlen .wsort (by decide)).symm
   · exact htm.trans (hlen .tarjan_mark (by decide)).symm
   · exact htr.trans (hlen .tarjan_reach (by decide)).symm
@@ -536,7 +537,7 @@ public theorem facSetMain_arrLensOk {h : FullHdr} {vs : ArrVals}
     (htr : tr.length = 2 * h.max_vars.toNat) :
     ArrLensOk h factorAllArrs (facSetMain vs fl tm tr) := by
   refine fac_arrLensOk_congr (FullHdr.CfgEq.refl h) hlen fun a ha => ?_
-  cases a <;> simp [facSetMain, ArrVals.set, ArrVals.get] at *
+  cases a <;> simp [facSetMain, arrset_simp] at *
   · exact hfl.trans (hlen .flags (by decide)).symm
   · exact htm.trans (hlen .tarjan_mark (by decide)).symm
   · exact htr.trans (hlen .tarjan_reach (by decide)).symm
@@ -592,7 +593,7 @@ public theorem facSetClear_arrLensOk {h : FullHdr} {vs : ArrVals}
     (hws2 : ws2.length = 2 * h.max_vars.toNat) :
     ArrLensOk h factorAllArrs (facSetClear vs lm ws2) := by
   refine fac_arrLensOk_congr (FullHdr.CfgEq.refl h) hlen fun a ha => ?_
-  cases a <;> simp [facSetClear, ArrVals.set, ArrVals.get] at *
+  cases a <;> simp [facSetClear, arrset_simp] at *
   · exact hlm.trans (hlen .lit_mark (by decide)).symm
   · exact hws2.trans (hlen .work_stk2 (by decide)).symm
 
@@ -612,7 +613,7 @@ public theorem facSetUpd_arrLensOk {h : FullHdr} {vs : ArrVals}
     (htr : tr.length = 2 * h.max_vars.toNat) :
     ArrLensOk h factorAllArrs (facSetUpd vs rp tm tr) := by
   refine fac_arrLensOk_congr (FullHdr.CfgEq.refl h) hlen fun a ha => ?_
-  cases a <;> simp [facSetUpd, ArrVals.set, ArrVals.get] at *
+  cases a <;> simp [facSetUpd, arrset_simp] at *
   · exact hrp.trans (hlen .repr (by decide)).symm
   · exact htm.trans (hlen .tarjan_mark (by decide)).symm
   · exact htr.trans (hlen .tarjan_reach (by decide)).symm
@@ -632,7 +633,7 @@ public theorem facSetTmTr_arrLensOk {h : FullHdr} {vs : ArrVals}
     (htr : tr.length = 2 * h.max_vars.toNat) :
     ArrLensOk h factorAllArrs (facSetTmTr vs tm tr) := by
   refine fac_arrLensOk_congr (FullHdr.CfgEq.refl h) hlen fun a ha => ?_
-  cases a <;> simp [facSetTmTr, ArrVals.set, ArrVals.get] at *
+  cases a <;> simp [facSetTmTr, arrset_simp] at *
   · exact htm.trans (hlen .tarjan_mark (by decide)).symm
   · exact htr.trans (hlen .tarjan_reach (by decide)).symm
 
@@ -654,7 +655,7 @@ public theorem facSetHeap_arrLensOk {h : FullHdr} {vs : ArrVals}
     (hsc : sc.length = h.max_vars.toNat) :
     ArrLensOk h factorAllArrs (facSetHeap vs hp ps sc) := by
   refine fac_arrLensOk_congr (FullHdr.CfgEq.refl h) hlen fun a ha => ?_
-  cases a <;> simp [facSetHeap, ArrVals.get] at *
+  cases a <;> simp [facSetHeap, arrset_simp] at *
   · exact hhp.trans (hlen .heap (by decide)).symm
   · exact hps.trans (hlen .pos (by decide)).symm
   · exact hsc.trans (hlen .score (by decide)).symm
@@ -670,7 +671,7 @@ public theorem facSetQStamp_arrLensOk {h h' : FullHdr} {vs : ArrVals}
     (hqs : qs.length = h.max_vars.toNat) :
     ArrLensOk h' factorAllArrs (vs.set .q_stamp qs) := by
   refine fac_arrLensOk_congr hcfg hlen fun a ha => ?_
-  cases a <;> simp [ArrVals.set, ArrVals.get] at *
+  cases a <;> simp [arrset_simp] at *
   exact hqs.trans (hlen .q_stamp (by decide)).symm
 
 
@@ -822,8 +823,8 @@ public theorem fac_zero_exit_prep {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hh1a_lvl : h1a.cur_level = 0#64 := hlw0
   have hm_z_un := arrSet_uncarve_sep facZeroArrs_sub factorAllArrs_nodup facZeroArrs_nodup
     (FullHdr.CfgEq.refl h1a) (fun a ha hna => facSetZero_out a ha hna) (by
-      simpa only [facZeroArrs, ArrSet, ArrSet.sepL, arrAtom, List.map, sep_emp, sep_assoc,
-        vs_z, facSetZero, ArrVals.set] using hmz)
+      simpa only [facZeroArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp, sep_assoc,
+        vs_z, facSetZero] using hmz)
   have hlen_z : ArrLensOk h1a factorAllArrs vs_z :=
     facSetZero_arrLensOk (arrLensOk_congr_hdr hcfg1a hlen1_all)
       (by rw [hh1a_mv]; exact hwsz) (by rw [hh1a_mv]; exact htmz)

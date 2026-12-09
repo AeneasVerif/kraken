@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Compact
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # FrameCalc Positive-Level Guard Phase for `kissat_compact`
@@ -897,7 +898,7 @@ public theorem compact_pos_guard_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   let subPG : List ArrayFieldTag := [.level, .reason, .trail, .frame_dec, .work_stk1, .arena]
   have hsubPG : subPG ⊆ compactArrs := by decide
   rw [ArrSet.carve subPG hsubPG compactArrs_nodup (by decide)] at hm2
-  simp only [subPG, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm2
+  simp only [subPG, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm2
   replace hm2 : (Eq (h1.At hp) ⋆ array (t := i32) h1.frame_dec vs2.frame_dec ⋆
       array (t := i32) h1.work_stk1 vs2.work_stk1 ⋆
       (array (t := i32) h1.level vs2.level ⋆ array (t := i32) h1.reason vs2.reason ⋆

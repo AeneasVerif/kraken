@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared FrameCalc Helpers, Flat Working Memory & `u32`/`u64` Pair Packing (`Proofs.Reorder.Basic`)
@@ -314,7 +315,8 @@ public theorem reorderMem_to_flat {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
       vs.q_prev vs.q_next vs.q_stamp (packPairs64 vs.tarjan_mark) (packPairs64 vs.tarjan_reach)
       vs.score vs.heap vs.pos ⋆ R) m := by
   simp only [ReorderMem, ArrSet, reorderArrs, reorderReadArrs, reorderMutArrs,
-    List.cons_append, List.nil_append, List.map_cons, List.map_nil, ArrSet.sepL, arrAtom] at hm
+    List.cons_append, List.nil_append, List.map_cons, List.map_nil, ArrSet.sepL,
+    arrset_simp] at hm
   rw [array_i32_eq_array64_pack h.tarjan_mark vs.tarjan_mark htm,
     array_i32_eq_array64_pack h.tarjan_reach vs.tarjan_reach htr] at hm
   dsimp only [ReorderFlatMem]
@@ -340,7 +342,7 @@ public theorem reorderMem_of_flat {hp : BitVec 64} {h : FullHdr} {vs0 : ArrVals}
     (ReorderMem hp h (mkReorderArrVals vs0 ws qp qn qs wl wr sc hpA psA) ⋆ R) m := by
   dsimp only [ReorderFlatMem] at hm
   simp only [ReorderMem, ArrSet, reorderArrs, reorderReadArrs, reorderMutArrs,
-    List.cons_append, List.nil_append, List.map_cons, List.map_nil, ArrSet.sepL, arrAtom,
+    List.cons_append, List.nil_append, List.map_cons, List.map_nil, ArrSet.sepL, arrset_simp,
     mkReorderArrVals]
   rw [← array64_eq_array_i32_unpack h.tarjan_mark wl,
     ← array64_eq_array_i32_unpack h.tarjan_reach wr]

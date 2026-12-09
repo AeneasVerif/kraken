@@ -15,6 +15,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Sweep
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
 
@@ -118,12 +119,12 @@ public theorem denseUnit_sub_subst : denseUnitArrs ⊆ substArrs := by decide
 public theorem mergeArrVals_mem {sub : List ArrayFieldTag} {vs' vs : ArrVals}
     {a : ArrayFieldTag} (ha : a ∈ sub) :
     (mergeArrVals sub vs' vs).get a = vs'.get a := by
-  cases a <;> (simp only [mergeArrVals, ArrVals.get, ha, ↓reduceIte]; rfl)
+  cases a <;> simp only [mergeArrVals, arrset_simp, ha, ↓reduceIte]
 
 public theorem mergeArrVals_not_mem {sub : List ArrayFieldTag} {vs' vs : ArrVals}
     {a : ArrayFieldTag} (ha : a ∉ sub) :
     (mergeArrVals sub vs' vs).get a = vs.get a := by
-  cases a <;> (simp only [mergeArrVals, ArrVals.get, ha, ↓reduceIte]; rfl)
+  cases a <;> simp only [mergeArrVals, arrset_simp, ha, ↓reduceIte]
 
 public theorem mergeArrVals_eq_of_unowned {sub : List ArrayFieldTag} {vs vs' : ArrVals}
     (hun : ∀ a, a ∉ sub → vs' a = vs a) : mergeArrVals sub vs' vs = vs' := by

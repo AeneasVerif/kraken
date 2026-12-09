@@ -23,6 +23,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Sweep.ClassesHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.ClassesMerge
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.FrameCalcExt.StateLens
 import LeanQbe.T.Logic.MemLemmas
 
@@ -879,7 +880,7 @@ private theorem classes_solve2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             have hc0_sc : c0_off.toNat + c0_cnt.toNat ≤
                 (kittenStateOfScratch (kittenLayoutOfCap h2.scratch_cap.toNat)
                   vs_sc.scratch_buf).acap.toNat := by
-              rw [show vs_sc.scratch_buf = scr_sc by dsimp only [vs_sc]; simp only [ArrVals.set],
+              rw [show vs_sc.scratch_buf = scr_sc by dsimp only [vs_sc]; simp only [arrset_simp],
                 hacap_sc]; exact hc0_2
             have hc1_off_bd : (c0_off - c1_cnt).toNat + c1_cnt.toNat ≤
                 (kittenStateOfScratch (kittenLayoutOfCap h2.scratch_cap.toNat)
@@ -914,7 +915,7 @@ private theorem classes_solve2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               (kittenStateOfScratch L vs_sc.scratch_buf).nv.toNat
               hu.cone.scr_ge hcap_lt hscr_len_sc).1
             have hvs_eq : vs_sc.scratch_buf = scr_sc := by
-              dsimp only [vs_sc]; simp only [ArrVals.set]
+              dsimp only [vs_sc]; simp only [arrset_simp]
             have hl_bd : 1280 + L.maxV + lit.toNat / 2 < vs_sc.scratch_buf.length := by
               dsimp only [L] at hl_maxv hle_sc ⊢; omega
             have hl_bd' : L.maxV + lit.toNat / 2 + 1280 < scr_sc.length := by
@@ -964,7 +965,7 @@ private theorem classes_solve2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               dsimp only [go]; rw [hgo_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
               change _ < 2 * h.cur_vars.toNat; omega
             have hsig_sc : vs_sc.sim_sig = vs.sim_sig := by
-              dsimp only [vs_sc, vs2]; simp only [ArrVals.set]
+              dsimp only [vs_sc, vs2]; simp only [arrset_simp]
             have hks_sc := sweep_ks_nv_le_kmv hu_sc.cone
             have hnv_le_mv : (kittenStateOfScratch L vs_sc.scratch_buf).nv.toNat ≤ L.maxV :=
               Nat.le_trans hks_sc.1 hks_sc.2.1
@@ -1178,7 +1179,7 @@ private theorem classes_solveBlock_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                           BitVec.toNat_sub_of_le (BitVec.le_def.mpr hc0_le), h14_eq]
                         rw [h14_eq] at hc0_le; dsimp only [L] at hc0_le ⊢; omega
                       have hsig_sc : vs_sc.sim_sig = vs.sim_sig := by
-                        dsimp only [vs_sc]; simp only [ArrVals.set]
+                        dsimp only [vs_sc]; simp only [arrset_simp]
                       let ws := sweepKExt (kittenLayoutOfCap h1.scratch_cap.toNat)
                         vs_sc.scratch_buf
                       have hc0_ent : (cnfOfClauses F_cur).EntailsClause (cnfClause
@@ -1861,8 +1862,7 @@ public theorem kissat_sweep_equivalence_classes_wp (Γ : Env)
                     rfl rfl rfl rfl rfl rfl rfl rfl rfl hdense.lit_marks_clear
                   lens := arrLensOk_set hlens .scratch_buf scr' hlen_scr'
                   out := fun a ha =>
-                    ((by arr_congr :
-                      ∀ a ∉ sweepClassesArrs, (vs.set .scratch_buf scr') a = vs a) a ha)
+                    arrVals_get_set_ne_of_not_mem (b := .scratch_buf) ha (by decide) scr'
                   ws1 := rfl, refs := rfl, repr_ok := hrepr
                   gu_other := fun _ _ _ _ _ _ => rfl
                   cone := hcone', hwm := hhwm'

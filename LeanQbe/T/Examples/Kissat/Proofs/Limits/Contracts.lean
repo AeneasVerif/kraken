@@ -20,6 +20,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mode_state_init
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_swap_averages
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Widened `ArrContract` Definitions for `Kissat.Spec.Limits` (`Proofs.Limits.Contracts`)
@@ -48,12 +49,12 @@ open LeanQbe.T.Examples.Kissat.Spec.Limits
 
 private theorem guArrSet_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h guArrs vs = array (t := i32) h.glue_used vs.glue_used := by
-  simp only [guArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp]
+  simp only [guArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp]
 
 private theorem markAddedArrSet_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h markAddedArrs vs =
       (array (t := i32) h.flags vs.flags ⋆ array (t := i32) h.glue_used vs.glue_used) := by
-  simp only [markAddedArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp]
+  simp only [markAddedArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp]
 
 private theorem decClauseCountHdr_cfg (h : FullHdr) (hdr : BitVec 32) :
     h.CfgEq (decClauseCountHdr h hdr) := by

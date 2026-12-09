@@ -14,6 +14,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Collect.SparseCollectPhases
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.SparseCollectSweepStep
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Post-Flush, Reason-Scan, & Keep-Step Helpers (`Proofs.Collect.SparseCollectHelpers`)
@@ -1507,7 +1508,7 @@ public theorem post_rewatch_exit {F0 : CNF Nat} {F_cur : List (List Nat)}
     hrelM.te_le,
     fun h0c l hl hne => by
       have hvs'_v : vs'.values = vsM.values :=
-        hvs'_vals.trans (by simpa [ArrVals.get, ArrayFieldTag.elemTy] using hbase_v)
+        hvs'_vals.trans hbase_v
       rw [hvs'_v]; exact hrelM.vals_mono0 h0c l hl hne,
     fun hr1 => by
       cases hok : ok <;> cases hnu : new_unit <;>
@@ -1515,7 +1516,7 @@ public theorem post_rewatch_exit {F0 : CNF Nat} {F_cur : List (List Nat)}
         first | exact absurd hr1 (by decide) | (
           obtain ⟨_, _, l, hl_lt, hv1, hv0⟩ := hunitM hnu
           have hvs'_v : vs'.values = vsM.values :=
-            hvs'_vals.trans (by simpa [ArrVals.get, ArrayFieldTag.elemTy] using hbase_v)
+            hvs'_vals.trans hbase_v
           exact ⟨l, hl_lt, by rw [hvs'_v]; exact hv1, hv0⟩),
     fun hr2 => by
       cases hok : ok <;> cases hnu : new_unit <;>

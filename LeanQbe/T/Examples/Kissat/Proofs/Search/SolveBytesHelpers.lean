@@ -12,6 +12,7 @@ import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.ModelSound
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared Alignment, Region-Restore & SAT Extension Helpers (`Proofs.Search.SolveBytesHelpers`)
@@ -325,7 +326,7 @@ private theorem arrVals_to_region_all {h : FullHdr} {vs : ArrVals}
     have hr := bytes_to_region hm1
     have hln : (vs.values.map UInt8.ofBitVec).length =
         expectedArrLen h .values * ArrayFieldTag.values.elemTy.bytes := by
-      simp [List.length_map, hvlen, ArrayFieldTag.elemTy, Ty.bytes, Ty.size]
+      simp [List.length_map, hvlen, arrset_simp, Ty.bytes, Ty.size]
     rwa [hln] at hr
   have hrest_reg : ∀ m2, ArrSet h (ArrayFieldTag.all.filter (· ≠ .values)) vs m2 →
       ArrRegionSet h (ArrayFieldTag.all.filter (· ≠ .values)) m2 :=
@@ -527,7 +528,7 @@ public theorem solve_bytes_l30_dual_wp {Γ : Env}
               Pad ⋆ region work_ptr (alignPad work_ptr) ⋆ R)) m := by
           dsimp only [hp]
           rw [ArrSet.cons, ArrSet.cons, ArrSet.cons, ArrSet.nil, sep_emp] at hm
-          simp only [arrAtom] at hm
+          simp only [arrset_simp] at hm
           framecalc using hm
         refine wp_call_of_spec _ _ ?_
         dsimp only [vals, Arg.val]
@@ -556,7 +557,7 @@ public theorem solve_bytes_l30_dual_wp {Γ : Env}
             ArrayFieldTag.all_nodup
             (by decide : ([.values, .flags, .extend_stk] : List ArrayFieldTag).Nodup)]
           rw [← hrest_eq, ArrSet.cons, ArrSet.cons, ArrSet.cons, ArrSet.nil, sep_emp]
-          simp only [arrAtom]
+          simp only [arrset_simp]
           have hv : vs2.values = vals2 := rfl
           have hf : vs2.flags = vs1.flags := rfl
           have he : vs2.extend_stk = vs1.extend_stk := rfl

@@ -17,6 +17,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Collect.SweepClauseHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Witness
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
@@ -1639,7 +1640,7 @@ private theorem sc_unit_after_bt_wp (Γ : Env)
         vsBt ⋆ R)) mBt := by
     have hm0 := hok.mem
     rw [ArrSet.extract_filter (a := .values) (by decide) collectSweepClauseArrs_nodup] at hm0
-    simp only [arrAtom_eq_array, ArrayFieldTag.elemTy, ArrayFieldTag.ptr, ArrVals.get] at hm0
+    simp only [arrset_simp] at hm0
     framecalc using hm0
   dsimp only [scUnitAfterBtAst]
   sym =>
@@ -1984,8 +1985,7 @@ private theorem sc_bin_rsn_wp (Γ : Env) (hp src : BitVec 64)
   have hmemR : (Eq (h.At hp) ⋆ array (t := i32) h.reason vs.reason ⋆
       (ArrSet h (collectSweepClauseArrs.filter (· ≠ .reason)) (vs.set .arena arL) ⋆ R)) mL := by
     rw [ArrSet.extract_filter (a := .reason) (by decide) collectSweepClauseArrs_nodup] at hm_ar
-    simp only [arrAtom_eq_array, ArrayFieldTag.elemTy, ArrayFieldTag.ptr, ArrVals.get,
-      ArrVals.set] at hm_ar
+    simp only [arrset_simp] at hm_ar
     framecalc using hm_ar
   have hpackR : ∀ (rsns' : List (BitVec 32)) (mX : Mem 64),
       (Eq (h.At hp) ⋆ array (t := i32) h.reason rsns' ⋆
@@ -2001,7 +2001,7 @@ private theorem sc_bin_rsn_wp (Γ : Env) (hp src : BitVec 64)
           simpa only [List.mem_filter, decide_eq_true_eq] using (List.mem_filter.mp ha).2
         exact (ArrVals.get_set_ne _ hne _).symm
     rw [ArrSet.extract_filter (a := .reason) (by decide) collectSweepClauseArrs_nodup, ← hre]
-    simp only [arrAtom_eq_array, ArrayFieldTag.elemTy, ArrayFieldTag.ptr, ArrVals.get, ArrVals.set]
+    simp only [arrset_simp]
     framecalc using hmX
   clear hm_ar
   have hrs0_lt' : l0.toNat / 2 < vs.reason.length := by rw [← lit_ushiftRight_one]; exact hrs0_lt
@@ -2137,15 +2137,13 @@ public theorem kissat_sparse_sweep_clause_wp (Γ : Env)
           exact fun e => hmem (e ▸ by decide)
         exact (ArrVals.get_set_ne vs hne arL).symm
     rw [ArrSet.carve sweepRoot4 hsub4 collectSweepClauseArrs_nodup hnd4, ← hrest_eq]
-    simp only [sweepRoot4, ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy,
-      ArrayFieldTag.ptr, ArrVals.get, ArrVals.set]
+    simp only [sweepRoot4, ArrSet.cons, ArrSet.nil, arrset_simp]
     framecalc using hmX
   have hm_carve : (Eq (h.At hp) ⋆ array (t := i32) h.arena vs.arena ⋆
       array (t := i32) h.flags vs.flags ⋆ array (t := i32) h.level vs.level ⋆
       array (t := i8) h.values vs.values ⋆ (ArrSet h sweepRootRest vs ⋆ R)) m := by
     rw [ArrSet.carve sweepRoot4 hsub4 collectSweepClauseArrs_nodup hnd4] at hm
-    simp only [sweepRoot4, ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy,
-      ArrayFieldTag.ptr, ArrVals.get] at hm
+    simp only [sweepRoot4, ArrSet.cons, ArrSet.nil, arrset_simp] at hm
     framecalc using hm
   clear hm
   let SweepInv : (Nat × Nat) → Mem 64 → Prop := fun (new_sz, i) mL =>
