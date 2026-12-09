@@ -707,6 +707,97 @@ class TestFiArchiveWorker(unittest.TestCase):
             )
             self.assertNotEqual(out_p64.read_bytes(), p64_sha6)
 
+    def test_warm_ir_honors_warm_main_cache_wt_and_xdg_cache_home(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="test_fi_warm_env_") as td_str:
+            td = pathlib.Path(td_str)
+            ctx = _setup_synthetic_build_workspace(td)
+            repo: pathlib.Path = ctx["repo"]  # type: ignore[assignment]
+            home: pathlib.Path = ctx["home"]  # type: ignore[assignment]
+            orig_warm_ir: pathlib.Path = ctx["warm_ir"]  # type: ignore[assignment]
+            log_path: pathlib.Path = ctx["log_path"]  # type: ignore[assignment]
+            base_env: dict[str, str] = ctx["env"]  # type: ignore[assignment]
+
+            # Move warm IR out of HOME/.cache so hardcoded Path.home() / ".cache" would fail!
+            xdg_cache = td / "xdg_cache"
+            xdg_warm_wt = xdg_cache / "lean-qbe" / "warm-main-wt"
+            xdg_warm_wt.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(home / ".cache" / "lean-qbe" / "warm-main-wt"), str(xdg_warm_wt))
+            assert not orig_warm_ir.exists()
+
+            # 1. XDG_CACHE_HOME resolves warm IR when WARM_MAIN_CACHE_WT is unset/empty.
+            work_xdg = td / "work_xdg"
+            bin_xdg = td / "worker_xdg"
+            env_xdg = {
+                **base_env,
+                "XDG_CACHE_HOME": str(xdg_cache),
+                "WARM_MAIN_CACHE_WT": "",
+            }
+            run_checked(
+                [
+                    "bash",
+                    str(repo / "bench/kissat/build_fi_archive_worker.sh"),
+                    "--arch", "x86_64",
+                    "-o", str(bin_xdg),
+                    "--work-dir", str(work_xdg),
+                    "--skip-lean-build",
+                    "-j", "4",
+                ],
+                cwd=repo,
+                env=env_xdg,
+                timeout=120.0,
+            )
+            m_xdg = json.loads((work_xdg / "last_build_manifest.json").read_text(encoding="utf-8"))
+            self.assertTrue(
+                m_xdg["arches"]["x86_64"]["pack64_vm_c_src"].startswith(str(xdg_warm_wt)),
+                m_xdg["arches"]["x86_64"],
+            )
+            ev_xdg = log_path.read_text(encoding="utf-8").splitlines()
+            self.assertFalse(any("BUILD_BOUNDED" in e for e in ev_xdg), ev_xdg)
+
+            # 2. WARM_MAIN_CACHE_WT takes precedence over both XDG_CACHE_HOME and HOME/.cache.
+            custom_wt = td / "custom_warm_wt"
+            custom_ir = custom_wt / ".lake/build/ir"
+            shutil.copytree(xdg_warm_wt / ".lake/build/ir", custom_ir)
+            # Differentiate custom_wt's Pack64VM.c marker & timestamp.
+            custom_vm_c = custom_ir / "LeanQbe/T/FastInterp/Pack64VM.c"
+            _write_module_c_stub(custom_vm_c, "LeanQbe.T.FastInterp.Pack64VM", "custom_wt_marker")
+            t_new = int(time.time()) + 100
+            for p in custom_ir.rglob("*.c"):
+                os.utime(p, (t_new, t_new))
+
+            work_wt = td / "work_wt"
+            bin_wt = td / "worker_wt"
+            env_wt = {
+                **base_env,
+                "XDG_CACHE_HOME": str(xdg_cache),
+                "WARM_MAIN_CACHE_WT": str(custom_wt),
+            }
+            run_checked(
+                [
+                    "bash",
+                    str(repo / "bench/kissat/build_fi_archive_worker.sh"),
+                    "--arch", "x86_64",
+                    "-o", str(bin_wt),
+                    "--work-dir", str(work_wt),
+                    "--skip-lean-build",
+                    "-j", "4",
+                ],
+                cwd=repo,
+                env=env_wt,
+                timeout=120.0,
+            )
+            m_wt = json.loads((work_wt / "last_build_manifest.json").read_text(encoding="utf-8"))
+            self.assertTrue(
+                m_wt["arches"]["x86_64"]["pack64_vm_c_src"].startswith(str(custom_wt)),
+                m_wt["arches"]["x86_64"],
+            )
+            self.assertNotEqual(
+                m_wt["arches"]["x86_64"]["pack64_vm_c_sha256"],
+                m_xdg["arches"]["x86_64"]["pack64_vm_c_sha256"],
+            )
+            ev_wt = log_path.read_text(encoding="utf-8").splitlines()
+            self.assertFalse(any("BUILD_BOUNDED" in e for e in ev_wt), ev_wt)
+
     def test_unknown_verdict_not_coerced_to_sat(self) -> None:
         with tempfile.TemporaryDirectory(prefix="test_fi_unknown_verdict_") as td_str:
             td = pathlib.Path(td_str)

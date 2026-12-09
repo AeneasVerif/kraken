@@ -12,6 +12,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
+# shellcheck source=../../scripts/common.sh
+source "$ROOT/scripts/common.sh"
 BDIR="$ROOT/bench/lcnf"
 TDIR="$ROOT/test/lcnf"
 KIR="${KRAKEN_IR:-$ROOT/.lake/build/ir}"
@@ -182,13 +184,14 @@ timeout 120 "$OUT/bin/emit_bench_x64" "$OUT/kernels_leanqbe.s" "$OUT/rt_c0_x64.s
 cat "$OUT/meta.txt"
 
 # (a) Build Verified LeanLCNF -> LeanQbe native x86-64 binary
-CC_BIN="${CC:-clang}"
-timeout 60 "$CC_BIN" -Wno-unused-command-line-argument -c "$OUT/kernels_leanqbe.s" -o "$OUT/obj/kernels_leanqbe.o"
-timeout 60 "$CC_BIN" -Wno-unused-command-line-argument -c "$OUT/rt_c0_x64.s" -o "$OUT/obj/rt_c0_x64.o"
-CFLAGS_C0RT="-O3 -Wall -Wextra -Werror -DLCNF_C0RT -I$TDIR"
-timeout 60 "$CC_BIN" $CFLAGS_C0RT -c "$TDIR/lcnf_c0rt_shim.c" -o "$OUT/obj/c0rt_shim.o"
-timeout 60 "$CC_BIN" $CFLAGS_C0RT -c "$BDIR/bench_leanqbe_main.c" -o "$OUT/obj/bench_leanqbe_main.o"
-timeout 60 "$CC_BIN" -O3 -no-pie -Wl,-z,noexecstack \
+CC_CMD=()
+leanqbe_resolve_cc_cmd CC_CMD "$ROOT"
+timeout 60 "${CC_CMD[@]}" -Wno-unused-command-line-argument -c "$OUT/kernels_leanqbe.s" -o "$OUT/obj/kernels_leanqbe.o"
+timeout 60 "${CC_CMD[@]}" -Wno-unused-command-line-argument -c "$OUT/rt_c0_x64.s" -o "$OUT/obj/rt_c0_x64.o"
+CFLAGS_C0RT=(-O3 -Wall -Wextra -Werror -DLCNF_C0RT "-I$TDIR")
+timeout 60 "${CC_CMD[@]}" "${CFLAGS_C0RT[@]}" -c "$TDIR/lcnf_c0rt_shim.c" -o "$OUT/obj/c0rt_shim.o"
+timeout 60 "${CC_CMD[@]}" "${CFLAGS_C0RT[@]}" -c "$BDIR/bench_leanqbe_main.c" -o "$OUT/obj/bench_leanqbe_main.o"
+timeout 60 "${CC_CMD[@]}" -O3 -no-pie -Wl,-z,noexecstack \
   "$OUT/obj/bench_leanqbe_main.o" \
   "$OUT/obj/kernels_leanqbe.o" \
   "$OUT/obj/rt_c0_x64.o" \

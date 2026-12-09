@@ -69,6 +69,9 @@ from lean_imports import (  # noqa: E402
 )
 
 def _default_warm_olean_dir() -> Path:
+    warm_wt = os.environ.get("WARM_MAIN_CACHE_WT", "").strip()
+    if warm_wt:
+        return Path(warm_wt) / ".lake" / "build" / "lib" / "lean"
     cache_root = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
     return cache_root / "lean-qbe" / "warm-main-wt" / ".lake" / "build" / "lib" / "lean"
 

@@ -14,11 +14,13 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPTS_DIR.parent
 sys.path.insert(0, str(SCRIPTS_DIR))
 
+from firewall import rules_data_purity as rdp  # noqa: E402
 import heavy_singleflight as hsf  # noqa: E402
 import lake_cache_gc as gc  # noqa: E402
 import prune_lake_stale as pls  # noqa: E402
@@ -659,12 +661,22 @@ class TestClangResolver(unittest.TestCase):
         solvers = (REPO_ROOT / "bench" / "fastinterp" / "solvers.sh").read_text(encoding="utf-8")
         wasm_bench = (REPO_ROOT / "examples" / "wasm_sfi_lz4" / "run_bench.sh").read_text(encoding="utf-8")
         cc_bench = (REPO_ROOT / "bench" / "grind_checkers" / "run_cc_bench.sh").read_text(encoding="utf-8")
+        field_bench = (REPO_ROOT / "bench" / "grind_checkers" / "field" / "run_bench.sh").read_text(encoding="utf-8")
+        lcnf_bench = (REPO_ROOT / "bench" / "lcnf" / "run_lcnf_vs_lean_bench.sh").read_text(encoding="utf-8")
+        root_bench = (REPO_ROOT / "bench" / "run.sh").read_text(encoding="utf-8")
         clang_probe = (REPO_ROOT / "test" / "common" / "clang_probe.sh").read_text(encoding="utf-8")
 
         self.assertIn("leanqbe_export_cc_with_wrapper", solvers)
         self.assertIn("leanqbe_resolve_cc_cmd", wasm_bench)
         self.assertIn("leanqbe_resolve_cc_cmd", cc_bench)
         self.assertNotRegex(cc_bench, r"(?m)^\s*clang\b")
+        self.assertIn("leanqbe_resolve_cc_cmd", field_bench)
+        self.assertNotIn("elan which lean", field_bench)
+        self.assertIn("leanqbe_resolve_cc_cmd", lcnf_bench)
+        self.assertNotIn('CC_BIN="${CC:-clang}"', lcnf_bench)
+        self.assertIn("leanqbe_resolve_clang", root_bench)
+        self.assertIn("leanqbe_clang_extra_flags_array", root_bench)
+        self.assertNotRegex(root_bench, r"\bclang\s+-std=")
         self.assertIn("leanqbe_resolve_clang", clang_probe)
         self.assertIn("leanqbe_clang_extra_flags_array", clang_probe)
         self.assertIn("leanqbe_write_clang_wrapper", clang_probe)
@@ -1206,6 +1218,77 @@ class TestWarmMainCache(unittest.TestCase):
                 [sha1, sha2],
             )
             _git(repo, "worktree", "remove", "--force", str(wt))
+
+
+class TestDataPurityWalkPruning(unittest.TestCase):
+    """PR-R43-2: pruned os.walk in rules_data_purity skips .lake/.git/native/third_party & symlinks."""
+
+    def test_pruned_walk_skips_excluded_dirs_symlinks_and_preserves_parts_order(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            outside = root / "outside_target"
+            (outside / "LeanQbe" / "T" / "Examples" / "Kissat" / "Ref").mkdir(parents=True)
+            (outside / "LeanQbe" / "T" / "Examples" / "Kissat" / "Ref" / "Escaped.lean").write_text(
+                "module\n", encoding="utf-8"
+            )
+
+            valid_paths = (
+                "LeanQbe/T/Examples/Kissat/Ref/Base.lean",
+                "LeanQbe/T/Examples/Arisca/Spec/Driver.lean",
+                "LeanQbe/T/Examples/Arisca/Spec/Driver/Base.lean",
+            )
+            for rel in valid_paths:
+                p = root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text("module\n", encoding="utf-8")
+
+            # Excluded directories containing matching subtrees must be pruned before descending.
+            for skip_dir in (".lake/build", ".git/work", "native", "third_party/pkg"):
+                for leaf in (
+                    "LeanQbe/T/Examples/Kissat/Ref/Ignored.lean",
+                    "LeanQbe/T/Examples/Arisca/Spec/Ignored.lean",
+                ):
+                    p = root / skip_dir / leaf
+                    p.parent.mkdir(parents=True, exist_ok=True)
+                    p.write_text("module\n", encoding="utf-8")
+
+            # Symlinked dir loop under .lake and symlinked .lean file under Ref/ must be ignored.
+            (root / ".lake" / "loop_to_root").symlink_to(root, target_is_directory=True)
+            (root / "LeanQbe" / "T" / "Examples" / "Kissat" / "Ref" / "SymLoop").symlink_to(
+                root, target_is_directory=True
+            )
+            (root / "LeanQbe" / "T" / "Examples" / "Kissat" / "Ref" / "SymFile.lean").symlink_to(
+                outside / "LeanQbe" / "T" / "Examples" / "Kissat" / "Ref" / "Escaped.lean"
+            )
+
+            visited_dirs: list[str] = []
+            orig_walk = os.walk
+
+            def spy_walk(top, *args, **kwargs):
+                for dirpath, dirnames, filenames in orig_walk(top, *args, **kwargs):
+                    visited_dirs.append(Path(dirpath).name)
+                    yield dirpath, dirnames, filenames
+
+            with mock.patch.object(rdp.os, "walk", side_effect=spy_walk):
+                refs = rdp.discover_purity_ref_files(root)
+                specs = rdp.discover_purity_spec_files(root)
+
+            self.assertEqual(refs, ["LeanQbe/T/Examples/Kissat/Ref/Base.lean"])
+            self.assertEqual(
+                specs,
+                [
+                    "LeanQbe/T/Examples/Arisca/Spec/Driver/Base.lean",
+                    "LeanQbe/T/Examples/Arisca/Spec/Driver.lean",
+                ],
+            )
+            for forbidden_dir in (".lake", ".git", "native", "third_party"):
+                self.assertNotIn(forbidden_dir, visited_dirs)
+
+    def test_pruned_walk_matches_live_repo_purity_files(self) -> None:
+        refs = rdp.discover_purity_ref_files(REPO_ROOT)
+        specs = rdp.discover_purity_spec_files(REPO_ROOT)
+        self.assertIn("LeanQbe/T/Examples/Kissat/Ref/Base.lean", refs)
+        self.assertIn("LeanQbe/T/Examples/Bitblast/Spec/HdrRecord.lean", specs)
 
 
 if __name__ == "__main__":
