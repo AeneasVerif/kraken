@@ -164,9 +164,7 @@ instance (w : RegWidth) : NondetSupportingType w.type := .bitvec w
 instance : NondetSupportingType Bool := .bool
 instance : NondetSupportingType StatusFlags := .statusFlags
 
-structure MachineState where
-  data : MachineData
-  pc : Int64
+abbrev MachineState := Kraken.MachineState MachineData
 
 inductive Effects
   | done (a : MachineState)
@@ -220,26 +218,7 @@ def MachineData.store (s : MachineData) (addr : BitVec 64) {w : MemWidth} (v : w
         ret { s with dmem := Mem.storeInt s.dmem addr w.bytes v.toInt }
     | .none => nonmem_store s.dmem addr v (fun dmem' => ret { s with dmem := dmem' }))
 
-class Labels where label? : Label → Option Int64
-export Labels (label?)
-
-def Labels.label! [Labels] (l : Label) : Int64 :=
-  match label? l with
-  | .some a => a
-  | .none => panic! s!"unresolved label: {l}"
-export Labels (label!)
-
-@[grind =]
-theorem Labels.label!_eq_get!_label? {_ : Labels} (l : Label) :
-    label! l = (label? l).get! := by
-  simp only [label!, Option.get!]
-  cases label? l <;> rfl
-
-@[simp]
-theorem Labels.label!_of_label? {_ : Labels} {l : Label} {a : Int64} (h : label? l = some a) :
-    label! l = a := by
-  simp [label!, h]
-
+open Kraken (Labels label!)
 @[kstep] def ConstExpr.interp! [Labels] : ConstExpr → Std.Rco Int64 → Int64
   | .label l, _ => label! l
   | .int64 i, _ => i
@@ -992,16 +971,11 @@ theorem inert_of_size_zero {prog : Program} [layout : Layout prog] [Labels] {i :
   | byteArray bs => simp [Directive.interp, ByteArray.isEmpty, show bs.size = 0 from hz]
   | word bytes _ => simp [Directive.interp, show bytes = 0 from hz]
 
-@[instance_reducible]
-def Executable.labels (e : Executable) : Labels :=
-  { label? l := e.withAddresses.findSome?
-      (fun {directive, addr, ..} => if directive = .label l then .some addr else .none) }
-
 def Executable.directivesFromLabel (e : Executable) (l : Label) : List (Kraken.Sized Directive) :=
   e.program.dropWhile (·.directive != .label l)
 
 def Executable.step (e : Executable) (s : MachineState) (ret : MachineState → Effects) : Effects :=
-  let := Executable.labels e
+  let := e.labels
   Directives.interp (e.directivesAtAddress s.pc) s.data s.pc (fun pc s => ret ⟨s, pc⟩)
 
 -- -- Concrete evaluators for expedient testing

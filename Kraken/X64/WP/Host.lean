@@ -3,7 +3,7 @@ module
 public import Kraken.X64.Semantics
 public import Kraken.Data.List.Infix
 
-open Kraken (Layout WellFormedLayout)
+open Kraken (Layout WellFormedLayout Labels)
 
 public class Host where
   prog : Program
@@ -17,7 +17,7 @@ public instance [Host] : WellFormedLayout Host.prog := Host.layout
 
 public abbrev Host.size [Host] (i : Nat) : Nat := Host.layout.size i
 
-public instance [Host] : Labels := Executable.labels Host.exe
+public instance [Host] : Labels := Host.exe.labels
 
 public theorem Host.sizeBefore_eq_of_addrOf_eq [Host] {j k : Nat} (h : Host.addrOf j = Host.addrOf k) :
     Host.exe.sizeBefore j = Host.exe.sizeBefore k :=

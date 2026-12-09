@@ -109,6 +109,21 @@ info: ⸨prog|
 #check ⸨prog| movq (%rsi, %r15, 8), %rax ⸩
 -- Expected: [.Instr { address_size := .W64, operation_size := .W64, operation := .mov (.Reg (.low .rax .W64)) (.mem .rsi (some .r15) 8 0) }]
 
+-- Test: a leading 0 marks an octal number, as in GNU as
+/--
+info: ⸨prog|
+  movq $27, %rax⸩ : List _root_.Directive
+-/
+#guard_msgs (whitespace := lax) in
+#check ⸨prog| movq $033, %rax ⸩
+
+/--
+info: ⸨prog|
+  movq -8(%rsi, %r15, 8), %rax⸩ : List _root_.Directive
+-/
+#guard_msgs (whitespace := lax) in
+#check ⸨prog| movq -010(%rsi, %r15, 010), %rax ⸩
+
 -- Test: movsx/movzx with a memory source, movslq and movsxd
 /--
 info: ⸨prog|
@@ -601,6 +616,43 @@ info: ⸨prog|
 variable {p : Program} [l : Kraken.Layout p] in
 #check ({directive := ⸨dir| addq $1, %rax ⸩, size := l.size 1} : Sized _root_.Directive)
 
+/--
+info: ⸨prog|
+  tzcnt %rax, %rbx
+  lzcnt %rax, %rcx
+  bsr %eax, %ecx
+  popcnt %rax, %rbx
+  btcq $3, %rax
+  xchgq %rax, (%rsp)
+  xchgq %rax, (%rsp)
+  rorx $7, %rax, %rbx
+  shlx %rcx, (%rsp), %rax
+  shrx %ecx, %eax, %edx
+  sarx %rcx, %rax, %rbx
+  vmovaps %ymm0, %ymm1
+  vmovdqa %ymm3, %ymm4
+  vmovdqu (%rsp), %zmm6
+  vzeroupper⸩ : List _root_.Directive
+-/
+#guard_msgs (whitespace := lax) in
+#check ⸨prog|
+  tzcnt %rax, %rbx
+  lzcnt %rax, %rcx
+  bsr %eax, %ecx
+  popcnt %rax, %rbx
+  btcq $3, %rax
+  xchgq %rax, (%rsp)
+  xchgq (%rsp), %rax
+  rorx $7, %rax, %rbx
+  shlx %rcx, (%rsp), %rax
+  shrx %ecx, %eax, %edx
+  sarx %rcx, %rax, %rbx
+  vmovaps %ymm0, %ymm1
+  vmovdqa %ymm3, %ymm4
+  vmovdqu (%rsp), %zmm6
+  vzeroupper
+⸩
+
 end syntax_cat_and_include
 
 section antiquotations
@@ -963,6 +1015,16 @@ vprord $7, %zmm7, %zmm8
 vpsrld $3, %xmm9, %xmm10
 vpternlogd $0xca, %zmm11, %zmm12, %zmm13
 vpternlogd $0x96, 64(%rsp), %zmm14, %zmm31
+⸩,
+    ⸨prog|
+vpshufb %zmm0, %zmm1, %zmm2
+vpshufb (%rax), %ymm3, %ymm4
+vshufps $0x44, %zmm5, %zmm6, %zmm7
+vshufps $0xdd, 64(%rsp), %xmm8, %xmm9
+vpermi2q %zmm10, %zmm11, %zmm12
+vpermi2d (%rsp), %zmm13, %zmm24
+vinserti64x4 $1, %ymm14, %zmm15, %zmm16
+vinserti64x4 $0, 32(%rsp), %zmm17, %zmm18
 ⸩
   ].allM agreesWithCombinatorParser
 
@@ -973,6 +1035,10 @@ vpternlogd $0x96, 64(%rsp), %zmm14, %zmm31
 /-- error: the implicit operand of sha256rnds2 is %xmm0 -/
 #guard_msgs in
 #check ⸨prog| sha256rnds2 %xmm1, %xmm2, %xmm3 ⸩
+
+/-- error: type error: w256 != w512 -/
+#guard_msgs in
+#check ⸨prog| vinserti64x4 $1, %zmm14, %zmm15, %zmm16 ⸩
 
 /--
 info: ⸨prog|
@@ -988,7 +1054,9 @@ info: ⸨prog|
   vpaddd %zmm2, %zmm3, %zmm4
   vprord $7, %zmm7, %zmm8
   vpsrld $3, %xmm9, %xmm10
-  vpternlogd $202, %zmm11, %zmm12, %zmm13⸩ : List _root_.Directive
+  vpternlogd $202, %zmm11, %zmm12, %zmm13
+  vpermi2q %zmm10, %zmm11, %zmm12
+  vinserti64x4 $1, 32(%rsp), %zmm15, %zmm16⸩ : List _root_.Directive
 -/
 #guard_msgs in
 #check ⸨prog|
@@ -1005,6 +1073,8 @@ info: ⸨prog|
   vprord $7, %zmm7, %zmm8
   vpsrld $3, %xmm9, %xmm10
   vpternlogd $0xca, %zmm11, %zmm12, %zmm13
+  vpermi2q %zmm10, %zmm11, %zmm12
+  vinserti64x4 $1, 32(%rsp), %zmm15, %zmm16
 ⸩
 
 variable (rest : List _root_.Directive) in
