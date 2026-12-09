@@ -22,6 +22,8 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 
@@ -117,7 +119,12 @@ public theorem bn_bitwise_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
   unfold Func.wp bn_bitwise_body
   let nres := if op = 0#64 then min na.toNat nb.toNat else max na.toNat nb.toNat
   have hnresLeOut : nres ≤ outXs.length := hnout
-  have hnresLt64 : nres < 2 ^ 64 := by dsimp [nres]; split <;> omega
+  have hnresLt64 : nres < 2 ^ 64 := by
+    dsimp [nres]; split
+    · exact Nat.lt_of_le_of_lt (Nat.min_le_left _ _) na.isLt
+    · exact Nat.max_lt.mpr ⟨na.isLt, nb.isLt⟩
+  have hnresToNat : (BitVec.ofNat 64 nres).toNat = nres := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnresLt64]
   refine wp_join_tup _ _ (fun p1 m1 => p1.1 = BitVec.ofNat 64 nres ∧ m1 = m) ?_ ?_
   · intro ⟨nresBv, ⟨⟩⟩ m1 ⟨hnresEq, hm1⟩
     dsimp only at hnresEq; subst hnresEq; rw [hm1] at *
@@ -130,119 +137,109 @@ public theorem bn_bitwise_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
       (fun J hJ => by
         sym =>
           fsteps
-          tactic =>
-            exact hJ outXs m (Nat.zero_le _) ⟨rfl, fun _ hj _ => by omega, sep_pick3_4 hm⟩)
+          ftactic =>
+            exact hJ outXs m (Nat.zero_le _)
+              ⟨rfl, fun _ hj => absurd hj (Nat.not_lt_zero _), sep_pick3_4 hm⟩)
       ?_
-    intro J i outXs' mL hiLe hiLt64 hiToNat ⟨hlenOut', hLimInv, hmL⟩ hRec
+    intro J i outXs' mL hiLe _ hiToNat ⟨hlenOut', hLimInv, hmL⟩ hRec
     let vaRef := if ha : i < na.toNat then aXs[i]'(Nat.lt_of_lt_of_le ha hna) else 0#64
     let vbRef := if hb : i < nb.toNat then bXs[i]'(Nat.lt_of_lt_of_le hb hnb) else 0#64
-    simp only [Blocks.get]
+    dsimp only [Blocks.get_here]
     sym =>
       fsteps_nogrp
       · tactic =>
-          have hlt : i < nres := by bv_omega
-          have hoLen : (BitVec.ofNat 64 i).toNat < outXs'.length := by omega
+          have hlt : i < nres := by
+            rw [← hiToNat, ← hnresToNat]; exact (by assumption)
+          have hoLen : (BitVec.ofNat 64 i).toNat < outXs'.length :=
+            hiToNat.symm ▸ Nat.lt_of_lt_of_le hlt (hlenOut'.symm ▸ hnresLeOut)
           refine wp_join_tup _ _ (fun p m1 => p.1 = vaRef ∧ m1 = mL) ?_ ?_
           · rintro ⟨va, ⟨⟩⟩ m1 ⟨hva, hm1⟩
             dsimp only at hva hm1; rw [hva, hm1] at *
             refine wp_join_tup _ _ (fun p m2 => p.1 = vbRef ∧ m2 = mL) ?_ ?_
             · rintro ⟨vb, ⟨⟩⟩ m2 ⟨hvb, hm2⟩
               dsimp only at hvb hm2; rw [hvb, hm2] at *
-              have hi8 : (BitVec.ofNat 64 i * 8#64).toNat / 8 = i := by
-                rw [bv64_mul8_toNat, hiToNat, Nat.mod_eq_of_lt (by omega),
-                  Nat.mul_div_right _ (by decide)]
               sym =>
                 fsteps
                 all_goals
                   tactic =>
-                    rename_i mPost pk hpk_eq hpkLen hmPost
-                    rw [hpk_eq, hi8] at hmPost
+                    rename_i mPost pk hpk_eq _ hmPost
+                    subst hpk_eq
+                    rw [← sep_assoc (array64 a aXs)] at hmPost
                     have hm' : (array64 out (outXs'.set i (bwOp op vaRef vbRef)) ⋆
                         (array64 a aXs ⋆ array64 b bXs ⋆ R)) mPost := by
                       dsimp only [bwOp]
                       first
-                      | (rw [(by assumption : op = 0#64)]; simp only [↓reduceIte]
-                         exact sep_cast hmPost (by ac_rfl))
+                      | (rw [(by assumption : op = 0#64)]; simp only [↓reduceIte]; exact hmPost)
                       | (have h1 : op = 1#64 := by assumption
                          simp only [h1, show (1#64 = 0#64) ↔ False by decide, ↓reduceIte]
-                         exact sep_cast hmPost (by ac_rfl))
+                         exact hmPost)
                       | (have hne0 : op ≠ 0#64 := by assumption
                          have hne1 : op ≠ 1#64 := by assumption
-                         simp only [hne0, hne1, ↓reduceIte]
-                         exact sep_cast hmPost (by ac_rfl))
+                         simp only [hne0, hne1, ↓reduceIte]; exact hmPost)
                     refine hRec (outXs'.set i (bwOp op vaRef vbRef)) mPost hlt
                       ⟨by simp [hlenOut'], fun j hj hjOut => ?_, hm'⟩
                     by_cases hjEq : j = i
                     · subst hjEq; rw [List.getElem_set_self]
-                    · rw [List.getElem_set_ne (by omega)]
-                      exact hLimInv j (by omega) (by rw [List.length_set] at hjOut; exact hjOut)
+                    · rw [List.getElem_set_ne (Ne.symm hjEq)]
+                      exact hLimInv j (Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hj) hjEq)
+                        (by rw [List.length_set] at hjOut; exact hjOut)
             · intro Jb hJb
               sym =>
                 fsteps
                 · tactic =>
-                    have hiB : i < nb.toNat := by bv_omega
-                    have hi8 : (BitVec.ofNat 64 i * 8#64).toNat / 8 = i := by
-                      rw [bv64_mul8_toNat, hiToNat, Nat.mod_eq_of_lt (by omega),
-                        Nat.mul_div_right _ (by decide)]
-                    simp only [hi8]
+                    have hiB : i < nb.toNat :=
+                      hiToNat ▸ (by assumption : (BitVec.ofNat 64 i).toNat < nb.toNat)
                     exact hJb (bXs[i]'(Nat.lt_of_lt_of_le hiB hnb), ()) mL
                       ⟨by simp [vbRef, hiB], rfl⟩
                 · tactic =>
-                    have hniB : ¬ i < nb.toNat := by bv_omega
+                    have hniB : ¬ i < nb.toNat :=
+                      hiToNat ▸ (by assumption : ¬ (BitVec.ofNat 64 i).toNat < nb.toNat)
                     exact hJb (0#64, ()) mL ⟨by simp [vbRef, hniB], rfl⟩
           · intro Ja hJa
             sym =>
               fsteps
               · tactic =>
-                  have hiA : i < na.toNat := by bv_omega
-                  have hi8 : (BitVec.ofNat 64 i * 8#64).toNat / 8 = i := by
-                    rw [bv64_mul8_toNat, hiToNat, Nat.mod_eq_of_lt (by omega),
-                      Nat.mul_div_right _ (by decide)]
-                  simp only [hi8]
+                  have hiA : i < na.toNat :=
+                    hiToNat ▸ (by assumption : (BitVec.ofNat 64 i).toNat < na.toNat)
                   exact hJa (aXs[i]'(Nat.lt_of_lt_of_le hiA hna), ()) mL
                     ⟨by simp [vaRef, hiA], rfl⟩
               · tactic =>
-                  have hniA : ¬ i < na.toNat := by bv_omega
+                  have hniA : ¬ i < na.toNat :=
+                    hiToNat ▸ (by assumption : ¬ (BitVec.ofNat 64 i).toNat < na.toNat)
                   exact hJa (0#64, ()) mL ⟨by simp [vaRef, hniA], rfl⟩
       · tactic =>
-          have hiEq : i = nres := by bv_omega
+          have hiEq : i = nres := Nat.le_antisymm hiLe
+            (Nat.le_of_not_lt (by rw [← hiToNat, ← hnresToNat]; exact (by assumption)))
           subst hiEq
-          have hOutEq : limbsVal (outXs'.take nres) =
-              if op = 0#64 then (limbsVal (aXs.take na.toNat)).land (limbsVal (bXs.take nb.toNat))
-              else if op = 1#64
-                then (limbsVal (aXs.take na.toNat)).lor (limbsVal (bXs.take nb.toNat))
-              else (limbsVal (aXs.take na.toNat)).xor (limbsVal (bXs.take nb.toNat)) :=
-            limbsVal_bitwise_eq op hop aXs bXs outXs' na.toNat nb.toNat nres hna hnb (by omega) rfl
-              (fun j hj => hLimInv j hj (by omega))
-          exact bn_trim_tail_wp hTrim hnresLt64 (by omega) hmL hOutEq fun hLenLe hTakeEq =>
-            hQ outXs' mL hlenOut' (by rw [hlenOut'] at hLenLe; exact hLenLe)
-              hTakeEq (sep_unpick3_4 (by simpa [sep_assoc] using hmL))
+          have hOutEq := limbsVal_bitwise_eq op hop aXs bXs outXs' na.toNat nb.toNat nres
+            hna hnb (hlenOut'.symm ▸ hnresLeOut) rfl
+            (fun j hj => hLimInv j hj (Nat.lt_of_lt_of_le hj (hlenOut'.symm ▸ hnresLeOut)))
+          exact bn_trim_tail_wp hTrim hnresLt64 (hlenOut'.symm ▸ hnresLeOut) hmL hOutEq
+            fun hLenLe hTakeEq =>
+              hQ outXs' mL hlenOut' (hlenOut' ▸ hLenLe)
+                hTakeEq (sep_unpick3_4 (by simpa [sep_assoc] using hmL))
   · intro J hJ
     sym =>
       fsteps_nogrp
-      · tactic =>
+      all_goals
+        tactic =>
           refine wp_join_tup _ _ (fun p2 m2 => p2.1 = BitVec.ofNat 64 nres ∧ m2 = m)
-            (fun ⟨pv, ⟨⟩⟩ m2 ⟨hpv, hm2⟩ => by rw [wp_jump]; exact hJ (pv, ()) m2 ⟨hpv, hm2⟩) ?_
-          intro Js1 hJs1
+            (fun ⟨pv, ⟨⟩⟩ m2 ⟨hpv, hm2⟩ => by rw [wp_jump]; exact hJ (pv, ()) m2 ⟨hpv, hm2⟩)
+            fun Js1 hJs1 => ?_
           sym =>
             fsteps
-            · tactic =>
-                exact hJs1 (na, ()) m ⟨by dsimp [nres]; simp [show op = 0#64 by assumption,
-                  Nat.min_eq_left (by bv_omega : na.toNat ≤ nb.toNat)], rfl⟩
-            · tactic =>
-                exact hJs1 (nb, ()) m ⟨by dsimp [nres]; simp [show op = 0#64 by assumption,
-                  Nat.min_eq_right (by bv_omega : nb.toNat ≤ na.toNat)], rfl⟩
-      · tactic =>
-          refine wp_join_tup _ _ (fun p2 m2 => p2.1 = BitVec.ofNat 64 nres ∧ m2 = m)
-            (fun ⟨pv, ⟨⟩⟩ m2 ⟨hpv, hm2⟩ => by rw [wp_jump]; exact hJ (pv, ()) m2 ⟨hpv, hm2⟩) ?_
-          intro Js1 hJs1
-          sym =>
-            fsteps
-            · tactic =>
-                exact hJs1 (na, ()) m ⟨by dsimp [nres]; simp [show op ≠ 0#64 by assumption,
-                  Nat.max_eq_left (by bv_omega : nb.toNat ≤ na.toNat)], rfl⟩
-            · tactic =>
-                exact hJs1 (nb, ()) m ⟨by dsimp [nres]; simp [show op ≠ 0#64 by assumption,
-                  Nat.max_eq_right (by bv_omega : na.toNat ≤ nb.toNat)], rfl⟩
+            all_goals
+              tactic =>
+                first
+                | exact hJs1 (na, ()) m ⟨by dsimp [nres]; simp [show op = 0#64 by assumption,
+                    Nat.min_eq_left (Nat.le_of_lt (by assumption : na.toNat < nb.toNat))], rfl⟩
+                | exact hJs1 (nb, ()) m ⟨by dsimp [nres]; simp [show op = 0#64 by assumption,
+                    Nat.min_eq_right (Nat.le_of_not_lt (by assumption : ¬ na.toNat < nb.toNat))],
+                    rfl⟩
+                | exact hJs1 (na, ()) m ⟨by dsimp [nres]; simp [show op ≠ 0#64 by assumption,
+                    Nat.max_eq_left (Nat.le_of_lt (by assumption : nb.toNat < na.toNat))], rfl⟩
+                | exact hJs1 (nb, ()) m ⟨by dsimp [nres]; simp [show op ≠ 0#64 by assumption,
+                    Nat.max_eq_right (Nat.le_of_not_lt (by assumption : ¬ nb.toNat < na.toNat))],
+                    rfl⟩
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
