@@ -811,14 +811,14 @@ private theorem drv_hdr_layout_offs {prob : SundanceProb} {cert : SundanceCert}
       simp only [BitVec.toNat_mul, BitVec.toNat_ofNat]; omega
     have ha : (128#64 + nStepsBv * 4#64).toNat = 128 + cert.steps.size * 4 := by
       rw [bv64_add_toNat_eq (by rw [hm4]; change 128 + _ < _; omega), hm4]; rfl
-    rw [scAlign8Bv_toNat (by rw [ha]; omega), ha]
+    rw [scAlign8Bv_toNat (by rw [ha]; omega), ha]; rfl
   refine ⟨hscOffEq, ?_⟩
   have hm8 : (maxDepthBv * 8#64).toNat = cert.hdr.maxDepth.toNat * 8 := by
     simp only [BitVec.toNat_mul, BitVec.toNat_ofNat]; omega
   have ha : (scopeOffBv + maxDepthBv * 8#64).toNat =
       scopeOffBv.toNat + cert.hdr.maxDepth.toNat * 8 := by
     rw [bv64_add_toNat_eq (by rw [hm8]; unfold align8 at hscOffEq; omega), hm8]
-  rw [scAlign8Bv_toNat (by rw [ha]; unfold align8 at hscOffEq; omega), ha]
+  rw [scAlign8Bv_toNat (by rw [ha]; unfold align8 at hscOffEq; omega), ha]; rfl
 
 private theorem drv_carve_check_mem {cert : SundanceCert}
     {probBytes certBytes : List UInt8}

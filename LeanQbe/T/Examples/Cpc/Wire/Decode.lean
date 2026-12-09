@@ -90,14 +90,12 @@ private theorem u32_byte3 (b0 b1 b2 b3 : UInt8) :
 
 theorem toBytesLE_of_u32OfBytesLE? {bs : List UInt8} {x : UInt32}
     (h : u32OfBytesLE? bs = some x) : u32ToBytesLE x = bs := by
-  match bs with
-  | [b0, b1, b2, b3] =>
-    simp only [u32OfBytesLE?, Option.some.injEq] at h
-    subst h
-    dsimp only [u32ToBytesLE]
-    rw [u32_byte0, u32_byte1, u32_byte2, u32_byte3]
-  | [] | [_] | [_, _] | [_, _, _] | _ :: _ :: _ :: _ :: _ :: _ =>
-    simp [u32OfBytesLE?] at h
+  rcases bs with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, _ | ⟨b4, rest⟩⟩⟩⟩⟩
+  all_goals try (dsimp only [u32OfBytesLE?] at h; cases h; done)
+  dsimp only [u32OfBytesLE?] at h
+  cases h
+  dsimp only [u32ToBytesLE]
+  rw [u32_byte0, u32_byte1, u32_byte2, u32_byte3]
 
 private theorem u64_lo_u32 (lo hi : UInt32) :
     (lo.toUInt64 ||| (hi.toUInt64 <<< 32)).toUInt32 = lo := by
@@ -124,71 +122,91 @@ private theorem u64_hi_u32 (lo hi : UInt32) :
 
 theorem toBytesLE_of_u64OfBytesLE? {bs : List UInt8} {x : UInt64}
     (h : u64OfBytesLE? bs = some x) : u64ToBytesLE x = bs := by
-  match bs with
-  | [b0, b1, b2, b3, b4, b5, b6, b7] =>
-    simp only [u64OfBytesLE?, bind, Option.bind] at h
-    cases hlo : u32OfBytesLE? [b0, b1, b2, b3] with
-    | none => simp [hlo] at h
-    | some lo =>
-      cases hhi : u32OfBytesLE? [b4, b5, b6, b7] with
-      | none => simp [hlo, hhi] at h
-      | some hi =>
-        simp only [hlo, hhi, Option.some.injEq] at h
-        subst h
-        dsimp only [u64ToBytesLE]
-        rw [u64_lo_u32, u64_hi_u32,
-          toBytesLE_of_u32OfBytesLE? hlo, toBytesLE_of_u32OfBytesLE? hhi]
-        rfl
-  | [] | [_] | [_, _] | [_, _, _] | [_, _, _, _] | [_, _, _, _, _]
-  | [_, _, _, _, _, _] | [_, _, _, _, _, _, _]
-  | _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ =>
-    simp [u64OfBytesLE?] at h
+  rcases bs with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, _ | ⟨b4, _ | ⟨b5, _ | ⟨b6, _ | ⟨b7,
+    _ | ⟨b8, rest⟩⟩⟩⟩⟩⟩⟩⟩⟩
+  all_goals try (dsimp only [u64OfBytesLE?] at h; cases h; done)
+  dsimp only [u64OfBytesLE?, bind, Option.bind] at h
+  cases hlo : u32OfBytesLE? [b0, b1, b2, b3] with
+  | none => rw [hlo] at h; cases h
+  | some lo =>
+    cases hhi : u32OfBytesLE? [b4, b5, b6, b7] with
+    | none => rw [hlo, hhi] at h; cases h
+    | some hi =>
+      rw [hlo, hhi] at h
+      dsimp only at h
+      cases h
+      dsimp only [u64ToBytesLE]
+      rw [u64_lo_u32, u64_hi_u32,
+        toBytesLE_of_u32OfBytesLE? hlo, toBytesLE_of_u32OfBytesLE? hhi]
+      rfl
 
 theorem toBytesLE_of_rawRecordOfBytesLE? {bs : List UInt8} {r : RawRecord}
     (h : RawRecord.ofBytesLE? bs = some r) : r.toBytesLE = bs := by
-  match bs with
-  | [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15] =>
-    simp only [RawRecord.ofBytesLE?, bind, Option.bind] at h
-    cases hw0 : u32OfBytesLE? [b0, b1, b2, b3] with
-    | none => simp [hw0] at h
-    | some w0 =>
-      cases hw1 : u32OfBytesLE? [b4, b5, b6, b7] with
-      | none => simp [hw0, hw1] at h
-      | some w1 =>
-        cases hw2 : u32OfBytesLE? [b8, b9, b10, b11] with
-        | none => simp [hw0, hw1, hw2] at h
-        | some w2 =>
-          cases hw3 : u32OfBytesLE? [b12, b13, b14, b15] with
-          | none => simp [hw0, hw1, hw2, hw3] at h
-          | some w3 =>
-            simp only [hw0, hw1, hw2, hw3, Option.some.injEq] at h
-            subst h
-            simp [RawRecord.toBytesLE,
-              toBytesLE_of_u32OfBytesLE? hw0, toBytesLE_of_u32OfBytesLE? hw1,
-              toBytesLE_of_u32OfBytesLE? hw2, toBytesLE_of_u32OfBytesLE? hw3]
-  | [] | [_] | [_, _] | [_, _, _] | [_, _, _, _] | [_, _, _, _, _]
-  | [_, _, _, _, _, _] | [_, _, _, _, _, _, _] | [_, _, _, _, _, _, _, _]
-  | [_, _, _, _, _, _, _, _, _] | [_, _, _, _, _, _, _, _, _, _]
-  | [_, _, _, _, _, _, _, _, _, _, _] | [_, _, _, _, _, _, _, _, _, _, _, _]
-  | [_, _, _, _, _, _, _, _, _, _, _, _, _] | [_, _, _, _, _, _, _, _, _, _, _, _, _, _]
-  | [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _]
-  | _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ =>
-    simp [RawRecord.ofBytesLE?] at h
+  rcases bs with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, _ | ⟨b4, _ | ⟨b5, _ | ⟨b6, _ | ⟨b7,
+    _ | ⟨b8, _ | ⟨b9, _ | ⟨b10, _ | ⟨b11, _ | ⟨b12, _ | ⟨b13, _ | ⟨b14, _ | ⟨b15,
+    _ | ⟨b16, rest⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
+  all_goals try (dsimp only [RawRecord.ofBytesLE?] at h; cases h; done)
+  dsimp only [RawRecord.ofBytesLE?, bind, Option.bind] at h
+  cases hw0 : u32OfBytesLE? [b0, b1, b2, b3] with
+  | none => rw [hw0] at h; cases h
+  | some w0 =>
+    cases hw1 : u32OfBytesLE? [b4, b5, b6, b7] with
+    | none => rw [hw0, hw1] at h; cases h
+    | some w1 =>
+      cases hw2 : u32OfBytesLE? [b8, b9, b10, b11] with
+      | none => rw [hw0, hw1, hw2] at h; cases h
+      | some w2 =>
+        cases hw3 : u32OfBytesLE? [b12, b13, b14, b15] with
+        | none => rw [hw0, hw1, hw2, hw3] at h; cases h
+        | some w3 =>
+          rw [hw0, hw1, hw2, hw3] at h
+          dsimp only at h
+          cases h
+          dsimp only [RawRecord.toBytesLE]
+          rw [toBytesLE_of_u32OfBytesLE? hw0, toBytesLE_of_u32OfBytesLE? hw1,
+            toBytesLE_of_u32OfBytesLE? hw2, toBytesLE_of_u32OfBytesLE? hw3]
+          rfl
 
 theorem toUInt32_of_sortKindOfUInt32? {w : UInt32} {k : SortKind}
     (h : SortKind.ofUInt32? w = some k) : k.toUInt32 = w := by
-  unfold SortKind.ofUInt32? at h
-  split at h <;> cases h <;> rfl
+  by_cases hlt : w.toNat ≤ 9
+  · have hw : w.toNat = 0 ∨ w.toNat = 1 ∨ w.toNat = 2 ∨ w.toNat = 3 ∨ w.toNat = 4 ∨
+        w.toNat = 5 ∨ w.toNat = 6 ∨ w.toNat = 7 ∨ w.toNat = 8 ∨ w.toNat = 9 := by omega
+    rw [← @UInt32.ofNat_toNat w] at h ⊢
+    rcases hw with h0 | h0 | h0 | h0 | h0 | h0 | h0 | h0 | h0 | h0 <;>
+      · rw [h0] at h ⊢; cases h; rfl
+  · have hne : ∀ {m : UInt32}, m.toNat ≤ 9 → ¬ (w = m) := fun hm heq => hlt (heq ▸ hm)
+    unfold SortKind.ofUInt32? SortKind.ofUInt32?.match_1 at h
+    dsimp only at h
+    repeat rw [dite_eq_right (hne (by decide))] at h
+    cases h
 
 theorem toUInt8_of_symKindOfUInt8? {w : UInt8} {k : SymKind}
     (h : SymKind.ofUInt8? w = some k) : k.toUInt8 = w := by
-  unfold SymKind.ofUInt8? at h
-  split at h <;> cases h <;> rfl
+  by_cases hlt : w.toNat ≤ 3
+  · have hw : w.toNat = 0 ∨ w.toNat = 1 ∨ w.toNat = 2 ∨ w.toNat = 3 := by omega
+    rw [← @UInt8.ofNat_toNat w] at h ⊢
+    rcases hw with h0 | h0 | h0 | h0 <;>
+      · rw [h0] at h ⊢; cases h; rfl
+  · have hne : ∀ {m : UInt8}, m.toNat ≤ 3 → ¬ (w = m) := fun hm heq => hlt (heq ▸ hm)
+    unfold SymKind.ofUInt8? SymKind.ofUInt8?.match_1 at h
+    dsimp only at h
+    repeat rw [dite_eq_right (hne (by decide))] at h
+    cases h
 
 theorem toUInt16_of_arityCodeOfUInt16? {w : UInt16} {a : ArityCode}
     (h : ArityCode.ofUInt16? w = some a) : a.toUInt16 = w := by
-  unfold ArityCode.ofUInt16? at h
-  split at h <;> cases h <;> rfl
+  by_cases hlt : w.toNat ≤ 6
+  · have hw : w.toNat = 0 ∨ w.toNat = 1 ∨ w.toNat = 2 ∨ w.toNat = 3 ∨ w.toNat = 4 ∨
+        w.toNat = 5 ∨ w.toNat = 6 := by omega
+    rw [← @UInt16.ofNat_toNat w] at h ⊢
+    rcases hw with h0 | h0 | h0 | h0 | h0 | h0 | h0 <;>
+      · rw [h0] at h ⊢; cases h; rfl
+  · have hne : ∀ {m : UInt16}, m.toNat ≤ 6 → ¬ (w = m) := fun hm heq => hlt (heq ▸ hm)
+    unfold ArityCode.ofUInt16? ArityCode.ofUInt16?.match_1 at h
+    dsimp only at h
+    repeat rw [dite_eq_right (hne (by decide))] at h
+    cases h
 
 private theorem recombine_u8_u24 (w : UInt32) :
     w.toUInt8.toUInt32 ||| ((w >>> 8) <<< 8) = w := by
@@ -224,60 +242,70 @@ private theorem shr8_arityValid (w : UInt32) : SymRec.arityValid (w >>> 8) = tru
 
 theorem toBytesLE_of_sortRecOfBytesLE? {bs : List UInt8} {r : SortRec}
     (h : SortRec.ofBytesLE? bs = some r) : r.toBytesLE = bs := by
-  simp only [SortRec.ofBytesLE?, bind, Option.bind] at h
+  dsimp only [SortRec.ofBytesLE?, bind, Option.bind] at h
   cases hraw : RawRecord.ofBytesLE? bs with
-  | none => simp [hraw] at h
+  | none => rw [hraw] at h; cases h
   | some raw =>
-    simp only [hraw, SortRec.ofRaw?, bind, Option.bind] at h
+    rw [hraw] at h
+    dsimp only [SortRec.ofRaw?, bind, Option.bind] at h
     cases hk : SortKind.ofUInt32? raw.w1 with
-    | none => simp [hk] at h
+    | none => rw [hk] at h; cases h
     | some k =>
-      simp only [hk, Option.some.injEq] at h
-      subst h
+      rw [hk] at h
+      dsimp only at h
+      cases h
       have hk' := toUInt32_of_sortKindOfUInt32? hk
       have htoraw : (SortRec.mk raw.w0 k raw.w2 raw.w3).toRaw = raw := by
-        cases raw; simp [SortRec.toRaw, hk']
-      simp [SortRec.toBytesLE, htoraw, toBytesLE_of_rawRecordOfBytesLE? hraw]
+        cases raw; dsimp only [SortRec.toRaw]; rw [hk']
+      dsimp only [SortRec.toBytesLE]
+      rw [htoraw, toBytesLE_of_rawRecordOfBytesLE? hraw]
 
 theorem toBytesLE_of_symRecOfBytesLE? {bs : List UInt8} {r : SymRec}
     (h : SymRec.ofBytesLE? bs = some r) :
     r.toBytesLE = bs ∧ SymRec.arityValid r.arity = true := by
-  simp only [SymRec.ofBytesLE?, bind, Option.bind] at h
+  dsimp only [SymRec.ofBytesLE?, bind, Option.bind] at h
   cases hraw : RawRecord.ofBytesLE? bs with
-  | none => simp [hraw] at h
+  | none => rw [hraw] at h; cases h
   | some raw =>
-    simp only [hraw, SymRec.ofRaw?, bind, Option.bind] at h
+    rw [hraw] at h
+    dsimp only [SymRec.ofRaw?, bind, Option.bind] at h
     cases hk : SymKind.ofUInt8? raw.w1.toUInt8 with
-    | none => simp [hk] at h
+    | none => rw [hk] at h; cases h
     | some k =>
-      simp only [hk, Option.some.injEq] at h
-      subst h
+      rw [hk] at h
+      dsimp only at h
+      cases h
       have hk' := toUInt8_of_symKindOfUInt8? hk
       have htoraw : (SymRec.mk raw.w0 k (raw.w1 >>> 8) raw.w2 raw.w3).toRaw = raw := by
         cases raw
         dsimp only [SymRec.toRaw]
         rw [hk', recombine_u8_u24]
-      exact ⟨by simp [SymRec.toBytesLE, htoraw, toBytesLE_of_rawRecordOfBytesLE? hraw],
-             shr8_arityValid raw.w1⟩
+      exact ⟨by
+        dsimp only [SymRec.toBytesLE]
+        rw [htoraw, toBytesLE_of_rawRecordOfBytesLE? hraw],
+        shr8_arityValid raw.w1⟩
 
 theorem toBytesLE_of_nodeRecOfBytesLE? {bs : List UInt8} {r : NodeRec}
     (h : NodeRec.ofBytesLE? bs = some r) : r.toBytesLE = bs := by
-  simp only [NodeRec.ofBytesLE?, bind, Option.bind] at h
+  dsimp only [NodeRec.ofBytesLE?, bind, Option.bind] at h
   cases hraw : RawRecord.ofBytesLE? bs with
-  | none => simp [hraw] at h
+  | none => rw [hraw] at h; cases h
   | some raw =>
-    simp only [hraw, NodeRec.ofRaw?, bind, Option.bind] at h
+    rw [hraw] at h
+    dsimp only [NodeRec.ofRaw?, bind, Option.bind] at h
     cases har : ArityCode.ofUInt16? (raw.w2 >>> 16).toUInt16 with
-    | none => simp [har] at h
+    | none => rw [har] at h; cases h
     | some ar =>
-      simp only [har, Option.some.injEq] at h
-      subst h
+      rw [har] at h
+      dsimp only at h
+      cases h
       have har' := toUInt16_of_arityCodeOfUInt16? har
       have htoraw : (NodeRec.mk raw.w0 raw.w1 raw.w2.toUInt16 ar raw.w3).toRaw = raw := by
         cases raw
         dsimp only [NodeRec.toRaw]
         rw [har', recombine_u16_u16]
-      simp [NodeRec.toBytesLE, htoraw, toBytesLE_of_rawRecordOfBytesLE? hraw]
+      dsimp only [NodeRec.toBytesLE]
+      rw [htoraw, toBytesLE_of_rawRecordOfBytesLE? hraw]
 
 theorem stepHeader_toRaw_ofRaw (raw : RawRecord) : (StepHeader.ofRaw raw).toRaw = raw := by
   cases raw
@@ -286,31 +314,33 @@ theorem stepHeader_toRaw_ofRaw (raw : RawRecord) : (StepHeader.ofRaw raw).toRaw 
 
 theorem toWords_of_probHeaderOfWords? {ws : Array UInt32} {h : ProbHeader}
     (hd : ProbHeader.ofWords? ws = some h) : h.toWords = ws := by
-  unfold ProbHeader.ofWords? at hd
-  split at hd
-  · rename_i hsz
-    simp only [Option.some.injEq] at hd
-    subst hd
+  dsimp only [ProbHeader.ofWords?] at hd
+  by_cases hsz : ws.size = 16
+  · simp only [hsz, ↓reduceDIte] at hd
+    cases hd
     rcases ws with ⟨l⟩
-    simp only [List.size_toArray] at hsz
-    match l with
-    | [w0, w1, w2, w3, w4, w5, w6, w7, w8, w9, w10, w11, w12, w13, w14, w15] =>
-      rfl
-  · simp at hd
+    dsimp only [Array.size] at hsz
+    rcases l with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, _ | ⟨w5, _ | ⟨w6, _ | ⟨w7,
+      _ | ⟨w8, _ | ⟨w9, _ | ⟨w10, _ | ⟨w11, _ | ⟨w12, _ | ⟨w13, _ | ⟨w14, _ | ⟨w15,
+      _ | ⟨w16, _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
+    all_goals first | rfl | (simp only [List.length_cons, List.length_nil] at hsz; omega)
+  · simp only [hsz, ↓reduceDIte] at hd
+    cases hd
 
 theorem toWords_of_certHeaderOfWords? {ws : Array UInt32} {h : CertHeader}
     (hd : CertHeader.ofWords? ws = some h) : h.toWords = ws := by
-  unfold CertHeader.ofWords? at hd
-  split at hd
-  · rename_i hsz
-    simp only [Option.some.injEq] at hd
-    subst hd
+  dsimp only [CertHeader.ofWords?] at hd
+  by_cases hsz : ws.size = 16
+  · simp only [hsz, ↓reduceDIte] at hd
+    cases hd
     rcases ws with ⟨l⟩
-    simp only [List.size_toArray] at hsz
-    match l with
-    | [w0, w1, w2, w3, w4, w5, w6, w7, w8, w9, w10, w11, w12, w13, w14, w15] =>
-      rfl
-  · simp at hd
+    dsimp only [Array.size] at hsz
+    rcases l with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, _ | ⟨w5, _ | ⟨w6, _ | ⟨w7,
+      _ | ⟨w8, _ | ⟨w9, _ | ⟨w10, _ | ⟨w11, _ | ⟨w12, _ | ⟨w13, _ | ⟨w14, _ | ⟨w15,
+      _ | ⟨w16, _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
+    all_goals first | rfl | (simp only [List.length_cons, List.length_nil] at hsz; omega)
+  · simp only [hsz, ↓reduceDIte] at hd
+    cases hd
 
 /-! ### Combinator Round-Trip Lemmas -/
 
@@ -318,55 +348,65 @@ theorem consumeZeroBytes_replicate (p : Nat) (rest : List UInt8) :
     consumeZeroBytes p (List.replicate p 0 ++ rest) = some rest := by
   induction p with
   | zero => rfl
-  | succ p ih => simpa [List.replicate_succ, consumeZeroBytes] using ih
+  | succ p ih =>
+    dsimp only [List.replicate_succ, List.cons_append, consumeZeroBytes]
+    simp only [beq_self_eq_true, ↓reduceIte]
+    exact ih
 
 theorem eq_replicate_of_consumeZeroBytes {p : Nat} {bs rest : List UInt8}
     (h : consumeZeroBytes p bs = some rest) :
     List.replicate p 0 ++ rest = bs := by
   induction p generalizing bs with
   | zero =>
-    simp only [consumeZeroBytes, Option.some.injEq] at h
-    subst h
+    dsimp only [consumeZeroBytes] at h
+    cases h
     rfl
   | succ p ih =>
     cases bs with
-    | nil => simp [consumeZeroBytes] at h
+    | nil =>
+      dsimp only [consumeZeroBytes] at h
+      cases h
     | cons b bs' =>
-      simp only [consumeZeroBytes] at h
+      dsimp only [consumeZeroBytes] at h
       by_cases hb : b == 0
       · simp only [hb, ↓reduceIte] at h
         have hb0 : b = 0 := eq_of_beq hb
         subst hb0
-        simp [List.replicate_succ, ih h]
-      · simp [hb] at h
+        dsimp only [List.replicate_succ, List.cons_append]
+        rw [ih h]
+      · simp only [hb] at h
+        cases h
 
 private theorem splitAtExactLoop_append {α : Type} (pre suf acc : List α) :
     splitAtExactLoop pre.length (pre ++ suf) acc = some (acc.reverse ++ pre, suf) := by
   induction pre generalizing acc with
-  | nil => simp [splitAtExactLoop]
+  | nil => dsimp only [List.length_nil, List.nil_append, splitAtExactLoop]; rw [List.append_nil]
   | cons x xs ih =>
-    simp only [List.length_cons, List.cons_append, splitAtExactLoop]
+    dsimp only [List.length_cons, List.cons_append, splitAtExactLoop]
     rw [ih (x :: acc)]
     simp [List.reverse_cons, List.append_assoc]
 
 theorem splitAtExact_append {α : Type} {k : Nat} {pre suf : List α} (hlen : pre.length = k) :
     splitAtExact k (pre ++ suf) = some (pre, suf) := by
   subst hlen
-  simpa [splitAtExact] using splitAtExactLoop_append pre suf []
+  dsimp only [splitAtExact]
+  simpa using splitAtExactLoop_append pre suf []
 
 private theorem of_splitAtExactLoop {α : Type} {k : Nat} {bs acc out suf : List α}
     (h : splitAtExactLoop k bs acc = some (out, suf)) :
     out.length = acc.length + k ∧ out ++ suf = acc.reverse ++ bs := by
   induction k generalizing bs acc with
   | zero =>
-    simp only [splitAtExactLoop, Prod.mk.injEq, Option.some.injEq] at h
-    rcases h with ⟨rfl, rfl⟩
+    dsimp only [splitAtExactLoop] at h
+    cases h
     simp
   | succ k ih =>
     cases bs with
-    | nil => simp [splitAtExactLoop] at h
+    | nil =>
+      dsimp only [splitAtExactLoop] at h
+      cases h
     | cons b bs' =>
-      simp only [splitAtExactLoop] at h
+      dsimp only [splitAtExactLoop] at h
       rcases ih h with ⟨hlen, heq⟩
       refine ⟨by simpa [List.length_cons, Nat.add_right_comm, Nat.add_assoc] using hlen, ?_⟩
       simpa [List.reverse_cons, List.append_assoc] using heq
@@ -385,14 +425,17 @@ private theorem encodeChunksLoop_eq {α : Type} (enc : α → List UInt8)
     (xs : List α) (acc : List UInt8) :
     encodeChunksLoop enc xs acc = acc.reverse ++ encodeChunksSpec enc xs := by
   induction xs generalizing acc with
-  | nil => simp [encodeChunksLoop, encodeChunksSpec]
+  | nil =>
+    dsimp only [encodeChunksLoop, encodeChunksSpec]
+    rw [List.append_nil]
   | cons x xs ih =>
-    simp only [encodeChunksLoop, encodeChunksSpec]
+    dsimp only [encodeChunksLoop, encodeChunksSpec]
     rw [ih, reverse_reverseAux, List.append_assoc]
 
 theorem encodeChunks_eq_spec {α : Type} (enc : α → List UInt8) (xs : List α) :
     encodeChunks enc xs = encodeChunksSpec enc xs := by
-  simpa [encodeChunks] using encodeChunksLoop_eq enc xs []
+  dsimp only [encodeChunks]
+  simpa using encodeChunksLoop_eq enc xs []
 
 private theorem decodeChunksLoop_encodeChunksSpec {α : Type}
     (k : Nat) (enc : α → List UInt8) (dec : List UInt8 → Option α)
@@ -401,13 +444,15 @@ private theorem decodeChunksLoop_encodeChunksSpec {α : Type}
     decodeChunksLoop k dec xs.length (encodeChunksSpec enc xs ++ rest) acc =
       some (acc.reverse ++ xs, rest) := by
   induction xs generalizing acc with
-  | nil => simp [encodeChunksSpec, decodeChunksLoop]
+  | nil =>
+    dsimp only [List.length_nil, encodeChunksSpec, List.nil_append, decodeChunksLoop]
+    rw [List.append_nil]
   | cons x xs ih =>
     rcases hchunk x (List.mem_cons_self ..) with ⟨hlen, hdec⟩
     have hrest : ∀ y ∈ xs, (enc y).length = k ∧ dec (enc y) = some y :=
       fun y hy => hchunk y (List.mem_cons_of_mem _ hy)
-    simp only [List.length_cons, encodeChunksSpec, List.append_assoc, decodeChunksLoop]
-    rw [splitAtExact_append hlen]
+    dsimp only [List.length_cons, encodeChunksSpec, decodeChunksLoop]
+    rw [List.append_assoc, splitAtExact_append hlen]
     dsimp only
     rw [hdec]
     dsimp only
@@ -419,8 +464,9 @@ theorem decodeChunks_encodeChunks {α : Type}
     (xs : List α) (rest : List UInt8)
     (hchunk : ∀ x ∈ xs, (enc x).length = k ∧ dec (enc x) = some x) :
     decodeChunks k dec xs.length (encodeChunks enc xs ++ rest) = some (xs, rest) := by
+  dsimp only [decodeChunks]
   rw [encodeChunks_eq_spec]
-  simpa [decodeChunks] using decodeChunksLoop_encodeChunksSpec k enc dec xs rest [] hchunk
+  simpa using decodeChunksLoop_encodeChunksSpec k enc dec xs rest [] hchunk
 
 private theorem hall_cons {α : Type} {P : α → Prop} {x : α} {acc : List α}
     (hx : P x) (hacc : ∀ y ∈ acc, P y) : ∀ y ∈ x :: acc, P y :=
@@ -439,17 +485,19 @@ private theorem of_decodeChunksLoop {α : Type}
       encodeChunksSpec enc (a ++ b) = encodeChunksSpec enc a ++ encodeChunksSpec enc b := by
     intro a b
     induction a with
-    | nil => simp [encodeChunksSpec]
-    | cons x a ih => simp [encodeChunksSpec, ih, List.append_assoc]
+    | nil => rfl
+    | cons x a ih =>
+      dsimp only [List.cons_append, encodeChunksSpec]
+      rw [ih, List.append_assoc]
   induction n generalizing bs acc with
   | zero =>
-    simp only [decodeChunksLoop, Prod.mk.injEq, Option.some.injEq] at hd
-    rcases hd with ⟨rfl, rfl⟩
+    dsimp only [decodeChunksLoop] at hd
+    cases hd
     refine ⟨by simp, ?_, rfl⟩
     intro x hx
     exact hallAcc x (List.mem_reverse.mp hx)
   | succ n ih =>
-    simp only [decodeChunksLoop] at hd
+    dsimp only [decodeChunksLoop] at hd
     peel_det hd
     rcases of_splitAtExact (bs := bs) (by assumption) with ⟨_, hcat⟩
     rcases hinv _ _ (by assumption) with ⟨henc, hpx⟩
@@ -458,7 +506,9 @@ private theorem of_decodeChunksLoop {α : Type}
             hallXs, ?_⟩
     have hrev : ∀ a : α, encodeChunksSpec enc (a :: acc).reverse =
         encodeChunksSpec enc acc.reverse ++ enc a := fun a => by
-      rw [List.reverse_cons, encodeSpec_append]; simp [encodeChunksSpec]
+      rw [List.reverse_cons, encodeSpec_append]
+      dsimp only [encodeChunksSpec]
+      rw [List.append_nil]
     rw [← hcat, ← henc, ← List.append_assoc, ← hrev _, hbytes]
 
 theorem of_decodeChunks {α : Type}
@@ -469,7 +519,9 @@ theorem of_decodeChunks {α : Type}
     xs.length = n ∧ (∀ x ∈ xs, P x) ∧ encodeChunks enc xs ++ rest = bs := by
   rcases of_decodeChunksLoop k enc dec P hinv (acc := []) (by simp) hd with ⟨hlen, hall, hbytes⟩
   rw [encodeChunks_eq_spec]
-  exact ⟨by simpa using hlen, hall, by simpa [encodeChunksSpec] using hbytes.symm⟩
+  refine ⟨by simpa using hlen, hall, ?_⟩
+  dsimp only [List.reverse_nil, encodeChunksSpec, List.nil_append] at hbytes
+  exact hbytes.symm
 
 theorem decodeAlignedChunks_encodeAlignedChunks {α : Type}
     (k : Nat) (enc : α → List UInt8) (dec : List UInt8 → Option α)
@@ -499,36 +551,41 @@ theorem of_decodeAlignedChunks {α : Type}
 private theorem encodeStepsLoop_eq (ss : List StepRec) (acc : List UInt32) :
     encodeStepsLoop ss acc = acc.reverse ++ encodeStepsSpec ss := by
   induction ss generalizing acc with
-  | nil => simp [encodeStepsLoop, encodeStepsSpec]
+  | nil =>
+    dsimp only [encodeStepsLoop, encodeStepsSpec]
+    rw [List.append_nil]
   | cons s ss ih =>
-    simp only [encodeStepsLoop, encodeStepsSpec]
+    dsimp only [encodeStepsLoop, encodeStepsSpec]
     rw [ih, reverse_reverseAux, List.append_assoc]
 
 theorem encodeSteps_eq_spec (ss : List StepRec) :
     encodeSteps ss = encodeStepsSpec ss := by
-  simpa [encodeSteps] using encodeStepsLoop_eq ss []
+  dsimp only [encodeSteps]
+  simpa using encodeStepsLoop_eq ss []
 
 private theorem decodeStepsLoop_encodeStepsSpec (ss : List StepRec) (acc : List StepRec)
     (hvalid : ∀ s ∈ ss, s.frameValidB = true) :
     decodeStepsLoop ss.length (encodeStepsSpec ss) acc = some (acc.reverse ++ ss) := by
   induction ss generalizing acc with
-  | nil => simp [encodeStepsSpec, decodeStepsLoop]
+  | nil =>
+    dsimp only [List.length_nil, encodeStepsSpec, decodeStepsLoop]
+    rw [List.append_nil]
   | cons s ss ih =>
     have hs : s.frameValidB = true := hvalid s (List.mem_cons_self ..)
     have hrest : ∀ t ∈ ss, t.frameValidB = true :=
       fun t ht => hvalid t (List.mem_cons_of_mem _ ht)
-    simp only [StepRec.frameValidB, Bool.and_eq_true, bne_iff_ne, ne_eq, beq_iff_eq] at hs
+    dsimp only [StepRec.frameValidB] at hs
+    simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, beq_iff_eq] at hs
     rcases hs with ⟨⟨hopc, hprem⟩, harg⟩
     rcases s with ⟨hdr, prems, args⟩
-    simp only [List.length_cons, encodeStepsSpec, StepRec.toWords, StepHeader.toWordsList,
+    dsimp only [List.length_cons, encodeStepsSpec, StepRec.toWords, StepHeader.toWordsList,
       List.cons_append, List.nil_append, List.append_assoc, decodeStepsLoop]
     rw [StepHeader.ofRaw_toRaw]
     have hopcFalse : (hdr.opc == 0) = false := beq_eq_false_iff_ne.mpr hopc
-    rw [hopcFalse]
-    simp only [Bool.false_eq_true, ↓reduceIte]
+    simp only [hopcFalse, Bool.false_eq_true, ↓reduceIte]
     have hpremLen : prems.toList.length = hdr.nPrem.toNat := by simpa using hprem
     have hargLen : args.toList.length = hdr.nArg.toNat := by simpa using harg
-    rw [splitAtExact_append hpremLen]
+    rw [List.append_assoc, splitAtExact_append hpremLen]
     dsimp only
     rw [splitAtExact_append hargLen]
     dsimp only
@@ -538,8 +595,9 @@ private theorem decodeStepsLoop_encodeStepsSpec (ss : List StepRec) (acc : List 
 theorem decodeSteps_encodeSteps (ss : List StepRec)
     (hvalid : ∀ s ∈ ss, s.frameValidB = true) :
     decodeSteps ss.length (encodeSteps ss) = some ss := by
+  dsimp only [decodeSteps]
   rw [encodeSteps_eq_spec]
-  simpa [decodeSteps] using decodeStepsLoop_encodeStepsSpec ss [] hvalid
+  simpa using decodeStepsLoop_encodeStepsSpec ss [] hvalid
 
 private theorem of_decodeStepsLoop {n : Nat} {ws : List UInt32} {acc ss : List StepRec}
     (hallAcc : ∀ s ∈ acc, s.frameValidB = true)
@@ -551,27 +609,33 @@ private theorem of_decodeStepsLoop {n : Nat} {ws : List UInt32} {acc ss : List S
       encodeStepsSpec (a ++ b) = encodeStepsSpec a ++ encodeStepsSpec b := by
     intro a b
     induction a with
-    | nil => simp [encodeStepsSpec]
-    | cons s a ih => simp [encodeStepsSpec, ih, List.append_assoc]
+    | nil => rfl
+    | cons s a ih =>
+      dsimp only [List.cons_append, encodeStepsSpec]
+      rw [ih, List.append_assoc]
   induction n generalizing ws acc with
   | zero =>
     cases ws with
     | nil =>
-      simp only [decodeStepsLoop, Option.some.injEq] at hd
-      subst hd
+      dsimp only [decodeStepsLoop] at hd
+      cases hd
       refine ⟨by simp, ?_, List.append_nil _⟩
       intro s hs
       exact hallAcc s (List.mem_reverse.mp hs)
-    | cons _ _ => simp [decodeStepsLoop] at hd
+    | cons _ _ =>
+      dsimp only [decodeStepsLoop] at hd
+      cases hd
   | succ n ih =>
-    match ws with
-    | [] | [_] | [_, _] | [_, _, _] => simp [decodeStepsLoop] at hd
-    | w0 :: w1 :: w2 :: w3 :: rest =>
-      simp only [decodeStepsLoop] at hd
+    rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, rest⟩⟩⟩⟩
+    · dsimp only [decodeStepsLoop] at hd; cases hd
+    · dsimp only [decodeStepsLoop] at hd; cases hd
+    · dsimp only [decodeStepsLoop] at hd; cases hd
+    · dsimp only [decodeStepsLoop] at hd; cases hd
+    · dsimp only [decodeStepsLoop] at hd
       let hdr := StepHeader.ofRaw ⟨w0, w1, w2, w3⟩
-      by_cases hopc : hdr.opc == 0
-      · simp [hdr, hopc] at hd
-      · simp only [hdr, hopc, Bool.false_eq_true, ↓reduceIte] at hd
+      by_cases hopc : (StepHeader.ofRaw ⟨w0, w1, w2, w3⟩).opc == 0
+      · simp only [hopc, ↓reduceIte] at hd; cases hd
+      · simp only [hopc] at hd
         peel1 hd => ⟨premList, rest1⟩ hsp1
         peel1 hd => ⟨argList, rest2⟩ hsp2
         rcases of_splitAtExact hsp1 with ⟨hplen, hpcat⟩
@@ -580,18 +644,22 @@ private theorem of_decodeStepsLoop {n : Nat} {ws : List UInt32} {acc ss : List S
           { header := hdr, prems := premList.toArray, args := argList.toArray }
         have hstepValid : step.frameValidB = true := by
           have hopcNe : hdr.opc ≠ 0 := fun h0 => hopc (beq_iff_eq.mpr h0)
-          simp [step, hdr, StepRec.frameValidB, hopcNe, hplen, halen]
+          dsimp only [step, StepRec.frameValidB]
+          simp [hdr, hopcNe, hplen, halen]
         rcases ih (hall_cons hstepValid hallAcc) hd with ⟨hlen, hallSs, hwords⟩
         refine ⟨by simpa [List.length_cons, Nat.add_right_comm, Nat.add_assoc] using hlen,
                 hallSs, ?_⟩
         have htoWords : step.toWords = [w0, w1, w2, w3] ++ premList ++ argList := by
           have hraw := stepHeader_toRaw_ofRaw ⟨w0, w1, w2, w3⟩
-          simp [step, hdr, StepRec.toWords, StepHeader.toWordsList, hraw]
+          dsimp only [step, StepRec.toWords, StepHeader.toWordsList]
+          rw [hraw]
         have hwsEq : w0 :: w1 :: w2 :: w3 :: rest = step.toWords ++ rest2 := by
           rw [htoWords, ← hpcat, ← hacat]; simp [List.append_assoc]
         have hrev : encodeStepsSpec (step :: acc).reverse =
             encodeStepsSpec acc.reverse ++ step.toWords := by
-          rw [List.reverse_cons, encodeStepsSpec_append]; simp [encodeStepsSpec]
+          rw [List.reverse_cons, encodeStepsSpec_append]
+          dsimp only [encodeStepsSpec]
+          rw [List.append_nil]
         rw [hwsEq, ← List.append_assoc, ← hrev, hwords]
 
 theorem of_decodeSteps {n : Nat} {ws : List UInt32} {ss : List StepRec}
@@ -599,7 +667,9 @@ theorem of_decodeSteps {n : Nat} {ws : List UInt32} {ss : List StepRec}
     ss.length = n ∧ (∀ s ∈ ss, s.frameValidB = true) ∧ encodeSteps ss = ws := by
   rcases of_decodeStepsLoop (acc := []) (by simp) hd with ⟨hlen, hall, hwords⟩
   rw [encodeSteps_eq_spec]
-  exact ⟨by simpa using hlen, hall, by simpa [encodeStepsSpec] using hwords.symm⟩
+  refine ⟨by simpa using hlen, hall, ?_⟩
+  dsimp only [List.reverse_nil, encodeStepsSpec, List.nil_append] at hwords
+  exact hwords.symm
 
 /-! ## 5. Main `Prob`, `in0`, and `Cert` Two-Way Round-Trip Theorems (`<= std3`) -/
 
@@ -726,19 +796,27 @@ theorem decodeProb_toBytes {p : Prob} (hwf : p.WellFramed) :
     decodeProb p.toBytes = some p := by
   have h := decodeProbPrefix_toBytes hwf []
   rw [List.append_nil] at h
-  simp [decodeProb, h]
+  dsimp only [decodeProb]
+  rw [h]
 
 /-- Canonical injectivity (`bytes → Prob → bytes`): any accepted `PROB` bytes re-encode
 byte-for-byte identically and produce a well-framed `Prob`. -/
 theorem toBytes_of_decodeProb {bs : List UInt8} {p : Prob}
     (hd : decodeProb bs = some p) : p.toBytes = bs ∧ p.WellFramed := by
-  unfold decodeProb at hd; peel1 hd => ⟨p', tail⟩ hdp
-  cases tail with
-  | cons _ _ => cases hd
-  | nil =>
-    simp only [Option.some.injEq] at hd; subst hd
-    rcases of_decodeProbPrefix hdp with ⟨hwf, hbytes⟩
-    rw [List.append_nil] at hbytes; exact ⟨hbytes, hwf⟩
+  dsimp only [decodeProb] at hd
+  cases hdp : decodeProbPrefix bs with
+  | none => rw [hdp] at hd; cases hd
+  | some pt =>
+    rcases pt with ⟨p', tail⟩
+    rw [hdp] at hd
+    cases tail with
+    | cons _ _ => cases hd
+    | nil =>
+      dsimp only at hd
+      cases hd
+      rcases of_decodeProbPrefix hdp with ⟨hwf, hbytes⟩
+      rw [List.append_nil] at hbytes
+      exact ⟨hbytes, hwf⟩
 
 /-- Complete characterization of `decodeProb`. -/
 theorem decodeProb_eq_some_iff {bs : List UInt8} {p : Prob} :
@@ -979,10 +1057,9 @@ theorem litSliceEqB_getElem {lits : Array UInt64} {off : Nat} {ls : List UInt64}
   induction ls generalizing off with
   | nil => intro _ hj; simp at hj
   | cons l ls ih =>
-    unfold litSliceEqB at h
-    split at h
-    · rename_i hoff
-      simp only [Bool.and_eq_true, beq_iff_eq] at h
+    dsimp only [litSliceEqB] at h
+    by_cases hoff : off < lits.size
+    · simp only [hoff, ↓reduceDIte, Bool.and_eq_true, beq_iff_eq] at h
       intro j hj
       cases j with
       | zero =>
@@ -991,7 +1068,7 @@ theorem litSliceEqB_getElem {lits : Array UInt64} {off : Nat} {ls : List UInt64}
         have hidx : off + (j' + 1) = (off + 1) + j' := by omega
         rw [hidx, List.getElem?_cons_succ]
         exact ih h.2 j' (Nat.lt_of_succ_lt_succ hj)
-    · simp at h
+    · simp only [hoff, ↓reduceDIte] at h; cases h
 
 theorem poolSliceEqB_getElem {pool : Array UInt32} {off : Nat} {ws : List UInt32}
     (h : poolSliceEqB pool off ws = true) :
@@ -999,10 +1076,9 @@ theorem poolSliceEqB_getElem {pool : Array UInt32} {off : Nat} {ws : List UInt32
   induction ws generalizing off with
   | nil => intro _ hj; simp at hj
   | cons w ws ih =>
-    unfold poolSliceEqB at h
-    split at h
-    · rename_i hoff
-      simp only [Bool.and_eq_true, beq_iff_eq] at h
+    dsimp only [poolSliceEqB] at h
+    by_cases hoff : off < pool.size
+    · simp only [hoff, ↓reduceDIte, Bool.and_eq_true, beq_iff_eq] at h
       intro j hj
       cases j with
       | zero =>
@@ -1011,7 +1087,7 @@ theorem poolSliceEqB_getElem {pool : Array UInt32} {off : Nat} {ws : List UInt32
         have hidx : off + (j' + 1) = (off + 1) + j' := by omega
         rw [hidx, List.getElem?_cons_succ]
         exact ih h.2 j' (Nat.lt_of_succ_lt_succ hj)
-    · simp at h
+    · simp only [hoff, ↓reduceDIte] at h; cases h
 
 end
 
@@ -1044,7 +1120,9 @@ private theorem byteArray_toList_loop (arr : Array UInt8) :
     rw [byteArray_toList_loop arr rem (i + 1) ((ByteArray.mk arr).get! i :: acc)
           (by omega) (by omega)]
     have hbyte : (ByteArray.mk arr).get! i = arr.toList[i]'(by simpa using hltA) := by
-      simp [ByteArray.get!, getElem!_pos (c := arr) (i := i) hltA]
+      have hget : (ByteArray.mk arr).get! i = arr[i]! := rfl
+      rw [hget, getElem!_pos (c := arr) (i := i) hltA]
+      rfl
     have hdrop : arr.toList.drop i =
         (arr.toList[i]'(by simpa using hltA)) :: arr.toList.drop (i + 1) :=
       List.drop_eq_getElem_cons (by simpa using hltA)
@@ -1075,30 +1153,36 @@ theorem limbsToNat_natToLimbsLE (n : Nat) : limbsToNat (natToLimbsLE n) = n := b
   induction n using Nat.strongRecOn with
   | ind n ih =>
     rw [natToLimbsLE]
-    split
-    · rename_i h0; subst h0; rfl
-    · rename_i h0
+    by_cases h0 : n = 0
+    · simp only [h0, ↓reduceDIte]; rfl
+    · simp only [h0, ↓reduceDIte]
       have hlt : n / (2 ^ 64) < n := Nat.div_lt_self (Nat.pos_of_ne_zero h0) (by decide)
-      simp only [limbsToNat, ih (n / (2 ^ 64)) hlt]
+      dsimp only [limbsToNat]
+      rw [ih (n / (2 ^ 64)) hlt]
       have htoNat : (UInt64.ofNat (n % (2 ^ 64))).toNat = n % (2 ^ 64) :=
         Nat.mod_eq_of_lt (Nat.mod_lt n (by decide))
       rw [htoNat, Nat.mul_comm]
       exact Nat.mod_add_div n (2 ^ 64)
 
 theorem natToLimbsLE_eq_nil_iff (n : Nat) : natToLimbsLE n = [] ↔ n = 0 := by
-  rw [natToLimbsLE]; split <;> simp_all
+  rw [natToLimbsLE]
+  by_cases h0 : n = 0
+  · simp only [h0, ↓reduceDIte]
+  · simp only [h0, ↓reduceDIte]
+    constructor <;> (intro h; first | contradiction | cases h)
 
 theorem nonZeroTopLimbB_natToLimbsLE (n : Nat) :
     nonZeroTopLimbB (natToLimbsLE n) = true := by
   induction n using Nat.strongRecOn with
   | ind n ih =>
     rw [natToLimbsLE]
-    split
-    · rfl
-    · rename_i h0
+    by_cases h0 : n = 0
+    · simp only [h0, ↓reduceDIte]; rfl
+    · simp only [h0, ↓reduceDIte]
       by_cases hq : n / (2 ^ 64) = 0
       · rw [(natToLimbsLE_eq_nil_iff _).mpr hq]
-        simp only [nonZeroTopLimbB, bne_iff_ne, ne_eq]
+        dsimp only [nonZeroTopLimbB]
+        simp only [bne_iff_ne, ne_eq]
         have hlt : n < 2 ^ 64 := by omega
         rw [Nat.mod_eq_of_lt hlt]
         intro heq
@@ -1112,19 +1196,23 @@ theorem nonZeroTopLimbB_natToLimbsLE (n : Nat) :
         | nil => exact (hneNil htail).elim
         | cons _ _ =>
           have hih := ih (n / (2 ^ 64)) hlt
-          rwa [htail] at hih
+          rw [htail] at hih
+          exact hih
 
 theorem fixedLimbsLE_length (k cur : Nat) : (fixedLimbsLE k cur).length = k := by
   induction k generalizing cur with
   | zero => rfl
-  | succ _ ih => simp [fixedLimbsLE, ih]
+  | succ _ ih => dsimp only [fixedLimbsLE, List.length_cons]; rw [ih]
 
 theorem limbsToNat_fixedLimbsLE (k cur : Nat) :
     limbsToNat (fixedLimbsLE k cur) = cur % (2 ^ (64 * k)) := by
   induction k generalizing cur with
-  | zero => simp [fixedLimbsLE, limbsToNat, Nat.mod_one]
+  | zero =>
+    dsimp only [fixedLimbsLE, limbsToNat]
+    rw [Nat.mul_zero, Nat.pow_zero, Nat.mod_one]
   | succ k ih =>
-    simp only [fixedLimbsLE, limbsToNat, ih]
+    dsimp only [fixedLimbsLE, limbsToNat]
+    rw [ih]
     let b := 2 ^ 64
     let m := 2 ^ (64 * k)
     have hbPos : 0 < b := by dsimp [b]; decide
@@ -1162,7 +1250,9 @@ private theorem fixedLimbsLE_getLast? (q cur : Nat) :
     (fixedLimbsLE (q + 1) cur).getLast? =
       some (UInt64.ofNat ((cur / (2 ^ (64 * q))) % (2 ^ 64))) := by
   induction q generalizing cur with
-  | zero => simp [fixedLimbsLE]
+  | zero =>
+    dsimp only [fixedLimbsLE]
+    simp only [List.getLast?_singleton, Nat.mul_zero, Nat.pow_zero, Nat.div_one]
   | succ q ih =>
     have hne : fixedLimbsLE (q + 1) (cur / (2 ^ 64)) ≠ [] := by
       intro h; have hlen := congrArg List.length h
@@ -1341,7 +1431,8 @@ theorem extractLitLimbs?_of_getElem {lits : Array UInt64} {off : Nat} {ls : List
       have h1 := hmatch (j + 1) (Nat.succ_lt_succ hj)
       have hidx : off + (j + 1) = (off + 1) + j := by omega
       rw [← hidx]; simpa using h1
-    simp [extractLitLimbs?, hoffLt, hlEq, ih htail]
+    dsimp only [List.length_cons, extractLitLimbs?]
+    simp only [hoffLt, ↓reduceDIte, ih htail, hlEq]
 
 theorem extractBoundedPoolChildren?_of_getElem {pool : Array UInt32} {bound off : Nat}
     {cs : List TermId}
@@ -1373,7 +1464,10 @@ theorem extractBoundedPoolChildren?_of_getElem {pool : Array UInt32} {bound off 
       fun d hd => hbound d (List.mem_cons_of_mem _ hd)
     rcases ih htailMatch htailBound with ⟨bRest, hbRest, hmapRest⟩
     refine ⟨⟨c.toNat, hcLt⟩ :: bRest, ?_, by simp [hmapRest]⟩
-    simp [extractBoundedPoolChildren?, hoffLt, hcEq, hcLt, hbRest]
+    dsimp only [List.length_cons, extractBoundedPoolChildren?]
+    simp only [hoffLt, ↓reduceDIte]
+    rw [hcEq]
+    simp only [hcLt, ↓reduceDIte, hbRest]
 
 end
 
