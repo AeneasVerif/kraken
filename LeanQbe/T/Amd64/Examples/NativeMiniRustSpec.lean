@@ -18,8 +18,8 @@ meta import LeanQbe.T.Frontend.MiniRustSpec.Examples
 # Closed x86-64 Realization of AeneasBelt-Convergent `MiniRustSpec` (`NativeMiniRustSpec`)
 
 End-to-end verified compilation from curated `MiniRustSpec` (aligned with `minirust-lean/tcb/`)
-through `MiniRustSpec.Compile` (`compileParsedBody_sound`) and LeanQbe's verified SysV x86-64
-backend (`qbe_realize`) down to Kraken x86-64 `byteSem` machine code:
+through `MiniRustSpec.Compile` (`compileFunc_sound_basicMem` on `mrSpecGcd_funcWp`) and LeanQbe's
+verified SysV x86-64 backend (`qbe_realize`) down to Kraken x86-64 `byteSem` machine code:
 - Zero `hbuild` hypotheses, `0` Arm64 imports, `0` sorry, `0` axiom, strictly `<= std3`.
 - `mrSpecGcdCert`: verified x86-64 compiler certificate for `mrSpecGcdUnit.mod`.
 - `mrSpecGcdImg`: kernel-validated `Nat`-literal x86-64 machine-code image (`x64_native_image`).

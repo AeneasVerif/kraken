@@ -18,8 +18,12 @@ example compiled by `MiniRustSpec.compileFunc` and proved via `compileFunc_sound
   `Validate`, `Switch` on `u64`, `StorageLive`/`StorageDead`, `Assign`, `Rem`, `Goto`, `Return`).
 - **`mrSpecGcd_parseFn` & `mrSpecGcd_compileFunc`**: kernel `rfl` proofs that `parseFn`
   and `compileFunc` produce `mrSpecGcdParsed` and `mrSpecGcdQbeFn`.
-- **`mrSpecGcd_regWp` → `mrSpecGcdUnit` & `mrSpecGcdProc`**: verified via `compileFunc_sound`
-  and ready for `qbe_realize` in `LeanQbe.T.Amd64.Examples.NativeMiniRustSpec`.
+- **`mrSpecGcd_funcWp` & `mrSpecGcd_safeSteps`**: trusted `Step.lean` `BasicMem X86_64`
+  weakest-precondition and upstream coinductive `Specr.SafeRun` proofs for `mrSpecGcdFn`
+  (sound across all demonic `BasicMemory.allocate` address choices).
+- **`mrSpecGcd_qbe_wp` → `mrSpecGcdUnit` & `mrSpecGcdProc`**: verified end-to-end through
+  **`compileFunc_sound_basicMem`** and ready for `qbe_realize` in
+  `LeanQbe.T.Amd64.Examples.NativeMiniRustSpec`.
 -/
 
 set_option autoImplicit false
@@ -394,8 +398,61 @@ private theorem mrSpecGcd_coreFnOk : CoreFnOk mrSpecGcdParsed := by
     · trivial
     · trivial
 
-/-- QBE `Func.wp` for `mrSpecGcdQbeFn` proved directly via `compileFunc_sound`
-(`mrSpecGcd_parseFn` + `mrSpecGcd_compileFunc` + `mrSpecGcd_regWp`)! -/
+theorem mrSpecGcd_pureLocalScalar : PureLocalScalarFn mrSpecGcdParsed := by
+  refine ⟨mrSpecGcd_coreFnOk, by decide, ?_, ?_, ?_⟩
+  · exact List.Pairwise.cons
+      (fun _ hx h => by
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+        subst hx; cases h)
+      (List.Pairwise.cons (fun _ hx => nomatch hx) List.Pairwise.nil)
+  · show ¬ ln0 ∈ ([ln1, ln2] : List LocalName)
+    intro h
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+    rcases h with h | h <;> cases h
+  · intro nm ty hget
+    unfold SpecMap.get at hget
+    rw [show mrSpecGcdParsed.fn.locals.entries = _ from mrSpecGcd_locals_entries] at hget
+    cases h : List.find? _ _ <;> rw [h] at hget <;> try cases hget
+    rename_i p; have hpm := List.mem_of_find?_eq_some h
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hpm
+    rcases hpm with rfl | rfl | rfl | rfl <;> exact scalarRoundTrip_u64
+
+/-- Trusted `Step.lean` `BasicMem X86_64` weakest-precondition proof for `mrSpecGcdFn`
+(sound across arbitrary demonic `pickInt` stack addresses chosen by `BasicMemory.allocate`). -/
+theorem mrSpecGcd_funcWp (a b : UInt64) :
+    FuncWp X86_64 (FnSpecEnv.empty X86_64) mrSpecGcdFn
+      [.Int (Int.ofNat a.toNat), .Int (Int.ofNat b.toNat)] BasicMemory.new
+      (fun v _ => v = .Int (Int.ofNat (Nat.gcd a.toNat b.toNat)))
+      (fun _ => False) := by
+  have hArgsRel : ValsRel mrSpecGcdParsed.argSTys
+      [.Int (Int.ofNat a.toNat), .Int (Int.ofNat b.toNat)] (a.toBitVec, b.toBitVec, ()) := by
+    refine ⟨⟨u64_canRepresent_nat a.toBitVec.isLt, ?_⟩,
+      ⟨u64_canRepresent_nat b.toBitVec.isLt, ?_⟩, trivial⟩
+    · change a.toBitVec = intToBitVec IntType.U64 (Int.ofNat a.toBitVec.toNat)
+      rw [intToBitVec_ofNat_unsigned IntType.U64 a.toBitVec.isLt]
+      simp [IntType.U64, Size.fromBytesConst]
+    · change b.toBitVec = intToBitVec IntType.U64 (Int.ofNat b.toBitVec.toNat)
+      rw [intToBitVec_ofNat_unsigned IntType.U64 b.toBitVec.isLt]
+      simp [IntType.U64, Size.fromBytesConst]
+  exact funcWp_of_regFuncWp mrSpecGcd_parseFn mrSpecGcd_pureLocalScalar hArgsRel
+    (RegSafeExec.mono (fun _ _ h => h.1) (fun _ h => h)
+      (mrSpecGcd_regWp a b BasicMemory.new))
+
+/-- Upstream coinductive `Specr.SafeRun` proof for `mrSpecGcdFn` over `BasicMem X86_64`
+starting from `initFrame X86_64 mrSpecGcdFn`. -/
+theorem mrSpecGcd_safeSteps (a b : UInt64) :
+    NdResultM.wp
+      (fun st0 => SafeRun (leafStepForSafeSteps mrSpecGcdFn)
+        (fun res => match res with
+          | some (v, _) => v = .Int (Int.ofNat (Nat.gcd a.toNat b.toNat))
+          | none => False) st0)
+      False
+      (initFrame X86_64 mrSpecGcdFn
+        [.Int (Int.ofNat a.toNat), .Int (Int.ofNat b.toNat)] BasicMemory.new) :=
+  funcWp_toSafeSteps (mrSpecGcd_funcWp a b)
+
+/-- QBE `Func.wp` for `mrSpecGcdQbeFn` proved directly via **`compileFunc_sound_basicMem`**
+from trusted `Step.lean` `BasicMem X86_64` semantics (`mrSpecGcd_funcWp`)! -/
 theorem mrSpecGcd_qbe_wp (Γ : Env) (a b : BitVec 64) (km : Mem 64)
     (Q : Post [i64]) (X : XPost)
     (hQ : Q (BitVec.ofNat 64 (Nat.gcd a.toNat b.toNat), ()) km) :
@@ -405,10 +462,10 @@ theorem mrSpecGcd_qbe_wp (Γ : Env) (a b : BitVec 64) (km : Mem 64)
     refine ⟨⟨u64_canRepresent_nat a.isLt, ?_⟩, ⟨u64_canRepresent_nat b.isLt, ?_⟩, trivial⟩
     · rw [intToBitVec_ofNat_unsigned IntType.U64 a.isLt]; simp [IntType.U64, Size.fromBytesConst]
     · rw [intToBitVec_ofNat_unsigned IntType.U64 b.isLt]; simp [IntType.U64, Size.fromBytesConst]
-  have hRes := compileFunc_sound (Γ := Γ) (X := X) mrSpecGcd_parseFn mrSpecGcd_compileFunc
-    mrSpecGcd_coreFnOk hArgsRel (memRel_empty_basic km)
-    (mrSpecGcd_regWp (UInt64.ofBitVec a) (UInt64.ofBitVec b) BasicMemory.new)
-    (fun mv _ qr hval _ ⟨hmv, _⟩ => by
+  have hRes := compileFunc_sound_basicMem (Γ := Γ) (X := X)
+    mrSpecGcd_parseFn mrSpecGcd_compileFunc mrSpecGcd_pureLocalScalar hArgsRel
+    (mrSpecGcd_funcWp (UInt64.ofBitVec a) (UInt64.ofBitVec b))
+    (fun mv _ qr hval hmv => by
       subst hmv
       rcases qr with ⟨qrv, ⟨⟩⟩
       rcases hval with ⟨_, hqrv⟩
@@ -421,7 +478,7 @@ theorem mrSpecGcd_qbe_wp (Γ : Env) (a b : BitVec 64) (km : Mem 64)
         exact intToBitVec_ofNat_unsigned IntType.U64 hlt
       rw [hqrvEq]
       exact hQ)
-    (fun _ _ hf => False.elim hf)
+    (fun _ hf => False.elim hf)
   exact hRes.2
 
 private theorem mrSpecGcdMod_acyclic : mrSpecGcdMod.checkAcyclic = true := by decide

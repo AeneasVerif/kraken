@@ -407,6 +407,24 @@ inductive Discriminator where
   deriving Repr
 
 mutual
+  def Discriminator.beq : Discriminator → Discriminator → Bool
+    | .Known a, .Known b => a == b
+    | .Invalid, .Invalid => true
+    | .Branch o1 t1 f1 ⟨e1⟩, .Branch o2 t2 f2 ⟨e2⟩ =>
+      o1 == o2 && t1 == t2 && Discriminator.beq f1 f2 && Discriminator.beqChildren e1 e2
+    | _, _ => false
+
+  def Discriminator.beqChildren :
+      List ((Int × Int) × Discriminator) → List ((Int × Int) × Discriminator) → Bool
+    | [], [] => true
+    | (k1, d1) :: r1, (k2, d2) :: r2 =>
+      k1 == k2 && Discriminator.beq d1 d2 && Discriminator.beqChildren r1 r2
+    | _, _ => false
+end
+
+instance : BEq Discriminator := ⟨Discriminator.beq⟩
+
+mutual
   inductive Ty where
     | Int : IntType → Ty
     | Bool
@@ -424,6 +442,42 @@ mutual
     tagger : SpecMap Offset (IntType × Int)
     deriving Repr
 end
+
+mutual
+  def Ty.beq : Ty → Ty → Bool
+    | .Int a, .Int b => a == b
+    | .Bool, .Bool => true
+    | .Ptr a, .Ptr b => a == b
+    | .PatternedPrim t1 p1, .PatternedPrim t2 p2 => Ty.beq t1 t2 && p1 == p2
+    | .Tuple f1 l1 u1, .Tuple f2 l2 u2 =>
+      Ty.beqFields f1 f2 && l1 == l2 && Ty.beqOpt u1 u2
+    | .Array e1 c1, .Array e2 c2 => Ty.beq e1 e2 && c1 == c2
+    | .Enum ⟨v1⟩ dt1 disc1 s1 a1, .Enum ⟨v2⟩ dt2 disc2 s2 a2 =>
+      Ty.beqVariantEntries v1 v2 && dt1 == dt2 && disc1 == disc2 && s1 == s2 && a1 == a2
+    | _, _ => false
+
+  def Variant.beq : Variant → Variant → Bool
+    | ⟨t1, tag1⟩, ⟨t2, tag2⟩ => Ty.beq t1 t2 && tag1 == tag2
+
+  def Ty.beqFields : List (Offset × Ty) → List (Offset × Ty) → Bool
+    | [], [] => true
+    | (o1, t1) :: r1, (o2, t2) :: r2 => o1 == o2 && Ty.beq t1 t2 && Ty.beqFields r1 r2
+    | _, _ => false
+
+  def Ty.beqOpt : Option Ty → Option Ty → Bool
+    | none, none => true
+    | some t1, some t2 => Ty.beq t1 t2
+    | _, _ => false
+
+  def Ty.beqVariantEntries : List (Int × Variant) → List (Int × Variant) → Bool
+    | [], [] => true
+    | (d1, v1) :: r1, (d2, v2) :: r2 =>
+      d1 == d2 && Variant.beq v1 v2 && Ty.beqVariantEntries r1 r2
+    | _, _ => false
+end
+
+instance : BEq Ty := ⟨Ty.beq⟩
+instance : BEq Variant := ⟨Variant.beq⟩
 
 instance : Inhabited Ty := ⟨.Bool⟩
 

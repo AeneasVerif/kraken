@@ -319,6 +319,8 @@ def stepStmt (T : Type) [Target T] (fn : Function) (st : FrameState T) (s : Stat
         | throwUb "Assign: invalid destination place"
       let some tv := evalValue T fn st.locals st.mem src
         | throwUb "Assign: invalid source value"
+      if tp.ty != tv.ty then
+        throwUb "Assign: destination and source types do not match"
       let some mem' := memStoreVal T st.mem tp.place tp.ty tv.val
         | throwUb "Assign: store failed"
       return { st with stmtIdx := st.stmtIdx + 1, mem := mem' }
