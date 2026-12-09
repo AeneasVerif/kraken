@@ -75,7 +75,7 @@ private def checkOneAstRoundtrip (ins : Instr) : Except String (List UInt8 × St
   return (bs, x.iclass)
 
 private def runStraightLineAst (init : MachineData) (ins : Instr) : Except String MachineData :=
-  let dummyLabels : Labels := { label _ := 0 }
+  let dummyLabels : Labels := { label? _ := some 0 }
   let p : Std.Rco Int64 := ⟨0x1000, 0x1004⟩
   let rec drain (h : UInt64) : Effects → Except String MachineData
     | .done st => .ok st.data
