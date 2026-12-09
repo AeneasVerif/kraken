@@ -482,94 +482,32 @@ execute on the zero-allocation flat `frames`/`ctl` fast path up to depth `16384`
     retCount := retCount
     dirtyOk := dirtyOk }
 
-/-- Zero-cons-cell clean frame acquisition from a single parked candidate `cand` (no `List`
-or `Option` wrapper): zeroes `[0 .. numSlots * 8)` in-place via `regsZeros.copySlice` (`RC = 1`)
-when `numSlots ≤ 256` and `cand` is large enough, and falls back to `Frame.initRegs` otherwise. -/
-@[expose, noinline] public def acquireCleanFrame (cand : ByteArray) (numSlots : UInt16) :
-    ByteArray :=
-  if numSlots == 0 then
-    ByteArray.empty
-  else if numSlots ≤ 256 then
-    let needU := Frame.slotOff numSlots
-    if needU ≤ cand.usize then
-      Frame.regsZeros.copySlice 0 cand 0 needU.toNat false
-    else
-      Frame.initRegs numSlots
-  else
-    Frame.initRegs numSlots
+/-- Acquire a callee frame buffer of at least `numSlots * 8` bytes from parked candidate `cand`,
+reusing `cand` directly without zeroing when large enough (liveness-gated by `Pack64.checkMeta`). -/
+@[expose, inline] public def acquireFrame (cand : ByteArray) (numSlots : UInt16) : ByteArray :=
+  if Frame.slotOff numSlots ≤ cand.usize then cand
+  else Frame.initRegs numSlots
 
-public theorem acquireCleanFrame_eq_allocFromPool (cand : ByteArray) (numSlots : UInt16) :
-    acquireCleanFrame cand numSlots = (Frame.allocFromPool [cand] numSlots).buf := by
-  unfold acquireCleanFrame Frame.allocFromPool
-  by_cases h0 : numSlots == 0
-  · simp [h0, Frame.AllocRes.buf]
-  · simp only [h0, Bool.false_eq_true, ↓reduceIte]
-    by_cases h256 : numSlots ≤ 256
-    · simp only [h256, ↓reduceIte]
-      by_cases hfit : Frame.slotOff numSlots ≤ cand.usize
-      · simp only [hfit, ↓reduceIte, Frame.AllocRes.buf]
-        have hnb : (numSlots.toUInt32 <<< 3).toNat = numSlots.toNat * 8 := by
-          have hlt : numSlots.toNat < 65536 := numSlots.toBitVec.isLt
-          have hmod : (3 : UInt32).toNat % 32 = 3 := rfl
-          rw [UInt32.toNat_shiftLeft, UInt16.toNat_toUInt32, hmod, Nat.shiftLeft_eq]
-          exact Nat.mod_eq_of_lt (by omega)
-        rw [Frame.slotOff_toNat, hnb]
-      · simp only [hfit, ↓reduceIte, Frame.hasFitBuf, Bool.false_eq_true, ↓reduceDIte,
-          Frame.AllocRes.buf]
-    · simp only [h256, ↓reduceIte, Frame.AllocRes.buf]
-
-/-- Acquire a callee frame buffer of at least `numSlots * 8` bytes from parked candidate `cand`.
-When `dirtyOk = true` and `cand` is large enough, returns `cand` directly without zeroing!
-When `dirtyOk = false`, reuses `cand` zeroed in-place via `acquireCleanFrame`
-(zero heap wrapper). -/
-@[expose, inline] public def acquireFrame (cand : ByteArray) (numSlots : UInt16)
-    (dirtyOk : Bool) : ByteArray :=
-  if dirtyOk then
-    if Frame.slotOff numSlots ≤ cand.usize then cand
-    else Frame.initRegs numSlots
-  else
-    acquireCleanFrame cand numSlots
-
-public theorem acquireFrame_clean_prefix (cand : ByteArray) (numSlots : UInt16)
+public theorem acquireFrame_size_ge (cand : ByteArray) (numSlots : UInt16)
     (hcand : cand.size < USize.size) :
-    Frame.BytePrefix (Frame.initRegs numSlots) (acquireFrame cand numSlots false) := by
+    numSlots.toNat * 8 ≤ (acquireFrame cand numSlots).size := by
+  have hcandU : cand.usize.toNat = cand.size := by
+    rw [ByteArray.usize, USize.toNat_ofNat', Nat.mod_eq_of_lt hcand]
   unfold acquireFrame
-  simp only [Bool.false_eq_true, ↓reduceIte]
-  rw [acquireCleanFrame_eq_allocFromPool]
-  exact (Frame.allocFromPool_spec (pool := [cand])
-    (fun x hx => by simp only [List.mem_singleton] at hx; subst hx; exact hcand) numSlots).1
+  split
+  · next hle =>
+    have := USize.le_iff_toNat_le.mp hle
+    rw [Frame.slotOff_toNat, hcandU] at this
+    exact this
+  · rw [Frame.initRegs_size]; exact Nat.le_refl _
 
-public theorem acquireFrame_size_ge (cand : ByteArray) (numSlots : UInt16) (dirtyOk : Bool)
+public theorem acquireFrame_size_lt (cand : ByteArray) (numSlots : UInt16)
     (hcand : cand.size < USize.size) :
-    numSlots.toNat * 8 ≤ (acquireFrame cand numSlots dirtyOk).size := by
-  cases dirtyOk with
-  | false =>
-    have hbp := acquireFrame_clean_prefix cand numSlots hcand
-    rw [← Frame.initRegs_size numSlots]
-    exact hbp.1
-  | true =>
-    have hcandU : cand.usize.toNat = cand.size := by
-      rw [ByteArray.usize, USize.toNat_ofNat', Nat.mod_eq_of_lt hcand]
-    unfold acquireFrame
-    simp only [↓reduceIte]
-    split
-    · next hle =>
-      have := USize.le_iff_toNat_le.mp hle
-      rw [Frame.slotOff_toNat, hcandU] at this
-      exact this
-    · rw [Frame.initRegs_size]; exact Nat.le_refl _
-
-public theorem acquireFrame_size_lt (cand : ByteArray) (numSlots : UInt16) (dirtyOk : Bool)
-    (hcand : cand.size < USize.size) :
-    (acquireFrame cand numSlots dirtyOk).size < USize.size := by
-  cases dirtyOk with
-  | false => exact (acquireFrame_clean_prefix cand numSlots hcand).2.1
-  | true =>
-    unfold acquireFrame
-    simp only [↓reduceIte]
-    split
-    · exact hcand
-    · exact Frame.initRegs_lt_usize numSlots
+    (acquireFrame cand numSlots).size < USize.size := by
+  unfold acquireFrame
+  split
+  · exact hcand
+  · exact Frame.initRegs_lt_usize numSlots
 
 /-- Result of a single `CallBank` VM step (`done` or unboxed `.next`). -/
 public inductive BankOut where
@@ -673,11 +611,11 @@ slot-swap and reusing parked frames (dirty when `bank.dirtyOk = true`). -/
             have := USize.le_size; omega
           · simp [Array.getElem_push, hlt]
             exact hbank_fsz d1.toNat hlt
-      let callee0 := acquireFrame cand callee.numSlots dirtyOk
+      let callee0 := acquireFrame cand callee.numSlots
       have hcal_ge : callee.numSlots.toNat * 8 ≤ callee0.size :=
-        acquireFrame_size_ge cand callee.numSlots dirtyOk hcand_sz
+        acquireFrame_size_ge cand callee.numSlots hcand_sz
       have hcal_lt : callee0.size < USize.size :=
-        acquireFrame_size_lt cand callee.numSlots dirtyOk hcand_sz
+        acquireFrame_size_lt cand callee.numSlots hcand_sz
       have hdst : Frame.SliceOk callee0 0 callee.arity :=
         VM.callee_slice_ok_of_size callee0 callee hcal_ge har'
       let calleeHi := Frame.copyArgsFast hi argBase callee0 0 callee.arity harg' hdst hhi hcal_lt
@@ -871,11 +809,11 @@ registers to continuation `k` (`0` heap allocations, `0` boxed `USize`, `0` inte
             have := USize.le_size; omega
           · rw [Array.getElem_push_lt hlt]
             exact hbank_fsz d1.toNat hlt
-      let callee0 := acquireFrame cand callee.numSlots dirtyOk
+      let callee0 := acquireFrame cand callee.numSlots
       have hcal_ge : callee.numSlots.toNat * 8 ≤ callee0.size :=
-        acquireFrame_size_ge cand callee.numSlots dirtyOk hcand_sz
+        acquireFrame_size_ge cand callee.numSlots hcand_sz
       have hcal_lt : callee0.size < USize.size :=
-        acquireFrame_size_lt cand callee.numSlots dirtyOk hcand_sz
+        acquireFrame_size_lt cand callee.numSlots hcand_sz
       have hdst : Frame.SliceOk callee0 0 callee.arity :=
         VM.callee_slice_ok_of_size callee0 callee hcal_ge har'
       let calleeHi := Frame.copyArgsFast hi argBase callee0 0 callee.arity harg' hdst hhi hcal_lt

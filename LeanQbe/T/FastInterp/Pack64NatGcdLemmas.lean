@@ -486,17 +486,13 @@ public theorem stepPackNatGcd_refines (P0 P : Prog) (pp : PackedProg)
     bnNatGcdAt_of_checkBnNatGcdCanon h0 hmap0 hroot0 hidx0Lt hwf hclP hfind hcanon
   obtain ⟨_, _, _, _, _, _, hlive3, _⟩ := checkBnNatGcdCanon_sound hcanon
   have hpcS0 : s0.pc = (P.fns[(pp.stdKernels[kIdx]'hk).fnIdx.toNat]'hfn).entry.toUSize := by
-    have hpcEq : pcByte >>> 3 = s0.pc := by
-      unfold PackStateRel at hpsr
-      split at hpsr
-      · exact hpsr.2.1
-      · exact hpsr.1
+    have hpcEq : pcByte >>> 3 = s0.pc := hpsr.2.1
     apply USize.toNat.inj
     rw [← hpcEq, hpcEnt, UInt32.toNat_toUSize]
   refine ⟨?_, ?_⟩
   · unfold stepPackNatGcd; dsimp only; rw [hbstep]
   · have href' := natGcdBankStep_refines hbn hn hs0_hi hs0_mem hpcS0 hrc (hfr hfn) hstkR hpsr
-      (fun _ => hlive3) href hwfRt hna hnb hok hmInv hs.hhi hs.hmem hs.hbank hstk hbstep
+      hlive3 href hwfRt hna hnb hok hmInv hs.hhi hs.hmem hs.hbank hstk hbstep
     cases outBank <;> exact href'
 
 /-! ## 4. Zero-Alloc CPS `natGcdBankStepCPS` & Unified `.natGcd` Dispatcher Wiring (`<= std3`) -/

@@ -424,7 +424,7 @@ private abbrev LiveSkipAgree (P : Prog) (pp : PackedProg) (hchk : checkPacked P 
     let liveBits := computeLiveHintsBits P.fns fn (extractSlice P.code fn)
     superDeadAt desc pp.words P.code.size (checkMeta_words_size (checkPacked_sound hchk).1)
       (checkMeta_words_lt (checkPacked_sound hchk).1)
-        (pcByte >>> 3).toNat fn.entry.toNat (some liveBits) = true →
+        (pcByte >>> 3).toNat fn.entry.toNat liveBits = true →
     ∀ (s : Slot), s.toNat < fn.numSlots.toNat →
       liveBitGet (liveBits.getD (pcEnd.toNat - fn.entry.toNat) #[]) s.toNat = true →
       ∀ (h1 : Frame.SlotOk hiFull s) (h2 : Frame.SlotOk hiSkip s) (hz1 : hiFull.size < USize.size),
@@ -475,9 +475,8 @@ private theorem liveStep_advance {P : Prog} {idx n : Nat} {s : VM.State} {pc pc'
       runSafeSlow_next_eq ⟨m + 1, hn⟩ ⟨m, hm'⟩ hA⟩
 
 private theorem packStepSpec_of_live_finish {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp =
-  true) (hdir : pp.dirtyOk = true)
+  true)
     {pcByte pcByte' pcEnd : USize} {mem hiFull hiSkip memEnd : ByteArray} {bank : CallBank}
-      (hdirB : bank.dirtyOk = true)
     {n m : Nat} {s sEnd : VM.State} {idx : Nat} (hidx : idx < P.fns.size)
     (hg : ProgLiveGate P) (hn : VM.SafeHaltsIn P n s) (hmEnd : VM.SafeHaltsIn P m sEnd)
     (hsteps : m < n) (hpc0 : pcByte >>> 3 = s.pc) (hpc0lt : (pcByte >>> 3).toNat < P.code.size)
@@ -510,7 +509,7 @@ private theorem packStepSpec_of_live_finish {P : Prog} {pp : PackedProg} (hchk :
   have hgeE' : (P.fns[idx]'hidx).entry.toNat ≤ pcEnd.toNat := by rw [hpcEnd]; exact hgeEnd
   have hltE' : pcEnd.toNat < (P.fns[idx]'hidx).entry.toNat + (P.fns[idx]'hidx).codeLen.toNat := by
     rw [hpcEnd]; exact hltEnd
-  have hsd := checkPacked_superDead_dirty hchk hdir hidx
+  have hsd := checkPacked_superDead_dirty hchk hidx
     (k := (pcByte >>> 3).toNat - (P.fns[idx]'hidx).entry.toNat) (by omega) (by omega) hpc0lt hdescW
   have hagSkip : FrameLiveAgree (P.fns[idx]'hidx).numSlots
     (fnLiveRow P idx (sEnd.pc.toNat - (P.fns[idx]'hidx).entry.toNat)) sEnd.hi hiSkip := by
@@ -522,14 +521,14 @@ private theorem packStepSpec_of_live_finish {P : Prog} {pp : PackedProg} (hchk :
       rw [hg.fnLiveRow_getD_eq_liveBitGet hidx (by omega) hsl] at hlv
       exact hlv
     exact hagree idx hidx hge0' hlt0' hgeE' hltE' hsd sl hsl hlv' h1 h2 hagEnd.hiB_lt
-  refine ⟨pcEnd, m, sEnd, hmEnd, hpcScale, hsteps, ?_, hmsz, hrun⟩
-  unfold PackStateRel; simp only [hdirB, ↓reduceIte]
-  exact ⟨hg, hpcEnd, hmemEnd, hrcEnd, hbkEnd, hstkEnd, idx, hidx, hgeEnd, hltEnd, hfnrcEnd, hagSkip⟩
+  exact ⟨pcEnd, m, sEnd, hmEnd, hpcScale, hsteps,
+    ⟨hg, hpcEnd, hmemEnd, hrcEnd, hbkEnd, hstkEnd, idx, hidx, hgeEnd, hltEnd, hfnrcEnd, hagSkip⟩,
+    hmsz, hrun⟩
 
 private theorem packStepSpec_of_liveSteps2 {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp =
-  true) (hdir : pp.dirtyOk = true)
+  true)
     {pcByte pcByte' pcEnd : USize} {hi mem hi1 mem1 hiFull hiSkip memEnd : ByteArray}
-      {bank : CallBank} (hdirB : bank.dirtyOk = true)
+      {bank : CallBank}
     {hc0 : BankSafe P ⟨pcByte >>> 3, hi, mem, bank⟩} {hc1 : BankSafe P ⟨(pcByte >>> 3) + 1, hi1,
       mem1, bank⟩}
     (hcr0 : isCallOrRet (P.code[(pcByte >>> 3).toNat]'hc0.hpc) = false)
@@ -546,7 +545,7 @@ private theorem packStepSpec_of_liveSteps2 {P : Prog} {pp : PackedProg} (hchk : 
   have hm := (checkPacked_sound hchk).1; intro pc n s hpcEq hn hsr
   have hpcSame : pc = pcByte >>> 3 := by
     rw [hpcEq, pack_pcByte_shr3 hm (packHaltsAt_bankHalts ⟨s, hn, hsr⟩).bankSafe.hpc]
-  subst hpcSame; unfold PackStateRel at hsr; simp only [hdirB, ↓reduceIte] at hsr
+  subst hpcSame
   obtain ⟨hg, hpc0, hmem0, hrc0, hbk0, hstk0, idx, hidx, hge0, hlt0, hfnrc0, hag0⟩ := hsr
   obtain ⟨m1, s1, hm1, rfl, hpc1, hmem1, hrc1, hbk1, hstk1, hge1, hlt1, hfnrc1, hag1, hmsz1,
     hrun1⟩ :=
@@ -554,14 +553,14 @@ private theorem packStepSpec_of_liveSteps2 {P : Prog} {pp : PackedProg} (hchk : 
   obtain ⟨m2, s2, hm2, rfl, hpc2, hmem2, hrc2, hbk2, hstk2, hge2, hlt2, hfnrc2, hag2, hmsz2,
     hrun2⟩ :=
     liveStep_advance hg hm1 hpc1 hmem1 hrc1 hbk1 hstk1 hidx hge1 hlt1 hfnrc1 hag1 hcr1 hstep1
-  exact packStepSpec_of_live_finish hchk hdir hdirB hidx hg hn hm2 (by omega) hpc0 hc0.hpc hge0 hlt0
+  exact packStepSpec_of_live_finish hchk hidx hg hn hm2 (by omega) hpc0 hc0.hpc hge0 hlt0
     hpc2 hmem2 hrc2 hbk2 hstk2 hge2 hlt2 hfnrc2 hag2 (hmsz2.trans hmsz1) (hrun2.trans hrun1)
       hpcScale hsz hdescW hagree
 
 private theorem packStepSpec_of_liveSteps3 {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp =
-  true) (hdir : pp.dirtyOk = true)
+  true)
     {pcByte pcByte' pcEnd : USize} {hi mem hi1 mem1 hi2 mem2 hiFull hiSkip memEnd : ByteArray}
-      {bank : CallBank} (hdirB : bank.dirtyOk = true)
+      {bank : CallBank}
     {hc0 : BankSafe P ⟨pcByte >>> 3, hi, mem, bank⟩} {hc1 : BankSafe P ⟨(pcByte >>> 3) + 1, hi1,
       mem1, bank⟩} {hc2 : BankSafe P ⟨(pcByte >>> 3) + 2, hi2, mem2, bank⟩}
     (hcr0 : isCallOrRet (P.code[(pcByte >>> 3).toNat]'hc0.hpc) = false)
@@ -581,7 +580,7 @@ private theorem packStepSpec_of_liveSteps3 {P : Prog} {pp : PackedProg} (hchk : 
   have hm := (checkPacked_sound hchk).1; intro pc n s hpcEq hn hsr
   have hpcSame : pc = pcByte >>> 3 := by
     rw [hpcEq, pack_pcByte_shr3 hm (packHaltsAt_bankHalts ⟨s, hn, hsr⟩).bankSafe.hpc]
-  subst hpcSame; unfold PackStateRel at hsr; simp only [hdirB, ↓reduceIte] at hsr
+  subst hpcSame
   obtain ⟨hg, hpc0, hmem0, hrc0, hbk0, hstk0, idx, hidx, hge0, hlt0, hfnrc0, hag0⟩ := hsr
   obtain ⟨m1, s1, hm1, rfl, hpc1, hmem1, hrc1, hbk1, hstk1, hge1, hlt1, hfnrc1, hag1, hmsz1,
     hrun1⟩ :=
@@ -592,7 +591,7 @@ private theorem packStepSpec_of_liveSteps3 {P : Prog} {pp : PackedProg} (hchk : 
   obtain ⟨m3, s3, hm3, rfl, hpc3, hmem3, hrc3, hbk3, hstk3, hge3, hlt3, hfnrc3, hag3, hmsz3,
     hrun3⟩ :=
     liveStep_advance hg hm2 hpc2 hmem2 hrc2 hbk2 hstk2 hidx hge2 hlt2 hfnrc2 hag2 hcr2 hstep2
-  exact packStepSpec_of_live_finish hchk hdir hdirB hidx hg hn hm3 (by omega) hpc0 hc0.hpc hge0 hlt0
+  exact packStepSpec_of_live_finish hchk hidx hg hn hm3 (by omega) hpc0 hc0.hpc hge0 hlt0
     hpc3 hmem3 hrc3 hbk3 hstk3 hge3 hlt3 hfnrc3 hag3 (hmsz3.trans (hmsz2.trans hmsz1))
       (hrun3.trans (hrun2.trans hrun1)) hpcScale hsz hdescW hagree
 
@@ -692,50 +691,11 @@ private theorem pc_addK_toNat_of_lt {P : Prog} {pp : PackedProg} (hm : checkMeta
       System.Platform.numBits))
   rw [USize.toNat_add, hof, Nat.mod_eq_of_lt (by omega)]
 
-private theorem superDeadAt_skip1_not2_clean {desc : SuperDesc} {words : ByteArray} {codeSize : Nat}
-  {hw : words.size = codeSize * 8} {hlt : words.size < packWordsLimit} {pc : Nat}
-    (hs1 : desc.skipDead = 1) (hn2 : desc.op ≠ 2)
-      (hsd : superDeadAt desc words codeSize hw hlt pc 0 none = true) : False := by
-  unfold superDeadAt at hsd
-  simp only [show (desc.skipDead == 0) = false by rw [hs1]; rfl, show (desc.skipDead == 1) =
-    true by rw [hs1]; rfl, beq_false_of_ne hn2, Bool.false_eq_true, ↓reduceIte] at hsd
-  split at hsd <;> cases hsd
-
-private theorem superDeadAt_skip3_not33_clean {desc : SuperDesc} {words : ByteArray}
-  {codeSize : Nat} {hw : words.size = codeSize * 8} {hlt : words.size < packWordsLimit} {pc : Nat}
-    (hs3 : desc.skipDead = 3) (hn33 : desc.op ≠ 33)
-      (hsd : superDeadAt desc words codeSize hw hlt pc 0 none = true) : False := by
-  unfold superDeadAt at hsd
-  simp only [show (desc.skipDead == 0) = false by rw [hs3]; rfl, show (desc.skipDead == 1) =
-    false by rw [hs3]; rfl,
-    show (desc.skipDead == 3) = true by rw [hs3]; rfl, beq_false_of_ne hn33, Bool.false_eq_true,
-      Bool.false_and, ↓reduceIte] at hsd
-  split at hsd
-  · split at hsd <;> cases hsd
-  · cases hsd
-
-private theorem superDeadAt_op2_clean {words : ByteArray} {codeSize : Nat} {hw : words.size =
-  codeSize * 8} {hlt : words.size < packWordsLimit} {pc : Nat}
-    (hsd : superDeadAt ⟨2, .triple .shlI64 .addM64 .ld8, .triShlAddLd,
-      1⟩ words codeSize hw hlt pc 0 none = true) :
-    ∃ h2 : pc + 2 < codeSize, words[pc * 8 + 1]'(by omega) = words[(pc + 1) * 8 + 1]'(by omega) ∨
-      words[pc * 8 + 1]'(by omega) = words[(pc + 2) * 8 + 1]'(by omega) := by
-  unfold superDeadAt at hsd; dsimp only [SuperShape.len] at hsd
-  simp only [show ((1 : UInt8) == 0) = false from rfl, show ((1 : UInt8) == 1) = true from rfl,
-    show ((2 : UInt8) == 2) = true from rfl, Bool.false_eq_true, ↓reduceIte] at hsd
-  split at hsd
-  · have h2lt : pc + 2 < codeSize := by omega
-    simp only [h2lt, ↓reduceDIte] at hsd
-    split at hsd
-    · next hov => simp only [Bool.or_eq_true, beq_iff_eq] at hov; exact ⟨h2lt, hov⟩
-    · cases hsd
-  · cases hsd
-
 private theorem superDeadAt_op2_dirty {words : ByteArray} {codeSize : Nat} {hw : words.size =
   codeSize * 8} {hlt : words.size < packWordsLimit} {pc entry : Nat}
     {liveBits : Array (Array UInt64)}
     (hsd : superDeadAt ⟨2, .triple .shlI64 .addM64 .ld8, .triShlAddLd,
-      1⟩ words codeSize hw hlt pc entry (some liveBits) = true) :
+      1⟩ words codeSize hw hlt pc entry liveBits = true) :
     ∃ h2 : pc + 2 < codeSize, words[pc * 8 + 1]'(by omega) = words[(pc + 1) * 8 + 1]'(by omega) ∨
       words[pc * 8 + 1]'(by omega) = words[(pc + 2) * 8 + 1]'(by omega) ∨
       (entry ≤ pc ∧ liveBitGet (liveBits.getD (pc - entry + 3) #[]) (words[pc * 8 +
@@ -762,7 +722,7 @@ private theorem superDeadAt_skip1_br_dirty {desc : SuperDesc} {words : ByteArray
     {liveBits : Array (Array UInt64)}
     (hs1 : desc.skipDead = 1) (hL : desc.shape.len =
       2) (hn2 : desc.op ≠ 2) (hbr : (desc.op == 23 || desc.op == 56) = true)
-    (hsd : superDeadAt desc words codeSize hw hlt pc entry (some liveBits) = true) :
+    (hsd : superDeadAt desc words codeSize hw hlt pc entry liveBits = true) :
     ∃ (h1lt : pc + 1 < codeSize) (_ : entry ≤ pc),
       let offLast := USize.ofNat ((pc + 1) * 8)
       let hoffLast : offLast.toNat + 8 ≤ words.size := pack_ofNat_mul8_le (by omega) hlt
@@ -786,7 +746,7 @@ private theorem superDeadAt_op40_dirty {words : ByteArray} {codeSize : Nat} {hw 
   codeSize * 8} {hlt : words.size < packWordsLimit} {pc entry : Nat}
     {liveBits : Array (Array UInt64)}
     (hsd : superDeadAt ⟨40, .triple .addM64 .movI32 .st1, .triAddMovSt1,
-      1⟩ words codeSize hw hlt pc entry (some liveBits) = true) :
+      1⟩ words codeSize hw hlt pc entry liveBits = true) :
     ∃ (h2lt : pc + 2 < codeSize) (_ : entry ≤ pc), liveBitGet (liveBits.getD (pc - entry + 3) #[])
       (words[pc * 8 + 1]'(by omega)).toNat = false := by
   unfold superDeadAt at hsd; dsimp only [SuperShape.len] at hsd
@@ -799,29 +759,11 @@ private theorem superDeadAt_op40_dirty {words : ByteArray} {codeSize : Nat} {hw 
     · cases hsd
   · cases hsd
 
-private theorem superDeadAt_op33_clean {words : ByteArray} {codeSize : Nat} {hw : words.size =
-  codeSize * 8} {hlt : words.size < packWordsLimit} {pc : Nat}
-    (hsd : superDeadAt ⟨33, .triple .addI32 .shlI64 .addM64, .triAddI32ShlAdd,
-      3⟩ words codeSize hw hlt pc 0 none = true) :
-    ∃ h2 : pc + 2 < codeSize, words[pc * 8 + 1]'(by omega) = words[(pc + 2) * 8 + 1]'(by omega) ∧
-      words[(pc + 1) * 8 + 1]'(by omega) = words[(pc + 2) * 8 + 1]'(by omega) := by
-  unfold superDeadAt at hsd; dsimp only [SuperShape.len] at hsd
-  simp only [show ((3 : UInt8) == 0) = false from rfl, show ((3 : UInt8) == 1) = false from rfl,
-    show ((3 : UInt8) == 3) = true from rfl, show ((33 : UInt8) == 33) =
-      true from rfl, Bool.false_eq_true, Bool.true_and, ↓reduceIte] at hsd
-  split at hsd
-  · have h2lt : pc + 2 < codeSize := by omega
-    simp only [h2lt, ↓reduceDIte] at hsd
-    split at hsd
-    · next hov => simp only [Bool.and_eq_true, beq_iff_eq] at hov; exact ⟨h2lt, hov⟩
-    · cases hsd
-  · cases hsd
-
 private theorem superDeadAt_op33_dirty {words : ByteArray} {codeSize : Nat} {hw : words.size =
   codeSize * 8} {hlt : words.size < packWordsLimit} {pc entry : Nat}
     {liveBits : Array (Array UInt64)}
     (hsd : superDeadAt ⟨33, .triple .addI32 .shlI64 .addM64, .triAddI32ShlAdd,
-      3⟩ words codeSize hw hlt pc entry (some liveBits) = true) :
+      3⟩ words codeSize hw hlt pc entry liveBits = true) :
     ∃ h2 : pc + 2 < codeSize,
       (words[pc * 8 + 1]'(by omega) = words[(pc + 2) * 8 + 1]'(by omega) ∧
         words[(pc + 1) * 8 + 1]'(by omega) = words[(pc + 2) * 8 + 1]'(by omega)) ∨
@@ -853,7 +795,7 @@ private theorem superDeadAt_skip3_ft_dirty {desc : SuperDesc} {words : ByteArray
   {hw : words.size = codeSize * 8} {hlt : words.size < packWordsLimit} {pc entry : Nat}
     {liveBits : Array (Array UInt64)}
     (hs3 : desc.skipDead = 3) (hL : desc.shape.len = 3) (hn33 : desc.op ≠ 33) (hn71 : desc.op ≠ 71)
-    (hsd : superDeadAt desc words codeSize hw hlt pc entry (some liveBits) = true) :
+    (hsd : superDeadAt desc words codeSize hw hlt pc entry liveBits = true) :
     ∃ (h2lt : pc + 2 < codeSize) (_ : entry ≤ pc),
       liveBitGet (liveBits.getD (pc - entry + 3) #[]) (words[pc * 8 + 1]'(by omega)).toNat = false ∧
       liveBitGet (liveBits.getD (pc - entry + 3) #[]) (words[(pc + 1) * 8 + 1]'(by omega)).toNat =
@@ -878,7 +820,7 @@ private theorem superDeadAt_op71_dirty {words : ByteArray} {codeSize : Nat} {hw 
   codeSize * 8} {hlt : words.size < packWordsLimit} {pc entry : Nat}
     {liveBits : Array (Array UInt64)}
     (hsd : superDeadAt ⟨71, .triple .shlI32 .ld1x .jeqI8, .triOpLd1xBr,
-      3⟩ words codeSize hw hlt pc entry (some liveBits) = true) :
+      3⟩ words codeSize hw hlt pc entry liveBits = true) :
     ∃ (h2lt : pc + 2 < codeSize) (_ : entry ≤ pc),
       let offLast := USize.ofNat ((pc + 2) * 8)
       let hoffLast : offLast.toNat + 8 ≤ words.size := pack_ofNat_mul8_le (by omega) hlt
@@ -1187,7 +1129,7 @@ public theorem chain3_br_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked 
 public theorem chain2_skip1_cmp_jnz_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp =
   true) {w : ByteArray} (hw : w = pp.words)
     {pcByte : USize} {hi mem : ByteArray} {bank : CallBank} {k1 : BaseKind} {op : UInt8}
-    (hpB : PackHaltsByte P pcByte hi mem bank) (hdirImpl : pp.dirtyOk = true → bank.dirtyOk = true)
+    (hpB : PackHaltsByte P pcByte hi mem bank)
     (hInv : Chain2Inv w pcByte hi mem k1 .jnz .pairD1EqS1) (hOp : pb0 w hInv.props.2.2.2.1 = op)
     (hdesc : superDescOfOp? op = some ⟨op, .pair k1 .jnz, .pairD1EqS1,
       1⟩) (hne2 : op ≠ 2) (hbrOp : (op == 23 || op == 56) = true)
@@ -1214,55 +1156,51 @@ public theorem chain2_skip1_cmp_jnz_sound {P : Prog} {pp : PackedProg} (hchk : c
       (pp.words[(pcByte >>> 3).toNat * 8]'(words_mul8_lt hm hpc0)) =
       some ⟨op, .pair k1 .jnz, .pairD1EqS1, 1⟩ := by
         rw [← pb0_eq_words_get hchk hpB (hf := hInv.props.2.2.2.1), hOp]; exact hdesc
-  cases hdir : pp.dirtyOk with
-  | false => exact False.elim (superDeadAt_skip1_not2_clean rfl hne2 (checkPacked_superDead_clean
-    hchk hdir hpc0 hdescW))
-  | true =>
-    have hcVal : Frame.get _ (ss1 pp.words (pcByte + 8) hInv.props.2.2.2.2 hInv.props.2.2.1)
-      (aux_ok hs2) hhi1 = (if cond then 1 else 0) :=
-      frame_get_set_same' (chain_u8_toUInt16_eq hch.symm)
-    by_cases hc : cond
-    · dsimp only [PackStepOutSpec]; simp only [hc, ↓reduceIte]
-      have hstep1' := stepBank_congr_next (pc2 := (simm pp.words (pcByte + 8) hInv.props.2.2.2.2
-        hInv.props.2.2.1 >>> 3).toUSize) (by rw [hcVal]; simp [hc]) rfl rfl hstep1
-      refine packStepSpec_of_liveSteps2 hchk hdir (hdirImpl hdir) hcr0 hstep0 hcr1 hstep1'
-        (hal rfl).symm (Frame.set_size _ _ _ _ _).symm hdescW
-        fun idx hidx hge0 hlt0 hge2 hlt2 hsd sl hsl hlv h1 h2 hz1 => ?_
-      by_cases hsd1 : sl = ss1 pp.words pcByte hInv.props.2.2.2.1 hInv.props.2.2.1
-      · exfalso; subst hsd1
-        obtain ⟨h1lt, _, _, _, hdeadTgt⟩ := superDeadAt_skip1_br_dirty rfl rfl hne2 hbrOp hsd
-        have ho2 : (pcByte + 8).toNat = ((pcByte >>> 3).toNat + 1) * 8 := by
-          rw [show pcByte + (8 : USize) = ((pcByte >>> 3) + 1) * 8 by rw [pack_pcByte_add8_u,
-            ← hpcB],
-              pack_pc_mul8_toNat hm (by rw [pack_pc_add1_toNat hm h1lt]; exact h1lt),
-                pack_pc_add1_toNat hm h1lt]
-        have hpimm := pimm_ofNat_eq_simm_step (hf := hInv.props.2.2.2.2) hInv.props.2.2.1 (k := 1)
-          ho2
-          (pack_ofNat_mul8_le (by have := checkMeta_words_size hm; omega) (checkMeta_words_lt hm))
-        rw [UInt32.toNat_toUSize, ← hpimm] at hlv
-        exact dead_d1_absurd hchk hpB hInv.props.2.2.1 hlv hdeadTgt
-      · exact (frame_get_set_other' (Ne.symm hsd1) h2).symm
-    · dsimp only [PackStepOutSpec]; simp only [hc, ↓reduceIte]
-      have hstep1' := stepBank_congr_next (pc2 := (pcByte >>> 3) + 2) (by rw [hcVal]; simp [hc]) rfl
-        rfl hstep1
-      refine packStepSpec_of_liveSteps2 hchk hdir (hdirImpl hdir) hcr0 hstep0 hcr1 hstep1'
-        (by rw [pack_pcByte_add16_u, ← hpcB]) (Frame.set_size _ _ _ _ _).symm hdescW
-        fun idx hidx hge0 hlt0 hge2 hlt2 hsd sl hsl hlv h1 h2 hz1 => ?_
-      by_cases hsd1 : sl = ss1 pp.words pcByte hInv.props.2.2.2.1 hInv.props.2.2.1
-      · exfalso; subst hsd1
-        obtain ⟨_, _, hdeadFt, _, _⟩ := superDeadAt_skip1_br_dirty rfl rfl hne2 hbrOp hsd
-        have hpc2 : ((pcByte >>> 3) + 2).toNat = (pcByte >>> 3).toNat + 2 :=
-          pc_addK_toNat_of_lt hm (k := 2) (by omega) hpc0
-        rw [show ((pcByte >>> 3) + 2).toNat - (P.fns[idx]'hidx).entry.toNat =
-          (pcByte >>> 3).toNat - (P.fns[idx]'hidx).entry.toNat + 2 by omega] at hlv
-        exact dead_d1_absurd hchk hpB hInv.props.2.2.1 hlv hdeadFt
-      · exact (frame_get_set_other' (Ne.symm hsd1) h2).symm
+  have hcVal : Frame.get _ (ss1 pp.words (pcByte + 8) hInv.props.2.2.2.2 hInv.props.2.2.1)
+    (aux_ok hs2) hhi1 = (if cond then 1 else 0) :=
+    frame_get_set_same' (chain_u8_toUInt16_eq hch.symm)
+  by_cases hc : cond
+  · dsimp only [PackStepOutSpec]; simp only [hc, ↓reduceIte]
+    have hstep1' := stepBank_congr_next (pc2 := (simm pp.words (pcByte + 8) hInv.props.2.2.2.2
+      hInv.props.2.2.1 >>> 3).toUSize) (by rw [hcVal]; simp [hc]) rfl rfl hstep1
+    refine packStepSpec_of_liveSteps2 hchk hcr0 hstep0 hcr1 hstep1'
+      (hal rfl).symm (Frame.set_size _ _ _ _ _).symm hdescW
+      fun idx hidx hge0 hlt0 hge2 hlt2 hsd sl hsl hlv h1 h2 hz1 => ?_
+    by_cases hsd1 : sl = ss1 pp.words pcByte hInv.props.2.2.2.1 hInv.props.2.2.1
+    · exfalso; subst hsd1
+      obtain ⟨h1lt, _, _, _, hdeadTgt⟩ := superDeadAt_skip1_br_dirty rfl rfl hne2 hbrOp hsd
+      have ho2 : (pcByte + 8).toNat = ((pcByte >>> 3).toNat + 1) * 8 := by
+        rw [show pcByte + (8 : USize) = ((pcByte >>> 3) + 1) * 8 by rw [pack_pcByte_add8_u,
+          ← hpcB],
+            pack_pc_mul8_toNat hm (by rw [pack_pc_add1_toNat hm h1lt]; exact h1lt),
+              pack_pc_add1_toNat hm h1lt]
+      have hpimm := pimm_ofNat_eq_simm_step (hf := hInv.props.2.2.2.2) hInv.props.2.2.1 (k := 1)
+        ho2
+        (pack_ofNat_mul8_le (by have := checkMeta_words_size hm; omega) (checkMeta_words_lt hm))
+      rw [UInt32.toNat_toUSize, ← hpimm] at hlv
+      exact dead_d1_absurd hchk hpB hInv.props.2.2.1 hlv hdeadTgt
+    · exact (frame_get_set_other' (Ne.symm hsd1) h2).symm
+  · dsimp only [PackStepOutSpec]; simp only [hc, ↓reduceIte]
+    have hstep1' := stepBank_congr_next (pc2 := (pcByte >>> 3) + 2) (by rw [hcVal]; simp [hc]) rfl
+      rfl hstep1
+    refine packStepSpec_of_liveSteps2 hchk hcr0 hstep0 hcr1 hstep1'
+      (by rw [pack_pcByte_add16_u, ← hpcB]) (Frame.set_size _ _ _ _ _).symm hdescW
+      fun idx hidx hge0 hlt0 hge2 hlt2 hsd sl hsl hlv h1 h2 hz1 => ?_
+    by_cases hsd1 : sl = ss1 pp.words pcByte hInv.props.2.2.2.1 hInv.props.2.2.1
+    · exfalso; subst hsd1
+      obtain ⟨_, _, hdeadFt, _, _⟩ := superDeadAt_skip1_br_dirty rfl rfl hne2 hbrOp hsd
+      have hpc2 : ((pcByte >>> 3) + 2).toNat = (pcByte >>> 3).toNat + 2 :=
+        pc_addK_toNat_of_lt hm (k := 2) (by omega) hpc0
+      rw [show ((pcByte >>> 3) + 2).toNat - (P.fns[idx]'hidx).entry.toNat =
+        (pcByte >>> 3).toNat - (P.fns[idx]'hidx).entry.toNat + 2 by omega] at hlv
+      exact dead_d1_absurd hchk hpB hInv.props.2.2.1 hlv hdeadFt
+    · exact (frame_get_set_other' (Ne.symm hsd1) h2).symm
 
 public theorem chain3_skip3_st_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp =
   true) {w : ByteArray} (hw : w = pp.words)
     {pcByte : USize} {hi mem : ByteArray} {bank : CallBank} {k1 k2 k3 : BaseKind} {ch : SuperChain}
       {op : UInt8}
-    (hpB : PackHaltsByte P pcByte hi mem bank) (hdirImpl : pp.dirtyOk = true → bank.dirtyOk = true)
+    (hpB : PackHaltsByte P pcByte hi mem bank)
     (hInv : Chain3Inv w pcByte hi mem k1 k2 k3 ch) (hOp : pb0 w hInv.props.2.2.2.1 = op)
     (hdesc : superDescOfOp? op = some ⟨op, .triple k1 k2 k3, ch,
       3⟩) (hne33 : op ≠ 33) (hne71 : op ≠ 71)
@@ -1299,26 +1237,21 @@ public theorem chain3_skip3_st_sound {P : Prog} {pp : PackedProg} (hchk : checkP
       (pp.words[(pcByte >>> 3).toNat * 8]'(words_mul8_lt hm hpc0)) =
       some ⟨op, .triple k1 k2 k3, ch, 3⟩ := by
         rw [← pb0_eq_words_get hchk hpB (hf := hInv.props.2.2.2.1), hOp]; exact hdesc
-  cases hdir : pp.dirtyOk with
-  | false => exact False.elim (superDeadAt_skip3_not33_clean rfl hne33 (checkPacked_superDead_clean
-    hchk hdir hpc0 hdescW))
-  | true =>
-    refine packStepSpec_of_liveSteps3 hchk hdir (hdirImpl hdir) hcr0 hstep0 hcr1 hstep1 hcr2
-      (stepBank_congr_next rfl hhi2Eq hmemEq hstep2) (by rw [pack_pcByte_add24_u,
-        ← hpcB]) cset2_size.symm hdescW
-      fun idx hidx hge0 hlt0 hge3 hlt3 hsd sl hsl hlv h1 h2 hz1 => ?_
-    obtain ⟨h2lt, _, hdead1, hdead2⟩ := superDeadAt_skip3_ft_dirty rfl rfl hne33 hne71 hsd
-    have hpc3 : ((pcByte >>> 3) + 3).toNat = (pcByte >>> 3).toNat + 3 :=
-      pc_addK_toNat_of_lt hm (k := 3) (by omega) hpc0
-    rw [show ((pcByte >>> 3) + 3).toNat - (P.fns[idx]'hidx).entry.toNat =
-      (pcByte >>> 3).toNat - (P.fns[idx]'hidx).entry.toNat + 3 by omega] at hlv
-    exact cset2_skip_agree hchk hpB hInv.props.2.2.1 (by omega) hlv hdead1 hdead2
+  refine packStepSpec_of_liveSteps3 hchk hcr0 hstep0 hcr1 hstep1 hcr2
+    (stepBank_congr_next rfl hhi2Eq hmemEq hstep2) (by rw [pack_pcByte_add24_u,
+      ← hpcB]) cset2_size.symm hdescW
+    fun idx hidx hge0 hlt0 hge3 hlt3 hsd sl hsl hlv h1 h2 hz1 => ?_
+  obtain ⟨h2lt, _, hdead1, hdead2⟩ := superDeadAt_skip3_ft_dirty rfl rfl hne33 hne71 hsd
+  have hpc3 : ((pcByte >>> 3) + 3).toNat = (pcByte >>> 3).toNat + 3 :=
+    pc_addK_toNat_of_lt hm (k := 3) (by omega) hpc0
+  rw [show ((pcByte >>> 3) + 3).toNat - (P.fns[idx]'hidx).entry.toNat =
+    (pcByte >>> 3).toNat - (P.fns[idx]'hidx).entry.toNat + 3 by omega] at hlv
+  exact cset2_skip_agree hchk hpB hInv.props.2.2.1 (by omega) hlv hdead1 hdead2
 
 public theorem chain3_skip1_op40_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp =
   true) {w : ByteArray} (hw : w = pp.words)
     {pcByte : USize} {hi mem : ByteArray} {bank : CallBank}
-      (hpB : PackHaltsByte P pcByte hi mem bank) (hdirImpl : pp.dirtyOk = true → bank.dirtyOk =
-        true)
+      (hpB : PackHaltsByte P pcByte hi mem bank)
     (hInv : Chain3Inv w pcByte hi mem .addM64 .movI32 .st1 .triAddMovSt1)
       (hOp : pb0 w hInv.props.2.2.2.1 = 40)
     {hi1 hi2 mem3 memOut : ByteArray} {v1 v2 : UInt64}
@@ -1352,32 +1285,27 @@ public theorem chain3_skip1_op40_sound {P : Prog} {pp : PackedProg} (hchk : chec
       (pp.words[(pcByte >>> 3).toNat * 8]'(words_mul8_lt hm hpc0)) =
       some ⟨40, .triple .addM64 .movI32 .st1, .triAddMovSt1, 1⟩ := by
         rw [← pb0_eq_words_get hchk hpB (hf := hInv.props.2.2.2.1), hOp]; rfl
-  cases hdir : pp.dirtyOk with
-  | false => exact False.elim (superDeadAt_skip1_not2_clean rfl (by decide)
-    (checkPacked_superDead_clean hchk hdir hpc0 hdescW))
-  | true =>
-    refine packStepSpec_of_liveSteps3 hchk hdir (hdirImpl hdir) hcr0 hstep0 hcr1 hstep1 hcr2
-      (stepBank_congr_next rfl hhi2Eq hmemEq hstep2)
-      (by rw [pack_pcByte_add24_u, ← hpcB]) (by rw [Frame.set_size,
-        cset2_size]) hdescW fun idx hidx hge0 hlt0 hge3 hlt3 hsd sl hsl hlv h1 h2 hz1 => ?_
-    rw [frame_get_set_eq, frame_get_cset2_eq]
-    by_cases hs2eq : sl = ss1 pp.words (pcByte + 8) hInv.props.2.2.2.2.1 hInv.props.2.2.1
-    · simp only [hs2eq, ↓reduceIte]
-    · simp only [hs2eq, ↓reduceIte]
-      by_cases hs1eq : sl = ss1 pp.words pcByte hInv.props.2.2.2.1 hInv.props.2.2.1
-      · exfalso; subst hs1eq; obtain ⟨_, _, hdead1⟩ := superDeadAt_op40_dirty hsd
-        have hpc3 : ((pcByte >>> 3) + 3).toNat = (pcByte >>> 3).toNat + 3 :=
-          pc_addK_toNat_of_lt hm (k := 3) (by omega) hpc0
-        rw [show ((pcByte >>> 3) + 3).toNat - (P.fns[idx]'hidx).entry.toNat =
-          (pcByte >>> 3).toNat - (P.fns[idx]'hidx).entry.toNat + 3 by omega] at hlv
-        exact dead_d1_absurd hchk hpB hInv.props.2.2.1 hlv hdead1
-      · simp only [hs1eq, ↓reduceIte]
+  refine packStepSpec_of_liveSteps3 hchk hcr0 hstep0 hcr1 hstep1 hcr2
+    (stepBank_congr_next rfl hhi2Eq hmemEq hstep2)
+    (by rw [pack_pcByte_add24_u, ← hpcB]) (by rw [Frame.set_size,
+      cset2_size]) hdescW fun idx hidx hge0 hlt0 hge3 hlt3 hsd sl hsl hlv h1 h2 hz1 => ?_
+  rw [frame_get_set_eq, frame_get_cset2_eq]
+  by_cases hs2eq : sl = ss1 pp.words (pcByte + 8) hInv.props.2.2.2.2.1 hInv.props.2.2.1
+  · simp only [hs2eq, ↓reduceIte]
+  · simp only [hs2eq, ↓reduceIte]
+    by_cases hs1eq : sl = ss1 pp.words pcByte hInv.props.2.2.2.1 hInv.props.2.2.1
+    · exfalso; subst hs1eq; obtain ⟨_, _, hdead1⟩ := superDeadAt_op40_dirty hsd
+      have hpc3 : ((pcByte >>> 3) + 3).toNat = (pcByte >>> 3).toNat + 3 :=
+        pc_addK_toNat_of_lt hm (k := 3) (by omega) hpc0
+      rw [show ((pcByte >>> 3) + 3).toNat - (P.fns[idx]'hidx).entry.toNat =
+        (pcByte >>> 3).toNat - (P.fns[idx]'hidx).entry.toNat + 3 by omega] at hlv
+      exact dead_d1_absurd hchk hpB hInv.props.2.2.1 hlv hdead1
+    · simp only [hs1eq, ↓reduceIte]
 
 public theorem chain3_skip3_op33_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp =
   true) {w : ByteArray} (hw : w = pp.words)
     {pcByte : USize} {hi mem : ByteArray} {bank : CallBank}
-      (hpB : PackHaltsByte P pcByte hi mem bank) (hdirImpl : pp.dirtyOk = true → bank.dirtyOk =
-        true)
+      (hpB : PackHaltsByte P pcByte hi mem bank)
     (hInv : Chain3Inv w pcByte hi mem .addI32 .shlI64 .addM64 .triAddI32ShlAdd)
       (hOp : pb0 w hInv.props.2.2.2.1 = 33)
     {hi1 hi2 hi3 : ByteArray} {v1 v2 v3 : UInt64}
@@ -1404,7 +1332,7 @@ public theorem chain3_skip3_op33_sound {P : Prog} {pp : PackedProg} (hchk : chec
     PackStepSpec P pcByte hi mem bank (.next (pcByte + 24) (Frame.set hi (ss1 w (pcByte + 16)
       hInv.props.2.2.2.2.2 hInv.props.2.2.1) v3 hd3 hInv.props.1) mem bank) := by
   subst hw; have hm := (checkPacked_sound hchk).1; have hpcB := packHaltsByte_pcByte hm hpB
-  obtain ⟨hc1, hc2, hcr0, hstep0, hcr1, hstep1, hcr2, hstep2, hrel, _⟩ :=
+  obtain ⟨hc1, hc2, hcr0, hstep0, hcr1, hstep1, hcr2, hstep2, _, _⟩ :=
     triple_bankSteps hchk rfl hpB hInv hOp (sd := 3) rfl hhi1 hInv.props.2.1 hhi2 hInv.props.2.1
       haux1 haux2 haux3
   have hpc0 : (pcByte >>> 3).toNat < P.code.size := (packHaltsByte_bankSafe hm hpB).hpc
@@ -1412,59 +1340,43 @@ public theorem chain3_skip3_op33_sound {P : Prog} {pp : PackedProg} (hchk : chec
       (pp.words[(pcByte >>> 3).toNat * 8]'(words_mul8_lt hm hpc0)) =
       some ⟨33, .triple .addI32 .shlI64 .addM64, .triAddI32ShlAdd, 3⟩ := by
         rw [← pb0_eq_words_get hchk hpB (hf := hInv.props.2.2.2.1), hOp]; rfl
-  cases hdir : pp.dirtyOk with
-  | false =>
-    obtain ⟨h2lt, h13, h23⟩ := superDeadAt_op33_clean
-      (checkPacked_superDead_clean hchk hdir hpc0 hdescW)
+  refine packStepSpec_of_liveSteps3 hchk hcr0 hstep0 hcr1 hstep1 hcr2
+    (stepBank_congr_next rfl hfullEq rfl hstep2)
+    (by rw [pack_pcByte_add24_u, ← hpcB]) (by rw [Frame.set_size,
+      cset3_size]) hdescW fun idx hidx hge0 hlt0 hge3 hlt3 hsd sl hsl hlv h1 h2 hz1 => ?_
+  rw [frame_get_set_eq, frame_get_cset3_eq]
+  by_cases hs3eq : sl = ss1 pp.words (pcByte + 16) hInv.props.2.2.2.2.2 hInv.props.2.2.1
+  · simp only [hs3eq, ↓reduceIte]
+  · simp only [hs3eq, ↓reduceIte]
+    obtain ⟨h2lt, hcases⟩ := superDeadAt_op33_dirty hsd
     have h1eq := sb1_eq_words_get hchk hpB (hf := hInv.props.2.2.2.1) hInv.props.2.2.1
     have h2eq := sb1_add8_eq_words_get hchk hpB (hf := hInv.props.2.2.2.2.1) hInv.props.2.2.1
       (by omega)
-    have h3eq := sb1_add16_eq_words_get hchk hpB (hf := hInv.props.2.2.2.2.2) hInv.props.2.2.1 h2lt
-    have hEqHi := cset3_eq_set_of_eq13_23 (hi := hi) (hhi := hInv.props.1) (v1 := v1) (v2 := v2)
-      (v3 := v3) (hd1 := hd1) (hd2 := hd2) (hd3 := hd3)
-      (chain_u8_toUInt16_eq (h1eq.trans (h13.trans h3eq.symm)))
-        (chain_u8_toUInt16_eq (h2eq.trans (h23.trans h3eq.symm)))
-    exact of_packedStepRel_pcByte hchk (by rw [pack_pcByte_add24_u,
-      ← hpcB]) (packedStepRel_congr_next rfl (hfullEq.trans hEqHi) rfl hrel)
-  | true =>
-    refine packStepSpec_of_liveSteps3 hchk hdir (hdirImpl hdir) hcr0 hstep0 hcr1 hstep1 hcr2
-      (stepBank_congr_next rfl hfullEq rfl hstep2)
-      (by rw [pack_pcByte_add24_u, ← hpcB]) (by rw [Frame.set_size,
-        cset3_size]) hdescW fun idx hidx hge0 hlt0 hge3 hlt3 hsd sl hsl hlv h1 h2 hz1 => ?_
-    rw [frame_get_set_eq, frame_get_cset3_eq]
-    by_cases hs3eq : sl = ss1 pp.words (pcByte + 16) hInv.props.2.2.2.2.2 hInv.props.2.2.1
-    · simp only [hs3eq, ↓reduceIte]
-    · simp only [hs3eq, ↓reduceIte]
-      obtain ⟨h2lt, hcases⟩ := superDeadAt_op33_dirty hsd
-      have h1eq := sb1_eq_words_get hchk hpB (hf := hInv.props.2.2.2.1) hInv.props.2.2.1
-      have h2eq := sb1_add8_eq_words_get hchk hpB (hf := hInv.props.2.2.2.2.1) hInv.props.2.2.1
-        (by omega)
-      have h3eq := sb1_add16_eq_words_get hchk hpB (hf := hInv.props.2.2.2.2.2) hInv.props.2.2.1
-        h2lt
-      have hpc3 : ((pcByte >>> 3) + 3).toNat = (pcByte >>> 3).toNat + 3 :=
-        pc_addK_toNat_of_lt hm (k := 3) (by omega) hpc0
-      have hoff : ((pcByte >>> 3) + 3).toNat - (P.fns[idx]'hidx).entry.toNat =
-        (pcByte >>> 3).toNat - (P.fns[idx]'hidx).entry.toNat + 3 := by omega
-      by_cases hs2eq : sl = ss1 pp.words (pcByte + 8) hInv.props.2.2.2.2.1 hInv.props.2.2.1
-      · exfalso; subst hs2eq
-        rcases hcases with ⟨_, h23⟩ | ⟨_, _, h23 | hdead2⟩
-        · exact hs3eq (chain_u8_toUInt16_eq (h2eq.trans (h23.trans h3eq.symm)))
-        · exact hs3eq (chain_u8_toUInt16_eq (h2eq.trans (h23.trans h3eq.symm)))
-        · rw [hoff] at hlv; exact dead_d2_absurd hchk hpB hInv.props.2.2.1 (by omega) hlv hdead2
-      · simp only [hs2eq, ↓reduceIte]
-        by_cases hs1eq : sl = ss1 pp.words pcByte hInv.props.2.2.2.1 hInv.props.2.2.1
-        · exfalso; subst hs1eq
-          rcases hcases with ⟨h13, _⟩ | ⟨_, h13 | hdead1, _⟩
-          · exact hs3eq (chain_u8_toUInt16_eq (h1eq.trans (h13.trans h3eq.symm)))
-          · exact hs3eq (chain_u8_toUInt16_eq (h1eq.trans (h13.trans h3eq.symm)))
-          · rw [hoff] at hlv; exact dead_d1_absurd hchk hpB hInv.props.2.2.1 hlv hdead1
-        · simp only [hs1eq, ↓reduceIte]
+    have h3eq := sb1_add16_eq_words_get hchk hpB (hf := hInv.props.2.2.2.2.2) hInv.props.2.2.1
+      h2lt
+    have hpc3 : ((pcByte >>> 3) + 3).toNat = (pcByte >>> 3).toNat + 3 :=
+      pc_addK_toNat_of_lt hm (k := 3) (by omega) hpc0
+    have hoff : ((pcByte >>> 3) + 3).toNat - (P.fns[idx]'hidx).entry.toNat =
+      (pcByte >>> 3).toNat - (P.fns[idx]'hidx).entry.toNat + 3 := by omega
+    by_cases hs2eq : sl = ss1 pp.words (pcByte + 8) hInv.props.2.2.2.2.1 hInv.props.2.2.1
+    · exfalso; subst hs2eq
+      rcases hcases with ⟨_, h23⟩ | ⟨_, _, h23 | hdead2⟩
+      · exact hs3eq (chain_u8_toUInt16_eq (h2eq.trans (h23.trans h3eq.symm)))
+      · exact hs3eq (chain_u8_toUInt16_eq (h2eq.trans (h23.trans h3eq.symm)))
+      · rw [hoff] at hlv; exact dead_d2_absurd hchk hpB hInv.props.2.2.1 (by omega) hlv hdead2
+    · simp only [hs2eq, ↓reduceIte]
+      by_cases hs1eq : sl = ss1 pp.words pcByte hInv.props.2.2.2.1 hInv.props.2.2.1
+      · exfalso; subst hs1eq
+        rcases hcases with ⟨h13, _⟩ | ⟨_, h13 | hdead1, _⟩
+        · exact hs3eq (chain_u8_toUInt16_eq (h1eq.trans (h13.trans h3eq.symm)))
+        · exact hs3eq (chain_u8_toUInt16_eq (h1eq.trans (h13.trans h3eq.symm)))
+        · rw [hoff] at hlv; exact dead_d1_absurd hchk hpB hInv.props.2.2.1 hlv hdead1
+      · simp only [hs1eq, ↓reduceIte]
 
 public theorem chain3_skip3_op71_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp =
   true) {w : ByteArray} (hw : w = pp.words)
     {pcByte : USize} {hi mem : ByteArray} {bank : CallBank}
-      (hpB : PackHaltsByte P pcByte hi mem bank) (hdirImpl : pp.dirtyOk = true → bank.dirtyOk =
-        true)
+      (hpB : PackHaltsByte P pcByte hi mem bank)
     (hInv : Chain3Inv w pcByte hi mem .shlI32 .ld1x .jeqI8 .triOpLd1xBr)
       (hOp : pb0 w hInv.props.2.2.2.1 = 71)
     {hi1 hi2 : ByteArray} {pc3 : USize} {v1 v2 : UInt64}
@@ -1500,43 +1412,39 @@ public theorem chain3_skip3_op71_sound {P : Prog} {pp : PackedProg} (hchk : chec
       (pp.words[(pcByte >>> 3).toNat * 8]'(words_mul8_lt hm hpc0)) =
       some ⟨71, .triple .shlI32 .ld1x .jeqI8, .triOpLd1xBr, 3⟩ := by
         rw [← pb0_eq_words_get hchk hpB (hf := hInv.props.2.2.2.1), hOp]; rfl
-  cases hdir : pp.dirtyOk with
-  | false => exact False.elim (superDeadAt_skip3_not33_clean rfl (by decide)
-    (checkPacked_superDead_clean hchk hdir hpc0 hdescW))
+  have hstep2' := stepBank_congr_next hpcEq hhi2Eq rfl hstep2
+  cases hc : cond with
   | true =>
-    have hstep2' := stepBank_congr_next hpcEq hhi2Eq rfl hstep2
-    cases hc : cond with
-    | true =>
-      dsimp only [PackStepOutSpec]; simp only [↓reduceIte]
-      have hstep2t := stepBank_congr_next (pc2 := (simm pp.words (pcByte + 16) hInv.props.2.2.2.2.2
-        hInv.props.2.2.1 >>> 3).toUSize) (by simp only [hc, ↓reduceIte]) rfl rfl hstep2'
-      refine packStepSpec_of_liveSteps3 hchk hdir (hdirImpl hdir) hcr0 hstep0 hcr1 hstep1 hcr2
-        hstep2t (hal rfl).symm cset2_size.symm hdescW
-        fun idx hidx hge0 hlt0 hge3 hlt3 hsd sl hsl hlv h1 h2 hz1 => ?_
-      obtain ⟨h2lt, _, _, _, _, hdead1T, hdead2T⟩ := superDeadAt_op71_dirty hsd
-      have ho3 : (pcByte + 16).toNat = ((pcByte >>> 3).toNat + 2) * 8 := by
-        rw [show pcByte + (16 : USize) = ((pcByte >>> 3) + 2) * 8 by rw [pack_pcByte_add16_u,
-          ← hpcB],
-            pack_pc_mul8_toNat hm (by rw [pack_pc_add2_toNat hm h2lt]; exact h2lt),
-              pack_pc_add2_toNat hm h2lt]
-      have hpimm := pimm_ofNat_eq_simm_step (hf := hInv.props.2.2.2.2.2) hInv.props.2.2.1 (k := 2)
-        ho3
-        (pack_ofNat_mul8_le (by have := checkMeta_words_size hm; omega) (checkMeta_words_lt hm))
-      rw [UInt32.toNat_toUSize, ← hpimm] at hlv
-      exact cset2_skip_agree hchk hpB hInv.props.2.2.1 (by omega) hlv hdead1T hdead2T
-    | false =>
-      dsimp only [PackStepOutSpec]; simp only [Bool.false_eq_true, ↓reduceIte]
-      have hstep2f := stepBank_congr_next (pc2 := (pcByte >>> 3) + 3) (by simp only [hc,
-        Bool.false_eq_true, ↓reduceIte]) rfl rfl hstep2'
-      refine packStepSpec_of_liveSteps3 hchk hdir (hdirImpl hdir) hcr0 hstep0 hcr1 hstep1 hcr2
-        hstep2f (by rw [pack_pcByte_add24_u, ← hpcB]) cset2_size.symm hdescW
-        fun idx hidx hge0 hlt0 hge3 hlt3 hsd sl hsl hlv h1 h2 hz1 => ?_
-      obtain ⟨h2lt, _, hdead1F, hdead2F, _, _, _⟩ := superDeadAt_op71_dirty hsd
-      have hpc3 : ((pcByte >>> 3) + 3).toNat = (pcByte >>> 3).toNat + 3 :=
-        pc_addK_toNat_of_lt hm (k := 3) (by omega) hpc0
-      rw [show ((pcByte >>> 3) + 3).toNat - (P.fns[idx]'hidx).entry.toNat =
-        (pcByte >>> 3).toNat - (P.fns[idx]'hidx).entry.toNat + 3 by omega] at hlv
-      exact cset2_skip_agree hchk hpB hInv.props.2.2.1 (by omega) hlv hdead1F hdead2F
+    dsimp only [PackStepOutSpec]; simp only [↓reduceIte]
+    have hstep2t := stepBank_congr_next (pc2 := (simm pp.words (pcByte + 16) hInv.props.2.2.2.2.2
+      hInv.props.2.2.1 >>> 3).toUSize) (by simp only [hc, ↓reduceIte]) rfl rfl hstep2'
+    refine packStepSpec_of_liveSteps3 hchk hcr0 hstep0 hcr1 hstep1 hcr2
+      hstep2t (hal rfl).symm cset2_size.symm hdescW
+      fun idx hidx hge0 hlt0 hge3 hlt3 hsd sl hsl hlv h1 h2 hz1 => ?_
+    obtain ⟨h2lt, _, _, _, _, hdead1T, hdead2T⟩ := superDeadAt_op71_dirty hsd
+    have ho3 : (pcByte + 16).toNat = ((pcByte >>> 3).toNat + 2) * 8 := by
+      rw [show pcByte + (16 : USize) = ((pcByte >>> 3) + 2) * 8 by rw [pack_pcByte_add16_u,
+        ← hpcB],
+          pack_pc_mul8_toNat hm (by rw [pack_pc_add2_toNat hm h2lt]; exact h2lt),
+            pack_pc_add2_toNat hm h2lt]
+    have hpimm := pimm_ofNat_eq_simm_step (hf := hInv.props.2.2.2.2.2) hInv.props.2.2.1 (k := 2)
+      ho3
+      (pack_ofNat_mul8_le (by have := checkMeta_words_size hm; omega) (checkMeta_words_lt hm))
+    rw [UInt32.toNat_toUSize, ← hpimm] at hlv
+    exact cset2_skip_agree hchk hpB hInv.props.2.2.1 (by omega) hlv hdead1T hdead2T
+  | false =>
+    dsimp only [PackStepOutSpec]; simp only [Bool.false_eq_true, ↓reduceIte]
+    have hstep2f := stepBank_congr_next (pc2 := (pcByte >>> 3) + 3) (by simp only [hc,
+      Bool.false_eq_true, ↓reduceIte]) rfl rfl hstep2'
+    refine packStepSpec_of_liveSteps3 hchk hcr0 hstep0 hcr1 hstep1 hcr2
+      hstep2f (by rw [pack_pcByte_add24_u, ← hpcB]) cset2_size.symm hdescW
+      fun idx hidx hge0 hlt0 hge3 hlt3 hsd sl hsl hlv h1 h2 hz1 => ?_
+    obtain ⟨h2lt, _, hdead1F, hdead2F, _, _, _⟩ := superDeadAt_op71_dirty hsd
+    have hpc3 : ((pcByte >>> 3) + 3).toNat = (pcByte >>> 3).toNat + 3 :=
+      pc_addK_toNat_of_lt hm (k := 3) (by omega) hpc0
+    rw [show ((pcByte >>> 3) + 3).toNat - (P.fns[idx]'hidx).entry.toNat =
+      (pcByte >>> 3).toNat - (P.fns[idx]'hidx).entry.toNat + 3 by omega] at hlv
+    exact cset2_skip_agree hchk hpB hInv.props.2.2.1 (by omega) hlv hdead1F hdead2F
 
 /-! ## 4. Soundness of Primary & Pair Superinstruction Executors (`15` ops) -/
 
@@ -1597,8 +1505,7 @@ public theorem execSup7_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P
 public theorem execSup2_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp =
   true) {w : ByteArray} (hw : w = pp.words)
     {pcByte : USize} {hi mem : ByteArray} {bank : CallBank}
-      (hpB : PackHaltsByte P pcByte hi mem bank) (hdirImpl : pp.dirtyOk = true → bank.dirtyOk =
-        true)
+      (hpB : PackHaltsByte P pcByte hi mem bank)
     (hInv : Chain3Inv w pcByte hi mem .shlI64 .addM64 .ld8 .triShlAddLd)
       (hOp : pb0 w hInv.props.2.2.2.1 = 2) :
     PackStepOutSpec P w pcByte hi mem bank
@@ -1611,7 +1518,7 @@ public theorem execSup2_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P
   have haux2 := aux_step2 (aux_addM64 (hhi := hhi1) (hmem := hInv.props.2.1) hs2)
   have hs3 := hInv.h3 hhi1 hInv.props.2.1 haux1 haux2; have hhi2 := set_lt_of_safe hs3
   have haux3 := aux_step3 (aux_ld8 (hhi := hhi2) (hmem := hInv.props.2.1) hs3)
-  obtain ⟨hc1, hc2, hcr0, hstep0, hcr1, hstep1, hcr2, hstep2, hrel, _⟩ :=
+  obtain ⟨hc1, hc2, hcr0, hstep0, hcr1, hstep1, hcr2, hstep2, _, _⟩ :=
     triple_bankSteps hchk rfl hpB hInv hOp (sd := 1) rfl hhi1 hInv.props.2.1 hhi2 hInv.props.2.1
       haux1 haux2 haux3
   have ha2Ok : Frame.SlotOk hi (ss2 pp.words (pcByte + 8) hInv.props.2.2.2.2.1 hInv.props.2.2.1) :=
@@ -1638,60 +1545,41 @@ public theorem execSup2_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P
   have hstep2' := stepBank_congr_next rfl
     (cset3_congr (hd0' := hInv.h1.1) (hd1' := hd2Ok) (hd2' := hd3Ok) rfl hv2Eq (cld8_congr (hb :=
       haddr3) ha3Eq)) rfl hstep2
-  have hrel' := packedStepRel_congr_next rfl
-    (cset3_congr (hd0' := hInv.h1.1) (hd1' := hd2Ok) (hd2' := hd3Ok) rfl hv2Eq (cld8_congr (hb :=
-      haddr3) ha3Eq)) rfl hrel
   have hpc0 : (pcByte >>> 3).toNat < P.code.size := (packHaltsByte_bankSafe hm hpB).hpc
   have hdescW : superDescOfOp?
       (pp.words[(pcByte >>> 3).toNat * 8]'(words_mul8_lt hm hpc0)) =
       some ⟨2, .triple .shlI64 .addM64 .ld8, .triShlAddLd, 1⟩ := by
         rw [← pb0_eq_words_get hchk hpB (hf := hInv.props.2.2.2.1), hOp]; rfl
   dsimp only [execSup2, PackStepOutSpec]
-  cases hdir : pp.dirtyOk with
-  | false =>
-    obtain ⟨h2lt, hov⟩ := superDeadAt_op2_clean (checkPacked_superDead_clean hchk hdir hpc0 hdescW)
-    have h1eq := sb1_eq_words_get hchk hpB (hf := hInv.props.2.2.2.1) hInv.props.2.2.1
-    have h2eq := sb1_add8_eq_words_get hchk hpB (hf := hInv.props.2.2.2.2.1) hInv.props.2.2.1
-      (by omega)
-    have h3eq := sb1_add16_eq_words_get hchk hpB (hf := hInv.props.2.2.2.2.2) hInv.props.2.2.1 h2lt
-    have hEqHi : cset2 hi hInv.props.1 d2 d3 v2 v3 hd2Ok hd3Ok =
-      cset3 hi hInv.props.1 d1 d2 d3 v1 v2 v3 hInv.h1.1 hd2Ok hd3Ok :=
-      hov.elim (fun h12 => (cset3_eq_cset2_of_eq12 (chain_u8_toUInt16_eq (h1eq.trans (h12.trans
-        h2eq.symm)))).symm)
-        (fun h13 => (cset3_eq_cset2_of_eq13 (chain_u8_toUInt16_eq (h1eq.trans (h13.trans
-          h3eq.symm)))).symm)
-    exact of_packedStepRel_pcByte hchk (by rw [pack_pcByte_add24_u,
-      ← hpcB]) (packedStepRel_congr_next rfl hEqHi.symm rfl hrel')
-  | true =>
-    refine packStepSpec_of_liveSteps3 hchk hdir (hdirImpl hdir) hcr0 hstep0 hcr1 hstep1 hcr2 hstep2'
-      (by rw [pack_pcByte_add24_u, ← hpcB]) (by rw [cset2_size,
-        cset3_size]) hdescW fun idx hidx hge0 hlt0 hge3 hlt3 hsd sl hsl hlv h1 h2 hz1 => ?_
-    rw [frame_get_cset2_eq, frame_get_cset3_eq]
-    change (if sl = d3 then v3 else if sl = d2 then v2 else Frame.get hi sl _ _) =
-      (if sl = d3 then v3 else if sl = d2 then v2 else if sl = d1 then v1 else Frame.get hi sl _ _)
-    by_cases hs3eq : sl = d3
-    · simp only [hs3eq, ↓reduceIte]
-    · simp only [hs3eq, ↓reduceIte]
-      by_cases hs2eq : sl = d2
-      · simp only [hs2eq, ↓reduceIte]
-      · simp only [hs2eq, ↓reduceIte]
-        by_cases hs1eq : sl = d1
-        · exfalso; subst hs1eq
-          obtain ⟨h2lt, hov⟩ := superDeadAt_op2_dirty hsd
-          have h1eq := sb1_eq_words_get hchk hpB (hf := hInv.props.2.2.2.1) hInv.props.2.2.1
-          have h2eq := sb1_add8_eq_words_get hchk hpB (hf := hInv.props.2.2.2.2.1) hInv.props.2.2.1
-            (by omega)
-          have h3eq := sb1_add16_eq_words_get hchk hpB (hf := hInv.props.2.2.2.2.2) hInv.props.2.2.1
-            h2lt
-          rcases hov with h12 | h13 | ⟨_, hdead⟩
-          · exact hs2eq (chain_u8_toUInt16_eq (h1eq.trans (h12.trans h2eq.symm)))
-          · exact hs3eq (chain_u8_toUInt16_eq (h1eq.trans (h13.trans h3eq.symm)))
-          · have hpc3 : ((pcByte >>> 3) + 3).toNat = (pcByte >>> 3).toNat + 3 :=
-            pc_addK_toNat_of_lt hm (k := 3) (by omega) hpc0
-            rw [show ((pcByte >>> 3) + 3).toNat - (P.fns[idx]'hidx).entry.toNat =
-              (pcByte >>> 3).toNat - (P.fns[idx]'hidx).entry.toNat + 3 by omega] at hlv
-            exact dead_d1_absurd hchk hpB hInv.props.2.2.1 hlv hdead
-        · simp only [hs1eq, ↓reduceIte]
+  refine packStepSpec_of_liveSteps3 hchk hcr0 hstep0 hcr1 hstep1 hcr2 hstep2'
+    (by rw [pack_pcByte_add24_u, ← hpcB]) (by rw [cset2_size,
+      cset3_size]) hdescW fun idx hidx hge0 hlt0 hge3 hlt3 hsd sl hsl hlv h1 h2 hz1 => ?_
+  rw [frame_get_cset2_eq, frame_get_cset3_eq]
+  change (if sl = d3 then v3 else if sl = d2 then v2 else Frame.get hi sl _ _) =
+    (if sl = d3 then v3 else if sl = d2 then v2 else if sl = d1 then v1 else Frame.get hi sl _ _)
+  by_cases hs3eq : sl = d3
+  · simp only [hs3eq, ↓reduceIte]
+  · simp only [hs3eq, ↓reduceIte]
+    by_cases hs2eq : sl = d2
+    · simp only [hs2eq, ↓reduceIte]
+    · simp only [hs2eq, ↓reduceIte]
+      by_cases hs1eq : sl = d1
+      · exfalso; subst hs1eq
+        obtain ⟨h2lt, hov⟩ := superDeadAt_op2_dirty hsd
+        have h1eq := sb1_eq_words_get hchk hpB (hf := hInv.props.2.2.2.1) hInv.props.2.2.1
+        have h2eq := sb1_add8_eq_words_get hchk hpB (hf := hInv.props.2.2.2.2.1) hInv.props.2.2.1
+          (by omega)
+        have h3eq := sb1_add16_eq_words_get hchk hpB (hf := hInv.props.2.2.2.2.2) hInv.props.2.2.1
+          h2lt
+        rcases hov with h12 | h13 | ⟨_, hdead⟩
+        · exact hs2eq (chain_u8_toUInt16_eq (h1eq.trans (h12.trans h2eq.symm)))
+        · exact hs3eq (chain_u8_toUInt16_eq (h1eq.trans (h13.trans h3eq.symm)))
+        · have hpc3 : ((pcByte >>> 3) + 3).toNat = (pcByte >>> 3).toNat + 3 :=
+          pc_addK_toNat_of_lt hm (k := 3) (by omega) hpc0
+          rw [show ((pcByte >>> 3) + 3).toNat - (P.fns[idx]'hidx).entry.toNat =
+            (pcByte >>> 3).toNat - (P.fns[idx]'hidx).entry.toNat + 3 by omega] at hlv
+          exact dead_d1_absurd hchk hpB hInv.props.2.2.1 hlv hdead
+      · simp only [hs1eq, ↓reduceIte]
 
 public theorem execSup8_sound {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp =
   true) {w : ByteArray} (hw : w = pp.words)

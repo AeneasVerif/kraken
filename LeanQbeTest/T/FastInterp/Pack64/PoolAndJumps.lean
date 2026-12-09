@@ -46,7 +46,7 @@ private theorem mkBigPoolCode_size (n : Nat) : (mkBigPoolCode n).size = n + 1 :=
 
 private def mkBigPoolProg (n : Nat) : Prog :=
   { code := mkBigPoolCode n
-  , fns := #[⟨0, (n + 1).toUInt32, 0, 0, 1⟩]
+  , fns := #[⟨0, (n + 1).toUInt32, 0, 1, 1⟩]
   , fnNames := #["poolTest"] }
 
 private theorem mkBigPoolProg_size (n : Nat) :
@@ -220,7 +220,7 @@ private def fusedJumpProg (v1 : UInt64) : Prog :=
        , .movI 4 2
        , .addM 0 2 4 0xffffffffffffffff
        , .ret 0 ]
-  , fns := #[⟨0, 11, 0, 0, 5⟩]
+  , fns := #[⟨0, 11, 2, 1, 5⟩]
   , fnNames := #["fusedJumpTest"] }
 
 private theorem slot_lt5_ok {hi : ByteArray} (h : hi.size = 40) {s : Slot} (hs : s.toNat < 5) :

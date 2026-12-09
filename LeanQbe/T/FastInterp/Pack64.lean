@@ -464,7 +464,7 @@ and the `dirtyOk` uninit-entry liveness gate (`P.wf && progClosed P && checkProg
   (pp.fns == P.fns) &&
   (pp.fnNames == P.fnNames) &&
   checkLimbSideTable P pp.limbs &&
-  (!pp.dirtyOk || (P.wf && progClosed P && checkProgLiveEntry P)) &&
+  (pp.dirtyOk && P.wf && progClosed P && checkProgLiveEntry P) &&
   decide (pp.stdKernels.size < 65536)
 
 /-- Validate every `limbOpcode` (`128`) and `natDivOpcode` (`129`) word at `pc ∈ [i .. code.size)`
@@ -529,11 +529,10 @@ termination_by P.code.size - i
   else false
 
 /-- Validate dead-intermediate-slot / overwrite requirements for a `skipDead ≠ 0` superinstruction
-at instruction index `pc` inside `words` (with `liveBits? = some (computeLiveHintsBits ...)` when
-`pp.dirtyOk = true`, or `none` when `pp.dirtyOk = false`). -/
+at instruction index `pc` inside `words` against `liveBits = computeLiveHintsBits ...`. -/
 @[expose] public def superDeadAt (desc : SuperDesc) (words : ByteArray) (codeSize : Nat)
     (hw : words.size = codeSize * 8) (hlt : words.size < packWordsLimit)
-    (pc entry : Nat) (liveBits? : Option (Array (Array UInt64))) : Bool :=
+    (pc entry : Nat) (liveBits : Array (Array UInt64)) : Bool :=
   if desc.skipDead == 0 then true
   else
     let L := desc.shape.len
@@ -549,48 +548,40 @@ at instruction index `pc` inside `words` (with `liveBits? = some (computeLiveHin
             else false
           else false
         if overwritten then true
-        else
-          match liveBits? with
-          | none => false
-          | some liveBits =>
-            if entry ≤ pc then
-              let k := pc - entry
-              let ftDead := !liveBitGet (liveBits.getD (k + L) #[]) d1.toNat
-              if desc.op == 23 || desc.op == 56 then
-                let offLast := USize.ofNat ((pc + 1) * 8)
-                have hoffLast : offLast.toNat + 8 ≤ words.size :=
-                  pack_ofNat_mul8_le (by omega) hlt
-                let tgt := (pimm words offLast hoffLast hlt >>> 3).toNat
-                ftDead && decide (entry ≤ tgt) &&
-                  !liveBitGet (liveBits.getD (tgt - entry) #[]) d1.toNat
-              else ftDead
-            else false
+        else if entry ≤ pc then
+          let k := pc - entry
+          let ftDead := !liveBitGet (liveBits.getD (k + L) #[]) d1.toNat
+          if desc.op == 23 || desc.op == 56 then
+            let offLast := USize.ofNat ((pc + 1) * 8)
+            have hoffLast : offLast.toNat + 8 ≤ words.size :=
+              pack_ofNat_mul8_le (by omega) hlt
+            let tgt := (pimm words offLast hoffLast hlt >>> 3).toNat
+            ftDead && decide (entry ≤ tgt) &&
+              !liveBitGet (liveBits.getD (tgt - entry) #[]) d1.toNat
+          else ftDead
+        else false
       else if desc.skipDead == 3 then
         if h2 : pc + 2 < codeSize then
           let d2 := words[(pc + 1) * 8 + 1]'(by omega)
           let d3 := words[(pc + 2) * 8 + 1]'(by omega)
           let d3Wr := desc.op == 33
           if d3Wr && d1 == d3 && d2 == d3 then true
-          else
-            match liveBits? with
-            | none => false
-            | some liveBits =>
-              if entry ≤ pc then
-                let k := pc - entry
-                let rowFt := liveBits.getD (k + 3) #[]
-                let ftOk :=
-                  (d3Wr && d1 == d3 || !liveBitGet rowFt d1.toNat) &&
-                  (d3Wr && d2 == d3 || !liveBitGet rowFt d2.toNat)
-                if desc.op == 71 then
-                  let offLast := USize.ofNat ((pc + 2) * 8)
-                  have hoffLast : offLast.toNat + 8 ≤ words.size :=
-                    pack_ofNat_mul8_le (by omega) hlt
-                  let tgt := (pimm words offLast hoffLast hlt >>> 3).toNat
-                  let rowTgt := liveBits.getD (tgt - entry) #[]
-                  ftOk && decide (entry ≤ tgt) &&
-                    !liveBitGet rowTgt d1.toNat && !liveBitGet rowTgt d2.toNat
-                else ftOk
-              else false
+          else if entry ≤ pc then
+            let k := pc - entry
+            let rowFt := liveBits.getD (k + 3) #[]
+            let ftOk :=
+              (d3Wr && d1 == d3 || !liveBitGet rowFt d1.toNat) &&
+              (d3Wr && d2 == d3 || !liveBitGet rowFt d2.toNat)
+            if desc.op == 71 then
+              let offLast := USize.ofNat ((pc + 2) * 8)
+              have hoffLast : offLast.toNat + 8 ≤ words.size :=
+                pack_ofNat_mul8_le (by omega) hlt
+              let tgt := (pimm words offLast hoffLast hlt >>> 3).toNat
+              let rowTgt := liveBits.getD (tgt - entry) #[]
+              ftOk && decide (entry ≤ tgt) &&
+                !liveBitGet rowTgt d1.toNat && !liveBitGet rowTgt d2.toNat
+            else ftOk
+          else false
         else false
       else false
     else false
@@ -607,36 +598,27 @@ at instruction index `pc` inside `words` (with `liveBits? = some (computeLiveHin
     else false
 
 /-- Byte-level validator for dead-intermediate-slot superinstructions (`skipDead ≠ 0`):
-when `pp.dirtyOk = false`, only unconditionally overwritten intermediate slots are permitted;
-when `pp.dirtyOk = true`, every `skipDead ≠ 0` superop inside every function `fn ∈ P.fns` is
-validated against `computeLiveHintsBits P.fns fn (extractSlice P.code fn)`. -/
+every `skipDead ≠ 0` superop inside every function `fn ∈ P.fns` is validated against
+`computeLiveHintsBits P.fns fn (extractSlice P.code fn)`. -/
 @[expose] public def verifySuperDead (P : Prog) (pp : PackedProg) : Bool :=
   if hw : pp.words.size = P.code.size * 8 then
     if hlt : pp.words.size < packWordsLimit then
-      if pp.dirtyOk then
-        allBelow P.fns.size fun fnIdx =>
-          match P.fns[fnIdx]? with
-          | none => false
-          | some fn =>
-            if !fnHasSkipDeadSuper pp.words P.code.size hw fn then true
-            else
-              let slice := extractSlice P.code fn
-              let liveBits := computeLiveHintsBits P.fns fn slice
-              allBelow fn.codeLen.toNat fun k =>
-                let pc := fn.entry.toNat + k
-                if hpc : pc < P.code.size then
-                  match superDescOfOp? (pp.words[pc * 8]'(by omega)) with
-                  | none => true
-                  | some desc =>
-                    superDeadAt desc pp.words P.code.size hw hlt pc fn.entry.toNat (some liveBits)
-                else true
-      else
-        allBelow P.code.size fun pc =>
-          if hpc : pc < P.code.size then
-            match superDescOfOp? (pp.words[pc * 8]'(by omega)) with
-            | none => true
-            | some desc => superDeadAt desc pp.words P.code.size hw hlt pc 0 none
-          else true
+      allBelow P.fns.size fun fnIdx =>
+        match P.fns[fnIdx]? with
+        | none => false
+        | some fn =>
+          if !fnHasSkipDeadSuper pp.words P.code.size hw fn then true
+          else
+            let slice := extractSlice P.code fn
+            let liveBits := computeLiveHintsBits P.fns fn slice
+            allBelow fn.codeLen.toNat fun k =>
+              let pc := fn.entry.toNat + k
+              if hpc : pc < P.code.size then
+                match superDescOfOp? (pp.words[pc * 8]'(by omega)) with
+                | none => true
+                | some desc =>
+                  superDeadAt desc pp.words P.code.size hw hlt pc fn.entry.toNat liveBits
+              else true
     else false
   else false
 
@@ -774,14 +756,17 @@ public theorem checkMeta_limbs_valid {P : Prog} {pp : PackedProg} (h : checkMeta
   simp only [Bool.and_eq_true] at h
   exact h.1.1.2
 
-public theorem checkMeta_dirtyOk_sound {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true)
-    (hdir : pp.dirtyOk = true) :
+public theorem checkMeta_progLiveGate {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     P.wf = true ∧ progClosed P = true ∧ checkProgLiveEntry P = true := by
   unfold checkMeta at h
-  simp only [Bool.and_eq_true, Bool.or_eq_true, hdir, Bool.not_true] at h
-  rcases h.1.2 with hf | hok
-  · cases hf
-  · exact ⟨hok.1.1, hok.1.2, hok.2⟩
+  simp only [Bool.and_eq_true] at h
+  exact ⟨h.1.2.1.1.2, h.1.2.1.2, h.1.2.2⟩
+
+public theorem checkMeta_dirtyOk {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
+    pp.dirtyOk = true := by
+  unfold checkMeta at h
+  simp only [Bool.and_eq_true] at h
+  exact h.1.2.1.1.1
 
 public theorem checkMeta_stdKernels_lt {P : Prog} {pp : PackedProg} (h : checkMeta P pp = true) :
     pp.stdKernels.size < 65536 := by
@@ -849,9 +834,9 @@ public theorem checkPacked_sound {P : Prog} {pp : PackedProg} (h : checkPacked P
     exact ⟨hm, fun pc hpc => checkLoop_sound P pp hm 0 h.2 pc (Nat.zero_le _) hpc⟩
   · cases h
 
-/-- Extract `superDeadAt` soundness for a `dirtyOk = true` program at any PC in `P.fns[fnIdx]`. -/
+/-- Extract `superDeadAt` soundness at any PC in `P.fns[fnIdx]`. -/
 public theorem checkPacked_superDead_dirty {P : Prog} {pp : PackedProg}
-    (h : checkPacked P pp = true) (hdir : pp.dirtyOk = true)
+    (h : checkPacked P pp = true)
     {fnIdx : Nat} (hfn : fnIdx < P.fns.size)
     {k : Nat} (hk : k < (P.fns[fnIdx]'hfn).codeLen.toNat)
     {pc : Nat} (hpc_eq : pc = (P.fns[fnIdx]'hfn).entry.toNat + k) (hpc : pc < P.code.size)
@@ -862,15 +847,14 @@ public theorem checkPacked_superDead_dirty {P : Prog} {pp : PackedProg}
       (checkMeta_words_size (checkPacked_sound h).1)
       (checkMeta_words_lt (checkPacked_sound h).1)
       pc (P.fns[fnIdx]'hfn).entry.toNat
-      (some (computeLiveHintsBits P.fns (P.fns[fnIdx]'hfn)
-        (extractSlice P.code (P.fns[fnIdx]'hfn)))) = true := by
+      (computeLiveHintsBits P.fns (P.fns[fnIdx]'hfn)
+        (extractSlice P.code (P.fns[fnIdx]'hfn))) = true := by
   have hsd := checkPacked_verifySuperDead h
   unfold verifySuperDead at hsd
   have hm := (checkPacked_sound h).1
   have hw := checkMeta_words_size hm
   have hlt := checkMeta_words_lt hm
   rw [dite_eq_left hw, dite_eq_left hlt] at hsd
-  simp only [hdir, ↓reduceIte] at hsd
   have hfnOk := (pack_allBelow_iff P.fns.size _).mp hsd fnIdx hfn
   rw [Array.getElem?_eq_getElem hfn] at hfnOk
   dsimp only at hfnOk
@@ -890,28 +874,6 @@ public theorem checkPacked_superDead_dirty {P : Prog} {pp : PackedProg}
           dsimp only; rw [dite_eq_left hpc, hdesc]; exact hne⟩
     unfold superDeadAt
     simp [hskip0]
-
-/-- Extract `superDeadAt` soundness for a `dirtyOk = false` program (overwritten slots only). -/
-public theorem checkPacked_superDead_clean {P : Prog} {pp : PackedProg}
-    (h : checkPacked P pp = true) (hndir : pp.dirtyOk = false)
-    {pc : Nat} (hpc : pc < P.code.size)
-    {desc : SuperDesc}
-    (hdesc : superDescOfOp? (pp.words[pc * 8]'(by
-      have := checkMeta_words_size (checkPacked_sound h).1; omega)) = some desc) :
-    superDeadAt desc pp.words P.code.size
-      (checkMeta_words_size (checkPacked_sound h).1)
-      (checkMeta_words_lt (checkPacked_sound h).1)
-      pc 0 none = true := by
-  have hsd := checkPacked_verifySuperDead h
-  unfold verifySuperDead at hsd
-  have hm := (checkPacked_sound h).1
-  have hw := checkMeta_words_size hm
-  have hlt := checkMeta_words_lt hm
-  rw [dite_eq_left hw, dite_eq_left hlt] at hsd
-  simp only [hndir, Bool.false_eq_true, ↓reduceIte] at hsd
-  have hpcOk := (pack_allBelow_iff P.code.size _).mp hsd pc hpc
-  rw [dite_eq_left hpc, hdesc] at hpcOk
-  exact hpcOk
 
 private theorem decodeSlot_congr_off (words consts : ByteArray) (cold : Array Instr)
     {off1 off2 : USize} (heq : off1 = off2)
@@ -1958,7 +1920,12 @@ public def packProg (P : Prog) : PackedProg := Id.run do
                 let entry := if dirtyOk then pcFnEntry[pc]! else 0
                 if hwNow : w.size = P.code.size * 8 then
                   if hltNow : w.size < packWordsLimit then
-                    if superDeadAt desc w P.code.size hwNow hltNow pc entry liveOpt then
+                    let okDead :=
+                      match liveOpt with
+                      | some liveBits =>
+                        superDeadAt desc w P.code.size hwNow hltNow pc entry liveBits
+                      | none => false
+                    if okDead then
                       w := w.set! (pc * 8) desc.op
                     else if desc.op == 2 then
                       -- Fallback `shlI64+addM64+ld8` with live `d1` to pair `op=5` (`shl+addM`).
