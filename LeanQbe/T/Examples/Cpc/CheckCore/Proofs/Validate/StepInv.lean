@@ -171,7 +171,7 @@ public theorem decodeRawFacts_clear_push {fw : List (BitVec 32)} {pushIdx k : Na
 public theorem decodeRawScopes_length (sw : List (BitVec 32)) :
     ∀ d : Nat, (decodeRawScopes sw d).length = d
   | 0 => rfl
-  | d + 1 => by simp [decodeRawScopes, decodeRawScopes_length sw d]
+  | d + 1 => by dsimp only [decodeRawScopes]; rw [List.length_cons, decodeRawScopes_length sw d]
 
 private theorem decodeRawScopes_succ (sw : List (BitVec 32)) (d : Nat) :
     decodeRawScopes sw (d + 1) =
@@ -219,9 +219,9 @@ public theorem cpcWork_unfocus3_mem {workPtr : BitVec 64} {wl : WorkLayout} {rem
     (CpcWork.At workPtr wl remScr ws' ⋆ F) m :=
   let L := (cpcWorkSchema workPtr wl remScr).toSetLens.toStateLens
   Ws.unfocus3_mem (L := L) (i := .state) (j := .fact) (k := .scope)
-    (by simp [L, cpcWorkSchema, Ws.Schema.toSetLens, SetLens.toStateLens])
-    (by simp [L, cpcWorkSchema, Ws.Schema.toSetLens, SetLens.toStateLens])
-    (by simp [L, cpcWorkSchema, Ws.Schema.toSetLens, SetLens.toStateLens])
+    (by dsimp only [L, cpcWorkSchema, Ws.Schema.toSetLens, SetLens.toStateLens]; decide)
+    (by dsimp only [L, cpcWorkSchema, Ws.Schema.toSetLens, SetLens.toStateLens]; decide)
+    (by dsimp only [L, cpcWorkSchema, Ws.Schema.toSetLens, SetLens.toStateLens]; decide)
     (by decide) (by decide) (by decide) ha hm
 
 /-! ## 2. Step Header, Opcode, Offset, and Array-Address Helpers -/
@@ -294,9 +294,8 @@ public theorem stepHdr_fields_of_toWire {sh : CpcStepHdr} {h : StepHeader}
   exact ⟨hopcU, hopcN, hfl, rfl, rfl, rfl⟩
 
 public theorem stepOp_toUInt16_of_ofUInt16? {u : UInt16} {op : StepOp}
-    (h : StepOp.ofUInt16? u = some op) : op.toUInt16 = u := by
-  unfold StepOp.ofUInt16? at h
-  split at h <;> cases h <;> rfl
+    (h : StepOp.ofUInt16? u = some op) : op.toUInt16 = u :=
+  toUInt16_of_stepOpOfUInt16? h
 
 private theorem premsOk_not_bad {stepIdx : Nat} {facts : Array (Option TermId)} {s : StepRec}
     (hpremsOk : (s.prems.toList.all fun pf =>
@@ -918,7 +917,8 @@ public theorem rawResolvePrems?_of_premsOkB {stepIdx : Nat} {facts : Array (Opti
       | none => rw [hget] at hfac; cases hfac
       | some tid =>
         refine ⟨tid :: tids, ?_⟩
-        simp only [rawResolvePrems?, hlt, ↓reduceIte, hget, htids]
+        dsimp only [rawResolvePrems?]
+        simp only [hlt, ↓reduceIte, hget, htids]
 
 public theorem rawPopFactsUpdated_clear_push {facts : Array (Option TermId)}
     {pushIdx stepIdx : Nat} {concl : TermId}
@@ -1156,7 +1156,8 @@ public theorem rawOneStepTransition_pop {p : Prob} {c : Cert} {allNodes : Array 
   have hres : rawResolvePrems? stepIdx.toNat (decodeRawFacts ws.fact stepIdx.toNat)
       s.prems.toList = some [bodyTid] := by
     rw [array_toList_singleton_of_size1 hpremsOne]
-    simp only [rawResolvePrems?, hprem0Arg, hprem0LtS, ↓reduceIte, hbodyFact]
+    dsimp only [rawResolvePrems?]
+    simp only [hprem0Arg, hprem0LtS, ↓reduceIte, hbodyFact]
   refine ⟨hflagsZero, hsFrame, ⟨hconclLtAll, hconclBool⟩, .pop, [bodyTid], hstepOp, hres, ?_⟩
   refine ⟨pushIdx.toNat, UInt32.ofBitVec asmTid, decodeRawScopes ws.scope topD.toNat, bodyTid,
     hscPop, hpremsOne, hargsEmpty, rfl, by rwa [hconclW], rfl, ?_⟩
