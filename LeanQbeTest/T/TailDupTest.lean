@@ -503,8 +503,49 @@ theorem sixPredRetLatchLoop_td_wf : (Func.tailDup sixPredRetLatchLoop).Wf :=
   Func.tailDup_wf sixPredRetLatchLoop_wf
 
 #guard Func.checkTFlat (Func.tailDup sixPredRetLatchLoop) == true
-#guard countTFlatBlocks (reifyFunc (Func.tailDup sixPredRetLatchLoop)) == 1
-#guard countTFlatBlocks (reifyFunc (Func.tailDup sixPredRetLatchLoop { maxLatchPreds := 3 })) == 2
+#guard countTFlatBlocks (reifyFunc (Func.tailDup sixPredRetLatchLoop)) == 2
+#guard countTFlatBlocks (reifyFunc (Func.tailDup sixPredRetLatchLoop
+  { maxLatchPreds := 6, allowBareJnzLatch := true })) == 1
+#guard countTFlatBlocks (reifyFunc (Func.tailDup sixPredRetLatchLoop
+  { maxLatchPreds := 3, allowBareJnzLatch := true })) == 2
+
+/-- Loop with OOB-skip bare `.jump latch` guard arms (`kissat_analyze_reason` pattern):
+even with `2` predecessors, a `.jnz` latch targeted by a bare `.jnz` guard arm must NOT be
+duplicated under default config (`maxLatchPreds := 2, allowBareJnzLatch := false`). -/
+def oobGuardLatchLoop : Func [i64, i64] [i64] := fun _ _ (lim, n, ()) =>
+  .group (sig := [[i64, i64], [i64]])
+    (fun (hdr, exitB, ()) =>
+      .cons (fun (i, acc, ()) =>
+        .group (sig := [[i64, i64]])
+          (fun _ =>
+            .cons (fun (li, lacc, ()) =>
+              .let_ (op2 (.add i64) (.var li) (.imm 1)) fun (i', ()) =>
+              .let_ (op2 (.ult i64) (.var i') (.var n)) fun (ok, ()) =>
+              .jnz (.var ok)
+                (.jump hdr (.var i', .var lacc, ()))
+                (.jump exitB (.var lacc, ()))) .nil)
+          (fun (latch, ()) =>
+            .let_ (op2 (.ult i64) (.var i) (.var lim)) fun (inBnd, ()) =>
+            .jnz (.var inBnd)
+              (.let_ (op2 (.add i64) (.var acc) (.var i)) fun (acc1, ()) =>
+                .jump latch (.var i, .var acc1, ()))
+              (.jump latch (.var i, .var acc, ()))))
+      (.cons (fun (r, ()) =>
+        .let_ (op2 (.add i64) (.var r) (.imm 1)) fun (r1, ()) =>
+        .let_ (op2 (.xor i64) (.var r1) (.imm 2)) fun (r2, ()) =>
+        .let_ (op2 (.add i64) (.var r2) (.imm 3)) fun (r3, ()) =>
+        .ret (.var r3, ())) .nil))
+    (fun (hdr, _, ()) => .jump hdr (.imm 0, .imm 0, ()))
+
+theorem oobGuardLatchLoop_wf : oobGuardLatchLoop.Wf := by t_wf_reify
+theorem oobGuardLatchLoop_td_wf : (Func.tailDup oobGuardLatchLoop).Wf :=
+  Func.tailDup_wf oobGuardLatchLoop_wf
+
+#guard Func.checkTFlat (Func.tailDup oobGuardLatchLoop) == true
+#guard countTFlatBlocks (reifyFunc (Func.tailDup oobGuardLatchLoop)) ==
+  countTFlatBlocks (reifyFunc oobGuardLatchLoop)
+#guard countTFlatBlocks (reifyFunc (Func.tailDup oobGuardLatchLoop
+  { allowBareJnzLatch := true })) < countTFlatBlocks (reifyFunc oobGuardLatchLoop)
 
 /-! ## 5b. Constant-Argument Join Specialization (`constSpec`) -/
 

@@ -63,7 +63,7 @@ meta def isBDir : Directive → Bool
 
 meta def isCsnegDir (d : Directive) : Bool :=
   let s := (Kraken.AArch64.Print.directive d).toLower
-  s.startsWith "csneg" || s.startsWith "cneg"
+  s.startsWith "csneg" || s.startsWith "cneg" || s.startsWith "csinv"
 
 /-- Loop-backed `ar_mcmp(...) == 0` compare-join fixture for Arm64 `cneg` elimination check. -/
 def mcmpCnegArm64Fn : Fn :=
@@ -175,6 +175,18 @@ meta def armBCount (f : Fn) : Nat :=
     let mf := f.mid armLegalTarget
     let td := Fn.tailDup mf
     IO.println s!"[arm64] {f.name}: b {armBCount mf}->{armBCount td}"
+
+/-! ## AArch64 Cold Callee Recognition (`Arm64.BlockLayout`) -/
+
+example : isArmColdCalleeName "kissat_push_watch_slow" = true := rfl
+example : isArmColdCalleeName "kissat_deactivate_variable" = true := rfl
+example : isArmColdCalleeName "kissat_tiers_init" = true := rfl
+example : isArmColdCalleeName "kissat_rescale_scores_impl" = true := rfl
+example : isArmColdCalleeName "kissat_propagate_watch_overflow" = true := rfl
+example : isArmColdCalleeName "kissat_fatal" = true := rfl
+example : isArmColdCalleeName "die" = true := rfl
+example : isArmColdCalleeName "kissat_die" = true := rfl
+example : isArmColdCalleeName "kissat_modified" = false := rfl
 
 /-! ## Axiom Audit -/
 

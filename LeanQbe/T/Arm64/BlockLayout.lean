@@ -125,14 +125,23 @@ def armCharsHasSubstr : List Char → List Char → Bool
   | [], _ :: _ => false
   | h :: t, needle => if armCharsHasPrefix (h :: t) needle then true else armCharsHasSubstr t needle
 
-/-- Heuristic cold-callee recognizer (`oom`, `abort`, `fatal`, `error`, `panic`). -/
+/-- Heuristic cold-callee recognizer (`oom`, `abort`, `fatal`, `error`, `panic`, `die`,
+`_slow`, `deactivate_variable`, `tiers_init`, `rescale_scores`, `overflow`). -/
 def isArmColdCalleeName (sym : Sym) : Bool :=
   let cs := sym.toList
+  sym == "die" ||
   armCharsHasSubstr cs ['o', 'o', 'm'] ||
   armCharsHasSubstr cs ['a', 'b', 'o', 'r', 't'] ||
   armCharsHasSubstr cs ['f', 'a', 't', 'a', 'l'] ||
   armCharsHasSubstr cs ['e', 'r', 'r', 'o', 'r'] ||
-  armCharsHasSubstr cs ['p', 'a', 'n', 'i', 'c']
+  armCharsHasSubstr cs ['p', 'a', 'n', 'i', 'c'] ||
+  armCharsHasSubstr cs ['_', 'd', 'i', 'e'] ||
+  armCharsHasSubstr cs ['_', 's', 'l', 'o', 'w'] ||
+  armCharsHasSubstr cs ['d', 'e', 'a', 'c', 't', 'i', 'v', 'a', 't', 'e', '_',
+    'v', 'a', 'r', 'i', 'a', 'b', 'l', 'e'] ||
+  armCharsHasSubstr cs ['t', 'i', 'e', 'r', 's', '_', 'i', 'n', 'i', 't'] ||
+  armCharsHasSubstr cs ['r', 'e', 's', 'c', 'a', 'l', 'e', '_', 's', 'c', 'o', 'r', 'e', 's'] ||
+  armCharsHasSubstr cs ['o', 'v', 'e', 'r', 'f', 'l', 'o', 'w']
 
 /-- Canonical AArch64 `B l` directive. -/
 def armMkJmp (l : Sym) : Directive :=

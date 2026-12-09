@@ -127,6 +127,59 @@ after `call helper`. -/
 example : (x64LayoutDirs x64CallAdj).take 3 =
     [x64Lbl "h", x64Call "helper", x64Lbl ".Lh.after"] := rfl
 
+/-- Guard-arm polarity inside a loop (`kissat_analyze_reason` pattern): when the original
+fallthrough is a pure latch-only block (`add; cmp; jb .Lhdr; jmp .Lexit`) and the branch target
+continues the main loop body, `armHotScore` penalizes the latch so the guard inverts and keeps
+the continuing loop body as straight-line fallthrough. -/
+private def x64GuardOverLatch : List Directive :=
+  [ x64Lbl "g_guard",
+    x64Lbl ".Lg.hdr",
+    x64Nop,
+    x64Jcc .b ".Lg.body",
+    x64Nop,
+    x64Nop,
+    x64Jcc .b ".Lg.hdr",
+    x64Jmp ".Lg.exit",
+    x64Lbl ".Lg.body",
+    x64Nop,
+    x64Jcc .e ".Lg.exit",
+    x64Nop,
+    x64Jcc .b ".Lg.hdr",
+    x64Lbl ".Lg.exit",
+    x64Ret ]
+
+/-- Cold `_slow` call arm inside a loop sinks out of the loop while hot body falls through. -/
+private def x64ColdSlowInLoop : List Directive :=
+  [ x64Lbl "g_slow",
+    x64Lbl ".Lgs.loop",
+    x64Jcc .ne ".Lgs.fast",
+    x64Call "kissat_push_watch_slow",
+    x64Jmp ".Lgs.cont",
+    x64Lbl ".Lgs.fast",
+    x64Nop,
+    x64Lbl ".Lgs.cont",
+    x64Jcc .ne ".Lgs.loop",
+    x64Ret ]
+
+/-- Kernel-reducible (`rfl`) check: guard inverts `jb .Lg.body` -> `jae .Lg_guard.N` so `.Lg.body`
+immediately follows `.Lg.hdr` as straight-line fallthrough. -/
+example : (x64LayoutDirs x64GuardOverLatch).getD 4 x64Nop = x64Lbl ".Lg.body" := by decide
+
+/-- Kernel-reducible (`rfl`) check: `_slow` call sinks out of the loop and `.Lgs.fast` falls
+straight through after `.Lgs.loop`. -/
+example : (x64LayoutDirs x64ColdSlowInLoop).getD 3 x64Nop = x64Lbl ".Lgs.fast" := by decide
+
+/-- Kernel-reducible (`rfl`) checks for extended x86-64 cold callee names. -/
+example : isColdCalleeName "kissat_push_watch_slow" = true := rfl
+example : isColdCalleeName "kissat_deactivate_variable" = true := rfl
+example : isColdCalleeName "kissat_tiers_init" = true := rfl
+example : isColdCalleeName "kissat_rescale_scores_impl" = true := rfl
+example : isColdCalleeName "kissat_propagate_watch_overflow" = true := rfl
+example : isColdCalleeName "kissat_fatal" = true := rfl
+example : isColdCalleeName "die" = true := rfl
+example : isColdCalleeName "kissat_die" = true := rfl
+example : isColdCalleeName "kissat_modified" = false := rfl
+
 /-! ## 2. End-to-End x86-64 Compilation & Native ELF64 `.o` Smoke Check -/
 
 private def loopBranchFn : Fn :=

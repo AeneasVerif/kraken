@@ -71,13 +71,43 @@ def planOrderEdges {D C : Type} (ops : LayoutOps D C) (bs : Array (RawBlock D C)
     let oft : Int := if origFt then 1 else 0
     tier * 1000000 + d * 10000 + sameL * 2000 + uncond * 500 + deeper * 200 +
       hot * 40 + oft * 10
+  let isLatchOnly (bm : BlockMask) (v : Nat) : Bool :=
+    inBitMask bm v &&
+      let bv := bs[v]!
+      bv.body.length ≤ 2 && !bv.body.any ops.isCall &&
+        let ss := succs[v]!
+        !ss.isEmpty &&
+          ss.any (fun w => isBackEdge v w) &&
+          ss.all (fun w => isBackEdge v w || !inBitMask bm w)
+  let isContinueHop (bm : BlockMask) (v : Nat) : Bool :=
+    inBitMask bm v &&
+      let bv := bs[v]!
+      bv.body.length ≤ 2 && !bv.body.any ops.hasMem && !bv.body.any ops.isCall &&
+        match succs[v]! with
+        | [w] => w < n && isLatchOnly bm w
+        | _ => false
+  let isTinyOuterScanFastLatch (hu : Int) (bm : BlockMask) (u v : Nat) : Bool :=
+    hu ≥ 0 && u == hu.toNat && preds[v]!.length == 1 &&
+      bs[u]!.body.length + bs[v]!.body.length ≤ 6 &&
+      isLatchOnly bm v &&
+      (succs[u]!).any fun s =>
+        s < n && s != v &&
+          (loopDepth[s]! > loopDepth[u]! ||
+           (succs[s]!).any (fun s2 => s2 < n && loopDepth[s2]! > loopDepth[u]!))
   let armHotScore (u v : Nat) (origFt : Bool) : Int :=
     let hu := innerHdr[u]!
     let inL : Int := if hu ≥ 0 && inBitMask hdrMask[hu.toNat]! v then 1 else 0
     let notC : Int := if inBitMask isColdAny v then 0 else 1
     let deeper : Int := if leadsToDeeper u v then 1 else 0
+    let nonLatch : Int :=
+      if hu ≥ 0 then
+        let bm := hdrMask[hu.toNat]!
+        if isLatchOnly bm v && !isTinyOuterScanFastLatch hu bm u v then 0
+        else if isContinueHop bm v then 1
+        else 2
+      else 2
     let oft : Int := if origFt then 1 else 0
-    inL * 1000 + notC * 200 + deeper * 50 + oft
+    inL * 1000 + notC * 200 + deeper * 50 + nonLatch * 20 + oft
   let edges : List WeightedEdge :=
     foldRange 0 n [] fun u acc =>
       if lastMustStayLast && u == n - 1 then acc
