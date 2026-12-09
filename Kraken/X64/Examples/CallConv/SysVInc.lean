@@ -56,10 +56,11 @@ abbrev IncSpec (d : Nat) (entry : Int64) : Prop :=
 
 theorem inc_spec : IncSpec 0 (lbl "sysv_inc") := by
   rw [lbl_inc]
-  rintro n R ra t ⟨⟨-, hdf, hmem⟩, harg⟩
+  rintro n R ra t ⟨⟨-, hdf, hmem, hra⟩, harg⟩
   sym => kstep; tactic =>
+  rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl, ite_eq_left hra]
   refine Eventually.done _ ⟨?_, ⟨?_, hdf, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, ?_⟩, ?_⟩
-  · rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl, Int64.ofBitVec_toBitVec]
+  · rw [Int64.ofBitVec_toBitVec]
   · simp (config := { zetaDelta := true })
   · exact Owned.intro hmem (Int.toBytes_length _ _)
   · simp (config := { zetaDelta := true }) [harg, BitVec.add_comm]
@@ -71,11 +72,12 @@ private theorem reserve16_eq (r : BitVec 64) :
   congr 2 <;> bv_omega
 
 /-- The caller needs 16 bytes of stack: 8 of padding and 8 for the callee's return address. -/
-theorem caller_spec (hinc : IncSpec 0 (lbl "sysv_inc")) :
+theorem caller_spec (hinc : IncSpec 0 (lbl "sysv_inc"))
+    (hcanon : isCanonical (prog.toExecutable.addrOf 7).toBitVec) :
     IncSpec 16 (lbl "sysv_caller") := by
   rw [lbl_inc] at hinc
   rw [lbl_caller]
-  rintro n R ra t ⟨⟨hal, hdf, hmem⟩, harg⟩
+  rintro n R ra t ⟨⟨hal, hdf, hmem, hra⟩, harg⟩
   rw [reserve16_eq, sep_assoc, sep_comm_l] at hmem
   obtain ⟨bs, hbs, hmem⟩ := Owned.elim hmem
   sym =>
@@ -91,7 +93,7 @@ theorem caller_spec (hinc : IncSpec 0 (lbl "sysv_inc")) :
   have hpush := Mem.storeInt_sep _ 8 bs _ _ ⟨hmem, hbs⟩ (prog.toExecutable.addrOf 7).toBitVec.toInt
   refine eventually_trans _ _ _ _
     (hinc n (RetCell ra t.regs.rsp.toBitVec ⋆ (Owned 8 (t.regs.rsp.toBitVec - 8) ⋆ R))
-      (prog.toExecutable.addrOf 7) _ ⟨⟨?_, hdf, ?_⟩, harg⟩) ?_
+      (prog.toExecutable.addrOf 7) _ ⟨⟨?_, hdf, ?_, hcanon⟩, harg⟩) ?_
   · dsimp only at hal ⊢
     bv_omega
   · simp only [Owned.zero, emp_sep]
@@ -110,8 +112,9 @@ theorem caller_spec (hinc : IncSpec 0 (lbl "sysv_inc")) :
   tactic =>
   obtain ⟨hbx, hbp, h12, h13, h14, h15⟩ := hsaved
   rw [← er] at hm
+  rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl, ite_eq_left hra]
   refine Eventually.done _ ⟨?_, ⟨?_, hdf', ⟨hbx, hbp, h12, h13, h14, h15⟩, ?_⟩, hret⟩
-  · rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl, Int64.ofBitVec_toBitVec]
+  · rw [Int64.ofBitVec_toBitVec]
   · simp (config := { zetaDelta := true }) [er]
   · show (Owned 8 _ ⋆ (Reserve 16 _ ⋆ R)) s'.dmem
     rw [reserve16_eq, sep_assoc]

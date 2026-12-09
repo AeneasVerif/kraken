@@ -156,7 +156,7 @@ theorem memcpy_correct [layout : WellFormedLayout memcpy]
         SysV.Ret 0 (Eq (src.At dst_ptr) ⋆ Eq (src.At src_ptr) ⋆ R) ra t s ∧
         SysV.RetU64 s dst_ptr) := by
   rw [lbl_memcpy]
-  rintro t ⟨⟨_, hdf, hmem⟩, h_rdi, h_rsi, h_rdx, h_dst_len, h_src_len⟩
+  rintro t ⟨⟨_, hdf, hmem, hra⟩, h_rdi, h_rsi, h_rdx, h_dst_len, h_src_len⟩
   simp only [Owned.zero, emp_sep] at hmem
   let frame₀ : Mem 64 → Prop := RetCell ra t.regs.rsp.toBitVec ⋆ R
   have hmem₀ : t.dmem =⋆ Eq (dst.At dst_ptr) ⋆ Eq (src.At src_ptr) ⋆ frame₀ := by
@@ -291,8 +291,9 @@ theorem memcpy_correct [layout : WellFormedLayout memcpy]
         (Eq (src.At dst_ptr) ⋆ Eq (src.At src_ptr) ⋆ R) := by
       rw [h_rsp]; dsimp [frame₀] at h_m; ecancel
     sym => kstep; tactic =>
+    rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl, ite_eq_left hra]
     refine .done _ ⟨?_, ⟨?_, h_df, h_saved, ?_⟩, h_rax⟩
-    · rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl, Int64.ofBitVec_toBitVec]
+    · rw [Int64.ofBitVec_toBitVec]
     · simp (config := { zetaDelta := true }) [h_rsp]
     · simp only [Owned.zero, emp_sep]
       rw [← h_rsp]

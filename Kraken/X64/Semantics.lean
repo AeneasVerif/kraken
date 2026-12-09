@@ -377,6 +377,7 @@ inductive Effects
   | done (a : MachineState)
   | unimplemented (msg : String)
   | gp_unaligned (addr : BitVec 64) (w : Nat)
+  | gp_noncanonical (target : BitVec 64)
   -- loads and stores *outside* the data memory, eg. MMIO, might still affect the data memory:
   -- for instance, MMIO reads/writes at certain device register addresses might change what
   -- data memory the process logically owns vs what memory is owned by devices
@@ -429,6 +430,13 @@ def MachineData.load
 -- (addr &&& BitVec.ofNat 64 (bytes - 1)) == 0#64
 def isAligned (bytes : Nat) (addr : BitVec 64) : Bool :=
   addr.toNat % bytes == 0
+
+def canonicalAddrWidth : Nat := 48
+
+-- This assumes 4-level paging. I have left out 5-level paging (bits 63:56 are identical),
+-- so as not to introduce extra complexity, but this can be easily extended if desired.
+def isCanonical (addr : BitVec 64) : Bool :=
+  (addr.setWidth canonicalAddrWidth).signExtend 64 == addr
 
 -- Legacy SSE instructions are generally stricter about alignment requirements,
 -- while AVX (VEX-encoded) instructions can mostly deal with unaligned
@@ -550,9 +558,13 @@ def CondCode.interp (cc : CondCode) (s : StatusFlags) : Bool := match cc with
   (o : RelRegOrMem) (s : MachineData) (p : Std.Rco Int64)
   (ret : BitVec 64 → MachineData → Effects) :=
   match o with
+  -- `.rel` targets, like fall-through, are not checked for canonicity.
   | .rel c => ret (p.upper + c.interp! p).toBitVec s
-  | .reg r => ret (s.regs.get r) s
-  | .mem a => s.load ((a.interp s.regs p).zeroExtend _) .W64 ret
+  | .reg r =>
+    let t := s.regs.get r
+    if isCanonical t then ret t s else .gp_noncanonical t
+  | .mem a => s.load ((a.interp s.regs p).zeroExtend _) .W64 (fun t s =>
+    if isCanonical t then ret t s else .gp_noncanonical t)
 
 structure StatusFlags.from_result.Remaining where
   cf : Bool
@@ -959,7 +971,8 @@ set_option maxHeartbeats 1000000
   | .ret =>
     let rsp := s.regs.get64 .rsp
     s.load rsp .W64 (fun ra s =>
-    jmp (.ofBitVec ra) { s with regs := s.regs.set64 .rsp (rsp + 8) })
+    if isCanonical ra then jmp (.ofBitVec ra) { s with regs := s.regs.set64 .rsp (rsp + 8) }
+    else .gp_noncanonical ra)
   | .cld => next { s with df := false }
   | .std => next { s with df := true }
   | nop _ | nopalign _ _ => next s
@@ -1120,6 +1133,7 @@ where
     | .done s => eval e s until_
     | .unimplemented msg => .error msg
     | .gp_unaligned addr w => .error s!"#GP: Memory op at {repr addr} did not have mandatory alignment of {w}"
+    | .gp_noncanonical target => .error s!"#GP: Branch to non-canonical address {repr target}"
     | .require_read_access _ ok => handleEffects (ok ())
     | .require_write_access _ ok => handleEffects (ok ())
     | .require_exec_access _ ok => handleEffects (ok ())
