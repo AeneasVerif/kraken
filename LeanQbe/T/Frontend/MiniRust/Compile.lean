@@ -82,12 +82,20 @@ end STy
   | [] => []
   | a :: as => a.flatTys ++ flatTysList as
 
-/-- Classify a list of `MrType`s into `List STy`. -/
-def parseScalarTys : List MrType → Option (List STy)
+/-- Classify a list of `MrType`s into `List STy`, assigning `.unit` (0 SSA registers) to
+stack-allocated locals in `stackIds` (allowing aggregates and `&mut local`). -/
+def parseLocalTysGo (stackIds : List LocalId) (idx : Nat) : List MrType → Option (List STy)
   | [] => some []
   | t :: ts =>
-      (STy.ofMrType t).bind fun s =>
-        (parseScalarTys ts).map (s :: ·)
+      if stackIds.contains idx then
+        (parseLocalTysGo stackIds (idx + 1) ts).map (STy.unit :: ·)
+      else
+        (STy.ofMrType t).bind fun s =>
+          (parseLocalTysGo stackIds (idx + 1) ts).map (s :: ·)
+
+/-- Classify a list of `MrType`s into `List STy` (all register locals). -/
+def parseScalarTys (ts : List MrType) : Option (List STy) :=
+  parseLocalTysGo [] 0 ts
 
 /-! ## 2. Tuple Append/Split & Repeat-Signature Label Lookup -/
 
@@ -416,94 +424,171 @@ def emitCast {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {s : STy}
 
 /-! ## 5. Expression, Statement, Terminator & Function Compiler -/
 
+/-- Optional stack-frame context: `(framePtr, frameSlots)` when the function has stack locals. -/
+abbrev FrameCtx (V : Ty → Type) : Type :=
+  Option (Arg V i64 × List StackSlot)
+
+/-- Emit a bounds check `idx64 < bound` (trapping via `.hlt` if out of bounds) when
+`bound = some n`. -/
+def emitIndexBound {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (idx64 : Arg V i64) (bound : Option Nat) (k : LeanQbe.T.Expr V L rs) :
+    LeanQbe.T.Expr V L rs :=
+  match bound with
+  | none => k
+  | some n =>
+      if n < 2 ^ 64 then
+        letOp2 (.cmp .ult i64) idx64 (.imm (BitVec.ofNat 64 n)) fun inB =>
+          .jnz inB k .hlt
+      else k
+
 mutual
   /-- Compile a `ValueExpr` in continuation-passing style. -/
   def compileValue {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {locals : List STy}
-      (env : SEnv V locals) (e : ValueExpr)
+      (frame : FrameCtx V) (env : SEnv V locals) (e : ValueExpr)
       (k : ((s : STy) × SVal V s) → LeanQbe.T.Expr V L rs) : LeanQbe.T.Expr V L rs :=
     match e with
     | .constInt it v => k ⟨.int it, .int (.imm v)⟩
     | .constBool b => k ⟨.bool, .bool (.imm b)⟩
-    | .load p => compilePlaceLoad env p k
-    | .addrOf p => compilePlaceAddr env p fun a => k ⟨.ptr, .ptr a⟩
-    | .unOp op e1 => compileValue env e1 fun ⟨_, v⟩ => emitUnOp op v k
+    | .load p => compilePlaceLoad frame env p k
+    | .addrOf p => compilePlaceAddr frame env p fun a => k ⟨.ptr, .ptr a⟩
+    | .readDiscriminant p tagTy =>
+        compilePlaceAddr frame env p fun a =>
+          emitLoadScalar (.int tagTy) a fun sv => k ⟨.int tagTy, sv⟩
+    | .unOp op e1 => compileValue frame env e1 fun ⟨_, v⟩ => emitUnOp op v k
     | .binOp op e1 e2 =>
-        compileValue env e1 fun ⟨_, v1⟩ =>
-          compileValue env e2 fun ⟨_, v2⟩ =>
+        compileValue frame env e1 fun ⟨_, v1⟩ =>
+          compileValue frame env e2 fun ⟨_, v2⟩ =>
             emitBinOp op v1 v2 k
-    | .cast op e1 => compileValue env e1 fun ⟨_, v⟩ => emitCast op v k
+    | .cast op e1 => compileValue frame env e1 fun ⟨_, v⟩ => emitCast op v k
     | .tuple [] => k ⟨.unit, .unit⟩
     | .tuple (_ :: _) => .hlt
+  termination_by structural e
 
-  /-- Compile an indirect `PlaceExpr` to its 64-bit address. -/
+  /-- Compile an indirect or stack-allocated `PlaceExpr` to its 64-bit address. -/
   def compilePlaceAddr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {locals : List STy}
-      (env : SEnv V locals) (p : PlaceExpr)
+      (frame : FrameCtx V) (env : SEnv V locals) (p : PlaceExpr)
       (k : Arg V i64 → LeanQbe.T.Expr V L rs) : LeanQbe.T.Expr V L rs :=
     match p with
-    | .local _ => .hlt
+    | .local id =>
+        match frame with
+        | some (fp, slots) =>
+            match lookupStackSlot slots id with
+            | some (off, _) =>
+                if off == 0 then k fp
+                else letOp2 (.add i64) fp (.imm (BitVec.ofNat 64 off)) k
+            | none => .hlt
+        | none => .hlt
     | .deref ptrExpr _ =>
-        compileValue env ptrExpr fun
+        compileValue frame env ptrExpr fun
           | ⟨.ptr, .ptr a⟩ => k a
           | _ => .hlt
     | .field base idx _ =>
-        compilePlaceAddr env base fun a =>
+        compilePlaceAddr frame env base fun a =>
           letOp2 (.add i64) a (.imm (BitVec.ofNat 64 idx)) k
-    | .index base idxExpr elemTy =>
-        compilePlaceAddr env base fun a =>
-          compileValue env idxExpr fun
+    | .index base idxExpr elemTy bound =>
+        compilePlaceAddr frame env base fun a =>
+          compileValue frame env idxExpr fun
             | ⟨.int it, .int idxArg⟩ =>
                 let stride := elemTy.elemStride TargetSpec.x64
                 if h64 : it.bits = 64 then
-                  letOp2 (.mul i64) (castArg (congrArg Ty.bits h64) idxArg)
-                    (.imm (BitVec.ofNat 64 stride)) fun off =>
-                    letOp2 (.add i64) a off k
+                  let idx64 := castArg (congrArg Ty.bits h64) idxArg
+                  emitIndexBound idx64 bound
+                    (letOp2 (.mul i64) idx64 (.imm (BitVec.ofNat 64 stride)) fun off =>
+                      letOp2 (.add i64) a off k)
                 else
                   letOp1 (.zext it.bits 64) idxArg fun idx64 =>
-                    letOp2 (.mul i64) idx64 (.imm (BitVec.ofNat 64 stride)) fun off =>
-                      letOp2 (.add i64) a off k
+                    emitIndexBound idx64 bound
+                      (letOp2 (.mul i64) idx64 (.imm (BitVec.ofNat 64 stride)) fun off =>
+                        letOp2 (.add i64) a off k)
             | _ => .hlt
+    | .downcast base tagTy _ payloadTy =>
+        let off := enumPayloadOffset TargetSpec.x64 tagTy payloadTy
+        compilePlaceAddr frame env base fun a =>
+          letOp2 (.add i64) a (.imm (BitVec.ofNat 64 off)) k
+  termination_by structural p
 
   /-- Compile a load from a `PlaceExpr`. -/
   def compilePlaceLoad {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {locals : List STy}
-      (env : SEnv V locals) (p : PlaceExpr)
+      (frame : FrameCtx V) (env : SEnv V locals) (p : PlaceExpr)
       (k : ((s : STy) × SVal V s) → LeanQbe.T.Expr V L rs) : LeanQbe.T.Expr V L rs :=
     match p with
     | .local id =>
-        match SEnv.get? env id with
-        | some v => k v
-        | none => .hlt
+        match frame with
+        | some (fp, slots) =>
+            match lookupStackSlot slots id with
+            | some (off, ty) =>
+                match STy.ofMrType ty with
+                | some s =>
+                    if off == 0 then emitLoadScalar s fp fun sv => k ⟨s, sv⟩
+                    else
+                      letOp2 (.add i64) fp (.imm (BitVec.ofNat 64 off)) fun a =>
+                        emitLoadScalar s a fun sv => k ⟨s, sv⟩
+                | none => .hlt
+            | none =>
+                match SEnv.get? env id with
+                | some v => k v
+                | none => .hlt
+        | none =>
+            match SEnv.get? env id with
+            | some v => k v
+            | none => .hlt
     | .deref ptrExpr ty =>
         match STy.ofMrType ty with
         | some s =>
-            compileValue env ptrExpr fun
+            compileValue frame env ptrExpr fun
               | ⟨.ptr, .ptr a⟩ => emitLoadScalar s a fun sv => k ⟨s, sv⟩
               | _ => .hlt
         | none => .hlt
     | .field base idx ty =>
         match STy.ofMrType ty with
         | some s =>
-            compilePlaceAddr env (.field base idx ty) fun a =>
-              emitLoadScalar s a fun sv => k ⟨s, sv⟩
+            compilePlaceAddr frame env base fun a =>
+              letOp2 (.add i64) a (.imm (BitVec.ofNat 64 idx)) fun fa =>
+                emitLoadScalar s fa fun sv => k ⟨s, sv⟩
         | none => .hlt
-    | .index base idxExpr elemTy =>
+    | .index base idxExpr elemTy bound =>
         match STy.ofMrType elemTy with
         | some s =>
-            compilePlaceAddr env (.index base idxExpr elemTy) fun a =>
-              emitLoadScalar s a fun sv => k ⟨s, sv⟩
+            compilePlaceAddr frame env base fun a =>
+              compileValue frame env idxExpr fun
+                | ⟨.int it, .int idxArg⟩ =>
+                    let stride := elemTy.elemStride TargetSpec.x64
+                    if h64 : it.bits = 64 then
+                      let idx64 := castArg (congrArg Ty.bits h64) idxArg
+                      emitIndexBound idx64 bound
+                        (letOp2 (.mul i64) idx64 (.imm (BitVec.ofNat 64 stride)) fun off =>
+                          letOp2 (.add i64) a off fun ea =>
+                            emitLoadScalar s ea fun sv => k ⟨s, sv⟩)
+                    else
+                      letOp1 (.zext it.bits 64) idxArg fun idx64 =>
+                        emitIndexBound idx64 bound
+                          (letOp2 (.mul i64) idx64 (.imm (BitVec.ofNat 64 stride)) fun off =>
+                            letOp2 (.add i64) a off fun ea =>
+                              emitLoadScalar s ea fun sv => k ⟨s, sv⟩)
+                | _ => .hlt
         | none => .hlt
+    | .downcast base tagTy _ payloadTy =>
+        match STy.ofMrType payloadTy with
+        | some s =>
+            let off := enumPayloadOffset TargetSpec.x64 tagTy payloadTy
+            compilePlaceAddr frame env base fun a =>
+              letOp2 (.add i64) a (.imm (BitVec.ofNat 64 off)) fun pa =>
+                emitLoadScalar s pa fun sv => k ⟨s, sv⟩
+        | none => .hlt
+  termination_by structural p
 end
 
 /-- Compile a list of `ValueExpr`s left-to-right, packing them to match `expectedTys`. -/
 def compileArgList {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {locals : List STy}
-    (env : SEnv V locals) :
+    (frame : FrameCtx V) (env : SEnv V locals) :
     (expectedTys : List STy) → List ValueExpr →
     (Tup (Arg V) (flatTysList expectedTys) → LeanQbe.T.Expr V L rs) →
     LeanQbe.T.Expr V L rs
   | [], [], k => k ()
   | s :: rest, e :: es, k =>
-      compileValue env e fun ⟨s', sv⟩ =>
+      compileValue frame env e fun ⟨s', sv⟩ =>
         if h : s' = s then
-          compileArgList env rest es fun tl =>
+          compileArgList frame env rest es fun tl =>
             k (tupAppend (h ▸ sv).toTup tl)
         else .hlt
   | _, _, _ => .hlt
@@ -517,22 +602,42 @@ def lookupSig (sigs : List CompiledSig) (name : FnName) : Option (List STy × ST
 
 /-- Compile a single MiniRust `Stmt` updating `SEnv` / `Mem 64`. -/
 def compileStmt {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {locals : List STy}
-    (env : SEnv V locals) (s : Stmt)
+    (frame : FrameCtx V) (env : SEnv V locals) (s : Stmt)
     (k : SEnv V locals → LeanQbe.T.Expr V L rs) : LeanQbe.T.Expr V L rs :=
   match s with
   | .nop => k env
   | .storageLive _ => k env
   | .storageDead _ => k env
   | .deinit _ => k env
+  | .setDiscriminant dst tagTy tagVal =>
+      compilePlaceAddr frame env dst fun a =>
+        .store (t := tagTy.toQbeTy) (.imm tagVal) a (k env)
   | .assign (.local id) rhs =>
-      compileValue env rhs fun ⟨ty, sv⟩ => k (SEnv.set env id ty sv)
+      match frame with
+      | some (fp, slots) =>
+          match lookupStackSlot slots id with
+          | some (off, ty) =>
+              match STy.ofMrType ty with
+              | none => .hlt
+              | some expected =>
+                  compileValue frame env rhs fun ⟨actual, sv⟩ =>
+                    if h : actual = expected then
+                      if off == 0 then emitStoreScalar (h ▸ sv) fp (k env)
+                      else
+                        letOp2 (.add i64) fp (.imm (BitVec.ofNat 64 off)) fun a =>
+                          emitStoreScalar (h ▸ sv) a (k env)
+                    else .hlt
+          | none =>
+              compileValue frame env rhs fun ⟨ty, sv⟩ => k (SEnv.set env id ty sv)
+      | none =>
+          compileValue frame env rhs fun ⟨ty, sv⟩ => k (SEnv.set env id ty sv)
   | .assign (.deref ptrExpr ty) rhs =>
       match STy.ofMrType ty with
       | none => .hlt
       | some expected =>
-          compileValue env rhs fun ⟨actual, sv⟩ =>
+          compileValue frame env rhs fun ⟨actual, sv⟩ =>
             if h : actual = expected then
-              compileValue env ptrExpr fun
+              compileValue frame env ptrExpr fun
                 | ⟨.ptr, .ptr a⟩ => emitStoreScalar (h ▸ sv) a (k env)
                 | _ => .hlt
             else .hlt
@@ -540,18 +645,27 @@ def compileStmt {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {locals 
       match STy.ofMrType ty with
       | none => .hlt
       | some expected =>
-          compileValue env rhs fun ⟨actual, sv⟩ =>
+          compileValue frame env rhs fun ⟨actual, sv⟩ =>
             if h : actual = expected then
-              compilePlaceAddr env (.field base idx ty) fun a =>
+              compilePlaceAddr frame env (.field base idx ty) fun a =>
                 emitStoreScalar (h ▸ sv) a (k env)
             else .hlt
-  | .assign (.index base idxExpr elemTy) rhs =>
+  | .assign (.index base idxExpr elemTy bound) rhs =>
       match STy.ofMrType elemTy with
       | none => .hlt
       | some expected =>
-          compileValue env rhs fun ⟨actual, sv⟩ =>
+          compileValue frame env rhs fun ⟨actual, sv⟩ =>
             if h : actual = expected then
-              compilePlaceAddr env (.index base idxExpr elemTy) fun a =>
+              compilePlaceAddr frame env (.index base idxExpr elemTy bound) fun a =>
+                emitStoreScalar (h ▸ sv) a (k env)
+            else .hlt
+  | .assign (.downcast base tagTy variant payloadTy) rhs =>
+      match STy.ofMrType payloadTy with
+      | none => .hlt
+      | some expected =>
+          compileValue frame env rhs fun ⟨actual, sv⟩ =>
+            if h : actual = expected then
+              compilePlaceAddr frame env (.downcast base tagTy variant payloadTy) fun a =>
                 emitStoreScalar (h ▸ sv) a (k env)
             else .hlt
 
@@ -570,13 +684,13 @@ def compileSwitchTargets {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
 def compileTerm {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     {locals : List STy} {numBlocks : Nat}
     (sigs : List CompiledSig) (retTy : STy) (hret : retTy.flatTys = rs)
-    (retLocal : LocalId)
+    (retLocal : LocalId) (frame : FrameCtx V)
     (Js : Tup L (List.replicate numBlocks (flatTysList locals)))
     (env : SEnv V locals) (t : Terminator) : LeanQbe.T.Expr V L rs :=
   match t with
   | .goto target => jumpBlock Js target env
   | .switchInt discr it targets otherwise =>
-      compileValue env discr fun
+      compileValue frame env discr fun
         | ⟨.int it', .int d⟩ =>
             if h : it' = it then
               compileSwitchTargets Js env it (h ▸ d) targets otherwise
@@ -586,18 +700,40 @@ def compileTerm {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
       match lookupSig sigs callee with
       | none => .hlt
       | some (paramTys, calleeRetTy) =>
-          compileArgList env paramTys argExprs fun argTup =>
+          compileArgList frame env paramTys argExprs fun argTup =>
             .call callee (as := flatTysList paramTys) (bs := calleeRetTy.flatTys) argTup
               fun resTup =>
                 let sv := SVal.ofTup calleeRetTy resTup
                 jumpBlock Js nextBb (SEnv.set env dest calleeRetTy sv)
   | .ret =>
-      match SEnv.get? env retLocal with
-      | some ⟨s, sv⟩ =>
-          if h : s = retTy then
-            .ret (hret ▸ (h ▸ sv).toTup)
-          else .hlt
-      | none => .hlt
+      match frame with
+      | some (fp, slots) =>
+          match lookupStackSlot slots retLocal with
+          | some (off, ty) =>
+              match STy.ofMrType ty with
+              | some s =>
+                  if h : s = retTy then
+                    if off == 0 then
+                      emitLoadScalar s fp fun sv => .ret (hret ▸ (h ▸ sv).toTup)
+                    else
+                      letOp2 (.add i64) fp (.imm (BitVec.ofNat 64 off)) fun a =>
+                        emitLoadScalar s a fun sv => .ret (hret ▸ (h ▸ sv).toTup)
+                  else .hlt
+              | none => .hlt
+          | none =>
+              match SEnv.get? env retLocal with
+              | some ⟨s, sv⟩ =>
+                  if h : s = retTy then
+                    .ret (hret ▸ (h ▸ sv).toTup)
+                  else .hlt
+              | none => .hlt
+      | none =>
+          match SEnv.get? env retLocal with
+          | some ⟨s, sv⟩ =>
+              if h : s = retTy then
+                .ret (hret ▸ (h ▸ sv).toTup)
+              else .hlt
+          | none => .hlt
   | .abort => .exit mrAbortSym (as := []) ()
   | .unreachable => .hlt
 
@@ -605,19 +741,19 @@ def compileTerm {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
 def compileBlockFrom {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     {locals : List STy} {numBlocks : Nat}
     (sigs : List CompiledSig) (retTy : STy) (hret : retTy.flatTys = rs)
-    (retLocal : LocalId)
+    (retLocal : LocalId) (frame : FrameCtx V)
     (Js : Tup L (List.replicate numBlocks (flatTysList locals)))
     (env : SEnv V locals) : List Stmt → Terminator → LeanQbe.T.Expr V L rs
-  | [], term => compileTerm sigs retTy hret retLocal Js env term
+  | [], term => compileTerm sigs retTy hret retLocal frame Js env term
   | s :: rest, term =>
-      compileStmt env s fun env' =>
-        compileBlockFrom sigs retTy hret retLocal Js env' rest term
+      compileStmt frame env s fun env' =>
+        compileBlockFrom sigs retTy hret retLocal frame Js env' rest term
 
 /-- Compile a list of `BasicBlock`s into `LeanQbe.T.Blocks`. -/
 def compileBlocks {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     {locals : List STy} {numBlocks : Nat}
     (sigs : List CompiledSig) (retTy : STy) (hret : retTy.flatTys = rs)
-    (retLocal : LocalId)
+    (retLocal : LocalId) (frame : FrameCtx V)
     (Js : Tup L (List.replicate numBlocks (flatTysList locals))) :
     (blks : List BasicBlock) →
     LeanQbe.T.Blocks V L rs (List.replicate blks.length (flatTysList locals))
@@ -626,16 +762,28 @@ def compileBlocks {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
       .cons
         (fun xs =>
           let env := SEnv.unpack locals xs
-          compileBlockFrom sigs retTy hret retLocal Js env blk.stmts blk.term)
-        (compileBlocks sigs retTy hret retLocal Js rest)
+          compileBlockFrom sigs retTy hret retLocal frame Js env blk.stmts blk.term)
+        (compileBlocks sigs retTy hret retLocal frame Js rest)
 
-/-- Parsed metadata for a compiled core 64-bit MiniRust function. -/
+/-- Parsed metadata for a compiled core 64-bit MiniRust function (supporting both register-only
+functions and stack-frame functions with `&mut local` and aggregates). -/
 structure ParsedFunc where
   func : MrFunc
   localTys : List STy
   argTys : List STy
   retTy : STy
+  frameSlots : List StackSlot := []
+  frameSize : Nat := 0
   deriving Repr
+
+/-- Whether `pf` requires a caller/ABI stack-frame buffer pointer parameter. -/
+@[reducible] def ParsedFunc.hasFrame (pf : ParsedFunc) : Bool :=
+  !pf.frameSlots.isEmpty
+
+/-- QBE parameter types of `pf`: `flatTysList pf.argTys`, plus a trailing `i64` frame pointer
+when `pf.hasFrame = true`. -/
+@[reducible] def ParsedFunc.qbeArgTys (pf : ParsedFunc) : List Ty :=
+  if pf.hasFrame then flatTysList pf.argTys ++ [i64] else flatTysList pf.argTys
 
 /-- Look up the `STy` of each argument local ID in `localTys`. -/
 def lookupArgTys (localTys : List STy) : List LocalId → Option (List STy)
@@ -644,29 +792,46 @@ def lookupArgTys (localTys : List STy) : List LocalId → Option (List STy)
       (localTys[id]?).bind fun s =>
         (lookupArgTys localTys ids).map (s :: ·)
 
-/-- Parse and validate a `MrFunc` into the core 64-bit scalar subset. -/
+/-- Parse and validate a `MrFunc` into the core 64-bit subset (with optional stack frame). -/
 def parseFunc (f : MrFunc) : Option ParsedFunc :=
-  (parseScalarTys f.locals).bind fun localTys =>
-    (localTys[f.retLocal]?).bind fun retTy =>
-      (lookupArgTys localTys f.args).bind fun argTys =>
-        if f.start < f.blocks.length then
-          some ⟨f, localTys, argTys, retTy⟩
-        else none
+  (computeFrameLayout TargetSpec.x64 f).bind fun fl =>
+    (parseLocalTysGo f.stackLocals 0 f.locals).bind fun localTys =>
+      (f.locals[f.retLocal]?).bind fun retMrTy =>
+        (STy.ofMrType retMrTy).bind fun retTy =>
+          (lookupArgTys localTys f.args).bind fun argTys =>
+            if f.start < f.blocks.length &&
+                LeanQbe.T.listNodup f.stackLocals &&
+                f.args.all (fun id => !f.stackLocals.contains id) then
+              some ⟨f, localTys, argTys, retTy, fl.slots, fl.totalSize⟩
+            else none
 
 /-- Compile a `ParsedFunc` into a closed `LeanQbe.T.Func`. -/
 def compileParsedBody (sigs : List CompiledSig) (pf : ParsedFunc) :
-    LeanQbe.T.Func (flatTysList pf.argTys) pf.retTy.flatTys :=
+    LeanQbe.T.Func pf.qbeArgTys pf.retTy.flatTys :=
   fun V _L xs =>
-    let argVals := SEnv.unpackArgs pf.argTys xs
-    let initEnv : SEnv V pf.localTys := SEnv.initFromArgs pf.func.args argVals
-    .group (sig := List.replicate pf.func.blocks.length (flatTysList pf.localTys))
-      (fun Js => compileBlocks sigs pf.retTy rfl pf.func.retLocal Js pf.func.blocks)
-      (fun Js => jumpBlock Js pf.func.start initEnv)
+    if h : pf.hasFrame = true then
+      let xs' : Tup V (flatTysList pf.argTys ++ [i64]) := by
+        simpa [ParsedFunc.qbeArgTys, h] using xs
+      let (regXs, (fp, ())) := tupSplit (flatTysList pf.argTys) xs'
+      let frame : FrameCtx V := some (.var fp, pf.frameSlots)
+      let argVals := SEnv.unpackArgs pf.argTys regXs
+      let initEnv : SEnv V pf.localTys := SEnv.initFromArgs pf.func.args argVals
+      .group (sig := List.replicate pf.func.blocks.length (flatTysList pf.localTys))
+        (fun Js => compileBlocks sigs pf.retTy rfl pf.func.retLocal frame Js pf.func.blocks)
+        (fun Js => jumpBlock Js pf.func.start initEnv)
+    else
+      let regXs : Tup V (flatTysList pf.argTys) := by
+        simpa [ParsedFunc.qbeArgTys, h] using xs
+      let argVals := SEnv.unpackArgs pf.argTys regXs
+      let initEnv : SEnv V pf.localTys := SEnv.initFromArgs pf.func.args argVals
+      .group (sig := List.replicate pf.func.blocks.length (flatTysList pf.localTys))
+        (fun Js => compileBlocks sigs pf.retTy rfl pf.func.retLocal none Js pf.func.blocks)
+        (fun Js => jumpBlock Js pf.func.start initEnv)
 
 /-- Compile a `ParsedFunc` into a named `LeanQbe.T.Fn`. -/
 def compileParsedFn (sigs : List CompiledSig) (pf : ParsedFunc) : LeanQbe.T.Fn where
   name := pf.func.name
-  as := flatTysList pf.argTys
+  as := pf.qbeArgTys
   rs := pf.retTy.flatTys
   body := compileParsedBody sigs pf
 
@@ -680,7 +845,7 @@ def compileFuncsGo (sigs : List CompiledSig) : List MrFunc → Option (List Lean
   | f :: rest =>
       (parseFunc f).bind fun pf =>
         let fn := compileParsedFn sigs pf
-        let sigs' := (f.name, pf.argTys, pf.retTy) :: sigs
+        let sigs' := if pf.hasFrame then sigs else (f.name, pf.argTys, pf.retTy) :: sigs
         (compileFuncsGo sigs' rest).map (fn :: ·)
 
 /-- Compile an acyclic callees-first `MrProgram` into `Option LeanQbe.T.Module`. -/

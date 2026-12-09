@@ -417,16 +417,48 @@ private theorem emitCast_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → T
     · exact letOp1_wf _ ‹_› fun _ _ =>
         hk _ (fun _ hx => List.mem_cons_of_mem _ hx) _ _ _ (.int (.var (List.mem_cons_self ..)))
 
+/-- PHOAS well-formedness relation on two `FrameCtx`s under `G`. -/
+inductive FrameCtxRel {V₁ V₂ : Ty → Type} (G : Ctx V₁ V₂) : FrameCtx V₁ → FrameCtx V₂ → Prop
+  | none : FrameCtxRel G none none
+  | some {fp₁ fp₂ : Arg _ LeanQbe.T.i64} {slots : List StackSlot} :
+      ArgRel G LeanQbe.T.i64 fp₁ fp₂ → FrameCtxRel G (some (fp₁, slots)) (some (fp₂, slots))
+
+theorem FrameCtxRel.mono {V₁ V₂ : Ty → Type} {G G' : Ctx V₁ V₂}
+    (hsub : ∀ x, x ∈ G → x ∈ G') {f₁ : FrameCtx V₁} {f₂ : FrameCtx V₂}
+    (h : FrameCtxRel G f₁ f₂) : FrameCtxRel G' f₁ f₂ := by
+  cases h with
+  | none => exact .none
+  | some hfp => exact .some (argRel_mono hsub hfp)
+
+private theorem emitIndexBound_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
+    {a₁ : Arg V₁ LeanQbe.T.i64} {a₂ : Arg V₂ LeanQbe.T.i64} (ha : ArgRel G LeanQbe.T.i64 a₁ a₂)
+    (bound : Option Nat) {k₁ : Expr V₁ L₁ rs} {k₂ : Expr V₂ L₂ rs}
+    (hk : ∀ G', (∀ x, x ∈ G → x ∈ G') → Wf G' D k₁ k₂) :
+    Wf G D (emitIndexBound a₁ bound k₁) (emitIndexBound a₂ bound k₂) := by
+  cases bound with
+  | none => exact hk G (fun _ hx => hx)
+  | some n =>
+      dsimp only [emitIndexBound]
+      split
+      · exact letOp2_wf (.cmp .ult LeanQbe.T.i64) ha (ArgRel.imm (t := LeanQbe.T.i64) _)
+          fun v₁ v₂ =>
+          .jnz (ArgRel.var (v₁ := v₁) (v₂ := v₂) (List.mem_cons_self ..))
+            (hk _ (fun _ hx => List.mem_cons_of_mem _ hx))
+            .hlt
+      · exact hk G (fun _ hx => hx)
+
 mutual
   private theorem compileValue_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
       {locals : List STy} {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
+      {f₁ : FrameCtx V₁} {f₂ : FrameCtx V₂} (hf : FrameCtxRel G f₁ f₂)
       {e₁ : SEnv V₁ locals} {e₂ : SEnv V₂ locals} (he : SEnv.rel G e₁ e₂)
       (val : ValueExpr)
       {k₁ : ((s : STy) × SVal V₁ s) → Expr V₁ L₁ rs}
       {k₂ : ((s : STy) × SVal V₂ s) → Expr V₂ L₂ rs}
       (hk : ∀ G', (∀ x, x ∈ G → x ∈ G') → ∀ s' r₁ r₂, SVal.rel G' r₁ r₂ →
         Wf G' D (k₁ ⟨s', r₁⟩) (k₂ ⟨s', r₂⟩)) :
-      Wf G D (compileValue e₁ val k₁) (compileValue e₂ val k₂) := by
+      Wf G D (compileValue f₁ e₁ val k₁) (compileValue f₂ e₂ val k₂) := by
     cases val with
     | constInt it v =>
         rw [compileValue, compileValue]
@@ -436,25 +468,31 @@ mutual
         exact hk G (fun _ hx => hx) _ _ _ (.bool (ArgRel.imm (t := .bool) b))
     | load p =>
         rw [compileValue, compileValue]
-        exact compilePlaceLoad_wf he p hk
+        exact compilePlaceLoad_wf hf he p hk
     | addrOf p =>
         rw [compileValue, compileValue]
-        exact compilePlaceAddr_wf he p fun G' hsub a₁ a₂ ha =>
+        exact compilePlaceAddr_wf hf he p fun G' hsub a₁ a₂ ha =>
           hk G' hsub _ _ _ (.ptr ha)
+    | readDiscriminant p tagTy =>
+        rw [compileValue, compileValue]
+        exact compilePlaceAddr_wf hf he p fun G' hsub a₁ a₂ ha =>
+          emitLoadScalar_wf (.int tagTy) ha fun G'' hsub' u₁ u₂ hu =>
+            hk G'' (fun _ hx => hsub' _ (hsub _ hx)) (.int tagTy) u₁ u₂ hu
     | unOp op e =>
         rw [compileValue, compileValue]
-        exact compileValue_wf he e fun G' hsub s' r₁ r₂ hr =>
+        exact compileValue_wf hf he e fun G' hsub s' r₁ r₂ hr =>
           emitUnOp_wf op hr fun G'' hsub' s'' u₁ u₂ hu =>
             hk G'' (fun _ hx => hsub' _ (hsub _ hx)) s'' u₁ u₂ hu
     | binOp op ea eb =>
         rw [compileValue, compileValue]
-        exact compileValue_wf he ea fun G1 hsub1 s1 r1 r2 hr1 =>
-          compileValue_wf (SEnv.rel_mono hsub1 he) eb fun G2 hsub2 s2 w1 w2 hw2 =>
+        exact compileValue_wf hf he ea fun G1 hsub1 s1 r1 r2 hr1 =>
+          compileValue_wf (hf.mono hsub1) (SEnv.rel_mono hsub1 he) eb
+            fun G2 hsub2 s2 w1 w2 hw2 =>
             emitBinOp_wf op (SVal.rel_mono hsub2 hr1) hw2 fun G3 hsub3 s3 u1 u2 hu =>
               hk G3 (fun _ hx => hsub3 _ (hsub2 _ (hsub1 _ hx))) s3 u1 u2 hu
     | cast op e =>
         rw [compileValue, compileValue]
-        exact compileValue_wf he e fun G' hsub s' r₁ r₂ hr =>
+        exact compileValue_wf hf he e fun G' hsub s' r₁ r₂ hr =>
           emitCast_wf op hr fun G'' hsub' s'' u₁ u₂ hu =>
             hk G'' (fun _ hx => hsub' _ (hsub _ hx)) s'' u₁ u₂ hu
     | tuple es =>
@@ -468,99 +506,154 @@ mutual
 
   private theorem compilePlaceAddr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
       {locals : List STy} {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
+      {f₁ : FrameCtx V₁} {f₂ : FrameCtx V₂} (hf : FrameCtxRel G f₁ f₂)
       {e₁ : SEnv V₁ locals} {e₂ : SEnv V₂ locals} (he : SEnv.rel G e₁ e₂)
       (p : PlaceExpr)
       {k₁ : Arg V₁ LeanQbe.T.i64 → Expr V₁ L₁ rs}
       {k₂ : Arg V₂ LeanQbe.T.i64 → Expr V₂ L₂ rs}
       (hk : ∀ G', (∀ x, x ∈ G → x ∈ G') → ∀ a₁ a₂, ArgRel G' LeanQbe.T.i64 a₁ a₂ →
         Wf G' D (k₁ a₁) (k₂ a₂)) :
-      Wf G D (compilePlaceAddr e₁ p k₁) (compilePlaceAddr e₂ p k₂) := by
+      Wf G D (compilePlaceAddr f₁ e₁ p k₁) (compilePlaceAddr f₂ e₂ p k₂) := by
     cases p with
-    | «local» _ =>
-        rw [compilePlaceAddr, compilePlaceAddr]
-        exact .hlt
+    | «local» id =>
+        cases hf with
+        | none => rw [compilePlaceAddr, compilePlaceAddr]; exact .hlt
+        | some hfp =>
+            rw [compilePlaceAddr, compilePlaceAddr]
+            cases lookupStackSlot _ id with
+            | none => exact .hlt
+            | some entry =>
+                rcases entry with ⟨off, _⟩
+                dsimp only
+                split
+                · exact hk G (fun _ hx => hx) _ _ hfp
+                · exact letOp2_wf (.add LeanQbe.T.i64) hfp (ArgRel.imm (t := LeanQbe.T.i64) _)
+                    fun r₁ r₂ =>
+                      hk _ (fun _ hx => List.mem_cons_of_mem _ hx) _ _
+                        (ArgRel.var (v₁ := r₁) (v₂ := r₂) (List.mem_cons_self ..))
     | deref ptrExpr _ =>
         rw [compilePlaceAddr, compilePlaceAddr]
-        exact compileValue_wf he ptrExpr fun G' hsub s' r₁ r₂ hr => by
+        exact compileValue_wf hf he ptrExpr fun G' hsub s' r₁ r₂ hr => by
           cases hr with
           | ptr ha => exact hk G' hsub _ _ ha
           | _ => exact .hlt
     | field base idx _ =>
         rw [compilePlaceAddr, compilePlaceAddr]
-        exact compilePlaceAddr_wf he base fun G' hsub a₁ a₂ ha =>
+        exact compilePlaceAddr_wf hf he base fun G' hsub a₁ a₂ ha =>
           letOp2_wf _ ha (.imm _) fun _ _ =>
             hk _ (fun _ hx => List.mem_cons_of_mem _ (hsub _ hx)) _ _ (.var (List.mem_cons_self ..))
-    | index base idxExpr elemTy =>
+    | index base idxExpr elemTy bound =>
         rw [compilePlaceAddr, compilePlaceAddr]
-        exact compilePlaceAddr_wf he base fun G1 hsub1 a₁ a₂ ha =>
-          compileValue_wf (SEnv.rel_mono hsub1 he) idxExpr fun G2 hsub2 s' r₁ r₂ hr => by
+        exact compilePlaceAddr_wf hf he base fun G1 hsub1 a₁ a₂ ha =>
+          compileValue_wf (hf.mono hsub1) (SEnv.rel_mono hsub1 he) idxExpr
+            fun G2 hsub2 s' r₁ r₂ hr => by
             cases hr with
             | int hidx =>
                 simp only
                 split
                 · next h64 =>
-                    exact letOp2_wf (.mul LeanQbe.T.i64)
-                      (argRel_castArg (congrArg Ty.bits h64) hidx)
-                      (ArgRel.imm (t := LeanQbe.T.i64) _)
-                      fun o₁ o₂ =>
-                        letOp2_wf (.add LeanQbe.T.i64)
-                          (argRel_mono (fun _ hx => List.mem_cons_of_mem _ (hsub2 _ hx)) ha)
-                          (ArgRel.var (v₁ := o₁) (v₂ := o₂) (List.mem_cons_self ..)) fun ea₁ ea₂ =>
-                            hk _
+                    exact emitIndexBound_wf (argRel_castArg (congrArg Ty.bits h64) hidx) bound
+                      fun G3 hsub3 =>
+                        letOp2_wf (.mul LeanQbe.T.i64)
+                          (argRel_mono hsub3 (argRel_castArg (congrArg Ty.bits h64) hidx))
+                          (ArgRel.imm (t := LeanQbe.T.i64) _)
+                          fun o₁ o₂ =>
+                            letOp2_wf (.add LeanQbe.T.i64)
+                              (argRel_mono
+                                (fun _ hx => List.mem_cons_of_mem _ (hsub3 _ (hsub2 _ hx))) ha)
+                              (ArgRel.var (v₁ := o₁) (v₂ := o₂) (List.mem_cons_self ..))
+                              fun ea₁ ea₂ =>
+                                hk _
+                                  (fun _ hx =>
+                                    List.mem_cons_of_mem _
+                                      (List.mem_cons_of_mem _
+                                        (hsub3 _ (hsub2 _ (hsub1 _ hx)))))
+                                  _ _ (ArgRel.var (v₁ := ea₁) (v₂ := ea₂) (List.mem_cons_self ..))
+                · exact letOp1_wf (.zext _ 64) hidx fun i₁ i₂ =>
+                    emitIndexBound_wf
+                      (ArgRel.var (v₁ := i₁) (v₂ := i₂) (List.mem_cons_self ..)) bound
+                      fun G3 hsub3 =>
+                        letOp2_wf (.mul LeanQbe.T.i64)
+                          (argRel_mono hsub3
+                            (ArgRel.var (v₁ := i₁) (v₂ := i₂) (List.mem_cons_self ..)))
+                          (ArgRel.imm (t := LeanQbe.T.i64) _) fun o₁ o₂ =>
+                          letOp2_wf (.add LeanQbe.T.i64)
+                            (argRel_mono
                               (fun _ hx =>
                                 List.mem_cons_of_mem _
-                                  (List.mem_cons_of_mem _ (hsub2 _ (hsub1 _ hx))))
-                              _ _ (ArgRel.var (v₁ := ea₁) (v₂ := ea₂) (List.mem_cons_self ..))
-                · exact letOp1_wf (.zext _ 64) hidx fun i₁ i₂ =>
-                    letOp2_wf (.mul LeanQbe.T.i64)
-                      (ArgRel.var (v₁ := i₁) (v₂ := i₂) (List.mem_cons_self ..))
-                      (ArgRel.imm (t := LeanQbe.T.i64) _) fun o₁ o₂ =>
-                      letOp2_wf (.add LeanQbe.T.i64)
-                        (argRel_mono
-                          (fun _ hx => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (hsub2 _ hx)))
-                          ha)
-                        (ArgRel.var (v₁ := o₁) (v₂ := o₂) (List.mem_cons_self ..)) fun ea₁ ea₂ =>
-                          hk _
-                            (fun _ hx =>
-                              List.mem_cons_of_mem _
-                                (List.mem_cons_of_mem _
-                                  (List.mem_cons_of_mem _ (hsub2 _ (hsub1 _ hx)))))
-                            _ _ (ArgRel.var (v₁ := ea₁) (v₂ := ea₂) (List.mem_cons_self ..))
+                                  (hsub3 _ (List.mem_cons_of_mem _ (hsub2 _ hx)))) ha)
+                            (ArgRel.var (v₁ := o₁) (v₂ := o₂) (List.mem_cons_self ..))
+                            fun ea₁ ea₂ =>
+                              hk _
+                                (fun _ hx =>
+                                  List.mem_cons_of_mem _
+                                    (List.mem_cons_of_mem _
+                                      (hsub3 _
+                                        (List.mem_cons_of_mem _ (hsub2 _ (hsub1 _ hx))))))
+                                _ _ (ArgRel.var (v₁ := ea₁) (v₂ := ea₂) (List.mem_cons_self ..))
             | _ => exact .hlt
+    | downcast base tagTy _ payloadTy =>
+        rw [compilePlaceAddr, compilePlaceAddr]
+        exact compilePlaceAddr_wf hf he base fun G' hsub a₁ a₂ ha =>
+          letOp2_wf (.add LeanQbe.T.i64) ha (ArgRel.imm (t := LeanQbe.T.i64) _) fun r₁ r₂ =>
+            hk _ (fun _ hx => List.mem_cons_of_mem _ (hsub _ hx)) _ _
+              (ArgRel.var (v₁ := r₁) (v₂ := r₂) (List.mem_cons_self ..))
 
   private theorem compilePlaceLoad_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
       {locals : List STy} {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
+      {f₁ : FrameCtx V₁} {f₂ : FrameCtx V₂} (hf : FrameCtxRel G f₁ f₂)
       {e₁ : SEnv V₁ locals} {e₂ : SEnv V₂ locals} (he : SEnv.rel G e₁ e₂)
       (p : PlaceExpr)
       {k₁ : ((s : STy) × SVal V₁ s) → Expr V₁ L₁ rs}
       {k₂ : ((s : STy) × SVal V₂ s) → Expr V₂ L₂ rs}
       (hk : ∀ G', (∀ x, x ∈ G → x ∈ G') → ∀ s' r₁ r₂, SVal.rel G' r₁ r₂ →
         Wf G' D (k₁ ⟨s', r₁⟩) (k₂ ⟨s', r₂⟩)) :
-      Wf G D (compilePlaceLoad e₁ p k₁) (compilePlaceLoad e₂ p k₂) := by
+      Wf G D (compilePlaceLoad f₁ e₁ p k₁) (compilePlaceLoad f₂ e₂ p k₂) := by
     cases p with
     | «local» id =>
-        rw [compilePlaceLoad, compilePlaceLoad]
-        have hg := SEnv.rel_get? id he
-        cases h1 : SEnv.get? e₁ id with
-        | none =>
-            cases h2 : SEnv.get? e₂ id with
-            | none => exact .hlt
-            | some _ => rw [h1, h2] at hg; exact hg.elim
-        | some v1 =>
-            cases h2 : SEnv.get? e₂ id with
-            | none => rw [h1, h2] at hg; exact hg.elim
-            | some v2 =>
-                rcases v1 with ⟨s1, r1⟩
-                rcases v2 with ⟨s2, r2⟩
-                rw [h1, h2] at hg
-                obtain ⟨rfl, hr⟩ := hg
-                exact hk G (fun _ hx => hx) _ _ _ hr
+        have hreg : Wf G D
+            (match SEnv.get? e₁ id with | some v => k₁ v | none => .hlt)
+            (match SEnv.get? e₂ id with | some v => k₂ v | none => .hlt) := by
+          have hg := SEnv.rel_get? id he
+          cases h1 : SEnv.get? e₁ id with
+          | none =>
+              cases h2 : SEnv.get? e₂ id with
+              | none => exact .hlt
+              | some _ => rw [h1, h2] at hg; exact hg.elim
+          | some v1 =>
+              cases h2 : SEnv.get? e₂ id with
+              | none => rw [h1, h2] at hg; exact hg.elim
+              | some v2 =>
+                  rcases v1 with ⟨s1, r1⟩; rcases v2 with ⟨s2, r2⟩
+                  rw [h1, h2] at hg; obtain ⟨rfl, hr⟩ := hg
+                  exact hk G (fun _ hx => hx) _ _ _ hr
+        cases hf with
+        | none => rw [compilePlaceLoad, compilePlaceLoad]; exact hreg
+        | some hfp =>
+            rw [compilePlaceLoad, compilePlaceLoad]
+            cases lookupStackSlot _ id with
+            | none => exact hreg
+            | some entry =>
+                rcases entry with ⟨off, ty⟩
+                dsimp only
+                cases STy.ofMrType ty with
+                | none => exact .hlt
+                | some s =>
+                    dsimp only
+                    split
+                    · exact emitLoadScalar_wf s hfp fun G' hsub u₁ u₂ hu => hk G' hsub s u₁ u₂ hu
+                    · exact letOp2_wf (.add LeanQbe.T.i64) hfp (ArgRel.imm (t := LeanQbe.T.i64) _)
+                        fun a₁ a₂ =>
+                          emitLoadScalar_wf s
+                            (ArgRel.var (v₁ := a₁) (v₂ := a₂) (List.mem_cons_self ..))
+                            fun G' hsub u₁ u₂ hu =>
+                              hk G' (fun _ hx => hsub _ (List.mem_cons_of_mem _ hx)) s u₁ u₂ hu
     | deref ptrExpr ty =>
         rw [compilePlaceLoad, compilePlaceLoad]
         cases STy.ofMrType ty with
         | none => exact .hlt
         | some s =>
-            exact compileValue_wf he ptrExpr fun G' hsub s' r₁ r₂ hr => by
+            exact compileValue_wf hf he ptrExpr fun G' hsub s' r₁ r₂ hr => by
               cases hr with
               | ptr ha =>
                   exact emitLoadScalar_wf s ha fun G'' hsub' u₁ u₂ hu =>
@@ -571,66 +664,115 @@ mutual
         cases STy.ofMrType ty with
         | none => exact .hlt
         | some s =>
-            exact compilePlaceAddr_wf he (.field base idx ty) fun G' hsub a₁ a₂ ha =>
+            exact compilePlaceAddr_wf hf he (.field base idx ty) fun G' hsub a₁ a₂ ha =>
               emitLoadScalar_wf s ha fun G'' hsub' u₁ u₂ hu =>
                 hk G'' (fun _ hx => hsub' _ (hsub _ hx)) s u₁ u₂ hu
-    | index base idxExpr elemTy =>
+    | index base idxExpr elemTy bound =>
         rw [compilePlaceLoad, compilePlaceLoad]
         cases STy.ofMrType elemTy with
         | none => exact .hlt
         | some s =>
-            exact compilePlaceAddr_wf he (.index base idxExpr elemTy) fun G' hsub a₁ a₂ ha =>
+            exact compilePlaceAddr_wf hf he (.index base idxExpr elemTy bound)
+              fun G' hsub a₁ a₂ ha =>
               emitLoadScalar_wf s ha fun G'' hsub' u₁ u₂ hu =>
                 hk G'' (fun _ hx => hsub' _ (hsub _ hx)) s u₁ u₂ hu
+    | downcast base tagTy variant payloadTy =>
+        rw [compilePlaceLoad, compilePlaceLoad]
+        cases STy.ofMrType payloadTy with
+        | none => exact .hlt
+        | some s =>
+            exact compilePlaceAddr_wf hf he (.downcast base tagTy variant payloadTy)
+              fun G' hsub a₁ a₂ ha =>
+                emitLoadScalar_wf s ha fun G'' hsub' u₁ u₂ hu =>
+                  hk G'' (fun _ hx => hsub' _ (hsub _ hx)) s u₁ u₂ hu
 end
 
 private theorem compileArgList_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {locals : List STy} {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
+    {f₁ : FrameCtx V₁} {f₂ : FrameCtx V₂} (hf : FrameCtxRel G f₁ f₂)
     {e₁ : SEnv V₁ locals} {e₂ : SEnv V₂ locals} (he : SEnv.rel G e₁ e₂) :
     ∀ (expectedTys : List STy) (es : List ValueExpr)
       {k₁ : Tup (Arg V₁) (flatTysList expectedTys) → Expr V₁ L₁ rs}
       {k₂ : Tup (Arg V₂) (flatTysList expectedTys) → Expr V₂ L₂ rs},
       (∀ G', (∀ x, x ∈ G → x ∈ G') → ∀ a₁ a₂, TRel (ArgRel G') a₁ a₂ → Wf G' D (k₁ a₁) (k₂ a₂)) →
-      Wf G D (compileArgList e₁ expectedTys es k₁) (compileArgList e₂ expectedTys es k₂)
+      Wf G D (compileArgList f₁ e₁ expectedTys es k₁) (compileArgList f₂ e₂ expectedTys es k₂)
   | [], [], _, _, hk => hk G (fun _ hx => hx) () () .nil
   | s :: rest, e :: es, _, _, hk =>
-      compileValue_wf he e fun G1 hsub1 s' r₁ r₂ hr => by
+      compileValue_wf hf he e fun G1 hsub1 s' r₁ r₂ hr => by
         dsimp only [compileArgList]
         split
         · next heq =>
             subst heq
-            exact compileArgList_wf (SEnv.rel_mono hsub1 he) rest es fun G2 hsub2 t₁ t₂ ht =>
-              hk G2 (fun _ hx => hsub2 _ (hsub1 _ hx)) _ _
-                (tupAppend_trel (SVal.rel_toTup (SVal.rel_mono hsub2 hr)) ht)
+            exact compileArgList_wf (hf.mono hsub1) (SEnv.rel_mono hsub1 he) rest es
+              fun G2 hsub2 t₁ t₂ ht =>
+                hk G2 (fun _ hx => hsub2 _ (hsub1 _ hx)) _ _
+                  (tupAppend_trel (SVal.rel_toTup (SVal.rel_mono hsub2 hr)) ht)
         · exact .hlt
   | [], _ :: _, _, _, _ => .hlt
   | _ :: _, [], _, _, _ => .hlt
 
 private theorem compileStmt_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {locals : List STy} {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
+    {f₁ : FrameCtx V₁} {f₂ : FrameCtx V₂} (hf : FrameCtxRel G f₁ f₂)
     {e₁ : SEnv V₁ locals} {e₂ : SEnv V₂ locals} (he : SEnv.rel G e₁ e₂) (s : Stmt)
     {k₁ : SEnv V₁ locals → Expr V₁ L₁ rs} {k₂ : SEnv V₂ locals → Expr V₂ L₂ rs}
     (hk : ∀ G', (∀ x, x ∈ G → x ∈ G') → ∀ e₁' e₂', SEnv.rel G' e₁' e₂' →
       Wf G' D (k₁ e₁') (k₂ e₂')) :
-    Wf G D (compileStmt e₁ s k₁) (compileStmt e₂ s k₂) := by
+    Wf G D (compileStmt f₁ e₁ s k₁) (compileStmt f₂ e₂ s k₂) := by
   cases s with
   | nop | storageLive _ | storageDead _ | deinit _ =>
       exact hk G (fun _ hx => hx) e₁ e₂ he
+  | setDiscriminant dst tagTy tagVal =>
+      exact compilePlaceAddr_wf hf he dst fun G' hsub a₁ a₂ ha =>
+        .store (ArgRel.imm (t := tagTy.toQbeTy) tagVal) ha
+          (hk G' hsub e₁ e₂ (SEnv.rel_mono hsub he))
   | assign dst rhs =>
       cases dst with
       | «local» id =>
-          exact compileValue_wf he rhs fun G' hsub s' r₁ r₂ hr =>
-            hk G' hsub _ _ (SEnv.rel_set id s' (SEnv.rel_mono hsub he) hr)
+          cases hf with
+          | none =>
+              dsimp only [compileStmt]
+              exact compileValue_wf .none he rhs fun G' hsub s' r₁ r₂ hr =>
+                hk G' hsub _ _ (SEnv.rel_set id s' (SEnv.rel_mono hsub he) hr)
+          | some hfp =>
+              dsimp only [compileStmt]
+              cases lookupStackSlot _ id with
+              | none =>
+                  exact compileValue_wf (.some hfp) he rhs fun G' hsub s' r₁ r₂ hr =>
+                    hk G' hsub _ _ (SEnv.rel_set id s' (SEnv.rel_mono hsub he) hr)
+              | some entry =>
+                  rcases entry with ⟨off, ty⟩
+                  dsimp only
+                  cases STy.ofMrType ty with
+                  | none => exact .hlt
+                  | some expected =>
+                      exact compileValue_wf (.some hfp) he rhs fun G1 hsub1 actual r₁ r₂ hr => by
+                        split
+                        · next heq =>
+                            subst heq
+                            split
+                            · exact emitStoreScalar_wf hr (argRel_mono hsub1 hfp)
+                                (hk G1 hsub1 _ _ (SEnv.rel_mono hsub1 he))
+                            · exact letOp2_wf (.add LeanQbe.T.i64)
+                                (argRel_mono hsub1 hfp) (ArgRel.imm (t := LeanQbe.T.i64) _)
+                                fun a₁ a₂ =>
+                                  emitStoreScalar_wf
+                                    (SVal.rel_mono (fun _ hx => List.mem_cons_of_mem _ hx) hr)
+                                    (ArgRel.var (v₁ := a₁) (v₂ := a₂) (List.mem_cons_self ..))
+                                    (hk _ (fun _ hx => List.mem_cons_of_mem _ (hsub1 _ hx)) _ _
+                                      (SEnv.rel_mono
+                                        (fun _ hx => List.mem_cons_of_mem _ (hsub1 _ hx)) he))
+                        · exact .hlt
       | deref ptrExpr ty =>
           dsimp only [compileStmt]
           cases STy.ofMrType ty with
           | none => exact .hlt
           | some expected =>
-              exact compileValue_wf he rhs fun G1 hsub1 actual r₁ r₂ hr => by
+              exact compileValue_wf hf he rhs fun G1 hsub1 actual r₁ r₂ hr => by
                 split
                 · next heq =>
                     subst heq
-                    exact compileValue_wf (SEnv.rel_mono hsub1 he) ptrExpr
+                    exact compileValue_wf (hf.mono hsub1) (SEnv.rel_mono hsub1 he) ptrExpr
                       fun G2 hsub2 s' p₁ p₂ hp => by
                       cases hp with
                       | ptr ha =>
@@ -644,26 +786,44 @@ private theorem compileStmt_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty �
           cases STy.ofMrType ty with
           | none => exact .hlt
           | some expected =>
-              exact compileValue_wf he rhs fun G1 hsub1 actual r₁ r₂ hr => by
+              exact compileValue_wf hf he rhs fun G1 hsub1 actual r₁ r₂ hr => by
                 split
                 · next heq =>
                     subst heq
-                    exact compilePlaceAddr_wf (SEnv.rel_mono hsub1 he) (.field base idx ty)
+                    exact compilePlaceAddr_wf (hf.mono hsub1) (SEnv.rel_mono hsub1 he)
+                      (.field base idx ty)
                       fun G2 hsub2 a₁ a₂ ha =>
                         emitStoreScalar_wf (SVal.rel_mono hsub2 hr) ha
                           (hk G2 (fun _ hx => hsub2 _ (hsub1 _ hx)) _ _
                             (SEnv.rel_mono (fun _ hx => hsub2 _ (hsub1 _ hx)) he))
                 · exact .hlt
-      | index base idxExpr elemTy =>
+      | index base idxExpr elemTy bound =>
           dsimp only [compileStmt]
           cases STy.ofMrType elemTy with
           | none => exact .hlt
           | some expected =>
-              exact compileValue_wf he rhs fun G1 hsub1 actual r₁ r₂ hr => by
+              exact compileValue_wf hf he rhs fun G1 hsub1 actual r₁ r₂ hr => by
                 split
                 · next heq =>
                     subst heq
-                    exact compilePlaceAddr_wf (SEnv.rel_mono hsub1 he) (.index base idxExpr elemTy)
+                    exact compilePlaceAddr_wf (hf.mono hsub1) (SEnv.rel_mono hsub1 he)
+                      (.index base idxExpr elemTy bound)
+                      fun G2 hsub2 a₁ a₂ ha =>
+                        emitStoreScalar_wf (SVal.rel_mono hsub2 hr) ha
+                          (hk G2 (fun _ hx => hsub2 _ (hsub1 _ hx)) _ _
+                            (SEnv.rel_mono (fun _ hx => hsub2 _ (hsub1 _ hx)) he))
+                · exact .hlt
+      | downcast base tagTy variant payloadTy =>
+          dsimp only [compileStmt]
+          cases STy.ofMrType payloadTy with
+          | none => exact .hlt
+          | some expected =>
+              exact compileValue_wf hf he rhs fun G1 hsub1 actual r₁ r₂ hr => by
+                split
+                · next heq =>
+                    subst heq
+                    exact compilePlaceAddr_wf (hf.mono hsub1) (SEnv.rel_mono hsub1 he)
+                      (.downcast base tagTy variant payloadTy)
                       fun G2 hsub2 a₁ a₂ ha =>
                         emitStoreScalar_wf (SVal.rel_mono hsub2 hr) ha
                           (hk G2 (fun _ hx => hsub2 _ (hsub1 _ hx)) _ _
@@ -693,16 +853,17 @@ private theorem compileSwitchTargets_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : L
 private theorem compileTerm_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {locals : List STy} {numBlocks : Nat} {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
     (sigs : List CompiledSig) (retTy : STy) (hret : retTy.flatTys = rs) (retLocal : LocalId)
+    {f₁ : FrameCtx V₁} {f₂ : FrameCtx V₂} (hf : FrameCtxRel G f₁ f₂)
     {Js₁ : Tup L₁ (List.replicate numBlocks (flatTysList locals))}
     {Js₂ : Tup L₂ (List.replicate numBlocks (flatTysList locals))}
     (hJs : ∀ x, x ∈ Tup.zip Js₁ Js₂ → x ∈ D)
     {e₁ : SEnv V₁ locals} {e₂ : SEnv V₂ locals} (he : SEnv.rel G e₁ e₂) (t : Terminator) :
-    Wf G D (compileTerm sigs retTy hret retLocal Js₁ e₁ t)
-      (compileTerm sigs retTy hret retLocal Js₂ e₂ t) := by
+    Wf G D (compileTerm sigs retTy hret retLocal f₁ Js₁ e₁ t)
+      (compileTerm sigs retTy hret retLocal f₂ Js₂ e₂ t) := by
   cases t with
   | goto target => exact jumpBlock_wf hJs target he
   | switchInt discr it targets otherwise =>
-      exact compileValue_wf he discr fun G' hsub s' r₁ r₂ hr => by
+      exact compileValue_wf hf he discr fun G' hsub s' r₁ r₂ hr => by
         cases hr with
         | int hd =>
             simp only
@@ -718,7 +879,7 @@ private theorem compileTerm_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty �
       | none => exact .hlt
       | some entry =>
           rcases entry with ⟨paramTys, calleeRetTy⟩
-          exact compileArgList_wf he paramTys argExprs fun G' hsub a₁ a₂ ha =>
+          exact compileArgList_wf hf he paramTys argExprs fun G' hsub a₁ a₂ ha =>
             .call callee ha fun res₁ res₂ =>
               jumpBlock_wf hJs nextBb
                 (SEnv.rel_set dest calleeRetTy
@@ -727,61 +888,91 @@ private theorem compileTerm_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty �
                     (fun _ hx => List.mem_append_left _ hx)))
   | ret =>
       dsimp only [compileTerm]
-      have hg := SEnv.rel_get? retLocal he
-      cases h1 : SEnv.get? e₁ retLocal with
-      | none =>
-          cases h2 : SEnv.get? e₂ retLocal with
-          | none => exact .hlt
-          | some _ => rw [h1, h2] at hg; exact hg.elim
-      | some v1 =>
-          cases h2 : SEnv.get? e₂ retLocal with
-          | none => rw [h1, h2] at hg; exact hg.elim
-          | some v2 =>
-              rcases v1 with ⟨s1, r1⟩
-              rcases v2 with ⟨s2, r2⟩
-              rw [h1, h2] at hg
-              obtain ⟨rfl, hr⟩ := hg
+      have hreg : Wf G D
+          (match SEnv.get? e₁ retLocal with
+            | some ⟨s, sv⟩ => if h : s = retTy then .ret (hret ▸ (h ▸ sv).toTup) else .hlt
+            | none => .hlt)
+          (match SEnv.get? e₂ retLocal with
+            | some ⟨s, sv⟩ => if h : s = retTy then .ret (hret ▸ (h ▸ sv).toTup) else .hlt
+            | none => .hlt) := by
+        have hg := SEnv.rel_get? retLocal he
+        cases h1 : SEnv.get? e₁ retLocal with
+        | none =>
+            cases h2 : SEnv.get? e₂ retLocal with
+            | none => exact .hlt
+            | some _ => rw [h1, h2] at hg; exact hg.elim
+        | some v1 =>
+            cases h2 : SEnv.get? e₂ retLocal with
+            | none => rw [h1, h2] at hg; exact hg.elim
+            | some v2 =>
+                rcases v1 with ⟨s1, r1⟩; rcases v2 with ⟨s2, r2⟩
+                rw [h1, h2] at hg; obtain ⟨rfl, hr⟩ := hg
+                dsimp only
+                split
+                · next heq => subst heq; subst hret; exact .ret (SVal.rel_toTup hr)
+                · exact .hlt
+      cases hf with
+      | none => exact hreg
+      | some hfp =>
+          dsimp only
+          cases lookupStackSlot _ retLocal with
+          | none => exact hreg
+          | some entry =>
+              rcases entry with ⟨off, ty⟩
               dsimp only
-              split
-              · next heq =>
-                  subst heq; subst hret
-                  exact .ret (SVal.rel_toTup hr)
-              · exact .hlt
+              cases STy.ofMrType ty with
+              | none => exact .hlt
+              | some s =>
+                  dsimp only
+                  split
+                  · next heq =>
+                      subst heq; subst hret
+                      split
+                      · exact emitLoadScalar_wf s hfp fun _ _ _ _ hu => .ret (SVal.rel_toTup hu)
+                      · exact letOp2_wf (.add LeanQbe.T.i64) hfp (ArgRel.imm (t := LeanQbe.T.i64) _)
+                          fun a₁ a₂ =>
+                            emitLoadScalar_wf s
+                              (ArgRel.var (v₁ := a₁) (v₂ := a₂) (List.mem_cons_self ..))
+                              fun _ _ _ _ hu => .ret (SVal.rel_toTup hu)
+                  · exact .hlt
   | abort => exact .exit mrAbortSym .nil
   | unreachable => exact .hlt
 
 private theorem compileBlockFrom_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {locals : List STy} {numBlocks : Nat} {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
     (sigs : List CompiledSig) (retTy : STy) (hret : retTy.flatTys = rs) (retLocal : LocalId)
+    {f₁ : FrameCtx V₁} {f₂ : FrameCtx V₂} (hf : FrameCtxRel G f₁ f₂)
     {Js₁ : Tup L₁ (List.replicate numBlocks (flatTysList locals))}
     {Js₂ : Tup L₂ (List.replicate numBlocks (flatTysList locals))}
     (hJs : ∀ x, x ∈ Tup.zip Js₁ Js₂ → x ∈ D)
     {e₁ : SEnv V₁ locals} {e₂ : SEnv V₂ locals} (he : SEnv.rel G e₁ e₂) :
     ∀ (stmts : List Stmt) (term : Terminator),
-      Wf G D (compileBlockFrom sigs retTy hret retLocal Js₁ e₁ stmts term)
-        (compileBlockFrom sigs retTy hret retLocal Js₂ e₂ stmts term)
-  | [], term => compileTerm_wf sigs retTy hret retLocal hJs he term
+      Wf G D (compileBlockFrom sigs retTy hret retLocal f₁ Js₁ e₁ stmts term)
+        (compileBlockFrom sigs retTy hret retLocal f₂ Js₂ e₂ stmts term)
+  | [], term => compileTerm_wf sigs retTy hret retLocal hf hJs he term
   | s :: rest, term =>
-      compileStmt_wf he s fun _ _ _ _ he' =>
-        compileBlockFrom_wf sigs retTy hret retLocal hJs he' rest term
+      compileStmt_wf hf he s fun _ hsub _ _ he' =>
+        compileBlockFrom_wf sigs retTy hret retLocal (hf.mono hsub) hJs he' rest term
 
 private theorem compileBlocks_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {locals : List STy} {numBlocks : Nat} {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
     (sigs : List CompiledSig) (retTy : STy) (hret : retTy.flatTys = rs) (retLocal : LocalId)
+    {f₁ : FrameCtx V₁} {f₂ : FrameCtx V₂} (hf : FrameCtxRel G f₁ f₂)
     {Js₁ : Tup L₁ (List.replicate numBlocks (flatTysList locals))}
     {Js₂ : Tup L₂ (List.replicate numBlocks (flatTysList locals))}
     (hJs : ∀ x, x ∈ Tup.zip Js₁ Js₂ → x ∈ D) :
     ∀ (blks : List BasicBlock),
-      WfB G D (compileBlocks sigs retTy hret retLocal Js₁ blks)
-        (compileBlocks sigs retTy hret retLocal Js₂ blks)
+      WfB G D (compileBlocks sigs retTy hret retLocal f₁ Js₁ blks)
+        (compileBlocks sigs retTy hret retLocal f₂ Js₂ blks)
   | [] => .nil
   | blk :: rest =>
       .cons
         (fun xs₁ xs₂ =>
-          compileBlockFrom_wf sigs retTy hret retLocal hJs
+          compileBlockFrom_wf sigs retTy hret retLocal
+            (hf.mono (fun _ hx => List.mem_append_right _ hx)) hJs
             (SEnv.rel_unpack locals xs₁ xs₂ (fun _ hx => List.mem_append_left _ hx))
             blk.stmts blk.term)
-        (compileBlocks_wf sigs retTy hret retLocal hJs rest)
+        (compileBlocks_wf sigs retTy hret retLocal hf hJs rest)
 
 /-- Every parsed MiniRust function compiles to a PHOAS-well-formed `LeanQbe.T.Fn`. -/
 theorem compileParsedFn_wf (sigs : List CompiledSig) (pf : ParsedFunc) :
@@ -789,14 +980,35 @@ theorem compileParsedFn_wf (sigs : List CompiledSig) (pf : ParsedFunc) :
   intro V₁ V₂ L₁ L₂ xs₁ xs₂
   unfold compileParsedFn compileParsedBody
   dsimp only
-  refine .group ?_ ?_
-  · intro Js₁ Js₂
-    exact compileBlocks_wf sigs pf.retTy rfl pf.func.retLocal
-      (fun _ hx => List.mem_append_left _ hx) pf.func.blocks
-  · intro Js₁ Js₂
-    exact jumpBlock_wf (fun _ hx => List.mem_append_left _ hx) pf.func.start
-      (SEnv.rel_initFromArgs pf.func.args
-        (SEnv.rel_unpackArgs pf.argTys xs₁ xs₂ (fun _ hx => hx)))
+  rcases pf with ⟨func, localTys, argTys, retTy, frameSlots, frameSize⟩
+  cases frameSlots with
+  | nil =>
+      dsimp only [ParsedFunc.hasFrame, ParsedFunc.qbeArgTys, List.isEmpty, Bool.not_true,
+        Bool.false_eq_true, ↓reduceDIte] at xs₁ xs₂ ⊢
+      refine .group ?_ ?_
+      · intro Js₁ Js₂
+        exact compileBlocks_wf sigs retTy rfl func.retLocal
+          .none (fun _ hx => List.mem_append_left _ hx) func.blocks
+      · intro Js₁ Js₂
+        exact jumpBlock_wf (fun _ hx => List.mem_append_left _ hx) func.start
+          (SEnv.rel_initFromArgs func.args
+            (SEnv.rel_unpackArgs argTys xs₁ xs₂ (fun _ hx => hx)))
+  | cons s0 srest =>
+      dsimp only [ParsedFunc.hasFrame, ParsedFunc.qbeArgTys, List.isEmpty, Bool.not_false,
+        ↓reduceDIte] at xs₁ xs₂ ⊢
+      have hsp := tupSplit_zip (flatTysList argTys) xs₁ xs₂
+      have hfpMem : ⟨LeanQbe.T.i64, (tupSplit (flatTysList argTys) xs₁).2.1,
+          (tupSplit (flatTysList argTys) xs₂).2.1⟩ ∈ Tup.zip xs₁ xs₂ :=
+        hsp ▸ List.mem_append_right _ (List.mem_cons_self ..)
+      refine .group ?_ ?_
+      · intro Js₁ Js₂
+        exact compileBlocks_wf sigs retTy rfl func.retLocal
+          (.some (.var hfpMem)) (fun _ hx => List.mem_append_left _ hx) func.blocks
+      · intro Js₁ Js₂
+        exact jumpBlock_wf (fun _ hx => List.mem_append_left _ hx) func.start
+          (SEnv.rel_initFromArgs func.args
+            (SEnv.rel_unpackArgs argTys _ _
+              (fun _ hx => hsp ▸ List.mem_append_left _ hx)))
 
 /-- Every compiled MiniRust function satisfies `LeanQbe.T.Fn.Wf`. -/
 theorem compileFunc_wf {sigs : List CompiledSig} {f : MrFunc} {fn : Fn}
@@ -919,77 +1131,133 @@ private theorem emitCast_callsOk {allowed : List SigEntry} {exits : List Sym} {r
     · exact hk _
     · exact letOp1_callsOk _ _ (hk _)
 
+private theorem emitIndexBound_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
+    (a : Arg (fun _ => Unit) LeanQbe.T.i64) (bound : Option Nat)
+    {k : Expr (fun _ => Unit) (fun _ => Unit) rs} (hk : k.callsOk allowed exits) :
+    (emitIndexBound a bound k).callsOk allowed exits := by
+  cases bound with
+  | none => exact hk
+  | some _ =>
+      dsimp only [emitIndexBound]
+      split <;> first | exact letOp2_callsOk _ _ _ ⟨hk, trivial⟩ | exact hk
+
 mutual
   private theorem compileValue_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
-      {locals : List STy} (env : SEnv (fun _ => Unit) locals) (val : ValueExpr)
+      {locals : List STy}
+      (frame : FrameCtx (fun _ => Unit)) (env : SEnv (fun _ => Unit) locals) (val : ValueExpr)
       {k : ((s : STy) × SVal (fun _ => Unit) s) → Expr (fun _ => Unit) (fun _ => Unit) rs}
       (hk : ∀ r, (k r).callsOk allowed exits) :
-      (compileValue env val k).callsOk allowed exits := by
+      (compileValue frame env val k).callsOk allowed exits := by
     cases val with
     | constInt _ _ | constBool _ => rw [compileValue]; exact hk _
-    | load p => rw [compileValue]; exact compilePlaceLoad_callsOk env p hk
-    | addrOf p => rw [compileValue]; exact compilePlaceAddr_callsOk env p (fun _ => hk _)
+    | load p => rw [compileValue]; exact compilePlaceLoad_callsOk frame env p hk
+    | addrOf p =>
+        rw [compileValue]; exact compilePlaceAddr_callsOk frame env p (fun _ => hk _)
+    | readDiscriminant p tagTy =>
+        rw [compileValue]
+        exact compilePlaceAddr_callsOk frame env p fun a =>
+          emitLoadScalar_callsOk (.int tagTy) a (fun _ => hk _)
     | unOp op e =>
         rw [compileValue]
-        exact compileValue_callsOk env e (fun ⟨_, v⟩ => emitUnOp_callsOk op v hk)
+        exact compileValue_callsOk frame env e (fun ⟨_, v⟩ => emitUnOp_callsOk op v hk)
     | binOp op ea eb =>
         rw [compileValue]
-        exact compileValue_callsOk env ea fun ⟨_, v1⟩ =>
-          compileValue_callsOk env eb fun ⟨_, v2⟩ => emitBinOp_callsOk op v1 v2 hk
+        exact compileValue_callsOk frame env ea fun ⟨_, v1⟩ =>
+          compileValue_callsOk frame env eb fun ⟨_, v2⟩ => emitBinOp_callsOk op v1 v2 hk
     | cast op e =>
         rw [compileValue]
-        exact compileValue_callsOk env e (fun ⟨_, v⟩ => emitCast_callsOk op v hk)
+        exact compileValue_callsOk frame env e (fun ⟨_, v⟩ => emitCast_callsOk op v hk)
     | tuple es =>
         cases es with
         | nil => rw [compileValue]; exact hk _
         | cons _ _ => rw [compileValue]; trivial
 
   private theorem compilePlaceAddr_callsOk {allowed : List SigEntry} {exits : List Sym}
-      {rs : List Ty} {locals : List STy} (env : SEnv (fun _ => Unit) locals) (p : PlaceExpr)
+      {rs : List Ty} {locals : List STy}
+      (frame : FrameCtx (fun _ => Unit)) (env : SEnv (fun _ => Unit) locals) (p : PlaceExpr)
       {k : Arg (fun _ => Unit) LeanQbe.T.i64 → Expr (fun _ => Unit) (fun _ => Unit) rs}
       (hk : ∀ a, (k a).callsOk allowed exits) :
-      (compilePlaceAddr env p k).callsOk allowed exits := by
+      (compilePlaceAddr frame env p k).callsOk allowed exits := by
     cases p with
-    | «local» _ => rw [compilePlaceAddr]; trivial
+    | «local» id =>
+        cases frame with
+        | none => rw [compilePlaceAddr]; trivial
+        | some pair =>
+            rcases pair with ⟨fp, slots⟩
+            rw [compilePlaceAddr]
+            cases lookupStackSlot slots id with
+            | none => trivial
+            | some entry =>
+                rcases entry with ⟨off, _⟩
+                dsimp only
+                split
+                · exact hk _
+                · exact letOp2_callsOk _ _ _ (hk _)
     | deref ptrExpr _ =>
         rw [compilePlaceAddr]
-        exact compileValue_callsOk env ptrExpr fun v => by
+        exact compileValue_callsOk frame env ptrExpr fun v => by
           rcases v with ⟨s, sv⟩
           cases sv <;> first | exact hk _ | trivial
     | field base _ _ =>
         rw [compilePlaceAddr]
-        exact compilePlaceAddr_callsOk env base fun _ => letOp2_callsOk _ _ _ (hk _)
-    | index base idxExpr _ =>
+        exact compilePlaceAddr_callsOk frame env base fun _ => letOp2_callsOk _ _ _ (hk _)
+    | index base idxExpr _ bound =>
         rw [compilePlaceAddr]
-        exact compilePlaceAddr_callsOk env base fun _ =>
-          compileValue_callsOk env idxExpr fun v => by
+        exact compilePlaceAddr_callsOk frame env base fun _ =>
+          compileValue_callsOk frame env idxExpr fun v => by
             rcases v with ⟨s, sv⟩
             cases sv with
             | int _ =>
                 simp only
                 split
-                · exact letOp2_callsOk (.mul LeanQbe.T.i64) _ _
-                    (letOp2_callsOk (.add LeanQbe.T.i64) _ _ (hk _))
-                · exact letOp1_callsOk (.zext _ 64) _
+                · exact emitIndexBound_callsOk _ bound
                     (letOp2_callsOk (.mul LeanQbe.T.i64) _ _
                       (letOp2_callsOk (.add LeanQbe.T.i64) _ _ (hk _)))
+                · exact letOp1_callsOk (.zext _ 64) _
+                    (emitIndexBound_callsOk _ bound
+                      (letOp2_callsOk (.mul LeanQbe.T.i64) _ _
+                        (letOp2_callsOk (.add LeanQbe.T.i64) _ _ (hk _))))
             | _ => trivial
+    | downcast base _ _ _ =>
+        rw [compilePlaceAddr]
+        exact compilePlaceAddr_callsOk frame env base fun _ =>
+          letOp2_callsOk (.add LeanQbe.T.i64) _ _ (hk _)
 
   private theorem compilePlaceLoad_callsOk {allowed : List SigEntry} {exits : List Sym}
-      {rs : List Ty} {locals : List STy} (env : SEnv (fun _ => Unit) locals) (p : PlaceExpr)
+      {rs : List Ty} {locals : List STy}
+      (frame : FrameCtx (fun _ => Unit)) (env : SEnv (fun _ => Unit) locals) (p : PlaceExpr)
       {k : ((s : STy) × SVal (fun _ => Unit) s) → Expr (fun _ => Unit) (fun _ => Unit) rs}
       (hk : ∀ r, (k r).callsOk allowed exits) :
-      (compilePlaceLoad env p k).callsOk allowed exits := by
+      (compilePlaceLoad frame env p k).callsOk allowed exits := by
     cases p with
     | «local» id =>
-        rw [compilePlaceLoad]
-        cases SEnv.get? env id <;> first | trivial | exact hk _
+        cases frame with
+        | none =>
+            rw [compilePlaceLoad]
+            cases SEnv.get? env id <;> first | trivial | exact hk _
+        | some pair =>
+            rcases pair with ⟨fp, slots⟩
+            rw [compilePlaceLoad]
+            cases lookupStackSlot slots id with
+            | none =>
+                dsimp only
+                cases SEnv.get? env id <;> first | trivial | exact hk _
+            | some entry =>
+                rcases entry with ⟨off, ty⟩
+                dsimp only
+                cases STy.ofMrType ty with
+                | none => trivial
+                | some s =>
+                    dsimp only
+                    split
+                    · exact emitLoadScalar_callsOk s _ (fun _ => hk _)
+                    · exact letOp2_callsOk _ _ _ (emitLoadScalar_callsOk s _ (fun _ => hk _))
     | deref ptrExpr ty =>
         rw [compilePlaceLoad]
         cases STy.ofMrType ty with
         | none => trivial
         | some s =>
-            exact compileValue_callsOk env ptrExpr fun v => by
+            exact compileValue_callsOk frame env ptrExpr fun v => by
               rcases v with ⟨_, sv⟩
               cases sv with
               | ptr a => exact emitLoadScalar_callsOk s a (fun _ => hk _)
@@ -999,52 +1267,85 @@ mutual
         cases STy.ofMrType ty with
         | none => trivial
         | some s =>
-            exact compilePlaceAddr_callsOk env (.field base idx ty) fun a =>
+            exact compilePlaceAddr_callsOk frame env (.field base idx ty) fun a =>
               emitLoadScalar_callsOk s a (fun _ => hk _)
-    | index base idxExpr elemTy =>
+    | index base idxExpr elemTy bound =>
         rw [compilePlaceLoad]
         cases STy.ofMrType elemTy with
         | none => trivial
         | some s =>
-            exact compilePlaceAddr_callsOk env (.index base idxExpr elemTy) fun a =>
-              emitLoadScalar_callsOk s a (fun _ => hk _)
+            exact compilePlaceAddr_callsOk frame env (.index base idxExpr elemTy bound)
+              fun a => emitLoadScalar_callsOk s a (fun _ => hk _)
+    | downcast base tagTy variant payloadTy =>
+        rw [compilePlaceLoad]
+        cases STy.ofMrType payloadTy with
+        | none => trivial
+        | some s =>
+            exact compilePlaceAddr_callsOk frame env
+              (.downcast base tagTy variant payloadTy) fun a =>
+                emitLoadScalar_callsOk s a (fun _ => hk _)
 end
 
 private theorem compileArgList_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
-    {locals : List STy} (env : SEnv (fun _ => Unit) locals) :
+    {locals : List STy}
+    (frame : FrameCtx (fun _ => Unit)) (env : SEnv (fun _ => Unit) locals) :
     ∀ (expectedTys : List STy) (es : List ValueExpr)
       {k : Tup (Arg (fun _ => Unit)) (flatTysList expectedTys) →
         Expr (fun _ => Unit) (fun _ => Unit) rs},
       (∀ a, (k a).callsOk allowed exits) →
-      (compileArgList env expectedTys es k).callsOk allowed exits
+      (compileArgList frame env expectedTys es k).callsOk allowed exits
   | [], [], _, hk => hk ()
   | s :: rest, e :: es, _, hk =>
-      compileValue_callsOk env e fun ⟨_, _⟩ => by
+      compileValue_callsOk frame env e fun ⟨_, _⟩ => by
         dsimp only [compileArgList]
         split
-        · exact compileArgList_callsOk env rest es (fun _ => hk _)
+        · exact compileArgList_callsOk frame env rest es (fun _ => hk _)
         · trivial
   | [], _ :: _, _, _ => trivial
   | _ :: _, [], _, _ => trivial
 
 private theorem compileStmt_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
-    {locals : List STy} (env : SEnv (fun _ => Unit) locals) (s : Stmt)
+    {locals : List STy}
+    (frame : FrameCtx (fun _ => Unit)) (env : SEnv (fun _ => Unit) locals) (s : Stmt)
     {k : SEnv (fun _ => Unit) locals → Expr (fun _ => Unit) (fun _ => Unit) rs}
     (hk : ∀ e, (k e).callsOk allowed exits) :
-    (compileStmt env s k).callsOk allowed exits := by
+    (compileStmt frame env s k).callsOk allowed exits := by
   cases s with
   | nop | storageLive _ | storageDead _ | deinit _ => exact hk _
+  | setDiscriminant dst _ _ =>
+      exact compilePlaceAddr_callsOk frame env dst fun _ => hk _
   | assign dst rhs =>
       cases dst with
-      | «local» _ => exact compileValue_callsOk env rhs (fun _ => hk _)
+      | «local» id =>
+          cases frame with
+          | none =>
+              dsimp only [compileStmt]
+              exact compileValue_callsOk none env rhs (fun _ => hk _)
+          | some pair =>
+              rcases pair with ⟨fp, slots⟩
+              dsimp only [compileStmt]
+              cases lookupStackSlot slots id with
+              | none => exact compileValue_callsOk (some (fp, slots)) env rhs (fun _ => hk _)
+              | some entry =>
+                  rcases entry with ⟨off, ty⟩
+                  dsimp only
+                  cases STy.ofMrType ty with
+                  | none => trivial
+                  | some _ =>
+                      exact compileValue_callsOk (.some (fp, slots)) env rhs fun ⟨_, _⟩ => by
+                        split
+                        · split
+                          · exact emitStoreScalar_callsOk _ _ (hk _)
+                          · exact letOp2_callsOk _ _ _ (emitStoreScalar_callsOk _ _ (hk _))
+                        · trivial
       | deref ptrExpr ty =>
           dsimp only [compileStmt]
           cases STy.ofMrType ty with
           | none => trivial
           | some _ =>
-              exact compileValue_callsOk env rhs fun ⟨_, _⟩ => by
+              exact compileValue_callsOk frame env rhs fun ⟨_, _⟩ => by
                 split
-                · exact compileValue_callsOk env ptrExpr fun v => by
+                · exact compileValue_callsOk frame env ptrExpr fun v => by
                     rcases v with ⟨_, sv⟩
                     cases sv with
                     | ptr a => exact emitStoreScalar_callsOk _ a (hk _)
@@ -1055,20 +1356,32 @@ private theorem compileStmt_callsOk {allowed : List SigEntry} {exits : List Sym}
           cases STy.ofMrType ty with
           | none => trivial
           | some _ =>
-              exact compileValue_callsOk env rhs fun ⟨_, _⟩ => by
+              exact compileValue_callsOk frame env rhs fun ⟨_, _⟩ => by
                 split
-                · exact compilePlaceAddr_callsOk env (.field base idx ty) fun a =>
+                · exact compilePlaceAddr_callsOk frame env (.field base idx ty) fun a =>
                     emitStoreScalar_callsOk _ a (hk _)
                 · trivial
-      | index base idxExpr elemTy =>
+      | index base idxExpr elemTy bound =>
           dsimp only [compileStmt]
           cases STy.ofMrType elemTy with
           | none => trivial
           | some _ =>
-              exact compileValue_callsOk env rhs fun ⟨_, _⟩ => by
+              exact compileValue_callsOk frame env rhs fun ⟨_, _⟩ => by
                 split
-                · exact compilePlaceAddr_callsOk env (.index base idxExpr elemTy) fun a =>
-                    emitStoreScalar_callsOk _ a (hk _)
+                · exact compilePlaceAddr_callsOk frame env
+                    (.index base idxExpr elemTy bound) fun a =>
+                      emitStoreScalar_callsOk _ a (hk _)
+                · trivial
+      | downcast base tagTy variant payloadTy =>
+          dsimp only [compileStmt]
+          cases STy.ofMrType payloadTy with
+          | none => trivial
+          | some _ =>
+              exact compileValue_callsOk frame env rhs fun ⟨_, _⟩ => by
+                split
+                · exact compilePlaceAddr_callsOk frame env
+                    (.downcast base tagTy variant payloadTy) fun a =>
+                      emitStoreScalar_callsOk _ a (hk _)
                 · trivial
 
 private theorem compileSwitchTargets_callsOk {allowed : List SigEntry} {exits : List Sym}
@@ -1085,15 +1398,16 @@ private theorem compileSwitchTargets_callsOk {allowed : List SigEntry} {exits : 
 private theorem compileTerm_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
     {locals : List STy} {numBlocks : Nat}
     (sigs : List CompiledSig) (retTy : STy) (hret : retTy.flatTys = rs) (retLocal : LocalId)
+    (frame : FrameCtx (fun _ => Unit))
     (hsigs : ∀ nm ps rt, (nm, ps, rt) ∈ sigs → (nm, flatTysList ps, rt.flatTys) ∈ allowed)
-    (habort : mrAbortSym ∈ exits)
     (Js : Tup (fun _ => Unit) (List.replicate numBlocks (flatTysList locals)))
-    (env : SEnv (fun _ => Unit) locals) (t : Terminator) :
-    (compileTerm sigs retTy hret retLocal Js env t).callsOk allowed exits := by
+    (env : SEnv (fun _ => Unit) locals) (t : Terminator)
+    (habort : t = .abort → mrAbortSym ∈ exits) :
+    (compileTerm sigs retTy hret retLocal frame Js env t).callsOk allowed exits := by
   cases t with
   | goto target => exact jumpBlock_callsOk Js target env
   | switchInt discr it targets otherwise =>
-      exact compileValue_callsOk env discr fun v => by
+      exact compileValue_callsOk frame env discr fun v => by
         rcases v with ⟨_, sv⟩
         cases sv with
         | int d =>
@@ -1110,46 +1424,89 @@ private theorem compileTerm_callsOk {allowed : List SigEntry} {exits : List Sym}
       | none => trivial
       | some entry =>
           rcases entry with ⟨paramTys, calleeRetTy⟩
-          exact compileArgList_callsOk env paramTys argExprs fun _ =>
+          exact compileArgList_callsOk frame env paramTys argExprs fun _ =>
             ⟨hsigs callee paramTys calleeRetTy (lookupSig_mem hlook),
               jumpBlock_callsOk Js nextBb _⟩
   | ret =>
       dsimp only [compileTerm]
-      cases SEnv.get? env retLocal with
-      | none => trivial
-      | some v =>
-          rcases v with ⟨_, _⟩
+      cases frame with
+      | none =>
           dsimp only
-          split <;> trivial
-  | abort => exact habort
+          cases SEnv.get? env retLocal with
+          | none => trivial
+          | some v => rcases v with ⟨_, _⟩; dsimp only; split <;> trivial
+      | some pair =>
+          rcases pair with ⟨fp, slots⟩
+          dsimp only
+          cases lookupStackSlot slots retLocal with
+          | none =>
+              dsimp only
+              cases SEnv.get? env retLocal with
+              | none => trivial
+              | some v => rcases v with ⟨_, _⟩; dsimp only; split <;> trivial
+          | some entry =>
+              rcases entry with ⟨off, ty⟩
+              dsimp only
+              cases STy.ofMrType ty with
+              | none => trivial
+              | some s =>
+                  dsimp only
+                  split
+                  · split
+                    · exact emitLoadScalar_callsOk s _ (fun _ => trivial)
+                    · exact letOp2_callsOk _ _ _ (emitLoadScalar_callsOk s _ (fun _ => trivial))
+                  · trivial
+  | abort => exact habort rfl
   | unreachable => trivial
 
 private theorem compileBlockFrom_callsOk {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty} {locals : List STy} {numBlocks : Nat}
     (sigs : List CompiledSig) (retTy : STy) (hret : retTy.flatTys = rs) (retLocal : LocalId)
+    (frame : FrameCtx (fun _ => Unit))
     (hsigs : ∀ nm ps rt, (nm, ps, rt) ∈ sigs → (nm, flatTysList ps, rt.flatTys) ∈ allowed)
-    (habort : mrAbortSym ∈ exits)
     (Js : Tup (fun _ => Unit) (List.replicate numBlocks (flatTysList locals)))
     (env : SEnv (fun _ => Unit) locals) :
     ∀ (stmts : List Stmt) (term : Terminator),
-      (compileBlockFrom sigs retTy hret retLocal Js env stmts term).callsOk allowed exits
-  | [], term => compileTerm_callsOk sigs retTy hret retLocal hsigs habort Js env term
-  | s :: rest, term =>
-      compileStmt_callsOk env s fun env' =>
-        compileBlockFrom_callsOk sigs retTy hret retLocal hsigs habort Js env' rest term
+      (term = .abort → mrAbortSym ∈ exits) →
+      (compileBlockFrom sigs retTy hret retLocal frame Js env stmts term).callsOk allowed exits
+  | [], term, habort =>
+      compileTerm_callsOk sigs retTy hret retLocal frame hsigs Js env term habort
+  | s :: rest, term, habort =>
+      compileStmt_callsOk frame env s fun env' =>
+        compileBlockFrom_callsOk sigs retTy hret retLocal frame hsigs Js env' rest term habort
 
 private theorem compileBlocks_callsOk {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty} {locals : List STy} {numBlocks : Nat}
     (sigs : List CompiledSig) (retTy : STy) (hret : retTy.flatTys = rs) (retLocal : LocalId)
+    (frame : FrameCtx (fun _ => Unit))
     (hsigs : ∀ nm ps rt, (nm, ps, rt) ∈ sigs → (nm, flatTysList ps, rt.flatTys) ∈ allowed)
-    (habort : mrAbortSym ∈ exits)
     (Js : Tup (fun _ => Unit) (List.replicate numBlocks (flatTysList locals))) :
     ∀ (blks : List BasicBlock),
-      (compileBlocks sigs retTy hret retLocal Js blks).callsOk allowed exits
-  | [] => trivial
-  | blk :: rest =>
-      ⟨compileBlockFrom_callsOk sigs retTy hret retLocal hsigs habort Js _ blk.stmts blk.term,
-        compileBlocks_callsOk sigs retTy hret retLocal hsigs habort Js rest⟩
+      (∀ b ∈ blks, b.term = .abort → mrAbortSym ∈ exits) →
+      (compileBlocks sigs retTy hret retLocal frame Js blks).callsOk allowed exits
+  | [], _ => trivial
+  | blk :: rest, habort =>
+      ⟨compileBlockFrom_callsOk sigs retTy hret retLocal frame hsigs Js _ blk.stmts blk.term
+          (habort blk (List.mem_cons_self ..)),
+        compileBlocks_callsOk sigs retTy hret retLocal frame hsigs Js rest
+          (fun b hb => habort b (List.mem_cons_of_mem _ hb))⟩
+
+/-- Every compiled function without `.abort` terminators satisfies `Fn.callsOk` for any `exits`
+(including `exits = []` for self-contained native images). -/
+theorem compileParsedFn_callsOk_noAbort {allowed : List SigEntry} {exits : List Sym}
+    {sigs : List CompiledSig} (pf : ParsedFunc)
+    (hsigs : ∀ nm ps rt, (nm, ps, rt) ∈ sigs → (nm, flatTysList ps, rt.flatTys) ∈ allowed)
+    (hnoAbort : ∀ b ∈ pf.func.blocks, b.term ≠ .abort) :
+    (compileParsedFn sigs pf).callsOk allowed exits := by
+  have habort : ∀ b ∈ pf.func.blocks, b.term = .abort → mrAbortSym ∈ exits :=
+    fun b hb h => absurd h (hnoAbort b hb)
+  unfold Fn.callsOk compileParsedFn compileParsedBody
+  dsimp only
+  split
+  · exact ⟨compileBlocks_callsOk sigs pf.retTy rfl pf.func.retLocal _ hsigs _ pf.func.blocks habort,
+      jumpBlock_callsOk _ pf.func.start _⟩
+  · exact ⟨compileBlocks_callsOk sigs pf.retTy rfl pf.func.retLocal none hsigs _
+      pf.func.blocks habort, jumpBlock_callsOk _ pf.func.start _⟩
 
 /-- Every compiled function satisfies `Fn.callsOk` whenever `sigs` is a subset of `allowed`
 and `mrAbortSym ∈ exits`. -/
@@ -1160,8 +1517,11 @@ theorem compileParsedFn_callsOk {allowed : List SigEntry} {exits : List Sym}
     (compileParsedFn sigs pf).callsOk allowed exits := by
   unfold Fn.callsOk compileParsedFn compileParsedBody
   dsimp only
-  exact ⟨compileBlocks_callsOk sigs pf.retTy rfl pf.func.retLocal hsigs habort _ pf.func.blocks,
-    jumpBlock_callsOk _ pf.func.start _⟩
+  split
+  · exact ⟨compileBlocks_callsOk sigs pf.retTy rfl pf.func.retLocal _ hsigs _ pf.func.blocks
+      (fun _ _ _ => habort), jumpBlock_callsOk _ pf.func.start _⟩
+  · exact ⟨compileBlocks_callsOk sigs pf.retTy rfl pf.func.retLocal none hsigs _
+      pf.func.blocks (fun _ _ _ => habort), jumpBlock_callsOk _ pf.func.start _⟩
 
 end
 

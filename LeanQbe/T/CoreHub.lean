@@ -156,6 +156,7 @@ public import LeanQbe.T.Frontend.MiniRust.Compile
 public import LeanQbe.T.Frontend.MiniRust.CompileSound
 public import LeanQbe.T.Frontend.MiniRust.CompileSoundOps
 public import LeanQbe.T.Frontend.MiniRust.CompileWf
+public import LeanQbe.T.Frontend.MiniRust.Examples
 public import LeanQbe.T.Frontend.MiniRust.Layout
 public import LeanQbe.T.Frontend.MiniRust.Sem
 public import LeanQbe.T.Frontend.MiniRust.Syntax
