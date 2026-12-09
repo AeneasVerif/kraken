@@ -5,7 +5,72 @@ Raw commit pins, methodology notes, and per-pair timings moved from
 
 ---
 
-## Dual-Arch DevRez #6 Post-Wave-8 Benchmark (`05e693bb3`, `2026-12-09`)
+## Full-Archive Dual-Architecture Native Kissat Benchmark (`43629c2d1`, `2026-12-09`)
+
+- **Base Commit & Date:** `43629c2d1` (`2026-12-09`, `418` Kissat functions compiled directly from
+  `Src.Full.kissatModule` + `Src.InlPolicy.kissatInlPolicy` via `AsmV2` ELF64 `.o` with `0`
+  relocations and `loopAlign = true`; static ELF64 verified `0 PT_INTERP` / `0 PT_DYNAMIC`, `22/22`
+  fast Tier-1 fidelity sentinels passing)
+- **Protocol:** `76,239` CNFs (LPT-ordered, `.cnf.xz` streamed in-memory via static `liblzma`,
+  SATLIB `%`-trimmed), `@ 15.0 s` per-CNF timeout, `512 MiB` adaptive workspace (`MADV_NOHUGEPAGE <
+  64 MiB`), paired round-robin interleaved on pinned physical cores using multi-process
+  `posix_spawn()` workers
+- **Architectures Tested:**
+  - **AMD EPYC Zen 5** (`x86_64`, `AMD EPYC 9B45`, `128` cores/socket, `clang 23.1.3 -O3`)
+  - **Arm Neoverse-V2** (`aarch64`, `Neoverse-V2`, `80` cores/socket, `aarch64-clang -O3`)
+- **Emitted `C4` Solver `.text` Digests (`AsmV2`, `418` fns, `0` relocations, `loopAlign = true`):**
+  - `x86-64`: `292,049 B`, `sha256=b2dfd63af8ffdda3de20ac56521aa4f44276961bd9ab1e2aae7d87e8cc3ff4fe`
+    *(cf. `C0-direct` `41` solver `.o` `.text`: `298,858 B`, static CLI bin `.text`: `791,869 B`; `C1` static bin `.text`: `1,008,161 B`)*
+  - `AArch64`: `253,428 B`, `sha256=ca77294f023374ed0af4237aa52d086e94114030310e48a15f125d543efdbcf2`
+    *(cf. `C0-direct` `41` solver `.o` `.text`: `239,880 B`, static CLI bin `.text`: `560,120 B`; `C1` static bin `.text`: `712,536 B`)*
+- **Soundness & Bit-Exact Search Parity (`457,434` Total Executions):**
+  - `0` solver-vs-solver disagreements (`C4` vs. `C1 = 0`, `C0-direct` vs. `C1 = 0`, `C4` vs.
+    `C0-direct = 0`), `0` I/O errors (`2` `smt_hw_sv` archive metadata hint mismatches where all
+    three solvers agree identically on both architectures).
+  - **Zen 5 (`x86-64`):** `C4` vs. `C0-direct` exact conflicts `63,130 / 63,130` (`100.000%`),
+    exact decisions `63,130 / 63,130`, exact search ticks `63,130 / 63,130`; `C4` vs. `C1` exact
+    conflicts `61,832 / 63,012` (conflicts GM `1.0013×`, median `1.0000×`, decisions GM `1.0013×`).
+  - **Neoverse-V2 (`AArch64`):** `C4` vs. `C0-direct` exact conflicts `62,445 / 62,445`
+    (`100.000%`), exact decisions `62,445 / 62,445`, exact search ticks `62,445 / 62,445`; `C4` vs.
+    `C1` exact conflicts `61,374 / 62,217` (conflicts GM `1.0011×`, median `1.0000×`, decisions GM
+    `1.0010×`).
+- **Live Survival SVG:** Regenerated
+  [kissat_dual_arch_survival.svg](../img/kissat_dual_arch_survival.svg) (`24,303 B < 40 KB`,
+  `6` curves, `289–322` vertices/curve) via
+  [plot_dual_arch_survival.py](../bench/kissat/plot_dual_arch_survival.py).
+
+| Architecture (`N = 76,239`, `@ 15.0 s`) | Pipeline | Solved (`%`) | SAT / UNSAT / TO / UNK | `PAR-2` | vs. `C1` (`W-GM / W-AM / W–L`) | vs. `C0-direct` (`W-GM / W-AM / W–L`) | Solver `.text` |
+|---|---|---:|---:|---:|---:|---:|---:|
+| **AMD EPYC Zen 5 (`x86-64`)** | `C1` (upstream 4.0.4) | `63,239` (`82.95%`) | `55,897 / 7,342 / 12,992 / 0` | `5.388 s` | `1.0000× / 1.0000× / 0–0` | `1.0038× / 0.9874× / 234–132` | `1,008,161 B` *(bin)* |
+| | `C0-direct` (`clang -O3`) | `63,137` (`82.81%`) | `55,870 / 7,267 / 12,961 / 141` | `5.424 s` | `0.9962× / 1.0127× / 132–234` | `1.0000× / 1.0000× / 0–0` | `791,869 B` *(bin)* |
+| | **`C4` (`LeanQbe` native)** | **`63,159`** (`82.84%`) | `55,892 / 7,267 / 12,933 / 147` | **`5.418 s`** | **`0.9992× / 1.0075× / 147–227`** | **`1.0030× / 0.9940× / 29–7`** | **`292,049 B`** |
+| **Arm Neoverse-V2 (`AArch64`)** | `C1` (upstream 4.0.4) | `62,390` (`81.83%`) | `55,327 / 7,063 / 13,841 / 0` | `5.708 s` | `1.0000× / 1.0000× / 0–0` | `1.0350× / 1.1415× / 143–243` | `712,536 B` *(bin)* |
+| | `C0-direct` (`clang -O3`) | `62,490` (`81.97%`) | `55,432 / 7,058 / 13,697 / 52` | `5.663 s` | `0.9662× / 0.8761× / 243–143` | `1.0000× / 1.0000× / 0–0` | `560,120 B` *(bin)* |
+| | **`C4` (`LeanQbe` native)** | **`62,493`** (`81.97%`) | `55,423 / 7,070 / 13,699 / 47` | **`5.668 s`** | **`0.9761× / 0.8800× / 276–173`** | **`1.0109× / 1.0146× / 48–45`** | **`253,428 B`** |
+
+#### Difficulty-Bucketed Ratios (`W-GM / W-AM`, `20 ms` `W-GM` Floor)
+
+| Bucket (`C1` Time) | Zen 5 `N` (`C1/C0/C4`) | Zen 5 `C4/C1` (`W-GM / W-AM`) | Zen 5 `C4/C0` (`W-GM / W-AM`) | Arm64 `N` (`C1/C0/C4`) | Arm64 `C4/C1` (`W-GM / W-AM`) | Arm64 `C4/C0` (`W-GM / W-AM`) |
+|---|---:|---:|---:|---:|---:|---:|
+| `<0.05 s` | `53,970` (`53,970/53,970/53,970`) | `1.0014× / 1.0167×` | `1.0028× / 1.0315×` | `52,985` (`52,985/52,985/52,985`) | `0.9883× / 0.9315×` | `1.0058× / 1.0369×` |
+| `0.05–0.2 s` | `1,291` (`1,291/1,291/1,291`) | `0.9729× / 0.9738×` | `1.0014× / 1.0007×` | `1,960` (`1,960/1,960/1,960`) | `0.9124× / 0.9108×` | `1.0375× / 1.0365×` |
+| `0.2–1 s` | `4,660` (`4,660/4,660/4,660`) | `0.9826× / 1.0765×` | `1.0152× / 1.0204×` | `3,720` (`3,720/3,720/3,720`) | `0.9287× / 0.9428×` | `1.0629× / 1.0707×` |
+| `1–5 s` | `1,973` (`1,973/1,889/1,887`) | `1.0118× / 1.0336×` | `0.9909× / 0.9911×` | `2,524` (`2,524/2,465/2,438`) | `0.9184× / 0.9439×` | `1.0377× / 1.0502×` |
+| `5–15 s` | `1,345` (`1,345/1,195/1,204`) | **`0.9742× / 0.9824×`** | **`0.9870× / 0.9878×`** | `1,201` (`1,201/1,117/1,114`) | **`0.8218× / 0.8287×`** | **`0.9911× / 0.9913×`** |
+| **All `C1`-Solved** | `63,239` (`63,239/63,005/63,012`) | `0.9992× / 1.0075×` | `1.0030× / 0.9946×` | `62,390` (`62,390/62,247/62,217`) | `0.9761× / 0.8800×` | `1.0111× / 1.0207×` |
+| `C1`-TO/UNK | `13,000` (`0/132/147`) | n/a | `0.9847× / 0.9861×` | `13,849` (`0/243/276`) | n/a | `0.9803× / 0.9805×` |
+
+#### Corpus Super-Group Breakdown (`N = 76,239`)
+
+| Corpus Group | `N` | Zen 5 `C1 / C0 / C4` Solved | Zen 5 `C4/C1` (`W-GM / W-AM`) | Arm64 `C1 / C0 / C4` Solved | Arm64 `C4/C1` (`W-GM / W-AM`) |
+|---|---:|---:|---:|---:|---:|
+| `SATLIB` | `50,304` | `50,280 / 50,280 / 50,280` | `1.0024× / 1.0132×` | `50,280 / 50,280 / 50,280` | `0.9881× / 0.9055×` |
+| `GBD (SAT Comp 2002–2026 + Untracked)` | `25,080` | `12,134 / 12,032 / 12,054` | `0.9866× / 1.0077×` | `11,297 / 11,390 / 11,392` | `0.9251× / 0.8793×` |
+| `SMT/HW/SV` | `855` | `825 / 825 / 825` | `0.9888× / 0.9719×` | `813 / 820 / 821` | `0.9517× / 0.7898×` |
+
+---
+
+## Dual-Arch Certified, 8+1-Suite C0, & Sundance Benchmark (`05e693bb3`, `2026-12-09`)
 
 - **Base Commit & Date:** `05e693bb3` + full dual-arch certificate refresh (`2026-12-09`; `segs=41`,
   `fns=418`, `heavy=171`, `cross_shards=78`, `fidelity_obj=20`, `detreloc=OK`); full tables and
@@ -28,10 +93,11 @@ Raw commit pins, methodology notes, and per-pair timings moved from
   telemetry parity (`102/102` on both ISAs), `31/31` (`620/620` runs per ISA) 8-suite + 9th
   `SundanceCheck` C0 parity, and `162/320` identical Sundance `dev` solves (`56/56` verified UNSAT
   CPCP certificates, `0` contradictions).
-- **Live Survival SVG:** Generated
-  [kissat_dual_arch_survival.svg](../img/kissat_dual_arch_survival.svg) (`30,106 B < 40 KB`,
-  `8` curves, `319–321` vertices/curve) via
-  [plot_dual_arch_survival.py](../bench/kissat/plot_dual_arch_survival.py).
+- **Historical Survival SVG (superseded by `43629c2d1` above):** Generated a `30,106 B < 40 KB`
+  SVG (`8` curves, `319–321` vertices/curve) for Suite A Reconciled (`N = 1,120 @ 30.0 s`) via
+  [plot_dual_arch_survival.py](../bench/kissat/plot_dual_arch_survival.py) (superseded by the
+  live `24,303 B` `43629c2d1` full-archive `76,239`-CNF SVG in
+  [kissat_dual_arch_survival.svg](../img/kissat_dual_arch_survival.svg)).
 
 | Suite (`8+1-Suite C0`, `5×` ABBA) | Workloads | x86-64 Ratio (Med) | x86-64 `.text` Ratio | AArch64 Ratio (Med) | AArch64 `.text` Ratio |
 |---|---:|---:|---:|---:|---:|
@@ -76,11 +142,11 @@ Raw commit pins, methodology notes, and per-pair timings moved from
 - **Correctness & Parity:** `0` cross-solver or cross-ISA disagreements across all `1,120` Suite A
   Reconciled CNFs and `107` landing CNFs, `100%` 36-key telemetry parity (`102/102` on both ISAs),
   and `29/29` (`580/580` runs) 8-suite C0 parity on both ISAs.
-- **Historical Survival Dataset & SVG (superseded by `05e693bb3` above):** Exported compact
+- **Historical Survival Dataset & SVG (superseded by `05e693bb3` and `43629c2d1` above):** Exported compact
   `.csv.xz` (`31,132 B`, `1,120` rows, `sha256=4d5ea8eae073`) and generated a `30,130 B` SVG
   (`8` curves, `318–321` vertices/curve) via
   [plot_dual_arch_survival.py](../bench/kissat/plot_dual_arch_survival.py) (superseded by the
-  live `30,106 B` `05e693bb3` SVG in
+  live `24,303 B` `43629c2d1` full-archive SVG in
   [kissat_dual_arch_survival.svg](../img/kissat_dual_arch_survival.svg)).
 
 | Suite (`8-Suite C0`, `5×` ABBA) | Workloads | x86-64 Ratio (Med) | x86-64 `.text` Ratio | AArch64 Ratio (Med) | AArch64 `.text` Ratio |
