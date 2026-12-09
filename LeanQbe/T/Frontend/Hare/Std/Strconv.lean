@@ -54,14 +54,19 @@ private def strconvDigitPackedBV (base c : BitVec 8) : BitVec 16 :=
   let ok := inSet &&& mLt
   (ok <<< 8) ||| (dVal &&& 0x0f#16)
 
+private theorem fin16_pack_lt (hi lo : Fin 16) : hi.1 * 16 + lo.1 < 256 := by omega
+
 private theorem forall_fin256 (P : Fin 256 → Prop)
-    (h : ∀ hi : Fin 16, ∀ lo : Fin 16, P ⟨hi.1 * 16 + lo.1, by omega⟩) :
+    (h : ∀ hi : Fin 16, ∀ lo : Fin 16, P ⟨hi.1 * 16 + lo.1, fin16_pack_lt hi lo⟩) :
     ∀ i : Fin 256, P i := by
   intro i
-  have hdiv : i.1 / 16 < 16 := by omega
+  have hdiv : i.1 / 16 < 16 := Nat.div_lt_of_lt_mul i.2
   have hmod : i.1 % 16 < 16 := Nat.mod_lt _ (by decide)
-  have heq : (⟨i.1 / 16 * 16 + i.1 % 16, by omega⟩ : Fin 256) = i := by
-    apply Fin.ext; dsimp only; omega
+  have hEqVal : i.1 / 16 * 16 + i.1 % 16 = i.1 := by
+    rw [Nat.mul_comm]; exact Nat.div_add_mod i.1 16
+  have heq :
+      (⟨i.1 / 16 * 16 + i.1 % 16, fin16_pack_lt ⟨i.1 / 16, hdiv⟩ ⟨i.1 % 16, hmod⟩⟩ :
+        Fin 256) = i := Fin.ext hEqVal
   rw [← heq]
   exact h ⟨i.1 / 16, hdiv⟩ ⟨i.1 % 16, hmod⟩
 
@@ -707,6 +712,208 @@ private theorem strconvDigitBody_wp {retTy : HareTy} (base c : BitVec 8) (m : _r
   simp only [Bool.false_eq_true, ↓reduceIte, IntTy.width]
   exact h
 
+private theorem strconv_one_lt_2p64 : (1 : Nat) < 2 ^ 64 :=
+  Nat.one_lt_two_pow (Nat.succ_ne_zero _)
+
+private theorem bv8_validBase_to64 (base : BitVec 8)
+    (hvb : strconvValidBase (UInt8.ofBitVec base) = true) :
+    (base.setWidth 64).toNat = base.toNat ∧ base.setWidth 64 ≠ 0#64 ∧
+    2 ≤ (base.setWidth 64).toNat ∧ (base.setWidth 64).toNat ≤ 16 := by
+  have hbnds := strconvValidBase_le hvb
+  rw [UInt8.toNat_ofBitVec] at hbnds
+  have hblt : base.toNat < 256 := base.isLt
+  have hB64 : (base.setWidth 64).toNat = base.toNat := by
+    simp only [BitVec.toNat_setWidth]
+    exact Nat.mod_eq_of_lt (Nat.lt_trans hblt (by decide))
+  have hNz : base.setWidth 64 ≠ 0#64 := fun hz => by
+    have := congrArg BitVec.toNat hz
+    rw [hB64] at this; change base.toNat = (0#64 : BitVec 64).toNat at this
+    simp only [BitVec.toNat_ofNat, Nat.zero_mod] at this
+    omega
+  exact ⟨hB64, hNz, hB64 ▸ hbnds.1, hB64 ▸ hbnds.2⟩
+
+private theorem strconv_parse_step_arith {acc d lim base pos sLen : Nat}
+    (hvb : base ≤ 16) (hd : d < base) (hMore : pos < sLen) (hsLt : sLen < 2 ^ 64)
+    (hlim : lim < 2 ^ 64) (hNotOv : ¬ lim < acc * base + d) :
+    d < 2 ^ 64 ∧ pos + 1 < 2 ^ 64 ∧ acc * base + d ≤ lim ∧
+    acc * base + d < 2 ^ 64 ∧ acc * base < 2 ^ 64 := by
+  have hd64 : d < 2 ^ 64 := Nat.lt_trans hd (Nat.lt_of_le_of_lt hvb (by decide))
+  have hp1 : pos + 1 < 2 ^ 64 := Nat.lt_of_le_of_lt hMore hsLt
+  have hnb : acc * base + d ≤ lim := Nat.le_of_not_lt hNotOv
+  have hn64 : acc * base + d < 2 ^ 64 := Nat.lt_of_le_of_lt hnb hlim
+  exact ⟨hd64, hp1, hnb, hn64, Nat.lt_of_le_of_lt (Nat.le_add_right _ d) hn64⟩
+
+private theorem strconv_ov_cond (acc qLim rLim dBV : BitVec 64)
+    {limit base d : Nat} (hb : 2 ≤ base) (hd : d < base)
+    (hqLim : qLim.toNat = limit / base) (hrLim : rLim.toNat = limit % base)
+    (hdBV : dBV.toNat = d) :
+    (qLim.ult acc || (acc == qLim && rLim.ult dBV)) =
+      decide (limit < acc.toNat * base + d) := by
+  have hIff := strconv_limit_iff acc.toNat d limit base hb hd
+  by_cases hOv : limit < acc.toNat * base + d
+  · rw [decide_eq_true hOv]
+    rcases hIff.mp hOv with hq | ⟨heq, hr⟩
+    · have h1 : qLim.ult acc = true := by simp [BitVec.ult, hqLim, hq]
+      simp [h1]
+    · have h1 : (acc == qLim) = true := by
+        simp only [beq_iff_eq]; exact BitVec.eq_of_toNat_eq (by rw [hqLim, heq])
+      have h2 : rLim.ult dBV = true := by simp [BitVec.ult, hrLim, hdBV, hr]
+      simp [h1, h2]
+  · rw [decide_eq_false hOv]
+    have hNotOr := mt hIff.mpr hOv
+    have h1 : qLim.ult acc = false := by
+      simp only [BitVec.ult, hqLim, decide_eq_false_iff_not]; exact fun hq => hNotOr (Or.inl hq)
+    have h2 : ((acc == qLim) && rLim.ult dBV) = false := by
+      by_cases heq : acc = qLim
+      · subst heq
+        have hlt : ¬ rLim.toNat < dBV.toNat := fun hr =>
+          hNotOr (Or.inr ⟨hqLim, by rw [← hrLim, ← hdBV]; exact hr⟩)
+        simp [BitVec.ult, hlt]
+      · simp [heq]
+    simp [h1, h2]
+
+private theorem strconvParseLoop_wp {s : SliceVal} {sbs : List UInt8}
+    {R : _root_.Mem 64 → Prop} {start limit base64 qLim rLim : BitVec 64} {base : BitVec 8}
+    {m : _root_.Mem 64} {Q : Post StrconvU64RetTy} {A : AbortPost}
+    (hvb : strconvValidBase (UInt8.ofBitVec base) = true)
+    (hbnds : 2 ≤ base.toNat ∧ base.toNat ≤ 16)
+    (hsLen : s.len.toNat = sbs.length) (hsLt : sbs.length < 2 ^ 64)
+    (hm : (sliceBytes s sbs ⋆ R) m) (hLtStart : start.toNat < sbs.length)
+    (hBase64 : base64.toNat = base.toNat)
+    (hqLimNat : qLim.toNat = limit.toNat / base.toNat)
+    (hrLimNat : rLim.toNat = limit.toNat % base.toNat)
+    (hQ : match strconvParseLimitAux base.toNat limit.toNat (sbs.drop start.toNat) 0 with
+      | .ok v => Q (ValTagged.inj (ts := [.u64, errInvalid, errOverflow]) .here
+          (BitVec.ofNat 64 v)) m
+      | .invalid => Q (ValTagged.inj (ts := [.u64, errInvalid, errOverflow]) (.there .here) ()) m
+      | .overflow =>
+          Q (ValTagged.inj (ts := [.u64, errInvalid, errOverflow]) (.there (.there .here)) ()) m) :
+    Expr.Wp [] Q Q A
+      (Expr.forWhile
+        (.mkTuple (.cons (.var (V := Val) start) (.cons (u64 0#64) .nil)))
+        (fun st => .projTuple .here (.var st) <ₕ .sliceLen (.var (t := .slice .u8) s))
+        (fun cont brk st =>
+          letₕ pos := .projTuple .here (.var st);
+          letₕ acc := .projTuple (.there .here) (.var st);
+          letₕ ch := .sliceIndex (.var (t := .slice .u8) s) (.var pos);
+          letₕ pk := Builders.call2 strconvDigitSpec (.var base) (.var ch);
+          ifₕ ((.var pk >>ₕ u32 8#32) ==ₕ u16 0#16) thenₕ
+            .jump brk (.mkTagged (.there .here) (.const (t := errInvalid) ()))
+          elseₕ
+            letₕ d := .cast (.intCast .u16 .u64) (Builders.bitAnd (.var pk) (u16 0x0f#16));
+            ifₕ ((.var acc >ₕ .var qLim) ||ₕ
+                ((.var acc ==ₕ .var qLim) &&ₕ (.var d >ₕ .var rLim))) thenₕ
+              .jump brk (.mkTagged (.there (.there .here)) (.const (t := errOverflow) ()))
+            elseₕ
+              .jump cont
+                (.mkTuple (.cons (.var pos +ₕ size 1#64)
+                  (.cons ((.var acc *ₕ .var base64) +ₕ .var d) .nil))))
+        (fun st => .mkTagged .here (.projTuple (.there .here) (.var st)))) m := by
+  unfold Expr.forWhile
+  refine wp_loop_pair (t₁ := .size) (t₂ := .u64) (a := start) (b := 0#64)
+    (fun _ h => h) (fun _ h => h) (fun Inv hclosed => ?_)
+  let I : Val (.tuple [.size, .u64]) → _root_.Mem 64 → Prop := fun st m' =>
+    m' = m ∧ start.toNat ≤ st.1.toNat ∧ st.1.toNat ≤ sbs.length ∧
+      st.2.1.toNat ≤ limit.toNat ∧
+      strconvParseLimitAux base.toNat limit.toNat (sbs.drop start.toNat) 0 =
+      strconvParseLimitAux base.toNat limit.toNat (sbs.drop st.1.toNat) st.2.1.toNat
+  let μ : Val (.tuple [.size, .u64]) → _root_.Mem 64 → Nat := fun st _ =>
+    sbs.length - st.1.toNat
+  refine loop_inv_of_measure I μ Inv ?_
+    (hi := ⟨rfl, Nat.le_refl _, Nat.le_of_lt hLtStart, Nat.zero_le _, rfl⟩)
+  intro ⟨pos, acc, ()⟩ m' ⟨hmEq, hStartLe, hPosLe, hAccLe, hEqLim⟩ hRec
+  dsimp only at hStartLe hPosLe hAccLe hEqLim
+  rcases hmEq.symm with rfl
+  refine hclosed (pos, (acc, ())) m ?_
+  refine wp_if (wp_fst_ltLen (pos, (acc, ())) m ?_)
+  by_cases hMore : pos.toNat < sbs.length
+  · have hUlt : pos.ult s.len = true := by simp [BitVec.ult, hsLen, hMore]
+    refine ⟨fun _ => ?_, fun hf => by rw [hUlt] at hf; contradiction⟩
+    have hDrop : sbs.drop pos.toNat =
+        (sbs[pos.toNat]'hMore) :: sbs.drop (pos.toNat + 1) :=
+      List.drop_eq_getElem_cons hMore
+    rw [hDrop] at hEqLim
+    refine wp_let_proj2_1 ?_
+    refine wp_let_proj2_2 ?_
+    refine wp_let (wp_sliceIndexByte pos hMore hm ?_)
+    let ch := sbs[pos.toNat]'hMore
+    refine wp_let (Qret := Q) (A := A) (wp_call2_vc strconvDigitSpec base ch.toBitVec m ?_)
+    unfold strconvDigitSpec
+    have hpk := strconvDigitPackedBV_eq base ch.toBitVec hvb
+    have hch : UInt8.ofBitVec ch.toBitVec = ch := by simp
+    rw [hch] at hpk
+    have h8lt : (8#32 : BitVec 32).toNat < IntTy.u16.width := by decide
+    have h8nat : (8#32 : BitVec 32).toNat = 8 := rfl
+    cases hdig : strconvDigit? base.toNat ch with
+    | none =>
+        rw [hdig] at hpk; dsimp only [ch] at hdig
+        simp only [strconvParseLimitAux, hdig] at hEqLim; rw [hEqLim] at hQ
+        refine wp_if_eval (b0 := true) (fun Q' hQ' => ?_) (fun _ => wp_jump_break hQ) (by simp)
+        dsimp only [Expr.Wp, BinOp.wp, shrWp, HareCmp.evalBits, IntTy.isSigned]
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        intro r8 hr8; rw [hr8 h8lt]; unfold evalShrExact
+        simp only [Bool.false_eq_true, ↓reduceIte, IntTy.width]; rw [h8nat, hpk]; exact hQ'
+    | some d =>
+        rw [hdig] at hpk; dsimp only [ch] at hdig
+        rcases hpk with ⟨hpkF, hdw⟩
+        have hdLt : d < base.toNat := (strconvDigit_lt hdig).1
+        have hd64 : d < 2 ^ 64 :=
+          Nat.lt_trans hdLt (Nat.lt_of_le_of_lt hbnds.2 (by decide))
+        refine wp_if_eval (b0 := false) (fun Q' hQ' => ?_) (by simp) (fun _ => ?_)
+        · dsimp only [Expr.Wp, BinOp.wp, shrWp, HareCmp.evalBits, IntTy.isSigned]
+          simp only [Bool.false_eq_true, ↓reduceIte]
+          intro r8 hr8; rw [hr8 h8lt]; unfold evalShrExact
+          simp only [Bool.false_eq_true, ↓reduceIte, IntTy.width]; rw [h8nat, hpkF]; exact hQ'
+        let dBV : BitVec 64 := BitVec.ofNat 64 d
+        have hdBVNat : dBV.toNat = d := by
+          simp only [dBV, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hd64]
+        refine wp_let_val (v₁ := dBV) (fun Q' hQ' => ?_) ?_
+        · dsimp only [Expr.Wp, CastOp.wp, BinOp.wp, IntTy.isSigned, evalIntCast]
+          simp only [Bool.false_eq_true, ↓reduceIte, IntTy.width]; rw [hdw]; exact hQ'
+        refine wp_if (Qret := Q) (A := A) ?_
+        refine wp_or_bool (b1 := qLim.ult acc) (b2 := (acc == qLim) && rLim.ult dBV)
+          (fun _ h' => wp_cmp_gt_u64 acc qLim m h')
+          (fun _ h' => wp_and_bool (b1 := acc == qLim) (b2 := rLim.ult dBV)
+            (fun _ h'' => wp_cmp_eq_u64 acc qLim m h'')
+            (fun _ h'' => wp_cmp_gt_u64 dBV rLim m h'') h') ?_
+        by_cases hOv : limit.toNat < acc.toNat * base.toNat + d
+        · have hOvCond : (qLim.ult acc || (acc == qLim && rLim.ult dBV)) = true :=
+            (strconv_ov_cond acc qLim rLim dBV hbnds.1 hdLt hqLimNat hrLimNat hdBVNat).trans
+              (decide_eq_true hOv)
+          simp only [strconvParseLimitAux, hdig, hOv, ↓reduceIte] at hEqLim
+          rw [hEqLim] at hQ
+          exact ⟨fun _ => wp_jump_break hQ, fun hf => by rw [hOvCond] at hf; contradiction⟩
+        · have hFitCond : (qLim.ult acc || (acc == qLim && rLim.ult dBV)) = false :=
+            (strconv_ov_cond acc qLim rLim dBV hbnds.1 hdLt hqLimNat hrLimNat hdBVNat).trans
+              (decide_eq_false hOv)
+          have hAr := strconv_parse_step_arith hbnds.2 hdLt hMore hsLt limit.isLt hOv
+          simp only [strconvParseLimitAux, hdig, hOv, ↓reduceIte] at hEqLim
+          refine ⟨fun ht => by rw [hFitCond] at ht; contradiction, fun _ => wp_jump_cont ?_⟩
+          dsimp only [Expr.Wp, ExprList.Wp, BinOp.wp]
+          have hPos1 : (pos + 1#64).toNat = pos.toNat + 1 := by
+            rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+              Nat.mod_eq_of_lt hAr.2.1]
+          have hProdMod : acc.toNat * base.toNat % 2 ^ 64 = acc.toNat * base.toNat :=
+            Nat.mod_eq_of_lt hAr.2.2.2.2
+          have hNextNat : (acc * base64 + dBV).toNat = acc.toNat * base.toNat + d := by
+            simp only [BitVec.toNat_add, BitVec.toNat_mul, hdBVNat, hBase64, IntTy.width]
+            rw [hProdMod, Nat.mod_eq_of_lt hAr.2.2.2.1]
+          refine hRec (pos + 1#64, (acc * base64 + dBV, ())) m
+            ⟨rfl, hPos1 ▸ Nat.le_trans hStartLe (Nat.le_succ _),
+             hPos1 ▸ Nat.succ_le_of_lt hMore, hNextNat ▸ hAr.2.2.1,
+             hPos1 ▸ hNextNat ▸ hEqLim⟩ ?_
+          dsimp only [μ]; rw [hPos1]; exact Nat.sub_succ_lt_self _ _ hMore
+  · have hUlt : pos.ult s.len = false := by
+      simp only [BitVec.ult, hsLen, decide_eq_false_iff_not]; exact hMore
+    have hPosEq : pos.toNat = sbs.length := Nat.le_antisymm hPosLe (Nat.not_lt.mp hMore)
+    have hDropNil : sbs.drop pos.toNat = [] := by rw [hPosEq]; exact List.drop_length
+    rw [hDropNil] at hEqLim
+    simp only [strconvParseLimitAux] at hEqLim
+    rw [hEqLim] at hQ
+    refine ⟨fun ht => by rw [hUlt] at ht; contradiction, fun _ => wp_jump_break ?_⟩
+    dsimp only [Expr.Wp, Expr.mkTagged, CastOp.wp]
+    dsimp only at hQ; rw [BitVec.ofNat_toNat] at hQ; exact hQ
+
 private theorem strconvParseMagBody_wp {s : SliceVal} {start : BitVec 64}
     {base : BitVec 8} {limit : BitVec 64} {m : _root_.Mem 64}
     {Q : Post StrconvU64RetTy} {A : AbortPost}
@@ -721,9 +928,7 @@ private theorem strconvParseMagBody_wp {s : SliceVal} {start : BitVec 64}
   simp only [UInt8.toNat_ofBitVec] at hQ
   refine wp_if (wp_lnot_or (fun _ R' A' h' => wp_strconvValidBase base m h') _ Q A ?_)
   by_cases hvb : strconvValidBase (UInt8.ofBitVec base) = true
-  · have hbnds := strconvValidBase_le hvb
-    rw [UInt8.toNat_ofBitVec] at hbnds
-    have hvbBV : (!strconvValidBase (UInt8.ofBitVec base)) = false := by simp [hvb]
+  · have hvbBV : (!strconvValidBase (UInt8.ofBitVec base)) = false := by simp [hvb]
     simp only [hvb, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hQ
     refine ⟨fun hf => by rw [hvbBV] at hf; contradiction, fun _ => ?_⟩
     by_cases hEmpty : sbs.length ≤ start.toNat
@@ -732,201 +937,42 @@ private theorem strconvParseMagBody_wp {s : SliceVal} {start : BitVec 64}
         rw [List.isEmpty_iff, List.drop_eq_nil_of_le hEmpty]
       simp only [hDropNil, ↓reduceIte] at hQ
       refine wp_if_eval (b0 := true) (fun Q' hQ' => ?_) (fun _ => hQ) (by simp)
-      dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
-      rw [hUle]; exact hQ'
+      dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]; rw [hUle]; exact hQ'
     · have hLtStart : start.toNat < sbs.length := Nat.lt_of_not_le hEmpty
       have hUle : s.len.ule start = false := by simp [BitVec.ule, hsLen, hEmpty]
       have hDropNe : (sbs.drop start.toNat).isEmpty = false := by
         cases hd : sbs.drop start.toNat with
         | nil =>
-            have := List.length_drop (i := start.toNat) (l := sbs)
-            rw [hd] at this; simp at this; omega
+            have hLenDrop : (sbs.drop start.toNat).length = sbs.length - start.toNat :=
+              List.length_drop
+            rw [hd, List.length_nil] at hLenDrop
+            exact absurd hLtStart (Nat.not_lt.mpr (Nat.sub_eq_zero_iff_le.mp hLenDrop.symm))
         | cons _ _ => rfl
       simp only [hDropNe, Bool.false_eq_true, ↓reduceIte] at hQ
       refine wp_if_eval (b0 := false) (fun Q' hQ' => ?_) (by simp) (fun _ => ?_)
-      · dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
-        rw [hUle]; exact hQ'
+      · dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]; rw [hUle]; exact hQ'
       let base64 : BitVec 64 := base.setWidth 64
-      have hblt : base.toNat < 256 := base.isLt
-      have hBase64 : base64.toNat = base.toNat := by
-        simp only [base64, BitVec.toNat_setWidth]
-        omega
-      have hBaseNz : base64 ≠ 0#64 := by
-        intro hz
-        have := congrArg BitVec.toNat hz
-        rw [hBase64] at this
-        change _ = (0#64 : BitVec 64).toNat at this
-        simp only [BitVec.toNat_ofNat, Nat.zero_mod] at this
-        omega
+      obtain ⟨hBase64, hBaseNz, hb2, hb16⟩ := bv8_validBase_to64 base hvb
       refine wp_let_val (v₁ := base64) (fun Q' hQ' => ?_) ?_
       · dsimp only [Expr.Wp, CastOp.wp, IntTy.isSigned, evalIntCast]
-        simp only [Bool.false_eq_true, ↓reduceIte, IntTy.width]
-        exact hQ'
+        simp only [Bool.false_eq_true, ↓reduceIte, IntTy.width]; exact hQ'
       let qLim : BitVec 64 := limit / base64
       let rLim : BitVec 64 := limit % base64
       have hqLimNat : qLim.toNat = limit.toNat / base.toNat := by
-        simp only [qLim, BitVec.toNat_udiv, hBase64]
+        simp only [qLim, base64, BitVec.toNat_udiv, hBase64]
       have hrLimNat : rLim.toNat = limit.toNat % base.toNat := by
-        simp only [rLim, BitVec.toNat_umod, hBase64]
+        simp only [rLim, base64, BitVec.toNat_umod, hBase64]
       refine wp_let_val (v₁ := qLim) (fun Q' hQ' => ?_) ?_
       · dsimp only [Expr.Wp, BinOp.wp, divWp, IntTy.isSigned]
-        simp only [Bool.false_eq_true, ↓reduceIte]
-        exact ⟨hBaseNz, hQ'⟩
+        simp only [Bool.false_eq_true, ↓reduceIte]; exact ⟨hBaseNz, hQ'⟩
       refine wp_let_val (v₁ := rLim) (fun Q' hQ' => ?_) ?_
       · dsimp only [Expr.Wp, BinOp.wp, remWp, IntTy.isSigned]
-        simp only [Bool.false_eq_true, ↓reduceIte]
-        exact ⟨hBaseNz, hQ'⟩
-      unfold Expr.forWhile
-      refine wp_loop_pair (t₁ := .size) (t₂ := .u64) (a := start) (b := 0#64)
-        (fun _ h => h) (fun _ h => h) (fun Inv hclosed => ?_)
-      let I : Val (.tuple [.size, .u64]) → _root_.Mem 64 → Prop := fun st m' =>
-        m' = m ∧ start.toNat ≤ st.1.toNat ∧ st.1.toNat ≤ sbs.length ∧
-          st.2.1.toNat ≤ limit.toNat ∧
-          strconvParseLimitAux base.toNat limit.toNat (sbs.drop start.toNat) 0 =
-          strconvParseLimitAux base.toNat limit.toNat (sbs.drop st.1.toNat) st.2.1.toNat
-      let μ : Val (.tuple [.size, .u64]) → _root_.Mem 64 → Nat := fun st _ =>
-        sbs.length - st.1.toNat
-      refine loop_inv_of_measure I μ Inv ?_
-        (hi := ⟨rfl, Nat.le_refl _, Nat.le_of_lt hLtStart, Nat.zero_le _, rfl⟩)
-      intro ⟨pos, acc, ()⟩ m' ⟨hmEq, hStartLe, hPosLe, hAccLe, hEqLim⟩ hRec
-      dsimp only at hStartLe hPosLe hAccLe hEqLim
-      rcases hmEq.symm with rfl
-      refine hclosed (pos, (acc, ())) m ?_
-      refine wp_if (wp_fst_ltLen (pos, (acc, ())) m ?_)
-      by_cases hMore : pos.toNat < sbs.length
-      · have hUlt : pos.ult s.len = true := by simp [BitVec.ult, hsLen, hMore]
-        refine ⟨fun _ => ?_, fun hf => by rw [hUlt] at hf; contradiction⟩
-        have hDrop : sbs.drop pos.toNat =
-            (sbs[pos.toNat]'hMore) :: sbs.drop (pos.toNat + 1) :=
-          List.drop_eq_getElem_cons hMore
-        rw [hDrop] at hEqLim
-        refine wp_let_proj2_1 ?_
-        refine wp_let_proj2_2 ?_
-        refine wp_let (wp_sliceIndexByte pos hMore hm ?_)
-        let ch := sbs[pos.toNat]'hMore
-        refine wp_let (Qret := Q) (A := A)
-          (wp_call2_vc strconvDigitSpec base ch.toBitVec m ?_)
-        unfold strconvDigitSpec
-        let pk := strconvDigitPackedBV base ch.toBitVec
-        have hpk := strconvDigitPackedBV_eq base ch.toBitVec hvb
-        have hch : UInt8.ofBitVec ch.toBitVec = ch := by simp
-        rw [hch] at hpk
-        have h8lt : (8#32 : BitVec 32).toNat < IntTy.u16.width := by decide
-        have h8nat : (8#32 : BitVec 32).toNat = 8 := rfl
-        cases hdig : strconvDigit? base.toNat ch with
-        | none =>
-            rw [hdig] at hpk
-            dsimp only [ch] at hdig
-            simp only [strconvParseLimitAux, hdig] at hEqLim
-            rw [hEqLim] at hQ
-            refine wp_if_eval (b0 := true) (fun Q' hQ' => ?_) (fun _ => wp_jump_break hQ) (by simp)
-            dsimp only [Expr.Wp, BinOp.wp, shrWp, HareCmp.evalBits, IntTy.isSigned]
-            simp only [Bool.false_eq_true, ↓reduceIte]
-            intro r8 hr8
-            rw [hr8 h8lt]
-            unfold evalShrExact
-            simp only [Bool.false_eq_true, ↓reduceIte, IntTy.width]
-            rw [h8nat, hpk]; exact hQ'
-        | some d =>
-            rw [hdig] at hpk
-            dsimp only [ch] at hdig
-            rcases hpk with ⟨hpkF, hdw⟩
-            have hdBounds := strconvDigit_lt hdig
-            have hdLt : d < base.toNat := hdBounds.1
-            have hd64 : d < 2 ^ 64 := by omega
-            refine wp_if_eval (b0 := false) (fun Q' hQ' => ?_) (by simp) (fun _ => ?_)
-            · dsimp only [Expr.Wp, BinOp.wp, shrWp, HareCmp.evalBits, IntTy.isSigned]
-              simp only [Bool.false_eq_true, ↓reduceIte]
-              intro r8 hr8
-              rw [hr8 h8lt]
-              unfold evalShrExact
-              simp only [Bool.false_eq_true, ↓reduceIte, IntTy.width]
-              rw [h8nat, hpkF]; exact hQ'
-            let dBV : BitVec 64 := BitVec.ofNat 64 d
-            have hdBVNat : dBV.toNat = d := by
-              simp only [dBV, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hd64]
-            refine wp_let_val (v₁ := dBV) (fun Q' hQ' => ?_) ?_
-            · dsimp only [Expr.Wp, CastOp.wp, BinOp.wp, IntTy.isSigned, evalIntCast]
-              simp only [Bool.false_eq_true, ↓reduceIte, IntTy.width]
-              rw [hdw]
-              exact hQ'
-            refine wp_if (Qret := Q) (A := A) ?_
-            refine wp_or_bool (b1 := qLim.ult acc) (b2 := (acc == qLim) && rLim.ult dBV)
-              (fun _ h' => wp_cmp_gt_u64 acc qLim m h')
-              (fun _ h' => wp_and_bool (b1 := acc == qLim) (b2 := rLim.ult dBV)
-                (fun _ h'' => wp_cmp_eq_u64 acc qLim m h'')
-                (fun _ h'' => wp_cmp_gt_u64 dBV rLim m h'') h') ?_
-            have hLimIff :=
-              strconv_limit_iff acc.toNat d limit.toNat base.toNat hbnds.1 hdLt
-            by_cases hOv : limit.toNat < acc.toNat * base.toNat + d
-            · have hOvCond : (qLim.ult acc || (acc == qLim && rLim.ult dBV)) = true := by
-                rcases hLimIff.mp hOv with hq | ⟨heq, hr⟩
-                · have h1 : qLim.ult acc = true := by
-                    simp [BitVec.ult, hqLimNat]; omega
-                  simp [h1]
-                · have h1 : (acc == qLim) = true := by
-                    simp only [beq_iff_eq]; exact BitVec.eq_of_toNat_eq (by omega)
-                  have h2 : rLim.ult dBV = true := by
-                    simp [BitVec.ult, hrLimNat, hdBVNat]; omega
-                  simp [h1, h2]
-              simp only [strconvParseLimitAux, hdig, hOv, ↓reduceIte] at hEqLim
-              rw [hEqLim] at hQ
-              refine ⟨fun _ => wp_jump_break hQ, fun hf => by rw [hOvCond] at hf; contradiction⟩
-            · have hFitCond : (qLim.ult acc || (acc == qLim && rLim.ult dBV)) = false := by
-                have hNotOr := mt hLimIff.mpr hOv
-                have h1 : qLim.ult acc = false := by
-                  simp only [BitVec.ult, hqLimNat, decide_eq_false_iff_not]
-                  intro hq; exact hNotOr (Or.inl hq)
-                have h2 : ((acc == qLim) && rLim.ult dBV) = false := by
-                  by_cases heq : acc = qLim
-                  · subst heq
-                    have hlt : ¬ rLim.toNat < dBV.toNat := by
-                      intro hr; exact hNotOr (Or.inr ⟨by simp [hqLimNat], by omega⟩)
-                    simp [BitVec.ult, hlt]
-                  · simp [heq]
-                simp [h1, h2]
-              refine ⟨fun ht => by rw [hFitCond] at ht; contradiction, fun _ => wp_jump_cont ?_⟩
-              dsimp only [Expr.Wp, ExprList.Wp, BinOp.wp]
-              have hPos1 : (pos + 1#64).toNat = pos.toNat + 1 := by
-                have h1nat : (1#64 : BitVec 64).toNat = 1 := rfl
-                rw [BitVec.toNat_add, h1nat,
-                  Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hMore) hsLt)]
-              have hNextBound : acc.toNat * base.toNat + d ≤ limit.toNat := Nat.le_of_not_lt hOv
-              have hNextLt : acc.toNat * base.toNat + d < 2 ^ 64 :=
-                Nat.lt_of_le_of_lt hNextBound limit.isLt
-              have hProdBound : acc.toNat * base64.toNat < 2 ^ 64 := by
-                rw [hBase64]
-                exact Nat.lt_of_le_of_lt (Nat.le_add_right _ d) hNextLt
-              have hProdMod : acc.toNat * base.toNat % 2 ^ 64 = acc.toNat * base.toNat := by
-                rw [← hBase64]
-                exact Nat.mod_eq_of_lt hProdBound
-              have hNextNat : (acc * base64 + dBV).toNat = acc.toNat * base.toNat + d := by
-                simp only [BitVec.toNat_add, BitVec.toNat_mul, hdBVNat, hBase64, IntTy.width]
-                rw [hProdMod, Nat.mod_eq_of_lt hNextLt]
-              simp only [strconvParseLimitAux, hdig, hOv, ↓reduceIte] at hEqLim
-              refine hRec (pos + 1#64, (acc * base64 + dBV, ())) m ?_ (by simp [μ, hPos1]; omega)
-              refine ⟨rfl, ?_, ?_, ?_, ?_⟩
-              · rw [hPos1]; exact Nat.le_trans hStartLe (Nat.le_succ _)
-              · rw [hPos1]; exact Nat.succ_le_of_lt hMore
-              · rw [hNextNat]; exact hNextBound
-              · rw [hPos1, hNextNat]; exact hEqLim
-      · have hUlt : pos.ult s.len = false := by
-          simp only [BitVec.ult, hsLen, decide_eq_false_iff_not]; exact hMore
-        have hPosEq : pos.toNat = sbs.length := Nat.le_antisymm hPosLe (Nat.not_lt.mp hMore)
-        have hDropNil : sbs.drop pos.toNat = [] := by
-          rw [hPosEq]; exact List.drop_length
-        rw [hDropNil] at hEqLim
-        simp only [strconvParseLimitAux] at hEqLim
-        rw [hEqLim] at hQ
-        refine ⟨fun ht => by rw [hUlt] at ht; contradiction, fun _ => wp_jump_break ?_⟩
-        dsimp only [Expr.Wp, Expr.mkTagged, CastOp.wp]
-        dsimp only at hQ
-        rw [BitVec.ofNat_toNat] at hQ
-        exact hQ
+        simp only [Bool.false_eq_true, ↓reduceIte]; exact ⟨hBaseNz, hQ'⟩
+      exact strconvParseLoop_wp hvb ⟨hBase64 ▸ hb2, hBase64 ▸ hb16⟩ hsLen hsLt hm hLtStart
+        hBase64 hqLimNat hrLimNat hQ
   · simp only [hvb, Bool.not_false, ↓reduceIte] at hQ
     have hvbBV : (!strconvValidBase (UInt8.ofBitVec base)) = true := by simp [hvb]
-    refine ⟨fun _ => ?_, fun hf => by rw [hvbBV] at hf; contradiction⟩
-    exact hQ
+    exact ⟨fun _ => hQ, fun hf => by rw [hvbBV] at hf; contradiction⟩
 
 private theorem strconvFmtLoop1_wp {mag base64 : BitVec 64} {m : _root_.Mem 64}
     {Q : Post .size} {R : Post StrconvFmtRetTy} {A : AbortPost}
@@ -962,12 +1008,11 @@ private theorem strconvFmtLoop1_wp {mag base64 : BitVec 64} {m : _root_.Mem 64}
         if st.1.toNat = 0 then 0 else (strconvFormatMagAux base64.toNat hb st.1.toNat).length
   let μ : Val (.tuple [.u64, .size]) → _root_.Mem 64 → Nat := fun st _ => st.1.toNat
   have hInit : I (mag / base64, (1#64, ())) m := by
-    refine ⟨rfl, by simp, ?_, ?_⟩
+    refine ⟨rfl, Nat.le_refl _, ?_, ?_⟩
     · dsimp only [magLen]
-      rw [hMagSucc]
-      simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by decide : 1 < 2 ^ 64)]
-      omega
-    · simp only [BitVec.toNat_udiv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by decide : 1 < 2 ^ 64)]
+      rw [hMagSucc, show (1#64 : BitVec 64).toNat = 1 from rfl]
+      exact Nat.le_add_right 1 _
+    · simp only [BitVec.toNat_udiv, show (1#64 : BitVec 64).toNat = 1 from rfl]
       exact hMagSucc
   refine loop_inv_of_measure I μ Inv ?_ (hi := hInit)
   intro ⟨t, c, ()⟩ m' ⟨hmEq, hc1, hcLe, hEq⟩ hRec
@@ -976,7 +1021,7 @@ private theorem strconvFmtLoop1_wp {mag base64 : BitVec 64} {m : _root_.Mem 64}
   refine hclosed (t, (c, ())) m ?_
   refine wp_if (wp_fst_gt0 (t, (c, ())) m ?_)
   by_cases htPos : 0 < t.toNat
-  · have htNz : t.toNat ≠ 0 := by omega
+  · have htNz : t.toNat ≠ 0 := Nat.ne_of_gt htPos
     have hUlt : (0#64 : BitVec 64).ult t = true := by simp [BitVec.ult, htPos]
     simp only [htNz, ↓reduceIte] at hEq
     have hAuxCons :
@@ -987,7 +1032,7 @@ private theorem strconvFmtLoop1_wp {mag base64 : BitVec 64} {m : _root_.Mem 64}
       simp only [htNz, ↓reduceDIte, List.length_cons]
       by_cases hq : t.toNat / base64.toNat = 0
       · simp [hq, strconvFormatMagAux]
-      · simp [hq]; omega
+      · simp [hq]; exact Nat.add_comm _ 1
     refine ⟨fun _ => ?_, fun hf => by rw [hUlt] at hf; contradiction⟩
     refine wp_let_proj2_1 ?_
     refine wp_let_proj2_2 ?_
@@ -996,32 +1041,76 @@ private theorem strconvFmtLoop1_wp {mag base64 : BitVec 64} {m : _root_.Mem 64}
     simp only [Bool.false_eq_true, ↓reduceIte]
     refine ⟨hNz, ?_⟩
     have hcNextLe : c.toNat + 1 ≤ magLen := by
-      rw [hEq, hAuxCons]
-      omega
+      rw [hEq, hAuxCons, ← Nat.add_assoc]; exact Nat.le_add_right _ _
     have hc1Nat : (c + 1#64).toNat = c.toNat + 1 := by
-      have h1nat : (1#64 : BitVec 64).toNat = 1 := rfl
-      rw [BitVec.toNat_add, h1nat,
-        Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hcNextLe (Nat.lt_of_le_of_lt hMagLe (by decide)))]
+      rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+        Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hcNextLe
+          (Nat.lt_of_le_of_lt hMagLe (by decide : 64 < 2 ^ 64)))]
     have hDivNat : (t / base64).toNat = t.toNat / base64.toNat := BitVec.toNat_udiv
     have hDivLt : t.toNat / base64.toNat < t.toNat := Nat.div_lt_self htPos hb
     refine hRec (t / base64, (c + 1#64, ())) m ?_ (by simp [μ, hDivNat]; exact hDivLt)
     refine ⟨rfl, ?_, ?_, ?_⟩
     · rw [hc1Nat]; exact Nat.le_add_left 1 c.toNat
     · rw [hc1Nat]; exact hcNextLe
-    · rw [hc1Nat, hDivNat]; rw [hEq, hAuxCons]; omega
-  · have htZero : t.toNat = 0 := by omega
+    · rw [hc1Nat, hDivNat, hEq, hAuxCons, ← Nat.add_assoc]
+  · have htZero : t.toNat = 0 := Nat.le_zero.mp (Nat.not_lt.mp htPos)
     have hUlt : (0#64 : BitVec 64).ult t = false := by
       simp only [BitVec.ult, decide_eq_false_iff_not]; exact htPos
     simp only [htZero, ↓reduceIte, Nat.add_zero] at hEq
     refine ⟨fun ht => by rw [hUlt] at ht; contradiction, fun _ => wp_jump_break ?_⟩
     dsimp only [Expr.Wp]
     rw [valTuple_get2_2]
-    have hclt : c.toNat < 2 ^ 64 := c.isLt
     have hcEq : c = BitVec.ofNat 64 magLen := by
       apply BitVec.eq_of_toNat_eq
-      rw [hEq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hclt]
+      rw [hEq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (hEq ▸ c.isLt)]
     rw [hcEq]
     exact hQ
+
+private theorem bv64_sub_toNat {a b : BitVec 64} (h : b.toNat ≤ a.toNat) :
+    (a - b).toNat = a.toNat - b.toNat :=
+  BitVec.toNat_sub_of_le (BitVec.le_def.mpr h)
+
+private theorem fmtLoop2_len_eq {pfxLen unwrLen magLen sfxLen k : Nat}
+    (hk : k ≤ magLen) (hu : unwrLen = magLen - k) :
+    pfxLen + unwrLen + (magLen - (magLen - k)) + sfxLen =
+      pfxLen + magLen + sfxLen := by
+  omega
+
+private theorem fmtLoop2_step_arith {pfxLen unwrLen magLen sfxLen k needLen : Nat}
+    (hk : k < magLen) (hu : unwrLen = magLen - k) (hneed : needLen = pfxLen + magLen) :
+    (0 < unwrLen) ∧ (magLen - 1 - k < magLen) ∧
+    (1 ≤ needLen) ∧ (k ≤ needLen - 1) ∧
+    ((needLen - 1) - k = pfxLen + (unwrLen - 1)) ∧
+    (pfxLen + (unwrLen - 1) < pfxLen + magLen + sfxLen) := by
+  omega
+
+private theorem fmtLoop2_set_arith {len k : Nat} (hk : k < len) :
+    len - 1 - k < len ∧ len - (k + 1) < len ∧
+    len - 1 - k = len - (k + 1) ∧ len - (k + 1) + 1 = len - k := by
+  omega
+
+private theorem fmtLoop2_set_rewrite (pfxBytes unwr digs dbsSuffix : List UInt8)
+    {k wIdx : Nat} (hk : k < digs.length) (hu : unwr.length = digs.length - k)
+    (hwIdx : wIdx = pfxBytes.length + (unwr.length - 1))
+    {d : UInt8} (hd : digs[digs.length - 1 - k]'(fmtLoop2_set_arith hk).1 = d) :
+    (pfxBytes ++ unwr ++ digs.drop (digs.length - k) ++ dbsSuffix).set wIdx d =
+      pfxBytes ++ unwr.take (unwr.length - 1) ++
+        digs.drop (digs.length - (k + 1)) ++ dbsSuffix := by
+  have hA := fmtLoop2_set_arith hk
+  have hUnwrPos : 0 < unwr.length := hu ▸ Nat.sub_pos_of_lt hk
+  have hSetEq := list_set_mid_append pfxBytes unwr
+    (digs.drop (digs.length - k) ++ dbsSuffix) d hUnwrPos
+  rw [List.append_assoc (pfxBytes ++ unwr), hwIdx, hSetEq, ← hd]
+  have hdrop : [digs[digs.length - 1 - k]'hA.1] ++ digs.drop (digs.length - k) =
+      digs.drop (digs.length - (k + 1)) := by
+    conv => rhs; rw [List.drop_eq_getElem_cons hA.2.1]
+    simp only [List.singleton_append, hA.2.2.2, hA.2.2.1]
+  have hdrop' :
+      [digs[digs.length - 1 - k]'hA.1] ++
+        (digs.drop (digs.length - k) ++ dbsSuffix) =
+      digs.drop (digs.length - (k + 1)) ++ dbsSuffix := by
+    rw [← List.append_assoc, hdrop]
+  simp only [List.append_assoc]; rw [hdrop']
 
 private theorem strconvFmtLoop2_wp {dst : SliceVal}
     {pfxBytes mid digs dbsSuffix : List UInt8}
@@ -1073,23 +1162,25 @@ private theorem strconvFmtLoop2_wp {dst : SliceVal}
   have hProps' := sliceBytes_props_of_sep hm'
   have hBsLen : (pfxBytes ++ unwr ++ digs.drop (magLen - k.toNat) ++ dbsSuffix).length =
       pfxBytes.length + magLen + dbsSuffix.length := by
-    simp only [List.length_append, List.length_drop, hUnwrLen]
-    dsimp only [magLen] at *
-    omega
+    simp only [List.length_append, List.length_drop]
+    exact fmtLoop2_len_eq hkLe hUnwrLen
   have hTotLt : pfxBytes.length + magLen + dbsSuffix.length < 2 ^ 64 := by
     rw [← hBsLen]; exact hProps'.2.2
   refine hclosed (k, (cur, ())) m' ?_
   refine wp_if (wp_fst_ltVar (k, (cur, ())) nDigs m' ?_)
   by_cases hMore : k.toNat < magLen
-  · have hUlt : k.ult nDigs = true := by
+  · have hAr := fmtLoop2_step_arith (pfxLen := pfxBytes.length) (sfxLen := dbsSuffix.length)
+      hMore hUnwrLen hNeedNat
+    have hUlt : k.ult nDigs = true := by
       simp only [BitVec.ult, hnDigs]
       exact decide_eq_true hMore
     refine ⟨fun _ => ?_, fun hf => by rw [hUlt] at hf; contradiction⟩
     refine wp_let_proj2_1 ?_
     refine wp_let_proj2_2 ?_
     let dNat := cur.toNat % base64.toNat
-    have hdLtBase : dNat < base64.toNat := Nat.mod_lt _ (by omega)
-    have hdLt16 : dNat < 16 := by omega
+    have hbPos : 0 < base64.toNat := Nat.lt_of_lt_of_le (Nat.zero_lt_succ 1) hb
+    have hdLtBase : dNat < base64.toNat := Nat.mod_lt _ hbPos
+    have hdLt16 : dNat < 16 := Nat.lt_of_lt_of_le hdLtBase hb16
     have hd8Eq : (cur % base64).setWidth 8 = BitVec.ofNat 8 dNat := by
       apply BitVec.eq_of_toNat_eq
       simp only [BitVec.toNat_setWidth, BitVec.toNat_umod, BitVec.toNat_ofNat]
@@ -1121,8 +1212,7 @@ private theorem strconvFmtLoop2_wp {dst : SliceVal}
       dsimp only [adj, over9]
       rw [bv8_strconvDigitChar dNat hdLt16]
       exact hQ'
-    have hDigElem :
-        digs[magLen - 1 - k.toNat]'(by dsimp only [magLen]; omega) = strconvDigitChar dNat := by
+    have hDigElem : digs[magLen - 1 - k.toNat]'hAr.2.1 = strconvDigitChar dNat := by
       have hkDig : k.toNat < (strconvFormatMag base64.toNat mag.toNat).length := by
         simpa [magLen, hDigs] using hMore
       have hge := strconvFormatMag_getElem hb hkDig
@@ -1131,25 +1221,18 @@ private theorem strconvFmtLoop2_wp {dst : SliceVal}
       rw [hdivEq] at hge
       simpa [magLen, hDigs] using hge
     let wIdx : BitVec 64 := (need - 1#64) - k
+    have h1nat : (1#64 : BitVec 64).toNat = 1 := rfl
+    have h1 : (need - 1#64).toNat = need.toNat - 1 := by
+      rw [bv64_sub_toNat (h1nat ▸ hAr.2.2.1), h1nat]
+    have hkle : k.toNat ≤ (need - 1#64).toNat := by
+      rw [h1]; exact hAr.2.2.2.1
     have hwIdxNat : wIdx.toNat = pfxBytes.length + (unwr.length - 1) := by
-      have h1nat : (1#64 : BitVec 64).toNat = 1 := rfl
-      have hneedLt : need.toNat < 2 ^ 64 := need.isLt
-      have hlt1 : 1 ≤ need.toNat := by rw [hNeedNat]; omega
-      have h1 : (need - 1#64).toNat = need.toNat - 1 := by
-        rw [BitVec.toNat_sub, h1nat]
-        omega
-      have hkle : k.toNat ≤ need.toNat - 1 := by
-        dsimp only [magLen] at *
-        rw [hNeedNat]
-        omega
-      rw [BitVec.toNat_sub, h1]
-      dsimp only [magLen] at *
-      omega
+      dsimp only [wIdx]
+      rw [bv64_sub_toNat hkle, h1]
+      exact hAr.2.2.2.2.1
     have hwIdxLt :
         wIdx.toNat < (pfxBytes ++ unwr ++ digs.drop (magLen - k.toNat) ++ dbsSuffix).length := by
-      rw [hBsLen, hwIdxNat, hUnwrLen]
-      dsimp only [magLen] at *
-      omega
+      rw [hBsLen, hwIdxNat]; exact hAr.2.2.2.2.2
     refine wp_let_val (v₁ := wIdx) (fun Q' hQ' => ?_) ?_
     · dsimp only [Expr.Wp, BinOp.wp]
       exact hQ'
@@ -1166,48 +1249,23 @@ private theorem strconvFmtLoop2_wp {dst : SliceVal}
         Nat.le_trans (Nat.le_add_left _ _) (Nat.le_add_right _ _)
       exact Nat.lt_of_le_of_lt hsucc (Nat.lt_of_le_of_lt hleTot hTotLt)
     have hk1Nat : (k + 1#64).toNat = k.toNat + 1 := by
-      have h1nat : (1#64 : BitVec 64).toNat = 1 := rfl
       rw [BitVec.toNat_add, h1nat, Nat.mod_eq_of_lt hk1Lt]
     have hDivNat : (cur / base64).toNat = mag.toNat / base64.toNat ^ (k.toNat + 1) := by
       simp only [BitVec.toNat_udiv]
       rw [hCur, Nat.div_div_eq_div_mul, ← Nat.pow_succ]
-    have hUnwrPos : 0 < unwr.length := by
-      rw [hUnwrLen]
-      exact Nat.sub_pos_of_lt hMore
     have hmSet :
         (sliceBytes dst (pfxBytes ++ unwr.take (unwr.length - 1) ++
           digs.drop (magLen - (k.toNat + 1)) ++ dbsSuffix) ⋆ R) m'' := by
-      have hSetEq := list_set_mid_append pfxBytes unwr (digs.drop (magLen - k.toNat) ++ dbsSuffix)
-        (UInt8.ofBitVec (strconvDigitChar dNat).toBitVec) hUnwrPos
-      have hRew :
-          (pfxBytes ++ unwr ++ digs.drop (magLen - k.toNat) ++ dbsSuffix).set wIdx.toNat
-            (UInt8.ofBitVec (strconvDigitChar dNat).toBitVec) =
-            pfxBytes ++ unwr.take (unwr.length - 1) ++
-              digs.drop (magLen - (k.toNat + 1)) ++ dbsSuffix := by
-        rw [List.append_assoc (pfxBytes ++ unwr)]
-        rw [← hwIdxNat] at hSetEq
-        rw [hSetEq]
-        simp only [UInt8.ofBitVec_toBitVec, ← hDigElem]
-        have hdrop : [digs[magLen - 1 - k.toNat]'(by dsimp only [magLen]; omega)] ++
-            digs.drop (magLen - k.toNat) = digs.drop (magLen - (k.toNat + 1)) := by
-          have hIdxEq : magLen - 1 - k.toNat = magLen - (k.toNat + 1) := by omega
-          have hsuc : magLen - (k.toNat + 1) + 1 = magLen - k.toNat := by omega
-          conv => rhs; rw [List.drop_eq_getElem_cons (by dsimp only [magLen]; omega)]
-          simp only [List.singleton_append, hsuc, hIdxEq]
-        have hdrop' :
-            [digs[magLen - 1 - k.toNat]'(by dsimp only [magLen]; omega)] ++
-              (digs.drop (magLen - k.toNat) ++ dbsSuffix) =
-            digs.drop (magLen - (k.toNat + 1)) ++ dbsSuffix := by
-          rw [← List.append_assoc, hdrop]
-        simp only [List.append_assoc]
-        rw [hdrop']
-      simpa only [hRew] using hm''
+      have hRew := fmtLoop2_set_rewrite pfxBytes unwr digs dbsSuffix hMore hUnwrLen
+        hwIdxNat hDigElem
+      simp only [UInt8.ofBitVec_toBitVec] at hm''
+      exact hRew ▸ hm''
     refine hRec (k + 1#64, (cur / base64, ())) m'' ?_
       (by dsimp only [μ]; rw [hk1Nat]; exact Nat.sub_succ_lt_self magLen k.toNat hMore)
     refine ⟨by rw [hk1Nat]; exact Nat.succ_le_of_lt hMore, by rw [hk1Nat, hDivNat],
       unwr.take (unwr.length - 1), ?_, ?_⟩
     · rw [hk1Nat, List.length_take, Nat.min_eq_left (Nat.sub_le _ _), hUnwrLen, Nat.sub_sub]
-    · simpa [hk1Nat] using hmSet
+    · rw [hk1Nat]; exact hmSet
   · have hkEq : k.toNat = magLen := Nat.le_antisymm hkLe (Nat.not_lt.mp hMore)
     have hUlt : k.ult nDigs = false := by
       simp only [BitVec.ult, hnDigs, decide_eq_false_iff_not]; exact hMore
@@ -1220,21 +1278,263 @@ private theorem strconvFmtLoop2_wp {dst : SliceVal}
     dsimp only [Expr.Wp]
     exact hPost m' hmDone
 
+private theorem lt_2p64_of_le_65 {n : Nat} (h : n ≤ 65) : n < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt h (Nat.lt_of_lt_of_le (by decide : 65 < 2 ^ 7)
+    (Nat.pow_le_pow_right (Nat.succ_pos 1) (by decide : 7 ≤ 64)))
+
+private theorem strconvFmtMag_pos_wp {dst : SliceVal} {mag base64 nDigs : BitVec 64}
+    {isNeg base : BitVec 8} {dbs digs : List UInt8} {m : _root_.Mem 64}
+    {R : _root_.Mem 64 → Prop} {Q : Post StrconvFmtRetTy} {A : AbortPost}
+    (hNeg : isNeg = 0#8) (hdLen : dst.len.toNat = dbs.length)
+    (hBase64 : base64.toNat = base.toNat) (hNz : base64 ≠ 0#64)
+    (hb2 : 2 ≤ base64.toNat) (hb16 : base64.toNat ≤ 16)
+    (hDigs : digs = strconvFormatMag base.toNat mag.toNat)
+    (hMagLe : digs.length ≤ 64) (hnDigs : nDigs.toNat = digs.length)
+    (hm : (sliceBytes dst dbs ⋆ R) m)
+    (hQ : match (if dbs.length < (strconvFormatMagSigned (isNeg != 0#8)
+          (UInt8.ofBitVec base).toNat mag.toNat).length
+        then StrconvFmtResult.truncated
+        else StrconvFmtResult.ok (strconvFormatMagSigned (isNeg != 0#8)
+            (UInt8.ofBitVec base).toNat mag.toNat).length
+          (strconvFormatMagSigned (isNeg != 0#8)
+            (UInt8.ofBitVec base).toNat mag.toNat)) with
+      | .invalid => Q (ValTagged.inj (ts := [.size, errInvalid, errTruncated]) (.there .here) ()) m
+      | .truncated =>
+          Q (ValTagged.inj (ts := [.size, errInvalid, errTruncated]) (.there (.there .here)) ()) m
+      | .ok n out =>
+          ∀ m', (sliceBytes dst (out ++ dbs.drop n) ⋆ R) m' →
+            Q (ValTagged.inj (ts := [.size, errInvalid, errTruncated]) .here
+              (BitVec.ofNat 64 n)) m') :
+    Expr.Wp [] Q Q A
+      (letₕ neg := ifₕ (.var isNeg !=ₕ u8 0#8) thenₕ size 1#64 elseₕ size 0#64;
+       letₕ need := .var neg +ₕ .var nDigs;
+       ifₕ (.sliceLen (.var (t := .slice .u8) dst) <ₕ .var need) thenₕ
+         .mkTagged (.there (.there .here)) (.const (t := errTruncated) ())
+       elseₕ
+         ((ifₕ (.var isNeg !=ₕ u8 0#8) thenₕ
+            .sliceStore (.var (t := .slice .u8) dst) (size 0#64) (u8 45#8)
+          elseₕ Expr.voidLit) ;ₕ
+          Expr.forWhile (.mkTuple (.cons (size 0#64) (.cons (.var (V := Val) mag) .nil)))
+            (fun st => .projTuple .here (.var st) <ₕ .var nDigs)
+            (fun cont _ st =>
+              letₕ k := .projTuple .here (.var st);
+              letₕ cur := .projTuple (.there .here) (.var st);
+              letₕ d8 := .cast (.intCast .u64 .u8) (Builders.rem (.var cur) (.var base64));
+              letₕ over9 := (Builders.bitAnd (.var d8) (u8 0x0f#8) +ₕ u8 6#8) >>ₕ u32 4#32;
+              letₕ adj := Builders.bitAnd (u8 0#8 -ₕ .var over9) (u8 39#8);
+              letₕ ch := Builders.bitAnd (.var d8) (u8 0x0f#8) +ₕ u8 48#8 +ₕ .var adj;
+              letₕ wIdx := (.var need -ₕ size 1#64) -ₕ .var k;
+              .sliceStore (.var dst) (.var wIdx) (.var ch) ;ₕ
+              .jump cont
+                (.mkTuple (.cons (.var k +ₕ size 1#64)
+                  (.cons (Builders.div (.var cur) (.var base64)) .nil))))
+            (fun _ => .mkTagged .here (.var need)))) m := by
+  let magLen := digs.length
+  have hbne : bne isNeg 0#8 = false := by simp [hNeg]
+  have hFmtSigned :
+      strconvFormatMagSigned (isNeg != 0#8) (UInt8.ofBitVec base).toNat mag.toNat = digs := by
+    rw [show (isNeg != 0#8) = false from hbne, UInt8.toNat_ofBitVec,
+      strconvFormatMagSigned, ← hDigs]
+    rfl
+  refine wp_let_if_const (b0 := false) (fun Q' hQ' => ?_) (by simp) (fun _ => ?_)
+  · dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
+    rw [hbne]; exact hQ'
+  let need : BitVec 64 := 0#64 + nDigs
+  have hNeedNat : need.toNat = magLen := by
+    simp only [need, BitVec.zero_add]; exact hnDigs
+  refine wp_let_val (v₁ := need) (fun Q' hQ' => ?_) ?_
+  · dsimp only [Expr.Wp, BinOp.wp]; exact hQ'
+  by_cases hTrunc : dbs.length < magLen
+  · have hUlt : dst.len.ult need = true := by simp [BitVec.ult, hdLen, hNeedNat, hTrunc]
+    have hTruncB : dbs.length < (strconvFormatMagSigned (isNeg != 0#8)
+        (UInt8.ofBitVec base).toNat mag.toNat).length := by
+      rw [hFmtSigned]; exact hTrunc
+    simp only [hTruncB, ↓reduceIte] at hQ
+    refine wp_if_eval (b0 := true) (fun Q' hQ' => ?_) (fun _ => hQ) (by simp)
+    dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
+    rw [hUlt]; exact hQ'
+  · have hFit : magLen ≤ dbs.length := Nat.le_of_not_lt hTrunc
+    have hUlt : dst.len.ult need = false := by
+      simp only [BitVec.ult, hdLen, hNeedNat, decide_eq_false_iff_not]; exact hTrunc
+    have hTruncF : ¬ dbs.length < (strconvFormatMagSigned (isNeg != 0#8)
+        (UInt8.ofBitVec base).toNat mag.toNat).length := by
+      rw [hFmtSigned]; exact hTrunc
+    simp only [hTruncF, ↓reduceIte] at hQ
+    refine wp_if_eval (b0 := false) (fun Q' hQ' => ?_) (by simp) (fun _ => ?_)
+    · dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
+      rw [hUlt]; exact hQ'
+    refine wp_let_val (v₁ := ()) (fun Q' hQ' => ?_) ?_
+    · refine wp_if_eval (b0 := false) (fun Q'' hQ'' => ?_) (by simp) (fun _ => ?_)
+      · dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
+        rw [hbne]; exact hQ''
+      exact hQ'
+    have hmSplit : (sliceBytes dst ([] ++ dbs.take magLen ++ dbs.drop magLen) ⋆ R) m := by
+      simpa [List.take_append_drop] using hm
+    refine strconvFmtLoop2_wp (dst := dst) (pfxBytes := []) (mid := dbs.take magLen)
+      (digs := digs) (dbsSuffix := dbs.drop magLen) (mag := mag) (need := need)
+      (nDigs := nDigs) (base64 := base64) (hb := hb2) (hb16 := hb16) hNz
+      (by rw [hBase64]; exact hDigs) hnDigs (by rw [List.length_take, Nat.min_eq_left hFit])
+      (by rw [hNeedNat, List.length_nil, Nat.zero_add])
+      hmSplit (fun m' hm' => ?_)
+    have hOutDrop : ([] ++ digs ++ dbs.drop magLen) =
+        strconvFormatMagSigned (isNeg != 0#8) (UInt8.ofBitVec base).toNat mag.toNat ++
+          dbs.drop (strconvFormatMagSigned (isNeg != 0#8)
+            (UInt8.ofBitVec base).toNat mag.toNat).length := by
+      rw [hFmtSigned]; rfl
+    rw [hOutDrop] at hm'
+    have hneedEq : BitVec.ofNat 64 (strconvFormatMagSigned (isNeg != 0#8)
+        (UInt8.ofBitVec base).toNat mag.toNat).length = need := by
+      rw [hFmtSigned]
+      apply BitVec.eq_of_toNat_eq
+      rw [BitVec.toNat_ofNat, hNeedNat]
+      exact Nat.mod_eq_of_lt (lt_2p64_of_le_65 (Nat.le_trans hMagLe (Nat.le_succ 64)))
+    rw [← hneedEq]
+    exact hQ m' hm'
+
+private theorem strconvFmtMag_neg_wp {dst : SliceVal} {mag base64 nDigs : BitVec 64}
+    {isNeg base : BitVec 8} {dbs digs : List UInt8} {m : _root_.Mem 64}
+    {R : _root_.Mem 64 → Prop} {Q : Post StrconvFmtRetTy} {A : AbortPost}
+    (hNeg : isNeg ≠ 0#8) (hdLen : dst.len.toNat = dbs.length)
+    (hBase64 : base64.toNat = base.toNat) (hNz : base64 ≠ 0#64)
+    (hb2 : 2 ≤ base64.toNat) (hb16 : base64.toNat ≤ 16)
+    (hDigs : digs = strconvFormatMag base.toNat mag.toNat)
+    (hMagLe : digs.length ≤ 64) (hnDigs : nDigs.toNat = digs.length)
+    (hm : (sliceBytes dst dbs ⋆ R) m)
+    (hQ : match (if dbs.length < (strconvFormatMagSigned (isNeg != 0#8)
+          (UInt8.ofBitVec base).toNat mag.toNat).length
+        then StrconvFmtResult.truncated
+        else StrconvFmtResult.ok (strconvFormatMagSigned (isNeg != 0#8)
+            (UInt8.ofBitVec base).toNat mag.toNat).length
+          (strconvFormatMagSigned (isNeg != 0#8)
+            (UInt8.ofBitVec base).toNat mag.toNat)) with
+      | .invalid => Q (ValTagged.inj (ts := [.size, errInvalid, errTruncated]) (.there .here) ()) m
+      | .truncated =>
+          Q (ValTagged.inj (ts := [.size, errInvalid, errTruncated]) (.there (.there .here)) ()) m
+      | .ok n out =>
+          ∀ m', (sliceBytes dst (out ++ dbs.drop n) ⋆ R) m' →
+            Q (ValTagged.inj (ts := [.size, errInvalid, errTruncated]) .here
+              (BitVec.ofNat 64 n)) m') :
+    Expr.Wp [] Q Q A
+      (letₕ neg := ifₕ (.var isNeg !=ₕ u8 0#8) thenₕ size 1#64 elseₕ size 0#64;
+       letₕ need := .var neg +ₕ .var nDigs;
+       ifₕ (.sliceLen (.var (t := .slice .u8) dst) <ₕ .var need) thenₕ
+         .mkTagged (.there (.there .here)) (.const (t := errTruncated) ())
+       elseₕ
+         ((ifₕ (.var isNeg !=ₕ u8 0#8) thenₕ
+            .sliceStore (.var (t := .slice .u8) dst) (size 0#64) (u8 45#8)
+          elseₕ Expr.voidLit) ;ₕ
+          Expr.forWhile (.mkTuple (.cons (size 0#64) (.cons (.var (V := Val) mag) .nil)))
+            (fun st => .projTuple .here (.var st) <ₕ .var nDigs)
+            (fun cont _ st =>
+              letₕ k := .projTuple .here (.var st);
+              letₕ cur := .projTuple (.there .here) (.var st);
+              letₕ d8 := .cast (.intCast .u64 .u8) (Builders.rem (.var cur) (.var base64));
+              letₕ over9 := (Builders.bitAnd (.var d8) (u8 0x0f#8) +ₕ u8 6#8) >>ₕ u32 4#32;
+              letₕ adj := Builders.bitAnd (u8 0#8 -ₕ .var over9) (u8 39#8);
+              letₕ ch := Builders.bitAnd (.var d8) (u8 0x0f#8) +ₕ u8 48#8 +ₕ .var adj;
+              letₕ wIdx := (.var need -ₕ size 1#64) -ₕ .var k;
+              .sliceStore (.var dst) (.var wIdx) (.var ch) ;ₕ
+              .jump cont
+                (.mkTuple (.cons (.var k +ₕ size 1#64)
+                  (.cons (Builders.div (.var cur) (.var base64)) .nil))))
+            (fun _ => .mkTagged .here (.var need)))) m := by
+  let magLen := digs.length
+  have hbne : bne isNeg 0#8 = true := by simp only [bne_iff_ne, ne_eq]; exact hNeg
+  have hFmtSigned :
+      strconvFormatMagSigned (isNeg != 0#8) (UInt8.ofBitVec base).toNat mag.toNat =
+        [45] ++ digs := by
+    rw [show (isNeg != 0#8) = true from hbne, UInt8.toNat_ofBitVec,
+      strconvFormatMagSigned, ← hDigs]
+    rfl
+  refine wp_let_if_const (b0 := true) (fun Q' hQ' => ?_) (fun _ => ?_) (by simp)
+  · dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
+    rw [hbne]; exact hQ'
+  let need : BitVec 64 := 1#64 + nDigs
+  have h1MagLt : 1 + magLen < 2 ^ 64 :=
+    lt_2p64_of_le_65 (Nat.add_comm 1 magLen ▸ Nat.succ_le_succ hMagLe)
+  have hNeedNat : need.toNat = 1 + magLen := by
+    simp only [need, BitVec.toNat_add, BitVec.toNat_ofNat, hnDigs]
+    exact Nat.mod_eq_of_lt h1MagLt
+  refine wp_let_val (v₁ := need) (fun Q' hQ' => ?_) ?_
+  · dsimp only [Expr.Wp, BinOp.wp]; exact hQ'
+  by_cases hTrunc : dbs.length < 1 + magLen
+  · have hUlt : dst.len.ult need = true := by simp [BitVec.ult, hdLen, hNeedNat, hTrunc]
+    have hTruncB : dbs.length < (strconvFormatMagSigned (isNeg != 0#8)
+        (UInt8.ofBitVec base).toNat mag.toNat).length := by
+      rw [hFmtSigned, List.length_append, List.length_singleton]
+      exact hTrunc
+    simp only [hTruncB, ↓reduceIte] at hQ
+    refine wp_if_eval (b0 := true) (fun Q' hQ' => ?_) (fun _ => hQ) (by simp)
+    dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
+    rw [hUlt]; exact hQ'
+  · have hFit : 1 + magLen ≤ dbs.length := Nat.le_of_not_lt hTrunc
+    have hdbsPos : 0 < dbs.length :=
+      Nat.lt_of_lt_of_le (Nat.add_pos_left (Nat.zero_lt_succ 0) _) hFit
+    have hMagFitDrop : magLen ≤ dbs.length - 1 :=
+      Nat.le_sub_of_add_le (Nat.add_comm 1 magLen ▸ hFit)
+    have hUlt : dst.len.ult need = false := by
+      simp only [BitVec.ult, hdLen, hNeedNat, decide_eq_false_iff_not]; exact hTrunc
+    have hTruncF : ¬ dbs.length < (strconvFormatMagSigned (isNeg != 0#8)
+        (UInt8.ofBitVec base).toNat mag.toNat).length := by
+      rw [hFmtSigned, List.length_append, List.length_singleton]
+      exact hTrunc
+    simp only [hTruncF, ↓reduceIte] at hQ
+    refine wp_if_eval (b0 := false) (fun Q' hQ' => ?_) (by simp) (fun _ => ?_)
+    · dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
+      rw [hUlt]; exact hQ'
+    refine wp_let (Qret := Q) (A := A) (e₁ := ifₕ (.var isNeg !=ₕ u8 0#8) thenₕ
+      .sliceStore (.var dst) (size 0#64) (u8 45#8) elseₕ Expr.voidLit) ?_
+    refine wp_if_eval (b0 := true) (fun Q' hQ' => ?_) (fun _ => ?_) (by simp)
+    · dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
+      rw [hbne]; exact hQ'
+    refine wp_sliceStoreByte_const 0#64 45#8
+      (by rw [show (0#64 : BitVec 64).toNat = 0 from rfl]; exact hdbsPos) hm (fun m₁ hm₁ => ?_)
+    have hSet0 : dbs.set 0 45 =
+        [45] ++ (dbs.drop 1).take magLen ++ dbs.drop (1 + magLen) := by
+      rcases dbs with _ | ⟨hd, tl⟩
+      · cases hdbsPos
+      · have hdrop1 : (hd :: tl).drop 1 = tl := rfl
+        have hdropN : (hd :: tl).drop (1 + magLen) = tl.drop magLen := by
+          rw [← List.drop_drop, hdrop1]
+        rw [List.set_cons_zero, List.append_assoc, List.singleton_append, hdrop1, hdropN,
+          List.take_append_drop]
+    have hm₁Split : (sliceBytes dst ([45] ++ (dbs.drop 1).take magLen ++
+        dbs.drop (1 + magLen)) ⋆ R) m₁ := by
+      simpa [hSet0] using hm₁
+    refine strconvFmtLoop2_wp (dst := dst) (pfxBytes := [45])
+      (mid := (dbs.drop 1).take magLen) (digs := digs)
+      (dbsSuffix := dbs.drop (1 + magLen)) (mag := mag) (need := need)
+      (nDigs := nDigs) (base64 := base64) (hb := hb2) (hb16 := hb16) hNz
+      (by rw [hBase64]; exact hDigs) hnDigs
+      (by rw [List.length_take, List.length_drop, Nat.min_eq_left hMagFitDrop])
+      (by rw [hNeedNat, List.length_singleton]) hm₁Split (fun m' hm' => ?_)
+    have hOutDrop : ([45] ++ digs ++ dbs.drop (1 + magLen)) =
+        strconvFormatMagSigned (isNeg != 0#8) (UInt8.ofBitVec base).toNat mag.toNat ++
+          dbs.drop (strconvFormatMagSigned (isNeg != 0#8)
+            (UInt8.ofBitVec base).toNat mag.toNat).length := by
+      rw [hFmtSigned, List.length_append, List.length_singleton]
+    rw [hOutDrop] at hm'
+    have hneedEq : BitVec.ofNat 64 (strconvFormatMagSigned (isNeg != 0#8)
+        (UInt8.ofBitVec base).toNat mag.toNat).length = need := by
+      rw [hFmtSigned, List.length_append, List.length_singleton]
+      apply BitVec.eq_of_toNat_eq
+      rw [BitVec.toNat_ofNat, hNeedNat]
+      exact Nat.mod_eq_of_lt h1MagLt
+    rw [← hneedEq]
+    exact hQ m' hm'
+
 private theorem strconvFmtMagBody_wp {dst : SliceVal} {mag : BitVec 64}
     {isNeg base : BitVec 8} {m : _root_.Mem 64}
     {Q : Post StrconvFmtRetTy} {A : AbortPost}
     (h : strconvFmtMagSpec (dst, mag, isNeg, base, ()) m Q A) :
     Expr.Wp [] Q Q A (strconvFmtMagBody (V := Val) dst mag isNeg base) m := by
   rcases h with ⟨dbs, R, hm, hQ⟩
-  have hProps := sliceBytes_props_of_sep hm
-  have hdLen : dst.len.toNat = dbs.length := hProps.2.1
-  have hdLt : dbs.length < 2 ^ 64 := hProps.2.2
+  have hdLen : dst.len.toNat = dbs.length := (sliceBytes_props_of_sep hm).2.1
   unfold strconvFmtMagBody
   unfold strconvFmtPure at hQ
   refine wp_if (wp_lnot_or (fun _ R' A' h' => wp_strconvValidBase base m h') _ Q A ?_)
   by_cases hvb : strconvValidBase (UInt8.ofBitVec base) = true
-  · have hbnds := strconvValidBase_le hvb
-    rw [UInt8.toNat_ofBitVec] at hbnds
+  · have hb64 := bv8_validBase_to64 base hvb
     have hvbBV : (!strconvValidBase (UInt8.ofBitVec base)) = false := by simp [hvb]
     simp only [hvb, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hQ
     refine ⟨fun hf => by rw [hvbBV] at hf; contradiction, fun _ => ?_⟩
@@ -1243,169 +1543,23 @@ private theorem strconvFmtMagBody_wp {dst : SliceVal} {mag : BitVec 64}
       simp only [Bool.false_eq_true, ↓reduceIte, IntTy.width]
       exact hQ'
     let base64 : BitVec 64 := base.setWidth 64
-    have hblt : base.toNat < 256 := base.isLt
-    have hBase64 : base64.toNat = base.toNat := by
-      simp only [base64, BitVec.toNat_setWidth]
-      omega
-    have hBaseNz : base64 ≠ 0#64 := by
-      intro hz
-      have := congrArg BitVec.toNat hz
-      rw [hBase64] at this
-      change _ = (0#64 : BitVec 64).toNat at this
-      simp only [BitVec.toNat_ofNat, Nat.zero_mod] at this
-      omega
     obtain ⟨digs, hDigs⟩ : ∃ digs, digs = strconvFormatMag base.toNat mag.toNat := ⟨_, rfl⟩
-    let magLen : Nat := digs.length
-    have hMagPos : 0 < magLen := by
-      dsimp only [magLen]; rw [hDigs]; exact strconvFormatMag_nonempty hbnds.1
-    have hMagLe : magLen ≤ 64 := by
-      dsimp only [magLen]; rw [hDigs]; exact strconvFormatMag_len_le_64 base.toNat hbnds.1 mag
+    have hMagLe : digs.length ≤ 64 := by
+      rw [hDigs]
+      exact strconvFormatMag_len_le_64 base.toNat (hb64.1 ▸ hb64.2.2.1) mag
     refine wp_let (Qret := Q) (A := A) ?_
-    refine strconvFmtLoop1_wp (mag := mag) (base64 := base64) (hb := by omega) hBaseNz ?_
-    rw [hBase64, ← hDigs]
-    generalize hnDigsDef : BitVec.ofNat 64 magLen = nDigs
-    have hnDigs : nDigs.toNat = magLen := by
+    refine strconvFmtLoop1_wp (mag := mag) (base64 := base64)
+      (hb := hb64.2.2.1) hb64.2.1 ?_
+    rw [hb64.1, ← hDigs]
+    generalize hnDigsDef : BitVec.ofNat 64 digs.length = nDigs
+    have hnDigs : nDigs.toNat = digs.length := by
       rw [← hnDigsDef, BitVec.toNat_ofNat]
-      omega
+      exact Nat.mod_eq_of_lt (lt_2p64_of_le_65 (Nat.le_trans hMagLe (Nat.le_succ 64)))
     by_cases hNeg : isNeg = 0#8
-    · have hbne : bne isNeg 0#8 = false := by simp [hNeg]
-      have hFmtSigned :
-          strconvFormatMagSigned (isNeg != 0#8) (UInt8.ofBitVec base).toNat mag.toNat = digs := by
-        rw [show (isNeg != 0#8) = false from hbne, UInt8.toNat_ofBitVec,
-          strconvFormatMagSigned, ← hDigs]
-        rfl
-      refine wp_let_if_const (b0 := false) (fun Q' hQ' => ?_) (by simp) (fun _ => ?_)
-      · dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
-        rw [hbne]; exact hQ'
-      let need : BitVec 64 := 0#64 + nDigs
-      have hNeedNat : need.toNat = magLen := by
-        simp only [need, BitVec.zero_add]; exact hnDigs
-      refine wp_let_val (v₁ := need) (fun Q' hQ' => ?_) ?_
-      · dsimp only [Expr.Wp, BinOp.wp]; exact hQ'
-      by_cases hTrunc : dbs.length < magLen
-      · have hUlt : dst.len.ult need = true := by simp [BitVec.ult, hdLen, hNeedNat, hTrunc]
-        have hTruncB : dbs.length < (strconvFormatMagSigned (isNeg != 0#8)
-            (UInt8.ofBitVec base).toNat mag.toNat).length := by
-          rw [hFmtSigned]; exact hTrunc
-        simp only [hTruncB, ↓reduceIte] at hQ
-        refine wp_if_eval (b0 := true) (fun Q' hQ' => ?_) (fun _ => hQ) (by simp)
-        dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
-        rw [hUlt]; exact hQ'
-      · have hFit : magLen ≤ dbs.length := Nat.le_of_not_lt hTrunc
-        have hUlt : dst.len.ult need = false := by
-          simp only [BitVec.ult, hdLen, hNeedNat, decide_eq_false_iff_not]; exact hTrunc
-        have hTruncF : ¬ dbs.length < (strconvFormatMagSigned (isNeg != 0#8)
-            (UInt8.ofBitVec base).toNat mag.toNat).length := by
-          rw [hFmtSigned]; exact hTrunc
-        simp only [hTruncF, ↓reduceIte] at hQ
-        refine wp_if_eval (b0 := false) (fun Q' hQ' => ?_) (by simp) (fun _ => ?_)
-        · dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
-          rw [hUlt]; exact hQ'
-        refine wp_let_val (v₁ := ()) (fun Q' hQ' => ?_) ?_
-        · refine wp_if_eval (b0 := false) (fun Q'' hQ'' => ?_) (by simp) (fun _ => ?_)
-          · dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
-            rw [hbne]; exact hQ''
-          exact hQ'
-        have hmSplit : (sliceBytes dst ([] ++ dbs.take magLen ++ dbs.drop magLen) ⋆ R) m := by
-          simpa [List.take_append_drop] using hm
-        refine strconvFmtLoop2_wp (dst := dst) (pfxBytes := []) (mid := dbs.take magLen)
-          (digs := digs) (dbsSuffix := dbs.drop magLen) (mag := mag) (need := need)
-          (nDigs := nDigs) (base64 := base64) (hb := by omega) (hb16 := by omega) hBaseNz
-          (by rw [hBase64]; exact hDigs) hnDigs (by rw [List.length_take, Nat.min_eq_left hFit])
-          (by rw [hNeedNat, List.length_nil, Nat.zero_add])
-          hmSplit (fun m' hm' => ?_)
-        have hOutDrop : ([] ++ digs ++ dbs.drop magLen) =
-            strconvFormatMagSigned (isNeg != 0#8) (UInt8.ofBitVec base).toNat mag.toNat ++
-              dbs.drop (strconvFormatMagSigned (isNeg != 0#8)
-                (UInt8.ofBitVec base).toNat mag.toNat).length := by
-          rw [hFmtSigned]; rfl
-        rw [hOutDrop] at hm'
-        have hneedEq : BitVec.ofNat 64 (strconvFormatMagSigned (isNeg != 0#8)
-            (UInt8.ofBitVec base).toNat mag.toNat).length = need := by
-          rw [hFmtSigned]
-          apply BitVec.eq_of_toNat_eq
-          rw [BitVec.toNat_ofNat, hNeedNat]
-          exact Nat.mod_eq_of_lt (by dsimp only [magLen] at hMagLe ⊢; omega)
-        rw [← hneedEq]
-        exact hQ m' hm'
-    · have hbne : bne isNeg 0#8 = true := by simp only [bne_iff_ne, ne_eq]; exact hNeg
-      have hFmtSigned :
-          strconvFormatMagSigned (isNeg != 0#8) (UInt8.ofBitVec base).toNat mag.toNat =
-            [45] ++ digs := by
-        rw [show (isNeg != 0#8) = true from hbne, UInt8.toNat_ofBitVec,
-          strconvFormatMagSigned, ← hDigs]
-        rfl
-      refine wp_let_if_const (b0 := true) (fun Q' hQ' => ?_) (fun _ => ?_) (by simp)
-      · dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
-        rw [hbne]; exact hQ'
-      let need : BitVec 64 := 1#64 + nDigs
-      have hNeedNat : need.toNat = 1 + magLen := by
-        simp only [need, BitVec.toNat_add, BitVec.toNat_ofNat, hnDigs]
-        rw [Nat.mod_eq_of_lt (by omega)]
-      refine wp_let_val (v₁ := need) (fun Q' hQ' => ?_) ?_
-      · dsimp only [Expr.Wp, BinOp.wp]; exact hQ'
-      by_cases hTrunc : dbs.length < 1 + magLen
-      · have hUlt : dst.len.ult need = true := by simp [BitVec.ult, hdLen, hNeedNat, hTrunc]
-        have hTruncB : dbs.length < (strconvFormatMagSigned (isNeg != 0#8)
-            (UInt8.ofBitVec base).toNat mag.toNat).length := by
-          rw [hFmtSigned, List.length_append, List.length_singleton]
-          exact hTrunc
-        simp only [hTruncB, ↓reduceIte] at hQ
-        refine wp_if_eval (b0 := true) (fun Q' hQ' => ?_) (fun _ => hQ) (by simp)
-        dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
-        rw [hUlt]; exact hQ'
-      · have hFit : 1 + magLen ≤ dbs.length := Nat.le_of_not_lt hTrunc
-        have hUlt : dst.len.ult need = false := by
-          simp only [BitVec.ult, hdLen, hNeedNat, decide_eq_false_iff_not]; exact hTrunc
-        have hTruncF : ¬ dbs.length < (strconvFormatMagSigned (isNeg != 0#8)
-            (UInt8.ofBitVec base).toNat mag.toNat).length := by
-          rw [hFmtSigned, List.length_append, List.length_singleton]
-          exact hTrunc
-        simp only [hTruncF, ↓reduceIte] at hQ
-        refine wp_if_eval (b0 := false) (fun Q' hQ' => ?_) (by simp) (fun _ => ?_)
-        · dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
-          rw [hUlt]; exact hQ'
-        refine wp_let (Qret := Q) (A := A) (e₁ := ifₕ (.var isNeg !=ₕ u8 0#8) thenₕ
-          .sliceStore (.var dst) (size 0#64) (u8 45#8) elseₕ Expr.voidLit) ?_
-        refine wp_if_eval (b0 := true) (fun Q' hQ' => ?_) (fun _ => ?_) (by simp)
-        · dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
-          rw [hbne]; exact hQ'
-        refine wp_sliceStoreByte_const 0#64 45#8
-          (by rw [show (0#64 : BitVec 64).toNat = 0 from rfl]; omega) hm (fun m₁ hm₁ => ?_)
-        have hdbsPos : 0 < dbs.length := by omega
-        have hSet0 : dbs.set 0 45 =
-            [45] ++ (dbs.drop 1).take magLen ++ dbs.drop (1 + magLen) := by
-          rcases dbs with _ | ⟨hd, tl⟩
-          · simp at hdbsPos
-          · have hdrop1 : (hd :: tl).drop 1 = tl := rfl
-            have hdropN : (hd :: tl).drop (1 + magLen) = tl.drop magLen := by
-              rw [← List.drop_drop, hdrop1]
-            rw [List.set_cons_zero, List.append_assoc, List.singleton_append, hdrop1, hdropN,
-              List.take_append_drop]
-        have hm₁Split : (sliceBytes dst ([45] ++ (dbs.drop 1).take magLen ++
-            dbs.drop (1 + magLen)) ⋆ R) m₁ := by
-          simpa [hSet0] using hm₁
-        refine strconvFmtLoop2_wp (dst := dst) (pfxBytes := [45])
-          (mid := (dbs.drop 1).take magLen) (digs := digs)
-          (dbsSuffix := dbs.drop (1 + magLen)) (mag := mag) (need := need)
-          (nDigs := nDigs) (base64 := base64) (hb := by omega) (hb16 := by omega) hBaseNz
-          (by rw [hBase64]; exact hDigs) hnDigs
-          (by rw [List.length_take, List.length_drop, Nat.min_eq_left (by omega)])
-          (by rw [hNeedNat, List.length_singleton]) hm₁Split (fun m' hm' => ?_)
-        have hOutDrop : ([45] ++ digs ++ dbs.drop (1 + magLen)) =
-            strconvFormatMagSigned (isNeg != 0#8) (UInt8.ofBitVec base).toNat mag.toNat ++
-              dbs.drop (strconvFormatMagSigned (isNeg != 0#8)
-                (UInt8.ofBitVec base).toNat mag.toNat).length := by
-          rw [hFmtSigned, List.length_append, List.length_singleton]
-        rw [hOutDrop] at hm'
-        have hneedEq : BitVec.ofNat 64 (strconvFormatMagSigned (isNeg != 0#8)
-            (UInt8.ofBitVec base).toNat mag.toNat).length = need := by
-          rw [hFmtSigned, List.length_append, List.length_singleton]
-          apply BitVec.eq_of_toNat_eq
-          rw [BitVec.toNat_ofNat, hNeedNat]
-          exact Nat.mod_eq_of_lt (by change 1 + magLen < 2 ^ 64; omega)
-        rw [← hneedEq]
-        exact hQ m' hm'
+    · exact strconvFmtMag_pos_wp hNeg hdLen hb64.1 hb64.2.1 hb64.2.2.1 hb64.2.2.2
+        hDigs hMagLe hnDigs hm hQ
+    · exact strconvFmtMag_neg_wp hNeg hdLen hb64.1 hb64.2.1 hb64.2.2.1 hb64.2.2.2
+        hDigs hMagLe hnDigs hm hQ
   · simp only [hvb, Bool.not_false, ↓reduceIte] at hQ
     have hvbBV : (!strconvValidBase (UInt8.ofBitVec base)) = true := by simp [hvb]
     refine ⟨fun _ => ?_, fun hf => by rw [hvbBV] at hf; contradiction⟩
@@ -1416,37 +1570,65 @@ private theorem setWidth32_ofNat64 (n : Nat) :
   apply BitVec.eq_of_toNat_eq
   simp
 
+private theorem nat_sub_eq_int_natAbs (v p : Nat) (h : v ≤ p) :
+    p - v = ((v : Int) - (p : Int)).natAbs := by
+  omega
+
+private theorem bv_neg_toNat_of_lt {w : Nat} (v : BitVec w) (hv : v.toInt < 0) :
+    (0#w - v).toNat = v.toInt.natAbs := by
+  have hvLt : v.toNat < 2 ^ w := v.isLt
+  have h1 := BitVec.toInt_eq_toNat_cond v
+  split at h1
+  · have hNonneg : (0 : Int) ≤ v.toInt := h1 ▸ Int.natCast_nonneg v.toNat
+    exact absurd hv (Int.not_lt.mpr hNonneg)
+  · next hGe =>
+    have hVPos : 0 < v.toNat := Nat.pos_of_ne_zero fun hz =>
+      hGe (by rw [hz]; exact Nat.two_pow_pos w)
+    have hSubLt : 2 ^ w - v.toNat < 2 ^ w := Nat.sub_lt (Nat.two_pow_pos w) hVPos
+    rw [BitVec.toNat_sub, BitVec.toNat_zero, Nat.add_zero, Nat.mod_eq_of_lt hSubLt, h1]
+    exact nat_sub_eq_int_natAbs v.toNat (2 ^ w) (Nat.le_of_lt hvLt)
+
+private theorem nat_cast_sub_lt_zero {a b : Nat} (h : a < b) : (a : Int) - (b : Int) < 0 := by
+  omega
+
+private theorem bv_nonneg_toNat_of_not_lt {w : Nat} (v : BitVec w) (hv : ¬ v.toInt < 0) :
+    v.toNat = v.toInt.natAbs := by
+  have h1 := BitVec.toInt_eq_toNat_cond v
+  split at h1
+  · simp [h1]
+  · exact absurd (h1 ▸ nat_cast_sub_lt_zero v.isLt) hv
+
 private theorem bv64_neg_of_slt (v : BitVec 64) (hv : v.toInt < 0) :
     0#64 - v = BitVec.ofNat 64 v.toInt.natAbs := by
   apply BitVec.eq_of_toNat_eq
-  have h1 := BitVec.toInt_eq_toNat_cond v
-  split at h1
-  · omega
-  · simp [BitVec.toNat_ofNat, h1]; omega
+  have hEq := bv_neg_toNat_of_lt v hv
+  have hLt := hEq ▸ (0#64 - v).isLt
+  rw [hEq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hLt]
 
 private theorem bv64_nonneg_of_slt (v : BitVec 64) (hv : ¬ v.toInt < 0) :
     v = BitVec.ofNat 64 v.toInt.natAbs := by
   apply BitVec.eq_of_toNat_eq
-  have h1 := BitVec.toInt_eq_toNat_cond v
-  split at h1
-  · simp [h1]
-  · omega
+  have hEq := bv_nonneg_toNat_of_not_lt v hv
+  have hLt := hEq ▸ v.isLt
+  rw [hEq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hLt]
 
 private theorem bv32_neg_setWidth64_of_slt (v : BitVec 32) (hv : v.toInt < 0) :
     (0#32 - v).setWidth 64 = BitVec.ofNat 64 v.toInt.natAbs := by
   apply BitVec.eq_of_toNat_eq
-  have h1 := BitVec.toInt_eq_toNat_cond v
-  split at h1
-  · omega
-  · simp [BitVec.toNat_setWidth, BitVec.toNat_ofNat, h1]; omega
+  have hEq := bv_neg_toNat_of_lt v hv
+  have h32 : v.toInt.natAbs < 2 ^ 32 := hEq ▸ (0#32 - v).isLt
+  have h64 : v.toInt.natAbs < 2 ^ 64 :=
+    Nat.lt_trans h32 (Nat.pow_lt_pow_right (Nat.succ_lt_succ Nat.zero_lt_one) (by decide : 32 < 64))
+  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, hEq, Nat.mod_eq_of_lt h64]
 
 private theorem bv32_nonneg_setWidth64_of_slt (v : BitVec 32) (hv : ¬ v.toInt < 0) :
     v.setWidth 64 = BitVec.ofNat 64 v.toInt.natAbs := by
   apply BitVec.eq_of_toNat_eq
-  have h1 := BitVec.toInt_eq_toNat_cond v
-  split at h1
-  · simp [BitVec.toNat_setWidth, h1]
-  · omega
+  have hEq := bv_nonneg_toNat_of_not_lt v hv
+  have h32 : v.toInt.natAbs < 2 ^ 32 := hEq ▸ v.isLt
+  have h64 : v.toInt.natAbs < 2 ^ 64 :=
+    Nat.lt_trans h32 (Nat.pow_lt_pow_right (Nat.succ_lt_succ Nat.zero_lt_one) (by decide : 32 < 64))
+  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, hEq, Nat.mod_eq_of_lt h64]
 
 private theorem strconvStoi64Body_wp {s : SliceVal} {base : BitVec 8} {m : _root_.Mem 64}
     {Q : Post StrconvI64RetTy} {A : AbortPost}
@@ -1465,7 +1647,7 @@ private theorem strconvStoi64Body_wp {s : SliceVal} {base : BitVec 8} {m : _root
     rcases sbs with _ | ⟨b0Byte, tl⟩
     · have hZero : (s.len == 0#64) = true := by
         simp only [beq_iff_eq]; exact BitVec.eq_of_toNat_eq (by simp [hsLen])
-      simp only [strconvParsePost] at hQ
+      unfold strconvParsePost at hQ
       refine wp_if_eval (b0 := true) (fun Q' hQ' => ?_) (fun _ => hQ) (by simp)
       dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
       rw [hZero]; exact hQ'
@@ -1492,7 +1674,7 @@ private theorem strconvStoi64Body_wp {s : SliceVal} {base : BitVec 8} {m : _root
           (wp_call4_eval strconvParseMagSpec (fun _ h => h) (fun _ h => h)
             (fun _ h => h) (fun _ h => h) ?_)
         refine ⟨b0Byte :: tl, R, hm, ?_⟩
-        have hLim : (0x8000000000000000#64 : BitVec 64).toNat = 2 ^ (64 - 1) := by decide
+        have hLim : (0x8000000000000000#64 : BitVec 64).toNat = 2 ^ (64 - 1) := rfl
         have hSt : (1#64 : BitVec 64).toNat = 1 := rfl
         rw [hLim, hSt]
         cases hRes : strconvParseMagPure (UInt8.ofBitVec base) (2 ^ (64 - 1)) (b0Byte :: tl) 1 with
@@ -1512,7 +1694,7 @@ private theorem strconvStoi64Body_wp {s : SliceVal} {base : BitVec 8} {m : _root
         have hEq45B : (b0Byte == 45) = false := by simp [hNeg]
         simp only [hEq45B, Bool.false_eq_true, ↓reduceIte] at hQ
         refine ⟨fun ht => by rw [hEq45] at ht; contradiction, fun _ => ?_⟩
-        have hLim : (0x7FFFFFFFFFFFFFFF#64 : BitVec 64).toNat = 2 ^ (64 - 1) - 1 := by decide
+        have hLim : (0x7FFFFFFFFFFFFFFF#64 : BitVec 64).toNat = 2 ^ (64 - 1) - 1 := rfl
         by_cases hPlus : b0Byte = 43
         · have hEq43 : (b0Byte.toBitVec == 43#8) = true := by simp [hPlus]
           have hEq43B : (b0Byte == 43) = true := by simp [hPlus]
@@ -1564,7 +1746,8 @@ private theorem strconvStoi64Body_wp {s : SliceVal} {base : BitVec 8} {m : _root
               exact hQ
           | invalid => rw [hRes] at hQ; exact hQ
           | overflow => rw [hRes] at hQ; exact hQ
-  · simp only [hvb, Bool.not_false, ↓reduceIte, strconvParsePost] at hQ
+  · simp only [hvb, Bool.not_false, ↓reduceIte] at hQ
+    unfold strconvParsePost at hQ
     have hvbBV : (!strconvValidBase (UInt8.ofBitVec base)) = true := by simp [hvb]
     refine ⟨fun _ => hQ, fun hf => by rw [hvbBV] at hf; contradiction⟩
 
@@ -1579,7 +1762,7 @@ private theorem strconvStou32Body_wp {s : SliceVal} {base : BitVec 8} {m : _root
     (wp_call4_eval strconvParseMagSpec (fun _ h => h) (fun _ h => h)
       (fun _ h => h) (fun _ h => h) ?_)
   refine ⟨sbs, R, hm, ?_⟩
-  have hLim : (0xFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 32 - 1 := by decide
+  have hLim : (0xFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 32 - 1 := rfl
   have hSt : (0#64 : BitVec 64).toNat = 0 := rfl
   rw [hLim, hSt]
   cases hRes : strconvParseMagPure (UInt8.ofBitVec base) (2 ^ 32 - 1) sbs 0 with
@@ -1610,7 +1793,7 @@ private theorem strconvStoi32Body_wp {s : SliceVal} {base : BitVec 8} {m : _root
     rcases sbs with _ | ⟨b0Byte, tl⟩
     · have hZero : (s.len == 0#64) = true := by
         simp only [beq_iff_eq]; exact BitVec.eq_of_toNat_eq (by simp [hsLen])
-      simp only [strconvParsePost] at hQ
+      unfold strconvParsePost at hQ
       refine wp_if_eval (b0 := true) (fun Q' hQ' => ?_) (fun _ => hQ) (by simp)
       dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
       rw [hZero]; exact hQ'
@@ -1637,7 +1820,7 @@ private theorem strconvStoi32Body_wp {s : SliceVal} {base : BitVec 8} {m : _root
           (wp_call4_eval strconvParseMagSpec (fun _ h => h) (fun _ h => h)
             (fun _ h => h) (fun _ h => h) ?_)
         refine ⟨b0Byte :: tl, R, hm, ?_⟩
-        have hLim : (0x80000000#64 : BitVec 64).toNat = 2 ^ (32 - 1) := by decide
+        have hLim : (0x80000000#64 : BitVec 64).toNat = 2 ^ (32 - 1) := rfl
         have hSt : (1#64 : BitVec 64).toNat = 1 := rfl
         rw [hLim, hSt]
         cases hRes : strconvParseMagPure (UInt8.ofBitVec base) (2 ^ (32 - 1)) (b0Byte :: tl) 1 with
@@ -1660,7 +1843,7 @@ private theorem strconvStoi32Body_wp {s : SliceVal} {base : BitVec 8} {m : _root
         have hEq45B : (b0Byte == 45) = false := by simp [hNeg]
         simp only [hEq45B, Bool.false_eq_true, ↓reduceIte] at hQ
         refine ⟨fun ht => by rw [hEq45] at ht; contradiction, fun _ => ?_⟩
-        have hLim : (0x7FFFFFFF#64 : BitVec 64).toNat = 2 ^ (32 - 1) - 1 := by decide
+        have hLim : (0x7FFFFFFF#64 : BitVec 64).toNat = 2 ^ (32 - 1) - 1 := rfl
         by_cases hPlus : b0Byte = 43
         · have hEq43 : (b0Byte.toBitVec == 43#8) = true := by simp [hPlus]
           have hEq43B : (b0Byte == 43) = true := by simp [hPlus]
@@ -1712,7 +1895,8 @@ private theorem strconvStoi32Body_wp {s : SliceVal} {base : BitVec 8} {m : _root
               exact hQ
           | invalid => rw [hRes] at hQ; exact hQ
           | overflow => rw [hRes] at hQ; exact hQ
-  · simp only [hvb, Bool.not_false, ↓reduceIte, strconvParsePost] at hQ
+  · simp only [hvb, Bool.not_false, ↓reduceIte] at hQ
+    unfold strconvParsePost at hQ
     have hvbBV : (!strconvValidBase (UInt8.ofBitVec base)) = true := by simp [hvb]
     refine ⟨fun _ => hQ, fun hf => by rw [hvbBV] at hf; contradiction⟩
 
@@ -1801,7 +1985,7 @@ public theorem strconvMod_wp : strconvMod.Wp strconvSpecs := by
     refine wp_call4_eval strconvParseMagSpec (fun _ h => h) (fun _ h => h)
       (fun _ h => h) (fun _ h => h) ?_
     refine ⟨sbs, R, hm, ?_⟩
-    have hLim : (0xFFFFFFFFFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 64 - 1 := by decide
+    have hLim : (0xFFFFFFFFFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 64 - 1 := rfl
     have hSt : (0#64 : BitVec 64).toNat = 0 := rfl
     rw [hLim, hSt]
     unfold strconvParseU at hQ
