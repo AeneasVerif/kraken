@@ -5,49 +5,49 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import CellLibAudit
+public import Sha256Attest
+public import WrapperAudit
 public import LeanQbe.T.Examples.Cec.Ref.Miter
-public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit
-public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreBridge
-public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInv
-public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xRefinesRv32
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Baochip1xCorrectnessSpec
 
 /-!
 # Baochip-1x Top-Level Auditor Specification & Silicon Correctness Certificate (`WholeAttest`)
 
-Pure, self-contained auditor-facing specification (`<= std3`, zero wire-format or solver
-plumbing; all Layer-4 witness stitching lives in [`Layer4Bridge.lean`](Layer4Bridge.lean)):
-1. **`Baochip1xWholeShardPlan` & `CellLibAuditBundle`:** Exact `52`-shard accounting (`11,548`
-   physical FFs + `2,319` connected POs) and all `13` kernel-checked `CellLibAudit` TCB theorems
-   (`6` pinned SHA-256 artifact digests, `114` `tsmcLib` + `12` wrappers, and `8` truth tables).
-2. **`FrontEndLowering`:** Single front-end lowering boundary connecting the taped-out `cram_axi`
-   transition function `netStep` (`11,548` FF) and unified miter `fullMiter` to
-   `SingleStepEquiv qBaochip1xSiliconWrap netStep rmap invBit`.
-3. **`Baochip1xSiliconCert` & `baochip1xSiliconCert_of_singleStep`:** Unites hardware TCB,
-   zero-padding `11,548`-FF state schema, kernel-verified `BijectiveRMap`, multi-cycle
-   `TraceEquiv` (all `5` clock domains + functional `qBaochip1x`), `1,248`-FF SRAM ATPG erasure,
-   `412`-FF `DebugAclk` decoupling, and end-to-end `11,548`-FF Netlist → `Rv32Trace` refinement.
+Pure, self-contained auditor-facing specification (`<= std3`, zero solver/wire-format plumbing;
+all Layer-4 witness stitching lives in [`Layer4Bridge.lean`](Layer4Bridge.lean)):
+1. **`Baochip1xWholeShardPlan`, `CellLibAuditBundle`, & `Baochip1xTcbRoot`:**
+   Exact `52`-shard accounting (`11,548` physical FFs + `2,319` connected POs), all `13`
+   kernel-checked `CellLibAudit` theorems, AND `WrapperAudit.CompositeWrappersRawReactiveVerified`
+   (all `12` composite wrappers parsed and proved in-kernel against `RawNetlistReactiveRound`
+   directly from SHA-256-pinned `Cells/tsmc_seq_wrappers.v`).
+2. **Non-Vacuous Front-End Lowering Boundary (`FrontEndLowering`):**
+   Connects the physical `11,548`-FF, `2,319`-connected-PO silicon step function `siliconStep` and
+   unified miter `fullMiter` to `CorrectnessSpec.SiliconStepEquiv siliconStep rmap invBit`
+   (guarded by explicit `SiliconFunctionalPins` and projected via `projSiliconOut`).
+3. **Master Certificate (`Baochip1xSiliconCert` = `Baochip1xSiliconCorrectness Baochip1xTcbRoot`):**
+   Wires `Sha256Attest.{tsmcSeqWrappers_sha256_verified, stdCells51_sha256_verified}`,
+   `WrapperAudit.compositeWrappersRawReactive_verified`, and the live `vex-redacted-clean.v`
+   SHA-256 proof directly into `SiliconArtifactRoot Baochip1xTcbRoot`, delivering full
+   multi-clock `ChipRams18` bisimulation, synchronous `qBaochip1x` equivalence, whole-chip
+   `1,248`-FF ATPG erasure, `412`-FF debug decoupling, `1,210`/`3`/`38` async reset, end-to-end
+   `Rv32Trace` refinement, and universal `transfer_hyperproperty`.
 -/
 
 set_option autoImplicit false
 
 namespace WholeAttest
 
-open LeanQbe.T.Examples.Cec.Ref LeanQbe.T.Examples.Cec.Netlist
-open LeanQbe.T.Examples.Quartz LeanQbe.T.Examples.Quartz.Backend
+open LeanQbe.T.Native
+open LeanQbe.T.Examples.Crypto.HmacHkdf
+open LeanQbe.T.Examples.Cec.Ref
+open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Backend.TraceEquiv
-open LeanQbe.T.Examples.Quartz.Bao1x LeanQbe.T.Examples.Quartz.Bao1x.Arch
-open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Core
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x
-open StdCells51 StdCellsSeq CellLibAudit
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.AuditCaveats
-open LeanQbe.T.Examples.Quartz.Bao1x.Verify.SramModel
-open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Rv32IsaSpec
-open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInv
-open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreBridge
-open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit
-open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xRefinesRv32
+open LeanQbe.T.Examples.Quartz.Bao1x.Verify.CorrectnessSpec
+open StdCells51 StdCellsSeq CellLibAudit Sha256Attest WrapperAudit
 
-/-! ## 1. Canonical `52`-Shard Plan & `CellLibAudit` `13`-Theorem TCB Bundle -/
+/-! ## 1. Canonical `52`-Shard Plan, `CellLibAuditBundle`, & `Baochip1xTcbRoot` -/
 
 @[expose] public section
 
@@ -103,136 +103,41 @@ structure CellLibAuditBundle : Prop where
   sdfsnq_tt      : PropOf sdfsnqoppsbd_async_set_truth_table
   sdfnd_tt       : PropOf sdfnd_negedge_truth_table
 
-/-! ## 2. Single Front-End Lowering Boundary (`FrontEndLowering`) -/
+/-- Combined Baochip-1x cell-library, top-level assumption, shard-plan, and in-kernel `12`-wrapper
+TCB root wired directly into `Baochip1xSiliconCorrectness`. -/
+def Baochip1xTcbRoot : Prop :=
+  CellLibAuditBundle ∧
+  PropOf canonicalAssumptions_and_caveats_valid ∧
+  (canonicalWholeShardPlan.cecFdTotalShards = 48 ∧ canonicalWholeShardPlan.mul1AriscaLanes = 4 ∧
+   canonicalWholeShardPlan.totalShards = 52 ∧ canonicalWholeShardPlan.totalFlops = 11548 ∧
+   canonicalWholeShardPlan.connectedPoCount = 2319) ∧
+  CompositeWrappersRawReactiveVerified
 
-/-- **Front-End Lowering Boundary (`FrontEndLowering`):**
-Single front-end contract connecting the taped-out `cram_axi` gate-level transition function
-`netStep` (`11,548` FF) and unified single-step miter `fullMiter` to
-`SingleStepEquiv qBaochip1xSiliconWrap netStep rmap invBit` for a register map `rmap`
-(`BijectiveRMap 11548 rmap` is NOT assumed here — it is proved independently in Lean's kernel via
-`PackedPerm16k.bijectiveRMap_of_checkedPerm`). -/
+/-! ## 2. Non-Vacuous Front-End Lowering Boundary (`FrontEndLowering`) -/
+
+/-- **Non-Vacuous Front-End Lowering Boundary (`FrontEndLowering`):**
+Single front-end contract connecting the physical taped-out `cram_axi` transition function
+`siliconStep` (`11,548` FF, `2,319` connected POs) and unified single-step miter `fullMiter` to
+`SiliconStepEquiv siliconStep rmap invBit` (guarded by `SiliconFunctionalPins` and projected via
+`projSiliconOut`). `BijectiveRMap 11548 rmap` is proved independently in Lean's kernel via
+`PackedPerm16k.bijectiveRMap_of_checkedPerm`. -/
 structure FrontEndLowering (rmap : Fin Baochip1xState.size → Fin Baochip1xState.size) where
-  netStep :
-    BitVec Baochip1xState.size → BitVec Baochip1xSiliconWrapIn.size →
-    BitVec Baochip1xState.size × BitVec Baochip1xOut.size
+  siliconStep :
+    BitVec Baochip1xState.size → Baochip1xSiliconWrapIn.interp →
+    BitVec Baochip1xState.size × BitVec 2319
   invBit    : Fin Baochip1xState.size → Bool
   fullMiter : CecMiter
   miter_implies_step :
-    MiterEquiv fullMiter → SingleStepEquiv qBaochip1xSiliconWrap netStep rmap invBit
+    MiterEquiv fullMiter → SiliconStepEquiv siliconStep rmap invBit
 
-/-! ## 3. Single Comprehensive Top-Level Certificate (`Baochip1xSiliconCert`) -/
-
-/-- **Top-Level Baochip-1x Silicon Correctness Certificate (`Baochip1xSiliconCert`):**
-Auditor-facing guarantees from taped-out `vex-redacted-clean.v` (`11,548` FF) to RV32IMAC
-execution (`Rv32Trace`), organized section-by-section for hardware, DFT/debug, and ISA auditors
-(`0` external CLI binaries, `<= std3`). -/
-structure Baochip1xSiliconCert
-    (netStep :
-      BitVec Baochip1xState.size → BitVec Baochip1xSiliconWrapIn.size →
-      BitVec Baochip1xState.size × BitVec Baochip1xOut.size)
-    (rmap : Fin Baochip1xState.size → Fin Baochip1xState.size)
-    (invBit : Fin Baochip1xState.size → Bool) : Prop where
-  -- Hardware TCB, Assumptions & Zero-Padding 11,548-FF State Schema
-  cellLibAudit : CellLibAuditBundle
-  assumptionsValid : PropOf canonicalAssumptions_and_caveats_valid
-  shardPlanValid :
-    canonicalWholeShardPlan.cecFdTotalShards = 48 ∧ canonicalWholeShardPlan.mul1AriscaLanes = 4 ∧
-    canonicalWholeShardPlan.totalShards = 52 ∧ canonicalWholeShardPlan.totalFlops = 11548 ∧
-    canonicalWholeShardPlan.connectedPoCount = 2319
-  stateSchemaNoPadding :
-    Baochip1xState.size = 11548 ∧ Baochip1xState.hasNoPadding = true ∧
-    VexCoreState.size + VexCacheSramsState.size + CramAxiSoc.CramAxiSocState.size = 11548
-  bijectiveRMap : Nonempty (BijectiveRMap Baochip1xState.size rmap)
-  -- Cycle-Accurate Gate-Level ↔ Quartz Equivalence (All 5 Clock Domains & Functional Mode)
-  singleStepEquiv : SingleStepEquiv qBaochip1xSiliconWrap netStep rmap invBit
-  siliconWrapTraceEquiv :
-    TraceEquiv qBaochip1xSiliconWrap netStep rmap invBit ∧
-    ∀ a0 : BitVec Baochip1xState.size, ∃ q0 : Baochip1xState.interp,
-      StatesRelated rmap invBit q0 a0 ∧
-      ∀ (inputs : Nat → Baochip1xSiliconWrapIn.interp) (t : Nat),
-        StatesRelated rmap invBit (qBaochip1xSiliconWrap.stateAt q0 inputs t)
-          (netStateAt netStep a0 (fun k => Baochip1xSiliconWrapIn.pack (inputs k)) t) ∧
-        Baochip1xOut.pack (qBaochip1xSiliconWrap.outAt q0 inputs t) =
-          netOutAt netStep a0 (fun k => Baochip1xSiliconWrapIn.pack (inputs k)) t
-  functionalTraceEquiv :
-    ∀ a0 : BitVec Baochip1xState.size, ∃ q0 : Baochip1xState.interp,
-      StatesRelated rmap invBit q0 a0 ∧
-      ∀ (funcInputs : Nat → Baochip1xIn.interp) (t : Nat),
-        let wInputs := wrapFunctionalInputs funcInputs
-        StatesRelated rmap invBit (qBaochip1x.stateAt q0 funcInputs t)
-          (netStateAt netStep a0 (fun k => Baochip1xSiliconWrapIn.pack (wInputs k)) t) ∧
-        Baochip1xOut.pack (qBaochip1x.outAt q0 funcInputs t) =
-          netOutAt netStep a0 (fun k => Baochip1xSiliconWrapIn.pack (wInputs k)) t
-  -- DFT (1,248-FF SRAM ATPG) & Debug (412-FF DebugAclk) Isolation
-  atpgObsErasure :
-    ∀ (g : Arch.Soc.SramWrappers.SramGeom) (modName : String)
-      (obs1 obs2 : (Arch.Soc.SramWrappers.RamObsState g.dataW).interp)
-      (tickRdClkNeg wrClk rdClk : BitVec 1) (cmd : (Ram1w1rsCmd g.addrW g.dataW g.maskW).interp)
-      (sramTrm : BitVec 3) (rbsA rbsB : (Arch.Soc.SramWrappers.RbsPort g.addrW g.dataW).interp)
-      (rbsRamTrm : BitVec 16) (bbOutQa : BitVec g.dataW),
-      let inp : (Arch.Soc.SramWrappers.RamIn g).interp :=
-        (tickRdClkNeg, wrClk, rdClk, cmd, sramTrm, rbsA, rbsB, rbsRamTrm, 0#1, 0#1, bbOutQa, ())
-      ((Arch.Soc.SramWrappers.qRam1w1rs g modName).stepFn obs1 inp).2 =
-        ((Arch.Soc.SramWrappers.qRam1w1rs g modName).stepFn obs2 inp).2
-  debugDecoupling :
-    ∀ (st : VexCoreState.interp) (inp : VexCoreIn.interp)
-      (_hIdle : Verify.Specs.DebugSpecs.DebugAclkIdle st.2.1) (_hTickAclk : inp.1.2.2.1 = 1#1)
-      (_hFccQuiescent : st.2.2.1.2.1.1 = st.2.1.2.2.1.1.1)
-      (_hNoEbreak :
-        let dbgMoore := combEval Arch.VexRiscv.Debug.debugAclkMooreOut st.2.1
-        let (_ticks, rst, _debugReset, resetVec, extIrq, _jtag, ibusRsp, dbusAxi, sramRd, ()) := inp
-        (combEval stepCpuAclk
-          (st.1, (rst, resetVec, extIrq, ibusRsp, dbusAxi, sramRd, dbgMoore,
-            st.2.2.2.1.1, ()))).2.2.1.2.1.1 = 0#1),
-      Verify.Specs.DebugSpecs.DebugAclkIdle (qVexRiscvCore.stepFn st inp).1.2.1
-  -- End-to-End Whole-Chip Silicon Netlist → RV32IMAC Architectural Refinement
-  wholeChipNetlistRefinesRv32 :
-    ∀ (caveats : AuditCaveats) (mem : PhysMem)
-      (q0 : Baochip1xState.interp) (a0 : BitVec Baochip1xState.size),
-      StatesRelated rmap invBit q0 a0 →
-      ∀ (inputs : Nat → Baochip1xSiliconWrapIn.interp) (ramTrace : Nat → CacheRams16),
-        baochip1xInvBundle.holds (q0, ramTrace 0) → Baochip1xAuxInv (q0, ramTrace 0) →
-        caveats.holds → ∀ (k : Nat),
-          NetlistWithRamsRun netStep feedRamsToBaochip1x projCmdsFromBaochip1xOut
-            a0 inputs ramTrace k →
-          (∀ t : Nat, t < k →
-            let effIn := fun j => feedRamsToBaochip1x (ramTrace j) (inputs j)
-            Baochip1xCommitEnv (qBaochip1xSiliconWrap.stateAt q0 effIn t, ramTrace t) (inputs t)) →
-          let effIn := fun j => feedRamsToBaochip1x (ramTrace j) (inputs j)
-          let qK := qBaochip1xSiliconWrap.stateAt q0 effIn k
-          let aK := netStateAt netStep a0 (fun j => Baochip1xSiliconWrapIn.pack (effIn j)) k
-          StatesRelated rmap invBit qK aK ∧ baochip1xInvBundle.holds (qK, ramTrace k) ∧
-          Baochip1xAuxInv (qK, ramTrace k) ∧
-          ∃ evs : List Rv32Event, evs.length = k ∧
-            Rv32Trace caveats evs (absIsa q0.1.1 mem) (absIsa qK.1.1 mem)
-  rv32RefinementHook :
-    ∀ {feedRams : CacheRams16 → Baochip1xSiliconWrapIn.interp → Baochip1xSiliconWrapIn.interp}
-      {projCmds : Baochip1xOut.interp → CacheRams16Cmd}
-      {coreInv : CoreInvBundle (CoreWithRams Baochip1xState.interp)}
-      {debugIdle : CoreWithRams Baochip1xState.interp → Prop}
-      {busEnvOk : CoreWithRams Baochip1xState.interp → Baochip1xSiliconWrapIn.interp → Prop}
-      {caveats : AuditCaveats} {absIsa : CoreWithRams Baochip1xState.interp → ArchState},
-      CoreRefinesRv32 qBaochip1xSiliconWrap.stepFn feedRams projCmds
-        coreInv debugIdle busEnvOk caveats absIsa →
-      ∀ (q0 : Baochip1xState.interp) (a0 : BitVec Baochip1xState.size),
-        StatesRelated rmap invBit q0 a0 →
-        ∀ (inputs : Nat → Baochip1xSiliconWrapIn.interp) (ramTrace : Nat → CacheRams16),
-          coreInv.holds (q0, ramTrace 0) → debugIdle (q0, ramTrace 0) → caveats.holds →
-          ∀ (k : Nat), NetlistWithRamsRun netStep feedRams projCmds a0 inputs ramTrace k →
-            (∀ t < k,
-              let effIn := fun j => feedRams (ramTrace j) (inputs j)
-              busEnvOk (qBaochip1xSiliconWrap.stateAt q0 effIn t, ramTrace t) (inputs t)) →
-            let effIn := fun j => feedRams (ramTrace j) (inputs j)
-            let qK := qBaochip1xSiliconWrap.stateAt q0 effIn k
-            let aK := netStateAt netStep a0 (fun j => Baochip1xSiliconWrapIn.pack (effIn j)) k
-            StatesRelated rmap invBit qK aK ∧ coreInv.holds (qK, ramTrace k) ∧
-            debugIdle (qK, ramTrace k) ∧
-            ∃ evs : List Rv32Event, evs.length = k ∧
-              Rv32Trace caveats evs (absIsa (q0, ramTrace 0)) (absIsa (qK, ramTrace k))
+/-- Top-level auditor-facing Baochip-1x silicon correctness certificate instantiated with
+`Baochip1xTcbRoot` (`CellLibAuditBundle` + `CompositeWrappersRawReactiveVerified`). -/
+abbrev Baochip1xSiliconCert :=
+  Baochip1xSiliconCorrectness Baochip1xTcbRoot
 
 end
 
-/-! ## 4. Main Auditor-Facing Construction Theorems (`<= std3`) -/
+/-! ## 3. Main Auditor-Facing Construction Theorems (`<= std3`) -/
 
 public section
 
@@ -251,40 +156,46 @@ theorem canonical_cellLibAuditBundle : CellLibAuditBundle where
   sdfsnq_tt      := sdfsnqoppsbd_async_set_truth_table
   sdfnd_tt       := sdfnd_negedge_truth_table
 
-/-- Construct **`Baochip1xSiliconCert`** directly from `FrontEndLowering`, kernel-checked
-`BijectiveRMap 11548`, and `SingleStepEquiv` (`<= std3`). -/
-theorem baochip1xSiliconCert_of_singleStep
+/-- Canonical Baochip-1x TCB root uniting all `13` kernel-checked `CellLibAudit` theorems,
+assumptions/caveats, `52`-shard plan, and all `12` in-kernel `WrapperAudit` wrapper proofs. -/
+theorem canonical_baochip1xTcbRoot : Baochip1xTcbRoot :=
+  ⟨canonical_cellLibAuditBundle, canonicalAssumptions_and_caveats_valid,
+   ⟨rfl, rfl, rfl, rfl, rfl⟩, compositeWrappersRawReactive_verified⟩
+
+/-- Build `SiliconArtifactRoot Baochip1xTcbRoot` directly from a live `vex-redacted-clean.v`
+SHA-256 verification theorem, wiring `Sha256Attest.{tsmcSeqWrappers_sha256_verified,
+stdCells51_sha256_verified}` and `WrapperAudit.compositeWrappersRawReactive_verified` directly
+into the proof term! -/
+theorem mkSiliconArtifactRoot
+    {vexBytes : List UInt8}
+    (hVexSha : sha256Digest vexBytes = hexToBytes32 sha256_vexRedactedClean) :
+    SiliconArtifactRoot Baochip1xTcbRoot where
+  vexNetlist_sha256 := ⟨vexBytes, hVexSha.trans (by rfl)⟩
+  seqWrappers_sha256 := ⟨tsmcSeqWrappers_bytes.toList,
+    tsmcSeqWrappers_sha256_verified.trans (by rfl)⟩
+  stdCells51_sha256 := ⟨stdCells51_bytes.toList,
+    stdCells51_sha256_verified.trans (by rfl)⟩
+  cellLibAndWrappers := canonical_baochip1xTcbRoot
+  caveatsCount := canonicalAuditCaveatList_count
+
+/-- Construct the master **`Baochip1xSiliconCert`** (`Baochip1xSiliconCorrectness
+Baochip1xTcbRoot`) directly from `SiliconArtifactRoot`, `FrontEndLowering`, kernel-checked
+`BijectiveRMap Baochip1xState.size`, and non-vacuous `SiliconStepEquiv` (`<= std3`). -/
+theorem baochip1xSiliconCert_of_siliconStep
+    (hArtifacts : SiliconArtifactRoot Baochip1xTcbRoot)
     (rmap : Fin Baochip1xState.size → Fin Baochip1xState.size)
     (hBij : BijectiveRMap Baochip1xState.size rmap) (lo : FrontEndLowering rmap)
-    (hStep : SingleStepEquiv qBaochip1xSiliconWrap lo.netStep rmap lo.invBit) :
-    Baochip1xSiliconCert lo.netStep rmap lo.invBit := by
-  have hWrapTe := qBaochip1xSiliconWrap_traceEquiv_of_singleStep lo.netStep hBij lo.invBit hStep
-  refine
-    { cellLibAudit := canonical_cellLibAuditBundle
-    , assumptionsValid := canonicalAssumptions_and_caveats_valid
-    , shardPlanValid := ⟨rfl, rfl, rfl, rfl, rfl⟩
-    , stateSchemaNoPadding := ⟨baochip1x_state_hasNoPadding.1, baochip1x_state_hasNoPadding.2,
-        by have h := baochip1x_exact_11548_flops; omega⟩
-    , bijectiveRMap := ⟨hBij⟩
-    , singleStepEquiv := hStep
-    , siliconWrapTraceEquiv := hWrapTe
-    , functionalTraceEquiv := qBaochip1x_functional_traceEquiv lo.netStep hBij lo.invBit hStep
-    , atpgObsErasure := qBaochip1x_sram_wrappers_obs_irrelevant
-    , debugDecoupling := fun st inp hIdle hTick hFcc hNoEb =>
-        (qVexRiscvCore_debugIdle_decouples_cpu st inp hIdle hTick hFcc hNoEb).1
-    , wholeChipNetlistRefinesRv32 :=
-        baochip1x_netlistTrace_refines_rv32_of_dispatch lo.netStep hBij lo.invBit hStep
-    , rv32RefinementHook := fun hRef q0 a0 hInit inputs ramTrace hInv hDbg hCav k hRun hBus =>
-        netlistTrace_refines_rv32_of_traceEquiv qBaochip1xSiliconWrap lo.netStep rmap lo.invBit
-          hWrapTe.1 hRef q0 a0 hInit inputs ramTrace hInv hDbg hCav k hRun hBus }
+    (hStep : SiliconStepEquiv lo.siliconStep rmap lo.invBit) :
+    Baochip1xSiliconCert lo.siliconStep rmap lo.invBit :=
+  baochip1xSiliconCorrectness_of_siliconStepEquiv hArtifacts hBij hStep
 
 /-- info: 'WholeAttest.canonical_cellLibAuditBundle' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms canonical_cellLibAuditBundle
 
-/-- info: 'WholeAttest.baochip1xSiliconCert_of_singleStep' depends on axioms:
+/-- info: 'WholeAttest.baochip1xSiliconCert_of_siliconStep' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms baochip1xSiliconCert_of_singleStep
+#guard_msgs (whitespace := lax) in #print axioms baochip1xSiliconCert_of_siliconStep
 
 end
 

@@ -59,6 +59,12 @@ open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Seq
 open LeanQbe.T.Examples.Cec.ShardCoverNative
 open LeanQbe.T.Examples.Cec.MulCutNative
+open LeanQbe.T.Examples.Quartz
+open LeanQbe.T.Examples.Quartz.Backend.TraceEquiv
+open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x
+open LeanQbe.T.Examples.Quartz.Bao1x.Verify.SramModel
+open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xChipRams18
+open LeanQbe.T.Examples.Quartz.Bao1x.Verify.CorrectnessSpec
 open JitCecCore
 open WholeAttest
 open Layer4Bridge
@@ -510,5 +516,169 @@ run_meta do
   auditStd3PlusNativeObs [``Layer4ComposeTest.layer4_e2e_miter_equiv] 5
   IO.println <| s!"Layer4ComposeTest AXIOM AUDIT OK: imgs={imgs}, flat={fms}, " ++
     "5_native_obs, strictly_std3_plus_obs=true"
+
+/-! ## 4. Concrete Non-Vacuity Regression Test (`SiliconStepEquiv` & `FrontEndLowering`)
+
+Directly proves two critical audit guarantees (`<= std3`, zero custom axioms):
+1. **Old unconditional `SingleStepEquiv` is uninhabitable** for any physical circuit whose DFT scan
+   mode (`testSe = 1#1`) deviates from functional Quartz (`physicalRawStep_not_singleStepEquiv`).
+2. **New `SiliconStepEquiv` & `FrontEndLowering` are concretely inhabited** by `physicalSiliconStep`
+   (which STILL diverges whenever `testSe = 1#1` and projects only the `2,319` connected POs),
+   producing concrete `Baochip1xSiliconCert` and `transfer_hyperproperty` instances! -/
+
+@[expose] public section
+
+private theorem applyRMap_id {n : Nat} (bv : BitVec n) :
+    applyRMap (fun i : Fin n => i) (fun _ => false) bv = bv := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  rw [applyRMap, getLsbD_bvOfFn _ _ hi]
+  exact Bool.xor_false _
+
+/-- Concrete `11,548`-FF, `2,319`-PO physical silicon transition model that agrees with
+`qBaochip1xSiliconWrap` under functional DFT pins (`testSe = 0#1`) and diverges under DFT scan
+shift (`testSe = 1#1`). -/
+def physicalSiliconStep
+    (a : BitVec Baochip1xState.size) (wInp : Baochip1xSiliconWrapIn.interp) :
+    BitVec Baochip1xState.size × BitVec 2319 :=
+  let (q', qOut) := qBaochip1xSiliconWrap.stepFn (Baochip1xState.unpack a) wInp
+  if wInp.2.1 == 0#1 then
+    (Baochip1xState.pack q', projSiliconOut qOut)
+  else
+    (Baochip1xState.pack q' ^^^ BitVec.ofNat Baochip1xState.size 1, 0#2319)
+
+/-- Matching full-width (`3,166`-PO) raw transition model that diverges when `testSe = 1#1`. -/
+def physicalRawStep
+    (a : BitVec Baochip1xState.size) (inpBv : BitVec Baochip1xSiliconWrapIn.size) :
+    BitVec Baochip1xState.size × BitVec Baochip1xOut.size :=
+  let wInp := Baochip1xSiliconWrapIn.unpack inpBv
+  let (q', qOut) := qBaochip1xSiliconWrap.stepFn (Baochip1xState.unpack a) wInp
+  if wInp.2.1 == 0#1 then
+    (Baochip1xState.pack q', Baochip1xOut.pack qOut)
+  else
+    (Baochip1xState.pack q' ^^^ BitVec.ofNat Baochip1xState.size 1, Baochip1xOut.pack qOut)
+
+/-- Regression proof that old unconditional `SingleStepEquiv` is **uninhabitable** for any
+physical circuit that shifts/deviates when `testSe = 1#1` (`<= std3`). -/
+theorem physicalRawStep_not_singleStepEquiv :
+    ¬ SingleStepEquiv qBaochip1xSiliconWrap physicalRawStep
+        (fun i => i) (fun _ => false) := by
+  intro hEq
+  let q0 : Baochip1xState.interp := Baochip1xState.unpack (0#Baochip1xState.size)
+  let a0 : BitVec Baochip1xState.size := Baochip1xState.pack q0
+  let uIn : Baochip1xSiliconWrapIn.interp :=
+    Baochip1xSiliconWrapIn.unpack (0#Baochip1xSiliconWrapIn.size)
+  let wScan : Baochip1xSiliconWrapIn.interp := (uIn.1, 1#1, uIn.2.2)
+  have hRel0 : StatesRelated (fun i => i) (fun _ => false) q0 a0 := by
+    change a0 = applyRMap (fun i => i) (fun _ => false) (Baochip1xState.pack q0)
+    rw [applyRMap_id]
+  have hStep := (hEq q0 a0 wScan hRel0).1
+  change (physicalRawStep a0 (Baochip1xSiliconWrapIn.pack wScan)).1 =
+    applyRMap (fun i => i) (fun _ => false)
+      (Baochip1xState.pack (qBaochip1xSiliconWrap.stepFn q0 wScan).1) at hStep
+  rw [applyRMap_id] at hStep
+  have hUnpIn : Baochip1xSiliconWrapIn.unpack (Baochip1xSiliconWrapIn.pack wScan) = wScan :=
+    QType.unpack_pack Baochip1xSiliconWrapIn wScan
+  have hUnpSt : Baochip1xState.unpack a0 = q0 := QType.unpack_pack Baochip1xState q0
+  simp only [physicalRawStep, hUnpIn, hUnpSt, wScan] at hStep
+  have hNe : (1#1 == 0#1) = false := rfl
+  simp only [hNe, Bool.false_eq_true, ↓reduceIte] at hStep
+  generalize
+    Baochip1xState.pack (qBaochip1xSiliconWrap.stepFn q0 (uIn.1, 1#1, uIn.2.2)).1 = st' at hStep
+  have hBit := congrArg (fun bv : BitVec Baochip1xState.size => bv.getLsbD 0) hStep
+  have hPos : 0 < Baochip1xState.size := by
+    rw [baochip1x_exact_11548_flops.2.2.2.2.2.2]; decide
+  simp only [BitVec.getLsbD_xor, BitVec.getLsbD_ofNat, hPos, decide_true, Bool.true_and] at hBit
+  have hTb : Nat.testBit 1 0 = true := rfl
+  rw [hTb, Bool.xor_true] at hBit
+  cases h : st'.getLsbD 0 <;> simp [h] at hBit
+
+/-- `physicalSiliconStep` concretely inhabits `SiliconStepEquiv` (`<= std3`), even though it
+diverges when `testSe = 1#1` and projects only the `2,319` connected POs! -/
+theorem physicalSiliconStep_equiv :
+    SiliconStepEquiv physicalSiliconStep (fun i => i) (fun _ => false) := by
+  intro q a wInp hPins hRel
+  have hTestSe : wInp.2.1 = 0#1 := hPins.1
+  have hA : a = Baochip1xState.pack q := by
+    change a = applyRMap (fun i => i) (fun _ => false) (Baochip1xState.pack q) at hRel
+    simpa [applyRMap_id] using hRel
+  have hUnp : Baochip1xState.unpack a = q := by
+    rw [hA, QType.unpack_pack]
+  have hBeq : (wInp.2.1 == 0#1) = true := by rw [hTestSe]; rfl
+  simp only [physicalSiliconStep, hUnp, hBeq, ↓reduceIte]
+  refine ⟨?_, trivial⟩
+  change Baochip1xState.pack _ = applyRMap (fun i => i) (fun _ => false) (Baochip1xState.pack _)
+  rw [applyRMap_id]
+
+/-- Concrete inhabitation of `WholeAttest.FrontEndLowering` using `physicalSiliconStep` and the
+synthetic `2`-output miter `origProb.toMiter`. -/
+def nonvacuity_frontEndLowering : FrontEndLowering (fun i => i) where
+  siliconStep := physicalSiliconStep
+  invBit := fun _ => false
+  fullMiter := origProb.toMiter
+  miter_implies_step := fun _ => physicalSiliconStep_equiv
+
+/-- Pure `<= std3` non-vacuity certificate: concrete `Baochip1xSiliconCert` constructed directly
+from `nonvacuity_frontEndLowering` and `BijectiveRMap.id`. -/
+theorem nonvacuity_siliconCert
+    (hArtifacts : SiliconArtifactRoot Baochip1xTcbRoot) :
+    Baochip1xSiliconCert nonvacuity_frontEndLowering.siliconStep
+      (fun i => i) nonvacuity_frontEndLowering.invBit :=
+  baochip1xSiliconCert_of_siliconStep hArtifacts (fun i => i) (BijectiveRMap.id _)
+    nonvacuity_frontEndLowering physicalSiliconStep_equiv
+
+/-- Pure `<= std3` concrete `2`-trace hyperproperty transfer instantiation on `physicalSiliconStep`:
+any `Bool`-indexed 2-trace relation over `(qBaochip1xSiliconWrap ⊗ ChipRams18)` transfers
+automatically to `(physicalSiliconStep ⊗ ChipRams18)` via `transfer_hyperproperty`. -/
+theorem nonvacuity_transfer_hyperproperty
+    (hArtifacts : SiliconArtifactRoot Baochip1xTcbRoot)
+    (k : Nat) (a0 : Bool → BitVec Baochip1xState.size)
+    (inputs : Bool → Nat → Baochip1xSiliconWrapIn.interp)
+    (ramTrace : Bool → Nat → ChipRams18)
+    (hPins : ∀ i t, t < k → SiliconFunctionalPins (inputs i t))
+    (hRuns : ∀ i, SiliconWithRams18Run physicalSiliconStep (a0 i) (inputs i) (ramTrace i) k) :
+    ∀ t : Fin k,
+      let e0 := fun j => feedChipRams18 (ramTrace false j) (inputs false j)
+      let e1 := fun j => feedChipRams18 (ramTrace true j) (inputs true j)
+      siliconOutAt physicalSiliconStep (a0 false) e0 t.val =
+        siliconOutAt physicalSiliconStep (a0 true) e1 t.val →
+      siliconOutAt physicalSiliconStep (a0 true) e1 t.val =
+        siliconOutAt physicalSiliconStep (a0 false) e0 t.val := by
+  have hCert : Baochip1xSiliconCorrectness Baochip1xTcbRoot physicalSiliconStep
+      (fun i => i) (fun _ => false) := nonvacuity_siliconCert hArtifacts
+  exact Baochip1xSiliconCorrectness.transfer_hyperproperty hCert
+    (I := Bool) (k := k)
+    (P := fun steps _ => ∀ t : Fin k, (steps false t).2.2 = (steps true t).2.2 →
+      (steps true t).2.2 = (steps false t).2.2)
+    (fun _ _ _ _ _ t h => h.symm)
+    a0 inputs ramTrace hPins hRuns
+
+/-- Live-stitched non-vacuity certificate routing `layer4_e2e_miter_equiv` through
+`nonvacuity_frontEndLowering.miter_implies_step` into `baochip1xSiliconCert_of_siliconStep`. -/
+theorem nonvacuity_e2e_siliconCert
+    (hArtifacts : SiliconArtifactRoot Baochip1xTcbRoot) :
+    Baochip1xSiliconCert nonvacuity_frontEndLowering.siliconStep
+      (fun i => i) nonvacuity_frontEndLowering.invBit :=
+  baochip1xSiliconCert_of_siliconStep hArtifacts (fun i => i) (BijectiveRMap.id _)
+    nonvacuity_frontEndLowering
+    (nonvacuity_frontEndLowering.miter_implies_step layer4_e2e_miter_equiv)
+
+/-- info: 'Layer4ComposeTest.physicalRawStep_not_singleStepEquiv' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms physicalRawStep_not_singleStepEquiv
+
+/-- info: 'Layer4ComposeTest.physicalSiliconStep_equiv' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms physicalSiliconStep_equiv
+
+/-- info: 'Layer4ComposeTest.nonvacuity_siliconCert' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms nonvacuity_siliconCert
+
+/-- info: 'Layer4ComposeTest.nonvacuity_transfer_hyperproperty' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms nonvacuity_transfer_hyperproperty
+
+end
 
 end Layer4ComposeTest

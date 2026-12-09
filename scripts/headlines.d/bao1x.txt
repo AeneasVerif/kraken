@@ -123,6 +123,17 @@ LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xChipRams18 LeanQbe.T.
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xChipRams18 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xChipRams18.netlistWithChipRams18_bisim_siliconWrap
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xChipRams18 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xChipRams18.netlistWithChipRams18_bisim_functional
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xChipRams18 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xChipRams18.netlistWithChipRams18_refines_rv32
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Baochip1xCorrectnessSpec LeanQbe.T.Examples.Quartz.Bao1x.Verify.CorrectnessSpec.siliconFunctionalPins_feedChipRams18
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Baochip1xCorrectnessSpec LeanQbe.T.Examples.Quartz.Bao1x.Verify.CorrectnessSpec.siliconOut_size_wf_noPadding
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Baochip1xCorrectnessSpec LeanQbe.T.Examples.Quartz.Bao1x.Verify.CorrectnessSpec.projChipRams18Cmd_of_projSiliconOut
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Baochip1xCorrectnessSpec LeanQbe.T.Examples.Quartz.Bao1x.Verify.CorrectnessSpec.siliconStepEquiv_trace
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Baochip1xCorrectnessSpec LeanQbe.T.Examples.Quartz.Bao1x.Verify.CorrectnessSpec.quartzWithRams18Run_iff_chipRams18Run
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Baochip1xCorrectnessSpec LeanQbe.T.Examples.Quartz.Bao1x.Verify.CorrectnessSpec.SiliconWithRams18Run.exists_run
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Baochip1xCorrectnessSpec LeanQbe.T.Examples.Quartz.Bao1x.Verify.CorrectnessSpec.qBaochip1xSiliconWrap_stepFn_of_testSe0
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Baochip1xCorrectnessSpec LeanQbe.T.Examples.Quartz.Bao1x.Verify.CorrectnessSpec.qBaochip1xSiliconWrap_atpg_obs_irrelevant
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Baochip1xCorrectnessSpec LeanQbe.T.Examples.Quartz.Bao1x.Verify.CorrectnessSpec.baochip1xSiliconCorrectness_of_siliconStepEquiv
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Baochip1xCorrectnessSpec LeanQbe.T.Examples.Quartz.Bao1x.Verify.CorrectnessSpec.unpack_unapplyRMap_of_statesRelated
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Baochip1xCorrectnessSpec LeanQbe.T.Examples.Quartz.Bao1x.Verify.CorrectnessSpec.Baochip1xSiliconCorrectness.transfer_hyperproperty
 
 # Hardware datasheet & subsystem verification specs
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreStageSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreStageSpecs.regFile_reset_establishes_hwInv

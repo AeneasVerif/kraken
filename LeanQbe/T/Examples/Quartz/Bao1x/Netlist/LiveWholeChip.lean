@@ -7,6 +7,7 @@ module
 public import JitCecCore
 public import AriscaMulBridge
 public import Sha256Attest
+public import WrapperAudit
 public import WholeAttest
 public import Layer4Bridge
 public import WholeChipAlign
@@ -27,6 +28,7 @@ meta import LeanQbeAttest
 meta import JitCecCore
 meta import AriscaMulBridge
 meta import Sha256Attest
+meta import WrapperAudit
 meta import WholeAttest
 meta import Layer4Bridge
 meta import WholeChipAlign
@@ -625,8 +627,12 @@ elab "attest_baochip1x_whole_chip" : command => liftTermElabM do
   let nonMul1Splits := (Array.range 47).map mkSplitData
   let mul1Split := mkSplitData 47
   let nonMul1CecPrfs := (Array.range 47).map fun i => (cecResults[i]!).2
+  let vexBytesListE :=
+    mkApp (mkConst ``SizedBytes.toList) (mkConst (liveNs ++ `vexRedactedClean_bytes))
+  let hArtifactsE := mkApp2 (mkConst ``WholeAttest.mkSiliconArtifactRoot)
+    vexBytesListE (mkConst (liveNs ++ `vexRedactedClean_sha256_verified))
   declareLiveWholeChipCertNativeLayer4 liveNs maskCoverCapWholeChip cecWorkCapWholeChip
-    rmapC bijC bundle.origCec2BA bundle.nOrigOuts bundle.totalCoverEntries
+    hArtifactsE rmapC bijC bundle.origCec2BA bundle.nOrigOuts bundle.totalCoverEntries
     nonMul1Splits mul1Split nonMul1CecPrfs hCoverPost
     (cutResults[0]!).2 (cutResults[1]!).2 (cecResults[47]!).2 arSbs arPrfs
   for i in [0:6] do
@@ -650,6 +656,7 @@ attest_baochip1x_whole_chip
 #print axioms Live.vexRedactedClean_sha256_verified
 #print axioms Live.tsmcSeqWrappers_sha256_verified
 #print axioms Live.elab_aig_11548_verified
+#print axioms Live.baochip1x_silicon_verified
 #print axioms Live.silicon_correctness
 #print axioms Live.mut1_vex_to_xbar_sat_post
 #print axioms Live.mut2_soc_to_vex_irq_sat_post
@@ -668,7 +675,7 @@ run_meta do
   for ax in bijAxs do
     unless LeanQbe.T.Native.Std3Guard.allowedStd3Axioms.contains ax do
       throwError "LiveWholeChip: Live.bijective_rmap_11548 has non-std3 axiom {ax}"
-  auditStd3PlusNativeObs [``Live.silicon_correctness] 103
+  auditStd3PlusNativeObs [``Live.baochip1x_silicon_verified, ``Live.silicon_correctness] 108
   auditStd3PlusNativeObs
     [ ``Live.vexRedactedClean_sha256_verified
     , ``Live.tsmcSeqWrappers_sha256_verified

@@ -58,6 +58,7 @@ open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Backend
 open LeanQbe.T.Examples.Quartz.Backend.TraceEquiv
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x
+open LeanQbe.T.Examples.Quartz.Bao1x.Verify.CorrectnessSpec
 open AriscaMulBridge
 open WholeAttest
 
@@ -157,6 +158,7 @@ public section
 /-- Stitch `48` `cecFdProc` shards and `4` `shippedAriscaProc` lanes via `Baochip1xWholeWitness`
 into `Baochip1xSiliconCert` (`<= std3`). -/
 theorem baochip1x_silicon_correctness
+    (hArtifacts : SiliconArtifactRoot Baochip1xTcbRoot)
     (cecFdAttest : SizedBytes → Prop)
     (cecFdPacks ariscaLanePacks : List SizedBytes)
     (rmap : Fin Baochip1xState.size → Fin Baochip1xState.size)
@@ -164,7 +166,7 @@ theorem baochip1x_silicon_correctness
     (w : Baochip1xWholeWitness cecFdAttest cecFdPacks ariscaLanePacks rmap)
     (hCecFd : ∀ sb ∈ cecFdPacks, cecFdAttest sb)
     (hArisca : ∀ sb ∈ ariscaLanePacks, AttestedBvp1PairPack sb) :
-    Baochip1xSiliconCert w.lowering.netStep rmap w.lowering.invBit := by
+    Baochip1xSiliconCert w.lowering.siliconStep rmap w.lowering.invBit := by
   let lo := w.lowering
   let sc := w.shardCover
   let m1 := w.mulStage1
@@ -194,7 +196,8 @@ theorem baochip1x_silicon_correctness
   have hFullMiter : MiterEquiv lo.fullMiter :=
     shard_equiv_of_eval_agree lo.fullMiter (sc.nonMul1Shards ++ [sc.mul1Shard])
       sc.coi_cover_agree hAllShards
-  exact baochip1xSiliconCert_of_singleStep rmap hBij lo (lo.miter_implies_step hFullMiter)
+  exact baochip1xSiliconCert_of_siliconStep hArtifacts rmap hBij lo
+    (lo.miter_implies_step hFullMiter)
 
 /-- Lift a passing `LeanQbe.Attest.runExec` postcondition of `trimWitnessProc` (`rc = 1#64`)
 directly to `TrimWitnessOk` (`<= std3`). -/
@@ -273,6 +276,7 @@ Completely discharges BOTH `CecFdShardCover` (via verified native `ShardCoverNat
 `miterEquiv_of_cutSubst_lanes_shell`), reducing the front-end contract to **`FrontEndLowering`
 ONLY** (plus kernel-checked `BijectiveRMap 11548`). -/
 theorem baochip1x_silicon_correctness_native_layer4
+    (hArtifacts : SiliconArtifactRoot Baochip1xTcbRoot)
     (rmap : Fin Baochip1xState.size → Fin Baochip1xState.size)
     (hBij : BijectiveRMap Baochip1xState.size rmap)
     (lowering : FrontEndLowering rmap)
@@ -311,7 +315,7 @@ theorem baochip1x_silicon_correctness_native_layer4
       ∀ q ∈ mul1Prob.outs, ∃ o < pG.nOut, ∀ ρ : Nat → Bool,
         mul1Prob.orig.evalLit ρ q.1 = pG.tgt.evalLit ρ (pG.tgtOuts.getD o 0) ∧
         mul1Prob.orig.evalLit ρ q.2 = pI.tgt.evalLit ρ (pI.tgtOuts.getD o 0)) :
-    Baochip1xSiliconCert lowering.netStep rmap lowering.invBit := by
+    Baochip1xSiliconCert lowering.siliconStep rmap lowering.invBit := by
   let allShards := nonMul1Shards ++ [mul1Entry]
   have hTrim : ∀ s ∈ allShards, TrimWitnessOk origBs s.subBs (s.origIdxBs ++ s.outIdxsBs) := by
     intro s hs
@@ -339,7 +343,7 @@ theorem baochip1x_silicon_correctness_native_layer4
   have hOrigEquiv : MiterEquiv origProb.toMiter :=
     miterEquiv_of_native_trim_cover hOrig allShards hAlign hOrigIdxLen hTrim hCover hAllShards
   have hFullMiter : MiterEquiv lowering.fullMiter := hMiterEq ▸ hOrigEquiv
-  exact baochip1xSiliconCert_of_singleStep rmap hBij lowering
+  exact baochip1xSiliconCert_of_siliconStep hArtifacts rmap hBij lowering
     (lowering.miter_implies_step hFullMiter)
 
 /-- Lift a passing `LeanQbe.Attest.runExec` postcondition of `elabAigCheckProc` (`rc = 1#64`)
@@ -505,6 +509,7 @@ public section
 `declareLiveWholeChipCertNativeLayer4` (zero kernel byte decoding of any shard/cut buffer). -/
 theorem baochip1x_silicon_correctness_native_layer4_live
     {covCap cecWorkCap : Nat}
+    (hArtifacts : SiliconArtifactRoot Baochip1xTcbRoot)
     (rmap : Fin Baochip1xState.size → Fin Baochip1xState.size)
     (hBij : BijectiveRMap Baochip1xState.size rmap)
     (origSb origHdr20Sb origBodySb coverSb : SizedBytes)
@@ -542,7 +547,7 @@ theorem baochip1x_silicon_correctness_native_layer4_live
     (hArisca : ∀ sb ∈ ariscaLaneSbs, AttestedBvp1PairPack sb)
     (lo : NativeLayer4Lowering rmap origSb mul1SbShard.1 goldCutSb implCutSb mul1ShellSb
       ariscaLaneSbs) :
-    Baochip1xSiliconCert lo.netStep rmap lo.invBit := by
+    Baochip1xSiliconCert lo.siliconStep rmap lo.invBit := by
   let allSbs := nonMul1SbShards ++ [mul1SbShard]
   let nonMul1Shards := nonMul1SbShards.map sbTripleToShardEntry
   let mul1Entry := sbTripleToShardEntry mul1SbShard
@@ -565,7 +570,7 @@ theorem baochip1x_silicon_correctness_native_layer4_live
           ((nonMul1Shards ++ [mul1Entry]).map (·.outIdxsBs)).flatten]
         (NativeObs.mk 1#64 oCov) := by
     rwa [hMapOuts]
-  exact baochip1x_silicon_correctness_native_layer4 rmap hBij lo.toFrontEndLowering
+  exact baochip1x_silicon_correctness_native_layer4 hArtifacts rmap hBij lo.toFrontEndLowering
     lo.hOrigParse lo.hMiterEq nonMul1Shards mul1Entry
     (fun s hs => by
       rw [hMapAll] at hs; rcases List.mem_map.mp hs with ⟨t, ht, rfl⟩; exact hAlign t ht)
@@ -653,7 +658,7 @@ private def buildListForallAttested (predName : Name) (packExprs prfExprs : Arra
 /-- Declare the live-silicon whole-chip `Baochip1xSiliconCert` theorem from concrete `cecFdProc`
 (`48`) and `shippedAriscaProc` (`4`) attestation proofs (`0` external CLI binaries). -/
 public def declareLiveWholeChipCert (ns : Name) (cecFdPredNm : Name)
-    (rmapExpr bijPrfExpr : Lean.Expr)
+    (hArtifactsExpr rmapExpr bijPrfExpr : Lean.Expr)
     (cecFdSbs cecFdPrfs ariscaSbs ariscaPrfs : Array Lean.Expr) : MetaM Unit := do
   let sbTy := mkConst ``SizedBytes
   let listSbTy := mkApp (mkConst ``List [.zero]) sbTy
@@ -685,11 +690,11 @@ public def declareLiveWholeChipCert (ns : Name) (cecFdPredNm : Name)
   let witTy := mkApp4 (mkConst ``Baochip1xWholeWitness) cecPredC cecPacksC arPacksC rmapExpr
   let (certTy, certVal) ← withLocalDeclD `w witTy fun wF => do
     let lo ← mkAppM ``Baochip1xWholeWitness.lowering #[wF]
-    let netStep ← mkAppM ``FrontEndLowering.netStep #[lo]
+    let siStep ← mkAppM ``FrontEndLowering.siliconStep #[lo]
     let invBit ← mkAppM ``FrontEndLowering.invBit #[lo]
-    let resTy := mkApp3 (mkConst ``Baochip1xSiliconCert) netStep rmapExpr invBit
+    let resTy := mkApp3 (mkConst ``Baochip1xSiliconCert) siStep rmapExpr invBit
     let prf := mkAppN (mkConst ``baochip1x_silicon_correctness)
-      #[cecPredC, cecPacksC, arPacksC, rmapExpr, bijPrfExpr, wF,
+      #[hArtifactsExpr, cecPredC, cecPacksC, arPacksC, rmapExpr, bijPrfExpr, wF,
         mkConst cecAllNm, mkConst arAllNm]
     return (← mkForallFVars #[wF] resTy, ← mkLambdaFVars #[wF] prf)
   addDecl <| .thmDecl {
@@ -774,7 +779,7 @@ public structure LiveShardSplitData where
 `CecHost` + `NativeAriscaWasm` + kernel `BijectiveRMap 11548`), discharging `CecFdShardCover`
 and `MulStage1Decomposition` completely and leaving ONLY `NativeLayer4Lowering`. -/
 public def declareLiveWholeChipCertNativeLayer4 (ns : Name) (covCap cecWorkCap : Nat)
-    (rmapExpr bijPrfExpr : Lean.Expr)
+    (hArtifactsExpr rmapExpr bijPrfExpr : Lean.Expr)
     (origCec2BA : ByteArray) (origOutCount totalEnt : Nat)
     (nonMul1Shards : Array LiveShardSplitData) (mul1Shard : LiveShardSplitData)
     (nonMul1CecPrfs : Array Lean.Expr)
@@ -935,11 +940,11 @@ public def declareLiveWholeChipCertNativeLayer4 (ns : Name) (covCap cecWorkCap :
     #[rmapExpr, origC, mul1SubC, goldCutC, implCutC, mul1ShellC, arPacksC]
   let (certTy, certVal) ← withLocalDeclD `lo loTy fun loF => do
     let fl ← mkAppM ``NativeLayer4Lowering.toFrontEndLowering #[loF]
-    let netStep ← mkAppM ``FrontEndLowering.netStep #[fl]
+    let siStep ← mkAppM ``FrontEndLowering.siliconStep #[fl]
     let invBit ← mkAppM ``FrontEndLowering.invBit #[fl]
-    let resTy := mkApp3 (mkConst ``Baochip1xSiliconCert) netStep rmapExpr invBit
+    let resTy := mkApp3 (mkConst ``Baochip1xSiliconCert) siStep rmapExpr invBit
     let prf := mkAppN (mkConst ``baochip1x_silicon_correctness_native_layer4_live)
-      #[ mkNatLit covCap, mkNatLit cecWorkCap, rmapExpr, bijPrfExpr
+      #[ mkNatLit covCap, mkNatLit cecWorkCap, hArtifactsExpr, rmapExpr, bijPrfExpr
        , origSb, origHdr20Sb, origBodySb, coverSb
        , mkNatLit origOutCount, mkNatLit totalEnt
        , nonMul1ListE, mul1Triple
@@ -949,8 +954,12 @@ public def declareLiveWholeChipCertNativeLayer4 (ns : Name) (covCap cecWorkCap :
        , hOutValid, hAlign, hOrigIdxLen, hTrimAll, hEntEq, hCovSplit
        , hCoverPost, hNonMul1All, hGoldCutPost, hImplCutPost, hMul1ShellCecPost, hArAll, loF ]
     return (← mkForallFVars #[loF] resTy, ← mkLambdaFVars #[loF] prf)
+  let mainNm := ns ++ `baochip1x_silicon_verified
   addDecl <| .thmDecl {
-    name := ns ++ `silicon_correctness, levelParams := [], type := certTy, value := certVal }
+    name := mainNm, levelParams := [], type := certTy, value := certVal }
+  addDecl <| .thmDecl {
+    name := ns ++ `silicon_correctness, levelParams := [], type := certTy
+    value := mkConst mainNm }
 
 end
 
