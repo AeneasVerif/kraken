@@ -344,17 +344,9 @@ if [ "$CHECK_PAGESIZE_64K" -eq 1 ]; then
   if [ "$PAGESIZE" = "65536" ]; then
     echo "64 KiB native OS page size already verified live in steps 1-3 (PAGESIZE=65536)"
   else
-    CC_BIN="${CC:-}"
-    if [ -z "$CC_BIN" ]; then
-      for cand in cc gcc clang; do
-        if command -v "$cand" >/dev/null 2>&1; then
-          CC_BIN="$cand"
-          break
-        fi
-      done
-    fi
+    CC_CMD=()
     PAGE64K_SO="${PAGE64K_SO_OVERRIDE:-}"
-    if [ -z "$PAGE64K_SO" ] && [ -n "$CC_BIN" ]; then
+    if [ -z "$PAGE64K_SO" ] && leanqbe_resolve_cc_cmd CC_CMD "$ROOT" --fallback-cc; then
       cat >"$TMP/page64k.c" <<'EOF'
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -485,7 +477,7 @@ __attribute__((destructor)) static void report_64k(void) {
 }
 EOF
       PAGE64K_SO="$TMP/libpage64k.so"
-      timeout 30 "$CC_BIN" -shared -fPIC -O2 -Wall -Wextra -Werror "$TMP/page64k.c" \
+      timeout 30 "${CC_CMD[@]}" -shared -fPIC -O2 -Wall -Wextra -Werror "$TMP/page64k.c" \
         -o "$PAGE64K_SO" -ldl -lpthread
     fi
     if [ -n "$PAGE64K_SO" ] && [ -f "$PAGE64K_SO" ]; then

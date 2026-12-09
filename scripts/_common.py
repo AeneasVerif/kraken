@@ -467,6 +467,16 @@ def resolve_script(wt: Path, name: str, fallback_dir: Path = SCRIPTS_DIR) -> Pat
     return cand if cand.is_file() else fallback_dir / name
 
 
+def resolve_warm_main_wt() -> Path:
+    """Return the warm-main worktree root (`WARM_MAIN_CACHE_WT` -> `$XDG_CACHE_HOME/lean-qbe/warm-main-wt`)."""
+    warm_wt = os.environ.get("WARM_MAIN_CACHE_WT", "").strip()
+    if warm_wt:
+        return Path(warm_wt)
+    xdg_raw = os.environ.get("XDG_CACHE_HOME", "").strip()
+    cache_root = Path(xdg_raw) if xdg_raw else (Path.home() / ".cache")
+    return cache_root / "lean-qbe" / "warm-main-wt"
+
+
 def audit_axioms_cache_key(root: Path) -> str | None:
     """Compute 16-char SHA-256 key over `lean-toolchain` + `scripts/AuditAxioms.lean`."""
     tc, src = root / "lean-toolchain", resolve_script(root, "AuditAxioms.lean")

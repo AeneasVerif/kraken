@@ -9,6 +9,7 @@ Tests coverage:
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import pathlib
@@ -16,6 +17,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 # Import cec_shard module
@@ -839,6 +841,156 @@ class TestAiger19SeqPairSharding(unittest.TestCase):
         ], capture_output=True, text=True, check=False)
         self.assertEqual(res_pair.returncode, 20, res_pair.stderr)
         self.assertIn("EQUIVALENT", res_pair.stdout)
+
+
+class TestPerShardSubprocessTimeout(unittest.TestCase):
+    """PR-R44-4: bounded per-shard timeouts emit UNKNOWN (rc=0) instead of hanging."""
+
+    def setUp(self):
+        self.tmp_dir = tempfile.TemporaryDirectory()
+        self.tmp = pathlib.Path(self.tmp_dir.name)
+
+    def tearDown(self):
+        self.tmp_dir.cleanup()
+
+    def test_shard_solver_timeout_emits_unknown_record_and_finishes_fast(self):
+        prob = self.tmp / "prob.cec2"
+        create_mock_miter(prob, n_pi=4, n_out=6)
+
+        mock_sw = self.tmp / "mock_sw.py"
+        mock_sw.write_text(
+            "import sys, pathlib\npathlib.Path(sys.argv[2]).write_bytes(b'')\n",
+            encoding="utf-8",
+        )
+        mock_solver = self.tmp / "mock_solver_hang.py"
+        mock_solver.write_text(
+            "import sys, time\n"
+            "if '0000' in sys.argv[1]:\n"
+            "    time.sleep(15)\n"
+            "sys.exit(20)\n",
+            encoding="utf-8",
+        )
+        report_file = self.tmp / "timeout_report.json"
+        t0 = time.monotonic()
+        res = subprocess.run(
+            [
+                sys.executable,
+                str(TOOLS_DIR / "cec_shard.py"),
+                "run",
+                str(prob),
+                "--cec-cli", f"{sys.executable} {mock_solver}",
+                "--sweeper", f"{sys.executable} {mock_sw}",
+                "--shard-size", "3",
+                "--shard-timeout", "0.25",
+                "--report", str(report_file),
+                "--work-dir", str(self.tmp / "work"),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        elapsed = time.monotonic() - t0
+        self.assertLess(elapsed, 5.0)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("s UNKNOWN", res.stdout)
+        self.assertIn("timed out", res.stderr)
+
+        rep = json.loads(report_file.read_text(encoding="utf-8"))
+        self.assertEqual(rep["verdict"], "UNKNOWN")
+        self.assertEqual(rep["rc"], 0)
+        self.assertEqual(rep["shards"][0]["verdict"], "UNKNOWN")
+        self.assertEqual(rep["shards"][0]["rc"], 0)
+        self.assertIn("timed out", rep["shards"][0]["info"])
+        self.assertEqual(rep["shards"][1]["verdict"], "EQUIVALENT")
+        self.assertEqual(rep["shards"][1]["rc"], 20)
+
+    def test_sweeper_and_direct_aiger_pair_timeouts(self):
+        prob = self.tmp / "prob.cec2"
+        create_mock_miter(prob, n_pi=2, n_out=2)
+
+        hang_sw = self.tmp / "hang_sw.py"
+        hang_sw.write_text("import time\ntime.sleep(15)\n", encoding="utf-8")
+        fast_sw = self.tmp / "fast_sw.py"
+        fast_sw.write_text(
+            "import sys, pathlib\npathlib.Path(sys.argv[2]).write_bytes(b'')\n",
+            encoding="utf-8",
+        )
+        fast_cli = self.tmp / "fast_cli.py"
+        fast_cli.write_text("import sys\nsys.exit(20)\n", encoding="utf-8")
+        hang_pair_cli = self.tmp / "hang_pair_cli.py"
+        hang_pair_cli.write_text("import time\ntime.sleep(15)\n", encoding="utf-8")
+
+        t0 = time.monotonic()
+        idx, rc, info = cec_shard._run_one_shard(
+            {"index": 0, "path": str(prob)},
+            sweeper=f"{sys.executable} {hang_sw}",
+            cec_cli=f"{sys.executable} {fast_cli}",
+            cec_hyb_cli=None,
+            work_mb=None,
+            extra_sweeper_args=[],
+            shard_timeout=0.2,
+        )
+        self.assertLess(time.monotonic() - t0, 5.0)
+        self.assertEqual(idx, 0)
+        self.assertEqual(rc, 0)
+        self.assertIn("sweeper timed out", info)
+
+        aig = self.tmp / "pair.aag"
+        aig.write_text("aag 1 1 0 1 0\n2\n2\ni0 x0\n", encoding="utf-8")
+        res_pair = subprocess.run(
+            [
+                sys.executable,
+                str(TOOLS_DIR / "cec_shard.py"),
+                "run",
+                "--aig0", str(aig),
+                "--aig1", str(aig),
+                "--sweeper", f"{sys.executable} {fast_sw}",
+                "--cec-pair-cli", f"{sys.executable} {hang_pair_cli}",
+                "--shards", "1",
+                "--shard-timeout", "0.2",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        self.assertEqual(res_pair.returncode, 0, res_pair.stdout + res_pair.stderr)
+        self.assertIn("s UNKNOWN", res_pair.stdout)
+        self.assertIn("solver timed out", res_pair.stderr)
+
+        bad_arg = subprocess.run(
+            [
+                sys.executable,
+                str(TOOLS_DIR / "cec_shard.py"),
+                "run",
+                str(prob),
+                "--cec-cli", f"{sys.executable} {fast_cli}",
+                "--sweeper", f"{sys.executable} {fast_sw}",
+                "--shard-timeout", "-1",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        self.assertEqual(bad_arg.returncode, 2)
+
+    def test_all_subprocess_calls_specify_timeout(self):
+        src = pathlib.Path(cec_shard.__file__).read_text(encoding="utf-8")
+        tree = ast.parse(src)
+        missing: list[int] = []
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "subprocess"
+                and node.func.attr in ("run", "check_output", "check_call", "call")
+            ):
+                if not any(kw.arg == "timeout" for kw in node.keywords):
+                    missing.append(node.lineno)
+        self.assertEqual(missing, [], f"subprocess call(s) missing timeout=: lines {missing}")
 
 
 if __name__ == "__main__":

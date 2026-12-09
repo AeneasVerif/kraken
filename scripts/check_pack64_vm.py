@@ -49,6 +49,7 @@ from _common import (  # noqa: E402
     artifact_mtime,
     find_lean_toolchain_dir,
     load_git_freshness_index,
+    resolve_warm_main_wt,
     source_freshness_mtime,
     strip_lean_comments_and_strings,
 )
@@ -60,16 +61,13 @@ from lean_imports import (  # noqa: E402
     strip_lean_code,
 )
 
+COMPILE_C_TIMEOUT_SEC: float = 120.0
+OBJDUMP_TIMEOUT_SEC: float = 60.0
+
 
 def _default_warm_ir_dir() -> Path:
-    warm_wt = os.environ.get("WARM_MAIN_CACHE_WT", "").strip()
-    if warm_wt:
-        warm_root = Path(warm_wt)
-    else:
-        cache_root = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
-        warm_root = cache_root / "lean-qbe" / "warm-main-wt"
     return (
-        warm_root
+        resolve_warm_main_wt()
         / ".lake"
         / "build"
         / "ir"
@@ -1245,7 +1243,13 @@ def check_artifacts_freshness(
     return results
 
 
-def compile_pack64_c_to_obj(c_path: Path, out_obj: Path, root: Path) -> None:
+def compile_pack64_c_to_obj(
+    c_path: Path,
+    out_obj: Path,
+    root: Path,
+    *,
+    timeout: float = COMPILE_C_TIMEOUT_SEC,
+) -> None:
     """Compile unmodified `Pack64VMStep.c` / `Pack64VM.c` using toolchain clang (`-O3`)."""
     src_path = c_path
     extra_flags: list[str] = ["-O3", "-DNDEBUG"]
@@ -1265,7 +1269,7 @@ def compile_pack64_c_to_obj(c_path: Path, out_obj: Path, root: Path) -> None:
             "--sysroot", str(tc), "-nostdinc", "-isystem", str(tc / "include" / "clang"),
             *extra_flags, "-DLEAN_EXPORTING",
         ]
-        subprocess.run(cmd, check=True, env=env)
+        subprocess.run(cmd, check=True, env=env, timeout=timeout)
         return
     cc = shutil.which("gcc") or shutil.which("clang")
     if not cc or not inc_dir or not inc_dir.is_dir():
@@ -1274,6 +1278,7 @@ def compile_pack64_c_to_obj(c_path: Path, out_obj: Path, root: Path) -> None:
         [cc, "-c", "-o", str(out_obj), str(src_path), "-I", str(inc_dir),
          "-fdata-sections", "-ffunction-sections", "-O3", "-DNDEBUG", "-DLEAN_EXPORTING"],
         check=True,
+        timeout=timeout,
     )
 
 
@@ -1470,9 +1475,13 @@ def run_check(argv: list[str] | None = None) -> int:
         if not elf_path.is_file():
             print(f"ERROR: ELF binary not found: `{elf_path}`", file=sys.stderr)
             return 1
-        elf_h = subprocess.check_output([args.objdump, "-h", str(elf_path)], text=True)
+        elf_h = subprocess.check_output(
+            [args.objdump, "-h", str(elf_path)], text=True, timeout=OBJDUMP_TIMEOUT_SEC
+        )
         # Disassemble only runPackedLoop* to keep linked-ELF inspection fast (<0.5s)
-        nm_out = subprocess.check_output(["nm", "-S", str(elf_path)], text=True)
+        nm_out = subprocess.check_output(
+            ["nm", "-S", str(elf_path)], text=True, timeout=OBJDUMP_TIMEOUT_SEC
+        )
         loop_dis_parts: list[str] = []
         for ln in nm_out.splitlines():
             parts = ln.split()
@@ -1490,6 +1499,7 @@ def run_check(argv: list[str] | None = None) -> int:
                                 str(elf_path),
                             ],
                             text=True,
+                            timeout=OBJDUMP_TIMEOUT_SEC,
                         )
                     )
         bin_res = analyze_pack64_objdump(
@@ -1624,10 +1634,16 @@ def run_check(argv: list[str] | None = None) -> int:
         min_loop_jmps = args.min_indirect_jmps if args.min_indirect_jmps is not None else 1
 
         objdump_h_parts = [
-            subprocess.check_output([args.objdump, "-h", str(p)], text=True) for p in obj_paths
+            subprocess.check_output(
+                [args.objdump, "-h", str(p)], text=True, timeout=OBJDUMP_TIMEOUT_SEC
+            )
+            for p in obj_paths
         ]
         objdump_dr_parts = [
-            subprocess.check_output([args.objdump, "-dr", str(p)], text=True) for p in obj_paths
+            subprocess.check_output(
+                [args.objdump, "-dr", str(p)], text=True, timeout=OBJDUMP_TIMEOUT_SEC
+            )
+            for p in obj_paths
         ]
         bin_res = analyze_pack64_objdump(
             "\n".join(objdump_h_parts),

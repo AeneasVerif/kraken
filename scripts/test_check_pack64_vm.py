@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import io
 import os
@@ -16,6 +17,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _common  # noqa: E402
 import check_pack64_vm as cpvm  # noqa: E402
 
 
@@ -1471,6 +1473,107 @@ elif mode == "-dr":
             self.assertIn(ext_leaf, ext_deps)
             self.assertIn(fi_dir / "ByteArrayLE.lean", ext_deps)
             self.assertIn(deep_leaf, ext_deps)
+
+    def test_resolve_warm_main_wt_shared_helper(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            fake_home = base / "home"
+            xdg_dir = base / "xdg"
+            custom_wt = base / "custom_wt"
+            with mock.patch.object(Path, "home", return_value=fake_home):
+                with mock.patch.dict(os.environ, {"WARM_MAIN_CACHE_WT": "", "XDG_CACHE_HOME": ""}):
+                    expected_home = fake_home / ".cache" / "lean-qbe" / "warm-main-wt"
+                    self.assertEqual(_common.resolve_warm_main_wt(), expected_home)
+                    self.assertEqual(
+                        cpvm._default_warm_ir_dir(),
+                        expected_home / ".lake" / "build" / "ir" / "LeanQbe" / "T" / "FastInterp",
+                    )
+                with mock.patch.dict(
+                    os.environ, {"WARM_MAIN_CACHE_WT": "   ", "XDG_CACHE_HOME": str(xdg_dir)}
+                ):
+                    expected_xdg = xdg_dir / "lean-qbe" / "warm-main-wt"
+                    self.assertEqual(_common.resolve_warm_main_wt(), expected_xdg)
+                with mock.patch.dict(
+                    os.environ,
+                    {"WARM_MAIN_CACHE_WT": str(custom_wt), "XDG_CACHE_HOME": str(xdg_dir)},
+                ):
+                    self.assertEqual(_common.resolve_warm_main_wt(), custom_wt)
+                    self.assertEqual(
+                        cpvm._default_warm_ir_dir(),
+                        custom_wt / ".lake" / "build" / "ir" / "LeanQbe" / "T" / "FastInterp",
+                    )
+
+    def test_compile_pack64_c_to_obj_passes_timeout_and_propagates_timeout_expired(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            tc_with_clang = base / "tc_clang"
+            (tc_with_clang / "include" / "lean").mkdir(parents=True)
+            (tc_with_clang / "bin").mkdir(parents=True)
+            (tc_with_clang / "bin" / "clang").write_text("", encoding="utf-8")
+
+            tc_no_clang = base / "tc_no_clang"
+            (tc_no_clang / "include" / "lean").mkdir(parents=True)
+
+            c_path = base / "Pack64VMStep.c"
+            out_obj = base / "Pack64VMStep.c.o"
+            c_path.write_text("// dummy\n", encoding="utf-8")
+
+            # 1. Toolchain clang branch passes bounded timeout and respects explicit override.
+            with mock.patch.object(cpvm, "find_lean_toolchain_dir", return_value=tc_with_clang):
+                with mock.patch.object(cpvm.subprocess, "run") as run_mock:
+                    cpvm.compile_pack64_c_to_obj(c_path, out_obj, base)
+                    self.assertEqual(run_mock.call_count, 1)
+                    self.assertEqual(
+                        run_mock.call_args.kwargs.get("timeout"),
+                        cpvm.COMPILE_C_TIMEOUT_SEC,
+                    )
+                    cpvm.compile_pack64_c_to_obj(c_path, out_obj, base, timeout=7.5)
+                    self.assertEqual(run_mock.call_args.kwargs.get("timeout"), 7.5)
+
+                with mock.patch.object(
+                    cpvm.subprocess,
+                    "run",
+                    side_effect=subprocess.TimeoutExpired(cmd=["clang"], timeout=1.0),
+                ):
+                    with self.assertRaises(subprocess.TimeoutExpired):
+                        cpvm.compile_pack64_c_to_obj(c_path, out_obj, base, timeout=1.0)
+
+            # 2. Fallback cc/gcc branch passes bounded timeout and propagates TimeoutExpired.
+            with (
+                mock.patch.object(cpvm, "find_lean_toolchain_dir", return_value=tc_no_clang),
+                mock.patch.object(cpvm.shutil, "which", return_value="/usr/bin/gcc"),
+            ):
+                with mock.patch.object(cpvm.subprocess, "run") as run_mock:
+                    cpvm.compile_pack64_c_to_obj(c_path, out_obj, base)
+                    self.assertEqual(run_mock.call_count, 1)
+                    self.assertEqual(
+                        run_mock.call_args.kwargs.get("timeout"),
+                        cpvm.COMPILE_C_TIMEOUT_SEC,
+                    )
+
+                with mock.patch.object(
+                    cpvm.subprocess,
+                    "run",
+                    side_effect=subprocess.TimeoutExpired(cmd=["gcc"], timeout=1.0),
+                ):
+                    with self.assertRaises(subprocess.TimeoutExpired):
+                        cpvm.compile_pack64_c_to_obj(c_path, out_obj, base, timeout=1.0)
+
+    def test_all_subprocess_calls_specify_timeout(self) -> None:
+        src = Path(cpvm.__file__).read_text(encoding="utf-8")
+        tree = ast.parse(src)
+        missing: list[int] = []
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "subprocess"
+                and node.func.attr in ("run", "check_output", "check_call", "call")
+            ):
+                if not any(kw.arg == "timeout" for kw in node.keywords):
+                    missing.append(node.lineno)
+        self.assertEqual(missing, [], f"subprocess call(s) missing timeout=: lines {missing}")
 
 
 if __name__ == "__main__":
