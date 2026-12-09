@@ -78,7 +78,7 @@ def pairOffsets? (w : RegWidth) (off1 off2 : Int64) : Option (Int64 × Bool) :=
 /-- Return `true` when writing `dst` clobbers the 64-bit base register `base`. -/
 def regOrZrConflictsBase {w : RegWidth} (dst : RegOrZr w) (base : RegOrSp .W64) : Bool :=
   match dst, base with
-  | .low (.reg x) _, .low (.reg y) .W64 => decide (x = y)
+  | .low (.reg x) _, .low (.reg y) _ => decide (x = y)
   | _, _ => false
 
 /-- Return `true` when two `RegOrZr` operands (possibly different widths) write the same GP reg. -/
@@ -112,21 +112,13 @@ def PairCand.toDir : PairCand → Directive
 
 /-- Extract a `PairCand` when `d` is an unindexed base+`Int64`-offset `STR` or `LDR`. -/
 def pairCand? : Directive → Option PairCand
-  | .instr ⟨.W64, .STR s a⟩ =>
+  | .instr ⟨w, .STR s a⟩ =>
     match unindexedImm? a with
-    | some (b, o) => some (.store .W64 s b o)
+    | some (b, o) => some (.store w s b o)
     | none => none
-  | .instr ⟨.W32, .STR s a⟩ =>
+  | .instr ⟨w, .LDR r (.addr a)⟩ =>
     match unindexedImm? a with
-    | some (b, o) => some (.store .W32 s b o)
-    | none => none
-  | .instr ⟨.W64, .LDR r (.addr a)⟩ =>
-    match unindexedImm? a with
-    | some (b, o) => some (.load .W64 r b o)
-    | none => none
-  | .instr ⟨.W32, .LDR r (.addr a)⟩ =>
-    match unindexedImm? a with
-    | some (b, o) => some (.load .W32 r b o)
+    | some (b, o) => some (.load w r b o)
     | none => none
   | _ => none
 
@@ -353,10 +345,8 @@ def pairStep3IdxAux? (isStore : Bool) (w : RegWidth) (t1 : RegOrZr w) (a1 : Addr
 /-- Match indexed `STR/LDR [rb, ri, ext]; ADD X16, rb, ri, ext; STR/LDR [X16, #±sc]`. -/
 def pairStep3Idx? (d1 d2 d3 : Directive) : Option (Directive × Directive) :=
   match d1 with
-  | .instr ⟨.W32, .STR t1 a1⟩ => pairStep3IdxAux? true .W32 t1 a1 d2 d3
-  | .instr ⟨.W64, .STR t1 a1⟩ => pairStep3IdxAux? true .W64 t1 a1 d2 d3
-  | .instr ⟨.W32, .LDR t1 (.addr a1)⟩ => pairStep3IdxAux? false .W32 t1 a1 d2 d3
-  | .instr ⟨.W64, .LDR t1 (.addr a1)⟩ => pairStep3IdxAux? false .W64 t1 a1 d2 d3
+  | .instr ⟨w, .STR t1 a1⟩ => pairStep3IdxAux? true w t1 a1 d2 d3
+  | .instr ⟨w, .LDR t1 (.addr a1)⟩ => pairStep3IdxAux? false w t1 a1 d2 d3
   | _ => none
 
 /-- Match `STR [b, #o1]; MOVZ/MOVN/ORR_i d, #c; STR [b, #o2]` -> `[d2, STP [b, #lo]]`. -/
@@ -533,14 +523,10 @@ inductive PairMemPair where
 
 /-- Extract an unindexed `LDP`/`STP` pair memory op. -/
 def pairMemPair? : Directive → Option PairMemPair
-  | .instr ⟨.W64, .STP s1 s2 a⟩ =>
-    (unindexedImm? a).map fun (b, o) => .stp .W64 s1 s2 b o
-  | .instr ⟨.W32, .STP s1 s2 a⟩ =>
-    (unindexedImm? a).map fun (b, o) => .stp .W32 s1 s2 b o
-  | .instr ⟨.W64, .LDP r1 r2 a⟩ =>
-    (unindexedImm? a).map fun (b, o) => .ldp .W64 r1 r2 b o
-  | .instr ⟨.W32, .LDP r1 r2 a⟩ =>
-    (unindexedImm? a).map fun (b, o) => .ldp .W32 r1 r2 b o
+  | .instr ⟨w, .STP s1 s2 a⟩ =>
+    (unindexedImm? a).map fun (b, o) => .stp w s1 s2 b o
+  | .instr ⟨w, .LDP r1 r2 a⟩ =>
+    (unindexedImm? a).map fun (b, o) => .ldp w r1 r2 b o
   | _ => none
 
 /-- Extract pure read registers of an `AddrExpr` (`none` if non-`int64` immediate or Pre/Post). -/
@@ -568,7 +554,7 @@ def otherLoadRW? : Directive → Option (List XRegOrSp × Option XReg)
 /-- Check whether `ox : Option XReg` conflicts with 64-bit base register `b`. -/
 def optXRegConflictsBase (ox : Option XReg) (b : RegOrSp .W64) : Bool :=
   match ox, b with
-  | some r, .low (.reg y) .W64 => decide (r = y)
+  | some r, .low (.reg y) _ => decide (r = y)
   | _, _ => false
 
 /-- Check whether `ox : Option XReg` conflicts with `r : RegOrZr w`. -/
@@ -1103,10 +1089,21 @@ def pairAnchorCluster? (orig : List Directive) : Option (List Directive) :=
 
 /-- True iff `d` is a pure 32/64-bit `LDR`/`STR` with unindexed immediate or register offset. -/
 def isPurePairMem : Directive → Bool
-  | .instr ⟨.W32, .STR _ a⟩ | .instr ⟨.W64, .STR _ a⟩
-  | .instr ⟨.W32, .LDR _ (.addr a)⟩ | .instr ⟨.W64, .LDR _ (.addr a)⟩ =>
-    isPureUnindexedAddr a
+  | .instr ⟨_, .STR _ a⟩ | .instr ⟨_, .LDR _ (.addr a)⟩ => isPureUnindexedAddr a
   | _ => false
+
+/-- Extract `(w, rd, rn, immr, imms)` when `d` is `UBFM rd, rn, #immr, #imms` on GPRs. -/
+def ubfmReg? : Directive → Option (RegWidth × XReg × XReg × Nat × Nat)
+  | .instr ⟨w, .UBFM (.low (.reg rd) _) (.low (.reg rn) _) immr imms⟩ =>
+    some (w, rd, rn, immr, imms)
+  | _ => none
+
+/-- Extract `(w, rd, rn, imv, sh)` when `d` is `ADD_e rd, rn, #imv, sh` on GPRs. -/
+def addImmShiftReg? : Directive → Option (RegWidth × XReg × XReg × Int64 × ImmShift)
+  | .instr ⟨w, .ADD_e (.low (.reg rd) _) (.low (.reg rn) _)
+      (.imm { imm := .int64 imv, shift := sh })⟩ =>
+    some (w, rd, rn, imv, sh)
+  | _ => none
 
 /-- Match `[UBFM rd1, rn, immr, imms; mid; UBFM rd2, rn, immr, imms; ADD_e rd2, rd2, #imm; dMem]`
 (where `rd1 ≠ rn`, `mid` does not write `rd1` or `rn`, and `dMem` is a pure memory op) ->
@@ -1114,20 +1111,19 @@ def isPurePairMem : Directive → Bool
 `add #1` in `kitten_propagate` / `kitten_flip_literal`. -/
 def pairDupUbfmAdd? (orig : List Directive) : Option (List Directive) :=
   match orig with
-  | [d1@(.instr ⟨w1, .UBFM (.low (.reg rd1) _) (.low (.reg rn1) _) immr1 imms1⟩),
-     dMid,
-     .instr ⟨w3, .UBFM (.low (.reg rd2) _) (.low (.reg rn3) _) immr3 imms3⟩,
-     .instr ⟨w4, .ADD_e (.low (.reg rd4) _) (.low (.reg rn4) _)
-       (.imm { imm := .int64 imv, shift := sh })⟩,
-     d5] =>
-    if w1 = w3 ∧ w1 = w4 ∧ rn1 = rn3 ∧ rd1 ≠ rn1 ∧ immr1 = immr3 ∧ imms1 = imms3 ∧
-       rd4 = rd2 ∧ rn4 = rd2 ∧
-       dirNoWriteReg dMid rd1 = true ∧ dirNoWriteReg dMid rn1 = true ∧
-       isPurePairMem d5 = true then
-      some [d1, dMid,
-        .instr ⟨w1, .ADD_e (.low (.reg rd2) w1) (.low (.reg rd1) w1)
-          (.imm { imm := .int64 imv, shift := sh })⟩, d5]
-    else none
+  | [d1, dMid, d3, d4, d5] =>
+    match ubfmReg? d1, ubfmReg? d3, addImmShiftReg? d4 with
+    | some (w1, rd1, rn1, immr1, imms1), some (w3, rd2, rn3, immr3, imms3),
+      some (w4, rd4, rn4, imv, sh) =>
+      if w1 = w3 ∧ w1 = w4 ∧ rn1 = rn3 ∧ rd1 ≠ rn1 ∧ immr1 = immr3 ∧ imms1 = imms3 ∧
+         rd4 = rd2 ∧ rn4 = rd2 ∧
+         dirNoWriteReg dMid rd1 = true ∧ dirNoWriteReg dMid rn1 = true ∧
+         isPurePairMem d5 = true then
+        some [d1, dMid,
+          .instr ⟨w1, .ADD_e (.low (.reg rd2) w1) (.low (.reg rd1) w1)
+            (.imm { imm := .int64 imv, shift := sh })⟩, d5]
+      else none
+    | _, _, _ => none
   | _ => none
 
 /-- Unified multi-directive block peephole (`OOB anchor`, `dup ADD_idx CSE`, `dup UBFM+ADD`, or
@@ -1294,14 +1290,34 @@ def pairChunks : List Directive → List PairChunk | [] => [] | ds => pairChunks
 end LeanQbe.T.Arm64
 end
 
-public section
-
 namespace LeanQbe.T.Arm64
 
-private theorem flatMap_single (f : PairChunk → List Directive)
-    (hf : ∀ d, f (.single d) = [d]) (ds : List Directive) :
-    (ds.map PairChunk.single).flatMap f = ds := by
-  induction ds with | nil => rfl | cons _ _ ih => simp [hf, ih]
+private theorem opt_none_ne_some {α : Type} {P : Prop} {x : α} (h : (none : Option α) = some x) :
+    P := nomatch h
+
+private theorem bool_false_ne_true {P : Prop} (h : false = true) : P := nomatch h
+
+private theorem ite_some_eq {α : Type} {P : Prop} [Decidable P] {x y : α}
+    (h : (if P then some x else none) = some y) : P ∧ x = y :=
+  if hp : P then ⟨hp, Option.some.inj (by rwa [ite_eq_left hp] at h)⟩
+  else opt_none_ne_some (by rwa [ite_eq_right hp] at h)
+
+private theorem ite_opt_eq_some {α : Type} {P : Prop} [Decidable P] {o : Option α} {y : α}
+    (h : (if P then o else none) = some y) : P ∧ o = some y :=
+  if hp : P then ⟨hp, by rwa [ite_eq_left hp] at h⟩
+  else opt_none_ne_some (by rwa [ite_eq_right hp] at h)
+
+private theorem ite_elim_eq {α : Type} {P : Prop} [Decidable P] {a b y : α}
+    (h : (if P then a else b) = y) : (P ∧ a = y) ∨ (¬P ∧ b = y) :=
+  if hp : P then .inl ⟨hp, by rwa [ite_eq_left hp] at h⟩
+  else .inr ⟨hp, by rwa [ite_eq_right hp] at h⟩
+
+private theorem flatMap_single (f : PairChunk → List Directive) (hf : ∀ d, f (.single d) = [d])
+    (ds : List Directive) : (ds.map PairChunk.single).flatMap f = ds := by
+  induction ds with
+  | nil => rfl
+  | cons d rest ih =>
+    change f (.single d) ++ (rest.map PairChunk.single).flatMap f = d :: rest; rw [hf d, ih]; rfl
 
 private theorem pairChunksAux_orig (fuel : Nat) (ds : List Directive) :
     (pairChunksAux fuel ds).flatMap PairChunk.orig = ds := by
@@ -1309,10 +1325,12 @@ private theorem pairChunksAux_orig (fuel : Nat) (ds : List Directive) :
   | zero => exact flatMap_single PairChunk.orig (fun _ => rfl) ds
   | succ f ih => match ds with
     | [] | [_] => rfl
-    | [d1, d2] => dsimp only [pairChunksAux]; split <;> simp [PairChunk.orig]
+    | [d1, d2] =>
+      dsimp only [pairChunksAux]; split <;> simp only [List.flatMap_cons, List.flatMap_nil] <;> rfl
     | d1 :: d2 :: d3 :: rest =>
       dsimp only [pairChunksAux]
-      repeat' (first | split | simp [PairChunk.orig, ih, List.take_append_drop])
+      repeat' (first | split | (rw [List.flatMap_cons]; dsimp only [PairChunk.orig]))
+      all_goals simp only [List.cons_append, List.nil_append, ih, List.take_append_drop]
 
 private theorem pairChunksAux_paired (fuel : Nat) (ds : List Directive) :
     (pairChunksAux fuel ds).flatMap PairChunk.out = pairDirsAux fuel ds := by
@@ -1320,32 +1338,34 @@ private theorem pairChunksAux_paired (fuel : Nat) (ds : List Directive) :
   | zero => exact flatMap_single PairChunk.out (fun _ => rfl) ds
   | succ f ih => match ds with
     | [] | [_] => rfl
-    | [d1, d2] => dsimp only [pairChunksAux, pairDirsAux]; split <;> simp [PairChunk.out, *]
+    | [d1, d2] =>
+      dsimp only [pairChunksAux, pairDirsAux]; split <;> rename_i hs <;>
+        simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil] <;>
+        dsimp only [PairChunk.out] <;> rw [hs] <;> rfl
     | d1 :: d2 :: d3 :: rest =>
-      dsimp only [pairChunksAux, pairDirsAux]; split
-      · simp [PairChunk.out, *]
-      · simp only [*]
-        split <;> simp only [*] <;>
-          (split <;> try (split <;> simp [PairChunk.out, *])) <;> simp [PairChunk.out, ih]
+      dsimp only [pairChunksAux, pairDirsAux]
+      repeat' (first | split | (rw [List.flatMap_cons]; dsimp only [PairChunk.out]))
+      all_goals simp_all only [List.cons_append, List.nil_append, reduceCtorEq,
+        Option.some.injEq, Prod.mk.injEq]
 
-theorem pairChunks_orig (ds : List Directive) : (pairChunks ds).flatMap PairChunk.orig = ds := by
+public theorem pairChunks_orig (ds : List Directive) :
+    (pairChunks ds).flatMap PairChunk.orig = ds := by
   cases ds with | nil => rfl | cons _ _ => exact pairChunksAux_orig _ _
 
-theorem pairChunks_paired (ds : List Directive) :
+public theorem pairChunks_paired (ds : List Directive) :
     (pairChunks ds).flatMap PairChunk.out = pairDirs ds := by
   cases ds with | nil => rfl | cons _ _ => exact pairChunksAux_paired _ _
 
 /-- True iff `d` can be a memory operand (`d1`/`d2` of `pairStep?`, `d1`/`d3` of `pairStep3?` or
 `d2` after an `ADD` in `pairStep3Add?`, or the final directive of `pairBlock?`) or the elided
 `ORR wd, wzr, wd` second operand of `selfOrrStep?`. -/
-@[expose] def isPairMemDir : Directive → Bool
-  | .instr ⟨.W32, .STR _ _⟩ | .instr ⟨.W64, .STR _ _⟩
-  | .instr ⟨.W32, .LDR _ (.addr _)⟩ | .instr ⟨.W64, .LDR _ (.addr _)⟩ => true
+@[expose] public def isPairMemDir : Directive → Bool
+  | .instr ⟨_, .STR _ _⟩ | .instr ⟨_, .LDR _ (.addr _)⟩ => true
   | d => isSelfMov32 d || isSelfUbfm64 d
 
 /-- True iff `d` can appear inside a multi-directive pairing chunk (never a label, NOP,
 branch, call, return, or PC-relative op). -/
-@[expose] def isPairMidDir : Directive → Bool
+@[expose] public def isPairMidDir : Directive → Bool
   | .instr ⟨_, .ADD_e ..⟩ | .instr ⟨_, .SUB_e ..⟩ | .instr ⟨_, .ADDS_e ..⟩
   | .instr ⟨_, .SUBS_e ..⟩ | .instr ⟨_, .ADD_s ..⟩ | .instr ⟨_, .SUB_s ..⟩
   | .instr ⟨_, .ADDS_s ..⟩ | .instr ⟨_, .SUBS_s ..⟩ | .instr ⟨_, .AND_i ..⟩
@@ -1373,221 +1393,298 @@ branch, call, return, or PC-relative op). -/
 
 private theorem mkUnindexedImm_of_unindexedImm {a : AddrExpr} {b : RegOrSp .W64} {o : Int64}
     (h : unindexedImm? a = some (b, o)) : a = mkUnindexedImm b o := by
-  rcases a with ⟨base, off⟩; cases off with | reg _ => simp [unindexedImm?] at h | imm ia =>
-    rcases ia with ⟨imm, idx⟩; cases imm <;> cases idx <;> simp [unindexedImm?] at h
-    rcases h with ⟨rfl, rfl⟩; rfl
+  rcases a with ⟨base, off⟩; cases off with
+  | reg _ => exact opt_none_ne_some h
+  | imm ia =>
+    rcases ia with ⟨imm, idx⟩; cases imm <;> cases idx <;>
+      first
+        | exact opt_none_ne_some h
+        | (rcases Prod.mk.inj (Option.some.inj h) with ⟨rfl, rfl⟩; rfl)
 
-theorem mkIndexedAddr_of_indexedAddr {a : AddrExpr} {rb ri : XReg} {zext : Bool}
+public theorem mkIndexedAddr_of_indexedAddr {a : AddrExpr} {rb ri : XReg} {zext : Bool}
     {amt : MemExtendAmount} (h : indexedAddr? a = some (rb, ri, zext, amt)) :
     a = mkIndexedAddr rb ri zext amt := by
-  rcases a with ⟨⟨b, wb⟩, off⟩; cases off with | imm _ => simp [indexedAddr?] at h | reg mr =>
-    rcases mr with ⟨⟨w, ⟨xr, wr⟩⟩, ⟨ty, a'⟩⟩
-    cases b <;> cases w <;> cases xr <;> cases ty <;> simp [indexedAddr?] at h <;>
-      (rcases h with ⟨rfl, rfl, rfl, rfl⟩; rfl)
+  rcases a with ⟨⟨b⟩, off⟩; cases b with
+  | SP => exact opt_none_ne_some h
+  | reg _ =>
+    cases off with
+    | imm _ => exact opt_none_ne_some h
+    | reg mr =>
+      rcases mr with ⟨⟨w, ⟨xr⟩⟩, ⟨ty, a'⟩⟩
+      cases w <;> cases xr <;> cases ty <;>
+        first | exact opt_none_ne_some h | (cases Option.some.inj h; rfl)
 
-private theorem unindexed_map_some {α : Type} {f : RegOrSp .W64 → Int64 → α}
-    {a : AddrExpr} {x : α}
+private theorem unindexed_map_some {α : Type} {f : RegOrSp .W64 → Int64 → α} {a : AddrExpr} {x : α}
     (h : (match unindexedImm? a with | some (b, o) => some (f b o) | none => none) = some x) :
     ∃ b o, a = mkUnindexedImm b o ∧ f b o = x := by
-  cases hi : unindexedImm? a <;> simp [hi] at h
-  subst h; exact ⟨_, _, mkUnindexedImm_of_unindexedImm hi, rfl⟩
+  cases hi : unindexedImm? a with
+  | none => rw [hi] at h; exact opt_none_ne_some h
+  | some p =>
+    rcases p with ⟨b, o⟩; rw [hi] at h
+    exact ⟨b, o, mkUnindexedImm_of_unindexedImm hi, Option.some.inj h⟩
 
-theorem pairCand_toDir {d : Directive} {c : PairCand} (h : pairCand? d = some c) :
+public theorem pairCand_toDir {d : Directive} {c : PairCand} (h : pairCand? d = some c) :
     d = c.toDir := by
   cases d with
   | instr ins =>
-    rcases ins with ⟨w, op⟩; cases w <;> cases op with
+    rcases ins with ⟨_, op⟩; induction op with
     | STR s a => obtain ⟨b, o, rfl, rfl⟩ := unindexed_map_some h; rfl
-    | LDR r src => cases src with
-      | lit _ => cases h | addr a => obtain ⟨b, o, rfl, rfl⟩ := unindexed_map_some h; rfl
-    | _ => cases h
-  | _ => cases h
+    | LDR r src =>
+      cases src with
+      | lit _ => exact opt_none_ne_some h
+      | addr a => obtain ⟨b, o, rfl, rfl⟩ := unindexed_map_some h; rfl
+    | _ => exact opt_none_ne_some h
+  | _ => exact opt_none_ne_some h
 
 private theorem pairCand_props {d : Directive} {c : PairCand} (h : pairCand? d = some c) :
     (∃ i, d = .instr i) ∧ isPairMidDir d = true ∧ isPairMemDir d = true := by
-  rw [pairCand_toDir h]
-  cases c with | store w _ _ _ | load w _ _ _ => cases w <;> exact ⟨⟨_, rfl⟩, rfl, rfl⟩
+  rw [pairCand_toDir h]; cases c <;> exact ⟨⟨_, rfl⟩, rfl, rfl⟩
 
-theorem pairCand_isPairMemDir {d : Directive} {c : PairCand} (h : pairCand? d = some c) :
+public theorem pairCand_isPairMemDir {d : Directive} {c : PairCand} (h : pairCand? d = some c) :
     isPairMemDir d = true := (pairCand_props h).2.2
 
 private theorem pairStoreAux_isInstr {w : RegWidth} {s1 s2 : RegOrZr w}
     {b1 b2 : RegOrSp .W64} {o1 o2 : Int64} {dp : Directive}
     (h : pairStoreAux? w s1 b1 o1 s2 b2 o2 = some dp) : ∃ ip, dp = .instr ip := by
-  dsimp only [pairStoreAux?] at h; split at h <;> try (cases h; done)
-  cases ho : pairOffsets? w o1 o2 <;> simp [ho] at h; exact ⟨_, h.symm⟩
+  delta pairStoreAux? at h; obtain ⟨_, hm⟩ := ite_opt_eq_some h
+  cases ho : pairOffsets? w o1 o2 with
+  | none => rw [ho] at hm; exact opt_none_ne_some hm
+  | some p => rcases p with ⟨_, _⟩; rw [ho] at hm; exact ⟨_, (Option.some.inj hm).symm⟩
 
 private theorem pairLoadAux_isInstr {w : RegWidth} {r1 r2 : RegOrZr w}
     {b1 b2 : RegOrSp .W64} {o1 o2 : Int64} {dp : Directive}
     (h : pairLoadAux? w r1 b1 o1 r2 b2 o2 = some dp) : ∃ ip, dp = .instr ip := by
-  dsimp only [pairLoadAux?] at h; split at h <;> try (cases h; done)
-  cases ho : pairOffsets? w o1 o2 <;> simp [ho] at h; exact ⟨_, h.symm⟩
+  delta pairLoadAux? at h; obtain ⟨_, hm⟩ := ite_opt_eq_some h
+  cases ho : pairOffsets? w o1 o2 with
+  | none => rw [ho] at hm; exact opt_none_ne_some hm
+  | some p => rcases p with ⟨_, _⟩; rw [ho] at hm; exact ⟨_, (Option.some.inj hm).symm⟩
 
-theorem isSelfMov32Reg_props {d : XReg} {dir : Directive} (h : isSelfMov32Reg d dir = true) :
+private theorem mkSelfMov32_isPairMemDir (d : XReg) : isPairMemDir (mkSelfMov32 d) = true := by
+  change (isSelfMov32 (mkSelfMov32 d) || isSelfUbfm64 (mkSelfMov32 d)) = true
+  rw [show isSelfMov32 (mkSelfMov32 d) = true from decide_eq_true ⟨rfl, rfl⟩]; rfl
+
+private theorem mkSelfUbfm64_isPairMemDir (d : XReg) {imms : Nat} (hle : imms ≤ 63) :
+    isPairMemDir (mkSelfUbfm64 d imms) = true := by
+  change (isSelfMov32 (mkSelfUbfm64 d imms) || isSelfUbfm64 (mkSelfUbfm64 d imms)) = true
+  rw [show isSelfUbfm64 (mkSelfUbfm64 d imms) = true from decide_eq_true ⟨rfl, hle⟩, Bool.or_true]
+
+public theorem isSelfMov32Reg_props {d : XReg} {dir : Directive} (h : isSelfMov32Reg d dir = true) :
     dir = mkSelfMov32 d ∧ (∃ i, dir = .instr i) ∧ isPairMemDir dir = true := by
   cases dir with
   | instr ins =>
-    rcases ins with ⟨w, op⟩
-    cases w with
-    | W64 => cases h
-    | W32 =>
-      cases op with
-      | ORR_s dst rn sr =>
-        rcases dst with ⟨rd, _⟩; rcases rn with ⟨rn0, _⟩
-        rcases sr with ⟨⟨rs, _⟩, amt, shft⟩
-        cases rd <;> cases rn0 <;> cases rs <;> cases shft <;> try (cases h; done)
-        simp only [isSelfMov32Reg, decide_eq_true_eq] at h
-        rcases h with ⟨rfl, rfl, rfl⟩
-        exact ⟨rfl, ⟨_, rfl⟩, by simp [isPairMemDir, isSelfMov32]⟩
-      | _ => cases h
-  | _ => cases h
+    rcases ins with ⟨_, op⟩; induction op with
+    | @ORR_s w dst rn sr =>
+      cases w with | W64 => exact bool_false_ne_true h | W32 =>
+      rcases dst with ⟨rd⟩; rcases rn with ⟨rn0⟩; rcases sr with ⟨⟨rs⟩, amt, shft⟩
+      cases rd <;> cases rn0 <;> cases rs <;> cases shft <;>
+        first | exact bool_false_ne_true h |
+          (rcases of_decide_eq_true h with ⟨rfl, rfl, rfl⟩
+           exact ⟨rfl, ⟨_, rfl⟩, mkSelfMov32_isPairMemDir _⟩)
+    | _ => first | exact bool_false_ne_true h | (cases ‹RegWidth› <;> exact bool_false_ne_true h)
+  | _ => exact bool_false_ne_true h
 
-theorem selfUbfm64Imms_props {d : XReg} {dir : Directive} {imms : Nat}
+public theorem selfUbfm64Imms_props {d : XReg} {dir : Directive} {imms : Nat}
     (h : selfUbfm64Imms? d dir = some imms) :
     dir = mkSelfUbfm64 d imms ∧ imms ≤ 63 ∧ (∃ i, dir = .instr i) ∧
     isPairMemDir dir = true := by
   cases dir with
   | instr ins =>
-    rcases ins with ⟨w, op⟩
-    cases w with
-    | W32 => cases h
-    | W64 =>
-      cases op with
-      | UBFM dst rn immr imms0 =>
-        rcases dst with ⟨rd, _⟩; rcases rn with ⟨rn0, _⟩
-        cases rd <;> cases rn0 <;> cases immr <;> try (cases h; done)
-        simp only [selfUbfm64Imms?] at h
-        split at h <;> try (cases h; done)
-        rename_i hc; cases h
-        rcases hc with ⟨rfl, rfl, hle⟩
-        exact ⟨rfl, hle, ⟨_, rfl⟩, by simp [isPairMemDir, isSelfUbfm64, hle]⟩
-      | _ => cases h
-  | _ => cases h
+    rcases ins with ⟨_, op⟩; induction op with
+    | @UBFM w dst rn immr imms0 =>
+      cases w with | W32 => exact opt_none_ne_some h | W64 =>
+      rcases dst with ⟨rd⟩; rcases rn with ⟨rn0⟩; cases rd <;> cases rn0 <;> cases immr <;>
+        first | exact opt_none_ne_some h |
+          (rcases ite_some_eq h with ⟨⟨rfl, rfl, hle⟩, rfl⟩
+           exact ⟨rfl, hle, ⟨_, rfl⟩, mkSelfUbfm64_isPairMemDir _ hle⟩)
+    | _ => first | exact opt_none_ne_some h | (cases ‹RegWidth› <;> exact opt_none_ne_some h)
+  | _ => exact opt_none_ne_some h
 
-theorem selfOrrStep_props {d1 d2 dp : Directive} (h : selfOrrStep? d1 d2 = some dp) :
-    (∃ ip, dp = .instr ip) ∧ (∃ i1, d1 = .instr i1) ∧ (∃ i2, d2 = .instr i2) ∧
-    isPairMidDir d1 = true ∧ isPairMemDir d2 = true := by
+/-- Structural characterization of `selfOrrStep? d1 d2 = some dp`. -/
+public inductive SelfOrrSpec : Directive → Directive → Directive → Prop where
+  | and_mov32 (d : XReg) (rn : RegOrZr .W64) (imm : Int64)
+      (h0 : 0 ≤ imm.toInt) (hlt : imm.toInt < 2 ^ 32) :
+      SelfOrrSpec (.instr ⟨.W64, .AND_i (.low (.reg d) .W64) rn (.int64 imm)⟩)
+        (mkSelfMov32 d) (.instr ⟨.W64, .AND_i (.low (.reg d) .W64) rn (.int64 imm)⟩)
+  | ubfm_extract_mov32 (d : XReg) (rn : RegOrZr .W64) (immr imms : Nat)
+      (hle : immr ≤ imms) (h63 : imms ≤ 63) (h32 : imms < immr + 32) :
+      SelfOrrSpec (.instr ⟨.W64, .UBFM (.low (.reg d) .W64) rn immr imms⟩)
+        (mkSelfMov32 d) (.instr ⟨.W64, .UBFM (.low (.reg d) .W64) rn immr imms⟩)
+  | ubfm_lsl_mov32 (d : XReg) (rn : RegOrZr .W64) (immr imms : Nat)
+      (h33 : 33 ≤ immr) (h63 : immr ≤ 63) (h1 : imms + 1 = immr) :
+      SelfOrrSpec (.instr ⟨.W64, .UBFM (.low (.reg d) .W64) rn immr imms⟩) (mkSelfMov32 d)
+        (.instr ⟨.W32, .UBFM (.low (.reg d) .W32) (regOrZr32 rn) (immr - 32) (imms - 32)⟩)
+  | csinc_mov32 (d : XReg) (rn rm : RegOrZr .W64) (cc : CondCode) :
+      SelfOrrSpec (.instr ⟨.W64, .CSINC (.low (.reg d) .W64) rn rm cc⟩) (mkSelfMov32 d)
+        (.instr ⟨.W32, .CSINC (.low (.reg d) .W32) (regOrZr32 rn) (regOrZr32 rm) cc⟩)
+  | cset_ubfm (d : XReg) (cc : CondCode) (imms : Nat) (h63 : imms ≤ 63) :
+      SelfOrrSpec (.instr ⟨.W64, .CSINC (.low (.reg d) .W64) (.low .XZR .W64) (.low .XZR .W64) cc⟩)
+        (mkSelfUbfm64 d imms)
+        (.instr ⟨.W64, .CSINC (.low (.reg d) .W64) (.low .XZR .W64) (.low .XZR .W64) cc⟩)
+  | csel_mov32 (d : XReg) (rn rm : RegOrZr .W64) (cc : CondCode) :
+      SelfOrrSpec (.instr ⟨.W64, .CSEL (.low (.reg d) .W64) rn rm cc⟩) (mkSelfMov32 d)
+        (.instr ⟨.W32, .CSEL (.low (.reg d) .W32) (regOrZr32 rn) (regOrZr32 rm) cc⟩)
+  | csinv_mov32 (d : XReg) (rn rm : RegOrZr .W64) (cc : CondCode) :
+      SelfOrrSpec (.instr ⟨.W64, .CSINV (.low (.reg d) .W64) rn rm cc⟩) (mkSelfMov32 d)
+        (.instr ⟨.W32, .CSINV (.low (.reg d) .W32) (regOrZr32 rn) (regOrZr32 rm) cc⟩)
+  | csneg_mov32 (d : XReg) (rn rm : RegOrZr .W64) (cc : CondCode) :
+      SelfOrrSpec (.instr ⟨.W64, .CSNEG (.low (.reg d) .W64) rn rm cc⟩) (mkSelfMov32 d)
+        (.instr ⟨.W32, .CSNEG (.low (.reg d) .W32) (regOrZr32 rn) (regOrZr32 rm) cc⟩)
+  | orr_mov32 (d : XReg) (rn : RegOrZr .W64) :
+      SelfOrrSpec (.instr ⟨.W64, .ORR_s (.low (.reg d) .W64) (.low .XZR .W64)
+        { reg := rn, amount := 0, shift := .LSL }⟩) (mkSelfMov32 d)
+        (.instr ⟨.W32, .ORR_s (.low (.reg d) .W32) (.low .XZR .W32)
+          { reg := regOrZr32 rn, amount := 0, shift := .LSL }⟩)
+  | orr_ubfm (d : XReg) (rn : RegOrZr .W64) (imms : Nat) (h63 : imms ≤ 63) :
+      SelfOrrSpec (.instr ⟨.W64, .ORR_s (.low (.reg d) .W64) (.low .XZR .W64)
+        { reg := rn, amount := 0, shift := .LSL }⟩) (mkSelfUbfm64 d imms)
+        (.instr ⟨.W64, .UBFM (.low (.reg d) .W64) rn 0 imms⟩)
+  | movz_mov32 (d : XReg) (imm : Int64) (h0 : 0 ≤ imm.toInt) (h65k : imm.toInt < 65536) :
+      SelfOrrSpec (.instr ⟨.W64, .MOVZ (.low (.reg d) .W64) (.int64 imm) .LSL0⟩)
+        (mkSelfMov32 d) (.instr ⟨.W64, .MOVZ (.low (.reg d) .W64) (.int64 imm) .LSL0⟩)
+  | movz_ubfm (d : XReg) (imm : Int64) (imms : Nat) (h0 : 0 ≤ imm.toInt) (h65k : imm.toInt < 65536)
+      (h63 : imms ≤ 63) (hlt : imm.toInt < 2 ^ (imms + 1)) :
+      SelfOrrSpec (.instr ⟨.W64, .MOVZ (.low (.reg d) .W64) (.int64 imm) .LSL0⟩)
+        (mkSelfUbfm64 d imms) (.instr ⟨.W64, .MOVZ (.low (.reg d) .W64) (.int64 imm) .LSL0⟩)
+  | ldrb_ubfm (d : XReg) (a : AddrExpr) (imms : Nat)
+      (ha : isPureUnindexedAddr a = true) (h63 : imms ≤ 63) (h7 : 7 ≤ imms) :
+      SelfOrrSpec (.instr ⟨.W32, .LDRB (.low (.reg d) .W32) a⟩)
+        (mkSelfUbfm64 d imms) (.instr ⟨.W32, .LDRB (.low (.reg d) .W32) a⟩)
+  | ldrh_ubfm (d : XReg) (a : AddrExpr) (imms : Nat)
+      (ha : isPureUnindexedAddr a = true) (h63 : imms ≤ 63) (h15 : 15 ≤ imms) :
+      SelfOrrSpec (.instr ⟨.W32, .LDRH (.low (.reg d) .W32) a⟩)
+        (mkSelfUbfm64 d imms) (.instr ⟨.W32, .LDRH (.low (.reg d) .W32) a⟩)
+
+public theorem selfOrrStep_spec {d1 d2 dp : Directive} (h : selfOrrStep? d1 d2 = some dp) :
+    SelfOrrSpec d1 d2 dp := by
   cases d1 with
   | instr ins =>
-    rcases ins with ⟨w, op⟩
-    cases w with
-    | W32 =>
-      cases op with
-      | LDRB dst a | LDRH dst a =>
-        rcases dst with ⟨rd, _⟩; cases rd <;> try (cases h; done)
-        rename_i d
-        simp only [selfOrrStep?] at h; split at h <;> try (cases h; done)
-        cases hu : selfUbfm64Imms? d d2 with
-        | none => simp [hu] at h
-        | some imms =>
-          simp only [hu] at h; split at h <;> try (cases h; done)
-          cases h; obtain ⟨_, _, hi2, hm2⟩ := selfUbfm64Imms_props hu
-          exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩, hi2, rfl, hm2⟩
-      | _ => cases h
-    | W64 =>
-      cases op with
-      | AND_i dst rn ce =>
-        rcases dst with ⟨rd, _⟩
-        cases rd <;> cases ce <;> try (cases h; done)
-        simp only [selfOrrStep?] at h; split at h <;> try (cases h; done)
-        rename_i hc; cases h
-        obtain ⟨_, hi2, hm2⟩ := isSelfMov32Reg_props hc.2.2
-        exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩, hi2, rfl, hm2⟩
-      | UBFM dst rn immr imms =>
-        rcases dst with ⟨rd, _⟩; cases rd <;> try (cases h; done)
-        simp only [selfOrrStep?] at h
-        split at h
-        · rename_i hc; cases h
-          obtain ⟨_, hi2, hm2⟩ := isSelfMov32Reg_props hc.2.2.2
-          exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩, hi2, rfl, hm2⟩
-        · split at h <;> try (cases h; done)
-          rename_i hc; cases h
-          obtain ⟨_, hi2, hm2⟩ := isSelfMov32Reg_props hc.2.2.2
-          exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩, hi2, rfl, hm2⟩
-      | CSINC dst rn rm cc =>
-        rcases dst with ⟨rd, _⟩; cases rd <;> try (cases h; done)
-        simp only [selfOrrStep?] at h
-        split at h
-        · rename_i hm; cases h
-          obtain ⟨_, hi2, hm2⟩ := isSelfMov32Reg_props hm
-          exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩, hi2, rfl, hm2⟩
-        · split at h <;> try (cases h; done)
-          rename_i hc; cases h
-          obtain ⟨imms, hu⟩ := Option.isSome_iff_exists.mp hc.2.2
-          obtain ⟨_, _, hi2, hm2⟩ := selfUbfm64Imms_props hu
-          exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩, hi2, rfl, hm2⟩
-      | CSEL dst rn rm cc | CSINV dst rn rm cc | CSNEG dst rn rm cc =>
-        rcases dst with ⟨rd, _⟩; cases rd <;> try (cases h; done)
-        simp only [selfOrrStep?] at h; split at h <;> try (cases h; done)
-        rename_i hm; cases h
-        obtain ⟨_, hi2, hm2⟩ := isSelfMov32Reg_props hm
-        exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩, hi2, rfl, hm2⟩
-      | ORR_s dst rn sr =>
-        rcases dst with ⟨rd, _⟩; rcases rn with ⟨rn0, _⟩; rcases sr with ⟨srR, amt, sh⟩
-        cases rd <;> cases rn0 <;> cases sh <;> try (cases h; done)
-        rename_i d
-        simp only [selfOrrStep?] at h; split at h <;> try (cases h; done)
-        split at h
-        · rename_i hm; cases h
-          obtain ⟨_, hi2, hm2⟩ := isSelfMov32Reg_props hm
-          exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩, hi2, rfl, hm2⟩
-        · cases hu : selfUbfm64Imms? d d2 with
-          | none => simp [hu] at h
-          | some imms =>
-            simp only [hu] at h; cases h
-            obtain ⟨_, _, hi2, hm2⟩ := selfUbfm64Imms_props hu
-            exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩, hi2, rfl, hm2⟩
-      | MOVZ dst ce sh =>
-        rcases dst with ⟨rd, _⟩; cases rd <;> cases ce <;> cases sh <;> try (cases h; done)
-        rename_i d _
-        simp only [selfOrrStep?] at h; split at h <;> try (cases h; done)
-        split at h
-        · rename_i hm; cases h
-          obtain ⟨_, hi2, hm2⟩ := isSelfMov32Reg_props hm
-          exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩, hi2, rfl, hm2⟩
-        · cases hu : selfUbfm64Imms? d d2 with
-          | none => simp [hu] at h
-          | some imms =>
-            simp only [hu] at h; split at h <;> try (cases h; done)
-            cases h; obtain ⟨_, _, hi2, hm2⟩ := selfUbfm64Imms_props hu
-            exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩, hi2, rfl, hm2⟩
-      | _ => cases h
-  | _ => cases h
-
-theorem pairStep_isInstr {d1 d2 dp : Directive} (h : pairStep? d1 d2 = some dp) :
-    (∃ i1, d1 = .instr i1) ∧ (∃ i2, d2 = .instr i2) ∧ (∃ ip, dp = .instr ip) := by
-  have fallback : selfOrrStep? d1 d2 = some dp →
-      (∃ i1, d1 = .instr i1) ∧ (∃ i2, d2 = .instr i2) ∧ (∃ ip, dp = .instr ip) := fun hs => by
-    obtain ⟨hip, hi1, hi2, _, _⟩ := selfOrrStep_props hs
-    exact ⟨hi1, hi2, hip⟩
-  dsimp only [pairStep?] at h
-  cases hc1 : pairCand? d1 with
-  | none => simp only [hc1] at h; exact fallback h
-  | some c1 =>
-    cases hc2 : pairCand? d2 with
-    | none => simp only [hc1, hc2] at h; exact fallback h
-    | some c2 =>
-      simp only [hc1, hc2] at h
-      cases c1 <;> cases c2 <;> try (rename_i w1 _ _ _ w2 _ _ _; cases w1 <;> cases w2) <;>
+    rcases ins with ⟨_, op⟩; induction op with
+    | LDRB dst a =>
+      rcases dst with ⟨rd⟩; cases rd with | XZR => exact opt_none_ne_some h | reg d =>
+      obtain ⟨ha, h'⟩ := ite_opt_eq_some h
+      cases hu : selfUbfm64Imms? d d2 with
+      | none => rw [hu] at h'; exact opt_none_ne_some h'
+      | some imms =>
+        rw [hu] at h'; obtain ⟨h7, rfl⟩ := ite_some_eq h'
+        obtain ⟨rfl, h63, _, _⟩ := selfUbfm64Imms_props hu; exact .ldrb_ubfm d a imms ha h63 h7
+    | LDRH dst a =>
+      rcases dst with ⟨rd⟩; cases rd with | XZR => exact opt_none_ne_some h | reg d =>
+      obtain ⟨ha, h'⟩ := ite_opt_eq_some h
+      cases hu : selfUbfm64Imms? d d2 with
+      | none => rw [hu] at h'; exact opt_none_ne_some h'
+      | some imms =>
+        rw [hu] at h'; obtain ⟨h15, rfl⟩ := ite_some_eq h'
+        obtain ⟨rfl, h63, _, _⟩ := selfUbfm64Imms_props hu; exact .ldrh_ubfm d a imms ha h63 h15
+    | @AND_i w dst rn ce =>
+      cases w with | W32 => exact opt_none_ne_some h | W64 =>
+      rcases dst with ⟨rd⟩; cases rd <;> cases ce <;>
         first
-          | exact ⟨(pairCand_props hc1).1, (pairCand_props hc2).1, pairStoreAux_isInstr h⟩
-          | exact ⟨(pairCand_props hc1).1, (pairCand_props hc2).1, pairLoadAux_isInstr h⟩
-          | exact fallback h
+          | exact opt_none_ne_some h
+          | (rename_i d imm; rcases ite_some_eq h with ⟨⟨h0, hlt, hm⟩, rfl⟩
+             rw [(isSelfMov32Reg_props hm).1]; exact .and_mov32 d rn imm h0 hlt)
+    | @UBFM w dst rn immr imms =>
+      cases w with | W32 => exact opt_none_ne_some h | W64 =>
+      rcases dst with ⟨rd⟩; cases rd with | XZR => exact opt_none_ne_some h | reg d =>
+      rcases ite_elim_eq h with ⟨⟨hle, h63, h32, hm⟩, h⟩ | ⟨_, h⟩
+      · cases Option.some.inj h; rw [(isSelfMov32Reg_props hm).1]
+        exact .ubfm_extract_mov32 d rn immr imms hle h63 h32
+      · rcases ite_some_eq h with ⟨⟨h33, h63, h1, hm⟩, rfl⟩
+        rw [(isSelfMov32Reg_props hm).1]; exact .ubfm_lsl_mov32 d rn immr imms h33 h63 h1
+    | @CSINC w dst rn rm cc =>
+      cases w with | W32 => exact opt_none_ne_some h | W64 =>
+      rcases dst with ⟨rd⟩; cases rd with | XZR => exact opt_none_ne_some h | reg d =>
+      rcases ite_elim_eq h with ⟨hm, h⟩ | ⟨_, h⟩
+      · cases Option.some.inj h; rw [(isSelfMov32Reg_props hm).1]; exact .csinc_mov32 d rn rm cc
+      · rcases ite_some_eq h with ⟨⟨rfl, rfl, hus⟩, rfl⟩
+        obtain ⟨imms, hu⟩ := Option.isSome_iff_exists.mp hus
+        obtain ⟨rfl, h63, _, _⟩ := selfUbfm64Imms_props hu; exact .cset_ubfm d cc imms h63
+    | @CSEL w dst rn rm cc =>
+      cases w with | W32 => exact opt_none_ne_some h | W64 =>
+      rcases dst with ⟨rd⟩; cases rd with | XZR => exact opt_none_ne_some h | reg d =>
+      obtain ⟨hm, rfl⟩ := ite_some_eq h; rw [(isSelfMov32Reg_props hm).1]
+      exact .csel_mov32 d rn rm cc
+    | @CSINV w dst rn rm cc =>
+      cases w with | W32 => exact opt_none_ne_some h | W64 =>
+      rcases dst with ⟨rd⟩; cases rd with | XZR => exact opt_none_ne_some h | reg d =>
+      obtain ⟨hm, rfl⟩ := ite_some_eq h; rw [(isSelfMov32Reg_props hm).1]
+      exact .csinv_mov32 d rn rm cc
+    | @CSNEG w dst rn rm cc =>
+      cases w with | W32 => exact opt_none_ne_some h | W64 =>
+      rcases dst with ⟨rd⟩; cases rd with | XZR => exact opt_none_ne_some h | reg d =>
+      obtain ⟨hm, rfl⟩ := ite_some_eq h; rw [(isSelfMov32Reg_props hm).1]
+      exact .csneg_mov32 d rn rm cc
+    | @ORR_s w dst rn sr =>
+      cases w with | W32 => exact opt_none_ne_some h | W64 =>
+      rcases dst with ⟨rd⟩; rcases rn with ⟨rn0⟩; rcases sr with ⟨srR, amt, sh⟩
+      cases rd <;> cases rn0 <;> cases sh <;>
+        first
+          | exact opt_none_ne_some h
+          | (rename_i d; obtain ⟨rfl, h'⟩ := ite_opt_eq_some h
+             rcases ite_elim_eq h' with ⟨hm, h'⟩ | ⟨_, h'⟩
+             · cases Option.some.inj h'; rw [(isSelfMov32Reg_props hm).1]; exact .orr_mov32 d srR
+             · cases hu : selfUbfm64Imms? d d2 with
+               | none => rw [hu] at h'; exact opt_none_ne_some h'
+               | some imms =>
+                 rw [hu] at h'; cases Option.some.inj h'
+                 obtain ⟨rfl, h63, _, _⟩ := selfUbfm64Imms_props hu; exact .orr_ubfm d srR imms h63)
+    | @MOVZ w dst ce sh =>
+      cases w with | W32 => exact opt_none_ne_some h | W64 =>
+      rcases dst with ⟨rd⟩; cases rd <;> cases ce <;> cases sh <;>
+        first
+          | exact opt_none_ne_some h
+          | (rename_i d imm; obtain ⟨⟨h0, h65k⟩, h'⟩ := ite_opt_eq_some h
+             rcases ite_elim_eq h' with ⟨hm, h'⟩ | ⟨_, h'⟩
+             · cases Option.some.inj h'; rw [(isSelfMov32Reg_props hm).1]
+               exact .movz_mov32 d imm h0 h65k
+             · cases hu : selfUbfm64Imms? d d2 with
+               | none => rw [hu] at h'; exact opt_none_ne_some h'
+               | some imms =>
+                 rw [hu] at h'; obtain ⟨hlt, rfl⟩ := ite_some_eq h'
+                 obtain ⟨rfl, h63, _, _⟩ := selfUbfm64Imms_props hu
+                 exact .movz_ubfm d imm imms h0 h65k h63 hlt)
+    | _ => first | exact opt_none_ne_some h | (cases ‹RegWidth› <;> exact opt_none_ne_some h)
+  | _ => exact opt_none_ne_some h
 
-theorem pairStep_isPairMemDir {d1 d2 dp : Directive} (h : pairStep? d1 d2 = some dp) :
+public theorem selfOrrStep_props {d1 d2 dp : Directive} (h : selfOrrStep? d1 d2 = some dp) :
+    (∃ ip, dp = .instr ip) ∧ (∃ i1, d1 = .instr i1) ∧ (∃ i2, d2 = .instr i2) ∧
+    isPairMidDir d1 = true ∧ isPairMemDir d2 = true := by
+  cases selfOrrStep_spec h with
+  | and_mov32 d | ubfm_extract_mov32 d | ubfm_lsl_mov32 d | csinc_mov32 d
+  | csel_mov32 d | csinv_mov32 d | csneg_mov32 d | orr_mov32 d | movz_mov32 d =>
+    exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩, ⟨_, rfl⟩, rfl, mkSelfMov32_isPairMemDir d⟩
+  | cset_ubfm d _ _ h63 | orr_ubfm d _ _ h63 | movz_ubfm d _ _ _ _ h63
+  | ldrb_ubfm d _ _ _ h63 | ldrh_ubfm d _ _ _ h63 =>
+    exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩, ⟨_, rfl⟩, rfl, mkSelfUbfm64_isPairMemDir d h63⟩
+
+public theorem pairStep_isInstr {d1 d2 dp : Directive} (h : pairStep? d1 d2 = some dp) :
+    (∃ i1, d1 = .instr i1) ∧ (∃ i2, d2 = .instr i2) ∧ (∃ ip, dp = .instr ip) := by
+  have fb : selfOrrStep? d1 d2 = some dp →
+      (∃ i1, d1 = .instr i1) ∧ (∃ i2, d2 = .instr i2) ∧ (∃ ip, dp = .instr ip) := fun hs =>
+    let ⟨hip, hi1, hi2, _, _⟩ := selfOrrStep_props hs; ⟨hi1, hi2, hip⟩
+  delta pairStep? at h
+  cases hc1 : pairCand? d1 with | none => rw [hc1] at h; exact fb h | some c1 =>
+  rw [hc1] at h
+  cases hc2 : pairCand? d2 with
+  | none => rw [hc2] at h; cases c1 with | store w1 | load w1 => cases w1 <;> exact fb h
+  | some c2 =>
+    rw [hc2] at h
+    cases c1 <;> cases c2 <;> rename_i w1 _ _ _ w2 _ _ _ <;> cases w1 <;> cases w2 <;>
+      first
+        | exact ⟨(pairCand_props hc1).1, (pairCand_props hc2).1, pairStoreAux_isInstr h⟩
+        | exact ⟨(pairCand_props hc1).1, (pairCand_props hc2).1, pairLoadAux_isInstr h⟩
+        | exact fb h
+
+public theorem pairStep_isPairMemDir {d1 d2 dp : Directive} (h : pairStep? d1 d2 = some dp) :
     (isPairMemDir d1 = true ∨ isPairMidDir d1 = true) ∧ isPairMemDir d2 = true := by
-  have fallback : selfOrrStep? d1 d2 = some dp →
-      (isPairMemDir d1 = true ∨ isPairMidDir d1 = true) ∧ isPairMemDir d2 = true := fun hs => by
-    obtain ⟨_, _, _, hmid1, hm2⟩ := selfOrrStep_props hs
-    exact ⟨.inr hmid1, hm2⟩
-  dsimp only [pairStep?] at h
-  cases hc1 : pairCand? d1 with
-  | none => simp only [hc1] at h; exact fallback h
-  | some c1 =>
-    cases hc2 : pairCand? d2 with
-    | none => simp only [hc1, hc2] at h; exact fallback h
-    | some c2 =>
-      exact ⟨.inl (pairCand_isPairMemDir hc1), pairCand_isPairMemDir hc2⟩
+  have fb : selfOrrStep? d1 d2 = some dp →
+      (isPairMemDir d1 = true ∨ isPairMidDir d1 = true) ∧ isPairMemDir d2 = true := fun hs =>
+    let ⟨_, _, _, hmid1, hm2⟩ := selfOrrStep_props hs; ⟨.inr hmid1, hm2⟩
+  delta pairStep? at h
+  cases hc1 : pairCand? d1 with | none => rw [hc1] at h; exact fb h | some c1 =>
+  rw [hc1] at h
+  cases hc2 : pairCand? d2 with
+  | none => rw [hc2] at h; cases c1 with | store w1 | load w1 => cases w1 <;> exact fb h
+  | some c2 => exact ⟨.inl (pairCand_isPairMemDir hc1), pairCand_isPairMemDir hc2⟩
 
 private theorem pairAux_map_isInstr {x : Option Directive} {d2 dp1 dp2 : Directive}
     (h : x.map (d2, ·) = some (dp1, dp2)) (hi : ∀ dp, x = some dp → ∃ ip, dp = .instr ip) :
@@ -1603,15 +1700,17 @@ private theorem movImmDst_props {d : Directive} {r : XReg} (h : movImmDst? d = s
     (∃ i, d = .instr i) ∧ isPairMidDir d = true := by
   cases d with
   | instr ins =>
-    rcases ins with ⟨w, op⟩; cases w with | W32 => cases h | W64 => cases op with
-    | MOVZ dst ce _ | MOVN dst ce _ =>
-      rcases dst with ⟨rd, _⟩
-      cases rd <;> cases ce <;> first | (cases h; done) | exact ⟨⟨_, rfl⟩, rfl⟩
-    | ORR_i dst rn ce =>
-      rcases dst with ⟨rd, _⟩; rcases rn with ⟨rn0, _⟩
-      cases rd <;> cases rn0 <;> cases ce <;> first | (cases h; done) | exact ⟨⟨_, rfl⟩, rfl⟩
-    | _ => cases h
-  | _ => cases h
+    rcases ins with ⟨_, op⟩; induction op with
+    | @MOVZ w dst ce _ | @MOVN w dst ce _ =>
+      cases w with | W32 => exact opt_none_ne_some h | W64 =>
+      rcases dst with ⟨rd⟩
+      cases rd <;> cases ce <;> first | exact opt_none_ne_some h | exact ⟨⟨_, rfl⟩, rfl⟩
+    | @ORR_i w dst rn ce =>
+      cases w with | W32 => exact opt_none_ne_some h | W64 =>
+      rcases dst with ⟨rd⟩; rcases rn with ⟨rn0⟩; cases rd <;> cases rn0 <;> cases ce <;>
+        first | exact opt_none_ne_some h | exact ⟨⟨_, rfl⟩, rfl⟩
+    | _ => first | exact opt_none_ne_some h | (cases ‹RegWidth› <;> exact opt_none_ne_some h)
+  | _ => exact opt_none_ne_some h
 
 private abbrev Step3Props (d1 d2 d3 dp1 dp2 : Directive) : Prop :=
   (∃ i1, d1 = .instr i1) ∧ (∃ i2, d2 = .instr i2) ∧ (∃ i3, d3 = .instr i3) ∧
@@ -1624,89 +1723,113 @@ private theorem pairStep3IdxAux_props {isStore : Bool} {w : RegWidth} {t1 : RegO
     (∃ i2, d2 = .instr i2) ∧ (∃ i3, d3 = .instr i3) ∧
     (∃ ip1, dp1 = .instr ip1) ∧ (∃ ip2, dp2 = .instr ip2) ∧
     isPairMidDir d2 = true ∧ isPairMemDir d3 = true := by
-  dsimp only [pairStep3IdxAux?] at h
-  cases hi : indexedAddr? a1 with | none => simp [hi] at h | some p =>
-  rcases p with ⟨rb, ri, zext, amt⟩
-  cases hc3 : pairCand? d3 with | none => simp [hi, hc3] at h | some c3 =>
-  simp only [hi, hc3] at h; split at h <;> try (cases h; done)
-  rename_i hcond
+  delta pairStep3IdxAux? at h
+  cases hi : indexedAddr? a1 with | none => rw [hi] at h; exact opt_none_ne_some h | some p =>
+  rcases p with ⟨rb, ri, zext, amt⟩; rw [hi] at h
+  cases hc3 : pairCand? d3 with | none => rw [hc3] at h; exact opt_none_ne_some h | some c3 =>
+  rw [hc3] at h; obtain ⟨hcond, h'⟩ := ite_opt_eq_some h
   have hmid := hcond.1 ▸ mkAddIdxX16_props rb ri zext amt; have hc3p := pairCand_props hc3
   have hdp : dp1 = d2 ∧ ∃ ip2, dp2 = .instr ip2 := by
-    cases isStore <;> cases w <;> cases c3 <;> try (rename_i w3 _ _ _; cases w3)
-    all_goals (dsimp only at h; try (cases h; done))
-    all_goals
-      split at h
-      · first
-        | exact pairAux_map_isInstr h (fun _ => pairStoreAux_isInstr)
-        | exact pairAux_map_isInstr h (fun _ => pairLoadAux_isInstr)
-      · cases h
+    cases isStore <;> cases w <;> cases c3 <;> rename_i w3 _ _ _ <;> cases w3 <;>
+      first
+        | exact opt_none_ne_some h'
+        | exact pairAux_map_isInstr (ite_opt_eq_some h').2 (fun _ => pairStoreAux_isInstr)
+        | exact pairAux_map_isInstr (ite_opt_eq_some h').2 (fun _ => pairLoadAux_isInstr)
   rcases hdp with ⟨rfl, hip2⟩; exact ⟨hmid.1, hc3p.1, hmid.1, hip2, hmid.2, hc3p.2.2⟩
+
+/-- Structural characterization of `pairStep3Idx? d1 d2 d3 = some (dp1, dp2)`. -/
+public inductive PairStep3IdxSpec (d2 d3 dp1 dp2 : Directive) : Directive → Prop where
+  | str (w : RegWidth) (t1 : RegOrZr w) (a1 : AddrExpr)
+      (h : pairStep3IdxAux? true w t1 a1 d2 d3 = some (dp1, dp2)) :
+      PairStep3IdxSpec d2 d3 dp1 dp2 (.instr ⟨w, .STR t1 a1⟩)
+  | ldr (w : RegWidth) (t1 : RegOrZr w) (a1 : AddrExpr)
+      (h : pairStep3IdxAux? false w t1 a1 d2 d3 = some (dp1, dp2)) :
+      PairStep3IdxSpec d2 d3 dp1 dp2 (.instr ⟨w, .LDR t1 (.addr a1)⟩)
+
+public theorem pairStep3Idx_spec {d1 d2 d3 dp1 dp2 : Directive}
+    (h : pairStep3Idx? d1 d2 d3 = some (dp1, dp2)) : PairStep3IdxSpec d2 d3 dp1 dp2 d1 := by
+  cases d1 with
+  | instr ins =>
+    rcases ins with ⟨_, op⟩
+    induction op with
+    | STR t1 a1 => exact .str _ t1 a1 h
+    | LDR t1 src =>
+      cases src with | lit _ => exact opt_none_ne_some h | addr a1 => exact .ldr _ t1 a1 h
+    | _ => exact opt_none_ne_some h
+  | _ => exact opt_none_ne_some h
 
 private theorem pairStep3Idx_props {d1 d2 d3 dp1 dp2 : Directive}
     (h : pairStep3Idx? d1 d2 d3 = some (dp1, dp2)) : Step3Props d1 d2 d3 dp1 dp2 := by
-  cases d1 with
-  | instr ins =>
-    rcases ins with ⟨w, op⟩
-    have go : ∀ {isSt} {t1 : RegOrZr w} {a},
-        pairStep3IdxAux? isSt w t1 a d2 d3 = some (dp1, dp2) →
-        isPairMemDir (.instr ⟨w, op⟩) = true → Step3Props (.instr ⟨w, op⟩) d2 d3 dp1 dp2 :=
-      fun ha hm => let ⟨h2, h3, hp1, hp2, hm2, hm3⟩ := pairStep3IdxAux_props ha
-        ⟨⟨_, rfl⟩, h2, h3, hp1, hp2, hm, hm2, hm3⟩
-    cases w <;> cases op with
-    | STR _ _ => exact go h rfl
-    | LDR _ src => (cases src with | lit _ => cases h | addr _ => exact go h rfl)
-    | _ => cases h
-  | _ => cases h
+  cases pairStep3Idx_spec h with
+  | str _ _ _ ha | ldr _ _ _ ha =>
+    obtain ⟨h2, h3, hp1, hp2, hm2, hm3⟩ := pairStep3IdxAux_props ha
+    exact ⟨⟨_, rfl⟩, h2, h3, hp1, hp2, rfl, hm2, hm3⟩
 
 private theorem pairStep3Mov_props {d1 d2 d3 dp1 dp2 : Directive}
     (h : pairStep3Mov? d1 d2 d3 = some (dp1, dp2)) : Step3Props d1 d2 d3 dp1 dp2 := by
-  dsimp only [pairStep3Mov?] at h
-  cases hc1 : pairCand? d1 with | none => simp [hc1] at h | some c1 =>
-  cases hm : movImmDst? d2 with | none => simp [hc1, hm] at h | some _ =>
-  cases hc3 : pairCand? d3 with | none => simp [hc1, hm, hc3] at h | some c3 =>
-  simp only [hc1, hm, hc3] at h; have p1 := pairCand_props hc1; have p3 := pairCand_props hc3
-  obtain ⟨hi2, hmid⟩ := movImmDst_props hm
-  have hdp : dp1 = d2 ∧ ∃ ip2, dp2 = .instr ip2 := by
-    cases c1 <;> cases c3 <;> rename_i w1 _ _ _ w3 _ _ _ <;> cases w1 <;> cases w3
-    all_goals (dsimp only at h; try (cases h; done))
-    all_goals
-      split at h
-      · exact pairAux_map_isInstr h (fun _ => pairStoreAux_isInstr)
-      · cases h
-  rcases hdp with ⟨rfl, hip2⟩; exact ⟨p1.1, hi2, p3.1, hi2, hip2, p1.2.2, hmid, p3.2.2⟩
+  delta pairStep3Mov? at h
+  cases hc1 : pairCand? d1 with | none => rw [hc1] at h; exact opt_none_ne_some h | some c1 =>
+  rw [hc1] at h; cases hm : movImmDst? d2 with
+  | none =>
+    rw [hm] at h
+    cases c1 with
+    | store w1 => cases w1 <;> exact opt_none_ne_some h
+    | load => exact opt_none_ne_some h
+  | some _ =>
+    rw [hm] at h; cases hc3 : pairCand? d3 with
+    | none =>
+      rw [hc3] at h
+      cases c1 with
+      | store w1 => cases w1 <;> exact opt_none_ne_some h
+      | load => exact opt_none_ne_some h
+    | some c3 =>
+      rw [hc3] at h; have p1 := pairCand_props hc1; have p3 := pairCand_props hc3
+      obtain ⟨hi2, hmid⟩ := movImmDst_props hm
+      have hdp : dp1 = d2 ∧ ∃ ip2, dp2 = .instr ip2 := by
+        cases c1 <;> cases c3 <;> rename_i w1 _ _ _ w3 _ _ _ <;> cases w1 <;> cases w3 <;>
+          first
+            | exact opt_none_ne_some h
+            | exact pairAux_map_isInstr (ite_opt_eq_some h).2 (fun _ => pairStoreAux_isInstr)
+      rcases hdp with ⟨rfl, hip2⟩; exact ⟨p1.1, hi2, p3.1, hi2, hip2, p1.2.2, hmid, p3.2.2⟩
 
 private theorem pairStep3Mem_props {d1 d2 d3 dp1 dp2 : Directive}
     (h : pairStep3Mem? d1 d2 d3 = some (dp1, dp2)) : Step3Props d1 d2 d3 dp1 dp2 := by
-  dsimp only [pairStep3Mem?] at h
-  cases hc1 : pairCand? d1 with | none => simp [hc1] at h | some c1 =>
-  cases hc2 : pairCand? d2 with | none => simp [hc1, hc2] at h | some c2 =>
-  cases hc3 : pairCand? d3 with | none => simp [hc1, hc2, hc3] at h | some c3 =>
-  simp only [hc1, hc2, hc3] at h
-  have p1 := pairCand_props hc1; have p2 := pairCand_props hc2; have p3 := pairCand_props hc3
-  have hdp : dp1 = d2 ∧ ∃ ip2, dp2 = .instr ip2 := by
-    cases c1 <;> cases c2 <;> cases c3 <;>
-      rename_i w1 _ _ _ _ _ _ _ w3 _ _ _ <;> cases w1 <;> cases w3
-    all_goals (dsimp only at h; try (cases h; done))
-    all_goals
-      split at h
-      · first
-        | exact pairAux_map_isInstr h (fun _ => pairStoreAux_isInstr)
-        | exact pairAux_map_isInstr h (fun _ => pairLoadAux_isInstr)
-      · cases h
-  rcases hdp with ⟨rfl, hip2⟩; exact ⟨p1.1, p2.1, p3.1, p2.1, hip2, p1.2.2, p2.2.1, p3.2.2⟩
+  delta pairStep3Mem? at h
+  cases hc1 : pairCand? d1 with | none => rw [hc1] at h; exact opt_none_ne_some h | some c1 =>
+  rw [hc1] at h; cases hc2 : pairCand? d2 with
+  | none =>
+    rw [hc2] at h; cases c1 with | store w1 | load w1 => cases w1 <;> exact opt_none_ne_some h
+  | some c2 =>
+    rw [hc2] at h; cases hc3 : pairCand? d3 with
+    | none =>
+      rw [hc3] at h
+      cases c1 <;> cases c2 <;> rename_i w1 _ _ _ _ _ _ _ <;> cases w1 <;> exact opt_none_ne_some h
+    | some c3 =>
+      rw [hc3] at h
+      have p1 := pairCand_props hc1; have p2 := pairCand_props hc2; have p3 := pairCand_props hc3
+      have hdp : dp1 = d2 ∧ ∃ ip2, dp2 = .instr ip2 := by
+        cases c1 <;> cases c2 <;> cases c3 <;> rename_i w1 _ _ _ _ _ _ _ w3 _ _ _ <;>
+          cases w1 <;> cases w3 <;>
+          first
+            | exact opt_none_ne_some h
+            | exact pairAux_map_isInstr (ite_opt_eq_some h).2 (fun _ => pairStoreAux_isInstr)
+            | exact pairAux_map_isInstr (ite_opt_eq_some h).2 (fun _ => pairLoadAux_isInstr)
+      rcases hdp with ⟨rfl, hip2⟩; exact ⟨p1.1, p2.1, p3.1, p2.1, hip2, p1.2.2, p2.2.1, p3.2.2⟩
 
-theorem addImm64_eq {d : Directive} {rd rn : XReg} {imm : Int64}
+public theorem addImm64_eq {d : Directive} {rd rn : XReg} {imm : Int64}
     (h : addImm64? d = some (rd, rn, imm)) : d = mkAddImm64 rd rn imm := by
   cases d with
   | instr ins =>
-    rcases ins with ⟨w, op⟩; cases w with | W32 => cases h | W64 => cases op with
-    | ADD_e dst src rhs =>
-      rcases dst with ⟨rd0, _⟩; rcases src with ⟨rn0, _⟩
-      cases rd0 <;> cases rn0 <;> cases rhs <;> try (cases h; done)
-      rename_i im; rcases im with ⟨ce, sh⟩; cases ce <;> cases sh <;> try (cases h; done)
-      simp [addImm64?] at h; rcases h with ⟨rfl, rfl, rfl⟩; rfl
-    | _ => cases h
-  | _ => cases h
+    rcases ins with ⟨_, op⟩
+    induction op with
+    | @ADD_e w dst src rhs =>
+      cases w with | W32 => exact opt_none_ne_some h | W64 =>
+        rcases dst with ⟨rd0⟩; rcases src with ⟨rn0⟩
+        cases rd0 <;> cases rn0 <;> cases rhs <;> try exact opt_none_ne_some h
+        rename_i im; rcases im with ⟨ce, sh⟩
+        cases ce <;> cases sh <;> first | exact opt_none_ne_some h | (cases Option.some.inj h; rfl)
+    | _ => first | exact opt_none_ne_some h | (cases ‹RegWidth› <;> exact opt_none_ne_some h)
+  | _ => exact opt_none_ne_some h
 
 private theorem pairStep3Add_props {d1 d2 d3 dp1 dp2 : Directive}
     (h : pairStep3Add? d1 d2 d3 = some (dp1, dp2)) :
@@ -1714,16 +1837,17 @@ private theorem pairStep3Add_props {d1 d2 d3 dp1 dp2 : Directive}
     (∃ ip1, dp1 = .instr ip1) ∧ (∃ ip2, dp2 = .instr ip2) ∧
     isPairMidDir d1 = true ∧ isPairMemDir d2 = true ∧ isPairMidDir d2 = true ∧
     isPairMemDir d3 = true := by
-  dsimp only [pairStep3Add?] at h
-  cases ha : addImm64? d1 with | none => simp [ha] at h | some _ =>
-  cases hc2 : pairCand? d2 with | none => simp [ha, hc2] at h | some c2 =>
-  obtain ⟨hi2, hmid2, hmem2⟩ := pairCand_props hc2; simp only [ha, hc2] at h
-  cases c2 <;> dsimp only at h <;> split at h <;> try (cases h; done)
-  all_goals
-    obtain ⟨q, hq, heq⟩ := Option.map_eq_some_iff.mp h
-    rcases Prod.mk.inj heq with ⟨rfl, rfl⟩; rw [addImm64_eq ha]
-    exact ⟨⟨_, rfl⟩, hi2, (pairStep_isInstr hq).2.1, ⟨_, rfl⟩, (pairStep_isInstr hq).2.2, rfl,
-      hmem2, hmid2, (pairStep_isPairMemDir hq).2⟩
+  delta pairStep3Add? at h
+  cases ha : addImm64? d1 with | none => rw [ha] at h; exact opt_none_ne_some h | some p =>
+  rcases p with ⟨rd, rb, imm⟩; rw [ha] at h
+  cases hc2 : pairCand? d2 with | none => rw [hc2] at h; exact opt_none_ne_some h | some c2 =>
+  obtain ⟨hi2, hmid2, hmem2⟩ := pairCand_props hc2; rw [hc2] at h
+  cases c2 <;>
+    (obtain ⟨_, hmap⟩ := ite_opt_eq_some h
+     obtain ⟨q, hq, heq⟩ := Option.map_eq_some_iff.mp hmap
+     rcases Prod.mk.inj heq with ⟨rfl, rfl⟩; rw [addImm64_eq ha]
+     exact ⟨⟨_, rfl⟩, hi2, (pairStep_isInstr hq).2.1, ⟨_, rfl⟩,
+       (pairStep_isInstr hq).2.2, rfl, hmem2, hmid2, (pairStep_isPairMemDir hq).2⟩)
 
 private theorem step3_lift {d1 d2 d3 dp1 dp2 : Directive} (p : Step3Props d1 d2 d3 dp1 dp2) :
     (∃ i1, d1 = .instr i1) ∧ (∃ i2, d2 = .instr i2) ∧ (∃ i3, d3 = .instr i3) ∧
@@ -1732,43 +1856,46 @@ private theorem step3_lift {d1 d2 d3 dp1 dp2 : Directive} (p : Step3Props d1 d2 
     isPairMidDir d2 = true ∧ isPairMemDir d3 = true :=
   let ⟨a, b, c, d, e, f, g, i⟩ := p; ⟨a, b, c, d, e, .inl f, g, i⟩
 
-theorem pairStep3_props {d1 d2 d3 dp1 dp2 : Directive}
+public theorem pairStep3_props {d1 d2 d3 dp1 dp2 : Directive}
     (h : pairStep3? d1 d2 d3 = some (dp1, dp2)) :
     (∃ i1, d1 = .instr i1) ∧ (∃ i2, d2 = .instr i2) ∧ (∃ i3, d3 = .instr i3) ∧
     (∃ ip1, dp1 = .instr ip1) ∧ (∃ ip2, dp2 = .instr ip2) ∧
     (isPairMemDir d1 = true ∨ isPairMidDir d1 = true ∧ isPairMemDir d2 = true) ∧
     isPairMidDir d2 = true ∧ isPairMemDir d3 = true := by
-  dsimp only [pairStep3?] at h
+  delta pairStep3? at h
   cases h1 : pairStep3Idx? d1 d2 d3 with
-  | some _ => simp [h1] at h; subst h; exact step3_lift (pairStep3Idx_props h1)
+  | some _ => rw [h1] at h; cases Option.some.inj h; exact step3_lift (pairStep3Idx_props h1)
   | none =>
-    simp only [h1] at h
+    rw [h1] at h
     cases h2 : pairStep3Mov? d1 d2 d3 with
-    | some _ => simp [h2] at h; subst h; exact step3_lift (pairStep3Mov_props h2)
+    | some _ => rw [h2] at h; cases Option.some.inj h; exact step3_lift (pairStep3Mov_props h2)
     | none =>
-      simp only [h2] at h
+      rw [h2] at h
       cases h3 : pairStep3Mem? d1 d2 d3 with
-      | some _ => simp [h3] at h; subst h; exact step3_lift (pairStep3Mem_props h3)
+      | some _ => rw [h3] at h; cases Option.some.inj h; exact step3_lift (pairStep3Mem_props h3)
       | none =>
-        simp only [h3] at h
-        obtain ⟨a, b, c, d, e, f, g, i, j⟩ := pairStep3Add_props h
+        rw [h3] at h; obtain ⟨a, b, c, d, e, f, g, i, j⟩ := pairStep3Add_props h
         exact ⟨a, b, c, d, e, .inr ⟨f, g⟩, i, j⟩
 
-theorem pairStep3_isInstr {d1 d2 d3 dp1 dp2 : Directive}
+public theorem pairStep3_isInstr {d1 d2 d3 dp1 dp2 : Directive}
     (h : pairStep3? d1 d2 d3 = some (dp1, dp2)) :
     (∃ i1, d1 = .instr i1) ∧ (∃ i2, d2 = .instr i2) ∧ (∃ i3, d3 = .instr i3) ∧
     (∃ ip1, dp1 = .instr ip1) ∧ (∃ ip2, dp2 = .instr ip2) := by
   obtain ⟨h1, h2, h3, hp1, hp2, _⟩ := pairStep3_props h; exact ⟨h1, h2, h3, hp1, hp2⟩
 
-theorem pairStep_not_label {d1 d2 dp : Directive} (h : pairStep? d1 d2 = some dp) (l : String) :
+public theorem pairStep_not_label {d1 d2 dp : Directive}
+    (h : pairStep? d1 d2 = some dp) (l : String) :
     d1 ≠ .label l ∧ d2 ≠ .label l ∧ dp ≠ .label l := by
-  obtain ⟨⟨_, rfl⟩, ⟨_, rfl⟩, ⟨_, rfl⟩⟩ := pairStep_isInstr h; exact ⟨by simp, by simp, by simp⟩
+  rcases pairStep_isInstr h with ⟨⟨_, hd1⟩, ⟨_, hd2⟩, ⟨_, hdp⟩⟩; rw [hd1, hd2, hdp]
+  exact ⟨(fun e => nomatch e), (fun e => nomatch e), (fun e => nomatch e)⟩
 
-theorem pairStep3_not_label {d1 d2 d3 dp1 dp2 : Directive}
+public theorem pairStep3_not_label {d1 d2 d3 dp1 dp2 : Directive}
     (h : pairStep3? d1 d2 d3 = some (dp1, dp2)) (l : String) :
     d1 ≠ .label l ∧ d2 ≠ .label l ∧ d3 ≠ .label l ∧ dp1 ≠ .label l ∧ dp2 ≠ .label l := by
-  obtain ⟨⟨_, rfl⟩, ⟨_, rfl⟩, ⟨_, rfl⟩, ⟨_, rfl⟩, ⟨_, rfl⟩⟩ := pairStep3_isInstr h
-  exact ⟨by simp, by simp, by simp, by simp, by simp⟩
+  rcases pairStep3_isInstr h with ⟨⟨_, hd1⟩, ⟨_, hd2⟩, ⟨_, hd3⟩, ⟨_, hp1⟩, ⟨_, hp2⟩⟩
+  rw [hd1, hd2, hd3, hp1, hp2]
+  exact ⟨(fun e => nomatch e), (fun e => nomatch e), (fun e => nomatch e),
+    (fun e => nomatch e), (fun e => nomatch e)⟩
 
 private theorem getLast_of_reverse_cons {α : Type} {l rev : List α} {x : α}
     (hr : l.reverse = x :: rev) (hne : l ≠ []) : l.getLast hne = x := by
@@ -1779,29 +1906,33 @@ private theorem aluRW_props {d : Directive} {p : List XRegOrSp × Option XReg}
     (h : aluRW? d = some p) : (∃ i, d = .instr i) ∧ isPairMidDir d = true := by
   cases d with
   | instr ins =>
-    rcases ins with ⟨w, op⟩; cases op with
-    | LDR _ src => (cases src with | addr _ => cases h | lit l =>
-        cases l with | addr _ => cases h | pool _ => exact ⟨⟨_, rfl⟩, rfl⟩)
-    | _ => first | (cases h; done) | exact ⟨⟨_, rfl⟩, rfl⟩
-  | _ => cases h
+    rcases ins with ⟨_, op⟩
+    induction op with
+    | LDR _ src =>
+      cases src with
+      | addr _ => exact opt_none_ne_some h
+      | lit l => cases l with | addr _ => exact opt_none_ne_some h | pool _ => exact ⟨⟨_, rfl⟩, rfl⟩
+    | _ => first | exact opt_none_ne_some h | exact ⟨⟨_, rfl⟩, rfl⟩
+  | _ => exact opt_none_ne_some h
 
 private theorem pairMemPair_props {d : Directive} {p : PairMemPair}
     (h : pairMemPair? d = some p) : (∃ i, d = .instr i) ∧ isPairMidDir d = true := by
   cases d with
   | instr ins =>
-    rcases ins with ⟨w, op⟩
-    cases w <;> cases op <;> first | (cases h; done) | exact ⟨⟨_, rfl⟩, rfl⟩
-  | _ => cases h
+    rcases ins with ⟨_, op⟩
+    induction op <;> first | exact opt_none_ne_some h | exact ⟨⟨_, rfl⟩, rfl⟩
+  | _ => exact opt_none_ne_some h
 
 private theorem otherLoadRW_props {d : Directive} {p : List XRegOrSp × Option XReg}
     (h : otherLoadRW? d = some p) : (∃ i, d = .instr i) ∧ isPairMidDir d = true := by
   cases d with
   | instr ins =>
-    rcases ins with ⟨w, op⟩; cases op with
+    rcases ins with ⟨_, op⟩
+    induction op with
     | LDR _ src | LDRSW _ src =>
-      cases src with | lit _ => cases h | addr _ => exact ⟨⟨_, rfl⟩, rfl⟩
-    | _ => first | (cases h; done) | exact ⟨⟨_, rfl⟩, rfl⟩
-  | _ => cases h
+      cases src with | lit _ => exact opt_none_ne_some h | addr _ => exact ⟨⟨_, rfl⟩, rfl⟩
+    | _ => first | exact opt_none_ne_some h | exact ⟨⟨_, rfl⟩, rfl⟩
+  | _ => exact opt_none_ne_some h
 
 private theorem pureMid_of_cases {d : Directive}
     (h : aluRW? d = none → pairCand? d = none → pairMemPair? d = none →
@@ -1815,94 +1946,122 @@ private theorem pureMid_of_cases {d : Directive}
 
 private theorem dirCommutesWithCand_props {c : PairCand} {d : Directive}
     (h : dirCommutesWithCand c d = true) : (∃ i, d = .instr i) ∧ isPairMidDir d = true :=
-  pureMid_of_cases fun ha hc hp ho => by cases c <;> simp [dirCommutesWithCand, ha, hc, hp, ho] at h
+  pureMid_of_cases fun ha hc hp ho => by
+    delta dirCommutesWithCand at h; rw [ha, hc, hp, ho] at h; cases c <;> exact bool_false_ne_true h
 
 private theorem dirNoReadReg_props {d : Directive} {x : XReg}
     (h : dirNoReadReg d x = true) : (∃ i, d = .instr i) ∧ isPairMidDir d = true :=
-  pureMid_of_cases fun ha hc hp ho => by simp [dirNoReadReg, ha, hc, hp, ho] at h
+  pureMid_of_cases fun ha hc hp ho => by
+    delta dirNoReadReg at h; rw [ha, hc, hp, ho] at h; exact bool_false_ne_true h
 
 private theorem dirNoWriteReg_props {d : Directive} {x : XReg}
     (h : dirNoWriteReg d x = true) : (∃ i, d = .instr i) ∧ isPairMidDir d = true :=
-  pureMid_of_cases fun ha hc hp ho => by simp [dirNoWriteReg, ha, hc, hp, ho] at h
+  pureMid_of_cases fun ha hc hp ho => by
+    delta dirNoWriteReg at h; rw [ha, hc, hp, ho] at h; exact bool_false_ne_true h
 
 private theorem dirKillsReg_props {d : Directive} {x : XReg}
     (h : dirKillsReg d x = true) : (∃ i, d = .instr i) ∧ isPairMidDir d = true :=
-  pureMid_of_cases fun ha hc _ ho => by simp [dirKillsReg, ha, hc, ho] at h
+  pureMid_of_cases fun ha hc _ ho => by
+    delta dirKillsReg at h; rw [ha, hc, ho] at h; exact bool_false_ne_true h
 
 private theorem addIdxExpr_props {d : Directive} {p : XReg × XReg × XReg × Bool × MemExtendAmount}
     (h : addIdxExpr? d = some p) : (∃ i, d = .instr i) ∧ isPairMidDir d = true := by
   cases d with
   | instr ins =>
-    rcases ins with ⟨w, op⟩
-    cases w <;> cases op <;> first | (cases h; done) | exact ⟨⟨_, rfl⟩, rfl⟩
-  | _ => cases h
+    rcases ins with ⟨_, op⟩
+    induction op <;>
+      first | exact opt_none_ne_some h | exact ⟨⟨_, rfl⟩, rfl⟩ |
+        (cases ‹RegWidth› <;> first | exact opt_none_ne_some h | exact ⟨⟨_, rfl⟩, rfl⟩)
+  | _ => exact opt_none_ne_some h
 
 private theorem validAnchorElem_props {xb : XReg} {anchor : Int64} {d : Directive}
     (h : validAnchorElem xb anchor d = true) : (∃ i, d = .instr i) ∧ isPairMidDir d = true :=
-  pureMid_of_cases fun ha hc _ _ => by simp [validAnchorElem, ha, hc] at h
+  pureMid_of_cases fun ha hc _ _ => by
+    delta validAnchorElem at h; rw [hc, ha] at h; exact bool_false_ne_true h
 
 private theorem shiftAnchorDir_isInstr (ra xb : XReg) (anchor : Int64) {d : Directive}
     (hi : ∃ i, d = .instr i) : ∃ i, shiftAnchorDir ra xb anchor d = .instr i := by
-  dsimp only [shiftAnchorDir]; cases pairCand? d with
+  delta shiftAnchorDir
+  cases pairCand? d with
   | none => exact hi
-  | some c => cases c <;> (dsimp only; split <;> first | exact ⟨_, rfl⟩ | exact hi)
+  | some c =>
+    cases c with
+    | store w src b o | load w src b o =>
+      by_cases hb : (b == .low (.reg xb) .W64) = true
+      · change ∃ i, (if (b == .low (.reg xb) .W64) = true then _ else d) = .instr i
+        rw [ite_eq_left hb]; exact ⟨_, rfl⟩
+      · change ∃ i, (if (b == .low (.reg xb) .W64) = true then _ else d) = .instr i
+        rw [ite_eq_right hb]; exact hi
 
 private theorem isPureMidElem_props {d : Directive} (h : isPureMidElem d = true) :
     (∃ i, d = .instr i) ∧ isPairMidDir d = true :=
-  pureMid_of_cases fun ha hc hp ho => by simp [isPureMidElem, ha, hc, hp, ho] at h
+  pureMid_of_cases fun ha hc hp ho => by
+    delta isPureMidElem at h; rw [ha, hc, hp, ho] at h; exact bool_false_ne_true h
 
 private theorem pairGapSplit_props {orig : List Directive} {sink : Bool} {dp : Directive}
     {mid : List Directive} (h : pairGapSplit? orig = some (sink, dp, mid)) :
     (∃ i, dp = .instr i) ∧ (∀ d ∈ mid, (∃ i, d = .instr i) ∧ isPairMidDir d = true) := by
-  dsimp only [pairGapSplit?] at h; split at h <;> try (cases h; done)
-  rcases orig with _ | ⟨d1, tail⟩; · simp at h
-  cases hrev : tail.reverse with | nil => simp [hrev] at h | cons d2 midRev =>
-    simp only [hrev] at h
-    cases hc1 : pairCand? d1 with | none => simp [hc1] at h | some _ =>
-    cases hc2 : pairCand? d2 with | none => simp [hc1, hc2] at h | some _ =>
-    cases hs : pairStep? d1 d2 with | none => simp [hc1, hc2, hs] at h | some _ =>
-    simp only [hc1, hc2, hs] at h
-    split at h <;> try (split at h <;> try (cases h; done))
-    all_goals
-      rename_i hall; simp only [Option.some.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨_, rfl, rfl⟩
+  rcases orig with _ | ⟨d1, tail⟩; · exact opt_none_ne_some h
+  dsimp only [pairGapSplit?] at h; obtain ⟨_, h⟩ := ite_opt_eq_some h
+  cases hrev : tail.reverse with
+  | nil => rw [hrev] at h; exact opt_none_ne_some h
+  | cons d2 midRev =>
+    rw [hrev] at h; dsimp only at h
+    cases hc1 : pairCand? d1 with | none => rw [hc1] at h; exact opt_none_ne_some h | some c1 =>
+    rw [hc1] at h
+    cases hc2 : pairCand? d2 with | none => rw [hc2] at h; exact opt_none_ne_some h | some c2 =>
+    rw [hc2] at h
+    cases hs : pairStep? d1 d2 with | none => rw [hs] at h; exact opt_none_ne_some h | some _ =>
+    rw [hs] at h
+    rcases ite_elim_eq h with ⟨h1, h⟩ | ⟨_, h⟩
+    · rcases Prod.mk.inj (Option.some.inj h) with ⟨_, h2⟩; rcases Prod.mk.inj h2 with ⟨rfl, rfl⟩
       exact ⟨(pairStep_isInstr hs).2.2,
-        fun d hd => dirCommutesWithCand_props (List.all_eq_true.mp hall d hd)⟩
+        fun d hd => dirCommutesWithCand_props (List.all_eq_true.mp h1 d hd)⟩
+    · obtain ⟨h2, heq⟩ := ite_some_eq h
+      rcases Prod.mk.inj heq with ⟨_, h3⟩; rcases Prod.mk.inj h3 with ⟨rfl, rfl⟩
+      exact ⟨(pairStep_isInstr hs).2.2,
+        fun d hd => dirCommutesWithCand_props (List.all_eq_true.mp h2 d hd)⟩
 
 private theorem pairLocalAux_isInstr (fuel : Nat) (ds : List Directive)
-    (hi : ∀ d ∈ ds, ∃ i, d = .instr i) :
-    ∀ d ∈ pairLocalAux fuel ds, ∃ i, d = .instr i := by
+    (hi : ∀ d ∈ ds, ∃ i, d = .instr i) : ∀ d ∈ pairLocalAux fuel ds, ∃ i, d = .instr i := by
   induction fuel generalizing ds with
   | zero => exact hi
-  | succ fuel ih =>
-    match ds with
-    | [] => intro _ h; simp [pairLocalAux] at h
-    | [d0] => intro x hx; simp [pairLocalAux] at hx; subst hx; exact hi _ List.mem_cons_self
+  | succ fuel ih => match ds with
+    | [] => intro _ h; exact False.elim (List.not_mem_nil h)
+    | [d0] =>
+      intro x hx; rcases List.mem_cons.mp hx with rfl | h0
+      · exact hi _ List.mem_cons_self
+      · exact False.elim (List.not_mem_nil h0)
     | d1 :: d2 :: rest =>
       have htail : ∀ d ∈ d1 :: pairLocalAux fuel (d2 :: rest), ∃ i, d = .instr i := fun d hd =>
-        (List.mem_cons.mp hd).elim (fun e => e ▸ hi _ List.mem_cons_self)
+        (List.mem_cons.mp hd).elim (· ▸ hi _ List.mem_cons_self)
           (ih (d2 :: rest) (fun x hx => hi x (List.mem_cons_of_mem _ hx)) d)
-      dsimp only [pairLocalAux]; split
-      · rename_i dp hs; intro d hd
-        exact (List.mem_cons.mp hd).elim (fun e => e ▸ (pairStep_isInstr hs).2.2)
-          (ih rest (fun x hx => hi x (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hx))) d)
-      · cases hfl : findGapLen? (d1 :: d2 :: rest) with | none => exact htail | some len =>
-          simp only; split <;> try exact htail
+      dsimp only [pairLocalAux]; cases hs : pairStep? d1 d2 with
+      | some dp =>
+        dsimp only; intro d hd; rcases List.mem_cons.mp hd with rfl | hr
+        · exact (pairStep_isInstr hs).2.2
+        · exact ih rest (fun x hx => hi x (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hx))) d hr
+      | none =>
+        dsimp only; cases findGapLen? (d1 :: d2 :: rest) with | none => exact htail | some len =>
+        dsimp only; by_cases hlen : 3 ≤ len ∧ len ≤ (d1 :: d2 :: rest).length
+        · rw [ite_eq_left hlen]
           cases hg : pairGapSplit? ((d1 :: d2 :: rest).take len) with
           | none => exact htail
           | some p =>
             rcases p with ⟨sink, dp, mid⟩; have hgp := pairGapSplit_props hg
             have hdrop : ∀ x ∈ (d1 :: d2 :: rest).drop len, ∃ i, x = .instr i :=
               fun x hx => hi x (List.mem_of_mem_drop hx)
-            cases sink <;> intro d hd
+            cases sink <;> dsimp only <;> intro d hd
             · simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hd
               rcases hd with (hm1 | rfl) | hr
               · exact ih mid (fun x hx => (hgp.2 x hx).1) d hm1
               · exact hgp.1
               · exact ih _ hdrop d hr
-            · exact (List.mem_cons.mp hd).elim (fun e => e ▸ hgp.1)
-                (ih _ (fun x hx => (List.mem_append.mp hx).elim
-                  (fun h1 => (hgp.2 x h1).1) (hdrop x)) d)
+            · rcases List.mem_cons.mp hd with rfl | hr
+              · exact hgp.1
+              · exact ih _ (fun x hx => (List.mem_append.mp hx).elim
+                  (fun h1 => (hgp.2 x h1).1) (hdrop x)) d hr
+        · rw [ite_eq_right hlen]; exact htail
 
 private theorem pairLocal_isInstr (ds : List Directive) (hi : ∀ d ∈ ds, ∃ i, d = .instr i) :
     ∀ d ∈ pairLocal ds, ∃ i, d = .instr i := pairLocalAux_isInstr ds.length ds hi
@@ -1919,35 +2078,39 @@ private abbrev BlockProps (orig out : List Directive) : Prop :=
 
 private theorem pairWindow_props {orig out : List Directive} (h : pairWindow? orig = some out) :
     BlockProps orig out := by
-  dsimp only [pairWindow?] at h; split at h <;> try (cases h; done)
-  rcases orig with _ | ⟨d0, tail⟩; · simp_all
-  cases hrev : (d0 :: tail).reverse with | nil => simp at hrev | cons dLast initRev =>
-  simp only [hrev] at h; split at h <;> try (cases h; done)
-  rename_i hcond; simp only [Bool.and_eq_true, Option.isSome_iff_exists] at hcond
-  rcases hcond with ⟨⟨_, ⟨cL, hcL⟩⟩, hall⟩; have hpL := pairCand_props hcL
-  have horig : ∀ d ∈ d0 :: tail, (∃ i, d = .instr i) ∧ isPairMidDir d = true :=
-    fun d hd => isPureMidElem_props (List.all_eq_true.mp hall d hd)
-  split at h <;> try (cases h; done)
-  rename_i hsz; simp only [Bool.and_eq_true, decide_eq_true_eq] at hsz
-  simp only [Option.some.injEq] at h; subst h
-  refine ⟨by omega, hsz.1, horig, pairLocal2_isInstr _ (fun d hd => (horig d hd).1),
-    fun hne => by rw [getLast_of_reverse_cons hrev hne]; exact hpL.2.2⟩
+  rcases orig with _ | ⟨d0, tail⟩; · exact opt_none_ne_some h
+  dsimp only [pairWindow?] at h; obtain ⟨hlen, h⟩ := ite_opt_eq_some h
+  cases hrev : (d0 :: tail).reverse with
+  | nil =>
+    have : ([] : List Directive).length = 0 := rfl
+    rw [← hrev, List.length_reverse] at this; exact nomatch this
+  | cons dLast initRev =>
+    rw [hrev] at h; dsimp only at h; obtain ⟨hcond, h⟩ := ite_opt_eq_some h
+    simp only [Bool.and_eq_true, Option.isSome_iff_exists] at hcond
+    rcases hcond with ⟨⟨_, ⟨cL, hcL⟩⟩, hall⟩; have hpL := pairCand_props hcL
+    have horig : ∀ d ∈ d0 :: tail, (∃ i, d = .instr i) ∧ isPairMidDir d = true :=
+      fun d hd => isPureMidElem_props (List.all_eq_true.mp hall d hd)
+    obtain ⟨hsz, rfl⟩ := ite_some_eq h; simp only [Bool.and_eq_true, decide_eq_true_eq] at hsz
+    refine ⟨by omega, hsz.1, horig, pairLocal2_isInstr _ (fun d hd => (horig d hd).1),
+      fun hne => by rw [getLast_of_reverse_cons hrev hne]; exact hpL.2.2⟩
 
 private theorem pairDupAddIdx_props {orig out : List Directive}
     (h : pairDupAddIdx? orig = some out) : BlockProps orig out := by
-  dsimp only [pairDupAddIdx?] at h; split at h <;> try (cases h; done)
-  rcases orig with _ | ⟨dAdd1, rest⟩; · simp_all
+  rcases orig with _ | ⟨dAdd1, rest⟩; · exact opt_none_ne_some h
+  dsimp only [pairDupAddIdx?] at h; obtain ⟨hlen, h⟩ := ite_opt_eq_some h
   rcases hrev : rest.reverse with _ | ⟨dMem2, _ | ⟨dAdd2, _ | ⟨dMem1, preRev⟩⟩⟩ <;>
-    try (simp [hrev] at h; done)
+    try (rw [hrev] at h; exact opt_none_ne_some h)
   have hrest : rest = preRev.reverse ++ [dMem1, dAdd2, dMem2] := by
     simpa [List.reverse_cons, List.append_assoc] using congrArg List.reverse hrev
-  simp only [hrev] at h
-  cases ha1 : addIdxExpr? dAdd1 with | none => simp [ha1] at h | some _ =>
-  cases ha2 : addIdxExpr? dAdd2 with | none => simp [ha1, ha2] at h | some _ =>
-  cases hc1 : pairCand? dMem1 with | none => simp [ha1, ha2, hc1] at h | some c1 =>
-  cases hc2 : pairCand? dMem2 with | none => simp [ha1, ha2, hc1, hc2] at h | some c2 =>
-  simp only [ha1, ha2, hc1, hc2] at h; split at h <;> try (cases h; done)
-  rename_i hcond
+  rw [hrev] at h; dsimp only at h
+  cases ha1 : addIdxExpr? dAdd1 with | none => rw [ha1] at h; exact opt_none_ne_some h | some p1 =>
+  rcases p1 with ⟨rd1, rb1, ri1, z1, a1⟩; rw [ha1] at h
+  cases ha2 : addIdxExpr? dAdd2 with | none => rw [ha2] at h; exact opt_none_ne_some h | some p2 =>
+  rcases p2 with ⟨rd2, rb2, ri2, z2, a2⟩; rw [ha2] at h
+  cases hc1 : pairCand? dMem1 with | none => rw [hc1] at h; exact opt_none_ne_some h | some c1 =>
+  rw [hc1] at h
+  cases hc2 : pairCand? dMem2 with | none => rw [hc2] at h; exact opt_none_ne_some h | some c2 =>
+  rw [hc2] at h; obtain ⟨hcond, h⟩ := ite_opt_eq_some h
   have hpre : ∀ d ∈ preRev.reverse, (∃ i, d = .instr i) ∧ isPairMidDir d = true := fun d hd => by
     simp only [Bool.and_eq_true] at hcond
     have hm := List.all_eq_true.mp hcond.1.1.1.2 d hd
@@ -1959,32 +2122,50 @@ private theorem pairDupAddIdx_props {orig out : List Directive}
     rcases hd with rfl | hp | rfl | rfl | rfl <;>
       first | exact hpa1 | exact hpre d hp | exact ⟨hpc1.1, hpc1.2.1⟩ |
         exact hpa2 | exact ⟨hpc2.1, hpc2.2.1⟩
-  have hlast : ∀ (hne : dAdd1 :: rest ≠ []), isPairMemDir ((dAdd1 :: rest).getLast hne) = true :=
-    fun hne => by
-      have hr : (dAdd1 :: rest).reverse = dMem2 :: (dAdd2 :: dMem1 :: preRev ++ [dAdd1]) := by
-        simp [List.reverse_cons, hrev]
-      rw [getLast_of_reverse_cons hr hne]; exact hpc2.2.2
-  have finish : ∀ tail, 1 ≤ tail.length → (∀ d ∈ tail, ∃ i, d = .instr i) →
-      out = dAdd1 :: (preRev.reverse ++ tail) → BlockProps (dAdd1 :: rest) out := by
-    rintro tail _ hti rfl; refine ⟨by omega, by simp, horig, fun d hd => ?_, hlast⟩
-    exact (List.mem_cons.mp hd).elim (· ▸ hpa1.1)
-      (fun h1 => (List.mem_append.mp h1).elim (fun hp => (hpre d hp).1) (hti d))
-  cases c1 <;> cases c2 <;> try (dsimp only at h; simp at h; done)
-  all_goals
-    dsimp only at h; split at h <;> try (cases h; done)
-    split at h <;> try (cases h; done)
-    rename_i dp hps; have hdp := (pairStep_isInstr hps).2.2
-    repeat' (first
-      | (split at h <;> first
-        | (simp only [Option.some.injEq] at h; exact finish _ (by simp) (fun d hd => by
-            simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
-            rcases hd with rfl | rfl <;> first | exact hdp | exact ⟨_, rfl⟩) h.symm) | skip)
-      | (simp only [Option.some.injEq] at h; exact finish _ (by simp) (fun d hd => by
-          simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
-          rcases hd with rfl | rfl <;> first | exact hdp | exact ⟨_, rfl⟩) h.symm)
-      | (cases h; done))
+  have hlast : ∀ (hne : dAdd1 :: rest ≠ []),
+      isPairMemDir ((dAdd1 :: rest).getLast hne) = true := fun hne => by
+    have hr : (dAdd1 :: rest).reverse = dMem2 :: (dAdd2 :: dMem1 :: preRev ++ [dAdd1]) := by
+      simp [List.reverse_cons, hrev]
+    rw [getLast_of_reverse_cons hr hne]; exact hpc2.2.2
+  have finish1 : ∀ {dp}, (∃ i, dp = .instr i) → out = dAdd1 :: (preRev.reverse ++ [dp]) →
+      BlockProps (dAdd1 :: rest) out := fun {dp} hdp ho => by
+    subst ho; refine ⟨by omega, by simp, horig, fun d hd => ?_, hlast⟩
+    rcases List.mem_cons.mp hd with rfl | h1; · exact hpa1.1
+    rcases List.mem_append.mp h1 with hp | h2; · exact (hpre d hp).1
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at h2; subst h2; exact hdp
+  have finish2 : ∀ {x y}, (∃ i, x = .instr i) → (∃ i, y = .instr i) →
+      out = dAdd1 :: (preRev.reverse ++ [x, y]) → BlockProps (dAdd1 :: rest) out :=
+    fun {x y} hx hy ho => by
+      subst ho; refine ⟨by omega, by simp, horig, fun d hd => ?_, hlast⟩
+      rcases List.mem_cons.mp hd with rfl | h1; · exact hpa1.1
+      rcases List.mem_append.mp h1 with hp | h2; · exact (hpre d hp).1
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at h2
+      rcases h2 with rfl | rfl <;> assumption
+  obtain ⟨_, h⟩ := ite_opt_eq_some h
+  cases hps : pairStep? dMem1 (rebaseCandDir (.low (.reg rd1) .W64) c2) with
+  | none => rw [hps] at h; exact opt_none_ne_some h
+  | some dp =>
+    rw [hps] at h; have hdp := (pairStep_isInstr hps).2.2
+    have hmov : ∃ i, mkMov64 rd2 rd1 = .instr i := ⟨_, rfl⟩
+    cases c1 with
+    | store =>
+      cases c2 with
+      | load => exact opt_none_ne_some h
+      | store =>
+        rcases ite_elim_eq h with ⟨_, h⟩ | ⟨_, h⟩
+        · exact finish2 hdp hmov (Option.some.inj h).symm
+        · exact finish2 hmov hdp (ite_some_eq h).2.symm
+    | load =>
+      cases c2 with
+      | store => exact opt_none_ne_some h
+      | load =>
+        rcases ite_elim_eq h with ⟨_, h⟩ | ⟨_, h⟩
+        · exact finish1 hdp (Option.some.inj h).symm
+        · rcases ite_elim_eq h with ⟨_, h⟩ | ⟨_, h⟩
+          · exact finish2 hdp hmov (Option.some.inj h).symm
+          · exact finish2 hmov hdp (ite_some_eq h).2.symm
 
-theorem splitClusterMid_append (xb : XReg) (anchor : Int64) (ds : List Directive) :
+public theorem splitClusterMid_append (xb : XReg) (anchor : Int64) (ds : List Directive) :
     (splitClusterMid xb anchor ds).1 ++ (splitClusterMid xb anchor ds).2 = ds ∧
     (∀ d ∈ (splitClusterMid xb anchor ds).1, validAnchorElem xb anchor d = true) := by
   dsimp only [splitClusterMid]
@@ -1992,35 +2173,43 @@ theorem splitClusterMid_append (xb : XReg) (anchor : Int64) (ds : List Directive
       let p := splitClusterMid.takeValid xb anchor l acc
       p.1 ++ p.2 = acc.reverse ++ l ∧ ∀ d ∈ p.1, validAnchorElem xb anchor d = true := fun l => by
     induction l with
-    | nil => intro _ ha; exact ⟨by simp [splitClusterMid.takeValid],
-        fun d hd => ha d (List.mem_reverse.mp hd)⟩
-    | cons d _ ih =>
-      intro acc ha; dsimp only [splitClusterMid.takeValid]; split
-      · rename_i hvd; simpa [List.reverse_cons, List.append_assoc] using ih (d :: acc)
+    | nil =>
+      intro acc ha; dsimp only [splitClusterMid.takeValid]
+      exact ⟨rfl, fun d hd => ha d (List.mem_reverse.mp hd)⟩
+    | cons d rest ih =>
+      intro acc ha; dsimp only [splitClusterMid.takeValid]
+      by_cases hvd : validAnchorElem xb anchor d = true
+      · rw [ite_eq_left hvd]; simpa [List.reverse_cons, List.append_assoc] using ih (d :: acc)
           fun x hx => (List.mem_cons.mp hx).elim (· ▸ hvd) (ha x)
-      · exact ⟨rfl, fun x hx => ha x (List.mem_reverse.mp hx)⟩
-  have htv := h1 ds [] (fun _ h => by simp at h)
+      · rw [ite_eq_right hvd]; exact ⟨rfl, fun x hx => ha x (List.mem_reverse.mp hx)⟩
+  have htv := h1 ds [] (fun _ h => False.elim (List.not_mem_nil h))
   dsimp only at htv; simp only [List.reverse_nil, List.nil_append] at htv
   generalize splitClusterMid.takeValid xb anchor ds [] = tv at htv ⊢; rcases tv with ⟨cand, rest⟩
   have h2 : ∀ rev midAcc, (∀ d ∈ rev, validAnchorElem xb anchor d = true) →
       let q := splitClusterMid.trimRev rev midAcc
       q.1 ++ q.2 = rev.reverse ++ midAcc ∧ ∀ d ∈ q.1, validAnchorElem xb anchor d = true := by
     intro rev; induction rev with
-    | nil => intro _ _; simp [splitClusterMid.trimRev]
-    | cons d _ ih =>
-      intro midAcc hrv; dsimp only [splitClusterMid.trimRev]; split
-      · exact ⟨by simp [List.reverse_cons], fun x hx => hrv x (List.mem_reverse.mp hx)⟩
-      · simpa [List.reverse_cons, List.append_assoc] using
+    | nil =>
+      intro midAcc _; dsimp only [splitClusterMid.trimRev]
+      exact ⟨by rw [List.reverse_nil], fun _ h => False.elim (List.not_mem_nil h)⟩
+    | cons d revRest ih =>
+      intro midAcc hrv; dsimp only [splitClusterMid.trimRev]
+      by_cases hpc : (pairCand? d).isSome = true
+      · rw [ite_eq_left hpc]
+        exact ⟨by simp [List.reverse_cons], fun x hx => hrv x (List.mem_reverse.mp hx)⟩
+      · rw [ite_eq_right hpc]; simpa [List.reverse_cons, List.append_assoc] using
           ih (d :: midAcc) (fun x hx => hrv x (List.mem_cons_of_mem _ hx))
   have htr := h2 cand.reverse [] (fun d hd => htv.2 d (List.mem_reverse.mp hd))
   dsimp only at htr; simp only [List.reverse_reverse, List.append_nil] at htr
   generalize splitClusterMid.trimRev cand.reverse [] = tr at htr ⊢; rcases tr with ⟨cl, trail⟩
+  dsimp only at htv htr ⊢
   exact ⟨by rw [← List.append_assoc, htr.1, htv.1], htr.2⟩
 
 private theorem validAnchorSelfElem_props {xb : XReg} {anchor : Int64} {d : Directive}
     (h : validAnchorSelfElem xb anchor d = true) :
     (∃ i, d = .instr i) ∧ isPairMidDir d = true :=
-  pureMid_of_cases fun ha hc _ _ => by simp [validAnchorSelfElem, ha, hc] at h
+  pureMid_of_cases fun ha hc _ _ => by
+    delta validAnchorSelfElem at h; rw [hc, ha] at h; exact bool_false_ne_true h
 
 private theorem shift_pairLocal2_isInstr (ra xb : XReg) (anchor : Int64) (ds : List Directive)
     (hi : ∀ d ∈ ds, (∃ i, d = .instr i) ∧ isPairMidDir d = true) :
@@ -2030,34 +2219,52 @@ private theorem shift_pairLocal2_isInstr (ra xb : XReg) (anchor : Int64) (ds : L
 
 private theorem pairAnchorSelf_props {orig out : List Directive}
     (h : pairAnchorSelf? orig = some out) : BlockProps orig out := by
-  dsimp only [pairAnchorSelf?] at h; split at h <;> try (cases h; done)
-  rcases orig with _ | ⟨d0, tail⟩; · simp_all
-  cases hrev : (d0 :: tail).reverse with | nil => simp at hrev | cons dLast initRev =>
-  have horig_eq : d0 :: tail = initRev.reverse ++ [dLast] := by
-    simpa [List.reverse_cons] using congrArg List.reverse hrev
-  simp only [hrev] at h
-  cases hc0 : oobCandBaseOff? d0 with | none => simp [hc0] at h | some _ =>
-  cases hcL : pairCand? dLast with | none => simp [hc0, hcL] at h | some cL =>
-  cases cL with | store _ _ _ _ => simp [hc0, hcL] at h | load _ dst b _ =>
-  rcases dst with ⟨rL, _⟩; rcases b with ⟨xb1, _⟩
-  cases rL <;> cases xb1 <;> try (simp [hc0, hcL] at h; done)
-  rename_i ra xb; simp only [hc0, hcL] at h; split at h <;> try (cases h; done)
-  cases ha : clusterAnchorOff? xb (d0 :: tail) with | none => simp [ha] at h | some _ =>
-  simp only [ha] at h; split at h <;> try (cases h; done)
-  rename_i hok; simp only [Bool.and_eq_true] at hok; split at h <;> try (cases h; done)
-  simp only [Option.some.injEq] at h; subst h; have hpL := pairCand_props hcL
-  have hinit : ∀ d ∈ initRev.reverse, (∃ i, d = .instr i) ∧ isPairMidDir d = true := fun d hd => by
-    have h2 := hok.2; dsimp only [pairAnchorSelfInitOk] at h2; split at h2
-    · exact validAnchorSelfElem_props (List.all_eq_true.mp h2 d hd)
-    · have hm := List.all_eq_true.mp h2 d hd; simp only [Bool.and_eq_true] at hm
-      exact validAnchorElem_props hm.1
-  have horig : ∀ d ∈ d0 :: tail, (∃ i, d = .instr i) ∧ isPairMidDir d = true := fun d hd => by
-    rw [horig_eq] at hd
-    simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hd
-    exact hd.elim (hinit d) (· ▸ ⟨hpL.1, hpL.2.1⟩)
-  refine ⟨by omega, by simp, horig, fun d hd =>
-    (List.mem_cons.mp hd).elim (· ▸ ⟨_, rfl⟩) (shift_pairLocal2_isInstr ra xb _ _ horig d),
-    fun hne => by rw [getLast_of_reverse_cons hrev hne]; exact hpL.2.2⟩
+  rcases orig with _ | ⟨d0, tail⟩; · exact opt_none_ne_some h
+  dsimp only [pairAnchorSelf?] at h; obtain ⟨hlen, h⟩ := ite_opt_eq_some h
+  cases hrev : (d0 :: tail).reverse with
+  | nil =>
+    have : ([] : List Directive).length = 0 := rfl
+    rw [← hrev, List.length_reverse] at this; exact nomatch this
+  | cons dLast initRev =>
+    have horig_eq : d0 :: tail = initRev.reverse ++ [dLast] := by
+      simpa [List.reverse_cons] using congrArg List.reverse hrev
+    rw [hrev] at h; dsimp only at h
+    cases hc0 : oobCandBaseOff? d0 with
+    | none => rw [hc0] at h; exact opt_none_ne_some h
+    | some p0 =>
+      rcases p0 with ⟨xb0, _⟩; rw [hc0] at h
+      cases hcL : pairCand? dLast with
+      | none => rw [hcL] at h; exact opt_none_ne_some h
+      | some cL =>
+        rw [hcL] at h
+        cases cL with
+        | store => exact opt_none_ne_some h
+        | load wLast dst b oLast =>
+          rcases dst with ⟨rL⟩; rcases b with ⟨xb1⟩
+          cases rL <;> cases xb1 <;> try exact opt_none_ne_some h
+          rename_i ra xb; obtain ⟨_, h⟩ := ite_opt_eq_some h
+          cases ha : clusterAnchorOff? xb (d0 :: tail) with
+          | none => rw [ha] at h; exact opt_none_ne_some h
+          | some anchor =>
+            rw [ha] at h; obtain ⟨hok, h⟩ := ite_opt_eq_some h
+            simp only [Bool.and_eq_true] at hok; obtain ⟨_, rfl⟩ := ite_some_eq h
+            have hpL := pairCand_props hcL
+            have hinit : ∀ d ∈ initRev.reverse, (∃ i, d = .instr i) ∧ isPairMidDir d = true :=
+              fun d hd => by
+                have h2 := hok.2; dsimp only [pairAnchorSelfInitOk] at h2
+                rcases ite_elim_eq h2 with ⟨_, h2⟩ | ⟨_, h2⟩
+                · exact validAnchorSelfElem_props (List.all_eq_true.mp h2 d hd)
+                · have hm := List.all_eq_true.mp h2 d hd; simp only [Bool.and_eq_true] at hm
+                  exact validAnchorElem_props hm.1
+            have horig : ∀ d ∈ d0 :: tail, (∃ i, d = .instr i) ∧ isPairMidDir d = true :=
+              fun d hd => by
+                rw [horig_eq] at hd
+                simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hd
+                exact hd.elim (hinit d) (· ▸ ⟨hpL.1, hpL.2.1⟩)
+            refine ⟨by omega, by simp, horig, fun d hd =>
+              (List.mem_cons.mp hd).elim (· ▸ ⟨_, rfl⟩)
+                (shift_pairLocal2_isInstr ra xb _ _ horig d),
+              fun hne => by rw [getLast_of_reverse_cons hrev hne]; exact hpL.2.2⟩
 
 private theorem pairAnchorKilledAux_props {pref : List Directive} {killDir : Directive}
     {tail out : List Directive} (h : pairAnchorKilledAux? pref killDir tail = some out)
@@ -2065,136 +2272,222 @@ private theorem pairAnchorKilledAux_props {pref : List Directive} {killDir : Dir
     (∀ d ∈ pref, (∃ i, d = .instr i) ∧ isPairMidDir d = true) ∧
     (∃ i, killDir = .instr i) ∧ isPairMidDir killDir = true ∧
     1 ≤ out.length ∧ (∀ d ∈ out, ∃ i, d = .instr i) := by
+  rcases pref with _ | ⟨d0, rest⟩; · exact opt_none_ne_some h
   dsimp only [pairAnchorKilledAux?] at h
-  rcases pref with _ | ⟨d0, rest⟩; · simp at h
-  cases hoob : oobCandBaseOff? d0 with | none => simp [hoob] at h | some p0 =>
-  rcases p0 with ⟨xb, o0⟩; simp only [hoob] at h
-  split at h
-  · cases h
-  rename_i _ anchor ha; have hsp := splitClusterMid_append xb anchor (d0 :: rest)
-  generalize splitClusterMid xb anchor (d0 :: rest) = cm at h hsp
-  rcases cm with ⟨cl, mid⟩; dsimp only at h
-  split at h
-  · split at h
-    · cases h
-    rename_i _ ra hf; have hpred := List.find?_some hf; simp only [Bool.and_eq_true] at hpred
-    have hkill := dirKillsReg_props hpred.1.1.2
-    have hmid : ∀ d ∈ mid, (∃ i, d = .instr i) ∧ isPairMidDir d = true :=
-      fun d hd => dirNoReadReg_props (List.all_eq_true.mp hpred.2 d hd)
-    have hcl : ∀ d ∈ cl, (∃ i, d = .instr i) ∧ isPairMidDir d = true :=
-      fun d hd => validAnchorElem_props (hsp.2 d hd)
-    have hpref : ∀ d ∈ d0 :: rest, (∃ i, d = .instr i) ∧ isPairMidDir d = true := fun d hd => by
-      rw [← hsp.1] at hd; exact (List.mem_append.mp hd).elim (hcl d) (hmid d)
-    split at h
-    · simp only [Option.some.injEq] at h; subst h
-      refine ⟨hpref, hkill.1, hkill.2, by simp, fun d hd => ?_⟩
-      rcases List.mem_cons.mp hd with rfl | hr; · exact ⟨_, rfl⟩
-      simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hr
-      rcases hr with ((hp | hm) | rfl) | ht <;> first
-        | exact shift_pairLocal2_isInstr ra xb anchor cl hcl d hp
-        | exact (hmid d hm).1 | exact hkill.1 | exact htail d ht
-    · cases h
-  · cases h
+  cases hoob : oobCandBaseOff? d0 with
+  | none => rw [hoob] at h; exact opt_none_ne_some h
+  | some p0 =>
+    rcases p0 with ⟨xb, o0⟩; rw [hoob] at h; dsimp only at h
+    cases ha : clusterAnchorOff? xb ((d0 :: rest).takeWhile fun d =>
+        match pairCand? d with
+        | some (.store _ _ b o) | some (.load _ _ b o) =>
+          decide (b = .low (.reg xb) .W64) &&
+          decide (o0.toInt - 252 ≤ o.toInt ∧ o.toInt ≤ o0.toInt + 504)
+        | none => (aluRW? d).isSome) with
+    | none => rw [ha] at h; exact opt_none_ne_some h
+    | some anchor =>
+      rw [ha] at h; dsimp only at h
+      have hsp := splitClusterMid_append xb anchor (d0 :: rest)
+      generalize splitClusterMid xb anchor (d0 :: rest) = cm at h hsp
+      rcases cm with ⟨cl, mid⟩; dsimp only at h; obtain ⟨_, h⟩ := ite_opt_eq_some h
+      cases hf : anchorKillCands.find? (fun ra =>
+          ra != xb && dirKillsReg killDir ra && cl.all (dirNoTouchReg · ra) &&
+          mid.all (dirNoReadReg · ra)) with
+      | none => rw [hf] at h; exact opt_none_ne_some h
+      | some ra =>
+        rw [hf] at h; dsimp only at h
+        have hpred := List.find?_some hf; simp only [Bool.and_eq_true] at hpred
+        have hkill := dirKillsReg_props hpred.1.1.2
+        have hmid : ∀ d ∈ mid, (∃ i, d = .instr i) ∧ isPairMidDir d = true :=
+          fun d hd => dirNoReadReg_props (List.all_eq_true.mp hpred.2 d hd)
+        have hcl : ∀ d ∈ cl, (∃ i, d = .instr i) ∧ isPairMidDir d = true :=
+          fun d hd => validAnchorElem_props (hsp.2 d hd)
+        have hpref : ∀ d ∈ d0 :: rest, (∃ i, d = .instr i) ∧ isPairMidDir d = true :=
+          fun d hd => by rw [← hsp.1] at hd; exact (List.mem_append.mp hd).elim (hcl d) (hmid d)
+        obtain ⟨_, rfl⟩ := ite_some_eq h
+        refine ⟨hpref, hkill.1, hkill.2, by simp, fun d hd => ?_⟩
+        rcases List.mem_cons.mp hd with rfl | hr; · exact ⟨_, rfl⟩
+        simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hr
+        rcases hr with ((hp | hm) | rfl) | ht <;> first
+          | exact shift_pairLocal2_isInstr ra xb anchor cl hcl d hp
+          | exact (hmid d hm).1 | exact hkill.1 | exact htail d ht
 
 private theorem pairAnchorKilled_props {orig out : List Directive}
     (h : pairAnchorKilled? orig = some out) : BlockProps orig out := by
-  dsimp only [pairAnchorKilled?] at h; split at h <;> try (cases h; done)
-  cases hrev : orig.reverse with | nil => simp [hrev] at h | cons dLast pref1Rev =>
-  have horig1 : orig = pref1Rev.reverse ++ [dLast] := by
-    simpa [List.reverse_cons] using congrArg List.reverse hrev
-  simp only [hrev] at h; split at h <;> try (cases h; done)
-  rename_i hpc; cases hcL : pairCand? dLast with | none => simp [hcL] at hpc | some _ =>
-  have hpL := pairCand_props hcL; split at h
-  · rename_i hprev; simp only [Option.some.injEq] at h; subst h
-    rcases pref1Rev with _ | ⟨dKill, pref2Rev⟩; · simp at hprev
-    obtain ⟨hpr, hki, hkm, hlo, hout⟩ :=
-      pairAnchorKilledAux_props hprev (fun d hd => by simp at hd; subst hd; exact hpL.1)
-    have horig2 : orig = pref2Rev.reverse ++ [dKill, dLast] := by
-      simpa [List.reverse_cons, List.append_assoc] using horig1
-    refine ⟨by omega, hlo, fun d hd => ?_, hout, fun hne => by
-      rw [getLast_of_reverse_cons hrev hne]; exact hpL.2.2⟩
-    rw [horig2] at hd; simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hd
-    rcases hd with h2 | rfl | rfl <;>
-      first | exact hpr d h2 | exact ⟨hki, hkm⟩ | exact ⟨hpL.1, hpL.2.1⟩
-  · obtain ⟨hpr, _, _, hlo, hout⟩ := pairAnchorKilledAux_props h (fun _ hx => by simp at hx)
-    refine ⟨by omega, hlo, fun d hd => ?_, hout, fun hne => by
-      rw [getLast_of_reverse_cons hrev hne]; exact hpL.2.2⟩
-    rw [horig1] at hd; simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hd
-    exact hd.elim (hpr d) (· ▸ ⟨hpL.1, hpL.2.1⟩)
+  dsimp only [pairAnchorKilled?] at h; obtain ⟨hlen, h⟩ := ite_opt_eq_some h
+  cases hrev : orig.reverse with
+  | nil => rw [hrev] at h; exact opt_none_ne_some h
+  | cons dLast pref1Rev =>
+    have horig1 : orig = pref1Rev.reverse ++ [dLast] := by
+      simpa [List.reverse_cons] using congrArg List.reverse hrev
+    rw [hrev] at h; dsimp only at h; obtain ⟨hpc, h⟩ := ite_opt_eq_some h
+    obtain ⟨cL, hcL⟩ := Option.isSome_iff_exists.mp hpc; have hpL := pairCand_props hcL
+    have tail1 : ∀ {pr}, pairAnchorKilledAux? pr dLast [] = some out →
+        (∀ x ∈ pr, (∃ i, x = .instr i) ∧ isPairMidDir x = true) ∧
+          1 ≤ out.length ∧ ∀ d ∈ out, ∃ i, d = .instr i := fun ha =>
+      let ⟨hpr, _, _, hlo, hout⟩ :=
+        pairAnchorKilledAux_props ha (fun _ hx => False.elim (List.not_mem_nil hx))
+      ⟨hpr, hlo, hout⟩
+    cases pref1Rev with
+    | nil =>
+      dsimp only at h; obtain ⟨hpr, hlo, hout⟩ := tail1 h
+      refine ⟨by omega, hlo, fun d hd => ?_, hout,
+        fun hne => by rw [getLast_of_reverse_cons hrev hne]; exact hpL.2.2⟩
+      rw [horig1] at hd
+      simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hd
+      exact hd.elim (hpr d) (· ▸ ⟨hpL.1, hpL.2.1⟩)
+    | cons dKill pref2Rev =>
+      dsimp only at h
+      cases hprev : pairAnchorKilledAux? pref2Rev.reverse dKill [dLast] with
+      | some _ =>
+        rw [hprev] at h; dsimp only at h; cases Option.some.inj h
+        obtain ⟨hpr, hki, hkm, hlo, hout⟩ := pairAnchorKilledAux_props hprev fun d hd => by
+          rcases List.mem_cons.mp hd with rfl | h0; · exact hpL.1
+          · exact False.elim (List.not_mem_nil h0)
+        have horig2 : orig = pref2Rev.reverse ++ [dKill, dLast] := by
+          simpa [List.reverse_cons, List.append_assoc] using horig1
+        refine ⟨by omega, hlo, fun d hd => ?_, hout,
+          fun hne => by rw [getLast_of_reverse_cons hrev hne]; exact hpL.2.2⟩
+        rw [horig2] at hd
+        simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hd
+        rcases hd with h2 | rfl | rfl <;>
+          first | exact hpr d h2 | exact ⟨hki, hkm⟩ | exact ⟨hpL.1, hpL.2.1⟩
+      | none =>
+        rw [hprev] at h; dsimp only at h; obtain ⟨hpr, hlo, hout⟩ := tail1 h
+        refine ⟨by omega, hlo, fun d hd => ?_, hout,
+          fun hne => by rw [getLast_of_reverse_cons hrev hne]; exact hpL.2.2⟩
+        rw [horig1] at hd
+        simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hd
+        exact hd.elim (hpr d) (· ▸ ⟨hpL.1, hpL.2.1⟩)
 
 private theorem pairAnchorRev_props {orig out : List Directive}
     (h : pairAnchorRev? orig = some out) : BlockProps orig out := by
-  dsimp only [pairAnchorRev?] at h; split at h <;> try (cases h; done)
-  rcases orig with _ | ⟨d0, tail⟩; · simp_all
-  cases hrev : (d0 :: tail).reverse with | nil => simp at hrev | cons dLast _ =>
-  simp only [hrev] at h
-  cases hbi : oobCandBaseOff? d0 with | none => simp [hbi] at h | some p0 =>
-  cases hcL : pairCand? dLast with | none => simp [hbi, hcL] at h | some _ =>
-  simp only [hbi, hcL] at h
-  cases ha : clusterAnchorOff? p0.1 (d0 :: tail) with | none => simp [ha] at h | some _ =>
-  simp only [ha] at h; split at h <;> try (cases h; done)
-  rename_i hall; split at h <;> try (cases h; done)
-  simp only [Option.some.injEq] at h; subst h; have hpL := pairCand_props hcL
-  have horig : ∀ d ∈ d0 :: tail, (∃ i, d = .instr i) ∧ isPairMidDir d = true :=
-    fun d hd => validAnchorSelfElem_props (List.all_eq_true.mp hall d hd)
-  refine ⟨by omega, by simp, horig, fun d hd => ?_, fun hne => by
-    rw [getLast_of_reverse_cons hrev hne]; exact hpL.2.2⟩
-  rcases List.mem_cons.mp hd with rfl | hr; · exact ⟨_, rfl⟩
-  simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hr
-  exact hr.elim (shift_pairLocal2_isInstr p0.1 p0.1 _ _ horig d) (· ▸ ⟨_, rfl⟩)
+  rcases orig with _ | ⟨d0, tail⟩; · exact opt_none_ne_some h
+  dsimp only [pairAnchorRev?] at h; obtain ⟨hlen, h⟩ := ite_opt_eq_some h
+  cases hrev : (d0 :: tail).reverse with
+  | nil =>
+    have : ([] : List Directive).length = 0 := rfl
+    rw [← hrev, List.length_reverse] at this; exact nomatch this
+  | cons dLast _ =>
+    rw [hrev] at h; dsimp only at h
+    cases hbi : oobCandBaseOff? d0 with
+    | none => rw [hbi] at h; exact opt_none_ne_some h
+    | some p0 =>
+      rcases p0 with ⟨xb, _⟩; rw [hbi] at h
+      cases hcL : pairCand? dLast with | none => rw [hcL] at h; exact opt_none_ne_some h | some _ =>
+      rw [hcL] at h; dsimp only at h
+      cases ha : clusterAnchorOff? xb (d0 :: tail) with
+      | none => rw [ha] at h; exact opt_none_ne_some h
+      | some anchor =>
+        rw [ha] at h; dsimp only at h
+        obtain ⟨hall, h⟩ := ite_opt_eq_some h; obtain ⟨_, rfl⟩ := ite_some_eq h
+        have hpL := pairCand_props hcL
+        have horig : ∀ d ∈ d0 :: tail, (∃ i, d = .instr i) ∧ isPairMidDir d = true :=
+          fun d hd => validAnchorSelfElem_props (List.all_eq_true.mp hall d hd)
+        refine ⟨by omega, by simp, horig, fun d hd => ?_,
+          fun hne => by rw [getLast_of_reverse_cons hrev hne]; exact hpL.2.2⟩
+        rcases List.mem_cons.mp hd with rfl | hr; · exact ⟨_, rfl⟩
+        simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hr
+        exact hr.elim (shift_pairLocal2_isInstr xb xb _ _ horig d) (· ▸ ⟨_, rfl⟩)
+
+private theorem ubfmReg_eq {d : Directive} {w : RegWidth} {rd rn : XReg} {immr imms : Nat}
+    (h : ubfmReg? d = some (w, rd, rn, immr, imms)) :
+    d = .instr ⟨w, .UBFM (.low (.reg rd) w) (.low (.reg rn) w) immr imms⟩ := by
+  cases d with
+  | instr ins =>
+    rcases ins with ⟨_, op⟩; induction op with
+    | @UBFM w0 dst src immr0 imms0 =>
+      rcases dst with ⟨rd0⟩; rcases src with ⟨rn0⟩
+      cases rd0 <;> cases rn0 <;> first | exact opt_none_ne_some h | (cases Option.some.inj h; rfl)
+    | _ => exact opt_none_ne_some h
+  | _ => exact opt_none_ne_some h
+
+private theorem addImmShiftReg_eq {d : Directive} {w : RegWidth} {rd rn : XReg}
+    {imv : Int64} {sh : ImmShift}
+    (h : addImmShiftReg? d = some (w, rd, rn, imv, sh)) :
+    d = .instr ⟨w, .ADD_e (.low (.reg rd) w) (.low (.reg rn) w)
+      (.imm { imm := .int64 imv, shift := sh })⟩ := by
+  cases d with
+  | instr ins =>
+    rcases ins with ⟨_, op⟩; induction op with
+    | @ADD_e w0 dst src rhs =>
+      rcases dst with ⟨rd0⟩; rcases src with ⟨rn0⟩
+      cases rd0 <;> cases rn0 <;> cases rhs <;> try exact opt_none_ne_some h
+      rename_i im; rcases im with ⟨ce, sh0⟩
+      cases ce <;> first | exact opt_none_ne_some h | (cases Option.some.inj h; rfl)
+    | _ => exact opt_none_ne_some h
+  | _ => exact opt_none_ne_some h
+
+/-- Structural characterization of `pairDupUbfmAdd? orig = some out`. -/
+public inductive DupUbfmAddSpec : List Directive → List Directive → Prop where
+  | mk (w : RegWidth) (rd1 rn1 rd2 : XReg) (immr imms : Nat) (imv : Int64) (sh : ImmShift)
+      (dMid d5 : Directive) (hne : rd1 ≠ rn1)
+      (hmid1 : dirNoWriteReg dMid rd1 = true) (hmid2 : dirNoWriteReg dMid rn1 = true)
+      (hd5 : isPurePairMem d5 = true) :
+      DupUbfmAddSpec
+        [.instr ⟨w, .UBFM (.low (.reg rd1) w) (.low (.reg rn1) w) immr imms⟩, dMid,
+         .instr ⟨w, .UBFM (.low (.reg rd2) w) (.low (.reg rn1) w) immr imms⟩,
+         .instr ⟨w, .ADD_e (.low (.reg rd2) w) (.low (.reg rd2) w)
+           (.imm { imm := .int64 imv, shift := sh })⟩, d5]
+        [.instr ⟨w, .UBFM (.low (.reg rd1) w) (.low (.reg rn1) w) immr imms⟩, dMid,
+         .instr ⟨w, .ADD_e (.low (.reg rd2) w) (.low (.reg rd1) w)
+           (.imm { imm := .int64 imv, shift := sh })⟩, d5]
+
+public theorem pairDupUbfmAdd_spec {orig out : List Directive}
+    (h : pairDupUbfmAdd? orig = some out) : DupUbfmAddSpec orig out := by
+  rcases orig with _ | ⟨d1, _ | ⟨dMid, _ | ⟨d3, _ | ⟨d4, _ | ⟨d5, _ | _⟩⟩⟩⟩⟩ <;>
+    try exact opt_none_ne_some h
+  dsimp only [pairDupUbfmAdd?] at h
+  cases hu1 : ubfmReg? d1 with | none => rw [hu1] at h; exact opt_none_ne_some h | some p1 =>
+  rcases p1 with ⟨w1, rd1, rn1, immr1, imms1⟩; rw [hu1] at h
+  cases hu3 : ubfmReg? d3 with | none => rw [hu3] at h; exact opt_none_ne_some h | some p3 =>
+  rcases p3 with ⟨w3, rd2, rn3, immr3, imms3⟩; rw [hu3] at h
+  cases ha4 : addImmShiftReg? d4 with | none => rw [ha4] at h; exact opt_none_ne_some h | some p4 =>
+  rcases p4 with ⟨w4, rd4, rn4, imv, sh⟩; rw [ha4] at h
+  obtain ⟨⟨hw3, hw4, hrn3, hne, himr, hims, hrd4, hrn4, hmid1, hmid2, hd5⟩, rfl⟩ := ite_some_eq h
+  subst hw3 hw4 hrn3 himr hims; cases hrd4; cases hrn4
+  rw [ubfmReg_eq hu1, ubfmReg_eq hu3, addImmShiftReg_eq ha4]
+  exact .mk w1 rd1 rn1 rd2 immr1 imms1 imv sh dMid d5 hne hmid1 hmid2 hd5
+
+private theorem isPurePairMem_props {d : Directive} (h : isPurePairMem d = true) :
+    (∃ i, d = .instr i) ∧ isPairMidDir d = true ∧ isPairMemDir d = true := by
+  cases d with
+  | instr ins =>
+    rcases ins with ⟨_, op⟩; induction op with
+    | STR _ _ => exact ⟨⟨_, rfl⟩, rfl, rfl⟩
+    | LDR _ src =>
+      cases src with | lit _ => exact bool_false_ne_true h | addr _ => exact ⟨⟨_, rfl⟩, rfl, rfl⟩
+    | _ => exact bool_false_ne_true h
+  | _ => exact bool_false_ne_true h
 
 private theorem pairDupUbfmAdd_props {orig out : List Directive}
     (h : pairDupUbfmAdd? orig = some out) : BlockProps orig out := by
-  unfold pairDupUbfmAdd? at h
-  split at h <;> try (cases h; done)
-  rename_i w1 rd1 rn1 immr1 imms1 dMid w3 rd2 rn3 immr3 imms3 w4 rd4 rn4 imv sh d5
-  split at h <;> try (cases h; done)
-  rename_i hc; cases h
-  have hmid := dirNoWriteReg_props hc.2.2.2.2.2.2.2.2.1
-  have hd5 : (∃ i, d5 = .instr i) ∧ isPairMidDir d5 = true ∧ isPairMemDir d5 = true := by
-    have hp := hc.2.2.2.2.2.2.2.2.2.2
-    cases d5 with
-    | instr i5 =>
-      rcases i5 with ⟨w5, op5⟩
-      cases w5 <;> cases op5 with
-      | STR _ _ => exact ⟨⟨_, rfl⟩, rfl, rfl⟩
-      | LDR _ src5 =>
-        cases src5 with
-        | lit _ => cases hp
-        | addr _ => exact ⟨⟨_, rfl⟩, rfl, rfl⟩
-      | _ => cases hp
-    | _ => cases hp
+  cases pairDupUbfmAdd_spec h with | mk _ _ _ _ _ _ _ _ dMid d5 _ hmid1 _ hp =>
+  have hmid := dirNoWriteReg_props hmid1; have hd5 := isPurePairMem_props hp
   refine ⟨by simp, by simp, fun d hd => ?_, fun d hd => ?_, fun _ => hd5.2.2⟩
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
-    rcases hd with rfl | rfl | rfl | rfl | rfl
-    · exact ⟨⟨_, rfl⟩, rfl⟩
-    · exact hmid
-    · exact ⟨⟨_, rfl⟩, rfl⟩
-    · exact ⟨⟨_, rfl⟩, rfl⟩
-    · exact ⟨hd5.1, hd5.2.1⟩
+    rcases hd with rfl | rfl | rfl | rfl | rfl <;>
+      first | exact ⟨⟨_, rfl⟩, rfl⟩ | exact hmid | exact ⟨hd5.1, hd5.2.1⟩
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
-    rcases hd with rfl | rfl | rfl | rfl
-    · exact ⟨_, rfl⟩
-    · exact hmid.1
-    · exact ⟨_, rfl⟩
-    · exact hd5.1
+    rcases hd with rfl | rfl | rfl | rfl <;>
+      first | exact ⟨_, rfl⟩ | exact hmid.1 | exact hd5.1
 
-theorem pairBlock_props {orig out : List Directive} (h : pairBlock? orig = some out) :
+public theorem pairBlock_props {orig out : List Directive} (h : pairBlock? orig = some out) :
     2 ≤ orig.length ∧ 1 ≤ out.length ∧
     (∀ d ∈ orig, (∃ i, d = .instr i) ∧ isPairMidDir d = true) ∧
     (∀ d ∈ out, ∃ i, d = .instr i) ∧
     (∀ (hne : orig ≠ []), isPairMemDir (orig.getLast hne) = true) := by
-  dsimp only [pairBlock?, pairAnchorCluster?] at h
+  delta pairBlock? pairAnchorCluster? at h
   cases h1 : pairAnchorSelf? orig with
-  | some _ => simp [h1] at h; subst h; exact pairAnchorSelf_props h1
-  | none => cases h2 : pairAnchorKilled? orig with
-    | some _ => simp [h1, h2] at h; subst h; exact pairAnchorKilled_props h2
-    | none => cases h3 : pairAnchorRev? orig with
-      | some _ => simp [h1, h2, h3] at h; subst h; exact pairAnchorRev_props h3
-      | none => cases h4 : pairDupAddIdx? orig with
-        | some _ => simp [h1, h2, h3, h4] at h; subst h; exact pairDupAddIdx_props h4
-        | none => cases h5 : pairDupUbfmAdd? orig with
-          | some _ => simp [h1, h2, h3, h4, h5] at h; subst h; exact pairDupUbfmAdd_props h5
-          | none => simp [h1, h2, h3, h4, h5] at h; exact pairWindow_props h
+  | some _ => rw [h1] at h; cases Option.some.inj h; exact pairAnchorSelf_props h1
+  | none => rw [h1] at h; cases h2 : pairAnchorKilled? orig with
+    | some _ => rw [h2] at h; cases Option.some.inj h; exact pairAnchorKilled_props h2
+    | none => rw [h2] at h; cases h3 : pairAnchorRev? orig with
+      | some _ => rw [h3] at h; cases Option.some.inj h; exact pairAnchorRev_props h3
+      | none => rw [h3] at h; cases h4 : pairDupAddIdx? orig with
+        | some _ => rw [h4] at h; cases Option.some.inj h; exact pairDupAddIdx_props h4
+        | none => rw [h4] at h; cases h5 : pairDupUbfmAdd? orig with
+          | some _ => rw [h5] at h; cases Option.some.inj h; exact pairDupUbfmAdd_props h5
+          | none => rw [h5] at h; exact pairWindow_props h
 
 end LeanQbe.T.Arm64
