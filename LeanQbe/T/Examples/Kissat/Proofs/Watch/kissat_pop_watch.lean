@@ -132,7 +132,7 @@ public theorem kissat_pop_watch_wp (Γ : Env) :
                 wt_arrLensOk_set
                   (wt_arrLensOk_set (wt_arrLensOk_congr_hdr hcfg hlen)
                     (by rw [expectedArrLen_congr_hdr hcfg .watch_vec]
-                        exact hpk_len.trans (by simpa [expectedArrLen] using hwv_len)))
+                        exact hpk_len.trans hwv_len))
                   (by rw [expectedArrLen_congr_hdr hcfg .watch_stk]; exact hwsL)
               have hout : ∀ idx, idx < off ∨ off + sz ≤ idx →
                   wstkL[idx]? = vs.watch_stk[idx]? := by

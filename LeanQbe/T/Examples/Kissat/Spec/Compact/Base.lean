@@ -141,15 +141,9 @@ theorem trans {h₁ h₂ h₃ : FullHdr}
 
 theorem expectedArrLen_eq {h h' : FullHdr} (hc : CompactCfgCompat h h') (a : ArrayFieldTag) :
     expectedArrLen h' a = expectedArrLen h a := by
-  have hmv := hc.max_vars_eq
-  have hmd := hc.min_depth_eq
-  have hac := hc.arena_cap_eq
-  have hwc := hc.wcap_eq
-  have hdc := hc.delayed_cap_eq
-  have hrc := hc.red_cap_eq
-  have hec := hc.extend_cap_eq
-  have hsc := hc.scratch_cap_eq
-  cases a <;> simp only [expectedArrLen, hmv, hmd, hac, hwc, hdc, hrc, hec, hsc]
+  let h0 : FullHdr := { h' with d := { h'.d with mv := h.d.mv }, bva_cap := h.bva_cap }
+  have hpe : expectedArrLen h0 a = expectedArrLen h' a := by cases a <;> rfl
+  exact hpe.symm.trans (expectedArrLen_congr_hdr hc.cfg_eq a)
 
 theorem ptr_eq {h h' : FullHdr} (hc : CompactCfgCompat h h') (a : ArrayFieldTag) :
     ArrayFieldTag.ptr h' a = ArrayFieldTag.ptr h a := by

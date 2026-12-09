@@ -32,24 +32,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Transitive
 open LeanQbe.T.Examples.Kissat.Proofs.Common
 
-private theorem litMem_eq_unroll (hp : BitVec 64) {h_l h : FullHdr}
-    (heq : h = h_l.set_trail_end h.trail_end) (vs : ArrVals) (R_ctx R : Mem 64 → Prop) :
-    LitMem hp h vs R_ctx R =
-      (Eq (h.toBytes.At hp) ⋆ array (t := i8) h_l.values vs.values ⋆
-        array (t := i32) h_l.flags vs.flags ⋆ array (t := i32) h_l.trail vs.trail ⋆
-        array (t := i32) h_l.watch_vec vs.watch_vec ⋆
-        array (t := i32) h_l.watch_stk vs.watch_stk ⋆
-        ArrSet h_l transLitRestArrs vs ⋆ R_ctx ⋆ R) := by
-  unfold LitMem
-  have h1 : h.values = h_l.values := by rw [heq]; rfl
-  have h2 : h.flags = h_l.flags := by rw [heq]; rfl
-  have h3 : h.trail = h_l.trail := by rw [heq]; rfl
-  have h4 : h.watch_vec = h_l.watch_vec := by rw [heq]; rfl
-  have h5 : h.watch_stk = h_l.watch_stk := by rw [heq]; rfl
-  have hr : ArrSet h transLitRestArrs vs = ArrSet h_l transLitRestArrs vs := by
-    rw [heq]; cases h_l; rfl
-  rw [h1, h2, h3, h4, h5, hr]
-
 private theorem litMem_hdr_swap (hp : BitVec 64) {h_l h : FullHdr}
     (heq : h = h_l.set_trail_end h.trail_end) (vs : ArrVals) (R_ctx R : Mem 64 → Prop) :
     (Eq (h.toBytes.At hp) ⋆ array (t := i8) h.values vs.values ⋆
@@ -62,14 +44,19 @@ private theorem litMem_hdr_swap (hp : BitVec 64) {h_l h : FullHdr}
         array (t := i32) h_l.watch_vec vs.watch_vec ⋆
         array (t := i32) h_l.watch_stk vs.watch_stk ⋆
         ArrSet h_l transLitRestArrs vs ⋆ R_ctx ⋆ R) := by
-  have h1 : h.values = h_l.values := by rw [heq]; rfl
-  have h2 : h.flags = h_l.flags := by rw [heq]; rfl
-  have h3 : h.trail = h_l.trail := by rw [heq]; rfl
-  have h4 : h.watch_vec = h_l.watch_vec := by rw [heq]; rfl
-  have h5 : h.watch_stk = h_l.watch_stk := by rw [heq]; rfl
   have hr : ArrSet h transLitRestArrs vs = ArrSet h_l transLitRestArrs vs := by
     rw [heq]; cases h_l; rfl
-  rw [h1, h2, h3, h4, h5, hr]
+  rw [hr]; rw [heq]; rfl
+
+private theorem litMem_eq_unroll (hp : BitVec 64) {h_l h : FullHdr}
+    (heq : h = h_l.set_trail_end h.trail_end) (vs : ArrVals) (R_ctx R : Mem 64 → Prop) :
+    LitMem hp h vs R_ctx R =
+      (Eq (h.toBytes.At hp) ⋆ array (t := i8) h_l.values vs.values ⋆
+        array (t := i32) h_l.flags vs.flags ⋆ array (t := i32) h_l.trail vs.trail ⋆
+        array (t := i32) h_l.watch_vec vs.watch_vec ⋆
+        array (t := i32) h_l.watch_stk vs.watch_stk ⋆
+        ArrSet h_l transLitRestArrs vs ⋆ R_ctx ⋆ R) :=
+  litMem_hdr_swap hp heq vs R_ctx R
 
 private theorem tr_lit_push_bounds {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h_pre h : FullHdr} {vs0 vs_pre vs : ArrVals} {src saved ot : Nat}
@@ -94,11 +81,8 @@ private theorem tr_lit_push_bounds {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hcv : h.cur_vars = h_pre.cur_vars := by rw [hu.hdr_eq]; rfl
   have hmv : h.max_vars = h_pre.max_vars := by rw [hu.hdr_eq]; rfl
   have hmx : h_pre.cur_vars.toNat ≤ h_pre.max_vars.toNat := hcv ▸ hmv ▸ hu.bounds.cur_vars_le
-  have htrl_l : vs.trail.length = h_pre.max_vars.toNat := by
-    change (vs.get .trail).length = _; rw [hu.lens .trail (by decide)]; simp [expectedArrLen, hmv]
-  have hval_l : vs.values.length = 2 * h_pre.max_vars.toNat := by
-    change (vs.get .values).length = _; rw [hu.lens .values (by decide)]
-    simp [expectedArrLen, hmv]
+  have htrl_l : vs.trail.length = h_pre.max_vars.toNat := hmv ▸ hu.lens .trail (by decide)
+  have hval_l : vs.values.length = 2 * h_pre.max_vars.toNat := hmv ▸ hu.lens .values (by decide)
   have hmv_lt := hmv ▸ hu.bounds.max_vars_lt
   unfold dimacsBound at hmv_lt
   have hte_bv : h.trail_end.toNat < 2 ^ 64 := by omega
@@ -155,11 +139,7 @@ private theorem tr_lit_bfs_watch_end {F0 : CNF Nat} {F_cur : List (List Nat)}
       ∃ nt, TombWatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena vs.watch_stk
         nql woff wsz nt := by
   have ⟨hb, nt, hts⟩ := hu.watch_slice ho hnql
-  have hcv : h.cur_vars = h_pre.cur_vars := by rw [hu.hdr_eq]; rfl
-  have hmv : h.max_vars = h_pre.max_vars := by rw [hu.hdr_eq]; rfl
-  have hvw : vs.watch_vec.length = 4 * h.max_vars.toNat := by
-    change (vs.get .watch_vec).length = _
-    rw [hu.lens .watch_vec (by decide)]; simp [expectedArrLen]
+  have hvw : vs.watch_vec.length = 4 * h.max_vars.toNat := hu.lens .watch_vec (by decide)
   have hmx := hu.bounds.cur_vars_le
   have h2n : 2 * nql < vs.watch_vec.length := by omega
   have h2n1 : 2 * nql + 1 < vs.watch_vec.length := by omega
@@ -457,20 +437,16 @@ private theorem tr_lit_bfs_bin_wp {Γ : Env} {hp : BitVec 64}
           · intro Jbl hJbl
             let other := ww &&& 0x7FFFFFFF#32
             have hot_lt_w : other.toNat < 2 * h_l.cur_vars.toNat := hcv_w ▸ h_ot_lt
+            have hvl_w : vs_w.values.length = 2 * h_w.max_vars.toNat :=
+              hu_w.lens .values (by decide)
             have hot_vlen : other.toNat < vs_w.values.length := by
-              change other.toNat < (vs_w.get .values).length
-              rw [hu_w.lens .values (by decide)]; simp only [expectedArrLen]
-              have := congrArg BitVec.toNat hcv_w
-              have := hu_w.bounds.cur_vars_le; omega
+              have := hu_w.bounds.cur_vars_le; dsimp only [other]; omega
             have hot1_vlen : (other ^^^ 1#32).toNat < vs_w.values.length := by
               rw [tr_bv32_xor1]
               have h_neg := litNeg_lt_two_mul h_ot_lt
-              change _ < (vs_w.get .values).length
-              rw [hu_w.lens .values (by decide)]; simp only [expectedArrLen]
               have := hu_w.bounds.cur_vars_le; dsimp only [other] at h_neg ⊢; omega
-            have htrl_w : vs_w.trail.length = h_l.max_vars.toNat := by
-              change (vs_w.get .trail).length = _
-              rw [hu_w.lens .trail (by decide)]; simp only [expectedArrLen, hmv_w]
+            have htrl_w : vs_w.trail.length = h_l.max_vars.toNat :=
+              hmv_w ▸ hu_w.lens .trail (by decide)
             have h_ot_bv64 : (BitVec.setWidth 64 other).toNat = other.toNat :=
               tr_bv32_setWidth64 other
             have h_not_bv64 : (BitVec.setWidth 64 (other ^^^ 1#32)).toNat =
@@ -619,8 +595,7 @@ public theorem tr_lit_bfs_wp {Γ : Env} {hp : BitVec 64}
         have hcv_b : h_b.cur_vars = h_l.cur_vars := by rw [hu_b.hdr_eq]; rfl
         have hmv_b : h_b.max_vars = h_l.max_vars := by rw [hu_b.hdr_eq]; rfl
         have hqh_trl : qhead_b.toNat < vs_b.trail.length := by
-          change qhead_b.toNat < (vs_b.get .trail).length
-          rw [hu_b.lens .trail (by decide)]; simp only [expectedArrLen]
+          have : vs_b.trail.length = h_b.max_vars.toNat := hu_b.lens .trail (by decide)
           have := hu_b.bounds.trail_end_le; have := hu_b.bounds.cur_vars_le; omega
         have hqh_idx : (qhead_b * 4#64).toNat / 4 = qhead_b.toNat := by
           have := hu_b.bounds.max_vars_lt; unfold dimacsBound at this
@@ -646,9 +621,8 @@ public theorem tr_lit_bfs_wp {Γ : Env} {hp : BitVec 64}
             2 * nql.toNat := by bv_omega
         have hnql1_idx : ((BitVec.setWidth 64 nql <<< (1 : Nat) + 1#64) * 4#64).toNat / 4 =
             2 * nql.toNat + 1 := by bv_omega
-        have hwv_b_len : vs_b.watch_vec.length = 4 * h_b.max_vars.toNat := by
-          change (vs_b.get .watch_vec).length = _
-          rw [hu_b.lens .watch_vec (by decide)]; simp [expectedArrLen]
+        have hwv_b_len : vs_b.watch_vec.length = 4 * h_b.max_vars.toNat :=
+          hu_b.lens .watch_vec (by decide)
         have hld12_eq : ∀ pf, (vs_b.trail[(qhead_b * 4#64).toNat / 4]'pf) ^^^ 1#32 = nql :=
           fun pf => by
             dsimp only [nql]; congr 1
@@ -736,8 +710,8 @@ public theorem tr_lit_bfs_wp {Γ : Env} {hp : BitVec 64}
                     have hwp_lt : wp.toNat < wend := by
                       have hc' := hc; grind (instances := 0)
                     have hwp_wlen : wp.toNat < vs_w.watch_stk.length := by
-                      change wp.toNat < (vs_w.get .watch_stk).length
-                      rw [hu_w.lens .watch_stk (by decide)]; simp only [expectedArrLen]
+                      have : vs_w.watch_stk.length = h_w.wcap.toNat :=
+                        hu_w.lens .watch_stk (by decide)
                       have : h_w.wcap.toNat = h_b.wcap.toNat := by
                         rw [hu_w.hdr_eq, hu_b.hdr_eq]; rfl
                       omega

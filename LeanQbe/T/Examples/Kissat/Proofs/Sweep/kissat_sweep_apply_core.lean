@@ -831,12 +831,9 @@ public theorem kissat_sweep_apply_core_wp (Γ : Env)
                           hout' a (fun hm => ha (assignUnitArrs_sub_sweepApplyCore hm))
                         have hval_p' : h'.values = h.values :=
                           (congrArg FullHdrCfg.values hcfg').symm
-                        have hval_len' : vs'.values.length = 2 * h.max_vars.toNat := by
-                          have h1 : vs'.values.length = expectedArrLen h' .values :=
-                            hlen' .values (by decide)
-                          have hmv' : h'.max_vars = h.max_vars :=
-                            (congrArg FullHdrCfg.max_vars hcfg').symm
-                          simpa [expectedArrLen, hmv'] using h1
+                        have hval_len' : vs'.values.length = 2 * h.max_vars.toNat :=
+                          (hlen' .values (by decide)).trans
+                            (expectedArrLen_congr_hdr hfr'.hdr.cfg .values)
                         have hvs_snd' : SweepValsSound F_cur h.cur_vars.toNat vs'.values := by
                           rw [← hcv']; exact sweepValsSound_of_core hw'.witness hw'.cur_level_zero
                         sym =>

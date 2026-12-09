@@ -262,7 +262,7 @@ private theorem addBinFlagsNb_wp (Γ : Env)
   have hcv_le_fl : h2.cur_vars.toNat ≤ vs2.flags.length := by omega
   rw [arrSet_carve_addBin_mark h2 vs2] at hm2
   simp only [sep_assoc] at hm2
-  simp only [addBinTailExpr, eBinToStop, eBinLet32, eBinCallBool, eBinJnzT, eBinJnzE,
+  dsimp only [addBinTailExpr, eBinToStop, eBinLet32, eBinCallBool, eBinJnzT, eBinJnzE,
     eBinGrpBody0, eBinGrpHead0, binDummyTup, binDummyVal,
     kissat_new_binary_clause_impl_body]
   sym =>
@@ -450,7 +450,7 @@ private theorem addBinPushTail_wp (Γ : Env)
   let wa := (a &&& 0x7FFFFFFF#32) ||| 0x80000000#32
   have hwb_ne : wb ≠ 0xFFFFFFFF#32 := (bv32_tag_bin_props (l := b) (by omega)).1
   have hwa_ne : wa ≠ 0xFFFFFFFF#32 := (bv32_tag_bin_props (l := a) (by omega)).1
-  simp only [addBinTailExpr, eBinToStop, eBinLet32, eBinJnzE,
+  dsimp only [addBinTailExpr, eBinToStop, eBinLet32, eBinJnzE,
     eBinGrpBody0, eBinGrpHead0, binDummyTup, binDummyVal, kissat_new_binary_clause_impl_body]
   refine wp_join_group
     (fun _ m_o => ∃ h_o vs_o,
@@ -516,7 +516,7 @@ private theorem addBinPushTail_wp (Γ : Env)
                   (fun flags' glue_used' m' hfl_eq hgu_eq hgu23_eq hm' =>
                     hRet1_push wlen1 wu1 wvec1 wstk1 wsort1 wlen2 wu2 wvec2 wstk2 wsort2
                       flags' glue_used' m' hfl_eq hgu_eq hgu23_eq hpost1 hpost2 hm')
-                simp only [addBinTailExpr, eBinToStop, eBinLet32, eBinCallBool, eBinJnzT,
+                dsimp only [addBinTailExpr, eBinToStop, eBinLet32, eBinCallBool, eBinJnzT,
                   eBinJnzE, eBinGrpBody0, eBinGrpHead0, binDummyTup, binDummyVal,
                   kissat_new_binary_clause_impl_body] at hfn
                 exact hfn
@@ -767,7 +767,7 @@ public theorem kissat_new_binary_clause_impl_wp_framed (Γ : Env)
                     (hRet2_oom2 hlt_a hlt_b hne_ab hne_neg)
                     (hRet1_push hlt_a hlt_b hne_ab hne_neg)
                   dsimp only
-                  simp only [addBinTailExpr, eBinToStop, eBinLet32, eBinJnzE, eBinGrpBody0,
+                  dsimp only [addBinTailExpr, eBinToStop, eBinLet32, eBinJnzE, eBinGrpBody0,
                     eBinGrpHead0, binDummyTup, binDummyVal, kissat_new_binary_clause_impl_body,
                     i64, i32, i8] at htail ⊢
                   exact htail
@@ -827,9 +827,8 @@ public theorem kissat_new_binary_clause_impl_wp (Γ : Env)
         ArrSet (h.set_inconsistent 1#64) addBinArrs vs ⋆ R) m' := by
       simpa only [clauseEmpFrame, sep_emp, sep_assoc] using hm'
     have htr_i := clauseTrailOk_set_inconsistent hok.trail_ok huns
-    have hlen_i : ArrLensOk (h.set_inconsistent 1#64) addBinArrs vs := by
-      intro x hx; simpa only [ArrLensOk, expectedArrLen, FullHdr.set_inconsistent] using
-        hok.arr_lens x hx
+    have hlen_i : ArrLensOk (h.set_inconsistent 1#64) addBinArrs vs :=
+      fun x hx => (hok.arr_lens x hx).trans (expectedArrLen_congr_hdr rfl x).symm
     have hok_i : AddBinOk F0 F_cur (h.set_inconsistent 1#64) vs :=
       ⟨hok.max_vars_lt, hok.wcap_lt, hok.cur_vars_le, hok.wlen_le, hok.trail_end_le,
         hok.propagated_le, hok.cur_level_zero, hlen_i, htr_i, hok.layout⟩

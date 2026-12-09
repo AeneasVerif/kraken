@@ -948,8 +948,7 @@ public theorem TransOuterBase.of_compact_done {F0 : CNF Nat} {F_cur : List (List
     rw [BitVec.toNat_ofNat]
     exact Nat.mod_eq_of_lt (by omega)
   have hwv_len : 2 * src + 1 < vs.watch_vec.length := by
-    change 2 * src + 1 < (vs.get .watch_vec).length
-    rw [hb.lens .watch_vec (by decide)]; simp only [expectedArrLen]
+    have : vs.watch_vec.length = 4 * h.max_vars.toNat := hb.lens .watch_vec (by decide)
     have := hb.bounds.cur_vars_le; omega
   have hvs'_wv : vs'.watch_vec = vs.watch_vec.set (2 * src + 1) new_sz := rfl
   have hvs'_ws : vs'.watch_stk = vs.watch_stk := rfl
@@ -1258,12 +1257,8 @@ public theorem TransUnrollInv.push {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hmv : h_pre.max_vars.toNat < 2 * dimacsBound := hmv_eq ▸ hu.bounds.max_vars_lt
   have hbv_ot : (BitVec.ofNat 32 ot).toNat = ot :=
     tr_bv32_ofNat_eq (by unfold dimacsBound at hmv; omega)
-  have hv_len : vs.values.length = 2 * h_pre.max_vars.toNat := by
-    change (vs.get .values).length = _; rw [hu.lens .values (by decide)]
-    simp only [expectedArrLen, hmv_eq]
-  have htrl_len : vs.trail.length = h_pre.max_vars.toNat := by
-    change (vs.get .trail).length = _; rw [hu.lens .trail (by decide)]
-    simp only [expectedArrLen, hmv_eq]
+  have hv_len : vs.values.length = 2 * h_pre.max_vars.toNat := hmv_eq ▸ hu.lens .values (by decide)
+  have htrl_len : vs.trail.length = h_pre.max_vars.toNat := hmv_eq ▸ hu.lens .trail (by decide)
   have hte_eq : h'.trail_end = h.trail_end + 1#64 := rfl
   have hte1 : (h.trail_end + 1#64).toNat = te + 1 :=
     tr_bv64_add1 (by unfold dimacsBound at hmv; omega)
@@ -1408,9 +1403,7 @@ public theorem TransUnrollInv.unroll_step {F0 : CNF Nat} {F_cur : List (List Nat
   have hcv_eq : h.cur_vars = h_pre.cur_vars := by rw [hu.hdr_eq]; rfl
   have hmv_eq : h.max_vars = h_pre.max_vars := by rw [hu.hdr_eq]; rfl
   have hmx : h_pre.cur_vars.toNat ≤ h_pre.max_vars.toNat := hcv_eq ▸ hmv_eq ▸ hu.bounds.cur_vars_le
-  have hv_len : vs.values.length = 2 * h_pre.max_vars.toNat := by
-    change (vs.get .values).length = _; rw [hu.lens .values (by decide)]
-    simp only [expectedArrLen, hmv_eq]
+  have hv_len : vs.values.length = 2 * h_pre.max_vars.toNat := hmv_eq ▸ hu.lens .values (by decide)
   have hte_eq : h'.trail_end = h.trail_end - 1#64 := rfl
   have hte_sub : (h.trail_end - 1#64).toNat = te' := by
     change (h.trail_end - 1#64).toNat = h.trail_end.toNat - 1
@@ -1489,38 +1482,11 @@ public theorem TransUnrollInv.done {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hte : h.trail_end = h_pre.trail_end) :
     TransOuterInv F0 F_cur h0 vs0 src off p end_v reduced h_pre
       (vs_pre.set .trail vs.trail) := by
-  have hvals_eq : vs.values = vs_pre.values := List.ext_getElem? fun l => by
-    by_cases hl : l < 2 * h_pre.cur_vars.toNat
-    · have hl1 : l < vs.values.length := by
-        change l < (vs.get .values).length
-        rw [hu.lens .values (by decide)]
-        have h1 : h.cur_vars = h_pre.cur_vars := by rw [hu.hdr_eq]; rfl
-        have h2 : h.max_vars = h_pre.max_vars := by rw [hu.hdr_eq]; rfl
-        have h3 : h_pre.cur_vars.toNat ≤ h_pre.max_vars.toNat := h1 ▸ h2 ▸ hu.bounds.cur_vars_le
-        simp only [expectedArrLen, h2]; omega
-      have hl2 : l < vs_pre.values.length := by
-        change l < (vs_pre.get .values).length
-        rw [ho.base.lens .values (by decide)]
-        have h1 : h_pre.cur_vars.toNat ≤ h_pre.max_vars.toNat := ho.base.bounds.cur_vars_le
-        simp only [expectedArrLen]; omega
-      have hgd : vs.values[l]?.getD 0#8 = vs_pre.values[l]?.getD 0#8 := by
-        by_cases h0v : vs_pre.values[l]?.getD 0#8 = 0#8
-        · rw [h0v]; exact Classical.byContradiction fun hnz => by
-            obtain ⟨i, hi1, hi2, _⟩ := hu.vals_only_trl l hl h0v hnz
-            have hte_nat : h.trail_end.toNat = saved := by rw [hte, hu.saved_eq]
-            omega
-        · exact hu.vals_pres l hl h0v
-      rw [List.getElem?_eq_getElem hl1, List.getElem?_eq_getElem hl2] at hgd ⊢
-      exact congrArg some hgd
-    · exact hu.vals_hi_pres l (by omega)
-  let vs' := vs_pre.set .trail vs.trail
-  have htrl_len : vs.trail.length = vs_pre.trail.length := by
-    have h1 : (vs.get .trail).length = expectedArrLen h .trail := hu.lens .trail (by decide)
-    have h2 : (vs_pre.get .trail).length = expectedArrLen h_pre .trail :=
-      ho.base.lens .trail (by decide)
-    have hmv : h.max_vars = h_pre.max_vars := by rw [hu.hdr_eq]; rfl
-    change (vs.get .trail).length = (vs_pre.get .trail).length
-    rw [h1, h2]; simp only [expectedArrLen, hmv]
+  let _ := hte
+  have hmv : h.max_vars = h_pre.max_vars := by rw [hu.hdr_eq]; rfl
+  have h1 : vs.trail.length = h_pre.max_vars.toNat := hmv ▸ hu.lens .trail (by decide)
+  have htrl_len : vs.trail.length = vs_pre.trail.length :=
+    h1.trans (ho.base.lens .trail (by decide)).symm
   have htr_te := ho.base.trail_end_eq
   exact
     { ho with

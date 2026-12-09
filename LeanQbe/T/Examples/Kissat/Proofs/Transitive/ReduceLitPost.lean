@@ -631,8 +631,8 @@ public theorem tr_lit_post_wp {Γ : Env}
                             have hws1_idx : ((BitVec.setWidth 64 src <<< (1 : Nat) + 1#64).toNat) =
                                 2 * src.toNat + 1 := by bv_omega
                             have hwv_len_s : 2 * src.toNat + 1 < vs_s.watch_vec.length := by
-                              change 2 * src.toNat + 1 < (vs_s.get .watch_vec).length
-                              rw [hb_s.lens .watch_vec (by decide)]; simp only [expectedArrLen]
+                              have : vs_s.watch_vec.length = 4 * h_s.max_vars.toNat :=
+                                hb_s.lens .watch_vec (by decide)
                               have hcv_le_s := hb_s.bounds.cur_vars_le
                               rw [hb_s.cur_vars_eq] at hcv_le_s; omega
                             have hsz_fin :

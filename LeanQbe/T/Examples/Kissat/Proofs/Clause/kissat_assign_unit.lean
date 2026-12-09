@@ -363,10 +363,8 @@ public theorem kissat_assign_unit_wp (Γ : Env)
     have htr1 := hst.2.2.2.2.2.2.2.1
     have htr_inc : ClauseTrailOk F0 F_cur (h1.set_inconsistent 1#64) vs1 :=
       clauseTrailOk_set_inconsistent htr1 huns
-    have hlen_i : ArrLensOk (h1.set_inconsistent 1#64) assignUnitArrs vs1 := by
-      intro a ha
-      simpa only [ArrLensOk, expectedArrLen, FullHdr.set_inconsistent] using
-        hst.2.2.2.2.2.2.1 a ha
+    have hlen_i : ArrLensOk (h1.set_inconsistent 1#64) assignUnitArrs vs1 :=
+      fun a ha => (hst.2.2.2.2.2.2.1 a ha).trans (expectedArrLen_congr_hdr rfl a).symm
     have hok_i : AssignUnitOk F0 F_cur (h1.set_inconsistent 1#64) vs1 :=
       ⟨hst.2.1 ▸ hok.max_vars_lt, hst.2.1 ▸ hst.2.2.1 ▸ hok.cur_vars_le,
         hst.2.2.2.2.1, hst.2.2.2.2.2.1,
