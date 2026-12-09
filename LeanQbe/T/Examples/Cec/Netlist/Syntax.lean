@@ -26,13 +26,13 @@ inductive PortDir where
   | input
   | output
   | inout
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq
 
 /-- Bit range `[msb : lsb]` of a vector net or port. -/
 structure BitRange where
   msb : Nat
   lsb : Nat
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq
 
 namespace BitRange
 
@@ -60,7 +60,6 @@ structure NetDecl where
   dir : Option PortDir := none
   range : Option BitRange := none
   name : String
-  deriving DecidableEq, Repr, Inhabited
 
 namespace NetDecl
 
@@ -90,7 +89,49 @@ inductive Expr where
   | partSelect (name : String) (msb lsb : Nat)
   /-- Concatenation `{e1, e2, ...}` ordered MSB-first. -/
   | concat (elems : List Expr)
-  deriving Repr, Inhabited
+
+/-- Continuous assignment `assign lhs = rhs;`. -/
+structure AssignStmt where
+  lhs : Expr
+  rhs : Expr
+
+/-- Named port connection `.port(expr)` (or `.port()` when `expr = none`). -/
+structure PortConn where
+  port : String
+  expr : Option Expr
+
+/-- Gate or sequential cell instance `cellType instName (.P(expr), ...);`. -/
+structure CellInst where
+  cellType : String
+  instName : String
+  conns : List PortConn
+
+/-- Parsed structural Verilog module (or black-box module declaration). -/
+structure NetlistModule where
+  name : String
+  ports : List String := []
+  decls : List NetDecl := []
+  assigns : List AssignStmt := []
+  insts : List CellInst := []
+  isBlackbox : Bool := false
+
+namespace NetlistModule
+
+/-- Look up the declaration of `netName`, preferring port declarations over plain `wire`. -/
+def findDecl? (m : NetlistModule) (netName : String) : Option NetDecl :=
+  match m.decls.find? (fun d => d.name == netName && d.dir.isSome) with
+  | some d => some d
+  | none => m.decls.find? (fun d => d.name == netName)
+
+end NetlistModule
+
+/-- Collection of structural Verilog modules parsed from a netlist source file. -/
+structure VerilogDesign where
+  modules : List NetlistModule
+
+end
+
+public section
 
 namespace Expr
 
@@ -112,42 +153,12 @@ instance : BEq Expr := ⟨Expr.beq⟩
 
 end Expr
 
-/-- Continuous assignment `assign lhs = rhs;`. -/
-structure AssignStmt where
-  lhs : Expr
-  rhs : Expr
-  deriving BEq, Repr, Inhabited
-
-/-- Named port connection `.port(expr)` (or `.port()` when `expr = none`). -/
-structure PortConn where
-  port : String
-  expr : Option Expr
-  deriving BEq, Repr, Inhabited
-
-/-- Gate or sequential cell instance `cellType instName (.P(expr), ...);`. -/
-structure CellInst where
-  cellType : String
-  instName : String
-  conns : List PortConn
-  deriving BEq, Repr, Inhabited
-
-/-- Parsed structural Verilog module (or black-box module declaration). -/
-structure NetlistModule where
-  name : String
-  ports : List String := []
-  decls : List NetDecl := []
-  assigns : List AssignStmt := []
-  insts : List CellInst := []
-  isBlackbox : Bool := false
-  deriving BEq, Repr, Inhabited
+deriving instance DecidableEq for NetDecl
+deriving instance BEq for AssignStmt, PortConn, CellInst, NetlistModule, VerilogDesign
+deriving instance Repr, Inhabited for
+  PortDir, BitRange, NetDecl, Expr, AssignStmt, PortConn, CellInst, NetlistModule, VerilogDesign
 
 namespace NetlistModule
-
-/-- Look up the declaration of `netName`, preferring port declarations over plain `wire`. -/
-def findDecl? (m : NetlistModule) (netName : String) : Option NetDecl :=
-  match m.decls.find? (fun d => d.name == netName && d.dir.isSome) with
-  | some d => some d
-  | none => m.decls.find? (fun d => d.name == netName)
 
 /-- Primary port declarations in module header port order. -/
 def portDecls (m : NetlistModule) : List NetDecl :=
@@ -155,11 +166,6 @@ def portDecls (m : NetlistModule) : List NetDecl :=
     m.decls.find? (fun d => d.name == p && d.dir.isSome)
 
 end NetlistModule
-
-/-- Collection of structural Verilog modules parsed from a netlist source file. -/
-structure VerilogDesign where
-  modules : List NetlistModule
-  deriving BEq, Repr, Inhabited
 
 namespace VerilogDesign
 

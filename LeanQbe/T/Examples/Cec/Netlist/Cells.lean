@@ -40,7 +40,6 @@ inductive CombExpr where
   | or (a b : CombExpr)
   | xor (a b : CombExpr)
   | ite (cond t f : CombExpr)
-  deriving DecidableEq, Repr, Inhabited
 
 namespace CombExpr
 
@@ -64,20 +63,12 @@ def pins : CombExpr → List String
   | .xor a b => a.pins ++ b.pins
   | .ite c t f => c.pins ++ t.pins ++ f.pins
 
-/-- Recognize simple buffer (`inv = false`) or inverter (`inv = true`) expressions
-for transparent clock/reset tracing. -/
-def asBuffer? : CombExpr → Option (String × Bool)
-  | .pin p => some (p, false)
-  | .not (.pin p) => some (p, true)
-  | _ => none
-
 end CombExpr
 
 /-- Specification of a combinational (or tie) standard cell. -/
 structure CombCellSpec where
   inputs : List String
   outputs : List (String × CombExpr)
-  deriving DecidableEq, Repr, Inhabited
 
 /-! ## 2. Clock, Enable, Reset & Sequential Cell Specifications -/
 
@@ -85,7 +76,7 @@ structure CombCellSpec where
 inductive ClockPolarity where
   | posedge
   | negedge
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq
 
 namespace ClockPolarity
 
@@ -94,18 +85,13 @@ def flip : ClockPolarity → ClockPolarity
   | .posedge => .negedge
   | .negedge => .posedge
 
-/-- Total `String` label without `Std.Format`. -/
-def describe : ClockPolarity → String
-  | .posedge => "posedge"
-  | .negedge => "negedge"
-
 end ClockPolarity
 
 /-- Active signal polarity (active-high vs active-low). -/
 inductive ActivePol where
   | high
   | low
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq
 
 namespace ActivePol
 
@@ -125,11 +111,6 @@ def activeBool : ActivePol → Bool
   | .high => true
   | .low => false
 
-/-- Total `String` label without `Std.Format`. -/
-def describe : ActivePol → String
-  | .high => "high"
-  | .low => "low"
-
 end ActivePol
 
 /-- Flip-flop reset/preset timing discipline: none, asynchronous, or synchronous. -/
@@ -137,17 +118,7 @@ inductive ResetKind where
   | none
   | async
   | sync
-  deriving DecidableEq, Repr, Inhabited
-
-namespace ResetKind
-
-/-- Total `String` label without `Std.Format`. -/
-def describe : ResetKind → String
-  | .none => "none"
-  | .async => "async"
-  | .sync => "sync"
-
-end ResetKind
+  deriving DecidableEq
 
 /-- Reset/preset specification for one flip-flop lane. -/
 structure DffResetSpec where
@@ -155,13 +126,13 @@ structure DffResetSpec where
   pin : Option String := none
   pol : ActivePol := .high
   resetVal : Bool := false
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq
 
 /-- Enable specification for one flip-flop lane. -/
 structure DffEnableSpec where
   pin : String
   pol : ActivePol := .high
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq
 
 /-- Scan-mux specification (`d_eff = if seActive then si else d`) for DFT scan flip-flops.
 When `siPrevLane = true` on lane `k + 1` of a multi-bit bank, the scan input comes from
@@ -172,7 +143,7 @@ structure DffScanSpec where
   siPin : String := "SI"
   siBit : Nat := 0
   siPrevLane : Bool := false
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq
 
 /-- Specification of a single 1-bit storage lane inside a single- or multi-bit DFF. -/
 structure DffLaneSpec where
@@ -186,14 +157,14 @@ structure DffLaneSpec where
   rst : DffResetSpec := {}
   preset : DffResetSpec := {}
   scan : Option DffScanSpec := none
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq
 
 /-- Single- or multi-bit D flip-flop standard-cell specification. -/
 structure DffCellSpec where
   clkPin : String := "CLK"
   clkPol : ClockPolarity := .posedge
   lanes : List DffLaneSpec
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq
 
 /-- Integrated clock-gating (`ICG`) cell specification. -/
 structure IcgCellSpec where
@@ -203,7 +174,7 @@ structure IcgCellSpec where
   tePin : Option String := some "TE"
   gclkPin : String := "GCLK"
   edgePol : ClockPolarity := .posedge
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq
 
 /-- Level-sensitive latch specification (such as a DFT scan-chain lockup latch).
 When `transparent = true`, synchronous lowering treats the latch as a combinational
@@ -218,19 +189,26 @@ structure LatchCellSpec where
   qPin : String := "Q"
   qnPin : Option String := some "QN"
   transparent : Bool := true
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq
 
 /-- Named port of a black-box macro cell. -/
 structure BlackboxPortSpec where
   name : String
   dir : PortDir
   width : Nat := 1
-  deriving DecidableEq, Repr, Inhabited
 
 /-- Black-box macro cell interface specification. -/
 structure BlackboxCellSpec where
   ports : List BlackboxPortSpec
-  deriving DecidableEq, Repr, Inhabited
+
+end
+
+public section
+deriving instance DecidableEq for
+  CombExpr, CombCellSpec, BlackboxPortSpec, BlackboxCellSpec
+end
+
+@[expose] public section
 
 /-- Classification and operational semantics of a standard cell or macro. -/
 inductive CellKind where
@@ -239,7 +217,59 @@ inductive CellKind where
   | icg (spec : IcgCellSpec)
   | latch (spec : LatchCellSpec)
   | blackbox (spec : BlackboxCellSpec)
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq
+
+/-- Parameterized cell-name lookup table mapping cell type names to `CellKind`. -/
+structure CellLib where
+  lookup : String → Option CellKind
+
+end
+
+public section
+
+deriving instance Repr, Inhabited for
+  CombExpr, CombCellSpec, ClockPolarity, ActivePol, ResetKind,
+  DffResetSpec, DffEnableSpec, DffScanSpec, DffLaneSpec, DffCellSpec,
+  IcgCellSpec, LatchCellSpec, BlackboxPortSpec, BlackboxCellSpec, CellKind
+
+namespace CombExpr
+
+/-- Recognize simple buffer (`inv = false`) or inverter (`inv = true`) expressions
+for transparent clock/reset tracing. -/
+def asBuffer? : CombExpr → Option (String × Bool)
+  | .pin p => some (p, false)
+  | .not (.pin p) => some (p, true)
+  | _ => none
+
+end CombExpr
+
+namespace ClockPolarity
+
+/-- Total `String` label without `Std.Format`. -/
+def describe : ClockPolarity → String
+  | .posedge => "posedge"
+  | .negedge => "negedge"
+
+end ClockPolarity
+
+namespace ActivePol
+
+/-- Total `String` label without `Std.Format`. -/
+def describe : ActivePol → String
+  | .high => "high"
+  | .low => "low"
+
+end ActivePol
+
+namespace ResetKind
+
+/-- Total `String` label without `Std.Format`. -/
+def describe : ResetKind → String
+  | .none => "none"
+  | .async => "async"
+  | .sync => "sync"
+
+end ResetKind
 
 namespace DffCellSpec
 
@@ -305,10 +335,6 @@ def portWidth? (k : CellKind) (port : String) : Option Nat :=
 end CellKind
 
 /-! ## 3. Parameterized Cell Library & Generic Standard-Cell Library -/
-
-/-- Parameterized cell-name lookup table mapping cell type names to `CellKind`. -/
-structure CellLib where
-  lookup : String → Option CellKind
 
 namespace CellLib
 

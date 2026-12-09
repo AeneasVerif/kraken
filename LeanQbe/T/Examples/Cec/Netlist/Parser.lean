@@ -48,7 +48,19 @@ inductive TokenKind where
   | hash
   | attrOpen
   | attrClose
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq
+
+/-- Token with 1-based source line number for diagnostics. -/
+structure Token where
+  kind : TokenKind
+  line : Nat
+
+end
+
+public section
+
+deriving instance DecidableEq for Token
+deriving instance Repr, Inhabited for TokenKind, Token
 
 /-- Total `String` label for `TokenKind` without `Std.Format`. -/
 def TokenKind.describe : TokenKind → String
@@ -71,32 +83,26 @@ def TokenKind.describe : TokenKind → String
   | .attrOpen => "`(*`"
   | .attrClose => "`*)`"
 
-/-- Token with 1-based source line number for diagnostics. -/
-structure Token where
-  kind : TokenKind
-  line : Nat
-  deriving DecidableEq, Repr, Inhabited
-
 namespace Detail
 
-def isWs (c : Char) : Bool :=
+private def isWs (c : Char) : Bool :=
   c == ' ' || c == '\t' || c == '\r' || c == '\n'
 
-def isDigit (c : Char) : Bool :=
+private def isDigit (c : Char) : Bool :=
   '0' ≤ c && c ≤ '9'
 
-def isIdentStart (c : Char) : Bool :=
+private def isIdentStart (c : Char) : Bool :=
   ('a' ≤ c && c ≤ 'z') || ('A' ≤ c && c ≤ 'Z') || c == '_' || c == '$'
 
-def isIdentCont (c : Char) : Bool :=
+private def isIdentCont (c : Char) : Bool :=
   isIdentStart c || isDigit c
 
-def isKeyword (s : String) : Bool :=
+private def isKeyword (s : String) : Bool :=
   s == "module" || s == "endmodule" || s == "input" || s == "output" ||
     s == "inout" || s == "wire" || s == "reg" || s == "assign" ||
     s == "parameter" || s == "localparam" || s == "defparam"
 
-def skipLineComment (chars : Array Char) (pos : Nat) : Nat :=
+private def skipLineComment (chars : Array Char) (pos : Nat) : Nat :=
   if h : pos < chars.size then
     if chars[pos] == '\n' then pos + 1
     else skipLineComment chars (pos + 1)
@@ -126,17 +132,19 @@ termination_by chars.size - pos
 theorem skipBlockComment_gt (chars : Array Char) (pos line nxt l' : Nat)
     (h : skipBlockComment chars pos line = .ok (nxt, l')) : pos < nxt := by
   unfold skipBlockComment at h
-  split at h
-  · split at h
-    · simp at h
+  by_cases hlt : pos + 1 < chars.size
+  · simp only [hlt, ↓reduceDIte] at h
+    by_cases he : (chars[pos] == '*' && chars[pos + 1] == '/') = true
+    · simp only [he, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h
       omega
-    · have ih := skipBlockComment_gt chars (pos + 1)
+    · simp only [he, Bool.false_eq_true, ↓reduceIte] at h
+      have ih := skipBlockComment_gt chars (pos + 1)
         (if chars[pos] == '\n' then line + 1 else line) nxt l' h
       omega
-  · simp at h
+  · simp only [hlt, ↓reduceDIte, reduceCtorEq] at h
 termination_by chars.size - pos
 
-def scanWhile (chars : Array Char) (pos : Nat) (p : Char → Bool)
+private def scanWhile (chars : Array Char) (pos : Nat) (p : Char → Bool)
     (acc : String) : Nat × String :=
   if h : pos < chars.size then
     let c := chars[pos]
@@ -161,19 +169,19 @@ private theorem scanWhile_gt (chars : Array Char) (pos : Nat) (p : Char → Bool
   have hge := scanWhile_ge chars (pos + 1) p (acc.push chars[pos])
   omega
 
-def hexDigitVal? (c : Char) : Option Nat :=
+private def hexDigitVal? (c : Char) : Option Nat :=
   if '0' ≤ c && c ≤ '9' then some (c.toNat - '0'.toNat)
   else if 'a' ≤ c && c ≤ 'f' then some (10 + (c.toNat - 'a'.toNat))
   else if 'A' ≤ c && c ≤ 'F' then some (10 + (c.toNat - 'A'.toNat))
   else none
 
-def padTruncBits (width : Nat) (msbBits : List Bool) : List Bool :=
+private def padTruncBits (width : Nat) (msbBits : List Bool) : List Bool :=
   let len := msbBits.length
   if len == width then msbBits
   else if len < width then List.replicate (width - len) false ++ msbBits
   else msbBits.drop (len - width)
 
-def parseNatDigits (s : String) : Option Nat :=
+private def parseNatDigits (s : String) : Option Nat :=
   let cleaned := s.toList.filter (fun c => c != '_')
   if cleaned.isEmpty then none
   else
@@ -181,7 +189,7 @@ def parseNatDigits (s : String) : Option Nat :=
       if isDigit c then some (acc * 10 + (c.toNat - '0'.toNat))
       else none) 0
 
-def parseBasedLiteral (width : Nat) (baseChar : Char) (digits : String)
+private def parseBasedLiteral (width : Nat) (baseChar : Char) (digits : String)
     (line : Nat) : Except String (List Bool) := do
   if width == 0 then
     .error s!"line {line}: zero-width literal is not supported"
@@ -222,7 +230,7 @@ def parseBasedLiteral (width : Nat) (baseChar : Char) (digits : String)
   else
     .error s!"line {line}: unsupported literal base '{baseChar}'"
 
-def skipSignedFlag (chars : Array Char) (p2 : Nat) : Nat :=
+private def skipSignedFlag (chars : Array Char) (p2 : Nat) : Nat :=
   if h2 : p2 < chars.size then
     if chars[p2] == 's' || chars[p2] == 'S' then p2 + 1 else p2
   else p2
@@ -230,11 +238,14 @@ def skipSignedFlag (chars : Array Char) (p2 : Nat) : Nat :=
 private theorem skipSignedFlag_ge (chars : Array Char) (p2 : Nat) :
     p2 ≤ skipSignedFlag chars p2 := by
   unfold skipSignedFlag
-  split
-  · split <;> omega
-  · omega
+  by_cases h2 : p2 < chars.size
+  · simp only [h2, ↓reduceDIte]
+    by_cases hs : (chars[p2] == 's' || chars[p2] == 'S') = true
+    · simp only [hs, ↓reduceIte]; omega
+    · simp only [hs, Bool.false_eq_true, ↓reduceIte]; omega
+  · simp only [h2, ↓reduceDIte]; omega
 
-def lexBasedTail (chars : Array Char) (n p1 line : Nat) :
+private def lexBasedTail (chars : Array Char) (n p1 line : Nat) :
     Except String (Nat × Token) :=
   if h1 : p1 < chars.size then
     if chars[p1] == '\'' then
@@ -253,12 +264,27 @@ def lexBasedTail (chars : Array Char) (n p1 line : Nat) :
   else
     .ok (p1, { kind := .num n, line := line })
 
-def lexNumber (chars : Array Char) (pos line : Nat) :
+private def lexNumber (chars : Array Char) (pos line : Nat) :
     Except String (Nat × Token) :=
   let (p1, wStr) := scanWhile chars pos (fun c => isDigit c || c == '_') ""
   match parseNatDigits wStr with
   | none => .error s!"line {line}: invalid numeric literal"
   | some n => lexBasedTail chars n p1 line
+
+private def singleCharTok? : Char → Option TokenKind
+  | '(' => some .lparen
+  | ')' => some .rparen
+  | '[' => some .lbrack
+  | ']' => some .rbrack
+  | '{' => some .lbrace
+  | '}' => some .rbrace
+  | ',' => some .comma
+  | ';' => some .semi
+  | ':' => some .colon
+  | '.' => some .dot
+  | '=' => some .eq
+  | '#' => some .hash
+  | _ => none
 
 def lexStep (chars : Array Char) (pos line : Nat) :
     Except String (Nat × Nat × Option Token) :=
@@ -291,21 +317,7 @@ def lexStep (chars : Array Char) (pos line : Nat) :
       let k := if isKeyword s then TokenKind.kw s else TokenKind.ident s
       .ok (nxt, line, some { kind := k, line := line })
     else
-      let tok? : Option TokenKind := match c with
-        | '(' => some .lparen
-        | ')' => some .rparen
-        | '[' => some .lbrack
-        | ']' => some .rbrack
-        | '{' => some .lbrace
-        | '}' => some .rbrace
-        | ',' => some .comma
-        | ';' => some .semi
-        | ':' => some .colon
-        | '.' => some .dot
-        | '=' => some .eq
-        | '#' => some .hash
-        | _ => none
-      match tok? with
+      match singleCharTok? c with
       | some k => .ok (pos + 1, line, some { kind := k, line := line })
       | none => .error s!"line {line}: unexpected character '{c}'"
   else
@@ -314,32 +326,39 @@ def lexStep (chars : Array Char) (pos line : Nat) :
 private theorem lexBasedTail_ge (chars : Array Char) (n p1 line nxt : Nat) (tok : Token)
     (h : lexBasedTail chars n p1 line = .ok (nxt, tok)) : p1 ≤ nxt := by
   unfold lexBasedTail at h
-  split at h
-  · split at h
-    · dsimp only at h
-      split at h
-      · have hs := skipSignedFlag_ge chars (p1 + 1)
+  by_cases h1 : p1 < chars.size
+  · simp only [h1, ↓reduceDIte] at h
+    by_cases hq : (chars[p1] == '\'') = true
+    · simp only [hq, ↓reduceIte] at h
+      by_cases h3 : skipSignedFlag chars (p1 + 1) < chars.size
+      · simp only [h3, ↓reduceDIte] at h
+        have hs := skipSignedFlag_ge chars (p1 + 1)
         have hge := scanWhile_ge chars (skipSignedFlag chars (p1 + 1) + 1)
           (fun c => isIdentCont c) ""
-        split at h
-        · simp at h
-        · simp at h
-          rcases h with ⟨rfl, _⟩
+        cases hlit : parseBasedLiteral n chars[skipSignedFlag chars (p1 + 1)]
+            (scanWhile chars (skipSignedFlag chars (p1 + 1) + 1) (fun c => isIdentCont c) "").2
+            line with
+        | error e => simp only [hlit, reduceCtorEq] at h
+        | ok bits =>
+          simp only [hlit, Except.ok.injEq, Prod.mk.injEq] at h
           omega
-      · simp at h
-    · simp at h; omega
-  · simp at h; omega
+      · simp only [h3, ↓reduceDIte, reduceCtorEq] at h
+    · simp only [hq, Bool.false_eq_true, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h
+      omega
+  · simp only [h1, ↓reduceDIte, Except.ok.injEq, Prod.mk.injEq] at h
+    omega
 
 private theorem lexNumber_gt (chars : Array Char) (pos line nxt : Nat) (tok : Token)
     (hpos : pos < chars.size) (hd : isDigit chars[pos])
     (h : lexNumber chars pos line = .ok (nxt, tok)) : pos < nxt := by
   unfold lexNumber at h
   have hgt : pos < (scanWhile chars pos (fun c => isDigit c || c == '_') "").1 :=
-    scanWhile_gt chars pos (fun c => isDigit c || c == '_') "" hpos (by simp [hd])
+    scanWhile_gt chars pos (fun c => isDigit c || c == '_') "" hpos
+      (by simp only [hd, Bool.true_or])
   cases hpn : parseNatDigits (scanWhile chars pos (fun c => isDigit c || c == '_') "").2 with
-  | none => simp [hpn] at h
+  | none => simp only [hpn, reduceCtorEq] at h
   | some n =>
-    simp [hpn] at h
+    simp only [hpn] at h
     have hge := lexBasedTail_ge chars n _ line nxt tok h
     omega
 
@@ -348,44 +367,52 @@ theorem lexStep_gt (chars : Array Char) (pos line nxt line' : Nat)
     (h : lexStep chars pos line = .ok (nxt, line', tok?)) : pos < nxt := by
   unfold lexStep at h
   simp only [hpos, ↓reduceDIte] at h
-  split at h
-  · simp at h; omega
-  · split at h
-    · simp at h
-      have := skipLineComment_ge chars (pos + 2)
-      omega
-    · split at h
-      · cases hbc : skipBlockComment chars (pos + 2) line with
-        | error e => simp [hbc] at h
-        | ok pair =>
-          simp [hbc] at h
-          have := skipBlockComment_gt chars (pos + 2) line pair.1 pair.2 hbc
-          omega
-      · split at h
-        · simp at h; omega
-        · split at h
-          · simp at h; omega
-          · split at h
-            · have hge := scanWhile_ge chars (pos + 1) (fun ch => !isWs ch) ""
-              split at h <;> simp at h
-              omega
-            · split at h
-              · rename_i hd
-                cases hln : lexNumber chars pos line with
-                | error e => simp [hln] at h
-                | ok pair =>
-                  simp [hln] at h
-                  have := lexNumber_gt chars pos line pair.1 pair.2 hpos hd hln
-                  omega
-              · split at h
-                · have hge := scanWhile_ge chars (pos + 1) isIdentCont
-                    (String.singleton chars[pos])
-                  simp at h
-                  omega
-                · split at h <;> simp at h
-                  omega
+  by_cases h1 : isWs chars[pos]
+  · simp only [h1, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h; omega
+  simp only [h1, Bool.false_eq_true, ↓reduceIte] at h
+  by_cases h2 : (chars[pos] == '/' && pos + 1 < chars.size && chars[pos + 1]! == '/') = true
+  · simp only [h2, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h
+    have := skipLineComment_ge chars (pos + 2); omega
+  simp only [h2, Bool.false_eq_true, ↓reduceIte] at h
+  by_cases h3 : (chars[pos] == '/' && pos + 1 < chars.size && chars[pos + 1]! == '*') = true
+  · simp only [h3, ↓reduceIte] at h
+    cases hbc : skipBlockComment chars (pos + 2) line with
+    | error e => simp only [hbc, reduceCtorEq] at h
+    | ok pair =>
+      simp only [hbc, Except.ok.injEq, Prod.mk.injEq] at h
+      have := skipBlockComment_gt chars (pos + 2) line pair.1 pair.2 hbc; omega
+  simp only [h3, Bool.false_eq_true, ↓reduceIte] at h
+  by_cases h4 : (chars[pos] == '(' && pos + 1 < chars.size && chars[pos + 1]! == '*') = true
+  · simp only [h4, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h; omega
+  simp only [h4, Bool.false_eq_true, ↓reduceIte] at h
+  by_cases h5 : (chars[pos] == '*' && pos + 1 < chars.size && chars[pos + 1]! == ')') = true
+  · simp only [h5, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h; omega
+  simp only [h5, Bool.false_eq_true, ↓reduceIte] at h
+  by_cases h6 : (chars[pos] == '\\') = true
+  · simp only [h6, ↓reduceIte] at h
+    have hge := scanWhile_ge chars (pos + 1) (fun ch => !isWs ch) ""
+    by_cases he : (scanWhile chars (pos + 1) (fun ch => !isWs ch) "").2.isEmpty = true
+    · simp only [he, ↓reduceIte, reduceCtorEq] at h
+    · simp only [he, Bool.false_eq_true, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h; omega
+  simp only [h6, Bool.false_eq_true, ↓reduceIte] at h
+  by_cases h7 : isDigit chars[pos]
+  · simp only [h7, ↓reduceIte] at h
+    cases hln : lexNumber chars pos line with
+    | error e => simp only [hln, reduceCtorEq] at h
+    | ok pair =>
+      simp only [hln, Except.ok.injEq, Prod.mk.injEq] at h
+      have := lexNumber_gt chars pos line pair.1 pair.2 hpos h7 hln; omega
+  simp only [h7, Bool.false_eq_true, ↓reduceIte] at h
+  by_cases h8 : isIdentStart chars[pos]
+  · simp only [h8, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h
+    have hge := scanWhile_ge chars (pos + 1) isIdentCont (String.singleton chars[pos])
+    omega
+  simp only [h8, Bool.false_eq_true, ↓reduceIte] at h
+  cases htok : singleCharTok? chars[pos] with
+  | none => simp only [htok, reduceCtorEq] at h
+  | some k => simp only [htok, Except.ok.injEq, Prod.mk.injEq] at h; omega
 
-def lexLoop (chars : Array Char) (pos line : Nat) (acc : Array Token) :
+private def lexLoop (chars : Array Char) (pos line : Nat) (acc : Array Token) :
     Except String (Array Token) :=
   if h : pos < chars.size then
     match hStep : lexStep chars pos line with
@@ -409,12 +436,17 @@ def tokenize (src : String) : Except String (Array Token) :=
 
 namespace Detail
 
+@[expose] public section
+
 structure PState where
   toks : Array Token
   idx : Nat
-  deriving Inhabited
 
-def PState.peek? (st : PState) : Option Token :=
+end
+
+deriving instance Inhabited for PState
+
+@[expose] def PState.peek? (st : PState) : Option Token :=
   st.toks[st.idx]?
 
 def PState.line (st : PState) : Nat :=
@@ -425,10 +457,10 @@ def PState.line (st : PState) : Nat :=
     | some t => t.line
     | none => 1
 
-def PState.advance (st : PState) : PState :=
+@[expose] def PState.advance (st : PState) : PState :=
   { st with idx := st.idx + 1 }
 
-def expectKind (st : PState) (want : TokenKind) (msg : String) :
+@[expose] def expectKind (st : PState) (want : TokenKind) (msg : String) :
     Except String PState :=
   match st.peek? with
   | some t =>
@@ -436,7 +468,7 @@ def expectKind (st : PState) (want : TokenKind) (msg : String) :
     else .error s!"line {t.line}: expected {msg}, got {t.kind.describe}"
   | none => .error s!"line {st.line}: expected {msg}, got EOF"
 
-def expectIdent (st : PState) (msg : String) :
+@[expose] def expectIdent (st : PState) (msg : String) :
     Except String (String × PState) :=
   match st.peek? with
   | some { kind := .ident s, .. } => .ok (s, st.advance)
@@ -462,7 +494,7 @@ def skipAttrBody (fuel : Nat) (s : PState) (bb : Bool) :
       skipAttrBody fuel s.advance (bb || id == "blackbox")
     | some _ => skipAttrBody fuel s.advance bb
 
-def skipAttributesAux (fuel : Nat) (st : PState) (isBb : Bool) :
+@[expose] def skipAttributesAux (fuel : Nat) (st : PState) (isBb : Bool) :
     Except String (Bool × PState) :=
   match fuel with
   | 0 => .error s!"line {st.line}: parser fuel exhausted in attribute"
@@ -637,7 +669,7 @@ def parsePortConns (fuel : Nat) (st : PState) :
   | some { kind := .rparen, .. } => .ok ([], st0.advance)
   | _ => parsePortConnsLoop fuel st0 #[]
 
-def parseModuleBodyLoop (m : NetlistModule) :
+@[expose] def parseModuleBodyLoop (m : NetlistModule) :
     Nat → PState → Array NetDecl → Array AssignStmt → Array CellInst →
       Except String (NetlistModule × PState)
   | 0, cur, _, _, _ => .error s!"line {cur.line}: parser fuel exhausted in module body"
@@ -686,11 +718,11 @@ def parseModuleBodyLoop (m : NetlistModule) :
     | some t =>
       .error s!"line {t.line}: unexpected token {t.kind.describe} in module `{m.name}`"
 
-def parseModuleBody (fuel : Nat) (st : PState) (m : NetlistModule) :
+@[expose] def parseModuleBody (fuel : Nat) (st : PState) (m : NetlistModule) :
     Except String (NetlistModule × PState) :=
   parseModuleBodyLoop m fuel st m.decls.toArray m.assigns.toArray m.insts.toArray
 
-def parseOneModule (fuel : Nat) (st : PState) :
+@[expose] def parseOneModule (fuel : Nat) (st : PState) :
     Except String (NetlistModule × PState) := do
   let (isBb, st0) ← skipAttributesAux fuel st false
   let st1 ← expectKind st0 (.kw "module") "`module`"
@@ -704,7 +736,7 @@ def parseOneModule (fuel : Nat) (st : PState) :
     { name := modName, ports := ports, decls := hdrDecls, isBlackbox := isBb }
   parseModuleBody fuel st4 initMod
 
-def parseModulesLoop (modFuel : Nat) :
+private def parseModulesLoop (modFuel : Nat) :
     Nat → PState → Array NetlistModule → Except String (List NetlistModule)
   | 0, st, mods =>
     if st.idx < st.toks.size then
