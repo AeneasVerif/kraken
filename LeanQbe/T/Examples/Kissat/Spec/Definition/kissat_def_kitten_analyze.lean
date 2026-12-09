@@ -22,7 +22,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 
 /-- Minimal-footprint contract for `kissat_def_kitten_analyze`. -/
 @[expose] def defKittenAnalyzeSpec : Spec [i64, i32] [.bool] :=
-  fun (hp, _confl_cid, ()) m Q _ =>
+  fun (hp, confl_cid, ()) m Q _ =>
     ∃ (h : FullHdr) (scr : List (BitVec 32)) (R : Mem 64 → Prop),
       let mv := (scr[fkhMaxV]?.getD 0#32).toNat
       FidK6BufOk scr ∧
@@ -35,10 +35,10 @@ open LeanQbe.T.Examples.Kissat.Spec
         (∀ cid < (scr[fkhNc]?.getD 0#32).toNat,
           scr'[4224 + 37 * mv + cid]? = scr[4224 + 37 * mv + cid]?) →
         scr'[fkhIncons]? = scr[fkhIncons]? → scr'[fkhTickLim]? = scr[fkhTickLim]? →
-        scr'[fkhAcap]? = scr[fkhAcap]? → scr'[fkhNunits]? = scr[fkhNunits]? →
+        scr'[fkhAcap]? = scr[fkhAcap]? →
         scr'[fkhPhase]? = scr[fkhPhase]? → scr'[fkhMaxV]? = scr[fkhMaxV]? →
         scr'[fkhMaxCl]? = scr[fkhMaxCl]? → scr'[fkhMaxOrig]? = scr[fkhMaxOrig]? →
-        (∀ i, 4224 + 41 * mv ≤ i → i < 4224 + 43 * mv → scr'[i]? = scr[i]?) →
+        DefK6AnaPost scr confl_cid scr' →
         (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m' →
         Q (ok, ()) m'
 

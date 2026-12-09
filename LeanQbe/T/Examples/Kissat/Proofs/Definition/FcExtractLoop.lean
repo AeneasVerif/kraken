@@ -328,9 +328,382 @@ private theorem fc_copy_clause_cls_ok {mv_s nc alen csz eid : BitVec 32} {pu_n :
       Option.getD_some, Option.getD_some, Option.getD_some, hal1, hcsz_and]
     exact ⟨by omega, hcsz_lrn, heid.1, heid.2⟩
 
+private theorem fc_copy_clause_sem_ok {ar tmp exp scr scr1 scr2 scr0 : List (BitVec 32)}
+    {v_var np nn mv_n nv_n nc_n al_n nu_n pu_n : Nat}
+    {nc alen csz eid : BitVec 32}
+    (hmv_lo : 256 ≤ mv_n) (hnc_lt : nc_n < 2 * mv_n) (hnu_le : nu_n ≤ nc_n)
+    (hfit : 4224 + 41 * mv_n ≤ scr.length) (hlen1 : scr1.length = scr.length)
+    (hnc_eq : nc.toNat = nc_n) (hal_eq : alen.toNat = al_n)
+    (hcsz_and : (csz &&& 65535#32).toNat = csz.toNat)
+    (hpu_eq : pu_n = if csz = 1#32 then nu_n + 1 else nu_n)
+    (heid_sem :
+      let side := eid.toNat / 2048
+      let idx := eid.toNat % 2048
+      (side = 0 ∨ side = 1) ∧ (side = 0 → idx < np) ∧ (side = 1 → idx < nn) ∧
+      let w := scr0[if side = 0 then idx else m8NegOff + idx]?.getD 0#32
+      (w &&& 0x80000000#32) = 0#32)
+    (htmp_lt : ∀ k < csz.toNat, (tmp[k]?.getD 0#32).toNat < 2 * nv_n)
+    (htmp_map :
+      let side := eid.toNat / 2048
+      let idx := eid.toNat % 2048
+      let w := scr0[if side = 0 then idx else m8NegOff + idx]?.getD 0#32
+      let except := if side = 0 then 2 * v_var else 2 * v_var + 1
+      ∀ l ∈ defArenaClauseLits ar w.toNat,
+        l = except ∨ ∃ k < csz.toNat,
+          let kl := (tmp[k]?.getD 0#32).toNat
+          2 * (exp[kl / 2]?.getD 0#32).toNat + kl % 2 = l)
+    (hcls : FcClsOk mv_n nc_n al_n nu_n scr)
+    (hsem : FcSemClsOk ar scr0 v_var np nn mv_n nv_n nc_n nu_n exp scr)
+    (hag1 : ∀ idx, idx < 4224 + 47 * mv_n → scr1[idx]? = scr[idx]?)
+    (hag1_ar : ∀ idx, 4224 + 47 * mv_n ≤ idx → idx < 4224 + 47 * mv_n + al_n →
+      scr1[idx]? = scr[idx]?)
+    (hcp1 : ∀ k < csz.toNat, scr1[4224 + 47 * mv_n + al_n + k]? = tmp[k]?)
+    (heq2_lo : ∀ idx, idx < 4224 + 41 * mv_n →
+      scr2[idx]? = (((scr1.set (4224 + 29 * mv_n + nc_n) alen).set
+        (4224 + 33 * mv_n + nc_n) csz).set
+        (4224 + 37 * mv_n + nc_n) eid)[idx]?)
+    (heq2_un : ∀ ui < pu_n,
+      scr2[4224 + 41 * mv_n + ui]? =
+        if ui < nu_n then scr[4224 + 41 * mv_n + ui]? else some nc)
+    (heq2_ar : ∀ idx, 4224 + 47 * mv_n ≤ idx → scr2[idx]? = scr1[idx]?) :
+    FcSemClsOk ar scr0 v_var np nn mv_n nv_n (nc_n + 1) pu_n exp scr2 := by
+  have hget_old : ∀ cid < nc_n,
+      scr2[4224 + 29 * mv_n + cid]? = scr[4224 + 29 * mv_n + cid]? ∧
+      scr2[4224 + 33 * mv_n + cid]? = scr[4224 + 33 * mv_n + cid]? ∧
+      scr2[4224 + 37 * mv_n + cid]? = scr[4224 + 37 * mv_n + cid]? := fun cid hcid => by
+    rw [heq2_lo _ (by omega), heq2_lo _ (by omega), heq2_lo _ (by omega)]
+    refine ⟨?_, ?_, ?_⟩
+    · rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+        List.getElem?_set_ne (by omega), hag1 _ (by omega)]
+    · rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+        List.getElem?_set_ne (by omega), hag1 _ (by omega)]
+    · rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+        List.getElem?_set_ne (by omega), hag1 _ (by omega)]
+  have hget_new :
+      scr2[4224 + 29 * mv_n + nc_n]? = some alen ∧
+      scr2[4224 + 33 * mv_n + nc_n]? = some csz ∧
+      scr2[4224 + 37 * mv_n + nc_n]? = some eid := by
+    rw [heq2_lo _ (by omega), heq2_lo _ (by omega), heq2_lo _ (by omega)]
+    refine ⟨?_, ?_, ?_⟩
+    · rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+        List.getElem?_set_self (by omega)]
+    · rw [List.getElem?_set_ne (by omega), List.getElem?_set_self (by simp [hlen1]; omega)]
+    · rw [List.getElem?_set_self (by simp [hlen1]; omega)]
+  refine ⟨fun cid hcid => ?_, fun c1 c2 h12 h2 => ?_, fun ui hui => ?_⟩
+  · by_cases hcur : cid < nc_n
+    · have hc0 := hcls.2.1 cid hcur
+      have hs0 := hsem.1 cid hcur
+      have ⟨h1, h2, h3⟩ := hget_old cid hcur
+      dsimp only at hc0 hs0 ⊢
+      rw [h1, h2, h3]
+      refine ⟨fun k hk => ?_, hs0.2.1, hs0.2.2.1, hs0.2.2.2.1, ?_⟩
+      · rw [heq2_ar _ (by omega), hag1_ar _ (by omega) (by omega)]; exact hs0.1 k hk
+      · let ec := (scr[4224 + 37 * mv_n + cid]?.getD 0#32).toNat
+        by_cases hb : (scr0[if ec / 2048 = 0 then ec % 2048
+            else m8NegOff + ec % 2048]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32
+        · have hmb := hs0.2.2.2.2; rw [ite_eq_left hb] at hmb; rw [ite_eq_left hb]
+          have hsz1 := hmb.1
+          refine ⟨hsz1, ?_⟩
+          rw [heq2_ar _ (by omega), hag1_ar _ (by omega) (by omega)]; exact hmb.2
+        · have hmb := hs0.2.2.2.2; rw [ite_eq_right hb] at hmb; rw [ite_eq_right hb]
+          intro l hl
+          rcases hmb l hl with rfl | ⟨k, hk, hval⟩
+          · exact Or.inl rfl
+          · refine Or.inr ⟨k, hk, ?_⟩
+            rw [heq2_ar _ (by omega), hag1_ar _ (by omega) (by omega)]; exact hval
+    · have heq : cid = nc_n := by omega
+      subst heq
+      dsimp only
+      rw [hget_new.1, hget_new.2.1, hget_new.2.2,
+        Option.getD_some, Option.getD_some, Option.getD_some, hal_eq, hcsz_and]
+      refine ⟨fun k hk => ?_, heid_sem.1, heid_sem.2.1, heid_sem.2.2.1, ?_⟩
+      · rw [heq2_ar _ (by omega), hcp1 k hk]; exact htmp_lt k hk
+      · rw [ite_eq_right (Classical.not_not.mpr heid_sem.2.2.2)]
+        intro l hl
+        rcases htmp_map l hl with rfl | ⟨k, hk, hval⟩
+        · exact Or.inl rfl
+        · refine Or.inr ⟨k, hk, ?_⟩
+          rw [heq2_ar _ (by omega), hcp1 k hk]; exact hval
+  · have ⟨h1, h2', _⟩ := hget_old c1 (by omega)
+    rw [h1, h2']
+    by_cases hc2 : c2 < nc_n
+    · rw [(hget_old c2 hc2).1]; exact hsem.2.1 c1 c2 h12 hc2
+    · have heq : c2 = nc_n := by omega
+      subst heq; rw [hget_new.1, Option.getD_some, hal_eq]
+      exact (hcls.2.1 c1 (by omega)).1
+  · rw [heq2_un ui hui]
+    by_cases hu : ui < nu_n
+    · rw [ite_eq_left hu]
+      obtain ⟨hlt, hsz⟩ := hsem.2.2 ui hu
+      refine ⟨by omega, ?_⟩
+      rw [(hget_old _ hlt).2.1]; exact hsz
+    · rw [ite_eq_right hu, Option.getD_some, hnc_eq]
+      dsimp only
+      rw [hget_new.2.1, Option.getD_some, hcsz_and]
+      have hcsz1 : csz = 1#32 := by
+        by_cases h1 : csz = 1#32
+        · exact h1
+        · rw [ite_eq_right h1] at hpu_eq; omega
+      exact ⟨by omega, by rw [hcsz1]; rfl⟩
+
+private theorem fc_copy_clause_sem_unit {ar tmp exp scr scr1 scr0 : List (BitVec 32)}
+    {v_var np nn mv_n nv_n nc_n al_n nu_n p_of p_mt p_ax p_un : Nat}
+    {nc alen csz eid : BitVec 32}
+    (hmv_lo : 256 ≤ mv_n) (hnc_lt : nc_n < 2 * mv_n) (hnu_le : nu_n ≤ nc_n)
+    (hfit : 4224 + 47 * mv_n ≤ scr.length) (hlen1 : scr1.length = scr.length)
+    (hnc_eq : nc.toNat = nc_n) (hal_eq : alen.toNat = al_n)
+    (hp_of : p_of = 4224 + 29 * mv_n + nc_n) (hp_mt : p_mt = 4224 + 33 * mv_n + nc_n)
+    (hp_ax : p_ax = 4224 + 37 * mv_n + nc_n) (hp_un : p_un = 4224 + 41 * mv_n + nu_n)
+    (hcsz1 : csz = 1#32) (hcsz_and : (csz &&& 65535#32).toNat = csz.toNat)
+    (heid_sem :
+      let side := eid.toNat / 2048
+      let idx := eid.toNat % 2048
+      (side = 0 ∨ side = 1) ∧ (side = 0 → idx < np) ∧ (side = 1 → idx < nn) ∧
+      let w := scr0[if side = 0 then idx else m8NegOff + idx]?.getD 0#32
+      (w &&& 0x80000000#32) = 0#32)
+    (htmp_lt : ∀ k < csz.toNat, (tmp[k]?.getD 0#32).toNat < 2 * nv_n)
+    (htmp_map :
+      let side := eid.toNat / 2048
+      let idx := eid.toNat % 2048
+      let w := scr0[if side = 0 then idx else m8NegOff + idx]?.getD 0#32
+      let except := if side = 0 then 2 * v_var else 2 * v_var + 1
+      ∀ l ∈ defArenaClauseLits ar w.toNat,
+        l = except ∨ ∃ k < csz.toNat,
+          let kl := (tmp[k]?.getD 0#32).toNat
+          2 * (exp[kl / 2]?.getD 0#32).toNat + kl % 2 = l)
+    (hcls : FcClsOk mv_n nc_n al_n nu_n scr)
+    (hsem : FcSemClsOk ar scr0 v_var np nn mv_n nv_n nc_n nu_n exp scr)
+    (hag1 : ∀ idx, idx < 4224 + 47 * mv_n → scr1[idx]? = scr[idx]?)
+    (hag1_ar : ∀ idx, 4224 + 47 * mv_n ≤ idx → idx < 4224 + 47 * mv_n + al_n →
+      scr1[idx]? = scr[idx]?)
+    (hcp1 : ∀ k < csz.toNat, scr1[4224 + 47 * mv_n + al_n + k]? = tmp[k]?) :
+    FcSemClsOk ar scr0 v_var np nn mv_n nv_n (nc_n + 1) (nu_n + 1) exp
+      ((((scr1.set p_of alen).set p_mt csz).set p_ax eid).set p_un nc) := by
+  subst hp_of hp_mt hp_ax hp_un
+  refine fc_copy_clause_sem_ok hmv_lo hnc_lt hnu_le (by omega) hlen1 hnc_eq hal_eq
+    hcsz_and (by rw [ite_eq_left hcsz1]) heid_sem htmp_lt htmp_map hcls hsem hag1 hag1_ar hcp1
+    (fun idx hix => List.getElem?_set_ne (by omega))
+    (fun ui hui => by
+      by_cases hu : ui < nu_n
+      · rw [ite_eq_left hu, List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+          List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+        exact hag1 _ (by omega)
+      · have heq : ui = nu_n := by omega
+        subst heq; rw [ite_eq_right hu, List.getElem?_set_self (by simp [hlen1]; omega)])
+    (fun idx hix => by
+      rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+        List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)])
+
+private theorem fc_copy_clause_sem_nonunit {ar tmp exp scr scr1 scr0 : List (BitVec 32)}
+    {v_var np nn mv_n nv_n nc_n al_n nu_n p_of p_mt p_ax : Nat}
+    {nc alen csz eid : BitVec 32}
+    (hmv_lo : 256 ≤ mv_n) (hnc_lt : nc_n < 2 * mv_n) (hnu_le : nu_n ≤ nc_n)
+    (hfit : 4224 + 47 * mv_n ≤ scr.length) (hlen1 : scr1.length = scr.length)
+    (hnc_eq : nc.toNat = nc_n) (hal_eq : alen.toNat = al_n)
+    (hp_of : p_of = 4224 + 29 * mv_n + nc_n) (hp_mt : p_mt = 4224 + 33 * mv_n + nc_n)
+    (hp_ax : p_ax = 4224 + 37 * mv_n + nc_n)
+    (hcsz_ne : csz ≠ 1#32) (hcsz_and : (csz &&& 65535#32).toNat = csz.toNat)
+    (heid_sem :
+      let side := eid.toNat / 2048
+      let idx := eid.toNat % 2048
+      (side = 0 ∨ side = 1) ∧ (side = 0 → idx < np) ∧ (side = 1 → idx < nn) ∧
+      let w := scr0[if side = 0 then idx else m8NegOff + idx]?.getD 0#32
+      (w &&& 0x80000000#32) = 0#32)
+    (htmp_lt : ∀ k < csz.toNat, (tmp[k]?.getD 0#32).toNat < 2 * nv_n)
+    (htmp_map :
+      let side := eid.toNat / 2048
+      let idx := eid.toNat % 2048
+      let w := scr0[if side = 0 then idx else m8NegOff + idx]?.getD 0#32
+      let except := if side = 0 then 2 * v_var else 2 * v_var + 1
+      ∀ l ∈ defArenaClauseLits ar w.toNat,
+        l = except ∨ ∃ k < csz.toNat,
+          let kl := (tmp[k]?.getD 0#32).toNat
+          2 * (exp[kl / 2]?.getD 0#32).toNat + kl % 2 = l)
+    (hcls : FcClsOk mv_n nc_n al_n nu_n scr)
+    (hsem : FcSemClsOk ar scr0 v_var np nn mv_n nv_n nc_n nu_n exp scr)
+    (hag1 : ∀ idx, idx < 4224 + 47 * mv_n → scr1[idx]? = scr[idx]?)
+    (hag1_ar : ∀ idx, 4224 + 47 * mv_n ≤ idx → idx < 4224 + 47 * mv_n + al_n →
+      scr1[idx]? = scr[idx]?)
+    (hcp1 : ∀ k < csz.toNat, scr1[4224 + 47 * mv_n + al_n + k]? = tmp[k]?) :
+    FcSemClsOk ar scr0 v_var np nn mv_n nv_n (nc_n + 1) nu_n exp
+      (((scr1.set p_of alen).set p_mt csz).set p_ax eid) := by
+  subst hp_of hp_mt hp_ax
+  refine fc_copy_clause_sem_ok hmv_lo hnc_lt hnu_le (by omega) hlen1 hnc_eq hal_eq
+    hcsz_and (by rw [ite_eq_right hcsz_ne]) heid_sem htmp_lt htmp_map hcls hsem hag1 hag1_ar hcp1
+    (fun _ _ => rfl)
+    (fun ui hui => by
+      rw [ite_eq_left hui, List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+        List.getElem?_set_ne (by omega)]
+      exact hag1 _ (by omega))
+    (fun idx hix => by
+      rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+        List.getElem?_set_ne (by omega)])
+
+private abbrev fcCopyClauseFinishExpr (scrPtr : BitVec 64)
+    (o_cl_off o_cl_meta o_cl_aux o_cl_units : BitVec 32)
+    (nc alen n_units triv_unit eid csz : BitVec 32) (ab : Bool)
+    (K506 : Cont [i32, i32, i32, i32, i32, Ty.bool]) (nv' : BitVec 32) : Expr Val Cont [i64] :=
+  Expr.let_ (Op.mk (OpCode.add i32) (Arg.var o_cl_off, Arg.var nc, ())) fun p_18 =>
+  Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var p_18.fst, ())) fun p_19 =>
+  Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p_19.fst, Arg.imm 4, ())) fun p_20 =>
+  Expr.let_ (Op.mk (OpCode.add i64) (Arg.var scrPtr, Arg.var p_20.fst, ())) fun p_21 =>
+  Expr.store (t := i32) (Arg.var alen) (Arg.var p_21.fst)
+    (Expr.let_ (Op.mk (OpCode.add i32) (Arg.var o_cl_meta, Arg.var nc, ())) fun p_22 =>
+    Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var p_22.fst, ())) fun p_23 =>
+    Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p_23.fst, Arg.imm 4, ())) fun p_24 =>
+    Expr.let_ (Op.mk (OpCode.add i64) (Arg.var scrPtr, Arg.var p_24.fst, ())) fun p_25 =>
+    Expr.store (t := i32) (Arg.var csz) (Arg.var p_25.fst)
+      (Expr.let_ (Op.mk (OpCode.add i32) (Arg.var o_cl_aux, Arg.var nc, ())) fun p_26 =>
+      Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var p_26.fst, ())) fun p_27 =>
+      Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p_27.fst, Arg.imm 4, ())) fun p_28 =>
+      Expr.let_ (Op.mk (OpCode.add i64) (Arg.var scrPtr, Arg.var p_28.fst, ())) fun p_29 =>
+      Expr.store (t := i32) (Arg.var eid) (Arg.var p_29.fst)
+        (Expr.group (fun _ : Tup Cont [[i32]] =>
+          Blocks.cons (fun pu : Tup Val [i32] =>
+            Expr.let_ (Op.mk (OpCode.add i32) (Arg.var nc, Arg.imm 1, ())) fun p_30 =>
+            Expr.let_ (Op.mk (OpCode.add i32) (Arg.var alen, Arg.var csz, ())) fun p_31 =>
+            Expr.jump K506 (Arg.var nv', Arg.var p_30.fst, Arg.var p_31.fst, Arg.var pu.fst,
+              Arg.var triv_unit, Arg.var ab, ())) Blocks.nil)
+        fun Js_1 =>
+        Expr.let_ (Op.mk (OpCode.cmp .eq i32 .bool rfl) (Arg.var csz, Arg.imm 1, ()))
+          fun p_30 =>
+        Expr.jnz (Arg.var p_30.fst)
+          (Expr.let_ (Op.mk (OpCode.add i32) (Arg.var o_cl_units, Arg.var n_units, ()))
+            fun p_31 =>
+          Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var p_31.fst, ())) fun p_32 =>
+          Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p_32.fst, Arg.imm 4, ())) fun p_33 =>
+          Expr.let_ (Op.mk (OpCode.add i64) (Arg.var scrPtr, Arg.var p_33.fst, ())) fun p_34 =>
+          Expr.store (t := i32) (Arg.var nc) (Arg.var p_34.fst)
+            (Expr.let_ (Op.mk (OpCode.add i32) (Arg.var n_units, Arg.imm 1, ())) fun p_35 =>
+            Expr.jump Js_1.fst (Arg.var p_35.fst, ())))
+          (Expr.jump Js_1.fst (Arg.var n_units, ())))))
+
+private theorem fc_copy_clause_finish_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {K506 : Cont [i32, i32, i32, i32, i32, Ty.bool]} {nv' : BitVec 32}
+    {tmpPtr scrPtr : BitVec 64} {ar tmp exp scr scr1 scr0 : List (BitVec 32)}
+    {R : Mem 64 → Prop} {m1 : Mem 64} {v_var np nn : Nat}
+    {mv_s acap_s o_cl_off o_cl_meta o_cl_aux o_cl_units : BitVec 32}
+    {nc alen n_units triv_unit eid csz : BitVec 32} {ab : Bool}
+    (hmv_lo : 256 ≤ mv_s.toNat) (_hmv_hi : mv_s.toNat ≤ 8192)
+    (hcap : 4224 + 47 * mv_s.toNat + acap_s.toNat ≤ scr.length)
+    (hscr_lt : scr.length < 2 ^ 30) (hlen1 : scr1.length = scr.length)
+    (hnc_lt : nc.toNat < 2 * mv_s.toNat) (hnu_le : n_units.toNat ≤ nc.toNat)
+    (hal_add : alen.toNat + csz.toNat ≤ acap_s.toNat)
+    (hnc1 : (nc + 1#32).toNat = nc.toNat + 1)
+    (hal1 : (alen + csz).toNat = alen.toNat + csz.toNat)
+    (hnu1 : (n_units + 1#32).toNat = n_units.toNat + 1)
+    (ha_of : (o_cl_off + nc).toNat = 4224 + 29 * mv_s.toNat + nc.toNat)
+    (ha_mt : (o_cl_meta + nc).toNat = 4224 + 33 * mv_s.toNat + nc.toNat)
+    (ha_ax : (o_cl_aux + nc).toNat = 4224 + 37 * mv_s.toNat + nc.toNat)
+    (ha_un : (o_cl_units + n_units).toNat = 4224 + 41 * mv_s.toNat + n_units.toNat)
+    (hi_of : (BitVec.setWidth 64 (o_cl_off + nc) * 4#64).toNat / 4 =
+      4224 + 29 * mv_s.toNat + nc.toNat)
+    (hi_mt : (BitVec.setWidth 64 (o_cl_meta + nc) * 4#64).toNat / 4 =
+      4224 + 33 * mv_s.toNat + nc.toNat)
+    (hi_ax : (BitVec.setWidth 64 (o_cl_aux + nc) * 4#64).toNat / 4 =
+      4224 + 37 * mv_s.toNat + nc.toNat)
+    (hi_un : (BitVec.setWidth 64 (o_cl_units + n_units) * 4#64).toNat / 4 =
+      4224 + 41 * mv_s.toNat + n_units.toNat)
+    (hcsz_and : (csz &&& 65535#32).toNat = csz.toNat)
+    (hcsz_lrn : (csz &&& 1073741824#32) = 0#32)
+    (heid : eid.toNat < 4096 ∧ (eid &&& 2047#32).toNat < 2001)
+    (heid_sem :
+      let side := eid.toNat / 2048
+      let idx := eid.toNat % 2048
+      (side = 0 ∨ side = 1) ∧ (side = 0 → idx < np) ∧ (side = 1 → idx < nn) ∧
+      let w := scr0[if side = 0 then idx else m8NegOff + idx]?.getD 0#32
+      (w &&& 0x80000000#32) = 0#32)
+    (htmp_lt : ∀ k < csz.toNat, (tmp[k]?.getD 0#32).toNat < 2 * nv'.toNat)
+    (htmp_map :
+      let side := eid.toNat / 2048
+      let idx := eid.toNat % 2048
+      let w := scr0[if side = 0 then idx else m8NegOff + idx]?.getD 0#32
+      let except := if side = 0 then 2 * v_var else 2 * v_var + 1
+      ∀ l ∈ defArenaClauseLits ar w.toNat,
+        l = except ∨ ∃ k < csz.toNat,
+          let kl := (tmp[k]?.getD 0#32).toNat
+          2 * (exp[kl / 2]?.getD 0#32).toNat + kl % 2 = l)
+    (hcls : FcClsOk mv_s.toNat nc.toNat alen.toNat n_units.toNat scr)
+    (hsem : FcSemClsOk ar scr0 v_var np nn mv_s.toNat nv'.toNat nc.toNat n_units.toNat exp scr)
+    (hag1 : ∀ idx, idx < 4224 + 47 * mv_s.toNat → scr1[idx]? = scr[idx]?)
+    (hag1_ar : ∀ idx, 4224 + 47 * mv_s.toNat ≤ idx → idx < 4224 + 47 * mv_s.toNat + alen.toNat →
+      scr1[idx]? = scr[idx]?)
+    (hcp1 : ∀ k < csz.toNat, scr1[4224 + 47 * mv_s.toNat + alen.toNat + k]? = tmp[k]?)
+    (hm1 : (array (t := i32) tmpPtr tmp ⋆ array (t := i32) scrPtr scr1 ⋆ R) m1)
+    (hK : ∀ (scr' : List (BitVec 32)) (pu : BitVec 32) (m' : Mem 64),
+      scr'.length = scr.length →
+      (∀ idx, idx < 4224 + 29 * mv_s.toNat → scr'[idx]? = scr[idx]?) →
+      FcClsOk mv_s.toNat (nc + 1#32).toNat (alen + csz).toNat pu.toNat scr' →
+      FcSemClsOk ar scr0 v_var np nn mv_s.toNat nv'.toNat (nc + 1#32).toNat pu.toNat exp scr' →
+      pu.toNat = (if csz = 1#32 then n_units.toNat + 1 else n_units.toNat) →
+      (array (t := i32) tmpPtr tmp ⋆ array (t := i32) scrPtr scr' ⋆ R) m' →
+      K506 (nv', nc + 1#32, alen + csz, pu, triv_unit, ab, ()) m') :
+    wp Γ Q X (fcCopyClauseFinishExpr scrPtr o_cl_off o_cl_meta o_cl_aux o_cl_units
+      nc alen n_units triv_unit eid csz ab K506 nv') m1 := by
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      refine wp_join_group (ts := [i32])
+        (fun pu m2 => ∃ scr2 : List (BitVec 32),
+          scr2.length = scr.length ∧
+          (∀ idx, idx < 4224 + 29 * mv_s.toNat → scr2[idx]? = scr[idx]?) ∧
+          FcClsOk mv_s.toNat (nc + 1#32).toNat (alen + csz).toNat pu.fst.toNat scr2 ∧
+          FcSemClsOk ar scr0 v_var np nn mv_s.toNat nv'.toNat
+            (nc + 1#32).toNat pu.fst.toNat exp scr2 ∧
+          pu.fst.toNat = (if csz = 1#32 then n_units.toNat + 1 else n_units.toNat) ∧
+          (array (t := i32) tmpPtr tmp ⋆ array (t := i32) scrPtr scr2 ⋆ R) m2)
+        (fun _ pu m2 ⟨scr2, hl2, hag2, hcls2, hsem2, hpu2, hm2⟩ => by
+          rw [Blocks.get_here]
+          sym =>
+            fsteps_nogrp
+            ftactic => exact hK scr2 pu.fst m2 hl2 hag2 hcls2 hsem2 hpu2 hm2)
+        (fun _ hJ1 => by
+          sym =>
+            fsteps_nogrp
+            · ftactic =>
+                have hcsz1 : csz = 1#32 := by assumption
+                refine ⟨_, ?_, ?_, ?_, ?_, ?_, by simp only [sep_assoc]; assumption⟩
+                · omega
+                · intro idx hix; subst_vars
+                  rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+                    List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+                  exact hag1 idx (by omega)
+                · subst_vars
+                  exact fc_copy_clause_cls_ok hnc_lt
+                    (by change (n_units + 1#32).toNat ≤ nc.toNat + 1; rw [hnu1]; omega) hlen1
+                    (by omega) hnc1 hal1 hcsz_and hcsz_lrn heid (Or.inr ⟨_, hcls⟩) hag1
+                    fun idx hix => by
+                      rw [List.getElem?_set_ne (by omega), ha_of, ha_mt, ha_ax]
+                · subst_vars
+                  change FcSemClsOk ar scr0 v_var np nn mv_s.toNat nv'.toNat
+                    (nc + 1#32).toNat (n_units + 1#32).toNat exp _
+                  rw [hnc1, hnu1]
+                  exact fc_copy_clause_sem_unit hmv_lo hnc_lt hnu_le (by omega) hlen1 rfl rfl
+                    ha_of ha_mt ha_ax ha_un hcsz1 hcsz_and heid_sem htmp_lt htmp_map
+                    hcls hsem hag1 hag1_ar hcp1
+                · rw [ite_eq_left hcsz1]; exact hnu1
+            · ftactic =>
+                have hcsz_ne : csz ≠ 1#32 := by assumption
+                refine ⟨_, ?_, ?_, ?_, ?_, ?_, by simp only [sep_assoc]; assumption⟩
+                · omega
+                · intro idx hix; subst_vars
+                  rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+                    List.getElem?_set_ne (by omega)]
+                  exact hag1 idx (by omega)
+                · subst_vars
+                  exact fc_copy_clause_cls_ok hnc_lt (by omega) hlen1 (by omega)
+                    hnc1 hal1 hcsz_and hcsz_lrn heid (Or.inl hcls) hag1
+                    (fun _ _ => by rw [ha_of, ha_mt, ha_ax])
+                · subst_vars; rw [hnc1]
+                  exact fc_copy_clause_sem_nonunit hmv_lo hnc_lt hnu_le (by omega) hlen1 rfl
+                    rfl ha_of ha_mt ha_ax hcsz_ne hcsz_and heid_sem htmp_lt htmp_map
+                    hcls hsem hag1 hag1_ar hcp1
+                · rw [ite_eq_right hcsz_ne])
+
 private theorem fc_copy_clause_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {K506 : Cont [i32, i32, i32, i32, i32, Ty.bool]} {nv' : BitVec 32}
-    {tmpPtr scrPtr : BitVec 64} {tmp scr : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
+    {tmpPtr scrPtr : BitVec 64} {ar tmp exp scr scr0 : List (BitVec 32)}
+    {R : Mem 64 → Prop} {m : Mem 64} {v_var np nn : Nat}
     {mv_s acap_s o_cl_off o_cl_meta o_cl_aux o_cl_units o_arena : BitVec 32}
     {nc alen n_units triv_unit eid csz : BitVec 32} {ab : Bool}
     (hmv_lo : 256 ≤ mv_s.toNat) (hmv_hi : mv_s.toNat ≤ 8192)
@@ -345,12 +718,30 @@ private theorem fc_copy_clause_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hnc_lt : nc.toNat < 2 * mv_s.toNat) (hnu_le : n_units.toNat ≤ nc.toNat)
     (hal_add : alen.toNat + csz.toNat ≤ acap_s.toNat)
     (heid : eid.toNat < 4096 ∧ (eid &&& 2047#32).toNat < 2001)
+    (heid_sem :
+      let side := eid.toNat / 2048
+      let idx := eid.toNat % 2048
+      (side = 0 ∨ side = 1) ∧ (side = 0 → idx < np) ∧ (side = 1 → idx < nn) ∧
+      let w := scr0[if side = 0 then idx else m8NegOff + idx]?.getD 0#32
+      (w &&& 0x80000000#32) = 0#32)
+    (htmp_lt : ∀ k < csz.toNat, (tmp[k]?.getD 0#32).toNat < 2 * nv'.toNat)
+    (htmp_map :
+      let side := eid.toNat / 2048
+      let idx := eid.toNat % 2048
+      let w := scr0[if side = 0 then idx else m8NegOff + idx]?.getD 0#32
+      let except := if side = 0 then 2 * v_var else 2 * v_var + 1
+      ∀ l ∈ defArenaClauseLits ar w.toNat,
+        l = except ∨ ∃ k < csz.toNat,
+          let kl := (tmp[k]?.getD 0#32).toNat
+          2 * (exp[kl / 2]?.getD 0#32).toNat + kl % 2 = l)
     (hcls : FcClsOk mv_s.toNat nc.toNat alen.toNat n_units.toNat scr)
+    (hsem : FcSemClsOk ar scr0 v_var np nn mv_s.toNat nv'.toNat nc.toNat n_units.toNat exp scr)
     (hm : (array (t := i32) tmpPtr tmp ⋆ array (t := i32) scrPtr scr ⋆ R) m)
     (hK : ∀ (scr' : List (BitVec 32)) (pu : BitVec 32) (m' : Mem 64),
       scr'.length = scr.length →
       (∀ idx, idx < 4224 + 29 * mv_s.toNat → scr'[idx]? = scr[idx]?) →
       FcClsOk mv_s.toNat (nc + 1#32).toNat (alen + csz).toNat pu.toNat scr' →
+      FcSemClsOk ar scr0 v_var np nn mv_s.toNat nv'.toNat (nc + 1#32).toNat pu.toNat exp scr' →
       pu.toNat = (if csz = 1#32 then n_units.toNat + 1 else n_units.toNat) →
       (array (t := i32) tmpPtr tmp ⋆ array (t := i32) scrPtr scr' ⋆ R) m' →
       K506 (nv', nc + 1#32, alen + csz, pu, triv_unit, ab, ()) m') :
@@ -404,13 +795,17 @@ private theorem fc_copy_clause_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (Inv := fun (p : Tup Val [i32]) m1 => ∃ scr1 : List (BitVec 32),
       p.1.toNat ≤ csz.toNat ∧ scr1.length = scr.length ∧
       (∀ idx, idx < 4224 + 47 * mv_s.toNat → scr1[idx]? = scr[idx]?) ∧
+      (∀ idx, 4224 + 47 * mv_s.toNat ≤ idx → idx < 4224 + 47 * mv_s.toNat + alen.toNat →
+        scr1[idx]? = scr[idx]?) ∧
+      (∀ k < p.1.toNat, scr1[4224 + 47 * mv_s.toNat + alen.toNat + k]? = tmp[k]?) ∧
       (array (t := i32) tmpPtr tmp ⋆ array (t := i32) scrPtr scr1 ⋆ R) m1)
     (μ := fun (p : Tup Val [i32]) _ => csz.toNat - p.1.toNat) ?_ ?_
   · intro J hJ
     sym =>
       fsteps_nogrp
-      ftactic => exact ⟨scr, Nat.zero_le _, rfl, fun _ _ => rfl, hm⟩
-  · intro J p m1 ⟨scr1, hp_le, hlen1, hag1, hm1⟩ hcont
+      ftactic => exact ⟨scr, Nat.zero_le _, rfl, fun _ _ => rfl, fun _ _ _ => rfl,
+        fun _ hk => absurd hk (Nat.not_lt_zero _), hm⟩
+  · intro J p m1 ⟨scr1, hp_le, hlen1, hag1, hag1_ar, hcp1, hm1⟩ hcont
     rw [Blocks.get_here]
     have ha_ar : (o_arena + alen + p.fst).toNat =
         4224 + 47 * mv_s.toNat + alen.toNat + p.fst.toNat := by
@@ -423,62 +818,49 @@ private theorem fc_copy_clause_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     have hi_p : (BitVec.setWidth 64 p.fst * 4#64).toNat / 4 = p.fst.toNat :=
       fc_idx32_div4 p.fst (by omega)
     sym =>
-      fsteps_nogrp
+      fstep; fstep
       · ftactic =>
           have hp_lt : p.fst.toNat < csz.toNat := by assumption
           have hp1 : (p.fst + 1#32).toNat = p.fst.toNat + 1 := fc_add1_toNat hp_lt (by omega)
-          change csz.toNat - (p.fst + 1#32).toNat < csz.toNat - p.fst.toNat
-          rw [hp1]; omega
+          sym =>
+            fsteps_nogrp
+            · ftactic =>
+                change csz.toNat - (p.fst + 1#32).toNat < csz.toNat - p.fst.toNat
+                rw [hp1]; omega
+            · ftactic =>
+                refine ⟨_, ?_, ?_, ?_, ?_, ?_, by simp only [sep_assoc]; assumption⟩
+                · change (p.fst + 1#32).toNat ≤ csz.toNat; rw [hp1]; omega
+                · omega
+                · intro idx hix; subst_vars
+                  rw [List.getElem?_set_ne (by omega), hag1 idx hix]
+                · intro idx h1 h2; subst_vars
+                  rw [List.getElem?_set_ne (by omega), hag1_ar idx h1 h2]
+                · intro k hk; subst_vars
+                  change k < (p.fst + 1#32).toNat at hk; rw [hp1] at hk
+                  by_cases hkp : k < p.fst.toNat
+                  · rw [List.getElem?_set_ne (by omega), hcp1 k hkp]
+                  · have heq : k = p.fst.toNat := by omega
+                    subst heq
+                    rw [← ha_ar, List.getElem?_set_self (by omega),
+                      List.getElem?_eq_getElem (by omega)]
       · ftactic =>
-          have hp_lt : p.fst.toNat < csz.toNat := by assumption
-          have hp1 : (p.fst + 1#32).toNat = p.fst.toNat + 1 := fc_add1_toNat hp_lt (by omega)
-          refine ⟨_, ?_, ?_, ?_, by simp only [sep_assoc]; assumption⟩
-          · change (p.fst + 1#32).toNat ≤ csz.toNat; rw [hp1]; omega
-          · omega
-          · intro idx hix; subst_vars
-            rw [List.getElem?_set_ne (by omega), hag1 idx hix]
-      · ftactic =>
-          refine wp_join_group (ts := [i32])
-            (fun pu m2 => ∃ scr2 : List (BitVec 32),
-              scr2.length = scr.length ∧
-              (∀ idx, idx < 4224 + 29 * mv_s.toNat → scr2[idx]? = scr[idx]?) ∧
-              FcClsOk mv_s.toNat (nc + 1#32).toNat (alen + csz).toNat pu.fst.toNat scr2 ∧
-              pu.fst.toNat = (if csz = 1#32 then n_units.toNat + 1 else n_units.toNat) ∧
-              (array (t := i32) tmpPtr tmp ⋆ array (t := i32) scrPtr scr2 ⋆ R) m2)
-            (fun _ pu m2 ⟨scr2, hl2, hag2, hcls2, hpu2, hm2⟩ => by
-              rw [Blocks.get_here]
-              sym =>
-                fsteps_nogrp
-                ftactic => exact hK scr2 pu.fst m2 hl2 hag2 hcls2 hpu2 hm2)
-            (fun _ hJ1 => by
-              sym =>
-                fsteps_nogrp
-                · ftactic =>
-                    have hcsz1 : csz = 1#32 := by assumption
-                    refine ⟨_, ?_, ?_, ?_, ?_, by simp only [sep_assoc]; assumption⟩
-                    · omega
-                    · intro idx hix; subst_vars
-                      repeat rw [List.getElem?_set_ne (by omega)]
-                      exact hag1 idx (by omega)
-                    · subst_vars
-                      exact fc_copy_clause_cls_ok hnc_lt
-                        (by change (n_units + 1#32).toNat ≤ nc.toNat + 1; rw [hnu1]; omega) hlen1
-                        (by omega) hnc1 hal1 hcsz_and hcsz_lrn heid (Or.inr ⟨_, hcls⟩) hag1
-                        fun idx hix => by
-                          rw [List.getElem?_set_ne (by omega), ha_of, ha_mt, ha_ax]
-                    · rw [ite_eq_left hcsz1]; exact hnu1
-                · ftactic =>
-                    have hcsz_ne : csz ≠ 1#32 := by assumption
-                    refine ⟨_, ?_, ?_, ?_, ?_, by simp only [sep_assoc]; assumption⟩
-                    · omega
-                    · intro idx hix; subst_vars
-                      repeat rw [List.getElem?_set_ne (by omega)]
-                      exact hag1 idx (by omega)
-                    · subst_vars
-                      exact fc_copy_clause_cls_ok hnc_lt (by omega) hlen1 (by omega)
-                        hnc1 hal1 hcsz_and hcsz_lrn heid (Or.inl hcls) hag1
-                        (fun _ _ => by rw [ha_of, ha_mt, ha_ax])
-                    · rw [ite_eq_right hcsz_ne])
+          have hpeq : p.fst.toNat = csz.toNat := by omega
+          rw [hpeq] at hcp1
+          exact fc_copy_clause_finish_wp hmv_lo hmv_hi hcap hscr_lt hlen1
+            hnc_lt hnu_le hal_add hnc1 hal1 hnu1 ha_of ha_mt ha_ax ha_un
+            hi_of hi_mt hi_ax hi_un hcsz_and hcsz_lrn heid heid_sem
+            htmp_lt htmp_map hcls hsem hag1 hag1_ar hcp1 hm1 hK
+
+private theorem fc_scan_lit_map {exp2 : List (BitVec 32)} {j : Nat} {kl ldv ldv' : BitVec 32}
+    (hkl : kl.toNat = 2 * j + ldv.toNat % 2)
+    (hj_exp : (exp2[j]?.getD 0#32).toNat = (ldv >>> 1#32).toNat)
+    (heq : ldv = ldv') :
+    2 * (exp2[kl.toNat / 2]?.getD 0#32).toNat + kl.toNat % 2 = ldv'.toNat := by
+  subst heq
+  have hd : kl.toNat / 2 = j := by omega
+  have hm : kl.toNat % 2 = ldv.toNat % 2 := by omega
+  have hs : (ldv >>> 1#32).toNat = ldv.toNat / 2 := by grind
+  rw [hd, hm, hj_exp, hs]; omega
 
 private theorem fc_scan_large_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {Js_713 : Cont [i32, Ty.bool, i32, i32]}
@@ -500,9 +882,17 @@ private theorem fc_scan_large_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (tmp' exp' tmk' : List (BitVec 32)) (m' : Mem 64),
       tmp'.length = h.max_vars.toNat → exp'.length = 2 * h.max_vars.toNat →
       tmk'.length = 2 * h.max_vars.toNat →
+      nv.toNat ≤ nv'.toNat →
       nv'.toNat ≤ mv_s.toNat → nv'.toNat ≤ 2 * h.cur_vars.toNat →
       csz'.toNat ≤ max_csz.toNat →
+      (∀ k < nv.toNat, exp'[k]? = exp[k]?) →
       FcTmkReg nv'.toNat h.cur_vars.toNat exp' tmk' →
+      (ab' = false →
+        (∀ k < csz'.toNat, (tmp'[k]?.getD 0#32).toNat < 2 * nv'.toNat) ∧
+        ∀ l ∈ defArenaClauseLits ar w.toNat,
+          l = lit_cur.toNat ∨ ∃ k < csz'.toNat,
+            let kl := (tmp'[k]?.getD 0#32).toNat
+            2 * (exp'[kl / 2]?.getD 0#32).toNat + kl % 2 = l) →
       (Eq (h.At hp) ⋆ array (t := i32) h.tmp_lits tmp' ⋆ array (t := i32) h.arena ar ⋆
         array (t := i32) h.wsort exp' ⋆ array (t := i32) h.tarjan_mark tmk' ⋆ R) m' →
       Js_713 (nv', ab', csz', j', ()) m') :
@@ -516,11 +906,19 @@ private theorem fc_scan_large_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   refine wp_loop_inv
     (Inv := fun (pl : Tup Val [i32, i32, i32]) m1 => ∃ tmp1 exp1 tmk1 : List (BitVec 32),
       pl.snd.snd.fst.toNat ≤ lsz.toNat ∧
+      nv.toNat ≤ pl.fst.toNat ∧
       pl.fst.toNat ≤ mv_s.toNat ∧ pl.fst.toNat ≤ 2 * h.cur_vars.toNat ∧
       pl.snd.fst.toNat ≤ max_csz.toNat ∧
       tmp1.length = h.max_vars.toNat ∧ exp1.length = 2 * h.max_vars.toNat ∧
       tmk1.length = 2 * h.max_vars.toNat ∧
+      (∀ k < nv.toNat, exp1[k]? = exp[k]?) ∧
       FcTmkReg pl.fst.toNat h.cur_vars.toNat exp1 tmk1 ∧
+      (∀ k < pl.snd.fst.toNat, (tmp1[k]?.getD 0#32).toNat < 2 * pl.fst.toNat) ∧
+      (∀ idx < pl.snd.snd.fst.toNat,
+        let l := (ar[w.toNat + 3 + idx]?.getD 0#32).toNat
+        l = lit_cur.toNat ∨ ∃ k < pl.snd.fst.toNat,
+          let kl := (tmp1[k]?.getD 0#32).toNat
+          2 * (exp1[kl / 2]?.getD 0#32).toNat + kl % 2 = l) ∧
       (Eq (h.At hp) ⋆ array (t := i32) h.tmp_lits tmp1 ⋆ array (t := i32) h.arena ar ⋆
         array (t := i32) h.wsort exp1 ⋆ array (t := i32) h.tarjan_mark tmk1 ⋆ R) m1)
     (μ := fun (pl : Tup Val [i32, i32, i32]) _ => lsz.toNat - pl.snd.snd.fst.toNat) ?_ ?_
@@ -528,10 +926,12 @@ private theorem fc_scan_large_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     sym =>
       fsteps_nogrp
       ftactic =>
-        exact ⟨tmp, exp, tmk, Nat.zero_le _, hnv_le, hnv_cv, Nat.zero_le _,
-          htmp, hexp, htmk, htreg, hm⟩
-  · intro J pl m1 ⟨tmp1, exp1, tmk1, hm_le, hnv1_le, hnv1_cv, hcsz1_le,
-        htp1, hex1, htm1, hreg1, hm1⟩ hcont
+        exact ⟨tmp, exp, tmk, Nat.zero_le _, Nat.le_refl _, hnv_le, hnv_cv, Nat.zero_le _,
+          htmp, hexp, htmk, fun _ _ => rfl, htreg,
+          fun _ hk => absurd hk (Nat.not_lt_zero _),
+          fun _ hk => absurd hk (Nat.not_lt_zero _), hm⟩
+  · intro J pl m1 ⟨tmp1, exp1, tmk1, hm_le, hnv1_ge, hnv1_le, hnv1_cv, hcsz1_le,
+        htp1, hex1, htm1, hexp1_pr, hreg1, htl1, hmp1, hm1⟩ hcont
     rw [Blocks.get_here]
     sym =>
       fsteps_nogrp
@@ -559,14 +959,23 @@ private theorem fc_scan_large_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             ftactic =>
               refine wp_join_group (ts := [i32, Ty.bool, i32])
                 (fun p8 m2 => ∃ tmp2 exp2 tmk2 : List (BitVec 32),
+                  nv.toNat ≤ p8.fst.toNat ∧
                   p8.fst.toNat ≤ mv_s.toNat ∧ p8.fst.toNat ≤ 2 * h.cur_vars.toNat ∧
                   p8.snd.snd.fst.toNat ≤ max_csz.toNat ∧
                   tmp2.length = h.max_vars.toNat ∧ exp2.length = 2 * h.max_vars.toNat ∧
                   tmk2.length = 2 * h.max_vars.toNat ∧
+                  (∀ k < nv.toNat, exp2[k]? = exp[k]?) ∧
                   FcTmkReg p8.fst.toNat h.cur_vars.toNat exp2 tmk2 ∧
+                  (∀ k < p8.snd.snd.fst.toNat, (tmp2[k]?.getD 0#32).toNat < 2 * p8.fst.toNat) ∧
+                  (∀ idx < pl.snd.snd.fst.toNat + 1,
+                    let l := (ar[w.toNat + 3 + idx]?.getD 0#32).toNat
+                    l = lit_cur.toNat ∨ ∃ k < p8.snd.snd.fst.toNat,
+                      let kl := (tmp2[k]?.getD 0#32).toNat
+                      2 * (exp2[kl / 2]?.getD 0#32).toNat + kl % 2 = l) ∧
                   (Eq (h.At hp) ⋆ array (t := i32) h.tmp_lits tmp2 ⋆ array (t := i32) h.arena ar ⋆
                     array (t := i32) h.wsort exp2 ⋆ array (t := i32) h.tarjan_mark tmk2 ⋆ R) m2)
-                (fun _ p8 m2 ⟨tmp2, exp2, tmk2, ha, hb2, hc, htp2, hex2, htm2, hr2, hm2⟩ => by
+                (fun _ p8 m2 ⟨tmp2, exp2, tmk2, hnv2_ge, ha, hb2, hc,
+                    htp2, hex2, htm2, hexp2_pr, hr2, htl2, hmp2, hm2⟩ => by
                   rw [Blocks.get_here]
                   sym =>
                     fsteps_nogrp
@@ -575,8 +984,12 @@ private theorem fc_scan_large_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                           lsz.toNat - pl.snd.snd.fst.toNat
                         rw [hm1_inc]; omega
                     · ftactic =>
-                        refine ⟨tmp2, exp2, tmk2, ?_, ha, hb2, hc, htp2, hex2, htm2, hr2, hm2⟩
-                        change (pl.snd.snd.fst + 1#32).toNat ≤ lsz.toNat; rw [hm1_inc]; omega)
+                        refine ⟨tmp2, exp2, tmk2, ?_, hnv2_ge, ha, hb2, hc,
+                          htp2, hex2, htm2, hexp2_pr, hr2, htl2, ?_, hm2⟩
+                        · change (pl.snd.snd.fst + 1#32).toNat ≤ lsz.toNat; rw [hm1_inc]; omega
+                        · intro idx hidx
+                          change idx < (pl.snd.snd.fst + 1#32).toNat at hidx
+                          rw [hm1_inc] at hidx; exact hmp2 idx hidx)
                 (fun _ hJ1 => by
                   sym =>
                     fsteps_nogrp
@@ -594,34 +1007,77 @@ private theorem fc_scan_large_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                           fc_idx32_div4 _ (by omega)
                         refine wp_join_group (ts := [i32, Ty.bool])
                           (fun p20 m2 => ∃ exp2 tmk2 : List (BitVec 32),
+                            pl.fst.toNat ≤ p20.fst.toNat ∧
                             p20.fst.toNat ≤ mv_s.toNat ∧
                             p20.fst.toNat ≤ 2 * h.cur_vars.toNat ∧
                             exp2.length = 2 * h.max_vars.toNat ∧
                             tmk2.length = 2 * h.max_vars.toNat ∧
+                            (∀ k < pl.fst.toNat, exp2[k]? = exp1[k]?) ∧
+                            tmk2[((ar[ar_idx]'(by dsimp only [ar_idx]; omega)) >>>
+                              1#32).toNat]?.getD 0#32 ≠ 0#32 ∧
                             FcTmkReg p20.fst.toNat h.cur_vars.toNat exp2 tmk2 ∧
                             (Eq (h.At hp) ⋆ array (t := i32) h.tmp_lits tmp1 ⋆
                               array (t := i32) h.arena ar ⋆
                               array (t := i32) h.wsort exp2 ⋆
                               array (t := i32) h.tarjan_mark tmk2 ⋆ R) m2)
-                          (fun _ p20 m2 ⟨exp2, tmk2, ha, hb2, hex2, htm2, hr2, hm2⟩ => by
+                          (fun _ p20 m2 ⟨exp2, tmk2, hnv21, ha, hb2, hex2, htm2,
+                              hexp21, htnz, hr2, hm2⟩ => by
                             rw [Blocks.get_here]
                             sym =>
                               fsteps_nogrp
                               · ftactic =>
                                   exact hK p20.fst true pl.snd.fst pl.snd.snd.fst
-                                    tmp1 exp2 tmk2 m2 htp1 hex2 htm2 ha hb2 hcsz1_le
-                                    hr2 hm2
+                                    tmp1 exp2 tmk2 m2 htp1 hex2 htm2 (by omega) ha hb2 hcsz1_le
+                                    (fun k hk => by rw [hexp21 k (by omega), hexp1_pr k hk])
+                                    hr2 (fun h => by cases h) hm2
                               · ftactic =>
                                   have hcsz_lt : pl.snd.fst.toNat < max_csz.toNat := by
                                     omega
                                   have hcsz1_inc : (pl.snd.fst + 1#32).toNat =
                                       pl.snd.fst.toNat + 1 :=
                                     fc_add1_toNat hcsz_lt (by omega)
-                                  refine ⟨_, exp2, tmk2, ha, hb2, ?_, ?_, hex2, htm2,
-                                    hr2, by simp only [sep_assoc]; assumption⟩
+                                  obtain ⟨j, hj_lt, hj_exp, hj_tmk⟩ := hr2.2.2 _ hlv_lt htnz
+                                  have hlv_tmk : ((ar[ar_idx]'(by dsimp only [ar_idx]; omega)) >>>
+                                      1#32).toNat < tmk2.length := by omega
+                                  rw [List.getElem?_eq_getElem hlv_tmk, Option.getD_some] at hj_tmk
+                                  obtain ⟨hkl_eq, hkl_lt⟩ := fc_loc_lit_toNat
+                                    (l := ar[ar_idx]'(by dsimp only [ar_idx]; omega))
+                                    hj_tmk hj_lt (by omega)
+                                  refine ⟨_, exp2, tmk2, by omega, ha, hb2, ?_, ?_, hex2, htm2,
+                                    fun k hk => by rw [hexp21 k (by omega), hexp1_pr k hk],
+                                    hr2, ?_, ?_, by simp only [sep_assoc]; assumption⟩
                                   · change (pl.snd.fst + 1#32).toNat ≤ max_csz.toNat
                                     rw [hcsz1_inc]; omega
-                                  · omega)
+                                  · omega
+                                  · intro k hk; subst_vars
+                                    change k < (pl.snd.fst + 1#32).toNat at hk
+                                    rw [hcsz1_inc] at hk
+                                    by_cases hkc : k < pl.snd.fst.toNat
+                                    · rw [List.getElem?_set_ne (by omega)]
+                                      exact Nat.lt_of_lt_of_le (htl1 k hkc) (by omega)
+                                    · have heq : k = pl.snd.fst.toNat := by omega
+                                      subst heq
+                                      rw [List.getElem?_set_self (by omega), Option.getD_some]
+                                      exact hkl_lt
+                                  · intro idx hidx; subst_vars
+                                    by_cases hcur : idx < pl.snd.snd.fst.toNat
+                                    · rcases hmp1 idx hcur with heq | ⟨k, hk, hval⟩
+                                      · exact Or.inl heq
+                                      · refine Or.inr ⟨k, ?_, ?_⟩
+                                        · change k < (pl.snd.fst + 1#32).toNat
+                                          rw [hcsz1_inc]; omega
+                                        · rw [List.getElem?_set_ne (by omega)]
+                                          have hkl1 := htl1 k hk
+                                          dsimp only at hval ⊢
+                                          rw [hexp21 _ (by omega)]; exact hval
+                                    · have heq : idx = pl.snd.snd.fst.toNat := by omega
+                                      subst heq
+                                      refine Or.inr ⟨pl.snd.fst.toNat, ?_, ?_⟩
+                                      · change pl.snd.fst.toNat < (pl.snd.fst + 1#32).toNat
+                                        rw [hcsz1_inc]; omega
+                                      · rw [List.getElem?_set_self (by omega), Option.getD_some,
+                                          List.getElem?_eq_getElem hl_ar, Option.getD_some]
+                                        exact fc_scan_lit_map hkl_eq hj_exp hlit_eq)
                           (fun _ hJ3 => by
                             have hm1_r : (Eq (h.At hp) ⋆ array (t := i32) h.wsort exp1 ⋆
                                 array (t := i32) h.tarjan_mark tmk1 ⋆
@@ -633,23 +1089,40 @@ private theorem fc_scan_large_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                 fsteps_nogrp
                                 ftactic =>
                                   exact hK pl.fst true pl.snd.fst pl.snd.snd.fst
-                                    tmp1 exp1 tmk1 m1 htp1 hex1 htm1 hnv1_le hnv1_cv
-                                    hcsz1_le hreg1 hm1
-                            · intro nv' exp2 tmk2 m2 hex2 htm2 ha hb2 hr2 hm2
+                                    tmp1 exp1 tmk1 m1 htp1 hex1 htm1 hnv1_ge hnv1_le hnv1_cv
+                                    hcsz1_le hexp1_pr hreg1 (fun h => by cases h) hm1
+                            · intro nv' exp2 tmk2 m2 hex2 htm2 hnv21 ha hb2 hexp21 htnz hr2 hm2
                               exact hJ3 (nv', abort_in, ()) m2
-                                ⟨exp2, tmk2, ha, hb2, hex2, htm2, hr2, by framecalc⟩)
+                                ⟨exp2, tmk2, hnv21, ha, hb2, hex2, htm2, hexp21, htnz, hr2,
+                                  by framecalc⟩)
                     · ftactic =>
-                        exact ⟨tmp1, exp1, tmk1, hnv1_le, hnv1_cv, hcsz1_le,
-                          htp1, hex1, htm1, hreg1, hm1⟩)
+                        have hld_eq : ar[w.toNat + 3 + pl.snd.snd.fst.toNat] = lit_cur := by
+                          have h0 : ar[(w.toNat + 3 + pl.snd.snd.fst.toNat) % 2 ^ 64 *
+                              (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by grind) = lit_cur := by assumption
+                          rw [← h0]; congr 1; grind
+                        refine ⟨tmp1, exp1, tmk1, hnv1_ge, hnv1_le, hnv1_cv, hcsz1_le,
+                          htp1, hex1, htm1, hexp1_pr, hreg1, htl1, ?_, hm1⟩
+                        intro idx hidx
+                        by_cases hcur : idx < pl.snd.snd.fst.toNat
+                        · exact hmp1 idx hcur
+                        · have heq : idx = pl.snd.snd.fst.toNat := by omega
+                          subst heq; left
+                          rw [List.getElem?_eq_getElem hl_ar, Option.getD_some, hld_eq])
       · ftactic =>
-          exact hK pl.fst abort_in pl.snd.fst pl.snd.snd.fst
-            tmp1 exp1 tmk1 m1 htp1 hex1 htm1 hnv1_le hnv1_cv hcsz1_le hreg1 hm1
+          have hmeq : pl.snd.snd.fst.toNat = lsz.toNat := by omega
+          refine hK pl.fst abort_in pl.snd.fst pl.snd.snd.fst
+            tmp1 exp1 tmk1 m1 htp1 hex1 htm1 hnv1_ge hnv1_le hnv1_cv hcsz1_le
+            hexp1_pr hreg1 (fun _ => ⟨htl1, fun l hl => ?_⟩) hm1
+          obtain ⟨i, hi, _, hget⟩ := fc_defArenaClauseLits_mem hl
+          rw [← hlsz, ← hmeq] at hi
+          have := hmp1 i hi; rw [hget] at this; exact this
 
 public theorem fc_large_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {K284 : Cont [i32, i32, i32, i32, i32, Ty.bool, i32]}
     {K506 : Cont [i32, i32, i32, i32, i32, Ty.bool]}
     {hp : BitVec 64} {h : FullHdr}
     {tmp ar exp tmk scr scr0 : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
+    {v_var np nn : Nat}
     {mv_s mv2 acap_s max_csz o_cl_off o_cl_meta o_cl_aux o_cl_units o_arena : BitVec 32}
     {nv nc alen n_units triv_unit lit_cur eid j1 w : BitVec 32} {abort_in : Bool}
     (hb : DefHdrBounds h)
@@ -668,10 +1141,17 @@ public theorem fc_large_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hnv_le : nv.toNat ≤ mv_s.toNat) (hnv_cv : nv.toNat ≤ 2 * h.cur_vars.toNat)
     (hnc_le : nc.toNat ≤ 2 * mv_s.toNat) (hal_le : alen.toNat ≤ acap_s.toNat)
     (hnu_le : n_units.toNat ≤ nc.toNat)
-    (htriv : triv_unit ≠ 4294967295#32 → (triv_unit &&& 2047#32).toNat < 2001)
+    (htriv : FcTrivOk ar scr0 v_var np nn triv_unit)
     (heid : eid.toNat < 4096 ∧ (eid &&& 2047#32).toNat < 2001)
+    (heid_sem :
+      let side := eid.toNat / 2048
+      let idx := eid.toNat % 2048
+      (side = 0 ∨ side = 1) ∧ (side = 0 → idx < np) ∧ (side = 1 → idx < nn) ∧
+      scr0[if side = 0 then idx else m8NegOff + idx]?.getD 0#32 = w)
+    (hlit_cur : lit_cur.toNat = if eid.toNat / 2048 = 0 then 2 * v_var else 2 * v_var + 1)
     (htreg : FcTmkReg nv.toNat h.cur_vars.toNat exp tmk)
     (hcls : FcClsOk mv_s.toNat nc.toNat alen.toNat n_units.toNat scr)
+    (hsem : FcSemClsOk ar scr0 v_var np nn mv_s.toNat nv.toNat nc.toNat n_units.toNat exp scr)
     (hpre0 : ∀ i < m8PosMask, scr[i]? = scr0[i]?)
     (hpre1 : ∀ i, 4132 ≤ i → i < fidK6Base → scr[i]? = scr0[i]?)
     (hent : GateEntryOk ar h.cur_vars.toNat w) (hnbin : w &&& 2147483648#32 = 0#32)
@@ -684,9 +1164,10 @@ public theorem fc_large_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       tmk'.length = 2 * h.max_vars.toNat → scr'.length = h.scratch_cap.toNat →
       nv''.toNat ≤ mv_s.toNat → nv''.toNat ≤ 2 * h.cur_vars.toNat →
       nc''.toNat ≤ 2 * mv_s.toNat → alen''.toNat ≤ acap_s.toNat → n_units''.toNat ≤ nc''.toNat →
-      (triv'' ≠ 4294967295#32 → (triv'' &&& 2047#32).toNat < 2001) →
+      FcTrivOk ar scr0 v_var np nn triv'' →
       FcTmkReg nv''.toNat h.cur_vars.toNat exp' tmk' →
       FcClsOk mv_s.toNat nc''.toNat alen''.toNat n_units''.toNat scr' →
+      FcSemClsOk ar scr0 v_var np nn mv_s.toNat nv''.toNat nc''.toNat n_units''.toNat exp' scr' →
       (∀ i < m8PosMask, scr'[i]? = scr0[i]?) →
       (∀ i, 4132 ≤ i → i < fidK6Base → scr'[i]? = scr0[i]?) →
       (Eq (h.At hp) ⋆ array (t := i32) h.tmp_lits tmp' ⋆ array (t := i32) h.arena ar ⋆
@@ -699,9 +1180,10 @@ public theorem fc_large_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       tmk'.length = 2 * h.max_vars.toNat → scr'.length = h.scratch_cap.toNat →
       nv''.toNat ≤ mv_s.toNat → nv''.toNat ≤ 2 * h.cur_vars.toNat →
       nc''.toNat ≤ 2 * mv_s.toNat → alen''.toNat ≤ acap_s.toNat → n_units''.toNat ≤ nc''.toNat →
-      (triv'' ≠ 4294967295#32 → (triv'' &&& 2047#32).toNat < 2001) →
+      FcTrivOk ar scr0 v_var np nn triv'' →
       FcTmkReg nv''.toNat h.cur_vars.toNat exp' tmk' →
       FcClsOk mv_s.toNat nc''.toNat alen''.toNat n_units''.toNat scr' →
+      FcSemClsOk ar scr0 v_var np nn mv_s.toNat nv''.toNat nc''.toNat n_units''.toNat exp' scr' →
       (∀ i < m8PosMask, scr'[i]? = scr0[i]?) →
       (∀ i, 4132 ≤ i → i < fidK6Base → scr'[i]? = scr0[i]?) →
       (Eq (h.At hp) ⋆ array (t := i32) h.tmp_lits tmp' ⋆ array (t := i32) h.arena ar ⋆
@@ -732,34 +1214,56 @@ public theorem fc_large_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         (fun p713 m1 => ∃ tmp' exp' tmk' : List (BitVec 32),
           tmp'.length = h.max_vars.toNat ∧ exp'.length = 2 * h.max_vars.toNat ∧
           tmk'.length = 2 * h.max_vars.toNat ∧
+          nv.toNat ≤ p713.fst.toNat ∧
           p713.fst.toNat ≤ mv_s.toNat ∧ p713.fst.toNat ≤ 2 * h.cur_vars.toNat ∧
           p713.snd.snd.fst.toNat ≤ max_csz.toNat ∧
+          (∀ k < nv.toNat, exp'[k]? = exp[k]?) ∧
           FcTmkReg p713.fst.toNat h.cur_vars.toNat exp' tmk' ∧
+          (p713.snd.fst = false →
+            (∀ k < p713.snd.snd.fst.toNat, (tmp'[k]?.getD 0#32).toNat < 2 * p713.fst.toNat) ∧
+            ∀ l ∈ defArenaClauseLits ar w.toNat,
+              l = lit_cur.toNat ∨ ∃ k < p713.snd.snd.fst.toNat,
+                let kl := (tmp'[k]?.getD 0#32).toNat
+                2 * (exp'[kl / 2]?.getD 0#32).toNat + kl % 2 = l) ∧
           (Eq (h.At hp) ⋆ array (t := i32) h.tmp_lits tmp' ⋆ array (t := i32) h.arena ar ⋆
             array (t := i32) h.wsort exp' ⋆ array (t := i32) h.tarjan_mark tmk' ⋆
             array (t := i32) h.scratch_buf scr ⋆ R) m1)
         (fun _ p713 m1
-            ⟨tmp', exp', tmk', htp', hex', htm', hnv'_le, hnv'_cv, hcsz', hreg', hm1⟩ => by
+            ⟨tmp', exp', tmk', htp', hex', htm', hnv'_ge, hnv'_le, hnv'_cv, hcsz',
+              hexp'_pr, hreg', hscan', hm1⟩ => by
           rw [Blocks.get_here]
+          have hsem' : FcSemClsOk ar scr0 v_var np nn mv_s.toNat p713.fst.toNat
+              nc.toNat n_units.toNat exp' scr :=
+            fc_semClsOk_mono_nv hsem hnv'_ge hexp'_pr
           sym =>
             fsteps_nogrp
             · ftactic =>
                 exact hK284 p713.fst nc alen n_units triv_unit p713.snd.fst
                   tmp' exp' tmk' scr m1 htp' hex' htm' hscr hnv'_le hnv'_cv
-                  hnc_le hal_le hnu_le htriv hreg' hcls hpre0 hpre1 hm1
+                  hnc_le hal_le hnu_le htriv hreg' hcls hsem' hpre0 hpre1 hm1
             · ftactic =>
+                have hab_f : p713.snd.fst = false := by assumption
+                have hcsz0 : p713.snd.snd.fst = 0#32 := by assumption
+                have htriv_e : FcTrivOk ar scr0 v_var np nn eid := fun _ => by
+                  refine ⟨heid_sem.1, heid_sem.2.1, heid_sem.2.2.1, heid.2,
+                    by rw [heid_sem.2.2.2]; exact hnbin, fun l hl => ?_⟩
+                  rw [heid_sem.2.2.2] at hl
+                  rcases (hscan' hab_f).2 l hl with rfl | ⟨k, hk, _⟩
+                  · exact hlit_cur
+                  · rw [hcsz0] at hk; exact absurd hk (Nat.not_lt_zero _)
                 exact hK284 p713.fst nc alen n_units eid p713.snd.fst
                   tmp' exp' tmk' scr m1 htp' hex' htm' hscr hnv'_le hnv'_cv
-                  hnc_le hal_le hnu_le (fun _ => heid.2) hreg' hcls hpre0 hpre1 hm1
+                  hnc_le hal_le hnu_le htriv_e hreg' hcls hsem' hpre0 hpre1 hm1
             · ftactic =>
                 exact hK284 p713.fst nc alen n_units triv_unit true
                   tmp' exp' tmk' scr m1 htp' hex' htm' hscr hnv'_le hnv'_cv
-                  hnc_le hal_le hnu_le htriv hreg' hcls hpre0 hpre1 hm1
+                  hnc_le hal_le hnu_le htriv hreg' hcls hsem' hpre0 hpre1 hm1
             · ftactic =>
                 exact hK284 p713.fst nc alen n_units triv_unit true
                   tmp' exp' tmk' scr m1 htp' hex' htm' hscr hnv'_le hnv'_cv
-                  hnc_le hal_le hnu_le htriv hreg' hcls hpre0 hpre1 hm1
+                  hnc_le hal_le hnu_le htriv hreg' hcls hsem' hpre0 hpre1 hm1
             · ftactic =>
+                have hab_f : p713.snd.fst = false := by assumption
                 have hcsz_pos : 1 ≤ p713.snd.snd.fst.toNat := by
                   have hne : p713.snd.snd.fst ≠ 0#32 := by assumption
                   grind
@@ -778,8 +1282,17 @@ public theorem fc_large_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                       array (t := i32) h.tarjan_mark tmk' ⋆ R)) m1 := by framecalc
                 refine fc_copy_clause_wp hmv_lo hmv_hi (by omega) (by omega)
                   hoff_off hoff_meta hoff_aux hoff_units hoff_ar
-                  hcsz_pos (by omega) (by omega) hnc_lt hnu_le hal_add heid hcls hm1_c ?_
-                intro scr' pu m2 hsc' hag' hcls' hpu hm2
+                  hcsz_pos (by omega) (by omega) hnc_lt hnu_le hal_add heid
+                  ⟨heid_sem.1, heid_sem.2.1, heid_sem.2.2.1,
+                    by rw [heid_sem.2.2.2]; exact hnbin⟩
+                  (hscan' hab_f).1
+                  (fun l hl => by
+                    rw [heid_sem.2.2.2] at hl
+                    rcases (hscan' hab_f).2 l hl with rfl | h_ex
+                    · exact Or.inl hlit_cur
+                    · exact Or.inr h_ex)
+                  hcls hsem' hm1_c ?_
+                intro scr' pu m2 hsc' hag' hcls' hsem2 hpu hm2
                 have hnc1 : (nc + 1#32).toNat = nc.toNat + 1 :=
                   fc_add1_toNat hnc_lt (by omega)
                 have hal1 : (alen + p713.snd.snd.fst).toNat =
@@ -787,7 +1300,7 @@ public theorem fc_large_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 refine hK506 p713.fst (nc + 1#32) (alen + p713.snd.snd.fst) pu triv_unit
                   p713.snd.fst tmp' exp' tmk' scr' m2 htp' hex' htm' (by rw [hsc', hscr])
                   hnv'_le hnv'_cv (by rw [hnc1]; omega) (by rw [hal1]; omega)
-                  (by rw [hpu, hnc1]; split <;> omega) htriv hreg' hcls'
+                  (by rw [hpu, hnc1]; split <;> omega) htriv hreg' hcls' hsem2
                   (fun i hi => by
                     rw [hag' i (by unfold m8PosMask at hi; omega), hpre0 i hi])
                   (fun i h1 h2 => by
@@ -800,9 +1313,11 @@ public theorem fc_large_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               (array (t := i32) h.scratch_buf scr ⋆ R)) m := by framecalc
           refine fc_scan_large_wp hb htmp har hexp htmk hmv_hi hmax_csz hnv_le hnv_cv
             htreg hcl hlsz hm_s ?_
-          intro nv' ab' csz' j' tmp' exp' tmk' m' htp' hex' htm' ha hb2 hc hr' hm'
+          intro nv' ab' csz' j' tmp' exp' tmk' m' htp' hex' htm' hnv'_ge ha hb2 hc
+            hexp'_pr hr' hsc' hm'
           exact hJ713 (nv', ab', csz', j', ()) m'
-            ⟨tmp', exp', tmk', htp', hex', htm', ha, hb2, hc, hr', by framecalc⟩)
+            ⟨tmp', exp', tmk', htp', hex', htm', hnv'_ge, ha, hb2, hc,
+              hexp'_pr, hr', hsc', by framecalc⟩)
 
 /-! ## 3. Inner Extraction Loop WP Lemma -/
 
@@ -810,6 +1325,7 @@ public theorem fc_inner_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {K284 : Cont [i32, i32, i32, i32, i32, Ty.bool, i32]}
     {hp : BitVec 64} {h : FullHdr}
     {tmp ar exp tmk scr scr0 : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
+    {v_var np nn : Nat}
     {mv_s mv2 acap_s max_csz o_cl_off o_cl_meta o_cl_aux o_cl_units o_arena : BitVec 32}
     {nv nc alen n_units triv_unit side cnt off mask_off lit : BitVec 32}
     {abort_in second_pass : Bool}
@@ -829,14 +1345,17 @@ public theorem fc_inner_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hnv_le : nv.toNat ≤ mv_s.toNat) (hnv_cv : nv.toNat ≤ 2 * h.cur_vars.toNat)
     (hnc_le : nc.toNat ≤ 2 * mv_s.toNat) (hal_le : alen.toNat ≤ acap_s.toNat)
     (hnu_le : n_units.toNat ≤ nc.toNat)
-    (htriv : triv_unit ≠ 4294967295#32 → (triv_unit &&& 2047#32).toNat < 2001)
+    (htriv : FcTrivOk ar scr0 v_var np nn triv_unit)
     (hside : side = 0#32 ∨ side = 1#32) (hcnt : cnt.toNat ≤ m8NegOff)
     (hoff_val : (side = 0#32 ∧ off = 0#32 ∧ mask_off = 4002#32) ∨
       (side = 1#32 ∧ off = 2001#32 ∧ mask_off = 4066#32))
+    (hcnt_side : (side = 0#32 → cnt.toNat = np) ∧ (side = 1#32 → cnt.toNat = nn))
+    (hlit_side : lit.toNat = if side = 0#32 then 2 * v_var else 2 * v_var + 1)
     (hent : ∀ k < cnt.toNat,
       GateEntryOk ar h.cur_vars.toNat (scr0[off.toNat + k]?.getD 0#32))
     (htreg : FcTmkReg nv.toNat h.cur_vars.toNat exp tmk)
     (hcls : FcClsOk mv_s.toNat nc.toNat alen.toNat n_units.toNat scr)
+    (hsem : FcSemClsOk ar scr0 v_var np nn mv_s.toNat nv.toNat nc.toNat n_units.toNat exp scr)
     (hpre0 : ∀ i < m8PosMask, scr[i]? = scr0[i]?)
     (hpre1 : ∀ i, 4132 ≤ i → i < fidK6Base → scr[i]? = scr0[i]?)
     (hm : (Eq (h.At hp) ⋆ array (t := i32) h.tmp_lits tmp ⋆ array (t := i32) h.arena ar ⋆
@@ -848,9 +1367,10 @@ public theorem fc_inner_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       tmk'.length = 2 * h.max_vars.toNat → scr'.length = h.scratch_cap.toNat →
       nv''.toNat ≤ mv_s.toNat → nv''.toNat ≤ 2 * h.cur_vars.toNat →
       nc''.toNat ≤ 2 * mv_s.toNat → alen''.toNat ≤ acap_s.toNat → n_units''.toNat ≤ nc''.toNat →
-      (triv'' ≠ 4294967295#32 → (triv'' &&& 2047#32).toNat < 2001) →
+      FcTrivOk ar scr0 v_var np nn triv'' →
       FcTmkReg nv''.toNat h.cur_vars.toNat exp' tmk' →
       FcClsOk mv_s.toNat nc''.toNat alen''.toNat n_units''.toNat scr' →
+      FcSemClsOk ar scr0 v_var np nn mv_s.toNat nv''.toNat nc''.toNat n_units''.toNat exp' scr' →
       (∀ i < m8PosMask, scr'[i]? = scr0[i]?) →
       (∀ i, 4132 ≤ i → i < fidK6Base → scr'[i]? = scr0[i]?) →
       (Eq (h.At hp) ⋆ array (t := i32) h.tmp_lits tmp' ⋆ array (t := i32) h.arena ar ⋆
@@ -881,6 +1401,8 @@ public theorem fc_inner_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         tmk1.length = 2 * h.max_vars.toNat ∧ scr1.length = h.scratch_cap.toNat ∧
         FcTmkReg pl.1.toNat h.cur_vars.toNat exp1 tmk1 ∧
         FcClsOk mv_s.toNat pl.2.1.toNat pl.2.2.1.toNat pl.2.2.2.1.toNat scr1 ∧
+        FcSemClsOk ar scr0 v_var np nn mv_s.toNat pl.1.toNat pl.2.1.toNat
+          pl.2.2.2.1.toNat exp1 scr1 ∧
         (∀ i < m8PosMask, scr1[i]? = scr0[i]?) ∧
         (∀ i, 4132 ≤ i → i < fidK6Base → scr1[i]? = scr0[i]?) ∧
         (Eq (h.At hp) ⋆ array (t := i32) h.tmp_lits tmp1 ⋆ array (t := i32) h.arena ar ⋆
@@ -893,16 +1415,16 @@ public theorem fc_inner_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       fsteps_nogrp
       ftactic =>
         exact ⟨tmp, exp, tmk, scr, Nat.zero_le _, hnv_le, hnv_cv, hnc_le, hal_le, hnu_le,
-          htmp, hexp, htmk, hscr, htreg, hcls, hpre0, hpre1, hm⟩
+          htmp, hexp, htmk, hscr, htreg, hcls, hsem, hpre0, hpre1, hm⟩
   · intro J pl m1 ⟨tmp1, exp1, tmk1, scr1, hj_le, h1, h2, h3, h4, h5,
-        htp1, hex1, htm1, hs1, hr1, hc1, hp0, hp1, hm1⟩ hcont
+        htp1, hex1, htm1, hs1, hr1, hc1, hsm1, hp0, hp1, hm1⟩ hcont
     rw [Blocks.get_here]
     sym =>
       fsteps_nogrp
       · ftactic =>
           exact hK284 pl.fst pl.snd.fst pl.snd.snd.fst pl.snd.snd.snd.fst triv_unit
             pl.snd.snd.snd.snd.fst pl.2.2.2.2.2.fst tmp1 exp1 tmk1 scr1 m1
-            htp1 hex1 htm1 hs1 h1 h2 h3 h4 h5 htriv hr1 hc1 hp0 hp1 hm1
+            htp1 hex1 htm1 hs1 h1 h2 h3 h4 h5 htriv hr1 hc1 hsm1 hp0 hp1 hm1
       · ftactic =>
           have hj_lt : pl.2.2.2.2.2.fst.toNat < cnt.toNat := by assumption
           have hj1 : (pl.2.2.2.2.2.fst + 1#32).toNat = pl.2.2.2.2.2.fst.toNat + 1 :=
@@ -924,14 +1446,14 @@ public theorem fc_inner_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                         unfold m8PosMask at *; omega
                       have heid_ok := fc_eid_bits hside
                         (by unfold m8NegOff at hcnt; omega : p493.fst.toNat < 2001)
+                      have hw_eq_scr0 : scr0[off.toNat + p493.fst.toNat]?.getD 0#32 =
+                          scr1[(off + p493.fst).toNat]'(by omega) := by
+                        have hg := hp0 (off.toNat + p493.fst.toNat) (by omega)
+                        rw [← hg, List.getElem?_eq_getElem hl_off, Option.getD_some]
+                        congr 1; exact ha_off.symm
                       have hent_w : GateEntryOk ar h.cur_vars.toNat
                           (scr1[(off + p493.fst).toNat]'(by omega)) := by
-                        have h0 := hent p493.fst.toNat hidx_lt
-                        have hg := hp0 (off.toNat + p493.fst.toNat) (by omega)
-                        rw [← hg, List.getElem?_eq_getElem hl_off, Option.getD_some] at h0
-                        have heq : scr1[(off + p493.fst).toNat]'(by omega) =
-                            scr1[off.toNat + p493.fst.toNat] := by congr 1
-                        rw [heq]; exact h0
+                        rw [← hw_eq_scr0]; exact hent p493.fst.toNat hidx_lt
                       sym =>
                         fsteps_nogrp
                         ftactic =>
@@ -947,6 +1469,8 @@ public theorem fc_inner_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                               FcTmkReg p506.fst.toNat h.cur_vars.toNat exp' tmk' ∧
                               FcClsOk mv_s.toNat p506.snd.fst.toNat p506.snd.snd.fst.toNat
                                 p506.snd.snd.snd.fst.toNat scr' ∧
+                              FcSemClsOk ar scr0 v_var np nn mv_s.toNat p506.fst.toNat
+                                p506.snd.fst.toNat p506.snd.snd.snd.fst.toNat exp' scr' ∧
                               (∀ i < m8PosMask, scr'[i]? = scr0[i]?) ∧
                               (∀ i, 4132 ≤ i → i < fidK6Base → scr'[i]? = scr0[i]?) ∧
                               (Eq (h.At hp) ⋆
@@ -955,7 +1479,7 @@ public theorem fc_inner_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                 array (t := i32) h.tarjan_mark tmk' ⋆
                                 array (t := i32) h.scratch_buf scr' ⋆ R) m2)
                             (fun _ p506 m2 ⟨tmp', exp', tmk', scr', htp', hex', htm', hsc',
-                                j1, j2, j3, j4, j5, jr', jc', q0, q1, qm⟩ => by
+                                j1, j2, j3, j4, j5, jr', jc', jsm', q0, q1, qm⟩ => by
                               rw [Blocks.get_here]
                               sym =>
                                 fsteps_nogrp
@@ -966,7 +1490,7 @@ public theorem fc_inner_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                 · ftactic =>
                                     refine ⟨tmp', exp', tmk', scr', ?_,
                                       j1, j2, j3, j4, j5, htp', hex', htm', hsc',
-                                      jr', jc', q0, q1, qm⟩
+                                      jr', jc', jsm', q0, q1, qm⟩
                                     change (pl.2.2.2.2.2.fst + 1#32).toNat ≤ cnt.toNat
                                     rw [hj1]; omega)
                             (fun _ hJ506 => by
@@ -979,9 +1503,11 @@ public theorem fc_inner_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                   nv''.toNat ≤ mv_s.toNat → nv''.toNat ≤ 2 * h.cur_vars.toNat →
                                   nc''.toNat ≤ 2 * mv_s.toNat → alen''.toNat ≤ acap_s.toNat →
                                   n_units''.toNat ≤ nc''.toNat →
-                                  (triv'' ≠ 4294967295#32 → (triv'' &&& 2047#32).toNat < 2001) →
+                                  FcTrivOk ar scr0 v_var np nn triv'' →
                                   FcTmkReg nv''.toNat h.cur_vars.toNat exp' tmk' →
                                   FcClsOk mv_s.toNat nc''.toNat alen''.toNat n_units''.toNat scr' →
+                                  FcSemClsOk ar scr0 v_var np nn mv_s.toNat nv''.toNat nc''.toNat
+                                    n_units''.toNat exp' scr' →
                                   (∀ i < m8PosMask, scr'[i]? = scr0[i]?) →
                                   (∀ i, 4132 ≤ i → i < fidK6Base → scr'[i]? = scr0[i]?) →
                                   (Eq (h.At hp) ⋆
@@ -993,9 +1519,9 @@ public theorem fc_inner_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                   K284 (nv'', nc'', alen'', n_units'', triv'', ab'',
                                     pl.2.2.2.2.2.fst + 1#32, ()) m' :=
                                 fun a b d e f g t' ex' tk' s' m' hta hwa hma hsa ha hb2 hd he hf hg
-                                    hr hc' p0 p1 hm' =>
+                                    hr hc' hsm' p0 p1 hm' =>
                                   hK284 a b d e f g (pl.2.2.2.2.2.fst + 1#32) t' ex' tk' s' m'
-                                    hta hwa hma hsa ha hb2 hd he hf hg hr hc' p0 p1 hm'
+                                    hta hwa hma hsa ha hb2 hd he hf hg hr hc' hsm' p0 p1 hm'
                               have hJ506_p : ∀ (nv'' nc'' alen'' n_units'' triv'' : BitVec 32)
                                   (ab'' : Bool) (tmp' exp' tmk' scr' : List (BitVec 32))
                                   (m' : Mem 64),
@@ -1006,9 +1532,11 @@ public theorem fc_inner_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                   nv''.toNat ≤ mv_s.toNat → nv''.toNat ≤ 2 * h.cur_vars.toNat →
                                   nc''.toNat ≤ 2 * mv_s.toNat → alen''.toNat ≤ acap_s.toNat →
                                   n_units''.toNat ≤ nc''.toNat →
-                                  (triv'' ≠ 4294967295#32 → (triv'' &&& 2047#32).toNat < 2001) →
+                                  FcTrivOk ar scr0 v_var np nn triv'' →
                                   FcTmkReg nv''.toNat h.cur_vars.toNat exp' tmk' →
                                   FcClsOk mv_s.toNat nc''.toNat alen''.toNat n_units''.toNat scr' →
+                                  FcSemClsOk ar scr0 v_var np nn mv_s.toNat nv''.toNat nc''.toNat
+                                    n_units''.toNat exp' scr' →
                                   (∀ i < m8PosMask, scr'[i]? = scr0[i]?) →
                                   (∀ i, 4132 ≤ i → i < fidK6Base → scr'[i]? = scr0[i]?) →
                                   (Eq (h.At hp) ⋆
@@ -1019,10 +1547,10 @@ public theorem fc_inner_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                     array (t := i32) h.scratch_buf scr' ⋆ R) m' →
                                   _ :=
                                 fun a b d e f g t' ex' tk' s' m' hta hwa hma hsa ha hb2 hd he hf _
-                                    hr hc' p0 p1 hm' =>
+                                    hr hc' hsm' p0 p1 hm' =>
                                   hJ506 (a, b, d, e, f, g, ()) m'
                                     ⟨t', ex', tk', s', hta, hwa, hma, hsa, ha, hb2, hd, he, hf,
-                                      hr, hc', p0, p1, hm'⟩
+                                      hr, hc', hsm', p0, p1, hm'⟩
                               have heid_pair :
                                   ((side <<< (11 : BitVec 32)) ||| p493.fst).toNat < 4096 ∧
                                   (((side <<< (11 : BitVec 32)) ||| p493.fst) &&& 2047#32).toNat <
@@ -1031,18 +1559,74 @@ public theorem fc_inner_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                   (((side <<< 11#32) ||| p493.fst) &&& 2047#32).toNat < 2001
                                 exact ⟨heid_ok.1, by
                                   rw [heid_ok.2.2.2]; unfold m8NegOff at hcnt; omega⟩
+                              have heid_dm :
+                                  ((side <<< (11 : BitVec 32)) ||| p493.fst).toNat / 2048 =
+                                    side.toNat ∧
+                                  ((side <<< (11 : BitVec 32)) ||| p493.fst).toNat % 2048 =
+                                    p493.fst.toNat := by
+                                have hmod : ((side <<< (11 : BitVec 32)) ||| p493.fst).toNat %
+                                    2048 = p493.fst.toNat := by
+                                  have h1 := heid_ok.2.1
+                                  rw [BitVec.toNat_and,
+                                    show (2047#32 : BitVec 32).toNat = 2 ^ 11 - 1 from rfl,
+                                    Nat.and_two_pow_sub_one_eq_mod] at h1
+                                  exact h1
+                                have hdiv : ((side <<< (11 : BitVec 32)) ||| p493.fst).toNat /
+                                    2048 = side.toNat := by
+                                  rcases hside with rfl | rfl
+                                  · have h0 : ((0#32 <<< (11 : BitVec 32)) ||| p493.fst).toNat =
+                                        p493.fst.toNat := by grind
+                                    rw [h0, show (0#32 : BitVec 32).toNat = 0 from rfl]
+                                    unfold m8NegOff at hcnt; omega
+                                  · have h1 : ((1#32 <<< (11 : BitVec 32)) ||| p493.fst).toNat =
+                                        2048 + p493.fst.toNat := by
+                                      have hlt : p493.fst.toNat < 2 ^ 11 := by
+                                        unfold m8NegOff at hcnt; omega
+                                      have hor := (Nat.two_pow_add_eq_or_of_lt (i := 11) hlt 1).symm
+                                      grind
+                                    rw [h1, show (1#32 : BitVec 32).toNat = 1 from rfl]
+                                    unfold m8NegOff at hcnt; omega
+                                exact ⟨hdiv, hmod⟩
+                              have heid_sem :
+                                  let eid := (side <<< (11 : BitVec 32)) ||| p493.fst
+                                  let sd := eid.toNat / 2048
+                                  let idx := eid.toNat % 2048
+                                  (sd = 0 ∨ sd = 1) ∧ (sd = 0 → idx < np) ∧ (sd = 1 → idx < nn) ∧
+                                  scr0[if sd = 0 then idx else m8NegOff + idx]?.getD 0#32 =
+                                    scr1[(off + p493.fst).toNat]'(by omega) := by
+                                dsimp only
+                                rw [heid_dm.1, heid_dm.2]
+                                rcases hoff_val with ⟨rfl, rfl, _⟩ | ⟨rfl, rfl, _⟩
+                                · refine ⟨Or.inl rfl,
+                                    fun _ => (by rw [← hcnt_side.1 rfl]; exact hidx_lt),
+                                    fun h => (by cases h), ?_⟩
+                                  simpa [show (0#32 : BitVec 32).toNat = 0 from rfl]
+                                    using hw_eq_scr0
+                                · refine ⟨Or.inr rfl, fun h => (by cases h),
+                                    fun _ => (by rw [← hcnt_side.2 rfl]; exact hidx_lt), ?_⟩
+                                  simpa [show (1#32 : BitVec 32).toNat = 1 from rfl,
+                                    show (2001#32 : BitVec 32).toNat = 2001 from rfl, m8NegOff]
+                                    using hw_eq_scr0
+                              have hlit_cur_eq :
+                                  lit.toNat =
+                                    if ((side <<< (11 : BitVec 32)) ||| p493.fst).toNat / 2048 = 0
+                                    then 2 * v_var else 2 * v_var + 1 := by
+                                rw [heid_dm.1, hlit_side]
+                                rcases hside with rfl | rfl <;> rfl
                               sym =>
                                 fstep; fstep; fstep
                                 · ftactic =>
                                     exact fc_bin_branch_wp hb htp1 hex1 htm1 hs1
                                       hmv_lo hmv_hi hmv2 hcap hoff_off hoff_meta hoff_aux
-                                      hoff_units hoff_ar h1 h2 h3 h4 h5 htriv heid_pair hr1 hc1
-                                      hp0 hp1 hent_w (by assumption) hm1 hK284_j hJ506_p
+                                      hoff_units hoff_ar h1 h2 h3 h4 h5 htriv heid_pair heid_sem
+                                      hr1 hc1 hsm1 hp0 hp1 hent_w (by assumption) hm1
+                                      hK284_j hJ506_p
                                 · ftactic =>
                                     exact fc_large_branch_wp hb htp1 har hex1 htm1 hs1
                                       hmv_lo hmv_hi hmv2 hcap hmax_csz hoff_off hoff_meta hoff_aux
-                                      hoff_units hoff_ar h1 h2 h3 h4 h5 htriv heid_pair hr1 hc1
-                                      hp0 hp1 hent_w (by assumption) hm1 hK284_j hJ506_p))
+                                      hoff_units hoff_ar h1 h2 h3 h4 h5 htriv heid_pair heid_sem
+                                      hlit_cur_eq hr1 hc1 hsm1 hp0 hp1 hent_w (by assumption) hm1
+                                      hK284_j hJ506_p))
                     (fun _ hJ497 => by
                       cases second_pass
                       · sym =>
@@ -1067,7 +1651,7 @@ public theorem fc_inner_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                           · ftactic =>
                               refine ⟨tmp1, exp1, tmk1, scr1, ?_,
                                 h1, h2, h3, h4, h5, htp1, hex1, htm1, hs1,
-                                hr1, hc1, hp0, hp1, hm1⟩
+                                hr1, hc1, hsm1, hp0, hp1, hm1⟩
                               change (pl.2.2.2.2.2.fst + 1#32).toNat ≤ cnt.toNat; rw [hj1]; omega
                           · ftactic => rfl))
             (fun _ hJ493 => by
@@ -1081,6 +1665,6 @@ public theorem fc_inner_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       · ftactic =>
           exact hK284 pl.fst pl.snd.fst pl.snd.snd.fst pl.snd.snd.snd.fst triv_unit
             pl.snd.snd.snd.snd.fst pl.2.2.2.2.2.fst tmp1 exp1 tmk1 scr1 m1
-            htp1 hex1 htm1 hs1 h1 h2 h3 h4 h5 htriv hr1 hc1 hp0 hp1 hm1
+            htp1 hex1 htm1 hs1 h1 h2 h3 h4 h5 htriv hr1 hc1 hsm1 hp0 hp1 hm1
 
 end LeanQbe.T.Examples.Kissat.Proofs.Definition

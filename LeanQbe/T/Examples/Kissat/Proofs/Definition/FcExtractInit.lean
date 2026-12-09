@@ -371,6 +371,12 @@ public theorem fc_tmk_clear_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           rw [hp_eq] at hclr1
           exact hK tmk1 m1 htmk1_len (fc_tmkClear_done hclr1) hm1
 
+private theorem fc_shl1_ne0 (s : Nat) (hs : s < 32) :
+    (1#32 <<< s) ≠ 0#32 := by
+  intro h
+  have h1 := congrArg (fun x : BitVec 32 => x.getLsbD s) h
+  simp [hs] at h1
+
 private theorem fc_triv_mask_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {scrPtr : BitVec 64} {scr : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
     {eid mbase : BitVec 32}
@@ -381,6 +387,7 @@ private theorem fc_triv_mask_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       scr'.length = scr.length →
       (∀ i < m8PosMask, scr'[i]? = scr[i]?) →
       (∀ i, 4132 ≤ i → scr'[i]? = scr[i]?) →
+      scr'[mbase.toNat + eid.toNat / 32]?.getD 0#32 ≠ 0#32 →
       (array (t := i32) scrPtr scr' ⋆ R) m' → Q (2#64, ()) m') :
     wp Γ Q X (fcTrivMaskBody scrPtr eid mbase) m := by
   refine wp_loop_inv
@@ -422,6 +429,8 @@ private theorem fc_triv_mask_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           obtain ⟨hm_lo, hm_hi⟩ := fc_mask_widx hmbase heid
           let wi : BitVec 32 := mbase + (eid >>> (5 : BitVec 32))
           have hwi_eq : wi = mbase + (eid >>> 5#32) := rfl
+          have hwi_nat : wi.toNat = mbase.toNat + eid.toNat / 32 := by
+            rw [hwi_eq]; rcases hmbase with rfl | rfl <;> grind
           have hidx_w : (BitVec.setWidth 64 wi * 4#64).toNat / 4 = wi.toNat :=
             fc_scr_idx_div4 wi (by rw [hwi_eq]; omega)
           have hscr_ge : 16384 ≤ scr1.length := by unfold m8MinCap at hcap; omega
@@ -433,7 +442,7 @@ private theorem fc_triv_mask_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           sym =>
             fsteps_nogrp
             ftactic =>
-              refine hQ _ _ ?_ ?_ ?_ (by assumption)
+              refine hQ _ _ ?_ ?_ ?_ ?_ (by assumption)
               · omega
               · intro i hi
                 subst_vars
@@ -447,32 +456,78 @@ private theorem fc_triv_mask_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
                   List.getElem?_set_ne (by
                     change (mbase + (eid >>> 5#32)).toNat ≠ i; omega), hhi1 i hi]
+              · subst_vars
+                rw [← hwi_nat,
+                  List.getElem?_set_ne (by rw [hwi_eq]; omega),
+                  List.getElem?_set_ne (by rw [hwi_eq]; omega)]
+                change ¬(scr1.set wi.toNat (1#32 <<< ((eid &&& 31#32).toNat % 32)))[wi.toNat]?.getD
+                  0#32 = 0#32
+                rw [List.getElem?_set_self hlt_w, Option.getD_some]
+                exact fc_shl1_ne0 ((eid &&& 31#32).toNat % 32) (Nat.mod_lt _ (by decide))
 
 public theorem fc_triv_unit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
-    {scrPtr : BitVec 64} {scr : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
-    {triv_unit : BitVec 32}
+    {scrPtr : BitVec 64} {ar scr0 scr : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
+    {v_var np nn : Nat} {triv_unit : BitVec 32}
     (hcap : m8MinCap ≤ scr.length) (hscr_lt : scr.length < 2 ^ 30)
-    (htriv : (triv_unit &&& 2047#32).toNat < 2001)
+    (htriv_ne : triv_unit ≠ 4294967295#32)
+    (htriv : FcTrivOk ar scr0 v_var np nn triv_unit)
     (hm : (array (t := i32) scrPtr scr ⋆ R) m)
     (hQ : ∀ (scr' : List (BitVec 32)) (m' : Mem 64),
       scr'.length = scr.length →
       (∀ i < m8PosMask, scr'[i]? = scr[i]?) →
       (∀ i, 4132 ≤ i → scr'[i]? = scr[i]?) →
+      DefK6TrivOk ar scr0 scr' v_var np nn →
       (array (t := i32) scrPtr scr' ⋆ R) m' → Q (2#64, ()) m') :
     wp Γ Q X (fcTrivUnitExpr scrPtr triv_unit) m := by
+  obtain ⟨hside, hnp, hnn, heid_lt, hnbin, hall⟩ := htriv htriv_ne
+  have heid_mod : (triv_unit &&& 2047#32).toNat = triv_unit.toNat % 2048 := by
+    rw [BitVec.toNat_and, show (2047#32 : BitVec 32).toNat = 2 ^ 11 - 1 from rfl,
+      Nat.and_two_pow_sub_one_eq_mod]
+  have hsh11 : (triv_unit >>> (11 : BitVec 32)).toNat = triv_unit.toNat / 2048 := by grind
   sym =>
     fsteps_nogrp
     ftactic =>
       refine wp_join_group (ts := [i32])
-        (fun p m1 => (p.fst = 4002#32 ∨ p.fst = 4066#32) ∧ m1 = m)
+        (fun p m1 =>
+          ((p.fst = 4002#32 ∧ triv_unit.toNat / 2048 = 0) ∨
+            (p.fst = 4066#32 ∧ triv_unit.toNat / 2048 = 1)) ∧ m1 = m)
         (fun _ p m1 ⟨hpm, hm1⟩ => by
           subst hm1; rw [Blocks.get_here]
-          exact fc_triv_mask_wp hcap hscr_lt hpm htriv hm hQ)
+          have hpm_or : p.fst = 4002#32 ∨ p.fst = 4066#32 :=
+            hpm.elim (fun h => Or.inl h.1) (fun h => Or.inr h.1)
+          refine fc_triv_mask_wp hcap hscr_lt hpm_or heid_lt hm
+            fun scr' m' hl' hlo' hhi' hnz hm' => hQ scr' m' hl' hlo' hhi' ?_ hm'
+          rcases hpm with ⟨hp4, hs0⟩ | ⟨hp4, hs1⟩
+          · rw [hp4] at hnz
+            refine ⟨fun hpos0 => ?_, fun _ => ?_⟩
+            · have hmi : (triv_unit &&& 2047#32).toNat / 32 < 64 := by omega
+              exact absurd (hpos0 _ hmi) hnz
+            · refine ⟨triv_unit.toNat % 2048, hnp hs0, ?_, ?_⟩
+              · rw [ite_eq_left hs0] at hnbin; exact hnbin
+              · rw [ite_eq_left hs0, ite_eq_left hs0] at hall; exact hall
+          · rw [hp4] at hnz
+            have hne0 : triv_unit.toNat / 2048 ≠ 0 := by omega
+            refine ⟨fun _ => ?_, fun hneg0 => ?_⟩
+            · refine ⟨triv_unit.toNat % 2048, hnn hs1, ?_, ?_⟩
+              · rw [ite_eq_right hne0] at hnbin; exact hnbin
+              · rw [ite_eq_right hne0, ite_eq_right hne0] at hall; exact hall
+            · have hmi : (triv_unit &&& 2047#32).toNat / 32 < 64 := by omega
+              exact absurd (hneg0 _ hmi) hnz)
         (fun _ hJ => by
           sym =>
             fsteps_nogrp
-            · ftactic => exact ⟨Or.inl rfl, rfl⟩
-            · ftactic => exact ⟨Or.inr rfl, rfl⟩)
+            · ftactic =>
+                have h0 : triv_unit >>> (11 : BitVec 32) = 0#32 := by assumption
+                have h0n : triv_unit.toNat / 2048 = 0 := by
+                  rw [← hsh11]; exact congrArg BitVec.toNat h0
+                exact ⟨Or.inl ⟨rfl, h0n⟩, rfl⟩
+            · ftactic =>
+                have hne : triv_unit >>> (11 : BitVec 32) ≠ 0#32 := by assumption
+                have h1n : triv_unit.toNat / 2048 = 1 := by
+                  rcases hside with h0 | h1
+                  · exfalso; apply hne; apply BitVec.eq_of_toNat_eq; rw [hsh11, h0]; rfl
+                  · exact h1
+                exact ⟨Or.inr ⟨rfl, h1n⟩, rfl⟩)
 
 private theorem fc_scr_set_k {Γ : Env} {Q : Post [i64]} {X : XPost}
     {scrPtr : BitVec 64} {scr0 scr : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -561,7 +616,10 @@ public theorem fc_scalars_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (∀ i, 4224 ≤ i → scr'[i]? = scr[i]?) →
       scr'[fkhNv]? = some nv →
       scr'[fkhNc]? = some nc → scr'[fkhOrigNc]? = some nc →
+      scr'[fkhLvl]? = some 0#32 → scr'[fkhTrlEnd]? = some 0#32 →
+      scr'[fkhIncons]? = some 0xFFFFFFFF#32 →
       scr'[fkhAlen]? = some alen → scr'[fkhAcap]? = some acap_s →
+      scr'[fkhNunits]? = some n_units →
       scr'[fkhMaxV]? = some mv_s →
       (array (t := i32) scrPtr scr' ⋆ R) m' → wp Γ Q X K_after m') :
     wp Γ Q X (fcScalarsExpr scrPtr mv_s mv4 mv2 acap_s nv nc alen n_units tick_lim K_after) m := by
@@ -574,15 +632,15 @@ public theorem fc_scalars_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     fun s2 m2 hl2 hp2 hq2 hs2 hn2 hm2 => ?_
   have h1_2 : s2[4193]? = some nc := by rw [hn2 4193 (by decide)]; exact hs1
   refine fc_scr_set_k 4195 (Arg.imm 0) (by decide) (by decide) hcap hl2 hp2 hq2 hm2
-    fun s3 m3 hl3 hp3 hq3 _ hn3 hm3 => ?_
+    fun s3 m3 hl3 hp3 hq3 hs3 hn3 hm3 => ?_
   refine fc_scr_set_k 4196 (Arg.imm 0) (by decide) (by decide) hcap hl3 hp3 hq3 hm3
     fun s4 m4 hl4 hp4 hq4 _ hn4 hm4 => ?_
   refine fc_scr_set_k 4197 (Arg.imm 0) (by decide) (by decide) hcap hl4 hp4 hq4 hm4
-    fun s5 m5 hl5 hp5 hq5 _ hn5 hm5 => ?_
+    fun s5 m5 hl5 hp5 hq5 hs5 hn5 hm5 => ?_
   refine fc_scr_set_k 4198 (Arg.var nv) (by decide) (by decide) hcap hl5 hp5 hq5 hm5
     fun s6 m6 hl6 hp6 hq6 _ hn6 hm6 => ?_
   refine fc_scr_set_k 4199 (Arg.imm 4294967295) (by decide) (by decide) hcap hl6 hp6 hq6 hm6
-    fun s7 m7 hl7 hp7 hq7 _ hn7 hm7 => ?_
+    fun s7 m7 hl7 hp7 hq7 hs7 hn7 hm7 => ?_
   refine fc_scr_set_k 4200 (Arg.imm 0) (by decide) (by decide) hcap hl7 hp7 hq7 hm7
     fun s8 m8 hl8 hp8 hq8 _ hn8 hm8 => ?_
   refine fc_scr_set_k_sub1 4201 nv (by decide) (by decide) hcap hl8 hp8 hq8 hm8
@@ -606,7 +664,7 @@ public theorem fc_scalars_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   refine fc_scr_set_k 4210 (Arg.imm 0) (by decide) (by decide) hcap hl17 hp17 hq17 hm17
     fun s18 m18 hl18 hp18 hq18 _ hn18 hm18 => ?_
   refine fc_scr_set_k 4211 (Arg.var n_units) (by decide) (by decide) hcap hl18 hp18 hq18 hm18
-    fun s19 m19 hl19 hp19 hq19 _ hn19 hm19 => ?_
+    fun s19 m19 hl19 hp19 hq19 hs19 hn19 hm19 => ?_
   refine fc_scr_set_k 4212 (Arg.imm 0) (by decide) (by decide) hcap hl19 hp19 hq19 hm19
     fun s20 m20 hl20 hp20 hq20 _ hn20 hm20 => ?_
   refine fc_scr_set_k 4213 (Arg.imm 0) (by decide) (by decide) hcap hl20 hp20 hq20 hm20
@@ -617,7 +675,7 @@ public theorem fc_scalars_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     fun s23 m23 hl23 hp23 hq23 _ hn23 hm23 => ?_
   refine fc_scr_set_k 4216 (Arg.var mv2) (by decide) (by decide) hcap hl23 hp23 hq23 hm23
     fun s24 m24 hl24 hp24 hq24 _ hn24 hm24 => ?_
-  refine hK s24 m24 hl24 hp24 hq24 ?_ ?_ ?_ ?_ ?_ ?_ hm24
+  refine hK s24 m24 hl24 hp24 hq24 ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hm24
   · rw [show fkhNv = 4192 from rfl, hn24 _ (by decide), hn23 _ (by decide), hn22 _ (by decide),
       hn21 _ (by decide), hn20 _ (by decide), hn19 _ (by decide), hn18 _ (by decide),
       hn17 _ (by decide), hn16 _ (by decide), hn15 _ (by decide), hn14 _ (by decide),
@@ -637,13 +695,60 @@ public theorem fc_scalars_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       hn14 _ (by decide), hn13 _ (by decide), hn12 _ (by decide), hn11 _ (by decide),
       hn10 _ (by decide), hn9 _ (by decide), hn8 _ (by decide), hn7 _ (by decide),
       hn6 _ (by decide), hn5 _ (by decide), hn4 _ (by decide), hn3 _ (by decide)]; exact hs2
+  · rw [show fkhLvl = 4195 from rfl, hn24 _ (by decide), hn23 _ (by decide),
+      hn22 _ (by decide), hn21 _ (by decide), hn20 _ (by decide), hn19 _ (by decide),
+      hn18 _ (by decide), hn17 _ (by decide), hn16 _ (by decide), hn15 _ (by decide),
+      hn14 _ (by decide), hn13 _ (by decide), hn12 _ (by decide), hn11 _ (by decide),
+      hn10 _ (by decide), hn9 _ (by decide), hn8 _ (by decide), hn7 _ (by decide),
+      hn6 _ (by decide), hn5 _ (by decide), hn4 _ (by decide)]; exact hs3
+  · rw [show fkhTrlEnd = 4197 from rfl, hn24 _ (by decide), hn23 _ (by decide),
+      hn22 _ (by decide), hn21 _ (by decide), hn20 _ (by decide), hn19 _ (by decide),
+      hn18 _ (by decide), hn17 _ (by decide), hn16 _ (by decide), hn15 _ (by decide),
+      hn14 _ (by decide), hn13 _ (by decide), hn12 _ (by decide), hn11 _ (by decide),
+      hn10 _ (by decide), hn9 _ (by decide), hn8 _ (by decide), hn7 _ (by decide),
+      hn6 _ (by decide)]; exact hs5
+  · rw [show fkhIncons = 4199 from rfl, hn24 _ (by decide), hn23 _ (by decide),
+      hn22 _ (by decide), hn21 _ (by decide), hn20 _ (by decide), hn19 _ (by decide),
+      hn18 _ (by decide), hn17 _ (by decide), hn16 _ (by decide), hn15 _ (by decide),
+      hn14 _ (by decide), hn13 _ (by decide), hn12 _ (by decide), hn11 _ (by decide),
+      hn10 _ (by decide), hn9 _ (by decide), hn8 _ (by decide)]; exact hs7
   · rw [show fkhAlen = 4206 from rfl, hn24 _ (by decide), hn23 _ (by decide),
       hn22 _ (by decide), hn21 _ (by decide), hn20 _ (by decide), hn19 _ (by decide),
       hn18 _ (by decide), hn17 _ (by decide), hn16 _ (by decide), hn15 _ (by decide)]; exact hs14
   · rw [show fkhAcap = 4207 from rfl, hn24 _ (by decide), hn23 _ (by decide),
       hn22 _ (by decide), hn21 _ (by decide), hn20 _ (by decide), hn19 _ (by decide),
       hn18 _ (by decide), hn17 _ (by decide), hn16 _ (by decide)]; exact hs15
+  · rw [show fkhNunits = 4211 from rfl, hn24 _ (by decide), hn23 _ (by decide),
+      hn22 _ (by decide), hn21 _ (by decide), hn20 _ (by decide)]; exact hs19
   · rw [show fkhMaxV = 4214 from rfl, hn24 _ (by decide), hn23 _ (by decide)]; exact hs22
+
+private theorem fc_init_vars_step {scr1 : List (BitVec 32)} {mv_n pi_n p0 p1 p6 p4 : Nat}
+    {v4 : BitVec 32} (hpi : pi_n < mv_n) (hfit : 4224 + 9 * mv_n ≤ scr1.length)
+    (hp0 : p0 = 4224 + pi_n) (hp1 : p1 = 4224 + mv_n + pi_n)
+    (hp6 : p6 = 4224 + 6 * mv_n + pi_n) (hp4 : p4 = 4224 + 4 * mv_n + pi_n)
+    (hvr1 : ∀ u < pi_n,
+      scr1[4224 + u]?.getD 0#32 = 0#32 ∧
+      scr1[4224 + mv_n + u]?.getD 0#32 = 0xFFFFFFFF#32 ∧
+      scr1[4224 + 6 * mv_n + u]?.getD 0#32 = 0#32) :
+    let scr2 := (((scr1.set p0 0#32).set p1 4294967295#32).set p6 0#32).set p4 v4
+    ∀ u < pi_n + 1,
+      scr2[4224 + u]?.getD 0#32 = 0#32 ∧
+      scr2[4224 + mv_n + u]?.getD 0#32 = 0xFFFFFFFF#32 ∧
+      scr2[4224 + 6 * mv_n + u]?.getD 0#32 = 0#32 := by
+  subst hp0 hp1 hp6 hp4
+  dsimp only; intro u hu
+  by_cases hup : u < pi_n
+  · repeat rw [List.getElem?_set_ne (by omega)]
+    exact hvr1 u hup
+  · have heq : u = pi_n := by omega
+    subst heq
+    refine ⟨?_, ?_, ?_⟩
+    · rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+        List.getElem?_set_ne (by omega), List.getElem?_set_self (by omega), Option.getD_some]
+    · rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+        List.getElem?_set_self (by simp; omega), Option.getD_some]
+    · rw [List.getElem?_set_ne (by omega),
+        List.getElem?_set_self (by simp; omega), Option.getD_some]
 
 public theorem fc_init_vars_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {scrPtr : BitVec 64} {scr : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -659,6 +764,10 @@ public theorem fc_init_vars_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       scr'.length = scr.length →
       (∀ idx < scr.length, (idx < 4224 ∨ 4224 + 9 * mv_s.toNat ≤ idx) →
         scr'[idx]? = scr[idx]?) →
+      (∀ u < nv.toNat,
+        scr'[4224 + u]?.getD 0#32 = 0#32 ∧
+        scr'[4224 + mv_s.toNat + u]?.getD 0#32 = 0xFFFFFFFF#32 ∧
+        scr'[4224 + 6 * mv_s.toNat + u]?.getD 0#32 = 0#32) →
       (array (t := i32) scrPtr scr' ⋆ R) m' → wp Γ Q X K_after m') :
     wp Γ Q X (fcInitVarsExpr scrPtr nv o_rsn o_qprev o_qnext o_qst o_flags K_after) m := by
   have h1 : o_rsn.toNat = 4224 + mv_s.toNat := by grind
@@ -670,18 +779,24 @@ public theorem fc_init_vars_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     rw [ho4]; exact fc_off_mul hmv_hi (by decide)
   have h6 : o_flags.toNat = 4224 + 6 * mv_s.toNat := by
     rw [ho6]; exact fc_off_mul hmv_hi (by decide)
+  clear ho1 ho2 ho3 ho4 ho6
   refine wp_loop_inv
     (Inv := fun (p : BitVec 32 × Unit) m1 => ∃ scr1 : List (BitVec 32),
       p.1.toNat ≤ nv.toNat ∧ scr1.length = scr.length ∧
       (∀ idx < scr.length, (idx < 4224 ∨ 4224 + 9 * mv_s.toNat ≤ idx) →
         scr1[idx]? = scr[idx]?) ∧
+      (∀ u < p.1.toNat,
+        scr1[4224 + u]?.getD 0#32 = 0#32 ∧
+        scr1[4224 + mv_s.toNat + u]?.getD 0#32 = 0xFFFFFFFF#32 ∧
+        scr1[4224 + 6 * mv_s.toNat + u]?.getD 0#32 = 0#32) ∧
       (array (t := i32) scrPtr scr1 ⋆ R) m1)
     (μ := fun (p : BitVec 32 × Unit) _ => nv.toNat - p.1.toNat) ?_ ?_
   · intro J hJ
     sym =>
       fsteps_nogrp
-      ftactic => exact ⟨scr, Nat.zero_le _, rfl, fun _ _ _ => rfl, hm⟩
-  · intro J p m1 ⟨scr1, hp_le, hlen1, hag1, hm1⟩ hcont
+      ftactic => exact ⟨scr, Nat.zero_le _, rfl, fun _ _ _ => rfl,
+        fun _ hu => absurd hu (Nat.not_lt_zero _), hm⟩
+  · intro J p m1 ⟨scr1, hp_le, hlen1, hag1, hvr1, hm1⟩ hcont
     rw [Blocks.get_here]
     sym =>
       fsteps_nogrp
@@ -698,15 +813,19 @@ public theorem fc_init_vars_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             scr_a.length = scr.length ∧
             (∀ idx < scr.length, (idx < 4224 ∨ 4224 + 9 * mv_s.toNat ≤ idx) →
               scr_a[idx]? = scr[idx]?) ∧
+            (∀ u < p.fst.toNat + 1,
+              scr_a[4224 + u]?.getD 0#32 = 0#32 ∧
+              scr_a[4224 + mv_s.toNat + u]?.getD 0#32 = 0xFFFFFFFF#32 ∧
+              scr_a[4224 + 6 * mv_s.toNat + u]?.getD 0#32 = 0#32) ∧
             (array (t := i32) scrPtr scr_a ⋆ R) m_a
           refine wp_join_group (ts := [i32]) (fun _ => VarInv)
-            (fun _ pv m_a ⟨scr_a, hla, haga, hm_a⟩ => by
+            (fun _ pv m_a ⟨scr_a, hla, haga, hvra, hm_a⟩ => by
               rw [Blocks.get_here]
               sym =>
                 fsteps_nogrp
                 ftactic =>
                   refine wp_join_group (ts := [i32]) (fun _ => VarInv)
-                    (fun _ pn m_b ⟨scr_b, hlb, hagb, hm_b⟩ => by
+                    (fun _ pn m_b ⟨scr_b, hlb, hagb, hvrb, hm_b⟩ => by
                       rw [Blocks.get_here]
                       sym =>
                         fsteps_nogrp
@@ -714,45 +833,68 @@ public theorem fc_init_vars_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                             change nv.toNat - (p.fst + 1#32).toNat < nv.toNat - p.fst.toNat
                             rw [hp1]; omega
                         · ftactic =>
-                            refine ⟨_, ?_, ?_, ?_, by assumption⟩
+                            refine ⟨_, ?_, ?_, ?_, ?_, by assumption⟩
                             · change (p.fst + 1#32).toNat ≤ nv.toNat; rw [hp1]; omega
                             · omega
                             · intro idx hix hbd
                               subst_vars
-                              rw [List.getElem?_set_ne (by omega), hagb idx hix hbd])
+                              rw [List.getElem?_set_ne (by omega), hagb idx hix hbd]
+                            · intro u hu; subst_vars
+                              change u < (p.fst + 1#32).toNat at hu; rw [hp1] at hu
+                              rw [List.getElem?_set_ne (by omega),
+                                List.getElem?_set_ne (by omega),
+                                List.getElem?_set_ne (by omega)]
+                              exact hvrb u hu)
                     (fun _ hJ2 => by
                       sym =>
                         fsteps_nogrp
                         · ftactic =>
-                            refine ⟨_, ?_, ?_, by assumption⟩
+                            refine ⟨_, ?_, ?_, ?_, by assumption⟩
                             · omega
                             · intro idx hix hbd
                               subst_vars; rw [List.getElem?_set_ne (by omega), haga idx hix hbd]
+                            · intro u hu; subst_vars
+                              rw [List.getElem?_set_ne (by omega),
+                                List.getElem?_set_ne (by omega),
+                                List.getElem?_set_ne (by omega)]
+                              exact hvra u hu
                         · ftactic =>
-                            refine ⟨_, ?_, ?_, by assumption⟩
+                            refine ⟨_, ?_, ?_, ?_, by assumption⟩
                             · omega
                             · intro idx hix hbd
-                              subst_vars; rw [List.getElem?_set_ne (by omega), haga idx hix hbd]))
+                              subst_vars; rw [List.getElem?_set_ne (by omega), haga idx hix hbd]
+                            · intro u hu; subst_vars
+                              rw [List.getElem?_set_ne (by omega),
+                                List.getElem?_set_ne (by omega),
+                                List.getElem?_set_ne (by omega)]
+                              exact hvra u hu))
             (fun _ hJ1 => by
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    refine ⟨_, ?_, ?_, by assumption⟩
+                    refine ⟨_, ?_, ?_, ?_, by assumption⟩
                     · omega
                     · intro idx hix hbd
                       subst_vars
                       rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
                         List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
                         hag1 idx hix hbd]
+                    · subst_vars
+                      exact fc_init_vars_step (by omega) (by omega) ha0 ha1 ha6 ha4 hvr1
                 · ftactic =>
-                    refine ⟨_, ?_, ?_, by assumption⟩
+                    refine ⟨_, ?_, ?_, ?_, by assumption⟩
                     · omega
                     · intro idx hix hbd
                       subst_vars
                       rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
                         List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
-                        hag1 idx hix hbd])
-      · ftactic => exact hK scr1 m1 hlen1 hag1 hm1
+                        hag1 idx hix hbd]
+                    · subst_vars
+                      exact fc_init_vars_step (by omega) (by omega) ha0 ha1 ha6 ha4 hvr1)
+      · ftactic =>
+          have hpeq : p.fst.toNat = nv.toNat := by omega
+          rw [hpeq] at hvr1
+          exact hK scr1 m1 hlen1 hag1 hvr1 hm1
 
 public theorem fc_init_lits_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {scrPtr : BitVec 64} {scr : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -769,6 +911,10 @@ public theorem fc_init_lits_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           (4224 + 29 * mv_s.toNat ≤ idx ∧ idx < 4224 + 45 * mv_s.toNat) ∨
           4224 + 47 * mv_s.toNat ≤ idx) →
         scr'[idx]? = scr[idx]?) →
+      (∀ l < 2 * nv.toNat,
+        scr'[4224 + 9 * mv_s.toNat + l]?.getD 0#32 = 0#32 ∧
+        scr'[4224 + 11 * mv_s.toNat + l]?.getD 0#32 = 0xFFFFFFFF#32 ∧
+        scr'[4224 + 45 * mv_s.toNat + l]?.getD 0#32 = 0xFFFFFFFF#32) →
       (array (t := i32) scrPtr scr' ⋆ R) m' → wp Γ Q X K_after m') :
     wp Γ Q X (fcInitLitsExpr scrPtr nv o_vals o_whead o_wtail K_after) m := by
   have h9 : o_vals.toNat = 4224 + 9 * mv_s.toNat := by
@@ -777,6 +923,7 @@ public theorem fc_init_lits_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     rw [ho11]; exact fc_off_mul hmv_hi (by decide)
   have h45 : o_wtail.toNat = 4224 + 45 * mv_s.toNat := by
     rw [ho45]; exact fc_off_mul hmv_hi (by decide)
+  clear ho9 ho11 ho45
   have hnv2 : (nv <<< (1 : BitVec 32)).toNat = 2 * nv.toNat := by
     have := fc_shl_bv32 (k := 1) (x := nv) (by decide) (by omega)
     simpa [Nat.mul_comm] using this
@@ -788,13 +935,18 @@ public theorem fc_init_lits_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           (4224 + 29 * mv_s.toNat ≤ idx ∧ idx < 4224 + 45 * mv_s.toNat) ∨
           4224 + 47 * mv_s.toNat ≤ idx) →
         scr1[idx]? = scr[idx]?) ∧
+      (∀ l < p.1.toNat,
+        scr1[4224 + 9 * mv_s.toNat + l]?.getD 0#32 = 0#32 ∧
+        scr1[4224 + 11 * mv_s.toNat + l]?.getD 0#32 = 0xFFFFFFFF#32 ∧
+        scr1[4224 + 45 * mv_s.toNat + l]?.getD 0#32 = 0xFFFFFFFF#32) ∧
       (array (t := i32) scrPtr scr1 ⋆ R) m1)
     (μ := fun (p : BitVec 32 × Unit) _ => 2 * nv.toNat - p.1.toNat) ?_ ?_
   · intro J hJ
     sym =>
       fsteps_nogrp
-      ftactic => exact ⟨scr, Nat.zero_le _, rfl, fun _ _ _ => rfl, hm⟩
-  · intro J p m1 ⟨scr1, hp_le, hlen1, hag1, hm1⟩ hcont
+      ftactic => exact ⟨scr, Nat.zero_le _, rfl, fun _ _ _ => rfl,
+        fun _ hl => absurd hl (Nat.not_lt_zero _), hm⟩
+  · intro J p m1 ⟨scr1, hp_le, hlen1, hag1, hlt1, hm1⟩ hcont
     rw [Blocks.get_here]
     sym =>
       fsteps_nogrp
@@ -811,13 +963,30 @@ public theorem fc_init_lits_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           have ha9 : (o_vals + p.fst).toNat = 4224 + 9 * mv_s.toNat + p.fst.toNat := by grind
           have ha11 : (o_whead + p.fst).toNat = 4224 + 11 * mv_s.toNat + p.fst.toNat := by grind
           have ha45 : (o_wtail + p.fst).toNat = 4224 + 45 * mv_s.toNat + p.fst.toNat := by grind
-          refine ⟨_, ?_, ?_, ?_, by assumption⟩
+          refine ⟨_, ?_, ?_, ?_, ?_, by assumption⟩
           · change (p.fst + 1#32).toNat ≤ 2 * nv.toNat; rw [hp1]; omega
           · omega
           · intro idx hix hbd
             subst_vars
             rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
               List.getElem?_set_ne (by omega), hag1 idx hix hbd]
-      · ftactic => exact hK scr1 m1 hlen1 hag1 hm1
+          · intro l hl; subst_vars
+            change l < (p.fst + 1#32).toNat at hl; rw [hp1] at hl
+            by_cases hlp : l < p.fst.toNat
+            · repeat rw [List.getElem?_set_ne (by omega)]
+              exact hlt1 l hlp
+            · have heq : l = p.fst.toNat := by omega
+              subst heq
+              refine ⟨?_, ?_, ?_⟩
+              · rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+                  ← ha9, List.getElem?_set_self (by omega), Option.getD_some]
+              · rw [List.getElem?_set_ne (by omega), ← ha11,
+                  List.getElem?_set_self (by simp; omega), Option.getD_some]
+              · rw [← ha45, List.getElem?_set_self (by simp; omega), Option.getD_some]
+      · ftactic =>
+          have hge_sh : ¬ p.fst.toNat < (nv <<< (1 : BitVec 32)).toNat := by assumption
+          have hpeq : p.fst.toNat = 2 * nv.toNat := by omega
+          rw [hpeq] at hlt1
+          exact hK scr1 m1 hlen1 hag1 hlt1 hm1
 
 end LeanQbe.T.Examples.Kissat.Proofs.Definition

@@ -22,18 +22,20 @@ open LeanQbe.T.Examples.Kissat.Spec
 
 /-- Minimal-footprint contract for `kissat_def_kitten_assign`. -/
 @[expose] def defKittenAssignSpec : Spec [i64, i32, i32] [] :=
-  fun (hp, _lit, _rsn_cid, ()) m Q _ =>
+  fun (hp, lit, rsn_cid, ()) m Q _ =>
     ∃ (h : FullHdr) (scr : List (BitVec 32)) (R : Mem 64 → Prop),
-      let mv := (scr[fkhMaxV]?.getD 0#32).toNat
       FidK6BufOk scr ∧
       (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr ⋆ R) m ∧
       ∀ (scr' : List (BitVec 32)) (m' : Mem 64),
-        scr'.length = scr.length →
-        (∀ idx < scr.length, idx ≠ fkhTrlEnd → idx ≠ fkhUnass →
-          (idx < 4224 ∨ 4224 + 2 * mv ≤ idx) →
-          (idx < 4224 + 5 * mv ∨ 4224 + 7 * mv ≤ idx) →
-          (idx < 4224 + 9 * mv ∨ 4224 + 11 * mv ≤ idx) →
-          scr'[idx]? = scr[idx]?) →
+        FidK6BufOk scr' →
+        DefK6AssignFrame scr scr' →
+        (scr[fkhNunits]?.getD 0#32).toNat ≤ (scr'[fkhNunits]?.getD 0#32).toNat →
+        (DefK6AssignPre scr lit rsn_cid →
+          DefK6Inv scr' ∧
+          ∀ l < 2 * (scr[fkhNv]?.getD 0#32).toNat,
+            scr[4224 + 9 * (scr[fkhMaxV]?.getD 0#32).toNat + l]?.getD 0#32 ≠ 0#32 →
+            scr'[4224 + 9 * (scr[fkhMaxV]?.getD 0#32).toNat + l]? =
+              scr[4224 + 9 * (scr[fkhMaxV]?.getD 0#32).toNat + l]?) →
         (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m' → Q () m'
 
 end LeanQbe.T.Examples.Kissat.Spec.Definition

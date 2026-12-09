@@ -22,7 +22,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 
 /-- Minimal-footprint contract for `kissat_def_kitten_analyze_clause`. -/
 @[expose] def defKittenAnalyzeClauseSpec : Spec [i64, i32, i32] [] :=
-  fun (hp, _cid, _skip_v, ()) m Q _ =>
+  fun (hp, cid, skip_v, ()) m Q _ =>
     ∃ (h : FullHdr) (scr : List (BitVec 32)) (R : Mem 64 → Prop),
       let mv := (scr[fkhMaxV]?.getD 0#32).toNat
       FidK6BufOk scr ∧
@@ -34,6 +34,7 @@ open LeanQbe.T.Examples.Kissat.Spec
           (idx < 4224 + 6 * mv ∨ 4224 + 9 * mv ≤ idx) →
           (idx < 4224 + 43 * mv ∨ 4224 + 45 * mv ≤ idx) →
           scr'[idx]? = scr[idx]?) →
+        DefK6AnaClPost scr cid skip_v scr' →
         (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m' → Q () m'
 
 end LeanQbe.T.Examples.Kissat.Spec.Definition

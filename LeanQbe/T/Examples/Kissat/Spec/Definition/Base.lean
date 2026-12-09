@@ -392,4 +392,403 @@ inductive DefGatesM8Ext (F : List (List Nat)) (np nn : Nat) (scr0 : List (BitVec
       DefGatesM8Step F np nn scr0 st2 st3 →
       DefGatesM8Ext F np nn scr0 st1 st3
 
+/-! ## 5. Semantic Core-Soundness Predicates for Embedded Kitten (`DefK6Inv`) -/
+
+@[expose] def dk6Off (scr : List (BitVec 32)) (cid : Nat) : Nat :=
+  let mv := (scr[fkhMaxV]?.getD 0#32).toNat
+  (scr[4224 + 29 * mv + cid]?.getD 0#32).toNat
+
+@[expose] def dk6Meta (scr : List (BitVec 32)) (cid : Nat) : BitVec 32 :=
+  let mv := (scr[fkhMaxV]?.getD 0#32).toNat
+  scr[4224 + 33 * mv + cid]?.getD 0#32
+
+@[expose] def dk6Sz (scr : List (BitVec 32)) (cid : Nat) : Nat :=
+  (dk6Meta scr cid &&& 0xFFFF#32).toNat
+
+@[expose] def dk6Aux (scr : List (BitVec 32)) (cid : Nat) : Nat :=
+  let mv := (scr[fkhMaxV]?.getD 0#32).toNat
+  (scr[4224 + 37 * mv + cid]?.getD 0#32).toNat
+
+@[expose] def dk6IsLrn (scr : List (BitVec 32)) (cid : Nat) : Prop :=
+  (dk6Meta scr cid &&& 0x40000000#32) ≠ 0#32
+
+@[expose] def dk6IsCore (scr : List (BitVec 32)) (cid : Nat) : Prop :=
+  (dk6Meta scr cid &&& 0x80000000#32) ≠ 0#32
+
+@[expose] def dk6Lit (scr : List (BitVec 32)) (cid k : Nat) : Nat :=
+  let mv := (scr[fkhMaxV]?.getD 0#32).toNat
+  (scr[4224 + 47 * mv + dk6Off scr cid + k]?.getD 0#32).toNat
+
+@[expose] def dk6Ant (scr : List (BitVec 32)) (cid j : Nat) : Nat :=
+  let mv := (scr[fkhMaxV]?.getD 0#32).toNat
+  (scr[4224 + 47 * mv + dk6Off scr cid + dk6Sz scr cid + j]?.getD 0#32).toNat
+
+@[expose] def dk6End (scr : List (BitVec 32)) (cid : Nat) : Nat :=
+  dk6Off scr cid + dk6Sz scr cid +
+    if (dk6Meta scr cid &&& 0x40000000#32) ≠ 0#32 then dk6Aux scr cid else 0
+
+@[expose] def dk6Sat (β : Nat → Bool) (scr : List (BitVec 32)) (cid : Nat) : Prop :=
+  ∃ k < dk6Sz scr cid, evalLitVal β (dk6Lit scr cid k) = true
+
+/-- Clause-table structural & antecedent-entailment invariant for embedded Kitten. -/
+@[expose] def DefK6ClausesOk (scr : List (BitVec 32)) : Prop :=
+  let mv := (scr[fkhMaxV]?.getD 0#32).toNat
+  let nv := (scr[fkhNv]?.getD 0#32).toNat
+  let nc := (scr[fkhNc]?.getD 0#32).toNat
+  let onc := (scr[fkhOrigNc]?.getD 0#32).toNat
+  let alen := (scr[fkhAlen]?.getD 0#32).toNat
+  nv ≤ mv ∧ onc ≤ nc ∧
+  (∀ cid < nc,
+    dk6End scr cid ≤ alen ∧
+    (∀ k < dk6Sz scr cid, dk6Lit scr cid k < 2 * nv) ∧
+    (cid < onc ↔ ¬ dk6IsLrn scr cid) ∧
+    (dk6IsLrn scr cid →
+      (∀ j < dk6Aux scr cid, dk6Ant scr cid j < cid) ∧
+      ∀ β : Nat → Bool,
+        (∀ j < dk6Aux scr cid, dk6Sat β scr (dk6Ant scr cid j)) → dk6Sat β scr cid)) ∧
+  (∀ c1 c2, c1 < c2 → c2 < nc → dk6End scr c1 ≤ dk6Off scr c2)
+
+/-- Root-unit stack invariant for embedded Kitten. -/
+@[expose] def DefK6UnitsOk (scr : List (BitVec 32)) : Prop :=
+  let mv := (scr[fkhMaxV]?.getD 0#32).toNat
+  let nc := (scr[fkhNc]?.getD 0#32).toNat
+  let nunits := (scr[fkhNunits]?.getD 0#32).toNat
+  nunits ≤ 2 * mv ∧
+  ∀ ui < nunits,
+    let ucid := (scr[4224 + 41 * mv + ui]?.getD 0#32).toNat
+    ucid < nc ∧ dk6Sz scr ucid = 1
+
+/-- Intrusive singly-linked `0xFFFFFFFF#32`-terminated watch chain inside `scr[o_wnext..)`. -/
+inductive DefK6WChain (scr : List (BitVec 32)) (mv : Nat) : BitVec 32 → List Nat → Prop where
+  | nil : DefK6WChain scr mv 0xFFFFFFFF#32 []
+  | cons {w : Nat} {ws : List Nat} (hw : w < 8 * mv) :
+      DefK6WChain scr mv (scr[4224 + 13 * mv + w]?.getD 0xFFFFFFFF#32) ws →
+      DefK6WChain scr mv (BitVec.ofNat 32 w) (w :: ws)
+
+/-- Pure watch-chain update for `kissat_def_kitten_watch(h, cid, l0, l1, sz)`. -/
+@[expose] def dk6WatchChains (chains : List (List Nat)) (l0 l1 cid : Nat) : List (List Nat) :=
+  let c1 := chains.set l0 (chains[l0]?.getD [] ++ [2 * cid])
+  c1.set l1 (c1[l1]?.getD [] ++ [2 * cid + 1])
+
+/-- 2-watched-literal structural invariant parameterized by explicit watch chains. -/
+@[expose] def DefK6WatchesOkWith (scr : List (BitVec 32)) (chains : List (List Nat)) : Prop :=
+  let mv := (scr[fkhMaxV]?.getD 0#32).toNat
+  let nv := (scr[fkhNv]?.getD 0#32).toNat
+  let nc := (scr[fkhNc]?.getD 0#32).toNat
+  chains.length = 2 * nv ∧ chains.flatten.Nodup ∧
+  (∀ l < 2 * nv,
+    DefK6WChain scr mv (scr[4224 + 11 * mv + l]?.getD 0xFFFFFFFF#32) (chains[l]?.getD []) ∧
+    scr[4224 + 45 * mv + l]?.getD 0xFFFFFFFF#32 =
+      match (chains[l]?.getD []).getLast? with
+      | none => 0xFFFFFFFF#32
+      | some w => BitVec.ofNat 32 w) ∧
+  (∀ l < 2 * nv, ∀ w ∈ chains[l]?.getD [],
+    w < 2 * nc ∧ 2 ≤ dk6Sz scr (w / 2) ∧
+    (l = dk6Lit scr (w / 2) 0 ∨ l = dk6Lit scr (w / 2) 1) ∧
+    let wb := scr[4224 + 21 * mv + w]?.getD 0#32
+    let bv := (wb &&& 0x7FFFFFFF#32).toNat
+    ((wb &&& 0x80000000#32) ≠ 0#32 →
+      dk6Sz scr (w / 2) = 2 ∧
+      ((l = dk6Lit scr (w / 2) 0 ∧ bv = dk6Lit scr (w / 2) 1) ∨
+       (l = dk6Lit scr (w / 2) 1 ∧ bv = dk6Lit scr (w / 2) 0)))) ∧
+  (∀ l1 < 2 * nv, ∀ l2 < 2 * nv, ∀ w1 ∈ chains[l1]?.getD [], ∀ w2 ∈ chains[l2]?.getD [],
+    w1 ≠ w2 → w1 / 2 = w2 / 2 →
+    (l1 = dk6Lit scr (w1 / 2) 0 ∧ l2 = dk6Lit scr (w1 / 2) 1) ∨
+    (l1 = dk6Lit scr (w1 / 2) 1 ∧ l2 = dk6Lit scr (w1 / 2) 0))
+
+/-- Existential 2-watched-literal structural invariant for embedded Kitten. -/
+@[expose] def DefK6WatchesOk (scr : List (BitVec 32)) : Prop :=
+  ∃ chains, DefK6WatchesOkWith scr chains
+
+/-- Trail, values, levels, reasons, and inconsistent-clause invariant (`lvl ≤ te + lvlSlack`). -/
+@[expose] def DefK6TrailOkAt (scr : List (BitVec 32)) (lvlSlack : Nat) : Prop :=
+  let mv := (scr[fkhMaxV]?.getD 0#32).toNat
+  let nv := (scr[fkhNv]?.getD 0#32).toNat
+  let nc := (scr[fkhNc]?.getD 0#32).toNat
+  let lvl := (scr[fkhLvl]?.getD 0#32).toNat
+  let te := (scr[fkhTrlEnd]?.getD 0#32).toNat
+  let inc := scr[fkhIncons]?.getD 0xFFFFFFFF#32
+  te ≤ nv ∧ lvl ≤ te + lvlSlack ∧
+  (∀ l < 2 * nv,
+    let v := scr[4224 + 9 * mv + l]?.getD 0#32
+    v = 0#32 ∨ v = 1#32 ∨ v = 2#32) ∧
+  (∀ l < 2 * nv,
+    scr[4224 + 9 * mv + l]?.getD 0#32 = 1#32 ↔
+      scr[4224 + 9 * mv + (l ^^^ 1)]?.getD 0#32 = 2#32) ∧
+  (∀ l < 2 * nv,
+    scr[4224 + 9 * mv + l]?.getD 0#32 ≠ 0#32 ↔
+      ∃ i < te, (scr[4224 + 5 * mv + i]?.getD 0#32).toNat / 2 = l / 2) ∧
+  (∀ i < te,
+    let l := (scr[4224 + 5 * mv + i]?.getD 0#32).toNat
+    l < 2 * nv ∧
+    scr[4224 + 9 * mv + l]?.getD 0#32 = 1#32 ∧
+    scr[4224 + 9 * mv + (l ^^^ 1)]?.getD 0#32 = 2#32 ∧
+    (scr[4224 + l / 2]?.getD 0#32).toNat ≤ lvl ∧
+    (scr[4224 + l / 2]?.getD 0#32).toNat ≤ i + 1) ∧
+  (∀ i j, i < j → j < te →
+    let li := (scr[4224 + 5 * mv + i]?.getD 0#32).toNat
+    let lj := (scr[4224 + 5 * mv + j]?.getD 0#32).toNat
+    li / 2 ≠ lj / 2 ∧
+    (scr[4224 + li / 2]?.getD 0#32).toNat ≤ (scr[4224 + lj / 2]?.getD 0#32).toNat) ∧
+  (∀ v < nv, scr[4224 + 9 * mv + 2 * v]?.getD 0#32 = 0#32 →
+    scr[4224 + v]?.getD 0#32 = 0#32 ∧ scr[4224 + mv + v]?.getD 0#32 = 0xFFFFFFFF#32) ∧
+  (∀ i j, j < i → i < te →
+    let li := (scr[4224 + 5 * mv + i]?.getD 0#32).toNat
+    let lj := (scr[4224 + 5 * mv + j]?.getD 0#32).toNat
+    0 < (scr[4224 + li / 2]?.getD 0#32).toNat →
+    scr[4224 + lj / 2]?.getD 0#32 = scr[4224 + li / 2]?.getD 0#32 →
+    scr[4224 + mv + li / 2]?.getD 0#32 ≠ 0xFFFFFFFF#32) ∧
+  (∀ i < te,
+    let l := (scr[4224 + 5 * mv + i]?.getD 0#32).toNat
+    let r := scr[4224 + mv + l / 2]?.getD 0xFFFFFFFF#32
+    (r = 0xFFFFFFFF#32 ∧ 0 < (scr[4224 + l / 2]?.getD 0#32).toNat) ∨
+    (r.toNat < nc ∧ (∃ k < dk6Sz scr r.toNat, dk6Lit scr r.toNat k = l) ∧
+      ∀ k < dk6Sz scr r.toNat, dk6Lit scr r.toNat k ≠ l →
+        ∃ j < i, (scr[4224 + 5 * mv + j]?.getD 0#32).toNat = dk6Lit scr r.toNat k ^^^ 1)) ∧
+  (inc ≠ 0xFFFFFFFF#32 →
+    inc.toNat < nc ∧
+    ∀ k < dk6Sz scr inc.toNat,
+      ∃ i < te,
+        (scr[4224 + 5 * mv + i]?.getD 0#32).toNat = dk6Lit scr inc.toNat k ^^^ 1 ∧
+        scr[4224 + (dk6Lit scr inc.toNat k) / 2]?.getD 0#32 = 0#32)
+
+/-- Standard trail invariant (`lvl ≤ te`). -/
+@[expose] def DefK6TrailOk (scr : List (BitVec 32)) : Prop :=
+  DefK6TrailOkAt scr 0
+
+/-- Analyzed-mark bit 2 is clear for all active variables `v < nv`. -/
+@[expose] def DefK6FlagsClean (scr : List (BitVec 32)) : Prop :=
+  let mv := (scr[fkhMaxV]?.getD 0#32).toNat
+  let nv := (scr[fkhNv]?.getD 0#32).toNat
+  ∀ v < nv, (scr[4224 + 6 * mv + v]?.getD 0#32 &&& 2#32) = 0#32
+
+/-- Full semantic & structural invariant for embedded Kitten (`def_kitten`). -/
+@[expose] def DefK6Inv (scr : List (BitVec 32)) : Prop :=
+  FidK6BufOk scr ∧ DefK6ClausesOk scr ∧ DefK6UnitsOk scr ∧
+  DefK6WatchesOk scr ∧ DefK6TrailOk scr ∧ DefK6FlagsClean scr
+
+/-- Conditional watch-update postcondition for `kissat_def_kitten_watch`. -/
+@[expose] def DefK6WatchPost (scr : List (BitVec 32)) (cid l0 l1 sz : BitVec 32)
+    (scr' : List (BitVec 32)) : Prop :=
+  let mv := (scr[fkhMaxV]?.getD 0#32).toNat
+  let nv := (scr[fkhNv]?.getD 0#32).toNat
+  let nc := (scr[fkhNc]?.getD 0#32).toNat
+  ∀ chains : List (List Nat),
+    DefK6WatchesOkWith scr chains →
+    nv ≤ mv → cid.toNat < nc → l0.toNat < 2 * nv → l1.toNat < 2 * nv →
+    2 ≤ dk6Sz scr cid.toNat → sz.toNat = dk6Sz scr cid.toNat →
+    l0.toNat = dk6Lit scr cid.toNat 0 → l1.toNat = dk6Lit scr cid.toNat 1 →
+    (2 * cid.toNat ∉ chains.flatten) → (2 * cid.toNat + 1 ∉ chains.flatten) →
+    DefK6WatchesOkWith scr' (dk6WatchChains chains l0.toNat l1.toNat cid.toNat)
+
+/-- Frame relation preserved by `kissat_def_kitten_assign` (including `D7b` level-0 unit). -/
+@[expose] def DefK6AssignFrame (scr scr' : List (BitVec 32)) : Prop :=
+  let mv := (scr[fkhMaxV]?.getD 0#32).toNat
+  let nc := (scr[fkhNc]?.getD 0#32).toNat
+  let alen := (scr[fkhAlen]?.getD 0#32).toNat
+  scr'.length = scr.length ∧
+  (∀ idx < 4224, idx ≠ fkhNc → idx ≠ fkhTrlEnd → idx ≠ fkhUnass → idx ≠ fkhTicks →
+    idx ≠ fkhAlen → idx ≠ fkhNunits → scr'[idx]? = scr[idx]?) ∧
+  nc ≤ (scr'[fkhNc]?.getD 0#32).toNat ∧
+  alen ≤ (scr'[fkhAlen]?.getD 0#32).toNat ∧
+  (∀ idx < scr.length, 4224 + 2 * mv ≤ idx → idx < 4224 + 5 * mv → scr'[idx]? = scr[idx]?) ∧
+  (∀ idx < scr.length, 4224 + 7 * mv ≤ idx → idx < 4224 + 9 * mv → scr'[idx]? = scr[idx]?) ∧
+  (∀ idx < scr.length, 4224 + 11 * mv ≤ idx → idx < 4224 + 29 * mv → scr'[idx]? = scr[idx]?) ∧
+  (∀ idx < scr.length, 4224 + 43 * mv ≤ idx → idx < 4224 + 47 * mv → scr'[idx]? = scr[idx]?) ∧
+  (∀ cid < nc,
+    scr'[4224 + 29 * mv + cid]? = scr[4224 + 29 * mv + cid]? ∧
+    scr'[4224 + 33 * mv + cid]? = scr[4224 + 33 * mv + cid]? ∧
+    scr'[4224 + 37 * mv + cid]? = scr[4224 + 37 * mv + cid]?) ∧
+  (∀ k < alen, scr'[4224 + 47 * mv + k]? = scr[4224 + 47 * mv + k]?)
+
+/-- Precondition for semantic soundness of `kissat_def_kitten_assign(h, lit, rsn_cid)`. -/
+@[expose] def DefK6AssignPre (scr : List (BitVec 32)) (lit rsn_cid : BitVec 32) : Prop :=
+  let mv := (scr[fkhMaxV]?.getD 0#32).toNat
+  let nv := (scr[fkhNv]?.getD 0#32).toNat
+  let nc := (scr[fkhNc]?.getD 0#32).toNat
+  let lvl := (scr[fkhLvl]?.getD 0#32).toNat
+  let te := (scr[fkhTrlEnd]?.getD 0#32).toNat
+  DefK6ClausesOk scr ∧ DefK6UnitsOk scr ∧ DefK6WatchesOk scr ∧ DefK6FlagsClean scr ∧
+  DefK6TrailOkAt scr (if rsn_cid = 0xFFFFFFFF#32 then 1 else 0) ∧
+  lit.toNat < 2 * nv ∧ scr[4224 + 9 * mv + lit.toNat]?.getD 0#32 = 0#32 ∧
+  ((rsn_cid = 0xFFFFFFFF#32 ∧ 0 < lvl ∧
+      ∀ i < te, (scr[4224 + (scr[4224 + 5 * mv + i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat <
+        lvl) ∨
+   (rsn_cid ≠ 0xFFFFFFFF#32 ∧ rsn_cid.toNat < nc ∧
+      (∃ k < dk6Sz scr rsn_cid.toNat, dk6Lit scr rsn_cid.toNat k = lit.toNat) ∧
+      ∀ k < dk6Sz scr rsn_cid.toNat, dk6Lit scr rsn_cid.toNat k ≠ lit.toNat →
+        ∃ j < te, (scr[4224 + 5 * mv + j]?.getD 0#32).toNat = dk6Lit scr rsn_cid.toNat k ^^^ 1))
+
+/-- Conditional semantic postcondition for `kissat_def_kitten_backtrack`. -/
+@[expose] def DefK6BtPost (scr : List (BitVec 32)) (target_lvl : BitVec 32)
+    (scr' : List (BitVec 32)) : Prop :=
+  let mv := (scr[fkhMaxV]?.getD 0#32).toNat
+  let nv := (scr[fkhNv]?.getD 0#32).toNat
+  let te := (scr[fkhTrlEnd]?.getD 0#32).toNat
+  let te' := (scr'[fkhTrlEnd]?.getD 0#32).toNat
+  DefK6ClausesOk scr → DefK6TrailOk scr →
+  (target_lvl = 0#32 ∨
+    ∃ i < te, (scr[4224 + (scr[4224 + 5 * mv + i]?.getD 0#32).toNat / 2]?.getD 0#32) =
+      target_lvl) →
+  DefK6TrailOk scr' ∧
+  scr'[fkhLvl]?.getD 0#32 = target_lvl ∧
+  te' ≤ te ∧
+  (∀ i < te', scr'[4224 + 5 * mv + i]? = scr[4224 + 5 * mv + i]?) ∧
+  (∀ i < te,
+    let l := (scr[4224 + 5 * mv + i]?.getD 0#32).toNat
+    (scr[4224 + l / 2]?.getD 0#32).toNat ≤ target_lvl.toNat ↔ i < te') ∧
+  (∀ v < nv,
+    (scr[4224 + v]?.getD 0#32).toNat > target_lvl.toNat →
+      scr'[4224 + 9 * mv + 2 * v]?.getD 0#32 = 0#32 ∧
+      scr'[4224 + 9 * mv + 2 * v + 1]?.getD 0#32 = 0#32)
+
+/-- Preservation of original clauses (up to intra-clause literal permutation). -/
+@[expose] def DefK6OrigPres (scr scr' : List (BitVec 32)) : Prop :=
+  let onc := (scr[fkhOrigNc]?.getD 0#32).toNat
+  scr'[fkhOrigNc]? = scr[fkhOrigNc]? ∧
+  scr'[fkhMaxV]? = scr[fkhMaxV]? ∧
+  ∀ cid < onc,
+    dk6Aux scr' cid = dk6Aux scr cid ∧
+    dk6Sz scr' cid = dk6Sz scr cid ∧
+    ∀ k < dk6Sz scr cid, ∃ k' < dk6Sz scr' cid, dk6Lit scr' cid k' = dk6Lit scr cid k
+
+/-- Every original clause `cid' < onc'` of `scr'` is a copy of some original clause of `scr`. -/
+@[expose] def DefK6OrigSubset (scr scr' : List (BitVec 32)) : Prop :=
+  let onc := (scr[fkhOrigNc]?.getD 0#32).toNat
+  let onc' := (scr'[fkhOrigNc]?.getD 0#32).toNat
+  ∀ cid' < onc', ∃ cid < onc,
+    dk6Aux scr' cid' = dk6Aux scr cid ∧
+    dk6Sz scr' cid' = dk6Sz scr cid ∧
+    ∀ k < dk6Sz scr cid, ∃ k' < dk6Sz scr' cid', dk6Lit scr' cid' k' = dk6Lit scr cid k
+
+/-- Conditional semantic postcondition for `kissat_def_kitten_propagate`. -/
+@[expose] def DefK6PropPost (scr : List (BitVec 32)) (r : BitVec 32)
+    (scr' : List (BitVec 32)) : Prop :=
+  let mv := (scr[fkhMaxV]?.getD 0#32).toNat
+  let nc' := (scr'[fkhNc]?.getD 0#32).toNat
+  let te' := (scr'[fkhTrlEnd]?.getD 0#32).toNat
+  DefK6Inv scr →
+  DefK6Inv scr' ∧ DefK6OrigPres scr scr' ∧
+  (r ≠ 0xFFFFFFFF#32 →
+    r.toNat < nc' ∧
+    ∀ k < dk6Sz scr' r.toNat,
+      ∃ i < te', (scr'[4224 + 5 * mv + i]?.getD 0#32).toNat = dk6Lit scr' r.toNat k ^^^ 1)
+
+/-- Structural conflict-analysis invariant at trail cursor `idx` for
+`analyze_clause` / `analyze`. -/
+@[expose] def DefK6AnaInv (scr : List (BitVec 32)) (idx : Nat) : Prop :=
+  let mv := (scr[fkhMaxV]?.getD 0#32).toNat
+  let nv := (scr[fkhNv]?.getD 0#32).toNat
+  let nc := (scr[fkhNc]?.getD 0#32).toNat
+  let clvl := (scr[fkhLvl]?.getD 0#32).toNat
+  let te := (scr[fkhTrlEnd]?.getD 0#32).toNat
+  let nana := (scr[fkhNana]?.getD 0#32).toNat
+  let nkl := (scr[fkhNkl]?.getD 0#32).toNat
+  let nres := (scr[fkhNres]?.getD 0#32).toNat
+  let openC := (scr[fkhOpen]?.getD 0#32).toNat
+  DefK6ClausesOk scr ∧ DefK6UnitsOk scr ∧ DefK6WatchesOk scr ∧ DefK6TrailOk scr ∧
+  0 < clvl ∧ idx ≤ te ∧
+  nana ≤ nv ∧ 1 ≤ nkl ∧
+  (∀ ai < nana, (scr[4224 + 7 * mv + ai]?.getD 0#32).toNat < nv) ∧
+  (∀ i j, i < j → j < nana →
+    scr[4224 + 7 * mv + i]?.getD 0#32 ≠ scr[4224 + 7 * mv + j]?.getD 0#32) ∧
+  (∀ v < nv, (scr[4224 + 6 * mv + v]?.getD 0#32 &&& 2#32) ≠ 0#32 ↔
+    ∃ ai < nana, (scr[4224 + 7 * mv + ai]?.getD 0#32).toNat = v) ∧
+  (nres ≤ 2 * mv → ∀ r < nres, (scr[4224 + 43 * mv + r]?.getD 0#32).toNat < nc) ∧
+  (nkl ≤ mv →
+    (∀ k, 1 ≤ k → k < nkl →
+      let l := (scr[4224 + 8 * mv + k]?.getD 0#32).toNat
+      l < 2 * nv ∧ (scr[4224 + l / 2]?.getD 0#32).toNat < clvl ∧
+      ∃ j < te, (scr[4224 + 5 * mv + j]?.getD 0#32).toNat = l ^^^ 1) ∧
+    (∀ v < nv, (scr[4224 + 6 * mv + v]?.getD 0#32 &&& 2#32) ≠ 0#32 →
+      (scr[4224 + v]?.getD 0#32).toNat < clvl →
+      ∀ l, l / 2 = v → scr[4224 + 9 * mv + l]?.getD 0#32 = 2#32 →
+        ∃ k, 1 ≤ k ∧ k < nkl ∧ (scr[4224 + 8 * mv + k]?.getD 0#32).toNat = l)) ∧
+  openC = ((List.range idx).filter fun j =>
+    let v := (scr[4224 + 5 * mv + j]?.getD 0#32).toNat / 2
+    decide ((scr[4224 + v]?.getD 0#32).toNat = clvl ∧
+      (scr[4224 + 6 * mv + v]?.getD 0#32 &&& 2#32) ≠ 0#32)).length
+
+/-- Conditional structural postcondition for `kissat_def_kitten_analyze_clause`. -/
+@[expose] def DefK6AnaClPost (scr : List (BitVec 32)) (cid skip_v : BitVec 32)
+    (scr' : List (BitVec 32)) : Prop :=
+  let mv := (scr[fkhMaxV]?.getD 0#32).toNat
+  let nv := (scr[fkhNv]?.getD 0#32).toNat
+  let nc := (scr[fkhNc]?.getD 0#32).toNat
+  let nkl := (scr[fkhNkl]?.getD 0#32).toNat
+  let nkl' := (scr'[fkhNkl]?.getD 0#32).toNat
+  let nres := (scr[fkhNres]?.getD 0#32).toNat
+  let nres' := (scr'[fkhNres]?.getD 0#32).toNat
+  ∀ idx : Nat,
+    DefK6AnaInv scr idx → cid.toNat < nc →
+    (∀ k < dk6Sz scr cid.toNat, dk6Lit scr cid.toNat k / 2 ≠ skip_v.toNat →
+      ∃ j < idx, (scr[4224 + 5 * mv + j]?.getD 0#32).toNat = dk6Lit scr cid.toNat k ^^^ 1) →
+    DefK6AnaInv scr' idx ∧
+    (nres' ≤ 2 * mv →
+      nres < nres' ∧ (∀ r < nres, scr'[4224 + 43 * mv + r]? = scr[4224 + 43 * mv + r]?) ∧
+      (scr'[4224 + 43 * mv + nres]?.getD 0#32).toNat = cid.toNat) ∧
+    (nkl' ≤ mv →
+      nkl ≤ nkl' ∧ ∀ k, 1 ≤ k → k < nkl → scr'[4224 + 8 * mv + k]? = scr[4224 + 8 * mv + k]?) ∧
+    (∀ v < nv, (scr[4224 + 6 * mv + v]?.getD 0#32 &&& 2#32) ≠ 0#32 →
+      (scr'[4224 + 6 * mv + v]?.getD 0#32 &&& 2#32) ≠ 0#32) ∧
+    (∀ k < dk6Sz scr cid.toNat, dk6Lit scr cid.toNat k / 2 ≠ skip_v.toNat →
+      (scr'[4224 + 6 * mv + dk6Lit scr cid.toNat k / 2]?.getD 0#32 &&& 2#32) ≠ 0#32)
+
+/-- Conditional semantic postcondition for `kissat_def_kitten_analyze`. -/
+@[expose] def DefK6AnaPost (scr : List (BitVec 32)) (confl_cid : BitVec 32)
+    (scr' : List (BitVec 32)) : Prop :=
+  let mv := (scr[fkhMaxV]?.getD 0#32).toNat
+  let nc := (scr[fkhNc]?.getD 0#32).toNat
+  let te := (scr[fkhTrlEnd]?.getD 0#32).toNat
+  DefK6Inv scr → 0 < (scr[fkhLvl]?.getD 0#32).toNat → confl_cid.toNat < nc →
+  (∀ k < dk6Sz scr confl_cid.toNat,
+    ∃ j < te, (scr[4224 + 5 * mv + j]?.getD 0#32).toNat = dk6Lit scr confl_cid.toNat k ^^^ 1) →
+  DefK6Inv scr' ∧ DefK6OrigPres scr scr'
+
+/-- Core unsatisfiability: no local assignment `β` satisfies all core-marked original clauses. -/
+@[expose] def DefK6CoreUnsat (scr : List (BitVec 32)) : Prop :=
+  let onc := (scr[fkhOrigNc]?.getD 0#32).toNat
+  ∀ β : Nat → Bool, (∀ cid < onc, dk6IsCore scr cid → dk6Sat β scr cid) → False
+
+/-- Every core-marked original clause has a nonzero mask word on its side (`M8_POS/NEG_MASK`). -/
+@[expose] def DefK6MaskCoversCore (scr : List (BitVec 32)) : Prop :=
+  let onc := (scr[fkhOrigNc]?.getD 0#32).toNat
+  ∀ cid < onc, dk6IsCore scr cid →
+    let eid := dk6Aux scr cid
+    let idx := eid % 2048
+    let mbase := if eid / 2048 = 0 then m8PosMask else m8NegMask
+    idx < 2048 ∧ (scr[mbase + idx / 32]?.getD 0#32) ≠ 0#32
+
+/-- Every original clause `cid < onc` of `scr` maps via `exp` to a side-`0`/`1` occurrence clause
+in `scr0` / `ar` (with `2 * v` or `2 * v + 1` stripped). -/
+@[expose] def DefK6OrigMapped (ar scr0 : List (BitVec 32)) (v np nn : Nat)
+    (exp : Nat → Nat) (scr : List (BitVec 32)) : Prop :=
+  let onc := (scr[fkhOrigNc]?.getD 0#32).toNat
+  ∀ cid < onc,
+    let eid := dk6Aux scr cid
+    let side := eid / 2048
+    let idx := eid % 2048
+    (side = 0 ∨ side = 1) ∧
+    (side = 0 → idx < np) ∧
+    (side = 1 → idx < nn) ∧
+    let w := scr0[if side = 0 then idx else m8NegOff + idx]?.getD 0#32
+    let except := if side = 0 then 2 * v else 2 * v + 1
+    if (w &&& 0x80000000#32) ≠ 0#32 then
+      dk6Sz scr cid = 1 ∧
+      let l := dk6Lit scr cid 0
+      2 * exp (l / 2) + l % 2 = (w &&& 0x7FFFFFFF#32).toNat
+    else
+      ∀ l ∈ defArenaClauseLits ar w.toNat,
+        l = except ∨ ∃ k < dk6Sz scr cid,
+          2 * exp (dk6Lit scr cid k / 2) + dk6Lit scr cid k % 2 = l
+
+/-- Semantic soundness of trivial `r = 2#64` return from `kissat_def_kitten_extract_and_solve`. -/
+@[expose] def DefK6TrivOk (ar scr0 scr : List (BitVec 32)) (v np nn : Nat) : Prop :=
+  ((∀ mi < 64, scr[m8PosMask + mi]?.getD 0#32 = 0#32) →
+    ∃ j < nn, let w := scr0[m8NegOff + j]?.getD 0#32
+      (w &&& 0x80000000#32) = 0#32 ∧ ∀ l ∈ defArenaClauseLits ar w.toNat, l = 2 * v + 1) ∧
+  ((∀ mi < 64, scr[m8NegMask + mi]?.getD 0#32 = 0#32) →
+    ∃ i < np, let w := scr0[i]?.getD 0#32
+      (w &&& 0x80000000#32) = 0#32 ∧ ∀ l ∈ defArenaClauseLits ar w.toNat, l = 2 * v)
+
 end LeanQbe.T.Examples.Kissat.Spec.Definition

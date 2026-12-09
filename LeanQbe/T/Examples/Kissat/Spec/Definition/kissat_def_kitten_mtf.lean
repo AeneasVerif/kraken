@@ -30,7 +30,8 @@ open LeanQbe.T.Examples.Kissat.Spec
       ∀ (scr' : List (BitVec 32)) (m' : Mem 64),
         scr'.length = scr.length →
         (∀ idx < scr.length,
-          (idx < 4200 ∨ (4204 ≤ idx ∧ idx < 4224 + 2 * mv) ∨ 4224 + 5 * mv ≤ idx) →
+          (idx < 4200 ∨ idx = 4202 ∨ (4204 ≤ idx ∧ idx < 4224 + 2 * mv) ∨
+            4224 + 5 * mv ≤ idx) →
           scr'[idx]? = scr[idx]?) →
         (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m' → Q () m'
 
