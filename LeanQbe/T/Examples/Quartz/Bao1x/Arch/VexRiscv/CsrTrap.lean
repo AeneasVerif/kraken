@@ -41,15 +41,8 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv
 
 public section
 
-/-! ## 1. Totalized Hardware Enumerations & `709`-FF State Records (`CsrFile` 590 + `CsrMicro` 119)
+/-! ## 1. Interrupt Priority Enum & `709`-FF State Records (`CsrFile` 590 + `CsrMicro` 119)
 -/
-
--- RISC-V Privilege levels (`U=0, S=1, reserved2=2, M=3`).
-quartz_enum! (width := 2) PrivMode where
-  | user       := 0
-  | supervisor := 1
-  | reserved2  := 2
-  | machine    := 3
 
 -- RISC-V 3-bit shifted interrupt priority code (`mcause/scause[3:0] = (IrqCode << 1) | 1`).
 quartz_enum! (width := 3) IrqCode where
@@ -249,16 +242,53 @@ quartz_struct! CsrReadInRec where
   file     : CsrFileRec
   csrDecOh : BitVec 37
 
+quartz_struct! CsrTrapEarlyInRec where
+  st         : CsrTrapStateRec
+  debug      : DebugCoreCtrlRec
+  exeValid   : BitVec 1
+  exeEnvCtrl : EnvCtrl
+  wb         : CsrWbEarlyInRec
+
+quartz_struct! TrapDetectOutRec where
+  irqActive    : BitVec 1
+  asyncIrqFire : BitVec 1
+  anyTrap      : BitVec 1
+  mTrapEnter   : BitVec 1
+  sTrapEnter   : BitVec 1
+  wbIsXret     : BitVec 1
+  mretRaw      : BitVec 1
+  sretRaw      : BitVec 1
+  wbRedo       : BitVec 1
+  wbJump       : WbRedirectOutRec
+
+quartz_struct! CsrTrapEarlyOutRec where
+  effPriv          : PrivMode
+  mmuCsrView       : MmuCsrViewRec
+  inWfi            : BitVec 1
+  csrReadWord      : BitVec 32
+  pipelinedCsrRead : BitVec 32
+  wbException      : BitVec 1
+  wbDcExc          : BitVec 1
+  wbTrap           : TrapDetectOutRec
+  wbJump           : WbRedirectOutRec
+
+quartz_struct! CsrTrapNextInRec where
+  rst    : BitVec 1
+  st     : CsrTrapStateRec
+  early  : CsrTrapEarlyOutRec
+  rmw    : CsrRmwOutRec
+  ctrl   : CsrStageCtrlInRec
+  extIrq : BitVec 32
+  dec    : CsrDecodeNextInRec
+  exe    : CsrExecuteNextInRec
+  wb     : CsrWbNextInRec
+  debug  : DebugCoreCtrlRec
+
 end
 
 @[expose] public section
 
 /-! ## 3. Architectural Predicates, QType Abbrevs & 37-Constructor `CsrId` Table -/
-
-/-- Architectural (non-reserved) privilege encodings (`U`, `S`, `M`). -/
-def PrivMode.isArch : PrivMode → Prop
-  | .reserved2 => False
-  | _          => True
 
 /-- Architectural (non-reserved) interrupt priority codes (`ssi..mei`). -/
 def IrqCode.isArch : IrqCode → Prop
@@ -277,36 +307,20 @@ abbrev CsrMicro        : QType := CsrMicroRec.qtype
 abbrev CsrTrapState    : QType := CsrTrapStateRec.qtype
 abbrev CsrSel          : QType := .bits 37
 
-abbrev CsrWbEarlyIn    : QType := CsrWbEarlyInRec.qtype
-abbrev CsrTrapEarlyIn : QType := .struct "CsrTrapEarlyIn"
-  [ ("st", CsrTrapState), ("debug", DebugCoreCtrl), ("exeValid", .bool)
-  , ("exeEnvCtrl", EnvCtrl.qtype), ("wb", CsrWbEarlyIn) ]
-
-abbrev TrapDetectOut : QType := .struct "TrapDetectOut"
-  [ ("irqActive", .bool), ("asyncIrqFire", .bool), ("anyTrap", .bool)
-  , ("mTrapEnter", .bool), ("sTrapEnter", .bool), ("wbIsXret", .bool)
-  , ("mretRaw", .bool), ("sretRaw", .bool), ("wbRedo", .bool)
-  , ("wbJump", WbRedirectOut) ]
-
-abbrev CsrTrapEarlyOut : QType := .struct "CsrTrapEarlyOut"
-  [ ("effPriv", PrivMode.qtype), ("mmuCsrView", MmuCsrView), ("inWfi", .bool)
-  , ("csrReadWord", .bits 32), ("pipelinedCsrRead", .bits 32)
-  , ("wbException", .bool), ("wbDcExc", .bool)
-  , ("wbTrap", TrapDetectOut), ("wbJump", WbRedirectOut) ]
-abbrev CsrRmwIn        : QType := CsrRmwInRec.qtype
-abbrev CsrRmwOut       : QType := CsrRmwOutRec.qtype
-abbrev CsrStageCtrlIn  : QType := CsrStageCtrlInRec.qtype
-abbrev CsrDecodeNextIn : QType := CsrDecodeNextInRec.qtype
+abbrev CsrWbEarlyIn     : QType := CsrWbEarlyInRec.qtype
+abbrev CsrTrapEarlyIn   : QType := CsrTrapEarlyInRec.qtype
+abbrev TrapDetectOut    : QType := TrapDetectOutRec.qtype
+abbrev CsrTrapEarlyOut  : QType := CsrTrapEarlyOutRec.qtype
+abbrev CsrRmwIn         : QType := CsrRmwInRec.qtype
+abbrev CsrRmwOut        : QType := CsrRmwOutRec.qtype
+abbrev CsrStageCtrlIn   : QType := CsrStageCtrlInRec.qtype
+abbrev CsrDecodeNextIn  : QType := CsrDecodeNextInRec.qtype
 abbrev CsrExecuteNextIn : QType := CsrExecuteNextInRec.qtype
-abbrev CsrWbNextIn     : QType := CsrWbNextInRec.qtype
-abbrev CsrTrapNextIn : QType := .struct "CsrTrapNextIn"
-  [ ("rst", .bool), ("st", CsrTrapState), ("early", CsrTrapEarlyOut)
-  , ("rmw", CsrRmwOut), ("ctrl", CsrStageCtrlIn), ("extIrq", .bits 32)
-  , ("dec", CsrDecodeNextIn), ("exe", CsrExecuteNextIn), ("wb", CsrWbNextIn)
-  , ("debug", DebugCoreCtrl) ]
-abbrev TrapDetectIn    : QType := TrapDetectInRec.qtype
-abbrev IrqArbIn        : QType := IrqArbInRec.qtype
-abbrev CsrReadIn       : QType := CsrReadInRec.qtype
+abbrev CsrWbNextIn      : QType := CsrWbNextInRec.qtype
+abbrev CsrTrapNextIn    : QType := CsrTrapNextInRec.qtype
+abbrev TrapDetectIn     : QType := TrapDetectInRec.qtype
+abbrev IrqArbIn         : QType := IrqArbInRec.qtype
+abbrev CsrReadIn        : QType := CsrReadInRec.qtype
 
 /-- Complete 37-entry VexRiscv architectural CSR identifier enumeration (sorted by 12-bit address:
 indices `0..25` are R/W `< 0xC00`; indices `26..36` are R/O `≥ 0xC00`). -/

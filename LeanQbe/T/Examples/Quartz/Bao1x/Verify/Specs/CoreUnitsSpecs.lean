@@ -48,6 +48,7 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreUnitsSpecs
 open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Backend
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
+open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
 
 /-! ## 0. Shared BitVec & `QVec` Helpers -/
@@ -228,9 +229,10 @@ theorem csrTrap_wbRedo_overrides_trap_xret
     QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
     QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
     QType.default, QType.defaultStruct, QType.interp,
-    TrapDetectIn, TrapDetectInRec.qtype, TrapDetectOut,
-    LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.WbRedirectOut, PrivMode.qtype,
-      LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.EnvCtrl.qtype]
+    TrapDetectIn, TrapDetectInRec.qtype, TrapDetectOut, TrapDetectOutRec.qtype,
+    LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.WbRedirectOut,
+    LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.WbRedirectOutRec.qtype,
+    PrivMode.qtype, LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.EnvCtrl.qtype]
   refine ⟨rfl, ?_, ?_, ?_, ?_, rfl⟩
   all_goals simp [BitVec.ofBool]
 

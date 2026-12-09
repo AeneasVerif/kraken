@@ -50,6 +50,7 @@ open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Backend (QCombModule)
 open LeanQbe.T.Examples.Quartz.Elab
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
+open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv
 
 public section
 
@@ -93,17 +94,6 @@ quartz_enum! (width := 3) InjectFsm where
   | reserved7 := 7
 
 /-! ## 2. Structured Boundary & 3-Domain State Records (`quartz_struct!`, `camelCase`) -/
-
-quartz_struct! HwBreakpointRec where
-  valid : BitVec 1
-  pcHi  : BitVec 31
-
-quartz_struct! DebugCoreCtrlRec where
-  debugUsed     : BitVec 1
-  disableEbreak : BitVec 1
-  godmode       : BitVec 1
-  haltIt        : BitVec 1
-  stepIt        : BitVec 1
 
 quartz_struct! JtagDataPinsInRec where
   tms : BitVec 1
@@ -158,10 +148,6 @@ quartz_struct! DebugFetchStatusRec where
   icacheMmuExc   : BitVec 1
   icacheMmuRefill : BitVec 1
 
-quartz_struct! DebugDcacheWbInRec where
-  dcacheWbData   : BitVec 32
-  dcacheWbExclOk : BitVec 1
-
 quartz_struct! DebugPipeCtrlInRec where
   execEbreak    : BitVec 1
   execPc        : BitVec 32
@@ -170,24 +156,10 @@ quartz_struct! DebugPipeCtrlInRec where
   memValid      : BitVec 1
   ibusSt1Valid  : BitVec 1
 
-quartz_struct! DebugWbDatapathInRec where
-  wbFunct3    : BitVec 3
-  mulResLo51  : BitVec 51
-  mulResHi32  : BitVec 32
-  mulResSign65 : BitVec 1
-  wbAesCalc   : BitVec 32
-  wbIsAes     : BitVec 1
-  wbIsMul     : BitVec 1
-  wbMemEn     : BitVec 1
-  wbMemLrsc   : BitVec 1
-  wbMemWr     : BitVec 1
-  wbRegWdata  : BitVec 32
-
 quartz_struct! DebugCoreTapInRec where
-  fetch    : DebugFetchStatusRec
-  dcacheWb : DebugDcacheWbInRec
-  pipe     : DebugPipeCtrlInRec
-  wb       : DebugWbDatapathInRec
+  fetch   : DebugFetchStatusRec
+  pipe    : DebugPipeCtrlInRec
+  wbFinal : BitVec 32
 
 -- Domain 1 (`aclk↑`): `DebugPluginState` (171 FF)
 quartz_struct! DebugPluginStateRec where
@@ -324,8 +296,6 @@ def InjectFsm.isArch : InjectFsm → Prop
   | .reserved5 | .reserved6 | .reserved7 => False
   | _ => True
 
-abbrev HwBreakpoint        : QType := HwBreakpointRec.qtype
-abbrev DebugCoreCtrl       : QType := DebugCoreCtrlRec.qtype
 abbrev JtagDataPinsIn      : QType := JtagDataPinsInRec.qtype
 abbrev JtagTicksIn         : QType := JtagTicksInRec.qtype
 abbrev JtagCmdPayload      : QType := JtagCmdPayloadRec.qtype
@@ -335,9 +305,7 @@ abbrev DebugBusCmd         : QType := DebugBusCmdRec.qtype
 abbrev DbgWrite            : QType := DbgWriteRec.qtype
 abbrev DebugMemRsp         : QType := DebugMemRspRec.qtype
 abbrev DebugFetchStatus    : QType := DebugFetchStatusRec.qtype
-abbrev DebugDcacheWbIn     : QType := DebugDcacheWbInRec.qtype
 abbrev DebugPipeCtrlIn     : QType := DebugPipeCtrlInRec.qtype
-abbrev DebugWbDatapathIn   : QType := DebugWbDatapathInRec.qtype
 abbrev DebugCoreTapIn      : QType := DebugCoreTapInRec.qtype
 abbrev DebugPluginState    : QType := DebugPluginStateRec.qtype
 abbrev SystemDebuggerState : QType := SystemDebuggerStateRec.qtype
@@ -458,21 +426,6 @@ def tapTdoUnbuf {var fn} (tap : QExpr var fn JtagTapPosState) : QEExpr var fn .b
     else if isDrShift then drTdo
     else t.bypass)
 
-/-- Load-data alignment & sign-extension tap for `DebugPlugin.busReadDataReg`. -/
-def memAlignedWord {var fn} (dcData : QExpr var fn (.bits 32)) (exclOk isSc : QExpr var fn .bool)
-    (addrLow : QExpr var fn (.bits 2)) (funct3 : QExpr var fn (.bits 3))
-      : QEExpr var fn (.bits 32) :=
-  (quartz|
-    let d := $dcData; let a := $addrLow; let f := $funct3; let sc := $isSc
-    let selByteRaw := $qMux4(a, d[7:0], d[15:8], d[23:16], d[31:24])
-    let selByte0   := if sc then zext(8, !$exclOk) else selByteRaw
-    let hiHalfRaw  := if a[1] then d[31:24] else d[15:8]
-    let lbFill     := !f[2] && (f[1:0] == 0#2) && !sc && selByteRaw[7]
-    let lhFill     := !f[2] && (f[1:0] == 1#2) && !sc && hiHalfRaw[7]
-    let selByte1   := if f[1] || f[0] then (if sc then 0#8 else hiHalfRaw) else sext(8, lbFill)
-    let selUpper16 := if f[1] && !sc then d[31:16] else sext(16, lbFill || lhFill)
-    selUpper16 ++ selByte1 ++ selByte0)
-
 /-- Single hardware-breakpoint entry update inside `QVec HwBreakpointRec 4`. -/
 def stepHwBp {var fn} (idx : QExpr var fn (.bits 2)) (rst wrBpBank : QExpr var fn .bool)
     (bpIdx : QExpr var fn (.bits 2)) (wdata : QExpr var fn (.bits 32))
@@ -514,7 +467,7 @@ def stepDebugPluginBody {var fn}
     QEExpr var fn (.pair DebugPluginState (.pair .bool DebugMemRsp)) :=
   (quartz|
     let s := $cur; let w := $wr; let rst := $debugReset; let fsm := $injectFsm
-    let c := $core; let f := c.fetch; let dc := c.dcacheWb; let p := c.pipe; let wb := c.wb
+    let c := $core; let f := c.fetch; let p := c.pipe
     let iBusRspClean    :=
       f.ibusM2sValid && !f.icacheMiss && !f.icacheMmuRefill && !f.icacheMmuExc && !f.icacheError
     let rvcSpanWait     :=
@@ -529,16 +482,8 @@ def stepDebugPluginBody {var fn}
     let stepHaltTrig    := decodeInValid && (p.ibusSt1Valid || f.ibusM2sValid) && s.stepIt
     let clrHalt         := w.wrFlags00 && w.data[25]
     let haltHeld        := (s.haltIt || (w.wrFlags00 && w.data[17])) && !clrHalt
-    let mulHighSum      := (sext(13, wb.mulResSign65) ++ wb.mulResLo51[50:32]) + wb.mulResHi32
-    let memAligned      := $memAlignedWord(dc.dcacheWbData, dc.dcacheWbExclOk,
-      wb.wbMemWr && wb.wbMemLrsc, wb.wbRegWdata[1:0], wb.wbFunct3)
-    let wbData :=
-      if wb.wbIsAes then wb.wbAesCalc
-      else if wb.wbIsMul then (if wb.wbFunct3[1:0] == 0#2 then wb.mulResLo51[31:0] else mulHighSum)
-      else if wb.wbMemEn then memAligned
-      else wb.wbRegWdata
     let busDataNext :=
-      if execEbreakOn then p.execPc else if p.wbValid then wbData else s.busReadDataReg
+      if execEbreakOn then p.execPc else if p.wbValid then c.wbFinal else s.busReadDataReg
     let bps0 := $stepHwBp(0#2, rst, w.wrBpBank, w.bpIdx, w.data, s.breakpoints)
     let bps1 := $stepHwBp(1#2, rst, w.wrBpBank, w.bpIdx, w.data, bps0)
     let bps2 := $stepHwBp(2#2, rst, w.wrBpBank, w.bpIdx, w.data, bps1)
@@ -802,8 +747,8 @@ theorem debugAclkMooreOut_wf : debugAclkMooreOut.Wf := by
 
 theorem stepDebugAclk_wf : stepDebugAclk.Wf := by
   unfold QCombModule.Wf stepDebugAclk mkCombE stepDebugAclkBody debugAclkMooreBody
-    dbgPacketOf dbgWriteOf stepDebugPluginBody memAlignedWord stepHwBp stepCtrlFlag
-    stepSystemDebuggerBody stepJtagBridgeAclkBody stepDebugInjectBody qRegEn qRegRst qMux4
+    dbgPacketOf dbgWriteOf stepDebugPluginBody stepHwBp stepCtrlFlag
+    stepSystemDebuggerBody stepJtagBridgeAclkBody stepDebugInjectBody qRegEn qRegRst
   quartz_wf
 
 theorem stepJtagTckPos_wf : stepJtagTckPos.Wf := by

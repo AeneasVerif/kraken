@@ -40,6 +40,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DebugSpecs
 
 open LeanQbe.T.Examples.Quartz
+open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Debug
 
 /-! ## 1. `DebugAclkIdle` Predicate & Moore Quiescence Views -/
@@ -125,7 +126,7 @@ private theorem stepDebugPluginBody_idle
     (core : DebugCoreTapIn.interp) (wr : DbgWrite.interp) (plug : DebugPluginState.interp)
     (hPlug : DebugPluginIdle plug)
     (hWrFlags : wr.1 = 0#1) (hWrBp : wr.2.2.1 = 0#1) (hWrVal : wr.2.2.2.2.2.1 = 0#1)
-    (hEb : core.2.2.1.1 = 0#1) :
+    (hEb : core.2.1.1 = 0#1) :
     DebugPluginIdle
       (stepDebugPluginBody (var := QType.interp) (fn := QType.interpFn)
         (.const dbgRst) (.const fsm) (.const stepInh) (.const core) (.const wr) (.const
@@ -137,7 +138,7 @@ private theorem stepDebugPluginBody_idle
   rcases bp2 with ⟨v2, p2, ⟨⟩⟩; rcases bp3 with ⟨v3, p3, ⟨⟩⟩
   rcases wr with ⟨wF00, wInj, wBp, bpIdx, wDat, wVal, wWr, wLo, ⟨⟩⟩
   rcases core with ⟨⟨fBufV, fThrow, fPay1, fM2sV, fMiss, fD17, fErr, fMmuE, fMmuR, ⟨⟩⟩,
-                    dcWb, ⟨exEb, exPc, exV, wbV, memV, ib1, ⟨⟩⟩, wb, ⟨⟩⟩
+                    ⟨exEb, exPc, exV, wbV, memV, ib1, ⟨⟩⟩, wbF, ⟨⟩⟩
   rcases hPlug with ⟨⟨hv0, hv1, hv2, hv3⟩, hdU, hdEb, hgm, hhIt, hrIt, hrItN, hsIt⟩
   change wF00 = 0#1 at hWrFlags
   change wBp = 0#1 at hWrBp
@@ -211,7 +212,7 @@ theorem stepDebugAclk_preserves_debugIdle
     (st : DebugAclkState.interp) (inp : DebugAclkIn.interp)
     (hIdle : DebugAclkIdle st)
     (hFccQuiescent : inp.2.2.1.1 = st.2.2.1.1.1)
-    (hEb : inp.2.2.2.1.2.2.1.1 = 0#1) :
+    (hEb : inp.2.2.2.1.2.1.1 = 0#1) :
     let (st', out) := stepDebugAclk.eval (st, inp)
     DebugAclkIdle st' ∧
     out.1 = debugAclkMooreOut.eval st ∧

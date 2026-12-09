@@ -221,32 +221,25 @@ abbrev CpuAclkStepOut : QType := .struct "CpuAclkStepOut"
     , src2ForceZero := c.src2ForceZero, srcLessUns := c.srcLessUns
     , srcUseSubLess := c.srcUseSubLess : StageRegs.ExCtrl })
 
-/-- Pack `DebugCoreTapIn` from Wave-1/2 state views for `stepDebugAclk`. -/
+/-- Pack lean `DebugCoreTapIn` (`fetch`, `pipe`, precomputed 32-bit `wbFinal`) for
+  `stepDebugAclk`. -/
 @[reducible] def mkCpuDbgTap {var fn}
     (ft : QExpr var fn Fetch.FetchState) (decSt : QExpr var fn Fetch.DecompState)
     (stages : QExpr var fn StageRegs.PipeStagesState)
-    (md : QExpr var fn MulDiv.MulDivState.qtype) (aes : QExpr var fn AesZkn.AesZknState.qtype)
-    (icRes : QExpr var fn ICache.ICacheLookupOut) (dcCpu : QExpr var fn DataCache.DCacheCpuOut) :
+    (icRes : QExpr var fn ICache.ICacheLookupOut) (wbFinal : QExpr var fn (.bits 32)) :
     QEExpr var fn Debug.DebugCoreTapIn :=
   (quartz|
-    let f := $ft; let ds := $decSt; let st := $stages; let m := $md; let a := $aes
-    let ic := $icRes; let dc := $dcCpu
+    let f := $ft; let ds := $decSt; let st := $stages; let ic := $icRes
     let ex := st.ex; let mem := st.mem; let wb := st.wb
     { fetch := { decompBufValid := ds.bufValid, decompThrow2b := ds.throw2Reg
                , ibusM2sPay1 := f.s2Pc[1], ibusM2sValid := f.s2Valid
                , icacheMiss := ic.decodeCacheMiss, icacheData1716 := ic.decodeData[17:16]
                , icacheError := ic.decodeError, icacheMmuExc := ic.decodeMmuException
                , icacheMmuRefill := ic.decodeMmuRefilling : Debug.DebugFetchStatus }
-    , dcacheWb := { dcacheWbData := dc.wbData
-                  , dcacheWbExclOk := dc.wbExclusiveOk : Debug.DebugDcacheWbIn }
     , pipe := { execEbreak := ex.ctrl.doEbreak, execPc := ex.pc, execValid := ex.valid
               , wbValid := wb.valid, memValid := mem.valid
               , ibusSt1Valid := f.s1InValid : Debug.DebugPipeCtrlIn }
-    , wb := { wbFunct3 := wb.inst.funct3, mulResLo51 := m.mulWb.mulLow[50:0]
-            , mulResHi32 := m.mulWb.mulHH, mulResSign65 := m.mulWb.mulLow[51]
-            , wbAesCalc := a.m2wCalc, wbIsAes := wb.ctrl.isAes, wbIsMul := wb.ctrl.isMul
-            , wbMemEn := wb.ctrl.memEn, wbMemLrsc := wb.ctrl.memLrsc, wbMemWr := wb.ctrl.memWr
-            , wbRegWdata := wb.rfData : Debug.DebugWbDatapathIn } : Debug.DebugCoreTapIn })
+    , wbFinal := $wbFinal : Debug.DebugCoreTapIn })
 
 /-- Pack Wave-4 `DataCache.DCacheNextIn` bundle. -/
 @[reducible] def mkDcNextIn {var fn}
@@ -745,7 +738,7 @@ def stepCpuAclk : QCombModule (.pair CpuAclkState CpuAclkIn) CpuAclkStepOut wher
           , dbusAxi     := axiOut
           , sramCmd     := { icacheBanks := icNext.2.1, icacheTags := icNext.2.2,
             dcache := dcNext.sram } }
-        let dbgTap := $mkCpuDbgTap(ft, decSt, stages, md, aes, icRes, dcCpu)
+        let dbgTap := $mkCpuDbgTap(ft, decSt, stages, icRes, wbStageOut.wbFinal)
         { cpuNext := cpuNext, coreOut := coreOut, dbgTap := dbgTap
         , decIsStuck := arbOut.dec.isStuck, decIsFiring := arbOut.dec.isFiring : CpuAclkStepOut })
 

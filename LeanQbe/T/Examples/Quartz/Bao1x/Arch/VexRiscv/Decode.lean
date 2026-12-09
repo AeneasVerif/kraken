@@ -6,8 +6,8 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.WfHelpers
+public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Types
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
-meta import LeanQbe.T.Examples.Quartz.Elab.EnumElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 
 /-!
@@ -44,56 +44,11 @@ open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Backend (QCombModule)
 open LeanQbe.T.Examples.Quartz.Elab
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
+open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv
 
 public section
 
--- 1. Totalized Control Enumerations (Decision 8) & Decoded Control Struct (`quartz_struct!`)
-
-quartz_enum! (width := 2) AluCtrl where
-  | addSub    := 0
-  | sltSltu   := 1
-  | bitwise   := 2
-  | reserved3 := 3
-
-quartz_enum! (width := 2) AluBitwiseCtrl where
-  | xorOp     := 0
-  | orOp      := 1
-  | andOp     := 2
-  | reserved3 := 3
-
-quartz_enum! (width := 2) BranchCtrl where
-  | inc  := 0
-  | b    := 1
-  | jal  := 2
-  | jalr := 3
-
-quartz_enum! (width := 2) ShiftCtrl where
-  | disable := 0
-  | sll     := 1
-  | srl     := 2
-  | sra     := 3
-
-quartz_enum! (width := 2) Src1Ctrl where
-  | rs1   := 0
-  | imu   := 1
-  | pcInc := 2
-  | urs1  := 3
-
-quartz_enum! (width := 2) Src2Ctrl where
-  | rs2 := 0
-  | imi := 1
-  | ims := 2
-  | pc  := 3
-
-quartz_enum! (width := 3) EnvCtrl where
-  | none      := 0
-  | xret      := 1
-  | wfi       := 2
-  | ecall     := 3
-  | ebreak    := 4
-  | reserved5 := 5
-  | reserved6 := 6
-  | reserved7 := 7
+-- 1. Decoded Control Struct (`quartz_struct!`, using enums from `VexRiscv.Types`)
 
 quartz_struct! DecodedCtrlRec where
   aluBwCtrl     : AluBitwiseCtrl
@@ -161,18 +116,6 @@ quartz_struct! Rv32ClassRec where
 end
 
 @[expose] public section
-
-def AluCtrl.isArch : AluCtrl → Prop
-  | .reserved3 => False
-  | _ => True
-
-def AluBitwiseCtrl.isArch : AluBitwiseCtrl → Prop
-  | .reserved3 => False
-  | _ => True
-
-def EnvCtrl.isArch : EnvCtrl → Prop
-  | .reserved5 | .reserved6 | .reserved7 => False
-  | _ => True
 
 abbrev DecodedCtrl   : QType := DecodedCtrlRec.qtype
 abbrev Rv32Decoded : QType := Rv32DecodedRec.qtype

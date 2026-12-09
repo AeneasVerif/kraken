@@ -47,6 +47,7 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocUnitsSpecs
 open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AddrMap
+open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AxiTypes
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.IrqMap
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.CsrBus
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.Cdc

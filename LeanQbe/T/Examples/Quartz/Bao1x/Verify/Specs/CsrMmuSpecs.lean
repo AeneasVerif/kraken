@@ -44,6 +44,7 @@ open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Backend
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AddrMap
+open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv
 
 /-! ## 0. Shared 1-Bit & `QVec` Helpers -/
 
@@ -892,6 +893,7 @@ theorem csrTrap_wbTrapXret_spec
       (effPriv != 3#2) else !is1 irqTargetPrivM)
   rw [hRM, hRS, hRMr, hRSr]
   simp only [is1, bv1_ofBool_ne_zero, Bool.and_assoc]
+  rfl
 
 /-- **Theorem (`csrTrap_redirect_mutex`):** Directly on live `trapDetectBody`
 under `effPriv ≠ 2#2`:

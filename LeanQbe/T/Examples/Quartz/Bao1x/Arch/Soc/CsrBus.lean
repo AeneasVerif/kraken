@@ -6,8 +6,8 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.WfHelpers
+public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AxiTypes
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
-meta import LeanQbe.T.Examples.Quartz.Elab.EnumElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 
 /-!
@@ -31,16 +31,11 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.CsrBus
 open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Elab
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
+open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AxiTypes
 
-/-! ## 1. Totalized Bridge FSM & Architectural CSR Bus Types (`quartz_enum!` / `quartz_struct!`) -/
+/-! ## 1. Architectural CSR Bus Types (`quartz_struct!`, using `AxiTypes.CsrBridgeFsm`) -/
 
 public section
-
-quartz_enum! (width := 2) CsrBridgeFsm where
-  | idle      := 0
-  | readRsp   := 1
-  | writeRsp  := 2
-  | reserved3 := 3
 
 quartz_struct! CsrTxn where
   we    : BitVec 1
@@ -91,9 +86,6 @@ quartz_struct! CsrBridgeStepOut where
 end
 
 @[expose] public section
-
-/-- Architectural predicate excluding the unreachable code-3 state of `CsrBridgeFsm`. -/
-def CsrBridgeFsm.isArch (s : CsrBridgeFsm) : Prop := s ≠ .reserved3
 
 /-- Upper 14-bit address tag (`PA[31:18] = 0x3800`, i.e. `0xE000_0000..0xE003_FFFF`). -/
 abbrev csrBaseTag : BitVec 14 := 0x3800#14

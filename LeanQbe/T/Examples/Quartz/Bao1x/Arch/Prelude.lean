@@ -35,15 +35,7 @@ open LeanQbe.T.Examples.Quartz.Elab
 
 @[expose] public section
 
-/-! ## 1. Shared Parametric Hardware Container & SRAM Port Types -/
-
-/-- Generic 4-way bundle used across ICache banks/tags and DCache data/tags. -/
-abbrev Ways4 (T : QType) : QType := .struct "Ways4"
-  [ ("w0", T), ("w1", T), ("w2", T), ("w3", T) ]
-
-/-- Generic 2-channel pair (e.g. dual Mailbox FIFOs/SRAMs). -/
-abbrev Pair2 (T : QType) : QType := .struct "Pair2"
-  [ ("c0", T), ("c1", T) ]
+/-! ## 1. Shared Parametric SRAM Port Types -/
 
 /-- Synchronous SRAM read port `(rd_en, rd_addr)`. -/
 abbrev RamReadPort (addrW : Nat) : QType := .struct "RamReadPort"
@@ -99,20 +91,6 @@ variable {var : QType → Type} {fn : QType → QType → Type}
 @[reducible] def qMux3 {t : QType} (sel : QExpr var fn (.bits 2))
     (v0 v1 v2 : QExpr var fn t) : QExpr var fn t :=
   (quartz| if $sel[1] then $v2 else (if $sel[0] then $v1 else $v0))
-
-/-- Select one way from a `Ways4 T` bundle using a 2-bit way index. -/
-@[reducible] def selectWay4 {t : QType} (sel : QExpr var fn (.bits 2))
-    (w : QExpr var fn (Ways4 t)) : QExpr var fn t :=
-  qMux4 sel (quartz| $w.w0) (quartz| $w.w1) (quartz| $w.w2) (quartz| $w.w3)
-
-/-- Construct a `Ways4 T` bundle from a per-way `QEExpr` generator. -/
-def mkWays4 {t : QType} (f : Fin 4 → QEExpr var fn t) : QEExpr var fn (Ways4 t) :=
-  (quartz|
-    let w0 := $(f 0)
-    let w1 := $(f 1)
-    let w2 := $(f 2)
-    let w3 := $(f 3)
-    { w0 := w0, w1 := w1, w2 := w2, w3 := w3 : Ways4 t })
 
 /-- Expand a 4-bit byte-write mask into a 32-bit bit-write mask (`m[i]` repeated 8×). -/
 @[reducible] def qByteExpand4 (m : QExpr var fn (.bits 4)) : QExpr var fn (.bits 32) :=
