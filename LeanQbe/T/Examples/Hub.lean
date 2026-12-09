@@ -587,6 +587,7 @@ public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.StepMiterB
 public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.StepMiterC
 public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.StepMiterCommon
 public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.StepMiterD
+public import LeanQbe.T.Examples.Cec.FrontDoor.SharedSpine
 public import LeanQbe.T.Examples.Cec.FrontDoor.Spec.Core
 public import LeanQbe.T.Examples.Cec.FrontDoor.Spec.HdrRecord
 public import LeanQbe.T.Examples.Cec.FrontDoor.Spec.Header
