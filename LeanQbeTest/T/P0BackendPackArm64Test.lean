@@ -160,6 +160,12 @@ private meta def isOrrMovXX (ln : String) : Bool :=
   let s := ln.trimAscii.toString
   s.startsWith "orr x" && (s.splitOn ", xzr, x").length > 1
 
+private meta def alignedArmLoopHdrs (ds : List Directive) : List String :=
+  let all :=
+    detectNoFallLoopHeaders ds ++ detectTinyFallLoopHeaders ds ++
+      detectNestedScanLoopHeaders ds ++ detectMultiBackEdgeLoopHeaders ds
+  (detectLoopHeaders ds).filter (all.contains ·)
+
 -- Compiled `sumto`, `chacha20Module`, `lratBytesFns`, `mul4x4Module`:
 -- 0 non-SP `add x, y, #0`, `orr x, xzr, y` emitted, `.p2align 4` on loops (`0` on `mul4x4`)
 #guard
@@ -172,14 +178,14 @@ private meta def isOrrMovXX (ln : String) : Bool :=
   let nAdd0 := allLines.foldl (fun a l => if isNonSpAdd0 l then a + 1 else a) 0
   let nMov := allLines.foldl (fun a l => if isOrrMovXX l then a + 1 else a) 0
   nAdd0 == 0 && nMov ≥ 10 &&
-    countAlign (toAsmAligned sumDs) == 1 + (detectNoFallLoopHeaders sumDs).length &&
+    countAlign (toAsmAligned sumDs) == 1 + (alignedArmLoopHdrs sumDs).length &&
     countAlign (toAsmAligned ccDs) ==
-      Examples.ChaCha.chacha20Module.fns.length + (detectNoFallLoopHeaders ccDs).length &&
+      Examples.ChaCha.chacha20Module.fns.length + (alignedArmLoopHdrs ccDs).length &&
     countAlign (toAsmAligned lratDs) ==
-      Examples.LratBytes.lratBytesFns.length + (detectNoFallLoopHeaders lratDs).length &&
+      Examples.LratBytes.lratBytesFns.length + (alignedArmLoopHdrs lratDs).length &&
     countAlign (toAsmAligned mulDs) == Examples.Bignum.mul4x4Module.fns.length &&
     alignPrecedesOnly (toAsmAligned ccDs)
-      ((Examples.ChaCha.chacha20Module.fns.map (·.name)) ++ detectNoFallLoopHeaders ccDs) &&
+      ((Examples.ChaCha.chacha20Module.fns.map (·.name)) ++ alignedArmLoopHdrs ccDs) &&
     toAsmWithAlign none ccDs (some loopAlignDirective) ==
       ".p2align 4\n" ++ toAsm ccDs
 

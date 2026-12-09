@@ -15,9 +15,10 @@ meta import LeanQbe.T.Arm64.BlockLayout
 
 Focused unit tests for:
 1. `Arm64.AsmV2.ElfLower.lowerDirectives` (`loopAlign = true`):
-   - Fallthrough backward-branch loop headers insert `0` executed fallthrough `NOP`s (matching
-     `PrintAlign.detectNoFallLoopHeaders`);
-   - Zero-fallthrough backward-branch loop headers (after `B` / `RET`) align to 16B (`% 16 == 0`);
+   - General (`> 8`-insn) fallthrough loop headers insert `0` executed fallthrough `NOP`s
+     (matching `PrintAlign`, `FallNOP=0`), while zero-fallthrough, tiny (`<= 8` insn), nested
+     scan (`<= 12` insn), and multi-backedge (`>= 3`) headers align to 16B (`% 16 == 0`) with
+     `.text` `sh_addralign = 16`;
 2. `Arm64.armLayoutDirs` identical tail-block, copy-trampoline, and 2-round cascading deduplication
    plus `BL` return-continuation preservation;
 3. `#assert_std3` axiom checks on all modified/downstream Arm64 `ElfLower` and `BlockLayout`
@@ -50,17 +51,19 @@ private def countDir (target : Directive) (ds : List Directive) : Nat :=
 
 /-! ## 1. `ElfLower` Fallthrough Loop Header Zero-NOP Parity -/
 
--- Fallthrough loop `.Lf.loop` starts at byte 4 (`1` instruction after `f`), NOT padded to 16:
--- total code size is `4 * 4 = 16` bytes (`0` fallthrough NOPs).
+-- General (>8-insn) fallthrough loop `.Lf.loop` starts at byte 4 (`1` instruction after `f`),
+-- NOT padded to 16: total code size is `11 * 4 = 44` bytes (`0` fallthrough NOPs).
 #guard
   let fallLoop : List Directive :=
-    [aLbl "f", aMov01, aLbl ".Lf.loop", aMov23, aCbnz ".Lf.loop", aRet]
+    [aLbl "f", aMov01, aLbl ".Lf.loop"] ++ List.replicate 8 aMov23 ++ [aCbnz ".Lf.loop", aRet]
   detectLoopHeaders fallLoop == [".Lf.loop"] &&
   detectNoFallLoopHeaders fallLoop == [] &&
+  detectTinyFallLoopHeaders fallLoop == [] &&
   match lowerDirectives ["f"] fallLoop true true with
   | .ok lm =>
-    lm.blob.codeEnd == 16 &&
-    lm.blob.bytes.size == 16 &&
+    lm.blob.codeEnd == 44 &&
+    lm.blob.bytes.size == 44 &&
+    (toElf64Input lm).textAlign == 16 &&
     (lm.labels.find? (·.name == ".Lf.loop")).map (·.offset) == some 4
   | .error _ => false
 
@@ -75,6 +78,7 @@ private def countDir (target : Directive) (ds : List Directive) : Nat :=
   match lowerDirectives ["g"] noFallLoop true true with
   | .ok lm =>
     (lm.labels.find? (·.name == ".Lg.loop")).map (·.offset) == some 16 &&
+    (toElf64Input lm).textAlign == 16 &&
     lm.blob.codeEnd == 28
   | .error _ => false
 

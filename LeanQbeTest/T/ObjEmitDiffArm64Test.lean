@@ -54,6 +54,8 @@ theorem arm64_closed_obj_sound (globals : List String) (dirs : List Directive)
     inp.text.size = lm.blob.poolStart + 8 * lm.blob.poolEntries.length ∧
     inp.mach = .aarch64 ∧
     { name := "$x", textOff := 0 } ∈ inp.mapSyms ∧
+    inp.textAlign =
+      (if loopAlign then 16 else if lm.blob.poolEntries.isEmpty then 4 else 8) ∧
     (∀ s ∈ inp.syms, s.isDefined = true → s.isFunc = true) ∧
     (∃ choices : AsmV2.RelaxChoices,
       DirsBytesSound choices inp.text
@@ -62,8 +64,8 @@ theorem arm64_closed_obj_sound (globals : List String) (dirs : List Directive)
   have hcs := lowerDirectives_closed_sound globals dirs loopAlign true lm h hno
   have helf := toElf64Input_wf globals dirs loopAlign true lm h exportSyms?
   rcases hcs with ⟨choices, _, hsz, _, _, _, hdbs, _⟩
-  refine ⟨helf.2.1 ▸ hsz, helf.1, helf.2.2.1, toElf64Input_syms_func lm exportSyms?,
-    ⟨choices, helf.2.1 ▸ hdbs⟩, helf.2.2.2.2⟩
+  refine ⟨helf.2.1 ▸ hsz, helf.1, helf.2.2.1, helf.2.2.2.1, toElf64Input_syms_func lm exportSyms?,
+    ⟨choices, helf.2.1 ▸ hdbs⟩, helf.2.2.2.2.2⟩
 
 open LeanQbeTest.T.Common.StrUtil (strContains)
 
@@ -145,6 +147,15 @@ private meta def checkClosedModule (tc : A64ObjTools) (dir : System.FilePath) (s
   let secOut ← runCmd ["readelf", "-SW", objPath.toString]
   if !strContains secOut ".note.GNU-stack" then
     throwError "{stem}: missing .note.GNU-stack"
+  let expAlign := if loopAlign then 16 else if lm.blob.poolEntries.isEmpty then 4 else 8
+  let inp := toElf64Input lm (some exports)
+  if inp.textAlign != expAlign then
+    throwError "{stem}: expected inp.textAlign={expAlign}, got {inp.textAlign}"
+  let textAlignOk := (secOut.splitOn "\n").any fun ln =>
+    let toks := (ln.trimAscii.toString.splitOn " ").filter (!·.isEmpty)
+    toks.contains ".text" && toks.getLast? == some (toString expAlign)
+  if !textAlignOk then
+    throwError "{stem}: expected .text sh_addralign={expAlign} in readelf -SW:\n{secOut}"
   let symOut ← runCmd ["readelf", "-sW", objPath.toString]
   if !strContains symOut "$x" then
     throwError "{stem}: missing $x mapping symbol"

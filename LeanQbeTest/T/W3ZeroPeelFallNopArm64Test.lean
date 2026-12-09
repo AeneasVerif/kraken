@@ -9,8 +9,10 @@ meta import LeanQbeTest.T.Common.StrUtil
 # Wave-3 V1 (`PrintAlign` FallNOP=0) AArch64 Unit Tests (`W3ZeroPeelFallNopArm64Test`)
 
 AArch64 companion to `W3ZeroPeelFallNopTest` (zero `Kraken.X64` / `Amd64` imports):
-* Verifies fallthrough loop headers (after entry, ALU, conditional branch, or adjacent labels)
-  emit zero loop `.p2align 4` directives under `LeanQbe.T.Arm64.toAsmAligned` (`FallNOP=0`);
+* Verifies general (`> 8`-insn) fallthrough loop headers (after entry, ALU, conditional
+  branch, or adjacent labels) emit zero loop `.p2align 4` directives under
+  `LeanQbe.T.Arm64.toAsmAligned` (`FallNOP=0`), while top-level tiny (`<= 8`-insn)
+  conditional-backedge scan loops align (`.p2align 4`);
 * Verifies zero-fallthrough loop headers preceded by unconditional `B`, `BR`, or `RET` still
   emit `.p2align 4`;
 * Verifies `toAsmWithAlign none` matches `toAsm` verbatim.
@@ -35,9 +37,20 @@ private def a64Bne (l : String) : Directive := .instr ⟨.W64, .B_cond .NE (.lab
 private def a64Cbnz (l : String) : Directive :=
   .instr ⟨.W64, .CBNZ (.low (.reg .X0) .W64) (.label l)⟩
 
--- Arm64 fallthrough loops (after entry, after ALU, after conditional branch): 0 loop `.p2align 4`.
+-- Arm64 fallthrough loops: >8-insn general loops emit 0 loop `.p2align 4` (`FallNOP=0`),
+-- while top-level tiny (`<= 8` insn) call-free scan loops emit `.p2align 4`.
 #guard
-  let p : List Directive :=
+  let pLong : List Directive :=
+    [ .label "a64_fall_long"
+    , a64Nop
+    , a64Bne ".La64_fall_long.exit"
+    , .label ".La64_fall_long.lp" ] ++
+    List.replicate 9 a64Nop ++
+    [ a64Cbnz ".La64_fall_long.lp"
+    , .label ".La64_fall_long.exit"
+    , a64Ret ]
+  let asmLong := toAsmAligned pLong
+  let pTiny : List Directive :=
     [ .label "a64_fall"
     , a64Nop
     , a64Bne ".La64_fall.exit"
@@ -46,11 +59,14 @@ private def a64Cbnz (l : String) : Directive :=
     , a64Cbnz ".La64_fall.lp"
     , .label ".La64_fall.exit"
     , a64Ret ]
-  let asm := toAsmAligned p
-  detectLoopHeaders p == [".La64_fall.lp"] &&
-    detectNoFallLoopHeaders p == [] &&
-    asm == entryAlignDirective ++ "\n" ++ toAsm p &&
-    toAsmWithAlign none p == toAsm p
+  let asmTiny := toAsmAligned pTiny
+  detectLoopHeaders pLong == [".La64_fall_long.lp"] &&
+    detectNoFallLoopHeaders pLong == [] &&
+    detectTinyFallLoopHeaders pLong == [] &&
+    asmLong == entryAlignDirective ++ "\n" ++ toAsm pLong &&
+    toAsmWithAlign none pLong == toAsm pLong &&
+    detectTinyFallLoopHeaders pTiny == [".La64_fall.lp"] &&
+    countLinesEq asmTiny loopAlignDirective == 2
 
 -- Arm64 zero-fallthrough loops preceded by `B`, `BR`, and `RET` all align cleanly (`.p2align 4`),
 -- while an adjacent fallthrough label `.La64_nf.adj` does NOT emit `.p2align 4`.
