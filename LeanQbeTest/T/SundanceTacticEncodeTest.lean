@@ -63,7 +63,8 @@ theorem propOr_or_node :
 /-- `P x c, x = y, ¬ P y c` with `P : U₀ → U₁ → Prop` and a constant `c : U₁`. -/
 def ufPred2 : Goal :=
   mkGoal [⟨[.usort 0, .usort 1], .bool⟩, ⟨[], .usort 1⟩]
-    [.atom (.usort 0), .atom (.usort 0), .app 1 [], .app 0 [2, 4], .eq (.usort 0) 2 3, .app 0 [3, 4],
+    [.atom (.usort 0), .atom (.usort 0), .app 1 [], .app 0 [2, 4],
+      .eq (.usort 0) 2 3, .app 0 [3, 4],
       .not 7]
     [.usort 0, .usort 0, .usort 1, .bool, .bool, .bool, .bool] [5, 6, 8]
 
@@ -74,7 +75,8 @@ theorem ufPred2_shape :
   decide +kernel
 
 theorem ufPred2_const_node :
-    (encode ufPred2).map (·.nodes[4]?) = some (some (mkNodeRec .symRef .symRef 1 0 (.usort 1))) := by
+    (encode ufPred2).map (·.nodes[4]?) =
+      some (some (mkNodeRec .symRef .symRef 1 0 (.usort 1))) := by
   decide +kernel
 
 /-- `2 * x ≤ 3 * y, 3 * y < 2 * x`: literal nodes `2`, `3` at ids `2`, `3`, goal node `k ≥ 2` at
@@ -98,7 +100,8 @@ theorem liaLit_shape : shape liaLit = some ⟨3, 1, 7, [], [3], [6]⟩ := by dec
 
 theorem liaLit_nodes :
     (encode liaLit).map (fun p => (p.nodes[3]?, p.nodes[5]?)) =
-      some (some (mkNodeRec .intNeg .literal 0 1 .int), some (mkNodeRec .intPos .literal 1 0 .int)) := by
+      some (some (mkNodeRec .intNeg .literal 0 1 .int),
+        some (mkNodeRec .intPos .literal 1 0 .int)) := by
   decide +kernel
 
 /-! ## 2. Rejected goals -/
@@ -133,7 +136,8 @@ theorem rejects_int_root :
 
 /-- Integer literals have at most `maxLimbs` limbs. -/
 theorem rejects_big_literal :
-    encode (mkGoal [] [.intLit (2 ^ 1024), .atom .int, .le 2 3] [.int, .int, .bool] [4]) = none := by
+    encode (mkGoal [] [.intLit (2 ^ 1024), .atom .int, .le 2 3]
+      [.int, .int, .bool] [4]) = none := by
   decide +kernel
 
 /-! ## 3. Axiom audit -/

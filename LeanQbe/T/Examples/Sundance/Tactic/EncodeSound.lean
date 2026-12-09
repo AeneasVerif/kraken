@@ -270,8 +270,10 @@ structure EncState.Inv (st : EncState) : Prop where
   litsB : st.nLits < sizeBound
 
 theorem EncState.Inv.small {F : EncState} (hi : F.Inv) (hn : F.nU < sizeBound) : F.Small :=
-  ⟨by rw [F.size_nodes, ← hi.nNodes]; exact hi.nodesB, by rw [F.size_pool, ← hi.nPool]; exact hi.poolB,
-    by rw [F.size_lits, ← hi.nLits]; exact hi.litsB, by rw [F.size_syms, ← hi.nSyms]; exact hi.symsB,
+  ⟨by rw [F.size_nodes, ← hi.nNodes]; exact hi.nodesB,
+    by rw [F.size_pool, ← hi.nPool]; exact hi.poolB,
+    by rw [F.size_lits, ← hi.nLits]; exact hi.litsB,
+    by rw [F.size_syms, ← hi.nSyms]; exact hi.symsB,
     hn⟩
 
 /-- Sorts of the arguments `args` resolve from their pool segment. -/
@@ -320,7 +322,8 @@ theorem dag_syms_getElem? (st : EncState) (m : Nat) :
 
 theorem funs_get {F : EncState} (hF : F.Small) (hi : F.Inv) {m : Nat} {e : SymEntry}
     (he : F.syms[m]? = some e) :
-    ∃ hm : m < (dagToSig F.dag).funs.length, (dagToSig F.dag).funs.get ⟨m, hm⟩ = e.sig.toFunSig := by
+    ∃ hm : m < (dagToSig F.dag).funs.length,
+      (dagToSig F.dag).funs.get ⟨m, hm⟩ = e.sig.toFunSig := by
   have he0 := he
   rw [syms_getElem?] at he
   obtain ⟨hm, he'⟩ := List.getElem?_eq_some_iff.mp he
@@ -387,7 +390,8 @@ theorem evalSymApply_of {sig : Sig} (M : Model sig) {m : Nat} (hm : m < sig.funs
 
 theorem encModel_sym {c : Ctx} {F : EncState} (hF : F.Small) (hi : F.Inv) {m : Nat} {e : SymEntry}
     (he : F.syms[m]? = some e) :
-    ∃ (hm : m < (dagToSig F.dag).funs.length) (hG : e.sig.toFunSig = (dagToSig F.dag).funs.get ⟨m, hm⟩),
+    ∃ (hm : m < (dagToSig F.dag).funs.length)
+      (hG : e.sig.toFunSig = (dagToSig F.dag).funs.get ⟨m, hm⟩),
       (encModel c F).sym ⟨m, hm⟩ =
         castFun hG (FnSig.up e.sig.args e.sig.ret (c.srcVal e.src e.sig)) := by
   obtain ⟨hm, hG⟩ := funs_get hF hi he
@@ -455,7 +459,8 @@ theorem ev_symRef {c : Ctx} {F : EncState} (hF : F.Small) (hi : F.Inv)
     have := lt_of_getElem? he; have := hF.syms; unfold sizeBound at this; omega
   have hs : s.need ≤ F.nU := hret ▸ Nat.le_trans (FnSig.need_ret _) hneed
   have := evalDagNode_symRef_fun F.dag (encModel c F) ρ (n := mkNodeRec .symRef .symRef m 0 s)
-    (sr := e.symRec) (resSort := s.toSmt) hk (NodeOp.ofUInt16?_toUInt16 .symRef) (resolveSort_rec hF hs)
+    (sr := e.symRec) (resSort := s.toSmt) hk
+    (NodeOp.ofUInt16?_toUInt16 .symRef) (resolveSort_rec hF hs)
     rfl rfl (by simp [dag_syms_getElem?, mkNodeRec, toNat_ofNat32 hm, he])
     (by rw [hrec, hargs]; rfl) (by rw [hrec, hret]; rfl) (by rw [hrec]; rfl)
   rw [this]
@@ -480,7 +485,8 @@ theorem ev_symApp {c : Ctx} {F : EncState} (hF : F.Small) (ρ : VarEnv (encModel
   simp only [EncState.dag] at hk ⊢
   simp only [hk, mkNodeRec, NodeOp.ofUInt16?_toUInt16, toNat_ofNat32 (Srt.sid_lt hs hF.nU),
     resolveSort_mkSorts hs hF.nU,
-    toNat_ofNat32 (show off < 2 ^ 32 by omega), toNat_ofNat32 (show ids.length + 1 < 2 ^ 32 by omega),
+    toNat_ofNat32 (show off < 2 ^ 32 by omega),
+    toNat_ofNat32 (show ids.length + 1 < 2 ^ 32 by omega),
     show off + (ids.length + 1) = off + 1 + ids.length by omega, hext]
   simp only [show 1 ≤ ids.length + 1 by omega, show off + 1 + ids.length ≤ F.pool.size by omega,
     decide_true, Bool.and_self, ↓reduceIte,
@@ -581,7 +587,8 @@ theorem prefix_reverse_cons {α : Type} (x : α) (l : List α) :
   simp
 
 theorem prefix_foldl_cons {α β : Type} (f : α → β) (l : List α) (acc : List β) :
-    acc.reverse.toArray.toList <+: (l.foldl (fun acc x => f x :: acc) acc).reverse.toArray.toList := by
+    acc.reverse.toArray.toList <+:
+      (l.foldl (fun acc x => f x :: acc) acc).reverse.toArray.toList := by
   simp
 
 theorem length_foldl_cons {α β : Type} (f : α → β) (l : List α) (acc : List β) :
@@ -630,7 +637,8 @@ theorem addSym_spec {st st' : EncState} {src : SymSrc} {sig : FnSig} (hi : st.In
       ⟨prefix_reverse_cons e0 sy, List.prefix_refl _, prefix_foldl_cons _ sig.args po,
         List.prefix_refl _, rfl⟩
     refine ⟨⟨fun m e he => ?_, hin, by dsimp only; simp only [List.length_cons]; omega, h2,
-      by dsimp only; rw [length_foldl_cons]; omega, h4, hb.1, b2, hb.2, b4⟩, hle, rfl, rfl, rfl, rfl,
+      by dsimp only; rw [length_foldl_cons]; omega,
+      h4, hb.1, b2, hb.2, b4⟩, hle, rfl, rfl, rfl, rfl,
       by simp [EncState.syms], _, by simp [EncState.syms]; rfl⟩
     rw [syms_getElem?, List.reverse_cons] at he
     rcases Nat.lt_or_ge m sy.length with hm | hm
@@ -815,7 +823,8 @@ theorem Step.of {c : Ctx} {g : Goal} {L : Nat} {st st' : EncState} {k : Nat} (hs
     (hmls : st'.mls = st.mls) (hmi : st'.mi = st.mi)
     (hev : ∀ F, st'.Le F → F.Inv → F.Small → (∀ a < k, GEv c F g L a) → GEv c F g L k) :
     Step c g L st st' k :=
-  ⟨⟨hi, Nat.le_succ_of_le hs.k2, by rw [hsz, hs.size, nid_succ hs.k2], by rw [hmls, hmi]; exact hs.mls,
+  ⟨⟨hi, Nat.le_succ_of_le hs.k2, by rw [hsz, hs.size, nid_succ hs.k2],
+    by rw [hmls, hmi]; exact hs.mls,
     hle.nU.symm.trans hs.nU,
     fun f sig hf => (hs.funs f sig hf).imp fun _ hr => getElem?_of_prefix hle.syms hr⟩, hle,
     fun F hF hiF hsF hsem => ⟨prev_succ hsem.prev (hev F hF hiF hsF hsem.prev),
@@ -852,7 +861,8 @@ theorem step_un {c : Ctx} {g : Goal} {L : Nat} {st st' : EncState} {k : Nat}
 theorem step_bin {c : Ctx} {g : Goal} {L : Nat} {st st' : EncState} {k : Nat}
     (hs : StInv g L st k) {op : NodeOp} {s sa sb : Srt} {a b : Nat} (hsk : g.srts.get k = s)
     (ha : g.child k sa a = true) (hb : g.child k sb b = true)
-    (hidx : isIndexedInline2Op op = false) (h : st.push2 op (Goal.nid L a) (Goal.nid L b) s = some st')
+    (hidx : isIndexedInline2Op op = false)
+    (h : st.push2 op (Goal.nid L a) (Goal.nid L b) s = some st')
     (hval : ∀ F : EncState, evalBinaryOp (encModel c F) op ⟨sa.toSmt, sa.up (c.get a sa)⟩
       ⟨sb.toSmt, sb.up (c.get b sb)⟩ = some ⟨s.toSmt, s.up (c.get k s)⟩) :
     Step c g L st st' k := by
@@ -972,11 +982,13 @@ theorem step_mulLit {c : Ctx} {g : Goal} {L : Nat} {st st' : EncState} {k : Nat}
     refine ⟨⟨i2, Nat.le_succ_of_le hs.k2,
       by rw [hsz]; exact (congrArg (· + 1) hs.size).trans (nid_succ hs.k2), ?_,
       hu2.trans hs.nU,
-      fun f sig hf => (hs.funs f sig hf).imp fun _ hr => getElem?_of_prefix (hle1.trans l2).syms hr⟩,
+      fun f sig hf =>
+        (hs.funs f sig hf).imp fun _ hr => getElem?_of_prefix (hle1.trans l2).syms hr⟩,
       hle1.trans l2, fun F hF hiF hsF hsem => ⟨prev_succ hsem.prev (GEv.of hsk fun ρ => ?_), ?_⟩⟩
     · have := hs.mls; rw [hm2, hi2]; simp only [List.length_cons] at this
       dsimp only [st1]; omega
-    · have hk : F.nodes[Goal.nid L k]? = some (mkNodeRec .intMul .inline2 mi (Goal.nid L a) .int) := by
+    · have hk : F.nodes[Goal.nid L k]? =
+          some (mkNodeRec .intMul .inline2 mi (Goal.nid L a) .int) := by
         rw [← hs.size]; exact getElem?_of_prefix hF.nodes hnode
       rw [Ev, ev_inline2 hsF ρ hk hmi (nid_lt ha hs.k2) (hs.need (hle1.trans (l2.trans hF)) hsk) rfl
         (hsem.lits 0 z' rfl ρ) ((hsem.prev a ha).at hsa ρ), hH]

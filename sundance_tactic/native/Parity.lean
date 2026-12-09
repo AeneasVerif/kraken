@@ -27,7 +27,8 @@ open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Examples.Sundance SundanceTactic
 
 /-- `(name, expected verdict, SMT-LIB2 source)`. -/
 meta def cases : List (String × String × String) :=
-  [ ("prop", "unsat", "(set-logic QF_UF)(declare-const p Bool)(assert p)(assert (not p))(check-sat)")
+  [ ("prop", "unsat",
+      "(set-logic QF_UF)(declare-const p Bool)(assert p)(assert (not p))(check-sat)")
   , ("prop_or", "unsat", "(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)" ++
       "(assert (or p q))(assert (not p))(assert (not q))(check-sat)")
   , ("uf", "unsat", "(set-logic QF_UF)(declare-sort U 0)(declare-const a U)(declare-const b U)" ++

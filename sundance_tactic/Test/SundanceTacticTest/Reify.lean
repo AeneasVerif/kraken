@@ -203,7 +203,8 @@ run_meta do
   withLocalDeclD `f (.forallE `a α α .default) fun f => do
     let ts := (List.range 200).foldl (fun ts _ => ts.push (mkApp f ts.back!)) #[x]
     let hyps ← (List.range 200).toArray.mapM fun i => mkEq ts[i]! ts[i + 1]!
-    withLocalDeclsDND ((List.range 200).toArray.map fun i => (.mkSimple s!"h{i}", hyps[i]!)) fun hs => do
+    let decls := (List.range 200).toArray.map fun i => (.mkSimple s!"h{i}", hyps[i]!)
+    withLocalDeclsDND decls fun hs => do
       let r ← reifyHyps (← mkFreshExprMVar (mkConst ``False)).mvarId!
       let xs := #[α, x, f] ++ hs
       addDecl (.thmDecl { name := `sharing_chain_holds, levelParams := []

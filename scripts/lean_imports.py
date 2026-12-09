@@ -1009,7 +1009,7 @@ KRAKEN_ROOT_FILES: frozenset[str] = frozenset({
 BEDROCK2_FROZEN_PREFIX = "LeanQbe/Bedrock2/"
 BEDROCK2_ROOT_FILES: frozenset[str] = frozenset({"LeanQbeBedrock2.lean", "Bedrock2C.lean"})
 STANDALONE_NON_LAKE_DIRS: frozenset[str] = frozenset(
-    {"bv_decide_qbe", "native", "attest", "archive", "test"}
+    {"bv_decide_qbe", "sundance_tactic", "native", "attest", "archive", "test"}
 )
 KISSAT_X64_PFX: tuple[str, ...] = (
     "LeanQbe.T.Examples.Kissat.Build.Amd64.",
@@ -1445,7 +1445,10 @@ def scan_import_all_sites(
     rel_paths = list_lean_files(
         root,
         *present_roots,
-        excludes=("Kraken", "LeanQbe/Bedrock2", "bv_decide_qbe", "native", "archive", ".lake", ".git"),
+        excludes=(
+            "Kraken", "LeanQbe/Bedrock2", "bv_decide_qbe", "sundance_tactic",
+            "native", "archive", ".lake", ".git",
+        ),
     )
     root_str = os.fspath(root)
     work_items = [
@@ -2150,7 +2153,7 @@ def run_preflight_lean_hygiene(root: Path, base: str) -> tuple[int, list[str]]:
             changed.update(
                 ln.strip() for ln in r.stdout.splitlines()
                 if ln.strip().endswith(".lean")
-                and not ln.strip().startswith(("bv_decide_qbe/", "native/"))
+                and not ln.strip().startswith(("bv_decide_qbe/", "sundance_tactic/", "native/"))
             )
 
     changed = {
@@ -2372,7 +2375,7 @@ def run_preflight_tcb_c0_guards(root: Path, base: str) -> tuple[int, list[str]]:
     work_items: list[tuple[str, str, set[int], str | None]] = []
     touched_scopes: dict[str, object] = {}
     for rel in sorted(changed_lines_map):
-        if rel.startswith(("bv_decide_qbe/", "archive/")) or is_kraken_path(rel):
+        if rel.startswith(("bv_decide_qbe/", "sundance_tactic/", "archive/")) or is_kraken_path(rel):
             continue
         if not os.path.isfile(os.path.join(root_str, rel)):
             continue

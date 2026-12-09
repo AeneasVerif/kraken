@@ -86,3 +86,12 @@ LeanQbeTest.T.SundanceSpecTest LeanQbeTest.T.SundanceSpecTest.emptyDtTrueProb_no
 LeanQbeTest.T.SundanceSpecTest LeanQbeTest.T.SundanceSpecTest.emptyDtTrueProb_not_unsat
 LeanQbeTest.T.SundanceSpecTest LeanQbeTest.T.SundanceSpecTest.loopDtTrueProb_not_wf_and_not_unsat
 LeanQbeTest.T.SundanceSpecTest LeanQbeTest.T.SundanceSpecTest.propProb_unsat_nv
+LeanQbe.T.Examples.Sundance.Tactic.EncodeSound LeanQbe.T.Examples.Sundance.Tactic.encode_sound
+LeanQbe.T.Examples.Sundance.Tactic.Extends LeanQbe.T.Examples.Sundance.Tactic.probExtends_unsat
+LeanQbe.T.Examples.Sundance.Tactic.ExtendsDecode LeanQbe.T.Examples.Sundance.Tactic.decodeProbNat?_eq
+LeanQbe.T.Examples.Sundance.Tactic.Refute LeanQbe.T.Examples.Sundance.Tactic.sundance_refute
+LeanQbe.T.Examples.Sundance.Tactic.Refute LeanQbe.T.Examples.Sundance.Tactic.sundance_refute_sized
+LeanQbe.T.Examples.Sundance.Tactic.RefuteCheckCoreExt LeanQbe.T.Examples.Sundance.Tactic.splitIn0_eq_decodeProbBytes?
+LeanQbe.T.Examples.Sundance.Tactic.RefuteCheckCoreExt LeanQbe.T.Examples.Sundance.Tactic.probExtends_unsatDt
+LeanQbe.T.Examples.Sundance.Tactic.RefuteCheckCoreExt LeanQbe.T.Examples.Sundance.Tactic.checkCoreExt_refute
+LeanQbe.T.Examples.Sundance.Tactic.RefuteCheckCoreExt LeanQbe.T.Examples.Sundance.Tactic.checkCoreExt_refute_sized

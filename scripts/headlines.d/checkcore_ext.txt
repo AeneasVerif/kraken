@@ -19,3 +19,7 @@ LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges LeanQbe.T.Examples.Cpc.CheckC
 LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges LeanQbe.T.Examples.Cpc.CheckCore.Proofs.unsatDt_of_rawProofOkExt
 LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges LeanQbe.T.Examples.Cpc.CheckCore.Proofs.cpc_check_phase1_core_bytes_unsat
 LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges LeanQbe.T.Examples.Cpc.CheckCore.Proofs.cpc_check_sundance_core_bytes_unsatDt
+LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SundanceProcBridge LeanQbe.T.Examples.Cpc.CheckCore.Proofs.checkCoreExtSundance_callSpec
+LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SundanceProcBridge LeanQbe.T.Examples.Cpc.CheckCore.Proofs.checkCoreExtSundanceProc_consistent
+LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SundanceProcBridge LeanQbe.T.Examples.Cpc.CheckCore.Proofs.checkCoreExtSundanceProc_exists_returns
+LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SundanceProcBridge LeanQbe.T.Examples.Cpc.CheckCore.Proofs.checkCoreExt_sundance_unsatDt_sound

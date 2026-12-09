@@ -174,8 +174,8 @@ theorem propOr_checkProbNat_fewer_roots :
     checkProbNat { propOrGoal with roots := [4, 5] } propOrSized.len propOrSized.n = false := by
   decide +kernel
 
-/-- Pool word `5` is not a node id, so the fast path fails; the per-node check accepts, since the only
-pooled node reads `pool[1] = 0`. -/
+/-- Pool word `5` is not a node id, so the fast path fails; the per-node check accepts, since the
+only pooled node reads `pool[1] = 0`. -/
 theorem nodesOkB_fallback : nodesOkB #[5, 0] 0 1 [⟨1, 1, 0, .pooled, 0⟩] = true := by decide +kernel
 
 theorem nodesOkB_rejects : nodesOkB #[5, 0] 0 1 [⟨0, 1, 0, .pooled, 0⟩] = false := by decide +kernel

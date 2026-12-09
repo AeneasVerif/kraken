@@ -12,9 +12,9 @@ public meta import Lean
 # End-to-end tests for `by sundance` (`SundanceTacticTest/Tactic.lean`)
 
 Positive goals per theory (Prop, LIA, UF), one per checker realization (`sundance.checker`),
-and negative ones (satisfiable, outside the solver's theories). `#assert_sundance_axioms` checks that a theorem
-depends only on `propext`, `Classical.choice`, `Quot.sound` and one checker observation axiom
-minted by `runExec`.
+and negative ones (satisfiable, outside the solver's theories). `#assert_sundance_axioms` checks
+that a theorem depends only on `propext`, `Classical.choice`, `Quot.sound` and one checker
+observation axiom minted by `runExec`.
 -/
 
 set_option autoImplicit false

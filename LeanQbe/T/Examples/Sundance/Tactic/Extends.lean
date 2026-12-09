@@ -143,7 +143,8 @@ theorem poolIdsLtB_of_all {pool : Array UInt32} {bound : Nat}
     ∀ {off k : Nat}, off + k ≤ pool.size → poolIdsLtB pool bound off k = true
   | _, 0, _ => rfl
   | off, k + 1, h => by
-    simp only [poolIdsLtB, Bool.and_eq_true, Array.getElem?_eq_getElem (show off < pool.size by omega)]
+    simp only [poolIdsLtB, Bool.and_eq_true,
+      Array.getElem?_eq_getElem (show off < pool.size by omega)]
     exact ⟨decide_eq_true (hall _ (Array.getElem_mem_toList _)),
       poolIdsLtB_of_all hall (by omega)⟩
 
