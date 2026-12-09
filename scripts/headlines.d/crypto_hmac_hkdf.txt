@@ -66,3 +66,9 @@ LeanQbeTest.T.CryptoHmacHkdfTest.Arm64Cert LeanQbeTest.T.CryptoHmacHkdfTest.Arm6
 LeanQbeTest.T.CryptoHmacHkdfTest.Arm64Cert LeanQbeTest.T.CryptoHmacHkdfTest.Arm64Cert.hmacHkdfArm64Real_image
 LeanQbeTest.T.CryptoHmacHkdfTest.Arm64Cert LeanQbeTest.T.CryptoHmacHkdfTest.Arm64Cert.hmacHkdfArm64Real_arch
 LeanQbeTest.T.CryptoHmacHkdfTest.Arm64Cert LeanQbeTest.T.CryptoHmacHkdfTest.Arm64Cert.hmacHkdfArm64Real_exports
+LeanQbe.T.Amd64.Examples.NativeHmacHkdf LeanQbe.T.Amd64.Examples.NativeHmacHkdf.sha256Hash_x64_spec
+LeanQbe.T.Amd64.Examples.NativeHmacHkdf LeanQbe.T.Amd64.Examples.NativeHmacHkdf.hmacSha256_x64_spec
+LeanQbe.T.Amd64.Examples.NativeHmacHkdf LeanQbe.T.Amd64.Examples.NativeHmacHkdf.hmacSha256Verify_x64_spec
+LeanQbe.T.Amd64.Examples.NativeHmacHkdf LeanQbe.T.Amd64.Examples.NativeHmacHkdf.hkdfExtract_x64_spec
+LeanQbe.T.Amd64.Examples.NativeHmacHkdf LeanQbe.T.Amd64.Examples.NativeHmacHkdf.hkdfExpand_x64_spec
+LeanQbe.T.Amd64.Examples.NativeHmacHkdf LeanQbe.T.Amd64.Examples.NativeHmacHkdf.sha256Hash_x64_exists_returns

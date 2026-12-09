@@ -96,3 +96,8 @@ LeanQbe.T.FastInterp.SuperOpLemmas LeanQbe.T.FastInterp.verifySuperWords_chain_s
 LeanQbe.T.FastInterp.Pack64StdKernel LeanQbe.T.FastInterp.checkStdKernelWord_addMul
 LeanQbe.T.FastInterp.IndirectScanKernel LeanQbe.T.FastInterp.checkIndWatchCountAt_spec
 LeanQbe.T.FastInterp.IndirectScanKernel LeanQbe.T.FastInterp.checkIndWatchSkipAt_spec
+# Verified CISC address-mode folding and dead narrow-store truncation elimination (FuseAmode, 0 @[extern], <= std3).
+LeanQbe.T.FastInterp.FuseAmodeLemmas LeanQbe.T.FastInterp.fuseAmode_wf
+LeanQbe.T.FastInterp.FuseAmodeLemmas LeanQbe.T.FastInterp.fuseAmode_closed
+LeanQbe.T.FastInterp.FuseAmodeLemmas LeanQbe.T.FastInterp.fuseAmode_fn_spec
+LeanQbe.T.FastInterp.FuseAmodeLemmas LeanQbe.T.FastInterp.fuseAmode_sound

@@ -1,0 +1,37 @@
+# One per line: <module to import> <fully qualified constant>.
+# Generic Cec/Netlist reactive semantics, Verilog elaboration bridge, kernel BijectiveRMap 11548,
+# and verified Layer-4 native x86-64 checkers (ShardCoverNative, MulCutNative, ElabAigNative, <= std3).
+LeanQbe.T.Examples.Cec.Netlist.ReactiveSemantics LeanQbe.T.Examples.Cec.Netlist.elabReactiveRound_exists
+LeanQbe.T.Examples.Cec.Netlist.ReactiveSemantics LeanQbe.T.Examples.Cec.Netlist.elabReactiveRound_unique_allDriven
+LeanQbe.T.Examples.Cec.Netlist.ReactiveSemantics LeanQbe.T.Examples.Cec.Netlist.elabDomainReactiveRound_unique_allDriven
+LeanQbe.T.Examples.Cec.Netlist.ReactiveSemantics LeanQbe.T.Examples.Cec.Netlist.lowerElabToAig_reactive_sound
+LeanQbe.T.Examples.Cec.Netlist.ReactiveSemantics LeanQbe.T.Examples.Cec.Netlist.lowerNetlistDomains_reactive_sound
+LeanQbe.T.Examples.Cec.Netlist.ReactiveSemantics LeanQbe.T.Examples.Cec.Netlist.rawNetlistReactiveRound_dff_unique
+LeanQbe.T.Examples.Cec.Netlist.ReactiveElabSound LeanQbe.T.Examples.Cec.Netlist.substCombExprPins_eval
+LeanQbe.T.Examples.Cec.Netlist.ReactiveElabSound LeanQbe.T.Examples.Cec.Netlist.elabReactiveRound_implies_rawReactiveRound
+LeanQbe.T.Examples.Cec.Netlist.ReactiveElabSound LeanQbe.T.Examples.Cec.Netlist.elabDomainReactiveRound_implies_rawReactiveRound
+LeanQbe.T.Examples.Cec.Netlist.ReactiveElabSound LeanQbe.T.Examples.Cec.Netlist.lowerNetlist_rawReactive_sound
+LeanQbe.T.Examples.Cec.Netlist.ReactiveElabSound LeanQbe.T.Examples.Cec.Netlist.checkElabMatchesRaw_sound
+LeanQbe.T.Examples.Cec.Netlist.ReactiveElabSound LeanQbe.T.Examples.Cec.Netlist.demo_parsed_verilog_rawReactive_sound
+LeanQbe.T.Examples.Cec.Netlist.RMapBijectivity LeanQbe.T.Examples.Cec.Netlist.RMapBijectivity.fin_surjective_of_injective
+LeanQbe.T.Examples.Cec.Netlist.RMapBijectivity LeanQbe.T.Examples.Cec.Netlist.RMapBijectivity.PackedPerm16k.checkPermBijective_sound
+LeanQbe.T.Examples.Cec.Netlist.RMapBijectivity LeanQbe.T.Examples.Cec.Netlist.RMapBijectivity.PackedPerm16k.bijectiveRMap_of_checkedPerm_exists
+LeanQbe.T.Examples.Cec.Netlist.RMapBijectivity LeanQbe.T.Examples.Cec.Netlist.RMapBijectivity.bench_11548_checked
+LeanQbe.T.Examples.Cec.Netlist.RMapBijectivity LeanQbe.T.Examples.Cec.Netlist.RMapBijectivity.bench_11548_bijective_exists
+LeanQbe.T.Examples.Cec.ShardCoverNative.Cert LeanQbe.T.Examples.Cec.ShardCoverNative.trimWitness_callSpec
+LeanQbe.T.Examples.Cec.ShardCoverNative.Cert LeanQbe.T.Examples.Cec.ShardCoverNative.trimWitnessOk_of_post
+LeanQbe.T.Examples.Cec.ShardCoverNative.Cert LeanQbe.T.Examples.Cec.ShardCoverNative.maskCover_callSpec
+LeanQbe.T.Examples.Cec.ShardCoverNative.Cert LeanQbe.T.Examples.Cec.ShardCoverNative.maskCoverOk_of_post
+LeanQbe.T.Amd64.Examples.NativeShardCover LeanQbe.T.Amd64.Examples.NativeShardCover.trimWitness_x64_spec
+LeanQbe.T.Amd64.Examples.NativeShardCover LeanQbe.T.Amd64.Examples.NativeShardCover.maskCover_x64_spec
+LeanQbe.T.Amd64.Examples.NativeShardCover LeanQbe.T.Amd64.Examples.NativeShardCover.trimWitness_x64_exists_returns
+LeanQbe.T.Amd64.Examples.NativeShardCover LeanQbe.T.Amd64.Examples.NativeShardCover.maskCover_x64_exists_returns
+LeanQbe.T.Examples.Cec.MulCutNative.Cert LeanQbe.T.Examples.Cec.MulCutNative.mulCut_callSpec
+LeanQbe.T.Examples.Cec.MulCutNative.Cert LeanQbe.T.Examples.Cec.MulCutNative.evalLit_eq_of_mulCutPost
+LeanQbe.T.Amd64.Examples.NativeMulCut LeanQbe.T.Amd64.Examples.NativeMulCut.mulCut_x64_spec
+LeanQbe.T.Amd64.Examples.NativeMulCut LeanQbe.T.Amd64.Examples.NativeMulCut.mulCut_x64_exists_returns
+LeanQbe.T.Examples.Cec.ElabAigNative.Cert LeanQbe.T.Examples.Cec.ElabAigNative.elabAig_callSpec
+LeanQbe.T.Examples.Cec.ElabAigNative.Cert LeanQbe.T.Examples.Cec.ElabAigNative.elabAigCheckProc_returns_check
+LeanQbe.T.Examples.Cec.ElabAigNative.Emit LeanQbe.T.Examples.Cec.ElabAigNative.emitElabAigWitness_matches
+LeanQbe.T.Amd64.Examples.NativeElabAig LeanQbe.T.Amd64.Examples.NativeElabAig.elabAig_x64_spec
+LeanQbe.T.Amd64.Examples.NativeElabAig LeanQbe.T.Amd64.Examples.NativeElabAig.elabAig_x64_exists_returns
