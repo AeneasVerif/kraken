@@ -664,6 +664,7 @@ public import LeanQbe.T.Examples.Cec.Netlist.ClockTraceProofs
 public import LeanQbe.T.Examples.Cec.Netlist.Hier
 public import LeanQbe.T.Examples.Cec.Netlist.HierCore
 public import LeanQbe.T.Examples.Cec.Netlist.Lower
+public import LeanQbe.T.Examples.Cec.Netlist.NativeWitnessEmit
 public import LeanQbe.T.Examples.Cec.Netlist.Parser
 public import LeanQbe.T.Examples.Cec.Netlist.RMapBijectivity
 public import LeanQbe.T.Examples.Cec.Netlist.RMapBuilder
