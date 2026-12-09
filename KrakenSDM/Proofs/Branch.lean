@@ -84,7 +84,7 @@ structure BranchStep [Labels] (i : Instr) (e : Enc) (s : MachineData) (p : Std.R
 /-- `MatchesSDM` from a branch step at every setting. Soundness uses `SoundFor`'s user-space
 condition for the spec's canonicality check (GAP-1). -/
 theorem matches_of_branch (i : Instr)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → BranchStep i e s p σ)
     (hi : i.addr64 = true := by addr64_tac) : MatchesSDM i := by
   refine MatchesSDM.ofBase (fun _ p choice e he s σ post hs hk => ?_) (fun _ _ p choice e he s σ post hs hspec => ?_)
@@ -125,7 +125,7 @@ abbrev MemBranchStep [Labels] := MemBranchStepG Sdm.runAt
 abbrev MemBranchStepA [Labels] := MemBranchStepG Sdm.runAtA
 
 theorem matches_of_mem_branchG (run : Enc → BitVec 64 → St → Outcome (Unit × St)) (i : Instr)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → MemBranchStepG run i e s p σ)
     (hrun : ∀ [Labels], RunsAs run i) : MatchesSDM i := by
   refine MatchesSDM.ofBase (fun _ p choice e he s σ post hs hk => ?_) (fun _ _ p choice e he s σ post hs hspec => ?_)
@@ -151,13 +151,13 @@ theorem matches_of_mem_branchG (run : Enc → BitVec 64 → St → Outcome (Unit
       · exact absurd hspec (hf hQb _)
 
 theorem matches_of_mem_branch (i : Instr)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → MemBranchStep i e s p σ)
     (hi : i.addr64 = true := by addr64_tac) : MatchesSDM i :=
   matches_of_mem_branchG Sdm.runAt i h fun p choice e he σ hσ hp hrip => Sdm.run_eq i choice _ e he p σ hσ hp hrip hi
 
 theorem matches_of_mem_branchA (i : Instr)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → MemBranchStepA i e s p σ)
     (hi : i.legacy = true := by addr64_tac) : MatchesSDM i :=
   matches_of_mem_branchG Sdm.runAtA i h fun p choice e he σ hσ hp hrip => Sdm.run_eqA i choice _ e he p σ hσ hp hrip hi
@@ -222,7 +222,7 @@ theorem jmpRelForm_run (σ : St) (h : Inv σ) (d : Decode) (size n : Int) (ip : 
 and `E9 cd` (`E8 cd`), with `rel` the value of the operand. -/
 theorem encode_branch_rel (call : Bool) (i : Instr) (c : ConstExpr) (choice : Nat) (val : Val) (e : Enc)
     (hi : rows i val = branchRows val call (.rel c)) (he : encode i choice val = some e) :
-    ∃ rel, val c = some rel ∧
+    ∃ rel, val c = rel ∧
       ((call = false ∧ fitsSigned 8 rel.toInt ∧ e.form = .JMP_RELBRb_1 ∧ e.ipOffset = 1 ∧
           e.bytes = 0xEB :: leBytes 1 (rel.toInt % 256).toNat) ∨
        (fitsSigned 32 rel.toInt ∧ e.form = (if call then .CALL_NEAR_RELBRd else .JMP_RELBRd) ∧ e.ipOffset = 1 ∧
@@ -230,32 +230,30 @@ theorem encode_branch_rel (call : Bool) (i : Instr) (c : ConstExpr) (choice : Na
   obtain ⟨r, hr, wide, hm⟩ := mem_encodings (mem_of_encode he)
   rw [hi] at hr
   simp only [branchRows] at hr
-  cases hv : val c with
-  | none => simp [hv] at hr
-  | some rel =>
-    simp only [hv] at hr
-    refine ⟨rel, rfl, ?_⟩
-    simp only [List.mem_append] at hr
-    rcases hr with hr | hr
-    · split at hr
-      · rename_i hc
-        simp only [List.mem_singleton] at hr
-        subst hr
-        simp only [Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at hc
-        simp [Row.encode, row0, formRow, FormName.opcodeBytes, FormName.digits, FormEncoding.sizeFor,
-          form_encoding, escOf, Place.apply, Fields.finish, Fields.rex?, List.foldlM] at hm
-        subst hm
-        exact Or.inl ⟨hc.1, hc.2, rfl, rfl, rfl⟩
-      · simp at hr
-    · split at hr
-      · rename_i hc
-        simp only [List.mem_singleton] at hr
-        subst hr
-        cases call <;>
-        simp [Row.encode, row0, formRow, FormName.opcodeBytes, FormName.digits, FormEncoding.sizeFor,
-          form_encoding, escOf, Place.apply, Fields.finish, Fields.rex?, List.foldlM] at hm <;>
-        subst hm <;> exact Or.inr ⟨hc, rfl, rfl, rfl⟩
-      · simp at hr
+  generalize hv : val c = rel
+  simp only [hv] at hr
+  refine ⟨rel, rfl, ?_⟩
+  simp only [List.mem_append] at hr
+  rcases hr with hr | hr
+  · split at hr
+    · rename_i hc
+      simp only [List.mem_singleton] at hr
+      subst hr
+      simp only [Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at hc
+      simp [Row.encode, row0, formRow, FormName.opcodeBytes, FormName.digits, FormEncoding.sizeFor,
+        form_encoding, escOf, Place.apply, Fields.finish, Fields.rex?, List.foldlM] at hm
+      subst hm
+      exact Or.inl ⟨hc.1, hc.2, rfl, rfl, rfl⟩
+    · simp at hr
+  · split at hr
+    · rename_i hc
+      simp only [List.mem_singleton] at hr
+      subst hr
+      cases call <;>
+      simp [Row.encode, row0, formRow, FormName.opcodeBytes, FormName.digits, FormEncoding.sizeFor,
+        form_encoding, escOf, Place.apply, Fields.finish, Fields.rex?, List.foldlM] at hm <;>
+      subst hm <;> exact Or.inr ⟨hc, rfl, rfl, rfl⟩
+    · simp at hr
 
 
 /-- The spec's step for a `jmp rel` encoding whose displacement `x`, fetched at offset `k`,
@@ -284,19 +282,19 @@ theorem jmp_run_of (e : Enc) (p : Std.Rco Int64) (σ : St) (a : Int64) (hinv : I
 
 /-- Kraken's `jmp` to a relative target: the constant's value from the end of the instruction. -/
 theorem interp_jmp_rel [Labels] (w : Width) (c : ConstExpr) (st : MachineData) (p : Std.Rco Int64)
-    {v : Int64} (hv : c.value p = some v) (post : MachineState → Prop) :
+    {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.regular .W64 w (.jmp (.rel c))) st p).All post ↔
       post ⟨st, p.upper + v⟩ := by
-  rw [← interp!_of_value hv]
+  rw [← hv]
   simp only [Kraken.run, Instr.interp, Operation.interp, RelRegOrMem.interp, Effects.All]
   simp [Effects.All]
 
 /-- `jmp rel`'s step in the spec, for any encoding: a jump to `p.upper + v`, `v` the operand's
 value, or #GP if that is not canonical. -/
 theorem jmp_rel_step [Labels] (w : Width) (c : ConstExpr) (p : Std.Rco Int64) (choice : Nat) (e : Enc)
-    (he : encode (.regular .W64 w (.jmp (.rel c))) choice (·.value p) = some e) (s : MachineData) (σ : St)
+    (he : encode (.regular .W64 w (.jmp (.rel c))) choice (·.interp! p) = some e) (s : MachineData) (σ : St)
     (hs : Setting e s p σ) :
-    ∃ v b, c.value p = some v ∧ (Low (p.upper + v).toBitVec → b = true) ∧
+    ∃ v b, c.interp! p = v ∧ (Low (p.upper + v).toBitVec → b = true) ∧
       Sdm.runAt e p.lower.toBitVec σ = if b then .ok ((), jccTaken σ p (p.upper + v)) else .exc 13 := by
   obtain ⟨hinv, hrel, hplaced⟩ := id hs
   obtain ⟨rel, hv, hcase⟩ := encode_branch_rel false _ c choice _ e rfl he
@@ -346,26 +344,24 @@ theorem branch_rel_placeable (call : Bool) (i : Instr) (c : ConstExpr)
     (hok : ∀ val, (i.inScope && i.isEncodable val) = true → (RelRegOrMem.rel c).ok val = true) : Placeable i := by
   refine ⟨5, ?_⟩
   intro _ lower hp
-  generalize hv : (fun c : ConstExpr => c.value ⟨lower, lower + Int64.ofNat 5⟩) = val at hp ⊢
+  generalize hv : (fun c : ConstExpr => c.interp! ⟨lower, lower + Int64.ofNat 5⟩) = val at hp ⊢
   have hp := hok val hp
   simp only [RelRegOrMem.ok] at hp
-  cases hr : val c with
-  | none => simp [hr] at hp
-  | some rel =>
-    simp only [hr] at hp
-    let r : Row := row0 (if call then .CALL_NEAR_RELBRd else .JMP_RELBRd) [.imm (leBytes 4 (rel.toInt % 2 ^ 32).toNat)]
-    have hrow : r ∈ rows i val := by
-      simp [hrows, branchRows, hr, hp, r]
-    obtain ⟨e, he, he', hlen⟩ :
-        ∃ e, r.encode val false = some e ∧ r.encode val true = some e ∧ e.bytes.length = 5 := by
-      cases call <;>
-        exact ⟨_, rfl, rfl, by simp [r, leBytes, row0, formRow, FormName.opcodeBytes, FormName.digits,
-          FormEncoding.sizeFor, form_encoding, escOf]⟩
-    have hmem : e ∈ encodings i val := by
-      simp only [encodings, List.mem_flatMap]
-      exact ⟨r, hrow, by simp [Row.encodings, he, he']⟩
-    obtain ⟨c, hc⟩ := encode_of_mem hmem
-    exact ⟨c, e, hc, hlen⟩
+  generalize hr : val c = rel
+  simp only [hr] at hp
+  let r : Row := row0 (if call then .CALL_NEAR_RELBRd else .JMP_RELBRd) [.imm (leBytes 4 (rel.toInt % 2 ^ 32).toNat)]
+  have hrow : r ∈ rows i val := by
+    simp [hrows, branchRows, hr, hp, r]
+  obtain ⟨e, he, he', hlen⟩ :
+      ∃ e, r.encode val false = some e ∧ r.encode val true = some e ∧ e.bytes.length = 5 := by
+    cases call <;>
+      exact ⟨_, rfl, rfl, by simp [r, leBytes, row0, formRow, FormName.opcodeBytes, FormName.digits,
+        FormEncoding.sizeFor, form_encoding, escOf]⟩
+  have hmem : e ∈ encodings i val := by
+    simp only [encodings, List.mem_flatMap]
+    exact ⟨r, hrow, by simp [Row.encodings, he, he']⟩
+  obtain ⟨c, hc⟩ := encode_of_mem hmem
+  exact ⟨c, e, hc, hlen⟩
 
 theorem jmp_rel_placeable (w : Width) (c : ConstExpr) : Placeable (.regular .W64 w (.jmp (.rel c))) :=
   branch_rel_placeable false _ c (fun _ => rfl) fun val h => by
@@ -494,11 +490,11 @@ theorem call_run_of (e : Enc) (p : Std.Rco Int64) (σ : St) (a : Int64) (hinv : 
 
 /-- Kraken's `call` to a relative target: the store of the return address below `rsp` must succeed. -/
 theorem interp_call_rel [Labels] (w : Width) (c : ConstExpr) (st : MachineData) (p : Std.Rco Int64)
-    {v : Int64} (hv : c.value p = some v) (post : MachineState → Prop) :
+    {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.regular .W64 w (.call (.rel c))) st p).All post ↔
       (∃ j, Mem.loadInt st.dmem (st.regs.get64 .rsp - BitVec.ofNat 64 8) 8 = some j) ∧
         post (pushK .W64 p.upper.toBitVec st (p.upper + v)) := by
-  rw [← interp!_of_value hv]
+  rw [← hv]
   simp only [Kraken.run, Instr.interp, Operation.interp, RelRegOrMem.interp, Effects.All]
   simp only [Int64.ofBitVec_toBitVec]
   exact push_store_all .W64 p.upper.toBitVec st (p.upper + c.interp! p) post
@@ -673,7 +669,7 @@ theorem ret_matches (w : Width) : MatchesSDM (.regular .W64 w .ret) :=
         simp only [retPost, popStart, resetStep, update_fin, Reg64s.get64_set64, hrel.gpr]
 
 theorem ret_placeable (w : Width) : Placeable (.regular .W64 w .ret) :=
-  placeable_of_fixed _ literals fun _ _ => rfl
+  placeable_of_noMem _ [row64 .W64 .RET_NEAR []] (fun _ => rfl) (by rows_noMem)
 
 -- `jmp` and `call` through a register
 
@@ -837,10 +833,10 @@ theorem call_reg_matches (w : Width) (d : Reg64) : MatchesSDM (.regular .W64 w (
     exact ⟨hdet hbt j hj, hinv.congr rfl rfl, rfl, { hr.2 with pc := by simp [hg, pushK, callPost] }⟩
 
 theorem jmp_reg_placeable (w : Width) (d : Reg64) : Placeable (.regular .W64 w (.jmp (.reg (.low d .W64)))) :=
-  placeable_of_fixed _ literals fun _ _ => rfl
+  placeable_of_noMem _ (branchRows literals false (.reg (.low d .W64))) (fun _ => rfl) (by rows_noMem [branchRows])
 
 theorem call_reg_placeable (w : Width) (d : Reg64) : Placeable (.regular .W64 w (.call (.reg (.low d .W64)))) :=
-  placeable_of_fixed _ literals fun _ _ => rfl
+  placeable_of_noMem _ (branchRows literals true (.reg (.low d .W64))) (fun _ => rfl) (by rows_noMem [branchRows])
 
 -- `jmp` and `call` through memory
 
@@ -955,7 +951,7 @@ theorem callMemTail_run (σ : St) (h : Inv σ) (hlow : ∀ a, a ∈ σ.mem → L
 
 /-- Kraken's `jmp m` at address size `aw`: the load of the target must succeed. -/
 theorem interp_jmp_m [Labels] (aw : Width) (w : Width) (m : AddrExpr) (st : MachineData) (p : Std.Rco Int64)
-    (d : Int64) (hd : m.disp.value p = some d) (post : MachineState → Prop) :
+    (d : Int64) (hd : m.disp.interp! p = d) (post : MachineState → Prop) :
     (Kraken.run (.regular aw w (.jmp (.mem m))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) 8 = some i ∧
       post ⟨st, .ofBitVec (BitVec.ofInt 64 i)⟩ := by
@@ -969,7 +965,7 @@ theorem interp_jmp_m [Labels] (aw : Width) (w : Width) (m : AddrExpr) (st : Mach
 /-- Kraken's `call m` at address size `aw`: the load of the target must succeed, then the store
 below `rsp`. -/
 theorem interp_call_m [Labels] (aw : Width) (w : Width) (m : AddrExpr) (st : MachineData) (p : Std.Rco Int64)
-    (d : Int64) (hd : m.disp.value p = some d) (post : MachineState → Prop) :
+    (d : Int64) (hd : m.disp.interp! p = d) (post : MachineState → Prop) :
     (Kraken.run (.regular aw w (.call (.mem m))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) 8 = some i ∧
       (∃ j, Mem.loadInt st.dmem (st.regs.get64 .rsp - BitVec.ofNat 64 8) 8 = some j) ∧

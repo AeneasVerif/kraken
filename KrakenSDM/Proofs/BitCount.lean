@@ -198,7 +198,7 @@ theorem interp_cnt_rr [Labels] (c : Cnt) (w : Width) (d r : Reg64) (st : Machine
   cases c <;> rfl
 
 theorem interp_cnt_rm [Labels] (c : Cnt) (aw w : Width) (d : Reg64) (m : AddrExpr) (st : MachineData)
-    (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.regular aw w (c.op (.low d w) (.mem m))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes = some i ∧
       ∀ f, post (cntK c w d (BitVec.ofInt w.bits i) st p.upper f) := by

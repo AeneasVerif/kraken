@@ -1,7 +1,6 @@
 module
 
 public import KrakenSDM.Proofs.Add
-public import KrakenSDM.Proofs.Value
 
 /-!
 # Memory operands (layer L2)
@@ -501,7 +500,7 @@ def usesRsp (m : AddrExpr) : Bool := decide (m.base = some (.reg .rsp))
 /-- `ea_memN` for any context `ctx` with the REX bits `b` and `x` (`MemCtx`), at address size `aw`. -/
 theorem ea_memNG (σ : St) (h : Inv σ) (e : Enc) (p : Std.Rco Int64) (hp : Placed e p σ)
     (hrip : σ.rip = p.lower.toBitVec) (val : Val) (wide : Bool) (n : Nat) (m : AddrExpr) (d : Int64)
-    (hd : val m.disp = some d) (md rm b x : Nat) (tail : List UInt8)
+    (hd : val m.disp = d) (md rm b x : Nat) (tail : List UInt8)
     (hm : memFieldsN val wide n m = some (md, rm, b, x, tail)) (ctx : Instruction_Context) (aw : Width)
     (haw : AddrW aw) (hc : MemCtx ctx b x)
     (pre rest : List UInt8) (hbytes : e.bytes = pre ++ tail ++ rest) (h15 : e.bytes.length ≤ 15) :
@@ -572,7 +571,7 @@ theorem ea_memNG (σ : St) (h : Inv σ) (e : Enc) (p : Std.Rco Int64) (hp : Plac
 
 theorem ea_memN (σ : St) (h : Inv σ) (e : Enc) (p : Std.Rco Int64) (hp : Placed e p σ)
     (hrip : σ.rip = p.lower.toBitVec) (val : Val) (wide : Bool) (n : Nat) (m : AddrExpr) (d : Int64)
-    (hd : val m.disp = some d) (md rm b x : Nat) (tail : List UInt8)
+    (hd : val m.disp = d) (md rm b x : Nat) (tail : List UInt8)
     (hm : memFieldsN val wide n m = some (md, rm, b, x, tail)) (hB : e.fields.rexB = b) (hX : e.fields.rexX = x)
     (pre rest : List UInt8) (hbytes : e.bytes = pre ++ tail ++ rest) (h15 : e.bytes.length ≤ 15) :
     EAIsN σ n (e.decode p.lower.toBitVec σ.ds).context md rm (p.lower.toBitVec + BitVec.ofNat 64 pre.length)
@@ -586,7 +585,7 @@ theorem ea_memN (σ : St) (h : Inv σ) (e : Enc) (p : Std.Rco Int64) (hp : Place
 
 theorem ea_mem (σ : St) (h : Inv σ) (e : Enc) (p : Std.Rco Int64) (hp : Placed e p σ)
     (hrip : σ.rip = p.lower.toBitVec) (val : Val) (wide : Bool) (m : AddrExpr) (d : Int64)
-    (hd : val m.disp = some d) (md rm b x : Nat) (tail : List UInt8)
+    (hd : val m.disp = d) (md rm b x : Nat) (tail : List UInt8)
     (hm : memFields val wide m = some (md, rm, b, x, tail)) (hB : e.fields.rexB = b) (hX : e.fields.rexX = x)
     (pre rest : List UInt8) (hbytes : e.bytes = pre ++ tail ++ rest) (h15 : e.bytes.length ≤ 15) :
     EAIs σ (e.decode p.lower.toBitVec σ.ds).context md rm (p.lower.toBitVec + BitVec.ofNat 64 pre.length)
@@ -601,16 +600,11 @@ theorem ea_mem_atN (σ : St) (h : Inv σ) (e : Enc) (p : Std.Rco Int64) (hp : Pl
     (hrel : Rel ⟨s₀, p.lower⟩ σ) (val : Val) (wide : Bool) (n : Nat) (m : AddrExpr) (md rm b x : Nat) (tail : List UInt8)
     (hm : memFieldsN val wide n m = some (md, rm, b, x, tail)) (hB : e.fields.rexB = b) (hX : e.fields.rexX = x)
     (pre rest : List UInt8) (hbytes : e.bytes = pre ++ tail ++ rest) (h15 : e.bytes.length ≤ 15) :
-    ∃ d, val m.disp = some d ∧
+    ∃ d, val m.disp = d ∧
       EAIsN (resetStep σ) n (e.decode p.lower.toBitVec σ.ds).context md rm (p.lower.toBitVec + BitVec.ofNat 64 pre.length)
         (p.lower.toBitVec + BitVec.ofNat 64 (pre.length + tail.length)) p.upper.toBitVec
         (memAddr s₀.regs.get64 p.upper.toBitVec m d) (usesRsp m) := by
-  obtain ⟨d, hd⟩ : ∃ d, val m.disp = some d := by
-    obtain ⟨base, idx, disp⟩ := m
-    simp only [memFieldsN] at hm
-    cases hv : val disp
-    · simp [hv] at hm
-    · exact ⟨_, rfl⟩
+  obtain ⟨d, hd⟩ : ∃ d, val m.disp = d := ⟨_, rfl⟩
   refine ⟨d, hd, ?_⟩
   have hg : (fun r : Reg64 => (resetStep σ).gpr r.fin) = s₀.regs.get64 := funext hrel.gpr
   have := ea_memN (resetStep σ) (Inv_resetStep σ h) e p ⟨hp.1, hp.2, hp.3⟩ hrel.pc val wide n m d hd md rm b x tail hm hB hX
@@ -623,7 +617,7 @@ theorem ea_mem_at (σ : St) (h : Inv σ) (e : Enc) (p : Std.Rco Int64) (hp : Pla
     (hrel : Rel ⟨s₀, p.lower⟩ σ) (val : Val) (wide : Bool) (m : AddrExpr) (md rm b x : Nat) (tail : List UInt8)
     (hm : memFields val wide m = some (md, rm, b, x, tail)) (hB : e.fields.rexB = b) (hX : e.fields.rexX = x)
     (pre rest : List UInt8) (hbytes : e.bytes = pre ++ tail ++ rest) (h15 : e.bytes.length ≤ 15) :
-    ∃ d, val m.disp = some d ∧
+    ∃ d, val m.disp = d ∧
       EAIs (resetStep σ) (e.decode p.lower.toBitVec σ.ds).context md rm (p.lower.toBitVec + BitVec.ofNat 64 pre.length)
         (p.lower.toBitVec + BitVec.ofNat 64 (pre.length + tail.length)) p.upper.toBitVec
         (memAddr s₀.regs.get64 p.upper.toBitVec m d) (usesRsp m) := by
@@ -632,11 +626,11 @@ theorem ea_mem_at (σ : St) (h : Inv σ) (e : Enc) (p : Std.Rco Int64) (hp : Pla
 
 /-- Kraken's address for memory operand `m` is `memAddr`, where its displacement has a value. -/
 theorem interp_addr [Labels] {m : AddrExpr} {regs : Reg64s} {p : Std.Rco Int64} {d : Int64}
-    (hd : m.disp.value p = some d) :
+    (hd : m.disp.interp! p = d) :
     @AddrExpr.interp _ ⟨.W64⟩ m regs p = memAddr regs.get64 p.upper.toBitVec m d := by
   have hs : ∀ x : BitVec 64, (@BitVec.toAddressSize ⟨.W64⟩ x).signed = x.toInt := fun x => by
     simp [BitVec.toAddressSize, BitVec.take, BitVec.signed, Width.bits]
-  simp only [AddrExpr.interp, interp!_of_value hd]
+  simp only [AddrExpr.interp, hd]
   simp only [hs, Width.bits, memAddr, BitVec.ofInt_add]
   congr 1
   · congr 1
@@ -653,13 +647,13 @@ theorem ofInt_toInt_setWidth (n : Nat) (hn : n ≤ 64) (x : BitVec 64) : BitVec.
 
 /-- `interp_addr` at address size `aw`: Kraken's address is `memAddr` truncated to `aw` bits. -/
 theorem interp_addrA [Labels] {aw : Width} {m : AddrExpr} {regs : Reg64s} {p : Std.Rco Int64} {d : Int64}
-    (hd : m.disp.value p = some d) :
+    (hd : m.disp.interp! p = d) :
     @AddrExpr.interp _ ⟨aw⟩ m regs p = (memAddr regs.get64 p.upper.toBitVec m d).setWidth aw.bits := by
   have hle : aw.bits ≤ 64 := by cases aw <;> decide
   have hs : ∀ x : BitVec 64, BitVec.ofInt aw.bits (@BitVec.toAddressSize ⟨aw⟩ x).signed = x.setWidth aw.bits := fun x => by
     simp only [BitVec.toAddressSize, BitVec.take, BitVec.signed, BitVec.ofInt_toInt]
     ext i hi; simp
-  simp only [AddrExpr.interp, interp!_of_value hd]
+  simp only [AddrExpr.interp, hd]
   simp only [memAddr, BitVec.ofInt_add, BitVec.setWidth_add _ _ hle]
   congr 1
   · congr 1
@@ -688,16 +682,11 @@ theorem ea_mem_atNG (σ : St) (h : Inv σ) (e : Enc) (p : Std.Rco Int64) (hp : P
     (tail : List UInt8) (hm : memFieldsN val wide n m = some (md, rm, b, x, tail)) (ctx : Instruction_Context)
     (hc : MemCtx ctx b x) (aw : Width) (haw : AddrW aw)
     (pre rest : List UInt8) (hbytes : e.bytes = pre ++ tail ++ rest) (h15 : e.bytes.length ≤ 15) :
-    ∃ d, val m.disp = some d ∧
+    ∃ d, val m.disp = d ∧
       EAIsNA (resetStep σ) n aw ctx md rm (p.lower.toBitVec + BitVec.ofNat 64 pre.length)
         (p.lower.toBitVec + BitVec.ofNat 64 (pre.length + tail.length)) p.upper.toBitVec
         (memAddrA aw s₀.regs.get64 p.upper.toBitVec m d) (usesRsp m) := by
-  obtain ⟨d, hd⟩ : ∃ d, val m.disp = some d := by
-    obtain ⟨base, idx, disp⟩ := m
-    simp only [memFieldsN] at hm
-    cases hv : val disp
-    · simp [hv] at hm
-    · exact ⟨_, rfl⟩
+  obtain ⟨d, hd⟩ : ∃ d, val m.disp = d := ⟨_, rfl⟩
   refine ⟨d, hd, ?_⟩
   have hg : (fun r : Reg64 => (resetStep σ).gpr r.fin) = s₀.regs.get64 := funext hrel.gpr
   have := ea_memNG (resetStep σ) (Inv_resetStep σ h) e p ⟨hp.1, hp.2, hp.3⟩ hrel.pc val wide n m d hd md rm _ _
@@ -710,7 +699,7 @@ theorem ea_mem_atNA (σ : St) (h : Inv σ) (e : Enc) (p : Std.Rco Int64) (hp : P
     (tail : List UInt8) (hm : memFieldsN val wide n m = some (md, rm, b, x, tail)) (hB : e.fields.rexB = b)
     (hX : e.fields.rexX = x) (aw : Width) (haw : AddrW aw)
     (pre rest : List UInt8) (hbytes : e.bytes = pre ++ tail ++ rest) (h15 : e.bytes.length ≤ 15) :
-    ∃ d, val m.disp = some d ∧
+    ∃ d, val m.disp = d ∧
       EAIsNA (resetStep σ) n aw (e.decodeA p.lower.toBitVec σ.ds).context md rm
         (p.lower.toBitVec + BitVec.ofNat 64 pre.length)
         (p.lower.toBitVec + BitVec.ofNat 64 (pre.length + tail.length)) p.upper.toBitVec

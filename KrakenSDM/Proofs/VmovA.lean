@@ -353,7 +353,7 @@ theorem VMOVA_LOAD256_step (d : RegMm) (σ : St) (h : Inv σ) (hv : VexOn σ) (d
 
 /-- Kraken's aligned load: the address must be aligned to the vector size and the load succeed. -/
 theorem interp_vmova_load [Labels] (c : VACopy) (a : Width) {aw : AvxWidth} (d : AvxReg aw) (m : AddrExpr)
-    (st : MachineData) (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (st : MachineData) (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.avx a aw (c.op (.avx d) (.mem m))) st p).All post ↔
       (memAddrA a st.regs.get64 p.upper.toBitVec m dp).toNat % aw.bytes = 0 ∧
       ∃ i, Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) aw.bytes = some i ∧
@@ -363,7 +363,7 @@ theorem interp_vmova_load [Labels] (c : VACopy) (a : Width) {aw : AvxWidth} (d :
 
 /-- Kraken's aligned store: the address must be aligned to the vector size and loadable. -/
 theorem interp_vmova_store [Labels] (c : VACopy) (a : Width) {aw : AvxWidth} (m : AddrExpr) (s : AvxReg aw)
-    (st : MachineData) (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (st : MachineData) (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.avx a aw (c.op (.mem m) (.avx s))) st p).All post ↔
       ((memAddrA a st.regs.get64 p.upper.toBitVec m dp).toNat % aw.bytes = 0 ∧
         ∃ j, Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) aw.bytes = some j) ∧
@@ -638,19 +638,21 @@ theorem vmova_store256_matchesA (c : VACopy) {a : Width} (haw : AddrW a) (m : Ad
 
 theorem vmova_rr128_placeable (c : VACopy) (d s : RegMm) (hd : d.num < 16) (hs : s.num < 16) :
     Placeable (.avx .W64 .W128 (c.op (.avx (.xmm d)) (.avx (.xmm s)))) :=
-  placeable_of_fixed _ literals fun _ _ => by
-    have h := fun val => VACopy.rows_eq c (.avx (.xmm d)) (.avx (.xmm s)) val
-      (by simp [VexMov.rows, VexMov.rowsRR, hd, hs])
-    simp only [encodings, h, VexMov.rows, VexMov.rowsRR, hd, hs, and_self, ite_true]
-    cases c <;> rfl
+  by
+  have h := fun val => VACopy.rows_eq c (.avx (.xmm d)) (.avx (.xmm s)) val
+    (by simp [VexMov.rows, VexMov.rowsRR, hd, hs])
+  refine placeable_of_noMem _ _ h ?_
+  simp only [VexMov.rows, VexMov.rowsRR, hd, hs, and_self, ite_true]
+  rows_noMem
 
 theorem vmova_rr256_placeable (c : VACopy) (d s : RegMm) (hd : d.num < 16) (hs : s.num < 16) :
     Placeable (.avx .W64 .W256 (c.op (.avx (.ymm d)) (.avx (.ymm s)))) :=
-  placeable_of_fixed _ literals fun _ _ => by
-    have h := fun val => VACopy.rows_eq c (.avx (.ymm d)) (.avx (.ymm s)) val
-      (by simp [VexMov.rows, VexMov.rowsRR, hd, hs])
-    simp only [encodings, h, VexMov.rows, VexMov.rowsRR, hd, hs, and_self, ite_true]
-    cases c <;> rfl
+  by
+  have h := fun val => VACopy.rows_eq c (.avx (.ymm d)) (.avx (.ymm s)) val
+    (by simp [VexMov.rows, VexMov.rowsRR, hd, hs])
+  refine placeable_of_noMem _ _ h ?_
+  simp only [VexMov.rows, VexMov.rowsRR, hd, hs, and_self, ite_true]
+  rows_noMem
 
 /-- The VEX shapes of an aligned move with a memory operand have one row, which does not depend on
 the values of the constants. -/

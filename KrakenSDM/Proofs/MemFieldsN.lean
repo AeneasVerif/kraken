@@ -52,17 +52,15 @@ theorem noBaseFields_spec (d : Int) (idx : Option AddrIndex) (mod rm b x : Nat) 
 /-- `memFields` of an operand without a base is `noBaseFields` of its displacement's value. -/
 theorem memFields_noBase (val : Val) (wide : Bool) (m : AddrExpr) (hb : m.base = none)
     (r : Nat × Nat × Nat × Nat × List UInt8) (h : memFields val wide m = some r) :
-    ∃ d, val m.disp = some d ∧ fitsSigned 32 d.toInt = true ∧ noBaseFields d.toInt m.idx = some r := by
+    ∃ d, val m.disp = d ∧ fitsSigned 32 d.toInt = true ∧ noBaseFields d.toInt m.idx = some r := by
   obtain ⟨base, idx, disp⟩ := m
   simp only at hb ⊢; subst hb
   simp only [memFields] at h
-  cases hv : val disp with
-  | none => simp [hv] at h
-  | some d =>
-    cases hf : fitsSigned 32 d.toInt
-    · simp [hv, hf, guard, failure] at h
-    · simp only [hv, hf, guard, Option.bind_eq_bind, Option.bind_some, ite_true, Option.pure_def] at h
-      exact ⟨d, rfl, hf, h⟩
+  generalize hv : val disp = d at h
+  cases hf : fitsSigned 32 d.toInt
+  · simp [hf, guard, failure] at h
+  · simp only [hf, guard, Option.bind_eq_bind, Option.bind_some, ite_true, Option.pure_def] at h
+    exact ⟨d, rfl, hf, h⟩
 
 /-- The fields of an operand without a base: `mod = 00`, `r/m = 100`, no REX.B, and 5 bytes of
 SIB byte and displacement. -/
@@ -79,9 +77,7 @@ theorem memFieldsN_true (val : Val) (n : Nat) (m : AddrExpr) : memFieldsN val tr
 theorem memFieldsN_none (val : Val) (wide : Bool) (n : Nat) (m : AddrExpr) :
     memFieldsN val wide n m = none ↔ memFields val wide m = none := by
   obtain ⟨base, idx, disp⟩ := m
-  cases hv : val disp
-  · simp [memFieldsN, memFields, hv]
-  rename_i d
+  generalize hv : val disp = d
   by_cases hf : fitsSigned 32 d.toInt = true
   · rcases base with _ | bb | _
     · simp [memFieldsN, memFields, hv, guard, failure]
@@ -101,9 +97,7 @@ theorem memFieldsN_some (val : Val) (wide : Bool) (n : Nat) (m : AddrExpr) (mod 
     obtain ⟨h0, -, -, -, ht⟩ := memFields_noBase_spec val wide m hb mod rm b x t h
     exact ⟨mod, t, h, by omega, by omega⟩
   obtain ⟨base, idx, disp⟩ := m
-  cases hv : val disp
-  · simp [memFieldsN, hv] at h
-  rename_i d
+  generalize hv : val disp = d at h
   by_cases hf : fitsSigned 32 d.toInt = true
   · rcases base with _ | bb | _
     · exact absurd rfl hb

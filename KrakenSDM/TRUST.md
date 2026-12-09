@@ -276,7 +276,6 @@ say something else. Each, with what it stands for:
 | `mxcsrOf` | Kraken's implicit `MXCSR` | `0x1F80` for every state; Kraken has no `MXCSR` (GAP-12) |
 | `Rel` | The spec state looks like Kraken's | `gpr`, `zmm`, `flags`, `df`, `pc`, `mem` (the spec's present memory is Kraken's `dmem`), `memLow`, `mxcsr` (bits 6 to 15 only, GAP-12). Everything else in `St` is constrained only by `Inv` |
 | `Placed` | The encoding's bytes are in code memory at the instruction's address | Its length is `p`'s, and it lies below 2^47 |
-| `ConstExpr.value` | Kraken's value of a constant at `p` | Where it gives a value, Kraken's `ConstExpr.interp!` gives the same; it gives one exactly when every label in Kraken's `ConstExpr.usedLabels` resolves (`Proofs/Value.lean`) |
 | `Kraken.run` | One Kraken step of `i` at `p` | `Instr.interp`, falling through to `p.upper` or jumping |
 | `decodeForm`, `Sdm.run` | The spec's decoder and `Step` | See `decodeForm` and `step` in the table above |
 | `Setting`, `SoundFor`, `SoundWrtSDM`, `CompleteFor`, `CompleteWrtSDM`, `MatchesSDM` | The claims | `MatchesSDM i` is soundness, and completeness unless `Imprecise i`, for every `F ≥ i.features` |
@@ -348,8 +347,9 @@ that its forms' encoding strings follow the opcode-base and `/digit` pattern the
 assume (`AluOp.Encodings`).
 
 Constants: the encoder writes the value of each constant, which the theorems take from Kraken's own
-evaluation (`ConstExpr.value`, proved equal to Kraken's `ConstExpr.interp!` wherever it gives a
-value, in `Proofs/Value.lean`) under Kraken's labels at the instruction's address. So any
+evaluation (`ConstExpr.interp!`, which the statement calls directly) under Kraken's labels at the
+instruction's address; an unresolved label has Kraken's opaque value `unresolvedLabel`, and the
+theorems hold for whatever value that is. So any
 `ConstExpr` anywhere a constant may appear is covered, and the trusted part is only that the
 toolchain writes the same value: checked by `tool/check-encodings.py` on every shape (literal;
 label; label plus literal; difference of labels, alone or nested; label minus either end of the

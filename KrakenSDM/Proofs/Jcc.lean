@@ -8,7 +8,7 @@ public import KrakenSDM.Proofs.Placeable
 Soundness and completeness of Kraken's `jcc cc l` for every condition, label and placement, in both
 encodings (`70+cc rel8` and `0F 80+cc rel32`). The first proved theorems whose instruction has a
 label: the encoder writes `relTo l` (the label minus the end of the instruction) valued by Kraken's
-own `ConstExpr.value`, and the proofs show the spec's target, `Next_IP` plus the sign-extended
+own `ConstExpr.interp!`, and the proofs show the spec's target, `Next_IP` plus the sign-extended
 displacement, is the address Kraken resolves `l` to.
 
 The spec's `Instr_Jcc` faults when the target is not canonical. Kraken does not check this, so
@@ -103,19 +103,19 @@ theorem Condition_Holds_run (cc : CondCode) (σ : St) :
 
 -- Kraken's side
 
-/-- Kraken's `jcc` to a resolved label: jump to the label's address if the condition holds, else
-fall through. -/
-theorem interp_jcc [Labels] (w : Width) (cc : CondCode) (l : Label) {a : Int64} (ha : label? l = some a)
+/-- Kraken's `jcc` to a label: jump to the label's address (`label!`, opaque if the label is
+unresolved) if the condition holds, else fall through. -/
+theorem interp_jcc [Labels] (w : Width) (cc : CondCode) (l : Label) {a : Int64} (ha : label! l = a)
     (st : MachineData) (p : Std.Rco Int64) (post : MachineState → Prop) :
     (Kraken.run (.regular .W64 w (.jcc cc l)) st p).All post ↔
       if cc.interp st.status then post ⟨st, a⟩ else post ⟨st, p.upper⟩ := by
-  simp only [Kraken.run, Instr.interp, Operation.interp, Effects.All, Kraken.Labels.label!_of_label? ha]
+  simp only [Kraken.run, Instr.interp, Operation.interp, Effects.All, ha]
   split <;> rfl
 
 /-- The constant the encoder writes is the label's offset from the end of the instruction. -/
 theorem value_relTo [Labels] (l : Label) (p : Std.Rco Int64) :
-    (relTo l).value p = (label? l).map (· - p.upper) := by
-  simp only [relTo, ConstExpr.value]; cases label? l <;> rfl
+    (relTo l).interp! p = label! l - p.upper := by
+  simp only [relTo, ConstExpr.interp!]
 
 -- The spec's step
 
@@ -173,7 +173,7 @@ theorem nibble_slice_d (cc : CondCode) :
 `relTo l`. -/
 theorem encode_jcc (w : Width) (cc : CondCode) (l : Label) (choice : Nat) (val : Val) (e : Enc)
     (he : encode (.regular .W64 w (.jcc cc l)) choice val = some e) :
-    ∃ rel, val (relTo l) = some rel ∧ e.operandSize = 64 ∧
+    ∃ rel, val (relTo l) = rel ∧ e.operandSize = 64 ∧
       ((fitsSigned 8 rel.toInt ∧ e.form.run = jccForm 8 1 ∧ e.ipOffset = 1 ∧
           e.fields.opcode = [UInt8.ofNat (0x70 + cc.nibble)] ∧
           e.bytes = UInt8.ofNat (0x70 + cc.nibble) :: leBytes 1 (rel.toInt % 256).toNat) ∨
@@ -182,31 +182,29 @@ theorem encode_jcc (w : Width) (cc : CondCode) (l : Label) (choice : Nat) (val :
           e.bytes = 0x0F :: UInt8.ofNat (0x80 + cc.nibble) :: leBytes 4 (rel.toInt % 2 ^ 32).toNat)) := by
   obtain ⟨r, hr, wide, hm⟩ := mem_encodings (mem_of_encode he)
   rw [rows_jcc] at hr; simp only [jccRows] at hr
-  cases hv : val (relTo l) with
-  | none => simp [hv] at hr
-  | some rel =>
-    simp only [hv] at hr
-    refine ⟨rel, rfl, ?_⟩
-    simp only [List.mem_append] at hr
-    rcases hr with hr | hr
-    · split at hr
-      · simp only [List.mem_singleton] at hr
-        subst hr
-        have hrun := jcc_form_b cc
-        simp [Row.encode, row0, formRow, FormName.opcodeBytes, FormName.digits, FormEncoding.sizeFor,
-          jccForm8_encoding, escOf, Place.apply, Fields.finish, Fields.rex?, List.foldlM] at hm
-        subst hm
-        exact ⟨rfl, Or.inl ⟨by assumption, hrun, rfl, by simp, by simp⟩⟩
-      · simp at hr
-    · split at hr
-      · simp only [List.mem_singleton] at hr
-        subst hr
-        have hrun := jcc_form_d cc
-        simp [Row.encode, row0, formRow, FormName.opcodeBytes, FormName.digits, FormEncoding.sizeFor,
-          jccForm32_encoding, escOf, Place.apply, Fields.finish, Fields.rex?, List.foldlM] at hm
-        subst hm
-        exact ⟨rfl, Or.inr ⟨by assumption, hrun, rfl, by simp, by simp⟩⟩
-      · simp at hr
+  generalize hv : val (relTo l) = rel
+  simp only [hv] at hr
+  refine ⟨rel, rfl, ?_⟩
+  simp only [List.mem_append] at hr
+  rcases hr with hr | hr
+  · split at hr
+    · simp only [List.mem_singleton] at hr
+      subst hr
+      have hrun := jcc_form_b cc
+      simp [Row.encode, row0, formRow, FormName.opcodeBytes, FormName.digits, FormEncoding.sizeFor,
+        jccForm8_encoding, escOf, Place.apply, Fields.finish, Fields.rex?, List.foldlM] at hm
+      subst hm
+      exact ⟨rfl, Or.inl ⟨by assumption, hrun, rfl, by simp, by simp⟩⟩
+    · simp at hr
+  · split at hr
+    · simp only [List.mem_singleton] at hr
+      subst hr
+      have hrun := jcc_form_d cc
+      simp [Row.encode, row0, formRow, FormName.opcodeBytes, FormName.digits, FormEncoding.sizeFor,
+        jccForm32_encoding, escOf, Place.apply, Fields.finish, Fields.rex?, List.foldlM] at hm
+      subst hm
+      exact ⟨rfl, Or.inr ⟨by assumption, hrun, rfl, by simp, by simp⟩⟩
+    · simp at hr
 
 /-- The state after a taken `jcc` to `a`. -/
 def jccTaken (σ : St) (p : Std.Rco Int64) (a : Int64) : St :=
@@ -250,18 +248,15 @@ theorem jcc_run_of (cc : CondCode) (e : Enc) (p : Std.Rco Int64) (σ : St) (s : 
 /-- `jcc`'s step in the spec, for any encoding: it jumps to the label's address `a` when Kraken's
 condition holds (faulting if `a` is not canonical), and falls through otherwise. -/
 theorem jcc_step [Labels] (w : Width) (cc : CondCode) (l : Label) (p : Std.Rco Int64) (choice : Nat) (e : Enc)
-    (he : encode (.regular .W64 w (.jcc cc l)) choice (·.value p) = some e) (s : MachineData) (σ : St)
+    (he : encode (.regular .W64 w (.jcc cc l)) choice (·.interp! p) = some e) (s : MachineData) (σ : St)
     (hs : Setting e s p σ) :
-    ∃ a b, label? l = some a ∧ (Low a.toBitVec → b = true) ∧
+    ∃ a b, label! l = a ∧ (Low a.toBitVec → b = true) ∧
       Sdm.runAt e p.lower.toBitVec σ = if cc.interp s.status then
         (if b then .ok ((), jccTaken σ p a) else .exc 13) else .ok ((), jccNext σ p) := by
   obtain ⟨hinv, hrel, hplaced⟩ := hs
   obtain ⟨rel, hv, _, hcase⟩ := encode_jcc w cc l choice _ e he
   rw [value_relTo] at hv
-  cases ha : label? l with
-  | none => simp [ha] at hv
-  | some a =>
-  simp only [ha, Option.map_some, Option.some.injEq] at hv
+  generalize label! l = a at hv
   have hp' : Placed e p (resetStep σ) := ⟨hplaced.1, hplaced.2, hplaced.3⟩
   have hrip : (resetStep σ).rip = p.lower.toBitVec := hrel.pc
   have hlen := hplaced.len

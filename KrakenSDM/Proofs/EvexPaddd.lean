@@ -337,7 +337,7 @@ theorem encode_paddd_memEA {ad : Width} (had : AddrW ad) (aw : AvxWidth) (d a : 
 
 /-- Kraken's `vpaddd` with a memory source: the load must succeed. -/
 theorem interp_vpaddd_memE [Labels] (ad : Width) {aw : AvxWidth} (d a : AvxReg aw) (m : AddrExpr) (st : MachineData)
-    (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.avx ad aw (.vpaddd (.avx d) (.avx a) (.mem m))) st p).All post ↔
       ∃ i, Mem.loadInt st.dmem (memAddrA ad st.regs.get64 p.upper.toBitVec m dp) aw.bytes = some i ∧
         post ⟨st.setAvxReg d (BitVec.packedBinOp 32 (· + ·) (st.zmms.get a) (BitVec.ofInt aw.bits i)), p.upper⟩ := by

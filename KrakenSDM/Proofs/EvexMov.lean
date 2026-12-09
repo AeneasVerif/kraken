@@ -989,7 +989,7 @@ theorem ECopy.run_store (c : ECopy) (aw : AvxWidth) (dc : Decode) : FormName.run
 /-- Kraken's EVEX move from memory: the load must succeed, and for `vmovdqa32` the address must be
 aligned to the vector size. -/
 theorem interp_ecopy_load [Labels] (c : ECopy) (a : Width) {aw : AvxWidth} (d : AvxReg aw) (m : AddrExpr) (st : MachineData)
-    (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.avx a aw (c.op (.avx d) (.mem m))) st p).All post ↔
       (c.align = true → (memAddrA a st.regs.get64 p.upper.toBitVec m dp).toNat % aw.bytes = 0) ∧
       ∃ i, Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) aw.bytes = some i ∧
@@ -1036,7 +1036,7 @@ theorem interp_ecopy_load [Labels] (c : ECopy) (a : Width) {aw : AvxWidth} (d : 
 /-- Kraken's EVEX move to memory: the store's address must be loadable, and for `vmovdqa32`
 aligned to the vector size. -/
 theorem interp_ecopy_store [Labels] (c : ECopy) (a : Width) {aw : AvxWidth} (m : AddrExpr) (s : AvxReg aw) (st : MachineData)
-    (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.avx a aw (c.op (.mem m) (.avx s))) st p).All post ↔
       ((c.align = true → (memAddrA a st.regs.get64 p.upper.toBitVec m dp).toNat % aw.bytes = 0) ∧
         ∃ j, Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) aw.bytes = some j) ∧
@@ -1280,8 +1280,8 @@ theorem ecopy_store_matches (c : ECopy) (aw : AvxWidth) (m : AddrExpr) (s : AvxR
 
 theorem ecopy_rr_placeable (c : ECopy) (aw : AvxWidth) (d s : AvxReg aw) (h : c.Evex (.avx d) (.avx s)) :
     Placeable (.avx .W64 aw (c.op (.avx d) (.avx s))) :=
-  placeable_of_fixed _ literals fun _ _ => by
-    simp only [encodings, c.rows_eq _ _ _ h, EvexMov.rows]; cases c <;> cases aw <;> rfl
+  placeable_of_noMem _ (EvexMov.rows c.f aw (.avx d) (.avx s)) (fun val => c.rows_eq _ _ val h)
+    (by rows_noMem [EvexMov.rows])
 
 theorem ecopy_load_placeable (c : ECopy) (aw : AvxWidth) (d : AvxReg aw) (m : AddrExpr) (h : c.Evex (.avx d) (.mem m)) :
     Placeable (.avx .W64 aw (c.op (.avx d) (.mem m))) :=

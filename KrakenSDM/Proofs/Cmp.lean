@@ -334,7 +334,7 @@ theorem test_rows_aw {aw : Width} (haw : AddrW aw) (w : Width) (a : RegOrMem w) 
 
 /-- Kraken's flag-only `C` of memory and a register. -/
 theorem interp_cmp_mr [Labels] (C : Cmpish) (aw : Width) (w : Width) (m : AddrExpr) (r : Reg w) (st : MachineData)
-    (p : Std.Rco Int64) (d : Int64) (hd : m.disp.value p = some d) (post : MachineState → Prop) :
+    (p : Std.Rco Int64) (d : Int64) (hd : m.disp.interp! p = d) (post : MachineState → Prop) :
     (Kraken.run (.regular aw w (C.kop (.mem m) (.regOrMem (.reg r)))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes = some i ∧
       Pick.all C.A.afU (fun a => post (cmpK C w (BitVec.ofInt w.bits i) (st.regs.get r) st p.upper a)) := by
@@ -348,7 +348,7 @@ theorem interp_cmp_mr [Labels] (C : Cmpish) (aw : Width) (w : Width) (m : AddrEx
 
 /-- Kraken's flag-only `C` of a register and memory. -/
 theorem interp_cmp_rm [Labels] (C : Cmpish) (aw : Width) (w : Width) (r : Reg w) (m : AddrExpr) (st : MachineData)
-    (p : Std.Rco Int64) (d : Int64) (hd : m.disp.value p = some d) (post : MachineState → Prop) :
+    (p : Std.Rco Int64) (d : Int64) (hd : m.disp.interp! p = d) (post : MachineState → Prop) :
     (Kraken.run (.regular aw w (C.kop (.reg r) (.regOrMem (.mem m)))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes = some i ∧
       Pick.all C.A.afU (fun a => post (cmpK C w (st.regs.get r) (BitVec.ofInt w.bits i) st p.upper a)) := by
@@ -513,9 +513,9 @@ theorem CMP_RM8_step (I : Int → Bits → Bits → M Unit) (d : Reg .W8) (σ : 
 /-- A flag-only `i` whose encoder emits the wide `m, r` form matches the spec, given Kraken's side
 in terms of the loaded value and register `s`. -/
 theorem cmpish_mr_matches (C : Cmpish) (i : Instr) {aw : Width} (haw : AddrW aw) (w : Width) (m : AddrExpr) (s : Reg64)
-    (henc : ∀ [Labels] (p : Std.Rco Int64) choice e, encode i choice (·.value p) = some e →
-      MemEnc aw (cmpMR C.instr) w m s.num (·.value p) e)
-    (hK : ∀ [Labels] (st : MachineData) (p : Std.Rco Int64) d, m.disp.value p = some d → ∀ post,
+    (henc : ∀ [Labels] (p : Std.Rco Int64) choice e, encode i choice (·.interp! p) = some e →
+      MemEnc aw (cmpMR C.instr) w m s.num (·.interp! p) e)
+    (hK : ∀ [Labels] (st : MachineData) (p : Std.Rco Int64) d, m.disp.interp! p = d → ∀ post,
       (Kraken.run i st p).All post ↔ ∃ v, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes = some v ∧
         Pick.all C.A.afU fun a => post (cmpK C w (BitVec.ofInt w.bits v) (st.regs.get (.low s w)) st p.upper a))
     (hi : i.legacy = true := by addr64_tac) :
@@ -537,9 +537,9 @@ theorem cmpish_mr_matches (C : Cmpish) (i : Instr) {aw : Width} (haw : AddrW aw)
 
 /-- A flag-only `i` whose encoder emits the wide `r, m` form matches the spec. -/
 theorem cmpish_rm_matches (C : Cmpish) (i : Instr) {aw : Width} (haw : AddrW aw) (w : Width) (dr : Reg64) (m : AddrExpr)
-    (henc : ∀ [Labels] (p : Std.Rco Int64) choice e, encode i choice (·.value p) = some e →
-      MemEnc aw (cmpRM C.instr) w m dr.num (·.value p) e)
-    (hK : ∀ [Labels] (st : MachineData) (p : Std.Rco Int64) d, m.disp.value p = some d → ∀ post,
+    (henc : ∀ [Labels] (p : Std.Rco Int64) choice e, encode i choice (·.interp! p) = some e →
+      MemEnc aw (cmpRM C.instr) w m dr.num (·.interp! p) e)
+    (hK : ∀ [Labels] (st : MachineData) (p : Std.Rco Int64) d, m.disp.interp! p = d → ∀ post,
       (Kraken.run i st p).All post ↔ ∃ v, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes = some v ∧
         Pick.all C.A.afU fun a => post (cmpK C w (st.regs.get (.low dr w)) (BitVec.ofInt w.bits v) st p.upper a))
     (hi : i.legacy = true := by addr64_tac) :
@@ -559,10 +559,10 @@ theorem cmpish_rm_matches (C : Cmpish) (i : Instr) {aw : Width} (haw : AddrW aw)
 
 /-- A flag-only `i` whose encoder emits the 8-bit `m8, r8` form matches the spec. -/
 theorem cmpish_mr8_matches (C : Cmpish) (i : Instr) {aw : Width} (haw : AddrW aw) (m : AddrExpr) (s : Reg .W8)
-    (henc : ∀ [Labels] (p : Std.Rco Int64) choice e, encode i choice (·.value p) = some e →
+    (henc : ∀ [Labels] (p : Std.Rco Int64) choice e, encode i choice (·.interp! p) = some e →
       ((regNum s).2.1 → e.rex = true) ∧ ((regNum s).2.2 → e.rex = false) ∧
-      MemEnc aw (cmpMR8 C.instr) .W8 m (regNum s).1 (·.value p) e)
-    (hK : ∀ [Labels] (st : MachineData) (p : Std.Rco Int64) d, m.disp.value p = some d → ∀ post,
+      MemEnc aw (cmpMR8 C.instr) .W8 m (regNum s).1 (·.interp! p) e)
+    (hK : ∀ [Labels] (st : MachineData) (p : Std.Rco Int64) d, m.disp.interp! p = d → ∀ post,
       (Kraken.run i st p).All post ↔ ∃ v, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) 1 = some v ∧
         Pick.all C.A.afU fun a => post (cmpK C .W8 (BitVec.ofInt 8 v) (st.regs.get s) st p.upper a))
     (hi : i.legacy = true := by addr64_tac) :
@@ -581,10 +581,10 @@ theorem cmpish_mr8_matches (C : Cmpish) (i : Instr) {aw : Width} (haw : AddrW aw
 
 /-- A flag-only `i` whose encoder emits the 8-bit `r8, m8` form matches the spec. -/
 theorem cmpish_rm8_matches (C : Cmpish) (i : Instr) {aw : Width} (haw : AddrW aw) (dr : Reg .W8) (m : AddrExpr)
-    (henc : ∀ [Labels] (p : Std.Rco Int64) choice e, encode i choice (·.value p) = some e →
+    (henc : ∀ [Labels] (p : Std.Rco Int64) choice e, encode i choice (·.interp! p) = some e →
       ((regNum dr).2.1 → e.rex = true) ∧ ((regNum dr).2.2 → e.rex = false) ∧
-      MemEnc aw (cmpRM8 C.instr) .W8 m (regNum dr).1 (·.value p) e)
-    (hK : ∀ [Labels] (st : MachineData) (p : Std.Rco Int64) d, m.disp.value p = some d → ∀ post,
+      MemEnc aw (cmpRM8 C.instr) .W8 m (regNum dr).1 (·.interp! p) e)
+    (hK : ∀ [Labels] (st : MachineData) (p : Std.Rco Int64) d, m.disp.interp! p = d → ∀ post,
       (Kraken.run i st p).All post ↔ ∃ v, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) 1 = some v ∧
         Pick.all C.A.afU fun a => post (cmpK C .W8 (st.regs.get dr) (BitVec.ofInt 8 v) st p.upper a))
     (hi : i.legacy = true := by addr64_tac) :
@@ -804,10 +804,10 @@ theorem cmp_detStep [Labels] (C : Cmpish) {i : Instr} {e : Enc} {s : MachineData
 
 /-- Kraken's flag-only `C` of a register and a constant. -/
 theorem interp_cmp_ri [Labels] (C : Cmpish) (w : Width) (r : Reg w) (c : ConstExpr) (st : MachineData)
-    (p : Std.Rco Int64) {v : Int64} (hv : c.value p = some v) (post : MachineState → Prop) :
+    (p : Std.Rco Int64) {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.regular .W64 w (C.kop (.reg r) (.imm c))) st p).All post ↔
     Pick.all C.A.afU (fun a => post (cmpK C w (st.regs.get r) (v.toBitVec.truncate w.bits) st p.upper a)) := by
-  rw [← interp!_of_value hv]
+  rw [← hv]
   simp only [Kraken.run, Instr.interp, Cmpish.interp, readPair_reg_imm, Effects.All]
   simp only [kpick_all, Effects.All]
   rfl
@@ -907,7 +907,7 @@ theorem TEST_AX_run (I : Int → Bits → Bits → M Unit) (w : Width) (σ : St)
 `encode_alu_ri` states it: the sign-extended `imm8` form, the full-immediate form (each with any
 `/digit`), or the accumulator form. -/
 def RIEnc (C : Cmpish) (w : Width) (d : Reg64) (c : ConstExpr) (val : Val) (e : Enc) : Prop :=
-  ∃ v, val c = some v ∧ immOk w (some v) = true ∧ e.operandSize = w.bits ∧
+  ∃ v, val c = v ∧ immOk w v = true ∧ e.operandSize = w.bits ∧
     ((e.form.run = cmpRIb C.instr ∧ ∃ g, e.fields.modrm = some (3, g, d.num % 8) ∧ e.fields.rexB = d.num / 8 ∧
         ((v.toBitVec.setWidth w.bits).setWidth 8).signExtend w.bits = v.toBitVec.setWidth w.bits ∧
         e.bytes.drop e.ipOffset = leBytes 1 (v.toBitVec.setWidth w.bits).toNat) ∨
@@ -921,12 +921,12 @@ def RIEnc (C : Cmpish) (w : Width) (d : Reg64) (c : ConstExpr) (val : Val) (e : 
 emits. -/
 theorem cmpish_ri_matches (C : Cmpish) (w : Width) (hw : Wide w) (d : Reg64) (c : ConstExpr)
     (henc : ∀ [Labels] (p : Std.Rco Int64) choice e,
-      encode (.regular .W64 w (C.kop (.reg (.low d w)) (.imm c))) choice (·.value p) = some e →
-      RIEnc C w d c (·.value p) e) :
+      encode (.regular .W64 w (C.kop (.reg (.low d w)) (.imm c))) choice (·.interp! p) = some e →
+      RIEnc C w d c (·.interp! p) e) :
     MatchesSDM (.regular .W64 w (C.kop (.reg (.low d w)) (.imm c))) := by
   refine matches_of_step _ fun p choice e he s₀ σ ⟨hinv, hrel, hplaced⟩ => ?_
   obtain ⟨v, hv, hok, ho, hcase, h15, hle⟩ := henc p choice e he
-  replace hv : c.value p = some v := hv
+  replace hv : c.interp! p = v := hv
   have hp' : Placed e p (resetStep σ) := ⟨hplaced.1, hplaced.2, hplaced.3⟩
   have hrip : (resetStep σ).rip = p.lower.toBitVec := hrel.pc
   have hσ := Inv_resetStep σ hinv
@@ -962,9 +962,7 @@ theorem encode_cmp_ri (w : Width) (hw : Wide w) (d : Reg64) (c : ConstExpr) (cho
   obtain ⟨r, hr, wide, hm⟩ := mem_encodings (mem_of_encode he)
   rw [((AluInstr.cmp w) _ _ val).1] at hr
   simp only [aluRows] at hr
-  cases hv : val c with
-  | none => simp [hv] at hr
-  | some v =>
+  generalize hv : val c = v
   cases hi : immFields w v with
   | none => simp [hv, hi] at hr
   | some sf =>
@@ -1010,9 +1008,7 @@ theorem encode_test_ri (w : Width) (hw : Wide w) (d : Reg64) (c : ConstExpr) (ch
     RIEnc .test w d c val e := by
   obtain ⟨r, hr, wide, hm⟩ := mem_encodings (mem_of_encode he)
   simp only [instr_eqns, testRows] at hr
-  cases hv : val c with
-  | none => simp [hv] at hr
-  | some v =>
+  generalize hv : val c = v
   cases hi : immFields w v with
   | none => simp [hv, hi] at hr
   | some sf =>
@@ -1110,7 +1106,7 @@ theorem TEST_AL_run (I : Int → Bits → Bits → M Unit) (σ : St) (regs : Reg
 /-- What the encoder gives for a flag-only `C` of 8-bit register `d` and constant `c`: the `/digit`
 form or the accumulator form. -/
 def RI8Enc (C : Cmpish) (d : Reg .W8) (c : ConstExpr) (val : Val) (e : Enc) : Prop :=
-  ∃ v, val c = some v ∧ e.bytes.drop e.ipOffset = leBytes 1 (v.toBitVec.setWidth 8).toNat ∧
+  ∃ v, val c = v ∧ e.bytes.drop e.ipOffset = leBytes 1 (v.toBitVec.setWidth 8).toNat ∧
     e.bytes.length ≤ 15 ∧ e.ipOffset ≤ e.bytes.length ∧
     ((e.form.run = cmpRI8 C.instr ∧ ∃ g, e.fields.modrm = some (3, g, (regNum d).1 % 8) ∧
         e.fields.rexB = (regNum d).1 / 8 ∧ ((regNum d).2.1 → e.rex = true) ∧ ((regNum d).2.2 → e.rex = false)) ∨
@@ -1120,11 +1116,11 @@ def RI8Enc (C : Cmpish) (d : Reg .W8) (c : ConstExpr) (val : Val) (e : Enc) : Pr
 encoder emits. -/
 theorem cmpish_ri8_matches (C : Cmpish) (d : Reg .W8) (c : ConstExpr)
     (henc : ∀ [Labels] (p : Std.Rco Int64) choice e,
-      encode (.regular .W64 .W8 (C.kop (.reg d) (.imm c))) choice (·.value p) = some e → RI8Enc C d c (·.value p) e) :
+      encode (.regular .W64 .W8 (C.kop (.reg d) (.imm c))) choice (·.interp! p) = some e → RI8Enc C d c (·.interp! p) e) :
     MatchesSDM (.regular .W64 .W8 (C.kop (.reg d) (.imm c))) := by
   refine matches_of_step _ fun p choice e he s₀ σ ⟨hinv, hrel, hplaced⟩ => ?_
   obtain ⟨v, hv, hd, h15, hle, hcase⟩ := henc p choice e he
-  replace hv : c.value p = some v := hv
+  replace hv : c.interp! p = v := hv
   have hp' : Placed e p (resetStep σ) := ⟨hplaced.1, hplaced.2, hplaced.3⟩
   have hrip : (resetStep σ).rip = p.lower.toBitVec := hrel.pc
   obtain ⟨hf, hup⟩ := fetch_imm e p _ (Inv_resetStep σ hinv) hp' hrip _ 1 8 hd (by simp [leBytes]) rfl h15 hle
@@ -1140,7 +1136,7 @@ theorem cmpish_ri8_matches (C : Cmpish) (d : Reg .W8) (c : ConstExpr)
 
 theorem encode_cmp_ri8 (d : Reg .W8) (c : ConstExpr) (choice : Nat) (val : Val) (e : Enc)
     (he : encode (.regular .W64 .W8 (.cmp (.reg d) (.imm c))) choice val = some e) :
-    ∃ v, val c = some v ∧ immOk .W8 (some v) = true ∧ e.operandSize = 8 ∧
+    ∃ v, val c = v ∧ immOk .W8 v = true ∧ e.operandSize = 8 ∧
       e.bytes.drop e.ipOffset = leBytes 1 (v.toBitVec.setWidth 8).toNat ∧
       e.bytes.length ≤ 15 ∧ e.ipOffset ≤ e.bytes.length ∧
       ((e.form = AluOp.cmp.ri8 ∧ e.fields.modrm = some (3, 7, (regNum d).1 % 8) ∧
@@ -1151,9 +1147,7 @@ theorem encode_cmp_ri8 (d : Reg .W8) (c : ConstExpr) (choice : Nat) (val : Val) 
   obtain ⟨r, hr, wide, hm⟩ := mem_encodings (mem_of_encode he)
   rw [((AluInstr.cmp .W8) _ _ val).1] at hr
   simp only [aluRows] at hr
-  cases hv : val c with
-  | none => simp [hv] at hr
-  | some v =>
+  generalize hv : val c = v
   cases hi : immFields .W8 v with
   | none => simp [hv, hi] at hr
   | some sf =>
@@ -1202,7 +1196,7 @@ theorem cmp_ri8_matches (d : Reg .W8) (c : ConstExpr) :
 
 theorem encode_test_ri8 (d : Reg .W8) (c : ConstExpr) (choice : Nat) (val : Val) (e : Enc)
     (he : encode (.regular .W64 .W8 (.test (.reg d) (.imm c))) choice val = some e) :
-    ∃ v, val c = some v ∧ immOk .W8 (some v) = true ∧ e.operandSize = 8 ∧
+    ∃ v, val c = v ∧ immOk .W8 v = true ∧ e.operandSize = 8 ∧
       e.bytes.drop e.ipOffset = leBytes 1 (v.toBitVec.setWidth 8).toNat ∧
       e.bytes.length ≤ 15 ∧ e.ipOffset ≤ e.bytes.length ∧
       ((e.form = .TEST_GPR8_IMMb_F6r0 ∧ e.fields.modrm = some (3, 0, (regNum d).1 % 8) ∧
@@ -1212,9 +1206,7 @@ theorem encode_test_ri8 (d : Reg .W8) (c : ConstExpr) (choice : Nat) (val : Val)
        (e.form = .TEST_AL_IMMb ∧ d = .low .rax .W8)) := by
   obtain ⟨r, hr, wide, hm⟩ := mem_encodings (mem_of_encode he)
   simp only [instr_eqns, testRows] at hr
-  cases hv : val c with
-  | none => simp [hv] at hr
-  | some v =>
+  generalize hv : val c = v
   cases hi : immFields .W8 v with
   | none => simp [hv, hi] at hr
   | some sf =>
@@ -1265,7 +1257,7 @@ theorem test_ri8_matches (d : Reg .W8) (c : ConstExpr) :
 
 /-- Kraken's flag-only `C` of memory and a constant with value `v`. -/
 theorem interp_cmp_mi [Labels] (C : Cmpish) (aw : Width) (w : Width) (m : AddrExpr) (c : ConstExpr) (st : MachineData)
-    (p : Std.Rco Int64) (d : Int64) (hd : m.disp.value p = some d) (v : Int64) (hv : c.value p = some v)
+    (p : Std.Rco Int64) (d : Int64) (hd : m.disp.interp! p = d) (v : Int64) (hv : c.interp! p = v)
     (post : MachineState → Prop) :
     (Kraken.run (.regular aw w (C.kop (.mem m) (.imm c))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes = some i ∧
@@ -1277,7 +1269,7 @@ theorem interp_cmp_mi [Labels] (C : Cmpish) (aw : Width) (w : Width) (m : AddrEx
   cases Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes with
   | none => simp [Effects.All]
   | some i =>
-    rw [interp!_of_value hv]
+    rw [hv]
     simp only [Option.some.injEq, exists_eq_left', kpick_all, hv]
     rfl
 
@@ -1356,7 +1348,7 @@ theorem CMP_MI8_step (I : Int → Bits → Bits → M Unit) (σ : St) (pc : BitV
 /-- What the encoder gives for a flag-only `C` of memory and constant `c`, as `encode_alu_mi` states
 it, with `/digit` `g`: the sign-extended `imm8` form, the full-immediate form, or the 8-bit form. -/
 def MIEnc (aw : Width) (C : Cmpish) (w : Width) (m : AddrExpr) (c : ConstExpr) (g : Nat) (val : Val) (e : Enc) : Prop :=
-  ∃ v, val c = some v ∧ immOk w (some v) = true ∧ e.operandSize = w.bits ∧ e.fields.asz = (aw == .W32) ∧
+  ∃ v, val c = v ∧ immOk w v = true ∧ e.operandSize = w.bits ∧ e.fields.asz = (aw == .W32) ∧
     ∃ wide md rm b x tail, memFields val wide m = some (md, rm, b, x, tail) ∧
       e.fields.modrm = some (md, g, rm) ∧ e.fields.rexB = b ∧ e.fields.rexX = x ∧
       ∃ pre ib : List UInt8, pre.length = e.ipOffset ∧ e.bytes = pre ++ tail ++ ib ∧ e.bytes.length ≤ 15 ∧
@@ -1369,13 +1361,13 @@ def MIEnc (aw : Width) (C : Cmpish) (w : Width) (m : AddrExpr) (c : ConstExpr) (
 encoder emits. -/
 theorem cmpish_mi_matches (C : Cmpish) {aw : Width} (haw : AddrW aw) (w : Width) (m : AddrExpr) (c : ConstExpr) (g : Nat)
     (henc : ∀ [Labels] (p : Std.Rco Int64) choice e,
-      encode (.regular aw w (C.kop (.mem m) (.imm c))) choice (·.value p) = some e →
-      MIEnc aw C w m c g (·.value p) e) :
+      encode (.regular aw w (C.kop (.mem m) (.imm c))) choice (·.interp! p) = some e →
+      MIEnc aw C w m c g (·.interp! p) e) :
     MatchesSDM (.regular aw w (C.kop (.mem m) (.imm c))) := by
   refine matches_of_memA _ fun p choice e he s₀ σ ⟨hinv, hrel, hplaced⟩ => ?_
   obtain ⟨v, hv, hok, ho, hasz, wide, md, rm, b, x, tail, hm, hrm, hB, hX, pre, ib, hpre, hbytes, h15, hcase⟩ :=
     henc p choice e he
-  replace hv : c.value p = some v := hv
+  replace hv : c.interp! p = v := hv
   obtain ⟨d, hd, hEA⟩ := ea_mem_atNA σ hinv e p hplaced hrel _ wide 1 m md rm b x tail (by rw [memFieldsN_one]; exact hm) hB hX aw haw
     pre ib hbytes h15
   rw [hpre] at hEA
@@ -1447,9 +1439,7 @@ theorem encode_cmp_mi {aw : Width} (haw : AddrW aw) (w : Width) (m : AddrExpr) (
   unfold MIEnc
   generalize (aw == .W32) = a at he ⊢
   unfold aluRows at hr
-  cases hvc : val c with
-  | none => simp [hvc] at hr
-  | some v =>
+  generalize hvc : val c = v
   cases hi : immFields w v with
   | none => simp [hvc, hi] at hr
   | some sf =>
@@ -1503,9 +1493,7 @@ theorem encode_test_mi {aw : Width} (haw : AddrW aw) (w : Width) (m : AddrExpr) 
   unfold MIEnc
   generalize (aw == .W32) = a at he ⊢
   simp only [testRows] at hr
-  cases hvc : val c with
-  | none => simp [hvc] at hr
-  | some v =>
+  generalize hvc : val c = v
   cases hi : immFields w v with
   | none => simp [hvc, hi] at hr
   | some sf =>
@@ -1546,10 +1534,7 @@ theorem test_mi_matches {aw : Width} (haw : AddrW aw) (w : Width) (m : AddrExpr)
 
 theorem cmp_rr_placeable (w : Width) (d s : Reg w) :
     Placeable (.regular .W64 w (.cmp (.reg d) (.regOrMem (.reg s)))) :=
-  placeable_of_fixed _ literals fun _ p => by
-    cases w <;> simp only [encodings, ((AluInstr.cmp _) _ _ _).1, aluRows, row, formRow, FormName.digits,
-      Width.beq_eq, reduceCtorEq, decide_true, decide_false, ite_true, ite_false, cmpEnc.rr8_00, cmpEnc.rr8_02,
-      cmpEnc.rrv_01, cmpEnc.rrv_03, aluEnc, List.nil_append] <;> rfl
+  placeable_of_noMem _ _ (fun val => ((AluInstr.cmp w) _ _ val).1) (by rows_noMem [aluRows])
 
 theorem cmp_mr_placeable (w : Width) (m : AddrExpr) (s : Reg w) :
     Placeable (.regular .W64 w (.cmp (.mem m) (.regOrMem (.reg s)))) :=
@@ -1576,7 +1561,7 @@ immediate, if among its rows, is like that row with a zero immediate (`placeable
 theorem imm_row_like (i : Instr) (w : Width) (o : RegOrMem w) (c : ConstExpr) (f : FormName)
     (hok : ∀ val, (i.inScope && i.isEncodable val) = true →
       (o.inScope && (immOk w (val c) && o.ok val && rexOk w o.needsRex o.isHigh)) = true)
-    (hrow : ∀ val v short full, val c = some v → immFields w v = some (short, full) →
+    (hrow : ∀ val v short full, val c = v → immFields w v = some (short, full) →
       row w f [.ofRm o, .imm full] ∈ rows i val) :
     ∀ val : Val, (i.inScope && i.isEncodable val) = true →
       ∃ r ∈ rows i val, r.Like (row w f [.ofRm o, .imm (leBytes (min w.bytes 4) 0)]) ∧ (r.encode val false).isSome := by
@@ -1584,9 +1569,7 @@ theorem imm_row_like (i : Instr) (w : Width) (o : RegOrMem w) (c : ConstExpr) (f
   have h := hok val hp
   simp only [Bool.and_eq_true] at h
   obtain ⟨hs, ⟨hi, hmok⟩, hrex⟩ := h
-  cases hv : val c with
-  | none => simp [hv, immOk] at hi
-  | some v =>
+  generalize hv : val c = v
   rw [hv] at hi
   obtain ⟨short, full, hif⟩ : ∃ short full, immFields w v = some (short, full) := by
     have := immFields_isSome w v
@@ -1611,7 +1594,7 @@ immediate's value nor (with a 32-bit displacement) the displacement's. -/
 theorem imm_row_placeable (i : Instr) (w : Width) (o : RegOrMem w) (c : ConstExpr) (f : FormName)
     (hok : ∀ val, (i.inScope && i.isEncodable val) = true →
       (o.inScope && (immOk w (val c) && o.ok val && rexOk w o.needsRex o.isHigh)) = true)
-    (hrow : ∀ val v short full, val c = some v → immFields w v = some (short, full) →
+    (hrow : ∀ val v short full, val c = v → immFields w v = some (short, full) →
       row w f [.ofRm o, .imm full] ∈ rows i val) :
     Placeable i :=
   placeable_of_row _ _ (imm_row_like i w o c f hok hrow)

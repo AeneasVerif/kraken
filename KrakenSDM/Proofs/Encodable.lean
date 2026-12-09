@@ -24,12 +24,10 @@ theorem memFields_isSome (val : Val) (wide : Bool) (m : AddrExpr) :
     (memFields val wide m).isSome = (m.inScope && m.ok val) := by
   obtain ⟨base, idx, disp⟩ := m
   simp only [memFields, AddrExpr.inScope, AddrExpr.ok]
-  cases val disp with
-  | none => rcases base with _ | _ | _ <;> rcases idx with _ | _ <;> simp [Option.bind]
-  | some d =>
-    by_cases hf : fitsSigned 32 d.toInt = true <;>
-      rcases base with _ | _ | _ <;> rcases idx with _ | ⟨i, sc⟩ <;>
-      simp [hf, guard, Option.bind, failure, noBaseFields] <;> (try split) <;> simp_all [bne]
+  generalize val disp = d
+  by_cases hf : fitsSigned 32 d.toInt = true <;>
+    rcases base with _ | _ | _ <;> rcases idx with _ | ⟨i, sc⟩ <;>
+    simp [hf, guard, Option.bind, failure, noBaseFields] <;> (try split) <;> simp_all [bne]
 
 /-- What a memory operand contributes: REX.B and REX.X bits. -/
 theorem memFields_rex (val : Val) (wide : Bool) (m : AddrExpr) (mod rm b x : Nat) (tail : List UInt8)
@@ -37,10 +35,7 @@ theorem memFields_rex (val : Val) (wide : Bool) (m : AddrExpr) (mod rm b x : Nat
   obtain ⟨base, idx, disp⟩ := m
   have hb : ∀ r : Reg64, (r.num / 8 != 0) = decide (8 ≤ r.num) := by intro r; cases r <;> decide
   simp only [memFields, AddrExpr.needsRex] at h ⊢
-  cases hv : val disp
-  · simp [hv] at h
-  rename_i d
-  simp only [hv] at h
+  generalize hv : val disp = d at h
   by_cases hf : fitsSigned 32 d.toInt = true <;> simp [hf, guard, failure] at h
   rcases base with _ | bb | _
   · rcases idx with _ | ⟨i, sc⟩
@@ -93,13 +88,11 @@ theorem memFields_wide (val : Val) (wide : Bool) (m : AddrExpr) :
       (memFields val false m).map (fun (_, _, b, x, _) => (b, x)) := by
   obtain ⟨base, idx, disp⟩ := m
   simp only [memFields]
-  cases val disp with
-  | none => rfl
-  | some d =>
-    by_cases hf : fitsSigned 32 d.toInt = true <;> simp [hf, guard, failure, Option.bind]
-    rcases base with _ | b | _ <;> rcases idx with _ | ⟨i, sc⟩ <;> simp
-    · split <;> simp
-    · cases i != Reg64.rsp <;> simp
+  generalize val disp = d
+  by_cases hf : fitsSigned 32 d.toInt = true <;> simp [hf, guard, failure, Option.bind]
+  rcases base with _ | b | _ <;> rcases idx with _ | ⟨i, sc⟩ <;> simp
+  · split <;> simp
+  · cases i != Reg64.rsp <;> simp
 
 /-- The displacement size (`wide`) changes `mod` and the displacement bytes only, not what decides
 the REX prefix. -/
@@ -500,7 +493,7 @@ theorem rexInfo_reg_mem {w} (val : Val) (a : RexInfo) (r : Reg w) (m : AddrExpr)
   rw [rexInfo_cons_reg, show Place.rmMem m = Place.ofRm (w := .W64) (.mem m) from rfl, rexInfo_ofRm]
   simp [RegOrMem.inScope, RegOrMem.ok, RegOrMem.needsRex, RegOrMem.isHigh]
 
-theorem immFields_isSome (w : Width) (v : Int64) : (immFields w v).isSome = immOk w (some v) := by
+theorem immFields_isSome (w : Width) (v : Int64) : (immFields w v).isSome = immOk w v := by
   simp only [immFields, immOk]
   by_cases h : w == .W64 <;> simp only [h, ite_true, ite_false, Bool.false_eq_true]
   · by_cases hc : fitsSigned 32 v.toInt = true <;> simp [guard, Option.bind, failure, hc]
@@ -558,10 +551,8 @@ theorem alu_imm_encodable (w : Width) (mk : Dst w → Operand w → Operation w)
       if o.inScope && o.ok val then some ⟨a.need || o.needsRex, a.forbid || o.isHigh⟩ else none := by
     intros; rw [rexInfo_ofRm_imm]
   simp only [hrows, aluRows]
-  cases hc : val c with
-  | none => simp [immOk]
-  | some v =>
-  simp only [Option.bind_some]
+  generalize hc : val c = v
+  try simp only [Option.bind_some]
   have hi := immFields_isSome w v
   cases hf : immFields w v with
   | none =>
@@ -650,7 +641,7 @@ theorem isEncodable_shld (w : Width) (dst : Dst w) (src : Reg w) (count : ShiftC
       (w != .W8 && dst.ok val && rexOk w (dst.needsRex || src.needsRex) (dst.isHigh || src.isHigh) &&
         (match count with
           | .cl => true
-          | .imm8 c => match val c with | some v => -128 ≤ v.toInt ∧ v.toInt < 256 | none => false)) := rfl
+          | .imm8 c => (-128 ≤ (val c).toInt ∧ (val c).toInt < 256))) := rfl
 
 theorem rows_shrd (w : Width) (dst : Dst w) (src : Reg w) (count : ShiftCountExpr) (val : Val) :
     rows (.regular .W64 w (.shrd dst src count)) val = shrdRows val w dst src count := rfl
@@ -661,14 +652,14 @@ theorem isEncodable_shrd (w : Width) (dst : Dst w) (src : Reg w) (count : ShiftC
       (w != .W8 && dst.ok val && rexOk w (dst.needsRex || src.needsRex) (dst.isHigh || src.isHigh) &&
         (match count with
           | .cl => true
-          | .imm8 c => match val c with | some v => -128 ≤ v.toInt ∧ v.toInt < 256 | none => false)) := rfl
+          | .imm8 c => (-128 ≤ (val c).toInt ∧ (val c).toInt < 256))) := rfl
 
 theorem rows_jcc (w : Width) (cc : CondCode) (l : Label) (val : Val) :
     rows (.regular .W64 w (.jcc cc l)) val = jccRows cc (val (relTo l)) := rfl
 theorem inScope_jcc (w : Width) (cc : CondCode) (l : Label) : (Instr.regular .W64 w (.jcc cc l)).inScope = true := rfl
 theorem isEncodable_jcc (w : Width) (cc : CondCode) (l : Label) (val : Val) :
     (Instr.regular .W64 w (.jcc cc l)).isEncodable val =
-      match val (relTo l) with | some d => fitsSigned 32 d.toInt | none => false := rfl
+      fitsSigned 32 (val (relTo l)).toInt := rfl
 
 theorem rows_test (w : Width) (a : RegOrMem w) (b : Operand w) (val : Val) :
     rows (.regular .W64 w (.test a b)) val = testRows val w a b := rfl
@@ -763,7 +754,7 @@ theorem moffsAddr_inScope {w : Width} (val : Val) (r : Reg w) (m : AddrExpr) (h 
   · simp at h
 theorem isEncodable_mov_imm (w : Width) (dst : Dst w) (c : ConstExpr) (val : Val) :
     (Instr.regular .W64 w (.mov dst (.imm c))).isEncodable val =
-      ((if w == .W64 && !isMem dst then (val c).isSome else immOk w (val c)) && dst.ok val &&
+      ((w == .W64 && !isMem dst || immOk w (val c)) && dst.ok val &&
         rexOk w dst.needsRex dst.isHigh) := rfl
 
 theorem rows_push (w : Width) (src : Operand w) (val : Val) :
@@ -806,9 +797,7 @@ theorem shld_encodable (w : Width) (dst : Dst w) (src : Reg w) (count : ShiftCou
     · simp only [List.any_cons, List.any_nil, Bool.or_false]
       rw [row_encode_isSome _ _ _ _ hd2, rexInfo_reg_rm, hfin]
       cases dst.inScope <;> simp
-    · cases hc : val c with
-      | none => simp [hc]
-      | some v =>
+    · generalize hc : val c = v
       simp only [hc]
       by_cases hv : -128 ≤ v.toInt ∧ v.toInt < 256
       · simp only [hv, and_self, ite_true, decide_true, List.any_cons, List.any_nil, Bool.or_false]
@@ -844,9 +833,7 @@ theorem shrd_encodable (w : Width) (dst : Dst w) (src : Reg w) (count : ShiftCou
     · simp only [List.any_cons, List.any_nil, Bool.or_false]
       rw [row_encode_isSome _ _ _ _ hd2, rexInfo_reg_rm, hfin]
       cases dst.inScope <;> simp
-    · cases hc : val c with
-      | none => simp [hc]
-      | some v =>
+    · generalize hc : val c = v
       simp only [hc]
       by_cases hv : -128 ≤ v.toInt ∧ v.toInt < 256
       · simp only [hv, and_self, ite_true, decide_true, List.any_cons, List.any_nil, Bool.or_false]
@@ -859,7 +846,7 @@ theorem shrd_encodable (w : Width) (dst : Dst w) (src : Reg w) (count : ShiftCou
 /-- A shift count an assembler accepts: `cl`, or an 8-bit immediate read as signed or unsigned. -/
 def shiftCountOk (val : Val) : ShiftCountExpr → Bool
   | .cl => true
-  | .imm8 c => match val c with | some v => -128 ≤ v.toInt ∧ v.toInt < 256 | none => false
+  | .imm8 c => (-128 ≤ (val c).toInt ∧ (val c).toInt < 256)
 
 theorem shift_encodable (op : ShiftOp) (w : Width) (dst : Dst w) (count : ShiftCountExpr) (val : Val)
     (mk : Dst w → ShiftCountExpr → Operation w)
@@ -885,9 +872,7 @@ theorem shift_encodable (op : ShiftOp) (w : Width) (dst : Dst w) (count : ShiftC
   rcases count with _ | c
   · simp only [shiftRows, shiftCountOk, List.any_cons, List.any_nil, Bool.or_false, h1, Bool.and_true,
       Bool.and_assoc]
-  · cases hc : val c with
-    | none => simp [shiftRows, shiftCountOk, hc]
-    | some v =>
+  · generalize hc : val c = v
     by_cases hv : -128 ≤ v.toInt ∧ v.toInt < 256
     · simp only [shiftRows, shiftCountOk, hc, hv, and_self, ite_true, decide_true, List.any_cons, h2,
         Bool.and_true, Bool.and_assoc]
@@ -903,9 +888,7 @@ theorem jcc_encodable (w : Width) (cc : CondCode) (l : Label) (val : Val) :
     rw [row0_encode_isSome _ _ _ (by simp), rexInfo_imm]; rfl
   rw [rows_jcc, inScope_jcc, isEncodable_jcc]
   simp only [jccRows, Bool.true_and]
-  cases val (relTo l) with
-  | none => rfl
-  | some rel =>
+  generalize val (relTo l) = rel
   have h8 : fitsSigned 8 rel.toInt = true → fitsSigned 32 rel.toInt = true := by
     simp only [fitsSigned, decide_eq_true_eq]; omega
   by_cases hs : fitsSigned 8 rel.toInt = true <;> by_cases hn : fitsSigned 32 rel.toInt = true <;>
@@ -966,9 +949,8 @@ theorem sseImm_encodable (rr mem : FormName) (aw : AvxWidth) (dst : AvxDst aw) (
   rcases aw with _ | _ | _ <;> rcases dst with (d | d | d) | md <;>
     simp only [sseImmRows, sseImmOk, List.any_nil, Bool.not_false, Bool.false_and, Bool.and_false]
   all_goals try rfl
-  cases hc : val c with
-  | none => simp
-  | some v =>
+  simp only [imm8Ok]
+  generalize hc : val c = v
   rcases src with (s | s | s) | m
   · simp only [AvxRegOrMem.inScope, Bool.true_and]
     by_cases hd : d.num < 16 <;> by_cases hs : s.num < 16 <;> by_cases hv : -128 ≤ v.toInt ∧ v.toInt < 256 <;>
@@ -1102,10 +1084,8 @@ theorem test_encodable (w : Width) (a : RegOrMem w) (b : Operand w) (val : Val) 
     · simp [isEncodable_test_rm, testRows, isMem]
   · rw [isEncodable_test_imm]
     simp only [testRows]
-    cases hc : val c with
-    | none => simp [immOk]
-    | some v =>
-    simp only [Option.bind_some]
+    generalize hc : val c = v
+    try simp only [Option.bind_some]
     have hi := immFields_isSome w v
     cases hf : immFields w v with
     | none => rw [hf] at hi; simp [← hi]
@@ -1200,18 +1180,16 @@ theorem imul_imm_encodable (val : Val) (w : Width) (hw : w ≠ .W8) (d : Reg w) 
       (immOk w (val c) && s.inScope && s.ok val) := by
   have hgen := imul_imm_row_isSome val w hw d s
   simp only [imulImmRows]
-  cases hc : val c with
-  | none => simp [immOk]
-  | some v =>
-    simp only [Option.bind_some]
-    have hi := immFields_isSome w v
-    cases hf : immFields w v with
-    | none => rw [hf] at hi; simp [← hi]
-    | some sf =>
-      obtain ⟨short, full⟩ := sf
-      rw [hf] at hi
-      simp only [Option.isSome_some] at hi
-      cases short <;> simp [hgen, ← hi]
+  generalize hc : val c = v
+  try simp only [Option.bind_some]
+  have hi := immFields_isSome w v
+  cases hf : immFields w v with
+  | none => rw [hf] at hi; simp [← hi]
+  | some sf =>
+    obtain ⟨short, full⟩ := sf
+    rw [hf] at hi
+    simp only [Option.isSome_some] at hi
+    cases short <;> simp [hgen, ← hi]
 
 theorem imul_encodable (w : Width) (dst : Option (Dst w)) (src1 : RegOrMem w) (src2 : Operand w) (val : Val) :
     (encodings (.regular .W64 w (.imul dst src1 src2)) val).isEmpty =
@@ -1385,10 +1363,8 @@ theorem mov_encodable (w : Width) (dst : Dst w) (src : Operand w) (val : Val) :
       rw [row_encode_isSome _ _ _ _ (by simp [Place.disjoint, Place.usesR, Place.usesB]), rexInfo_ofRm_imm]
       simp only [rexOk]
       cases dst.inScope <;> cases dst.ok val <;> cases dst.needsRex <;> cases dst.isHigh <;> cases w <;> rfl
-    cases hc : val c with
-    | none => simp [immOk]
-    | some v =>
-    simp only [Option.isSome_some]
+    generalize hc : val c = v
+    try simp only [Option.isSome_some]
     have hi := immFields_isSome w v
     rcases dst with d | m
     · have hop : ∀ form bs,
@@ -1456,19 +1432,17 @@ theorem push_encodable (w : Width) (src : Operand w) (val : Val) :
         Bool.true_and] at h ⊢ <;> rw [h]
     · rw [isEncodable_push_imm]
       simp only [pushRows, hw, Bool.not_true, Bool.false_eq_true, ite_false, Bool.true_and]
-      cases hc : val c with
-      | none => simp [immOk]
-      | some v =>
-        have hi := immFields_isSome w v
-        simp only [Option.bind_some]
-        cases hf : immFields w v with
-        | none => rw [hf] at hi; simp [← hi]
-        | some sf =>
-          obtain ⟨short, full⟩ := sf
-          rw [hf] at hi
-          simp only [Option.isSome_some] at hi
-          rw [← hi]
-          cases short <;> simp [Option.toList, hacc]
+      generalize hc : val c = v
+      have hi := immFields_isSome w v
+      try simp only [Option.bind_some]
+      cases hf : immFields w v with
+      | none => rw [hf] at hi; simp [← hi]
+      | some sf =>
+        obtain ⟨short, full⟩ := sf
+        rw [hf] at hi
+        simp only [Option.isSome_some] at hi
+        rw [← hi]
+        cases short <;> simp [Option.toList, hacc]
   · simp only [Bool.not_eq_true] at hw
     rcases src with o | c <;> simp [pushRows, isEncodable_push_rm, isEncodable_push_imm, hw]
 
@@ -1495,15 +1469,13 @@ theorem branch_encodable (w : Width) (call : Bool) (t : RelRegOrMem) (val : Val)
     rw [row0_encode_isSome _ _ _ (by simp), rexInfo_imm]; rfl
   rcases t with c | r | m
   · simp only [branchRows, RelRegOrMem.inScope, RelRegOrMem.ok, Bool.true_and]
-    cases val c with
-    | none => rfl
-    | some rel =>
-      simp only
-      by_cases h32 : fitsSigned 32 rel.toInt = true
-      · split <;> simp [h32, hrow]
-      · have h8 : fitsSigned 8 rel.toInt = false := by
-          revert h32; simp only [fitsSigned, decide_eq_true_eq, decide_eq_false_iff_not]; omega
-        simp [h32, h8]
+    generalize val c = rel
+    try simp only
+    by_cases h32 : fitsSigned 32 rel.toInt = true
+    · split <;> simp [h32, hrow]
+    · have h8 : fitsSigned 8 rel.toInt = false := by
+        revert h32; simp only [fitsSigned, decide_eq_true_eq, decide_eq_false_iff_not]; omega
+      simp [h32, h8]
   · simp only [branchRows, List.any_cons, List.any_nil, Bool.or_false, RelRegOrMem.inScope, RelRegOrMem.ok]
     rw [row64_encode_isSome _ _ _ _ (by simp [Place.disjoint, Place.usesB]), rexInfo_ofRm]
     simp [RegOrMem.inScope, RegOrMem.ok, RegOrMem.isHigh, Reg.isHigh_wide r rfl]
@@ -1779,9 +1751,8 @@ theorem mulx_encodable (w : Width) (hi lo : Reg w) (src : RegOrMem w) (val : Val
 
 theorem imm8Place_isSome (val : Val) (c : ConstExpr) : (imm8Place val c).isSome = imm8Ok val c := by
   simp only [imm8Place, imm8Ok]
-  cases val c with
-  | none => rfl
-  | some v => by_cases hv : -128 ≤ v.toInt ∧ v.toInt < 256 <;> simp [hv]
+  generalize val c = v
+  by_cases hv : -128 ≤ v.toInt ∧ v.toInt < 256 <;> simp [hv]
 
 theorem evexMov_encodable (f : AvxWidth → EvexMov) (aw : AvxWidth) (dst : AvxDst aw) (src : AvxRegOrMem aw)
     (val : Val) (i : Instr) (hrows : rows i val = EvexMov.rows f aw dst src)
@@ -2264,12 +2235,10 @@ theorem vpsrld_encodable (aw : AvxWidth) (dst : AvxDst aw) (src : AvxRegOrMem aw
     rcases aw with _ | _ | _ <;> rcases dst with (d | d | d) | md <;> rcases src with (x | x | x) | ms <;>
       simp only [vpsrldVexShape, Bool.false_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hs <;>
       simp only [vpsrldVexRows, vpsrldOk, AvxRegOrMem.inScope, imm8Ok, Bool.true_and] <;>
-      cases val c with
-      | none => simp
-      | some v =>
-        by_cases hv : -128 ≤ v.toInt ∧ v.toInt < 256 <;>
-          simp [hs.1, hs.2, hv, vexRow_ri_isSome val .VPSRLD_XMMdq_XMMdq_IMMb _ _ _ 2 rfl,
-            vexRow_ri_isSome val .VPSRLD_YMMqq_YMMqq_IMMb _ _ _ 2 rfl]
+      generalize val c = v <;>
+      by_cases hv : -128 ≤ v.toInt ∧ v.toInt < 256 <;>
+        simp [hs.1, hs.2, hv, vexRow_ri_isSome val .VPSRLD_XMMdq_XMMdq_IMMb _ _ _ 2 rfl,
+          vexRow_ri_isSome val .VPSRLD_YMMqq_YMMqq_IMMb _ _ _ 2 rfl]
   · rcases dst with d | md
     · rcases src with x | ms
       · simp only [vpsrldEvexRows, vpsrldOk, AvxRegOrMem.inScope]
@@ -2404,13 +2373,11 @@ theorem btc_encodable (w : Width) (dst : Dst w) (src : Operand w) (val : Val) :
     · have hb' : (w == .W8) = false := by cases w <;> first | rfl | exact absurd rfl hb
       simp only [btcRows, hb', ite_false, Bool.false_eq_true, bne, Bool.not_false, Bool.true_and,
         Bool.and_true, imm8Ok]
-      cases hc : val c with
-      | none => simp
-      | some v =>
-        by_cases hv : -128 ≤ v.toInt ∧ v.toInt < 256
-        · simp only [hv, and_self, ite_true, decide_true, List.any_cons, List.any_nil, Bool.or_false, h2,
-            Bool.and_true, Bool.and_assoc]
-        · simp only [hv, ite_false, decide_false, List.any_nil, Bool.and_false]
+      generalize hc : val c = v
+      by_cases hv : -128 ≤ v.toInt ∧ v.toInt < 256
+      · simp only [hv, and_self, ite_true, decide_true, List.any_cons, List.any_nil, Bool.or_false, h2,
+          Bool.and_true, Bool.and_assoc]
+      · simp only [hv, ite_false, decide_false, List.any_nil, Bool.and_false]
 
 theorem rows_xchg (w : Width) (dst : Dst w) (src : Reg w) (val : Val) :
     rows (.regular .W64 w (.xchg dst src)) val = xchgRows w dst src := rfl

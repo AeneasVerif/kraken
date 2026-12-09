@@ -280,12 +280,14 @@ def Slot.valueAt (s : Slot) (p : Std.Rco Int64) : Int64 :=
   | _ => s.value
 
 /-- The evaluator the slots describe, for an instruction at `p`. A literal with no slot (from a
-generator that records none, `Source`) has its own value, as it does in a slot. -/
+generator that records none, `Source`) has its own value, as it does in a slot. Any other constant
+without a slot gets 0; the callers skip an instruction whose labels the slots do not all resolve
+(`Slots.resolves`), since Kraken's own evaluation would reach `unresolvedLabel` there. -/
 def Slots.val (sl : Slots) (p : Std.Rco Int64) : Val := fun c =>
   match (sl.find? (·.expr == c)).map (·.valueAt p), c with
-  | some v, _ => some v
-  | none, .int64 v => some v
-  | none, _ => none
+  | some v, _ => v
+  | none, .int64 v => v
+  | none, _ => 0
 
 /-- Label addresses giving each slot its value, for an instruction at `p`. -/
 def Slots.labels (sl : Slots) (p : Std.Rco Int64) : LabelMap :=
@@ -302,11 +304,17 @@ def Slots.labels (sl : Slots) (p : Std.Rco Int64) : LabelMap :=
       [(m, s.aux), (l, s.value + (s.aux - j) - k)]
     | _ => []
 
+/-- Whether the labels the slots define at `p` resolve every label `i` uses. -/
+def Slots.resolves (sl : Slots) (i : Instr) (p : Std.Rco Int64) : Bool :=
+  let labels := sl.labels p
+  i.usedLabels.all fun l => (labels.lookup l).isSome
+
 /-- A slot whose value Kraken's own evaluation under `labels` does not give, if any: a check on
 `Slots.labels`, so that the test exercises the values it means to. -/
 def Slots.check (sl : Slots) (labels : LabelMap) (p : Std.Rco Int64) : Option String :=
   sl.toList.findSome? fun s =>
-    let got := @ConstExpr.value (labelsOf labels) p s.expr
+    let got := if s.expr.usedLabels.all fun l => (labels.lookup l).isSome then
+      some (@ConstExpr.interp! (labelsOf labels) s.expr p) else none
     if got == some (s.valueAt p) then none
     else some s!"{repr s.expr} is {repr got} under the labels, not {s.valueAt p}"
 
@@ -784,7 +792,7 @@ aligned to 16 half of the time. An absolute address is aimed when drawn (`rndAbs
 address size only the low halves count, so the register set gets random upper bits. -/
 def placeMemory (i : Instr) (val : Val) (s : MachineData) : R MachineData := do
   let some ⟨base, idx, disp⟩ := AddrExpr.ofInstr i | return s
-  let some d := val disp | return s
+  let d := val disp
   if (← rnd 8) == 0 then return s
   let off ← if (← rndBool) then pure (16 * (← rnd (memSize / 16 - 1))) else rnd (memSize - 16)
   let target := memBase + BitVec.ofNat 64 off - d.toBitVec
@@ -828,7 +836,7 @@ def store8 (s : MachineData) (a v : BitVec 64) : MachineData :=
 
 /-- The address `m` names in `s`, for an instruction ending at `upper`, at address size `aw`. -/
 def eaOf (aw : Width) (val : Val) (s : MachineData) (upper : BitVec 64) (m : AddrExpr) : Option (BitVec 64) := do
-  let d := (← val m.disp).toBitVec
+  let d := (val m.disp).toBitVec
   let b := match m.base with
     | some .rip => upper
     | some (.reg r) => s.regs.get64 r
@@ -957,12 +965,15 @@ def hexBytes (bs : List UInt8) : String :=
 
 /-- Place an instruction: choose its address and a length at which the chosen constant values give
 an encoding of that length (they can depend on it), aim its `rip`-relative operands, and solve for
-the label addresses. Then check that Kraken's own evaluation of every constant (`ConstExpr.value`)
+the label addresses. Then check that Kraken's own evaluation of every constant (`ConstExpr.interp!`)
 under those labels gives the chosen values, and encode again exactly as the theorems do, with that
 evaluation, checking that this gives the same bytes. -/
 def place (i : Instr) (sl : Slots) (choice : Nat) :
     R (Except String (Option (Enc × BitVec 64 × LabelMap × Val))) := do
   let pc := codeBase + BitVec.ofNat 64 (← rnd 4096)
+  -- A label without a slot has no address: skip the instruction, as there is nothing to place.
+  -- (The labels the slots define do not depend on the address.)
+  if !sl.resolves i (span pc 0) then return .ok none
   let fits (sl : Slots) (n : Nat) := (encode i choice (sl.val (span pc n))).any (·.bytes.length == n)
   let some n := (List.range 16).find? (fits sl) | return .ok none
   -- A `rip`-relative displacement is always 32 bits, so aiming it does not change the length.
@@ -971,7 +982,7 @@ def place (i : Instr) (sl : Slots) (choice : Nat) :
   let p := span pc n
   let labels := sl.labels p
   if let some why := sl.check labels p then return .error why
-  let val : Val := fun c => @ConstExpr.value (labelsOf labels) p c
+  let val : Val := fun c => @ConstExpr.interp! (labelsOf labels) c p
   let some e := encode i choice val | return .error "labels give no encoding"
   let some e₁ := encode i choice (sl.val p) | return .error "unreachable"
   if e.bytes != e₁.bytes then
@@ -1216,7 +1227,7 @@ def encodingLines (seed n : Nat) (src : Source := ownSource) : List String := Id
       let nums := labels.map (fun (l, a) => s!"{l}={a.toInt}") ++
         consts.map fun (s, n) => s!"C{n}={(s.valueAt p).toInt}"
       s!"{text}\t{";".intercalate syms}\t{";".intercalate nums}\t{encs}"
-    let lens := (List.range 16).filter fun len =>
+    let lens := if !sl.resolves i (span codeBase 0) then [] else (List.range 16).filter fun len =>
       (List.range 6).any fun c => (encode i c (sl.val (span codeBase len))).any (·.bytes.length == len)
     if lens.isEmpty then
       -- Labels for an instruction of no length: an out-of-range relative value stays out of range
@@ -1224,7 +1235,7 @@ def encodingLines (seed n : Nat) (src : Source := ownSource) : List String := Id
       out := out.push (line (span codeBase 0) "-")
     for len in lens do
       let p := span codeBase len
-      let val : Val := fun c => @ConstExpr.value (labelsOf (sl.labels p)) p c
+      let val : Val := fun c => @ConstExpr.interp! (labelsOf (sl.labels p)) c p
       -- Only encodings of this length: the theorems pair `val` at `p` with an encoding `Placed`
       -- at `p`, which fixes its length.
       let encs := (((encodings i val).filter (·.bytes.length == len)).map (hexBytes ·.bytes)).eraseDups

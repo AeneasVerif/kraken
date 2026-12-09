@@ -159,6 +159,6 @@ theorem bswap_matches (w : Width) (d : Reg64) : MatchesSDM (.regular .W64 w (.bs
   rw [hrun]; exact Outcome.picks_ok false fun _ => ((), regPost w d (kbswap w (s₀.regs.get (.low d w))) σ p.upper.toBitVec)
 
 theorem bswap_placeable (w : Width) (d : Reg64) : Placeable (.regular .W64 w (.bswap (.low d w))) :=
-  placeable_of_fixed _ literals fun _ _ => by cases w <;> rfl
+  placeable_of_noMem _ (bswapRows w (.low d w)) (fun _ => rfl) (by cases w <;> rows_noMem [bswapRows])
 
 end KrakenSDM.Spec

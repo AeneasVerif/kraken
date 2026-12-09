@@ -199,7 +199,7 @@ theorem interp_sha_rr [Labels] (o : ShaOp) (d s : RegMm) (st : MachineData) (p :
     ShaOp.kop, ShaOp.f, BitVec.setWidth_eq] <;> rfl
 
 theorem interp_sha_rm [Labels] (aw : Width) (o : ShaOp) (d : RegMm) (m : AddrExpr) (st : MachineData) (p : Std.Rco Int64)
-    (dp : Int64) (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (dp : Int64) (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.avx aw .W128 (o.kop (.avx (.xmm d)) (.mem m))) st p).All post ↔
       (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0 ∧
       ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 = some i ∧

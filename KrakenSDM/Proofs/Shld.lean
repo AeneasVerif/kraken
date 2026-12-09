@@ -245,12 +245,10 @@ def dRows (rvcl rvi mvcl mvi : FormName) (val : Val) (w : Width) (dst : Dst w) (
   match count with
   | .cl => [row w (if mem then mvcl else rvcl) [.ofReg src, .ofRm dst]]
   | .imm8 c =>
-    match val c with
-    | some v =>
-      if -128 ≤ v.toInt ∧ v.toInt < 256 then
-        [row w (if mem then mvi else rvi) [.ofReg src, .ofRm dst, .imm (leBytes 1 (v.toInt % 256).toNat)]]
-      else []
-    | none => []
+    let v := val c
+    if -128 ≤ v.toInt ∧ v.toInt < 256 then
+      [row w (if mem then mvi else rvi) [.ofReg src, .ofRm dst, .imm (leBytes 1 (v.toInt % 256).toNat)]]
+    else []
 
 /-- `dRows` without a `67` is `dRows`. -/
 theorem dRows_withAsz_false (rvcl rvi mvcl mvi : FormName) (val : Val) (w : Width) (dst : Dst w) (src : Reg w)
@@ -263,9 +261,7 @@ theorem dRows_withAsz_false (rvcl rvi mvcl mvi : FormName) (val : Val) (w : Widt
     | cl => rfl
     | imm8 c =>
       dsimp only
-      split
-      · split <;> rfl
-      · rfl
+      split <;> rfl
 
 /-- A double-precision shift (`shld`, `shrd`): Kraken's operation, the spec's, and their forms. -/
 structure DShift where
@@ -392,14 +388,14 @@ theorem interp_rcl [Labels] (w : Width) (d r : Reg64) (s : MachineData) (p : Std
   exact D.body_reg w d s p _ _ post
 
 theorem interp_ri [Labels] (w : Width) (d r : Reg64) (k : ConstExpr) (s : MachineData) (p : Std.Rco Int64)
-    {v : Int64} (hv : k.value p = some v) (post : MachineState → Prop) :
+    {v : Int64} (hv : k.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.regular .W64 w (D.kop (.reg (.low d w)) (.low r w) (.imm8 k))) s p).All post ↔
       ∀ c, post (Shift.K w d (D.O w (s.regs.get (.low d w)) (s.regs.get (.low r w))
         (maskCount w (v.toBitVec.take 8))) s p.upper c) := by
   simp only [Kraken.run, Instr.interp, Effects.All]
   rw [@interp_eq D _ ⟨.W64⟩]
   simp only [RegOrMem.interp, Reg.interp, ShiftCountExpr.interpMasked, ShiftCountExpr.interp,
-    interp!_of_value hv]
+    hv]
   simp only [D.body_reg]
   rfl
 
@@ -479,7 +475,7 @@ theorem encode_rcl (w : Width) (hw : Wide w) (d r : Reg64) (choice : Nat) (val :
 
 theorem encode_ri (w : Width) (hw : Wide w) (d r : Reg64) (k : ConstExpr) (choice : Nat) (val : Val) (e : Enc)
     (he : encode (.regular .W64 w (D.kop (.reg (.low d w)) (.low r w) (.imm8 k))) choice val = some e) :
-    ∃ v, val k = some v ∧ e.operandSize = w.bits ∧ e.form = D.rvi ∧
+    ∃ v, val k = v ∧ e.operandSize = w.bits ∧ e.form = D.rvi ∧
       e.fields.modrm = some (3, r.num % 8, d.num % 8) ∧ e.fields.rexR = r.num / 8 ∧ e.fields.rexB = d.num / 8 ∧
       e.bytes.drop e.ipOffset = leBytes 1 (v.toInt % 256).toNat ∧ e.bytes.length ≤ 15 ∧
       e.ipOffset ≤ e.bytes.length := by
@@ -487,9 +483,7 @@ theorem encode_ri (w : Width) (hw : Wide w) (d r : Reg64) (k : ConstExpr) (choic
   rw [D.rows_eq] at hq
   have h8 : (w == .W8) = false := by cases w <;> first | exact absurd hw id | rfl
   simp only [dRows, h8, isMem, Bool.false_eq_true, ite_false] at hq
-  cases hv : val k with
-  | none => simp [hv] at hq
-  | some v =>
+  generalize hv : val k = v
   refine ⟨v, rfl, ?_⟩
   simp only [hv] at hq
   split at hq
@@ -548,7 +542,7 @@ theorem ri_matches (w : Width) (hw : Wide w) (d r : Reg64) (k : ConstExpr) :
     exact ⟨hr.1, rfl, hr.2⟩
 
 theorem body_mem [Labels] (aw w : Width) (m : AddrExpr) (s : MachineData) (p : Std.Rco Int64) (d : Int64)
-    (hd : m.disp.value p = some d) (a b : BitVec w.bits) (n : Nat) (i : Int)
+    (hd : m.disp.interp! p = d) (a b : BitVec w.bits) (n : Nat) (i : Int)
     (hload : Mem.loadInt s.dmem (memAddrA aw s.regs.get64 p.upper.toBitVec m d) w.bytes = some i)
     (post : MachineState → Prop) :
     (@dbody _ ⟨aw⟩ w (.mem m) s p (fun s' => .done ⟨s', p.upper⟩) a (D.v w a b n) (D.cf w a n) n).All post ↔
@@ -561,7 +555,7 @@ theorem body_mem [Labels] (aw w : Width) (m : AddrExpr) (s : MachineData) (p : S
   rfl
 
 theorem interp_mcl [Labels] (aw w : Width) (m : AddrExpr) (r : Reg64) (s : MachineData) (p : Std.Rco Int64)
-    (d : Int64) (hd : m.disp.value p = some d) (post : MachineState → Prop) :
+    (d : Int64) (hd : m.disp.interp! p = d) (post : MachineState → Prop) :
     (Kraken.run (.regular aw w (D.kop (.mem m) (.low r w) .cl)) s p).All post ↔
     ∃ i, Mem.loadInt s.dmem (memAddrA aw s.regs.get64 p.upper.toBitVec m d) w.bytes = some i ∧
       ∀ c, post (Shift.KM w (memAddrA aw s.regs.get64 p.upper.toBitVec m d)
@@ -579,7 +573,7 @@ theorem interp_mcl [Labels] (aw w : Width) (m : AddrExpr) (r : Reg64) (s : Machi
     exact D.body_mem aw w m s p d hd _ _ _ i h post
 
 theorem interp_mi [Labels] (aw w : Width) (m : AddrExpr) (r : Reg64) (k : ConstExpr) (s : MachineData)
-    (p : Std.Rco Int64) (d : Int64) (hd : m.disp.value p = some d) {v : Int64} (hv : k.value p = some v)
+    (p : Std.Rco Int64) (d : Int64) (hd : m.disp.interp! p = d) {v : Int64} (hv : k.interp! p = v)
     (post : MachineState → Prop) :
     (Kraken.run (.regular aw w (D.kop (.mem m) (.low r w) (.imm8 k))) s p).All post ↔
     ∃ i, Mem.loadInt s.dmem (memAddrA aw s.regs.get64 p.upper.toBitVec m d) w.bytes = some i ∧
@@ -594,7 +588,7 @@ theorem interp_mi [Labels] (aw w : Width) (m : AddrExpr) (r : Reg64) (k : ConstE
   | none => simp [Effects.All]
   | some i =>
     simp only [Option.some.injEq, exists_eq_left', Reg.interp, ShiftCountExpr.interpMasked, ShiftCountExpr.interp,
-      interp!_of_value hv]
+      hv]
     exact D.body_mem aw w m s p d hd _ _ _ i h post
 
 /-- What a double shift of memory does once memory has been read. -/
@@ -717,7 +711,7 @@ theorem encode_mcl {aw : Width} (haw : AddrW aw) (w : Width) (hw : Wide w) (m : 
 theorem encode_mi {aw : Width} (haw : AddrW aw) (w : Width) (hw : Wide w) (m : AddrExpr) (r : Reg64) (k : ConstExpr)
     (choice : Nat) (val : Val)
     (e : Enc) (he : encode (.regular aw w (D.kop (.mem m) (.low r w) (.imm8 k))) choice val = some e) :
-    ∃ v, val k = some v ∧ e.form = D.mvi ∧ e.operandSize = w.bits ∧ e.fields.asz = (aw == .W32) ∧
+    ∃ v, val k = v ∧ e.form = D.mvi ∧ e.operandSize = w.bits ∧ e.fields.asz = (aw == .W32) ∧
     ∃ wide md rm b x tail, memFields val wide m = some (md, rm, b, x, tail) ∧
       e.fields.modrm = some (md, r.num % 8, rm) ∧ e.fields.rexR = r.num / 8 ∧ e.fields.rexB = b ∧
       e.fields.rexX = x ∧
@@ -728,9 +722,7 @@ theorem encode_mi {aw : Width} (haw : AddrW aw) (w : Width) (hw : Wide w) (m : A
   generalize (aw == .W32) = a at hq ⊢
   have h8 : (w == .W8) = false := by cases w <;> first | exact absurd hw id | rfl
   simp only [dRows, h8, isMem, Bool.false_eq_true, ite_false, ite_true] at hq
-  cases hv : val k with
-  | none => simp [hv] at hq
-  | some v =>
+  generalize hv : val k = v
   refine ⟨v, rfl, ?_⟩
   simp only [hv] at hq
   split at hq
@@ -848,9 +840,7 @@ theorem i_row (w : Width) (dst : Dst w) (src : Reg w) (k : ConstExpr) (val : Val
   simp only [dRows] at hq
   split at hq
   · simp at hq
-  · cases hv : val k with
-    | none => simp [hv] at hq
-    | some v =>
+  · generalize hv : val k = v
     simp only [hv] at hq
     split at hq
     · simp only [List.mem_singleton] at hq

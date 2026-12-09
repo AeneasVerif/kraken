@@ -463,7 +463,7 @@ def unMemK (U : Unary) (w : Width) (addr : BitVec 64) (x : BitVec w.bits) (s : M
 /-- Kraken's `U m` at address size `aw`: the load at `memAddrA` must succeed, and then memory gets
 the result. -/
 theorem interp_un_m [Labels] (U : Unary) (aw : Width) {w : Width} (m : AddrExpr) (st : MachineData)
-    (p : Std.Rco Int64) (d : Int64) (hd : m.disp.value p = some d) (post : MachineState → Prop) :
+    (p : Std.Rco Int64) (d : Int64) (hd : m.disp.interp! p = d) (post : MachineState → Prop) :
     (Kraken.run (.regular aw w (U.kop (.mem m))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes = some i ∧
       Pick.all false (fun _ => post (unMemK U w (memAddrA aw st.regs.get64 p.upper.toBitVec m d)
@@ -603,7 +603,7 @@ theorem un_m_step (U : Unary) {aw : Width} (haw : AddrW aw) (w : Width) (m : Add
     (e : Enc) (he : encode (.regular aw w (U.kop (.mem m))) choice val = some e)
     (s₀ : MachineData) (p : Std.Rco Int64) (σ : St) (hinv : Inv σ) (hrel : Rel ⟨s₀, p.lower⟩ σ)
     (hplaced : Placed e p σ) :
-    ∃ d, val m.disp = some d ∧ ∃ seg : Segment, NullData seg ∧
+    ∃ d, val m.disp = d ∧ ∃ seg : Segment, NullData seg ∧
       Sdm.runAtA e p.lower.toBitVec σ =
         ((Logical_Mem_Read seg ⟨64, memAddrA aw s₀.regs.get64 p.upper.toBitVec m d⟩ (w.bits : Int)
           .Memory_Read_Modify_Write).run (resetStep σ)).bind fun r =>

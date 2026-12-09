@@ -117,10 +117,10 @@ theorem ins_check (c : Instruction_Context) (hpp : c.vex_pp = Isa.bv 2 1) (hb : 
 
 /-- Kraken's `vinserti64x4` on registers. -/
 theorem interp_ins_rr [Labels] (d a : AvxReg .W512) (b : AvxReg .W256) (c : ConstExpr) (st : MachineData)
-    (p : Std.Rco Int64) {v : Int64} (hv : c.value p = some v) (post : MachineState → Prop) :
+    (p : Std.Rco Int64) {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.avx .W64 .W512 (.vinserti64x4 (.avx d) (.avx a) (.avx b) c)) st p).All post ↔
       post ⟨st.setAvxReg d (insLanes (st.zmms.get a) (st.zmms.get b) (v.toBitVec.take 8)), p.upper⟩ := by
-  rw [← interp!_of_value hv]; exact Iff.rfl
+  rw [← hv]; exact Iff.rfl
 
 /-! ## Between registers -/
 
@@ -198,7 +198,7 @@ theorem rows_ins_rr (d a : AvxReg .W512) (b : AvxReg .W256) (c : ConstExpr) (val
 /-- What `encode` gives for a register `vinserti64x4`: `src1` in `EVEX.vvvv`, the immediate byte last. -/
 theorem encode_ins_rr (d a : AvxReg .W512) (b : AvxReg .W256) (c : ConstExpr) (choice : Nat) (val : Val)
     (e : Enc) (he : encode (.avx .W64 .W512 (.vinserti64x4 (.avx d) (.avx a) (.avx b) c)) choice val = some e) :
-    ∃ v, val c = some v ∧ e.form = insFormRR ∧ EvexLayout e ∧ e.evexF.vvvv = a.base.num ∧
+    ∃ v, val c = v ∧ e.form = insFormRR ∧ EvexLayout e ∧ e.evexF.vvvv = a.base.num ∧
       e.fields.rexW = true ∧ e.fields.rexX = 0 ∧ e.fields.modrm = some (3, d.base.num % 8, b.base.num % 8) ∧
       e.fields.rexR = d.base.num / 8 ∧ e.fields.rexB = b.base.num / 8 ∧
       e.bytes.drop e.ipOffset = leBytes 1 (v.toInt % 256).toNat ∧ e.bytes.length ≤ 15 ∧
@@ -365,7 +365,7 @@ theorem rows_ins_mem (d a : AvxReg .W512) (m : AddrExpr) (c : ConstExpr) (val : 
 theorem encode_ins_memA {ad : Width} (had : AddrW ad) (d a : AvxReg .W512) (m : AddrExpr) (c : ConstExpr)
     (choice : Nat) (val : Val) (e : Enc)
     (he : encode (.avx ad .W512 (.vinserti64x4 (.avx d) (.avx a) (.mem m) c)) choice val = some e) :
-    ∃ v, val c = some v ∧ e.form = insFormM ∧ EvexLayoutA e ∧ e.fields.asz = (ad == .W32) ∧
+    ∃ v, val c = v ∧ e.form = insFormM ∧ EvexLayoutA e ∧ e.fields.asz = (ad == .W32) ∧
       e.evexF.vvvv = a.base.num ∧ e.evexF.pp = 1 ∧ e.evexF.L = 2 ∧ e.fields.rexW = true ∧
     ∃ wide md rm b x tail, memFieldsN val wide 32 m = some (md, rm, b, x, tail) ∧
       e.fields.modrm = some (md, d.base.num % 8, rm) ∧ e.fields.rexR = d.base.num / 8 ∧ e.fields.rexB = b ∧
@@ -419,13 +419,13 @@ theorem encode_ins_memA {ad : Width} (had : AddrW ad) (d a : AvxReg .W512) (m : 
 
 /-- Kraken's `vinserti64x4` with a memory source: the load must succeed. -/
 theorem interp_ins_mem [Labels] (ad : Width) (d a : AvxReg .W512) (m : AddrExpr) (c : ConstExpr)
-    (st : MachineData) (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.value p = some dp) {v : Int64}
-    (hv : c.value p = some v) (post : MachineState → Prop) :
+    (st : MachineData) (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.interp! p = dp) {v : Int64}
+    (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.avx ad .W512 (.vinserti64x4 (.avx d) (.avx a) (.mem m) c)) st p).All post ↔
       ∃ i, Mem.loadInt st.dmem (memAddrA ad st.regs.get64 p.upper.toBitVec m dp) AvxWidth.W256.bytes = some i ∧
         post ⟨st.setAvxReg d (insLanes (st.zmms.get a) (BitVec.ofInt AvxWidth.W256.bits i) (v.toBitVec.take 8)),
           p.upper⟩ := by
-  rw [← interp!_of_value hv]
+  rw [← hv]
   simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx, Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, Bool.false_and,
     Bool.false_eq_true, ite_false]

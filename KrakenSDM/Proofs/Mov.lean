@@ -111,12 +111,10 @@ theorem mov32_not_moffs {w : Width} (dst : Dst w) (src : Operand w) (choice : Na
   · simp only [movRows] at hr'
     split at hr'
     · cases hr'
-    · split at hr'
-      · cases hr'
-      · simp only [isMem, List.append_nil, List.mem_singleton] at hr'
-        subst hr'
-        simp only [Row.withAsz, row, formRow] at hf
-        cases w <;> cases load <;> exact absurd hf (by decide)
+    · simp only [isMem, List.append_nil, List.mem_singleton] at hr'
+      subst hr'
+      simp only [Row.withAsz, row, formRow] at hf
+      cases w <;> cases load <;> exact absurd hf (by decide)
 
 theorem encode_mov_rr (w : Width) (hw : Wide w) (d s : Reg64) (choice : Nat) (val : Val) (e : Enc)
     (he : encode (.regular .W64 w (.mov (.reg (.low d w)) (.regOrMem (.reg (.low s w))))) choice val = some e) :
@@ -210,7 +208,7 @@ theorem mov_rr_matches (w : Width) (hw : Wide w) (d s : Reg64) :
 
 theorem mov_rr_placeable (w : Width) (d s : Reg w) :
     Placeable (.regular .W64 w (.mov (.reg d) (.regOrMem (.reg s)))) :=
-  placeable_of_fixed _ literals fun _ _ => by cases w <;> rfl
+  placeable_of_noMem _ (movRows literals w (.reg d) (.regOrMem (.reg s))) (fun _ => rfl) (by rows_noMem [movRows])
 
 theorem encode_mov_rr8 (d s : Reg .W8) (choice : Nat) (val : Val) (e : Enc)
     (he : encode (.regular .W64 .W8 (.mov (.reg d) (.regOrMem (.reg s)))) choice val = some e) :
@@ -316,17 +314,15 @@ theorem mov_rr8_matches (d s : Reg .W8) :
 
 theorem encode_mov_ri (w : Width) (hw : Wide w) (d : Reg64) (c : ConstExpr) (choice : Nat) (val : Val) (e : Enc)
     (he : encode (.regular .W64 w (.mov (.reg (.low d w)) (.imm c))) choice val = some e) :
-    ∃ v, val c = some v ∧ e.operandSize = w.bits ∧ e.bytes.length ≤ 15 ∧ e.ipOffset ≤ e.bytes.length ∧
+    ∃ v, val c = v ∧ e.operandSize = w.bits ∧ e.bytes.length ≤ 15 ∧ e.ipOffset ≤ e.bytes.length ∧
       e.fields.rexB = d.num / 8 ∧
-      ((e.form = .MOV_GPRv_IMMz ∧ immOk w (some v) = true ∧ e.fields.modrm = some (3, 0, d.num % 8) ∧
+      ((e.form = .MOV_GPRv_IMMz ∧ immOk w v = true ∧ e.fields.modrm = some (3, 0, d.num % 8) ∧
           e.bytes.drop e.ipOffset = leBytes (min w.bytes 4) (v.toBitVec.setWidth w.bits).toNat) ∨
        (e.form = .MOV_GPRv_IMMv ∧ e.fields.opcode = setLow [0xB8] d.num ∧
           e.bytes.drop e.ipOffset = leBytes w.bytes (v.toBitVec.setWidth w.bits).toNat)) := by
   obtain ⟨r, hr, wide, hm⟩ := mem_encodings (mem_of_encode he)
   simp only [instr_eqns, movRows] at hr
-  cases hv : val c with
-  | none => simp [hv] at hr
-  | some v =>
+  generalize hv : val c = v
   refine ⟨v, rfl, ?_⟩
   simp only [hv] at hr
   cases hi : immFields w v with
@@ -432,19 +428,19 @@ theorem imm_full64v (v : Int64) :
 
 /-- Kraken's `mov r, imm`: the constant's value, truncated to the width. -/
 theorem interp_mov_ri [Labels] {w : Width} (d : Reg w) (c : ConstExpr) (st : MachineData) (p : Std.Rco Int64)
-    {v : Int64} (hv : c.value p = some v) (post : MachineState → Prop) :
+    {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.regular .W64 w (.mov (.reg d) (.imm c))) st p).All post ↔
       post ⟨st.setReg d (v.toBitVec.setWidth w.bits), p.upper⟩ := by
-  rw [← interp!_of_value hv]
+  rw [← hv]
   simp only [Kraken.run, Instr.interp, Operation.interp, Operand.interp, Effects.All]
   simp only [MachineData.set, Effects.All, BitVec.truncate]
 
 /-- The spec's step for any encoding of `mov r, imm` at a wide width. -/
 theorem mov_ri_step [Labels] (w : Width) (hw : Wide w) (d : Reg64) (c : ConstExpr) (p : Std.Rco Int64)
     (choice : Nat) (e : Enc)
-    (he : encode (.regular .W64 w (.mov (.reg (.low d w)) (.imm c))) choice (·.value p) = some e)
+    (he : encode (.regular .W64 w (.mov (.reg (.low d w)) (.imm c))) choice (·.interp! p) = some e)
     (s : MachineData) (σ : St) (hs : Setting e s p σ) :
-    ∃ v, c.value p = some v ∧
+    ∃ v, c.interp! p = v ∧
       Sdm.runAt e p.lower.toBitVec σ = .ok ((), regPost w d (v.toBitVec.setWidth w.bits) σ p.upper.toBitVec) := by
   obtain ⟨hinv, hrel, hplaced⟩ := hs
   obtain ⟨v, hv, ho, h15, hle, hb, hcase⟩ := encode_mov_ri w hw d c choice _ e he
@@ -502,9 +498,7 @@ theorem mov_ri_placeable (w : Width) (hw : Wide w) (d : Reg64) (c : ConstExpr) :
   refine placeable_of_row _ (row w .MOV_GPRv_IMMv [.ofOpReg (.low d w), .imm (leBytes w.bytes 0)]) fun val hp => ?_
   obtain ⟨r, hr, -⟩ := exists_row _ val hp
   simp only [instr_eqns, movRows] at hr
-  cases hv : val c with
-  | none => simp [hv] at hr
-  | some v =>
+  generalize hv : val c = v
   simp only [hv] at hr
   have h8 : (w == .W8) = false := by cases w <;> first | exact absurd hw id | rfl
   obtain ⟨bs, hbs, hlen⟩ : ∃ bs, (if w == .W64 then some (leBytes 8 v.toBitVec.toNat)
@@ -529,16 +523,14 @@ theorem mov_ri_placeable (w : Width) (hw : Wide w) (d : Reg64) (c : ConstExpr) :
 
 theorem encode_mov_ri8 (d : Reg .W8) (c : ConstExpr) (choice : Nat) (val : Val) (e : Enc)
     (he : encode (.regular .W64 .W8 (.mov (.reg d) (.imm c))) choice val = some e) :
-    ∃ v, val c = some v ∧ e.bytes.drop e.ipOffset = leBytes 1 (v.toBitVec.setWidth 8).toNat ∧
+    ∃ v, val c = v ∧ e.bytes.drop e.ipOffset = leBytes 1 (v.toBitVec.setWidth 8).toNat ∧
       e.bytes.length ≤ 15 ∧ e.ipOffset ≤ e.bytes.length ∧ e.fields.rexB = (regNum d).1 / 8 ∧
       ((regNum d).2.1 → e.rex = true) ∧ ((regNum d).2.2 → e.rex = false) ∧
       ((e.form = .MOV_GPR8_IMMb_C6r0 ∧ e.fields.modrm = some (3, 0, (regNum d).1 % 8)) ∨
        (e.form = .MOV_GPR8_IMMb_B0 ∧ e.fields.opcode = setLow [0xB0] (regNum d).1)) := by
   obtain ⟨r, hr, wide, hm⟩ := mem_encodings (mem_of_encode he)
   simp only [instr_eqns, movRows] at hr
-  cases hv : val c with
-  | none => simp [hv] at hr
-  | some v =>
+  generalize hv : val c = v
   cases hi : immFields .W8 v with
   | none => simp (config := {decide := true}) [hv, hi] at hr
   | some sf =>
@@ -647,9 +639,7 @@ theorem mov_ri8_placeable (d : Reg .W8) (c : ConstExpr) :
   refine placeable_of_row _ (row .W8 .MOV_GPR8_IMMb_B0 [.ofOpReg d, .imm (leBytes 1 0)]) fun val hp => ?_
   obtain ⟨r, hr, -⟩ := exists_row _ val hp
   simp only [instr_eqns, movRows] at hr
-  cases hv : val c with
-  | none => simp [hv] at hr
-  | some v =>
+  generalize hv : val c = v
   cases hi : immFields .W8 v with
   | none => simp (config := {decide := true}) [hv, hi] at hr
   | some sf =>
@@ -672,7 +662,7 @@ theorem mov_ri8_placeable (d : Reg .W8) (c : ConstExpr) :
 
 /-- Kraken's `mov r, m`: the load at `memAddr` must succeed. -/
 theorem interp_mov_rm [Labels] {aw w : Width} (dr : Reg w) (m : AddrExpr) (st : MachineData) (p : Std.Rco Int64)
-    (dp : Int64) (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (dp : Int64) (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.regular aw w (.mov (.reg dr) (.regOrMem (.mem m)))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes = some i ∧
       Pick.all false fun _ => post ⟨st.setReg dr (BitVec.ofInt w.bits i), p.upper⟩ := by
@@ -756,7 +746,7 @@ theorem movLoadTail_run (w : Width) (hw : Wide w) (d : Reg64) (σ : St) (h : Inv
 scope, at either address size, in its ModRM encoding (`8B /r`); `Moffs.lean` adds the `moffs` one. -/
 theorem mov_rm_modrm [Labels] {aw : Width} (haw : AddrW aw) (w : Width) (hw : Wide w) (d : Reg64) (m : AddrExpr)
     (p : Std.Rco Int64) (choice : Nat) (e : Enc)
-    (he : encode (.regular aw w (.mov (.reg (.low d w)) (.regOrMem (.mem m)))) choice (·.value p) = some e)
+    (he : encode (.regular aw w (.mov (.reg (.low d w)) (.regOrMem (.mem m)))) choice (·.interp! p) = some e)
     (s₀ : MachineData) (σ : St) (hs : Setting e s₀ p σ) (hmo : e.form ≠ moffsForm w true) :
     MemStepA (.regular aw w (.mov (.reg (.low d w)) (.regOrMem (.mem m)))) e s₀ p σ := by
   obtain ⟨hinv, hrel, hplaced⟩ := hs
@@ -851,7 +841,7 @@ theorem movLoadTail8_run (d : Reg .W8) (rex : Bool) (hd1 : (regNum d).2.1 → re
 scope, in its ModRM encoding (`8A /r`). -/
 theorem mov_rm8_modrm [Labels] {aw : Width} (haw : AddrW aw) (dr : Reg .W8) (m : AddrExpr) (p : Std.Rco Int64)
     (choice : Nat) (e : Enc)
-    (he : encode (.regular aw .W8 (.mov (.reg dr) (.regOrMem (.mem m)))) choice (·.value p) = some e)
+    (he : encode (.regular aw .W8 (.mov (.reg dr) (.regOrMem (.mem m)))) choice (·.interp! p) = some e)
     (s₀ : MachineData) (σ : St) (hs : Setting e s₀ p σ) (hmo : e.form ≠ moffsForm .W8 true) :
     MemStepA (.regular aw .W8 (.mov (.reg dr) (.regOrMem (.mem m)))) e s₀ p σ := by
   obtain ⟨hinv, hrel, hplaced⟩ := hs
@@ -922,7 +912,7 @@ theorem movStore_step [Labels] {run : Enc → BitVec 64 → St → Outcome (Unit
 
 /-- Kraken's `mov m, r`: the store must succeed. -/
 theorem interp_mov_mr [Labels] {aw w : Width} (m : AddrExpr) (r : Reg w) (st : MachineData) (p : Std.Rco Int64)
-    (dp : Int64) (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (dp : Int64) (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.regular aw w (.mov (.mem m) (.regOrMem (.reg r)))) st p).All post ↔
       (∃ j, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes = some j) ∧
       Pick.all false (fun _ => post (movMemK w (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) (st.regs.get r) st
@@ -997,7 +987,7 @@ scope, in its ModRM encoding (`89 /r`): nothing is read first, and the store fau
 on neither. -/
 theorem mov_mr_modrm [Labels] {aw : Width} (haw : AddrW aw) (w : Width) (hw : Wide w) (m : AddrExpr) (s : Reg64)
     (p : Std.Rco Int64) (choice : Nat) (e : Enc)
-    (he : encode (.regular aw w (.mov (.mem m) (.regOrMem (.reg (.low s w))))) choice (·.value p) = some e)
+    (he : encode (.regular aw w (.mov (.mem m) (.regOrMem (.reg (.low s w))))) choice (·.interp! p) = some e)
     (s₀ : MachineData) (σ : St) (hs : Setting e s₀ p σ) (hmo : e.form ≠ moffsForm w false) :
     FaultStepA (.regular aw w (.mov (.mem m) (.regOrMem (.reg (.low s w))))) e s₀ p σ := by
   obtain ⟨hinv, hrel, hplaced⟩ := hs
@@ -1076,7 +1066,7 @@ theorem MOV_MEMb_GPR8_step (s : Reg .W8) (σ : St) (h : Inv σ) (regs : Reg64s)
 scope, in its ModRM encoding (`88 /r`). -/
 theorem mov_mr8_modrm [Labels] {aw : Width} (haw : AddrW aw) (m : AddrExpr) (s : Reg .W8) (p : Std.Rco Int64)
     (choice : Nat) (e : Enc)
-    (he : encode (.regular aw .W8 (.mov (.mem m) (.regOrMem (.reg s)))) choice (·.value p) = some e)
+    (he : encode (.regular aw .W8 (.mov (.mem m) (.regOrMem (.reg s)))) choice (·.interp! p) = some e)
     (s₀ : MachineData) (σ : St) (hs : Setting e s₀ p σ) (hmo : e.form ≠ moffsForm .W8 false) :
     FaultStepA (.regular aw .W8 (.mov (.mem m) (.regOrMem (.reg s)))) e s₀ p σ := by
   obtain ⟨hinv, hrel, hplaced⟩ := hs
@@ -1095,7 +1085,7 @@ theorem mov_mr8_modrm [Labels] {aw : Width} (haw : AddrW aw) (m : AddrExpr) (s :
 
 theorem encode_mov_mi {aw : Width} (haw : AddrW aw) (w : Width) (m : AddrExpr) (c : ConstExpr) (choice : Nat)
     (val : Val) (e : Enc) (he : encode (.regular aw w (.mov (.mem m) (.imm c))) choice val = some e) :
-    ∃ v, val c = some v ∧ immOk w (some v) = true ∧ e.operandSize = w.bits ∧ e.fields.asz = (aw == .W32) ∧
+    ∃ v, val c = v ∧ immOk w v = true ∧ e.operandSize = w.bits ∧ e.fields.asz = (aw == .W32) ∧
     ∃ wide md rm b x tail, memFields val wide m = some (md, rm, b, x, tail) ∧
       e.fields.modrm = some (md, 0, rm) ∧ e.fields.rexB = b ∧ e.fields.rexX = x ∧
       ∃ pre : List UInt8, pre.length = e.ipOffset ∧
@@ -1107,14 +1097,12 @@ theorem encode_mov_mi {aw : Width} (haw : AddrW aw) (w : Width) (m : AddrExpr) (
   obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hr'
   generalize (aw == .W32) = a at he ⊢
   simp only [movRows] at hr
-  cases hvc : val c with
-  | none => simp [hvc] at hr
-  | some v =>
+  generalize hvc : val c = v
   cases hi : immFields w v with
   | none => simp [hvc, hi] at hr
   | some sf =>
   obtain ⟨short, full⟩ := sf
-  have hok : immOk w (some v) = true := by
+  have hok : immOk w v = true := by
     have := immFields_isSome w v; rw [hi] at this; simpa using this.symm
   have hfull : full = leBytes (min w.bytes 4) (v.toBitVec.setWidth w.bits).toNat := by
     cases w
@@ -1139,12 +1127,12 @@ theorem encode_mov_mi {aw : Width} (haw : AddrW aw) (w : Width) (m : AddrExpr) (
 
 /-- Kraken's `mov m, imm`, where the constant has value `v`: the store must succeed. -/
 theorem interp_mov_mi [Labels] (aw w : Width) (m : AddrExpr) (c : ConstExpr) (st : MachineData) (p : Std.Rco Int64)
-    (dp : Int64) (hd : m.disp.value p = some dp) {v : Int64} (hv : c.value p = some v) (post : MachineState → Prop) :
+    (dp : Int64) (hd : m.disp.interp! p = dp) {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.regular aw w (.mov (.mem m) (.imm c))) st p).All post ↔
     (∃ j, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes = some j) ∧
       Pick.all false (fun _ => post (movMemK w (memAddrA aw st.regs.get64 p.upper.toBitVec m dp)
         (v.toBitVec.setWidth w.bits) st p.upper)) := by
-  rw [← interp!_of_value hv]
+  rw [← hv]
   simp only [Kraken.run, Instr.interp, Operation.interp, Operand.interp, Effects.All]
   simp only [MachineData.set]
   simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.store,
@@ -1260,9 +1248,7 @@ theorem mov_mi_like (w : Width) (m : AddrExpr) (c : ConstExpr) (val : Val)
   let fm : FormName := if w = .W8 then .MOV_MEMb_IMMb_1 else .MOV_MEMv_IMMz_1
   obtain ⟨r, hr, hs⟩ := exists_row _ val hp
   simp only [instr_eqns, movRows] at hr
-  cases hv : val c with
-  | none => simp [hv] at hr
-  | some v =>
+  generalize hv : val c = v
   cases hi : immFields w v with
   | none => simp [hv, hi] at hr
   | some sf =>

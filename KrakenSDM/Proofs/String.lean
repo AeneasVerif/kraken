@@ -696,7 +696,7 @@ theorem Tracks.mono {α} {x : Outcome α} {ok : Prop} {G G' : α → Prop} (h : 
 
 /-- `MatchesSDM` from a step whose spec behaviours `Tracks` Kraken's single outcome `k`. -/
 theorem matches_of_tracks (i : Instr)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → ∃ (ok : Prop) (k : MachineState),
         (∀ post, (Kraken.run i s p).All post ↔ ok ∧ post k) ∧
         Tracks (Sdm.runAt e p.lower.toBitVec σ) ok (fun r => Inv r.2 ∧ r.2.fixed = σ.fixed ∧ Rel k r.2))
@@ -1110,7 +1110,7 @@ theorem rep_step32 (movs : Bool) (w : Width) (σ : St) (pc : BitVec 64) (e : Enc
 /-- At a 32-bit address size with `ECX` nonzero, the spec's behaviours for `rep movs`/`rep stos` track
 Kraken's single outcome: the count's iterations, each one spec iteration. -/
 theorem rep32_tracks [Labels] (movs : Bool) (w : Width) (p : Std.Rco Int64) (choice : Nat) (e : Enc)
-    (he : encode (.regular .W32 w (strOp movs true)) choice (·.value p) = some e) (s : MachineData) (σ : St)
+    (he : encode (.regular .W32 w (strOp movs true)) choice (·.interp! p) = some e) (s : MachineData) (σ : St)
     (hs : Setting e s p σ) (hc : (s.regs.get64 .rcx).setWidth 32 ≠ 0) :
     ∃ (ok : Prop) (k : MachineState), (∀ post, (Kraken.run (.regular .W32 w (strOp movs true)) s p).All post ↔
         ok ∧ post k) ∧
@@ -1135,7 +1135,7 @@ override, `repZeroCount32`) wherever `ECX` is nonzero: `SoundFor` and `CompleteF
 those settings. The zero-count case is GAP-14 (kraken#252), so this is not `MatchesSDM`, and `rep` at a
 32-bit address size is not in `Instr.proved`. -/
 theorem rep32_matches_ecx [Labels] (movs : Bool) (w : Width) (p : Std.Rco Int64) (choice : Nat) (e : Enc)
-    (he : encode (.regular .W32 w (strOp movs true)) choice (·.value p) = some e) :
+    (he : encode (.regular .W32 w (strOp movs true)) choice (·.interp! p) = some e) :
     (∀ s σ (post : MachineState → Prop), Setting e s p σ → (s.regs.get64 .rcx).setWidth 32 ≠ 0 →
       (Kraken.run (.regular .W32 w (strOp movs true)) s p).All (fun st => Low st.pc.toBitVec ∧ post st) →
       (Sdm.run e σ).All fun (_, σ') => Inv σ' ∧ σ'.fixed = σ.fixed ∧ ∃ st', Rel st' σ' ∧ post st') ∧
@@ -1155,7 +1155,7 @@ theorem rep32_matches_ecx [Labels] (movs : Bool) (w : Width) (p : Std.Rco Int64)
 any state a pass of the loop reaches (`RGood`: the same code, `RIP` and `DS`), `decodeForm` returns
 the first decode's outputs. This is what `repeatForm` relies on to run the form again with them. -/
 theorem rep_redecode [Labels] (movs : Bool) (w : Width) (p : Std.Rco Int64) (choice : Nat) (e : Enc)
-    (he : encode (.regular .W64 w (strOp movs true)) choice (·.value p) = some e) (σ : St) (hp : Placed e p σ)
+    (he : encode (.regular .W64 w (strOp movs true)) choice (·.interp! p) = some e) (σ : St) (hp : Placed e p σ)
     (s : MachineData) (τ : St) (h : RGood σ p.lower s τ) :
     (decodeForm e.form).run τ = .ok (e.decode p.lower.toBitVec σ.ds, τ) := by
   obtain ⟨hi, hfx, hr, _, hds⟩ := h

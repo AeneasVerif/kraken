@@ -144,10 +144,12 @@ structure Rel (st : MachineState) (σ : St) : Prop where
 
 Intel's spec is defined on bytes, Kraken on syntax. `encode i choice val` gives the bytes of one
 encoding of `i` and the spec form that decodes them; `choice` ranges over the encodings the encoder knows. `val` gives the value of each
-constant in `i`. The theorems take it to be Kraken's own evaluation (`ConstExpr.value`) under
+constant in `i`. The theorems take it to be Kraken's own evaluation (`ConstExpr.interp!`) under
 Kraken's labels at the instruction's address, so the bytes hold exactly the numbers Kraken's
 semantics computes with: a label anywhere a constant may appear is covered, and a `jcc` target is
-the constant "label minus end of instruction" (`relTo`), as for `rip`-relative operands.
+the constant "label minus end of instruction" (`relTo`), as for `rip`-relative operands. An
+unresolved label evaluates to Kraken's opaque `unresolvedLabel`; the theorems hold for whatever
+value that is (they are meant for programs whose labels all have addresses).
 
 The theorem covers exactly the encodings `encode` produces, and that function is trusted
 (`TRUST.md`). Instructions Kraken admits but no assembler accepts (two memory operands, an index
@@ -163,18 +165,6 @@ structure Placed (e : Enc) (p : Std.Rco Int64) (σ : St) : Prop where
   bytes : ∀ k (h : k < e.bytes.length),
     σ.code.get? (p.lower.toBitVec + BitVec.ofNat 64 k) = some e.bytes[k]
   low : p.lower.toBitVec.toNat + e.bytes.length ≤ 2 ^ 47
-
-/-- The value of a constant under Kraken's labels, for an instruction at `p`: what Kraken's
-`ConstExpr.interp!` computes (`Proofs/Value.lean` proves they agree), or `none` for an unresolved
-label. There Kraken still computes, with an opaque `unresolvedLabel`, but nothing is claimed: the
-encoder gives no encoding. -/
-def _root_.ConstExpr.value [Labels] (p : Std.Rco Int64) : ConstExpr → Option Int64
-  | .label l => label? l
-  | .int64 i => some i
-  | .before_current_instruction => some p.lower
-  | .after_current_instruction => some p.upper
-  | .add a b => do return (← a.value p) + (← b.value p)
-  | .sub a b => do return (← a.value p) - (← b.value p)
 
 /-- One step of Kraken: `i` at `p`, falling through to `p.upper` or jumping. -/
 def Kraken.run [Labels] (i : Instr) (s : MachineData) (p : Std.Rco Int64) : Effects :=
@@ -261,7 +251,7 @@ def SoundFor [Labels] (i : Instr) (e : Enc) (p : Std.Rco Int64) (F : Features :=
 /-- Whatever Kraken proves about `i` holds of every behaviour Intel's spec allows on a processor
 with features `F`, for any labels, any address, and every encoding of `i` there. -/
 def SoundWrtSDM (i : Instr) (F : Features := {}) : Prop :=
-  ∀ (_ : Labels) (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+  ∀ (_ : Labels) (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
     SoundFor i e p F
 
 /-- Completeness of Kraken's `i` with respect to one encoding `e`, the converse of `SoundFor`:
@@ -290,7 +280,7 @@ def CompleteFor [Labels] (i : Instr) (e : Enc) (p : Std.Rco Int64) (F : Features
 caveats on `CompleteFor`). With `SoundWrtSDM i`, it says Kraken's semantics of `i` and the spec's
 are the same up to `Rel`. -/
 def CompleteWrtSDM (i : Instr) (F : Features := {}) : Prop :=
-  ∀ (_ : Labels) (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+  ∀ (_ : Labels) (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
     CompleteFor i e p F
 
 /-! ## Known imprecision
@@ -344,14 +334,14 @@ def MatchesSDM (i : Instr) : Prop :=
 
 /-- `i`'s theorems are not vacuous. A constant's value can depend on where the instruction ends
 (`after_current_instruction`, so every branch and `rip`-relative operand), which depends on the
-encoding's length, so an encoding produced under `·.value p` need not have `p`'s length, and then
+encoding's length, so an encoding produced under `·.interp! p` need not have `p`'s length, and then
 `Placed` cannot hold. `Placeable i` says there is a length `n` such that, wherever `i` starts and
 whatever Kraken's labels, if `i` is encodable with its constants valued for an instruction of `n`
 bytes there, it has an encoding of exactly `n` bytes. With `witness_ok`, that encoding gives a
 state meeting every hypothesis of `SoundFor` and `CompleteFor`, with every feature. -/
 def Placeable (i : Instr) : Prop :=
   ∃ n : Nat, ∀ (_ : Labels) (lower : Int64),
-    (i.inScope && i.isEncodable (·.value ⟨lower, lower + Int64.ofNat n⟩)) = true →
-      ∃ choice e, encode i choice (·.value ⟨lower, lower + Int64.ofNat n⟩) = some e ∧ e.bytes.length = n
+    (i.inScope && i.isEncodable (·.interp! ⟨lower, lower + Int64.ofNat n⟩)) = true →
+      ∃ choice e, encode i choice (·.interp! ⟨lower, lower + Int64.ofNat n⟩) = some e ∧ e.bytes.length = n
 
 end KrakenSDM

@@ -100,8 +100,8 @@ theorem cld_matches (w : Width) : MatchesSDM (.regular .W64 w .cld) := df_matche
 theorem std_matches (w : Width) : MatchesSDM (.regular .W64 w .std) := df_matches w _ true (.inr ⟨rfl, rfl⟩)
 
 theorem cld_placeable (w : Width) : Placeable (.regular .W64 w .cld) :=
-  placeable_of_fixed _ literals fun _ _ => rfl
+  placeable_of_noMem _ [row0 .CLD []] (fun _ => rfl) (by rows_noMem)
 theorem std_placeable (w : Width) : Placeable (.regular .W64 w .std) :=
-  placeable_of_fixed _ literals fun _ _ => rfl
+  placeable_of_noMem _ [row0 .STD []] (fun _ => rfl) (by rows_noMem)
 
 end KrakenSDM.Spec

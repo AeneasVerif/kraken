@@ -1,7 +1,6 @@
 module
 
 public import KrakenSDM.Proofs.Jcc
-public import KrakenSDM.Proofs.Value
 
 /-!
 # `op r, imm`
@@ -12,7 +11,7 @@ or arithmetic on them), in each encoding the encoder produces: `83 /digit ib` wh
 sign-extended byte, `81 /digit iz`, and the accumulator form (`05 iz` for `add`) when the
 destination is `ax`, `eax` or `rax`.
 
-The immediate is the constant's value under Kraken's `ConstExpr.value`, truncated to the operand
+The immediate is the constant's value under Kraken's `ConstExpr.interp!`, truncated to the operand
 width, as Kraken's `Operand.interp` truncates it; at 64 bits the encoder requires a sign-extended
 32-bit value (`immOk`), and the spec sign-extends the 4 bytes back to the same 64-bit value.
 -/
@@ -23,7 +22,7 @@ namespace KrakenSDM.Spec
 
 theorem immFields_spec (w : Width) (hw : Wide w) (v : Int64) (short : Option (List UInt8)) (full : List UInt8)
     (h : immFields w v = some (short, full)) :
-    immOk w (some v) = true ∧ full = leBytes (min w.bytes 4) (v.toBitVec.setWidth w.bits).toNat ∧
+    immOk w v = true ∧ full = leBytes (min w.bytes 4) (v.toBitVec.setWidth w.bits).toNat ∧
       ∀ s ∈ short, s = leBytes 1 (v.toBitVec.setWidth w.bits).toNat ∧
         ((v.toBitVec.setWidth w.bits).setWidth 8).signExtend w.bits = v.toBitVec.setWidth w.bits := by
   have h8 : (w == .W8) = false := by cases w <;> first | exact absurd hw id | rfl
@@ -37,7 +36,7 @@ theorem immFields_spec (w : Width) (hw : Wide w) (v : Int64) (short : Option (Li
 
 theorem encode_alu_ri (A : Alu) (w : Width) (hw : Wide w) (d : Reg64) (c : ConstExpr) (choice : Nat) (val : Val) (e : Enc)
     (he : encode (.regular .W64 w (A.kop (.reg (.low d w)) (.imm c))) choice val = some e) :
-    ∃ v, val c = some v ∧ immOk w (some v) = true ∧ e.operandSize = w.bits ∧
+    ∃ v, val c = v ∧ immOk w v = true ∧ e.operandSize = w.bits ∧
       ((e.form = A.op.rivb ∧ e.fields.modrm = some (3, A.digit, d.num % 8) ∧ e.fields.rexB = d.num / 8 ∧
           ((v.toBitVec.setWidth w.bits).setWidth 8).signExtend w.bits = v.toBitVec.setWidth w.bits ∧
           e.bytes.drop e.ipOffset = leBytes 1 (v.toBitVec.setWidth w.bits).toNat) ∨
@@ -49,9 +48,7 @@ theorem encode_alu_ri (A : Alu) (w : Width) (hw : Wide w) (d : Reg64) (c : Const
   obtain ⟨r, hr, wide, hm⟩ := mem_encodings (mem_of_encode he)
   rw [((A.encoder w) _ _ val).1] at hr
   simp only [aluRows] at hr
-  cases hv : val c with
-  | none => simp [hv] at hr
-  | some v =>
+  generalize hv : val c = v
   cases hi : immFields w v with
   | none => simp [hv, hi] at hr
   | some sf =>
@@ -172,11 +169,11 @@ theorem ALU_OrAX_run (A : Alu) (w : Width) (hw : Wide w) (σ : St) (pc : BitVec 
 
 
 theorem interp_alu_ri [Labels] (A : Alu) (w : Width) (d : Reg64) (c : ConstExpr) (st : MachineData) (p : Std.Rco Int64)
-    {v : Int64} (hv : c.value p = some v) (post : MachineState → Prop) :
+    {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.regular .W64 w (A.kop (.reg (.low d w)) (.imm c))) st p).All post ↔
     Pick.all A.afU (fun a => post (aluK A w d (v.toBitVec.truncate w.bits) st p.upper a)) := by
   simp only [Kraken.run, Instr.interp, Alu.interp, readPair_reg_imm, Effects.All]
-  simp only [interp!_of_value hv, kpick_all, MachineData.set, MachineData.setReg, Effects.All]
+  simp only [hv, kpick_all, MachineData.set, MachineData.setReg, Effects.All]
   rfl
 
 theorem imm_full16 (v : Int64) :
@@ -245,9 +242,9 @@ theorem fetch_tail (e : Enc) (p : Std.Rco Int64) (σ : St) (h : Inv σ) (hp : Pl
 immediate, value `v` truncated to the width, ending at the instruction's end. -/
 theorem alu_ri_step [Labels] (A : Alu) (w : Width) (hw : Wide w) (d : Reg64) (c : ConstExpr) (p : Std.Rco Int64)
     (choice : Nat) (e : Enc)
-    (he : encode (.regular .W64 w (A.kop (.reg (.low d w)) (.imm c))) choice (·.value p) = some e)
+    (he : encode (.regular .W64 w (A.kop (.reg (.low d w)) (.imm c))) choice (·.interp! p) = some e)
     (s : MachineData) (σ : St) (hs : Setting e s p σ) :
-    ∃ v, c.value p = some v ∧
+    ∃ v, c.interp! p = v ∧
       Sdm.runAt e p.lower.toBitVec σ = pick A.afU fun a => .ok ((), aluPost A w d (v.toBitVec.setWidth w.bits) σ p.upper.toBitVec a) := by
   obtain ⟨hinv, hrel, hplaced⟩ := hs
   obtain ⟨v, hv, hok, ho, hcase, h15, hle⟩ := encode_alu_ri A w hw d c choice _ e he
@@ -294,14 +291,12 @@ theorem alu_ri_placeable (A : Alu) (w : Width) (hw : Wide w) (d : Reg64) (c : Co
     Placeable (.regular .W64 w (A.kop (.reg (.low d w)) (.imm c))) := by
   refine ⟨(if w = .W16 then 1 else 0) + (if w = .W64 ∨ 8 ≤ d.num then 1 else 0) + 2 + min w.bytes 4, ?_⟩
   intro _ lower hp
-  generalize hval : (fun c : ConstExpr => c.value ⟨lower, lower + Int64.ofNat ((if w = .W16 then 1 else 0) +
+  generalize hval : (fun c : ConstExpr => c.interp! ⟨lower, lower + Int64.ofNat ((if w = .W16 then 1 else 0) +
     (if w = .W64 ∨ 8 ≤ d.num then 1 else 0) + 2 + min w.bytes 4)⟩) = val at hp ⊢
   obtain ⟨hrows, hscope, -, henc⟩ := (A.encoder w) (.reg (.low d w)) (.imm c) val
   rw [hscope, henc] at hp
-  cases hv : val c with
-  | none => simp [hv, immOk] at hp
-  | some v =>
-  have hok : immOk w (some v) = true := by simp_all
+  generalize hv : val c = v
+  have hok : immOk w v = true := by simp_all
   cases hi : immFields w v with
   | none =>
     exfalso

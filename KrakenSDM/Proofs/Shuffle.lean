@@ -103,19 +103,19 @@ theorem shufLanes_run (σ : St) (x y : BitVec 128) (imm : BitVec 8) :
   Instr_SHUF_run σ y imm
 
 theorem interp_pshufd_rr [Labels] (d s : RegMm) (c : ConstExpr) (st : MachineData) (p : Std.Rco Int64)
-    {v : Int64} (hv : c.value p = some v) (post : MachineState → Prop) :
+    {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.avx .W64 .W128 (.pshufd (.avx (.xmm d)) (.avx (.xmm s)) c)) st p).All post ↔
       post ⟨st.setAvxLegacyReg (.xmm d)
         ((st.zmms.get (.xmm s)).shuffleDwords (v.toBitVec.take 8)), p.upper⟩ := by
-  rw [← interp!_of_value hv]; exact Iff.rfl
+  rw [← hv]; exact Iff.rfl
 
 theorem interp_pshufd_rm [Labels] (aw : Width) (d : RegMm) (m : AddrExpr) (c : ConstExpr) (st : MachineData) (p : Std.Rco Int64) (dp : Int64)
-    (hd : m.disp.value p = some dp) {v : Int64} (hv : c.value p = some v) (post : MachineState → Prop) :
+    (hd : m.disp.interp! p = dp) {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.avx aw .W128 (.pshufd (.avx (.xmm d)) (.mem m) c)) st p).All post ↔
       (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0 ∧
       ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 = some i ∧
       post ⟨st.setAvxLegacyReg (.xmm d) ((BitVec.ofInt 128 i).shuffleDwords (v.toBitVec.take 8)), p.upper⟩ := by
-  rw [← interp!_of_value hv]
+  rw [← hv]
   simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, isAligned]
   by_cases hal : (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0
@@ -373,7 +373,7 @@ theorem interp_pshufb_rr [Labels] (d s : RegMm) (st : MachineData) (p : Std.Rco 
 
 /-- Kraken's `pshufb xmm, m128`: the address must be 16-byte aligned and the load must succeed. -/
 theorem interp_pshufb_rm [Labels] (aw : Width) (d : RegMm) (m : AddrExpr) (st : MachineData) (p : Std.Rco Int64) (dp : Int64)
-    (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.avx aw .W128 (.pshufb (.avx (.xmm d)) (.mem m))) st p).All post ↔
       (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0 ∧
       ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 = some i ∧

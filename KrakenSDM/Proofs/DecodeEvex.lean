@@ -766,9 +766,9 @@ structure FaultStepE [Labels] (i : Instr) (e : Enc) (s : MachineData) (p : Std.R
 /-- `matches_of_stepWith` for an EVEX instruction. -/
 theorem matches_of_stepEvex (i : Instr)
     (P : St → Prop) (hP : ∀ F : Features, i.features ≤ F → ∀ σ, Inv σ F → P σ)
-    (hl : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (hl : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       EvexLayout e)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → P σ → DetStepE i e s p σ) : MatchesSDM i := by
   refine MatchesSDM.ofBaseWith P hP (fun p choice e he s σ post hs hPσ hk' => have hk := Effects.All.imp _ hk' fun _ h => h.2; ?_)
     (fun _ _ p choice e he s σ post hs hPσ hspec => ?_)
@@ -782,9 +782,9 @@ theorem matches_of_stepEvex (i : Instr)
 /-- `matches_of_faultWith` for an EVEX instruction. -/
 theorem matches_of_faultEvex (i : Instr)
     (P : St → Prop) (hP : ∀ F : Features, i.features ≤ F → ∀ σ, Inv σ F → P σ)
-    (hl : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (hl : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       EvexLayout e)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → P σ → FaultStepE i e s p σ) : MatchesSDM i := by
   refine MatchesSDM.ofBaseWith P hP (fun p choice e he s σ post hs hPσ hk' => have hk := Effects.All.imp _ hk' fun _ h => h.2; ?_)
     (fun _ _ p choice e he s σ post hs hPσ hspec => ?_)
@@ -812,34 +812,34 @@ abbrev FaultStepEA [Labels] := FaultStepG Sdm.runAtEA
 abbrev MemStepEA [Labels] := MemStepG Sdm.runAtEA
 
 theorem runsAs_evexA (i : Instr)
-    (hl : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (hl : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       EvexLayoutA e) : ∀ [Labels], RunsAs Sdm.runAtEA i :=
   fun p choice e he σ hσ hp hrip => Sdm.run_eq_evexA e p σ hσ hp hrip (hl p choice e he)
 
 /-- `matches_of_stepWithG` for an EVEX instruction of either address size. -/
 theorem matches_of_stepEvexA (i : Instr)
     (P : St → Prop) (hP : ∀ F : Features, i.features ≤ F → ∀ σ, Inv σ F → P σ)
-    (hl : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (hl : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       EvexLayoutA e)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → P σ → DetStepEA i e s p σ) : MatchesSDM i :=
   matches_of_stepWithG Sdm.runAtEA i P hP h (runsAs_evexA i hl)
 
 /-- `matches_of_faultWithG` for an EVEX instruction of either address size. -/
 theorem matches_of_faultEvexA (i : Instr)
     (P : St → Prop) (hP : ∀ F : Features, i.features ≤ F → ∀ σ, Inv σ F → P σ)
-    (hl : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (hl : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       EvexLayoutA e)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → P σ → FaultStepEA i e s p σ) : MatchesSDM i :=
   matches_of_faultWithG Sdm.runAtEA i P hP h (runsAs_evexA i hl)
 
 /-- `matches_of_memWithG` for an EVEX instruction of either address size. -/
 theorem matches_of_memEvexA (i : Instr)
     (P : St → Prop) (hP : ∀ F : Features, i.features ≤ F → ∀ σ, Inv σ F → P σ)
-    (hl : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (hl : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       EvexLayoutA e)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → P σ → MemStepEA i e s p σ) : MatchesSDM i :=
   matches_of_memWithG Sdm.runAtEA i P hP h (runsAs_evexA i hl)
 

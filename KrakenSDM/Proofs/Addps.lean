@@ -260,7 +260,7 @@ theorem interp_ps_rr [Labels] (h : PsOp k f op rr rm) (d s : RegMm) (st : Machin
 /-- Kraken's `addps xmm, m128` and `subps xmm, m128`: the address must be 16-byte aligned and the
 load must succeed. -/
 theorem interp_ps_rm [Labels] (aw : Width) (h : PsOp k f op rr rm) (d : RegMm) (m : AddrExpr) (st : MachineData)
-    (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.avx aw .W128 (k (.avx (.xmm d)) (.mem m))) st p).All post ↔
       (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0 ∧
       ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 = some i ∧

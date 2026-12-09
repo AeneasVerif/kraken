@@ -47,7 +47,7 @@ theorem interp_mulx_rr [Labels] (w : Width) (hi lo s : Reg64) (st : MachineData)
   rfl
 
 theorem interp_mulx_rm [Labels] (a w : Width) (hi lo : Reg64) (m : AddrExpr) (st : MachineData)
-    (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.regular a w (.mulx (.low hi w) (.low lo w) (.mem m))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) w.bytes = some i ∧
       post (mulxK w hi lo (BitVec.ofInt w.bits i) st p.upper) := by

@@ -164,7 +164,7 @@ theorem imul_rr_matches (w : Width) (d s : Reg64) :
 
 
 theorem interp_imul_rm [Labels] (aw : Width) (w : Width) (d : Reg64) (m : AddrExpr) (st : MachineData) (p : Std.Rco Int64)
-    (dp : Int64) (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (dp : Int64) (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.regular aw w (.imul none (.reg (.low d w)) (.regOrMem (.mem m)))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes = some i ∧
       ∀ f : Flags4, post (imul2K w d (st.regs.get (.low d w)) (BitVec.ofInt w.bits i) st p.upper f) := by
@@ -301,10 +301,10 @@ theorem ImulRI.rows {w d s c i} (h : ImulRI w d s c i) (hw : Wide w) (val : Val)
   rcases h with rfl | ⟨rfl, rfl⟩ <;> cases w <;> first | exact absurd hw id | rfl
 
 theorem ImulRI.interp [Labels] {w d s c i} (h : ImulRI w d s c i) (st : MachineData) (p : Std.Rco Int64)
-    {v : Int64} (hv : c.value p = some v) (post : MachineState → Prop) :
+    {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run i st p).All post ↔
       ∀ f : Flags4, post (imul2K w d (st.regs.get (.low s w)) (v.toBitVec.setWidth w.bits) st p.upper f) := by
-  rw [← interp!_of_value hv]
+  rw [← hv]
   rcases h with rfl | ⟨rfl, rfl⟩ <;>
   · simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, Operand.interp, Effects.All]
     simp only [MachineData.set, Effects.All]
@@ -312,7 +312,7 @@ theorem ImulRI.interp [Labels] {w d s c i} (h : ImulRI w d s c i) (st : MachineD
 
 theorem encode_imul_ri {w d s c i} (h : ImulRI w d s c i) (hw : Wide w) (choice : Nat) (val : Val) (e : Enc)
     (he : encode i choice val = some e) :
-    ∃ v, val c = some v ∧ immOk w (some v) = true ∧ e.operandSize = w.bits ∧
+    ∃ v, val c = v ∧ immOk w v = true ∧ e.operandSize = w.bits ∧
       e.fields.modrm = some (3, d.num % 8, s.num % 8) ∧ e.fields.rexR = d.num / 8 ∧ e.fields.rexB = s.num / 8 ∧
       ((e.form = .IMUL_GPRv_GPRv_IMMb ∧
           ((v.toBitVec.setWidth w.bits).setWidth 8).signExtend w.bits = v.toBitVec.setWidth w.bits ∧
@@ -323,9 +323,7 @@ theorem encode_imul_ri {w d s c i} (h : ImulRI w d s c i) (hw : Wide w) (choice 
   obtain ⟨r, hr, wide, hm⟩ := mem_encodings (mem_of_encode he)
   rw [h.rows hw] at hr
   simp only [imulImmRows] at hr
-  cases hv : val c with
-  | none => simp [hv] at hr
-  | some v =>
+  generalize hv : val c = v
   cases hi : immFields w v with
   | none => simp [hv, hi] at hr
   | some sf =>
@@ -447,11 +445,11 @@ theorem imul_ri_matches (w : Width) (hw : Wide w) (d s : Reg64) (c : ConstExpr) 
 
 
 theorem interp_imul_rmi [Labels] (aw : Width) (w : Width) (d : Reg64) (m : AddrExpr) (c : ConstExpr) (st : MachineData)
-    (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.value p = some dp) {v : Int64} (hv : c.value p = some v) (post : MachineState → Prop) :
+    (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.interp! p = dp) {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.regular aw w (.imul (some (.reg (.low d w))) (.mem m) (.imm c))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes = some i ∧
       ∀ f : Flags4, post (imul2K w d (BitVec.ofInt w.bits i) (v.toBitVec.setWidth w.bits) st p.upper f) := by
-  rw [← interp!_of_value hv]
+  rw [← hv]
   simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, Operand.interp, MachineData.load,
     Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr]
@@ -520,7 +518,7 @@ theorem IMUL_RMIz_step (w : Width) (d : Reg64) (σ : St) (pc : BitVec 64) (e : E
 
 theorem encode_imul_rmi {aw : Width} (haw : AddrW aw) (w : Width) (d : Reg64) (m : AddrExpr) (c : ConstExpr) (choice : Nat) (val : Val) (e : Enc)
     (he : encode (.regular aw w (.imul (some (.reg (.low d w))) (.mem m) (.imm c))) choice val = some e) :
-    Wide w ∧ ∃ v, val c = some v ∧ immOk w (some v) = true ∧ e.operandSize = w.bits ∧ e.fields.asz = (aw == .W32) ∧
+    Wide w ∧ ∃ v, val c = v ∧ immOk w v = true ∧ e.operandSize = w.bits ∧ e.fields.asz = (aw == .W32) ∧
     ∃ wide md rm b x tail, memFields val wide m = some (md, rm, b, x, tail) ∧
       e.fields.modrm = some (md, d.num % 8, rm) ∧ e.fields.rexR = d.num / 8 ∧ e.fields.rexB = b ∧
       e.fields.rexX = x ∧
@@ -535,9 +533,7 @@ theorem encode_imul_rmi {aw : Width} (haw : AddrW aw) (w : Width) (d : Reg64) (m
   have h8 : (w == .W8) = false := by cases w <;> first | exact absurd hw id | rfl
   simp only [imulRows, h8, Bool.false_eq_true, ite_false, imulImmRows] at hr
   refine ⟨hw, ?_⟩
-  cases hvc : val c with
-  | none => simp [hvc] at hr
-  | some v =>
+  generalize hvc : val c = v
   cases hi : immFields w v with
   | none => simp [hvc, hi] at hr
   | some sf =>
@@ -654,7 +650,8 @@ theorem imul_imm_placeableA (i : Instr) (w : Width) (hw : w ≠ .W8) (d : Reg w)
   split at hr
   · exact absurd hr List.not_mem_nil
   rename_i short full hsf
-  obtain ⟨v, -, hi⟩ := Option.bind_eq_some_iff.mp hsf
+  have hi := hsf
+  generalize val c = v at hi
   have hfull : full = leBytes (min w.bytes 4) (v.toBitVec.setWidth w.bits).toNat :=
     (immFields_spec w (by cases w <;> first | trivial | exact absurd rfl hw) v short full hi).2.1
   refine ⟨(row w fz [.ofReg d, .ofRm s, .imm full]).withAsz a,

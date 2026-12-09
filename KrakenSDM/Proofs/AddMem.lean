@@ -34,7 +34,7 @@ def aluMemK (A : Alu) (w : Width) (addr : BitVec 64) (y x : BitVec w.bits) (s : 
 
 /-- Kraken's `op m, r`: the load at `memAddr` must succeed, and then memory gets the result. -/
 theorem interp_alu_mr [Labels] (A : Alu) (aw : Width) {w : Width} (m : AddrExpr) (r : Reg w) (st : MachineData)
-    (p : Std.Rco Int64) (d : Int64) (hd : m.disp.value p = some d) (post : MachineState → Prop) :
+    (p : Std.Rco Int64) (d : Int64) (hd : m.disp.interp! p = d) (post : MachineState → Prop) :
     (Kraken.run (.regular aw w (A.kop (.mem m) (.regOrMem (.reg r)))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes = some i ∧
       Pick.all A.afU (fun a => post (aluMemK A w (memAddrA aw st.regs.get64 p.upper.toBitVec m d) (st.regs.get r)
@@ -150,16 +150,13 @@ theorem ALU_MEMv_GPRv_step_w (A : Alu) (w : Width) (s : Reg64) (σ : St) (h : In
 
 /-- A memory operand's SIB and displacement bytes are at most five, and its displacement has a value. -/
 theorem memFields_tail (val : Val) (wide : Bool) (m : AddrExpr) (mod rm b x : Nat) (tail : List UInt8)
-    (h : memFields val wide m = some (mod, rm, b, x, tail)) : tail.length ≤ 5 ∧ ∃ d, val m.disp = some d := by
+    (h : memFields val wide m = some (mod, rm, b, x, tail)) : tail.length ≤ 5 ∧ ∃ d, val m.disp = d := by
   obtain ⟨base, idx, disp⟩ := m
   simp only [memFields] at h
-  cases hv : val disp
-  · simp [hv] at h
-  rename_i d
-  refine ⟨?_, d, rfl⟩
+  refine ⟨?_, _, rfl⟩
+  generalize val disp = d at h
   have hd : ∀ nb, (dispFields nb wide d.toInt).2.length ≤ 4 := by
     intro nb; unfold dispFields; (repeat' split) <;> simp [leBytes]
-  simp only [hv] at h
   by_cases hf : fitsSigned 32 d.toInt = true <;> simp [hf, guard, failure] at h
   rcases base with _ | bb | _
   · have := (noBaseFields_spec _ _ mod rm b x tail h).2.2.2.2; omega
@@ -313,7 +310,7 @@ theorem alu_mr_step (A : Alu) {aw : Width} (haw : AddrW aw) (w : Width) (hw : Wi
     (e : Enc) (he : encode (.regular aw w (A.kop (.mem m) (.regOrMem (.reg (.low s w))))) choice val = some e)
     (s₀ : MachineData) (p : Std.Rco Int64) (σ : St) (hinv : Inv σ) (hrel : Rel ⟨s₀, p.lower⟩ σ)
     (hplaced : Placed e p σ) :
-    ∃ d, val m.disp = some d ∧ ∃ seg : Segment, NullData seg ∧
+    ∃ d, val m.disp = d ∧ ∃ seg : Segment, NullData seg ∧
       Sdm.runAtA e p.lower.toBitVec σ =
         ((Logical_Mem_Read seg ⟨64, memAddrA aw s₀.regs.get64 p.upper.toBitVec m d⟩ (w.bits : Int)
           .Memory_Read_Modify_Write).run (resetStep σ)).bind fun r =>
@@ -402,7 +399,7 @@ theorem alu_mr8_step (A : Alu) {aw : Width} (haw : AddrW aw) (m : AddrExpr) (s :
     (he : encode (.regular aw .W8 (A.kop (.mem m) (.regOrMem (.reg s)))) choice val = some e)
     (s₀ : MachineData) (p : Std.Rco Int64) (σ : St) (hinv : Inv σ) (hrel : Rel ⟨s₀, p.lower⟩ σ)
     (hplaced : Placed e p σ) :
-    ∃ d, val m.disp = some d ∧ ∃ seg : Segment, NullData seg ∧
+    ∃ d, val m.disp = d ∧ ∃ seg : Segment, NullData seg ∧
       Sdm.runAtA e p.lower.toBitVec σ =
         ((Logical_Mem_Read seg ⟨64, memAddrA aw s₀.regs.get64 p.upper.toBitVec m d⟩ ((Width.W8.bits : Nat) : Int)
           .Memory_Read_Modify_Write).run (resetStep σ)).bind fun r =>
@@ -432,7 +429,7 @@ theorem alu_mr8_matches (A : Alu) {aw : Width} (haw : AddrW aw) (m : AddrExpr) (
 
 theorem immFields_w8 (v : Int64) (short : Option (List UInt8)) (full : List UInt8)
     (h : immFields .W8 v = some (short, full)) :
-    immOk .W8 (some v) = true ∧ full = leBytes 1 (v.toBitVec.setWidth 8).toNat := by
+    immOk .W8 v = true ∧ full = leBytes 1 (v.toBitVec.setWidth 8).toNat := by
   unfold immFields at h; simp only [immOk]
   rw [show (Width.W8 == Width.W64) = false from rfl] at h ⊢
   simp only [Bool.false_eq_true, ite_false, guard, bind, Option.bind] at h ⊢
@@ -440,7 +437,7 @@ theorem immFields_w8 (v : Int64) (short : Option (List UInt8)) (full : List UInt
 
 theorem encode_alu_mi (A : Alu) {aw : Width} (haw : AddrW aw) (w : Width) (m : AddrExpr) (c : ConstExpr) (choice : Nat) (val : Val) (e : Enc)
     (he : encode (.regular aw w (A.kop (.mem m) (.imm c))) choice val = some e) :
-    ∃ v, val c = some v ∧ immOk w (some v) = true ∧ e.operandSize = w.bits ∧ e.fields.asz = (aw == .W32) ∧
+    ∃ v, val c = v ∧ immOk w v = true ∧ e.operandSize = w.bits ∧ e.fields.asz = (aw == .W32) ∧
     ∃ wide md rm b x tail, memFields val wide m = some (md, rm, b, x, tail) ∧
       e.fields.modrm = some (md, A.digit, rm) ∧ e.fields.rexB = b ∧ e.fields.rexX = x ∧
       ∃ pre ib : List UInt8, pre.length = e.ipOffset ∧ e.bytes = pre ++ tail ++ ib ∧ e.bytes.length ≤ 15 ∧
@@ -454,9 +451,7 @@ theorem encode_alu_mi (A : Alu) {aw : Width} (haw : AddrW aw) (w : Width) (m : A
   obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hr'
   generalize (aw == .W32) = a at he ⊢
   unfold aluRows at hr
-  cases hvc : val c with
-  | none => simp [hvc] at hr
-  | some v =>
+  generalize hvc : val c = v
   cases hi : immFields w v with
   | none => simp [hvc, hi] at hr
   | some sf =>
@@ -505,12 +500,12 @@ theorem encode_alu_mi (A : Alu) {aw : Width} (haw : AddrW aw) (w : Width) (m : A
 /-- Kraken's `op m, imm` at width `w`, where the constant has value `v`: the load at `memAddr` must
 succeed, and then memory gets the result. -/
 theorem interp_alu_mi [Labels] (A : Alu) (aw : Width) (w : Width) (m : AddrExpr) (c : ConstExpr) (st : MachineData)
-    (p : Std.Rco Int64) (d : Int64) (hd : m.disp.value p = some d) {v : Int64} (hv : c.value p = some v) (post : MachineState → Prop) :
+    (p : Std.Rco Int64) (d : Int64) (hd : m.disp.interp! p = d) {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.regular aw w (A.kop (.mem m) (.imm c))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes = some i ∧
       Pick.all A.afU (fun a => post (aluMemK A w (memAddrA aw st.regs.get64 p.upper.toBitVec m d)
         (v.toBitVec.truncate w.bits) (BitVec.ofInt w.bits i) st p.upper a)) := by
-  rw [← interp!_of_value hv]
+  rw [← hv]
   simp only [Kraken.run, Instr.interp, Alu.interp, readPair, Operand.interp, Effects.All]
   cases A.dstFirst <;> simp only [ite_true, Bool.false_eq_true, ite_false]
   · simp only [RegOrMem.interp, MachineData.load, MachineData.set, MachineData.store]
@@ -629,9 +624,9 @@ displacement a value `d`, and the step reads memory at Kraken's address, in a se
 `FS` or `GS`, then applies `A` with `v` truncated to the width and writes back, ending at the
 instruction's end. -/
 theorem alu_mi_step [Labels] (A : Alu) {aw : Width} (haw : AddrW aw) (w : Width) (m : AddrExpr) (c : ConstExpr) (p : Std.Rco Int64) (choice : Nat)
-    (e : Enc) (he : encode (.regular aw w (A.kop (.mem m) (.imm c))) choice (·.value p) = some e)
+    (e : Enc) (he : encode (.regular aw w (A.kop (.mem m) (.imm c))) choice (·.interp! p) = some e)
     (s₀ : MachineData) (σ : St) (hinv : Inv σ) (hrel : Rel ⟨s₀, p.lower⟩ σ) (hplaced : Placed e p σ) :
-    ∃ v, c.value p = some v ∧ ∃ d, m.disp.value p = some d ∧ ∃ seg : Segment, NullData seg ∧
+    ∃ v, c.interp! p = v ∧ ∃ d, m.disp.interp! p = d ∧ ∃ seg : Segment, NullData seg ∧
       Sdm.runAtA e p.lower.toBitVec σ =
         ((Logical_Mem_Read seg ⟨64, memAddrA aw s₀.regs.get64 p.upper.toBitVec m d⟩ (w.bits : Int)
           .Memory_Read_Modify_Write).run (resetStep σ)).bind fun r =>
@@ -702,10 +697,8 @@ theorem alu_mi_like (A : Alu) (w : Width) (m : AddrExpr) (c : ConstExpr) (val : 
   let fm : FormName := if w = .W8 then A.op.mi8 else A.op.mivz
   obtain ⟨hrows, hscope, -, henc⟩ := (A.encoder w) (.mem m) (.imm c) val
   rw [hscope, henc] at hp
-  cases hv : val c with
-  | none => simp [hv, immOk] at hp
-  | some v =>
-  have hok : immOk w (some v) = true := by simp_all
+  generalize hv : val c = v
+  have hok : immOk w v = true := by simp_all
   obtain ⟨short, full, hi⟩ : ∃ short full, immFields w v = some (short, full) := by
     have := immFields_isSome w v
     rw [hok] at this
@@ -791,7 +784,7 @@ theorem aluMemSrcTail_run (A : Alu) (w : Width) (hw : Wide w) (d : Reg64) (σ : 
 /-- Kraken's `op r, m` at width `w`: the load at `memAddr` must succeed, and then the register gets
 the result. -/
 theorem interp_alu_rm [Labels] (A : Alu) (aw : Width) (w : Width) (dr : Reg w) (m : AddrExpr) (st : MachineData)
-    (p : Std.Rco Int64) (d : Int64) (hd : m.disp.value p = some d) (post : MachineState → Prop) :
+    (p : Std.Rco Int64) (d : Int64) (hd : m.disp.interp! p = d) (post : MachineState → Prop) :
     (Kraken.run (.regular aw w (A.kop (.reg dr) (.regOrMem (.mem m)))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes = some i ∧
       let x := st.regs.get dr; let y := BitVec.ofInt w.bits i; let c := st.status.cf
@@ -808,7 +801,7 @@ theorem interp_alu_rm [Labels] (A : Alu) (aw : Width) (w : Width) (dr : Reg w) (
     | some i => simp only [Effects.All, kpick_all, Option.some.injEq, exists_eq_left']
 
 theorem interp_alu_rm_w [Labels] (A : Alu) (aw : Width) (w : Width) (dr : Reg64) (m : AddrExpr) (st : MachineData)
-    (p : Std.Rco Int64) (d : Int64) (hd : m.disp.value p = some d) (post : MachineState → Prop) :
+    (p : Std.Rco Int64) (d : Int64) (hd : m.disp.interp! p = d) (post : MachineState → Prop) :
     (Kraken.run (.regular aw w (A.kop (.reg (.low dr w)) (.regOrMem (.mem m)))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes = some i ∧
       Pick.all A.afU (fun a => post (aluK A w dr (BitVec.ofInt w.bits i) st p.upper a)) := by
@@ -840,7 +833,7 @@ theorem alu_rm_step (A : Alu) {aw : Width} (haw : AddrW aw) (w : Width) (hw : Wi
     (e : Enc) (he : encode (.regular aw w (A.kop (.reg (.low dr w)) (.regOrMem (.mem m)))) choice val = some e)
     (s₀ : MachineData) (p : Std.Rco Int64) (σ : St) (hinv : Inv σ) (hrel : Rel ⟨s₀, p.lower⟩ σ)
     (hplaced : Placed e p σ) :
-    ∃ d, val m.disp = some d ∧ ∃ seg : Segment, NullData seg ∧
+    ∃ d, val m.disp = d ∧ ∃ seg : Segment, NullData seg ∧
       Sdm.runAtA e p.lower.toBitVec σ =
         ((Logical_Mem_Read seg ⟨64, memAddrA aw s₀.regs.get64 p.upper.toBitVec m d⟩ (w.bits : Int)).run
           (resetStep σ)).bind fun r =>
@@ -943,7 +936,7 @@ theorem aluMemSrcTail8_run (A : Alu) (d : Reg .W8) (rex : Bool) (hd1 : (regNum d
   rfl
 
 theorem interp_alu_rm8 [Labels] (A : Alu) (aw : Width) (dr : Reg .W8) (m : AddrExpr) (st : MachineData)
-    (p : Std.Rco Int64) (d : Int64) (hd : m.disp.value p = some d) (post : MachineState → Prop) :
+    (p : Std.Rco Int64) (d : Int64) (hd : m.disp.interp! p = d) (post : MachineState → Prop) :
     (Kraken.run (.regular aw .W8 (A.kop (.reg dr) (.regOrMem (.mem m)))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) 1 = some i ∧
       Pick.all A.afU (fun a => post (alu8K A dr (BitVec.ofInt 8 i) st p.upper a)) := by
@@ -955,7 +948,7 @@ theorem alu_rm8_step (A : Alu) {aw : Width} (haw : AddrW aw) (dr : Reg .W8) (m :
     (s₀ : MachineData) (p : Std.Rco Int64) (σ : St) (hinv : Inv σ) (hrel : Rel ⟨s₀, p.lower⟩ σ)
     (hplaced : Placed e p σ) :
     ((regNum dr).2.1 → e.rex = true) ∧ ((regNum dr).2.2 → e.rex = false) ∧
-    ∃ d, val m.disp = some d ∧ ∃ seg : Segment, NullData seg ∧
+    ∃ d, val m.disp = d ∧ ∃ seg : Segment, NullData seg ∧
       Sdm.runAtA e p.lower.toBitVec σ =
         ((Logical_Mem_Read seg ⟨64, memAddrA aw s₀.regs.get64 p.upper.toBitVec m d⟩ ((Width.W8.bits : Nat) : Int)).run
           (resetStep σ)).bind fun r =>

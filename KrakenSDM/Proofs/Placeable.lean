@@ -19,10 +19,89 @@ theorem encode_of_mem {i : Instr} {val : Val} {e : Enc} (h : e ∈ encodings i v
   obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem h
   exact ⟨k, by simp [encode, Nat.mod_eq_of_lt hk, List.getElem?_eq_getElem hk]⟩
 
+/-- A place that names no memory operand puts the same bytes whatever the constants' values. -/
+def Place.noMem : Place → Bool
+  | .rmMem _ | .rmMemN _ _ => false
+  | _ => true
+
+theorem Place.apply_noMem (v v' : Val) (wide : Bool) (f : Fields) (p : Place) (h : p.noMem = true) :
+    p.apply v wide f = p.apply v' wide f := by
+  cases p <;> simp_all [Place.noMem, Place.apply]
+
+theorem foldlM_apply_noMem (v v' : Val) (wide : Bool) (ps : List Place) (h : ps.all Place.noMem = true) :
+    ∀ b : Fields, ps.foldlM (Place.apply v wide) b = ps.foldlM (Place.apply v' wide) b := by
+  induction ps with
+  -- Not `rfl`: the kernel would unfold `Place.apply` before `List.foldlM`.
+  | nil => intro b; simp only [List.foldlM_nil]
+  | cons q qs ih =>
+    intro b
+    simp only [List.all_cons, Bool.and_eq_true] at h
+    simp only [List.foldlM_cons, Place.apply_noMem v v' wide b q h.1]
+    congr 1
+    funext f
+    exact ih h.2 f
+
+/-- A row whose places name no memory operand has the same encodings whatever the values. -/
+theorem Row.encodings_noMem (v v' : Val) (r : Row) (h : r.places.all Place.noMem = true) :
+    Row.encodings v r = Row.encodings v' r := by
+  unfold Row.encodings Row.encode
+  rw [foldlM_apply_noMem v v' false r.places h r.base, foldlM_apply_noMem v v' true r.places h r.base]
+
+theorem flatMap_encodings_noMem (v v' : Val) (rs : List Row) (h : ∀ r ∈ rs, r.places.all Place.noMem = true) :
+    rs.flatMap (Row.encodings v) = rs.flatMap (Row.encodings v') := by
+  induction rs with
+  | nil => simp only [List.flatMap_nil]
+  | cons r rs ih =>
+    simp only [List.flatMap_cons, Row.encodings_noMem v v' r (h r (List.mem_cons_self ..)),
+      ih fun r' hr' => h r' (List.mem_cons_of_mem _ hr')]
+
+theorem FormName.digits_noMem (f : FormName) : f.digits.all Place.noMem = true := by
+  unfold FormName.digits; split <;> rfl
+
+theorem formRow_noMem (f : FormName) (osz rexW : Bool) (ps : List Place) (h : ps.all Place.noMem = true) :
+    (formRow f osz rexW ps).places.all Place.noMem = true := by
+  simp only [formRow, List.all_append, FormName.digits_noMem, h, Bool.and_self]
+
+@[simp] theorem formRow_places_noMem (f : FormName) (osz rexW : Bool) (ps : List Place) :
+    (formRow f osz rexW ps).places.all Place.noMem = ps.all Place.noMem := by
+  simp only [formRow, List.all_append, FormName.digits_noMem, Bool.true_and]
+
+@[simp] theorem Row.withRep_places (r : Row) (rep : RepPrefix) : (r.withRep rep).places = r.places := rfl
+
+section
+variable (n mod rm : Nat) (a b : Bool) (bs : List UInt8)
+@[simp] theorem Place.noMem_reg : (Place.reg n a b).noMem = true := rfl
+@[simp] theorem Place.noMem_rmReg : (Place.rmReg n a b).noMem = true := rfl
+@[simp] theorem Place.noMem_opReg : (Place.opReg n a b).noMem = true := rfl
+@[simp] theorem Place.noMem_digit : (Place.digit n).noMem = true := rfl
+@[simp] theorem Place.noMem_imm : (Place.imm bs).noMem = true := rfl
+@[simp] theorem Place.noMem_rmBytes : (Place.rmBytes mod rm bs).noMem = true := rfl
+end
+
+@[simp] theorem vexRow_places_noMem (f : FormName) (v : Nat) (ps : List Place) :
+    (vexRow f v ps).places.all Place.noMem = ps.all Place.noMem := by
+  simp only [vexRow, List.all_append, FormName.digits_noMem, Bool.true_and]
+
+@[simp] theorem evexRow_places_noMem (f : FormName) (v : Nat) (ps : List Place) :
+    (evexRow f v ps).places.all Place.noMem = ps.all Place.noMem := by
+  simp only [evexRow, List.all_append, FormName.digits_noMem, Bool.true_and]
+
+@[simp] theorem Row.withPre_places (r : Row) (osz2 : Bool) (seg : Option SegPrefix) :
+    (r.withPre osz2 seg).places = r.places := rfl
+
+@[simp] theorem Place.noMem_ofOpReg {w} (r : Reg w) : (Place.ofOpReg r).noMem = true := by
+  unfold Place.ofOpReg; rfl
+
+@[simp] theorem Place.noMem_ofReg {w} (r : Reg w) : (Place.ofReg r).noMem = true := by
+  unfold Place.ofReg; split; rfl
+
+@[simp] theorem Place.noMem_ofRm_reg {w} (r : Reg w) : (Place.ofRm (.reg r)).noMem = true := by
+  simp only [Place.ofRm]; rfl
+
 /-- An instruction whose encodings do not depend on where it is, or on the labels (its constants,
 if any, are literals), is placeable. -/
 theorem placeable_of_fixed (i : Instr) (v₀ : Val)
-    (h : ∀ (_ : Labels) (p : Std.Rco Int64), encodings i (·.value p) = encodings i v₀) : Placeable i := by
+    (h : ∀ (_ : Labels) (p : Std.Rco Int64), encodings i (·.interp! p) = encodings i v₀) : Placeable i := by
   refine ⟨((encodings i v₀).head?.map (·.bytes.length)).getD 0, ?_⟩
   intro _ lower hp
   have hne := (encodings_ne_nil_iff i _).mpr hp
@@ -33,11 +112,33 @@ theorem placeable_of_fixed (i : Instr) (v₀ : Val)
   simp only [encode] at hc ⊢
   rw [h]; exact hc
 
+/-- `placeable_of_fixed` for an instruction whose rows do not depend on the values and name no
+memory operand. -/
+theorem placeable_of_noMem (i : Instr) (rs : List Row) (hrows : ∀ val, rows i val = rs)
+    (h : ∀ r ∈ rs, r.places.all Place.noMem = true) : Placeable i :=
+  placeable_of_fixed i (fun _ => 0) fun _ p => by
+    simp only [encodings, hrows]; exact flatMap_encodings_noMem _ _ rs h
+
+/-- Proves `∀ r ∈ rs, r.places.all Place.noMem = true` for rows whose operands are registers and
+immediates, unfolding the given row functions. -/
+syntax "rows_noMem" (" [" Lean.Parser.Tactic.simpLemma,* "]")? : tactic
+macro_rules
+  | `(tactic| rows_noMem) => `(tactic| rows_noMem [])
+  | `(tactic| rows_noMem [$ls,*]) =>
+    `(tactic| (intro r hr
+               try simp (config := {decide := true}) [$ls,*] at hr
+               repeat' (first | (subst hr) | (rcases hr with hr | hr))
+               all_goals simp only [row0, row64, row, formRow_places_noMem, Row.withPre_places, List.all_cons,
+                 List.all_nil, Place.noMem_ofReg, Place.noMem_ofRm_reg, Place.noMem_ofOpReg, Bool.and_true,
+                 Row.withRep_places, Place.noMem_reg, Place.noMem_rmReg, Place.noMem_opReg, Place.noMem_digit,
+                 Place.noMem_imm, Place.noMem_rmBytes, Bool.and_self, vexRow_places_noMem,
+                 evexRow_places_noMem]))
+
 /-- The value of literals. -/
-def literals : Val | .int64 x => some x | _ => none
+def literals : Val | .int64 x => x | _ => 0
 
 /-- Values that fit everything: each constant is 0. -/
-def zeros : Val := fun _ => some 0
+def zeros : Val := fun _ => 0
 
 /-- Two places that differ at most in the values of their immediate bytes. -/
 def Place.Like (p q : Place) : Prop := p = q ∨ ∃ a b, p = .imm a ∧ q = .imm b ∧ a.length = b.length
@@ -75,10 +176,7 @@ theorem memFields_zeros (val : Val) (m : AddrExpr) (md rm b x : Nat) (t : List U
     ∃ t', memFields zeros true m = some (md, rm, b, x, t') ∧ t'.length = t.length := by
   obtain ⟨base, idx, disp⟩ := m
   simp only [memFields] at h ⊢
-  cases hv : val disp with
-  | none => simp [hv] at h
-  | some d =>
-  simp only [hv] at h
+  generalize hv : val disp = d at h
   by_cases hf : fitsSigned 32 d.toInt = true <;> simp [hf, guard, failure] at h
   have hz : fitsSigned 32 (0 : Int64).toInt = true := by decide
   have hz' : fitsSigned 32 0 = true := by decide
@@ -367,37 +465,36 @@ theorem alu32_rm_placeable (A : Alu) (w : Width) (d : Reg w) (m : AddrExpr) (hm 
 theorem alu_rr_placeable (A : Alu) (w : Width) (d s : Reg w) :
     Placeable (.regular .W64 w (A.kop (.reg d) (.regOrMem (.reg s)))) :=
   placeable_of_fixed _ literals fun _ p => by
-    obtain ⟨h0, h2, h1, h3, -⟩ := A.encoding
-    cases w <;> simp only [encodings, ((A.encoder _) _ _ _).1, aluRows, row, formRow, FormName.digits, Width.beq_eq,
-      reduceCtorEq, decide_true, decide_false, ite_true, ite_false, h0, h1, h2, h3, aluEnc, List.nil_append] <;> rfl
+    simp only [encodings, ((A.encoder _) _ _ _).1, aluRows]
+    apply flatMap_encodings_noMem
+    simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq, row, formRow,
+      List.all_append, FormName.digits_noMem, List.all_cons, List.all_nil, Place.noMem_ofReg, Place.noMem_ofRm_reg,
+      Bool.and_true, and_self]
 
 /-- `jcc` to any label is placeable with its `rel32` form, 6 bytes: wherever the label is within
 32 bits of the end of a 6-byte instruction. -/
 theorem jcc_placeable (w : Width) (cc : CondCode) (l : Label) : Placeable (.regular .W64 w (.jcc cc l)) := by
   refine ⟨6, ?_⟩
   intro _ lower hp
-  generalize hv : (fun c : ConstExpr => c.value ⟨lower, lower + Int64.ofNat 6⟩) = val at hp ⊢
+  generalize hv : (fun c : ConstExpr => c.interp! ⟨lower, lower + Int64.ofNat 6⟩) = val at hp ⊢
   rw [inScope_jcc, isEncodable_jcc, Bool.true_and] at hp
-  cases hr : val (relTo l) with
-  | none => simp [hr] at hp
-  | some rel =>
-    simp only [hr] at hp
-    let r : Row := row0 cc.jccForm32 [.imm (leBytes 4 (rel.toInt % 2 ^ 32).toNat)]
-    have hrow : r ∈ rows (.regular .W64 w (.jcc cc l)) val := by
-      rw [rows_jcc]; simp [jccRows, hr, hp, r]
-    obtain ⟨e, he, he', hlen⟩ :
-        ∃ e, r.encode val false = some e ∧ r.encode val true = some e ∧ e.bytes.length = 6 := by
-      have henc : cc.jccForm32.encoding =
-          { mandatoryPrefix := none, map := .Map_Legacy_1, opcode := 0x80 + cc.nibble, plusR := false,
-            modrm := none, memory := false, operandSize := some 64, default64 := false } := by
-        cases cc <;> rfl
-      cases cc <;>
-        exact ⟨_, rfl, rfl, by simp [r, leBytes, row0, formRow, FormName.opcodeBytes, FormName.digits,
-          FormEncoding.sizeFor, henc, escOf]⟩
-    have hmem : e ∈ encodings (.regular .W64 w (.jcc cc l)) val := by
-      simp only [encodings, List.mem_flatMap]
-      exact ⟨r, hrow, by simp [Row.encodings, he, he']⟩
-    obtain ⟨c, hc⟩ := encode_of_mem hmem
-    exact ⟨c, e, hc, hlen⟩
+  generalize hr : val (relTo l) = rel at hp
+  let r : Row := row0 cc.jccForm32 [.imm (leBytes 4 (rel.toInt % 2 ^ 32).toNat)]
+  have hrow : r ∈ rows (.regular .W64 w (.jcc cc l)) val := by
+    rw [rows_jcc]; simp [jccRows, hr, hp, r]
+  obtain ⟨e, he, he', hlen⟩ :
+      ∃ e, r.encode val false = some e ∧ r.encode val true = some e ∧ e.bytes.length = 6 := by
+    have henc : cc.jccForm32.encoding =
+        { mandatoryPrefix := none, map := .Map_Legacy_1, opcode := 0x80 + cc.nibble, plusR := false,
+          modrm := none, memory := false, operandSize := some 64, default64 := false } := by
+      cases cc <;> rfl
+    cases cc <;>
+      exact ⟨_, rfl, rfl, by simp [r, leBytes, row0, formRow, FormName.opcodeBytes, FormName.digits,
+        FormEncoding.sizeFor, henc, escOf]⟩
+  have hmem : e ∈ encodings (.regular .W64 w (.jcc cc l)) val := by
+    simp only [encodings, List.mem_flatMap]
+    exact ⟨r, hrow, by simp [Row.encodings, he, he']⟩
+  obtain ⟨c, hc⟩ := encode_of_mem hmem
+  exact ⟨c, e, hc, hlen⟩
 
 end KrakenSDM.Spec

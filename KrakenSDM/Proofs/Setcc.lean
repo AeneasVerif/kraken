@@ -249,7 +249,7 @@ theorem setMem_rel (A : BitVec 64) (v : BitVec 8) (s : MachineData) (σ : St) (p
 
 /-- Kraken's `setcc m` at address size `aw`: the store at `memAddrA` must succeed. -/
 theorem interp_set_m [Labels] (cc : CondCode) (aw : Width) (m : AddrExpr) (st : MachineData) (p : Std.Rco Int64)
-    (d : Int64) (hd : m.disp.value p = some d) (post : MachineState → Prop) :
+    (d : Int64) (hd : m.disp.interp! p = d) (post : MachineState → Prop) :
     (Kraken.run (.regular aw .W8 (.setcc cc (.mem m))) st p).All post ↔
       (∃ j, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) Width.W8.bytes = some j) ∧
       Pick.all false (fun _ => post (setMemK (memAddrA aw st.regs.get64 p.upper.toBitVec m d)

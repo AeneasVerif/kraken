@@ -78,7 +78,7 @@ theorem _root_.KrakenSDM.Outcome.picks_ok {α} (u : Bool) (r : Bool → α) : (p
 
 /-- `run` is the spec's step for every encoding of `i`, from any state where it is placed. -/
 def RunsAs [Labels] (run : Enc → BitVec 64 → St → Outcome (Unit × St)) (i : Instr) : Prop :=
-  ∀ (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+  ∀ (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
     ∀ σ, Inv σ → Placed e p σ → σ.rip = p.lower.toBitVec → Sdm.run e σ = run e p.lower.toBitVec σ
 
 /-- One step of the spec and of Kraken from related states, with one outcome for each choice of
@@ -122,7 +122,7 @@ theorem MatchesSDM.ofBase {i : Instr} (hs : SoundWrtSDM i) (hc : ¬ Imprecise i 
 
 /-- `MatchesSDM` from a single-outcome step at every setting. -/
 theorem matches_of_stepG (run : Enc → BitVec 64 → St → Outcome (Unit × St)) (i : Instr)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → DetStepG run i e s p σ)
     (hrs : ∀ [Labels], RunsAs run i) : MatchesSDM i := by
   refine MatchesSDM.ofBase (fun _ p choice e he s σ post hs hk' => have hk := Effects.All.imp _ hk' fun _ h => h.2; ?_)
@@ -183,7 +183,7 @@ theorem MemStepG.ofPicks [Labels] {run : Enc → BitVec 64 → St → Outcome (U
 
 /-- `MatchesSDM` from a step that reads memory first, at every setting. -/
 theorem matches_of_memG (run : Enc → BitVec 64 → St → Outcome (Unit × St)) (i : Instr)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → MemStepG run i e s p σ)
     (hrs : ∀ [Labels], RunsAs run i) : MatchesSDM i := by
   refine MatchesSDM.ofBase (fun _ p choice e he s σ post hs hk' => have hk := Effects.All.imp _ hk' fun _ h => h.2; ?_)
@@ -232,7 +232,7 @@ abbrev FaultStepA [Labels] := FaultStepG Sdm.runAtA
 
 /-- `MatchesSDM` from a step that may fault, at every setting. -/
 theorem matches_of_faultG (run : Enc → BitVec 64 → St → Outcome (Unit × St)) (i : Instr)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → FaultStepG run i e s p σ)
     (hrs : ∀ [Labels], RunsAs run i) : MatchesSDM i := by
   refine MatchesSDM.ofBase (fun _ p choice e he s σ post hs hk' => have hk := Effects.All.imp _ hk' fun _ h => h.2; ?_)
@@ -275,7 +275,7 @@ abbrev DetStepAll [Labels] := DetStepAllG Sdm.runAt
 abbrev DetStepAllA [Labels] := DetStepAllG Sdm.runAtA
 
 theorem matches_of_stepAllG (run : Enc → BitVec 64 → St → Outcome (Unit × St)) (ι : Type) (i : Instr)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → DetStepAllG run ι i e s p σ)
     (hrs : ∀ [Labels], RunsAs run i) : MatchesSDM i := by
   refine MatchesSDM.ofBase (fun _ p choice e he s σ post hs hk' => have hk := Effects.All.imp _ hk' fun _ h => h.2; ?_)
@@ -310,7 +310,7 @@ abbrev MemStepAll [Labels] := MemStepAllG Sdm.runAt
 abbrev MemStepAllA [Labels] := MemStepAllG Sdm.runAtA
 
 theorem matches_of_memAllG (run : Enc → BitVec 64 → St → Outcome (Unit × St)) (ι : Type) (i : Instr)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → MemStepAllG run ι i e s p σ)
     (hrs : ∀ [Labels], RunsAs run i) : MatchesSDM i := by
   refine MatchesSDM.ofBase (fun _ p choice e he s σ post hs hk' => have hk := Effects.All.imp _ hk' fun _ h => h.2; ?_)
@@ -363,10 +363,10 @@ fact `P σ` that every `Inv σ F` with `i.features ≤ F` provides. -/
 
 /-- `MatchesSDM.ofBase` with the extra fact `P σ` about the start state. -/
 theorem MatchesSDM.ofBaseWith {i : Instr} (P : St → Prop) (hP : ∀ F : Features, i.features ≤ F → ∀ σ, Inv σ F → P σ)
-    (hs : ∀ [Labels] (p : Std.Rco Int64) (c : Nat) (e : Enc), encode i c (·.value p) = some e →
+    (hs : ∀ [Labels] (p : Std.Rco Int64) (c : Nat) (e : Enc), encode i c (·.interp! p) = some e →
       ∀ s σ (post : MachineState → Prop), Setting e s p σ → P σ → (Kraken.run i s p).All (fun st => Low st.pc.toBitVec ∧ post st) →
         (Sdm.run e σ).All fun (_, σ') => Inv σ' ∧ σ'.fixed = σ.fixed ∧ ∃ st', Rel st' σ' ∧ post st')
-    (hc : ¬ Imprecise i → ∀ [Labels] (p : Std.Rco Int64) (c : Nat) (e : Enc), encode i c (·.value p) = some e →
+    (hc : ¬ Imprecise i → ∀ [Labels] (p : Std.Rco Int64) (c : Nat) (e : Enc), encode i c (·.interp! p) = some e →
       ∀ s σ (post : MachineState → Prop), Setting e s p σ → P σ → (Sdm.run e σ).All (fun (_, σ') => ∀ st', Rel st' σ' → post st') →
         (Kraken.run i s p).All post) : MatchesSDM i :=
   fun F hF => ⟨fun _ p c e he s σ post hs' hk =>
@@ -378,7 +378,7 @@ theorem MatchesSDM.ofBaseWith {i : Instr} (P : St → Prop) (hP : ∀ F : Featur
 /-- `matches_of_step` under `P`. -/
 theorem matches_of_stepWithG (run : Enc → BitVec 64 → St → Outcome (Unit × St)) (i : Instr)
     (P : St → Prop) (hP : ∀ F : Features, i.features ≤ F → ∀ σ, Inv σ F → P σ)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → P σ → DetStepG run i e s p σ)
     (hrs : ∀ [Labels], RunsAs run i) : MatchesSDM i := by
   refine MatchesSDM.ofBaseWith P hP (fun p choice e he s σ post hs hPσ hk' => have hk := Effects.All.imp _ hk' fun _ h => h.2; ?_)
@@ -393,7 +393,7 @@ theorem matches_of_stepWithG (run : Enc → BitVec 64 → St → Outcome (Unit �
 /-- `matches_of_mem` under `P`. -/
 theorem matches_of_memWithG (run : Enc → BitVec 64 → St → Outcome (Unit × St)) (i : Instr)
     (P : St → Prop) (hP : ∀ F : Features, i.features ≤ F → ∀ σ, Inv σ F → P σ)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → P σ → MemStepG run i e s p σ)
     (hrs : ∀ [Labels], RunsAs run i) : MatchesSDM i := by
   refine MatchesSDM.ofBaseWith P hP (fun p choice e he s σ post hs hPσ hk' => have hk := Effects.All.imp _ hk' fun _ h => h.2; ?_)
@@ -426,7 +426,7 @@ theorem matches_of_memWithG (run : Enc → BitVec 64 → St → Outcome (Unit ×
 /-- `matches_of_fault` with the extra fact `P σ` about the start state. -/
 theorem matches_of_faultWithG (run : Enc → BitVec 64 → St → Outcome (Unit × St)) (i : Instr)
     (P : St → Prop) (hP : ∀ F : Features, i.features ≤ F → ∀ σ, Inv σ F → P σ)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → P σ → FaultStepG run i e s p σ)
     (hrs : ∀ [Labels], RunsAs run i) : MatchesSDM i := by
   refine MatchesSDM.ofBaseWith P hP (fun p choice e he s σ post hs hPσ hk' => have hk := Effects.All.imp _ hk' fun _ h => h.2; ?_)
@@ -467,7 +467,7 @@ abbrev DetStepSome [Labels] := DetStepSomeG Sdm.runAt
 abbrev DetStepSomeA [Labels] := DetStepSomeG Sdm.runAtA
 
 theorem matches_of_stepSomeG (run : Enc → BitVec 64 → St → Outcome (Unit × St)) (ι : Type) (i : Instr)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → DetStepSomeG run ι i e s p σ)
     (hrs : ∀ [Labels], RunsAs run i) : MatchesSDM i := by
   refine MatchesSDM.ofBase (fun _ p choice e he s σ post hs hk' => have hk := Effects.All.imp _ hk' fun _ h => h.2; ?_)
@@ -503,7 +503,7 @@ abbrev MemStepSome [Labels] := MemStepSomeG Sdm.runAt
 abbrev MemStepSomeA [Labels] := MemStepSomeG Sdm.runAtA
 
 theorem matches_of_memSomeG (run : Enc → BitVec 64 → St → Outcome (Unit × St)) (ι : Type) (i : Instr)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → MemStepSomeG run ι i e s p σ)
     (hrs : ∀ [Labels], RunsAs run i) : MatchesSDM i := by
   refine MatchesSDM.ofBase (fun _ p choice e he s σ post hs hk' => have hk := Effects.All.imp _ hk' fun _ h => h.2; ?_)
@@ -536,103 +536,103 @@ theorem matches_of_memSomeG (run : Enc → BitVec 64 → St → Outcome (Unit ×
 for a legacy-encoded one of either address size (`Sdm.runAtA`, `i.legacy`). -/
 
 theorem matches_of_step (i : Instr)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → DetStep i e s p σ)
     (hi : i.addr64 = true := by addr64_tac) : MatchesSDM i :=
   matches_of_stepG Sdm.runAt i h fun p choice e he σ hσ hp hrip => Sdm.run_eq i choice _ e he p σ hσ hp hrip hi
 
 theorem matches_of_stepA (i : Instr)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → DetStepA i e s p σ)
     (hi : i.legacy = true := by addr64_tac) : MatchesSDM i :=
   matches_of_stepG Sdm.runAtA i h fun p choice e he σ hσ hp hrip => Sdm.run_eqA i choice _ e he p σ hσ hp hrip hi
 
 theorem matches_of_mem (i : Instr)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → MemStep i e s p σ)
     (hi : i.addr64 = true := by addr64_tac) : MatchesSDM i :=
   matches_of_memG Sdm.runAt i h fun p choice e he σ hσ hp hrip => Sdm.run_eq i choice _ e he p σ hσ hp hrip hi
 
 theorem matches_of_memA (i : Instr)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → MemStepA i e s p σ)
     (hi : i.legacy = true := by addr64_tac) : MatchesSDM i :=
   matches_of_memG Sdm.runAtA i h fun p choice e he σ hσ hp hrip => Sdm.run_eqA i choice _ e he p σ hσ hp hrip hi
 
 theorem matches_of_fault (i : Instr)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → FaultStep i e s p σ)
     (hi : i.addr64 = true := by addr64_tac) : MatchesSDM i :=
   matches_of_faultG Sdm.runAt i h fun p choice e he σ hσ hp hrip => Sdm.run_eq i choice _ e he p σ hσ hp hrip hi
 
 theorem matches_of_faultA (i : Instr)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → FaultStepA i e s p σ)
     (hi : i.legacy = true := by addr64_tac) : MatchesSDM i :=
   matches_of_faultG Sdm.runAtA i h fun p choice e he σ hσ hp hrip => Sdm.run_eqA i choice _ e he p σ hσ hp hrip hi
 
 theorem matches_of_stepAll (ι : Type) (i : Instr)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → DetStepAll ι i e s p σ)
     (hi : i.addr64 = true := by addr64_tac) : MatchesSDM i :=
   matches_of_stepAllG Sdm.runAt ι i h fun p choice e he σ hσ hp hrip => Sdm.run_eq i choice _ e he p σ hσ hp hrip hi
 
 theorem matches_of_stepAllA (ι : Type) (i : Instr)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → DetStepAllA ι i e s p σ)
     (hi : i.legacy = true := by addr64_tac) : MatchesSDM i :=
   matches_of_stepAllG Sdm.runAtA ι i h fun p choice e he σ hσ hp hrip => Sdm.run_eqA i choice _ e he p σ hσ hp hrip hi
 
 theorem matches_of_memAll (ι : Type) (i : Instr)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → MemStepAll ι i e s p σ)
     (hi : i.addr64 = true := by addr64_tac) : MatchesSDM i :=
   matches_of_memAllG Sdm.runAt ι i h fun p choice e he σ hσ hp hrip => Sdm.run_eq i choice _ e he p σ hσ hp hrip hi
 
 theorem matches_of_memAllA (ι : Type) (i : Instr)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → MemStepAllA ι i e s p σ)
     (hi : i.legacy = true := by addr64_tac) : MatchesSDM i :=
   matches_of_memAllG Sdm.runAtA ι i h fun p choice e he σ hσ hp hrip => Sdm.run_eqA i choice _ e he p σ hσ hp hrip hi
 
 theorem matches_of_stepWith (i : Instr)
     (P : St → Prop) (hP : ∀ F : Features, i.features ≤ F → ∀ σ, Inv σ F → P σ)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → P σ → DetStep i e s p σ)
     (hi : i.addr64 = true := by addr64_tac) : MatchesSDM i :=
   matches_of_stepWithG Sdm.runAt i P hP h fun p choice e he σ hσ hp hrip => Sdm.run_eq i choice _ e he p σ hσ hp hrip hi
 
 theorem matches_of_stepWithA (i : Instr)
     (P : St → Prop) (hP : ∀ F : Features, i.features ≤ F → ∀ σ, Inv σ F → P σ)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → P σ → DetStepA i e s p σ)
     (hi : i.legacy = true := by addr64_tac) : MatchesSDM i :=
   matches_of_stepWithG Sdm.runAtA i P hP h fun p choice e he σ hσ hp hrip => Sdm.run_eqA i choice _ e he p σ hσ hp hrip hi
 
 theorem matches_of_memWith (i : Instr)
     (P : St → Prop) (hP : ∀ F : Features, i.features ≤ F → ∀ σ, Inv σ F → P σ)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → P σ → MemStep i e s p σ)
     (hi : i.addr64 = true := by addr64_tac) : MatchesSDM i :=
   matches_of_memWithG Sdm.runAt i P hP h fun p choice e he σ hσ hp hrip => Sdm.run_eq i choice _ e he p σ hσ hp hrip hi
 
 theorem matches_of_memWithA (i : Instr)
     (P : St → Prop) (hP : ∀ F : Features, i.features ≤ F → ∀ σ, Inv σ F → P σ)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → P σ → MemStepA i e s p σ)
     (hi : i.legacy = true := by addr64_tac) : MatchesSDM i :=
   matches_of_memWithG Sdm.runAtA i P hP h fun p choice e he σ hσ hp hrip => Sdm.run_eqA i choice _ e he p σ hσ hp hrip hi
 
 theorem matches_of_faultWith (i : Instr)
     (P : St → Prop) (hP : ∀ F : Features, i.features ≤ F → ∀ σ, Inv σ F → P σ)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → P σ → FaultStep i e s p σ)
     (hi : i.addr64 = true := by addr64_tac) : MatchesSDM i :=
   matches_of_faultWithG Sdm.runAt i P hP h fun p choice e he σ hσ hp hrip => Sdm.run_eq i choice _ e he p σ hσ hp hrip hi
 
 theorem matches_of_faultWithA (i : Instr)
     (P : St → Prop) (hP : ∀ F : Features, i.features ≤ F → ∀ σ, Inv σ F → P σ)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → P σ → FaultStepA i e s p σ)
     (hi : i.legacy = true := by addr64_tac) : MatchesSDM i :=
   matches_of_faultWithG Sdm.runAtA i P hP h fun p choice e he σ hσ hp hrip => Sdm.run_eqA i choice _ e he p σ hσ hp hrip hi
@@ -641,7 +641,7 @@ theorem matches_of_faultWithA (i : Instr)
 needs a feature that gives `P`). -/
 theorem matches_of_stepAllWithG (run : Enc → BitVec 64 → St → Outcome (Unit × St)) (ι : Type) (i : Instr)
     (P : St → Prop) (hP : ∀ F : Features, i.features ≤ F → ∀ σ, Inv σ F → P σ)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → P σ → DetStepAllG run ι i e s p σ)
     (hrs : ∀ [Labels], RunsAs run i) : MatchesSDM i := by
   refine MatchesSDM.ofBaseWith P hP (fun p choice e he s σ post hs hPσ hk' => have hk := Effects.All.imp _ hk' fun _ h => h.2; ?_)
@@ -656,7 +656,7 @@ theorem matches_of_stepAllWithG (run : Enc → BitVec 64 → St → Outcome (Uni
 /-- `matches_of_memAllG` under `P`. -/
 theorem matches_of_memAllWithG (run : Enc → BitVec 64 → St → Outcome (Unit × St)) (ι : Type) (i : Instr)
     (P : St → Prop) (hP : ∀ F : Features, i.features ≤ F → ∀ σ, Inv σ F → P σ)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → P σ → MemStepAllG run ι i e s p σ)
     (hrs : ∀ [Labels], RunsAs run i) : MatchesSDM i := by
   refine MatchesSDM.ofBaseWith P hP (fun p choice e he s σ post hs hPσ hk' => have hk := Effects.All.imp _ hk' fun _ h => h.2; ?_)
@@ -684,38 +684,38 @@ theorem matches_of_memAllWithG (run : Enc → BitVec 64 → St → Outcome (Unit
 
 theorem matches_of_stepAllWith (ι : Type) (i : Instr)
     (P : St → Prop) (hP : ∀ F : Features, i.features ≤ F → ∀ σ, Inv σ F → P σ)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → P σ → DetStepAll ι i e s p σ)
     (hi : i.addr64 = true := by addr64_tac) : MatchesSDM i :=
   matches_of_stepAllWithG Sdm.runAt ι i P hP h fun p choice e he σ hσ hp hrip => Sdm.run_eq i choice _ e he p σ hσ hp hrip hi
 
 theorem matches_of_memAllWithA (ι : Type) (i : Instr)
     (P : St → Prop) (hP : ∀ F : Features, i.features ≤ F → ∀ σ, Inv σ F → P σ)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → P σ → MemStepAllA ι i e s p σ)
     (hi : i.legacy = true := by addr64_tac) : MatchesSDM i :=
   matches_of_memAllWithG Sdm.runAtA ι i P hP h fun p choice e he σ hσ hp hrip => Sdm.run_eqA i choice _ e he p σ hσ hp hrip hi
 
 theorem matches_of_stepSome (ι : Type) (i : Instr)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → DetStepSome ι i e s p σ)
     (hi : i.addr64 = true := by addr64_tac) : MatchesSDM i :=
   matches_of_stepSomeG Sdm.runAt ι i h fun p choice e he σ hσ hp hrip => Sdm.run_eq i choice _ e he p σ hσ hp hrip hi
 
 theorem matches_of_stepSomeA (ι : Type) (i : Instr)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → DetStepSomeA ι i e s p σ)
     (hi : i.legacy = true := by addr64_tac) : MatchesSDM i :=
   matches_of_stepSomeG Sdm.runAtA ι i h fun p choice e he σ hσ hp hrip => Sdm.run_eqA i choice _ e he p σ hσ hp hrip hi
 
 theorem matches_of_memSome (ι : Type) (i : Instr)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → MemStepSome ι i e s p σ)
     (hi : i.addr64 = true := by addr64_tac) : MatchesSDM i :=
   matches_of_memSomeG Sdm.runAt ι i h fun p choice e he σ hσ hp hrip => Sdm.run_eq i choice _ e he p σ hσ hp hrip hi
 
 theorem matches_of_memSomeA (ι : Type) (i : Instr)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → MemStepSomeA ι i e s p σ)
     (hi : i.legacy = true := by addr64_tac) : MatchesSDM i :=
   matches_of_memSomeG Sdm.runAtA ι i h fun p choice e he σ hσ hp hrip => Sdm.run_eqA i choice _ e he p σ hσ hp hrip hi

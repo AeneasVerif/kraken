@@ -24,7 +24,7 @@ theorem setWidth_via64 {a : Nat} (y : BitVec a) (ha : a ≤ 64) (n : Nat) :
   rw [Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le y.isLt (Nat.pow_le_pow_right (by decide) ha))]
 
 theorem interp_lea [Labels] {aw w : Width} (dr : Reg w) (m : AddrExpr) (st : MachineData) (p : Std.Rco Int64)
-    (dp : Int64) (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (dp : Int64) (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.regular aw w (.lea dr m)) st p).All post ↔
       post ⟨st.setReg dr ((memAddrA aw st.regs.get64 p.upper.toBitVec m dp).setWidth w.bits), p.upper⟩ := by
   simp only [Kraken.run, Instr.interp, Operation.interp, Effects.All]

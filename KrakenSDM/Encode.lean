@@ -19,7 +19,7 @@ differential test counts them separately.
 Constants (immediates, displacements, branch targets) may name labels, so their bytes depend on
 where the program is placed. The encoder takes an evaluator `val : Val` giving each constant's
 value, and writes values, never spellings; the statement passes Kraken's own evaluation at the
-instruction's address (`ConstExpr.value`).
+instruction's address (`ConstExpr.interp!`).
 
 Structure: each instruction has a list of `Row`s, one per encoding, in the style of the SDM's
 opcode tables: the spec form, the operand width, and where each operand goes (`Place`:
@@ -65,9 +65,9 @@ def leBytes (n v : Nat) : List UInt8 := (List.range n).map fun i => UInt8.ofNat 
 
 def fitsSigned (bits : Nat) (v : Int) : Bool := -(2 ^ (bits - 1) : Int) ≤ v ∧ v < 2 ^ (bits - 1)
 
-/-- The value of each constant in an instruction, or `none` where it has none (an unresolved
-label). -/
-abbrev Val := ConstExpr → Option Int64
+/-- The value of each constant in an instruction. The statement passes Kraken's own evaluation,
+`ConstExpr.interp!`, under which an unresolved label has the opaque value `unresolvedLabel`. -/
+abbrev Val := ConstExpr → Int64
 
 /-- A segment-override prefix. Only `CS` (`2E`), which the encoder emits only in a NOP, where it
 pads the instruction (in 64-bit mode the spec's decoder ignores it). -/
@@ -261,7 +261,7 @@ index has no encoding. With no base, `noBaseFields`.
 With a base register, `dispFields`. An assembler uses the 32-bit form (`wide`) whenever the
 displacement names a label, since the value is only known to the linker. -/
 def memFields (val : Val) (wide : Bool) (m : AddrExpr) : Option (Nat × Nat × Nat × Nat × List UInt8) := do
-  let d := (← val m.disp).toInt
+  let d := (val m.disp).toInt
   guard (fitsSigned 32 d)
   match m.base, m.idx with
   | some .rip, none => some (0, 5, 0, 0, leBytes 4 (d % 2 ^ 32).toNat)
@@ -290,7 +290,7 @@ def dispFieldsN (nb : Nat) (wide : Bool) (n : Nat) (d : Int) : Nat × List UInt8
 /-- `memFields` with EVEX's compressed displacement of scale `n` (`dispFieldsN`); an operand
 without a base has no compressed form (`noBaseFields`). -/
 def memFieldsN (val : Val) (wide : Bool) (n : Nat) (m : AddrExpr) : Option (Nat × Nat × Nat × Nat × List UInt8) := do
-  let d := (← val m.disp).toInt
+  let d := (val m.disp).toInt
   guard (fitsSigned 32 d)
   match m.base, m.idx with
   | some .rip, none => some (0, 5, 0, 0, leBytes 4 (d % 2 ^ 32).toNat)
@@ -634,7 +634,7 @@ def aluRows (op : AluOp) (val : Val) (w : Width) (dst : Dst w) (src : Operand w)
   | .reg d, .regOrMem (.mem m) => [row w (if b then op.rm8 else op.rmv) [.ofReg d, .rmMem m]]
   | .mem _, .regOrMem (.mem _) => []
   | dst, .imm c =>
-    match (val c).bind (immFields w) with
+    match immFields w (val c) with
     | none => []
     | some (short, full) =>
       let mem := isMem dst
@@ -664,7 +664,7 @@ def imul1Rows (w : Width) (src : RegOrMem w) : List Row :=
 /-- The rows for `imul d, s, c` (`6B /r ib`, `69 /r iz`): `d` gets `s` times the immediate `c`, in
 the short form when `c` fits in a sign-extended byte. -/
 def imulImmRows (val : Val) (w : Width) (d : Reg w) (s : RegOrMem w) (c : ConstExpr) : List Row :=
-  match (val c).bind (immFields w) with
+  match immFields w (val c) with
   | none => []
   | some (short, full) =>
     let mem := isMem s
@@ -772,7 +772,7 @@ def testRows (val : Val) (w : Width) (a : RegOrMem w) (b : Operand w) : List Row
   | .reg r, .regOrMem (.mem m) => rr r (.mem m)
   | .mem _, .regOrMem (.mem _) => []
   | o, .imm c =>
-    match (val c).bind (immFields w) with
+    match immFields w (val c) with
     | none => []
     | some (_, full) =>
       [row w (match w8, isMem o with
@@ -789,13 +789,11 @@ def shldRows (val : Val) (w : Width) (dst : Dst w) (src : Reg w) (count : ShiftC
   match count with
   | .cl => [row w (if mem then .SHLD_MEMv_GPRv_CL else .SHLD_GPRv_GPRv_CL) [.ofReg src, .ofRm dst]]
   | .imm8 c =>
-    match val c with
-    | some v =>
-      if -128 ≤ v.toInt ∧ v.toInt < 256 then
-        [row w (if mem then .SHLD_MEMv_GPRv_IMMb else .SHLD_GPRv_GPRv_IMMb)
-          [.ofReg src, .ofRm dst, .imm (leBytes 1 (v.toInt % 256).toNat)]]
-      else []
-    | none => []
+    let v := val c
+    if -128 ≤ v.toInt ∧ v.toInt < 256 then
+      [row w (if mem then .SHLD_MEMv_GPRv_IMMb else .SHLD_GPRv_GPRv_IMMb)
+        [.ofReg src, .ofRm dst, .imm (leBytes 1 (v.toInt % 256).toNat)]]
+    else []
 
 /-- The rows for `shrd dst, src, count`, as `shldRows`. -/
 def shrdRows (val : Val) (w : Width) (dst : Dst w) (src : Reg w) (count : ShiftCountExpr) : List Row :=
@@ -804,13 +802,11 @@ def shrdRows (val : Val) (w : Width) (dst : Dst w) (src : Reg w) (count : ShiftC
   match count with
   | .cl => [row w (if mem then .SHRD_MEMv_GPRv_CL else .SHRD_GPRv_GPRv_CL) [.ofReg src, .ofRm dst]]
   | .imm8 c =>
-    match val c with
-    | some v =>
-      if -128 ≤ v.toInt ∧ v.toInt < 256 then
-        [row w (if mem then .SHRD_MEMv_GPRv_IMMb else .SHRD_GPRv_GPRv_IMMb)
-          [.ofReg src, .ofRm dst, .imm (leBytes 1 (v.toInt % 256).toNat)]]
-      else []
-    | none => []
+    let v := val c
+    if -128 ≤ v.toInt ∧ v.toInt < 256 then
+      [row w (if mem then .SHRD_MEMv_GPRv_IMMb else .SHRD_GPRv_GPRv_IMMb)
+        [.ofReg src, .ofRm dst, .imm (leBytes 1 (v.toInt % 256).toNat)]]
+    else []
 
 /-- The forms of a one-operand shift or rotate: by one (`D0`/`D1`), by `cl` (`D2`/`D3`) and by an
 8-bit immediate (`C0`/`C1`). -/
@@ -857,13 +853,11 @@ def shiftRows (op : ShiftOp) (val : Val) (w : Width) (dst : Dst w) (count : Shif
   match count with
   | .cl => [row w (form op.cl) [.ofRm dst]]
   | .imm8 c =>
-    match val c with
-    | some v =>
-      if -128 ≤ v.toInt ∧ v.toInt < 256 then
-        row w (form op.imm) [.ofRm dst, .imm (leBytes 1 (v.toInt % 256).toNat)] ::
-          (if v.toInt = 1 then [row w (form op.one) [.ofRm dst]] else [])
-      else []
-    | none => []
+    let v := val c
+    if -128 ≤ v.toInt ∧ v.toInt < 256 then
+      row w (form op.imm) [.ofRm dst, .imm (leBytes 1 (v.toInt % 256).toNat)] ::
+        (if v.toInt = 1 then [row w (form op.one) [.ofRm dst]] else [])
+    else []
 
 /-- The rows for `paddd dst, src`: SSE2 `66 0F FE /r`, for `xmm0`..`xmm15` (the AVX forms are out
 of scope). The `66` prefix is the form's mandatory prefix; the spec's decoder still counts it as an
@@ -1041,19 +1035,15 @@ def vpadddVexRows : (aw : AvxWidth) → AvxDst aw → AvxRegOrMem aw → AvxRegO
 byte). The memory source, zmm and registers 16 to 31 need EVEX (`vpsrldEvexRows`). -/
 def vpsrldVexRows (val : Val) : (aw : AvxWidth) → AvxDst aw → AvxRegOrMem aw → ConstExpr → List Row
   | .W128, .avx (.xmm d), .avx (.xmm s), c =>
-    match val c with
-    | some v =>
-      if d.num < 16 ∧ s.num < 16 ∧ -128 ≤ v.toInt ∧ v.toInt < 256 then
-        [vexRow .VPSRLD_XMMdq_XMMdq_IMMb d.num [.rmReg s.num false false, .imm (leBytes 1 (v.toInt % 256).toNat)]]
-      else []
-    | none => []
+    let v := val c
+    if d.num < 16 ∧ s.num < 16 ∧ -128 ≤ v.toInt ∧ v.toInt < 256 then
+      [vexRow .VPSRLD_XMMdq_XMMdq_IMMb d.num [.rmReg s.num false false, .imm (leBytes 1 (v.toInt % 256).toNat)]]
+    else []
   | .W256, .avx (.ymm d), .avx (.ymm s), c =>
-    match val c with
-    | some v =>
-      if d.num < 16 ∧ s.num < 16 ∧ -128 ≤ v.toInt ∧ v.toInt < 256 then
-        [vexRow .VPSRLD_YMMqq_YMMqq_IMMb d.num [.rmReg s.num false false, .imm (leBytes 1 (v.toInt % 256).toNat)]]
-      else []
-    | none => []
+    let v := val c
+    if d.num < 16 ∧ s.num < 16 ∧ -128 ≤ v.toInt ∧ v.toInt < 256 then
+      [vexRow .VPSRLD_YMMqq_YMMqq_IMMb d.num [.rmReg s.num false false, .imm (leBytes 1 (v.toInt % 256).toNat)]]
+    else []
   | _, _, _, _ => []
 
 /-! ### EVEX instructions
@@ -1188,9 +1178,8 @@ def vpadddRows (aw : AvxWidth) (dst : AvxDst aw) (a b : AvxRegOrMem aw) : List R
 /-- An 8-bit immediate operand: the low byte of a value from -128 to 255, which Kraken reads as its
 low byte. -/
 def imm8Place (val : Val) (c : ConstExpr) : Option Place :=
-  match val c with
-  | some v => if -128 ≤ v.toInt ∧ v.toInt < 256 then some (.imm (leBytes 1 (v.toInt % 256).toNat)) else none
-  | none => none
+  let v := val c
+  if -128 ≤ v.toInt ∧ v.toInt < 256 then some (.imm (leBytes 1 (v.toInt % 256).toNat)) else none
 
 /-- The row for `rorx d, src, imm8` (`VEX.LZ.F2.0F3A.W0/W1 F0 /r ib`), at 32 and 64 bits (`VEX.W`):
 `d` in `ModRM.reg`, `src` in `ModRM.r/m`, `VEX.vvvv` unused (`1111b`). -/
@@ -1369,13 +1358,11 @@ def sseImmRows (rr mem : FormName) (val : Val) :
     let s : Option (Place × FormName) := match src with
       | .avx (.xmm s) => if s.num < 16 then some (.rmReg s.num false false, rr) else none
       | .mem m => some (.rmMem m, mem)
-    match val c with
-    | some v =>
-      if d.num < 16 ∧ -128 ≤ v.toInt ∧ v.toInt < 256 then
-        s.toList.map fun (s, form) =>
-          row0 form [.reg d.num false false, s, .imm (leBytes 1 (v.toInt % 256).toNat)]
-      else []
-    | none => []
+    let v := val c
+    if d.num < 16 ∧ -128 ≤ v.toInt ∧ v.toInt < 256 then
+      s.toList.map fun (s, form) =>
+        row0 form [.reg d.num false false, s, .imm (leBytes 1 (v.toInt % 256).toNat)]
+    else []
   | _, _, _, _ => []
 
 /-- The rows for `addps dst, src` (`rr`, `rm` = `ADDPS_XMMps_XMMps`, `ADDPS_XMMps_MEMps`: SSE
@@ -1448,11 +1435,10 @@ def _root_.CondCode.jccForm32 : CondCode → FormName
   | .l => .JL_RELBRd_0 | .ge => .JNL_RELBRd_0 | .le => .JLE_RELBRd_0 | .g => .JNLE_RELBRd_0
 
 /-- The address of a `moffs` operand, for `mov` between register `r` and memory operand `m`: `r` is
-the accumulator (`al`, `ax`, `eax`, `rax`), `m` is an absolute address (no base, no index), and its
-displacement has a value. -/
+the accumulator (`al`, `ax`, `eax`, `rax`) and `m` is an absolute address (no base, no index). -/
 def moffsAddr (val : Val) {w : Width} (r : Reg w) (m : AddrExpr) : Option Int64 :=
   match r, m.base, m.idx with
-  | .low .rax _, none, none => val m.disp
+  | .low .rax _, none, none => some (val m.disp)
   | _, _, _ => none
 
 /-- The `moffs` form of `mov` at width `w`, into the accumulator (`load`) or out of it. -/
@@ -1489,21 +1475,19 @@ def movRows (val : Val) (w : Width) (dst : Dst w) (src : Operand w) : List Row :
     row w (if b then .MOV_GPR8_MEMb_1 else .MOV_GPRv_MEMv_1) [.ofReg d, .rmMem m] :: moffsRows val d m true
   | .mem _, .regOrMem (.mem _) => []
   | dst, .imm c =>
-    match val c with
-    | none => []
-    | some v =>
-      let generic := match immFields w v with
-        | none => []
-        | some (_, full) =>
-          [row w (match b, isMem dst with
-            | true, false => .MOV_GPR8_IMMb_C6r0 | true, true => .MOV_MEMb_IMMb_1
-            | false, false => .MOV_GPRv_IMMz | false, true => .MOV_MEMv_IMMz_1) [.ofRm dst, .imm full]]
-      let short := match dst with
-        | .reg d =>
-          let imm := if w == .W64 then some (leBytes 8 v.toBitVec.toNat) else (immFields w v).map (·.2)
-          imm.toList.map fun bs => row w (if b then .MOV_GPR8_IMMb_B0 else .MOV_GPRv_IMMv) [.ofOpReg d, .imm bs]
-        | .mem _ => []
-      generic ++ short
+    let v := val c
+    let generic := match immFields w v with
+      | none => []
+      | some (_, full) =>
+        [row w (match b, isMem dst with
+          | true, false => .MOV_GPR8_IMMb_C6r0 | true, true => .MOV_MEMb_IMMb_1
+          | false, false => .MOV_GPRv_IMMz | false, true => .MOV_MEMv_IMMz_1) [.ofRm dst, .imm full]]
+    let short := match dst with
+      | .reg d =>
+        let imm := if w == .W64 then some (leBytes 8 v.toBitVec.toNat) else (immFields w v).map (·.2)
+        imm.toList.map fun bs => row w (if b then .MOV_GPR8_IMMb_B0 else .MOV_GPRv_IMMv) [.ofOpReg d, .imm bs]
+      | .mem _ => []
+    generic ++ short
 
 /-- The rows for `movsx dst, src` (`sx`) or `movzx dst, src`, from width `w'` to `w`: `0F BE`/`0F BF`
 (`0F B6`/`0F B7`) /r, and `63 /r` for `movsx` from 32 bits. The spec splits a 16-bit memory
@@ -1578,12 +1562,10 @@ def btcRows (val : Val) (w : Width) (dst : Dst w) (src : Operand w) : List Row :
   | .regOrMem (.reg s) => [row w (if mem then .BTC_MEMv_GPRv else .BTC_GPRv_GPRv) [.ofReg s, .ofRm dst]]
   | .regOrMem (.mem _) => []
   | .imm c =>
-    match val c with
-    | some v =>
-      if -128 ≤ v.toInt ∧ v.toInt < 256 then
-        [row w (if mem then .BTC_MEMv_IMMb else .BTC_GPRv_IMMb) [.ofRm dst, .imm (leBytes 1 (v.toInt % 256).toNat)]]
-      else []
-    | none => []
+    let v := val c
+    if -128 ≤ v.toInt ∧ v.toInt < 256 then
+      [row w (if mem then .BTC_MEMv_IMMb else .BTC_GPRv_IMMb) [.ofRm dst, .imm (leBytes 1 (v.toInt % 256).toNat)]]
+    else []
 
 /-- The accumulator `al`, `ax`, `eax` or `rax`. -/
 def _root_.Reg.isAcc {w} : Reg w → Bool
@@ -1617,14 +1599,11 @@ def xchgRows (w : Width) (dst : Dst w) (src : Reg w) : List Row :=
 
 /-- The rows for `jcc cc label`, where `rel` is the label's offset from the end of the instruction:
 `rel8` if it fits, and `rel32`. -/
-def jccRows (cc : CondCode) (rel : Option Int64) : List Row :=
-  match rel with
-  | none => []
-  | some rel =>
-    let disp := rel.toInt
-    let short := if fitsSigned 8 disp then [row0 cc.jccForm8 [.imm (leBytes 1 (disp % 256).toNat)]] else []
-    let near := if fitsSigned 32 disp then [row0 cc.jccForm32 [.imm (leBytes 4 (disp % 2 ^ 32).toNat)]] else []
-    short ++ near
+def jccRows (cc : CondCode) (rel : Int64) : List Row :=
+  let disp := rel.toInt
+  let short := if fitsSigned 8 disp then [row0 cc.jccForm8 [.imm (leBytes 1 (disp % 256).toNat)]] else []
+  let near := if fitsSigned 32 disp then [row0 cc.jccForm32 [.imm (leBytes 4 (disp % 2 ^ 32).toNat)]] else []
+  short ++ near
 
 /-- The rows for `push src`, at 64 or 16 bits: `50+r` and `FF /6` for a register, `FF /6` for
 memory, and `6A ib` (if the value fits) and `68 iz` for an immediate (at 64 bits a sign-extended
@@ -1635,7 +1614,7 @@ def pushRows (val : Val) (w : Width) (src : Operand w) : List Row :=
   | .regOrMem (.reg r) => [row64 w .PUSH_GPRv_50_0 [.ofOpReg r], row64 w .PUSH_GPRv_FFr6 [.ofRm (.reg r)]]
   | .regOrMem (.mem m) => [row64 w .PUSH_MEMv [.rmMem m]]
   | .imm c =>
-    match (val c).bind (immFields w) with
+    match immFields w (val c) with
     | none => []
     | some (short, full) =>
       short.toList.map (fun bs => row64 w .PUSH_IMMb [.imm bs]) ++ [row64 w .PUSH_IMMz [.imm full]]
@@ -1654,14 +1633,12 @@ operand as `FF /4` (`FF /2`). -/
 def branchRows (val : Val) (call : Bool) (t : RelRegOrMem) : List Row :=
   match t with
   | .rel c =>
-    match val c with
-    | none => []
-    | some rel =>
-      let disp := rel.toInt
-      (if !call && fitsSigned 8 disp then [row0 .JMP_RELBRb_1 [.imm (leBytes 1 (disp % 256).toNat)]] else []) ++
-      (if fitsSigned 32 disp then
-        [row0 (if call then .CALL_NEAR_RELBRd else .JMP_RELBRd) [.imm (leBytes 4 (disp % 2 ^ 32).toNat)]]
-       else [])
+    let rel := val c
+    let disp := rel.toInt
+    (if !call && fitsSigned 8 disp then [row0 .JMP_RELBRb_1 [.imm (leBytes 1 (disp % 256).toNat)]] else []) ++
+    (if fitsSigned 32 disp then
+      [row0 (if call then .CALL_NEAR_RELBRd else .JMP_RELBRd) [.imm (leBytes 4 (disp % 2 ^ 32).toNat)]]
+     else [])
   | .reg r => [row64 .W64 (if call then .CALL_NEAR_GPRv else .JMP_GPRv) [.ofRm (.reg r)]]
   | .mem m => [row64 .W64 (if call then .CALL_NEAR_MEMv else .JMP_MEMv) [.rmMem m]]
 

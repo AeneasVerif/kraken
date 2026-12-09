@@ -199,7 +199,7 @@ theorem alu_rr8_matches (A : Alu) (d s : Reg .W8) :
 
 theorem encode_alu_ri8 (A : Alu) (d : Reg .W8) (c : ConstExpr) (choice : Nat) (val : Val) (e : Enc)
     (he : encode (.regular .W64 .W8 (A.kop (.reg d) (.imm c))) choice val = some e) :
-    ∃ v, val c = some v ∧ immOk .W8 (some v) = true ∧ e.operandSize = 8 ∧
+    ∃ v, val c = v ∧ immOk .W8 v = true ∧ e.operandSize = 8 ∧
       e.bytes.drop e.ipOffset = leBytes 1 (v.toBitVec.setWidth 8).toNat ∧
       e.bytes.length ≤ 15 ∧ e.ipOffset ≤ e.bytes.length ∧
       ((e.form = A.op.ri8 ∧ e.fields.modrm = some (3, A.digit, (regNum d).1 % 8) ∧
@@ -210,15 +210,13 @@ theorem encode_alu_ri8 (A : Alu) (d : Reg .W8) (c : ConstExpr) (choice : Nat) (v
   obtain ⟨r, hr, wide, hm⟩ := mem_encodings (mem_of_encode he)
   rw [((A.encoder .W8) _ _ val).1] at hr
   simp only [aluRows] at hr
-  cases hv : val c with
-  | none => simp [hv] at hr
-  | some v =>
+  generalize hv : val c = v
   cases hi : immFields .W8 v with
   | none => simp [hv, hi] at hr
   | some sf =>
   obtain ⟨short, full⟩ := sf
   simp only [hv, hi, Option.bind_some] at hr
-  have hok : immOk .W8 (some v) = true := by
+  have hok : immOk .W8 v = true := by
     unfold immFields at hi; simp only [immOk]
     rw [show (Width.W8 == Width.W64) = false from rfl] at hi ⊢
     simp only [Bool.false_eq_true, ite_false] at hi ⊢
@@ -320,11 +318,11 @@ theorem ALU_AL_IMMb_run (A : Alu) (σ : St) (regs : Reg64s) (hg : ∀ q : Reg64,
   rfl
 
 theorem interp_alu_ri8 [Labels] (A : Alu) (d : Reg .W8) (c : ConstExpr) (st : MachineData) (p : Std.Rco Int64)
-    {v : Int64} (hv : c.value p = some v) (post : MachineState → Prop) :
+    {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.regular .W64 .W8 (A.kop (.reg d) (.imm c))) st p).All post ↔
     Pick.all A.afU (fun a => post (alu8K A d (v.toBitVec.truncate 8) st p.upper a)) := by
   simp only [Kraken.run, Instr.interp, Alu.interp, readPair_reg_imm, Effects.All]
-  simp only [interp!_of_value hv, kpick_all, MachineData.set, MachineData.setReg, Effects.All]
+  simp only [hv, kpick_all, MachineData.set, MachineData.setReg, Effects.All]
   rfl
 
 theorem imm8 (v : Int64) :
@@ -334,9 +332,9 @@ theorem imm8 (v : Int64) :
 
 /-- The spec's step for any encoding of 8-bit `add r8, imm8`. -/
 theorem alu_ri8_step [Labels] (A : Alu) (d : Reg .W8) (c : ConstExpr) (p : Std.Rco Int64) (choice : Nat) (e : Enc)
-    (he : encode (.regular .W64 .W8 (A.kop (.reg d) (.imm c))) choice (·.value p) = some e)
+    (he : encode (.regular .W64 .W8 (A.kop (.reg d) (.imm c))) choice (·.interp! p) = some e)
     (s : MachineData) (σ : St) (hs : Setting e s p σ) :
-    ∃ v, c.value p = some v ∧
+    ∃ v, c.interp! p = v ∧
       Sdm.runAt e p.lower.toBitVec σ = pick A.afU fun a => .ok ((), alu8Post A d (v.toBitVec.setWidth 8) s.regs σ p.upper.toBitVec a) := by
   obtain ⟨hinv, hrel, hplaced⟩ := hs
   obtain ⟨v, hv, -, -, hd, h15, hle, hcase⟩ := encode_alu_ri8 A d c choice _ e he
@@ -368,14 +366,12 @@ theorem alu_ri8_placeable (A : Alu) (d : Reg .W8) (c : ConstExpr) :
     Placeable (.regular .W64 .W8 (A.kop (.reg d) (.imm c))) := by
   refine ⟨(if 8 ≤ (regNum d).1 ∨ (regNum d).2.1 then 1 else 0) + 3, ?_⟩
   intro _ lower hp
-  generalize hval : (fun c : ConstExpr => c.value ⟨lower, lower + Int64.ofNat
+  generalize hval : (fun c : ConstExpr => c.interp! ⟨lower, lower + Int64.ofNat
     ((if 8 ≤ (regNum d).1 ∨ (regNum d).2.1 then 1 else 0) + 3)⟩) = val at hp ⊢
   obtain ⟨hrows, hscope, -, henc⟩ := (A.encoder .W8) (.reg d) (.imm c) val
   rw [hscope, henc] at hp
-  cases hv : val c with
-  | none => simp [hv, immOk] at hp
-  | some v =>
-  have hok : immOk .W8 (some v) = true := by simp_all
+  generalize hv : val c = v
+  have hok : immOk .W8 v = true := by simp_all
   have hi : immFields .W8 v = some (some (leBytes 1 (v.toBitVec.setWidth 8).toNat),
       leBytes 1 (v.toBitVec.setWidth 8).toNat) := by
     unfold immFields; simp only [immOk] at hok

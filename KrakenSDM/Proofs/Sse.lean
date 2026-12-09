@@ -50,7 +50,7 @@ theorem interp_paddd_rr [Labels] (d s : RegMm) (st : MachineData) (p : Std.Rco I
 
 /-- Kraken's `paddd xmm, m128`: the address must be 16-byte aligned and the load must succeed. -/
 theorem interp_paddd_rm [Labels] (aw : Width) (d : RegMm) (m : AddrExpr) (st : MachineData) (p : Std.Rco Int64)
-    (dp : Int64) (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (dp : Int64) (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.avx aw .W128 (.paddd (.avx (.xmm d)) (.mem m))) st p).All post ↔
       (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0 ∧
       ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 = some i ∧
@@ -333,7 +333,7 @@ theorem interp_movdqa_rr [Labels] (d s : RegMm) (st : MachineData) (p : Std.Rco 
 
 /-- Kraken's `movdqa xmm, m128`: the address must be 16-byte aligned and the load must succeed. -/
 theorem interp_movdqa_rm [Labels] (aw : Width) (d : RegMm) (m : AddrExpr) (st : MachineData) (p : Std.Rco Int64) (dp : Int64)
-    (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.avx aw .W128 (.movdqa (.avx (.xmm d)) (.mem m))) st p).All post ↔
       (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0 ∧
       ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 = some i ∧
@@ -351,7 +351,7 @@ theorem interp_movdqa_rm [Labels] (aw : Width) (d : RegMm) (m : AddrExpr) (st : 
 
 /-- Kraken's `movdqa m128, xmm`: the address must be 16-byte aligned and mapped. -/
 theorem interp_movdqa_mr [Labels] (aw : Width) (m : AddrExpr) (s : RegMm) (st : MachineData) (p : Std.Rco Int64) (dp : Int64)
-    (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.avx aw .W128 (.movdqa (.mem m) (.avx (.xmm s)))) st p).All post ↔
       (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0 ∧
       (∃ j, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 = some j) ∧
@@ -615,9 +615,8 @@ theorem movdqa_mr_matches {aw : Width} (haw : AddrW aw) (m : AddrExpr) (s : RegM
     exact hdet.all P
 
 theorem movdqa_rr_placeable (d s : RegMm) : Placeable (.avx .W64 .W128 (.movdqa (.avx (.xmm d)) (.avx (.xmm s)))) :=
-  placeable_of_fixed _ literals fun _ _ => by
-    simp only [encodings, instr_eqns, SseMov.rows]
-    split <;> rfl
+  placeable_of_noMem _ (rows (.avx .W64 .W128 (.movdqa (.avx (.xmm d)) (.avx (.xmm s)))) literals) (fun _ => rfl)
+    (by simp only [instr_eqns, SseMov.rows]; split <;> rows_noMem)
 
 theorem movdqa_rm_placeable (d : RegMm) (hd : d.num < 16) (m : AddrExpr) :
     Placeable (.avx .W64 .W128 (.movdqa (.avx (.xmm d)) (.mem m))) :=
@@ -653,7 +652,7 @@ theorem interp_movaps_rr [Labels] (d s : RegMm) (st : MachineData) (p : Std.Rco 
 
 /-- Kraken's `movaps xmm, m128`: the address must be 16-byte aligned and the load must succeed. -/
 theorem interp_movaps_rm [Labels] (aw : Width) (d : RegMm) (m : AddrExpr) (st : MachineData) (p : Std.Rco Int64) (dp : Int64)
-    (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.avx aw .W128 (.movaps (.avx (.xmm d)) (.mem m))) st p).All post ↔
       (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0 ∧
       ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 = some i ∧
@@ -671,7 +670,7 @@ theorem interp_movaps_rm [Labels] (aw : Width) (d : RegMm) (m : AddrExpr) (st : 
 
 /-- Kraken's `movaps m128, xmm`: the address must be 16-byte aligned and mapped. -/
 theorem interp_movaps_mr [Labels] (aw : Width) (m : AddrExpr) (s : RegMm) (st : MachineData) (p : Std.Rco Int64) (dp : Int64)
-    (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.avx aw .W128 (.movaps (.mem m) (.avx (.xmm s)))) st p).All post ↔
       (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0 ∧
       (∃ j, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 = some j) ∧
@@ -934,9 +933,8 @@ theorem movaps_mr_matches {aw : Width} (haw : AddrW aw) (m : AddrExpr) (s : RegM
     exact hdet.all P
 
 theorem movaps_rr_placeable (d s : RegMm) : Placeable (.avx .W64 .W128 (.movaps (.avx (.xmm d)) (.avx (.xmm s)))) :=
-  placeable_of_fixed _ literals fun _ _ => by
-    simp only [encodings, instr_eqns, SseMov.rows]
-    split <;> rfl
+  placeable_of_noMem _ (rows (.avx .W64 .W128 (.movaps (.avx (.xmm d)) (.avx (.xmm s)))) literals) (fun _ => rfl)
+    (by simp only [instr_eqns, SseMov.rows]; split <;> rows_noMem)
 
 theorem movaps_rm_placeable (d : RegMm) (hd : d.num < 16) (m : AddrExpr) :
     Placeable (.avx .W64 .W128 (.movaps (.avx (.xmm d)) (.mem m))) :=
@@ -999,7 +997,7 @@ theorem interp_movups_rr [Labels] (d s : RegMm) (st : MachineData) (p : Std.Rco 
 
 /-- Kraken's `movups xmm, m128`: the load must succeed, at any alignment. -/
 theorem interp_movups_rm [Labels] (aw : Width) (d : RegMm) (m : AddrExpr) (st : MachineData) (p : Std.Rco Int64) (dp : Int64)
-    (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.avx aw .W128 (.movups (.avx (.xmm d)) (.mem m))) st p).All post ↔
       ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 = some i ∧
         post ⟨st.setAvxLegacyReg (.xmm d) (BitVec.ofInt 128 i), p.upper⟩ := by
@@ -1013,7 +1011,7 @@ theorem interp_movups_rm [Labels] (aw : Width) (d : RegMm) (m : AddrExpr) (st : 
 
 /-- Kraken's `movups m128, xmm`: the address must be mapped, at any alignment. -/
 theorem interp_movups_mr [Labels] (aw : Width) (m : AddrExpr) (s : RegMm) (st : MachineData) (p : Std.Rco Int64) (dp : Int64)
-    (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.avx aw .W128 (.movups (.mem m) (.avx (.xmm s)))) st p).All post ↔
       (∃ j, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 = some j) ∧
         post (storeK (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) (st.zmms.get (.xmm s)) st p.upper) := by
@@ -1267,9 +1265,8 @@ theorem movups_mr_matches {aw : Width} (haw : AddrW aw) (m : AddrExpr) (s : RegM
     exact hdet.all P
 
 theorem movups_rr_placeable (d s : RegMm) : Placeable (.avx .W64 .W128 (.movups (.avx (.xmm d)) (.avx (.xmm s)))) :=
-  placeable_of_fixed _ literals fun _ _ => by
-    simp only [encodings, instr_eqns, SseMov.rows]
-    split <;> rfl
+  placeable_of_noMem _ (rows (.avx .W64 .W128 (.movups (.avx (.xmm d)) (.avx (.xmm s)))) literals) (fun _ => rfl)
+    (by simp only [instr_eqns, SseMov.rows]; split <;> rows_noMem)
 
 theorem movups_rm_placeable (d : RegMm) (hd : d.num < 16) (m : AddrExpr) :
     Placeable (.avx .W64 .W128 (.movups (.avx (.xmm d)) (.mem m))) :=
@@ -1303,7 +1300,7 @@ theorem interp_movdqu_rr [Labels] (d s : RegMm) (st : MachineData) (p : Std.Rco 
 
 /-- Kraken's `movdqu xmm, m128`: the load must succeed, at any alignment. -/
 theorem interp_movdqu_rm [Labels] (aw : Width) (d : RegMm) (m : AddrExpr) (st : MachineData) (p : Std.Rco Int64) (dp : Int64)
-    (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.avx aw .W128 (.movdqu (.avx (.xmm d)) (.mem m))) st p).All post ↔
       ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 = some i ∧
         post ⟨st.setAvxLegacyReg (.xmm d) (BitVec.ofInt 128 i), p.upper⟩ :=
@@ -1311,7 +1308,7 @@ theorem interp_movdqu_rm [Labels] (aw : Width) (d : RegMm) (m : AddrExpr) (st : 
 
 /-- Kraken's `movdqu m128, xmm`: the address must be mapped, at any alignment. -/
 theorem interp_movdqu_mr [Labels] (aw : Width) (m : AddrExpr) (s : RegMm) (st : MachineData) (p : Std.Rco Int64) (dp : Int64)
-    (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.avx aw .W128 (.movdqu (.mem m) (.avx (.xmm s)))) st p).All post ↔
       (∃ j, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 = some j) ∧
         post (storeK (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) (st.zmms.get (.xmm s)) st p.upper) :=
@@ -1568,9 +1565,8 @@ theorem movdqu_mr_matches {aw : Width} (haw : AddrW aw) (m : AddrExpr) (s : RegM
     exact hdet.all P
 
 theorem movdqu_rr_placeable (d s : RegMm) : Placeable (.avx .W64 .W128 (.movdqu (.avx (.xmm d)) (.avx (.xmm s)))) :=
-  placeable_of_fixed _ literals fun _ _ => by
-    simp only [encodings, instr_eqns, movdquRows, SseMov.rows]
-    split <;> rfl
+  placeable_of_noMem _ (rows (.avx .W64 .W128 (.movdqu (.avx (.xmm d)) (.avx (.xmm s)))) literals) (fun _ => rfl)
+    (by simp only [instr_eqns, movdquRows, SseMov.rows]; split <;> rows_noMem)
 
 theorem movdqu_rm_placeable (d : RegMm) (hd : d.num < 16) (m : AddrExpr) :
     Placeable (.avx .W64 .W128 (.movdqu (.avx (.xmm d)) (.mem m))) :=

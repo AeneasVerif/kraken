@@ -14,8 +14,9 @@ when both hold, so neither the encoder nor this file can silently drop an instru
 
 Constants: any constant is in scope, whatever its spelling (literal, label, `.`, sums).
 `isEncodable i val` checks the value `val` gives it, which is what the assembler and linker write
-into the instruction, against the slot's range; an unresolved label (`val c = none`) has no
-encoding.
+into the instruction, against the slot's range. The statement values constants with Kraken's own
+`ConstExpr.interp!`, under which an unresolved label has the opaque value `unresolvedLabel`: the
+theorems hold there too, for whatever value that is.
 -/
 
 @[expose] public section
@@ -45,7 +46,7 @@ def _root_.AddrExpr.inScope (m : AddrExpr) : Bool :=
 /-- An assembler accepts the memory operand: the index is not `rsp`, and the displacement's value
 fits in 32 bits (for `rip`, its value is already relative to the end of the instruction). -/
 def _root_.AddrExpr.ok (val : Val) (m : AddrExpr) : Bool :=
-  m.idx.all (·.reg != .rsp) && (match val m.disp with | some d => fitsSigned 32 d.toInt | none => false)
+  m.idx.all (·.reg != .rsp) && fitsSigned 32 (val m.disp).toInt
 
 /-- The memory operand names `r8`..`r15` as base or index, which takes a REX prefix. -/
 def _root_.AddrExpr.needsRex (m : AddrExpr) : Bool :=
@@ -59,7 +60,7 @@ def _root_.RegOrMem.isHigh {w} : RegOrMem w → Bool | .reg r => r.isHigh | .mem
 def _root_.RelRegOrMem.inScope : RelRegOrMem → Bool | .mem m => m.inScope | _ => true
 /-- A relative target is a 32-bit offset from the end of the instruction. -/
 def _root_.RelRegOrMem.ok (val : Val) : RelRegOrMem → Bool
-  | .rel c => match val c with | some d => fitsSigned 32 d.toInt | none => false
+  | .rel c => fitsSigned 32 (val c).toInt
   | .reg _ => true
   | .mem m => m.ok val
 
@@ -77,10 +78,8 @@ def moffsOk (val : Val) {w : Width} : Dst w → RegOrMem w → Bool
 
 /-- An immediate value an assembler accepts for an operation of width `w`: at 64 bits a
 sign-extended 32-bit value; otherwise anything that fits in `w` bits, read as signed or unsigned. -/
-def immOk (w : Width) : Option Int64 → Bool
-  | some v =>
-    if w == .W64 then fitsSigned 32 v.toInt else -(2 ^ (w.bits - 1) : Int) ≤ v.toInt ∧ v.toInt < 2 ^ w.bits
-  | none => false
+def immOk (w : Width) (v : Int64) : Bool :=
+  if w == .W64 then fitsSigned 32 v.toInt else -(2 ^ (w.bits - 1) : Int) ≤ v.toInt ∧ v.toInt < 2 ^ w.bits
 
 /-- The instructions the encoder handles: the spike instructions at 64-bit address size, with memory
 operands as above; and at a 32-bit one (`addr32`), `movs` and `stos`, and the instructions whose
@@ -232,9 +231,7 @@ def vpadddOk (val : Val) : (aw : AvxWidth) → AvxDst aw → AvxRegOrMem aw → 
 
 /-- An 8-bit immediate an assembler accepts: from -128 to 255. -/
 def imm8Ok (val : Val) (c : ConstExpr) : Bool :=
-  match val c with
-  | some v => decide (-128 ≤ v.toInt ∧ v.toInt < 256)
-  | none => false
+  decide (-128 ≤ (val c).toInt ∧ (val c).toInt < 256)
 
 /-- AVX `vpsrld` (`vpsrldRows`): any of the 32 registers at every vector length (EVEX for zmm or a
 register above 15), the source also an encodable memory operand (EVEX), and an immediate that fits a
@@ -279,9 +276,7 @@ def sseImmOk (val : Val) (dst : AvxDst .W128) (src : AvxRegOrMem .W128) (c : Con
    | .avx (.xmm d), .avx (.xmm s) => d.num < 16 && s.num < 16
    | .avx (.xmm d), .mem m => d.num < 16 && m.ok val
    | _, _ => false) &&
-  match val c with
-  | some v => decide (-128 ≤ v.toInt ∧ v.toInt < 256)
-  | none => false
+  imm8Ok val c
 
 /-- An assembler accepts `i`, with its constants valued by `val`. A `jcc` target is the constant
 `relTo l`, the label's offset from the end of the instruction. Meaningful for instructions in
@@ -323,27 +318,27 @@ def _root_.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
     w != .W8 && dst.ok val && rexOk w (dst.needsRex || src.needsRex) (dst.isHigh || src.isHigh) &&
       (match count with
         | .cl => true
-        | .imm8 c => match val c with | some v => -128 ≤ v.toInt ∧ v.toInt < 256 | none => false)
+        | .imm8 c => (-128 ≤ (val c).toInt ∧ (val c).toInt < 256))
   | .regular .W64 w (.shrd dst src count) =>
     w != .W8 && dst.ok val && rexOk w (dst.needsRex || src.needsRex) (dst.isHigh || src.isHigh) &&
       (match count with
         | .cl => true
-        | .imm8 c => match val c with | some v => -128 ≤ v.toInt ∧ v.toInt < 256 | none => false)
+        | .imm8 c => (-128 ≤ (val c).toInt ∧ (val c).toInt < 256))
   | .regular .W64 w (.shl dst count) | .regular .W64 w (.shr dst count) | .regular .W64 w (.sar dst count)
   | .regular .W64 w (.rol dst count) | .regular .W64 w (.ror dst count)
   | .regular .W64 w (.rcl dst count) | .regular .W64 w (.rcr dst count) =>
     dst.ok val && rexOk w dst.needsRex dst.isHigh &&
       (match count with
         | .cl => true
-        | .imm8 c => match val c with | some v => -128 ≤ v.toInt ∧ v.toInt < 256 | none => false)
-  | .regular .W64 _ (.jcc _ l) => match val (relTo l) with | some d => fitsSigned 32 d.toInt | none => false
+        | .imm8 c => (-128 ≤ (val c).toInt ∧ (val c).toInt < 256))
+  | .regular .W64 _ (.jcc _ l) => fitsSigned 32 (val (relTo l)).toInt
   -- Between the accumulator and an absolute address, any 64-bit address (`moffsOk`, `movabs`).
   | .regular .W64 w (.mov dst (.regOrMem src)) =>
     !(isMem dst && isMem src) && (dst.ok val && src.ok val &&
       rexOk w (dst.needsRex || src.needsRex) (dst.isHigh || src.isHigh) || moffsOk val dst src)
   -- Into a register, a 64-bit `mov` takes any 64-bit value (`movabs`).
   | .regular .W64 w (.mov dst (.imm c)) =>
-    (if w == .W64 && !isMem dst then (val c).isSome else immOk w (val c)) && dst.ok val &&
+    (w == .W64 && !isMem dst || immOk w (val c)) && dst.ok val &&
       rexOk w dst.needsRex dst.isHigh
   -- `movsx` and `movzx` widen from 8 or 16 bits into a register, and `movsx` also from 32 to 64
   -- bits (`movslq`). From a register to one of the same width, 16 bits for both and 32 bits for
@@ -388,7 +383,7 @@ def _root_.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
     !(isMem dst && isMem src) && (dst.ok val && src.ok val &&
       rexOk w (dst.needsRex || src.needsRex) (dst.isHigh || src.isHigh) || moffsOk val dst src)
   | .regular .W32 w (.mov dst (.imm c)) =>
-    (if w == .W64 && !isMem dst then (val c).isSome else immOk w (val c)) && dst.ok val &&
+    (w == .W64 && !isMem dst || immOk w (val c)) && dst.ok val &&
       rexOk w dst.needsRex dst.isHigh
   | .regular .W32 w (.movsx (w' := w') dst src) =>
     !isMem dst && (w'.bits < w.bits && (w' != .W32 || w == .W64) ||
@@ -443,17 +438,17 @@ def _root_.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
     dst.ok val && rexOk w dst.needsRex dst.isHigh &&
       (match count with
         | .cl => true
-        | .imm8 c => match val c with | some v => -128 ≤ v.toInt ∧ v.toInt < 256 | none => false)
+        | .imm8 c => (-128 ≤ (val c).toInt ∧ (val c).toInt < 256))
   | .regular .W32 w (.shld dst src count) =>
     w != .W8 && dst.ok val && rexOk w (dst.needsRex || src.needsRex) (dst.isHigh || src.isHigh) &&
       (match count with
         | .cl => true
-        | .imm8 c => match val c with | some v => -128 ≤ v.toInt ∧ v.toInt < 256 | none => false)
+        | .imm8 c => (-128 ≤ (val c).toInt ∧ (val c).toInt < 256))
   | .regular .W32 w (.shrd dst src count) =>
     w != .W8 && dst.ok val && rexOk w (dst.needsRex || src.needsRex) (dst.isHigh || src.isHigh) &&
       (match count with
         | .cl => true
-        | .imm8 c => match val c with | some v => -128 ≤ v.toInt ∧ v.toInt < 256 | none => false)
+        | .imm8 c => (-128 ≤ (val c).toInt ∧ (val c).toInt < 256))
   | .avx .W32 aw (.vmovdqu dst src) => evexMovOk val aw dst src
   | .avx .W32 aw (.vmovups dst src) | .avx .W32 aw (.vmovdqu32 dst src) | .avx .W32 aw (.vmovdqa32 dst src)
   | .avx .W32 aw (.vmovaps dst src) | .avx .W32 aw (.vmovdqa dst src) =>

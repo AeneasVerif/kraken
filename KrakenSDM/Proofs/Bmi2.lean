@@ -75,7 +75,7 @@ theorem interp_shiftx_rr [Labels] (op : ShiftX) (w : Width) (d s c : Reg64) (st 
     simp only [ShiftX.op, Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, Effects.All] <;> rfl
 
 theorem interp_shiftx_rm [Labels] (op : ShiftX) (a w : Width) (d c : Reg64) (m : AddrExpr) (st : MachineData)
-    (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.regular a w (op.op (.low d w) (.mem m) (.low c w))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) w.bytes = some i ∧
       post (shiftxK op w d (BitVec.ofInt w.bits i) (st.regs.get (.low c w)) st p.upper) := by
@@ -438,19 +438,19 @@ def rorxK (w : Width) (d : Reg64) (x : BitVec w.bits) (v : Int64) (s : MachineDa
   ⟨s.setReg (.low d w) (x.rotateRight (bmi2Count w (v.toBitVec.take 8).toNat)), pc⟩
 
 theorem interp_rorx_rr [Labels] (w : Width) (d s : Reg64) (c : ConstExpr) (st : MachineData) (p : Std.Rco Int64)
-    {v : Int64} (hv : c.value p = some v) (post : MachineState → Prop) :
+    {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.regular .W64 w (.rorx (.low d w) (.reg (.low s w)) c)) st p).All post ↔
       post (rorxK w d (st.regs.get (.low s w)) v st p.upper) := by
-  rw [← interp!_of_value hv]
+  rw [← hv]
   cases w <;> simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, Effects.All] <;> rfl
 
 theorem interp_rorx_rm [Labels] (a w : Width) (d : Reg64) (m : AddrExpr) (c : ConstExpr) (st : MachineData)
-    (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.value p = some dp) {v : Int64} (hv : c.value p = some v)
+    (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.interp! p = dp) {v : Int64} (hv : c.interp! p = v)
     (post : MachineState → Prop) :
     (Kraken.run (.regular a w (.rorx (.low d w) (.mem m) c)) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) w.bytes = some i ∧
       post (rorxK w d (BitVec.ofInt w.bits i) v st p.upper) := by
-  rw [← interp!_of_value hv]
+  rw [← hv]
   simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load, Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr]
   rw [Effects.All_require_read_access]
@@ -553,7 +553,7 @@ theorem rows_rorx_A (a w : Width) (d : Reg w) (src : RegOrMem w) (c : ConstExpr)
 /-- What `encode` gives for `rorx d, s, imm8`: `VEX.LZ.F2.0F3A.W0/W1 F0 /r ib`. -/
 theorem encode_rorx_rr (w : Width) (d s : Reg64) (c : ConstExpr) (choice : Nat) (val : Val) (e : Enc)
     (he : encode (.regular .W64 w (.rorx (.low d w) (.reg (.low s w)) c)) choice val = some e) :
-    ∃ v, val c = some v ∧ (w = .W32 ∨ w = .W64) ∧ e.form = rorxForm (w == .W64) false ∧ VexLayout e ∧
+    ∃ v, val c = v ∧ (w = .W32 ∨ w = .W64) ∧ e.form = rorxForm (w == .W64) false ∧ VexLayout e ∧
       e.vexF = { mmmmm := 3, L := 0, pp := 3, vvvv := 0 } ∧
       e.fields.modrm = some (3, d.num % 8, s.num % 8) ∧ e.fields.rexR = d.num / 8 ∧ e.fields.rexB = s.num / 8 ∧
       e.fields.rexW = (w == .W64) ∧
@@ -562,9 +562,7 @@ theorem encode_rorx_rr (w : Width) (d s : Reg64) (c : ConstExpr) (choice : Nat) 
   obtain ⟨r, hr, wide, hm⟩ := mem_encodings (mem_of_encode he)
   rw [rows_rorx_A] at hr
   simp only [show (Width.W64 == Width.W64) = true from rfl, ite_true, rorxRows, imm8Place] at hr
-  cases hv : val c with
-  | none => simp [hv] at hr
-  | some v =>
+  generalize hv : val c = v
   simp only [hv] at hr
   have hw : w = .W32 ∨ w = .W64 := by
     cases w <;> first | exact .inl rfl | exact .inr rfl | simp (config := {decide := true}) at hr
@@ -700,7 +698,7 @@ theorem encode_vex_mem_imm_rowA (val : Val) (wide : Bool) (f : FormName) (n : Na
 theorem encode_rorx_rmA {a : Width} (haw : AddrW a) (w : Width) (d : Reg64) (m : AddrExpr) (c : ConstExpr)
     (choice : Nat) (val : Val) (e : Enc)
     (he : encode (.regular a w (.rorx (.low d w) (.mem m) c)) choice val = some e) :
-    ∃ v, val c = some v ∧ (w = .W32 ∨ w = .W64) ∧ e.form = rorxForm (w == .W64) true ∧ VexLayoutA e ∧
+    ∃ v, val c = v ∧ (w = .W32 ∨ w = .W64) ∧ e.form = rorxForm (w == .W64) true ∧ VexLayoutA e ∧
       e.fields.asz = (a == .W32) ∧ e.vexF = { mmmmm := 3, L := 0, pp := 3, vvvv := 0 } ∧
       e.fields.rexW = (w == .W64) ∧
     ∃ wide md rm b x tail, memFields val wide m = some (md, rm, b, x, tail) ∧

@@ -766,9 +766,9 @@ structure FaultStepV [Labels] (i : Instr) (e : Enc) (s : MachineData) (p : Std.R
 /-- `matches_of_stepWith` for a VEX instruction. -/
 theorem matches_of_stepVex (i : Instr)
     (P : St → Prop) (hP : ∀ F : Features, i.features ≤ F → ∀ σ, Inv σ F → P σ)
-    (hl : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (hl : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       VexLayout e)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → P σ → DetStepV i e s p σ) : MatchesSDM i := by
   refine MatchesSDM.ofBaseWith P hP (fun p choice e he s σ post hs hPσ hk' => have hk := Effects.All.imp _ hk' fun _ h => h.2; ?_)
     (fun _ _ p choice e he s σ post hs hPσ hspec => ?_)
@@ -782,9 +782,9 @@ theorem matches_of_stepVex (i : Instr)
 /-- `matches_of_faultWith` for a VEX instruction. -/
 theorem matches_of_faultVex (i : Instr)
     (P : St → Prop) (hP : ∀ F : Features, i.features ≤ F → ∀ σ, Inv σ F → P σ)
-    (hl : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (hl : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       VexLayout e)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → P σ → FaultStepV i e s p σ) : MatchesSDM i := by
   refine MatchesSDM.ofBaseWith P hP (fun p choice e he s σ post hs hPσ hk' => have hk := Effects.All.imp _ hk' fun _ h => h.2; ?_)
     (fun _ _ p choice e he s σ post hs hPσ hspec => ?_)
@@ -813,34 +813,34 @@ abbrev FaultStepVA [Labels] := FaultStepG Sdm.runAtVA
 abbrev MemStepVA [Labels] := MemStepG Sdm.runAtVA
 
 theorem runsAs_vexA (i : Instr)
-    (hl : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (hl : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       VexLayoutA e) : ∀ [Labels], RunsAs Sdm.runAtVA i :=
   fun p choice e he σ hσ hp hrip => Sdm.run_eq_vexA e p σ hσ hp hrip (hl p choice e he)
 
 /-- `matches_of_stepWithG` for a VEX instruction of either address size. -/
 theorem matches_of_stepVexA (i : Instr)
     (P : St → Prop) (hP : ∀ F : Features, i.features ≤ F → ∀ σ, Inv σ F → P σ)
-    (hl : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (hl : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       VexLayoutA e)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → P σ → DetStepVA i e s p σ) : MatchesSDM i :=
   matches_of_stepWithG Sdm.runAtVA i P hP h (runsAs_vexA i hl)
 
 /-- `matches_of_faultWithG` for a VEX instruction of either address size. -/
 theorem matches_of_faultVexA (i : Instr)
     (P : St → Prop) (hP : ∀ F : Features, i.features ≤ F → ∀ σ, Inv σ F → P σ)
-    (hl : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (hl : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       VexLayoutA e)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → P σ → FaultStepVA i e s p σ) : MatchesSDM i :=
   matches_of_faultWithG Sdm.runAtVA i P hP h (runsAs_vexA i hl)
 
 /-- `matches_of_memWithG` for a VEX instruction of either address size. -/
 theorem matches_of_memVexA (i : Instr)
     (P : St → Prop) (hP : ∀ F : Features, i.features ≤ F → ∀ σ, Inv σ F → P σ)
-    (hl : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (hl : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       VexLayoutA e)
-    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.value p) = some e →
+    (h : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
       ∀ s σ, Setting e s p σ → P σ → MemStepVA i e s p σ) : MatchesSDM i :=
   matches_of_memWithG Sdm.runAtVA i P hP h (runsAs_vexA i hl)
 

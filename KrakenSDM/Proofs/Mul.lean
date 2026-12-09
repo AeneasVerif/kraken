@@ -323,7 +323,7 @@ theorem encode_mul_m {aw : Width} (haw : AddrW aw) (w : Width) (m : AddrExpr) (c
       by simp [hfl], by simp [hfl], pre, hpre, hb, h15⟩
 
 theorem interp_mul_m [Labels] (aw : Width) (w : Width) (m : AddrExpr) (st : MachineData) (p : Std.Rco Int64)
-    (d : Int64) (hd : m.disp.value p = some d) (post : MachineState → Prop) :
+    (d : Int64) (hd : m.disp.interp! p = d) (post : MachineState → Prop) :
     (Kraken.run (.regular aw w (.mul (.mem m))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes = some i ∧
       ∀ f : Flags4, post (mulKW w (BitVec.ofInt w.bits i) st p.upper f) := by

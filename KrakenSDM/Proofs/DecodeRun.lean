@@ -763,10 +763,7 @@ theorem memFields_bounds (val : Val) (wide : Bool) (m : AddrExpr) (mod rm b x : 
     omega
   obtain ⟨base, idx, disp⟩ := m
   simp only [memFields] at h
-  cases hv : val disp
-  · simp [hv] at h
-  rename_i d
-  simp only [hv] at h
+  generalize hv : val disp = d at h
   by_cases hf : fitsSigned 32 d.toInt = true <;> simp [hf, guard, failure] at h
   rcases base with _ | bb | _
   · exact absurd rfl hb0
@@ -1425,20 +1422,16 @@ theorem shift_rows_ok (op : ShiftOp) (hop : op ∈ [.shl, .shr, .sar, .rol, .ror
     exact formRow_rm_ok _ _ _ dst [] (.inl rfl) hm hk hrep hleg
   · simp only [shiftRows] at hr
     split at hr
-    · split at hr
-      · simp only [List.mem_cons, List.mem_ite_nil_right, List.not_mem_nil, or_false] at hr
-        rcases hr with rfl | ⟨-, rfl⟩
-        · obtain ⟨hm, hk, hrep, hleg⟩ := key _ (.inr (.inl rfl))
-          exact formRow_rm_ok _ _ _ dst _ (.inr ⟨_, rfl⟩) hm hk hrep hleg
-        · obtain ⟨hm, hk, hrep, hleg⟩ := key _ (.inr (.inr rfl))
-          exact formRow_rm_ok _ _ _ dst [] (.inl rfl) hm hk hrep hleg
-      · simp at hr
+    · simp only [List.mem_cons, List.mem_ite_nil_right, List.not_mem_nil, or_false] at hr
+      rcases hr with rfl | ⟨-, rfl⟩
+      · obtain ⟨hm, hk, hrep, hleg⟩ := key _ (.inr (.inl rfl))
+        exact formRow_rm_ok _ _ _ dst _ (.inr ⟨_, rfl⟩) hm hk hrep hleg
+      · obtain ⟨hm, hk, hrep, hleg⟩ := key _ (.inr (.inr rfl))
+        exact formRow_rm_ok _ _ _ dst [] (.inl rfl) hm hk hrep hleg
     · simp at hr
 
-theorem jcc_rows_ok (cc : CondCode) (rel : Option Int64) : ∀ r ∈ jccRows cc rel, r.Ok := by
+theorem jcc_rows_ok (cc : CondCode) (rel : Int64) : ∀ r ∈ jccRows cc rel, r.Ok := by
   intro r hr
-  rcases rel with _ | rel
-  · simp [jccRows] at hr
   simp only [jccRows, List.mem_append] at hr
   rcases hr with hr | hr <;> split at hr <;> simp at hr <;> subst hr <;> cases cc <;> rowOk
 
@@ -1587,8 +1580,6 @@ theorem mov_rows_ok (val : Val) (w : Width) (dst : Dst w) (src : Operand w) : �
     | exact absurd hr id
     | skip
   all_goals
-    split at hr
-    · exact absurd hr List.not_mem_nil
     simp only [List.mem_append] at hr
     rcases hr with hr | hr
     · split at hr
@@ -1690,8 +1681,6 @@ theorem branch_rows_ok (val : Val) (call : Bool) (t : RelRegOrMem) : ∀ r ∈ b
   intro r hr
   rcases t with c | d | m
   · simp only [branchRows] at hr
-    split at hr
-    · exact absurd hr List.not_mem_nil
     simp only [List.mem_append] at hr
     rcases hr with hr | hr <;> split at hr <;>
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hr <;> subst hr <;> cases call <;> rowOk
@@ -1715,9 +1704,7 @@ theorem btc_rows_ok (val : Val) (w : Width) (dst : Dst w) (src : Operand w) : �
   all_goals first | exact absurd hr id | (subst hr; rowOk) | skip
   all_goals
     split at hr
-    · split at hr
-      · simp only [List.mem_singleton] at hr; subst hr; rowOk
-      · exact absurd hr List.not_mem_nil
+    · simp only [List.mem_singleton] at hr; subst hr; rowOk
     · exact absurd hr List.not_mem_nil
 
 theorem xchg_rows_ok (w : Width) (dst : Dst w) (src : Reg w) : ∀ r ∈ xchgRows w dst src, r.Ok := by
@@ -1759,12 +1746,10 @@ theorem sseImm_rows_ok (rr mem : FormName) (val : Val) (aw : AvxWidth) (dst : Av
   rcases aw with _ | _ | _ <;> rcases dst with (d | d | d) | md <;> simp only [sseImmRows] at hr
   all_goals try exact absurd hr List.not_mem_nil
   split at hr
-  · split at hr
-    · rcases src with (s | s | s) | ms
-      · by_cases hs : s.num < 16 <;> simp [hs, Option.toList] at hr
-        subst hr; rcases hrr with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rowOk
-      · simp [Option.toList] at hr; subst hr; rcases hrr with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rowOk
-    · exact absurd hr List.not_mem_nil
+  · rcases src with (s | s | s) | ms
+    · by_cases hs : s.num < 16 <;> simp [hs, Option.toList] at hr
+      subst hr; rcases hrr with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rowOk
+    · simp [Option.toList] at hr; subst hr; rcases hrr with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rowOk
   · exact absurd hr List.not_mem_nil
 
 /-- A legacy-encoded instruction with 64-bit addresses: every one but the `67`-prefixed string

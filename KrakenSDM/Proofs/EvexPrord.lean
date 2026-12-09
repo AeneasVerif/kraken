@@ -161,7 +161,7 @@ theorem prordFormRR_ok (aw : AvxWidth) : ProrForm (prordFormRR aw) false := by
 immediate byte last. -/
 theorem encode_prord_rr (aw : AvxWidth) (d s : AvxReg aw) (c : ConstExpr) (choice : Nat) (val : Val) (e : Enc)
     (he : encode (.avx .W64 aw (.vprord (.avx d) (.avx s) c)) choice val = some e) :
-    ∃ v, val c = some v ∧ e.form = prordFormRR aw ∧ EvexLayout e ∧ e.evexF.vvvv = d.base.num ∧
+    ∃ v, val c = v ∧ e.form = prordFormRR aw ∧ EvexLayout e ∧ e.evexF.vvvv = d.base.num ∧
       e.fields.rexW = false ∧ e.fields.rexX = 0 ∧ e.fields.modrm = some (3, 0, s.base.num % 8) ∧
       e.fields.rexB = s.base.num / 8 ∧
       e.bytes.drop e.ipOffset = leBytes 1 (v.toInt % 256).toNat ∧ e.bytes.length ≤ 15 ∧
@@ -192,11 +192,11 @@ theorem encode_prord_rr (aw : AvxWidth) (d s : AvxReg aw) (c : ConstExpr) (choic
 
 /-- Kraken's `vprord` on registers. -/
 theorem interp_prord_rr [Labels] {aw : AvxWidth} (d s : AvxReg aw) (c : ConstExpr) (st : MachineData)
-    (p : Std.Rco Int64) {v : Int64} (hv : c.value p = some v) (post : MachineState → Prop) :
+    (p : Std.Rco Int64) {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.avx .W64 aw (.vprord (.avx d) (.avx s) c)) st p).All post ↔
       post ⟨st.setAvxReg d ((st.zmms.get s).mapLanes 32
         (·.rotateRight ((v.toBitVec.take 8).toNat % 32))), p.upper⟩ := by
-  rw [← interp!_of_value hv]; exact Iff.rfl
+  rw [← hv]; exact Iff.rfl
 
 /-- Kraken's `vprord` on registers matches Intel's spec, for all 32 registers at every vector length
 and any constant that fits a byte: each dword rotates right by the immediate's low byte modulo 32,
@@ -331,7 +331,7 @@ theorem prordFormM_run (aw : AvxWidth) (dc : Decode) : FormName.run (prordFormM 
 /-- What `encode` gives for `vprord` with a memory source. -/
 theorem encode_prord_memA {ad : Width} (had : AddrW ad) (aw : AvxWidth) (d : AvxReg aw) (m : AddrExpr) (c : ConstExpr) (choice : Nat) (val : Val)
     (e : Enc) (he : encode (.avx ad aw (.vprord (.avx d) (.mem m) c)) choice val = some e) :
-    ∃ v, val c = some v ∧ e.form = prordFormM aw ∧ EvexLayoutA e ∧ e.fields.asz = (ad == .W32) ∧ e.evexF.vvvv = d.base.num ∧ e.evexF.pp = 1 ∧
+    ∃ v, val c = v ∧ e.form = prordFormM aw ∧ EvexLayoutA e ∧ e.fields.asz = (ad == .W32) ∧ e.evexF.vvvv = d.base.num ∧ e.evexF.pp = 1 ∧
       e.fields.rexW = false ∧
     ∃ wide md rm b x tail, memFieldsN val wide aw.bytes m = some (md, rm, b, x, tail) ∧
       e.fields.modrm = some (md, 0, rm) ∧ e.fields.rexB = b ∧
@@ -381,12 +381,12 @@ theorem encode_prord_memA {ad : Width} (had : AddrW ad) (aw : AvxWidth) (d : Avx
 
 /-- Kraken's `vprord` with a memory source: the load must succeed. -/
 theorem interp_prord_mem [Labels] (ad : Width) {aw : AvxWidth} (d : AvxReg aw) (m : AddrExpr) (c : ConstExpr) (st : MachineData)
-    (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.value p = some dp) {v : Int64} (hv : c.value p = some v) (post : MachineState → Prop) :
+    (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.interp! p = dp) {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.avx ad aw (.vprord (.avx d) (.mem m) c)) st p).All post ↔
       ∃ i, Mem.loadInt st.dmem (memAddrA ad st.regs.get64 p.upper.toBitVec m dp) aw.bytes = some i ∧
         post ⟨st.setAvxReg d ((BitVec.ofInt aw.bits i).mapLanes 32
           (·.rotateRight ((v.toBitVec.take 8).toNat % 32))), p.upper⟩ := by
-  rw [← interp!_of_value hv]
+  rw [← hv]
   simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx, Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, Bool.false_and,
     Bool.false_eq_true, ite_false]

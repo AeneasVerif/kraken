@@ -141,7 +141,7 @@ theorem cmov_rr_matches (cc : CondCode) (w : Width) (d s : Reg64) :
 /-- Kraken's `cmovcc r, m` at address size `aw`: the load at `memAddrA` must succeed whether or not
 the condition holds. -/
 theorem interp_cmov_rm [Labels] (cc : CondCode) (aw w : Width) (d : Reg64) (m : AddrExpr) (st : MachineData)
-    (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.regular aw w (.cmovcc cc (.low d w) (.mem m))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes = some i ∧
       Pick.all false fun _ => post ⟨st.setReg (.low d w)

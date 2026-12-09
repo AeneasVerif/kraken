@@ -305,14 +305,15 @@ theorem push_r_matches (w : Width) (d : Reg64) : MatchesSDM (.regular .W64 w (.p
   · simp only [Sdm.runAt, hf]; exact PUSH_FF_step w d σ hinv _ e hrm hb ho
 
 theorem push_r_placeable (w : Width) (d : Reg64) : Placeable (.regular .W64 w (.push (.regOrMem (.reg (.low d w))))) :=
-  placeable_of_fixed _ literals fun _ _ => by cases w <;> rfl
+  placeable_of_noMem _ (pushRows literals w (.regOrMem (.reg (.low d w)))) (fun _ => rfl)
+    (by cases w <;> rows_noMem [pushRows])
 
 
 /-- What `encode` gives for `push imm`: 64 or 16 bits, `6A ib` when the value fits a sign-extended
 byte, and `68 iz`. -/
 theorem encode_push_i (w : Width) (c : ConstExpr) (choice : Nat) (val : Val) (e : Enc)
     (he : encode (.regular .W64 w (.push (.imm c))) choice val = some e) :
-    (w = .W64 ∨ w = .W16) ∧ ∃ v, val c = some v ∧ immOk w (some v) = true ∧ e.operandSize = w.bits ∧
+    (w = .W64 ∨ w = .W16) ∧ ∃ v, val c = v ∧ immOk w v = true ∧ e.operandSize = w.bits ∧
       ((e.form = .PUSH_IMMb ∧
           ((v.toBitVec.setWidth w.bits).setWidth 8).signExtend w.bits = v.toBitVec.setWidth w.bits ∧
           e.bytes.drop e.ipOffset = leBytes 1 (v.toBitVec.setWidth w.bits).toNat) ∨
@@ -324,9 +325,7 @@ theorem encode_push_i (w : Width) (c : ConstExpr) (choice : Nat) (val : Val) (e 
   have hw : w = .W64 ∨ w = .W16 := by cases w <;> simp_all (config := {decide := true})
   refine ⟨hw, ?_⟩
   have hw' : Wide w := by rcases hw with rfl | rfl <;> trivial
-  cases hv : val c with
-  | none => cases w <;> simp_all (config := {decide := true})
-  | some v =>
+  generalize hv : val c = v
   cases hi : immFields w v with
   | none => cases w <;> simp_all (config := {decide := true})
   | some sf =>
@@ -389,11 +388,11 @@ theorem PUSH_IMMz_run (w : Width) (σ : St) (pc : BitVec 64) (e : Enc) (ho : e.o
   rfl
 
 theorem interp_push_i [Labels] (w : Width) (c : ConstExpr) (st : MachineData) (p : Std.Rco Int64)
-    {v : Int64} (hv : c.value p = some v) (post : MachineState → Prop) :
+    {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.regular .W64 w (.push (.imm c))) st p).All post ↔
       (∃ j, Mem.loadInt st.dmem (st.regs.get64 .rsp - BitVec.ofNat 64 w.bytes) w.bytes = some j) ∧
           post (pushK w (v.toBitVec.truncate w.bits) st p.upper) := by
-  rw [← interp!_of_value hv]
+  rw [← hv]
   simp only [Kraken.run, Instr.interp, Operation.interp, Operand.interp, Effects.All]
   exact push_store_all w _ st p.upper post
 
@@ -438,14 +437,12 @@ theorem push_i_placeable (w : Width) (hw : w = .W64 ∨ w = .W16) (c : ConstExpr
   have hw' : Wide w := by rcases hw with rfl | rfl <;> trivial
   refine ⟨(if w = .W16 then 1 else 0) + 1 + min w.bytes 4, ?_⟩
   intro _ lower hp
-  generalize (fun c : ConstExpr => c.value ⟨lower, lower + Int64.ofNat ((if w = .W16 then 1 else 0) + 1 +
+  generalize (fun c : ConstExpr => c.interp! ⟨lower, lower + Int64.ofNat ((if w = .W16 then 1 else 0) + 1 +
     min w.bytes 4)⟩) = val at hp ⊢
   have hok : immOk w (val c) = true := by
     rw [inScope_push, isEncodable_push_imm] at hp
     simp only [Bool.true_and, Bool.and_eq_true] at hp; exact hp.2
-  cases hv : val c with
-  | none => simp [hv, immOk] at hok
-  | some v =>
+  generalize hv : val c = v
   rw [hv] at hok
   cases hi : immFields w v with
   | none =>
@@ -482,7 +479,7 @@ theorem push_i_placeable (w : Width) (hw : w = .W64 ∨ w = .W16) (c : ConstExpr
 /-- Kraken's `push m` at address size `aw`: the load of the operand (at the address computed before
 `rsp` moves) must succeed, and so must the store at the new `rsp`. -/
 theorem interp_push_m [Labels] (aw : Width) (w : Width) (m : AddrExpr) (st : MachineData) (p : Std.Rco Int64)
-    (d : Int64) (hd : m.disp.value p = some d) (post : MachineState → Prop) :
+    (d : Int64) (hd : m.disp.interp! p = d) (post : MachineState → Prop) :
     (Kraken.run (.regular aw w (.push (.regOrMem (.mem m)))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes = some i ∧
       (∃ j, Mem.loadInt st.dmem (st.regs.get64 .rsp - BitVec.ofNat 64 w.bytes) w.bytes = some j) ∧

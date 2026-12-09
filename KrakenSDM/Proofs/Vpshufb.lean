@@ -491,7 +491,7 @@ theorem shufb_rr_matchesE (aw : AvxWidth) (d a b : AvxReg aw)
 
 /-- Kraken's `vpshufb` with a memory source: the load must succeed, at any alignment. -/
 theorem interp_vpshufb_mem [Labels] (ad : Width) {aw : AvxWidth} (d a : AvxReg aw) (m : AddrExpr) (st : MachineData)
-    (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.avx ad aw (.vpshufb (.avx d) (.avx a) (.mem m))) st p).All post ↔
       ∃ i, Mem.loadInt st.dmem (memAddrA ad st.regs.get64 p.upper.toBitVec m dp) aw.bytes = some i ∧
         post ⟨st.setAvxReg d ((st.zmms.get a).shuffleBytes (BitVec.ofInt aw.bits i)), p.upper⟩ := by

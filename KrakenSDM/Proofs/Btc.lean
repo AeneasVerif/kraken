@@ -140,21 +140,21 @@ theorem interp_btc_rr [Labels] (w : Width) (d r : Reg64) (st : MachineData) (p :
   rfl
 
 theorem interp_btc_ri [Labels] (w : Width) (d : Reg64) (c : ConstExpr) (st : MachineData) (p : Std.Rco Int64)
-    {v : Int64} (hv : c.value p = some v) (post : MachineState → Prop) :
+    {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.regular .W64 w (.btc (.reg (.low d w)) (.imm c))) st p).All post ↔
       ∀ f, post (btcRK w d (st.regs.get (.low d w)) ((v.toBitVec.setWidth w.bits).toNat % w.bits) st p.upper f) := by
   simp only [Kraken.run, Instr.interp, Operation.interp, Operand.interp, RegOrMem.interp, MachineData.set,
-    Effects.All, interp!_of_value hv, BitVec.truncate_eq_setWidth]
+    Effects.All, hv, BitVec.truncate_eq_setWidth]
   rfl
 
 theorem interp_btc_mi [Labels] (aw w : Width) (m : AddrExpr) (c : ConstExpr) (st : MachineData) (p : Std.Rco Int64)
-    (dp : Int64) (hd : m.disp.value p = some dp) {v : Int64} (hv : c.value p = some v) (post : MachineState → Prop) :
+    (dp : Int64) (hd : m.disp.interp! p = dp) {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.regular aw w (.btc (.mem m) (.imm c))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes = some i ∧
       ∀ f, post (btcMK w (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) (BitVec.ofInt w.bits i)
         ((v.toBitVec.setWidth w.bits).toNat % w.bits) st p.upper f) := by
   simp only [Kraken.run, Instr.interp, Operation.interp, Operand.interp, RegOrMem.interp, MachineData.load,
-    MachineData.set, MachineData.store, Effects.All, interp!_of_value hv, BitVec.truncate_eq_setWidth]
+    MachineData.set, MachineData.store, Effects.All, hv, BitVec.truncate_eq_setWidth]
   simp only [interp_addrA hd, zeroExtend_memAddr]
   rw [Effects.All_require_read_access]
   cases h : Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes with
@@ -169,7 +169,7 @@ def btcAddr (aw w : Width) (addr : BitVec 64) (b : BitVec w.bits) : BitVec 64 :=
   (addr.setWidth aw.bits + BitVec.ofInt aw.bits (b.toInt.fdiv w.bits * w.bytes)).setWidth 64
 
 theorem interp_btc_mr [Labels] (aw w : Width) (m : AddrExpr) (r : Reg64) (st : MachineData) (p : Std.Rco Int64)
-    (dp : Int64) (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (dp : Int64) (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.regular aw w (.btc (.mem m) (.regOrMem (.reg (.low r w))))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (btcAddr aw w (memAddrA aw st.regs.get64 p.upper.toBitVec m dp)
         (st.regs.get (.low r w))) w.bytes = some i ∧
@@ -315,15 +315,13 @@ theorem btc_imm_idx (w : Width) (hw : Wide w) (v : BitVec 64) :
 
 theorem encode_btc_ri (w : Width) (d : Reg64) (c : ConstExpr) (choice : Nat) (val : Val) (e : Enc)
     (he : encode (.regular .W64 w (.btc (.reg (.low d w)) (.imm c))) choice val = some e) :
-    Wide w ∧ ∃ v, val c = some v ∧ e.form = .BTC_GPRv_IMMb ∧ e.operandSize = w.bits ∧
+    Wide w ∧ ∃ v, val c = v ∧ e.form = .BTC_GPRv_IMMb ∧ e.operandSize = w.bits ∧
       e.fields.modrm = some (3, 7, d.num % 8) ∧ e.fields.rexB = d.num / 8 ∧
       e.bytes.drop e.ipOffset = leBytes 1 (v.toInt % 256).toNat ∧ e.bytes.length ≤ 15 ∧
       e.ipOffset ≤ e.bytes.length := by
   obtain ⟨r, hr, wide, hm⟩ := mem_encodings (mem_of_encode he)
   rw [rows_btc] at hr
-  cases hv : val c with
-  | none => cases w <;> simp [btcRows, hv] at hr
-  | some v =>
+  generalize hv : val c = v
   simp only [btcRows, hv, isMem] at hr
   split at hr
   · simp at hr
@@ -582,7 +580,7 @@ theorem encode_btc_mr {aw : Width} (haw : AddrW aw) (w : Width) (s : Reg64) (m :
 theorem encode_btc_mi {aw : Width} (haw : AddrW aw) (w : Width) (m : AddrExpr) (c : ConstExpr)
     (choice : Nat) (val : Val) (e : Enc)
     (he : encode (.regular aw w (.btc (.mem m) (.imm c))) choice val = some e) :
-    Wide w ∧ ∃ v, val c = some v ∧ e.form = .BTC_MEMv_IMMb ∧ e.operandSize = w.bits ∧ e.fields.asz = (aw == .W32) ∧
+    Wide w ∧ ∃ v, val c = v ∧ e.form = .BTC_MEMv_IMMb ∧ e.operandSize = w.bits ∧ e.fields.asz = (aw == .W32) ∧
     ∃ wide md rm b x tail, memFields val wide m = some (md, rm, b, x, tail) ∧
       e.fields.modrm = some (md, 7, rm) ∧ e.fields.rexB = b ∧ e.fields.rexX = x ∧
       ∃ pre : List UInt8, pre.length = e.ipOffset ∧ e.bytes = pre ++ tail ++ leBytes 1 (v.toInt % 256).toNat ∧
@@ -593,9 +591,7 @@ theorem encode_btc_mi {aw : Width} (haw : AddrW aw) (w : Width) (m : AddrExpr) (
   have hw : Wide w := by
     cases w <;> first | trivial | simp [btcRows] at hr
   have h8 : (w == .W8) = false := by cases w <;> first | exact absurd hw id | rfl
-  cases hv : val c with
-  | none => simp [btcRows, hv] at hr
-  | some v =>
+  generalize hv : val c = v
   simp only [btcRows, isMem, h8, hv, Bool.false_eq_true, ite_false, ite_true] at hr
   split at hr
   · simp only [List.map_cons, List.map_nil, List.mem_singleton] at hr
@@ -741,9 +737,7 @@ theorem btc_i_row (w : Width) (hw : Wide w) (dst : Dst w) (c : ConstExpr) (val :
   refine ⟨r, hr, ?_, hs⟩
   rw [rows_btc] at hr
   simp only [btcRows, h8, Bool.false_eq_true, ite_false] at hr
-  cases hv : val c with
-  | none => simp [hv] at hr
-  | some v =>
+  generalize hv : val c = v
   simp only [hv] at hr
   split at hr
   · simp only [List.mem_singleton] at hr

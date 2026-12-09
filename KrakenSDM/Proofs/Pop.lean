@@ -202,7 +202,7 @@ theorem pop_r_matches (w : Width) (d : Reg64) : MatchesSDM (.regular .W64 w (.po
     ⟨rfl, hinv.dataSegs.2.1⟩, rfl, hstep, hK, hT⟩
 
 theorem pop_r_placeable (w : Width) (d : Reg64) : Placeable (.regular .W64 w (.pop (.reg (.low d w)))) :=
-  placeable_of_fixed _ literals fun _ _ => by cases w <;> rfl
+  placeable_of_noMem _ (popRows w (.reg (.low d w))) (fun _ => rfl) (by cases w <;> rows_noMem [popRows])
 
 /-- An encodable memory operand's index is not `rsp`. -/
 theorem memFields_idx (val : Val) (wide : Bool) (m : AddrExpr) (f : Nat × Nat × Nat × Nat × List UInt8)
@@ -210,9 +210,7 @@ theorem memFields_idx (val : Val) (wide : Bool) (m : AddrExpr) (f : Nat × Nat �
   obtain ⟨base, idx, disp⟩ := m
   rintro rfl
   simp only [memFields] at h
-  cases hv : val disp with
-  | none => simp [hv] at h
-  | some d =>
+  generalize hv : val disp = d
   simp only [hv] at h
   by_cases hf : fitsSigned 32 d.toInt = true
   · rcases base with _ | _ | _ <;> simp [hf, guard, failure, noBaseFields] at h <;> simp [show (Reg64.rsp != Reg64.rsp) = false from rfl, show (Reg64.rsp == Reg64.rsp) = true from rfl] at h
@@ -267,7 +265,7 @@ def popMemK (w : Width) (A : BitVec 64) (v : BitVec w.bits) (s : MachineData) (p
 /-- Kraken's `pop m` at address size `aw`: the load at `rsp` (64 bits wide at either address size)
 must succeed, and so must the store at the address computed after `rsp` moves up. -/
 theorem interp_pop_m [Labels] (aw : Width) (w : Width) (m : AddrExpr) (st : MachineData) (p : Std.Rco Int64)
-    (d : Int64) (hd : m.disp.value p = some d) (post : MachineState → Prop) :
+    (d : Int64) (hd : m.disp.interp! p = d) (post : MachineState → Prop) :
     (Kraken.run (.regular aw w (.pop (.mem m))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (st.regs.get64 .rsp) w.bytes = some i ∧
       (∃ j, Mem.loadInt st.dmem (memAddrA aw (st.regs.set64 .rsp (st.regs.get64 .rsp + BitVec.ofNat 64 w.bytes)).get64

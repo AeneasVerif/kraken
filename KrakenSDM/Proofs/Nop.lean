@@ -127,7 +127,7 @@ theorem nopMem_step (e : Enc) (p : Std.Rco Int64) (s : MachineData) (σ : St) (h
 
 /-- The spec's step for every encoding of `nop n`: it moves on to the end of the instruction. -/
 theorem nop_step [Labels] (w : Width) (n : Nat) (p : Std.Rco Int64) (choice : Nat) (e : Enc)
-    (he : encode (.regular .W64 w (.nop n)) choice (·.value p) = some e) (s : MachineData) (σ : St)
+    (he : encode (.regular .W64 w (.nop n)) choice (·.interp! p) = some e) (s : MachineData) (σ : St)
     (hs : Setting e s p σ) : Sdm.runAt e p.lower.toBitVec σ = .ok ((), nopPost σ p.upper.toBitVec) := by
   obtain ⟨hinv, hrel, hp⟩ := hs
   have hlen := hp.len
@@ -154,7 +154,9 @@ theorem nop_matches (w : Width) (n : Nat) : MatchesSDM (.regular .W64 w (.nop n)
 
 /-- `nop n`'s one encoding is `n` bytes, wherever it is. -/
 theorem nop_placeable (w : Width) (n : Nat) : Placeable (.regular .W64 w (.nop n)) :=
-  placeable_of_fixed _ literals fun _ _ => by
-    rcases n with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | n <;> rfl
+  placeable_of_noMem _ (nopRows n) (fun _ => rfl) fun r hr => by
+    rcases n with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | n <;>
+      simp only [nopRows, List.mem_singleton, List.not_mem_nil] at hr <;> subst hr <;>
+      (try simp only [row0, Row.withPre]) <;> exact formRow_noMem _ _ _ _ rfl
 
 end KrakenSDM.Spec

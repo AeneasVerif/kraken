@@ -400,7 +400,7 @@ theorem VPADDD_M128_step (d a : RegMm) (ha : a.num < 16) (σ : St) (h : Inv σ) 
 
 /-- Kraken's `vpaddd xmm, xmm, m128`: the load must succeed, at any alignment. -/
 theorem interp_vpaddd_m128 [Labels] (aw : Width) (d a : RegMm) (m : AddrExpr) (st : MachineData) (p : Std.Rco Int64)
-    (dp : Int64) (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (dp : Int64) (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.avx aw .W128 (.vpaddd (.avx (.xmm d)) (.avx (.xmm a)) (.mem m))) st p).All post ↔
       ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 = some i ∧
         post ⟨st.setAvxReg (.xmm d) (BitVec.packedBinOp 32 (· + ·) (st.zmms.get (.xmm a)) (BitVec.ofInt 128 i)),
@@ -549,7 +549,7 @@ theorem VPADDD_M256_step (d a : RegMm) (ha : a.num < 16) (σ : St) (h : Inv σ) 
 
 /-- Kraken's `vpaddd xmm, xmm, m256`: the load must succeed, at any alignment. -/
 theorem interp_vpaddd_m256 [Labels] (aw : Width) (d a : RegMm) (m : AddrExpr) (st : MachineData) (p : Std.Rco Int64)
-    (dp : Int64) (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (dp : Int64) (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.avx aw .W256 (.vpaddd (.avx (.ymm d)) (.avx (.ymm a)) (.mem m))) st p).All post ↔
       ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 32 = some i ∧
         post ⟨st.setAvxReg (.ymm d) (BitVec.packedBinOp 32 (· + ·) (st.zmms.get (.ymm a)) (BitVec.ofInt 256 i)),

@@ -75,7 +75,7 @@ theorem vpsrld_imm_bits (x : BitVec 8) : Isa.Sign_Extend (⟨8, x⟩ : Bits) 8 =
 
 theorem encode_vpsrld128 (d s : RegMm) (hd16 : d.num < 16) (hs16 : s.num < 16) (c : ConstExpr) (choice : Nat) (val : Val) (e : Enc)
     (he : encode (.avx .W64 .W128 (.vpsrld (.avx (.xmm d)) (.avx (.xmm s)) c)) choice val = some e) :
-    ∃ v, val c = some v ∧ d.num < 16 ∧ s.num < 16 ∧ VexLayout e ∧ e.vexF.vvvv = d.num ∧ e.vexF.pp = 1 ∧
+    ∃ v, val c = v ∧ d.num < 16 ∧ s.num < 16 ∧ VexLayout e ∧ e.vexF.vvvv = d.num ∧ e.vexF.pp = 1 ∧
       e.form = .VPSRLD_XMMdq_XMMdq_IMMb ∧ e.fields.modrm = some (3, 2, s.num % 8) ∧ e.fields.rexB = s.num / 8 ∧
       e.bytes.drop e.ipOffset = leBytes 1 (v.toInt % 256).toNat ∧ e.bytes.length ≤ 15 ∧
       e.ipOffset ≤ e.bytes.length := by
@@ -85,9 +85,7 @@ theorem encode_vpsrld128 (d s : RegMm) (hd16 : d.num < 16) (hs16 : s.num < 16) (
       show vpsrldRows _ _ _ _ _ = _
       simp only [vpsrldRows, vpsrldVexShape, hd16, hs16, decide_true, Bool.and_self, ite_true]] at hr
   simp only [vpsrldVexRows] at hr
-  cases hv : val c with
-  | none => simp [hv] at hr
-  | some v =>
+  generalize hv : val c = v
   simp only [hv] at hr
   by_cases hd : d.num < 16 <;> by_cases hs : s.num < 16 <;> by_cases hr8 : -128 ≤ v.toInt ∧ v.toInt < 256 <;>
     simp only [hd, hs, hr8, and_self, and_false, false_and, ite_true, ite_false, List.mem_cons, List.not_mem_nil,
@@ -130,11 +128,11 @@ theorem vpsrld128_run (d s : RegMm) (hd : d.num < 16) (hs : s.num < 16) (σ : St
 
 /-- Kraken's `vpsrld xmm, xmm, imm8`. -/
 theorem interp_vpsrld128 [Labels] (d s : RegMm) (c : ConstExpr) (st : MachineData) (p : Std.Rco Int64)
-    {v : Int64} (hv : c.value p = some v) (post : MachineState → Prop) :
+    {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.avx .W64 .W128 (.vpsrld (.avx (.xmm d)) (.avx (.xmm s)) c)) st p).All post ↔
       post ⟨st.setAvxReg (.xmm d)
         ((st.zmms.get (.xmm s)).mapLanes 32 (psrlLane (v.toBitVec.take 8).toNat)), p.upper⟩ := by
-  rw [← interp!_of_value hv]; exact Iff.rfl
+  rw [← hv]; exact Iff.rfl
 
 /-- Kraken's `vpsrld xmm, xmm, imm8` matches Intel's spec, for `xmm0` to `xmm15` and every constant that
 fits a byte: both shift each dword right by the immediate's low byte (to zero from 32 up), and clear
@@ -166,7 +164,7 @@ theorem vpsrld128_matches (d s : RegMm) (hd16 : d.num < 16) (hs16 : s.num < 16) 
 
 theorem encode_vpsrld256 (d s : RegMm) (hd16 : d.num < 16) (hs16 : s.num < 16) (c : ConstExpr) (choice : Nat) (val : Val) (e : Enc)
     (he : encode (.avx .W64 .W256 (.vpsrld (.avx (.ymm d)) (.avx (.ymm s)) c)) choice val = some e) :
-    ∃ v, val c = some v ∧ d.num < 16 ∧ s.num < 16 ∧ VexLayout e ∧ e.vexF.vvvv = d.num ∧ e.vexF.pp = 1 ∧
+    ∃ v, val c = v ∧ d.num < 16 ∧ s.num < 16 ∧ VexLayout e ∧ e.vexF.vvvv = d.num ∧ e.vexF.pp = 1 ∧
       e.form = .VPSRLD_YMMqq_YMMqq_IMMb ∧ e.fields.modrm = some (3, 2, s.num % 8) ∧ e.fields.rexB = s.num / 8 ∧
       e.bytes.drop e.ipOffset = leBytes 1 (v.toInt % 256).toNat ∧ e.bytes.length ≤ 15 ∧
       e.ipOffset ≤ e.bytes.length := by
@@ -176,9 +174,7 @@ theorem encode_vpsrld256 (d s : RegMm) (hd16 : d.num < 16) (hs16 : s.num < 16) (
       show vpsrldRows _ _ _ _ _ = _
       simp only [vpsrldRows, vpsrldVexShape, hd16, hs16, decide_true, Bool.and_self, ite_true]] at hr
   simp only [vpsrldVexRows] at hr
-  cases hv : val c with
-  | none => simp [hv] at hr
-  | some v =>
+  generalize hv : val c = v
   simp only [hv] at hr
   by_cases hd : d.num < 16 <;> by_cases hs : s.num < 16 <;> by_cases hr8 : -128 ≤ v.toInt ∧ v.toInt < 256 <;>
     simp only [hd, hs, hr8, and_self, and_false, false_and, ite_true, ite_false, List.mem_cons, List.not_mem_nil,
@@ -221,11 +217,11 @@ theorem vpsrld256_run (d s : RegMm) (hd : d.num < 16) (hs : s.num < 16) (σ : St
 
 /-- Kraken's `vpsrld ymm, ymm, imm8`. -/
 theorem interp_vpsrld256 [Labels] (d s : RegMm) (c : ConstExpr) (st : MachineData) (p : Std.Rco Int64)
-    {v : Int64} (hv : c.value p = some v) (post : MachineState → Prop) :
+    {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.avx .W64 .W256 (.vpsrld (.avx (.ymm d)) (.avx (.ymm s)) c)) st p).All post ↔
       post ⟨st.setAvxReg (.ymm d)
         ((st.zmms.get (.ymm s)).mapLanes 32 (psrlLane (v.toBitVec.take 8).toNat)), p.upper⟩ := by
-  rw [← interp!_of_value hv]; exact Iff.rfl
+  rw [← hv]; exact Iff.rfl
 
 /-- Kraken's `vpsrld ymm, ymm, imm8` matches Intel's spec, for `ymm0` to `ymm15` and every constant that
 fits a byte: both shift each dword right by the immediate's low byte (to zero from 32 up), and clear
@@ -270,12 +266,10 @@ theorem vpsrld128_placeable (d s : RegMm) (hd16 : d.num < 16) (hs16 : s.num < 16
           simp only [vpsrldRows, vpsrldVexShape, hd16, hs16, decide_true, Bool.and_self, ite_true]] at hr
       simp only [vpsrldVexRows] at hr
       split at hr
-      · split at hr
-        · simp only [List.mem_singleton] at hr
-          subst hr
-          exact ⟨rfl, rfl, rfl, Places.Like.append_left (.cons (.inl rfl)
-            (.cons (.inr ⟨_, _, rfl, rfl, by simp [leBytes]⟩) .nil)) _⟩
-        · exact absurd hr List.not_mem_nil
+      · simp only [List.mem_singleton] at hr
+        subst hr
+        exact ⟨rfl, rfl, rfl, Places.Like.append_left (.cons (.inl rfl)
+          (.cons (.inr ⟨_, _, rfl, rfl, by simp [leBytes]⟩) .nil)) _⟩
       · exact absurd hr List.not_mem_nil
 
 
@@ -291,12 +285,10 @@ theorem vpsrld256_placeable (d s : RegMm) (hd16 : d.num < 16) (hs16 : s.num < 16
           simp only [vpsrldRows, vpsrldVexShape, hd16, hs16, decide_true, Bool.and_self, ite_true]] at hr
       simp only [vpsrldVexRows] at hr
       split at hr
-      · split at hr
-        · simp only [List.mem_singleton] at hr
-          subst hr
-          exact ⟨rfl, rfl, rfl, Places.Like.append_left (.cons (.inl rfl)
-            (.cons (.inr ⟨_, _, rfl, rfl, by simp [leBytes]⟩) .nil)) _⟩
-        · exact absurd hr List.not_mem_nil
+      · simp only [List.mem_singleton] at hr
+        subst hr
+        exact ⟨rfl, rfl, rfl, Places.Like.append_left (.cons (.inl rfl)
+          (.cons (.inr ⟨_, _, rfl, rfl, by simp [leBytes]⟩) .nil)) _⟩
       · exact absurd hr List.not_mem_nil
 
 end KrakenSDM.Spec

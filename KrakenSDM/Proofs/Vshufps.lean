@@ -386,7 +386,7 @@ theorem rows_shufps_rrE (aw : AvxWidth) (d a b : AvxReg aw) (c : ConstExpr)
 theorem encode_shufps_rrE (aw : AvxWidth) (d a b : AvxReg aw) (c : ConstExpr)
     (hE : ¬ (shufpsVex aw = true ∧ d.base.num < 16 ∧ a.base.num < 16 ∧ b.base.num < 16)) (choice : Nat) (val : Val)
     (e : Enc) (he : encode (.avx .W64 aw (.vshufps (.avx d) (.avx a) (.avx b) c)) choice val = some e) :
-    ∃ v, val c = some v ∧ e.form = shufpsFormRR aw ∧ EvexLayout e ∧ e.evexF.vvvv = a.base.num ∧
+    ∃ v, val c = v ∧ e.form = shufpsFormRR aw ∧ EvexLayout e ∧ e.evexF.vvvv = a.base.num ∧
       e.fields.rexW = false ∧ e.fields.rexX = 0 ∧ e.fields.modrm = some (3, d.base.num % 8, b.base.num % 8) ∧
       e.fields.rexR = d.base.num / 8 ∧ e.fields.rexB = b.base.num / 8 ∧
       e.bytes.drop e.ipOffset = leBytes 1 (v.toInt % 256).toNat ∧ e.bytes.length ≤ 15 ∧
@@ -414,10 +414,10 @@ theorem encode_shufps_rrE (aw : AvxWidth) (d a b : AvxReg aw) (c : ConstExpr)
 
 /-- Kraken's `vshufps` on registers. -/
 theorem interp_shufps_rr [Labels] {aw : AvxWidth} (d a b : AvxReg aw) (c : ConstExpr) (st : MachineData)
-    (p : Std.Rco Int64) {v : Int64} (hv : c.value p = some v) (post : MachineState → Prop) :
+    (p : Std.Rco Int64) {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.avx .W64 aw (.vshufps (.avx d) (.avx a) (.avx b) c)) st p).All post ↔
       post ⟨st.setAvxReg d ((st.zmms.get a).shuffleDwordPairs (st.zmms.get b) (v.toBitVec.take 8)), p.upper⟩ := by
-  rw [← interp!_of_value hv]; exact Iff.rfl
+  rw [← hv]; exact Iff.rfl
 
 /-- Kraken's `vshufps` on registers matches Intel's spec's EVEX form, in the shapes VEX does not reach
 (every vector length, all 32 registers) and for any constant that fits a byte. -/
@@ -575,7 +575,7 @@ theorem rows_shufps_memE (aw : AvxWidth) (d a : AvxReg aw) (m : AddrExpr) (c : C
 theorem encode_shufps_memA {ad : Width} (had : AddrW ad) (aw : AvxWidth) (d a : AvxReg aw) (m : AddrExpr) (c : ConstExpr)
     (hE : ¬ (shufpsVex aw = true ∧ d.base.num < 16 ∧ a.base.num < 16)) (choice : Nat) (val : Val)
     (e : Enc) (he : encode (.avx ad aw (.vshufps (.avx d) (.avx a) (.mem m) c)) choice val = some e) :
-    ∃ v, val c = some v ∧ e.form = shufpsFormM aw ∧ EvexLayoutA e ∧ e.fields.asz = (ad == .W32) ∧
+    ∃ v, val c = v ∧ e.form = shufpsFormM aw ∧ EvexLayoutA e ∧ e.fields.asz = (ad == .W32) ∧
       e.evexF.vvvv = a.base.num ∧ e.evexF.pp = 0 ∧ e.fields.rexW = false ∧
     ∃ wide md rm b x tail, memFieldsN val wide aw.bytes m = some (md, rm, b, x, tail) ∧
       e.fields.modrm = some (md, d.base.num % 8, rm) ∧ e.fields.rexR = d.base.num / 8 ∧ e.fields.rexB = b ∧
@@ -628,13 +628,13 @@ theorem encode_shufps_memA {ad : Width} (had : AddrW ad) (aw : AvxWidth) (d a : 
 
 /-- Kraken's `vshufps` with a memory source: the load must succeed. -/
 theorem interp_shufps_mem [Labels] (ad : Width) {aw : AvxWidth} (d a : AvxReg aw) (m : AddrExpr) (c : ConstExpr)
-    (st : MachineData) (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.value p = some dp) {v : Int64}
-    (hv : c.value p = some v) (post : MachineState → Prop) :
+    (st : MachineData) (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.interp! p = dp) {v : Int64}
+    (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.avx ad aw (.vshufps (.avx d) (.avx a) (.mem m) c)) st p).All post ↔
       ∃ i, Mem.loadInt st.dmem (memAddrA ad st.regs.get64 p.upper.toBitVec m dp) aw.bytes = some i ∧
         post ⟨st.setAvxReg d ((st.zmms.get a).shuffleDwordPairs (BitVec.ofInt aw.bits i) (v.toBitVec.take 8)),
           p.upper⟩ := by
-  rw [← interp!_of_value hv]
+  rw [← hv]
   simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx, Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, Bool.false_and,
     Bool.false_eq_true, ite_false]
@@ -821,7 +821,7 @@ theorem rows_shufps_rrV (aw : AvxWidth) (d a b : AvxReg aw) (c : ConstExpr)
 theorem encode_shufps_rrV (aw : AvxWidth) (d a b : AvxReg aw) (c : ConstExpr)
     (hV : shufpsVex aw = true ∧ d.base.num < 16 ∧ a.base.num < 16 ∧ b.base.num < 16) (choice : Nat) (val : Val)
     (e : Enc) (he : encode (.avx .W64 aw (.vshufps (.avx d) (.avx a) (.avx b) c)) choice val = some e) :
-    ∃ v, val c = some v ∧ e.form = shufpsVexFormRR aw ∧ VexLayout e ∧ e.vexF.vvvv = a.base.num ∧
+    ∃ v, val c = v ∧ e.form = shufpsVexFormRR aw ∧ VexLayout e ∧ e.vexF.vvvv = a.base.num ∧
       e.fields.modrm = some (3, d.base.num % 8, b.base.num % 8) ∧
       e.fields.rexR = d.base.num / 8 ∧ e.fields.rexB = b.base.num / 8 ∧
       e.bytes.drop e.ipOffset = leBytes 1 (v.toInt % 256).toNat ∧ e.bytes.length ≤ 15 ∧
@@ -977,7 +977,7 @@ theorem rows_shufps_memV (aw : AvxWidth) (d a : AvxReg aw) (m : AddrExpr) (c : C
 theorem encode_shufps_memVA {ad : Width} (had : AddrW ad) (aw : AvxWidth) (d a : AvxReg aw) (m : AddrExpr)
     (c : ConstExpr) (hV : shufpsVex aw = true ∧ d.base.num < 16 ∧ a.base.num < 16) (choice : Nat) (val : Val)
     (e : Enc) (he : encode (.avx ad aw (.vshufps (.avx d) (.avx a) (.mem m) c)) choice val = some e) :
-    ∃ v, val c = some v ∧ e.form = shufpsVexFormM aw ∧ VexLayoutA e ∧ e.fields.asz = (ad == .W32) ∧
+    ∃ v, val c = v ∧ e.form = shufpsVexFormM aw ∧ VexLayoutA e ∧ e.fields.asz = (ad == .W32) ∧
       e.vexF.vvvv = a.base.num ∧
     ∃ wide md rm b x tail, memFields val wide m = some (md, rm, b, x, tail) ∧
       e.fields.modrm = some (md, d.base.num % 8, rm) ∧ e.fields.rexR = d.base.num / 8 ∧ e.fields.rexB = b ∧

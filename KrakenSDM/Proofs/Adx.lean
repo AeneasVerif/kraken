@@ -350,7 +350,7 @@ theorem adx_rr_matches (ox : Bool) (w : Width) (d s : Reg64) :
     fun _ => ⟨hr.1, rfl, hr.2⟩, interp_adx_rr ox w d s s₀ p⟩
 
 theorem interp_adx_rm [Labels] (ox : Bool) (aw : Width) (w : Width) (d : Reg64) (m : AddrExpr) (st : MachineData)
-    (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.regular aw w (adxOp ox (.low d w) (.mem m))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes = some i ∧
       Pick.all false fun _ => post (adxK ox w d (BitVec.ofInt w.bits i) (st.regs.get (.low d w)) st p.upper) := by

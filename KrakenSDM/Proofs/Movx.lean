@@ -354,7 +354,12 @@ theorem movx_r8_matches (sx : Bool) (w : Width) (hw : Wide w) (d : Reg64) (s : R
 
 theorem movx_r_placeable (sx : Bool) (w w' : Width) (d : Reg w) (s : Reg w') :
     Placeable (.regular .W64 w (movxOp sx (.reg d) (.reg s))) :=
-  placeable_of_fixed _ literals fun _ _ => by cases sx <;> cases w <;> cases w' <;> rfl
+  placeable_of_noMem _ (movxRows sx w w' (.reg d) (.reg s)) (fun _ => by cases sx <;> rfl) (by
+    intro r hr
+    simp only [movxRows, List.mem_map] at hr
+    obtain ⟨f, -, rfl⟩ := hr
+    simp only [row, formRow_places_noMem, List.all_cons, List.all_nil, Place.noMem_ofReg, Place.noMem_ofRm_reg,
+      Bool.and_true])
 
 /-- The extension every `movsx` (`sx`) or `movzx` form applies, up to the source width argument the
 spec's `Instr_MOVSX`/`Instr_MOVZX` ignore. -/
@@ -367,7 +372,7 @@ theorem movxE_eq (sx : Bool) (w w' : Width) (x : BitVec w'.bits) :
   cases sx <;> cases w <;> rfl
 
 theorem interp_movx_m [Labels] (sx : Bool) (aw : Width) {w w' : Width} (dr : Reg w) (m : AddrExpr) (st : MachineData)
-    (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.regular aw w (movxOp sx (.reg dr) (.mem (w := w') m))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w'.bytes = some i ∧
       Pick.all false fun _ => post ⟨st.setReg dr (xt sx w (BitVec.ofInt w'.bits i)), p.upper⟩ := by

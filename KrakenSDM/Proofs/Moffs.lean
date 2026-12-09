@@ -120,11 +120,11 @@ theorem encode_moffs (val : Val) {w : Width} (reg : Reg w) (m : AddrExpr) (load 
 
 /-- What `moffsAddr` admits: the accumulator and an absolute address whose displacement is `a`. -/
 theorem moffsAddr_some (val : Val) {w : Width} (reg : Reg w) (m : AddrExpr) (a : Int64)
-    (h : moffsAddr val reg m = some a) : reg = .low .rax w ∧ m = ⟨none, none, m.disp⟩ ∧ val m.disp = some a := by
+    (h : moffsAddr val reg m = some a) : reg = .low .rax w ∧ m = ⟨none, none, m.disp⟩ ∧ val m.disp = a := by
   obtain ⟨base, idx, disp⟩ := m
   simp only [moffsAddr] at h
   split at h
-  · exact ⟨rfl, rfl, h⟩
+  · exact ⟨rfl, rfl, Option.some.inj h⟩
   · simp at h
 
 /-- The 8 address bytes of a placed `moffs` encoding: their fetch, and where the instruction ends. -/
@@ -178,7 +178,7 @@ theorem MOV_OrAX_MEMv_step (w : Width) (σ : St) (h : Inv σ) (pc : BitVec 64) (
 /-- Kraken's `mov rAX, m` at 16, 32 and 64 bits matches Intel's spec in its `moffs` encoding (`A1`). -/
 theorem mov_rm_moffs [Labels] (w : Width) (hw : Wide w) (d : Reg64) (m : AddrExpr) (p : Std.Rco Int64)
     (choice : Nat) (e : Enc)
-    (he : encode (.regular .W64 w (.mov (.reg (.low d w)) (.regOrMem (.mem m)))) choice (·.value p) = some e)
+    (he : encode (.regular .W64 w (.mov (.reg (.low d w)) (.regOrMem (.mem m)))) choice (·.interp! p) = some e)
     (s₀ : MachineData) (σ : St) (hs : Setting e s₀ p σ) (hmo : e.form = moffsForm w true) :
     MemStep (.regular .W64 w (.mov (.reg (.low d w)) (.regOrMem (.mem m)))) e s₀ p σ := by
   obtain ⟨hinv, hrel, hplaced⟩ := hs
@@ -245,7 +245,7 @@ theorem MOV_AL_MEMb_step (σ : St) (h : Inv σ) (pc : BitVec 64) (e : Enc) (a : 
 
 /-- Kraken's 8-bit `mov al, m` matches Intel's spec in its `moffs` encoding (`A0`). -/
 theorem mov_rm8_moffs [Labels] (dr : Reg .W8) (m : AddrExpr) (p : Std.Rco Int64) (choice : Nat) (e : Enc)
-    (he : encode (.regular .W64 .W8 (.mov (.reg dr) (.regOrMem (.mem m)))) choice (·.value p) = some e)
+    (he : encode (.regular .W64 .W8 (.mov (.reg dr) (.regOrMem (.mem m)))) choice (·.interp! p) = some e)
     (s₀ : MachineData) (σ : St) (hs : Setting e s₀ p σ) (hmo : e.form = moffsForm .W8 true) :
     MemStep (.regular .W64 .W8 (.mov (.reg dr) (.regOrMem (.mem m)))) e s₀ p σ := by
   obtain ⟨hinv, hrel, hplaced⟩ := hs
@@ -280,7 +280,7 @@ theorem mov_rm8_moffs [Labels] (dr : Reg .W8) (m : AddrExpr) (p : Std.Rco Int64)
 /-- Kraken's store to the `moffs` address, as the store to the spec's address `a'` (`load_moffs`):
 where `a'` differs from `a`, neither is mapped, and both sides fault. -/
 theorem interp_mov_moffs [Labels] {w : Width} (m : AddrExpr) (st : MachineData) (p : Std.Rco Int64) (a : Int64)
-    (hd : m.disp.value p = some a) (hm : m = ⟨none, none, m.disp⟩) (hlow : ∀ x, x ∈ st.dmem → Low x) (a' : BitVec 64)
+    (hd : m.disp.interp! p = a) (hm : m = ⟨none, none, m.disp⟩) (hlow : ∀ x, x ∈ st.dmem → Low x) (a' : BitVec 64)
     (hc : a' = a.toBitVec ∨ (¬ Low a.toBitVec ∧ ¬ Low a')) (post : MachineState → Prop) :
     (Kraken.run (.regular .W64 w (.mov (.mem m) (.regOrMem (.reg (.low .rax w))))) st p).All post ↔
       (∃ j, Mem.loadInt st.dmem a' w.bytes = some j) ∧
@@ -319,7 +319,7 @@ theorem MOV_MEMv_OrAX_step (w : Width) (σ : St) (h : Inv σ) (pc : BitVec 64) (
 /-- Kraken's `mov m, rAX` at 16, 32 and 64 bits matches Intel's spec in its `moffs` encoding (`A3`). -/
 theorem mov_mr_moffs [Labels] (w : Width) (hw : Wide w) (m : AddrExpr) (s : Reg64) (p : Std.Rco Int64)
     (choice : Nat) (e : Enc)
-    (he : encode (.regular .W64 w (.mov (.mem m) (.regOrMem (.reg (.low s w))))) choice (·.value p) = some e)
+    (he : encode (.regular .W64 w (.mov (.mem m) (.regOrMem (.reg (.low s w))))) choice (·.interp! p) = some e)
     (s₀ : MachineData) (σ : St) (hs : Setting e s₀ p σ) (hmo : e.form = moffsForm w false) :
     FaultStep (.regular .W64 w (.mov (.mem m) (.regOrMem (.reg (.low s w))))) e s₀ p σ := by
   obtain ⟨hinv, hrel, hplaced⟩ := hs
@@ -365,7 +365,7 @@ theorem MOV_MEMb_AL_step (σ : St) (h : Inv σ) (pc : BitVec 64) (e : Enc) (a : 
 
 /-- Kraken's 8-bit `mov m, al` matches Intel's spec in its `moffs` encoding (`A2`). -/
 theorem mov_mr8_moffs [Labels] (m : AddrExpr) (s : Reg .W8) (p : Std.Rco Int64) (choice : Nat) (e : Enc)
-    (he : encode (.regular .W64 .W8 (.mov (.mem m) (.regOrMem (.reg s)))) choice (·.value p) = some e)
+    (he : encode (.regular .W64 .W8 (.mov (.mem m) (.regOrMem (.reg s)))) choice (·.interp! p) = some e)
     (s₀ : MachineData) (σ : St) (hs : Setting e s₀ p σ) (hmo : e.form = moffsForm .W8 false) :
     FaultStep (.regular .W64 .W8 (.mov (.mem m) (.regOrMem (.reg s)))) e s₀ p σ := by
   obtain ⟨hinv, hrel, hplaced⟩ := hs
@@ -476,17 +476,11 @@ theorem mov_moffs_placeable (w : Width) (r : Reg w) (m : AddrExpr) (load : Bool)
   by_cases hsh : r = .low .rax w ∧ m.base = none ∧ m.idx = none
   · obtain ⟨rfl, hb, hi⟩ := hsh
     refine placeable_of_row _ (row w (moffsForm w load) [.imm (leBytes 8 0)]) fun val hp => ?_
-    have hmo : moffsAddr val (.low .rax w) m = val m.disp := by
+    have hmo : moffsAddr val (.low .rax w) m = some (val m.disp) := by
       obtain ⟨base, idx, disp⟩ := m
       subst hb hi
       rfl
-    obtain ⟨a, ha⟩ : ∃ a, val m.disp = some a := by
-      cases hv : val m.disp with
-      | some a => exact ⟨a, rfl⟩
-      | none =>
-        rcases henc val hp with h | h
-        · rw [hmo, hv] at h; exact absurd h (by decide)
-        · simp [AddrExpr.ok, hv] at h
+    obtain ⟨a, ha⟩ : ∃ a, val m.disp = a := ⟨_, rfl⟩
     refine ⟨row w (moffsForm w load) [.imm (leBytes 8 a.toBitVec.toNat)], ?_, ⟨rfl, rfl, rfl, ?_⟩, ?_⟩
     · rw [hrows]; simp [moffsRows, hmo, ha]
     · cases w <;> cases load <;> exact .cons (.inr ⟨_, _, rfl, rfl, by simp [leBytes]⟩) .nil

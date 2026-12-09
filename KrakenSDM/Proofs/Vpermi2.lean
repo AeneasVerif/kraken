@@ -521,7 +521,7 @@ theorem encode_perm_memA {ad : Width} (had : AddrW ad) (q : Bool) (aw : AvxWidth
 
 /-- Kraken's `vpermi2d`/`vpermi2q` with a memory source: the load must succeed. -/
 theorem interp_perm_mem [Labels] (q : Bool) (ad : Width) {aw : AvxWidth} (d a : AvxReg aw) (m : AddrExpr)
-    (st : MachineData) (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (st : MachineData) (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.avx ad aw (permOp q (.avx d) (.avx a) (.mem m))) st p).All post ↔
       ∃ i, Mem.loadInt st.dmem (memAddrA ad st.regs.get64 p.upper.toBitVec m dp) aw.bytes = some i ∧
         post ⟨st.setAvxReg d (BitVec.permute2 (permC q) (st.zmms.get d) (st.zmms.get a) (BitVec.ofInt aw.bits i)),

@@ -293,20 +293,20 @@ theorem imm8_take (v : Int64) :
 
 
 theorem interp_palignr_rr [Labels] (d s : RegMm) (c : ConstExpr) (st : MachineData) (p : Std.Rco Int64)
-    {v : Int64} (hv : c.value p = some v) (post : MachineState → Prop) :
+    {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.avx .W64 .W128 (.palignr (.avx (.xmm d)) (.avx (.xmm s)) c)) st p).All post ↔
       post ⟨st.setAvxLegacyReg (.xmm d)
         ((st.zmms.get (.xmm d)).alignBytes (st.zmms.get (.xmm s)) (v.toBitVec.take 8)), p.upper⟩ := by
-  rw [← interp!_of_value hv]; exact Iff.rfl
+  rw [← hv]; exact Iff.rfl
 
 theorem interp_palignr_rm [Labels] (aw : Width) (d : RegMm) (m : AddrExpr) (c : ConstExpr) (st : MachineData) (p : Std.Rco Int64) (dp : Int64)
-    (hd : m.disp.value p = some dp) {v : Int64} (hv : c.value p = some v) (post : MachineState → Prop) :
+    (hd : m.disp.interp! p = dp) {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.avx aw .W128 (.palignr (.avx (.xmm d)) (.mem m) c)) st p).All post ↔
       (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0 ∧
       ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 = some i ∧
       post ⟨st.setAvxLegacyReg (.xmm d)
           ((st.zmms.get (.xmm d)).alignBytes (BitVec.ofInt 128 i) (v.toBitVec.take 8)), p.upper⟩ := by
-  rw [← interp!_of_value hv]
+  rw [← hv]
   simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, isAligned]
   by_cases hal : (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0
@@ -427,16 +427,14 @@ theorem encode_sseImm_rr (rr mem : FormName)
     (i : Instr) (d s : RegMm) (c : ConstExpr) (choice : Nat) (val : Val) (e : Enc)
     (hrows : rows i val = sseImmRows rr mem val .W128 (.avx (.xmm d)) (.avx (.xmm s)) c)
     (he : encode i choice val = some e) :
-    ∃ v, val c = some v ∧ d.num < 16 ∧ s.num < 16 ∧ e.form = rr ∧
+    ∃ v, val c = v ∧ d.num < 16 ∧ s.num < 16 ∧ e.form = rr ∧
       e.fields.modrm = some (3, d.num % 8, s.num % 8) ∧ e.fields.rexR = d.num / 8 ∧ e.fields.rexB = s.num / 8 ∧
       e.fields.osz = true ∧ e.bytes.drop e.ipOffset = leBytes 1 (v.toInt % 256).toNat ∧
       e.bytes.length ≤ 15 ∧ e.ipOffset ≤ e.bytes.length := by
   obtain ⟨r, hr, wide, hm⟩ := mem_encodings (mem_of_encode he)
   rw [hrows] at hr
   simp only [sseImmRows] at hr
-  cases hv : val c with
-  | none => simp [hv] at hr
-  | some v =>
+  generalize hv : val c = v
   simp only [hv] at hr
   by_cases hd : d.num < 16 <;> by_cases hs : s.num < 16 <;> by_cases hr8 : -128 ≤ v.toInt ∧ v.toInt < 256 <;>
     simp only [hd, hs, hr8, and_self, and_false, false_and, ite_true, ite_false, Option.toList, List.map_cons,
@@ -546,7 +544,7 @@ theorem encode_sseImm_mA {aw : Width} (haw : AddrW aw) {w : AvxWidth} (op : AvxO
     (d : RegMm) (m : AddrExpr) (c : ConstExpr) (choice : Nat) (val : Val) (e : Enc)
     (hrows : ∀ val, rows (.avx .W64 w op) val = sseImmRows rr mem val .W128 (.avx (.xmm d)) (.mem m) c)
     (he : encode (.avx aw w op) choice val = some e) :
-    ∃ v, val c = some v ∧ d.num < 16 ∧ e.form = mem ∧ e.fields.osz = true ∧ e.fields.asz = (aw == .W32) ∧
+    ∃ v, val c = v ∧ d.num < 16 ∧ e.form = mem ∧ e.fields.osz = true ∧ e.fields.asz = (aw == .W32) ∧
     ∃ wide md rm b x tail, memFields val wide m = some (md, rm, b, x, tail) ∧
       e.fields.modrm = some (md, d.num % 8, rm) ∧ e.fields.rexR = d.num / 8 ∧ e.fields.rexB = b ∧
       e.fields.rexX = x ∧ ∃ pre : List UInt8, pre.length = e.ipOffset ∧
@@ -556,9 +554,7 @@ theorem encode_sseImm_mA {aw : Width} (haw : AddrW aw) {w : AvxWidth} (op : AvxO
   generalize (aw == .W32) = a at hm ⊢
   rw [hrows] at hr
   simp only [sseImmRows] at hr
-  cases hv : val c with
-  | none => simp [hv] at hr
-  | some v =>
+  generalize hv : val c = v
   simp only [hv] at hr
   by_cases hd : d.num < 16 <;> by_cases hr8 : -128 ≤ v.toInt ∧ v.toInt < 256 <;>
     simp only [hd, hr8, and_self, and_false, false_and, ite_true, ite_false, Option.toList, List.map_cons,
@@ -632,20 +628,20 @@ theorem palignr_rm_matches {aw : Width} (haw : AddrW aw) (d : RegMm) (m : AddrEx
       exact hdet.all P
 
 theorem interp_pblendw_rr [Labels] (d s : RegMm) (c : ConstExpr) (st : MachineData) (p : Std.Rco Int64)
-    {v : Int64} (hv : c.value p = some v) (post : MachineState → Prop) :
+    {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.avx .W64 .W128 (.pblendw (.avx (.xmm d)) (.avx (.xmm s)) c)) st p).All post ↔
       post ⟨st.setAvxLegacyReg (.xmm d)
         ((st.zmms.get (.xmm d)).blendWords (st.zmms.get (.xmm s)) (v.toBitVec.take 8)), p.upper⟩ := by
-  rw [← interp!_of_value hv]; exact Iff.rfl
+  rw [← hv]; exact Iff.rfl
 
 theorem interp_pblendw_rm [Labels] (aw : Width) (d : RegMm) (m : AddrExpr) (c : ConstExpr) (st : MachineData) (p : Std.Rco Int64) (dp : Int64)
-    (hd : m.disp.value p = some dp) {v : Int64} (hv : c.value p = some v) (post : MachineState → Prop) :
+    (hd : m.disp.interp! p = dp) {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.avx aw .W128 (.pblendw (.avx (.xmm d)) (.mem m) c)) st p).All post ↔
       (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0 ∧
       ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 = some i ∧
       post ⟨st.setAvxLegacyReg (.xmm d)
           ((st.zmms.get (.xmm d)).blendWords (BitVec.ofInt 128 i) (v.toBitVec.take 8)), p.upper⟩ := by
-  rw [← interp!_of_value hv]
+  rw [← hv]
   simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, isAligned]
   by_cases hal : (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0
@@ -758,10 +754,8 @@ theorem sseImm_rows_rr (rr mem : FormName) (val : Val) (d s : RegMm) (c : ConstE
     ∃ ib : List UInt8, ib.length = 1 ∧ r = row0 rr [.reg d.num false false, .rmReg s.num false false, .imm ib] := by
   simp only [sseImmRows] at hr
   split at hr
-  · split at hr
-    · by_cases hs : s.num < 16 <;> simp [hs, Option.toList] at hr
-      exact ⟨_, by simp [leBytes], hr⟩
-    · exact absurd hr List.not_mem_nil
+  · by_cases hs : s.num < 16 <;> simp [hs, Option.toList] at hr
+    exact ⟨_, by simp [leBytes], hr⟩
   · exact absurd hr List.not_mem_nil
 
 theorem sseImm_rows_m (rr mem : FormName) (val : Val) (d : RegMm) (m : AddrExpr) (c : ConstExpr) (r : Row)
@@ -769,10 +763,8 @@ theorem sseImm_rows_m (rr mem : FormName) (val : Val) (d : RegMm) (m : AddrExpr)
     ∃ ib : List UInt8, ib.length = 1 ∧ r = row0 mem [.reg d.num false false, .rmMem m, .imm ib] := by
   simp only [sseImmRows] at hr
   split at hr
-  · split at hr
-    · simp [Option.toList] at hr
-      exact ⟨_, by simp [leBytes], hr⟩
-    · exact absurd hr List.not_mem_nil
+  · simp [Option.toList] at hr
+    exact ⟨_, by simp [leBytes], hr⟩
   · exact absurd hr List.not_mem_nil
 
 theorem palignr_rr_placeable (d s : RegMm) (c : ConstExpr) :

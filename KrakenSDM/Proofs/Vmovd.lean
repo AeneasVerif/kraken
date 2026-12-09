@@ -189,10 +189,8 @@ theorem vmovq_rr_matches (d s : RegMm) (hd : d.num < 16) (hs : s.num < 16) :
   exact Outcome.picks_ok false fun _ => ((), _)
 
 theorem vmovq_rr_placeable (d s : RegMm) : Placeable (.avx .W64 .W128 (.vmovq (.xmm d) (.xmm s))) :=
-  placeable_of_fixed _ literals fun _ _ => by
-    simp only [encodings, show ∀ val, rows (.avx .W64 .W128 (.vmovq (.xmm d) (.xmm s))) val =
-      vmovqRows .W128 (.xmm d) (.xmm s) from fun _ => rfl, vmovqRows]
-    split <;> rfl
+  placeable_of_noMem _ (vmovqRows .W128 (.xmm d) (.xmm s)) (fun _ => rfl)
+    (by simp only [vmovqRows]; split <;> rows_noMem)
 
 
 /-! ## Shared facts -/
@@ -580,7 +578,7 @@ theorem vmovIn_mem_step (n : Width) (hn : n = .W32 ∨ n = .W64) (d : RegMm) (σ
 
 /-- Kraken's `vmovd`/`vmovq xmm, mem`: the load must succeed. -/
 theorem interp_vmovIn_mem [Labels] (a n : Width) (d : RegMm) (m : AddrExpr) (st : MachineData) (p : Std.Rco Int64)
-    (dp : Int64) (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (dp : Int64) (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.avx a .W128 (.vmovIn n (.xmm d) (.mem m))) st p).All post ↔
       ∃ i, Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) n.bytes = some i ∧
         post ⟨st.setAvxReg (.xmm d) ((BitVec.ofInt n.bits i).zeroExtend 128), p.upper⟩ := by
@@ -788,7 +786,7 @@ theorem vmovOut_mem_step (n : Width) (hn : n = .W32 ∨ n = .W64) (s : RegMm) (h
 
 /-- Kraken's `vmovd`/`vmovq mem, xmm`: the store must succeed. -/
 theorem interp_vmovOut_mem [Labels] (a n : Width) (m : AddrExpr) (s : RegMm) (st : MachineData) (p : Std.Rco Int64)
-    (dp : Int64) (hd : m.disp.value p = some dp) (post : MachineState → Prop) :
+    (dp : Int64) (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.avx a .W128 (.vmovOut n (.mem m) (.xmm s))) st p).All post ↔
       (∃ j, Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) n.bytes = some j) ∧
       post (movMemK n (memAddrA a st.regs.get64 p.upper.toBitVec m dp) ((st.zmms.get (.xmm s)).take n.bits) st p.upper) := by
