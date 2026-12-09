@@ -2,8 +2,13 @@
 """Unit and live 3-lane integration tests for `scripts/perf/sundance_lockstep_diff.py`."""
 from __future__ import annotations
 
+import contextlib
+import io
+import json
 import pathlib
 import sys
+import tempfile
+import time
 import unittest
 
 sys.dont_write_bytecode = True
@@ -174,6 +179,57 @@ class SundanceLockstepDiffTest(unittest.TestCase):
         md = sld.format_lockstep_markdown([rep_fault])
         self.assertIn("DIVERGED", md)
         self.assertIn("LIRA_SIMPLEX_BB", md)
+
+    def test_select_tier1_entries_covers_all_12_theories_and_fails_closed(self) -> None:
+        mf_path = ROOT / "bench/sundance/manifest_dev.json"
+        entries = json.loads(mf_path.read_text(encoding="utf-8"))["entries"]
+        picked = sld.select_tier1_entries(entries)
+        self.assertEqual(len(picked), 24)
+
+        by_th: dict[str, set[str]] = {}
+        for ent in picked:
+            by_th.setdefault(ent["theory"], set()).add(ent["expected_status"])
+        self.assertEqual(set(by_th.keys()), set(sld.TIER1_THEORIES))
+        for th, statuses in by_th.items():
+            self.assertEqual(statuses, {"sat", "unsat"}, f"Tier-1 pair incomplete for {th}")
+
+        filtered = [e for e in entries if not (e["theory"] == "QF_RDL" and e["expected_status"] == "unsat")]
+        with self.assertRaises(ValueError):
+            sld.select_tier1_entries(filtered)
+
+        self.assertEqual(sld.default_lanes_for_host("x86_64"), ("c0", "asan", "qbe_x64"))
+        self.assertEqual(sld.default_lanes_for_host("aarch64"), ("c0", "asan", "qbe_arm64"))
+        self.assertEqual(
+            sld.parse_lanes("c0-direct,printc-asan,leanqbe-arm64"),
+            ["c0", "asan", "qbe_arm64"],
+        )
+
+    def test_live_tier1_12theory_lockstep_sentinel_under_5s(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            json_p = pathlib.Path(td) / "tier1.json"
+            buf = io.StringIO()
+            t0 = time.monotonic()
+            with contextlib.redirect_stdout(buf):
+                rc = sld.main(["--tier1", "--json-out", str(json_p)])
+            wall_s = time.monotonic() - t0
+            self.assertEqual(rc, 0)
+            self.assertLess(wall_s, 5.0, f"Tier-1 sentinel took {wall_s:.2f}s (budget < 5.0s)")
+
+            summary = json.loads(buf.getvalue().strip())
+            self.assertEqual(summary["tier"], "tier1")
+            self.assertEqual(summary["total_cases"], 24)
+            self.assertEqual(summary["lockstep_cases"], 24)
+            self.assertEqual(summary["diverged_cases"], 0)
+            self.assertEqual(summary["theory_count"], 12)
+            self.assertEqual(set(summary["theories_covered"]), set(sld.TIER1_THEORIES))
+            self.assertGreater(summary["total_events_verified"], 150)
+
+            full_rep = json.loads(json_p.read_text(encoding="utf-8"))
+            self.assertEqual(len(full_rep["reports"]), 24)
+            for rep in full_rep["reports"]:
+                self.assertTrue(rep["lockstep"], rep["case_id"])
+                # Unsupported/fail-closed theories (`QF_DT`, `Quant`) still emit `FE_PROB` + `SUND_DONE` (2).
+                self.assertGreaterEqual(rep["event_count"], 2, rep["case_id"])
 
 
 if __name__ == "__main__":

@@ -28,6 +28,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 from typing import Any, Sequence
 from xml.sax.saxutils import escape as xml_escape
@@ -648,45 +649,56 @@ def render_overall_survival_svg(
     dual = len(panels) == 2
     width = 960 if dual else 640
     height = 440 if proof_summary_line else 415
-    out = [
-        f'<svg xmlns="{SVG_NS}" viewBox="0 0 {width} {height}" width="{width}" height="{height}" '
-        f'font-family="DejaVu Sans, Arial, sans-serif">',
-        '<rect width="100%" height="100%" fill="#ffffff"/>',
-    ]
     hdr = f"Sundance SMT Survival ({suite}, timeout={timeout_s:g}s" + (f", {commit[:9]})" if commit else ")")
-    out.append(
-        f'<text x="{width / 2:.1f}" y="24" text-anchor="middle" font-size="14.5" '
-        f'font-weight="700" fill="#0f172a">{xml_escape(hdr)}</text>'
-    )
-
-    if dual:
-        _render_panel_svg(
-            out, 58.0, 56.0, 405.0, 305.0, panels[0][0], panels[0][1], panels[0][2], timeout_s,
-            gm_floor_ms=gm_floor_ms,
-        )
-        _render_panel_svg(
-            out, 528.0, 56.0, 405.0, 305.0, panels[1][0], panels[1][1], panels[1][2], timeout_s,
-            gm_floor_ms=gm_floor_ms,
-        )
-    else:
-        _render_panel_svg(
-            out, 64.0, 56.0, 545.0, 305.0, panels[0][0], panels[0][1], panels[0][2], timeout_s,
-            gm_floor_ms=gm_floor_ms,
-        )
-
-    out.append(
-        f'<text x="{width / 2:.1f}" y="394" text-anchor="middle" font-size="10.5" fill="#334155">'
-        f"Wall-clock solve time (log scale; W-GM floor={gm_floor_ms:g}ms) vs instances solved</text>"
-    )
     if proof_summary_line:
         validate_style_text(proof_summary_line, "proof_summary_line")
-        out.append(
-            f'<text x="{width / 2:.1f}" y="418" text-anchor="middle" font-size="10" '
-            f'font-weight="600" fill="#0f172a">{xml_escape(proof_summary_line)}</text>'
-        )
 
-    out.append("</svg>\n")
-    svg_text = "\n".join(out)
+    def _build_svg(max_verts: int) -> str:
+        out = [
+            f'<svg xmlns="{SVG_NS}" viewBox="0 0 {width} {height}" width="{width}" height="{height}" '
+            f'font-family="DejaVu Sans, Arial, sans-serif">',
+            '<rect width="100%" height="100%" fill="#ffffff"/>',
+            f'<text x="{width / 2:.1f}" y="24" text-anchor="middle" font-size="14.5" '
+            f'font-weight="700" fill="#0f172a">{xml_escape(hdr)}</text>',
+        ]
+        if dual:
+            _render_panel_svg(
+                out, 58.0, 56.0, 405.0, 305.0, panels[0][0], panels[0][1], panels[0][2], timeout_s,
+                max_vertices=max_verts, gm_floor_ms=gm_floor_ms,
+            )
+            _render_panel_svg(
+                out, 528.0, 56.0, 405.0, 305.0, panels[1][0], panels[1][1], panels[1][2], timeout_s,
+                max_vertices=max_verts, gm_floor_ms=gm_floor_ms,
+            )
+        else:
+            _render_panel_svg(
+                out, 64.0, 56.0, 545.0, 305.0, panels[0][0], panels[0][1], panels[0][2], timeout_s,
+                max_vertices=max_verts, gm_floor_ms=gm_floor_ms,
+            )
+
+        out.append(
+            f'<text x="{width / 2:.1f}" y="394" text-anchor="middle" font-size="10.5" fill="#334155">'
+            f"Wall-clock solve time (log scale; W-GM floor={gm_floor_ms:g}ms) vs instances solved</text>"
+        )
+        if proof_summary_line:
+            out.append(
+                f'<text x="{width / 2:.1f}" y="418" text-anchor="middle" font-size="10" '
+                f'font-weight="600" fill="#0f172a">{xml_escape(proof_summary_line)}</text>'
+            )
+        out.append("</svg>\n")
+        return "\n".join(out)
+
+    curve_cnt = sum(len(s) for _, _, s in panels)
+    max_verts = (
+        DEFAULT_TARGET_VERTICES
+        if curve_cnt <= 6
+        else min(DEFAULT_TARGET_VERTICES, max(36, 2200 // max(1, curve_cnt)))
+    )
+    while True:
+        svg_text = _build_svg(max_verts)
+        if len(svg_text.encode("utf-8")) <= MAX_SVG_BYTES or max_verts <= 12:
+            break
+        max_verts = max(12, int(max_verts * 0.72))
     validate_svg_document(svg_text)
     return svg_text
 
@@ -711,71 +723,199 @@ def render_per_theory_survival_svg(
     cpu_lbl = sanitize_cpu_label(dataset.get(f"{arch}_cpu"), arch)
     suite = str(dataset.get("suite") or "dev")
 
-    width, height = 980, 500
-    out = [
-        f'<svg xmlns="{SVG_NS}" viewBox="0 0 {width} {height}" width="{width}" height="{height}" '
-        f'font-family="DejaVu Sans, Arial, sans-serif">',
-        '<rect width="100%" height="100%" fill="#ffffff"/>',
-        f'<text x="{width / 2:.1f}" y="22" text-anchor="middle" font-size="14" '
-        f'font-weight="700" fill="#0f172a">'
-        f"{xml_escape(f'Sundance 8-Theory Survival Grid ({cpu_lbl}, {suite}, timeout={timeout_s:g}s)')}</text>",
-    ]
-
-    # Shared top legend with overall W-GM / W-AM
+    width = 980
     ov_sum = compute_arch_summary(rows, sols, timeout_s, gm_floor_ms=gm_floor_ms)
-    leg_x = 45.0
+    leg_items: list[tuple[float, float, str, dict[str, str], str]] = []
+    leg_x, leg_y, max_x = 45.0, 36.5, width - 36.0
     for idx, s in enumerate(sols):
         sty = _style_for(s, idx)
         st = ov_sum.get(s, {})
         wgm = f"W-GM {st['w_gm']:.2f}x" if st.get("w_gm") is not None else "W-GM n/a"
-        dash_attr = f' stroke-dasharray="{sty["dash"]}"' if sty["dash"] else ""
-        out.append(
-            f'<line x1="{leg_x:.1f}" y1="36.5" x2="{leg_x + 20:.1f}" y2="36.5" '
-            f'stroke="{sty["color"]}" stroke-width="2.1"{dash_attr}/>'
-        )
         lbl = f"{sty['label']} ({st.get('solved', 0)}/{len(rows)}, {wgm})"
-        out.append(
-            f'<text x="{leg_x + 25:.1f}" y="40" font-size="9.5" fill="#0f172a">'
-            f"{xml_escape(lbl)}</text>"
-        )
-        leg_x += 25.0 + len(lbl) * 5.6 + 18.0
+        item_w = 25.0 + len(lbl) * 5.6 + 16.0
+        if leg_x > 45.0 and leg_x + item_w > max_x:
+            leg_x = 45.0
+            leg_y += 16.0
+        dash_attr = f' stroke-dasharray="{sty["dash"]}"' if sty["dash"] else ""
+        leg_items.append((leg_x, leg_y, lbl, sty, dash_attr))
+        leg_x += item_w
 
-    # 2x4 grid of the 8 canonical Sundance theories (adaptive vertex cap keeps 8*S curves < 40 KB)
-    per_panel_verts = min(56, max(20, 1200 // max(1, 8 * len(sols))))
+    extra_y = max(0.0, leg_y - 36.5)
+    height = int(round(500 + extra_y))
     pw, ph = 195.0, 165.0
-    x0, y0 = 46.0, 68.0
+    x0, y0 = 46.0, 68.0 + extra_y
     dx, dy = 236.0, 212.0
-    for idx, th in enumerate(asb.CANONICAL_THEORIES):
-        col = idx % 4
-        row_i = idx // 4
-        px = x0 + col * dx
-        py = y0 + row_i * dy
-        th_rows = [r for r in rows if r.get("theory") == th]
-        if not th_rows:
-            th_rows = [{"id": f"empty_{th}", "theory": th, "verdict": "unknown", "times_ms": {}}]
-            n_disp = 0
-        else:
-            n_disp = len(th_rows)
-        _render_panel_svg(
-            out,
-            px,
-            py,
-            pw,
-            ph,
-            f"{th} (N={n_disp})",
-            th_rows,
-            sols,
-            timeout_s,
-            max_vertices=per_panel_verts,
-            show_legend=False,
-            compact=True,
-            gm_floor_ms=gm_floor_ms,
-        )
 
-    out.append("</svg>\n")
-    svg_text = "\n".join(out)
+    def _build_svg(max_verts: int) -> str:
+        out = [
+            f'<svg xmlns="{SVG_NS}" viewBox="0 0 {width} {height}" width="{width}" height="{height}" '
+            f'font-family="DejaVu Sans, Arial, sans-serif">',
+            '<rect width="100%" height="100%" fill="#ffffff"/>',
+            f'<text x="{width / 2:.1f}" y="22" text-anchor="middle" font-size="14" '
+            f'font-weight="700" fill="#0f172a">'
+            f"{xml_escape(f'Sundance 8-Theory Survival Grid ({cpu_lbl}, {suite}, timeout={timeout_s:g}s)')}</text>",
+        ]
+        for lx, ly, lbl, sty, dash_attr in leg_items:
+            out.append(
+                f'<line x1="{lx:.1f}" y1="{ly:.1f}" x2="{lx + 20:.1f}" y2="{ly:.1f}" '
+                f'stroke="{sty["color"]}" stroke-width="2.1"{dash_attr}/>'
+            )
+            out.append(
+                f'<text x="{lx + 25:.1f}" y="{ly + 3.5:.1f}" font-size="9.5" fill="#0f172a">'
+                f"{xml_escape(lbl)}</text>"
+            )
+        for idx, th in enumerate(asb.CANONICAL_THEORIES):
+            col = idx % 4
+            row_i = idx // 4
+            px = x0 + col * dx
+            py = y0 + row_i * dy
+            th_rows = [r for r in rows if r.get("theory") == th]
+            if not th_rows:
+                th_rows = [{"id": f"empty_{th}", "theory": th, "verdict": "unknown", "times_ms": {}}]
+                n_disp = 0
+            else:
+                n_disp = len(th_rows)
+            _render_panel_svg(
+                out,
+                px,
+                py,
+                pw,
+                ph,
+                f"{th} (N={n_disp})",
+                th_rows,
+                sols,
+                timeout_s,
+                max_vertices=max_verts,
+                show_legend=False,
+                compact=True,
+                gm_floor_ms=gm_floor_ms,
+            )
+        out.append("</svg>\n")
+        return "\n".join(out)
+
+    # 2x4 grid of the 8 canonical Sundance theories (adaptive vertex cap + decimation keeps < 40 KB)
+    max_verts = min(56, max(16, 1200 // max(1, 8 * len(sols))))
+    while True:
+        svg_text = _build_svg(max_verts)
+        if len(svg_text.encode("utf-8")) <= MAX_SVG_BYTES or max_verts <= 10:
+            break
+        max_verts = max(10, int(max_verts * 0.72))
     validate_svg_document(svg_text)
     return svg_text
+
+
+def build_synthetic_invariant_dataset(
+    n_instances: int = 2400,
+    timeout_s: float = DEFAULT_TIMEOUT_S,
+) -> dict[str, Any]:
+    """Build deterministic 6-solver dual-arch dataset for `< 40 KB` SVG invariant verification."""
+    solvers = ["sun_qbe", "sun_qbe_cert", "sun_c0", "z3", "cvc5", "bitwuzla"]
+    theories = list(asb.CANONICAL_THEORIES) + ["QF_AX", "QF_ABV", "QF_AUFLIA"]
+    speed_factors = {
+        "sun_qbe": 0.90,
+        "sun_qbe_cert": 1.04,
+        "sun_c0": 1.00,
+        "z3": 1.35,
+        "cvc5": 1.55,
+        "bitwuzla": 1.25,
+    }
+    x64_rows: list[dict[str, Any]] = []
+    arm64_rows: list[dict[str, Any]] = []
+    timeout_ms = timeout_s * 1000.0
+    for i in range(n_instances):
+        th = theories[i % len(theories)]
+        verdict = "sat" if (i % 2 == 0) else "unsat"
+        base_ms = 0.25 * ((i % 97) + 1) * (1.0 + ((i // 97) % 13) * 0.65)
+        tx: dict[str, float] = {}
+        ta: dict[str, float] = {}
+        for s_idx, sol in enumerate(solvers):
+            if (i + s_idx * 5) % 19 == 0:
+                continue
+            t_x = round(min(timeout_ms - 5.0, base_ms * speed_factors[sol] * (1.0 + 0.03 * s_idx)), 3)
+            t_a = round(min(timeout_ms - 5.0, t_x * 1.12), 3)
+            tx[sol] = t_x
+            ta[sol] = t_a
+        rid = f"inv_{i:04d}"
+        x64_rows.append({"id": rid, "theory": th, "verdict": verdict, "times_ms": tx})
+        arm64_rows.append({"id": rid, "theory": th, "verdict": verdict, "times_ms": ta})
+    return {
+        "x64_rows": x64_rows,
+        "arm64_rows": arm64_rows,
+        "x64_solvers": solvers,
+        "arm64_solvers": solvers,
+        "timeout_s": timeout_s,
+        "commit": "invariant_chk",
+        "suite": "held-out",
+        "x64_cpu": DEFAULT_X64_CPU,
+        "arm64_cpu": DEFAULT_ARM64_CPU,
+    }
+
+
+def verify_plot_invariants(
+    dataset: dict[str, Any],
+    *,
+    mode: str = "overall",
+    proof_summary_line: str = "",
+    x64_cpu: str | None = None,
+    arm64_cpu: str | None = None,
+    gm_floor_ms: float = DEFAULT_GM_FLOOR_MS,
+) -> tuple[str, dict[str, Any]]:
+    """Verify `< 40 KB` SVG byte cap, determinism, labels, and `.csv.xz` `< 1 MB` round-trip."""
+    if mode == "per-theory":
+        svg1 = render_per_theory_survival_svg(dataset, gm_floor_ms=gm_floor_ms)
+        svg2 = render_per_theory_survival_svg(dataset, gm_floor_ms=gm_floor_ms)
+    else:
+        svg1 = render_overall_survival_svg(
+            dataset,
+            proof_summary_line=proof_summary_line,
+            x64_cpu=x64_cpu,
+            arm64_cpu=arm64_cpu,
+            gm_floor_ms=gm_floor_ms,
+        )
+        svg2 = render_overall_survival_svg(
+            dataset,
+            proof_summary_line=proof_summary_line,
+            x64_cpu=x64_cpu,
+            arm64_cpu=arm64_cpu,
+            gm_floor_ms=gm_floor_ms,
+        )
+    if svg1 != svg2:
+        raise AssertionError("Non-deterministic SVG output across identical renders")
+    info = validate_svg_document(svg1)
+    if "W-GM" not in svg1:
+        raise AssertionError("SVG missing explicit W-GM ratio label")
+    if mode == "overall" and "W-AM" not in svg1:
+        raise AssertionError("Overall SVG missing explicit W-AM ratio label")
+
+    with tempfile.TemporaryDirectory() as td:
+        xz_p, _, mf = export_survival_dataset(
+            Path(td),
+            dataset,
+            x64_cpu=x64_cpu or str(dataset.get("x64_cpu") or DEFAULT_X64_CPU),
+            arm64_cpu=arm64_cpu or str(dataset.get("arm64_cpu") or DEFAULT_ARM64_CPU),
+            gm_floor_ms=gm_floor_ms,
+        )
+        ds_rt = load_exported_dataset(xz_p.read_bytes())
+        rt_svg = (
+            render_per_theory_survival_svg(ds_rt, gm_floor_ms=gm_floor_ms)
+            if mode == "per-theory"
+            else render_overall_survival_svg(
+                ds_rt,
+                proof_summary_line=proof_summary_line,
+                x64_cpu=x64_cpu,
+                arm64_cpu=arm64_cpu,
+                gm_floor_ms=gm_floor_ms,
+            )
+        )
+        validate_svg_document(rt_svg)
+
+    return svg1, {
+        "invariants_ok": True,
+        "mode": mode,
+        "deterministic": True,
+        "csv_xz_bytes": mf["dataset_bytes"],
+        **info,
+    }
 
 
 def _load_git_show_bytes(git_ref: str, git_rel_path: str, cwd: Path) -> bytes:
@@ -815,6 +955,12 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--x64-cpu", default=DEFAULT_X64_CPU)
     ap.add_argument("--arm64-cpu", default=DEFAULT_ARM64_CPU)
     ap.add_argument("--gm-floor-ms", type=float, default=DEFAULT_GM_FLOOR_MS)
+    ap.add_argument("--svg", type=Path, default=None, help="Existing SVG file to validate with --check-invariants.")
+    ap.add_argument(
+        "--check-invariants",
+        action="store_true",
+        help="Verify <40KB dual-arch SVG budget, vertex caps, labels, determinism, and <1MB export round-trip.",
+    )
     return ap
 
 
@@ -824,6 +970,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         raw_argv = ["plot", *raw_argv]
     ap = build_parser()
     args = ap.parse_args(raw_argv)
+
+    if args.svg is not None:
+        if not args.check_invariants:
+            raise ValueError("--svg is only supported together with --check-invariants")
+        info = validate_svg_document(args.svg.read_text(encoding="utf-8"))
+        print(json.dumps({"svg": str(args.svg), "invariants_ok": True, **info}))
+        return 0
 
     proof_line = ""
     if args.jsonl:
@@ -848,8 +1001,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     elif args.git_path is not None:
         rel = args.git_path.rstrip("/") + "/survival.csv.xz"
         ds = load_exported_dataset(_load_git_show_bytes(args.git_ref, rel, THIS_DIR.parents[1]))
+    elif args.check_invariants:
+        ds = build_synthetic_invariant_dataset()
     else:
-        raise ValueError("Provide --jsonl, --results-dir, or --git-path")
+        raise ValueError("Provide --jsonl, --results-dir, --git-path, or --check-invariants")
 
     if args.command == "export":
         if args.out_dir is None:
@@ -864,6 +1019,22 @@ def main(argv: Sequence[str] | None = None) -> int:
             gm_floor_ms=args.gm_floor_ms,
         )
         print(json.dumps({"csv_xz": str(xz_p), "manifest": str(mf_p), "bytes": mf["dataset_bytes"]}))
+        return 0
+
+    if args.check_invariants:
+        svg, report = verify_plot_invariants(
+            ds,
+            mode=args.mode,
+            proof_summary_line=proof_line,
+            x64_cpu=args.x64_cpu,
+            arm64_cpu=args.arm64_cpu,
+            gm_floor_ms=args.gm_floor_ms,
+        )
+        if args.output is not None:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_text(svg, encoding="utf-8")
+            report["svg"] = str(args.output)
+        print(json.dumps(report))
         return 0
 
     if args.output is None:
