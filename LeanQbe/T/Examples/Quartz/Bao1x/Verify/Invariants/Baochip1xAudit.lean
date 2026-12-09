@@ -4,7 +4,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.SramModel
 public import LeanQbe.T.Examples.Quartz.Backend.TraceEquiv
@@ -59,7 +58,6 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit
 
 open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch
-open LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Core
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.CramAxiSoc
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x
@@ -70,65 +68,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.RtlBridgeSpecs
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInv
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreBridge
 
-/-! ## 1. Minimal-TCB Root: Pinned Digests, Cell Library, Boundary Assumptions & Caveats -/
-
-/-- Cryptographically pinned disk artifacts forming the silicon-netlist & cell-library TCB. -/
-structure PinnedNetlistArtifacts where
-  vexRedactedClean          : String := sha256_vexRedactedClean
-  tsmcSeqWrappers           : String := sha256_tsmcSeqWrappers
-  tsmcSeqWrappersVendorSync : String := sha256_tsmcSeqWrappersVendorSync
-  stdCells51Lean            : String := sha256_stdCells51Lean
-  stdcellsRtlV              : String := sha256_stdcellsRtlV
-  mbdffV                    : String := sha256_mbdffV
-  tsmcLibCellCount          : Nat    := 114
-  compositeWrapperCount     : Nat    := 12
-  deriving DecidableEq, Repr
-
-/-- Explicit top-level physical boundary & modeling assumptions at the `cram_axi` silicon boundary.
--/
-structure TopLevelAssumptions where
-  cutSramMacroCount   : Nat         := 18
-  allowBlackboxOracle : Bool        := false
-  alwaysOnCtsNets     : List String := ["ZCTSNET_22", "ZCTSNET_24", "ZCTSNET_26"]
-  tiedLowCtsPins      : List String := ["cts0", "cts1"]
-  clockDomainCount    : Nat         := 5
-  functionalTestSeVal : BitVec 1    := 0#1
-  deriving DecidableEq, Repr
-
-/-- Canonical SHA-256 artifact pins for Baochip-1x silicon verification. -/
-def canonicalPinnedArtifacts    : PinnedNetlistArtifacts := {}
-
-/-- Canonical physical boundary assumptions at the taped-out `cram_axi` top level. -/
-def canonicalTopLevelAssumptions : TopLevelAssumptions   := {}
-
-/-- Re-exported 4 confirmed Baochip-1x silicon caveats (`NoAesMemStall`, `NoIoAtomics`,
-    `TlbSingleHitDiscipline`, `SiliconCsrSemantics`). -/
-abbrev canonicalAuditCaveats : List (String × String) := canonicalAuditCaveatList
-
-/-- Combined minimal-TCB root sanity certificate (`6` disk-verified SHA-256 digests, `114` `tsmcLib`
-    cells + `12` composite wrappers, `18` cut SRAMs, `allowBlackboxOracle = false`, `3` CTS ties,
-    `2` CTS tied-low pins, `5` clock domains, `test_se = 0`, `4` confirmed silicon caveats). -/
-theorem minimal_tcb_root_valid :
-    canonicalPinnedArtifacts.vexRedactedClean = sha256_vexRedactedClean ∧
-    canonicalPinnedArtifacts.tsmcSeqWrappers = sha256_tsmcSeqWrappers ∧
-    canonicalPinnedArtifacts.tsmcSeqWrappersVendorSync = sha256_tsmcSeqWrappersVendorSync ∧
-    canonicalPinnedArtifacts.stdCells51Lean = sha256_stdCells51Lean ∧
-    canonicalPinnedArtifacts.stdcellsRtlV = sha256_stdcellsRtlV ∧
-    canonicalPinnedArtifacts.mbdffV = sha256_mbdffV ∧
-    pinnedArtifactDigests.length = 6 ∧
-    canonicalTopLevelAssumptions.cutSramMacroCount = 18 ∧
-    canonicalTopLevelAssumptions.allowBlackboxOracle = false ∧
-    canonicalTopLevelAssumptions.alwaysOnCtsNets.length = 3 ∧
-    canonicalTopLevelAssumptions.tiedLowCtsPins.length = 2 ∧
-    canonicalTopLevelAssumptions.clockDomainCount = 5 ∧
-    canonicalTopLevelAssumptions.functionalTestSeVal = 0#1 ∧
-    canonicalAuditCaveatList.length = 4 :=
-  ⟨ rfl, rfl, rfl, rfl, rfl, rfl
-  , pinnedArtifactDigests_wellFormed.1
-  , rfl, rfl, rfl, rfl, rfl, rfl
-  , canonicalAuditCaveatList_count ⟩
-
-/-! ## 2. Whole-Chip `11,548`-FF Formal Multi-Cycle Trace Equivalence -/
+/-! ## 1. Whole-Chip `11,548`-FF Formal Multi-Cycle Trace Equivalence -/
 
 /-- Exact `11,548`-FF state size & zero-padding witness for `Baochip1xState`. -/
 theorem baochip1x_state_hasNoPadding :

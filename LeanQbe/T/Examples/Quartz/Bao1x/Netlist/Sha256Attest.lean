@@ -6,14 +6,14 @@ module
 
 public import JitCecCore
 public import LeanQbe.T.Examples.Crypto.HmacHkdf.Cert
-public import LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit
+public import CellLibAudit
 public import LeanQbeAttest
 import LeanQbe.T.Amd64.Examples.NativeHmacHkdf
 meta import Lean
 meta import LeanQbeAttest
 meta import JitCecCore
 meta import LeanQbe.T.Examples.Crypto.HmacHkdf.Cert
-meta import LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit
+meta import CellLibAudit
 meta import LeanQbe.T.Amd64.Examples.NativeHmacHkdf
 
 /-!
@@ -53,7 +53,7 @@ namespace Sha256Attest
 open Lean Lean.Meta Lean.Elab Lean.Elab.Command
 open LeanQbe.T.Native
 open LeanQbe.T.Examples.Crypto.HmacHkdf
-open LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit
+open CellLibAudit
 open JitCecCore
 
 /-! ## 1. Pure `<= std3` Hex Decoding & `sha256HashProc` Postcondition Bridge -/
@@ -170,17 +170,17 @@ public def attestSha256File (thmName : Name) (bytes : ByteArray) (expectedHex : 
     msgSb outSb rcE expectedE hPost hOut
   return (msgSb, prf)
 
-private def locateSiliconFile (relPath : String) : IO String := do
+private def locateNetlistAsset (relPath : String) : IO String := do
   let cands :=
-    [ s!"../Silicon/{relPath}"
-    , s!"LeanQbe/T/Examples/Quartz/Bao1x/Silicon/{relPath}" ]
+    [ relPath
+    , s!"LeanQbe/T/Examples/Quartz/Bao1x/Netlist/{relPath}" ]
   for p in cands do
     if ← System.FilePath.pathExists p then return p
-  throw <| IO.userError s!"Sha256Attest: could not locate Silicon/{relPath}"
+  throw <| IO.userError s!"Sha256Attest: could not locate Netlist/{relPath}"
 
 private def declareAttestedSha256 (bytesDefName thmName : Name) (relPath : String)
     (expectedConstName : Name) (expectedHex : String) : MetaM Unit := do
-  let path ← locateSiliconFile relPath
+  let path ← locateNetlistAsset relPath
   let t0 ← IO.monoMsNow
   let bytes ← IO.FS.readBinFile path
   let tRead ← IO.monoMsNow

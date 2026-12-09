@@ -1,16 +1,7 @@
 # One per line: <module to import> <fully qualified constant>.
 # Curated Bao1x SoC (CramAxiSoc + VexRiscv Quartz silicon, TCB root, invariants, and specs) <= std3 theorems.
 
-# Silicon audit, cell library accounting & sequential equivalence bridge
-LeanQbe.T.Examples.Quartz.Bao1x.Silicon.AuditStatement LeanQbe.T.Examples.Quartz.Bao1x.Silicon.AuditStatement.canonicalArtifacts_matches_cellLibAudit
-LeanQbe.T.Examples.Quartz.Bao1x.Silicon.AuditStatement LeanQbe.T.Examples.Quartz.Bao1x.Silicon.AuditStatement.canonicalAssumptions_and_caveats_valid
-LeanQbe.T.Examples.Quartz.Bao1x.Silicon.AuditStatement LeanQbe.T.Examples.Quartz.Bao1x.Silicon.AuditStatement.canonicalWholeShardPlan_valid
-LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit.pinnedArtifactDigests_wellFormed
-LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit.cell_inventory_accounting
-LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit.tsmcEntries_names_nodup
-LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit.stdCells51_all_wf
-LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit.stdCellsSeqPrim_category_counts
-LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit LeanQbe.T.Examples.Quartz.Bao1x.Silicon.CellLibAudit.mb_cdn_async_vs_vendor_sync
+# Sequential equivalence bridge
 LeanQbe.T.Examples.Cec.Netlist.SeqBridge LeanQbe.T.Examples.Cec.Netlist.SeqBridge.checkRMapWf_sound
 LeanQbe.T.Examples.Cec.Netlist.SeqBridge LeanQbe.T.Examples.Cec.Netlist.SeqBridge.fastElabToAigerSeq_toSeqCircuit_eq
 LeanQbe.T.Examples.Cec.Netlist.SeqBridge LeanQbe.T.Examples.Cec.Netlist.SeqBridge.miterEquiv_of_fraig_shards
@@ -26,7 +17,6 @@ LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x LeanQbe.T.Examples.Quartz.Bao1x.A
 LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x.qBaochip1xSiliconWrap_wf
 LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x.qBaochip1x_stepFn_eq
 LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x.qBaochip1xSiliconWrap_functional_transparent
-LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit.minimal_tcb_root_valid
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit.baochip1x_state_hasNoPadding
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit.qBaochip1x_exists_related_quartzInit
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit.qBaochip1xSiliconWrap_traceEquiv_of_singleStep
