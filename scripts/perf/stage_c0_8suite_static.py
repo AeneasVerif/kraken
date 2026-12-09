@@ -91,9 +91,9 @@ SUNDANCE_CHK_BENCH_DRV_C = r"""#define _POSIX_C_SOURCE 200809L
 #include <string.h>
 #include <time.h>
 
-extern uint64_t sundance_check_bytes(uint64_t prob_ptr, uint64_t prob_len,
-                                     uint64_t cert_ptr, uint64_t cert_len,
-                                     uint64_t work_ptr, uint64_t work_len);
+extern uint64_t cpc_check_sundance_core_bytes(uint64_t prob_ptr, uint64_t prob_len,
+                                              uint64_t cert_ptr, uint64_t cert_len,
+                                              uint64_t work_ptr, uint64_t work_len);
 
 static uint8_t *read_bin(const char *path, size_t *out_len) {
   FILE *f = fopen(path, "rb");
@@ -138,9 +138,9 @@ int main(int argc, char **argv) {
     uint64_t rc = 0ULL;
     clock_gettime(CLOCK_MONOTONIC, &t0);
     for (uint64_t k = 0ULL; k < iters; k++) {
-      rc = sundance_check_bytes((uint64_t)(uintptr_t)pb, (uint64_t)plen,
-                                (uint64_t)(uintptr_t)cb, (uint64_t)clen,
-                                (uint64_t)(uintptr_t)raw_w, (uint64_t)work_bytes);
+      rc = cpc_check_sundance_core_bytes((uint64_t)(uintptr_t)pb, (uint64_t)plen,
+                                         (uint64_t)(uintptr_t)cb, (uint64_t)clen,
+                                         (uint64_t)(uintptr_t)raw_w, (uint64_t)work_bytes);
     }
     clock_gettime(CLOCK_MONOTONIC, &t1);
     if (r == 0ULL) rc_ref = rc;

@@ -77,7 +77,7 @@ SUITE_MODS: dict[str, list[str]] = {
     "Bitblast": ["LeanQbe.T.Examples.Bitblast.Src.Full", "LeanQbe.T.Examples.FastInterp.BvFi"],
     "Cec": ["LeanQbe.T.Examples.Cec.Src.Module", "LeanQbe.T.Examples.FastInterp.CecFi"],
     "Kissat": ["LeanQbe.T.Examples.Kissat.Src.Full", "LeanQbe.T.Examples.Kissat.Src.InlPolicy"],
-    SUNDANCE_CHECK_SUITE: ["LeanQbe.T.Examples.Sundance.Check.Full"],
+    SUNDANCE_CHECK_SUITE: ["LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia"],
     CHECKCORE_EXT_SUITE: ["LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia"],
 }
 ARCH_MODS: dict[str, list[str]] = {
@@ -471,7 +471,7 @@ def _build_clang_suite_objs(
         suite_specs["Kissat"] = {"objs": ks_objs, "include_fns": None, "alias_map": None}
 
     if SUNDANCE_CHECK_SUITE in suites:
-        sc_inc, sc_srcs = extract_sundance_check_c0(root, ext_dir)
+        sc_inc, sc_srcs = extract_checkcore_ext_c0(root, ext_dir)
         sc_objs: list[pathlib.Path] = []
         for src in sc_srcs:
             obj = c_dir / f"sundancechk_{src.stem}.o"
@@ -588,17 +588,15 @@ def _emit_leanqbe_sources(
                 "import LeanQbe.T.Examples.FastInterp.CecFi",
                 "import LeanQbe.T.Examples.Kissat.Src.Full",
                 "import LeanQbe.T.Examples.Kissat.Src.InlPolicy",
-                *(["import LeanQbe.T.Examples.Sundance.Check.Full"] if has_sundance else []),
-                *(["import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia"] if has_checkcore else []),
+                *(["import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia"] if (has_sundance or has_checkcore) else []),
             ]
             sundance_open = [
-                *(["open LeanQbe.T.Examples.Sundance.Check"] if has_sundance else []),
-                *(["open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia"] if has_checkcore else []),
+                *(["open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia"] if (has_sundance or has_checkcore) else []),
             ]
             sundance_branch = (
                 '    else if s == "SundanceCheck" then\n'
                 '      emitOne cfg alignFlag s s!"{outDir}/sundancecheck_qbe.s" '
-                "(sundanceCheckModule.optInlinePolicy InlinePolicy.generic).fns\n"
+                "(checkCoreExtMod.optInlinePolicy InlinePolicy.generic).fns\n"
                 if has_sundance
                 else ""
             )

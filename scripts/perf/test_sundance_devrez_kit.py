@@ -712,9 +712,17 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
         self.assertEqual(len(doc8["suites"]), 8)
         self.assertEqual(doc8["workloads_count"], 29)
 
-        # 2) `--include-sundance-check`: 9 suites, 31 workloads, compiles all 145 C0 fns on x86_64 & aarch64!
+        # 2) `--include-sundance-check`: 9 suites, 31 workloads, compiles all 292 CheckCoreExt C0 fns on x86_64 & aarch64!
         self.assertEqual(prof.parse_suites("all", include_sundance_check=True), prof.SUITES_WITH_SUNDANCE)
         self.assertEqual(stg8.expand_build_suites(["SundanceCheck"]), ["SundanceCheck"])
+        self.assertEqual(
+            prof.SUITE_MODS[prof.SUNDANCE_CHECK_SUITE],
+            ["LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia"],
+        )
+        self.assertNotIn(
+            "LeanQbe.T.Examples.Sundance.Check.Full",
+            prof.suite_build_targets(["x86_64"], prof.SUITES_WITH_SUNDANCE),
+        )
         d9 = subprocess.run(
             [sys.executable, "-B", str(PERF_DIR / "stage_c0_8suite_static.py"),
              "--arch", "both", "--include-sundance-check", "--dry-run"],
@@ -732,8 +740,8 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
             for arch in ("x86_64", "aarch64"):
                 specs = prof._build_clang_suite_objs(ROOT, arch, ["SundanceCheck"], wdir, jobs=4)
                 rep = ac.census_files(specs["SundanceCheck"]["objs"], arch=arch)
-                self.assertIn("sundance_check_bytes", rep.functions)
-                self.assertGreaterEqual(len(rep.functions), 145)
+                self.assertIn("cpc_check_sundance_core_bytes", rep.functions)
+                self.assertGreaterEqual(len(rep.functions), 292)
 
     def test_checkcore_ext_c0_compiler_gate_292_fns_and_multilane_cutover(self) -> None:
         self.assertIn(prof.CHECKCORE_EXT_SUITE, prof.SUITE_MODS)
