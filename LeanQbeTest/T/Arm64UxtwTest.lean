@@ -107,26 +107,13 @@ def isUbfiz32Dir : Directive → Bool
   | some ([_, d2], m) => isMemUxtwDir d2 && m == maskNone
   | _ => false
 
--- Non-zero disp: `ADD_e x16, rb, w_ri, uxtw #sh` + `[x16, #disp]` or `SUB_e` + `[x16, w_ri, uxtw]`
-#guard match armLoadZextIdx i32 (.reg .X0) (.reg .X1) (.reg .X2) .s4 4 with
-  | some ([d1, _], m) => isAddUxtwDir d1 && m == maskNone
-  | _ => false
-
-#guard match armLoadZextIdx i64 (.reg .X0) (.reg .X1) (.reg .X2) .s8 4104 with
-  | some ([d1, _], m) => isAddUxtwDir d1 && m == maskNone
-  | _ => false
-
-#guard match armLoadZextIdx i32 (.reg .X0) (.reg .X1) (.reg .X2) .s8 4 with
-  | some ([d1, _], m) => isAddUxtwDir d1 && m == maskNone
-  | _ => false
-
-#guard match armLoadZextIdx i32 (.reg .X0) (.reg .X1) (.reg .X2) .s4 (-4) with
-  | some ([_, d2], m) => isMemUxtwDir d2 && m == maskNone
-  | _ => false
-
-#guard match armStoreZextIdx i64 (.imm 0#64) (.reg .X1) (.reg .X2) .s8 8 with
-  | some ([d1, _], m) => isAddUxtwDir d1 && m == maskNone
-  | _ => false
+-- Non-zero disp and mismatched scales return `none` (`armAddrIdxValid` requires `disp = 0`).
+#guard (armLoadZextIdx i32 (.reg .X0) (.reg .X1) (.reg .X2) .s4 4).isNone
+#guard (armLoadZextIdx i64 (.reg .X0) (.reg .X1) (.reg .X2) .s8 4104).isNone
+#guard (armLoadZextIdx i32 (.reg .X0) (.reg .X1) (.reg .X2) .s8 4).isNone
+#guard (armLoadZextIdx i32 (.reg .X0) (.reg .X1) (.reg .X2) .s4 (-4)).isNone
+#guard (armStoreZextIdx i64 (.imm 0#64) (.reg .X1) (.reg .X2) .s8 8).isNone
+#guard (armStoreZextIdx i32 (.gpr (.reg .X0)) (.reg .X1) (.reg .X2) .s4 (-4)).isNone
 
 -- `armLeaArithZext`: base + UXTW `#0..#4`, plus baseless `orr w` / `ubfiz` `#1..#32`
 #guard match armLeaArithZext (some (.reg .X1)) (.reg .X2) 0 0 (.reg .X0) with
@@ -167,8 +154,13 @@ private meta def renderDirs : Option (List Directive × FlagMask) → List Strin
 #guard renderDirs (armLoadZextIdx i32 (.reg .X0) (.reg .X1) (.reg .X2) .s4 0) ==
   ["ldr w0, [x1, w2, uxtw #2]"]
 
-#guard renderDirs (armLoadZextIdx i32 (.reg .X0) (.reg .X1) (.reg .X2) .s4 4) ==
-  ["add x16, x1, w2, uxtw #2", "ldr w0, [x16, #4]"]
+#guard renderDirs (armLoadZextIdx i32 (.reg .X0) (.reg .X1) (.reg .X2) .s4 4) == []
+
+#guard renderDirs (armLeaArithZext (some (.reg .X1)) (.reg .X2) 2 4 (.reg .X0)) ==
+  ["add x0, x1, w2, uxtw #2", "add x0, x0, #4"]
+
+#guard renderDirs (armLeaArithZext (some (.reg .X1)) (.reg .X2) 3 (-16) (.reg .X0)) ==
+  ["add x0, x1, w2, uxtw #3", "sub x0, x0, #16"]
 
 #guard renderDirs (armLoadSextZextIdx 8 64 (.reg .X0) (.reg .X1) (.reg .X2) .s1 0) ==
   ["ldrsb x0, [x1, w2, uxtw #0]"]
@@ -187,10 +179,10 @@ private meta def renderDirs : Option (List Directive × FlagMask) → List Strin
 theorem uxtw_load_i32_fallsTo {h : Host} {k : Nat} {c : List Directive} {clob : FlagMask}
     {v : BitVec 32} {vb : BitVec 64} {vi : BitVec 32} {s : MachineData}
     {post : MachineState → Prop}
-    (hc : armLoadZextIdx i32 (.reg .X0) (.reg .X1) (.reg .X2) .s4 4 = some (c, clob))
+    (hc : armLoadZextIdx i32 (.reg .X0) (.reg .X1) (.reg .X2) .s4 0 = some (c, clob))
     (hvb : GprHolds (armMach.getGpr s (.reg .X1)) (.bits 64) vb)
     (hvi : GprHolds (armMach.getGpr s (.reg .X2)) (.bits 32) vi)
-    (hv : loadVal (armMach.mem s) i32 (vb + (vi.setWidth 64 <<< 2) + (4 : Int64).toBitVec) =
+    (hv : loadVal (armMach.mem s) i32 (vb + (vi.setWidth 64 <<< 2) + (0 : Int64).toBitVec) =
       some v) :
     armMach.FallsTo armCondReads h k c (.reg .X0 :: armScratch) [] clob s
       (fun s' => armMach.getGpr s' (.reg .X0) = v.setWidth 64 ∧ armMach.mem s' = armMach.mem s)
@@ -214,7 +206,7 @@ theorem uxtw_loadSext_i8_fallsTo {h : Host} {k : Nat} {c : List Directive} {clob
 
 theorem uxtw_store_i32_fallsTo {h : Host} {k : Nat} {c : List Directive} {clob : FlagMask}
     {v : Val i32} {vb : BitVec 64} {vi : BitVec 32} {s : MachineData}
-    {post : MachineState → Prop} {disp : Int64} (_hdisp : disp = -4)
+    {post : MachineState → Prop} {disp : Int64} (_hdisp : disp = 0)
     (hc : armStoreZextIdx i32 (.gpr (.reg .X0)) (.reg .X1) (.reg .X2) .s4 disp = some (c, clob))
     (hv : armMach.PArgHolds s i32 (.gpr (.reg .X0)) v)
     (hvb : GprHolds (armMach.getGpr s (.reg .X1)) (.bits 64) vb)
