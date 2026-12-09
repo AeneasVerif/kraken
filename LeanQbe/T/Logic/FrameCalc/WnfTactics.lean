@@ -1968,6 +1968,26 @@ syntax (name := tacWnf) "wnf"
 @[tactic tacWnf] def evalTacWnf : Tactic := fun stx =>
   runTacWnf (parseStrictFlag stx[1]) false stx[2]
 
+/-- Internal `wnf` normalization for `wnf_omega`: converts all `BitVec` `Eq`/`Ne` to `Nat`. -/
+syntax (name := tacWnfNorm) "wnf_norm" (ppSpace Parser.Tactic.location)? : tactic
+/-- Normalize word arithmetic (default: pure hypotheses + `⊢`) and close with `omega`. -/
+syntax (name := tacWnfOmega) "wnf_omega" (ppSpace Parser.Tactic.location)? : tactic
+/-- `wnf` in `sym =>` mode: shares the ambient `Sym` hash-consing table and `Grind.Goal` E-graph. -/
+syntax (name := grindWnf) "wnf"
+  (ppSpace "(" &"strict" " := " (&"true" <|> &"false") ")")?
+  (ppSpace Parser.Tactic.location)? : grind
+/-- `wnf_norm` in `sym =>` mode: normalizes machine-word arithmetic and all `BitVec` `Eq`/`Ne`. -/
+syntax (name := grindWnfNorm) "wnf_norm" (ppSpace Parser.Tactic.location)? : grind
+/-- `wnf_omega` in `sym =>` mode: normalizes word arithmetic and closes with `omega` or `grind`. -/
+syntax (name := grindWnfOmega) "wnf_omega" (ppSpace Parser.Tactic.location)? : grind
+
+end FC.Wnf
+end
+
+meta section
+namespace FC.Wnf
+open Lean Meta Elab Tactic Lean.Elab.Tactic.Grind
+
 private def isWordConstName (n : Name) : Bool :=
   n == ``BitVec || n == ``BitVec.toNat || n == ``BitVec.ofNat || n == ``BitVec.ofInt ||
   n == ``BitVec.setWidth || n == ``BitVec.signExtend || n == ``BitVec.zeroExtend ||
@@ -1980,7 +2000,7 @@ private def isWordConstName (n : Name) : Bool :=
   n == ``HAnd.hAnd || n == ``HOr.hOr || n == ``HXor.hXor ||
   n == ``Nat.lor || n == ``Nat.xor || n == `LeanQbe.T.Val
 
-private partial def exprNeedsWnfNorm (e : Expr) : Bool :=
+public partial def exprNeedsWnfNorm (e : Expr) : Bool :=
   let e := e.consumeMData
   if e.isAppOfArity ``BitVec.toNat 2 then
     exprNeedsWnfNorm (e.getArg! 1)
@@ -1997,7 +2017,7 @@ private def exprHasWordTerm (e : Expr) : Bool :=
     | .const n _ => isWordConstName n || n.getRoot == `BitVec || n.getRoot == `Int
     | _ => false).isSome
 
-private def isWpOrJoinHyp (ty : Expr) : MetaM Bool := do
+public def isWpOrJoinHyp (ty : Expr) : MetaM Bool := do
   if !ty.isForall && !(ty.isAppOf `LeanQbe.T.wp || ty.isAppOf `LeanQbe.T.Expr.wp ||
       ty.isAppOf `LeanQbe.T.Func.wp) then
     return (← FC.spatialView? ty).isSome
@@ -2011,36 +2031,188 @@ private def isWpOrJoinHyp (ty : Expr) : MetaM Bool := do
       let xTy ← instantiateMVars (← inferType x)
       FC.isSpatialHyp xTy
 
-/-- Normalize all pure word-bearing hypotheses of `mvarId` in place (including hygienic `hc✝`
-hypotheses from `sym => fsteps_nogrp`) and append changed copies via one `assertHypotheses` call
-without mutating or reallocating existing `FVarId`s. -/
+private partial def collectExprDataFVarsGo (lctx : LocalContext) (e : Expr)
+    (seen : FVarIdSet) (out : Array FVarId) : MetaM (FVarIdSet × Array FVarId) := do
+  let e := e.consumeMData
+  if !e.hasFVar then return (seen, out)
+  match e with
+  | .fvar fid =>
+    if seen.contains fid then return (seen, out)
+    let mut s := seen.insert fid; let mut o := out.push fid
+    if let some d := lctx.find? fid then
+      if !d.type.isSort then (s, o) ← collectExprDataFVarsGo lctx d.type s o
+      if let some v := d.value? then
+        if !(← isProp d.type) then (s, o) ← collectExprDataFVarsGo lctx v s o
+    return (s, o)
+  | .app f a | .lam _ f a _ | .forallE _ f a _ =>
+    let (s, o) ← collectExprDataFVarsGo lctx f seen out; collectExprDataFVarsGo lctx a s o
+  | .letE _ t v b _ =>
+    let (s, o) ← collectExprDataFVarsGo lctx t seen out
+    let (s, o) ← collectExprDataFVarsGo lctx v s o; collectExprDataFVarsGo lctx b s o
+  | .proj _ _ b => collectExprDataFVarsGo lctx b seen out
+  | _ => return (seen, out)
+
+private def collectExprDataFVars (lctx : LocalContext) (e : Expr) : MetaM (Array FVarId) :=
+  (·.2) <$> collectExprDataFVarsGo lctx e {} #[]
+
+private def isOmegaEqTy (α : Expr) : MetaM Bool := do
+  let α := α.consumeMData
+  if α.hasLooseBVars then return false
+  let isBasic (t : Expr) := t.isConstOf ``Nat || t.isConstOf ``Int || t.isConstOf ``Bool ||
+    t.isAppOf ``Fin || t.isSort
+  if isBasic α then return true
+  if α.isAppOf ``List || α.isAppOf ``Array || α.isAppOf ``BitVec ||
+      α.isConstOf ``ByteArray || α.isConstOf ``String || (uintTypeInfo? α).isSome ||
+      α.isAppOf `LeanQbe.T.Val || α.isAppOf `Kraken.Mem || α.isAppOf `LeanQbe.T.Mem then
+    return false
+  return isBasic (← whnfR α).consumeMData
+
+private partial def isOmegaRelProp (ty : Expr) : MetaM Bool := do
+  let ty := ty.consumeMData
+  if ty.isConstOf ``False then return true
+  if ty.isAppOfArity ``And 2 || ty.isAppOfArity ``Or 2 || ty.isAppOfArity ``Iff 2 then
+    return (← isOmegaRelProp (ty.getArg! 0)) || (← isOmegaRelProp (ty.getArg! 1))
+  if let some inner := ty.not? then return ← isOmegaRelProp inner
+  if ty.isAppOfArity ``Exists 2 then
+    return ← match (ty.getArg! 1).consumeMData with
+      | .lam _ _ b _ => isOmegaRelProp b | _ => pure true
+  if let .forallE _ d b _ := ty then
+    return !b.hasLooseBVars && ((← isOmegaRelProp d) || (← isOmegaRelProp b))
+  if ty.isAppOfArity ``Eq 3 || ty.isAppOfArity ``Ne 3 then return ← isOmegaEqTy (ty.getArg! 0)
+  if ty.isAppOfArity ``LE.le 4 || ty.isAppOfArity ``LT.lt 4 || ty.isAppOfArity ``GE.ge 4 ||
+      ty.isAppOfArity ``GT.gt 4 || ty.isAppOfArity ``Dvd.dvd 4 then
+    let α := (ty.getArg! 0).consumeMData
+    return !(α.isAppOf ``BitVec || (uintTypeInfo? α).isSome)
+  return false
+
+private def closeRelFVars {α : Type} [Inhabited α] (init : FVarIdSet)
+    (cands : Array (Array FVarId × α)) : Array α × FVarIdSet := Id.run do
+  let mut rel := init; let mut taken := Array.replicate cands.size false; let mut changed := true
+  while changed do
+    changed := false
+    for i in [:cands.size] do
+      if !taken[i]! && cands[i]!.1.any rel.contains then
+        taken := taken.set! i true; rel := cands[i]!.1.foldl (·.insert ·) rel; changed := true
+  let mut out : Array α := #[]
+  for i in [:cands.size] do if taken[i]! then out := out.push cands[i]!.2
+  return (out, rel)
+
+private def neArgs? (e : Expr) : Option (List Level × Expr × Expr × Expr) :=
+  let e := e.consumeMData
+  if let .app (.app (.app (.const ``Ne lvls) α) a) b := e then some (lvls, α, a, b)
+  else e.not?.bind fun inner =>
+    if let .app (.app (.app (.const ``Eq lvls) α) a) b := inner.consumeMData then
+      some (lvls, α, a, b)
+    else none
+
+private def proveEdge2Hop? (env : IntervalEnv) (a b : Expr) (strict : Bool) : Option Expr := do
+  let toLe (x : RelEdge) :=
+    if x.delta == 0 then x.pf else mkApp3 (mkConst ``Nat.le_of_lt) x.lhs x.rhs x.pf
+  for e in env.edges do
+    if e.lhs == a && e.rhs == b then
+      if !strict then return toLe e else if e.delta == 1 then return e.pf
+  if env.edges.size > 64 then failure
+  for e1 in env.edges do
+    if e1.lhs == a then
+      for e2 in env.edges do
+        if e2.lhs == e1.rhs && e2.rhs == b && (!strict || e1.delta == 1 || e2.delta == 1) then
+          if !strict then return mkApp5 (mkConst ``Nat.le_trans) a e1.rhs b (toLe e1) (toLe e2)
+          if e1.delta == 1 then
+            return mkApp5 (mkConst ``Nat.lt_of_lt_of_le) a e1.rhs b e1.pf (toLe e2)
+          return mkApp5 (mkConst ``Nat.lt_of_le_of_lt) a e1.rhs b e1.pf e2.pf
+  failure
+
+private def proveLtTier1? (env : IntervalEnv) (a b : Expr) : MetaM (Option Expr) := do
+  if let some pf := proveEdge2Hop? env a b true then return some pf
+  let some (ha, pfa) := (← natIntervalOf env a true).hi? | return none
+  if let some mb := evalConstNat? b then
+    if ha < mb then
+      return some (mkApp5 (mkConst ``LeanQbe.T.FC.Wnf.nat_lt_of_le_of_ble)
+        a (mkNatLit ha) b pfa mkBoolTrueRefl)
+  let ib ← natIntervalOf env b true
+  if ha < ib.lo then
+    let pfLt := mkApp5 (mkConst ``LeanQbe.T.FC.Wnf.nat_lt_of_le_of_ble)
+      a (mkNatLit ha) (mkNatLit ib.lo) pfa mkBoolTrueRefl
+    return some (mkApp5 (mkConst ``Nat.lt_of_lt_of_le) a (mkNatLit ib.lo) b pfLt ib.pfLo)
+  return none
+
+private partial def provePropTier1? (getEnv : MetaM IntervalEnv) (prop : Expr)
+    (fuel : Nat := 8) : MetaM (Option Expr) := do
+  let prop := prop.consumeMData
+  if prop.hasExprMVar then return none
+  if prop.isConstOf ``True then return some (mkConst ``True.intro)
+  if let .app (.app (.app (.const ``Eq lvls) α) a) b := prop then
+    if a == b then return some (mkApp2 (mkConst ``Eq.refl lvls) α a)
+  let neProp? := neArgs? prop
+  for d in (← getLCtx) do
+    if d.isImplementationDetail || d.isAuxDecl then continue
+    let dty := (← instantiateMVars d.type).consumeMData
+    if dty == prop then return some d.toExpr
+    if let (some (lvls, α, a, b), some (_, α', b', a')) := (neProp?, neArgs? dty) then
+      if α == α' && a == a' && b == b' then
+        return some (mkApp4 (mkConst ``Ne.symm lvls) α b a d.toExpr)
+  if fuel > 0 && prop.isAppOfArity ``And 2 then
+    let p1 := prop.getArg! 0; let p2 := prop.getArg! 1
+    if let some pf1 ← provePropTier1? getEnv p1 (fuel - 1) then
+      if let some pf2 ← provePropTier1? getEnv p2 (fuel - 1) then
+        return some (mkApp4 (mkConst ``And.intro) p1 p2 pf1 pf2)
+  if let some (b, a) := natLeArgs? prop then
+    let env ← getEnv
+    if let some pf ← proveLeTier1? env b a true then return some pf
+    if let some pf := proveEdge2Hop? env b a false then return some pf
+  if let some (a, b) := natLtArgs? prop then
+    if let some pf ← proveLtTier1? (← getEnv) a b then return some pf
+  if let some (lvls, α, a, b) := neProp? then
+    if α.isConstOf ``Nat then
+      let env ← getEnv
+      if let some pf ← proveLtTier1? env a b then return some (← mkAppM ``Nat.ne_of_lt #[pf])
+      if let some pf ← proveLtTier1? env b a then
+        return some (mkApp4 (mkConst ``Ne.symm lvls) α b a (← mkAppM ``Nat.ne_of_lt #[pf]))
+  return none
+
+/-- Close `mvarId` via Tier-1 (`rfl`, `assumption`, or interval proof) before `Omega.omega`. -/
+public def tryCloseGoalTier1 (mvarId : MVarId) : MetaM Bool := mvarId.withContext do
+  let prop ← instantiateMVars (← mvarId.getType)
+  let envRef ← IO.mkRef (none : Option IntervalEnv)
+  let getEnv : MetaM IntervalEnv := do
+    if let some env ← envRef.get then return env
+    let env ← buildIntervalEnv; envRef.set (some env); return env
+  if let some pf ← provePropTier1? getEnv prop then mvarId.assign pf; return true
+  return !prop.hasExprMVar && (← mvarId.assumptionCore)
+
 private def wnfOmegaAssertPureHyps (mvarId : MVarId)
-    (tier2For : MVarId → Expr → Sym.SymM (Option Expr)) : Sym.SymM (Option MVarId) :=
-  mvarId.withContext do
-    let lctx ← getLCtx
-    let env ← buildIntervalEnv
-    let tier2 := tier2For mvarId
-    let mut newHyps : Array Hypothesis := #[]
-    let mut idx : Nat := 0
-    for d in lctx do
-      if d.isImplementationDetail || d.isAuxDecl then continue
-      if !exprNeedsWnfNorm d.type then continue
-      let ty ← instantiateMVars d.type
-      if !(← isProp ty) then continue
-      if ← FC.isSpatialHyp ty then continue
-      if ← isWpOrJoinHyp ty then continue
-      let (ty', pf?, _) ← wnfExprSym ty env tier2 true
-      if let some hEq := pf? then
-        newHyps := newHyps.push {
-          userName := Name.mkSimple s!"_wnf_h{idx}"
-          type := ty'
-          value := mkApp4 (mkConst ``Eq.mp [Level.zero]) ty ty' hEq d.toExpr
-        }
-        idx := idx + 1
-    if newHyps.isEmpty then
-      return none
-    let (_, mvarId') ← mvarId.assertHypotheses newHyps
-    return some mvarId'
+    (tier2For : MVarId → Expr → Sym.SymM (Option Expr))
+    (onlyRel : Bool := false) : Sym.SymM (Option MVarId) := mvarId.withContext do
+  let lctx ← getLCtx
+  let mut pureDecls : Array (Expr × Expr × Array FVarId) := #[]
+  let mut relCands : Array (Array FVarId × Unit) := #[]
+  for d in lctx do
+    if d.isImplementationDetail || d.isAuxDecl then continue
+    let ty ← instantiateMVars d.type
+    if !(← isProp ty) then continue
+    let needsNorm := exprNeedsWnfNorm ty
+    let isRel ← if onlyRel && !needsNorm then isOmegaRelProp ty else pure false
+    if (!needsNorm && !isRel) || (← FC.isSpatialHyp ty) || (← isWpOrJoinHyp ty) then continue
+    let fvs ← if onlyRel then collectExprDataFVars lctx ty else pure #[]
+    if onlyRel then relCands := relCands.push (fvs, ())
+    if needsNorm then pureDecls := pureDecls.push (d.toExpr, ty, fvs)
+  if pureDecls.isEmpty then return none
+  let relFVars? ← if onlyRel then
+      let init ← collectExprDataFVars lctx (← instantiateMVars (← mvarId.getType))
+      let seed : FVarIdSet := init.foldl (·.insert ·) {}
+      pure (if init.isEmpty then none else some (closeRelFVars seed relCands).2)
+    else pure none
+  let env ← buildIntervalEnv; let tier2 := tier2For mvarId
+  let mut newHyps : Array Hypothesis := #[]; let mut idx : Nat := 0
+  for (hExpr, ty, fvs) in pureDecls do
+    if let some rel := relFVars? then if !fvs.isEmpty && !fvs.any rel.contains then continue
+    if let (ty', some hEq, _) ← wnfExprSym ty env tier2 true then
+      newHyps := newHyps.push {
+        userName := Name.mkSimple s!"_wnf_h{idx}", type := ty'
+        value := mkApp4 (mkConst ``Eq.mp [Level.zero]) ty ty' hEq hExpr }
+      idx := idx + 1
+  if newHyps.isEmpty then return none
+  return some (← mvarId.assertHypotheses newHyps).2
 
 private partial def visitOmegaExpr (seenRef : IO.Ref ExprSet) (extraRef : IO.Ref (List Expr))
     (visitRef : IO.Ref ExprSet) (e : Expr) : MetaM Unit := do
@@ -2049,231 +2221,175 @@ private partial def visitOmegaExpr (seenRef : IO.Ref ExprSet) (extraRef : IO.Ref
   visitRef.modify (·.insert e)
   if !e.hasLooseBVars then
     let seen ← seenRef.get
-    if e.isAppOfArity ``BitVec.toNat 2 then
-      if !seen.contains e then
-        seenRef.set (seen.insert e)
-        extraRef.modify (mkApp2 (mkConst ``BitVec.isLt) (e.getArg! 0) (e.getArg! 1) :: ·)
-    else if e.isAppOfArity ``UInt8.toNat 1 then
-      if !seen.contains e then
-        seenRef.set (seen.insert e)
-        extraRef.modify (mkApp (mkConst ``UInt8.toNat_lt) e.appArg! :: ·)
-    else if e.isAppOfArity ``UInt16.toNat 1 then
-      if !seen.contains e then
-        seenRef.set (seen.insert e)
-        extraRef.modify (mkApp (mkConst ``UInt16.toNat_lt) e.appArg! :: ·)
-    else if e.isAppOfArity ``UInt32.toNat 1 then
-      if !seen.contains e then
-        seenRef.set (seen.insert e)
-        extraRef.modify (mkApp (mkConst ``UInt32.toNat_lt) e.appArg! :: ·)
-    else if e.isAppOfArity ``UInt64.toNat 1 then
-      if !seen.contains e then
-        seenRef.set (seen.insert e)
-        extraRef.modify (mkApp (mkConst ``UInt64.toNat_lt) e.appArg! :: ·)
-    else if let some (a, b) := natXorArgs? e then
-      if evalConstNat? b == some 1 && !seen.contains e then
-        seenRef.set (seen.insert e)
-        extraRef.modify (mkApp (mkConst ``LeanQbe.T.FC.Wnf.nat_xor_one_cases) a :: ·)
+    if !seen.contains e then
+      let mkU (thm : Name) := some (mkApp (mkConst thm) e.appArg!)
+      let pf? : Option Expr :=
+        if e.isAppOfArity ``BitVec.toNat 2 then
+          some (mkApp2 (mkConst ``BitVec.isLt) (e.getArg! 0) (e.getArg! 1))
+        else if e.isAppOfArity ``UInt8.toNat 1 then mkU ``UInt8.toNat_lt
+        else if e.isAppOfArity ``UInt16.toNat 1 then mkU ``UInt16.toNat_lt
+        else if e.isAppOfArity ``UInt32.toNat 1 then mkU ``UInt32.toNat_lt
+        else if e.isAppOfArity ``UInt64.toNat 1 then mkU ``UInt64.toNat_lt
+        else (natXorArgs? e).bind fun (a, b) =>
+          if evalConstNat? b == some 1 then
+            some (mkApp (mkConst ``LeanQbe.T.FC.Wnf.nat_xor_one_cases) a)
+          else none
+      if let some pf := pf? then seenRef.set (seen.insert e); extraRef.modify (pf :: ·)
   match e with
   | .app f a =>
-    visitOmegaExpr seenRef extraRef visitRef f
-    visitOmegaExpr seenRef extraRef visitRef a
+    visitOmegaExpr seenRef extraRef visitRef f; visitOmegaExpr seenRef extraRef visitRef a
   | .lam _ d b _ | .forallE _ d b _ =>
-    visitOmegaExpr seenRef extraRef visitRef d
-    visitOmegaExpr seenRef extraRef visitRef b
+    visitOmegaExpr seenRef extraRef visitRef d; visitOmegaExpr seenRef extraRef visitRef b
   | .letE _ t v b _ =>
     visitOmegaExpr seenRef extraRef visitRef t
-    visitOmegaExpr seenRef extraRef visitRef v
-    visitOmegaExpr seenRef extraRef visitRef b
-  | .proj _ _ b | .mdata _ b =>
-    visitOmegaExpr seenRef extraRef visitRef b
+    visitOmegaExpr seenRef extraRef visitRef v; visitOmegaExpr seenRef extraRef visitRef b
+  | .proj _ _ b | .mdata _ b => visitOmegaExpr seenRef extraRef visitRef b
   | _ => pure ()
 
 private def collectOmegaBoundFacts (propTypes : Array Expr) : MetaM (List Expr) := do
-  let seenRef ← IO.mkRef ({} : ExprSet)
-  let extraRef ← IO.mkRef ([] : List Expr)
+  let seenRef ← IO.mkRef ({} : ExprSet); let extraRef ← IO.mkRef ([] : List Expr)
   let visitRef ← IO.mkRef ({} : ExprSet)
-  for ty in propTypes do
-    if exprHasWordTerm ty then
-      visitOmegaExpr seenRef extraRef visitRef ty
+  for ty in propTypes do if exprHasWordTerm ty then visitOmegaExpr seenRef extraRef visitRef ty
   extraRef.get
 
-private def runOmegaWithBounds (mvarId : MVarId) : MetaM Unit := do
+/-- Close `mvarId` via Tier-1 fast-path, then FVar-relevance-filtered `Omega.omega`, with
+full non-spatial `boundFacts ++ facts` fallback. -/
+public def runOmegaWithBounds (mvarId : MVarId) : MetaM Unit := do
+  if ← tryCloseGoalTier1 mvarId then return
+  let (origLCtx, origTarget, initArr) ← mvarId.withContext do
+    let lctx ← getLCtx; let tgt ← instantiateMVars (← mvarId.getType)
+    pure (lctx, tgt, ← collectExprDataFVars lctx tgt)
   let some g ← mvarId.falseOrByContra | return
   g.withContext do
-    let mut facts : List Expr := []
-    let mut propTypes : Array Expr := #[]
-    for d in (← getLCtx) do
+    let lctx ← getLCtx
+    let mut allFacts : List Expr := []; let mut allPropTypes : Array Expr := #[origTarget]
+    let mut goalFacts : Array (Expr × Expr) := #[]
+    let mut candHyps : Array (Array FVarId × (Expr × Expr)) := #[]
+    let mut relSeed : FVarIdSet := initArr.foldl (·.insert ·) {}
+    for d in lctx do
       if d.isImplementationDetail || d.isAuxDecl then continue
       let ty ← instantiateMVars d.type
-      if ← isProp ty then
+      if !(← isProp ty) then continue
+      let isGoalHyp := !origLCtx.contains d.fvarId
+      if !isGoalHyp then
         let fn := ty.getAppFn
-        let maybeSpatial :=
-          ty.isApp && !fn.isConstOf ``LT.lt && !fn.isConstOf ``LE.le &&
-          !fn.isConstOf ``GT.gt && !fn.isConstOf ``GE.ge &&
-          !fn.isConstOf ``Ne && !fn.isConstOf ``Eq
+        let maybeSpatial := ty.isApp && !fn.isConstOf ``LT.lt && !fn.isConstOf ``LE.le &&
+          !fn.isConstOf ``GT.gt && !fn.isConstOf ``GE.ge && !fn.isConstOf ``Ne && !fn.isConstOf ``Eq
         if maybeSpatial && (← FC.isSpatialHyp ty) then continue
-        facts := d.toExpr :: facts
-        propTypes := propTypes.push ty
-    let boundFacts ← collectOmegaBoundFacts propTypes
-    Elab.Tactic.Omega.omega (boundFacts ++ facts) g
+      allFacts := d.toExpr :: allFacts; allPropTypes := allPropTypes.push ty
+      if isGoalHyp then
+        let fvs ← collectExprDataFVars lctx ty
+        relSeed := fvs.foldl (·.insert ·) relSeed; goalFacts := goalFacts.push (d.toExpr, ty)
+      else if !(← isWpOrJoinHyp ty) && (← isOmegaRelProp ty) then
+        let fvs ← collectExprDataFVars lctx ty
+        if fvs.isEmpty then goalFacts := goalFacts.push (d.toExpr, ty)
+        else candHyps := candHyps.push (fvs, (d.toExpr, ty))
+    if !relSeed.isEmpty then
+      let (relPicked, _) := closeRelFVars relSeed candHyps
+      if goalFacts.size + relPicked.size < allFacts.length then
+        let mut relFacts : List Expr := []; let mut relPropTypes : Array Expr := #[origTarget]
+        for (e, ty) in goalFacts ++ relPicked do
+          relFacts := e :: relFacts; relPropTypes := relPropTypes.push ty
+        let saved ← saveState
+        try
+          Elab.Tactic.Omega.omega ((← collectOmegaBoundFacts relPropTypes) ++ relFacts) g; return
+        catch _ => saved.restore
+    Elab.Tactic.Omega.omega ((← collectOmegaBoundFacts allPropTypes) ++ allFacts) g
 
 private def runOmegaFastThenBounds (mvarId : MVarId) : TacticM Unit := do
-  let tail := (← getGoals).tail
-  setGoals [mvarId]
-  let saved ← saveState
+  let tail := (← getGoals).tail; setGoals [mvarId]; let saved ← saveState
   try
-    Elab.Tactic.Omega.evalOmega (← `(tactic| omega))
+    runOmegaWithBounds mvarId
+    unless ← mvarId.isAssigned do Elab.Tactic.Omega.evalOmega (← `(tactic| omega))
+    setGoals tail
   catch firstErr =>
     restoreState saved
-    try
-      runOmegaWithBounds mvarId
-    catch _ =>
-      restoreState saved
-      throw firstErr
-  setGoals tail
+    try Elab.Tactic.Omega.evalOmega (← `(tactic| omega)); setGoals tail
+    catch _ => restoreState saved; throw firstErr
 
-private def runGrindWnfCore (strict atomEqs : Bool) (loc : Location) :
-    Elab.Tactic.Grind.GrindTacticM Unit := do
-  let goal ← Elab.Tactic.Grind.getMainGoal
-  let goal ← Elab.Tactic.Grind.liftGrindM goal.internalizeAll
+private def runGrindWnfCore (strict atomEqs : Bool) (loc : Location) : GrindTacticM Unit := do
+  let goal ← Elab.Tactic.Grind.liftGrindM (← Elab.Tactic.Grind.getMainGoal).internalizeAll
   let mvarId' ← Elab.Tactic.Grind.liftGrindM do
-    let tier2For ← mkGrindTier2Factory (some goal)
-    wnfAtLocationSym goal.mvarId loc strict tier2For atomEqs
-  let hypsTouched := match loc with
-    | .targets hyps _ => !hyps.isEmpty
-    | .wildcard => true
-  let goal' ←
-    if mvarId' == goal.mvarId then
-      pure goal
+    wnfAtLocationSym goal.mvarId loc strict (← mkGrindTier2Factory (some goal)) atomEqs
+  let hypsTouched := match loc with | .targets hyps _ => !hyps.isEmpty | .wildcard => true
+  let goal' ← if mvarId' == goal.mvarId then pure goal
     else if hypsTouched then
-      Elab.Tactic.Grind.liftGrindM do
-        let g ← Meta.Grind.mkGoal mvarId'
-        g.internalizeAll
-    else
-      pure { goal with mvarId := mvarId' }
+      Elab.Tactic.Grind.liftGrindM do (← Meta.Grind.mkGoal mvarId').internalizeAll
+    else pure { goal with mvarId := mvarId' }
   Elab.Tactic.Grind.replaceMainGoal [goal']
 
-/-- Internal `wnf` normalization for `wnf_omega`: converts all `BitVec` `Eq`/`Ne` to `Nat`. -/
-syntax (name := tacWnfNorm) "wnf_norm" (ppSpace Parser.Tactic.location)? : tactic
+@[tactic tacWnfNorm] public def evalTacWnfNorm : Tactic := fun stx => runTacWnf false true stx[1]
 
-@[tactic tacWnfNorm] def evalTacWnfNorm : Tactic := fun stx =>
-  runTacWnf false true stx[1]
-
-/-- Normalize word arithmetic at the given location (default: pure hypotheses and target `⊢`),
-then close with `omega` seeded with `BitVec.isLt` / `UInt*.toNat_lt` bounds. -/
-syntax (name := tacWnfOmega) "wnf_omega" (ppSpace Parser.Tactic.location)? : tactic
-
-@[tactic tacWnfOmega] def evalTacWnfOmega : Tactic := fun stx => do
+@[tactic tacWnfOmega] public def evalTacWnfOmega : Tactic := fun stx => do
   let mvarId ← getMainGoal
+  let runSym {α : Type} (k : (MVarId → Expr → Sym.SymM (Option Expr)) → Meta.Grind.GrindM α) :
+      TacticM α := do
+    let params ← Meta.Grind.mkDefaultParams (wnfGrindConfig {})
+    Meta.Grind.GrindM.run (params := params) do k (← mkGrindTier2Factory none)
   if !stx[1].isNone then
     let loc := expandOptLocation stx[1]
-    let params ← Meta.Grind.mkDefaultParams (wnfGrindConfig {})
-    let mvarId' ← Meta.Grind.GrindM.run (params := params) do
-      wnfAtLocationSym mvarId loc false (← mkGrindTier2Factory none) true
-    runOmegaFastThenBounds mvarId'
-    return
-  let targetTy ← instantiateMVars (← mvarId.getType)
-  let mvarId1 ← if exprNeedsWnfNorm targetTy then
-      let params ← Meta.Grind.mkDefaultParams (wnfGrindConfig {})
-      Meta.Grind.GrindM.run (params := params) do
-        wnfAtLocationSym mvarId (.targets #[] true) false (← mkGrindTier2Factory none) true
+    return ← runOmegaFastThenBounds (← runSym fun t2 => wnfAtLocationSym mvarId loc false t2 true)
+  let needsNorm := exprNeedsWnfNorm (← instantiateMVars (← mvarId.getType))
+  if !needsNorm then if ← tryCloseGoalTier1 mvarId then replaceMainGoal []; return
+  let mvarId1 ← if needsNorm then
+      runSym fun t2 => wnfAtLocationSym mvarId (.targets #[] true) false t2 true
     else pure mvarId
   let saved ← saveState
-  try
-    runOmegaFastThenBounds mvarId1
+  try runOmegaFastThenBounds mvarId1
   catch firstErr =>
-    restoreState saved
-    let params ← Meta.Grind.mkDefaultParams (wnfGrindConfig {})
-    let some mvarId2 ← Meta.Grind.GrindM.run (params := params) do
-        wnfOmegaAssertPureHyps mvarId1 (← mkGrindTier2Factory none)
-      | throw firstErr
-    runOmegaFastThenBounds mvarId2
+    restoreState saved; let savedRel ← saveState
+    if let some mRel ← runSym fun t2 => wnfOmegaAssertPureHyps mvarId1 t2 true then
+      try runOmegaFastThenBounds mRel; return catch _ => restoreState savedRel
+    let some m2 ← runSym fun t2 => wnfOmegaAssertPureHyps mvarId1 t2 false | throw firstErr
+    runOmegaFastThenBounds m2
 
-/-- `wnf` in `sym =>` mode: shares the ambient `Sym` hash-consing table and `Grind.Goal` E-graph. -/
-syntax (name := grindWnf) "wnf"
-  (ppSpace "(" &"strict" " := " (&"true" <|> &"false") ")")?
-  (ppSpace Parser.Tactic.location)? : grind
-
-@[grind_tactic grindWnf] def evalGrindWnf : Elab.Tactic.Grind.GrindTactic := fun stx =>
+@[grind_tactic grindWnf] public def evalGrindWnf : GrindTactic := fun stx =>
   runGrindWnfCore (parseStrictFlag stx[1]) false (expandOptLocation stx[2])
 
-/-- `wnf_norm` in `sym =>` mode: normalizes machine-word arithmetic and all `BitVec` `Eq`/`Ne`. -/
-syntax (name := grindWnfNorm) "wnf_norm" (ppSpace Parser.Tactic.location)? : grind
-
-@[grind_tactic grindWnfNorm] def evalGrindWnfNorm : Elab.Tactic.Grind.GrindTactic := fun stx =>
+@[grind_tactic grindWnfNorm] public def evalGrindWnfNorm : GrindTactic := fun stx =>
   runGrindWnfCore false true (expandOptLocation stx[1])
 
-/-- `wnf_omega` in `sym =>` mode: normalizes word arithmetic (default: pure hypotheses + `⊢`)
-in the ambient `Sym` session and closes the goal with `omega` (`BitVec.isLt` bounds seeded) or
-`grind` E-graph linear arithmetic. -/
-syntax (name := grindWnfOmega) "wnf_omega" (ppSpace Parser.Tactic.location)? : grind
-
-@[grind_tactic grindWnfOmega] def evalGrindWnfOmega : Elab.Tactic.Grind.GrindTactic := fun stx => do
+@[grind_tactic grindWnfOmega] public def evalGrindWnfOmega : GrindTactic := fun stx => do
+  let liftG {α : Type} := @Elab.Tactic.Grind.liftGrindM α
   let goal ← Elab.Tactic.Grind.getMainGoal
-  let goal ← Elab.Tactic.Grind.liftGrindM goal.internalizeAll
-  let runAt (g : Meta.Grind.Goal) (loc : Location) :
-      Elab.Tactic.Grind.GrindTacticM MVarId :=
-    Elab.Tactic.Grind.liftGrindM do
-      let tier2For ← mkGrindTier2Factory (some g)
-      wnfAtLocationSym g.mvarId loc false tier2For true
-  let trySolve (g : Meta.Grind.Goal) (loc : Location) :
-      Elab.Tactic.Grind.GrindTacticM Bool := do
-    let mvarId' ← runAt g loc
-    try
-      Elab.Tactic.Grind.liftGrindM (runOmegaWithBounds mvarId')
-      Elab.Tactic.Grind.replaceMainGoal []
-      return true
-    catch _ =>
+  if stx[1].isNone && !exprNeedsWnfNorm (← instantiateMVars (← goal.mvarId.getType)) then
+    if ← liftG (tryCloseGoalTier1 goal.mvarId) then Elab.Tactic.Grind.replaceMainGoal []; return
+  let goal ← liftG goal.internalizeAll
+  let runAt (g : Meta.Grind.Goal) (loc : Location) : GrindTacticM MVarId :=
+    liftG do wnfAtLocationSym g.mvarId loc false (← mkGrindTier2Factory (some g)) true
+  let closeOmega (mid : MVarId) : GrindTacticM Unit := do
+    liftG (runOmegaWithBounds mid); Elab.Tactic.Grind.replaceMainGoal []
+  let solveGrind (g : Meta.Grind.Goal) : GrindTacticM Bool := do
+    if (← liftG (Meta.Grind.solve g)).isNone then
+      Elab.Tactic.Grind.replaceMainGoal []; return true
+    return false
+  if !stx[1].isNone then
+    let loc := expandOptLocation stx[1]; let mvarId' ← runAt goal loc
+    try closeOmega mvarId'
+    catch firstErr =>
       let saved ← saveState
-      let leftover? ← Elab.Tactic.Grind.liftGrindM do
-        let g' ← if mvarId' == g.mvarId then pure g else do
+      let g' ← liftG do
+        if mvarId' == goal.mvarId then pure goal else
           let hypsTouched := match loc with | .targets hs _ => !hs.isEmpty | .wildcard => true
           if hypsTouched then (← Meta.Grind.mkGoal mvarId').internalizeAll
-          else pure { g with mvarId := mvarId' }
-        Meta.Grind.solve g'
-      if leftover?.isNone then
-        Elab.Tactic.Grind.replaceMainGoal []
-        return true
-      restoreState saved
-      return false
-  if !stx[1].isNone then
-    let loc := expandOptLocation stx[1]
-    if ← trySolve goal loc then return
-    let mvarId' ← runAt goal loc
-    Elab.Tactic.Grind.liftGrindM (runOmegaWithBounds mvarId')
+          else pure { goal with mvarId := mvarId' }
+      unless ← solveGrind g' do restoreState saved; throw firstErr
     return
   let mvarId1 ← runAt goal (.targets #[] true)
-  let g1 := { goal with mvarId := mvarId1 }
-  let saved ← saveState
-  try
-    Elab.Tactic.Grind.liftGrindM (runOmegaWithBounds mvarId1)
-    Elab.Tactic.Grind.replaceMainGoal []
+  let g1 := { goal with mvarId := mvarId1 }; let saved ← saveState
+  let assertPure (rel : Bool) : GrindTacticM (Option MVarId) :=
+    liftG do wnfOmegaAssertPureHyps mvarId1 (← mkGrindTier2Factory (some g1)) rel
+  try closeOmega mvarId1
   catch firstErr =>
-    restoreState saved
-    let mvarId2? ← Elab.Tactic.Grind.liftGrindM do
-      let tier2For ← mkGrindTier2Factory (some g1)
-      wnfOmegaAssertPureHyps mvarId1 tier2For
-    if let some mvarId2 := mvarId2? then
-      try
-        Elab.Tactic.Grind.liftGrindM (runOmegaWithBounds mvarId2)
-        Elab.Tactic.Grind.replaceMainGoal []
-        return
+    restoreState saved; let savedRel ← saveState
+    if let some mRel ← assertPure true then
+      try closeOmega mRel; return catch _ => restoreState savedRel
+    if let some m2 ← assertPure false then
+      try closeOmega m2
       catch _ =>
-        let leftover? ← Elab.Tactic.Grind.liftGrindM do
-          let g2 ← (← Meta.Grind.mkGoal mvarId2).internalizeAll
-          Meta.Grind.solve g2
-        if leftover?.isNone then
-          Elab.Tactic.Grind.replaceMainGoal []
-          return
-        restoreState saved
-        throw firstErr
-    else
-      let leftover? ← Elab.Tactic.Grind.liftGrindM (Meta.Grind.solve g1)
-      if leftover?.isNone then
-        Elab.Tactic.Grind.replaceMainGoal []
-      else
-        restoreState saved
-        throw firstErr
+        let g2 ← liftG do (← Meta.Grind.mkGoal m2).internalizeAll
+        unless ← solveGrind g2 do restoreState saved; throw firstErr
+    else unless ← solveGrind g1 do restoreState saved; throw firstErr
 
 end FC.Wnf
 
