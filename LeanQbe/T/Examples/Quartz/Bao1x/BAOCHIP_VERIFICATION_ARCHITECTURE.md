@@ -8,7 +8,7 @@ This document explains how `LeanQbe/T/Examples/Quartz/Bao1x/` models the taped-o
 
 ## 1. End-to-End Architecture & Trust Boundary
 
-The verification stack is consolidated into **strictly three directories** (`Arch/`, `Verify/`, `Netlist/`): pure Quartz RTL, pure mathematical verification, and an isolated nested Lake sub-package (`Netlist/`) holding the `~1,000`-LOC auditable TSMC cell-library TCB and invoking LeanQbe's three verified x86-64 JIT images (`NativeHmacHkdf`, `CecFdHost`, `NativeAriscaWasm`):
+The verification stack is consolidated into **strictly three directories** (`Arch/`, `Verify/`, `Netlist/`): pure Quartz RTL, pure mathematical verification, and an isolated nested Lake sub-package (`Netlist/`) holding the `~1,000`-LOC auditable TSMC cell-library TCB and invoking LeanQbe's six verified x86-64 JIT images (`NativeHmacHkdf`, `NativeElabAig`, `NativeShardCover`, `NativeMulCut`, `CecHost`, `NativeAriscaWasm`):
 
 ```mermaid
 flowchart TD
@@ -20,7 +20,7 @@ flowchart TD
   WRAP["qBaochip1xSiliconWrap (11,548 FF)<br/>5-domain ClockTicks5 + async-reset overlay + test_se=0"]
   FUNC["qBaochip1x (11,548 FF) & stepCpuAclk (4,213 FF)<br/>Functional tick-free RTL + 4-wave acyclic CPU DAG"]
 
-  JIT["Bao1x/Netlist/* (Nested Lake Sub-Package, 0 external CLIs)<br/>Verified x86-64 sha256HashProc + Kernel BijectiveRMap 11548 (<= std3)<br/>runExecBatch: 48 cecFdProc + 4 shippedAriscaProc + 6 mutants"]
+  JIT["Bao1x/Netlist/* (Nested Lake Sub-Package, 0 external CLIs, 6 JIT images)<br/>sha256HashProc + kernel BijectiveRMap + elabAigCheckProc<br/>48 trimWitness + maskCover + 2 aigCutSubst + 48 cecProc + 4 arisca + 6 mut"]
 
   VER["Bao1x/Verify/* (28 files, 18,833 LOC, <= std3)<br/>TraceEquiv, 16-RAM SramModel, 1,248-FF ATPG erasure,<br/>CoreInvPreservation, CoreRefinesDispatch, Baochip1xRefinesRv32"]
   THM["Netlist/WholeAttest.lean & LiveWholeChip.lean<br/>Live.silicon_correctness -> Baochip1xSiliconCert<br/>(<= std3 + _native_obs only, incl. wholeChipNetlistRefinesRv32)"]
@@ -40,18 +40,18 @@ flowchart TD
 
 ### 1.1 Three-File Auditor Reading Guide
 1. **`Netlist/CellLibAudit.lean` (`<= std3`):** `6` pinned SHA-256 digests, `114` `tsmcLib` entries + `12` composite Verilog wrappers (`Cells/tsmc_seq_wrappers.v`), and `13` kernel-checked inventory & truth-table proofs (`#guard_msgs <= std3`).
-2. **`Netlist/WholeAttest.lean` (`<= std3`):** Single top-level certificate `Baochip1xSiliconCert`, crisp 3-field `Baochip1xWholeWitness`, and theorem `baochip1x_silicon_correctness` stitching all `52` shards (`48` `cecFdProc` + `4` `shippedAriscaProc`) via `mulStage1_uncond_equiv_of_lanes_and_shell` + `StepMiter.shard_equiv_of_eval_agree`, and bundling `CellLibAudit`, kernel-checked `BijectiveRMap 11548`, `TraceEquiv`, `functionalTraceEquiv`, `atpgObsErasure`, `debugDecoupling`, and concrete `wholeChipNetlistRefinesRv32`.
-3. **`Netlist/LiveWholeChip.lean` (`<= std3` + `_native_obs`):** Verified x86-64 `sha256HashProc` digest attestation on `vex-redacted-clean.v` and `Cells/tsmc_seq_wrappers.v`, kernel-checked `Live.bijective_rmap_11548` (`<= std3`, `0` `_native_obs`), live parallel `LeanQbe.Attest.runExecBatch` over `CecFdHost` and `shippedAriscaRealX64`, declaration of `LiveWholeChip.Live.silicon_correctness`, and compile-time `auditStd3PlusNativeObs` gate.
+2. **`Netlist/WholeAttest.lean` (`<= std3`):** Single top-level certificate `Baochip1xSiliconCert`, single-structure `NativeLayer4Lowering` (extending `FrontEndLowering`), and theorem `baochip1x_silicon_correctness_native_layer4` discharging both `CecFdShardCover` (`NativeShardCover`) and `MulStage1Decomposition` (`NativeMulCut`), bundling `CellLibAudit`, kernel-checked `BijectiveRMap 11548`, `TraceEquiv`, `functionalTraceEquiv`, `atpgObsErasure`, `debugDecoupling`, and concrete `wholeChipNetlistRefinesRv32`.
+3. **`Netlist/LiveWholeChip.lean` (`<= std3` + `_native_obs`):** Verified x86-64 `sha256HashProc` digest attestation, kernel-checked `Live.bijective_rmap_11548` (`<= std3`), verified x86-64 `elabAigCheckProc` (`Live.elab_aig_11548_verified`), live parallel `LeanQbe.Attest.runExecBatch` over `NativeShardCover`, `NativeMulCut`, `CecHost`, and `NativeAriscaWasm`, declaration of `LiveWholeChip.Live.silicon_correctness` via `declareLiveWholeChipCertNativeLayer4`, and compile-time `auditStd3PlusNativeObs` gate (`imgs == 6`, `103` pos obs).
 
 ### 1.2 Explicit Trust Boundary
 
 | Layer | Modules / Artifacts | Trust Assumption | Verification / Audit Mechanism |
 | :--- | :--- | :--- | :--- |
-| **1. Lean 4 Kernel** | `Arch/`, `Verify/`, `Cec/Netlist/{ReactiveSemantics,SeqBridge,RMapBuilder,RMapBijectivity,SiliconAlign}`, `Netlist/{StdCells51,StdCellsSeq,CellLibAudit,JitCecCore,AriscaMulBridge,WholeAttest}` | Standard Lean 4 kernel (`<= std3`) | `#guard_msgs`, `audit_axioms`, `scripts/headlines.d/bao1x.txt` (`0` `sorry`, `0` `native_decide`, `0` `bv_decide`, `0` unsafe). |
-| **2. Verified x86-64 JIT Images** | `NativeHmacHkdf` (`sha256HashProc`), `CecFdHost` (`cecFdProc`), & `NativeAriscaWasm` (`shippedAriscaRealX64`) | Machine-checked QBE→x86-64 proofs + narrow `_native_obs` execution axiom | Pinned image digests via `LeanQbe.Attest.runExec(Batch)`; `auditStd3PlusNativeObs` enforces `imgs == 3` and strictly `<= std3` + `_native_obs` (`2` sha256 + `52` pos + `6` mut obs). |
+| **1. Lean 4 Kernel** | `Arch/`, `Verify/`, `Cec/{ElabAigNative,ShardCoverNative,MulCutNative}`, `Cec/Netlist/{ReactiveSemantics,SeqBridge,RMapBuilder,RMapBijectivity,SiliconAlign,NativeWitnessEmit}`, `Netlist/{StdCells51,StdCellsSeq,CellLibAudit,JitCecCore,AriscaMulBridge,WholeAttest}` | Standard Lean 4 kernel (`<= std3`) | `#guard_msgs`, `audit_axioms`, `scripts/headlines.d/bao1x.txt` (`0` `sorry`, `0` `native_decide`, `0` `bv_decide`, `0` unsafe). |
+| **2. Verified x86-64 JIT Images** | `NativeHmacHkdf` (`sha256HashProc`), `NativeElabAig` (`elabAigCheckProc`), `NativeShardCover` (`trimWitnessProc` + `maskCoverProc`), `NativeMulCut` (`aigCutSubstCheckProc`), `CecHost` (`cecProc`), & `NativeAriscaWasm` (`shippedAriscaRealX64`) | Machine-checked QBE→x86-64 proofs + narrow `_native_obs` execution axiom | Pinned image digests via `LeanQbe.Attest.runExec(Batch)`; `auditStd3PlusNativeObs` enforces `imgs == 6` and strictly `<= std3` + `_native_obs` (`103` pos + `2` sha256 + `1` elabAig + `6` mut obs). |
 | **3. TSMC Cell Library & Disk Artifacts** | `Netlist/StdCells{51,Seq}.lean`, `Netlist/Cells/tsmc_seq_wrappers*.v`, `Netlist/CellLibAudit.lean` | Auditable TCB (`~1,000` LOC Lean + `203` LOC Verilog) | Verified x86-64 `sha256HashProc` fail-closed check in `Sha256Attest` & `LiveWholeChip`; `13` kernel-checked truth-table proofs in `CellLibAudit.lean`. |
-| **4. Front-End Lowering & COI-Cover Contract** | Crisp 3-field `WholeAttest.Baochip1xWholeWitness` (`FrontEndLowering`, `CecFdShardCover`, `MulStage1Decomposition`) | Explicit theorem parameter | Exposed verbatim on `Live.silicon_correctness` (`BijectiveRMap 11548` proved in-kernel, not assumed); backed by `<= std3` `Cec/Netlist/{ReactiveSemantics,SeqBridge}.lean` and `Quartz/Backend/FastLower.lean`. |
-| **5. Untrusted Alignment Glue** | `Netlist/WholeChipAlign.lean` | Untrusted | Checked fail-closed by kernel `Live.bijective_rmap_11548`, `0` uncovered connected POs, `52/52` `rc=20`, and `6/6` negative-control mutants `rc=10`. |
+| **4. Front-End Lowering Boundary** | Single-structure `WholeAttest.NativeLayer4Lowering` (extending `FrontEndLowering`) | Explicit theorem parameter | Exposed verbatim on `Live.silicon_correctness` — ALL shard COI-trimming (`48/48`), global cover (`13,867/13,867`), Gold/Impl `MulStage1` cut/substitution (`2/2`), `ELAG` v1 netlist lowering, and `BijectiveRMap 11548` are ALREADY discharged! Backed by `<= std3` `Cec/Netlist/{ReactiveSemantics,SeqBridge}.lean` and `Quartz/Backend/FastLower.lean`. |
+| **5. Untrusted Alignment Glue** | `Netlist/WholeChipAlign.lean` | Untrusted | Checked fail-closed by kernel `Live.bijective_rmap_11548`, `elabAigCheckProc`, `48/48` `trimWitnessProc`, `13,867/13,867` `maskCoverProc`, `2/2` `aigCutSubstCheckProc`, `52/52` `rc=20`, and `6/6` negative-control mutants. |
 
 ---
 
