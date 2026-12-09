@@ -699,6 +699,14 @@ def elabShdOp : String → TermElabM Expr
   | "shrd" => pure (mkConst ``Operation.shrd)
   | stem   => throwError "invalid double-precision shift mnemonic '{stem}'"
 
+def evalPrefetchOp (stx : TSyntax `x64_prefetch_op) : TermElabM PrefetchLevel := withRef stx do
+  match stx with
+  | `(x64_prefetch_op| prefetcht0)  => pure .t0
+  | `(x64_prefetch_op| prefetcht1)  => pure .t1
+  | `(x64_prefetch_op| prefetcht2)  => pure .t2
+  | `(x64_prefetch_op| prefetchnta) => pure .nta
+  | _                               => throwError "invalid prefetch mnemonic"
+
 -- ============================================================================
 -- Instruction Elaboration
 -- ============================================================================
@@ -951,6 +959,11 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
   | `(x64_instr| nop) =>
     mkClosedInstr (.nop 1)
   | `(x64_instr| nop $sz:num) => mkClosedInstr (.nop (getAsmNat sz))
+  | `(x64_instr| $op:x64_prefetch_op $m:x64_mem) =>
+    let hint ← evalPrefetchOp op
+    mkRegularInstr (width? := some .W64) do
+      let src ← elabMem m
+      mkAppWidth (mkConst ``Operation.prefetch) #[toExpr hint, src]
   | `(x64_instr| $op:x64_jcc_op $lbl:x64_ident) =>
     mkRegularInstr (width? := some .W64) do
       let mk := mkConst ``Operation.jcc

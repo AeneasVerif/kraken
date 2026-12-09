@@ -43,7 +43,7 @@ def Operation.usedLabels {w} : Operation w → List Label
   | .shlx _ m _ | .shrx _ m _ | .sarx _ m _ => m.usedLabels
   | .rorx _ m i => m.usedLabels ++ i.usedLabels
   | .imul d m o => (d.elim [] RegOrMem.usedLabels) ++ m.usedLabels ++ o.usedLabels
-  | .lea _ a => a.usedLabels
+  | .lea _ a | .prefetch _ a => a.usedLabels
   | .shl d c | .shr d c | .sar d c | .rol d c | .ror d c | .rcl d c | .rcr d c
   | .shld d _ c | .shrd d _ c => d.usedLabels ++ c.usedLabels
   | .jcc _ l => [l]

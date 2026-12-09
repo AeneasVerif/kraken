@@ -1102,4 +1102,38 @@ info: ⸨prog|
 
 end sse_and_vex
 
+section prefetch_instructions
+
+#guard ⸨prog|
+    prefetcht0 (%rax)
+    prefetcht1 64(%rsi, %rcx, 4)
+    prefetcht2 (%eax)
+    prefetchnta sym(%rip)
+    prefetcht0 16(, %rdx, 8)
+    prefetchnta 4096
+  ⸩ = [
+    .instr (.regular .W64 .W64 (.prefetch .t0 ⟨some (.reg .rax), none, .int64 0⟩)),
+    .instr (.regular .W64 .W64 (.prefetch .t1 ⟨some (.reg .rsi), some ⟨.rcx, .W32⟩, .int64 64⟩)),
+    .instr (.regular .W32 .W64 (.prefetch .t2 ⟨some (.reg .rax), none, .int64 0⟩)),
+    .instr (.regular .W64 .W64
+      (.prefetch .nta ⟨some .rip, none, .sub (.label "sym") .after_current_instruction⟩)),
+    .instr (.regular .W64 .W64 (.prefetch .t0 ⟨none, some ⟨.rdx, .W64⟩, .int64 16⟩)),
+    .instr (.regular .W64 .W64 (.prefetch .nta ⟨none, none, .int64 4096⟩))
+  ]
+
+run_meta do
+  let p : Program := ⸨prog|
+    prefetcht0 (%rax)
+    prefetcht1 64(%rsi, %rcx, 4)
+    prefetcht2 (%eax)
+    prefetchnta sym(%rip)
+    prefetcht0 16(, %rdx, 8)
+    prefetchnta 4096
+  ⸩
+  assert! ← agreesWithCombinatorParser p
+  let printed := (← PrettyPrinter.ppExpr (toExpr p)).pretty
+  assert! printed == "⸨prog|\n  prefetcht0 (%rax)\n  prefetcht1 64(%rsi, %rcx, 4)\n  prefetcht2 (%eax)\n  prefetchnta sym(%rip)\n  prefetcht0 16(, %rdx, 8)\n  prefetchnta 4096⸩"
+
+end prefetch_instructions
+
 end Tests
