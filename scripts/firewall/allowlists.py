@@ -348,3 +348,92 @@ H1_CLAIMS_GF: frozenset[str] = frozenset(
         "LeanQbe/Claims/X64/WasmSfi.lean",
     }
 )
+
+# Directories whose `.lean` files are strictly Tier 0 (`<= std3`, zero attest/tactic deps).
+J1_TIER0_ROOTS: tuple[str, ...] = (
+    "LeanQbe",
+    "LeanQbeTest",
+    "LeanQbeBootstrap0Test",
+    "Kraken",
+)
+J1_TIER0_TOP_FILES: frozenset[str] = frozenset(
+    {
+        "LeanQbe.lean",
+        "LeanQbeAmd64.lean",
+        "LeanQbeArm64.lean",
+        "LeanQbeBootstrap0.lean",
+        "LeanQbeClaimsCore.lean",
+        "LeanQbeClaimsX64.lean",
+        "LeanQbeClaimsArm64.lean",
+        "LeanQbeBedrock2.lean",
+        "Kraken.lean",
+        "KrakenAArch64.lean",
+        "Main.lean",
+        "MainArm64.lean",
+        "Att2Intel.lean",
+        "Bedrock2C.lean",
+        "KrakenRunnerX64.lean",
+        "KrakenRunnerAArch64.lean",
+        "scripts/AuditAxioms.lean",
+    }
+)
+# Module prefixes forbidden from appearing ANYWHERE in Tier-0 transitive import closure.
+J1_FORBIDDEN_IN_TIER0_MOD_PREFIXES: tuple[str, ...] = (
+    "LeanQbeNative",
+    "LeanQbe.Native",
+    "LeanQbeAttest",
+    "LeanQbe.Attest",
+    "Tier1",
+    "Bao1xAttest",
+    "SundanceTactic",
+    "BvDecideQbe",
+    "AttestTest",
+    "AttestToy",
+    "AttestGrindDirectTest",
+    "WordLoop",
+    "CollatzOneFile",
+)
+# Tier-1 directories scanned for [J1-b] native-eval token bans and [J1-d] toolchain parity.
+J1_TIER1_ROOTS: tuple[str, ...] = (
+    "tier1",
+    "bv_decide_qbe",
+    "sundance_tactic",
+    "attest",
+    "examples",
+    "bench/grind_checkers",
+)
+# Shrink-only transitional exclusion ONLY until JIT-CONSOL-5 lands (emptied in JIT-CONSOL-5!).
+J1_TIER0_EXCLUDED_SUBDIRS: tuple[str, ...] = (
+    "LeanQbe/T/Examples/Quartz/Bao1x/Netlist",
+)
+# Sole pedagogical comparison file permitted `native_decide` (never imported by Tier 0/1).
+J1_NATIVE_DECIDE_ALLOWLIST: frozenset[str] = frozenset(
+    {
+        "examples/wordloop/WordLoopExec.lean",
+    }
+)
+# Pedagogical baseline directory excluded from verified Tier-1 `WordLoopExec` import check.
+J1_PEDAGOGICAL_BASELINE_DIRS: tuple[str, ...] = ("examples/wordloop",)
+# Legacy/frozen Tier-0 subtrees excluded from [J1-b] token scanning.
+J1_TOKEN_SCAN_EXCLUDED_PREFIXES: tuple[str, ...] = (
+    "Kraken/",
+    "LeanQbe/Bedrock2/",
+)
+J1_TOKEN_SCAN_EXCLUDED_FILES: frozenset[str] = frozenset(
+    {
+        "Kraken.lean",
+        "KrakenAArch64.lean",
+        "KrakenRunnerX64.lean",
+        "KrakenRunnerAArch64.lean",
+        "Att2Intel.lean",
+        "Bedrock2C.lean",
+        "LeanQbeBedrock2.lean",
+    }
+)
+J1_BANNED_TOKEN_PRE_RE = re.compile(
+    r"native_decide|ofReduceBool|ofReduceNat|trustCompiler|bv_decide|sorry|admit|\+native"
+)
+J1_BANNED_TOKEN_RE = re.compile(
+    r"\b(?:native_decide|ofReduceBool|ofReduceNat|trustCompiler|bv_decide|sorry|admit)\b"
+    r"|\bdecide\s+\+native\b"
+)

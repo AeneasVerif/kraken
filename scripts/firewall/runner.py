@@ -38,6 +38,7 @@ from .rules_data_purity import (
     discover_purity_ref_files,
     discover_purity_spec_files,
 )
+from .rules_jit_tier import check_j1_jit_tier_firewall
 from .rules_modsys import (
     _discover_modsys_files,
     check_h1_hints_firewall,
@@ -174,8 +175,10 @@ def run_audit(
     m5_allowlist: AbstractSet[str] | Mapping[str, AbstractSet[str]] | None = None,
     ref_gf_theorems: Mapping[str, AbstractSet[str]] | None = None,
     hints_gf_claims: AbstractSet[str] | None = None,
+    j1_excluded_subdirs: tuple[str, ...] | None = None,
+    j1_native_decide_allowlist: AbstractSet[str] | None = None,
 ) -> list[LeakGroupReport]:
-    """Run firewall checks (`L1-L5`, optional `D1-D2`, `P-Ref`, `P-Spec`, `M1-M6`) against `root`."""
+    """Run firewall checks (`L1-L5`, optional `D1-D2`, `P-Ref`, `P-Spec`, `M1-M6`, `J1`) against `root`."""
     cache: dict[str, list[ImportStmt]] = {}
     path_exists: dict[str, bool] = {}
     pfx = root_prefix(root)
@@ -369,6 +372,24 @@ def run_audit(
         violations=a7_viols,
         report_only=False,
     )
+    j1_files, j1_viols = check_j1_jit_tier_firewall(
+        root,
+        cache,
+        modsys_files=all_modsys_files,
+        excluded_subdirs=j1_excluded_subdirs,
+        native_decide_allowlist=j1_native_decide_allowlist,
+        mod_by_rel=mod_by_rel,
+    )
+    j1_report = LeakGroupReport(
+        leak_id="J1",
+        label=(
+            "Two-tier JIT/VM non-circularity (`0` Tier-0->Attest/Tier-1, "
+            "`0` native_decide/bv_decide/sorry, `lean-toolchain` parity)"
+        ),
+        files=j1_files,
+        violations=j1_viols,
+        report_only=False,
+    )
     if modsys or modsys_report_only:
         m1_files, m1_viols = check_m1_exec_meta_firewall(
             root, cache, all_files=all_modsys_files, path_exists=path_exists
@@ -421,10 +442,11 @@ def run_audit(
                     report_only=False,
                 ),
                 a7_report,
+                j1_report,
             ]
         )
     else:
-        reports.extend([h1_report, m5_report, a7_report])
+        reports.extend([h1_report, m5_report, a7_report, j1_report])
     return reports
 
 

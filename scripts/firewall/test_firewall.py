@@ -515,7 +515,26 @@ class TestFirewallRuleGroups(unittest.TestCase):
             ids = [g["leak_id"] for g in payload["groups"]]
             self.assertEqual(
                 ids,
-                ["L1", "L2", "L3", "L4", "L5", "D1", "D2", "P-Ref", "P-Spec", "H1", "M1", "M2", "M3", "M4", "M5", "M6", "A7"],
+                [
+                    "L1",
+                    "L2",
+                    "L3",
+                    "L4",
+                    "L5",
+                    "D1",
+                    "D2",
+                    "P-Ref",
+                    "P-Spec",
+                    "H1",
+                    "M1",
+                    "M2",
+                    "M3",
+                    "M4",
+                    "M5",
+                    "M6",
+                    "A7",
+                    "J1",
+                ],
             )
 
             res_ro = subprocess.run(
@@ -538,6 +557,10 @@ class TestFirewallRuleGroups(unittest.TestCase):
             "main",
             "PURITY_REF_GF_THEOREMS",
             "H1_CLAIMS_GF",
+            "check_j1_jit_tier_firewall",
+            "J1_TIER0_ROOTS",
+            "J1_TIER1_ROOTS",
+            "J1_TIER0_EXCLUDED_SUBDIRS",
         ):
             self.assertIs(getattr(cf, sym), getattr(fw, sym))
 
@@ -908,6 +931,428 @@ class TestFirewallRuleGroups(unittest.TestCase):
                 [("sundance_tactic/SundanceTactic/InPkg.lean", "LeanQbe.T.Core", "bad-import-all")],
             )
             self.assertEqual(st_by_id["M3"]["violations"], [])
+
+
+class TestJ1JitTierFirewall(unittest.TestCase):
+    """Covers always-on Rule `[J1]` (`J1-a`..`J1-e`) Tier-0/TCB-Attest/Tier-1 isolation."""
+
+    def test_repo_j1_jit_tier_firewall_is_clean(self) -> None:
+        repo_root = SCRIPTS_DIR.parent
+        reports = fw.run_audit(
+            repo_root,
+            require_isa=True,
+            data_proof=True,
+            purity_ref=True,
+            modsys=True,
+        )
+        self.assertEqual(len(reports), 17)
+        by_id = _by_id(reports)
+        self.assertIn("J1", by_id)
+        j1 = by_id["J1"]
+        self.assertFalse(j1.report_only)
+        self.assertEqual(j1.violations, [], f"unexpected J1 leaks: {j1.violations}")
+        scanned = set(j1.files)
+        for expected in (
+            "Main.lean",
+            "LeanQbe/Claims/X64/Compiler.lean",
+            "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/JitCecCore.lean",
+            "bv_decide_qbe/BvDecideQbe/Tactic.lean",
+            "sundance_tactic/SundanceTactic/Tactic.lean",
+            "attest/LeanQbeAttest.lean",
+            "native/LeanQbeNative.lean",
+        ):
+            self.assertIn(expected, scanned)
+
+        wrapper = str(SCRIPTS_DIR / "check_firewall.py")
+        res = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                wrapper,
+                "--root",
+                str(repo_root),
+                "--require-isa",
+                "--data-proof",
+                "--purity-ref",
+                "--modsys",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("0/17 leak group(s)", res.stdout)
+        self.assertIn("[J1] OK:", res.stdout)
+
+    def test_j1a_direct_and_transitive_tier0_to_attest_tier1_leaks(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(
+                Path(td),
+                {
+                    "LeanQbe/T/Clean.lean": (
+                        "module\n"
+                        "public import LeanQbe.T.Native.Portable\n"
+                        "public import LeanQbe.T.Amd64.Native.ByteSem\n"
+                    ),
+                    "LeanQbe/T/DirectAttest.lean": "module\nimport LeanQbeAttest\n",
+                    "LeanQbe/T/MetaAttest.lean": "module\nmeta import LeanQbeAttest\n",
+                    "LeanQbe/T/DirectNative.lean": "module\nimport LeanQbeNative\n",
+                    "LeanQbe/T/DirectSundance.lean": "module\nimport SundanceTactic\n",
+                    "LeanQbe/T/DirectBv.lean": "module\nimport BvDecideQbe\n",
+                    "LeanQbe/T/DirectTier1.lean": "module\npublic import Tier1.Host.X64\n",
+                    "LeanQbe/T/DirectWordLoop.lean": "module\nimport WordLoop\n",
+                    "LeanQbe/T/CustomLeak.lean": "module\nimport CustomTier1.Mod\n",
+                    "tier1/CustomTier1/Mod.lean": "module\n",
+                    "Main.lean": "module\nimport LeanQbeAttest\n",
+                    "Kraken/BadKraken.lean": "module\nimport LeanQbeNative\n",
+                    "scripts/AuditAxioms.lean": "module\nimport LeanQbeAttest\n",
+                    # 3-hop transitive leak: A -> B -> C -> SundanceTactic.Tactic
+                    "LeanQbe/T/A.lean": "module\npublic import LeanQbe.T.B\n",
+                    "LeanQbe/T/B.lean": "module\nimport LeanQbe.T.C\n",
+                    "LeanQbe/T/C.lean": "module\nprivate meta import SundanceTactic.Tactic\n",
+                    # Wave-1 Bao1x/Netlist exclusion vs external Tier-0 importing it
+                    "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/JitCecCore.lean": (
+                        "module\nimport LeanQbeAttest\n"
+                    ),
+                    "LeanQbe/T/OuterLeak.lean": (
+                        "module\nimport LeanQbe.T.Examples.Quartz.Bao1x.Netlist.JitCecCore\n"
+                    ),
+                },
+            )
+            j1 = _by_id(fw.run_audit(root))["J1"]
+            hits = {v.file: v for v in j1.violations}
+            self.assertNotIn("LeanQbe/T/Clean.lean", hits)
+            self.assertNotIn(
+                "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/JitCecCore.lean",
+                hits,
+            )
+            expected_files = {
+                "LeanQbe/T/DirectAttest.lean",
+                "LeanQbe/T/MetaAttest.lean",
+                "LeanQbe/T/DirectNative.lean",
+                "LeanQbe/T/DirectSundance.lean",
+                "LeanQbe/T/DirectBv.lean",
+                "LeanQbe/T/DirectTier1.lean",
+                "LeanQbe/T/DirectWordLoop.lean",
+                "LeanQbe/T/CustomLeak.lean",
+                "Main.lean",
+                "Kraken/BadKraken.lean",
+                "scripts/AuditAxioms.lean",
+                "LeanQbe/T/A.lean",
+                "LeanQbe/T/B.lean",
+                "LeanQbe/T/C.lean",
+                "LeanQbe/T/OuterLeak.lean",
+            }
+            self.assertEqual(set(hits), expected_files)
+            self.assertTrue(all(v.kind == "j1-tier0-to-tier1-import" for v in j1.violations))
+            self.assertIn(
+                "LeanQbe.T.B -> LeanQbe.T.C -> SundanceTactic.Tactic",
+                hits["LeanQbe/T/A.lean"].detail,
+            )
+            self.assertEqual(hits["LeanQbe/T/A.lean"].module, "SundanceTactic.Tactic")
+            self.assertEqual(hits["LeanQbe/T/OuterLeak.lean"].module, "LeanQbeAttest")
+
+            # Once Bao1x exclusion is emptied (`excluded_subdirs=()`), JitCecCore fails too.
+            j1_strict = _by_id(fw.run_audit(root, j1_excluded_subdirs=()))["J1"]
+            self.assertIn(
+                "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/JitCecCore.lean",
+                {v.file for v in j1_strict.violations},
+            )
+
+    def test_j1b_banned_eval_tokens_across_tier0_and_tier1(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(
+                Path(td),
+                {
+                    "bv_decide_qbe/BvDecideQbe/Good.lean": (
+                        "module\n"
+                        "-- native_decide sorry bv_decide\n"
+                        "/- Lean.ofReduceBool trustCompiler decide +native -/\n"
+                        "def msg : String := \"sorry native_decide\"\n"
+                        "def bv_decide_qbe_ok : Nat := 1\n"
+                    ),
+                    "bv_decide_qbe/BvDecideQbe/Bad.lean": (
+                        "module\n"
+                        "theorem t1 : True := by native_decide\n"
+                        "def t2 := Lean.ofReduceBool\n"
+                        "def t3 := Lean.ofReduceNat\n"
+                        "def t4 := Lean.trustCompiler\n"
+                        "theorem t5 : True := by decide +native\n"
+                        "theorem t6 : True := by bv_decide\n"
+                        "theorem t7 : True := by sorry\n"
+                        "theorem t8 : True := by admit\n"
+                    ),
+                    "tier1/SundanceTactic/Bad.lean": (
+                        "module\n"
+                        "theorem t_ml : True := by\n"
+                        "  decide\n"
+                        "    +native\n"
+                    ),
+                    "sundance_tactic/SundanceTactic/Bad.lean": (
+                        "module\n"
+                        "theorem t_st : True := by bv_decide\n"
+                    ),
+                    "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Bad.lean": (
+                        "module\n"
+                        "theorem t_bao : True := by native_decide\n"
+                    ),
+                    "LeanQbe/T/Bad.lean": "module\ntheorem t_t0 : True := by sorry\n",
+                    "attest/Bad.lean": "module\ndef x := Lean.ofReduceBool\n",
+                    "native/Bad.lean": "module\ntheorem t_nat : True := by admit\n",
+                    "Kraken/Legacy.lean": "module\ntheorem k : True := by sorry\n",
+                    "LeanQbe/Bedrock2/Frozen.lean": "module\ntheorem b : True := by admit\n",
+                    "examples/wordloop/WordLoopExec.lean": (
+                        "module\n"
+                        "def ok := `(tactic| native_decide)\n"
+                    ),
+                },
+            )
+            j1 = _by_id(fw.run_audit(root))["J1"]
+            bad_files = {v.file for v in j1.violations}
+            self.assertEqual(
+                bad_files,
+                {
+                    "bv_decide_qbe/BvDecideQbe/Bad.lean",
+                    "tier1/SundanceTactic/Bad.lean",
+                    "sundance_tactic/SundanceTactic/Bad.lean",
+                    "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Bad.lean",
+                    "LeanQbe/T/Bad.lean",
+                    "attest/Bad.lean",
+                    "native/Bad.lean",
+                },
+            )
+            bv_lines = {
+                v.line
+                for v in j1.violations
+                if v.file == "bv_decide_qbe/BvDecideQbe/Bad.lean"
+            }
+            self.assertEqual(bv_lines, {2, 3, 4, 5, 6, 7, 8, 9})
+            self.assertTrue(all(v.kind == "j1-banned-eval-token" for v in j1.violations))
+
+            # WordLoopExec allowlist ONLY permits `native_decide`, never `sorry`.
+            _write_files(
+                root,
+                {
+                    "examples/wordloop/WordLoopExec.lean": (
+                        "module\n"
+                        "def ok := `(tactic| native_decide)\n"
+                        "theorem bad : True := by sorry\n"
+                    ),
+                },
+            )
+            j1_wl = _by_id(fw.run_audit(root))["J1"]
+            self.assertIn("examples/wordloop/WordLoopExec.lean", {v.file for v in j1_wl.violations})
+
+    def test_j1c_claims_reverse_test_and_wordloop_exec_leaks(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(
+                Path(td),
+                {
+                    "LeanQbe/Claims/X64/BadAttest.lean": "module\nimport LeanQbeAttest\n",
+                    "LeanQbe/Claims/X64/BadTest.lean": "module\nimport LeanQbeTest.T.Bar\n",
+                    "LeanQbe/T/DirectTest.lean": "module\nimport LeanQbeTest.T.Bar\n",
+                    "LeanQbe/T/Mid.lean": "module\npublic import LeanQbe.T.BootTest\n",
+                    "LeanQbe/T/BootTest.lean": (
+                        "module\nimport LeanQbeBootstrap0Test.T.Baz\n"
+                    ),
+                    "LeanQbeTest/T/ValidTest.lean": "module\nimport LeanQbeTest.T.Bar\n",
+                    "tier1/SundanceTactic/BadWL.lean": "module\nimport WordLoopExec\n",
+                    "tier1/SundanceTactic/CallerWL.lean": (
+                        "module\nimport SundanceTactic.BadWL\n"
+                    ),
+                    "LeanQbe/T/BadWL.lean": "module\nimport WordLoopExec\n",
+                    "examples/wordloop/WordLoopCollatz.lean": (
+                        "module\nimport WordLoopExec\n"
+                    ),
+                    "examples/wordloop_qbe/WordLoopQbeCollatz.lean": (
+                        "module\npublic import WordLoopCollatz\n"
+                    ),
+                },
+            )
+            j1 = _by_id(fw.run_audit(root))["J1"]
+            hits = {(v.file, v.kind, v.module) for v in j1.violations}
+            self.assertEqual(
+                hits,
+                {
+                    (
+                        "LeanQbe/Claims/X64/BadAttest.lean",
+                        "j1-tier0-to-tier1-import",
+                        "LeanQbeAttest",
+                    ),
+                    (
+                        "LeanQbe/Claims/X64/BadTest.lean",
+                        "j1-claims-to-test-import",
+                        "LeanQbeTest.T.Bar",
+                    ),
+                    (
+                        "LeanQbe/T/DirectTest.lean",
+                        "j1-leanqbe-to-test-import",
+                        "LeanQbeTest.T.Bar",
+                    ),
+                    (
+                        "LeanQbe/T/Mid.lean",
+                        "j1-leanqbe-to-test-import",
+                        "LeanQbeBootstrap0Test.T.Baz",
+                    ),
+                    (
+                        "LeanQbe/T/BootTest.lean",
+                        "j1-leanqbe-to-test-import",
+                        "LeanQbeBootstrap0Test.T.Baz",
+                    ),
+                    (
+                        "LeanQbe/T/BadWL.lean",
+                        "j1-wordloop-exec-import",
+                        "WordLoopExec",
+                    ),
+                    (
+                        "tier1/SundanceTactic/BadWL.lean",
+                        "j1-wordloop-exec-import",
+                        "WordLoopExec",
+                    ),
+                    (
+                        "tier1/SundanceTactic/CallerWL.lean",
+                        "j1-wordloop-exec-import",
+                        "WordLoopExec",
+                    ),
+                },
+            )
+
+    def test_j1d_universal_lean_toolchain_parity(self) -> None:
+        tc = "leanprover/lean4:nightly-2026-11-08\n"
+        stale = "leanprover/lean4:nightly-2026-10-01\n"
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(
+                Path(td),
+                {
+                    "lean-toolchain": tc,
+                    "native/lean-toolchain": tc,
+                    "attest/lean-toolchain": tc,
+                    "tier1/lean-toolchain": tc,
+                    "bv_decide_qbe/lean-toolchain": tc,
+                    "sundance_tactic/lean-toolchain": tc,
+                    "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/lean-toolchain": tc,
+                    "tier1/lakefile.toml": 'name = "tier1"\n',
+                    "bv_decide_qbe/lakefile.lean": "import Lake\n",
+                },
+            )
+            self.assertEqual(_by_id(fw.run_audit(root))["J1"].violations, [])
+
+            _write_files(
+                root,
+                {
+                    "tier1/lean-toolchain": stale,
+                    "bv_decide_qbe/lean-toolchain": stale,
+                    "sundance_tactic/lakefile.toml": 'name = "sundance_tactic"\n',
+                },
+            )
+            (root / "sundance_tactic/lean-toolchain").unlink()
+            j1 = _by_id(fw.run_audit(root))["J1"]
+            self.assertEqual(
+                {(v.file, v.kind) for v in j1.violations},
+                {
+                    ("tier1/lean-toolchain", "j1-toolchain-mismatch"),
+                    ("bv_decide_qbe/lean-toolchain", "j1-toolchain-mismatch"),
+                    ("sundance_tactic/lean-toolchain", "j1-missing-subpkg-toolchain"),
+                },
+            )
+
+            (root / "lean-toolchain").unlink()
+            j1_no_root = _by_id(fw.run_audit(root))["J1"]
+            self.assertEqual(
+                [(v.file, v.kind) for v in j1_no_root.violations],
+                [("lean-toolchain", "j1-missing-root-toolchain")],
+            )
+
+    def test_j1e_root_lakefile_default_target_and_require_guard(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(
+                Path(td),
+                {
+                    "lakefile.toml": (
+                        'name = "LeanQbe"\n'
+                        'defaultTargets = ["LeanQbe", "LeanQbeAmd64"]\n'
+                        '[[lean_lib]]\n'
+                        'name = "LeanQbeFastInterpAttest"\n'
+                        'roots = []\n'
+                    ),
+                    "lake-manifest.json": '{"version": "1.3.0", "packages": []}\n',
+                },
+            )
+            self.assertEqual(_by_id(fw.run_audit(root))["J1"].violations, [])
+
+            _write_files(
+                root,
+                {
+                    "lakefile.toml": (
+                        'name = "LeanQbe"\n'
+                        'defaultTargets = ["LeanQbe", "LeanQbeAttest"]\n'
+                        '[[require]]\n'
+                        'name = "leanqbe_attest"\n'
+                        'path = "attest"\n'
+                        '[[lean_lib]]\n'
+                        'name = "LeanQbeAttest"\n'
+                        'srcDir = "attest"\n'
+                    ),
+                    "lake-manifest.json": '{"version": "1.3.0", "packages": [{"name": "attest"}]}\n',
+                },
+            )
+            j1 = _by_id(fw.run_audit(root))["J1"]
+            self.assertEqual(
+                {(v.file, v.kind) for v in j1.violations},
+                {
+                    ("lakefile.toml", "j1-root-lakefile-require"),
+                    ("lakefile.toml", "j1-root-default-target"),
+                    ("lakefile.toml", "j1-root-lakefile-tier1-target"),
+                    ("lake-manifest.json", "j1-root-manifest-packages"),
+                },
+            )
+
+    def test_j1_positive_tier1_consumer_and_always_on_strict_cli(self) -> None:
+        tc = "leanprover/lean4:nightly-2026-11-08\n"
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(
+                Path(td),
+                {
+                    "lean-toolchain": tc,
+                    "native/lean-toolchain": tc,
+                    "attest/lean-toolchain": tc,
+                    "tier1/lean-toolchain": tc,
+                    "lakefile.toml": 'name = "LeanQbe"\ndefaultTargets = ["LeanQbe"]\n',
+                    "lake-manifest.json": '{"packages": []}\n',
+                    "LeanQbe/T/Native/Portable.lean": "module\n",
+                    "LeanQbe/T/Amd64/Native/ByteSem.lean": "module\n",
+                    "native/LeanQbeNative.lean": "module\n",
+                    "attest/LeanQbeAttest.lean": "module\nimport LeanQbeNative\n",
+                    "tier1/Bao1x/WholeAttest.lean": (
+                        "module\n"
+                        "public import LeanQbeAttest\n"
+                        "public import LeanQbe.T.Native.Portable\n"
+                        "public import LeanQbe.T.Amd64.Native.ByteSem\n"
+                    ),
+                },
+            )
+            wrapper = str(SCRIPTS_DIR / "check_firewall.py")
+            ok_res = subprocess.run(
+                [sys.executable, "-B", wrapper, "--root", str(root)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(ok_res.returncode, 0, ok_res.stdout + ok_res.stderr)
+            self.assertIn("[J1] OK:", ok_res.stdout)
+
+            # Inject a Tier-0 -> Tier-1 leak and ensure always-on J1 fails even without --modsys
+            # and even under --modsys-report-only.
+            _write_files(root, {"LeanQbe/T/Bad.lean": "module\nimport Bao1x.WholeAttest\n"})
+            for extra in ([], ["--modsys-report-only"]):
+                bad_res = subprocess.run(
+                    [sys.executable, "-B", wrapper, "--root", str(root), *extra],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(bad_res.returncode, 1, bad_res.stdout + bad_res.stderr)
+                self.assertIn("[J1] FAIL", bad_res.stdout)
 
 
 if __name__ == "__main__":
