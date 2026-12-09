@@ -2282,39 +2282,71 @@ where
             u v (mkNatLit hu) (mkNatLit hv) (mkNatLit hi) pfu pfv (mkBoolRefl ``Bool.true))
   return none
 
+private abbrev SymEdges := Array OffsetEdge × Array ElemEntry
+
+private structure SymGoalKey where
+  mvarId         : MVarId
+  nextIdx        : Nat
+  numFacts       : Nat
+  lctxNumIndices : Nat
+  lastFVarId     : Option FVarId
+  deriving BEq, Nonempty
+
 private structure SymGoalCache where
-  mvarId   : MVarId
-  nextIdx  : Nat
-  numFacts : Nat
-  lctxIdx  : Nat
-  edges?   : Option (Array OffsetEdge × Array ElemEntry)
-  queries  : Array (Expr × Option (Bool × Expr))
+  key     : SymGoalKey
+  edges?  : Option SymEdges
+  queries : Array (Expr × Option (Bool × Expr))
   deriving Nonempty
 
-private initialize symGoalCacheRef : IO.Ref SymGoalCache ←
-  IO.mkRef {
-    mvarId := ⟨.anonymous⟩, nextIdx := 0, numFacts := 0,
-    lctxIdx := 0, edges? := none, queries := #[] }
+private initialize symGoalCacheRef : IO.Ref (Array SymGoalCache) ← IO.mkRef #[]
+
+@[inline] private def lastLCtxFVarId? (lctx : LocalContext) : Option FVarId :=
+  let rec go : Nat → Option FVarId
+    | 0 => none
+    | n + 1 => match lctx.decls[n]! with | some d => some d.fvarId | none => go n
+  go lctx.decls.size
+
+private def findSymCache? (arr : Array SymGoalCache) (m : MVarId) : Option (Fin arr.size) :=
+  let rec go : Nat → Option (Fin arr.size)
+    | 0 => none
+    | n + 1 => if h : n < arr.size then
+        if arr[n].key.mvarId == m then some ⟨n, h⟩ else go n else go n
+  go arr.size
 
 @[noinline] private partial def findSymQuery? (qs : Array (Expr × Option (Bool × Expr)))
     (prop : Expr) (i : Nat := 0) : Option (Option (Bool × Expr)) :=
   if h : i < qs.size then
-    let (p, r) := qs[i]
-    if p == prop then some r else findSymQuery? qs prop (i + 1)
+    let (p, r) := qs[i]; if p == prop then some r else findSymQuery? qs prop (i + 1)
   else none
 
 @[noinline] private def syncSymGoalCache : Meta.Grind.GoalM SymGoalCache := do
-  let g ← get
-  let lctxIdx := (← getLCtx).numIndices
-  let c ← symGoalCacheRef.get
-  if c.mvarId == g.mvarId && c.nextIdx == g.nextIdx &&
-      c.numFacts == g.facts.size && c.lctxIdx == lctxIdx then
-    return c
-  let c' : SymGoalCache := {
+  let g ← get; let lctx ← getLCtx
+  let key : SymGoalKey := {
     mvarId := g.mvarId, nextIdx := g.nextIdx, numFacts := g.facts.size,
-    lctxIdx := lctxIdx, edges? := none, queries := #[] }
-  symGoalCacheRef.set c'
-  return c'
+    lctxNumIndices := lctx.numIndices, lastFVarId := lastLCtxFVarId? lctx }
+  let arr ← symGoalCacheRef.get
+  if let some idx := findSymCache? arr key.mvarId then
+    if arr[idx].key == key then return arr[idx]
+  symGoalCacheRef.modifyGet fun cur =>
+    let fresh : SymGoalCache := { key, edges? := none, queries := #[] }
+    match findSymCache? cur key.mvarId with
+    | some idx =>
+      let e := cur[idx]; if e.key == key then (e, cur) else (fresh, cur.set idx fresh)
+    | none =>
+      (fresh, (if cur.size < 32 then cur else cur.extract 1 cur.size).push fresh)
+
+@[noinline] private def commitSymGoalCache (key : SymGoalKey) (newEdges? : Option SymEdges)
+    (newQuery? : Option (Expr × Option (Bool × Expr))) : IO Unit :=
+  symGoalCacheRef.modify fun cur =>
+    if let some idx := findSymCache? cur key.mvarId then
+      let e := cur[idx]
+      if e.key != key then cur else
+        let edges? := match newEdges? with | some _ => newEdges? | none => e.edges?
+        let queries := match newQuery? with
+          | some q => if e.queries.size < 64 then e.queries.push q else e.queries
+          | none => e.queries
+        cur.set idx { e with edges?, queries }
+    else cur
 
 @[noinline] private def monoUpperTargetPure? (sA : Expr) :
     Option (Expr × (Expr → Nat → Expr → Expr)) :=
@@ -2335,76 +2367,62 @@ private initialize symGoalCacheRef : IO.Ref SymGoalCache ←
   match natDivSides? sA with
   | some (u, dE) =>
     match dE.nat? <|> dE.rawNatLit? with
-    | some m =>
-      if m ≥ 2 && m ≤ 2 ^ 32 then
-        let mLit := mkNatLit m
-        let bt := mkBoolRefl ``Bool.true
-        let rec loop (i : Nat) (acc : Array OffsetEdge) : Array OffsetEdge :=
-          if h : i < baseEdges.size then
-            let e : OffsetEdge := baseEdges[i]
-            let acc :=
-              if e.src == u && e.c1 + (m - 1) ≥ e.c2 then
-                match natMulConstAtom? e.dst with
-                | some (m', y) =>
-                  if m' == m then
-                    let d := (e.c1 + (m - 1) - e.c2) / m
-                    let pfD := mkApp3 (mkApp6 (fcNat "div_offset_le")
-                        mLit u y (mkNatLit e.c1) (mkNatLit e.c2) (mkNatLit d))
-                      bt bt e.pf
-                    acc.push { src := sA, c1 := d, dst := y, c2 := 0, pf := pfD }
-                  else acc
-                | none => acc
+    | some m => if !(m ≥ 2 && m ≤ 2 ^ 32) then baseEdges else
+      let mLit := mkNatLit m; let bt := mkBoolRefl ``Bool.true
+      let rec loop (i : Nat) (acc : Array OffsetEdge) : Array OffsetEdge :=
+        if h : i < baseEdges.size then
+          let e : OffsetEdge := baseEdges[i]
+          let acc := if e.src == u && e.c1 + (m - 1) ≥ e.c2 then
+            match natMulConstAtom? e.dst with
+            | some (m', y) => if m' == m then
+                let d := (e.c1 + (m - 1) - e.c2) / m
+                let pfD := mkApp3 (mkApp6 (fcNat "div_offset_le")
+                    mLit u y (mkNatLit e.c1) (mkNatLit e.c2) (mkNatLit d)) bt bt e.pf
+                acc.push { src := sA, c1 := d, dst := y, c2 := 0, pf := pfD }
               else acc
-            loop (i + 1) acc
+            | none => acc
           else acc
-        loop 0 baseEdges
-      else baseEdges
+          loop (i + 1) acc
+        else acc
+      loop 0 baseEdges
     | none => baseEdges
   | none => baseEdges
 
-@[noinline] private def proveNatIneqGoal? (a b : Expr) (strict : Bool) :
-    Meta.Grind.GoalM (Option Expr) := do
-  let z := mkNatLit 0
-  let cachedEdges? := (← symGoalCacheRef.get).edges?
-  let initElems := match cachedEdges? with | some (_, es) => es | none => #[]
-  let elemRef ← IO.mkRef initElems
-  let mut na ← normNatAffGoal elemRef a
-  let mut nb ← normNatAffGoal elemRef b
-  let (sA0, kA0, hA0) := na.toBasePlusOff a
-  let (sB0, kB0, hB0) := nb.toBasePlusOff b
+@[noinline] private def proveNatIneqGoal? (cachedEdges? : Option SymEdges) (a b : Expr)
+    (strict : Bool) : Meta.Grind.GoalM (Option Expr × Option SymEdges) := do
+  let z := mkNatLit 0; let mut newEdges? : Option SymEdges := none
+  let elemRef ← IO.mkRef (match cachedEdges? with | some (_, es) => es | none => #[])
+  let mut na ← normNatAffGoal elemRef a; let mut nb ← normNatAffGoal elemRef b
+  let (sA0, kA0, hA0) := na.toBasePlusOff a; let (sB0, kB0, hB0) := nb.toBasePlusOff b
   let need0 := if strict then kA0 + 1 else kA0
   if sA0 == sB0 && need0 ≤ kB0 then
     let hRefl := mkApp (k0 ``Nat.le_refl) (mkNatAdd sA0 z)
-    return some (finishOffProof a b sA0 sB0 0 0 kA0 kB0 hA0 hB0 hRefl strict)
+    return (some (finishOffProof a b sA0 sB0 0 0 kA0 kB0 hA0 hB0 hRefl strict), none)
   let mut sAUb? : Option OffsetEdge := none
   if sB0 == z && sA0 != z then
     if let some (hi, pfHi) ← directBaseUpper? sA0 then
       let e0 := mkWordOffEdge sA0 hi pfHi
       if need0 + hi ≤ kB0 then
-        return some (finishOffProof a b sA0 z 0 hi kA0 kB0 hA0 hB0 e0.pf strict)
+        return (some (finishOffProof a b sA0 z 0 hi kA0 kB0 hA0 hB0 e0.pf strict), none)
       sAUb? := some e0
   let mut baseEdges ← match cachedEdges? with
     | some (es, _) => pure es
     | none =>
       let qHadElems := !(← elemRef.get).isEmpty
       let hElemRef ← IO.mkRef (#[] : Array ElemEntry)
-      let es ← harvestOffsetEdges hElemRef
-      let hElems ← hElemRef.get
-      symGoalCacheRef.modify fun c => { c with edges? := some (es, hElems) }
+      let es ← harvestOffsetEdges hElemRef; let hElems ← hElemRef.get
+      newEdges? := some (es, hElems)
       if qHadElems && !hElems.isEmpty then
         let reRef ← IO.mkRef hElems
-        na ← normNatAffGoal reRef a
-        nb ← normNatAffGoal reRef b
+        na ← normNatAffGoal reRef a; nb ← normNatAffGoal reRef b
         elemRef.set (← reRef.get)
-      else
-        elemRef.set hElems
+      else elemRef.set hElems
       pure es
-  let (sA, kA, hA) := na.toBasePlusOff a
-  let (sB, kB, hB) := nb.toBasePlusOff b
+  let (sA, kA, hA) := na.toBasePlusOff a; let (sB, kB, hB) := nb.toBasePlusOff b
   let need := if strict then kA + 1 else kA
   if sA == sB && need ≤ kB then
     let hRefl := mkApp (k0 ``Nat.le_refl) (mkNatAdd sA z)
-    return some (finishOffProof a b sA sB 0 0 kA kB hA hB hRefl strict)
+    return (some (finishOffProof a b sA sB 0 0 kA kB hA hB hRefl strict), newEdges?)
   if let some e0 := sAUb? then
     if e0.src == sA then baseEdges := baseEdges.push e0
     else if sB == z && sA != z then
@@ -2422,57 +2440,45 @@ private initialize symGoalCacheRef : IO.Ref SymGoalCache ←
     if sB == z && sU != z then
       if let some (hi, pfHi) ← directBaseUpper? sU then
         baseEdges := baseEdges.push (mkWordOffEdge sU hi pfHi)
-  else
-    baseEdges := appendDivEdgesPure sA baseEdges
-  return solveOffsetGraphPure a b sA sB kA kB hA hB strict baseEdges monoEdges
+  else baseEdges := appendDivEdgesPure sA baseEdges
+  return (solveOffsetGraphPure a b sA sB kA kB hA hB strict baseEdges monoEdges, newEdges?)
 
-@[noinline] private def fastPropSymGoalCore? (tag : UInt8) (prop a b : Expr) :
-    Meta.Grind.GoalM (Option (Bool × Expr)) := do
+@[noinline] private def fastPropSymGoalCore? (cachedEdges? : Option SymEdges) (tag : UInt8)
+    (prop a b : Expr) : Meta.Grind.GoalM (Option (Bool × Expr) × Option SymEdges) := do
   if tag ≥ 2 then
-    return (← proveNatIneqGoal? a b (tag == 3)).map (true, ·)
+    let (pf?, newEdges?) ← proveNatIneqGoal? cachedEdges? a b (tag == 3)
+    return (pf?.map (true, ·), newEdges?)
   if tag == 0 then
     if b.nat? == some 0 || b.rawNatLit? == some 0 then
       if let some (lhs, modN) := natModSides? a then
-        if let some pf ← proveNatModZeroGoal? lhs modN then return some (true, pf)
+        if let some pf ← proveNatModZeroGoal? lhs modN then return (some (true, pf), none)
     if a.nat? == some 0 || a.rawNatLit? == some 0 then
       if let some (rhs, modN) := natModSides? b then
         if let some pf ← proveNatModZeroGoal? rhs modN then
-          return some (true, mkNatSymm b (mkNatLit 0) pf)
-  let eqPf? ← do
-    if let some ka ← findKey? a then
-      if let some kb ← findKey? b then
-        if ← Meta.Grind.isEqv ka kb then
-          pure (some (← Meta.Grind.mkEqProof ka kb))
-        else pure none
-      else pure none
-    else pure none
-  let pf? ← match eqPf? with
-    | some pf => pure (some pf)
-    | none =>
-      let initElems := match (← symGoalCacheRef.get).edges? with
-        | some (_, es) => es
-        | none => #[]
-      let elemRef ← IO.mkRef initElems
-      let na ← normNatAffGoal elemRef a
-      let nb ← normNatAffGoal elemRef b
-      if na.base? == nb.base? && na.off == nb.off then
-        let mid := na.normExpr
-        pure (some ((chainNatEq a mid b na.pf?
-          (nb.pf?.map (mkNatSymm b mid ·))).getD (mkNatRefl a)))
-      else pure none
-  return pf?.map fun pf =>
+          return (some (true, mkNatSymm b (mkNatLit 0) pf), none)
+  let mut pf? : Option Expr := none
+  if let some ka ← findKey? a then
+    if let some kb ← findKey? b then
+      if ← Meta.Grind.isEqv ka kb then pf? := some (← Meta.Grind.mkEqProof ka kb)
+  if pf?.isNone then
+    let elemRef ← IO.mkRef (match cachedEdges? with | some (_, es) => es | none => #[])
+    let na ← normNatAffGoal elemRef a; let nb ← normNatAffGoal elemRef b
+    if na.base? == nb.base? && na.off == nb.off then
+      let mid := na.normExpr
+      pf? := some ((chainNatEq a mid b na.pf?
+        (nb.pf?.map (mkNatSymm b mid ·))).getD (mkNatRefl a))
+  let out := pf?.map fun pf =>
     if tag == 0 then (true, pf) else (false, Expr.lam `h prop (mkApp (mkBVar 0) pf) .default)
+  return (out, none)
 
 @[noinline] private def fastPropSymGoal? (tag : UInt8) (prop a b : Expr) :
     Meta.Grind.GoalM (Option (Bool × Expr)) := do
   let c ← syncSymGoalCache
-  if !prop.hasExprMVar then
-    if let some cached := findSymQuery? c.queries prop then
-      return cached
-  let res ← fastPropSymGoalCore? tag prop a b
-  if !prop.hasExprMVar then
-    symGoalCacheRef.modify fun cur =>
-      if cur.queries.size < 64 then { cur with queries := cur.queries.push (prop, res) } else cur
+  let ok := !prop.hasExprMVar
+  if ok then if let some cached := findSymQuery? c.queries prop then return cached
+  let (res, newEdges?) ← fastPropSymGoalCore? c.edges? tag prop a b
+  if newEdges?.isSome || ok then
+    commitSymGoalCache c.key newEdges? (if ok then some (prop, res) else none)
   return res
 
 private def fastPropSymImpl? (egoal : Meta.Grind.Goal) (tag : UInt8) (prop a b : Expr) :
