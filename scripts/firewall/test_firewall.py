@@ -718,14 +718,14 @@ class TestFirewallRuleGroups(unittest.TestCase):
         in_pkg_repo = "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/JitCecCore.lean"
         in_pkg_align = "LeanQbe/T/Examples/Quartz/Bao1x/Netlist/WholeChipAlign.lean"
         out_arch = "LeanQbe/T/Examples/Quartz/Bao1x/Arch/Baochip1x.lean"
-        out_silicon = "LeanQbe/T/Examples/Quartz/Bao1x/Silicon/CellLibAudit.lean"
-        for rel in (in_pkg_repo, in_pkg_align, out_arch, out_silicon):
+        out_verify = "LeanQbe/T/Examples/Quartz/Bao1x/Verify/AuditCaveats.lean"
+        for rel in (in_pkg_repo, in_pkg_align, out_arch, out_verify):
             self.assertTrue((repo_root / rel).is_file(), f"missing repo fixture {rel}")
         repo_modsys = set(rm._discover_modsys_files(repo_root))
         self.assertNotIn(in_pkg_repo, repo_modsys)
         self.assertNotIn(in_pkg_align, repo_modsys)
         self.assertIn(out_arch, repo_modsys)
-        self.assertIn(out_silicon, repo_modsys)
+        self.assertIn(out_verify, repo_modsys)
         repo_audit = _by_id(fw.run_audit(repo_root, modsys=True))
         self.assertIn(in_pkg_repo, set(repo_audit["M5"].files))
         self.assertIn(in_pkg_align, set(repo_audit["M5"].files))
