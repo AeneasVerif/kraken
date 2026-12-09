@@ -2058,7 +2058,7 @@ def hints (I : Isa) (f : Fn)
     { dest := destT, entry := entryT, pre := preT, variant := varT, elide := elideIps,
       invertJnz := invT, deadFlags := fh.deadFlags,
       nslots := outF.finalSlots, saved := outF.usedCs.map fun r => c.gReg.getD r I.frame.sp }
-  let h1 := fastAddDeferHints h0 t0 nv nl
+  let h1 := fastAddDeferHints h0 t0 nv nl c.addrDeps c.rmwDeps
   let mulHiIps := computeMulHiIps I elideIps destT h1.saved tFinal
   let flagOnlyBool := SpillFlags.computeFlagOnlyBool I elideIps h1.deferJnz h1.deferLea
     fh.deadFlags h1.variant destT tFinal
