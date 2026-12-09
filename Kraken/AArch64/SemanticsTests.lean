@@ -45,3 +45,35 @@ private def wrapping : MachineData :=
       { regs := { SP := 0x1008 } } (fun _ => .done ⟨{}, 0⟩) with
   | .unaligned_sp sp => sp == 0x1008#64
   | _ => false
+
+private def runPrfm (ops : List (Operation .W64)) (data : MachineData) : Option MachineData :=
+  let prog := .label "main" :: ops.map (fun op => .instr ⟨.W64, op⟩)
+  let exe := Program.fakeLayout prog
+  letI := exe.labels
+  let start := Kraken.label! "main"
+  let done (st : MachineState) := st.pc == exe.addrOf prog.length
+  ((Executable.eval exe { data, pc := start } done).map (·.data)).toOption
+
+#guard
+  let init : MachineData := {
+    regs := { X0 := 0, X1 := 0xdeadbeef, SP := 0x100 },
+    status := { n := true, z := false, c := true, v := true }
+  }
+  runPrfm [
+    .PRFM .pldl1keep { base := .X0, off := 0 },
+    .PRFM .pldl2keep { base := .SP, off := 64 },
+    .PRFM .pstl3strm { base := .X1, off := 64 }
+  ] init == some init
+
+#guard
+  let init : MachineData := {
+    regs := { SP := 0x108 },
+    status := { n := false, z := true, c := false, v := false }
+  }
+  runPrfm [
+    .PRFM .pldl1keep { base := .SP, off := 0 },
+    .PRFM .plil2strm {
+      base := .SP,
+      off := .reg { reg := ⟨.W64, .X0⟩, ext := { type := .UXTX, amount := .E3 } }
+    }
+  ] init == some init
