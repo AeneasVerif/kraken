@@ -1078,7 +1078,7 @@ example {var fn} (s : var (.either (.bits 8) (.bits 8))) : QEExpr var fn (.bits 
 example {var : QType → Type} (x : var (.bits 32)) : QFnExpr var (.bits 32) :=
   (quartz| addHelperFn(x, 1))
 
-/-- error: quartz: `let fn` / `fn` requires a `QFns` target type -/
+/-- error: quartz: `use` / `let fn` / `fn` requires a `QFns` target type -/
 #guard_msgs in
 example {var fn} (x : var (.bits 8)) : QEExpr var fn (.bits 8) :=
   (quartz| let fn f(a : .bits 8) : .bits 8 := a; x)

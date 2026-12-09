@@ -64,7 +64,6 @@ private theorem set8_take8 (xs : List (BitVec 64)) (r0 r1 r2 r3 r4 r5 r6 r7 : Bi
     hL r0 rfl (by decide)]
   rfl
 
-set_option linter.unusedVariables false in
 /-- Unified WP soundness proof for the inline `4×4` multiply fast path (`mul4x4Expr`). -/
 public theorem mul4x4_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
     {a na b nb out : BitVec 64}
@@ -85,6 +84,8 @@ public theorem mul4x4_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
       (array64 out outXs' ⋆ (array64 b bXs ⋆ R)) m' →
       Q (BitVec.ofNat 64 tn, ()) m') :
     wp Γ Q X (mul4x4Expr a b out) m := by
+  -- Keep `na`, `nb` in the signature for callers passing `(na := ...) (nb := ...)` (e.g. `bn_mul`).
+  let _ := na; let _ := nb
   have hb0 : 0 < bXs.length := Nat.lt_of_lt_of_le (by decide) hb4
   have hb1 : 1 < bXs.length := Nat.lt_of_lt_of_le (by decide) hb4
   have hb2 : 2 < bXs.length := Nat.lt_of_lt_of_le (by decide) hb4
