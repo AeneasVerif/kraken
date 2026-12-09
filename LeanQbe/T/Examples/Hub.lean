@@ -1435,6 +1435,8 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInv
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInvConcrete
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInvPreservation
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreRefinesStep
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Rv32IsaSpec
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.SocBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
