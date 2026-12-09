@@ -893,6 +893,135 @@ class TestFiArchiveWorker(unittest.TestCase):
             bad_doc = json.loads((bad_out / "summary.json").read_text(encoding="utf-8"))
             self.assertEqual(bad_doc["disagreements"], 1)
 
+    def test_mode_b2_summarize_emits_paired_csv_xz_and_clamps_mode_a(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="test_fi_b2_csv_") as td_str:
+            td = pathlib.Path(td_str)
+            staging = td / "staging"
+            staging.mkdir(parents=True)
+
+            # Paired C1 @15s JSONL (3 solved, 1 timeout=124, 1 pret-unknown=1) + sibling results_x64.jsonl.xz (with C4).
+            c1_jsonl = td / "c1_x64_76k.jsonl"
+            c1_rows = [
+                {"idx": 1, "archive_id": "aid_fast", "c1_rc": 10, "c1_ms": 40.0},
+                {"idx": 2, "archive_id": "aid_subms", "c1_rc": 20, "c1_ms": 0.4},
+                {"idx": 3, "archive_id": "aid_slow_b2", "c1_rc": 10, "c1_ms": 12000.0},
+                {"idx": 4, "archive_id": "aid_c1_to", "c1_rc": 124, "c1_ms": 15000.0},
+                {"idx": 5, "archive_id": "satlib_pret_1", "c1_rc": 1, "c1_ms": 0.3},
+            ]
+            c1_jsonl.write_text("".join(json.dumps(r) + "\n" for r in c1_rows), encoding="utf-8")
+
+            c4_xz = td / "results_x64.jsonl.xz"
+            c4_rows = [
+                {"idx": 1, "archive_id": "aid_fast", "c1": {"rc": 10, "wall_ms": 40.0}, "c4": {"rc": 10, "wall_ms": 55.0}},
+                {"idx": 2, "archive_id": "aid_subms", "c1": {"rc": 20, "wall_ms": 0.4}, "c4": {"rc": 20, "wall_ms": 0.3}},
+                {"idx": 3, "archive_id": "aid_slow_b2", "c1": {"rc": 10, "wall_ms": 12000.0}, "c4": {"rc": 10, "wall_ms": 13500.0}},
+                {"idx": 4, "archive_id": "aid_c1_to", "c1": {"rc": 124, "wall_ms": 15000.0}, "c4": {"rc": 124, "wall_ms": 15000.0}},
+                {"idx": 5, "archive_id": "satlib_pret_1", "c1": {"rc": 1, "wall_ms": 0.3}, "c4": {"rc": 1, "wall_ms": 0.3}},
+            ]
+            c4_xz.write_bytes(
+                lzma.compress("".join(json.dumps(r) + "\n" for r in c4_rows).encode("utf-8"))
+            )
+
+            res_jsonl = td / "results.jsonl"
+            res_rows = [
+                {"idx": 1, "archive_id": "aid_fast", "rc": 10, "expected": "sat", "disagree": 0, "model_ok": 1, "wall_ms": 120.5},
+                {"idx": 2, "archive_id": "aid_subms", "rc": 20, "expected": "unsat", "disagree": 0, "model_ok": -1, "wall_ms": 0.35},
+                # Solved at 45s in Mode B2: timeout in Mode A (@15s), solved in Mode B1 (@150s)!
+                {"idx": 3, "archive_id": "aid_slow_b2", "rc": 10, "expected": "sat", "disagree": 0, "model_ok": 1, "wall_ms": 45000.0},
+                {"idx": 4, "archive_id": "aid_c1_to", "rc": 124, "expected": "sat", "disagree": 0, "model_ok": -1, "wall_ms": 15005.0},
+                {"idx": 5, "archive_id": "satlib_pret_1", "rc": 0, "expected": "unknown", "disagree": 0, "model_ok": -1, "wall_ms": 0.5},
+            ]
+            res_jsonl.write_text("".join(json.dumps(r) + "\n" for r in res_rows), encoding="utf-8")
+
+            out_dir = td / "out_b2"
+            run_checked(
+                [
+                    "bash",
+                    str(ROOT / "bench/kissat/run_fi_76k_devrez.sh"),
+                    "--summarize-only", str(res_jsonl),
+                    "--mode", "B2",
+                    "--arch", "x86_64",
+                    "--vm-ir", "rb64",
+                    "--c1-results", str(c1_jsonl),
+                    "--staging-dir", str(staging),
+                    "--out-dir", str(out_dir),
+                ],
+                timeout=60.0,
+            )
+
+            doc = json.loads((out_dir / "summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(doc["vm_ir"], "rb64")
+            self.assertEqual(doc["disagreements"], 0)
+            self.assertTrue(doc["sat_model_ok_all"])
+            self.assertEqual(doc["fi_solved"], 3)
+            self.assertEqual(doc["mode_a_projection"]["fi_solved"], 2)
+
+            mode_a_xz = out_dir / "survival_mode_A_15s.csv.xz"
+            mode_b1_xz = out_dir / "survival_mode_B1_150s.csv.xz"
+            self.assertTrue(mode_a_xz.is_file())
+            self.assertTrue(mode_b1_xz.is_file())
+
+            a_txt = lzma.decompress(mode_a_xz.read_bytes()).decode("utf-8")
+            self.assertIn("# timeout_s: 15", a_txt)
+            self.assertIn("# x64_cpu: AMD EPYC Zen 5", a_txt)
+            a_body = [ln for ln in a_txt.splitlines() if ln and not ln.startswith("#")]
+            a_rows = {r["id"]: r for r in csv.DictReader(a_body)}
+            self.assertEqual(len(a_rows), 5)
+            self.assertEqual(a_rows["aid_fast"]["x64_c1_ms"], "40")
+            self.assertEqual(a_rows["aid_fast"]["x64_c4_ms"], "55")
+            self.assertEqual(a_rows["aid_fast"]["x64_fi_ms"], "120")
+            # Sub-ms solves clamp to 1 ms so plot_dual_arch_survival does not drop them.
+            self.assertEqual(a_rows["aid_subms"]["x64_c1_ms"], "1")
+            self.assertEqual(a_rows["aid_subms"]["x64_c4_ms"], "1")
+            self.assertEqual(a_rows["aid_subms"]["x64_fi_ms"], "1")
+            # 45s solve in Mode B2 is projected to timeout ("") at @15s.
+            self.assertEqual(a_rows["aid_slow_b2"]["x64_c1_ms"], "12000")
+            self.assertEqual(a_rows["aid_slow_b2"]["x64_fi_ms"], "")
+            self.assertEqual(a_rows["aid_c1_to"]["x64_fi_ms"], "")
+            self.assertEqual(a_rows["satlib_pret_1"]["x64_fi_ms"], "")
+
+            b_txt = lzma.decompress(mode_b1_xz.read_bytes()).decode("utf-8")
+            self.assertIn("# timeout_s: 150", b_txt)
+            b_body = [ln for ln in b_txt.splitlines() if ln and not ln.startswith("#")]
+            b_rows = {r["id"]: r for r in csv.DictReader(b_body)}
+            self.assertEqual(set(b_rows.keys()), {"aid_fast", "aid_subms", "aid_slow_b2"})
+            self.assertNotIn("x64_c4_ms", b_rows["aid_fast"])
+            self.assertEqual(b_rows["aid_slow_b2"]["x64_fi_ms"], "45000")
+
+    def test_run_fi_76k_devrez_readiness_guards(self) -> None:
+        sh_path = ROOT / "bench/kissat/run_fi_76k_devrez.sh"
+        sh_txt = sh_path.read_text(encoding="utf-8")
+        self.assertNotIn("-r 1000", sh_txt)
+        self.assertIn("-r 400000", sh_txt)
+        self.assertIn("memory.limit_in_bytes", sh_txt)
+        self.assertIn("memory.failcnt", sh_txt)
+        self.assertIn("pick_live_ssh_sock", sh_txt)
+        self.assertIn("ControlMaster=auto", sh_txt)
+        self.assertIn("ControlPersist=4h", sh_txt)
+        self.assertIn("gzip -1 -c", sh_txt)
+        self.assertNotIn('scp "${DEVREZ_SSH_OPTS[@]}" "root@${COMPUTE_FQDN}:${REMOTE_DIR}/results.jsonl"', sh_txt)
+        self.assertIn("TAR_STREAMS=8", sh_txt)
+        self.assertIn("JOBS=160", sh_txt)
+        self.assertIn('LEASE_DURATION="2h"', sh_txt)
+        self.assertIn("--vm-ir", sh_txt)
+        self.assertIn("--strict-silicon", sh_txt)
+        self.assertIn("REMOTE_SMOKE_OK", sh_txt)
+        self.assertIn("PT_DYNAMIC", sh_txt)
+
+        help_res = run_checked(["bash", str(sh_path), "--help"], timeout=10.0)
+        self.assertIn("--vm-ir", help_res.stdout)
+        self.assertIn("--strict-silicon", help_res.stdout)
+
+        bad_ir = subprocess.run(
+            ["bash", str(sh_path), "--vm-ir", "bogus"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            timeout=10.0,
+            check=False,
+        )
+        self.assertEqual(bad_ir.returncode, 2)
+
     @unittest.skipUnless(
         os.environ.get("RUN_FI_ARCHIVE_E2E") == "1",
         "heavy E2E build/sweep; run test_fi_archive_worker.py directly or set RUN_FI_ARCHIVE_E2E=1",

@@ -521,6 +521,73 @@ class TestPlotDualArchSurvival(unittest.TestCase):
             with self.assertRaises(ValueError):
                 pda.validate_svg_document(bad_svg)
 
+    def test_fi_canonical_style_and_synthetic_76k_svg_under_40kb(self) -> None:
+        self.assertIn("fi", pda.CANONICAL_STYLES)
+        self.assertIn("fi", pda.CANONICAL_SOLVER_ORDER)
+        fi_st = pda.style_for_solver("fi", 0)
+        self.assertEqual(fi_st["label"], "Pack64VM (Pure Lean)")
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            n_total = 76239
+            n_c1 = 63239
+            n_c4 = 63159
+            n_fi = 60489
+            buf = io.StringIO()
+            for hl in (
+                "# leanqbe-dual-arch-survival v1",
+                "# run_tag: synth_76k_modeA",
+                "# suite: Full 76,239-CNF Archive (@15s)",
+                "# timeout_s: 15",
+                "# metric: wall_ms",
+                "# time_unit: ms",
+                "# x64_cpu: AMD EPYC Zen 5",
+                "# solvers: c1,c4,fi",
+            ):
+                buf.write(hl + "\n")
+            w = csv.writer(buf, lineterminator="\n")
+            w.writerow(["id", "suite", "verdict", "x64_c1_ms", "x64_c4_ms", "x64_fi_ms"])
+            for i in range(n_total):
+                verdict = "sat" if i % 7 != 0 else "unsat"
+                if i < n_c1:
+                    frac = i / float(n_c1 - 1)
+                    c1_ms = max(1, min(15000, int(round(1.0 * (15000.0 ** frac)))))
+                else:
+                    c1_ms = None
+                c4_ms = max(1, min(15000, int(round(c1_ms * 1.02)))) if (c1_ms is not None and i < n_c4) else None
+                fi_ms = max(1, min(15000, int(round(c1_ms * 10.0)))) if (c1_ms is not None and i < n_fi and c1_ms * 10.0 <= 15000.0) else None
+                w.writerow([
+                    f"aid_{i:05d}",
+                    "satlib" if i < 50304 else "gbd",
+                    verdict,
+                    "" if c1_ms is None else str(c1_ms),
+                    "" if c4_ms is None else str(c4_ms),
+                    "" if fi_ms is None else str(fi_ms),
+                ])
+
+            csv_xz = tmp / "survival_mode_A_15s.csv.xz"
+            csv_xz.write_bytes(lzma.compress(buf.getvalue().encode("utf-8"), preset=1))
+            svg_a = tmp / "kissat_fi_76k_modeA_survival.svg"
+            rc = pda.main([
+                "plot",
+                "--csv", str(csv_xz),
+                "--solver-label", "fi=Pack64VM (Pure Lean)",
+                "--suite", "Full 76,239-CNF Archive (@15s)",
+                "-o", str(svg_a),
+            ])
+            self.assertEqual(rc, 0)
+            svg_txt = svg_a.read_text(encoding="utf-8")
+            info = assert_strict_svg_invariants(
+                self,
+                svg_txt,
+                expect_dense_min_vertices=150,
+                expect_arm64_label=False,
+                expect_x64_label=True,
+            )
+            self.assertEqual(len(info["curve_vertices"]), 3)
+            self.assertIn("Pack64VM (Pure Lean)", svg_txt)
+            self.assertLess(info["bytes"], 40 * 1024)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -33,9 +33,11 @@ STAGING_DIR="$DEFAULT_STAGING"
 TASKS_TSV=""
 CNF_DIR=""
 C1_RESULTS=""
+C4_RESULTS=""
 C1_BIN=""
 WORKER_BIN=""
 P64_PATH=""
+VM_IR="fi"
 OUT_DIR=""
 JOBS=""
 MAX_WORK_MB=512
@@ -44,34 +46,40 @@ TIMEOUT_SOLVED="150.0"
 LOCAL_RUN=0
 VERIFY_ONLY=0
 SUMMARIZE_ONLY=""
+STRICT_SILICON=0
+ALLOW_DISAGREE=0
 POOL="kernel-development"
 LEASE_DURATION=""
-TAR_STREAMS=4
+TAR_STREAMS=8
 
 usage() {
   cat <<'EOF'
 usage: bash bench/kissat/run_fi_76k_devrez.sh [options]
   --mode <A|B1|B2>               Run mode: A (@15s flat), B1 (C1-solved @150s), B2 (150s+15s) (default: B1)
   --arch <x86_64|aarch64>        Target architecture (default: host arch)
+  --vm-ir <fi|rb64>              FastInterp frontend IR when building kissat.p64 (default: fi)
   --sample <N>                   Deterministic stratified sample of N tasks (0 = all)
   --staging-dir <dir>            Archive staging dir containing tasks_full_archive_lpt.tsv & cnfs/
   --tasks <tsv>                  Explicit input task TSV override
   --cnf-dir <dir>                Explicit local .cnf.xz directory override
-  --c1-results <jsonl|csv>       Paired C1 @15s baseline timings/verdicts for B1/B2 & bucket ratios
+  --c1-results <jsonl|xz|csv>    Paired C1 @15s baseline timings/verdicts for B1/B2 & bucket ratios
+  --c4-results <jsonl|xz|csv>    Optional paired C4 @15s baseline timings for Mode A CSV/SVG
   --c1-bin <path>                Optional C1 Kissat binary to measure paired C1 @15s baseline first
   --worker-bin <path>            Prebuilt static kissat_fi_archive_worker ELF (auto-built if omitted)
   --p64 <path>                   Prebuilt kissat.p64 bytecode file (auto-emitted if omitted)
-  --out-dir <dir>                Output directory for TSV, results.jsonl, summary.{json,md}
-  -j, --jobs <N>                 Worker process count (default: local nproc, or 96 x86_64 / 64 aarch64)
+  --out-dir <dir>                Output directory for TSV, results.jsonl, summary.{json,md}, .csv.xz, .svg
+  -j, --jobs <N>                 Worker process count (default: local nproc, or 160 x86_64 / 64 aarch64)
   --max-work-mb <MB>             Adaptive workspace ceiling in MiB (default: 512)
   --timeout-a <SEC>              Flat / C1-TO timeout in seconds (default: 15.0)
   --timeout-solved <SEC>         Scaled C1-solved timeout for B1/B2 in seconds (default: 150.0)
   --local                        Execute locally without acquiring a DevRez lease
   --verify-only                  Verify static ELF, check_pack64_vm, and mode TSV without executing
   --summarize-only <jsonl>       Summarize an existing results.jsonl against C1 and exit
+  --strict-silicon               Require primary silicon (astoria/turin or athena/maple) without fallback
+  --allow-disagree               Pass --allow-disagree to kissat_fi_archive_worker
   --pool <name>                  DevRez pool (default: kernel-development)
-  --duration <dur>               DevRez lease duration override (default: 1h for A/B1 x86_64, else 2h)
-  --tar-streams <K>              Parallel tar+ssh streams for remote .cnf.xz staging (default: 4)
+  --duration <dur>               DevRez lease duration override (default: 2h)
+  --tar-streams <K>              Parallel tar+ssh streams for remote .cnf.xz staging (default: 8)
   -h, --help                     Show this help message
 EOF
 }
@@ -80,11 +88,13 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --mode) MODE="${2:?missing --mode}"; shift 2 ;;
     --arch) ARCH="${2:?missing --arch}"; shift 2 ;;
+    --vm-ir) VM_IR="${2:?missing --vm-ir}"; shift 2 ;;
     --sample) SAMPLE_N="${2:?missing --sample}"; shift 2 ;;
     --staging-dir) STAGING_DIR="${2:?missing --staging-dir}"; shift 2 ;;
     --tasks) TASKS_TSV="${2:?missing --tasks}"; shift 2 ;;
     --cnf-dir) CNF_DIR="${2:?missing --cnf-dir}"; shift 2 ;;
     --c1-results) C1_RESULTS="${2:?missing --c1-results}"; shift 2 ;;
+    --c4-results) C4_RESULTS="${2:?missing --c4-results}"; shift 2 ;;
     --c1-bin) C1_BIN="${2:?missing --c1-bin}"; shift 2 ;;
     --worker-bin) WORKER_BIN="${2:?missing --worker-bin}"; shift 2 ;;
     --p64) P64_PATH="${2:?missing --p64}"; shift 2 ;;
@@ -96,6 +106,8 @@ while [[ $# -gt 0 ]]; do
     --local) LOCAL_RUN=1; shift ;;
     --verify-only) VERIFY_ONLY=1; shift ;;
     --summarize-only) SUMMARIZE_ONLY="${2:?missing --summarize-only}"; shift 2 ;;
+    --strict-silicon) STRICT_SILICON=1; shift ;;
+    --allow-disagree) ALLOW_DISAGREE=1; shift ;;
     --pool) POOL="${2:?missing --pool}"; shift 2 ;;
     --duration) LEASE_DURATION="${2:?missing --duration}"; shift 2 ;;
     --tar-streams) TAR_STREAMS="${2:?missing --tar-streams}"; shift 2 ;;
@@ -114,16 +126,27 @@ case "$ARCH" in
   *) echo "ERROR: unsupported --arch '$ARCH' (expected x86_64 or aarch64)" >&2; exit 2 ;;
 esac
 
+case "$VM_IR" in
+  fi|rb64) ;;
+  *) echo "ERROR: unsupported --vm-ir '$VM_IR' (expected fi or rb64)" >&2; exit 2 ;;
+esac
+
 OUT_DIR="${OUT_DIR:-/tmp/fi_76k_${MODE}_${ARCH}}"
 mkdir -p "$OUT_DIR"
 
 summarize_results_py() {
   local results_jsonl="$1" c1_path="$2" staging_dir="$3" arch="$4" mode="$5" timeout_a="$6" out_dir="$7"
-  python3 -B - "$results_jsonl" "$c1_path" "$staging_dir" "$arch" "$mode" "$timeout_a" "$out_dir" <<'PY'
+  local timeout_solved="${8:-$TIMEOUT_SOLVED}" vm_ir="${9:-$VM_IR}" c4_path="${10:-$C4_RESULTS}"
+  python3 -B - "$results_jsonl" "$c1_path" "$staging_dir" "$arch" "$mode" "$timeout_a" "$out_dir" \
+    "$timeout_solved" "$vm_ir" "$c4_path" "$SCRIPT_DIR/plot_dual_arch_survival.py" <<'PY'
 import csv
+import importlib.util
+import io
 import json
+import lzma
 import math
 import pathlib
+import subprocess
 import sys
 
 res_path = pathlib.Path(sys.argv[1])
@@ -133,6 +156,10 @@ arch = sys.argv[4]
 mode = sys.argv[5]
 timeout_a_s = float(sys.argv[6])
 out_dir = pathlib.Path(sys.argv[7])
+timeout_solved_s = float(sys.argv[8])
+vm_ir = sys.argv[9]
+c4_arg = sys.argv[10]
+plot_py = pathlib.Path(sys.argv[11])
 
 BUCKETS = [
     ("<50ms", 0.0, 50.0),
@@ -142,6 +169,12 @@ BUCKETS = [
     ("1.5-5s", 1500.0, 5000.0),
     ("5-15s", 5000.0, 15000.0001),
 ]
+
+
+def open_text_maybe_xz(path: pathlib.Path):
+    if path.suffix.lower() == ".xz":
+        return lzma.open(path, "rt", encoding="utf-8")
+    return open(path, encoding="utf-8")
 
 
 def norm_rc(v) -> int:
@@ -167,25 +200,74 @@ def pick_verdict_field(rec: dict, *keys: str):
     return None
 
 
-def load_c1_baseline(c1_file_str: str) -> dict[str, tuple[int, float | None]]:
-    """Map archive_id (and str(idx)) -> (c1_rc, c1_ms)."""
+def load_solver_map(
+    file_path: pathlib.Path,
+    solver_name: str,
+    extra_c4_out: dict[str, tuple[int, float | None]] | None = None,
+) -> dict[str, tuple[int, float | None]]:
+    out: dict[str, tuple[int, float | None]] = {}
+    arch_col = f"{'arm64' if arch == 'aarch64' else 'x64'}_{solver_name}_s"
+    ms_key = f"{solver_name}_ms"
+    rc_key = f"{solver_name}_rc"
+    is_csv = file_path.name.endswith((".csv", ".csv.xz"))
+    with open_text_maybe_xz(file_path) as f:
+        if is_csv:
+            for row in csv.DictReader(f):
+                key = (row.get("archive_id") or row.get("id") or "").strip()
+                if not key:
+                    continue
+                if ms_key in row and (row[ms_key] or "").strip():
+                    ms = float(row[ms_key])
+                    rc = norm_rc(pick_verdict_field(row, rc_key, "rc", "verdict"))
+                    out[key] = (rc, ms)
+                elif arch_col in row:
+                    raw_t = (row.get(arch_col) or "").strip()
+                    rc = norm_rc(pick_verdict_field(row, "verdict", "rc"))
+                    out[key] = (
+                        (rc if rc in (10, 20) else 0) if raw_t else 124,
+                        float(raw_t) * 1000.0 if raw_t else None,
+                    )
+        else:
+            for ln in f:
+                if not ln.strip():
+                    continue
+                r = json.loads(ln)
+                aid = str(r.get("archive_id") or r.get("id") or "").strip()
+                nested = r.get(solver_name)
+                if isinstance(nested, dict):
+                    rc = norm_rc(nested.get("rc"))
+                    ms_val = nested.get("wall_ms")
+                else:
+                    rc = norm_rc(pick_verdict_field(r, rc_key, "rc", "verdict"))
+                    ms_val = r.get(ms_key, r.get("wall_ms"))
+                tup = (rc, float(ms_val) if ms_val is not None else None)
+                if aid:
+                    out[aid] = tup
+                if "idx" in r:
+                    out[f"idx:{r['idx']}"] = tup
+                if extra_c4_out is not None and isinstance(r.get("c4"), dict):
+                    c4_rc = norm_rc(r["c4"].get("rc"))
+                    c4_ms_v = r["c4"].get("wall_ms")
+                    c4_tup = (c4_rc, float(c4_ms_v) if c4_ms_v is not None else None)
+                    if aid:
+                        extra_c4_out[aid] = c4_tup
+                    if "idx" in r:
+                        extra_c4_out[f"idx:{r['idx']}"] = c4_tup
+    return out
+
+
+def load_c1_and_c4_baselines(
+    c1_file_str: str, c4_file_str: str
+) -> tuple[dict[str, tuple[int, float | None]], dict[str, tuple[int, float | None]]]:
+    """Map archive_id (and idx:<N>) -> (rc, ms) for C1 and optional C4 baselines."""
     c1_map: dict[str, tuple[int, float | None]] = {}
+    c4_map: dict[str, tuple[int, float | None]] = {}
 
     # Load auto-reconciled Suite-A C1 timings from staging_dir if available as base fallback.
     suite_csv = staging_dir.parent / "suite_a_1207_e190f461.csv"
     suite_rec = staging_dir / "suite_a_1207_reconciled.jsonl"
     if suite_csv.is_file() and suite_rec.is_file():
-        col = "arm64_c1_s" if arch == "aarch64" else "x64_c1_s"
-        sa_times: dict[str, tuple[int, float | None]] = {}
-        with open(suite_csv, encoding="utf-8") as f:
-            for row in csv.DictReader(f):
-                raw_t = (row.get(col) or "").strip()
-                v_rc = norm_rc(row.get("verdict"))
-                if raw_t:
-                    t_ms = float(raw_t) * 1000.0
-                    sa_times[row["id"]] = (v_rc if v_rc in (10, 20) else 0, t_ms)
-                else:
-                    sa_times[row["id"]] = (124, None)
+        sa_times = load_solver_map(suite_csv, "c1")
         with open(suite_rec, encoding="utf-8") as f:
             for ln in f:
                 if not ln.strip():
@@ -198,46 +280,30 @@ def load_c1_baseline(c1_file_str: str) -> dict[str, tuple[int, float | None]]:
                 if rec.get("matched") and aid and rec.get("era") != "smt_hw_sv" and sid in sa_times:
                     c1_map[aid] = sa_times[sid]
 
-    if not c1_file_str:
-        return c1_map
+    if c1_file_str:
+        p = pathlib.Path(c1_file_str)
+        if not p.is_file():
+            raise FileNotFoundError(f"C1 baseline file not found: {p}")
+        c1_map.update(load_solver_map(p, "c1", extra_c4_out=None if c4_file_str else c4_map))
 
-    p = pathlib.Path(c1_file_str)
-    if not p.is_file():
-        raise FileNotFoundError(f"C1 baseline file not found: {p}")
+    if c4_file_str:
+        c4_p = pathlib.Path(c4_file_str)
+        if not c4_p.is_file():
+            raise FileNotFoundError(f"C4 baseline file not found: {c4_p}")
+        c4_map = load_solver_map(c4_p, "c4")
+    elif not c4_map and c1_file_str and mode in ("A", "B2"):
+        arch_tag = "arm64" if arch == "aarch64" else "x64"
+        c1_p = pathlib.Path(c1_file_str)
+        for cand in (
+            c1_p.parent / f"results_{arch_tag}.jsonl",
+            c1_p.parent / f"results_{arch_tag}.jsonl.xz",
+            c1_p.parent / f"run_{arch_tag}" / f"results_{arch_tag}.jsonl",
+        ):
+            if cand.is_file():
+                c4_map = load_solver_map(cand, "c4")
+                break
 
-    if p.suffix.lower() == ".csv":
-        col = "arm64_c1_s" if arch == "aarch64" else "x64_c1_s"
-        with open(p, encoding="utf-8") as f:
-            for row in csv.DictReader(f):
-                key = (row.get("archive_id") or row.get("id") or "").strip()
-                if not key:
-                    continue
-                if "c1_ms" in row and (row["c1_ms"] or "").strip():
-                    ms = float(row["c1_ms"])
-                    rc = norm_rc(pick_verdict_field(row, "c1_rc", "rc", "verdict"))
-                    c1_map[key] = (rc, ms)
-                elif col in row:
-                    raw_t = (row.get(col) or "").strip()
-                    rc = norm_rc(pick_verdict_field(row, "verdict", "rc"))
-                    c1_map[key] = (
-                        (rc if rc in (10, 20) else 0) if raw_t else 124,
-                        float(raw_t) * 1000.0 if raw_t else None,
-                    )
-    else:
-        with open(p, encoding="utf-8") as f:
-            for ln in f:
-                if not ln.strip():
-                    continue
-                r = json.loads(ln)
-                ms_val = r.get("c1_ms", r.get("wall_ms"))
-                ms = float(ms_val) if ms_val is not None else None
-                rc = norm_rc(pick_verdict_field(r, "c1_rc", "rc", "verdict"))
-                aid = str(r.get("archive_id") or r.get("id") or "").strip()
-                if aid:
-                    c1_map[aid] = (rc, ms)
-                if "idx" in r:
-                    c1_map[f"idx:{r['idx']}"] = (rc, ms)
-    return c1_map
+    return c1_map, c4_map
 
 
 def geomean(xs: list[float]) -> float | None:
@@ -259,8 +325,9 @@ def percentile(xs: list[float], q: float) -> float | None:
     return s[lo] * (hi - k) + s[hi] * (k - lo)
 
 
-c1_map = load_c1_baseline(c1_arg)
-rows = [json.loads(ln) for ln in res_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+c1_map, c4_map = load_c1_and_c4_baselines(c1_arg, c4_arg)
+with open_text_maybe_xz(res_path) as f:
+    rows = [json.loads(ln) for ln in f if ln.strip()]
 
 bucket_rows: dict[str, list[tuple[dict, int, float | None]]] = {b[0]: [] for b in BUCKETS}
 bucket_rows["unpaired/C1-TO"] = []
@@ -273,7 +340,6 @@ total_unk = 0
 total_disagree = 0
 sat_model_ok = 0
 par2_sum_s = 0.0
-penalty_s = 2.0 * timeout_a_s
 
 for r in rows:
     rc = int(r["rc"])
@@ -282,28 +348,37 @@ for r in rows:
     aid = str(r["archive_id"])
     c1_hit = c1_map.get(aid) or c1_map.get(f"idx:{r['idx']}")
     c1_rc, c1_ms = c1_hit if c1_hit is not None else (0, None)
+    c1_is_solved = c1_rc in (10, 20) and c1_ms is not None
 
     if (rc == 10 and c1_rc == 20) or (rc == 20 and c1_rc == 10):
         dis = 1
     total_disagree += dis
 
+    if mode == "B1":
+        row_budget_s = timeout_solved_s
+    elif mode == "B2":
+        row_budget_s = timeout_solved_s if c1_is_solved else timeout_a_s
+    else:
+        row_budget_s = timeout_a_s
+    row_penalty_s = 2.0 * row_budget_s
+
     if rc == 10:
         total_sat += 1
         if int(r.get("model_ok", 0)) == 1:
             sat_model_ok += 1
-        par2_sum_s += min(wall_ms / 1000.0, penalty_s)
+        par2_sum_s += min(wall_ms / 1000.0, row_penalty_s)
     elif rc == 20:
         total_unsat += 1
-        par2_sum_s += min(wall_ms / 1000.0, penalty_s)
+        par2_sum_s += min(wall_ms / 1000.0, row_penalty_s)
     elif rc == 124:
         total_to += 1
-        par2_sum_s += penalty_s
+        par2_sum_s += row_penalty_s
     else:
         total_unk += 1
-        par2_sum_s += penalty_s
+        par2_sum_s += row_penalty_s
 
     placed = False
-    if c1_rc in (10, 20) and c1_ms is not None:
+    if c1_is_solved:
         all_c1_solved_pairs.append((r, c1_rc, c1_ms))
         for bname, lo_ms, hi_ms in BUCKETS:
             if lo_ms <= c1_ms < hi_ms:
@@ -361,6 +436,7 @@ n_total = len(rows)
 summary_doc = {
     "arch": arch,
     "mode": mode,
+    "vm_ir": vm_ir,
     "total_tasks": n_total,
     "fi_solved": total_sat + total_unsat,
     "fi_sat": total_sat,
@@ -376,12 +452,216 @@ summary_doc = {
 }
 
 
+def fmt_ms_cell(rc_val: int, ms_val: float | None, budget_s: float, ok: bool = True) -> str:
+    if not ok or rc_val not in (10, 20) or ms_val is None:
+        return ""
+    budget_ms_f = budget_s * 1000.0
+    if not math.isfinite(ms_val) or ms_val < 0.0 or ms_val > budget_ms_f + 1e-3:
+        return ""
+    budget_ms_i = max(1, int(round(budget_ms_f)))
+    return str(max(1, min(budget_ms_i, int(round(ms_val)))))
+
+
+def emit_paired_survival_csv_xz(
+    csv_xz_path: pathlib.Path,
+    items: list[tuple[dict, int, float | None]],
+    budget_s: float,
+    include_c4: bool,
+    suite_label: str,
+    run_tag: str,
+) -> pathlib.Path | None:
+    if not items:
+        return None
+    arch_pfx = "arm64" if arch == "aarch64" else "x64"
+    cpu_hdr_key = f"{arch_pfx}_cpu"
+    cpu_hdr_val = "Arm Neoverse-V2" if arch == "aarch64" else "AMD EPYC Zen 5"
+    has_c1 = any(crc in (10, 20) and cms is not None for _, crc, cms in items)
+    c4_hits: list[tuple[int, float | None]] = []
+    has_c4 = False
+    for r, _, _ in items:
+        aid = str(r["archive_id"])
+        hit = (c4_map.get(aid) or c4_map.get(f"idx:{r['idx']}")) if include_c4 else None
+        tup = hit if hit is not None else (0, None)
+        c4_hits.append(tup)
+        if include_c4 and tup[0] in (10, 20) and tup[1] is not None:
+            has_c4 = True
+
+    sols: list[str] = []
+    if has_c1:
+        sols.append("c1")
+    if has_c4:
+        sols.append("c4")
+    sols.append("fi")
+
+    buf = io.StringIO()
+    for hl in (
+        "# leanqbe-dual-arch-survival v1",
+        f"# run_tag: {run_tag}",
+        f"# suite: {suite_label}",
+        f"# timeout_s: {budget_s:g}",
+        "# metric: wall_ms",
+        "# time_unit: ms",
+        f"# {cpu_hdr_key}: {cpu_hdr_val}",
+        f"# solvers: {','.join(sols)}",
+    ):
+        buf.write(hl + "\n")
+
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow(["id", "suite", "verdict", *(f"{arch_pfx}_{s}_ms" for s in sols)])
+    for (r, crc, cms), (c4_rc, c4_ms) in zip(items, c4_hits):
+        aid = str(r["archive_id"])
+        frc = int(r["rc"])
+        fms = float(r["wall_ms"])
+        dis = int(r.get("disagree", 0))
+        if (frc == 10 and crc == 20) or (frc == 20 and crc == 10):
+            dis = 1
+        fi_ok = (dis == 0) and (frc != 10 or int(r.get("model_ok", 0)) == 1)
+        exp_raw = str(r.get("expected") or "").strip().lower()
+        if frc == 10 or crc == 10:
+            verdict = "sat"
+        elif frc == 20 or crc == 20:
+            verdict = "unsat"
+        elif exp_raw in ("sat", "unsat"):
+            verdict = exp_raw
+        else:
+            verdict = "unknown"
+        suite_tok = aid.split("_", 1)[0] or "archive_76k"
+        row_out = [aid, suite_tok, verdict]
+        if has_c1:
+            row_out.append(fmt_ms_cell(crc, cms, budget_s))
+        if has_c4:
+            row_out.append(fmt_ms_cell(c4_rc, c4_ms, budget_s))
+        row_out.append(fmt_ms_cell(frc, fms, budget_s, ok=fi_ok))
+        w.writerow(row_out)
+
+    xz_bytes = lzma.compress(buf.getvalue().encode("utf-8"), preset=6, check=lzma.CHECK_CRC64)
+    csv_xz_path.write_bytes(xz_bytes)
+    return csv_xz_path
+
+
+def maybe_plot_svg(csv_xz_path: pathlib.Path, svg_path: pathlib.Path, suite_label: str) -> bool:
+    if not plot_py.is_file():
+        return False
+    if importlib.util.find_spec("matplotlib") is None:
+        sys.stderr.write(
+            f"[plot] skipping SVG render for {csv_xz_path.name} (matplotlib not installed)\n"
+        )
+        return False
+    fi_label = "Pack64VM-RB64 (Pure Lean)" if vm_ir == "rb64" else "Pack64VM (Pure Lean)"
+    subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            str(plot_py),
+            "plot",
+            "--csv",
+            str(csv_xz_path),
+            "--solver-label",
+            f"fi={fi_label}",
+            "--suite",
+            suite_label,
+            "-o",
+            str(svg_path),
+        ],
+        check=True,
+    )
+    return True
+
+
 def fmt_x(v: float | None) -> str:
     return f"{v:.2f}x" if v is not None else "n/a"
 
 
+all_items: list[tuple[dict, int, float | None]] = []
+for r in rows:
+    aid = str(r["archive_id"])
+    c1_hit = c1_map.get(aid) or c1_map.get(f"idx:{r['idx']}")
+    c1_rc, c1_ms = c1_hit if c1_hit is not None else (0, None)
+    all_items.append((r, c1_rc, c1_ms))
+
+exported_artifacts: dict[str, str] = {}
+if rows and mode in ("A", "B2"):
+    a_tag = f"{timeout_a_s:g}"
+    a_suite = (
+        f"Full {len(all_items):,}-CNF Archive (@{a_tag}s)"
+        if len(all_items) >= 70000
+        else f"Archive ({len(all_items):,} CNFs, @{a_tag}s)"
+    )
+    a_csv = emit_paired_survival_csv_xz(
+        out_dir / f"survival_mode_A_{a_tag}s.csv.xz",
+        all_items,
+        timeout_a_s,
+        include_c4=True,
+        suite_label=a_suite,
+        run_tag=f"fi_76k_{vm_ir}_modeA_{arch}",
+    )
+    if a_csv is not None:
+        exported_artifacts["mode_a_csv_xz"] = str(a_csv)
+        a_svg = out_dir / "kissat_fi_76k_modeA_survival.svg"
+        if maybe_plot_svg(a_csv, a_svg, a_suite):
+            exported_artifacts["mode_a_svg"] = str(a_svg)
+
+if rows and mode in ("B1", "B2"):
+    b_items = all_c1_solved_pairs if (mode == "B2" and all_c1_solved_pairs) else all_items
+    b_tag = f"{timeout_solved_s:g}"
+    b_suite = (
+        f"C1-Solved {len(b_items):,}-CNF Subset (@{b_tag}s)"
+        if len(b_items) >= 1000
+        else f"C1-Solved Subset ({len(b_items):,} CNFs, @{b_tag}s)"
+    )
+    b_csv = emit_paired_survival_csv_xz(
+        out_dir / f"survival_mode_B1_{b_tag}s.csv.xz",
+        b_items,
+        timeout_solved_s,
+        include_c4=False,
+        suite_label=b_suite,
+        run_tag=f"fi_76k_{vm_ir}_modeB1_{arch}",
+    )
+    if b_csv is not None:
+        exported_artifacts["mode_b1_csv_xz"] = str(b_csv)
+        b_svg = out_dir / "kissat_fi_76k_modeB1_survival.svg"
+        if maybe_plot_svg(b_csv, b_svg, b_suite):
+            exported_artifacts["mode_b1_svg"] = str(b_svg)
+
+if exported_artifacts:
+    summary_doc["survival_artifacts"] = exported_artifacts
+
+if mode == "B2" and rows:
+    a_limit_ms = timeout_a_s * 1000.0
+    a_sat = sum(
+        1 for r in rows if int(r["rc"]) == 10 and float(r["wall_ms"]) <= a_limit_ms + 1e-3
+    )
+    a_unsat = sum(
+        1 for r in rows if int(r["rc"]) == 20 and float(r["wall_ms"]) <= a_limit_ms + 1e-3
+    )
+    a_w_ratios: list[float] = []
+    a_sum_fi = 0.0
+    a_sum_c1 = 0.0
+    a_par2 = 0.0
+    for r, crc, cms in all_items:
+        frc = int(r["rc"])
+        fms = float(r["wall_ms"])
+        if frc in (10, 20) and fms <= a_limit_ms + 1e-3:
+            a_par2 += min(fms / 1000.0, 2.0 * timeout_a_s)
+            if crc in (10, 20) and cms is not None and cms > 0.0 and cms <= a_limit_ms + 1e-3:
+                a_w_ratios.append(max(fms, 20.0) / max(cms, 20.0))
+                a_sum_fi += fms
+                a_sum_c1 += cms
+        else:
+            a_par2 += 2.0 * timeout_a_s
+    summary_doc["mode_a_projection"] = {
+        "timeout_s": timeout_a_s,
+        "fi_solved": a_sat + a_unsat,
+        "fi_sat": a_sat,
+        "fi_unsat": a_unsat,
+        "mutual_solved": len(a_w_ratios),
+        "w_gm": geomean(a_w_ratios),
+        "w_am": (a_sum_fi / a_sum_c1) if a_sum_c1 > 0.0 else None,
+        "par2_s": round(a_par2 / max(1, n_total), 4),
+    }
+
 md_lines = [
-    f"### Kissat FastInterp Archive Summary (`arch={arch}`, `mode={mode}`, `N={n_total}`)",
+    f"### Kissat FastInterp Archive Summary (`arch={arch}`, `mode={mode}`, `vm_ir={vm_ir}`, `N={n_total}`)",
     "",
     f"- **Solved:** `{total_sat + total_unsat} / {n_total}` (`SAT={total_sat}`, `UNSAT={total_unsat}`, `TO={total_to}`, `UNK={total_unk}`)",
     f"- **Safety Gates:** `disagreements={total_disagree}`, `sat_model_ok={sat_model_ok}/{total_sat}`, `PAR-2={summary_doc['par2_s']:.3f}s`",
@@ -409,7 +689,8 @@ PY
 }
 
 if [[ -n "$SUMMARIZE_ONLY" ]]; then
-  summarize_results_py "$SUMMARIZE_ONLY" "$C1_RESULTS" "$STAGING_DIR" "$ARCH" "$MODE" "$TIMEOUT_A" "$OUT_DIR"
+  summarize_results_py "$SUMMARIZE_ONLY" "$C1_RESULTS" "$STAGING_DIR" "$ARCH" "$MODE" \
+    "$TIMEOUT_A" "$OUT_DIR" "$TIMEOUT_SOLVED" "$VM_IR" "$C4_RESULTS"
   exit 0
 fi
 
@@ -418,7 +699,7 @@ CNF_DIR="${CNF_DIR:-$STAGING_DIR/cnfs}"
 [[ -f "$TASKS_TSV" ]] || { echo "ERROR: tasks TSV not found: $TASKS_TSV" >&2; exit 2; }
 
 # Build static worker ELF and/or kissat.p64 if not pre-supplied.
-BUILD_ARGS=(--arch "$ARCH" --work-dir "${FI_ARCHIVE_BUILD_DIR:-/tmp/fi_archive_worker_build}")
+BUILD_ARGS=(--arch "$ARCH" --vm-ir "$VM_IR" --work-dir "${FI_ARCHIVE_BUILD_DIR:-/tmp/fi_archive_worker_build}")
 NEED_BUILD=0
 if [[ -z "$WORKER_BIN" ]]; then
   WORKER_BIN="$OUT_DIR/kissat_fi_archive_worker_${ARCH}"
@@ -442,6 +723,11 @@ if [[ "$NEED_BUILD" -eq 1 ]]; then
 fi
 
 bench_verify_static_elf "$ARCH" "$WORKER_BIN"
+READELF_CHECK="${READELF:-$(command -v readelf || command -v llvm-readelf || true)}"
+if [[ -n "$READELF_CHECK" ]] && "$READELF_CHECK" -lW "$WORKER_BIN" | grep -qE '^[[:space:]]*DYNAMIC([[:space:]]|$)'; then
+  echo "ERROR: binary $WORKER_BIN has PT_DYNAMIC (must be fully static with 0 PT_DYNAMIC)!" >&2
+  exit 4
+fi
 OBJDUMP_FOR_CHECK="$(python3 -B -c 'import os, shutil, sys; sys.path.insert(0, "'"$ROOT"'/scripts/perf"); import asm_census as ac; ha = ac.normalize_arch(os.uname().machine); print("objdump" if ("'"$ARCH"'" == ha and shutil.which("objdump")) else ac.find_objdump("'"$ARCH"'"))')"
 python3 -B "$ROOT/scripts/check_pack64_vm.py" --root "$ROOT" --elf "$WORKER_BIN" --objdump "$OBJDUMP_FOR_CHECK"
 [[ -f "$P64_PATH" ]] || { echo "ERROR: missing kissat.p64 at $P64_PATH" >&2; exit 2; }
@@ -712,33 +998,58 @@ if [[ "$LOCAL_RUN" -eq 1 ]]; then
   if [[ -z "$JOBS" ]]; then
     JOBS="$(nproc 2>/dev/null || echo 8)"
   fi
-  "$WORKER_BIN" \
-    --p64 "$P64_PATH" \
-    --tasks "$SELECTED_LOCAL_TSV" \
-    --out "$RESULTS_JSONL" \
-    -j "$JOBS" \
+  LOCAL_CMD=(
+    "$WORKER_BIN"
+    --p64 "$P64_PATH"
+    --tasks "$SELECTED_LOCAL_TSV"
+    --out "$RESULTS_JSONL"
+    -j "$JOBS"
     --max-work-mb "$MAX_WORK_MB"
-  summarize_results_py "$RESULTS_JSONL" "$C1_RESULTS" "$STAGING_DIR" "$ARCH" "$MODE" "$TIMEOUT_A" "$OUT_DIR"
+  )
+  if [[ "$ALLOW_DISAGREE" -eq 1 ]]; then
+    LOCAL_CMD+=(--allow-disagree)
+  fi
+  "${LOCAL_CMD[@]}"
+  summarize_results_py "$RESULTS_JSONL" "$C1_RESULTS" "$STAGING_DIR" "$ARCH" "$MODE" \
+    "$TIMEOUT_A" "$OUT_DIR" "$TIMEOUT_SOLVED" "$VM_IR" "$C4_RESULTS"
   exit 0
 fi
 
 # Remote DevRez Bare-Metal Execution (4-layer zero-leak lease + SmartNIC guard)
 if [[ -z "$LEASE_DURATION" ]]; then
-  if [[ "$ARCH" == "x86_64" && ( "$MODE" == "A" || "$MODE" == "B1" ) ]]; then
-    LEASE_DURATION="1h"
-  else
-    LEASE_DURATION="2h"
-  fi
+  LEASE_DURATION="2h"
 fi
 
 if [[ -z "$JOBS" ]]; then
   if [[ "$ARCH" == "aarch64" ]]; then
     JOBS=64
   else
-    JOBS=96
+    JOBS=160
   fi
 fi
 
+CM_SOCK="/tmp/devrez_fi_cm_${ARCH}_$$.sock"
+DEVREZ_SSH_OPTS+=(
+  -o ServerAliveInterval=30
+  -o ServerAliveCountMax=10
+  -o ControlMaster=auto
+  -o "ControlPath=${CM_SOCK}"
+  -o ControlPersist=4h
+)
+
+pick_live_ssh_sock() {
+  local s
+  for s in "${SSH_AUTH_SOCK:-}" "$HOME"/.ssh/agent/s.*; do
+    [[ -S "$s" ]] || continue
+    if SSH_AUTH_SOCK="$s" ssh-add -L 2>/dev/null | grep -q 'id_ecdsa_google'; then
+      export SSH_AUTH_SOCK="$s"
+      return 0
+    fi
+  done
+  return 1
+}
+
+pick_live_ssh_sock || true
 devrez_ensure_prodssh
 PRE_JSON="$(timeout 20 "$DEVREZ_RES_BIN" --agent list --json)"
 echo "PRE_AUDIT: $PRE_JSON"
@@ -750,37 +1061,96 @@ cleanup() {
   local rc=$?
   trap - EXIT INT TERM HUP QUIT
   devrez_release_and_post_audit "$LEASE_ID" "$COMPUTE_FQDN" "$REMOTE_DIR"
+  if [[ -n "$COMPUTE_FQDN" ]]; then
+    ssh -S "$CM_SOCK" -O exit "root@${COMPUTE_FQDN}" 2>/dev/null || true
+  elif [[ -S "$CM_SOCK" ]]; then
+    ssh -S "$CM_SOCK" -O exit localhost 2>/dev/null || true
+  fi
+  rm -f "$CM_SOCK" 2>/dev/null || true
   exit "$rc"
 }
 trap cleanup EXIT INT TERM HUP QUIT
 
+PURPOSE="LeanQbe Kissat FastInterp 76k mode=${MODE} vm=${VM_IR} (${ARCH})"
 if [[ -n "${EXISTING_LEASE_ID:-}" && -n "${EXISTING_BASE_HOST:-}" ]]; then
   LEASE_ID="$EXISTING_LEASE_ID"
   BASE_HOST="$EXISTING_BASE_HOST"
   echo "REUSING_EXISTING: LEASE_ID=$LEASE_ID BASE_HOST=$BASE_HOST"
+elif [[ "$STRICT_SILICON" -eq 1 ]]; then
+  if [[ "$ARCH" == "x86_64" ]]; then
+    REQ_OUT="$(devrez_request_one "$POOL" astoria turin "$LEASE_DURATION" "$PURPOSE")"
+  else
+    REQ_OUT="$(devrez_request_one "$POOL" athena maple "$LEASE_DURATION" "$PURPOSE")"
+  fi
+  IFS=$'\t' read -r LEASE_ID BASE_HOST < <(
+    python3 -B "$BENCH_UTIL_PY" parse-lease-req <<<"$REQ_OUT"
+  )
 else
   IFS=$'\t' read -r LEASE_ID BASE_HOST < <(
-    devrez_acquire_lease "$ARCH" "LeanQbe Kissat FastInterp 76k mode=${MODE} (${ARCH})" "$POOL" "$LEASE_DURATION"
+    devrez_acquire_lease "$ARCH" "$PURPOSE" "$POOL" "$LEASE_DURATION"
   )
 fi
 if [[ -z "$LEASE_ID" || -z "$BASE_HOST" ]]; then
   echo "ERROR: failed to parse LEASE_ID or BASE_HOST" >&2
   exit 5
 fi
-echo "ACQUIRED: LEASE_ID=$LEASE_ID BASE_HOST=$BASE_HOST"
+echo "ACQUIRED: LEASE_ID=$LEASE_ID BASE_HOST=$BASE_HOST DURATION=$LEASE_DURATION"
 
+pick_live_ssh_sock || true
 COMPUTE_FQDN="$(devrez_resolve_and_verify_host "$BASE_HOST" "$ARCH" "$OUT_DIR")"
 echo "RESOLVED COMPUTE_FQDN=$COMPUTE_FQDN"
 head -n 25 "$OUT_DIR/host_meta.txt"
 
+if [[ "$STRICT_SILICON" -eq 1 ]]; then
+  if [[ "$ARCH" == "x86_64" ]]; then
+    if ! grep -Eq 'Model name:.*9B45|CPU family:[[:space:]]*26\b' "$OUT_DIR/host_meta.txt"; then
+      echo "ERROR: --strict-silicon expected AMD EPYC 9B45 / Zen 5 (CPU family 26), got:" >&2
+      grep -E 'Model name:|CPU family:' "$OUT_DIR/host_meta.txt" >&2 || true
+      exit 6
+    fi
+  else
+    if ! grep -Eq 'Model name:.*Neoverse-V2' "$OUT_DIR/host_meta.txt"; then
+      echo "ERROR: --strict-silicon expected Arm Neoverse-V2, got:" >&2
+      grep -E 'Model name:' "$OUT_DIR/host_meta.txt" >&2 || true
+      exit 6
+    fi
+  fi
+  echo "STRICT_SILICON_OK ($ARCH)"
+fi
+
 ssh "${DEVREZ_SSH_OPTS[@]}" "root@${COMPUTE_FQDN}" \
   "mkdir -p '${REMOTE_DIR}/bin' '${REMOTE_DIR}/cnfs' && \
-   (container.py run --memlimit=unlimited -r 1000 --overwrite bench -- ls >/dev/null 2>&1 || true)"
+   (container.py run --memlimit=unlimited -r 400000 --overwrite bench -- ls >/dev/null 2>&1 || true) && \
+   echo -n 'BENCH_MEM_LIMIT=' && (cat /dev/cgroup/memory/bench/memory.limit_in_bytes 2>/dev/null || echo n/a)"
 
 scp "${DEVREZ_SSH_OPTS[@]}" "$WORKER_BIN" "root@${COMPUTE_FQDN}:${REMOTE_DIR}/bin/kissat_fi_archive_worker"
 scp "${DEVREZ_SSH_OPTS[@]}" "$P64_PATH" "root@${COMPUTE_FQDN}:${REMOTE_DIR}/kissat.p64"
 scp "${DEVREZ_SSH_OPTS[@]}" "$SELECTED_REMOTE_TSV" "root@${COMPUTE_FQDN}:${REMOTE_DIR}/tasks.tsv"
 ssh "${DEVREZ_SSH_OPTS[@]}" "root@${COMPUTE_FQDN}" "chmod +x '${REMOTE_DIR}/bin/kissat_fi_archive_worker'"
+
+# Pre-staging remote SAT/UNSAT smoke check on kissat_fi_archive_worker + kissat.p64.
+echo "Running pre-staging remote SAT/UNSAT smoke check..."
+ssh "${DEVREZ_SSH_OPTS[@]}" "root@${COMPUTE_FQDN}" "
+  set -euo pipefail
+  printf 'p cnf 2 2\n1 2 0\n-1 2 0\n' > '${REMOTE_DIR}/smoke_sat.cnf'
+  printf 'p cnf 1 2\n1 0\n-1 0\n' > '${REMOTE_DIR}/smoke_unsat.cnf'
+  printf '1\tsmoke_sat\t${REMOTE_DIR}/smoke_sat.cnf\tsat\t64\t10.000\n2\tsmoke_unsat\t${REMOTE_DIR}/smoke_unsat.cnf\tunsat\t64\t10.000\n' > '${REMOTE_DIR}/smoke_tasks.tsv'
+  SMOKE_CMD=('${REMOTE_DIR}/bin/kissat_fi_archive_worker'
+             --p64 '${REMOTE_DIR}/kissat.p64'
+             --tasks '${REMOTE_DIR}/smoke_tasks.tsv'
+             --out '${REMOTE_DIR}/smoke_results.jsonl'
+             -j 2
+             --max-work-mb 64)
+  if command -v gcontain >/dev/null 2>&1 && gcontain run /bench -- /bin/true >/dev/null 2>&1; then
+    gcontain run /bench -- \"\${SMOKE_CMD[@]}\"
+  else
+    \"\${SMOKE_CMD[@]}\"
+  fi
+  grep -q '\"archive_id\":\"smoke_sat\",\"rc\":10' '${REMOTE_DIR}/smoke_results.jsonl'
+  grep -q '\"archive_id\":\"smoke_unsat\",\"rc\":20' '${REMOTE_DIR}/smoke_results.jsonl'
+  rm -f '${REMOTE_DIR}/smoke_sat.cnf' '${REMOTE_DIR}/smoke_unsat.cnf' '${REMOTE_DIR}/smoke_tasks.tsv' '${REMOTE_DIR}/smoke_results.jsonl'
+  echo 'REMOTE_SMOKE_OK (${ARCH}): kissat_fi_archive_worker + kissat.p64 SAT=10(model_ok=1) UNSAT=20'
+"
 
 # Stage selected .cnf.xz files using K parallel tar+ssh streams (zero uncompressed disk footprint).
 TOTAL_REL="$(wc -l < "$SELECTED_RELPATHS")"
@@ -810,27 +1180,63 @@ PY
     wait "$spid"
   done
   rm -f "$OUT_DIR"/tar_shard_*.lst
+  REMOTE_CNT="$(ssh "${DEVREZ_SSH_OPTS[@]}" "root@${COMPUTE_FQDN}" "find '${REMOTE_DIR}/cnfs' -type f | wc -l")"
+  echo "Staged ${REMOTE_CNT}/${TOTAL_REL} CNF files on ${COMPUTE_FQDN}"
+  if [[ "$REMOTE_CNT" -ne "$TOTAL_REL" ]]; then
+    echo "ERROR: expected ${TOTAL_REL} staged CNF files, found ${REMOTE_CNT}" >&2
+    exit 7
+  fi
 fi
 
+# Single-session gzip stdout streaming of results.jsonl (immune to mid-run SSH_AUTH_SOCK rotation).
+RESULTS_GZ="${RESULTS_JSONL}.gz"
+BENCH_RC=0
 ssh "${DEVREZ_SSH_OPTS[@]}" "root@${COMPUTE_FQDN}" "
-  set -euo pipefail
+  set -uo pipefail
   R_NPROC=\$(nproc 2>/dev/null || echo ${JOBS})
   EFF_JOBS=${JOBS}
   if [[ \"\$EFF_JOBS\" -gt \"\$R_NPROC\" ]]; then EFF_JOBS=\"\$R_NPROC\"; fi
+  MEM_LIM=\$(cat /dev/cgroup/memory/bench/memory.limit_in_bytes 2>/dev/null || echo unknown)
+  echo \"[remote] jobs=\$EFF_JOBS (nproc=\$R_NPROC) bench_mem_limit=\$MEM_LIM\" >&2
   CMD=('${REMOTE_DIR}/bin/kissat_fi_archive_worker'
        --p64 '${REMOTE_DIR}/kissat.p64'
        --tasks '${REMOTE_DIR}/tasks.tsv'
        --out '${REMOTE_DIR}/results.jsonl'
        -j \"\$EFF_JOBS\"
        --max-work-mb '${MAX_WORK_MB}')
-  if command -v gcontain >/dev/null 2>&1 && gcontain run /bench -- /bin/true >/dev/null 2>&1; then
-    gcontain run /bench -- \"\${CMD[@]}\"
-  else
-    \"\${CMD[@]}\"
+  if [[ '${ALLOW_DISAGREE}' -eq 1 ]]; then
+    CMD+=(--allow-disagree)
   fi
-" 2>&1 | tee "$OUT_DIR/bench_stdout.log"
+  WORK_RC=0
+  if command -v gcontain >/dev/null 2>&1 && gcontain run /bench -- /bin/true >/dev/null 2>&1; then
+    gcontain run /bench -- \"\${CMD[@]}\" >&2 || WORK_RC=\$?
+  else
+    \"\${CMD[@]}\" >&2 || WORK_RC=\$?
+  fi
+  echo -n '[remote] POST_BENCH_MEM_FAILCNT=' >&2
+  cat /dev/cgroup/memory/bench/memory.failcnt >&2 2>/dev/null || echo n/a >&2
+  if [[ -f '${REMOTE_DIR}/results.jsonl' ]]; then
+    echo \"[remote] Streaming gzipped results.jsonl over stdout (WORK_RC=\$WORK_RC)...\" >&2
+    gzip -1 -c '${REMOTE_DIR}/results.jsonl'
+    echo \"[remote] Stream complete!\" >&2
+  else
+    echo \"[remote] ERROR: missing ${REMOTE_DIR}/results.jsonl (WORK_RC=\$WORK_RC)\" >&2
+  fi
+  exit \"\$WORK_RC\"
+" > "$RESULTS_GZ" 2> >(tee "$OUT_DIR/bench_stdout.log" >&2) || BENCH_RC=$?
 
-scp "${DEVREZ_SSH_OPTS[@]}" "root@${COMPUTE_FQDN}:${REMOTE_DIR}/results.jsonl" "$RESULTS_JSONL"
-echo "RETRIEVED: $RESULTS_JSONL ($(wc -l < "$RESULTS_JSONL") rows)"
+if [[ -s "$RESULTS_GZ" ]]; then
+  gzip -dc "$RESULTS_GZ" > "$RESULTS_JSONL"
+  rm -f "$RESULTS_GZ"
+  echo "RETRIEVED: $RESULTS_JSONL ($(wc -l < "$RESULTS_JSONL") rows)"
+elif [[ "$BENCH_RC" -eq 0 ]]; then
+  echo "ERROR: empty gzipped results stream at $RESULTS_GZ" >&2
+  exit 7
+fi
+if [[ "$BENCH_RC" -ne 0 ]]; then
+  echo "ERROR: remote kissat_fi_archive_worker exited with rc=$BENCH_RC" >&2
+  exit "$BENCH_RC"
+fi
 
-summarize_results_py "$RESULTS_JSONL" "$C1_RESULTS" "$STAGING_DIR" "$ARCH" "$MODE" "$TIMEOUT_A" "$OUT_DIR"
+summarize_results_py "$RESULTS_JSONL" "$C1_RESULTS" "$STAGING_DIR" "$ARCH" "$MODE" \
+  "$TIMEOUT_A" "$OUT_DIR" "$TIMEOUT_SOLVED" "$VM_IR" "$C4_RESULTS"
