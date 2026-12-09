@@ -17,9 +17,9 @@ meta import LeanQbe.T.CopyWiden
 # Leaf Guard & Axiom Audit for `Src.InlPolicy` and `Build.Common.CertParamCommon`
 
 Verifies:
-1. `Src.InlPolicy` parity guards (`418` live fns in `Src.Full.kissatFns`, `154` live PGO
-   overrides, Step-13 `OPT-9` Arm B + Tier A/B budgets, `singleSiteMax = 0` on
-   `kissatInlChunkPolicy`, and `<= std3` axioms).
+1. `Src.InlPolicy` parity guards (`418` live fns in `Src.Full.kissatFns`, `151` live PGO
+   overrides, Step-13 `OPT-9` Arm B + Tier A/B + Wave-10 `PR-R55-1` / `PR-R69-3` budgets,
+   `singleSiteMax = 0` on `kissatInlChunkPolicy`, and `<= std3` axioms).
 2. `#print axioms` on every public theorem in `Build.Common.CertParamCommon` (`<= std3`,
    `0` unsafe, `0` legacy `Full*`/`PatchModule`/`Solver` imports in transitive closure).
 -/
@@ -40,7 +40,7 @@ open LeanQbeTest.T.KissatOracleSegs
 example : kissatModule.fns.length = 418 := by t_kernel_rfl
 #guard kissatSegSpecs.length == 41
 #guard (kissatSegSpecs.foldl (fun acc s => acc + s.2.2.length) 0) == 418
-example : kissatPgoOverrides.length = 146 := rfl
+example : kissatPgoOverrides.length = 151 := rfl
 example : kissatInlPolicy.leafMax = 75 := rfl
 example : kissatInlPolicy.singleSiteMax = 0 := rfl
 example : kissatInlPolicy.maxCallerSize = 2800 := rfl
@@ -57,7 +57,10 @@ example : kissatInlPolicy.keepOutOfLine =
   , "kitten_flip_literal", "kissat_forward_mark_removed_clause", "kissat_walk_break_value"
   , "kissat_walk_flip_literal", "kissat_next_lit", "f64u_msb64", "f64u_add_slow"
   , "f64u_round_pack", "kissat_bump_variable", "kissat_move_to_front", "kissat_analyze_reason"
-  , "kissat_shrink_lower_literal" ] := rfl
+  , "kissat_shrink_lower_literal", "kissat_propagate_watch_overflow", "f64u_add"
+  , "kissat_sort_u32", "kissat_add_ticks", "kissat_rescale_scores_impl", "kissat_rescale_scores"
+  , "kissat_decision_rate_init", "kissat_decision_rate_update", "kissat_update_smooth"
+  , "kissat_scale_delta", "kissat_scale_delta_probe", "kissat_walk_fit_cbval" ] := rfl
 example : kissatInlChunkPolicy.singleSiteMax = 0 := rfl
 example : kissatInlChunkPolicy.maxTotalDup = 0 := rfl
 example : kissatInlChunkPolicy.requireLoopSite = false := rfl
@@ -67,7 +70,16 @@ example : kissatPgoBudget "kissat_analyze_reason" = 0 := rfl
 example : kissatPgoBudget "kissat_bump_variable" = 0 := rfl
 example : kissatPgoBudget "kissat_move_to_front" = 0 := rfl
 example : kissatPgoBudget "f64u_round_pack" = 0 := rfl
-example : kissatPgoBudget "kissat_add_ticks" = 80 := rfl
+example : kissatPgoBudget "kissat_add_ticks" = 0 := rfl
+example : kissatPgoBudget "kissat_propagate_watch_overflow" = 0 := rfl
+example : kissatPgoBudget "kissat_sort_u32" = 0 := rfl
+example : kissatPgoBudget "kissat_rescale_scores" = 0 := rfl
+example : kissatPgoBudget "kissat_rescale_scores_impl" = 0 := rfl
+example : kissatPgoBudget "kissat_decision_rate_init" = 0 := rfl
+example : kissatPgoBudget "kissat_mark_added_literal" = 70 := rfl
+example : kissatPgoBudget "kissat_bump_score_increment" = 25 := rfl
+example : kissatPgoBudget "kissat_analyze" = 35 := rfl
+example : kissatPgoBudget "kissat_sweep_schedule_inner" = 125 := rfl
 example : kissatPgoBudget "kissat_minimize_mark" = 45 := rfl
 example : kissatPgoBudget "kissat_shrink_lower_literal" = 0 := rfl
 example : kissatPgoBudget "kissat_forward_scan_literal" = 260 := rfl
@@ -76,7 +88,7 @@ example : kissatPgoBudget "kissat_assign_unit" = 0 := rfl
 example : kissatPgoBudget "kissat_tiers_init" = 0 := rfl
 example : kissatPgoBudget "kitten_init" = 0 := rfl
 example : kissatPgoBudget "kissat_next_lit" = 0 := rfl
-example : kissatPgoBudget "f64u_add" = 165 := rfl
+example : kissatPgoBudget "f64u_add" = 0 := rfl
 example : kissatPgoBudget "f64u_msb64" = 0 := rfl
 example : kissatPgoBudget "kissat_reset_analyzed" = 0 := rfl
 example : kissatPgoBudget "kissat_assign_at_level" = 0 := rfl
