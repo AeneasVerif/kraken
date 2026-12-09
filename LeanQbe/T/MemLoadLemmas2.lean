@@ -116,7 +116,10 @@ public theorem MemCacheGood.store_filter {ρ : FEnv} {next : Nat} {cache : List 
     (t : Ty) (ptr : BitVec 64) (v : Val t) (hptr : akW.eval ρ = ptr) :
     MemCacheGood ρ next (filterCacheWrite akW t.bytes cache) (storeMem m t ptr v) :=
   fun e he => by
-  simp only [filterCacheWrite, List.mem_filter, entryDisjointWrite, Bool.and_eq_true] at he
+  dsimp only [filterCacheWrite] at he
+  rw [List.mem_filter] at he
+  dsimp only [entryDisjointWrite] at he
+  rw [Bool.and_eq_true] at he
   obtain ⟨hakflt, hvflt, hev, hld, hlow⟩ := hc e he.1
   exact ⟨hakflt, hvflt, hev, loadVal_storeMem_disjoint_key m hptr rfl he.2.1 he.2.2 hld, hlow⟩
 public theorem MemCacheGood.store_push {ρ : FEnv} {next : Nat}
@@ -267,18 +270,27 @@ private theorem matchLowView_mem {ρ : FEnv} {next : Nat} {e : CacheEntry Val} {
       LowGood ρ next mv.low mv.out.val ∧ loadVal m t (ak.eval ρ) = some mv.out.val := by
   obtain ⟨_, _, _, hld, hlow⟩ := he; rcases e with ⟨eak, ety, eval, _, elow⟩
   dsimp only at hbeq hld hlow hm; subst hbeq
-  cases ety <;> cases hel : elow <;> simp only [hel, matchLowView] at hm <;> try cases hm
-  case bits.some mw lv => cases lv with | bits lw _ lout lkey => cases t with
-    | bool | float _ | pair _ _ => cases hm
-    | bits nw =>
-      dsimp only at hm; split at hm
-      · subst ‹lw = nw›; cases hm; rw [hel] at hlow
-        rcases hlow with ⟨hlw0, hlw8, hmw0, hmw8, _, hkflt, hkev, hbv⟩
-        refine ⟨hkflt, hkev, trivial, ?_⟩
-        simpa [Nat.mul_zero, BitVec.ushiftRight_zero, hbv] using
-          loadVal_subword m (eak.eval ρ) (eak.eval ρ) eval.val ⟨hmw0, hmw8⟩ ⟨hlw0, hlw8⟩ 0
-            (by omega) (BitVec.add_zero _) hld
-      · cases hm
+  cases ety with
+  | bool | float _ | pair _ _ =>
+    cases hel : elow with
+    | none => rw [hel] at hm; dsimp only [matchLowView] at hm; cases hm
+    | some lv => cases lv
+  | bits mw =>
+    cases hel : elow with
+    | none => rw [hel] at hm; dsimp only [matchLowView] at hm; cases hm
+    | some lv =>
+      cases lv with | bits lw _ lout lkey => cases t with
+      | bool | float _ | pair _ _ =>
+        rw [hel] at hm; dsimp only [matchLowView] at hm; cases hm
+      | bits nw =>
+        rw [hel] at hm; dsimp only [matchLowView] at hm; split at hm
+        · subst ‹lw = nw›; cases hm; rw [hel] at hlow
+          rcases hlow with ⟨hlw0, hlw8, hmw0, hmw8, _, hkflt, hkev, hbv⟩
+          refine ⟨hkflt, hkev, trivial, ?_⟩
+          simpa [Nat.mul_zero, BitVec.ushiftRight_zero, hbv] using
+            loadVal_subword m (eak.eval ρ) (eak.eval ρ) eval.val ⟨hmw0, hmw8⟩ ⟨hlw0, hlw8⟩ 0
+              (by omega) (BitVec.add_zero _) hld
+        · cases hm
 namespace MemLoadImpl
 public theorem lookupCache_mem {ρ : FEnv} {next : Nat} {cache : List (CacheEntry Val)} {m : Mem 64}
     (hc : MemCacheGood ρ next cache m) {ak : MemAddrKey} {t : Ty}
@@ -294,20 +306,23 @@ public theorem lookupCache_mem {ρ : FEnv} {next : Nat} {cache : List (CacheEntr
     | some _ =>
       rw [hme] at hl; cases hl; have he := hc e List.mem_cons_self
       dsimp only [matchCacheEntry] at hme
-      by_cases hbo : e.ak.beq ak = true
-      · simp only [hbo, ↓reduceIte] at hme; have hak := MemAddrKey.beq_iff.1 hbo
+      split at hme
+      · next hbo =>
+        have hak := MemAddrKey.beq_iff.1 hbo
         cases hty : tyDecEq e.ty t with
         | isTrue heq =>
-          simp only [hty, Option.some.injEq] at hme; subst hme; subst heq
+          rw [hty] at hme; dsimp only at hme; cases hme; subst heq
           obtain ⟨_, hvflt, hvev, hld, hlow⟩ := he; exact ⟨hvflt, hvev, hlow, hak ▸ hld⟩
         | isFalse _ =>
-          simp only [hty] at hme
+          rw [hty] at hme; dsimp only at hme
           cases hml : matchLowView e.low t with
           | some _ =>
-            simp only [hml, Option.some.injEq] at hme; subst hme
+            rw [hml] at hme; dsimp only at hme; cases hme
             exact matchLowView_mem he hak hml
-          | none => simp only [hml] at hme; exact matchImmSubword_mem he hme
-      · simp only [hbo, Bool.false_eq_true, ↓reduceIte] at hme; exact matchImmSubword_mem he hme
+          | none =>
+            rw [hml] at hme; dsimp only at hme
+            exact matchImmSubword_mem he hme
+      · exact matchImmSubword_mem he hme
 
 /-- Snapshot symbolic immediate facts into `InvEntry`s evaluated under `ρ`. -/
 @[expose] public def immToInv (ρ : FEnv) (extra : List SymImmEntry) : List InvEntry :=
@@ -322,7 +337,8 @@ public theorem MemCacheGood.seedImmCache {ρ : FEnv} {next : Nat}
     (hc : MemCacheGood ρ next cache m) (hext : ∀ e ∈ extra, e.ak.FLt next)
     (hinv : InvMemGood (immToInv ρ extra) m) :
     MemCacheGood ρ next (LeanQbe.T.seedImmCache extra cache) m := fun ce hce => by
-  rw [LeanQbe.T.seedImmCache, List.mem_append] at hce
+  dsimp only [LeanQbe.T.seedImmCache] at hce
+  rw [List.mem_append] at hce
   rcases hce with hce | hce
   · simp only [List.mem_map] at hce; rcases hce with ⟨e, he, rfl⟩
     exact ⟨hext e he, trivial, rfl, hinv _ (List.mem_map.2 ⟨e, he, rfl⟩), trivial⟩
@@ -330,7 +346,8 @@ public theorem MemCacheGood.seedImmCache {ρ : FEnv} {next : Nat}
 namespace MemLoadImpl
 public theorem invKeys_immToInv {ρ : FEnv} {next : Nat} {extra : List SymImmEntry}
     (hext : ∀ e ∈ extra, e.ak.FLt next) : InvKeysGood ρ next (immToInv ρ extra) := fun _ hr => by
-  simp only [immToInv, List.mem_map] at hr; rcases hr with ⟨e, he, rfl⟩; exact ⟨hext e he, rfl⟩
+  dsimp only [immToInv] at hr; rw [List.mem_map] at hr
+  rcases hr with ⟨e, he, rfl⟩; exact ⟨hext e he, rfl⟩
 end MemLoadImpl
 public theorem MemCacheGood.filterSummary {ρ : FEnv} {next : Nat}
     {cache : List (CacheEntry Val)} {m : Mem 64}
@@ -339,12 +356,12 @@ public theorem MemCacheGood.filterSummary {ρ : FEnv} {next : Nat}
 public theorem InvMemGood.of_cache {ρ : FEnv} {next : Nat}
     {cache : List (CacheEntry Val)} {m : Mem 64}
     (hc : MemCacheGood ρ next cache m) : InvMemGood (cacheToInv ρ cache) m := fun _ he => by
-  simp only [cacheToInv, List.mem_map] at he; rcases he with ⟨ce, hce, rfl⟩
+  dsimp only [cacheToInv] at he; rw [List.mem_map] at he; rcases he with ⟨ce, hce, rfl⟩
   exact (hc ce hce).2.2.2.1
 public theorem InvKeysGood.of_cache {ρ : FEnv} {next : Nat}
     {cache : List (CacheEntry Val)} {m : Mem 64}
     (hc : MemCacheGood ρ next cache m) : InvKeysGood ρ next (cacheToInv ρ cache) := fun _ he => by
-  simp only [cacheToInv, List.mem_map] at he; rcases he with ⟨ce, hce, rfl⟩
+  dsimp only [cacheToInv] at he; rw [List.mem_map] at he; rcases he with ⟨ce, hce, rfl⟩
   exact ⟨(hc ce hce).1, rfl⟩
 public theorem MemCacheGood.of_inv {ρ : FEnv} {next : Nat}
     {cache : List (CacheEntry Val)} {m m' : Mem 64}
@@ -380,10 +397,10 @@ public theorem SummaryPreserves.addWrite {w : WriteSpan} {s : MemSummary} {inv :
       (∀ e ∈ inv, e.ak.sameBase w.ak = true ∧
         spanDisjoint w.ak.off w.bytes e.ak.off e.ty.bytes = true) ∧ SummaryPreserves s inv := by
   cases s with
-  | unknown => simp only [SummaryPreserves, MemSummary.addWrite]
+  | unknown => dsimp only [SummaryPreserves, MemSummary.addWrite]
                exact ⟨fun h => ⟨fun e he => False.elim (h e he), h⟩, fun ⟨_, h⟩ => h⟩
   | exact _ =>
-    simp only [SummaryPreserves, MemSummary.addWrite]
+    dsimp only [SummaryPreserves, MemSummary.addWrite]
     exact ⟨fun h => ⟨fun e he => h e he w List.mem_cons_self,
         fun e he w' hw' => h e he w' (List.mem_cons_of_mem _ hw')⟩,
       fun ⟨hw, hws⟩ e he w' hw' => by
@@ -391,9 +408,20 @@ public theorem SummaryPreserves.addWrite {w : WriteSpan} {s : MemSummary} {inv :
 public theorem SummaryPreserves.filterSummary (ρ : FEnv) (s : MemSummary)
     (cache : List (CacheEntry Val)) :
     SummaryPreserves s (cacheToInv ρ (filterCacheSummary s cache)) := fun _ he => by
-  simp only [cacheToInv, filterCacheSummary, List.mem_map, List.mem_filter] at he
-  rcases he with ⟨ce, ⟨_, hdisj⟩, rfl⟩
-  cases s <;> simp_all [summaryDisjointEntry, entryDisjointWrite]
+  dsimp only [cacheToInv, filterCacheSummary] at he
+  rw [List.mem_map] at he; rcases he with ⟨ce, hce, rfl⟩
+  rw [List.mem_filter] at hce
+  have hdisj := hce.2
+  cases s with
+  | unknown => dsimp only [summaryDisjointEntry] at hdisj; cases hdisj
+  | exact ws =>
+    dsimp only [SummaryPreserves]
+    dsimp only [summaryDisjointEntry] at hdisj
+    rw [List.all_eq_true] at hdisj
+    intro w hw
+    have hd := hdisj w hw
+    dsimp only [entryDisjointWrite] at hd
+    exact Bool.and_eq_true _ _ ▸ hd
 public theorem SummaryPreserves.append {s : MemSummary} {inv₁ inv₂ : List InvEntry} :
     SummaryPreserves s (inv₁ ++ inv₂) ↔ SummaryPreserves s inv₁ ∧ SummaryPreserves s inv₂ :=
   ⟨fun h => ⟨fun e he => h e (List.mem_append_left _ he),
@@ -411,7 +439,7 @@ public theorem KLGood.append_levels {nl : Nat} {Dk : Ctx KL LCont} (hKL : KLGood
     KLGood (nl + sig.length) (Tup.zip (Tup.levels sig nl) (tagConts nl Js) ++ Dk)
   | [], () => hKL
   | _ :: sig, (_, Js) => by
-    simp only [Tup.levels, tagConts, Tup.zip, List.length_cons]; intro p hp; cases hp with
+    intro p hp; dsimp only [Tup.levels, tagConts, Tup.zip] at hp; cases hp with
     | head => exact ⟨rfl, Nat.lt_add_of_pos_right (Nat.succ_pos _)⟩
     | tail _ hp =>
       have ih := KLGood.append_levels (nl := nl + 1) (Dk := Dk)
@@ -437,14 +465,19 @@ public theorem SummaryPreserves.of_filter_join_left {ρ : FEnv} {s₁ s₂ : Mem
     {cache : List (CacheEntry Val)} {e : InvEntry}
     (he : e ∈ cacheToInv ρ (filterCacheSummary (s₁.join s₂) cache)) :
     ∃ ce ∈ filterCacheSummary s₁ cache, e = ⟨ce.ak, ce.ak.eval ρ, ce.ty, ce.val.val⟩ := by
-  simp only [cacheToInv, filterCacheSummary, List.mem_map, List.mem_filter] at he
-  rcases he with ⟨ce, ⟨hmem, hdisj⟩, rfl⟩; refine ⟨ce, List.mem_filter.2 ⟨hmem, ?_⟩, rfl⟩
+  dsimp only [cacheToInv, filterCacheSummary] at he
+  rw [List.mem_map] at he; rcases he with ⟨ce, hce, rfl⟩
+  rw [List.mem_filter] at hce; rcases hce with ⟨hmem, hdisj⟩
+  refine ⟨ce, List.mem_filter.2 ⟨hmem, ?_⟩, rfl⟩
   cases s₁ with
-  | unknown => cases s₂ <;> simp [MemSummary.join, summaryDisjointEntry] at hdisj
+  | unknown =>
+    cases s₂ <;> (dsimp only [MemSummary.join, summaryDisjointEntry] at hdisj; cases hdisj)
   | exact _ => cases s₂ with
-    | unknown => simp [MemSummary.join, summaryDisjointEntry] at hdisj
-    | exact _ => simp only [MemSummary.join, summaryDisjointEntry, List.all_eq_true] at hdisj ⊢
-                 exact fun w hw => hdisj w (List.mem_append_left _ hw)
+    | unknown => dsimp only [MemSummary.join, summaryDisjointEntry] at hdisj; cases hdisj
+    | exact _ =>
+      dsimp only [MemSummary.join, summaryDisjointEntry] at hdisj ⊢
+      rw [List.all_eq_true] at hdisj ⊢
+      exact fun w hw => hdisj w (List.mem_append_left _ hw)
 public theorem MLDGood.append_tag {nl : Nat} {D : Ctx Cont LCont} (hD : MLDGood nl D)
     {sig : List (List Ty)} (Js Js' : Tup Cont sig) :
     MLDGood (nl + sig.length) (Tup.zip Js (tagConts nl Js') ++ D) := fun p hp =>
@@ -474,7 +507,7 @@ public theorem trieMergeWith_find? {α : Type} (f : α → α → α) :
 public theorem trieEraseRange_find? {α : Type} :
     ∀ (nl k : Nat) (t : Trie α) (i : Nat),
       (trieEraseRange nl k t).find? i = if nl ≤ i ∧ i < nl + k then none else t.find? i
-  | _, 0, _, _ => by simp only [trieEraseRange]; split <;> first | omega | rfl
+  | _, 0, _, _ => by dsimp only [trieEraseRange]; split <;> first | omega | rfl
   | nl, k + 1, t, i => by
     dsimp only [trieEraseRange]
     rw [trieEraseRange_find? (nl + 1) k (t.erase nl) i, Trie.find?_erase]
@@ -502,7 +535,7 @@ public theorem ImmGood.stepImmStore {ρ : FEnv} {next : Nat} {ic : List SymImmEn
     intro e he; simp only [List.mem_filter, Bool.and_eq_true] at he
     exact ⟨(hi e he.1).1, loadVal_storeMem_disjoint_key m hptr rfl he.2.1 he.2.2 (hi e he.1).2⟩
   cases v with | var _ => exact hkept | imm c =>
-    rw [LeanQbe.T.stepImmStore]; split
+    dsimp only [LeanQbe.T.stepImmStore]; split
     · next hbytes => intro e he; cases he with
       | head => refine ⟨hakW, ?_⟩; rw [hptr, hv c rfl]; exact loadVal_storeMem m t ptr vVal hbytes
       | tail _ he => exact hkept e he
