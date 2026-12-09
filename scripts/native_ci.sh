@@ -254,55 +254,68 @@ EOF
   )
 fi
 
+HOST_TAG="X64"
+case "$ARCH" in
+  aarch64|arm64) HOST_TAG="Arm64" ;;
+esac
+
+# Entries: `<label>:<workdir>:<host_file>:<none_file>:<imgs_key>`
 DEMOS=(
-  "native_collatz:CollatzDemo.lean:loadedImages"
-  "native_lrat:LratDemo.lean:loadedImages"
-  "native_limbs:Curve25519LimbsDemo.lean:shared_mmap_images"
-  "regex_c0:RegexDemo.lean:loadedImages"
+  "native_collatz:$ROOT/tier1:Examples/NativeCollatz${HOST_TAG}.lean:Examples/NativeCollatz.lean:loadedImages"
+  "native_lrat:$ROOT/tier1:Examples/NativeLrat${HOST_TAG}.lean:../examples/native_lrat/LratDemo.lean:loadedImages"
+  "native_limbs:$ROOT/tier1:Examples/NativeLimbs${HOST_TAG}.lean:Examples/NativeLimbs.lean:shared_mmap_images"
+  "regex_c0:$ROOT/examples/regex_c0:RegexDemo.lean:RegexDemo.lean:loadedImages"
 )
 
 echo "== native_ci: 2. 4 demos default .auto (Native JIT on host arch) =="
+(
+  cd "$ROOT/tier1"
+  env -u LEANQBE_NATIVE_HOST timeout 900 "${RUN_SCOPE[@]}" lake build --wfail \
+    NativeExamplesCore LratDemo "NativeExamples${HOST_TAG}"
+)
 for entry in "${DEMOS[@]}"; do
-  IFS=":" read -r dir file imgs_key <<<"$entry"
-  log="$TMP/${dir}_auto.log"
+  IFS=":" read -r label workdir file _none_file imgs_key <<<"$entry"
+  log="$TMP/${label}_auto.log"
   (
-    cd "$ROOT/examples/$dir"
-    env -u LEANQBE_NATIVE_HOST timeout 600 "${RUN_SCOPE[@]}" lake -R build --wfail
+    cd "$workdir"
+    if [ "$workdir" != "$ROOT/tier1" ]; then
+      env -u LEANQBE_NATIVE_HOST timeout 600 "${RUN_SCOPE[@]}" lake -R build --wfail
+    fi
     env -u LEANQBE_NATIVE_HOST timeout 300 "${RUN_SCOPE[@]}" lake lean "$file"
   ) >"$log" 2>&1
   cat "$log"
-  check_demo_log "$dir (.auto)" "$log" "native" "$imgs_key"
+  check_demo_log "$label (.auto)" "$log" "native" "$imgs_key"
 done
 
 echo "== native_ci: 3. 4 demos forced verified interpreter (-Dleanqbe.exec.policy=interp) =="
 for entry in "${DEMOS[@]}"; do
-  IFS=":" read -r dir file imgs_key <<<"$entry"
-  log="$TMP/${dir}_interp.log"
+  IFS=":" read -r label workdir file _none_file imgs_key <<<"$entry"
+  log="$TMP/${label}_interp.log"
   (
-    cd "$ROOT/examples/$dir"
+    cd "$workdir"
     timeout 300 "${RUN_SCOPE[@]}" lake env lean -Dleanqbe.exec.policy=interp "$file"
   ) >"$log" 2>&1
   cat "$log"
-  check_demo_log "$dir (interp)" "$log" "interp" "$imgs_key"
+  check_demo_log "$label (interp)" "$log" "interp" "$imgs_key"
 done
 
 echo "== native_ci: 4. 4 demos live W^X-denied fallback (MemoryDenyWriteExecute=yes) =="
 if [ "$HAS_SYSTEMD_USER" -eq 1 ]; then
   for entry in "${DEMOS[@]}"; do
-    IFS=":" read -r dir file imgs_key <<<"$entry"
-    log="$TMP/${dir}_wx.log"
+    IFS=":" read -r label workdir file _none_file imgs_key <<<"$entry"
+    log="$TMP/${label}_wx.log"
     timeout 300 systemd-run --user --wait --pipe --quiet \
       --slice=leanqbe-builds.slice \
       -p MemoryMax=18G -p MemorySwapMax=0 -p OOMPolicy=kill \
       -p MemoryDenyWriteExecute=yes \
-      -p "WorkingDirectory=$ROOT/examples/$dir" \
+      -p "WorkingDirectory=$workdir" \
       env -u LEANQBE_NATIVE_HOST \
       "LAKE_CACHE_DIR=$LAKE_CACHE_DIR" \
       LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true \
       "LEAN_NUM_THREADS=$JOBS" \
       lake lean "$file" >"$log" 2>&1
     cat "$log"
-    check_demo_log "$dir (W^X fallback)" "$log" "interp" "$imgs_key"
+    check_demo_log "$label (W^X fallback)" "$log" "interp" "$imgs_key"
   done
 else
   echo "native_ci: systemd-run --user unavailable; skipping live MDWE demo fallback"
@@ -312,12 +325,12 @@ echo "== native_ci: 5. zero-axiom .kernelOnly check (Collatz(27) <= std3) =="
 cat >"$TMP/CollatzKernel27.lean" <<'EOF'
 module
 
-import CollatzDemo
-meta import CollatzDemo
+import Examples.NativeCollatz
+meta import Examples.NativeCollatz
 
 set_option autoImplicit false
 
-open LeanQbe.T.Examples.Native.Collatz
+open LeanQbe.T.Examples.Native.Collatz CollatzDemo
 
 theorem collatz_27_kernel_ci : collatzReachesOne 200 27 := by
   native_collatz
@@ -326,7 +339,7 @@ theorem collatz_27_kernel_ci : collatzReachesOne 200 27 := by
 EOF
 KLOG="$TMP/collatz_kernel27.log"
 (
-  cd "$ROOT/examples/native_collatz"
+  cd "$ROOT/tier1"
   timeout 300 "${RUN_SCOPE[@]}" lake env lean -Dleanqbe.exec.policy=kernel "$TMP/CollatzKernel27.lean"
 ) >"$KLOG" 2>&1
 cat "$KLOG"
@@ -484,14 +497,11 @@ EOF
       timeout 180 env LD_PRELOAD="$PAGE64K_SO" PAGE64K_LOG=1 \
         "$ROOT/native/.lake/build/bin/native_test"
       (
-        cd "$ROOT/examples/native_collatz"
+        cd "$ROOT/tier1"
         timeout 300 env LD_PRELOAD="$PAGE64K_SO" PAGE64K_LOG=1 \
-          "${RUN_SCOPE[@]}" lake lean CollatzDemo.lean
-      )
-      (
-        cd "$ROOT/examples/native_lrat"
+          "${RUN_SCOPE[@]}" lake lean "Examples/NativeCollatz${HOST_TAG}.lean"
         timeout 300 env LD_PRELOAD="$PAGE64K_SO" PAGE64K_LOG=1 \
-          "${RUN_SCOPE[@]}" lake lean LratDemo.lean
+          "${RUN_SCOPE[@]}" lake lean "Examples/NativeLrat${HOST_TAG}.lean"
       )
     else
       echo "native_ci: no C compiler/headers and PAGE64K_SO_OVERRIDE unset for 64 KiB check" >&2
@@ -500,21 +510,30 @@ EOF
   fi
 fi
 
-echo "== native_ci: 7. arch-free host/none (LEANQBE_NATIVE_HOST=none) =="
+echo "== native_ci: 7. arch-free host/none (Tier1.Host.None & LEANQBE_NATIVE_HOST=none) =="
 for entry in "${DEMOS[@]}"; do
-  IFS=":" read -r dir file imgs_key <<<"$entry"
-  log="$TMP/${dir}_none.log"
-  (
-    cd "$ROOT/examples/$dir"
-    LEANQBE_NATIVE_HOST=none timeout 600 "${RUN_SCOPE[@]}" lake -R build --wfail
-    LEANQBE_NATIVE_HOST=none timeout 300 "${RUN_SCOPE[@]}" lake lean "$file"
-  ) >"$log" 2>&1
-  cat "$log"
-  check_demo_log "$dir (host/none)" "$log" "interp" "$imgs_key"
-  (
-    cd "$ROOT/examples/$dir"
-    env -u LEANQBE_NATIVE_HOST timeout 300 "${RUN_SCOPE[@]}" lake -R build --wfail >/dev/null
-  )
+  IFS=":" read -r label workdir _host_file none_file imgs_key <<<"$entry"
+  log="$TMP/${label}_none.log"
+  if [ "$workdir" = "$ROOT/tier1" ]; then
+    (
+      cd "$workdir"
+      timeout 300 "${RUN_SCOPE[@]}" lake lean "$none_file"
+    ) >"$log" 2>&1
+    cat "$log"
+    check_demo_log "$label (host/none)" "$log" "interp" "$imgs_key"
+  else
+    (
+      cd "$workdir"
+      LEANQBE_NATIVE_HOST=none timeout 600 "${RUN_SCOPE[@]}" lake -R build --wfail
+      LEANQBE_NATIVE_HOST=none timeout 300 "${RUN_SCOPE[@]}" lake lean "$none_file"
+    ) >"$log" 2>&1
+    cat "$log"
+    check_demo_log "$label (host/none)" "$log" "interp" "$imgs_key"
+    (
+      cd "$workdir"
+      env -u LEANQBE_NATIVE_HOST timeout 300 "${RUN_SCOPE[@]}" lake -R build --wfail >/dev/null
+    )
+  fi
 done
 
 echo "== native_ci: 8. 1-file QBE-level Collatz showcase (auto/interp/WX/kernel/none) =="
@@ -627,14 +646,18 @@ check_onefile_log "wordloop_qbe (host/none)" "$log" "interp"
   env -u LEANQBE_NATIVE_HOST timeout 900 "${RUN_SCOPE[@]}" lake -R build --wfail >/dev/null
 )
 
-echo "== native_ci: 10. native_cec (NativeCecDemo + NativeCecCircuitDemo + NativeCecFdDemo + interp) =="
-LEAN_NUM_THREADS="$JOBS" timeout 900 bash "$ROOT/examples/native_cec/check.sh"
-
-echo "== native_ci: 11. poly_denote (PolyDenote + PolyNorm + Demo) =="
+echo "== native_ci: 10. native_cec (NativeCec${HOST_TAG} + NativeCecInterpDemo in tier1/) =="
 (
-  cd "$ROOT/examples/poly_denote"
-  timeout 600 "${RUN_SCOPE[@]}" lake -R build --wfail
-  timeout 300 "${RUN_SCOPE[@]}" lake lean PolyNorm/Demo.lean
+  cd "$ROOT/tier1"
+  timeout 900 "${RUN_SCOPE[@]}" lake build --wfail "NativeCec${HOST_TAG}" NativeCecInterpDemo
+  timeout 300 "${RUN_SCOPE[@]}" lake lean Examples/NativeCec/NativeCecInterpDemo.lean
+)
+
+echo "== native_ci: 11. poly_denote (PolyDenote + PolyNorm + Demo in tier1/) =="
+(
+  cd "$ROOT/tier1"
+  timeout 600 "${RUN_SCOPE[@]}" lake build --wfail PolyDenote PolyNorm
+  timeout 300 "${RUN_SCOPE[@]}" lake lean Examples/PolyDenote/PolyNorm/Demo.lean
 )
 
 echo "== native_ci.sh: ALL PASSED ($ARCH, PAGESIZE=$PAGESIZE) =="

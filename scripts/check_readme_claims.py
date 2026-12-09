@@ -102,11 +102,16 @@ _TIER1_CLAIM_PKG_PREFIXES: tuple[str, ...] = (
     "native/",
     "attest/",
     "bv_decide_qbe/",
-    "sundance_tactic/",
     "tier1/",
-    "bench/grind_checkers/",
 )
-_TIER1_CLAIM_SRC_SUBDIRS: tuple[str, ...] = ("Test/", "field/")
+_TIER1_CLAIM_SRC_SUBDIRS: tuple[str, ...] = (
+    "Test/",
+    "field/",
+    "Examples/PolyDenote/",
+    "Examples/WasmSfiLz4/",
+    "Bench/GrindCheckers/",
+    "Bench/GrindCheckers/field/",
+)
 _IMPORT_STMT_RE = re.compile(
     r"^\s*(?:(?:public|meta)\s+)*import\s+([A-Za-z0-9_.']+)"
 )
@@ -118,7 +123,7 @@ _SCOPE_CMD_RE = re.compile(r"^(namespace|section|end)(?:\s+([^\s]+))?\b")
 _VARIABLE_CMD_RE = re.compile(r"^variable\b(.*)$")
 _REPO_LEAN_REF_RE = re.compile(
     r"(?<![A-Za-z0-9_/.])"
-    r"((?:\.\./)?(?:LeanQbe|LeanQbeTest|tier1|bv_decide_qbe|sundance_tactic|attest|native|examples|Kraken|Claims)/"
+    r"((?:\.\./)?(?:LeanQbe|LeanQbeTest|tier1|bv_decide_qbe|attest|native|examples|Kraken|Claims)/"
     r"[A-Za-z0-9_./{},-]+?\.lean)"
     r"(?![A-Za-z0-9_/])"
 )

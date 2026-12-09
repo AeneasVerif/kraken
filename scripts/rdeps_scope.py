@@ -56,7 +56,6 @@ SAFE_NONLEAN_RE = re.compile(
 SAFE_SUBPACKAGE_PREFIXES: tuple[str, ...] = (
     "tier1/",
     "bv_decide_qbe/",
-    "sundance_tactic/",
     "examples/",
 )
 

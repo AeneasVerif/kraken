@@ -22,8 +22,9 @@ and benchmarking native `clang -O3`, native `LeanQbe Wasm-SFI x86-64`, and verif
   codegen (`toATTAligned`).
 - `bench_driver.c` — native vs SFI verification and benchmark harness with 4 KiB `0xA5`/`0x5A`
   host guard canaries around the 512 KiB Wasm linear memory arena.
-- `Lz4Pack64Bench.lean`, `lakefile.lean`, `lean-toolchain` — standalone native-compiled
-  `FastInterp Pack64` (`(lz4Fi_verified6 hc).slotAlloc.fuse`) 64 KiB benchmark and trap harness.
+- `tier1/Examples/WasmSfiLz4/Lz4Pack64Bench.lean` (`lz4_pack64_bench` in `tier1/lakefile.toml`) —
+  native-compiled `FastInterp Pack64` (`(lz4Fi_verified6 hc).slotAlloc.fuse`) 64 KiB benchmark and
+  trap harness.
 - `run_bench.sh` — end-to-end pinned multi-round benchmark script using
   `bench/fastinterp/ab_robust.py`.
 

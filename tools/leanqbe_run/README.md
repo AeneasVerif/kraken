@@ -42,9 +42,9 @@ Lists and smoke-runs the five curated newcomer packages under `examples/`:
    WP proof, `qbe_realize` native image, and `qbe_exec` proof tactic.
 3. `regex_c0` (`examples/regex_c0`) — verified Antimirov-derivative extended-regex matcher in C0
    (`c/rxm.c0`) with `regex_c0!` tactic.
-4. `poly_denote` (`examples/poly_denote`) — kernel-fast `Nat`-packed W16 polynomial `denoteK` and
+4. `poly_denote` (`tier1/Examples/PolyDenote`) — kernel-fast `Nat`-packed W16 polynomial `denoteK` and
    verified 5-function C0 commutative-ring normalizer.
-5. `native_cec` (`examples/native_cec`) — in-process combinational and sequential hardware
+5. `native_cec` (`tier1/Examples/NativeCec`) — in-process combinational and sequential hardware
    equivalence checking via `LeanQbe.Attest.runExec`.
 
 Flags: `--list`, `--smoke [NAME ...]` (alias `--run`), `--full`, `--dry-run`, `--json`.

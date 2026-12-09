@@ -59,7 +59,6 @@ _MODSYS_EXCLUDED_DIRS = frozenset(
     {
         "Kraken",
         "bv_decide_qbe",
-        "sundance_tactic",
         "tier1",
         "native",
         "archive",
@@ -70,11 +69,10 @@ _MODSYS_EXCLUDED_DIRS = frozenset(
 _M5_EXTRA_DIRS = (
     "LeanQbe/T/Examples/Quartz/Bao1x/Netlist",
     "bv_decide_qbe",
-    "sundance_tactic",
     "tier1",
     "attest",
     "examples",
-    "bench/grind_checkers",
+    "bench",
 )
 _M5_EXTRA_EXCLUDES = ("native", "archive", "third_party", ".lake", ".git")
 

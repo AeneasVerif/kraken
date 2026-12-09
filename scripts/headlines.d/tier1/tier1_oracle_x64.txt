@@ -1,0 +1,12 @@
+# Tier-1 precomputed-oracle `Tier1.Host.{Cec,CecFd}X64` theorems (`<= std3 + attest_obs`, `--with-oracle`).
+GROUP tier1_oracle_x64 TIER1_ATTEST_OBS
+Examples.NativeCec.NativeCecDemoX64 Examples.NativeCec.NativeCecDemoX64.mux_andor_eq_xor
+Examples.NativeCec.NativeCecDemoX64 Examples.NativeCec.NativeCecDemoX64.ripple4_eq_cla4
+Examples.NativeCec.NativeCecDemoX64 Examples.NativeCec.NativeCecDemoX64.ripple4_ne_buggy4
+Examples.NativeCec.NativeCecCircuitDemoX64 Examples.NativeCec.NativeCecCircuitDemoX64.ripple16_eq_cla16
+Examples.NativeCec.NativeCecCircuitDemoX64 Examples.NativeCec.NativeCecCircuitDemoX64.elab_add2_eq
+Examples.NativeCec.NativeCecCircuitDemoX64 Examples.NativeCec.NativeCecCircuitDemoX64.good8_ne_buggy8
+Examples.NativeCec.NativeCecFdDemoX64 Examples.NativeCec.NativeCecFdDemoX64.mux_evalComb_eq
+Examples.NativeCec.NativeCecFdDemoX64 Examples.NativeCec.NativeCecFdDemoX64.seqNv_traceEquiv
+Examples.NativeCec.NativeCecFdDemoX64 Examples.NativeCec.NativeCecFdDemoX64.lat_traceEquiv
+Examples.NativeCec.NativeCecFdDemoX64 Examples.NativeCec.NativeCecFdDemoX64.combNv_stepSat

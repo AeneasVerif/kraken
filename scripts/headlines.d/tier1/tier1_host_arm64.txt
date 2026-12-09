@@ -1,3 +1,11 @@
-# Tier-1 static `Tier1.Host.Arm64` attested execution theorem (`<= std3 + attest_obs`).
+# Tier-1 static `Tier1.Host.Arm64` live-hint attested execution theorems (`<= std3 + attest_obs`).
 GROUP tier1_host_arm64 TIER1_ATTEST_OBS
 Tier1HostArm64Test Tier1HostArm64Test.postkit_addMod25519_arm64_auto_ok
+Examples.NativeCollatzArm64 Examples.NativeCollatzArm64.collatz_27
+Examples.NativeCollatzArm64 Examples.NativeCollatzArm64.collatz_837799
+Examples.NativeLratArm64 Examples.NativeLratArm64.rup_del_unsat
+Examples.NativeLratArm64 Examples.NativeLratArm64.non_rup_rat_bytes_unsat
+Examples.NativeLratArm64 Examples.NativeLratArm64.nvRatCnf_unsat_attested
+Examples.NativeLimbsArm64 Examples.NativeLimbsArm64.curve25519_mul4x4_255_193_attested
+Examples.NativeLimbsArm64 Examples.NativeLimbsArm64.curve25519_addMod25519_wrap_attested
+Examples.NativeLimbsArm64 Examples.NativeLimbsArm64.curve25519_subMod25519_borrow_attested

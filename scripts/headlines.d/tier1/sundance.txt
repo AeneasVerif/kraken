@@ -1,0 +1,11 @@
+# Tier-1 `by sundance` reflection tactic & CheckCoreExt flat-module checker theorems (`<= std3 + attest_obs`).
+GROUP tier1_sundance TIER1_ATTEST_OBS
+SundanceTactic.Checker SundanceTactic.checkCoreExtFlatNat_eq
+SundanceTacticTest.Tactic prop_em
+SundanceTacticTest.Tactic prop_mp
+SundanceTacticTest.Tactic prop_iff
+SundanceTacticTest.Tactic lia_lt
+SundanceTacticTest.Tactic lia_lin
+SundanceTacticTest.Tactic uf_congr
+SundanceTacticTest.Tactic uf_or
+SundanceTacticTest.Tactic checker_interp

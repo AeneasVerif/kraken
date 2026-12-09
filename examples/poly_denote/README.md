@@ -47,15 +47,15 @@ The monomial word comes first on purpose: see "Nat literals hash by their low 64
 
 | File | Contents |
 |---|---|
-| [PolyDenote/Wire](PolyDenote/Wire.lean) | the format, `denoteK`, `denoteK'`, their correctness |
-| [PolyDenote/Spec](PolyDenote/Spec.lean) | the ring-free contract of a normalizer |
-| [PolyDenote/Records](PolyDenote/Records.lean) | records as memory words; steps of the normalizer |
-| [PolyDenote/Examples](PolyDenote/Examples.lean) | open-term examples checked by the kernel alone |
-| [PolyNorm/Program](PolyNorm/Program.lean) | the C0 normalizer and its contracts |
-| [PolyNorm/Proofs](PolyNorm/Proofs.lean) | the C0 code satisfies its contracts |
-| [PolyNorm/Proc](PolyNorm/Proc.lean) | the normalizer as a `NativeProc`; what a run means |
-| [PolyNorm/Demo](PolyNorm/Demo.lean) | the tactics `poly_c0`, `poly_c0!` and examples |
-| [bench/](bench/Bench.lean), [bench.sh](bench.sh) | the kernel benchmark |
+| [PolyDenote/Wire](../../tier1/Examples/PolyDenote/PolyDenote/Wire.lean) | the format, `denoteK`, `denoteK'`, their correctness |
+| [PolyDenote/Spec](../../tier1/Examples/PolyDenote/PolyDenote/Spec.lean) | the ring-free contract of a normalizer |
+| [PolyDenote/Records](../../tier1/Examples/PolyDenote/PolyDenote/Records.lean) | records as memory words; steps of the normalizer |
+| [PolyDenote/Examples](../../tier1/Examples/PolyDenote/PolyDenote/Examples.lean) | open-term examples checked by the kernel alone |
+| [PolyNorm/Program](../../tier1/Examples/PolyDenote/PolyNorm/Program.lean) | the C0 normalizer and its contracts |
+| [PolyNorm/Proofs](../../tier1/Examples/PolyDenote/PolyNorm/Proofs.lean) | the C0 code satisfies its contracts |
+| [PolyNorm/Proc](../../tier1/Examples/PolyDenote/PolyNorm/Proc.lean) | the normalizer as a `NativeProc`; what a run means |
+| [PolyNorm/Demo](../../tier1/Examples/PolyDenote/PolyNorm/Demo.lean) | the tactics `poly_c0`, `poly_c0!` and examples |
+| [bench/](../../tier1/Examples/PolyDenote/bench/Bench.lean), [bench.sh](../../tier1/Examples/PolyDenote/bench.sh) | the kernel benchmark |
 
 ### The denotation
 
@@ -188,9 +188,8 @@ What the measurements say:
 ## Build and check
 
 ```
-lake update          # writes lake-manifest.json; do not commit it
-lake build --wfail   # about 2 minutes, nearly all in PolyNorm/Demo.lean
-./bench.sh --olean   # about 1 minute
+(cd tier1 && lake build --wfail PolyDenote PolyNorm)
+bash tier1/Examples/PolyDenote/bench.sh --olean
 ```
 
 Run `lake` under the repository's resource limits, as `bench.sh` does:

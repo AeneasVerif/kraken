@@ -374,14 +374,14 @@ class TestPreflightGuards(unittest.TestCase):
         )
         self.assertNotIn("forbidden TCB token `unsafe`", res_allowed.stderr)
 
-        # Reject non-allowlisted `unsafe` in tracked, untracked, `bv_decide_qbe/`, `sundance_tactic/`,
+        # Reject non-allowlisted `unsafe` in tracked, untracked, `bv_decide_qbe/`, `tier1/`,
         # and `AuditAxioms.lean` edits.
         res_unsafe_bad = self._run_guards(
             {"scripts/AuditAxioms.lean": "module\nunsafe enableInitializersExecution\n"},
             {
                 "examples/wordloop/WordLoopCollatz.lean": unsafe_src,
                 "bv_decide_qbe/BadUnsafe.lean": unsafe_src,
-                "sundance_tactic/BadUnsafe.lean": unsafe_src,
+                "tier1/BadUnsafe.lean": unsafe_src,
                 "scripts/AuditAxioms.lean": (
                     "module\nunsafe enableInitializersExecution\nunsafe def bad : Nat := 1\n"
                 ),
@@ -394,7 +394,7 @@ class TestPreflightGuards(unittest.TestCase):
         for bad_path in (
             "examples/wordloop/WordLoopCollatz.lean",
             "bv_decide_qbe/BadUnsafe.lean",
-            "sundance_tactic/BadUnsafe.lean",
+            "tier1/BadUnsafe.lean",
             "scripts/AuditAxioms.lean",
             "LeanQbeTest/T/NewUnsafe.lean",
         ):
@@ -1924,8 +1924,8 @@ class TestByteArrayLEPolyfillAllowlist(unittest.TestCase):
                 (f"{bvd}/BadExt.lean", '@[extern "f"] opaque b : Nat'),
                 (f"{bvd}/FFI.lean", "@[implemented_by f] def b := 0"),
                 (f"{bvd}/CecFFI.lean", '@[extern "f"] opaque b : Nat'),
-                ("sundance_tactic/SundanceTactic/Bad.lean", "theorem b : 1=1 := by native_decide"),
-                ("sundance_tactic/SundanceTactic/BadAx.lean", "axiom b : False"),
+                ("tier1/SundanceTactic/Bad.lean", "theorem b : 1=1 := by native_decide"),
+                ("tier1/SundanceTactic/BadAx.lean", "axiom b : False"),
                 ("native/Test/Bad.lean", '@[extern c inline "0"] private opaque b : IO Unit'),
             ]
             for rel, line in bad:

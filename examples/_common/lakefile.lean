@@ -1,6 +1,8 @@
 import Lake
 open Lake DSL
 
+-- Transitional minimal stub retained solely for `LeanQbe/T/Examples/Quartz/Bao1x/Netlist`
+-- (`CecHost` & `CecFdHost`) until `JIT-CONSOL-5` migrates `Bao1x/Netlist` onto `tier1/`.
 package examples_common where
   requiresModuleSystem := true
   enableArtifactCache := true
@@ -13,8 +15,7 @@ package examples_common where
 require leanqbe_native from "../../native"
 require LeanQbe from "../.."
 
-/-- Select the host-specific directory (`host/x64`, `host/arm64`, or `host/none`).
-`LEANQBE_NATIVE_HOST` overrides auto-detection. -/
+/-- Select the host-specific directory (`host/x64`, `host/arm64`, or `host/none`). -/
 def hostDir : System.FilePath :=
   let override := run_io (IO.getEnv "LEANQBE_NATIVE_HOST")
   if override == some "none" then
@@ -27,32 +28,19 @@ def hostDir : System.FilePath :=
     let t := System.Platform.target
     let isLinux := !System.Platform.isOSX && !System.Platform.isWindows &&
       (t.splitOn "linux").length > 1
-    if !isLinux then
+    if !isLinux || t.startsWith "aarch64_be" then
       "host/none"
     else if t.startsWith "x86_64" then
       "host/x64"
-    else if t.startsWith "aarch64_be" then
-      "host/none"
     else if t.startsWith "aarch64" || t.startsWith "arm64" then
       "host/arm64"
     else
       "host/none"
 
 @[default_target]
-lean_lib QbeCompiler where
-  srcDir := hostDir
-
 lean_lib CecHost where
   srcDir := hostDir
 
+@[default_target]
 lean_lib CecFdHost where
-  srcDir := hostDir
-
-lean_lib CollatzHost where
-  srcDir := hostDir
-
-lean_lib LimbsHost where
-  srcDir := hostDir
-
-lean_lib LratHost where
   srcDir := hostDir

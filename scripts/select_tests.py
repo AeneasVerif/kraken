@@ -51,7 +51,6 @@ SUITE_ORDER: tuple[str, ...] = (
     "./tools/cec/test_cec_pair_tools.sh",
     "./tools/cec/test_cec_hybrid_tools.sh",
     "python3 -B ./tools/vibebv/test_vibebv.py",
-    "./examples/native_cec/check.sh",
     "./scripts/native_ci.sh",
 )
 
@@ -226,16 +225,14 @@ def select_suites(
             ("LeanQbe/T/Amd64/Native/", "LeanQbe/T/Arm64/Native/")
         ):
             selected.add("./native/check.sh")
-        elif f.startswith("tier1/"):
+        elif f.startswith(("tier1/", "examples/native_cec/")) or re.match(
+            r"^LeanQbe/T/(?:Amd64|Arm64)/Examples/NativeCec", f
+        ):
             selected.add("./scripts/tier1_check.sh")
         elif f.startswith("bv_decide_qbe/"):
             selected.add("./bv_decide_qbe/scripts/check.sh")
         elif f.startswith("tools/vibebv/"):
             selected.add("python3 -B ./tools/vibebv/test_vibebv.py")
-        elif f.startswith("examples/native_cec/") or re.match(
-            r"^LeanQbe/T/(?:Amd64|Arm64)/Examples/NativeCec", f
-        ):
-            selected.add("./examples/native_cec/check.sh")
         elif f.startswith("examples/"):
             selected.add("./scripts/native_ci.sh")
         elif f == "test/kissat/test_cli_solver.sh" or f in (

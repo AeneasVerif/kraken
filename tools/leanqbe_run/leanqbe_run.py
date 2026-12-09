@@ -149,28 +149,28 @@ CURATED_EXAMPLES: tuple[ExampleSpec, ...] = (
     ),
     ExampleSpec(
         name="poly_denote",
-        rel_dir="examples/poly_denote",
-        entry_file="PolyDenote/Wire.lean",
+        rel_dir="tier1",
+        entry_file="Examples/PolyDenote/PolyDenote/Wire.lean",
         summary=(
             "Kernel-fast Nat-packed W16 polynomial denoteK + verified 5-function C0 "
             "commutative-ring normalizer (poly_c0!)."
         ),
         smoke_cmds=(("lake", "build", "--wfail", "PolyDenote"),),
         full_cmds=(
-            ("lake", "build", "--wfail"),
-            ("lake", "lean", "PolyNorm/Demo.lean"),
+            ("lake", "build", "--wfail", "PolyDenote", "PolyNorm"),
+            ("lake", "lean", "Examples/PolyDenote/PolyNorm/Demo.lean"),
         ),
     ),
     ExampleSpec(
         name="native_cec",
-        rel_dir="examples/native_cec",
-        entry_file="NativeCecDemo.lean",
+        rel_dir="tier1",
+        entry_file="Examples/NativeCec/NativeCecInterpDemo.lean",
         summary=(
             "In-process combinational & sequential hardware equivalence checking "
             "(cecProc / CecFrontDoorProc) via runExec."
         ),
-        smoke_cmds=(("lake", "build", "--wfail", "NativeCecDemo"),),
-        full_cmds=(("bash", "check.sh"),),
+        smoke_cmds=(("lake", "build", "--wfail", "NativeCecInterpDemo"),),
+        full_cmds=(("bash", "../scripts/tier1_check.sh", "--suite", "examples"),),
     ),
 )
 
@@ -1351,7 +1351,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ex.add_argument(
         "--full",
         action="store_true",
-        help="Run full demo suites (e.g. RegexC0Demo, PolyNorm/Demo, native_cec/check.sh).",
+        help="Run full demo suites (e.g. RegexC0Demo, PolyNorm/Demo, tier1_check.sh --suite examples).",
     )
     p_ex.add_argument(
         "--dry-run",

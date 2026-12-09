@@ -357,10 +357,14 @@ class TestSelectTests(unittest.TestCase):
         )
         self.assertEqual(
             st.select_suites(["examples/native_cec/Main.lean"]),
-            ["./examples/native_cec/check.sh"],
+            ["./scripts/tier1_check.sh"],
         )
         self.assertEqual(
-            st.select_suites(["examples/native_collatz/Demo.lean"]),
+            st.select_suites(["tier1/Examples/NativeCec/CecCore.lean"]),
+            ["./scripts/tier1_check.sh"],
+        )
+        self.assertEqual(
+            st.select_suites(["examples/collatz_onefile/CollatzOneFile.lean"]),
             ["./scripts/native_ci.sh"],
         )
         # Runtime test generators in LeanQbeTest/ must not be silently skipped.

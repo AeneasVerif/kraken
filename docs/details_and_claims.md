@@ -49,7 +49,7 @@ All core theorems depend only on Lean's three standard axioms (`propext`, `Class
 | **Optimizing SSA Compiler & Linker** | **Assembly** — closed (`∀ Host`) | Core, x86-64, Arm64 | Total-correctness preservation from `Func.wp` to `FnSpec` across all 4 compiler stages + compositional multi-chunk/SCC linking | [Core/Compiler](../LeanQbe/Claims/Core/Compiler.lean), [X64/Compiler](../LeanQbe/Claims/X64/Compiler.lean), [Arm64/Compiler](../LeanQbe/Claims/Arm64/Compiler.lean) |
 | **Verified Kissat 4.0.4 (`KissatFidelity`)** | **Assembly** — closed (`∀ Host`) | x86-64, Arm64 | `418`-fn C0 CDCL solver (`1,768 B` / `1,600 B` stack): total termination, **dual SAT + UNSAT** (`20 → Unsat`, `10 → ∃ α, Sat α`) on parsed DIMACS bytes, framing, kernel `emit_eq`, conditional `.o` `.text` `obj_sound_aligned` (`lm.relocs = []`), unit, `PHP(3,2)`, genuine CDCL (`3v8c`) & SAT witnesses; intentional deviations tracked in [kissat_deviation_ledger.md](kissat_deviation_ledger.md) | [X64/KissatFidelity](../LeanQbe/Claims/X64/KissatFidelity.lean), [Arm64/KissatFidelity](../LeanQbe/Claims/Arm64/KissatFidelity.lean) |
 | **Minimal CDCL Solver (`KissatPlain`)** | **Assembly** — closed (`∀ Host`) | x86-64, Arm64 | `59`-fn CDCL solver (`≤ 2,048 B` stack): dual **SAT + UNSAT** soundness (`20 → Unsat`, `10 → ∃ α, Sat α`), concrete SAT & UNSAT witnesses | [X64/KissatPlain](../LeanQbe/Claims/X64/KissatPlain.lean), [Arm64/KissatPlain](../LeanQbe/Claims/Arm64/KissatPlain.lean) |
-| **Unified SMT Proof Checker (`CheckCoreExt`: `Cpc` & `Sundance`) & `by sundance` Tactic** | **QBE** (`CheckCoreExt` + tactic refutation `≤ std3`) + **Assembly** (`byteSem` dual-arch `sundanceCheckModule`) | Core, x86-64, Arm64 | `292`-fn shared C0 checker (`147`-fn zero-reproof `SubLink` across `9` sub-checker engines + `145` CheckCore validation, `0x0081..0x0088` `SubDispatch`, & replay fns; `0` externs): `cpc_check_phase1_core_bytes` (`1 → Prob.Unsat`), `cpc_check_sundance_core_bytes` (`1 → Prob.UnsatDt`), & `checkCoreExtSundanceProc`; alongside `145`-fn standalone `sundanceCheckModule` (closed dual-arch `byteSem` `NativeSundanceCheck`) and the `by sundance` reflection tactic (`sundance_tactic/`, `Prop + Int LIA + UF`, `≤ std3` refutation in `Refute`/`RefuteCheckCoreExt`, `1` `_interp_obs` or `_native_obs` axiom per invocation; open gaps in [sundance_deviation_ledger.md](sundance_deviation_ledger.md)) | [SubLink](../LeanQbe/T/Examples/Cpc/CheckCore/Proofs/SubLink.lean), [SubBridges](../LeanQbe/T/Examples/Cpc/CheckCore/Proofs/SubBridges.lean), [SundanceProcBridge](../LeanQbe/T/Examples/Cpc/CheckCore/Proofs/SundanceProcBridge.lean), [Refute](../LeanQbe/T/Examples/Sundance/Tactic/Refute.lean), [RefuteCheckCoreExt](../LeanQbe/T/Examples/Sundance/Tactic/RefuteCheckCoreExt.lean), [X64 NativeSundanceCheck](../LeanQbe/T/Amd64/Examples/NativeSundanceCheck.lean), [Arm64 NativeSundanceCheck](../LeanQbe/T/Arm64/Examples/NativeSundanceCheck.lean) |
+| **Unified SMT Proof Checker (`CheckCoreExt`: `Cpc` & `Sundance`) & `by sundance` Tactic** | **QBE** (`CheckCoreExt` + tactic refutation `≤ std3`) + **Assembly** (`byteSem` dual-arch `sundanceCheckModule`) | Core, x86-64, Arm64 | `292`-fn shared C0 checker (`147`-fn zero-reproof `SubLink` across `9` sub-checker engines + `145` CheckCore validation, `0x0081..0x0088` `SubDispatch`, & replay fns; `0` externs): `cpc_check_phase1_core_bytes` (`1 → Prob.Unsat`), `cpc_check_sundance_core_bytes` (`1 → Prob.UnsatDt`), & `checkCoreExtSundanceProc`; alongside `145`-fn standalone `sundanceCheckModule` (closed dual-arch `byteSem` `NativeSundanceCheck`) and the `by sundance` reflection tactic (`tier1/SundanceTactic/`, `Prop + Int LIA + UF`, `≤ std3` refutation in `Refute`/`RefuteCheckCoreExt`, `1` `_interp_obs` or `_native_obs` axiom per invocation; open gaps in [sundance_deviation_ledger.md](sundance_deviation_ledger.md)) | [SubLink](../LeanQbe/T/Examples/Cpc/CheckCore/Proofs/SubLink.lean), [SubBridges](../LeanQbe/T/Examples/Cpc/CheckCore/Proofs/SubBridges.lean), [SundanceProcBridge](../LeanQbe/T/Examples/Cpc/CheckCore/Proofs/SundanceProcBridge.lean), [Refute](../LeanQbe/T/Examples/Sundance/Tactic/Refute.lean), [RefuteCheckCoreExt](../LeanQbe/T/Examples/Sundance/Tactic/RefuteCheckCoreExt.lean), [X64 NativeSundanceCheck](../LeanQbe/T/Amd64/Examples/NativeSundanceCheck.lean), [Arm64 NativeSundanceCheck](../LeanQbe/T/Arm64/Examples/NativeSundanceCheck.lean) |
 | **Bitblaster + Kissat (`kbCert`)** | **Assembly** — closed (`∀ Host`) | x86-64, Arm64 | `482` fns (`418` Kissat + `64` Bitblast, `≤ 2,048 B` stack): `ret = 20 → BVLogicalExpr.Unsat` (Lean `Std` semantics), kernel `emit_eq`, trivial, absorption & genuine CDCL (`bv2XorTwice`) UNSAT witnesses | [X64/Bitblast](../LeanQbe/Claims/X64/Bitblast.lean), [Arm64/Bitblast](../LeanQbe/Claims/Arm64/Bitblast.lean) |
 | **Bitblaster + ARiSCA (`baCert`)** | **Assembly** — guest-parametric (`∀ Host`, `0` `ModuleOk`) | x86-64, Arm64 | `114`-fn host (`≤ 32,768 B` proved) + any validated acyclic `.wasm` guest (`wm.auxBytes = 0`, `≤ 30,720 B`): `ret = 20 → BVLogicalExpr.Unsat`, kernel `emit_eq`, termination/framing witness | [X64/BitblastArisca](../LeanQbe/Claims/X64/BitblastArisca.lean), [Arm64/BitblastArisca](../LeanQbe/Claims/Arm64/BitblastArisca.lean) |
 | **ARiSCA Algebraic Checker** | **Assembly** — closed (standalone + `byteSem` + `WasmGuest`) + guest-parametric (Wasm host) + **QBE** (`shippedAriscaWasmUnit`) | Core, x86-64, Arm64 | Pure-Lean `checkArt_sound` (`4×4`/`8×8` Booth kernel witnesses); `45`-fn C0 checker (`800 B` / `720 B` stack), `byteSem` `Realization` (`20#64` / `0#64` `Returns`), cert-opaque multiplier corollaries; `47`-fn Wasm host (`≤ 32,768 B`) + materialized `310`-fn C++20 `WasmGuest` (`6,352 B` x86-64 / `5,440 B` Arm64 guest stack, `wm.auxBytes = 0`); kernel `.wasm → guestWm` (`coreNormCfg`) + closed `425`-fn QBE-IR/`.interp` `shippedAriscaWasmUnit` | [Core/Arisca](../LeanQbe/Claims/Core/Arisca.lean), [X64/Arisca](../LeanQbe/Claims/X64/Arisca.lean), [Arm64/Arisca](../LeanQbe/Claims/Arm64/Arisca.lean), [X64/AriscaWasm](../LeanQbe/Claims/X64/AriscaWasm.lean), [Arm64/AriscaWasm](../LeanQbe/Claims/Arm64/AriscaWasm.lean), [X64/ByteSem](../LeanQbe/Claims/X64/ByteSem.lean), [Arm64/ByteSem](../LeanQbe/Claims/Arm64/ByteSem.lean) |
@@ -479,11 +479,11 @@ variant described above).*
   ([X64 NativeSundanceCheck](../LeanQbe/T/Amd64/Examples/NativeSundanceCheck.lean),
   [Arm64 NativeSundanceCheck](../LeanQbe/T/Arm64/Examples/NativeSundanceCheck.lean)) with accepting
   and rejecting `ByteSteps` `Returns` witnesses (`≤ std3`). Built on this infrastructure, the
-  standalone **`by sundance`** reflection tactic (`sundance_tactic/`:
-  [Tactic.lean](../sundance_tactic/SundanceTactic/Tactic.lean),
-  [Reify.lean](../sundance_tactic/SundanceTactic/Reify.lean),
-  [Solve.lean](../sundance_tactic/SundanceTactic/Solve.lean),
-  [Checker.lean](../sundance_tactic/SundanceTactic/Checker.lean)) closes goals in a `Prop` + `Int`
+  **`by sundance`** reflection tactic (`tier1/SundanceTactic/`:
+  [Tactic.lean](../tier1/SundanceTactic/Tactic.lean),
+  [Reify.lean](../tier1/SundanceTactic/Reify.lean),
+  [Solve.lean](../tier1/SundanceTactic/Solve.lean),
+  [Checker.lean](../tier1/SundanceTactic/Checker.lean)) closes goals in a `Prop` + `Int`
   linear arithmetic (`LIA`) + uninterpreted-functions (`UF`) fragment (`bv_decide`-style) by
   running the untrusted Sundance solver and checking the returned proof via `LeanQbe.Attest.runExec`
   against `sundanceProc` (pre-encoded interpreter fast path `sundanceInterpRealLit` below `8,192` B
@@ -606,12 +606,9 @@ scripts/build_bounded.sh -j 2 -m 18G -t 600 -- \
 python3 -B scripts/check_readme_claims.py --root . --export-manifest /tmp/claims_manifest.json
 timeout 300 lake env .lake/build/bin/audit_axioms --check-binders /tmp/claims_manifest.json
 
-# 4. Run the unified runExec showcases (`Collatz`, full-RAT `LratBytes`, `Curve25519Limbs`, `Cec`)
-#    across .auto native JIT, verified interpreter, W^X fallback, host/none, and .kernelOnly
-timeout 300 bash -c 'cd examples/native_collatz && lake build && lake lean CollatzDemo.lean'
-timeout 300 bash -c 'cd examples/native_lrat && lake build && lake lean LratDemo.lean'
-timeout 300 bash -c 'cd examples/native_limbs && lake build && lake lean Curve25519LimbsDemo.lean'
-timeout 600 bash -c 'cd examples/native_cec && bash check.sh'
+# 4. Run the unified Tier-1 runExec showcases (`Collatz`, full-RAT `LratBytes`, `Curve25519Limbs`,
+#    `Cec`, `PolyDenote`, `SundanceTactic`) and tiered `audit_axioms --allow-attest-obs` gate
+timeout 900 bash scripts/tier1_check.sh
 timeout 600 bash scripts/native_ci.sh
 
 # 4b. Newcomer examples (standalone Lake packages; see their READMEs)
@@ -619,7 +616,6 @@ timeout 600 bash -c 'cd examples/collatz_onefile && lake build && lake lean Coll
 timeout 600 bash -c 'cd examples/wordloop && lake build'
 timeout 600 bash -c 'cd examples/wordloop_qbe && lake build'
 timeout 600 bash -c 'cd examples/regex_c0 && lake build'
-timeout 600 bash -c 'cd examples/poly_denote && lake build'
 
 # 5. Build native CLI compilers and emit ELF64 relocatable objects
 scripts/build_bounded.sh -j 2 -m 18G -t 600 -- leanqbe leanqbe-arm64

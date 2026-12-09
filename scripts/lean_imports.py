@@ -714,9 +714,9 @@ def expand_braces(pattern: str) -> list[str]:
 _TIER1_HEADLINE_PKG_DIRS: tuple[tuple[str, ...], ...] = (
     ("tier1",),
     ("tier1", "Test"),
+    ("tier1", "Examples", "PolyDenote"),
+    ("examples", "native_lrat"),
     ("bv_decide_qbe",),
-    ("sundance_tactic",),
-    ("sundance_tactic", "Test"),
     ("attest", "Test"),
 )
 _TIER0_HEADLINE_ROOT_NS: frozenset[str] = LOCAL_MODULE_ROOTS | frozenset({
@@ -1096,7 +1096,7 @@ KRAKEN_ROOT_FILES: frozenset[str] = frozenset({
 BEDROCK2_FROZEN_PREFIX = "LeanQbe/Bedrock2/"
 BEDROCK2_ROOT_FILES: frozenset[str] = frozenset({"LeanQbeBedrock2.lean", "Bedrock2C.lean"})
 STANDALONE_NON_LAKE_DIRS: frozenset[str] = frozenset(
-    {"bv_decide_qbe", "sundance_tactic", "tier1", "native", "attest", "archive", "test"}
+    {"bv_decide_qbe", "tier1", "native", "attest", "archive", "test"}
 )
 KISSAT_X64_PFX: tuple[str, ...] = (
     "LeanQbe.T.Examples.Kissat.Build.Amd64.",
@@ -1526,11 +1526,10 @@ _DEFAULT_MODSYS_IMPORT_ALL_ROOTS: tuple[str, ...] = (
 )
 _EXTRA_IMPORT_ALL_ROOTS: tuple[str, ...] = (
     "bv_decide_qbe",
-    "sundance_tactic",
     "tier1",
     "attest",
     "examples",
-    "bench/grind_checkers",
+    "bench",
 )
 IMPORT_ALL_SCAN_ROOTS: tuple[str, ...] = (
     *_DEFAULT_MODSYS_IMPORT_ALL_ROOTS,
@@ -2302,7 +2301,7 @@ def run_preflight_lean_hygiene(root: Path, base: str) -> tuple[int, list[str]]:
                 ln.strip() for ln in r.stdout.splitlines()
                 if ln.strip().endswith(".lean")
                 and not ln.strip().startswith(
-                    ("bv_decide_qbe/", "sundance_tactic/", "tier1/", "native/")
+                    ("bv_decide_qbe/", "tier1/", "native/")
                 )
             )
 

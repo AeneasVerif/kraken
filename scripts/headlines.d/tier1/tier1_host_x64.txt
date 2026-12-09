@@ -1,3 +1,11 @@
-# Tier-1 static `Tier1.Host.X64` attested execution theorem (`<= std3 + attest_obs`).
+# Tier-1 static `Tier1.Host.X64` live-hint attested execution theorems (`<= std3 + attest_obs`).
 GROUP tier1_host_x64 TIER1_ATTEST_OBS
 Tier1HostX64Test Tier1HostX64Test.postkit_addMod25519_auto_ok
+Examples.NativeCollatzX64 Examples.NativeCollatzX64.collatz_27
+Examples.NativeCollatzX64 Examples.NativeCollatzX64.collatz_837799
+Examples.NativeLratX64 Examples.NativeLratX64.rup_del_unsat
+Examples.NativeLratX64 Examples.NativeLratX64.non_rup_rat_bytes_unsat
+Examples.NativeLratX64 Examples.NativeLratX64.nvRatCnf_unsat_attested
+Examples.NativeLimbsX64 Examples.NativeLimbsX64.curve25519_mul4x4_255_193_attested
+Examples.NativeLimbsX64 Examples.NativeLimbsX64.curve25519_addMod25519_wrap_attested
+Examples.NativeLimbsX64 Examples.NativeLimbsX64.curve25519_subMod25519_borrow_attested
