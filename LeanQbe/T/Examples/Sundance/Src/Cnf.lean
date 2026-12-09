@@ -82,16 +82,6 @@ extern \"C\" u64 sundance_frontend_query_bytes(
     u8 *out_ptr, u64 out_cap,
     u8 *heap_ptr, u64 heap_cap);
 
-} // namespace sundance
-
-#endif
-"
-
-cpp0_decl! (wf := true, prune_inline := true) sd_cnf "
-#include \"sundance_cnf.hpp\"
-
-namespace sundance {
-
 static inline expected<void, FeErr> c_err_v(FeErr e) { return expected<void, FeErr>::err(e); }
 static inline expected<void, FeErr> c_ok_v(void) { return expected<void, FeErr>::ok(); }
 static inline expected<u32, FeErr> c_err_u(FeErr e) { return expected<u32, FeErr>::err(e); }
@@ -121,6 +111,14 @@ static inline bool is_tseitin_op(TermArena const &a, u32 tid) {
   return false;
 }
 
+static inline bool is_pure_bool_atom(TermArena const &a, u32 tid) {
+  NodeOp op = node_op(a.nodes[tid]);
+  if (op == NodeOp::BOOL_TRUE || op == NodeOp::BOOL_FALSE || op == NodeOp::NOT) {
+    return false;
+  }
+  return !is_tseitin_op(a, tid);
+}
+
 static inline u32 node_n_children(TermArena const &a, u32 tid) {
   ArityCode ar = node_arity(a.nodes[tid]);
   if (ar == ArityCode::INLINE1) { return 1u; }
@@ -135,6 +133,16 @@ static inline u32 node_child_at(TermArena const &a, u32 tid, u32 i) {
   if (ar == ArityCode::INLINE2) { return (i == 0u) ? a.nodes[tid].a0 : a.nodes[tid].a1; }
   return a.pool[a.nodes[tid].a0 + i];
 }
+
+} // namespace sundance
+
+#endif
+"
+
+cpp0_decl! (wf := true, prune_inline := true) sd_cnf_pre "
+#include \"sundance_cnf.hpp\"
+
+namespace sundance {
 
 /* ========================= Iterative Preprocess ========================= */
 
@@ -483,6 +491,14 @@ void cnf_free(CnfState &st) {
   sd_pages_free(h, reinterpret_cast<u64>(st.seen), static_cast<u64>(st.cap_seen) * 4ULL);
 }
 
+} // namespace sundance
+"
+
+cpp0_decl! (wf := true, prune_inline := true) sd_cnf_enc "
+#include \"sundance_cnf.hpp\"
+
+namespace sundance {
+
 static expected<void, FeErr> ensure_node_maps(CnfState &st, u32 tid) {
   C0Heap *h = st.arena->bump->heap;
   if (tid >= st.cap_t2v) {
@@ -785,6 +801,39 @@ static expected<void, FeErr> emit_tseitin_node(CnfState &st, CnfWork &w, u32 tid
   return c_ok_v();
 }
 
+static bool is_pure_clause_or(TermArena const &a, u32 tid) {
+  if (node_op(a.nodes[tid]) != NodeOp::OR) { return false; }
+  ArityCode ar = node_arity(a.nodes[tid]);
+  if (ar != ArityCode::INLINE2 && ar != ArityCode::POOLED) { return false; }
+  u32 nc = node_n_children(a, tid);
+  if (nc < 2u) { return false; }
+  u32 i = 0u;
+  while (i < nc) {
+    u32 ci = node_child_at(a, tid, i);
+    if (node_op(a.nodes[ci]) == NodeOp::NOT && node_arity(a.nodes[ci]) == ArityCode::INLINE1) {
+      if (!is_pure_bool_atom(a, a.nodes[ci].a0)) { return false; }
+    } else if (!is_pure_bool_atom(a, ci)) {
+      return false;
+    }
+    i = i + 1u;
+  }
+  return true;
+}
+
+static expected<void, FeErr> emit_pure_or_clause(CnfState &st, CnfWork &w, u32 or_tid) {
+  TermArena &a = *st.arena;
+  u32 nc = node_n_children(a, or_tid);
+  TRY_VOID(ensure_work_k(a, w, nc + 1u));
+  u32 k = 0u;
+  while (k < nc) {
+    u32 dk = node_child_at(a, or_tid, k);
+    TRY(auto lr, tseitin_lit(st, w, dk));
+    w.lits[k] = lr;
+    k = k + 1u;
+  }
+  return add_clause(st, w.lits, nc);
+}
+
 expected<void, FeErr> tseitin_encode_all(CnfState &st) {
   TermArena &a = *st.arena;
   C0Heap *h = a.bump->heap;
@@ -838,14 +887,22 @@ expected<void, FeErr> tseitin_encode_all(CnfState &st) {
           auto ec = add_clause(st, nullptr, 0u);
           if (!ec.is_ok()) { err = ec.error_unchecked(); break; }
         } else if (cj != a.tid_true) {
-          auto lr = tseitin_lit(st, *w, cj);
-          if (!lr.is_ok()) { err = lr.error_unchecked(); break; }
-          w->small[0] = lr.value_unchecked();
-          auto ac = add_clause(st, w->small, 1u);
-          if (!ac.is_ok()) { err = ac.error_unchecked(); break; }
+          if (is_pure_clause_or(a, cj)) {
+            auto pc = emit_pure_or_clause(st, *w, cj);
+            if (!pc.is_ok()) { err = pc.error_unchecked(); break; }
+          } else {
+            auto lr = tseitin_lit(st, *w, cj);
+            if (!lr.is_ok()) { err = lr.error_unchecked(); break; }
+            w->small[0] = lr.value_unchecked();
+            auto ac = add_clause(st, w->small, 1u);
+            if (!ac.is_ok()) { err = ac.error_unchecked(); break; }
+          }
         }
         j = j + 1u;
       }
+    } else if (is_pure_clause_or(a, atid)) {
+      auto pc = emit_pure_or_clause(st, *w, atid);
+      if (!pc.is_ok()) { err = pc.error_unchecked(); break; }
     } else {
       auto lr = tseitin_lit(st, *w, atid);
       if (!lr.is_ok()) { err = lr.error_unchecked(); break; }
@@ -870,6 +927,14 @@ expected<void, FeErr> tseitin_encode_all(CnfState &st) {
   if (err != FeErr::OK) { return c_err_v(err); }
   return c_ok_v();
 }
+
+} // namespace sundance
+"
+
+cpp0_decl! (wf := true, prune_inline := true) sd_cnf_ser "
+#include \"sundance_cnf.hpp\"
+
+namespace sundance {
 
 /* ========================= CERT & DIMACS Serializers ========================= */
 
@@ -1182,6 +1247,10 @@ extern \"C\" u64 sundance_frontend_query_bytes(
 } // namespace sundance
 "
 
+/-- Callees-first function list for `Cnf.lean` (`sd_cnf_pre` + `sd_cnf_enc` + `sd_cnf_ser`). -/
+def sd_cnf_fns : List Fn :=
+  sd_cnf_pre_fns ++ sd_cnf_enc_fns ++ sd_cnf_ser_fns
+
 /-- Closed callees-first function list for the entire Sundance Phase-1 `P1-1` frontend
 (dyadic `C0Alloc` page buddy + `Header` + `Arena` + `Parser` + `Cnf`). -/
 def sundanceFrontendFns : List Fn :=
@@ -1191,6 +1260,18 @@ def sundanceFrontendFns : List Fn :=
 /-- Closed acyclic `LeanQbe.T.Module` for `sundance_frontend_bytes` (`0` externs, `0` exits). -/
 def sundanceFrontendMod : LeanQbe.T.Module :=
   { fns := sundanceFrontendFns, externs := [], exits := [] }
+
+end
+
+public section
+
+theorem sd_cnf_fns_wf : ∀ f ∈ sd_cnf_fns, f.Wf := by
+  intro f hf
+  simp only [sd_cnf_fns, List.mem_append] at hf
+  rcases hf with (h | h) | h
+  · exact sd_cnf_pre_fns_wf f h
+  · exact sd_cnf_enc_fns_wf f h
+  · exact sd_cnf_ser_fns_wf f h
 
 theorem sundanceFrontendMod_wf : ∀ f ∈ sundanceFrontendMod.fns, f.Wf := by
   intro f hf
