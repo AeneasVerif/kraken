@@ -177,6 +177,8 @@ struct ArrayTheoryEngine {
   u32 scr_lits[4];
   u32 scr_hl[4];
   u32 scr_hr[4];
+  u32 overflowed;
+  u32 _pad_ov;
 };
 
 u32 dag_mk_array_select(DagView * d, u32 arr_tid, u32 idx_tid);
@@ -230,6 +232,7 @@ static inline bool arr_dedup_insert(ArrayTheoryEngine * at, u32 a, u32 b, u32 ki
     }
     slot = (slot + 1u) & at->dedup_mask;
   }
+  at->overflowed = 1u;
   return false;
 }
 
@@ -251,13 +254,20 @@ static inline bool arr_push_lemma(ArrayTheoryEngine * at, u32 step_op,
                                   const u32 * lit_tids, u32 n_lits) {
   if (n_lits == 0u || at->lemma_tail >= at->cap_lemmas ||
       n_lits > at->cap_lemma_lits - at->n_lemma_lits) {
+    at->overflowed = 1u;
     return false;
   }
   for (u32 i = 0u; i < n_lits; i = i + 1u) {
-    if (lit_tids[i] == CPC_NONE_ID) { return false; }
+    if (lit_tids[i] == CPC_NONE_ID) {
+      at->overflowed = 1u;
+      return false;
+    }
   }
   u32 concl = (n_lits == 1u) ? lit_tids[0u] : dag_mk_or(at->dag, lit_tids, n_lits);
-  if (concl == CPC_NONE_ID) { return false; }
+  if (concl == CPC_NONE_ID) {
+    at->overflowed = 1u;
+    return false;
+  }
   u32 loff = at->n_lemma_lits;
   for (u32 i = 0u; i < n_lits; i = i + 1u) {
     at->lemma_lits[loff + i] = lit_tids[i];
@@ -292,13 +302,13 @@ static inline bool arr_emit_cong_clause(ArrayTheoryEngine * at, u32 lhs_tid, u32
   for (u32 k = 0u; k < n_hyps && nl < 3u; k = k + 1u) {
     if (at->scr_hl[k] != at->scr_hr[k]) {
       u32 neq = dag_mk_neq_node(at->dag, at->scr_hl[k], at->scr_hr[k]);
-      if (neq == CPC_NONE_ID) { return false; }
+      if (neq == CPC_NONE_ID) { at->overflowed = 1u; return false; }
       at->scr_lits[nl] = neq;
       nl = nl + 1u;
     }
   }
   u32 eq_concl = dag_mk_eq_node(at->dag, lhs_tid, rhs_tid);
-  if (eq_concl == CPC_NONE_ID) { return false; }
+  if (eq_concl == CPC_NONE_ID) { at->overflowed = 1u; return false; }
   at->scr_lits[nl] = eq_concl;
   nl = nl + 1u;
   if (!arr_push_lemma(at, STEP_ARRAYS_ROW1, at->scr_lits, nl)) { return false; }
@@ -390,16 +400,19 @@ bool arr_init(ArrayTheoryEngine * at, ArenaBump * ab, DagView * d,
               u32 cap_items, u32 max_levels) {
   if (cap_items < 16u) { cap_items = 16u; }
   if (max_levels < 8u) { max_levels = 8u; }
-  u32 dedup_cap = next_pow2_u32(cap_items * 32u);
-  u32 cap_lem = cap_items * 8u;
+  bool big = (cap_items >= 256u);
+  u32 cap_sel = big ? (cap_items * 4u) : cap_items;
+  u32 cap_st = big ? (cap_items * 2u) : cap_items;
+  u32 dedup_cap = next_pow2_u32(cap_items * (big ? 64u : 32u));
+  u32 cap_lem = cap_items * (big ? 16u : 8u);
   u32 cap_llits = cap_lem * 4u;
   u32 cap_dis = cap_items * 4u;
 
   at->dag = d;
   at->selects = reinterpret_cast<ArrSelectRec *>(
-      ab->alloc_bytes(static_cast<u64>(cap_items) * sizeof(ArrSelectRec), 8ULL));
+      ab->alloc_bytes(static_cast<u64>(cap_sel) * sizeof(ArrSelectRec), 8ULL));
   at->stores = reinterpret_cast<ArrStoreRec *>(
-      ab->alloc_bytes(static_cast<u64>(cap_items) * sizeof(ArrStoreRec), 8ULL));
+      ab->alloc_bytes(static_cast<u64>(cap_st) * sizeof(ArrStoreRec), 8ULL));
   at->consts = reinterpret_cast<ArrConstRec *>(
       ab->alloc_bytes(static_cast<u64>(cap_items) * sizeof(ArrConstRec), 8ULL));
   at->diseqs = reinterpret_cast<ArrDiseqAsn *>(
@@ -421,9 +434,9 @@ bool arr_init(ArrayTheoryEngine * at, ArenaBump * ab, DagView * d,
 
   at->scanned_nodes = 0u;
   at->n_selects = 0u;
-  at->cap_selects = cap_items;
+  at->cap_selects = cap_sel;
   at->n_stores = 0u;
-  at->cap_stores = cap_items;
+  at->cap_stores = cap_st;
   at->n_consts = 0u;
   at->cap_consts = cap_items;
   at->n_diseqs = 0u;
@@ -443,6 +456,8 @@ bool arr_init(ArrayTheoryEngine * at, ArenaBump * ab, DagView * d,
   at->stat_const_read = 0ULL;
   at->stat_ext = 0ULL;
   at->stat_cong = 0ULL;
+  at->overflowed = 0u;
+  at->_pad_ov = 0u;
   return true;
 }
 
@@ -464,7 +479,7 @@ u32 arr_pop_lemma_idx(ArrayTheoryEngine * at) {
 }
 
 bool arr_push_level(ArrayTheoryEngine * at) {
-  if (at->decision_level >= at->max_levels) { return false; }
+  if (at->decision_level >= at->max_levels) { at->overflowed = 1u; return false; }
   at->diseq_level_marks[at->decision_level] = at->n_diseqs;
   at->decision_level = at->decision_level + 1u;
   return true;
@@ -488,6 +503,7 @@ bool arr_notify_diseq(ArrayTheoryEngine * at, Egraph * eg,
   u32 le = eg_import_dag_term(eg, d, lhs_tid);
   u32 re = eg_import_dag_term(eg, d, rhs_tid);
   if (le == CPC_NONE_ID || re == CPC_NONE_ID || at->n_diseqs >= at->cap_diseqs) {
+    at->overflowed = 1u;
     return false;
   }
   u32 idx = at->n_diseqs;
@@ -516,6 +532,7 @@ bool arr_import_dag(ArrayTheoryEngine * at, Egraph * eg) {
       u32 arr_eid = eg_import_dag_term(eg, d, arr_tid);
       u32 idx_eid = eg_import_dag_term(eg, d, idx_tid);
       if (sel_eid == CPC_NONE_ID || arr_eid == CPC_NONE_ID || idx_eid == CPC_NONE_ID) {
+        at->overflowed = 1u;
         return false;
       }
       if (at->n_selects < at->cap_selects) {
@@ -529,6 +546,8 @@ bool arr_import_dag(ArrayTheoryEngine * at, Egraph * eg) {
         at->selects[si].arr_sort = d->nodes[arr_tid].sort_id;
         at->selects[si].elem_sort = nd.sort_id;
         at->n_selects = si + 1u;
+      } else {
+        at->overflowed = 1u;
       }
       NodeRec const & and_rec = d->nodes[arr_tid];
       if (node_op(and_rec) == OP_ARRAY_STORE && node_ar(and_rec) == AR_POOLED &&
@@ -537,7 +556,7 @@ bool arr_import_dag(ArrayTheoryEngine * at, Egraph * eg) {
         u32 st_val = d->pool[and_rec.a0 + 2u];
         if (st_idx == idx_tid && arr_dedup_insert(at, tid, st_val, ARR_DEDUP_ROW1)) {
           u32 eq_tid = dag_mk_eq_node(d, tid, st_val);
-          if (eq_tid != CPC_NONE_ID && arr_push_lemma1(at, STEP_ARRAYS_ROW1, eq_tid)) {
+          if (arr_push_lemma1(at, STEP_ARRAYS_ROW1, eq_tid)) {
             at->stat_row1 = at->stat_row1 + 1ULL;
           }
         }
@@ -545,7 +564,7 @@ bool arr_import_dag(ArrayTheoryEngine * at, Egraph * eg) {
         u32 c_val = and_rec.a0;
         if (arr_dedup_insert(at, tid, c_val, ARR_DEDUP_CONST)) {
           u32 eq_tid = dag_mk_eq_node(d, tid, c_val);
-          if (eq_tid != CPC_NONE_ID && arr_push_lemma1(at, STEP_ARRAYS_ROW1, eq_tid)) {
+          if (arr_push_lemma1(at, STEP_ARRAYS_ROW1, eq_tid)) {
             at->stat_const_read = at->stat_const_read + 1ULL;
           }
         }
@@ -560,6 +579,7 @@ bool arr_import_dag(ArrayTheoryEngine * at, Egraph * eg) {
       u32 v_eid = eg_import_dag_term(eg, d, v_tid);
       if (st_eid == CPC_NONE_ID || b_eid == CPC_NONE_ID ||
           i_eid == CPC_NONE_ID || v_eid == CPC_NONE_ID) {
+        at->overflowed = 1u;
         return false;
       }
       if (at->n_stores < at->cap_stores && nd.sort_id < d->n_sorts) {
@@ -577,12 +597,17 @@ bool arr_import_dag(ArrayTheoryEngine * at, Egraph * eg) {
         at->stores[wi].elem_sort = d->sorts[nd.sort_id].b;
         at->stores[wi].row1_done = 0u;
         at->n_stores = wi + 1u;
+      } else {
+        at->overflowed = 1u;
       }
     } else if (op == OP_ARRAY_CONST && ar == AR_INLINE1) {
       u32 v_tid = nd.a0;
       u32 c_eid = eg_import_dag_term(eg, d, tid);
       u32 v_eid = eg_import_dag_term(eg, d, v_tid);
-      if (c_eid == CPC_NONE_ID || v_eid == CPC_NONE_ID) { return false; }
+      if (c_eid == CPC_NONE_ID || v_eid == CPC_NONE_ID) {
+        at->overflowed = 1u;
+        return false;
+      }
       if (at->n_consts < at->cap_consts && nd.sort_id < d->n_sorts) {
         u32 ci = at->n_consts;
         at->consts[ci].const_tid = tid;
@@ -594,6 +619,8 @@ bool arr_import_dag(ArrayTheoryEngine * at, Egraph * eg) {
         at->consts[ci].elem_sort = d->sorts[nd.sort_id].b;
         at->consts[ci]._pad = 0u;
         at->n_consts = ci + 1u;
+      } else {
+        at->overflowed = 1u;
       }
     } else if (op == OP_ARRAY_DEQ_DIFF && ar == AR_INLINE2) {
       eg_import_dag_term(eg, d, nd.a0);
@@ -688,6 +715,71 @@ static u32 arr_propagate_congruence(ArrayTheoryEngine * at, Egraph * eg) {
   return at->lemma_tail - before;
 }
 
+static u32 arr_propagate_upward(ArrayTheoryEngine * at, Egraph * eg) {
+  DagView * d = at->dag;
+  u32 before = at->lemma_tail;
+  for (u32 wi = 0u; wi < at->n_stores; wi = wi + 1u) {
+    u32 st_r = eg_find(eg, at->stores[wi].store_eid);
+    if (at->stores[wi].row1_done == 0u && st_r < eg->n_terms && eg->class_size[st_r] > 1u) {
+      at->stores[wi].row1_done = 1u;
+      u32 sw0 = dag_mk_array_select(d, at->stores[wi].store_tid, at->stores[wi].idx_tid);
+      if (sw0 == CPC_NONE_ID) { at->overflowed = 1u; return at->lemma_tail - before; }
+      arr_import_dag(at, eg);
+    }
+  }
+  u32 n_sel_snap = at->n_selects;
+  for (u32 si = 0u; si < n_sel_snap; si = si + 1u) {
+    u32 sel_tid = at->selects[si].sel_tid;
+    u32 b_tid = at->selects[si].arr_tid;
+    u32 b_eid = at->selects[si].arr_eid;
+    u32 j_tid = at->selects[si].idx_tid;
+    u32 j_eid = at->selects[si].idx_eid;
+    u32 asort = at->selects[si].arr_sort;
+    for (u32 wi = 0u; wi < at->n_stores; wi = wi + 1u) {
+      if (at->stores[wi].arr_sort != asort ||
+          !eg_are_equal(eg, b_eid, at->stores[wi].base_eid)) { continue; }
+      u32 st_tid = at->stores[wi].store_tid;
+      u32 base_tid = at->stores[wi].base_tid;
+      u32 i_tid = at->stores[wi].idx_tid;
+      u32 i_eid = at->stores[wi].idx_eid;
+      if (eg_are_equal(eg, i_eid, j_eid)) { continue; }
+      u32 sw_tid = dag_mk_array_select(d, st_tid, j_tid);
+      u32 sr_tid = (b_tid == base_tid) ? sel_tid : dag_mk_array_select(d, base_tid, j_tid);
+      if (sw_tid == CPC_NONE_ID || sr_tid == CPC_NONE_ID) {
+        at->overflowed = 1u; return at->lemma_tail - before;
+      }
+      u32 sw_eid = eg_import_dag_term(eg, d, sw_tid);
+      u32 sr_eid = eg_import_dag_term(eg, d, sr_tid);
+      arr_import_dag(at, eg);
+      if (sw_eid == CPC_NONE_ID || sr_eid == CPC_NONE_ID) {
+        at->overflowed = 1u; return at->lemma_tail - before;
+      }
+      if (b_tid != base_tid) {
+        at->scr_hl[0] = b_tid; at->scr_hl[1] = j_tid;
+        at->scr_hr[0] = base_tid; at->scr_hr[1] = j_tid;
+        arr_emit_cong_clause(at, sel_tid, sr_tid, 2u);
+      }
+      if (arr_eids_disequal(eg, sw_eid, sr_eid)) {
+        if (arr_dedup_insert(at, sw_tid, sr_tid, ARR_DEDUP_ROW_CONTRA)) {
+          u32 eq_sr = dag_mk_eq_node(d, sw_tid, sr_tid);
+          u32 eq_ij = dag_mk_eq_node(d, i_tid, j_tid);
+          if (arr_push_lemma2(at, STEP_ARRAYS_ROW_CONTRA, eq_sr, eq_ij)) {
+            at->stat_row_contra = at->stat_row_contra + 1ULL;
+          }
+        }
+      } else if (arr_dedup_insert(at, sw_tid, sr_tid, ARR_DEDUP_ROW2)) {
+        u32 eq_ij = dag_mk_eq_node(d, i_tid, j_tid);
+        u32 eq_sr = dag_mk_eq_node(d, sw_tid, sr_tid);
+        if (arr_push_lemma2(at, STEP_ARRAYS_ROW, eq_ij, eq_sr)) {
+          at->stat_row2 = at->stat_row2 + 1ULL;
+        }
+      }
+    }
+  }
+  arr_import_dag(at, eg);
+  return at->lemma_tail - before;
+}
+
 u32 arr_propagate_row(ArrayTheoryEngine * at, Egraph * eg) {
   arr_import_dag(at, eg);
   arr_refresh_eids(at, eg);
@@ -712,7 +804,7 @@ u32 arr_propagate_row(ArrayTheoryEngine * at, Egraph * eg) {
         continue;
       }
       u32 sc_tid = (arr_tid == c_tid) ? sel_tid : dag_mk_array_select(d, c_tid, j_tid);
-      if (sc_tid == CPC_NONE_ID) { continue; }
+      if (sc_tid == CPC_NONE_ID) { at->overflowed = 1u; continue; }
       arr_import_dag(at, eg);
       if (arr_tid != c_tid) {
         at->scr_hl[0] = arr_tid;
@@ -723,7 +815,7 @@ u32 arr_propagate_row(ArrayTheoryEngine * at, Egraph * eg) {
       }
       if (arr_dedup_insert(at, sc_tid, v_tid, ARR_DEDUP_CONST)) {
         u32 eq_tid = dag_mk_eq_node(d, sc_tid, v_tid);
-        if (eq_tid != CPC_NONE_ID && arr_push_lemma1(at, STEP_ARRAYS_ROW1, eq_tid)) {
+        if (arr_push_lemma1(at, STEP_ARRAYS_ROW1, eq_tid)) {
           at->stat_const_read = at->stat_const_read + 1ULL;
         }
       }
@@ -740,7 +832,7 @@ u32 arr_propagate_row(ArrayTheoryEngine * at, Egraph * eg) {
         continue;
       }
       u32 sw_tid = (arr_tid == st_tid) ? sel_tid : dag_mk_array_select(d, st_tid, j_tid);
-      if (sw_tid == CPC_NONE_ID) { continue; }
+      if (sw_tid == CPC_NONE_ID) { at->overflowed = 1u; continue; }
       u32 sw_eid = eg_import_dag_term(eg, d, sw_tid);
       arr_import_dag(at, eg);
       if (arr_tid != st_tid) {
@@ -754,7 +846,7 @@ u32 arr_propagate_row(ArrayTheoryEngine * at, Egraph * eg) {
       if (i_tid == j_tid) {
         if (arr_dedup_insert(at, sw_tid, v_tid, ARR_DEDUP_ROW1)) {
           u32 eq_tid = dag_mk_eq_node(d, sw_tid, v_tid);
-          if (eq_tid != CPC_NONE_ID && arr_push_lemma1(at, STEP_ARRAYS_ROW1, eq_tid)) {
+          if (arr_push_lemma1(at, STEP_ARRAYS_ROW1, eq_tid)) {
             at->stat_row1 = at->stat_row1 + 1ULL;
           }
         }
@@ -768,7 +860,7 @@ u32 arr_propagate_row(ArrayTheoryEngine * at, Egraph * eg) {
         }
       } else {
         u32 sr_tid = dag_mk_array_select(d, base_tid, j_tid);
-        if (sr_tid == CPC_NONE_ID) { continue; }
+        if (sr_tid == CPC_NONE_ID) { at->overflowed = 1u; continue; }
         u32 sr_eid = eg_import_dag_term(eg, d, sr_tid);
         arr_import_dag(at, eg);
         if (sw_eid != CPC_NONE_ID && sr_eid != CPC_NONE_ID &&
@@ -790,6 +882,9 @@ u32 arr_propagate_row(ArrayTheoryEngine * at, Egraph * eg) {
       }
     }
   }
+  if (at->lemma_tail == before) {
+    arr_propagate_upward(at, eg);
+  }
   arr_import_dag(at, eg);
   return at->lemma_tail - before;
 }
@@ -809,10 +904,10 @@ static void arr_try_emit_ext_pair(ArrayTheoryEngine * at, Egraph * eg,
   u32 hi = (a_tid < b_tid) ? b_tid : a_tid;
   if (!arr_dedup_insert(at, lo, hi, ARR_DEDUP_EXT)) { return; }
   u32 k_tid = dag_mk_array_deq_diff(d, lo, hi);
-  if (k_tid == CPC_NONE_ID) { return; }
+  if (k_tid == CPC_NONE_ID) { at->overflowed = 1u; return; }
   u32 sa_tid = dag_mk_array_select(d, lo, k_tid);
   u32 sb_tid = dag_mk_array_select(d, hi, k_tid);
-  if (sa_tid == CPC_NONE_ID || sb_tid == CPC_NONE_ID) { return; }
+  if (sa_tid == CPC_NONE_ID || sb_tid == CPC_NONE_ID) { at->overflowed = 1u; return; }
   u32 eq_ab = dag_mk_eq_node(d, lo, hi);
   u32 neq_sab = dag_mk_neq_node(d, sa_tid, sb_tid);
   if (arr_push_lemma2(at, STEP_ARRAYS_EXT, eq_ab, neq_sab)) {

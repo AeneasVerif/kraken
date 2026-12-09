@@ -36,13 +36,22 @@ cpp0_decl! (wf := true, prune_inline := true) cdclt_solver "
 
 namespace sundance {
 
+static inline u32 sat_abs(i32 lit) {
+  return (lit > 0) ? static_cast<u32>(lit) : static_cast<u32>(-lit);
+}
+static inline u32 sat_lit_wl(i32 lit) {
+  return (sat_abs(lit) << 1u) | ((lit < 0) ? 1u : 0u);
+}
+static inline void sat_watch_link(CdclTState * st, u32 cid, u32 slot, i32 lit) {
+  u32 wl = sat_lit_wl(lit); u32 entry = (cid << 1u) | slot;
+  st->w_next[entry] = st->w_head[wl]; st->w_head[wl] = entry;
+}
 static inline i32 sat_lit_val(const CdclTState * st, i32 lit) {
-  u32 v = (lit > 0) ? static_cast<u32>(lit) : static_cast<u32>(-lit);
-  i32 a = st->assignments[v]; if (a == 0) { return 0; }
+  i32 a = st->assignments[sat_abs(lit)]; if (a == 0) { return 0; }
   return ((a > 0) == (lit > 0)) ? 1 : -1;
 }
 static inline void sat_assign_lit(CdclTState * st, i32 lit, u32 reason_cid) {
-  u32 v = (lit > 0) ? static_cast<u32>(lit) : static_cast<u32>(-lit);
+  u32 v = sat_abs(lit);
   i32 lvl_code = static_cast<i32>(st->decision_level + 1u);
   st->assignments[v] = (lit > 0) ? lvl_code : -lvl_code;
   st->var_level[v] = st->decision_level; st->var_reason[v] = reason_cid;
@@ -53,9 +62,11 @@ static inline void sat_full_backtrack(CdclTState * st, u32 target_lvl) {
   u32 lim = st->sat_level_lim[target_lvl];
   while (st->trail_len > lim) {
     st->trail_len = st->trail_len - 1u; i32 lit = st->sat_trail[st->trail_len];
-    u32 v = (lit > 0) ? static_cast<u32>(lit) : static_cast<u32>(-lit);
+    u32 v = sat_abs(lit);
+    st->saved_phase[v] = (lit > 0) ? static_cast<i8>(1) : static_cast<i8>(-1);
     st->assignments[v] = 0; st->var_level[v] = 0u; st->var_reason[v] = CPC_NONE_ID;
   }
+  if (st->qhead > lim) { st->qhead = lim; }
   if (st->trail_notified > lim) { st->trail_notified = lim; }
   cdclt_notify_backtrack(st, target_lvl);
   while (st->trail_notified < st->trail_len && st->ext_read_pos == st->ext_write_pos) {
@@ -63,10 +74,10 @@ static inline void sat_full_backtrack(CdclTState * st, u32 target_lvl) {
     cdclt_notify_assignment(st, nlit);
   }
 }
-static inline u32 sat_append_cdb_clause(CdclTState * st, const i32 * lits, u32 n_lits) {
+static inline u32 sat_store_cdb_clause(CdclTState * st, const i32 * lits, u32 n_lits) {
   if (n_lits == 0u) { st->root_unsat = 1u; return CPC_NONE_ID; }
   if (st->n_clauses >= st->cap_clauses || n_lits > st->cap_cdb_lits - st->n_cdb_lits) {
-    return CPC_NONE_ID;
+    st->theory_incomplete = 1u; return CPC_NONE_ID;
   }
   u32 cid = st->n_clauses; u32 off = st->n_cdb_lits; u32 w = 0u;
   for (u32 i = 0u; i < n_lits; i = i + 1u) {
@@ -82,6 +93,68 @@ static inline u32 sat_append_cdb_clause(CdclTState * st, const i32 * lits, u32 n
   st->n_cdb_lits = off + w; st->cdb_offs[cid] = off; st->cdb_lens[cid] = w;
   st->n_clauses = cid + 1u; return cid;
 }
+static inline u32 sat_watch_rank(const CdclTState * st, i32 l) {
+  i32 val = sat_lit_val(st, l); u32 lv = st->var_level[sat_abs(l)];
+  if (val > 0) { return 0xC0000000u - ((lv < 0x3FFFFFFFu) ? lv : 0x3FFFFFFFu); }
+  if (val == 0) { return 0x80000000u; }
+  return (lv < 0x7FFFFFFFu) ? lv : 0x7FFFFFFFu;
+}
+static inline u32 sat_attach_clause(CdclTState * st, u32 cid) {
+  if (cid == CPC_NONE_ID) { return CPC_NONE_ID; }
+  u32 off = st->cdb_offs[cid]; u32 clen = st->cdb_lens[cid];
+  if (clen == 1u) {
+    i32 l0 = st->cdb_lits[off]; i32 v0 = sat_lit_val(st, l0); u32 lv0 = st->var_level[sat_abs(l0)];
+    if (v0 < 0 && lv0 == 0u) { st->root_unsat = 1u; return CPC_NONE_ID; }
+    if (v0 > 0 && lv0 == 0u) { return CPC_NONE_ID; }
+    if (st->decision_level > 0u) { sat_full_backtrack(st, 0u); }
+    sat_assign_lit(st, l0, cid); return CPC_NONE_ID;
+  }
+  for (u32 pos = 0u; pos < 2u; pos = pos + 1u) {
+    u32 best = pos; u32 br = sat_watch_rank(st, st->cdb_lits[off + pos]);
+    for (u32 j = pos + 1u; j < clen; j = j + 1u) {
+      u32 rj = sat_watch_rank(st, st->cdb_lits[off + j]);
+      if (rj > br) { best = j; br = rj; }
+    }
+    if (best != pos) {
+      i32 tmp = st->cdb_lits[off + pos];
+      st->cdb_lits[off + pos] = st->cdb_lits[off + best]; st->cdb_lits[off + best] = tmp;
+    }
+  }
+  i32 l0 = st->cdb_lits[off]; i32 l1 = st->cdb_lits[off + 1u];
+  sat_watch_link(st, cid, 0u, l0); sat_watch_link(st, cid, 1u, l1);
+  i32 v0 = sat_lit_val(st, l0); i32 v1 = sat_lit_val(st, l1);
+  if (v1 >= 0) { return CPC_NONE_ID; }
+  u32 max_fl = st->var_level[sat_abs(l1)];
+  if (v0 >= 0) {
+    if (v0 == 0) {
+      if (st->decision_level > max_fl) { sat_full_backtrack(st, max_fl); }
+      sat_assign_lit(st, l0, cid);
+    } else if (st->var_level[sat_abs(l0)] > max_fl) {
+      sat_full_backtrack(st, max_fl); sat_assign_lit(st, l0, cid);
+    }
+    return CPC_NONE_ID;
+  }
+  u32 top_fl = st->var_level[sat_abs(l0)];
+  if (top_fl == 0u) { st->root_unsat = 1u; return CPC_NONE_ID; }
+  if (st->decision_level > top_fl) { sat_full_backtrack(st, top_fl); }
+  if (max_fl < top_fl) {
+    sat_full_backtrack(st, max_fl); sat_assign_lit(st, l0, cid); return CPC_NONE_ID;
+  }
+  return cid;
+}
+static inline u32 sat_append_cdb_clause(CdclTState * st, const i32 * lits, u32 n_lits) {
+  u32 cid = sat_store_cdb_clause(st, lits, n_lits);
+  sat_attach_clause(st, cid); return cid;
+}
+static inline void sat_rescale_act(CdclTState * st) {
+  for (u32 i = 1u; i <= st->n_vars; i = i + 1u) { st->var_act[i] = st->var_act[i] >> 1u; }
+  st->act_inc = st->act_inc >> 1u; if (st->act_inc == 0u) { st->act_inc = 1u; }
+}
+static inline void sat_bump_var_act(CdclTState * st, u32 v) {
+  if (v == 0u || v > st->n_vars) { return; }
+  st->var_act[v] = st->var_act[v] + st->act_inc;
+  if (st->var_act[v] > 0x40000000u) { sat_rescale_act(st); }
+}
 static inline bool sat_analyze_conflict(CdclTState * st, u32 conflict_cid) {
   if (st->decision_level == 0u) { return false; }
   for (u32 v = 1u; v <= st->n_vars; v = v + 1u) { st->seen_var[v] = 0u; }
@@ -92,10 +165,9 @@ static inline bool sat_analyze_conflict(CdclTState * st, u32 conflict_cid) {
     if (cur_cid != CPC_NONE_ID) {
       u32 off = st->cdb_offs[cur_cid]; u32 len = st->cdb_lens[cur_cid];
       for (u32 j = 0u; j < len; j = j + 1u) {
-        i32 qlit = st->cdb_lits[off + j];
-        u32 qv = (qlit > 0) ? static_cast<u32>(qlit) : static_cast<u32>(-qlit);
+        i32 qlit = st->cdb_lits[off + j]; u32 qv = sat_abs(qlit);
         if (qlit == p_lit || st->seen_var[qv] != 0u || st->var_level[qv] == 0u) { continue; }
-        st->seen_var[qv] = 1u;
+        st->seen_var[qv] = 1u; sat_bump_var_act(st, qv);
         if (st->var_level[qv] >= st->decision_level) { path_c = path_c + 1u; }
         else if (learnt_len <= st->cap_vars) {
           st->learnt_buf[learnt_len] = qlit; learnt_len = learnt_len + 1u;
@@ -103,8 +175,7 @@ static inline bool sat_analyze_conflict(CdclTState * st, u32 conflict_cid) {
       }
     }
     while (t_idx > 0u) {
-      t_idx = t_idx - 1u; i32 tl = st->sat_trail[t_idx];
-      u32 tv = (tl > 0) ? static_cast<u32>(tl) : static_cast<u32>(-tl);
+      t_idx = t_idx - 1u; i32 tl = st->sat_trail[t_idx]; u32 tv = sat_abs(tl);
       if (st->seen_var[tv] != 0u && st->var_level[tv] == st->decision_level) {
         p_lit = tl; cur_cid = st->var_reason[tv]; st->seen_var[tv] = 0u; path_c -= 1u; break;
       }
@@ -112,12 +183,25 @@ static inline bool sat_analyze_conflict(CdclTState * st, u32 conflict_cid) {
     if (path_c == 0u) { break; }
   }
   if (p_lit == 0) { return false; }
-  st->learnt_buf[0u] = -p_lit; u32 bt_lvl = 0u;
+  st->act_inc = st->act_inc + (st->act_inc >> 4u) + 1u;
+  if (st->act_inc > 0x40000000u) { sat_rescale_act(st); }
+  st->confl_since_rst = st->confl_since_rst + 1u;
+  st->learnt_buf[0u] = -p_lit; u32 bt_lvl = 0u; u32 bt_idx = 1u;
   for (u32 i = 1u; i < learnt_len; i = i + 1u) {
-    i32 l = st->learnt_buf[i]; u32 v = (l > 0) ? static_cast<u32>(l) : static_cast<u32>(-l);
-    if (st->var_level[v] > bt_lvl) { bt_lvl = st->var_level[v]; }
+    u32 lv = st->var_level[sat_abs(st->learnt_buf[i])];
+    if (lv > bt_lvl) { bt_lvl = lv; bt_idx = i; }
   }
-  u32 lcid = sat_append_cdb_clause(st, st->learnt_buf, learnt_len);
+  if (learnt_len >= 2u && bt_idx > 1u) {
+    i32 tmp = st->learnt_buf[1u];
+    st->learnt_buf[1u] = st->learnt_buf[bt_idx]; st->learnt_buf[bt_idx] = tmp;
+  }
+  u32 lcid = sat_store_cdb_clause(st, st->learnt_buf, learnt_len);
+  if (lcid == CPC_NONE_ID) { st->theory_incomplete = 1u; return true; }
+  if (st->cdb_lens[lcid] >= 2u) {
+    u32 loff = st->cdb_offs[lcid];
+    sat_watch_link(st, lcid, 0u, st->cdb_lits[loff]);
+    sat_watch_link(st, lcid, 1u, st->cdb_lits[loff + 1u]);
+  }
   sat_full_backtrack(st, bt_lvl); sat_assign_lit(st, -p_lit, lcid);
   return true;
 }
@@ -128,44 +212,41 @@ static inline u32 sat_import_ext_clauses(CdclTState * st) {
     while (start + len < st->ext_write_pos && st->ext_lits[start + len] != 0) { len += 1u; }
     st->ext_read_pos = (start + len < st->ext_write_pos) ? (start + len + 1u) : st->ext_write_pos;
     if (len == 0u) { st->root_unsat = 1u; return CPC_NONE_ID; }
-    u32 cid = sat_append_cdb_clause(st, st->ext_lits + start, len);
+    u32 cid = sat_store_cdb_clause(st, st->ext_lits + start, len);
     if (st->root_unsat != 0u) { return CPC_NONE_ID; }
     if (cid == CPC_NONE_ID) { continue; }
-    u32 off = st->cdb_offs[cid]; u32 clen = st->cdb_lens[cid];
-    bool is_sat = false; u32 n_un = 0u; i32 unit_lit = 0;
-    u32 max_fl = 0u; u32 sec_fl = 0u; u32 cnt_max = 0u;
-    for (u32 j = 0u; j < clen; j = j + 1u) {
-      i32 l = st->cdb_lits[off + j]; i32 val = sat_lit_val(st, l);
-      if (val > 0) { is_sat = true; break; }
-      if (val == 0) { n_un += 1u; unit_lit = l; }
-      else {
-        u32 lv = st->var_level[(l > 0) ? static_cast<u32>(l) : static_cast<u32>(-l)];
-        if (lv > max_fl) { sec_fl = max_fl; max_fl = lv; cnt_max = 1u; }
-        else if (lv == max_fl) { cnt_max += 1u; }
-        else if (lv > sec_fl) { sec_fl = lv; }
-      }
-    }
-    if (is_sat) { continue; }
-    if (n_un == 0u) {
-      if (max_fl == 0u) { st->root_unsat = 1u; return CPC_NONE_ID; }
-      if (st->decision_level > max_fl) { sat_full_backtrack(st, max_fl); }
-      if (cnt_max == 1u) {
-        i32 uip_neg = 0;
-        for (u32 j = 0u; j < clen; j = j + 1u) {
-          i32 l = st->cdb_lits[off + j];
-          if (st->var_level[(l > 0) ? static_cast<u32>(l) : static_cast<u32>(-l)] == max_fl) {
-            uip_neg = l; break;
-          }
-        }
-        sat_full_backtrack(st, sec_fl); sat_assign_lit(st, uip_neg, cid);
-      } else { conflict_cid = cid; break; }
-    } else if (n_un == 1u) {
-      if (st->decision_level > max_fl) { sat_full_backtrack(st, max_fl); }
-      sat_assign_lit(st, unit_lit, cid);
-    }
+    u32 cconf = sat_attach_clause(st, cid);
+    if (st->root_unsat != 0u) { return CPC_NONE_ID; }
+    if (cconf != CPC_NONE_ID) { conflict_cid = cconf; break; }
   }
   if (st->ext_read_pos >= st->ext_write_pos) { st->ext_read_pos = 0u; st->ext_write_pos = 0u; }
   return conflict_cid;
+}
+static inline u32 sat_propagate_2wl(CdclTState * st) {
+  while (st->qhead < st->trail_len) {
+    i32 p = st->sat_trail[st->qhead]; st->qhead = st->qhead + 1u;
+    u32 false_wl = sat_lit_wl(-p); u32 cur = st->w_head[false_wl]; u32 prev = CPC_NONE_ID;
+    while (cur != CPC_NONE_ID) {
+      u32 nxt = st->w_next[cur]; u32 cid = cur >> 1u; u32 slot = cur & 1u;
+      u32 off = st->cdb_offs[cid]; u32 len = st->cdb_lens[cid];
+      i32 other = st->cdb_lits[off + (slot ^ 1u)]; i32 oval = sat_lit_val(st, other);
+      if (oval > 0) { prev = cur; cur = nxt; continue; }
+      u32 rep = 0u;
+      for (u32 k = 2u; k < len; k = k + 1u) {
+        if (sat_lit_val(st, st->cdb_lits[off + k]) >= 0) { rep = k; break; }
+      }
+      if (rep != 0u) {
+        if (prev == CPC_NONE_ID) { st->w_head[false_wl] = nxt; } else { st->w_next[prev] = nxt; }
+        i32 nl = st->cdb_lits[off + rep];
+        st->cdb_lits[off + rep] = st->cdb_lits[off + slot]; st->cdb_lits[off + slot] = nl;
+        sat_watch_link(st, cid, slot, nl); cur = nxt; continue;
+      }
+      prev = cur;
+      if (oval < 0) { return cid; }
+      sat_assign_lit(st, other, cid); cur = nxt;
+    }
+  }
+  return CPC_NONE_ID;
 }
 static inline u64 cdclt_solve_loop(CdclTState * st, u32 max_iters) {
   if (st->root_unsat != 0u) { return SOLVE_UNSAT; }
@@ -176,29 +257,18 @@ static inline u64 cdclt_solve_loop(CdclTState * st, u32 max_iters) {
       u32 ext_conf = sat_import_ext_clauses(st);
       if (st->root_unsat != 0u) { return SOLVE_UNSAT; }
       if (ext_conf != CPC_NONE_ID) {
+        u32 prev_cl = st->n_clauses;
         if (!sat_analyze_conflict(st, ext_conf)) { return SOLVE_UNSAT; }
+        if (st->n_clauses == prev_cl && st->theory_incomplete != 0u) { return SOLVE_UNKNOWN; }
         continue;
       }
     }
-    u32 prop_conf = CPC_NONE_ID; bool did_unit = true;
-    while (did_unit && prop_conf == CPC_NONE_ID) {
-      did_unit = false;
-      for (u32 cid = 0u; cid < st->n_clauses; cid = cid + 1u) {
-        u32 off = st->cdb_offs[cid]; u32 len = st->cdb_lens[cid];
-        bool is_sat = false; u32 n_un = 0u; i32 ulit = 0;
-        for (u32 j = 0u; j < len; j = j + 1u) {
-          i32 l = st->cdb_lits[off + j]; i32 val = sat_lit_val(st, l);
-          if (val > 0) { is_sat = true; break; }
-          if (val == 0) { n_un += 1u; ulit = l; if (n_un > 1u) { break; } }
-        }
-        if (is_sat) { continue; }
-        if (n_un == 0u) { prop_conf = cid; break; }
-        if (n_un == 1u) { sat_assign_lit(st, ulit, cid); did_unit = true; }
-      }
-    }
+    u32 prop_conf = sat_propagate_2wl(st);
     if (prop_conf != CPC_NONE_ID) {
       st->stat_conflicts += 1ULL;
+      u32 prev_cl = st->n_clauses;
       if (!sat_analyze_conflict(st, prop_conf)) { return SOLVE_UNSAT; }
+      if (st->n_clauses == prev_cl && st->theory_incomplete != 0u) { return SOLVE_UNKNOWN; }
       continue;
     }
     while (st->trail_notified < st->trail_len && st->ext_read_pos == st->ext_write_pos) {
@@ -206,10 +276,22 @@ static inline u64 cdclt_solve_loop(CdclTState * st, u32 max_iters) {
       cdclt_notify_assignment(st, nlit);
     }
     if (st->ext_read_pos < st->ext_write_pos) { continue; }
+    if (st->confl_since_rst >= st->restart_lim && st->decision_level > 0u) {
+      sat_full_backtrack(st, 0u); st->confl_since_rst = 0u;
+      st->restart_lim = st->restart_lim + (st->restart_lim >> 2u) + 32u;
+      continue;
+    }
     i32 dec_lit = cdclt_cb_decide(st);
     if (dec_lit == 0) {
+      u32 best_v = 0u; u32 best_act = 0u;
       for (u32 v = 1u; v <= st->n_vars; v = v + 1u) {
-        if (st->assignments[v] == 0) { dec_lit = static_cast<i32>(v); break; }
+        if (st->assignments[v] == 0 && (best_v == 0u || st->var_act[v] > best_act)) {
+          best_v = v; best_act = st->var_act[v];
+        }
+      }
+      if (best_v != 0u) {
+        i32 bv = static_cast<i32>(best_v);
+        dec_lit = (st->saved_phase[best_v] < static_cast<i8>(0)) ? -bv : bv;
       }
     }
     if (dec_lit != 0) {
@@ -217,7 +299,9 @@ static inline u64 cdclt_solve_loop(CdclTState * st, u32 max_iters) {
       if (!cdclt_notify_new_level(st)) { return SOLVE_UNKNOWN; }
       sat_assign_lit(st, dec_lit, CPC_NONE_ID); continue;
     }
-    if (cdclt_cb_check_found_model(st)) { return SOLVE_SAT; }
+    if (cdclt_cb_check_found_model(st)) {
+      return (st->theory_incomplete != 0u) ? SOLVE_UNKNOWN : SOLVE_SAT;
+    }
   }
   return SOLVE_UNKNOWN;
 }
@@ -425,7 +509,16 @@ static bool cd_is_supported_prob(const DagView * d, u32 orig_nn) {
     bool is_int_term_op = (op >= 0x0020u && op <= 0x0024u);
     if (op >= 0x0020u && op < 0x00A0u && !is_arr_op && !is_int_term_op) { return false; }
     if (op == OP_ITE && nd.sort_id != d->bool_sort) { return false; }
-    if (op == OP_DISTINCT && ar != AR_INLINE2) { return false; }
+    if (op == OP_DISTINCT) {
+      if (ar == AR_POOLED && nd.a1 >= 2u && nd.a1 <= 32u && nd.a0 < d->n_pool &&
+          d->pool[nd.a0] < orig_nn) {
+        u32 csid = d->nodes[d->pool[nd.a0]].sort_id;
+        u32 ck = (csid < d->n_sorts) ? d->sorts[csid].kind : SORT_BOOL;
+        if (ck == SORT_BOOL || ck == SORT_DT) { return false; }
+      } else if (ar != AR_INLINE2) {
+        return false;
+      }
+    }
     if (op == OP_EQ && ar != AR_INLINE2) { return false; }
   }
   return true;
@@ -628,10 +721,11 @@ cpp0_decl! (wf := true, prune_inline := true) cdclt_cpcp_lrat "
 namespace sundance {
 
 struct CdLratSt {
-  u32 mv, nc, next_cid, max_cl, pool_len, pool_cap, trail_len, dec_lvl, lrn_len, oom;
-  u32 * cl_off, * cl_len, * var_lvl, * var_rsn;
+  u32 mv, nc, next_cid, max_cl, pool_len, pool_cap, trail_len, qhead, dec_lvl, lrn_len;
+  u32 act_inc, rst_lim, confl_rst, oom;
+  u32 * cl_off, * cl_len, * var_lvl, * var_rsn, * w_head, * w_next, * var_act;
   i32 * lit_pool, * trail, * learned;
-  i8  * vals;
+  i8  * vals, * saved_phase;
   u8  * seen, * res_d, * prf_out;
   u64 prf_pos, prf_cap;
 };
@@ -641,6 +735,11 @@ static inline void cl_wr32(u8 * p, u64 off, u32 v) {
   p[off + 2ULL] = static_cast<u8>((v >> 16u) & 0xFFu); p[off + 3ULL] = static_cast<u8>(v >> 24u);
 }
 static inline u32 cd_abs(i32 x) { return static_cast<u32>((x > 0) ? x : -x); }
+static inline u32 cl_lit_wl(i32 l) { return (cd_abs(l) << 1u) | ((l < 0) ? 1u : 0u); }
+static inline void cl_watch_link(CdLratSt * g, u32 cid, u32 slot, i32 l) {
+  u32 wl = cl_lit_wl(l); u32 entry = (cid << 1u) | slot;
+  g->w_next[entry] = g->w_head[wl]; g->w_head[wl] = entry;
+}
 static inline void cl_emit_b(CdLratSt * g, u8 b) {
   if (g->oom != 0u || g->prf_pos >= g->prf_cap) { g->oom = 1u; return; }
   g->prf_out[g->prf_pos] = b; g->prf_pos = g->prf_pos + 1ULL;
@@ -661,24 +760,41 @@ static inline void cl_assign(CdLratSt * g, i32 l, u32 lvl, u32 rsn) {
   g->var_lvl[v] = lvl; g->var_rsn[v] = rsn;
   g->trail[g->trail_len] = l; g->trail_len = g->trail_len + 1u;
 }
+static inline void cl_rescale_act(CdLratSt * g) {
+  for (u32 v = 1u; v <= g->mv; v = v + 1u) { g->var_act[v] = g->var_act[v] >> 1u; }
+  g->act_inc = g->act_inc >> 1u; if (g->act_inc == 0u) { g->act_inc = 1u; }
+}
+static inline void cl_bump_act(CdLratSt * g, u32 v) {
+  if (v == 0u || v > g->mv) { return; }
+  g->var_act[v] = g->var_act[v] + g->act_inc;
+  if (g->var_act[v] > 0x40000000u) { cl_rescale_act(g); }
+}
 
-static u32 cl_bcp(CdLratSt * g) {
-  while (true) {
-    bool prop = false;
-    for (u32 cid = 1u; cid < g->next_cid; cid = cid + 1u) {
+static u32 cl_bcp_2wl(CdLratSt * g) {
+  while (g->qhead < g->trail_len) {
+    i32 p = g->trail[g->qhead]; g->qhead = g->qhead + 1u;
+    u32 false_wl = cl_lit_wl(-p); u32 cur = g->w_head[false_wl]; u32 prev = CPC_NONE_ID;
+    while (cur != CPC_NONE_ID) {
+      u32 nxt = g->w_next[cur]; u32 cid = cur >> 1u; u32 slot = cur & 1u;
       u32 off = g->cl_off[cid]; u32 len = g->cl_len[cid];
-      bool sat = false; u32 open_c = 0u; i32 open_l = 0;
-      for (u32 k = 0u; k < len; k = k + 1u) {
-        i32 l = g->lit_pool[off + k]; i8 lv = cl_val(g, l);
-        if (lv > static_cast<i8>(0)) { sat = true; break; }
-        if (lv == static_cast<i8>(0)) { open_c = open_c + 1u; open_l = l; }
+      i32 other = g->lit_pool[off + (slot ^ 1u)]; i8 oval = cl_val(g, other);
+      if (oval > static_cast<i8>(0)) { prev = cur; cur = nxt; continue; }
+      u32 rep = 0u;
+      for (u32 k = 2u; k < len; k = k + 1u) {
+        if (cl_val(g, g->lit_pool[off + k]) >= static_cast<i8>(0)) { rep = k; break; }
       }
-      if (sat) { continue; }
-      if (open_c == 0u) { return cid; }
-      if (open_c == 1u) { cl_assign(g, open_l, g->dec_lvl, cid); prop = true; }
+      if (rep != 0u) {
+        if (prev == CPC_NONE_ID) { g->w_head[false_wl] = nxt; } else { g->w_next[prev] = nxt; }
+        i32 nl = g->lit_pool[off + rep];
+        g->lit_pool[off + rep] = g->lit_pool[off + slot]; g->lit_pool[off + slot] = nl;
+        cl_watch_link(g, cid, slot, nl); cur = nxt; continue;
+      }
+      prev = cur;
+      if (oval < static_cast<i8>(0)) { return cid; }
+      cl_assign(g, other, g->dec_lvl, cid); cur = nxt;
     }
-    if (!prop) { return 0u; }
   }
+  return 0u;
 }
 
 static bool cl_analyze(CdLratSt * g, u32 confl_cid) {
@@ -708,7 +824,10 @@ static bool cl_analyze(CdLratSt * g, u32 confl_cid) {
   u32 open_d = 0u;
   for (u32 k = 0u; k < clen; k = k + 1u) {
     u32 v = cd_abs(g->lit_pool[coff + k]);
-    if (g->seen[v] == 0u) { g->seen[v] = 1u; if (g->var_lvl[v] == g->dec_lvl) { open_d += 1u; } }
+    if (g->seen[v] == 0u) {
+      g->seen[v] = 1u; cl_bump_act(g, v);
+      if (g->var_lvl[v] == g->dec_lvl) { open_d += 1u; }
+    }
   }
   i32 uip = 0; u32 ti = g->trail_len;
   while (ti > 0u) {
@@ -721,12 +840,16 @@ static bool cl_analyze(CdLratSt * g, u32 confl_cid) {
       for (u32 j = 0u; j < rl; j = j + 1u) {
         u32 qv = cd_abs(g->lit_pool[ro + j]);
         if (g->seen[qv] == 0u) {
-          g->seen[qv] = 1u; if (g->var_lvl[qv] == g->dec_lvl) { open_d = open_d + 1u; }
+          g->seen[qv] = 1u; cl_bump_act(g, qv);
+          if (g->var_lvl[qv] == g->dec_lvl) { open_d = open_d + 1u; }
         }
       }
     }
   }
   if (uip == 0) { return false; }
+  g->act_inc = g->act_inc + (g->act_inc >> 4u) + 1u;
+  if (g->act_inc > 0x40000000u) { cl_rescale_act(g); }
+  g->confl_rst = g->confl_rst + 1u;
   u32 zt = g->trail_len;
   while (zt > 0u) {
     zt = zt - 1u; u32 v = cd_abs(g->trail[zt]);
@@ -738,13 +861,17 @@ static bool cl_analyze(CdLratSt * g, u32 confl_cid) {
       }
     }
   }
-  g->learned[0] = -uip; g->lrn_len = 1u; u32 bt = 0u;
+  g->learned[0] = -uip; g->lrn_len = 1u; u32 bt = 0u; u32 bt_idx = 1u;
   for (u32 t = 0u; t < g->trail_len; t = t + 1u) {
     i32 tl = g->trail[t]; u32 v = cd_abs(tl); u32 lv = g->var_lvl[v];
     if (g->seen[v] != 0u && lv > 0u && lv < g->dec_lvl) {
-      g->learned[g->lrn_len] = -tl; g->lrn_len = g->lrn_len + 1u;
-      if (lv > bt) { bt = lv; }
+      u32 pos = g->lrn_len;
+      g->learned[pos] = -tl; g->lrn_len = pos + 1u;
+      if (lv > bt) { bt = lv; bt_idx = pos; }
     }
+  }
+  if (g->lrn_len >= 2u && bt_idx > 1u) {
+    i32 tmp = g->learned[1u]; g->learned[1u] = g->learned[bt_idx]; g->learned[bt_idx] = tmp;
   }
   if (g->next_cid >= g->max_cl || g->pool_len + g->lrn_len > g->pool_cap) { return false; }
   u32 ncid = g->next_cid; g->next_cid = ncid + 1u;
@@ -760,15 +887,22 @@ static bool cl_analyze(CdLratSt * g, u32 confl_cid) {
   }
   cl_emit_leb(g, static_cast<u64>(confl_cid) << 1ULL); cl_emit_b(g, 0u);
   if (g->oom != 0u) { return false; }
-  g->cl_off[ncid] = g->pool_len; g->cl_len[ncid] = g->lrn_len;
-  for (u32 j = 0u; j < g->lrn_len; j = j + 1u) { g->lit_pool[g->pool_len + j] = g->learned[j]; }
-  g->pool_len = g->pool_len + g->lrn_len;
+  u32 loff = g->pool_len;
+  g->cl_off[ncid] = loff; g->cl_len[ncid] = g->lrn_len;
+  for (u32 j = 0u; j < g->lrn_len; j = j + 1u) { g->lit_pool[loff + j] = g->learned[j]; }
+  g->pool_len = loff + g->lrn_len;
+  if (g->lrn_len >= 2u) {
+    cl_watch_link(g, ncid, 0u, g->lit_pool[loff]);
+    cl_watch_link(g, ncid, 1u, g->lit_pool[loff + 1u]);
+  }
   while (g->trail_len > 0u) {
-    u32 tv = cd_abs(g->trail[g->trail_len - 1u]);
+    i32 last_l = g->trail[g->trail_len - 1u]; u32 tv = cd_abs(last_l);
     if (g->var_lvl[tv] <= bt) { break; }
+    g->saved_phase[tv] = (last_l > 0) ? static_cast<i8>(1) : static_cast<i8>(-1);
     g->vals[tv] = static_cast<i8>(0); g->var_lvl[tv] = 0u; g->var_rsn[tv] = 0u;
     g->trail_len = g->trail_len - 1u;
   }
+  if (g->qhead > g->trail_len) { g->qhead = g->trail_len; }
   g->dec_lvl = bt; cl_assign(g, -uip, bt, ncid);
   return true;
 }
@@ -873,44 +1007,98 @@ u64 cd_emit_unsat_cpcp(CdclTState * st, u8 * out_cert, u64 out_cap) {
   u64 prf_cap = static_cast<u64>(pool_cap) * 4ULL + 4096ULL;
   CdLratSt * g = reinterpret_cast<CdLratSt *>(st->arena.alloc_bytes(sizeof(CdLratSt), 8ULL));
   if (g == nullptr) { return 0ULL; }
-  g->vals     = reinterpret_cast<i8 *>(st->arena.alloc_bytes(mv + 2u, 1ULL));
-  g->seen     = st->arena.alloc_bytes(mv + 2u, 1ULL);
-  g->res_d    = st->arena.alloc_bytes(mv + 2u, 1ULL);
-  g->var_lvl  = reinterpret_cast<u32 *>(st->arena.alloc_bytes((mv + 2u) * 4ULL, 4ULL));
-  g->var_rsn  = reinterpret_cast<u32 *>(st->arena.alloc_bytes((mv + 2u) * 4ULL, 4ULL));
-  g->trail    = reinterpret_cast<i32 *>(st->arena.alloc_bytes((mv + 2u) * 4ULL, 4ULL));
-  g->learned  = reinterpret_cast<i32 *>(st->arena.alloc_bytes((mv + 2u) * 4ULL, 4ULL));
-  g->cl_off   = reinterpret_cast<u32 *>(st->arena.alloc_bytes(max_cl * 4ULL, 4ULL));
-  g->cl_len   = reinterpret_cast<u32 *>(st->arena.alloc_bytes(max_cl * 4ULL, 4ULL));
-  g->lit_pool = reinterpret_cast<i32 *>(st->arena.alloc_bytes(pool_cap * 4ULL, 4ULL));
-  g->prf_out  = st->arena.alloc_bytes(prf_cap, 1ULL);
-  if (g->vals == nullptr || g->seen == nullptr || g->res_d == nullptr || g->var_lvl == nullptr ||
-      g->var_rsn == nullptr || g->trail == nullptr || g->learned == nullptr ||
-      g->cl_off == nullptr || g->cl_len == nullptr || g->lit_pool == nullptr ||
-      g->prf_out == nullptr) { return 0ULL; }
+  g->vals        = reinterpret_cast<i8 *>(st->arena.alloc_bytes(mv + 2u, 1ULL));
+  g->saved_phase = reinterpret_cast<i8 *>(st->arena.alloc_bytes(mv + 2u, 1ULL));
+  g->seen        = st->arena.alloc_bytes(mv + 2u, 1ULL);
+  g->res_d       = st->arena.alloc_bytes(mv + 2u, 1ULL);
+  g->var_lvl     = reinterpret_cast<u32 *>(st->arena.alloc_bytes((mv + 2u) * 4ULL, 4ULL));
+  g->var_rsn     = reinterpret_cast<u32 *>(st->arena.alloc_bytes((mv + 2u) * 4ULL, 4ULL));
+  g->var_act     = reinterpret_cast<u32 *>(st->arena.alloc_bytes((mv + 2u) * 4ULL, 4ULL));
+  g->w_head      = reinterpret_cast<u32 *>(st->arena.alloc_bytes((mv + 2u) * 8ULL, 4ULL));
+  g->w_next      = reinterpret_cast<u32 *>(st->arena.alloc_bytes(max_cl * 8ULL, 4ULL));
+  g->trail       = reinterpret_cast<i32 *>(st->arena.alloc_bytes((mv + 2u) * 4ULL, 4ULL));
+  g->learned     = reinterpret_cast<i32 *>(st->arena.alloc_bytes((mv + 2u) * 4ULL, 4ULL));
+  g->cl_off      = reinterpret_cast<u32 *>(st->arena.alloc_bytes(max_cl * 4ULL, 4ULL));
+  g->cl_len      = reinterpret_cast<u32 *>(st->arena.alloc_bytes(max_cl * 4ULL, 4ULL));
+  g->lit_pool    = reinterpret_cast<i32 *>(st->arena.alloc_bytes(pool_cap * 4ULL, 4ULL));
+  g->prf_out     = st->arena.alloc_bytes(prf_cap, 1ULL);
+  if (g->vals == nullptr || g->saved_phase == nullptr || g->seen == nullptr ||
+      g->res_d == nullptr || g->var_lvl == nullptr || g->var_rsn == nullptr ||
+      g->var_act == nullptr || g->w_head == nullptr || g->w_next == nullptr ||
+      g->trail == nullptr || g->learned == nullptr || g->cl_off == nullptr ||
+      g->cl_len == nullptr || g->lit_pool == nullptr || g->prf_out == nullptr) { return 0ULL; }
+  for (u32 i = 0u; i < (mv + 2u) * 2u; i = i + 1u) { g->w_head[i] = CPC_NONE_ID; }
   g->mv = mv; g->nc = st->n_base_cl; g->next_cid = st->n_base_cl + 1u;
   g->max_cl = max_cl; g->pool_cap = pool_cap; g->prf_cap = prf_cap;
-  g->pool_len = 0u; g->trail_len = 0u; g->dec_lvl = 0u; g->prf_pos = 0ULL; g->oom = 0u;
-  for (u32 ci = 0u; ci < st->n_base_cl; ci = ci + 1u) {
+  g->pool_len = 0u; g->trail_len = 0u; g->qhead = 0u; g->dec_lvl = 0u;
+  g->act_inc = 1024u; g->rst_lim = 128u; g->confl_rst = 0u; g->prf_pos = 0ULL; g->oom = 0u;
+  u32 lvl0_confl = 0u;
+  for (u32 ci = 0u; ci < st->n_base_cl && lvl0_confl == 0u; ci = ci + 1u) {
     u32 cid = ci + 1u; u32 len = st->base_lens[ci]; u32 off = st->base_offs[ci];
-    g->cl_off[cid] = g->pool_len; g->cl_len[cid] = len;
-    for (u32 k = 0u; k < len; k = k + 1u) { g->lit_pool[g->pool_len + k] = st->base_lits[off + k]; }
-    g->pool_len = g->pool_len + len;
+    u32 po = g->pool_len; u32 w = 0u; bool taut = false;
+    for (u32 k = 0u; k < len; k = k + 1u) {
+      i32 l = st->base_lits[off + k]; if (l == 0) { continue; }
+      bool dup = false;
+      for (u32 j = 0u; j < w; j = j + 1u) {
+        if (g->lit_pool[po + j] == -l) { taut = true; break; }
+        if (g->lit_pool[po + j] == l) { dup = true; break; }
+      }
+      if (taut) { break; }
+      if (!dup) { g->lit_pool[po + w] = l; w = w + 1u; }
+    }
+    if (taut) { g->cl_off[cid] = po; g->cl_len[cid] = 0u; continue; }
+    g->cl_off[cid] = po; g->cl_len[cid] = w; g->pool_len = po + w;
+    if (w == 0u) { lvl0_confl = cid; break; }
+    if (w == 1u) {
+      i32 l0 = g->lit_pool[po]; i8 v0 = cl_val(g, l0);
+      if (v0 == static_cast<i8>(0)) { cl_assign(g, l0, 0u, cid); }
+      else if (v0 < static_cast<i8>(0)) { lvl0_confl = cid; }
+      continue;
+    }
+    for (u32 pos = 0u; pos < 2u; pos = pos + 1u) {
+      if (cl_val(g, g->lit_pool[po + pos]) >= static_cast<i8>(0)) { continue; }
+      for (u32 j = pos + 1u; j < w; j = j + 1u) {
+        if (cl_val(g, g->lit_pool[po + j]) >= static_cast<i8>(0)) {
+          i32 tmp = g->lit_pool[po + pos];
+          g->lit_pool[po + pos] = g->lit_pool[po + j]; g->lit_pool[po + j] = tmp; break;
+        }
+      }
+    }
+    cl_watch_link(g, cid, 0u, g->lit_pool[po]); cl_watch_link(g, cid, 1u, g->lit_pool[po + 1u]);
+    i8 v0 = cl_val(g, g->lit_pool[po]); i8 v1 = cl_val(g, g->lit_pool[po + 1u]);
+    if (v0 < static_cast<i8>(0)) { lvl0_confl = cid; }
+    else if (v1 < static_cast<i8>(0) && v0 == static_cast<i8>(0)) {
+      cl_assign(g, g->lit_pool[po], 0u, cid);
+    }
   }
-  bool solved = false;
-  for (u32 step = 0u; step < 262144u; step = step + 1u) {
-    u32 confl = cl_bcp(g);
+  bool solved = (lvl0_confl != 0u) && cl_analyze(g, lvl0_confl);
+  for (u32 step = 0u; !solved && step < 262144u; step = step + 1u) {
+    u32 confl = cl_bcp_2wl(g);
     if (confl != 0u) {
       bool lvl0 = (g->dec_lvl == 0u);
       if (!cl_analyze(g, confl)) { break; }
       if (lvl0) { solved = true; break; }
     } else {
-      u32 pick = 0u;
+      if (g->confl_rst >= g->rst_lim && g->dec_lvl > 0u) {
+        while (g->trail_len > 0u && g->var_lvl[cd_abs(g->trail[g->trail_len - 1u])] > 0u) {
+          i32 ll = g->trail[g->trail_len - 1u]; u32 tv = cd_abs(ll);
+          g->saved_phase[tv] = (ll > 0) ? static_cast<i8>(1) : static_cast<i8>(-1);
+          g->vals[tv] = static_cast<i8>(0); g->var_lvl[tv] = 0u; g->var_rsn[tv] = 0u;
+          g->trail_len = g->trail_len - 1u;
+        }
+        g->qhead = g->trail_len; g->dec_lvl = 0u; g->confl_rst = 0u;
+        g->rst_lim = g->rst_lim + (g->rst_lim >> 2u) + 32u;
+      }
+      u32 pick = 0u; u32 best_act = 0u;
       for (u32 v = 1u; v <= mv; v = v + 1u) {
-        if (g->vals[v] == static_cast<i8>(0)) { pick = v; break; }
+        if (g->vals[v] == static_cast<i8>(0) && (pick == 0u || g->var_act[v] > best_act)) {
+          pick = v; best_act = g->var_act[v];
+        }
       }
       if (pick == 0u) { break; }
-      g->dec_lvl = g->dec_lvl + 1u; cl_assign(g, static_cast<i32>(pick), g->dec_lvl, 0u);
+      i32 pv = static_cast<i32>(pick);
+      i32 dlit = (g->saved_phase[pick] < static_cast<i8>(0)) ? -pv : pv;
+      g->dec_lvl = g->dec_lvl + 1u; cl_assign(g, dlit, g->dec_lvl, 0u);
     }
   }
   if (!solved || g->prf_pos == 0ULL) { return 0ULL; }
@@ -1003,9 +1191,9 @@ static u64 cd_collect_arr_pairs(CdclTState * st, u32 rep, u32 arr_sort) {
   if (at == nullptr || arr_sort >= d->n_sorts) { return 0ULL; }
   u32 idx_sort = d->sorts[arr_sort].a; u32 elem_sort = d->sorts[arr_sort].b;
   u32 max_p = (st->cap_vars >= 16u) ? (st->cap_vars >> 1u) : 8u;
-  if (max_p > 256u) { max_p = 256u; }
+  if (max_p > 2048u) { max_p = 2048u; }
   u32 np = 0u; u32 cur_r = rep; bool has_def = false;
-  for (u32 hop = 0u; hop < 16u; hop = hop + 1u) {
+  for (u32 hop = 0u; hop < 64u; hop = hop + 1u) {
     for (u32 ci = 0u; ci < at->n_consts && !has_def; ci = ci + 1u) {
       if (at->consts[ci].arr_sort == arr_sort &&
           eg_are_equal(eg, cur_r, at->consts[ci].const_eid)) {
@@ -1215,9 +1403,17 @@ static u64 cd_solve_prob_annot_core(const u8 * prob_ptr, u64 prob_len_and_it,
   for (u64 i = 0ULL; i < 32ULL; i = i + 1ULL) { out_ptr[i] = 0u; }
   u32 nn_est = (prob_len >= 64ULL) ? (static_cast<u32>(prob_ptr[16]) |
     (static_cast<u32>(prob_ptr[17]) << 8u) | (static_cast<u32>(prob_ptr[18]) << 16u)) : 128u;
-  u32 cap_t = nn_est + 256u; if (cap_t < 256u) { cap_t = 256u; }
+  u32 max_by_mem = static_cast<u32>(work_cap / 10240ULL);
+  u32 want_t = nn_est * 4u + 1024u;
+  if (want_t > max_by_mem) { want_t = max_by_mem; }
+  u32 cap_t = (nn_est + 256u > want_t) ? (nn_est + 256u) : want_t;
+  if (cap_t < 256u) { cap_t = 256u; }
   u32 cap_v = cap_t * 4u; u32 cap_c = cap_v * 4u;
   u64 st_h = sundance_cdclt_init(work_ptr, work_cap, cap_t, cap_v, cap_c);
+  if (st_h == 0ULL && cap_t > 256u) {
+    cap_t = 256u; cap_v = 1024u; cap_c = 4096u;
+    st_h = sundance_cdclt_init(work_ptr, work_cap, cap_t, cap_v, cap_c);
+  }
   if (st_h == 0ULL) { return SOLVE_UNKNOWN; }
   CdclTState * st = reinterpret_cast<CdclTState *>(st_h);
   if (!cdclt_load_prob_bytes(st, prob_ptr, prob_len, annot_ptr, annot_len)) {
