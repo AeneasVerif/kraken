@@ -101,9 +101,11 @@ theorem caller_spec (hinc : IncSpec 0 (lbl "aapcs64_inc")) :
   simp (config := { zetaDelta := true }) only [BitVec.extractLsb'_eq_self, hsp_align,
     Bool.false_eq_true, ↓reduceIte, hsp_addr]
   rw [store_sep _ (t.regs.SP.toBitVec - 16) .W64 _ _ bs1 _ (by exact hmem) hbs1]
-  dsimp only [Effects.All, MemWidth.bytes]
+  rw [Kraken.Effects.All_require_write_access]
+  dsimp only [MemWidth.bytes]
   rw [hsp_addr2, store_sep _ (t.regs.SP.toBitVec - 8) .W64 _ _ bs2 _ (by exact hmem1') hbs2]
-  dsimp only [Effects.All, MemWidth.bytes]
+  rw [Kraken.Effects.All_require_write_access]
+  dsimp only [MemWidth.bytes]
   sym =>
   kstep 1
   tactic =>
@@ -141,9 +143,10 @@ theorem caller_spec (hinc : IncSpec 0 (lbl "aapcs64_inc")) :
   simp (config := { zetaDelta := true }) only [BitVec.extractLsb'_eq_self, hsp'_align,
     Bool.false_eq_true, ↓reduceIte]
   rw [load_sep _ s'.regs.SP.toBitVec .W64 _ _ _ (by exact hm_x29) (Int.toBytes_length _ _)]
-  dsimp only [Effects.All]
+  rw [Kraken.Effects.All_require_read_access]
   rw [load_sep _ (s'.regs.SP.toBitVec + 8#64) .W64 _ _ _ (by exact hm_x30) (Int.toBytes_length _ _)]
-  dsimp only [MachineData.setRegOrZr, Effects.All]
+  rw [Kraken.Effects.All_require_read_access]
+  dsimp only [MachineData.setRegOrZr]
   sym =>
   kstep 1
   tactic =>

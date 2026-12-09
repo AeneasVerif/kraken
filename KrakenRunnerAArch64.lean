@@ -93,14 +93,14 @@ def runKraken (asmCode : String) (initRegs : Reg64s := initData.regs)
 instance : StatusFlagBits StatusFlags where
   numBits := 4
   toBits f := f.n.toNat ||| f.z.toNat <<< 1 ||| f.c.toNat <<< 2 ||| f.v.toNat <<< 3
-  ofBits := NondetSupportingType.from_hash
+  ofBits := Kraken.NondetSupportingType.from_hash
 
 -- Runs `Effects` to completion, resolving every `undefined` choice with `h`. Also returns
 -- whether any `undefined` choice was made.
 partial def evalEffects (h : UInt64) (sawUndef : Bool) : Effects → Option (MachineData × Bool)
   | .done st => some (st.data, sawUndef)
-  | .require_read_access _ _ ok | .require_write_access _ _ ok | .require_exec_access _ ok => evalEffects h sawUndef (ok ())
-  | @Effects.undefined _ t cont => evalEffects h true (cont (t.from_hash h))
+  | .require_read_access _ ok | .require_write_access _ ok | .require_exec_access _ ok => evalEffects h sawUndef (ok ())
+  | @Kraken.Effects.undefined _ _ t cont => evalEffects h true (cont (t.from_hash h))
   | _ => none
 
 instance {w} : CoeOut (Operation w) Instr := ⟨(⟨w, ·⟩)⟩

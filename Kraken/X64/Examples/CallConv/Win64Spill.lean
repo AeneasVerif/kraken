@@ -70,7 +70,7 @@ theorem spill_spec (R : Mem 64 → Prop) (ra : Int64) :
   refine @Effects.All_storeAvx _ _ _ _ _ _ _ _
     (fun _ => haligned)
     (show Mem.loadInt t.dmem (t.regs.rsp.toBitVec - 24) 16 = _ from hslot) ?_
-  simp only [Effects.All]
+  simp only [Kraken.Effects.All]
   sym =>
   kstep 1
   tactic =>
@@ -83,7 +83,7 @@ theorem spill_spec (R : Mem 64 → Prop) (ra : Int64) :
     (fun _ => haligned)
     (show Mem.loadInt (Mem.storeInt t.dmem (t.regs.rsp.toBitVec - 24) 16
       (t.zmms.get (AvxReg.xmm .mm0)).toInt) (t.regs.rsp.toBitVec - 24) 16 = _ from hval) ?_
-  simp only [Effects.All, MachineData.setAvxLegacyReg]
+  simp only [Kraken.Effects.All, MachineData.setAvxLegacyReg]
   rw [show BitVec.ofInt AvxWidth.W128.bits
       (Int.ofBytes (Int.toBytes 16 (t.zmms.get (AvxReg.xmm .mm0)).toInt))
     = t.zmms.get (AvxReg.xmm .mm0) from BitVec.ofInt_ofBytes_toBytes 128 16 rfl _]
