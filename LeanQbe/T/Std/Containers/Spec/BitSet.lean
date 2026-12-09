@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
+public import LeanQbe.T.Std.Containers.Spec.ExecCommon
 public import LeanQbe.T.Std.Containers.Src.BitSet
 import LeanQbe.T.Frontend.C0.RecordBytesElab
 import LeanQbe.T.Logic.FrameCalc
@@ -34,6 +35,7 @@ namespace LeanQbe.T.Std.Containers.Spec.BitSet
 open LeanQbe.T
 open LeanQbe.T.Frontend.C0
 open LeanQbe.T.FC.RegionBytes
+open LeanQbe.T.Std.Containers.Spec.ExecCommon
 open LeanQbe.T.Std.Containers.Src.BitSet
 
 public section
@@ -227,35 +229,31 @@ private theorem wordsMatch_updateBit {nbits : Nat} {bs : List Bool} {ws : List (
       have hpad0 := hpad wi k hwi' hk hge
       rwa [getElem!_pos ws wi hwi'] at hpad0
 
+private theorem one_shift_mod64_eq (idx : Nat) :
+    (1#64 <<< BitVec.ofNat 64 (idx % 64)) = (1#64 <<< (idx % 64)) := by
+  change (1#64 <<< (BitVec.ofNat 64 (idx % 64)).toNat) = _
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+
+private theorem one_shift_mod64_getLsbD_ne {idx k : Nat} (hk : k < 64) (hne : k ≠ idx % 64) :
+    (1#64 <<< BitVec.ofNat 64 (idx % 64)).getLsbD k = false := by
+  rw [one_shift_mod64_eq, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_one]
+  by_cases hlt : k < idx % 64
+  · simp [hk, hlt]
+  · simp [hk, hlt, show k - idx % 64 ≠ 0 by omega]
+
 theorem wordsMatch_set {nbits : Nat} {bs : List Bool} {ws : List (BitVec 64)}
     (hmatch : BitSetWordsMatch nbits bs ws) {idx : Nat} (hidx : idx < nbits) :
     let wi := idx / 64
     let sh := BitVec.ofNat 64 (idx % 64)
     let w' := ws[wi]! ||| (1#64 <<< sh)
     BitSetWordsMatch nbits (bsSet bs idx) (ws.set wi w') := by
-  have hsh : (BitVec.ofNat 64 (idx % 64)).toNat = idx % 64 := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hlt64 : idx % 64 < 64 := Nat.mod_lt _ (by omega)
-  have hlsl : (1#64 <<< BitVec.ofNat 64 (idx % 64)) = (1#64 <<< (idx % 64)) := by
-    change (1#64 <<< (BitVec.ofNat 64 (idx % 64)).toNat) = _
-    rw [hsh]
   dsimp only [bsSet]
   rw [ite_eq_left (hmatch.1 ▸ hidx)]
   refine wordsMatch_updateBit hmatch hidx true _ ?_ ?_
-  · rw [BitVec.getLsbD_or, hlsl, BitVec.getLsbD_shiftLeft]
-    simp [hlt64]
+  · rw [BitVec.getLsbD_or, one_shift_mod64_eq, BitVec.getLsbD_shiftLeft]
+    simp [Nat.mod_lt idx (by omega : 0 < 64)]
   · intro k hk hne
-    rw [BitVec.getLsbD_or, hlsl, BitVec.getLsbD_shiftLeft]
-    have hif :
-        (decide (k < 64) && !decide (k < idx % 64) && (1#64).getLsbD (k - idx % 64)) =
-          false := by
-      rw [BitVec.getLsbD_one]
-      by_cases hlt : k < idx % 64
-      · simp [hk, hlt]
-      · have hnez : k - idx % 64 ≠ 0 := by omega
-        simp [hk, hlt, hnez]
-    rw [hif]
-    simp
+    rw [BitVec.getLsbD_or, one_shift_mod64_getLsbD_ne hk hne, Bool.or_false]
 
 theorem wordsMatch_clr {nbits : Nat} {bs : List Bool} {ws : List (BitVec 64)}
     (hmatch : BitSetWordsMatch nbits bs ws) {idx : Nat} (hidx : idx < nbits) :
@@ -263,39 +261,14 @@ theorem wordsMatch_clr {nbits : Nat} {bs : List Bool} {ws : List (BitVec 64)}
     let sh := BitVec.ofNat 64 (idx % 64)
     let w' := ws[wi]! &&& (~~~(1#64 <<< sh))
     BitSetWordsMatch nbits (bsClr bs idx) (ws.set wi w') := by
-  have hsh : (BitVec.ofNat 64 (idx % 64)).toNat = idx % 64 := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hlt64 : idx % 64 < 64 := Nat.mod_lt _ (by omega)
-  have hlsl : (1#64 <<< BitVec.ofNat 64 (idx % 64)) = (1#64 <<< (idx % 64)) := by
-    change (1#64 <<< (BitVec.ofNat 64 (idx % 64)).toNat) = _
-    rw [hsh]
   dsimp only [bsClr]
   rw [ite_eq_left (hmatch.1 ▸ hidx)]
   refine wordsMatch_updateBit hmatch hidx false _ ?_ ?_
-  · rw [BitVec.getLsbD_and, BitVec.getLsbD_not, hlsl, BitVec.getLsbD_shiftLeft]
-    simp [hlt64]
+  · rw [BitVec.getLsbD_and, BitVec.getLsbD_not, one_shift_mod64_eq, BitVec.getLsbD_shiftLeft]
+    simp [Nat.mod_lt idx (by omega : 0 < 64)]
   · intro k hk hne
-    rw [BitVec.getLsbD_and, BitVec.getLsbD_not, hlsl, BitVec.getLsbD_shiftLeft]
-    have hif :
-        (decide (k < 64) && !decide (k < idx % 64) && (1#64).getLsbD (k - idx % 64)) =
-          false := by
-      rw [BitVec.getLsbD_one]
-      by_cases hlt : k < idx % 64
-      · simp [hk, hlt]
-      · have hnez : k - idx % 64 ≠ 0 := by omega
-        simp [hk, hlt, hnez]
-    rw [hif]
+    rw [BitVec.getLsbD_and, BitVec.getLsbD_not, one_shift_mod64_getLsbD_ne hk hne]
     simp [hk]
-
-private theorem list_range_succ_shift (n : Nat) :
-    List.range (n + 1) = 0 :: (List.range n).map (· + 1) := by
-  induction n with
-  | zero => simp
-  | succ n ih =>
-    have hL : List.range (n + 2) = 0 :: ((List.range n).map (· + 1) ++ [n + 1]) := by
-      rw [List.range_succ (n := n + 1), ih]; rfl
-    rw [hL, ← List.map_singleton (f := (· + 1)) (a := n), ← List.map_append,
-      ← List.range_succ (n := n)]
 
 /-- Bit count over padded word range equals `bs.count true`. -/
 private theorem countP_range_eq_sum (m : Nat) (f : Nat → Bool) :
@@ -517,22 +490,7 @@ theorem bsNextSet_step (bs : List Bool) (start : Nat) :
 
 /-! ## 4. Bytecode Driver Reference Model (`execBitSetModel`) -/
 
-/-- Decode little-endian `u64` from `8` bytes at `xs.drop off`. -/
-@[expose] def bytesToU64At (xs : List UInt8) (off : Nat) : BitVec 64 :=
-  (List.range 8).foldl
-    (fun acc i =>
-      let b : BitVec 64 := BitVec.ofNat 64 (xs.getD (off + i) 0).toNat
-      acc ||| (b <<< BitVec.ofNat 64 (8 * i)))
-    0#64
-
-/-- Encode a `BitVec 64` as 8 little-endian bytes (`[UInt8]`). -/
-@[expose] def u64ToLeBytes (x : BitVec 64) : List UInt8 :=
-  (List.range 8).map (fun i => UInt8.ofNat ((x >>> BitVec.ofNat 64 (8 * i)).toNat % 256))
-
-/-- Decode 16-byte `(opcode, arg)` pairs from an input byte buffer. -/
-@[expose] def decodeOpPairs (opsBytes : List UInt8) : List (BitVec 64 × BitVec 64) :=
-  (List.range (opsBytes.length / 16)).map fun oi =>
-    (bytesToU64At opsBytes (16 * oi), bytesToU64At opsBytes (16 * oi + 8))
+export ExecCommon (bytesToU64At u64ToLeBytes decodeOpPairs)
 
 /-- Single-step state transition of `c0_bitset_exec`. -/
 @[expose] def bitsetExecStep (bs1 bs2 : List Bool) (code arg : BitVec 64) :
@@ -575,8 +533,7 @@ theorem bsNextSet_step (bs : List Bool) (start : Nat) :
   | [], _, acc, bs1, bs2 => (acc, bs1, bs2)
   | (code, arg) :: rest, oi, acc, bs1, bs2 =>
     let (bs1', bs2', res) := bitsetExecStep bs1 bs2 code arg
-    let acc' := (acc * 1315423911#64) ^^^ (res + BitVec.ofNat 64 oi * 17#64 + 1#64)
-    execBitSetLoop rest (oi + 1) acc' bs1' bs2'
+    execBitSetLoop rest (oi + 1) (execAccStep acc res oi) bs1' bs2'
 
 /-- Reference output `(acc, final_count)` for `c0_bitset_exec`. -/
 @[expose] def execBitSetModel (opsBytes : List UInt8) : BitVec 64 × BitVec 64 :=
@@ -740,44 +697,11 @@ so both initialized bitsets (`BitSet.At`) and freshly written headers (`c0_bitse
 
 /-- `c0_bitset_exec(ops, ops_len, work, work_cap) -> acc`. -/
 @[expose] def c0BitSetExecSpec : Spec [i64, i64, i64, i64] [i64] :=
-  fun (pOps, opsLen, pWork, workCap, ()) m Q _ =>
-    128 ≤ workCap.toNat ∧
-    workCap.toNat < 2 ^ 64 ∧
-    ∃ (opsBytes : List UInt8) (workRem : Nat) (R : Mem 64 → Prop),
-      opsBytes.length = opsLen.toNat ∧
-      opsBytes.length < 2 ^ 64 ∧
-      workRem = workCap.toNat - 16 ∧
-      (byteArr pOps opsBytes ⋆ region pWork 16 ⋆
-        region (pWork + 16#64) workRem ⋆ R) m ∧
-      ∀ m',
-        let (acc, cnt) := execBitSetModel opsBytes
-        (byteArr pOps opsBytes ⋆
-          byteArr pWork (u64ToLeBytes acc ++ u64ToLeBytes cnt) ⋆
-          region (pWork + 16#64) workRem ⋆ R) m' →
-        Q (acc, ()) m'
+  c0ContainerExecSpec 128 execBitSetModel
 
 /-- `c0_bitset_fi6(ops, ops_len, work, work_cap, out, out_len) -> acc`. -/
 @[expose] def c0BitSetFi6Spec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
-  fun (pOps, opsLen, pWork, workCap, pOut, outLen, ()) m Q _ =>
-    128 ≤ workCap.toNat ∧
-    workCap.toNat < 2 ^ 64 ∧
-    16 ≤ outLen.toNat ∧
-    outLen.toNat < 2 ^ 64 ∧
-    ∃ (opsBytes : List UInt8) (workRem : Nat) (outTail : Nat) (R : Mem 64 → Prop),
-      opsBytes.length = opsLen.toNat ∧
-      opsBytes.length < 2 ^ 64 ∧
-      workRem = workCap.toNat - 16 ∧
-      outTail = outLen.toNat - 16 ∧
-      (byteArr pOps opsBytes ⋆
-        region pWork 16 ⋆ region (pWork + 16#64) workRem ⋆
-        region pOut 16 ⋆ region (pOut + 16#64) outTail ⋆ R) m ∧
-      ∀ m',
-        let (acc, cnt) := execBitSetModel opsBytes
-        let outBs := u64ToLeBytes acc ++ u64ToLeBytes cnt
-        (byteArr pOps opsBytes ⋆
-          byteArr pWork outBs ⋆ region (pWork + 16#64) workRem ⋆
-          byteArr pOut outBs ⋆ region (pOut + 16#64) outTail ⋆ R) m' →
-        Q (acc, ()) m'
+  c0ContainerFi6Spec 128 execBitSetModel
 
 /-! ## 6. Specification Table & `XFree` Witnesses -/
 

@@ -13,6 +13,7 @@ public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.FastInterp.Entry
 import LeanQbe.T.Std.Containers.Src.BitSet
 import LeanQbe.T.Std.Containers.Src.RingBuf
+import LeanQbe.T.Std.Containers.Proofs.ExecKit
 import LeanQbe.T.Std.Containers.Proofs.BitSet
 import LeanQbe.T.Std.Containers.Proofs.RingBuf
 import LeanQbe.T.Logic.FrameCalc
@@ -53,16 +54,11 @@ open LeanQbe.T.FC.Index64
 open LeanQbe.T.FC.RegionBytes
 open LeanQbe.T.Native
 open LeanQbe.T.Std.Containers.Src.BinaryHeap
+open LeanQbe.T.Std.Containers.Spec.ExecCommon
 open LeanQbe.T.Std.Containers.Spec.BinaryHeap
-open LeanQbe.T.Std.Containers.Proofs.RingBuf
-
-public section
+open LeanQbe.T.Std.Containers.Proofs.ExecKit
 
 /-! ## 1. `BinHeap.RawAt` & `BinHeap.At` Separation-Logic Frame Helpers -/
-
-private theorem bv64_toNat_of_lt61 {n : Nat} (hn : n < 2 ^ 61) :
-    (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
 
 private theorem rawAt_elim {pH pData : BitVec 64} {xs : List (BitVec 64)} {cap : Nat}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (BinHeap.RawAt pH pData xs cap ⋆ R) m) :
@@ -137,7 +133,7 @@ private theorem listSwap_eq_set {α : Type _} [Inhabited α] (xs : List α) {i j
 
 /-! ## 2. Weakest-Precondition Proofs: Core Operations -/
 
-theorem c0_bheap_init_wp (Γ : Env) :
+public theorem c0_bheap_init_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_bheap_init.as) (m : Mem 64)
       (Q : Post c0_bheap_init.rs) (X : XPost),
     c0BHeapInitSpec xs m Q X → Func.wp Γ c0_bheap_init.body xs m Q X := by
@@ -160,7 +156,7 @@ theorem c0_bheap_init_wp (Γ : Env) :
       simp only [List.length_nil, List.nil_append, hcapBv]
       framecalc
 
-theorem c0_bheap_clear_wp (Γ : Env) :
+public theorem c0_bheap_clear_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_bheap_clear.as) (m : Mem 64)
       (Q : Post c0_bheap_clear.rs) (X : XPost),
     c0BHeapClearSpec xs m Q X → Func.wp Γ c0_bheap_clear.body xs m Q X := by
@@ -176,7 +172,7 @@ theorem c0_bheap_clear_wp (Γ : Env) :
       simp only [List.length_nil, List.nil_append]
       framecalc
 
-theorem c0_bheap_len_wp (Γ : Env) :
+public theorem c0_bheap_len_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_bheap_len.as) (m : Mem 64)
       (Q : Post c0_bheap_len.rs) (X : XPost),
     c0BHeapLenSpec xs m Q X → Func.wp Γ c0_bheap_len.body xs m Q X := by
@@ -188,7 +184,7 @@ theorem c0_bheap_len_wp (Γ : Env) :
     fsteps
     all_goals ftactic => exact hm_at
 
-theorem c0_bheap_empty_wp (Γ : Env) :
+public theorem c0_bheap_empty_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_bheap_empty.as) (m : Mem 64)
       (Q : Post c0_bheap_empty.rs) (X : XPost),
     c0BHeapEmptySpec xs m Q X → Func.wp Γ c0_bheap_empty.body xs m Q X := by
@@ -217,7 +213,7 @@ theorem c0_bheap_empty_wp (Γ : Env) :
         | (exfalso; exact hnz ‹_›)
         | exact hm_at
 
-theorem c0_bheap_peek_wp (Γ : Env) :
+public theorem c0_bheap_peek_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_bheap_peek.as) (m : Mem 64)
       (Q : Post c0_bheap_peek.rs) (X : XPost),
     c0BHeapPeekSpec xs m Q X → Func.wp Γ c0_bheap_peek.body xs m Q X := by
@@ -247,7 +243,7 @@ theorem c0_bheap_peek_wp (Γ : Env) :
         | (refine sep_cast (rawAt_intro hwf (R := cell64 pOut v ⋆ R) ?_) (by ac_rfl)
            rw [List.cons_append, ← array64_eq_array, array64_isArray.cons]; framecalc)
 
-theorem c0_bheap_sift_up_wp (Γ : Env) :
+public theorem c0_bheap_sift_up_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_bheap_sift_up.as) (m : Mem 64)
       (Q : Post c0_bheap_sift_up.rs) (X : XPost),
     c0BHeapSiftUpSpec xs m Q X → Func.wp Γ c0_bheap_sift_up.body xs m Q X := by
@@ -388,7 +384,7 @@ private theorem siftDownList_stop (xs : List (BitVec 64)) {i : Nat} (hlt : i < x
   dsimp only
   rw [show (2 * i + 1 + 1) = 2 * i + 2 by omega, ← hbest, ite_eq_right hc]
 
-theorem c0_bheap_sift_down_wp (Γ : Env) :
+public theorem c0_bheap_sift_down_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_bheap_sift_down.as) (m : Mem 64)
       (Q : Post c0_bheap_sift_down.rs) (X : XPost),
     c0BHeapSiftDownSpec xs m Q X → Func.wp Γ c0_bheap_sift_down.body xs m Q X := by
@@ -615,7 +611,7 @@ private theorem list_cons_set_zero_append {α : Type _} (v u : α) (zs slack : L
   conv => lhs; rhs; lhs; rw [← hdrop]
   simp [List.append_assoc]
 
-theorem c0_bheap_push_wp (Γ : Env) (hSiftUp : Γ.Has "c0_bheap_sift_up" c0BHeapSiftUpSpec) :
+public theorem c0_bheap_push_wp (Γ : Env) (hSiftUp : Γ.Has "c0_bheap_sift_up" c0BHeapSiftUpSpec) :
     ∀ (xs : Tup Val c0_bheap_push.as) (m : Mem 64)
       (Q : Post c0_bheap_push.rs) (X : XPost),
     c0BHeapPushSpec xs m Q X → Func.wp Γ c0_bheap_push.body xs m Q X := by
@@ -674,7 +670,8 @@ theorem c0_bheap_push_wp (Γ : Env) (hSiftUp : Γ.Has "c0_bheap_sift_up" c0BHeap
         | (exfalso; rw [bv64_toNat_of_lt61 hlen61, bv64_toNat_of_lt61 hcap61] at *; omega)
         | exact hm_at
 
-theorem c0_bheap_pop_wp (Γ : Env) (hSiftDown : Γ.Has "c0_bheap_sift_down" c0BHeapSiftDownSpec) :
+public theorem c0_bheap_pop_wp (Γ : Env)
+    (hSiftDown : Γ.Has "c0_bheap_sift_down" c0BHeapSiftDownSpec) :
     ∀ (xs : Tup Val c0_bheap_pop.as) (m : Mem 64)
       (Q : Post c0_bheap_pop.rs) (X : XPost),
     c0BHeapPopSpec xs m Q X → Func.wp Γ c0_bheap_pop.body xs m Q X := by
@@ -771,7 +768,7 @@ theorem c0_bheap_pop_wp (Γ : Env) (hSiftDown : Γ.Has "c0_bheap_sift_down" c0BH
                     rw [hpop_len, ← hsub, hpop_eq]
                     exact sep_cast hm' (by ac_rfl)
 
-theorem c0_bheap_heapify_wp (Γ : Env)
+public theorem c0_bheap_heapify_wp (Γ : Env)
     (hSiftDown : Γ.Has "c0_bheap_sift_down" c0BHeapSiftDownSpec) :
     ∀ (xs : Tup Val c0_bheap_heapify.as) (m : Mem 64)
       (Q : Post c0_bheap_heapify.rs) (X : XPost),
@@ -861,32 +858,16 @@ theorem c0_bheap_heapify_wp (Γ : Env)
                       ⟨by rw [siftDownList_length, hclen], by omega, hhl'⟩
                       (sep_cast hm' (by ac_rfl))
 
-end
-
 /-! ## 3. Driver Step, Loop, `fi6` WP Proofs -/
 
-private def execPrefix (ops : List (BitVec 64 × BitVec 64)) :
-    Nat → BitVec 64 × List (BitVec 64)
-  | 0 => (0#64, [])
-  | k + 1 =>
-    let (acc, xs) := execPrefix ops k
-    if _h : k < ops.length then
-      let (xs', res) := bheapExecStep xs 64 ops[k].1 ops[k].2
-      (acc * 1315423911#64 ^^^ (res + BitVec.ofNat 64 k * 17#64 + 1#64), xs')
-    else (acc, xs)
+private abbrev execPrefix (ops : List (BitVec 64 × BitVec 64)) (k : Nat) :
+    BitVec 64 × List (BitVec 64) :=
+  execPrefixGen [] (fun xs c a => bheapExecStep xs 64 c a) ops k
 
-private theorem execBHeapLoop_drop_eq (ops : List (BitVec 64 × BitVec 64)) :
-    ∀ n k, n + k = ops.length →
-      let st := execPrefix ops k
-      execBHeapLoop (ops.drop k) k st.1 st.2 = execPrefix ops ops.length
-  | 0, k, h => by
-    have heq : k = ops.length := by omega
-    subst heq; simp [List.drop_length, execBHeapLoop]
-  | n + 1, k, h => by
-    have hk : k < ops.length := by omega
-    rw [List.drop_eq_getElem_cons hk]
-    simp only [execBHeapLoop]
-    simpa [execPrefix, hk] using execBHeapLoop_drop_eq ops n (k + 1) (by omega)
+private theorem execBHeapLoop_eq_prefix (ops : List (BitVec 64 × BitVec 64)) :
+    execBHeapLoop ops 0 0#64 [] = execPrefix ops ops.length :=
+  execLoopGen_eq_prefix [] (fun xs c a => bheapExecStep xs 64 c a) execBHeapLoop
+    (fun _ _ _ => rfl) (fun _ _ _ _ _ _ => rfl) ops
 
 private theorem bheapExecStep_len {xs : List (BitVec 64)} (hxs : xs.length ≤ 64)
     (code arg : BitVec 64) : (bheapExecStep xs 64 code arg).1.length ≤ 64 := by
@@ -926,14 +907,9 @@ private theorem bheapExecStep_len {xs : List (BitVec 64)} (hxs : xs.length ≤ 6
             · rw [ite_eq_right c5]; exact hxs
 
 private theorem execPrefix_len (ops : List (BitVec 64 × BitVec 64)) (k : Nat) :
-    (execPrefix ops k).2.length ≤ 64 := by
-  induction k with
-  | zero => simp [execPrefix]
-  | succ k ih =>
-    dsimp only [execPrefix]
-    split
-    · exact bheapExecStep_len ih _ _
-    · exact ih
+    (execPrefix ops k).2.length ≤ 64 :=
+  execPrefixGen_inv (fun xs => xs.length ≤ 64) [] (fun xs c a => bheapExecStep xs 64 c a)
+    (Nat.zero_le _) (fun _ c a h => bheapExecStep_len h c a) ops k
 
 private theorem c0_bheap_exec_step_wp (Γ : Env)
     (hPush : Γ.Has "c0_bheap_push" c0BHeapPushSpec)
@@ -1040,23 +1016,14 @@ private theorem c0_bheap_exec_step_wp (Γ : Env)
                                                 .jump Js.fst (Arg.var p.fst, ()))))))))
       m := by
   let R1 := cell64 pTmp tmpVal ⋆ R
+  have hm1_top : (BinHeap.RawAt pH pData xs 64 ⋆ R1) m := sep_cast hm (by dsimp only [R1]; ac_rfl)
   by_cases h0 : code = 0#64
   · subst h0; simp only [bheapExecStep, beq_self_eq_true, ↓reduceIte] at hQ ⊢
-    by_cases hcap : xs.length < 64
-    · simp only [hcap, ↓reduceIte] at hQ ⊢
-      have hm1 : (BinHeap.RawAt pH pData xs 64 ⋆ R1) m := sep_cast hm (by dsimp only [R1]; ac_rfl)
-      sym => fsteps; ftactic =>
-        apply wp_call_of_spec; apply hPush; dsimp only [vals, Arg.val, c0BHeapPushSpec]
-        refine ⟨pData, xs, 64, R1, hm1, fun m' hm' => ?_⟩
-        simp only [hcap, ↓reduceIte] at hm' ⊢
-        rw [wp_jump]; exact hQ m' tmpVal (sep_cast hm' (by dsimp [R1]; ac_rfl))
-    · simp only [hcap, ↓reduceIte] at hQ ⊢
-      have hm1 : (BinHeap.RawAt pH pData xs 64 ⋆ R1) m := sep_cast hm (by dsimp only [R1]; ac_rfl)
-      sym => fsteps; ftactic =>
-        apply wp_call_of_spec; apply hPush; dsimp only [vals, Arg.val, c0BHeapPushSpec]
-        refine ⟨pData, xs, 64, R1, hm1, fun m' hm' => ?_⟩
-        simp only [hcap, ↓reduceIte] at hm' ⊢
-        rw [wp_jump]; exact hQ m' tmpVal (sep_cast hm' (by dsimp [R1]; ac_rfl))
+    sym => fsteps; ftactic =>
+      apply wp_call_of_spec; apply hPush; dsimp only [vals, Arg.val, c0BHeapPushSpec]
+      refine ⟨pData, xs, 64, R1, hm1_top, fun m' hm' => ?_⟩
+      by_cases hcap : xs.length < 64 <;> simp only [hcap, ↓reduceIte] at hm' hQ ⊢ <;>
+        (rw [wp_jump]; exact hQ m' tmpVal (sep_cast hm' (by dsimp [R1]; ac_rfl)))
   · by_cases h1 : code = 1#64
     · subst h1
       simp only [bheapExecStep, show (1#64 == 0#64) = false by decide, beq_self_eq_true,
@@ -1199,88 +1166,16 @@ theorem c0_bheap_exec_wp (Γ : Env)
     c0BHeapExecSpec xs m Q X → Func.wp Γ c0_bheap_exec.body xs m Q X := by
   dsimp only [c0_bheap_exec]
   rintro ⟨opsPtr, opsLen, workPtr, workLen, ⟨⟩⟩ m Q X hSpec
-  dsimp only [c0BHeapExecSpec] at hSpec
-  rcases hSpec with ⟨h560, hworkLt, opsBytes, workRem, R, hopsLen, hopsLt, hrem, hm, hQ⟩
-  have hm_top : (byteArr opsPtr opsBytes ⋆
-      (region workPtr 16 ⋆ region (workPtr + 16#64) workRem ⋆ R)) m := by framecalc
-  obtain ⟨opWords, hopLen, hopGet, heqOps, hm_ops⟩ :=
-    opsBytes_as_array64_gen (enc := u64ToLeBytes) (dec := bytesToU64At)
-      (fun _ => rfl) (fun _ _ => rfl) opsPtr opsBytes hopsLt hm_top
+  obtain ⟨h560, opsBytes, opWords, ow0, ow1, Rframe, hnops_bv, hopsLt60, _, hopPair,
+    hm_pre, hFinish⟩ := exec_preamble_carve (by decide) (by decide) hSpec
   let ops := decodeOpPairs opsBytes
-  have hopsLen_eq : ops.length = opsBytes.length / 16 := by simp [ops, decodeOpPairs]
-  have hm_out16 : (region workPtr 16 ⋆ (region (workPtr + 16#64) workRem ⋆
-      array (t := i64) opsPtr opWords ⋆
-      byteArr (opsPtr + BitVec.ofNat 64 (16 * (opsBytes.length / 16)))
-        (opsBytes.drop (16 * (opsBytes.length / 16))) ⋆ R)) m := by framecalc
-  clear hm hm_top hm_ops
-  obtain ⟨f_out, f_r, hu_o, hd_o, hf_o, hf_r⟩ := sep_iff.mp hm_out16
-  clear hm_out16
-  obtain ⟨outInit, houtInitLen, houtInitArr⟩ := region_to_word8Array 2 (by decide) hf_o
-  rw [← array64_eq_word8Array, array64_eq_array] at houtInitArr
-  rcases outInit with _ | ⟨ow0, _ | ⟨ow1, _ | _⟩⟩ <;> try (simp at houtInitLen; done)
-  have hm_arrOut : (region (workPtr + 16#64) workRem ⋆
-      (array (t := i64) workPtr [ow0, ow1] ⋆ array (t := i64) opsPtr opWords ⋆
-       byteArr (opsPtr + BitVec.ofNat 64 (16 * (opsBytes.length / 16)))
-         (opsBytes.drop (16 * (opsBytes.length / 16))) ⋆ R)) m :=
-    sep_cast (sep_iff.mpr ⟨_, f_r, hu_o, hd_o, houtInitArr, hf_r⟩) (by ac_rfl)
-  clear f_out f_r hu_o hd_o hf_o hf_r houtInitArr
-  have hrem_sp : region (workPtr + 16#64) workRem =
-      (region (workPtr + 16#64) 24 ⋆ (region (workPtr + 40#64) 8 ⋆
-       (region (workPtr + 48#64) 512 ⋆ region (workPtr + 560#64) (workLen.toNat - 560)))) := by
-    have hs1 := region_split_eq (a := workPtr + 16#64) (n := workRem) (n1 := 24)
-      (n2 := workRem - 24) (by omega) (by omega)
-    have hs2 := region_split_eq (a := workPtr + 40#64) (n := workRem - 24) (n1 := 8)
-      (n2 := workRem - 32) (by omega) (by omega)
-    have hs3 := region_split_eq (a := workPtr + 48#64) (n := workRem - 32) (n1 := 512)
-      (n2 := workLen.toNat - 560) (by omega) (by omega)
-    have ha1 : workPtr + 16#64 + BitVec.ofNat 64 24 = workPtr + 40#64 := by
-      apply BitVec.eq_of_toNat_eq; simp
-    have ha2 : workPtr + 40#64 + BitVec.ofNat 64 8 = workPtr + 48#64 := by
-      apply BitVec.eq_of_toNat_eq; simp
-    have ha3 : workPtr + 48#64 + BitVec.ofNat 64 512 = workPtr + 560#64 := by
-      apply BitVec.eq_of_toNat_eq; simp
-    rw [ha1] at hs1; rw [ha2] at hs2; rw [ha3] at hs3
-    rw [hs1, hs2, hs3]
-  have hm_sp0 : (region (workPtr + 16#64) 24 ⋆ (region (workPtr + 40#64) 8 ⋆
-      (region (workPtr + 48#64) 512 ⋆ region (workPtr + 560#64) (workLen.toNat - 560) ⋆
-       array (t := i64) workPtr [ow0, ow1] ⋆ array (t := i64) opsPtr opWords ⋆
-       byteArr (opsPtr + BitVec.ofNat 64 (16 * (opsBytes.length / 16)))
-         (opsBytes.drop (16 * (opsBytes.length / 16))) ⋆ R))) m := by
-    rw [hrem_sp] at hm_arrOut; framecalc
-  clear hm_arrOut
-  obtain ⟨hdr0, hhdr0, hm_sp1⟩ := region_to_bytes_frame hm_sp0; clear hm_sp0
-  have hm_sp1' : (region (workPtr + 40#64) 8 ⋆
-      (bytes (workPtr + 16#64) hdr0 ⋆ region (workPtr + 48#64) 512 ⋆
-       region (workPtr + 560#64) (workLen.toNat - 560) ⋆
-       array (t := i64) workPtr [ow0, ow1] ⋆ array (t := i64) opsPtr opWords ⋆
-       byteArr (opsPtr + BitVec.ofNat 64 (16 * (opsBytes.length / 16)))
-         (opsBytes.drop (16 * (opsBytes.length / 16))) ⋆ R)) m := sep_cast hm_sp1 (by ac_rfl)
-  clear hm_sp1
-  obtain ⟨tv0, hm_sp2⟩ := region8_to_cell64_frame hm_sp1'; clear hm_sp1'
-  have hm_sp2' : (region (workPtr + 48#64) 512 ⋆
-      (bytes (workPtr + 16#64) hdr0 ⋆ cell64 (workPtr + 40#64) tv0 ⋆
-       region (workPtr + 560#64) (workLen.toNat - 560) ⋆
-       array (t := i64) workPtr [ow0, ow1] ⋆ array (t := i64) opsPtr opWords ⋆
-       byteArr (opsPtr + BitVec.ofNat 64 (16 * (opsBytes.length / 16)))
-         (opsBytes.drop (16 * (opsBytes.length / 16))) ⋆ R)) m := sep_cast hm_sp2 (by ac_rfl)
-  clear hm_sp2
-  obtain ⟨initData, hInitLen, hm_sp3⟩ :=
-    region_to_array64_frame 64 (by decide) hm_sp2'; clear hm_sp2'
-  have hm_init : (bytes (workPtr + 16#64) hdr0 ⋆
-      array (t := i64) (workPtr + 48#64) initData ⋆
-      cell64 (workPtr + 40#64) tv0 ⋆ region (workPtr + 560#64) (workLen.toNat - 560) ⋆
-      array (t := i64) workPtr [ow0, ow1] ⋆ array (t := i64) opsPtr opWords ⋆
-      byteArr (opsPtr + BitVec.ofNat 64 (16 * (opsBytes.length / 16)))
-        (opsBytes.drop (16 * (opsBytes.length / 16))) ⋆ R) m := by
-    framecalc
-  clear hm_sp3
-  let Rbase : Mem 64 → Prop := region (workPtr + 560#64) (workLen.toNat - 560) ⋆
-    array (t := i64) opsPtr opWords ⋆
-    byteArr (opsPtr + BitVec.ofNat 64 (16 * (opsBytes.length / 16)))
-      (opsBytes.drop (16 * (opsBytes.length / 16))) ⋆ R
+  let Rbase : Mem 64 → Prop := array (t := i64) opsPtr opWords ⋆ Rframe
   let Rtail : Mem 64 → Prop := array (t := i64) workPtr [ow0, ow1] ⋆ Rbase
-  have hnops_bv : (opsLen >>> 4).toNat = ops.length := by
-    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, ← hopsLen, hopsLen_eq]
+  obtain ⟨hdr0, tv0, initData, hhdr0, hInitLen, hm_init⟩ :=
+    exec_slot64_carve (hdrSz := 24) (workPtr := workPtr) (offTmp := 40#64) (offData := 48#64)
+      (by decide) rfl rfl (Rrest := Rtail)
+      (sep_cast hm_pre (by dsimp only [Rtail, Rbase]; ac_rfl))
+  clear hm_pre
   unfold Func.wp c0_bheap_exec_body
   sym =>
     fsteps_nogrp
@@ -1292,7 +1187,7 @@ theorem c0_bheap_exec_wp (Γ : Env)
       | (apply wp_call_of_spec; apply hInit; dsimp only [vals, Arg.val, c0BHeapInitSpec]
          refine ⟨by decide, hdr0, initData, cell64 (workPtr + 40#64) 0#64 ⋆ Rtail,
            by simpa [C0BinHeap.sizeof] using hhdr0, hInitLen,
-           by dsimp only [Rtail, Rbase]; framecalc, fun m1 hm1 => ?_⟩
+           by dsimp only [Rtail, Rbase] at *; framecalc, fun m1 hm1 => ?_⟩
          clear hm_init
          refine wp_while_record_mem (ts := [i64, i64]) (α := Nat)
            (fun oi => ((execPrefix ops oi).1, BitVec.ofNat 64 oi, ()))
@@ -1302,35 +1197,27 @@ theorem c0_bheap_exec_wp (Γ : Env)
                cell64 (workPtr + 40#64) tv ⋆
                array (t := i64) workPtr [ow0, ow1] ⋆ Rbase) ml)
            ?_ ?_
-         · intro J hJ
+         · intro _J hJ
            sym =>
              fsteps_nogrp
              · tactic =>
-                 have hm1' : (BinHeap.RawAt (workPtr + 16#64) (workPtr + 48#64)
-                       (execPrefix ops 0).2 64 ⋆
-                     cell64 (workPtr + 40#64) 0#64 ⋆
-                     array (t := i64) workPtr [ow0, ow1] ⋆ Rbase) m1 := by
-                   dsimp only [Rtail] at hm1
-                   have hm1r := (at_elim hm1).2
-                   dsimp only [execPrefix]
-                   exact sep_cast hm1r (by ac_rfl)
-                 have hj := hJ 0 m1 ⟨Nat.zero_le _, 0#64, hm1'⟩
-                 dsimp only [execPrefix] at hj
+                 dsimp only [Rtail] at hm1
+                 have hm1r := (at_elim hm1).2
+                 have hj := hJ 0 m1 ⟨Nat.zero_le _, 0#64, by
+                   dsimp only [execPrefix, execPrefixGen]
+                   exact sep_cast hm1r (by ac_rfl)⟩
+                 dsimp only [execPrefix, execPrefixGen] at hj
                  exact hj
-         · intro J oi ml ⟨hoi, tv, hml⟩ ih
+         · intro _J oi ml ⟨hoi, tv, hml⟩ ih
            by_cases hdone : ops.length ≤ oi
            · have heq : oi = ops.length := by omega
              subst heq
-             have hloop_eq : execBHeapLoop ops 0 0#64 [] = execPrefix ops ops.length := by
-               simpa only [List.drop_zero, execPrefix] using
-                 execBHeapLoop_drop_eq ops ops.length 0 (by omega)
              let stFinal := execPrefix ops ops.length
              sym =>
                fsteps_nogrp
                · tactic =>
                    rename_i hc
-                   change ops.length % 2 ^ 64 < (opsLen >>> 4).toNat at hc
-                   rw [hnops_bv, Nat.mod_eq_of_lt (by omega)] at hc; omega
+                   exact False.elim (exec_loop_done_contra hnops_bv hopsLt60 hc)
                · ftactic =>
                    apply wp_call_of_spec; apply hLen; dsimp only [vals, Arg.val, c0BHeapLenSpec]
                    refine ⟨workPtr + 48#64, stFinal.2, 64,
@@ -1338,224 +1225,117 @@ theorem c0_bheap_exec_wp (Γ : Env)
                        Rbase,
                      by framecalc, fun m2 hm2 => ?_⟩
                    clear hml
-                   rw [← array64_eq_array,
-                     array64_split_idx workPtr [stFinal.1, ow1] 1 (by simp)] at hm2
-                   simp only [List.take_succ_cons, List.take_zero, List.drop_succ_cons,
-                     List.drop_nil, array64_isArray.cons, array64_isArray.nil, sep_emp,
-                     List.getElem_cons_succ, List.getElem_cons_zero] at hm2
-                   have hsp8 : workPtr + BitVec.ofNat 64 (8 * 1) = workPtr + 8#64 := rfl
-                   rw [hsp8] at hm2
-                   change (BinHeap.RawAt (workPtr + 16#64) (workPtr + 48#64) stFinal.2 64 ⋆
-                     (cell64 (workPtr + 40#64) tv ⋆
-                       (cell64 (workPtr + 8#64) ow1 ⋆ cell64 workPtr stFinal.1) ⋆ Rbase)) m2
-                     at hm2
-                   rw [show (BitVec.ofNat (OfNat.ofNat 64) (OfNat.ofNat 1) * 8 : BitVec 64) =
-                     8#64 from rfl]
-                   refine wp_store_cell64 (v0 := ow1) (a := Arg.var (workPtr + 8#64))
-                     (v := Arg.var (BitVec.ofNat 64 stFinal.2.length))
-                     (R := BinHeap.RawAt (workPtr + 16#64) (workPtr + 48#64) stFinal.2 64 ⋆
-                       cell64 (workPtr + 40#64) tv ⋆ cell64 workPtr stFinal.1 ⋆ Rbase)
-                     (sep_cast hm2 (by ac_rfl)) fun ms hm_stored => ?_
-                   dsimp only [Arg.val] at hm_stored
-                   rw [wp_ret]
-                   have hm_st' : (BinHeap.RawAt (workPtr + 16#64) (workPtr + 48#64) stFinal.2 64 ⋆
-                       (cell64 (workPtr + 40#64) tv ⋆
-                        cell64 (workPtr + 8#64) (BitVec.ofNat 64 stFinal.2.length) ⋆
-                        cell64 workPtr stFinal.1 ⋆ Rbase)) ms := sep_cast hm_stored (by ac_rfl)
-                   obtain ⟨slackFin, hwfFin, hm_rawFin⟩ := rawAt_elim hm_st'
-                   have hreass :
-                       array (t := i64) workPtr [stFinal.1, BitVec.ofNat 64 stFinal.2.length] =
-                       (cell64 (workPtr + 8#64) (BitVec.ofNat 64 stFinal.2.length) ⋆
-                         cell64 workPtr stFinal.1) := by
-                     rw [← array64_eq_array, array64_split_idx workPtr
-                       [stFinal.1, BitVec.ofNat 64 stFinal.2.length] 1 (by simp)]
-                     simp only [List.take_succ_cons, List.take_zero, List.drop_succ_cons,
-                       List.drop_nil, array64_isArray.cons, array64_isArray.nil, sep_emp,
-                       List.getElem_cons_succ, List.getElem_cons_zero, hsp8]
-                   have h2b := array64_two_eq_byteArr_gen (enc := u64ToLeBytes) (fun _ => rfl)
-                     workPtr stFinal.1 (BitVec.ofNat 64 stFinal.2.length)
-                   let hdrFin : List UInt8 :=
-                     ({ data := workPtr + 48#64
-                      , len := BitVec.ofNat 64 stFinal.2.length
-                      , cap := BitVec.ofNat 64 64 } : C0BinHeap).toBytes
-                   have hm_unp : (bytes (workPtr + 16#64) hdrFin ⋆
-                       (array (t := i64) (workPtr + 48#64) (stFinal.2 ++ slackFin) ⋆
-                        (cell64 (workPtr + 40#64) tv ⋆
-                         (byteArr workPtr (u64ToLeBytes stFinal.1 ++
-                            u64ToLeBytes (BitVec.ofNat 64 stFinal.2.length)) ⋆ Rbase)))) ms := by
-                     rw [← h2b, hreass]; exact sep_cast hm_rawFin (by ac_rfl)
-                   have hreg_r : ∀ f, bytes (workPtr + 16#64) hdrFin f →
-                       region (workPtr + 16#64) 24 f :=
-                     fun _ hf => by
-                       simpa [hdrFin, C0BinHeap.toBytes_length] using bytes_to_region hf
-                   have hreg_t : ∀ f, cell64 (workPtr + 40#64) tv f →
-                       region (workPtr + 40#64) 8 f := by
-                     intro f hf
-                     have hf64 : array64 (workPtr + 40#64) [tv] f := by
-                       rwa [array64_isArray.cons, array64_isArray.nil, sep_emp]
-                     exact array64_to_region_len (n := 1) (by simp) (by simp) hf64
-                   have hreg_d : ∀ f,
-                       array (t := i64) (workPtr + 48#64) (stFinal.2 ++ slackFin) f →
-                       region (workPtr + 48#64) 512 f := by
-                     intro f hf
-                     have hf64 : array64 (workPtr + 48#64) (stFinal.2 ++ slackFin) f := by
-                       rwa [array64_eq_array]
-                     have h512 : 8 * (stFinal.2 ++ slackFin).length = 512 := by
-                       simp only [List.length_append]; have := hwfFin.2; omega
-                     rw [← h512]
-                     exact array64_to_region_len rfl (by omega) hf64
-                   have hm_a1 : (region (workPtr + 16#64) 24 ⋆
-                       (array (t := i64) (workPtr + 48#64) (stFinal.2 ++ slackFin) ⋆
-                        (cell64 (workPtr + 40#64) tv ⋆
-                         (byteArr workPtr (u64ToLeBytes stFinal.1 ++
-                            u64ToLeBytes (BitVec.ofNat 64 stFinal.2.length)) ⋆ Rbase)))) ms :=
-                     sep_mono hreg_r hm_unp
-                   have hm_a2 : (region (workPtr + 48#64) 512 ⋆
-                       (region (workPtr + 16#64) 24 ⋆
-                        (cell64 (workPtr + 40#64) tv ⋆
-                         (byteArr workPtr (u64ToLeBytes stFinal.1 ++
-                            u64ToLeBytes (BitVec.ofNat 64 stFinal.2.length)) ⋆ Rbase)))) ms :=
-                     sep_mono hreg_d (sep_cast hm_a1 (by ac_rfl))
-                   have hm_all : (region (workPtr + 40#64) 8 ⋆
-                       (region (workPtr + 16#64) 24 ⋆
-                        (region (workPtr + 48#64) 512 ⋆
-                         (byteArr workPtr (u64ToLeBytes stFinal.1 ++
-                            u64ToLeBytes (BitVec.ofNat 64 stFinal.2.length)) ⋆ Rbase)))) ms :=
-                     sep_mono hreg_t (sep_cast hm_a2 (by ac_rfl))
-                   have hm_fin : (byteArr opsPtr opsBytes ⋆
-                       byteArr workPtr (u64ToLeBytes stFinal.1 ++
-                         u64ToLeBytes (BitVec.ofNat 64 stFinal.2.length)) ⋆
-                       region (workPtr + 16#64) workRem ⋆ R) ms := by
-                     rw [hrem_sp, heqOps]; dsimp only [Rbase] at hm_all ⊢; framecalc
-                   dsimp only [ops] at hloop_eq
-                   dsimp only [vals, Arg.val, execBHeapModel, ops, stFinal] at hQ hm_fin ⊢
-                   rw [hloop_eq] at hQ; exact hQ _ hm_fin
+                   have hm2' : (array (t := i64) workPtr [stFinal.1, ow1] ⋆
+                       (BinHeap.RawAt (workPtr + 16#64) (workPtr + 48#64) stFinal.2 64 ⋆
+                         cell64 (workPtr + 40#64) tv ⋆ Rbase)) m2 :=
+                     sep_cast hm2 (by ac_rfl)
+                   clear hm2
+                   sym =>
+                     fsteps_nogrp
+                     ftactic =>
+                       rename_i ms hm_stored
+                       clear hm2'
+                       obtain ⟨slackFin, hwfFin, hm_rawFin⟩ :=
+                         rawAt_elim (pH := workPtr + 16#64) (pData := workPtr + 48#64)
+                           (xs := stFinal.2) (cap := 64)
+                           (R := array (t := i64) workPtr
+                             [stFinal.1, BitVec.ofNat 64 stFinal.2.length] ⋆
+                             cell64 (workPtr + 40#64) tv ⋆ Rbase)
+                           (sep_cast hm_stored (by ac_rfl))
+                       clear hm_stored
+                       have hm_reg := exec_slot64_epilogue
+                         (hdrSz := 24) (workPtr := workPtr) (offTmp := 40#64) (offData := 48#64)
+                         (by decide) rfl rfl (C0BinHeap.toBytes_length _)
+                         (slotsFin := stFinal.2 ++ slackFin)
+                         (by rw [List.length_append]; exact hwfFin.2)
+                         (tv := tv)
+                         (Rrest := array (t := i64) workPtr
+                           [stFinal.1, BitVec.ofNat 64 stFinal.2.length] ⋆ Rbase)
+                         (sep_cast hm_rawFin (by ac_rfl))
+                       have hmod_eq : execBHeapModel opsBytes =
+                           (stFinal.1, BitVec.ofNat 64 stFinal.2.length) := by
+                         dsimp only [execBHeapModel]
+                         rw [show execBHeapLoop (decodeOpPairs opsBytes) 0 0#64 [] = stFinal from
+                           execBHeapLoop_eq_prefix ops]
+                       have hfin := hFinish ms
+                       rw [hmod_eq] at hfin
+                       apply hfin
+                       exact sep_cast hm_reg (by dsimp only [Rbase]; ac_rfl)
            · have hoi_lt : oi < ops.length := by omega
              have hinv_len : (execPrefix ops oi).2.length ≤ 64 := execPrefix_len ops oi
-             have hoi_16 : (BitVec.ofNat 64 oi <<< 1) = BitVec.ofNat 64 (2 * oi) := by
-               apply BitVec.eq_of_toNat_eq
-               rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat,
-                 Nat.mod_eq_of_lt (by omega), Nat.shiftLeft_eq,
-                 BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-               omega
-             have hbase0 : (BitVec.ofNat 64 oi <<< 1 * 8#64).toNat / 8 = 2 * oi := by
-               rw [hoi_16]; exact u64_ofNat_mul8_div8 (by omega)
-             have hbase1 : ((BitVec.ofNat 64 oi <<< 1 + 1#64) * 8#64).toNat / 8 = 2 * oi + 1 := by
-               rw [hoi_16, show BitVec.ofNat 64 (2 * oi) + 1#64 = BitVec.ofNat 64 (2 * oi + 1) from
-                 by apply BitVec.eq_of_toNat_eq
-                    simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
-                      Nat.mod_eq_of_lt (by omega : 2 * oi < 2 ^ 64),
-                      Nat.mod_eq_of_lt (by decide : 1 < 2 ^ 64),
-                      Nat.mod_eq_of_lt (by omega : 2 * oi + 1 < 2 ^ 64)]]
-               exact u64_ofNat_mul8_div8 (by omega)
+             obtain ⟨h0, h1, hc_eq, ha_eq⟩ := hopPair oi hoi_lt
              dsimp only [Rbase] at hml
              sym =>
                fsteps_nogrp
                · ftactic =>
                    first
-                   | (exfalso; rename_i hc _; change ¬ oi % 2 ^ 64 < (opsLen >>> 4).toNat at hc
-                      rw [hnops_bv, Nat.mod_eq_of_lt (by omega)] at hc; exact absurd hoi_lt hc)
+                   | (exfalso; rename_i hc _
+                      exact exec_loop_active_contra hnops_bv hoi_lt hopsLt60 hc)
                    | (rw [wp]; intro Js hJs
                       apply @c0_bheap_exec_step_wp Γ hPush hPop hPeek hClear hHeapify hEmpty hLen
                         (workPtr + 16#64) (workPtr + 48#64) (workPtr + 40#64)
-                        opWords[(BitVec.ofNat 64 oi <<< 1 * 8#64).toNat / 8]
-                        opWords[((BitVec.ofNat 64 oi <<< 1 + 1#64) * 8#64).toNat / 8]
+                        (opWords[(BitVec.ofNat 64 oi <<< 1 * 8#64).toNat / 8]'h0)
+                        (opWords[((BitVec.ofNat 64 oi <<< 1 + 1#64) * 8#64).toNat / 8]'h1)
                         tv (execPrefix ops oi).2 hinv_len
                         (array (t := i64) workPtr [ow0, ow1] ⋆ Rbase)
                         ml [i64] Q X Js.fst (sep_cast hml (by dsimp only [Rbase]; ac_rfl))
                       dsimp only; intro m' t' hm'
                       apply hJs.1 ((bheapExecStep (execPrefix ops oi).2 64
-                        opWords[(BitVec.ofNat 64 oi <<< 1 * 8#64).toNat / 8]
-                        opWords[((BitVec.ofNat 64 oi <<< 1 + 1#64) * 8#64).toNat / 8]).2, ()) m'
-                      have hop_p := hopGet oi (by rw [← hopsLen_eq]; exact hoi_lt)
-                      rw [list_getElem_eq_getElem! opWords _ hbase0,
-                        list_getElem_eq_getElem! opWords _ hbase1, hop_p.1, hop_p.2] at hm' ⊢
-                      have h1 : bytesToU64At opsBytes (16 * oi) = ops[oi].1 := by
-                        simp [ops, decodeOpPairs]
-                      have h2 : bytesToU64At opsBytes (16 * oi + 8) = ops[oi].2 := by
-                        simp [ops, decodeOpPairs]
-                      rw [h1, h2] at hm' ⊢
-                      have hoi1 : (BitVec.ofNat 64 oi + 1 : BitVec 64) =
-                          BitVec.ofNat 64 (oi + 1) := by
-                        apply BitVec.eq_of_toNat_eq
-                        rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-                          show (1 : BitVec 64).toNat = 1 from rfl,
-                          Nat.mod_eq_of_lt (by omega : oi < 2 ^ 64),
-                          Nat.mod_eq_of_lt (by omega : oi + 1 < 2 ^ 64)]
-                      have hpf : (execPrefix ops (oi + 1)).1 =
-                          (execPrefix ops oi).1 * 1315423911 ^^^
-                            ((bheapExecStep (execPrefix ops oi).2 64 ops[oi].1 ops[oi].2).2 +
-                              BitVec.ofNat 64 oi * 17 + 1) := by
-                        simp only [execPrefix, hoi_lt, ↓reduceDIte]; rfl
+                        (opWords[(BitVec.ofNat 64 oi <<< 1 * 8#64).toNat / 8]'h0)
+                        (opWords[((BitVec.ofNat 64 oi <<< 1 + 1#64) * 8#64).toNat / 8]'h1)).2, ())
+                        m'
+                      rw [hc_eq, ha_eq] at hm' ⊢
+                      have hsucc := execPrefixGen_succ_of_lt []
+                        (fun xs c a => bheapExecStep xs 64 c a) ops hoi_lt
                       t_wp_unfold
                       dsimp only [vals, Arg.val]
-                      rw [hoi1, ← hpf]
+                      rw [bv64_succ_of_lt60 hoi_lt hopsLt60]
+                      have hacc : (execPrefix ops (oi + 1)).1 =
+                          (execPrefix ops oi).1 * 1315423911 ^^^
+                            ((bheapExecStep (execPrefix ops oi).2 64 (ops[oi]'hoi_lt).1
+                              (ops[oi]'hoi_lt).2).2 + BitVec.ofNat 64 oi * 17 + 1) := by
+                        dsimp only [execPrefix, execAccStep] at hsucc ⊢
+                        rw [hsucc]; rfl
+                      rw [← hacc]
                       refine ih (oi + 1) m' (by omega) ⟨by omega, t', ?_⟩
-                      dsimp only [execPrefix]; simp only [hoi_lt, ↓reduceDIte]
+                      rw [hsucc]
                       exact sep_cast hm' (by dsimp only [Rbase]; ac_rfl))
                · tactic =>
-                   rename_i hc _ _; change ¬ oi % 2 ^ 64 < (opsLen >>> 4).toNat at hc
-                   rw [hnops_bv, Nat.mod_eq_of_lt (by omega)] at hc; exact absurd hoi_lt hc)
+                   rename_i hc _ _
+                   exact False.elim (exec_loop_active_contra hnops_bv hoi_lt hopsLt60 hc))
 
 theorem c0_bheap_fi6_wp (Γ : Env) (hExec : Γ.Has "c0_bheap_exec" c0BHeapExecSpec) :
     ∀ (xs : Tup Val c0_bheap_fi6.as) (m : Mem 64)
       (Q : Post c0_bheap_fi6.rs) (X : XPost),
     c0BHeapFi6Spec xs m Q X → Func.wp Γ c0_bheap_fi6.body xs m Q X := by
   dsimp only [c0_bheap_fi6]
-  rintro ⟨p1, l1, p2, l2, po, outlen, ⟨⟩⟩ m Q X hSpec
-  dsimp only [c0BHeapFi6Spec] at hSpec
-  rcases hSpec with ⟨h560, hl2, h16, houtLt, opsBytes, workRem, outTail, R,
-    hl1, hopsLt, hwRem, hoTail, hm, hQ⟩
+  rintro ⟨p1, l1, p2, l2, po, outlen, ⟨⟩⟩ m Q X
+    ⟨h560, hl2, h16, _, opsBytes, workRem, outTail, R, hl1, hopsLt, hwRem, _, hm, hQ⟩
   unfold Func.wp c0_bheap_fi6_body
   sym =>
     fsteps_nogrp
     ftactic =>
-      apply wp_call_of_spec; apply hExec; dsimp only [vals, Arg.val, c0BHeapExecSpec]
-      have hm_exec : (byteArr p1 opsBytes ⋆ region p2 16 ⋆ region (p2 + 16#64) workRem ⋆
-          (region po 16 ⋆ region (po + 16#64) outTail ⋆ R)) m := by framecalc
-      clear hm
+      apply wp_call_of_spec; apply hExec; dsimp only [vals, Arg.val, c0BHeapExecSpec,
+        c0ContainerExecSpec]
       refine ⟨h560, hl2, opsBytes, workRem, region po 16 ⋆ region (po + 16#64) outTail ⋆ R,
-        hl1, hopsLt, hwRem, hm_exec, fun m1 hm1 => ?_⟩
-      let res := execBHeapModel opsBytes
-      have h2b := array64_two_eq_byteArr_gen (enc := u64ToLeBytes) (fun _ => rfl)
-      have hm1' : (region po 16 ⋆ (array (t := i64) p2 [res.1, res.2] ⋆
-          byteArr p1 opsBytes ⋆ region (p2 + 16#64) workRem ⋆
-          region (po + 16#64) outTail ⋆ R)) m1 := by
-        rw [← h2b p2 res.1 res.2] at hm1; framecalc
+        hl1, hopsLt, hwRem, sep_cast hm (by ac_rfl), fun m1 hm1 => ?_⟩
+      clear hm
+      obtain ⟨_ow0, _ow1, _Rf, hm_go, hOut⟩ :=
+        fi6_copy_carve (res := execBHeapModel opsBytes) hm1
       clear hm1
-      obtain ⟨f_out, f_r, hu_o, hd_o, hf_o, hf_r⟩ := sep_iff.mp hm1'; clear hm1'
-      obtain ⟨outInit, houtInitLen, houtInitArr⟩ := region_to_word8Array 2 (by decide) hf_o
-      rw [← array64_eq_word8Array, array64_eq_array] at houtInitArr
-      rcases outInit with _ | ⟨ow0, _ | ⟨ow1, _ | _⟩⟩ <;> try (simp at houtInitLen; done)
-      have hm_go : (array (t := i64) p2 [res.1, res.2] ⋆ array (t := i64) po [ow0, ow1] ⋆
-          byteArr p1 opsBytes ⋆ region (p2 + 16#64) workRem ⋆
-          region (po + 16#64) outTail ⋆ R) m1 := by
-        have hm_tmp := sep_iff.mpr ⟨_, f_r, hu_o, hd_o, houtInitArr, hf_r⟩; framecalc
       sym =>
         fsteps
         all_goals ftactic =>
-          first | (exfalso; omega) |
-          (rename_i m' hm_fin
-           have hm_out : (byteArr p1 opsBytes ⋆
-               byteArr p2 (u64ToLeBytes res.1 ++ u64ToLeBytes res.2) ⋆
-               region (p2 + 16#64) workRem ⋆
-               byteArr po (u64ToLeBytes res.1 ++ u64ToLeBytes res.2) ⋆
-               region (po + 16#64) outTail ⋆ R) m' := by
-             have hm_f : (array (t := i64) p2 [res.1, res.2] ⋆ array (t := i64) po [res.1, res.2] ⋆
-                 byteArr p1 opsBytes ⋆ region (p2 + 16#64) workRem ⋆
-                 region (po + 16#64) outTail ⋆ R) m' := by framecalc
-             rw [h2b p2 res.1 res.2, h2b po res.1 res.2] at hm_f
-             clear hm_fin; framecalc
-           clear hm_fin; dsimp only [res, execBHeapModel] at hQ hm_out ⊢; exact hm_out)
+          first
+          | (exfalso; omega)
+          | (rename_i m' hm_fin; clear hm_go; exact hOut m' (sep_cast hm_fin (by ac_rfl)))
 
 /-! ## 4. BinaryHeap Certificates, `NativeProc`, `Spec6At`, & Combined 38-Fn P2 Bundle -/
 
-public section
-
 /-- Segment certificate for `c0BinaryHeap_fns` (`12` functions). -/
-theorem c0BinaryHeapSegCert : SegCert [] c0BinaryHeap_fns Spec.BinaryHeap.specs := by
+public theorem c0BinaryHeapSegCert : SegCert [] c0BinaryHeap_fns Spec.BinaryHeap.specs := by
   intro Γ _ hSat
-  simp only [TableImpl, c0BinaryHeap_fns, Spec.BinaryHeap.specs]
+  dsimp only [TableImpl, c0BinaryHeap_fns, Spec.BinaryHeap.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, c0_bheap_init_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, c0_bheap_clear_wp Γ⟩
@@ -1574,88 +1354,42 @@ theorem c0BinaryHeapSegCert : SegCert [] c0BinaryHeap_fns Spec.BinaryHeap.specs 
   · exact ⟨⟨rfl, rfl, rfl⟩, c0_bheap_fi6_wp Γ (has_c0_bheap_exec hSat)⟩
 
 /-- Canonical `ModuleOk` for `c0BinaryHeapMod`. -/
-theorem c0BinaryHeapMod_moduleOk :
-    ModuleOk (Env.ofTable Spec.BinaryHeap.specs) c0BinaryHeapMod := by
-  have hWf : AllFns Fn.Wf c0BinaryHeapMod.fns := by
-    repeat
-      first
-      | refine ⟨c0BinaryHeapMod_fns_wf _ (by simp [c0BinaryHeapMod, c0BinaryHeap_fns]), ?_⟩
-      | exact trivial
-  exact ModuleOk.ofCanonical c0BinaryHeapMod_checkAcyclic hWf rfl
+public theorem c0BinaryHeapMod_moduleOk :
+    ModuleOk (Env.ofTable Spec.BinaryHeap.specs) c0BinaryHeapMod :=
+  ModuleOk.ofCanonical c0BinaryHeapMod_checkAcyclic
+    (allFns_wf_of_forall c0BinaryHeapMod_fns_wf) rfl
     (fun Γ hSat => c0BinaryHeapSegCert Γ (fun _ h => nomatch h) hSat)
 
 /-- Verified `QbeUnit` for `C0BinHeap`. -/
-@[expose] def c0BinaryHeapUnit : Native.QbeUnit where
+@[expose] public def c0BinaryHeapUnit : Native.QbeUnit where
   mod := c0BinaryHeapMod
   env := Env.ofTable Spec.BinaryHeap.specs
   modOk := c0BinaryHeapMod_moduleOk
 
 /-- Canonical native ABI for `c0_bheap_exec` (`1` read-only ops input, `560` B scratch). -/
-@[expose] def c0BHeapExecAbi : Native.NativeAbi :=
+@[expose] public def c0BHeapExecAbi : Native.NativeAbi :=
   Native.NativeAbi.ofArgs #[.ptr 0, .len 0, .scratchPtr 0, .scratchLen 0] #[560] #[(0, 16)]
 
 /-- Decidable native domain guard for `c0_bheap_exec`. -/
-@[expose] def c0BHeapExecDom : Native.NativeDom :=
+@[expose] public def c0BHeapExecDom : Native.NativeDom :=
   fun ins => decide (ins.size = 1) &&
     Native.nativeArenaDom c0BHeapExecAbi Native.maxNativeArenaBytes ins
 
 /-- Native postcondition for `c0_bheap_exec`. -/
-@[expose] def c0BHeapExecPost : Native.NativePost :=
+@[expose] public def c0BHeapExecPost : Native.NativePost :=
   fun ins obs =>
     let res := execBHeapModel (ins.getD 0 [])
     obs.rc = res.1 ∧ obs.outs = #[u64ToLeBytes res.1 ++ u64ToLeBytes res.2]
 
-theorem bheapExecCallSpec (U : QbeUnit)
+public theorem bheapExecCallSpec (U : QbeUnit)
     (hMem : c0_bheap_exec ∈ U.mod.fns)
     (hSat : U.env.Sat Spec.BinaryHeap.specs) :
-    QbeCallSpec U "c0_bheap_exec" c0BHeapExecAbi c0BHeapExecDom c0BHeapExecPost := by
-  refine QbeCallSpec.ofIn ⟨⟨c0_bheap_exec, hMem, rfl⟩, rfl, ?_, ?_⟩
-  · intro ins hdom
-    simp only [c0BHeapExecDom, Bool.and_eq_true] at hdom; exact hdom.2
-  · intro ins hdom inBufs scrBufs hin hscr hnwIn hnwScr m hm
-    simp only [c0BHeapExecDom, Bool.and_eq_true, decide_eq_true_eq] at hdom
-    rcases hin with ⟨hinLen, hinGet⟩; rcases hscr with ⟨hscrLen, hscrGet⟩
-    have hlen1 : inBufs.length = 1 := hinLen.trans hdom.1
-    have hlenS : scrBufs.length = 1 := by
-      simpa [c0BHeapExecAbi, Native.NativeAbi.ofArgs] using hscrLen
-    rcases inBufs with _ | ⟨⟨pOps, bOps⟩, _ | _⟩ <;> simp at hlen1
-    rcases scrBufs with _ | ⟨⟨pWork, bWork⟩, _ | _⟩ <;> simp at hlenS
-    have hbOps : bOps = ins[0] := hinGet 0 (by omega)
-    have hOpsD : ins.getD 0 [] = bOps := by simp [Array.getD, hdom.1, hbOps]
-    have hbWork : bWork = List.replicate 560 0 := hscrGet 0 (by decide)
-    have hWorkNw : pWork.toNat + bWork.length < 2 ^ 64 := hnwScr (pWork, bWork) (by simp)
-    have hOpsNw : pOps.toNat + bOps.length < 2 ^ 64 := hnwIn (pOps, bOps) (by simp)
-    simp only [Native.arenaMem, sep_emp, Native.nativeArgs, Native.evalNativeArg,
-      c0BHeapExecAbi, Native.NativeAbi.ofArgs, List.getD, List.getElem?_cons_zero,
-      Option.getD_some] at hm ⊢
-    have hm1 : (byteArr pOps bOps ⋆ region pWork 16 ⋆ region (pWork + 16#64) 544 ⋆ emp) m := by
-      have h1 : (bytes pOps bOps ⋆ region pWork 560) m :=
-        sep_mono_r (fun _ hb => ⟨bWork, by rw [hbWork, List.length_replicate], hb.symm⟩) hm
-      rw [← byteArr_eq_bytes pOps bOps (by omega),
-        region_split_eq (a := pWork) (n1 := 16) (n2 := 544) (n := 560) rfl (by decide)] at h1
-      framecalc
-    refine has_c0_bheap_exec hSat _ m _ _ ?_
-    have hlen_fit : bOps.length < 2 ^ 64 := by omega
-    have hlen_bv : bOps.length = (BitVec.ofNat 64 bOps.length).toNat := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlen_fit]
-    have hlen_w : (BitVec.ofNat 64 bWork.length).toNat = 560 := by
-      rw [hbWork, List.length_replicate]; decide
-    refine ⟨by rw [hlen_w]; decide, by rw [hlen_w]; decide, bOps, 544, emp,
-      hlen_bv, hlen_fit, by rw [hlen_w], hm1, fun (m' : Mem 64) hm' => ?_⟩
-    let res := execBHeapModel bOps
-    have hm'_f : (byteArr pWork (u64ToLeBytes res.1 ++ u64ToLeBytes res.2) ⋆
-        (byteArr pOps bOps ⋆ region (pWork + 16#64) 544 ⋆ emp)) m' := by
-      dsimp only [res, execBHeapModel]; framecalc
-    have hlen16 : (u64ToLeBytes res.1 ++ u64ToLeBytes res.2).length < 2 ^ 64 := by
-      simp [u64ToLeBytes]
-    have hload : m'.loadBytes pWork 16 = some (u64ToLeBytes res.1 ++ u64ToLeBytes res.2) :=
-      loadBytes_of_byteArr_sep hlen16 hm'_f
-    refine ⟨#[u64ToLeBytes res.1 ++ u64ToLeBytes res.2],
-      Native.ArenaReadsOuts.singleton (j := 0) (len := 16) (by simpa using hload), ?_⟩
-    simp only [c0BHeapExecPost, hOpsD]; exact ⟨rfl, rfl⟩
+    QbeCallSpec U "c0_bheap_exec" c0BHeapExecAbi c0BHeapExecDom c0BHeapExecPost :=
+  containerExecCallSpec 560 (by decide) (by decide) execBHeapModel U c0_bheap_exec hMem
+    rfl rfl rfl (fun _ => rfl) (fun _ _ => Iff.rfl) (has_c0_bheap_exec hSat)
 
 /-- Verified `NativeProc` for `c0_bheap_exec`. -/
-@[expose] def c0BHeapExecProc : Native.NativeProc where
+@[expose] public def c0BHeapExecProc : Native.NativeProc where
   unit := c0BinaryHeapUnit
   fn := "c0_bheap_exec"
   abi := c0BHeapExecAbi
@@ -1681,37 +1415,13 @@ theorem bheapExecCallSpec (U : QbeUnit)
 private theorem bheapFi6Spec6_of
     {mod : LeanQbe.T.Module} {env : Env}
     (hExecMod : (Env.ofModule mod env).Has "c0_bheap_exec" c0BHeapExecSpec) :
-    FastInterp.Spec6At env mod c0_bheap_fi6 c0BHeapFi6Pre c0BHeapFi6Post := by
-  refine FastInterp.Spec6At.mk ⟨rfl, rfl⟩ fun bs1 bs2 n hPre hfit => ?_
-  rcases hPre with ⟨h560, h16⟩
-  have hm1 := fi6_spec6_mem_split bs1 bs2 n (by omega) h16 hfit
-  refine c0_bheap_fi6_wp (Env.ofModule mod env) hExecMod
-    _ ((bs1 ++ bs2 ++ List.replicate n 0).At 0#64) _ _ ?_
-  have htoNat (k : Nat) (hk : k < 2 ^ 64) : (BitVec.ofNat 64 k).toNat = k := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk]
-  refine ⟨by rw [htoNat _ (by omega)]; exact h560, by rw [htoNat _ (by omega)]; omega,
-    by rw [htoNat _ (by omega)]; exact h16, by rw [htoNat _ (by omega)]; omega,
-    bs1, bs2.length - 16, n - 16, emp, (htoNat _ (by omega)).symm, by omega,
-    by rw [htoNat _ (by omega)], by rw [htoNat _ (by omega)], hm1, ?_⟩
-  intro (m' : Mem 64) hm'
-  let res := execBHeapModel bs1
-  have hm'_f : (byteArr (FastInterp.po bs1.length bs2.length)
-        (u64ToLeBytes res.1 ++ u64ToLeBytes res.2) ⋆
-      (byteArr FastInterp.p1 bs1 ⋆
-       byteArr (FastInterp.p2 bs1.length) (u64ToLeBytes res.1 ++ u64ToLeBytes res.2) ⋆
-       region (FastInterp.p2 bs1.length + 16#64) (bs2.length - 16) ⋆
-       region (FastInterp.po bs1.length bs2.length + 16#64) (n - 16) ⋆ emp)) m' := by
-    dsimp only [res, execBHeapModel]; framecalc
-  have hlen16 : (u64ToLeBytes res.1 ++ u64ToLeBytes res.2).length < 2 ^ 64 := by
-    simp [u64ToLeBytes]
-  have hload : Mem.loadBytes m' (FastInterp.po bs1.length bs2.length) 16 =
-      some (u64ToLeBytes res.1 ++ u64ToLeBytes res.2) :=
-    loadBytes_of_byteArr_sep hlen16 hm'_f
-  dsimp only [c0BHeapFi6Post, res, execBHeapModel]
-  exact ⟨rfl, hload⟩
+    FastInterp.Spec6At env mod c0_bheap_fi6 c0BHeapFi6Pre c0BHeapFi6Post :=
+  containerFi6Spec6_of 560 (by decide) execBHeapModel c0_bheap_fi6 rfl rfl
+    c0BHeapFi6Pre (fun _ _ _ h => h) c0BHeapFi6Post (fun _ _ _ _ _ h => h)
+    (c0_bheap_fi6_wp _ hExecMod)
 
 /-- Verified fuel-free `Spec6At` contract for `c0_bheap_fi6`. -/
-theorem c0BHeapFi6Spec6 :
+public theorem c0BHeapFi6Spec6 :
     FastInterp.Spec6At (Env.ofTable Spec.BinaryHeap.specs) c0BinaryHeapMod c0_bheap_fi6
       c0BHeapFi6Pre c0BHeapFi6Post := by
   have hNodup : (Spec.BinaryHeap.specs.map SpecEntry.name).Nodup :=
@@ -1732,7 +1442,7 @@ public abbrev c0ContainersP2Specs : List SpecEntry :=
 public abbrev c0ContainersP2Env : Env :=
   Env.ofTable c0ContainersP2Specs
 
-theorem c0ContainersP2Specs_sigs :
+public theorem c0ContainersP2Specs_sigs :
     c0ContainersP2Specs.map SpecEntry.sig = c0ContainersP2Mod.fns.map Fn.sig := by
   simp only [c0ContainersP2Specs, c0ContainersP2Mod, List.map_append]
   have hb := Spec.BitSet.specs_sigs
@@ -1742,14 +1452,8 @@ theorem c0ContainersP2Specs_sigs :
     Module.sigs, List.map_nil, List.append_nil] at hb hr hh
   rw [hb, hr, hh]
 
-private theorem allFns_wf_of_forall : ∀ {fs : List Fn}, (∀ f ∈ fs, f.Wf) → AllFns Fn.Wf fs
-  | [], _ => trivial
-  | f :: fs, h =>
-    ⟨h f List.mem_cons_self,
-      allFns_wf_of_forall (fs := fs) fun g hg => h g (List.mem_cons_of_mem _ hg)⟩
-
 /-- Closed segment certificate covering all `38` P2 container functions. -/
-theorem c0ContainersP2Cert : SegCert [] c0ContainersP2Mod.fns c0ContainersP2Specs := by
+public theorem c0ContainersP2Cert : SegCert [] c0ContainersP2Mod.fns c0ContainersP2Specs := by
   intro Γ _ hOwn
   have hB : Γ.Sat Spec.BitSet.specs := hOwn.left.left
   have hR : Γ.Sat Spec.RingBuf.specs := hOwn.left.right
@@ -1774,14 +1478,14 @@ theorem c0ContainersP2Cert : SegCert [] c0ContainersP2Mod.fns c0ContainersP2Spec
     (c0BinaryHeapSegCert Γ (fun _ h => nomatch h) hH)
 
 /-- Closed whole-module soundness theorem for `c0ContainersP2Mod` (`38` fns, `≤ std3`). -/
-theorem c0ContainersP2Mod_moduleOk : ModuleOk c0ContainersP2Env c0ContainersP2Mod :=
+public theorem c0ContainersP2Mod_moduleOk : ModuleOk c0ContainersP2Env c0ContainersP2Mod :=
   ModuleOk.ofCanonicalSigs c0ContainersP2Mod_checkAcyclic
     (allFns_wf_of_forall c0ContainersP2Mod_fns_wf) c0ContainersP2Specs_sigs
     fun Γ hOwn => c0ContainersP2Cert Γ (Env.Sat.nil Γ) hOwn
 
 /-- Verified `QbeUnit` bundling all `38` P2 container functions (`BitSet` + `RingBuf` +
 `BinHeap`). -/
-@[expose] def c0ContainersP2Unit : Native.QbeUnit where
+@[expose] public def c0ContainersP2Unit : Native.QbeUnit where
   mod := c0ContainersP2Mod
   env := c0ContainersP2Env
   modOk := c0ContainersP2Mod_moduleOk
@@ -1791,7 +1495,7 @@ private theorem c0ContainersP2Env_sat : c0ContainersP2Env.Sat c0ContainersP2Spec
     (fun _ h => h)
 
 /-- Combined-unit `QbeCallSpec` for `c0_bheap_exec` inside `c0ContainersP2Unit`. -/
-theorem c0BHeap_p2_callSpec :
+public theorem c0BHeap_p2_callSpec :
     QbeCallSpec c0ContainersP2Unit "c0_bheap_exec"
       c0BHeapExecAbi c0BHeapExecDom c0BHeapExecPost :=
   bheapExecCallSpec c0ContainersP2Unit
@@ -1799,12 +1503,10 @@ theorem c0BHeap_p2_callSpec :
     c0ContainersP2Env_sat.right
 
 /-- Combined-unit `Spec6At` for `c0_bheap_fi6` on `c0ContainersP2Mod`. -/
-theorem c0BHeapP2Fi6Spec6 :
+public theorem c0BHeapP2Fi6Spec6 :
     FastInterp.Spec6At c0ContainersP2Env c0ContainersP2Mod c0_bheap_fi6
       c0BHeapFi6Pre c0BHeapFi6Post :=
   bheapFi6Spec6_of fun xs mx Qx Xx hsp =>
     ⟨by decide, Spec.BinaryHeap.has_c0_bheap_exec c0ContainersP2Env_sat.right xs mx Qx Xx hsp⟩
-
-end
 
 end LeanQbe.T.Std.Containers.Proofs.BinaryHeap

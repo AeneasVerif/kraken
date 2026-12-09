@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Std.Containers.Src.BitSet
 public import LeanQbe.T.Std.Containers.Spec.BitSet
+import LeanQbe.T.Std.Containers.Proofs.ExecKit
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 import LeanQbe.T.Logic.FrameCalc.Std.Region
@@ -38,19 +39,11 @@ open LeanQbe.T.FC
 open LeanQbe.T.FC.RegionBytes
 open LeanQbe.T.FC.Index64
 open LeanQbe.T.Std.Containers.Src.BitSet
+open LeanQbe.T.Std.Containers.Spec.ExecCommon
 open LeanQbe.T.Std.Containers.Spec.BitSet
+open LeanQbe.T.Std.Containers.Proofs.ExecKit
 
 /-! ## 1. SWAR Popcount, CTZ, Bitwise & List Update Bridges -/
-
-private theorem list_range_succ_shift (n : Nat) :
-    List.range (n + 1) = 0 :: (List.range n).map (· + 1) := by
-  induction n with
-  | zero => simp
-  | succ n ih =>
-    have hL : List.range (n + 2) = 0 :: ((List.range n).map (· + 1) ++ [n + 1]) := by
-      rw [List.range_succ (n := n + 1), ih]; rfl
-    rw [hL, ← List.map_singleton (f := (· + 1)) (a := n), ← List.map_append,
-      ← List.range_succ (n := n)]
 
 private theorem popcntAux_toNat_eq_countP :
     ∀ (k : Nat) (x : UInt64), k ≤ 64 →
@@ -327,9 +320,7 @@ private theorem wordsMatch_zipBitwise {nbits : Nat} {dBs sBs : List Bool}
 
 /-! ## 2. `BitSet.At` Frame Helpers & Function WP Proofs (`c0_swar_popcnt64`..`c0_bitset_inter`) -/
 
-public section
-
-theorem bitSet_at_elim {pBs pWords : BitVec 64} {bs : List Bool} {R : Mem 64 → Prop}
+public theorem bitSet_at_elim {pBs pWords : BitVec 64} {bs : List Bool} {R : Mem 64 → Prop}
     {m : Mem 64} (hm : (BitSet.At pBs pWords bs ⋆ R) m) :
     bs.length < 2 ^ 58 ∧
     ∃ ws : List (BitVec 64),
@@ -383,11 +374,9 @@ private theorem bitSet_at2_elim {pDst wDst pSrc wSrc : BitVec 64}
   obtain ⟨hs58, sWs, hsMatch, hm2⟩ := bitSet_at_elim h2
   exact ⟨hd58, dWs, hs58, sWs, hdMatch, hsMatch, sep_cast hm2 (by ac_rfl)⟩
 
-theorem bs_u64_mul8_div8 {k : Nat} (hk : k < 2 ^ 61) :
-    (BitVec.ofNat 64 k * 8#64).toNat / 8 = k := by
-  rw [BitVec.toNat_mul, show (8#64 : BitVec 64).toNat = 8 from rfl,
-    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : k < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : k * 8 < 2 ^ 64), Nat.mul_div_cancel _ (by omega)]
+public theorem bs_u64_mul8_div8 {k : Nat} (hk : k < 2 ^ 61) :
+    (BitVec.ofNat 64 k * 8#64).toNat / 8 = k :=
+  u64_ofNat_mul8_div8 hk
 
 private theorem u64_shr6_mul8_div8 (x : BitVec 64) :
     (x >>> 6 * 8#64).toNat / 8 = x.toNat / 64 := by
@@ -404,17 +393,17 @@ private theorem u64_and63_mod64 (x : BitVec 64) :
       Nat.and_two_pow_sub_one_eq_mod]
   rw [h1, Nat.mod_eq_of_lt (Nat.mod_lt _ (by omega))]
 
-theorem bs_getElem_eq_bang {α : Type _} [Inhabited α] (xs : List α)
+public theorem bs_getElem_eq_bang {α : Type _} [Inhabited α] (xs : List α)
     {i j : Nat} (hi : i < xs.length) (heq : i = j) :
-    xs[i]'hi = xs[j]! := by
-  subst heq; exact (getElem!_pos xs i hi).symm
+    xs[i]'hi = xs[j]! :=
+  list_getElem_eq_getElem! xs hi heq
 
 private theorem u64_and63_lit_mod64 (x : BitVec 64) :
     (x &&& 63#64).toNat % 64 = x.toNat % 64 :=
   u64_and63_mod64 x
 
 /-- WP proof for `c0_swar_popcnt64`. -/
-theorem c0_swar_popcnt64_wp (Γ : Env) :
+public theorem c0_swar_popcnt64_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_swar_popcnt64.as) (m : Mem 64)
       (Q : Post c0_swar_popcnt64.rs) (X : XPost),
     c0SwarPopcnt64Spec xs m Q X → Func.wp Γ c0_swar_popcnt64.body xs m Q X := by
@@ -436,7 +425,7 @@ theorem c0_swar_popcnt64_wp (Γ : Env) :
       exact hQ
 
 /-- WP proof for `c0_bitset_clear`. -/
-theorem c0_bitset_clear_wp (Γ : Env) :
+public theorem c0_bitset_clear_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_bitset_clear.as) (m : Mem 64)
       (Q : Post c0_bitset_clear.rs) (X : XPost),
     c0BitSetClearSpec xs m Q X → Func.wp Γ c0_bitset_clear.body xs m Q X := by
@@ -502,7 +491,7 @@ theorem c0_bitset_clear_wp (Γ : Env) :
                 exact sep_cast hm_out (by ac_rfl)
 
 /-- WP proof for `c0_bitset_init`. -/
-theorem c0_bitset_init_wp (Γ : Env) (hClear : Γ.Has "c0_bitset_clear" c0BitSetClearSpec) :
+public theorem c0_bitset_init_wp (Γ : Env) (hClear : Γ.Has "c0_bitset_clear" c0BitSetClearSpec) :
     ∀ (xs : Tup Val c0_bitset_init.as) (m : Mem 64)
       (Q : Post c0_bitset_init.rs) (X : XPost),
     c0BitSetInitSpec xs m Q X → Func.wp Γ c0_bitset_init.body xs m Q X := by
@@ -554,7 +543,7 @@ theorem c0_bitset_init_wp (Γ : Env) (hClear : Γ.Has "c0_bitset_clear" c0BitSet
               exact ⟨by simpa using hnw, rfl⟩
 
 /-- WP proof for `c0_bitset_test`. -/
-theorem c0_bitset_test_wp (Γ : Env) :
+public theorem c0_bitset_test_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_bitset_test.as) (m : Mem 64)
       (Q : Post c0_bitset_test.rs) (X : XPost),
     c0BitSetTestSpec xs m Q X → Func.wp Γ c0_bitset_test.body xs m Q X := by
@@ -589,7 +578,7 @@ theorem c0_bitset_test_wp (Γ : Env) :
         simpa using hQ m hm_at
 
 /-- WP proof for `c0_bitset_set`. -/
-theorem c0_bitset_set_wp (Γ : Env) :
+public theorem c0_bitset_set_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_bitset_set.as) (m : Mem 64)
       (Q : Post c0_bitset_set.rs) (X : XPost),
     c0BitSetSetSpec xs m Q X → Func.wp Γ c0_bitset_set.body xs m Q X := by
@@ -634,7 +623,7 @@ theorem c0_bitset_set_wp (Γ : Env) :
         simpa using hQ m hm_at
 
 /-- WP proof for `c0_bitset_clr`. -/
-theorem c0_bitset_clr_wp (Γ : Env) :
+public theorem c0_bitset_clr_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_bitset_clr.as) (m : Mem 64)
       (Q : Post c0_bitset_clr.rs) (X : XPost),
     c0BitSetClrSpec xs m Q X → Func.wp Γ c0_bitset_clr.body xs m Q X := by
@@ -679,7 +668,8 @@ theorem c0_bitset_clr_wp (Γ : Env) :
         simpa using hQ m hm_at
 
 /-- WP proof for `c0_bitset_count`. -/
-theorem c0_bitset_count_wp (Γ : Env) (hPopcnt : Γ.Has "c0_swar_popcnt64" c0SwarPopcnt64Spec) :
+public theorem c0_bitset_count_wp (Γ : Env)
+    (hPopcnt : Γ.Has "c0_swar_popcnt64" c0SwarPopcnt64Spec) :
     ∀ (xs : Tup Val c0_bitset_count.as) (m : Mem 64)
       (Q : Post c0_bitset_count.rs) (X : XPost),
     c0BitSetCountSpec xs m Q X → Func.wp Γ c0_bitset_count.body xs m Q X := by
@@ -747,7 +737,7 @@ theorem c0_bitset_count_wp (Γ : Env) (hPopcnt : Γ.Has "c0_swar_popcnt64" c0Swa
                   exact ih (i + 1) ml (by omega) (by omega) hml
 
 /-- WP proof for `c0_bitset_next_set`. -/
-theorem c0_bitset_next_set_wp (Γ : Env) :
+public theorem c0_bitset_next_set_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_bitset_next_set.as) (m : Mem 64)
       (Q : Post c0_bitset_next_set.rs) (X : XPost),
     c0BitSetNextSetSpec xs m Q X → Func.wp Γ c0_bitset_next_set.body xs m Q X := by
@@ -937,8 +927,78 @@ theorem c0_bitset_next_set_wp (Γ : Env) :
                         exact ⟨by omega, hnext_inv⟩
                     · tactic => exact hml
 
+private theorem bitSet_zipBitwise_done {pDst wDst pSrc wSrc : BitVec 64}
+    {dBs sBs outBs : List Bool} {dWs sWs : List (BitVec 64)}
+    (f : BitVec 64 → BitVec 64 → BitVec 64) (g : Bool → Bool → Bool)
+    (heqLen : dBs.length = sBs.length)
+    (hd58 : dBs.length < 2 ^ 58) (hs58 : sBs.length < 2 ^ 58)
+    (hdMatch : BitSetWordsMatch dBs.length dBs dWs)
+    (hsMatch : BitSetWordsMatch sBs.length sBs sWs)
+    (houtLen : outBs.length = dBs.length)
+    (houtGet : ∀ k, k < dBs.length → outBs[k]! = g dBs[k]! sBs[k]!)
+    (hdist : ∀ a b k, k < 64 → (f a b).getLsbD k = g (a.getLsbD k) (b.getLsbD k))
+    (hg0 : g false false = false)
+    {R : Mem 64 → Prop} {ml : Mem 64}
+    (hml : (bytes pDst ({ words := wDst, nbits := BitVec.ofNat 64 dBs.length
+                        , nwords := BitVec.ofNat 64 dWs.length } : C0BitSet).toBytes ⋆
+      array (t := i64) wDst
+        (List.zipWith f (dWs.take dWs.length) (sWs.take dWs.length) ++ dWs.drop dWs.length) ⋆
+      bytes pSrc ({ words := wSrc, nbits := BitVec.ofNat 64 sBs.length
+                  , nwords := BitVec.ofNat 64 sWs.length } : C0BitSet).toBytes ⋆
+      array (t := i64) wSrc sWs ⋆ R) ml) :
+    (BitSet.At pDst wDst outBs ⋆ BitSet.At pSrc wSrc sBs ⋆ R) ml := by
+  have hnw_eq : dWs.length = sWs.length := by rw [hdMatch.2.1, hsMatch.2.1, heqLen]
+  have hzipMatch := wordsMatch_zipBitwise f g outBs houtLen houtGet hdist hg0
+    hdMatch (heqLen ▸ hsMatch)
+  have hlenZ : (List.zipWith f dWs sWs).length = dWs.length := by
+    simp [List.length_zipWith, hnw_eq]
+  have htake_s : sWs.take dWs.length = sWs := by rw [hnw_eq]; exact List.take_length
+  have hml1 :
+      (bytes pDst ({ words := wDst, nbits := BitVec.ofNat 64 dBs.length
+                   , nwords := BitVec.ofNat 64 dWs.length } : C0BitSet).toBytes ⋆
+        array (t := i64) wDst (List.zipWith f dWs sWs) ⋆
+        (bytes pSrc ({ words := wSrc, nbits := BitVec.ofNat 64 sBs.length
+                     , nwords := BitVec.ofNat 64 sWs.length } : C0BitSet).toBytes ⋆
+          array (t := i64) wSrc sWs ⋆ R)) ml :=
+    sep_cast (by simpa [List.take_length, htake_s, List.drop_length, List.append_nil] using hml)
+      (by ac_rfl)
+  have hm_d := bitSet_at_intro (bs := outBs) (houtLen ▸ hd58) (houtLen ▸ hzipMatch)
+    (by simpa [houtLen, hlenZ] using hml1)
+  have hm_s1 : (bytes pSrc ({ words := wSrc, nbits := BitVec.ofNat 64 sBs.length
+                            , nwords := BitVec.ofNat 64 sWs.length } : C0BitSet).toBytes ⋆
+      array (t := i64) wSrc sWs ⋆ (BitSet.At pDst wDst outBs ⋆ R)) ml :=
+    sep_cast hm_d (by ac_rfl)
+  exact sep_cast (@bitSet_at_intro pSrc wSrc sBs sWs (BitSet.At pDst wDst outBs ⋆ R) ml
+    hs58 hsMatch hm_s1) (by ac_rfl)
+
+private theorem bitSet_zipBitwise_step_list
+    (f : BitVec 64 → BitVec 64 → BitVec 64)
+    {dWs sWs : List (BitVec 64)} {i : Nat}
+    (hlt : i < dWs.length) (hnw_eq : dWs.length = sWs.length)
+    (hi_idx : (BitVec.ofNat 64 i * 8#64).toNat / 8 = i) :
+    let curWs := List.zipWith f (dWs.take i) (sWs.take i) ++ dWs.drop i
+    ∀ (hcur : (BitVec.ofNat 64 i * 8#64).toNat / 8 < curWs.length)
+      (hs : (BitVec.ofNat 64 i * 8#64).toNat / 8 < sWs.length),
+      curWs.set ((BitVec.ofNat 64 i * 8#64).toNat / 8)
+        (f (curWs[(BitVec.ofNat 64 i * 8#64).toNat / 8]'hcur)
+          (sWs[(BitVec.ofNat 64 i * 8#64).toNat / 8]'hs)) =
+        List.zipWith f (dWs.take (i + 1)) (sWs.take (i + 1)) ++ dWs.drop (i + 1) := by
+  dsimp only
+  intro hcur hs
+  let curWs := List.zipWith f (dWs.take i) (sWs.take i) ++ dWs.drop i
+  have hcurLen : curWs.length = dWs.length := by
+    dsimp [curWs]; simp [List.length_take, hnw_eq]; omega
+  have hcur_i : curWs[i]'(by omega) = dWs[i]'hlt := by
+    dsimp [curWs]
+    rw [List.getElem_append_right (by simp [List.length_take, hnw_eq]; omega)]
+    simp [List.length_take, Nat.min_eq_left (by omega : i ≤ dWs.length),
+      Nat.min_eq_left (by omega : i ≤ sWs.length)]
+  rw [bs_getElem_eq_bang curWs hcur hi_idx, bs_getElem_eq_bang sWs hs hi_idx,
+    getElem!_pos curWs i (by omega), getElem!_pos sWs i (hnw_eq ▸ hlt), hcur_i, hi_idx]
+  exact zipWith_take_drop_set f dWs sWs hlt hnw_eq
+
 /-- WP proof for `c0_bitset_union`. -/
-theorem c0_bitset_union_wp (Γ : Env) :
+public theorem c0_bitset_union_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_bitset_union.as) (m : Mem 64)
       (Q : Post c0_bitset_union.rs) (X : XPost),
     c0BitSetUnionSpec xs m Q X → Func.wp Γ c0_bitset_union.body xs m Q X := by
@@ -976,10 +1036,7 @@ theorem c0_bitset_union_wp (Γ : Env) :
           sym =>
             fsteps_nogrp
             · tactic => exact Nat.zero_le _
-            · tactic =>
-                have hml0 : (bytes pDst hdrD ⋆ array (t := i64) wDst dWs ⋆ bytes pSrc hdrS ⋆
-                    array (t := i64) wSrc sWs ⋆ R) m := hm
-                simpa using hml0
+            · tactic => simpa using hm
         · intro J i ml hi hml ih
           by_cases hdone : dWs.length ≤ i
           · have heq : i = dWs.length := by omega
@@ -988,32 +1045,9 @@ theorem c0_bitset_union_wp (Γ : Env) :
             sym =>
               fsteps_nogrp
               ftactic =>
-                have hzipMatch := wordsMatch_zipBitwise (· ||| ·) (· || ·) (bsUnion dBs sBs)
-                  (bsUnion_length heqLen) (fun k hk => bsUnion_getElem heqLen hk)
-                  (fun a b _ _ => BitVec.getLsbD_or) rfl hdMatch (heqLen ▸ hsMatch)
-                have hlenZ : (List.zipWith (· ||| ·) dWs sWs).length = dWs.length := by
-                  simp [List.length_zipWith, hnw_eq]
-                have htake_d : dWs.take dWs.length = dWs := List.take_length
-                have htake_s : sWs.take dWs.length = sWs := by rw [hnw_eq]; exact List.take_length
-                have hml1 :
-                    (bytes pDst hdrD ⋆ array (t := i64) wDst (List.zipWith (· ||| ·) dWs sWs) ⋆
-                      bytes pSrc hdrS ⋆ array (t := i64) wSrc sWs ⋆ R) ml := by
-                  simpa [htake_d, htake_s, List.drop_length, List.append_nil] using hml
-                have hml' :
-                    (bytes pDst hdrD ⋆ array (t := i64) wDst (List.zipWith (· ||| ·) dWs sWs) ⋆
-                      (bytes pSrc hdrS ⋆ array (t := i64) wSrc sWs ⋆ R)) ml :=
-                  sep_cast hml1 (by ac_rfl)
-                have hm_d := bitSet_at_intro (bs := bsUnion dBs sBs)
-                  (by simpa [bsUnion_length heqLen] using hd58)
-                  (by rw [bsUnion_length heqLen]; exact hzipMatch)
-                  (by simpa [hdrD, bsUnion_length heqLen, hlenZ] using hml')
-                have hm_s1 : (bytes pSrc hdrS ⋆ array (t := i64) wSrc sWs ⋆
-                    (BitSet.At pDst wDst (bsUnion dBs sBs) ⋆ R)) ml := sep_cast hm_d (by ac_rfl)
-                have hm_s :
-                    (BitSet.At pSrc wSrc sBs ⋆ (BitSet.At pDst wDst (bsUnion dBs sBs) ⋆ R)) ml :=
-                  @bitSet_at_intro pSrc wSrc sBs sWs (BitSet.At pDst wDst (bsUnion dBs sBs) ⋆ R) ml
-                    hs58 hsMatch (by simpa [hdrS] using hm_s1)
-                exact sep_cast hm_s (by ac_rfl)
+                exact bitSet_zipBitwise_done (· ||| ·) (· || ·) heqLen hd58 hs58 hdMatch hsMatch
+                  (bsUnion_length heqLen) (fun _ hk => bsUnion_getElem heqLen hk)
+                  (fun _ _ _ _ => BitVec.getLsbD_or) rfl hml
           · have hlt : i < dWs.length := by omega
             have hi_idx : (BitVec.ofNat 64 i * 8#64).toNat / 8 = i :=
               bs_u64_mul8_div8 (by omega)
@@ -1032,19 +1066,9 @@ theorem c0_bitset_union_wp (Γ : Env) :
                     show (1 : BitVec 64).toNat = 1 from rfl]; omega
               · tactic =>
                   rename_i pk hpk_eq _ hm_out
-                  have hnext := zipWith_take_drop_set (· ||| ·) dWs sWs hlt hnw_eq
-                  have hcur_i : curWs[i] = dWs[i] := by
-                    dsimp [curWs]
-                    rw [List.getElem_append_right (by simp [List.length_take, hnw_eq]; omega)]
-                    simp [List.length_take, Nat.min_eq_left (by omega : i ≤ dWs.length),
-                      Nat.min_eq_left (by omega : i ≤ sWs.length)]
                   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
                     show (1 : BitVec 64).toNat = 1 from rfl]
-                  rw [hpk_eq, bs_getElem_eq_bang curWs _ hi_idx,
-                    bs_getElem_eq_bang sWs _ hi_idx, getElem!_pos curWs i (by omega),
-                    getElem!_pos sWs i (by omega), hcur_i, hi_idx] at hm_out
-                  dsimp [curWs] at hm_out
-                  rw [hnext] at hm_out
+                  rw [hpk_eq, bitSet_zipBitwise_step_list (· ||| ·) hlt hnw_eq hi_idx] at hm_out
                   exact sep_cast hm_out (by ac_rfl)
   · have hne_nat : dBs.length % 2 ^ 64 ≠ sBs.length % 2 ^ 64 := by
       rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
@@ -1056,7 +1080,7 @@ theorem c0_bitset_union_wp (Γ : Env) :
         simpa using hQ m hm_at
 
 /-- WP proof for `c0_bitset_inter`. -/
-theorem c0_bitset_inter_wp (Γ : Env) :
+public theorem c0_bitset_inter_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_bitset_inter.as) (m : Mem 64)
       (Q : Post c0_bitset_inter.rs) (X : XPost),
     c0BitSetInterSpec xs m Q X → Func.wp Γ c0_bitset_inter.body xs m Q X := by
@@ -1094,10 +1118,7 @@ theorem c0_bitset_inter_wp (Γ : Env) :
           sym =>
             fsteps_nogrp
             · tactic => exact Nat.zero_le _
-            · tactic =>
-                have hml0 : (bytes pDst hdrD ⋆ array (t := i64) wDst dWs ⋆ bytes pSrc hdrS ⋆
-                    array (t := i64) wSrc sWs ⋆ R) m := hm
-                simpa using hml0
+            · tactic => simpa using hm
         · intro J i ml hi hml ih
           by_cases hdone : dWs.length ≤ i
           · have heq : i = dWs.length := by omega
@@ -1106,32 +1127,9 @@ theorem c0_bitset_inter_wp (Γ : Env) :
             sym =>
               fsteps_nogrp
               ftactic =>
-                have hzipMatch := wordsMatch_zipBitwise (· &&& ·) (· && ·) (bsInter dBs sBs)
-                  (bsInter_length heqLen) (fun k hk => bsInter_getElem heqLen hk)
-                  (fun a b _ _ => BitVec.getLsbD_and) rfl hdMatch (heqLen ▸ hsMatch)
-                have hlenZ : (List.zipWith (· &&& ·) dWs sWs).length = dWs.length := by
-                  simp [List.length_zipWith, hnw_eq]
-                have htake_d : dWs.take dWs.length = dWs := List.take_length
-                have htake_s : sWs.take dWs.length = sWs := by rw [hnw_eq]; exact List.take_length
-                have hml1 :
-                    (bytes pDst hdrD ⋆ array (t := i64) wDst (List.zipWith (· &&& ·) dWs sWs) ⋆
-                      bytes pSrc hdrS ⋆ array (t := i64) wSrc sWs ⋆ R) ml := by
-                  simpa [htake_d, htake_s, List.drop_length, List.append_nil] using hml
-                have hml' :
-                    (bytes pDst hdrD ⋆ array (t := i64) wDst (List.zipWith (· &&& ·) dWs sWs) ⋆
-                      (bytes pSrc hdrS ⋆ array (t := i64) wSrc sWs ⋆ R)) ml :=
-                  sep_cast hml1 (by ac_rfl)
-                have hm_d := bitSet_at_intro (bs := bsInter dBs sBs)
-                  (by simpa [bsInter_length heqLen] using hd58)
-                  (by rw [bsInter_length heqLen]; exact hzipMatch)
-                  (by simpa [hdrD, bsInter_length heqLen, hlenZ] using hml')
-                have hm_s1 : (bytes pSrc hdrS ⋆ array (t := i64) wSrc sWs ⋆
-                    (BitSet.At pDst wDst (bsInter dBs sBs) ⋆ R)) ml := sep_cast hm_d (by ac_rfl)
-                have hm_s :
-                    (BitSet.At pSrc wSrc sBs ⋆ (BitSet.At pDst wDst (bsInter dBs sBs) ⋆ R)) ml :=
-                  @bitSet_at_intro pSrc wSrc sBs sWs (BitSet.At pDst wDst (bsInter dBs sBs) ⋆ R) ml
-                    hs58 hsMatch (by simpa [hdrS] using hm_s1)
-                exact sep_cast hm_s (by ac_rfl)
+                exact bitSet_zipBitwise_done (· &&& ·) (· && ·) heqLen hd58 hs58 hdMatch hsMatch
+                  (bsInter_length heqLen) (fun _ hk => bsInter_getElem heqLen hk)
+                  (fun _ _ _ _ => BitVec.getLsbD_and) rfl hml
           · have hlt : i < dWs.length := by omega
             have hi_idx : (BitVec.ofNat 64 i * 8#64).toNat / 8 = i :=
               bs_u64_mul8_div8 (by omega)
@@ -1150,19 +1148,9 @@ theorem c0_bitset_inter_wp (Γ : Env) :
                     show (1 : BitVec 64).toNat = 1 from rfl]; omega
               · tactic =>
                   rename_i pk hpk_eq _ hm_out
-                  have hnext := zipWith_take_drop_set (· &&& ·) dWs sWs hlt hnw_eq
-                  have hcur_i : curWs[i] = dWs[i] := by
-                    dsimp [curWs]
-                    rw [List.getElem_append_right (by simp [List.length_take, hnw_eq]; omega)]
-                    simp [List.length_take, Nat.min_eq_left (by omega : i ≤ dWs.length),
-                      Nat.min_eq_left (by omega : i ≤ sWs.length)]
                   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
                     show (1 : BitVec 64).toNat = 1 from rfl]
-                  rw [hpk_eq, bs_getElem_eq_bang curWs _ hi_idx,
-                    bs_getElem_eq_bang sWs _ hi_idx, getElem!_pos curWs i (by omega),
-                    getElem!_pos sWs i (by omega), hcur_i, hi_idx] at hm_out
-                  dsimp [curWs] at hm_out
-                  rw [hnext] at hm_out
+                  rw [hpk_eq, bitSet_zipBitwise_step_list (· &&& ·) hlt hnw_eq hi_idx] at hm_out
                   exact sep_cast hm_out (by ac_rfl)
   · have hne_nat : dBs.length % 2 ^ 64 ≠ sBs.length % 2 ^ 64 := by
       rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
@@ -1172,7 +1160,5 @@ theorem c0_bitset_inter_wp (Γ : Env) :
       ftactic =>
         simp only [mt beq_iff_eq.mp heqLen] at hQ
         simpa using hQ m hm_at
-
-end
 
 end LeanQbe.T.Std.Containers.Proofs.BitSet

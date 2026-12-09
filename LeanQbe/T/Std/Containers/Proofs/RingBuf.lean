@@ -8,6 +8,7 @@ public import LeanQbe.T.Std.Containers.Src.RingBuf
 public import LeanQbe.T.Std.Containers.Spec.RingBuf
 public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.FastInterp.Entry
+import LeanQbe.T.Std.Containers.Proofs.ExecKit
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 import LeanQbe.T.Logic.FrameCalc.Std.Array
@@ -40,192 +41,88 @@ open LeanQbe.T.FC.RegionBytes
 open LeanQbe.T.FC.Index64
 open LeanQbe.T.Native
 open LeanQbe.T.Std.Containers.Src.RingBuf
+open LeanQbe.T.Std.Containers.Spec.ExecCommon
 open LeanQbe.T.Std.Containers.Spec.RingBuf
 
-public section
+/-! ## 1. Re-Exported Shared Byte, Opcode-Array, `loadBytes`, & `Spec6At` Layout Helpers -/
 
-/-! ## 1. Shared Byte, Opcode-Array, `loadBytes`, & `Spec6At` Layout Helpers -/
+public theorem u64_ofNat_mul8_div8 {k : Nat} (hk : k < 2 ^ 61) :
+    (BitVec.ofNat 64 k * 8#64).toNat / 8 = k :=
+  ExecKit.u64_ofNat_mul8_div8 hk
 
-theorem u64_ofNat_mul8_div8 {k : Nat} (hk : k < 2 ^ 61) :
-    (BitVec.ofNat 64 k * 8#64).toNat / 8 = k := by
-  rw [BitVec.toNat_mul, show (8#64 : BitVec 64).toNat = 8 from rfl,
-    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : k < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : k * 8 < 2 ^ 64), Nat.mul_div_cancel _ (by omega)]
-
-theorem list_getElem_eq_getElem! {α : Type _} [Inhabited α] (xs : List α)
+public theorem list_getElem_eq_getElem! {α : Type _} [Inhabited α] (xs : List α)
     {i j : Nat} (hi : i < xs.length) (heq : i = j) :
-    xs[i]'hi = xs[j]! := by
-  subst heq; exact (getElem!_pos xs i hi).symm
+    xs[i]'hi = xs[j]! :=
+  ExecKit.list_getElem_eq_getElem! xs hi heq
 
-theorem bv64_mul8_ofNat_eq {k : Nat} (hk : 8 * k < 2 ^ 64) :
-    BitVec.ofNat 64 k * 8#64 = BitVec.ofNat 64 (8 * k) := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_mul, BitVec.toNat_ofNat, show (8#64 : BitVec 64).toNat = 8 from rfl,
-    Nat.mod_eq_of_lt (by omega : k < 2 ^ 64), BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega : k * 8 < 2 ^ 64), Nat.mod_eq_of_lt hk, Nat.mul_comm]
+public theorem bv64_mul8_ofNat_eq {k : Nat} (hk : 8 * k < 2 ^ 64) :
+    BitVec.ofNat 64 k * 8#64 = BitVec.ofNat 64 (8 * k) :=
+  ExecKit.bv64_mul8_ofNat_eq hk
 
-theorem bv64_add_ofNat_eq {a b : Nat} (hab : a + b < 2 ^ 64) :
-    BitVec.ofNat 64 a + BitVec.ofNat 64 b = BitVec.ofNat 64 (a + b) := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega : a < 2 ^ 64), Nat.mod_eq_of_lt (by omega : b < 2 ^ 64),
-    Nat.mod_eq_of_lt hab]
+public theorem bv64_add_ofNat_eq {a b : Nat} (hab : a + b < 2 ^ 64) :
+    BitVec.ofNat 64 a + BitVec.ofNat 64 b = BitVec.ofNat 64 (a + b) :=
+  ExecKit.bv64_add_ofNat_eq hab
 
-theorem bv64_sub_ofNat_eq {a b : Nat} (hle : b ≤ a) (ha : a < 2 ^ 64) :
-    BitVec.ofNat 64 a - BitVec.ofNat 64 b = BitVec.ofNat 64 (a - b) := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
-      rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha,
-        Nat.mod_eq_of_lt (by omega)]; exact hle)),
-    BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt (by omega : b < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : a - b < 2 ^ 64)]
+public theorem bv64_sub_ofNat_eq {a b : Nat} (hle : b ≤ a) (ha : a < 2 ^ 64) :
+    BitVec.ofNat 64 a - BitVec.ofNat 64 b = BitVec.ofNat 64 (a - b) :=
+  ExecKit.bv64_sub_ofNat_eq hle ha
 
-theorem region_to_bytes_frame {a : BitVec 64} {n : Nat} {R : Mem 64 → Prop} {m : Mem 64}
+public theorem region_to_bytes_frame {a : BitVec 64} {n : Nat} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (region a n ⋆ R) m) :
-    ∃ bs : List UInt8, bs.length = n ∧ (bytes a bs ⋆ R) m := by
-  rcases sep_iff.mp hm with ⟨m1, m2, hu, hd, ⟨bs, hbs, rfl⟩, hm2⟩
-  exact ⟨bs, hbs, sep_iff.mpr ⟨_, m2, hu, hd, rfl, hm2⟩⟩
+    ∃ bs : List UInt8, bs.length = n ∧ (bytes a bs ⋆ R) m :=
+  ExecKit.region_to_bytes_frame hm
 
-theorem region_to_array64_frame {a : BitVec 64} (k : Nat) (hk : 8 * k < 2 ^ 64)
+public theorem region_to_array64_frame {a : BitVec 64} (k : Nat) (hk : 8 * k < 2 ^ 64)
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (region a (8 * k) ⋆ R) m) :
-    ∃ xs : List (BitVec 64), xs.length = k ∧ (array (t := i64) a xs ⋆ R) m := by
-  rcases sep_iff.mp hm with ⟨m1, m2, hu, hd, hm1, hm2⟩
-  obtain ⟨xs, hxsLen, hxsArr⟩ := region_to_word8Array k (Nat.le_of_lt hk) hm1
-  rw [← array64_eq_word8Array, array64_eq_array] at hxsArr
-  exact ⟨xs, hxsLen, sep_iff.mpr ⟨m1, m2, hu, hd, hxsArr, hm2⟩⟩
+    ∃ xs : List (BitVec 64), xs.length = k ∧ (array (t := i64) a xs ⋆ R) m :=
+  ExecKit.region_to_array64_frame k hk hm
 
-theorem region8_to_cell64_frame {a : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
+public theorem region8_to_cell64_frame {a : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (region a 8 ⋆ R) m) :
-    ∃ v : BitVec 64, (cell64 a v ⋆ R) m := by
-  obtain ⟨xs, hxsLen, hm1⟩ := region_to_array64_frame 1 (by decide) hm
-  rcases xs with _ | ⟨v, _ | _⟩ <;> try (simp at hxsLen; done)
-  refine ⟨v, ?_⟩
-  rwa [← array64_eq_array, array64_isArray.cons, array64_isArray.nil, sep_emp] at hm1
+    ∃ v : BitVec 64, (cell64 a v ⋆ R) m :=
+  ExecKit.region8_to_cell64_frame hm
 
-theorem array64_split_idx (a : BitVec 64) (xs : List (BitVec 64)) (k : Nat) (hk : k < xs.length) :
+public theorem array64_split_idx (a : BitVec 64) (xs : List (BitVec 64))
+    (k : Nat) (hk : k < xs.length) :
     array64 a xs =
       (cell64 (a + BitVec.ofNat 64 (8 * k)) xs[k] ⋆
         (array64 a (xs.take k) ⋆ array64 (a + BitVec.ofNat 64 (8 * k + 8)) (xs.drop (k + 1)))) :=
-  array64_isArray.split_mul a xs k hk
+  ExecKit.array64_split_idx a xs k hk
 
-theorem array64_set_idx (a : BitVec 64) (xs : List (BitVec 64)) (v : BitVec 64)
+public theorem array64_set_idx (a : BitVec 64) (xs : List (BitVec 64)) (v : BitVec 64)
     (k : Nat) (hk : k < xs.length) :
     array64 a (xs.set k v) =
       (cell64 (a + BitVec.ofNat 64 (8 * k)) v ⋆
         (array64 a (xs.take k) ⋆ array64 (a + BitVec.ofNat 64 (8 * k + 8)) (xs.drop (k + 1)))) :=
-  array64_isArray.split_replace_mul a xs v k hk
+  ExecKit.array64_set_idx a xs v k hk
 
-theorem region8_to_cell64 {a : BitVec 64} {m : Mem 64} (hm : region a 8 m) :
-    ∃ v : BitVec 64, cell64 a v m := by
-  obtain ⟨xs, hxLen, hxArr⟩ := region_to_word8Array 1 (by decide) hm
-  rcases xs with _ | ⟨v, _ | _⟩ <;> try (simp at hxLen; done)
-  refine ⟨v, ?_⟩
-  rwa [← array64_eq_word8Array, array64_isArray.cons, array64_isArray.nil, sep_emp] at hxArr
+public theorem region8_to_cell64 {a : BitVec 64} {m : Mem 64} (hm : region a 8 m) :
+    ∃ v : BitVec 64, cell64 a v m :=
+  ExecKit.region8_to_cell64 hm
 
-theorem bytes_ext_eq {a : BitVec 64} {xs ys : List UInt8} {m : Mem 64}
+public theorem bytes_ext_eq {a : BitVec 64} {xs ys : List UInt8} {m : Mem 64}
     (hlen : xs.length = ys.length) (hfit : xs.length ≤ 2 ^ 64)
-    (hx : bytes a xs m) (hy : bytes a ys m) : xs = ys := by
-  apply List.ext_getElem hlen
-  intro i hi1 hi2
-  have hl1 := load_bytes_at (base := a) (bs := xs) (i := i) (R := emp) (m := m)
-    hi1 hfit (by simpa [sep_emp] using hx)
-  have hl2 := load_bytes_at (base := a) (bs := ys) (i := i) (R := emp) (m := m)
-    hi2 (hlen ▸ hfit) (by simpa [sep_emp] using hy)
-  rw [hl1, Option.some.injEq] at hl2
-  have hmod := congrArg BitVec.toNat hl2
-  have hx8 : xs[i].toNat < 2 ^ 8 := xs[i].toNat_lt
-  have hy8 : ys[i].toNat < 2 ^ 8 := ys[i].toNat_lt
-  simp only [BitVec.toNat_ofNat] at hmod
-  rw [Nat.mod_eq_of_lt hx8, Nat.mod_eq_of_lt hy8] at hmod
-  exact UInt8.toBitVec_inj.mp (BitVec.eq_of_toNat_eq (by
-    rw [UInt8.toNat_toBitVec, UInt8.toNat_toBitVec]; exact hmod))
+    (hx : bytes a xs m) (hy : bytes a ys m) : xs = ys :=
+  ExecKit.bytes_ext_eq hlen hfit hx hy
 
-theorem loadBytes_of_byteArr_sep {a : BitVec 64} {bs : List UInt8}
+public theorem loadBytes_of_byteArr_sep {a : BitVec 64} {bs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64} (hfit : bs.length < 2 ^ 64)
-    (hm : (byteArr a bs ⋆ R) m) : m.loadBytes a bs.length = some bs := by
-  rw [byteArr_eq_At a bs (by omega)] at hm
-  exact Mem.loadBytes_sep bs a bs.length R m hm rfl (by omega)
+    (hm : (byteArr a bs ⋆ R) m) : m.loadBytes a bs.length = some bs :=
+  ExecKit.loadBytes_of_byteArr_sep hfit hm
 
-private theorem u64Le_eq_intToBytes_aux (n : Nat) :
-    Int.toBytes 8 (n : Int) =
-      (List.range 8).map (fun i => UInt8.ofNat ((n / 2 ^ (8 * i)) % 256)) := by
-  apply List.ext_getElem (by rw [Int.toBytes_length]; simp)
-  intro i hi _
-  have hi8 : i < 8 := by rwa [Int.toBytes_length] at hi
-  simp only [Int.toBytes, Int.take, List.getElem_map, List.getElem_range]
-  rcases (show i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 by omega) with
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    exact congrArg UInt8.ofNat (by omega)
-
-theorem u64Le_eq_bytesOf1 (x : BitVec 64) :
+public theorem u64Le_eq_bytesOf1 (x : BitVec 64) :
     (List.range 8).map (fun i => UInt8.ofNat ((x >>> BitVec.ofNat 64 (8 * i)).toNat % 256)) =
-      bytesOf (t := i64) [x] := by
-  have h1 : bytesOf (t := i64) [x] = Int.toBytes 8 x.toInt := by
-    simp only [bytesOf, toBits, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      show i64.bytes = 8 from rfl]
-    rw [show (8 * i64.bytes : Nat) = 64 from rfl, BitVec.setWidth_eq, BitVec.toInt_eq_toNat_bmod]
-  have hmod : Int.toBytes 8 x.toInt = Int.toBytes 8 (x.toNat : Int) := by
-    have hx := x.isLt
-    by_cases h : x.toNat < 2 ^ 63
-    · have : x.toInt = (x.toNat : Int) := by simp [BitVec.toInt]; omega
-      rw [this]
-    · have : x.toInt = (x.toNat : Int) - 2 ^ 64 := by simp [BitVec.toInt]; omega
-      rw [← Int.toBytes_emod (x := x.toInt), ← Int.toBytes_emod (x := (x.toNat : Int)), this]
-      have htake : ((x.toNat : Int) - 2 ^ 64).take (8 * 8) = (x.toNat : Int).take (8 * 8) := by
-        simp only [Int.take]; omega
-      rw [htake]
-  rw [h1, hmod, u64Le_eq_intToBytes_aux]
-  symm
-  apply List.map_congr_left
-  intro i hi
-  have hi8 : i < 8 := List.mem_range.mp hi
-  have hsh : x >>> BitVec.ofNat 64 (8 * i) = x >>> (8 * i) := by
-    apply BitVec.eq_of_toNat_eq
-    simp [BitVec.toNat_ushiftRight, Nat.mod_eq_of_lt (by omega : 8 * i < 2 ^ 64)]
-  rw [hsh, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+      bytesOf (t := i64) [x] :=
+  ExecKit.u64Le_eq_bytesOf1 x
 
-theorem array64_two_eq_byteArr_gen {enc : BitVec 64 → List UInt8}
+public theorem array64_two_eq_byteArr_gen {enc : BitVec 64 → List UInt8}
     (henc : ∀ x, enc x =
       (List.range 8).map (fun i => UInt8.ofNat ((x >>> BitVec.ofNat 64 (8 * i)).toNat % 256)))
     (p a b : BitVec 64) :
-    array (t := i64) p [a, b] = byteArr p (enc a ++ enc b) := by
-  have henc1 : ∀ x, enc x = bytesOf (t := i64) [x] := fun x =>
-    (henc x).trans (u64Le_eq_bytesOf1 x)
-  have hlen : ∀ x, (enc x).length = 8 := fun x => by rw [henc]; simp
-  rw [byteArr_append, hlen a, byteArr_eq_bytes p _ (by rw [hlen]; omega),
-    byteArr_eq_bytes (p + 8#64) _ (by rw [hlen]; omega),
-    henc1 a, henc1 b,
-    ← array64_eq_bytes p [a] (by simp), ← array64_eq_bytes (p + 8#64) [b] (by simp),
-    array64_eq_array, array64_eq_array]
-  change array (t := i64) p ([a] ++ [b]) = _
-  rw [array_append (t := i64) p [a] [b], List.length_singleton, Nat.mul_one,
-    show i64.bytes = 8 from rfl]
+    array (t := i64) p [a, b] = byteArr p (enc a ++ enc b) :=
+  ExecKit.array64_two_eq_byteArr_gen henc p a b
 
-private theorem u8_testBit_shift (x : BitVec 64) {k j : Nat} (hk : k < 8) (hj : j < 64) :
-    (BitVec.ofNat 64 ((x >>> BitVec.ofNat 64 (8 * k)).toNat % 256) <<<
-      BitVec.ofNat 64 (8 * k)).getLsbD j =
-      (decide (j / 8 = k) && x.getLsbD j) := by
-  have hshR : x >>> BitVec.ofNat 64 (8 * k) = x >>> (8 * k) := by
-    apply BitVec.eq_of_toNat_eq
-    simp [BitVec.toNat_ushiftRight, Nat.mod_eq_of_lt (by omega : 8 * k < 2 ^ 64)]
-  have hshL : ∀ y : BitVec 64, y <<< BitVec.ofNat 64 (8 * k) = y <<< (8 * k) := by
-    intro y; apply BitVec.eq_of_toNat_eq
-    simp [BitVec.toNat_shiftLeft, Nat.mod_eq_of_lt (by omega : 8 * k < 2 ^ 64)]
-  rw [hshR, hshL, BitVec.getLsbD_shiftLeft]
-  by_cases hle : 8 * k ≤ j
-  · simp only [hj, decide_true, Bool.true_and, BitVec.getLsbD_ofNat,
-      show j - 8 * k < 64 by omega]
-    rw [show (256 : Nat) = 2 ^ 8 by decide, Nat.testBit_mod_two_pow]
-    by_cases hlt8 : j - 8 * k < 8
-    · simp only [hlt8, decide_true, Bool.true_and, show j / 8 = k by omega,
-        BitVec.toNat_ushiftRight, Nat.testBit_shiftRight, show 8 * k + (j - 8 * k) = j by omega,
-        show ¬ j < 8 * k by omega, decide_false, Bool.not_false, Bool.true_and]
-      rfl
-    · simp [hlt8, show j / 8 ≠ k by omega]
-  · simp [hle, show j / 8 ≠ k by omega]
-
-theorem opsBytes_as_array64_gen
+public theorem opsBytes_as_array64_gen
     {enc : BitVec 64 → List UInt8}
     {dec : List UInt8 → Nat → BitVec 64}
     (henc : ∀ x, enc x =
@@ -249,160 +146,22 @@ theorem opsBytes_as_array64_gen
             (opsBytes.drop (16 * (opsBytes.length / 16)))) ∧
       (array (t := i64) opsPtr opWords ⋆
         byteArr (opsPtr + BitVec.ofNat 64 (16 * (opsBytes.length / 16)))
-          (opsBytes.drop (16 * (opsBytes.length / 16))) ⋆ R) m := by
-  have henc1 : ∀ x, enc x = bytesOf (t := i64) [x] := fun x =>
-    (henc x).trans (u64Le_eq_bytesOf1 x)
-  have hencLen : ∀ x, (enc x).length = 8 := fun x => by rw [henc]; simp
-  have hflat : ∀ ws : List (BitVec 64), bytesOf (t := i64) ws = ws.flatMap enc := by
-    intro ws; induction ws with
-    | nil => rfl
-    | cons w ws ih =>
-      have hcons : bytesOf (t := i64) (w :: ws) =
-          bytesOf (t := i64) [w] ++ bytesOf (t := i64) ws := by simp [bytesOf]
-      rw [hcons, List.flatMap_cons, ← henc1 w, ih]
-  have hdec0 : ∀ x rest, dec (enc x ++ rest) 0 = x := by
-    intro x rest
-    have hget : ∀ k, k < 8 → ((enc x ++ rest).getD (0 + k) 0).toNat =
-        (x >>> BitVec.ofNat 64 (8 * k)).toNat % 256 := by
-      intro k hk
-      rw [Nat.zero_add, List.getD_eq_getElem?_getD,
-        List.getElem?_append_left (by rw [hencLen]; exact hk),
-        List.getElem?_eq_getElem (by rw [hencLen]; exact hk), Option.getD_some]
-      simp only [henc, List.getElem_map, List.getElem_range]
-      have hbv : UInt8.ofNat ((x >>> BitVec.ofNat 64 (8 * k)).toNat % 256) =
-          UInt8.ofBitVec (BitVec.ofNat 8 ((x >>> BitVec.ofNat 64 (8 * k)).toNat % 256)) := rfl
-      rw [hbv, UInt8.toNat_ofBitVec, BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt (Nat.mod_lt _ (by decide))]
-    simp only [hdec, List.range_succ, List.range_zero, List.foldl_append,
-      List.foldl_cons, List.foldl_nil, hget 0 (by decide), hget 1 (by decide),
-      hget 2 (by decide), hget 3 (by decide), hget 4 (by decide), hget 5 (by decide),
-      hget 6 (by decide), hget 7 (by decide)]
-    apply BitVec.eq_of_getLsbD_eq
-    intro j hj
-    simp only [BitVec.getLsbD_or, BitVec.getLsbD_zero, Bool.false_or,
-      u8_testBit_shift x (by decide : 0 < 8) hj, u8_testBit_shift x (by decide : 1 < 8) hj,
-      u8_testBit_shift x (by decide : 2 < 8) hj, u8_testBit_shift x (by decide : 3 < 8) hj,
-      u8_testBit_shift x (by decide : 4 < 8) hj, u8_testBit_shift x (by decide : 5 < 8) hj,
-      u8_testBit_shift x (by decide : 6 < 8) hj, u8_testBit_shift x (by decide : 7 < 8) hj]
-    have hdiv : j / 8 = 0 ∨ j / 8 = 1 ∨ j / 8 = 2 ∨ j / 8 = 3 ∨
-        j / 8 = 4 ∨ j / 8 = 5 ∨ j / 8 = 6 ∨ j / 8 = 7 := by omega
-    rcases hdiv with h | h | h | h | h | h | h | h <;> simp [h]
-  have hdecDrop : ∀ xs a b, dec xs (a + b) = dec (xs.drop a) b := by
-    intro xs a b
-    have hget : ∀ i, xs.getD (a + b + i) 0 = (xs.drop a).getD (b + i) 0 := by
-      intro i; simp [List.getD_eq_getElem?_getD, List.getElem?_drop, Nat.add_assoc]
-    simp only [hdec, hget]
-  have hflatDec : ∀ (ws : List (BitVec 64)) (tail : List UInt8) {j : Nat},
-      j < ws.length → dec (ws.flatMap enc ++ tail) (8 * j) = ws[j]! := by
-    intro ws tail j hj
-    have hsplit : ws.flatMap enc =
-        (ws.take j).flatMap enc ++ (enc ws[j] ++ (ws.drop (j + 1)).flatMap enc) := by
-      have hs : ws = ws.take j ++ ws[j] :: ws.drop (j + 1) := by
-        rw [← List.drop_eq_getElem_cons hj, List.take_append_drop]
-      calc ws.flatMap enc
-          = (ws.take j ++ ws[j] :: ws.drop (j + 1)).flatMap enc := by rw [← hs]
-        _ = (ws.take j).flatMap enc ++ (enc ws[j] ++ (ws.drop (j + 1)).flatMap enc) := by
-            rw [List.flatMap_append, List.flatMap_cons]
-    have hpreLen : ((ws.take j).flatMap enc).length = 8 * j := by
-      have hlen : ∀ xs : List (BitVec 64), (xs.flatMap enc).length = 8 * xs.length := by
-        intro xs; induction xs with
-        | nil => simp
-        | cons _ _ ih => simp [hencLen, ih]; omega
-      rw [hlen, List.length_take, Nat.min_eq_left (by omega)]
-    rw [hsplit, List.append_assoc, List.append_assoc, ← hpreLen,
-      ← Nat.add_zero ((ws.take j).flatMap enc).length,
-      hdecDrop, List.drop_left, getElem!_pos ws j hj]
-    exact hdec0 ws[j] _
-  let npairs := opsBytes.length / 16
-  have htake : opsBytes = opsBytes.take (16 * npairs) ++ opsBytes.drop (16 * npairs) :=
-    (List.take_append_drop (16 * npairs) opsBytes).symm
-  have htakeLen : (opsBytes.take (16 * npairs)).length = 8 * (2 * npairs) := by
-    simp [npairs]; omega
-  have hm_pre : (byteArr opsPtr (opsBytes.take (16 * npairs) ++
-      opsBytes.drop (16 * npairs)) ⋆ R) m := htake ▸ hm
-  rw [byteArr_append] at hm_pre
-  have hpt : opsPtr + BitVec.ofNat 64 (opsBytes.take (16 * npairs)).length =
-      opsPtr + BitVec.ofNat 64 (16 * npairs) := by
-    rw [htakeLen, show 8 * (2 * npairs) = 16 * npairs by omega]
-  rw [hpt] at hm_pre
-  have hm1 : (byteArr opsPtr (opsBytes.take (16 * npairs)) ⋆
-      (byteArr (opsPtr + BitVec.ofNat 64 (16 * npairs)) (opsBytes.drop (16 * npairs)) ⋆ R)) m :=
-    sep_cast hm_pre (by ac_rfl)
-  rcases sep_iff.mp hm1 with ⟨ml, mr, hu, hd, hl, hr⟩
-  rw [byteArr_eq_bytes opsPtr _ (by rw [htakeLen]; omega)] at hl
-  obtain ⟨opWords, hopLen, hopArr⟩ :=
-    bytes_to_array64 (2 * npairs) htakeLen (by rw [← htakeLen]; omega) hl
-  rw [array64_eq_array] at hopArr
-  have hopBytes : bytes opsPtr (bytesOf (t := i64) opWords) ml := by
-    rw [← array64_eq_bytes opsPtr opWords (by rw [hopLen]; omega), array64_eq_array]
-    exact hopArr
-  have hlenEq : (bytesOf (t := i64) opWords).length = (opsBytes.take (16 * npairs)).length := by
-    rw [bytesOf_i64_length, hopLen, htakeLen]
-  have heqBytes := bytes_ext_eq hlenEq (by rw [bytesOf_i64_length, hopLen]; omega) hopBytes hl
-  have heqFlat : opWords.flatMap enc = opsBytes.take (16 * npairs) := by
-    rwa [← hflat]
-  have hopsEq : opsBytes = opWords.flatMap enc ++ opsBytes.drop (16 * npairs) := by
-    rw [heqFlat]; exact (List.take_append_drop _ _).symm
-  have heqArr : byteArr opsPtr opsBytes =
-      (array (t := i64) opsPtr opWords ⋆
-        byteArr (opsPtr + BitVec.ofNat 64 (16 * npairs)) (opsBytes.drop (16 * npairs))) := by
-    calc byteArr opsPtr opsBytes
-        = byteArr opsPtr (opsBytes.take (16 * npairs) ++ opsBytes.drop (16 * npairs)) := by
-          rw [← htake]
-      _ = (byteArr opsPtr (opsBytes.take (16 * npairs)) ⋆
-            byteArr (opsPtr + BitVec.ofNat 64 (16 * npairs)) (opsBytes.drop (16 * npairs))) := by
-          rw [byteArr_append, hpt]
-      _ = (array (t := i64) opsPtr opWords ⋆
-            byteArr (opsPtr + BitVec.ofNat 64 (16 * npairs)) (opsBytes.drop (16 * npairs))) := by
-          rw [byteArr_eq_bytes opsPtr _ (by rw [htakeLen]; omega), ← heqBytes,
-            ← array64_eq_bytes opsPtr opWords (by rw [hopLen]; omega), array64_eq_array]
-  refine ⟨opWords, hopLen, fun oi hoi => ?_, heqArr, ?_⟩
-  · have h1 := hflatDec opWords (opsBytes.drop (16 * npairs)) (j := 2 * oi) (by omega)
-    have h2 := hflatDec opWords (opsBytes.drop (16 * npairs)) (j := 2 * oi + 1) (by omega)
-    rw [← hopsEq, show 8 * (2 * oi) = 16 * oi by omega] at h1
-    rw [← hopsEq, show 8 * (2 * oi + 1) = 16 * oi + 8 by omega] at h2
-    exact ⟨h1.symm, h2.symm⟩
-  · rw [heqArr] at hm; exact hm
+          (opsBytes.drop (16 * (opsBytes.length / 16))) ⋆ R) m :=
+  ExecKit.opsBytes_as_array64_gen henc hdec opsPtr opsBytes hfit hm
 
-theorem fi6_spec6_mem_split (bs1 bs2 : List UInt8) (n : Nat)
+public theorem fi6_spec6_mem_split (bs1 bs2 : List UInt8) (n : Nat)
     (h16_2 : 16 ≤ bs2.length) (h16_n : 16 ≤ n)
     (hfit : bs1.length + bs2.length + n < 2 ^ 64) :
     (byteArr FastInterp.p1 bs1 ⋆ region (FastInterp.p2 bs1.length) 16 ⋆
       region (FastInterp.p2 bs1.length + 16#64) (bs2.length - 16) ⋆
       region (FastInterp.po bs1.length bs2.length) 16 ⋆
       region (FastInterp.po bs1.length bs2.length + 16#64) (n - 16) ⋆ emp)
-      ((bs1 ++ bs2 ++ List.replicate n 0).At 0#64) := by
-  have hm0 : byteArr FastInterp.p1 (bs1 ++ bs2 ++ List.replicate n 0)
-      ((bs1 ++ bs2 ++ List.replicate n 0).At 0#64) := by
-    rw [byteArr_eq_bytes _ _ (by simp [List.length_append, List.length_replicate]; omega)]; rfl
-  rw [byteArr_append, byteArr_append] at hm0
-  have hp2 : FastInterp.p1 + BitVec.ofNat 64 bs1.length = FastInterp.p2 bs1.length := by
-    dsimp [FastInterp.p1, FastInterp.p2]; apply BitVec.eq_of_toNat_eq; simp
-  have hpo : FastInterp.p1 + BitVec.ofNat 64 (bs1 ++ bs2).length =
-      FastInterp.po bs1.length bs2.length := by
-    dsimp [FastInterp.p1, FastInterp.po]; rw [List.length_append]
-    apply BitVec.eq_of_toNat_eq; simp
-  rw [hp2, hpo] at hm0
-  have hm_a : ((byteArr FastInterp.p1 bs1 ⋆ region (FastInterp.p2 bs1.length) bs2.length) ⋆
-      region (FastInterp.po bs1.length bs2.length) n)
       ((bs1 ++ bs2 ++ List.replicate n 0).At 0#64) :=
-    sep_mono_r (fun _ hc => by
-      rw [byteArr_eq_bytes _ _ (by rw [List.length_replicate]; omega)] at hc
-      simpa [List.length_replicate] using bytes_to_region hc)
-      (sep_mono (fun _ h => sep_mono_r (fun _ hb => by
-        rw [byteArr_eq_bytes _ _ (by omega)] at hb; exact bytes_to_region hb) h) hm0)
-  rw [region_split_eq (a := FastInterp.p2 bs1.length) (n := bs2.length) (n1 := 16)
-      (n2 := bs2.length - 16) (by omega) (by omega),
-    region_split_eq (a := FastInterp.po bs1.length bs2.length) (n := n) (n1 := 16)
-      (n2 := n - 16) (by omega) (by omega)] at hm_a
-  framecalc
-
-end
+  ExecKit.fi6_spec6_mem_split bs1 bs2 n h16_2 h16_n hfit
 
 /-! ## 2. `RingBuf.At` Frame Helpers & Primitives (`c0_ring_init` .. `c0_ring_pop_back`) -/
 
-private theorem u64ToLeBytes_length (x : BitVec 64) : (u64ToLeBytes x).length = 8 := by
-  simp [u64ToLeBytes]
+open ExecKit (bv64_toNat_of_lt61)
 
 private theorem ringBuf_at_elim {pR pData : BitVec 64} {q : List (BitVec 64)} {cap : Nat}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (RingBuf.At pR pData q cap ⋆ R) m) :
@@ -456,10 +215,6 @@ private theorem wf_head_lt {cap head len : Nat} {slots : List (BitVec 64)}
   have h := hwf.2.2.2
   rw [ite_eq_right (by omega)] at h
   exact h
-
-private theorem bv64_toNat_of_lt61 {k : Nat} (hk : k < 2 ^ 61) :
-    (BitVec.ofNat 64 k).toNat = k := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
 
 theorem c0_ring_init_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_ring_init.as) (m : Mem 64)
@@ -605,61 +360,49 @@ theorem c0_ring_push_back_wp (Γ : Env) :
       bv64_add_ofNat_eq (by omega)
     rw [← array64_eq_array, array64_split_idx pData slots (ringPhysIdx cap head q.length) hphys_s]
       at hm
-    by_cases hrem : q.length < cap - head
-    · have hphys_val : ringPhysIdx cap head q.length = head + q.length := by
-        simp [ringPhysIdx, hrem]
-      have hmul_eq : (BitVec.ofNat 64 head + BitVec.ofNat 64 q.length) * 8#64 =
+    have hpost : ∀ (off : BitVec 64) (m' : Mem 64),
+        off = BitVec.ofNat 64 (8 * ringPhysIdx cap head q.length) →
+        (bytes pR ({ data := pData, cap := BitVec.ofNat 64 cap, head := BitVec.ofNat 64 head,
+                     len := BitVec.ofNat 64 q.length + 1#64 } : C0RingBuf).toBytes ⋆
+          cell64 (pData + off) val ⋆
+          array64 pData (slots.take (ringPhysIdx cap head q.length)) ⋆
+          array64 (pData + BitVec.ofNat 64 (8 * ringPhysIdx cap head q.length + 8))
+            (slots.drop (ringPhysIdx cap head q.length + 1)) ⋆ R) m' →
+        (RingBuf.At pR pData (q ++ [val]) cap ⋆ R) m' := by
+      intro off m' hoff hm'
+      refine ringBuf_at_intro (head := head)
+        (slots := slots.set (ringPhysIdx cap head q.length) val)
+        ⟨hwf.1, by simp [hwf.2.1], by simp; omega, hwf.2.2.2⟩ ?_ ?_
+      · rw [List.length_append, List.length_singleton]
+        conv => lhs; rw [hq]
+        have hpb := (ringView_push_back val hhead_s hlen_s).symm
+        rwa [hwf.2.1] at hpb
+      · simp only [List.length_append, List.length_singleton]
+        rw [hlen1_eq, hoff] at hm'
+        rw [← array64_eq_array,
+          array64_set_idx pData slots val (ringPhysIdx cap head q.length) hphys_s]
+        exact sep_cast hm' (by ac_rfl)
+    have hmul_if :
+        (if q.length < cap - head
+          then BitVec.ofNat 64 head + BitVec.ofNat 64 q.length
+          else BitVec.ofNat 64 q.length - BitVec.ofNat 64 (cap - head)) * 8#64 =
           BitVec.ofNat 64 (8 * ringPhysIdx cap head q.length) := by
-        rw [hphys_val, bv64_add_ofNat_eq (by omega), bv64_mul8_ofNat_eq (by omega)]
-      rw [← hmul_eq] at hm
-      sym =>
+      unfold ringPhysIdx
+      split
+      · rw [bv64_add_ofNat_eq (by omega), bv64_mul8_ofNat_eq (by omega)]
+      · rw [bv64_sub_ofNat_eq (by omega) (by omega), bv64_mul8_ofNat_eq (by omega)]
+    by_cases hrem : q.length < cap - head <;>
+      simp only [hrem, ↓reduceIte] at hmul_if <;>
+      rw [← hmul_if] at hm <;>
+      (sym =>
         fsteps
         all_goals ftactic =>
           first
           | (exfalso; rw [bv64_toNat_of_lt61 hlen61, bv64_toNat_of_lt61 hcap61] at *; omega)
           | (exfalso; rw [hrem_eq, bv64_toNat_of_lt61 hlen61, bv64_toNat_of_lt61 hrem_lt] at *;
              omega)
-          | (rename_i m' hm'
-             dsimp only at hm'
-             refine ringBuf_at_intro (head := head)
-               (slots := slots.set (ringPhysIdx cap head q.length) val)
-               ⟨hwf.1, by simp [hwf.2.1], by simp; omega, hwf.2.2.2⟩ ?_ ?_
-             · rw [List.length_append, List.length_singleton]
-               conv => lhs; rw [hq]
-               have hpb := (ringView_push_back val hhead_s hlen_s).symm
-               rwa [hwf.2.1] at hpb
-             · simp only [List.length_append, List.length_singleton]
-               rw [hlen1_eq] at hm'
-               have hback := array64_set_idx pData slots val (ringPhysIdx cap head q.length) hphys_s
-               rw [← hmul_eq] at hback
-               rw [← array64_eq_array, hback]; framecalc)
-    · have hphys_val : ringPhysIdx cap head q.length = q.length - (cap - head) := by
-        simp [ringPhysIdx, hrem]
-      have hmul_eq : (BitVec.ofNat 64 q.length - BitVec.ofNat 64 (cap - head)) * 8#64 =
-          BitVec.ofNat 64 (8 * ringPhysIdx cap head q.length) := by
-        rw [hphys_val, bv64_sub_ofNat_eq (by omega) (by omega), bv64_mul8_ofNat_eq (by omega)]
-      rw [← hmul_eq] at hm
-      sym =>
-        fsteps
-        all_goals ftactic =>
-          first
-          | (exfalso; rw [bv64_toNat_of_lt61 hlen61, bv64_toNat_of_lt61 hcap61] at *; omega)
-          | (exfalso; rw [hrem_eq, bv64_toNat_of_lt61 hlen61, bv64_toNat_of_lt61 hrem_lt] at *;
-             omega)
-          | (rename_i m' hm'
-             dsimp only at hm'
-             refine ringBuf_at_intro (head := head)
-               (slots := slots.set (ringPhysIdx cap head q.length) val)
-               ⟨hwf.1, by simp [hwf.2.1], by simp; omega, hwf.2.2.2⟩ ?_ ?_
-             · rw [List.length_append, List.length_singleton]
-               conv => lhs; rw [hq]
-               have hpb := (ringView_push_back val hhead_s hlen_s).symm
-               rwa [hwf.2.1] at hpb
-             · simp only [List.length_append, List.length_singleton]
-               simp only [hlen1_eq] at hm'
-               have hback := array64_set_idx pData slots val (ringPhysIdx cap head q.length) hphys_s
-               rw [← hmul_eq] at hback
-               rw [← array64_eq_array, hback]; framecalc)
+          | (try simp only [hrem_eq] at *
+             exact hpost _ _ hmul_if (by framecalc)))
   · dsimp only at hQ
     simp only [hok, ↓reduceIte] at hQ ⊢
     sym =>
@@ -710,61 +453,46 @@ theorem c0_ring_pop_front_wp (Γ : Env) :
     have hmul_eq : BitVec.ofNat 64 head * 8#64 = BitVec.ofNat 64 (8 * head) :=
       bv64_mul8_ofNat_eq (by omega)
     rw [← array64_eq_array, array64_split_idx pData slots head hhead_s, ← hmul_eq, hv_eq] at hm
-    by_cases hwrap : head + 1 < cap
-    · sym =>
+    have hback := array64_split_idx pData slots head hhead_s
+    rw [← hmul_eq, hv_eq] at hback
+    have hlen_le : rest.length ≤ cap := by
+      have h0 := hwf.2.2.1; simp only [List.length_cons] at h0; omega
+    have hnh_lt : ringNextHead cap head < cap := by unfold ringNextHead; split <;> omega
+    have hpost : ∀ (nhBv : BitVec 64) (m' : Mem 64),
+        nhBv = BitVec.ofNat 64 (ringNextHead cap head) →
+        (bytes pR ({ data := pData, cap := BitVec.ofNat 64 cap, head := nhBv,
+                     len := BitVec.ofNat 64 (v :: rest).length - 1#64 } : C0RingBuf).toBytes ⋆
+          cell64 pOut v ⋆ cell64 (pData + BitVec.ofNat 64 head * 8#64) v ⋆
+          array64 pData (slots.take head) ⋆
+          array64 (pData + BitVec.ofNat 64 (8 * head + 8)) (slots.drop (head + 1)) ⋆ R) m' →
+        (RingBuf.At pR pData rest cap ⋆ cell64 pOut v ⋆ R) m' := by
+      intro nhBv m' hnhBv hm'
+      refine sep_cast (ringBuf_at_intro (head := ringNextHead cap head) (slots := slots)
+        ⟨hwf.1, hwf.2.1, hlen_le, by rw [ite_eq_right (by omega)]; exact hnh_lt⟩
+        hrest_eq (R := cell64 pOut v ⋆ R) ?_) (by ac_rfl)
+      simp only [List.length_cons] at hm'
+      rw [hnhBv, hlen_sub] at hm'
+      rw [← array64_eq_array, hback]
+      exact sep_cast hm' (by ac_rfl)
+    have hnh_if :
+        (if head + 1 < cap then BitVec.ofNat 64 head + 1#64 else 0#64) =
+          BitVec.ofNat 64 (ringNextHead cap head) := by
+      unfold ringNextHead
+      split
+      · exact hnh_eq
+      · rfl
+    by_cases hwrap : head + 1 < cap <;>
+      simp only [hwrap, ↓reduceIte] at hnh_if <;>
+      (sym =>
         fsteps
         all_goals ftactic =>
           first
           | (exfalso
-             have hbad : BitVec.ofNat 64 (v :: rest).length = 0#64 := ‹_›
-             have ht := congrArg BitVec.toNat hbad
-             simp only [List.length_cons] at ht hlen61
-             rw [bv64_toNat_of_lt61 hlen61] at ht; omega)
-          | (exfalso
-             rename_i hc
-             rw [hnh_eq, bv64_toNat_of_lt61 (by omega), bv64_toNat_of_lt61 hcap61] at hc
-             omega)
-          | (rename_i m' hm'
-             dsimp only at hm'
-             have hback := array64_split_idx pData slots head hhead_s
-             rw [← hmul_eq, hv_eq] at hback
-             have hnh_val : ringNextHead cap head = head + 1 := by simp [ringNextHead, hwrap]
-             have hlen_le : rest.length ≤ cap := by
-               have h0 := hwf.2.2.1; simp only [List.length_cons] at h0; omega
-             refine sep_cast (ringBuf_at_intro (head := ringNextHead cap head) (slots := slots)
-               ⟨hwf.1, hwf.2.1, hlen_le, by rw [ite_eq_right (by omega), hnh_val]; omega⟩
-               hrest_eq (R := cell64 pOut v ⋆ R) ?_) (by ac_rfl)
-             rw [hnh_val, ← array64_eq_array, hback]
-             simp only [List.length_cons] at hm' ⊢
-             simp only [hlen_sub, hnh_eq] at hm'
-             framecalc)
-    · sym =>
-        fsteps
-        all_goals ftactic =>
-          first
-          | (exfalso
-             have hbad : BitVec.ofNat 64 (v :: rest).length = 0#64 := ‹_›
-             have ht := congrArg BitVec.toNat hbad
-             simp only [List.length_cons] at ht hlen61
-             rw [bv64_toNat_of_lt61 hlen61] at ht; omega)
-          | (exfalso
-             rename_i hc
-             rw [hnh_eq, bv64_toNat_of_lt61 (by omega), bv64_toNat_of_lt61 hcap61] at hc
-             omega)
-          | (rename_i m' hm'
-             dsimp only at hm'
-             have hback := array64_split_idx pData slots head hhead_s
-             rw [← hmul_eq, hv_eq] at hback
-             have hnh_val : ringNextHead cap head = 0 := by simp [ringNextHead, hwrap]
-             have hlen_le : rest.length ≤ cap := by
-               have h0 := hwf.2.2.1; simp only [List.length_cons] at h0; omega
-             refine sep_cast (ringBuf_at_intro (head := ringNextHead cap head) (slots := slots)
-               ⟨hwf.1, hwf.2.1, hlen_le, by rw [ite_eq_right (by omega), hnh_val]; exact hpos_cap⟩
-               hrest_eq (R := cell64 pOut v ⋆ R) ?_) (by ac_rfl)
-             rw [hnh_val, ← array64_eq_array, hback]
-             simp only [List.length_cons] at hm' ⊢
-             simp only [hlen_sub] at hm'
-             framecalc)
+             have ht := congrArg BitVec.toNat (‹_› : BitVec.ofNat 64 (v :: rest).length = 0#64)
+             simp only [List.length_cons] at ht hlen61; rw [bv64_toNat_of_lt61 hlen61] at ht; omega)
+          | (exfalso; rename_i hc
+             rw [hnh_eq, bv64_toNat_of_lt61 (by omega), bv64_toNat_of_lt61 hcap61] at hc; omega)
+          | exact hpost _ _ hnh_if (by framecalc))
 
 theorem c0_ring_peek_front_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_ring_peek_front.as) (m : Mem 64)
@@ -844,45 +572,45 @@ theorem c0_ring_peek_at_wp (Γ : Env) :
     have hidx_eq : BitVec.ofNat 64 idx.toNat = idx := by simp
     rw [← array64_eq_array, array64_split_idx pData slots (ringPhysIdx cap head idx.toNat) hphys_s,
       hv_eq] at hm
-    by_cases hrem : idx.toNat < cap - head
-    · have hphys_val : ringPhysIdx cap head idx.toNat = head + idx.toNat := by
-        simp [ringPhysIdx, hrem]
-      have hmul_eq : (BitVec.ofNat 64 head + idx) * 8#64 =
+    have hpost : ∀ (off : BitVec 64) (m' : Mem 64),
+        off = BitVec.ofNat 64 (8 * ringPhysIdx cap head idx.toNat) →
+        (bytes pR ({ data := pData, cap := BitVec.ofNat 64 cap, head := BitVec.ofNat 64 head,
+                     len := BitVec.ofNat 64 q.length } : C0RingBuf).toBytes ⋆
+          cell64 pOut (q[idx.toNat]'hidx) ⋆
+          cell64 (pData + off) (q[idx.toNat]'hidx) ⋆
+          array64 pData (slots.take (ringPhysIdx cap head idx.toNat)) ⋆
+          array64 (pData + BitVec.ofNat 64 (8 * ringPhysIdx cap head idx.toNat + 8))
+            (slots.drop (ringPhysIdx cap head idx.toNat + 1)) ⋆ R) m' →
+        (RingBuf.At pR pData q cap ⋆ cell64 pOut (q[idx.toNat]'hidx) ⋆ R) m' := by
+      intro off m' hoff hm'
+      have hback := array64_split_idx pData slots (ringPhysIdx cap head idx.toNat) hphys_s
+      rw [hv_eq] at hback
+      rw [hoff] at hm'
+      refine sep_cast (ringBuf_at_intro hwf hq
+        (R := cell64 pOut (q[idx.toNat]'hidx) ⋆ R) ?_) (by ac_rfl)
+      rw [← array64_eq_array, hback]
+      exact sep_cast hm' (by ac_rfl)
+    have hmul_if :
+        (if idx.toNat < cap - head
+          then BitVec.ofNat 64 head + idx
+          else idx - BitVec.ofNat 64 (cap - head)) * 8#64 =
           BitVec.ofNat 64 (8 * ringPhysIdx cap head idx.toNat) := by
-        rw [hphys_val]
-        conv => lhs; rw [← hidx_eq, bv64_add_ofNat_eq (by omega), bv64_mul8_ofNat_eq (by omega)]
-      rw [← hmul_eq] at hm
-      sym =>
-        fsteps
-        all_goals ftactic =>
-          first
-          | (exfalso; rw [bv64_toNat_of_lt61 hlen61] at *; omega)
-          | (exfalso; rw [hrem_eq, bv64_toNat_of_lt61 hrem_lt] at *; omega)
-          | (have hback := array64_split_idx pData slots (ringPhysIdx cap head idx.toNat) hphys_s
-             rw [← hmul_eq, hv_eq] at hback
-             refine sep_cast (ringBuf_at_intro hwf hq (R := cell64 pOut (q[idx.toNat]'hidx) ⋆ R)
-               ?_) (by ac_rfl)
-             rw [← array64_eq_array, hback]; framecalc)
-    · have hphys_val : ringPhysIdx cap head idx.toNat = idx.toNat - (cap - head) := by
-        simp [ringPhysIdx, hrem]
-      have hmul_eq : (idx - BitVec.ofNat 64 (cap - head)) * 8#64 =
-          BitVec.ofNat 64 (8 * ringPhysIdx cap head idx.toNat) := by
-        rw [hphys_val]
-        conv => lhs; rw [← hidx_eq, bv64_sub_ofNat_eq (by omega) (by omega),
+      unfold ringPhysIdx
+      split
+      · conv => lhs; rw [← hidx_eq, bv64_add_ofNat_eq (by omega), bv64_mul8_ofNat_eq (by omega)]
+      · conv => lhs; rw [← hidx_eq, bv64_sub_ofNat_eq (by omega) (by omega),
           bv64_mul8_ofNat_eq (by omega)]
-      rw [← hmul_eq] at hm
-      sym =>
+    by_cases hrem : idx.toNat < cap - head <;>
+      simp only [hrem, ↓reduceIte] at hmul_if <;>
+      rw [← hmul_if] at hm <;>
+      (sym =>
         fsteps
         all_goals ftactic =>
           first
           | (exfalso; rw [bv64_toNat_of_lt61 hlen61] at *; omega)
           | (exfalso; rw [hrem_eq, bv64_toNat_of_lt61 hrem_lt] at *; omega)
-          | (have hback := array64_split_idx pData slots (ringPhysIdx cap head idx.toNat) hphys_s
-             rw [← hmul_eq, hv_eq] at hback
-             try simp only [hrem_eq] at *
-             refine sep_cast (ringBuf_at_intro hwf hq (R := cell64 pOut (q[idx.toNat]'hidx) ⋆ R)
-               ?_) (by ac_rfl)
-             rw [← array64_eq_array, hback]; framecalc)
+          | (try simp only [hrem_eq] at *
+             exact hpost _ _ hmul_if (by framecalc)))
   · simp only [hidx, ↓reduceDIte] at hQ ⊢
     sym =>
       fsteps
@@ -913,43 +641,51 @@ theorem c0_ring_push_front_wp (Γ : Env) :
     have hlen1_eq : BitVec.ofNat 64 q.length + 1#64 = BitVec.ofNat 64 (q.length + 1) :=
       bv64_add_ofNat_eq (by omega)
     rw [← array64_eq_array, array64_split_idx pData slots (ringPrevHead cap head) hprev_s] at hm
-    by_cases h0 : head = 0
-    · have hprev_val : ringPrevHead cap head = cap - 1 := by simp [ringPrevHead, h0]
-      have hprev_bv : BitVec.ofNat 64 cap - 1#64 = BitVec.ofNat 64 (ringPrevHead cap head) := by
-        rw [hprev_val]; exact bv64_sub_ofNat_eq (by omega) (by omega)
-      have hmul_eq : (BitVec.ofNat 64 cap - 1#64) * 8#64 =
+    have hpost : ∀ (nhBv off : BitVec 64) (m' : Mem 64),
+        nhBv = BitVec.ofNat 64 (ringPrevHead cap head) →
+        off = BitVec.ofNat 64 (8 * ringPrevHead cap head) →
+        (bytes pR ({ data := pData, cap := BitVec.ofNat 64 cap, head := nhBv,
+                     len := BitVec.ofNat 64 q.length + 1#64 } : C0RingBuf).toBytes ⋆
+          cell64 (pData + off) val ⋆
+          array64 pData (slots.take (ringPrevHead cap head)) ⋆
+          array64 (pData + BitVec.ofNat 64 (8 * ringPrevHead cap head + 8))
+            (slots.drop (ringPrevHead cap head + 1)) ⋆ R) m' →
+        (RingBuf.At pR pData (val :: q) cap ⋆ R) m' := by
+      intro nhBv off m' hnhBv hoff hm'
+      refine ringBuf_at_intro (head := ringPrevHead cap head)
+        (slots := slots.set (ringPrevHead cap head) val)
+        ⟨hwf.1, by simp [hwf.2.1], by simp; omega,
+          by rw [ite_eq_right (by omega)]; exact hprev_lt⟩ ?_ ?_
+      · rw [List.length_cons]
+        conv => lhs; rw [hq]
+        have hpf := (ringView_push_front val hhead_s hlen_s).symm
+        rwa [hwf.2.1] at hpf
+      · simp only [List.length_cons]
+        rw [hlen1_eq, hnhBv, hoff] at hm'
+        rw [← array64_eq_array,
+          array64_set_idx pData slots val (ringPrevHead cap head) hprev_s]
+        exact sep_cast hm' (by ac_rfl)
+    have hprev_if :
+        (if head = 0 then BitVec.ofNat 64 cap - 1#64 else BitVec.ofNat 64 head - 1#64) =
+          BitVec.ofNat 64 (ringPrevHead cap head) := by
+      unfold ringPrevHead
+      split <;> exact bv64_sub_ofNat_eq (by omega) (by omega)
+    have hmul_if :
+        (if head = 0 then BitVec.ofNat 64 cap - 1#64 else BitVec.ofNat 64 head - 1#64) * 8#64 =
           BitVec.ofNat 64 (8 * ringPrevHead cap head) := by
-        rw [hprev_bv, bv64_mul8_ofNat_eq (by omega)]
-      rw [← hmul_eq] at hm
+      rw [hprev_if, bv64_mul8_ofNat_eq (by omega)]
+    by_cases h0 : head = 0
+    · rw [ite_eq_left h0] at hprev_if hmul_if
+      rw [← hmul_if] at hm
       sym =>
         fsteps
         all_goals ftactic =>
           first
           | (exfalso; rw [bv64_toNat_of_lt61 hlen61, bv64_toNat_of_lt61 hcap61] at *; omega)
           | (exfalso; simp only [h0, BitVec.ofNat_zero] at *; exact absurd rfl ‹_›)
-          | (rename_i m' hm'
-             dsimp only at hm'
-             refine ringBuf_at_intro (head := ringPrevHead cap head)
-               (slots := slots.set (ringPrevHead cap head) val)
-               ⟨hwf.1, by simp [hwf.2.1], by simp; omega,
-                 by rw [ite_eq_right (by omega)]; exact hprev_lt⟩ ?_ ?_
-             · rw [List.length_cons]
-               conv => lhs; rw [hq]
-               have hpf := (ringView_push_front val hhead_s hlen_s).symm
-               rwa [hwf.2.1] at hpf
-             · simp only [List.length_cons]
-               simp only [h0] at hm'
-               rw [hlen1_eq, hprev_bv] at hm'
-               have hback := array64_set_idx pData slots val (ringPrevHead cap head) hprev_s
-               rw [← hmul_eq] at hback
-               rw [← array64_eq_array, hback]; framecalc)
-    · have hprev_val : ringPrevHead cap head = head - 1 := by simp [ringPrevHead, h0]
-      have hprev_bv : BitVec.ofNat 64 head - 1#64 = BitVec.ofNat 64 (ringPrevHead cap head) := by
-        rw [hprev_val]; exact bv64_sub_ofNat_eq (by omega) (by omega)
-      have hmul_eq : (BitVec.ofNat 64 head - 1#64) * 8#64 =
-          BitVec.ofNat 64 (8 * ringPrevHead cap head) := by
-        rw [hprev_bv, bv64_mul8_ofNat_eq (by omega)]
-      rw [← hmul_eq] at hm
+          | exact hpost _ _ _ hprev_if hmul_if (by framecalc)
+    · rw [ite_eq_right h0] at hprev_if hmul_if
+      rw [← hmul_if] at hm
       sym =>
         fsteps
         all_goals ftactic =>
@@ -957,21 +693,7 @@ theorem c0_ring_push_front_wp (Γ : Env) :
           | (exfalso; rw [bv64_toNat_of_lt61 hlen61, bv64_toNat_of_lt61 hcap61] at *; omega)
           | (exfalso; have ht := congrArg BitVec.toNat ‹_›
              rw [bv64_toNat_of_lt61 (by omega)] at ht; exact h0 ht)
-          | (rename_i m' hm'
-             dsimp only at hm'
-             refine ringBuf_at_intro (head := ringPrevHead cap head)
-               (slots := slots.set (ringPrevHead cap head) val)
-               ⟨hwf.1, by simp [hwf.2.1], by simp; omega,
-                 by rw [ite_eq_right (by omega)]; exact hprev_lt⟩ ?_ ?_
-             · rw [List.length_cons]
-               conv => lhs; rw [hq]
-               have hpf := (ringView_push_front val hhead_s hlen_s).symm
-               rwa [hwf.2.1] at hpf
-             · simp only [List.length_cons]
-               rw [hlen1_eq, hprev_bv] at hm'
-               have hback := array64_set_idx pData slots val (ringPrevHead cap head) hprev_s
-               rw [← hmul_eq] at hback
-               rw [← array64_eq_array, hback]; framecalc)
+          | exact hpost _ _ _ hprev_if hmul_if (by framecalc)
   · simp only [hok, ↓reduceIte] at hQ ⊢
     sym =>
       fsteps
@@ -1018,14 +740,43 @@ theorem c0_ring_pop_back_wp (Γ : Env) :
       bv64_sub_ofNat_eq (a := q.length) (b := 1) (by omega) (by omega)
     rw [← array64_eq_array, array64_split_idx pData slots (ringPhysIdx cap head (q.length - 1))
         hphys_s, hv_eq] at hm
-    by_cases hrem : q.length - 1 < cap - head
-    · have hphys_val : ringPhysIdx cap head (q.length - 1) = head + (q.length - 1) := by
-        simp [ringPhysIdx, hrem]
-      have hmul_eq : (BitVec.ofNat 64 head + BitVec.ofNat 64 (q.length - 1)) * 8#64 =
+    have hq_le_cap : q.length ≤ cap := hwf.2.2.1
+    have hpost : ∀ (off : BitVec 64) (m' : Mem 64),
+        off = BitVec.ofNat 64 (8 * ringPhysIdx cap head (q.length - 1)) →
+        (bytes pR ({ data := pData, cap := BitVec.ofNat 64 cap, head := BitVec.ofNat 64 head,
+                     len := BitVec.ofNat 64 q.length - 1#64 } : C0RingBuf).toBytes ⋆
+          cell64 pOut (q[q.length - 1]'(by omega)) ⋆
+          cell64 (pData + off) (q[q.length - 1]'(by omega)) ⋆
+          array64 pData (slots.take (ringPhysIdx cap head (q.length - 1))) ⋆
+          array64 (pData + BitVec.ofNat 64 (8 * ringPhysIdx cap head (q.length - 1) + 8))
+            (slots.drop (ringPhysIdx cap head (q.length - 1) + 1)) ⋆ R) m' →
+        (RingBuf.At pR pData q.dropLast cap ⋆
+          cell64 pOut (q[q.length - 1]'(by omega)) ⋆ R) m' := by
+      intro off m' hoff hm'
+      have hback := array64_split_idx pData slots (ringPhysIdx cap head (q.length - 1)) hphys_s
+      rw [hv_eq] at hback
+      rw [hlast_eq, hoff] at hm'
+      refine sep_cast (ringBuf_at_intro (head := head) (slots := slots)
+        ⟨hwf.1, hwf.2.1, by rw [hdrop_len]; omega, hwf.2.2.2⟩ hdrop_eq
+        (R := cell64 pOut (q[q.length - 1]'(by omega)) ⋆ R) ?_) (by ac_rfl)
+      simp only [hdrop_len]
+      rw [← array64_eq_array, hback]
+      exact sep_cast hm' (by ac_rfl)
+    have hmul_if :
+        (if q.length - 1 < cap - head
+          then BitVec.ofNat 64 head + BitVec.ofNat 64 (q.length - 1)
+          else BitVec.ofNat 64 (q.length - 1) - BitVec.ofNat 64 (cap - head)) * 8#64 =
           BitVec.ofNat 64 (8 * ringPhysIdx cap head (q.length - 1)) := by
-        rw [hphys_val, bv64_add_ofNat_eq (by omega), bv64_mul8_ofNat_eq (by omega)]
-      rw [← hmul_eq] at hm
-      sym =>
+      unfold ringPhysIdx
+      by_cases hrem' : q.length - 1 < cap - head
+      · simp only [hrem', ↓reduceIte]
+        rw [bv64_add_ofNat_eq (by omega), bv64_mul8_ofNat_eq (by omega)]
+      · simp only [hrem', ↓reduceIte]
+        rw [bv64_sub_ofNat_eq (by omega) (by omega), bv64_mul8_ofNat_eq (by omega)]
+    by_cases hrem : q.length - 1 < cap - head <;>
+      simp only [hrem, ↓reduceIte] at hmul_if <;>
+      rw [← hmul_if] at hm <;>
+      (sym =>
         fsteps
         all_goals ftactic =>
           first
@@ -1033,41 +784,8 @@ theorem c0_ring_pop_back_wp (Γ : Env) :
              rw [bv64_toNat_of_lt61 hlen61] at ht; omega)
           | (exfalso; rw [hlast_eq, hrem_eq, bv64_toNat_of_lt61 (by omega),
                bv64_toNat_of_lt61 hrem_lt] at *; omega)
-          | (rename_i m' hm'
-             dsimp only at hm'
-             have hback :=
-               array64_split_idx pData slots (ringPhysIdx cap head (q.length - 1)) hphys_s
-             rw [← hmul_eq, hv_eq] at hback
-             rw [hlast_eq] at hm'
-             refine sep_cast (ringBuf_at_intro (head := head) (slots := slots)
-               ⟨hwf.1, hwf.2.1, by simp [List.length_dropLast]; omega, hwf.2.2.2⟩ hdrop_eq
-               (R := cell64 pOut (q[q.length - 1]'(by omega)) ⋆ R) ?_) (by ac_rfl)
-             simp only [hdrop_len]; rw [← array64_eq_array, hback]; framecalc)
-    · have hphys_val : ringPhysIdx cap head (q.length - 1) = (q.length - 1) - (cap - head) := by
-        simp [ringPhysIdx, hrem]
-      have hmul_eq : (BitVec.ofNat 64 (q.length - 1) - BitVec.ofNat 64 (cap - head)) * 8#64 =
-          BitVec.ofNat 64 (8 * ringPhysIdx cap head (q.length - 1)) := by
-        rw [hphys_val, bv64_sub_ofNat_eq (by omega) (by omega), bv64_mul8_ofNat_eq (by omega)]
-      rw [← hmul_eq] at hm
-      sym =>
-        fsteps
-        all_goals ftactic =>
-          first
-          | (exfalso; have ht := congrArg BitVec.toNat ‹_›
-             rw [bv64_toNat_of_lt61 hlen61] at ht; omega)
-          | (exfalso; rw [hlast_eq, hrem_eq, bv64_toNat_of_lt61 (by omega),
-               bv64_toNat_of_lt61 hrem_lt] at *; omega)
-          | (rename_i m' hm'
-             dsimp only at hm'
-             have hback :=
-               array64_split_idx pData slots (ringPhysIdx cap head (q.length - 1)) hphys_s
-             rw [← hmul_eq, hv_eq] at hback
-             simp only [hlast_eq] at hm'
-             refine sep_cast (ringBuf_at_intro (head := head) (slots := slots)
-               ⟨hwf.1, hwf.2.1, by have h0 := hwf.2.2.1; simp [List.length_dropLast]; omega,
-                 hwf.2.2.2⟩ hdrop_eq
-               (R := cell64 pOut (q[q.length - 1]'(by omega)) ⋆ R) ?_) (by ac_rfl)
-             simp only [hdrop_len]; rw [← array64_eq_array, hback]; framecalc)
+          | (try simp only [hlast_eq, hrem_eq] at *
+             exact hpost _ _ hmul_if (by framecalc)))
   · have hnil : q = [] := List.eq_nil_of_length_eq_zero (by omega)
     subst hnil
     simp only [List.length_nil, show ¬ (0 < 0) by omega, ↓reduceDIte] at hQ ⊢
@@ -1080,28 +798,14 @@ theorem c0_ring_pop_back_wp (Γ : Env) :
 
 /-! ## 3. Driver Step, Loop, `fi6`, Certificate, `NativeProc`, & `Spec6At` -/
 
-private def execPrefix (ops : List (BitVec 64 × BitVec 64)) :
-    Nat → BitVec 64 × List (BitVec 64)
-  | 0 => (0#64, [])
-  | k + 1 =>
-    let (acc, q) := execPrefix ops k
-    if _h : k < ops.length then
-      let (q', res) := ringExecStep q 64 ops[k].1 ops[k].2
-      (acc * 1315423911#64 ^^^ (res + BitVec.ofNat 64 k * 17#64 + 1#64), q')
-    else (acc, q)
+private abbrev execPrefix (ops : List (BitVec 64 × BitVec 64)) (k : Nat) :
+    BitVec 64 × List (BitVec 64) :=
+  ExecKit.execPrefixGen [] (fun q c a => ringExecStep q 64 c a) ops k
 
-private theorem execRingLoop_drop_eq (ops : List (BitVec 64 × BitVec 64)) :
-    ∀ n k, n + k = ops.length →
-      let st := execPrefix ops k
-      execRingLoop (ops.drop k) k st.1 st.2 = execPrefix ops ops.length
-  | 0, k, h => by
-    have heq : k = ops.length := by omega
-    subst heq; simp [List.drop_length, execRingLoop]
-  | n + 1, k, h => by
-    have hk : k < ops.length := by omega
-    rw [List.drop_eq_getElem_cons hk]
-    simp only [execRingLoop]
-    simpa [execPrefix, hk] using execRingLoop_drop_eq ops n (k + 1) (by omega)
+private theorem execRingLoop_eq_prefix (ops : List (BitVec 64 × BitVec 64)) :
+    execRingLoop ops 0 0#64 [] = execPrefix ops ops.length :=
+  ExecKit.execLoopGen_eq_prefix [] (fun q c a => ringExecStep q 64 c a) execRingLoop
+    (fun _ _ _ => rfl) (fun _ _ _ _ _ _ => rfl) ops
 
 private theorem ringExecStep_len {q : List (BitVec 64)} (hq : q.length ≤ 64)
     (code arg : BitVec 64) :
@@ -1137,14 +841,9 @@ private theorem ringExecStep_len {q : List (BitVec 64)} (hq : q.length ≤ 64)
               · rw [ite_eq_right c6]; exact hq
 
 private theorem execPrefix_len (ops : List (BitVec 64 × BitVec 64)) (k : Nat) :
-    (execPrefix ops k).2.length ≤ 64 := by
-  induction k with
-  | zero => simp [execPrefix]
-  | succ k ih =>
-    dsimp only [execPrefix]
-    split
-    · exact ringExecStep_len ih _ _
-    · exact ih
+    (execPrefix ops k).2.length ≤ 64 :=
+  ExecKit.execPrefixGen_inv (fun q => q.length ≤ 64) [] (fun q c a => ringExecStep q 64 c a)
+    (Nat.zero_le _) (fun _ c a h => ringExecStep_len h c a) ops k
 
 private theorem c0_ring_exec_step_wp (Γ : Env)
     (hPushB : Γ.Has "c0_ring_push_back" c0RingPushBackSpec)
@@ -1264,23 +963,14 @@ private theorem c0_ring_exec_step_wp (Γ : Env)
                                                               (Arg.var x2.fst, ())))))))))
       m := by
   let R1 := cell64 pTmp tmpVal ⋆ R
+  have hm1_top : (RingBuf.At pR pData q 64 ⋆ R1) m := sep_cast hm (by dsimp only [R1]; ac_rfl)
   by_cases h0 : code = 0#64
   · subst h0; simp only [ringExecStep, beq_self_eq_true, ↓reduceIte] at hQ ⊢
-    by_cases hcap : q.length < 64
-    · simp only [hcap, ↓reduceIte] at hQ ⊢
-      have hm1 : (RingBuf.At pR pData q 64 ⋆ R1) m := sep_cast hm (by dsimp only [R1]; ac_rfl)
-      sym => fsteps; ftactic =>
-        apply wp_call_of_spec; apply hPushB; dsimp only [vals, Arg.val, c0RingPushBackSpec]
-        refine ⟨pData, q, 64, R1, hm1, fun m' hm' => ?_⟩
-        simp only [hcap, ↓reduceIte] at hm' ⊢
-        rw [wp_jump]; exact hQ m' tmpVal (sep_cast hm' (by dsimp [R1]; ac_rfl))
-    · simp only [hcap, ↓reduceIte] at hQ ⊢
-      have hm1 : (RingBuf.At pR pData q 64 ⋆ R1) m := sep_cast hm (by dsimp only [R1]; ac_rfl)
-      sym => fsteps; ftactic =>
-        apply wp_call_of_spec; apply hPushB; dsimp only [vals, Arg.val, c0RingPushBackSpec]
-        refine ⟨pData, q, 64, R1, hm1, fun m' hm' => ?_⟩
-        simp only [hcap, ↓reduceIte] at hm' ⊢
-        rw [wp_jump]; exact hQ m' tmpVal (sep_cast hm' (by dsimp [R1]; ac_rfl))
+    sym => fsteps; ftactic =>
+      apply wp_call_of_spec; apply hPushB; dsimp only [vals, Arg.val, c0RingPushBackSpec]
+      refine ⟨pData, q, 64, R1, hm1_top, fun m' hm' => ?_⟩
+      by_cases hcap : q.length < 64 <;> simp only [hcap, ↓reduceIte] at hm' hQ ⊢ <;>
+        (rw [wp_jump]; exact hQ m' tmpVal (sep_cast hm' (by dsimp [R1]; ac_rfl)))
   · by_cases h1 : code = 1#64
     · subst h1
       simp only [ringExecStep, show (1#64 == 0#64) = false by decide, beq_self_eq_true,
@@ -1303,21 +993,11 @@ private theorem c0_ring_exec_step_wp (Γ : Env)
         simp only [ringExecStep, show (2#64 == 0#64) = false by decide,
           show (2#64 == 1#64) = false by decide, beq_self_eq_true, Bool.false_eq_true,
           ↓reduceIte] at hQ ⊢
-        by_cases hcap : q.length < 64
-        · simp only [hcap, ↓reduceIte] at hQ ⊢
-          have hm1 : (RingBuf.At pR pData q 64 ⋆ R1) m := sep_cast hm (by dsimp only [R1]; ac_rfl)
-          sym => fsteps; ftactic =>
-            apply wp_call_of_spec; apply hPushF; dsimp only [vals, Arg.val, c0RingPushFrontSpec]
-            refine ⟨pData, q, 64, R1, hm1, fun m' hm' => ?_⟩
-            simp only [hcap, ↓reduceIte] at hm' ⊢
-            sym => fsteps; ftactic => exact hQ m' tmpVal (sep_cast hm' (by dsimp [R1]; ac_rfl))
-        · simp only [hcap, ↓reduceIte] at hQ ⊢
-          have hm1 : (RingBuf.At pR pData q 64 ⋆ R1) m := sep_cast hm (by dsimp only [R1]; ac_rfl)
-          sym => fsteps; ftactic =>
-            apply wp_call_of_spec; apply hPushF; dsimp only [vals, Arg.val, c0RingPushFrontSpec]
-            refine ⟨pData, q, 64, R1, hm1, fun m' hm' => ?_⟩
-            simp only [hcap, ↓reduceIte] at hm' ⊢
-            sym => fsteps; ftactic => exact hQ m' tmpVal (sep_cast hm' (by dsimp [R1]; ac_rfl))
+        sym => fsteps; ftactic =>
+          apply wp_call_of_spec; apply hPushF; dsimp only [vals, Arg.val, c0RingPushFrontSpec]
+          refine ⟨pData, q, 64, R1, hm1_top, fun m' hm' => ?_⟩
+          by_cases hcap : q.length < 64 <;> simp only [hcap, ↓reduceIte] at hm' hQ ⊢ <;>
+            (sym => fsteps; ftactic => exact hQ m' tmpVal (sep_cast hm' (by dsimp [R1]; ac_rfl)))
       · by_cases h3 : code = 3#64
         · subst h3
           simp only [ringExecStep, show (3#64 == 0#64) = false by decide,
@@ -1430,87 +1110,16 @@ theorem c0_ring_exec_wp (Γ : Env)
     c0RingExecSpec xs m Q X → Func.wp Γ c0_ring_exec.body xs m Q X := by
   dsimp only [c0_ring_exec]
   rintro ⟨opsPtr, opsLen, workPtr, workLen, ⟨⟩⟩ m Q X hSpec
-  dsimp only [c0RingExecSpec] at hSpec
-  rcases hSpec with ⟨h568, hworkLt, opsBytes, workRem, R, hopsLen, hopsLt, hrem, hm, hQ⟩
-  have hm_top : (byteArr opsPtr opsBytes ⋆
-      (region workPtr 16 ⋆ region (workPtr + 16#64) workRem ⋆ R)) m := by framecalc
-  obtain ⟨opWords, hopLen, hopGet, heqOps, hm_ops⟩ :=
-    opsBytes_as_array64_gen (enc := u64ToLeBytes) (dec := bytesToU64At)
-      (fun _ => rfl) (fun _ _ => rfl) opsPtr opsBytes hopsLt hm_top
+  obtain ⟨h568, opsBytes, opWords, ow0, ow1, Rframe, hnops_bv, hopsLt60, _, hopPair,
+    hm_pre, hFinish⟩ := ExecKit.exec_preamble_carve (by decide) (by decide) hSpec
   let ops := decodeOpPairs opsBytes
-  have hopsLen_eq : ops.length = opsBytes.length / 16 := by simp [ops, decodeOpPairs]
-  have hm_out16 : (region workPtr 16 ⋆ (region (workPtr + 16#64) workRem ⋆
-      array (t := i64) opsPtr opWords ⋆
-      byteArr (opsPtr + BitVec.ofNat 64 (16 * (opsBytes.length / 16)))
-        (opsBytes.drop (16 * (opsBytes.length / 16))) ⋆ R)) m := by framecalc
-  clear hm hm_top hm_ops
-  obtain ⟨f_out, f_r, hu_o, hd_o, hf_o, hf_r⟩ := sep_iff.mp hm_out16
-  clear hm_out16
-  obtain ⟨outInit, houtInitLen, houtInitArr⟩ := region_to_word8Array 2 (by decide) hf_o
-  rw [← array64_eq_word8Array, array64_eq_array] at houtInitArr
-  rcases outInit with _ | ⟨ow0, _ | ⟨ow1, _ | _⟩⟩ <;> try (simp at houtInitLen; done)
-  have hm_arrOut : (region (workPtr + 16#64) workRem ⋆
-      (array (t := i64) workPtr [ow0, ow1] ⋆ array (t := i64) opsPtr opWords ⋆
-       byteArr (opsPtr + BitVec.ofNat 64 (16 * (opsBytes.length / 16)))
-         (opsBytes.drop (16 * (opsBytes.length / 16))) ⋆ R)) m :=
-    sep_cast (sep_iff.mpr ⟨_, f_r, hu_o, hd_o, houtInitArr, hf_r⟩) (by ac_rfl)
-  clear f_out f_r hu_o hd_o hf_o hf_r houtInitArr
-  have hrem_sp : region (workPtr + 16#64) workRem =
-      (region (workPtr + 16#64) 32 ⋆ (region (workPtr + 48#64) 8 ⋆
-       (region (workPtr + 56#64) 512 ⋆ region (workPtr + 568#64) (workLen.toNat - 568)))) := by
-    have hs1 := region_split_eq (a := workPtr + 16#64) (n := workRem) (n1 := 32)
-      (n2 := workRem - 32) (by omega) (by omega)
-    have hs2 := region_split_eq (a := workPtr + 48#64) (n := workRem - 32) (n1 := 8)
-      (n2 := workRem - 40) (by omega) (by omega)
-    have hs3 := region_split_eq (a := workPtr + 56#64) (n := workRem - 40) (n1 := 512)
-      (n2 := workLen.toNat - 568) (by omega) (by omega)
-    have ha1 : workPtr + 16#64 + BitVec.ofNat 64 32 = workPtr + 48#64 := by
-      apply BitVec.eq_of_toNat_eq; simp
-    have ha2 : workPtr + 48#64 + BitVec.ofNat 64 8 = workPtr + 56#64 := by
-      apply BitVec.eq_of_toNat_eq; simp
-    have ha3 : workPtr + 56#64 + BitVec.ofNat 64 512 = workPtr + 568#64 := by
-      apply BitVec.eq_of_toNat_eq; simp
-    rw [ha1] at hs1; rw [ha2] at hs2; rw [ha3] at hs3
-    rw [hs1, hs2, hs3]
-  have hm_sp0 : (region (workPtr + 16#64) 32 ⋆ (region (workPtr + 48#64) 8 ⋆
-      (region (workPtr + 56#64) 512 ⋆ region (workPtr + 568#64) (workLen.toNat - 568) ⋆
-       array (t := i64) workPtr [ow0, ow1] ⋆ array (t := i64) opsPtr opWords ⋆
-       byteArr (opsPtr + BitVec.ofNat 64 (16 * (opsBytes.length / 16)))
-         (opsBytes.drop (16 * (opsBytes.length / 16))) ⋆ R))) m := by
-    rw [hrem_sp] at hm_arrOut; framecalc
-  clear hm_arrOut
-  obtain ⟨hdr0, hhdr0, hm_sp1⟩ := region_to_bytes_frame hm_sp0; clear hm_sp0
-  have hm_sp1' : (region (workPtr + 48#64) 8 ⋆
-      (bytes (workPtr + 16#64) hdr0 ⋆ region (workPtr + 56#64) 512 ⋆
-       region (workPtr + 568#64) (workLen.toNat - 568) ⋆
-       array (t := i64) workPtr [ow0, ow1] ⋆ array (t := i64) opsPtr opWords ⋆
-       byteArr (opsPtr + BitVec.ofNat 64 (16 * (opsBytes.length / 16)))
-         (opsBytes.drop (16 * (opsBytes.length / 16))) ⋆ R)) m := sep_cast hm_sp1 (by ac_rfl)
-  clear hm_sp1
-  obtain ⟨tv0, hm_sp2⟩ := region8_to_cell64_frame hm_sp1'; clear hm_sp1'
-  have hm_sp2' : (region (workPtr + 56#64) 512 ⋆
-      (bytes (workPtr + 16#64) hdr0 ⋆ cell64 (workPtr + 48#64) tv0 ⋆
-       region (workPtr + 568#64) (workLen.toNat - 568) ⋆
-       array (t := i64) workPtr [ow0, ow1] ⋆ array (t := i64) opsPtr opWords ⋆
-       byteArr (opsPtr + BitVec.ofNat 64 (16 * (opsBytes.length / 16)))
-         (opsBytes.drop (16 * (opsBytes.length / 16))) ⋆ R)) m := sep_cast hm_sp2 (by ac_rfl)
-  clear hm_sp2
-  obtain ⟨initSlots, hInitLen, hm_sp3⟩ :=
-    region_to_array64_frame 64 (by decide) hm_sp2'; clear hm_sp2'
-  have hm_init : (bytes (workPtr + 16#64) hdr0 ⋆ array (t := i64) (workPtr + 56#64) initSlots ⋆
-      cell64 (workPtr + 48#64) tv0 ⋆ region (workPtr + 568#64) (workLen.toNat - 568) ⋆
-      array (t := i64) workPtr [ow0, ow1] ⋆ array (t := i64) opsPtr opWords ⋆
-      byteArr (opsPtr + BitVec.ofNat 64 (16 * (opsBytes.length / 16)))
-        (opsBytes.drop (16 * (opsBytes.length / 16))) ⋆ R) m := by
-    framecalc
-  clear hm_sp3
-  let Rbase : Mem 64 → Prop := region (workPtr + 568#64) (workLen.toNat - 568) ⋆
-    array (t := i64) opsPtr opWords ⋆
-    byteArr (opsPtr + BitVec.ofNat 64 (16 * (opsBytes.length / 16)))
-      (opsBytes.drop (16 * (opsBytes.length / 16))) ⋆ R
+  let Rbase : Mem 64 → Prop := array (t := i64) opsPtr opWords ⋆ Rframe
   let Rtail : Mem 64 → Prop := array (t := i64) workPtr [ow0, ow1] ⋆ Rbase
-  have hnops_bv : (opsLen >>> 4).toNat = ops.length := by
-    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, ← hopsLen, hopsLen_eq]
+  obtain ⟨hdr0, tv0, initSlots, hhdr0, hInitLen, hm_init⟩ :=
+    ExecKit.exec_slot64_carve (hdrSz := 32) (workPtr := workPtr)
+      (offTmp := 48#64) (offData := 56#64) (by decide) rfl rfl (Rrest := Rtail)
+      (sep_cast hm_pre (by dsimp only [Rtail, Rbase]; ac_rfl))
+  clear hm_pre
   unfold Func.wp c0_ring_exec_body
   sym =>
     fsteps_nogrp
@@ -1522,7 +1131,7 @@ theorem c0_ring_exec_wp (Γ : Env)
       | (apply wp_call_of_spec; apply hInit; dsimp only [vals, Arg.val, c0RingInitSpec]
          refine ⟨by decide, hdr0, initSlots, cell64 (workPtr + 48#64) 0#64 ⋆ Rtail,
            by simpa [C0RingBuf.sizeof] using hhdr0, hInitLen,
-           by dsimp only [Rtail, Rbase]; framecalc, fun m1 hm1 => ?_⟩
+           by dsimp only [Rtail, Rbase] at *; framecalc, fun m1 hm1 => ?_⟩
          clear hm_init
          refine wp_while_record_mem (ts := [i64, i64]) (α := Nat)
            (fun oi => ((execPrefix ops oi).1, BitVec.ofNat 64 oi, ()))
@@ -1535,33 +1144,22 @@ theorem c0_ring_exec_wp (Γ : Env)
            sym =>
              fsteps_nogrp
              · tactic =>
-                 have hm1' :
-                     (RingBuf.At (workPtr + 16#64) (workPtr + 56#64) (execPrefix ops 0).2 64 ⋆
-                       cell64 (workPtr + 48#64) 0#64 ⋆
-                       array (t := i64) workPtr [ow0, ow1] ⋆ Rbase) m1 := by
-                   dsimp only [Rtail] at hm1
-                   change (RingBuf.At (workPtr + 16#64) (workPtr + 56#64) [] 64 ⋆
-                     (cell64 (workPtr + 48#64) 0#64 ⋆
-                       (array (t := i64) workPtr [ow0, ow1] ⋆ Rbase))) m1 at hm1
-                   dsimp only [execPrefix]
-                   exact sep_cast hm1 (by ac_rfl)
-                 have hj := hJ 0 m1 ⟨Nat.zero_le _, 0#64, hm1'⟩
-                 dsimp only [execPrefix] at hj
+                 dsimp only [Rtail] at hm1
+                 have hj := hJ 0 m1 ⟨Nat.zero_le _, 0#64, by
+                   dsimp only [execPrefix, ExecKit.execPrefixGen]
+                   exact sep_cast hm1 (by ac_rfl)⟩
+                 dsimp only [execPrefix, ExecKit.execPrefixGen] at hj
                  exact hj
          · intro J oi ml ⟨hoi, tv, hml⟩ ih
            by_cases hdone : ops.length ≤ oi
            · have heq : oi = ops.length := by omega
              subst heq
-             have hloop_eq : execRingLoop ops 0 0#64 [] = execPrefix ops ops.length := by
-               simpa only [List.drop_zero, execPrefix] using
-                 execRingLoop_drop_eq ops ops.length 0 (by omega)
              let stFinal := execPrefix ops ops.length
              sym =>
                fsteps_nogrp
                · tactic =>
                    rename_i hc
-                   change ops.length % 2 ^ 64 < (opsLen >>> 4).toNat at hc
-                   rw [hnops_bv, Nat.mod_eq_of_lt (by omega)] at hc; omega
+                   exact False.elim (ExecKit.exec_loop_done_contra hnops_bv hopsLt60 hc)
                · ftactic =>
                    apply wp_call_of_spec; apply hLen; dsimp only [vals, Arg.val, c0RingLenSpec]
                    refine ⟨workPtr + 56#64, stFinal.2, 64,
@@ -1569,220 +1167,114 @@ theorem c0_ring_exec_wp (Γ : Env)
                        array (t := i64) workPtr [stFinal.1, ow1] ⋆ Rbase,
                      by framecalc, fun m2 hm2 => ?_⟩
                    clear hml
-                   rw [← array64_eq_array,
-                     array64_split_idx workPtr [stFinal.1, ow1] 1 (by simp)] at hm2
-                   simp only [List.take_succ_cons, List.take_zero, List.drop_succ_cons,
-                     List.drop_nil, array64_isArray.cons, array64_isArray.nil, sep_emp,
-                     List.getElem_cons_succ, List.getElem_cons_zero] at hm2
-                   have hsp8 : workPtr + BitVec.ofNat 64 (8 * 1) = workPtr + 8#64 := rfl
-                   rw [hsp8] at hm2
-                   change (RingBuf.At (workPtr + 16#64) (workPtr + 56#64) stFinal.2 64 ⋆
-                     (cell64 (workPtr + 48#64) tv ⋆
-                       (cell64 (workPtr + 8#64) ow1 ⋆ cell64 workPtr stFinal.1) ⋆ Rbase)) m2 at hm2
-                   rw [show (BitVec.ofNat (OfNat.ofNat 64) (OfNat.ofNat 1) * 8 : BitVec 64) =
-                     8#64 from rfl]
-                   refine wp_store_cell64 (v0 := ow1) (a := Arg.var (workPtr + 8#64))
-                     (v := Arg.var (BitVec.ofNat 64 stFinal.2.length))
-                     (R := RingBuf.At (workPtr + 16#64) (workPtr + 56#64) stFinal.2 64 ⋆
-                       cell64 (workPtr + 48#64) tv ⋆ cell64 workPtr stFinal.1 ⋆ Rbase)
-                     (sep_cast hm2 (by ac_rfl)) fun ms hm_stored => ?_
-                   dsimp only [Arg.val] at hm_stored
-                   rw [wp_ret]
-                   have hm_st' : (RingBuf.At (workPtr + 16#64) (workPtr + 56#64) stFinal.2 64 ⋆
-                       (cell64 (workPtr + 48#64) tv ⋆
-                        cell64 (workPtr + 8#64) (BitVec.ofNat 64 stFinal.2.length) ⋆
-                        cell64 workPtr stFinal.1 ⋆ Rbase)) ms := sep_cast hm_stored (by ac_rfl)
-                   obtain ⟨head, slots, hwf, _, hm_raw⟩ := ringBuf_at_elim hm_st'
-                   have hreass :
-                       array (t := i64) workPtr [stFinal.1, BitVec.ofNat 64 stFinal.2.length] =
-                         (cell64 (workPtr + 8#64) (BitVec.ofNat 64 stFinal.2.length) ⋆
-                           cell64 workPtr stFinal.1) := by
-                     rw [← array64_eq_array, array64_split_idx workPtr
-                       [stFinal.1, BitVec.ofNat 64 stFinal.2.length] 1 (by simp)]
-                     simp only [List.take_succ_cons, List.take_zero, List.drop_succ_cons,
-                       List.drop_nil, array64_isArray.cons, array64_isArray.nil, sep_emp,
-                       List.getElem_cons_succ, List.getElem_cons_zero, hsp8]
-                   have h2b := array64_two_eq_byteArr_gen (enc := u64ToLeBytes) (fun _ => rfl)
-                     workPtr stFinal.1 (BitVec.ofNat 64 stFinal.2.length)
-                   let hdrFin : List UInt8 :=
-                     ({ data := workPtr + 56#64
-                      , cap := BitVec.ofNat 64 64
-                      , head := BitVec.ofNat 64 head
-                      , len := BitVec.ofNat 64 stFinal.2.length } : C0RingBuf).toBytes
-                   have hm_unp : (bytes (workPtr + 16#64) hdrFin ⋆
-                       (array (t := i64) (workPtr + 56#64) slots ⋆
-                        (cell64 (workPtr + 48#64) tv ⋆
-                         (byteArr workPtr (u64ToLeBytes stFinal.1 ++
-                            u64ToLeBytes (BitVec.ofNat 64 stFinal.2.length)) ⋆ Rbase)))) ms := by
-                     rw [← h2b, hreass]; exact sep_cast hm_raw (by ac_rfl)
-                   have hreg_r :
-                       ∀ f, bytes (workPtr + 16#64) hdrFin f → region (workPtr + 16#64) 32 f :=
-                     fun _ hf => by
-                       simpa [hdrFin, C0RingBuf.toBytes_length] using bytes_to_region hf
-                   have hreg_t :
-                       ∀ f, cell64 (workPtr + 48#64) tv f → region (workPtr + 48#64) 8 f := by
-                     intro f hf
-                     have hf64 : array64 (workPtr + 48#64) [tv] f := by
-                       rwa [array64_isArray.cons, array64_isArray.nil, sep_emp]
-                     exact array64_to_region_len (n := 1) (by simp) (by simp) hf64
-                   have hreg_d : ∀ f, array (t := i64) (workPtr + 56#64) slots f →
-                       region (workPtr + 56#64) 512 f := by
-                     intro f hf
-                     have hf64 : array64 (workPtr + 56#64) slots f := by rwa [array64_eq_array]
-                     have h512 : 8 * slots.length = 512 := by rw [hwf.2.1]
-                     rw [← h512]
-                     exact array64_to_region_len rfl (by omega) hf64
-                   have hm_a1 : (region (workPtr + 16#64) 32 ⋆
-                       (array (t := i64) (workPtr + 56#64) slots ⋆
-                        (cell64 (workPtr + 48#64) tv ⋆
-                         (byteArr workPtr (u64ToLeBytes stFinal.1 ++
-                            u64ToLeBytes (BitVec.ofNat 64 stFinal.2.length)) ⋆ Rbase)))) ms :=
-                     sep_mono hreg_r hm_unp
-                   have hm_a2 : (region (workPtr + 56#64) 512 ⋆
-                       (region (workPtr + 16#64) 32 ⋆
-                        (cell64 (workPtr + 48#64) tv ⋆
-                         (byteArr workPtr (u64ToLeBytes stFinal.1 ++
-                            u64ToLeBytes (BitVec.ofNat 64 stFinal.2.length)) ⋆ Rbase)))) ms :=
-                     sep_mono hreg_d (sep_cast hm_a1 (by ac_rfl))
-                   have hm_all : (region (workPtr + 48#64) 8 ⋆
-                       (region (workPtr + 16#64) 32 ⋆
-                        (region (workPtr + 56#64) 512 ⋆
-                         (byteArr workPtr (u64ToLeBytes stFinal.1 ++
-                            u64ToLeBytes (BitVec.ofNat 64 stFinal.2.length)) ⋆ Rbase)))) ms :=
-                     sep_mono hreg_t (sep_cast hm_a2 (by ac_rfl))
-                   have hm_fin : (byteArr opsPtr opsBytes ⋆
-                       byteArr workPtr (u64ToLeBytes stFinal.1 ++
-                         u64ToLeBytes (BitVec.ofNat 64 stFinal.2.length)) ⋆
-                       region (workPtr + 16#64) workRem ⋆ R) ms := by
-                     rw [hrem_sp, heqOps]; dsimp only [Rbase] at hm_all ⊢; framecalc
-                   dsimp only [ops] at hloop_eq
-                   dsimp only [vals, Arg.val, execRingModel, ops, stFinal] at hQ hm_fin ⊢
-                   rw [hloop_eq] at hQ; exact hQ _ hm_fin
+                   have hm2' : (array (t := i64) workPtr [stFinal.1, ow1] ⋆
+                       (RingBuf.At (workPtr + 16#64) (workPtr + 56#64) stFinal.2 64 ⋆
+                         cell64 (workPtr + 48#64) tv ⋆ Rbase)) m2 :=
+                     sep_cast hm2 (by ac_rfl)
+                   clear hm2
+                   sym =>
+                     fsteps_nogrp
+                     ftactic =>
+                       rename_i ms hm_stored
+                       clear hm2'
+                       obtain ⟨head, slots, hwf, _, hm_raw⟩ :=
+                         ringBuf_at_elim (pR := workPtr + 16#64) (pData := workPtr + 56#64)
+                           (q := stFinal.2) (cap := 64)
+                           (R := array (t := i64) workPtr
+                             [stFinal.1, BitVec.ofNat 64 stFinal.2.length] ⋆
+                             cell64 (workPtr + 48#64) tv ⋆ Rbase)
+                           (sep_cast hm_stored (by ac_rfl))
+                       clear hm_stored
+                       have hm_reg := ExecKit.exec_slot64_epilogue
+                         (hdrSz := 32) (workPtr := workPtr) (offTmp := 48#64) (offData := 56#64)
+                         (by decide) rfl rfl (C0RingBuf.toBytes_length _) hwf.2.1
+                         (tv := tv)
+                         (Rrest := array (t := i64) workPtr
+                           [stFinal.1, BitVec.ofNat 64 stFinal.2.length] ⋆ Rbase)
+                         (sep_cast hm_raw (by ac_rfl))
+                       have hmod_eq : execRingModel opsBytes =
+                           (stFinal.1, BitVec.ofNat 64 stFinal.2.length) := by
+                         dsimp only [execRingModel]
+                         rw [show execRingLoop (decodeOpPairs opsBytes) 0 0#64 [] = stFinal from
+                           execRingLoop_eq_prefix ops]
+                       have hfin := hFinish ms
+                       rw [hmod_eq] at hfin
+                       apply hfin
+                       exact sep_cast hm_reg (by dsimp only [Rbase]; ac_rfl)
            · have hoi_lt : oi < ops.length := by omega
              have hinv_len : (execPrefix ops oi).2.length ≤ 64 := execPrefix_len ops oi
-             have hoi_16 : (BitVec.ofNat 64 oi <<< 1) = BitVec.ofNat 64 (2 * oi) := by
-               apply BitVec.eq_of_toNat_eq
-               rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat,
-                 Nat.mod_eq_of_lt (by omega), Nat.shiftLeft_eq,
-                 BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-               omega
-             have hbase0 : (BitVec.ofNat 64 oi <<< 1 * 8#64).toNat / 8 = 2 * oi := by
-               rw [hoi_16]; exact u64_ofNat_mul8_div8 (by omega)
-             have hbase1 : ((BitVec.ofNat 64 oi <<< 1 + 1#64) * 8#64).toNat / 8 = 2 * oi + 1 := by
-               rw [hoi_16, show BitVec.ofNat 64 (2 * oi) + 1#64 = BitVec.ofNat 64 (2 * oi + 1) from
-                 by apply BitVec.eq_of_toNat_eq
-                    simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
-                      Nat.mod_eq_of_lt (by omega : 2 * oi < 2 ^ 64),
-                      Nat.mod_eq_of_lt (by decide : 1 < 2 ^ 64),
-                      Nat.mod_eq_of_lt (by omega : 2 * oi + 1 < 2 ^ 64)]]
-               exact u64_ofNat_mul8_div8 (by omega)
+             obtain ⟨h0, h1, hc_eq, ha_eq⟩ := hopPair oi hoi_lt
              dsimp only [Rbase] at hml
              sym =>
                fsteps_nogrp
                · ftactic =>
                    first
-                   | (exfalso; rename_i hc _; change ¬ oi % 2 ^ 64 < (opsLen >>> 4).toNat at hc
-                      rw [hnops_bv, Nat.mod_eq_of_lt (by omega)] at hc; exact absurd hoi_lt hc)
+                   | (exfalso; rename_i hc _
+                      exact ExecKit.exec_loop_active_contra hnops_bv hoi_lt hopsLt60 hc)
                    | (rw [wp]; intro Js hJs
                       apply @c0_ring_exec_step_wp Γ hPushB hPopF hPushF hPopB hPeekF hPeekA
                         hClear hEmpty hFull hLen (workPtr + 16#64) (workPtr + 56#64)
                         (workPtr + 48#64)
-                        opWords[(BitVec.ofNat 64 oi <<< 1 * 8#64).toNat / 8]
-                        opWords[((BitVec.ofNat 64 oi <<< 1 + 1#64) * 8#64).toNat / 8]
+                        (opWords[(BitVec.ofNat 64 oi <<< 1 * 8#64).toNat / 8]'h0)
+                        (opWords[((BitVec.ofNat 64 oi <<< 1 + 1#64) * 8#64).toNat / 8]'h1)
                         tv (execPrefix ops oi).2 hinv_len
                         (array (t := i64) workPtr [ow0, ow1] ⋆ Rbase)
                         ml [i64] Q X Js.fst (sep_cast hml (by dsimp only [Rbase]; ac_rfl))
                       dsimp only; intro m' t' hm'
                       apply hJs.1 ((ringExecStep (execPrefix ops oi).2 64
-                        opWords[(BitVec.ofNat 64 oi <<< 1 * 8#64).toNat / 8]
-                        opWords[((BitVec.ofNat 64 oi <<< 1 + 1#64) * 8#64).toNat / 8]).2, ()) m'
-                      have hop_p := hopGet oi (by rw [← hopsLen_eq]; exact hoi_lt)
-                      rw [list_getElem_eq_getElem! opWords _ hbase0,
-                        list_getElem_eq_getElem! opWords _ hbase1, hop_p.1, hop_p.2] at hm' ⊢
-                      have h1 : bytesToU64At opsBytes (16 * oi) = ops[oi].1 := by
-                        simp [ops, decodeOpPairs]
-                      have h2 : bytesToU64At opsBytes (16 * oi + 8) = ops[oi].2 := by
-                        simp [ops, decodeOpPairs]
-                      rw [h1, h2] at hm' ⊢
-                      have hoi1 :
-                          (BitVec.ofNat 64 oi + 1 : BitVec 64) = BitVec.ofNat 64 (oi + 1) := by
-                        apply BitVec.eq_of_toNat_eq
-                        rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-                          show (1 : BitVec 64).toNat = 1 from rfl,
-                          Nat.mod_eq_of_lt (by omega : oi < 2 ^ 64),
-                          Nat.mod_eq_of_lt (by omega : oi + 1 < 2 ^ 64)]
-                      have hpf : (execPrefix ops (oi + 1)).1 =
-                          (execPrefix ops oi).1 * 1315423911 ^^^
-                            ((ringExecStep (execPrefix ops oi).2 64 ops[oi].1 ops[oi].2).2 +
-                              BitVec.ofNat 64 oi * 17 + 1) := by
-                        simp only [execPrefix, hoi_lt, ↓reduceDIte]; rfl
+                        (opWords[(BitVec.ofNat 64 oi <<< 1 * 8#64).toNat / 8]'h0)
+                        (opWords[((BitVec.ofNat 64 oi <<< 1 + 1#64) * 8#64).toNat / 8]'h1)).2, ())
+                        m'
+                      rw [hc_eq, ha_eq] at hm' ⊢
+                      have hsucc := ExecKit.execPrefixGen_succ_of_lt []
+                        (fun q c a => ringExecStep q 64 c a) ops hoi_lt
                       t_wp_unfold
                       dsimp only [vals, Arg.val]
-                      rw [hoi1, ← hpf]
+                      rw [ExecKit.bv64_succ_of_lt60 hoi_lt hopsLt60]
+                      have hacc : (execPrefix ops (oi + 1)).1 =
+                          (execPrefix ops oi).1 * 1315423911 ^^^
+                            ((ringExecStep (execPrefix ops oi).2 64 (ops[oi]'hoi_lt).1
+                              (ops[oi]'hoi_lt).2).2 + BitVec.ofNat 64 oi * 17 + 1) := by
+                        dsimp only [execPrefix, execAccStep] at hsucc ⊢
+                        rw [hsucc]; rfl
+                      rw [← hacc]
                       refine ih (oi + 1) m' (by omega) ⟨by omega, t', ?_⟩
-                      dsimp only [execPrefix]; simp only [hoi_lt, ↓reduceDIte]
+                      rw [hsucc]
                       exact sep_cast hm' (by dsimp only [Rbase]; ac_rfl))
                · tactic =>
-                   rename_i hc _ _; change ¬ oi % 2 ^ 64 < (opsLen >>> 4).toNat at hc
-                   rw [hnops_bv, Nat.mod_eq_of_lt (by omega)] at hc; exact absurd hoi_lt hc)
+                   rename_i hc _ _
+                   exact False.elim (ExecKit.exec_loop_active_contra hnops_bv hoi_lt hopsLt60 hc))
 
 theorem c0_ring_fi6_wp (Γ : Env) (hExec : Γ.Has "c0_ring_exec" c0RingExecSpec) :
     ∀ (xs : Tup Val c0_ring_fi6.as) (m : Mem 64)
       (Q : Post c0_ring_fi6.rs) (X : XPost),
     c0RingFi6Spec xs m Q X → Func.wp Γ c0_ring_fi6.body xs m Q X := by
   dsimp only [c0_ring_fi6]
-  rintro ⟨p1, l1, p2, l2, po, outlen, ⟨⟩⟩ m Q X hSpec
-  dsimp only [c0RingFi6Spec] at hSpec
-  rcases hSpec with ⟨h568, hl2, h16, houtLt, opsBytes, workRem, outTail, R,
-    hl1, hopsLt, hwRem, hoTail, hm, hQ⟩
+  rintro ⟨p1, l1, p2, l2, po, outlen, ⟨⟩⟩ m Q X
+    ⟨h568, hl2, h16, _, opsBytes, workRem, outTail, R, hl1, hopsLt, hwRem, _, hm, hQ⟩
   unfold Func.wp c0_ring_fi6_body
   sym =>
     fsteps_nogrp
     ftactic =>
-      apply wp_call_of_spec; apply hExec; dsimp only [vals, Arg.val, c0RingExecSpec]
-      have hm_exec : (byteArr p1 opsBytes ⋆ region p2 16 ⋆ region (p2 + 16#64) workRem ⋆
-          (region po 16 ⋆ region (po + 16#64) outTail ⋆ R)) m := by framecalc
-      clear hm
+      apply wp_call_of_spec; apply hExec; dsimp only [vals, Arg.val, c0RingExecSpec,
+        c0ContainerExecSpec]
       refine ⟨h568, hl2, opsBytes, workRem, region po 16 ⋆ region (po + 16#64) outTail ⋆ R,
-        hl1, hopsLt, hwRem, hm_exec, fun m1 hm1 => ?_⟩
-      let res := execRingModel opsBytes
-      have h2b := array64_two_eq_byteArr_gen (enc := u64ToLeBytes) (fun _ => rfl)
-      have hm1' : (region po 16 ⋆ (array (t := i64) p2 [res.1, res.2] ⋆
-          byteArr p1 opsBytes ⋆ region (p2 + 16#64) workRem ⋆
-          region (po + 16#64) outTail ⋆ R)) m1 := by
-        rw [← h2b p2 res.1 res.2] at hm1; framecalc
+        hl1, hopsLt, hwRem, sep_cast hm (by ac_rfl), fun m1 hm1 => ?_⟩
+      clear hm
+      obtain ⟨ow0, ow1, Rf, hm_go, hOut⟩ :=
+        ExecKit.fi6_copy_carve (res := execRingModel opsBytes) hm1
       clear hm1
-      obtain ⟨f_out, f_r, hu_o, hd_o, hf_o, hf_r⟩ := sep_iff.mp hm1'; clear hm1'
-      obtain ⟨outInit, houtInitLen, houtInitArr⟩ := region_to_word8Array 2 (by decide) hf_o
-      rw [← array64_eq_word8Array, array64_eq_array] at houtInitArr
-      rcases outInit with _ | ⟨ow0, _ | ⟨ow1, _ | _⟩⟩ <;> try (simp at houtInitLen; done)
-      have hm_go : (array (t := i64) p2 [res.1, res.2] ⋆ array (t := i64) po [ow0, ow1] ⋆
-          byteArr p1 opsBytes ⋆ region (p2 + 16#64) workRem ⋆
-          region (po + 16#64) outTail ⋆ R) m1 := by
-        have hm_tmp := sep_iff.mpr ⟨_, f_r, hu_o, hd_o, houtInitArr, hf_r⟩; framecalc
       sym =>
         fsteps
         all_goals ftactic =>
-          first | (exfalso; omega) |
-          (rename_i m' hm_fin
-           have hm_out : (byteArr p1 opsBytes ⋆
-               byteArr p2 (u64ToLeBytes res.1 ++ u64ToLeBytes res.2) ⋆
-               region (p2 + 16#64) workRem ⋆
-               byteArr po (u64ToLeBytes res.1 ++ u64ToLeBytes res.2) ⋆
-               region (po + 16#64) outTail ⋆ R) m' := by
-             have hm_f : (array (t := i64) p2 [res.1, res.2] ⋆ array (t := i64) po [res.1, res.2] ⋆
-                 byteArr p1 opsBytes ⋆ region (p2 + 16#64) workRem ⋆
-                 region (po + 16#64) outTail ⋆ R) m' := by framecalc
-             rw [h2b p2 res.1 res.2, h2b po res.1 res.2] at hm_f
-             clear hm_fin; framecalc
-           clear hm_fin; dsimp only [res, execRingModel] at hQ hm_out ⊢; exact hm_out)
-
-public section
+          first
+          | (exfalso; omega)
+          | (rename_i m' hm_fin; clear hm_go; exact hOut m' (sep_cast hm_fin (by ac_rfl)))
 
 /-- Segment certificate for `c0RingBuf_fns` (`14` functions). -/
-theorem c0RingBufSegCert : SegCert [] c0RingBuf_fns Spec.RingBuf.specs := by
+public theorem c0RingBufSegCert : SegCert [] c0RingBuf_fns Spec.RingBuf.specs := by
   intro Γ _ hSat
-  simp only [TableImpl, c0RingBuf_fns, Spec.RingBuf.specs]
+  dsimp only [TableImpl, c0RingBuf_fns, Spec.RingBuf.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, c0_ring_init_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, c0_ring_clear_wp Γ⟩
@@ -1804,98 +1296,49 @@ theorem c0RingBufSegCert : SegCert [] c0RingBuf_fns Spec.RingBuf.specs := by
   · exact ⟨⟨rfl, rfl, rfl⟩, c0_ring_fi6_wp Γ (has_c0_ring_exec hSat)⟩
 
 /-- Canonical `ModuleOk` for `c0RingBufMod`. -/
-theorem c0RingBufMod_moduleOk : ModuleOk (Env.ofTable Spec.RingBuf.specs) c0RingBufMod := by
-  have hWf : AllFns Fn.Wf c0RingBufMod.fns := by
-    repeat
-      first
-      | refine ⟨c0RingBufMod_fns_wf _ (by simp [c0RingBufMod, c0RingBuf_fns]), ?_⟩
-      | exact trivial
-  exact ModuleOk.ofCanonical c0RingBufMod_checkAcyclic hWf rfl
-    (fun Γ hSat => c0RingBufSegCert Γ (fun _ h => nomatch h) hSat)
+public theorem c0RingBufMod_moduleOk : ModuleOk (Env.ofTable Spec.RingBuf.specs) c0RingBufMod :=
+  ModuleOk.ofCanonical c0RingBufMod_checkAcyclic (ExecKit.allFns_wf_of_forall c0RingBufMod_fns_wf)
+    rfl (fun Γ hSat => c0RingBufSegCert Γ (fun _ h => nomatch h) hSat)
 
 /-- Verified `QbeUnit` for `C0RingBuf`. -/
-@[expose] def c0RingBufUnit : Native.QbeUnit where
+@[expose] public def c0RingBufUnit : Native.QbeUnit where
   mod := c0RingBufMod
   env := Env.ofTable Spec.RingBuf.specs
   modOk := c0RingBufMod_moduleOk
 
 /-- Canonical native ABI for `c0_ring_exec` (`1` read-only ops input, `568` B scratch). -/
-@[expose] def c0RingExecAbi : Native.NativeAbi :=
+@[expose] public def c0RingExecAbi : Native.NativeAbi :=
   Native.NativeAbi.ofArgs #[.ptr 0, .len 0, .scratchPtr 0, .scratchLen 0] #[568] #[(0, 16)]
 
 /-- Decidable native domain guard for `c0_ring_exec`. -/
-@[expose] def c0RingExecDom : Native.NativeDom :=
+@[expose] public def c0RingExecDom : Native.NativeDom :=
   fun ins => decide (ins.size = 1) &&
     Native.nativeArenaDom c0RingExecAbi Native.maxNativeArenaBytes ins
 
 /-- Native postcondition for `c0_ring_exec`. -/
-@[expose] def c0RingExecPost : Native.NativePost :=
+@[expose] public def c0RingExecPost : Native.NativePost :=
   fun ins obs =>
     let res := execRingModel (ins.getD 0 [])
     obs.rc = res.1 ∧ obs.outs = #[u64ToLeBytes res.1 ++ u64ToLeBytes res.2]
 
+public theorem ringExecCallSpec :
+    Native.QbeCallSpec c0RingBufUnit "c0_ring_exec"
+      c0RingExecAbi c0RingExecDom c0RingExecPost :=
+  ExecKit.containerExecCallSpec 568 (by decide) (by decide) execRingModel
+    c0RingBufUnit c0_ring_exec
+    (by simp [c0RingBufUnit, c0RingBufMod, c0RingBuf_fns]) rfl rfl rfl (fun _ => rfl)
+    (fun _ _ => Iff.rfl)
+    (has_c0_ring_exec (Env.Sat.ofTable (tbl := Spec.RingBuf.specs)
+      (Module.fns_namesNodup_of_checkAcyclic c0RingBufMod_checkAcyclic) (fun _ h => h)))
+
 /-- Verified `NativeProc` for `c0_ring_exec`. -/
-@[expose] def c0RingExecProc : Native.NativeProc where
+@[expose] public def c0RingExecProc : Native.NativeProc where
   unit := c0RingBufUnit
   fn := "c0_ring_exec"
   abi := c0RingExecAbi
   dom := c0RingExecDom
   post := c0RingExecPost
-  spec := by
-    refine ⟨c0_ring_exec.body, ?_, rfl, ?_, ?_⟩
-    · simp only [c0RingBufUnit, c0RingBufMod, c0RingBuf_fns, List.mem_cons]
-      repeat (first | exact Or.inl rfl | apply Or.inr)
-    · intro ins hdom
-      simp only [c0RingExecDom, Bool.and_eq_true] at hdom; exact hdom.2
-    · intro ins hdom inBufs scrBufs hin hscr hnwIn hnwScr m hm
-      simp only [c0RingExecDom, Bool.and_eq_true, decide_eq_true_eq] at hdom
-      rcases hin with ⟨hinLen, hinGet⟩; rcases hscr with ⟨hscrLen, hscrGet⟩
-      have hlen1 : inBufs.length = 1 := hinLen.trans hdom.1
-      have hlenS : scrBufs.length = 1 := by
-        simpa [c0RingExecAbi, Native.NativeAbi.ofArgs] using hscrLen
-      rcases inBufs with _ | ⟨⟨pOps, bOps⟩, _ | _⟩ <;> simp at hlen1
-      rcases scrBufs with _ | ⟨⟨pWork, bWork⟩, _ | _⟩ <;> simp at hlenS
-      have hbOps : bOps = ins[0] := hinGet 0 (by omega)
-      have hOpsD : ins.getD 0 [] = bOps := by simp [Array.getD, hdom.1, hbOps]
-      have hbWork : bWork = List.replicate 568 0 := hscrGet 0 (by decide)
-      have hWorkNw : pWork.toNat + bWork.length < 2 ^ 64 := hnwScr (pWork, bWork) (by simp)
-      have hOpsNw : pOps.toNat + bOps.length < 2 ^ 64 := hnwIn (pOps, bOps) (by simp)
-      simp only [Native.arenaMem, sep_emp, Native.nativeArgs, Native.evalNativeArg,
-        c0RingExecAbi, Native.NativeAbi.ofArgs, List.getD, List.getElem?_cons_zero,
-        Option.getD_some] at hm ⊢
-      have hm1 : (byteArr pOps bOps ⋆ region pWork 16 ⋆ region (pWork + 16#64) 552 ⋆ emp) m := by
-        have h1 : (bytes pOps bOps ⋆ region pWork 568) m :=
-          sep_mono_r (fun _ hb => ⟨bWork, by rw [hbWork, List.length_replicate], hb.symm⟩) hm
-        rw [← byteArr_eq_bytes pOps bOps (by omega),
-          region_split_eq (a := pWork) (n1 := 16) (n2 := 552) (n := 568) rfl (by decide)] at h1
-        framecalc
-      have hNodup : (Spec.RingBuf.specs.map SpecEntry.name).Nodup :=
-        Module.fns_namesNodup_of_checkAcyclic c0RingBufMod_checkAcyclic
-      have hSat : Env.Sat (Env.ofTable Spec.RingBuf.specs) Spec.RingBuf.specs :=
-        Env.Sat.ofTable hNodup (fun _ h => h)
-      refine c0_ring_exec_wp (Env.ofTable Spec.RingBuf.specs)
-        (has_c0_ring_init hSat) (has_c0_ring_push_back hSat) (has_c0_ring_pop_front hSat)
-        (has_c0_ring_push_front hSat) (has_c0_ring_pop_back hSat) (has_c0_ring_peek_front hSat)
-        (has_c0_ring_peek_at hSat) (has_c0_ring_clear hSat) (has_c0_ring_empty hSat)
-        (has_c0_ring_full hSat) (has_c0_ring_len hSat) _ m _ _ ?_
-      have hlen_fit : bOps.length < 2 ^ 64 := by omega
-      have hlen_bv : bOps.length = (BitVec.ofNat 64 bOps.length).toNat := by
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlen_fit]
-      have hlen_w : (BitVec.ofNat 64 bWork.length).toNat = 568 := by
-        rw [hbWork, List.length_replicate]; decide
-      refine ⟨by rw [hlen_w]; decide, by rw [hlen_w]; decide, bOps, 552, emp,
-        hlen_bv, hlen_fit, by rw [hlen_w], hm1, fun (m' : Mem 64) hm' => ?_⟩
-      let res := execRingModel bOps
-      have hm'_f : (byteArr pWork (u64ToLeBytes res.1 ++ u64ToLeBytes res.2) ⋆
-          (byteArr pOps bOps ⋆ region (pWork + 16#64) 552 ⋆ emp)) m' := by
-        dsimp only [res, execRingModel]; framecalc
-      have hlen16 : (u64ToLeBytes res.1 ++ u64ToLeBytes res.2).length < 2 ^ 64 := by
-        simp [u64ToLeBytes_length]
-      have hload : m'.loadBytes pWork 16 = some (u64ToLeBytes res.1 ++ u64ToLeBytes res.2) :=
-        loadBytes_of_byteArr_sep hlen16 hm'_f
-      refine ⟨#[u64ToLeBytes res.1 ++ u64ToLeBytes res.2],
-        Native.ArenaReadsOuts.singleton (j := 0) (len := 16) (by simpa using hload), ?_⟩
-      simp only [c0RingExecPost, hOpsD]; exact ⟨rfl, rfl⟩
+  spec := ringExecCallSpec
 
 /-- Precondition for `base = 0` FastInterp entrypoint `c0_ring_fi6`. -/
 @[expose] public def c0RingFi6Pre (_opsBytes workBytes : List UInt8) (outCap : Nat) : Prop :=
@@ -1910,44 +1353,19 @@ theorem c0RingBufMod_moduleOk : ModuleOk (Env.ofTable Spec.RingBuf.specs) c0Ring
       some (u64ToLeBytes res.1 ++ u64ToLeBytes res.2)
 
 /-- Verified fuel-free `Spec6At` contract for `c0_ring_fi6`. -/
-theorem c0RingFi6Spec6 :
+public theorem c0RingFi6Spec6 :
     FastInterp.Spec6At (Env.ofTable Spec.RingBuf.specs) c0RingBufMod c0_ring_fi6
       c0RingFi6Pre c0RingFi6Post := by
-  refine FastInterp.Spec6At.mk ⟨rfl, rfl⟩ fun bs1 bs2 n hPre hfit => ?_
-  rcases hPre with ⟨h568, h16⟩
-  have hm1 := fi6_spec6_mem_split bs1 bs2 n (by omega) h16 hfit
   have hNodup : (Spec.RingBuf.specs.map SpecEntry.name).Nodup :=
     Module.fns_namesNodup_of_checkAcyclic c0RingBufMod_checkAcyclic
   have hSat : Env.Sat (Env.ofTable Spec.RingBuf.specs) Spec.RingBuf.specs :=
     Env.Sat.ofTable hNodup (fun _ h => h)
-  have hExecMod : (Env.ofModule c0RingBufMod (Env.ofTable Spec.RingBuf.specs)).Has
-      "c0_ring_exec" c0RingExecSpec :=
+  have hExecMod :
+      (Env.ofModule c0RingBufMod (Env.ofTable Spec.RingBuf.specs)).Has
+        "c0_ring_exec" c0RingExecSpec :=
     fun xs mx Qx Xx hsp => ⟨by decide, has_c0_ring_exec hSat xs mx Qx Xx hsp⟩
-  refine c0_ring_fi6_wp (Env.ofModule c0RingBufMod (Env.ofTable Spec.RingBuf.specs)) hExecMod
-    _ ((bs1 ++ bs2 ++ List.replicate n 0).At 0#64) _ _ ?_
-  have htoNat (k : Nat) (hk : k < 2 ^ 64) : (BitVec.ofNat 64 k).toNat = k := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk]
-  refine ⟨by rw [htoNat _ (by omega)]; exact h568, by rw [htoNat _ (by omega)]; omega,
-    by rw [htoNat _ (by omega)]; exact h16, by rw [htoNat _ (by omega)]; omega,
-    bs1, bs2.length - 16, n - 16, emp, (htoNat _ (by omega)).symm, by omega,
-    by rw [htoNat _ (by omega)], by rw [htoNat _ (by omega)], hm1, ?_⟩
-  intro (m' : Mem 64) hm'
-  let res := execRingModel bs1
-  have hm'_f : (byteArr (FastInterp.po bs1.length bs2.length)
-        (u64ToLeBytes res.1 ++ u64ToLeBytes res.2) ⋆
-      (byteArr FastInterp.p1 bs1 ⋆
-       byteArr (FastInterp.p2 bs1.length) (u64ToLeBytes res.1 ++ u64ToLeBytes res.2) ⋆
-       region (FastInterp.p2 bs1.length + 16#64) (bs2.length - 16) ⋆
-       region (FastInterp.po bs1.length bs2.length + 16#64) (n - 16) ⋆ emp)) m' := by
-    dsimp only [res, execRingModel]; framecalc
-  have hlen16 : (u64ToLeBytes res.1 ++ u64ToLeBytes res.2).length < 2 ^ 64 := by
-    simp [u64ToLeBytes_length]
-  have hload : Mem.loadBytes m' (FastInterp.po bs1.length bs2.length) 16 =
-      some (u64ToLeBytes res.1 ++ u64ToLeBytes res.2) :=
-    loadBytes_of_byteArr_sep hlen16 hm'_f
-  dsimp only [c0RingFi6Post, res, execRingModel]
-  exact ⟨rfl, hload⟩
-
-end
+  exact ExecKit.containerFi6Spec6_of 568 (by decide) execRingModel c0_ring_fi6 rfl rfl
+    c0RingFi6Pre (fun _ _ _ h => h) c0RingFi6Post (fun _ _ _ _ _ h => h)
+    (c0_ring_fi6_wp _ hExecMod)
 
 end LeanQbe.T.Std.Containers.Proofs.RingBuf
