@@ -16,6 +16,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Post-Scan Watch-Slice Compaction (`Proofs.PropSearch.PostOvfCompact`)
@@ -267,7 +268,7 @@ private theorem carve_wstk {hMem h : FullHdr} {vs : ArrVals} {wstkPtr ctx_hp : B
         ArrSet h (propSearchArrs.filter (· ∉ [.watch_stk])) vs) ⋆ R) m := by
   rw [ArrSet.carve [.watch_stk] (by decide) propSearchArrs_nodup (by decide),
     ArrSet.cons, ArrSet.nil, sep_emp] at hm
-  simp only [arrAtom_eq_array, ArrayFieldTag.ptr, ArrayFieldTag.elemTy, ArrVals.get] at hm
+  simp only [arrset_simp] at hm
   rwa [← hwstk] at hm
 
 private theorem pack_wstk {hMem h : FullHdr} {vs : ArrVals} {wstkPtr ctx_hp : BitVec 64}
@@ -285,10 +286,8 @@ private theorem pack_wstk {hMem h : FullHdr} {vs : ArrVals} {wstkPtr ctx_hp : Bi
         subst heq; exact hm_f (by simp)
       exact ArrVals.get_set_ne vs hne ws'
   rw [hrem, ArrSet.cons, ArrSet.nil, sep_emp]
-  simp only [arrAtom_eq_array, ArrayFieldTag.ptr, ArrayFieldTag.elemTy, ArrVals.get]
-  have hset : (vs.set .watch_stk ws').watch_stk = ws' := ArrVals.get_set_self vs .watch_stk ws'
-  rw [← hwstk, hset]
-  exact hm
+  simp only [arrset_simp]
+  rwa [← hwstk]
 
 private theorem carve_wvec {hMem h : FullHdr} {vs : ArrVals} {wvecPtr ctx_hp : BitVec 64}
     {R : Mem 64 → Prop} {m : Mem 64} (hwvec : wvecPtr = h.watch_vec)
@@ -298,7 +297,7 @@ private theorem carve_wvec {hMem h : FullHdr} {vs : ArrVals} {wvecPtr ctx_hp : B
         ArrSet h (propSearchArrs.filter (· ∉ [.watch_vec])) vs) ⋆ R) m := by
   rw [ArrSet.carve [.watch_vec] (by decide) propSearchArrs_nodup (by decide),
     ArrSet.cons, ArrSet.nil, sep_emp] at hm
-  simp only [arrAtom_eq_array, ArrayFieldTag.ptr, ArrayFieldTag.elemTy, ArrVals.get] at hm
+  simp only [arrset_simp] at hm
   rwa [← hwvec] at hm
 
 private theorem pack_wvec {hMem h : FullHdr} {vs : ArrVals} {wvecPtr ctx_hp : BitVec 64}
@@ -316,10 +315,8 @@ private theorem pack_wvec {hMem h : FullHdr} {vs : ArrVals} {wvecPtr ctx_hp : Bi
         subst heq; exact hm_f (by simp)
       exact ArrVals.get_set_ne vs hne wv'
   rw [hrem, ArrSet.cons, ArrSet.nil, sep_emp]
-  simp only [arrAtom_eq_array, ArrayFieldTag.ptr, ArrayFieldTag.elemTy, ArrVals.get]
-  have hset : (vs.set .watch_vec wv').watch_vec = wv' := ArrVals.get_set_self vs .watch_vec wv'
-  rw [← hwvec, hset]
-  exact hm
+  simp only [arrset_simp]
+  rwa [← hwvec]
 
 /-! ## 4. Compaction & Sentinel-Fill WP Proofs (`fillSentinelExpr_wp`, `compactSliceExpr_wp`) -/
 
@@ -679,7 +676,7 @@ public theorem arrLensOk_congr_all {h0 h1 : FullHdr} {as : List ArrayFieldTag} {
   have hrc : h1.red_cap = h0.red_cap := congrArg FullHdrCfg.red_cap hc
   have hec : h1.extend_cap = h0.extend_cap := congrArg FullHdrCfg.extend_cap hc
   have hsc : h1.scratch_cap = h0.scratch_cap := congrArg FullHdrCfg.scratch_cap hc
-  cases a <;> simp only [expectedArrLen] at h0a ⊢ <;>
+  cases a <;> simp only [arrset_simp] at h0a ⊢ <;>
     first | exact h0a | (rw [hmv]; exact h0a) | (rw [hac]; exact h0a) |
       (rw [hwc]; exact h0a) | (rw [hdc]; exact h0a) | (rw [hmd]; exact h0a) |
       (rw [hrc]; exact h0a) | (rw [hec]; exact h0a) | (rw [hsc]; exact h0a)

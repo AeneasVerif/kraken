@@ -11,6 +11,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_vivify_unreason`
@@ -39,7 +40,7 @@ private theorem unr_arrSet_carve (h : FullHdr) (vs : ArrVals) :
         ArrSet h (vivUnreasonArrs.filter (· ∉ [.trail, .reason])) vs) := by
   have hc := ArrSet.carve (h := h) (as := vivUnreasonArrs) (vs := vs) [.trail, .reason]
     (by decide) vivUnreasonArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hc
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hc
 
 private theorem unr_backtrackOk {h : FullHdr} {vs : ArrVals}
     (hmv : h.max_vars.toNat < 2 * dimacsBound) (hcv : h.cur_vars.toNat ≤ h.max_vars.toNat)

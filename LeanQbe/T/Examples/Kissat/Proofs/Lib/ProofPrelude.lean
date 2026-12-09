@@ -17,12 +17,14 @@ public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 import LeanQbe.T.Logic.FrameCalcExt.StateLens
 meta import Lean.Elab.Tactic
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.C0Grind
 meta import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
+meta import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetSimpAttr
 
 /-!
 # Kissat FrameCalc V2 Proof Prelude (`Proofs.Lib.ProofPrelude`)
@@ -91,6 +93,11 @@ public theorem arrVals_get_set_ne_of_not_mem {vs : ArrVals} {sub : List ArrayFie
     {a b : ArrayFieldTag} (ha : a ∉ sub) (hb : b ∈ sub) (xs : List (Val b.elemTy)) :
     (vs.set b xs) a = vs a :=
   ArrVals.get_set_ne vs (fun heq => ha (by subst heq; exact hb)) xs
+
+public theorem arrVals_get_set_ne_of_not_mem_get {vs : ArrVals} {sub : List ArrayFieldTag}
+    {a b : ArrayFieldTag} (ha : a ∉ sub) (hb : b ∈ sub) (xs : List (Val b.elemTy)) :
+    (vs.set b xs).get a = vs.get a :=
+  ArrVals.get_set_ne_get vs (fun heq => ha (by subst heq; exact hb)) xs
 
 public theorem arrVals_forall_mem_eq_of_list {as bs : List ArrayFieldTag}
     {vs₁ vs₂ : ArrVals} (heq : as = bs) (h : ∀ a ∈ bs, vs₁ a = vs₂ a) :
@@ -189,7 +196,7 @@ syntax (name := tacArrLensSub) "arr_lens_sub" : tactic
     evalTactic (← `(tactic|
       (intro a ha;
        try simp (discharger := first | exact ha | decide) only [
-         ArrVals.get, ArrVals.get_ofFn, arrVals_get_set_ne_of_not_mem];
+         ArrVals.coe_eq_get, ArrVals.get_ofFn_get, arrVals_get_set_ne_of_not_mem_get];
        first
        | (simp only [ha, ↓reduceIte]; rfl)
        | rfl)))
@@ -202,7 +209,8 @@ syntax (name := tacArrLensSub) "arr_lens_sub" : tactic
       setGoals [sg]
       evalTactic (← `(tactic|
         (simp (discharger := first | decide | assumption) only [
-           ArrVals.get, ArrVals.get_set_self, ArrVals.get_set_ne, ArrVals.get_ofFn] at *;
+           arrset_simp, ArrVals.get_set_self_get, ArrVals.get_set_ne_get,
+           ArrVals.get_ofFn_get] at *;
          first | rfl | assumption | decide | omega)))
     setGoals []
     return
@@ -211,7 +219,7 @@ syntax (name := tacArrLensSub) "arr_lens_sub" : tactic
   evalTactic (← `(tactic|
     (intro a ha;
      try simp (discharger := first | exact ha | decide) only [
-       ArrVals.get, ArrVals.get_ofFn, arrVals_get_set_ne_of_not_mem];
+       ArrVals.coe_eq_get, ArrVals.get_ofFn_get, arrVals_get_set_ne_of_not_mem_get];
      cases a <;> first | exact absurd ha (by decide) | rfl)))
 
 @[tactic tacArrLensSub] def evalArrLensSub : Tactic := fun _ => do
@@ -292,7 +300,7 @@ syntax (name := tacArrLensSub) "arr_lens_sub" : tactic
         restoreState s3
     unless solved do
       evalTactic (← `(tactic|
-        (try simp only [expectedArrLen] at *;
+        (try simp only [arrset_simp] at *;
          first | rfl | assumption | omega)))
   setGoals []
 

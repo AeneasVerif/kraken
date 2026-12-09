@@ -18,6 +18,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 set_option autoImplicit false
 set_option framecalc.check true
@@ -132,8 +133,8 @@ private theorem mark_added_commit_step {Γ : Env} {rs : List Ty} {Q : Post rs} {
     · simp only [h0, ↓reduceIte]
   have hc1 := commitState_set_flags (xs := vs.flags.set (lit.toNat / 2)
     (vs.flags[lit.toNat / 2]?.getD 0#32 ||| 8#32 ||| fbit)) hc (List.length_set ..)
-  have hc2 := commitState_set_glue_used hc1 (by simpa [ArrVals.get, ArrVals.set] using hgu_len')
-    (by simpa [ArrVals.get, ArrVals.set] using hgu23)
+  have hc2 := commitState_set_glue_used hc1 (by simpa [arrset_simp] using hgu_len')
+    (by simpa [arrset_simp] using hgu23)
   exact hk _ m' hc2 rfl rfl rfl (commitMem_of_arrSet hm')
 
 public abbrev binPushFlagsMarkExpr {rs : List Ty} (hp fl_ptr : Val i64)
@@ -446,7 +447,7 @@ public theorem phase2a_tup {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {
       have hcv_le := hc'.bounds.toDenseHdrBounds.cur_vars_le; rw [hwv_ptr]
       have hm_as := arrSet_carve_sep (by decide : [.watch_vec] ⊆ factorCommitArrs) (by decide)
         (by decide) (commitMem_to_arrSet rfl (fun _ _ _ => rfl) hm')
-      simp only [ArrSet.cons, ArrSet.nil, Std.ExtHashMap.sep_emp, arrAtom] at hm_as
+      simp only [ArrSet.cons, ArrSet.nil, Std.ExtHashMap.sep_emp, arrset_simp] at hm_as
       exact bin_watch_precheck (h := h') (wv := vs'.watch_vec)
         (fun b => .jump (ts := [Ty.bool]) J7 (Arg.var b, ())) hm_as
         (by omega) (by omega) (fun defr1 => hJ7 defr1 m' rfl)
@@ -1094,7 +1095,7 @@ public theorem phase2b_tup {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {
           have hcv_le := hc'.bounds.toDenseHdrBounds.cur_vars_le; rw [hwv_p]
           have hm_as := arrSet_carve_sep (by decide : [.watch_vec] ⊆ factorCommitArrs) (by decide)
             (by decide) (commitMem_to_arrSet rfl (fun _ _ _ => rfl) hm')
-          simp only [ArrSet.cons, ArrSet.nil, Std.ExtHashMap.sep_emp, arrAtom] at hm_as
+          simp only [ArrSet.cons, ArrSet.nil, Std.ExtHashMap.sep_emp, arrset_simp] at hm_as
           exact bin_watch_precheck (h := h') (wv := vs'.watch_vec)
             (fun dr => .jump (ts := [Ty.bool]) J9 (Arg.var dr, ())) hm_as
             (by omega) (by omega) (fun dr => hJ9 dr m' rfl)

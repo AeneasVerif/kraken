@@ -20,6 +20,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Overflow Handler & Rebase WP Proofs (`Proofs.PropSearch.PostOvfHandle`)
@@ -81,8 +82,7 @@ private theorem ovf_carve_wstk {hMem h : FullHdr} {vs : ArrVals} {ctx_hp wstkPtr
     (array (t := i32) wstkPtr vs.watch_stk ⋆
       (Eq (hMem.At ctx_hp) ⋆ ArrSet h (propSearchArrs.filter (· ∉ [.watch_stk])) vs ⋆ R)) m := by
   rw [ArrSet.carve [.watch_stk] (by decide) propSearchArrs_nodup (by decide)] at hm
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.ptr,
-    ArrayFieldTag.elemTy, ArrVals.get] at hm
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp] at hm
   rw [← hws] at hm
   framecalc
 
@@ -101,8 +101,7 @@ private theorem pack_wstk2 {hMem h : FullHdr} {ctx_hp wstkPtr : BitVec 64} (vs v
   have hrem := ArrSet.congr_vals (h := h) (as := propSearchArrs.filter (· ∉ [.watch_stk]))
     fun a ha => hpres a (of_decide_eq_true (List.mem_filter.mp ha).2)
   rw [hrem]
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.ptr,
-    ArrayFieldTag.elemTy, ArrVals.get]
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp]
   rw [← hws]
   framecalc
 

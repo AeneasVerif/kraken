@@ -50,7 +50,7 @@ private theorem baseRecsCarvedMem_eq (hp : BitVec 64) (h : FullHdr)
     SearchPrepMem hp h ext vs = BaseRecsCarvedMem hp h ext vs := by
   unfold SearchPrepMem
   rw [ArrSet.extract (a := .values) preprocessArrs_has_values]
-  simp only [arrAtom]
+  simp only [arrset_simp]
   funext m; apply propext
   exact ⟨fun hm => by framecalc, fun hm => by framecalc⟩
 

@@ -501,7 +501,7 @@ private theorem commit_after_ws2 {F0 : CNF Nat} {F_cur : List (List Nat)}
   ⟨hst.frame, hst.bounds,
    fun a ha => by
      have h0 := hst.arr_lens a ha
-     cases a <;> simp only [ArrVals.get, expectedArrLen] at h0 ⊢ <;>
+     cases a <;> simp only [arrset_simp] at h0 ⊢ <;>
        first | exact h0 | exact hws2',
    coreWitnessInv_congr hst.witness rfl rfl rfl rfl rfl rfl hst.witness.inconsistent_sound
      rfl rfl rfl rfl rfl rfl rfl rfl rfl,
@@ -538,7 +538,7 @@ private theorem commit_call_heapUpd {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Na
   exact hk vs1 m1 rfl (commit_after_heap_upd hst hws1' hss')
     (by unfold CommitMem
         fcarve [.watch_vec, .watch_stk, .q_stamp, .score, .work_stk1, .work_stk2, .sim_sig]
-        simp only [vs1, ArrSet.cons, ArrSet.nil, arrAtom]; framecalc)
+        simp only [vs1, ArrSet.cons, ArrSet.nil, arrset_simp]; framecalc)
 
 private theorem commit_call_mark {Γ : Env} {F : ElimExtraFrame} {hp : BitVec 64}
     {lk : BitVec 32} {hA : FullHdr} {vsF : ArrVals} {arK flK guK : List (BitVec 32)}
@@ -579,7 +579,7 @@ private theorem commit_call_mark {Γ : Env} {F : ElimExtraFrame} {hp : BitVec 64
     exact hk fl' gu' m' List.length_set hgu' hgu23'
       (by unfold CommitMem
           fcarve [.flags, .glue_used]
-          simp only [ArrSet.cons, ArrSet.nil, arrAtom]
+          simp only [ArrSet.cons, ArrSet.nil, arrset_simp]
           have hrem : ArrSet hA (bveCommitArrs.filter (· ∉
               ([.flags, .glue_used] : List ArrayFieldTag)))
               { vsF with arena := arK, flags := fl', glue_used := gu' } =
@@ -791,7 +791,7 @@ private theorem commit_ps_loop_wp (Γ : Env) (F : ElimExtraFrame) (hF : ElimFram
                 unfold CommitMem
                 rw [← ArrSet.congr_hdr (rfl : hP.CfgEq hP1)]
                 fcarve [.watch_vec, .watch_stk, .wsort]
-                simp only [vsP1, ArrSet.cons, ArrSet.nil, arrAtom]; framecalc
+                simp only [vsP1, ArrSet.cons, ArrSet.nil, arrset_simp]; framecalc
               clear hmP1 hmP
               sym =>
                 fsteps_nogrp
@@ -1273,7 +1273,7 @@ private theorem commit_post_flt_else1_wp (Γ : Env) (F : ElimExtraFrame) (hF : E
             unfold CommitMem
             rw [← ArrSet.congr_hdr (rfl : hL.CfgEq hA)]
             fcarve [.arena]
-            simp only [ArrSet.cons, ArrSet.nil, arrAtom]; framecalc
+            simp only [ArrSet.cons, ArrSet.nil, arrset_simp]; framecalc
           have hmAr0 := hmA_c
           clear hmA hmA_c
           unfold CommitMem at hmAr0

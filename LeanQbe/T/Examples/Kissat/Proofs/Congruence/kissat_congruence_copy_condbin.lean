@@ -18,6 +18,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_congruence_copy_condbin`
@@ -117,7 +118,7 @@ private theorem copy_condbin_pack_mem {h : FullHdr} {hp out : BitVec 64}
       array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.arena vs.arena ⋆
       array (t := i8) h.values vs.values ⋆ array64 out outx ⋆ R) mx) :
     (Eq (h.At hp) ⋆ ArrSet h congCopyCondbinArrs vs ⋆ array64 out outx ⋆ R) mx := by
-  simp only [congCopyCondbinArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp]
+  simp only [congCopyCondbinArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
   framecalc
 
 private abbrev condbinDedupAst (out cnt : BitVec 64) : Expr Val Cont [i64] :=
@@ -919,7 +920,7 @@ public theorem kissat_congruence_copy_condbin_wp (Γ : Env)
   have hwstk_len : vs.watch_stk.length = h.wcap.toNat := hlen .watch_stk (by decide)
   have har_len : vs.arena.length = h.arena_cap.toNat := hlen .arena (by decide)
   have hval_len : vs.values.length = 2 * h.max_vars.toNat := hlen .values (by decide)
-  simp only [congCopyCondbinArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm0
+  simp only [congCopyCondbinArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm0
   sym =>
     fsteps_nogrp
     ftactic =>

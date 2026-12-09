@@ -16,6 +16,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_vivify_sort_sift`
@@ -48,7 +49,7 @@ open LeanQbe.T.Examples.Kissat.Src.Vivify
 
 private theorem sift_arrset_redmem (h : FullHdr) (vs : ArrVals) :
     ArrSet h vivSortSiftArrs vs = RedMem h vs := by
-  simp only [vivSortSiftArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [vivSortSiftArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 private theorem sift_set4_self (vs : ArrVals) :
     (((vs.set .arena vs.arena).set .tmp_lits vs.tmp_lits).set .red_refs vs.red_refs).set
@@ -64,14 +65,10 @@ private theorem sift_arrLens_set4 {h : FullHdr} {vs : ArrVals}
       ((((vs.set .arena ar').set .tmp_lits tmp').set .red_refs rr').set .scratch_buf scr') := by
   intro a ha
   have h' := hlen a ha
-  simp only [ArrVals.set, ArrVals.get, expectedArrLen] at h' ⊢
   cases a <;> first
     | exact absurd ha (by decide)
-    | exact har
-    | exact htmp
-    | exact hrr
-    | exact hsc
-    | exact h'
+    | (simp only [arrset_simp] at h' ⊢;
+       first | exact har | exact htmp | exact hrr | exact hsc | exact h')
 
 /-- Canonical small-footprint WP soundness proof for `kissat_vivify_sort_sift`. -/
 public theorem kissat_vivify_sort_sift_wp (Γ : Env)
@@ -161,7 +158,7 @@ public theorem kissat_vivify_sort_sift_wp (Γ : Env)
           vivSortSiftArrs := by decide
       rw [ArrSet.carve (h := h) (as := vivSortSiftArrs) (vs := vs)
         [.arena, .red_refs, .tarjan_reach, .scratch_buf] hsub (by decide) (by decide)] at hm
-      simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm
+      simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm
       refine sift_twokey_wp hcb hdb hlen ha hbn_le hbn_gt1 h10 hmode' hmem0
         (by simpa only [sep_assoc] using hm)
         fun rr' scr' m' hrr' hsc' hmem' hm' => ?_
@@ -177,7 +174,7 @@ public theorem kissat_vivify_sort_sift_wp (Γ : Env)
         rw [ArrSet.carve (h := h) (as := vivSortSiftArrs) (vs := vs')
           [.arena, .red_refs, .tarjan_reach, .scratch_buf] hsub (by decide) (by decide)]
         rw [← viv_arrSet_congr_unowned (h := h) (h' := h) (vs := vs) (vs' := vs') rfl hoth']
-        simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+        simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
         simpa only [sep_assoc] using hm'
       exact hQ vs.arena vs.tmp_lits rr' scr' m'
         (sift_arrLens_set4 hlen (hlen .arena (by decide))

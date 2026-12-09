@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_allocate_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Widened `ArrContract` Definitions for `Kissat.Spec.Arena` (`Proofs.Arena.Contracts`)
@@ -33,7 +34,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 
 private theorem arenaArrSet_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h arenaArrs vs = array (t := i32) h.arena vs.arena := by
-  simp only [arenaArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp]
+  simp only [arenaArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp]
 
 /-- Canonical `ArrContract` for `kissat_allocate_clause(h, sz, glue, red)`. -/
 @[expose] public def allocClauseC : ArrContract [i64, i32, i32, .bool] [i64] Unit where

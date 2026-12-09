@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.ArrayView
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_walk_fit_cbval` (`Proofs.Walk.kissat_walk_fit_cbval`)
@@ -167,8 +168,7 @@ private theorem cb_finish_mem {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
   have htblF_len : tblF.length = 1100 := by simp [tblF, htblL]
   have hscr'_len : scr'.length = vs.scratch_buf.length :=
     cb_finish_len hscr_len h2200_le htblL
-  simp only [walkFitCbvalArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp]
-  dsimp only [ArrVals.set]
+  simp only [walkFitCbvalArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
   change (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) mF
   rw [array_i32_split_at h.scratch_buf scr' 2200 (by omega)]
   have htk : scr'.take 2200 = unpackU64ToU32 tblF := by
@@ -186,16 +186,16 @@ public theorem kissat_walk_fit_cbval_wp (Γ : Env)
   rintro ⟨hp, ncl, tot_lits, ⟨⟩⟩ m Q X ⟨h, vs, R, hsc_lt, hlen, hm, hQ⟩
   have hsc := hsc_lt; unfold dimacsBound at hsc
   have hscr_len : vs.scratch_buf.length = h.scratch_cap.toNat := hlen .scratch_buf (by decide)
-  simp only [walkFitCbvalArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm
+  simp only [walkFitCbvalArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm
   sym =>
     fsteps_nogrp
     · ftactic =>
         exact hQ vs.scratch_buf 0#64 m rfl (fun hne => absurd rfl hne) (by
-          simp only [walkFitCbvalArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp]
+          simp only [walkFitCbvalArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
           framecalc)
     · ftactic =>
         exact hQ vs.scratch_buf 0#64 m rfl (fun hne => absurd rfl hne) (by
-          simp only [walkFitCbvalArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp]
+          simp only [walkFitCbvalArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
           framecalc)
     · ftactic =>
         have h2208 : 2208 ≤ h.scratch_cap.toNat := by

@@ -40,6 +40,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Arena.Contracts
 import LeanQbe.T.Examples.Kissat.Proofs.Limits.Contracts
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.Contracts
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # XFree Witnesses & Framed `ArrSet` Callee Contracts for `Proofs.Factor` (`Proofs.Factor.Deps`)
@@ -303,7 +304,7 @@ private theorem initFreshVarMem_eq_arrSet (hp : BitVec 64) (h : FullHdr) (vs : A
       vs.flags vs.level vs.reason vs.watch_vec vs.q_prev vs.q_next vs.q_stamp vs.heap vs.pos
       vs.glue_used vs.score =
     (Eq (h.At hp) ⋆ ArrSet h factorInitFreshArrs vs) := by
-  simp only [initFreshVarMem, factorInitFreshArrs, ArrSet.cons, ArrSet.nil, arrAtom,
+  simp only [initFreshVarMem, factorInitFreshArrs, ArrSet.cons, ArrSet.nil, arrset_simp,
     sep_emp, sep_assoc]
 
 public theorem initFreshVarCommit_of_spec {Γ : Env}

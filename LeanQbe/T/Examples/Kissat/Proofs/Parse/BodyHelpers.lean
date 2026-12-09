@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Parse.TumbleHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Invariants & Memory Helpers for `kissat_parse_dimacs_body{,_impl}` (`Proofs.Parse.BodyHelpers`)
@@ -477,7 +478,7 @@ public theorem parseM6Mem_to_gu {hp cnf_ptr : BitVec 64} {cnfBytes : List UInt8}
     exact sep_cast hm (by ac_rfl)
   have hc := parseM6Mem_carve_sub [.glue_used] (by decide) (by decide) hp h ext vs
     (bytes cnf_ptr cnfBytes ⋆ F hp h ⋆ R) m hm1
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hc
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hc
   exact sep_cast hc (by ac_rfl)
 
 public theorem parseM6Mem_from_gu {hp cnf_ptr : BitVec 64} {cnfBytes : List UInt8}
@@ -493,7 +494,7 @@ public theorem parseM6Mem_from_gu {hp cnf_ptr : BitVec 64} {cnfBytes : List UInt
   have hm1 : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h [.glue_used] vs' ⋆
       (ArrSet h (parseArrs.filter (fun x => decide (¬ x ∈ [.glue_used]))) vs ⋆
         (bytes cnf_ptr cnfBytes ⋆ F hp h ⋆ R))) m' := by
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, vs']
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, vs']
     exact sep_cast hm' (by ac_rfl)
   have hm2 := parseM6Mem_merge_sub [.glue_used] (by decide) (by decide) hp (h' := h) rfl hm1
   rw [mergeArrVals_eq_set_gu] at hm2
@@ -511,7 +512,7 @@ public theorem parseM6Mem_to_fd {hp cnf_ptr : BitVec 64} {cnfBytes : List UInt8}
     sep_cast hm (by ac_rfl)
   have hc := parseM6Mem_carve_sub [.frame_dec] (by decide) (by decide) hp h ext vs
     (bytes cnf_ptr cnfBytes ⋆ F hp h ⋆ R) m hm1
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hc
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hc
   exact sep_cast hc (by ac_rfl)
 
 public theorem parseM6Mem_from_fd {hp cnf_ptr : BitVec 64} {cnfBytes : List UInt8}
@@ -530,7 +531,7 @@ public theorem parseM6Mem_from_fd {hp cnf_ptr : BitVec 64} {cnfBytes : List UInt
   have hm1 : (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h' [.frame_dec] vs' ⋆
       (ArrSet h (parseArrs.filter (fun x => decide (¬ x ∈ [.frame_dec]))) vs ⋆
         (bytes cnf_ptr cnfBytes ⋆ F hp h' ⋆ R))) m' := by
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, vs', hfd_ptr]
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, vs', hfd_ptr]
     rw [← hF hp h h' hc hmcl]
     exact sep_cast hm' (by ac_rfl)
   have hm2 := parseM6Mem_merge_sub [.frame_dec] (by decide) (by decide) hp hc hm1
@@ -579,7 +580,7 @@ public theorem parseM6Mem_to_clause {hp cnf_ptr : BitVec 64} {cnfBytes : List UI
   have hfilt : parseArrs.filter (fun x => decide (¬ x ∈ parseClauseArrs)) =
       [.delayed, .extend_stk] := by decide
   rw [hfilt] at hc
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hc
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hc
   dsimp only [ParseClauseMem, parseBodyToClauseFrame]
   exact sep_cast hc (by ac_rfl)
 
@@ -600,7 +601,7 @@ public theorem parseM6Mem_from_clause {hp cnf_ptr : BitVec 64} {cnfBytes : List 
       (ArrSet h (parseArrs.filter (fun x => decide (¬ x ∈ parseClauseArrs))) vs ⋆
         (bytes cnf_ptr cnfBytes ⋆ F hp h' ⋆ R))) m' := by
     rw [hfilt]
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp]
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
     exact sep_cast hm' (by ac_rfl)
   have hm2 := parseM6Mem_merge_sub parseClauseArrs parseClauseArrs_sub_parse (by decide) hp hc hm1
   exact sep_cast hm2 (by ac_rfl)

@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Ref.Sweep
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared Pure Helpers, Invariants & `ArrSet` Carves for `Proofs.Deduce` (`Proofs.Deduce.Basic`)
@@ -144,16 +145,16 @@ public theorem arrSet_unpack_anaLit (h : FullHdr) (vs : ArrVals) :
     ArrSet h anaLitArrs vs =
       (array (t := i8) h.mark vs.mark ⋆ array (t := i32) h.level vs.level ⋆
        array (t := i32) h.tmp_lits vs.tmp_lits ⋆ array (t := i32) h.work_stk1 vs.work_stk1) := by
-  simp only [anaLitArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [anaLitArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 public theorem arrSet_unpack_resetAna (h : FullHdr) (vs : ArrVals) :
     ArrSet h resetAnaArrs vs =
       (array (t := i8) h.mark vs.mark ⋆ array (t := i32) h.work_stk1 vs.work_stk1) := by
-  simp only [resetAnaArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp]
+  simp only [resetAnaArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
 
 public theorem arrSet_unpack_otfsSubsume (h : FullHdr) (vs : ArrVals) :
     ArrSet h otfsSubsumeArrs vs = array (t := i32) h.arena vs.arena := by
-  simp only [otfsSubsumeArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp]
+  simp only [otfsSubsumeArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
 
 public theorem arrSet_unpack_otfsBin (h : FullHdr) (vs : ArrVals) :
     ArrSet h otfsBinArrs vs =
@@ -161,7 +162,7 @@ public theorem arrSet_unpack_otfsBin (h : FullHdr) (vs : ArrVals) :
        array (t := i32) h.flags vs.flags ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
        array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.wsort vs.wsort ⋆
        array (t := i32) h.glue_used vs.glue_used) := by
-  simp only [otfsBinArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [otfsBinArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 public theorem arrSet_unpack_otfsLarge (h : FullHdr) (vs : ArrVals) :
     ArrSet h otfsLargeArrs vs =
@@ -169,7 +170,7 @@ public theorem arrSet_unpack_otfsLarge (h : FullHdr) (vs : ArrVals) :
        array (t := i32) h.flags vs.flags ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
        array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.wsort vs.wsort ⋆
        array (t := i32) h.glue_used vs.glue_used) := by
-  simp only [otfsLargeArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [otfsLargeArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 public theorem arrSet_unpack_analyzeRsn (h : FullHdr) (vs : ArrVals) :
     ArrSet h analyzeRsnArrs vs =
@@ -177,7 +178,7 @@ public theorem arrSet_unpack_analyzeRsn (h : FullHdr) (vs : ArrVals) :
        array (t := i32) h.frame_trail vs.frame_trail ⋆ array (t := i32) h.min_clr vs.min_clr ⋆
        array (t := i8) h.mark vs.mark ⋆ array (t := i32) h.tmp_lits vs.tmp_lits ⋆
        array (t := i32) h.work_stk1 vs.work_stk1) := by
-  simp only [analyzeRsnArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [analyzeRsnArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 public theorem arrSet_carve_sub {as bs : List ArrayFieldTag}
     (hbs : bs.Nodup) (hsub : as ⊆ bs) (has : as.Nodup) (h : FullHdr) (vs : ArrVals) :

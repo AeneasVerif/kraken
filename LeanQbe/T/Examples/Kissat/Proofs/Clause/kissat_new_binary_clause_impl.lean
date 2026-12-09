@@ -68,16 +68,16 @@ private theorem addBinArrs_lens_assignLvl {h : FullHdr} {vs : ArrVals}
       show expectedArrLen (assignLvlHdr h unass' unfl' qsi' qss' qf' ql' hl') a =
       expectedArrLen h a from by cases a <;> rfl] using hlen a ha
   cases a with
-  | values => simpa only [ArrVals.get, ArrayFieldTag.elemTy, Val, List.length_set] using hlen_a
+  | values => simpa only [arrset_simp, Val, List.length_set] using hlen_a
   | flags => exact hfl
   | q_prev => exact hqp
   | q_next => exact hqn
   | heap => exact hhp
   | pos => exact hps
-  | level => simpa only [ArrVals.get, ArrayFieldTag.elemTy, Val, List.length_set] using hlen_a
-  | reason => simpa only [ArrVals.get, ArrayFieldTag.elemTy, Val, List.length_set] using hlen_a
-  | trail => simpa only [ArrVals.get, ArrayFieldTag.elemTy, Val, List.length_set] using hlen_a
-  | trail_pos => simpa only [ArrVals.get, ArrayFieldTag.elemTy, Val, List.length_set] using hlen_a
+  | level => simpa only [arrset_simp, Val, List.length_set] using hlen_a
+  | reason => simpa only [arrset_simp, Val, List.length_set] using hlen_a
+  | trail => simpa only [arrset_simp, Val, List.length_set] using hlen_a
+  | trail_pos => simpa only [arrset_simp, Val, List.length_set] using hlen_a
   | phases => exact hph
   | watch_vec | watch_stk | wsort | q_stamp | score | glue_used => exact hlen_a
   | _ => exact absurd ha (by decide)
@@ -97,18 +97,18 @@ private theorem addBinArrs_lens_push {h h' : FullHdr} {vs : ArrVals}
   cases a with
   | values | level | reason | trail | trail_pos | phases | q_prev | q_next | q_stamp | heap | pos |
     score =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val, hmv] using
+    simpa only [ArrLensOk, arrset_simp, Val, hmv] using
       hlen _ ha
   | flags =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val, hmv] using hfl
+    simpa only [ArrLensOk, arrset_simp, Val, hmv] using hfl
   | glue_used =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val] using hgu
+    simpa only [ArrLensOk, arrset_simp, Val] using hgu
   | watch_vec =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val, hmv] using hwv
+    simpa only [ArrLensOk, arrset_simp, Val, hmv] using hwv
   | watch_stk =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val, hwc] using hws
+    simpa only [ArrLensOk, arrset_simp, Val, hwc] using hws
   | wsort =>
-    simpa only [ArrLensOk, expectedArrLen, ArrVals.get, ArrayFieldTag.elemTy, Val, hmv] using hwo
+    simpa only [ArrLensOk, arrset_simp, Val, hmv] using hwo
   | _ => exact absurd ha (by decide)
 
 private theorem watchBinExtendOk_of_push_fail (F_cur : List (List Nat)) {h : FullHdr}
@@ -662,7 +662,7 @@ public theorem kissat_new_binary_clause_impl_wp_framed (Γ : Env)
         | values | flags => simp at hnc
         | _ => rfl
     rw [hun]
-    simpa only [FullHdr.At, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm'
+    simpa only [FullHdr.At, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm'
   unfold Func.wp kissat_new_binary_clause_impl_body
   sym =>
     fsteps_nogrp

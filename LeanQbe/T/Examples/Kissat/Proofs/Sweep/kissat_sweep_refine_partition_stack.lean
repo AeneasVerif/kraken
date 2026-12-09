@@ -48,7 +48,7 @@ private theorem refPart_arr_eq (h : FullHdr) (vs : ArrVals) :
        array (t := i32) h.wsort vs.wsort ⋆
        array (t := i64) h.sim_sig vs.sim_sig ⋆
        array (t := i32) h.scratch_buf vs.scratch_buf) := by
-  simp only [sweepRefinePartStackArrs, ArrSet.cons, ArrSet.nil, arrAtom,
+  simp only [sweepRefinePartStackArrs, ArrSet.cons, ArrSet.nil, arrset_simp,
     array64_eq_array, sep_emp, sep_assoc]
 
 private theorem refPart_set_wsort_sim (h : FullHdr) (vs : ArrVals) (ws' : List (BitVec 32))

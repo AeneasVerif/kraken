@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.Basic
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # 1-UIP Loop Semantic Invariants & Transitions (`Proofs.Deduce.DeduceLoopHelpers`)
@@ -1383,7 +1384,7 @@ public theorem dedFocusMem_eq_deduceMem {hp : BitVec 64} {h_ptr h : FullHdr}
        array (t := i32) h_ptr.tmp_lits vs.tmp_lits ⋆ array (t := i32) h_ptr.arena vs.arena ⋆
        ArrSet h_ptr dedRestArrs vs) := by
     rw [← ArrSet.congr_hdr hcfg, ArrSet.perm dedFocus_perm, ArrSet.append]
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
   funext m; apply propext
   unfold DedFocusMem; rw [h1]; exact ⟨fun hm => sep_ac hm, fun hm => sep_ac hm⟩
 

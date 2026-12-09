@@ -11,6 +11,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_reset_analyzed`
@@ -34,7 +35,7 @@ open LeanQbe.T.Examples.Kissat.Src.Deduce
 private theorem resetAna_arrSet_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h resetAnaArrs vs =
       (array (t := i8) h.mark vs.mark ⋆ array (t := i32) h.work_stk1 vs.work_stk1) := by
-  simp only [resetAnaArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp]
+  simp only [resetAnaArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
 
 private theorem list_idx_congr {α : Type _} {xs : List α} {i j : Nat}
     (hi : i < xs.length) (hj : j < xs.length) (h : i = j) :

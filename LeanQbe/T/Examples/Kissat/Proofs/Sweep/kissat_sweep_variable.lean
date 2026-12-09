@@ -230,7 +230,7 @@ private theorem kittenHwmClean_set_ticks {L : KittenLayout} {hw : BitVec 32}
 private theorem sweepVar_carve_scr (h : FullHdr) (vs : ArrVals) : ArrSet h sweepVarArrs vs =
     (array (t := i32) h.scratch_buf vs.scratch_buf ⋆
       ArrSet h (sweepVarArrs.erase .scratch_buf) vs) := by
-  simpa only [arrAtom] using ArrSet.extract (h := h) (as := sweepVarArrs) (vs := vs)
+  simpa only [arrset_simp] using ArrSet.extract (h := h) (as := sweepVarArrs) (vs := vs)
     (a := .scratch_buf) (by decide)
 
 private theorem sweepVar_set_scr_mem {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
@@ -250,7 +250,7 @@ private theorem sweepVar_set_scr_mem {h : FullHdr} {hp : BitVec 64} {vs : ArrVal
 
 private theorem sweepVar_carve_repr (h : FullHdr) (vs : ArrVals) : ArrSet h sweepVarArrs vs =
     (array (t := i32) h.repr vs.repr ⋆ ArrSet h (sweepVarArrs.erase .repr) vs) := by
-  simpa only [arrAtom] using ArrSet.extract (h := h) (as := sweepVarArrs) (vs := vs)
+  simpa only [arrset_simp] using ArrSet.extract (h := h) (as := sweepVarArrs) (vs := vs)
     (a := .repr) (by decide)
 
 private theorem sweepVar_set_repr_mem {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}

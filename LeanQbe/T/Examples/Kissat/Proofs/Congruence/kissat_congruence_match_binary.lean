@@ -51,7 +51,7 @@ public theorem kissat_congruence_match_binary_wp (Γ : Env)
   have hm0' : (Eq (h.At hp) ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
       array (t := i32) h.watch_stk vs.watch_stk ⋆
       array (t := i32) h.work_stk1 vs.work_stk1 ⋆ R) m0 := by
-    simpa only [congCountBinsArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp, sep_assoc]
+    simpa only [congCountBinsArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp, sep_assoc]
       using hm0
   clear hm0
   dsimp only [Func.wp, kissat_congruence_match_binary_body]
@@ -69,7 +69,8 @@ public theorem kissat_congruence_match_binary_wp (Γ : Env)
         · intro J hJ
           have hm_wb : (Eq (h.At hp) ⋆ ArrSet h watchBaseArrs vs ⋆
               (array (t := i32) h.work_stk1 vs.work_stk1 ⋆ R)) m0 := by
-            simpa only [watchBaseArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp, sep_assoc]
+            simpa only [watchBaseArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp,
+              sep_assoc]
               using hm0'
           clear hm0'
           sym =>

@@ -24,6 +24,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shrink, Loops & Push-Watch Helpers for `kissat_vivify_commit` (`Proofs.Vivify.CommitHelpers2`)
@@ -1039,14 +1040,14 @@ public theorem viv_commit_push_two_wp {Γ : Env}
   have hm3_w : (Eq (h3.At hp) ⋆ array (t := i32) h3.work_stk2 vs3.work_stk2 ⋆
       ArrSet h3 (vivCommitArrs.filter (· ∉ [.work_stk2])) vs3 ⋆ R) m3 := by
     rw [hcarve_w] at hm3
-    simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm3
+    simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm3
   clear hm3
   sym =>
     fsteps_nogrp
     ftactic =>
       have hm3_m : (Eq (h3.At hp) ⋆ ArrSet h3 vivCommitArrs vs3 ⋆ R) m3 := by
         rw [hcarve_w]
-        simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm3_w
+        simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm3_w
       clear hm3_w
       have hw3 : WatchesInv F_cur h3.cur_vars.toNat h3.arena_len.toNat h3.wlen.toNat
           vs3.arena vs3.watch_vec vs3.watch_stk := by
@@ -1663,7 +1664,7 @@ public theorem viv_commit_shrink_wp {Γ : Env}
   let vs2' := { vs2 with flags := fl1 }
   have hlen2' : ArrLensOk h2 vivCommitArrs vs2' := by
     refine viv_arrLensOk_with_tag hlen2 fun a _ => ?_
-    cases a <;> simp only [ArrVals.get, vs2']
+    cases a <;> simp only [arrset_simp, vs2']
     all_goals first | rfl | exact hfl1
   have hcref_ar : cref.toNat + 3 + olen.toNat ≤ vs2'.arena.length := by
     change cref.toNat + 3 + olen.toNat ≤ vs2.arena.length; omega
@@ -1674,7 +1675,7 @@ public theorem viv_commit_shrink_wp {Γ : Env}
   let vsL := { vs2' with arena := arL }
   have hlenL : ArrLensOk h2 vivCommitArrs vsL := by
     refine viv_arrLensOk_with_tag hlen2' fun a _ => ?_
-    cases a <;> simp only [ArrVals.get, vsL]
+    cases a <;> simp only [arrset_simp, vsL]
     all_goals first | rfl | exact harL_len
   have hbd_arL : cref.toNat + 3 + old_sz_bv.toNat ≤ vsL.arena.length := by
     change cref.toNat + 3 + old_sz_bv.toNat ≤ arL.length; rw [harL_len]; exact hbd_ar2
@@ -1683,7 +1684,7 @@ public theorem viv_commit_shrink_wp {Γ : Env}
   let vs_base := { vs2 with flags := fl2, glue_used := gu2 }
   have hlen_base : ArrLensOk h2 vivCommitArrs vs_base := by
     refine viv_arrLensOk_with_tag hlen2 fun a _ => ?_
-    cases a <;> simp only [ArrVals.get, vs_base]
+    cases a <;> simp only [arrset_simp, vs_base]
     all_goals first | rfl | exact hfl2_len.trans hfl1 | exact hgu2_len
   have hcw_base : CoreWitnessInv F0 F_cur h2 vs_base :=
     viv_commit_cw_with_watches hcw2 rfl rfl rfl rfl

@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # FrameCalc WP Proof of `kissat_congruence_enqueue_var`
@@ -40,7 +41,7 @@ open LeanQbe.T.Examples.Kissat.Src.Congruence
 
 private theorem ev_arrSet_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h congEnqVarArrs vs = array (t := i32) h.scratch_buf vs.scratch_buf := by
-  simp only [congEnqVarArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp]
+  simp only [congEnqVarArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
 
 private theorem ev_ctrl_some {scr : List (BitVec 32)} {idx : Nat} {val : BitVec 32}
     (hlt : idx < scr.length) (heq : scr[idx]?.getD 0#32 = val) :

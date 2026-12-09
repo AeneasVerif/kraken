@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_resume_sparse_nosort`
@@ -279,7 +280,7 @@ public theorem rsn_watch_large_call
       (array (t := i32) h.arena vs.arena ⋆ array (t := i8) h.values vs.values ⋆
        array (t := i32) h.level vs.level ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
        array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.wsort vs.wsort) := by
-    simp only [watchLargeArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+    simp only [watchLargeArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
   rw [ArrSet.carve (h := h) (as := resumeSparseArrs) (vs := vs)
     watchLargeArrs watchLargeArrs_sub_resume resumeSparseArrs_nodup (by decide),
     hwl_in, hfilt] at hm
@@ -331,7 +332,7 @@ public theorem rsn_watch_large_call
         (array (t := i32) h.arena ar' ⋆ array (t := i8) h.values vs.values ⋆
          array (t := i32) h.level vs.level ⋆ array (t := i32) h.watch_vec wvec' ⋆
          array (t := i32) h.watch_stk wstk' ⋆ array (t := i32) h.wsort wsort') := by
-      simp only [watchLargeArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]; rfl
+      simp only [watchLargeArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]; rfl
     refine hK oom' wlen' wu' ar' wvec' wstk' wsort' m' hb' hlen' hw_out hwat' hnd' hll'
       rfl rfl ?_
     rw [ArrSet.carve (h := h') (as := resumeSparseArrs) (vs := vs')

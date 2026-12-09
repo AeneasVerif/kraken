@@ -203,7 +203,7 @@ private theorem bb_prop_loopInv_push {F_cur : List (List Nat)} {h : FullHdr} {vs
     have htl : trl'.length = vs_cur.trail.length := by dsimp only [trl']; rw [List.length_set]
     intro a ha
     have h1 := hcongr a ha
-    simp only [ArrVals.get] at h1
+    dsimp only [ArrVals.get] at h1
     simp only [bbPropArrs, List.mem_cons, List.not_mem_nil, or_false] at ha
     rcases ha with rfl | rfl | rfl | rfl | rfl | rfl
     · exact hvl.trans h1

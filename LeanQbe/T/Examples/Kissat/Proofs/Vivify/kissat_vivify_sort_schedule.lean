@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_vivify_sort_schedule`
@@ -509,7 +510,7 @@ public theorem kissat_vivify_sort_schedule_wp (Γ : Env) :
       (array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.red_refs vs.red_refs ⋆
         array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆
         array (t := i32) h.scratch_buf vs.scratch_buf) := by
-    simp only [vivSortScheduleArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+    simp only [vivSortScheduleArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
   rw [harr_eq] at hm
   unfold Func.wp kissat_vivify_sort_schedule_body
   sym =>
@@ -544,7 +545,7 @@ public theorem kissat_vivify_sort_schedule_wp (Γ : Env) :
                   sched_setup_keys hrr_len hsc_len hbn_le hmem huT huF hm
                     fun rr' scr' m' h1 h2 h3 h4 =>
                     hQ rr' scr' m' h1 h2 h3 (by
-                      simp only [vivSortScheduleArrs, ArrSet.cons, ArrSet.nil, arrAtom,
+                      simp only [vivSortScheduleArrs, ArrSet.cons, ArrSet.nil, arrset_simp,
                         sep_emp, sep_assoc]
                       framecalc)
                 refine sched_fill_wp hal_le hac_bd (by omega) hnlits har_len ha hkeys0_len hbn_keys
@@ -841,7 +842,7 @@ public theorem kissat_vivify_sort_schedule_wp (Γ : Env) :
                 exact sched_part_wp hal_le hac_bd ha hbn_le hbn_gt1 har_len hrr_len hsc_len hmem hm
                   fun rr' scr' m' h1 h2 h3 h4 =>
                     hQ rr' scr' m' h1 h2 h3 (by
-                      simp only [vivSortScheduleArrs, ArrSet.cons, ArrSet.nil, arrAtom,
+                      simp only [vivSortScheduleArrs, ArrSet.cons, ArrSet.nil, arrset_simp,
                         sep_emp, sep_assoc]
                       framecalc)
             · ftactic =>

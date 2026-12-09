@@ -10,6 +10,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared Memory, Sub-AST & Watch Helpers for `kissat_walk_enter_dense`
@@ -64,7 +65,7 @@ public theorem enterDenseMem_unfold {hHdr h : FullHdr} {hp : BitVec 64} {vs : Ar
     (hm : EnterDenseMem hHdr hp vs R m) :
     EnterDenseUnfMem hHdr h hp vs vs.lit_mark vs.watch_vec vs.watch_stk vs.scratch_buf R m := by
   unfold EnterDenseMem at hm
-  simp only [walkEnterDenseArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm
+  simp only [walkEnterDenseArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm
   rw [ha.1, ha.2.1, ha.2.2.1, ha.2.2.2.1, ha.2.2.2.2.1, ha.2.2.2.2.2.1, ha.2.2.2.2.2.2.1,
     ha.2.2.2.2.2.2.2] at hm
   unfold EnterDenseUnfMem
@@ -81,7 +82,7 @@ public theorem enterDenseMem_fold {hHdr h : FullHdr} {hp : BitVec 64} {vs : ArrV
       (((vs.set .lit_mark lm).set .watch_vec wvec).set .watch_stk wstk |>.set .scratch_buf scr)
       R m := by
   unfold EnterDenseMem
-  simp only [walkEnterDenseArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, ArrVals.set]
+  simp only [walkEnterDenseArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
   unfold EnterDenseUnfMem at hm
   rw [← ha.1, ← ha.2.1, ← ha.2.2.1, ← ha.2.2.2.1, ← ha.2.2.2.2.1, ← ha.2.2.2.2.2.1,
     ← ha.2.2.2.2.2.2.1, ← ha.2.2.2.2.2.2.2] at hm

@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_unwatch_large` (`Proofs.Watch.kissat_unwatch_large`)
@@ -378,9 +379,9 @@ private theorem unwatchLarge_post_shift {hp : BitVec 64} {lit cref : BitVec 32}
     wt_arrLensOk_set
       (wt_arrLensOk_set (wt_arrLensOk_congr_hdr hcfg hlen)
         (by rw [expectedArrLen_congr_hdr hcfg .watch_vec]
-            simpa [expectedArrLen, ArrayFieldTag.elemTy, Val] using hwv'_len))
+            simpa [arrset_simp, Val] using hwv'_len))
       (by rw [expectedArrLen_congr_hdr hcfg .watch_stk]
-          simpa [expectedArrLen, ArrayFieldTag.elemTy, Val] using hws'_len)
+          simpa [arrset_simp, Val] using hws'_len)
   have hout : ∀ idx, idx < watchOff vs.watch_vec lit.toNat ∨
       watchOff vs.watch_vec lit.toNat + watchSize vs.watch_vec lit.toNat ≤ idx →
       wstk'[idx]? = vs.watch_stk[idx]? := fun idx hidx => by

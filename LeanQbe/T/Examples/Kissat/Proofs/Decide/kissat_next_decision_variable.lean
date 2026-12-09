@@ -39,7 +39,7 @@ private theorem nextDecVar_mem_unfold (h : FullHdr) (vs : ArrVals) :
         array (t := i32) h.heap vs.heap ⋆ array (t := i32) h.pos vs.pos ⋆
         array64 h.score vs.score ⋆ array (t := i32) h.q_prev vs.q_prev ⋆
         array (t := i32) h.q_stamp vs.q_stamp) := by
-  simp only [nextDecVarArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [nextDecVarArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 private theorem nextDecVar_mem_unfold_sep (h : FullHdr) (vs : ArrVals) (P R : Mem 64 → Prop) :
     (P ⋆ ArrSet h nextDecVarArrs vs ⋆ R) =

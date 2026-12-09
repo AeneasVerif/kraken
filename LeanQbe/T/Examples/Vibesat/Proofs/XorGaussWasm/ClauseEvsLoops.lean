@@ -64,7 +64,7 @@ public theorem cevCarvedMem_eq (hp : BitVec 64) (h : FullHdr)
     SearchPrepMem hp h ext vs = CevCarvedMem hp h ext vs := by
   unfold SearchPrepMem
   rw [ArrSet.carve hasClauseEvsArrs preprocessArrs_has_cevArrs preprocessArrs_nodup (by decide)]
-  simp only [hasClauseEvsArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [hasClauseEvsArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
   funext m; apply propext
   exact ⟨fun hm => by framecalc, fun hm => by framecalc⟩
 

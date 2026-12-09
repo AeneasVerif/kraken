@@ -22,6 +22,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Branch Postcondition & Compaction Helpers for `kissat_vivify_simplify`
@@ -67,7 +68,7 @@ public theorem viv_simplify_carve_eq (h : FullHdr) (vs : ArrVals) :
        ArrSet h vivSimpRemArrs vs) := by
   rw [ArrSet.carve (h := h) (as := vivSimplifyArrs) (vs := vs) [.arena, .values]
     (by decide) vivSimplifyArrs_nodup (by decide)]
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 public theorem viv_simplify_merge_of_carved {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}

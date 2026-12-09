@@ -47,6 +47,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Definition.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Probe.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Probe.Calls
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shard-2 `Spec.Le` Callee Adapters (`Proofs.Full.Adapters2`)
@@ -150,8 +151,7 @@ public theorem def_findEquivGateDirM8_le :
   have hsub : ([.values, .lit_mark, .scratch_buf] : List ArrayFieldTag) ⊆
       Spec.Definition.defGateCallArrs := by decide
   have hm1 := defGate_carve hsub (by decide) hm
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy, ArrayFieldTag.ptr,
-    ArrVals.get, sep_emp] at hm1
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm1
   have hcv := hb.cur_vars_le
   have hvl : vs.values.length = 2 * h.max_vars.toNat := hlen .values (by decide)
   have hll : vs.lit_mark.length = 2 * h.max_vars.toNat := hlen .lit_mark (by decide)
@@ -169,8 +169,7 @@ public theorem def_findEquivGateDirM8_le :
       (ArrSet h (Spec.Definition.defGateCallArrs.filter
         (· ∉ [.values, .lit_mark, .scratch_buf])) vs ⋆
         Proofs.Definition.defGatesEmpFrame hp h vs ⋆ R)) m' := by
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy,
-      ArrayFieldTag.ptr, ArrVals.get, vs', ArrVals.set, sep_emp]
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, vs', sep_emp]
     exact sep_cast hm' (by ac_rfl)
   have hm_post := defGate_merge hsub (by decide) (fun a ha => by
     have hn : a ∉ ([.values, .lit_mark, .scratch_buf] : List ArrayFieldTag) :=
@@ -261,8 +260,7 @@ public theorem def_kitten_init_le :
   have hsub : ([.glue_used, .scratch_buf] : List ArrayFieldTag) ⊆
       Spec.Definition.defUnitArrs := by decide
   have hm1 := defUnit_carve hsub (by decide) hm
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy, ArrayFieldTag.ptr,
-    ArrVals.get, sep_emp] at hm1
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm1
   refine ⟨h, vs.glue_used, vs.scratch_buf,
     ArrSet h (Spec.Definition.defUnitArrs.filter (· ∉ [.glue_used, .scratch_buf])) vs ⋆
       Proofs.Definition.defUnitEmpFrame hp h ⋆ R,
@@ -273,8 +271,7 @@ public theorem def_kitten_init_le :
   have hm_sub : (Eq (h.At hp) ⋆ ArrSet h [.glue_used, .scratch_buf] vs' ⋆
       (ArrSet h (Spec.Definition.defUnitArrs.filter (· ∉ [.glue_used, .scratch_buf])) vs ⋆
         Proofs.Definition.defUnitEmpFrame hp h ⋆ R)) m' := by
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy,
-      ArrayFieldTag.ptr, ArrVals.get, ArrVals.set, vs', sep_emp]
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, vs', sep_emp]
     exact sep_cast hm' (by ac_rfl)
   exact hQ gu' scr' m' hpost.gu_len hpost.scr_len hpost.prefix_eq hpost.hwmClean hpost.inv
     hpost.sync hpost.lvl_eq hpost.nv_eq hpost.nassump_eq
@@ -295,8 +292,7 @@ public theorem def_kitten_addClause_le :
   have hsub : ([.glue_used, .scratch_buf, .tmp_lits] : List ArrayFieldTag) ⊆
       Spec.Definition.defUnitArrs := by decide
   have hm1 := defUnit_carve hsub (by decide) hm
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy, ArrayFieldTag.ptr,
-    ArrVals.get, sep_emp] at hm1
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm1
   refine ⟨h, P, vs.glue_used, vs.scratch_buf, vs.tmp_lits,
     ArrSet h (Spec.Definition.defUnitArrs.filter
         (· ∉ [.glue_used, .scratch_buf, .tmp_lits])) vs ⋆
@@ -309,8 +305,7 @@ public theorem def_kitten_addClause_le :
       (ArrSet h (Spec.Definition.defUnitArrs.filter
           (· ∉ [.glue_used, .scratch_buf, .tmp_lits])) vs ⋆
         Proofs.Definition.defUnitEmpFrame hp h ⋆ R)) m' := by
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy,
-      ArrayFieldTag.ptr, ArrVals.get, ArrVals.set, vs', sep_emp]
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, vs', sep_emp]
     exact sep_cast hm' (by ac_rfl)
   exact hQ ok gu' scr' m' hpost.gu_len hpost.scr_len hpost.prefix_eq hpost.hwmClean hpost.inv
     hpost.sync hpost.lvl_zero hpost.nv_eq (hpost.nassump_eq.trans hna)
@@ -327,8 +322,7 @@ public theorem def_kitten_solve_le :
   rintro ⟨hp, _tl, ⟨⟩⟩ m Q X ⟨h, P, vs, R, hb, hlen, hge, hinv, hna, hm, hQ⟩
   have hsub : ([.scratch_buf] : List ArrayFieldTag) ⊆ Spec.Definition.defUnitArrs := by decide
   have hm1 := defUnit_carve hsub (by decide) hm
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy, ArrayFieldTag.ptr,
-    ArrVals.get, sep_emp] at hm1
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm1
   refine ⟨P, h, vs.scratch_buf,
     ArrSet h (Spec.Definition.defUnitArrs.filter (· ∉ [.scratch_buf])) vs ⋆
       Proofs.Definition.defUnitEmpFrame hp h ⋆ R,
@@ -340,8 +334,7 @@ public theorem def_kitten_solve_le :
   have hm_sub : (Eq (h'.At hp) ⋆ ArrSet h' [.scratch_buf] vs' ⋆
       (ArrSet h (Spec.Definition.defUnitArrs.filter (· ∉ [.scratch_buf])) vs ⋆
         Proofs.Definition.defUnitEmpFrame hp h ⋆ R)) m' := by
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy,
-      ArrayFieldTag.ptr, ArrVals.get, ArrVals.set, vs', h', FullHdr.set_fuel, sep_emp]
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, vs', h', FullHdr.set_fuel, sep_emp]
     exact sep_cast hm' (by ac_rfl)
   refine hQ r fuel' scr' m' hpost.scr_len hpost.fuel_le hpost.prefix_eq (fun hr20 β hP => ?_)
     (defUnit_merge rfl hsub (by decide) (fun a ha =>

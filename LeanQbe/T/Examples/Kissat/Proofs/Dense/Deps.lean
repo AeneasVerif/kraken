@@ -25,6 +25,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_resume_sparse_nosort
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Small-Footprint & Framed Callee Contracts for `Proofs.Dense` (`Proofs.Dense.Deps`)
@@ -205,8 +206,7 @@ public theorem pushWatchSpecWith_of_spec {as : List ArrayFieldTag}
   have hm1 := ArrSet.carve_mem hsub hnd (by decide) hp h vs
     (by simpa only [denseEmpFrame, sep_emp, sep_assoc] using hm :
       (Eq (h.At hp) ⋆ ArrSet h as vs ⋆ R) m)
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy, ArrayFieldTag.ptr,
-    ArrVals.get, sep_emp] at hm1
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm1
   refine ⟨h, vs.watch_vec, vs.watch_stk, vs.wsort,
     ArrSet h (as.filter (· ∉ [.watch_vec, .watch_stk, .wsort])) vs ⋆ R,
     hmv, hwc, hcv, hwl,
@@ -218,8 +218,7 @@ public theorem pushWatchSpecWith_of_spec {as : List ArrayFieldTag}
   have hm_sub : (Eq (h'.At hp) ⋆ ArrSet h' [.watch_vec, .watch_stk, .wsort] vs' ⋆
       (ArrSet h (as.filter (· ∉ [.watch_vec, .watch_stk, .wsort])) vs ⋆ R)) m' := by
     rw [ArrSet.congr_hdr (h := h') (h' := h) (rfl : h'.CfgEq h)]
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy, ArrayFieldTag.ptr,
-      ArrVals.get, ArrVals.set, vs', sep_emp]
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, vs', sep_emp]
     exact sep_cast hm' (by ac_rfl)
   have hm_out := ArrSet.merge_eq_mem hsub hnd (by decide) hp (rfl : h.CfgEq h')
     (fun _ hn =>
@@ -227,7 +226,7 @@ public theorem pushWatchSpecWith_of_spec {as : List ArrayFieldTag}
       (ArrVals.get_set_of_not_mem (a := .watch_stk) (by decide) hn).trans <|
         ArrVals.get_set_of_not_mem (a := .watch_vec) (by decide) hn) hm_sub
   exact hQ ok wlen' wusable' wvec' wstk' wsort' m' hpost
-    (by simpa only [denseEmpFrame, ArrVals.set, sep_emp, sep_assoc] using hm_out)
+    (by simpa only [denseEmpFrame, arrset_simp, sep_emp, sep_assoc] using hm_out)
 
 /-! ## 3. Framed External Callee Contracts (`assign`, `collect`, `propagate`, `bt`, `flush`) -/
 

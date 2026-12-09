@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared Header, Array-Length & `ArrSet` Helpers for `Proofs.Dense` (`Proofs.Dense.Basic`)
@@ -70,7 +71,7 @@ public theorem arrSet_carve_denseProp_scan (h : FullHdr) (vs : ArrVals) :
       [.flags, .level, .reason, .trail, .trail_pos, .phases,
        .q_prev, .q_next, .q_stamp, .heap, .pos, .score] := by decide
   rw [hfilt] at h1
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 public theorem arrSet_carve_denseProp_trail (h : FullHdr) (vs : ArrVals) :
     ArrSet h densePropArrs vs =
@@ -84,7 +85,7 @@ public theorem arrSet_carve_denseProp_trail (h : FullHdr) (vs : ArrVals) :
        .q_prev, .q_next, .q_stamp, .heap, .pos, .score] := by
     decide
   rw [hfilt] at h1
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 public theorem arrSet_carve_denseUnit_scan (h : FullHdr) (vs : ArrVals) :
     ArrSet h denseUnitArrs vs =
@@ -98,7 +99,7 @@ public theorem arrSet_carve_denseUnit_scan (h : FullHdr) (vs : ArrVals) :
       [.flags, .level, .reason, .trail, .trail_pos, .phases, .q_prev, .q_next,
         .q_stamp, .heap, .pos, .score, .frame_trail, .phases_target, .phases_best] := by decide
   rw [hfilt] at h1
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 public theorem arrSet_carve_denseUnit_trail (h : FullHdr) (vs : ArrVals) :
     ArrSet h denseUnitArrs vs =
@@ -114,7 +115,7 @@ public theorem arrSet_carve_denseUnit_trail (h : FullHdr) (vs : ArrVals) :
         .frame_trail, .phases_target, .phases_best] := by
     decide
   rw [hfilt] at h1
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 public theorem arrSet_carve_enterDense_scan (h : FullHdr) (vs : ArrVals) :
     ArrSet h enterDenseArrs vs =
@@ -131,7 +132,7 @@ public theorem arrSet_carve_enterDense_scan (h : FullHdr) (vs : ArrVals) :
         .phases_target, .phases_best, .wsort, .last_learned, .delayed, .scratch_buf,
         .lit_mark, .glue_used] := by decide
   rw [hfilt] at h1
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 public theorem arrSet_carve_enterDense_arena (h : FullHdr) (vs : ArrVals) :
     ArrSet h enterDenseArrs vs =
@@ -148,6 +149,6 @@ public theorem arrSet_carve_enterDense_arena (h : FullHdr) (vs : ArrVals) :
         .frame_trail, .phases_target, .phases_best, .wsort, .last_learned, .delayed,
         .scratch_buf, .lit_mark, .glue_used] := by decide
   rw [hfilt] at h1
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 end LeanQbe.T.Examples.Kissat.Proofs.Dense

@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_vivify_subsumes_binary`
@@ -75,7 +76,7 @@ public theorem kissat_vivify_subsumes_binary_wp (Γ : Env) :
   have hb_v : b.toNat < vs.values.length := by omega
   have ha_l : (a >>> 1#32).toNat < vs.level.length := by grind
   have hb_l : (b >>> 1#32).toNat < vs.level.length := by grind
-  simp only [vivSubsumesBinArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm
+  simp only [vivSubsumesBinArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm
   unfold Func.wp kissat_vivify_subsumes_binary_body
   sym =>
     fsteps

@@ -41,6 +41,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Clause.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shard 3 `Spec.Le` Adapters — Part 1 (`Parse`, `Compact`, `Reduce`, `Lucky`)
@@ -208,7 +209,7 @@ public theorem compact_pushWatch_le :
   refine Proofs.Watch.pushWatchC_le (hp, lit, w0, w1, cnt, ()) m Q X
     ⟨(), h, vs, R, ⟨⟨hmv, hwc, hcv, hwl⟩, by arr_lens_ok, hlay, h1, h2⟩,
       by simpa only [Proofs.Watch.pushWatchC, Spec.Watch.watchPushArrs, ArrSet, ArrSet.sepL,
-        List.map, arrAtom, sep_emp, sep_assoc] using hm,
+        List.map, arrset_simp, sep_emp, sep_assoc] using hm,
       fun _ hf => False.elim hf, ?_⟩
   rintro ⟨ok, ⟨⟩⟩ h' vs' m' ⟨_, ⟨wlen', wu', rfl⟩, hb', hlen', hlay', hoth, hok1, hok0⟩ hm'
   exact hQ ok wlen' wu' vs'.watch_vec vs'.watch_stk vs'.wsort m'

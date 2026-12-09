@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Substitute.kissat_tarjan_pop_scc
 public import LeanQbe.T.Examples.Kissat.Src.Substitute
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -46,7 +47,8 @@ private theorem tarjanPop_mem_open {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
       array (t := i32) h.work_stk1 vs.work_stk1 ⋆
       array (t := i32) h.tarjan_mark vs.tarjan_mark ⋆
       array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆ R) m := by
-  simp only [SubstMem, tarjanPopArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm
+  simp only [SubstMem, tarjanPopArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp,
+    sep_assoc] at hm
   framecalc using hm
 
 private theorem tarjanPop_mem_close {hp : BitVec 64} {h h' : FullHdr} (hcfg : h.CfgEq h')
@@ -63,7 +65,7 @@ private theorem tarjanPop_mem_close {hp : BitVec 64} {h h' : FullHdr} (hcfg : h.
   have h3 : h'.work_stk1 = h.work_stk1 := congrArg FullHdrCfg.work_stk1 hcfg
   have h4 : h'.tarjan_mark = h.tarjan_mark := congrArg FullHdrCfg.tarjan_mark hcfg
   have h5 : h'.tarjan_reach = h.tarjan_reach := congrArg FullHdrCfg.tarjan_reach hcfg
-  simp only [SubstMem, tarjanPopArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc,
+  simp only [SubstMem, tarjanPopArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc,
     h1, h2, h3, h4, h5]
   framecalc using hm
 

@@ -17,6 +17,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_determine_representatives`
@@ -151,7 +152,7 @@ private theorem tarjan_fill_finish {F_cur : List (List Nat)} {F : SubstExtraFram
     have h8 : h4'.work_stk2 = h0.work_stk2 := congrArg FullHdrCfg.work_stk2 hfr4.cfg
     have h9 : h4'.tarjan_mark = h0.tarjan_mark := congrArg FullHdrCfg.tarjan_mark hfr4.cfg
     have h10 : h4'.tarjan_reach = h0.tarjan_reach := congrArg FullHdrCfg.tarjan_reach hfr4.cfg
-    simp only [SubstMem, tarjanSccArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc,
+    simp only [SubstMem, tarjanSccArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc,
       h1, h2, h3, h4w, h5, h6, h7, h8, h9, h10]
     unfold TarjanSccOpen at hmk'; framecalc using hmk'
   refine hQ h4.res_sz h4.tmp_cnt h4.inconsistent h4.res_sz s_ticks vs4.repr vs4.tarjan_mark

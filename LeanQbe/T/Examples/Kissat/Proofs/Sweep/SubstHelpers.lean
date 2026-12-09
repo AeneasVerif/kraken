@@ -11,6 +11,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Witness
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared Helpers & Callee Wrappers for Equivalent-Literal Substitution (`Proofs.Sweep.SubstHelpers`)
@@ -1061,7 +1062,7 @@ public theorem els_call_forward_mark_removed {Γ : Env} {rs : List Ty} {Q : Post
   have hsub : [.arena, .values, .flags] ⊆ sweepElsArArrs := by decide
   have hcarve := ArrSet.carve (h := h) (as := sweepElsArArrs) (vs := vs)
     [.arena, .values, .flags] hsub sweepElsArArrs_nodup (by decide)
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hcarve
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hcarve
   rw [hcarve] at hm
   have hwf := st.inv.arena.refs_wf cr.toNat hcr_ref
   have har_len : vs.arena.length = h.arena_cap.toNat := st.lens .arena (by decide)
@@ -1096,7 +1097,7 @@ public theorem els_call_forward_mark_removed {Γ : Env} {rs : List Ty} {Q : Post
       refs := st.refs }
   have hcarve' := ArrSet.carve (h := h) (as := sweepElsArArrs) (vs := vs')
     [.arena, .values, .flags] hsub sweepElsArArrs_nodup (by decide)
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hcarve'
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hcarve'
   have hrest_eq : ArrSet h (sweepElsArArrs.filter (· ∉ [.arena, .values, .flags])) vs' =
       ArrSet h (sweepElsArArrs.filter (· ∉ [.arena, .values, .flags])) vs := by
     refine ArrSet.congr_vals fun a ha => ?_
@@ -1126,7 +1127,7 @@ public theorem els_call_mark_added_literal {Γ : Env} {rs : List Ty} {Q : Post r
   have hsub : [.flags, .glue_used] ⊆ sweepElsArArrs := by decide
   have hcarve := ArrSet.carve (h := h) (as := sweepElsArArrs) (vs := vs)
     [.flags, .glue_used] hsub sweepElsArArrs_nodup (by decide)
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hcarve
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hcarve
   rw [hcarve] at hm
   have hmv := st.bounds.dense.max_vars_lt; unfold dimacsBound at hmv
   have hcv_le := st.bounds.dense.cur_vars_le
@@ -1177,7 +1178,7 @@ public theorem els_call_mark_added_literal {Γ : Env} {rs : List Ty} {Q : Post r
         refs := st.refs }
     have hcarve' := ArrSet.carve (h := h) (as := sweepElsArArrs) (vs := vs')
       [.flags, .glue_used] hsub sweepElsArArrs_nodup (by decide)
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hcarve'
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hcarve'
     have hrest_eq : ArrSet h (sweepElsArArrs.filter (· ∉ [.flags, .glue_used])) vs' =
         ArrSet h (sweepElsArArrs.filter (· ∉ [.flags, .glue_used])) vs := by
       refine ArrSet.congr_vals fun a ha => ?_
@@ -1217,7 +1218,7 @@ public theorem els_call_push_watch_bin {Γ : Env} {rs : List Ty} {Q : Post rs} {
   have hsub : [.watch_vec, .watch_stk, .wsort] ⊆ sweepElsArArrs := by decide
   have hcarve := ArrSet.carve (h := h) (as := sweepElsArArrs) (vs := vs)
     [.watch_vec, .watch_stk, .wsort] hsub sweepElsArArrs_nodup (by decide)
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hcarve
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hcarve
   rw [hcarve] at hm
   refine wp_call_of_spec _ k (hPush (hp, lit, w0, 0#32, 1#32, ()) m _ X ?_)
   refine ⟨h, vs.watch_vec, vs.watch_stk, vs.wsort,
@@ -1263,7 +1264,7 @@ public theorem els_call_push_watch_bin {Γ : Env} {rs : List Ty} {Q : Post rs} {
       refs := st.refs }
   have hcarve' := ArrSet.carve (h := h') (as := sweepElsArArrs) (vs := vs')
     [.watch_vec, .watch_stk, .wsort] hsub sweepElsArArrs_nodup (by decide)
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hcarve'
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hcarve'
   have hrest_eq : ArrSet h' (sweepElsArArrs.filter (· ∉ [.watch_vec, .watch_stk, .wsort])) vs' =
       ArrSet h (sweepElsArArrs.filter (· ∉ [.watch_vec, .watch_stk, .wsort])) vs := by
     rw [ArrSet.congr_hdr (h' := h) rfl]
@@ -1303,7 +1304,7 @@ public theorem els_call_push_watch_occ {Γ : Env} {rs : List Ty} {Q : Post rs} {
   have hsub : [.watch_vec, .watch_stk, .wsort] ⊆ sweepElsArArrs := by decide
   have hcarve := ArrSet.carve (h := h) (as := sweepElsArArrs) (vs := vs)
     [.watch_vec, .watch_stk, .wsort] hsub sweepElsArArrs_nodup (by decide)
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hcarve
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hcarve
   rw [hcarve] at hm
   refine wp_call_of_spec _ k (hPush (hp, lit, w0, cr, 2#32, ()) m _ X ?_)
   refine ⟨h, vs.watch_vec, vs.watch_stk, vs.wsort,
@@ -1349,7 +1350,7 @@ public theorem els_call_push_watch_occ {Γ : Env} {rs : List Ty} {Q : Post rs} {
       refs := st.refs }
   have hcarve' := ArrSet.carve (h := h') (as := sweepElsArArrs) (vs := vs')
     [.watch_vec, .watch_stk, .wsort] hsub sweepElsArArrs_nodup (by decide)
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hcarve'
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hcarve'
   have hrest_eq : ArrSet h' (sweepElsArArrs.filter (· ∉ [.watch_vec, .watch_stk, .wsort])) vs' =
       ArrSet h (sweepElsArArrs.filter (· ∉ [.watch_vec, .watch_stk, .wsort])) vs := by
     rw [ArrSet.congr_hdr (h' := h) rfl]

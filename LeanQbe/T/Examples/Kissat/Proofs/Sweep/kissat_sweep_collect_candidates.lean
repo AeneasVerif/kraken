@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_sweep_collect_candidates`
@@ -58,7 +59,7 @@ private theorem ccHeap_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     ccHeap hp h vs vs.flags vs.wsort vs.work_stk1 vs.work_stk2 R m := by
   dsimp only [ccHeap]
   unfold sweepCollectCandsArrs ArrSet at hm
-  simp only [List.map_cons, List.map_nil, ArrSet.sepL, arrAtom, sep_emp, sep_assoc] at hm
+  simp only [List.map_cons, List.map_nil, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc] at hm
   exact sep_cast hm (by ac_rfl)
 
 private theorem ccHeap_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
@@ -68,7 +69,7 @@ private theorem ccHeap_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
       ((((vs.set .flags fl).set .wsort wsrt).set .work_stk1 ws1).set .work_stk2 ws2) ⋆ R) m := by
   dsimp only [ccHeap] at hm
   unfold sweepCollectCandsArrs ArrSet ArrVals.set
-  simp only [List.map_cons, List.map_nil, ArrSet.sepL, arrAtom, sep_emp, sep_assoc]
+  simp only [List.map_cons, List.map_nil, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc]
   exact sep_cast hm (by ac_rfl)
 
 private theorem ccHeap_to_occ {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}

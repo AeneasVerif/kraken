@@ -25,6 +25,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_vivify_tier`
@@ -195,7 +196,7 @@ private theorem tier_clauseLoop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
                   grind (instances := 0)
                 have hm2_rr := viv_carve_x (sub := [.red_refs]) (by decide)
                   vivFullArrs_nodup (by decide) hm2
-                simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm2_rr
+                simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm2_rr
                 rw [hrr_eq] at hm2_rr
                 sym =>
                   fsteps_nogrp

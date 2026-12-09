@@ -16,6 +16,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_flush_delayed_slow`
@@ -188,7 +189,7 @@ public theorem flushMem_of_delayed {hp : BitVec 64} {h0 : FullHdr} {vs0 : ArrVal
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (DelayedFlushMem hp h0 vs0 ⋆ R) m) :
     FlushMem hp h0 vs0.watch_vec vs0.watch_stk vs0.wsort vs0.delayed R m := by
   rw [DelayedFlushMem, arrSet_delayedFlush_split_watchPush] at hm
-  simp only [watchPushArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp, sep_assoc] at hm
+  simp only [watchPushArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp, sep_assoc] at hm
   exact hm
 
 public theorem flushMem_to_delayed {hp : BitVec 64} {h0 h : FullHdr} {vs0 : ArrVals}
@@ -199,7 +200,7 @@ public theorem flushMem_to_delayed {hp : BitVec 64} {h0 h : FullHdr} {vs0 : ArrV
   rw [DelayedFlushMem, arrSet_delayedFlush_split_watchPush]
   have hc' := flushHdr_cfgEq h0 h.wlen h.wusable
   rw [← ArrSet.congr_hdr hc' (as := watchPushArrs)]
-  simp only [watchPushArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp, sep_assoc]
+  simp only [watchPushArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp, sep_assoc]
   rw [← heq]
   have hwv : h.watch_vec = h0.watch_vec := congrArg FullHdrCfg.watch_vec hc
   have hws : h.watch_stk = h0.watch_stk := congrArg FullHdrCfg.watch_stk hc
@@ -217,7 +218,7 @@ public theorem flushMem_to_watchPush {hp : BitVec 64} {h0 h : FullHdr} {vs0 : Ar
     (Eq (h.At hp) ⋆ ArrSet h watchPushArrs vs ⋆
       (array (t := i32) h0.delayed vs0.delayed ⋆ R)) m := by
   dsimp only
-  simp only [watchPushArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp, sep_assoc]
+  simp only [watchPushArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp, sep_assoc]
   have hdl : h.delayed = h0.delayed := congrArg FullHdrCfg.delayed hc
   dsimp only [FlushMem] at hm
   rwa [hdl] at hm
@@ -234,7 +235,7 @@ public theorem flushMem_of_watchPush {hp : BitVec 64} {h0 h1 : FullHdr} {vs0 : A
         (array (t := i32) h0.delayed vs0.delayed ⋆ R)) m) :
     FlushMem hp (pushWatchHdr h1 wlen2 wu2) wvec2 wstk2 wsort2 vs0.delayed R m := by
   dsimp only at hm
-  simp only [watchPushArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp, sep_assoc] at hm
+  simp only [watchPushArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp, sep_assoc] at hm
   have hdl : (pushWatchHdr h1 wlen2 wu2).delayed = h0.delayed :=
     congrArg FullHdrCfg.delayed hc1
   dsimp only [FlushMem]

@@ -1141,7 +1141,7 @@ public theorem ev_add_bin_step_wp (Γ : Env)
     fsteps_nogrp
     ftactic =>
       have hm_p0 := ev_pack_single_heap (a := .tmp_lits) (by decide)
-        (by simpa only [arrAtom] using hm_tl)
+        (by simpa only [arrset_simp] using hm_tl)
       clear hm_tl
       have hm_ab := ev_carve_heap addBinArrs_sub_evalGate addBinArrs_nodup hm_p0
       refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hAddBin
@@ -1262,7 +1262,7 @@ public theorem ev_add_bin_step_void_wp (Γ : Env)
     fsteps_nogrp
     ftactic =>
       have hm_p0 := ev_pack_single_heap (a := .tmp_lits) (by decide)
-        (by simpa only [arrAtom] using hm_tl)
+        (by simpa only [arrset_simp] using hm_tl)
       clear hm_tl
       have hm_ab := ev_carve_heap addBinArrs_sub_evalGate addBinArrs_nodup hm_p0
       refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hAddBin

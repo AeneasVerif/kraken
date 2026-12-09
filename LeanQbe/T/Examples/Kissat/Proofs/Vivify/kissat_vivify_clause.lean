@@ -25,6 +25,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_vivify_clause`
@@ -1430,7 +1431,7 @@ public theorem kissat_vivify_clause_wp (Γ : Env)
                               (array (t := i32) h0.tmp_lits tmp ⋆
                                 (array (t := i8) h0.values vs0.values ⋆
                                   array (t := i32) h0.level vs0.level))) := by
-                          simp only [ArrSet, List.map, ArrSet.sepL, sep_emp, arrAtom]
+                          simp only [ArrSet, List.map, ArrSet.sepL, sep_emp, arrset_simp]
                         change (Eq (h0.At hp) ⋆
                           ArrSet h0 [ArrayFieldTag.arena, .tmp_lits, .values, .level]
                             { vs0 with

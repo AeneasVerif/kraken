@@ -17,6 +17,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Canonical FrameCalc WP Proof for `kissat_substitute_clauses`
@@ -401,7 +402,7 @@ private theorem ra_emit_units_loop {F : SubstExtraFrame} (hF : SubstExtraFrameOk
             (by decide) (by decide) hp h7 vs7 (F hp h7 ⋆ (array64 (hp - 2304#64) ext ⋆ R))
             (by simpa only [sep_assoc] using hme)
           unfold SubstMem at h1
-          simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc, hws1_7, hva7] at h1
+          simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc, hws1_7, hva7] at h1
           framecalc using h1
         sym =>
           fsteps_nogrp
@@ -430,7 +431,8 @@ private theorem ra_emit_units_loop {F : SubstExtraFrame} (hF : SubstExtraFrameOk
               have h2 : (SubstMem hp (h7.set_inconsistent 1#64) [.work_stk1, .values] vs7 ⋆
                   ArrSet h7 (substClausesArrs.filter (· ∉ [.work_stk1, .values])) vs7 ⋆
                   (F hp h7 ⋆ (array64 (hp - 2304#64) ext ⋆ R))) m_ret := by
-                unfold SubstMem; simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+                unfold SubstMem; simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp,
+                  sep_assoc]
                 rw [show (h7.set_inconsistent 1#64).work_stk1 = h0.work_stk1 from hws1_7,
                   show (h7.set_inconsistent 1#64).values = h0.values from hva7]
                 framecalc using hm_s

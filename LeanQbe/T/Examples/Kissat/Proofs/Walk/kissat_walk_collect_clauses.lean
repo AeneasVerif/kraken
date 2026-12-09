@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_walk_collect_clauses` (`Proofs.Walk.kissat_walk_collect_clauses`)
@@ -54,7 +55,7 @@ public theorem kissat_walk_collect_clauses_wp (Γ : Env)
   have hscr_len : vs.scratch_buf.length = h.scratch_cap.toNat := hlen .scratch_buf (by decide)
   have h_agn_eq : (h.set_arena_garbage h.arena_garbage).set_num_irred h.num_irred = h := by
     cases h; rfl
-  simp only [walkCollectArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm
+  simp only [walkCollectArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm
   sym =>
     fsteps_nogrp
     · ftactic =>
@@ -62,14 +63,14 @@ public theorem kissat_walk_collect_clauses_wp (Γ : Env)
           arenaRefsGarbPerm_refl (fun _ hh => hh) (fun _ hw => hw) (fun hn => hn) (fun hs => hs)
           ?_
         rw [h_agn_eq]
-        simp only [walkCollectArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, ArrVals.set]
+        simp only [walkCollectArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
         exact hm
     · ftactic =>
         refine hQ h.arena_garbage h.num_irred vs.arena vs.scratch_buf 0#64 m rfl rfl rfl
           arenaRefsGarbPerm_refl (fun _ hh => hh) (fun _ hw => hw) (fun hn => hn) (fun hs => hs)
           ?_
         rw [h_agn_eq]
-        simp only [walkCollectArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, ArrVals.set]
+        simp only [walkCollectArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
         exact hm
     · ftactic =>
         have hcv_pos : 0 < h.cur_vars.toNat := by

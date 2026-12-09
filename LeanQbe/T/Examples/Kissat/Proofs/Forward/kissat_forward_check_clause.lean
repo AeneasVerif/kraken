@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_forward_check_clause`
@@ -587,7 +588,7 @@ private theorem cc_v2_nsz2_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk F)
                 have har4_eq : vs4.arena = vsf.arena := by
                   have h4a := h4eq .arena (by decide) (by decide)
                   have h3a := h3eq .arena (by decide) (by decide)
-                  simp only [ArrVals.get] at h4a h3a
+                  simp only [arrset_simp] at h4a h3a
                   rw [h4a, h3a]; exact har2_eq
                 change CcStateOk F0 F_cur h0 refs0 gu23 hd vs4 at hok5
                 change CcMem F hp hd vs4 R m5 at hm5
@@ -640,7 +641,7 @@ private theorem cc_carve_nsz3 {F : FwdExtraFrame} {hp : BitVec 64} {h0 h : FullH
     ccNsz3Arrs_nodup] at hm
   change (Eq (h.At hp) ⋆ (ArrSet h0 [.arena, .flags, .glue_used, .tmp_lits] vs ⋆
     ArrSet h0 (checkClauseArrs.filter (· ∉ ccNsz3Arrs)) vs) ⋆ F hp h ⋆ R) m at hm
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm
   framecalc
 
 private theorem cc_uncarve_nsz3 {F : FwdExtraFrame} {hp : BitVec 64} {h0 h : FullHdr}
@@ -661,7 +662,7 @@ private theorem cc_uncarve_nsz3 {F : FwdExtraFrame} {hp : BitVec 64} {h0 h : Ful
   change (Eq (h.At hp) ⋆ (ArrSet h0 [.arena, .flags, .glue_used, .tmp_lits] vs' ⋆
     ArrSet h0 (checkClauseArrs.filter (· ∉ ccNsz3Arrs)) vs') ⋆ F hp h ⋆ R) m
   rw [hrest]
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc, vs']
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc, vs']
   unfold ccNsz3Mem at hm; framecalc
 
 private def ccV2Nsz3Ast (hp arPtr tmpPtr : BitVec 64) (cref hdr sz nsz : Val i32) :
@@ -1504,7 +1505,7 @@ private theorem cc_sat_retire_wp_clean (Γ : Env) (F : FwdExtraFrame) (hF : FwdF
   have hcr_lt : cref.toNat < vs.arena.length := by omega
   let vs_lm := { vs with lit_mark := lm }
   have hm_carv := cc_carve_sub ccMarkRemArrs_sub ccMarkRemArrs_nodup hm
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm_carv
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm_carv
   refine wp_call_of_spec _ _ (hMarkRem (hp, cref, ()) m _ X ?_)
   refine ⟨h, vs.arena, vs.values, vs.flags,
     ArrSet h (checkClauseArrs.filter (· ∉ [.arena, .values, .flags])) vs_lm ⋆ R,
@@ -1517,7 +1518,7 @@ private theorem cc_sat_retire_wp_clean (Γ : Env) (F : FwdExtraFrame) (hF : FwdF
   have hm1_u : CcMem F hp h vs1 R m1 := cc_uncarve_sub ccMarkRemArrs_sub ccMarkRemArrs_nodup rfl
     (vs := vs_lm) (vs' := vs1)
     (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha) (by
-      simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc, vs1]; framecalc)
+      simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc, vs1]; framecalc)
   refine wp_call_of_spec _ _ (hDec (hp, hdr, ()) m1 _ X ⟨h, ArrSet h checkClauseArrs vs1 ⋆ R,
     by unfold CcMem at hm1_u; framecalc, fun m2 hm2 => ?_⟩)
   let hd := decClauseCountHdr h hdr

@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Walk
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_walk_save_minimum` (`Proofs.Walk.kissat_walk_save_minimum`)
@@ -45,16 +46,16 @@ public theorem kissat_walk_save_minimum_wp (Γ : Env) :
   have hph_len : vs.phases.length = h.max_vars.toNat := hlen .phases (by decide)
   have hwb_len : vs.walk_best.length = h.max_vars.toNat := hlen .walk_best (by decide)
   have hws_len : vs.wsort.length = 2 * h.max_vars.toNat := hlen .wsort (by decide)
-  simp only [walkSaveMinArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm
+  simp only [walkSaveMinArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm
   sym =>
     fsteps_nogrp
     · ftactic =>
         refine hQ vs.phases vs.walk_best m rfl rfl ?_
-        simp only [walkSaveMinArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, ArrVals.set]
+        simp only [walkSaveMinArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
         exact hm
     · ftactic =>
         refine hQ vs.phases vs.walk_best m rfl rfl ?_
-        simp only [walkSaveMinArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, ArrVals.set]
+        simp only [walkSaveMinArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
         exact hm
     · ftactic =>
         have hcv_pos : 0 < h.cur_vars.toNat := by
@@ -156,7 +157,7 @@ public theorem kissat_walk_save_minimum_wp (Γ : Env) :
                       · ftactic =>
                           refine hQ phL wb1 mL hphL hwb1 ?_
                           simp only [walkSaveMinArrs, ArrSet.cons, ArrSet.nil,
-                            arrAtom, sep_emp, ArrVals.set]
+                            arrset_simp, sep_emp]
                           framecalc using hmL))
           (fun _ _ => by
             sym =>

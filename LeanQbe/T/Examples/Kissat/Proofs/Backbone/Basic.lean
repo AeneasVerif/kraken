@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared Pure Helpers & Invariants for `Proofs.Backbone` (`Proofs.Backbone.Basic`)
@@ -877,30 +878,30 @@ public theorem arrSet_bbSched (h : FullHdr) (vs : ArrVals) :
     ArrSet h bbSchedArrs vs =
       (array (t := i32) h.flags vs.flags ⋆ array (t := i8) h.values vs.values ⋆
         array (t := i32) h.work_stk1 vs.work_stk1) := by
-  simp only [bbSchedArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [bbSchedArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 public theorem arrSet_bbKeep (h : FullHdr) (vs : ArrVals) :
     ArrSet h bbKeepArrs vs =
       (array (t := i32) h.flags vs.flags ⋆ array (t := i32) h.work_stk1 vs.work_stk1) := by
-  simp only [bbKeepArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp]
+  simp only [bbKeepArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
 
 public theorem arrSet_bbUnwind (h : FullHdr) (vs : ArrVals) :
     ArrSet h bbUnwindArrs vs =
       (array (t := i8) h.values vs.values ⋆ array (t := i32) h.trail vs.trail) := by
-  simp only [bbUnwindArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp]
+  simp only [bbUnwindArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
 
 public theorem arrSet_bbProp (h : FullHdr) (vs : ArrVals) :
     ArrSet h bbPropArrs vs =
       (array (t := i8) h.values vs.values ⋆ array (t := i32) h.level vs.level ⋆
         array (t := i32) h.reason vs.reason ⋆ array (t := i32) h.trail vs.trail ⋆
         array (t := i32) h.watch_vec vs.watch_vec ⋆ array (t := i32) h.watch_stk vs.watch_stk) := by
-  simp only [bbPropArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [bbPropArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 public theorem arrSet_bbAnalyze (h : FullHdr) (vs : ArrVals) :
     ArrSet h bbAnalyzeArrs vs =
       (array (t := i32) h.level vs.level ⋆ array (t := i32) h.reason vs.reason ⋆
         array (t := i32) h.trail vs.trail ⋆ array (t := i8) h.mark vs.mark) := by
-  simp only [bbAnalyzeArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [bbAnalyzeArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 public theorem arrSet_carve_bbRound_prop (h : FullHdr) (vs : ArrVals) :
     ArrSet h bbRoundArrs vs =

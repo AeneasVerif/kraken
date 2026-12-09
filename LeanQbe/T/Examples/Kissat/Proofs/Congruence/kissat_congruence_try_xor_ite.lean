@@ -49,7 +49,7 @@ private theorem tryXor_carve_tmp (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congHasClauseKArrs.filter (· ∉ [.tmp_lits])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congHasClauseKArrs) (vs := vs) [.tmp_lits]
     (by decide) congHasClauseKArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 private theorem tryXor_merge_tmp (h : FullHdr) (vs : ArrVals) (tmp' : List (BitVec 32)) :
     (array (t := i32) h.tmp_lits tmp' ⋆
@@ -65,7 +65,7 @@ private theorem tryXor_merge_tmp (h : FullHdr) (vs : ArrVals) (tmp' : List (BitV
   change (array (t := i32) h.tmp_lits (vs.set .tmp_lits tmp').tmp_lits ⋆
     ArrSet h (congHasClauseKArrs.filter (· ∉ [.tmp_lits])) vs) = _
   rw [hrem]
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm
 
 private theorem tryXor_carve_scr (h : FullHdr) (vs : ArrVals) :
     ArrSet h congHasClauseKArrs vs =
@@ -73,7 +73,7 @@ private theorem tryXor_carve_scr (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congHasClauseKArrs.filter (· ∉ [.scratch_buf])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congHasClauseKArrs) (vs := vs) [.scratch_buf]
     (by decide) congHasClauseKArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 private theorem tryXor_merge_scr (h : FullHdr) (vs : ArrVals) (scr' : List (BitVec 32)) :
     (array (t := i32) h.scratch_buf scr' ⋆
@@ -89,7 +89,7 @@ private theorem tryXor_merge_scr (h : FullHdr) (vs : ArrVals) (scr' : List (BitV
   change (array (t := i32) h.scratch_buf (vs.set .scratch_buf scr').scratch_buf ⋆
     ArrSet h (congHasClauseKArrs.filter (· ∉ [.scratch_buf])) vs) = _
   rw [hrem]
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm
 
 private theorem tryXor_call_hasClK {Γ : Env}
     (hHasClK : Γ.Has "kissat_congruence_has_clause_k" congHasClauseKSpec)

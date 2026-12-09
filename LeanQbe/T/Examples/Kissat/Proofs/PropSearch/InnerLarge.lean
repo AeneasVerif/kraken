@@ -17,6 +17,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Large-Clause Replacement, Overflow, and Propagation Steps (`Proofs.PropSearch.InnerLarge`)
@@ -861,7 +862,7 @@ public theorem innerNoReplBodyExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m
                       exact hc_ign hmu⟩
                     mem := by
                       rw [show ArrSet hC propSearchArrs vs = ArrSet h propSearchArrs vs by
-                        simp only [ArrSet, propSearchArrs, List.map_cons, List.map_nil, arrAtom,
+                        simp only [ArrSet, propSearchArrs, List.map_cons, List.map_nil, arrset_simp,
                           hC];
                         rfl]
                       framecalc } hend_eq

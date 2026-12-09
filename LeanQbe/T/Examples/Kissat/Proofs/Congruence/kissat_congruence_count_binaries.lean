@@ -44,7 +44,7 @@ private theorem cbMem_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ ArrSet h congCountBinsArrs vs ⋆ R) m) :
     CbMem hp h vs vs.work_stk1 R m := by
-  simpa only [CbMem, congCountBinsArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp,
+  simpa only [CbMem, congCountBinsArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp,
     sep_assoc] using hm
 
 private theorem cbMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
@@ -54,7 +54,7 @@ private theorem cbMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
   have harr : ArrSet h congCountBinsArrs (vs.set .work_stk1 ws1) =
       (array (t := i32) h.watch_vec vs.watch_vec ⋆
         (array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.work_stk1 ws1)) := by
-    simp only [congCountBinsArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp]; rfl
+    simp only [congCountBinsArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp]
   rw [harr]
   simpa only [CbMem, sep_assoc] using hm
 

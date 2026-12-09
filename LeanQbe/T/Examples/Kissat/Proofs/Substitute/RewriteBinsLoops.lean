@@ -133,7 +133,7 @@ private theorem rb_scanMem0_to_ws {F : SubstExtraFrame} {hp : BitVec 64}
     RbWsMem F hp ext h0 h_out h1 vs R m := by
   unfold RbWsMem; rw [wsAt_eq_arrSet]
   rw [ArrSet.carve (as := substBinsArrs) rbScanArrs (by decide) substBinsArrs_nodup (by decide)]
-  simp only [rbScanArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [rbScanArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
   unfold RbScanMem0 at hm; rw [ArrSet.congr_hdr hfr0.cfg.symm] at hm
   framecalc using hm
 
@@ -145,7 +145,7 @@ private theorem rb_ws_to_scanMem0 {F : SubstExtraFrame} {hp : BitVec 64}
   unfold RbWsMem at hm
   rw [wsAt_eq_arrSet, ArrSet.carve (as := substBinsArrs) rbScanArrs (by decide)
     substBinsArrs_nodup (by decide), ArrSet.congr_hdr hfr0.cfg] at hm
-  simp only [rbScanArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm
+  simp only [rbScanArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm
   unfold RbScanMem0; framecalc using hm
 
 private theorem rb_substM6_to_ws {F : SubstExtraFrame} (hF : SubstExtraFrameOk F)

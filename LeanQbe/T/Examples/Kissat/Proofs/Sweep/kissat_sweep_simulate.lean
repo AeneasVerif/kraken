@@ -54,7 +54,8 @@ private theorem sim_arr_eq (h : FullHdr) (vs : ArrVals) :
        array (t := i64) h.sim_sig vs.sim_sig ⋆
        array (t := i32) h.glue_used vs.glue_used ⋆
        array (t := i32) h.scratch_buf vs.scratch_buf) := by
-  simp only [sweepSimArrs, ArrSet.cons, ArrSet.nil, arrAtom, array64_eq_array, sep_emp, sep_assoc]
+  simp only [sweepSimArrs, ArrSet.cons, ArrSet.nil, arrset_simp, array64_eq_array, sep_emp,
+    sep_assoc]
 
 private theorem sim_tailEq_trans {L : KittenLayout} {ks0 ks1 ks2 : KittenState}
     (h01 : kittenTailEq L ks0 ks1) (h12 : kittenTailEq L ks1 ks2) :

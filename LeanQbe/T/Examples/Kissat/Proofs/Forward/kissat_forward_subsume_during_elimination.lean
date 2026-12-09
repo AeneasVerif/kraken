@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # FrameCalc WP Proof of `kissat_forward_subsume_during_elimination`
@@ -212,7 +213,7 @@ public theorem kissat_forward_subsume_during_elimination_wp_framed (Γ : Env)
                                                       forwardSubArrs_nodup
                                                       subFlRrArArrs_nodup] at hmR0_c
                                                     simp only [subFlRrArArrs, ArrSet.cons,
-                                                      ArrSet.nil, arrAtom] at hmR0_c
+                                                      ArrSet.nil, arrset_simp] at hmR0_c
                                                     have hmR0_3 := sub_sep_arr3.mp hmR0_c
                                                     have hrrE' : hE'.red_refs = h4.red_refs := hrrE
                                                     have harE' : hE'.arena = h4.arena := harE
@@ -292,7 +293,7 @@ public theorem kissat_forward_subsume_during_elimination_wp_framed (Γ : Env)
                                               (vs := vsL) subRrArArrs subRrArArrs_sub
                                               forwardSubArrs_nodup subRrArArrs_nodup] at hmL_c
                                             simp only [subRrArArrs, ArrSet.cons, ArrSet.nil,
-                                              arrAtom] at hmL_c
+                                              arrset_simp] at hmL_c
                                             have hmL_rr := sub_sep_arr2.mp hmL_c
                                             rw [hrr_ptr] at hmL_rr
                                             clear hmL hmL_c
@@ -308,7 +309,7 @@ public theorem kissat_forward_subsume_during_elimination_wp_framed (Γ : Env)
                                                     (vs := vsL) subRrArArrs subRrArArrs_sub
                                                     forwardSubArrs_nodup subRrArArrs_nodup]
                                                   simp only [subRrArArrs, ArrSet.cons, ArrSet.nil,
-                                                    arrAtom]
+                                                    arrset_simp]
                                                   exact sub_sep_arr2.mpr (sub_sep_lr5.mp hmL1)
                                                 have hsL1 := sub_set_ant_sz hF 0#64 hsL hmL1'
                                                 clear hmL1 hmL1' hmL_rr
@@ -416,7 +417,7 @@ public theorem kissat_forward_subsume_during_elimination_wp_framed (Γ : Env)
                                                                 forwardSubArrs_nodup
                                                                 subArenaArrs_nodup] at hmL3_c
                                                               simp only [subArenaArrs, ArrSet.cons,
-                                                                ArrSet.nil, arrAtom] at hmL3_c
+                                                                ArrSet.nil, arrset_simp] at hmL3_c
                                                               have hmL3_a := sub_sep_arr1.mp hmL3_c
                                                               rw [har_ptr2] at hmL3_a
                                                               clear hmL3_c

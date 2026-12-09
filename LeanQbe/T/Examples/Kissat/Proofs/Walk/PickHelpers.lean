@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Walk.kissat_walk_pick_literal
 public import LeanQbe.T.Examples.Kissat.Proofs.Walk.Deps
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared Memory & Stepper Helpers for `kissat_walk_pick_literal`
@@ -125,7 +126,7 @@ public theorem pick_ret_apply {h : FullHdr} {hp r : BitVec 64} {vs : ArrVals} {R
   rw [h64] at hm
   refine hQ wk1 (unpackU64ToU32 wk2_64) scr r m hwk1
     (by rw [unpackU64ToU32_length]; omega) hscr hexps ?_
-  simp only [walkPickArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, ArrVals.set]
+  simp only [walkPickArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
   exact by framecalc using hm
 
 public theorem pick_call_break_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
@@ -156,11 +157,11 @@ public theorem pick_call_break_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     · dsimp only [vs_b, ArrVals.set, ArrVals.get, expectedArrLen]; exact htrc_len
     · dsimp only [vs_b, ArrVals.set, ArrVals.get, expectedArrLen]
       exact hscr_len.trans hscr_cap
-  · simp only [walkBreakArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, vs_b, ArrVals.set, R_b]
+  · simp only [walkBreakArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, vs_b, R_b]
     unfold PickMem at hm
     exact by framecalc using hm
   · intro b m' hm'
-    simp only [walkBreakArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, vs_b, ArrVals.set, R_b]
+    simp only [walkBreakArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, vs_b, R_b]
       at hm'
     have hm_orig : PickMem h hp vs R wk1 wk2_64 scr m' := by
       unfold PickMem; exact by framecalc using hm'

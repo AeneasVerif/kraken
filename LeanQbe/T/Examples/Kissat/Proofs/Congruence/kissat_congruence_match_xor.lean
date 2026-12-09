@@ -50,7 +50,7 @@ private theorem mx_arrSet0_eq (h : FullHdr) (vs : ArrVals) :
         array (t := i8) h.values vs.values ⋆
         array (t := i32) h.tmp_lits vs.tmp_lits ⋆
         array (t := i32) h.min_clr vs.min_clr) := by
-  simp only [congMatchXorArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [congMatchXorArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 private theorem mx_arrSet_eq (h : FullHdr) (vs : ArrVals)
     (repr' mclr' : List (BitVec 32)) :

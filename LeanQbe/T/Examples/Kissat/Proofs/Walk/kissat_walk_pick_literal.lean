@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Walk
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_walk_pick_literal`
@@ -57,10 +58,10 @@ public theorem kissat_walk_pick_literal_wp (Γ : Env)
   have htmk_len : vs.tarjan_mark.length = 2 * h.max_vars.toNat := hlen .tarjan_mark (by decide)
   have htrc_len : vs.tarjan_reach.length = 2 * h.max_vars.toNat := hlen .tarjan_reach (by decide)
   have hscr_len : vs.scratch_buf.length = h.scratch_cap.toNat := hlen .scratch_buf (by decide)
-  simp only [walkPickArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm
+  simp only [walkPickArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm
   have hret0 : Q (4294967295#64, ()) m := by
     refine hQ vs.work_stk1 vs.work_stk2 vs.scratch_buf 4294967295#64 m rfl rfl rfl hexps ?_
-    simpa only [walkPickArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, ArrVals.set] using hm
+    simpa only [walkPickArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] using hm
   have h2cv : (h.cur_vars <<< (1 : Nat)).toNat = 2 * h.cur_vars.toNat := by
     rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
   let wk2_0 := packU32ToU64 vs.work_stk2

@@ -513,7 +513,7 @@ private theorem fs_pass2_unit_wp (Γ : Env) (hAddUnit : Γ.Has "kissat_assign_un
     have hc := ArrSet.carve (h := h) (as := congFwdSubsumeArrs) (vs := vs)
       [.tmp_lits, .lit_mark, .arena] (by decide) congFwdSubsumeArrs_nodup (by decide)
     rw [hc] at hm
-    simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm
+    simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm
   clear hm
   sym =>
     fsteps_nogrp
@@ -552,7 +552,7 @@ private theorem fs_pass2_unit_wp (Γ : Env) (hAddUnit : Γ.Has "kissat_assign_un
           [.tmp_lits] (by decide) congFwdSubsumeArrs_nodup (by decide)
         have h1 := hm_d; rw [hc] at h1
         have ht : vs_mg.tmp_lits = vs.tmp_lits := rfl
-        simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc, ht] using h1
+        simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc, ht] using h1
       rw [htmp_d_ptr]
       sym =>
         fsteps_nogrp
@@ -655,7 +655,7 @@ private theorem fs_pass2_body_wp (Γ : Env)
     have hc := ArrSet.carve (h := h) (as := congFwdSubsumeArrs) (vs := vs)
       [.scratch_buf, .arena] (by decide) congFwdSubsumeArrs_nodup (by decide)
     rw [hc] at hm2
-    simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm2
+    simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm2
   clear hm2
   unfold fs_pass2_body_expr
   sym =>
@@ -913,7 +913,8 @@ private theorem fs_pass2_body_wp (Γ : Env)
                         [.tmp_lits, .work_stk2] (by decide) congFwdSubsumeArrs_nodup (by decide)
                       have hmk' := hmk
                       rw [hc] at hmk'
-                      simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hmk'
+                      simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp,
+                        sep_assoc] using hmk'
                     sym =>
                      fsteps_nogrp
                      ftactic =>

@@ -48,7 +48,7 @@ private theorem assignUnitArrs_lens_after_bt {h h1 : FullHdr} {vs vs1 : ArrVals}
   · exact hbt.arr_lens a hb
   · have hna : a ∉ backtrackArrs := hb
     have hlen_eq : expectedArrLen h1 a = expectedArrLen h a := by
-      cases a <;> first | (simp [expectedArrLen, hmv]; done) | exact absurd ha (by decide)
+      cases a <;> first | (simp [arrset_simp, hmv]; done) | exact absurd ha (by decide)
     simpa only [ArrLensOk, hbt.unowned_eq a hna, hlen_eq] using hlen a ha
 
 private theorem assignUnitArrs_unowned_bt {h h1 : FullHdr} {vs vs1 : ArrVals}
@@ -82,12 +82,12 @@ private theorem assignUnitArrs_lens_assignLvl {h1 : FullHdr} {vs1 : ArrVals}
       show expectedArrLen (assignLvlHdr h1 unass' unfl' qsi' qss' qf' ql' hl') a =
       expectedArrLen h1 a from by cases a <;> rfl] using hlen a ha
   cases a with
-  | values => simpa only [ArrVals.get, ArrayFieldTag.elemTy, Val, List.length_set] using hlen_a
+  | values => simpa only [arrset_simp, Val, List.length_set] using hlen_a
   | flags => exact hfl
-  | level => simpa only [ArrVals.get, ArrayFieldTag.elemTy, Val, List.length_set] using hlen_a
-  | reason => simpa only [ArrVals.get, ArrayFieldTag.elemTy, Val, List.length_set] using hlen_a
-  | trail => simpa only [ArrVals.get, ArrayFieldTag.elemTy, Val, List.length_set] using hlen_a
-  | trail_pos => simpa only [ArrVals.get, ArrayFieldTag.elemTy, Val, List.length_set] using hlen_a
+  | level => simpa only [arrset_simp, Val, List.length_set] using hlen_a
+  | reason => simpa only [arrset_simp, Val, List.length_set] using hlen_a
+  | trail => simpa only [arrset_simp, Val, List.length_set] using hlen_a
+  | trail_pos => simpa only [arrset_simp, Val, List.length_set] using hlen_a
   | phases => exact hph
   | q_prev => exact hqp
   | q_next => exact hqn
@@ -236,7 +236,7 @@ public theorem kissat_assign_unit_wp_framed (Γ : Env) (F0 : CNF Nat) (F_cur : L
       rw [ArrSet.carve (h := h') (as := assignUnitArrs) (vs := vs1) [.values]
         (by decide) assignUnitArrs_nodup (by decide)]
       rw [← ArrSet.congr_hdr hcfg', ← ArrSet.congr_hdr hcfg', ← hF hp h1 h' hcfg']
-      simpa only [FullHdr.At, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm'
+      simpa only [FullHdr.At, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm'
     sym =>
       fsteps_nogrp
       · ftactic =>

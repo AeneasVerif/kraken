@@ -48,7 +48,7 @@ private theorem uf_carve_values (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congUnitFoldArrs.filter (· ∉ [.values])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congUnitFoldArrs) (vs := vs) [.values]
     (by decide) congUnitFoldArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 private theorem uf_carve_assignUnit (h : FullHdr) (vs : ArrVals) :
     ArrSet h congUnitFoldArrs vs =

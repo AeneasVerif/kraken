@@ -38,6 +38,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.Contracts
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.Contracts
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.SweepClauseHelpers
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shard-2 `Spec.Le` Callee Adapters (`Proofs.Full.Adapters2Part1`)
@@ -80,18 +81,19 @@ private theorem arrSet_watchPush (h : FullHdr) (vs : ArrVals) :
     ArrSet h Spec.Watch.watchPushArrs vs =
       (array (t := i32) h.watch_vec vs.watch_vec ⋆
         array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.wsort vs.wsort) := by
-  simp only [Spec.Watch.watchPushArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp, sep_assoc]
+  simp only [Spec.Watch.watchPushArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp,
+    sep_assoc]
 
 private theorem arrSet_watchBase (h : FullHdr) (vs : ArrVals) :
     ArrSet h Spec.Watch.watchBaseArrs vs =
       (array (t := i32) h.watch_vec vs.watch_vec ⋆ array (t := i32) h.watch_stk vs.watch_stk) := by
-  simp only [Spec.Watch.watchBaseArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp]
+  simp only [Spec.Watch.watchBaseArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp]
 
 private theorem arrSet_deleteBinary (h : FullHdr) (vs : ArrVals) :
     ArrSet h Spec.Watch.deleteBinaryArrs vs =
       (array (t := i32) h.flags vs.flags ⋆
         array (t := i32) h.watch_vec vs.watch_vec ⋆ array (t := i32) h.watch_stk vs.watch_stk) := by
-  simp only [Spec.Watch.deleteBinaryArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp,
+  simp only [Spec.Watch.deleteBinaryArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp,
     sep_assoc]
 
 private theorem arrSet_collectFlush (h : FullHdr) (vs : ArrVals) :
@@ -99,7 +101,7 @@ private theorem arrSet_collectFlush (h : FullHdr) (vs : ArrVals) :
       (array (t := i8) h.values vs.values ⋆ array (t := i32) h.level vs.level ⋆
         array (t := i32) h.flags vs.flags ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
         array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.wsort vs.wsort) := by
-  simp only [Spec.Collect.collectFlushArrs, ArrSet, ArrSet.sepL, List.map, arrAtom, sep_emp,
+  simp only [Spec.Collect.collectFlushArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp, sep_emp,
     sep_assoc]
 
 public theorem dense_pushWatch_le :

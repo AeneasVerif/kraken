@@ -55,7 +55,7 @@ public theorem kissat_congruence_ht_remove_wp (Γ : Env) :
   have hm0_arr : (Eq (h.At hp) ⋆ array (t := i32) h.tmp_lits vs.tmp_lits ⋆
       array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R) m0 := by
     have hm := hm0
-    simp only [congHtRemoveArrs, ArrSet, ArrSet.sepL, List.map, arrAtom] at hm
+    simp only [congHtRemoveArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp] at hm
     exact sep_cast hm (by ac_rfl)
   clear hm0
   dsimp only [Func.wp, kissat_congruence_ht_remove_body]
@@ -119,7 +119,7 @@ public theorem kissat_congruence_ht_remove_wp (Γ : Env) :
                       refine hQ scr' mf hlen' hout hin ?_
                       have hmf' : (Eq (h.At hp) ⋆ ArrSet h congHtRemoveArrs
                           (vs.set .scratch_buf scr') ⋆ R) mf := by
-                        simp only [congHtRemoveArrs, ArrSet, ArrSet.sepL, List.map, arrAtom]
+                        simp only [congHtRemoveArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp]
                         exact sep_cast hmf (by ac_rfl)
                       exact hmf'
                   · intro Bp Lp rem ⟨slot, probes, ⟨⟩⟩ mp hBp hLp

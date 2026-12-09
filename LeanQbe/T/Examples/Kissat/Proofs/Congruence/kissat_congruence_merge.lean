@@ -307,7 +307,7 @@ private theorem mg_carve_repr (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congMergeArrs.filter (· ∉ [.repr])) vs) := by
   have h1 := ArrSet.carve (h := h) (as := congMergeArrs) (vs := vs) [.repr]
     (by decide) congMergeArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 private theorem mg_carve_addBin (h : FullHdr) (vs : ArrVals) :
     ArrSet h congMergeArrs vs =
@@ -316,7 +316,7 @@ private theorem mg_carve_addBin (h : FullHdr) (vs : ArrVals) :
     addBinArrs_sub_merge congMergeArrs_nodup (by decide)
   have hf : congMergeArrs.filter (· ∉ addBinArrs) = [.repr] := by decide
   rw [hf] at h1
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
 /-- Canonical FrameCalc WP soundness proof for `kissat_congruence_merge`. -/
 public theorem kissat_congruence_merge_wp (Γ : Env)

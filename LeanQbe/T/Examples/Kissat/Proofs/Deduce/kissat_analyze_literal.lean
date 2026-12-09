@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_analyze_literal`
@@ -38,7 +39,7 @@ private theorem anaLit_arrSet_eq (h : FullHdr) (vs : ArrVals) :
       (array (t := i8) h.mark vs.mark ⋆ array (t := i32) h.level vs.level ⋆
         array (t := i32) h.tmp_lits vs.tmp_lits ⋆
         array (t := i32) h.work_stk1 vs.work_stk1) := by
-  simp only [anaLitArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [anaLitArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 private abbrev AnaLitQ (hp : BitVec 64) (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop)
     (lit skip_var : BitVec 32) (Q : Post [.bool]) : Prop :=

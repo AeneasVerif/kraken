@@ -11,6 +11,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # WP Soundness Proof for `kissat_walk_init_values` (`Proofs.Walk.kissat_walk_init_values`)
@@ -56,7 +57,7 @@ public theorem kissat_walk_init_values_wp (Γ : Env) :
   have hwv_len : vs.walk_vals.length = 2 * h.max_vars.toNat := hlen .walk_vals (by decide)
   have hwb_len : vs.walk_best.length = h.max_vars.toNat := hlen .walk_best (by decide)
   have htrc_len : vs.tarjan_reach.length = 2 * h.max_vars.toNat := hlen .tarjan_reach (by decide)
-  simp only [walkInitValsArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm
+  simp only [walkInitValsArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -225,7 +226,7 @@ public theorem kissat_walk_init_values_wp (Γ : Env) :
                                   · ftactic =>
                                       refine hQ wvL wbL trcL m2 hwvL hwbL htrcL ?_
                                       simp only [walkInitValsArrs, ArrSet.cons, ArrSet.nil,
-                                        arrAtom, sep_emp, ArrVals.set]
+                                        arrset_simp, sep_emp]
                                       framecalc using hm2)))
         (fun _ _ => by
           sym =>

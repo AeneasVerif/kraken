@@ -17,6 +17,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Witness
 public import LeanQbe.T.Examples.Kissat.Proofs.Forward.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Shared Pure Helpers & Invariants for `Proofs.Eliminate` (`Proofs.Eliminate.Basic`)
@@ -435,7 +436,7 @@ public theorem defUnitStep_preserves_elimVar {F0 : CNF Nat} {F_cur : List (List 
                   glue_used := gu', scratch_buf := scr' } := by
       intro a ha
       have h0 := hlens a ha
-      cases a <;> simp only [ArrVals.get, expectedArrLen, FullHdr.set_fuel] at h0 ⊢ <;>
+      cases a <;> simp only [arrset_simp, FullHdr.set_fuel] at h0 ⊢ <;>
         first | exact h0 | exact htmp | exact hwsort | exact htmk | exact hgu | exact hscr
     have hw' : CoreWitnessInv F0 F_cur (h.set_fuel fuel')
         { vs with tmp_lits := tmp', wsort := wsort', tarjan_mark := tmk',
@@ -449,7 +450,7 @@ public theorem defUnitStep_preserves_elimVar {F0 : CNF Nat} {F_cur : List (List 
     have hlens' : ArrLensOk h elimVarArrs { vs with lit_mark := lm', scratch_buf := scr' } := by
       intro a ha
       have h0 := hlens a ha
-      cases a <;> simp only [ArrVals.get, expectedArrLen] at h0 ⊢ <;>
+      cases a <;> simp only [arrset_simp] at h0 ⊢ <;>
         first | exact h0 | exact hlm_len | exact hscr
     have hw' : CoreWitnessInv F0 F_cur h { vs with lit_mark := lm', scratch_buf := scr' } :=
       coreWitnessInv_congr hw rfl rfl rfl rfl rfl rfl hw.inconsistent_sound

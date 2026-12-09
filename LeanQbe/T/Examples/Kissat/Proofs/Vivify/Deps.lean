@@ -18,6 +18,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Arena.Contracts
 import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.Contracts
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Small-Footprint & Framed Callee Contracts for `Proofs.Vivify` (`Proofs.Vivify.Deps`)
@@ -155,8 +156,7 @@ public theorem unwatchLargeArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldTa
     Γ.Has "kissat_unwatch_large" (unwatchLargeArrSetSpec as) := by
   rintro ⟨hp, lit, cref, ⟨⟩⟩ m Q X ⟨hdr, vs, R, hmv, hwc, hcv, hwl, hlen, hlay, hm, hQ⟩
   have hm1 := ArrSet.carve_mem hsub hnd (by decide) hp hdr vs hm
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy, ArrayFieldTag.ptr,
-    ArrVals.get, sep_emp] at hm1
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm1
   refine h (hp, lit, cref, ()) m Q X
     ⟨hdr, vs.watch_vec, vs.watch_stk,
       ArrSet hdr (as.filter (· ∉ [.watch_vec, .watch_stk])) vs ⋆ R,
@@ -168,8 +168,7 @@ public theorem unwatchLargeArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldTa
   have hm_sub : (Eq (hdr'.At hp) ⋆ ArrSet hdr' [.watch_vec, .watch_stk] vs' ⋆
       (ArrSet hdr (as.filter (· ∉ [.watch_vec, .watch_stk])) vs ⋆ R)) m' := by
     rw [ArrSet.congr_hdr (h := hdr') (h' := hdr) (rfl : hdr'.CfgEq hdr)]
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy, ArrayFieldTag.ptr,
-      ArrVals.get, ArrVals.set, vs', sep_emp]
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, vs', sep_emp]
     dsimp only [vivEmpFrame] at hm'
     exact sep_cast hm' (by simp only [sep_emp, sep_assoc]; ac_rfl)
   have hm'' := ArrSet.merge_eq_mem hsub hnd (by decide) hp (rfl : hdr.CfgEq hdr')
@@ -177,7 +176,7 @@ public theorem unwatchLargeArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldTa
       (ArrVals.get_set_of_not_mem (a := .watch_stk) (by decide) hn).trans <|
         ArrVals.get_set_of_not_mem (a := .watch_vec) (by decide) hn) hm_sub
   exact hQ wu' wvec' wstk' m' hwv' hws' hlay' hmode hsublist hne
-    (by simpa only [ArrVals.set] using hm'')
+    (by simpa only [arrset_simp] using hm'')
 
 /-- `ArrSet`-indexed wrapper for `Dense.Deps.pushWatchSpec` over any
 `as ⊇ [.watch_vec, .watch_stk, .wsort]`. -/
@@ -341,7 +340,7 @@ public theorem vivSortCountsArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldT
     (fun _ hn => ArrVals.get_set_of_not_mem (a := .tmp_lits) (by decide) hn)
     (by exact hm' : (Eq (hdr.At hp) ⋆ ArrSet hdr vivSiftCountsArrs vs' ⋆
       (ArrSet hdr (as.filter (· ∉ vivSiftCountsArrs)) vs ⋆ R)) m')
-  exact hQ tmp' m' hlen hperm hrest (by simpa only [ArrVals.set] using hm'')
+  exact hQ tmp' m' hlen hperm hrest (by simpa only [arrset_simp] using hm'')
 
 /-- `ArrSet`-indexed wrapper for `vivTierMatchSpec` over any `as`. -/
 @[expose] public def vivTierMatchArrSetSpec (as : List ArrayFieldTag) :

@@ -261,7 +261,7 @@ private theorem wl_ext_mainLoop_wp (Γ : Env)
                           ftactic =>
                             rw [← hsc_m] at hm_scr
                             have hmm_pack := ev_pack_single_heap (a := .scratch_buf)
-                              (by decide) (by simpa only [arrAtom] using hm_scr)
+                              (by decide) (by simpa only [arrset_simp] using hm_scr)
                             clear hm_scr
                             refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hEval
                             refine ⟨congAndArityMax, F0, F_cur, hm, vsm, vsm.scratch_buf,
@@ -513,7 +513,7 @@ private theorem wl_ext_clearBkt_wp (Γ : Env)
         · ftactic =>
             have hia_eq : ia.toNat = occ_bkt := by omega
             have hma_p := ev_pack_single_heap (a := .scratch_buf) (by decide)
-              (by simpa only [arrAtom] using hm_scra)
+              (by simpa only [arrset_simp] using hm_scra)
             clear hm_scra
             exact hk vsa ma hvsa_eq hscrl_a (hia_eq ▸ hbk_a) hagree_a hma_p)
 
@@ -604,7 +604,7 @@ private theorem wl_ext_clearInq_wp (Γ : Env)
             have hib_eq : ib = iw := BitVec.eq_of_toNat_eq (by omega)
             subst hib_eq
             have hmb_p := ev_pack_single_heap (a := .scratch_buf) (by decide)
-              (by simpa only [arrAtom] using hm_scrb)
+              (by simpa only [arrset_simp] using hm_scrb)
             clear hm_scrb
             exact hk vsb mb hvsb_eq hscrl_b hagree_b hmb_p)
 
@@ -678,7 +678,7 @@ public theorem kissat_congruence_worklist_extract_wp (Γ : Env)
               ← List.getElem?_eq_getElem hco9_arr]
             exact hceqs.2.2.2.2.2.2.2.2.2.2.2.2.2
           have hm_p0 := ev_pack_single_heap (a := .scratch_buf) (by decide)
-            (by simpa only [arrAtom] using hm_scr)
+            (by simpa only [arrset_simp] using hm_scr)
           clear hm_scr
           refine wl_ext_clearBkt_wp Γ ho_pos (by omega) (by omega) (by omega) htb hsc hscrl0
             hld1_eq hld2_eq hld6_eq hm_p0
@@ -689,7 +689,7 @@ public theorem kissat_congruence_worklist_extract_wp (Γ : Env)
             fsteps_nogrp
             ftactic =>
               have hma' := ev_pack_single_heap (a := .scratch_buf) (by decide)
-                (by simpa only [arrAtom] using hm_scra)
+                (by simpa only [arrset_simp] using hm_scra)
               clear hm_scra
               refine wp_join_group (ts := [i64])
                 (fun (iw, ()) m_iw => m_iw = ma ∧ iw.toNat = congInqWords h0.cur_vars.toNat)

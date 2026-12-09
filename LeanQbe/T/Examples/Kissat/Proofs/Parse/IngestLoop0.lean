@@ -17,6 +17,7 @@ import LeanQbe.T.Examples.Kissat.Src.Parse
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # Loop 0 WP Lemma for `kissat_parse_clause` (`Proofs.Parse.IngestLoop0`)
@@ -176,7 +177,7 @@ public theorem ingest_loop0_mark_wp
                   (BitVec.setWidth 8 ((ilit &&& 1#32) + 1#32)),
                 tmp_lits := vs'.tmp_lits.set cnt.toNat ilit } : ArrVals).get a =
                 vs'.get a := by
-              cases a <;> simp only [ArrVals.get] <;> first | rfl | exact absurd rfl hnm |
+              cases a <;> simp only [arrset_simp] <;> first | rfl | exact absurd rfl hnm |
                 exact absurd rfl hnt
             exact hget_eq.trans (hoth' a ha)
           refine hJs1 h' _ (cnt + 1#32) taut m2 hcs'' hcfg' hptrs' hoth'' ?_
@@ -236,7 +237,7 @@ private theorem arrSet_loop0_to_arrays {h h0 : FullHdr} {vs : ArrVals}
       array (t := i32) h0.watch_vec vs.watch_vec ⋆ array (t := i8) h0.mark vs.mark ⋆
       array (t := i32) h0.tmp_lits vs.tmp_lits ⋆ Rest) m := by
   rcases hptrs with ⟨hv, hfd, hwv, hmk, htl⟩
-  simp only [ArrSet, loop0Arrs, List.map_cons, List.map_nil, ArrSet.sepL, arrAtom] at hm
+  simp only [ArrSet, loop0Arrs, List.map_cons, List.map_nil, ArrSet.sepL, arrset_simp] at hm
   rw [hv, hfd, hwv, hmk, htl] at hm
   framecalc
 
@@ -249,7 +250,7 @@ private theorem arrSet_loop0_of_arrays {h h0 : FullHdr} {vs : ArrVals}
       array (t := i32) h0.tmp_lits vs.tmp_lits ⋆ Rest) m) :
     (ArrSet h loop0Arrs vs ⋆ Rest) m := by
   rcases hptrs with ⟨hv, hfd, hwv, hmk, htl⟩
-  simp only [ArrSet, loop0Arrs, List.map_cons, List.map_nil, ArrSet.sepL, arrAtom]
+  simp only [ArrSet, loop0Arrs, List.map_cons, List.map_nil, ArrSet.sepL, arrset_simp]
   rw [hv, hfd, hwv, hmk, htl]
   framecalc
 

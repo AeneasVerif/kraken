@@ -716,7 +716,7 @@ private theorem tr_red_step2_wp {Γ : Env}
       array64 (hp - 2304#64) ext_k ⋆ R_ctx_k ⋆ R) m_k := by
     dsimp only [RedMem] at hm
     rw [ArrSet.carve [.values] (by decide) transReductionArrs_nodup (by decide)] at hm
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm
     rw [hval_eq] at hm
     framecalc
   dsimp only [trRedStep2Expr]
@@ -962,7 +962,7 @@ private theorem tr_red_step1_wp {Γ : Env}
       array64 (hp - 2304#64) ext_k ⋆ R_ctx_k ⋆ R) m_k := by
     dsimp only [RedMem] at hm
     rw [ArrSet.carve [.values] (by decide) transReductionArrs_nodup (by decide)] at hm
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm
     rw [hval_eq] at hm
     framecalc
   dsimp only [trRedStep1Expr]
@@ -1264,7 +1264,7 @@ public theorem tr_red_loop2_wp {Γ : Env}
     have hm_read : RedMem hp h_k ext_k vs_k R_ctx_k R m_k := hm_k
     dsimp only [RedMem] at hm_k
     rw [ArrSet.carve [.work_stk1, .flags] (by decide) transReductionArrs_nodup (by decide)] at hm_k
-    simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm_k
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm_k
     rw [hws1_hdr, hflg_k] at hm_k
     dsimp only
     sym =>
@@ -1325,7 +1325,7 @@ public theorem tr_red_loop2_wp {Γ : Env}
                   dsimp only [RedMem]
                   rw [ArrSet.carve [.work_stk1, .flags] (by decide) transReductionArrs_nodup
                     (by decide)]
-                  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+                  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
                   rw [hws1_hdr, hflg_k, hrest_f']
                   dsimp only [vs_f', ArrVals.set]
                   framecalc

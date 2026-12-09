@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
 # `mode = 10#64` Knuth Shell Sort for `kissat_vivify_sort_sift`
@@ -73,15 +74,13 @@ private theorem sh_arrLens_set_rr {h : FullHdr} {vs : ArrVals} {rr' : List (BitV
     ArrLensOk h vivSortSiftArrs { vs with red_refs := rr' } := by
   intro a ha
   have h' := hlen a ha
-  simp only [ArrVals.get, expectedArrLen] at h' ⊢
   cases a <;> first
     | exact absurd ha (by decide)
-    | exact hrr.trans h'
-    | exact h'
+    | (simp only [arrset_simp] at h' ⊢; first | exact hrr.trans h' | exact h')
 
 private theorem sh_arrset_redmem (h : FullHdr) (vs : ArrVals) :
     ArrSet h vivSortSiftArrs vs = RedMem h vs := by
-  simp only [vivSortSiftArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+  simp only [vivSortSiftArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
 /-! ## 2. Inner Lexicographic Guard Comparison (`redKCmpAst` + `red_k_cmp_wp`) -/
 
