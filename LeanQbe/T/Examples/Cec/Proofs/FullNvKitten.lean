@@ -27,7 +27,7 @@ satisfying `sub_avail ≥ CEC_KITTEN_MIN_AVAIL` (`524,288` B):
   `NvKit.InterpPin.runCall` reduces `cec_check_bytes` in the Lean kernel to `20#64` (`CEC_ACCEPT`),
   forcing every valid `Func.wp` postcondition `Q` under `Env.ofModule cecLinkedMod cecLinkedEnv`
   on `nvKMem` to hold at `(20#64, m')` alongside `nvKittenEvidence m'` (`CecCtx.kitten_ok = 1`,
-  `out_ok = 1`, and Kitten header `K6H_NV = 4`, `K6H_NC = 10`, `K6H_INCONS = 1`, `K6H_TICKS = 11`,
+  `out_ok = 1`, and Kitten header `K6H_NV = 4`, `K6H_NC = 10`, `K6H_INCONS = 1`, `K6H_TICKS = 12`,
   `K6H_STATUS = 20`).
 -/
 
@@ -165,13 +165,13 @@ public theorem nvK_cec_check_bytes_wp :
 
 /-- Direct `Mem 64` evidence from the workspace after `cec_check_bytes` proving Tier-1 Kitten
 ran and refuted the 4-var / 7-clause Tseitin cone: `CecCtx.kitten_ok = 1`, `CecCtx.out_ok = 1`,
-`K6H_NV = 4`, `K6H_NC = 10`, `K6H_INCONS = 1`, `K6H_TICKS = 11`, `K6H_STATUS = 20`. -/
+`K6H_NV = 4`, `K6H_NC = 10`, `K6H_INCONS = 1`, `K6H_TICKS = 12`, `K6H_STATUS = 20`. -/
 @[expose] public def nvKittenEvidence (m' : Mem 64) : Prop :=
   m'.loadBytes (nvKWorkPtr + 224#64) 4 = some [1, 0, 0, 0] ∧
   m'.loadBytes (nvKWorkPtr + 232#64) 4 = some [1, 0, 0, 0] ∧
   m'.loadBytes 415232#64 8 = some [4, 0, 0, 0, 10, 0, 0, 0] ∧
   m'.loadBytes 415256#64 4 = some [1, 0, 0, 0] ∧
-  m'.loadBytes 415276#64 4 = some [11, 0, 0, 0] ∧
+  m'.loadBytes 415276#64 4 = some [12, 0, 0, 0] ∧
   m'.loadBytes 415304#64 4 = some [20, 0, 0, 0]
 
 /-- Shared `SlabMem` helper projecting `nvKittenEvidence` across `s'.Rel m'`. -/
@@ -180,7 +180,7 @@ public theorem nvKittenEvidence_of_slab {s' : SlabMem} {m' : Mem 64} (hrel : s'.
     (hout : s'.loadBytes (nvKWorkPtr + 232#64) 4 = some [1, 0, 0, 0])
     (hnvc : s'.loadBytes 415232#64 8 = some [4, 0, 0, 0, 10, 0, 0, 0])
     (hinc : s'.loadBytes 415256#64 4 = some [1, 0, 0, 0])
-    (htik : s'.loadBytes 415276#64 4 = some [11, 0, 0, 0])
+    (htik : s'.loadBytes 415276#64 4 = some [12, 0, 0, 0])
     (hsts : s'.loadBytes 415304#64 4 = some [20, 0, 0, 0]) :
     nvKittenEvidence m' :=
   ⟨ SlabMem.loadBytes_eq hrel hkok
@@ -269,7 +269,7 @@ private def checkKittenRun : Bool :=
     s'.loadBytes (nvKWorkPtr + 232#64) 4 == some [1, 0, 0, 0] &&
     s'.loadBytes 415232#64 8 == some [4, 0, 0, 0, 10, 0, 0, 0] &&
     s'.loadBytes 415256#64 4 == some [1, 0, 0, 0] &&
-    s'.loadBytes 415276#64 4 == some [11, 0, 0, 0] &&
+    s'.loadBytes 415276#64 4 == some [12, 0, 0, 0] &&
     s'.loadBytes 415304#64 4 == some [20, 0, 0, 0]
   | none => false
 
