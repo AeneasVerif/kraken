@@ -480,13 +480,7 @@ private theorem sound_bv_variadic_drop_lit {op : NodeOp}
   rw [hxL, hxR, hfold]
 
 local macro "prove_ev_rel" : tactic =>
-  `(tactic| (
-    intro tm a b
-    delta evalPatPureOp? evalTheoryOp?
-    dsimp only [castDynList?, Bind.bind]
-    delta Option.bind
-    dsimp only
-    repeat (rw [castDynVal?_same]; try delta Option.bind; dsimp only)))
+  `(tactic| (intro tm a b; kit_dsimp_ops; try rfl))
 
 private theorem unpack_int_poly_prem {tm : TheoryModel} {si : SemInst tm}
     {vp : DynVal tm.R tm.U tm.D}
@@ -500,12 +494,8 @@ private theorem unpack_int_poly_prem {tm : TheoryModel} {si : SemInst tm}
       si.terms 4 = some ⟨.int, cx⟩ ∧ si.terms 5 = some ⟨.int, cy⟩ ∧
       cx * (x1 - x2) = cy * (y1 - y2) := by
   have eP := patDenotes_imp_evalSimplePat? (by decide) hvpD
-  rare_bind opt si 4 s4 cx eP; rare_bind opt si 5 s5 cy eP
-  rare_bind opt si 0 s0 x1 eP; rare_bind opt si 1 s1 x2 eP
-  rare_bind opt si 2 s2 y1 eP; rare_bind opt si 3 s3 y2 eP
-  rare_bind int s4 cx eP; rare_bind int s0 x1 eP; rare_bind int s1 x2 eP
-  rare_bind int s5 cy eP; rare_bind int s2 y1 eP; rare_bind int s3 y2 eP
-  eval_pat_simp; rw [← eP] at hvp
+  rare_bind int6 si 4 cx 5 cy 0 x1 1 x2 2 y1 3 y2 eP
+  eval_pat_simp_core; rw [← eP] at hvp
   exact ⟨x1, x2, y1, y2, cx, cy, rfl, rfl, rfl, rfl, rfl, rfl, hvp⟩
 
 private theorem sound_int_poly_norm_rel {relOp : NodeOp} (hop : isRarePureOp relOp = true)
@@ -551,12 +541,8 @@ private theorem unpack_real_poly_prem {tm : TheoryModel} {si : SemInst tm}
       cx * (x1 - x2) = cy * (y1 - y2) := by
   letI : RealField tm.R := tm.realField
   have eP := patDenotes_imp_evalSimplePat? (by decide) hvpD
-  rare_bind opt si 0 s0 x1 eP; rare_bind opt si 1 s1 x2 eP
-  rare_bind opt si 2 s2 y1 eP; rare_bind opt si 3 s3 y2 eP
-  rare_bind opt si 4 s4 cx eP; rare_bind opt si 5 s5 cy eP
-  rare_bind real s0 x1 eP; rare_bind real s1 x2 eP; rare_bind real s4 cx eP
-  rare_bind real s2 y1 eP; rare_bind real s3 y2 eP; rare_bind real s5 cy eP
-  eval_pat_simp; rw [← eP] at hvp
+  rare_bind real6 si 4 cx 5 cy 0 x1 1 x2 2 y1 3 y2 eP
+  eval_pat_simp_core; rw [← eP] at hvp
   exact ⟨x1, x2, y1, y2, cx, cy, rfl, rfl, rfl, rfl, rfl, rfl, hvp⟩
 
 private theorem sound_real_poly_norm_pos {relOp : NodeOp} (hop : isRarePureOp relOp = true)
@@ -730,9 +716,8 @@ kit_rewrite ruleRingIntNegMulNegOneLit :
     have eP := patDenotes_imp_evalSimplePat? (by decide) hvpD
     have eL := patDenotes_imp_evalSimplePat? (by decide) hL
     have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    rare_bind opt si 0 s0 a eL; rare_bind opt si 1 s1 m eP
-    rare_bind int s0 a eL; rare_bind int s1 m eP
-    eval_pat_simp; rw [← eP] at hvp; rw [← eL, ← eR]
+    rare_bind multi si int 0 a eL int 1 m eP
+    eval_pat_simp_core; rw [← eP] at hvp; rw [← eL, ← eR]
     have hm : m = -1 := by omega
     subst hm; apply dyn_int_eq; omega
 
@@ -1181,23 +1166,20 @@ kit_rewrite ruleRingBvPolyNormEq :
     have eP := patDenotes_imp_evalSimplePat? (by decide) hvpD
     have eL := patDenotes_imp_evalSimplePat? (by decide) hL
     have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    rare_bind opt si 0 s0 x1 eP; rare_bind opt si 1 s1 x2 eP
-    rare_bind opt si 2 s2 y1 eP; rare_bind opt si 3 s3 y2 eP
-    rare_bind opt si 4 s4 cx eP; rare_bind opt si 5 s5 cy eP
-    rare_bind bvFirst s0 w x1 eP; rare_bind bv s1 w x2 eP; rare_bind bv s4 w cx eP
-    rare_bind bvFirst s2 w2 y1 eP; rare_bind bv s3 w2 y2 eP; rare_bind bv s5 w2 cy eP
+    rare_bind bvGroup si w eP 0 x1 1 x2 4 cx
+    rare_bind bvGroup si w2 eP 2 y1 3 y2 5 cy
     by_cases hwEq : w2 = w
     · subst w2
       have hcxOdd := sg_gLitOdd_bv ‹si.terms 4 = some ⟨.bv w, cx⟩› hg4
       have hcyOdd := sg_gLitOdd_bv ‹si.terms 5 = some ⟨.bv w, cy⟩› hg5
-      eval_pat_simp; rw [← eP] at hvp; rw [← eL, ← eR]
+      eval_pat_simp_core; rw [← eP] at hvp; rw [← eL, ← eR]
       apply dyn_mk_eq; apply propext; exact bv_poly_norm_eq_iff hcxOdd hcyOdd hvp
     · exfalso
       have hneSort : SmtSort.bv w2 ≠ SmtSort.bv w := fun h => hwEq (SmtSort.bv.inj h)
       kit_dsimp_at eP
-      repeat (
-        (first | rw [castDynVal?_same] at eP | rw [castDynVal?_diff hneSort] at eP)
-        kit_dsimp_at eP)
+      try rw [castDynVal?_diff hneSort] at eP
+      try rw [castDynVal?_diff hneSort.symm] at eP
+      kit_dsimp_at eP
       cases eP
 
 end

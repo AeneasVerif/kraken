@@ -5,7 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Cpc.Rare.Sem
-public meta import Lean
+public meta import Lean.Elab.Tactic
+meta import Lean
 import Init.Omega
 import Init.Data.BitVec.Lemmas
 
@@ -70,15 +71,20 @@ theorem patDenotes_const_op_iff {tm : TheoryModel} {si : SemInst tm}
   · rintro ⟨hc, hev⟩
     exact ⟨op, NodeOp.ofUInt16?_toUInt16 op, hc, hev⟩
 
-theorem append_eq_map {α β : Type} {f : α → β} :
+private theorem append_eq_map_aux {α β : Type} {f : α → β} :
     ∀ {xs ys : List β} {zs : List α}, xs ++ ys = zs.map f →
       ∃ as bs : List α, zs = as ++ bs ∧ xs = as.map f ∧ ys = bs.map f
   | [], ys, zs, h => ⟨[], zs, rfl, rfl, h⟩
   | _ :: _, _, [], h => by cases h
   | x :: xs, ys, z :: zs, h => by
     simp only [List.cons_append, List.map_cons, List.cons.injEq] at h
-    rcases append_eq_map h.2 with ⟨as, bs, rfl, rfl, rfl⟩
+    rcases append_eq_map_aux h.2 with ⟨as, bs, rfl, rfl, rfl⟩
     exact ⟨z :: as, bs, rfl, by simp [h.1], rfl⟩
+
+theorem append_eq_map {α β : Type} {f : α → β} {xs ys : List β} {zs : List α}
+    (h : xs ++ ys = zs.map f) :
+    ∃ as bs : List α, zs = as ++ bs ∧ xs = as.map f ∧ ys = bs.map f :=
+  append_eq_map_aux h
 
 theorem cons_eq_map {α β : Type} {f : α → β} {y : β} {ys : List β} {zs : List α}
     (h : y :: ys = zs.map f) :
@@ -120,6 +126,8 @@ theorem appvSemOp_bool_false_iff {tm : TheoryModel} {sop : NodeOp}
     subst hvEq
     exact (appvSemOp_bool_iff hsop).mpr ⟨ps, h1, h2⟩
 
+end
+
 private theorem isBvVariadicOp_elim {op : NodeOp} (h : isBvVariadicOp op = true) :
     op = .bvand ∨ op = .bvor ∨ op = .bvxor ∨ op = .bvadd ∨ op = .bvmul := by
   cases op <;> first
@@ -133,6 +141,8 @@ private theorem isBvVariadicOp_elim {op : NodeOp} (h : isBvVariadicOp op = true)
 private theorem isIntVariadicOp_elim {op : NodeOp} (h : isIntVariadicOp op = true) :
     op = .intAdd ∨ op = .intMul := by
   cases op <;> first | exact .inl rfl | exact .inr rfl | cases h
+
+public section
 
 theorem appvSemOp_bv_false_iff {tm : TheoryModel} {sop : NodeOp}
     (hsop : isBvVariadicOp sop = true)
@@ -991,15 +1001,22 @@ theorem evalExpr_pushr_eq_some_iff (nums : Nat → Option Nat) (rn v : Nat) :
   by_cases hlt : rn < maxNumRegs
   · simp only [hlt, decide_true, Nat.zero_lt_succ, Bool.true_and, ↓reduceIte, true_and]
     cases hnum : nums rn with
-    | none => simp
+    | none =>
+      dsimp only
+      simp only [reduceCtorEq, false_iff, not_and]
+      intro h; cases h
     | some x =>
       by_cases hx : x < u64Limit
-      · simp only [hx, ↓reduceIte, evalExprGo, Option.some.injEq]
+      · dsimp only
+        simp only [hx, ↓reduceIte]
+        dsimp only [evalExprGo]
+        simp only [Option.some.injEq]
         exact ⟨fun h => ⟨h, h ▸ hx⟩, fun ⟨h1, _⟩ => h1⟩
       · simp only [hx, ↓reduceIte, reduceCtorEq, false_iff, not_and]
         rintro h1 hv
         exact hx ((Option.some.inj h1).symm ▸ hv)
-  · simp [hlt]
+  · simp only [hlt, decide_false, Bool.false_and, ↓reduceIte, reduceCtorEq, false_iff, not_and]
+    intro h; cases h
 
 theorem evalBvx_zero_iff (nums : Nat → Option Nat) (e1 e2 : List ExprOp)
     {w : Nat} {z : Int} :
@@ -1095,15 +1112,451 @@ syntax (name := rareBvTac) "rare_bv" : tactic
 /-- Discharge Integer arithmetic RARE soundness goals (`<= std3`). -/
 syntax (name := rareArithTac) "rare_arith" : tactic
 
+/-- Internal `MetaM` cached `simp only` runner by tag for `ArithRingKit`. -/
+syntax (name := rareKitSimpTac)
+  "rare_kit_simp" ("dec")? ("at" ident)? ident ("with" "[" term,* "]")? : tactic
+
+/-- Equality of `Sigma.mk` values with a shared first projection. -/
+theorem sigma_mk_congr {α : Type _} {β : α → Type _} {a : α} {x y : β a}
+    (h : x = y) : (⟨a, x⟩ : Sigma β) = ⟨a, y⟩ :=
+  congrArg (Sigma.mk a) h
+
+/-- First-projection width equality extracted from a bitvector `DynVal` equality. -/
+theorem dyn_bv_eq_fst {R : Type} {U D : Nat → Type} {w1 w2 : Nat}
+    {x : BitVec w1} {y : BitVec w2}
+    (h : (⟨.bv w1, x⟩ : DynVal R U D) = ⟨.bv w2, y⟩) : w1 = w2 :=
+  SmtSort.bv.inj (Sigma.mk.inj h).1
+
+/-- First-projection sort equality extracted from a `DynVal` equality. -/
+theorem dyn_sigma_eq_fst {R : Type} {U D : Nat → Type} {σ1 σ2 : SmtSort}
+    {x : Value R U D σ1} {y : Value R U D σ2}
+    (h : (⟨σ1, x⟩ : DynVal R U D) = ⟨σ2, y⟩) : σ1 = σ2 :=
+  (Sigma.mk.inj h).1
+
+/-- Second-projection value equality extracted from a same-sort `DynVal` equality. -/
+theorem dyn_sigma_eq_snd {R : Type} {U D : Nat → Type} {σ : SmtSort}
+    {x y : Value R U D σ}
+    (h : (⟨σ, x⟩ : DynVal R U D) = ⟨σ, y⟩) : x = y :=
+  eq_of_heq (Sigma.mk.inj h).2
+
 end
 
 /-! ## 2. Bounded `TacticM` Implementation (`[M3]` Allowlisted `"Tactics"` Stem) -/
 
-public meta section
+meta section
 
 namespace Detail
 
 open Lean Elab Meta Tactic
+
+private abbrev theoryCore : Nat := 0
+private abbrev theoryBv : Nat := 1
+private abbrev theoryArith : Nat := 2
+private abbrev theoryAll : Nat := 3
+
+private def introUnfoldNames : Array Name := #[``RewriteRule.Sound, ``Rule.Sound]
+
+private def introMemNames : Array Name := #[
+  ``List.mem_cons, ``List.not_mem_nil, ``or_false,
+  ``forall_eq_or_imp, ``forall_eq, ``List.forall_mem_nil]
+
+private def someInjNames : Array Name := #[``Option.some.injEq]
+private def bvPostNames : Array Name := #[``bvOfNat_ones_eq_allOnes, ``Int.toNat_zero]
+private def bvExtNames : Array Name := #[``bvzeroExtend_dyn_zero]
+
+private def unpackCommonNames : Array Name := #[
+  ``patDenotes_var_iff, ``patDenotes_wild_iff, ``patDenotes_num_iff,
+  ``patDenotes_numx_iff, ``patDenotes_bvlit_iff, ``patDenotes_bvx_iff,
+  ``patDenotes_withGuard_iff, ``patDenotes_list_iff, ``patDenotes_app_op_iff,
+  ``patDenotes_appv_op_iff, ``patDenotes_const_op_iff,
+  ``semGuardHolds_sort_bool_iff, ``semGuardHolds_sort_int_iff, ``semGuardHolds_sort_real_iff,
+  ``semGuardHolds_sort_seq_iff, ``semGuardHolds_sort_bv_iff, ``semGuardHolds_sort_same_iff,
+  ``semGuardHolds_numv_iff, ``semGuardHolds_width_iff, ``semGuardHolds_gnum_iff,
+  ``semGuardHolds_glit_iff, ``NodeOp.ofUInt16?_toUInt16,
+  ``evalPatPureOp?_boolTrue_iff, ``evalPatPureOp?_boolFalse_iff, ``evalPatPureOp?_not_iff,
+  ``evalPatPureOp?_implies_iff, ``evalPatPureOp?_eq_pair_iff, ``evalPatPureOp?_distinct_pair_iff,
+  ``evalPatPureOp?_ite_iff, ``evalPatPureOp?_and_iff, ``evalPatPureOp?_or_iff,
+  ``evalPatPureOp?_xor_iff, ``appvSemOp_and_false_iff, ``appvSemOp_or_false_iff,
+  ``appvSemOp_xor_false_iff, ``SemNumVal, ``SemLitVal, ``maxNumRegs, ``maxTermRegs,
+  ``maxWildSlots, ``maxListRegs, ``u64Limit, ``Option.some.injEq, ``List.cons.injEq,
+  ``List.map_cons, ``List.map_nil, ``nil_eq_map_iff, ``List.append_nil, ``map_dyn_bool_eq_iff,
+  ``true_and, ``and_true, ``exists_eq_left', ``exists_and_left, ``eq_self_iff_true]
+
+private def unpackBvNames : Array Name := #[
+  ``evalPatPureOp?_bvnot_iff, ``evalPatPureOp?_bvneg_iff, ``evalPatPureOp?_bvand_iff,
+  ``evalPatPureOp?_bvor_iff, ``evalPatPureOp?_bvxor_iff, ``evalPatPureOp?_bvadd_iff,
+  ``evalPatPureOp?_bvmul_iff, ``evalPatPureOp?_bvsub_iff, ``evalPatPureOp?_bvudiv_iff,
+  ``evalPatPureOp?_bvurem_iff, ``evalPatPureOp?_bvnand_iff, ``evalPatPureOp?_bvnor_iff,
+  ``evalPatPureOp?_bvxnor_iff, ``evalPatPureOp?_bvshl_iff, ``evalPatPureOp?_bvlshr_iff,
+  ``evalPatPureOp?_bvashr_iff, ``evalPatPureOp?_bvult_iff, ``evalPatPureOp?_bvule_iff,
+  ``evalPatPureOp?_bvugt_iff, ``evalPatPureOp?_bvuge_iff, ``evalPatPureOp?_bvslt_iff,
+  ``evalPatPureOp?_bvsle_iff, ``evalPatPureOp?_bvsgt_iff, ``evalPatPureOp?_bvsge_iff,
+  ``evalPatPureOp?_bv_bin_iff, ``evalPatPureOp?_bv_cmp_iff, ``evalPatPureOp?_bv_nary_simp,
+  ``evalPatPureOp?_bvcomp_iff, ``evalPatPureOp?_ubvToInt_iff, ``evalPatPureOp?_sbvToInt_iff,
+  ``evalPatPureOp?_bvextract_iff, ``evalPatPureOp?_intToBv_iff, ``evalPatPureOp?_bvZeroExtend_iff,
+  ``evalPatPureOp?_bvSignExtend_iff, ``evalPatPureOp?_bvRepeat_iff,
+  ``evalPatPureOp?_bvRotateLeft_iff, ``evalPatPureOp?_bvRotateRight_iff,
+  ``evalPatPureOp?_bvconcat_pair_iff, ``appvSemOp_bvand_false_iff,
+  ``appvSemOp_bvor_false_iff, ``appvSemOp_bvxor_false_iff, ``appvSemOp_bvadd_false_iff,
+  ``appvSemOp_bvmul_false_iff, ``appvSemOp_bv_false_iff, ``evalExpr_pushi_singleton,
+  ``evalExpr_pushr_eq_some_iff, ``evalBvx_zero_iff, ``evalBvx_ones_iff, ``evalBvx_val_iff,
+  ``uInt64_ofNat_toNat_zero, ``uInt64_ofNat_toNat_one, ``Int.toNat_zero, ``Int.ofNat_zero,
+  ``int_ofNat_inj_iff, ``int_ofNat_eq_zero_iff, ``zero_eq_int_ofNat_iff,
+  ``map_dyn_bv_eq_iff, ``map_dyn_int_eq_iff]
+
+private def unpackArithNames : Array Name := #[
+  ``evalPatPureOp?_intNeg_iff, ``evalPatPureOp?_intAbs_iff, ``evalPatPureOp?_intSub_iff,
+  ``evalPatPureOp?_intLe_iff, ``evalPatPureOp?_intLt_iff, ``evalPatPureOp?_intGe_iff,
+  ``evalPatPureOp?_intGt_iff, ``evalPatPureOp?_intAdd_iff, ``evalPatPureOp?_intMul_iff,
+  ``evalPatPureOp?_int_un_iff, ``evalPatPureOp?_int_bin_iff, ``evalPatPureOp?_int_cmp_iff,
+  ``evalPatPureOp?_int_nary_iff, ``appvSemOp_intAdd_false_iff, ``appvSemOp_intMul_false_iff,
+  ``appvSemOp_int_false_iff, ``evalExpr_pushi_singleton, ``evalExpr_pushr_eq_some_iff,
+  ``uInt64_ofNat_toNat_zero, ``uInt64_ofNat_toNat_one, ``Int.toNat_zero,
+  ``Int.ofNat_zero, ``int_ofNat_inj_iff, ``int_ofNat_eq_zero_iff, ``zero_eq_int_ofNat_iff,
+  ``map_dyn_int_eq_iff]
+
+private def boolFoldNames : Array Name := #[
+  ``boolVariadicFold_and_append, ``boolVariadicFold_or_append, ``boolVariadicFold_xor_append,
+  ``boolVariadicFold_and_cons, ``boolVariadicFold_or_cons, ``boolVariadicFold_xor_cons,
+  ``boolVariadicFold_and_nil, ``boolVariadicFold_or_nil, ``boolVariadicFold_xor_nil,
+  ``smtAnd_assoc, ``smtAnd_true_left, ``smtAnd_true_right,
+  ``smtOr_assoc, ``smtOr_false_left, ``smtOr_false_right,
+  ``smtXor_assoc, ``smtXor_false_left, ``smtXor_false_right,
+  ``appvSemOp_and_iff, ``appvSemOp_or_iff, ``appvSemOp_xor_iff]
+
+private def commonPropSimpNames : Array Name := #[
+  ``ite_self, ``ite_true, ``ite_false, ``if_pos, ``if_neg, ``dite_eq_ite,
+  ``ite_self_left, ``ite_true_left, ``ite_self_right, ``ite_false_right,
+  ``ite_eq_left_iff, ``ite_eq_right_iff, ``not_true, ``not_false_iff, ``Classical.not_not,
+  ``not_and, ``not_or, ``not_false_eq_true, ``not_true_eq_false, ``true_and, ``and_true,
+  ``false_and, ``and_false, ``and_self, ``not_and_self, ``and_not_self, ``true_or, ``or_true,
+  ``false_or, ``or_false, ``or_self, ``true_implies, ``false_implies, ``implies_true, ``true_iff,
+  ``iff_true, ``false_iff, ``iff_false, ``iff_self, ``eq_self_iff_true, ``eq_self, ``ne_eq,
+  ``eq_true, ``eq_false, ``eq_iff_iff, ``Option.some.injEq, ``Sigma.mk.injEq, ``heq_eq_eq,
+  ``Bool.true_eq_false, ``Bool.false_eq_true, ``decide_eq_true_eq,
+  ``decide_eq_false_iff_not, ``exists_false]
+
+private def boolSimpNames : Array Name := #[
+  ``SmtLib2.Ops.Core.smtNot, ``SmtLib2.Ops.Core.smtAnd, ``SmtLib2.Ops.Core.smtOr,
+  ``SmtLib2.Ops.Core.smtXor, ``SmtLib2.Ops.Core.smtImp, ``SmtLib2.Ops.Core.smtIte,
+  ``SmtLib2.Ops.Core.smtEq, ``SmtLib2.Ops.Core.smtDistinct,
+  ``List.pairwise_cons, ``List.Pairwise.nil] ++ commonPropSimpNames
+
+private def bvFoldNames : Array Name := #[
+  ``appvSemOp_bvand_iff, ``appvSemOp_bvor_iff, ``appvSemOp_bvxor_iff, ``appvSemOp_bvadd_iff,
+  ``appvSemOp_bvmul_iff, ``bvVariadicFold_bvand_append, ``bvVariadicFold_bvor_append,
+  ``bvVariadicFold_bvxor_append, ``bvVariadicFold_bvadd_append, ``bvVariadicFold_bvmul_append,
+  ``bvVariadicFold_bvand_cons, ``bvVariadicFold_bvor_cons, ``bvVariadicFold_bvxor_cons,
+  ``bvVariadicFold_bvadd_cons, ``bvVariadicFold_bvmul_cons, ``bvVariadicFold_bvand_nil,
+  ``bvVariadicFold_bvor_nil, ``bvVariadicFold_bvxor_nil, ``bvVariadicFold_bvadd_nil,
+  ``bvVariadicFold_bvmul_nil, ``bvand_assoc, ``bvand_allOnes_left, ``bvand_allOnes_right,
+  ``bvor_assoc, ``bvor_zero_left, ``bvor_zero_right, ``bvxor_assoc, ``bvxor_zero_left,
+  ``bvxor_zero_right, ``bvadd_assoc, ``bvadd_zero_left, ``bvadd_zero_right,
+  ``bvmul_assoc, ``bvmul_one_left, ``bvmul_one_right,
+  ``bvOfNat_ones_eq_allOnes, ``Int.toNat_zero]
+
+private def commonBvBoolSimpNames : Array Name := #[
+  ``Bool.true_and, ``Bool.and_true, ``Bool.false_and, ``Bool.and_false,
+  ``Bool.true_or, ``Bool.or_true, ``Bool.false_or, ``Bool.or_false,
+  ``Bool.true_xor, ``Bool.xor_true, ``Bool.false_xor, ``Bool.xor_false,
+  ``Bool.not_true, ``Bool.not_false, ``Bool.not_not, ``Bool.xor_self,
+  ``Bool.and_self, ``Bool.or_self, ``Bool.and_not_self, ``Bool.not_and_self,
+  ``Bool.or_not_self, ``Bool.not_or_self, ``Bool.and_assoc, ``Bool.or_assoc, ``Bool.xor_assoc,
+  ``BitVec.and_zero, ``BitVec.zero_and, ``BitVec.and_self, ``BitVec.and_allOnes,
+  ``BitVec.allOnes_and, ``BitVec.and_not_self, ``BitVec.or_zero, ``BitVec.zero_or,
+  ``BitVec.or_self, ``BitVec.or_allOnes, ``BitVec.allOnes_or, ``BitVec.xor_zero,
+  ``BitVec.zero_xor, ``BitVec.xor_self, ``BitVec.add_zero, ``BitVec.zero_add,
+  ``BitVec.sub_zero, ``BitVec.sub_self, ``BitVec.mul_one, ``BitVec.one_mul, ``BitVec.mul_zero,
+  ``BitVec.zero_mul, ``BitVec.not_not, ``BitVec.neg_neg, ``BitVec.neg_zero,
+  ``BitVec.umod_eq, ``BitVec.umod_self, ``BitVec.toNat_ofNat, ``BitVec.toNat_zero,
+  ``BitVec.toNat_allOnes, ``BitVec.ofNat_toNat, ``BitVec.ofNat_eq_ofNat,
+  ``Nat.zero_mod, ``Nat.add_zero, ``Nat.zero_add, ``Nat.mul_one, ``Nat.one_mul,
+  ``Nat.mul_zero, ``Nat.zero_mul] ++ commonPropSimpNames
+
+private def bvBranch1Names : Array Name := #[
+  ``SmtLib2.Ops.Bv.bvnot, ``SmtLib2.Ops.Bv.bvand, ``SmtLib2.Ops.Bv.bvor,
+  ``SmtLib2.Ops.Bv.bvxor, ``SmtLib2.Ops.Bv.bvnand, ``SmtLib2.Ops.Bv.bvnor,
+  ``SmtLib2.Ops.Bv.bvxnor, ``SmtLib2.Ops.Bv.bvneg, ``SmtLib2.Ops.Bv.bvadd,
+  ``SmtLib2.Ops.Bv.bvsub, ``SmtLib2.Ops.Bv.bvmul, ``SmtLib2.Ops.Bv.bvudiv,
+  ``SmtLib2.Ops.Bv.bvurem, ``SmtLib2.Ops.Bv.bvcomp, ``SmtLib2.Ops.Bv.bvzeroExtend,
+  ``SmtLib2.Ops.Bv.bvrotateLeft, ``SmtLib2.Ops.Bv.bvrotateRight,
+  ``bvzeroExtend_zero, ``bvrotateLeft_zero, ``bvrotateRight_zero,
+  ``bvcomp_self, ``bvurem_self] ++ commonBvBoolSimpNames
+
+private def bvBranch2Names : Array Name := #[
+  ``SmtLib2.Ops.Bv.bvnot, ``SmtLib2.Ops.Bv.bvand, ``SmtLib2.Ops.Bv.bvor,
+  ``SmtLib2.Ops.Bv.bvxor, ``SmtLib2.Ops.Bv.bvnand, ``SmtLib2.Ops.Bv.bvnor,
+  ``SmtLib2.Ops.Bv.bvxnor, ``BitVec.getLsbD_and, ``BitVec.getLsbD_or,
+  ``BitVec.getLsbD_xor, ``BitVec.getLsbD_not, ``BitVec.getLsbD_zero,
+  ``BitVec.getLsbD_allOnes, ``bvOfNat_zero_getLsbD] ++ commonBvBoolSimpNames
+
+private def bvBranch3Names : Array Name := #[
+  ``SmtLib2.Ops.Bv.bvadd, ``SmtLib2.Ops.Bv.bvsub, ``SmtLib2.Ops.Bv.bvmul,
+  ``SmtLib2.Ops.Bv.bvneg, ``BitVec.toNat_add, ``BitVec.toNat_sub, ``BitVec.toNat_mul,
+  ``BitVec.toNat_neg, ``BitVec.toNat_ofNat, ``bvOfNat_zero_toNat] ++ commonBvBoolSimpNames
+
+private def bvBranch4Names : Array Name := #[
+  ``SmtLib2.Ops.Bv.bvult, ``SmtLib2.Ops.Bv.bvule, ``SmtLib2.Ops.Bv.bvugt,
+  ``SmtLib2.Ops.Bv.bvuge, ``SmtLib2.Ops.Bv.bvslt, ``SmtLib2.Ops.Bv.bvsle,
+  ``SmtLib2.Ops.Bv.bvsgt, ``SmtLib2.Ops.Bv.bvsge, ``SmtLib2.Ops.Bv.bvcomp,
+  ``BitVec.ult, ``BitVec.ule, ``BitVec.slt, ``BitVec.sle,
+  ``bvcomp_eq_one_iff] ++ commonBvBoolSimpNames
+
+private def arithFoldNames : Array Name := #[
+  ``appvSemOp_intAdd_iff, ``appvSemOp_intMul_iff,
+  ``intVariadicFold_intAdd_append, ``intVariadicFold_intMul_append,
+  ``intVariadicFold_intAdd_cons, ``intVariadicFold_intMul_cons,
+  ``intVariadicFold_intAdd_nil, ``intVariadicFold_intMul_nil,
+  ``intAdd_assoc, ``intAdd_zero_left, ``intAdd_zero_right,
+  ``intMul_assoc, ``intMul_one_left, ``intMul_one_right, ``Int.ofNat_zero]
+
+private def arithSimpNames : Array Name := #[
+  ``SmtLib2.Ops.Ints.intNeg, ``SmtLib2.Ops.Ints.intAbs, ``SmtLib2.Ops.Ints.intAdd,
+  ``SmtLib2.Ops.Ints.intSub, ``SmtLib2.Ops.Ints.intMul, ``SmtLib2.Ops.Ints.intDivTotal,
+  ``SmtLib2.Ops.Ints.intModTotal, ``SmtLib2.Ops.Ints.intLe, ``SmtLib2.Ops.Ints.intLt,
+  ``SmtLib2.Ops.Ints.intGe, ``SmtLib2.Ops.Ints.intGt, ``SmtLib2.Ops.Ints.intPow2,
+  ``SmtLib2.Ops.Ints.intLog2, ``SmtLib2.Ops.Ints.intAbs_eq_ite,
+  ``Int.add_zero, ``Int.zero_add, ``Int.mul_one, ``Int.one_mul, ``Int.mul_zero, ``Int.zero_mul,
+  ``Int.sub_zero, ``Int.sub_self, ``Int.neg_neg, ``Int.neg_zero,
+  ``Int.ofNat_zero, ``Int.ofNat_eq_natCast, ``Int.cast_ofNat_Int,
+  ``Int.toNat_zero, ``uInt64_ofNat_toNat_zero, ``uInt64_ofNat_toNat_one,
+  ``Int.natAbs_neg, ``Int.lt_irrefl, ``Int.le_refl, ``Int.not_lt,
+  ``Int.not_le] ++ commonPropSimpNames
+
+private abbrev SimpKitKey := Name × Nat
+private abbrev CachedThms := SimpKitKey × SimpTheorems × Array Name
+private abbrev CachedSimprocs := SimpKitKey × Simp.Simprocs
+
+private initialize thmsCacheRef : IO.Ref (Std.HashMap Name CachedThms) ← IO.mkRef {}
+private initialize unpackSpCacheRef : IO.Ref (Option CachedSimprocs) ← IO.mkRef none
+
+private def getSimpKitKey : CoreM SimpKitKey := do
+  let env ← getEnv
+  return (env.header.mainModule, env.header.moduleNames.size)
+
+private def isCtorName (c : Name) : MetaM Bool := do
+  match (← getEnv).find? c with
+  | some (.ctorInfo _) => return true
+  | _ => return false
+
+private def isCtorHeaded (e : Expr) : MetaM Bool := do
+  let e' ← withTransparency .default <| whnf e
+  match e'.getAppFn with
+  | .const c _ => isCtorName c
+  | _ => return false
+
+private def evalWhnfCtorArg (fn : Name) (argIdx : Nat) (isDone : Bool)
+    (extraCheck? : Option (Expr → MetaM Bool) := none) (e : Expr) : MetaM Simp.Step := do
+  if e.hasLooseBVars then return .continue
+  if argIdx >= e.getAppNumArgs then return .continue
+  let arg ← withTransparency .default <| whnf (e.getArg! argIdx)
+  let .const c _ := arg.getAppFn | return .continue
+  unless (← isCtorName c) do return .continue
+  if let some chk := extraCheck? then
+    unless (← chk arg) do return .continue
+  let rhs ← withTransparency .default <| whnf e
+  if rhs == e || rhs.isAppOf fn then return .continue
+  let res : Simp.Result := { expr := rhs, proof? := some (← mkEqRefl rhs) }
+  return if isDone then .done res else .visit res
+
+private def addFnSimproc (s : Simp.Simprocs) (fn : Name)
+    (proc : Expr → MetaM Simp.Step) : MetaM Simp.Simprocs := do
+  let info ← getConstInfo fn
+  let keys ← withNewMCtxDepth do
+    let (xs, _, _) ← forallMetaTelescope info.type
+    let e := mkAppN (mkConst fn (info.levelParams.map Level.param)) xs
+    DiscrTree.mkPath e (noIndexAtArgs := false)
+  let sproc : Simp.Simproc := fun e => proc e
+  return s.addCore keys fn true (.inl sproc)
+
+private def unpackSimprocSpecs : Array (Name × Nat × Bool) := #[
+  (``isRarePureOp, 0, true),
+  (``isVariadicOp, 0, true),
+  (``isRareConstOp, 0, true),
+  (``sortTagOfSmtSort, 0, true),
+  (``smtBvWidth, 0, false),
+  (``isBvBinOp, 0, true),
+  (``isBvCmpOp, 0, true),
+  (``isBvVariadicOp, 0, true),
+  (``isIntUnOp, 0, true),
+  (``isIntBinTotalOp, 0, true),
+  (``isIntCmpOp, 0, true),
+  (``isIntVariadicOp, 0, true),
+  (``evalNumRel, 0, false),
+  (``evalLitPred, 1, false),
+  (``PatListDenotes, 2, false)
+]
+
+private def getUnpackSimprocs : MetaM Simp.SimprocsArray := do
+  let key ← getSimpKitKey
+  if let some entry ← unpackSpCacheRef.get then
+    if entry.1 == key then
+      return #[entry.2]
+  let mut s : Simp.Simprocs := {}
+  for (fn, argIdx, isDone) in unpackSimprocSpecs do
+    s ← addFnSimproc s fn (evalWhnfCtorArg fn argIdx isDone)
+  s ← addFnSimproc s ``AppvItemsDenotes <|
+    evalWhnfCtorArg ``AppvItemsDenotes 2 false (some fun items =>
+      if items.isAppOfArity ``List.cons 3 then isCtorHeaded (items.getArg! 1) else return true)
+  s ← addFnSimproc s ``Wire.dynHolds <|
+    evalWhnfCtorArg ``Wire.dynHolds 3 false (some fun dv =>
+      if dv.isAppOfArity ``Sigma.mk 4 then isCtorHeaded (dv.getArg! 2) else return false)
+  let sp ← unpackSpCacheRef.modifyGet fun
+    | some e => if e.1 == key then (e.2, some e) else (s, some (key, s))
+    | none => (s, some (key, s))
+  return #[sp]
+
+private def addCacheableName (acc : SimpTheorems × Array Name) (nm : Name) :
+    MetaM (SimpTheorems × Array Name) := do
+  let (st, nonEq) := acc
+  let env ← getEnv
+  match env.find? nm with
+  | some (.defnInfo _) => return (← st.addDeclToUnfold nm, nonEq)
+  | some cinfo =>
+    let isPureEq ← Meta.forallTelescopeReducing cinfo.type fun _ res =>
+      return res.isEq
+    if isPureEq then
+      return (← st.addConst nm, nonEq)
+    else
+      return (st, nonEq.push nm)
+  | none => throwError "rare tactic: unknown simp constant `{nm}`"
+
+private def buildCachedThms (key : SimpKitKey) (names : Array Name) : MetaM CachedThms := do
+  let mut acc : SimpTheorems × Array Name := ({}, #[])
+  for nm in names do
+    acc ← addCacheableName acc nm
+  return (key, acc.1, acc.2)
+
+private def finalizeCachedThms (entry : CachedThms) : MetaM SimpTheorems := do
+  let mut st := entry.2.1
+  for nm in entry.2.2 do
+    st ← st.addConst nm
+  return st
+
+private def lookupCachedEntry? (cacheKey : Name) (key : SimpKitKey) :
+    CoreM (Option CachedThms) := do
+  return match (← thmsCacheRef.get)[cacheKey]? with
+    | some e => if e.1 == key then some e else none
+    | none => none
+
+private def getCachedSimpThms (cacheKey : Name) (names : Array Name) :
+    MetaM SimpTheorems := do
+  let key ← getSimpKitKey
+  let entry ← match ← lookupCachedEntry? cacheKey key with
+    | some e => pure e
+    | none =>
+      let newE ← buildCachedThms key names
+      thmsCacheRef.modifyGet fun m =>
+        match m[cacheKey]? with
+        | some cur => if cur.1 == key then (cur, m) else (newE, m.insert cacheKey newE)
+        | none => (newE, m.insert cacheKey newE)
+  finalizeCachedThms entry
+
+private def mkCtxFromThms (thms : Array SimpTheorems) : MetaM Simp.Context := do
+  Simp.mkContext (config := { failIfUnchanged := false, etaStruct := .none })
+    (simpTheorems := thms) (congrTheorems := (← getSimpCongrTheorems))
+
+private def getCachedSimpCtx (cacheKey : Name) (names : Array Name) :
+    MetaM Simp.Context := do
+  let thms ← getCachedSimpThms cacheKey names
+  mkCtxFromThms #[thms]
+
+private def getUnpackCtx (kind : Nat) : MetaM Simp.Context := do
+  if kind == theoryCore then
+    getCachedSimpCtx `_unpack_core unpackCommonNames
+  else if kind == theoryBv then
+    let t0 ← getCachedSimpThms `_unpack_core unpackCommonNames
+    let t1 ← getCachedSimpThms `_unpack_bv unpackBvNames
+    mkCtxFromThms #[t0, t1]
+  else if kind == theoryArith then
+    let t0 ← getCachedSimpThms `_unpack_core unpackCommonNames
+    let t1 ← getCachedSimpThms `_unpack_arith unpackArithNames
+    mkCtxFromThms #[t0, t1]
+  else
+    let t0 ← getCachedSimpThms `_unpack_core unpackCommonNames
+    let t1 ← getCachedSimpThms `_unpack_bv unpackBvNames
+    let t2 ← getCachedSimpThms `_unpack_arith unpackArithNames
+    mkCtxFromThms #[t0, t1, t2]
+
+private partial def tryOrReflProof (prop : Expr) (depth : Nat := 5) : MetaM (Option Expr) := do
+  let prop ← whnf prop
+  if prop.isAppOfArity ``Eq 3 then
+    let lhs := prop.getArg! 1
+    let rhs := prop.getArg! 2
+    if (← withTransparency .default <| isDefEq lhs rhs) then
+      return some (← mkEqRefl lhs)
+    return none
+  if depth > 0 && prop.isAppOfArity ``Or 2 then
+    let p := prop.getArg! 0
+    let q := prop.getArg! 1
+    if let some pf ← tryOrReflProof p 0 then
+      return some (← mkAppOptM ``Or.inl #[some p, some q, some pf])
+    if let some pf ← tryOrReflProof q (depth - 1) then
+      return some (← mkAppOptM ``Or.inr #[some p, some q, some pf])
+  return none
+
+private def mkUnpackDischarge (sp : Simp.SimprocsArray) : Simp.Discharge :=
+  let defDisch := (Simp.mkDefaultMethodsCore sp).discharge?
+  fun prop => do
+    if let some pf ← tryOrReflProof prop then
+      return some pf
+    defDisch prop
+
+private def tryDecideProof (prop : Expr) : MetaM (Option Expr) := do
+  try
+    let prop ← instantiateMVars prop
+    if prop.isAppOfArity ``Eq 3 then
+      let lhs := prop.getArg! 1
+      let rhs := prop.getArg! 2
+      if (← withTransparency .reducible <| isDefEq lhs rhs) then
+        return some (← mkEqRefl lhs)
+    withTransparency .default do
+      let inst ← synthInstance (← mkAppM ``Decidable #[prop])
+      let bEq ← mkAppOptM ``Decidable.decide #[some prop, some inst]
+      if (← isDefEq bEq (mkConst ``Bool.true)) then
+        let reflPf ← mkEqRefl (mkConst ``Bool.true)
+        let pf ← mkAppOptM ``of_decide_eq_true #[some prop, some inst, some reflPf]
+        return some pf
+      return none
+  catch _ =>
+    return none
+
+private def trySimpGoal (g : MVarId) (ctx : Simp.Context)
+    (sp : Simp.SimprocsArray := #[]) (disch? : Option Simp.Discharge := none)
+    (atHyps : Bool := true) : MetaM (Option MVarId) := do
+  let fvs ← if atHyps then g.getNondepPropHyps else pure #[]
+  let (res?, _) ← Meta.simpGoal g ctx (simprocs := sp) (discharge? := disch?)
+    (fvarIdsToSimp := fvs)
+  return match res? with | none => none | some (_, g') => some g'
+
+private def trySimpAll (g : MVarId) (ctx : Simp.Context)
+    (sp : Simp.SimprocsArray := #[]) : MetaM (Option MVarId) := do
+  try
+    let (res?, _) ← Meta.simpAll g ctx (simprocs := sp)
+    return res?
+  catch _ =>
+    return some g
+
+private def simpAllGoalsCtx (ctx : Simp.Context) (sp : Simp.SimprocsArray := #[])
+    (disch? : Option Simp.Discharge := none) (atHyps : Bool := true) : TacticM Unit := do
+  let gs ← getGoals
+  let mut out : List MVarId := []
+  for g in gs do
+    if let some g' ← trySimpGoal g ctx sp disch? atHyps then
+      out := out ++ [g']
+  replaceMainGoal out
+
+private def goalMentionsAny (g : MVarId) (nms : Array Name) : MetaM Bool := do
+  g.withContext do
+    let check (e : Expr) : Bool :=
+      e.getUsedConstants.any fun c => nms.contains c
+    if check (← instantiateMVars (← g.getType)) then
+      return true
+    for ldecl in ← getLCtx do
+      if ldecl.isImplementationDetail then continue
+      if check (← instantiateMVars ldecl.type) then
+        return true
+    return false
 
 private def isRareAstType (ty : Expr) : Bool :=
   match ty.getAppFn with
@@ -1180,71 +1633,6 @@ private partial def introAllNamed (mvarId : MVarId) (idx : Nat := 0) : MetaM MVa
     else
       return mvarId
 
-private def runSimpUnpack : TacticM Unit := do
-  evalTactic (← `(tactic|
-    try simp (disch := first
-      | rfl
-      | exact Or.inl rfl
-      | exact Or.inr (Or.inl rfl)
-      | exact Or.inr (Or.inr rfl)) only [
-      patDenotes_var_iff, patDenotes_wild_iff, patDenotes_num_iff, patDenotes_numx_iff,
-      patDenotes_bvlit_iff, patDenotes_bvx_iff, patDenotes_withGuard_iff, patDenotes_list_iff,
-      patDenotes_app_op_iff, patDenotes_appv_op_iff, patDenotes_const_op_iff,
-      semGuardHolds_sort_bool_iff, semGuardHolds_sort_int_iff, semGuardHolds_sort_real_iff,
-      semGuardHolds_sort_seq_iff, semGuardHolds_sort_bv_iff, semGuardHolds_sort_same_iff,
-      semGuardHolds_numv_iff, semGuardHolds_width_iff, semGuardHolds_gnum_iff,
-      semGuardHolds_glit_iff,
-      PatListDenotes, AppvItemsDenotes, dynHolds,
-      NodeOp.ofUInt16?_toUInt16,
-      evalPatPureOp?_boolTrue_iff, evalPatPureOp?_boolFalse_iff,
-      evalPatPureOp?_not_iff, evalPatPureOp?_implies_iff,
-      evalPatPureOp?_eq_pair_iff, evalPatPureOp?_distinct_pair_iff, evalPatPureOp?_ite_iff,
-      evalPatPureOp?_and_iff, evalPatPureOp?_or_iff, evalPatPureOp?_xor_iff,
-      evalPatPureOp?_bvnot_iff, evalPatPureOp?_bvneg_iff,
-      evalPatPureOp?_bvand_iff, evalPatPureOp?_bvor_iff, evalPatPureOp?_bvxor_iff,
-      evalPatPureOp?_bvadd_iff, evalPatPureOp?_bvmul_iff,
-      evalPatPureOp?_bvsub_iff, evalPatPureOp?_bvudiv_iff, evalPatPureOp?_bvurem_iff,
-      evalPatPureOp?_bvnand_iff, evalPatPureOp?_bvnor_iff, evalPatPureOp?_bvxnor_iff,
-      evalPatPureOp?_bvshl_iff, evalPatPureOp?_bvlshr_iff, evalPatPureOp?_bvashr_iff,
-      evalPatPureOp?_bvult_iff, evalPatPureOp?_bvule_iff,
-      evalPatPureOp?_bvugt_iff, evalPatPureOp?_bvuge_iff,
-      evalPatPureOp?_bvslt_iff, evalPatPureOp?_bvsle_iff,
-      evalPatPureOp?_bvsgt_iff, evalPatPureOp?_bvsge_iff,
-      evalPatPureOp?_bv_bin_iff, evalPatPureOp?_bv_cmp_iff, evalPatPureOp?_bv_nary_simp,
-      evalPatPureOp?_bvcomp_iff, evalPatPureOp?_ubvToInt_iff, evalPatPureOp?_sbvToInt_iff,
-      evalPatPureOp?_bvextract_iff, evalPatPureOp?_intToBv_iff,
-      evalPatPureOp?_bvZeroExtend_iff, evalPatPureOp?_bvSignExtend_iff,
-      evalPatPureOp?_bvRepeat_iff, evalPatPureOp?_bvRotateLeft_iff,
-      evalPatPureOp?_bvRotateRight_iff, evalPatPureOp?_bvconcat_pair_iff,
-      evalPatPureOp?_intNeg_iff, evalPatPureOp?_intAbs_iff, evalPatPureOp?_intSub_iff,
-      evalPatPureOp?_intLe_iff, evalPatPureOp?_intLt_iff,
-      evalPatPureOp?_intGe_iff, evalPatPureOp?_intGt_iff,
-      evalPatPureOp?_intAdd_iff, evalPatPureOp?_intMul_iff,
-      evalPatPureOp?_int_un_iff, evalPatPureOp?_int_bin_iff, evalPatPureOp?_int_cmp_iff,
-      evalPatPureOp?_int_nary_iff,
-      appvSemOp_and_false_iff, appvSemOp_or_false_iff, appvSemOp_xor_false_iff,
-      appvSemOp_bvand_false_iff, appvSemOp_bvor_false_iff, appvSemOp_bvxor_false_iff,
-      appvSemOp_bvadd_false_iff, appvSemOp_bvmul_false_iff,
-      appvSemOp_intAdd_false_iff, appvSemOp_intMul_false_iff,
-      appvSemOp_bv_false_iff, appvSemOp_int_false_iff,
-      evalExpr_pushi_singleton, evalExpr_pushr_eq_some_iff,
-      evalBvx_zero_iff, evalBvx_ones_iff, evalBvx_val_iff,
-      uInt64_ofNat_toNat_zero, uInt64_ofNat_toNat_one,
-      Int.toNat_zero, Int.ofNat_zero,
-      int_ofNat_inj_iff, int_ofNat_eq_zero_iff, zero_eq_int_ofNat_iff,
-      maxNumRegs, maxTermRegs, maxWildSlots, maxListRegs, u64Limit,
-      evalNumRel, evalLitPred, SemNumVal, SemLitVal,
-      Option.some.injEq, List.cons.injEq, List.map_cons, List.map_nil, nil_eq_map_iff,
-      List.append_nil, map_dyn_bool_eq_iff, map_dyn_bv_eq_iff, map_dyn_int_eq_iff,
-      true_and, and_true, exists_eq_left', exists_and_left
-    ] at *))
-  evalTactic (← `(tactic|
-    try dsimp only [isRarePureOp, isVariadicOp, isRareConstOp,
-      isBvBinOp, isBvCmpOp, isBvVariadicOp, isIntUnOp, isIntBinTotalOp, isIntCmpOp,
-      isIntVariadicOp, sortTagOfSmtSort, smtBvWidth] at *))
-  evalTactic (← `(tactic|
-    try simp only [eq_self_iff_true, true_and, and_true] at *))
-
 private def tryTac (t : TacticM Unit) : TacticM Bool := do
   let s ← saveState
   try
@@ -1255,17 +1643,20 @@ private def tryTac (t : TacticM Unit) : TacticM Bool := do
     return false
 
 private def introSoundGoal : TacticM Unit := do
-  let ty ← withMainContext do instantiateMVars (← (← getMainGoal).getType)
-  if ty.isAppOfArity ``RewriteRule.Sound 1 then
-    evalTactic (← `(tactic| unfold RewriteRule.Sound))
-  else if ty.isAppOfArity ``Rule.Sound 1 then
-    evalTactic (← `(tactic| unfold Rule.Sound))
+  let unfoldCtx ← getCachedSimpCtx `_intro_unfold introUnfoldNames
+  let memCtx ← getCachedSimpCtx `_intro_mem introMemNames
   liftMetaTactic fun m => do
-    let m1 ← reduceRareAstGoal m
-    return [← introAllNamed m1]
-  evalTactic (← `(tactic|
-    try simp only [List.mem_cons, List.not_mem_nil, or_false,
-      forall_eq_or_imp, forall_eq, List.forall_mem_nil] at *))
+    let ty ← instantiateMVars (← m.getType)
+    let m0 ←
+      if ty.isAppOfArity ``RewriteRule.Sound 1 || ty.isAppOfArity ``Rule.Sound 1 then
+        let (res?, _) ← Meta.dsimpGoal m unfoldCtx (simprocs := #[])
+          (simplifyTarget := true) (fvarIdsToSimp := #[])
+        pure (res?.getD m)
+      else
+        pure m
+    let m1 ← reduceRareAstGoal m0
+    let m2 ← introAllNamed m1
+    return match ← trySimpGoal m2 memCtx with | none => [] | some m3 => [m3]
 
 private def isSemInstApp (e : Expr) : Bool :=
   e.isAppOfArity ``SemInst.terms 3 ||
@@ -1273,11 +1664,28 @@ private def isSemInstApp (e : Expr) : Bool :=
   e.isAppOfArity ``SemInst.lists 3 ||
   e.isAppOfArity ``SemInst.nums 3
 
-private def freshIdent (pfx : String) (step : Nat) (sub : Nat) : Ident :=
-  mkIdent (Name.mkSimple s!"_rare_{pfx}_{step}_{sub}")
+private def freshName (pfx : String) (step : Nat) (sub : Nat) : Name :=
+  Name.mkSimple s!"_rare_{pfx}_{step}_{sub}"
 
 private def isListAppendExpr (e : Expr) : Bool :=
   e.isAppOfArity ``List.append 3 || e.isAppOfArity ``HAppend.hAppend 6
+
+private partial def destructAndExistsChain (mvarId : MVarId) (fv : FVarId)
+    (names : Array Name) (idx : Nat := 0) : MetaM (List MVarId) := do
+  let ty ← mvarId.withContext do instantiateMVars (← fv.getType)
+  if ty.isAppOfArity ``Exists 2 || ty.isAppOfArity ``And 2 then
+    let n1 := names[idx]?.getD `_rareA
+    let n2 := names[idx + 1]?.getD `_rareB
+    let sgs ← mvarId.cases fv #[⟨true, [n1, n2]⟩]
+    let mut out : List MVarId := []
+    for sg in sgs do
+      if sg.fields.size >= 2 then
+        let fv2 := sg.fields[1]!.fvarId!
+        out := out ++ (← destructAndExistsChain sg.mvarId fv2 names (idx + 1))
+      else
+        out := out ++ [sg.mvarId]
+    return out
+  return [mvarId]
 
 private def stepDestructAndExists (step : Nat) : TacticM Bool := withMainContext do
   let lctx ← getLCtx
@@ -1287,72 +1695,50 @@ private def stepDestructAndExists (step : Nat) : TacticM Bool := withMainContext
     if ldecl.isImplementationDetail then continue
     let ty := (← instantiateMVars ldecl.type).consumeMData
     if ty.isAppOfArity ``Exists 2 || ty.isAppOfArity ``And 2 then
-      let nm := mkIdent ldecl.userName
-      let a := freshIdent "a" step k
-      let b := freshIdent "b" step k
+      let a := freshName "a" step k
+      let b := freshName "b" step k
       let ok ← tryTac do
-        evalTactic (← `(tactic| rcases $nm:ident with ⟨$a:ident, $b:ident⟩))
+        liftMetaTactic fun g => do
+          let sgs ← g.cases ldecl.fvarId #[⟨true, [a, b]⟩]
+          return sgs.toList.map (·.mvarId)
       if ok then return true
     if ty.isAppOfArity ``Eq 3 then
       let lhs := (ty.getArg! 1).consumeMData
       let rhs := (ty.getArg! 2).consumeMData
-      if isListAppendExpr lhs && rhs.isAppOfArity ``List.map 4 then
-        let nm := mkIdent ldecl.userName
-        let asId := freshIdent "as" step k
-        let bsId := freshIdent "bs" step k
-        let hzId := freshIdent "hz" step k
-        let hxId := freshIdent "hx" step k
-        let hyId := freshIdent "hy" step k
+      if (isListAppendExpr lhs && rhs.isAppOfArity ``List.map 4) ||
+         (lhs.isAppOfArity ``List.map 4 && isListAppendExpr rhs) then
+        let sym := lhs.isAppOfArity ``List.map 4
+        let names := #[freshName "as" step k, freshName "bs" step k, freshName "hz" step k,
+          freshName "hx" step k, freshName "hy" step k]
         let ok ← tryTac do
-          evalTactic (← `(tactic|
-            (have _hApp := append_eq_map $nm:ident
-             clear $nm:ident
-             rcases _hApp with ⟨$asId:ident, $bsId:ident, $hzId:ident, $hxId:ident, $hyId:ident⟩)))
+          liftMetaTactic fun g => g.withContext do
+            let fvExpr := mkFVar ldecl.fvarId
+            let proofArg ← if sym then mkEqSymm fvExpr else pure fvExpr
+            let pf ← mkAppM ``append_eq_map #[proofArg]
+            let (fvApp, g1) ← g.note (Name.mkSimple "_hApp") pf
+            let g2 ← g1.tryClear ldecl.fvarId
+            destructAndExistsChain g2 fvApp names
         if ok then return true
-      if lhs.isAppOfArity ``List.map 4 && isListAppendExpr rhs then
-        let nm := mkIdent ldecl.userName
-        let asId := freshIdent "as" step k
-        let bsId := freshIdent "bs" step k
-        let hzId := freshIdent "hz" step k
-        let hxId := freshIdent "hx" step k
-        let hyId := freshIdent "hy" step k
+      if (lhs.isAppOfArity ``List.cons 3 && rhs.isAppOfArity ``List.map 4) ||
+         (lhs.isAppOfArity ``List.map 4 && rhs.isAppOfArity ``List.cons 3) then
+        let sym := lhs.isAppOfArity ``List.map 4
+        let names := #[freshName "z" step k, freshName "zs" step k, freshName "hz" step k,
+          freshName "hx" step k, freshName "hy" step k]
         let ok ← tryTac do
-          evalTactic (← `(tactic|
-            (have _hApp := append_eq_map ($nm:ident).symm
-             clear $nm:ident
-             rcases _hApp with ⟨$asId:ident, $bsId:ident, $hzId:ident, $hxId:ident, $hyId:ident⟩)))
-        if ok then return true
-      if lhs.isAppOfArity ``List.cons 3 && rhs.isAppOfArity ``List.map 4 then
-        let nm := mkIdent ldecl.userName
-        let zId := freshIdent "z" step k
-        let zsId := freshIdent "zs" step k
-        let hzId := freshIdent "hz" step k
-        let hxId := freshIdent "hx" step k
-        let hyId := freshIdent "hy" step k
-        let ok ← tryTac do
-          evalTactic (← `(tactic|
-            (have _hCons := cons_eq_map $nm:ident
-             clear $nm:ident
-             rcases _hCons with ⟨$zId:ident, $zsId:ident, $hzId:ident, $hxId:ident, $hyId:ident⟩)))
-        if ok then return true
-      if lhs.isAppOfArity ``List.map 4 && rhs.isAppOfArity ``List.cons 3 then
-        let nm := mkIdent ldecl.userName
-        let zId := freshIdent "z" step k
-        let zsId := freshIdent "zs" step k
-        let hzId := freshIdent "hz" step k
-        let hxId := freshIdent "hx" step k
-        let hyId := freshIdent "hy" step k
-        let ok ← tryTac do
-          evalTactic (← `(tactic|
-            (have _hCons := cons_eq_map ($nm:ident).symm
-             clear $nm:ident
-             rcases _hCons with ⟨$zId:ident, $zsId:ident, $hzId:ident, $hxId:ident, $hyId:ident⟩)))
+          liftMetaTactic fun g => g.withContext do
+            let fvExpr := mkFVar ldecl.fvarId
+            let proofArg ← if sym then mkEqSymm fvExpr else pure fvExpr
+            let pf ← mkAppM ``cons_eq_map #[proofArg]
+            let (fvCons, g1) ← g.note (Name.mkSimple "_hCons") pf
+            let g2 ← g1.tryClear ldecl.fvarId
+            destructAndExistsChain g2 fvCons names
         if ok then return true
   return false
 
-private def stepPairSemInst : TacticM Bool := withMainContext do
+private def stepPairSemInst (someInjCtx : Simp.Context)
+    (sp : Simp.SimprocsArray := #[]) : TacticM Bool := withMainContext do
   let lctx ← getLCtx
-  let mut eqs : Array (Name × Expr × Bool) := #[]
+  let mut eqs : Array (FVarId × Expr × Bool) := #[]
   for ldecl in lctx do
     if ldecl.isImplementationDetail then continue
     let ty := (← instantiateMVars ldecl.type).consumeMData
@@ -1360,27 +1746,39 @@ private def stepPairSemInst : TacticM Bool := withMainContext do
       let lhs := (ty.getArg! 1).consumeMData
       let rhs := (ty.getArg! 2).consumeMData
       if isSemInstApp lhs && rhs.isAppOfArity ``Option.some 2 then
-        eqs := eqs.push (ldecl.userName, lhs, true)
+        eqs := eqs.push (ldecl.fvarId, lhs, true)
       else if isSemInstApp rhs && lhs.isAppOfArity ``Option.some 2 then
-        eqs := eqs.push (ldecl.userName, rhs, false)
+        eqs := eqs.push (ldecl.fvarId, rhs, false)
   for i in [:eqs.size] do
     for j in [i + 1 : eqs.size] do
-      let (n1, l1, isLhs1) := eqs[i]!
-      let (n2, l2, _) := eqs[j]!
+      let (fv1, l1, isLhs1) := eqs[i]!
+      let (fv2, l2, _) := eqs[j]!
       if (← isDefEq l1 l2) then
-        let id1 := mkIdent n1
-        let id2 := mkIdent n2
         let ok ← tryTac do
-          if isLhs1 then
-            evalTactic (← `(tactic|
-              (rw [$id1:ident] at $id2:ident
-               simp only [Option.some.injEq] at $id2:ident)))
-          else
-            evalTactic (← `(tactic|
-              (rw [← $id1:ident] at $id2:ident
-               simp only [Option.some.injEq] at $id2:ident)))
+          liftMetaTactic fun g => g.withContext do
+            let ty2 ← fv2.getType
+            let res ← g.rewrite ty2 (mkFVar fv1) (symm := !isLhs1)
+            let upd ← g.replaceLocalDecl fv2 res.eNew res.eqProof
+            try
+              let (sRes?, _) ← Meta.simpLocalDecl upd.mvarId upd.fvarId someInjCtx (simprocs := sp)
+              return match sRes? with | none => [] | some (_, g2) => [g2]
+            catch _ =>
+              return [upd.mvarId]
         if ok then return true
   return false
+
+private def rewriteLocalWithAny (g : MVarId) (fv : FVarId) (thmNames : Array Name) :
+    MetaM (Option MVarId) := do
+  for nm in thmNames do
+    try
+      let g' ← g.withContext do
+        let pf ← mkConstWithFreshMVarLevels nm
+        let res ← g.rewrite (← fv.getType) pf
+        let upd ← g.replaceLocalDecl fv res.eNew res.eqProof
+        return upd.mvarId
+      return some g'
+    catch _ => continue
+  return none
 
 private def stepElimEq : TacticM Bool := withMainContext do
   let lctx ← getLCtx
@@ -1390,40 +1788,68 @@ private def stepElimEq : TacticM Bool := withMainContext do
     if ty.isAppOfArity ``Eq 3 then
       let lhs := (ty.getArg! 1).consumeMData
       let rhs := (ty.getArg! 2).consumeMData
-      let nm := mkIdent ldecl.userName
+      let fv := ldecl.fvarId
       if lhs.isAppOfArity ``Sigma.mk 4 && rhs.isAppOfArity ``Sigma.mk 4 then
         let s1 := (lhs.getArg! 2).consumeMData
         let s2 := (rhs.getArg! 2).consumeMData
         let ok ← tryTac do
           if s1.isAppOfArity ``SmtSort.bv 1 && s2.isAppOfArity ``SmtSort.bv 1 then
-            evalTactic (← `(tactic|
-              (have _hwEq := SmtSort.bv.inj (Sigma.mk.inj $nm:ident).1
-               try subst _hwEq
-               try have _hvEq := dynVal_bv_inj $nm:ident
-               try clear $nm:ident)))
+            liftMetaTactic fun g => g.withContext do
+              let pfW ← mkAppM ``dyn_bv_eq_fst #[mkFVar fv]
+              let (fvW, g1) ← g.note `_hwEq pfW
+              let (subst1, g2) ←
+                try Meta.substCore g1 fvW
+                catch _ => pure ({}, ← g1.tryClear fvW)
+              let fv' := match subst1.get fv with | .fvar f => f | _ => fv
+              let g3 ←
+                try g2.withContext do
+                  let pfV ← mkAppM ``dynVal_bv_inj #[mkFVar fv']
+                  let (_, g2a) ← g2.note `_hvEq pfV
+                  return g2a
+                catch _ => pure g2
+              return [← g3.tryClear fv']
           else
-            evalTactic (← `(tactic|
-              first
-              | (cases $nm:ident; done)
-              | (have _hs := (Sigma.mk.inj $nm:ident).1
-                 try subst _hs
-                 have _hv := eq_of_heq (Sigma.mk.inj $nm:ident).2
-                 clear $nm:ident
-                 try subst _hv)
-              | (cases (Sigma.mk.inj $nm:ident).1)))
+            let closed ← tryTac do
+              liftMetaTactic fun g => do
+                let sgs ← g.cases fv
+                if !sgs.isEmpty then throwError "cases did not close"
+                return []
+            if !closed then
+              let didSubst ← tryTac do
+                liftMetaTactic fun g => g.withContext do
+                  let pfS ← mkAppM ``dyn_sigma_eq_fst #[mkFVar fv]
+                  let (fvS, g1) ← g.note `_hs pfS
+                  let (subst1, g2) ←
+                    try Meta.substEq g1 fvS
+                    catch _ => pure ({}, ← g1.tryClear fvS)
+                  let fv' := match subst1.get fv with | .fvar f => f | _ => fv
+                  let g3 ← g2.withContext do
+                    let pfV ← mkAppM ``dyn_sigma_eq_snd #[mkFVar fv']
+                    let (fvV, g2a) ← g2.note `_hv pfV
+                    let g2b ← g2a.tryClear fv'
+                    try return (← Meta.subst g2b fvV)
+                    catch _ => return g2b
+                  return [g3]
+              if !didSubst then
+                liftMetaTactic fun g => g.withContext do
+                  if (← withTransparency .default <| isDefEq s1 s2) then
+                    throwError "stepElimEq: sort already defeq"
+                  let pfS ← mkAppM ``dyn_sigma_eq_fst #[mkFVar fv]
+                  let (fvS, g1) ← g.note `_hs pfS
+                  let sgs ← g1.cases fvS
+                  return sgs.toList.map (·.mvarId)
         if ok then return true
       if lhs.getAppFn.isConstOf ``List.map && rhs.getAppFn.isConstOf ``List.map then
-        let ok ← tryTac do
-          evalTactic (← `(tactic|
-            first
-            | rw [map_dyn_bool_eq_iff] at $nm:ident
-            | rw [map_dyn_bv_eq_iff] at $nm:ident
-            | rw [map_dyn_int_eq_iff] at $nm:ident))
-        if ok then return true
+        let g ← getMainGoal
+        let g' ← liftMetaM do
+          rewriteLocalWithAny g fv
+            #[``map_dyn_bool_eq_iff, ``map_dyn_bv_eq_iff, ``map_dyn_int_eq_iff]
+        if let some gNext := g' then
+          replaceMainGoal [gNext]
+          return true
       if lhs.isFVar || rhs.isFVar then
         if !(← isDefEq lhs rhs) then
-          let ok ← tryTac do
-            evalTactic (← `(tactic| subst $nm:ident))
+          let ok ← tryTac do liftMetaTactic fun g => return [← Meta.subst g fv]
           if ok then return true
   return false
 
@@ -1439,14 +1865,11 @@ private def elimMapDynEqs : TacticM Unit := do
           let lhs := (ty.getArg! 1).consumeMData
           let rhs := (ty.getArg! 2).consumeMData
           if lhs.getAppFn.isConstOf ``List.map && rhs.getAppFn.isConstOf ``List.map then
-            let nm := mkIdent ldecl.userName
-            let ok ← tryTac do
-              evalTactic (← `(tactic|
-                first
-                | rw [map_dyn_bool_eq_iff] at $nm:ident
-                | rw [map_dyn_bv_eq_iff] at $nm:ident
-                | rw [map_dyn_int_eq_iff] at $nm:ident))
-            if ok then return true
+            let g' ← rewriteLocalWithAny (← getMainGoal) ldecl.fvarId
+              #[``map_dyn_bool_eq_iff, ``map_dyn_bv_eq_iff, ``map_dyn_int_eq_iff]
+            if let some gNext := g' then
+              replaceMainGoal [gNext]
+              return true
       return false
     if !did then break
 
@@ -1472,233 +1895,401 @@ private def stepRewriteValEqs (step : Nat) : TacticM Bool := withMainContext do
   for ldecl in lctx do
     k := k + 1
     if ldecl.isImplementationDetail then continue
-    let ty ← instantiateMVars ldecl.type
+    let ty := (← instantiateMVars ldecl.type).consumeMData
     if ty.isAppOfArity ``Eq 3 then
       let lhs := ty.getArg! 1
       let rhs := ty.getArg! 2
       if (ty.getArg! 0).isConstOf ``SmtSort then
-        if let some fv := extractSigmaFstFVar? lhs then
-          if isConcreteSmtSort rhs then
-            let fvNm := mkIdent (lctx.get! fv).userName
-            let sId := freshIdent "sf" step k
-            let vId := freshIdent "sv" step k
+        let fvOpt := extractSigmaFstFVar? lhs <|> extractSigmaFstFVar? rhs
+        let other := if (extractSigmaFstFVar? lhs).isSome then rhs else lhs
+        if isConcreteSmtSort other then
+          if let some fv := fvOpt then
+            let sId := freshName "sf" step k
+            let vId := freshName "sv" step k
             let ok ← tryTac do
-              evalTactic (← `(tactic| rcases $fvNm:ident with ⟨$sId:ident, $vId:ident⟩))
+              liftMetaTactic fun g => do
+                let sgs ← g.cases fv #[⟨true, [sId, vId]⟩]
+                return sgs.toList.map (·.mvarId)
             if ok then return true
-        if let some fv := extractSigmaFstFVar? rhs then
-          if isConcreteSmtSort lhs then
-            let fvNm := mkIdent (lctx.get! fv).userName
-            let sId := freshIdent "sf" step k
-            let vId := freshIdent "sv" step k
-            let ok ← tryTac do
-              evalTactic (← `(tactic| rcases $fvNm:ident with ⟨$sId:ident, $vId:ident⟩))
-            if ok then return true
-      if lhs.isFVar && rhs.isAppOfArity ``Sigma.mk 4 then
-        let nm := mkIdent ldecl.userName
-        if rhs.containsFVar lhs.fvarId! then
-          let fvNm := mkIdent ((← getLCtx).get! lhs.fvarId!).userName
-          let sId := freshIdent "sf" step k
-          let vId := freshIdent "sv" step k
+      if (lhs.isFVar && rhs.isAppOfArity ``Sigma.mk 4) ||
+         (rhs.isFVar && lhs.isAppOfArity ``Sigma.mk 4) then
+        let fvarExpr := if lhs.isFVar then lhs else rhs
+        let sigmaExpr := if lhs.isFVar then rhs else lhs
+        if sigmaExpr.containsFVar fvarExpr.fvarId! then
+          let sId := freshName "sf" step k
+          let vId := freshName "sv" step k
           let ok ← tryTac do
-            evalTactic (← `(tactic| rcases $fvNm:ident with ⟨$sId:ident, $vId:ident⟩))
+            liftMetaTactic fun g => do
+              let sgs ← g.cases fvarExpr.fvarId! #[⟨true, [sId, vId]⟩]
+              return sgs.toList.map (·.mvarId)
           if ok then return true
-        let ok ← tryTac do
-          evalTactic (← `(tactic| subst $nm:ident))
-        if ok then return true
-      if rhs.isFVar && lhs.isAppOfArity ``Sigma.mk 4 then
-        let nm := mkIdent ldecl.userName
-        if lhs.containsFVar rhs.fvarId! then
-          let fvNm := mkIdent ((← getLCtx).get! rhs.fvarId!).userName
-          let sId := freshIdent "sf" step k
-          let vId := freshIdent "sv" step k
-          let ok ← tryTac do
-            evalTactic (← `(tactic| rcases $fvNm:ident with ⟨$sId:ident, $vId:ident⟩))
-          if ok then return true
-        let ok ← tryTac do
-          evalTactic (← `(tactic| subst $nm:ident))
+        let ok ← tryTac do liftMetaTactic fun g => return [← Meta.subst g ldecl.fvarId]
         if ok then return true
   return false
 
-private def stepElimSortEqHyps : TacticM Unit := withMainContext do
-  let lctx ← getLCtx
-  for ldecl in lctx do
-    if ldecl.isImplementationDetail then continue
-    let ty ← instantiateMVars ldecl.type
-    if ty.isAppOfArity ``Eq 3 && (ty.getArg! 0).isConstOf ``SmtSort then
-      let nm := mkIdent ldecl.userName
-      let _ ← tryTac do
-        evalTactic (← `(tactic|
-          first
-          | cases $nm:ident
-          | (try dsimp only at $nm:ident
-             try have _hw := SmtSort.bv.inj $nm:ident
-             try subst _hw)))
+private def stepElimSortEqHyps : TacticM Unit := do
+  let fvs ← withMainContext do
+    let mut acc : Array FVarId := #[]
+    for ldecl in ← getLCtx do
+      if ldecl.isImplementationDetail then continue
+      let ty ← instantiateMVars ldecl.type
+      if ty.isAppOfArity ``Eq 3 && (ty.getArg! 0).isConstOf ``SmtSort then
+        acc := acc.push ldecl.fvarId
+    return acc
+  let emptyCtx ← getCachedSimpCtx `_empty #[]
+  for fv in fvs do
+    if (← getGoals).isEmpty then return
+    let _ ← tryTac do
+      let ok ← tryTac do
+        liftMetaTactic fun g => do
+          let sgs ← g.cases fv
+          return sgs.toList.map (·.mvarId)
+      if !ok then
+        liftMetaTactic fun g => g.withContext do
+          let (res?, _) ← Meta.dsimpGoal g emptyCtx (simprocs := #[])
+            (simplifyTarget := false) (fvarIdsToSimp := #[fv])
+          let g1 ← match res? with | none => return [] | some m => pure m
+          g1.withContext do
+            let pf ← mkAppM ``SmtSort.bv.inj #[mkFVar fv]
+            let (fvW, g2) ← g1.note `_hw pf
+            try return [← Meta.subst g2 fvW]
+            catch _ => return [g2]
 
-private def unpackLoop : TacticM Unit := do
+private def unpackLoop (kind : Nat) : TacticM Unit := do
+  let unpackSp ← liftMetaM getUnpackSimprocs
+  let unpackCtx ← getUnpackCtx kind
+  let someInjCtx ← getCachedSimpCtx `_some_inj someInjNames
+  let disch : Simp.Discharge := mkUnpackDischarge unpackSp
   for step in [:64] do
     if (← getGoals).isEmpty then return
-    runSimpUnpack
+    simpAllGoalsCtx unpackCtx unpackSp (disch? := some disch)
     if (← getGoals).isEmpty then return
     let mut didDestruct := false
     for inner in [:16] do
+      if (← getGoals).isEmpty then return
       if (← stepDestructAndExists (step * 16 + inner)) then
         didDestruct := true
-      else
-        break
+      else break
     if didDestruct then continue
     if (← stepRewriteValEqs step) then continue
-    if (← stepPairSemInst) then continue
+    if (← stepPairSemInst someInjCtx #[]) then continue
     if (← stepElimEq) then continue
     break
   if !(← getGoals).isEmpty then
     stepElimSortEqHyps
-  evalTactic (← `(tactic|
-    all_goals
-      (try simp only [bvOfNat_ones_eq_allOnes, Int.toNat_zero] at *
-       try simp only [dynHolds]
-       try simp only [bvzeroExtend_dyn_zero]
-       try (
-         apply congrArg (Sigma.mk _)
-         skip))))
+  if (← getGoals).isEmpty then return
+  if kind == theoryBv || kind == theoryAll then
+    simpAllGoalsCtx (← getCachedSimpCtx `_bv_post bvPostNames)
+  simpAllGoalsCtx (← getCachedSimpCtx `_empty #[]) unpackSp (atHyps := false)
+  if kind == theoryBv || kind == theoryAll then
+    simpAllGoalsCtx (← getCachedSimpCtx `_bv_ext bvExtNames) (atHyps := false)
+  let gs ← getGoals
+  let mut out : List MVarId := []
+  for g in gs do
+    let gs' ←
+      try
+        g.withContext do g.apply (← mkConstWithFreshMVarLevels ``sigma_mk_congr)
+      catch _ => pure [g]
+    out := out ++ gs'
+  replaceMainGoal out
 
-@[tactic rareUnpackTac]
-def elabRareUnpack : Tactic := fun _ => do
+private partial def splitBoolGoal (ctx : Simp.Context) (sp : Simp.SimprocsArray)
+    (g : MVarId) (fuel : Nat := 6) : MetaM (List MVarId) := do
+  if fuel == 0 then return [g]
+  let picked? ← g.withContext do
+    let gTy ← instantiateMVars (← g.getType)
+    for ldecl in ← getLCtx do
+      if ldecl.isImplementationDetail then continue
+      let ty ← instantiateMVars ldecl.type
+      if ty == mkSort Level.zero && gTy.containsFVar ldecl.fvarId then
+        return some ldecl.fvarId
+    return none
+  match picked? with
+  | none => return [g]
+  | some fv =>
+    let (s1, s2) ← g.byCases (mkFVar fv) `_hc
+    let mut out : List MVarId := []
+    for sub in [s1.mvarId, s2.mvarId] do
+      if let some sub' ← trySimpAll sub ctx sp then
+        out := out ++ (← splitBoolGoal ctx sp sub' (fuel - 1))
+    return out
+
+private def finishBoolGoal (ctx : Simp.Context) (sp : Simp.SimprocsArray)
+    (g : MVarId) : MetaM (List MVarId) := do
+  let mut cur := g
+  cur ←
+    try
+      let gs ← cur.withContext do cur.apply (← mkConstWithFreshMVarLevels ``sigma_mk_congr)
+      if gs.length == 1 then pure gs.head! else pure cur
+    catch _ => pure cur
+  cur ←
+    try
+      let gs ← cur.withContext do cur.apply (← mkConstWithFreshMVarLevels ``propext)
+      if gs.length == 1 then pure gs.head! else pure cur
+    catch _ => pure cur
+  for nm in [``eq_comm, ``ne_comm] do
+    let closed ←
+      try
+        let gs ← cur.withContext do cur.apply (← mkConstWithFreshMVarLevels nm)
+        pure gs.isEmpty
+      catch _ => pure false
+    if closed then return []
+  match ← trySimpAll cur ctx sp with
+  | none => return []
+  | some g' => return [g']
+
+private def runOmegaGoal (g : MVarId) : MetaM (List MVarId) := do
+  match ← g.falseOrByContra with
+  | none => return []
+  | some g' =>
+    g'.withContext do
+      let mut facts : List Expr := []
+      for ldecl in ← getLCtx do
+        if !ldecl.isImplementationDetail && (← isProp ldecl.type) then
+          facts := ldecl.toExpr :: facts
+      Lean.Elab.Tactic.Omega.omega facts g'
+    return []
+
+private def tryCloseBvGoal (ctx1 ctx2 ctx3 ctx4 : Simp.Context)
+    (sp : Simp.SimprocsArray) (g : MVarId) : TacticM (List MVarId) := do
+  let s1 ← saveState
+  try
+    let (r?, _) ← Meta.simpAll g ctx1 (simprocs := sp)
+    if r?.isNone then return []
+  catch _ => pure ()
+  restoreState s1
+  let s2 ← saveState
+  try
+    let gs ← g.withContext do g.apply (← mkConstWithFreshMVarLevels ``BitVec.eq_of_getLsbD_eq)
+    let mut ok := true
+    for sub in gs do
+      let (_, sub') ← sub.intros
+      if (← trySimpAll sub' ctx2 sp).isSome then ok := false; break
+    if ok then return []
+  catch _ => pure ()
+  restoreState s2
+  let s3 ← saveState
+  try
+    let gs ← g.withContext do g.apply (← mkConstWithFreshMVarLevels ``BitVec.eq_of_toNat_eq)
+    let mut ok := true
+    for sub in gs do
+      if let some sub' ← trySimpAll sub ctx3 sp then
+        let gs' ← try runOmegaGoal sub' catch _ => pure [sub']
+        if !gs'.isEmpty then ok := false; break
+    if ok then return []
+  catch _ => pure ()
+  restoreState s3
+  let cur ←
+    try
+      let gs ← g.withContext do g.apply (← mkConstWithFreshMVarLevels ``propext)
+      if gs.length == 1 then pure gs.head! else pure g
+    catch _ => pure g
+  match ← trySimpAll cur ctx4 sp with
+  | none => return []
+  | some g' =>
+    try runOmegaGoal g'
+    catch _ => return [g']
+
+private def runRareBool : TacticM Unit := do
   introSoundGoal
-  unpackLoop
-
-private def splitBoolPropFVars : TacticM Unit := do
-  for _ in [:6] do
+  unpackLoop theoryCore
+  elimMapDynEqs
+  if (← getGoals).isEmpty then return
+  let boolMentions := #[``AppvSemOp, ``boolVariadicFold]
+  let needsFold ← (← getGoals).anyM (goalMentionsAny · boolMentions)
+  if needsFold then
+    simpAllGoalsCtx (← getCachedSimpCtx `_bool_fold boolFoldNames)
     if (← getGoals).isEmpty then return
-    let picked ← withMainContext do
-      let lctx ← getLCtx
-      let g ← getMainGoal
-      let gTy ← instantiateMVars (← g.getType)
-      let mut res : Option Name := none
-      for ldecl in lctx do
-        if ldecl.isImplementationDetail then continue
-        let ty ← instantiateMVars ldecl.type
-        if ty == mkSort Level.zero then
-          if gTy.containsFVar ldecl.fvarId then
-            res := some ldecl.userName
-            break
-      return res
-    match picked with
-    | none => break
-    | some n =>
-      let id := mkIdent n
-      evalTactic (← `(tactic|
-        all_goals
-          (by_cases _hc : $id:ident <;>
-           simp_all [Ops.Core.smtNot, Ops.Core.smtAnd, Ops.Core.smtOr, Ops.Core.smtXor,
-             Ops.Core.smtImp, Ops.Core.smtIte, Ops.Core.smtEq, Ops.Core.smtDistinct,
-             List.pairwise_cons, ite_self])))
+  let boolCtx ← getCachedSimpCtx `_bool_simp boolSimpNames
+  let mut out : List MVarId := []
+  for g in ← getGoals do
+    out := out ++ (← finishBoolGoal boolCtx #[] g)
+  if out.isEmpty then
+    replaceMainGoal []
+    return
+  let mut splitOut : List MVarId := []
+  for g in out do
+    splitOut := splitOut ++ (← splitBoolGoal boolCtx #[] g 6)
+  replaceMainGoal splitOut
 
-@[tactic rareBoolTac]
-def elabRareBool : Tactic := fun _ => do
-  evalTactic (← `(tactic| rare_unpack))
-  elimMapDynEqs
-  if (← getGoals).isEmpty then return
-  evalTactic (← `(tactic|
-    all_goals (
-      try simp only [
-        boolVariadicFold_and_append, boolVariadicFold_or_append,
-        boolVariadicFold_xor_append,
-        boolVariadicFold_and_cons, boolVariadicFold_or_cons, boolVariadicFold_xor_cons,
-        boolVariadicFold_and_nil, boolVariadicFold_or_nil, boolVariadicFold_xor_nil,
-        smtAnd_assoc, smtAnd_true_left, smtAnd_true_right,
-        smtOr_assoc, smtOr_false_left, smtOr_false_right,
-        smtXor_assoc, smtXor_false_left, smtXor_false_right] at *
-      try simp only [appvSemOp_and_iff, appvSemOp_or_iff, appvSemOp_xor_iff] at *
-      try rw [Sigma.mk.inj_iff]
-      try (apply congrArg (Sigma.mk _))
-      try apply propext
-      try exact eq_comm
-      try exact ne_comm
-      try simp_all [Ops.Core.smtNot, Ops.Core.smtAnd, Ops.Core.smtOr, Ops.Core.smtXor,
-        Ops.Core.smtImp, Ops.Core.smtIte, Ops.Core.smtEq, Ops.Core.smtDistinct,
-        List.pairwise_cons, ite_self])))
-  if (← getGoals).isEmpty then return
-  splitBoolPropFVars
-
-@[tactic rareBvTac]
-def elabRareBv : Tactic := fun _ => do
-  evalTactic (← `(tactic| rare_unpack))
+private def runRareBv : TacticM Unit := do
+  introSoundGoal
+  unpackLoop theoryBv
   if (← getGoals).isEmpty then return
   elimMapDynEqs
   if (← getGoals).isEmpty then return
-  evalTactic (← `(tactic|
-    all_goals (
-      try simp only [
-        appvSemOp_bvand_iff, appvSemOp_bvor_iff, appvSemOp_bvxor_iff,
-        appvSemOp_bvadd_iff, appvSemOp_bvmul_iff] at *
-      try simp only [
-        bvVariadicFold_bvand_append, bvVariadicFold_bvor_append,
-        bvVariadicFold_bvxor_append, bvVariadicFold_bvadd_append, bvVariadicFold_bvmul_append,
-        bvVariadicFold_bvand_cons, bvVariadicFold_bvor_cons,
-        bvVariadicFold_bvxor_cons, bvVariadicFold_bvadd_cons, bvVariadicFold_bvmul_cons,
-        bvVariadicFold_bvand_nil, bvVariadicFold_bvor_nil,
-        bvVariadicFold_bvxor_nil, bvVariadicFold_bvadd_nil, bvVariadicFold_bvmul_nil,
-        bvand_assoc, bvand_allOnes_left, bvand_allOnes_right,
-        bvor_assoc, bvor_zero_left, bvor_zero_right,
-        bvxor_assoc, bvxor_zero_left, bvxor_zero_right,
-        bvadd_assoc, bvadd_zero_left, bvadd_zero_right,
-        bvmul_assoc, bvmul_one_left, bvmul_one_right,
-        bvOfNat_ones_eq_allOnes, Int.toNat_zero] at *)))
-  if (← getGoals).isEmpty then return
-  evalTactic (← `(tactic|
-    all_goals (
-      first
-      | (simp_all [Ops.Bv.bvnot, Ops.Bv.bvand, Ops.Bv.bvor, Ops.Bv.bvxor,
-          Ops.Bv.bvnand, Ops.Bv.bvnor, Ops.Bv.bvxnor, Ops.Bv.bvneg, Ops.Bv.bvadd,
-          Ops.Bv.bvsub, Ops.Bv.bvmul, Ops.Bv.bvudiv, Ops.Bv.bvurem, Ops.Bv.bvcomp,
-          Ops.Bv.bvzeroExtend, Ops.Bv.bvrotateLeft, Ops.Bv.bvrotateRight,
-          bvzeroExtend_zero, bvrotateLeft_zero, bvrotateRight_zero, bvcomp_self, bvurem_self]; done)
-      | (apply BitVec.eq_of_getLsbD_eq; intros
-         simp_all [Ops.Bv.bvnot, Ops.Bv.bvand, Ops.Bv.bvor, Ops.Bv.bvxor,
-           Ops.Bv.bvnand, Ops.Bv.bvnor, Ops.Bv.bvxnor,
-           BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_xor, BitVec.getLsbD_not,
-           BitVec.getLsbD_zero, BitVec.getLsbD_allOnes, bvOfNat_zero_getLsbD,
-           Bool.and_not_self, Bool.xor_self]; done)
-      | (apply BitVec.eq_of_toNat_eq
-         simp_all [Ops.Bv.bvadd, Ops.Bv.bvsub, Ops.Bv.bvmul, Ops.Bv.bvneg,
-           BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_mul, BitVec.toNat_neg,
-           BitVec.toNat_ofNat, bvOfNat_zero_toNat]
-         (try omega); done)
-      | (try apply propext
-         simp_all [Ops.Bv.bvult, Ops.Bv.bvule, Ops.Bv.bvugt, Ops.Bv.bvuge,
-           Ops.Bv.bvslt, Ops.Bv.bvsle, Ops.Bv.bvsgt, Ops.Bv.bvsge, Ops.Bv.bvcomp,
-           BitVec.ult, BitVec.ule, BitVec.slt, BitVec.sle, bvcomp_eq_one_iff]
-         try omega))))
+  let bvMentions := #[``AppvSemOp, ``bvVariadicFold, ``bvOfNat_ones_eq_allOnes]
+  let needsFold ← (← getGoals).anyM (goalMentionsAny · bvMentions)
+  if needsFold then
+    simpAllGoalsCtx (← getCachedSimpCtx `_bv_fold bvFoldNames)
+    if (← getGoals).isEmpty then return
+  let ctx1 ← getCachedSimpCtx `_bv_b1 bvBranch1Names
+  let ctx2 ← getCachedSimpCtx `_bv_b2 bvBranch2Names
+  let ctx3 ← getCachedSimpCtx `_bv_b3 bvBranch3Names
+  let ctx4 ← getCachedSimpCtx `_bv_b4 bvBranch4Names
+  let mut out : List MVarId := []
+  for g in ← getGoals do
+    out := out ++ (← tryCloseBvGoal ctx1 ctx2 ctx3 ctx4 #[] g)
+  replaceMainGoal out
 
-@[tactic rareArithTac]
-def elabRareArith : Tactic := fun _ => do
-  evalTactic (← `(tactic| rare_unpack))
+private def runRareArith : TacticM Unit := do
+  introSoundGoal
+  unpackLoop theoryArith
   if (← getGoals).isEmpty then return
   elimMapDynEqs
   if (← getGoals).isEmpty then return
-  evalTactic (← `(tactic|
-    all_goals (
-      try simp only [appvSemOp_intAdd_iff, appvSemOp_intMul_iff] at *
-      try simp only [
-        intVariadicFold_intAdd_append, intVariadicFold_intMul_append,
-        intVariadicFold_intAdd_cons, intVariadicFold_intMul_cons,
-        intVariadicFold_intAdd_nil, intVariadicFold_intMul_nil,
-        intAdd_assoc, intAdd_zero_left, intAdd_zero_right,
-        intMul_assoc, intMul_one_left, intMul_one_right,
-        Int.ofNat_zero] at *)))
-  if (← getGoals).isEmpty then return
-  evalTactic (← `(tactic|
-    all_goals (
-      try apply propext
-      try simp_all [Ops.Ints.intNeg, Ops.Ints.intAbs, Ops.Ints.intAdd, Ops.Ints.intSub,
-        Ops.Ints.intMul, Ops.Ints.intDivTotal, Ops.Ints.intModTotal,
-        Ops.Ints.intLe, Ops.Ints.intLt, Ops.Ints.intGe, Ops.Ints.intGt,
-        Ops.Ints.intPow2, Ops.Ints.intLog2, Ops.Ints.intAbs_eq_ite])))
-  if (← getGoals).isEmpty then return
-  evalTactic (← `(tactic| all_goals (try omega)))
+  let arithMentions := #[``AppvSemOp, ``intVariadicFold]
+  let needsFold ← (← getGoals).anyM (goalMentionsAny · arithMentions)
+  if needsFold then
+    simpAllGoalsCtx (← getCachedSimpCtx `_arith_fold arithFoldNames)
+    if (← getGoals).isEmpty then return
+  let arithCtx ← getCachedSimpCtx `_arith_simp arithSimpNames
+  let mut out : List MVarId := []
+  for g in ← getGoals do
+    let cur ←
+      try
+        let gs ← g.withContext do g.apply (← mkConstWithFreshMVarLevels ``propext)
+        if gs.length == 1 then pure gs.head! else pure g
+      catch _ => pure g
+    if let some g' ← trySimpAll cur arithCtx #[] then
+      let rem ← try runOmegaGoal g' catch _ => pure [g']
+      out := out ++ rem
+  replaceMainGoal out
 
+private def arkNs : Name := `LeanQbe.T.Examples.Cpc.Rare.Lib.ArithRingKit
+private def dslNs : Name := `LeanQbe.T.Examples.Cpc.Rare.Dsl
+private def addW (pfx : Name) (s : String) : Array Name :=
+  ((s.splitOn " ").filter (!·.isEmpty)).toArray.map (pfx ++ Name.mkSimple ·)
+private def ark (s : String) : Name := arkNs ++ Name.mkSimple s
+
+private def kitWfNames : Array Name :=
+  #[``RewriteRule.theoryWf, ``Rule.theoryWf, ``List.all_cons, ``List.all_nil, ``iff_self, ``eq_self
+  ] ++ addW dslNs (
+  "mkRule mkRewriteRule pvar pwild plist pnum pnumx pbvlit pbvx pguard withBvWidth withNumv " ++
+  "bvxVal bvxZero bvxOnes papp pappv pTrue pFalse pNot pImp pAnd2 pOr2 pEq pIte pBvNeg pBvAdd2 " ++
+  "pBvMul2 pBvSub pBvAddV pBvMulV pIntNeg pIntAbs pIntPow2 pIntLog2 pIntAdd2 pIntSub pIntMul2 " ++
+  "pIntDivTotal pIntModTotal pIntLe pIntLt pIntGe pIntGt pIntAddV pIntMulV pat_theoryWf_var " ++
+  "pat_theoryWf_wild pat_theoryWf_list pat_theoryWf_num pat_theoryWf_numx pat_theoryWf_bvlit " ++
+  "pat_theoryWf_bvx pat_theoryWf_withGuard pat_theoryWf_const_op pat_theoryWf_app_op " ++
+  "pat_theoryWf_appv_op")
+
+private def kitTreeNames : Array Name := #[``iff_self, ``eq_self] ++ addW dslNs (
+  "mkRule mkRewriteRule pNot pImp pAnd2 pOr2 pXor2 pEq pDistinct pIte pguard withBvWidth " ++
+  "pIntNeg pIntAbs pIntPow2 pIntLog2 pIntIsPow2 pIntAdd2 pIntSub pIntMul2 pIntDivTotal " ++
+  "pIntModTotal pIntLe pIntLt pIntGe pIntGt pBvNot pBvNeg pBvAnd2 pBvOr2 pBvXor2 pBvAdd2 " ++
+  "pBvSub pBvMul2 pvar pnum pbvlit") ++ addW arkNs (
+  "eval_var eval_num eval_bvlit eval_withGuard eval_pTrue eval_pFalse eval_numx0 eval_numx1 " ++
+  "eval_papp1_of_pure eval_papp2_of_pure eval_papp3_of_pure")
+
+private def kitOptNoneNames : Array Name := #[``iff_self, ``eq_self] ++ addW arkNs
+  "optApp1_none optApp2_none1 optApp2_none2 optApp3_none1 optApp3_none2 optApp3_none3"
+
+private def kitOptNames : Array Name := kitOptNoneNames ++ addW arkNs
+  "optApp1_some optApp2_some optApp3_some asIntDyn?_none"
+
+private def kitCollapseNames : Array Name := #[``Option.some.injEq] ++ kitOptNames ++ addW arkNs
+  ("asIntDyn?_int castDynVal?_same Option_bind_some Option_bind_none Option_bind_const_none " ++
+  "Option_bind_assoc")
+
+private def kitPureNames : Array Name := kitCollapseNames ++
+  #[``Value, ``RealField.ofInt_zero, ``RealField.ofInt_one] ++ addW arkNs (
+  "optApp1_bind optApp2_bind1 optApp2_bind2 optApp3_bind1 optApp3_bind2 optApp3_bind3 " ++
+  "bvUnApp_bv bvBinApp_bv dynHolds_bool evalPatPureOp?_boolTrue evalPatPureOp?_boolFalse " ++
+  "evalPatPureOp?_not evalPatPureOp?_and_pair evalPatPureOp?_or_pair evalPatPureOp?_xor_pair " ++
+  "evalPatPureOp?_implies evalPatPureOp?_eq_pair evalPatPureOp?_distinct_pair " ++
+  "evalPatPureOp?_ite evalPatPureOp?_purify evalPatPureOp?_intNegOp " ++
+  "evalPatPureOp?_intAbs evalPatPureOp?_intPow2 " ++
+  "evalPatPureOp?_intLog2 evalPatPureOp?_intIsPow2 evalPatPureOp?_intDivByZero " ++
+  "evalPatPureOp?_modByZero evalPatPureOp?_intAdd_pair evalPatPureOp?_intMul_pair " ++
+  "evalPatPureOp?_intSub evalPatPureOp?_intDiv evalPatPureOp?_intMod evalPatPureOp?_intDivTotal " ++
+  "evalPatPureOp?_intModTotal evalPatPureOp?_intLe evalPatPureOp?_intLt evalPatPureOp?_intGe " ++
+  "evalPatPureOp?_intGt evalPatPureOp?_toReal evalPatPureOp?_toInt evalPatPureOp?_isInt " ++
+  "evalPatPureOp?_realNegOp evalPatPureOp?_realAbs evalPatPureOp?_realDivByZero " ++
+  "evalPatPureOp?_realAdd_pair evalPatPureOp?_realMul_pair evalPatPureOp?_realSub " ++
+  "evalPatPureOp?_realDiv evalPatPureOp?_realDivTotal evalPatPureOp?_realLe " ++
+  "evalPatPureOp?_realLt evalPatPureOp?_realGe evalPatPureOp?_realGt " ++
+  "evalPatPureOp?_bvneg evalPatPureOp?_bvnot " ++
+  "evalPatPureOp?_bvand_pair evalPatPureOp?_bvor_pair evalPatPureOp?_bvxor_pair " ++
+  "evalPatPureOp?_bvadd_pair evalPatPureOp?_bvmul_pair evalPatPureOp?_bvsub")
+
+private def kitBvUnfoldNames : Array Name :=
+  kitPureNames ++ #[ark "castDynVal?_diff", ark "bvUnApp_of_isBv_false",
+    ark "bvBinApp_of_isBv_false"]
+
+private def kitCoreNames : Array Name := #[
+  ark "optApp1", ark "optApp2", ark "optApp3", ark "asIntDyn?",
+  ark "castDynList?", ark "foldLeft1", ``Bind.bind]
+
+private def kitNamesByTag (tag : Name) : MetaM (Array Name) := do
+  if tag == `wf then return kitWfNames
+  else if tag == `tree then return kitTreeNames
+  else if tag == `opt_none then return kitOptNoneNames
+  else if tag == `opt then return kitOptNames
+  else if tag == `collapse then return kitCollapseNames
+  else if tag == `pure then return kitPureNames
+  else if tag == `bvunfold then return kitBvUnfoldNames
+  else if tag == `core then return kitCoreNames
+  else throwError "rare_kit_simp: unknown tag `{tag}`"
+
+private def mkKitCtx (g? : Option MVarId) (tag : Name) (extraExprs : Array Expr) :
+    MetaM Simp.Context := do
+  let names ← kitNamesByTag tag
+  let baseSt ← getCachedSimpThms (`_kit ++ tag) names
+  if extraExprs.isEmpty then
+    mkCtxFromThms #[baseSt]
+  else
+    let run : MetaM Simp.Context := do
+      let mut acc : SimpTheorems := {}
+      for i in [:extraExprs.size] do
+        let r ← abstractMVars (← instantiateMVars extraExprs[i]!)
+        acc ← acc.add (.other (Name.mkSimple s!"_kit_{i}")) r.paramNames r.expr
+      mkCtxFromThms #[baseSt, acc]
+    match g? with
+    | some g => g.withContext run
+    | none => run
+
+private def runRareKitSimp (useDecide : Bool) (hyp? : Option Name) (tag : Name)
+    (extraTerms : Array (TSyntax `term)) : TacticM Unit := do
+  let disch? : Option Simp.Discharge :=
+    if useDecide then some (fun p => liftM <| tryDecideProof p) else none
+  let gs ← getGoals
+  if gs.isEmpty then return
+  let extraExprs ← if extraTerms.isEmpty then pure #[] else
+    withMainContext <| extraTerms.mapM (fun t => Term.elabTerm t none)
+  match hyp? with
+  | some hNm =>
+    let g :: rest := gs | return
+    let ctx ← liftMetaM <| mkKitCtx (some g) tag extraExprs
+    let fv ← liftMetaM <| g.withContext do
+      match (← getLCtx).findFromUserName? hNm with
+      | some d => return d.fvarId
+      | none => throwError "unknown hypothesis `{hNm}`"
+    let next? ← liftMetaM <| try
+      let (res?, _) ← Meta.simpLocalDecl g fv ctx (simprocs := #[]) (discharge? := disch?)
+      return match res? with | none => some rest | some (_, g') => some (g' :: rest)
+    catch _ => return none
+    if let some gs' := next? then setGoals gs'
+  | none =>
+    let ctx ← liftMetaM <| mkKitCtx gs.head? tag extraExprs
+    simpAllGoalsCtx ctx #[] disch?
 end Detail
+end
 
+public meta section
+open Lean Elab Tactic
+@[tactic rareUnpackTac]
+def elabRareUnpack : Tactic := fun _ => do Detail.introSoundGoal; Detail.unpackLoop Detail.theoryAll
+@[tactic rareBoolTac] def elabRareBool : Tactic := fun _ => Detail.runRareBool
+@[tactic rareBvTac] def elabRareBv : Tactic := fun _ => Detail.runRareBv
+@[tactic rareArithTac] def elabRareArith : Tactic := fun _ => Detail.runRareArith
+@[tactic rareKitSimpTac]
+def elabRareKitSimp : Tactic := fun stx => do
+  let useDecide := !stx[1].isNone
+  let hyp? := if stx[2].isNone then none else some stx[2][1].getId
+  let tag := stx[3].getId.eraseMacroScopes
+  let extra : Array (TSyntax `term) :=
+    if stx[4].isNone then #[] else stx[4][2].getSepArgs.map (⟨·⟩)
+  Detail.runRareKitSimp useDecide hyp? tag extra
 end
 
 end LeanQbe.T.Examples.Cpc.Rare
