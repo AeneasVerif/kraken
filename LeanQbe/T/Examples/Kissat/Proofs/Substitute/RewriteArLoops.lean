@@ -324,6 +324,7 @@ private theorem ra_garb_body {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {�
       h'.fuel = h0.fuel → h'.arena_len = h0.arena_len →
       arenaClauseRefs vs'.arena h'.arena_len.toNat =
         arenaClauseRefs vs0.arena h0.arena_len.toNat →
+      vs'.repr = vs0.repr →
       (ok = false → F0.Unsat) →
       vs'.glue_used[23]? = vs0.glue_used[23]? →
       (SubstMem hp h' substClausesArrs vs' ⋆ F hp h' ⋆ R) m' → Q (ok, ()) m')
@@ -459,7 +460,7 @@ private theorem ra_garb_body {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {�
                                       (DenseHdrFrame.trans hd6.fr hfr_o) hb_o hlen_o hinv_o
                                       (denseWatchLargeOk_set_oom_congr hd6.wat rfl rfl rfl rfl rfl)
                                       hnol_o hd6.fuel_eq hd6.alen_eq (hd6.refs_eq.trans ho.refs_eq)
-                                      (fun h => by cases h) (hd6.gu_eq.trans ho.gu_eq)
+                                      hd6.repr_eq (fun h => by cases h) (hd6.gu_eq.trans ho.gu_eq)
                                       (ra_set_oom_mem hF 1#64 (by framecalc using hmo_s))
                             · ftactic =>
                                 have hm6' : (Eq (h6.At hp) ⋆ ArrSet h6 substClausesArrs vs6 ⋆
@@ -588,7 +589,7 @@ private theorem ra_garb_body {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {�
                               hcur_unsat
                             exact hQ false (h4.set_inconsistent 1#64)
                               { vs4 with tarjan_mark := tmk' } _ hfr0_inc hb_inc hlen_t hinv_t
-                              hwat_t hnol_t hfl_inc hal_inc hrefs_t (fun _ => hf0_unsat)
+                              hwat_t hnol_t hfl_inc hal_inc hrefs_t hd4.repr_eq (fun _ => hf0_unsat)
                               (hd4.gu_eq.trans ho.gu_eq)
                               (ra_ws_to_substMem hF ho.fr hfr_inc
                                 (by unfold RaWsMem; framecalc using hm_inc_raw))
@@ -620,6 +621,7 @@ private theorem ra_post_clear {F : SubstExtraFrame} (hF : SubstExtraFrameOk F) {
       h'.fuel = h0.fuel → h'.arena_len = h0.arena_len →
       arenaClauseRefs vs'.arena h'.arena_len.toNat =
         arenaClauseRefs vs0.arena h0.arena_len.toNat →
+      vs'.repr = vs0.repr →
       (ok = false → F0.Unsat) →
       vs'.glue_used[23]? = vs0.glue_used[23]? →
       (SubstMem hp h' substClausesArrs vs' ⋆ F hp h' ⋆ R) m' → Q (ok, ()) m')
@@ -745,6 +747,7 @@ public theorem ra_rewrite_clause {F : SubstExtraFrame} (hF : SubstExtraFrameOk F
       h'.fuel = h0.fuel → h'.arena_len = h0.arena_len →
       arenaClauseRefs vs'.arena h'.arena_len.toNat =
         arenaClauseRefs vs0.arena h0.arena_len.toNat →
+      vs'.repr = vs0.repr →
       (ok = false → F0.Unsat) →
       vs'.glue_used[23]? = vs0.glue_used[23]? →
       (SubstMem hp h' substClausesArrs vs' ⋆ F hp h' ⋆ R) m' → Q (ok, ()) m')

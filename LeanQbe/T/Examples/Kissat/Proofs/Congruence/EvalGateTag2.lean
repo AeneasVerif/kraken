@@ -293,61 +293,62 @@ private def evTag2CasesExpr {V : Ty → Type} {L : List Ty → Type}
     (h g ctrl_off ld1 ld3 : V i64) (next_ep p233_0 p116_0 ld8 lc lt le : V i32)
     (ld764 ld767 : V i8) (J1179 : L [i32, i32, i32, .bool, .bool, .bool, i32, i32, i32]) :
     Expr V L [i64] :=
-  .group (sig := [[i32, .bool, i32, i32]]) (fun (_J1280, ()) =>
-    .cons (fun (p0, (p1, (p2, (p3, ())))) =>
-  evTag2And2NormExpr h g ctrl_off ld1 ld3 next_ep p233_0 p116_0 lc lt le p0 p2 p3 p1 J1179 )
+  .group (sig := [[i32, .bool, .bool, i32, i32]]) (fun (_J1280, ()) =>
+    .cons (fun (p0, (p1, (p2, (p3, (p4, ()))))) =>
+  evTag2And2NormExpr h g ctrl_off ld1 ld3 next_ep p233_0 p116_0 lc lt le p0 p3 p4 p1 p2 J1179 )
     .nil) fun (J1280, ()) =>
   evSgn0 .sgt ld764 fun v1284 => .jnz (.var v1284) (
   evL2 (.xor i32) (.var ld8) (.imm 1) fun v1285 =>
   evL2 (.xor i32) (.var lc) (.imm 1) fun v1286 =>
   evL2 (.xor i32) (.var le) (.imm 1) fun v1287 =>
-  .jump J1280 (.var v1285, (.imm true, (.var v1286, (.var v1287, ())))) ) (
-  .group (sig := [[i32, .bool, i32, i32]]) (fun (_J1285, ()) =>
-    .cons (fun (p0, (p1, (p2, (p3, ())))) =>
-  .jump J1280 (.var p0, (.var p1, (.var p2, (.var p3, ())))) ) .nil) fun (J1285, ()) =>
+  .jump J1280 (.var v1285, (.imm true, (.imm false, (.var v1286, (.var v1287, ()))))) ) (
+  .group (sig := [[i32, .bool, .bool, i32, i32]]) (fun (_J1285, ()) =>
+    .cons (fun (p0, (p1, (p2, (p3, (p4, ()))))) =>
+  .jump J1280 (.var p0, (.var p1, (.var p2, (.var p3, (.var p4, ()))))) ) .nil) fun (J1285, ()) =>
   evSgn0 .slt ld764 fun v1289 => .jnz (.var v1289) (
   evL2 (.xor i32) (.var lc) (.imm 1) fun v1290 =>
-  .jump J1285 (.var ld8, (.imm true, (.var v1290, (.var le, ())))) ) (
-  .group (sig := [[i32, .bool, i32, i32]]) (fun (_J1290, ()) =>
-    .cons (fun (p0, (p1, (p2, (p3, ())))) =>
-  .jump J1285 (.var p0, (.var p1, (.var p2, (.var p3, ())))) ) .nil) fun (J1290, ()) =>
+  .jump J1285 (.var ld8, (.imm true, (.imm false, (.var v1290, (.var le, ()))))) ) (
+  .group (sig := [[i32, .bool, .bool, i32, i32]]) (fun (_J1290, ()) =>
+    .cons (fun (p0, (p1, (p2, (p3, (p4, ()))))) =>
+  .jump J1285 (.var p0, (.var p1, (.var p2, (.var p3, (.var p4, ()))))) ) .nil) fun (J1290, ()) =>
   evSgn0 .sgt ld767 fun v1294 => .jnz (.var v1294) (
   evL2 (.xor i32) (.var ld8) (.imm 1) fun v1295 =>
   evL2 (.xor i32) (.var lt) (.imm 1) fun v1296 =>
-  .jump J1290 (.var v1295, (.imm true, (.var lc, (.var v1296, ())))) ) (
-  .group (sig := [[i32, .bool, i32, i32]]) (fun (_J1295, ()) =>
-    .cons (fun (p0, (p1, (p2, (p3, ())))) =>
-  .jump J1290 (.var p0, (.var p1, (.var p2, (.var p3, ())))) ) .nil) fun (J1295, ()) =>
+  .jump J1290 (.var v1295, (.imm true, (.imm false, (.var lc, (.var v1296, ()))))) ) (
+  .group (sig := [[i32, .bool, .bool, i32, i32]]) (fun (_J1295, ()) =>
+    .cons (fun (p0, (p1, (p2, (p3, (p4, ()))))) =>
+  .jump J1290 (.var p0, (.var p1, (.var p2, (.var p3, (.var p4, ()))))) ) .nil) fun (J1295, ()) =>
   evSgn0 .slt ld767 fun v1299 => .jnz (.var v1299) (
-  .jump J1295 (.var ld8, (.imm true, (.var lc, (.var lt, ())))) ) (
-  .group (sig := [[i32, .bool, i32, i32]]) (fun (_J1300, ()) =>
-    .cons (fun (p0, (p1, (p2, (p3, ())))) =>
-  .jump J1295 (.var p0, (.var p1, (.var p2, (.var p3, ())))) ) .nil) fun (J1300, ()) =>
+  .jump J1295 (.var ld8, (.imm true, (.imm false, (.var lc, (.var lt, ()))))) ) (
+  .group (sig := [[i32, .bool, .bool, i32, i32]]) (fun (_J1300, ()) =>
+    .cons (fun (p0, (p1, (p2, (p3, (p4, ()))))) =>
+  .jump J1295 (.var p0, (.var p1, (.var p2, (.var p3, (.var p4, ()))))) ) .nil) fun (J1300, ()) =>
   evCmp32 .eq (.var lc) (.var lt) fun v1301 => .jnz (.var v1301) (
   evL2 (.xor i32) (.var ld8) (.imm 1) fun v1302 =>
   evL2 (.xor i32) (.var lc) (.imm 1) fun v1303 =>
   evL2 (.xor i32) (.var le) (.imm 1) fun v1304 =>
-  .jump J1300 (.var v1302, (.imm true, (.var v1303, (.var v1304, ())))) ) (
-  .group (sig := [[i32, .bool, i32, i32]]) (fun (_J1302, ()) =>
-    .cons (fun (p0, (p1, (p2, (p3, ())))) =>
-  .jump J1300 (.var p0, (.var p1, (.var p2, (.var p3, ())))) ) .nil) fun (J1302, ()) =>
+  .jump J1300 (.var v1302, (.imm true, (.imm true, (.var v1303, (.var v1304, ()))))) ) (
+  .group (sig := [[i32, .bool, .bool, i32, i32]]) (fun (_J1302, ()) =>
+    .cons (fun (p0, (p1, (p2, (p3, (p4, ()))))) =>
+  .jump J1300 (.var p0, (.var p1, (.var p2, (.var p3, (.var p4, ()))))) ) .nil) fun (J1302, ()) =>
   evL2 (.xor i32) (.var lt) (.imm 1) fun v1303 =>
   evCmp32 .eq (.var lc) (.var v1303) fun v1304 => .jnz (.var v1304) (
   evL2 (.xor i32) (.var lc) (.imm 1) fun v1305 =>
-  .jump J1302 (.var ld8, (.imm true, (.var v1305, (.var le, ())))) ) (
-  .group (sig := [[i32, .bool, i32, i32]]) (fun (_J1305, ()) =>
-    .cons (fun (p0, (p1, (p2, (p3, ())))) =>
-  .jump J1302 (.var p0, (.var p1, (.var p2, (.var p3, ())))) ) .nil) fun (J1305, ()) =>
+  .jump J1302 (.var ld8, (.imm true, (.imm true, (.var v1305, (.var le, ()))))) ) (
+  .group (sig := [[i32, .bool, .bool, i32, i32]]) (fun (_J1305, ()) =>
+    .cons (fun (p0, (p1, (p2, (p3, (p4, ()))))) =>
+  .jump J1302 (.var p0, (.var p1, (.var p2, (.var p3, (.var p4, ()))))) ) .nil) fun (J1305, ()) =>
   evL2 (.xor i32) (.var le) (.imm 1) fun v1306 =>
   evCmp32 .eq (.var lc) (.var v1306) fun v1307 => .jnz (.var v1307) (
   evL2 (.xor i32) (.var ld8) (.imm 1) fun v1308 =>
   evL2 (.xor i32) (.var lt) (.imm 1) fun v1309 =>
-  .jump J1305 (.var v1308, (.imm true, (.var lc, (.var v1309, ())))) ) (
-  .group (sig := [[.bool, i32, i32]]) (fun (_J1308, ()) => .cons (fun (p0, (p1, (p2, ()))) =>
-  .jump J1305 (.var ld8, (.var p0, (.var p1, (.var p2, ())))) ) .nil) fun (J1308, ()) =>
+  .jump J1305 (.var v1308, (.imm true, (.imm true, (.var lc, (.var v1309, ()))))) ) (
+  .group (sig := [[.bool, .bool, i32, i32]]) (fun (_J1308, ()) =>
+    .cons (fun (p0, (p1, (p2, (p3, ())))) =>
+  .jump J1305 (.var ld8, (.var p0, (.var p1, (.var p2, (.var p3, ()))))) ) .nil) fun (J1308, ()) =>
   evCmp32 .eq (.var lc) (.var le) fun v1309 => .jnz (.var v1309) (
-  .jump J1308 (.imm true, (.var lc, (.var lt, ()))) ) (
-  .jump J1308 (.imm false, (.imm 0, (.imm 0, ()))) ) ) ) ) ) ) ) )
+  .jump J1308 (.imm true, (.imm true, (.var lc, (.var lt, ())))) ) (
+  .jump J1308 (.imm false, (.imm false, (.imm 0, (.imm 0, ())))) ) ) ) ) ) ) ) )
 
 private theorem ev_tag2_8cases_wp (Γ : Env)
     (hUnit : Γ.Has "kissat_congruence_unit_fold" congUnitFoldSpec)
@@ -397,7 +398,7 @@ private theorem ev_tag2_8cases_wp (Γ : Env)
     · ftactic =>
         rename_i _ xs m82 hm_eq hlhs_f hand2
         subst hm_eq
-        rcases xs with ⟨lhs', is_and2, a0, a1, ⟨⟩⟩
+        rcases xs with ⟨lhs', is_and2, _is_from_eq, a0, a1, ⟨⟩⟩
         dsimp only [Blocks.get]
         exact ev_tag2_and2_norm_wp Γ hUnit hEquiv rfl rfl hmw htag2 hmw_ar3 hmw_str3 hstr0 hgtype
           har3 har_cv har_max hlhs_lt hlc_lt hlt_lt hle_lt hite hlhs_f hand2 hok0 hm0 hQ2 hJ1179
@@ -459,11 +460,11 @@ private theorem ev_tag2_8cases_wp (Γ : Env)
                                     fun _ => ⟨ev_bv32_xor1_lt_cv hlhs_lt, hlc_lt,
                                       ev_bv32_xor1_lt_cv hlt_lt, h8.2.2.2.2.2.2.1 hc⟩⟩
                               · fjoin (fun x m' => T2And2P h0.cur_vars.toNat F_cur lhs m0
-                                    (lhs, x.1, x.2.1, x.2.2.1, ()) m')
+                                    (lhs, x.1, x.2.1, x.2.2.1, x.2.2.2.1, ()) m')
                                 · ftactic =>
-                                    rename_i hJ _ p2 p3 m' h1 h2 h3; dsimp only [Blocks.get]
+                                    rename_i hJ _ p1 p2 p3 m' h1 h2 h3; dsimp only [Blocks.get]
                                     exact (wp_jump _ _).mpr
-                                      (hJ (lhs, x, p2, p3, ()) m' ⟨h1, h2, h3⟩)
+                                      (hJ (lhs, x, p1, p2, p3, ()) m' ⟨h1, h2, h3⟩)
                                 · fsteps_nogrp
                                   · ftactic =>
                                       exact ⟨rfl, fun h => False.elim (Bool.noConfusion h),

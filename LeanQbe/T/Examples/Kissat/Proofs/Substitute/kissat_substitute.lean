@@ -432,6 +432,8 @@ private c0_subexpr! substPostElimSub from kissat_substitute_body at
 private theorem subst_post_elim_wp (F : SubstExtraFrame) (Γ : Env)
     {HFr : FullHdr → FullHdr → Prop} (hHFr : SubstHFrOps HFr)
     {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop} (hExt : SubstExtRelOps ExtRel)
+    (hElimVars : Γ.Has "kissat_substitute_eliminate_vars"
+      (substElimVarsCallSpecWith F HFr ExtRel))
     (hRewriteBins : Γ.Has "kissat_substitute_binaries"
       (substBinsCallSpecWith F HFr ExtRel))
     (hRewriteAr : Γ.Has "kissat_substitute_clauses"
@@ -543,7 +545,7 @@ private theorem subst_post_elim_wp (F : SubstExtraFrame) (Γ : Env)
                     refine ⟨F0, F_cur, h4, ext4, vs4, R, hm64, hb4, hlen4, hspw4, hwat4,
                       hnol4_oom, hcl04, hrepr4, hm4, ?_⟩
                     intro ok5 h5 ext5 vs5 m5 hm65 hext5 hfr5 hb5 hlen5 hspw5 hwat5 hcl05
-                      hfl5 hfail5 hnol5_pres hgu5 hm5
+                      hfl5 hrepr5 hfail5 hnol5_pres hgu5 hm5
                     have hext05 := hExt.trans hext04 hext5
                     have hfr05 := hHFr.trans hfr04 hfr5
                     have hfl05 : h5.fuel.toNat ≤ h0.fuel.toNat := Nat.le_trans hfl5 hfl04
@@ -572,28 +574,59 @@ private theorem subst_post_elim_wp (F : SubstExtraFrame) (Γ : Env)
                         fsteps_nogrp
                         · ftactic => exact ⟨h5, ext5, vs5, hs5, fun _ _ => hnol5, hm5⟩
                         · ftactic =>
-                            refine wp_join0 (fun m5a => m5a = m5)
-                              (fun _ m5a hm5a => by
-                                subst m5a; rw [Blocks.get_here]
-                                sym =>
-                                  fsteps_nogrp
-                                  · ftactic => omega
-                                  · ftactic =>
-                                      exact ⟨by rw [hr1]; omega, fun _ => hds4_t, h5, ext5,
-                                        vs5, hs5, fun _ => hnol5, hm5⟩
-                                  · ftactic =>
-                                      exact ⟨h5, ext5, vs5, hs5, fun _ _ => hnol5, hm5⟩
-                                  · ftactic => omega
-                                  · ftactic =>
-                                      exact ⟨by rw [hr1]; omega, fun _ => hds4_t, h5, ext5,
-                                        vs5, hs5, fun _ => hnol5, hm5⟩)
-                              (fun _ _ => by
-                                sym =>
-                                  fsteps_nogrp
-                                  · ftactic =>
-                                      exact ⟨h5, ext5, vs5, hs5, fun _ _ => hnol5, hm5⟩
-                                  · ftactic => rfl
-                                  · ftactic => rfl)
+                            refine sub_wp_call hElimVars ?_
+                            dsimp only [vals, Arg.val]
+                            refine ⟨F0, F_cur, h5, ext5, vs5, R, hm65, hb5, hlen5, hspw5,
+                              hwat5_full, hcl05, hrepr5, fun hne => absurd rfl hne, hm5, ?_⟩
+                            intro ok6 h6 ext6 vs6 m6 hm66 hext6 hfr6 hb6 hlen6 hspw6 hwat6 hcl06
+                              hfl6 _hrepr6 hfail6 hnol6_pres hgu6 hm6
+                            have hext06 := hExt.trans hext05 hext6
+                            have hfr06 := hHFr.trans hfr05 hfr6
+                            have hfl06 : h6.fuel.toNat ≤ h0.fuel.toNat := Nat.le_trans hfl6 hfl05
+                            have hgu06 := hgu6.trans hgu05
+                            have hnol6 : ∀ l < 2 * h6.cur_vars.toNat,
+                                Spec.Arena.arenaWatchLargePairs vs6.watch_stk
+                                  (watchOff vs6.watch_vec l) (watchSize vs6.watch_vec l) = [] :=
+                              hnol6_pres hnol5
+                            have hs6 : SubstLoopState HFr ExtRel F0 hp h0 ext0 vs0 h6 ext6 vs6 :=
+                              ⟨hm66, hext06, hfr06, hb6, hlen6, ⟨F_cur, hspw6⟩, fun _ => hwat6,
+                               hcl06, hfl06, hgu06⟩
+                            have hm6' : (Eq (h6.At hp) ⋆ array64 (hp - 2304#64) ext6 ⋆
+                                ArrSet h6 substArrs vs6 ⋆ F hp h6 ⋆ R) m6 := by
+                              unfold SubstM6Mem at hm6; framecalc using hm6
+                            dsimp only [FullHdr.At] at hm6'
+                            cases ok6
+                            · sym =>
+                                fsteps_nogrp
+                                ftactic =>
+                                  exact hQ 20#64 h6 ext6 vs6 m6 hm66 hext06 hfr06 hb6 hlen6
+                                    ⟨F_cur, hspw6⟩ (fun h => by cases h) hcl06 hfl06 (Or.inr rfl)
+                                    (fun _ => hfail6 rfl) hgu06 hm6
+                            · sym =>
+                                fsteps_nogrp
+                                ftactic =>
+                                  refine wp_join0 (fun m6a => m6a = m6)
+                                    (fun _ m6a hm6a => by
+                                      subst m6a; rw [Blocks.get_here]
+                                      sym =>
+                                        fsteps_nogrp
+                                        · ftactic => omega
+                                        · ftactic =>
+                                            exact ⟨by rw [hr1]; omega, fun _ => hds4_t, h6, ext6,
+                                              vs6, hs6, fun _ => hnol6, hm6⟩
+                                        · ftactic =>
+                                            exact ⟨h6, ext6, vs6, hs6, fun _ _ => hnol6, hm6⟩
+                                        · ftactic => omega
+                                        · ftactic =>
+                                            exact ⟨by rw [hr1]; omega, fun _ => hds4_t, h6, ext6,
+                                              vs6, hs6, fun _ => hnol6, hm6⟩)
+                                    (fun _ _ => by
+                                      sym =>
+                                        fsteps_nogrp
+                                        · ftactic =>
+                                            exact ⟨h6, ext6, vs6, hs6, fun _ _ => hnol6, hm6⟩
+                                        · ftactic => rfl
+                                        · ftactic => rfl)
             · refine wp_join0 (fun m3c => m3c = m3)
                 (fun _ m3c hm3c => ?_) (fun _ hJdo => ?_)
               · subst m3c; rw [Blocks.get_here]
@@ -831,8 +864,8 @@ public theorem kissat_substitute_wp_framed (F : SubstExtraFrame) (hF : SubstExtr
                                   refine sub_wp_call hElimVars ?_
                                   dsimp only [vals, Arg.val]
                                   refine ⟨F0, F_cur, h2, extl, vs2, R, hsl.m6, hb2, hlen2, hspw2,
-                                    hwat2, hcl02, hrepr2 hinc2z, by rw [hmv2]; exact huc_le, hus2,
-                                    hm2, ?_⟩
+                                    hwat2, hcl02, hrepr2 hinc2z,
+                                    fun _ => ⟨by rw [hmv2]; exact huc_le, hus2⟩, hm2, ?_⟩
                                   intro ok3 h3 ext3 vs3 m3 hm63 hext3 hfr3 hb3 hlen3 hspw3 hwat3
                                     hcl03 hfl3 hrepr3 hfail3 hnol3_pres hgu3 hm3
                                   have hext03 := hExt.trans hsl.extRel hext3
@@ -844,7 +877,7 @@ public theorem kissat_substitute_wp_framed (F : SubstExtraFrame) (hF : SubstExtr
                                       Spec.Arena.arenaWatchLargePairs vs3.watch_stk
                                         (watchOff vs3.watch_vec l) (watchSize vs3.watch_vec l) =
                                         [] := fun hds => hnol3_pres (hnol2_pres (hnol_l hds))
-                                  fsplit_wp (subst_post_elim_wp F Γ hHFr hExt hRewriteBins
+                                  fsplit_wp (subst_post_elim_wp F Γ hHFr hExt hElimVars hRewriteBins
                                     hRewriteAr _ sub_lim hl.subst_cnt hl.unassigned ucnt
                                     h2.ant_sz hr1 hr_strip hr_lt hm63 hext03 hfr03 hb3 hlen3
                                     hspw3 hwat3 hcl03 hfl03 hrepr3 hfail3 hnol3 hgu03 hm3)

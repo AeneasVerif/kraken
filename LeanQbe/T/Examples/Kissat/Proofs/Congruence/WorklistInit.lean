@@ -1031,7 +1031,7 @@ public theorem wl_mrg_postFlipRehash_wp (Γ : Env)
 /-- QBE IR subexpression for re-watching and re-appending a gate node after `eval_gate` inside
 `kissat_congruence_worklist_merge_body`'s bucket traversal loop. -/
 @[expose] public def wl_mrg_reappendExpr {V : Ty → Type} {L : List Ty → Type}
-    (scrPtr valPtr g64 bktOff64 tailOff64 : V i64) (occBkt32 nd32 r32 : V i32)
+    (scrPtr _valPtr g64 bktOff64 tailOff64 : V i64) (occBkt32 nd32 r32 : V i32)
     (kDone : Expr V L [i64]) : Expr V L [i64] :=
   .let_ ⟨.add i64, (.var g64, (.imm 1, ()))⟩ fun p =>
   .let_ ⟨.mul i64, (.var p.fst, (.imm 4, ()))⟩ fun p =>
@@ -1047,53 +1047,44 @@ public theorem wl_mrg_postFlipRehash_wp (Γ : Env)
               .group (fun _Js9 =>
                 .cons (fun (_p : Tup V []) => kDone) .nil) fun Js =>
               .jnz (.var p8.snd.fst)
-                (.let_ ⟨.zext 32 64, (.var p8.fst, ())⟩ fun p =>
-                 .let_ ⟨.add i64, (.var valPtr, (.var p.fst, ()))⟩ fun p =>
-                 .load i8 (.var p.fst) fun ld =>
-                 .let_ ⟨.trunc 32 8, (.imm 0, ())⟩ fun p =>
-                 .let_ ⟨.sext 8 32, (.var ld, ())⟩ fun p55 =>
-                 .let_ ⟨.sext 8 32, (.var p.fst, ())⟩ fun p =>
-                 .let_ ⟨.cmp .eq i32 .bool rfl, (.var p55.fst, (.var p.fst, ()))⟩ fun p =>
-                 .jnz (.var p.fst)
-                   (.let_ ⟨.zext 32 64, (.var nd32, ())⟩ fun p =>
-                    .let_ ⟨.add i64, (.var p.fst, (.imm 1, ()))⟩ fun p =>
-                    .let_ ⟨.mul i64, (.var p.fst, (.imm 4, ()))⟩ fun p =>
-                    .let_ ⟨.add i64, (.var scrPtr, (.var p.fst, ()))⟩ fun p =>
-                    .store (.var p8.fst) (.var p.fst)
-                      (.let_ ⟨.sub i32, (.var occBkt32, (.imm 1, ()))⟩ fun p =>
-                       .let_ ⟨.and i32, (.var p8.fst, (.var p.fst, ()))⟩ fun p =>
-                       .let_ ⟨.zext 32 64, (.var nd32, ())⟩ fun p56 =>
-                       .let_ ⟨.add i64, (.var p56.fst, (.imm 2, ()))⟩ fun p57 =>
-                       .let_ ⟨.mul i64, (.var p57.fst, (.imm 4, ()))⟩ fun p58 =>
-                       .let_ ⟨.add i64, (.var scrPtr, (.var p58.fst, ()))⟩ fun p59 =>
-                       .store (t := i32) (.imm 4294967295) (.var p59.fst)
-                         (.let_ ⟨.zext 32 64, (.var p.fst, ())⟩ fun p60 =>
-                          .let_ ⟨.add i64, (.var tailOff64, (.var p60.fst, ()))⟩ fun p61 =>
-                          .let_ ⟨.mul i64, (.var p61.fst, (.imm 4, ()))⟩ fun p62 =>
-                          .let_ ⟨.add i64, (.var scrPtr, (.var p62.fst, ()))⟩ fun p63 =>
-                          .load i32 (.var p63.fst) fun ld =>
-                          .group (fun _Js9 =>
-                            .cons (fun (_p64 : Tup V []) =>
-                              .let_ ⟨.zext 32 64, (.var p.fst, ())⟩ fun p =>
-                              .let_ ⟨.add i64, (.var tailOff64, (.var p.fst, ()))⟩ fun p =>
-                              .let_ ⟨.mul i64, (.var p.fst, (.imm 4, ()))⟩ fun p =>
-                              .let_ ⟨.add i64, (.var scrPtr, (.var p.fst, ()))⟩ fun p =>
-                              .store (.var nd32) (.var p.fst) (.jump Js.fst ()))
-                            .nil) fun Js =>
-                          .let_ ⟨.cmp .eq i32 .bool rfl,
-                            (.var ld, (.imm 4294967295, ()))⟩ fun p64 =>
-                          .jnz (.var p64.fst)
-                            (.let_ ⟨.zext 32 64, (.var p.fst, ())⟩ fun p =>
-                             .let_ ⟨.add i64, (.var bktOff64, (.var p.fst, ()))⟩ fun p =>
-                             .let_ ⟨.mul i64, (.var p.fst, (.imm 4, ()))⟩ fun p =>
-                             .let_ ⟨.add i64, (.var scrPtr, (.var p.fst, ()))⟩ fun p =>
-                             .store (.var nd32) (.var p.fst) (.jump Js.fst ()))
-                            (.let_ ⟨.zext 32 64, (.var ld, ())⟩ fun p =>
-                             .let_ ⟨.add i64, (.var p.fst, (.imm 2, ()))⟩ fun p =>
-                             .let_ ⟨.mul i64, (.var p.fst, (.imm 4, ()))⟩ fun p =>
-                             .let_ ⟨.add i64, (.var scrPtr, (.var p.fst, ()))⟩ fun p =>
-                             .store (.var nd32) (.var p.fst) (.jump Js.fst ())))))
-                   (.jump Js.fst ()))
+                (.let_ ⟨.zext 32 64, (.var nd32, ())⟩ fun p =>
+                 .let_ ⟨.add i64, (.var p.fst, (.imm 1, ()))⟩ fun p =>
+                 .let_ ⟨.mul i64, (.var p.fst, (.imm 4, ()))⟩ fun p =>
+                 .let_ ⟨.add i64, (.var scrPtr, (.var p.fst, ()))⟩ fun p =>
+                 .store (.var p8.fst) (.var p.fst)
+                   (.let_ ⟨.sub i32, (.var occBkt32, (.imm 1, ()))⟩ fun p =>
+                    .let_ ⟨.and i32, (.var p8.fst, (.var p.fst, ()))⟩ fun p =>
+                    .let_ ⟨.zext 32 64, (.var nd32, ())⟩ fun p56 =>
+                    .let_ ⟨.add i64, (.var p56.fst, (.imm 2, ()))⟩ fun p57 =>
+                    .let_ ⟨.mul i64, (.var p57.fst, (.imm 4, ()))⟩ fun p58 =>
+                    .let_ ⟨.add i64, (.var scrPtr, (.var p58.fst, ()))⟩ fun p59 =>
+                    .store (t := i32) (.imm 4294967295) (.var p59.fst)
+                      (.let_ ⟨.zext 32 64, (.var p.fst, ())⟩ fun p60 =>
+                       .let_ ⟨.add i64, (.var tailOff64, (.var p60.fst, ()))⟩ fun p61 =>
+                       .let_ ⟨.mul i64, (.var p61.fst, (.imm 4, ()))⟩ fun p62 =>
+                       .let_ ⟨.add i64, (.var scrPtr, (.var p62.fst, ()))⟩ fun p63 =>
+                       .load i32 (.var p63.fst) fun ld =>
+                       .group (fun _Js9 =>
+                         .cons (fun (_p64 : Tup V []) =>
+                           .let_ ⟨.zext 32 64, (.var p.fst, ())⟩ fun p =>
+                           .let_ ⟨.add i64, (.var tailOff64, (.var p.fst, ()))⟩ fun p =>
+                           .let_ ⟨.mul i64, (.var p.fst, (.imm 4, ()))⟩ fun p =>
+                           .let_ ⟨.add i64, (.var scrPtr, (.var p.fst, ()))⟩ fun p =>
+                           .store (.var nd32) (.var p.fst) (.jump Js.fst ()))
+                         .nil) fun Js =>
+                       .let_ ⟨.cmp .eq i32 .bool rfl,
+                         (.var ld, (.imm 4294967295, ()))⟩ fun p64 =>
+                       .jnz (.var p64.fst)
+                         (.let_ ⟨.zext 32 64, (.var p.fst, ())⟩ fun p =>
+                          .let_ ⟨.add i64, (.var bktOff64, (.var p.fst, ()))⟩ fun p =>
+                          .let_ ⟨.mul i64, (.var p.fst, (.imm 4, ()))⟩ fun p =>
+                          .let_ ⟨.add i64, (.var scrPtr, (.var p.fst, ()))⟩ fun p =>
+                          .store (.var nd32) (.var p.fst) (.jump Js.fst ()))
+                         (.let_ ⟨.zext 32 64, (.var ld, ())⟩ fun p =>
+                          .let_ ⟨.add i64, (.var p.fst, (.imm 2, ()))⟩ fun p =>
+                          .let_ ⟨.mul i64, (.var p.fst, (.imm 4, ()))⟩ fun p =>
+                          .let_ ⟨.add i64, (.var scrPtr, (.var p.fst, ()))⟩ fun p =>
+                          .store (.var nd32) (.var p.fst) (.jump Js.fst ())))))
                 (.jump Js.fst ()))
             .nil) fun Js =>
           .group (fun Js8 =>
@@ -1451,7 +1442,6 @@ public theorem wl_mrg_reappend_wp (Γ : Env)
                                   dsimp only [scr_mid]; simp only [hpt_f, ↓reduceIte]
                                   simpa [scr2_n, scr1, hbdst_and, hpt_get] using pkm_h
                                 rw [hpkm] at hm_m; framecalc using hm_m
-                · ftactic => exact hskip _ rfl
                 · ftactic => exact hskip _ rfl
           · intro Js8_j hJ8_j
             -- Scan loop `Js8`

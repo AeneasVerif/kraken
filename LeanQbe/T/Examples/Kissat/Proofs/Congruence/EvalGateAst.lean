@@ -171,7 +171,7 @@ public abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
 @[expose] public def evHashExpr {V : Ty → Type} {L : List Ty → Type}
     (h g ht_off ht_sz ctrl_off ld1 ld3 v436 : V i64)
     (next_ep p334_0 p334_1 p334_2 : V i32)
-    (p334_3 p334_4 p334_5 : V .bool) (J437 : L [.bool, .bool]) : Expr V L [i64] :=
+    (p334_3 p334_4 _p334_5 : V .bool) (J437 : L [.bool, .bool]) : Expr V L [i64] :=
   .jnz (.var p334_3) (
     evL2 (.add i64) (.var h) (.imm 1024) fun v438 =>
     .load i64 (.var v438) fun ld439 =>
@@ -279,14 +279,9 @@ public abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
     evLd32 ld1 ld653 fun ld771 =>
     .group (sig := [[.bool, i32]]) (fun (_J772, ()) => .cons (fun (p772_0, (p772_1, ())) =>
     .jnz (.var p772_0) (
-    .group (sig := [[]]) (fun (_J872, ()) => .cons (fun () =>
     evEquivExpr h ctrl_off p334_0 p772_1 next_ep (.var p334_4) fun p974_0 =>
     .jump J548 (.var p974_0, (.imm false, (.var p549_0, (.var p549_1, (.var p549_2,
-      (.var p549_3, ())))))) ) .nil) fun (J872, ()) =>
-    .jnz (.var p334_5) (
-    evAddBinStepVoidExpr h ld3 p334_0 0 (
-    evAddBinStepVoidExpr h ld3 p334_0 1 (.jump J872 ()) ) ) (
-    .jump J872 () ) ) ( .jump J766 (.var p334_4, (.imm true, ())) ) ) .nil)
+      (.var p549_3, ())))))) ) ( .jump J766 (.var p334_4, (.imm true, ())) ) ) .nil)
       fun (J772, ()) =>
     evCmp32 .eq (.var p334_1) (.imm 0) fun v773 => .jnz (.var v773) (
     .call "kissat_congruence_match_and" (as := [i64, i32, i32, .bool]) (bs := [.bool])
