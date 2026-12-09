@@ -666,6 +666,8 @@ private def delabOperation (aw : Width) (w? : Option Width) : X64DelabM (TSyntax
     `(x64_instr| $op:x64_cmov_op $src:x64_operand, $dst:x64_reg)
   -- Unary arithmetic / bitwise
   | Operation.mul _ _ => delabUnaryOp "mul" aw w?
+  | Operation.div _ _ => delabUnaryOp "div" aw w?
+  | Operation.idiv _ _ => delabUnaryOp "idiv" aw w?
   | Operation.neg _ _ => delabUnaryOp "neg" aw w?
   | Operation.dec _ _ => delabUnaryOp "dec" aw w?
   | Operation.inc _ _ => delabUnaryOp "inc" aw w?

@@ -598,6 +598,28 @@ set_option maxHeartbeats 1000000
     let cf := v.signed != a.signed * b.signed
     undefined (λ sf => undefined (λ zf => undefined (λ af => undefined (λ pf =>
     next { s with status := { cf := cf, pf, af, zf, sf, of := cf }})))))))
+  | .div src =>
+    src.interp s p (fun b s =>
+    let n := match (generalizing := false) w with
+      | .W8 => (s.regs.get (.low .rax .W16)).toNat
+      | _ => (s.regs.get (.low .rdx w)).toNat * 2 ^ w.bits + (s.regs.get (.low .rax w)).toNat
+    let (q, r) := (n / b.toNat, n % b.toNat)
+    if b == 0 || (BitVec.ofNat w.bits q).toNat != q then .divide_error else
+    let s := match (generalizing := false) w with
+      | .W8 => s.setReg (.low .rax .W16) (BitVec.ofNat 8 r ++ BitVec.ofNat 8 q)
+      | _ => (s.setReg (.low .rax w) (.ofNat _ q)).setReg (.low .rdx w) (.ofNat _ r)
+    undefined (λ (status : StatusFlags) => next { s with status }))
+  | .idiv src =>
+    src.interp s p (fun b s =>
+    let n := match (generalizing := false) w with
+      | .W8 => (s.regs.get (.low .rax .W16)).toInt
+      | _ => (s.regs.get (.low .rdx w)).toInt * 2 ^ w.bits + (s.regs.get (.low .rax w)).toNat
+    let (q, r) := (n.tdiv b.toInt, n.tmod b.toInt)
+    if b == 0 || (BitVec.ofInt w.bits q).toInt != q then .divide_error else
+    let s := match (generalizing := false) w with
+      | .W8 => s.setReg (.low .rax .W16) (BitVec.ofInt 8 r ++ BitVec.ofInt 8 q)
+      | _ => (s.setReg (.low .rax w) (.ofInt _ q)).setReg (.low .rdx w) (.ofInt _ r)
+    undefined (λ (status : StatusFlags) => next { s with status }))
 -- Bitwise
   | .test a b =>
     a.interp s p (fun a s =>
