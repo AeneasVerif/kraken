@@ -54,6 +54,13 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+from _common import (  # noqa: E402
+    GitFreshnessIndex,
+    artifact_mtime,
+    load_git_freshness_index,
+    source_freshness_mtime,
+    strip_lean_comments_and_strings,
+)
 from lean_imports import (  # noqa: E402
     classify_git_edit_kind,
     collect_lean_rdeps,
@@ -358,76 +365,6 @@ class OleanStat:
             "realized_pub_mb": round(self.realized_pub_mb, 3),
             "realized_priv_mb": round(self.realized_priv_mb, 3),
         }
-
-
-@dataclass(frozen=True)
-class _GitFreshnessIndex:
-    is_git_repo: bool
-    dirty_paths: frozenset[str]
-    commit_times: dict[str, int]
-
-
-def strip_lean_comments_and_strings(src: str) -> str:
-    """Replace Lean comments (`-- ...`, nested `/- ... -/`) and string literals with spaces.
-
-    Preserves all newline characters and exact character offsets so line numbers remain
-    1-to-1 with the original source text.
-    """
-    n = len(src)
-    out: list[str] = []
-    i = 0
-    block_depth = 0
-    while i < n:
-        ch = src[i]
-        nxt = src[i + 1] if i + 1 < n else ""
-        if block_depth > 0:
-            if ch == "/" and nxt == "-":
-                block_depth += 1
-                out.append("  ")
-                i += 2
-            elif ch == "-" and nxt == "/":
-                block_depth -= 1
-                out.append("  ")
-                i += 2
-            elif ch == "\n":
-                out.append("\n")
-                i += 1
-            else:
-                out.append(" ")
-                i += 1
-            continue
-        if ch == "/" and nxt == "-":
-            block_depth = 1
-            out.append("  ")
-            i += 2
-            continue
-        if ch == "-" and nxt == "-":
-            out.append("  ")
-            i += 2
-            while i < n and src[i] != "\n":
-                out.append(" ")
-                i += 1
-            continue
-        if ch == '"':
-            out.append(" ")
-            i += 1
-            while i < n:
-                c = src[i]
-                if c == "\\" and i + 1 < n:
-                    out.append(" ")
-                    out.append("\n" if src[i + 1] == "\n" else " ")
-                    i += 2
-                    continue
-                if c == '"':
-                    out.append(" ")
-                    i += 1
-                    break
-                out.append("\n" if c == "\n" else " ")
-                i += 1
-            continue
-        out.append(ch)
-        i += 1
-    return "".join(out)
 
 
 def _skip_ws(text: str, pos: int) -> int:
@@ -770,129 +707,6 @@ def resolve_olean_dir(
         warm_dir=warm_dir,
     )
     return dirs[0][1] if dirs else None
-
-
-def _load_git_freshness_index(root: Path) -> _GitFreshnessIndex:
-    """Collect dirty `.lean` paths and last-commit `%ct` timestamps for tracked `.lean` files."""
-    inside = subprocess.run(
-        ["git", "-C", str(root), "rev-parse", "--is-inside-work-tree"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if inside.returncode != 0 or inside.stdout.strip() != "true":
-        return _GitFreshnessIndex(False, frozenset(), {})
-
-    dirty: set[str] = set()
-    st_res = subprocess.run(
-        [
-            "git",
-            "-C",
-            str(root),
-            "-c",
-            "core.quotepath=false",
-            "status",
-            "--porcelain=v1",
-            "-z",
-            "-uall",
-        ],
-        capture_output=True,
-        check=False,
-    )
-    if st_res.returncode == 0:
-        tokens = st_res.stdout.split(b"\0")
-        idx = 0
-        while idx < len(tokens):
-            tok = tokens[idx]
-            idx += 1
-            if len(tok) < 4:
-                continue
-            code = tok[:2].decode("utf-8", errors="replace")
-            rel_s = tok[3:].decode("utf-8", errors="replace")
-            dirty.add(rel_s)
-            if (code[0] in ("R", "C") or code[1] in ("R", "C")) and idx < len(tokens):
-                if tokens[idx]:
-                    dirty.add(tokens[idx].decode("utf-8", errors="replace"))
-                idx += 1
-
-    commit_times: dict[str, int] = {}
-    log_cmds = (
-        [
-            "git",
-            "-C",
-            str(root),
-            "-c",
-            "core.quotepath=false",
-            "log",
-            "--first-parent",
-            "--diff-merges=first-parent",
-            "--format=CT:%ct",
-            "--name-only",
-            "--",
-            "*.lean",
-        ],
-        [
-            "git",
-            "-C",
-            str(root),
-            "-c",
-            "core.quotepath=false",
-            "log",
-            "--format=CT:%ct",
-            "--name-only",
-            "--",
-            "*.lean",
-        ],
-    )
-    log_out = ""
-    for cmd in log_cmds:
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-        if proc.returncode == 0:
-            log_out = proc.stdout
-            break
-    cur_ct = 0
-    for raw_ln in log_out.splitlines():
-        if raw_ln.startswith("CT:"):
-            ts_str = raw_ln[3:].strip()
-            cur_ct = int(ts_str) if ts_str.isdigit() else 0
-        elif raw_ln and raw_ln not in commit_times:
-            commit_times[raw_ln] = cur_ct
-
-    return _GitFreshnessIndex(True, frozenset(dirty), commit_times)
-
-
-def _artifact_mtime(pub_path: Path) -> float:
-    """Return effective `.olean` build timestamp, honoring Lake `.trace` restore times."""
-    art_mtime = pub_path.stat().st_mtime
-    trace_path = pub_path.with_suffix(".trace")
-    if trace_path.is_file():
-        try:
-            art_mtime = max(art_mtime, trace_path.stat().st_mtime)
-        except OSError:
-            pass
-    return art_mtime
-
-
-def _source_freshness_mtime(
-    root: Path,
-    module: str,
-    git_idx: _GitFreshnessIndex,
-) -> tuple[bool, float | None]:
-    """Return `(source_exists, reference_mtime)` for `module` under `root`."""
-    rel = module.replace(".", "/") + ".lean"
-    src_path = root / rel
-    if not src_path.is_file():
-        return (False, None)
-    if (
-        git_idx.is_git_repo
-        and rel not in git_idx.dirty_paths
-        and rel in git_idx.commit_times
-    ):
-        return (True, float(git_idx.commit_times[rel]))
-    try:
-        return (True, src_path.stat().st_mtime)
-    except OSError:
-        return (False, None)
 
 
 def _map_workers(
@@ -1418,7 +1232,7 @@ def _scan_and_census_olean_dirs(
             if not pub_path.is_file():
                 continue
             try:
-                art_mtime = _artifact_mtime(pub_path)
+                art_mtime = artifact_mtime(pub_path, stem_trace=True, sidecars=())
             except OSError:
                 continue
             rel = pub_path.relative_to(d).with_suffix("")
@@ -1428,15 +1242,19 @@ def _scan_and_census_olean_dirs(
                 chosen[module] = (pub_path, art_mtime, label)
 
     git_idx = (
-        _load_git_freshness_index(source_root)
+        load_git_freshness_index(source_root)
         if source_root is not None
-        else _GitFreshnessIndex(False, frozenset(), {})
+        else GitFreshnessIndex(False, None, frozenset(), {})
     )
     tasks: list[tuple[str, str, float, float | None, bool, str, bool, bool, bool]] = []
     stale_count = 0
     for module, (pub_path, art_mtime, label) in chosen.items():
         if source_root is not None:
-            src_exists, src_mtime = _source_freshness_mtime(source_root, module, git_idx)
+            rel = module.replace(".", "/") + ".lean"
+            repo_rel = f"{git_idx.root_rel_prefix}/{rel}" if git_idx.root_rel_prefix else rel
+            src_exists, src_mtime = source_freshness_mtime(
+                source_root / rel, git_idx, repo_rel=repo_rel
+            )
             is_stale = (not src_exists) or (src_mtime is not None and art_mtime < src_mtime)
         else:
             src_mtime = None

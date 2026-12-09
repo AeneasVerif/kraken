@@ -80,6 +80,15 @@ def _make_lean_src(arm_count: int = 138, extra_arg: bool = False, include_second
 """
 
 
+def _make_pack64_op_src() -> str:
+    ctors = " ".join(f"| op{i}" for i in range(256))
+    return (
+        f"public inductive PackOp where\n  {ctors}\n"
+        "@[expose, noinline] public def PackOp.ofByte (b : UInt8) : PackOp := .op0\n"
+        "public theorem PackOp.ctorIdx_ofByte (b : UInt8) : True := trivial\n"
+    )
+
+
 class CheckPack64VMTests(unittest.TestCase):
     def test_source_flat_packop_ok_and_regressions_rejected(self) -> None:
         ok_res = cpvm.analyze_pack64_source(_make_lean_src(138))
@@ -98,16 +107,70 @@ class CheckPack64VMTests(unittest.TestCase):
         self.assertTrue(any("< 100" in e for e in bad_few.errors), bad_few.errors)
 
     def test_source_pack64_op_pure_check(self) -> None:
-        ctors = " ".join(f"| op{i}" for i in range(256))
-        good_op = (
-            f"public inductive PackOp where\n  {ctors}\n"
-            "@[expose, noinline] public def PackOp.ofByte (b : UInt8) : PackOp := .op0\n"
-            "public theorem PackOp.ctorIdx_ofByte (b : UInt8) : True := trivial\n"
-        )
+        good_op = _make_pack64_op_src()
         self.assertEqual(cpvm.analyze_pack64_op_source(good_op), [])
         bad_ext = good_op.replace("@[expose, noinline]", '@[extern c inline "#1"]')
         errs = cpvm.analyze_pack64_op_source(bad_ext)
         self.assertTrue(any("@[extern]" in e for e in errs), errs)
+
+    def test_source_implemented_by_rejected_in_op_and_step(self) -> None:
+        good_op = _make_pack64_op_src()
+        for bad_op in (
+            good_op.replace("@[expose, noinline]", "@[implemented_by fastOfByte]"),
+            good_op.replace("@[expose, noinline]", "@[expose, implemented_by fastOfByte, noinline]"),
+            good_op + "attribute [implemented_by fastOfByte] PackOp.ofByte\n",
+        ):
+            errs = cpvm.analyze_pack64_op_source(bad_op)
+            self.assertTrue(any("implemented_by" in e for e in errs), (bad_op, errs))
+
+        safe_op_comments = (
+            "-- @[implemented_by ignored]\n"
+            "/- nested /- attribute [implemented_by ignored] PackOp.ofByte -/ -/\n"
+            'def opDoc : String := "@[implemented_by ignored]"\n'
+            + good_op
+        )
+        self.assertEqual(cpvm.analyze_pack64_op_source(safe_op_comments), [])
+
+        good_step = _make_lean_src(138)
+        for bad_step in (
+            good_step.replace(
+                "@[expose, noinline] public def packOpOfByte",
+                "@[expose, implemented_by fastOfByte, noinline] public def packOpOfByte",
+            ),
+            good_step.replace(
+                "@[expose, always_inline] public def stepPackedOp",
+                "@[implemented_by fastStepOp]\n@[expose, always_inline] public def stepPackedOp",
+            ),
+            good_step.replace(
+                "@[expose, always_inline] public def stepPacked ",
+                "@[implemented_by fastStep, expose, always_inline] public def stepPacked ",
+            ),
+            good_step + "@[implemented_by fastArm] public def packArm0 : Nat := 0\n",
+            good_step + "attribute [implemented_by fastStep] stepPacked\n",
+        ):
+            res = cpvm.analyze_pack64_source(bad_step)
+            self.assertTrue(any("implemented_by" in e for e in res.errors), res.errors)
+
+        safe_step_comments = (
+            "-- @[implemented_by ignored]\n"
+            "/- nested /- implemented_by ignored -/ -/\n"
+            'def stepDoc : String := "implemented_by ignored"\n'
+            + good_step
+        )
+        self.assertEqual(cpvm.analyze_pack64_source(safe_step_comments).errors, [])
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            fi_dir = root / "LeanQbe/T/FastInterp"
+            fi_dir.mkdir(parents=True)
+            (fi_dir / "Pack64VMStep.lean").write_text(good_step, encoding="utf-8")
+            (fi_dir / "Pack64Op.lean").write_text(
+                good_op.replace("@[expose, noinline]", "@[implemented_by fastOfByte]"),
+                encoding="utf-8",
+            )
+            rc, _, err = self._run_captured(["--root", str(root), "--no-warm-fallback"])
+            self.assertEqual(rc, 1)
+            self.assertIn("implemented_by", err)
 
     def test_objdump_good_passes(self) -> None:
         res = cpvm.analyze_pack64_objdump(GOOD_OBJDUMP_H, GOOD_OBJDUMP_DR)
@@ -492,6 +555,125 @@ elif mode == "-dr":
                 )
             self.assertEqual(rc, 1)
             self.assertIn("Pack64VMStep.c[explicit:", err)
+
+    def test_pack64_op_freshness_tracking(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            repo = base / "repo"
+            repo.mkdir()
+            fake_objdump = self._install_fake_objdump(base)
+
+            commit_ts = 1_700_000_000
+            env = {
+                "GIT_AUTHOR_NAME": "Test",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_AUTHOR_DATE": f"{commit_ts} +0000",
+                "GIT_COMMITTER_NAME": "Test",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+                "GIT_COMMITTER_DATE": f"{commit_ts} +0000",
+            }
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+            fi_dir = repo / "LeanQbe/T/FastInterp"
+            fi_dir.mkdir(parents=True)
+            op_lean = fi_dir / "Pack64Op.lean"
+            step_lean = fi_dir / "Pack64VMStep.lean"
+            vm_lean = fi_dir / "Pack64VM.lean"
+            op_lean.write_text(_make_pack64_op_src(), encoding="utf-8")
+            step_lean.write_text(_make_lean_src(138), encoding="utf-8")
+            vm_lean.write_text("-- split soundness module\n", encoding="utf-8")
+            subprocess.run(
+                [
+                    "git",
+                    "add",
+                    "LeanQbe/T/FastInterp/Pack64Op.lean",
+                    "LeanQbe/T/FastInterp/Pack64VMStep.lean",
+                    "LeanQbe/T/FastInterp/Pack64VM.lean",
+                ],
+                cwd=repo,
+                check=True,
+            )
+            subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, env=env, check=True)
+
+            checkout_ts = commit_ts + 50_000
+            for src in (op_lean, step_lean, vm_lean):
+                os.utime(src, (checkout_ts, checkout_ts))
+
+            ir_dir = repo / ".lake/build/ir/LeanQbe/T/FastInterp"
+            ir_dir.mkdir(parents=True)
+            step_obj = ir_dir / "Pack64VMStep.c.o.export"
+            step_c = ir_dir / "Pack64VMStep.c"
+            vm_obj = ir_dir / "Pack64VM.c.o.export"
+            vm_c = ir_dir / "Pack64VM.c"
+            for art in (step_obj, vm_obj):
+                art.write_bytes(b"")
+                os.utime(art, (commit_ts + 100, commit_ts + 100))
+            for art_c in (step_c, vm_c):
+                art_c.write_text("// dummy\n", encoding="utf-8")
+                os.utime(art_c, (commit_ts + 100, commit_ts + 100))
+
+            base_args = [
+                "--root",
+                str(repo),
+                "--no-warm-fallback",
+                "--objdump",
+                str(fake_objdump),
+            ]
+            rc, out, err = self._run_captured([*base_args, "--require-built", "--require-fresh"])
+            self.assertEqual(rc, 0, err)
+            self.assertIn("object OK", out)
+
+            # Dirty edit to `Pack64Op.lean` makes `Pack64VMStep.{c,c.o}` (and `Pack64VM`) stale.
+            op_lean.write_text(_make_pack64_op_src() + "-- dirty edit\n", encoding="utf-8")
+            os.utime(op_lean, (commit_ts + 500, commit_ts + 500))
+
+            rc, out, err = self._run_captured(base_args)
+            self.assertEqual(rc, 0, err)
+            self.assertIn("[STALE]", out)
+            self.assertNotIn("object OK", out)
+
+            for flag in ("--require-fresh", "--require-built"):
+                rc, _, err = self._run_captured([*base_args, flag])
+                self.assertEqual(rc, 1)
+                self.assertIn("[STALE]", err)
+                self.assertIn("Pack64Op.lean", err)
+                self.assertIn("Pack64VMStep.c.o.export", err)
+
+            # `--c-file ... --compile-c --require-fresh` also catches stale vs `Pack64Op.lean`.
+            with mock.patch.object(
+                cpvm, "compile_pack64_c_to_obj", lambda _c, out_o, _r: out_o.write_bytes(b"")
+            ):
+                rc, _, err = self._run_captured(
+                    [
+                        *base_args,
+                        "--c-file",
+                        str(step_c),
+                        "--compile-c",
+                        "--require-fresh",
+                    ]
+                )
+            self.assertEqual(rc, 1)
+            self.assertIn("Pack64VMStep.c[explicit:Pack64Op.lean:", err)
+
+            # Clean commit touching only `Pack64Op.lean` at `commit_ts + 2_000` still flags stale.
+            env2 = dict(env)
+            env2["GIT_AUTHOR_DATE"] = f"{commit_ts + 2_000} +0000"
+            env2["GIT_COMMITTER_DATE"] = f"{commit_ts + 2_000} +0000"
+            subprocess.run(
+                ["git", "add", "LeanQbe/T/FastInterp/Pack64Op.lean"], cwd=repo, check=True
+            )
+            subprocess.run(["git", "commit", "-q", "-m", "op-update"], cwd=repo, env=env2, check=True)
+            for src in (op_lean, step_lean, vm_lean):
+                os.utime(src, (checkout_ts, checkout_ts))
+
+            rc, _, err = self._run_captured([*base_args, "--require-fresh"])
+            self.assertEqual(rc, 1)
+            self.assertIn("Pack64Op.lean", err)
+
+            for art in (step_obj, step_c, vm_obj, vm_c):
+                os.utime(art, (commit_ts + 2_100, commit_ts + 2_100))
+            rc, out, err = self._run_captured([*base_args, "--require-built", "--require-fresh"])
+            self.assertEqual(rc, 0, err)
+            self.assertIn("object OK", out)
 
     def test_live_repo_if_present(self) -> None:
         root = Path(__file__).resolve().parent.parent

@@ -17,6 +17,12 @@ import re
 import sys
 from pathlib import Path
 
+SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from _common import strip_lean_comments_and_strings  # noqa: E402
+
 
 CLAIMS_MAX_LINES = 400
 
@@ -210,79 +216,6 @@ ISA_PARITY_ALLOWLIST: dict[str, dict[str, dict[str, str]]] = {
         },
     },
 }
-
-
-def strip_lean_comments_and_strings(src: str) -> str:
-    """Strip Lean line/block comments and string literals, preserving newlines."""
-    out: list[str] = []
-    n = len(src)
-    i = 0
-    block_depth = 0
-    in_line_comment = False
-    in_string = False
-
-    while i < n:
-        ch = src[i]
-        nxt = src[i + 1] if i + 1 < n else ""
-
-        if in_line_comment:
-            if ch == "\n":
-                in_line_comment = False
-                out.append("\n")
-            else:
-                out.append(" ")
-            i += 1
-            continue
-
-        if block_depth > 0:
-            if ch == "/" and nxt == "-":
-                block_depth += 1
-                out.append("  ")
-                i += 2
-                continue
-            if ch == "-" and nxt == "/":
-                block_depth -= 1
-                out.append("  ")
-                i += 2
-                continue
-            out.append("\n" if ch == "\n" else " ")
-            i += 1
-            continue
-
-        if in_string:
-            if ch == "\\" and i + 1 < n:
-                out.append("\n" if nxt == "\n" else "  ")
-                i += 2
-                continue
-            if ch == '"':
-                in_string = False
-                out.append(" ")
-                i += 1
-                continue
-            out.append("\n" if ch == "\n" else " ")
-            i += 1
-            continue
-
-        if ch == "-" and nxt == "-":
-            in_line_comment = True
-            out.append("  ")
-            i += 2
-            continue
-        if ch == "/" and nxt == "-":
-            block_depth = 1
-            out.append("  ")
-            i += 2
-            continue
-        if ch == '"':
-            in_string = True
-            out.append(" ")
-            i += 1
-            continue
-
-        out.append(ch)
-        i += 1
-
-    return "".join(out)
 
 
 def expand_braces(pattern: str) -> list[str]:

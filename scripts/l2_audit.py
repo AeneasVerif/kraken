@@ -31,7 +31,6 @@ from typing import Iterator
 SCRIPTS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS_DIR))
 
-import _common  # noqa: E402
 from _common import (  # noqa: E402
     ensure_worktree,
     format_audit_manifest,
@@ -41,6 +40,7 @@ from _common import (  # noqa: E402
     resolve_script,
     run_git,
     systemd_scope_available,
+    wrap_build_cmd,
 )
 from lean_imports import (  # noqa: E402
     ARM_PFX,
@@ -97,23 +97,6 @@ CORE_TRIGGER_RE = re.compile(
     r"|LeanQbe/T/Logic/.*\.lean"
     r"|LeanQbe/T/(?:Amd64|Arm64)/Targ(?:Lemmas)?\.lean)$"
 )
-
-
-def wrap_build_cmd(
-    cmd: list[str],
-    *,
-    timeout_sec: int = 600,
-    memory_max: str = "12G",
-    use_systemd: bool | None = None,
-) -> list[str]:
-    """Wrap command in `timeout` + `systemd-run --user --scope` + Lake env."""
-    scoped = systemd_scope_available() if use_systemd is None else use_systemd
-    return _common.wrap_build_cmd(
-        cmd,
-        timeout_sec=timeout_sec,
-        memory_max=memory_max,
-        use_systemd=scoped,
-    )
 
 
 def run_merge_tree(repo: Path, base_sha: str, target_sha: str) -> dict[str, object]:

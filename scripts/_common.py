@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
@@ -206,6 +207,241 @@ def git_dirty_paths(repo: Path) -> set[str]:
     if res.returncode != 0:
         return set()
     return {ln[3:].split(" -> ")[-1].strip() for ln in res.stdout.splitlines() if len(ln) > 3}
+
+
+@dataclass(frozen=True)
+class GitFreshnessIndex:
+    """Git dirty-status and commit timestamp (`%ct`) index for artifact freshness."""
+
+    is_git_repo: bool
+    repo_root: Path | None
+    dirty_paths: frozenset[str]
+    commit_times: dict[str, int]
+    root_rel_prefix: str = ""
+
+
+def _git_dirty_paths_nul(repo_root: Path, pathspecs: Sequence[str] | None = None) -> frozenset[str]:
+    cmd = [
+        "git",
+        "-C",
+        str(repo_root),
+        "-c",
+        "core.quotepath=false",
+        "status",
+        "--porcelain=v1",
+        "-z",
+        "-uall",
+    ]
+    if pathspecs is not None:
+        cmd.extend(["--", *pathspecs])
+    st_res = subprocess.run(cmd, capture_output=True, check=False)
+    if st_res.returncode != 0:
+        return frozenset()
+    dirty: set[str] = set()
+    tokens = st_res.stdout.split(b"\0")
+    idx = 0
+    while idx < len(tokens):
+        tok = tokens[idx]
+        idx += 1
+        if len(tok) < 4:
+            continue
+        code = tok[:2].decode("utf-8", errors="replace")
+        dirty.add(tok[3:].decode("utf-8", errors="replace"))
+        if (code[0] in ("R", "C") or code[1] in ("R", "C")) and idx < len(tokens):
+            if tokens[idx]:
+                dirty.add(tokens[idx].decode("utf-8", errors="replace"))
+            idx += 1
+    return frozenset(dirty)
+
+
+def _run_git_log_first_ok(repo_root: Path, tail_args: Sequence[str]) -> str | None:
+    for extra in (("--first-parent", "--diff-merges=first-parent"), ()):
+        proc = subprocess.run(
+            ["git", "-C", str(repo_root), "-c", "core.quotepath=false", "log", *extra, *tail_args],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode == 0:
+            return proc.stdout
+    return None
+
+
+def load_git_freshness_index(
+    root: Path, src_paths: Iterable[Path] | None = None
+) -> GitFreshnessIndex:
+    """Collect dirty flags and last-commit `%ct` timestamps for tracked Lean sources.
+
+    When `src_paths` is `None`, loads all `.lean` files in one bulk `git log` pass;
+    when provided, queries only those paths (skipping dirty files).
+    """
+    rev = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--is-inside-work-tree", "--show-toplevel"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    rev_lines = rev.stdout.splitlines() if rev.returncode == 0 else []
+    if len(rev_lines) < 2 or rev_lines[0].strip() != "true" or not rev_lines[1].strip():
+        return GitFreshnessIndex(False, None, frozenset(), {})
+    repo_root = Path(rev_lines[1].strip()).resolve()
+    try:
+        prefix = root.resolve().relative_to(repo_root).as_posix()
+        root_rel_prefix = "" if prefix == "." else prefix
+    except ValueError:
+        root_rel_prefix = ""
+
+    rels: list[str] | None = None
+    if src_paths is not None:
+        rels = []
+        seen: set[str] = set()
+        for sp in src_paths:
+            try:
+                rel = sp.resolve().relative_to(repo_root).as_posix()
+            except ValueError:
+                continue
+            if rel not in seen:
+                seen.add(rel)
+                rels.append(rel)
+        if not rels:
+            return GitFreshnessIndex(True, repo_root, frozenset(), {}, root_rel_prefix)
+
+    dirty = _git_dirty_paths_nul(repo_root, rels)
+    commit_times: dict[str, int] = {}
+    if rels is None:
+        log_out = _run_git_log_first_ok(
+            repo_root, ("--format=CT:%ct", "--name-only", "--", "*.lean")
+        )
+        if log_out:
+            cur_ct = 0
+            for raw_ln in log_out.splitlines():
+                if raw_ln.startswith("CT:"):
+                    ts_str = raw_ln[3:].strip()
+                    cur_ct = int(ts_str) if ts_str.isdigit() else 0
+                elif raw_ln and raw_ln not in commit_times:
+                    commit_times[raw_ln] = cur_ct
+    else:
+        for rel in rels:
+            if rel in dirty:
+                continue
+            log_out = _run_git_log_first_ok(repo_root, ("-s", "-1", "--format=%ct", "--", rel))
+            if log_out is not None:
+                ts_str = log_out.strip()
+                if ts_str.isdigit():
+                    commit_times[rel] = int(ts_str)
+
+    return GitFreshnessIndex(True, repo_root, dirty, commit_times, root_rel_prefix)
+
+
+def artifact_mtime(
+    art_path: Path,
+    *,
+    stem_trace: bool = False,
+    sidecars: Iterable[str] = (".trace", ".hash"),
+) -> float:
+    """Return effective build timestamp, honoring Lake `.trace` / `.hash` sidecar times."""
+    art_mtime = art_path.stat().st_mtime
+    cands = [art_path.with_name(art_path.name + sfx) for sfx in sidecars]
+    if stem_trace:
+        cands.append(art_path.with_suffix(".trace"))
+    for sidecar in cands:
+        if sidecar.is_file():
+            try:
+                art_mtime = max(art_mtime, sidecar.stat().st_mtime)
+            except OSError:
+                pass
+    return art_mtime
+
+
+def source_freshness_mtime(
+    src_path: Path,
+    git_idx: GitFreshnessIndex,
+    *,
+    repo_rel: str | None = None,
+) -> tuple[bool, float | None]:
+    """Return `(source_exists, reference_mtime)` using git `%ct` for clean tracked files."""
+    if not src_path.is_file():
+        return (False, None)
+    if git_idx.is_git_repo and git_idx.repo_root is not None:
+        rel = repo_rel
+        if rel is None:
+            try:
+                rel = src_path.resolve().relative_to(git_idx.repo_root).as_posix()
+            except ValueError:
+                rel = None
+        if (
+            rel is not None
+            and rel not in git_idx.dirty_paths
+            and rel in git_idx.commit_times
+        ):
+            return (True, float(git_idx.commit_times[rel]))
+    try:
+        return (True, src_path.stat().st_mtime)
+    except OSError:
+        return (False, None)
+
+
+def strip_lean_comments_and_strings(src: str) -> str:
+    """Replace Lean comments (`-- ...`, nested `/- ... -/`) and string literals with spaces.
+
+    Preserves all newline characters and exact character offsets so line numbers remain
+    1-to-1 with the original source text.
+    """
+    n = len(src)
+    out: list[str] = []
+    i = 0
+    block_depth = 0
+    while i < n:
+        ch = src[i]
+        nxt = src[i + 1] if i + 1 < n else ""
+        if block_depth > 0:
+            if ch == "/" and nxt == "-":
+                block_depth += 1
+                out.append("  ")
+                i += 2
+            elif ch == "-" and nxt == "/":
+                block_depth -= 1
+                out.append("  ")
+                i += 2
+            elif ch == "\n":
+                out.append("\n")
+                i += 1
+            else:
+                out.append(" ")
+                i += 1
+            continue
+        if ch == "/" and nxt == "-":
+            block_depth = 1
+            out.append("  ")
+            i += 2
+            continue
+        if ch == "-" and nxt == "-":
+            out.append("  ")
+            i += 2
+            while i < n and src[i] != "\n":
+                out.append(" ")
+                i += 1
+            continue
+        if ch == '"':
+            out.append(" ")
+            i += 1
+            while i < n:
+                c = src[i]
+                if c == "\\" and i + 1 < n:
+                    out.append(" ")
+                    out.append("\n" if src[i + 1] == "\n" else " ")
+                    i += 2
+                    continue
+                if c == '"':
+                    out.append(" ")
+                    i += 1
+                    break
+                out.append("\n" if c == "\n" else " ")
+                i += 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
 
 
 def ensure_worktree(

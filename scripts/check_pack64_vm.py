@@ -6,7 +6,8 @@ Checks two levels:
    - Flat 256-constructor `PackOp` single-match dispatch in `stepPacked` / `stepPackedOp`
      (no obsolete `stepPackSecondary` two-tier dispatch), unique `.op<N>` arms in `0..255`,
      at most one `_` wildcard, `<= 6` runtime C arguments on `stepPacked`, and zero
-     `@[extern]` / `unsafe` on `PackOp.ofByte` / `packOpOfByte` / `stepPacked*`.
+     `@[extern]` / `@[implemented_by]` / `unsafe` on `PackOp.ofByte` / `packOpOfByte` /
+     `stepPacked*`.
 2. Built C object(s) (`.lake/build/ir/LeanQbe/T/FastInterp/Pack64VMStep.c.o.export` / `.c.o`
    and `Pack64VM.c.o.export` / `.c.o`, or `--obj`, `--compile-c`, or linked `--elf`):
    - `stepPacked` / `stepPacked___redArg` and `runPackedLoop` / `runPackedLoop___redArg`
@@ -35,7 +36,19 @@ import sys
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable, Sequence
+from typing import Sequence
+
+SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from _common import (  # noqa: E402
+    artifact_mtime,
+    find_lean_toolchain_dir,
+    load_git_freshness_index,
+    source_freshness_mtime,
+    strip_lean_comments_and_strings,
+)
 
 
 DEFAULT_WARM_IR_DIR = (
@@ -144,14 +157,6 @@ class ObjCheckResult:
 
 
 @dataclass(frozen=True)
-class _GitFreshnessIndex:
-    is_git_repo: bool
-    repo_root: Path | None
-    dirty_paths: frozenset[str]
-    commit_times: dict[str, int]
-
-
-@dataclass(frozen=True)
 class ArtifactFreshness:
     artifact: Path
     source: Path
@@ -160,61 +165,6 @@ class ArtifactFreshness:
     artifact_mtime: float
     source_mtime: float | None
     reason: str = ""
-
-
-def strip_lean_comments_keep_layout(text: str) -> str:
-    """Replace Lean `--` and nested `/- ... -/` comments with spaces, keeping layout."""
-    out: list[str] = []
-    n = len(text)
-    i = 0
-    block_depth = 0
-    in_str = False
-    while i < n:
-        ch = text[i]
-        nxt = text[i + 1] if i + 1 < n else ""
-        if block_depth > 0:
-            if ch == "/" and nxt == "-":
-                block_depth += 1
-                out.extend((" ", " "))
-                i += 2
-            elif ch == "-" and nxt == "/":
-                block_depth -= 1
-                out.extend((" ", " "))
-                i += 2
-            elif ch == "\n":
-                out.append("\n")
-                i += 1
-            else:
-                out.append(" ")
-                i += 1
-            continue
-        if in_str:
-            out.append(ch)
-            if ch == "\\" and i + 1 < n:
-                out.append(nxt)
-                i += 2
-            elif ch == '"':
-                in_str = False
-                i += 1
-            else:
-                i += 1
-            continue
-        if ch == '"':
-            in_str = True
-            out.append(ch)
-            i += 1
-        elif ch == "/" and nxt == "-":
-            block_depth = 1
-            out.extend((" ", " "))
-            i += 2
-        elif ch == "-" and nxt == "-":
-            while i < n and text[i] != "\n":
-                out.append(" ")
-                i += 1
-        else:
-            out.append(ch)
-            i += 1
-    return "".join(out)
 
 
 def _extract_decl_lines(clean_lines: list[str], name: str) -> list[str]:
@@ -230,8 +180,11 @@ def _extract_decl_lines(clean_lines: list[str], name: str) -> list[str]:
             break
     if start is None:
         return []
+    def_idx = start
+    while start > 0 and clean_lines[start - 1].lstrip().startswith("@["):
+        start -= 1
     end = len(clean_lines)
-    for idx in range(start + 1, len(clean_lines)):
+    for idx in range(def_idx + 1, len(clean_lines)):
         line = clean_lines[idx]
         if stop_pat.match(line):
             end = idx
@@ -341,17 +294,47 @@ def _count_runtime_args(decl_lines: list[str]) -> int:
     return runtime_count
 
 
+_EXTERN_ATTR_RE = re.compile(r"@\[[^\]]*\bextern\b")
+_IMPLEMENTED_BY_ATTR_RE = re.compile(r"@\[[^\]]*\bimplemented_by\b")
+_IMPLEMENTED_BY_WORD_RE = re.compile(r"\bimplemented_by\b")
+
+
+def _scan_forbidden_lean_constructs(
+    text: str,
+    label: str,
+    *,
+    line_start_unsafe: bool = False,
+) -> list[tuple[str, str]]:
+    """Return `(kind, formatted_error)` for `@[extern]`, `@[implemented_by]`, `unsafe`."""
+    errs: list[tuple[str, str]] = []
+    if _EXTERN_ATTR_RE.search(text):
+        errs.append(("extern", f"{label}: forbidden `@[extern]`"))
+    if _IMPLEMENTED_BY_ATTR_RE.search(text):
+        errs.append(("implemented_by", f"{label}: forbidden `@[implemented_by]`"))
+    elif _IMPLEMENTED_BY_WORD_RE.search(text):
+        errs.append(("implemented_by", f"{label}: forbidden `implemented_by`"))
+    unsafe_pat = (
+        r"(?m)^\s*(?:@\[[^\]]*\]\s*)*(?:(?:public|private|protected)\s+)*unsafe\b"
+        if line_start_unsafe
+        else r"\bunsafe\b"
+    )
+    if re.search(unsafe_pat, text):
+        errs.append(("unsafe", f"{label}: forbidden `unsafe`"))
+    return errs
+
+
 def analyze_pack64_op_source(
     text: str,
     source_name: str = "Pack64Op.lean",
 ) -> list[str]:
     """Validate pure-Lean 256-ctor `PackOp` + `@[expose, noinline] PackOp.ofByte` module."""
-    clean = strip_lean_comments_keep_layout(text)
-    errors: list[str] = []
-    if re.search(r"@\[[^\]]*\bextern\b", clean):
-        errors.append(f"{source_name}: forbidden `@[extern]` attribute in pure-Lean Pack64Op")
-    if re.search(r"(?m)^\s*(?:public\s+|private\s+)?unsafe\b", clean):
-        errors.append(f"{source_name}: forbidden `unsafe` declaration in pure-Lean Pack64Op")
+    clean = strip_lean_comments_and_strings(text)
+    errors = [
+        msg
+        for _, msg in _scan_forbidden_lean_constructs(
+            clean, f"{source_name} (pure-Lean Pack64Op)", line_start_unsafe=True
+        )
+    ]
     ctors = set(int(m) for m in re.findall(r"\bop([0-9]+)\b", clean))
     missing = [i for i in range(256) if i not in ctors]
     if missing:
@@ -374,7 +357,7 @@ def analyze_pack64_source(
 ) -> SourceCheckResult:
     """Validate flat 256-way `PackOp` single-match dispatch and `<= 6` runtime args."""
     del max_primary_arms  # Retained in signature for CLI/caller compatibility.
-    clean = strip_lean_comments_keep_layout(text)
+    clean = strip_lean_comments_and_strings(text)
     lines = clean.splitlines()
     errors: list[str] = []
 
@@ -395,14 +378,16 @@ def analyze_pack64_source(
             f"{source_name}: obsolete `stepPackSecondary` found; flat single-switch PackOp dispatch required"
         )
 
-    # Check zero @[extern] / unsafe on decode or stepPacked*
+    # Check zero @[extern] / @[implemented_by] / unsafe on decode, stepPacked*, or helpers
+    seen_kinds: set[str] = set()
     for decl_name in ("packOpOfByte", "PackOp.ofByte", "stepPackedOp", "stepPacked"):
-        dlines = _extract_decl_lines(lines, decl_name)
-        dtext = "\n".join(dlines)
-        if re.search(r"@\[[^\]]*\bextern\b", dtext):
-            errors.append(f"{source_name}: forbidden `@[extern]` on `{decl_name}`")
-        if re.search(r"\bunsafe\b", dtext):
-            errors.append(f"{source_name}: forbidden `unsafe` on `{decl_name}`")
+        dtext = "\n".join(_extract_decl_lines(lines, decl_name))
+        for kind, msg in _scan_forbidden_lean_constructs(dtext, f"{source_name} (`{decl_name}`)"):
+            seen_kinds.add(kind)
+            errors.append(msg)
+    for kind, msg in _scan_forbidden_lean_constructs(clean, source_name, line_start_unsafe=True):
+        if kind not in seen_kinds:
+            errors.append(msg)
 
     flat_ops, wildcards = _extract_packop_match_arms(step_lines)
     if not flat_ops:
@@ -803,25 +788,12 @@ def resolve_warm_ir_dir(warm_dir: Path | None = None) -> Path | None:
     return None
 
 
-def _artifact_mtime(art_path: Path) -> float:
-    """Return effective build timestamp, honoring Lake `.trace` / `.hash` restore times."""
-    art_mtime = art_path.stat().st_mtime
-    for suffix in (".trace", ".hash"):
-        sidecar = art_path.with_name(art_path.name + suffix)
-        if sidecar.is_file():
-            try:
-                art_mtime = max(art_mtime, sidecar.stat().st_mtime)
-            except OSError:
-                pass
-    return art_mtime
-
-
 def _pick_newer_artifact(
     local_cand: Path | None, warm_cand: Path | None
 ) -> tuple[Path, str] | None:
     if local_cand is not None and warm_cand is not None:
         try:
-            if _artifact_mtime(warm_cand) > _artifact_mtime(local_cand):
+            if artifact_mtime(warm_cand) > artifact_mtime(local_cand):
                 return (warm_cand, "warm")
         except OSError:
             pass
@@ -918,126 +890,22 @@ def select_default_c_files_with_origin(
     return selected
 
 
-def _load_git_freshness_index(root: Path, src_paths: Iterable[Path]) -> _GitFreshnessIndex:
-    """Collect dirty flags and `git log -1 %ct` timestamps for tracked Pack64VM sources."""
-    inside = subprocess.run(
-        ["git", "-C", str(root), "rev-parse", "--is-inside-work-tree"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if inside.returncode != 0 or inside.stdout.strip() != "true":
-        return _GitFreshnessIndex(False, None, frozenset(), {})
-    top = subprocess.run(
-        ["git", "-C", str(root), "rev-parse", "--show-toplevel"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if top.returncode != 0 or not top.stdout.strip():
-        return _GitFreshnessIndex(False, None, frozenset(), {})
-    repo_root = Path(top.stdout.strip()).resolve()
-
-    rels: list[str] = []
-    seen: set[str] = set()
-    for sp in src_paths:
-        try:
-            rel = sp.resolve().relative_to(repo_root).as_posix()
-        except ValueError:
-            continue
-        if rel not in seen:
-            seen.add(rel)
-            rels.append(rel)
-    if not rels:
-        return _GitFreshnessIndex(True, repo_root, frozenset(), {})
-
-    dirty: set[str] = set()
-    st_res = subprocess.run(
-        [
-            "git",
-            "-C",
-            str(repo_root),
-            "-c",
-            "core.quotepath=false",
-            "status",
-            "--porcelain=v1",
-            "-z",
-            "-uall",
-            "--",
-            *rels,
-        ],
-        capture_output=True,
-        check=False,
-    )
-    if st_res.returncode == 0:
-        tokens = st_res.stdout.split(b"\0")
-        idx = 0
-        while idx < len(tokens):
-            tok = tokens[idx]
-            idx += 1
-            if len(tok) < 4:
-                continue
-            code = tok[:2].decode("utf-8", errors="replace")
-            rel_s = tok[3:].decode("utf-8", errors="replace")
-            dirty.add(rel_s)
-            if (code[0] in ("R", "C") or code[1] in ("R", "C")) and idx < len(tokens):
-                if tokens[idx]:
-                    dirty.add(tokens[idx].decode("utf-8", errors="replace"))
-                idx += 1
-
-    commit_times: dict[str, int] = {}
-    for rel in rels:
-        if rel in dirty:
-            continue
-        for cmd in (
-            [
-                "git",
-                "-C",
-                str(repo_root),
-                "-c",
-                "core.quotepath=false",
-                "log",
-                "--first-parent",
-                "--diff-merges=first-parent",
-                "-s",
-                "-1",
-                "--format=%ct",
-                "--",
-                rel,
-            ],
-            [
-                "git",
-                "-C",
-                str(repo_root),
-                "-c",
-                "core.quotepath=false",
-                "log",
-                "-s",
-                "-1",
-                "--format=%ct",
-                "--",
-                rel,
-            ],
-        ):
-            proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-            if proc.returncode == 0:
-                ts_str = proc.stdout.strip()
-                if ts_str.isdigit():
-                    commit_times[rel] = int(ts_str)
-                break
-
-    return _GitFreshnessIndex(True, repo_root, frozenset(dirty), commit_times)
-
-
-def _expected_source_for_artifact(
+def _expected_sources_for_artifact(
     art_path: Path, root: Path, lean_src: Path, explicit_src: str | None = None
-) -> Path:
+) -> list[Path]:
+    """Return `[primary_source, *upstream_deps]` governing `art_path` freshness."""
     name = art_path.name
     if "Pack64VMStep" in name:
         if explicit_src:
-            return lean_src
-        step_src = root / "LeanQbe/T/FastInterp/Pack64VMStep.lean"
-        return step_src if step_src.is_file() else lean_src
+            primary = lean_src
+        else:
+            step_src = root / "LeanQbe/T/FastInterp/Pack64VMStep.lean"
+            primary = step_src if step_src.is_file() else lean_src
+        deps = [primary]
+        op_src = primary.parent / "Pack64Op.lean"
+        if op_src.is_file() and op_src != primary:
+            deps.append(op_src)
+        return deps
     if (
         name.startswith("Pack64VM.")
         or name.startswith("Pack64VM_")
@@ -1045,30 +913,24 @@ def _expected_source_for_artifact(
         or art_path.stem == "Pack64VM"
     ):
         vm_src = root / "LeanQbe/T/FastInterp/Pack64VM.lean"
-        return vm_src if vm_src.is_file() else lean_src
-    return lean_src
+        primary = vm_src if vm_src.is_file() else lean_src
+        deps = [primary]
+        for dep_name in ("Pack64VMStep.lean", "Pack64Op.lean"):
+            dep = primary.parent / dep_name
+            if dep.is_file() and dep not in deps:
+                deps.append(dep)
+        return deps
+    deps = [lean_src]
+    op_src = lean_src.parent / "Pack64Op.lean"
+    if op_src.is_file() and op_src != lean_src:
+        deps.append(op_src)
+    return deps
 
 
-def _source_freshness_mtime(
-    src_path: Path, git_idx: _GitFreshnessIndex
-) -> tuple[bool, float | None]:
-    if not src_path.is_file():
-        return (False, None)
-    if git_idx.is_git_repo and git_idx.repo_root is not None:
-        try:
-            rel = src_path.resolve().relative_to(git_idx.repo_root).as_posix()
-        except ValueError:
-            rel = None
-        if (
-            rel is not None
-            and rel not in git_idx.dirty_paths
-            and rel in git_idx.commit_times
-        ):
-            return (True, float(git_idx.commit_times[rel]))
-    try:
-        return (True, src_path.stat().st_mtime)
-    except OSError:
-        return (False, None)
+def _expected_source_for_artifact(
+    art_path: Path, root: Path, lean_src: Path, explicit_src: str | None = None
+) -> Path:
+    return _expected_sources_for_artifact(art_path, root, lean_src, explicit_src)[0]
 
 
 def check_artifacts_freshness(
@@ -1077,53 +939,58 @@ def check_artifacts_freshness(
     lean_src: Path,
     explicit_src: str | None = None,
 ) -> list[ArtifactFreshness]:
-    """Compare each `.c.o*` / `.c` artifact timestamp against its `.lean` source timestamp."""
+    """Compare each `.c.o*` / `.c` artifact timestamp against its `.lean` source(s)."""
     if not artifacts:
         return []
-    sources = [
-        _expected_source_for_artifact(art, root, lean_src, explicit_src)
+    dep_lists = [
+        _expected_sources_for_artifact(art, root, lean_src, explicit_src)
         for art, _ in artifacts
     ]
-    git_idx = _load_git_freshness_index(root, sources)
+    all_deps = [dep for deps in dep_lists for dep in deps]
+    git_idx = load_git_freshness_index(root, all_deps)
     results: list[ArtifactFreshness] = []
-    for (art, origin), src in zip(artifacts, sources):
-        art_mtime = _artifact_mtime(art)
-        src_exists, src_mtime = _source_freshness_mtime(src, git_idx)
+    for (art, origin), deps in zip(artifacts, dep_lists):
+        art_mtime = artifact_mtime(art)
+        primary = deps[0]
+        src_exists, src_mtime = source_freshness_mtime(primary, git_idx)
         if not src_exists:
             results.append(
-                ArtifactFreshness(art, src, origin, True, art_mtime, None, "missing-source")
+                ArtifactFreshness(art, primary, origin, True, art_mtime, None, "missing-source")
             )
-        elif src_mtime is not None and art_mtime < src_mtime:
+            continue
+        gov_src, gov_mtime = primary, src_mtime
+        for dep in deps[1:]:
+            dep_exists, dep_mtime = source_freshness_mtime(dep, git_idx)
+            if dep_exists and dep_mtime is not None:
+                if gov_mtime is None or dep_mtime > gov_mtime:
+                    gov_src, gov_mtime = dep, dep_mtime
+        if gov_mtime is not None and art_mtime < gov_mtime:
+            prefix = "" if gov_src == primary else f"{gov_src.name}:"
             results.append(
                 ArtifactFreshness(
                     art,
-                    src,
+                    gov_src,
                     origin,
                     True,
                     art_mtime,
-                    src_mtime,
-                    f"art={int(art_mtime)}<src={int(src_mtime)}",
+                    gov_mtime,
+                    f"{prefix}art={int(art_mtime)}<src={int(gov_mtime)}",
                 )
             )
         else:
             results.append(
-                ArtifactFreshness(art, src, origin, False, art_mtime, src_mtime, "")
+                ArtifactFreshness(art, gov_src, origin, False, art_mtime, gov_mtime, "")
             )
     return results
 
 
 def compile_pack64_c_to_obj(c_path: Path, out_obj: Path, root: Path) -> None:
     """Compile unmodified `Pack64VMStep.c` / `Pack64VM.c` using toolchain clang (`-O3`)."""
-    scripts_dir = str(Path(__file__).resolve().parent)
-    if scripts_dir not in sys.path:
-        sys.path.insert(0, scripts_dir)
-    import _common  # noqa: E402
-
     src_path = c_path
     extra_flags: list[str] = ["-O3", "-DNDEBUG"]
 
     try:
-        tc: Path | None = _common.find_lean_toolchain_dir(root)
+        tc: Path | None = find_lean_toolchain_dir(root)
     except RuntimeError:
         tc = None
     inc_dir = tc / "include" if tc else None
