@@ -306,7 +306,8 @@ private theorem fusedJump_tail_safe (v1 : UInt64) :
           have hns : s' = ⟨pc + 1, Frame.set hi 2 10 (slot_lt5_ok hhi (by decide)) hhiU,
               mem, [], 1⟩ := by
             rw [stepSafe_of_instr_eq _ hu hins'] at hs'
-            simp [VM.stepSafeAux] at hs'; exact hs'.symm
+            dsimp only [VM.stepSafeAux, VM.LoopOut.toStepOut] at hs'
+            cases hs'; rfl
           exact hns ▸ hm
         · have hu : (fusedJumpProg v1).code.uget pc hpc = .jmp 4 := by
             simp [Array.uget, hn, fusedJumpProg]
@@ -321,7 +322,8 @@ private theorem fusedJump_tail_safe (v1 : UInt64) :
           refine ⟨m + 1, .succ ⟨hpc, hmem, hhiU, hins⟩ fun s' hs' => ?_⟩
           have hns : s' = ⟨4, hi, mem, [], 1⟩ := by
             rw [stepSafe_of_instr_eq _ hu hins'] at hs'
-            simp [VM.stepSafeAux] at hs'; exact hs'.symm
+            dsimp only [VM.stepSafeAux, VM.LoopOut.toStepOut] at hs'
+            cases hs'; simp
           exact hns ▸ hm
         · have hu : (fusedJumpProg v1).code.uget pc hpc = .movI 2 20 := by
             simp [Array.uget, hn, fusedJumpProg]
@@ -337,7 +339,8 @@ private theorem fusedJump_tail_safe (v1 : UInt64) :
           have hns : s' = ⟨pc + 1, Frame.set hi 2 20 (slot_lt5_ok hhi (by decide)) hhiU,
               mem, [], 1⟩ := by
             rw [stepSafe_of_instr_eq _ hu hins'] at hs'
-            simp [VM.stepSafeAux] at hs'; exact hs'.symm
+            dsimp only [VM.stepSafeAux, VM.LoopOut.toStepOut] at hs'
+            cases hs'; rfl
           exact hns ▸ hm
         · have hu : (fusedJumpProg v1).code.uget pc hpc = .movI 3 v1 := by
             simp [Array.uget, hn, fusedJumpProg]
@@ -353,7 +356,8 @@ private theorem fusedJump_tail_safe (v1 : UInt64) :
           have hns : s' = ⟨pc + 1, Frame.set hi 3 v1 (slot_lt5_ok hhi (by decide)) hhiU,
               mem, [], 1⟩ := by
             rw [stepSafe_of_instr_eq _ hu hins'] at hs'
-            simp [VM.stepSafeAux] at hs'; exact hs'.symm
+            dsimp only [VM.stepSafeAux, VM.LoopOut.toStepOut] at hs'
+            cases hs'; rfl
           exact hns ▸ hm
         · have hu : (fusedJumpProg v1).code.uget pc hpc = .jsgt8 3 8 := by
             simp [Array.uget, hn, fusedJumpProg]
@@ -369,13 +373,17 @@ private theorem fusedJump_tail_safe (v1 : UInt64) :
             refine ⟨mT + 1, .succ ⟨hpc, hmem, hhiU, hins⟩ fun s' hs' => ?_⟩
             have hns : s' = ⟨8, hi, mem, [], 1⟩ := by
               rw [stepSafe_of_instr_eq _ hu hins'] at hs'
-              simp [VM.stepSafeAux, hcond] at hs'; exact hs'.symm
+              dsimp only [VM.stepSafeAux, VM.LoopOut.toStepOut] at hs'
+              simp only [hcond, ↓reduceIte] at hs'
+              cases hs'; simp
             exact hns ▸ hmT
           · obtain ⟨mF, hmF⟩ := ih (pc + 1) hi mem (by omega) (by omega) (by omega) hhi hmem
             refine ⟨mF + 1, .succ ⟨hpc, hmem, hhiU, hins⟩ fun s' hs' => ?_⟩
             have hns : s' = ⟨pc + 1, hi, mem, [], 1⟩ := by
               rw [stepSafe_of_instr_eq _ hu hins'] at hs'
-              simp [VM.stepSafeAux, hcond] at hs'; exact hs'.symm
+              dsimp only [VM.stepSafeAux, VM.LoopOut.toStepOut] at hs'
+              simp only [hcond, ↓reduceIte] at hs'
+              cases hs'; rfl
             exact hns ▸ hmF
         · have hu : (fusedJumpProg v1).code.uget pc hpc = .movI 4 1 := by
             simp [Array.uget, hn, fusedJumpProg]
@@ -391,7 +399,8 @@ private theorem fusedJump_tail_safe (v1 : UInt64) :
           have hns : s' = ⟨pc + 1, Frame.set hi 4 1 (slot_lt5_ok hhi (by decide)) hhiU,
               mem, [], 1⟩ := by
             rw [stepSafe_of_instr_eq _ hu hins'] at hs'
-            simp [VM.stepSafeAux] at hs'; exact hs'.symm
+            dsimp only [VM.stepSafeAux, VM.LoopOut.toStepOut] at hs'
+            cases hs'; rfl
           exact hns ▸ hm
         · have hu : (fusedJumpProg v1).code.uget pc hpc = .jmp 9 := by
             simp [Array.uget, hn, fusedJumpProg]
@@ -406,7 +415,8 @@ private theorem fusedJump_tail_safe (v1 : UInt64) :
           refine ⟨m + 1, .succ ⟨hpc, hmem, hhiU, hins⟩ fun s' hs' => ?_⟩
           have hns : s' = ⟨9, hi, mem, [], 1⟩ := by
             rw [stepSafe_of_instr_eq _ hu hins'] at hs'
-            simp [VM.stepSafeAux] at hs'; exact hs'.symm
+            dsimp only [VM.stepSafeAux, VM.LoopOut.toStepOut] at hs'
+            cases hs'; simp
           exact hns ▸ hm
         · have hu : (fusedJumpProg v1).code.uget pc hpc = .movI 4 2 := by
             simp [Array.uget, hn, fusedJumpProg]
@@ -422,7 +432,8 @@ private theorem fusedJump_tail_safe (v1 : UInt64) :
           have hns : s' = ⟨pc + 1, Frame.set hi 4 2 (slot_lt5_ok hhi (by decide)) hhiU,
               mem, [], 1⟩ := by
             rw [stepSafe_of_instr_eq _ hu hins'] at hs'
-            simp [VM.stepSafeAux] at hs'; exact hs'.symm
+            dsimp only [VM.stepSafeAux, VM.LoopOut.toStepOut] at hs'
+            cases hs'; rfl
           exact hns ▸ hm
         · have hu : (fusedJumpProg v1).code.uget pc hpc = .addM 0 2 4 0xffffffffffffffff := by
             simp [Array.uget, hn, fusedJumpProg]
@@ -445,7 +456,8 @@ private theorem fusedJump_tail_safe (v1 : UInt64) :
                 Frame.get hi 4 (slot_lt5_ok hhi (by decide)) hhiU &&& 0xffffffffffffffff)
               (slot_lt5_ok hhi (by decide)) hhiU, mem, [], 1⟩ := by
             rw [stepSafe_of_instr_eq _ hu hins'] at hs'
-            simp [VM.stepSafeAux] at hs'; exact hs'.symm
+            dsimp only [VM.stepSafeAux, VM.LoopOut.toStepOut] at hs'
+            cases hs'; rfl
           exact hns ▸ hm
       exact hstep pc.toNat hge (by omega) rfl
 
