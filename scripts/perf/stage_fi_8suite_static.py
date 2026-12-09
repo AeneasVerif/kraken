@@ -93,6 +93,7 @@ PACK64_VM_CLOSURE_MODULES: list[str] = [
     "LeanQbe.T.FastInterp.Core.WordOps",
     "LeanQbe.T.FastInterp.Core.Slot",
     "LeanQbe.T.FastInterp.Pack64StdKernel",
+    "LeanQbe.T.FastInterp.Pack64StdKernelIndExt",
     "LeanQbe.T.FastInterp.Pack64NatGcd",
     "LeanQbe.T.FastInterp.MemKernel",
     "LeanQbe.T.FastInterp.MemKernelLin",
@@ -103,6 +104,8 @@ PACK64_VM_CLOSURE_MODULES: list[str] = [
     "LeanQbe.T.FastInterp.MemBitKernel",
     "LeanQbe.T.FastInterp.NatGcdKernel",
     "LeanQbe.T.FastInterp.IndirectScanKernel",
+    "LeanQbe.T.FastInterp.IndirectScanKernelExt",
+    "LeanQbe.T.FastInterp.IndirectScanKernelPath",
     "LeanQbe.T.FastInterp.SortShiftKernel",
     "LeanQbe.T.FastInterp.Pack64Float64",
 ]

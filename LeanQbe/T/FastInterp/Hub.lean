@@ -41,7 +41,11 @@ public import LeanQbe.T.FastInterp.FuseLiveLemmas
 public import LeanQbe.T.FastInterp.FuseStepLemmas
 public import LeanQbe.T.FastInterp.IndirectScanKernel
 public import LeanQbe.T.FastInterp.IndirectScanKernelBaseLemmas
+public import LeanQbe.T.FastInterp.IndirectScanKernelExt
+public import LeanQbe.T.FastInterp.IndirectScanKernelExtLemmas
 public import LeanQbe.T.FastInterp.IndirectScanKernelLemmas
+public import LeanQbe.T.FastInterp.IndirectScanKernelPath
+public import LeanQbe.T.FastInterp.IndirectScanKernelPathLemmas
 public import LeanQbe.T.FastInterp.Instr
 public import LeanQbe.T.FastInterp.IrPrepass
 public import LeanQbe.T.FastInterp.IrPrepassLemmas
@@ -94,6 +98,7 @@ public import LeanQbe.T.FastInterp.Pack64NatGcd
 public import LeanQbe.T.FastInterp.Pack64NatGcdLemmas
 public import LeanQbe.T.FastInterp.Pack64Op
 public import LeanQbe.T.FastInterp.Pack64StdKernel
+public import LeanQbe.T.FastInterp.Pack64StdKernelIndExt
 public import LeanQbe.T.FastInterp.Pack64StdKernelLemmas
 public import LeanQbe.T.FastInterp.Pack64SuperChain
 public import LeanQbe.T.FastInterp.Pack64SuperChainLemmas
