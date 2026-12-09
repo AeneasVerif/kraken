@@ -128,20 +128,28 @@ private theorem bigMul_hModuleOk : HModuleOk bigMulDelta bigMulLcMod := by
   have heval : ρ0.evalArgsOwn [.var 1, .var 2] =
       some [Word.i64 (boxNat a), Word.i64 (boxNat b)] := rfl
   have hnp : isPrimName "Nat.mul" = true := rfl
-  have hsd : splitDot "Nat.mul" = ["Nat", "mul"] := rfl
   have hodd := boxNat_and_boxNat_odd ha hb
   have hsa : (boxNat a >>> 1).toNat = a := boxNat_rshift1_toNat ha
   have hsb : (boxNat b >>> 1).toNat = b := boxNat_rshift1_toNat hb
   have hfast : natBinFast? "mul" (boxNat a) (boxNat b) = none := by
-    simp only [natBinFast?, hodd, Bool.false_eq_true, ↓reduceIte, hsa, hsb]
+    change (if (((boxNat a &&& boxNat b) &&& 1#64) == 0#64) = true then none
+      else if (boxNat a >>> 1).toNat * (boxNat b >>> 1).toNat < 2 ^ 63 then
+        some (Word.i64 (BitVec.ofNat 64
+          (2 * ((boxNat a >>> 1).toNat * (boxNat b >>> 1).toNat) + 1)))
+      else none) = none
+    rw [hodd, ite_eq_right Bool.false_ne_true, hsa, hsb]
     exact ite_eq_right (by omega)
   change HWp bigMulDelta rt .tobject HJEnv.empty ρ0 Q X bigMulLcMod.d0.body σ
   dsimp only [bigMulLcMod.d0]
   rw [HWp.eq_1, HVal.wp.eq_10, heval]
   dsimp only
   rw [ite_eq_left hnp]
-  simp only [HPrim.wp, hsd, HNatPrimWp, natBinSlowInfo?, Word.toBV64?, Word.i64]
-  rw [hfast, ite_eq_right (by decide)]
+  change (match natBinFast? "mul" (boxNat a) (boxNat b) with
+    | some w => HWp bigMulDelta rt .tobject HJEnv.empty (ρ0.set 3 .tobject w) Q X (.ret (.var 3)) σ
+    | none => HNatArithSlowWp rt 3 (boxNat a) (boxNat b) 64
+      (fun r σ' => HWp bigMulDelta rt .tobject HJEnv.empty
+        (ρ0.set 3 .tobject r) Q X (.ret (.var 3)) σ') σ)
+  rw [hfast]
   refine ⟨a, b, by simp [natRep, ha, boxNat], Or.inr (by simp [natRep, hb, boxNat]), hok, ?_⟩
   intro res st' scrLimbs' objs' hm1 hm2 _ hpost
   have hrep : natRep res (BigNatWorkload.bigNatMul a b) objs' := by
@@ -330,7 +338,11 @@ private theorem natBinFast_add_eq {a b : Nat} (hab : a + b < 2 ^ 63) :
     rw [boxNat, boxNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
     omega
-  simp [natBinFast?, hodd, hsum, hnlt]
+  change (if (((boxNat a &&& boxNat b) &&& 1#64) == 0#64) = true then none
+    else if (!decide ((boxNat a - 1#64) + boxNat b < boxNat b)) = true then
+      some (Word.i64 ((boxNat a - 1#64) + boxNat b))
+    else none) = _
+  rw [hodd, ite_eq_right Bool.false_ne_true, hsum, ite_eq_left (by simp [hnlt])]
 
 private theorem natBinFast_decLt_eq {a b : Nat} (ha : a < 2 ^ 63) (hb : b < 2 ^ 63) :
     natBinFast? "decLt" (boxNat a) (boxNat b) =
@@ -341,7 +353,58 @@ private theorem natBinFast_decLt_eq {a b : Nat} (ha : a < 2 ^ 63) (hb : b < 2 ^ 
     rw [boxNat, boxNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
     omega
-  simp [natBinFast?, hodd, hlt_iff]
+  change (if (((boxNat a &&& boxNat b) &&& 1#64) == 0#64) = true then none
+    else some (Word.i8 (if boxNat a < boxNat b then 1#8 else 0#8))) = _
+  rw [hodd, ite_eq_right Bool.false_ne_true]
+  simp only [hlt_iff]
+
+private theorem hprim_nat_add_fast (rt : BitVec 64) {a b : Nat} (hab : a + b < 2 ^ 63)
+    (K : HPost) (X : HXPost) (σ : HState) :
+    HPrim.wp rt "Nat.add" [Word.i64 (boxNat a), Word.i64 (boxNat b)] K X σ =
+      K (Word.i64 (boxNat (a + b))) σ := by
+  change (match natBinFast? "add" (boxNat a) (boxNat b) with
+    | some w => K w σ
+    | none => HNatArithSlowWp rt 1 (boxNat a) (boxNat b) 64 K σ) = _
+  rw [natBinFast_add_eq hab]
+
+private theorem hprim_nat_decLt_fast (rt : BitVec 64) {a b : Nat}
+    (ha : a < 2 ^ 63) (hb : b < 2 ^ 63) (K : HPost) (X : HXPost) (σ : HState) :
+    HPrim.wp rt "Nat.decLt" [Word.i64 (boxNat a), Word.i64 (boxNat b)] K X σ =
+      K (Word.i8 (if a < b then 1#8 else 0#8)) σ := by
+  change (match natBinFast? "decLt" (boxNat a) (boxNat b) with
+    | some w => K w σ
+    | none => HNatArithSlowWp rt 7 (boxNat a) (boxNat b) 8 K σ) = _
+  rw [natBinFast_decLt_eq ha hb]
+
+private theorem hprim_arr_emptyWithCap (rt : BitVec 64) (cap : Nat)
+    (hcap : cap ≤ arrMaxCap) (K : HPost) (X : HXPost) (σ : HState)
+    (h : canAllocBytes σ.st (arrAllocBytes cap) ∧
+      ∀ p st', p ≠ 0#64 → p.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
+        let arrObj := mkArrObj p 1#32 cap []
+        ArrCanon arrObj → K (Word.i64 p) { σ with st := st', objs := arrObj :: σ.objs }) :
+    HPrim.wp rt "Array.emptyWithCapacity" [Word.i64 1#64, Word.i64 (boxNat cap)] K X σ := by
+  left
+  change (let c := if (boxNat cap &&& 1#64) ≠ 0#64 then (boxNat cap >>> 1).toNat else 0
+    if c ≤ arrMaxCap then _ else _)
+  have hshr : (boxNat cap >>> 1).toNat = cap :=
+    boxNat_rshift1_toNat (Nat.lt_of_le_of_lt hcap (by decide))
+  rw [ite_eq_left (boxNat_odd cap), hshr, ite_eq_left hcap]
+  exact h
+
+private theorem hprim_ba_emptyWithCap (rt : BitVec 64) (cap : Nat)
+    (hcap : cap ≤ baMaxCap) (K : HPost) (X : HXPost) (σ : HState)
+    (h : canAllocBytes σ.st (baAllocBytes cap) ∧
+      ∀ p st', p ≠ 0#64 → p.toNat % 8 = 0 → st'.PreservesMeta σ.st → st'.rem ≤ σ.st.rem →
+        let baObj := mkBaObj p 1#32 cap []
+        BaCanon baObj → K (Word.i64 p) { σ with st := st', objs := baObj :: σ.objs }) :
+    HPrim.wp rt "ByteArray.emptyWithCapacity" [Word.i64 (boxNat cap)] K X σ := by
+  right
+  change (let c := if (boxNat cap &&& 1#64) ≠ 0#64 then (boxNat cap >>> 1).toNat else 0
+    if c ≤ baMaxCap then _ else _)
+  have hshr : (boxNat cap >>> 1).toNat = cap :=
+    boxNat_rshift1_toNat (Nat.lt_of_le_of_lt hcap (by decide))
+  rw [ite_eq_left (boxNat_odd cap), hshr, ite_eq_left hcap]
+  exact h
 
 private theorem arrCanon_wf {o : LcnfObj} (h : ArrCanon o) : o.Wf := by
   rcases h with ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩
@@ -509,20 +572,16 @@ private theorem arrFull_hModuleOkIdx : HModuleOkIdx arrFullDelta arrFullLcMod :=
       dsimp only [arrFullLcMod.d0, HValEnv.bindAll]
       rw [HWp.eq_1, HVal.wp.eq_10]
       simp only [HValEnv.evalArgsOwn, HValEnv.evalArgOwn, HValEnv.set, Option.map,
-        Nat.reduceEqDiff, ↓reduceIte, show isPrimName "Array.size" = true from rfl,
-        HPrim.wp, show splitDot "Array.size" = ["Array", "size"] from rfl,
-        HArrayPrimWp, Word.toBV64?, Word.i64]
+        Nat.reduceEqDiff, ↓reduceIte, show isPrimName "Array.size" = true from rfl]
       left
       refine ⟨arrObj, ho, ha, hcan, ?_⟩
       have hflen : arrObj.fields.length = xs.length := by rw [hfields, List.length_map]
       rw [hflen, tagged_ofNat64_eq_boxNat hlen63]
+      dsimp only
       rw [HWp.eq_1, HVal.wp.eq_10]
       simp only [HValEnv.evalArgsOwn, HValEnv.evalArgOwn, HValEnv.set, Option.map,
-        Nat.reduceEqDiff, ↓reduceIte, show isPrimName "Nat.decLt" = true from rfl,
-        HPrim.wp, show splitDot "Nat.decLt" = ["Nat", "decLt"] from rfl,
-        HNatPrimWp, natBinSlowInfo?, Word.toBV64?]
-      rw [natBinFast_decLt_eq (by omega) hlen63]
-      dsimp only
+        Nat.reduceEqDiff, ↓reduceIte, show isPrimName "Nat.decLt" = true from rfl]
+      rw [hprim_nat_decLt_fast rt (by omega) hlen63]
       by_cases hilt : i < xs.length
       · rw [HWp.eq_4]
         refine ⟨1, ?_, ?_⟩
@@ -534,17 +593,12 @@ private theorem arrFull_hModuleOkIdx : HModuleOkIdx arrFullDelta arrFullLcMod :=
         rw [HWp.eq_1, HVal.wp.eq_10]
         simp only [HValEnv.evalArgsOwn, HValEnv.evalArgOwn, HValEnv.set, Option.map,
           Nat.reduceEqDiff, ↓reduceIte, show isPrimName "Nat.add" = true from rfl,
-          HPrim.wp, show splitDot "Nat.add" = ["Nat", "add"] from rfl,
-          HNatPrimWp, natBinSlowInfo?, Word.toBV64?, Word.i64,
           show BitVec.ofNat 64 (2 * 1 + 1) = boxNat 1 from rfl]
-        rw [natBinFast_add_eq (by omega : i + 1 < 2 ^ 63)]
-        dsimp only
+        rw [hprim_nat_add_fast rt (by omega : i + 1 < 2 ^ 63)]
         rw [HWp.eq_1, HVal.wp.eq_10]
         simp only [HValEnv.evalArgsOwn, HValEnv.evalArgOwn, HValEnv.set, Option.map,
           Nat.reduceEqDiff, ↓reduceIte,
-          show isPrimName "Array.get!InternalBorrowed" = true from rfl, HPrim.wp,
-          show splitDot "Array.get!InternalBorrowed" = ["Array", "get!InternalBorrowed"] from rfl,
-          HArrayPrimWp, Word.toBV64?]
+          show isPrimName "Array.get!InternalBorrowed" = true from rfl]
         left
         refine ⟨arrObj, ho, ha, hcan, hwf, ?_⟩
         have hi_shr : (boxNat i >>> 1).toNat = i := boxNat_rshift1_toNat (by omega)
@@ -561,11 +615,8 @@ private theorem arrFull_hModuleOkIdx : HModuleOkIdx arrFullDelta arrFullLcMod :=
           rw [hdrop, sumNatList]; omega
         rw [HWp.eq_1, HVal.wp.eq_10]
         simp only [HValEnv.evalArgsOwn, HValEnv.evalArgOwn, HValEnv.set, Option.map,
-          Nat.reduceEqDiff, ↓reduceIte, show isPrimName "Nat.add" = true from rfl,
-          HPrim.wp, show splitDot "Nat.add" = ["Nat", "add"] from rfl,
-          HNatPrimWp, natBinSlowInfo?, Word.toBV64?, Word.i64]
-        rw [natBinFast_add_eq (by omega : acc + xs[i] < 2 ^ 63)]
-        dsimp only
+          Nat.reduceEqDiff, ↓reduceIte, show isPrimName "Nat.add" = true from rfl]
+        rw [hprim_nat_add_fast rt (by omega : acc + xs[i] < 2 ^ 63)]
         rw [HWp.eq_12]
         simp only [HValEnv.getTypedBV64?, HValEnv.set, Nat.reduceEqDiff, ↓reduceIte,
           Word.toBV64?, Option.map]
@@ -620,14 +671,9 @@ private theorem arrFull_hModuleOkIdx : HModuleOkIdx arrFullDelta arrFullLcMod :=
       rw [HWp.eq_1, HVal.wp.eq_10]
       simp only [HValEnv.evalArgsOwn, HValEnv.evalArgOwn, HValEnv.set, Option.map,
         ↓reduceIte, show isPrimName "Array.emptyWithCapacity" = true from rfl,
-        HPrim.wp, show splitDot "Array.emptyWithCapacity" = ["Array", "emptyWithCapacity"] from rfl,
-        HArrayPrimWp, Word.toBV64?, Word.i64,
         show BitVec.ofNat 64 (2 * 4 + 1) = boxNat 4 from rfl]
-      rw [ite_eq_left (boxNat_odd 4),
-        show (boxNat 4 >>> 1).toNat = 4 from by decide,
-        ite_eq_left (show 4 ≤ arrMaxCap by decide)]
-      left
-      refine ⟨hca, fun p st1 hp0 hp8 hmeta1 hrem1 hcan0 => ?_⟩
+      refine hprim_arr_emptyWithCap rt 4 (by decide) _ _ _
+        ⟨hca, fun p st1 hp0 hp8 hmeta1 hrem1 hcan0 => ?_⟩
       let o0 := mkArrObj p 1#32 4 []
       let σ1 : HState := { σ with st := st1, objs := [o0] }
       have hobjs1 : { σ with st := st1, objs := o0 :: σ.objs } = σ1 := by simp [σ1, hobjs]
@@ -635,22 +681,19 @@ private theorem arrFull_hModuleOkIdx : HModuleOkIdx arrFullDelta arrFullLcMod :=
       -- let 6 := Array.push [erased, 5, 1]
       rw [HWp.eq_1, HVal.wp.eq_10]
       simp only [HValEnv.evalArgsOwn, HValEnv.evalArgOwn, HValEnv.set, Option.map,
-        Nat.reduceEqDiff, ↓reduceIte, show isPrimName "Array.push" = true from rfl,
-        HPrim.wp, show splitDot "Array.push" = ["Array", "push"] from rfl]
+        Nat.reduceEqDiff, ↓reduceIte, show isPrimName "Array.push" = true from rfl]
       left
       refine harr_push_excl rfl hcan0 (by simp) fun hcan1 => ?_
       -- let 7 := Array.push [erased, 6, 2]
       rw [HWp.eq_1, HVal.wp.eq_10]
       simp only [HValEnv.evalArgsOwn, HValEnv.evalArgOwn, HValEnv.set, Option.map,
-        Nat.reduceEqDiff, ↓reduceIte, show isPrimName "Array.push" = true from rfl,
-        HPrim.wp, show splitDot "Array.push" = ["Array", "push"] from rfl]
+        Nat.reduceEqDiff, ↓reduceIte, show isPrimName "Array.push" = true from rfl]
       left
       refine harr_push_excl rfl hcan1 (by simp) fun hcan2 => ?_
       -- let 8 := Array.push [erased, 7, 3]
       rw [HWp.eq_1, HVal.wp.eq_10]
       simp only [HValEnv.evalArgsOwn, HValEnv.evalArgOwn, HValEnv.set, Option.map,
-        Nat.reduceEqDiff, ↓reduceIte, show isPrimName "Array.push" = true from rfl,
-        HPrim.wp, show splitDot "Array.push" = ["Array", "push"] from rfl]
+        Nat.reduceEqDiff, ↓reduceIte, show isPrimName "Array.push" = true from rfl]
       left
       refine harr_push_excl rfl hcan2 (by simp) fun hcan3 => ?_
       let o3 := mkArrObj p 1#32 4 [boxNat a, boxNat b, boxNat c]
@@ -822,8 +865,7 @@ private theorem hba_push_excl {p : BitVec 64} {b : BitVec 8} {cap : Nat} {bs : L
     (hk : BaCanon (mkBaObj p 1#32 cap (bs ++ [UInt8.ofNat b.toNat])) →
       K (Word.i64 p) { σ with objs := [mkBaObj p 1#32 cap (bs ++ [UInt8.ofNat b.toNat])] }) :
     HByteArrayPrimWp "push" [Word.i64 p, Word.i8 b] K X σ := by
-  have hb8 : (Word.i8 b).toBits? 8 = some b := rfl
-  simp only [HByteArrayPrimWp, Word.toBV64?, Word.i64, hb8]
+  dsimp only [HByteArrayPrimWp, Word.toBV64?, Word.i64, Word.i8, Word.toBits?, Word.toWidth]
   refine ⟨0, by rw [hobjs]; exact Nat.zero_lt_succ 0, ?_⟩
   have hget : σ.objs[0]'(by rw [hobjs]; exact Nat.zero_lt_succ 0) = mkBaObj p 1#32 cap bs := by
     simp [hobjs]
@@ -945,21 +987,17 @@ private theorem baFull_hModuleOkIdx : HModuleOkIdx baFullDelta baFullLcMod := by
       -- let 4 := ByteArray.size [1]
       rw [HWp.eq_1, HVal.wp.eq_10]
       simp only [HValEnv.evalArgsOwn, HValEnv.evalArgOwn, HValEnv.set, Option.map,
-        Nat.reduceEqDiff, ↓reduceIte, show isPrimName "ByteArray.size" = true from rfl,
-        HPrim.wp, show splitDot "ByteArray.size" = ["ByteArray", "size"] from rfl,
-        HByteArrayPrimWp, Word.toBV64?, Word.i64]
+        Nat.reduceEqDiff, ↓reduceIte, show isPrimName "ByteArray.size" = true from rfl]
       left
       refine ⟨baObj, ho, ha, hcan, ?_⟩
       have hasz : baObj.arrSize = bs.length := by rw [hcan.2.2.2.2.2.2.1, hdata]
       rw [hasz, tagged_ofNat64_eq_boxNat hlen63]
+      dsimp only
       -- let 5 := Nat.decLt [2, 4]
       rw [HWp.eq_1, HVal.wp.eq_10]
       simp only [HValEnv.evalArgsOwn, HValEnv.evalArgOwn, HValEnv.set, Option.map,
-        Nat.reduceEqDiff, ↓reduceIte, show isPrimName "Nat.decLt" = true from rfl,
-        HPrim.wp, show splitDot "Nat.decLt" = ["Nat", "decLt"] from rfl,
-        HNatPrimWp, natBinSlowInfo?, Word.toBV64?]
-      rw [natBinFast_decLt_eq (by omega) hlen63]
-      dsimp only
+        Nat.reduceEqDiff, ↓reduceIte, show isPrimName "Nat.decLt" = true from rfl]
+      rw [hprim_nat_decLt_fast rt (by omega) hlen63]
       by_cases hilt : i < bs.length
       · rw [HWp.eq_4]
         refine ⟨1, ?_, ?_⟩
@@ -971,23 +1009,18 @@ private theorem baFull_hModuleOkIdx : HModuleOkIdx baFullDelta baFullLcMod := by
         rw [HWp.eq_1, HVal.wp.eq_10]
         simp only [HValEnv.evalArgsOwn, HValEnv.evalArgOwn, HValEnv.set, Option.map,
           Nat.reduceEqDiff, ↓reduceIte, show isPrimName "Nat.add" = true from rfl,
-          HPrim.wp, show splitDot "Nat.add" = ["Nat", "add"] from rfl,
-          HNatPrimWp, natBinSlowInfo?, Word.toBV64?, Word.i64,
           show BitVec.ofNat 64 (2 * 1 + 1) = boxNat 1 from rfl]
-        rw [natBinFast_add_eq (by omega : i + 1 < 2 ^ 63)]
-        dsimp only
+        rw [hprim_nat_add_fast rt (by omega : i + 1 < 2 ^ 63)]
         -- let 8 := scalar 31; let 9 := UInt64.mul [3, 8]
         rw [HWp.eq_1, HVal.wp.eq_2]
         rw [HWp.eq_1, HVal.wp.eq_10]
         simp only [HValEnv.evalArgsOwn, HValEnv.evalArgOwn, HValEnv.set, Option.map,
           Nat.reduceEqDiff, ↓reduceIte, show isPrimName "UInt64.mul" = true from rfl,
-          LcTy.toTTy, LcTy.width, hprim_u64_mul]
+          LcTy.toTTy, LcTy.width, Word.i64, hprim_u64_mul]
         -- let 10 := ByteArray.get! [1, 2]
         rw [HWp.eq_1, HVal.wp.eq_10]
         simp only [HValEnv.evalArgsOwn, HValEnv.evalArgOwn, HValEnv.set, Option.map,
-          Nat.reduceEqDiff, ↓reduceIte, show isPrimName "ByteArray.get!" = true from rfl,
-          HPrim.wp, show splitDot "ByteArray.get!" = ["ByteArray", "get!"] from rfl,
-          HByteArrayPrimWp, Word.toBV64?]
+          Nat.reduceEqDiff, ↓reduceIte, show isPrimName "ByteArray.get!" = true from rfl]
         left
         refine ⟨baObj, ho, ha, hcan, ?_⟩
         have hi_shr : (boxNat i >>> 1).toNat = i := boxNat_rshift1_toNat (by omega)
@@ -996,6 +1029,7 @@ private theorem baFull_hModuleOkIdx : HModuleOkIdx baFullDelta baFullLcMod := by
           rw [hdata, ite_eq_right (by decide), ite_eq_left (boxNat_odd i), hi_shr,
             dite_eq_left hilt]
         rw [hget]
+        dsimp only
         -- dec 2 1 true
         rw [HWp.eq_12]
         simp only [HValEnv.getTypedBV64?, HValEnv.set, Nat.reduceEqDiff, ↓reduceIte,
@@ -1062,14 +1096,9 @@ private theorem baFull_hModuleOkIdx : HModuleOkIdx baFullDelta baFullLcMod := by
       rw [HWp.eq_1, HVal.wp.eq_10]
       simp only [HValEnv.evalArgsOwn, HValEnv.evalArgOwn, HValEnv.set, Option.map,
         Nat.reduceEqDiff, ↓reduceIte,
-        show isPrimName "ByteArray.emptyWithCapacity" = true from rfl, HPrim.wp,
-        show splitDot "ByteArray.emptyWithCapacity" = ["ByteArray", "emptyWithCapacity"] from rfl,
-        HByteArrayPrimExtWp, Word.toBV64?, Word.i64]
-      right
-      rw [ite_eq_left (boxNat_odd 8),
-        show (boxNat 8 >>> 1).toNat = 8 from by decide,
-        ite_eq_left (show 8 ≤ baMaxCap by decide)]
-      refine ⟨hca, fun p st1 hp0 hp8 hmeta1 hrem1 hcan0 => ?_⟩
+        show isPrimName "ByteArray.emptyWithCapacity" = true from rfl]
+      refine hprim_ba_emptyWithCap rt 8 (by decide) _ _ _
+        ⟨hca, fun p st1 hp0 hp8 hmeta1 hrem1 hcan0 => ?_⟩
       let o0 := mkBaObj p 1#32 8 []
       let σ1 : HState := { σ with st := st1, objs := [o0] }
       have hobjs1 : { σ with st := st1, objs := o0 :: σ.objs } = σ1 := by simp [σ1, hobjs]
@@ -1077,22 +1106,19 @@ private theorem baFull_hModuleOkIdx : HModuleOkIdx baFullDelta baFullLcMod := by
       -- let 6 := ByteArray.push [5, 2]
       rw [HWp.eq_1, HVal.wp.eq_10]
       simp only [HValEnv.evalArgsOwn, HValEnv.evalArgOwn, HValEnv.set, Option.map,
-        Nat.reduceEqDiff, ↓reduceIte, show isPrimName "ByteArray.push" = true from rfl,
-        HPrim.wp, show splitDot "ByteArray.push" = ["ByteArray", "push"] from rfl]
+        Nat.reduceEqDiff, ↓reduceIte, show isPrimName "ByteArray.push" = true from rfl]
       left
       refine hba_push_excl rfl hcan0 (by simp) fun hcan1 => ?_
       -- let 7 := ByteArray.push [6, 3]
       rw [HWp.eq_1, HVal.wp.eq_10]
       simp only [HValEnv.evalArgsOwn, HValEnv.evalArgOwn, HValEnv.set, Option.map,
-        Nat.reduceEqDiff, ↓reduceIte, show isPrimName "ByteArray.push" = true from rfl,
-        HPrim.wp, show splitDot "ByteArray.push" = ["ByteArray", "push"] from rfl]
+        Nat.reduceEqDiff, ↓reduceIte, show isPrimName "ByteArray.push" = true from rfl]
       left
       refine hba_push_excl rfl hcan1 (by simp) fun hcan2 => ?_
       -- let 8 := ByteArray.push [7, 4]
       rw [HWp.eq_1, HVal.wp.eq_10]
       simp only [HValEnv.evalArgsOwn, HValEnv.evalArgOwn, HValEnv.set, Option.map,
-        Nat.reduceEqDiff, ↓reduceIte, show isPrimName "ByteArray.push" = true from rfl,
-        HPrim.wp, show splitDot "ByteArray.push" = ["ByteArray", "push"] from rfl]
+        Nat.reduceEqDiff, ↓reduceIte, show isPrimName "ByteArray.push" = true from rfl]
       left
       refine hba_push_excl rfl hcan2 (by simp) fun hcan3 => ?_
       let bs3 := [UInt8.ofNat b0.toNat, UInt8.ofNat b1.toNat, UInt8.ofNat b2.toNat]

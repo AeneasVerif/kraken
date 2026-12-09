@@ -69,23 +69,42 @@ private theorem hNatPrimWp_add_i64 (rt a b : BitVec 64) (σ : HState)
     (h : HNatPrimWp rt "add" [Word.i64 a, Word.i64 b] Q X σ) :
     HNatPrimWp rt "add" [Word.i64 a, Word.i64 b]
       (fun r σ' => r.fst = LcTy.tobject.toTTy ∧ Q r σ') X σ := by
-  simp only [HNatPrimWp, natBinSlowInfo?, Word.toBV64?, Word.i64] at h ⊢
+  change match natBinFast? "add" a b with
+    | some w => Q w σ
+    | none => HNatArithSlowWp rt 1 a b 64 Q σ at h
+  change match natBinFast? "add" a b with
+    | some w => (fun r σ' => r.fst = LcTy.tobject.toTTy ∧ Q r σ') w σ
+    | none => HNatArithSlowWp rt 1 a b 64 (fun r σ' => r.fst = LcTy.tobject.toTTy ∧ Q r σ') σ
   cases hfb : natBinFast? "add" a b with
   | some w =>
     rw [hfb] at h
-    simp only [natBinFast?] at hfb
-    split at hfb
-    · cases hfb
-    · split at hfb
-      · simp only [Option.some.injEq] at hfb
-        subst hfb
+    change (if (((a &&& b) &&& 1#64) == 0#64) = true then none
+      else if (!decide (a - 1#64 + b < b)) = true then some (Word.i64 ((a - 1#64) + b))
+      else none) = some w at hfb
+    by_cases h0 : (((a &&& b) &&& 1#64) == 0#64) = true
+    · rw [ite_eq_left h0] at hfb; cases hfb
+    · rw [ite_eq_right h0] at hfb
+      by_cases h1 : (!decide (a - 1#64 + b < b)) = true
+      · rw [ite_eq_left h1] at hfb
+        injection hfb with hw
+        subst hw
         exact ⟨rfl, h⟩
-      · cases hfb
+      · rw [ite_eq_right h1] at hfb; cases hfb
   | none =>
     rw [hfb] at h
     rcases h with ⟨aVal, bVal, ha, hb, hok, hk⟩
     exact ⟨aVal, bVal, ha, hb, hok, fun res st' scrLimbs' objs' hm hr hwf hp =>
       ⟨rfl, hk res st' scrLimbs' objs' hm hr hwf hp⟩⟩
+
+private theorem hNatPrimWp_add_slow {rt a b : BitVec 64} {Q : HPost} {X : HXPost} {σ : HState}
+    (hnone : natBinFast? "add" a b = none)
+    (hslow : HNatArithSlowWp rt 1 a b 64 Q σ) :
+    HNatPrimWp rt "add" [Word.i64 a, Word.i64 b] Q X σ := by
+  change match natBinFast? "add" a b with
+    | some w => Q w σ
+    | none => HNatArithSlowWp rt 1 a b 64 Q σ
+  rw [hnone]
+  exact hslow
 
 theorem demoNatStr_addNat_hwp (Δ : HEnv) (rt : BitVec 64)
     (as : List Word) (σ : HState) (Q : HPost) (X : HXPost)
@@ -104,17 +123,11 @@ theorem demoNatStr_addNat_hwp (Δ : HEnv) (rt : BitVec 64)
         Q X (LcCode.ret (LcArg.var 3)) σ')
       X σ := by
     refine HPrim.wp_mono (fun w σ' ⟨hty, hw⟩ => ?_) (fun _ _ h => h) hprim
-    simp only [HWp, HValEnv.evalArgAt, HValEnv.set, ↓reduceIte, hty]
+    change (match (if w.fst = LcTy.tobject.toTTy then some w else none) with
+      | some w => Q w σ'
+      | none => False)
+    rw [ite_eq_left hty]
     exact hw
-  have hev : (HValEnv.empty.bindAll addNatDecl.params [Word.i64 a, Word.i64 b]).evalArgsOwn
-      [LcArg.var 1, LcArg.var 2] = some [Word.i64 a, Word.i64 b] := rfl
-  have his : isPrimName "Nat.add" = true := rfl
-  change HWp Δ rt addNatDecl.retTy HJEnv.empty
-    (HValEnv.empty.bindAll addNatDecl.params [Word.i64 a, Word.i64 b])
-    Q X (LcCode.let_ 3 LcTy.tobject
-      (LcVal.fap "Nat.add" [LcArg.var 1, LcArg.var 2])
-      (LcCode.ret (LcArg.var 3))) σ
-  simp only [HWp, HVal.wp, hev, his, ↓reduceIte]
   exact hwp
 
 -- =========================================================================
@@ -243,13 +256,11 @@ theorem demoNatStr_addNat_bignum_hwp :
       addNatDecl.body nvHState := by
   apply demoNatStr_addNat_hwp
   refine ⟨nvBnAddrNatA, nvBnAddrNatB, rfl, ?_⟩
-  simp only [HNatPrimWp, natBinSlowInfo?, Word.toBV64?, Word.i64]
-  have hfast : natBinFast? "add" nvBnAddrNatA nvBnAddrNatB = none := by decide
-  rw [hfast]
+  apply hNatPrimWp_add_slow (by decide)
   refine ⟨nvValNatA, nvValNatB, nvBnNatA_rep, Or.inr nvBnNatB_rep, nvBnNatAdd_ok, ?_⟩
   intro res st' scrLimbs' objs' _ _ _ hpost
   rcases hpost with ⟨hrep, hmem⟩
-  exact ⟨res, by simp, hrep, hmem⟩
+  exact ⟨res, rfl, hrep, hmem⟩
 
 theorem demoNatStr_addNat_bignum_liftEnv :
     liftEnv demoNatStrLcMod
@@ -273,11 +284,9 @@ theorem demoNatStr_addNat_bignum_liftEnv :
   refine ⟨nvHState, Std.ExtHashMap.emp, nvHState_inv, ?_, ?_⟩
   · rw [Std.ExtHashMap.sep_emp]
     exact nvHState_mem
-  · simp only [addNatDecl]
+  · dsimp only [addNatDecl]
     refine ⟨nvBnAddrNatA, nvBnAddrNatB, rfl, ?_⟩
-    simp only [HNatPrimWp, natBinSlowInfo?, Word.toBV64?, Word.i64]
-    have hfast : natBinFast? "add" nvBnAddrNatA nvBnAddrNatB = none := by decide
-    rw [hfast]
+    apply hNatPrimWp_add_slow (by decide)
     refine ⟨nvValNatA, nvValNatB, nvBnNatA_rep, Or.inr nvBnNatB_rep, nvBnNatAdd_ok, ?_⟩
     intro res st' scrLimbs' objs' _ _ _ hpost
     rcases hpost with ⟨hrep, hmem⟩
