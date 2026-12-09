@@ -752,7 +752,6 @@ private theorem deps_sub : DepsSubFrom [] allSegs := ⟨
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depR Clause.inl.exports_sub) <|
-  depE (depL <| depL <| depL <| depL <| depL <| depL <| depR Backbone.inl.exports_sub) <|
   depE (
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|

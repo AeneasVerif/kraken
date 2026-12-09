@@ -276,7 +276,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   [(("kissat_backtrack", [i64, i64], []), 232),
    (("kissat_probe", [i64, .bool], [i64]), 1448),
    (("kissat_has_elim_candidates", [i64], [.bool]), 0),
-   (("kissat_eliminate", [i64, .bool], [i64]), 1592)]
+   (("kissat_eliminate", [i64, .bool], [i64]), 1576)]
 
 @[expose] def hint_vibesat_search_m6 : x64Isa.Hints := _decH #[
   "XS34253007141B1404H51444041400041503160014051413060313060315151400060G0F0F451007200517",
@@ -296,7 +296,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
    (("kissat_restarting", [i64], [i64]), 128),
    (("kissat_reorder", [i64, i64], [i64]), 368),
    (("kissat_rephase", [i64], []), 1288),
-   (("vibesat_simplify_m6", [i64, .bool, .bool], [i64]), 1624),
+   (("vibesat_simplify_m6", [i64, .bool, .bool], [i64]), 1608),
    (("kissat_has_elim_candidates", [i64], [.bool]), 0),
    (("kissat_decide", [i64], [i64]), 232),
    (("kissat_restart", [i64], []), 264),
@@ -352,7 +352,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
    (("kissat_probe", [i64, .bool], [i64]), 1448),
    (("kissat_backtrack", [i64, i64], []), 232),
    (("kissat_has_elim_candidates", [i64], [.bool]), 0),
-   (("kissat_eliminate", [i64, .bool], [i64]), 1592),
+   (("kissat_eliminate", [i64, .bool], [i64]), 1576),
    (("kissat_flush_trail", [i64], [i64]), 1096),
    (("kissat_classify", [i64], []), 0),
    (("kissat_set_watermark", [i64, i64, i64], []), 32),

@@ -15,9 +15,9 @@ public import LeanQbe.T.Examples.Kissat.Build.Amd64.Forward.KissatForwardSubsume
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Gates
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Gates
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Gates.KissatFindEquivalenceGateDir
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Gates.KissatEliminateVariableScore
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Gates.KissatElimHeapPush
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Gates.KissatFindAndGate
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Gates.KissatMatchTernaryClause
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Gates.KissatFindIteGateSide
 import LeanQbe.T.FlatLemmas
 
@@ -144,35 +144,34 @@ private theorem h_Gates_0 :
   t_kernel_rfl
 
 private theorem h_Gates_1 :
-    [Oracle.Amd64.Gates.hint_kissat_eliminate_variable_score,
-      Oracle.Amd64.Gates.hint_kissat_elim_heap_up,
-      Oracle.Amd64.Gates.hint_kissat_elim_heap_down] =
-      chunksHints Amd64.Gates.cert.part0.chunks := by
+    [Oracle.Amd64.Gates.hint_kissat_eliminate_variable_score] =
+      chunksHints Amd64.Gates.KissatEliminateVariableScore.cert.chunks := by
   t_kernel_rfl
 
 private theorem h_Gates_2 :
+    [Oracle.Amd64.Gates.hint_kissat_elim_heap_up, Oracle.Amd64.Gates.hint_kissat_elim_heap_down] =
+      chunksHints Amd64.Gates.cert.part0.chunks := by
+  t_kernel_rfl
+
+private theorem h_Gates_3 :
     [Oracle.Amd64.Gates.hint_kissat_elim_heap_push] =
       chunksHints Amd64.Gates.KissatElimHeapPush.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Gates_3 :
+private theorem h_Gates_4 :
     [Oracle.Amd64.Gates.hint_kissat_bve_elim_clause] =
       chunksHints Amd64.Gates.cert.part1.chunks := by
   t_kernel_rfl
 
-private theorem h_Gates_4 :
+private theorem h_Gates_5 :
     [Oracle.Amd64.Gates.hint_kissat_find_and_gate] =
       chunksHints Amd64.Gates.KissatFindAndGate.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Gates_5 :
-    [Oracle.Amd64.Gates.hint_kissat_bve_get_ternary_clause] =
-      chunksHints Amd64.Gates.cert.part2.chunks := by
-  t_kernel_rfl
-
 private theorem h_Gates_6 :
-    [Oracle.Amd64.Gates.hint_kissat_match_ternary_clause] =
-      chunksHints Amd64.Gates.KissatMatchTernaryClause.cert.chunks := by
+    [Oracle.Amd64.Gates.hint_kissat_bve_get_ternary_clause,
+      Oracle.Amd64.Gates.hint_kissat_match_ternary_clause] =
+      chunksHints Amd64.Gates.cert.part2.chunks := by
   t_kernel_rfl
 
 private theorem h_Gates_7 :
@@ -183,20 +182,21 @@ private theorem h_Gates_7 :
 theorem h_sub_Gates :
     Oracle.Amd64.Gates.hints =
       chunksHints (SegChunks.allChunks
-      [Amd64.Gates.KissatFindEquivalenceGateDir.cert, Amd64.Gates.cert.part0,
+      [Amd64.Gates.KissatFindEquivalenceGateDir.cert,
+        Amd64.Gates.KissatEliminateVariableScore.cert, Amd64.Gates.cert.part0,
         Amd64.Gates.KissatElimHeapPush.cert, Amd64.Gates.cert.part1,
         Amd64.Gates.KissatFindAndGate.cert, Amd64.Gates.cert.part2,
-        Amd64.Gates.KissatMatchTernaryClause.cert, Amd64.Gates.KissatFindIteGateSide.cert]) := by
+        Amd64.Gates.KissatFindIteGateSide.cert]) := by
   change
     [Oracle.Amd64.Gates.hint_kissat_find_equivalence_gate_dir] ++
-    ([Oracle.Amd64.Gates.hint_kissat_eliminate_variable_score,
-      Oracle.Amd64.Gates.hint_kissat_elim_heap_up,
+    ([Oracle.Amd64.Gates.hint_kissat_eliminate_variable_score] ++
+    ([Oracle.Amd64.Gates.hint_kissat_elim_heap_up,
       Oracle.Amd64.Gates.hint_kissat_elim_heap_down] ++
     ([Oracle.Amd64.Gates.hint_kissat_elim_heap_push] ++
     ([Oracle.Amd64.Gates.hint_kissat_bve_elim_clause] ++
     ([Oracle.Amd64.Gates.hint_kissat_find_and_gate] ++
-    ([Oracle.Amd64.Gates.hint_kissat_bve_get_ternary_clause] ++
-    ([Oracle.Amd64.Gates.hint_kissat_match_ternary_clause] ++
+    ([Oracle.Amd64.Gates.hint_kissat_bve_get_ternary_clause,
+      Oracle.Amd64.Gates.hint_kissat_match_ternary_clause] ++
     [Oracle.Amd64.Gates.hint_kissat_find_ite_gate_side]
     )))))) = _
   refine hints_cons_eq (T := x64Target) ?_ ?_

@@ -128,7 +128,7 @@ theorem fid_x64_hints_eq : FEmitData.hints = chunksHints Full.fullCert.chunks :=
   · exact KissatFidelityObjS0.h_sub_Clause
   refine hints_append_allChunks (T := x64Target)
     (ss₁ :=
-      [Amd64.Tiers.cert.part0, Amd64.Tiers.KissatDecisionRateUpdate.cert,
+      [Amd64.Tiers.cert.part0, Amd64.Tiers.KissatComputeTierLimitsMode.cert,
         Amd64.Tiers.cert.part1])
     KissatFidelityObjS0.h_sub_Tiers ?_
   refine hints_append_allChunks (T := x64Target)
@@ -308,10 +308,11 @@ theorem fid_x64_hints_eq : FEmitData.hints = chunksHints Full.fullCert.chunks :=
     KissatFidelityObjS5.h_sub_Forward ?_
   refine hints_append_allChunks (T := x64Target)
     (ss₁ :=
-      [Amd64.Gates.KissatFindEquivalenceGateDir.cert, Amd64.Gates.cert.part0,
+      [Amd64.Gates.KissatFindEquivalenceGateDir.cert,
+        Amd64.Gates.KissatEliminateVariableScore.cert, Amd64.Gates.cert.part0,
         Amd64.Gates.KissatElimHeapPush.cert, Amd64.Gates.cert.part1,
         Amd64.Gates.KissatFindAndGate.cert, Amd64.Gates.cert.part2,
-        Amd64.Gates.KissatMatchTernaryClause.cert, Amd64.Gates.KissatFindIteGateSide.cert])
+        Amd64.Gates.KissatFindIteGateSide.cert])
     KissatFidelityObjS5.h_sub_Gates ?_
   refine hints_append_allChunks (T := x64Target)
     (ss₁ :=
@@ -331,9 +332,9 @@ theorem fid_x64_hints_eq : FEmitData.hints = chunksHints Full.fullCert.chunks :=
         Amd64.Eliminate.KissatBveCollectOccurrences.cert,
         Amd64.Eliminate.KissatBveWeakenClauses.cert,
         Amd64.Eliminate.KissatBveCommitResolvents.cert, Amd64.Eliminate.cert.part1,
+        Amd64.Eliminate.KissatBveWeakenUnit.cert,
         Amd64.Eliminate.KissatEliminateVariable.cert, Amd64.Eliminate.cert.part2,
-        Amd64.Eliminate.KissatEliminateVariables.cert, Amd64.Eliminate.cert.part3,
-        Amd64.Eliminate.KissatEliminate.cert])
+        Amd64.Eliminate.KissatEliminateVariables.cert, Amd64.Eliminate.cert.part3])
     KissatFidelityObjS7.h_sub_Eliminate ?_
   refine hints_append_allChunks (T := x64Target)
     (ss₁ :=

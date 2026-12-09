@@ -24,10 +24,10 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   (.gpr (XRegOrSp.reg (XReg.X0))), (.flag LeanQbe.T.Arm64.ArmCond.ne),
   (.gpr (XRegOrSp.reg (XReg.X20))), (.gpr (XRegOrSp.reg (XReg.X21))),
   (.gpr (XRegOrSp.reg (XReg.X19))), (.flag LeanQbe.T.Arm64.ArmCond.hi),
-  (.gpr (XRegOrSp.reg (XReg.X23))), (.flag LeanQbe.T.Arm64.ArmCond.ls),
-  (.gpr (XRegOrSp.reg (XReg.X22))), (.flag LeanQbe.T.Arm64.ArmCond.cs),
-  (.gpr (XRegOrSp.reg (XReg.X6))), (.gpr (XRegOrSp.reg (XReg.X4))),
-  (.gpr (XRegOrSp.reg (XReg.X5))), (.flag LeanQbe.T.Arm64.ArmCond.eq)]
+  (.gpr (XRegOrSp.reg (XReg.X22))), (.gpr (XRegOrSp.reg (XReg.X23))),
+  (.gpr (XRegOrSp.reg (XReg.X5))), (.flag LeanQbe.T.Arm64.ArmCond.ls),
+  (.gpr (XRegOrSp.reg (XReg.X4))), (.flag LeanQbe.T.Arm64.ArmCond.cs),
+  (.gpr (XRegOrSp.reg (XReg.X6))), (.flag LeanQbe.T.Arm64.ArmCond.eq)]
 
 @[expose] def _decH (chunks : Array String) : armIsa.Hints :=
   decHints _regs _vregs _conds _locs chunks
@@ -54,11 +54,13 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   [(("kissat_tiers_init", [i64], []), 0)]
 
 @[expose] def hint_kissat_compute_tier_limits_mode : armIsa.Hints := _decH #[
-  "Y1270405050A0406060642000B0404010311250C2103020D0404000E01040D0E12010F0B640G0B02020B04",
-  "0G0F040G010B0003400F002900012A24050404010109018036748560300014E64867AA1440100467AAE648",
-  "2414020134867AA2F03020154867AAVCE61E5010234867AA4F0143040064867AAXEEVCE640F21604031480",
-  "1000104041023H06B646161646C6261616G616A6B6369616XeWWvmWWWWZWWWWWWiWXmW00eWWWeWWWWWWWWY",
-  "WeWWW80aWWWamWWYWWXaXWaWWW40iuWWWXfWWYqWWcWqoW00dx/t/x/o/alu/lytz/od/dN000052405600"]
+  "YR280405050A040B0C0C3102000D020210040D020210040D020210040D02040E030342000D04040E031125",
+  "072103020F0404000G01040F0G1B0B0201040D6E0C0D02020D0E0C040E0C010D00034004002900022A2405",
+  "040401010901903684657030001468CB46AA1440100568AAECCB4624E50200568AAECCB4624E5020334668",
+  "AA2403020154668AAXT7CB1G5010234668AA440123040064668AAYCGXT7YEB404216040314601000104001",
+  "043S06B626161636163616361616A6161646C626161676A616A6B6369616XeWWvmWWWWZWWWWWWZWWiWWeaY",
+  "WmW00eWWWeWWWWWWWWWmYWWgWWWWWWW80aWWWamWWYWWWfWeXWWbWWWWWWW40iuWWWXfWYWrWWXmbaWbYneqoW",
+  "00dx/t/x/o/alu/x/b/lyn/mnuykd/dN000052405600"]
 @[expose] def ext_kissat_compute_tier_limits_mode : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0),
    (("f64u_from_u64", [i64], [i64]), 16),
@@ -77,7 +79,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
    (("kissat_compute_tier_limits_mode", [i64, i64], []), 128)]
 
 @[expose] def hint_kissat_record_glue_used : armIsa.Hints := _decH #[
-  "I2804051404020D07040407240304022103013000000003685746030001268C202000104001043506E6662",
+  "I2804051404020F07040407240304022103013000000003685746030001268C202000104001043506E6662",
   "666cWcWa00XWXWWW80mWmWW40ZWZWW00X+/+/x/N0000324000"]
 @[expose] def ext_kissat_record_glue_used : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0)]
@@ -94,27 +96,27 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   [(("kissat_tiers_init", [i64], []), 0)]
 
 @[expose] def hint_kissat_delaying : armIsa.Hints := _decH #[
-  "82D080105062405043001400100000000127856020001020413266666ZW00mX00eWH0Xm00Z/l+T00002240", "0"]
+  "82F080105062405043001400100000000127856020001020413266666ZW00mX00eWH0Xm00Z/l+T00002240", "0"]
 @[expose] def ext_kissat_delaying : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0)]
 
 @[expose] def hint_kissat_bump_delay : armIsa.Hints := _decH #[
-  "A2D08010501240302040620000000127856020001020414266645126uZW00X00H0inm00l+l+T000022400"]
+  "A2F08010501240302040620000000127856020001020414266645126uZW00X00H0inm00l+l+T000022400"]
 @[expose] def ext_kissat_bump_delay : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0)]
 
 @[expose] def hint_kissat_reduce_delay : armIsa.Hints := _decH #[
-  "82D0801050421010620000000127856020001020413266656cZW00X00H0ZXm00Z//+T000022400"]
+  "82F0801050421010620000000127856020001020413266656cZW00X00H0ZXm00Z//+T000022400"]
 @[expose] def ext_kissat_reduce_delay : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0)]
 
 @[expose] def hint_kissat_get_watermark : armIsa.Hints := _decH #[
-  "62D08010506242001400101278560200010204122666ZW00X00H0Xm00X/+T000022400"]
+  "62F08010506242001400101278560200010204122666ZW00X00H0Xm00X/+T000022400"]
 @[expose] def ext_kissat_get_watermark : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0)]
 
 @[expose] def hint_kissat_set_watermark : armIsa.Hints := _decH #[
-  "53D08010506200000001362885603000302041623070227022666ZW00X00H0Xm00X/+T000122400"]
+  "53F08010506200000001362885603000302041623070227022666ZW00X00H0Xm00X/+T000122400"]
 @[expose] def ext_kissat_set_watermark : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0)]
 
@@ -125,9 +127,9 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   [(("kissat_tiers_init", [i64], []), 0)]
 
 @[expose] def hint_kissat_decision_rate_update : armIsa.Hints := _decH #[
-  "YP140405040101051101010104040404040406020004000011011F050A0501010101220D04041C280A270D",
-  "5D040801020H0D020D04001808080F0F1205040404020002000D0401020400040D04020D0402010802080D",
-  "08351H045000000001480100001480100023N6X3AQ40300014N6XKAXGCXN7184010502023YA202322013XJ",
+  "YP140405040101051101010104040404040406020004000011011E050B0501010101220F04041A280B270F",
+  "5F040801020H0F020F04001808080E0E1205040404020002000F0401020400040F04020F0402010802080F",
+  "08351H045000000001480100001480100023N6X3BQ40300014N6XKBXGAXN7184010502023YA202322013XJ",
   "202312023V0666663616161616163606161626C6562636K6262636561616460606263616eaWWWWiuXmWYeW",
   "WWWaW00YWWWWWWWW80eWWWWWWWWfeWXWWWWXWWWWWWXW40eWuXWcfWWWWaemueWYWWWXmm00+/lz/a+lz//bkl",
   "z/+l/zl/////z/N000052405600"]

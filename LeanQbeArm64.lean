@@ -648,7 +648,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatBveCollectOc
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatBveCommitResolvents
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatBveFlushUnitsWhileConnected
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatBveWeakenClauses
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatEliminate
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatBveWeakenUnit
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatEliminateVariable
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatEliminateVariables
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatGenerateResolventPairLit
@@ -673,10 +673,10 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Forward.KissatForwardSubsume
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Full
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Gates
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.KissatElimHeapPush
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.KissatEliminateVariableScore
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.KissatFindAndGate
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.KissatFindEquivalenceGateDir
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.KissatFindIteGateSide
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.KissatMatchTernaryClause
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Heap
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Internal
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Internal.KissatInitHeader
@@ -741,7 +741,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepSubstituteL
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepVariable
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepVariables
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Tiers
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Tiers.KissatDecisionRateUpdate
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Tiers.KissatComputeTierLimitsMode
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Transitive
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Transitive.KissatTransitiveReduceLiteral
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Transitive.KissatTransitiveSortCandidates

@@ -35,8 +35,8 @@ seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
     "kissat_bve_collect_occurrences",
     "kissat_bve_weaken_clauses",
     "kissat_bve_commit_resolvents",
+    "kissat_bve_weaken_unit",
     "kissat_eliminate_variable",
-    "kissat_eliminate_variables",
-    "kissat_eliminate"])
+    "kissat_eliminate_variables"])
 
 end LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate

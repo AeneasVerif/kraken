@@ -33,7 +33,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Backtrack.KissatDeactivateVa
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Backtrack.KissatBacktrackAfterConflict
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Clause
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Tiers
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Tiers.KissatDecisionRateUpdate
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Tiers.KissatComputeTierLimitsMode
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Bump
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Bump.KissatSortBumpQueue
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Bump.KissatBumpAnalyzed
@@ -172,9 +172,9 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Forward.KissatForwardCollect
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Forward.KissatForwardSubsumeDuringElimination
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Gates
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.KissatFindEquivalenceGateDir
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.KissatEliminateVariableScore
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.KissatElimHeapPush
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.KissatFindAndGate
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.KissatMatchTernaryClause
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.KissatFindIteGateSide
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Definition
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Definition.KissatDefCertifyUnit
@@ -191,9 +191,9 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatBveFlushUnit
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatBveCollectOccurrences
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatBveWeakenClauses
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatBveCommitResolvents
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatBveWeakenUnit
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatEliminateVariable
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatEliminateVariables
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatEliminate
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Factor
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Factor.KissatFactorConnectClauses
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Factor.KissatFactorScanCandidates
@@ -274,7 +274,7 @@ open LeanQbe.T LeanQbe.T.Arm64
   LeanQbe.T.Examples.Kissat.Build.Arm64.Backtrack.KissatBacktrackAfterConflict.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Clause.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Tiers.cert.part0,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Tiers.KissatDecisionRateUpdate.cert,
+  LeanQbe.T.Examples.Kissat.Build.Arm64.Tiers.KissatComputeTierLimitsMode.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Tiers.cert.part1,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Bump.cert.part0,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Bump.KissatSortBumpQueue.cert,
@@ -459,12 +459,12 @@ open LeanQbe.T LeanQbe.T.Arm64
   LeanQbe.T.Examples.Kissat.Build.Arm64.Forward.KissatForwardCollectAndSort.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Forward.KissatForwardSubsumeDuringElimination.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.KissatFindEquivalenceGateDir.cert,
+  LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.KissatEliminateVariableScore.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.cert.part0,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.KissatElimHeapPush.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.cert.part1,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.KissatFindAndGate.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.cert.part2,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.KissatMatchTernaryClause.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.KissatFindIteGateSide.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Definition.KissatDefCertifyUnit.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Definition.cert.part0,
@@ -484,11 +484,11 @@ open LeanQbe.T LeanQbe.T.Arm64
   LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatBveWeakenClauses.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatBveCommitResolvents.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.cert.part1,
+  LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatBveWeakenUnit.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatEliminateVariable.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.cert.part2,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatEliminateVariables.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.cert.part3,
-  LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.KissatEliminate.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Factor.cert.part0,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Factor.KissatFactorConnectClauses.cert,
   LeanQbe.T.Examples.Kissat.Build.Arm64.Factor.cert.part1,

@@ -3,9 +3,9 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
-public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS73
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS74
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS75
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS76
 
 set_option autoImplicit false
 
@@ -45,7 +45,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "aWeWWWYWWWWWWW00XWWWWWeWaWWgWWWWWWWXWWmmgWmeXYWWneqYmqYmaYWeXaWWeWWe80ceWWWimWcgiqvfoW",
   "WWWWWWaWmWceWWWWWWWWXWaWWWieWWWW00dy/////l/p//X///////z/+k/e+Xlzx/+zktw+twdmh/lyt//l//",
   "lF0005660758900"]
-  { h with crossData := CrossOracleS73.cd_x64_kissat_walk_enter_dense }
+  { h with crossData := CrossOracleS74.cd_x64_kissat_walk_enter_dense }
 @[expose] def ext_kissat_walk_enter_dense : List (SigEntry × Nat) :=
   [(("kissat_factor_flush_large", [i64], []), 216),
    (("kissat_flush_binary_watches_impl", [i64], []), 328),
@@ -93,7 +93,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "WWYaWWmWWWWW00fWWYXXWnaWYWWWWmfameWaYXaWaeoWWaYYYWmWeambegXeqXWmYXYWWeaWWXeG0YWeWaWXce",
   "WWiilWWWWmWmWWkYWWceWXWWWZcdmWWWWWWWWeXWWmcaWWWWWW00X///b/vxyz+zmlv///+lWY/l/oZyt/nYx/",
   "/tvvx+//dmlrlhzcnyY/xyx//lt//zcV00056607589aWWWWWWWWWWWWWWWWWWWWW00"]
-  { h with crossData := CrossOracleS73.cd_x64_kissat_walk_collect_clauses }
+  { h with crossData := CrossOracleS74.cd_x64_kissat_walk_collect_clauses }
 @[expose] def ext_kissat_walk_collect_clauses : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_walk_connect_occurrences : x64Isa.Hints :=
@@ -119,7 +119,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "WmmeWWfWoWWmmaeWWWWWWWerY00YaeuWWWYaeuWWWWYeXWcWWWWWdYcXmWiumWWWWWWYWWWWYWWWWWmYWWWaWW",
   "XWaWWWdaiZWWvngWWWYcWW00Z/v/+i//xx/+i//xxy/+fvd//b+h//dlvt//y//o/xmckY/mckYyz+l/lk/++/",
   "a//b+h/+k/pl///////caxV000B660758900"]
-  { h with crossData := CrossOracleS74.cd_x64_kissat_walk_connect_occurrences }
+  { h with crossData := CrossOracleS75.cd_x64_kissat_walk_connect_occurrences }
 @[expose] def ext_kissat_walk_connect_occurrences : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_walk_break_value : x64Isa.Hints := _decH #[
@@ -160,7 +160,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "aXcpWWmWWWeWWZWWWWeXWWefoWXXceWWWWWWWaWWWWWXWWWiWWWXWWWWWyWYWWWWXWWWiWWWYWWYWWYeWYiWWW",
   "aWWXmWWWaWWWWZoicWZcWWWXmWW00d/+p///l/+/old+//otdz/t/y////p////tttt/+to/x+fy/x/+gy/tyt",
   "vl/j/o/x+fy/x/+gy/tz/rv/+Y///lvdp/l/vhp+/o/b/+j+j/////vmalV000G660758900"]
-  { h with crossData := CrossOracleS74.cd_x64_kissat_walk_pick_literal }
+  { h with crossData := CrossOracleS75.cd_x64_kissat_walk_pick_literal }
 @[expose] def ext_kissat_walk_pick_literal : List (SigEntry × Nat) :=
   [(("kissat_walk_break_value", [i64, i32, i64], [i32]), 24),
    (("f64u_add_slow", [i64, i64], [i64]), 48),
@@ -172,14 +172,14 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "aB5416012A05040F010A04040A14101E1B09340G0C04030A0824041302030F030A0304040G0E0E04040404",
   "0752020A040A2B0901040A07040A0F040A1B0B0A040A3007090C200A08040A28040A44041E0E060F060A0E",
   "0404030G0G000006060742020A040A2B07040A0B01040A0A040A1828040A140404020204040F040408040A",
-  "040A040A040A040A040A045001400106DVBVHX09X0JG56DRPX7RX6SX5UX8TB6TE28CDC201GRPX7RX6SX5UX",
-  "8TB6VHX0JTVXM3XTI6DXVQXREXPGG538C4Ga030E6ZICVBVHX09X0JG5186O101AZICVHX0JG5ZUEa76a506Da",
-  "3Ga13284A420I02092XC238322356122651A37536033B321302743AC236343432A842393X6222402311A22",
-  "B9522B932224842112B4N22A00220612237122382ZQ51YP6XoWWWWZWXmWWWYiWiWXmyWaWWWWcWZWWWWauWw",
-  "gqWWc50XWWeYWaWaWWWWYWWWWmWWWmWmaXWWeWWWWaWWWWWWWWW00mWanaYeYeXWWXWWeWeeWWfWfYeoWamYWW",
-  "YWWWWWXYqeG0imWmWWWWWWWmgsWWWWaWWqiWWWWWWWWXWriWWWYWWWuYW00xjohy/+l/oynvlvlz/+i//d/dXp",
-  "/adavkh/o/x/yv/x///yutcV000B660758900"]
-  { h with crossData := CrossOracleS75.cd_x64_kissat_walk_flip_literal }
+  "040A040A040A040A040A045001400106EVBVHX09X0JG56DRPX7RX6SX5UX80X8TB6TE28CEC201GRPX7RX6SX",
+  "5UX8TB6VHX0JTVXM3XTI6DXVQXREXPGG538C4Ga030E6ZICVBVHX09X0JG5186O101AZICVHX0JG5ZUEa76a50",
+  "6Da3Ga13284A420J02092XC238322356143022251837536033B321622A0043AC236343432A842393X62224",
+  "02311A22B9522B932224842112B4N22A00220612237122382ZQ51YP6XoWWWWZWXmWWWYiWiWXmyWaWWWWcWZ",
+  "WWWWauWwgqWWc50XWWeYWaWaWWWWYWWWWmWWWmWmaXWWeWWWWaWWWWWWWWW00mWanaYeYeXWWXWWeWeeWWfWfY",
+  "eoWamYWWYWWWWWXYqeG0imWmWWWWWWWmgsWWWWaWWqiWWWWWWWWXWriWWWYWWWuYW00xjohy/+l/oynvlvlz/+",
+  "i//d/dXp/adavkh/o/x/yv/x///yutcV000B660758900"]
+  { h with crossData := CrossOracleS76.cd_x64_kissat_walk_flip_literal }
 @[expose] def ext_kissat_walk_flip_literal : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_walk_save_minimum : x64Isa.Hints := _decH #[
@@ -215,7 +215,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "aoWaWmWWeoaWWWYeqWWmqg00mWmWWWWeWWWWWWWWWWWWWWeWWaYXWmWWaWWWWWWWWeWWaWWWWmWWWYWfWWWWWe",
   "WeWcWWWWWW00X//+/l//xz/pytvlytzvxyt+z+tqt//Zxtvnzd/wZ////+yl+y/zv//+siyo/ptvlyox/t+///",
   "kxt///xcb/++tZV000F660758900"]
-  { h with crossData := CrossOracleS75.cd_x64_kissat_walk_run }
+  { h with crossData := CrossOracleS76.cd_x64_kissat_walk_run }
 @[expose] def ext_kissat_walk_run : List (SigEntry × Nat) :=
   [(("kissat_walk_enter_dense", [i64], []), 424),
    (("kissat_walk_init_values", [i64], []), 56),
@@ -236,7 +236,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "433A323443023149202382231I2240X82233022320eWaXYXXdWWYbWemZrgqYpcivJ0XYXWaeWWWWWWmXYWeW",
   "WWWWWWW00nWnYaaWWeWWeenXaWWXeaenY40YWWWWWWWWWWWWWW00l//+y+zxtt//c/llkzzt//yltkzxN00046",
   "60758900"]
-  { h with crossData := CrossOracleS75.cd_x64_kissat_warmup }
+  { h with crossData := CrossOracleS76.cd_x64_kissat_warmup }
 @[expose] def ext_kissat_warmup : List (SigEntry × Nat) :=
   [(("kissat_next_decision_variable", [i64], [i64]), 152),
    (("kissat_assign_at_level", [i64, i32, i32, i32], []), 216),
@@ -257,7 +257,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "2M3YK014501031481410101020711H3ghWWWWeXmWkkkiWaeaaeWaWWXWXgnWWXWXgnWWWXgWaXJ0XWXeWWWWf",
   "WaXWaaWWWmYmWWWemYmWWWeWWWWWa00amWmWqWWWWamYWmYYXWWeXeWWXaeXeWWXbgqWWWY40gWWWWWWWWWWWW",
   "WWWWWWWWWWWWWWWWWWWWWWWWWmWW00Z//z/o/+l+Z////o/v+/xxz//dyd//ytdyd//yqWd///xN0000360700"]
-  { h with crossData := CrossOracleS75.cd_x64_kissat_rephase }
+  { h with crossData := CrossOracleS76.cd_x64_kissat_rephase }
 @[expose] def ext_kissat_rephase : List (SigEntry × Nat) :=
   [(("kissat_backtrack", [i64, i64], []), 232),
    (("kissat_flush_trail", [i64], [i64]), 1096),

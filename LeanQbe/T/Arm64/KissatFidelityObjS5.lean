@@ -15,9 +15,9 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Forward.KissatForwardSubsume
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Gates
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Gates
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.KissatFindEquivalenceGateDir
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.KissatEliminateVariableScore
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.KissatElimHeapPush
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.KissatFindAndGate
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.KissatMatchTernaryClause
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Gates.KissatFindIteGateSide
 import LeanQbe.T.FlatLemmas
 
@@ -144,35 +144,34 @@ private theorem h_Gates_0 :
   t_kernel_rfl
 
 private theorem h_Gates_1 :
-    [Oracle.Arm64.Gates.hint_kissat_eliminate_variable_score,
-      Oracle.Arm64.Gates.hint_kissat_elim_heap_up,
-      Oracle.Arm64.Gates.hint_kissat_elim_heap_down] =
-      chunksHints Arm64.Gates.cert.part0.chunks := by
+    [Oracle.Arm64.Gates.hint_kissat_eliminate_variable_score] =
+      chunksHints Arm64.Gates.KissatEliminateVariableScore.cert.chunks := by
   t_kernel_rfl
 
 private theorem h_Gates_2 :
+    [Oracle.Arm64.Gates.hint_kissat_elim_heap_up, Oracle.Arm64.Gates.hint_kissat_elim_heap_down] =
+      chunksHints Arm64.Gates.cert.part0.chunks := by
+  t_kernel_rfl
+
+private theorem h_Gates_3 :
     [Oracle.Arm64.Gates.hint_kissat_elim_heap_push] =
       chunksHints Arm64.Gates.KissatElimHeapPush.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Gates_3 :
+private theorem h_Gates_4 :
     [Oracle.Arm64.Gates.hint_kissat_bve_elim_clause] =
       chunksHints Arm64.Gates.cert.part1.chunks := by
   t_kernel_rfl
 
-private theorem h_Gates_4 :
+private theorem h_Gates_5 :
     [Oracle.Arm64.Gates.hint_kissat_find_and_gate] =
       chunksHints Arm64.Gates.KissatFindAndGate.cert.chunks := by
   t_kernel_rfl
 
-private theorem h_Gates_5 :
-    [Oracle.Arm64.Gates.hint_kissat_bve_get_ternary_clause] =
-      chunksHints Arm64.Gates.cert.part2.chunks := by
-  t_kernel_rfl
-
 private theorem h_Gates_6 :
-    [Oracle.Arm64.Gates.hint_kissat_match_ternary_clause] =
-      chunksHints Arm64.Gates.KissatMatchTernaryClause.cert.chunks := by
+    [Oracle.Arm64.Gates.hint_kissat_bve_get_ternary_clause,
+      Oracle.Arm64.Gates.hint_kissat_match_ternary_clause] =
+      chunksHints Arm64.Gates.cert.part2.chunks := by
   t_kernel_rfl
 
 private theorem h_Gates_7 :
@@ -183,20 +182,21 @@ private theorem h_Gates_7 :
 theorem h_sub_Gates :
     Oracle.Arm64.Gates.hints =
       chunksHints (SegChunks.allChunks
-      [Arm64.Gates.KissatFindEquivalenceGateDir.cert, Arm64.Gates.cert.part0,
+      [Arm64.Gates.KissatFindEquivalenceGateDir.cert,
+        Arm64.Gates.KissatEliminateVariableScore.cert, Arm64.Gates.cert.part0,
         Arm64.Gates.KissatElimHeapPush.cert, Arm64.Gates.cert.part1,
         Arm64.Gates.KissatFindAndGate.cert, Arm64.Gates.cert.part2,
-        Arm64.Gates.KissatMatchTernaryClause.cert, Arm64.Gates.KissatFindIteGateSide.cert]) := by
+        Arm64.Gates.KissatFindIteGateSide.cert]) := by
   change
     [Oracle.Arm64.Gates.hint_kissat_find_equivalence_gate_dir] ++
-    ([Oracle.Arm64.Gates.hint_kissat_eliminate_variable_score,
-      Oracle.Arm64.Gates.hint_kissat_elim_heap_up,
+    ([Oracle.Arm64.Gates.hint_kissat_eliminate_variable_score] ++
+    ([Oracle.Arm64.Gates.hint_kissat_elim_heap_up,
       Oracle.Arm64.Gates.hint_kissat_elim_heap_down] ++
     ([Oracle.Arm64.Gates.hint_kissat_elim_heap_push] ++
     ([Oracle.Arm64.Gates.hint_kissat_bve_elim_clause] ++
     ([Oracle.Arm64.Gates.hint_kissat_find_and_gate] ++
-    ([Oracle.Arm64.Gates.hint_kissat_bve_get_ternary_clause] ++
-    ([Oracle.Arm64.Gates.hint_kissat_match_ternary_clause] ++
+    ([Oracle.Arm64.Gates.hint_kissat_bve_get_ternary_clause,
+      Oracle.Arm64.Gates.hint_kissat_match_ternary_clause] ++
     [Oracle.Arm64.Gates.hint_kissat_find_ite_gate_side]
     )))))) = _
   refine hints_cons_eq (T := armTarget) ?_ ?_

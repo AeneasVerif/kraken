@@ -3,7 +3,7 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Arm64.Isa
-public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS72
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS73
 
 set_option autoImplicit false
 
@@ -125,7 +125,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "klxWp/+uWel////lWZlcjxdzmf//iWad////slmkzv/vlzlp/typv/t/yrv/x+fy/x/+gyx/tdYkl/x+fy/x/+",
   "gy//+/old+//otdt/+/old+//otd/+/old+//otcxx/oz/t+jt/++/zye/yz+k/kuap/d/z/a+lz//bkl//typ",
   "v/t/yrv++/xvladvl+n+ttc//bv/yd///yavxo////V0008B0123FGHIJKL00"]
-  { h with crossData := CrossOracleS72.cd_arm_kissat_reorder_impl }
+  { h with crossData := CrossOracleS73.cd_arm_kissat_reorder_impl }
 @[expose] def ext_kissat_reorder_impl : List (SigEntry × Nat) :=
   [(("f64u_add_slow", [i64, i64], [i64]), 48),
    (("f64u_mul", [i64, i64], [i64]), 80),

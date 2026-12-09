@@ -29,6 +29,6 @@ seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Tiers.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Tiers.ext) (chunkSize := 1) (maxDirs := 600)
   (maxBound := 2048) (pruneExt := true)
-  (exclude := ["kissat_decision_rate_update"])
+  (exclude := ["kissat_compute_tier_limits_mode"])
 
 end LeanQbe.T.Examples.Kissat.Build.Arm64.Tiers

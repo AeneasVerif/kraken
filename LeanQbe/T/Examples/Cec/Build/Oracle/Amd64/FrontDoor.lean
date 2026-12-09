@@ -147,9 +147,9 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
    (("fd_wr32", [i64, i32], []), 0)]
 
 @[expose] def hint_fd_init_ctx : x64Isa.Hints := _decH #[
-  "X71910170916020B020B040204091109180802180102110618090802010424143424800610260520300100",
-  "0100000000A5GB977043J4050002YB2303N22300XqkWgrgogWWmnYaWWeK0oWWWWWWWaWWWWWW00gXWWWWWWW",
-  "WYYWWnaYo10YWW00X////Zz////////hxtkzngxT00011200"]
+  "X61910170916020B020B040204091109180802180102110618090802142414342480061026052030010001",
+  "00000000A5GB977043J4050001Z320610XqkWgrgogeWmnYaWWeK0oWWWWWWWaWWWWWW00gXWWWWWWWWYYWWna",
+  "Yo10YWW00X////Zz////////hxtkzngxT00001200"]
 @[expose] def ext_fd_init_ctx : List (SigEntry × Nat) :=
   [(("fd_parse_aig_hdr", [i64, i32], [.bool]), 80),
    (("fd_scan_rmap", [i64], [.bool]), 80),
@@ -158,7 +158,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 @[expose] def hint_cec_build_aiger_step_miter : x64Isa.Hints := _decH #[
   "2297020010001000000001120210mWWW00Xaof002000/////R00001200"]
 @[expose] def ext_cec_build_aiger_step_miter : List (SigEntry × Nat) :=
-  [(("fd_init_ctx", [i64], [i64]), 112),
+  [(("fd_init_ctx", [i64], [i64]), 96),
    (("fd_fill_tables", [i64], []), 64),
    (("fd_parse_latches", [i64, i32], [.bool]), 96),
    (("fd_parse_outs", [i64, i32], [.bool]), 80),
