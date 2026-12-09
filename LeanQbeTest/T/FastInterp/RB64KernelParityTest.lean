@@ -358,11 +358,11 @@ private meta def runAVMEmpty (P : FastInterp.Prog) (entrySym : String) (args : L
   suiteParityOk lratMod 0 25 0 0 0 &&
   suiteParityOk ariscaMod 0 38 0 0 0
 
--- Kissat (`kissatFiPlan`): 2/2 Float64 (`subop 8`), 169/169 op 130!
+-- Kissat (`kissatFiPlan`): 2/2 Float64 (`subop 8`), 172/172 op 130!
 #guard
-  suiteParityOk (fiPrepassPar kissatFiPlan kissatFiMod) 0 169 2 0 0
+  suiteParityOk (fiPrepassPar kissatFiPlan kissatFiMod) 0 172 2 0 0
 
--- Bitblast (`stageBvMod`) & Cec (`stageCecMod`): 2/2 Float64 (`subop 8`), 183/183 op 130 each!
+-- Bitblast (`stageBvMod`) & Cec (`stageCecMod`): 2/2 Float64 (`subop 8`), 186/186 op 130 each!
 #guard
   let bvMod : Module :=
     let kInl := LeanQbe.T.Examples.Kissat.Src.Full.kissatModule.inlinePlan
@@ -379,7 +379,7 @@ private meta def runAVMEmpty (P : FastInterp.Prog) (entrySym : String) (args : L
   let cecMod : Module :=
     let m0 := cecFiModOf LeanQbe.T.Examples.Cec.KissatLink.cecPlanLinkedMod
     fiPrepassPar (policyToInlPlan (InlinePolicy.const 40) m0) m0
-  suiteParityOk bvMod 0 183 2 0 0 &&
-  suiteParityOk cecMod 0 183 2 0 0
+  suiteParityOk bvMod 0 186 2 0 0 &&
+  suiteParityOk cecMod 0 186 2 0 0
 
 end LeanQbeTest.T.FastInterp.RB64KernelParityTest
