@@ -160,7 +160,6 @@ private theorem assign_tail_wp (Γ : Env) (Q : Post []) (X : XPost)
     (hmax_lt : h.max_vars.toNat < 2 ^ 31)
     (htpos_len : h.cur_vars.toNat ≤ tpos.length)
     (htrl_len : h.max_vars.toNat ≤ trl.length)
-    (hlit_div : ((lit >>> 1#32).setWidth 64).toNat = lit.toNat / 2)
     (hdiv_nat : (lit >>> (1 : Nat)).toNat = lit.toNat / 2)
     (hncv : ¬h.cur_vars.toNat ≤ lit.toNat / 2)
     (hnte : ¬h.max_vars.toNat ≤ h.trail_end.toNat)
@@ -381,7 +380,7 @@ private theorem kissat_assign_at_level_lvl0_wp (Γ : Env)
                           rw [Blocks.get_here]
                           refine assign_tail_wp Γ Q X p h h_a lit vals' ph_g fl' lvl' rsns'
                             trl tpos (AssignDeactExtraMem h_d qp' qn' qs hp' ps' sc ⋆ R) m_a
-                            hcfg_a hmax_lt htpos_len htrl_len hlit_div hdiv_nat
+                            hcfg_a hmax_lt htpos_len htrl_len hdiv_nat
                             (by omega) hnte hte_a_eq hm_a' ?_
                           intro m_f hm_f
                           have hhdr : h_a.set_trail_end (h.trail_end + 1#64) =
@@ -646,7 +645,7 @@ private theorem kissat_assign_at_level_pos_wp (Γ : Env)
                           refine assign_tail_wp Γ Q X p h h_a lit
                             ((vals.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8) ph_g fl_g
                             (lvl.set (lit.toNat / 2) alvl) rsns_g trl tpos R m_a hcfg_a
-                            hmax_lt htpos_len htrl_len hlit_div hdiv_nat
+                            hmax_lt htpos_len htrl_len hdiv_nat
                             hncv hnte hte_a_eq hm_a' ?_
                           intro m' hm'
                           have hnot : ¬(h.cur_vars.toNat ≤ lit.toNat / 2 ∨

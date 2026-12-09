@@ -671,6 +671,21 @@ private def hasNestedOrOfNatMod (e : Expr) : Bool :=
           hasConstAny i0 #[``HSub.hSub, ``Nat.sub, ``BitVec.toNat])
     | none => false).isSome
 
+private def hasTwoPowMod (e : Expr) : Bool :=
+  (e.find? fun sub =>
+    let s := sub.consumeMData
+    let m? :=
+      if s.isAppOfArity ``HMod.hMod 6 && (s.getArg! 0).isConstOf ``Nat then some (s.getArg! 5)
+      else if s.isAppOfArity ``Nat.mod 2 then some (s.getArg! 1)
+      else none
+    m?.any fun m => (twoPowExp? m).isSome).isSome
+
+private def hasBitVecOfNatToNat (e : Expr) : Bool :=
+  (e.find? fun sub =>
+    let s := sub.consumeMData
+    s.isAppOfArity ``BitVec.toNat 2 &&
+      (s.getArg! 1).consumeMData.isAppOfArity ``OfNat.ofNat 3).isSome
+
 private def needsBvIdxNorm (ty : Expr) : Bool :=
   if ty.hasExprMVar then false
   else
@@ -684,6 +699,7 @@ private def needsBvIdxNorm (ty : Expr) : Bool :=
           ``HMul.hMul, ``HSub.hSub, ``BitVec.setWidth, ``BitVec.zeroExtend, ``HAnd.hAnd,
           ``Complement.complement
         ]) ||
+       (hasConstAny ty #[``GetElem.getElem] && (hasBitVecOfNatToNat ty || hasTwoPowMod ty)) ||
        hasNestedOrOfNatMod ty)
 
 private def normIdxEvalGround : Sym.Simp.Simproc := fun e => do
