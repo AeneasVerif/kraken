@@ -413,6 +413,7 @@ public import LeanQbe.T.Arm64.IselPairLemmas3
 public import LeanQbe.T.Arm64.IselPairLemmas4
 public import LeanQbe.T.Arm64.IselPairLemmas5
 public import LeanQbe.T.Arm64.IselPairLemmas6
+public import LeanQbe.T.Arm64.IselPairSpec
 public import LeanQbe.T.Arm64.IselPure
 public import LeanQbe.T.Arm64.IselShift
 public import LeanQbe.T.Arm64.IselShiftLemmas
