@@ -124,6 +124,11 @@ LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreRefinesDispatch LeanQbe.T.
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreRefinesDispatch LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreRefinesDispatch.coreStep_refines_rv32_dispatch
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreRefinesDispatch LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreRefinesDispatch.vexCore_refines_rv32_dispatch
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreRefinesDispatch LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreRefinesDispatch.netlistTrace_refines_rv32_of_dispatch
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xRefinesRv32 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xRefinesRv32.recoverByteMask4_expandByteMask4
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xRefinesRv32 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xRefinesRv32.qStepVexCacheSrams_projCmds_transparent
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xRefinesRv32 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xRefinesRv32.baochip1xSiliconWrap_step_vex_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xRefinesRv32 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xRefinesRv32.baochip1x_refines_rv32_dispatch
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xRefinesRv32 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xRefinesRv32.baochip1x_netlistTrace_refines_rv32_of_dispatch
 
 # Hardware datasheet & subsystem verification specs
 LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreStageSpecs LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreStageSpecs.regFile_reset_establishes_hwInv
