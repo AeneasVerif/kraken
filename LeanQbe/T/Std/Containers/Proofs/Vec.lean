@@ -8,6 +8,7 @@ public import LeanQbe.T.Std.Containers.Src.Vec
 public import LeanQbe.T.Std.Containers.Spec.Vec
 public import LeanQbe.T.Std.Alloc.Spec.Slab
 public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Std.Containers.Proofs.ExecKit
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -36,6 +37,8 @@ and segment certificate `c0VecSegCert : SegCert Spec.Slab.allocSpecs c0_vec_fns 
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Std.Containers.Proofs.Vec
 
@@ -49,6 +52,8 @@ open LeanQbe.T.Std.Alloc.Spec
 open LeanQbe.T.Std.Alloc.Spec.Slab
 open LeanQbe.T.Std.Containers.Src.Vec
 open LeanQbe.T.Std.Containers.Spec.Vec
+open LeanQbe.T.Std.Containers.Proofs.ExecKit
+  (bv64_mul8_ofNat_eq array64_split_idx array64_set_idx)
 
 /-! ## 1. Pure Growth & Spatial Array/Slack Helpers -/
 
@@ -61,12 +66,6 @@ private theorem vecHalfCap_toNat : (0x07FFFFFFFFFFFFFF#64 : BitVec 64).toNat = v
 private theorem bv64_mul8_eq {k : BitVec 64} (hk : 8 * k.toNat < 2 ^ 64) :
     k * 8#64 = BitVec.ofNat 64 (8 * k.toNat) :=
   BitVec.eq_of_toNat_eq (by rw [bv64_mul8_toNat_of_lt hk, bv64_ofNat_toNat_of_lt hk])
-
-private theorem bv64_mul8_ofNat_eq {k : Nat} (hk : 8 * k < 2 ^ 64) :
-    BitVec.ofNat 64 k * 8#64 = BitVec.ofNat 64 (8 * k) :=
-  BitVec.eq_of_toNat_eq (by
-    rw [bv64_mul8_toNat_of_lt (by rw [bv64_ofNat_toNat_of_lt (by omega)]; exact hk),
-      bv64_ofNat_toNat_of_lt (by omega), bv64_ofNat_toNat_of_lt hk])
 
 /-- Pure geometric growth recursion matching `c0_vec_reserve`'s doubling loop. -/
 private def vecGrowLoop (cur need : Nat) : Nat :=
@@ -83,14 +82,14 @@ decreasing_by
 
 private theorem vecGrowLoop_ge {cur need : Nat} (h : need ≤ cur) :
     vecGrowLoop cur need = cur := by
-  unfold vecGrowLoop; simp [h]
+  unfold vecGrowLoop; rw [dite_eq_left h]
 
 private theorem vecGrowLoop_half {cur need : Nat} (h1 : cur < need) (h2 : vecHalfCap < cur) :
     vecGrowLoop cur need = need := by
   unfold vecGrowLoop
   have h1' : ¬ need ≤ cur := Nat.not_le_of_lt h1
   have h0 : cur ≠ 0 := by unfold vecHalfCap at h2; omega
-  simp [h1', h0, h2]
+  rw [dite_eq_right h1', ite_eq_right h0, ite_eq_left h2]
 
 private theorem vecGrowLoop_step {cur need : Nat}
     (h1 : cur < need) (hpos : 0 < cur) (h2 : cur ≤ vecHalfCap) :
@@ -99,7 +98,7 @@ private theorem vecGrowLoop_step {cur need : Nat}
   have h1' : ¬ need ≤ cur := Nat.not_le_of_lt h1
   have h0 : cur ≠ 0 := Nat.ne_of_gt hpos
   have h2' : ¬ vecHalfCap < cur := Nat.not_lt_of_le h2
-  simp [h1', h0, h2']
+  rw [dite_eq_right h1', ite_eq_right h0, ite_eq_right h2']
 
 private theorem vecGrowLoop_bounds_aux :
     ∀ (n cur need : Nat), vecHalfCap + 1 - cur ≤ n → 0 < cur → cur ≤ vecMaxCap →
@@ -143,26 +142,6 @@ private theorem vecGrowLoop_bounds {cur need : Nat}
   vecGrowLoop_bounds_aux (vecHalfCap + 1 - cur) cur need (Nat.le_refl _)
     hcur_pos hcur_le hneed
 
-private theorem array64_isArray : IsArray 8 cell64 array64 :=
-  ⟨fun a => by rw [array64_eq_array, array_nil], fun a x xs => by
-    rw [array64_eq_array, array_cons, cell64_eq_cell, ← array64_eq_array]; rfl⟩
-
-private theorem array64_split_idx (buf : BitVec 64) (xs : List (BitVec 64)) (k : Nat)
-    (hk : k < xs.length) :
-    array64 buf xs =
-      (cell64 (buf + BitVec.ofNat 64 (8 * k)) xs[k] ⋆
-        (array64 buf (xs.take k) ⋆
-          array64 (buf + BitVec.ofNat 64 (8 * k + 8)) (xs.drop (k + 1)))) :=
-  array64_isArray.split_mul buf xs k hk
-
-private theorem array64_set_idx (buf : BitVec 64) (xs : List (BitVec 64)) (v : BitVec 64)
-    (k : Nat) (hk : k < xs.length) :
-    array64 buf (xs.set k v) =
-      (cell64 (buf + BitVec.ofNat 64 (8 * k)) v ⋆
-        (array64 buf (xs.take k) ⋆
-          array64 (buf + BitVec.ofNat 64 (8 * k + 8)) (xs.drop (k + 1)))) :=
-  array64_isArray.split_replace_mul buf xs v k hk
-
 private theorem array64_append_one (buf : BitVec 64) (xs : List (BitVec 64)) (v : BitVec 64) :
     array64 buf (xs ++ [v]) =
       (array64 buf xs ⋆ cell64 (buf + BitVec.ofNat 64 (8 * xs.length)) v) := by
@@ -195,7 +174,7 @@ private theorem cell64_to_region (a v : BitVec 64) :
     unfold cell bytes; dsimp only [toBits]; rw [hk, BitVec.setWidth_eq]
   rw [heq] at hm
   have hlen : (Int.toBytes 8 v.toInt).length = 8 := Int.toBytes_length 8 v.toInt
-  simpa [hlen] using bytes_to_region hm
+  simpa only [hlen] using bytes_to_region hm
 
 private theorem vec_carve_slot {buf : BitVec 64} {cap bufCap : Nat} {xs : List (BitVec 64)}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -315,14 +294,15 @@ theorem c0_vec_init_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec) :
         first
         | exact False.elim (by contradiction)
         | (refine Or.inr ⟨rfl, Nat.zero_le _, 0#64, 0, live, ?_, ?_, fun _ _ => rfl, ?_⟩
-           · exact ⟨⟨Nat.le_refl _, Nat.zero_le _, by simp⟩, fun hz => absurd rfl hz⟩
-           · simp
+           · exact ⟨⟨Nat.le_refl _, Nat.zero_le _, by
+               rw [ite_eq_left rfl]; exact ⟨rfl, rfl, rfl⟩⟩, fun hz => absurd rfl hz⟩
+           · rw [ite_eq_left rfl]; exact ⟨rfl, rfl, rfl⟩
            · unfold Vec.At; simp only [↓reduceIte, List.length_nil, sep_emp]
              exact sep_cast ‹_› (by ac_rfl))
   · by_cases hmax : vecMaxCap < initCap.toNat
     · have hmv := vecMaxCap_toNat
       sym =>
-        fsteps_nogrp
+        fsteps
         all_goals ftactic =>
           first
           | exact False.elim (h0 (‹initCap = 0›.trans rfl))
@@ -331,14 +311,15 @@ theorem c0_vec_init_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec) :
              unfold Vec.At; simp only [↓reduceIte, List.length_nil, sep_emp]
              exact sep_cast ‹_› (by ac_rfl))
     · have hcap_pos : 0 < initCap.toNat := by
-        have : initCap.toNat ≠ 0 := fun hz => h0 (BitVec.eq_of_toNat_eq (by simpa using hz))
+        have : initCap.toNat ≠ 0 :=
+          fun hz => h0 (BitVec.eq_of_toNat_eq (by simpa only [BitVec.toNat_zero] using hz))
         omega
       have hcap_le : initCap.toNat ≤ vecMaxCap := Nat.le_of_not_lt hmax
       have hfit8 : 8 * initCap.toNat < 2 ^ 64 := by unfold vecMaxCap at hcap_le; omega
       have hmul8 : initCap * 8#64 = BitVec.ofNat 64 (8 * initCap.toNat) := bv64_mul8_eq hfit8
       have hmv := vecMaxCap_toNat
       sym =>
-        fsteps_nogrp
+        fsteps
         all_goals ftactic =>
           first
           | exact False.elim (h0 (by assumption))
@@ -354,7 +335,7 @@ theorem c0_vec_init_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec) :
              rcases hmal with ⟨rfl, hoom, hm_oom⟩ |
                  ⟨bufCap, hbnz, hba16, h8le, _, _, h16c, hbb, hnone, hm_buf⟩
              · sym =>
-                 fsteps_nogrp
+                 fsteps
                  all_goals ftactic =>
                    first
                    | exact False.elim (by contradiction)
@@ -369,7 +350,7 @@ theorem c0_vec_init_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec) :
                  rw [ite_eq_right hbnz]
                  exact ⟨hcap_pos, by omega, by omega, hbb⟩
                sym =>
-                 fsteps_nogrp
+                 fsteps
                  all_goals ftactic =>
                    first
                    | exact False.elim (hbnz (‹buf = 0›.trans rfl))
@@ -404,7 +385,7 @@ theorem c0_vec_free_wp (Γ : Env) (hFree : Γ.Has "c0_free" c0FreeSpec) :
     unfold Vec.At at hm
     simp only [↓reduceIte, sep_emp, List.length_nil] at hm
     sym =>
-      fsteps_nogrp
+      fsteps
       ftactic =>
         apply wp_call_of_spec; apply hFree; dsimp only [vals, Arg.val]
         refine ⟨poolBase, poolCap, live,
@@ -412,7 +393,7 @@ theorem c0_vec_free_wp (Γ : Env) (hFree : Γ.Has "c0_free" c0FreeSpec) :
         simp only [↓reduceIte]
         refine ⟨sep_cast hm (by ac_rfl), fun m' hm' => ?_⟩
         sym =>
-          fsteps_nogrp
+          fsteps
           ftactic =>
             refine ⟨fun _ _ => rfl, ?_⟩
             simp only [↓reduceIte]
@@ -423,7 +404,7 @@ theorem c0_vec_free_wp (Γ : Env) (hFree : Γ.Has "c0_free" c0FreeSpec) :
     have hm_reg := Vec.At_to_hdr_region hwf.1 hb hm_at
     have hlive_buf : live buf = some bufCap := hwf.2 hb
     sym =>
-      fsteps_nogrp
+      fsteps
       ftactic =>
         apply wp_call_of_spec; apply hFree; dsimp only [vals, Arg.val]
         refine ⟨poolBase, poolCap, live,
@@ -432,7 +413,7 @@ theorem c0_vec_free_wp (Γ : Env) (hFree : Γ.Has "c0_free" c0FreeSpec) :
         rw [ite_eq_right hb]
         refine ⟨bufCap, hlive_buf, sep_cast hm_reg (by ac_rfl), fun m' hm' => ?_⟩
         sym =>
-          fsteps_nogrp
+          fsteps
           ftactic =>
             rw [ite_eq_right hb]
             refine ⟨fun q hq => AllocMap.erase_ne _ hq, ?_⟩
@@ -489,7 +470,7 @@ theorem c0_vec_reserve_wp (Γ : Env) (hRealloc : Γ.Has "c0_realloc" c0ReallocSp
   clear hm
   by_cases hfit : needCap.toNat ≤ cap
   · sym =>
-      fsteps_nogrp
+      fsteps
       all_goals ftactic =>
         first
         | exact False.elim (by rw [hcap_bv] at *; omega)
@@ -501,7 +482,7 @@ theorem c0_vec_reserve_wp (Γ : Env) (hRealloc : Γ.Has "c0_realloc" c0ReallocSp
     by_cases hmax : vecMaxCap < needCap.toNat
     · have hmv := vecMaxCap_toNat
       sym =>
-        fsteps_nogrp
+        fsteps
         all_goals ftactic =>
           first
           | exact False.elim (by rw [hcap_bv] at *; omega)
@@ -577,7 +558,7 @@ theorem c0_vec_reserve_wp (Γ : Env) (hRealloc : Γ.Has "c0_realloc" c0ReallocSp
                        rcases hrest with ⟨rfl, rfl, rfl⟩
                        simp only [hb0, ↓reduceIte, List.length_nil] at hm_after
                        sym =>
-                         fsteps_nogrp
+                         fsteps
                          ftactic =>
                            apply wp_call_of_spec; apply hRealloc; dsimp only [vals, Arg.val]
                            dsimp only [c0ReallocSpec]
@@ -590,7 +571,7 @@ theorem c0_vec_reserve_wp (Γ : Env) (hRealloc : Γ.Has "c0_realloc" c0ReallocSp
                            rcases hmal with ⟨rfl, hoom, hm_oom⟩ |
                                ⟨newBufCap, hp2nz, hp2a16, h8new, _, _, h16new, hp2bb, hnone, hm_new⟩
                            · sym =>
-                               fsteps_nogrp
+                               fsteps
                                all_goals ftactic =>
                                  first
                                  | exact False.elim (by contradiction)
@@ -606,7 +587,7 @@ theorem c0_vec_reserve_wp (Γ : Env) (hRealloc : Γ.Has "c0_realloc" c0ReallocSp
                                  (Nat.le_of_lt hnew_lt) (by omega) hp2nz hp2a16 h8new hp2bb
                                  (by rw [ite_eq_left hb0]; exact hnone)
                              sym =>
-                               fsteps_nogrp
+                               fsteps
                                all_goals ftactic =>
                                  first
                                  | exact False.elim (hp2nz (‹p2 = 0›.trans rfl))
@@ -647,7 +628,7 @@ theorem c0_vec_reserve_wp (Γ : Env) (hRealloc : Γ.Has "c0_realloc" c0ReallocSp
                          have h0_eq : (0#64 : BitVec 64).toNat = 0 := rfl
                          rw [h0_eq] at ht; omega
                        sym =>
-                         fsteps_nogrp
+                         fsteps
                          ftactic =>
                            apply wp_call_of_spec; apply hRealloc; dsimp only [vals, Arg.val]
                            dsimp only [c0ReallocSpec]
@@ -662,7 +643,7 @@ theorem c0_vec_reserve_wp (Γ : Env) (hRealloc : Γ.Has "c0_realloc" c0ReallocSp
                                ⟨newBufCap, bs', hp2nz, hp2a16, h8new, _, _, h16new, hp2bb,
                                 hlive_new, hbs'_len, hbs'_take, hm_new⟩
                            · sym =>
-                               fsteps_nogrp
+                               fsteps
                                all_goals ftactic =>
                                  first
                                  | exact False.elim (by contradiction)
@@ -688,7 +669,7 @@ theorem c0_vec_reserve_wp (Γ : Env) (hRealloc : Γ.Has "c0_realloc" c0ReallocSp
                                rwa [List.take_take, List.take_take, Nat.min_eq_left hlen_fit,
                                  hbs_take] at ht
                              sym =>
-                               fsteps_nogrp
+                               fsteps
                                all_goals ftactic =>
                                  first
                                  | exact False.elim (hp2nz (‹p2 = 0›.trans rfl))
@@ -715,7 +696,7 @@ theorem c0_vec_reserve_wp (Γ : Env) (hRealloc : Γ.Has "c0_realloc" c0ReallocSp
                      · have hcur_eq : cur = newCap := by rw [← hcur_loop, vecGrowLoop_ge hdone]
                        subst hcur_eq
                        sym =>
-                         fsteps_nogrp
+                         fsteps
                          all_goals ftactic =>
                            first
                            | exact False.elim (by rw [hcur_toNat] at *; omega)
@@ -725,7 +706,7 @@ theorem c0_vec_reserve_wp (Γ : Env) (hRealloc : Γ.Has "c0_realloc" c0ReallocSp
                        · have hnew_eq : needCap.toNat = newCap := by
                            rw [← hcur_loop, vecGrowLoop_half hcur_lt hgt_half]
                          sym =>
-                           fsteps_nogrp
+                           fsteps
                            all_goals ftactic =>
                              first
                              | exact False.elim (by rw [hcur_toNat, hhalf] at *; omega)
@@ -747,7 +728,7 @@ theorem c0_vec_reserve_wp (Γ : Env) (hRealloc : Γ.Has "c0_realloc" c0ReallocSp
                              (BitVec.ofNat 64 cur).toNat * (2 : BitVec 64).toNat = 2 * cur := by
                            rw [hcur_toNat, show (2 : BitVec 64).toNat = 2 from rfl, Nat.mul_comm]
                          sym =>
-                           fsteps_nogrp
+                           fsteps
                            all_goals ftactic =>
                              first
                              | exact False.elim (by rw [hcur_toNat, hhalf] at *; omega)
@@ -757,7 +738,7 @@ theorem c0_vec_reserve_wp (Γ : Env) (hRealloc : Γ.Has "c0_realloc" c0ReallocSp
                              | exact sep_cast hm_lp (by ac_rfl)
                    · intro B L hB hL
                      sym =>
-                       fsteps_nogrp
+                       fsteps
                        all_goals ftactic =>
                          first
                          | exact ⟨hnc0_pos, hloop_ge0, rfl⟩
@@ -765,18 +746,18 @@ theorem c0_vec_reserve_wp (Γ : Env) (hRealloc : Γ.Has "c0_realloc" c0ReallocSp
              · intro J1 hJ1
                by_cases hcz : cap = 0
                · sym =>
-                   fsteps_nogrp
+                   fsteps
                    all_goals ftactic =>
                      first
                      | exact False.elim (by omega)
-                     | (have : nc0 = 8 := by simp [nc0, hcz]
+                     | (have : nc0 = 8 := by simp only [nc0, hcz, ↓reduceIte]
                         rw [this]; exact ⟨rfl, rfl⟩)
                · sym =>
-                   fsteps_nogrp
+                   fsteps
                    all_goals ftactic =>
                      first
                      | exact False.elim (by omega)
-                     | (have : nc0 = cap := by simp [nc0, hcz]
+                     | (have : nc0 = cap := by simp only [nc0, hcz, ↓reduceIte]
                         rw [this]; exact ⟨rfl, rfl⟩))
 
 /-- WP soundness proof for `c0_vec_push`. -/
@@ -845,7 +826,7 @@ theorem c0_vec_push_wp (Γ : Env) (hReserve : Γ.Has "c0_vec_reserve" c0VecReser
         obtain ⟨bs', hbs'_len, hm_carve'⟩ := vec_carve_slot hwf'.1 hb' hlt' hm_reg
         clear hm_ok hm_reg
         sym =>
-          fsteps_nogrp
+          fsteps
           all_goals ftactic =>
             first
             | exact False.elim (by contradiction)
@@ -864,7 +845,7 @@ theorem c0_vec_push_wp (Γ : Env) (hReserve : Γ.Has "c0_vec_reserve" c0VecReser
       · intro J hJ
         by_cases hfull : xs.length < cap
         · sym =>
-            fsteps_nogrp
+            fsteps
             all_goals ftactic =>
               first
               | exact False.elim (by omega)
@@ -877,7 +858,7 @@ theorem c0_vec_push_wp (Γ : Env) (hReserve : Γ.Has "c0_vec_reserve" c0VecReser
           by_cases hmax : vecMaxCap ≤ xs.length
           · have hmv := vecMaxCap_toNat
             sym =>
-              fsteps_nogrp
+              fsteps
               all_goals ftactic =>
                 first
                 | exact False.elim (by omega)
@@ -891,7 +872,7 @@ theorem c0_vec_push_wp (Γ : Env) (hReserve : Γ.Has "c0_vec_reserve" c0VecReser
                 Nat.mod_eq_of_lt hneed_264]
             have hmv := vecMaxCap_toNat
             sym =>
-              fsteps_nogrp
+              fsteps
               all_goals ftactic =>
                 first
                 | (simp only [hmv] at *; exact False.elim (by omega))
@@ -905,7 +886,7 @@ theorem c0_vec_push_wp (Γ : Env) (hReserve : Γ.Has "c0_vec_reserve" c0VecReser
                    · rcases hoom_disj with hgt_max | ⟨_, _, newCap, h1, h2, h3, hoom⟩
                      · rw [hneed_bv] at hgt_max; exact False.elim (by omega)
                      · sym =>
-                         fsteps_nogrp
+                         fsteps
                          all_goals ftactic =>
                            first
                            | exact False.elim (by contradiction)
@@ -916,7 +897,7 @@ theorem c0_vec_push_wp (Γ : Env) (hReserve : Γ.Has "c0_vec_reserve" c0VecReser
                                 hm_fail⟩)
                    · rw [hneed_bv] at hcap'_ge
                      sym =>
-                       fsteps_nogrp
+                       fsteps
                        all_goals ftactic =>
                          first
                          | exact False.elim (by contradiction)
@@ -939,7 +920,7 @@ theorem c0_vec_pop_wp (Γ : Env) :
   · subst hne
     unfold Vec.At at hm
     sym =>
-      fsteps_nogrp
+      fsteps
       all_goals ftactic =>
         first
         | exact False.elim (by contradiction)
@@ -975,7 +956,7 @@ theorem c0_vec_pop_wp (Γ : Env) :
       sep_cast hm (by ac_rfl)
     clear hm
     sym =>
-      fsteps_nogrp
+      fsteps
       all_goals ftactic =>
         first
         | exact False.elim (by rw [hlen_bv] at *; omega)
@@ -1010,20 +991,20 @@ theorem c0_vec_get_wp (Γ : Env) :
     rw [ite_eq_right hb, array64_split_idx buf xs idx.toNat hlt] at hm
     rw [← hmul_eq] at hm
     sym =>
-      fsteps_nogrp
+      fsteps
       all_goals ftactic =>
         first
         | exact False.elim (by rw [hlen_bv] at *; omega)
         | (have hdec : decide (idx.toNat < xs.length) = true := decide_eq_true hlt
-           simpa [hdec, hlt] using hQ)
+           dsimp only at hQ; rw [hdec, dite_eq_left hlt] at hQ; exact hQ)
   · unfold Vec.At at hm
     sym =>
-      fsteps_nogrp
+      fsteps
       all_goals ftactic =>
         first
         | exact False.elim (by rw [hlen_bv] at *; omega)
         | (have hdec : decide (idx.toNat < xs.length) = false := decide_eq_false hlt
-           simpa [hdec, hlt] using hQ)
+           dsimp only at hQ; rw [hdec, dite_eq_right hlt] at hQ; exact hQ)
 
 /-- WP soundness proof for `c0_vec_set`. -/
 theorem c0_vec_set_wp (Γ : Env) :
@@ -1050,7 +1031,7 @@ theorem c0_vec_set_wp (Γ : Env) :
     rw [ite_eq_right hb, array64_split_idx buf xs idx.toNat hlt] at hm
     rw [← hmul_eq] at hm
     sym =>
-      fsteps_nogrp
+      fsteps
       all_goals ftactic =>
         first
         | exact False.elim (by rw [hlen_bv] at *; omega)
@@ -1065,7 +1046,7 @@ theorem c0_vec_set_wp (Γ : Env) :
   · have hdec : decide (idx.toNat < xs.length) = false := decide_eq_false hlt
     unfold Vec.At at hm
     sym =>
-      fsteps_nogrp
+      fsteps
       all_goals ftactic =>
         first
         | exact False.elim (by rw [hlen_bv] at *; omega)
@@ -1082,7 +1063,7 @@ theorem c0VecSegCert : SegCert allocSpecs c0_vec_fns specs := by
   have hFree := has_c0_free hSlab
   have hRealloc := has_c0_realloc hSlab
   have hReserve := has_c0_vec_reserve hVec
-  simp only [TableImpl, c0_vec_fns, Spec.Vec.specs]
+  dsimp only [TableImpl, c0_vec_fns, Spec.Vec.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, c0_vec_init_wp Γ hMalloc⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, c0_vec_free_wp Γ hFree⟩

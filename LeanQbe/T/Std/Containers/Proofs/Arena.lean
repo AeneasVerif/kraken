@@ -32,6 +32,8 @@ and segment cert `c0ArenaSegCert : SegCert Spec.Slab.allocSpecs c0_arena_fns Spe
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Std.Containers.Proofs.Arena
 
@@ -236,7 +238,7 @@ theorem c0_arena_alloc_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
                   refine wp_join_state0 (α := Unit) (fun _ _ => False) (fun J _ _ hF => hF.elim) ?_
                   intro J hJ
                   sym =>
-                    fsteps_nogrp
+                    fsteps
                     all_goals ftactic =>
                       first
                       | exact False.elim (hcnz (‹c.ptr = 0›.trans rfl))
@@ -292,7 +294,7 @@ theorem c0_arena_alloc_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
                             unfold arenaMaxAlloc at hm1
                             exact Nat.mod_eq_of_lt (by omega)
                           sym =>
-                            fsteps_nogrp
+                            fsteps
                             ftactic =>
                               apply wp_call_of_spec; apply hMalloc; dsimp only [vals, Arg.val]
                               refine ⟨poolBase, poolCap, live,
@@ -304,7 +306,7 @@ theorem c0_arena_alloc_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
                                   ⟨allocCap, hblk_nz, hblk_al16, h32_le, _, _, h16_ac,
                                    hblk_bound, hnone, hm_blk⟩
                               · sym =>
-                                  fsteps_nogrp
+                                  fsteps
                                   all_goals ftactic =>
                                     first
                                     | exact False.elim (by contradiction)
@@ -400,7 +402,7 @@ theorem c0_arena_alloc_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
                                   rw [BitVec.toNat_add, h32_eq, Nat.mod_eq_of_lt hsum_blk]
                                   omega
                                 sym =>
-                                  fsteps_nogrp
+                                  fsteps
                                   all_goals ftactic =>
                                     first
                                     | exact False.elim (hblk_nz (‹blk = 0›.trans rfl))
@@ -424,7 +426,7 @@ theorem c0_arena_alloc_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
                         · intro J3 hJ3
                           by_cases hgt : dcap.toNat < asz.toNat
                           · sym =>
-                              fsteps_nogrp
+                              fsteps
                               all_goals ftactic =>
                                 first
                                 | exact False.elim (by rw [BitVec.lt_def] at *; omega)
@@ -432,7 +434,7 @@ theorem c0_arena_alloc_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
                                     rw [show max dcap.toNat asz.toNat = asz.toNat by omega,
                                       BitVec.ofNat_toNat, BitVec.setWidth_eq], rfl⟩
                           · sym =>
-                              fsteps_nogrp
+                              fsteps
                               all_goals ftactic =>
                                 first
                                 | exact False.elim (by rw [BitVec.lt_def] at *; omega)
@@ -443,7 +445,7 @@ theorem c0_arena_alloc_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
                     rcases chunks with _ | ⟨c, rest⟩
                     · simp only [chunkHeadPtr, sep_emp] at hm
                       sym =>
-                        fsteps_nogrp
+                        fsteps
                         all_goals ftactic =>
                           first
                           | exact False.elim (by contradiction)
@@ -460,7 +462,7 @@ theorem c0_arena_alloc_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
                       unfold chunkOwnMem at hm
                       dsimp only at hm ⊢
                       sym =>
-                        fsteps_nogrp
+                        fsteps
                         all_goals ftactic =>
                           first
                           | (apply hJ2 () _; unfold chunksOwnMem chunkHeadPtr chunkOwnMem;
@@ -483,13 +485,13 @@ theorem c0_arena_alloc_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec)
             by_cases h0 : sz = 0#64
             · subst h0
               sym =>
-                fsteps_nogrp
+                fsteps
                 all_goals ftactic =>
                   first
                   | exact absurd rfl (by intro h0'; exact ‹0#64 ≠ 0› h0')
                   | exact ⟨arenaAlignUp_zero.symm, rfl⟩
             · sym =>
-                fsteps_nogrp
+                fsteps
                 all_goals ftactic =>
                   first
                   | exact False.elim (h0 (‹sz = 0›.trans rfl))
@@ -557,7 +559,8 @@ private theorem mark_split_facts {chunks : List ArenaChunk} {mc mu : BitVec 64}
     rw [takeUntilMark_zero hnz, dropUntilMark_zero hnz]
     refine ⟨(List.append_nil _).symm, rfl, fun c hc => ⟨hnz c hc, hnz c hc⟩, ?_, ?_⟩
     · intro _ _ hc; cases hc
-    simp [AfterMarkMem, dropUntilMark_zero hnz, sep_emp]
+    dsimp only [AfterMarkMem]
+    rw [dropUntilMark_zero hnz, sep_emp]
   · subst hptr
     have hnd := hlwf.2
     rw [hsp] at hnd
@@ -574,7 +577,7 @@ private theorem mark_split_facts {chunks : List ArenaChunk} {mc mu : BitVec 64}
     · cases hc
       exact ⟨rfl, (hlwf.1 mcC (hsp ▸ List.mem_append_right _ List.mem_cons_self)).1.1,
         hle, hmu16⟩
-    · simp only [AfterMarkMem, htake, hdrop]
+    · dsimp only [AfterMarkMem]; rw [htake, hdrop]
 
 /-- WP soundness proof for `c0_arena_reset`. -/
 theorem c0_arena_reset_wp (Γ : Env) (hFree : Γ.Has "c0_free" c0FreeSpec) :
@@ -691,7 +694,7 @@ theorem c0_arena_reset_wp (Γ : Env) (hFree : Γ.Has "c0_free" c0FreeSpec) :
                 refine wp_join_state0 (α := Unit) (fun _ _ => False) (fun J _ _ hF => hF.elim) ?_
                 intro Js hJs
                 sym =>
-                  fsteps_nogrp
+                  fsteps
                   all_goals ftactic =>
                     first
                     | exact False.elim (hcnz (‹c.ptr = 0›.trans rfl))
@@ -728,7 +731,7 @@ theorem c0_arena_reset_wp (Γ : Env) (hFree : Γ.Has "c0_free" c0FreeSpec) :
                        refine ⟨c.allocCap, hclive, hm_free_in, ?_⟩
                        intro ml2 hm_after_free
                        sym =>
-                         fsteps_nogrp
+                         fsteps
                          all_goals ftactic =>
                            first
                            | omega
@@ -770,7 +773,7 @@ theorem c0_arena_reset_wp (Γ : Env) (hFree : Γ.Has "c0_free" c0FreeSpec) :
                               C0Arena).toBytes ⋆ R) ml'') ?_ ?_
                         · rintro Js2 _ ml'' hm_done
                           sym =>
-                            fsteps_nogrp
+                            fsteps
                             ftactic =>
                               refine ⟨by rw [hrst, htail_eq]; exact hawf',
                                 fun q hq => eraseChunks_ne hq, ?_⟩
@@ -785,7 +788,7 @@ theorem c0_arena_reset_wp (Γ : Env) (hFree : Γ.Has "c0_free" c0FreeSpec) :
                               exact sep_cast hm_done0 (by ac_rfl)
                         · intro Js2 hJs2
                           sym =>
-                            fsteps_nogrp
+                            fsteps
                             all_goals ftactic =>
                               first
                               | exact False.elim (by rw [hmc0] at *; contradiction)
@@ -868,7 +871,7 @@ theorem c0_arena_reset_wp (Γ : Env) (hFree : Γ.Has "c0_free" c0FreeSpec) :
                             chunksOwnMem suf ⋆ R) ml'') ?_ ?_
                         · rintro Js2 _ ml'' hm_done
                           sym =>
-                            fsteps_nogrp
+                            fsteps
                             ftactic =>
                               refine ⟨by rw [hrst, htail_eq]; exact hlive_tail,
                                 fun q hq => eraseChunks_ne hq, ?_⟩
@@ -879,7 +882,7 @@ theorem c0_arena_reset_wp (Γ : Env) (hFree : Γ.Has "c0_free" c0FreeSpec) :
                               exact sep_cast hm_done (by ac_rfl)
                         · intro Js2 hJs2
                           sym =>
-                            fsteps_nogrp
+                            fsteps
                             all_goals ftactic =>
                               first
                               | exact False.elim (hmc_nz (‹mcC.ptr = 0›.trans rfl))
@@ -887,7 +890,7 @@ theorem c0_arena_reset_wp (Γ : Env) (hFree : Γ.Has "c0_free" c0FreeSpec) :
                               | (apply hJs2 () _; framecalc using ‹_›)
                 · intro Js hJs
                   sym =>
-                    fsteps_nogrp
+                    fsteps
                     all_goals ftactic =>
                       first
                       | exact False.elim (by contradiction)
@@ -901,7 +904,7 @@ theorem c0_arena_free_wp (Γ : Env) (hReset : Γ.Has "c0_arena_reset" c0ArenaRes
   rintro ⟨h, a, ⟨⟩⟩ m Q X ⟨poolBase, poolCap, live, chunks, dcap, R, hawf, hm, hQ⟩
   unfold Func.wp c0_arena_free_body
   sym =>
-    fsteps_nogrp
+    fsteps
     ftactic =>
       apply wp_call_of_spec; apply hReset; dsimp only [vals, Arg.val]
       refine ⟨poolBase, poolCap, live, chunks, dcap, R, hawf, Or.inl ⟨rfl, rfl⟩, hm, ?_⟩
@@ -924,7 +927,7 @@ theorem c0ArenaSegCert : SegCert Spec.Slab.allocSpecs c0_arena_fns Spec.Arena.sp
   have hMalloc := has_c0_malloc hSlab
   have hFree := has_c0_free hSlab
   have hReset := has_c0_arena_reset hArena
-  simp only [TableImpl, c0_arena_fns, Spec.Arena.specs]
+  dsimp only [TableImpl, c0_arena_fns, Spec.Arena.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, c0_arena_init_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, c0_arena_alloc_wp Γ hMalloc⟩
