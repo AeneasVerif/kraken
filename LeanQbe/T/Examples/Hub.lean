@@ -1464,6 +1464,7 @@ public import LeanQbe.T.Examples.Sundance.Proofs.Lib.SubCcLfkBridges
 public import LeanQbe.T.Examples.Sundance.Proofs.Lib.SubLink
 public import LeanQbe.T.Examples.Sundance.Proofs.Lib.WireCert
 public import LeanQbe.T.Examples.Sundance.Proofs.Lib.WireDecode
+public import LeanQbe.T.Examples.Sundance.Proofs.Lib.WireDecodeBase
 public import LeanQbe.T.Examples.Sundance.Proofs.Lib.WireLemmas
 public import LeanQbe.T.Examples.Sundance.Ref.Corpus
 public import LeanQbe.T.Examples.Sundance.Ref.Wire
