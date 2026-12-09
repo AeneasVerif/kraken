@@ -533,8 +533,7 @@ theorem scalarFrame_of_eq {s s' : MachineData} {gClob : List Reg64} {fClob : Fla
 
 theorem scalarUpdFlags_maskAll (s s' : MachineData) :
     x64ScalarMach.UpdFlags x64CondReads s s' maskAll := fun cc h => by
-  cases cc <;> simp [x64CondReads, FlagMask.disjoint, maskAll, maskOF, maskCF, maskZF, maskSF,
-    maskPF] at h
+  cases cc <;> exact absurd h (by decide)
 
 theorem scalarUpdFlags_of_status_eq {s s' : MachineData} (h : s'.status = s.status) (m : FlagMask) :
     x64ScalarMach.UpdFlags x64CondReads s s' m := fun _ _ => by simp only [h]
@@ -642,6 +641,17 @@ private theorem fallsTo_addSpR10 (s : MachineData) :
   intro _ _ _ _ _ hk; simp only [t_step_simp]
   rw [BitVec.add_comm (s.regs.get64 .r10)]; exact hk _ ⟨rfl, rfl, rfl⟩
 
+private theorem toAmd64_emitFwd0_one (symName : Sym0 → Sym) (d : Dir0) :
+    toAmd64Program symName (emitFwd0 [d]) = dir0ToAmd64 symName d := by
+  simp only [emitFwd0, List.reverse_cons, List.reverse_nil, List.nil_append, toAmd64Program,
+    List.flatMap_cons, List.flatMap_nil, List.append_nil]
+
+private theorem toAmd64_emitFwd0_two (symName : Sym0 → Sym) (d₁ d₂ : Dir0) :
+    toAmd64Program symName (emitFwd0 [d₁, d₂]) =
+      dir0ToAmd64 symName d₂ ++ dir0ToAmd64 symName d₁ := by
+  simp only [emitFwd0, List.reverse_cons, List.reverse_nil, List.nil_append, toAmd64Program,
+    List.flatMap_append, List.flatMap_cons, List.flatMap_nil, List.append_nil]
+
 theorem emitSpAdj0_prologue_spec {symName : Sym0 → Sym} {h : Host} {k : Nat} (ns : UInt32)
     {s : MachineData} {ra : Int64} {G : Mem 64 → Prop} {post : MachineState → Prop}
     (hmem : s.dmem =⋆ x64ScalarFramePreds.RetAddr (s.regs.get64 .rsp) ra ⋆
@@ -673,8 +683,7 @@ theorem emitSpAdj0_prologue_spec {symName : Sym0 → Sym} {h : Host} {k : Nat} (
   split
   · change _root_.Program.wp
       (toAmd64Program symName (emitFwd0 [Dir0.spAdd true (x64FrameSizeU0 ns)])) _ E s
-    simp only [emitFwd0, List.reverse_cons, List.reverse_nil, List.nil_append, toAmd64Program,
-      List.flatMap_cons, List.flatMap_nil, dir0ToAmd64, List.append_nil, x64FrameSizeU0_toNat]
+    rw [toAmd64_emitFwd0_one]; dsimp only [dir0ToAmd64]; rw [x64FrameSizeU0_toNat]
     refine Program.wp.mono (Directive.FallsTo.wp
       (fallsTo_subSpD (Int64.ofNat (x64FrameSize ns.toNat)) s)) ?_
     rintro s' ⟨hregs, _, hdmem⟩
@@ -686,9 +695,8 @@ theorem emitSpAdj0_prologue_spec {symName : Sym0 → Sym} {h : Host} {k : Nat} (
       (Ne.symm (fun e => hr (e ▸ List.mem_cons_self)))
   · change _root_.Program.wp (toAmd64Program symName
       (emitFwd0 [Dir0.spAddReg true .r10, Dir0.movRI .r10 (x64FrameSizeU0 ns)])) _ E s
-    simp only [emitFwd0, List.reverse_cons, List.reverse_nil, List.nil_append, toAmd64Program,
-      List.flatMap_cons, List.flatMap_nil, dir0ToAmd64, List.cons_append, List.append_nil,
-      x64FrameSizeU0_toNat]
+    rw [toAmd64_emitFwd0_two]; dsimp only [dir0ToAmd64, List.cons_append, List.nil_append]
+    rw [x64FrameSizeU0_toNat]
     refine Program.wp.cons (Directive.FallsTo.wp
       (fallsTo_moviD s .r10 (BitVec.ofNat 64 (x64FrameSize ns.toNat)))) ?_
     rintro _ rfl
@@ -740,8 +748,7 @@ theorem emitSpAdj0_epilogue_spec {symName : Sym0 → Sym} {h : Host} {k : Nat} (
   split
   · change _root_.Program.wp
       (toAmd64Program symName (emitFwd0 [Dir0.spAdd false (x64FrameSizeU0 ns)])) _ E s
-    simp only [emitFwd0, List.reverse_cons, List.reverse_nil, List.nil_append, toAmd64Program,
-      List.flatMap_cons, List.flatMap_nil, dir0ToAmd64, List.append_nil, x64FrameSizeU0_toNat]
+    rw [toAmd64_emitFwd0_one]; dsimp only [dir0ToAmd64]; rw [x64FrameSizeU0_toNat]
     refine Program.wp.mono (Directive.FallsTo.wp
       (fallsTo_addSpD (Int64.ofNat (x64FrameSize ns.toNat)) s)) ?_
     rintro s' ⟨hregs, _, hdmem⟩
@@ -753,9 +760,8 @@ theorem emitSpAdj0_epilogue_spec {symName : Sym0 → Sym} {h : Host} {k : Nat} (
       (Ne.symm (fun e => hr (e ▸ List.mem_cons_self)))
   · change _root_.Program.wp (toAmd64Program symName
       (emitFwd0 [Dir0.spAddReg false .r10, Dir0.movRI .r10 (x64FrameSizeU0 ns)])) _ E s
-    simp only [emitFwd0, List.reverse_cons, List.reverse_nil, List.nil_append, toAmd64Program,
-      List.flatMap_cons, List.flatMap_nil, dir0ToAmd64, List.cons_append, List.append_nil,
-      x64FrameSizeU0_toNat]
+    rw [toAmd64_emitFwd0_two]; dsimp only [dir0ToAmd64, List.cons_append, List.nil_append]
+    rw [x64FrameSizeU0_toNat]
     refine Program.wp.cons (Directive.FallsTo.wp
       (fallsTo_moviD s .r10 (BitVec.ofNat 64 (x64FrameSize ns.toNat)))) ?_
     rintro _ rfl
@@ -828,8 +834,7 @@ theorem emitSlotMem0_ld_spec {symName : Sym0 → Sym} {h : Host} {k : Nat} (rd :
   split
   · change _root_.Program.wp (toAmd64Program symName
       (emitFwd0 [Dir0.ldSlot rd (UInt64.mul slot.toUInt64 8)])) _ E s
-    simp only [emitFwd0, List.reverse_cons, List.reverse_nil, List.nil_append, toAmd64Program,
-      List.flatMap_cons, List.flatMap_nil, dir0ToAmd64, List.append_nil, uint64_mul_slot_toNat]
+    rw [toAmd64_emitFwd0_one]; dsimp only [dir0ToAmd64]; rw [uint64_mul_slot_toNat]
     refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_ldAddr64 rd
       (x64AtSp (Int64.ofNat (8 * slot.toNat)))
       (s.regs.get64 .rsp + BitVec.ofNat 64 (8 * slot.toNat)) σ[slot.toNat] s
@@ -840,9 +845,8 @@ theorem emitSlotMem0_ld_spec {symName : Sym0 → Sym} {h : Host} {k : Nat} (rd :
     exact Reg64s.get64_set64_of_ne _ rd r _ (fun e => hr (e ▸ List.mem_cons_self))
   · change _root_.Program.wp (toAmd64Program symName
       (emitFwd0 [Dir0.ldSlotIdx rd .r10, Dir0.movRI .r10 (UInt64.mul slot.toUInt64 8)])) _ E s
-    simp only [emitFwd0, List.reverse_cons, List.reverse_nil, List.nil_append, toAmd64Program,
-      List.flatMap_cons, List.flatMap_nil, dir0ToAmd64, List.cons_append, List.append_nil,
-      uint64_mul_slot_toNat]
+    rw [toAmd64_emitFwd0_two]; dsimp only [dir0ToAmd64, List.cons_append, List.nil_append]
+    rw [uint64_mul_slot_toNat]
     refine Program.wp.cons (Directive.FallsTo.wp
       (fallsTo_moviD s .r10 (BitVec.ofNat 64 (8 * slot.toNat)))) ?_
     rintro _ rfl
@@ -893,8 +897,7 @@ theorem emitSlotMem0_st_spec {symName : Sym0 → Sym} {h : Host} {k : Nat} (rs :
   split
   · change _root_.Program.wp (toAmd64Program symName
       (emitFwd0 [Dir0.stSlot (UInt64.mul slot.toUInt64 8) rs])) _ E s
-    simp only [emitFwd0, List.reverse_cons, List.reverse_nil, List.nil_append, toAmd64Program,
-      List.flatMap_cons, List.flatMap_nil, dir0ToAmd64, List.append_nil, uint64_mul_slot_toNat]
+    rw [toAmd64_emitFwd0_one]; dsimp only [dir0ToAmd64]; rw [uint64_mul_slot_toNat]
     refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_stAddr64 rs
       (x64AtSp (Int64.ofNat (8 * slot.toNat)))
       (s.regs.get64 .rsp + BitVec.ofNat 64 (8 * slot.toNat)) s
@@ -904,9 +907,8 @@ theorem emitSlotMem0_st_spec {symName : Sym0 → Sym} {h : Host} {k : Nat} (rs :
       (scalarUpdFlags_of_status_eq hst _)⟩
   · change _root_.Program.wp (toAmd64Program symName
       (emitFwd0 [Dir0.stSlotIdx .r10 rs, Dir0.movRI .r10 (UInt64.mul slot.toUInt64 8)])) _ E s
-    simp only [emitFwd0, List.reverse_cons, List.reverse_nil, List.nil_append, toAmd64Program,
-      List.flatMap_cons, List.flatMap_nil, dir0ToAmd64, List.cons_append, List.append_nil,
-      uint64_mul_slot_toNat]
+    rw [toAmd64_emitFwd0_two]; dsimp only [dir0ToAmd64, List.cons_append, List.nil_append]
+    rw [uint64_mul_slot_toNat]
     refine Program.wp.cons (Directive.FallsTo.wp
       (fallsTo_moviD s .r10 (BitVec.ofNat 64 (8 * slot.toNat)))) ?_
     rintro _ rfl
@@ -1057,9 +1059,8 @@ theorem emitLoadArg0_spec {symName : Sym0 → Sym} {h : Host} {k : Nat} (rd : Re
   | immBool b =>
     dsimp only [ArgSlotVal64] at ha; subst ha
     cases b
-    · simp only [emitLoadArg0, pushDImm0, emitFwd0, decide_true, ↓reduceIte, List.reverse_cons,
-        List.reverse_nil, List.nil_append, toAmd64Program, List.flatMap_cons, List.flatMap_nil,
-        dir0ToAmd64, List.append_nil, Bool.false_eq_true, UInt64.toNat_zero, Bool.toNat]
+    · simp only [emitLoadArg0, pushDImm0, decide_true, ↓reduceIte, Bool.false_eq_true, Bool.toNat]
+      rw [toAmd64_emitFwd0_one]; dsimp only [dir0ToAmd64]; rw [UInt64.toNat_zero]
       have hft : x64ScalarMach.FallsTo x64CondReads h k [moviD rd (BitVec.ofNat 64 0)] [rd] []
           maskNone s (fun s' => s'.regs.get64 rd = BitVec.ofNat 64 0 ∧ s'.dmem = s.dmem) post :=
         scalar_fallsTo_single (fallsTo_moviD s rd (BitVec.ofNat 64 0))
@@ -1070,9 +1071,8 @@ theorem emitLoadArg0_spec {symName : Sym0 → Sym} {h : Host} {k : Nat} (rd : Re
                 (scalarUpdFlags_of_status_eq rfl _)⟩)
       exact Machine.FallsTo.weaken hft (fun r hr => by simp_all) (fun _ hv => nomatch hv)
         (by decide)
-    · simp only [emitLoadArg0, pushDImm0, emitFwd0, decide_true, ↓reduceIte, List.reverse_cons,
-        List.reverse_nil, List.nil_append, toAmd64Program, List.flatMap_cons, List.flatMap_nil,
-        dir0ToAmd64, List.append_nil, UInt64.toNat_one, Bool.toNat]
+    · simp only [emitLoadArg0, pushDImm0, decide_true, ↓reduceIte, Bool.toNat]
+      rw [toAmd64_emitFwd0_one]; dsimp only [dir0ToAmd64]; rw [UInt64.toNat_one]
       have hft : x64ScalarMach.FallsTo x64CondReads h k [moviD rd (BitVec.ofNat 64 1)] [rd] []
           maskNone s (fun s' => s'.regs.get64 rd = BitVec.ofNat 64 1 ∧ s'.dmem = s.dmem) post :=
         scalar_fallsTo_single (fallsTo_moviD s rd (BitVec.ofNat 64 1))
@@ -1085,9 +1085,8 @@ theorem emitLoadArg0_spec {symName : Sym0 → Sym} {h : Host} {k : Nat} (rd : Re
         (by decide)
   | immBits w val =>
     dsimp only [ArgSlotVal64] at ha; subst ha
-    simp only [emitLoadArg0, pushDImm0, emitFwd0, decide_true, ↓reduceIte, List.reverse_cons,
-      List.reverse_nil, List.nil_append, toAmd64Program, List.flatMap_cons, List.flatMap_nil,
-      dir0ToAmd64, List.append_nil]
+    simp only [emitLoadArg0, pushDImm0, decide_true, ↓reduceIte]
+    rw [toAmd64_emitFwd0_one]; dsimp only [dir0ToAmd64]
     have hft : x64ScalarMach.FallsTo x64CondReads h k
         [moviD rd (BitVec.ofNat 64 (maskImmW0 w val).toNat)] [rd] [] maskNone s
         (fun s' =>

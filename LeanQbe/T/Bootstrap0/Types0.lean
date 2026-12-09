@@ -30,21 +30,21 @@ inductive Ty0 where
   | b16
   | b32
   | b64
-  deriving Repr, Inhabited
+  deriving Inhabited
 
 /-- First-order operand in `TFlat0`. -/
 inductive Arg0 where
   | var (idx : UInt32)
   | immBool (b : Bool)
   | immBits (w : Width) (val : UInt64)
-  deriving Repr, Inhabited
+  deriving Inhabited
 
 /-- Unary scalar operations in `OpCode0`. -/
 inductive UnOp0 where
   | copy
   | neg
   | not
-  deriving Repr, Inhabited
+  deriving Inhabited
 
 /-- Binary scalar operations in `OpCode0`. -/
 inductive BinOp0 where
@@ -59,7 +59,7 @@ inductive BinOp0 where
   | ashr
   | rotl
   | rotr
-  deriving Repr, Inhabited
+  deriving Inhabited
 
 /-- Division and remainder operations in `OpCode0`. -/
 inductive DivOp0 where
@@ -67,7 +67,7 @@ inductive DivOp0 where
   | urem
   | sdiv
   | srem
-  deriving Repr, Inhabited
+  deriving Inhabited
 
 /-- Width conversion and boolean materialization operations in `OpCode0`. -/
 inductive ConvOp0 where
@@ -75,7 +75,7 @@ inductive ConvOp0 where
   | zext
   | sext
   | trunc
-  deriving Repr, Inhabited
+  deriving Inhabited
 
 /-- First-order scalar opcode subset covering `LeanLCNF` and `self.tflat`. -/
 inductive OpCode0 where
@@ -86,7 +86,7 @@ inductive OpCode0 where
   | conv (op : ConvOp0) (wSrc wDst : Width)
   | div (op : DivOp0) (w : Width)
   | umulw64
-  deriving Repr, Inhabited
+  deriving Inhabited
 
 /-- First-order monomorphic de Bruijn flat IR (with `.tailCall`). -/
 inductive TFlat0 where
@@ -102,7 +102,7 @@ inductive TFlat0 where
   | exit (fnSym : Sym0) (as : List Ty0) (args : List Arg0)
   | hlt
   | group (bodies : List (List Ty0 × TFlat0)) (k : TFlat0)
-  deriving Repr, Inhabited
+  deriving Inhabited
 
 /-- Function definition in `TFlatModule0`. -/
 structure TFlatFn0 where
@@ -110,21 +110,21 @@ structure TFlatFn0 where
   as : List Ty0
   rs : List Ty0
   body : TFlat0
-  deriving Repr, Inhabited
+  deriving Inhabited
 
 /-- External callee signature in `TFlatModule0`. -/
 structure ExtSig0 where
   name : Sym0
   as : List Ty0
   rs : List Ty0
-  deriving Repr, Inhabited
+  deriving Inhabited
 
 /-- Whole-module compilation input for `leanqbe0Compile`. -/
 structure TFlatModule0 where
   fns : List TFlatFn0
   externs : List ExtSig0
   exits : List Sym0
-  deriving Repr, Inhabited
+  deriving Inhabited
 
 /-- Structured label reference avoiding string concatenation inside `leanqbe0Compile`. -/
 inductive Label0 where
@@ -186,6 +186,6 @@ inductive Dir0 where
 inductive CompileRes0 where
   | ok (dirs : List Dir0) (maxSlots : UInt32)
   | err (code : UInt32) (fnIdx : UInt32)
-  deriving Repr, Inhabited
+  deriving Inhabited
 
 end LeanQbe.T.Bootstrap0

@@ -255,21 +255,18 @@ private theorem list_get?_map_fst {α : Type} {f : α → Type} :
     dsimp only [listGet?] at hg ⊢
     exact list_get?_map_fst hm.2 hg
 
+private theorem tyDecEq_self : ∀ x : Ty, tyDecEq x x = isTrue rfl
+  | .bool => rfl
+  | .bits _ | .float _ => by dsimp only [tyDecEq]; exact dite_eq_left rfl
+  | .pair a b => by dsimp only [tyDecEq]; rw [tyDecEq_self a, tyDecEq_self b]
+
 private theorem castTy_unit_refl (t : Ty) :
     @castTy (fun _ => Unit) t t () = some () := by
   cases t with
   | bool => rfl
   | bits n => simp [castTy]
   | float f => simp [castTy]
-  | pair a b =>
-    dsimp only [castTy]
-    have hd : ∀ x : Ty, tyDecEq x x = isTrue rfl := by
-      intro x
-      induction x with
-      | bool => rfl
-      | bits _ | float _ => dsimp only [tyDecEq]; split <;> first | rfl | contradiction
-      | pair x y ix iy => dsimp only [tyDecEq]; rw [ix, iy]
-    rw [hd a, hd b]
+  | pair a b => dsimp only [castTy]; rw [tyDecEq_self a, tyDecEq_self b]
 
 private theorem castListTy_unit_refl (ts : List Ty) :
     @castListTy (fun _ => Unit) ts ts () = some () := by
@@ -278,13 +275,7 @@ private theorem castListTy_unit_refl (ts : List Ty) :
     intro xs
     induction xs with
     | nil => rfl
-    | cons x xs ih =>
-      have htx : tyDecEq x x = isTrue rfl := by
-        induction x with
-        | bool => rfl
-        | bits _ | float _ => dsimp only [tyDecEq]; split <;> first | rfl | contradiction
-        | pair a b ia ib => dsimp only [tyDecEq]; rw [ia, ib]
-      dsimp only [listTyDecEq]; rw [htx, ih]
+    | cons x xs ih => dsimp only [listTyDecEq]; rw [tyDecEq_self x, ih]
   rw [hd ts]
 
 private theorem denoteArg_unit_isSome {vT : List Ty} {vs : List ((_ : Ty) × Unit)}
