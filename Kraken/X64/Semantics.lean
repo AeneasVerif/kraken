@@ -1,6 +1,8 @@
 module
 
 import Kraken.Attribute
+public import Kraken.Effects
+meta import Kraken.Effects
 public import Kraken.Layout
 public import Kraken.Mem
 meta import Kraken.Mem
@@ -215,8 +217,6 @@ structure StatusFlags where
   of : Bool
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 
-abbrev DataMem := Mem 64
-instance : Repr DataMem where reprPrec _ _ := "<opaque memory>"
 structure MachineData where -- does not include code or program position
   regs : Reg64s := {}
   zmms : RegZmms := {}
@@ -225,54 +225,15 @@ structure MachineData where -- does not include code or program position
   dmem : DataMem := ∅
   deriving Repr, BEq, DecidableEq
 
--- We only allow nondeterministic choices for a fixed set of types.
-class inductive NondetSupportingType : Type -> Type
-  | bitvec (w : Width) : NondetSupportingType w.type
-  | avx_bitvec (aw : AvxWidth) : NondetSupportingType aw.type
-  | bool : NondetSupportingType Bool
-  | statusFlags : NondetSupportingType StatusFlags
+open Kraken (NondetSupportingType require_access)
 
-def NondetSupportingType.from_hash {α} [t : NondetSupportingType α] (h : UInt64) : α :=
-  match t with
-  | .bool => h % 2 != 0
-  | .statusFlags => let h := h.toBitVec; (.mk h[0] h[1] h[2] h[3] h[4] h[5])
-  | .bitvec w => h.toBitVec.setWidth w.bits
-  | .avx_bitvec w => h.toBitVec.setWidth w.bits
-
-instance (w : Width) : NondetSupportingType w.type := .bitvec w
-instance (w : AvxWidth) : NondetSupportingType w.type := .avx_bitvec w
-instance : NondetSupportingType Bool := .bool
-instance : NondetSupportingType StatusFlags := .statusFlags
+instance : NondetSupportingType StatusFlags where
+  from_hash h := let h := h.toBitVec; (.mk h[0] h[1] h[2] h[3] h[4] h[5])
 
 abbrev MachineState := Kraken.MachineState MachineData
 
-abbrev AddressBound := Fin (UInt64.size + 1)
-
-inductive Effects
-  | done (a : MachineState)
-  | unimplemented (msg : String)
-  | gp_unaligned (addr : BitVec 64) (w : Nat)
-  -- loads and stores *outside* the data memory, eg. MMIO, might still affect the data memory:
-  -- for instance, MMIO reads/writes at certain device register addresses might change what
-  -- data memory the process logically owns vs what memory is owned by devices
-  | nonmem_load (dmem : DataMem) (addr : BitVec 64) (w : Width) (ret : w.type → DataMem → Effects)
-  | nonmem_store (dmem : DataMem) (addr : BitVec 64) {w : Width} (v : w.type) (ret: DataMem → Effects)
-  | undefined {α : Type} [NondetSupportingType α] (ret : α → Effects)
-  | require_read_access (span : Std.Rco AddressBound) (ok : Unit → Effects)
-  | require_write_access (span : Std.Rco AddressBound) (ok : Unit → Effects)
-  | require_exec_access (p: Std.Rco Int64) (ok : Unit → Effects)
-export Effects (unimplemented nonmem_load nonmem_store undefined require_read_access require_write_access require_exec_access)
-
--- Splits the interval in two halves in case of overflow
-def require_access (access : Std.Rco AddressBound → (Unit → Effects) → Effects)
-    (addr : BitVec 64) (bytes : UInt64) (ok : Unit → Effects) : Effects :=
-  let start : AddressBound := addr.toFin.castSucc
-  let stop := start.val + bytes.toNat
-  if h : stop ≤ UInt64.size then
-    access ⟨start, ⟨stop, Nat.lt_succ_of_le h⟩⟩ ok
-  else
-    access ⟨start, Fin.last UInt64.size⟩ fun () =>
-      access ⟨0, ⟨stop - UInt64.size, by have := bytes.toNat_lt_size; omega⟩⟩ ok
+abbrev Effects := Kraken.Effects MachineData
+export Kraken.Effects (unimplemented nonmem_load nonmem_store undefined require_read_access require_write_access require_exec_access)
 
 -- the unused `Std.Rco Int64` argument and the unmodified `MachineData` return
 -- value are present for uniformity with RegOrMem.interp
@@ -298,7 +259,7 @@ def MachineData.load
   require_access require_read_access addr (UInt64.ofNat w.bytes) (fun _unit =>
     match Mem.loadInt s.dmem addr w.bytes with
     | .some i => ret (.ofInt _ i) s
-    | .none => nonmem_load s.dmem addr w (fun v dmem => ret v { s with dmem }))
+    | .none => nonmem_load s.dmem addr w.bits (fun v dmem => ret v { s with dmem }))
 
 -- Alternatively, we could define this in terms of BitVecs without %:
 -- (addr &&& BitVec.ofNat 64 (bytes - 1)) == 0#64
@@ -1012,19 +973,9 @@ def Executable.step (e : Executable) (s : MachineState) (ret : MachineState → 
 -- -- Concrete evaluators for expedient testing
 
 partial def Executable.eval (e : Executable) (s : MachineState) (until_ : MachineState → Bool) : Except String (MachineState) :=
-  if until_ s then .ok s else handleEffects (Executable.step e s .done)
-where
-  handleEffects es :=
-    match es with
-    | .done s => eval e s until_
-    | .unimplemented msg => .error msg
-    | .gp_unaligned addr w => .error s!"#GP: Memory op at {repr addr} did not have mandatory alignment of {w}"
-    | .require_read_access _ ok => handleEffects (ok ())
-    | .require_write_access _ ok => handleEffects (ok ())
-    | .require_exec_access _ ok => handleEffects (ok ())
-    | .nonmem_load _ addr _ _ => .error s!"Load at unmapped address {repr addr}"
-    | .nonmem_store _ addr _ _ => .error s!"Store at unmapped address {repr addr}"
-    | @Effects.undefined _ t cont => handleEffects (cont (t.from_hash (hash s.1.regs)))
+  if until_ s then .ok s else do
+    let s' ← (Executable.step e s .done).run (hash s.1.regs)
+    eval e s' until_
 
 def Instr.fakeSize (hashOfProgram : UInt64) (i : Instr) : Nat :=
   match i with
