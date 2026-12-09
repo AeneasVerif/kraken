@@ -63,8 +63,8 @@ private theorem chunkList_filterMap_label (cs : List PairChunk) :
       simp only [List.nil_append, ih]
     | block orig out h =>
       obtain ⟨_, _, horig, hout, _⟩ := pairBlock_props h
-      simp only [PairChunk.out, PairChunk.orig,
-        filterMap_dirLabel_nil_of_instrs (fun d hd => (horig d hd).1),
+      dsimp only [PairChunk.out, PairChunk.orig]
+      simp only [filterMap_dirLabel_nil_of_instrs (fun d hd => (horig d hd).1),
         filterMap_dirLabel_nil_of_instrs hout, List.nil_append, ih]
 
 public theorem pairDirs_filterMap_label (ds : List Directive) :
@@ -186,20 +186,16 @@ public theorem isPureCE_interp_labels (L1 L2 : Labels) {e : ConstExpr} (h : isPu
   induction e with
   | int64 _ => rfl
   | add a b iha ihb =>
-    dsimp only [isPureCE] at h
-    simp only [Bool.and_eq_true] at h
-    simp only [ConstExpr.interp!, iha h.1, ihb h.2]
+    dsimp only [isPureCE] at h; simp only [Bool.and_eq_true] at h
+    dsimp only [ConstExpr.interp!]; rw [iha h.1, ihb h.2]
   | sub a b iha ihb =>
-    dsimp only [isPureCE] at h
-    simp only [Bool.and_eq_true] at h
-    simp only [ConstExpr.interp!, iha h.1, ihb h.2]
+    dsimp only [isPureCE] at h; simp only [Bool.and_eq_true] at h
+    dsimp only [ConstExpr.interp!]; rw [iha h.1, ihb h.2]
   | pg_hi21 a iha =>
-    dsimp only [isPureCE] at h
-    simp only [ConstExpr.interp!, iha h]
+    dsimp only [isPureCE] at h; dsimp only [ConstExpr.interp!]; rw [iha h]
   | lo12 a iha =>
-    dsimp only [isPureCE] at h
-    simp only [ConstExpr.interp!, iha h]
-  | label _ | before_current_instruction | after_current_instruction => cases h
+    dsimp only [isPureCE] at h; dsimp only [ConstExpr.interp!]; rw [iha h]
+  | label _ | before_current_instruction | after_current_instruction => nomatch h
 
 public theorem isPureCE_interp [L : Labels] {e : ConstExpr} (h : isPureCE e = true)
     (p1 p2 : Std.Rco Int64) : e.interp! p1 = e.interp! p2 :=
@@ -212,7 +208,7 @@ public theorem isPureExtOrImm_interp_labels (L1 L2 : Labels) {w : RegWidth} {e :
   | ext _ => rfl
   | imm i =>
     dsimp only [isPureExtOrImm] at h
-    simp only [ExtOrImmReg.interp, isPureCE_interp_labels L1 L2 h p1 p2]
+    dsimp only [ExtOrImmReg.interp]; rw [isPureCE_interp_labels L1 L2 h p1 p2]
 
 private theorem isPureAddrExpr_eval_labels (L1 L2 : Labels) {a : AddrExpr}
     (h : isPureAddrExpr a = true) (s : MachineData) (p1 p2 : Std.Rco Int64) :
@@ -222,52 +218,50 @@ private theorem isPureAddrExpr_eval_labels (L1 L2 : Labels) {a : AddrExpr}
   | reg _ => rfl
   | imm i =>
     dsimp only [isPureAddrExpr] at h
-    simp only [AddrExpr.eval, isPureCE_interp_labels L1 L2 h p1 p2]
+    dsimp only [AddrExpr.eval]; rw [isPureCE_interp_labels L1 L2 h p1 p2]
 
 private theorem isPureUnscaledAddr_eval_labels (L1 L2 : Labels) {a : UnscaledAddrExpr}
     (h : isPureUnscaledAddr a = true) (s : MachineData) (p1 p2 : Std.Rco Int64) :
     (letI := L1; a.eval s p1) = (letI := L2; a.eval s p2) := by
-  simp only [UnscaledAddrExpr.eval, isPureCE_interp_labels L1 L2 h p1 p2]
+  dsimp only [UnscaledAddrExpr.eval]; rw [isPureCE_interp_labels L1 L2 h p1 p2]
 
 private theorem checkSP_congr (m : AddrExpr) (s : MachineData) {k1 k2 : Unit → Effects}
     {P1 P2 : MachineState → Prop} (hk : ∀ u, (k1 u).All P1 ↔ (k2 u).All P2) :
     (m.checkSPAlignment s k1).All P1 ↔ (m.checkSPAlignment s k2).All P2 := by
-  rcases m with ⟨b, off⟩
-  cases b with | low x =>
+  rcases m with ⟨⟨x⟩, off⟩
   cases x with
   | SP =>
     dsimp only [AddrExpr.checkSPAlignment]
-    split
-    · simp [Effects.All]
-    · exact hk ()
+    by_cases hsp : (s.regs.getRegOrSp RegOrSp.SP % 16#64 != 0#64) = true
+    · rw [ite_eq_left hsp, ite_eq_left hsp]; simp [Effects.All]
+    · rw [ite_eq_right hsp, ite_eq_right hsp]; exact hk ()
   | reg _ => exact hk ()
 
 private theorem unscaled_checkSP_congr (m : UnscaledAddrExpr) (s : MachineData)
     {k1 k2 : Unit → Effects} {P1 P2 : MachineState → Prop}
     (hk : ∀ u, (k1 u).All P1 ↔ (k2 u).All P2) :
     (m.checkSPAlignment s k1).All P1 ↔ (m.checkSPAlignment s k2).All P2 := by
-  rcases m with ⟨b, imm⟩
-  cases b with | low x =>
+  rcases m with ⟨⟨x⟩, imm⟩
   cases x with
   | SP =>
     dsimp only [UnscaledAddrExpr.checkSPAlignment]
-    split
-    · simp [Effects.All]
-    · exact hk ()
+    by_cases hsp : (s.regs.getRegOrSp RegOrSp.SP % 16#64 != 0#64) = true
+    · rw [ite_eq_left hsp, ite_eq_left hsp]; simp [Effects.All]
+    · rw [ite_eq_right hsp, ite_eq_right hsp]; exact hk ()
   | reg _ => exact hk ()
 
 private theorem load_congr (s : MachineData) (addr : BitVec 64) (w : MemWidth)
     {r1 r2 : w.type → MachineData → Effects} {P1 P2 : MachineState → Prop}
     (hr : ∀ v s', (r1 v s').All P1 ↔ (r2 v s').All P2) :
     (s.load addr w r1).All P1 ↔ (s.load addr w r2).All P2 := by
-  simp only [MachineData.load, Effects.All]
+  dsimp only [MachineData.load]
   cases Mem.loadInt s.dmem addr w.bytes <;> simp [Effects.All, hr]
 
 private theorem store_congr (s : MachineData) (addr : BitVec 64) {w : MemWidth} (v : w.type)
     {r1 r2 : MachineData → Effects} {P1 P2 : MachineState → Prop}
     (hr : ∀ s', (r1 s').All P1 ↔ (r2 s').All P2) :
     (s.store addr v r1).All P1 ↔ (s.store addr v r2).All P2 := by
-  simp only [MachineData.store, Effects.All]
+  dsimp only [MachineData.store]
   cases Mem.loadInt s.dmem addr w.bytes <;> simp [Effects.All, hr]
 
 private theorem addrExpr_interpLoad_congr_labels (L1 L2 : Labels) {m : AddrExpr}
@@ -276,7 +270,7 @@ private theorem addrExpr_interpLoad_congr_labels (L1 L2 : Labels) {m : AddrExpr}
     (hr : ∀ v s', (r1 v s').All P1 ↔ (r2 v s').All P2) :
     (letI := L1; m.interpLoad (w := w) s p1 r1).All P1 ↔
       (letI := L2; m.interpLoad (w := w) s p2 r2).All P2 := by
-  simp only [AddrExpr.interpLoad]
+  dsimp only [AddrExpr.interpLoad]
   refine checkSP_congr m s fun _ => ?_
   rw [isPureAddrExpr_eval_labels L1 L2 hm s p1 p2]
   exact load_congr _ _ w hr
@@ -287,7 +281,7 @@ private theorem addrExpr_interpStore_congr_labels (L1 L2 : Labels) {m : AddrExpr
     (hr : ∀ s', (r1 s').All P1 ↔ (r2 s').All P2) :
     (letI := L1; m.interpStore s p1 val r1).All P1 ↔
       (letI := L2; m.interpStore s p2 val r2).All P2 := by
-  simp only [AddrExpr.interpStore]
+  dsimp only [AddrExpr.interpStore]
   refine checkSP_congr m s fun _ => ?_
   rw [isPureAddrExpr_eval_labels L1 L2 hm s p1 p2]
   exact store_congr _ _ val hr
@@ -298,7 +292,7 @@ private theorem unscaled_interpLoad_congr_labels (L1 L2 : Labels) {m : UnscaledA
     (hr : ∀ v s', (r1 v s').All P1 ↔ (r2 v s').All P2) :
     (letI := L1; m.interpLoad (w := w) s p1 r1).All P1 ↔
       (letI := L2; m.interpLoad (w := w) s p2 r2).All P2 := by
-  simp only [UnscaledAddrExpr.interpLoad]
+  dsimp only [UnscaledAddrExpr.interpLoad]
   refine unscaled_checkSP_congr m s fun _ => ?_
   rw [isPureUnscaledAddr_eval_labels L1 L2 hm s p1 p2]
   exact load_congr _ _ w hr
@@ -309,7 +303,7 @@ private theorem unscaled_interpStore_congr_labels (L1 L2 : Labels) {m : Unscaled
     (hr : ∀ s', (r1 s').All P1 ↔ (r2 s').All P2) :
     (letI := L1; m.interpStore s p1 val r1).All P1 ↔
       (letI := L2; m.interpStore s p2 val r2).All P2 := by
-  simp only [UnscaledAddrExpr.interpStore]
+  dsimp only [UnscaledAddrExpr.interpStore]
   refine unscaled_checkSP_congr m s fun _ => ?_
   rw [isPureUnscaledAddr_eval_labels L1 L2 hm s p1 p2]
   exact store_congr _ _ val hr
@@ -321,10 +315,10 @@ private theorem literal_interpLoad_congr_labels (L1 L2 : Labels) {l : Literal}
     (letI := L1; l.interpLoad (w := w) s p1 r1).All P1 ↔
       (letI := L2; l.interpLoad (w := w) s p2 r2).All P2 := by
   cases l with
-  | addr _ => cases hl
+  | addr _ => nomatch hl
   | pool lp =>
     dsimp only [isPureLit] at hl
-    simp only [Literal.interpLoad, isPureCE_interp_labels L1 L2 hl p1 p2]
+    dsimp only [Literal.interpLoad]; rw [isPureCE_interp_labels L1 L2 hl p1 p2]
     exact hr _ s
 
 private theorem addrOrLit_interpLoad_congr_labels (L1 L2 : Labels) {e : AddrOrLit}
@@ -337,6 +331,11 @@ private theorem addrOrLit_interpLoad_congr_labels (L1 L2 : Labels) {e : AddrOrLi
   | addr a => exact addrExpr_interpLoad_congr_labels L1 L2 he s p1 p2 hr
   | lit l => exact literal_interpLoad_congr_labels L1 L2 he s p1 p2 hr
 
+private theorem next_congr_of_eq {α : Type} {x1 x2 : α} (hx : x1 = x2)
+    (f : α → MachineData) {next1 next2 : MachineData → Effects} {P1 P2 : MachineState → Prop}
+    (hnext : ∀ s', (next1 s').All P1 ↔ (next2 s').All P2) :
+    (next1 (f x1)).All P1 ↔ (next2 (f x2)).All P2 := hx ▸ hnext (f x1)
+
 public theorem isPureDir_all_iff_labels (L1 L2 : Labels) {d : Directive} (hd : isPureDir d = true)
     (s : MachineData) (p1 p2 : Std.Rco Int64)
     (next1 next2 : MachineData → Effects)
@@ -346,57 +345,123 @@ public theorem isPureDir_all_iff_labels (L1 L2 : Labels) {d : Directive} (hd : i
     (letI := L1; d.interp s p1 next1 jmp1).All P1 ↔
       (letI := L2; d.interp s p2 next2 jmp2).All P2 := by
   cases d with
-  | label _ | byteArray _ | word _ _ => cases hd
+  | label _ | byteArray _ | word _ _ => nomatch hd
   | instr ins =>
-    rcases ins with ⟨w, op⟩
+    rcases ins with ⟨_, op⟩
     dsimp only [isPureDir, isPureInstr] at hd
-    simp only [_root_.Directive.interp, Instr.interp, Effects.All]
-    cases op with
-    | LDR dst src =>
+    dsimp only [_root_.Directive.interp, Instr.interp]
+    simp only [Effects.All]
+    induction op with
+    | LDR dst src | LDRSW dst src =>
       exact addrOrLit_interpLoad_congr_labels L1 L2 hd s p1 p2 fun _ _ => hnext _
-    | STR src dst =>
+    | STR src dst | STRB src dst | STRH src dst =>
       exact addrExpr_interpStore_congr_labels L1 L2 hd s p1 p2 _ hnext
-    | LDUR dst src =>
+    | LDUR dst src | LDURB dst src | LDURSB dst src | LDURH dst src | LDURSH dst src
+    | LDURSW dst src =>
       exact unscaled_interpLoad_congr_labels L1 L2 hd s p1 p2 fun _ _ => hnext _
-    | STUR src dst =>
+    | STUR src dst | STURB src dst | STURH src dst =>
       exact unscaled_interpStore_congr_labels L1 L2 hd s p1 p2 _ hnext
-    | LDP dst1 dst2 src =>
-      dsimp only [Operation.interp]
+    | @LDP w dst1 dst2 src =>
+      change (letI := L1; src.checkSPAlignment s fun _ =>
+          let (addr, s') := src.eval s p1
+          s'.load addr w fun v1 s'' => s''.load (addr + w.bytesv) w fun v2 s''' =>
+            s'''.setRegOrZr dst1 v1 fun s4 => s4.setRegOrZr dst2 v2 next1).All P1 ↔
+        (letI := L2; src.checkSPAlignment s fun _ =>
+          let (addr, s') := src.eval s p2
+          s'.load addr w fun v1 s'' => s''.load (addr + w.bytesv) w fun v2 s''' =>
+            s'''.setRegOrZr dst1 v1 fun s4 => s4.setRegOrZr dst2 v2 next2).All P2
       refine checkSP_congr src s fun _ => ?_
       rw [isPureAddrExpr_eval_labels L1 L2 hd s p1 p2]
       exact load_congr _ _ _ fun _ _ => load_congr _ _ _ fun _ _ => hnext _
-    | STP src1 src2 dst =>
-      dsimp only [Operation.interp]
+    | LDPSW dst1 dst2 src =>
+      change (letI := L1; src.checkSPAlignment s fun _ =>
+          let (addr, s') := src.eval s p1
+          s'.load addr .W32 fun v1 s'' => s''.load (addr + MemWidth.W32.bytesv) .W32 fun v2 s''' =>
+            s'''.setRegOrZr dst1 (v1.signExtend 64) fun s4 =>
+              s4.setRegOrZr dst2 (v2.signExtend 64) next1).All P1 ↔
+        (letI := L2; src.checkSPAlignment s fun _ =>
+          let (addr, s') := src.eval s p2
+          s'.load addr .W32 fun v1 s'' => s''.load (addr + MemWidth.W32.bytesv) .W32 fun v2 s''' =>
+            s'''.setRegOrZr dst1 (v1.signExtend 64) fun s4 =>
+              s4.setRegOrZr dst2 (v2.signExtend 64) next2).All P2
+      refine checkSP_congr src s fun _ => ?_
+      rw [isPureAddrExpr_eval_labels L1 L2 hd s p1 p2]
+      exact load_congr _ _ _ fun _ _ => load_congr _ _ _ fun _ _ => hnext _
+    | @STP w src1 src2 dst =>
+      change (letI := L1; dst.checkSPAlignment s fun _ =>
+          let (addr, s') := dst.eval s p1
+          s'.store addr (s.regs.getRegOrZr src1) fun s'' =>
+            s''.store (addr + w.bytesv) (s.regs.getRegOrZr src2) next1).All P1 ↔
+        (letI := L2; dst.checkSPAlignment s fun _ =>
+          let (addr, s') := dst.eval s p2
+          s'.store addr (s.regs.getRegOrZr src1) fun s'' =>
+            s''.store (addr + w.bytesv) (s.regs.getRegOrZr src2) next2).All P2
       refine checkSP_congr dst s fun _ => ?_
       rw [isPureAddrExpr_eval_labels L1 L2 hd s p1 p2]
       exact store_congr _ _ _ fun _ => store_congr _ _ _ hnext
     | LDRB dst src | LDRSB dst src | LDRH dst src | LDRSH dst src =>
       exact addrExpr_interpLoad_congr_labels L1 L2 hd s p1 p2 fun _ _ => hnext _
-    | LDURB dst src | LDURSB dst src | LDURH dst src | LDURSH dst src | LDURSW dst src =>
-      exact unscaled_interpLoad_congr_labels L1 L2 hd s p1 p2 fun _ _ => hnext _
-    | STRB src dst | STRH src dst =>
-      exact addrExpr_interpStore_congr_labels L1 L2 hd s p1 p2 _ hnext
-    | STURB src dst | STURH src dst =>
-      exact unscaled_interpStore_congr_labels L1 L2 hd s p1 p2 _ hnext
-    | LDRSW dst src =>
-      exact addrOrLit_interpLoad_congr_labels L1 L2 hd s p1 p2 fun _ _ => hnext _
-    | LDPSW dst1 dst2 src =>
-      dsimp only [Operation.interp]
-      refine checkSP_congr src s fun _ => ?_
-      rw [isPureAddrExpr_eval_labels L1 L2 hd s p1 p2]
-      exact load_congr _ _ _ fun _ _ => load_congr _ _ _ fun _ _ => hnext _
-    | ADD_e dst src1 src2 | ADDS_e dst src1 src2 | SUB_e dst src1 src2 | SUBS_e dst src1 src2 =>
-      dsimp only [Operation.interp]
-      rw [isPureExtOrImm_interp_labels L1 L2 hd s.regs p1 p2]
-      exact hnext _
-    | AND_i dst src1 imm | ANDS_i dst src1 imm | ORR_i dst src1 imm | EOR_i dst src1 imm
-    | MOVZ dst imm shift | MOVK dst imm shift | MOVN dst imm shift =>
-      dsimp only [Operation.interp]
-      rw [isPureCE_interp_labels L1 L2 hd p1 p2]
-      exact hnext _
+    | @ADD_e w dst src1 src2 =>
+      exact next_congr_of_eq (isPureExtOrImm_interp_labels L1 L2 (w := w) hd s.regs p1 p2)
+        (fun v => { s with regs := s.regs.setRegOrSp dst (s.regs.getRegOrSp src1 + v) }) hnext
+    | @ADDS_e w dst src1 src2 =>
+      exact next_congr_of_eq (isPureExtOrImm_interp_labels L1 L2 (w := w) hd s.regs p1 p2)
+        (fun v =>
+          let v1 := s.regs.getRegOrSp src1
+          let r := v1 + v
+          { s with status := StatusFlags.adds r v1 v, regs := s.regs.setRegOrZr dst r }) hnext
+    | @SUB_e w dst src1 src2 =>
+      exact next_congr_of_eq (isPureExtOrImm_interp_labels L1 L2 (w := w) hd s.regs p1 p2)
+        (fun v => { s with regs := s.regs.setRegOrSp dst (s.regs.getRegOrSp src1 - v) }) hnext
+    | @SUBS_e w dst src1 src2 =>
+      exact next_congr_of_eq (isPureExtOrImm_interp_labels L1 L2 (w := w) hd s.regs p1 p2)
+        (fun v =>
+          let v1 := s.regs.getRegOrSp src1
+          let r := v1 - v
+          { s with status := StatusFlags.subs r v1 v, regs := s.regs.setRegOrZr dst r }) hnext
+    | @AND_i w dst src1 imm =>
+      exact next_congr_of_eq (isPureCE_interp_labels L1 L2 hd p1 p2)
+        (fun c => { s with
+          regs := s.regs.setRegOrSp dst (s.regs.getRegOrZr src1 &&& BitVec.ofInt w.bits c.toInt) })
+        hnext
+    | @ANDS_i w dst src1 imm =>
+      exact next_congr_of_eq (isPureCE_interp_labels L1 L2 hd p1 p2)
+        (fun c =>
+          let r := s.regs.getRegOrZr src1 &&& BitVec.ofInt w.bits c.toInt
+          { s with
+            status := StatusFlags.from_result r { c := false, v := false }
+            regs := s.regs.setRegOrZr dst r }) hnext
+    | @ORR_i w dst src1 imm =>
+      exact next_congr_of_eq (isPureCE_interp_labels L1 L2 hd p1 p2)
+        (fun c => { s with
+          regs := s.regs.setRegOrSp dst (s.regs.getRegOrZr src1 ||| BitVec.ofInt w.bits c.toInt) })
+        hnext
+    | @EOR_i w dst src1 imm =>
+      exact next_congr_of_eq (isPureCE_interp_labels L1 L2 hd p1 p2)
+        (fun c => { s with
+          regs := s.regs.setRegOrSp dst (s.regs.getRegOrZr src1 ^^^ BitVec.ofInt w.bits c.toInt) })
+        hnext
+    | @MOVZ w dst imm shift =>
+      exact next_congr_of_eq (isPureCE_interp_labels L1 L2 hd p1 p2)
+        (fun c => { s with
+          regs := s.regs.setRegOrZr dst
+            (((BitVec.ofInt w.bits c.toInt) &&& 0xFFFF#w.bits) <<< shift.toNat) }) hnext
+    | @MOVK w dst imm shift =>
+      exact next_congr_of_eq (isPureCE_interp_labels L1 L2 hd p1 p2)
+        (fun c =>
+          let mask := ~~~(0xFFFF#w.bits <<< shift.toNat)
+          let val16 := (BitVec.ofInt w.bits c.toInt) &&& 0xFFFF#w.bits
+          { s with
+            regs := s.regs.setRegOrZr dst
+              ((s.regs.getRegOrZr dst &&& mask) ||| (val16 <<< shift.toNat)) }) hnext
+    | @MOVN w dst imm shift =>
+      exact next_congr_of_eq (isPureCE_interp_labels L1 L2 hd p1 p2)
+        (fun c => { s with
+          regs := s.regs.setRegOrZr dst
+            (~~~(((BitVec.ofInt w.bits c.toInt) &&& 0xFFFF#w.bits) <<< shift.toNat)) }) hnext
     | ADR _ _ | ADRP _ _ | B _ | B_cond _ _ | BL _ | BLR _ | BR _ | RET _
     | CBZ _ _ | CBNZ _ _ | TBZ _ _ _ | TBNZ _ _ _ | NEON _ =>
-      cases hd
+      nomatch hd
     | _ =>
       exact hnext _
 
@@ -413,157 +478,35 @@ public theorem isPureDir_all_iff [L : Labels] {d : Directive} (hd : isPureDir d 
 
 private theorem isPureUnindexedAddr_pure {a : AddrExpr} (h : isPureUnindexedAddr a = true) :
     isPureAddrExpr a = true := by
-  rcases a with ⟨_, off⟩
-  cases off with
+  rcases a with ⟨_, off⟩; cases off with
   | reg _ => rfl
-  | imm ia =>
-    rcases ia with ⟨imm, idx⟩
-    cases imm <;> cases idx <;> first | rfl | cases h
+  | imm ia => rcases ia with ⟨imm, idx⟩; cases imm <;> cases idx <;> first | rfl | nomatch h
 
 public theorem isPurePairMem_isPureDir {d : Directive} (h : isPurePairMem d = true) :
     isPureDir d = true := by
+  have no : false = true → isPureDir d = true := fun h0 => nomatch h0
   cases d with
   | instr ins =>
-    rcases ins with ⟨w, op⟩
-    cases w <;> cases op with
+    rcases ins with ⟨_, op⟩; induction op with
     | STR _ a => exact isPureUnindexedAddr_pure h
     | LDR _ src =>
       cases src with
-      | lit _ => cases h
+      | lit _ => exact no h
       | addr a => exact isPureUnindexedAddr_pure h
-    | _ => cases h
-  | _ => cases h
+    | _ => exact no h
+  | _ => exact no h
 
 public theorem selfOrrStep_isPureDir {d1 d2 dp : Directive} (h : selfOrrStep? d1 d2 = some dp) :
     isPureDir d1 = true ∧ isPureDir d2 = true := by
-  cases d1 with
-  | instr ins =>
-    rcases ins with ⟨w, op⟩
-    cases w with
-    | W32 =>
-      cases op with
-      | LDRB dst a | LDRH dst a =>
-        rcases dst with ⟨rd, _⟩; cases rd <;> try (cases h; done)
-        rename_i d; simp only [selfOrrStep?] at h; split at h <;> try (cases h; done)
-        rename_i ha
-        cases hu : selfUbfm64Imms? d d2 with
-        | none => simp [hu] at h
-        | some imms =>
-          simp only [hu] at h; split at h <;> try (cases h; done)
-          rw [(selfUbfm64Imms_props hu).1]
-          exact ⟨isPureUnindexedAddr_pure ha, rfl⟩
-      | _ => cases h
-    | W64 =>
-      cases op with
-      | AND_i dst rn ce =>
-        rcases dst with ⟨rd, _⟩; cases rd <;> cases ce <;> try (cases h; done)
-        simp only [selfOrrStep?] at h; split at h <;> try (cases h; done)
-        rename_i hc; rw [(isSelfMov32Reg_props hc.2.2).1]; exact ⟨rfl, rfl⟩
-      | UBFM dst rn immr imms =>
-        rcases dst with ⟨rd, _⟩; cases rd <;> try (cases h; done)
-        simp only [selfOrrStep?] at h
-        split at h
-        · rename_i hc; rw [(isSelfMov32Reg_props hc.2.2.2).1]; exact ⟨rfl, rfl⟩
-        · split at h <;> try (cases h; done)
-          rename_i hc; rw [(isSelfMov32Reg_props hc.2.2.2).1]; exact ⟨rfl, rfl⟩
-      | CSINC dst rn rm cc =>
-        rcases dst with ⟨rd, _⟩; cases rd <;> try (cases h; done)
-        simp only [selfOrrStep?] at h
-        split at h
-        · rename_i hm; rw [(isSelfMov32Reg_props hm).1]; exact ⟨rfl, rfl⟩
-        · split at h <;> try (cases h; done)
-          rename_i hc
-          obtain ⟨imms, hu⟩ := Option.isSome_iff_exists.mp hc.2.2
-          rw [(selfUbfm64Imms_props hu).1]; exact ⟨rfl, rfl⟩
-      | CSEL dst rn rm cc | CSINV dst rn rm cc | CSNEG dst rn rm cc =>
-        rcases dst with ⟨rd, _⟩; cases rd <;> try (cases h; done)
-        simp only [selfOrrStep?] at h; split at h <;> try (cases h; done)
-        rename_i hm; rw [(isSelfMov32Reg_props hm).1]; exact ⟨rfl, rfl⟩
-      | ORR_s dst rn sr =>
-        rcases dst with ⟨rd, _⟩; rcases rn with ⟨rn0, _⟩; rcases sr with ⟨srR, amt, sh⟩
-        cases rd <;> cases rn0 <;> cases sh <;> try (cases h; done)
-        rename_i d; simp only [selfOrrStep?] at h; split at h <;> try (cases h; done)
-        split at h
-        · rename_i hm; rw [(isSelfMov32Reg_props hm).1]; exact ⟨rfl, rfl⟩
-        · cases hu : selfUbfm64Imms? d d2 with
-          | none => simp [hu] at h
-          | some imms => rw [(selfUbfm64Imms_props hu).1]; exact ⟨rfl, rfl⟩
-      | MOVZ dst ce sh =>
-        rcases dst with ⟨rd, _⟩; cases rd <;> cases ce <;> cases sh <;> try (cases h; done)
-        rename_i d _; simp only [selfOrrStep?] at h; split at h <;> try (cases h; done)
-        split at h
-        · rename_i hm; rw [(isSelfMov32Reg_props hm).1]; exact ⟨rfl, rfl⟩
-        · cases hu : selfUbfm64Imms? d d2 with
-          | none => simp [hu] at h
-          | some imms =>
-            simp only [hu] at h; split at h <;> try (cases h; done)
-            rw [(selfUbfm64Imms_props hu).1]; exact ⟨rfl, rfl⟩
-      | _ => cases h
-  | _ => cases h
+  cases selfOrrStep_spec h with
+  | ldrb_ubfm _ _ _ ha | ldrh_ubfm _ _ _ ha => exact ⟨isPureUnindexedAddr_pure ha, rfl⟩
+  | _ => exact ⟨rfl, rfl⟩
 
 public theorem selfOrrStep_dp_isPureDir {d1 d2 dp : Directive} (h : selfOrrStep? d1 d2 = some dp) :
     isPureDir dp = true := by
-  cases d1 with
-  | instr ins =>
-    rcases ins with ⟨w, op⟩
-    cases w with
-    | W32 =>
-      cases op with
-      | LDRB dst a | LDRH dst a =>
-        rcases dst with ⟨rd, _⟩; cases rd <;> try (cases h; done)
-        rename_i d; simp only [selfOrrStep?] at h; split at h <;> try (cases h; done)
-        rename_i ha
-        cases hu : selfUbfm64Imms? d d2 with
-        | none => simp [hu] at h
-        | some imms =>
-          simp only [hu] at h; split at h <;> try (cases h; done)
-          cases h; exact isPureUnindexedAddr_pure ha
-      | _ => cases h
-    | W64 =>
-      cases op with
-      | AND_i dst rn ce =>
-        rcases dst with ⟨rd, _⟩; cases rd <;> cases ce <;> try (cases h; done)
-        simp only [selfOrrStep?] at h; split at h <;> try (cases h; done)
-        cases h; rfl
-      | UBFM dst rn immr imms =>
-        rcases dst with ⟨rd, _⟩; cases rd <;> try (cases h; done)
-        simp only [selfOrrStep?] at h
-        split at h
-        · cases h; rfl
-        · split at h <;> try (cases h; done)
-          cases h; rfl
-      | CSINC dst rn rm cc =>
-        rcases dst with ⟨rd, _⟩; cases rd <;> try (cases h; done)
-        simp only [selfOrrStep?] at h
-        split at h
-        · cases h; rfl
-        · split at h <;> try (cases h; done)
-          cases h; rfl
-      | CSEL dst rn rm cc | CSINV dst rn rm cc | CSNEG dst rn rm cc =>
-        rcases dst with ⟨rd, _⟩; cases rd <;> try (cases h; done)
-        simp only [selfOrrStep?] at h; split at h <;> try (cases h; done)
-        cases h; rfl
-      | ORR_s dst rn sr =>
-        rcases dst with ⟨rd, _⟩; rcases rn with ⟨rn0, _⟩; rcases sr with ⟨srR, amt, sh⟩
-        cases rd <;> cases rn0 <;> cases sh <;> try (cases h; done)
-        rename_i d; simp only [selfOrrStep?] at h; split at h <;> try (cases h; done)
-        split at h
-        · cases h; rfl
-        · cases hu : selfUbfm64Imms? d d2 with
-          | none => simp [hu] at h
-          | some imms => simp only [hu] at h; cases h; rfl
-      | MOVZ dst ce sh =>
-        rcases dst with ⟨rd, _⟩; cases rd <;> cases ce <;> cases sh <;> try (cases h; done)
-        rename_i d _; simp only [selfOrrStep?] at h; split at h <;> try (cases h; done)
-        split at h
-        · cases h; rfl
-        · cases hu : selfUbfm64Imms? d d2 with
-          | none => simp [hu] at h
-          | some imms =>
-            simp only [hu] at h; split at h <;> try (cases h; done)
-            cases h; rfl
-      | _ => cases h
-  | _ => cases h
+  cases selfOrrStep_spec h with
+  | ldrb_ubfm _ _ _ ha | ldrh_ubfm _ _ _ ha => exact isPureUnindexedAddr_pure ha
+  | _ => rfl
 
 private theorem zeroExtend_narrow_w32_w64 {k : Nat} (hk : k ≤ 32) (u : BitVec k) :
     ((u.zeroExtend 64).setWidth 32).zeroExtend 64 = u.zeroExtend 64 := by
@@ -599,9 +542,9 @@ private theorem ubfm64_extract_upper32_zero (v : BitVec 64) {immr imms : Nat}
 
 private theorem getRegOrZr_regOrZr32 (regs : Reg64s) (r : RegOrZr .W64) :
     regs.getRegOrZr (regOrZr32 r) = (regs.getRegOrZr r).setWidth 32 := by
-  rcases r with ⟨r0, _⟩
+  rcases r with ⟨r0⟩
   cases r0 <;>
-    (simp only [regOrZr32, Reg64s.getRegOrZr, BitVec.take, RegWidth.bits, MemWidth.bits];
+    (dsimp only [regOrZr32, Reg64s.getRegOrZr, BitVec.take, RegWidth.bits, MemWidth.bits];
      apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]; rfl)
 
 private theorem ubfm64_lsl_narrow (v : BitVec 64) {immr imms : Nat}
@@ -665,9 +608,10 @@ private theorem mkSelfMov32_after_set [Labels] (d : XReg) (s : MachineData) (v :
       p2 next jmp2).All post ↔
       (next { s with
         regs := s.regs.setXReg d (UInt64.ofBitVec ((v.setWidth 32).zeroExtend 64)) }).All post := by
-  dsimp only [mkSelfMov32, _root_.Directive.interp, Instr.interp, Operation.interp,
-    ShiftRegExpr.interp, MachineData.setRegOrZr]
-  simp [Effects.All]
+  let r1 := s.regs.setXReg d (UInt64.ofBitVec v)
+  let v' := UInt64.ofBitVec ((0#32 ||| ((r1.getXReg d).toBitVec.setWidth 32 <<< 0)).zeroExtend 64)
+  change (require_exec_access p2 fun _ => next { s with regs := r1.setXReg d v' }).All post ↔ _
+  dsimp only [r1, v']; simp [Effects.All]
 
 private theorem mkSelfMov32_after_upper32_zero [Labels] (d : XReg) (s : MachineData)
     (v : BitVec 64) (hv : (v.setWidth 32).zeroExtend 64 = v)
@@ -685,9 +629,10 @@ private theorem mkSelfUbfm64_after_set [Labels] (d : XReg) (imms : Nat) (s : Mac
       p2 next jmp2).All post ↔
       (next { s with
         regs := s.regs.setXReg d (UInt64.ofBitVec (evalUBFM (w := .W64) v 0 imms)) }).All post := by
-  dsimp only [mkSelfUbfm64, _root_.Directive.interp, Instr.interp, Operation.interp,
-    MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64]
-  simp [Effects.All]
+  let r1 := s.regs.setXReg d (UInt64.ofBitVec v)
+  let v' := UInt64.ofBitVec (evalUBFM (w := .W64) (r1.getRegOrZr (.low (.reg d) .W64)) 0 imms)
+  change (require_exec_access p2 fun _ => next { s with regs := r1.setXReg d v' }).All post ↔ _
+  dsimp only [r1, v']; simp [Effects.All]
 
 private theorem mkSelfUbfm64_after_load [Labels] (d : XReg) (imms : Nat) (h63 : imms ≤ 63)
     {k : Nat} (hk : k ≤ imms + 1) (s : MachineData) (v : BitVec k)
@@ -719,19 +664,9 @@ private theorem interpLoad_pure_all_iff [Labels] {w : MemWidth} {a : AddrExpr}
     (hk : ∀ val s', (k1 val s').All post ↔ (k2 val s').All post) :
     (a.interpLoad s p1 k1).All post ↔ (a.interpLoad s p2 k2).All post := by
   dsimp only [AddrExpr.interpLoad]
+  refine checkSP_congr a s fun _ => ?_
   rw [addrExpr_eval_pureUnindexed ha s p1 p2]
-  dsimp only [AddrExpr.checkSPAlignment, MachineData.load]
-  split
-  · split
-    · rfl
-    · simp only [Effects.All]
-      cases (a.eval s p2).snd.dmem.loadInt (a.eval s p2).fst w.bytes with
-      | none => rfl
-      | some _ => exact hk _ _
-  · simp only [Effects.All]
-    cases (a.eval s p2).snd.dmem.loadInt (a.eval s p2).fst w.bytes with
-    | none => rfl
-    | some _ => exact hk _ _
+  exact load_congr _ _ w hk
 
 private theorem selfOrrStep_ldrb_effects_iff [Labels] (d : XReg) (a : AddrExpr)
     (ha : isPureUnindexedAddr a = true) (imms : Nat)
@@ -1002,120 +937,46 @@ public theorem selfOrrStep_effects_iff {d1 d2 dp : Directive} (h : selfOrrStep? 
     (post : MachineState → Prop) :
     (d1.interp s p1 (fun s₁ => d2.interp s₁ p2 next jmp2) jmp1).All post ↔
     (dp.interp s p next jmp).All post := by
-  cases d1 with
-  | instr ins =>
-    rcases ins with ⟨w, op⟩
-    cases w with
-    | W32 =>
-      cases op with
-      | LDRB dst a =>
-        rcases dst with ⟨rd, _⟩; cases rd <;> try (cases h; done)
-        rename_i d; simp only [selfOrrStep?] at h; split at h <;> try (cases h; done)
-        rename_i ha
-        cases hu : selfUbfm64Imms? d d2 with
-        | none => simp [hu] at h
-        | some imms =>
-          simp only [hu] at h; split at h <;> try (cases h; done)
-          rename_i h7; cases h
-          obtain ⟨hd2, h63, _, _⟩ := selfUbfm64Imms_props hu; rw [hd2]
-          exact selfOrrStep_ldrb_effects_iff d a ha imms h63 h7 p1 p2 p s next jmp1 jmp2 jmp post
-      | LDRH dst a =>
-        rcases dst with ⟨rd, _⟩; cases rd <;> try (cases h; done)
-        rename_i d; simp only [selfOrrStep?] at h; split at h <;> try (cases h; done)
-        rename_i ha
-        cases hu : selfUbfm64Imms? d d2 with
-        | none => simp [hu] at h
-        | some imms =>
-          simp only [hu] at h; split at h <;> try (cases h; done)
-          rename_i h15; cases h
-          obtain ⟨hd2, h63, _, _⟩ := selfUbfm64Imms_props hu; rw [hd2]
-          exact selfOrrStep_ldrh_effects_iff d a ha imms h63 h15 p1 p2 p s next jmp1 jmp2 jmp post
-      | _ => cases h
-    | W64 =>
-      cases op with
-      | AND_i dst rn ce =>
-        rcases dst with ⟨rd, _⟩
-        cases rd <;> cases ce <;> try (cases h; done)
-        simp only [selfOrrStep?] at h; split at h <;> try (cases h; done)
-        rename_i d imm hcond; rcases hcond with ⟨h0, hlt, hmov⟩; cases h
-        rw [(isSelfMov32Reg_props hmov).1]
-        dsimp only [_root_.Directive.interp, Instr.interp, Operation.interp, ConstExpr.interp!,
-          MachineData.setRegOrSp, Reg64s.setRegOrSp_reg64, RegWidth.bits, MemWidth.bits]
-        simp only [Effects.All]
-        exact mkSelfMov32_after_upper32_zero d s _ (and64_imm_upper32_zero _ h0 hlt)
-          p2 next jmp2 post
-      | UBFM dst rn immr imms =>
-        rcases dst with ⟨rd, _⟩; cases rd <;> try (cases h; done)
-        rename_i d; simp only [selfOrrStep?] at h
-        split at h
-        · rename_i hcond; rcases hcond with ⟨hle, h63, h32, hmov⟩; cases h
-          rw [(isSelfMov32Reg_props hmov).1]
-          dsimp only [_root_.Directive.interp, Instr.interp, Operation.interp,
-            MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64]
-          simp only [Effects.All]
-          exact mkSelfMov32_after_upper32_zero d s _ (ubfm64_extract_upper32_zero _ hle h63 h32)
-            p2 next jmp2 post
-        · split at h <;> try (cases h; done)
-          rename_i hcond; rcases hcond with ⟨h33, h63, h1, hmov⟩; cases h
-          rw [(isSelfMov32Reg_props hmov).1]
-          exact selfOrrStep_ubfm_lsl_effects_iff d rn immr imms h33 h63 h1 p1 p2 p s next
-            jmp1 jmp2 jmp post
-      | CSINC dst rn rm cc =>
-        rcases dst with ⟨rd, _⟩; cases rd <;> try (cases h; done)
-        rename_i d; simp only [selfOrrStep?] at h
-        split at h
-        · rename_i hmov; cases h; rw [(isSelfMov32Reg_props hmov).1]
-          exact selfOrrStep_csinc_mov32_effects_iff d rn rm cc p1 p2 p s next jmp1 jmp2 jmp post
-        · split at h <;> try (cases h; done)
-          rename_i hc; rcases hc with ⟨rfl, rfl, hus⟩; cases h
-          obtain ⟨imms, hu⟩ := Option.isSome_iff_exists.mp hus
-          obtain ⟨hd2, h63, _, _⟩ := selfUbfm64Imms_props hu; rw [hd2]
-          exact selfOrrStep_cset_ubfm_effects_iff d cc imms h63 p1 p2 p s next jmp1 jmp2 jmp post
-      | CSEL dst rn rm cc =>
-        rcases dst with ⟨rd, _⟩; cases rd <;> try (cases h; done)
-        rename_i d; simp only [selfOrrStep?] at h; split at h <;> try (cases h; done)
-        rename_i hmov; cases h; rw [(isSelfMov32Reg_props hmov).1]
-        exact selfOrrStep_csel_effects_iff d rn rm cc p1 p2 p s next jmp1 jmp2 jmp post
-      | CSINV dst rn rm cc =>
-        rcases dst with ⟨rd, _⟩; cases rd <;> try (cases h; done)
-        rename_i d; simp only [selfOrrStep?] at h; split at h <;> try (cases h; done)
-        rename_i hmov; cases h; rw [(isSelfMov32Reg_props hmov).1]
-        exact selfOrrStep_csinv_mov32_effects_iff d rn rm cc p1 p2 p s next jmp1 jmp2 jmp post
-      | CSNEG dst rn rm cc =>
-        rcases dst with ⟨rd, _⟩; cases rd <;> try (cases h; done)
-        rename_i d; simp only [selfOrrStep?] at h; split at h <;> try (cases h; done)
-        rename_i hmov; cases h; rw [(isSelfMov32Reg_props hmov).1]
-        exact selfOrrStep_csneg_mov32_effects_iff d rn rm cc p1 p2 p s next jmp1 jmp2 jmp post
-      | ORR_s dst rn sr =>
-        rcases dst with ⟨rd, _⟩; rcases rn with ⟨rn0, _⟩; rcases sr with ⟨srR, amt, sh⟩
-        cases rd <;> cases rn0 <;> cases sh <;> try (cases h; done)
-        rename_i d; simp only [selfOrrStep?] at h; split at h <;> try (cases h; done)
-        rename_i hamt; subst hamt
-        split at h
-        · rename_i hmov; cases h; rw [(isSelfMov32Reg_props hmov).1]
-          exact selfOrrStep_orr_mov32_effects_iff d srR p1 p2 p s next jmp1 jmp2 jmp post
-        · cases hu : selfUbfm64Imms? d d2 with
-          | none => simp [hu] at h
-          | some imms =>
-            simp only [hu] at h; cases h
-            obtain ⟨hd2, _, _, _⟩ := selfUbfm64Imms_props hu; rw [hd2]
-            exact selfOrrStep_orr_ubfm_effects_iff d srR imms p1 p2 p s next jmp1 jmp2 jmp post
-      | MOVZ dst ce sh =>
-        rcases dst with ⟨rd, _⟩; cases rd <;> cases ce <;> cases sh <;> try (cases h; done)
-        rename_i d imm; simp only [selfOrrStep?] at h; split at h <;> try (cases h; done)
-        rename_i hrange; rcases hrange with ⟨h0, h65k⟩
-        split at h
-        · rename_i hmov; cases h; rw [(isSelfMov32Reg_props hmov).1]
-          exact selfOrrStep_movz_mov32_effects_iff d imm h0 h65k p1 p2 p s next jmp1 jmp2 jmp post
-        · cases hu : selfUbfm64Imms? d d2 with
-          | none => simp [hu] at h
-          | some imms =>
-            simp only [hu] at h; split at h <;> try (cases h; done)
-            rename_i hlt; cases h
-            obtain ⟨hd2, h63, _, _⟩ := selfUbfm64Imms_props hu; rw [hd2]
-            exact selfOrrStep_movz_ubfm_effects_iff d imm imms h0 h65k h63 hlt p1 p2 p s next
-              jmp1 jmp2 jmp post
-      | _ => cases h
-  | _ => cases h
+  cases selfOrrStep_spec h with
+  | and_mov32 d rn imm h0 hlt =>
+    let v1 := s.regs.getRegOrZr rn &&& BitVec.ofInt 64 imm.toInt
+    change ((mkSelfMov32 d).interp { s with regs := s.regs.setXReg d (UInt64.ofBitVec v1) }
+        p2 next jmp2).All post ↔
+      (next { s with regs := s.regs.setXReg d (UInt64.ofBitVec v1) }).All post
+    exact mkSelfMov32_after_upper32_zero d s v1 (and64_imm_upper32_zero _ h0 hlt)
+      p2 next jmp2 post
+  | ubfm_extract_mov32 d rn immr imms hle h63 h32 =>
+    let v1 := evalUBFM (w := .W64) (s.regs.getRegOrZr rn) immr imms
+    change ((mkSelfMov32 d).interp { s with regs := s.regs.setXReg d (UInt64.ofBitVec v1) }
+        p2 next jmp2).All post ↔
+      (next { s with regs := s.regs.setXReg d (UInt64.ofBitVec v1) }).All post
+    exact mkSelfMov32_after_upper32_zero d s v1 (ubfm64_extract_upper32_zero _ hle h63 h32)
+      p2 next jmp2 post
+  | ubfm_lsl_mov32 d rn immr imms h33 h63 h1 =>
+    exact selfOrrStep_ubfm_lsl_effects_iff d rn immr imms h33 h63 h1 p1 p2 p s next
+      jmp1 jmp2 jmp post
+  | csinc_mov32 d rn rm cc =>
+    exact selfOrrStep_csinc_mov32_effects_iff d rn rm cc p1 p2 p s next jmp1 jmp2 jmp post
+  | cset_ubfm d cc imms h63 =>
+    exact selfOrrStep_cset_ubfm_effects_iff d cc imms h63 p1 p2 p s next jmp1 jmp2 jmp post
+  | csel_mov32 d rn rm cc =>
+    exact selfOrrStep_csel_effects_iff d rn rm cc p1 p2 p s next jmp1 jmp2 jmp post
+  | csinv_mov32 d rn rm cc =>
+    exact selfOrrStep_csinv_mov32_effects_iff d rn rm cc p1 p2 p s next jmp1 jmp2 jmp post
+  | csneg_mov32 d rn rm cc =>
+    exact selfOrrStep_csneg_mov32_effects_iff d rn rm cc p1 p2 p s next jmp1 jmp2 jmp post
+  | orr_mov32 d rn =>
+    exact selfOrrStep_orr_mov32_effects_iff d rn p1 p2 p s next jmp1 jmp2 jmp post
+  | orr_ubfm d rn imms =>
+    exact selfOrrStep_orr_ubfm_effects_iff d rn imms p1 p2 p s next jmp1 jmp2 jmp post
+  | movz_mov32 d imm h0 h65k =>
+    exact selfOrrStep_movz_mov32_effects_iff d imm h0 h65k p1 p2 p s next jmp1 jmp2 jmp post
+  | movz_ubfm d imm imms h0 h65k h63 hlt =>
+    exact selfOrrStep_movz_ubfm_effects_iff d imm imms h0 h65k h63 hlt p1 p2 p s next
+      jmp1 jmp2 jmp post
+  | ldrb_ubfm d a imms ha h63 h7 =>
+    exact selfOrrStep_ldrb_effects_iff d a ha imms h63 h7 p1 p2 p s next jmp1 jmp2 jmp post
+  | ldrh_ubfm d a imms ha h63 h15 =>
+    exact selfOrrStep_ldrh_effects_iff d a ha imms h63 h15 p1 p2 p s next jmp1 jmp2 jmp post
 
 end LeanQbe.T.Arm64
