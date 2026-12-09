@@ -20,7 +20,7 @@ Provides:
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Arm64.AsmV2
 
@@ -33,20 +33,22 @@ inductive FieldName where
   | imm26 | imm19 | imm14 | imm9 | imm7 | imm6 | imm5 | imm4 | imm3 | idx2
   | immlo | immhi
   | b5 | b40 | cond | nzcv | shift | option | sBit
-  deriving Repr, BEq, DecidableEq
+
+@[expose] section
+deriving instance BEq, DecidableEq for FieldName
+end
 
 /-- A single `<box hibit="lo+len-1" width="len" name="name"/>` slot inside a 32-bit word. -/
 structure FieldSlot where
   name : FieldName
   lo : Nat
   len : Nat
-  deriving Repr, BEq, DecidableEq
 
 /-- Extracted or supplied field values for a 32-bit AArch64 instruction word. -/
 abbrev FieldEnv := List (FieldName × Nat)
 
 /-- Lookup a field value in `FieldEnv` (defaulting to `0` when absent). -/
-def FieldEnv.fget : FieldEnv → FieldName → Nat
+@[expose] def FieldEnv.fget : FieldEnv → FieldName → Nat
   | [], _ => 0
   | (k, v) :: rest, f => if k = f then v else FieldEnv.fget rest f
 
@@ -64,7 +66,6 @@ inductive ArmXmlCond where
   | ldpNoOverlap
   | ldpWbNoOverlap
   | stpWbNoOverlap
-  deriving Repr, BEq, DecidableEq
 
 /-- Semantic operation identifier corresponding to each Arm `ISA_A64_xml` encoding family. -/
 inductive ArmXmlOp where
@@ -104,7 +105,10 @@ inductive ArmXmlOp where
   | vand16b | vorr16b | veor16b | bsl16b | vmvn16b | zip12d | ext16b
   | vshl4s | vshl2d | vushr4s | vushr2d
   | insD1X | umovWS | umovXD1 | fmovDX | fmovXD
-  deriving Repr, BEq, DecidableEq
+
+@[expose] section
+deriving instance BEq for ArmXmlOp
+end
 
 /-- One declarative Arm `ISA_A64_xml` `<regdiagram>` encoding row. -/
 structure ArmXmlRow where
@@ -115,7 +119,6 @@ structure ArmXmlRow where
   fixedVal : BitVec 32
   fields : List FieldSlot
   cond : ArmXmlCond := .none
-  deriving Repr, BEq, DecidableEq
 
 /-- Decoded 32-bit AArch64 instruction under `ArmXmlSpec`. -/
 structure ArmXmlDecoded where
@@ -123,11 +126,10 @@ structure ArmXmlDecoded where
   op : ArmXmlOp
   width : RegWidth
   vals : FieldEnv
-  deriving Repr, BEq, DecidableEq
 
 /-! ## 2. ARMv8-A `DecodeBitMasks` Logical Bitmask Immediate Spec -/
 
-def rorNat (val e r : Nat) : Nat :=
+@[expose] def rorNat (val e r : Nat) : Nat :=
   if e == 0 then 0
   else
     let r' := r % e
@@ -135,7 +137,7 @@ def rorNat (val e r : Nat) : Nat :=
     let v := val &&& mask
     ((v >>> r') ||| ((v <<< (e - r')) &&& mask)) &&& mask
 
-def repeatElemNat (wBits e pat : Nat) : Nat :=
+@[expose] def repeatElemNat (wBits e pat : Nat) : Nat :=
   match wBits, e with
   | 64, 64 => pat
   | 64, 32 => pat * 0x0000000100000001
@@ -151,7 +153,8 @@ def repeatElemNat (wBits e pat : Nat) : Nat :=
   | _, _ => 0
 
 /-- Official ARMv8-A `DecodeBitMasks` for `(N, immr, imms)` at register width `w`. -/
-def decodeBitMask (w : RegWidth) (n : BitVec 1) (immr imms : BitVec 6) : Option (BitVec 64) :=
+@[expose] def decodeBitMask (w : RegWidth) (n : BitVec 1) (immr imms : BitVec 6) :
+    Option (BitVec 64) :=
   if w == .W32 && n == 1#1 then none
   else
     let notImms := (~~~imms).toNat
@@ -174,15 +177,15 @@ def decodeBitMask (w : RegWidth) (n : BitVec 1) (immr imms : BitVec 6) : Option 
         let elem := rorNat welem e r
         some (BitVec.ofNat 64 (repeatElemNat w.bits e elem))
 
-def ctzStep (x : Nat) : Nat → Nat
+@[expose] def ctzStep (x : Nat) : Nat → Nat
   | 0 => 0
   | fuel + 1 => if (x &&& 1) != 0 then 0 else 1 + ctzStep (x >>> 1) fuel
 
-def bitLenStep (x : Nat) : Nat → Nat
+@[expose] def bitLenStep (x : Nat) : Nat → Nat
   | 0 => 0
   | fuel + 1 => if x == 0 then 0 else 1 + bitLenStep (x >>> 1) fuel
 
-def encodeLogicalElem (w : RegWidth) (vNat : Nat) :
+@[expose] def encodeLogicalElem (w : RegWidth) (vNat : Nat) :
     List Nat → Option (BitVec 1 × BitVec 6 × BitVec 6)
   | [] => none
   | e :: rest =>
@@ -206,7 +209,7 @@ def encodeLogicalElem (w : RegWidth) (vNat : Nat) :
         encodeLogicalElem w vNat rest
 
 /-- Canonical encoder for ARMv8-A bitmask immediates into `(N, immr, imms)`. -/
-def encodeLogicalImm (w : RegWidth) (v : BitVec 64) :
+@[expose] def encodeLogicalImm (w : RegWidth) (v : BitVec 64) :
     Option (BitVec 1 × BitVec 6 × BitVec 6) :=
   let vNat := v.toNat
   if w == .W32 && vNat >= 2 ^ 32 then none
@@ -220,7 +223,7 @@ def encodeLogicalImm (w : RegWidth) (v : BitVec 64) :
 /-! ## 3. Generic `packWord` / `extractFields` / `matchRow` / `decodeWord` -/
 
 /-- Evaluate an `ArmXmlCond` side-condition against extracted field values. -/
-def evalCond (c : ArmXmlCond) (env : FieldEnv) : Bool :=
+@[expose] def evalCond (c : ArmXmlCond) (env : FieldEnv) : Bool :=
   match c with
   | .none => true
   | .logImm32 =>
@@ -251,36 +254,36 @@ def evalCond (c : ArmXmlCond) (env : FieldEnv) : Bool :=
     rn == 31 || (rt != rn && rt2 != rn)
 
 /-- Pack `fields` from `env` into a 32-bit word initialized to `acc`. -/
-def packFields : List FieldSlot → FieldEnv → BitVec 32 → BitVec 32
+@[expose] def packFields : List FieldSlot → FieldEnv → BitVec 32 → BitVec 32
   | [], _, acc => acc
   | s :: rest, env, acc =>
     let masked := BitVec.ofNat 32 (env.fget s.name % 2 ^ s.len) <<< s.lo
     packFields rest env (acc ||| masked)
 
 /-- Pack a 32-bit AArch64 machine word from an Arm XML `<regdiagram>` row and field values. -/
-def packWord (row : ArmXmlRow) (env : FieldEnv) : BitVec 32 :=
+@[expose] def packWord (row : ArmXmlRow) (env : FieldEnv) : BitVec 32 :=
   packFields row.fields env row.fixedVal
 
 /-- Extract all named `<box>` fields from a 32-bit machine word according to `row`. -/
-def extractFields (row : ArmXmlRow) (word : BitVec 32) : FieldEnv :=
+@[expose] def extractFields (row : ArmXmlRow) (word : BitVec 32) : FieldEnv :=
   row.fields.map fun s => (s.name, (word.extractLsb' s.lo s.len).toNat)
 
 /-- Check whether `word` matches `row`'s fixed `<regdiagram>` bits. -/
-def matchFixed (row : ArmXmlRow) (word : BitVec 32) : Bool :=
+@[expose] def matchFixed (row : ArmXmlRow) (word : BitVec 32) : Bool :=
   (word &&& row.fixedMask) == row.fixedVal
 
 /-- Check whether `word` matches `row`'s fixed bits and structural side-condition. -/
-def matchRow (row : ArmXmlRow) (word : BitVec 32) : Bool :=
+@[expose] def matchRow (row : ArmXmlRow) (word : BitVec 32) : Bool :=
   matchFixed row word && evalCond row.cond (extractFields row word)
 
 /-- Construct the `ArmXmlDecoded` record from a matching `row` and `word`. -/
-def mkDecoded (row : ArmXmlRow) (word : BitVec 32) : ArmXmlDecoded :=
+@[expose] def mkDecoded (row : ArmXmlRow) (word : BitVec 32) : ArmXmlDecoded :=
   { encId := row.encId, op := row.op, width := row.width, vals := extractFields row word }
 
 /-! ## 4. Width-Checked `<regdiagram>` Bit-Pattern Builders -/
 
 /-- Kernel-fast bitvector concatenation via pure `Nat` multiply-add (`bcat a b = a ++ b`). -/
-def bcat {n m : Nat} (a : BitVec n) (b : BitVec m) : BitVec (n + m) :=
+@[expose] def bcat {n m : Nat} (a : BitVec n) (b : BitVec m) : BitVec (n + m) :=
   BitVec.ofNat (n + m) (a.toNat * 2 ^ m + b.toNat)
 
 infixl:65 " ⧺ " => bcat
@@ -291,42 +294,41 @@ structure ArmXmlGroup where
   grpMask : BitVec 32
   grpVal : BitVec 32
   rows : List ArmXmlRow
-  deriving Repr, BEq, DecidableEq
 
-def mkAddSubImm (id : String) (op : ArmXmlOp) (w : RegWidth)
+@[expose] def mkAddSubImm (id : String) (op : ArmXmlOp) (w : RegWidth)
     (sf opB sB : BitVec 1) : ArmXmlRow :=
   { encId := id, op, width := w
     fixedMask := 1#1 ⧺ 1#1 ⧺ 1#1 ⧺ 0b111111#6 ⧺ 0#1 ⧺ 0#12 ⧺ 0#5 ⧺ 0#5
     fixedVal  := sf  ⧺ opB ⧺ sB  ⧺ 0b100010#6 ⧺ 0#1 ⧺ 0#12 ⧺ 0#5 ⧺ 0#5
     fields := [⟨.sh, 22, 1⟩, ⟨.imm12, 10, 12⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] }
 
-def mkLogImm32 (id : String) (op : ArmXmlOp) (opc : BitVec 2) : ArmXmlRow :=
+@[expose] def mkLogImm32 (id : String) (op : ArmXmlOp) (opc : BitVec 2) : ArmXmlRow :=
   { encId := id, op, width := .W32
     fixedMask := 1#1 ⧺ 0b11#2 ⧺ 0b111111#6 ⧺ 1#1 ⧺ 0#6 ⧺ 0#6 ⧺ 0#5 ⧺ 0#5
     fixedVal  := 0#1 ⧺ opc    ⧺ 0b100100#6 ⧺ 0#1 ⧺ 0#6 ⧺ 0#6 ⧺ 0#5 ⧺ 0#5
     fields := [⟨.immr, 16, 6⟩, ⟨.imms, 10, 6⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩]
     cond := .logImm32 }
 
-def mkLogImm64 (id : String) (op : ArmXmlOp) (opc : BitVec 2) : ArmXmlRow :=
+@[expose] def mkLogImm64 (id : String) (op : ArmXmlOp) (opc : BitVec 2) : ArmXmlRow :=
   { encId := id, op, width := .W64
     fixedMask := 1#1 ⧺ 0b11#2 ⧺ 0b111111#6 ⧺ 0#1 ⧺ 0#6 ⧺ 0#6 ⧺ 0#5 ⧺ 0#5
     fixedVal  := 1#1 ⧺ opc    ⧺ 0b100100#6 ⧺ 0#1 ⧺ 0#6 ⧺ 0#6 ⧺ 0#5 ⧺ 0#5
     fields := [⟨.n, 22, 1⟩, ⟨.immr, 16, 6⟩, ⟨.imms, 10, 6⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩]
     cond := .logImm64 }
 
-def mkMovWide32 (id : String) (op : ArmXmlOp) (opc : BitVec 2) : ArmXmlRow :=
+@[expose] def mkMovWide32 (id : String) (op : ArmXmlOp) (opc : BitVec 2) : ArmXmlRow :=
   { encId := id, op, width := .W32
     fixedMask := 1#1 ⧺ 0b11#2 ⧺ 0b111111#6 ⧺ 1#1 ⧺ 0#1 ⧺ 0#16 ⧺ 0#5
     fixedVal  := 0#1 ⧺ opc    ⧺ 0b100101#6 ⧺ 0#1 ⧺ 0#1 ⧺ 0#16 ⧺ 0#5
     fields := [⟨.hw, 21, 1⟩, ⟨.imm16, 5, 16⟩, ⟨.rd, 0, 5⟩] }
 
-def mkMovWide64 (id : String) (op : ArmXmlOp) (opc : BitVec 2) : ArmXmlRow :=
+@[expose] def mkMovWide64 (id : String) (op : ArmXmlOp) (opc : BitVec 2) : ArmXmlRow :=
   { encId := id, op, width := .W64
     fixedMask := 1#1 ⧺ 0b11#2 ⧺ 0b111111#6 ⧺ 0#2 ⧺ 0#16 ⧺ 0#5
     fixedVal  := 1#1 ⧺ opc    ⧺ 0b100101#6 ⧺ 0#2 ⧺ 0#16 ⧺ 0#5
     fields := [⟨.hw, 21, 2⟩, ⟨.imm16, 5, 16⟩, ⟨.rd, 0, 5⟩] }
 
-def mkBitfield (id : String) (op : ArmXmlOp) (w : RegWidth)
+@[expose] def mkBitfield (id : String) (op : ArmXmlOp) (w : RegWidth)
     (sf : BitVec 1) (opc : BitVec 2) : ArmXmlRow :=
   { encId := id, op, width := w
     fixedMask := 1#1 ⧺ 0b11#2 ⧺ 0b111111#6 ⧺ 1#1 ⧺ 0#6 ⧺ 0#6 ⧺ 0#5 ⧺ 0#5
@@ -334,21 +336,21 @@ def mkBitfield (id : String) (op : ArmXmlOp) (w : RegWidth)
     fields := [⟨.immr, 16, 6⟩, ⟨.imms, 10, 6⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩]
     cond := if w == .W32 then .immrImmsLt32 else .none }
 
-def mkExtr (id : String) (w : RegWidth) (sf : BitVec 1) : ArmXmlRow :=
+@[expose] def mkExtr (id : String) (w : RegWidth) (sf : BitVec 1) : ArmXmlRow :=
   { encId := id, op := .extr, width := w
     fixedMask := 1#1 ⧺ 0b11111111#8 ⧺ 1#1 ⧺ 1#1 ⧺ 0#5 ⧺ 0#6 ⧺ 0#5 ⧺ 0#5
     fixedVal  := sf  ⧺ 0b00100111#8 ⧺ sf  ⧺ 0#1 ⧺ 0#5 ⧺ 0#6 ⧺ 0#5 ⧺ 0#5
     fields := [⟨.rm, 16, 5⟩, ⟨.imms, 10, 6⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩]
     cond := if w == .W32 then .immsLt32 else .none }
 
-def mkLdStPos (id : String) (op : ArmXmlOp) (w : RegWidth)
+@[expose] def mkLdStPos (id : String) (op : ArmXmlOp) (w : RegWidth)
     (sz opc : BitVec 2) : ArmXmlRow :=
   { encId := id, op, width := w
     fixedMask := 0b11#2 ⧺ 0b111111#6 ⧺ 0b11#2 ⧺ 0#12 ⧺ 0#5 ⧺ 0#5
     fixedVal  := sz     ⧺ 0b111001#6 ⧺ opc    ⧺ 0#12 ⧺ 0#5 ⧺ 0#5
     fields := [⟨.imm12, 10, 12⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] }
 
-def mkLdStReg (id : String) (op : ArmXmlOp) (w : RegWidth)
+@[expose] def mkLdStReg (id : String) (op : ArmXmlOp) (w : RegWidth)
     (sz opc : BitVec 2) : ArmXmlRow :=
   { encId := id, op, width := w
     fixedMask := 0b11#2 ⧺ 0b111111#6 ⧺ 0b11#2 ⧺ 1#1 ⧺ 0#5 ⧺ 0#3 ⧺ 0#1 ⧺ 0b11#2 ⧺ 0#5 ⧺ 0#5
@@ -356,14 +358,14 @@ def mkLdStReg (id : String) (op : ArmXmlOp) (w : RegWidth)
     fields := [⟨.rm, 16, 5⟩, ⟨.option, 13, 3⟩, ⟨.sBit, 12, 1⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩]
     cond := .memExtOpt }
 
-def mkLdStUnscaled (id : String) (op : ArmXmlOp) (w : RegWidth)
+@[expose] def mkLdStUnscaled (id : String) (op : ArmXmlOp) (w : RegWidth)
     (sz opc : BitVec 2) : ArmXmlRow :=
   { encId := id, op, width := w
     fixedMask := 0b11#2 ⧺ 0b111111#6 ⧺ 0b11#2 ⧺ 1#1 ⧺ 0#9 ⧺ 0b11#2 ⧺ 0#5 ⧺ 0#5
     fixedVal  := sz     ⧺ 0b111000#6 ⧺ opc    ⧺ 0#1 ⧺ 0#9 ⧺ 0b00#2 ⧺ 0#5 ⧺ 0#5
     fields := [⟨.imm9, 12, 9⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] }
 
-def mkAddSubExt (id : String) (op : ArmXmlOp) (w : RegWidth)
+@[expose] def mkAddSubExt (id : String) (op : ArmXmlOp) (w : RegWidth)
     (sf opB sB : BitVec 1) : ArmXmlRow :=
   { encId := id, op, width := w
     fixedMask := 1#1 ⧺ 1#1 ⧺ 1#1 ⧺ 0b11111111#8 ⧺ 0#5 ⧺ 0#3 ⧺ 0#3 ⧺ 0#5 ⧺ 0#5
@@ -371,7 +373,7 @@ def mkAddSubExt (id : String) (op : ArmXmlOp) (w : RegWidth)
     fields := [⟨.rm, 16, 5⟩, ⟨.option, 13, 3⟩, ⟨.imm3, 10, 3⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩]
     cond := .imm3Le4 }
 
-def mkAddSubSh (id : String) (op : ArmXmlOp) (w : RegWidth)
+@[expose] def mkAddSubSh (id : String) (op : ArmXmlOp) (w : RegWidth)
     (sf opB sB : BitVec 1) : ArmXmlRow :=
   { encId := id, op, width := w
     fixedMask := 1#1 ⧺ 1#1 ⧺ 1#1 ⧺ 0b11111#5 ⧺ 0#2 ⧺ 1#1 ⧺ 0#5 ⧺ 0#6 ⧺ 0#5 ⧺ 0#5
@@ -379,7 +381,7 @@ def mkAddSubSh (id : String) (op : ArmXmlOp) (w : RegWidth)
     fields := [⟨.shift, 22, 2⟩, ⟨.rm, 16, 5⟩, ⟨.imm6, 10, 6⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩]
     cond := .shiftNoRor w }
 
-def mkLogSh (id : String) (op : ArmXmlOp) (w : RegWidth)
+@[expose] def mkLogSh (id : String) (op : ArmXmlOp) (w : RegWidth)
     (sf : BitVec 1) (opc : BitVec 2) (nB : BitVec 1) : ArmXmlRow :=
   { encId := id, op, width := w
     fixedMask := 1#1 ⧺ 0b11#2 ⧺ 0b11111#5 ⧺ 0#2 ⧺ 1#1 ⧺ 0#5 ⧺ 0#6 ⧺ 0#5 ⧺ 0#5
@@ -387,35 +389,35 @@ def mkLogSh (id : String) (op : ArmXmlOp) (w : RegWidth)
     fields := [⟨.shift, 22, 2⟩, ⟨.rm, 16, 5⟩, ⟨.imm6, 10, 6⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩]
     cond := if w == .W32 then .imm6Lt32 else .none }
 
-def mkCondSel (id : String) (op : ArmXmlOp) (w : RegWidth)
+@[expose] def mkCondSel (id : String) (op : ArmXmlOp) (w : RegWidth)
     (sf opB o2 : BitVec 1) : ArmXmlRow :=
   { encId := id, op, width := w
     fixedMask := 1#1 ⧺ 1#1 ⧺ 0b111111111#9 ⧺ 0#5 ⧺ 0#4 ⧺ 1#1 ⧺ 1#1 ⧺ 0#5 ⧺ 0#5
     fixedVal  := sf  ⧺ opB ⧺ 0b011010100#9 ⧺ 0#5 ⧺ 0#4 ⧺ 0#1 ⧺ o2  ⧺ 0#5 ⧺ 0#5
     fields := [⟨.rm, 16, 5⟩, ⟨.cond, 12, 4⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] }
 
-def mkDp2 (id : String) (op : ArmXmlOp) (w : RegWidth)
+@[expose] def mkDp2 (id : String) (op : ArmXmlOp) (w : RegWidth)
     (sf : BitVec 1) (opc : BitVec 6) : ArmXmlRow :=
   { encId := id, op, width := w
     fixedMask := 1#1 ⧺ 0b1111111111#10 ⧺ 0#5 ⧺ 0b111111#6 ⧺ 0#5 ⧺ 0#5
     fixedVal  := sf  ⧺ 0b0011010110#10 ⧺ 0#5 ⧺ opc        ⧺ 0#5 ⧺ 0#5
     fields := [⟨.rm, 16, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] }
 
-def mkDp1 (id : String) (op : ArmXmlOp) (w : RegWidth)
+@[expose] def mkDp1 (id : String) (op : ArmXmlOp) (w : RegWidth)
     (sf : BitVec 1) (opc : BitVec 6) : ArmXmlRow :=
   { encId := id, op, width := w
     fixedMask := 1#1 ⧺ 0b111111111111111#15 ⧺ 0b111111#6 ⧺ 0#5 ⧺ 0#5
     fixedVal  := sf  ⧺ 0b101101011000000#15 ⧺ opc        ⧺ 0#5 ⧺ 0#5
     fields := [⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] }
 
-def mkDp3 (id : String) (op : ArmXmlOp) (w : RegWidth)
+@[expose] def mkDp3 (id : String) (op : ArmXmlOp) (w : RegWidth)
     (sf : BitVec 1) (op31 : BitVec 3) (o0 : BitVec 1) : ArmXmlRow :=
   { encId := id, op, width := w
     fixedMask := 1#1 ⧺ 0b1111111#7 ⧺ 0b111#3 ⧺ 0#5 ⧺ 1#1 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
     fixedVal  := sf  ⧺ 0b0011011#7 ⧺ op31    ⧺ 0#5 ⧺ o0  ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
     fields := [⟨.rm, 16, 5⟩, ⟨.ra, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] }
 
-def mkMulh (id : String) (op : ArmXmlOp) (op31 : BitVec 3) : ArmXmlRow :=
+@[expose] def mkMulh (id : String) (op : ArmXmlOp) (op31 : BitVec 3) : ArmXmlRow :=
   { encId := id, op, width := .W64
     fixedMask := 1#1 ⧺ 0b1111111#7 ⧺ 0b111#3 ⧺ 0#5 ⧺ 1#1 ⧺ 0b11111#5 ⧺ 0#5 ⧺ 0#5
     fixedVal  := 1#1 ⧺ 0b0011011#7 ⧺ op31    ⧺ 0#5 ⧺ 0#1 ⧺ 0b11111#5 ⧺ 0#5 ⧺ 0#5
@@ -423,7 +425,7 @@ def mkMulh (id : String) (op : ArmXmlOp) (op31 : BitVec 3) : ArmXmlRow :=
 
 /-! ## 5. Declarative Official Arm `ISA_A64_xml` Encoding Table (17 Disjoint Groups, 148 Rows) -/
 
-def grpAddSubImm : ArmXmlGroup :=
+@[expose] def grpAddSubImm : ArmXmlGroup :=
   { name := "addsub_imm"
     grpMask := 0#3 ⧺ 0b111111#6 ⧺ 0#23
     grpVal  := 0#3 ⧺ 0b100010#6 ⧺ 0#23
@@ -438,7 +440,7 @@ def grpAddSubImm : ArmXmlGroup :=
       mkAddSubImm "SUBS_64_addsub_imm" .subsImm .W64 1#1 1#1 1#1
     ] }
 
-def grpLogImm : ArmXmlGroup :=
+@[expose] def grpLogImm : ArmXmlGroup :=
   { name := "log_imm"
     grpMask := 0#3 ⧺ 0b111111#6 ⧺ 0#23
     grpVal  := 0#3 ⧺ 0b100100#6 ⧺ 0#23
@@ -453,7 +455,7 @@ def grpLogImm : ArmXmlGroup :=
       mkLogImm64 "ANDS_64_log_imm" .andsImm 3#2
     ] }
 
-def grpMoveWide : ArmXmlGroup :=
+@[expose] def grpMoveWide : ArmXmlGroup :=
   { name := "movewide"
     grpMask := 0#3 ⧺ 0b111111#6 ⧺ 0#23
     grpVal  := 0#3 ⧺ 0b100101#6 ⧺ 0#23
@@ -466,7 +468,7 @@ def grpMoveWide : ArmXmlGroup :=
       mkMovWide64 "MOVK_64_movewide" .movk 3#2
     ] }
 
-def grpBitfieldExtr : ArmXmlGroup :=
+@[expose] def grpBitfieldExtr : ArmXmlGroup :=
   { name := "bitfield_extract"
     grpMask := 0#3 ⧺ 0b11111#5 ⧺ 0#24
     grpVal  := 0#3 ⧺ 0b10011#5 ⧺ 0#24
@@ -479,7 +481,7 @@ def grpBitfieldExtr : ArmXmlGroup :=
       mkExtr     "EXTR_64_extract"   .W64 1#1
     ] }
 
-def grpBranchSys : ArmXmlGroup :=
+@[expose] def grpBranchSys : ArmXmlGroup :=
   { name := "branch_sys"
     grpMask := 0#3 ⧺ 0b111#3 ⧺ 0#26
     grpVal  := 0#3 ⧺ 0b101#3 ⧺ 0#26
@@ -535,7 +537,7 @@ def grpBranchSys : ArmXmlGroup :=
         fields := [] }
     ] }
 
-def grpLoadLit : ArmXmlGroup :=
+@[expose] def grpLoadLit : ArmXmlGroup :=
   { name := "loadlit"
     grpMask := 0#2 ⧺ 0b111111#6 ⧺ 0#24
     grpVal  := 0#2 ⧺ 0b011000#6 ⧺ 0#24
@@ -554,7 +556,7 @@ def grpLoadLit : ArmXmlGroup :=
         fields := [⟨.imm19, 5, 19⟩, ⟨.rt, 0, 5⟩] }
     ] }
 
-def grpLdStPair : ArmXmlGroup :=
+@[expose] def grpLdStPair : ArmXmlGroup :=
   { name := "ldstpair"
     grpMask := 0#2 ⧺ 0b11111#5 ⧺ 0#25
     grpVal  := 0#2 ⧺ 0b10100#5 ⧺ 0#25
@@ -619,7 +621,7 @@ def grpLdStPair : ArmXmlGroup :=
         cond := .stpWbNoOverlap }
     ] }
 
-def grpPcRel : ArmXmlGroup :=
+@[expose] def grpPcRel : ArmXmlGroup :=
   { name := "pcreladdr"
     grpMask := 0#3 ⧺ 0b11111#5 ⧺ 0#24
     grpVal  := 0#3 ⧺ 0b10000#5 ⧺ 0#24
@@ -634,7 +636,7 @@ def grpPcRel : ArmXmlGroup :=
         fields := [⟨.immlo, 29, 2⟩, ⟨.immhi, 5, 19⟩, ⟨.rd, 0, 5⟩] }
     ] }
 
-def grpLdStPos : ArmXmlGroup :=
+@[expose] def grpLdStPos : ArmXmlGroup :=
   { name := "ldst_pos"
     grpMask := 0#2 ⧺ 0b111111#6 ⧺ 0#24
     grpVal  := 0#2 ⧺ 0b111001#6 ⧺ 0#24
@@ -655,7 +657,7 @@ def grpLdStPos : ArmXmlGroup :=
       mkLdStPos "PRFM_P_ldst_pos"   .prfmPos  .W64 3#2 2#2
     ] }
 
-def grpLdStReg : ArmXmlGroup :=
+@[expose] def grpLdStReg : ArmXmlGroup :=
   { name := "ldst_regoff"
     grpMask := 0#2 ⧺ 0b111111#6 ⧺ 0#2 ⧺ 1#1 ⧺ 0#21
     grpVal  := 0#2 ⧺ 0b111000#6 ⧺ 0#2 ⧺ 1#1 ⧺ 0#21
@@ -676,7 +678,7 @@ def grpLdStReg : ArmXmlGroup :=
       mkLdStReg "PRFM_P_ldst_regoff"     .prfmReg  .W64 3#2 2#2
     ] }
 
-def grpLdStUnscaled : ArmXmlGroup :=
+@[expose] def grpLdStUnscaled : ArmXmlGroup :=
   { name := "ldst_unscaled"
     grpMask := 0#2 ⧺ 0b111111#6 ⧺ 0#2 ⧺ 1#1 ⧺ 0#9 ⧺ 0b11#2 ⧺ 0#10
     grpVal  := 0#2 ⧺ 0b111000#6 ⧺ 0#2 ⧺ 0#1 ⧺ 0#9 ⧺ 0b00#2 ⧺ 0#10
@@ -696,7 +698,7 @@ def grpLdStUnscaled : ArmXmlGroup :=
       mkLdStUnscaled "LDUR_64_ldst_unscaled"   .ldur   .W64 3#2 1#2
     ] }
 
-def grpAddSubReg : ArmXmlGroup :=
+@[expose] def grpAddSubReg : ArmXmlGroup :=
   { name := "addsub_reg"
     grpMask := 0#3 ⧺ 0b11111#5 ⧺ 0#24
     grpVal  := 0#3 ⧺ 0b01011#5 ⧺ 0#24
@@ -719,7 +721,7 @@ def grpAddSubReg : ArmXmlGroup :=
       mkAddSubSh  "SUBS_64_addsub_shift" .subsSh  .W64 1#1 1#1 1#1
     ] }
 
-def grpLogShift : ArmXmlGroup :=
+@[expose] def grpLogShift : ArmXmlGroup :=
   { name := "log_shift"
     grpMask := 0#3 ⧺ 0b11111#5 ⧺ 0#24
     grpVal  := 0#3 ⧺ 0b01010#5 ⧺ 0#24
@@ -736,7 +738,7 @@ def grpLogShift : ArmXmlGroup :=
       mkLogSh "ANDS_64_log_shift" .andsSh .W64 1#1 3#2 0#1
     ] }
 
-def grpAddSubCarry : ArmXmlGroup :=
+@[expose] def grpAddSubCarry : ArmXmlGroup :=
   { name := "addsub_carry"
     grpMask := 0#3 ⧺ 0b11111111#8 ⧺ 0#21
     grpVal  := 0#3 ⧺ 0b11010000#8 ⧺ 0#21
@@ -759,7 +761,7 @@ def grpAddSubCarry : ArmXmlGroup :=
         fields := [⟨.rm, 16, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] }
     ] }
 
-def grpCondCmp : ArmXmlGroup :=
+@[expose] def grpCondCmp : ArmXmlGroup :=
   { name := "condcmp"
     grpMask := 0#3 ⧺ 0b11111111#8 ⧺ 0#21
     grpVal  := 0#3 ⧺ 0b11010010#8 ⧺ 0#21
@@ -790,7 +792,7 @@ def grpCondCmp : ArmXmlGroup :=
         fields := [⟨.imm5, 16, 5⟩, ⟨.cond, 12, 4⟩, ⟨.rn, 5, 5⟩, ⟨.nzcv, 0, 4⟩] }
     ] }
 
-def grpCondSel : ArmXmlGroup :=
+@[expose] def grpCondSel : ArmXmlGroup :=
   { name := "condsel"
     grpMask := 0#3 ⧺ 0b11111111#8 ⧺ 0#21
     grpVal  := 0#3 ⧺ 0b11010100#8 ⧺ 0#21
@@ -805,7 +807,7 @@ def grpCondSel : ArmXmlGroup :=
       mkCondSel "CSNEG_64_condsel" .csneg .W64 1#1 1#1 1#1
     ] }
 
-def grpDp2Src : ArmXmlGroup :=
+@[expose] def grpDp2Src : ArmXmlGroup :=
   { name := "dp_2src"
     grpMask := 0#1 ⧺ 0b1111111111#10 ⧺ 0#21
     grpVal  := 0#1 ⧺ 0b0011010110#10 ⧺ 0#21
@@ -824,7 +826,7 @@ def grpDp2Src : ArmXmlGroup :=
       mkDp2 "RORV_64_dp_2src" .rorv .W64 1#1 11#6
     ] }
 
-def grpDp1Src : ArmXmlGroup :=
+@[expose] def grpDp1Src : ArmXmlGroup :=
   { name := "dp_1src"
     grpMask := 0#1 ⧺ 0b1111111111#10 ⧺ 0#21
     grpVal  := 0#1 ⧺ 0b1011010110#10 ⧺ 0#21
@@ -841,7 +843,7 @@ def grpDp1Src : ArmXmlGroup :=
       mkDp1 "CLS_64_dp_1src"   .cls   .W64 1#1 5#6
     ] }
 
-def grpDp3Src : ArmXmlGroup :=
+@[expose] def grpDp3Src : ArmXmlGroup :=
   { name := "dp_3src"
     grpMask := 0#3 ⧺ 0b11111#5 ⧺ 0#24
     grpVal  := 0#3 ⧺ 0b11011#5 ⧺ 0#24
@@ -857,45 +859,45 @@ def grpDp3Src : ArmXmlGroup :=
     ] }
 
 /-- All 19 disjoint official scalar Arm `ISA_A64_xml` encoding groups (`173` rows). -/
-def armXmlGroups : List ArmXmlGroup :=
+@[expose] def armXmlGroups : List ArmXmlGroup :=
   [ grpAddSubImm, grpLogImm, grpMoveWide, grpBitfieldExtr, grpPcRel, grpBranchSys
   , grpLoadLit, grpLdStPair, grpLdStPos, grpLdStReg, grpLdStUnscaled
   , grpAddSubReg, grpLogShift, grpAddSubCarry, grpCondCmp, grpCondSel
   , grpDp2Src, grpDp1Src, grpDp3Src ]
 
 /-- Flat table of all 173 official scalar Arm `ISA_A64_xml` `<regdiagram>` rows. -/
-def armXmlTable : List ArmXmlRow :=
+@[expose] def armXmlTable : List ArmXmlRow :=
   armXmlGroups.flatMap (·.rows)
 
 /-! ## 6. Official Arm `ISA_A64_xml` Advanced SIMD / NEON & FP-GPR Groups (6 Groups, 32 Rows) -/
 
-def mkSimdLdStPos (id : String) (op : ArmXmlOp) (sz opc : BitVec 2) : ArmXmlRow :=
+@[expose] def mkSimdLdStPos (id : String) (op : ArmXmlOp) (sz opc : BitVec 2) : ArmXmlRow :=
   { encId := id, op, width := .W64
     fixedMask := 0b11#2 ⧺ 0b111111#6 ⧺ 0b11#2 ⧺ 0#12 ⧺ 0#5 ⧺ 0#5
     fixedVal  := sz     ⧺ 0b111101#6 ⧺ opc    ⧺ 0#12 ⧺ 0#5 ⧺ 0#5
     fields := [⟨.imm12, 10, 12⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] }
 
-def mkSimdLdStReg (id : String) (op : ArmXmlOp) (sz opc : BitVec 2) : ArmXmlRow :=
+@[expose] def mkSimdLdStReg (id : String) (op : ArmXmlOp) (sz opc : BitVec 2) : ArmXmlRow :=
   { encId := id, op, width := .W64
     fixedMask := 0b11#2 ⧺ 0b111111#6 ⧺ 0b11#2 ⧺ 1#1 ⧺ 0#5 ⧺ 0#3 ⧺ 0#1 ⧺ 0b11#2 ⧺ 0#5 ⧺ 0#5
     fixedVal  := sz     ⧺ 0b111100#6 ⧺ opc    ⧺ 1#1 ⧺ 0#5 ⧺ 0#3 ⧺ 0#1 ⧺ 0b10#2 ⧺ 0#5 ⧺ 0#5
     fields := [⟨.rm, 16, 5⟩, ⟨.option, 13, 3⟩, ⟨.sBit, 12, 1⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩]
     cond := .memExtOpt }
 
-def mkSimdLdStUnscaled (id : String) (op : ArmXmlOp) (sz opc : BitVec 2) : ArmXmlRow :=
+@[expose] def mkSimdLdStUnscaled (id : String) (op : ArmXmlOp) (sz opc : BitVec 2) : ArmXmlRow :=
   { encId := id, op, width := .W64
     fixedMask := 0b11#2 ⧺ 0b111111#6 ⧺ 0b11#2 ⧺ 1#1 ⧺ 0#9 ⧺ 0b11#2 ⧺ 0#5 ⧺ 0#5
     fixedVal  := sz     ⧺ 0b111100#6 ⧺ opc    ⧺ 0#1 ⧺ 0#9 ⧺ 0b00#2 ⧺ 0#5 ⧺ 0#5
     fields := [⟨.imm9, 12, 9⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] }
 
-def mkSimdSame (id : String) (op : ArmXmlOp) (u : BitVec 1) (sz : BitVec 2)
+@[expose] def mkSimdSame (id : String) (op : ArmXmlOp) (u : BitVec 1) (sz : BitVec 2)
     (opc5 : BitVec 5) : ArmXmlRow :=
   { encId := id, op, width := .W64
     fixedMask := 0b111#3 ⧺ 0b11111#5 ⧺ 0b11#2 ⧺ 1#1 ⧺ 0#5 ⧺ 0b11111#5 ⧺ 1#1 ⧺ 0#5 ⧺ 0#5
     fixedVal  := 0#1 ⧺ 1#1 ⧺ u ⧺ 0b01110#5 ⧺ sz ⧺ 1#1 ⧺ 0#5 ⧺ opc5 ⧺ 1#1 ⧺ 0#5 ⧺ 0#5
     fields := [⟨.rm, 16, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] }
 
-def grpSimdLdStPos : ArmXmlGroup :=
+@[expose] def grpSimdLdStPos : ArmXmlGroup :=
   { name := "simd_ldst_pos"
     grpMask := 0#2 ⧺ 0b111111#6 ⧺ 0#24
     grpVal  := 0#2 ⧺ 0b111101#6 ⧺ 0#24
@@ -906,7 +908,7 @@ def grpSimdLdStPos : ArmXmlGroup :=
       mkSimdLdStPos "LDR_Q_ldst_pos" .vldr128Pos 0#2 3#2
     ] }
 
-def grpSimdLdStReg : ArmXmlGroup :=
+@[expose] def grpSimdLdStReg : ArmXmlGroup :=
   { name := "simd_ldst_regoff"
     grpMask := 0#2 ⧺ 0b111111#6 ⧺ 0#2 ⧺ 1#1 ⧺ 0#21
     grpVal  := 0#2 ⧺ 0b111100#6 ⧺ 0#2 ⧺ 1#1 ⧺ 0#21
@@ -917,7 +919,7 @@ def grpSimdLdStReg : ArmXmlGroup :=
       mkSimdLdStReg "LDR_Q_ldst_regoff" .vldr128Reg 0#2 3#2
     ] }
 
-def grpSimdLdStUnscaled : ArmXmlGroup :=
+@[expose] def grpSimdLdStUnscaled : ArmXmlGroup :=
   { name := "simd_ldst_unscaled"
     grpMask := 0#2 ⧺ 0b111111#6 ⧺ 0#2 ⧺ 1#1 ⧺ 0#9 ⧺ 0b11#2 ⧺ 0#10
     grpVal  := 0#2 ⧺ 0b111100#6 ⧺ 0#2 ⧺ 0#1 ⧺ 0#9 ⧺ 0b00#2 ⧺ 0#10
@@ -928,7 +930,7 @@ def grpSimdLdStUnscaled : ArmXmlGroup :=
       mkSimdLdStUnscaled "LDUR_Q_ldst_unscaled" .vldur128 0#2 3#2
     ] }
 
-def grpSimdReg : ArmXmlGroup :=
+@[expose] def grpSimdReg : ArmXmlGroup :=
   { name := "simd_reg"
     grpMask := 1#1 ⧺ 0#2 ⧺ 0b11111#5 ⧺ 0#24
     grpVal  := 0#1 ⧺ 0#2 ⧺ 0b01110#5 ⧺ 0#24
@@ -961,7 +963,7 @@ def grpSimdReg : ArmXmlGroup :=
         fields := [⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] }
     ] }
 
-def grpSimdShift : ArmXmlGroup :=
+@[expose] def grpSimdShift : ArmXmlGroup :=
   { name := "simd_shift"
     grpMask := 0b11#2 ⧺ 0#1 ⧺ 0b11111#5 ⧺ 0#24
     grpVal  := 0b01#2 ⧺ 0#1 ⧺ 0b01111#5 ⧺ 0#24
@@ -980,7 +982,7 @@ def grpSimdShift : ArmXmlGroup :=
         fields := [⟨.imm6, 16, 6⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] }
     ] }
 
-def grpFloat2Int : ArmXmlGroup :=
+@[expose] def grpFloat2Int : ArmXmlGroup :=
   { name := "float2int"
     grpMask := 0b11111111#8 ⧺ 0#24
     grpVal  := 0b10011110#8 ⧺ 0#24
@@ -994,24 +996,24 @@ def grpFloat2Int : ArmXmlGroup :=
     ] }
 
 /-- All 6 disjoint official Arm `ISA_A64_xml` Advanced SIMD / NEON & FP-GPR groups (`32` rows). -/
-def armXmlNeonGroups : List ArmXmlGroup :=
+@[expose] def armXmlNeonGroups : List ArmXmlGroup :=
   [ grpSimdLdStPos, grpSimdLdStReg, grpSimdLdStUnscaled
   , grpSimdReg, grpSimdShift, grpFloat2Int ]
 
 /-- Flat table of all 32 official Arm `ISA_A64_xml` NEON & FP-GPR `<regdiagram>` rows. -/
-def armXmlNeonTable : List ArmXmlRow :=
+@[expose] def armXmlNeonTable : List ArmXmlRow :=
   armXmlNeonGroups.flatMap (·.rows)
 
 /-- Combined list of all 25 disjoint Arm `ISA_A64_xml` groups (`173` scalar + `32` NEON = `205`). -/
-def armXmlAllGroups : List ArmXmlGroup :=
+@[expose] def armXmlAllGroups : List ArmXmlGroup :=
   armXmlGroups ++ armXmlNeonGroups
 
 /-- Combined flat table of all 205 official Arm `ISA_A64_xml` `<regdiagram>` rows. -/
-def armXmlAllTable : List ArmXmlRow :=
+@[expose] def armXmlAllTable : List ArmXmlRow :=
   armXmlAllGroups.flatMap (·.rows)
 
 /-- Declarative AArch64 word decoder grounded directly in `armXmlAllTable` (`205` rows). -/
-def decodeWord (word : BitVec 32) : Option ArmXmlDecoded :=
+@[expose] def decodeWord (word : BitVec 32) : Option ArmXmlDecoded :=
   (armXmlAllTable.find? (matchRow · word)).map (mkDecoded · word)
 
 end LeanQbe.T.Arm64.AsmV2
