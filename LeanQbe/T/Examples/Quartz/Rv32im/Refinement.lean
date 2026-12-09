@@ -186,12 +186,14 @@ private theorem rv32imExecStepBody_interp (st : rv32iCoreStateTy.interp)
     congrArg Prod.snd hmd
   dsimp only [rv32imExecStepBody, decodeRv32im, QEExpr.interp, QExpr.interp]
   rw [qMkCoreOut32_interp]
-  simp only [QExpr.interp, qReadRegFwd32, qAnd, qEqConst,
+  dsimp only [QExpr.interp, qReadRegFwd32, qAnd, qEqConst,
     QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
     QBinop.interp, QUnop.interp,
-    rv32iCoreStateTy, QType.default, QType.defaultStruct,
-    hdec, hmdec, haluFn, hbrFn, hmdFn, halu, hbr, huseImm, hisBr, hisLui, hisAuipc, hisJal,
-    hisJalr, hregWe, hrd, hrs1, hrs2, himm, hisM, hmdOp, bv1_and_ofBool, bv1_or_ofBool,
+    rv32iCoreStateTy, QType.default, QType.defaultStruct]
+  simp only [hdec, hmdec, haluFn, hbrFn, hmdFn]
+  dsimp only [QType.structGetAt, QPath.plug, QType.default]
+  simp only [halu, hbr, huseImm, hisBr, hisLui, hisAuipc,
+    hisJal, hisJalr, hregWe, hrd, hrs1, hrs2, himm, hisM, hmdOp, bv1_and_ofBool, bv1_or_ofBool,
     bv1_not_ofBool, hNegBeq, ofBool_bne_zero, Bool.and_assoc]
   cases rst <;> rfl
 
@@ -276,7 +278,7 @@ theorem rv32imCore_step_equiv_spec (st : rv32iCoreStateTy.interp) (rst : Bool)
   have hstepEq : rv32imCore.stepFn (regs, pc, ()) (mkCoreIn instr rst) =
       (stdExecStepBody (regs, pc, ()) rst instr (.const (BitVec.ofBool false))
         (.const 0#5) (.const 0#32)).interp := by
-    simp only [QSeqModule.stepFn, rv32imCore, rv32imCoreStep, QFns.interp, mkCoreIn,
+    dsimp only [QSeqModule.stepFn, rv32imCore, rv32imCoreStep, QFns.interp, mkCoreIn,
       QEExpr.interp, QExpr.interp, QPath.get, QType.structGetAt]
     rfl
   dsimp only at hexec ⊢
@@ -342,8 +344,9 @@ theorem rv32imCore_x0_invariant (s0 : rv32iCoreStateTy.interp)
               (mkCoreIn instr (rst != 0#1))).1 := by
           dsimp only [QSeqModule.stateAt]
           rw [h]
-          simp only [QSeqModule.stepFn, rv32imCore, rv32imCoreStep, QFns.interp, mkCoreIn,
-            QEExpr.interp, QExpr.interp, QPath.get, QType.structGetAt, hrst]
+          dsimp only [QSeqModule.stepFn, rv32imCore, rv32imCoreStep, QFns.interp, mkCoreIn,
+            QEExpr.interp, QExpr.interp, QPath.get, QType.structGetAt]
+          rw [hrst]
         rw [hstep', hstep.1]
         exact rv32imStepWithRst_preserves_wf ih (rst != 0#1) instr
   have hk := hwf k
@@ -355,9 +358,10 @@ theorem rv32imCore_x0_invariant (s0 : rv32iCoreStateTy.interp)
   rcases hst : rv32imCore.stateAt s0 inputs k with ⟨regs, pc, u⟩
   cases u
   have h0' : regs.getD 0#32 0 = 0#32 := by simpa [hst] using h0
-  simp only [rv32imCore, rv32iCoreBadX0, List.any_cons, List.any_nil,
-    Bool.or_false, QFns.interp, QEExpr.interp, QExpr.interp, qfst, qNot, qEqConst,
-    QPath.get, pStRegElem, QPath.plug, QType.default, QUnop.interp, QBinop.interp,
+  dsimp only [QSeqModule.badAt, rv32imCore]
+  simp only [List.any_cons, List.any_nil, Bool.or_false]
+  dsimp only [rv32iCoreBadX0, QFns.interp, QEExpr.interp, QExpr.interp, qfst, qNot,
+    qEqConst, QPath.get, pStRegElem, QPath.plug, QType.default, QUnop.interp, QBinop.interp,
     QType.structGetAt]
   have htz : (0#5 : BitVec 5).toNat = 0 := rfl
   rw [htz, h0']
@@ -385,7 +389,7 @@ theorem rv32imFwdCore_nop_equiv_core (st : rv32iCoreStateTy.interp)
     rv32imFwdCore.stepFn st (mkFwdIn 0#32 0#5 false instr rst) =
       rv32imCore.stepFn st (mkCoreIn instr rst) := by
   rcases st with ⟨regs, pc, u⟩; cases u
-  simp only [QSeqModule.stepFn, rv32imFwdCore, rv32imFwdCoreStep, rv32imCore, rv32imCoreStep,
+  dsimp only [QSeqModule.stepFn, rv32imFwdCore, rv32imFwdCoreStep, rv32imCore, rv32imCoreStep,
     QFns.interp, mkFwdIn, mkCoreIn, QEExpr.interp, QExpr.interp,
     QPath.get, QType.structGetAt]
   rfl
@@ -411,7 +415,7 @@ theorem rv32imFwdCore_bypass_equiv (s : Rv32iState) (_hwf : s.wf)
   dsimp only at hexec
   have hfEq : r = (stdExecStepBody st rst instr (.const (BitVec.ofBool fwdWe)) (.const fwdRd)
       (.const fwdData)).interp := by
-    simp only [r, QSeqModule.stepFn, rv32imFwdCore, rv32imFwdCoreStep, QFns.interp, mkFwdIn,
+    dsimp only [r, QSeqModule.stepFn, rv32imFwdCore, rv32imFwdCoreStep, QFns.interp, mkFwdIn,
       QEExpr.interp, QExpr.interp, QPath.get, QType.structGetAt]
     rfl
   rw [hfEq, hexec]
@@ -531,10 +535,8 @@ private theorem flattenQSeq_safe0_of_badAt {In State Out : QType}
 /-- Unbounded `x0 == 0` safety (`WordModule.Safe 0`) of the silicon-ready flattened
 `rv32imCoreWordNetlist` across all reset-valid initial bit-states and all cycles `k : Nat`. -/
 theorem rv32imCoreWordNetlist_x0_safe : rv32imCoreWordNetlist.Safe 0 := by
-  have hnpS : rv32iCoreStateTy.hasNoPadding = true := by
-    simp [rv32iCoreStateTy, QType.hasNoPadding, QType.hasNoPaddingStruct]
-  have hnpI : rv32iCoreInTy.hasNoPadding = true := by
-    simp [rv32iCoreInTy, QType.hasNoPadding, QType.hasNoPaddingStruct]
+  have hnpS : rv32iCoreStateTy.hasNoPadding = true := by decide
+  have hnpI : rv32iCoreInTy.hasNoPadding = true := by decide
   exact flattenQSeq_safe0_of_badAt rv32imCore rv32imCore_wf hnpS hnpI (by decide)
     fun s0 hm inputs k => by
       have h := (rv32imCore_x0_invariant s0 hm inputs k).2
@@ -790,9 +792,9 @@ private theorem rv32imTrapBody_interp (ti : rv32imTrapInTy.interp) :
   rw [← bv1_ofBool_bne_zero isIllBv, ← bv1_ofBool_bne_zero isEcallBv,
       ← bv1_ofBool_bne_zero isEbreakBv, ← bv1_ofBool_bne_zero isLoadBv,
       ← bv1_ofBool_bne_zero isStoreBv, ← bv1_ofBool_bne_zero isJumpOrBrBv]
-  simp only [qMemAddrMisaligned,
-    QExpr.interp, QUnop.interp, QBinop.interp, bv1_and_ofBool, bv1_or_ofBool, bv1_not_ofBool,
-    ofBool_bne_zero, hNeg1, hNeg2, memAddrMisaligned, Bool.or_assoc]
+  dsimp only [qMemAddrMisaligned, QExpr.interp, QUnop.interp, QBinop.interp, memAddrMisaligned]
+  simp only [bv1_and_ofBool, bv1_or_ofBool, bv1_not_ofBool,
+    ofBool_bne_zero, hNeg1, hNeg2, Bool.or_assoc]
   rfl
 
 /-- Silicon-ready flattened `WordModule` netlist for the strict RV32IM decoder refines
@@ -961,13 +963,14 @@ theorem rv32imFullCore_step_equiv_spec (st : rv32imFullStateTy.interp) (mem : Me
       mkFullIn, QFns.interp, QEExpr.interp, QExpr.interp]
     rw [rv32imTrapBody_interp, qMkTrapIn_interp_local, qMkCoreOut32_interp,
       qMkMemTrapOut_interp_local]
-    simp only [qMemLoadExtract_interp, evalTrapSpec,
-      QExpr.interp, qReadRegFwd32, qEqConst,
+    dsimp only [evalTrapSpec, QExpr.interp, qReadRegFwd32, qEqConst,
       QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt,
       rv32imFullStateTy, rv32imFullOutTy, QType.default, QType.defaultStruct,
-      QUnop.interp, QBinop.interp, hctrl, hops, rv32iAluFn_eval, rv32iBranchFn_eval,
-      rv32imMulDivFn_eval,
-      halu, hbr, huseImm, hisBr, hisLui, hisAuipc, hisJal, hisJalr,
+      QUnop.interp, QBinop.interp]
+    simp only [qMemLoadExtract_interp, hctrl, hops, rv32iAluFn_eval, rv32iBranchFn_eval,
+      rv32imMulDivFn_eval]
+    dsimp only [QType.structGetAt, QPath.plug, QType.default]
+    simp only [halu, hbr, huseImm, hisBr, hisLui, hisAuipc, hisJal, hisJalr,
       hisLoad, hisStore, hisEcall, hisEbreak, hisIll, hregWe, hisM, hmdOp, hmemF3, hrd, hrs1,
       hrs2, himm, bv1_and_ofBool, bv1_or_ofBool, bv1_not_ofBool, ofBool_bne_zero,
       BitVec.zero_and, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
@@ -1168,8 +1171,9 @@ theorem rv32imFullCore_x0_invariant (s0 : rv32imFullStateTy.interp)
               (fn := QType.interpFn) ti).interp)).interp.1 := by
         dsimp only [QSeqModule.stateAt]
         rw [hin]
-        simp only [QSeqModule.stepFn, rv32imFullCore, rv32imFullCoreStep, QFns.interp,
-          QEExpr.interp, QExpr.interp, QPath.get, QType.structGetAt, hrst]
+        dsimp only [QSeqModule.stepFn, rv32imFullCore, rv32imFullCoreStep, QFns.interp,
+          QEExpr.interp, QExpr.interp, QPath.get, QType.structGetAt]
+        rw [hrst]
       rw [hstep]
       exact rv32imFullExecStepBody_x0_zero _ (rst != 0#1) instr memRData _ _ _ _ _ _ ih hRdNz
   have h0 : (rv32imFullCore.stateAt s0 inputs k).1.getD 0#32 0 = 0#32 := hwf k
@@ -1179,10 +1183,10 @@ theorem rv32imFullCore_x0_invariant (s0 : rv32imFullStateTy.interp)
     ⟨regs, pc, mtvec, mepc, mcause, mtval, trapped, u⟩
   cases u
   have h0' : regs.getD 0#32 0 = 0#32 := by simpa [hst] using h0
-  simp only [rv32imFullCore, rv32imFullBadX0, List.any_cons, List.any_nil,
-    Bool.or_false, QFns.interp, QEExpr.interp, QExpr.interp,
-    QPath.get, QPath.plug, QType.default, QUnop.interp, QBinop.interp,
-    QType.structGetAt]
+  dsimp only [QSeqModule.badAt, rv32imFullCore]
+  simp only [List.any_cons, List.any_nil, Bool.or_false]
+  dsimp only [rv32imFullBadX0, QFns.interp, QEExpr.interp, QExpr.interp,
+    QPath.get, QPath.plug, QType.default, QUnop.interp, QBinop.interp, QType.structGetAt]
   have htz : (0#5 : BitVec 5).toNat = 0 := rfl
   rw [htz, h0']
   rfl
@@ -1214,10 +1218,8 @@ theorem rv32imFullCoreWordNetlist_refines_isa_step (st : rv32imFullStateTy.inter
 /-- Unbounded `x0 == 0` safety (`WordModule.Safe 0`) of the silicon-ready flattened
 `rv32imFullCoreWordNetlist` across all reset-valid initial bit-states and all cycles `k : Nat`. -/
 theorem rv32imFullCoreWordNetlist_x0_safe : rv32imFullCoreWordNetlist.Safe 0 := by
-  have hnpS : rv32imFullStateTy.hasNoPadding = true := by
-    simp [rv32imFullStateTy, QType.hasNoPadding, QType.hasNoPaddingStruct]
-  have hnpI : rv32imFullInTy.hasNoPadding = true := by
-    simp [rv32imFullInTy, QType.hasNoPadding, QType.hasNoPaddingStruct]
+  have hnpS : rv32imFullStateTy.hasNoPadding = true := by decide
+  have hnpI : rv32imFullInTy.hasNoPadding = true := by decide
   exact flattenQSeq_safe0_of_badAt rv32imFullCore rv32imFullCore_wf hnpS hnpI (by decide)
     fun s0 hm inputs k => by
       have h := (rv32imFullCore_x0_invariant s0 hm inputs k).2
