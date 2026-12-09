@@ -42,6 +42,7 @@ globs = [
   "LeanQbe.T.Amd64.Examples.FiatCrypto.+",
   "LeanQbe.T.Amd64.Examples.NativeCollatz",
   "LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs",
+  "LeanQbe.T.Amd64.Examples.NativeElabAig",
   "LeanQbe.T.Amd64.Examples.NativeGrindLinarith",
   "LeanQbe.T.Amd64.Examples.NativeHmacHkdf",
   "LeanQbe.T.Amd64.Examples.NativeLratBytes",

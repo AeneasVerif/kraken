@@ -572,6 +572,10 @@ public import LeanQbe.T.Examples.Cec.Build.WitnessFlat
 public import LeanQbe.T.Examples.Cec.BvAigBridge
 public import LeanQbe.T.Examples.Cec.BvAigOps
 public import LeanQbe.T.Examples.Cec.BvFraigVerify
+public import LeanQbe.T.Examples.Cec.ElabAigNative.Cert
+public import LeanQbe.T.Examples.Cec.ElabAigNative.Program
+public import LeanQbe.T.Examples.Cec.ElabAigNative.Proofs
+public import LeanQbe.T.Examples.Cec.ElabAigNative.Spec
 public import LeanQbe.T.Examples.Cec.FrontDoor.Build.CertCommon
 public import LeanQbe.T.Examples.Cec.FrontDoor.Link
 public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.Common
