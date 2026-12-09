@@ -1399,6 +1399,7 @@ public import LeanQbe.T.Examples.Sundance.Check.Header
 public import LeanQbe.T.Examples.Sundance.Check.HeaderElab
 public import LeanQbe.T.Examples.Sundance.Check.Rules
 public import LeanQbe.T.Examples.Sundance.Check.RulesArray
+public import LeanQbe.T.Examples.Sundance.Check.SubArt
 public import LeanQbe.T.Examples.Sundance.Check.SubBvpLrat
 public import LeanQbe.T.Examples.Sundance.Check.SubCcLfk
 public import LeanQbe.T.Examples.Sundance.Check.Validate
@@ -1414,6 +1415,12 @@ public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersRules4a
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersRules4b
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersRules4c
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersRulesArray
+public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersSubArt1
+public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersSubArt1b
+public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersSubArt1c
+public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersSubArt1d
+public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersSubArt2
+public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersSubArt2a
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersSubBvp1
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersSubBvp1b
 public import LeanQbe.T.Examples.Sundance.Proofs.Check.HelpersSubBvp2
@@ -1450,6 +1457,8 @@ public import LeanQbe.T.Examples.Sundance.Proofs.Lib.HelperSpecsSubCcLfk
 public import LeanQbe.T.Examples.Sundance.Proofs.Lib.HelperSpecsValidate
 public import LeanQbe.T.Examples.Sundance.Proofs.Lib.RulesBridges
 public import LeanQbe.T.Examples.Sundance.Proofs.Lib.StateLens
+public import LeanQbe.T.Examples.Sundance.Proofs.Lib.SubArtBridges
+public import LeanQbe.T.Examples.Sundance.Proofs.Lib.SubArtEval
 public import LeanQbe.T.Examples.Sundance.Proofs.Lib.SubBvpLratBridges
 public import LeanQbe.T.Examples.Sundance.Proofs.Lib.SubCcLfkBridges
 public import LeanQbe.T.Examples.Sundance.Proofs.Lib.SubLink
@@ -1462,6 +1471,7 @@ public import LeanQbe.T.Examples.Sundance.Spec.Check
 public import LeanQbe.T.Examples.Sundance.Spec.Check.Base
 public import LeanQbe.T.Examples.Sundance.Spec.Check.sc_check_array
 public import LeanQbe.T.Examples.Sundance.Spec.Check.sc_check_dt_quant
+public import LeanQbe.T.Examples.Sundance.Spec.Check.sc_check_sub_art
 public import LeanQbe.T.Examples.Sundance.Spec.Check.sc_check_sub_bvp
 public import LeanQbe.T.Examples.Sundance.Spec.Check.sc_check_sub_cc
 public import LeanQbe.T.Examples.Sundance.Spec.Check.sc_check_sub_lfk
