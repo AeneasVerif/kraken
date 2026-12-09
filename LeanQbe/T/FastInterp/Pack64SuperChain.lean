@@ -14,70 +14,57 @@ public import LeanQbe.T.FastInterp.SuperOpLemmas
 /-!
 # Chain-Validated Specialized Superinstruction Executors (`Pack64SuperChain`)
 
-Replaces generic `BaseWrite` alias-checking `execSuper*Core` arms with direct, chain-validated
-`@[expose, always_inline]` scalar executors for all `K=32` superinstructions in `superTable`:
-* Register chaining validated once in `checkPacked` (`verifySuperWords`) -> **zero** runtime
-  slot-compare branches or `cmov`s.
-* Dead intermediate destinations validated once in `checkPacked` (`verifySuperDead`) -> **zero**
-  intermediate `Frame.set` stores (and zero `hi` exclusivity checks on branch/store-terminated
-  superops with `skipDead > 0`).
-* 100% `@[expose, always_inline]` with zero non-inline runtime symbols, so `Pack64VMStep.c` and
-  `Pack64VM.c` remain self-contained under `PACK64_VM_CLOSURE_MODULES`.
+Declaratively generated `@[expose, always_inline]` scalar executors for all `K=32`
+superinstructions in `superTable`, preserving zero runtime alias checks, exact `skipDead`
+dead-store omission, and bit-identical `Pack64VMStep` hot dispatch.
 -/
 
 set_option autoImplicit false
 
 namespace LeanQbe.T.FastInterp
 
-/-! ## 1. Arithmetic, Size & Offset Helpers -/
+/-! ## 1. Arithmetic, Size, Offset, & Shared Chain-Extraction Helpers -/
 
-public theorem chain_pcByte_add8 (pc : USize) : (pc + 1) * 8 = pc * 8 + 8 := by
+private theorem chain_pcByte_add8 (pc : USize) : (pc + 1) * 8 = pc * 8 + 8 := by
   apply USize.toBitVec_inj.mp
-  have h1 : ((1 : USize) : USize).toBitVec = 1#System.Platform.numBits := rfl
-  have h8 : ((8 : USize) : USize).toBitVec = 8#System.Platform.numBits := rfl
+  have h1 : (1 : USize).toBitVec = 1#System.Platform.numBits := rfl
+  have h8 : (8 : USize).toBitVec = 8#System.Platform.numBits := rfl
   rw [USize.toBitVec_mul, USize.toBitVec_add, USize.toBitVec_add, USize.toBitVec_mul, h1, h8,
-    BitVec.add_mul]
-  simp
+    BitVec.add_mul]; simp
 
-public theorem chain_pcByte_add16 (pc : USize) : (pc + 2) * 8 = pc * 8 + 16 := by
+private theorem chain_pcByte_add16 (pc : USize) : (pc + 2) * 8 = pc * 8 + 16 := by
   apply USize.toBitVec_inj.mp
-  have h2 : ((2 : USize) : USize).toBitVec = 2#System.Platform.numBits := rfl
-  have h8 : ((8 : USize) : USize).toBitVec = 8#System.Platform.numBits := rfl
-  have h16 : ((16 : USize) : USize).toBitVec = 16#System.Platform.numBits := rfl
+  have h2 : (2 : USize).toBitVec = 2#System.Platform.numBits := rfl
+  have h8 : (8 : USize).toBitVec = 8#System.Platform.numBits := rfl
+  have h16 : (16 : USize).toBitVec = 16#System.Platform.numBits := rfl
   rw [USize.toBitVec_mul, USize.toBitVec_add, USize.toBitVec_add, USize.toBitVec_mul, h2, h8, h16,
     BitVec.add_mul]
   have hmul : (2#System.Platform.numBits) * (8#System.Platform.numBits) =
-      16#System.Platform.numBits := by
+    16#System.Platform.numBits := by
     rcases System.Platform.numBits_eq with h | h <;> rw [h] <;> decide
   rw [hmul]
 
-public theorem chain_pc_add1_toNat {P : Prog} {pp : PackedProg} (hm : checkMeta P pp = true)
-    {pc : USize} (h : pc.toNat + 1 < P.code.size) : (pc + 1).toNat = pc.toNat + 1 := by
-  have hc := checkMeta_code_lt hm
-  unfold packCodeLimit at hc
+private theorem chain_pc_add_toNat {P : Prog} {pp : PackedProg} (hm : checkMeta P pp = true)
+    {pc : USize} {k : Nat} (h : pc.toNat + k < P.code.size) :
+    (pc + USize.ofNat k).toNat = pc.toNat + k := by
+  have hc := checkMeta_code_lt hm; unfold packCodeLimit at hc
   have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
-  have h1_lt : 1 < 2 ^ System.Platform.numBits := by omega
-  have hsum : pc.toNat + 1 < 2 ^ System.Platform.numBits := by omega
-  have h1 : (1 : USize).toNat = 1 := by
-    change 1 % USize.size = 1
-    exact Nat.mod_eq_of_lt (by simpa [USize.size] using h1_lt)
-  rw [USize.toNat_add, h1, Nat.mod_eq_of_lt hsum]
+  have hof : (USize.ofNat k).toNat = k := by
+    change k % USize.size = k
+    exact Nat.mod_eq_of_lt (by simpa [USize.size] using (by omega : k < 2 ^
+      System.Platform.numBits))
+  rw [USize.toNat_add, hof, Nat.mod_eq_of_lt (by omega)]
 
-public theorem chain_pc_add2_toNat {P : Prog} {pp : PackedProg} (hm : checkMeta P pp = true)
-    {pc : USize} (h : pc.toNat + 2 < P.code.size) : (pc + 2).toNat = pc.toNat + 2 := by
-  have hc := checkMeta_code_lt hm
-  unfold packCodeLimit at hc
-  have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
-  have h2_lt : 2 < 2 ^ System.Platform.numBits := by omega
-  have hsum : pc.toNat + 2 < 2 ^ System.Platform.numBits := by omega
-  have h2 : (2 : USize).toNat = 2 := by
-    change 2 % USize.size = 2
-    exact Nat.mod_eq_of_lt (by simpa [USize.size] using h2_lt)
-  rw [USize.toNat_add, h2, Nat.mod_eq_of_lt hsum]
+private theorem chain_pc_add1_toNat {P : Prog} {pp : PackedProg} (hm : checkMeta P pp = true)
+    {pc : USize} (h : pc.toNat + 1 < P.code.size) : (pc + 1).toNat = pc.toNat + 1 :=
+  chain_pc_add_toNat hm (k := 1) h
+
+private theorem chain_pc_add2_toNat {P : Prog} {pp : PackedProg} (hm : checkMeta P pp = true)
+    {pc : USize} (h : pc.toNat + 2 < P.code.size) : (pc + 2).toNat = pc.toNat + 2 :=
+  chain_pc_add_toNat hm (k := 2) h
 
 private theorem chain_pb0_eq_getElem {w : ByteArray} {off : USize} {idx : Nat}
-    (hf : off.toNat + 8 ≤ w.size) (hi : idx = off.toNat) :
-    @pb0 w off hf = w[idx]'(by omega) := by
+    (hf : off.toNat + 8 ≤ w.size) (hi : idx = off.toNat) : @pb0 w off hf = w[idx]'(by omega) := by
   cases hi; rfl
 
 private theorem chain_sb_k_eq_getElem {w : ByteArray} {off : USize} {k idx : Nat}
@@ -86,83 +73,64 @@ private theorem chain_sb_k_eq_getElem {w : ByteArray} {off : USize} {k idx : Nat
     w.uget (off + USize.ofNat k) (super_usize_add_lt hf hz hk) = w[idx]'(by omega) := by
   have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
   unfold superWordsLimit at hz
-  have hk_lt : k < 2 ^ System.Platform.numBits := by omega
   have hof : (USize.ofNat k).toNat = k := by
     change k % USize.size = k
-    exact Nat.mod_eq_of_lt (by simpa [USize.size] using hk_lt)
-  have hsum : off.toNat + k < 2 ^ System.Platform.numBits := by omega
+    exact Nat.mod_eq_of_lt (by simpa [USize.size] using (by omega : k < 2 ^
+      System.Platform.numBits))
   have hto : (off + USize.ofNat k).toNat = idx := by
-    rw [USize.toNat_add, hof, Nat.mod_eq_of_lt hsum, hi]
-  change w[(off + USize.ofNat k).toNat]'(super_usize_add_lt hf hz hk) = w[idx]'(by omega)
-  congr 1
+    rw [USize.toNat_add, hof, Nat.mod_eq_of_lt (by omega), hi]
+  change w[(off + USize.ofNat k).toNat]'(super_usize_add_lt hf hz hk) = w[idx]'(by omega); congr 1
 
-private theorem chain_sb1_eq {w : ByteArray} {off : USize} {idx : Nat}
-    (hf : off.toNat + 8 ≤ w.size) (hz : w.size < superWordsLimit) (hi : idx = off.toNat + 1) :
-    sb1 w off hf hz = w[idx]'(by omega) := chain_sb_k_eq_getElem hf hz (k := 1) (by decide) hi
-
-private theorem chain_sb2_eq {w : ByteArray} {off : USize} {idx : Nat}
-    (hf : off.toNat + 8 ≤ w.size) (hz : w.size < superWordsLimit) (hi : idx = off.toNat + 2) :
-    sb2 w off hf hz = w[idx]'(by omega) := chain_sb_k_eq_getElem hf hz (k := 2) (by decide) hi
-
-private theorem chain_sb3_eq {w : ByteArray} {off : USize} {idx : Nat}
-    (hf : off.toNat + 8 ≤ w.size) (hz : w.size < superWordsLimit) (hi : idx = off.toNat + 3) :
-    sb3 w off hf hz = w[idx]'(by omega) := chain_sb_k_eq_getElem hf hz (k := 3) (by decide) hi
-
-private theorem chain_sb4_eq {w : ByteArray} {off : USize} {idx : Nat}
-    (hf : off.toNat + 8 ≤ w.size) (hz : w.size < superWordsLimit) (hi : idx = off.toNat + 4) :
-    sb4 w off hf hz = w[idx]'(by omega) := chain_sb_k_eq_getElem hf hz (k := 4) (by decide) hi
-
-private theorem chain_sb5_eq {w : ByteArray} {off : USize} {idx : Nat}
-    (hf : off.toNat + 8 ≤ w.size) (hz : w.size < superWordsLimit) (hi : idx = off.toNat + 5) :
-    sb5 w off hf hz = w[idx]'(by omega) := chain_sb_k_eq_getElem hf hz (k := 5) (by decide) hi
+private theorem chain_sb1_eq {w : ByteArray} {off : USize} {idx : Nat} (hf : off.toNat + 8 ≤ w.size)
+  (hz : w.size < superWordsLimit) (hi : idx = off.toNat + 1) : sb1 w off hf hz =
+    w[idx]'(by omega) := chain_sb_k_eq_getElem hf hz (k := 1) (by decide) hi
+private theorem chain_sb2_eq {w : ByteArray} {off : USize} {idx : Nat} (hf : off.toNat + 8 ≤ w.size)
+  (hz : w.size < superWordsLimit) (hi : idx = off.toNat + 2) : sb2 w off hf hz =
+    w[idx]'(by omega) := chain_sb_k_eq_getElem hf hz (k := 2) (by decide) hi
+private theorem chain_sb3_eq {w : ByteArray} {off : USize} {idx : Nat} (hf : off.toNat + 8 ≤ w.size)
+  (hz : w.size < superWordsLimit) (hi : idx = off.toNat + 3) : sb3 w off hf hz =
+    w[idx]'(by omega) := chain_sb_k_eq_getElem hf hz (k := 3) (by decide) hi
+private theorem chain_sb4_eq {w : ByteArray} {off : USize} {idx : Nat} (hf : off.toNat + 8 ≤ w.size)
+  (hz : w.size < superWordsLimit) (hi : idx = off.toNat + 4) : sb4 w off hf hz =
+    w[idx]'(by omega) := chain_sb_k_eq_getElem hf hz (k := 4) (by decide) hi
+private theorem chain_sb5_eq {w : ByteArray} {off : USize} {idx : Nat} (hf : off.toNat + 8 ≤ w.size)
+  (hz : w.size < superWordsLimit) (hi : idx = off.toNat + 5) : sb5 w off hf hz =
+    w[idx]'(by omega) := chain_sb_k_eq_getElem hf hz (k := 5) (by decide) hi
 
 public theorem chain_u8_toUInt16_eq {a b : UInt8} (h : a = b) : a.toUInt16 = b.toUInt16 :=
   congrArg UInt8.toUInt16 h
-
-public theorem chain_u8_toUInt16_ne {a b : UInt8} (h : a ≠ b) : a.toUInt16 ≠ b.toUInt16 := by
-  intro heq
-  apply h
-  have := congrArg UInt16.toNat heq
-  simp only [UInt8.toNat_toUInt16] at this
-  exact UInt8.toNat.inj this
-
-public theorem chain_lt_of_eq {a b : ByteArray} (h : a.size = b.size) (hb : b.size < USize.size) :
-    a.size < USize.size := h ▸ hb
-
-public theorem chain_slotOk_of_eq {hi1 hi2 : ByteArray} {s : Slot}
-    (hsz : hi1.size = hi2.size) (h : Frame.SlotOk hi1 s) : Frame.SlotOk hi2 s := by
-  unfold Frame.SlotOk at h ⊢; omega
-
-public theorem chain_slotOk_set {hi : ByteArray} {d s : Slot} {v : UInt64}
-    {hd : Frame.SlotOk hi d} {hhi : hi.size < USize.size}
-    (hs : Frame.SlotOk (Frame.set hi d v hd hhi) s) : Frame.SlotOk hi s :=
+public theorem chain_u8_toUInt16_ne {a b : UInt8} (h : a ≠ b) : a.toUInt16 ≠ b.toUInt16 :=
+  fun heq =>
+  h (UInt8.toNat.inj (by have := congrArg UInt16.toNat heq; simpa only [UInt8.toNat_toUInt16] using
+    this))
+public theorem chain_lt_of_eq {a b : ByteArray} (h : a.size =
+  b.size) (hb : b.size < USize.size) : a.size < USize.size := h ▸ hb
+public theorem chain_slotOk_of_eq {hi1 hi2 : ByteArray} {s : Slot} (hsz : hi1.size =
+  hi2.size) (h : Frame.SlotOk hi1 s) : Frame.SlotOk hi2 s := by unfold Frame.SlotOk at h ⊢; omega
+public theorem chain_slotOk_set {hi : ByteArray} {d s : Slot} {v : UInt64} {hd : Frame.SlotOk hi d}
+  {hhi : hi.size < USize.size} (hs : Frame.SlotOk (Frame.set hi d v hd hhi) s) : Frame.SlotOk hi
+    s :=
   chain_slotOk_of_eq (Frame.set_size hi d v hd hhi) hs
-
 public theorem chain_slotOk_to_set {hi : ByteArray} {d s : Slot} {v : UInt64}
-    {hd : Frame.SlotOk hi d} {hhi : hi.size < USize.size}
-    (hs : Frame.SlotOk hi s) : Frame.SlotOk (Frame.set hi d v hd hhi) s :=
+  {hd : Frame.SlotOk hi d} {hhi : hi.size < USize.size} (hs : Frame.SlotOk hi s) : Frame.SlotOk
+    (Frame.set hi d v hd hhi) s :=
   chain_slotOk_of_eq (Frame.set_size hi d v hd hhi).symm hs
-
-public theorem chain_set_lt {hi : ByteArray} {d : Slot} {v : UInt64}
-    {hd : Frame.SlotOk hi d} {hhi : hi.size < USize.size} :
-    (Frame.set hi d v hd hhi).size < USize.size :=
+public theorem chain_set_lt {hi : ByteArray} {d : Slot} {v : UInt64} {hd : Frame.SlotOk hi d}
+  {hhi : hi.size < USize.size} : (Frame.set hi d v hd hhi).size < USize.size :=
   chain_lt_of_eq (Frame.set_size hi d v hd hhi) hhi
 
-public theorem chain_isCallOrRet_decodeBaseWord (k : BaseKind) (w : ByteArray) (off : USize)
+private theorem chain_isCallOrRet_decodeBaseWord (k : BaseKind) (w : ByteArray) (off : USize)
     (hf : off.toNat + 8 ≤ w.size) (hz : w.size < superWordsLimit) :
-    isCallOrRet (decodeBaseWord k w off hf hz) = false := by
-  cases k <;> rfl
+    isCallOrRet (decodeBaseWord k w off hf hz) = false := by cases k <;> rfl
 
-public theorem chain_instrSafe_prog {P1 P2 : Prog} (k : BaseKind) (w : ByteArray)
+private theorem chain_instrSafe_prog {P1 P2 : Prog} (k : BaseKind) (w : ByteArray)
     (off : USize) (hf : off.toNat + 8 ≤ w.size) (hz : w.size < superWordsLimit) {s : VM.State}
     (h : VM.InstrSafe P1 s (decodeBaseWord k w off hf hz)) :
-    VM.InstrSafe P2 s (decodeBaseWord k w off hf hz) := by
-  cases k <;> exact h
+    VM.InstrSafe P2 s (decodeBaseWord k w off hf hz) := by cases k <;> exact h
 
-public theorem chain_stepSafeAux_prog {P1 P2 : Prog} {pc : USize} {hi mem : ByteArray}
+private theorem chain_stepSafeAux_prog {P1 P2 : Prog} {pc : USize} {hi mem : ByteArray}
     {ins : Instr} (hcr : isCallOrRet ins = false)
-    (h1 : VM.InstrSafe P1 ⟨pc, hi, mem, [], 0⟩ ins)
-    (h2 : VM.InstrSafe P2 ⟨pc, hi, mem, [], 0⟩ ins)
+    (h1 : VM.InstrSafe P1 ⟨pc, hi, mem, [], 0⟩ ins) (h2 : VM.InstrSafe P2 ⟨pc, hi, mem, [], 0⟩ ins)
     (hmem : mem.size < USize.size) (hhi : hi.size < USize.size) :
     VM.stepSafeAux P1 P1.fns rfl pc hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk false
       (fun h => Bool.noConfusion h) ins h1 =
@@ -171,50 +139,126 @@ public theorem chain_stepSafeAux_prog {P1 P2 : Prog} {pc : USize} {hi mem : Byte
   cases ins <;> first | rfl | (simp [isCallOrRet] at hcr) | (exact False.elim h1)
 
 private theorem chain_cast_hins {P : Prog} {s : VM.State} {i1 i2 : Instr}
-    (heq : i1 = i2) (h : VM.InstrSafe P s i1) : VM.InstrSafe P s i2 :=
-  heq ▸ h
+    (heq : i1 = i2) (h : VM.InstrSafe P s i1) : VM.InstrSafe P s i2 := heq ▸ h
 
 private theorem chain_stepBank_of_instr_eq {P : Prog} {c : BankCfg} (hc : BankSafe P c)
-    {ins : Instr} (heq : P.code.uget c.pc hc.hpc = ins)
-    (hins : VM.InstrSafe P c.toState ins) :
-    stepBank P c hc =
-      stepBankAux P P.fns rfl c.pc c.hi c.mem c.bank hc.hmem hc.hhi hc.hbank ins hins := by
+    {ins : Instr} (heq : P.code.uget c.pc hc.hpc = ins) (hins : VM.InstrSafe P c.toState ins) :
+    stepBank P c hc = stepBankAux P P.fns rfl c.pc c.hi c.mem c.bank hc.hmem hc.hhi hc.hbank ins
+      hins := by
   unfold stepBank
   revert hins
   have heq' : P.code[c.pc.toNat]'hc.hpc = ins := heq
   rw [← heq']
-  intro hins'
+  intro _
   rfl
 
-public theorem chain_stepBank_of_baseAux {P : Prog} {pc : USize} {hi mem : ByteArray}
+private theorem chain_stepBank_of_baseAux {P : Prog} {pc : USize} {hi mem : ByteArray}
     {bank : CallBank} (hc : BankSafe P ⟨pc, hi, mem, bank⟩)
-    {k : BaseKind} {w : ByteArray} {off : USize}
-    {hf : off.toNat + 8 ≤ w.size} {hz : w.size < superWordsLimit}
+    {k : BaseKind} {w : ByteArray} {off : USize} {hf : off.toNat + 8 ≤ w.size}
+      {hz : w.size < superWordsLimit}
     (hcode : P.code.uget pc hc.hpc = decodeBaseWord k w off hf hz)
     {hins : VM.InstrSafe P ⟨pc, hi, mem, [], 0⟩ (decodeBaseWord k w off hf hz)}
     {pc' : USize} {hi' mem' : ByteArray}
     (haux : VM.stepSafeAux P P.fns rfl pc hi mem ⟨[], [], 0, 0⟩ hc.hmem hc.hhi
-      superNilPoolOk false (fun h => Bool.noConfusion h)
-      (decodeBaseWord k w off hf hz) hins = .next pc' hi' mem' ⟨[], [], 0, 0⟩) :
+      superNilPoolOk false (fun h => Bool.noConfusion h) (decodeBaseWord k w off hf hz) hins =
+      .next pc' hi' mem' ⟨[], [], 0, 0⟩) :
     stepBank P ⟨pc, hi, mem, bank⟩ hc = .next pc' hi' mem' bank := by
   rw [chain_stepBank_of_instr_eq hc hcode (chain_cast_hins hcode hc.hins)]
-  unfold stepBankAux
-  have hcr := chain_isCallOrRet_decodeBaseWord k w off hf hz
-  simp only [hcr, ↓reduceDIte]
-  rw [haux]
-  rfl
+  unfold stepBankAux; simp only [chain_isCallOrRet_decodeBaseWord k w off hf hz, ↓reduceDIte]
+  rw [haux]; rfl
 
 private theorem chain_decodeBaseWord_off {k : BaseKind} {w : ByteArray} {o1 o2 : USize}
     (heq : o1 = o2) (h1 : o1.toNat + 8 ≤ w.size) (h2 : o2.toNat + 8 ≤ w.size)
-    (hz : w.size < superWordsLimit) :
+      (hz : w.size < superWordsLimit) :
     decodeBaseWord k w o1 h1 hz = decodeBaseWord k w o2 h2 hz := by cases heq; rfl
 
 private theorem chain_pb0_off {w : ByteArray} {o1 o2 : USize} (heq : o1 = o2)
-    (h1 : o1.toNat + 8 ≤ w.size) (h2 : o2.toNat + 8 ≤ w.size) :
-    @pb0 w o1 h1 = @pb0 w o2 h2 := by cases heq; rfl
+    (h1 : o1.toNat + 8 ≤ w.size) (h2 : o2.toNat + 8 ≤ w.size) : @pb0 w o1 h1 = @pb0 w o2 h2 := by
+      cases heq; rfl
 
 private theorem chain_superDescOfOp?_base (k : BaseKind) : superDescOfOp? k.opcode = none := by
   cases k <;> decide
+
+private theorem chain_code_first {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
+    {pcByte : USize} {hi mem : ByteArray} {bank : CallBank}
+    (hpcB : pcByte = (pcByte >>> 3) * 8) (hbh : BankHalts P ⟨pcByte >>> 3, hi, mem, bank⟩)
+    {hf1 : pcByte.toNat + 8 ≤ pp.words.size} {desc : SuperDesc}
+    (hdesc : superDescOfOp? (@pb0 pp.words pcByte hf1) = some desc) :
+    P.code.uget (pcByte >>> 3) hbh.bankSafe.hpc =
+      decodeBaseWord desc.shape.firstKind pp.words pcByte hf1
+        (checkMeta_words_lt (checkPacked_sound hchk).1) := by
+  have hm := (checkPacked_sound hchk).1
+  have hf1' : ((pcByte >>> 3) * 8).toNat + 8 ≤ pp.words.size := hpcB ▸ hf1
+  have hdesc' : superDescOfOp? (@pb0 pp.words ((pcByte >>> 3) * 8) hf1') = some desc :=
+    (congrArg superDescOfOp? (chain_pb0_off hpcB.symm hf1' hf1)).trans hdesc
+  exact (decodeBaseWord_of_checkPacked hchk hbh.bankSafe.hpc hdesc').symm.trans
+    (chain_decodeBaseWord_off hpcB.symm hf1' hf1 (checkMeta_words_lt hm))
+
+private theorem chain_instrSafe_empty {P : Prog} {pc : USize} {hi mem : ByteArray} {bank : CallBank}
+    (hc : BankSafe P ⟨pc, hi, mem, bank⟩) {k : BaseKind} {w : ByteArray} {off : USize}
+    {hf : off.toNat + 8 ≤ w.size} {hz : w.size < superWordsLimit}
+    (hcode : P.code.uget pc hc.hpc = decodeBaseWord k w off hf hz) :
+    VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨pc, hi, mem, [], 0⟩ (decodeBaseWord k w off hf hz) :=
+  chain_instrSafe_prog k w off hf hz
+    (instrSafe_decodeBaseWord_irrel k w off hf hz pc pc hi mem bank.toStack [] bank.retCount 0
+      (chain_cast_hins hcode hc.hins))
+
+private theorem chain_bankHalts_step {P : Prog} {pc : USize} {hi mem : ByteArray} {bank : CallBank}
+    (hbh : BankHalts P ⟨pc, hi, mem, bank⟩) {k : BaseKind} {w : ByteArray} {off : USize}
+    {hf : off.toNat + 8 ≤ w.size} {hz : w.size < superWordsLimit}
+    (hcode : P.code.uget pc hbh.bankSafe.hpc = decodeBaseWord k w off hf hz)
+    {hh : VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨pc, hi, mem, [], 0⟩ (decodeBaseWord k w off hf hz)}
+    {pc' : USize} {hi' mem' : ByteArray}
+    (haux : VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl pc hi mem ⟨[], [], 0, 0⟩
+      hbh.bankSafe.hmem hbh.bankSafe.hhi superNilPoolOk false (fun hm => Bool.noConfusion hm)
+      (decodeBaseWord k w off hf hz) hh = .next pc' hi' mem' ⟨[], [], 0, 0⟩) :
+    BankHalts P ⟨pc', hi', mem', bank⟩ :=
+  hbh.next (chain_stepBank_of_baseAux hbh.bankSafe hcode
+    ((chain_stepSafeAux_prog (chain_isCallOrRet_decodeBaseWord k w off hf hz)
+      (chain_instrSafe_prog (P2 := P) k w off hf hz hh) hh hbh.bankSafe.hmem hbh.bankSafe.hhi).trans
+        haux))
+
+private theorem chain_code_next {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
+    {pc : USize} (hpc : pc.toNat < P.code.size) {k : BaseKind} {off : USize} (hoff : off = pc * 8)
+    (hf : off.toNat + 8 ≤ pp.words.size)
+    (hbyte : pp.words[pc.toNat * 8]'(by
+      have := checkMeta_words_size (checkPacked_sound hchk).1; omega) = k.opcode) :
+    P.code.uget pc hpc =
+      decodeBaseWord k pp.words off hf (checkMeta_words_lt (checkPacked_sound hchk).1) := by
+  have hm := (checkPacked_sound hchk).1; have hf' : (pc * 8).toNat + 8 ≤ pp.words.size := hoff ▸ hf
+  have hop : @pb0 pp.words (pc * 8) hf' = k.opcode := by
+    rw [chain_pb0_eq_getElem hf' (pack_pc_mul8_toNat hm hpc).symm]; exact hbyte
+  exact (decodeBaseWord_of_decodeWord hop (decodeWord_of_checkPacked_base hchk hpc (hop ▸
+    chain_superDescOfOp?_base k))).trans
+    (chain_decodeBaseWord_off hoff.symm hf' hf (checkMeta_words_lt hm))
+
+private theorem chain_descW {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
+    {pcByte : USize} (hpcB : pcByte = (pcByte >>> 3) * 8) (hpc : (pcByte >>> 3).toNat < P.code.size)
+    {hf1 : pcByte.toNat + 8 ≤ pp.words.size} {desc : SuperDesc}
+    (hdesc : superDescOfOp? (@pb0 pp.words pcByte hf1) = some desc) :
+    superDescOfOp? (pp.words[(pcByte >>> 3).toNat * 8]'(by
+      have := checkMeta_words_size (checkPacked_sound hchk).1; omega)) = some desc := by
+  rw [← chain_pb0_eq_getElem hf1 (by rw [← pack_pc_mul8_toNat (checkPacked_sound hchk).1 hpc,
+    ← hpcB])]
+  exact hdesc
+
+private theorem chain_off8_toNat {P : Prog} {pp : PackedProg} (hm : checkMeta P pp = true)
+    {pcByte : USize} (hpcB : pcByte = (pcByte >>> 3) * 8)
+      (hlt : (pcByte >>> 3).toNat + 1 < P.code.size) :
+    ((pcByte >>> 3).toNat + 1) * 8 = (pcByte + 8).toNat := by
+  have hpc1 : ((pcByte >>> 3) + 1).toNat < P.code.size := by
+    rw [chain_pc_add1_toNat hm hlt]; exact hlt
+  rw [show pcByte + (8 : USize) = ((pcByte >>> 3) + 1) * 8 by rw [chain_pcByte_add8, ← hpcB],
+      pack_pc_mul8_toNat hm hpc1, chain_pc_add1_toNat hm hlt]
+
+private theorem chain_off16_toNat {P : Prog} {pp : PackedProg} (hm : checkMeta P pp = true)
+    {pcByte : USize} (hpcB : pcByte = (pcByte >>> 3) * 8)
+      (hlt : (pcByte >>> 3).toNat + 2 < P.code.size) :
+    ((pcByte >>> 3).toNat + 2) * 8 = (pcByte + 16).toNat := by
+  have hpc2 : ((pcByte >>> 3) + 2).toNat < P.code.size := by
+    rw [chain_pc_add2_toNat hm hlt]; exact hlt
+  rw [show pcByte + (16 : USize) = ((pcByte >>> 3) + 2) * 8 by rw [chain_pcByte_add16, ← hpcB],
+      pack_pc_mul8_toNat hm hpc2, chain_pc_add2_toNat hm hlt]
 
 /-! ## 2. Erased `Chain2Inv` / `Chain3Inv` Contracts & Extraction Lemmas -/
 
@@ -222,147 +266,83 @@ private theorem chain_superDescOfOp?_base (k : BaseKind) : superDescOfOp? k.opco
 @[expose] public def Chain2Inv (w : ByteArray) (pcByte : USize) (hi mem : ByteArray)
     (k1 k2 : BaseKind) (ch : SuperChain) : Prop :=
   ∃ (P : Prog) (pp : PackedProg) (bank : CallBank),
-    checkPacked P pp = true ∧ w = pp.words ∧
-    pcByte = (pcByte >>> 3) * 8 ∧
+    checkPacked P pp = true ∧ w = pp.words ∧ pcByte = (pcByte >>> 3) * 8 ∧
     BankHalts P ⟨pcByte >>> 3, hi, mem, bank⟩ ∧
     ∃ (hf1 : pcByte.toNat + 8 ≤ w.size) (desc : SuperDesc),
-      superDescOfOp? (@pb0 w pcByte hf1) = some desc ∧
-      desc.shape = .pair k1 k2 ∧ desc.chain = ch
+      superDescOfOp? (@pb0 w pcByte hf1) = some desc ∧ desc.shape = .pair k1 k2 ∧ desc.chain = ch
 
 /-- Erased `Prop`-only contract for chain-validated 3-op superinstruction executors. -/
 @[expose] public def Chain3Inv (w : ByteArray) (pcByte : USize) (hi mem : ByteArray)
     (k1 k2 k3 : BaseKind) (ch : SuperChain) : Prop :=
   ∃ (P : Prog) (pp : PackedProg) (bank : CallBank),
-    checkPacked P pp = true ∧ w = pp.words ∧
-    pcByte = (pcByte >>> 3) * 8 ∧
+    checkPacked P pp = true ∧ w = pp.words ∧ pcByte = (pcByte >>> 3) * 8 ∧
     BankHalts P ⟨pcByte >>> 3, hi, mem, bank⟩ ∧
     ∃ (hf1 : pcByte.toNat + 8 ≤ w.size) (desc : SuperDesc),
-      superDescOfOp? (@pb0 w pcByte hf1) = some desc ∧
-      desc.shape = .triple k1 k2 k3 ∧ desc.chain = ch
+      superDescOfOp? (@pb0 w pcByte hf1) = some desc ∧ desc.shape = .triple k1 k2 k3 ∧
+        desc.chain = ch
 
 public theorem Chain2Inv.props {w : ByteArray} {pcByte : USize} {hi mem : ByteArray}
-    {k1 k2 : BaseKind} {ch : SuperChain} (h : Chain2Inv w pcByte hi mem k1 k2 ch) :
+  {k1 k2 : BaseKind} {ch : SuperChain}
+    (h : Chain2Inv w pcByte hi mem k1 k2 ch) :
     hi.size < USize.size ∧ mem.size < USize.size ∧ w.size < superWordsLimit ∧
-    pcByte.toNat + 8 ≤ w.size ∧ (pcByte + 8).toNat + 8 ≤ w.size := by
-  obtain ⟨P, pp, bank, hchk, hw, hpcB, hbh, hf1, desc, hdesc, hsh, _⟩ := h
-  subst hw
-  have hm := (checkPacked_sound hchk).1
-  have hs := hbh.bankSafe
+      pcByte.toNat + 8 ≤ w.size ∧ (pcByte + 8).toNat + 8 ≤ w.size := by
+  obtain ⟨P, pp, bank, hchk, rfl, hpcB, hbh, hf1, desc, hdesc, hsh, _⟩ := h
+  have hm := (checkPacked_sound hchk).1; have hs := hbh.bankSafe
   have ⟨hwv, hvs⟩ := verifySuperWords_sound (checkPacked_verifySuperWords hchk)
-  have hidx1 : (pcByte >>> 3).toNat * 8 = pcByte.toNat := by
-    rw [← pack_pc_mul8_toNat hm hs.hpc, ← hpcB]
-  have hdescW : superDescOfOp? (pp.words[(pcByte >>> 3).toNat * 8]'(by omega)) = some desc := by
-    rw [← chain_pb0_eq_getElem hf1 hidx1]; exact hdesc
-  have hm1 := hvs (pcByte >>> 3).toNat hs.hpc desc hdescW
-  rw [hsh] at hm1
-  obtain ⟨h1Nat, _, _, _⟩ := hm1
-  have hpc1 : ((pcByte >>> 3) + 1).toNat < P.code.size := by
-    rw [chain_pc_add1_toNat hm h1Nat]; exact h1Nat
-  have ho2 : pcByte + (8 : USize) = ((pcByte >>> 3) + (1 : USize)) * 8 := by
-    rw [chain_pcByte_add8, ← hpcB]
-  have hf2 : (pcByte + 8).toNat + 8 ≤ pp.words.size := by
-    rw [ho2, pack_pc_mul8_toNat hm hpc1, hwv]; omega
-  exact ⟨hs.hhi, hs.hmem, checkMeta_words_lt hm, hf1, hf2⟩
+  have hm1 := hvs (pcByte >>> 3).toNat hs.hpc desc (chain_descW hchk hpcB hs.hpc hdesc)
+  rw [hsh] at hm1; obtain ⟨h1Nat, _, _, _⟩ := hm1
+  have h2 := chain_off8_toNat hm hpcB h1Nat
+  exact ⟨hs.hhi, hs.hmem, checkMeta_words_lt hm, hf1, by omega⟩
 
-public theorem Chain2Inv.h1 {w : ByteArray} {pcByte : USize} {hi mem : ByteArray}
-    {k1 k2 : BaseKind} {ch : SuperChain} (h : Chain2Inv w pcByte hi mem k1 k2 ch) :
-    VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨pcByte >>> 3, hi, mem, [], 0⟩
-      (decodeBaseWord k1 w pcByte h.props.2.2.2.1 h.props.2.2.1) := by
-  obtain ⟨P, pp, bank, hchk, hw, hpcB, hbh, hf1, desc, hdesc, hsh, _⟩ := h
-  subst hw
-  have hm := (checkPacked_sound hchk).1
-  have hs := hbh.bankSafe
-  have hf1' : ((pcByte >>> 3) * 8).toNat + 8 ≤ pp.words.size := hpcB ▸ hf1
-  have hdesc' : superDescOfOp? (@pb0 pp.words ((pcByte >>> 3) * 8) hf1') = some desc :=
-    (congrArg superDescOfOp? (chain_pb0_off hpcB.symm hf1' hf1)).trans hdesc
-  have hraw := decodeBaseWord_of_checkPacked hchk hs.hpc hdesc'
-  rw [hsh] at hraw
-  have hcode1 : P.code.uget (pcByte >>> 3) hs.hpc =
-      decodeBaseWord k1 pp.words pcByte hf1 (checkMeta_words_lt hm) :=
-    hraw.symm.trans (chain_decodeBaseWord_off hpcB.symm hf1' hf1 (checkMeta_words_lt hm))
-  exact chain_instrSafe_prog k1 pp.words pcByte hf1 (checkMeta_words_lt hm)
-    (instrSafe_decodeBaseWord_irrel k1 pp.words pcByte hf1 (checkMeta_words_lt hm)
-      (pcByte >>> 3) (pcByte >>> 3) hi mem bank.toStack [] bank.retCount 0
-      (chain_cast_hins hcode1 hs.hins))
+public theorem Chain2Inv.h1 {w : ByteArray} {pcByte : USize} {hi mem : ByteArray} {k1 k2 : BaseKind}
+  {ch : SuperChain}
+    (h : Chain2Inv w pcByte hi mem k1 k2 ch) :
+    VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨pcByte >>> 3, hi, mem, [],
+      0⟩ (decodeBaseWord k1 w pcByte h.props.2.2.2.1 h.props.2.2.1) := by
+  obtain ⟨P, pp, bank, hchk, rfl, hpcB, hbh, hf1, desc, hdesc, hsh, _⟩ := h
+  have hcode1 := chain_code_first hchk hpcB hbh hdesc
+  rw [hsh] at hcode1
+  exact chain_instrSafe_empty hbh.bankSafe hcode1
 
-public theorem Chain2Inv.h2 {w : ByteArray} {pcByte : USize} {hi mem : ByteArray}
-    {k1 k2 : BaseKind} {ch : SuperChain} (h : Chain2Inv w pcByte hi mem k1 k2 ch)
-    {hi1 mem1 : ByteArray}
-    (haux1 : VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0, 0⟩
-      h.props.2.1 h.props.1 superNilPoolOk false (fun hm => Bool.noConfusion hm)
-      (decodeBaseWord k1 w pcByte h.props.2.2.2.1 h.props.2.2.1) h.h1 =
-      .next ((pcByte >>> 3) + 1) hi1 mem1 ⟨[], [], 0, 0⟩) :
-    VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨(pcByte >>> 3) + 1, hi1, mem1, [], 0⟩
-      (decodeBaseWord k2 w (pcByte + 8) h.props.2.2.2.2 h.props.2.2.1) := by
-  have hh1 := h.h1
-  have hhf2 := h.props.2.2.2.2
-  obtain ⟨P, pp, bank, hchk, hw, hpcB, hbh, hf1, desc, hdesc, hsh, _⟩ := h
-  subst hw
-  have hm := (checkPacked_sound hchk).1
-  have hs := hbh.bankSafe
-  have hf1' : ((pcByte >>> 3) * 8).toNat + 8 ≤ pp.words.size := hpcB ▸ hf1
-  have hdesc' : superDescOfOp? (@pb0 pp.words ((pcByte >>> 3) * 8) hf1') = some desc :=
-    (congrArg superDescOfOp? (chain_pb0_off hpcB.symm hf1' hf1)).trans hdesc
-  have hraw := decodeBaseWord_of_checkPacked hchk hs.hpc hdesc'
-  rw [hsh] at hraw
-  have hcode1 : P.code.uget (pcByte >>> 3) hs.hpc =
-      decodeBaseWord k1 pp.words pcByte hf1 (checkMeta_words_lt hm) :=
-    hraw.symm.trans (chain_decodeBaseWord_off hpcB.symm hf1' hf1 (checkMeta_words_lt hm))
-  have hins1P := chain_instrSafe_prog (P2 := P) k1 pp.words pcByte hf1 (checkMeta_words_lt hm) hh1
-  have haux1P := (chain_stepSafeAux_prog (chain_isCallOrRet_decodeBaseWord k1 _ _ _ _)
-    hins1P hh1 hs.hmem hs.hhi).trans haux1
-  have hp1 := hbh.next (chain_stepBank_of_baseAux hs hcode1 haux1P)
-  have ⟨hwv, hvs⟩ := verifySuperWords_sound (checkPacked_verifySuperWords hchk)
-  have hidx1 : (pcByte >>> 3).toNat * 8 = pcByte.toNat := by
-    rw [← pack_pc_mul8_toNat hm hs.hpc, ← hpcB]
-  have hdescW : superDescOfOp? (pp.words[(pcByte >>> 3).toNat * 8]'(by omega)) = some desc := by
-    rw [← chain_pb0_eq_getElem hf1 hidx1]; exact hdesc
-  have hm1 := hvs (pcByte >>> 3).toNat hs.hpc desc hdescW
-  rw [hsh] at hm1
-  obtain ⟨h1Nat, _, _, hbyte2⟩ := hm1
-  have ho2 : pcByte + (8 : USize) = ((pcByte >>> 3) + (1 : USize)) * 8 := by
-    rw [chain_pcByte_add8, ← hpcB]
-  have hf2' : (((pcByte >>> 3) + 1) * 8).toNat + 8 ≤ pp.words.size := ho2 ▸ hhf2
-  have hidx2 : ((pcByte >>> 3).toNat + 1) * 8 = (((pcByte >>> 3) + 1) * 8).toNat := by
-    rw [pack_pc_mul8_toNat hm hp1.bankSafe.hpc, chain_pc_add1_toNat hm h1Nat]
-  have hop2 : @pb0 pp.words (((pcByte >>> 3) + 1) * 8) hf2' = k2.opcode := by
-    rw [chain_pb0_eq_getElem hf2' hidx2]; exact hbyte2
-  have hdec2 := decodeWord_of_checkPacked_base hchk hp1.bankSafe.hpc
-    (hop2 ▸ chain_superDescOfOp?_base k2)
-  have hcode2 : P.code.uget ((pcByte >>> 3) + 1) hp1.bankSafe.hpc =
-      decodeBaseWord k2 pp.words (pcByte + 8) hhf2 (checkMeta_words_lt hm) :=
-    (decodeBaseWord_of_decodeWord hop2 hdec2).trans
-      (chain_decodeBaseWord_off ho2.symm hf2' hhf2 (checkMeta_words_lt hm))
-  exact chain_instrSafe_prog k2 pp.words (pcByte + 8) hhf2 (checkMeta_words_lt hm)
-    (instrSafe_decodeBaseWord_irrel k2 pp.words (pcByte + 8) hhf2 (checkMeta_words_lt hm)
-      ((pcByte >>> 3) + 1) ((pcByte >>> 3) + 1) hi1 mem1 bank.toStack [] bank.retCount 0
-      (chain_cast_hins hcode2 hp1.bankSafe.hins))
+public theorem Chain2Inv.h2 {w : ByteArray} {pcByte : USize} {hi mem : ByteArray} {k1 k2 : BaseKind}
+  {ch : SuperChain}
+    (h : Chain2Inv w pcByte hi mem k1 k2 ch) {hi1 mem1 : ByteArray}
+    (haux1 : VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
+      0⟩ h.props.2.1 h.props.1 superNilPoolOk
+      false (fun hm => Bool.noConfusion hm)
+        (decodeBaseWord k1 w pcByte h.props.2.2.2.1 h.props.2.2.1) h.h1 =
+          .next ((pcByte >>> 3) + 1) hi1 mem1 ⟨[], [], 0, 0⟩) :
+    VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨(pcByte >>> 3) + 1, hi1, mem1, [],
+      0⟩ (decodeBaseWord k2 w (pcByte + 8) h.props.2.2.2.2 h.props.2.2.1) := by
+  have hh1 := h.h1; have hhf2 := h.props.2.2.2.2
+  obtain ⟨P, pp, bank, hchk, rfl, hpcB, hbh, hf1, desc, hdesc, hsh, _⟩ := h
+  have hm := (checkPacked_sound hchk).1; have hs := hbh.bankSafe
+  have hcode1 := chain_code_first hchk hpcB hbh hdesc; rw [hsh] at hcode1
+  have hp1 := chain_bankHalts_step hbh hcode1 (hh := hh1) haux1
+  have ⟨_, hvs⟩ := verifySuperWords_sound (checkPacked_verifySuperWords hchk)
+  have hm1 := hvs (pcByte >>> 3).toNat hs.hpc desc (chain_descW hchk hpcB hs.hpc hdesc)
+  rw [hsh] at hm1; obtain ⟨h1Nat, _, _, hbyte2⟩ := hm1
+  exact chain_instrSafe_empty hp1.bankSafe
+    (chain_code_next hchk hp1.bankSafe.hpc (by rw [chain_pcByte_add8,
+      ← hpcB]) hhf2 (by simpa only [chain_pc_add1_toNat hm h1Nat] using hbyte2))
 
 public theorem Chain2Inv.hch {w : ByteArray} {pcByte : USize} {hi mem : ByteArray}
-    {k1 k2 : BaseKind} {ch : SuperChain} (h : Chain2Inv w pcByte hi mem k1 k2 ch) :
-    checkSuperChainPairBytes ch
-      (sb1 w pcByte h.props.2.2.2.1 h.props.2.2.1)
+  {k1 k2 : BaseKind} {ch : SuperChain}
+    (h : Chain2Inv w pcByte hi mem k1 k2 ch) :
+    checkSuperChainPairBytes ch (sb1 w pcByte h.props.2.2.2.1 h.props.2.2.1)
       (sb1 w (pcByte + 8) h.props.2.2.2.2 h.props.2.2.1)
       (sb2 w (pcByte + 8) h.props.2.2.2.2 h.props.2.2.1)
-      (sb3 w (pcByte + 8) h.props.2.2.2.2 h.props.2.2.1) = true := by
-  obtain ⟨P, pp, bank, hchk, hw, hpcB, hbh, hf1, desc, hdesc, hsh, hchEq⟩ := h
-  subst hw
+        (sb3 w (pcByte + 8) h.props.2.2.2.2 h.props.2.2.1) = true := by
+  obtain ⟨P, pp, bank, hchk, rfl, hpcB, hbh, hf1, desc, hdesc, hsh, hchEq⟩ := h
   have hm := (checkPacked_sound hchk).1
   have hs := hbh.bankSafe
   have hwv := checkMeta_words_size hm
   have hidx1 : (pcByte >>> 3).toNat * 8 = pcByte.toNat := by
     rw [← pack_pc_mul8_toNat hm hs.hpc, ← hpcB]
-  have hdescW : superDescOfOp? (pp.words[(pcByte >>> 3).toNat * 8]'(by omega)) = some desc := by
-    rw [← chain_pb0_eq_getElem hf1 hidx1]; exact hdesc
-  have hcs := verifySuperWords_chain_sound (checkPacked_verifySuperWords hchk) hs.hpc hdescW
-  rw [hsh, hchEq] at hcs
-  obtain ⟨h1Nat, hchW⟩ := hcs
-  have ho2 : pcByte + (8 : USize) = ((pcByte >>> 3) + (1 : USize)) * 8 := by
-    rw [chain_pcByte_add8, ← hpcB]
-  have hpc1 : ((pcByte >>> 3) + 1).toNat < P.code.size := by
-    rw [chain_pc_add1_toNat hm h1Nat]; exact h1Nat
-  have hidx2 : ((pcByte >>> 3).toNat + 1) * 8 = (pcByte + 8).toNat := by
-    rw [ho2, pack_pc_mul8_toNat hm hpc1, chain_pc_add1_toNat hm h1Nat]
+  have hcs := verifySuperWords_chain_sound (checkPacked_verifySuperWords hchk) hs.hpc
+    (chain_descW hchk hpcB hs.hpc hdesc)
+  rw [hsh, hchEq] at hcs; obtain ⟨h1Nat, hchW⟩ := hcs
+  have hidx2 := chain_off8_toNat hm hpcB h1Nat
   unfold checkSuperChainPairWords at hchW
   rw [chain_sb1_eq _ _ (by omega : (pcByte >>> 3).toNat * 8 + 1 = pcByte.toNat + 1),
       chain_sb1_eq _ _ (by omega : ((pcByte >>> 3).toNat + 1) * 8 + 1 = (pcByte + 8).toNat + 1),
@@ -371,226 +351,111 @@ public theorem Chain2Inv.hch {w : ByteArray} {pcByte : USize} {hi mem : ByteArra
   exact hchW
 
 public theorem Chain3Inv.props {w : ByteArray} {pcByte : USize} {hi mem : ByteArray}
-    {k1 k2 k3 : BaseKind} {ch : SuperChain} (h : Chain3Inv w pcByte hi mem k1 k2 k3 ch) :
+  {k1 k2 k3 : BaseKind} {ch : SuperChain}
+    (h : Chain3Inv w pcByte hi mem k1 k2 k3 ch) :
     hi.size < USize.size ∧ mem.size < USize.size ∧ w.size < superWordsLimit ∧
     pcByte.toNat + 8 ≤ w.size ∧ (pcByte + 8).toNat + 8 ≤ w.size ∧
-    (pcByte + 16).toNat + 8 ≤ w.size := by
-  obtain ⟨P, pp, bank, hchk, hw, hpcB, hbh, hf1, desc, hdesc, hsh, _⟩ := h
-  subst hw
-  have hm := (checkPacked_sound hchk).1
-  have hs := hbh.bankSafe
+      (pcByte + 16).toNat + 8 ≤ w.size := by
+  obtain ⟨P, pp, bank, hchk, rfl, hpcB, hbh, hf1, desc, hdesc, hsh, _⟩ := h
+  have hm := (checkPacked_sound hchk).1; have hs := hbh.bankSafe
   have ⟨hwv, hvs⟩ := verifySuperWords_sound (checkPacked_verifySuperWords hchk)
-  have hidx1 : (pcByte >>> 3).toNat * 8 = pcByte.toNat := by
-    rw [← pack_pc_mul8_toNat hm hs.hpc, ← hpcB]
-  have hdescW : superDescOfOp? (pp.words[(pcByte >>> 3).toNat * 8]'(by omega)) = some desc := by
-    rw [← chain_pb0_eq_getElem hf1 hidx1]; exact hdesc
-  have hm1 := hvs (pcByte >>> 3).toNat hs.hpc desc hdescW
-  rw [hsh] at hm1
-  obtain ⟨h2Nat, _, _, _, _, _, _⟩ := hm1
-  have h1Nat : (pcByte >>> 3).toNat + 1 < P.code.size := by omega
-  have hpc1 : ((pcByte >>> 3) + 1).toNat < P.code.size := by
-    rw [chain_pc_add1_toNat hm h1Nat]; exact h1Nat
-  have hpc2 : ((pcByte >>> 3) + 2).toNat < P.code.size := by
-    rw [chain_pc_add2_toNat hm h2Nat]; exact h2Nat
-  have ho2 : pcByte + (8 : USize) = ((pcByte >>> 3) + (1 : USize)) * 8 := by
-    rw [chain_pcByte_add8, ← hpcB]
-  have ho3 : pcByte + (16 : USize) = ((pcByte >>> 3) + (2 : USize)) * 8 := by
-    rw [chain_pcByte_add16, ← hpcB]
-  have hf2 : (pcByte + 8).toNat + 8 ≤ pp.words.size := by
-    rw [ho2, pack_pc_mul8_toNat hm hpc1, hwv]; omega
-  have hf3 : (pcByte + 16).toNat + 8 ≤ pp.words.size := by
-    rw [ho3, pack_pc_mul8_toNat hm hpc2, hwv]; omega
-  exact ⟨hs.hhi, hs.hmem, checkMeta_words_lt hm, hf1, hf2, hf3⟩
+  have hm1 := hvs (pcByte >>> 3).toNat hs.hpc desc (chain_descW hchk hpcB hs.hpc hdesc)
+  rw [hsh] at hm1; obtain ⟨h2Nat, _, _, _, _, _, _⟩ := hm1
+  have h2 := chain_off8_toNat hm hpcB (by omega)
+  have h3 := chain_off16_toNat hm hpcB h2Nat
+  exact ⟨hs.hhi, hs.hmem, checkMeta_words_lt hm, hf1, by omega, by omega⟩
 
 public theorem Chain3Inv.h1 {w : ByteArray} {pcByte : USize} {hi mem : ByteArray}
-    {k1 k2 k3 : BaseKind} {ch : SuperChain} (h : Chain3Inv w pcByte hi mem k1 k2 k3 ch) :
-    VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨pcByte >>> 3, hi, mem, [], 0⟩
-      (decodeBaseWord k1 w pcByte h.props.2.2.2.1 h.props.2.2.1) := by
-  obtain ⟨P, pp, bank, hchk, hw, hpcB, hbh, hf1, desc, hdesc, hsh, _⟩ := h
-  subst hw
-  have hm := (checkPacked_sound hchk).1
-  have hs := hbh.bankSafe
-  have hf1' : ((pcByte >>> 3) * 8).toNat + 8 ≤ pp.words.size := hpcB ▸ hf1
-  have hdesc' : superDescOfOp? (@pb0 pp.words ((pcByte >>> 3) * 8) hf1') = some desc :=
-    (congrArg superDescOfOp? (chain_pb0_off hpcB.symm hf1' hf1)).trans hdesc
-  have hraw := decodeBaseWord_of_checkPacked hchk hs.hpc hdesc'
-  rw [hsh] at hraw
-  have hcode1 : P.code.uget (pcByte >>> 3) hs.hpc =
-      decodeBaseWord k1 pp.words pcByte hf1 (checkMeta_words_lt hm) :=
-    hraw.symm.trans (chain_decodeBaseWord_off hpcB.symm hf1' hf1 (checkMeta_words_lt hm))
-  exact chain_instrSafe_prog k1 pp.words pcByte hf1 (checkMeta_words_lt hm)
-    (instrSafe_decodeBaseWord_irrel k1 pp.words pcByte hf1 (checkMeta_words_lt hm)
-      (pcByte >>> 3) (pcByte >>> 3) hi mem bank.toStack [] bank.retCount 0
-      (chain_cast_hins hcode1 hs.hins))
+  {k1 k2 k3 : BaseKind} {ch : SuperChain}
+    (h : Chain3Inv w pcByte hi mem k1 k2 k3 ch) :
+    VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨pcByte >>> 3, hi, mem, [],
+      0⟩ (decodeBaseWord k1 w pcByte h.props.2.2.2.1 h.props.2.2.1) := by
+  obtain ⟨P, pp, bank, hchk, rfl, hpcB, hbh, hf1, desc, hdesc, hsh, _⟩ := h
+  have hcode1 := chain_code_first hchk hpcB hbh hdesc
+  rw [hsh] at hcode1
+  exact chain_instrSafe_empty hbh.bankSafe hcode1
 
 public theorem Chain3Inv.h2 {w : ByteArray} {pcByte : USize} {hi mem : ByteArray}
-    {k1 k2 k3 : BaseKind} {ch : SuperChain} (h : Chain3Inv w pcByte hi mem k1 k2 k3 ch)
-    {hi1 mem1 : ByteArray}
-    (haux1 : VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0, 0⟩
-      h.props.2.1 h.props.1 superNilPoolOk false (fun hm => Bool.noConfusion hm)
-      (decodeBaseWord k1 w pcByte h.props.2.2.2.1 h.props.2.2.1) h.h1 =
-      .next ((pcByte >>> 3) + 1) hi1 mem1 ⟨[], [], 0, 0⟩) :
-    VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨(pcByte >>> 3) + 1, hi1, mem1, [], 0⟩
-      (decodeBaseWord k2 w (pcByte + 8) h.props.2.2.2.2.1 h.props.2.2.1) := by
-  have hh1 := h.h1
-  have hhf2 := h.props.2.2.2.2.1
-  obtain ⟨P, pp, bank, hchk, hw, hpcB, hbh, hf1, desc, hdesc, hsh, _⟩ := h
-  subst hw
-  have hm := (checkPacked_sound hchk).1
-  have hs := hbh.bankSafe
-  have hf1' : ((pcByte >>> 3) * 8).toNat + 8 ≤ pp.words.size := hpcB ▸ hf1
-  have hdesc' : superDescOfOp? (@pb0 pp.words ((pcByte >>> 3) * 8) hf1') = some desc :=
-    (congrArg superDescOfOp? (chain_pb0_off hpcB.symm hf1' hf1)).trans hdesc
-  have hraw := decodeBaseWord_of_checkPacked hchk hs.hpc hdesc'
-  rw [hsh] at hraw
-  have hcode1 : P.code.uget (pcByte >>> 3) hs.hpc =
-      decodeBaseWord k1 pp.words pcByte hf1 (checkMeta_words_lt hm) :=
-    hraw.symm.trans (chain_decodeBaseWord_off hpcB.symm hf1' hf1 (checkMeta_words_lt hm))
-  have hins1P := chain_instrSafe_prog (P2 := P) k1 pp.words pcByte hf1 (checkMeta_words_lt hm) hh1
-  have haux1P := (chain_stepSafeAux_prog (chain_isCallOrRet_decodeBaseWord k1 _ _ _ _)
-    hins1P hh1 hs.hmem hs.hhi).trans haux1
-  have hp1 := hbh.next (chain_stepBank_of_baseAux hs hcode1 haux1P)
-  have ⟨hwv, hvs⟩ := verifySuperWords_sound (checkPacked_verifySuperWords hchk)
-  have hidx1 : (pcByte >>> 3).toNat * 8 = pcByte.toNat := by
-    rw [← pack_pc_mul8_toNat hm hs.hpc, ← hpcB]
-  have hdescW : superDescOfOp? (pp.words[(pcByte >>> 3).toNat * 8]'(by omega)) = some desc := by
-    rw [← chain_pb0_eq_getElem hf1 hidx1]; exact hdesc
-  have hm1 := hvs (pcByte >>> 3).toNat hs.hpc desc hdescW
-  rw [hsh] at hm1
-  obtain ⟨h2Nat, _, _, _, _, hbyte2, _⟩ := hm1
-  have ho2 : pcByte + (8 : USize) = ((pcByte >>> 3) + (1 : USize)) * 8 := by
-    rw [chain_pcByte_add8, ← hpcB]
-  have hf2' : (((pcByte >>> 3) + 1) * 8).toNat + 8 ≤ pp.words.size := ho2 ▸ hhf2
-  have hidx2 : ((pcByte >>> 3).toNat + 1) * 8 = (((pcByte >>> 3) + 1) * 8).toNat := by
-    rw [pack_pc_mul8_toNat hm hp1.bankSafe.hpc, chain_pc_add1_toNat hm (by omega)]
-  have hop2 : @pb0 pp.words (((pcByte >>> 3) + 1) * 8) hf2' = k2.opcode := by
-    rw [chain_pb0_eq_getElem hf2' hidx2]; exact hbyte2
-  have hdec2 := decodeWord_of_checkPacked_base hchk hp1.bankSafe.hpc
-    (hop2 ▸ chain_superDescOfOp?_base k2)
-  have hcode2 : P.code.uget ((pcByte >>> 3) + 1) hp1.bankSafe.hpc =
-      decodeBaseWord k2 pp.words (pcByte + 8) hhf2 (checkMeta_words_lt hm) :=
-    (decodeBaseWord_of_decodeWord hop2 hdec2).trans
-      (chain_decodeBaseWord_off ho2.symm hf2' hhf2 (checkMeta_words_lt hm))
-  exact chain_instrSafe_prog k2 pp.words (pcByte + 8) hhf2 (checkMeta_words_lt hm)
-    (instrSafe_decodeBaseWord_irrel k2 pp.words (pcByte + 8) hhf2 (checkMeta_words_lt hm)
-      ((pcByte >>> 3) + 1) ((pcByte >>> 3) + 1) hi1 mem1 bank.toStack [] bank.retCount 0
-      (chain_cast_hins hcode2 hp1.bankSafe.hins))
+  {k1 k2 k3 : BaseKind} {ch : SuperChain}
+    (h : Chain3Inv w pcByte hi mem k1 k2 k3 ch) {hi1 mem1 : ByteArray}
+    (haux1 : VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
+      0⟩ h.props.2.1 h.props.1 superNilPoolOk
+      false (fun hm => Bool.noConfusion hm)
+        (decodeBaseWord k1 w pcByte h.props.2.2.2.1 h.props.2.2.1) h.h1 =
+          .next ((pcByte >>> 3) + 1) hi1 mem1 ⟨[], [], 0, 0⟩) :
+    VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨(pcByte >>> 3) + 1, hi1, mem1, [],
+      0⟩ (decodeBaseWord k2 w (pcByte + 8) h.props.2.2.2.2.1 h.props.2.2.1) := by
+  have hh1 := h.h1; have hhf2 := h.props.2.2.2.2.1
+  obtain ⟨P, pp, bank, hchk, rfl, hpcB, hbh, hf1, desc, hdesc, hsh, _⟩ := h
+  have hm := (checkPacked_sound hchk).1; have hs := hbh.bankSafe
+  have hcode1 := chain_code_first hchk hpcB hbh hdesc; rw [hsh] at hcode1
+  have hp1 := chain_bankHalts_step hbh hcode1 (hh := hh1) haux1
+  have ⟨_, hvs⟩ := verifySuperWords_sound (checkPacked_verifySuperWords hchk)
+  have hm1 := hvs (pcByte >>> 3).toNat hs.hpc desc (chain_descW hchk hpcB hs.hpc hdesc)
+  rw [hsh] at hm1; obtain ⟨h2Nat, _, _, _, _, hbyte2, _⟩ := hm1
+  exact chain_instrSafe_empty hp1.bankSafe
+    (chain_code_next hchk hp1.bankSafe.hpc (by rw [chain_pcByte_add8,
+      ← hpcB]) hhf2 (by simpa only [chain_pc_add1_toNat hm (pc := pcByte >>> 3) (by omega)] using
+        hbyte2))
 
 public theorem Chain3Inv.h3 {w : ByteArray} {pcByte : USize} {hi mem : ByteArray}
-    {k1 k2 k3 : BaseKind} {ch : SuperChain} (h : Chain3Inv w pcByte hi mem k1 k2 k3 ch)
-    {hi1 mem1 hi2 mem2 : ByteArray} (hhi1 : hi1.size < USize.size) (hmem1 : mem1.size < USize.size)
-    (haux1 : VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0, 0⟩
-      h.props.2.1 h.props.1 superNilPoolOk false (fun hm => Bool.noConfusion hm)
-      (decodeBaseWord k1 w pcByte h.props.2.2.2.1 h.props.2.2.1) h.h1 =
-      .next ((pcByte >>> 3) + 1) hi1 mem1 ⟨[], [], 0, 0⟩)
-    (haux2 : VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem1 ⟨[], [], 0, 0⟩
-      hmem1 hhi1 superNilPoolOk false (fun hm => Bool.noConfusion hm)
-      (decodeBaseWord k2 w (pcByte + 8) h.props.2.2.2.2.1 h.props.2.2.1) (h.h2 haux1) =
-      .next ((pcByte >>> 3) + 2) hi2 mem2 ⟨[], [], 0, 0⟩) :
-    VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨(pcByte >>> 3) + 2, hi2, mem2, [], 0⟩
-      (decodeBaseWord k3 w (pcByte + 16) h.props.2.2.2.2.2 h.props.2.2.1) := by
+  {k1 k2 k3 : BaseKind} {ch : SuperChain}
+    (h : Chain3Inv w pcByte hi mem k1 k2 k3 ch) {hi1 mem1 hi2 mem2 : ByteArray}
+      (hhi1 : hi1.size < USize.size) (hmem1 : mem1.size < USize.size)
+    (haux1 : VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl (pcByte >>> 3) hi mem ⟨[], [], 0,
+      0⟩ h.props.2.1 h.props.1 superNilPoolOk
+      false (fun hm => Bool.noConfusion hm)
+        (decodeBaseWord k1 w pcByte h.props.2.2.2.1 h.props.2.2.1) h.h1 =
+          .next ((pcByte >>> 3) + 1) hi1 mem1 ⟨[], [], 0, 0⟩)
+    (haux2 : VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl ((pcByte >>> 3) + 1) hi1 mem1 ⟨[], [], 0,
+      0⟩ hmem1 hhi1 superNilPoolOk
+      false (fun hm => Bool.noConfusion hm)
+        (decodeBaseWord k2 w (pcByte + 8) h.props.2.2.2.2.1 h.props.2.2.1) (h.h2 haux1) =
+          .next ((pcByte >>> 3) + 2) hi2 mem2 ⟨[], [], 0, 0⟩) :
+    VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨(pcByte >>> 3) + 2, hi2, mem2, [],
+      0⟩ (decodeBaseWord k3 w (pcByte + 16) h.props.2.2.2.2.2 h.props.2.2.1) := by
   have hh1 := h.h1
   have hh2 := h.h2 haux1
   have hhf2 := h.props.2.2.2.2.1
   have hhf3 := h.props.2.2.2.2.2
-  obtain ⟨P, pp, bank, hchk, hw, hpcB, hbh, hf1, desc, hdesc, hsh, _⟩ := h
-  subst hw
-  have hm := (checkPacked_sound hchk).1
-  have hs := hbh.bankSafe
-  have hf1' : ((pcByte >>> 3) * 8).toNat + 8 ≤ pp.words.size := hpcB ▸ hf1
-  have hdesc' : superDescOfOp? (@pb0 pp.words ((pcByte >>> 3) * 8) hf1') = some desc :=
-    (congrArg superDescOfOp? (chain_pb0_off hpcB.symm hf1' hf1)).trans hdesc
-  have hraw := decodeBaseWord_of_checkPacked hchk hs.hpc hdesc'
-  rw [hsh] at hraw
-  have hcode1 : P.code.uget (pcByte >>> 3) hs.hpc =
-      decodeBaseWord k1 pp.words pcByte hf1 (checkMeta_words_lt hm) :=
-    hraw.symm.trans (chain_decodeBaseWord_off hpcB.symm hf1' hf1 (checkMeta_words_lt hm))
-  have hins1P := chain_instrSafe_prog (P2 := P) k1 pp.words pcByte hf1 (checkMeta_words_lt hm) hh1
-  have haux1P := (chain_stepSafeAux_prog (chain_isCallOrRet_decodeBaseWord k1 _ _ _ _)
-    hins1P hh1 hs.hmem hs.hhi).trans haux1
-  have hp1 := hbh.next (chain_stepBank_of_baseAux hs hcode1 haux1P)
-  have ⟨hwv, hvs⟩ := verifySuperWords_sound (checkPacked_verifySuperWords hchk)
-  have hidx1 : (pcByte >>> 3).toNat * 8 = pcByte.toNat := by
-    rw [← pack_pc_mul8_toNat hm hs.hpc, ← hpcB]
-  have hdescW : superDescOfOp? (pp.words[(pcByte >>> 3).toNat * 8]'(by omega)) = some desc := by
-    rw [← chain_pb0_eq_getElem hf1 hidx1]; exact hdesc
-  have hm1 := hvs (pcByte >>> 3).toNat hs.hpc desc hdescW
-  rw [hsh] at hm1
-  obtain ⟨h2Nat, _, _, _, _, hbyte2, hbyte3⟩ := hm1
-  have ho2 : pcByte + (8 : USize) = ((pcByte >>> 3) + (1 : USize)) * 8 := by
-    rw [chain_pcByte_add8, ← hpcB]
-  have ho3 : pcByte + (16 : USize) = ((pcByte >>> 3) + (2 : USize)) * 8 := by
-    rw [chain_pcByte_add16, ← hpcB]
-  have hf2' : (((pcByte >>> 3) + 1) * 8).toNat + 8 ≤ pp.words.size := ho2 ▸ hhf2
-  have hf3' : (((pcByte >>> 3) + 2) * 8).toNat + 8 ≤ pp.words.size := ho3 ▸ hhf3
-  have hidx2 : ((pcByte >>> 3).toNat + 1) * 8 = (((pcByte >>> 3) + 1) * 8).toNat := by
-    rw [pack_pc_mul8_toNat hm hp1.bankSafe.hpc, chain_pc_add1_toNat hm (by omega)]
-  have hop2 : @pb0 pp.words (((pcByte >>> 3) + 1) * 8) hf2' = k2.opcode := by
-    rw [chain_pb0_eq_getElem hf2' hidx2]; exact hbyte2
-  have hdec2 := decodeWord_of_checkPacked_base hchk hp1.bankSafe.hpc
-    (hop2 ▸ chain_superDescOfOp?_base k2)
-  have hcode2 : P.code.uget ((pcByte >>> 3) + 1) hp1.bankSafe.hpc =
-      decodeBaseWord k2 pp.words (pcByte + 8) hhf2 (checkMeta_words_lt hm) :=
-    (decodeBaseWord_of_decodeWord hop2 hdec2).trans
-      (chain_decodeBaseWord_off ho2.symm hf2' hhf2 (checkMeta_words_lt hm))
-  have hins2P := chain_instrSafe_prog (P2 := P) k2 pp.words (pcByte + 8) hhf2
-    (checkMeta_words_lt hm) hh2
-  have haux2P := (chain_stepSafeAux_prog (chain_isCallOrRet_decodeBaseWord k2 _ _ _ _)
-    hins2P hh2 hmem1 hhi1).trans haux2
-  have hp2 := hp1.next (chain_stepBank_of_baseAux hp1.bankSafe hcode2 haux2P)
-  have hidx3 : ((pcByte >>> 3).toNat + 2) * 8 = (((pcByte >>> 3) + 2) * 8).toNat := by
-    rw [pack_pc_mul8_toNat hm hp2.bankSafe.hpc, chain_pc_add2_toNat hm h2Nat]
-  have hop3 : @pb0 pp.words (((pcByte >>> 3) + 2) * 8) hf3' = k3.opcode := by
-    rw [chain_pb0_eq_getElem hf3' hidx3]; exact hbyte3
-  have hdec3 := decodeWord_of_checkPacked_base hchk hp2.bankSafe.hpc
-    (hop3 ▸ chain_superDescOfOp?_base k3)
-  have hcode3 : P.code.uget ((pcByte >>> 3) + 2) hp2.bankSafe.hpc =
-      decodeBaseWord k3 pp.words (pcByte + 16) hhf3 (checkMeta_words_lt hm) :=
-    (decodeBaseWord_of_decodeWord hop3 hdec3).trans
-      (chain_decodeBaseWord_off ho3.symm hf3' hhf3 (checkMeta_words_lt hm))
-  exact chain_instrSafe_prog k3 pp.words (pcByte + 16) hhf3 (checkMeta_words_lt hm)
-    (instrSafe_decodeBaseWord_irrel k3 pp.words (pcByte + 16) hhf3 (checkMeta_words_lt hm)
-      ((pcByte >>> 3) + 2) ((pcByte >>> 3) + 2) hi2 mem2 bank.toStack [] bank.retCount 0
-      (chain_cast_hins hcode3 hp2.bankSafe.hins))
+  obtain ⟨P, pp, bank, hchk, rfl, hpcB, hbh, hf1, desc, hdesc, hsh, _⟩ := h
+  have hm := (checkPacked_sound hchk).1; have hs := hbh.bankSafe
+  have hcode1 := chain_code_first hchk hpcB hbh hdesc; rw [hsh] at hcode1
+  have hp1 := chain_bankHalts_step hbh hcode1 (hh := hh1) haux1
+  have ⟨_, hvs⟩ := verifySuperWords_sound (checkPacked_verifySuperWords hchk)
+  have hm1 := hvs (pcByte >>> 3).toNat hs.hpc desc (chain_descW hchk hpcB hs.hpc hdesc)
+  rw [hsh] at hm1; obtain ⟨h2Nat, _, _, _, _, hbyte2, hbyte3⟩ := hm1
+  have hcode2 := chain_code_next hchk hp1.bankSafe.hpc (by rw [chain_pcByte_add8,
+    ← hpcB]) hhf2 (by simpa only [chain_pc_add1_toNat hm (pc := pcByte >>> 3) (by omega)] using
+      hbyte2)
+  have hp2 := chain_bankHalts_step hp1 hcode2 (hh := hh2) haux2
+  exact chain_instrSafe_empty hp2.bankSafe
+    (chain_code_next hchk hp2.bankSafe.hpc (by rw [chain_pcByte_add16,
+      ← hpcB]) hhf3 (by simpa only [chain_pc_add2_toNat hm h2Nat] using hbyte3))
 
 public theorem Chain3Inv.hch {w : ByteArray} {pcByte : USize} {hi mem : ByteArray}
-    {k1 k2 k3 : BaseKind} {ch : SuperChain} (h : Chain3Inv w pcByte hi mem k1 k2 k3 ch) :
-    checkSuperChainTripleBytes ch
-      (sb1 w pcByte h.props.2.2.2.1 h.props.2.2.1)
+  {k1 k2 k3 : BaseKind} {ch : SuperChain}
+    (h : Chain3Inv w pcByte hi mem k1 k2 k3 ch) :
+    checkSuperChainTripleBytes ch (sb1 w pcByte h.props.2.2.2.1 h.props.2.2.1)
       (sb1 w (pcByte + 8) h.props.2.2.2.2.1 h.props.2.2.1)
       (sb2 w (pcByte + 8) h.props.2.2.2.2.1 h.props.2.2.1)
-      (sb3 w (pcByte + 8) h.props.2.2.2.2.1 h.props.2.2.1)
+        (sb3 w (pcByte + 8) h.props.2.2.2.2.1 h.props.2.2.1)
       (sb1 w (pcByte + 16) h.props.2.2.2.2.2 h.props.2.2.1)
-      (sb2 w (pcByte + 16) h.props.2.2.2.2.2 h.props.2.2.1)
+        (sb2 w (pcByte + 16) h.props.2.2.2.2.2 h.props.2.2.1)
       (sb3 w (pcByte + 16) h.props.2.2.2.2.2 h.props.2.2.1)
-      (sb4 w (pcByte + 16) h.props.2.2.2.2.2 h.props.2.2.1)
+        (sb4 w (pcByte + 16) h.props.2.2.2.2.2 h.props.2.2.1)
       (sb5 w (pcByte + 16) h.props.2.2.2.2.2 h.props.2.2.1) = true := by
-  obtain ⟨P, pp, bank, hchk, hw, hpcB, hbh, hf1, desc, hdesc, hsh, hchEq⟩ := h
-  subst hw
+  obtain ⟨P, pp, bank, hchk, rfl, hpcB, hbh, hf1, desc, hdesc, hsh, hchEq⟩ := h
   have hm := (checkPacked_sound hchk).1
   have hs := hbh.bankSafe
   have hwv := checkMeta_words_size hm
   have hidx1 : (pcByte >>> 3).toNat * 8 = pcByte.toNat := by
     rw [← pack_pc_mul8_toNat hm hs.hpc, ← hpcB]
-  have hdescW : superDescOfOp? (pp.words[(pcByte >>> 3).toNat * 8]'(by omega)) = some desc := by
-    rw [← chain_pb0_eq_getElem hf1 hidx1]; exact hdesc
-  have hcs := verifySuperWords_chain_sound (checkPacked_verifySuperWords hchk) hs.hpc hdescW
-  rw [hsh, hchEq] at hcs
-  obtain ⟨h2Nat, hchW⟩ := hcs
-  dsimp only at h2Nat
-  have h1Nat : (pcByte >>> 3).toNat + 1 < P.code.size := by omega
-  have ho2 : pcByte + (8 : USize) = ((pcByte >>> 3) + (1 : USize)) * 8 := by
-    rw [chain_pcByte_add8, ← hpcB]
-  have ho3 : pcByte + (16 : USize) = ((pcByte >>> 3) + (2 : USize)) * 8 := by
-    rw [chain_pcByte_add16, ← hpcB]
-  have hpc1 : ((pcByte >>> 3) + 1).toNat < P.code.size := by
-    rw [chain_pc_add1_toNat hm h1Nat]; exact h1Nat
-  have hpc2 : ((pcByte >>> 3) + 2).toNat < P.code.size := by
-    rw [chain_pc_add2_toNat hm h2Nat]; exact h2Nat
-  have hidx2 : ((pcByte >>> 3).toNat + 1) * 8 = (pcByte + 8).toNat := by
-    rw [ho2, pack_pc_mul8_toNat hm hpc1, chain_pc_add1_toNat hm h1Nat]
-  have hidx3 : ((pcByte >>> 3).toNat + 2) * 8 = (pcByte + 16).toNat := by
-    rw [ho3, pack_pc_mul8_toNat hm hpc2, chain_pc_add2_toNat hm h2Nat]
+  have hcs := verifySuperWords_chain_sound (checkPacked_verifySuperWords hchk) hs.hpc
+    (chain_descW hchk hpcB hs.hpc hdesc)
+  rw [hsh, hchEq] at hcs; obtain ⟨h2Nat, hchW⟩ := hcs; dsimp only at h2Nat
+  have hidx2 := chain_off8_toNat hm hpcB (by omega)
+  have hidx3 := chain_off16_toNat hm hpcB h2Nat
   unfold checkSuperChainTripleWords at hchW
   rw [chain_sb1_eq _ _ (by omega : (pcByte >>> 3).toNat * 8 + 1 = pcByte.toNat + 1),
       chain_sb1_eq _ _ (by omega : ((pcByte >>> 3).toNat + 1) * 8 + 1 = (pcByte + 8).toNat + 1),
@@ -603,11 +468,11 @@ public theorem Chain3Inv.hch {w : ByteArray} {pcByte : USize} {hi mem : ByteArra
       chain_sb5_eq _ _ (by omega : ((pcByte >>> 3).toNat + 2) * 8 + 5 = (pcByte + 16).toNat + 5)]
   exact hchW
 
-/-! ## 3. Straight-Line Frame-Write & Step-Aux Proof Helpers -/
+/-! ## 3. Straight-Line Frame Writes, Declarative `aux_*`, & Slot-Forwarding Lemmas -/
 
 @[expose, always_inline] public def cset2 (hi : ByteArray) (hhi : hi.size < USize.size)
-    (d0 d1 : Slot) (v0 v1 : UInt64)
-    (hd0 : Frame.SlotOk hi d0) (hd1 : Frame.SlotOk hi d1) : ByteArray :=
+    (d0 d1 : Slot) (v0 v1 : UInt64) (hd0 : Frame.SlotOk hi d0)
+      (hd1 : Frame.SlotOk hi d1) : ByteArray :=
   let hi1 := Frame.set hi d0 v0 hd0 hhi
   have hsz1 : hi1.size = hi.size := Frame.set_size hi d0 v0 hd0 hhi
   Frame.set hi1 d1 v1 (chain_slotOk_of_eq hsz1.symm hd1) (chain_lt_of_eq hsz1 hhi)
@@ -617,348 +482,277 @@ public theorem Chain3Inv.hch {w : ByteArray} {pcByte : USize} {hi mem : ByteArra
     (hd0 : Frame.SlotOk hi d0) (hd1 : Frame.SlotOk hi d1) (hd2 : Frame.SlotOk hi d2) : ByteArray :=
   let hi1 := Frame.set hi d0 v0 hd0 hhi
   have hsz1 : hi1.size = hi.size := Frame.set_size hi d0 v0 hd0 hhi
-  have hhi1 : hi1.size < USize.size := chain_lt_of_eq hsz1 hhi
-  have hd1' : Frame.SlotOk hi1 d1 := chain_slotOk_of_eq hsz1.symm hd1
-  let hi2 := Frame.set hi1 d1 v1 hd1' hhi1
-  have hsz2 : hi2.size = hi.size := (Frame.set_size hi1 d1 v1 hd1' hhi1).trans hsz1
+  let hi2 := Frame.set hi1 d1 v1 (chain_slotOk_of_eq hsz1.symm hd1) (chain_lt_of_eq hsz1 hhi)
+  have hsz2 : hi2.size = hi.size := (Frame.set_size _ _ _ _ _).trans hsz1
   Frame.set hi2 d2 v2 (chain_slotOk_of_eq hsz2.symm hd2) (chain_lt_of_eq hsz2 hhi)
 
 @[expose, always_inline] public def cset4 (hi : ByteArray) (hhi : hi.size < USize.size)
     (d0 d1 d2 d3 : Slot) (v0 v1 v2 v3 : UInt64)
-    (hd0 : Frame.SlotOk hi d0) (hd1 : Frame.SlotOk hi d1)
-    (hd2 : Frame.SlotOk hi d2) (hd3 : Frame.SlotOk hi d3) : ByteArray :=
+    (hd0 : Frame.SlotOk hi d0) (hd1 : Frame.SlotOk hi d1) (hd2 : Frame.SlotOk hi d2)
+      (hd3 : Frame.SlotOk hi d3) : ByteArray :=
   let hi1 := Frame.set hi d0 v0 hd0 hhi
   have hsz1 : hi1.size = hi.size := Frame.set_size hi d0 v0 hd0 hhi
-  have hhi1 : hi1.size < USize.size := chain_lt_of_eq hsz1 hhi
-  have hd1' : Frame.SlotOk hi1 d1 := chain_slotOk_of_eq hsz1.symm hd1
-  let hi2 := Frame.set hi1 d1 v1 hd1' hhi1
-  have hsz2 : hi2.size = hi.size := (Frame.set_size hi1 d1 v1 hd1' hhi1).trans hsz1
-  have hhi2 : hi2.size < USize.size := chain_lt_of_eq hsz2 hhi
-  have hd2' : Frame.SlotOk hi2 d2 := chain_slotOk_of_eq hsz2.symm hd2
-  let hi3 := Frame.set hi2 d2 v2 hd2' hhi2
-  have hsz3 : hi3.size = hi.size := (Frame.set_size hi2 d2 v2 hd2' hhi2).trans hsz2
+  let hi2 := Frame.set hi1 d1 v1 (chain_slotOk_of_eq hsz1.symm hd1) (chain_lt_of_eq hsz1 hhi)
+  have hsz2 : hi2.size = hi.size := (Frame.set_size _ _ _ _ _).trans hsz1
+  let hi3 := Frame.set hi2 d2 v2 (chain_slotOk_of_eq hsz2.symm hd2) (chain_lt_of_eq hsz2 hhi)
+  have hsz3 : hi3.size = hi.size := (Frame.set_size _ _ _ _ _).trans hsz2
   Frame.set hi3 d3 v3 (chain_slotOk_of_eq hsz3.symm hd3) (chain_lt_of_eq hsz3 hhi)
 
 public theorem aux_ok {hi : ByteArray} {s : Slot} (h : Frame.SlotOk hi s) : Frame.SlotOk hi s := h
 public theorem aux_lt {a b : Nat} (h : a < b) : a < b := h
 
-public theorem aux_shlI64 {w : ByteArray} {o pc : USize} {hf : o.toNat + 8 ≤ w.size}
-    {hz : w.size < superWordsLimit} {hi mem : ByteArray}
-    {hhi : hi.size < USize.size} {hmem : mem.size < USize.size}
-    (hs : VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨pc, hi, mem, [], 0⟩ (decodeBaseWord .shlI64 w o hf hz)) :
-    VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl pc hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk false
-      (fun hm => Bool.noConfusion hm) (decodeBaseWord .shlI64 w o hf hz) hs =
-      .next (pc + 1)
-        (Frame.set hi (ss1 w o hf hz)
-          (Frame.get hi (ss2 w o hf hz) (aux_ok hs.2) hhi <<< (sb3 w o hf hz).toUInt64)
-          (aux_ok hs.1) hhi)
-        mem ⟨[], [], 0, 0⟩ := by
-  dsimp only [decodeBaseWord, VM.stepSafeAux]
-  simp only [u64_and_allOnes_eq]
-
-public theorem aux_addM64 {w : ByteArray} {o pc : USize} {hf : o.toNat + 8 ≤ w.size}
-    {hz : w.size < superWordsLimit} {hi mem : ByteArray}
-    {hhi : hi.size < USize.size} {hmem : mem.size < USize.size}
-    (hs : VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨pc, hi, mem, [], 0⟩ (decodeBaseWord .addM64 w o hf hz)) :
-    VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl pc hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk false
-      (fun hm => Bool.noConfusion hm) (decodeBaseWord .addM64 w o hf hz) hs =
-      .next (pc + 1)
-        (Frame.set hi (ss1 w o hf hz)
-          (Frame.get hi (ss2 w o hf hz) (aux_ok hs.2.1) hhi +
-            Frame.get hi (ss3 w o hf hz) (aux_ok hs.2.2) hhi)
-          (aux_ok hs.1) hhi)
-        mem ⟨[], [], 0, 0⟩ := by
-  dsimp only [decodeBaseWord, VM.stepSafeAux]
-  simp only [u64_and_allOnes_eq]
-
-public theorem aux_addI64 {w : ByteArray} {o pc : USize} {hf : o.toNat + 8 ≤ w.size}
-    {hz : w.size < superWordsLimit} {hi mem : ByteArray}
-    {hhi : hi.size < USize.size} {hmem : mem.size < USize.size}
-    (hs : VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨pc, hi, mem, [], 0⟩ (decodeBaseWord .addI64 w o hf hz)) :
-    VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl pc hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk false
-      (fun hm => Bool.noConfusion hm) (decodeBaseWord .addI64 w o hf hz) hs =
-      .next (pc + 1)
-        (Frame.set hi (ss1 w o hf hz)
-          (Frame.get hi (ss2 w o hf hz) (aux_ok hs.2) hhi + (simm w o hf hz).toUInt64)
-          (aux_ok hs.1) hhi)
-        mem ⟨[], [], 0, 0⟩ := by
-  dsimp only [decodeBaseWord, VM.stepSafeAux]
-  simp only [u64_and_allOnes_eq]
-
-public theorem aux_addI32 {w : ByteArray} {o pc : USize} {hf : o.toNat + 8 ≤ w.size}
-    {hz : w.size < superWordsLimit} {hi mem : ByteArray}
-    {hhi : hi.size < USize.size} {hmem : mem.size < USize.size}
-    (hs : VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨pc, hi, mem, [], 0⟩ (decodeBaseWord .addI32 w o hf hz)) :
-    VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl pc hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk false
-      (fun hm => Bool.noConfusion hm) (decodeBaseWord .addI32 w o hf hz) hs =
-      .next (pc + 1)
-        (Frame.set hi (ss1 w o hf hz)
-          ((Frame.get hi (ss2 w o hf hz) (aux_ok hs.2) hhi + (simm w o hf hz).toUInt64) &&&
-            0xffffffff)
-          (aux_ok hs.1) hhi)
-        mem ⟨[], [], 0, 0⟩ := rfl
-
-public theorem aux_shlI32 {w : ByteArray} {o pc : USize} {hf : o.toNat + 8 ≤ w.size}
-    {hz : w.size < superWordsLimit} {hi mem : ByteArray}
-    {hhi : hi.size < USize.size} {hmem : mem.size < USize.size}
-    (hs : VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨pc, hi, mem, [], 0⟩ (decodeBaseWord .shlI32 w o hf hz)) :
-    VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl pc hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk false
-      (fun hm => Bool.noConfusion hm) (decodeBaseWord .shlI32 w o hf hz) hs =
-      .next (pc + 1)
-        (Frame.set hi (ss1 w o hf hz)
-          ((Frame.get hi (ss2 w o hf hz) (aux_ok hs.2) hhi <<< (sb3 w o hf hz).toUInt64) &&&
-            0xffffffff)
-          (aux_ok hs.1) hhi)
-        mem ⟨[], [], 0, 0⟩ := rfl
-
-public theorem aux_or {w : ByteArray} {o pc : USize} {hf : o.toNat + 8 ≤ w.size}
-    {hz : w.size < superWordsLimit} {hi mem : ByteArray}
-    {hhi : hi.size < USize.size} {hmem : mem.size < USize.size}
-    (hs : VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨pc, hi, mem, [], 0⟩ (decodeBaseWord .or w o hf hz)) :
-    VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl pc hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk false
-      (fun hm => Bool.noConfusion hm) (decodeBaseWord .or w o hf hz) hs =
-      .next (pc + 1)
-        (Frame.set hi (ss1 w o hf hz)
-          (Frame.get hi (ss2 w o hf hz) (aux_ok hs.2.1) hhi |||
-            Frame.get hi (ss3 w o hf hz) (aux_ok hs.2.2) hhi)
-          (aux_ok hs.1) hhi)
-        mem ⟨[], [], 0, 0⟩ := rfl
-
-public theorem aux_movI32 {w : ByteArray} {o pc : USize} {hf : o.toNat + 8 ≤ w.size}
-    {hz : w.size < superWordsLimit} {hi mem : ByteArray}
-    {hhi : hi.size < USize.size} {hmem : mem.size < USize.size}
-    (hs : VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨pc, hi, mem, [], 0⟩ (decodeBaseWord .movI32 w o hf hz)) :
-    VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl pc hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk false
-      (fun hm => Bool.noConfusion hm) (decodeBaseWord .movI32 w o hf hz) hs =
-      .next (pc + 1)
-        (Frame.set hi (ss1 w o hf hz) (simm w o hf hz).toUInt64 (aux_ok hs) hhi)
-        mem ⟨[], [], 0, 0⟩ := rfl
-
-public theorem aux_ld4 {w : ByteArray} {o pc : USize} {hf : o.toNat + 8 ≤ w.size}
-    {hz : w.size < superWordsLimit} {hi mem : ByteArray}
-    {hhi : hi.size < USize.size} {hmem : mem.size < USize.size}
-    (hs : VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨pc, hi, mem, [], 0⟩ (decodeBaseWord .ld4 w o hf hz)) :
-    VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl pc hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk false
-      (fun hm => Bool.noConfusion hm) (decodeBaseWord .ld4 w o hf hz) hs =
-      .next (pc + 1)
-        (Frame.set hi (ss1 w o hf hz)
-          (ld4 mem (Frame.get hi (ss2 w o hf hz) (aux_ok hs.2.1) hhi).toUSize
-            (aux_lt (hs.2.2 hhi hs.2.1)) hmem)
-          (aux_ok hs.1) hhi)
-        mem ⟨[], [], 0, 0⟩ := by
-  dsimp only [decodeBaseWord, VM.stepSafeAux]
-  simp only [superLd4_and_ffffffff]
-
-public theorem aux_ld8 {w : ByteArray} {o pc : USize} {hf : o.toNat + 8 ≤ w.size}
-    {hz : w.size < superWordsLimit} {hi mem : ByteArray}
-    {hhi : hi.size < USize.size} {hmem : mem.size < USize.size}
-    (hs : VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨pc, hi, mem, [], 0⟩ (decodeBaseWord .ld8 w o hf hz)) :
-    VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl pc hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk false
-      (fun hm => Bool.noConfusion hm) (decodeBaseWord .ld8 w o hf hz) hs =
-      .next (pc + 1)
-        (Frame.set hi (ss1 w o hf hz)
-          (ld8 mem (Frame.get hi (ss2 w o hf hz) (aux_ok hs.2.1) hhi).toUSize
-            (aux_lt (hs.2.2 hhi hs.2.1)) hmem)
-          (aux_ok hs.1) hhi)
-        mem ⟨[], [], 0, 0⟩ := by
-  dsimp only [decodeBaseWord, VM.stepSafeAux]
-  simp only [u64_and_allOnes_eq]
-
-public theorem aux_ld4x {w : ByteArray} {o pc : USize} {hf : o.toNat + 8 ≤ w.size}
-    {hz : w.size < superWordsLimit} {hi mem : ByteArray}
-    {hhi : hi.size < USize.size} {hmem : mem.size < USize.size}
-    (hs : VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨pc, hi, mem, [], 0⟩ (decodeBaseWord .ld4x w o hf hz)) :
-    VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl pc hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk false
-      (fun hm => Bool.noConfusion hm) (decodeBaseWord .ld4x w o hf hz) hs =
-      .next (pc + 1)
-        (Frame.set hi (ss1 w o hf hz)
-          (ld4 mem
-            (Frame.get hi (ss2 w o hf hz) (aux_ok hs.2.1) hhi +
-              (Frame.get hi (ss3 w o hf hz) (aux_ok hs.2.2.1) hhi <<< 2) +
-              (simm w o hf hz).toUInt64).toUSize
-            (aux_lt (hs.2.2.2 hhi hs.2.1 hs.2.2.1)) hmem)
-          (aux_ok hs.1) hhi)
-        mem ⟨[], [], 0, 0⟩ := by
-  dsimp only [decodeBaseWord, VM.stepSafeAux]
-  simp only [superLd4_and_ffffffff]
-
-public theorem aux_st8 {w : ByteArray} {o pc : USize} {hf : o.toNat + 8 ≤ w.size}
-    {hz : w.size < superWordsLimit} {hi mem : ByteArray}
-    {hhi : hi.size < USize.size} {hmem : mem.size < USize.size}
-    (hs : VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨pc, hi, mem, [], 0⟩ (decodeBaseWord .st8 w o hf hz)) :
-    VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl pc hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk false
-      (fun hm => Bool.noConfusion hm) (decodeBaseWord .st8 w o hf hz) hs =
-      .next (pc + 1) hi
-        (st8 mem (Frame.get hi (ss2 w o hf hz) (aux_ok hs.2.1) hhi).toUSize
-          (Frame.get hi (ss1 w o hf hz) (aux_ok hs.1) hhi) (aux_lt (hs.2.2 hhi hs.2.1)) hmem)
-        ⟨[], [], 0, 0⟩ := by
-  dsimp only [decodeBaseWord, VM.stepSafeAux]
-  simp only [Bool.false_eq_true, ↓reduceDIte]
-
-public theorem aux_lshrI {w : ByteArray} {o pc : USize} {hf : o.toNat + 8 ≤ w.size}
-    {hz : w.size < superWordsLimit} {hi mem : ByteArray}
-    {hhi : hi.size < USize.size} {hmem : mem.size < USize.size}
-    (hs : VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨pc, hi, mem, [], 0⟩ (decodeBaseWord .lshrI w o hf hz)) :
-    VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl pc hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk false
-      (fun hm => Bool.noConfusion hm) (decodeBaseWord .lshrI w o hf hz) hs =
-      .next (pc + 1)
-        (Frame.set hi (ss1 w o hf hz)
-          (Frame.get hi (ss2 w o hf hz) (aux_ok hs.2) hhi >>> (sb3 w o hf hz).toUInt64)
-          (aux_ok hs.1) hhi)
-        mem ⟨[], [], 0, 0⟩ := rfl
-
-public theorem aux2_addM64 {w : ByteArray} {o pc : USize} {hf : o.toNat + 8 ≤ w.size}
-    {hz : w.size < superWordsLimit} {hi mem : ByteArray}
-    {hhi : hi.size < USize.size} {hmem : mem.size < USize.size}
-    (hs : VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨pc + 1, hi, mem, [], 0⟩
-      (decodeBaseWord .addM64 w o hf hz)) :
+public theorem aux_step2 {k : BaseKind} {w : ByteArray} {o pc : USize} {hf : o.toNat + 8 ≤ w.size}
+    {hz : w.size < superWordsLimit} {hi mem hi' mem' : ByteArray} {hhi : hi.size < USize.size}
+      {hmem : mem.size < USize.size}
+    {hs : VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨pc + 1, hi, mem, [], 0⟩ (decodeBaseWord k w o hf hz)}
+    (h : VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl (pc + 1) hi mem ⟨[], [], 0,
+      0⟩ hmem hhi superNilPoolOk
+      false (fun hm => Bool.noConfusion hm) (decodeBaseWord k w o hf hz) hs =
+        .next ((pc + 1) + 1) hi' mem' ⟨[], [], 0, 0⟩) :
     VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl (pc + 1) hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk
-      false (fun hm => Bool.noConfusion hm) (decodeBaseWord .addM64 w o hf hz) hs =
-      .next (pc + 2)
-        (Frame.set hi (ss1 w o hf hz)
-          (Frame.get hi (ss2 w o hf hz) (aux_ok hs.2.1) hhi +
-            Frame.get hi (ss3 w o hf hz) (aux_ok hs.2.2) hhi)
-          (aux_ok hs.1) hhi)
-        mem ⟨[], [], 0, 0⟩ := by
-  simpa only [usize_add_one_add_one] using aux_addM64 hs
+      false (fun hm => Bool.noConfusion hm) (decodeBaseWord k w o hf hz) hs =
+        .next (pc + 2) hi' mem' ⟨[], [], 0, 0⟩ :=
+  usize_add_one_add_one pc ▸ h
 
-public theorem aux2_or {w : ByteArray} {o pc : USize} {hf : o.toNat + 8 ≤ w.size}
-    {hz : w.size < superWordsLimit} {hi mem : ByteArray}
-    {hhi : hi.size < USize.size} {hmem : mem.size < USize.size}
-    (hs : VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨pc + 1, hi, mem, [], 0⟩ (decodeBaseWord .or w o hf hz)) :
-    VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl (pc + 1) hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk
-      false (fun hm => Bool.noConfusion hm) (decodeBaseWord .or w o hf hz) hs =
-      .next (pc + 2)
-        (Frame.set hi (ss1 w o hf hz)
-          (Frame.get hi (ss2 w o hf hz) (aux_ok hs.2.1) hhi |||
-            Frame.get hi (ss3 w o hf hz) (aux_ok hs.2.2) hhi)
-          (aux_ok hs.1) hhi)
-        mem ⟨[], [], 0, 0⟩ := by
-  simpa only [usize_add_one_add_one] using aux_or hs
+public theorem aux_step3 {k : BaseKind} {w : ByteArray} {o pc : USize} {hf : o.toNat + 8 ≤ w.size}
+    {hz : w.size < superWordsLimit} {hi mem hi' mem' : ByteArray} {hhi : hi.size < USize.size}
+      {hmem : mem.size < USize.size}
+    {hs : VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨pc + 2, hi, mem, [], 0⟩ (decodeBaseWord k w o hf hz)}
+    (h : VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl (pc + 2) hi mem ⟨[], [], 0,
+      0⟩ hmem hhi superNilPoolOk
+      false (fun hm => Bool.noConfusion hm) (decodeBaseWord k w o hf hz) hs =
+        .next ((pc + 2) + 1) hi' mem' ⟨[], [], 0, 0⟩) :
+    VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl (pc + 2) hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk
+      false (fun hm => Bool.noConfusion hm) (decodeBaseWord k w o hf hz) hs =
+        .next (pc + 3) hi' mem' ⟨[], [], 0, 0⟩ :=
+  usize_add_two_add_one pc ▸ h
 
-public theorem aux2_shlI64 {w : ByteArray} {o pc : USize} {hf : o.toNat + 8 ≤ w.size}
-    {hz : w.size < superWordsLimit} {hi mem : ByteArray}
-    {hhi : hi.size < USize.size} {hmem : mem.size < USize.size}
-    (hs : VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨pc + 1, hi, mem, [], 0⟩
-      (decodeBaseWord .shlI64 w o hf hz)) :
+public theorem aux_br_step2 {k : BaseKind} {w : ByteArray} {o pc tgt : USize}
+  {hf : o.toNat + 8 ≤ w.size}
+    {hz : w.size < superWordsLimit} {hi mem hi' mem' : ByteArray} {hhi : hi.size < USize.size}
+      {hmem : mem.size < USize.size}
+    {c : Prop} [Decidable c] {hs : VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨pc + 1, hi, mem, [],
+      0⟩ (decodeBaseWord k w o hf hz)}
+    (h : VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl (pc + 1) hi mem ⟨[], [], 0,
+      0⟩ hmem hhi superNilPoolOk
+      false (fun hm => Bool.noConfusion hm) (decodeBaseWord k w o hf hz) hs =
+        .next (if c then tgt else (pc + 1) + 1) hi' mem' ⟨[], [], 0, 0⟩) :
     VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl (pc + 1) hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk
-      false (fun hm => Bool.noConfusion hm) (decodeBaseWord .shlI64 w o hf hz) hs =
-      .next (pc + 2)
-        (Frame.set hi (ss1 w o hf hz)
-          (Frame.get hi (ss2 w o hf hz) (aux_ok hs.2) hhi <<< (sb3 w o hf hz).toUInt64)
-          (aux_ok hs.1) hhi)
-        mem ⟨[], [], 0, 0⟩ := by
-  simpa only [usize_add_one_add_one] using aux_shlI64 hs
+      false (fun hm => Bool.noConfusion hm) (decodeBaseWord k w o hf hz) hs =
+        .next (if c then tgt else pc + 2) hi' mem' ⟨[], [], 0, 0⟩ :=
+  usize_add_one_add_one pc ▸ h
 
-public theorem aux2_ld8 {w : ByteArray} {o pc : USize} {hf : o.toNat + 8 ≤ w.size}
-    {hz : w.size < superWordsLimit} {hi mem : ByteArray}
-    {hhi : hi.size < USize.size} {hmem : mem.size < USize.size}
-    (hs : VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨pc + 1, hi, mem, [], 0⟩ (decodeBaseWord .ld8 w o hf hz)) :
-    VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl (pc + 1) hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk
-      false (fun hm => Bool.noConfusion hm) (decodeBaseWord .ld8 w o hf hz) hs =
-      .next (pc + 2)
-        (Frame.set hi (ss1 w o hf hz)
-          (ld8 mem (Frame.get hi (ss2 w o hf hz) (aux_ok hs.2.1) hhi).toUSize
-            (aux_lt (hs.2.2 hhi hs.2.1)) hmem)
-          (aux_ok hs.1) hhi)
-        mem ⟨[], [], 0, 0⟩ := by
-  simpa only [usize_add_one_add_one] using aux_ld8 hs
+public theorem aux_br_step3 {k : BaseKind} {w : ByteArray} {o pc tgt : USize}
+  {hf : o.toNat + 8 ≤ w.size}
+    {hz : w.size < superWordsLimit} {hi mem hi' mem' : ByteArray} {hhi : hi.size < USize.size}
+      {hmem : mem.size < USize.size}
+    {c : Prop} [Decidable c] {hs : VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨pc + 2, hi, mem, [],
+      0⟩ (decodeBaseWord k w o hf hz)}
+    (h : VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl (pc + 2) hi mem ⟨[], [], 0,
+      0⟩ hmem hhi superNilPoolOk
+      false (fun hm => Bool.noConfusion hm) (decodeBaseWord k w o hf hz) hs =
+        .next (if c then tgt else (pc + 2) + 1) hi' mem' ⟨[], [], 0, 0⟩) :
+    VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl (pc + 2) hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk
+      false (fun hm => Bool.noConfusion hm) (decodeBaseWord k w o hf hz) hs =
+        .next (if c then tgt else pc + 3) hi' mem' ⟨[], [], 0, 0⟩ :=
+  usize_add_two_add_one pc ▸ h
 
-public theorem aux2_movI32 {w : ByteArray} {o pc : USize} {hf : o.toNat + 8 ≤ w.size}
-    {hz : w.size < superWordsLimit} {hi mem : ByteArray}
-    {hhi : hi.size < USize.size} {hmem : mem.size < USize.size}
-    (hs : VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨pc + 1, hi, mem, [], 0⟩
-      (decodeBaseWord .movI32 w o hf hz)) :
-    VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl (pc + 1) hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk
-      false (fun hm => Bool.noConfusion hm) (decodeBaseWord .movI32 w o hf hz) hs =
-      .next (pc + 2)
-        (Frame.set hi (ss1 w o hf hz) (simm w o hf hz).toUInt64 (aux_ok hs) hhi)
-        mem ⟨[], [], 0, 0⟩ := by
-  simpa only [usize_add_one_add_one] using aux_movI32 hs
+private meta def substChain (stx : Lean.Syntax) (isAux : Bool) : Lean.MacroM Lean.Syntax := do
+  match stx with
+  | .node info kind args => return .node info kind (← args.mapM (substChain · isAux))
+  | .ident _ _ nm _ =>
+    let w := Lean.mkIdent `w; let hz := Lean.mkIdent `hz
+    if isAux then
+      let o := Lean.mkIdent `o; let hf := Lean.mkIdent `hf
+      match nm with
+      | `as1 => `(ss1 $w $o $hf $hz) | `as2 => `(ss2 $w $o $hf $hz) | `as3 => `(ss3 $w $o $hf $hz)
+      | `ab2.toUInt64 => `((sb2 $w $o $hf $hz).toUInt64) | `ab3.toUInt64 =>
+        `((sb3 $w $o $hf $hz).toUInt64)
+      | `aimm => `(simm $w $o $hf $hz) | `aimm.toUInt64 => `((simm $w $o $hf $hz).toUInt64)
+      | _ => pure stx
+    else
+      let pcB := Lean.mkIdent `pcByte
+      let hf1 := Lean.mkIdent `hf1
+      let hf2 := Lean.mkIdent `hf2
+      let hf3 := Lean.mkIdent `hf3
+      match nm.eraseMacroScopes with
+      | `w1_s1 => `(ss1 $w $pcB $hf1 $hz) | `w1_s2 => `(ss2 $w $pcB $hf1 $hz) | `w1_s3 =>
+        `(ss3 $w $pcB $hf1 $hz)
+      | `w1_b3.toUInt64 => `((sb3 $w $pcB $hf1 $hz).toUInt64) | `w1_imm.toUInt64 =>
+        `((simm $w $pcB $hf1 $hz).toUInt64)
+      | `w2_s1 => `(ss1 $w ($pcB + 8) $hf2 $hz) | `w2_s2 =>
+        `(ss2 $w ($pcB + 8) $hf2 $hz) | `w2_s3 => `(ss3 $w ($pcB + 8) $hf2 $hz)
+      | `w2_b1.toUInt16 => `((sb1 $w ($pcB + 8) $hf2 $hz).toUInt16) | `w2_b3.toUInt64 =>
+        `((sb3 $w ($pcB + 8) $hf2 $hz).toUInt64)
+      | `w2_imm.toUInt64 => `((simm $w ($pcB + 8) $hf2 $hz).toUInt64) | `w2_imm.toUSize =>
+        `((simm $w ($pcB + 8) $hf2 $hz).toUSize)
+      | `w3_s1 => `(ss1 $w ($pcB + 16) $hf3 $hz) | `w3_s2 => `(ss2 $w ($pcB + 16) $hf3 $hz)
+      | `w3_s4 => `(ss4 $w ($pcB + 16) $hf3 $hz) | `w3_s5 => `(ss5 $w ($pcB + 16) $hf3 $hz)
+      | `w3_b2.toUInt64 => `((sb2 $w ($pcB + 16) $hf3 $hz).toUInt64)
+      | `w3_imm.toUInt64 => `((simm $w ($pcB + 16) $hf3 $hz).toUInt64) | `w3_imm.toUSize =>
+        `((simm $w ($pcB + 16) $hf3 $hz).toUSize)
+      | _ => pure stx
+  | _ => pure stx
 
-public theorem aux2_addI64 {w : ByteArray} {o pc : USize} {hf : o.toNat + 8 ≤ w.size}
-    {hz : w.size < superWordsLimit} {hi mem : ByteArray}
-    {hhi : hi.size < USize.size} {hmem : mem.size < USize.size}
-    (hs : VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨pc + 1, hi, mem, [], 0⟩
-      (decodeBaseWord .addI64 w o hf hz)) :
-    VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl (pc + 1) hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk
-      false (fun hm => Bool.noConfusion hm) (decodeBaseWord .addI64 w o hf hz) hs =
-      .next (pc + 2)
-        (Frame.set hi (ss1 w o hf hz)
-          (Frame.get hi (ss2 w o hf hz) (aux_ok hs.2) hhi + (simm w o hf hz).toUInt64)
-          (aux_ok hs.1) hhi)
-        mem ⟨[], [], 0, 0⟩ := by
-  simpa only [usize_add_one_add_one] using aux_addI64 hs
+local macro "def_aux!" k:ident pcOut:term:max hiOut:term:max memOut:term:max : command => do
+  let thm := Lean.mkIdent (.mkSimple s!"aux_{k.getId}")
+  let ctor := Lean.mkIdent (`BaseKind ++ k.getId)
+  let w := Lean.mkIdent `w; let o := Lean.mkIdent `o; let pc := Lean.mkIdent `pc
+  let hf := Lean.mkIdent `hf; let hz := Lean.mkIdent `hz; let hi := Lean.mkIdent `hi
+  let mem := Lean.mkIdent `mem
+  let hhi := Lean.mkIdent `hhi
+  let hmem := Lean.mkIdent `hmem
+  let hs := Lean.mkIdent `hs
+  let p' : Lean.TSyntax `term := ⟨← substChain pcOut.raw true⟩
+  let h' : Lean.TSyntax `term := ⟨← substChain hiOut.raw true⟩
+  let m' : Lean.TSyntax `term := ⟨← substChain memOut.raw true⟩
+  `(public theorem $thm {$w : ByteArray} {$o $pc : USize} {$hf : ($o).toNat + 8 ≤ ($w).size}
+        {$hz : ($w).size < superWordsLimit} {$hi $mem : ByteArray}
+        {$hhi : ($hi).size < USize.size} {$hmem : ($mem).size < USize.size}
+        ($hs : VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨$pc, $hi, $mem, [],
+          0⟩ (decodeBaseWord $ctor $w $o $hf $hz)) :
+        VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl $pc $hi $mem ⟨[], [], 0, 0⟩ $hmem $hhi superNilPoolOk
+          false (fun hm => Bool.noConfusion hm) (decodeBaseWord $ctor $w $o $hf $hz) $hs =
+          .next $p' $h' $m' ⟨[], [], 0, 0⟩ := by
+      first
+      | rfl
+      | (dsimp only [decodeBaseWord, VM.stepSafeAux, cset2];
+         first | rfl | simp only [u64_and_allOnes_eq] | simp only [superLd4_and_ffffffff]
+               | simp only [superLd1_and_ff] | simp only [Bool.false_eq_true, ↓reduceDIte]
+               | (rw [VM.vmEvalCmp_eq, evalCmp, evalCmpBool]; simp only [decide_eq_true_eq])))
+
+def_aux! shlI64    (pc + 1) (Frame.set hi as1 (Frame.get hi as2 (aux_ok hs.2) hhi <<< ab3.toUInt64)
+  (aux_ok hs.1) hhi) mem
+def_aux! shlI32    (pc + 1) (Frame.set hi as1 ((Frame.get hi as2 (aux_ok hs.2) hhi <<< ab3.toUInt64)
+  &&& 0xffffffff) (aux_ok hs.1) hhi) mem
+def_aux! lshrI     (pc + 1) (Frame.set hi as1 (Frame.get hi as2 (aux_ok hs.2) hhi >>> ab3.toUInt64)
+  (aux_ok hs.1) hhi) mem
+def_aux! addM64    (pc + 1) (Frame.set hi as1 (Frame.get hi as2 (aux_ok hs.2.1) hhi + Frame.get hi
+  as3 (aux_ok hs.2.2) hhi) (aux_ok hs.1) hhi) mem
+def_aux! addI64    (pc + 1) (Frame.set hi as1 (Frame.get hi as2 (aux_ok hs.2) hhi + aimm.toUInt64)
+  (aux_ok hs.1) hhi) mem
+def_aux! addI32    (pc + 1) (Frame.set hi as1 ((Frame.get hi as2 (aux_ok hs.2) hhi + aimm.toUInt64)
+  &&& 0xffffffff) (aux_ok hs.1) hhi) mem
+def_aux! or        (pc + 1) (Frame.set hi as1 (Frame.get hi as2 (aux_ok hs.2.1) hhi ||| Frame.get hi
+  as3 (aux_ok hs.2.2) hhi) (aux_ok hs.1) hhi) mem
+def_aux! andI32    (pc + 1) (Frame.set hi as1 (Frame.get hi as2 (aux_ok hs.2) hhi &&& aimm.toUInt64)
+  (aux_ok hs.1) hhi) mem
+def_aux! mov       (pc + 1) (Frame.set hi as1 (Frame.get hi as2 (aux_ok hs.2) hhi) (aux_ok hs.1)
+  hhi) mem
+def_aux! movI32    (pc + 1) (Frame.set hi as1 aimm.toUInt64 (aux_ok hs) hhi) mem
+def_aux! cmpIult32 (pc + 1) (Frame.set hi as1 (if Frame.get hi as2 (aux_ok hs.2) hhi < aimm.toUInt64
+  then 1 else 0) (aux_ok hs.1) hhi) mem
+def_aux! cmpIuge32 (pc + 1) (Frame.set hi as1 (if aimm.toUInt64 ≤ Frame.get hi as2 (aux_ok hs.2) hhi
+  then 1 else 0) (aux_ok hs.1) hhi) mem
+def_aux! ld1       (pc + 1) (Frame.set hi as1 (ld1 mem (Frame.get hi as2 (aux_ok hs.2.1)
+  hhi).toUSize (aux_lt (hs.2.2 hhi hs.2.1))) (aux_ok hs.1) hhi) mem
+def_aux! ld4       (pc + 1) (Frame.set hi as1 (ld4 mem (Frame.get hi as2 (aux_ok hs.2.1)
+  hhi).toUSize (aux_lt (hs.2.2 hhi hs.2.1)) hmem) (aux_ok hs.1) hhi) mem
+def_aux! ld8       (pc + 1) (Frame.set hi as1 (ld8 mem (Frame.get hi as2 (aux_ok hs.2.1)
+  hhi).toUSize (aux_lt (hs.2.2 hhi hs.2.1)) hmem) (aux_ok hs.1) hhi) mem
+def_aux! ld1x      (pc + 1) (Frame.set hi as1 (ld1 mem (Frame.get hi as2 (aux_ok hs.2.1) hhi +
+  Frame.get hi as3 (aux_ok hs.2.2.1) hhi + aimm.toUInt64).toUSize
+    (aux_lt (hs.2.2.2 hhi hs.2.1 hs.2.2.1))) (aux_ok hs.1) hhi) mem
+def_aux! ld4x      (pc + 1) (Frame.set hi as1 (ld4 mem (Frame.get hi as2 (aux_ok hs.2.1) hhi +
+  (Frame.get hi as3 (aux_ok hs.2.2.1) hhi <<< 2) + aimm.toUInt64).toUSize
+    (aux_lt (hs.2.2.2 hhi hs.2.1 hs.2.2.1)) hmem) (aux_ok hs.1) hhi) mem
+def_aux! st1       (pc + 1) hi (st1 mem (Frame.get hi as2 (aux_ok hs.2.1) hhi).toUSize (Frame.get hi
+  as1 (aux_ok hs.1) hhi) (aux_lt (hs.2.2 hhi hs.2.1)))
+def_aux! st4       (pc + 1) hi (st4 mem (Frame.get hi as2 (aux_ok hs.2.1) hhi).toUSize (Frame.get hi
+  as1 (aux_ok hs.1) hhi) (aux_lt (hs.2.2 hhi hs.2.1)) hmem)
+def_aux! st8       (pc + 1) hi (st8 mem (Frame.get hi as2 (aux_ok hs.2.1) hhi).toUSize (Frame.get hi
+  as1 (aux_ok hs.1) hhi) (aux_lt (hs.2.2 hhi hs.2.1)) hmem)
+def_aux! jmp       (aimm >>> 3).toUSize hi mem
+def_aux! jult      (if Frame.get hi as1 (aux_ok hs.1) hhi < Frame.get hi as2 (aux_ok hs.2) hhi then
+  (aimm >>> 3).toUSize else pc + 1) hi mem
+def_aux! juge      (if Frame.get hi as2 (aux_ok hs.2) hhi ≤ Frame.get hi as1 (aux_ok hs.1) hhi then
+  (aimm >>> 3).toUSize else pc + 1) hi mem
+def_aux! jnz       (if Frame.get hi as1 (aux_ok hs) hhi != 0 then (aimm >>> 3).toUSize else pc + 1)
+  hi mem
+def_aux! jeqI8     (if Frame.get hi as1 (aux_ok hs) hhi == ab2.toUInt64 then (aimm >>> 3).toUSize
+  else pc + 1) hi mem
+def_aux! jneI8     (if Frame.get hi as1 (aux_ok hs) hhi != ab2.toUInt64 then (aimm >>> 3).toUSize
+  else pc + 1) hi mem
+
+public theorem aux_subb {w : ByteArray} {o pc : USize} {hf : o.toNat + 8 ≤ w.size}
+  {hz : w.size < superWordsLimit}
+    {hi mem : ByteArray} {hhi : hi.size < USize.size} {hmem : mem.size < USize.size}
+    (hs : VM.InstrSafe ⟨#[], #[], #[]⟩ ⟨pc, hi, mem, [], 0⟩ (decodeBaseWord .subb w o hf hz)) :
+    let va := Frame.get hi (ss3 w o hf hz) (aux_ok hs.2.2.1) hhi
+    let vb := Frame.get hi (ss4 w o hf hz) (aux_ok hs.2.2.2.1) hhi
+    let cin : UInt64 := (decide (Frame.get hi (ss5 w o hf hz) (aux_ok hs.2.2.2.2) hhi !=
+      0)).toUInt64
+    let r1 : UInt64 := (decide (va < vb)).toUInt64 ||| ((decide (va == vb)).toUInt64 &&& cin)
+    VM.stepSafeAux ⟨#[], #[], #[]⟩ #[] rfl pc hi mem ⟨[], [], 0, 0⟩ hmem hhi superNilPoolOk
+      false (fun hm => Bool.noConfusion hm) (decodeBaseWord .subb w o hf hz) hs =
+      .next (pc + 1) (cset2 hi hhi (ss1 w o hf hz) (ss2 w o hf hz) (va - vb - cin) r1 (aux_ok hs.1)
+        (aux_ok hs.2.1)) mem ⟨[], [], 0, 0⟩ := by
+  dsimp only [decodeBaseWord, VM.stepSafeAux, cset2]; simp only [u64_and_allOnes_eq]
 
 public theorem frame_get_set_same' {hi : ByteArray} {d s : Slot} {v : UInt64}
-    {hd : Frame.SlotOk hi d} {hhi : hi.size < USize.size}
+  {hd : Frame.SlotOk hi d} {hhi : hi.size < USize.size}
     (heq : s = d) {hs : Frame.SlotOk (Frame.set hi d v hd hhi) s}
-    {hhi' : (Frame.set hi d v hd hhi).size < USize.size} :
+      {hhi' : (Frame.set hi d v hd hhi).size < USize.size} :
     Frame.get (Frame.set hi d v hd hhi) s hs hhi' = v := by
-  subst heq; exact Frame.get_set_same hi s v hd hhi
+      subst heq; exact Frame.get_set_same hi s v hd hhi
 
 public theorem frame_get_set_other' {hi : ByteArray} {d s : Slot} {v : UInt64}
-    {hd : Frame.SlotOk hi d} {hhi : hi.size < USize.size}
-    (hne : d ≠ s) (hs : Frame.SlotOk hi s)
-    {hs' : Frame.SlotOk (Frame.set hi d v hd hhi) s}
-    {hhi' : (Frame.set hi d v hd hhi).size < USize.size} :
+  {hd : Frame.SlotOk hi d} {hhi : hi.size < USize.size}
+    (hne : d ≠ s) (hs : Frame.SlotOk hi s) {hs' : Frame.SlotOk (Frame.set hi d v hd hhi) s}
+      {hhi' : (Frame.set hi d v hd hhi).size < USize.size} :
     Frame.get (Frame.set hi d v hd hhi) s hs' hhi' = Frame.get hi s hs hhi :=
-  Frame.get_set_other hi d s v hne hd hs hhi
+      Frame.get_set_other hi d s v hne hd hs hhi
 
-public theorem chain_addr_eq {a b : UInt64} {k m : Nat} (h : a = b) (ha : a.toUSize.toNat + k < m) :
-    b.toUSize.toNat + k < m := h ▸ ha
-
-public theorem chain_addr1_eq {a b : UInt64} {m : Nat} (h : a = b) (ha : a.toUSize.toNat < m) :
-    b.toUSize.toNat < m := h ▸ ha
-
-public theorem chain_bin_congr (f : UInt64 → UInt64 → UInt64) {a a' b b' : UInt64}
-    (ha : a = a') (hb : b = b') : f a b = f a' b' := by
-  subst ha; subst hb; rfl
+public theorem chain_addr_eq {a b : UInt64} {k m : Nat} (h : a =
+  b) (ha : a.toUSize.toNat + k < m) : b.toUSize.toNat + k < m := h ▸ ha
+public theorem chain_addr1_eq {a b : UInt64} {m : Nat} (h : a =
+  b) (ha : a.toUSize.toNat < m) : b.toUSize.toNat < m := h ▸ ha
+public theorem chain_bin_congr (f : UInt64 → UInt64 → UInt64) {a a' b b' : UInt64} (ha : a =
+  a') (hb : b = b') : f a b = f a' b' := by subst ha; subst hb; rfl
 
 public theorem frame_get_set2_other_other {hi : ByteArray} {d1 d2 s : Slot} {v1 v2 : UInt64}
     {hd1 : Frame.SlotOk hi d1} {hhi : hi.size < USize.size}
-    {hd2 : Frame.SlotOk (Frame.set hi d1 v1 hd1 hhi) d2}
+      {hd2 : Frame.SlotOk (Frame.set hi d1 v1 hd1 hhi) d2}
     {hhi1 : (Frame.set hi d1 v1 hd1 hhi).size < USize.size}
     {hs2 : Frame.SlotOk (Frame.set (Frame.set hi d1 v1 hd1 hhi) d2 v2 hd2 hhi1) s}
     {hhi2 : (Frame.set (Frame.set hi d1 v1 hd1 hhi) d2 v2 hd2 hhi1).size < USize.size}
     (hne2 : d2 ≠ s) (hne1 : d1 ≠ s) (hs : Frame.SlotOk hi s) :
     Frame.get (Frame.set (Frame.set hi d1 v1 hd1 hhi) d2 v2 hd2 hhi1) s hs2 hhi2 =
-      Frame.get hi s hs hhi := by
-  have hs1 : Frame.SlotOk (Frame.set hi d1 v1 hd1 hhi) s := chain_slotOk_to_set hs
-  exact (Frame.get_set_other _ d2 s v2 hne2 hd2 hs1 hhi1).trans
+      Frame.get hi s hs hhi :=
+  (Frame.get_set_other _ d2 s v2 hne2 hd2 (chain_slotOk_to_set hs) hhi1).trans
     (Frame.get_set_other hi d1 s v1 hne1 hd1 hs hhi)
 
 public theorem frame_get_set2_other_same {hi : ByteArray} {d1 d2 s : Slot} {v1 v2 : UInt64}
     {hd1 : Frame.SlotOk hi d1} {hhi : hi.size < USize.size}
-    {hd2 : Frame.SlotOk (Frame.set hi d1 v1 hd1 hhi) d2}
+      {hd2 : Frame.SlotOk (Frame.set hi d1 v1 hd1 hhi) d2}
     {hhi1 : (Frame.set hi d1 v1 hd1 hhi).size < USize.size}
     {hs2 : Frame.SlotOk (Frame.set (Frame.set hi d1 v1 hd1 hhi) d2 v2 hd2 hhi1) s}
     {hhi2 : (Frame.set (Frame.set hi d1 v1 hd1 hhi) d2 v2 hd2 hhi1).size < USize.size}
     (hne2 : d2 ≠ s) (heq1 : s = d1) :
     Frame.get (Frame.set (Frame.set hi d1 v1 hd1 hhi) d2 v2 hd2 hhi1) s hs2 hhi2 = v1 := by
   subst heq1
-  have hs1 : Frame.SlotOk (Frame.set hi s v1 hd1 hhi) s := chain_slotOk_to_set hd1
-  exact (Frame.get_set_other _ d2 s v2 hne2 hd2 hs1 hhi1).trans
+  exact (Frame.get_set_other _ d2 s v2 hne2 hd2 (chain_slotOk_to_set hd1) hhi1).trans
     (Frame.get_set_same hi s v1 hd1 hhi)
 
 public theorem frame_get_set2_same_add {hi : ByteArray} {d1 d2 a2 b2 s : Slot} {v1 : UInt64}
     {hd1 : Frame.SlotOk hi d1} {hhi : hi.size < USize.size}
     {ha2' : Frame.SlotOk (Frame.set hi d1 v1 hd1 hhi) a2}
-    {hb2' : Frame.SlotOk (Frame.set hi d1 v1 hd1 hhi) b2}
+      {hb2' : Frame.SlotOk (Frame.set hi d1 v1 hd1 hhi) b2}
     {hd2 : Frame.SlotOk (Frame.set hi d1 v1 hd1 hhi) d2}
-    {hhi1 : (Frame.set hi d1 v1 hd1 hhi).size < USize.size}
+      {hhi1 : (Frame.set hi d1 v1 hd1 hhi).size < USize.size}
     {hs2 : Frame.SlotOk (Frame.set (Frame.set hi d1 v1 hd1 hhi) d2
-      (Frame.get (Frame.set hi d1 v1 hd1 hhi) a2 ha2' hhi1 +
-        Frame.get (Frame.set hi d1 v1 hd1 hhi) b2 hb2' hhi1) hd2 hhi1) s}
+      (Frame.get (Frame.set hi d1 v1 hd1 hhi) a2 ha2' hhi1 + Frame.get (Frame.set hi d1 v1 hd1 hhi)
+        b2 hb2' hhi1) hd2 hhi1) s}
     {hhi2 : (Frame.set (Frame.set hi d1 v1 hd1 hhi) d2
-      (Frame.get (Frame.set hi d1 v1 hd1 hhi) a2 ha2' hhi1 +
-        Frame.get (Frame.set hi d1 v1 hd1 hhi) b2 hb2' hhi1) hd2 hhi1).size < USize.size}
+      (Frame.get (Frame.set hi d1 v1 hd1 hhi) a2 ha2' hhi1 + Frame.get (Frame.set hi d1 v1 hd1 hhi)
+        b2 hb2' hhi1) hd2 hhi1).size < USize.size}
     (heq2 : s = d2) (hne1 : d1 ≠ a2) (heq1 : b2 = d1) (ha2 : Frame.SlotOk hi a2) :
     Frame.get (Frame.set (Frame.set hi d1 v1 hd1 hhi) d2
-      (Frame.get (Frame.set hi d1 v1 hd1 hhi) a2 ha2' hhi1 +
-        Frame.get (Frame.set hi d1 v1 hd1 hhi) b2 hb2' hhi1) hd2 hhi1) s hs2 hhi2 =
+      (Frame.get (Frame.set hi d1 v1 hd1 hhi) a2 ha2' hhi1 + Frame.get (Frame.set hi d1 v1 hd1 hhi)
+        b2 hb2' hhi1) hd2 hhi1) s hs2 hhi2 =
       Frame.get hi a2 ha2 hhi + v1 := by
-  subst heq2; subst heq1
+  subst heq2
+  subst heq1
   rw [Frame.get_set_same, Frame.get_set_other hi b2 a2 v1 hne1 hd1 ha2 hhi, Frame.get_set_same]
 
 /-! ## 4. All `K=32` Chain-Validated Specialized `@[always_inline]` Executors -/
@@ -967,660 +761,366 @@ local macro "cok" h:term : tactic =>
   `(tactic| (have h_ := $h; dsimp only [VM.InstrSafe, decodeBaseWord, Frame.SlotOk] at h_ ⊢;
              (try rw [Frame.set_size] at h_); (try rw [Frame.set_size] at h_); exact h_))
 
-local macro "cset2_lt" h:term : tactic =>
-  `(tactic| ((try dsimp only); exact chain_set_lt (hhi := $h)))
+local macro "def_sup2!" n:num k1:term:max k2:term:max ch:term:max body:term : command => do
+  let fn := Lean.mkIdent (.mkSimple s!"execSup{n.getNat}")
+  let w := Lean.mkIdent `w
+  let pcByte := Lean.mkIdent `pcByte
+  let hi := Lean.mkIdent `hi
+  let mem := Lean.mkIdent `mem
+  let hInv := Lean.mkIdent `hInv
+  let cont := Lean.mkIdent `cont
+  let hhi := Lean.mkIdent `hhi
+  let hmem := Lean.mkIdent `hmem
+  let hz := Lean.mkIdent `hz
+  let hf1 := Lean.mkIdent `hf1
+  let hf2 := Lean.mkIdent `hf2
+  let hs1 := Lean.mkIdent `hs1
+  let b' : Lean.TSyntax `term := ⟨← substChain body.raw false⟩
+  `(set_option linter.unusedVariables false in
+    @[expose, always_inline] public def $fn {α : Type} ($w : ByteArray) ($pcByte : USize)
+        ($hi $mem : ByteArray) ($hInv : Chain2Inv $w $pcByte $hi $mem $k1 $k2 $ch)
+        ($cont : USize → ByteArray → ByteArray → α) : α :=
+      have hp := ($hInv).props; have $hhi := hp.1; have $hmem := hp.2.1; have $hz := hp.2.2.1
+      have $hf1 := hp.2.2.2.1; have $hf2 := hp.2.2.2.2; have $hs1 := ($hInv).h1
+      $b')
 
-/-- `op=2`: `shlI64 + addM64 + ld8` (`triShlAddLd`, `skipDead = 1`: skips dead `d1`!). -/
-@[expose, always_inline] public def execSup2 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain3Inv w pcByte hi mem .shlI64 .addM64 .ld8 .triShlAddLd)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hmem := hp.2.1; have hz := hp.2.2.1
-  have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2.1; have hf3 := hp.2.2.2.2.2
-  have hs1 := hInv.h1
-  let v1 := Frame.get hi (ss2 w pcByte hf1 hz) hs1.2 hhi <<< (sb3 w pcByte hf1 hz).toUInt64
-  have hs2 := hInv.h2 (aux_shlI64 hs1)
-  have ha2Ok : Frame.SlotOk hi (ss2 w (pcByte + 8) hf2 hz) := by cok hs2.2.1
-  have hd2Ok : Frame.SlotOk hi (ss1 w (pcByte + 8) hf2 hz) := by cok hs2.1
-  let v2 := Frame.get hi (ss2 w (pcByte + 8) hf2 hz) ha2Ok hhi + v1
-  have hhi1 : (Frame.set hi (ss1 w pcByte hf1 hz) v1 hs1.1 hhi).size < USize.size := chain_set_lt
-  have hs3 := hInv.h3 hhi1 hmem (aux_shlI64 hs1) (aux2_addM64 hs2)
-  have haddr : v2.toUSize.toNat + 7 < mem.size := by
-    have hch := hInv.hch
-    simp only [checkSuperChainTripleBytes, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hch
-    refine chain_addr_eq ?_ (hs3.2.2 (by cset2_lt hhi1) hs3.2.1)
-    exact frame_get_set2_same_add (hd2 := aux_ok hs2.1) (chain_u8_toUInt16_eq hch.2.symm)
-      (chain_u8_toUInt16_ne hch.1.2) (chain_u8_toUInt16_eq hch.1.1.symm) ha2Ok
-  have hd3Ok : Frame.SlotOk hi (ss1 w (pcByte + 16) hf3 hz) := by cok hs3.1
-  let v3 := ld8 mem v2.toUSize haddr hmem
-  cont (pcByte + 24)
-    (cset2 hi hhi (ss1 w (pcByte + 8) hf2 hz) (ss1 w (pcByte + 16) hf3 hz) v2 v3 hd2Ok hd3Ok) mem
+local macro "def_sup3!" n:num k1:term:max k2:term:max k3:term:max ch:term:max body:term : command =>
+  do
+  let fn := Lean.mkIdent (.mkSimple s!"execSup{n.getNat}")
+  let w := Lean.mkIdent `w
+  let pcByte := Lean.mkIdent `pcByte
+  let hi := Lean.mkIdent `hi
+  let mem := Lean.mkIdent `mem
+  let hInv := Lean.mkIdent `hInv
+  let cont := Lean.mkIdent `cont
+  let hhi := Lean.mkIdent `hhi
+  let hmem := Lean.mkIdent `hmem
+  let hz := Lean.mkIdent `hz
+  let hf1 := Lean.mkIdent `hf1
+  let hf2 := Lean.mkIdent `hf2
+  let hf3 := Lean.mkIdent `hf3
+  let hs1 := Lean.mkIdent `hs1
+  let b' : Lean.TSyntax `term := ⟨← substChain body.raw false⟩
+  `(set_option linter.unusedVariables false in
+    @[expose, always_inline] public def $fn {α : Type} ($w : ByteArray) ($pcByte : USize)
+        ($hi $mem : ByteArray) ($hInv : Chain3Inv $w $pcByte $hi $mem $k1 $k2 $k3 $ch)
+        ($cont : USize → ByteArray → ByteArray → α) : α :=
+      have hp := ($hInv).props; have $hhi := hp.1; have $hmem := hp.2.1; have $hz := hp.2.2.1
+      have $hf1 := hp.2.2.2.1
+      have $hf2 := hp.2.2.2.2.1
+      have $hf3 := hp.2.2.2.2.2
+      have $hs1 := ($hInv).h1
+      $b')
 
-/-- `op=5`: `shlI64 + addM64` (`pairD1EqS3NeS2`). -/
-@[expose, always_inline] public def execSup5 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain2Inv w pcByte hi mem .shlI64 .addM64 .pairD1EqS3NeS2)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hz := hp.2.2.1; have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2
-  have hs1 := hInv.h1
-  let v1 := Frame.get hi (ss2 w pcByte hf1 hz) hs1.2 hhi <<< (sb3 w pcByte hf1 hz).toUInt64
-  have hs2 := hInv.h2 (aux_shlI64 hs1)
-  let v2 := Frame.get hi (ss2 w (pcByte + 8) hf2 hz) (by cok hs2.2.1) hhi + v1
-  cont (pcByte + 16)
-    (cset2 hi hhi (ss1 w pcByte hf1 hz) (ss1 w (pcByte + 8) hf2 hz)
-      v1 v2 hs1.1 (by cok hs2.1)) mem
+local macro "sup_p_ld!" n:num k1:term:max k2:term:max aux1:ident ldFn:ident v1:term:max : command =>
+  do
+  let hi := Lean.mkIdent `hi; let mem := Lean.mkIdent `mem; let pcByte := Lean.mkIdent `pcByte
+  let hInv := Lean.mkIdent `hInv; let cont := Lean.mkIdent `cont; let hhi := Lean.mkIdent `hhi
+  let hmem := Lean.mkIdent `hmem; let hs1 := Lean.mkIdent `hs1
+  `(def_sup2! $n $k1 $k2 .pairD1EqS2
+      (let v1 := $v1; have hs2 := ($hInv).h2 ($aux1 $hs1)
+       have haddr : _ := by
+         have hch := ($hInv).hch; simp only [checkSuperChainPairBytes, beq_iff_eq] at hch
+         have hhi1 : (Frame.set $hi w1_s1 v1 ($hs1).1 $hhi).size < USize.size := chain_set_lt
+         exact chain_addr_eq (frame_get_set_same' (chain_u8_toUInt16_eq hch.symm) (hs := hs2.2.1)
+           (hhi' := hhi1)) (hs2.2.2 hhi1 hs2.2.1)
+       let v2 := $ldFn $mem v1.toUSize haddr $hmem
+       $cont ($pcByte + 16) (cset2 $hi $hhi w1_s1 w2_s1 v1 v2 ($hs1).1 (by cok hs2.1)) $mem))
 
-/-- `op=7`: `shlI64 + addM64 + ld4` (`triShlAddLd`, 0 alias checks). -/
-@[expose, always_inline] public def execSup7 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain3Inv w pcByte hi mem .shlI64 .addM64 .ld4 .triShlAddLd)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hmem := hp.2.1; have hz := hp.2.2.1
-  have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2.1; have hf3 := hp.2.2.2.2.2
-  have hs1 := hInv.h1
-  let v1 := Frame.get hi (ss2 w pcByte hf1 hz) hs1.2 hhi <<< (sb3 w pcByte hf1 hz).toUInt64
-  have hs2 := hInv.h2 (aux_shlI64 hs1)
-  have ha2Ok : Frame.SlotOk hi (ss2 w (pcByte + 8) hf2 hz) := by cok hs2.2.1
-  have hd2Ok : Frame.SlotOk hi (ss1 w (pcByte + 8) hf2 hz) := by cok hs2.1
-  let v2 := Frame.get hi (ss2 w (pcByte + 8) hf2 hz) ha2Ok hhi + v1
-  have hhi1 : (Frame.set hi (ss1 w pcByte hf1 hz) v1 hs1.1 hhi).size < USize.size := chain_set_lt
-  have hs3 := hInv.h3 hhi1 hmem (aux_shlI64 hs1) (aux2_addM64 hs2)
-  have haddr : v2.toUSize.toNat + 3 < mem.size := by
-    have hch := hInv.hch
-    simp only [checkSuperChainTripleBytes, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hch
-    refine chain_addr_eq ?_ (hs3.2.2 (by cset2_lt hhi1) hs3.2.1)
-    exact frame_get_set2_same_add (hd2 := aux_ok hs2.1) (chain_u8_toUInt16_eq hch.2.symm)
-      (chain_u8_toUInt16_ne hch.1.2) (chain_u8_toUInt16_eq hch.1.1.symm) ha2Ok
-  have hd3Ok : Frame.SlotOk hi (ss1 w (pcByte + 16) hf3 hz) := by cok hs3.1
-  let v3 := ld4 mem v2.toUSize haddr hmem
-  cont (pcByte + 24)
-    (cset3 hi hhi (ss1 w pcByte hf1 hz) (ss1 w (pcByte + 8) hf2 hz) (ss1 w (pcByte + 16) hf3 hz)
-      v1 v2 v3 hs1.1 hd2Ok hd3Ok) mem
+local macro "sup_p_st4!" n:num k1:term:max aux1:ident v1:term:max dstOk:term:max : command => do
+  let hi := Lean.mkIdent `hi; let mem := Lean.mkIdent `mem; let pcByte := Lean.mkIdent `pcByte
+  let hInv := Lean.mkIdent `hInv; let cont := Lean.mkIdent `cont; let hhi := Lean.mkIdent `hhi
+  let hmem := Lean.mkIdent `hmem; let hs1 := Lean.mkIdent `hs1
+  `(def_sup2! $n $k1 .st4 .pairD1EqS1NeS2
+      (let v1 := $v1; have hs2 := ($hInv).h2 ($aux1 $hs1)
+       have ha2Ok : Frame.SlotOk $hi w2_s2 := by cok hs2.2.1
+       let addr := Frame.get $hi w2_s2 ha2Ok $hhi
+       have haddr : addr.toUSize.toNat + 3 < ($mem).size := by
+         have hch := ($hInv).hch
+         simp only [checkSuperChainPairBytes, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hch
+         have hhi1 : (Frame.set $hi w1_s1 v1 $dstOk $hhi).size < USize.size := chain_set_lt
+         exact chain_addr_eq (frame_get_set_other' (chain_u8_toUInt16_ne hch.2) ha2Ok (hs' :=
+           hs2.2.1) (hhi' := hhi1)) (hs2.2.2 hhi1 hs2.2.1)
+       $cont ($pcByte + 16) (Frame.set $hi w1_s1 v1 $dstOk $hhi)
+         (st4 $mem addr.toUSize v1 haddr $hmem)))
 
-/-- `op=8`: `addI32 + jmp` (`none`). -/
-@[expose, always_inline] public def execSup8 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain2Inv w pcByte hi mem .addI32 .jmp .none)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hz := hp.2.2.1; have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2
-  have hs1 := hInv.h1
-  let v1 := (Frame.get hi (ss2 w pcByte hf1 hz) hs1.2 hhi + (simm w pcByte hf1 hz).toUInt64) &&&
-    0xffffffff
-  cont (simm w (pcByte + 8) hf2 hz).toUSize (Frame.set hi (ss1 w pcByte hf1 hz) v1 hs1.1 hhi) mem
+def_sup3! 2 .shlI64 .addM64 .ld8 .triShlAddLd
+  (let v1 := Frame.get hi w1_s2 hs1.2 hhi <<< w1_b3.toUInt64
+   have hs2 := hInv.h2 (aux_shlI64 hs1); have ha2Ok : Frame.SlotOk hi w2_s2 := by cok hs2.2.1
+   have hd2Ok : Frame.SlotOk hi w2_s1 := by cok hs2.1
+   let v2 := Frame.get hi w2_s2 ha2Ok hhi + v1
+   have hhi1 : (Frame.set hi w1_s1 v1 hs1.1 hhi).size < USize.size := chain_set_lt
+   have hs3 := hInv.h3 hhi1 hmem (aux_shlI64 hs1) (aux_step2 (aux_addM64 hs2))
+   have haddr : v2.toUSize.toNat + 7 < mem.size := by
+     have hch := hInv.hch
+     simp only [checkSuperChainTripleBytes, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hch
+     exact chain_addr_eq (frame_get_set2_same_add (hd2 := aux_ok hs2.1) (chain_u8_toUInt16_eq
+       hch.2.symm)
+       (chain_u8_toUInt16_ne hch.1.2) (chain_u8_toUInt16_eq hch.1.1.symm) ha2Ok)
+         (hs3.2.2 (chain_set_lt (hhi := hhi1)) hs3.2.1)
+   let v3 := ld8 mem v2.toUSize haddr hmem
+   cont (pcByte + 24) (cset2 hi hhi w2_s1 w3_s1 v2 v3 hd2Ok (by cok hs3.1)) mem)
 
-/-- `op=14`: `shlI64 + or + st8` (`triShlOrSt8`, `skipDead = 3`: 0 `Frame.set`!). -/
-@[expose, always_inline] public def execSup14 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain3Inv w pcByte hi mem .shlI64 .or .st8 .triShlOrSt8)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hmem := hp.2.1; have hz := hp.2.2.1
-  have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2.1; have hf3 := hp.2.2.2.2.2
-  have hs1 := hInv.h1
-  let v1 := Frame.get hi (ss2 w pcByte hf1 hz) hs1.2 hhi <<< (sb3 w pcByte hf1 hz).toUInt64
-  have hs2 := hInv.h2 (aux_shlI64 hs1)
-  let v2 := Frame.get hi (ss2 w (pcByte + 8) hf2 hz) (by cok hs2.2.1) hhi ||| v1
-  have hhi1 : (Frame.set hi (ss1 w pcByte hf1 hz) v1 hs1.1 hhi).size < USize.size := chain_set_lt
-  have hs3 := hInv.h3 hhi1 hmem (aux_shlI64 hs1) (aux2_or hs2)
-  have ha3Ok : Frame.SlotOk hi (ss2 w (pcByte + 16) hf3 hz) := by cok hs3.2.1
-  let addr := Frame.get hi (ss2 w (pcByte + 16) hf3 hz) ha3Ok hhi
-  have haddr : addr.toUSize.toNat + 7 < mem.size := by
-    have hch := hInv.hch
-    simp only [checkSuperChainTripleBytes, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hch
-    refine chain_addr_eq ?_ (hs3.2.2 (by cset2_lt hhi1) hs3.2.1)
-    exact frame_get_set2_other_other (hd1 := aux_ok hs1.1) (hd2 := aux_ok hs2.1) (hhi1 := hhi1)
-      (chain_u8_toUInt16_ne hch.1.2) (chain_u8_toUInt16_ne hch.2) ha3Ok
-  cont (pcByte + 24) hi (st8 mem addr.toUSize v2 haddr hmem)
+def_sup2! 5 .shlI64 .addM64 .pairD1EqS3NeS2
+  (let v1 := Frame.get hi w1_s2 hs1.2 hhi <<< w1_b3.toUInt64; have hs2 := hInv.h2 (aux_shlI64 hs1)
+   let v2 := Frame.get hi w2_s2 (by cok hs2.2.1) hhi + v1
+   cont (pcByte + 16) (cset2 hi hhi w1_s1 w2_s1 v1 v2 hs1.1 (by cok hs2.1)) mem)
 
-/-- `op=15`: `addI64 + jult` (`pairD1NeS1NeS2`). -/
-@[expose, always_inline] public def execSup15 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain2Inv w pcByte hi mem .addI64 .jult .pairD1NeS1NeS2)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hz := hp.2.2.1; have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2
-  have hs1 := hInv.h1
-  let v1 := Frame.get hi (ss2 w pcByte hf1 hz) hs1.2 hhi + (simm w pcByte hf1 hz).toUInt64
-  have hs2 := hInv.h2 (aux_addI64 hs1)
-  let pc' : USize :=
-    if Frame.get hi (ss1 w (pcByte + 8) hf2 hz) (by cok hs2.1) hhi <
-       Frame.get hi (ss2 w (pcByte + 8) hf2 hz) (by cok hs2.2) hhi
-    then (simm w (pcByte + 8) hf2 hz).toUSize else pcByte + 16
-  cont pc' (Frame.set hi (ss1 w pcByte hf1 hz) v1 hs1.1 hhi) mem
+def_sup3! 7 .shlI64 .addM64 .ld4 .triShlAddLd
+  (let v1 := Frame.get hi w1_s2 hs1.2 hhi <<< w1_b3.toUInt64
+   have hs2 := hInv.h2 (aux_shlI64 hs1); have ha2Ok : Frame.SlotOk hi w2_s2 := by cok hs2.2.1
+   have hd2Ok : Frame.SlotOk hi w2_s1 := by cok hs2.1
+   let v2 := Frame.get hi w2_s2 ha2Ok hhi + v1
+   have hhi1 : (Frame.set hi w1_s1 v1 hs1.1 hhi).size < USize.size := chain_set_lt
+   have hs3 := hInv.h3 hhi1 hmem (aux_shlI64 hs1) (aux_step2 (aux_addM64 hs2))
+   have haddr : v2.toUSize.toNat + 3 < mem.size := by
+     have hch := hInv.hch
+     simp only [checkSuperChainTripleBytes, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hch
+     exact chain_addr_eq (frame_get_set2_same_add (hd2 := aux_ok hs2.1) (chain_u8_toUInt16_eq
+       hch.2.symm)
+       (chain_u8_toUInt16_ne hch.1.2) (chain_u8_toUInt16_eq hch.1.1.symm) ha2Ok)
+         (hs3.2.2 (chain_set_lt (hhi := hhi1)) hs3.2.1)
+   let v3 := ld4 mem v2.toUSize haddr hmem
+   cont (pcByte + 24) (cset3 hi hhi w1_s1 w2_s1 w3_s1 v1 v2 v3 hs1.1 hd2Ok (by cok hs3.1)) mem)
 
-/-- `op=19`: `addI64 + jmp` (`none`). -/
-@[expose, always_inline] public def execSup19 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain2Inv w pcByte hi mem .addI64 .jmp .none)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hz := hp.2.2.1; have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2
-  have hs1 := hInv.h1
-  let v1 := Frame.get hi (ss2 w pcByte hf1 hz) hs1.2 hhi + (simm w pcByte hf1 hz).toUInt64
-  cont (simm w (pcByte + 8) hf2 hz).toUSize (Frame.set hi (ss1 w pcByte hf1 hz) v1 hs1.1 hhi) mem
+def_sup2! 8  .addI32 .jmp .none (let v1 := (Frame.get hi w1_s2 hs1.2 hhi + w1_imm.toUInt64) &&&
+  0xffffffff; cont w2_imm.toUSize (Frame.set hi w1_s1 v1 hs1.1 hhi) mem)
 
-/-- `op=20`: `addI64 + ld4` (`pairD1EqS2`). -/
-@[expose, always_inline] public def execSup20 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain2Inv w pcByte hi mem .addI64 .ld4 .pairD1EqS2)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hmem := hp.2.1; have hz := hp.2.2.1
-  have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2
-  have hs1 := hInv.h1
-  let v1 := Frame.get hi (ss2 w pcByte hf1 hz) hs1.2 hhi + (simm w pcByte hf1 hz).toUInt64
-  have hs2 := hInv.h2 (aux_addI64 hs1)
-  have haddr : v1.toUSize.toNat + 3 < mem.size := by
-    have hch := hInv.hch
-    simp only [checkSuperChainPairBytes, beq_iff_eq] at hch
-    have hhi1 : (Frame.set hi (ss1 w pcByte hf1 hz) v1 hs1.1 hhi).size < USize.size := chain_set_lt
-    exact chain_addr_eq
-      (frame_get_set_same' (chain_u8_toUInt16_eq hch.symm) (hs := hs2.2.1) (hhi' := hhi1))
-      (hs2.2.2 hhi1 hs2.2.1)
-  let v2 := ld4 mem v1.toUSize haddr hmem
-  cont (pcByte + 16)
-    (cset2 hi hhi (ss1 w pcByte hf1 hz) (ss1 w (pcByte + 8) hf2 hz)
-      v1 v2 hs1.1 (by cok hs2.1)) mem
+def_sup3! 14 .shlI64 .or .st8 .triShlOrSt8
+  (let v1 := Frame.get hi w1_s2 hs1.2 hhi <<< w1_b3.toUInt64; have hs2 := hInv.h2 (aux_shlI64 hs1)
+   let v2 := Frame.get hi w2_s2 (by cok hs2.2.1) hhi ||| v1
+   have hhi1 : (Frame.set hi w1_s1 v1 hs1.1 hhi).size < USize.size := chain_set_lt
+   have hs3 := hInv.h3 hhi1 hmem (aux_shlI64 hs1) (aux_step2 (aux_or hs2))
+   have ha3Ok : Frame.SlotOk hi w3_s2 := by cok hs3.2.1
+   let addr := Frame.get hi w3_s2 ha3Ok hhi
+   have haddr : addr.toUSize.toNat + 7 < mem.size := by
+     have hch := hInv.hch
+     simp only [checkSuperChainTripleBytes, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hch
+     exact chain_addr_eq (frame_get_set2_other_other (hd1 := aux_ok hs1.1) (hd2 := aux_ok hs2.1)
+       (hhi1 := hhi1)
+       (chain_u8_toUInt16_ne hch.1.2) (chain_u8_toUInt16_ne hch.2) ha3Ok)
+         (hs3.2.2 (chain_set_lt (hhi := hhi1)) hs3.2.1)
+   cont (pcByte + 24) hi (st8 mem addr.toUSize v2 haddr hmem))
 
-/-- `op=23`: `cmpIult32 + jnz` (`pairD1EqS1`, `skipDead = 1`: 0 `Frame.set`, 0 COW!). -/
-@[expose, always_inline] public def execSup23 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain2Inv w pcByte hi mem .cmpIult32 .jnz .pairD1EqS1)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hz := hp.2.2.1; have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2
-  have hs1 := hInv.h1
-  if Frame.get hi (ss2 w pcByte hf1 hz) hs1.2 hhi < (simm w pcByte hf1 hz).toUInt64 then
-    cont (simm w (pcByte + 8) hf2 hz).toUSize hi mem
-  else
-    cont (pcByte + 16) hi mem
+def_sup2! 15 .addI64 .jult .pairD1NeS1NeS2
+  (let v1 := Frame.get hi w1_s2 hs1.2 hhi + w1_imm.toUInt64; have hs2 := hInv.h2 (aux_addI64 hs1)
+   let pc' : USize := if Frame.get hi w2_s1 (by cok hs2.1) hhi < Frame.get hi w2_s2 (by cok hs2.2)
+     hhi then w2_imm.toUSize else pcByte + 16
+   cont pc' (Frame.set hi w1_s1 v1 hs1.1 hhi) mem)
 
-/-- `op=24`: `movI32 + st4` (`pairD1EqS1NeS2`). -/
-@[expose, always_inline] public def execSup24 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain2Inv w pcByte hi mem .movI32 .st4 .pairD1EqS1NeS2)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hmem := hp.2.1; have hz := hp.2.2.1
-  have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2
-  have hs1 := hInv.h1
-  let v1 := (simm w pcByte hf1 hz).toUInt64
-  have hs2 := hInv.h2 (aux_movI32 hs1)
-  have ha2Ok : Frame.SlotOk hi (ss2 w (pcByte + 8) hf2 hz) := by cok hs2.2.1
-  let addr := Frame.get hi (ss2 w (pcByte + 8) hf2 hz) ha2Ok hhi
-  have haddr : addr.toUSize.toNat + 3 < mem.size := by
-    have hch := hInv.hch
-    simp only [checkSuperChainPairBytes, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hch
-    have hhi1 : (Frame.set hi (ss1 w pcByte hf1 hz) v1 hs1 hhi).size < USize.size := chain_set_lt
-    exact chain_addr_eq
-      (frame_get_set_other' (chain_u8_toUInt16_ne hch.2) ha2Ok (hs' := hs2.2.1) (hhi' := hhi1))
-      (hs2.2.2 hhi1 hs2.2.1)
-  cont (pcByte + 16) (Frame.set hi (ss1 w pcByte hf1 hz) v1 hs1 hhi)
-    (st4 mem addr.toUSize v1 haddr hmem)
+def_sup2! 19 .addI64 .jmp .none (let v1 := Frame.get hi w1_s2 hs1.2 hhi + w1_imm.toUInt64; cont
+  w2_imm.toUSize (Frame.set hi w1_s1 v1 hs1.1 hhi) mem)
+sup_p_ld! 20 .addI64 .ld4 aux_addI64 ld4 (Frame.get hi w1_s2 hs1.2 hhi + w1_imm.toUInt64)
+def_sup2! 23 .cmpIult32 .jnz .pairD1EqS1
+  (if Frame.get hi w1_s2 hs1.2 hhi < w1_imm.toUInt64 then cont w2_imm.toUSize hi mem else cont
+    (pcByte + 16) hi mem)
+sup_p_st4! 24 .movI32 aux_movI32 w1_imm.toUInt64 hs1
+sup_p_ld! 30 .addM64 .ld4 aux_addM64 ld4
+  (Frame.get hi w1_s2 hs1.2.1 hhi + Frame.get hi w1_s3 hs1.2.2 hhi)
 
-/-- `op=30`: `addM64 + ld4` (`pairD1EqS2`). -/
-@[expose, always_inline] public def execSup30 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain2Inv w pcByte hi mem .addM64 .ld4 .pairD1EqS2)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hmem := hp.2.1; have hz := hp.2.2.1
-  have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2
-  have hs1 := hInv.h1
-  let v1 := Frame.get hi (ss2 w pcByte hf1 hz) hs1.2.1 hhi +
-    Frame.get hi (ss3 w pcByte hf1 hz) hs1.2.2 hhi
-  have hs2 := hInv.h2 (aux_addM64 hs1)
-  have haddr : v1.toUSize.toNat + 3 < mem.size := by
-    have hch := hInv.hch
-    simp only [checkSuperChainPairBytes, beq_iff_eq] at hch
-    have hhi1 : (Frame.set hi (ss1 w pcByte hf1 hz) v1 hs1.1 hhi).size < USize.size := chain_set_lt
-    exact chain_addr_eq
-      (frame_get_set_same' (chain_u8_toUInt16_eq hch.symm) (hs := hs2.2.1) (hhi' := hhi1))
-      (hs2.2.2 hhi1 hs2.2.1)
-  let v2 := ld4 mem v1.toUSize haddr hmem
-  cont (pcByte + 16)
-    (cset2 hi hhi (ss1 w pcByte hf1 hz) (ss1 w (pcByte + 8) hf2 hz)
-      v1 v2 hs1.1 (by cok hs2.1)) mem
+def_sup3! 33 .addI32 .shlI64 .addM64 .triAddI32ShlAdd
+  (let v1 := (Frame.get hi w1_s2 hs1.2 hhi + w1_imm.toUInt64) &&& 0xffffffff; let v2 := v1 <<<
+    w2_b3.toUInt64
+   have hs2 := hInv.h2 (aux_addI32 hs1)
+   have hhi1 : (Frame.set hi w1_s1 v1 hs1.1 hhi).size < USize.size := chain_set_lt
+   have hs3 := hInv.h3 hhi1 hmem (aux_addI32 hs1) (aux_step2 (aux_shlI64 hs2))
+   let v3 := Frame.get hi w3_s2 (by cok hs3.2.1) hhi + v2
+   cont (pcByte + 24) (Frame.set hi w3_s1 v3 (by cok hs3.1) hhi) mem)
 
-/-- `op=33`: `addI32 + shlI64 + addM64` (`triAddI32ShlAdd`, `skipDead = 3`: 1 `Frame.set`!). -/
-@[expose, always_inline] public def execSup33 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain3Inv w pcByte hi mem .addI32 .shlI64 .addM64 .triAddI32ShlAdd)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hmem := hp.2.1; have hz := hp.2.2.1
-  have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2.1; have hf3 := hp.2.2.2.2.2
-  have hs1 := hInv.h1
-  let v1 := (Frame.get hi (ss2 w pcByte hf1 hz) hs1.2 hhi + (simm w pcByte hf1 hz).toUInt64) &&&
-    0xffffffff
-  let v2 := v1 <<< (sb3 w (pcByte + 8) hf2 hz).toUInt64
-  have hs2 := hInv.h2 (aux_addI32 hs1)
-  have hhi1 : (Frame.set hi (ss1 w pcByte hf1 hz) v1 hs1.1 hhi).size < USize.size := chain_set_lt
-  have hs3 := hInv.h3 hhi1 hmem (aux_addI32 hs1) (aux2_shlI64 hs2)
-  let v3 := Frame.get hi (ss2 w (pcByte + 16) hf3 hz) (by cok hs3.2.1) hhi + v2
-  cont (pcByte + 24)
-    (Frame.set hi (ss1 w (pcByte + 16) hf3 hz) v3 (by cok hs3.1) hhi) mem
+def_sup2! 36 .mov .jmp .none (let v1 := Frame.get hi w1_s2 hs1.2 hhi; cont w2_imm.toUSize (Frame.set
+  hi w1_s1 v1 hs1.1 hhi) mem)
 
-/-- `op=36`: `mov + jmp` (`none`). -/
-@[expose, always_inline] public def execSup36 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain2Inv w pcByte hi mem .mov .jmp .none)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hz := hp.2.2.1; have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2
-  have hs1 := hInv.h1
-  let v1 := Frame.get hi (ss2 w pcByte hf1 hz) hs1.2 hhi
-  cont (simm w (pcByte + 8) hf2 hz).toUSize (Frame.set hi (ss1 w pcByte hf1 hz) v1 hs1.1 hhi) mem
+def_sup3! 38 .addM64 .ld8 .st8 .triAddLdSt8
+  (let v1 := Frame.get hi w1_s2 hs1.2.1 hhi + Frame.get hi w1_s3 hs1.2.2 hhi
+   have hs2 := hInv.h2 (aux_addM64 hs1)
+   have hhi1 : (Frame.set hi w1_s1 v1 hs1.1 hhi).size < USize.size := chain_set_lt
+   have hch := hInv.hch
+   have haddr2 : v1.toUSize.toNat + 7 < mem.size := by
+     simp only [checkSuperChainTripleBytes, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hch
+     exact chain_addr_eq (frame_get_set_same' (chain_u8_toUInt16_eq hch.1.1.1.symm) (hs := hs2.2.1)
+       (hhi' := hhi1)) (hs2.2.2 hhi1 hs2.2.1)
+   let v2 := ld8 mem v1.toUSize haddr2 hmem
+   have hs3 := hInv.h3 hhi1 hmem (aux_addM64 hs1) (aux_step2 (aux_ld8 hs2))
+   have ha3Ok : Frame.SlotOk hi w3_s2 := by cok hs3.2.1
+   let addr3 := Frame.get hi w3_s2 ha3Ok hhi
+   have haddr3 : addr3.toUSize.toNat + 7 < mem.size := by
+     simp only [checkSuperChainTripleBytes, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hch
+     exact chain_addr_eq (frame_get_set2_other_other (hd1 := aux_ok hs1.1) (hd2 := aux_ok hs2.1)
+       (hhi1 := hhi1)
+       (chain_u8_toUInt16_ne hch.1.2) (chain_u8_toUInt16_ne hch.2) ha3Ok)
+         (hs3.2.2 (chain_set_lt (hhi := hhi1)) hs3.2.1)
+   cont (pcByte + 24) hi (st8 mem addr3.toUSize v2 haddr3 hmem))
 
-/-- `op=38`: `addM64 + ld8 + st8` (`triAddLdSt8`, `skipDead = 3`: 0 `Frame.set`!). -/
-@[expose, always_inline] public def execSup38 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain3Inv w pcByte hi mem .addM64 .ld8 .st8 .triAddLdSt8)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hmem := hp.2.1; have hz := hp.2.2.1
-  have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2.1; have hf3 := hp.2.2.2.2.2
-  have hs1 := hInv.h1
-  let v1 := Frame.get hi (ss2 w pcByte hf1 hz) hs1.2.1 hhi +
-    Frame.get hi (ss3 w pcByte hf1 hz) hs1.2.2 hhi
-  have hs2 := hInv.h2 (aux_addM64 hs1)
-  have hhi1 : (Frame.set hi (ss1 w pcByte hf1 hz) v1 hs1.1 hhi).size < USize.size := chain_set_lt
-  have hch := hInv.hch
-  have haddr2 : v1.toUSize.toNat + 7 < mem.size := by
-    simp only [checkSuperChainTripleBytes, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hch
-    exact chain_addr_eq
-      (frame_get_set_same' (chain_u8_toUInt16_eq hch.1.1.1.symm) (hs := hs2.2.1) (hhi' := hhi1))
-      (hs2.2.2 hhi1 hs2.2.1)
-  let v2 := ld8 mem v1.toUSize haddr2 hmem
-  have hs3 := hInv.h3 hhi1 hmem (aux_addM64 hs1) (aux2_ld8 hs2)
-  have ha3Ok : Frame.SlotOk hi (ss2 w (pcByte + 16) hf3 hz) := by cok hs3.2.1
-  let addr3 := Frame.get hi (ss2 w (pcByte + 16) hf3 hz) ha3Ok hhi
-  have haddr3 : addr3.toUSize.toNat + 7 < mem.size := by
-    simp only [checkSuperChainTripleBytes, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hch
-    refine chain_addr_eq ?_ (hs3.2.2 (by cset2_lt hhi1) hs3.2.1)
-    exact frame_get_set2_other_other (hd1 := aux_ok hs1.1) (hd2 := aux_ok hs2.1) (hhi1 := hhi1)
-      (chain_u8_toUInt16_ne hch.1.2) (chain_u8_toUInt16_ne hch.2) ha3Ok
-  cont (pcByte + 24) hi (st8 mem addr3.toUSize v2 haddr3 hmem)
+def_sup3! 40 .addM64 .movI32 .st1 .triAddMovSt1
+  (let v1 := Frame.get hi w1_s2 hs1.2.1 hhi + Frame.get hi w1_s3 hs1.2.2 hhi
+   have hs2 := hInv.h2 (aux_addM64 hs1); let v2 := w2_imm.toUInt64
+   have hhi1 : (Frame.set hi w1_s1 v1 hs1.1 hhi).size < USize.size := chain_set_lt
+   have hs3 := hInv.h3 hhi1 hmem (aux_addM64 hs1) (aux_step2 (aux_movI32 hs2))
+   have haddr : v1.toUSize.toNat < mem.size := by
+     have hch := hInv.hch
+     simp only [checkSuperChainTripleBytes, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hch
+     have hne : w2_b1.toUInt16 ≠ (sb2 w (pcByte + 16) hf3 hz).toUInt16 := by
+       rw [← chain_u8_toUInt16_eq hch.2]; exact Ne.symm (chain_u8_toUInt16_ne hch.1.1)
+     exact chain_addr1_eq (frame_get_set2_other_same (hd1 := aux_ok hs1.1) (hd2 := aux_ok hs2)
+       (hhi1 := hhi1)
+       hne (chain_u8_toUInt16_eq hch.2.symm)) (hs3.2.2 (chain_set_lt (hhi := hhi1)) hs3.2.1)
+   cont (pcByte + 24) (Frame.set hi w2_s1 v2 (by cok hs2) hhi) (st1 mem v1.toUSize v2 haddr))
 
-/-- `op=40`: `addM64 + movI32 + st1` (`triAddMovSt1`, `skipDead = 1`: skips dead `d1`!). -/
-@[expose, always_inline] public def execSup40 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain3Inv w pcByte hi mem .addM64 .movI32 .st1 .triAddMovSt1)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hmem := hp.2.1; have hz := hp.2.2.1
-  have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2.1; have hf3 := hp.2.2.2.2.2
-  have hs1 := hInv.h1
-  let v1 := Frame.get hi (ss2 w pcByte hf1 hz) hs1.2.1 hhi +
-    Frame.get hi (ss3 w pcByte hf1 hz) hs1.2.2 hhi
-  have hs2 := hInv.h2 (aux_addM64 hs1)
-  let v2 := (simm w (pcByte + 8) hf2 hz).toUInt64
-  have hhi1 : (Frame.set hi (ss1 w pcByte hf1 hz) v1 hs1.1 hhi).size < USize.size := chain_set_lt
-  have hs3 := hInv.h3 hhi1 hmem (aux_addM64 hs1) (aux2_movI32 hs2)
-  have ha3Ok : Frame.SlotOk hi (ss2 w (pcByte + 16) hf3 hz) := by cok hs3.2.1
-  have haddr : v1.toUSize.toNat < mem.size := by
-    have hch := hInv.hch
-    simp only [checkSuperChainTripleBytes, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hch
-    have hne : (sb1 w (pcByte + 8) hf2 hz).toUInt16 ≠ (sb2 w (pcByte + 16) hf3 hz).toUInt16 := by
-      rw [← chain_u8_toUInt16_eq hch.2]; exact Ne.symm (chain_u8_toUInt16_ne hch.1.1)
-    refine chain_addr1_eq ?_ (hs3.2.2 (by cset2_lt hhi1) hs3.2.1)
-    exact frame_get_set2_other_same (hd1 := aux_ok hs1.1) (hd2 := aux_ok hs2) (hhi1 := hhi1)
-      hne (chain_u8_toUInt16_eq hch.2.symm)
-  cont (pcByte + 24) (Frame.set hi (ss1 w (pcByte + 8) hf2 hz) v2 (by cok hs2) hhi)
-    (st1 mem v1.toUSize v2 haddr)
+def_sup2! 43 .movI32 .movI32 .none
+  (have hs2 := hInv.h2 (aux_movI32 hs1)
+   cont (pcByte + 16) (cset2 hi hhi w1_s1 w2_s1 w1_imm.toUInt64 w2_imm.toUInt64 hs1 (by cok hs2))
+     mem)
 
-/-- `op=43`: `movI32 + movI32` (`none`). -/
-@[expose, always_inline] public def execSup43 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain2Inv w pcByte hi mem .movI32 .movI32 .none)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hz := hp.2.2.1; have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2
-  have hs1 := hInv.h1
-  have hs2 := hInv.h2 (aux_movI32 hs1)
-  cont (pcByte + 16)
-    (cset2 hi hhi (ss1 w pcByte hf1 hz) (ss1 w (pcByte + 8) hf2 hz)
-      (simm w pcByte hf1 hz).toUInt64 (simm w (pcByte + 8) hf2 hz).toUInt64
-      hs1 (by cok hs2)) mem
+def_sup3! 49 .st8 .addI64 .jmp .none
+  (let vv := Frame.get hi w1_s1 hs1.1 hhi; let addr := Frame.get hi w1_s2 hs1.2.1 hhi
+   let mem' := st8 mem addr.toUSize vv (hs1.2.2 hhi hs1.2.1) hmem
+   have hs2 := hInv.h2 (aux_st8 hs1); let v2 := Frame.get hi w2_s2 hs2.2 hhi + w2_imm.toUInt64
+   cont w3_imm.toUSize (Frame.set hi w2_s1 v2 hs2.1 hhi) mem')
 
-/-- `op=49`: `st8 + addI64 + jmp` (`none`). -/
-@[expose, always_inline] public def execSup49 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain3Inv w pcByte hi mem .st8 .addI64 .jmp .none)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hmem := hp.2.1; have hz := hp.2.2.1
-  have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2.1; have hf3 := hp.2.2.2.2.2
-  have hs1 := hInv.h1
-  let vv := Frame.get hi (ss1 w pcByte hf1 hz) hs1.1 hhi
-  let addr := Frame.get hi (ss2 w pcByte hf1 hz) hs1.2.1 hhi
-  let mem' := st8 mem addr.toUSize vv (hs1.2.2 hhi hs1.2.1) hmem
-  have hs2 := hInv.h2 (aux_st8 hs1)
-  let v2 := Frame.get hi (ss2 w (pcByte + 8) hf2 hz) hs2.2 hhi +
-    (simm w (pcByte + 8) hf2 hz).toUInt64
-  cont (simm w (pcByte + 16) hf3 hz).toUSize
-    (Frame.set hi (ss1 w (pcByte + 8) hf2 hz) v2 hs2.1 hhi) mem'
+def_sup2! 52 .addI64 .ld8 .pairAny
+  (let d1 := w1_s1; let v1 := Frame.get hi w1_s2 hs1.2 hhi + w1_imm.toUInt64
+   have hs2 := hInv.h2 (aux_addI64 hs1)
+   let a2 := w2_s2; have ha2Ok : Frame.SlotOk hi a2 := by cok hs2.2.1
+   let addr := if a2 == d1 then v1 else Frame.get hi a2 ha2Ok hhi
+   have haddr : addr.toUSize.toNat + 7 < mem.size := by
+     have hhi1 : (Frame.set hi d1 v1 hs1.1 hhi).size < USize.size := chain_set_lt; dsimp only [addr]
+     by_cases heq : a2 = d1
+     · simp only [heq, beq_self_eq_true, ↓reduceIte]
+       exact chain_addr_eq (frame_get_set_same' heq (hs := hs2.2.1) (hhi' := hhi1))
+         (hs2.2.2 hhi1 hs2.2.1)
+     · simp only [beq_false_of_ne heq, Bool.false_eq_true, ↓reduceIte]
+       exact chain_addr_eq (frame_get_set_other' (Ne.symm heq) ha2Ok (hs' := hs2.2.1) (hhi' :=
+         hhi1)) (hs2.2.2 hhi1 hs2.2.1)
+   let v2 := ld8 mem addr.toUSize haddr hmem
+   cont (pcByte + 16) (cset2 hi hhi d1 w2_s1 v1 v2 hs1.1 (by cok hs2.1)) mem)
 
-/-- `op=52`: `addI64 + ld8` (`pairAny`: direct 1-cmp scalar check, 0 `BaseWrite`). -/
-@[expose, always_inline] public def execSup52 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain2Inv w pcByte hi mem .addI64 .ld8 .pairAny)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hmem := hp.2.1; have hz := hp.2.2.1
-  have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2
-  have hs1 := hInv.h1
-  let d1 := ss1 w pcByte hf1 hz
-  let v1 := Frame.get hi (ss2 w pcByte hf1 hz) hs1.2 hhi + (simm w pcByte hf1 hz).toUInt64
-  have hs2 := hInv.h2 (aux_addI64 hs1)
-  let a2 := ss2 w (pcByte + 8) hf2 hz
-  have ha2Ok : Frame.SlotOk hi a2 := by cok hs2.2.1
-  let addr := if a2 == d1 then v1 else Frame.get hi a2 ha2Ok hhi
-  have haddr : addr.toUSize.toNat + 7 < mem.size := by
-    have hhi1 : (Frame.set hi d1 v1 hs1.1 hhi).size < USize.size := chain_set_lt
-    dsimp only [addr]
-    by_cases heq : a2 = d1
-    · simp only [heq, beq_self_eq_true, ↓reduceIte]
-      exact chain_addr_eq (frame_get_set_same' heq (hs := hs2.2.1) (hhi' := hhi1))
-        (hs2.2.2 hhi1 hs2.2.1)
-    · have hb : (a2 == d1) = false := beq_false_of_ne heq
-      simp only [hb, Bool.false_eq_true, ↓reduceIte]
-      exact chain_addr_eq
-        (frame_get_set_other' (Ne.symm heq) ha2Ok (hs' := hs2.2.1) (hhi' := hhi1))
-        (hs2.2.2 hhi1 hs2.2.1)
-  let v2 := ld8 mem addr.toUSize haddr hmem
-  cont (pcByte + 16)
-    (cset2 hi hhi d1 (ss1 w (pcByte + 8) hf2 hz) v1 v2 hs1.1 (by cok hs2.1)) mem
+def_sup2! 53 .lshrI .juge .pairD1EqS1NeS2
+  (let v1 := Frame.get hi w1_s2 hs1.2 hhi >>> w1_b3.toUInt64; have hs2 := hInv.h2 (aux_lshrI hs1)
+   let pc' : USize := if Frame.get hi w2_s2 (by cok hs2.2) hhi ≤ v1 then w2_imm.toUSize else pcByte
+     + 16
+   cont pc' (Frame.set hi w1_s1 v1 hs1.1 hhi) mem)
 
-/-- `op=53`: `lshrI + juge` (`pairD1EqS1NeS2`). -/
-@[expose, always_inline] public def execSup53 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain2Inv w pcByte hi mem .lshrI .juge .pairD1EqS1NeS2)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hz := hp.2.2.1; have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2
-  have hs1 := hInv.h1
-  let v1 := Frame.get hi (ss2 w pcByte hf1 hz) hs1.2 hhi >>> (sb3 w pcByte hf1 hz).toUInt64
-  have hs2 := hInv.h2 (aux_lshrI hs1)
-  let pc' : USize :=
-    if Frame.get hi (ss2 w (pcByte + 8) hf2 hz) (by cok hs2.2) hhi ≤ v1
-    then (simm w (pcByte + 8) hf2 hz).toUSize else pcByte + 16
-  cont pc' (Frame.set hi (ss1 w pcByte hf1 hz) v1 hs1.1 hhi) mem
+def_sup3! 54 .addM64 .ld1 .jeqI8 .triAddLdBr
+  (let v1 := Frame.get hi w1_s2 hs1.2.1 hhi + Frame.get hi w1_s3 hs1.2.2 hhi
+   have hs2 := hInv.h2 (aux_addM64 hs1)
+   have haddr : v1.toUSize.toNat < mem.size := by
+     have hch := hInv.hch
+     simp only [checkSuperChainTripleBytes, Bool.and_eq_true, beq_iff_eq] at hch
+     have hhi1 : (Frame.set hi w1_s1 v1 hs1.1 hhi).size < USize.size := chain_set_lt
+     exact chain_addr1_eq (frame_get_set_same' (chain_u8_toUInt16_eq hch.1.symm) (hs := hs2.2.1)
+       (hhi' := hhi1)) (hs2.2.2 hhi1 hs2.2.1)
+   let v2 := ld1 mem v1.toUSize haddr
+   let pc' : USize := if v2 == w3_b2.toUInt64 then w3_imm.toUSize else pcByte + 24
+   cont pc' (cset2 hi hhi w1_s1 w2_s1 v1 v2 hs1.1 (by cok hs2.1)) mem)
 
-/-- `op=54`: `addM64 + ld1 + jeqI8` (`triAddLdBr`). -/
-@[expose, always_inline] public def execSup54 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain3Inv w pcByte hi mem .addM64 .ld1 .jeqI8 .triAddLdBr)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hz := hp.2.2.1
-  have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2.1; have hf3 := hp.2.2.2.2.2
-  have hs1 := hInv.h1
-  let v1 := Frame.get hi (ss2 w pcByte hf1 hz) hs1.2.1 hhi +
-    Frame.get hi (ss3 w pcByte hf1 hz) hs1.2.2 hhi
-  have hs2 := hInv.h2 (aux_addM64 hs1)
-  have haddr : v1.toUSize.toNat < mem.size := by
-    have hch := hInv.hch
-    simp only [checkSuperChainTripleBytes, Bool.and_eq_true, beq_iff_eq] at hch
-    have hhi1 : (Frame.set hi (ss1 w pcByte hf1 hz) v1 hs1.1 hhi).size < USize.size := chain_set_lt
-    exact chain_addr1_eq
-      (frame_get_set_same' (chain_u8_toUInt16_eq hch.1.symm) (hs := hs2.2.1) (hhi' := hhi1))
-      (hs2.2.2 hhi1 hs2.2.1)
-  let v2 := ld1 mem v1.toUSize haddr
-  let pc' : USize :=
-    if v2 == (sb2 w (pcByte + 16) hf3 hz).toUInt64 then (simm w (pcByte + 16) hf3 hz).toUSize
-    else pcByte + 24
-  cont pc'
-    (cset2 hi hhi (ss1 w pcByte hf1 hz) (ss1 w (pcByte + 8) hf2 hz) v1 v2 hs1.1 (by cok hs2.1))
-    mem
+def_sup2! 55 .movI32 .jmp .none (cont w2_imm.toUSize (Frame.set hi w1_s1 w1_imm.toUInt64 hs1 hhi)
+  mem)
+def_sup2! 56 .cmpIuge32 .jnz .pairD1EqS1
+  (if w1_imm.toUInt64 ≤ Frame.get hi w1_s2 hs1.2 hhi then cont w2_imm.toUSize hi mem else cont
+    (pcByte + 16) hi mem)
 
-/-- `op=55`: `movI32 + jmp` (`none`). -/
-@[expose, always_inline] public def execSup55 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain2Inv w pcByte hi mem .movI32 .jmp .none)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hz := hp.2.2.1; have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2
-  have hs1 := hInv.h1
-  cont (simm w (pcByte + 8) hf2 hz).toUSize
-    (Frame.set hi (ss1 w pcByte hf1 hz) (simm w pcByte hf1 hz).toUInt64 hs1 hhi) mem
+def_sup3! 59 .st8 .addI32 .jmp .none
+  (let vv := Frame.get hi w1_s1 hs1.1 hhi; let addr := Frame.get hi w1_s2 hs1.2.1 hhi
+   let mem' := st8 mem addr.toUSize vv (hs1.2.2 hhi hs1.2.1) hmem
+   have hs2 := hInv.h2 (aux_st8 hs1)
+   let v2 := (Frame.get hi w2_s2 hs2.2 hhi + w2_imm.toUInt64) &&& 0xffffffff
+   cont w3_imm.toUSize (Frame.set hi w2_s1 v2 hs2.1 hhi) mem')
 
-/-- `op=56`: `cmpIuge32 + jnz` (`pairD1EqS1`, `skipDead = 1`: 0 `Frame.set`, 0 COW!). -/
-@[expose, always_inline] public def execSup56 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain2Inv w pcByte hi mem .cmpIuge32 .jnz .pairD1EqS1)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hz := hp.2.2.1; have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2
-  have hs1 := hInv.h1
-  if (simm w pcByte hf1 hz).toUInt64 ≤ Frame.get hi (ss2 w pcByte hf1 hz) hs1.2 hhi then
-    cont (simm w (pcByte + 8) hf2 hz).toUSize hi mem
-  else
-    cont (pcByte + 16) hi mem
+def_sup3! 60 .addM64 .ld8 .subb .triAddLdSubb
+  (let v1 := Frame.get hi w1_s2 hs1.2.1 hhi + Frame.get hi w1_s3 hs1.2.2 hhi
+   have hs2 := hInv.h2 (aux_addM64 hs1)
+   have hhi1 : (Frame.set hi w1_s1 v1 hs1.1 hhi).size < USize.size := chain_set_lt
+   have haddr : v1.toUSize.toNat + 7 < mem.size := by
+     have hch := hInv.hch
+     simp only [checkSuperChainTripleBytes, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hch
+     exact chain_addr_eq (frame_get_set_same' (chain_u8_toUInt16_eq hch.1.1.1.1.1.symm) (hs :=
+       hs2.2.1) (hhi' := hhi1)) (hs2.2.2 hhi1 hs2.2.1)
+   let va := ld8 mem v1.toUSize haddr hmem
+   have hs3 := hInv.h3 hhi1 hmem (aux_addM64 hs1) (aux_step2 (aux_ld8 hs2))
+   let vb := Frame.get hi w3_s4 (by cok hs3.2.2.2.1) hhi
+   let cin : UInt64 := (decide (Frame.get hi w3_s5 (by cok hs3.2.2.2.2) hhi != 0)).toUInt64
+   let r1 : UInt64 := (decide (va < vb)).toUInt64 ||| ((decide (va == vb)).toUInt64 &&& cin)
+   cont (pcByte + 24) (cset4 hi hhi w1_s1 w2_s1 w3_s1 w3_s2 v1 va (va - vb - cin) r1 hs1.1 (by cok
+     hs2.1) (by cok hs3.1) (by cok hs3.2.1)) mem)
 
-/-- `op=59`: `st8 + addI32 + jmp` (`none`). -/
-@[expose, always_inline] public def execSup59 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain3Inv w pcByte hi mem .st8 .addI32 .jmp .none)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hmem := hp.2.1; have hz := hp.2.2.1
-  have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2.1; have hf3 := hp.2.2.2.2.2
-  have hs1 := hInv.h1
-  let vv := Frame.get hi (ss1 w pcByte hf1 hz) hs1.1 hhi
-  let addr := Frame.get hi (ss2 w pcByte hf1 hz) hs1.2.1 hhi
-  let mem' := st8 mem addr.toUSize vv (hs1.2.2 hhi hs1.2.1) hmem
-  have hs2 := hInv.h2 (aux_st8 hs1)
-  let v2 := (Frame.get hi (ss2 w (pcByte + 8) hf2 hz) hs2.2 hhi +
-    (simm w (pcByte + 8) hf2 hz).toUInt64) &&& 0xffffffff
-  cont (simm w (pcByte + 16) hf3 hz).toUSize
-    (Frame.set hi (ss1 w (pcByte + 8) hf2 hz) v2 hs2.1 hhi) mem'
+def_sup2! 62 .ld4x .addI64 .pairD1NeS2
+  (let addr := Frame.get hi w1_s2 hs1.2.1 hhi + (Frame.get hi w1_s3 hs1.2.2.1 hhi <<< 2) +
+    w1_imm.toUInt64
+   let v1 := ld4 mem addr.toUSize (hs1.2.2.2 hhi hs1.2.1 hs1.2.2.1) hmem
+   have hs2 := hInv.h2 (aux_ld4x hs1)
+   let v2 := Frame.get hi w2_s2 (by cok hs2.2) hhi + w2_imm.toUInt64
+   cont (pcByte + 16) (cset2 hi hhi w1_s1 w2_s1 v1 v2 hs1.1 (by cok hs2.1)) mem)
 
-/-- `op=60`: `addM64 + ld8 + subb` (`triAddLdSubb`). -/
-@[expose, always_inline] public def execSup60 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain3Inv w pcByte hi mem .addM64 .ld8 .subb .triAddLdSubb)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hmem := hp.2.1; have hz := hp.2.2.1
-  have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2.1; have hf3 := hp.2.2.2.2.2
-  have hs1 := hInv.h1
-  let v1 := Frame.get hi (ss2 w pcByte hf1 hz) hs1.2.1 hhi +
-    Frame.get hi (ss3 w pcByte hf1 hz) hs1.2.2 hhi
-  have hs2 := hInv.h2 (aux_addM64 hs1)
-  have hhi1 : (Frame.set hi (ss1 w pcByte hf1 hz) v1 hs1.1 hhi).size < USize.size := chain_set_lt
-  have haddr : v1.toUSize.toNat + 7 < mem.size := by
-    have hch := hInv.hch
-    simp only [checkSuperChainTripleBytes, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hch
-    exact chain_addr_eq
-      (frame_get_set_same' (chain_u8_toUInt16_eq hch.1.1.1.1.1.symm) (hs := hs2.2.1) (hhi' := hhi1))
-      (hs2.2.2 hhi1 hs2.2.1)
-  let va := ld8 mem v1.toUSize haddr hmem
-  have hs3 := hInv.h3 hhi1 hmem (aux_addM64 hs1) (aux2_ld8 hs2)
-  let vb := Frame.get hi (ss4 w (pcByte + 16) hf3 hz) (by cok hs3.2.2.2.1) hhi
-  let cin : UInt64 := (decide (Frame.get hi (ss5 w (pcByte + 16) hf3 hz)
-    (by cok hs3.2.2.2.2) hhi != 0)).toUInt64
-  let r1 : UInt64 := (decide (va < vb)).toUInt64 ||| ((decide (va == vb)).toUInt64 &&& cin)
-  cont (pcByte + 24)
-    (cset4 hi hhi (ss1 w pcByte hf1 hz) (ss1 w (pcByte + 8) hf2 hz)
-      (ss1 w (pcByte + 16) hf3 hz) (ss2 w (pcByte + 16) hf3 hz)
-      v1 va (va - vb - cin) r1 hs1.1 (by cok hs2.1) (by cok hs3.1) (by cok hs3.2.1)) mem
+sup_p_st4! 63 .ld4x aux_ld4x
+  (ld4 mem (Frame.get hi w1_s2 hs1.2.1 hhi + (Frame.get hi w1_s3 hs1.2.2.1 hhi <<< 2) +
+    w1_imm.toUInt64).toUSize (hs1.2.2.2 hhi hs1.2.1 hs1.2.2.1) hmem) hs1.1
 
-/-- `op=62`: `ld4x + addI64` (`pairD1NeS2`). -/
-@[expose, always_inline] public def execSup62 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain2Inv w pcByte hi mem .ld4x .addI64 .pairD1NeS2)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hmem := hp.2.1; have hz := hp.2.2.1
-  have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2
-  have hs1 := hInv.h1
-  let addr := Frame.get hi (ss2 w pcByte hf1 hz) hs1.2.1 hhi +
-    (Frame.get hi (ss3 w pcByte hf1 hz) hs1.2.2.1 hhi <<< 2) + (simm w pcByte hf1 hz).toUInt64
-  let v1 := ld4 mem addr.toUSize (hs1.2.2.2 hhi hs1.2.1 hs1.2.2.1) hmem
-  have hs2 := hInv.h2 (aux_ld4x hs1)
-  let v2 := Frame.get hi (ss2 w (pcByte + 8) hf2 hz) (by cok hs2.2) hhi +
-    (simm w (pcByte + 8) hf2 hz).toUInt64
-  cont (pcByte + 16)
-    (cset2 hi hhi (ss1 w pcByte hf1 hz) (ss1 w (pcByte + 8) hf2 hz)
-      v1 v2 hs1.1 (by cok hs2.1)) mem
+def_sup2! 64 .addM64 .ld4x .pairD1EqS3NeS2
+  (let v1 := Frame.get hi w1_s2 hs1.2.1 hhi + Frame.get hi w1_s3 hs1.2.2 hhi
+   have hs2 := hInv.h2 (aux_addM64 hs1); have hb2Ok : Frame.SlotOk hi w2_s2 := by cok hs2.2.1
+   let addr := Frame.get hi w2_s2 hb2Ok hhi + (v1 <<< 2) + w2_imm.toUInt64
+   have haddr : addr.toUSize.toNat + 3 < mem.size := by
+     have hch := hInv.hch
+     simp only [checkSuperChainPairBytes, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hch
+     have hhi1 : (Frame.set hi w1_s1 v1 hs1.1 hhi).size < USize.size := chain_set_lt
+     exact chain_addr_eq (congrArg (· + w2_imm.toUInt64) (chain_bin_congr (fun b i => b + (i <<< 2))
+       (frame_get_set_other' (chain_u8_toUInt16_ne hch.2) hb2Ok (hs' := hs2.2.1) (hhi' := hhi1))
+       (frame_get_set_same' (chain_u8_toUInt16_eq hch.1.symm) (hs := hs2.2.2.1) (hhi' := hhi1))))
+         (hs2.2.2.2 hhi1 hs2.2.1 hs2.2.2.1)
+   let v2 := ld4 mem addr.toUSize haddr hmem
+   cont (pcByte + 16) (cset2 hi hhi w1_s1 w2_s1 v1 v2 hs1.1 (by cok hs2.1)) mem)
 
-/-- `op=63`: `ld4x + st4` (`pairD1EqS1NeS2`). -/
-@[expose, always_inline] public def execSup63 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain2Inv w pcByte hi mem .ld4x .st4 .pairD1EqS1NeS2)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hmem := hp.2.1; have hz := hp.2.2.1
-  have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2
-  have hs1 := hInv.h1
-  let a1 := Frame.get hi (ss2 w pcByte hf1 hz) hs1.2.1 hhi +
-    (Frame.get hi (ss3 w pcByte hf1 hz) hs1.2.2.1 hhi <<< 2) + (simm w pcByte hf1 hz).toUInt64
-  let v1 := ld4 mem a1.toUSize (hs1.2.2.2 hhi hs1.2.1 hs1.2.2.1) hmem
-  have hs2 := hInv.h2 (aux_ld4x hs1)
-  have ha2Ok : Frame.SlotOk hi (ss2 w (pcByte + 8) hf2 hz) := by cok hs2.2.1
-  let a2 := Frame.get hi (ss2 w (pcByte + 8) hf2 hz) ha2Ok hhi
-  have haddr2 : a2.toUSize.toNat + 3 < mem.size := by
-    have hch := hInv.hch
-    simp only [checkSuperChainPairBytes, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hch
-    have hhi1 : (Frame.set hi (ss1 w pcByte hf1 hz) v1 hs1.1 hhi).size < USize.size := chain_set_lt
-    exact chain_addr_eq
-      (frame_get_set_other' (chain_u8_toUInt16_ne hch.2) ha2Ok (hs' := hs2.2.1) (hhi' := hhi1))
-      (hs2.2.2 hhi1 hs2.2.1)
-  cont (pcByte + 16) (Frame.set hi (ss1 w pcByte hf1 hz) v1 hs1.1 hhi)
-    (st4 mem a2.toUSize v1 haddr2 hmem)
+def_sup3! 69 .ld4 .addI64 .andI32 .triLdAddAnd
+  (let v1 := ld4 mem (Frame.get hi w1_s2 hs1.2.1 hhi).toUSize (hs1.2.2 hhi hs1.2.1) hmem
+   have hs2 := hInv.h2 (aux_ld4 hs1)
+   let v2 := Frame.get hi w2_s2 (by cok hs2.2) hhi + w2_imm.toUInt64
+   have hhi1 : (Frame.set hi w1_s1 v1 hs1.1 hhi).size < USize.size := chain_set_lt
+   have hs3 := hInv.h3 hhi1 hmem (aux_ld4 hs1) (aux_step2 (aux_addI64 hs2))
+   let v3 := v1 &&& w3_imm.toUInt64
+   cont (pcByte + 24) (cset3 hi hhi w1_s1 w2_s1 w3_s1 v1 v2 v3 hs1.1 (by cok hs2.1) (by cok hs3.1))
+     mem)
 
-/-- `op=64`: `addM64 + ld4x` (`pairD1EqS3NeS2`). -/
-@[expose, always_inline] public def execSup64 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain2Inv w pcByte hi mem .addM64 .ld4x .pairD1EqS3NeS2)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hmem := hp.2.1; have hz := hp.2.2.1
-  have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2
-  have hs1 := hInv.h1
-  let v1 := Frame.get hi (ss2 w pcByte hf1 hz) hs1.2.1 hhi +
-    Frame.get hi (ss3 w pcByte hf1 hz) hs1.2.2 hhi
-  have hs2 := hInv.h2 (aux_addM64 hs1)
-  have hb2Ok : Frame.SlotOk hi (ss2 w (pcByte + 8) hf2 hz) := by cok hs2.2.1
-  let addr := Frame.get hi (ss2 w (pcByte + 8) hf2 hz) hb2Ok hhi + (v1 <<< 2) +
-    (simm w (pcByte + 8) hf2 hz).toUInt64
-  have haddr : addr.toUSize.toNat + 3 < mem.size := by
-    have hch := hInv.hch
-    simp only [checkSuperChainPairBytes, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hch
-    have hhi1 : (Frame.set hi (ss1 w pcByte hf1 hz) v1 hs1.1 hhi).size < USize.size := chain_set_lt
-    have h1 := frame_get_set_other' (chain_u8_toUInt16_ne hch.2) hb2Ok
-      (hs' := hs2.2.1) (hhi' := hhi1)
-    have h2 := frame_get_set_same' (chain_u8_toUInt16_eq hch.1.symm)
-      (hs := hs2.2.2.1) (hhi' := hhi1)
-    exact chain_addr_eq
-      (congrArg (fun x => x + (simm w (pcByte + 8) hf2 hz).toUInt64)
-        (chain_bin_congr (fun b i => b + (i <<< 2)) h1 h2))
-      (hs2.2.2.2 hhi1 hs2.2.1 hs2.2.2.1)
-  let v2 := ld4 mem addr.toUSize haddr hmem
-  cont (pcByte + 16)
-    (cset2 hi hhi (ss1 w pcByte hf1 hz) (ss1 w (pcByte + 8) hf2 hz)
-      v1 v2 hs1.1 (by cok hs2.1)) mem
+def_sup3! 71 .shlI32 .ld1x .jeqI8 .triOpLd1xBr
+  (let v1 := (Frame.get hi w1_s2 hs1.2 hhi <<< w1_b3.toUInt64) &&& 0xffffffff
+   have hs2 := hInv.h2 (aux_shlI32 hs1); have hb2Ok : Frame.SlotOk hi w2_s2 := by cok hs2.2.1
+   let addr := Frame.get hi w2_s2 hb2Ok hhi + v1 + w2_imm.toUInt64
+   have haddr : addr.toUSize.toNat < mem.size := by
+     have hch := hInv.hch
+     simp only [checkSuperChainTripleBytes, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hch
+     have hhi1 : (Frame.set hi w1_s1 v1 hs1.1 hhi).size < USize.size := chain_set_lt
+     exact chain_addr1_eq (congrArg (· + w2_imm.toUInt64) (chain_bin_congr (· + ·)
+       (frame_get_set_other' (chain_u8_toUInt16_ne hch.1.2) hb2Ok (hs' := hs2.2.1) (hhi' := hhi1))
+       (frame_get_set_same' (chain_u8_toUInt16_eq hch.1.1.symm) (hs := hs2.2.2.1) (hhi' := hhi1))))
+         (hs2.2.2.2 hhi1 hs2.2.1 hs2.2.2.1)
+   let v2 := ld1 mem addr.toUSize haddr
+   if v2 == w3_b2.toUInt64 then cont w3_imm.toUSize hi mem else cont (pcByte + 24) hi mem)
 
-/-- `op=69`: `ld4 + addI64 + andI32` (`triLdAddAnd`). -/
-@[expose, always_inline] public def execSup69 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain3Inv w pcByte hi mem .ld4 .addI64 .andI32 .triLdAddAnd)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hmem := hp.2.1; have hz := hp.2.2.1
-  have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2.1; have hf3 := hp.2.2.2.2.2
-  have hs1 := hInv.h1
-  let v1 := ld4 mem (Frame.get hi (ss2 w pcByte hf1 hz) hs1.2.1 hhi).toUSize
-    (hs1.2.2 hhi hs1.2.1) hmem
-  have hs2 := hInv.h2 (aux_ld4 hs1)
-  let v2 := Frame.get hi (ss2 w (pcByte + 8) hf2 hz) (by cok hs2.2) hhi +
-    (simm w (pcByte + 8) hf2 hz).toUInt64
-  have hhi1 : (Frame.set hi (ss1 w pcByte hf1 hz) v1 hs1.1 hhi).size < USize.size := chain_set_lt
-  have hs3 := hInv.h3 hhi1 hmem (aux_ld4 hs1) (aux2_addI64 hs2)
-  let v3 := v1 &&& (simm w (pcByte + 16) hf3 hz).toUInt64
-  cont (pcByte + 24)
-    (cset3 hi hhi (ss1 w pcByte hf1 hz) (ss1 w (pcByte + 8) hf2 hz) (ss1 w (pcByte + 16) hf3 hz)
-      v1 v2 v3 hs1.1 (by cok hs2.1) (by cok hs3.1)) mem
+sup_p_ld! 73 .addM64 .ld8 aux_addM64 ld8
+  (Frame.get hi w1_s2 hs1.2.1 hhi + Frame.get hi w1_s3 hs1.2.2 hhi)
 
-/-- `op=71`: `shlI32 + ld1x + jeqI8` (`triOpLd1xBr`, `skipDead = 3`: 0 `Frame.set`, 0 COW!). -/
-@[expose, always_inline] public def execSup71 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain3Inv w pcByte hi mem .shlI32 .ld1x .jeqI8 .triOpLd1xBr)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hz := hp.2.2.1
-  have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2.1; have hf3 := hp.2.2.2.2.2
-  have hs1 := hInv.h1
-  let v1 := (Frame.get hi (ss2 w pcByte hf1 hz) hs1.2 hhi <<< (sb3 w pcByte hf1 hz).toUInt64) &&&
-    0xffffffff
-  have hs2 := hInv.h2 (aux_shlI32 hs1)
-  have hb2Ok : Frame.SlotOk hi (ss2 w (pcByte + 8) hf2 hz) := by cok hs2.2.1
-  let addr := Frame.get hi (ss2 w (pcByte + 8) hf2 hz) hb2Ok hhi + v1 +
-    (simm w (pcByte + 8) hf2 hz).toUInt64
-  have haddr : addr.toUSize.toNat < mem.size := by
-    have hch := hInv.hch
-    simp only [checkSuperChainTripleBytes, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hch
-    have hhi1 : (Frame.set hi (ss1 w pcByte hf1 hz) v1 hs1.1 hhi).size < USize.size := chain_set_lt
-    have h1 := frame_get_set_other' (chain_u8_toUInt16_ne hch.1.2) hb2Ok
-      (hs' := hs2.2.1) (hhi' := hhi1)
-    have h2 := frame_get_set_same' (chain_u8_toUInt16_eq hch.1.1.symm)
-      (hs := hs2.2.2.1) (hhi' := hhi1)
-    exact chain_addr1_eq
-      (congrArg (fun x => x + (simm w (pcByte + 8) hf2 hz).toUInt64)
-        (chain_bin_congr (· + ·) h1 h2))
-      (hs2.2.2.2 hhi1 hs2.2.1 hs2.2.2.1)
-  let v2 := ld1 mem addr.toUSize haddr
-  if v2 == (sb2 w (pcByte + 16) hf3 hz).toUInt64 then
-    cont (simm w (pcByte + 16) hf3 hz).toUSize hi mem
-  else cont (pcByte + 24) hi mem
+def_sup3! 76 .ld4x .ld1x .jneI8 .triOpLd1xBr
+  (let a1 := Frame.get hi w1_s2 hs1.2.1 hhi + (Frame.get hi w1_s3 hs1.2.2.1 hhi <<< 2) +
+    w1_imm.toUInt64
+   let v1 := ld4 mem a1.toUSize (hs1.2.2.2 hhi hs1.2.1 hs1.2.2.1) hmem
+   have hs2 := hInv.h2 (aux_ld4x hs1); have hb2Ok : Frame.SlotOk hi w2_s2 := by cok hs2.2.1
+   let a2 := Frame.get hi w2_s2 hb2Ok hhi + v1 + w2_imm.toUInt64
+   have haddr2 : a2.toUSize.toNat < mem.size := by
+     have hch := hInv.hch
+     simp only [checkSuperChainTripleBytes, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hch
+     have hhi1 : (Frame.set hi w1_s1 v1 hs1.1 hhi).size < USize.size := chain_set_lt
+     exact chain_addr1_eq (congrArg (· + w2_imm.toUInt64) (chain_bin_congr (· + ·)
+       (frame_get_set_other' (chain_u8_toUInt16_ne hch.1.2) hb2Ok (hs' := hs2.2.1) (hhi' := hhi1))
+       (frame_get_set_same' (chain_u8_toUInt16_eq hch.1.1.symm) (hs := hs2.2.2.1) (hhi' := hhi1))))
+         (hs2.2.2.2 hhi1 hs2.2.1 hs2.2.2.1)
+   let v2 := ld1 mem a2.toUSize haddr2
+   let pc' : USize := if v2 != w3_b2.toUInt64 then w3_imm.toUSize else pcByte + 24
+   cont pc' (cset2 hi hhi w1_s1 w2_s1 v1 v2 hs1.1 (by cok hs2.1)) mem)
 
-/-- `op=73`: `addM64 + ld8` (`pairD1EqS2`). -/
-@[expose, always_inline] public def execSup73 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain2Inv w pcByte hi mem .addM64 .ld8 .pairD1EqS2)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hmem := hp.2.1; have hz := hp.2.2.1
-  have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2
-  have hs1 := hInv.h1
-  let v1 := Frame.get hi (ss2 w pcByte hf1 hz) hs1.2.1 hhi +
-    Frame.get hi (ss3 w pcByte hf1 hz) hs1.2.2 hhi
-  have hs2 := hInv.h2 (aux_addM64 hs1)
-  have haddr : v1.toUSize.toNat + 7 < mem.size := by
-    have hch := hInv.hch
-    simp only [checkSuperChainPairBytes, beq_iff_eq] at hch
-    have hhi1 : (Frame.set hi (ss1 w pcByte hf1 hz) v1 hs1.1 hhi).size < USize.size := chain_set_lt
-    exact chain_addr_eq
-      (frame_get_set_same' (chain_u8_toUInt16_eq hch.symm) (hs := hs2.2.1) (hhi' := hhi1))
-      (hs2.2.2 hhi1 hs2.2.1)
-  let v2 := ld8 mem v1.toUSize haddr hmem
-  cont (pcByte + 16)
-    (cset2 hi hhi (ss1 w pcByte hf1 hz) (ss1 w (pcByte + 8) hf2 hz)
-      v1 v2 hs1.1 (by cok hs2.1)) mem
-
-/-- `op=76`: `ld4x + ld1x + jneI8` (`triOpLd1xBr`). -/
-@[expose, always_inline] public def execSup76 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain3Inv w pcByte hi mem .ld4x .ld1x .jneI8 .triOpLd1xBr)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hmem := hp.2.1; have hz := hp.2.2.1
-  have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2.1; have hf3 := hp.2.2.2.2.2
-  have hs1 := hInv.h1
-  let a1 := Frame.get hi (ss2 w pcByte hf1 hz) hs1.2.1 hhi +
-    (Frame.get hi (ss3 w pcByte hf1 hz) hs1.2.2.1 hhi <<< 2) + (simm w pcByte hf1 hz).toUInt64
-  let v1 := ld4 mem a1.toUSize (hs1.2.2.2 hhi hs1.2.1 hs1.2.2.1) hmem
-  have hs2 := hInv.h2 (aux_ld4x hs1)
-  have hb2Ok : Frame.SlotOk hi (ss2 w (pcByte + 8) hf2 hz) := by cok hs2.2.1
-  let a2 := Frame.get hi (ss2 w (pcByte + 8) hf2 hz) hb2Ok hhi + v1 +
-    (simm w (pcByte + 8) hf2 hz).toUInt64
-  have haddr2 : a2.toUSize.toNat < mem.size := by
-    have hch := hInv.hch
-    simp only [checkSuperChainTripleBytes, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hch
-    have hhi1 : (Frame.set hi (ss1 w pcByte hf1 hz) v1 hs1.1 hhi).size < USize.size := chain_set_lt
-    have h1 := frame_get_set_other' (chain_u8_toUInt16_ne hch.1.2) hb2Ok
-      (hs' := hs2.2.1) (hhi' := hhi1)
-    have h2 := frame_get_set_same' (chain_u8_toUInt16_eq hch.1.1.symm)
-      (hs := hs2.2.2.1) (hhi' := hhi1)
-    exact chain_addr1_eq
-      (congrArg (fun x => x + (simm w (pcByte + 8) hf2 hz).toUInt64)
-        (chain_bin_congr (· + ·) h1 h2))
-      (hs2.2.2.2 hhi1 hs2.2.1 hs2.2.2.1)
-  let v2 := ld1 mem a2.toUSize haddr2
-  let pc' : USize :=
-    if v2 != (sb2 w (pcByte + 16) hf3 hz).toUInt64 then (simm w (pcByte + 16) hf3 hz).toUSize
-    else pcByte + 24
-  cont pc'
-    (cset2 hi hhi (ss1 w pcByte hf1 hz) (ss1 w (pcByte + 8) hf2 hz) v1 v2 hs1.1 (by cok hs2.1))
-    mem
-
-/-- `op=79`: `addI32 + jult` (`pairD1EqS1NeS2`). -/
-@[expose, always_inline] public def execSup79 {α : Type} (w : ByteArray) (pcByte : USize)
-    (hi mem : ByteArray) (hInv : Chain2Inv w pcByte hi mem .addI32 .jult .pairD1EqS1NeS2)
-    (cont : USize → ByteArray → ByteArray → α) : α :=
-  have hp := hInv.props
-  have hhi := hp.1; have hz := hp.2.2.1; have hf1 := hp.2.2.2.1; have hf2 := hp.2.2.2.2
-  have hs1 := hInv.h1
-  let v1 := (Frame.get hi (ss2 w pcByte hf1 hz) hs1.2 hhi + (simm w pcByte hf1 hz).toUInt64) &&&
-    0xffffffff
-  have hs2 := hInv.h2 (aux_addI32 hs1)
-  let pc' : USize :=
-    if v1 < Frame.get hi (ss2 w (pcByte + 8) hf2 hz) (by cok hs2.2) hhi
-    then (simm w (pcByte + 8) hf2 hz).toUSize else pcByte + 16
-  cont pc' (Frame.set hi (ss1 w pcByte hf1 hz) v1 hs1.1 hhi) mem
+def_sup2! 79 .addI32 .jult .pairD1EqS1NeS2
+  (let v1 := (Frame.get hi w1_s2 hs1.2 hhi + w1_imm.toUInt64) &&& 0xffffffff
+   have hs2 := hInv.h2 (aux_addI32 hs1)
+   let pc' : USize := if v1 < Frame.get hi w2_s2 (by cok hs2.2) hhi then w2_imm.toUSize else pcByte
+     + 16
+   cont pc' (Frame.set hi w1_s1 v1 hs1.1 hhi) mem)
 
 end LeanQbe.T.FastInterp
