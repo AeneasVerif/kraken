@@ -46,6 +46,27 @@ GOOD_OBJDUMP_DR = """\
 """
 
 
+GOOD_SUPERCHAIN_OBJDUMP_H = """\
+Idx Name          Size      VMA               LMA               File off  Algn
+ 10 .text.lp_LeanQbe_LeanQbe_T_FastInterp_execSup23___redArg 00000100 0 0 1000 2**4
+ 11 .text.lp_LeanQbe_LeanQbe_T_FastInterp_cset2___redArg 00000060 0 0 1100 2**4
+"""
+
+GOOD_SUPERCHAIN_OBJDUMP_DR = """\
+0000000000000000 <lp_LeanQbe_LeanQbe_T_FastInterp_execSup23___redArg>:
+   0: e8 00 00 00 00        call 5 <lp_LeanQbe_LeanQbe_T_FastInterp_execSup23___redArg+0x5>
+      1: R_X86_64_PLT32 lean_alloc_small_object_core-0x4
+   5: e8 00 00 00 00        call a <lp_LeanQbe_LeanQbe_T_FastInterp_execSup23___redArg+0xa>
+      6: R_X86_64_PLT32 lean_copy_sarray_nonlinear-0x4
+   a: e9 00 00 00 00        jmp f <lp_LeanQbe_LeanQbe_T_FastInterp_execSup23___redArg+0xf>
+      b: R_X86_64_PLT32 lean_apply_3-0x4
+
+0000000000000000 <lp_LeanQbe_LeanQbe_T_FastInterp_cset2___redArg>:
+   0: e8 00 00 00 00        call 5 <lp_LeanQbe_LeanQbe_T_FastInterp_cset2___redArg+0x5>
+      1: R_X86_64_PLT32 lean_copy_sarray_nonlinear-0x4
+"""
+
+
 def _make_lean_src(arm_count: int = 138, extra_arg: bool = False, include_secondary: bool = False) -> str:
     arms = "\n".join(f"  | .op{i}, hOp => none" for i in range(arm_count))
     extra = " (extra : UInt64)" if extra_arg else ""
@@ -250,11 +271,15 @@ class CheckPack64VMTests(unittest.TestCase):
             ir_dir.mkdir(parents=True)
             step_exp = ir_dir / "Pack64VMStep.c.o.export"
             vm_exp = ir_dir / "Pack64VM.c.o.export"
+            sc_exp = ir_dir / "Pack64SuperChain.c.o.export"
             (ir_dir / "Pack64VMStep.c.o").write_bytes(b"")
             step_exp.write_bytes(b"")
             vm_exp.write_bytes(b"")
             self.assertEqual(cpvm.find_built_objs(root, None), [step_exp, vm_exp])
             self.assertEqual(cpvm.find_built_obj(root, None), step_exp)
+            (ir_dir / "Pack64SuperChain.c.o").write_bytes(b"")
+            sc_exp.write_bytes(b"")
+            self.assertEqual(cpvm.find_built_objs(root, None), [step_exp, vm_exp, sc_exp])
 
     @staticmethod
     def _install_fake_objdump(dirpath: Path) -> Path:
@@ -269,6 +294,10 @@ if mode == "-h":
         print('''Idx Name          Size      VMA               LMA               File off  Algn
  12 .text.lp_LeanQbe_LeanQbe_T_FastInterp_runPackedLoop___redArg 00002400 0 0 3000 2**4
  13 .rodata.lp_LeanQbe_LeanQbe_T_FastInterp_runPackedLoop___redArg 0000051c 0 0 5400 2**2''')
+    elif "Pack64SuperChain" in target:
+        print('''Idx Name          Size      VMA               LMA               File off  Algn
+ 10 .text.lp_LeanQbe_LeanQbe_T_FastInterp_execSup23___redArg 00000100 0 0 1000 2**4
+ 11 .text.lp_LeanQbe_LeanQbe_T_FastInterp_cset2___redArg 00000060 0 0 1100 2**4''')
     else:
         print('''Idx Name          Size      VMA               LMA               File off  Algn
  10 .text.lp_LeanQbe_LeanQbe_T_FastInterp_stepPacked___redArg 00001b16 0 0 1000 2**4
@@ -281,6 +310,18 @@ elif mode == "-dr":
    8: e8 00 00 00 00        call d <lp_LeanQbe_LeanQbe_T_FastInterp_runPackedLoop___redArg+0xd>
       9: R_X86_64_PLT32 lp_LeanQbe_LeanQbe_T_FastInterp_VM_execCall___redArg-0x4
    d: eb f1                 jmp 0 <lp_LeanQbe_LeanQbe_T_FastInterp_runPackedLoop___redArg>''')
+    elif "Pack64SuperChain" in target:
+        print('''0000000000000000 <lp_LeanQbe_LeanQbe_T_FastInterp_execSup23___redArg>:
+   0: e8 00 00 00 00        call 5 <lp_LeanQbe_LeanQbe_T_FastInterp_execSup23___redArg+0x5>
+      1: R_X86_64_PLT32 lean_alloc_small_object_core-0x4
+   5: e8 00 00 00 00        call a <lp_LeanQbe_LeanQbe_T_FastInterp_execSup23___redArg+0xa>
+      6: R_X86_64_PLT32 lean_copy_sarray_nonlinear-0x4
+   a: e9 00 00 00 00        jmp f <lp_LeanQbe_LeanQbe_T_FastInterp_execSup23___redArg+0xf>
+      b: R_X86_64_PLT32 lean_apply_3-0x4
+
+0000000000000000 <lp_LeanQbe_LeanQbe_T_FastInterp_cset2___redArg>:
+   0: e8 00 00 00 00        call 5 <lp_LeanQbe_LeanQbe_T_FastInterp_cset2___redArg+0x5>
+      1: R_X86_64_PLT32 lean_copy_sarray_nonlinear-0x4''')
     else:
         print('''0000000000000000 <lp_LeanQbe_LeanQbe_T_FastInterp_stepPacked___redArg>:
    0: 42 0f b6 44 e6 18     movzbl 0x18(%rsi,%r12,8),%eax
@@ -674,6 +715,339 @@ elif mode == "-dr":
             rc, out, err = self._run_captured([*base_args, "--require-built", "--require-fresh"])
             self.assertEqual(rc, 0, err)
             self.assertIn("object OK", out)
+
+    def test_source_superchain_and_support_forbidden_constructs_rejected(self) -> None:
+        safe_sup = (
+            "-- @[extern c inline \"ignored\"]\n"
+            "/- nested /- @[implemented_by ignored] unsafe def x := 0 -/ -/\n"
+            'def supDoc : String := "@[extern] implemented_by unsafe"\n'
+            "@[expose, always_inline] public def execSup23 (x : UInt64) : UInt64 := x\n"
+        )
+        self.assertEqual(cpvm.analyze_pack64_support_source(safe_sup, "Pack64SuperChain.lean"), [])
+
+        bad_snippets = [
+            ("@[extern]", '@[extern "bad_c_sup"] public def execSup23 (x : UInt64) : UInt64 := x\n'),
+            ("extern", 'attribute [extern "bad_c_sup"] execSup23\n'),
+            ("implemented_by", "@[implemented_by fastSup] public def execSup23 : Nat := 0\n"),
+            ("implemented_by", "attribute [implemented_by fastSup] execSup23\n"),
+            ("unsafe", "unsafe def execSup23 : Nat := 0\n"),
+            ("unsafe", "@[expose, always_inline] public unsafe def execSup23 : Nat := 0\n"),
+        ]
+        for expected_tok, bad_code in bad_snippets:
+            errs = cpvm.analyze_pack64_support_source(bad_code, "Pack64SuperChain.lean")
+            self.assertTrue(
+                any("Pack64SuperChain.lean" in e and expected_tok in e for e in errs),
+                (expected_tok, bad_code, errs),
+            )
+
+        target_modules = (
+            "Pack64SuperChain.lean",
+            "Pack64Dec.lean",
+            "Pack64VM.lean",
+            "CallBank.lean",
+            "Pack64Mem.lean",
+        )
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            fi_dir = root / "LeanQbe/T/FastInterp"
+            fi_dir.mkdir(parents=True)
+            (fi_dir / "Pack64VMStep.lean").write_text(_make_lean_src(138), encoding="utf-8")
+            (fi_dir / "Pack64Op.lean").write_text(_make_pack64_op_src(), encoding="utf-8")
+            for mod_name in target_modules:
+                (fi_dir / mod_name).write_text(safe_sup, encoding="utf-8")
+
+            rc, _, err = self._run_captured(["--root", str(root), "--no-warm-fallback"])
+            self.assertEqual(rc, 0, err)
+
+            for mod_name in target_modules:
+                for expected_tok, bad_code in bad_snippets:
+                    (fi_dir / mod_name).write_text(safe_sup + bad_code, encoding="utf-8")
+                    rc, _, err = self._run_captured(["--root", str(root), "--no-warm-fallback"])
+                    self.assertEqual(rc, 1, (mod_name, expected_tok, err))
+                    self.assertIn(mod_name, err)
+                    self.assertIn(expected_tok, err)
+                (fi_dir / mod_name).write_text(safe_sup, encoding="utf-8")
+
+    def test_expected_sources_and_superchain_freshness_tracking(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            repo = base / "repo"
+            repo.mkdir()
+            fake_objdump = self._install_fake_objdump(base)
+
+            commit_ts = 1_700_000_000
+            env = {
+                "GIT_AUTHOR_NAME": "Test",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_AUTHOR_DATE": f"{commit_ts} +0000",
+                "GIT_COMMITTER_NAME": "Test",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+                "GIT_COMMITTER_DATE": f"{commit_ts} +0000",
+            }
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+            fi_dir = repo / "LeanQbe/T/FastInterp"
+            fi_dir.mkdir(parents=True)
+
+            tracked_contents = {
+                "Pack64Op.lean": _make_pack64_op_src(),
+                "Pack64Dec.lean": "-- dec\n",
+                "CallBank.lean": "-- callbank\n",
+                "Pack64Mem.lean": "-- mem\n",
+                "Pack64SuperChain.lean": "-- superchain\n",
+                "Pack64VMStep.lean": _make_lean_src(138),
+                "Pack64VM.lean": "-- vm loop\n",
+            }
+            for fname, body in tracked_contents.items():
+                (fi_dir / fname).write_text(body, encoding="utf-8")
+
+            subprocess.run(
+                ["git", "add", *[f"LeanQbe/T/FastInterp/{fn}" for fn in tracked_contents]],
+                cwd=repo,
+                check=True,
+            )
+            subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, env=env, check=True)
+
+            checkout_ts = commit_ts + 50_000
+            for fname in tracked_contents:
+                os.utime(fi_dir / fname, (checkout_ts, checkout_ts))
+
+            ir_dir = repo / ".lake/build/ir/LeanQbe/T/FastInterp"
+            ir_dir.mkdir(parents=True)
+            objs = {
+                t: ir_dir / f"{t}.c.o.export"
+                for t in ("Pack64VMStep", "Pack64VM", "Pack64SuperChain")
+            }
+            c_files = {
+                t: ir_dir / f"{t}.c"
+                for t in ("Pack64VMStep", "Pack64VM", "Pack64SuperChain")
+            }
+            for art in (*objs.values(), *c_files.values()):
+                if art.suffix == ".c":
+                    art.write_text("// dummy\n", encoding="utf-8")
+                else:
+                    art.write_bytes(b"")
+                os.utime(art, (commit_ts + 100, commit_ts + 100))
+
+            step_deps = {
+                p.name
+                for p in cpvm._expected_sources_for_artifact(
+                    objs["Pack64VMStep"], repo, fi_dir / "Pack64VMStep.lean"
+                )
+            }
+            self.assertTrue(
+                {
+                    "Pack64VMStep.lean",
+                    "Pack64Op.lean",
+                    "Pack64SuperChain.lean",
+                    "Pack64Dec.lean",
+                    "CallBank.lean",
+                    "Pack64Mem.lean",
+                }.issubset(step_deps),
+                step_deps,
+            )
+            sc_deps = {
+                p.name
+                for p in cpvm._expected_sources_for_artifact(
+                    objs["Pack64SuperChain"], repo, fi_dir / "Pack64VMStep.lean"
+                )
+            }
+            self.assertTrue(
+                {
+                    "Pack64SuperChain.lean",
+                    "Pack64Dec.lean",
+                    "CallBank.lean",
+                    "Pack64Mem.lean",
+                }.issubset(sc_deps),
+                sc_deps,
+            )
+
+            base_args = [
+                "--root",
+                str(repo),
+                "--no-warm-fallback",
+                "--objdump",
+                str(fake_objdump),
+            ]
+            rc, out, err = self._run_captured([*base_args, "--require-built", "--require-fresh"])
+            self.assertEqual(rc, 0, err)
+            self.assertIn("object OK", out)
+            self.assertIn("Pack64SuperChain.c.o.export", out)
+
+            for dep_name in ("Pack64SuperChain.lean", "Pack64Dec.lean", "CallBank.lean", "Pack64Mem.lean"):
+                dep_path = fi_dir / dep_name
+                orig = tracked_contents[dep_name]
+                dep_path.write_text(orig + "-- dirty edit\n", encoding="utf-8")
+                os.utime(dep_path, (commit_ts + 500, commit_ts + 500))
+                for flag in ("--require-fresh", "--require-built"):
+                    rc, _, err = self._run_captured([*base_args, flag])
+                    self.assertEqual(rc, 1, (dep_name, flag, err))
+                    self.assertIn("[STALE]", err)
+                    self.assertIn(dep_name, err)
+                    self.assertIn("Pack64SuperChain.c.o.export", err)
+                    self.assertIn("Pack64VMStep.c.o.export", err)
+                dep_path.write_text(orig, encoding="utf-8")
+                os.utime(dep_path, (checkout_ts, checkout_ts))
+
+            # Clean git commit to `Pack64SuperChain.lean` also invalidates stale objects.
+            (fi_dir / "Pack64SuperChain.lean").write_text("-- superchain v2\n", encoding="utf-8")
+            env2 = dict(env)
+            env2["GIT_AUTHOR_DATE"] = f"{commit_ts + 2_000} +0000"
+            env2["GIT_COMMITTER_DATE"] = f"{commit_ts + 2_000} +0000"
+            subprocess.run(
+                ["git", "add", "LeanQbe/T/FastInterp/Pack64SuperChain.lean"], cwd=repo, check=True
+            )
+            subprocess.run(["git", "commit", "-q", "-m", "sc-update"], cwd=repo, env=env2, check=True)
+            for fname in tracked_contents:
+                os.utime(fi_dir / fname, (checkout_ts, checkout_ts))
+
+            rc, _, err = self._run_captured([*base_args, "--require-fresh"])
+            self.assertEqual(rc, 1)
+            self.assertIn("Pack64SuperChain.lean", err)
+
+            # Lake unchanged-`.c` case: `CallBank.lean` updates, Lake updates `Pack64SuperChain.c.hash`
+            # and rebuilds `Pack64VMStep` / `Pack64VM`, while keeping `Pack64SuperChain.c.o.export`
+            # at `commit_ts + 2_100` (`>=` raw `Pack64SuperChain.c` mtime).
+            for art in (*objs.values(), *c_files.values()):
+                os.utime(art, (commit_ts + 2_100, commit_ts + 2_100))
+            (fi_dir / "CallBank.lean").write_text("-- callbank v2\n", encoding="utf-8")
+            env3 = dict(env)
+            env3["GIT_AUTHOR_DATE"] = f"{commit_ts + 3_000} +0000"
+            env3["GIT_COMMITTER_DATE"] = f"{commit_ts + 3_000} +0000"
+            subprocess.run(
+                ["git", "add", "LeanQbe/T/FastInterp/CallBank.lean"], cwd=repo, check=True
+            )
+            subprocess.run(["git", "commit", "-q", "-m", "cb-update"], cwd=repo, env=env3, check=True)
+            for fname in tracked_contents:
+                os.utime(fi_dir / fname, (checkout_ts, checkout_ts))
+            for art in (objs["Pack64VMStep"], c_files["Pack64VMStep"], objs["Pack64VM"], c_files["Pack64VM"]):
+                os.utime(art, (commit_ts + 3_100, commit_ts + 3_100))
+            sc_hash = ir_dir / "Pack64SuperChain.c.hash"
+            sc_hash.write_text("deadbeef", encoding="utf-8")
+            os.utime(sc_hash, (commit_ts + 3_100, commit_ts + 3_100))
+
+            rc, out, err = self._run_captured([*base_args, "--require-built", "--require-fresh"])
+            self.assertEqual(rc, 0, err)
+            self.assertIn("object OK", out)
+
+    def test_objdump_pack64_superchain_audit_and_dead_allowlist_dropped(self) -> None:
+        ok_res = cpvm.analyze_pack64_objdump(
+            GOOD_SUPERCHAIN_OBJDUMP_H,
+            GOOD_SUPERCHAIN_OBJDUMP_DR,
+            require_step_packed=False,
+            require_run_loop=False,
+            require_superchain=True,
+        )
+        self.assertEqual(ok_res.errors, [])
+        self.assertEqual(
+            ok_res.superchain_syms,
+            [
+                "lp_LeanQbe_LeanQbe_T_FastInterp_cset2___redArg",
+                "lp_LeanQbe_LeanQbe_T_FastInterp_execSup23___redArg",
+            ],
+        )
+
+        # Missing Pack64SuperChain symbols rejected when require_superchain=True.
+        no_sc_res = cpvm.analyze_pack64_objdump(
+            GOOD_OBJDUMP_H, GOOD_OBJDUMP_DR, require_superchain=True
+        )
+        self.assertTrue(any("Pack64SuperChain" in e for e in no_sc_res.errors), no_sc_res.errors)
+
+        # Forbidden/unexpected calls inside execSup* and cset* are rejected.
+        for bad_target in (
+            "lp_LeanQbe_LeanQbe_T_FastInterp_Mem_ld8",
+            "lp_LeanQbe_LeanQbe_T_FastInterp_Frame_get",
+            "custom_extern_superchain_fn",
+            "lean_apply_4",
+        ):
+            bad_dr = GOOD_SUPERCHAIN_OBJDUMP_DR.replace("lean_copy_sarray_nonlinear", bad_target, 1)
+            bad_res = cpvm.analyze_pack64_objdump(
+                GOOD_SUPERCHAIN_OBJDUMP_H,
+                bad_dr,
+                require_step_packed=False,
+                require_run_loop=False,
+                require_superchain=True,
+            )
+            self.assertTrue(
+                any(bad_target in e for e in bad_res.errors), (bad_target, bad_res.errors)
+            )
+
+        # `lean_apply_3` is only permitted inside unlinked `execSup*`, never inside `cset*` or linked ELFs.
+        cset_apply_dr = (
+            GOOD_SUPERCHAIN_OBJDUMP_DR.rsplit("lean_copy_sarray_nonlinear", 1)[0]
+            + "lean_apply_3"
+            + GOOD_SUPERCHAIN_OBJDUMP_DR.rsplit("lean_copy_sarray_nonlinear", 1)[1]
+        )
+        cset_bad = cpvm.analyze_pack64_objdump(
+            GOOD_SUPERCHAIN_OBJDUMP_H,
+            cset_apply_dr,
+            require_step_packed=False,
+            require_run_loop=False,
+            require_superchain=True,
+        )
+        self.assertTrue(
+            any("cset2___redArg" in e and "lean_apply_3" in e for e in cset_bad.errors),
+            cset_bad.errors,
+        )
+
+        linked_sc = cpvm.analyze_pack64_objdump(
+            GOOD_SUPERCHAIN_OBJDUMP_H,
+            GOOD_SUPERCHAIN_OBJDUMP_DR,
+            require_step_packed=False,
+            require_run_loop=False,
+            linked_elf=True,
+            require_superchain=True,
+        )
+        self.assertTrue(any("lean_apply_3" in e for e in linked_sc.errors), linked_sc.errors)
+
+        # Dead `acquireCleanFrame` allowlist entry must be removed.
+        self.assertNotIn("acquireCleanFrame", cpvm.ALLOWED_LINKED_ELF_INLINED_SUBSTRS)
+        acf_dr = GOOD_OBJDUMP_DR.replace(
+            "lp_LeanQbe_LeanQbe_T_FastInterp_VM_execCall___redArg-0x4",
+            "lp_LeanQbe_LeanQbe_T_FastInterp_CallBank_acquireCleanFrame___redArg-0x4",
+        )
+        acf_res = cpvm.analyze_pack64_objdump(GOOD_OBJDUMP_H, acf_dr, linked_elf=True)
+        self.assertTrue(
+            any("acquireCleanFrame" in e for e in acf_res.errors), acf_res.errors
+        )
+
+        # CLI `--require-built` rejects missing `Pack64SuperChain.c.o*` when `Pack64SuperChain.lean` exists,
+        # and `--obj Pack64SuperChain.c.o.export` standalone audits cleanly.
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            repo = base / "repo"
+            fi_dir = repo / "LeanQbe/T/FastInterp"
+            ir_dir = repo / ".lake/build/ir/LeanQbe/T/FastInterp"
+            fi_dir.mkdir(parents=True)
+            ir_dir.mkdir(parents=True)
+            fake_objdump = self._install_fake_objdump(base)
+
+            (fi_dir / "Pack64VMStep.lean").write_text(_make_lean_src(138), encoding="utf-8")
+            (fi_dir / "Pack64VM.lean").write_text("-- vm\n", encoding="utf-8")
+            (fi_dir / "Pack64SuperChain.lean").write_text("-- sc\n", encoding="utf-8")
+            step_obj = ir_dir / "Pack64VMStep.c.o.export"
+            vm_obj = ir_dir / "Pack64VM.c.o.export"
+            sc_obj = ir_dir / "Pack64SuperChain.c.o.export"
+            step_obj.write_bytes(b"")
+            vm_obj.write_bytes(b"")
+
+            rc, _, err = self._run_captured(
+                [
+                    "--root", str(repo), "--no-warm-fallback",
+                    "--objdump", str(fake_objdump), "--require-built",
+                ]
+            )
+            self.assertEqual(rc, 1)
+            self.assertIn("Pack64SuperChain", err)
+
+            sc_obj.write_bytes(b"")
+            rc, out, err = self._run_captured(
+                [
+                    "--root", str(repo), "--no-warm-fallback",
+                    "--objdump", str(fake_objdump), "--obj", str(sc_obj),
+                ]
+            )
+            self.assertEqual(rc, 0, err)
+            self.assertIn("Pack64SuperChain.c.o.export", out)
 
     def test_live_repo_if_present(self) -> None:
         root = Path(__file__).resolve().parent.parent
