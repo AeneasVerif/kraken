@@ -569,6 +569,7 @@ public import LeanQbe.T.Examples.Cec.Build.FrontDoor19Flat
 public import LeanQbe.T.Examples.Cec.Build.FrontDoorFlat
 public import LeanQbe.T.Examples.Cec.Build.HybHelpers
 public import LeanQbe.T.Examples.Cec.Build.WitnessFlat
+public import LeanQbe.T.Examples.Cec.BvAigBlast
 public import LeanQbe.T.Examples.Cec.BvAigBridge
 public import LeanQbe.T.Examples.Cec.BvAigOps
 public import LeanQbe.T.Examples.Cec.BvFraigVerify
