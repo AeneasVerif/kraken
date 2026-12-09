@@ -250,9 +250,13 @@ def toVerifiedRule (vrw : VerifiedRewriteRule)
       exact h
     theoryWf := by
       have ht := vrw.theoryWf
-      simp only [RewriteRule.theoryWf, Bool.and_eq_true] at ht
-      simp only [RewriteRule.toRule, Rule.theoryWf, Pat.theoryWf, NodeOp.ofUInt16?_toUInt16,
-        isRarePureOp, List.all_cons, List.all_nil, Bool.and_true, ht.1.1, ht.1.2, ht.2]
+      dsimp only [RewriteRule.theoryWf] at ht
+      simp only [Bool.and_eq_true] at ht
+      dsimp only [RewriteRule.toRule, Rule.theoryWf]
+      conv => lhs; unfold Pat.theoryWf
+      rw [NodeOp.ofUInt16?_toUInt16]
+      dsimp only [isRarePureOp, List.all]
+      simp only [Bool.and_true, ht.1.1, ht.1.2, ht.2]
     sound := RewriteRule.sound_toRule vrw.sound }
 
 /-- Encode a list of `VerifiedRule`s into a `"CPCR"` binary ROM byte array. -/
@@ -263,14 +267,12 @@ end
 
 /-! ## 3. ROM Soundness Transfer Theorem & Declarative Rule Macros -/
 
-public section
-
 private theorem ruleId_lt_of_encodeRom_lookup {rules : List Rule} {rom : ByteArray}
     {ruleId : Nat} {rmeta : RomEntryMeta} {ruleWords : List UInt32}
     (henc : encodeRom rules = some rom)
     (hlu : romLookupEntry rom ruleId = some (rmeta, ruleWords)) :
     ruleId < rules.length := by
-  unfold encodeRom at henc
+  dsimp only [encodeRom] at henc
   by_cases hrlen : rules.length < 4294967296
   · simp only [hrlen, ↓reduceIte] at henc
     cases hsec : buildRomSections 0 rules with
@@ -290,9 +292,10 @@ private theorem ruleId_lt_of_encodeRom_lookup {rules : List Rule} {rom : ByteArr
         have hnr : hdr.nRules.toNat = rules.length := by
           change UInt32.toNat (UInt32.ofNat rules.length) = rules.length
           rw [UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt hrlen
-        unfold romLookupEntry at hlu
+        dsimp only [romLookupEntry] at hlu
         rw [bytesToWordsLE_wordsToBytesLE, hhdrList] at hlu
-        simp only [List.cons_append, List.nil_append, romLookupWords] at hlu
+        simp only [List.cons_append, List.nil_append] at hlu
+        dsimp only [romLookupWords] at hlu
         have hhdr : Wire.RomHeader.ofWords?
             #[Wire.romMagic, Wire.formatVersion, UInt32.ofNat rules.length,
               UInt32.ofNat codeWords.length] = some hdr := Wire.RomHeader.ofWords?_toWords hdr
@@ -304,50 +307,65 @@ private theorem ruleId_lt_of_encodeRom_lookup {rules : List Rule} {rom : ByteArr
         by_cases hk : ruleId < rules.length
         · exact hk
         · have hfalse : decide (ruleId < rules.length) = false := decide_eq_false hk
-          simp [hfalse] at hlu
+          simp only [hfalse, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at hlu
+          cases hlu
       · simp only [hclen, ↓reduceIte] at henc; cases henc
   · simp only [hrlen, ↓reduceIte] at henc; cases henc
 
 /-- Any `"CPCR"` ROM produced by `encodeVerifiedRom` satisfies `SemRomSound rom` (`<= std3`). -/
-theorem encodeVerifiedRom_sound {vrs : List VerifiedRule} {rom : ByteArray}
+public theorem encodeVerifiedRom_sound {vrs : List VerifiedRule} {rom : ByteArray}
     (henc : encodeVerifiedRom vrs = some rom) :
     SemRomSound rom := by
   intro ruleId rmeta ruleWords hlu
   have hk : ruleId < (vrs.map VerifiedRule.rule).length :=
     ruleId_lt_of_encodeRom_lookup henc hlu
-  have hkVr : ruleId < vrs.length := by simpa using hk
+  have hkVr : ruleId < vrs.length := by
+    rw [List.length_map] at hk; exact hk
   let vr := vrs[ruleId]
-  have hdec := decodeRomRule_encodeRom henc ruleId hk (by simpa [vr] using vr.wf)
+  have hwfElem : (vrs.map VerifiedRule.rule)[ruleId].wf = true := by
+    rw [List.getElem_map]; exact vr.wf
+  have hdec := decodeRomRule_encodeRom henc ruleId hk hwfElem
   refine ⟨(vrs.map VerifiedRule.rule)[ruleId], hdec, ?_, ?_, ?_⟩
-  · simpa using vr.wf
-  · simpa using vr.theoryWf
-  · simpa using vr.sound
+  · exact hwfElem
+  · rw [List.getElem_map]; exact vr.theoryWf
+  · rw [List.getElem_map]; exact vr.sound
 
-theorem pat_theoryWf_var (r : Nat) : Pat.theoryWf (.var r) = true := by simp [Pat.theoryWf]
-theorem pat_theoryWf_wild (w : Nat) : Pat.theoryWf (.wild w) = true := by simp [Pat.theoryWf]
-theorem pat_theoryWf_list (l : Nat) : Pat.theoryWf (.list l) = true := by simp [Pat.theoryWf]
-theorem pat_theoryWf_num (r : Nat) : Pat.theoryWf (.num r) = true := by simp [Pat.theoryWf]
-theorem pat_theoryWf_numx (e : List ExprOp) : Pat.theoryWf (.numx e) = true := by
-  simp [Pat.theoryWf]
-theorem pat_theoryWf_bvlit (rv rw : Nat) : Pat.theoryWf (.bvlit rv rw) = true := by
-  simp [Pat.theoryWf]
-theorem pat_theoryWf_bvx (k : BvxKind) (e1 e2 : List ExprOp) :
-    Pat.theoryWf (.bvx k e1 e2) = true := by simp [Pat.theoryWf]
-theorem pat_theoryWf_withGuard (g : Guard) (body : Pat) :
-    Pat.theoryWf (.withGuard g body) = body.theoryWf := by simp [Pat.theoryWf]
+public theorem pat_theoryWf_var (r : Nat) : Pat.theoryWf (.var r) = true := by
+  conv => lhs; unfold Pat.theoryWf
+public theorem pat_theoryWf_wild (w : Nat) : Pat.theoryWf (.wild w) = true := by
+  conv => lhs; unfold Pat.theoryWf
+public theorem pat_theoryWf_list (l : Nat) : Pat.theoryWf (.list l) = true := by
+  conv => lhs; unfold Pat.theoryWf
+public theorem pat_theoryWf_num (r : Nat) : Pat.theoryWf (.num r) = true := by
+  conv => lhs; unfold Pat.theoryWf
+public theorem pat_theoryWf_numx (e : List ExprOp) : Pat.theoryWf (.numx e) = true := by
+  conv => lhs; unfold Pat.theoryWf
+public theorem pat_theoryWf_bvlit (rv rw : Nat) : Pat.theoryWf (.bvlit rv rw) = true := by
+  conv => lhs; unfold Pat.theoryWf
+public theorem pat_theoryWf_bvx (k : BvxKind) (e1 e2 : List ExprOp) :
+    Pat.theoryWf (.bvx k e1 e2) = true := by
+  conv => lhs; unfold Pat.theoryWf
+public theorem pat_theoryWf_withGuard (g : Guard) (body : Pat) :
+    Pat.theoryWf (.withGuard g body) = body.theoryWf := by
+  conv => lhs; unfold Pat.theoryWf
 
-theorem pat_theoryWf_const_op (op : NodeOp) :
+public theorem pat_theoryWf_const_op (op : NodeOp) :
     Pat.theoryWf (.const op.toUInt16) = isRareConstOp op := by
-  simp [Pat.theoryWf, NodeOp.ofUInt16?_toUInt16]
+  conv => lhs; unfold Pat.theoryWf
+  rw [NodeOp.ofUInt16?_toUInt16]
 
-theorem pat_theoryWf_app_op (op : NodeOp) (args : List Pat) :
+public theorem pat_theoryWf_app_op (op : NodeOp) (args : List Pat) :
     Pat.theoryWf (.app op.toUInt16 args) = (isRarePureOp op && args.all Pat.theoryWf) := by
-  simp [Pat.theoryWf, NodeOp.ofUInt16?_toUInt16]
+  conv => lhs; unfold Pat.theoryWf
+  rw [NodeOp.ofUInt16?_toUInt16]
 
-theorem pat_theoryWf_appv_op (op : NodeOp) (se : Bool) (items : List Pat) :
+public theorem pat_theoryWf_appv_op (op : NodeOp) (se : Bool) (items : List Pat) :
     Pat.theoryWf (.appv op.toUInt16 se items) =
       (isVariadicOp op && items.all Pat.theoryWf) := by
-  simp [Pat.theoryWf, NodeOp.ofUInt16?_toUInt16]
+  conv => lhs; unfold Pat.theoryWf
+  rw [NodeOp.ofUInt16?_toUInt16]
+
+public section
 
 /-- Discharge `.theoryWf = true` without kernel-reducing `NodeOp.ofUInt16?`. -/
 macro "rare_theory_wf" : tactic =>
@@ -371,9 +389,10 @@ macro "rare_theory_wf" : tactic =>
       pat_theoryWf_var, pat_theoryWf_wild, pat_theoryWf_list, pat_theoryWf_num,
       pat_theoryWf_numx, pat_theoryWf_bvlit, pat_theoryWf_bvx, pat_theoryWf_withGuard,
       pat_theoryWf_const_op, pat_theoryWf_app_op, pat_theoryWf_appv_op,
-      isRareConstOp, isRarePureOp, isVariadicOp,
       List.all_cons, List.all_nil, Bool.and_true, Bool.true_and
     ]
+    try dsimp only [isRareConstOp, isRarePureOp, isVariadicOp]
+    try simp only [Bool.and_true, Bool.true_and]
     try rfl))
 
 /-- Declare and kernel-verify an equational RARE `VerifiedRewriteRule` (`lhs ↦ rhs`). -/
@@ -428,66 +447,430 @@ end
 
 /-! ## 4. Sample Verified RARE Rules Across Bool, Eq, ITE, BV, and Int -/
 
+private theorem dyn_congr {R : Type} {U D : Nat → Type} {σ : SmtSort}
+    {a b : Value R U D σ} (h : a = b) : (⟨σ, a⟩ : DynVal R U D) = ⟨σ, b⟩ :=
+  h ▸ rfl
+
+private theorem map_bool_inj {tm : TheoryModel} {xs ys : List Prop}
+    (h : xs.map (fun Q => (⟨.bool, Q⟩ : DynVal tm.R tm.U tm.D)) =
+      ys.map (fun Q => ⟨.bool, Q⟩)) : xs = ys := by
+  induction xs generalizing ys with
+  | nil => cases ys with | nil => rfl | cons _ _ => cases h
+  | cons x xs ih =>
+    cases ys with
+    | nil => cases h
+    | cons y ys =>
+      dsimp only [List.map] at h
+      have hhd := dynVal_bool_inj (List.cons.inj h).1
+      have htl := ih (List.cons.inj h).2
+      rw [hhd, htl]
+
+private theorem foldLeft1_bool_insert (op : Prop → Prop → Prop) (u mid : Prop)
+    (hassoc : ∀ a b c, op (op a b) c = op a (op b c))
+    (huL : ∀ a, op u a = a) (huR : ∀ a, op a u = a) (hmid : mid = u)
+    (xs ys : List Prop) :
+    foldLeft1 op u (xs ++ mid :: ys) = foldLeft1 op u (xs ++ ys) := by
+  subst mid
+  rw [foldLeft1_append op u hassoc huL huR xs (u :: ys),
+    foldLeft1_prepend op u hassoc huL huR ys u,
+    huL, foldLeft1_append op u hassoc huL huR xs ys]
+
+private theorem app1_den_elim {tm : TheoryModel} {si : SemInst tm} {op : NodeOp}
+    {p : Pat} {v : DynVal tm.R tm.U tm.D}
+    (h : PatDenotes tm si (papp op [p]) v) :
+    ∃ x, PatDenotes tm si p x ∧ evalPatPureOp? tm op [x] = some v := by
+  dsimp only [papp, PatDenotes] at h
+  rcases h with ⟨sop, dvs, hdec, _, hl, hev⟩
+  rw [NodeOp.ofUInt16?_toUInt16] at hdec; cases hdec
+  dsimp only [PatListDenotes] at hl
+  rcases hl with ⟨x, _, rfl, hx, rfl⟩
+  exact ⟨x, hx, hev⟩
+
+private theorem app2_den_elim {tm : TheoryModel} {si : SemInst tm} {op : NodeOp}
+    {p1 p2 : Pat} {v : DynVal tm.R tm.U tm.D}
+    (h : PatDenotes tm si (papp op [p1, p2]) v) :
+    ∃ x y, PatDenotes tm si p1 x ∧ PatDenotes tm si p2 y ∧
+      evalPatPureOp? tm op [x, y] = some v := by
+  dsimp only [papp, PatDenotes] at h
+  rcases h with ⟨sop, dvs, hdec, _, hl, hev⟩
+  rw [NodeOp.ofUInt16?_toUInt16] at hdec; cases hdec
+  dsimp only [PatListDenotes] at hl
+  rcases hl with ⟨x, _, rfl, hx, y, _, rfl, hy, rfl⟩
+  exact ⟨x, y, hx, hy, hev⟩
+
+private theorem app3_den_elim {tm : TheoryModel} {si : SemInst tm} {op : NodeOp}
+    {p1 p2 p3 : Pat} {v : DynVal tm.R tm.U tm.D}
+    (h : PatDenotes tm si (papp op [p1, p2, p3]) v) :
+    ∃ x y z, PatDenotes tm si p1 x ∧ PatDenotes tm si p2 y ∧
+      PatDenotes tm si p3 z ∧ evalPatPureOp? tm op [x, y, z] = some v := by
+  dsimp only [papp, PatDenotes] at h
+  rcases h with ⟨sop, dvs, hdec, _, hl, hev⟩
+  rw [NodeOp.ofUInt16?_toUInt16] at hdec; cases hdec
+  dsimp only [PatListDenotes] at hl
+  rcases hl with ⟨x, _, rfl, hx, y, _, rfl, hy, z, _, rfl, hz, rfl⟩
+  exact ⟨x, y, z, hx, hy, hz, hev⟩
+
+private theorem const_den_elim {tm : TheoryModel} {si : SemInst tm} {op : NodeOp}
+    {v : DynVal tm.R tm.U tm.D} (h : PatDenotes tm si (.const op.toUInt16) v) :
+    evalPatPureOp? tm op [] = some v := by
+  dsimp only [PatDenotes] at h
+  rcases h with ⟨sop, hdec, _, hev⟩
+  rw [NodeOp.ofUInt16?_toUInt16] at hdec; cases hdec
+  exact hev
+
+private theorem var_den_eq {tm : TheoryModel} {si : SemInst tm} {r : Nat}
+    {v : DynVal tm.R tm.U tm.D} (h : PatDenotes tm si (pvar r) v) :
+    si.terms r = some v := h
+
+private theorem bvZeroWidth_den_elim {tm : TheoryModel} {si : SemInst tm}
+    {v : DynVal tm.R tm.U tm.D}
+    (h : PatDenotes tm si (withBvWidth 0 0 (bvxZero (eReg 0))) v) :
+    ∃ (w : Nat) (x : BitVec w), si.terms 0 = some ⟨.bv w, x⟩ ∧ v = ⟨.bv w, 0#w⟩ := by
+  dsimp only [withBvWidth, bvxZero, pbvx, pguard, PatDenotes, SemGuardHolds,
+    evalBvx, evalExpr, eReg, evalExprGo, evalExprStep] at h
+  rcases h with ⟨⟨w, x, hterm, hnum, hwPos, hlt⟩, ⟨w1, z1, hbw, rfl⟩⟩
+  dsimp only [maxNumRegs, maxRpnDepth, List.length, List.all,
+    ExprOp.wf, exprWf, bind, Option.bind] at hbw
+  rw [hnum] at hbw
+  have hlt16 : (0 : Nat) < 16 := by decide
+  simp only [hlt16, hlt, decide_true, Bool.and_self, ↓reduceIte] at hbw
+  dsimp only [evalExprGo] at hbw
+  simp only [hwPos, ↓reduceIte] at hbw
+  cases hbw
+  exact ⟨w, x, hterm, rfl⟩
+
+private theorem numxZero_den_eq {tm : TheoryModel} {si : SemInst tm}
+    {v : DynVal tm.R tm.U tm.D} (h : PatDenotes tm si (pnumx (eLit 0)) v) :
+    v = ⟨.int, 0⟩ := by
+  dsimp only [pnumx, eLit, PatDenotes, evalExpr, evalExprGo, evalExprStep,
+    ExprOp.wf, exprWf, maxRpnDepth, List.length, List.all] at h
+  rcases h with ⟨n, hn, rfl⟩
+  cases hn
+  rfl
+
+private theorem bool_appv_const_mid_sound {sop opC : NodeOp} {u : Prop}
+    (hsop : sop = .and ∨ sop = .or)
+    (hconst : ∀ {tm : TheoryModel} {v : DynVal tm.R tm.U tm.D},
+      evalPatPureOp? tm opC [] = some v → v = ⟨.bool, u⟩)
+    (hins : ∀ xs ys : List Prop,
+      boolVariadicFold sop (xs ++ u :: ys) = boolVariadicFold sop (xs ++ ys))
+    {tm : TheoryModel} {si : SemInst tm} {vL vR : DynVal tm.R tm.U tm.D}
+    (hL : PatDenotes tm si
+      (pappv sop [plist 0, .const opC.toUInt16, plist 1]) vL)
+    (hR : PatDenotes tm si (pappv sop [plist 0, plist 1]) vR) :
+    vL = vR := by
+  dsimp only [pappv, plist, PatDenotes] at hL hR
+  rcases hL with ⟨_, dvsL, hdecL, _, hitemsL, hevL⟩
+  rw [NodeOp.ofUInt16?_toUInt16] at hdecL; cases hdecL
+  rcases hR with ⟨_, dvsR, hdecR, _, hitemsR, hevR⟩
+  rw [NodeOp.ofUInt16?_toUInt16] at hdecR; cases hdecR
+  dsimp only [AppvItemsDenotes] at hitemsL hitemsR
+  rcases hitemsL with ⟨xs0, _, rfl, hl0, vC, _, rfl, hC, xs1, _, rfl, hl1, rfl⟩
+  rcases hitemsR with ⟨ys0, _, rfl, jl0, ys1, _, rfl, jl1, rfl⟩
+  rw [hl0] at jl0; cases jl0
+  rw [hl1] at jl1; cases jl1
+  have hvC : vC = ⟨.bool, u⟩ := hconst (const_den_elim hC)
+  subst hvC
+  have hsop' : sop = .and ∨ sop = .or ∨ sop = .xor := hsop.elim .inl (fun h => .inr (.inl h))
+  rcases (appvSemOp_bool_false_iff hsop').mp hevL with ⟨psL, hmapL, rfl⟩
+  rcases (appvSemOp_bool_false_iff hsop').mp hevR with ⟨psR, hmapR, rfl⟩
+  rcases append_eq_map hmapL with ⟨ps0, psRest, rfl, hx0, hrest⟩
+  rcases cons_eq_map hrest with ⟨mid, ps1, rfl, hmid, hx1⟩
+  have hmidEq : mid = u := (dynVal_bool_inj hmid).symm
+  rcases append_eq_map hmapR with ⟨qs0, qs1, rfl, hq0, hq1⟩
+  obtain rfl := map_bool_inj (hx0.symm.trans hq0)
+  obtain rfl := map_bool_inj (hx1.symm.trans hq1)
+  rw [hmidEq]
+  exact dyn_congr (hins ps0 ps1)
+
 public section
 
 rare_rewrite ruleBoolNotNot :
   pNot (pNot (pvar 0)) ↦ pvar 0 with [gBool 0]
-  by rare_bool
+  by
+    intro tm si _ _ vL vR hL hR _
+    dsimp only [mkRewriteRule] at hL hR
+    rcases app1_den_elim hL with ⟨v1, h1, hevL⟩
+    rcases (evalPatPureOp?_not_iff).mp hevL with ⟨P1, hdv1, rfl⟩
+    have hv1 : v1 = ⟨.bool, P1⟩ := by cases hdv1; rfl
+    subst hv1
+    rcases app1_den_elim h1 with ⟨v0, h0, hev1⟩
+    rcases (evalPatPureOp?_not_iff).mp hev1 with ⟨P0, hdv0, hP1⟩
+    have hv0 : v0 = ⟨.bool, P0⟩ := by cases hdv0; rfl
+    subst hv0
+    have hPeq : P1 = ¬ P0 := dynVal_bool_inj hP1
+    obtain rfl : vR = ⟨.bool, P0⟩ := Option.some.inj ((var_den_eq hR).symm.trans (var_den_eq h0))
+    rw [hPeq]
+    exact dyn_congr (propext Classical.not_not)
 
 rare_rewrite ruleBoolAndTrue :
   pAndV [plist 0, pTrue, plist 1] ↦ pAndV [plist 0, plist 1]
-  by rare_bool
+  by
+    intro tm si _ _ vL vR hL hR _
+    dsimp only [mkRewriteRule, pAndV, pTrue] at hL hR
+    exact bool_appv_const_mid_sound (Or.inl rfl)
+      (fun h => (evalPatPureOp?_boolTrue_iff).mp h)
+      (fun xs ys => by
+        dsimp only [boolVariadicFold]
+        exact foldLeft1_bool_insert _ True True smtAnd_assoc smtAnd_true_left
+          smtAnd_true_right rfl xs ys)
+      hL hR
 
 rare_rewrite ruleBoolOrFalse :
   pOrV [plist 0, pFalse, plist 1] ↦ pOrV [plist 0, plist 1]
-  by rare_bool
+  by
+    intro tm si _ _ vL vR hL hR _
+    dsimp only [mkRewriteRule, pOrV, pFalse] at hL hR
+    exact bool_appv_const_mid_sound (Or.inr rfl)
+      (fun h => (evalPatPureOp?_boolFalse_iff).mp h)
+      (fun xs ys => by
+        dsimp only [boolVariadicFold]
+        exact foldLeft1_bool_insert _ False False smtOr_assoc smtOr_false_left
+          smtOr_false_right rfl xs ys)
+      hL hR
 
 rare_rewrite ruleEqRefl :
   pEq (pvar 0) (pvar 0) ↦ pTrue
-  by rare_bool
+  by
+    intro tm si _ _ vL vR hL hR _
+    dsimp only [mkRewriteRule] at hL hR
+    rcases app2_den_elim hL with ⟨x, y, hx, hy, hevL⟩
+    obtain rfl : x = y := Option.some.inj ((var_den_eq hx).symm.trans (var_den_eq hy))
+    rcases (evalPatPureOp?_eq_pair_iff).mp hevL with ⟨σ, a, b, ha, hb, rfl⟩
+    subst ha
+    have hab : a = b := eq_of_heq (Sigma.mk.inj hb).2
+    subst hab
+    rw [(evalPatPureOp?_boolTrue_iff).mp (const_den_elim hR)]
+    exact dyn_congr (propext ⟨fun _ => trivial, fun _ => rfl⟩)
 
 rare_rewrite ruleEqSymm :
   pEq (pvar 0) (pvar 1) ↦ pEq (pvar 1) (pvar 0)
-  by rare_bool
+  by
+    intro tm si _ _ vL vR hL hR _
+    dsimp only [mkRewriteRule] at hL hR
+    rcases app2_den_elim hL with ⟨xL, yL, hxL, hyL, hevL⟩
+    rcases app2_den_elim hR with ⟨yR, xR, hyR, hxR, hevR⟩
+    obtain rfl : xL = xR := Option.some.inj ((var_den_eq hxL).symm.trans (var_den_eq hxR))
+    obtain rfl : yL = yR := Option.some.inj ((var_den_eq hyL).symm.trans (var_den_eq hyR))
+    rcases (evalPatPureOp?_eq_pair_iff).mp hevL with ⟨σ, a, b, rfl, hb, rfl⟩
+    rcases (evalPatPureOp?_eq_pair_iff).mp hevR with ⟨σ', b', a', hb', ha', rfl⟩
+    cases ha'
+    have hbeq : b = b' := eq_of_heq (Sigma.mk.inj (hb.symm.trans hb')).2
+    subst hbeq
+    exact dyn_congr (propext eq_comm)
 
 rare_rewrite ruleIteTrue :
   pIte pTrue (pvar 0) (pvar 1) ↦ pvar 0 with [gSame 0 1]
-  by rare_bool
+  by
+    intro tm si _ _ vL vR hL hR _
+    dsimp only [mkRewriteRule] at hL hR
+    rcases app3_den_elim hL with ⟨vc, v0, v1, hc, h0, h1, hevL⟩
+    rw [(evalPatPureOp?_boolTrue_iff).mp (const_den_elim hc)] at hevL
+    rcases (evalPatPureOp?_ite_iff).mp hevL with ⟨c, σ, t, e, heq, rfl⟩
+    have hcT : c = True := (dynVal_bool_inj (List.cons.inj heq).1).symm
+    have hv0 : v0 = ⟨σ, t⟩ := (List.cons.inj (List.cons.inj heq).2).1
+    obtain rfl : vR = v0 := Option.some.inj ((var_den_eq hR).symm.trans (var_den_eq h0))
+    rw [hv0, hcT]
+    dsimp only [Ops.Core.smtIte]
+    simp only [↓reduceIte]
 
 rare_rewrite ruleIteSame :
   pIte (pvar 0) (pvar 1) (pvar 1) ↦ pvar 1 with [gBool 0]
-  by rare_bool
+  by
+    intro tm si _ _ vL vR hL hR _
+    dsimp only [mkRewriteRule] at hL hR
+    rcases app3_den_elim hL with ⟨vc, v1, v1', _, h1, h1', hevL⟩
+    obtain rfl : v1 = v1' := Option.some.inj ((var_den_eq h1).symm.trans (var_den_eq h1'))
+    rcases (evalPatPureOp?_ite_iff).mp hevL with ⟨c, σ, t, e, heq, rfl⟩
+    have hv1 : v1 = ⟨σ, t⟩ := (List.cons.inj (List.cons.inj heq).2).1
+    have hv1' : v1 = ⟨σ, e⟩ := (List.cons.inj (List.cons.inj (List.cons.inj heq).2).2).1
+    have hte : t = e := eq_of_heq (Sigma.mk.inj (hv1.symm.trans hv1')).2
+    obtain rfl : vR = v1 := Option.some.inj ((var_den_eq hR).symm.trans (var_den_eq h1))
+    rw [hv1, hte]
+    dsimp only [Ops.Core.smtIte]
+    exact dyn_congr (ite_self e)
 
 rare_rewrite ruleIteNot :
-  pIte (pNot (pvar 0)) (pvar 1) (pvar 2) ↦ pIte (pvar 0) (pvar 2) (pvar 1) with [gBool 0, gSame 1 2]
-  by rare_bool
+  pIte (pNot (pvar 0)) (pvar 1) (pvar 2) ↦
+    pIte (pvar 0) (pvar 2) (pvar 1) with [gBool 0, gSame 1 2]
+  by
+    intro tm si _ _ vL vR hL hR _
+    dsimp only [mkRewriteRule] at hL hR
+    rcases app3_den_elim hL with ⟨vn, v1L, v2L, hn, h1L, h2L, hevL⟩
+    rcases app1_den_elim hn with ⟨v0L, h0L, hevn⟩
+    rcases (evalPatPureOp?_not_iff).mp hevn with ⟨P0, hdv0, hvn⟩
+    have hv0L : v0L = ⟨.bool, P0⟩ := by cases hdv0; rfl
+    subst hv0L; subst hvn
+    rcases app3_den_elim hR with ⟨v0R, v2R, v1R, h0R, h2R, h1R, hevR⟩
+    obtain rfl : v1L = v1R := Option.some.inj ((var_den_eq h1L).symm.trans (var_den_eq h1R))
+    obtain rfl : v2L = v2R := Option.some.inj ((var_den_eq h2L).symm.trans (var_den_eq h2R))
+    have hv0Eq : v0R = ⟨.bool, P0⟩ :=
+      Option.some.inj ((var_den_eq h0R).symm.trans (var_den_eq h0L))
+    subst hv0Eq
+    rcases (evalPatPureOp?_ite_iff).mp hevL with ⟨cL, σ, tL, eL, heqL, rfl⟩
+    rcases (evalPatPureOp?_ite_iff).mp hevR with ⟨cR, σ', tR, eR, heqR, rfl⟩
+    have hcL : cL = ¬ P0 := (dynVal_bool_inj (List.cons.inj heqL).1).symm
+    have hcR : cR = P0 := (dynVal_bool_inj (List.cons.inj heqR).1).symm
+    have ht1 : (⟨σ, tL⟩ : DynVal tm.R tm.U tm.D) = ⟨σ', eR⟩ :=
+      (List.cons.inj (List.cons.inj heqL).2).1.symm.trans
+        (List.cons.inj (List.cons.inj (List.cons.inj heqR).2).2).1
+    cases ht1
+    have he1 : eL = tR := eq_of_heq (Sigma.mk.inj
+      ((List.cons.inj (List.cons.inj (List.cons.inj heqL).2).2).1.symm.trans
+        (List.cons.inj (List.cons.inj heqR).2).1)).2
+    subst he1; rw [hcL, hcR]
+    apply dyn_congr
+    dsimp only [Ops.Core.smtIte]
+    by_cases hP : P0
+    · simp only [hP, not_true_eq_false, ↓reduceIte]
+    · simp only [hP, not_false_eq_true, ↓reduceIte]
 
 rare_rewrite ruleBvAddZero :
   pBvAdd2 (pvar 0) (withBvWidth 0 0 (bvxZero (eReg 0))) ↦ pvar 0 with [gWidth 0 0]
-  by rare_bv
+  by
+    intro tm si _ _ vL vR hL hR _
+    dsimp only [mkRewriteRule] at hL hR
+    rcases app2_den_elim hL with ⟨x, z, hx, hz, hevL⟩
+    rcases bvZeroWidth_den_elim hz with ⟨w, x0, hterm0, rfl⟩
+    have hxEq : x = ⟨.bv w, x0⟩ := Option.some.inj ((var_den_eq hx).symm.trans hterm0)
+    subst hxEq
+    rcases (evalPatPureOp?_bv_nary_iff (op := .bvadd) rfl).mp hevL with
+      ⟨w', y0, ys, hmap, rfl⟩
+    cases (Sigma.mk.inj (List.cons.inj hmap).1).1
+    have hy0 : x0 = y0 := dynVal_bv_inj (List.cons.inj hmap).1
+    have hys : ys = [0#w] := by
+      have htl := (List.cons.inj hmap).2
+      cases ys with
+      | nil => cases htl
+      | cons y1 ys' =>
+        cases ys' with
+        | cons _ _ => cases (List.cons.inj htl).2
+        | nil =>
+          dsimp only [List.map] at htl
+          exact congrArg (· :: []) (dynVal_bv_inj (List.cons.inj htl).1).symm
+    subst hy0; subst hys
+    obtain rfl : vR = ⟨.bv w, x0⟩ := Option.some.inj ((var_den_eq hR).symm.trans hterm0)
+    dsimp only [bvVariadicFold, Ops.Bv.bvadd]
+    rw [foldLeft1_cons_cons, foldLeft1_singleton]
+    exact dyn_congr (BitVec.add_zero x0)
 
 rare_rewrite ruleBvAndNotSelf :
-  pBvAnd2 (pvar 0) (pBvNot (pvar 0)) ↦ withBvWidth 0 0 (bvxZero (eReg 0)) with [gWidth 0 0]
-  by rare_bv
+  pBvAnd2 (pvar 0) (pBvNot (pvar 0)) ↦
+    withBvWidth 0 0 (bvxZero (eReg 0)) with [gWidth 0 0]
+  by
+    intro tm si _ _ vL vR hL hR _
+    dsimp only [mkRewriteRule] at hL hR
+    rcases app2_den_elim hL with ⟨x, nx, hx, hnx, hevL⟩
+    rcases app1_den_elim hnx with ⟨x', hx', hevnx⟩
+    rcases bvZeroWidth_den_elim hR with ⟨w, x0, hterm0, rfl⟩
+    have hxEq : x = ⟨.bv w, x0⟩ := Option.some.inj ((var_den_eq hx).symm.trans hterm0)
+    have hx'Eq : x' = ⟨.bv w, x0⟩ := Option.some.inj ((var_den_eq hx').symm.trans hterm0)
+    subst hxEq; subst hx'Eq
+    rcases (evalPatPureOp?_bv_un_iff (Or.inl rfl)).mp hevnx with ⟨w1, x1, hx1, rfl⟩
+    cases (Sigma.mk.inj (List.cons.inj hx1).1).1
+    have hx1Eq : x0 = x1 := dynVal_bv_inj (List.cons.inj hx1).1
+    subst hx1Eq
+    rcases (evalPatPureOp?_bv_nary_iff (op := .bvand) rfl).mp hevL with
+      ⟨w', y0, ys, hmap, rfl⟩
+    cases (Sigma.mk.inj (List.cons.inj hmap).1).1
+    have hy0 : x0 = y0 := dynVal_bv_inj (List.cons.inj hmap).1
+    have hys : ys = [Ops.Bv.bvnot x0] := by
+      have htl := (List.cons.inj hmap).2
+      cases ys with
+      | nil => cases htl
+      | cons y1 ys' =>
+        cases ys' with
+        | cons _ _ => cases (List.cons.inj htl).2
+        | nil =>
+          dsimp only [List.map] at htl
+          exact congrArg (· :: []) (dynVal_bv_inj (List.cons.inj htl).1).symm
+    subst hy0; subst hys
+    dsimp only [bvVariadicFold, Ops.Bv.bvand, Ops.Bv.bvnot]
+    rw [foldLeft1_cons_cons, foldLeft1_singleton]
+    exact dyn_congr (BitVec.and_not_self x0)
 
 rare_rewrite ruleBvXorSelf :
   pBvXor2 (pvar 0) (pvar 0) ↦ withBvWidth 0 0 (bvxZero (eReg 0)) with [gWidth 0 0]
-  by rare_bv
+  by
+    intro tm si _ _ vL vR hL hR _
+    dsimp only [mkRewriteRule] at hL hR
+    rcases app2_den_elim hL with ⟨x, y, hx, hy, hevL⟩
+    rcases bvZeroWidth_den_elim hR with ⟨w, x0, hterm0, rfl⟩
+    have hxEq : x = ⟨.bv w, x0⟩ := Option.some.inj ((var_den_eq hx).symm.trans hterm0)
+    have hyEq : y = ⟨.bv w, x0⟩ := Option.some.inj ((var_den_eq hy).symm.trans hterm0)
+    subst hxEq; subst hyEq
+    rcases (evalPatPureOp?_bv_nary_iff (op := .bvxor) rfl).mp hevL with
+      ⟨w', y0, ys, hmap, rfl⟩
+    cases (Sigma.mk.inj (List.cons.inj hmap).1).1
+    have hy0 : x0 = y0 := dynVal_bv_inj (List.cons.inj hmap).1
+    have hys : ys = [x0] := by
+      have htl := (List.cons.inj hmap).2
+      cases ys with
+      | nil => cases htl
+      | cons y1 ys' =>
+        cases ys' with
+        | cons _ _ => cases (List.cons.inj htl).2
+        | nil =>
+          dsimp only [List.map] at htl
+          exact congrArg (· :: []) (dynVal_bv_inj (List.cons.inj htl).1).symm
+    subst hy0; subst hys
+    dsimp only [bvVariadicFold, Ops.Bv.bvxor]
+    rw [foldLeft1_cons_cons, foldLeft1_singleton]
+    exact dyn_congr (BitVec.xor_self (x := x0))
 
 rare_rewrite ruleIntAddZero :
   pIntAdd2 (pvar 0) (pnumx (eLit 0)) ↦ pvar 0 with [gInt 0]
-  by rare_arith
+  by
+    intro tm si _ _ vL vR hL hR _
+    dsimp only [mkRewriteRule] at hL hR
+    rcases app2_den_elim hL with ⟨x, z, hx, hz, hevL⟩
+    rw [numxZero_den_eq hz] at hevL
+    rcases (evalPatPureOp?_int_nary_iff (op := .intAdd) rfl).mp hevL with ⟨ns, hns, rfl⟩
+    rcases ns with _ | ⟨n0, _ | ⟨n1, _ | _⟩⟩ <;> try (cases hns; done)
+    have hxEq : x = ⟨.int, n0⟩ := (List.cons.inj hns).1
+    have hzEq : (0 : Int) = n1 := dynVal_int_inj (List.cons.inj (List.cons.inj hns).2).1
+    subst hzEq
+    obtain rfl : vR = x := Option.some.inj ((var_den_eq hR).symm.trans (var_den_eq hx))
+    rw [hxEq]
+    dsimp only [intVariadicFold, Ops.Ints.intAdd]
+    rw [foldLeft1_cons_cons, foldLeft1_singleton]
+    exact dyn_congr (Int.add_zero n0)
 
 rare_rewrite ruleIntSubSelf :
   pIntSub (pvar 0) (pvar 0) ↦ pnumx (eLit 0) with [gInt 0]
-  by rare_arith
+  by
+    intro tm si _ _ vL vR hL hR _
+    dsimp only [mkRewriteRule] at hL hR
+    rcases app2_den_elim hL with ⟨x, y, hx, hy, hevL⟩
+    obtain rfl : x = y := Option.some.inj ((var_den_eq hx).symm.trans (var_den_eq hy))
+    rcases (evalPatPureOp?_int_bin_iff (op := .intSub) rfl).mp hevL with ⟨a, b, hab, rfl⟩
+    have ha : x = ⟨.int, a⟩ := (List.cons.inj hab).1
+    have hb : x = ⟨.int, b⟩ := (List.cons.inj (List.cons.inj hab).2).1
+    have habEq : a = b := dynVal_int_inj (ha.symm.trans hb)
+    subst habEq
+    rw [numxZero_den_eq hR]
+    dsimp only [intBinTotalSem, Ops.Ints.intSub]
+    exact dyn_congr (Int.sub_self a)
 
 rare_rewrite ruleIntNegNeg :
   pIntNeg (pIntNeg (pvar 0)) ↦ pvar 0 with [gInt 0]
-  by rare_arith
+  by
+    intro tm si _ _ vL vR hL hR _
+    dsimp only [mkRewriteRule] at hL hR
+    rcases app1_den_elim hL with ⟨v1, h1, hevL⟩
+    rcases (evalPatPureOp?_int_un_iff (op := .intNegOp) rfl).mp hevL with ⟨a1, ha1, rfl⟩
+    rcases app1_den_elim h1 with ⟨v0, h0, hev1⟩
+    rcases (evalPatPureOp?_int_un_iff (op := .intNegOp) rfl).mp hev1 with ⟨a0, ha0, hv1⟩
+    have h1eq : v1 = ⟨.int, a1⟩ := (List.cons.inj ha1).1
+    have hv0eq : v0 = ⟨.int, a0⟩ := (List.cons.inj ha0).1
+    have haEq : a1 = -a0 := dynVal_int_inj (h1eq.symm.trans hv1)
+    obtain rfl : vR = v0 := Option.some.inj ((var_den_eq hR).symm.trans (var_den_eq h0))
+    rw [hv0eq, haEq]
+    dsimp only [intUnSem, Ops.Ints.intNeg]
+    exact dyn_congr (Int.neg_neg a0)
 
 /-- Pre-verified starter ROM bundling all 14 sample rules across Bool, Eq, ITE, BV, and Int. -/
-@[expose] public def sampleVerifiedRules : List VerifiedRule :=
+@[expose] def sampleVerifiedRules : List VerifiedRule :=
   [ toVerifiedRule ruleBoolNotNot
   , toVerifiedRule ruleBoolAndTrue
   , toVerifiedRule ruleBoolOrFalse
