@@ -104,7 +104,8 @@ public theorem s2_01_imul3_reg_stepB_computes_o1_mul_imm : s2_01_imul3_reg_stepB
     dsimp only
     simp only [dite_eq_left (show 1 ≤ 4 ∧ 4 ≤ ((mkBytes [0x48, 0x6B, 0xC3, 0x05]).extract 0
         (min (0 + 15) (mkBytes [0x48, 0x6B, 0xC3, 0x05]).size)).size by decide)]
-    simp only [dirClean, opClean, ↓reduceIte]
+    dsimp only [dirClean, opClean]
+    simp only [↓reduceIte]
     intro _ _ _ _
     exact ⟨rfl, rfl⟩
 #assert_std3 s2_01_imul3_reg_stepB_computes_o1_mul_imm

@@ -8,7 +8,7 @@ public import LeanQbe.T.Wasm.Safety
 public import LeanQbe.T.Main
 public import LeanQbe.T.MainLinkScc
 public import LeanQbe.T.MainCertProof
-public import LeanQbeTest.T.WasmCertKit
+import LeanQbeTest.T.WasmCertKit
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Wasm.Decode
 meta import LeanQbe.T.Wasm.Pipeline
@@ -45,8 +45,6 @@ This module imports neither `Kraken.X64` nor `Kraken.AArch64` and defines zero `
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbeTest.T.WasmBulkMemTest
 
 open Std Std.ExtHashMap
@@ -55,13 +53,13 @@ open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.LinkScc
 /-! ## 1. Arch-Neutral Compilation Harness & Opcode / Validation Tests -/
 
 /-- Pure target-neutral GPR ISA configuration supporting all 64-bit scalar operations. -/
-@[expose] def bmTestGpr := WasmCertKit.wasmTestGpr
+def bmTestGpr := WasmCertKit.wasmTestGpr
 
 /-- Pure target-neutral Frame ISA configuration with 8 arg/return registers. -/
-@[expose] def bmTestFrame := WasmCertKit.wasmTestFrame
+def bmTestFrame := WasmCertKit.wasmTestFrame
 
 /-- Target-neutral `Isa` for `#guard` compilation checks across x64 and AArch64 legal targets. -/
-@[expose] def bmTestIsa := WasmCertKit.wasmTestIsa
+def bmTestIsa := WasmCertKit.wasmTestIsa
 
 /-- Check acyclic compilation of `qm` against `lt` on `bmTestIsa`. -/
 def checkBmCompile := WasmCertKit.wasmCheckCompile
@@ -105,7 +103,7 @@ private def badBmMod (ft : WFuncTy) (bd : List WInstr) (mem : Option WMemSpec :=
 `clang --target=wasm32 -O2 -nostdlib -mbulk-memory -Wl,--no-entry -Wl,--export-all -Wl,--strip-all`
 exposing `test_mem_size`, `test_mem_grow`, `test_mem_fill`, `test_mem_copy` (unused
 `__stack_pointer` global mutability byte set from `0x01` to `0x00` for sandbox immutability). -/
-def probeWasm : ByteArray := ⟨#[
+public def probeWasm : ByteArray := ⟨#[
   0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x10, 0x03, 0x60, 0x00, 0x01,
   0x7f, 0x60, 0x01, 0x7f, 0x01, 0x7f, 0x60, 0x03, 0x7f, 0x7f, 0x7f, 0x00, 0x03, 0x05,
   0x04, 0x00, 0x01, 0x02, 0x02, 0x05, 0x03, 0x01, 0x00, 0x02, 0x06, 0x08, 0x01, 0x7f,
@@ -121,27 +119,27 @@ def probeWasm : ByteArray := ⟨#[
   0x20, 0x00, 0x20, 0x01, 0x20, 0x02, 0xfc, 0x0a, 0x00, 0x00, 0x0b, 0x0b
 ]⟩
 
-@[expose] def fnSize : WFunc :=
+@[expose] public def fnSize : WFunc :=
   { name := "test_mem_size", typeIdx := 0, locals := [], body := [.memory_size] }
-@[expose] def fnGrow : WFunc :=
+@[expose] public def fnGrow : WFunc :=
   { name := "test_mem_grow", typeIdx := 1, locals := [], body := [.local_get 0, .memory_grow] }
-@[expose] def fnFill : WFunc :=
+@[expose] public def fnFill : WFunc :=
   { name := "test_mem_fill", typeIdx := 2, locals := [], body :=
       [.block .empty [.local_get 2, .eqz .i32, .br_if 0,
         .local_get 0, .local_get 1, .local_get 2, .memory_fill]] }
-@[expose] def fnCopy : WFunc :=
+@[expose] public def fnCopy : WFunc :=
   { name := "test_mem_copy", typeIdx := 2, locals := [], body :=
       [.block .empty [.local_get 2, .eqz .i32, .br_if 0,
         .local_get 0, .local_get 1, .local_get 2, .memory_copy]] }
 
-@[expose] def bulkMod : WModule :=
+@[expose] public def bulkMod : WModule :=
   { types := [{ params := [], results := [.i32] }, { params := [.i32], results := [.i32] },
       { params := [.i32, .i32, .i32], results := [] }]
     funcs := [fnSize, fnGrow, fnFill, fnCopy]
     memory := some { initPages := 2, maxPages := none }
     globals := [{ ty := .i32, mut_ := false, init := 66560#64 }] }
 
-@[expose] def bulkQbe : Module := lowerModule bulkMod
+@[expose] public def bulkQbe : Module := lowerModule bulkMod
 
 #guard match decodeAndLowerWasm probeWasm with
   | .ok (m, qm) =>
@@ -159,15 +157,16 @@ def probeWasm : ByteArray := ⟨#[
     checkBmCompile LegalTarget.x64 qm && checkBmCompile LegalTarget.aarch64 qm
   | .error _ => false
 
-theorem bm_probe_scc {m : WModule} {qm : Module}
+public theorem bm_probe_scc {m : WModule} {qm : Module}
     (h : decodeAndLowerWasm probeWasm = .ok (m, qm)) (Γext : Env) :
     ∀ i : Nat, ((WasmSandboxEnv m i).restrict (qm.fns.map Fn.sig)).le (Env.semScc qm Γext) :=
   decodeAndLowerWasm_semScc h Γext
 
-theorem bm_valid : validateModule bulkMod = true := by decide
-theorem bm_acyclic : bulkQbe.checkAcyclic = true := lowerModule_checkAcyclic bm_valid (by decide)
-theorem bm_wf : ∀ fn ∈ bulkQbe.fns, fn.Wf := lowerModule_wf bulkMod
-theorem bm_modOk : ModuleOk (WasmSandboxEnvAny bulkMod) bulkQbe :=
+public theorem bm_valid : validateModule bulkMod = true := by decide
+public theorem bm_acyclic : bulkQbe.checkAcyclic = true :=
+  lowerModule_checkAcyclic bm_valid (by decide)
+public theorem bm_wf : ∀ fn ∈ bulkQbe.fns, fn.Wf := lowerModule_wf bulkMod
+public theorem bm_modOk : ModuleOk (WasmSandboxEnvAny bulkMod) bulkQbe :=
   lowerModule_moduleOk bm_valid rfl bm_acyclic
 
 theorem bm_wp : ∀ f ∈ bulkQbe.fns, ∀ (xs : Tup Val f.as) (m : Mem 64)
@@ -176,7 +175,7 @@ theorem bm_wp : ∀ f ∈ bulkQbe.fns, ∀ (xs : Tup Val f.as) (m : Mem 64)
   intro f hf; rcases List.mem_iff_append.mp hf with ⟨pre, post, hsp⟩
   exact (bm_modOk.fnsOk pre f post hsp).2.2
 
-theorem bm_semScc (Γext : Env) : ∀ i : Nat,
+public theorem bm_semScc (Γext : Env) : ∀ i : Nat,
     ((WasmSandboxEnv bulkMod i).restrict (bulkQbe.fns.map Fn.sig)).le (Env.semScc bulkQbe Γext) :=
   lowerModule_semScc bm_valid rfl Γext
 
@@ -236,7 +235,7 @@ private theorem bv64_8_mul_sub {d : Nat} (_hd : d < 8192) :
     BitVec.ofNat 64 (8 * (8192 - d)) - 8#64 = BitVec.ofNat 64 (8 * (8192 - (d + 1))) := by
   c0_bv_omega
 
-theorem emitMemZeroPage_zero {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+public theorem emitMemZeroPage_zero {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {base : BitVec 64} {ws : List (BitVec 64)} {R' : Mem 64 → Prop} {mem : Mem 64}
     (hlen : ws.length = 8192) (pagePtr : Arg Val i64) (hptr : pagePtr.val = base)
     (hm : (array64 base ws ⋆ R') mem) (kDone : Expr Val Cont rs)
@@ -272,7 +271,7 @@ theorem emitMemZeroPage_zero {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
         ⟨0, by omega, rfl, rfl, by simp [hptr], by simpa using hm⟩
 
 /-- Reference specification for filling `d` bytes from `dst` with `b`. -/
-def listFillAux (b : BitVec 8) (dst : Nat) : Nat → List (BitVec 8) → List (BitVec 8)
+public def listFillAux (b : BitVec 8) (dst : Nat) : Nat → List (BitVec 8) → List (BitVec 8)
   | 0, bs => bs
   | d + 1, bs => (listFillAux b dst d bs).set (dst + d) b
 
@@ -283,7 +282,7 @@ theorem listFillAux_length (b : BitVec 8) (dst : Nat) :
 
 /-- Unified `memmove` specification parameterized by direction (`fwd = true` copies `0..d`,
 `fwd = false` copies `n-1..n-d`). -/
-def listCopyMemmove (fwd : Bool) (dst src n : Nat) : Nat → List (BitVec 8) → List (BitVec 8)
+public def listCopyMemmove (fwd : Bool) (dst src n : Nat) : Nat → List (BitVec 8) → List (BitVec 8)
   | 0, bs => bs
   | d + 1, bs =>
     let cur := listCopyMemmove fwd dst src n d bs
@@ -348,7 +347,7 @@ theorem listCopyMemmove_memmove (fwd : Bool) (dst src n : Nat)
         simp [show (dst ≤ i ∧ i < dst + d) ↔ (dst ≤ i ∧ i < dst + (d + 1)) by omega]
 
 /-- Reference specification for forward copy (`dst ≤ src`) of `d` bytes. -/
-def listCopyFwdAux (dst src : Nat) : Nat → List (BitVec 8) → List (BitVec 8) :=
+public def listCopyFwdAux (dst src : Nat) : Nat → List (BitVec 8) → List (BitVec 8) :=
   listCopyMemmove true dst src 0
 
 theorem listCopyFwdAux_length (dst src : Nat) :
@@ -364,7 +363,7 @@ theorem listCopyFwdAux_memmove (dst src : Nat) (hle : dst ≤ src) :
   fun d bs => listCopyMemmove_memmove true dst src 0 hle d bs (fun h => by cases h)
 
 /-- Reference specification for backward copy (`src < dst`) of `d` steps out of `n`. -/
-def listCopyBwdAux (dst src n : Nat) : Nat → List (BitVec 8) → List (BitVec 8) :=
+public def listCopyBwdAux (dst src n : Nat) : Nat → List (BitVec 8) → List (BitVec 8) :=
   listCopyMemmove false dst src n
 
 theorem listCopyBwdAux_length (dst src n : Nat) :
@@ -396,7 +395,7 @@ private theorem bv64_ptr_succ {base : BitVec 64} {a : Nat} :
     (base + BitVec.ofNat 64 a) + 1#64 = base + BitVec.ofNat 64 (a + 1) := by c0_bv_omega
 
 /-- Fuel consumed by 8-byte word-chunked + byte-tail bulk memory loops on `n` bytes. -/
-@[expose] def bulkFuelCost (n : Nat) : Nat := n / 8 + n % 8
+@[expose] public def bulkFuelCost (n : Nat) : Nat := n / 8 + n % 8
 
 private theorem bv64_sub8_nat {a b : Nat} (hle : b + 8 ≤ a) (_ha : a < 2 ^ 64) :
     BitVec.ofNat 64 (a - b) - 8#64 = BitVec.ofNat 64 (a - (b + 8)) := by c0_bv_omega
@@ -1238,7 +1237,7 @@ private theorem sep_ctx_arr {vmCtx b l c : BitVec 64} {bs : List (BitVec 8)}
 
 /-- Concrete `Func.wp` behavioral proof for `memory.size`: returns current pages
 `(curLen >>> 16).setWidth 32` without touching memory (`mem' = mem`) or host frame `R`. -/
-theorem bm_size_ok (Γ : Env) (vmCtx memBase curLen memCap fuel : BitVec 64)
+public theorem bm_size_ok (Γ : Env) (vmCtx memBase curLen memCap fuel : BitVec 64)
     (R : Mem 64 → Prop) (mem : Mem 64) (X : XPost)
     (hm : WasmMemInv true vmCtx memBase curLen memCap R mem) :
     Func.wp Γ (lowerFn bulkMod fnSize).body (vmCtx, fuel, ()) mem
@@ -1256,9 +1255,11 @@ theorem bm_size_ok (Γ : Env) (vmCtx memBase curLen memCap fuel : BitVec 64)
       cases hxs; dsimp only [Blocks.get_here, tupSplit, varsTup]; rw [wp_ret_]
       exact ⟨by simp [vals], rfl, hRm⟩)
     fun _ _ => by
-      simp only [lowerSeq, lowerSimpleInstr, appendZeroLocals_nil,
-        popArgsAux, popExpectS, Bind.bind, Option.bind,
-        show ([] : List WValTy).length ≤ 32 from by decide, ↓reduceIte]
+      rw [lowerSeq_simple_step (hi := rfl)]
+      simp only [show ([] : List WValTy).length ≤ 32 from by decide, ↓reduceIte]
+      dsimp only [lowerSimpleInstr, appendZeroLocals_nil, popArgsAux, popExpectS,
+        Bind.bind, Option.bind]
+      simp only [↓reduceIte, lowerSeq]
       refine emitMemSize_wp (.var vmCtx) rfl hm _ ?_; rw [wp_ret_]; exact ⟨by simp [vals], rfl, hm⟩
 
 private theorem fnGrow_wp_step {Γ : Env} {X : XPost}
@@ -1291,8 +1292,15 @@ private theorem fnGrow_wp_step {Γ : Env} {X : XPost}
     (fun _ ⟨fRet, rRet, ⟨⟩⟩ m' h => by
       dsimp only [Blocks.get_here, varsTup]; rw [wp_ret_]; exact hDone fRet rRet m' h)
     fun _ _ => ?_
-  simp only [lowerSeq, lowerSimpleInstr, pop32, popArgsAux, popExpectS, getLocal,
-    Bind.bind, Option.bind, varsTup, ↓reduceIte, emitMemGrow]
+  rw [lowerSeq_simple_step (hi := rfl)]
+  simp only [show ([WValTy.i32] : List WValTy).length ≤ 32 from by decide, ↓reduceIte]
+  dsimp only [lowerSimpleInstr, appendZeroLocals, getLocal, getLocalWithOrigin,
+    GetElem?.getElem?, List.get?Internal, varsTup]
+  rw [lowerSeq_simple_step (hi := rfl)]
+  simp only [show ([WValTy.i32] : List WValTy).length ≤ 32 from by decide, ↓reduceIte]
+  dsimp only [lowerSimpleInstr, pop32, popArgsAux, popExpectS, Bind.bind, Option.bind,
+    emitMemGrow]
+  simp only [↓reduceIte, lowerSeq]
   refine wp_join_group (fun xs m' => P xs.1 xs.2.1 m')
     (fun _ ⟨fD, rD, ⟨⟩⟩ m' h => by
       dsimp only [Blocks.get_here]; rw [wp_ret_]; exact hDone fD rD m' h)
@@ -1316,7 +1324,7 @@ private theorem fnGrow_wp_step {Γ : Env} {X : XPost}
 /-- Concrete `Func.wp` behavioral proof for valid `memory.grow (delta := 1#32)`: zeroes all `8192`
 64-bit words in `[memBase + 65536, memBase + 131072)`, updates `[vmCtx + 8]` to `131072#64`,
 returns `(0#32, fuel - 1#64, 1#32, ())`, and preserves `memBase..+65536` and host frame `R`. -/
-theorem bm_grow_ok (Γ : Env) (vmCtx memBase fuel : BitVec 64)
+public theorem bm_grow_ok (Γ : Env) (vmCtx memBase fuel : BitVec 64)
     (oldWs : List (BitVec 64)) (hlen : oldWs.length = 8192) (R : Mem 64 → Prop) (mem : Mem 64)
     (X : XPost) (hf : 1 ≤ fuel.toNat)
     (hm : (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) 65536#64 ⋆
@@ -1370,7 +1378,7 @@ theorem bm_grow_ok (Γ : Env) (vmCtx memBase fuel : BitVec 64)
 
 /-- Concrete `Func.wp` behavioral proof for over-cap `memory.grow (delta := 2#32)`: returns
 `0xFFFFFFFF#32` (`-1`) with `status = 0#32`, `mem' = mem` (zero writes), and `R mem'`. -/
-theorem bm_grow_fail (Γ : Env) (vmCtx memBase fuel : BitVec 64)
+public theorem bm_grow_fail (Γ : Env) (vmCtx memBase fuel : BitVec 64)
     (R : Mem 64 → Prop) (mem : Mem 64) (X : XPost)
     (hm : WasmMemInv true vmCtx memBase 65536#64 131072#64 R mem) :
     Func.wp Γ (lowerFn bulkMod fnGrow).body (vmCtx, fuel, 2#32, ()) mem
@@ -1386,7 +1394,7 @@ theorem bm_grow_fail (Γ : Env) (vmCtx memBase fuel : BitVec 64)
 
 /-- Atomic OOF check for `memory.grow (delta := 2#32)` with `fuel := 1#64`: pre-check traps with
 `status = 2#32`, `remFuel = 0#64`, and leaves `mem' = mem` (zero pages zeroed above `memLen`). -/
-theorem bm_grow_oof_atomic (Γ : Env) (vmCtx memBase : BitVec 64)
+public theorem bm_grow_oof_atomic (Γ : Env) (vmCtx memBase : BitVec 64)
     (R : Mem 64 → Prop) (mem : Mem 64) (X : XPost)
     (hm : WasmMemInv true vmCtx memBase 65536#64 196608#64 R mem) :
     Func.wp Γ (lowerFn bulkMod fnGrow).body (vmCtx, 1#64, 2#32, ()) mem
@@ -1426,9 +1434,8 @@ local macro "wasm_bm_void3_head"
       rcases xs with ⟨fBlk, ⟨⟩⟩
       dsimp only [Blocks.get_here, varsTup]; rw [wp_ret_]; exact $hDone fBlk m' h)
     (fun $jBlk:ident $hjBlk:ident => ?_)
-  simp only [lowerSimpleInstr, emitBrIfBranch]
-  dsimp only [appendZeroLocals, zeroArgs, pushArgsAux, getLocal, getLocalWithOrigin,
-    GetElem?.getElem?, List.get?Internal]
+  dsimp only [lowerSimpleInstr, emitBrIfBranch, appendZeroLocals, zeroArgs, pushArgsAux,
+    getLocal, getLocalWithOrigin, GetElem?.getElem?, List.get?Internal]
   simp only [popArgsAux, pop32,
     show ([WValTy.i32, WValTy.i32, WValTy.i32] : List WValTy).length ≤ 32 from by decide,
     ↓reduceIte]
@@ -1498,7 +1505,7 @@ private theorem u32_ule_false {a b : BitVec 32} (h : b.toNat < a.toNat) :
 
 /-- Concrete `Func.wp` behavioral proof for `memory.fill`: fills `[dst .. dst+n)` with
 `val.setWidth 8`, preserves `R`, and deducts `bulkFuelCost n.toNat` fuel units. -/
-theorem bm_fill_ok (Γ : Env) (vmCtx memBase memLen memCap fuel : BitVec 64)
+public theorem bm_fill_ok (Γ : Env) (vmCtx memBase memLen memCap fuel : BitVec 64)
     (dst val n : BitVec 32) (bs : List (BitVec 8))
     (R : Mem 64 → Prop) (mem : Mem 64) (X : XPost)
     (hnNz : n ≠ 0#32) (hfn : bulkFuelCost n.toNat ≤ fuel.toNat)
@@ -1578,7 +1585,7 @@ private theorem fnCopy_wp_step {Γ : Env} {X : XPost}
 /-- Concrete `Func.wp` behavioral proof for overlapping forward `memory.copy` (`dst ≤ src`):
 matches `listCopyFwdAux` (exact `memmove`), preserves host frame `R`, and deducts
 `bulkFuelCost n.toNat` fuel. -/
-theorem bm_copy_fwd (Γ : Env) (vmCtx memBase memLen memCap fuel : BitVec 64)
+public theorem bm_copy_fwd (Γ : Env) (vmCtx memBase memLen memCap fuel : BitVec 64)
     (dst src n : BitVec 32) (bs : List (BitVec 8)) (R : Mem 64 → Prop) (mem : Mem 64)
     (X : XPost) (hnNz : n ≠ 0#32) (hfwd : dst.toNat ≤ src.toNat)
     (hfn : bulkFuelCost n.toNat ≤ fuel.toNat)
@@ -1612,7 +1619,7 @@ theorem bm_copy_fwd (Γ : Env) (vmCtx memBase memLen memCap fuel : BitVec 64)
 /-- Concrete `Func.wp` behavioral proof for overlapping backward `memory.copy` (`src < dst`):
 matches `listCopyBwdAux` (exact `memmove`), preserves host frame `R`, and deducts
 `bulkFuelCost n.toNat` fuel. -/
-theorem bm_copy_bwd (Γ : Env) (vmCtx memBase memLen memCap fuel : BitVec 64)
+public theorem bm_copy_bwd (Γ : Env) (vmCtx memBase memLen memCap fuel : BitVec 64)
     (dst src n : BitVec 32) (bs : List (BitVec 8)) (R : Mem 64 → Prop) (mem : Mem 64)
     (X : XPost) (hnNz : n ≠ 0#32) (hbwd : src.toNat < dst.toNat)
     (hfn : bulkFuelCost n.toNat ≤ fuel.toNat)
@@ -1648,7 +1655,7 @@ theorem bm_copy_bwd (Γ : Env) (vmCtx memBase memLen memCap fuel : BitVec 64)
 
 /-- Multi-chunk unaligned regression test for 8-byte-chunked + tail `memory.fill` (`n = 19` bytes =
 `2`×8B words + `3`B tail, costing `bulkFuelCost 19 = 5` fuel instead of `19`). -/
-theorem bm_fill_chunk19 (Γ : Env) (vmCtx memBase memLen memCap : BitVec 64)
+public theorem bm_fill_chunk19 (Γ : Env) (vmCtx memBase memLen memCap : BitVec 64)
     (bs : List (BitVec 8)) (R : Mem 64 → Prop) (mem : Mem 64) (X : XPost)
     (hlen : 22 ≤ memLen.toNat) (hbs : 22 ≤ bs.length)
     (hm : (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
@@ -1663,7 +1670,7 @@ theorem bm_fill_chunk19 (Γ : Env) (vmCtx memBase memLen memCap : BitVec 64)
 
 /-- Multi-chunk 2-byte-overlapping forward `memory.copy` (`dst = 3, src = 5, n = 19`) proves
 `2`×8B + `3`B tail matches exact bytewise `memmove` (`listCopyFwdAux`) at `5` fuel. -/
-theorem bm_copy_fwd_overlap19 (Γ : Env) (vmCtx memBase memLen memCap : BitVec 64)
+public theorem bm_copy_fwd_overlap19 (Γ : Env) (vmCtx memBase memLen memCap : BitVec 64)
     (bs : List (BitVec 8)) (R : Mem 64 → Prop) (mem : Mem 64) (X : XPost)
     (hlen : 24 ≤ memLen.toNat) (hbs : 24 ≤ bs.length)
     (hm : (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
@@ -1679,7 +1686,7 @@ theorem bm_copy_fwd_overlap19 (Γ : Env) (vmCtx memBase memLen memCap : BitVec 6
 
 /-- Multi-chunk 2-byte-overlapping backward `memory.copy` (`dst = 5, src = 3, n = 19`) proves
 `2`×8B + `3`B tail matches exact bytewise `memmove` (`listCopyBwdAux`) at `5` fuel. -/
-theorem bm_copy_bwd_overlap19 (Γ : Env) (vmCtx memBase memLen memCap : BitVec 64)
+public theorem bm_copy_bwd_overlap19 (Γ : Env) (vmCtx memBase memLen memCap : BitVec 64)
     (bs : List (BitVec 8)) (R : Mem 64 → Prop) (mem : Mem 64) (X : XPost)
     (hlen : 24 ≤ memLen.toNat) (hbs : 24 ≤ bs.length)
     (hm : (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
@@ -1706,7 +1713,7 @@ private def exBytes : List (BitVec 8) :=
 
 /-- Adversarial `u32` wraparound OOB `memory.fill (dst = 0xFFFFFFF0, n = 32)` on 64 KiB memory:
 traps cleanly (`status = 1#32`) with zero memory writes (`mem' = mem`) and `R mem'`. -/
-theorem bm_fill_oob (Γ : Env) (vmCtx memBase memCap fuel : BitVec 64)
+public theorem bm_fill_oob (Γ : Env) (vmCtx memBase memCap fuel : BitVec 64)
     (R : Mem 64 → Prop) (mem : Mem 64) (X : XPost)
     (hm : WasmMemInv true vmCtx memBase 65536#64 memCap R mem) :
     Func.wp Γ (lowerFn bulkMod fnFill).body (vmCtx, fuel, 0xFFFFFFF0#32, 0xAB#32, 32#32, ()) mem
@@ -1719,7 +1726,7 @@ theorem bm_fill_oob (Γ : Env) (vmCtx memBase memCap fuel : BitVec 64)
 
 /-- Adversarial `u32` wraparound OOB `memory.copy (dst = 0xFFFFFFF0, src = 0, n = 32)` on 64 KiB
 memory: traps cleanly (`status = 1#32`) with zero memory writes (`mem' = mem`) and `R mem'`. -/
-theorem bm_copy_wrap (Γ : Env) (vmCtx memBase memCap fuel : BitVec 64)
+public theorem bm_copy_wrap (Γ : Env) (vmCtx memBase memCap fuel : BitVec 64)
     (R : Mem 64 → Prop) (mem : Mem 64) (X : XPost)
     (hm : WasmMemInv true vmCtx memBase 65536#64 memCap R mem) :
     Func.wp Γ (lowerFn bulkMod fnCopy).body (vmCtx, fuel, 0xFFFFFFF0#32, 0#32, 32#32, ()) mem

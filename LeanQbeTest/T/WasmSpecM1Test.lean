@@ -196,8 +196,8 @@ theorem m1_memFill_oof_atomic (Γ : Env) (vmCtx memBase memLen memCap : BitVec 6
   have hLen : [WValTy.i32, WValTy.i32, WValTy.i32].length ≤ 32 := by decide
   repeat
     rw [lowerSeq_simple_step (hi := rfl)]
-    simp only [lowerSimpleInstr, popArgsAux, pop32, getLocal, getLocalWithOrigin, hLen,
-      ↓reduceIte]
+    dsimp only [lowerSimpleInstr, popArgsAux, pop32, getLocal, getLocalWithOrigin]
+    simp only [hLen, ↓reduceIte]
   simp only [lowerSeq, emitMemFill, emitLoadMemLen]
   wasm_wp_let
   rw [wp_load_, arg_var_val]
@@ -241,8 +241,8 @@ theorem m1_memCopy_oof_atomic (Γ : Env) (vmCtx memBase memLen memCap : BitVec 6
   have hLen : [WValTy.i32, WValTy.i32, WValTy.i32].length ≤ 32 := by decide
   repeat
     rw [lowerSeq_simple_step (hi := rfl)]
-    simp only [lowerSimpleInstr, popArgsAux, pop32, getLocal, getLocalWithOrigin, hLen,
-      ↓reduceIte]
+    dsimp only [lowerSimpleInstr, popArgsAux, pop32, getLocal, getLocalWithOrigin]
+    simp only [hLen, ↓reduceIte]
   simp only [lowerSeq, emitMemCopy, emitLoadMemLen]
   wasm_wp_let
   rw [wp_load_, arg_var_val]

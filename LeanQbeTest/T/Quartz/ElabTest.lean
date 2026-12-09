@@ -409,7 +409,7 @@ private def predFn {var : QType → Type} {n : Nat} : QFn var (.bits n) (.bits n
 private def cycleFn {var : QType → Type} : QFn var (.bits 8) (.bits 8) :=
   (quartz| fun z =>
     let s := succFn(z)
-    predFn(s))
+    $(predFn)(s))
 
 quartz_package! test_global_polyfn from cycleFn
 
@@ -419,7 +419,7 @@ example : countLetFns (test_global_polyfn (fun _ => Unit) (fun _ _ => Unit)) = 2
 theorem ok_cycle (z : BitVec 8) :
     (test_global_polyfn QType.interp QType.interpFn).interp z = z := by
   rw [test_global_polyfn_interp]
-  simp only [cycleFn, predFn, succFn, QFn.interp, QFnEExpr.interp, QFnExpr.interp, QBinop.interp]
+  dsimp only [cycleFn, predFn, succFn, QFn.interp, QFnEExpr.interp, QFnExpr.interp, QBinop.interp]
   bv_omega
 
 -- `test_fn2fns_arity.v` port

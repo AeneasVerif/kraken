@@ -1222,8 +1222,9 @@ theorem quartzAlu8_netlist_spec (op : BitVec 3) (a b : BitVec 8)
       · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl (hmk 6 (by decide) h6)))))))
     · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (hmk 7 (by decide) h7)))))))
   rcases hop with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    simp [quartzAlu8, QFns.interp, QEExpr.interp, QExpr.interp, QPath.get,
-      QType.structGetAt, QUnop.interp, QBinop.interp, BitVec.extractLsb']
+    (dsimp only [quartzAlu8, QFns.interp, QEExpr.interp, QExpr.interp, QPath.get,
+      QType.structGetAt, QUnop.interp, QBinop.interp]
+     simp [BitVec.extractLsb'])
 
 /-! ## 4. Quartz 4×4→8 Multiplier (`quartzMul4Spec`, `quartzMul4ShiftAdd`, `Cec.Netlist` &
   `Arisca`) -/

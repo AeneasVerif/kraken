@@ -346,7 +346,7 @@ public theorem runBs_of_check (P : Prog) : ∀ (a b : Nat) (s mid : StateBs),
 private theorem dstepBs_next {P : Prog} {d : Descr} {s s' : StateBs}
     (h : dstepBs P d s = .next s') :
     AVM.dstep P d s.toAVM = .next s'.toAVM := by
-  cases d <;> simp only [dstepBs, AVM.dstep, StateBs.toAVM] at h ⊢
+  cases d <;> dsimp only [dstepBs, AVM.dstep, StateBs.toAVM] at h ⊢
   · cases h; rfl
   · cases h; rfl
   · cases h; rfl
@@ -391,7 +391,7 @@ private theorem dstepBs_next {P : Prog} {d : Descr} {s s' : StateBs}
 private theorem dstepBs_done {P : Prog} {d : Descr} {s : StateBs}
     {rs : List UInt64} {bs : List UInt8} (h : dstepBs P d s = .done rs bs) :
     AVM.dstep P d s.toAVM = .done rs (bs.At 0#64) := by
-  cases d <;> simp only [dstepBs, AVM.dstep, StateBs.toAVM] at h ⊢
+  cases d <;> dsimp only [dstepBs, AVM.dstep, StateBs.toAVM] at h ⊢
   all_goals try (cases h; done)
   · split at h <;> cases h
   · split at h <;> cases h

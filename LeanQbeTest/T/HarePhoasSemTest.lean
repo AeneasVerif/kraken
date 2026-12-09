@@ -340,9 +340,9 @@ theorem subsliceCapFn_harec_cap (p : NonNullPtr) (m : Mem 64) :
       (fun r m' => r.len = 1#64 ∧ r.cap = 3#64 ∧ m' = m) (fun _ _ => False) := by
   unfold Func.wp Func.wpBody subsliceCapFn
   dsimp only [Expr.Wp, SliceVal.ofPtr]
-  split
+  rw [ite_eq_left]
   · exact ⟨by decide, by decide, rfl⟩
-  · next h => exact h ⟨by decide, by decide⟩
+  · exact ⟨by decide, by decide⟩
 
 /-- `HF-02` (§6.7.26.6, §6.7.47.12): `fn f(s: []u64, r: (u64 | err_zero)) (void | err_zero) =
 { s[len(s)] = r?; void };` — OOB target `s[len(s)]` aborts with `.indexOob` **before** `r?`
@@ -793,17 +793,30 @@ private def nullableDerefOrFn : Func [.nullablePtr .u64, .u64] .u64 :=
 
 theorem nullableDerefOrFn_wf : nullableDerefOrFn.Wf := by hare_wf
 
+private theorem wp_matchNull_eq {retTy u t : HareTy} {ds : List DeferWp}
+    {Q : Post t} {R : Post retTy} {A : AbortPost}
+    (s : Expr Val Label FnSpec retTy (.nullablePtr u))
+    (n : Expr Val Label FnSpec retTy t)
+    (p : Val (.ptr u) → Expr Val Label FnSpec retTy t) (m : Mem 64) :
+    Expr.Wp ds Q R A (.matchNull s n p) m =
+      Expr.Wp ds (fun (x : Option NonNullPtr) m' =>
+        match x with
+        | none => Expr.Wp ds Q R A n m'
+        | some nn => Expr.Wp ds Q R A (p nn) m') R A s m := by
+  delta Expr.Wp; congr 4
+
 theorem nullableDerefOrFn_null (d : BitVec 64) (m : Mem 64) :
     nullableDerefOrFn.wp (none, d, ()) m (fun v m' => v = d ∧ m' = m) (fun _ _ => False) := by
   unfold Func.wp Func.wpBody nullableDerefOrFn
-  simp only [Expr.Wp, and_self]
+  dsimp only [Expr.Wp]; rw [wp_matchNull_eq]; dsimp only [Expr.Wp]
+  exact ⟨rfl, rfl⟩
 
 theorem nullableDerefOrFn_some {p : NonNullPtr} {v d : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (cell64 p.addr v ⋆ R) m) :
     nullableDerefOrFn.wp (some p, d, ()) m (fun r m' => r = v ∧ m' = m) (fun _ _ => False) := by
   unfold Func.wp Func.wpBody nullableDerefOrFn
-  simp only [Expr.Wp]
-  exact ⟨v, loadHare_cell64 hm, rfl, trivial⟩
+  dsimp only [Expr.Wp]; rw [wp_matchNull_eq]; dsimp only [Expr.Wp]
+  exact ⟨v, loadHare_cell64 hm, rfl, rfl⟩
 
 /-- `fn cast_nonnull_deref(p: nullable *u64) u64 = *(p as *u64);` -/
 private def castNonNullDerefFn : Func [.nullablePtr .u64] .u64 :=
