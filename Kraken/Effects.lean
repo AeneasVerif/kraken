@@ -22,6 +22,7 @@ inductive Effects (Data : Type)
   | done (a : MachineState Data)
   | unimplemented (msg : String)
   | gp_unaligned (addr : BitVec 64) (w : Nat)
+  | divide_error
   | unaligned_sp (sp : BitVec 64)
   | nonmem_load (dmem : DataMem) (addr : BitVec 64) (bits : Nat)
       (ret : BitVec bits → DataMem → Effects Data)
@@ -48,6 +49,7 @@ def Effects.run {Data : Type} (h : UInt64) : Effects Data → Except String (Mac
   | .unimplemented msg => .error msg
   | .gp_unaligned addr w =>
     .error s!"#GP: Memory op at {repr addr} did not have mandatory alignment of {w}"
+  | .divide_error => .error "#DE: Divide error"
   | .unaligned_sp sp => .error s!"SP={sp} (is not 16-byte aligned)"
   | .require_read_access _ ok | .require_write_access _ ok | .require_exec_access _ ok =>
     (ok ()).run h

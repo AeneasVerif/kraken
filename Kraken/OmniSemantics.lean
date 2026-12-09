@@ -74,6 +74,7 @@ namespace Kraken
   | .done a => post a
   | .unimplemented _ => False
   | .gp_unaligned .. => False
+  | .divide_error => False
   | .unaligned_sp .. => False
   | .nonmem_load .. => False
   | .nonmem_store .. => False
