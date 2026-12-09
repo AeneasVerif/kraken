@@ -1432,11 +1432,13 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.AuditCaveats
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInv
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInvConcrete
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Rv32IsaSpec
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.SocBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.AxiFabricSpecs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CacheSpecs
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreStageSpecs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CoreUnitsSpecs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.CsrMmuSpecs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.DatapathIsaSpecs
@@ -1447,6 +1449,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.RtlBridgeSpecs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.Rv32DatapathRef
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.Rv32DecodeRef
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocDatasheetSpecs
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocLiveDatasheetSpecs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs.SocUnitsSpecs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.SramModel
 public import LeanQbe.T.Examples.Quartz.DbWf
