@@ -20,6 +20,7 @@ public import LeanQbe.T.Examples.Sundance.Check.Full
 public import LeanQbe.T.Examples.Sundance.Src.Cnf
 public import LeanQbe.T.Examples.Sundance.Src.KissatBridge
 public import LeanQbe.T.Examples.Sundance.Src.CdclT
+public import LeanQbe.T.Examples.Sundance.Src.BvTheoryElim
 public import LeanQbe.T.Examples.Sundance.Src.LiraSmt2
 import LeanQbe.T.Frontend.C0.Cpp.Elab
 meta import LeanQbe.T.LeanLCNF.LcnfC0BigNum
@@ -36,6 +37,7 @@ meta import LeanQbe.T.Examples.Sundance.Src.Header
 meta import LeanQbe.T.Examples.Sundance.Src.Cnf
 meta import LeanQbe.T.Examples.Sundance.Src.KissatBridge
 meta import LeanQbe.T.Examples.Sundance.Src.CdclT
+meta import LeanQbe.T.Examples.Sundance.Src.BvTheoryElim
 meta import LeanQbe.T.Examples.Sundance.Src.LiraSmt2
 meta import LeanQbe.T.Frontend.C0.Cpp.Elab
 
@@ -1931,6 +1933,10 @@ namespace sundance::drv {
 extern \"C\" u64 sundance_validate_model_bytes(const u8 *prob_ptr, u64 prob_len,
                                                const u8 *mdl_ptr, u64 mdl_len,
                                                u8 *work_ptr, u64 work_cap);
+extern \"C\" u64 sundance_bv_elim_can_route(const u8 *p, u64 plen, u8 *w, u64 wcap);
+extern \"C\" u64 sundance_bv_elim_solve_scpr(const u8 *p, u64 pf, u8 *s, u64 sc, u8 *w, u64 wc);
+extern \"C\" u64 sundance_validate_abv_model(const u8 *p, u64 pl, const u8 *m, u64 ml,
+                                             u8 *w, u64 wc);
 
 static bool drv_prob_has_arith_preds_or_div(const u8 *p, u64 plen) {
   if (p == nullptr || plen < 64ULL) { return false; }
@@ -2062,7 +2068,9 @@ static u64 drv_gate_scpr_core(const u8 *scpr, u64 scpr_len, u64 meta_packed,
   }
 
   if (verdict == SUND_SAT) {
-    u64 mok = sundance_validate_model_bytes(prob, p_len, pay, pay_len, wptr, wcap);
+    u64 mok = (pay_len >= 4ULL && drv_rd32(pay, 0ULL) == 0x4D564241u)
+                ? sundance_validate_abv_model(prob, p_len, pay, pay_len, wptr, wcap)
+                : sundance_validate_model_bytes(prob, p_len, pay, pay_len, wptr, wcap);
     if (mok != 1ULL) {
       drv_wr32(out_ptr, 16ULL, SUND_FLAG_MODEL_FAILCLOSE);
       return 0ULL;
@@ -2160,14 +2168,21 @@ extern \"C\" u64 sundance_solve_and_check(const u8 *in_ptr, u64 in_len_and_query
     u64 pk_fe = (fe_cap > 0xFFFFFFFFULL ? 0xFFFFFFFFULL : fe_cap) | fuel_hi;
     rc = sundance_prop_close_frontend(fe_buf, pk_fe, scpr_buf, scpr_cap, eng_work, eng_wcap);
   } else if ((tmask & THEORY_BV) != 0u) {
-    if ((tmask & ~(THEORY_BV | THEORY_LIA)) != 0u ||
-        sundance_bv_can_route_prob(fe_buf + fe_poff, fe_plen, eng_work, eng_wcap) == 0ULL) {
+    const u8 *fp = fe_buf + fe_poff;
+    if ((tmask & ~(THEORY_BV | THEORY_LIA)) == 0u &&
+        sundance_bv_can_route_prob(fp, fe_plen, eng_work, eng_wcap) != 0ULL) {
+      eng = ENG_BV;
+      rc = drv_solve_bv_prob_to_scpr(fp, fe_plen | fuel_hi, scpr_buf, scpr_cap,
+                                     eng_work, eng_wcap);
+    } else if ((tmask & ~(THEORY_BV | THEORY_LIA | THEORY_ARRAY | THEORY_UF)) == 0u &&
+               sundance_bv_elim_can_route(fp, fe_plen, eng_work, eng_wcap) != 0ULL) {
+      eng = ENG_BV;
+      rc = sundance_bv_elim_solve_scpr(fp, fe_plen | fuel_hi, scpr_buf, scpr_cap,
+                                       eng_work, eng_wcap);
+    } else {
       drv_wr32(out_ptr, 16ULL, SUND_FLAG_UNSUP_FAILCLOSE);
       return 0ULL;
     }
-    eng = ENG_BV;
-    rc = drv_solve_bv_prob_to_scpr(fe_buf + fe_poff, fe_plen | fuel_hi,
-                                   scpr_buf, scpr_cap, eng_work, eng_wcap);
   } else if ((tmask & ~(THEORY_UF | THEORY_DT | THEORY_QUANT | THEORY_ARRAY)) == 0u ||
              ((tmask & (THEORY_DT | THEORY_QUANT | THEORY_ARRAY)) != 0u &&
               (tmask & ~(THEORY_UF | THEORY_DT | THEORY_QUANT | THEORY_ARRAY | THEORY_LIA)) == 0u &&
@@ -2247,6 +2262,7 @@ def sundanceSolverFns : List Fn :=
   ++ kissatBridgeFns
   ++ kissat_prop_driver_fns
   ++ cdclTFullFns
+  ++ bvTheoryElimFns
   ++ liraTableauFns
   ++ lraSimplexFns
   ++ liraBbFns
@@ -2389,9 +2405,9 @@ theorem sundanceDriverFns_wf : ∀ f ∈ sundanceDriverFns, f.Wf := by
 theorem sundanceSolverMod_wf : ∀ f ∈ sundanceSolverMod.fns, f.Wf := by
   intro f hf
   simp only [sundanceSolverMod, sundanceSolverFns, List.mem_append] at hf
-  rcases hf with (((((((((((((((((((((((((h1 | h2) | h3) | h4) | h5) | h6) | h7) | h8) | h9) |
+  rcases hf with ((((((((((((((((((((((((((h1 | h2) | h3) | h4) | h5) | h6) | h7) | h8) | h9) |
     h10) | h11) | h12) | h13) | h14) | h15) | h16) | h17) | h18) | h19) | h20) | h21) | h22) |
-    h23) | h24) | h25) | h26)
+    h23) | h24) | h25) | h26) | h27)
   · exact allocAndBigNum_wf_local f (List.mem_append_left _ h1)
   · exact allocAndBigNum_wf_local f (List.mem_append_right _ h2)
   · exact lfkCoreFns_wf_local f (List.mem_append_left _ h3)
@@ -2412,12 +2428,13 @@ theorem sundanceSolverMod_wf : ∀ f ∈ sundanceSolverMod.fns, f.Wf := by
   · exact kissatBridgeModule_wf f h18
   · exact kissat_prop_driver_fns_wf f h19
   · exact cdclTFull_fns_wf f h20
-  · exact liraTableauFns_wf f h21
-  · exact lraSimplexFns_wf f h22
-  · exact liraBbFns_wf f h23
-  · exact farkasEmitFns_wf f h24
-  · exact liraSmt2Fns_wf f h25
-  · exact sundanceDriverFns_wf f h26
+  · exact bvTheoryElimFns_wf f h21
+  · exact liraTableauFns_wf f h22
+  · exact lraSimplexFns_wf f h23
+  · exact liraBbFns_wf f h24
+  · exact farkasEmitFns_wf f h25
+  · exact liraSmt2Fns_wf f h26
+  · exact sundanceDriverFns_wf f h27
 
 theorem sundanceSolverMod_externs : sundanceSolverMod.externs = [] := rfl
 
