@@ -6,7 +6,7 @@ public import LeanQbe.Bedrock2.Semantics
 public import Kraken.SeparationMem
 import all Kraken.Separation
 
-@[expose] public section
+public section
 
 open Std Std.ExtHashMap
 
@@ -25,19 +25,23 @@ theorem shamt_small (hw : w = 32 ∨ w = 64) {k : Nat} (hk : k < w) : k % 2 ^ Na
 theorem shamt_ofNat_small (hw : w = 32 ∨ w = 64) {k : Nat} (hk : k < w) :
     shamt (BitVec.ofNat w k) = k := by
   have hk' : k < 2 ^ w := Nat.lt_of_lt_of_le hk (Nat.le_of_lt (Nat.lt_two_pow_self))
-  rw [shamt, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk', shamt_small hw hk]
+  dsimp only [shamt]
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk', shamt_small hw hk]
 
 theorem unsigned_slu_shamtZ (hw : w = 32 ∨ w = 64) (x : BitVec w) {n : Nat} (hn : n < w) :
     (interpBinop .slu x (BitVec.ofNat w n)).toNat = (x.toNat <<< n) % 2 ^ w := by
-  rw [interpBinop, shamt_ofNat_small hw hn, BitVec.toNat_shiftLeft]
+  dsimp only [interpBinop]
+  rw [shamt_ofNat_small hw hn, BitVec.toNat_shiftLeft]
 
 theorem unsigned_sru_shamtZ (hw : w = 32 ∨ w = 64) (x : BitVec w) {n : Nat} (hn : n < w) :
     (interpBinop .sru x (BitVec.ofNat w n)).toNat = x.toNat >>> n := by
-  rw [interpBinop, shamt_ofNat_small hw hn, BitVec.toNat_ushiftRight]
+  dsimp only [interpBinop]
+  rw [shamt_ofNat_small hw hn, BitVec.toNat_ushiftRight]
 
 theorem signed_srs_shamtZ (hw : w = 32 ∨ w = 64) (x : BitVec w) {n : Nat} (hn : n < w) :
     (interpBinop .srs x (BitVec.ofNat w n)).toInt = x.toInt >>> n := by
-  rw [interpBinop, shamt_ofNat_small hw hn, BitVec.toInt_sshiftRight]
+  dsimp only [interpBinop]
+  rw [shamt_ofNat_small hw hn, BitVec.toInt_sshiftRight]
 
 theorem Exec.weaken {c t m l} {post1 post2 : Trace w → Mem w → Locals w → Prop}
     (h : Exec ext e B c t m l post1) (himpl : ∀ t' m' l', post1 t' m' l' → post2 t' m' l') :
@@ -137,12 +141,14 @@ theorem Exec.stackalloc_cps {x n body t mSmall l post} (hB : n ≤ B)
   simp [ExtHashMap.getElem?_insert]
 
 @[simp] theorem putManyZip_nil (l : Locals w) : putManyZip [] [] l = some l := by
-  simp [putManyZip]
+  dsimp only [putManyZip]
+  simp
 
 @[simp] theorem putManyZip_cons (k : String) (ks : List String) (v : BitVec w)
     (vs : List (BitVec w)) (l : Locals w) :
     putManyZip (k :: ks) (v :: vs) l = putManyZip ks vs (l.insert k v) := by
-  simp [putManyZip, insertMany_cons]
+  dsimp only [putManyZip]
+  simp [insertMany_cons]
 
 @[simp] theorem getMany_nil (l : Locals w) : getMany l [] = some [] := rfl
 
@@ -229,7 +235,7 @@ theorem Exec.intersect (hext : ExtSpec.Ok ext) {c t m l}
     cases hl1.symm.trans hl2
     exact ⟨l', hl1, fun m' hm' => ⟨hp m' hm', hp' m' hm'⟩⟩
 
-def Env.Extends (e2 e1 : Env) : Prop :=
+@[expose] def Env.Extends (e2 e1 : Env) : Prop :=
   ∀ f fn, e1.lookup f = some fn → e2.lookup f = some fn
 
 theorem Exec.extend_env {e1 e2 : Env} (hext : e2.Extends e1) {c t m l post}
@@ -249,7 +255,7 @@ theorem Exec.extend_env {e1 e2 : Env} (hext : e2.Extends e1) {c t m l post}
     exact .call _ _ _ _ _ _ _ _ _ _ _ _ (hext _ _ hf) ha hl ih hk
   | interact _ _ _ _ _ _ _ _ _ _ _ _ hs ha hx hk => exact .interact _ _ _ _ _ _ _ _ _ _ _ _ hs ha hx hk
 
-def call (ext : ExtSpec w) (e : Env) (B : Nat) (fname : String) (t : Trace w) (m : Mem w)
+@[expose] def call (ext : ExtSpec w) (e : Env) (B : Nat) (fname : String) (t : Trace w) (m : Mem w)
     (args : List (BitVec w)) (post : Trace w → Mem w → List (BitVec w) → Prop) : Prop :=
   ∃ f, e.lookup fname = some f ∧ ∃ l, putManyZip f.params args ∅ = some l ∧
     Exec ext e B f.body t m l fun t' m' l' => ∃ rets, getMany l' f.rets = some rets ∧ post t' m' rets
@@ -324,13 +330,15 @@ theorem load?_sep {sz : AccessSize} {m : Mem w} {a : BitVec w} {bs : List UInt8}
     {R : Mem w → Prop} (hsep : m =⋆ Eq (bs.At a) ⋆ R) (hl : bs.length = sz.bytes)
     (hw : sz.bytes ≤ 2 ^ w) :
     load? sz m a = some (.ofInt w (Int.ofBytes bs)) := by
-  simp [load?, Mem.loadInt_sep bs a _ R m hsep hl hw]
+  dsimp only [load?]
+  simp [Mem.loadInt_sep bs a _ R m hsep hl hw]
 
 theorem store?_eq {sz : AccessSize} {m : Mem w} {a v : BitVec w} {bs : List UInt8}
     {R : Mem w → Prop} (hsep : m =⋆ Eq (bs.At a) ⋆ R) (hl : bs.length = sz.bytes)
     (hw : sz.bytes ≤ 2 ^ w) :
     store? sz m a v = some (m.storeInt a sz.bytes v.toNat) := by
-  simp [store?, Mem.loadBytes_sep bs a _ R m hsep hl hw]
+  dsimp only [store?]
+  simp [Mem.loadBytes_sep bs a _ R m hsep hl hw]
 
 theorem storeInt_sep {sz : AccessSize} {m : Mem w} {a v : BitVec w} {bs : List UInt8}
     {R : Mem w → Prop} (hsep : m =⋆ Eq (bs.At a) ⋆ R) (hl : bs.length = sz.bytes) :
@@ -361,7 +369,8 @@ theorem bytes_ofWidth_le (hw : w = 32 ∨ w = 64) : (AccessSize.ofWidth w).bytes
 
 @[simp, grind =] theorem toBytes_one (v : BitVec w) :
     Int.toBytes AccessSize.one.bytes (v.toNat : Int) = [v.toNat.toUInt8] := by
-  simp [AccessSize.bytes, Int.toBytes, Int.take]
+  dsimp only [AccessSize.bytes]
+  simp [Int.toBytes, Int.take]
   grind
 
 @[simp, grind =] theorem ofBytes_singleton (b : UInt8) :
