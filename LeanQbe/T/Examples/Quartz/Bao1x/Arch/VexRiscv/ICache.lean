@@ -11,11 +11,10 @@ meta import LeanQbe.T.Examples.Quartz.Elab.EnumElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 
 /-!
-# VexRiscv Instruction Cache V2 (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.ICache`)
+# VexRiscv Instruction Cache Quartz (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.ICache`)
 
-Pure architectural Quartz V2 specification for the `114`-flop 4-way set-associative, 16 KiB
-`InstructionCache` refactored on `CacheCommon.icacheCfg` and `.array T 4` (Spec v2 §2, §4,
-Decisions 7, 8, 13, 17, 18):
+Pure architectural Quartz specification for the `114`-flop 4-way set-associative, 16 KiB
+`InstructionCache` built on `CacheCommon.icacheCfg` and `.array T 4`:
 
 - **State (`ICacheState`, `114` FF, `hasNoPadding = true`, zero dummy bits):**
     - `decode` (`70` FF): `fetchData`(32) + `mmu = {tlb(24), pageOff(12)}`(36) + `hitValid`(1) +
@@ -27,11 +26,11 @@ Decisions 7, 8, 13, 17, 18):
   - **Totalized `FetchOutcome` enum** (`ok | error | cacheMiss | mmuException | mmuRefilling |
   reserved5..7`).
 - **Wave-2 `icacheLookup`:** 4-way physical tag lookup via `CacheCommon.wayHits4` +
-  `CacheCommon.oneHotSelect4` (preserving silicon OR-of-indices way selection per Spec v2 §5),
-  with post-latch Sv32 fault classification cleanly delegated to `itlbFaultClass` (Decision 17).
-- **Wave-4 `icacheNext` (explicit top-level `rst : .bool`):** instantiates `CacheCommon.icacheCfg`
+  `CacheCommon.oneHotSelect4` (preserving silicon OR-of-indices way selection,
+  with post-latch Sv32 fault classification cleanly delegated to `itlbFaultClass`.
+- **Wave-4 `icacheNext` (explicit top-level `rst:.bool`):** instantiates `CacheCommon.icacheCfg`
   (`beatLast`, `beatStep`, `victimStep`, `victimWayMask4`, `stepFlushCounter`, `tagWriteMux`,
-  `mkWayRamFanout4`) to produce `(ICacheState, .array BankRamCmd 4, .array TagRamCmd 4)`.
+  `mkWayRamFanout4`) to produce `(ICacheState,.array BankRamCmd 4,.array TagRamCmd 4)`.
 
 Strictly RTL + `.Wf` proofs only (functional/invariant proofs live in
 `LeanQbe.T.Examples.Quartz.Bao1x.Verify/`).
@@ -141,7 +140,7 @@ quartz_struct! ICacheLookupInRec where
   banksRd : QVec (BitVec 64) 4
   tagsRd  : QVec (BitVec 22) 4
 
--- Wave-4 `icacheNext` standalone module input bundle (explicit top-level `rst : .bool`).
+-- Wave-4 `icacheNext` standalone module input bundle (explicit top-level `rst:.bool`).
 quartz_struct! ICacheNextModInRec where
   rst   : BitVec 1
   state : ICacheStateRec
@@ -153,7 +152,7 @@ end
 
 @[expose] public section
 
-/-- Architectural (non-reserved) predicate for `FetchOutcome` (Decision 8). -/
+/-- Architectural (non-reserved) predicate for `FetchOutcome`. -/
 def FetchOutcome.isArch : FetchOutcome → Prop
   | .ok | .error | .cacheMiss | .mmuException | .mmuRefilling => True
   | .reserved5 | .reserved6 | .reserved7 => False
@@ -178,10 +177,10 @@ abbrev ICacheLookupIn : QType := ICacheLookupInRec.qtype
 /-- Wave-4 `icacheNext` output tuple `(ICacheState, QVec BankRamCmd 4, QVec TagRamCmd 4)`. -/
 abbrev ICacheNextOut : QType := .pair ICacheState (.pair ICacheBanksOut ICacheTagsOut)
 
-/-- Wave-4 `icacheNext` standalone module input bundle (explicit top-level `rst : .bool`). -/
+/-- Wave-4 `icacheNext` standalone module input bundle (explicit top-level `rst:.bool`). -/
 abbrev ICacheNextModIn : QType := ICacheNextModInRec.qtype
 
--- 2. Delegated Post-Latch Sv32 Fault Classifier (Decision 17: matches `Mmu.itlbFault`)
+-- 2. Delegated Post-Latch Sv32 Fault Classifier
 
 /-- Post-latch Sv32 ITLB fault classification (`exception || !allowExec`, split by `isPaging`).
     Designed so `Mmu.itlbFault` plugs in directly with identical signature. -/
@@ -253,10 +252,10 @@ def icacheLookup {var : QType → Type} {fn : QType → QType → Type}
     , memCmdSize         := 5#3
     , hit                := hit : ICacheLookupOut })
 
--- 4. Wave-4 Pure Next-State Stepper (`QEExpr`, explicit top-level `rst : .bool`)
+-- 4. Wave-4 Pure Next-State Stepper (`QEExpr`, explicit top-level `rst:.bool`)
 
 /-- Wave-4 pure next-state & 8-SRAM command generator instantiating `CacheCommon.icacheCfg`.
-    Produces `(ICacheState, .array BankRamCmd 4, .array TagRamCmd 4)`. -/
+    Produces `(ICacheState,.array BankRamCmd 4,.array TagRamCmd 4)`. -/
 def icacheNext {var : QType → Type} {fn : QType → QType → Type}
     (rst : QExpr var fn .bool) (st : QExpr var fn ICacheState)
     (hit : QExpr var fn ICacheHitOut) (mmu : QExpr var fn ICacheMmuLatch)
@@ -279,13 +278,10 @@ def icacheNext {var : QType → Type} {fn : QType → QType → Type}
     let flushDone    := (ldr.flushCounter)[7]
     let flushingTags := !flushDone
     let startFlush   := ldr.flushPending && !(ldr.valid || c.fetchValid)
-    let lastBeat     := $(beatLast icacheCfg (quartz| c.memRspValid) (quartz| ldr.wordIndex))
-    let flCntNext    := $(stepFlushCounter icacheCfg (quartz| r) (quartz| startFlush)
-                          (quartz| false) (quartz| 0#7) (quartz| ldr.flushCounter))
-    let wayNext      := $(victimStep icacheCfg.victimMode (quartz| r) (quartz| ldr.valid)
-                          (quartz| ldr.wayToAllocate))
-    let wordNext     := $(beatStep icacheCfg (quartz| r) (quartz| c.memRspValid)
-                          (quartz| ldr.wordIndex))
+    let lastBeat     := $beatLast(icacheCfg, c.memRspValid, ldr.wordIndex)
+    let flCntNext    := $stepFlushCounter(icacheCfg, r, startFlush, false, 0#7, ldr.flushCounter)
+    let wayNext      := $victimStep(icacheCfg.victimMode, r, ldr.valid, ldr.wayToAllocate)
+    let wordNext     := $beatStep(icacheCfg, r, c.memRspValid, ldr.wordIndex)
     let ldrNext : ICacheLoaderState :=
       { valid          := !r && (c.fillValid || (!lastBeat && ldr.valid))
       , lineAddr       := if c.fillValid then (c.fillAddr)[31:5] else ldr.lineAddr
@@ -302,7 +298,7 @@ def icacheNext {var : QType → Type} {fn : QType → QType → Type}
     let sramRdEn   := !c.fetchStuck
     let bankRd     : RamReadPort 9 := { rd_en := sramRdEn, rd_addr := (c.prefetchPc)[11:3] }
     let tagRd      : RamReadPort 7 := { rd_en := sramRdEn, rd_addr := (c.prefetchPc)[11:5] }
-    let wayMask    := $(victimWayMask4 icacheCfg.victimMode (quartz| ldr.wayToAllocate))
+    let wayMask    := $victimWayMask4(icacheCfg.victimMode, ldr.wayToAllocate)
     let bankWrAddr := (ldr.lineAddr)[6:0] ++ ldr.wordIndex
     let tagWrPair  := $(let p := tagWriteMux (quartz| flushDone)
                           (quartz| (ldr.lineAddr)[6:0]) (quartz| (ldr.flushCounter)[6:0])
@@ -311,11 +307,10 @@ def icacheNext {var : QType → Type} {fn : QType → QType → Type}
     let tagWrAddr  := tagWrPair.1
     let tagWrData  := tagWrPair.2
     let tagWayMask := if flushingTags then 0b1111#4 else wayMask
-    let banksOut   := $(mkWayRamFanout4 (quartz| c.memRspValid) (quartz| wayMask)
-                          (quartz| 0#0) (quartz| bankWrAddr) (quartz| c.memRspData) (quartz|
-                            bankRd))
-    let tagsOut    := $(mkWayRamFanout4 (quartz| lastBeat || flushingTags) (quartz| tagWayMask)
-                          (quartz| 0#0) (quartz| tagWrAddr) (quartz| tagWrData) (quartz| tagRd))
+    let banksOut   := $mkWayRamFanout4(c.memRspValid, wayMask, 0#0, bankWrAddr, c.memRspData,
+                        bankRd)
+    let tagsOut    := $mkWayRamFanout4(lastBeat || flushingTags, tagWayMask, 0#0, tagWrAddr,
+                        tagWrData, tagRd)
     (stNext, (banksOut, tagsOut)))
 
 -- 5. Standalone Module Wrappers (`QCombModule`)

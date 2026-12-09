@@ -11,16 +11,16 @@ meta import LeanQbe.T.Examples.Quartz.Elab.EnumElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 
 /-!
-# VexRiscv RV32 `Zknd`/`Zkne` AES-Zkn Accelerator V2
+# VexRiscv RV32 `Zknd`/`Zkne` AES-Zkn Accelerator Quartz
 (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.AesZkn`)
 
 Clean 3-tier (`QExpr` / `QEExpr` / `QFns`) algebraic $\text{GF}(2^8)/\langle x^8+x^4+x^3+x+1\rangle$
-Quartz V2 staging module owning **exact `64` FF** (`romOut` `32` + `m2wCalc` `32`):
+Quartz staging module owning **exact `64` FF** (`romOut` `32` + `m2wCalc` `32`):
 - Totalized `AesOp` 2-bit enum (`esi`, `dsi`, `esmi`, `dsmi`) + `aesCtrlOf`.
   - Shared $\text{GF}(2^8)$ `let fn` telescope (`xtime8`, `gfSq8`, `gfMul8`, `gfInv8`) +
   `aesSBox`/`aesInvSBox`.
 - Stage 1 `romAddr`, Stage 2 `romSeq` (**preserving silicon's unconditional reload `.en(1'h1)`**
-  per Spec §5!), Stage 3 `aesPost`, Stage 3→4 `calcSeq` (`!wbStuck`-gated), and unified `qAesZkn`.
+), Stage 3 `aesPost`, Stage 3→4 `calcSeq` (`!wbStuck`-gated), and unified `qAesZkn`.
 
 Strictly RTL + `.Wf` proofs (`<= std3`), zero warnings.
 -/
@@ -192,7 +192,7 @@ def aesRomWordBody {var fn} (xtime8 gfInv8 : fn (.bits 8) (.bits 8))
     let isb := gfInv8(ia)
     let sb2 := xtime8(sb)
     let wordLo := isb ++ (sb2 ^^^ sb) ++ sb2 ++ sb
-    let wordHi := $(aesInvMixColWordBody xtime8 (quartz| isb))
+    let wordHi := $aesInvMixColWordBody(xtime8, isb)
     if $addr[8] then wordHi else wordLo)
 
 /-- Stage-3 post-processor: factored T-table lane select + `ROTL32(8*bs)` + XOR `rs1`. -/
@@ -231,15 +231,14 @@ def qAesInvSBox : QCombModule (.bits 8) (.bits 8) where
 def qRomAddr : QCombModule AesRomAddrIn.qtype (.bits 9) :=
   mkComb "aes_rom_addr" fun inp => romAddrExpr (quartz| inp.op) (quartz| inp.bs) (quartz| inp.rs2)
 
-/-- Stage-2 `romSeq` (`32` FF): preserves silicon's unconditional reload (`.en(1'h1)`) per Spec §5.
--/
+/-- Stage-2 `romSeq` (`32` FF): preserves silicon's unconditional reload (`.en(1'h1)`). -/
 def qRomSeq : QSeqModule (.bits 9) (.bits 32) (.bits 32) :=
   mkSeq "aes_rom_seq" <|
     withAesGf256 fun xtime8 _ gfInv8 =>
       (quartz|
-        fn aes_rom_seq (arg : .pair (.bits 32) (.bits 9)) : .pair (.bits 32) (.bits 32) :=
+        fn aes_rom_seq (arg) :=
           let (curRom, addr) := arg
-          let nextRom := $(aesRomWordBody xtime8 gfInv8 (quartz| addr))
+          let nextRom := $aesRomWordBody(xtime8, gfInv8, addr)
           (nextRom, curRom))
 
 def qAesPost : QCombModule AesPostIn.qtype (.bits 32) where
@@ -247,9 +246,8 @@ def qAesPost : QCombModule AesPostIn.qtype (.bits 32) where
   body := fun _ _ =>
     withRotl32Bytes fun rotlBytes =>
       (quartz|
-        fn aes_post (inp : AesPostIn.qtype) : .bits 32 :=
-          $(aesPostBody rotlBytes (quartz| inp.op) (quartz| inp.bs) (quartz| inp.rs1) (quartz|
-            inp.romData)))
+        fn aes_post (inp : AesPostIn) : .bits 32 :=
+          $aesPostBody(rotlBytes, inp.op, inp.bs, inp.rs1, inp.romData))
 
 /-- Unified `AesZkn` sequential pipeline (`64` FF exact: unconditional `romOut` + `!wbStuck`-gated
   `m2wCalc`). -/
@@ -258,20 +256,17 @@ def qAesZkn : QSeqModule AesZknIn.qtype AesZknState.qtype AesZknOut.qtype :=
     withAesGf256 fun xtime8 _ gfInv8 =>
     withRotl32Bytes fun rotlBytes =>
       (quartz|
-        fn aes_zkn (arg : .pair AesZknState.qtype AesZknIn.qtype) :
-            .pair AesZknState.qtype AesZknOut.qtype :=
+        fn aes_zkn (arg) :=
           let (st, inp) := arg
-          -- Spec §5 guardrail: `romOut` reloads unconditionally (`.en(1'h1)` in silicon)
-          let addr    := $romAddrExpr(inp.exOp, inp.exBs, inp.exRs2)
-          let romNext := $(aesRomWordBody xtime8 gfInv8 (quartz| addr))
-          let calcNext :=
-            $(aesPostBody rotlBytes (quartz| inp.memOp) (quartz| inp.memBs) (quartz| inp.memRs1)
-              (quartz| st.romOut))
-          let st' : AesZknState.qtype := {
+          -- Hardware note: `romOut` reloads unconditionally (`.en(1'h1)` in silicon)
+          let addr     := $romAddrExpr(inp.exOp, inp.exBs, inp.exRs2)
+          let romNext  := $aesRomWordBody(xtime8, gfInv8, addr)
+          let calcNext := $aesPostBody(rotlBytes, inp.memOp, inp.memBs, inp.memRs1, st.romOut)
+          let st' : AesZknState := {
             romOut  := romNext,
             m2wCalc := if !inp.wbStuck then calcNext else st.m2wCalc
           }
-          let out : AesZknOut.qtype := { romOut := st.romOut, m2wCalc := st.m2wCalc }
+          let out : AesZknOut := { romOut := st.romOut, m2wCalc := st.m2wCalc }
           (st', out))
 
 /-! ## 5. Exact Flop-Count, Zero-Padding, & `.Wf` Proofs (`<= std3`) -/

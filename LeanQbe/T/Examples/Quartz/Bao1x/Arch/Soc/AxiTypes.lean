@@ -12,8 +12,8 @@ meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 # Baochip-1x Canonical AXI4 & AXI4-Lite Types (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AxiTypes`)
 
 Single source of truth for totalized AXI4 / AXI4-Lite / CSR-bridge hardware enumerations
-(`quartz_enum!`, Decision 8) and canonical channel / ready-valid / multi-master `QVec`
-hardware structures (`quartz_struct!`, Decisions 7 & 10), unifying `IBus`, `DBus`,
+(`quartz_enum!`) and canonical channel / ready-valid / multi-master `QVec`
+hardware structures (`quartz_struct!`& 10), unifying `IBus`, `DBus`,
 `AxiFabric`, and `CsrBridge`.
 
 Strictly RTL schemas, `isArch` predicates, and `wf` / `hasNoPadding` proofs only (`<= std3`).
@@ -29,7 +29,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Arch
 
 public section
 
-/-! ## 1. Totalized AXI4, Crossbar & Bridge Enumerations (`quartz_enum!`, Decision 8) -/
+/-! ## 1. Totalized AXI4, Crossbar & Bridge Enumerations (`quartz_enum!`) -/
 
 -- Standard AXI4 / AXI4-Lite 2-bit response codes (bijective 2-bit encoding).
 quartz_enum! (width := 2) AxiResp where
@@ -221,7 +221,7 @@ quartz_struct! AxiLiteRsp where
   arready : BitVec 1
   r       : AxiLiteR
 
-/-! ## 4. Array-Indexed Multi-Master & Thread-Tracker Bundles (`QVec`, Decision 7) -/
+/-! ## 4. Array-Indexed Multi-Master & Thread-Tracker Bundles (`QVec`) -/
 
 -- Crossbar per-thread ID→master tracking slot (`8` bits).
 quartz_struct! AxiThreadSlot where
@@ -274,7 +274,7 @@ end
 
 @[expose] public section
 
-/-! ## 5. Architectural-Encoding Predicates (`isArch`, Decision 8) -/
+/-! ## 5. Architectural-Encoding Predicates (`isArch`) -/
 
 /-- All 4 AXI response codes are architectural. -/
 def AxiResp.isArch : AxiResp → Prop

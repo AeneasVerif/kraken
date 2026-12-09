@@ -10,18 +10,18 @@ meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 
 /-!
-# VexRiscv Execute & Memory Integer Datapath V2
+# VexRiscv Execute & Memory Integer Datapath Quartz
 (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.AluBranchShift`)
 
-Clean 3-tier (`QExpr` / `QEExpr` / `QFns`) combinational Quartz V2 staging module for the
+Clean 3-tier (`QExpr` / `QEExpr` / `QFns`) combinational Quartz staging module for the
 `VexRiscvAxi4` Execute & Memory integer datapath, with zero ISA duplicates or dead cones:
 - **Single `srcPlugin → SrcOut`:** operand muxes (`src1`, `src2`), adder/subtractor (`addSub`,
-  reused by `dcache` address calculation), and `less` (preserving Spec §5 formula verbatim).
+  reused by `dcache` address calculation), and `less` (preserving silicon formula verbatim).
 - **`intAlu`:** arithmetic / SLT / bitwise Execute ALU consuming `SrcOut`.
 - **`branchUnit`:** unified branch/jump condition + target address calculator consuming `SrcOut`
-  (preserving Spec §5 `f3 ∈ {2,3}` don't-care arm `else src.less` verbatim).
+  (preserving silicon `f3 ∈ {2,3}` don't-care arm `else src.less` verbatim).
 - **ISA-shaped `shiftStage1` & `shiftStage2`:** direct `<<<` / `>>>` / `.>>>` barrel shifter
-  preserving `disable` arm as `s1 >>> sh` per Spec §5, plus `memResultMux`.
+  preserving `disable` arm as `s1 >>> sh`, plus `memResultMux`.
 
 Strictly RTL + `.Wf` proofs (`<= std3`), zero warnings.
 -/
@@ -125,7 +125,7 @@ end LeafCombinators
 /-! ## 3. Tier-2 Combinational Kernels (`QEExpr`) -/
 
 /-- Single `SrcPlugin` kernel producing `SrcOut` (`src1`, `src2`, `addSub`, `less`).
-Preserves silicon's `SrcOut.less` formula verbatim per Spec §5. -/
+Preserves silicon's `SrcOut.less` formula verbatim. -/
 def srcPluginCore {var fn} (inp : QExpr var fn SrcPluginIn.qtype) : QEExpr var fn SrcOut.qtype :=
   (quartz|
     let x := $inp
@@ -145,7 +145,7 @@ def srcPluginCore {var fn} (inp : QExpr var fn SrcPluginIn.qtype) : QEExpr var f
     let addSub := if x.useSub then s1 - s2Eff else s1 + s2Eff
     let less   :=
       if s1[31] == s2[31] then addSub[31] else (if x.lessUnsigned then s2[31] else s1[31])
-    { src1 := s1, src2 := s2, addSub := addSub, less := less : SrcOut.qtype })
+    { src1 := s1, src2 := s2, addSub := addSub, less := less : SrcOut })
 
 /-- `IntAluPlugin` Execute ALU consuming `SrcOut`. -/
 def intAluCore {var fn} (inp : QExpr var fn IntAluIn.qtype) : QEExpr var fn (.bits 32) :=
@@ -162,7 +162,7 @@ def intAluCore {var fn} (inp : QExpr var fn IntAluIn.qtype) : QEExpr var fn (.bi
     | _               => s.addSub)
 
 /-- `BranchPlugin` Execute unit consuming `SrcOut`, producing `(branchDo, targetPcHi)`.
-Preserves Spec §5 `f3 ∈ {2,3}` don't-care arm (`else s.less`) verbatim. -/
+Preserves silicon `f3 ∈ {2,3}` don't-care arm (`else s.less`) verbatim. -/
 def branchUnitCore {var fn} (inp : QExpr var fn BranchUnitIn.qtype)
   : QEExpr var fn BranchOut.qtype :=
   (quartz|
@@ -181,10 +181,10 @@ def branchUnitCore {var fn} (inp : QExpr var fn BranchUnitIn.qtype)
     let brOff   := if x.brCtrl == BranchCtrl.jal then $immJ(x.instHi) else $immB(x.instHi)
     let linkInc := if x.isRvc then 2#32 else 4#32
     let off     := if isJalr then $immI(x.instHi) else if x.pred then linkInc else brOff
-    { branchDo := cond ^^^ x.pred, targetPcHi := (base + off)[31:1] : BranchOut.qtype })
+    { branchDo := cond ^^^ x.pred, targetPcHi := (base + off)[31:1] : BranchOut })
 
 /-- ISA-shaped Stage-1 barrel shifter (`execute_to_memory_SHIFT_RIGHT` cut).
-Preserves Spec §5 `disable` arm as `src1 >>> shamt` (NOT `0`). -/
+Preserves silicon `disable` arm as `src1 >>> shamt` (NOT `0`). -/
 def shiftStage1Core {var fn} (inp : QExpr var fn ShiftStage1In.qtype) : QEExpr var fn (.bits 32) :=
   (quartz|
     let x := $inp; let sh32 := zext(32, x.shamt)
@@ -207,7 +207,7 @@ def memResultMuxCore {var fn} (inp : QExpr var fn MemResultMuxIn.qtype)
   : QEExpr var fn (.bits 32) :=
   (quartz|
     let x := $inp
-    let shIn : ShiftStage2In.qtype :=
+    let shIn : ShiftStage2In :=
       { shCtrl := x.shCtrl, shiftRight := x.shiftRight, exRfData := x.exRfData }
     let shOut := $(shiftStage2Core (quartz| shIn))
     if x.memValid then

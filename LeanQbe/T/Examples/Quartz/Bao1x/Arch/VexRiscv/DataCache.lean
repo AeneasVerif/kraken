@@ -14,25 +14,24 @@ meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 # VexRiscv 4-Way 16 KiB Write-Through DataCache
 (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.DataCache`)
 
-Strictly RTL + `.Wf` architectural implementation of Baochip-1x's `DataCache` (`264` FF exact)
-following Refactoring Spec v2 (Decisions 5–13, 17, 18, §2–§5):
+Strictly RTL + `.Wf` architectural implementation of Baochip-1x's `DataCache` (`264` FF exact):
 - **Exact `264`-FF Zero-Padding `quartz_struct!` State (`DataCacheState`):**
   - `stageA` (`17` FF): `LsuDcReq` (`9`) + `mask` (`4`) + `collisions` (`4`)
   - `stageBMmu` (`38` FF): `DCacheMmuRsp` (`physicalAddress` 32 + 6 Sv32 flags)
-  - `stageB` (`154` FF): `ways : QVec (BitVec 32) 4` (`128`) + `req` (`9`) + `tagErrs` (`4`) +
+  - `stageB` (`154` FF): `ways: QVec (BitVec 32) 4` (`128`) + `req` (`9`) + `tagErrs` (`4`) +
     `collisions` (`4`) + `unaligned` (`1`) + `waysHits` (`4`) + `mask` (`4`)
   - `ctrl` (`55` FF): `amoResultReg` (`32`), `amoResultValid` (`1`), `flusherWaitDone` (`1`),
     `flusherCounter` (`8`), `flusherStart` (`1`), `lrScReserved` (`1`), `memCmdSent` (`1`),
     `loaderValid` (`1`), `loaderCounter` (`3`), `loaderWays` (`4`), `loaderError` (`1`),
     `loaderValidPrev` (`1`).
-- **Deep Parameterization (Decision 18):** instantiates `CacheCommon.dcacheCfg` (`onehot4` victim,
+- **Deep Parameterization:** instantiates `CacheCommon.dcacheCfg` (`onehot4` victim,
   3-bit beat counter, 32-bit byte-masked data, single-line flush, refill-wins tag writes) and calls
   `Lsu.*` (`amoAluFn`, `lsuByteMask`, `lsuIsMisaligned`, `wrCollides`).
-- **4-Wave `stepCpuAclk` DAG Split (Decision 11):**
+- **4-Wave `stepCpuAclk` DAG Split:**
   - **Wave 2 (`dcacheWbCombFn` / `dcacheWbCombMod`):** pure combinational WB lookup, fault
     classification, AMO ALU, `wbHaltIt`, `cpuRedo`, `memCmdValid`, `cpuOut`, `memOut`, `internal`
     (zero dependency on `wbStuck`/`memStuck`/`exValid`/`flush`).
-  - **Wave 4 (`dcacheNextFn` / `dcacheNextMod`):** explicit top-level `rst : .bool` + Wave-3
+  - **Wave 4 (`dcacheNextFn` / `dcacheNextMod`):** explicit top-level `rst:.bool` + Wave-3
     stage-control signals + Wave-2 `DCacheWbInternal` → `(DataCacheState, DCacheSramCmds)`.
 - **CEC Guardrails Preserved Verbatim (§5):** `scFailed` without `wr`, IO-path AMO behavior,
   `cpuCacheWr` without `!rawCol`, OR-of-indices `oneHotSelect4` way selection.
@@ -69,7 +68,7 @@ quartz_struct! DCacheStageARec where
   mask       : BitVec 4
   collisions : BitVec 4
 
--- `154`-FF Stage-B (`WriteBack`) DataCache pipeline state (`ways : QVec (BitVec 32) 4`).
+-- `154`-FF Stage-B (`WriteBack`) DataCache pipeline state (`ways: QVec (BitVec 32) 4`).
 quartz_struct! DCacheStageBRec where
   ways       : QVec (BitVec 32) 4
   req        : LsuDcReqRec
@@ -175,7 +174,7 @@ quartz_struct! DCacheWbCtrlInRec where
   isFiring  : BitVec 1
   storeData : BitVec 32
 
--- Wave-4 Flush & memory-bus response inputs (explicit `rst` kept at top level per Decision 13).
+-- Wave-4 Flush & memory-bus response inputs (explicit `rst` kept at top level).
 quartz_struct! DCacheFlushMemInRec where
   flushValid      : BitVec 1
   flushSingleLine : BitVec 1
@@ -190,7 +189,7 @@ quartz_struct! DCacheSramRdInRec where
   dataWays : QVec (BitVec 32) 4
   tagWays  : QVec (BitVec 22) 4
 
--- Wave-4 complete input bundle with explicit top-level `rst : .bool` (Decision 13).
+-- Wave-4 complete input bundle with explicit top-level `rst:.bool`.
 quartz_struct! DCacheNextInRec where
   rst      : BitVec 1
   state    : DataCacheStateRec
@@ -222,10 +221,10 @@ abbrev DCacheFlushMemIn : QType := DCacheFlushMemInRec.qtype
 abbrev DCacheSramRdIn   : QType := DCacheSramRdInRec.qtype
 abbrev DCacheNextIn     : QType := DCacheNextInRec.qtype
 
-/-- `58`-bit byte-masked `1024×32` data SRAM command (`wr_mask : 4`, `addr : 10`, `data : 32`). -/
+/-- `58`-bit byte-masked `1024×32` data SRAM command (`wr_mask: 4`, `addr: 10`, `data: 32`). -/
 abbrev DCacheDataRamCmd : QType := Ram1w1rsCmd 10 32 4
 
-/-- `38`-bit unmasked `128×22` tag SRAM command (`wr_mask : 0`, `addr : 7`, `data : 22`). -/
+/-- `38`-bit unmasked `128×22` tag SRAM command (`wr_mask: 0`, `addr: 7`, `data: 22`). -/
 abbrev DCacheTagRamCmd  : QType := Ram1w1rsCmd 7 22 0
 
 /-- 4-way DataCache SRAM command bundle (`4 × 58` data + `4 × 38` tags = `384` bits). -/
@@ -238,7 +237,7 @@ abbrev DCacheNextOut : QType := .struct "DCacheNextOut"
   [ ("state", DataCacheState)
   , ("sram",  DCacheSramCmds) ]
 
-/-! ## 2. Sv32 Post-Latch DTLB Fault Classifier (Decision 17 Ready) -/
+/-! ## 2. Sv32 Post-Latch DTLB Fault Classifier -/
 
 section Helpers
 variable {var : QType → Type} {fn : QType → QType → Type}
@@ -346,7 +345,7 @@ def dcacheWbCombBody {var : QType → Type} {fn : QType → QType → Type}
     { cpu := cpuOut, mem := memOut, internal := intOut : DCacheWbCombOut })
 
 /-- **Wave 4 Pure Synchronous State Update + 4-Way SRAM Commands (`dcacheNextBody`):**
-consumes explicit top-level `rst : .bool`, start-of-cycle `DataCacheState`, Wave-2
+consumes explicit top-level `rst:.bool`, start-of-cycle `DataCacheState`, Wave-2
 `DCacheWbInternal`, Wave-3 `StageControl` (`exec`, `memStage`, `wb`), flush/bus inputs, and 4-way
 SRAM readback, instantiating `CacheCommon.dcacheCfg` and `Lsu.*`. -/
 def dcacheNextBody {var : QType → Type} {fn : QType → QType → Type}
@@ -395,15 +394,13 @@ def dcacheNextBody {var : QType → Type} {fn : QType → QType → Type}
                        !p2.amoWait && !p2.scFailed && !p2.abortFault
     let dataWrValid := refillWr || cpuCacheWr
     let dataWrWay   :=
-      if refillWr then $(victimWayMask4 dcacheCfg.victimMode (quartz| ctrl.loaderWays)) else sBHits
+      if refillWr then $victimWayMask4(dcacheCfg.victimMode, ctrl.loaderWays) else sBHits
     let dataWrAddr  := if refillWr then sBPhys[11:5] ++ ctrl.loaderCounter else sBPhys[11:2]
     let dataWrData  := if refillWr then fm.memRspData else reqData
     let dataWrMask  := if refillWr then 0xF#4 else sB.mask
-    let dataCmds    :=
-      $(mkWayRamFanout4 (quartz| dataWrValid) (quartz| dataWrWay) (quartz| dataWrMask)
-                          (quartz| dataWrAddr) (quartz| dataWrData) (quartz| dataRd))
-    let tagCmds     := $(mkWayRamFanout4 (quartz| tagsWrValid) (quartz| tagsWrWay) (quartz| 0#0)
-                          (quartz| tagsWrAddr) (quartz| tagsWrData) (quartz| tagRd))
+    let dataCmds    := $mkWayRamFanout4(dataWrValid, dataWrWay, dataWrMask, dataWrAddr,
+                         dataWrData, dataRd)
+    let tagCmds     := $mkWayRamFanout4(tagsWrValid, tagsWrWay, 0#0, tagsWrAddr, tagsWrData, tagRd)
     let sramOut : DCacheSramCmds := { dataWays := dataCmds, tagWays := tagCmds }
     -- 3. Stage-A / Stage-B pipeline latches (via `Lsu.lsuByteMask`, `lsuIsMisaligned`,
     -- `wrCollides`)
@@ -436,9 +433,8 @@ def dcacheNextBody {var : QType → Type} {fn : QType → QType → Type}
       { amoResultReg    := p2.amoResult
       , amoResultValid  := wb.isStuck
       , flusherWaitDone := !rst && (ctrl.flusherStart || (!flushReady && ctrl.flusherWaitDone))
-      , flusherCounter  := $(stepFlushCounter dcacheCfg (quartz| rst) (quartz| ctrl.flusherStart)
-                              (quartz| flSingle) (quartz| fm.flushLineId) (quartz|
-                                ctrl.flusherCounter))
+      , flusherCounter  := $stepFlushCounter(dcacheCfg, rst, ctrl.flusherStart, flSingle,
+                             fm.flushLineId, ctrl.flusherCounter)
       , flusherStart    := rst || (!ctrl.flusherWaitDone && !ctrl.flusherStart && fm.flushValid &&
                              !ex.isValid && !ms.isValid && !wb.isValid && !p2.cpuRedo)
       , lrScReserved    := !rst &&
@@ -447,11 +443,8 @@ def dcacheNextBody {var : QType → Type} {fn : QType → QType → Type}
       , memCmdSent      :=
         !(rst || wbAdv) && ((p2.memCmdValid && fm.memCmdReady) || ctrl.memCmdSent)
       , loaderValid     := !(rst || ldrDone) && (p2.stageBLoaderValid || ctrl.loaderValid)
-      , loaderCounter   :=
-        $(beatStep dcacheCfg (quartz| rst) (quartz| refillWr) (quartz| ctrl.loaderCounter))
-      , loaderWays      :=
-        $(victimStep dcacheCfg.victimMode (quartz| rst) (quartz| ctrl.loaderValid) (quartz|
-          ctrl.loaderWays))
+      , loaderCounter   := $beatStep(dcacheCfg, rst, refillWr, ctrl.loaderCounter)
+      , loaderWays      := $victimStep(dcacheCfg.victimMode, rst, ctrl.loaderValid, ctrl.loaderWays)
       , loaderError     := !(rst || ldrDone) && ((refillWr && fm.memRspError) || ctrl.loaderError)
       , loaderValidPrev := ctrl.loaderValid }
     let stNext : DataCacheState :=
@@ -459,7 +452,7 @@ def dcacheNextBody {var : QType → Type} {fn : QType → QType → Type}
       , stageBMmu := if mmuAdv      then ms.mmuRsp else sBMmu
       , stageB    := if wbAdv       then sBCap    else sB
       , ctrl      := ctrlNext }
-    { state := stNext, sram := sramOut : DCacheNextOut })
+    { state := stNext, sram := sramOut })
 
 /-! ## 4. Tier-3 `QFns` Kernels, Standalone `QCombModule`s & Zero-Axiom `.Wf` Proofs (`<= std3`) -/
 

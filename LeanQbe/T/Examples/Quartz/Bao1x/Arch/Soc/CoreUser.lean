@@ -14,10 +14,10 @@ meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 # Baochip-1x CoreUser Privilege & ASID-to-User CAM
 (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.CoreUser`)
 
-Bridge-free Quartz V2 architectural module for `coreuser` (bank `2`, `187` FF core +
+Bridge-free Quartz architectural module for `coreuser` (bank `2`, `187` FF core +
 `32` FF co-owned `readBank` = **`219` FF** exact):
-- 8-entry ASID→2-bit-user CAM (`lut : QVec (BitVec 8) 8`, `users : QVec (BitVec 2) 8`,
-  plus `fallbackUser : BitVec 2`), frozen when `protect = 1` and cleared on `rst = 1`.
+- 8-entry ASID→2-bit-user CAM (`lut: QVec (BitVec 8) 8`, `users: QVec (BitVec 2) 8`,
+  plus `fallbackUser: BitVec 2`), frozen when `protect = 1` and cleared on `rst = 1`.
 - Redundant 8-bit 1-hot-complement user encoder (`0x18`, `0x24`, `0x42`, `0x81`; reset `0x00`).
 - Privilege-polarity bit `vexMm` and 1-cycle-delayed CSR readback registers (`coreuserRd`, `mmRd`).
 
@@ -159,19 +159,19 @@ def stepCoreUser {var fn}
                   cam.fallbackUser)
                         (quartz| side.satpAsid) [0, 1, 2, 3, 4, 5, 6, 7])
                 else side.defaultUser
-    let vex' := if rst then 0#8 else $(encodeCoreUser (quartz| uSel))
+    let vex' := if rst then 0#8 else $encodeCoreUser(uSel)
     let mm'  := if rst then false
                 else if pipe.enable1 then ((side.privilege != 0#2) ^^^ pipe.invertPriv1)
                 else side.defaultMm
-    let csr' : CoreUserCsrState.qtype := {
+    let csr' : CoreUserCsrState := {
       control   := $csrStorage(rst, txn, bankCoreUser, offCoreUserControl, ctrl),
       mapLo     := $csrStorage(rst, txn, bankCoreUser, offCoreUserMapLo, mapLo),
       mapHi     := $csrStorage(rst, txn, bankCoreUser, offCoreUserMapHi, mapHi),
       userValue := $csrStorage(rst, txn, bankCoreUser, offCoreUserUserValue, uval),
       protect   := $csrStorage(rst, txn, bankCoreUser, offCoreUserProtect, csr.protect)
     }
-    let cam' : CoreUserCamState.qtype := { lut := lut', users := users', fallbackUser := fb' }
-    let pipe' : CoreUserPipeState.qtype := {
+    let cam' : CoreUserCamState := { lut := lut', users := users', fallbackUser := fb' }
+    let pipe' : CoreUserPipeState := {
       enable1 := en1', invertPriv1 := inv1',
       coreuserVex := vex', vexMm := mm',
       coreuserRd := if rst then 0#8 else pipe.coreuserVex,
@@ -186,17 +186,12 @@ def stepCoreUser {var fn}
       , rbEntry offCoreUserMapHi     (quartz| csr.mapHi)
       , rbEntry offCoreUserUserValue (quartz| csr.userValue)
       , rbEntry offCoreUserProtect   (quartz| csr.protect) ])
-    let st' : CoreUserState.qtype := { csr := csr', cam := cam', pipe := pipe',
-      readBank := rb'.datR }
-    let out : CoreUserOut.qtype := { coreuserVex := pipe.coreuserVex, vexMm := pipe.vexMm,
-      datR := datR }
+    let st' : CoreUserState := { csr := csr', cam := cam', pipe := pipe', readBank := rb'.datR }
+    let out : CoreUserOut := { coreuserVex := pipe.coreuserVex, vexMm := pipe.vexMm, datR := datR }
     (st', out))
 
 def qCoreUser : QSeqModule CoreUserIn.qtype CoreUserState.qtype CoreUserOut.qtype :=
-  mkSeq "coreuser" (quartz|
-    fn step_coreuser (arg : .pair CoreUserState.qtype CoreUserIn.qtype) :
-        .pair CoreUserState.qtype CoreUserOut.qtype :=
-      $(stepCoreUser (quartz| arg.1) (quartz| arg.2)))
+  mkSeq "coreuser" (quartz| fn step_coreuser (arg) := $stepCoreUser(arg.1, arg.2))
 
 /-! ## 4. Exact Flop-Count, Zero-Padding, & `.Wf` Proofs (`<= std3`) -/
 

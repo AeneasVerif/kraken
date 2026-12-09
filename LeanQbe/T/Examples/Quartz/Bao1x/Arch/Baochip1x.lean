@@ -16,11 +16,11 @@ meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 meta import Lean
 
 /-!
-# Baochip-1x Whole-Chip 100%-V2 Architectural Specification
+# Baochip-1x Whole-Chip Quartz Architectural Specification
 (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x`, `11,548` FF)
 
 Grand closed-loop composition of the **entire taped-out Baochip-1x (`cram_axi` + `VexRiscvAxi4`)**
-from the 3 clean Stage-4 V2 subsystems — with **ZERO legacy V1 imports**:
+from the 3 self-contained subsystems:
 
   - **`LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Core`** (`4,625` FF = `4,213 CpuAclk` + `327
   DebugAclk` + `84 JtagTckPos` + `1 JtagTckNeg`)
@@ -149,10 +149,10 @@ abbrev VexCacheSramsOut : QType := .struct "VexCacheSramsOut"
   , ("dcacheTags",  .array (RamOut geom128x22) 4)
   , ("dcacheData",  .array (RamOut geom1024x32m4) 4) ]
 
-/-- Canonical disjoint `11,548`-FF whole-chip Baochip-1x V2 state:
-- `vexCore`    (`4,625` FF = `4,213 CpuAclk` + `327 DebugAclk` + `84 JtagTckPos` + `1 JtagTckNeg`)
+/-- Canonical disjoint `11,548`-FF whole-chip Baochip-1x state:
+- `vexCore` (`4,625` FF = `4,213 CpuAclk` + `327 DebugAclk` + `84 JtagTckPos` + `1 JtagTckNeg`)
 - `cacheSrams` (`1,120` FF `aclk↓` = `4×128 + 4×44 + 4×44 + 4×64`)
-- `soc`        (`5,803` FF = `1,250 AxiFabric` + `129 SocSramWrappers` + `4,424 CsrSubsys`) -/
+- `soc` (`5,803` FF = `1,250 AxiFabric` + `129 SocSramWrappers` + `4,424 CsrSubsys`) -/
 abbrev Baochip1xState : QType := .struct "Baochip1xState"
   [ ("vexCore",    VexCoreState)
   , ("cacheSrams", VexCacheSramsState)
@@ -220,7 +220,7 @@ theorem baochip1x_exact_11548_flops :
     Baochip1xState.size = 11548 := by
   decide
 
-/-- Schema well-formedness & zero-padding certificates for all top-level V2 state/I/O bundles. -/
+/-- Schema well-formedness & zero-padding certificates for all top-level state/I/O bundles. -/
 theorem baochip1x_schemas_wf_noPadding :
     Baochip1xState.wf = true ∧ Baochip1xState.hasNoPadding = true ∧
     VexCacheSramsState.wf = true ∧ VexCacheSramsState.hasNoPadding = true ∧
@@ -244,6 +244,64 @@ abbrev VexCacheSramsStepOut : QType := .struct "VexCacheSramsStepOut"
   [ ("state", VexCacheSramsState)
   , ("out",   VexCacheSramsOut) ]
 
+/-- Step a 4-way array of identical cut SRAM wrappers (`0..3`), returning `(states', outs)`. -/
+def stepRamWay4 {var fn} (g : SramGeom) {RbifT : QType}
+    (ramFn : fn (.pair (RamObsState g.dataW) (RamIn g))
+                (.pair (RamObsState g.dataW) (RamOut g)))
+    (mkRbs : QExpr var fn RbifT →
+      QEExpr var fn (.pair (RbsPort g.addrW g.dataW)
+                    (.pair (RbsPort g.addrW g.dataW) (.bits 16))))
+    (tkNeg aclk bist atpg : QExpr var fn .bool) (trm : QExpr var fn (.bits 3))
+    (sts  : QExpr var fn (.array (RamObsState g.dataW) 4))
+    (cmds : QExpr var fn (.array (Ram1w1rsCmd g.addrW g.dataW g.maskW) 4))
+    (rbs  : QExpr var fn (.array RbifT 4))
+    (qas  : QExpr var fn (.array (.bits g.dataW) 4)) :
+    QEExpr var fn (.pair (.array (RamObsState g.dataW) 4) (.array (RamOut g) 4)) :=
+  let stepOne (i : Nat) : QEExpr var fn (.pair (RamObsState g.dataW) (RamOut g)) :=
+    (quartz|
+      let rb := ($rbs)[$i#2]
+      let (rbsA, rbsB, rbsTrm) := $mkRbs(rb)
+      ramFn(($sts)[$i#2], {
+        tickRdClkNeg := $tkNeg, wrClk := false, rdClk := $aclk, cmd := ($cmds)[$i#2],
+        sramTrm := $trm, rbsA := rbsA, rbsB := rbsB, rbsRamTrm := rbsTrm,
+        cmBist := $bist, cmAtpg := $atpg, bbOutQa := ($qas)[$i#2] }))
+  (quartz|
+    let w0 := $(stepOne 0)
+    let w1 := $(stepOne 1)
+    let w2 := $(stepOne 2)
+    let w3 := $(stepOne 3)
+    (#[w0.1, w1.1, w2.1, w3.1], #[w0.2, w1.2, w2.2, w3.2]))
+
+def mkRbs512x64 {var fn} (rb : QExpr var fn Rbif512x64In.qtype) :
+    QEExpr var fn (.pair (RbsPort 9 64) (.pair (RbsPort 9 64) (.bits 16))) :=
+  (quartz|
+    let r := $rb
+    ( { clk := r.ramclk,  cen := r.ramcen,  addr := r.ramaddr,  wen := 0#64, gwen := false,
+        wdata := 0#64 }
+    , { clk := r.ramclkb, cen := r.ramcenb, addr := r.ramaddrb, wen := 0#64, gwen := false,
+        wdata := r.ramwdatab }
+    , r.ramtrm ))
+
+def mkRbs128x22 {var fn} (rb : QExpr var fn Rbif128x22In.qtype) :
+    QEExpr var fn (.pair (RbsPort 7 22) (.pair (RbsPort 7 22) (.bits 16))) :=
+  (quartz|
+    let r := $rb
+    ( { clk := r.ramclk,  cen := r.ramcen,  addr := r.ramaddr,  wen := 0#22, gwen := false,
+        wdata := 0#22 }
+    , { clk := r.ramclkb, cen := r.ramcenb, addr := r.ramaddrb, wen := 0#22, gwen := false,
+        wdata := r.ramwdatab }
+    , r.ramtrm ))
+
+def mkRbs1kx32 {var fn} (rb : QExpr var fn Rbif1kx32In.qtype) :
+    QEExpr var fn (.pair (RbsPort 10 32) (.pair (RbsPort 10 32) (.bits 16))) :=
+  (quartz|
+    let r := $rb
+    ( { clk := r.ramclk,  cen := r.ramcen,  addr := r.ramaddr,  wen := 0#32, gwen := false,
+        wdata := 0#32 }
+    , { clk := r.ramclkb, cen := r.ramcenb, addr := r.ramaddrb, wen := r.ramwenb, gwen := false,
+        wdata := r.ramwdatab }
+    , r.ramtrm ))
+
 /-- Step all `16` cut `VexRiscvAxi4` cache SRAM wrappers (`4× 512×64`, `4× 128×22` ICache tags,
 `4× 128×22` DCache tags, `4× 1024×32Mask4` DCache data) using `.array`-indexed `0..3` per group. -/
 def qStepVexCacheSrams : QCombModule VexCacheSramsStepIn VexCacheSramsStepOut where
@@ -257,216 +315,18 @@ def qStepVexCacheSrams : QCombModule VexCacheSramsStepIn VexCacheSramsStepOut wh
         let tkNeg := inp.tickAclkNeg
         let st := inp.state; let cmds := inp.cmds; let ext := inp.ext
         let aclk := ext.aclk; let trm := ext.sramTrm; let bist := ext.cmBist; let atpg := ext.cmAtpg
-
-        -- 4 × ICache Banks (`512×64`, `rbif_rdram512x64_{0..3}`)
-        let icB0 := fRam512((st.icacheBanks[0#2], {
-          tickRdClkNeg := tkNeg, wrClk := false, rdClk := aclk, cmd := cmds.icacheBanks[0#2],
-            sramTrm := trm,
-          rbsA := { clk := ext.icBankRbif[0#2].ramclk,  cen := ext.icBankRbif[0#2].ramcen,
-            addr := ext.icBankRbif[0#2].ramaddr,  wen := 0#64, gwen := false,
-              wdata := 0#64 : RbsPort 9 64 },
-          rbsB := { clk := ext.icBankRbif[0#2].ramclkb, cen := ext.icBankRbif[0#2].ramcenb,
-            addr := ext.icBankRbif[0#2].ramaddrb, wen := 0#64, gwen := false,
-              wdata := ext.icBankRbif[0#2].ramwdatab : RbsPort 9 64 },
-          rbsRamTrm := ext.icBankRbif[0#2].ramtrm, cmBist := bist, cmAtpg := atpg,
-            bbOutQa := ext.icBankQa[0#2] : RamIn geom512x64 }))
-        let icB1 := fRam512((st.icacheBanks[1#2], {
-          tickRdClkNeg := tkNeg, wrClk := false, rdClk := aclk, cmd := cmds.icacheBanks[1#2],
-            sramTrm := trm,
-          rbsA := { clk := ext.icBankRbif[1#2].ramclk,  cen := ext.icBankRbif[1#2].ramcen,
-            addr := ext.icBankRbif[1#2].ramaddr,  wen := 0#64, gwen := false,
-              wdata := 0#64 : RbsPort 9 64 },
-          rbsB := { clk := ext.icBankRbif[1#2].ramclkb, cen := ext.icBankRbif[1#2].ramcenb,
-            addr := ext.icBankRbif[1#2].ramaddrb, wen := 0#64, gwen := false,
-              wdata := ext.icBankRbif[1#2].ramwdatab : RbsPort 9 64 },
-          rbsRamTrm := ext.icBankRbif[1#2].ramtrm, cmBist := bist, cmAtpg := atpg,
-            bbOutQa := ext.icBankQa[1#2] : RamIn geom512x64 }))
-        let icB2 := fRam512((st.icacheBanks[2#2], {
-          tickRdClkNeg := tkNeg, wrClk := false, rdClk := aclk, cmd := cmds.icacheBanks[2#2],
-            sramTrm := trm,
-          rbsA := { clk := ext.icBankRbif[2#2].ramclk,  cen := ext.icBankRbif[2#2].ramcen,
-            addr := ext.icBankRbif[2#2].ramaddr,  wen := 0#64, gwen := false,
-              wdata := 0#64 : RbsPort 9 64 },
-          rbsB := { clk := ext.icBankRbif[2#2].ramclkb, cen := ext.icBankRbif[2#2].ramcenb,
-            addr := ext.icBankRbif[2#2].ramaddrb, wen := 0#64, gwen := false,
-              wdata := ext.icBankRbif[2#2].ramwdatab : RbsPort 9 64 },
-          rbsRamTrm := ext.icBankRbif[2#2].ramtrm, cmBist := bist, cmAtpg := atpg,
-            bbOutQa := ext.icBankQa[2#2] : RamIn geom512x64 }))
-        let icB3 := fRam512((st.icacheBanks[3#2], {
-          tickRdClkNeg := tkNeg, wrClk := false, rdClk := aclk, cmd := cmds.icacheBanks[3#2],
-            sramTrm := trm,
-          rbsA := { clk := ext.icBankRbif[3#2].ramclk,  cen := ext.icBankRbif[3#2].ramcen,
-            addr := ext.icBankRbif[3#2].ramaddr,  wen := 0#64, gwen := false,
-              wdata := 0#64 : RbsPort 9 64 },
-          rbsB := { clk := ext.icBankRbif[3#2].ramclkb, cen := ext.icBankRbif[3#2].ramcenb,
-            addr := ext.icBankRbif[3#2].ramaddrb, wen := 0#64, gwen := false,
-              wdata := ext.icBankRbif[3#2].ramwdatab : RbsPort 9 64 },
-          rbsRamTrm := ext.icBankRbif[3#2].ramtrm, cmBist := bist, cmAtpg := atpg,
-            bbOutQa := ext.icBankQa[3#2] : RamIn geom512x64 }))
-        let icBSt := (((st.icacheBanks)[0#2 := icB0.1])[1#2 := icB1.1])[2#2 := icB2.1]
-        let icBSt := icBSt[3#2 := icB3.1]
-        let icBOut0 : .array (RamOut geom512x64) 4 :=
-          const((QType.array (RamOut geom512x64) 4).default)
-        let icBOut := (((icBOut0[0#2 := icB0.2])[1#2 := icB1.2])[2#2 := icB2.2])[3#2 := icB3.2]
-
-        -- 4 × ICache Tags (`128×22`, `rbif_rdram128x22_{4..7}`)
-        let icT0 := fRam128((st.icacheTags[0#2], {
-          tickRdClkNeg := tkNeg, wrClk := false, rdClk := aclk, cmd := cmds.icacheTags[0#2],
-            sramTrm := trm,
-          rbsA := { clk := ext.icTagRbif[0#2].ramclk,  cen := ext.icTagRbif[0#2].ramcen,
-            addr := ext.icTagRbif[0#2].ramaddr,  wen := 0#22, gwen := false,
-              wdata := 0#22 : RbsPort 7 22 },
-          rbsB := { clk := ext.icTagRbif[0#2].ramclkb, cen := ext.icTagRbif[0#2].ramcenb,
-            addr := ext.icTagRbif[0#2].ramaddrb, wen := 0#22, gwen := false,
-              wdata := ext.icTagRbif[0#2].ramwdatab : RbsPort 7 22 },
-          rbsRamTrm := ext.icTagRbif[0#2].ramtrm, cmBist := bist, cmAtpg := atpg,
-            bbOutQa := ext.icTagQa[0#2] : RamIn geom128x22 }))
-        let icT1 := fRam128((st.icacheTags[1#2], {
-          tickRdClkNeg := tkNeg, wrClk := false, rdClk := aclk, cmd := cmds.icacheTags[1#2],
-            sramTrm := trm,
-          rbsA := { clk := ext.icTagRbif[1#2].ramclk,  cen := ext.icTagRbif[1#2].ramcen,
-            addr := ext.icTagRbif[1#2].ramaddr,  wen := 0#22, gwen := false,
-              wdata := 0#22 : RbsPort 7 22 },
-          rbsB := { clk := ext.icTagRbif[1#2].ramclkb, cen := ext.icTagRbif[1#2].ramcenb,
-            addr := ext.icTagRbif[1#2].ramaddrb, wen := 0#22, gwen := false,
-              wdata := ext.icTagRbif[1#2].ramwdatab : RbsPort 7 22 },
-          rbsRamTrm := ext.icTagRbif[1#2].ramtrm, cmBist := bist, cmAtpg := atpg,
-            bbOutQa := ext.icTagQa[1#2] : RamIn geom128x22 }))
-        let icT2 := fRam128((st.icacheTags[2#2], {
-          tickRdClkNeg := tkNeg, wrClk := false, rdClk := aclk, cmd := cmds.icacheTags[2#2],
-            sramTrm := trm,
-          rbsA := { clk := ext.icTagRbif[2#2].ramclk,  cen := ext.icTagRbif[2#2].ramcen,
-            addr := ext.icTagRbif[2#2].ramaddr,  wen := 0#22, gwen := false,
-              wdata := 0#22 : RbsPort 7 22 },
-          rbsB := { clk := ext.icTagRbif[2#2].ramclkb, cen := ext.icTagRbif[2#2].ramcenb,
-            addr := ext.icTagRbif[2#2].ramaddrb, wen := 0#22, gwen := false,
-              wdata := ext.icTagRbif[2#2].ramwdatab : RbsPort 7 22 },
-          rbsRamTrm := ext.icTagRbif[2#2].ramtrm, cmBist := bist, cmAtpg := atpg,
-            bbOutQa := ext.icTagQa[2#2] : RamIn geom128x22 }))
-        let icT3 := fRam128((st.icacheTags[3#2], {
-          tickRdClkNeg := tkNeg, wrClk := false, rdClk := aclk, cmd := cmds.icacheTags[3#2],
-            sramTrm := trm,
-          rbsA := { clk := ext.icTagRbif[3#2].ramclk,  cen := ext.icTagRbif[3#2].ramcen,
-            addr := ext.icTagRbif[3#2].ramaddr,  wen := 0#22, gwen := false,
-              wdata := 0#22 : RbsPort 7 22 },
-          rbsB := { clk := ext.icTagRbif[3#2].ramclkb, cen := ext.icTagRbif[3#2].ramcenb,
-            addr := ext.icTagRbif[3#2].ramaddrb, wen := 0#22, gwen := false,
-              wdata := ext.icTagRbif[3#2].ramwdatab : RbsPort 7 22 },
-          rbsRamTrm := ext.icTagRbif[3#2].ramtrm, cmBist := bist, cmAtpg := atpg,
-            bbOutQa := ext.icTagQa[3#2] : RamIn geom128x22 }))
-        let icTSt := ((((st.icacheTags)[0#2 := icT0.1])[1#2 := icT1.1])[2#2 := icT2.1])[3#2 :=
-          icT3.1]
-        let icTOut0 : .array (RamOut geom128x22) 4 :=
-          const((QType.array (RamOut geom128x22) 4).default)
-        let icTOut := (((icTOut0[0#2 := icT0.2])[1#2 := icT1.2])[2#2 := icT2.2])[3#2 := icT3.2]
-
-        -- 4 × DCache Tags (`128×22`, `rbif_rdram128x22_{0..3}`)
-        let dcT0 := fRam128((st.dcacheTags[0#2], {
-          tickRdClkNeg := tkNeg, wrClk := false, rdClk := aclk, cmd := cmds.dcache.tagWays[0#2],
-            sramTrm := trm,
-          rbsA := { clk := ext.dcTagRbif[0#2].ramclk,  cen := ext.dcTagRbif[0#2].ramcen,
-            addr := ext.dcTagRbif[0#2].ramaddr,  wen := 0#22, gwen := false,
-              wdata := 0#22 : RbsPort 7 22 },
-          rbsB := { clk := ext.dcTagRbif[0#2].ramclkb, cen := ext.dcTagRbif[0#2].ramcenb,
-            addr := ext.dcTagRbif[0#2].ramaddrb, wen := 0#22, gwen := false,
-              wdata := ext.dcTagRbif[0#2].ramwdatab : RbsPort 7 22 },
-          rbsRamTrm := ext.dcTagRbif[0#2].ramtrm, cmBist := bist, cmAtpg := atpg,
-            bbOutQa := ext.dcTagQa[0#2] : RamIn geom128x22 }))
-        let dcT1 := fRam128((st.dcacheTags[1#2], {
-          tickRdClkNeg := tkNeg, wrClk := false, rdClk := aclk, cmd := cmds.dcache.tagWays[1#2],
-            sramTrm := trm,
-          rbsA := { clk := ext.dcTagRbif[1#2].ramclk,  cen := ext.dcTagRbif[1#2].ramcen,
-            addr := ext.dcTagRbif[1#2].ramaddr,  wen := 0#22, gwen := false,
-              wdata := 0#22 : RbsPort 7 22 },
-          rbsB := { clk := ext.dcTagRbif[1#2].ramclkb, cen := ext.dcTagRbif[1#2].ramcenb,
-            addr := ext.dcTagRbif[1#2].ramaddrb, wen := 0#22, gwen := false,
-              wdata := ext.dcTagRbif[1#2].ramwdatab : RbsPort 7 22 },
-          rbsRamTrm := ext.dcTagRbif[1#2].ramtrm, cmBist := bist, cmAtpg := atpg,
-            bbOutQa := ext.dcTagQa[1#2] : RamIn geom128x22 }))
-        let dcT2 := fRam128((st.dcacheTags[2#2], {
-          tickRdClkNeg := tkNeg, wrClk := false, rdClk := aclk, cmd := cmds.dcache.tagWays[2#2],
-            sramTrm := trm,
-          rbsA := { clk := ext.dcTagRbif[2#2].ramclk,  cen := ext.dcTagRbif[2#2].ramcen,
-            addr := ext.dcTagRbif[2#2].ramaddr,  wen := 0#22, gwen := false,
-              wdata := 0#22 : RbsPort 7 22 },
-          rbsB := { clk := ext.dcTagRbif[2#2].ramclkb, cen := ext.dcTagRbif[2#2].ramcenb,
-            addr := ext.dcTagRbif[2#2].ramaddrb, wen := 0#22, gwen := false,
-              wdata := ext.dcTagRbif[2#2].ramwdatab : RbsPort 7 22 },
-          rbsRamTrm := ext.dcTagRbif[2#2].ramtrm, cmBist := bist, cmAtpg := atpg,
-            bbOutQa := ext.dcTagQa[2#2] : RamIn geom128x22 }))
-        let dcT3 := fRam128((st.dcacheTags[3#2], {
-          tickRdClkNeg := tkNeg, wrClk := false, rdClk := aclk, cmd := cmds.dcache.tagWays[3#2],
-            sramTrm := trm,
-          rbsA := { clk := ext.dcTagRbif[3#2].ramclk,  cen := ext.dcTagRbif[3#2].ramcen,
-            addr := ext.dcTagRbif[3#2].ramaddr,  wen := 0#22, gwen := false,
-              wdata := 0#22 : RbsPort 7 22 },
-          rbsB := { clk := ext.dcTagRbif[3#2].ramclkb, cen := ext.dcTagRbif[3#2].ramcenb,
-            addr := ext.dcTagRbif[3#2].ramaddrb, wen := 0#22, gwen := false,
-              wdata := ext.dcTagRbif[3#2].ramwdatab : RbsPort 7 22 },
-          rbsRamTrm := ext.dcTagRbif[3#2].ramtrm, cmBist := bist, cmAtpg := atpg,
-            bbOutQa := ext.dcTagQa[3#2] : RamIn geom128x22 }))
-        let dcTSt := ((((st.dcacheTags)[0#2 := dcT0.1])[1#2 := dcT1.1])[2#2 := dcT2.1])[3#2 :=
-          dcT3.1]
-        let dcTOut0 : .array (RamOut geom128x22) 4 :=
-          const((QType.array (RamOut geom128x22) 4).default)
-        let dcTOut := (((dcTOut0[0#2 := dcT0.2])[1#2 := dcT1.2])[2#2 := dcT2.2])[3#2 := dcT3.2]
-
-        -- 4 × DCache Data (`1024×32Mask4`, `rbif_rdram1kx32_{2..5}`)
-        let dcD0 := fRam1024m((st.dcacheData[0#2], {
-          tickRdClkNeg := tkNeg, wrClk := false, rdClk := aclk, cmd := cmds.dcache.dataWays[0#2],
-            sramTrm := trm,
-          rbsA := { clk := ext.dcDataRbif[0#2].ramclk,  cen := ext.dcDataRbif[0#2].ramcen,
-            addr := ext.dcDataRbif[0#2].ramaddr,  wen := 0#32, gwen := false,
-              wdata := 0#32 : RbsPort 10 32 },
-          rbsB := { clk := ext.dcDataRbif[0#2].ramclkb, cen := ext.dcDataRbif[0#2].ramcenb,
-            addr := ext.dcDataRbif[0#2].ramaddrb, wen := ext.dcDataRbif[0#2].ramwenb,
-              gwen := false, wdata := ext.dcDataRbif[0#2].ramwdatab : RbsPort 10 32 },
-          rbsRamTrm := ext.dcDataRbif[0#2].ramtrm, cmBist := bist, cmAtpg := atpg,
-            bbOutQa := ext.dcDataQa[0#2] : RamIn geom1024x32m4 }))
-        let dcD1 := fRam1024m((st.dcacheData[1#2], {
-          tickRdClkNeg := tkNeg, wrClk := false, rdClk := aclk, cmd := cmds.dcache.dataWays[1#2],
-            sramTrm := trm,
-          rbsA := { clk := ext.dcDataRbif[1#2].ramclk,  cen := ext.dcDataRbif[1#2].ramcen,
-            addr := ext.dcDataRbif[1#2].ramaddr,  wen := 0#32, gwen := false,
-              wdata := 0#32 : RbsPort 10 32 },
-          rbsB := { clk := ext.dcDataRbif[1#2].ramclkb, cen := ext.dcDataRbif[1#2].ramcenb,
-            addr := ext.dcDataRbif[1#2].ramaddrb, wen := ext.dcDataRbif[1#2].ramwenb,
-              gwen := false, wdata := ext.dcDataRbif[1#2].ramwdatab : RbsPort 10 32 },
-          rbsRamTrm := ext.dcDataRbif[1#2].ramtrm, cmBist := bist, cmAtpg := atpg,
-            bbOutQa := ext.dcDataQa[1#2] : RamIn geom1024x32m4 }))
-        let dcD2 := fRam1024m((st.dcacheData[2#2], {
-          tickRdClkNeg := tkNeg, wrClk := false, rdClk := aclk, cmd := cmds.dcache.dataWays[2#2],
-            sramTrm := trm,
-          rbsA := { clk := ext.dcDataRbif[2#2].ramclk,  cen := ext.dcDataRbif[2#2].ramcen,
-            addr := ext.dcDataRbif[2#2].ramaddr,  wen := 0#32, gwen := false,
-              wdata := 0#32 : RbsPort 10 32 },
-          rbsB := { clk := ext.dcDataRbif[2#2].ramclkb, cen := ext.dcDataRbif[2#2].ramcenb,
-            addr := ext.dcDataRbif[2#2].ramaddrb, wen := ext.dcDataRbif[2#2].ramwenb,
-              gwen := false, wdata := ext.dcDataRbif[2#2].ramwdatab : RbsPort 10 32 },
-          rbsRamTrm := ext.dcDataRbif[2#2].ramtrm, cmBist := bist, cmAtpg := atpg,
-            bbOutQa := ext.dcDataQa[2#2] : RamIn geom1024x32m4 }))
-        let dcD3 := fRam1024m((st.dcacheData[3#2], {
-          tickRdClkNeg := tkNeg, wrClk := false, rdClk := aclk, cmd := cmds.dcache.dataWays[3#2],
-            sramTrm := trm,
-          rbsA := { clk := ext.dcDataRbif[3#2].ramclk,  cen := ext.dcDataRbif[3#2].ramcen,
-            addr := ext.dcDataRbif[3#2].ramaddr,  wen := 0#32, gwen := false,
-              wdata := 0#32 : RbsPort 10 32 },
-          rbsB := { clk := ext.dcDataRbif[3#2].ramclkb, cen := ext.dcDataRbif[3#2].ramcenb,
-            addr := ext.dcDataRbif[3#2].ramaddrb, wen := ext.dcDataRbif[3#2].ramwenb,
-              gwen := false, wdata := ext.dcDataRbif[3#2].ramwdatab : RbsPort 10 32 },
-          rbsRamTrm := ext.dcDataRbif[3#2].ramtrm, cmBist := bist, cmAtpg := atpg,
-            bbOutQa := ext.dcDataQa[3#2] : RamIn geom1024x32m4 }))
-        let dcDSt := ((((st.dcacheData)[0#2 := dcD0.1])[1#2 := dcD1.1])[2#2 := dcD2.1])[3#2 :=
-          dcD3.1]
-        let dcDOut0 : .array (RamOut geom1024x32m4) 4 :=
-          const((QType.array (RamOut geom1024x32m4) 4).default)
-        let dcDOut := (((dcDOut0[0#2 := dcD0.2])[1#2 := dcD1.2])[2#2 := dcD2.2])[3#2 := dcD3.2]
-
+        let (icBSt, icBOut) := $stepRamWay4(geom512x64, fRam512, mkRbs512x64, tkNeg, aclk, bist,
+          atpg, trm, st.icacheBanks, cmds.icacheBanks, ext.icBankRbif, ext.icBankQa)
+        let (icTSt, icTOut) := $stepRamWay4(geom128x22, fRam128, mkRbs128x22, tkNeg, aclk, bist,
+          atpg, trm, st.icacheTags, cmds.icacheTags, ext.icTagRbif, ext.icTagQa)
+        let (dcTSt, dcTOut) := $stepRamWay4(geom128x22, fRam128, mkRbs128x22, tkNeg, aclk, bist,
+          atpg, trm, st.dcacheTags, cmds.dcache.tagWays, ext.dcTagRbif, ext.dcTagQa)
+        let (dcDSt, dcDOut) := $stepRamWay4(geom1024x32m4, fRam1024m, mkRbs1kx32, tkNeg, aclk, bist,
+          atpg, trm, st.dcacheData, cmds.dcache.dataWays, ext.dcDataRbif, ext.dcDataQa)
         { state := { icacheBanks := icBSt, icacheTags := icTSt, dcacheTags := dcTSt,
-          dcacheData := dcDSt : VexCacheSramsState },
+                     dcacheData := dcDSt },
           out   := { icacheBanks := icBOut, icacheTags := icTOut, dcacheTags := dcTOut,
-            dcacheData := dcDOut : VexCacheSramsOut }
-          : VexCacheSramsStepOut })
+                     dcacheData := dcDOut } })
 
 theorem qStepVexCacheSrams_wf : qStepVexCacheSrams.Wf := by
   intro var1 var2 fn1 fn2
@@ -481,7 +341,7 @@ theorem qStepVexCacheSrams_wf : qStepVexCacheSrams.Wf := by
 /-- Shared closed-loop whole-chip step parameterized by explicit `ClockTicks5`.
 Breaks all combinational cycles via a strict 4-phase Read-then-Update DAG:
 1. Pure Moore `VexCore` outputs (`dbusAxiFullOut`, `satpAsid`, `effPriv`, `inWfi`, `dbgResetOut`,
-`ibusArValid`) & `16×` SRAM `rdData` (`cmAtpg ? undftQa : bbOutQa`),
+`ibusArValid`) & `16×` SRAM `rdData` (`cmAtpg ? undftQa: bbOutQa`),
 2. `qCramAxiSoc` (`5,803` FF, with exact `WholeChipWiringSpec` async-reset overlay on `!aclkPos &&
 rst`),
 3. `qVexRiscvCore` (`4,625` FF, receiving `socOut` DBus/reset/boot/IRQ + `sramRd`),
@@ -503,7 +363,7 @@ def baochip1xCoreStepFn (var : QType → Type) (fn : QType → QType → Type) :
       let sramSt := st.cacheSrams
       let sExt := inp.cacheSramExt
 
-      -- Phase 1A: Pure Moore `16`-macro cache SRAM read-data returns (`cmAtpg ? undftQa : bbOutQa`)
+      -- Phase 1A: Pure Moore `16`-macro cache SRAM read-data returns (`cmAtpg ? undftQa: bbOutQa`)
       let atpg := sExt.cmAtpg
       let icBRd := #[
         if atpg then sramSt.icacheBanks[0].undftQa else sExt.icBankQa[0],
@@ -538,18 +398,18 @@ def baochip1xCoreStepFn (var : QType → Type) (fn : QType → QType → Type) :
       let inWfi    := cpuSt.stages.ex.valid && (cpuSt.stages.ex.ctrl.mem.wb.envCtrl == EnvCtrl.wfi)
       let ibusArValid := cpuSt.icache.loader.valid && !cpuSt.icache.loader.cmdSent
 
-      let dbusAw : AxiSlaveAddrChan.qtype := {
+      let dbusAw : AxiSlaveAddrChan := {
         id := axiOut.axiAw.id, addr := axiOut.axiAw.addr, len := axiOut.axiAw.len,
         size := axiOut.axiAw.size, burst := axiOut.axiAw.burst, lock := axiOut.axiAw.lock,
         cache := axiOut.axiAw.cache, prot := axiOut.axiAw.prot, qos := axiOut.axiAw.qos,
         user := false, valid := axiOut.axiAw.valid
       }
-      let dbusW : AxiWChan.qtype := {
+      let dbusW : AxiWChan := {
         payload := { data := axiOut.axiWPayload.data, strb := axiOut.axiWPayload.strb,
-                     last := axiOut.axiWPayload.last : AxiWPayload.qtype },
+                     last := axiOut.axiWPayload.last },
         user := false, valid := axiOut.axiWValid
       }
-      let dbusAr : AxiSlaveAddrChan.qtype := {
+      let dbusAr : AxiSlaveAddrChan := {
         id := axiOut.axiAr.id, addr := axiOut.axiAr.addr, len := axiOut.axiAr.len,
         size := axiOut.axiAr.size, burst := axiOut.axiAr.burst, lock := axiOut.axiAr.lock,
         cache := axiOut.axiAr.cache, prot := axiOut.axiAr.prot, qos := axiOut.axiAr.qos,
@@ -559,19 +419,18 @@ def baochip1xCoreStepFn (var : QType → Type) (fn : QType → QType → Type) :
       -- Phase 2: `CramAxiSoc` (`5,803` FF, with exact 3-domain gating & async-reset overlay)
       let socIn : CramAxiSocIn := {
         ticks := { tickAclkPos := tks.aclkPos, tickAonPos := tks.aonPos,
-                   tickAclkNeg := tks.aclkNeg : SocClockTicks.qtype },
+                   tickAclkNeg := tks.aclkNeg },
         rst := inp.rst, jtagTrstN := inp.jtagTrstN,
         dbusAw := dbusAw, dbusW := dbusW, dbusBready := axiOut.axiBReady,
         dbusAr := dbusAr, dbusRready := axiOut.axiRReady,
         pAxiRsp := inp.pAxiRsp, m2WrIn := inp.m2WrIn, m2RdIn := inp.m2RdIn,
         irqBanks := inp.irqBanks, extMbox := inp.extMbox,
         coreUserExt := { satpAsid := satpAsid, privilege := effPriv,
-                         defaultUser := inp.defaultUser,
-                           defaultMm := inp.defaultMm : SocCoreUserExtIn.qtype },
+                         defaultUser := inp.defaultUser, defaultMm := inp.defaultMm },
         trimmingReset := inp.trimmingReset, debugResetOut := dbgMoore.debugResetOut,
         idleExt := { wfiActive := inWfi, ibusArValid := ibusArValid,
                      ibusRValid := inp.ibusRsp.rspValid, ibusRReady := true,
-                     ibusRLast := inp.ibusMon.rlast : SocIdleExtIn.qtype },
+                     ibusRLast := inp.ibusMon.rlast },
         mboxSram := inp.mboxSramExt
       }
       let (socNext, socOut) := socFn((st.soc, socIn))
@@ -579,14 +438,14 @@ def baochip1xCoreStepFn (var : QType → Type) (fn : QType → QType → Type) :
       -- Phase 3: `VexRiscvCore` (`4,625` FF)
       let vexIn : VexCoreIn := {
         ticks := { tickTckPos := tks.tckPos, tickTckNeg := tks.tckNeg,
-                   tickAclkPos := tks.aclkPos : Debug.JtagTicksInRec.qtype },
+                   tickAclkPos := tks.aclkPos },
         rst := socOut.vexReset, debugReset := socOut.vexDebugReset,
         externalResetVector := socOut.externalResetVector, extIrq := socOut.cpuIrq,
         jtag := inp.jtag, ibusRsp := inp.ibusRsp,
         dbusAxi := { awReady := socOut.dbusAwready, wReady := socOut.dbusWready,
                      bValid := socOut.dbusB.valid, arReady := socOut.dbusArready,
                      rValid := socOut.dbusR.valid, rResp := socOut.dbusR.resp,
-                     rData := socOut.dbusR.data : DBusAxiRspIn },
+                     rData := socOut.dbusR.data },
         sramRd := sramRd
       }
       let (vexNext, vexOut) := vexFn((vexSt, vexIn))
@@ -594,7 +453,6 @@ def baochip1xCoreStepFn (var : QType → Type) (fn : QType → QType → Type) :
       -- Phase 4: `16 ×` `VexCacheSrams` (`1,120` FF, `aclk↓`)
       let sramStep := cacheSramFn({
         tickAclkNeg := tks.aclkNeg, state := sramSt, cmds := vexOut.sramCmd, ext := sExt
-        : VexCacheSramsStepIn
       })
 
       let stNext : Baochip1xState := {
@@ -614,7 +472,7 @@ def baochip1xCoreStepFn (var : QType → Type) (fn : QType → QType → Type) :
       }
       (stNext, out))
 
-/-- Canonical functional single-step whole-chip Baochip-1x V2 module (`11,548` FF, all 5 clocks
+/-- Canonical functional single-step whole-chip Baochip-1x module (`11,548` FF, all 5 clocks
   active). -/
 def qBaochip1x : QSeqModule Baochip1xIn Baochip1xState Baochip1xOut :=
   mkSeq "baochip1x" fun {_ _} =>

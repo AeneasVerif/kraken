@@ -10,16 +10,16 @@ meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 
 /-!
-# VexRiscv RV32M `MulPlugin` & `DivPlugin` V2
+# VexRiscv RV32M `MulPlugin` & `DivPlugin`
 (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.MulDiv`)
 
-Clean 3-tier (`QExpr` / `QEExpr` / `QFns`) Quartz V2 staging module owning **exact `352` FF**:
+Clean 3-tier (`QExpr` / `QEExpr` / `QFns`) Quartz staging module owning **exact `352` FF**:
 - `DivRegsState` (`136` FF): `rs2` (`32`), `rs1` (`32`), `divResult` (`32`), `needRevert` (`1`),
   `divDone` (`1`), `counter` (`6`), `accumulator` (`32`).
 - `MulStage1State` (`132` FF): `mulHH` (`32`), `mulHL` (`34`), `mulLH` (`34`), `mulLL` (`32`).
 - `MulWbState` (`84` FF): `mulLow` (`52`) + `mulHH` (`32`).
 
-Preserves EVERY Spec §5 CEC guardrail:
+Preserves silicon edge behaviors:
 1. The **4 explicit `16×16` partial-product lanes (`mulLaneLL`, `mulLaneLH`, `mulLaneHL`,
 `mulLaneHH`)**
    remain cleanly separated in `mulStage1Next` so `cec_hyb_cli --art-cut` stays ~2 s.
@@ -180,7 +180,7 @@ def mulStage1Next {var fn}
     let sB  := $mulSignB($op)
     let a17 := $mulExt17(sA, r1[31:16])
     let b17 := $mulExt17(sB, r2[31:16])
-    let nxt : MulStage1State.qtype := {
+    let nxt : MulStage1State := {
       mulHH := $mulLaneHH(a17, b17),
       mulHL := $mulLaneHL(a17, bLo),
       mulLH := $mulLaneLH(aLo, b17),
@@ -195,7 +195,7 @@ def mulStage2Next {var fn}
     QEExpr var fn MulWbState.qtype :=
   (quartz|
     let s1 := $s1
-    let nxt : MulWbState.qtype := { mulLow := $mulLowAdd(s1), mulHH := s1.mulHH }
+    let nxt : MulWbState := { mulLow := $mulLowAdd(s1), mulHH := s1.mulHH }
     if !$wbStuck then nxt else $cur)
 
 /-- Stage-3 WriteBack 64-bit completion selecting low (`mul`) or high (`mulh*`). -/
@@ -218,7 +218,7 @@ def divSigns {var fn} (inp : QExpr var fn DivRegsIn.qtype) : QEExpr var fn DivSi
     let rs2Abs    := if rs2Neg then -inp.exRs2 else inp.exRs2
     let divZeroOk := !(inp.exRs2 == 0#32 && inp.exRs2Signed && !inp.exInst13)
     let needRev   := (rs1Neg ^^^ (rs2Neg && !inp.exInst13)) && divZeroOk
-    { rs1Abs := rs1Abs, rs2Abs := rs2Abs, needRevLaunch := needRev : DivSignsOut.qtype })
+    { rs1Abs := rs1Abs, rs2Abs := rs2Abs, needRevLaunch := needRev : DivSignsOut })
 
 /-- Divider control phase flags (`iterating`, `launch`, `cntAt32`). -/
 def divPhase {var fn} (st : QExpr var fn DivRegsState.qtype) (inp : QExpr var fn DivRegsIn.qtype) :
@@ -228,7 +228,7 @@ def divPhase {var fn} (st : QExpr var fn DivRegsState.qtype) (inp : QExpr var fn
     let iterating := inp.memValid && inp.memIsDiv && !st.divDone
     let launch    := !(inp.wbStuck || iterating)
     let cntAt32   := st.counter == 32#6
-    { iterating := iterating, launch := launch, cntAt32 := cntAt32 : DivPhaseOut.qtype })
+    { iterating := iterating, launch := launch, cntAt32 := cntAt32 : DivPhaseOut })
 
 /-- 1-bit restoring unsigned division iteration returning `(nextAcc, quotBit)`. -/
 def divStep {var fn} (rs2 acc : QExpr var fn (.bits 32)) (rs1Msb : QExpr var fn .bool) :
@@ -240,7 +240,7 @@ def divStep {var fn} (rs2 acc : QExpr var fn (.bits 32)) (rs1Msb : QExpr var fn 
     let nextAcc := if borrow then remSh[31:0] else diff[31:0]
     (nextAcc, !borrow))
 
-/-- Restoring division signed post-processor (`isRem ? rem : quot`, two's-complement if `needRev`).
+/-- Restoring division signed post-processor (`isRem ? rem: quot`, two's-complement if `needRev`).
 -/
 def divPost {var fn} (needRev isRem : QExpr var fn .bool)
     (rem quot : QExpr var fn (.bits 32)) : QEExpr var fn (.bits 32) :=
@@ -249,20 +249,18 @@ def divPost {var fn} (needRev isRem : QExpr var fn .bool)
     if $needRev then ~~~mag + 1#32 else mag)
 
 /-- Iterative divider owned-register step (`136` FF, explicit `rst`).
-Preserves Spec §5 `counter == 33 → 0` wrap and ungated `cntAt32` set of `divDone`. -/
+Preserves hardware `counter == 33 → 0` wrap and ungated `cntAt32` set of `divDone`. -/
 def stepDivRegs {var fn}
     (st : QExpr var fn DivRegsState.qtype) (inp : QExpr var fn DivRegsIn.qtype) :
     QEExpr var fn (.pair DivRegsState.qtype DivRegsOut.qtype) :=
   (quartz|
     let st := $st; let inp := $inp
-    let ph := $(divPhase (quartz| st) (quartz| inp))
-    let sg := $(divSigns (quartz| inp))
-    let (accStep, qBit) := $(divStep (quartz| st.rs2) (quartz| st.accumulator) (quartz| st.rs1[31]))
-    let postRes :=
-      $(divPost (quartz| st.needRevert) (quartz| inp.memInst13) (quartz| st.accumulator) (quartz|
-        st.rs1))
+    let ph := $divPhase(st, inp)
+    let sg := $divSigns(inp)
+    let (accStep, qBit) := $divStep(st.rs2, st.accumulator, st.rs1[31])
+    let postRes := $divPost(st.needRevert, inp.memInst13, st.accumulator, st.rs1)
     let cntInc  := if st.counter == 33#6 then 0#6 else st.counter + 1#6
-    let st' : DivRegsState.qtype := {
+    let st' : DivRegsState := {
       rs2         := if ph.launch then sg.rs2Abs else st.rs2,
       rs1         :=
         if ph.launch then sg.rs1Abs else if ph.iterating then st.rs1[30:0] ++ qBit else st.rs1,
@@ -273,7 +271,7 @@ def stepDivRegs {var fn}
         if inp.rst || ph.launch then 0#6 else if ph.iterating then cntInc else st.counter,
       accumulator := if ph.launch then 0#32 else if ph.iterating then accStep else st.accumulator
     }
-    let out : DivRegsOut.qtype := { divResult := st.divResult, divDone := st.divDone }
+    let out : DivRegsOut := { divResult := st.divResult, divDone := st.divDone }
     (st', out))
 
 /-- Unified `MulDiv` step (`352` FF exact). -/
@@ -282,14 +280,12 @@ def stepMulDiv {var fn}
     QEExpr var fn (.pair MulDivState.qtype MulDivOut.qtype) :=
   (quartz|
     let st := $st; let inp := $inp; let dIn := inp.div
-    let (div', divOut) := $(stepDivRegs (quartz| st.div) (quartz| dIn))
-    let m1' := $(mulStage1Next (quartz| inp.memStuck) (quartz| inp.exMulOp)
-                  (quartz| dIn.exRs1) (quartz| dIn.exRs2) (quartz| st.mulStage1))
-    let mWb' := $(mulStage2Next (quartz| dIn.wbStuck) (quartz| st.mulStage1) (quartz| st.mulWb))
-    let mulRes :=
-      $(mulWbResultCore (quartz| inp.wbMulOp) (quartz| st.mulWb.mulLow) (quartz| st.mulWb.mulHH))
-    let st' : MulDivState.qtype := { div := div', mulStage1 := m1', mulWb := mWb' }
-    let out : MulDivOut.qtype := {
+    let (div', divOut) := $stepDivRegs(st.div, dIn)
+    let m1' := $mulStage1Next(inp.memStuck, inp.exMulOp, dIn.exRs1, dIn.exRs2, st.mulStage1)
+    let mWb' := $mulStage2Next(dIn.wbStuck, st.mulStage1, st.mulWb)
+    let mulRes := $mulWbResultCore(inp.wbMulOp, st.mulWb.mulLow, st.mulWb.mulHH)
+    let st' : MulDivState := { div := div', mulStage1 := m1', mulWb := mWb' }
+    let out : MulDivOut := {
       divResult := divOut.divResult, divDone := divOut.divDone, mulResult := mulRes
     }
     (st', out))
@@ -302,9 +298,7 @@ def qMulWbResult : QCombModule MulWbResultIn.qtype (.bits 32) :=
 
 def qDivRegs : QSeqModule DivRegsIn.qtype DivRegsState.qtype DivRegsOut.qtype :=
   mkSeq "div_regs" (quartz|
-    fn step_div_regs (arg : .pair DivRegsState.qtype DivRegsIn.qtype) :
-        .pair DivRegsState.qtype DivRegsOut.qtype :=
-      $(stepDivRegs (quartz| arg.1) (quartz| arg.2)))
+    fn step_div_regs (arg) := $stepDivRegs(arg.1, arg.2))
 
 def qMulDiv : QSeqModule MulDivIn.qtype MulDivState.qtype MulDivOut.qtype :=
   mkSeq "mul_div" (quartz|

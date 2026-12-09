@@ -11,15 +11,15 @@ meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 /-!
 # Baochip-1x SoC Clock-Domain Crossing Primitives (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.Cdc`)
 
-Self-contained Quartz V2 CDC building blocks owning their internal `MultiReg` synchronizers
-with explicit `rst : .bool` (Spec Decisions 13 & 19), matching `cram_axi` silicon bit-for-bit:
-- `MultiRegState (w : Nat)` / `MultiReg1` / `MultiReg64` (`2 * w` FF): 2-stage synchronizer.
-- `PulseSync` (`4` FF = `toggleI` + `sync : MultiReg1` + `toggleOR`): 1-way toggle-to-pulse sync.
-- `BlindXfer` (`9` FF = `blind` + `fwd : PulseSync` + `ack : PulseSync`): acknowledged pulse
+Self-contained Quartz CDC building blocks owning their internal `MultiReg` synchronizers
+with explicit `rst:.bool` (Spec Decisions 13 & 19), matching `cram_axi` silicon bit-for-bit:
+- `MultiRegState (w: Nat)` / `MultiReg1` / `MultiReg64` (`2 * w` FF): 2-stage synchronizer.
+- `PulseSync` (`4` FF = `toggleI` + `sync: MultiReg1` + `toggleOR`): 1-way toggle-to-pulse sync.
+- `BlindXfer` (`9` FF = `blind` + `fwd: PulseSync` + `ack: PulseSync`): acknowledged pulse
   transfer with blind-window lockout (`5` core + `4` MultiReg = `9` FF; `4 × 9 = 36` FF in
   `ticktimer`).
-- `BusSync64` (`274` FF = `o` + `ibuffer` + `bufSync : MultiReg64` + `count` + `starter` +
-  `pingO1` + `ping : PulseSync` + `pong : PulseSync`): atomic 64-bit ping-pong bus synchronizer
+- `BusSync64` (`274` FF = `o` + `ibuffer` + `bufSync: MultiReg64` + `count` + `starter` +
+  `pingO1` + `ping: PulseSync` + `pong: PulseSync`): atomic 64-bit ping-pong bus synchronizer
   (`142` core + `132` MultiReg = `274` FF; `2 × 274 = 548` FF in `ticktimer`).
 
 Exact `ticktimer` + `multiregimpl0..15` CDC flop accounting:
@@ -128,15 +128,15 @@ def stepMultiReg {w : Nat} {var fn}
 def stepMultiReg1 {var fn}
     (st : QExpr var fn MultiReg1.qtype) (din : QExpr var fn .bool) :
     QEExpr var fn MultiReg1.qtype :=
-  (quartz| { stage0 := $din, stage1 := ($st).stage0 : MultiReg1.qtype })
+  (quartz| { stage0 := $din, stage1 := ($st).stage0 : MultiReg1 })
 
 /-- Step a 64-bit `MultiReg64` (`stage0 ← din`, `stage1 ← stage0`). -/
 def stepMultiReg64 {var fn}
     (st : QExpr var fn MultiReg64.qtype) (din : QExpr var fn (.bits 64)) :
     QEExpr var fn MultiReg64.qtype :=
-  (quartz| { stage0 := $din, stage1 := ($st).stage0 : MultiReg64.qtype })
+  (quartz| { stage0 := $din, stage1 := ($st).stage0 : MultiReg64 })
 
-/-- Step a self-contained 1-way `PulseSync` (`4` FF) with explicit `rst : .bool`. -/
+/-- Step a self-contained 1-way `PulseSync` (`4` FF) with explicit `rst:.bool`. -/
 def stepPulseSyncCore {var fn}
     (rst : QExpr var fn .bool) (st : QExpr var fn PulseSyncState.qtype) (inp : QExpr var fn .bool) :
     QEExpr var fn PulseSyncStepOut.qtype :=
@@ -144,28 +144,28 @@ def stepPulseSyncCore {var fn}
     let rst := $rst; let st := $st; let inp := $inp
     let syncOut := st.sync.stage1
     let pulseOut := syncOut ^^^ st.toggleOR
-    let sync' := $(stepMultiReg1 (quartz| st.sync) (quartz| st.toggleI))
-    let next : PulseSyncState.qtype := {
+    let sync' := $stepMultiReg1(st.sync, st.toggleI)
+    let next : PulseSyncState := {
       toggleI  := if rst then false else st.toggleI ^^^ inp,
       sync     := sync',
       toggleOR := syncOut
     }
-    { next := next, pulseOut := pulseOut : PulseSyncStepOut.qtype })
+    { next := next, pulseOut := pulseOut })
 
-/-- Step a self-contained acknowledged `BlindXfer` (`9` FF) with explicit `rst : .bool`. -/
+/-- Step a self-contained acknowledged `BlindXfer` (`9` FF) with explicit `rst:.bool`. -/
 def stepBlindXferCore {var fn}
     (rst : QExpr var fn .bool) (st : QExpr var fn BlindXferState.qtype) (inp : QExpr var fn .bool) :
     QEExpr var fn BlindXferStepOut.qtype :=
   (quartz|
     let rst := $rst; let st := $st; let inp := $inp
-    let fwdRes := $(stepPulseSyncCore (quartz| rst) (quartz| st.fwd) (quartz| inp && !st.blind))
-    let ackRes := $(stepPulseSyncCore (quartz| rst) (quartz| st.ack) (quartz| fwdRes.pulseOut))
+    let fwdRes := $stepPulseSyncCore(rst, st.fwd, inp && !st.blind)
+    let ackRes := $stepPulseSyncCore(rst, st.ack, fwdRes.pulseOut)
     let blind' :=
       if rst then false else if ackRes.pulseOut then false else if inp then true else st.blind
-    let next : BlindXferState.qtype := { blind := blind', fwd := fwdRes.next, ack := ackRes.next }
-    { next := next, pulseOut := fwdRes.pulseOut : BlindXferStepOut.qtype })
+    let next : BlindXferState := { blind := blind', fwd := fwdRes.next, ack := ackRes.next }
+    { next := next, pulseOut := fwdRes.pulseOut })
 
-/-- Step a self-contained 64-bit `BusSync64` (`274` FF) with explicit `rst : .bool`. -/
+/-- Step a self-contained 64-bit `BusSync64` (`274` FF) with explicit `rst:.bool`. -/
 def stepBusSync64Core {var fn}
     (rst : QExpr var fn .bool) (st : QExpr var fn BusSync64State.qtype) (inp64
       : QExpr var fn (.bits 64)) :
@@ -177,10 +177,10 @@ def stepBusSync64Core {var fn}
     let done   := st.count == 0#8
     let pingI  := st.starter || pongO || done
     let cnt'   := if rst || pingI then 128#8 else if done then st.count else st.count - 1#8
-    let pingRes := $(stepPulseSyncCore (quartz| rst) (quartz| st.ping) (quartz| pingI))
-    let pongRes := $(stepPulseSyncCore (quartz| rst) (quartz| st.pong) (quartz| st.pingO1))
-    let bufSync' := $(stepMultiReg64 (quartz| st.bufSync) (quartz| st.ibuffer))
-    let next : BusSync64State.qtype := {
+    let pingRes := $stepPulseSyncCore(rst, st.ping, pingI)
+    let pongRes := $stepPulseSyncCore(rst, st.pong, st.pingO1)
+    let bufSync' := $stepMultiReg64(st.bufSync, st.ibuffer)
+    let next : BusSync64State := {
       o       := if st.pingO1 then st.bufSync.stage1 else st.o,
       ibuffer := if pongO then inp64 else st.ibuffer,
       bufSync := bufSync',
@@ -190,30 +190,24 @@ def stepBusSync64Core {var fn}
       ping    := pingRes.next,
       pong    := pongRes.next
     }
-    { next := next, o := st.o, pongO := pongO : BusSync64StepOut.qtype })
+    { next := next, o := st.o, pongO := pongO })
 
 /-! ## 3. Tier-3 `QFns` Kernels (`pulseSyncFn`, `blindXferFn`, `busSync64Fn`) -/
 
 /-- Tier-3 `QFns` kernel for `PulseSync` (`4` FF). -/
 def pulseSyncFn (var : QType → Type) (fn : QType → QType → Type) :
     QFns var fn PulseSyncStepIn.qtype PulseSyncStepOut.qtype :=
-  (quartz|
-    fn stepPulseSync (arg : PulseSyncStepIn.qtype) : PulseSyncStepOut.qtype :=
-      $(stepPulseSyncCore (quartz| arg.rst) (quartz| arg.st) (quartz| arg.inp)))
+  (quartz| fn stepPulseSync (arg) := $stepPulseSyncCore(arg.rst, arg.st, arg.inp))
 
 /-- Tier-3 `QFns` kernel for `BlindXfer` (`9` FF). -/
 def blindXferFn (var : QType → Type) (fn : QType → QType → Type) :
     QFns var fn BlindXferStepIn.qtype BlindXferStepOut.qtype :=
-  (quartz|
-    fn stepBlindXfer (arg : BlindXferStepIn.qtype) : BlindXferStepOut.qtype :=
-      $(stepBlindXferCore (quartz| arg.rst) (quartz| arg.st) (quartz| arg.inp)))
+  (quartz| fn stepBlindXfer (arg) := $stepBlindXferCore(arg.rst, arg.st, arg.inp))
 
 /-- Tier-3 `QFns` kernel for `BusSync64` (`274` FF). -/
 def busSync64Fn (var : QType → Type) (fn : QType → QType → Type) :
     QFns var fn BusSync64StepIn.qtype BusSync64StepOut.qtype :=
-  (quartz|
-    fn stepBusSync64 (arg : BusSync64StepIn.qtype) : BusSync64StepOut.qtype :=
-      $(stepBusSync64Core (quartz| arg.rst) (quartz| arg.st) (quartz| arg.inp64)))
+  (quartz| fn stepBusSync64 (arg) := $stepBusSync64Core(arg.rst, arg.st, arg.inp64))
 
 /-! ## 4. `.Wf` Theorems (`<= std3`) -/
 

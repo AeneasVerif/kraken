@@ -13,13 +13,13 @@ meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 /-!
 # Baochip-1x SoC Dynamic-Bank Interrupt Array (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.IrqArray`)
 
-Single dynamic-`bankId` (`QExpr (.bits 6)`) Quartz V2 architectural specification shared across
+Single dynamic-`bankId` (`QExpr (.bits 6)`) Quartz architectural specification shared across
 all `20` LiteX `irqarray0..19` + `interface3..22` banks (`IrqMap.irqArrayTable`):
 - Per-bank state: `IrqBankState` = `IrqBankAclkState` (`82` CSR + `16` readBank = `98` FF) +
   `EventFlexState 16` (`32` `always_on` FF) = **`130` FF** (`114` EventMgr + `16` readBank).
 - Across all `20` banks (`irqarray0..19` + `interface3..22`): **`20 × 130 = 2,600` FF** exact
   (`2,280` core + `320` readback banks).
-- Explicit `rst : .bool` (Decision 13), separate `stepIrqBankAclk` / `stepIrqBankAon` domain
+- Explicit `rst:.bool`, separate `stepIrqBankAclk` / `stepIrqBankAon` domain
   steppers, and a single shared Tier-3 `QFns` kernel (`irqBankStepFn`) with paired `(offset, expr)`
   readback via `CsrBus.stepReadBankTableDyn`.
 
@@ -131,7 +131,7 @@ def irqBankStepFn (var : QType → Type) (fn : QType → QType → Type) :
       let aon' := $(stepIrqBankAon (quartz| inp.rst) (quartz| inp.zeroMask)
         (quartz| st.aclk.csr) (quartz| st.aon) (quartz| inp.rawIrqs))
       let st' : IrqBankState := { aclk := aclkRes.1, aon := aon' }
-      let out : IrqBankOut.qtype := { irqOut := $(irqBankIrqOut (quartz| st)), datR := aclkRes.2 }
+      let out : IrqBankOut := { irqOut := $(irqBankIrqOut (quartz| st)), datR := aclkRes.2 }
       (st', out))
 
 /-! ## 3. `.Wf` Theorem (`<= std3`) -/

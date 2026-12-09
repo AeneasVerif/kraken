@@ -13,7 +13,7 @@ meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 /-!
 # Baochip-1x SoC Timer Peripherals (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.Timers`)
 
-Bridge-free Quartz V2 architectural modules for the two standalone SoC timers:
+Bridge-free Quartz architectural modules for the two standalone SoC timers:
 1. **`cramsoc_timer` (bank `28`):** `136` FF core (`70` FF CSR + `66` FF counter/event)
    + `32` FF co-owned `readBank` = **`168` FF** exact.
 2. **`d11ctime` (bank `0`, dual-clock `aclk` / `always_on`):** `65` FF core (`32` FF `aclk`
@@ -141,7 +141,7 @@ def stepCramsocTimer {var fn}
     let evCur : EventFlexState 1 := { pending := core.zeroPending, triggerD := core.zeroTriggerD }
     let ev' := $(stepEventFlex (quartz| rst) (quartz| true) (quartz| true)
                   (quartz| false) (quartz| clrMask) (quartz| zTrig) (quartz| evCur))
-    let csr' : CramsocTimerCsrState.qtype := {
+    let csr' : CramsocTimerCsrState := {
       load               := $csrStorage(rst, txn, bankCramsocTimer, offTimerLoad, csr.load),
       reload             := $csrStorage(rst, txn, bankCramsocTimer, offTimerReload, csr.reload),
       en                 := $csrStorage(rst, txn, bankCramsocTimer, offTimerEn, csr.en),
@@ -151,7 +151,7 @@ def stepCramsocTimer {var fn}
       pendingR           := pend'.storage,
       enable             := $csrStorage(rst, txn, bankCramsocTimer, offTimerEvEnable, csr.enable)
     }
-    let core' : CramsocTimerCoreState.qtype := {
+    let core' : CramsocTimerCoreState := {
       valueStatus  := if rst then 0#32 else if csr.updateValueRe then valC else core.valueStatus,
       zeroPending  := ev'.pending,
       zeroTriggerD := ev'.triggerD,
@@ -168,8 +168,8 @@ def stepCramsocTimer {var fn}
       , rbEntry offTimerEvStatus    (quartz| zTrig)
       , rbEntry offTimerEvPending   (quartz| core.zeroPending)
       , rbEntry offTimerEvEnable    (quartz| csr.enable) ])
-    let st' : CramsocTimerState.qtype := { csr := csr', core := core', readBank := rb'.datR }
-    let out : CramsocTimerOut.qtype := { irq := $eventIrqOut(core.zeroPending, csr.enable),
+    let st' : CramsocTimerState := { csr := csr', core := core', readBank := rb'.datR }
+    let out : CramsocTimerOut := { irq := $eventIrqOut(core.zeroPending, csr.enable),
       datR := datR }
     (st', out))
 
@@ -189,7 +189,7 @@ def stepD11cTimeCsr {var fn}
     let rst := $rst; let csr := $csr; let txn := $txn
     { control := $csrStorageInit(d11cResetCount, rst, txn, bankD11cTime, offD11cControl,
       csr.control)
-      : D11cTimeCsrState.qtype })
+      : D11cTimeCsrState })
 
 /-- `always_on`-domain down-counter and heartbeat toggle for `d11ctime` (`33` FF). -/
 def stepD11cTimeAon {var fn}
@@ -200,7 +200,7 @@ def stepD11cTimeAon {var fn}
     let cnt := aon.counter; let hb := aon.heartbeat; let isZ := cnt == 0#32
     { counter   := if rst then $(d11cResetCount)#32 else if isZ then csr.control else cnt - 1#32,
       heartbeat := if rst then false else if isZ then !hb else hb
-      : D11cTimeAonState.qtype })
+      : D11cTimeAonState })
 
 def stepD11cTime {var fn}
     (st : QExpr var fn D11cTimeState.qtype) (inp : QExpr var fn D11cTimeIn.qtype) :
@@ -215,12 +215,12 @@ def stepD11cTime {var fn}
       datR) := $(stepReadBankTable (outW := 32) bankD11cTime (quartz| rbCur) (quartz| txn.adr)
       [ rbEntry offD11cControl   (quartz| st.csr.control)
       , rbEntry offD11cHeartbeat (quartz| st.aon.heartbeat) ])
-    let st' : D11cTimeState.qtype := {
+    let st' : D11cTimeState := {
       csr      := if inp.tickAclk then csrRun else st.csr,
       aon      := if inp.tickAon  then aonRun else st.aon,
       readBank := if inp.tickAclk then rbRun.datR else st.readBank
     }
-    let out : D11cTimeOut.qtype := { heartbeat := st.aon.heartbeat, datR := datR }
+    let out : D11cTimeOut := { heartbeat := st.aon.heartbeat, datR := datR }
     (st', out))
 
 def qD11cTime : QSeqModule D11cTimeIn.qtype D11cTimeState.qtype D11cTimeOut.qtype :=

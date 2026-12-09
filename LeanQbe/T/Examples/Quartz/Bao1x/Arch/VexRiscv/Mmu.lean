@@ -11,26 +11,26 @@ meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 
 /-!
-# VexRiscv Sv32 MMU V2: ITLB + DTLB + PTW (`831` FF)
+# VexRiscv Sv32 MMU Quartz: ITLB + DTLB + PTW (`831` FF)
 (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Mmu`)
 
-Clean Stage-2/3 Quartz V2 architectural specification for the `831`-flop Sv32 MMU
-(`itlb` `379` + `dtlb` `379` + `ptw` `73`; `satp`/`mstatus` owned by `CsrTrap` per Spec v2 §4):
+Quartz architectural specification for the `831`-flop Sv32 MMU
+(`itlb` `379` + `dtlb` `379` + `ptw` `73`; `satp`/`mstatus` owned by `CsrTrap`:
 
-- **Totalized `quartz_enum!`s (Decision 8):** `PtwState` (`idle..l0Rsp`, `reserved5..7`) and
+- **Totalized `quartz_enum!`s:** `PtwState` (`idle..l0Rsp`, `reserved5..7`) and
   `PrivMode` (`user`, `supervisor`, `reserved2`, `machine`) with `isArch` predicates and
   bijective `toQ`/`ofQ`.
-- **Zero `Bool`-dependent return/field types (Decision 18):**
+- **Zero `Bool`-dependent return/field types:**
   - `Sv32PteLite` (`25`b), `PtwRsp` (`28`b), `Sv32Tag` (`22`b), `TlbWay` (`47`b),
     `TlbBankState` (`QVec TlbWay 8` + `entryToReplace` = `379` FF), `PtwStateRec` (`73` FF),
     `MmuState` (`831` FF, `hasNoPadding = true`).
-  - Unified `tlbMatch` (OR-of-indices way selection per Spec §5) + `sv32Translate` + `itlbRsp` +
+  - Unified `tlbMatch` (OR-of-indices way selection) + `sv32Translate` + `itlbRsp` +
     `dtlbRsp` (using `AddrMap.isIoRangeHi3`).
-- **Post-Latch Sv32 Fault Classifiers (Decision 17):** `itlbFault` and `dtlbFault` owned here so
+- **Post-Latch Sv32 Fault Classifiers:** `itlbFault` and `dtlbFault` owned here so
   100% of Sv32 translation + fault semantics lives in one file.
 - **4-Wave Composition Exports:** Wave-1 `mmuLookup` (`itlb`, `dtlb`, `ptwCmdAddr`, `ptwCmdValid`)
-  and Wave-4 `mmuNext` (explicit `rst : .bool`, `match`-based PTW FSM preserving `reserved5..7`
-  in `l0Rsp` arm and ungated `doRefill` per Spec §5).
+  and Wave-4 `mmuNext` (explicit `rst:.bool`, `match`-based PTW FSM preserving `reserved5..7`
+  in `l0Rsp` arm and ungated `doRefill`).
 
 Strictly RTL + `.Wf` + dimension/noPadding proofs only (`<= std3`).
 -/
@@ -140,13 +140,13 @@ quartz_struct! DtlbOut where
   refilling  : BitVec 1
   paddrHi    : BitVec 20
 
--- Post-latch Sv32 ITLB fault classification (Decision 17).
+-- Post-latch Sv32 ITLB fault classification.
 quartz_struct! ItlbFaultOut where
   mmuFault  : BitVec 1
   accessErr : BitVec 1
   pageFault : BitVec 1
 
--- Post-latch Sv32 DTLB fault classification (Decision 17).
+-- Post-latch Sv32 DTLB fault classification.
 quartz_struct! DtlbFaultOut where
   badPerm     : BitVec 1
   lsFault     : BitVec 1
@@ -179,7 +179,7 @@ quartz_struct! MmuLookupOut where
   ptwCmdAddr  : BitVec 30
   ptwCmdValid : BitVec 1
 
--- Wave-4 `mmuNext` late control input (explicit `rst` passed separately at top level, Decision 13).
+-- Wave-4 `mmuNext` late control input (explicit `rst` passed separately at top level).
 quartz_struct! MmuLateIn where
   flushAll         : BitVec 1
   contextSwitching : BitVec 1
@@ -256,24 +256,24 @@ variable {var : QType → Type} {fn : QType → QType → Type}
            else ($satpPpn20 ++ ($ptw).vpn1))
 
 /-- 8-way Sv32 TLB tag lookup returning `TlbMatchRes` (`hit`, matched `TlbWay`).
-Preserves silicon's OR-of-indices way selection per Spec §5! -/
+Preserves silicon's OR-of-indices way selection. -/
 def tlbMatch (ways : QExpr var fn (.array TlbWay.qtype 8))
     (vaVpn1 vaVpn0 : QExpr var fn (.bits 10)) : QEExpr var fn TlbMatchRes.qtype :=
   (quartz|
     let w  := $ways; let v1 := $vaVpn1; let v0 := $vaVpn0
-    let h0 := $sv32TagMatch(w[0#3].tag, v1, v0)
-    let h1 := $sv32TagMatch(w[1#3].tag, v1, v0)
-    let h2 := $sv32TagMatch(w[2#3].tag, v1, v0)
-    let h3 := $sv32TagMatch(w[3#3].tag, v1, v0)
-    let h4 := $sv32TagMatch(w[4#3].tag, v1, v0)
-    let h5 := $sv32TagMatch(w[5#3].tag, v1, v0)
-    let h6 := $sv32TagMatch(w[6#3].tag, v1, v0)
-    let h7 := $sv32TagMatch(w[7#3].tag, v1, v0)
+    let h0 := $sv32TagMatch(w[0].tag, v1, v0)
+    let h1 := $sv32TagMatch(w[1].tag, v1, v0)
+    let h2 := $sv32TagMatch(w[2].tag, v1, v0)
+    let h3 := $sv32TagMatch(w[3].tag, v1, v0)
+    let h4 := $sv32TagMatch(w[4].tag, v1, v0)
+    let h5 := $sv32TagMatch(w[5].tag, v1, v0)
+    let h6 := $sv32TagMatch(w[6].tag, v1, v0)
+    let h7 := $sv32TagMatch(w[7].tag, v1, v0)
     let hit  := ((h0 || h1) || (h2 || h3)) || ((h4 || h5) || (h6 || h7))
     let idx0 := (h1 || h3) || (h5 || h7)
     let idx1 := (h2 || h3) || (h6 || h7)
     let idx2 := (h4 || h5) || (h6 || h7)
-    { hit := hit, way := w[idx2 ++ idx1 ++ idx0] : TlbMatchRes.qtype })
+    { hit := hit, way := w[idx2 ++ idx1 ++ idx0] })
 
 /-- Shared Sv32 translation core (zero `Bool`-dependent return type). -/
 def sv32Translate (ways : QExpr var fn (.array TlbWay.qtype 8))
@@ -298,7 +298,7 @@ def sv32Translate (ways : QExpr var fn (.array TlbWay.qtype 8))
     , allowWrite   := !req || line.allowWrite
     , allowExecute := !req || line.allowExecute
     , exception    := exc
-    , refilling    := req && !m.hit : Sv32TransRes.qtype })
+    , refilling    := req && !m.hit : Sv32TransRes })
 
 /-- ITLB translation response (`ItlbOut`, no `mprv`). -/
 def itlbRsp (ways : QExpr var fn (.array TlbWay.qtype 8))
@@ -310,7 +310,7 @@ def itlbRsp (ways : QExpr var fn (.array TlbWay.qtype 8))
     let tr      := $sv32Translate($ways, reqMmu, $sum, false, effPriv, $vaHi)
     { allowExecute := tr.allowExecute, isPaging := tr.isPaging
     , exception := tr.exception, refilling := tr.refilling
-    , paddrHi := tr.paddrHi : ItlbOut.qtype })
+    , paddrHi := tr.paddrHi : ItlbOut })
 
 /-- DTLB translation response (`DtlbOut`, with `mprv`, `mxr`, `bypass`, and `AddrMap.isIoRangeHi3`).
 -/
@@ -329,18 +329,18 @@ def dtlbRsp (ways : QExpr var fn (.array TlbWay.qtype 8))
     , allowRead  := tr.allowRead
     , exception  := tr.exception
     , refilling  := tr.refilling
-    , paddrHi    := tr.paddrHi : DtlbOut.qtype })
+    , paddrHi    := tr.paddrHi : DtlbOut })
 
-/-- **Decision 17:** Post-latch Sv32 ITLB fault classifier (matches `ICache.lean` bit-for-bit). -/
+/-- Post-latch Sv32 ITLB fault classifier (matches `ICache.lean` bit-for-bit). -/
 def itlbFault (isPaging allowExec exception refilling hitError : QExpr var fn .bool) :
     QEExpr var fn ItlbFaultOut.qtype :=
   (quartz|
     let fault     := $exception || !$allowExec
     let accessErr := $hitError || (!$isPaging && fault)
     let pageFault := !$refilling && $isPaging && fault
-    { mmuFault := fault, accessErr := accessErr, pageFault := pageFault : ItlbFaultOut.qtype })
+    { mmuFault := fault, accessErr := accessErr, pageFault := pageFault : ItlbFaultOut })
 
-/-- **Decision 17:** Post-latch Sv32 DTLB fault classifier (matches `LsuDcache.lean` bit-for-bit).
+/-- Post-latch Sv32 DTLB fault classifier (matches `LsuDcache.lean` bit-for-bit).
 -/
 def dtlbFault (wbValid isPaging isIo allowRead allowWrite exception isWrite isAmo
   : QExpr var fn .bool) :
@@ -351,7 +351,7 @@ def dtlbFault (wbValid isPaging isIo allowRead allowWrite exception isWrite isAm
     let accessFault := lsFault && !$isPaging && !$isIo
     let pageFault   := lsFault && $isPaging
     { badPerm := badPerm, lsFault := lsFault,
-      accessFault := accessFault, pageFault := pageFault : DtlbFaultOut.qtype })
+      accessFault := accessFault, pageFault := pageFault : DtlbFaultOut })
 
 end Combinators
 
@@ -372,7 +372,7 @@ def mmuLookupBody (inp : QExpr var fn MmuLookupIn.qtype) : QEExpr var fn MmuLook
     let ptwAddr := $sv32PtwAddr(st.ptw, csr.satpPpn20)
     let ptwVal  := (st.ptw.state == PtwState.l1Cmd) || (st.ptw.state == PtwState.l0Cmd)
     { itlb := itlbOut, dtlb := dtlbOut, ptwCmdAddr := ptwAddr,
-      ptwCmdValid := ptwVal : MmuLookupOut.qtype })
+      ptwCmdValid := ptwVal : MmuLookupOut })
 
 /-- Single TLB way update (`tlbFlushAll` via `clearAll`, `tlbDropFaultEntries` via
   `contextSwitching`). -/
@@ -395,7 +395,7 @@ def updateBankBody (updWayFn : fn UpdWayIn.qtype TlbWay.qtype)
     let waysNext := $(qMapArray 3 (fun k cur =>
       let idx : QExpr var fn (.bits 3) := .const (BitVec.ofNat 3 k)
       (quartz|
-        let wIn : UpdWayIn.qtype :=
+        let wIn : UpdWayIn :=
           { hitSlot := a.doRefill && (repl == $idx)
           , clearAll := a.clearAll
           , contextSwitching := a.contextSwitching
@@ -403,7 +403,7 @@ def updateBankBody (updWayFn : fn UpdWayIn.qtype TlbWay.qtype)
           , oldWay := $cur }
         updWayFn(wIn))) 8 (quartz| bank.ways))
     let replNext := if a.rst then 0#3 else if a.doRefill then repl + 1#3 else repl
-    { ways := waysNext, entryToReplace := replNext : TlbBankState.qtype })
+    { ways := waysNext, entryToReplace := replNext : TlbBankState })
 
 /-- Construct a `TlbWay` refill entry from the staged PTW response (`Sv32PteLite`). -/
 def mkRefillEntBody (ptw : QExpr var fn PtwStateRec.qtype) : QEExpr var fn TlbWay.qtype :=
@@ -411,7 +411,7 @@ def mkRefillEntBody (ptw : QExpr var fn PtwStateRec.qtype) : QEExpr var fn TlbWa
     let p       := $ptw
     let pte     := p.rsp.pte
     let isL1Rsp := p.state == PtwState.l1Rsp
-    let refTag : Sv32Tag.qtype := { valid := true, superPage := isL1Rsp, vpn1 := p.vpn1,
+    let refTag : Sv32Tag := { valid := true, superPage := isL1Rsp, vpn1 := p.vpn1,
       vpn0 := p.vpn0 }
     { tag          := refTag
     , ppn1         := pte.ppn1
@@ -420,10 +420,10 @@ def mkRefillEntBody (ptw : QExpr var fn PtwStateRec.qtype) : QEExpr var fn TlbWa
     , allowWrite   := pte.w
     , allowExecute := pte.x
     , allowUser    := pte.u
-    , exception    := $sv32PteFault(isL1Rsp, p.rsp.error, pte) : TlbWay.qtype })
+    , exception    := $sv32PteFault(isL1Rsp, p.rsp.error, pte) : TlbWay })
 
 /-- `match`-based 2-level Sv32 PTW FSM step (explicit `rst`; preserves `reserved5..7` in `l0Rsp`
-arm and ungated `doRefill` per Spec §5!). -/
+arm and ungated `doRefill`). -/
 def stepPtwBody (s : QExpr var fn StepPtwIn.qtype) : QEExpr var fn StepPtwOut.qtype :=
   (quartz|
     let a         := $s
@@ -453,8 +453,8 @@ def stepPtwBody (s : QExpr var fn StepPtwIn.qtype) : QEExpr var fn StepPtwOut.qt
                             if rsp.valid then (if rsp.redo then PtwState.l0Cmd else PtwState.idle)
                             else ptw.state
         | _              => ptw.state)
-    let rspNext : PtwRsp.qtype := { late.dBusRsp with valid := !a.rst && late.dBusRsp.valid }
-    let ptwNext : PtwStateRec.qtype :=
+    let rspNext : PtwRsp := { late.dBusRsp with valid := !a.rst && late.dBusRsp.valid }
+    let ptwNext : PtwStateRec :=
       { state        := stateNext
       , portSortedOh := if idleFire then refills else ptw.portSortedOh
       , vpn1         := if idleFire then selVa[19:10] else ptw.vpn1
@@ -462,7 +462,7 @@ def stepPtwBody (s : QExpr var fn StepPtwIn.qtype) : QEExpr var fn StepPtwOut.qt
       , ptePpn1      := if rspAccept then pte.ppn1 else ptw.ptePpn1
       , ptePpn0      := if rspAccept then pte.ppn0 else ptw.ptePpn0
       , rsp          := rspNext }
-    { ptwNext := ptwNext, doRefill := rspAccept && leafOrExc : StepPtwOut.qtype })
+    { ptwNext := ptwNext, doRefill := rspAccept && leafOrExc : StepPtwOut })
 
 end MmuKernels
 
@@ -470,7 +470,7 @@ end MmuKernels
 def mmuLookup : QCombModule MmuLookupIn.qtype MmuLookupOut.qtype :=
   mkCombE "mmuLookup" fun inp => mmuLookupBody (.var inp)
 
-/-- Wave-4 `QFns` for Sv32 MMU next-state update (`831` FF, explicit top-level `rst : .bool`). -/
+/-- Wave-4 `QFns` for Sv32 MMU next-state update (`831` FF, explicit top-level `rst:.bool`). -/
 def mmuNextFns {var fn} :
     QFns var fn (.pair .bool (.pair MmuState.qtype (.pair MmuLookupOut.qtype MmuLateIn.qtype)))
                 MmuState.qtype :=
@@ -486,22 +486,22 @@ def mmuNextFns {var fn} :
       let (comb, late) := rest2
       let want0   := late.ibusValid && comb.itlb.refilling
       let want1   := late.memValid && late.memEnable && comb.dtlb.refilling
-      let ptwIn : StepPtwIn.qtype := { rst := rst, ptw := st.ptw, late := late, want0 := want0,
+      let ptwIn : StepPtwIn := { rst := rst, ptw := st.ptw, late := late, want0 := want0,
         want1 := want1 }
       let ptwRes   := stepPtwFn(ptwIn)
       let doRefill := ptwRes.doRefill
       let refEnt   := mkRefillEntFn(st.ptw)
       let clearAll := rst || late.flushAll
-      let itlbIn : UpdateBankIn.qtype :=
+      let itlbIn : UpdateBankIn :=
         { rst := rst, clearAll := clearAll, contextSwitching := late.contextSwitching
         , doRefill := doRefill && st.ptw.portSortedOh[0], refillEnt := refEnt, bank := st.itlb }
-      let dtlbIn : UpdateBankIn.qtype :=
+      let dtlbIn : UpdateBankIn :=
         { rst := rst, clearAll := clearAll, contextSwitching := late.contextSwitching
         , doRefill := doRefill && st.ptw.portSortedOh[1], refillEnt := refEnt, bank := st.dtlb }
       { itlb := updateBankFn(itlbIn), dtlb := updateBankFn(dtlbIn),
-        ptw := ptwRes.ptwNext : MmuState.qtype })
+        ptw := ptwRes.ptwNext : MmuState })
 
-/-- Wave-4 `QCombModule` for Sv32 MMU next-state update (`explicit rst : .bool`). -/
+/-- Wave-4 `QCombModule` for Sv32 MMU next-state update (`explicit rst:.bool`). -/
 def mmuNext :
     QCombModule (.pair .bool (.pair MmuState.qtype (.pair MmuLookupOut.qtype MmuLateIn.qtype)))
                 MmuState.qtype where
@@ -524,7 +524,7 @@ theorem mmu_dims_noPadding :
     MmuLookupOut.qtype.hasNoPadding = true :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-/-- Standalone `QCombModule` wrapper for `itlbFault` (`Decision 17`). -/
+/-- Standalone `QCombModule` wrapper for `itlbFault`. -/
 def itlbFaultMod :
     QCombModule (.pair .bool (.pair .bool (.pair .bool (.pair .bool .bool)))) ItlbFaultOut.qtype :=
   mkCombE "itlbFault" fun inp =>
@@ -532,7 +532,7 @@ def itlbFaultMod :
       let (isPaging, (allowExec, (exception, (refilling, hitError)))) := inp
       $itlbFault(isPaging, allowExec, exception, refilling, hitError))
 
-/-- Standalone `QCombModule` wrapper for `dtlbFault` (`Decision 17`). -/
+/-- Standalone `QCombModule` wrapper for `dtlbFault`. -/
 def dtlbFaultMod :
     QCombModule (.pair .bool (.pair .bool (.pair .bool (.pair .bool (.pair .bool (.pair .bool (.pair
       .bool .bool))))))) DtlbFaultOut.qtype :=

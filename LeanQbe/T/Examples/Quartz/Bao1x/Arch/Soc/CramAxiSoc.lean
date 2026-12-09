@@ -17,11 +17,11 @@ meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 meta import Lean
 
 /-!
-# Closed-Loop 100%-V2 `5,803`-FF `cram_axi` SoC Composition
+# Closed-Loop Quartz `5,803`-FF `cram_axi` SoC Composition
 (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.CramAxiSoc`)
 
-Composes the 3 clean Stage-4 V2 SoC subsystems into the exact **`5,803`-FF** taped-out
-`cram_axi` SoC (ex-`VexRiscvAxi4`) with zero legacy dependencies:
+Composes the 3 clean SoC subsystems into the exact **`5,803`-FF** taped-out
+`cram_axi` SoC (ex-`VexRiscvAxi4`) with self-contained architectural modules:
 
 - **`AxiFabric` (`1,250` FF, `aclk↑`):**
     - `AxiFabric.qAxiCrossbar` (`754` FF = `713` async-clear + `3` async-set `wSelectNew` + `38`
@@ -140,10 +140,10 @@ end
 
 /-! ## 2. Canonical `5,803`-FF `CramAxiSocState`, I/O Bundles & Exact Flop-Count Proof -/
 
-/-- Canonical disjoint `5,803`-FF V2 `cram_axi` SoC state:
-- `crossbar`  (`754` FF, `aclk↑`: `713` async-clear + `3` async-set + `38` sync-only)
-- `adapter0`  (`248` FF, `aclk↑`, async-clear; M0 `p_axi`)
-- `adapter1`  (`248` FF, `aclk↑`, async-clear; M1 `CsrSubsys`)
+/-- Canonical disjoint `5,803`-FF `cram_axi` SoC state:
+- `crossbar` (`754` FF, `aclk↑`: `713` async-clear + `3` async-set + `38` sync-only)
+- `adapter0` (`248` FF, `aclk↑`, async-clear; M0 `p_axi`)
+- `adapter1` (`248` FF, `aclk↑`, async-clear; M1 `CsrSubsys`)
 - `fdreCosim` (`1` FF, `aclk↑`, async-clear)
 - `mboxSram0` (`64` FF, `aclk↓`, TX Mailbox SRAM wrapper)
 - `mboxSram1` (`64` FF, `aclk↓`, RX Mailbox SRAM wrapper)
@@ -212,7 +212,7 @@ abbrev CramAxiSocOut : QType := .struct "CramAxiSocOut"
 
 /-- Exact `5,803`-FF budget & padding-freedom certificate for `CramAxiSocState`:
 - Subsystem sum: `1,250` AxiFabric + `129` SocSramWrappers + `4,424` CsrSubsys = `5,803` FF,
-- Domain sum:    `4,313` `aclk↑` + `1,362` `always_on↑` + `128` `aclk↓` = `5,803` FF. -/
+- Domain sum: `4,313` `aclk↑` + `1,362` `always_on↑` + `128` `aclk↓` = `5,803` FF. -/
 theorem cramAxiSoc_exact_5803 :
     CrossbarState.qtype.size = 754 ∧
     AxiAxilAdapterState.qtype.size = 248 ∧
@@ -231,29 +231,26 @@ theorem cramAxiSoc_exact_5803 :
 /-! ## 3. Standalone `WholeChipWiringSpec` Async-Reset Overlay & Channel Helpers -/
 
 /-- Standalone combinational async-reset overlay for `CrossbarState` (`713` async-clear + `3`
-async-set `wSelectNew := 1` + `38` sync-only arbiter flops preserved: `rArb` `10` + `bArb` `10` +
+async-set `wSelectNew:= 1` + `38` sync-only arbiter flops preserved: `rArb` `10` + `bArb` `10` +
 `6×3` master arbs). -/
 def qCrossbarAsyncRst : QCombModule CrossbarState.qtype CrossbarState.qtype :=
   mkCombE "crossbar_async_rst" fun cb =>
-    let rdMDef : CrossbarRdMasterState.qtype.interp := CrossbarRdMasterState.qtype.default
-    let wrMDef : CrossbarWrMasterState.qtype.interp := CrossbarWrMasterState.qtype.default
-    let wrOwnDef : CrossbarWrMasterOwnState.qtype.interp := CrossbarWrMasterOwnState.qtype.default
-    let rdDef : CrossbarRdState.qtype.interp := CrossbarRdState.qtype.default
-    let wrDef : CrossbarWrState.qtype.interp := CrossbarWrState.qtype.default
     (quartz|
       let rdMs := $(qMapArray 2
-        (fun _ cur => (quartz| { const(rdMDef) with arb := ($cur).arb }))
+        (fun _ cur => (quartz| { default(CrossbarRdMasterState) with arb := ($cur).arb }))
         3 (quartz| cb.rd.masters))
       let wrMs := $(qMapArray 2
         (fun _ cur =>
           (quartz|
-            let ownSet : CrossbarWrMasterOwnState.qtype := { const(wrOwnDef) with wSelectNew :=
-              true }
-            { const(wrMDef) with arb := ($cur).arb, own := ownSet }))
+            let ownSet : CrossbarWrMasterOwnState :=
+              { default(CrossbarWrMasterOwnState) with wSelectNew := true }
+            { default(CrossbarWrMasterState) with arb := ($cur).arb, own := ownSet }))
         3 (quartz| cb.wr.masters))
-      let rd' : CrossbarRdState.qtype := { const(rdDef) with rArb := cb.rd.rArb, masters := rdMs }
-      let wr' : CrossbarWrState.qtype := { const(wrDef) with bArb := cb.wr.bArb, masters := wrMs }
-      { rd := rd', wr := wr' : CrossbarState.qtype })
+      let rd' : CrossbarRdState :=
+        { default(CrossbarRdState) with rArb := cb.rd.rArb, masters := rdMs }
+      let wr' : CrossbarWrState :=
+        { default(CrossbarWrState) with bArb := cb.wr.bArb, masters := wrMs }
+      { rd := rd', wr := wr' })
 
 theorem qCrossbarAsyncRst_wf : qCrossbarAsyncRst.Wf :=
   QFns.wf_of_roundtrip _ (fun _ _ => rfl)
@@ -265,16 +262,14 @@ def addrToAdapter {var fn} (c : QExpr var fn AxiAddrChan.qtype) :
     let c := $c
     { id := c.payload.id, addr := c.payload.addr, len := c.payload.len,
       size := c.payload.size, burst := c.payload.burst, lock := c.payload.lock,
-      cache := c.payload.cache, prot := c.payload.prot, valid := c.valid
-      : AxiAdapterAddrChan.qtype })
+      cache := c.payload.cache, prot := c.payload.prot, valid := c.valid })
 
 /-- Convert a crossbar master `AxiWChan` to an adapter slave `AxiAdapterWChan`. -/
 def wToAdapter {var fn} (c : QExpr var fn AxiWChan.qtype) :
     QEExpr var fn AxiAdapterWChan.qtype :=
   (quartz|
     let c := $c
-    { data := c.payload.data, strb := c.payload.strb,
-      last := c.payload.last, valid := c.valid : AxiAdapterWChan.qtype })
+    { data := c.payload.data, strb := c.payload.strb, last := c.payload.last, valid := c.valid })
 
 /-- Build a `MboxRamCmd` (`1024×32` unmasked) from a `SyncFifoState` & write word. -/
 def mkMboxRamCmd {var fn}
@@ -284,14 +279,13 @@ def mkMboxRamCmd {var fn}
   (quartz|
     let f := $fifo
     { wr := { wr_en := $we, wr_mask := 0#0, wr_addr := f.produce, wr_data := $wdata },
-      rd := { rd_en := $re, rd_addr := f.consume } : MboxRamCmd })
+      rd := { rd_en := $re, rd_addr := f.consume } })
 
 /-! ## 4. Closed-Loop `5,803`-FF `qCramAxiSoc` Composition (`FastWf.bindQFns`, Modular `.Wf`) -/
 
 def cramAxiSocStepFn (var : QType → Type) (fn : QType → QType → Type) :
     QFns var fn (.pair CramAxiSocState CramAxiSocIn)
       (.pair CramAxiSocState CramAxiSocOut) :=
-  let adZero : AxiAxilAdapterState.qtype.interp := AxiAxilAdapterState.qtype.default
   (quartz|
     use cbFn      := qAxiCrossbar
     use cbAsyncFn := qCrossbarAsyncRst
@@ -310,28 +304,28 @@ def cramAxiSocStepFn (var : QType → Type) (fn : QType → QType → Type) :
       let tkNeg := inp.ticks.tickAclkNeg
 
       -- Phase 1: Pure Moore outputs (`adapter0`, `adapter1`, `fdreCosim`) breaking all bus cycles
-      let ad0Out := $(adapterCombOut (quartz| st.adapter0))
-      let ad1Out := $(adapterCombOut (quartz| st.adapter1))
+      let ad0Out := $adapterCombOut(st.adapter0)
+      let ad1Out := $adapterCombOut(st.adapter1)
       let fdreQ  := st.fdreCosim.q
 
       -- Phase 2: `1 → 3` AXI4 Crossbar (`M0 = adapter0`, `M1 = adapter1`, `M2 = external
       -- dbus_axi_*`)
-      let m0Wr : AxiMasterWrIn.qtype := {
+      let m0Wr : AxiMasterWrIn := {
         awready := ad0Out.wrSlave.awready, wready := ad0Out.wrSlave.wready,
         bid := ad0Out.wrSlave.bid, bresp := ad0Out.wrSlave.bresp,
         buser := false, bvalid := ad0Out.wrSlave.bvalid
       }
-      let m1Wr : AxiMasterWrIn.qtype := {
+      let m1Wr : AxiMasterWrIn := {
         awready := ad1Out.wrSlave.awready, wready := ad1Out.wrSlave.wready,
         bid := ad1Out.wrSlave.bid, bresp := ad1Out.wrSlave.bresp,
         buser := false, bvalid := ad1Out.wrSlave.bvalid
       }
-      let m0Rd : AxiMasterRdIn.qtype := {
+      let m0Rd : AxiMasterRdIn := {
         arready := ad0Out.sArready, rid := ad0Out.rdSlave.rid,
         rdata := ad0Out.rdSlave.rdata, rresp := ad0Out.rdSlave.rresp,
         rlast := ad0Out.rdSlave.rlast, ruser := false, rvalid := ad0Out.rdSlave.rvalid
       }
-      let m1Rd : AxiMasterRdIn.qtype := {
+      let m1Rd : AxiMasterRdIn := {
         arready := ad1Out.sArready, rid := ad1Out.rdSlave.rid,
         rdata := ad1Out.rdSlave.rdata, rresp := ad1Out.rdSlave.rresp,
         rlast := ad1Out.rdSlave.rlast, ruser := false, rvalid := ad1Out.rdSlave.rvalid
@@ -376,20 +370,17 @@ def cramAxiSocStepFn (var : QType → Type) (fn : QType → QType → Type) :
       let rxDoWr := mbRReady && !mAbInProg
       let rxDoRd := (rxFifo.level != 0#11) && (!rxFifo.readable || mRdataWe)
       let rxWData := if lb then mcSt.endpoint.csr.wdata.storage else inp.extMbox.wDat
-      let txCmd :=
-        $(mkMboxRamCmd (quartz| txFifo) (quartz| txDoWr) (quartz| txDoRd) (quartz|
-          mbSt.endpoint.csr.wdata.storage))
-      let rxCmd :=
-        $(mkMboxRamCmd (quartz| rxFifo) (quartz| rxDoWr) (quartz| rxDoRd) (quartz| rxWData))
+      let txCmd := $mkMboxRamCmd(txFifo, txDoWr, txDoRd, mbSt.endpoint.csr.wdata.storage)
+      let rxCmd := $mkMboxRamCmd(rxFifo, rxDoWr, rxDoRd, rxWData)
       let rb0 := inp.mboxSram.rbif0
       let rb1 := inp.mboxSram.rbif1
       let ram0In : RamIn geom1024x32 := {
         tickRdClkNeg := tkNeg, wrClk := false, rdClk := inp.mboxSram.aclk,
         cmd := txCmd, sramTrm := inp.mboxSram.sramTrm,
         rbsA := { clk := inp.mboxSram.rbif0Ramclk,  cen := rb0.ramcen,  addr := rb0.ramaddr,
-          wen := 0#32,        gwen := false, wdata := 0#32 : RbsPort 10 32 },
+                  wen := 0#32, gwen := false, wdata := 0#32 },
         rbsB := { clk := inp.mboxSram.rbif0Ramclkb, cen := rb0.ramcenb, addr := rb0.ramaddrb,
-          wen := rb0.ramwenb, gwen := false, wdata := rb0.ramwdatab : RbsPort 10 32 },
+                  wen := rb0.ramwenb, gwen := false, wdata := rb0.ramwdatab },
         rbsRamTrm := rb0.ramtrm, cmBist := inp.mboxSram.cmBist,
         cmAtpg := inp.mboxSram.cmAtpg, bbOutQa := inp.mboxSram.bbOutQa0
       }
@@ -397,9 +388,9 @@ def cramAxiSocStepFn (var : QType → Type) (fn : QType → QType → Type) :
         tickRdClkNeg := tkNeg, wrClk := false, rdClk := inp.mboxSram.aclk,
         cmd := rxCmd, sramTrm := inp.mboxSram.sramTrm,
         rbsA := { clk := inp.mboxSram.rbif0Ramclk,  cen := rb1.ramcen,  addr := rb1.ramaddr,
-          wen := 0#32,        gwen := false, wdata := 0#32 : RbsPort 10 32 },
+                  wen := 0#32, gwen := false, wdata := 0#32 },
         rbsB := { clk := inp.mboxSram.rbif0Ramclkb, cen := rb1.ramcenb, addr := rb1.ramaddrb,
-          wen := rb1.ramwenb, gwen := false, wdata := rb1.ramwdatab : RbsPort 10 32 },
+                  wen := rb1.ramwenb, gwen := false, wdata := rb1.ramwdatab },
         rbsRamTrm := rb1.ramtrm, cmBist := inp.mboxSram.cmBist,
         cmAtpg := inp.mboxSram.cmAtpg, bbOutQa := inp.mboxSram.bbOutQa1
       }
@@ -408,34 +399,31 @@ def cramAxiSocStepFn (var : QType → Type) (fn : QType → QType → Type) :
 
       -- Phase 3B: `CsrSubsys` (`4,424` FF) with closed-loop `protect`, `mailboxRdata`, & internal
       -- `idleMon` taps
-      let mboxSideIn : MailboxSideIn.qtype := {
+      let mboxSideIn : MailboxSideIn := {
         wValid := inp.extMbox.wValid, wDone := inp.extMbox.wDone,
         wAbort := inp.extMbox.wAbort, rReady := inp.extMbox.rReady,
         mailboxRdata := ram1Out.rdData, mbClientRdat := ram0Out.rdData
       }
-      let cuSideIn : CoreUserSideIn.qtype := {
+      let cuSideIn : CoreUserSideIn := {
         protect := fdreQ,
         satpAsid := inp.coreUserExt.satpAsid, privilege := inp.coreUserExt.privilege,
         defaultUser := inp.coreUserExt.defaultUser, defaultMm := inp.coreUserExt.defaultMm
       }
-      let idleMonIn : CsrIdleMonIn.qtype := {
+      let idleMonIn : CsrIdleMonIn := {
         wfiActive := inp.idleExt.wfiActive,
         ibusR := { arValid := inp.idleExt.ibusArValid, rValid := inp.idleExt.ibusRValid,
-                   rReady := inp.idleExt.ibusRReady,
-                     rLast := inp.idleExt.ibusRLast : AxiBurstRdMon.qtype },
-        dbusR := { arValid := (cbOut.mAr.ports)[2#2].valid, rValid := inp.m2RdIn.rvalid,
-                   rReady := (cbOut.mRready)[2#2],
-                     rLast := inp.m2RdIn.rlast : AxiBurstRdMon.qtype },
-        dbusW := { awValid := (cbOut.mAw.ports)[2#2].valid, wValid := (cbOut.mWb.w)[2#2].valid,
-                   bValid := inp.m2WrIn.bvalid,
-                     bReady := (cbOut.mWb.bready)[2#2] : AxiWrMon.qtype },
+                   rReady := inp.idleExt.ibusRReady, rLast := inp.idleExt.ibusRLast },
+        dbusR := { arValid := cbOut.mAr.ports[2].valid, rValid := inp.m2RdIn.rvalid,
+                   rReady := cbOut.mRready[2], rLast := inp.m2RdIn.rlast },
+        dbusW := { awValid := cbOut.mAw.ports[2].valid, wValid := cbOut.mWb.w[2].valid,
+                   bValid := inp.m2WrIn.bvalid, bReady := cbOut.mWb.bready[2] },
         pbusR := { arValid := ad0Out.mAr.valid, rValid := inp.pAxiRsp.r.valid,
-                   rReady := ad0Out.mRready : AxiLiteRdMon.qtype },
+                   rReady := ad0Out.mRready },
         pbusW := { awValid := ad0Out.mAw.valid, wValid := ad0Out.mW.valid,
-                   bValid := inp.pAxiRsp.b.valid, bReady := ad0Out.mBready : AxiWrMon.qtype }
+                   bValid := inp.pAxiRsp.b.valid, bReady := ad0Out.mBready }
       }
-      let csrIn : CsrSubsysIn.qtype := {
-        ticks := { tickAclk := tkPos, tickAon := tkAon : CsrSubsysTicks.qtype },
+      let csrIn : CsrSubsysIn := {
+        ticks := { tickAclk := tkPos, tickAon := tkAon },
         rst := rst, csrBus := csrBusIn, irqBanks := inp.irqBanks,
         mboxSide := mboxSideIn, coreUserSide := cuSideIn,
         trimmingReset := inp.trimmingReset, debugResetOut := inp.debugResetOut,
@@ -444,44 +432,45 @@ def cramAxiSocStepFn (var : QType → Type) (fn : QType → QType → Type) :
       let (csrNxt, csrOut) := csrFn((st.csrSubsys, csrIn))
 
       -- Phase 3C: Closed-loop `adapter0` (`M0` → `p_axi_*`) & `adapter1` (`M1` → `CsrSubsys`)
-      let ad0SAw := $(addrToAdapter (quartz| (cbOut.mAw.ports)[0#2]))
-      let ad0SW  := $(wToAdapter    (quartz| (cbOut.mWb.w)[0#2]))
-      let ad0SAr := $(addrToAdapter (quartz| (cbOut.mAr.ports)[0#2]))
-      let ad0In : AxiAxilAdapterIn.qtype := {
+      let ad0SAw := $addrToAdapter(cbOut.mAw.ports[0])
+      let ad0SW  := $wToAdapter(cbOut.mWb.w[0])
+      let ad0SAr := $addrToAdapter(cbOut.mAr.ports[0])
+      let ad0In : AxiAxilAdapterIn := {
         rst := rst,
-        sAw := ad0SAw, sW := ad0SW, sBready := (cbOut.mWb.bready)[0#2],
-        sAr := ad0SAr, sRready := (cbOut.mRready)[0#2],
+        sAw := ad0SAw, sW := ad0SW, sBready := cbOut.mWb.bready[0],
+        sAr := ad0SAr, sRready := cbOut.mRready[0],
         mAwready := inp.pAxiRsp.awready, mWready := inp.pAxiRsp.wready, mB := inp.pAxiRsp.b,
         mArready := inp.pAxiRsp.arready, mR := inp.pAxiRsp.r
       }
-      let ad1SAw := $(addrToAdapter (quartz| (cbOut.mAw.ports)[1#2]))
-      let ad1SW  := $(wToAdapter    (quartz| (cbOut.mWb.w)[1#2]))
-      let ad1SAr := $(addrToAdapter (quartz| (cbOut.mAr.ports)[1#2]))
+      let ad1SAw := $addrToAdapter(cbOut.mAw.ports[1])
+      let ad1SW  := $wToAdapter(cbOut.mWb.w[1])
+      let ad1SAr := $addrToAdapter(cbOut.mAr.ports[1])
       let csrRsp := csrOut.csrRsp
-      let ad1In : AxiAxilAdapterIn.qtype := {
+      let ad1In : AxiAxilAdapterIn := {
         rst := rst,
-        sAw := ad1SAw, sW := ad1SW, sBready := (cbOut.mWb.bready)[1#2],
-        sAr := ad1SAr, sRready := (cbOut.mRready)[1#2],
+        sAw := ad1SAw, sW := ad1SW, sBready := cbOut.mWb.bready[1],
+        sAr := ad1SAr, sRready := cbOut.mRready[1],
         mAwready := csrRsp.awReady, mWready := csrRsp.wReady,
-        mB := { resp := csrRsp.bResp, valid := csrRsp.bValid : AxiLiteB.qtype },
+        mB := { resp := csrRsp.bResp, valid := csrRsp.bValid },
         mArready := csrRsp.arReady,
-        mR := { data := csrRsp.rData, resp := csrRsp.rResp,
-          valid := csrRsp.rValid : AxiLiteR.qtype }
+        mR := { data := csrRsp.rData, resp := csrRsp.rResp, valid := csrRsp.rValid }
       }
       let (ad0Run, _ad0Out) := adFn((st.adapter0, ad0In))
       let (ad1Run, _ad1Out) := adFn((st.adapter1, ad1In))
 
-      -- Phase 3D: Closed-loop `fdreCosim` (`1` FF, `aclk↑` with async clear, `CE :=
-      -- coreUser.csr.protect`, `D := 1`)
-      let fdIn : FdreIn.qtype := { rst := rst, ce := csrOut.coreuserProtectCe, d := true }
-      let (fdRun, _fdQ) := fdFn((st.fdreCosim, fdIn))
+      -- Phase 3D: Closed-loop `fdreCosim` (`1` FF, `aclk↑` with async clear, `CE:=
+      -- coreUser.csr.protect`, `D:= 1`)
+      let (fdRun, _fdQ) :=
+        fdFn(st.fdreCosim, { rst := rst, ce := csrOut.coreuserProtectCe, d := true })
 
       -- Phase 4: 3-domain clock gating + exact `WholeChipWiringSpec` async-reset overlay
       let cbNxt    := if tkPos then cbRun else if rst then cbAsyncFn(st.crossbar) else st.crossbar
-      let ad0Nxt   := if rst then const(adZero) else if tkPos then ad0Run else st.adapter0
-      let ad1Nxt   := if rst then const(adZero) else if tkPos then ad1Run else st.adapter1
-      let fdNxt    := if rst then { q :=
-        false : FdreState.qtype } else if tkPos then fdRun else st.fdreCosim
+      let ad0Nxt   :=
+        if rst then default(AxiAxilAdapterState) else if tkPos then ad0Run else st.adapter0
+      let ad1Nxt   :=
+        if rst then default(AxiAxilAdapterState) else if tkPos then ad1Run else st.adapter1
+      let fdNxt    :=
+        if rst then { q := false : FdreState } else if tkPos then fdRun else st.fdreCosim
       let sram0Nxt := if tkNeg then ram0Nxt else st.mboxSram0
       let sram1Nxt := if tkNeg then ram1Nxt else st.mboxSram1
 
@@ -490,7 +479,7 @@ def cramAxiSocStepFn (var : QType → Type) (fn : QType → QType → Type) :
         fdreCosim := fdNxt, mboxSram0 := sram0Nxt, mboxSram1 := sram1Nxt,
         csrSubsys := csrNxt
       }
-      let pAxiReq : AxiLiteReq.qtype := {
+      let pAxiReq : AxiLiteReq := {
         aw := ad0Out.mAw, w := ad0Out.mW, bready := ad0Out.mBready,
         ar := ad0Out.mAr, rready := ad0Out.mRready
       }
@@ -499,9 +488,8 @@ def cramAxiSocStepFn (var : QType → Type) (fn : QType → QType → Type) :
         dbusAwready := cbOut.sAwready, dbusWready := cbOut.sWready, dbusB := cbOut.sB,
         dbusArready := cbOut.sArready, dbusR := cbOut.sR,
         pAxiReq := pAxiReq,
-        m2Aw := (cbOut.mAw.ports)[2#2], m2W := (cbOut.mWb.w)[2#2],
-          m2Bready := (cbOut.mWb.bready)[2#2],
-        m2Ar := (cbOut.mAr.ports)[2#2], m2Rready := (cbOut.mRready)[2#2],
+        m2Aw := cbOut.mAw.ports[2], m2W := cbOut.mWb.w[2], m2Bready := cbOut.mWb.bready[2],
+        m2Ar := cbOut.mAr.ports[2], m2Rready := cbOut.mRready[2],
         cpuIrq := cpuIrq, vexReset := csrOut.vexReset,
         vexDebugReset := !inp.jtagTrstN,
         externalResetVector := 0x180#10 ++ inp.trimmingReset ++ 0#14,
@@ -514,7 +502,7 @@ def cramAxiSocStepFn (var : QType → Type) (fn : QType → QType → Type) :
       }
       (st', out))
 
-/-- Canonical `5,803`-FF 3-domain closed-loop V2 SoC module (`qCramAxiSoc`). -/
+/-- Canonical `5,803`-FF 3-domain closed-loop SoC module (`qCramAxiSoc`). -/
 def qCramAxiSoc : QSeqModule CramAxiSocIn CramAxiSocState CramAxiSocOut :=
   mkSeq "cram_axi_soc" (fun {var fn} => cramAxiSocStepFn var fn)
 
@@ -539,7 +527,7 @@ def stepCramAxiSocAclkNeg (st : CramAxiSocState.interp) (inp : CramAxiSocIn.inte
 /-! ## 6. Modular `.Wf` Certificate & Quiescence Lemmas (`<= std3`) -/
 
 set_option maxHeartbeats 800000 in
-/-- Modular `.Wf` proof composing all `7` pre-verified V2 child `*_wf` certificates
+/-- Modular `.Wf` proof composing all `7` pre-verified child `*_wf` certificates
 via `FastWf.QFnsRel.bindClosed` (`<= std3`). -/
 theorem qCramAxiSoc_wf : qCramAxiSoc.Wf := by
   refine ⟨?_, QSeqModule.wf_bads_nil⟩

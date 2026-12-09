@@ -11,19 +11,19 @@ meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 /-!
 # VexRiscv DBus AXI4 Master Bridge (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.DbusAxi`)
 
-Pure architectural Quartz V2 RTL specification for the `188`-flop `DataCache.io_mem ↔ dBusAxi`
-AXI4 master bridge (split cleanly out of `LsuDcache.lean` per Spec v2 §2):
+Pure architectural Quartz RTL specification for the `188`-flop `DataCache.io_mem ↔ dBusAxi`
+AXI4 master bridge:
 
 - **State (`DbusAxiState`, `188` FF, `hasNoPadding = true`):**
   `m2s` (`74`b skid stage) + `s2m` (`74`b output stage) + `pendingWrites` (`3`b) +
   `inBurst` (`1`b) + `forkAddrEn` (`1`b) + `forkDataEn` (`1`b) + `rsp` (`34`b).
 - **Decomposed Stream/Handshake Helpers (`QEExpr`):**
   `haltWhen` (write-before-read ordering fence `pendingWrites != 0`), `stepFork2`,
-  `stepM2sPipe`, `stepS2mPipe`, with explicit top-level `rst : .bool` (Decision 13).
+  `stepM2sPipe`, `stepS2mPipe`, with explicit top-level `rst:.bool`.
 - **4-Wave Composition Exports:**
     - Wave-1 Moore outputs: `dbusAxiMooreOut` (`cmdReady`, `rsp`) and `dbusAxiFullOut` (`193`b
     AXI/DBus).
-  - Wave-4 next-state: `dbusAxiNext` (explicit `rst : .bool`) and `dbusAxiStep`.
+  - Wave-4 next-state: `dbusAxiNext` (explicit `rst:.bool`) and `dbusAxiStep`.
 
 Strictly RTL + `.Wf` proofs only (functional/protocol proofs live in
 `LeanQbe.T.Examples.Quartz.Bao1x.Verify/`).
@@ -154,7 +154,7 @@ def stepFork2 (rst canIssue forkAddrEn forkDataEn addrReady dataReady : QExpr va
       dataFire       := dataFire,
       forkReady      := forkReady,
       forkAddrEnNext := $rst || forkReady || ($forkAddrEn && !addrFire),
-      forkDataEnNext := $rst || forkReady || ($forkDataEn && !dataFire) : Fork2StepOut })
+      forkDataEnNext := $rst || forkReady || ($forkDataEn && !dataFire) })
 
 /-- Master-to-slave (`m2s`) 1-slot skid stage update. -/
 def stepM2sPipe (rst cmdValid s2mReady : QExpr var fn .bool)
@@ -163,7 +163,7 @@ def stepM2sPipe (rst cmdValid s2mReady : QExpr var fn .bool)
   (quartz|
     let s1Valid := $cmdValid || $m2s.valid
     { valid   := !$rst && s1Valid && !$s2mReady,
-      payload := if !$m2s.valid then $cmdPayload else $m2s.payload : DbusCmdStage })
+      payload := if !$m2s.valid then $cmdPayload else $m2s.payload })
 
 /-- Slave-to-master (`s2m`) output pipeline stage update (CEC-safe `s2m.valid` rewrite). -/
 def stepS2mPipe (rst cmdValid beatFire s2mReady : QExpr var fn .bool)
@@ -173,8 +173,7 @@ def stepS2mPipe (rst cmdValid beatFire s2mReady : QExpr var fn .bool)
     let s1Valid := $cmdValid || $m2s.valid
     { valid   := !$rst && (s1Valid || ($s2m.valid && !$beatFire)),
       payload :=
-        if $s2mReady then (if $m2s.valid then $m2s.payload else $cmdPayload) else $s2m.payload
-          : DbusCmdStage })
+        if $s2mReady then (if $m2s.valid then $m2s.payload else $cmdPayload) else $s2m.payload })
 
 /-- Build full `193`-bit AXI4/DBus Moore outputs directly from start-of-cycle `DbusAxiState`. -/
 def dbusAxiFullOutBody (st : QExpr var fn DbusAxiState) : QEExpr var fn DbusAxiOut :=
@@ -194,9 +193,9 @@ def dbusAxiFullOutBody (st : QExpr var fn DbusAxiState) : QEExpr var fn DbusAxiO
     let wPay  : AxiWPayload := { data := sPay.data, strb := sPay.mask, last := sPay.last }
     { cmdReady := !s.m2s.valid, rsp := s.rsp,
       axiAw := awOut, axiWValid := wValid, axiWPayload := wPay,
-      axiBReady := true, axiAr := arOut, axiRReady := true : DbusAxiOut })
+      axiBReady := true, axiAr := arOut, axiRReady := true })
 
-/-- Pure Wave-4 next-state transition (`188` FF) with explicit top-level `rst : .bool`. -/
+/-- Pure Wave-4 next-state transition (`188` FF) with explicit top-level `rst:.bool`. -/
 def dbusAxiNextBody (rst : QExpr var fn .bool)
     (st : QExpr var fn DbusAxiState) (inp : QExpr var fn DbusAxiIn) :
     QEExpr var fn DbusAxiState :=
@@ -222,7 +221,7 @@ def dbusAxiNextBody (rst : QExpr var fn .bool)
         !$rst && (s.inBurst || fk.addrFire) && !(canIssue && s.forkAddrEn && sPay.last),
       forkAddrEn    := fk.forkAddrEnNext,
       forkDataEn    := fk.forkDataEnNext,
-      rsp           := rspNext : DbusAxiState })
+      rsp           := rspNext })
 
 end Helpers
 
@@ -232,19 +231,19 @@ end Helpers
   `DataCache`. -/
 def dbusAxiMooreOut : QCombModule DbusAxiState DbusAxiMooreOut :=
   mkCombE "DbusAxiMooreOut" fun st =>
-    (quartz| { cmdReady := !st.m2s.valid, rsp := st.rsp : DbusAxiMooreOut })
+    (quartz| { cmdReady := !st.m2s.valid, rsp := st.rsp })
 
 /-- **Wave-1 Full AXI4/DBus Moore Projection (`193`b):** zero-input-dependency AXI master outputs.
 -/
 def dbusAxiFullOut : QCombModule DbusAxiState DbusAxiOut :=
   mkCombE "DbusAxiFullOut" fun st => dbusAxiFullOutBody (quartz| st)
 
-/-- **Wave-4 Next-State Module (`188` FF):** explicit `rst : .bool`, `(rst, (st, inp)) ↦ st'`. -/
+/-- **Wave-4 Next-State Module (`188` FF):** explicit `rst:.bool`, `(rst, (st, inp)) ↦ st'`. -/
 def dbusAxiNext : QCombModule (.pair .bool (.pair DbusAxiState DbusAxiIn)) DbusAxiState :=
   mkCombE "DbusAxiNext" fun arg =>
     (quartz|
-      let rst := arg.1; let st := arg.2.1; let inp := arg.2.2
-      $(dbusAxiNextBody (quartz| rst) (quartz| st) (quartz| inp)))
+      let (rst, st, inp) := arg
+      $dbusAxiNextBody(rst, st, inp))
 
 /-- **Combined Step (`QFns`):** `(rst, (st, inp)) ↦ (st', out)` composing `dbusAxiNext` and
   `dbusAxiFullOut`. -/
@@ -254,9 +253,9 @@ def dbusAxiStep
   body := fun _ _ =>
     (quartz|
       let fn nextFn (a : .pair .bool (.pair DbusAxiState DbusAxiIn)) : DbusAxiState :=
-        $(dbusAxiNextBody (quartz| a.1) (quartz| a.2.1) (quartz| a.2.2))
+        $dbusAxiNextBody(a.1, a.2.1, a.2.2)
       let fn outFn (s : DbusAxiState) : DbusAxiOut :=
-        $(dbusAxiFullOutBody (quartz| s))
+        $dbusAxiFullOutBody(s)
       fn step (arg : .pair .bool (.pair DbusAxiState DbusAxiIn)) : .pair DbusAxiState DbusAxiOut :=
         (nextFn(arg), outFn(arg.2.1)))
 

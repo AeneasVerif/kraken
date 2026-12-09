@@ -12,9 +12,9 @@ meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 /-!
 # Baochip-1x SoC CSR Bus Building Blocks (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.CsrBus`)
 
-Clean Quartz V2 architectural building blocks for the `cram_axi` LiteX CSR fabric:
+Clean Quartz architectural building blocks for the `cram_axi` LiteX CSR fabric:
 - `CsrBridgeFsm` (totalized 2-bit enum preserving silicon's code-3 self-loop) and `CsrBridge`
-  (`21` FF, explicit `rst : .bool`, preserving `CsrTxn.re := rReady && arSel` and `wStrb != 0`).
+  (`21` FF, explicit `rst:.bool`, preserving `CsrTxn.re:= rReady && arSel` and `wStrb != 0`).
 - Paired `(offset, expr)` `CsrReadBank` combinator (`stepReadBankTable` / `stepReadBankTableDyn`).
 - `CsrPulseReg` (`storage`, `re`, `fire`) and `csrStorage*` combinators (static & dynamic `bankId`).
 - Generic `EventMgr` (`EventFlexState`, `EventMgrCsrState`) parameterized by width `w` and
@@ -335,14 +335,14 @@ def eventMgrReadEntries {w : Nat} {var fn}
 
 /-! ## 5. Tier-2/3 `CsrBridge` (`21` FF, Explicit `rst`, Preserving Silicon Quirks) -/
 
-/-- Pure Quartz V2 step for the `21`-FF AXI4-Lite → LiteX CSR bridge (`socbushandler` +
+/-- Pure Quartz step for the `21`-FF AXI4-Lite → LiteX CSR bridge (`socbushandler` +
 `axilite2csr`).
 
-Preserves silicon semantics verbatim (Spec §5):
+Preserves silicon semantics verbatim:
   - `CsrBridgeFsm.reserved3` self-loops when idle and accepts new read/write requests identically to
   `idle`.
-- `CsrTxn.re := bus.rReady && sel1` (ungated by `state == readRsp`).
-- `CsrTxn.we := sWV && wReady && (bus.wStrb != 0#4)`.
+- `CsrTxn.re:= bus.rReady && sel1` (ungated by `state == readRsp`).
+- `CsrTxn.we:= sWV && wReady && (bus.wStrb != 0#4)`.
 -/
 def stepCsrBridgeCore {var fn}
     (rst : QExpr var fn .bool)
@@ -383,19 +383,19 @@ def stepCsrBridgeCore {var fn}
                   else if doWrite then awAddr[15:0]
                   else if doRead then arAddr[15:0]
                   else 0#16
-    let br' : CsrBridgeState.qtype := {
+    let br' : CsrBridgeState := {
       axiliteState := nxtAxSt, lastWasRead := nxtLastRd,
       awSel := if rst then false else sel0, arSel := if rst then false else sel1,
       awReqCnt := cnt0', arReqCnt := cnt1'
     }
-    let txn : CsrTxn.qtype := { we := csrWe, re := sRR, adr := csrAdr, wdata := bus.wData }
+    let txn : CsrTxn := { we := csrWe, re := sRR, adr := csrAdr, wdata := bus.wData }
     let rVal := isSt1 && sel1
-    let rsp : CsrAxilRsp.qtype := {
+    let rsp : CsrAxilRsp := {
       awReady := wReady, wReady := wReady, bValid := isSt2 && sel0, bResp := 0#2,
       arReady := arReady, rValid := rVal, rResp := 0#2,
       rData := if rVal then datR else 0#32
     }
-    { next := br', txn := txn, rsp := rsp : CsrBridgeStepOut.qtype })
+    { next := br', txn := txn, rsp := rsp : CsrBridgeStepOut })
 
 /-- Tier-3 `QFns` kernel for `CsrBridge` (`21` FF), reusable via `let fn` / `bindQFns`. -/
 def csrBridgeFn (var : QType → Type) (fn : QType → QType → Type) :

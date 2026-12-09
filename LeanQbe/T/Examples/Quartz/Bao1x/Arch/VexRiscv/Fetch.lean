@@ -12,8 +12,8 @@ meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 # VexRiscv Fetch, IBus-Response Classification & RVC Decompressor Frontend
 (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Fetch`)
 
-Pure architectural Quartz V2 RTL specification for the `120`-flop VexRiscv instruction-fetch
-and RVC halfword-stitching frontend (split cleanly out of `Pipeline.lean` per Spec v2 §2):
+Pure architectural Quartz RTL specification for the `120`-flop VexRiscv instruction-fetch
+and RVC halfword-stitching frontend:
 
 - **State (`120` FF total, `hasNoPadding = true`):**
   - `FetchState` (`68` FF): `booted`, `inc`, `pcReg`, `s1InValid`, `s2Valid`, `s2Pc`.
@@ -23,7 +23,7 @@ and RVC halfword-stitching frontend (split cleanly out of `Pipeline.lean` per Sp
   - `ibusRspClass`: exact priority `mmuRefilling > mmuException > cacheMiss > error > ok`.
   - `rvcStitcher`: bit-exact 16/32-bit RVC halfword stitching + debug instruction injection mux.
   - `nextPc`: exact priority `jumpPc > redoPc > pcStepped`.
-- **Wave-4 Next-State Steppers (`QEExpr`, explicit top-level `rst : .bool`):**
+- **Wave-4 Next-State Steppers (`QEExpr`, explicit top-level `rst:.bool`):**
   - `fetchNext` (`68` FF) and `decompNext` (`52` FF).
 
 Strictly RTL + `.Wf` proofs only (functional/invariant proofs live in
@@ -238,7 +238,7 @@ def nextPc {var : QType → Type} {fn : QType → QType → Type}
     let redoPc    := s2[31:2] ++ (s2[1] || t2) ++ s2[0]
     if jmpV then jmpP else if redo then redoPc else pcStepped)
 
--- 3. Wave-4 Pure Next-State Steppers (`QEExpr`, explicit top-level `rst : .bool`)
+-- 3. Wave-4 Pure Next-State Steppers (`QEExpr`, explicit top-level `rst:.bool`)
 
 /-- Pure next-state stepper for `FetchState` (`68` FF) with explicit top-level `rst`. -/
 def fetchNext {var : QType → Type} {fn : QType → QType → Type}

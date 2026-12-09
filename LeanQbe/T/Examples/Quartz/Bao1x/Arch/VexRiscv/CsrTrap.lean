@@ -11,19 +11,19 @@ meta import LeanQbe.T.Examples.Quartz.Elab.EnumElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 
 /-!
-# VexRiscv Privileged CSR, Privilege Mode & Trap/`MRET`/`SRET` Subsystem (V2, `709` FF)
+# VexRiscv Privileged CSR, Privilege Mode & Trap/`MRET`/`SRET` Subsystem (Quartz, `709` FF)
   (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.CsrTrap`)
 
-Clean Stage 2/3 Quartz V2 architectural specification of the unified `709`-flop `VexRiscvAxi4`
+Quartz architectural specification of the unified `709`-flop `VexRiscvAxi4`
 privileged CSR, `satp`/`mstatus.{mxr,sum,mprv}` bank, interrupt controller, 4-stage exception
 aggregator, and trap/`MRET`/`SRET` machine (`CsrFile` `590` FF + `CsrMicro` `119` FF = `709` FF):
 - Totalized `quartz_enum!`s (`PrivMode` with `reserved2`, `IrqCode` with `reserved6..7`) plus
-  `.isArch` predicates (Decision 8).
+  `.isArch` predicates.
 - Named 37-constructor `inductive CsrId` with shared `pack`/`unpack` helpers per multi-field CSR,
   OR-of-gated-terms `csrReadWord` (+ priority bit-9 SEIP RMW patch), paired M/S `TrapRegs`,
-  `target := max(effPriv, delegTarget)` preserving `PrivMode.reserved2`, and per-field pre-state
+  `target:= max(effPriv, delegTarget)` preserving `PrivMode.reserved2`, and per-field pre-state
   event-patch merge (`rst > csrWrite > xret > trap > hwTick`) preserving split-half `mcycle`/
-  `minstret` updates and simultaneous `mretRaw ∧ sTrapEnter` independence (Decision 16, §5).
+  `minstret` updates and simultaneous `mretRaw ∧ sTrapEnter` independence.
 - Clean 4-wave exports (`csrTrapEarly`, `csrRmw`, `csrTrapNext` with explicit top-level `rst`).
 - Strictly RTL + `.Wf` proofs (`<= std3`, `0` warnings, `0` `sorry`).
 -/
@@ -390,7 +390,7 @@ def qOrList (w : Nat) : List (QExpr var fn (.bits w)) → QExpr var fn (.bits w)
   | [x] => x
   | x :: xs => .binop .or x (qOrList w xs)
 
-/-- Select decoded one-hot bit for `id : CsrId` from `dec37 : CsrSel`. -/
+/-- Select decoded one-hot bit for `id: CsrId` from `dec37: CsrSel`. -/
 @[reducible] def csel (dec37 : QExpr var fn CsrSel) (id : CsrId) : QExpr var fn .bool :=
   .unop (.slice id.bitIdx 1) dec37
 
@@ -405,7 +405,7 @@ def qOrList (w : Nat) : List (QExpr var fn (.bits w)) → QExpr var fn (.bits w)
     (a b : CsrId) : QExpr var fn .bool :=
   (quartz| $fire && ($csel($dec37, $a) || $csel($dec37, $b)))
 
-/-- One-hot gated 32-bit CSR read term (`sel ? val : 0`). -/
+/-- One-hot gated 32-bit CSR read term (`sel ? val: 0`). -/
 @[reducible] def muxWord (sel : QExpr var fn .bool) (v : QExpr var fn (.bits 32)) :
     QExpr var fn (.bits 32) :=
   (quartz| if $sel then $v else 0#32)
@@ -524,7 +524,7 @@ end Combinators
 def zicsrDecode37Body {var fn} (addr : var (.bits 12)) : QEExpr var fn CsrSel :=
   .ret (evalZicsrDecodeMsb (.var addr) CsrId.all.reverse)
 
-/-- **Kernel B:** WriteBack Trap Delegation (`target := max(effPriv, delegTarget)` preserving
+/-- **Kernel B:** WriteBack Trap Delegation (`target:= max(effPriv, delegTarget)` preserving
 `PrivMode.reserved2` exact behavior) & 5-way PC-Redirect strobe generator. -/
 def trapDetectBody {var fn} (i : var TrapDetectIn) : QEExpr var fn TrapDetectOut :=
   (quartz|
@@ -533,7 +533,7 @@ def trapDetectBody {var fn} (i : var TrapDetectIn) : QEExpr var fn TrapDetectOut
     let anyTrap      := i.hadException || asyncIrqFire
     let medHit       := $medelegHit(i.medeleg, i.excCode)
     let delegTarget  := if medHit then PrivMode.supervisor else PrivMode.machine
-    -- CEC guardrail (§5): `target := max(effPriv, delegTarget)` preserves `PrivMode.reserved2`:
+    -- CEC guardrail (§5): `target:= max(effPriv, delegTarget)` preserves `PrivMode.reserved2`:
     -- when `effPriv = reserved2` and `medHit = true`, `target = reserved2`, so `target[1] = 1`
     -- (firing `doMTrapJump`), while `target == machine` and `target == supervisor` are both false!
     let target       := if i.hadException then
@@ -707,7 +707,7 @@ def csrRmwBody {var fn} (i : var CsrRmwIn) : QEExpr var fn CsrRmwOut :=
     { csrWdata := wdata : CsrRmwOut })
 
 /-- **Wave 4 (`csrTrapNextBody`):** Pure synchronous next-state update for all `709` flops
-(`CsrFile` 590 + `CsrMicro` 119), taking explicit top-level `rst : .bool` and Wave-3 `StageControl`.
+(`CsrFile` 590 + `CsrMicro` 119), taking explicit top-level `rst:.bool` and Wave-3 `StageControl`.
 -/
 def csrTrapNextBody {var fn}
     (decFn : fn (.bits 12) CsrSel) (arbFn : fn IrqArbIn PendingIrqState)

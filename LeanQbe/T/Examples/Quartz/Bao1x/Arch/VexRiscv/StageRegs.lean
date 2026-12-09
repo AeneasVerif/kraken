@@ -11,8 +11,8 @@ meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 /-!
 # VexRiscv Pipeline Stage Registers (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.StageRegs`)
 
-Pure architectural Quartz V2 RTL specification for the `508`-flop VexRiscv inter-stage
-pipeline registers (`ExStage`, `MemStage`, `WbStage`, and `PtwDbusShare`) per Spec v2 §4:
+Pure architectural Quartz RTL specification for the `508`-flop VexRiscv inter-stage
+pipeline registers (`ExStage`, `MemStage`, `WbStage`, and `PtwDbusShare`):
 
 - **Nested Control Hierarchy (`quartz_struct!`, camelCase):**
   `ExCtrl` (`39`b) ⊃ `MemCtrl` (`14`b, without `isDbusSharing` or `rs1`) ⊃ `WbCtrl` (`9`b,
@@ -26,7 +26,7 @@ pipeline registers (`ExStage`, `MemStage`, `WbStage`, and `PtwDbusShare`) per Sp
     - `WbStage` (`116` FF): `valid`(1) + `pc`(32) + `inst`(10) + `ctrl`(9) + `rfData`(32) +
     `storeData`(32).
   - `PtwDbusShare` (`2` FF): `mem`(1) + `wb`(1).
-- **Wave-4 `stageRegsNext` (`QEExpr`, explicit top-level `rst : .bool`):**
+- **Wave-4 `stageRegsNext` (`QEExpr`, explicit top-level `rst:.bool`):**
   Bit-exact next-state update matching `Pipeline.lean`'s `stepStagePcInst` + `stepStageCtrl` +
   `stepExecDatapath` + `stepM2WCtrl`.
 
@@ -218,7 +218,7 @@ def sliceWbInst {var : QType → Type} {fn : QType → QType → Type}
     , funct3   := m.funct3
     , rd       := m.rd : WbInstFields })
 
--- 5. Wave-4 Pure Next-State Stepper (`QEExpr`, explicit top-level `rst : .bool`)
+-- 5. Wave-4 Pure Next-State Stepper (`QEExpr`, explicit top-level `rst:.bool`)
 
 /-- Pure Wave-4 next-state stepper for `PipeStagesState` (`508` FF) with explicit top-level `rst`.
 -/

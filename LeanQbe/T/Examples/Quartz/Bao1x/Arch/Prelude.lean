@@ -22,7 +22,7 @@ meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 /-!
 # Baochip-1x Clean Architectural Quartz Prelude (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude`)
 
-Shared, zero-duplication Quartz V2 hardware types, generic combinators, and `.Wf` proof helpers
+Shared, zero-duplication Quartz hardware types, generic combinators, and `.Wf` proof helpers
 used across all `LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.*` and
 `LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.*` architectural modules.
 -/
@@ -30,7 +30,7 @@ used across all `LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.*` and
 set_option autoImplicit false
 
 public section
-/-- Simp attribute for Quartz V2 denotational evaluation and `BitVec 1` normalization. -/
+/-- Simp attribute for Quartz denotational evaluation and `BitVec 1` normalization. -/
 register_simp_attr quartz_simp
 end
 
@@ -83,12 +83,12 @@ def mkSeq {In State Out : QType} (name : String)
   initState := .undef State
   step := fun _ _ => step
 
-/-! ## 3. Shared `(quartz| ...)` V2 Hardware Combinators -/
+/-! ## 3. Shared `(quartz|...)` Hardware Combinators -/
 
 section Combinators
 variable {var : QType → Type} {fn : QType → QType → Type}
 
-/-- 4-way balanced mux (`sel : bits 2`). -/
+/-- 4-way balanced mux (`sel: bits 2`). -/
 @[reducible] def qMux4 {t : QType} (sel : QExpr var fn (.bits 2))
     (v0 v1 v2 v3 : QExpr var fn t) : QExpr var fn t :=
   (quartz| if $sel[1] then (if $sel[0] then $v3 else $v2)
@@ -133,7 +133,7 @@ variable {var : QType → Type} {fn : QType → QType → Type}
 /-- Masked bitvector match `(x &&& mask) == pat`. -/
 @[reducible] def qMask {w : Nat} (x : QExpr var fn (.bits w)) (mask pat : BitVec w) :
     QExpr var fn .bool :=
-  (quartz| ($x &&& const(mask)) == const(pat))
+  (quartz| ($x &&& $mask) == $pat)
 
 /-- Disjunction of masked bitvector implicants. -/
 @[reducible] def qMaskAny {w : Nat} (x : QExpr var fn (.bits w))

@@ -13,7 +13,7 @@ meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Lsu`)
 
 Single-source pure RTL + `.Wf` combinational kernels for the `VexRiscvAxi4` Load/Store Unit
-following the 3-tier `QExpr`/`QEExpr`/`QFns` canon (Refactoring Spec v2 §2, Decisions 7, 9, 10):
+following the 3-tier `QExpr`/`QEExpr`/`QFns` canon:
 - **Tier 1 (`QExpr` linear leaf operators):** `lsuByteMask`, `lsuIsMisaligned`, `lsuScResult`,
   `lsuTrapCode`, `wrCollides`.
 - **Tier 2 (`QEExpr` ANF-sharing bodies):** `lsuStoreAlignBody`, `lsuLoadFormatBody`,
@@ -88,7 +88,7 @@ abbrev LsuCtrlIn       : QType := LsuCtrlInRec.qtype
 section LsuCore
 variable {var : QType → Type} {fn : QType → QType → Type}
 
-/-- Stage-0 (`Execute`) 4-bit byte-write strobe: `(size[1] ? 0xF : size[0] ? 0x3 : 0x1) <<<
+/-- Stage-0 (`Execute`) 4-bit byte-write strobe: `(size[1] ? 0xF: size[0] ? 0x3: 0x1) <<<
   va[1:0]`.
 -/
 @[reducible] def lsuByteMask (vaLo2 size : QExpr var fn (.bits 2)) : QExpr var fn (.bits 4) :=

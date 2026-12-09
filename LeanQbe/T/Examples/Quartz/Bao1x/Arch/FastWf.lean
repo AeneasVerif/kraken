@@ -13,7 +13,7 @@ meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 # Baochip-1x Unified Shared Combinators, `bindQFns`, & O(N) `fast_quartz_wf`
 (`LeanQbe.T.Examples.Quartz.Bao1x.Arch.FastWf`)
 
-Zero-invalidation foundation module (Step A0 staging per Spec v2 §2) providing:
+Zero-invalidation foundation module providing:
 1. **Shared Hardware Combinators + `*_rel` Parametricity Lemmas:**
    `qRegEn`, `qRegRst`, `qRegEnRst`, `qStepUpDownSat`, `qStepDownReload`, `selectByte32`,
    `qRotlConst`, `qPriorityFlow`, and `qMapArrayAuto` (deriving index width & bound from `len`).
@@ -42,17 +42,17 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Arch
 section Combinators
 variable {var : QType → Type} {fn : QType → QType → Type}
 
-/-- Clock-enabled register update (`en ? nxt : cur`). -/
+/-- Clock-enabled register update (`en ? nxt: cur`). -/
 @[reducible] def qRegEn {t : QType} (en : QExpr var fn .bool)
     (cur nxt : QExpr var fn t) : QExpr var fn t :=
   (quartz| if $en then $nxt else $cur)
 
-/-- Synchronous-reset register update (`rst ? rstVal : nxt`). -/
+/-- Synchronous-reset register update (`rst ? rstVal: nxt`). -/
 @[reducible] def qRegRst {t : QType} (rst : QExpr var fn .bool)
     (rstVal nxt : QExpr var fn t) : QExpr var fn t :=
   (quartz| if $rst then $rstVal else $nxt)
 
-/-- Synchronous-reset + clock-enable register update (`rst ? rstVal : en ? nxt : cur`). -/
+/-- Synchronous-reset + clock-enable register update (`rst ? rstVal: en ? nxt: cur`). -/
 @[reducible] def qRegEnRst {t : QType} (rst en : QExpr var fn .bool)
     (rstVal cur nxt : QExpr var fn t) : QExpr var fn t :=
   (quartz| if $rst then $rstVal else if $en then $nxt else $cur)
