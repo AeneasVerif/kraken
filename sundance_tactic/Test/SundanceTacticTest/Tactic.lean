@@ -89,9 +89,9 @@ error: sundance: the hypotheses and the negated goal are satisfiable (in the fra
 #guard_msgs in
 example (x y : Int) (h : x ≤ y) : x < y := by sundance
 
--- Mixed UF + LIA: the solver has no theory combination yet and gives up.
+-- Mixed uninterpreted-sort UF + LIA: the solver gives up on non-Int sorts in LIA.
 /--
 error: sundance: the solver gave up: solver returned UNKNOWN (flags: none)
 -/
 #guard_msgs in
-example (x y : Int) (f : Int → Int) (h₁ : x ≤ y) (h₂ : y ≤ x) : f x = f y := by sundance
+example (α : Type) (a b : α) (x : Int) (h₁ : a = b) (h₂ : x ≤ 0) : a = b := by sundance

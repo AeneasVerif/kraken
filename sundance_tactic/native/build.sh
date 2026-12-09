@@ -3,7 +3,7 @@
 # native executable, via the `PrintC` C99 printer (`Emit.lean`) and the host C compiler.
 #
 # Usage: sundance_tactic/native/build.sh [-j N] [--force]
-#   CC (default: cc), CFLAGS (default: -O2), JOBS (default: nproc) may be overridden.
+#   CC (default: cc), CFLAGS (default: -O3), JOBS (default: nproc) may be overridden.
 # Requires: the `LeanQbe.T.PrintC` and `LeanQbe.T.Examples.Sundance.Src.Driver` oleans
 # (built by `lake build` of those modules in the repository root).
 set -euo pipefail
@@ -24,7 +24,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 CC="${CC:-cc}"
-CFLAGS="${CFLAGS:--O2}"
+CFLAGS="${CFLAGS:--O3}"
 mkdir -p "$GEN" "$OBJ"
 
 # 1. Emit C99 (skipped when the generated sources are newer than the solver oleans).
@@ -44,11 +44,11 @@ echo "== compiling with $CC ${FLAGS[*]} (-j $JOBS)"
 srcs=("$GEN"/sundance_solver_*.c "$HERE/sundance_solve_main.c")
 # An object is stale if its source or the generated header is newer.
 printf '%s\n' "${srcs[@]}" | xargs -P "$JOBS" -I{} sh -c '
-  src="$1"; hdr="$2"; obj="$3/$(basename "${src%.c}").o"; shift 3
-  if [ ! -f "$obj" ] || [ "$src" -nt "$obj" ] || [ "$hdr" -nt "$obj" ]; then
+  src="$1"; hdr="$2"; bld="$3"; obj="$4/$(basename "${src%.c}").o"; shift 4
+  if [ ! -f "$obj" ] || [ "$src" -nt "$obj" ] || [ "$hdr" -nt "$obj" ] || [ "$bld" -nt "$obj" ]; then
     "$@" -c "$src" -o "$obj" || exit 255
   fi
-' _ {} "$GEN/sundance_solver_decls.h" "$OBJ" "$CC" "${FLAGS[@]}"
+' _ {} "$GEN/sundance_solver_decls.h" "$HERE/build.sh" "$OBJ" "$CC" "${FLAGS[@]}"
 "$CC" -o "$OUT/sundance-solve.tmp" "$OBJ"/*.o -lm
 mv "$OUT/sundance-solve.tmp" "$OUT/sundance-solve"
 echo "== built $OUT/sundance-solve"

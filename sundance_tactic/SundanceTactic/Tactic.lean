@@ -36,7 +36,7 @@ interpreter's `sundanceInterpRealLit` or the x86-64 `sundanceCheckRealX64`, chos
 `set_option sundance.checker`:
 * `interp` / `native`: that realization (`runExec` policy `interpOnly` / `nativeOnly`);
 * `auto` (default): the interpreter when `q` and the certificate together are smaller than
-  `sundance.checkerInterpMaxBytes` (default 8192) bytes, else the native realization, falling
+  `sundance.checkerInterpMaxBytes` (default 0) bytes, else the native realization, falling
   back to the interpreter when no native realization exists for the host (`runExec` policy
   `auto`). Measured: the interpreter takes ~3 s per call up to ~3 KB of input and did not finish
   within 600 s at 34 KB; the native checker takes 5.3 s on its first call in a process (loading
@@ -68,7 +68,7 @@ register_option sundance.checker : String := {
 }
 
 register_option sundance.checkerInterpMaxBytes : Nat := {
-  defValue := 8192
+  defValue := 0
   descr := "`sundance.checker auto`: use the interpreter below this many checker input bytes"
 }
 
