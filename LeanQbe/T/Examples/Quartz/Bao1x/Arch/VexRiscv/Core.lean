@@ -65,7 +65,6 @@ target):**
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 set_option maxHeartbeats 2000000
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Core
@@ -318,39 +317,39 @@ abbrev CpuAclkStepOut : QType := .struct "CpuAclkStepOut"
 def stepCpuAclk : QCombModule (.pair CpuAclkState CpuAclkIn) CpuAclkStepOut where
   name := "stepCpuAclk"
   body := fun _ _ =>
-    bindQFns (DbusAxi.dbusAxiFullOut.body _ _) fun axiFullOutFn =>
-    bindQFns (CsrTrap.csrTrapEarlyMod.body _ _) fun csrEarlyFn =>
-    bindQFns (Mmu.mmuLookup.body _ _) fun mmuLookupFn =>
-    bindQFns (ICache.qICacheLookup.body _ _) fun icLookupFn =>
-    bindQFns (Decode.rvcDecomp.body _ _) fun rvcDecompFn =>
-    bindQFns (Decode.rv32Decode.body _ _) fun rv32DecFn =>
-    bindQFns (DataCache.dcacheWbCombMod.body _ _) fun dcWbCombFn =>
-    bindQFns (AluBranchShift.qSrcPlugin.body _ _) fun srcPluginFn =>
-    bindQFns (AluBranchShift.qIntAlu.body _ _) fun intAluFn =>
-    bindQFns (AluBranchShift.qBranchUnit.body _ _) fun branchUnitFn =>
-    bindQFns (AluBranchShift.qShiftStage1.body _ _) fun shift1Fn =>
-    bindQFns (AluBranchShift.qMemResultMux.body _ _) fun memResMuxFn =>
-    bindQFns (Lsu.lsuStoreAlignMod.body _ _) fun storeAlignFn =>
-    bindQFns (RegFile.qWbStageComb.body _ _) fun wbStageCombFn =>
-    bindQFns (CsrTrap.csrRmwMod.body _ _) fun csrRmwFn =>
-    bindQFns (PipeArb.wbCommitEval.body _ _) fun wbCommitFn =>
-    bindQFns (RegFile.resolveOperand.body _ _) fun resolveOpFn =>
-    bindQFns (PipeArb.fourStageArb.body _ _) fun fourStageArbFn =>
-    bindQFns (PipeArb.jumpArb.body _ _) fun jumpArbFn =>
-    bindQFns (Fetch.qNextPc.body _ _) fun nextPcFn =>
-    bindQFns (Fetch.qFetchStep.step _ _) fun fetchNextFn =>
-    bindQFns (Fetch.qDecompStep.step _ _) fun decompNextFn =>
-    bindQFns (StageRegs.qStageRegsStep.step _ _) fun stageRegsNextFn =>
-    bindQFns (RegFile.qRegFileNext.step _ _) fun regFileNextFn =>
-    bindQFns (MulDiv.qMulDiv.step _ _) fun mulDivNextFn =>
-    bindQFns (AesZkn.qAesZkn.step _ _) fun aesZknNextFn =>
-    bindQFns (CsrTrap.csrTrapNextMod.body _ _) fun csrNextFn =>
-    bindQFns (Mmu.mmuNext.body _ _) fun mmuNextFn =>
-    bindQFns (ICache.qICacheNext.body _ _) fun icNextFn =>
-    bindQFns (DataCache.dcacheNextMod.body _ _) fun dcNextFn =>
-    bindQFns (DbusAxi.dbusAxiNext.body _ _) fun axiNextFn =>
-    .retFn "stepCpuAclk" "arg" fun arg =>
-      (quartz|
+    (quartz|
+      use axiFullOutFn   := DbusAxi.dbusAxiFullOut
+      use csrEarlyFn     := CsrTrap.csrTrapEarlyMod
+      use mmuLookupFn    := Mmu.mmuLookup
+      use icLookupFn     := ICache.qICacheLookup
+      use rvcDecompFn    := Decode.rvcDecomp
+      use rv32DecFn      := Decode.rv32Decode
+      use dcWbCombFn     := DataCache.dcacheWbCombMod
+      use srcPluginFn    := AluBranchShift.qSrcPlugin
+      use intAluFn       := AluBranchShift.qIntAlu
+      use branchUnitFn   := AluBranchShift.qBranchUnit
+      use shift1Fn       := AluBranchShift.qShiftStage1
+      use memResMuxFn    := AluBranchShift.qMemResultMux
+      use storeAlignFn   := Lsu.lsuStoreAlignMod
+      use wbStageCombFn  := RegFile.qWbStageComb
+      use csrRmwFn       := CsrTrap.csrRmwMod
+      use wbCommitFn     := PipeArb.wbCommitEval
+      use resolveOpFn    := RegFile.resolveOperand
+      use fourStageArbFn := PipeArb.fourStageArb
+      use jumpArbFn      := PipeArb.jumpArb
+      use nextPcFn       := Fetch.qNextPc
+      use fetchNextFn    := Fetch.qFetchStep
+      use decompNextFn   := Fetch.qDecompStep
+      use stageRegsNextFn := StageRegs.qStageRegsStep
+      use regFileNextFn  := RegFile.qRegFileNext
+      use mulDivNextFn   := MulDiv.qMulDiv
+      use aesZknNextFn   := AesZkn.qAesZkn
+      use csrNextFn      := CsrTrap.csrTrapNextMod
+      use mmuNextFn      := Mmu.mmuNext
+      use icNextFn       := ICache.qICacheNext
+      use dcNextFn       := DataCache.dcacheNextMod
+      use axiNextFn      := DbusAxi.dbusAxiNext
+      fn stepCpuAclk (arg : .pair CpuAclkState CpuAclkIn) : CpuAclkStepOut :=
         let (st, inp) := arg
         let rst     := inp.rst
         let ft      := st.fetch; let decSt := st.decomp
@@ -749,13 +748,13 @@ def stepCpuAclk : QCombModule (.pair CpuAclkState CpuAclkIn) CpuAclkStepOut wher
 with per-domain `qRegEn` clock gating. -/
 def qVexRiscvCore : QSeqModule VexCoreIn VexCoreState VexCoreOut :=
   mkSeq "VexRiscvCore" <|
-    bindQFns (Debug.debugAclkMooreOut.body _ _) fun dbgMooreFn =>
-    bindQFns (stepCpuAclk.body _ _) fun cpuStepFn =>
-    bindQFns (Debug.stepDebugAclk.body _ _) fun dbgAclkFn =>
-    bindQFns (Debug.stepJtagTckPos.body _ _) fun tckPosFn =>
-    bindQFns (Debug.stepJtagTckNeg.body _ _) fun tckNegFn =>
-    .retFn "step_VexRiscvCore" "arg" fun arg =>
-      (quartz|
+    (quartz|
+      use dbgMooreFn := Debug.debugAclkMooreOut
+      use cpuStepFn  := stepCpuAclk
+      use dbgAclkFn  := Debug.stepDebugAclk
+      use tckPosFn   := Debug.stepJtagTckPos
+      use tckNegFn   := Debug.stepJtagTckNeg
+      fn step_VexRiscvCore (arg : .pair VexCoreState VexCoreIn) : .pair VexCoreState VexCoreOut :=
         let (st, inp) := arg
         let ticks    := inp.ticks
         let dbgMoore := dbgMooreFn(st.debugAclk)

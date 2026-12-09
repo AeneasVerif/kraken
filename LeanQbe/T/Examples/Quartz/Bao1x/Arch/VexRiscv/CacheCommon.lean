@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
-public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.WfHelpers
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 
@@ -254,57 +253,6 @@ theorem cacheCommon_bitwidths :
     CacheTag.size = 22 ∧ CacheAddr.size = 32 ∧
     icacheCfg.victimMode.width = 2 ∧ dcacheCfg.victimMode.width = 4 :=
   ⟨rfl, rfl, rfl, rfl⟩
-
-section RelLemmas
-variable {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-variable {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-
-theorem oneHotIdx4_rel
-    {h1 : QExpr var1 fn1 (.bits 4)} {h2 : QExpr var2 fn2 (.bits 4)}
-    (hh : QExprRel Γv Γf h1 h2) :
-    QExprRel Γv Γf (oneHotIdx4 h1) (oneHotIdx4 h2) :=
-  .binop .app (.binop .or (.unop _ hh) (.unop _ hh)) (.binop .or (.unop _ hh) (.unop _ hh))
-
-theorem oneHotSelect4_rel {t : QType}
-    {h1 : QExpr var1 fn1 (.bits 4)} {h2 : QExpr var2 fn2 (.bits 4)}
-    {w1 : QExpr var1 fn1 (.array t 4)} {w2 : QExpr var2 fn2 (.array t 4)}
-    (hh : QExprRel Γv Γf h1 h2) (hw : QExprRel Γv Γf w1 w2) :
-    QExprRel Γv Γf (oneHotSelect4 h1 w1) (oneHotSelect4 h2 w2) :=
-  qMux4_rel (oneHotIdx4_rel hh)
-    (.get _ hw (.binop .mkPair (.const _) (.const _)))
-    (.get _ hw (.binop .mkPair (.const _) (.const _)))
-    (.get _ hw (.binop .mkPair (.const _) (.const _)))
-    (.get _ hw (.binop .mkPair (.const _) (.const _)))
-
-theorem victimStep_rel (m : VictimMode)
-    {r1 : QExpr var1 fn1 .bool} {r2 : QExpr var2 fn2 .bool}
-    {v1 : QExpr var1 fn1 .bool} {v2 : QExpr var2 fn2 .bool}
-    {c1 : QExpr var1 fn1 (.bits m.width)} {c2 : QExpr var2 fn2 (.bits m.width)}
-    (hr : QExprRel Γv Γf r1 r2) (hv : QExprRel Γv Γf v1 v2) (hc : QExprRel Γv Γf c1 c2) :
-    QExprRel Γv Γf (victimStep m r1 v1 c1) (victimStep m r2 v2 c2) := by
-  cases m <;> (dsimp only [victimStep]; repeat (first | assumption | constructor))
-
-theorem mkRamCmd_rel {addrW dataW maskW : Nat}
-    {e1 : QExpr var1 fn1 .bool} {e2 : QExpr var2 fn2 .bool}
-    {m1 : QExpr var1 fn1 (.bits maskW)} {m2 : QExpr var2 fn2 (.bits maskW)}
-    {a1 : QExpr var1 fn1 (.bits addrW)} {a2 : QExpr var2 fn2 (.bits addrW)}
-    {d1 : QExpr var1 fn1 (.bits dataW)} {d2 : QExpr var2 fn2 (.bits dataW)}
-    {r1 : QExpr var1 fn1 (RamReadPort addrW)} {r2 : QExpr var2 fn2 (RamReadPort addrW)}
-    (he : QExprRel Γv Γf e1 e2) (hm : QExprRel Γv Γf m1 m2)
-    (ha : QExprRel Γv Γf a1 a2) (hd : QExprRel Γv Γf d1 d2) (hr : QExprRel Γv Γf r1 r2) :
-    QEExprRel Γv Γf (mkRamCmd e1 m1 a1 d1 r1) (mkRamCmd e2 m2 a2 d2 r2) := by
-  have w1 {t} {x1 : QExpr var1 fn1 t} {x2 : QExpr var2 fn2 t} {Γv'} (h : QExprRel Γv' Γf x1 x2)
-      {u} (v1 : var1 u) (v2 : var2 u) : QExprRel (⟨u, (v1, v2)⟩ :: Γv') Γf x1 x2 :=
-    h.mono (fun _ hx => .tail _ hx) (fun _ hf => hf)
-  dsimp only [mkRamCmd]
-  refine .bind _ (.bind _ (.upd _ (.const _) (.const _) he) fun _ _ =>
-    .bind _ (.upd _ (.const _) (.var (.head _)) (w1 hm _ _)) fun _ _ =>
-    .bind _ (.upd _ (.const _) (.var (.head _)) (w1 (w1 ha _ _) _ _)) fun _ _ =>
-    .upd _ (.const _) (.var (.head _)) (w1 (w1 (w1 hd _ _) _ _) _ _)) fun _ _ => ?_
-  refine .bind _ (.upd _ (.const _) (.const _) (.var (.head _))) fun _ _ => ?_
-  exact .upd _ (.const _) (.var (.head _)) (w1 (w1 hr _ _) _ _)
-
-end RelLemmas
 
 end
 

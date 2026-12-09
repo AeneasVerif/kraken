@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Types
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Lsu
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.MulDiv
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
 
 @[expose] public section
 
@@ -29,6 +30,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Arch
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Lsu
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.MulDiv
+open LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
 
 /-- Evaluates the 3-stage `MulDiv` pipeline (`mulStage1Next` → `mulStage2Next` → `qMulWbResult`)
     on unstalled inputs `(op, a, b)`. -/
@@ -65,40 +67,9 @@ private theorem checkPow2_sound (p : Nat → Bool) :
     · exact checkPow2_sound p d lo h.1 k hlo hlt
     · exact checkPow2_sound p d (lo + (1 <<< d)) h.2 k (by omega) (by omega)
 
-private theorem bv1_cases (v : BitVec 1) : v = 0#1 ∨ v = 1#1 := by
-  have h := v.isLt; by_cases h0 : v.toNat = 0
-  · exact .inl (BitVec.eq_of_toNat_eq h0)
-  · exact .inr (BitVec.eq_of_toNat_eq (by simp [BitVec.toNat_ofNat]; omega))
-
-private theorem bv2_cases (v : BitVec 2) : v = 0#2 ∨ v = 1#2 ∨ v = 2#2 ∨ v = 3#2 := by
-  have h := v.isLt
-  rcases show v.toNat = 0 ∨ v.toNat = 1 ∨ v.toNat = 2 ∨ v.toNat = 3 by omega with
-    h0 | h1 | h2 | h3
-  · exact .inl (BitVec.eq_of_toNat_eq h0)
-  · exact .inr (.inl (BitVec.eq_of_toNat_eq h1))
-  · exact .inr (.inr (.inl (BitVec.eq_of_toNat_eq h2)))
-  · exact .inr (.inr (.inr (BitVec.eq_of_toNat_eq h3)))
-
-private theorem bv3_cases (v : BitVec 3) :
-    v = 0#3 ∨ v = 1#3 ∨ v = 2#3 ∨ v = 3#3 ∨ v = 4#3 ∨ v = 5#3 ∨ v = 6#3 ∨ v = 7#3 := by
-  have h := v.isLt
-  rcases show v.toNat = 0 ∨ v.toNat = 1 ∨ v.toNat = 2 ∨ v.toNat = 3 ∨
-              v.toNat = 4 ∨ v.toNat = 5 ∨ v.toNat = 6 ∨ v.toNat = 7 by omega with
-    h0 | h1 | h2 | h3 | h4 | h5 | h6 | h7
-  · exact .inl (BitVec.eq_of_toNat_eq h0)
-  · exact .inr (.inl (BitVec.eq_of_toNat_eq h1))
-  · exact .inr (.inr (.inl (BitVec.eq_of_toNat_eq h2)))
-  · exact .inr (.inr (.inr (.inl (BitVec.eq_of_toNat_eq h3))))
-  · exact .inr (.inr (.inr (.inr (.inl (BitVec.eq_of_toNat_eq h4)))))
-  · exact .inr (.inr (.inr (.inr (.inr (.inl (BitVec.eq_of_toNat_eq h5))))))
-  · exact .inr (.inr (.inr (.inr (.inr (.inr (.inl (BitVec.eq_of_toNat_eq h6)))))))
-  · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (BitVec.eq_of_toNat_eq h7)))))))
-
 private theorem extractLsb'_one_eq {w : Nat} (k : Nat) (x : BitVec w) :
-    x.extractLsb' k 1 = BitVec.ofBool (x.getLsbD k) := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  have hi0 : i = 0 := by omega
-  subst hi0; simp
+    x.extractLsb' k 1 = BitVec.ofBool (x.getLsbD k) :=
+  bv1_extract_eq_ofBool x k
 
 private theorem extractLsb'_one_ne0 {w : Nat} (k : Nat) (x : BitVec w) :
     (x.extractLsb' k 1 != 0#1) = x.getLsbD k := by
@@ -108,8 +79,6 @@ private theorem bv_getLsbD_of_ge {w : Nat} (x : BitVec w) {k : Nat} (hk : w ≤ 
     x.getLsbD k = false := by
   change x.toNat.testBit k = false
   exact Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le x.isLt (Nat.pow_le_pow_right (by decide) hk))
-
-private theorem bv1_one_and (x : BitVec 1) : 1#1 &&& x = x := by revert x; decide
 
 private theorem bv_toInt_cast {m n : Nat} (h : m = n) (x : BitVec m) :
     (x.cast h).toInt = x.toInt := by

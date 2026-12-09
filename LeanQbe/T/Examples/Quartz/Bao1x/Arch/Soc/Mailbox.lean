@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
-public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.WfHelpers
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.AddrMap
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Soc.CsrBus
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
@@ -440,59 +439,7 @@ def mailboxSubsysFn (var : QType → Type) (fn : QType → QType → Type) :
         $(stepMailboxSubsysBody abortFn fifoFn (quartz| inp.rst) (quartz| st) (quartz| inp.txn)
           (quartz| inp.side)))
 
-/-! ## 5. Parametricity (`*_rel`) & `.Wf` Theorems (`<= std3`) -/
-
-private theorem stepMboxEndpoint_rel (bankId pendOff enOff : Nat)
-    {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-    {af1 : fn1 AbortFsmStepIn.qtype AbortFsmStepOut.qtype}
-    {af2 : fn2 AbortFsmStepIn.qtype AbortFsmStepOut.qtype}
-    (haf : ⟨(AbortFsmStepIn.qtype, AbortFsmStepOut.qtype), (af1, af2)⟩ ∈ Γf)
-    {r1 : QExpr var1 fn1 .bool} {r2 : QExpr var2 fn2 .bool}
-    {e1 : QExpr var1 fn1 MboxEndpointState} {e2 : QExpr var2 fn2 MboxEndpointState}
-    {t1 : QExpr var1 fn1 CsrTxn.qtype} {t2 : QExpr var2 fn2 CsrTxn.qtype}
-    {ra1 rd1 ts1 tc1 rs1 rc1 : QExpr var1 fn1 .bool}
-    {ra2 rd2 ts2 tc2 rs2 rc2 : QExpr var2 fn2 .bool}
-    (hr : QExprRel Γv Γf r1 r2) (he : QExprRel Γv Γf e1 e2) (ht : QExprRel Γv Γf t1 t2)
-    (hra : QExprRel Γv Γf ra1 ra2) (hrd : QExprRel Γv Γf rd1 rd2)
-    (hts : QExprRel Γv Γf ts1 ts2) (htc : QExprRel Γv Γf tc1 tc2)
-    (hrs : QExprRel Γv Γf rs1 rs2) (hrc : QExprRel Γv Γf rc1 rc2) :
-    QEExprRel Γv Γf (stepMboxEndpoint bankId pendOff enOff af1 r1 e1 t1 ra1 rd1 ts1 tc1 rs1 rc1)
-                    (stepMboxEndpoint bankId pendOff enOff af2 r2 e2 t2 ra2 rd2 ts2 tc2 rs2 rc2) :=
-                      by
-  unfold stepMboxEndpoint
-  refine .letE _ hr fun _ _ =>
-    .letE _ (he.mono (fun _ h => .tail _ h) (fun _ h => h)) fun _ _ =>
-    .letE _ (ht.mono (fun _ h => .tail _ (.tail _ h)) (fun _ h => h)) fun _ _ =>
-    .letE _ (hra.mono (fun _ h => .tail _ (.tail _ (.tail _ h))) (fun _ h => h)) fun _ _ =>
-    .letE _ (hrd.mono (fun _ h => .tail _ (.tail _ (.tail _ (.tail _ h)))) (fun _ h =>
-      h)) fun _ _ =>
-    .letE _ (hts.mono (fun _ h => .tail _ (.tail _ (.tail _ (.tail _ (.tail _ h))))) (fun _ h =>
-      h)) fun _ _ =>
-    .letE _ (htc.mono (fun _ h =>
-      .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ h)))))) (fun _ h => h)) fun _ _ =>
-    .letE _ (hrs.mono (fun _ h =>
-      .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ h))))))) (fun _ h =>
-        h)) fun _ _ =>
-    .letE _ (hrc.mono (fun _ h =>
-      .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ h)))))))) (fun _ h =>
-        h)) fun _ _ => ?_
-  refine .letE _ (by quartz_wf) fun _ _ => .letE _ (by quartz_wf) fun _ _ =>
-    .letE _ (by quartz_wf) fun _ _ =>
-    .bind _ (by quartz_wf) fun _ _ =>
-    .letE _ (.call haf (by quartz_wf)) fun _ _ =>
-    .letE _ (by quartz_wf) fun _ _ => .letE _ (by quartz_wf) fun _ _ =>
-    .bind _ (stepEventFlex_rel (by quartz_wf) (by quartz_wf) (by quartz_wf) (by quartz_wf) (by
-      quartz_wf) (by quartz_wf) (by quartz_wf)) fun _ _ =>
-    .bind _ (stepEventFlex_rel (by quartz_wf) (by quartz_wf) (by quartz_wf) (by quartz_wf) (by
-      quartz_wf) (by quartz_wf) (by quartz_wf)) fun _ _ =>
-    .bind _ (stepEventFlex_rel (by quartz_wf) (by quartz_wf) (by quartz_wf) (by quartz_wf) (by
-      quartz_wf) (by quartz_wf) (by quartz_wf)) fun _ _ =>
-    .bind _ (stepCsrPulseReg_rel _ _ (by quartz_wf) (by quartz_wf) (by quartz_wf)) fun _ _ =>
-    .bind _ (stepCsrPulseReg_rel _ _ (by quartz_wf) (by quartz_wf) (by quartz_wf)) fun _ _ =>
-    .bind _ (stepCsrPulseReg_rel _ _ (by quartz_wf) (by quartz_wf) (by quartz_wf)) fun _ _ =>
-    .bind _ (stepCsrPulseReg_rel _ _ (by quartz_wf) (by quartz_wf) (by quartz_wf)) fun _ _ => ?_
-  quartz_wf
+/-! ## 5. `.Wf` Theorem (`<= std3`) -/
 
 theorem mailboxSubsysFn_wf : QFns.Wf mailboxSubsysFn :=
   QFns.wf_of_roundtrip _ (fun _ _ => rfl)

@@ -79,63 +79,6 @@ def isAluCompare (ins : BitVec 32) : Bool :=
   let f7 := ins.extractLsb' 25 7
   (f3 == 2#3 || f3 == 3#3) && ((op == opImm) || (op == opReg && f7 == 0#7))
 
-/-! ### Bitvector & `BitVec 1` Algebraic Helpers (`<= std3`) -/
-
-private theorem bv1_or_eq_one (a b : BitVec 1) : (a ||| b) = 1#1 ↔ a = 1#1 ∨ b = 1#1 := by
-  rcases bv1_cases a with rfl | rfl <;> rcases bv1_cases b with rfl | rfl <;> decide
-
-private theorem bv1_and_eq_one (a b : BitVec 1) : (a &&& b) = 1#1 ↔ a = 1#1 ∧ b = 1#1 := by
-  rcases bv1_cases a with rfl | rfl <;> rcases bv1_cases b with rfl | rfl <;> decide
-
-private theorem bv1_ofBool_eq_one (b : Bool) : BitVec.ofBool b = 1#1 ↔ b = true := by
-  cases b <;> decide
-
-private theorem bv1_ofBool_ne_zero (b : Bool) : (BitVec.ofBool b != 0#1) = b := by
-  cases b <;> rfl
-
-private theorem bv1_isZero_ofBool (b : Bool) :
-    BitVec.ofBool (BitVec.ofBool b == 0#1) = BitVec.ofBool (!b) := by
-  cases b <;> rfl
-
-private theorem bv1_ofBool_or (a b : Bool) :
-    (BitVec.ofBool a ||| BitVec.ofBool b) = BitVec.ofBool (a || b) := by
-  cases a <;> cases b <;> rfl
-
-private theorem bv1_ofBool_and (a b : Bool) :
-    (BitVec.ofBool a &&& BitVec.ofBool b) = BitVec.ofBool (a && b) := by
-  cases a <;> cases b <;> rfl
-
-private theorem bv_cases2 (x : BitVec 2) : x = 0#2 ∨ x = 1#2 ∨ x = 2#2 ∨ x = 3#2 := by
-  have h : x.toNat < 4 := x.isLt
-  match hx : x.toNat with
-  | 0 => left; exact BitVec.eq_of_toNat_eq hx
-  | 1 => right; left; exact BitVec.eq_of_toNat_eq hx
-  | 2 => right; right; left; exact BitVec.eq_of_toNat_eq hx
-  | 3 => right; right; right; exact BitVec.eq_of_toNat_eq hx
-  | _ + 4 => omega
-
-private theorem bv_cases3 (x : BitVec 3) :
-    x = 0#3 ∨ x = 1#3 ∨ x = 2#3 ∨ x = 3#3 ∨ x = 4#3 ∨ x = 5#3 ∨ x = 6#3 ∨ x = 7#3 := by
-  have h : x.toNat < 8 := x.isLt
-  match hx : x.toNat with
-  | 0 => left; exact BitVec.eq_of_toNat_eq hx
-  | 1 => right; left; exact BitVec.eq_of_toNat_eq hx
-  | 2 => right; right; left; exact BitVec.eq_of_toNat_eq hx
-  | 3 => right; right; right; left; exact BitVec.eq_of_toNat_eq hx
-  | 4 => right; right; right; right; left; exact BitVec.eq_of_toNat_eq hx
-  | 5 => right; right; right; right; right; left; exact BitVec.eq_of_toNat_eq hx
-  | 6 => right; right; right; right; right; right; left; exact BitVec.eq_of_toNat_eq hx
-  | 7 => right; right; right; right; right; right; right; exact BitVec.eq_of_toNat_eq hx
-  | _ + 8 => omega
-
-private theorem bv1_extract_eq_ofBool {w : Nat} (x : BitVec w) (k : Nat) :
-    x.extractLsb' k 1 = BitVec.ofBool (x.getLsbD k) := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  have hi0 : i = 0 := by omega
-  subst hi0
-  simp
-
 /-! ## 2. Legal-Path Reduction: `rv32Decode_legal_eq_ctrlOf` -/
 
 /-- For every legal 32-bit word, live `Decode.rv32Decode` evaluates identically to
@@ -157,14 +100,6 @@ theorem rv32Decode_legal_eq_ctrlOf (ins : BitVec 32)
 
 /-! ## 3. Exact Legality Equivalence: `rv32Legal_eq_isa` -/
 
-private theorem bv1_if_ofBool_eq (b : Bool) :
-    (if b = true then (1#1 : BitVec 1) else 0#1) = BitVec.ofBool b := by
-  cases b <;> rfl
-
-private theorem bv1_if_ofBool_else (b : Bool) (x y : BitVec 1) :
-    (if b = true then x else y) =
-    if b then x else y := rfl
-
 private theorem rv32LegalEval_eq_ofBool (ins : BitVec 32) :
     rv32LegalEval ins = BitVec.ofBool (Rv32IsaLegal ins || isDcacheMgmt ins) := by
   unfold rv32LegalEval rv32LegalOfClassEval rv32ClassifyEval rv32LegalOfClass
@@ -184,7 +119,7 @@ private theorem rv32LegalEval_eq_ofBool (ins : BitVec 32) :
       BitVec.ofBool (f3 == 0#3 || f3 == 2#3 || f3 == 3#3 || f3 == 4#3 || f3 == 6#3 || f3 == 7#3 ||
         (f3 == 1#3 && b0) || (f3 == 5#3 && b1)) := by
     intro f3 b0 b1
-    rcases bv_cases3 f3 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+    rcases bv3_cases f3 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
       cases b0 <;> cases b1 <;> rfl
   simp only [hf3i, bv1_ofBool_or, bv1_ofBool_and]
   congr 1
@@ -247,7 +182,7 @@ private theorem rv32LegalEval_eq_ofBool (ins : BitVec 32) :
   isDcacheMgmt`. -/
 theorem rv32Legal_eq_isa (ins : BitVec 32) :
     (rv32LegalEval ins = 1#1) ↔ (Rv32IsaLegal ins = true ∨ isDcacheMgmt ins = true) := by
-  rw [rv32LegalEval_eq_ofBool, bv1_ofBool_eq_one, Bool.or_eq_true]
+  rw [rv32LegalEval_eq_ofBool, bv1_ofBool_eq_one_iff, Bool.or_eq_true]
 
 /-! ## 4. Architectural Control Invariants Directly on Live `Decode.rv32Decode` -/
 
@@ -263,15 +198,6 @@ private theorem aluBwCtrl_ite_ne_reserved3 (p q : Prop) [Decidable p] [Decidable
       AluBitwiseCtrl.reserved3.toQ := by
   by_cases hp : p <;> by_cases hq : q <;> simp [hp, hq,
     AluBitwiseCtrl.toQ] <;> intro h <;> exact absurd (congrArg BitVec.toNat h) (by decide)
-
-private theorem bv1_one_or (a : BitVec 1) : (1#1 ||| a) = 1#1 := by
-  rcases bv1_cases a with rfl | rfl <;> rfl
-
-private theorem bv1_or_one (a : BitVec 1) : (a ||| 1#1) = 1#1 := by
-  rcases bv1_cases a with rfl | rfl <;> rfl
-
-private theorem bv1_and_one (a : BitVec 1) : (a &&& 1#1) = a := by
-  rcases bv1_cases a with rfl | rfl <;> rfl
 
 private theorem envCtrl_ite_isArch (p1 p2 p3 p4 : Prop)
     [Decidable p1] [Decidable p2] [Decidable p3] [Decidable p4] :
@@ -345,7 +271,7 @@ theorem rv32Decode_ctrl_invariants (ins : BitVec 32)
   · intro hwe
     rw [bv1_and_eq_one] at hwe
     have hrd := hwe.2
-    rw [bv1_ofBool_eq_one] at hrd
+    rw [bv1_ofBool_eq_one_iff] at hrd
     simpa using hrd
   -- (3) isAluCompare ins = true → srcUseSubLess = 1#1 ∧ src2ForceZero = 0#1
   · intro hcmp
@@ -364,7 +290,7 @@ theorem rv32Decode_ctrl_invariants (ins : BitVec 32)
       · rw [hopReg, hf7, hf3_b1]; rcases hf3 with h | h <;> simp [h, bv1_or_one, bv1_and_one]
   -- (4) isCsr = 1#1 → src1Ctrl = rs1 ∨ src1Ctrl = urs1
   · intro hcsr
-    rw [bv1_ofBool_eq_one] at hcsr
+    rw [bv1_ofBool_eq_one_iff] at hcsr
     simp only [Bool.and_eq_true, beq_iff_eq] at hcsr
     have hop : ins.extractLsb' 0 7 = opSystem := hcsr.1
     apply src1Ctrl_ite_rs1_or_urs1
@@ -373,7 +299,7 @@ theorem rv32Decode_ctrl_invariants (ins : BitVec 32)
     · rw [hop]; simp [opSystem, opLui, opAuipc]
   -- (5) memEn = 1#1 → ¬(memLrsc = 1#1 ∧ memAmo = 1#1) ∧ (memAmo = 1#1 → memWr = 1#1)
   · intro hmen
-    rw [bv1_ofBool_eq_one] at hmen
+    rw [bv1_ofBool_eq_one_iff] at hmen
     simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hmen
     have hopMem : ins.extractLsb' 0 7 = opLoad ∨ ins.extractLsb' 0 7 = opStore ∨
                   ins.extractLsb' 0 7 = opAmo := by
@@ -391,7 +317,7 @@ theorem rv32Decode_ctrl_invariants (ins : BitVec 32)
     simp only [hNotMm, hNotJal, Bool.false_and, Bool.or_false]
     constructor
     · rintro ⟨hlrsc, hamo⟩
-      rw [bv1_ofBool_eq_one] at hlrsc hamo
+      rw [bv1_ofBool_eq_one_iff] at hlrsc hamo
       simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hlrsc hamo
       have hf5Lrsc : ins.extractLsb' 27 5 = 2#5 ∨ ins.extractLsb' 27 5 = 3#5 := by
         rcases hlrsc with ⟨_, h, _⟩ | ⟨_, h⟩
@@ -401,7 +327,7 @@ theorem rv32Decode_ctrl_invariants (ins : BitVec 32)
       rcases hf5Lrsc with h | h <;> rw [h] at hf5Amo <;>
         exact absurd hf5Amo (by decide)
     · intro hamo
-      rw [bv1_ofBool_eq_one] at hamo ⊢
+      rw [bv1_ofBool_eq_one_iff] at hamo ⊢
       simp [hamo]
 
 /-! ## 5. Symbolic Quadrant Proof: `rvcDecomp_eq_expandSpec` -/
@@ -416,10 +342,10 @@ theorem rvcDecomp_eq_expandSpec (c : BitVec 16) (hleg : rvcLegal c = true) :
     simp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
       encR, encI, encS, encB, encU, encJ,
       bv1_ofBool_ne_zero]
-    rcases bv_cases2 (c.extractLsb' 0 2) with hq | hq | hq | hq
+    rcases bv2_cases (c.extractLsb' 0 2) with hq | hq | hq | hq
     · -- Quadrant 00
       simp only [hq] at hleg ⊢
-      rcases bv_cases3 (c.extractLsb' 13 3) with hf | hf | hf | hf | hf | hf | hf | hf <;>
+      rcases bv3_cases (c.extractLsb' 13 3) with hf | hf | hf | hf | hf | hf | hf | hf <;>
         simp only [hf] at hleg ⊢ <;> try (simp at hleg)
       · -- f3 = 0: C.ADDI4SPN (`c[12:5] != 0#8` implies `c[12:2] != 0#11`)
         have hnz : (c.extractLsb' 2 11 == 0#11) = false := by
@@ -439,7 +365,7 @@ theorem rvcDecomp_eq_expandSpec (c : BitVec 16) (hleg : rvcLegal c = true) :
       · simp
     · -- Quadrant 01
       simp only [hq] at hleg ⊢
-      rcases bv_cases3 (c.extractLsb' 13 3) with hf | hf | hf | hf | hf | hf | hf | hf <;>
+      rcases bv3_cases (c.extractLsb' 13 3) with hf | hf | hf | hf | hf | hf | hf | hf <;>
         simp only [hf] at hleg ⊢
       · simp
       · simp
@@ -448,17 +374,17 @@ theorem rvcDecomp_eq_expandSpec (c : BitVec 16) (hleg : rvcLegal c = true) :
         · simp [hrd]
         · have hrdF : (c.extractLsb' 7 5 == 2#5) = false := Bool.eq_false_iff.mpr hrd
           simp [hrdF]
-      · rcases bv_cases2 (c.extractLsb' 10 2) with hs | hs | hs | hs <;> simp only [hs]
+      · rcases bv2_cases (c.extractLsb' 10 2) with hs | hs | hs | hs <;> simp only [hs]
         · simp
         · simp
         · simp
-        · rcases bv_cases2 (c.extractLsb' 5 2) with ha | ha | ha | ha <;> simp [ha]
+        · rcases bv2_cases (c.extractLsb' 5 2) with ha | ha | ha | ha <;> simp [ha]
       · simp
       · simp
       · simp
     · -- Quadrant 10
       simp only [hq] at hleg ⊢
-      rcases bv_cases3 (c.extractLsb' 13 3) with hf | hf | hf | hf | hf | hf | hf | hf <;>
+      rcases bv3_cases (c.extractLsb' 13 3) with hf | hf | hf | hf | hf | hf | hf | hf <;>
         simp only [hf] at hleg ⊢ <;> try (simp at hleg)
       · simp
       · simp
@@ -551,7 +477,7 @@ theorem isFenceI_spec (ins : BitVec 32) (hleg : rv32LegalEval ins = 1#1) :
   unfold isFenceI LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Decode.isFenceI
   simp only [QExpr.interp, QUnop.interp, QBinop.interp,
     bv1_extract_eq_ofBool, bv1_isZero_ofBool, bv1_and_eq_one,
-    bv1_ofBool_eq_one, Bool.not_eq_true']
+    bv1_ofBool_eq_one_iff, Bool.not_eq_true']
   constructor
   · rintro ⟨h14, h12, h6, h3⟩
     rw [rv32Legal_eq_isa] at hleg

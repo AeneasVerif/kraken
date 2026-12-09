@@ -89,11 +89,6 @@ def resultsPath : System.FilePath := "native_cec/results/mem_mmu_cec_summary.jso
 abbrev Ways4 (T : QType) : QType := .struct "Ways4"
   [ ("w0", T), ("w1", T), ("w2", T), ("w3", T) ]
 
-def bindQFns {var fn} {A B C D : QType} :
-    QFns var fn A B → (fn A B → QFns var fn C D) → QFns var fn C D
-  | .retFn nm argNm body, k => .letFn nm argNm body k
-  | .letFn nm argNm body rest, k => .letFn nm argNm body fun f => bindQFns (rest f) k
-
 def compileSeq {In St Out : QType} (m : QSeqModule In St Out) : IO AigerSeq := do
   match fastCompileQSeqToAigSeq m with
   | some g => pure g

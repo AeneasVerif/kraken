@@ -51,10 +51,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Arch
 open LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
 
-/-! ## 0. Shared BitVec & `QVec` Helpers -/
-
-private theorem bv_eq_ofNat {w : Nat} (x : BitVec w) : x = BitVec.ofNat w x.toNat :=
-  BitVec.eq_of_toNat_eq (by simp)
+/-! ## 0. Shared `QVec` Helpers -/
 
 /-- Total `Fin n` indexer for `QVec α n`. -/
 def qvecAt {α : Type} : {n : Nat} → QVec α n → Fin n → α
@@ -74,15 +71,6 @@ private theorem qvecAt_modify {α : Type} :
     by_cases h : k = i
     · subst h; simp [qvecAt]
     · simp [h, qvecAt]
-
-private theorem bv1_eq1_ofBool (a : Bool) : (BitVec.ofBool a == 1#1) = a := by
-  cases a <;> rfl
-
-private theorem bv1_eq0_ofBool (a : Bool) : (BitVec.ofBool a == 0#1) = !a := by
-  cases a <;> rfl
-
-private theorem bv1_ne_zero_eq_beq1 (b : BitVec 1) : (b != 0#1) = (b == 1#1) := by
-  rcases bv1_cases b with rfl | rfl <;> rfl
 
 /-! ## 1. `CsrTrap` (`709` FF) Specifications -/
 
@@ -198,7 +186,7 @@ theorem csrTrap_irqArb_priority
   | user | supervisor | machine =>
     rcases bv1_cases mMie with rfl | rfl <;>
     rcases bv1_cases sSie with rfl | rfl <;>
-    simp only [PrivMode.toQ, IrqCode.toQ, h1, h2, bv1_eq1_ofBool, bv1_eq0_ofBool,
+    simp only [PrivMode.toQ, IrqCode.toQ, h1, h2, bv1_ofBool_eq_one, bv1_ofBool_eq_zero,
       bv1_ne_zero_eq_beq1, hne3] <;>
     rfl
 

@@ -43,7 +43,6 @@ Strictly RTL + `.Wf` + `stepFn_eq` + functional transparency (`<= std3`, `0` war
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Arch.Baochip1x
 
@@ -249,12 +248,12 @@ abbrev VexCacheSramsStepOut : QType := .struct "VexCacheSramsStepOut"
 `4× 128×22` DCache tags, `4× 1024×32Mask4` DCache data) using `.array`-indexed `0..3` per group. -/
 def qStepVexCacheSrams : QCombModule VexCacheSramsStepIn VexCacheSramsStepOut where
   name := "step_vex_cache_srams"
-  body := fun var fn =>
-    FastWf.bindQFns (qRam512x64.step var fn) fun fRam512 =>
-    FastWf.bindQFns (qRam128x22.step var fn) fun fRam128 =>
-    FastWf.bindQFns (qRam1024x32Mask4.step var fn) fun fRam1024m =>
-    .retFn "step_vex_cache_srams" "inp" fun inp =>
-      (quartz|
+  body := fun _ _ =>
+    (quartz|
+      use fRam512   := qRam512x64
+      use fRam128   := qRam128x22
+      use fRam1024m := qRam1024x32Mask4
+      fn step_vex_cache_srams (inp : VexCacheSramsStepIn) : VexCacheSramsStepOut :=
         let tkNeg := inp.tickAclkNeg
         let st := inp.state; let cmds := inp.cmds; let ext := inp.ext
         let aclk := ext.aclk; let trm := ext.sramTrm; let bist := ext.cmBist; let atpg := ext.cmAtpg
@@ -490,15 +489,13 @@ rst`),
 def baochip1xCoreStepFn (var : QType → Type) (fn : QType → QType → Type) :
     QFns var fn (.pair Baochip1xState (.pair ClockTicks5.qtype Baochip1xIn))
       (.pair Baochip1xState Baochip1xOut) :=
-  FastWf.bindQFns (DbusAxi.dbusAxiFullOut.body var fn) fun axiOutFn =>
-  FastWf.bindQFns (Debug.debugAclkMooreOut.body var fn) fun dbgMooreFn =>
-  FastWf.bindQFns (qCramAxiSoc.step var fn) fun socFn =>
-  FastWf.bindQFns (qVexRiscvCore.step var fn) fun vexFn =>
-  FastWf.bindQFns (qStepVexCacheSrams.body var fn) fun cacheSramFn =>
   (quartz|
-    fn step_baochip1x_core
-        (arg : .pair Baochip1xState (.pair ClockTicks5.qtype Baochip1xIn)) :
-        .pair Baochip1xState Baochip1xOut :=
+    use axiOutFn    := DbusAxi.dbusAxiFullOut
+    use dbgMooreFn  := Debug.debugAclkMooreOut
+    use socFn       := qCramAxiSoc
+    use vexFn       := qVexRiscvCore
+    use cacheSramFn := qStepVexCacheSrams
+    fn step_baochip1x_core (arg) :=
       let (st, tksInp) := arg
       let (tks, inp) := tksInp
       let vexSt := st.vexCore
@@ -508,33 +505,29 @@ def baochip1xCoreStepFn (var : QType → Type) (fn : QType → QType → Type) :
 
       -- Phase 1A: Pure Moore `16`-macro cache SRAM read-data returns (`cmAtpg ? undftQa : bbOutQa`)
       let atpg := sExt.cmAtpg
-      let icBRd0 : .array (.bits 64) 4 := const((QType.array (.bits 64) 4).default)
-      let icBRd := (((icBRd0
-        [0#2 := if atpg then sramSt.icacheBanks[0#2].undftQa else sExt.icBankQa[0#2]])
-        [1#2 := if atpg then sramSt.icacheBanks[1#2].undftQa else sExt.icBankQa[1#2]])
-        [2#2 := if atpg then sramSt.icacheBanks[2#2].undftQa else sExt.icBankQa[2#2]])
-        [3#2 := if atpg then sramSt.icacheBanks[3#2].undftQa else sExt.icBankQa[3#2]]
-      let icTRd0 : .array (.bits 22) 4 := const((QType.array (.bits 22) 4).default)
-      let icTRd := (((icTRd0
-        [0#2 := if atpg then sramSt.icacheTags[0#2].undftQa else sExt.icTagQa[0#2]])
-        [1#2 := if atpg then sramSt.icacheTags[1#2].undftQa else sExt.icTagQa[1#2]])
-        [2#2 := if atpg then sramSt.icacheTags[2#2].undftQa else sExt.icTagQa[2#2]])
-        [3#2 := if atpg then sramSt.icacheTags[3#2].undftQa else sExt.icTagQa[3#2]]
-      let dcTRd0 : .array (.bits 22) 4 := const((QType.array (.bits 22) 4).default)
-      let dcTRd := (((dcTRd0
-        [0#2 := if atpg then sramSt.dcacheTags[0#2].undftQa else sExt.dcTagQa[0#2]])
-        [1#2 := if atpg then sramSt.dcacheTags[1#2].undftQa else sExt.dcTagQa[1#2]])
-        [2#2 := if atpg then sramSt.dcacheTags[2#2].undftQa else sExt.dcTagQa[2#2]])
-        [3#2 := if atpg then sramSt.dcacheTags[3#2].undftQa else sExt.dcTagQa[3#2]]
-      let dcDRd0 : .array (.bits 32) 4 := const((QType.array (.bits 32) 4).default)
-      let dcDRd := (((dcDRd0
-        [0#2 := if atpg then sramSt.dcacheData[0#2].undftQa else sExt.dcDataQa[0#2]])
-        [1#2 := if atpg then sramSt.dcacheData[1#2].undftQa else sExt.dcDataQa[1#2]])
-        [2#2 := if atpg then sramSt.dcacheData[2#2].undftQa else sExt.dcDataQa[2#2]])
-        [3#2 := if atpg then sramSt.dcacheData[3#2].undftQa else sExt.dcDataQa[3#2]]
+      let icBRd := #[
+        if atpg then sramSt.icacheBanks[0].undftQa else sExt.icBankQa[0],
+        if atpg then sramSt.icacheBanks[1].undftQa else sExt.icBankQa[1],
+        if atpg then sramSt.icacheBanks[2].undftQa else sExt.icBankQa[2],
+        if atpg then sramSt.icacheBanks[3].undftQa else sExt.icBankQa[3] ]
+      let icTRd := #[
+        if atpg then sramSt.icacheTags[0].undftQa else sExt.icTagQa[0],
+        if atpg then sramSt.icacheTags[1].undftQa else sExt.icTagQa[1],
+        if atpg then sramSt.icacheTags[2].undftQa else sExt.icTagQa[2],
+        if atpg then sramSt.icacheTags[3].undftQa else sExt.icTagQa[3] ]
+      let dcTRd := #[
+        if atpg then sramSt.dcacheTags[0].undftQa else sExt.dcTagQa[0],
+        if atpg then sramSt.dcacheTags[1].undftQa else sExt.dcTagQa[1],
+        if atpg then sramSt.dcacheTags[2].undftQa else sExt.dcTagQa[2],
+        if atpg then sramSt.dcacheTags[3].undftQa else sExt.dcTagQa[3] ]
+      let dcDRd := #[
+        if atpg then sramSt.dcacheData[0].undftQa else sExt.dcDataQa[0],
+        if atpg then sramSt.dcacheData[1].undftQa else sExt.dcDataQa[1],
+        if atpg then sramSt.dcacheData[2].undftQa else sExt.dcDataQa[2],
+        if atpg then sramSt.dcacheData[3].undftQa else sExt.dcDataQa[3] ]
       let sramRd : CacheSramRdIn := {
         icacheBanks := icBRd, icacheTags := icTRd,
-        dcache := { dataWays := dcDRd, tagWays := dcTRd : DataCache.DCacheSramRdInRec.qtype }
+        dcache := { dataWays := dcDRd, tagWays := dcTRd }
       }
 
       -- Phase 1B: Pure Moore `VexCore` outputs entering `CramAxiSoc`
@@ -624,9 +617,9 @@ def baochip1xCoreStepFn (var : QType → Type) (fn : QType → QType → Type) :
 /-- Canonical functional single-step whole-chip Baochip-1x V2 module (`11,548` FF, all 5 clocks
   active). -/
 def qBaochip1x : QSeqModule Baochip1xIn Baochip1xState Baochip1xOut :=
-  mkSeq "baochip1x" fun {var fn} =>
-    FastWf.bindQFns (baochip1xCoreStepFn var fn) fun coreFn =>
+  mkSeq "baochip1x" fun {_ _} =>
     (quartz|
+      use coreFn := baochip1xCoreStepFn
       fn step_baochip1x (arg : .pair Baochip1xState Baochip1xIn) :
           .pair Baochip1xState Baochip1xOut :=
         let (st, inp) := arg
@@ -639,9 +632,9 @@ def qBaochip1x : QSeqModule Baochip1xIn Baochip1xState Baochip1xOut :=
   `38` arb),
 - Transparently reduces to `qBaochip1x` at `testSe = 0#1` & `ClockTicks5.allActive`. -/
 def qBaochip1xSiliconWrap : QSeqModule Baochip1xSiliconWrapIn Baochip1xState Baochip1xOut :=
-  mkSeq "baochip1x_silicon_wrap" fun {var fn} =>
-    FastWf.bindQFns (baochip1xCoreStepFn var fn) fun coreFn =>
+  mkSeq "baochip1x_silicon_wrap" fun {_ _} =>
     (quartz|
+      use coreFn := baochip1xCoreStepFn
       fn step_baochip1x_silicon_wrap
           (arg : .pair Baochip1xState Baochip1xSiliconWrapIn) :
           .pair Baochip1xState Baochip1xOut :=
@@ -678,6 +671,7 @@ theorem qBaochip1xSiliconWrap_wf : qBaochip1xSiliconWrap.Wf := by
   refine FastWf.QFnsRel.bindClosed baochip1xCoreStepFn_wf fun _ _ => ?_
   fast_quartz_wf
 
+set_option maxRecDepth 200000 in
 /-- Direct denotational equation for `qBaochip1x.stepFn`. -/
 theorem qBaochip1x_stepFn_eq (st : Baochip1xState.interp) (inp : Baochip1xIn.interp) :
     qBaochip1x.stepFn st inp =
@@ -687,6 +681,7 @@ theorem qBaochip1x_stepFn_eq (st : Baochip1xState.interp) (inp : Baochip1xIn.int
   rw [FastWf.bindQFns_interp]
   rfl
 
+set_option maxRecDepth 200000 in
 /-- **Functional transparency of `qBaochip1xSiliconWrap` (`<= std3`):**
 At `testSe = 0#1` and `ClockTicks5.allActive`, the 5-clock-domain silicon wrapper reduces
 identically to `qBaochip1x.stepFn`. -/

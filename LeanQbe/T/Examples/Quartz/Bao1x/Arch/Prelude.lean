@@ -7,12 +7,14 @@ module
 public import LeanQbe.T.Examples.Quartz.Syntax
 public import LeanQbe.T.Examples.Quartz.Transform
 public import LeanQbe.T.Examples.Quartz.Wf
+public import LeanQbe.T.Examples.Quartz.DbWf
 public import LeanQbe.T.Examples.Quartz.Backend.AriscaBridge
 public import LeanQbe.T.Examples.Quartz.Backend.QuartzCec
 public import LeanQbe.T.Examples.Quartz.Backend.QuartzRModule
 import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 import LeanQbe.T.Examples.Quartz.Elab.EnumElab
 import LeanQbe.T.Examples.Quartz.Elab.StructElab
+meta import Lean.Meta.Tactic.Simp.RegisterCommand
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.EnumElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
@@ -26,6 +28,11 @@ used across all `LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.*` and
 -/
 
 set_option autoImplicit false
+
+public section
+/-- Simp attribute for Quartz V2 denotational evaluation and `BitVec 1` normalization. -/
+register_simp_attr quartz_simp
+end
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Arch
 

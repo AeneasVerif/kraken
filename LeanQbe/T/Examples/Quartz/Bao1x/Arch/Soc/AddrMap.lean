@@ -140,35 +140,7 @@ def cpuIrqMailbox      : Nat := 22
 def cpuIrqMbClient     : Nat := 23
 def cpuIrqCramsocTimer : Nat := 30
 
-/-! ## 4. PHOAS `QExprRel` Well-Formedness & Constant Sanity Lemmas (`<= std3`) -/
-
-theorem decodeCrossbarAperture_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {γv γf} {e1 : QExpr var1 fn1 (.bits 4)} {e2 : QExpr var2 fn2 (.bits 4)}
-    (he : QExprRel γv γf e1 e2) :
-    QExprRel γv γf (decodeCrossbarAperture e1) (decodeCrossbarAperture e2) := by
-  unfold decodeCrossbarAperture
-  repeat (first | exact he | constructor)
-
-theorem isIoRangeHi3_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {γv γf} {e1 : QExpr var1 fn1 (.bits 3)} {e2 : QExpr var2 fn2 (.bits 3)}
-    (he : QExprRel γv γf e1 e2) :
-    QExprRel γv γf (isIoRangeHi3 e1) (isIoRangeHi3 e2) := by
-  unfold isIoRangeHi3
-  repeat (first | exact he | constructor)
-
-theorem isIoRange_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {γv γf} {e1 : QExpr var1 fn1 (.bits 32)} {e2 : QExpr var2 fn2 (.bits 32)}
-    (he : QExprRel γv γf e1 e2) :
-    QExprRel γv γf (isIoRange e1) (isIoRange e2) := by
-  unfold isIoRange isIoRangeHi3
-  repeat (first | exact he | constructor)
-
-theorem isCsrBridgeWordAddr_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {γv γf} {e1 : QExpr var1 fn1 (.bits 30)} {e2 : QExpr var2 fn2 (.bits 30)}
-    (he : QExprRel γv γf e1 e2) :
-    QExprRel γv γf (isCsrBridgeWordAddr e1) (isCsrBridgeWordAddr e2) := by
-  unfold isCsrBridgeWordAddr
-  repeat (first | exact he | constructor)
+/-! ## 4. Constant Sanity Lemmas (`<= std3`) -/
 
 theorem addrMap_constants_sanity :
     csrBridgeBaseTag.toNat = 14336 ∧

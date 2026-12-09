@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
-public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.WfHelpers
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Types
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
@@ -36,7 +35,6 @@ Strictly RTL + `.Wf` proofs only (functional/ISA proofs live in
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Decode
 
@@ -599,14 +597,6 @@ theorem decode_dims :
     Rv32Decoded.size = 42 ∧
     DecodedCtrl.hasNoPadding = true ∧
     Rv32Decoded.hasNoPadding = true := by decide
-
-theorem rvcDecompBody_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-    {c1 c2 : _} (hc : QExprRel Γv Γf c1 c2) :
-    QEExprRel Γv Γf (rvcDecompBody c1) (rvcDecompBody c2) := by
-  unfold rvcDecompBody
-  refine .letE _ hc fun _ _ => ?_
-  quartz_wf_core
 
 theorem rvcDecomp_wf : rvcDecomp.Wf :=
   QFns.wf_of_roundtrip _ (fun _ _ => rfl)

@@ -102,6 +102,9 @@ syntax:max (name := qFalse) (priority := high) &"false" : qterm
 syntax:max (name := qBvLit) num noWs "#" noWs qbvWidth : qterm
 syntax:max (name := qBvLitSplice) qterm:max noWs "#" noWs qbvWidth : qterm
 syntax:max (name := qConst) (priority := high) &"const" noWs "(" term ")" : qterm
+syntax:max (name := qDefaultTy) (priority := high) &"default" noWs "(" term ")" : qterm
+syntax:max (name := qDefault) (priority := high) &"default" : qterm
+syntax:max (name := qArrayLit) ppGroup("#[" sepBy1(qterm, ", ") "]") : qterm
 syntax:max (name := qZext) (priority := high) &"zext" noWs "(" term ", " qterm ")" : qterm
 syntax:max (name := qSext) (priority := high) &"sext" noWs "(" term ", " qterm ")" : qterm
 syntax:max (name := qSliceFn) (priority := high)
@@ -125,6 +128,7 @@ syntax:90 (name := qProjSci) qterm:90 "." noWs scientific : qterm
 syntax:90 (name := qProjField) qterm:90 "." noWs ident : qterm
 syntax:90 (name := qSliceRange) qterm:90 "[" term ":" term "]" : qterm
 syntax:90 (name := qIndexNum) qterm:90 "[" num "]" : qterm
+syntax:90 (name := qArrayUpdNum) qterm:90 "[" num " := " qterm "]" : qterm
 syntax:90 (name := qArrayUpd) qterm:90 "[" qterm " := " qterm "]" : qterm
 syntax:90 (name := qIndex) qterm:90 "[" qterm "]" : qterm
 
@@ -179,6 +183,10 @@ syntax:10 (name := qLet)
 syntax:10 (name := qLetPat)
   ppAllowUngrouped "let" ppHardSpace "(" qletPat ", " sepBy1(qletPat, ", ") ")"
     (" : " term)? ppHardSpace ":=" ppHardSpace qterm ";"?
+    ppLine qterm:10 : qterm
+
+syntax:10 (name := qUseFn)
+  ppAllowUngrouped &"use" ppHardSpace ident ppHardSpace ":=" ppHardSpace term:arg ";"?
     ppLine qterm:10 : qterm
 
 syntax:10 (name := qLetFn)
@@ -247,7 +255,7 @@ private def mkQSpliceCall (f : Term) (args : Array (TSyntax `qcallArg)) : TSynta
 
 private def qtermPrec (s : TSyntax `qterm) : Nat :=
   match s.raw.getKind with
-  | ``qLet | ``qLetPat | ``qLetFn | ``qRetFn | ``qRetFnDyn
+  | ``qLet | ``qLetPat | ``qUseFn | ``qLetFn | ``qRetFn | ``qRetFnDyn
   | ``qIte | ``qFun | ``qFunTyped | ``qMatch => 10
   | ``qBoolOr => 30
   | ``qBoolAnd => 35
@@ -261,7 +269,7 @@ private def qtermPrec (s : TSyntax `qterm) : Nat :=
   | ``qShl | ``qShr | ``qSrs => 75
   | ``qNeg | ``qBitNot | ``qBoolNot | ``qInl | ``qInr => 85
   | ``qProjNum | ``qProjSci | ``qProjField | ``qSliceRange
-  | ``qIndexNum | ``qArrayUpd | ``qIndex | ``qCallExpr => 90
+  | ``qIndexNum | ``qArrayUpdNum | ``qArrayUpd | ``qIndex | ``qCallExpr => 90
   | _ => 1024
 
 private def qParenIf (cond : Bool) (s : TSyntax `qterm) : DelabM (TSyntax `qterm) :=
@@ -270,7 +278,7 @@ private def qParenIf (cond : Bool) (s : TSyntax `qterm) : DelabM (TSyntax `qterm
 /-- Returns `true` if `s` ends in a trailing `let` binder that would capture a following `;`. -/
 private partial def endsWithLet (s : Syntax) : Bool :=
   match s.getKind with
-  | ``qLet | ``qLetPat | ``qLetFn => true
+  | ``qLet | ``qLetPat | ``qUseFn | ``qLetFn => true
   | ``qIte => endsWithLet s[5]
   | ``qMatch =>
     let arms := s[3].getArgs
@@ -1079,7 +1087,7 @@ private partial def delabQEExprCore : DelabM (TSyntax `qterm) := do
       let s ← qParenIf (qtermPrec sRaw < 90) sRaw
       let i ← withNaryArg (3 + off) (withNaryArg (5 + off) delabQExprAt)
       let v ← withNaryArg (5 + off) delabQExprAt
-      `(qterm| $s[$i := $v])
+      `(qterm| $s[$i:qterm := $v])
     | _ => failure
   | _ => failure
 

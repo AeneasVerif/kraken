@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.Prelude
-public import LeanQbe.T.Examples.Quartz.Bao1x.Arch.WfHelpers
 meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 meta import LeanQbe.T.Examples.Quartz.Elab.StructElab
 
@@ -32,7 +31,6 @@ Strictly RTL + `.Wf` proofs only (functional/invariant proofs live in
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Arch.VexRiscv.Fetch
 
@@ -342,99 +340,6 @@ theorem fetchState_dims :
     FetchState.hasNoPadding = true ∧
     DecompState.hasNoPadding = true ∧
     FetchDecompState.hasNoPadding = true := by decide
-
-theorem ibusRspClass_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-    {v1 v2 r1 r2 m1 m2 c1 c2 e1 e2 : _}
-    (hv : QExprRel Γv Γf v1 v2) (hr : QExprRel Γv Γf r1 r2)
-    (hm : QExprRel Γv Γf m1 m2) (hc : QExprRel Γv Γf c1 c2)
-    (he : QExprRel Γv Γf e1 e2) :
-    QEExprRel Γv Γf (ibusRspClass v1 r1 m1 c1 e1) (ibusRspClass v2 r2 m2 c2 e2) := by
-  unfold ibusRspClass
-  refine .letE _ hv fun _ _ =>
-    .letE _ (hr.mono (fun _ h => .tail _ h) (fun _ h => h)) fun _ _ =>
-    .letE _ (hm.mono (fun _ h => .tail _ (.tail _ h)) (fun _ h => h)) fun _ _ =>
-    .letE _ (hc.mono (fun _ h => .tail _ (.tail _ (.tail _ h))) (fun _ h => h)) fun _ _ =>
-    .letE _ (he.mono (fun _ h => .tail _ (.tail _ (.tail _ (.tail _ h)))) (fun _ h =>
-      h)) fun _ _ => ?_
-  quartz_wf_core
-
-theorem rvcStitcher_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-    {rvc1 : fn1 (.bits 16) (.bits 32)} {rvc2 : fn2 (.bits 16) (.bits 32)}
-    (hrvc : (⟨(.bits 16, .bits 32), (rvc1, rvc2)⟩ : _) ∈ Γf)
-    {d1 d2 b1 b2 iv1 iv2 ri1 ri2 if1 if2 ii1 ii2 si1 si2 : _}
-    (hd : QExprRel Γv Γf d1 d2) (hb : QExprRel Γv Γf b1 b2)
-    (hiv : QExprRel Γv Γf iv1 iv2) (hri : QExprRel Γv Γf ri1 ri2)
-    (hif : QExprRel Γv Γf if1 if2) (hii : QExprRel Γv Γf ii1 ii2)
-    (hsi : QExprRel Γv Γf si1 si2) :
-    QEExprRel Γv Γf
-      (rvcStitcher rvc1 d1 b1 iv1 ri1 if1 ii1 si1)
-      (rvcStitcher rvc2 d2 b2 iv2 ri2 if2 ii2 si2) := by
-  unfold rvcStitcher
-  refine .letE _ hd fun _ _ =>
-    .letE _ (hb.mono (fun _ h => .tail _ h) (fun _ h => h)) fun _ _ =>
-    .letE _ (hiv.mono (fun _ h => .tail _ (.tail _ h)) (fun _ h => h)) fun _ _ =>
-    .letE _ (hri.mono (fun _ h => .tail _ (.tail _ (.tail _ h))) (fun _ h => h)) fun _ _ =>
-    .letE _ (hif.mono (fun _ h => .tail _ (.tail _ (.tail _ (.tail _ h)))) (fun _ h =>
-      h)) fun _ _ =>
-    .letE _ (hii.mono (fun _ h => .tail _ (.tail _ (.tail _ (.tail _ (.tail _ h))))) (fun _ h =>
-      h)) fun _ _ =>
-    .letE _ (hsi.mono (fun _ h =>
-      .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ h)))))) (fun _ h => h)) fun _ _ => ?_
-  repeat first
-    | intro _ _ | assumption | exact hrvc
-    | apply QEExprRel.ret | apply QEExprRel.letE | apply QEExprRel.bind
-    | apply QEExprRel.ite | apply QEExprRel.case | apply QEExprRel.upd
-    | apply QExprRel.const | apply QExprRel.var | apply QExprRel.get
-    | apply QExprRel.unop | apply QExprRel.binop | apply QExprRel.ite
-    | apply QExprRel.call | apply List.Mem.head | apply List.Mem.tail
-
-theorem nextPc_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-    {p1 p2 i1 i2 s1 s2 t1 t2 r1 r2 jv1 jv2 jp1 jp2 : _}
-    (hp : QExprRel Γv Γf p1 p2) (hi : QExprRel Γv Γf i1 i2)
-    (hs : QExprRel Γv Γf s1 s2) (ht : QExprRel Γv Γf t1 t2)
-    (hr : QExprRel Γv Γf r1 r2) (hjv : QExprRel Γv Γf jv1 jv2)
-    (hjp : QExprRel Γv Γf jp1 jp2) :
-    QEExprRel Γv Γf (nextPc p1 i1 s1 t1 r1 jv1 jp1) (nextPc p2 i2 s2 t2 r2 jv2 jp2) := by
-  unfold nextPc
-  refine .letE _ hp fun _ _ =>
-    .letE _ (hi.mono (fun _ h => .tail _ h) (fun _ h => h)) fun _ _ =>
-    .letE _ (hs.mono (fun _ h => .tail _ (.tail _ h)) (fun _ h => h)) fun _ _ =>
-    .letE _ (ht.mono (fun _ h => .tail _ (.tail _ (.tail _ h))) (fun _ h => h)) fun _ _ =>
-    .letE _ (hr.mono (fun _ h => .tail _ (.tail _ (.tail _ (.tail _ h)))) (fun _ h => h)) fun _ _ =>
-    .letE _ (hjv.mono (fun _ h => .tail _ (.tail _ (.tail _ (.tail _ (.tail _ h))))) (fun _ h =>
-      h)) fun _ _ =>
-    .letE _ (hjp.mono (fun _ h =>
-      .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ h)))))) (fun _ h => h)) fun _ _ => ?_
-  quartz_wf_core
-
-theorem fetchNext_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-    {r1 r2 rv1 rv2 s1 s2 i1 i2 : _}
-    (hr : QExprRel Γv Γf r1 r2) (hrv : QExprRel Γv Γf rv1 rv2)
-    (hs : QExprRel Γv Γf s1 s2) (hi : QExprRel Γv Γf i1 i2) :
-    QEExprRel Γv Γf (fetchNext r1 rv1 s1 i1) (fetchNext r2 rv2 s2 i2) := by
-  unfold fetchNext nextPc
-  refine .letE _ hr fun _ _ =>
-    .letE _ (hrv.mono (fun _ h => .tail _ h) (fun _ h => h)) fun _ _ =>
-    .letE _ (hs.mono (fun _ h => .tail _ (.tail _ h)) (fun _ h => h)) fun _ _ =>
-    .letE _ (hi.mono (fun _ h => .tail _ (.tail _ (.tail _ h))) (fun _ h => h)) fun _ _ => ?_
-  quartz_wf_core
-
-theorem decompNext_rel {var1 var2 : QType → Type} {fn1 fn2 : QType → QType → Type}
-    {Γv : QVarCtx var1 var2} {Γf : QFnCtx fn1 fn2}
-    {r1 r2 rv1 rv2 s1 s2 i1 i2 : _}
-    (hr : QExprRel Γv Γf r1 r2) (hrv : QExprRel Γv Γf rv1 rv2)
-    (hs : QExprRel Γv Γf s1 s2) (hi : QExprRel Γv Γf i1 i2) :
-    QEExprRel Γv Γf (decompNext r1 rv1 s1 i1) (decompNext r2 rv2 s2 i2) := by
-  unfold decompNext
-  refine .letE _ hr fun _ _ =>
-    .letE _ (hrv.mono (fun _ h => .tail _ h) (fun _ h => h)) fun _ _ =>
-    .letE _ (hs.mono (fun _ h => .tail _ (.tail _ h)) (fun _ h => h)) fun _ _ =>
-    .letE _ (hi.mono (fun _ h => .tail _ (.tail _ (.tail _ h))) (fun _ h => h)) fun _ _ => ?_
-  quartz_wf_core
 
 theorem qIbusRspClass_wf : qIbusRspClass.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
 theorem qNextPc_wf : qNextPc.Wf := QFns.wf_of_roundtrip _ (fun _ _ => rfl)
