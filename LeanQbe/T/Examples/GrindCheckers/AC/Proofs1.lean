@@ -20,6 +20,8 @@ Proves `Func.wp` (`set_option framecalc.check true`, `<= std3`) for the 9 core C
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.AC
 
@@ -32,7 +34,7 @@ open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 
 private theorem drop_succ_of_drop_eq {α : Type} {xs ys : List α} {i : Nat}
     (h : xs.drop i = ys.drop i) : xs.drop (i + 1) = ys.drop (i + 1) := by
-  simpa [List.drop_drop, Nat.add_comm] using congrArg (List.drop 1) h
+  simpa only [List.drop_drop, Nat.add_comm] using congrArg (List.drop 1) h
 
 private theorem getElem_eq_of_idx_eq {α : Type} (xs : List α) {a b : Nat}
     (ha : a < xs.length) (hb : b < xs.length) (h : a = b) : xs[a] = xs[b] := by
@@ -70,17 +72,15 @@ public theorem ac_copy_u32_wp (Γ : Env) :
       · rcases hi with ⟨ds', hdl, hle, htk, hml⟩
         sym =>
           fsteps
-          · tactic => bv_omega
+          · tactic => wnf_omega
           · tactic =>
               rename_i hlt mm pk hpkeq hpk hmem
-              have hi60 : i.toNat < 2 ^ 60 := by omega
-              have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
-              simp only [idx32_bv _ hi60] at hpkeq
-              refine ⟨pk, by omega, by omega, ?_, by framecalc⟩
-              rw [hi1, hpkeq, take_set_succ _ _ _ (by omega), htk,
-                List.take_add_one, List.getElem?_eq_getElem (by omega), Option.toList_some]
+              have hi1 : (i + 1).toNat = i.toNat + 1 := by wnf_omega
+              refine ⟨pk, by wnf_omega, by wnf_omega, ?_, by framecalc⟩
+              rw [hi1, hpkeq, take_set_succ _ _ _ (by wnf_omega), htk,
+                List.take_add_one, List.getElem?_eq_getElem (by wnf_omega), Option.toList_some]
           · tactic =>
-              have heq : i.toNat = n.toNat := by omega
+              have heq : i.toNat = n.toNat := by wnf_omega
               exact hQ ds' ml hdl (heq ▸ htk) hml
 
 /-- `ac_seq_eq` satisfies `seqEqSpec`. -/
@@ -107,19 +107,17 @@ public theorem ac_seq_eq_wp (Γ : Env) :
             fsteps
             · tactic => exact Or.inl rfl
             · tactic => intro h; exact absurd h (by decide)
-            · tactic => bv_omega
+            · tactic => wnf_omega
             · tactic =>
-                have hi60 : i.toNat < 2 ^ 60 := by omega
-                have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
-                simp only [idx32_nat _ hi60] at hc
-                refine ⟨rfl, by omega, ?_⟩
+                have hi1 : (i + 1).toNat = i.toNat + 1 := by wnf_omega
+                refine ⟨rfl, by wnf_omega, ?_⟩
                 rw [hi1, List.take_add_one, List.take_add_one, htk,
-                  List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega),
+                  List.getElem?_eq_getElem (by wnf_omega), List.getElem?_eq_getElem (by wnf_omega),
                   Option.toList_some, Option.toList_some, hc]
             · tactic => exact Or.inr rfl
             · tactic =>
                 intro _
-                have hiEq : i.toNat = na.toNat := by omega
+                have hiEq : i.toNat = na.toNat := by wnf_omega
                 rw [← hiEq, ← hlenNat, ← hiEq]
                 exact htk
 
@@ -149,51 +147,49 @@ public theorem ac_flatten_rpn_wp (Γ : Env) :
       · sym =>
           fsteps
           tactic =>
-            exact ⟨os, [], rfl, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, by simp,
-              hoffCap, by simp [slice32], by simp, hm⟩
+            exact ⟨os, [], rfl, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _,
+              rfl, hoffCap, rfl, by simp only [List.append_nil], hm⟩
       · rcases hi with ⟨os', vars, hol, hile, hdvl, hdil, hwEq, hwCap, hfold, htk, hml⟩
         sym =>
           fsteps
           · tactic => exact hQ _ os' ml hol hml (fun h => absurd rfl h)
-          · tactic => bv_omega
+          · tactic => wnf_omega
           · tactic =>
               rename_i hlt htokLt mm pk hpkeq hpk hmem
-              have hidx60 : tokOff.toNat + i.toNat < 2 ^ 60 := by omega
-              have hw60 : w.toNat < 2 ^ 60 := by omega
-              have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
-              have hw1 : (w + 1).toNat = w.toNat + 1 := by bv_omega
-              have hd1 : (depth + 1).toNat = depth.toNat + 1 := by bv_omega
-              simp only [idx32_add_nat _ _ hidx60, idx32_add_bv _ _ hidx60, idx32_bv _ hw60]
-                at htokLt hpkeq
-              have hltTok : ps[tokOff.toNat + i.toNat].toNat < 2147483648 := by
-                simpa [BitVec.ult] using htokLt
-              refine ⟨pk, vars ++ [ps[tokOff.toNat + i.toNat]], by omega, by omega,
-                by simp; omega, by omega, by simp; omega, by bv_omega, ?_, ?_, by framecalc⟩
-              · rw [hi1, slice32_snoc _ _ _ (by omega), List.foldl_append, hfold, hd1]
-                simp [rpnFlatStep, hltTok]
-              · rw [hw1, hpkeq, take_set_succ _ _ _ (by omega), htk, List.append_assoc]
+              have hi1 : (i + 1).toNat = i.toNat + 1 := by wnf_omega
+              have hw1 : (w + 1).toNat = w.toNat + 1 := by wnf_omega
+              have hd1 : (depth + 1).toNat = depth.toNat + 1 := by wnf_omega
+              have hltTok : ps[tokOff.toNat + i.toNat].toNat < 2147483648 := by wnf_omega
+              refine ⟨pk, vars ++ [ps[tokOff.toNat + i.toNat]], by wnf_omega, by wnf_omega,
+                by simp only [List.length_append, List.length_singleton]; wnf_omega, by wnf_omega,
+                by simp only [List.length_append, List.length_singleton]; wnf_omega, by wnf_omega,
+                ?_, ?_, by framecalc⟩
+              · rw [hi1, slice32_snoc _ _ _ (by wnf_omega), List.foldl_append, hfold]
+                dsimp only [List.foldl, rpnFlatStep]
+                simp only [hltTok, ↓reduceIte, hd1]
+              · rw [hw1, hpkeq, take_set_succ _ _ _ (by wnf_omega), htk, List.append_assoc]
           · tactic => exact hQ _ os' ml hol hml (fun h => absurd rfl h)
           · tactic => exact hQ _ os' ml hol hml (fun h => absurd rfl h)
-          · tactic => bv_omega
+          · tactic => wnf_omega
           · tactic =>
               rename_i hlt htokGe htokEq
-              have hidx60 : tokOff.toNat + i.toNat < 2 ^ 60 := by omega
-              have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
-              have hd2 : 2 ≤ depth.toNat := by simpa [BitVec.ule, BitVec.ult] using hc
-              have hdSub : (depth - 1).toNat = depth.toNat - 1 := by bv_omega
-              simp only [idx32_add_nat _ _ hidx60] at htokGe htokEq
-              have hgeTok : ¬ ps[tokOff.toNat + i.toNat].toNat < 2147483648 := by
-                simpa [BitVec.ult] using htokGe
-              refine ⟨os', vars, hol, by omega, by omega, by omega, hwEq, hwCap, ?_, htk, hml⟩
-              rw [hi1, slice32_snoc _ _ _ (by omega), List.foldl_append, hfold, hdSub]
-              simp [rpnFlatStep, htokEq, hd2]
+              have hi1 : (i + 1).toNat = i.toNat + 1 := by wnf_omega
+              have hd2 : 2 ≤ depth.toNat := by wnf_omega
+              have hdSub : (depth - 1).toNat = depth.toNat - 1 := by wnf_omega
+              have hgeTok : ¬ ps[tokOff.toNat + i.toNat].toNat < 2147483648 := by wnf_omega
+              refine ⟨os', vars, hol, by wnf_omega, by wnf_omega, by wnf_omega, hwEq, hwCap,
+                ?_, htk, hml⟩
+              rw [hi1, slice32_snoc _ _ _ (by wnf_omega), List.foldl_append, hfold]
+              dsimp only [List.foldl, rpnFlatStep]
+              have htok : (ps[tokOff.toNat + i.toNat] == 2147483648#32) = true := by
+                simp only [htokEq]; rfl
+              simp only [hgeTok, ↓reduceIte, htok, hd2, decide_true, Bool.true_and, hdSub]
           · tactic => exact hQ _ os' ml hol hml (fun h => absurd rfl h)
           · tactic =>
               rename_i hge
-              have hiEq : i.toNat = nToks.toNat := by omega
-              have hdEq : depth.toNat = 1 := by
-                have := congrArg BitVec.toNat hc; simpa using this
-              refine hQ w os' ml hol hml fun _ => ⟨vars, by omega, hwCap, ?_, htk⟩
+              have hiEq : i.toNat = nToks.toNat := by wnf_omega
+              have hdEq : depth.toNat = 1 := congrArg BitVec.toNat hc
+              refine hQ w os' ml hol hml fun _ => ⟨vars, by wnf_omega, hwCap, ?_, htk⟩
               unfold rpnFlatRun
               rw [← hiEq, hfold, hdEq]
 
@@ -220,64 +216,85 @@ public theorem ac_erase0_wp (Γ : Env) :
       · rcases hi with ⟨as', hal, hwi, hin, htk, hdr, hml⟩
         sym =>
           fsteps
-          · tactic => bv_omega
+          · tactic => wnf_omega
           · tactic =>
               rename_i hlt mm pk hpkeq hpk hmem
-              have hi60 : i.toNat < 2 ^ 60 := by omega
-              have hw60 : w.toNat < 2 ^ 60 := by omega
-              have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
-              have hw1 : (w + 1).toNat = w.toNat + 1 := by bv_omega
-              simp only [idx32_bv _ hi60, idx32_nat _ hi60, idx32_bv _ hw60] at hc hpkeq
+              have hi1 : (i + 1).toNat = i.toNat + 1 := by wnf_omega
+              have hw1 : (w + 1).toNat = w.toNat + 1 := by wnf_omega
               have helem : as'[i.toNat] = as0[i.toNat] :=
-                getElem_eq_of_drop_eq hdr (by omega) (by omega)
+                getElem_eq_of_drop_eq hdr (by wnf_omega) (by wnf_omega)
               rw [helem] at hc hpkeq
               have hbne : (as0[i.toNat] != 0#32) = true := bne_iff_ne.mpr hc
-              refine ⟨pk, by omega, by omega, by omega, ?_, ?_, by framecalc⟩
-              · rw [hw1, hi1, hpkeq, take_set_succ _ _ _ (by omega), htk,
-                  List.take_add_one, List.getElem?_eq_getElem (by omega), Option.toList_some,
-                  List.filter_append, List.filter_cons]
-                simp [hbne]
-              · rw [hi1, hpkeq, drop_set_of_lt _ _ _ _ (by omega)]
+              refine ⟨pk, by wnf_omega, by wnf_omega, by wnf_omega, ?_, ?_, by framecalc⟩
+              · rw [hw1, hi1, hpkeq, take_set_succ _ _ _ (by wnf_omega), htk,
+                  List.take_add_one, List.getElem?_eq_getElem (by wnf_omega), Option.toList_some,
+                  List.filter_append, List.filter_cons, hbne]
+                rfl
+              · rw [hi1, hpkeq, drop_set_of_lt _ _ _ _ (by wnf_omega)]
                 exact drop_succ_of_drop_eq hdr
-          · tactic => bv_omega
+          · tactic => wnf_omega
           · tactic =>
               rename_i hlt
-              have hi60 : i.toNat < 2 ^ 60 := by omega
-              have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
-              simp only [idx32_nat _ hi60] at hc
+              have hi1 : (i + 1).toNat = i.toNat + 1 := by wnf_omega
               have helem : as'[i.toNat] = as0[i.toNat] :=
-                getElem_eq_of_drop_eq hdr (by omega) (by omega)
+                getElem_eq_of_drop_eq hdr (by wnf_omega) (by wnf_omega)
               rw [helem] at hc
-              refine ⟨as', hal, by omega, by omega, ?_, ?_, hml⟩
-              · rw [hi1, List.take_add_one, List.getElem?_eq_getElem (by omega),
+              refine ⟨as', hal, by wnf_omega, by wnf_omega, ?_, ?_, hml⟩
+              · rw [hi1, List.take_add_one, List.getElem?_eq_getElem (by wnf_omega),
                   Option.toList_some, List.filter_append, List.filter_cons, hc]
-                simpa using htk
+                simpa only [show ((0 : BitVec 32) != 0#32) = false from rfl, Bool.false_eq_true,
+                  ↓reduceIte, List.filter_nil, List.append_nil] using htk
               · rw [hi1]; exact drop_succ_of_drop_eq hdr
           · tactic =>
               rename_i hge mm pk hpkeq hpk hmem
-              have hiEq : i.toNat = n.toNat := by omega
-              have hwEq : w.toNat = 0 := by simpa using congrArg BitVec.toNat hc
+              have hiEq : i.toNat = n.toNat := by wnf_omega
+              have hwEq : w.toNat = 0 := congrArg BitVec.toNat hc
               have hfEmpty : (as0.take n.toNat).filter (· != 0#32) = [] := by
-                rw [← hiEq, ← htk, hwEq]; simp
-              refine hQ 1#64 pk mm (by omega) (by decide) hn1 ?_ (by framecalc)
+                rw [← hiEq, ← htk, hwEq]; exact List.take_zero
+              refine hQ 1#64 pk mm (by wnf_omega) (by decide) hn1 ?_ (by framecalc)
               rw [hpkeq]
+              have h1 : (1#64).toNat = 1 := rfl
               have hset : (as'.set 0 0#32).take 1 = [0#32] :=
-                take_set_succ as' 0 0#32 (by omega)
-              change (as'.set (0 / 4) 0#32).take 1 = _
-              simpa [erase0Bv32, hfEmpty] using hset
+                take_set_succ as' 0 0#32 (by wnf_omega)
+              rw [h1, erase0Bv32, hfEmpty, List.isEmpty_nil]
+              simp only [↓reduceIte]
+              exact hset
           · tactic =>
               rename_i hge
-              have hiEq : i.toNat = n.toNat := by omega
-              have hwPos : 1 ≤ w.toNat := by bv_omega
+              have hiEq : i.toNat = n.toNat := by wnf_omega
+              have hwPos : 1 ≤ w.toNat := by wnf_omega
               have hfNe : ((as0.take n.toNat).filter (· != 0#32)).isEmpty = false := by
                 rw [List.isEmpty_eq_false_iff, ← List.length_pos_iff, ← hiEq, ← htk,
-                  List.length_take_of_le (by omega)]
+                  List.length_take_of_le (by wnf_omega)]
                 exact hwPos
-              refine hQ w as' ml hal hwPos (by omega) ?_ hml
+              refine hQ w as' ml hal hwPos (by wnf_omega) ?_ hml
               rw [← hiEq] at hfNe ⊢
               unfold erase0Bv32
               rw [hfNe]
               exact htk
+
+private theorem dedupBv32_take_succ {as0 : List (BitVec 32)} {i : Nat} {prev : BitVec 32}
+    (hi0 : 1 ≤ i) (hiLen : i < as0.length)
+    (hprev : prev = (dedupBv32 (as0.take i)).getLastD 0#32) :
+    dedupBv32 (as0.take (i + 1)) =
+      if as0[i] == prev then dedupBv32 (as0.take i) else dedupBv32 (as0.take i) ++ [as0[i]] := by
+  rcases htake0 : as0.take i with _ | ⟨x0, rest0⟩
+  · have h0 := congrArg List.length htake0
+    rw [List.length_take, List.length_nil] at h0; omega
+  · have hsnoc : as0.take (i + 1) = (x0 :: rest0) ++ [as0[i]] := by
+      rw [← htake0, List.take_add_one, List.getElem?_eq_getElem hiLen, Option.toList_some]
+    rw [hsnoc]
+    simp only [dedupBv32, List.cons_append, dedupAux_snoc]
+    have hlastEq : (x0 :: dedupAux x0 rest0).getLastD 0#32 = (dedupAux x0 rest0).getLastD x0 := by
+      cases dedupAux x0 rest0 <;> rfl
+    rw [htake0] at hprev
+    dsimp only [dedupBv32] at hprev
+    rw [hlastEq] at hprev
+    rw [← hprev]
+    by_cases heq : (as0[i] == prev) = true
+    · simp only [heq, ↓reduceIte]
+    · have hf : (as0[i] == prev) = false := Bool.eq_false_iff.mpr heq
+      simp only [hf, Bool.false_eq_true, ↓reduceIte]
 
 /-- `ac_erase_dup` satisfies `eraseDupSpec`. -/
 public theorem ac_erase_dup_wp (Γ : Env) :
@@ -287,19 +304,15 @@ public theorem ac_erase_dup_wp (Γ : Env) :
   sym =>
     fsteps_nogrp
     · tactic =>
-        have hnEq1 : n.toNat = 1 := by
-          have : n.toNat ≤ 1 := by simpa [BitVec.ule] using hc
-          omega
+        have hnEq1 : n.toNat = 1 := by wnf_omega
         refine hQ n as0 mem rfl hn1 (Nat.le_refl _) ?_ hm
         rw [hnEq1]
-        have hpos : 0 < as0.length := by omega
+        have hpos : 0 < as0.length := by wnf_omega
         rcases as0 with _ | ⟨x, rest⟩
-        · simp at hpos
+        · exact absurd hpos (by decide)
         · rfl
     · ftactic =>
-        have hn2 : 2 ≤ n.toNat := by
-          have : ¬ n.toNat ≤ 1 := by simpa [BitVec.ule] using hc
-          omega
+        have hn2 : 2 ≤ n.toNat := by wnf_omega
         refine wp_loop_inv (ts := [i64, i64, i32])
           (fun (w, i, prev, ()) ml => ∃ as' : List (BitVec 32),
             as'.length = as0.length ∧
@@ -314,106 +327,323 @@ public theorem ac_erase_dup_wp (Γ : Env) :
         · sym =>
             fsteps
             tactic =>
-              refine ⟨as0, rfl, by decide, by decide, by decide, by omega, ?_, ?_, rfl, hm⟩
+              refine ⟨as0, rfl, by decide, by decide, by decide, by wnf_omega, ?_, ?_, rfl, hm⟩
               · rcases as0 with _ | ⟨x, rest⟩
-                · simp [List.length_nil] at hna; omega
+                · simp only [List.length_nil] at hna; wnf_omega
                 · rfl
               · rcases as0 with _ | ⟨x, rest⟩
-                · simp [List.length_nil] at hna; omega
+                · simp only [List.length_nil] at hna; wnf_omega
                 · rfl
         · rcases hi with ⟨as', hal, hw1, hwi, hi1_ge, hin, hprev, htk, hdr, hml⟩
           sym =>
             fsteps
-            · tactic => bv_omega
+            · tactic => wnf_omega
             · tactic =>
                 rename_i hlt mm pk hpkeq hpk hmem
-                have hi60 : i.toNat < 2 ^ 60 := by omega
-                have hw60 : w.toNat < 2 ^ 60 := by omega
-                have hiNext : (i + 1).toNat = i.toNat + 1 := by bv_omega
-                have hwNext : (w + 1).toNat = w.toNat + 1 := by bv_omega
-                simp only [idx32_bv _ hi60, idx32_nat _ hi60, idx32_bv _ hw60] at hc hpkeq
+                have hiNext : (i + 1).toNat = i.toNat + 1 := by wnf_omega
+                have hwNext : (w + 1).toNat = w.toNat + 1 := by wnf_omega
                 have helem : as'[i.toNat] = as0[i.toNat] :=
-                  getElem_eq_of_drop_eq hdr (by omega) (by omega)
+                  getElem_eq_of_drop_eq hdr (by wnf_omega) (by wnf_omega)
                 rw [helem] at hc hpkeq
+                have hbeqF : (as0[i.toNat] == prev) = false := beq_false_of_ne hc
                 have hdedupStep : dedupBv32 (as0.take (i.toNat + 1)) =
                     dedupBv32 (as0.take i.toNat) ++ [as0[i.toNat]] := by
-                  rcases htake0 : as0.take i.toNat with _ | ⟨x0, rest0⟩
-                  · have h0 := congrArg List.length htake0
-                    rw [List.length_take, List.length_nil] at h0; omega
-                  · have hsnoc : as0.take (i.toNat + 1) = (x0 :: rest0) ++ [as0[i.toNat]] := by
-                      rw [← htake0, List.take_add_one, List.getElem?_eq_getElem (by omega),
-                        Option.toList_some]
-                    rw [hsnoc]
-                    simp only [dedupBv32, List.cons_append, dedupAux_snoc]
-                    have hlastEq : (x0 :: dedupAux x0 rest0).getLastD 0#32 =
-                        (dedupAux x0 rest0).getLastD x0 := by
-                      cases dedupAux x0 rest0 <;> rfl
-                    rw [htake0] at hprev
-                    dsimp only [dedupBv32] at hprev
-                    rw [hlastEq] at hprev
-                    have hbeqF : (as0[i.toNat] == (dedupAux x0 rest0).getLastD x0) = false :=
-                      beq_false_of_ne (hprev ▸ hc)
-                    rw [hbeqF]; simp
-                refine ⟨pk, by omega, by omega, by omega, by omega, by omega, ?_, ?_, ?_,
-                  by framecalc⟩
-                · rw [getElem_eq_of_idx_eq as' _ (by omega) (idx32_bv _ hi60),
-                    helem, hiNext, hdedupStep, List.getLastD_concat]
-                · rw [hwNext, hiNext, hpkeq, take_set_succ _ _ _ (by omega), htk, hdedupStep]
-                · rw [hiNext, hpkeq, drop_set_of_lt _ _ _ _ (by omega)]
+                  rw [dedupBv32_take_succ hi1_ge (by wnf_omega) hprev, hbeqF]; rfl
+                refine ⟨pk, by wnf_omega, by wnf_omega, by wnf_omega, by wnf_omega, by wnf_omega,
+                  ?_, ?_, ?_, by framecalc⟩
+                · rw [helem, hiNext, hdedupStep, List.getLastD_concat]
+                · rw [hwNext, hiNext, hpkeq, take_set_succ _ _ _ (by wnf_omega), htk, hdedupStep]
+                · rw [hiNext, hpkeq, drop_set_of_lt _ _ _ _ (by wnf_omega)]
                   exact drop_succ_of_drop_eq hdr
-            · tactic => bv_omega
+            · tactic => wnf_omega
             · tactic =>
                 rename_i hlt
-                have hi60 : i.toNat < 2 ^ 60 := by omega
-                have hiNext : (i + 1).toNat = i.toNat + 1 := by bv_omega
-                simp only [idx32_nat _ hi60] at hc
+                have hiNext : (i + 1).toNat = i.toNat + 1 := by wnf_omega
                 have helem : as'[i.toNat] = as0[i.toNat] :=
-                  getElem_eq_of_drop_eq hdr (by omega) (by omega)
+                  getElem_eq_of_drop_eq hdr (by wnf_omega) (by wnf_omega)
                 rw [helem] at hc
                 have hdedupStep : dedupBv32 (as0.take (i.toNat + 1)) =
                     dedupBv32 (as0.take i.toNat) := by
-                  rcases htake0 : as0.take i.toNat with _ | ⟨x0, rest0⟩
-                  · have h0 := congrArg List.length htake0
-                    rw [List.length_take, List.length_nil] at h0; omega
-                  · have hsnoc : as0.take (i.toNat + 1) = (x0 :: rest0) ++ [as0[i.toNat]] := by
-                      rw [← htake0, List.take_add_one, List.getElem?_eq_getElem (by omega),
-                        Option.toList_some]
-                    rw [hsnoc]
-                    simp only [dedupBv32, List.cons_append, dedupAux_snoc]
-                    have hlastEq : (x0 :: dedupAux x0 rest0).getLastD 0#32 =
-                        (dedupAux x0 rest0).getLastD x0 := by
-                      cases dedupAux x0 rest0 <;> rfl
-                    rw [htake0] at hprev
-                    dsimp only [dedupBv32] at hprev
-                    rw [hlastEq] at hprev
-                    rw [hc, hprev, beq_self_eq_true]
-                    rfl
-                refine ⟨as', hal, hw1, by omega, by omega, by omega, ?_, ?_, ?_, hml⟩
+                  rw [dedupBv32_take_succ hi1_ge (by wnf_omega) hprev, hc, beq_self_eq_true]; rfl
+                refine ⟨as', hal, hw1, by wnf_omega, by wnf_omega, by wnf_omega, ?_, ?_, ?_, hml⟩
                 · rw [hiNext, hdedupStep]; exact hprev
                 · rw [hiNext, hdedupStep]; exact htk
                 · rw [hiNext]; exact drop_succ_of_drop_eq hdr
             · tactic =>
-                have hiEq : i.toNat = n.toNat := by omega
-                exact hQ w as' ml hal hw1 (by omega) (hiEq ▸ htk) hml
+                have hiEq : i.toNat = n.toNat := by wnf_omega
+                exact hQ w as' ml hal hw1 (by wnf_omega) (hiEq ▸ htk) hml
 
 /-! ## 3. WP Proofs for `O(n log n)` Merge Sort & `ac_norm_seq` -/
 
 private theorem perm_step_left {α : Type} {out xs ys rhs : List α} {x : α}
     (h : List.Perm (out ++ (x :: xs) ++ ys) rhs) :
     List.Perm ((out ++ [x]) ++ xs ++ ys) rhs := by
-  simpa [List.append_assoc] using h
+  rw [List.append_assoc out [x] xs]
+  exact h
 
 private theorem perm_step_right {α : Type} {out xs ys rhs : List α} {y : α}
     (h : List.Perm (out ++ xs ++ (y :: ys)) rhs) :
     List.Perm ((out ++ [y]) ++ xs ++ ys) rhs := by
   have hswap : List.Perm ([y] ++ xs) (xs ++ [y]) := List.perm_append_comm
   have h1 : List.Perm ((out ++ [y]) ++ xs ++ ys) (out ++ ([y] ++ xs) ++ ys) := by
-    simp [List.append_assoc]
+    simp only [List.append_assoc]; exact List.Perm.refl _
   have h2 : List.Perm (out ++ ([y] ++ xs) ++ ys) (out ++ (xs ++ [y]) ++ ys) :=
     (List.Perm.refl out).append hswap |>.append (List.Perm.refl ys)
   have h3 : out ++ (xs ++ [y]) ++ ys = out ++ xs ++ (y :: ys) := by
-    simp [List.append_assoc]
+    simp only [List.append_assoc]; rfl
   exact h1.trans (h2.trans (h3 ▸ h))
+
+private theorem ac_merge_run_tail_right (Γ : Env)
+    (src dst lo mid hi qInit oInit : BitVec 64)
+    (ss ds dsInit : List (BitVec 32)) (R : Mem 64 → Prop)
+    (mlInit : Mem 64)
+    (Q : Tup Val [i64] → Mem 64 → Prop)
+    (X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop)
+    (hlomid : lo.toNat ≤ mid.toNat) (hmidq : mid.toNat ≤ qInit.toNat)
+    (hqhi : qInit.toNat ≤ hi.toNat)
+    (hhiss : hi.toNat ≤ ss.length) (hhids : hi.toNat ≤ ds.length)
+    (hfss : ss.length < 2 ^ 60) (_hfds : ds.length < 2 ^ 60)
+    (hdl : dsInit.length = ds.length)
+    (hoEq : oInit.toNat = lo.toNat + (mid.toNat - lo.toNat) + (qInit.toNat - mid.toNat))
+    (htkLo : dsInit.take lo.toNat = ds.take lo.toNat)
+    (hperm : List.Perm
+      (slice32 dsInit lo.toNat (oInit.toNat - lo.toNat) ++
+        slice32 ss qInit.toNat (hi.toNat - qInit.toNat))
+      (slice32 ss lo.toNat (hi.toNat - lo.toNat)))
+    (hml : (array (t := i32) src ss ⋆ array (t := i32) dst dsInit ⋆ R) mlInit)
+    (hQ : ∀ (ds3 : List (BitVec 32)) (ml3 : Mem 64),
+      ds3.length = ds.length →
+      ds3.take lo.toNat = ds.take lo.toNat →
+      List.Perm (slice32 ds3 lo.toNat (hi.toNat - lo.toNat))
+        (slice32 ss lo.toNat (hi.toNat - lo.toNat)) →
+      (array (t := i32) src ss ⋆ array (t := i32) dst ds3 ⋆ R) ml3 →
+      Q (hi, PUnit.unit) ml3) :
+    wp Γ Q X
+      (Expr.group (sig := [[i64, i64]])
+        (fun Js =>
+          Blocks.cons
+            (fun p =>
+              Expr.let_
+                { sig := [Ty.bits 64, Ty.bits 64],
+                  code := OpCode.cmp CmpOp.ult (Ty.bits 64) Ty.bool rfl,
+                  args := (Arg.var p.fst, Arg.var hi, PUnit.unit) }
+                fun p_1 =>
+                Expr.jnz (Arg.var p_1.fst)
+                  (Expr.let_
+                    { sig := [Ty.bits 64, Ty.bits 64], code := OpCode.mul (Ty.bits 64),
+                      args := (Arg.var p.snd.fst, Arg.imm 4, PUnit.unit) }
+                    fun p_2 =>
+                    Expr.let_
+                      { sig := [Ty.bits 64, Ty.bits 64], code := OpCode.add (Ty.bits 64),
+                        args := (Arg.var dst, Arg.var p_2.fst, PUnit.unit) }
+                      fun p_3 =>
+                      Expr.let_
+                        { sig := [Ty.bits 64, Ty.bits 64], code := OpCode.mul (Ty.bits 64),
+                          args := (Arg.var p.fst, Arg.imm 4, PUnit.unit) }
+                        fun p_4 =>
+                        Expr.let_
+                          { sig := [Ty.bits 64, Ty.bits 64], code := OpCode.add (Ty.bits 64),
+                            args := (Arg.var src, Arg.var p_4.fst, PUnit.unit) }
+                          fun p_5 =>
+                          Expr.load (Ty.bits 32) (Arg.var p_5.fst) fun ld =>
+                            Expr.store (Arg.var ld) (Arg.var p_3.fst)
+                              (Expr.let_
+                                { sig := [Ty.bits 64, Ty.bits 64], code := OpCode.add (Ty.bits 64),
+                                  args := (Arg.var p.fst, Arg.imm 1, PUnit.unit) }
+                                fun p_6 =>
+                                Expr.let_
+                                  { sig := [Ty.bits 64, Ty.bits 64],
+                                    code := OpCode.add (Ty.bits 64),
+                                    args := (Arg.var p.snd.fst, Arg.imm 1, PUnit.unit) }
+                                  fun p =>
+                                    Expr.jump Js.fst (Arg.var p_6.fst, Arg.var p.fst, PUnit.unit)))
+                  (Expr.ret (Arg.var hi, PUnit.unit)))
+            Blocks.nil)
+        fun Js => Expr.jump Js.fst (Arg.var qInit, Arg.var oInit, PUnit.unit))
+      mlInit := by
+  refine wp_loop_inv (ts := [i64, i64])
+    (fun (q3, o3, ()) ml3 => ∃ ds3 : List (BitVec 32),
+      ds3.length = ds.length ∧
+      mid.toNat ≤ q3.toNat ∧ q3.toNat ≤ hi.toNat ∧
+      o3.toNat = lo.toNat + (mid.toNat - lo.toNat) + (q3.toNat - mid.toNat) ∧
+      ds3.take lo.toNat = ds.take lo.toNat ∧
+      List.Perm
+        (slice32 ds3 lo.toNat (o3.toNat - lo.toNat) ++
+          slice32 ss q3.toNat (hi.toNat - q3.toNat))
+        (slice32 ss lo.toNat (hi.toNat - lo.toNat)) ∧
+      (array (t := i32) src ss ⋆ array (t := i32) dst ds3 ⋆ R) ml3)
+    (fun (q3, _, ()) _ => hi.toNat - q3.toNat)
+    (fun J3 hJ3 => hJ3 (qInit, oInit, ()) mlInit
+      ⟨dsInit, hdl, hmidq, hqhi, hoEq, htkLo, hperm, hml⟩)
+    (fun J3 (q3, o3, ()) ml3 hi3 ih3 => ?_)
+  rcases hi3 with ⟨ds3, hdl3, hmidq3, hqhi3, ho3Eq, htkLo3, hperm3, hml3⟩
+  sym =>
+    fsteps
+    · tactic => wnf_omega
+    · tactic =>
+        rename_i hq3Lt mm pk hpkeq hpk hmem
+        have hq1 : (q3 + 1).toNat = q3.toNat + 1 := by wnf_omega
+        have ho1 : (o3 + 1).toNat = o3.toNat + 1 := by wnf_omega
+        refine ⟨pk, by wnf_omega, by wnf_omega, by wnf_omega, by wnf_omega, ?_, ?_, by framecalc⟩
+        · rw [hpkeq, List.take_set_of_le (by wnf_omega)]; exact htkLo3
+        · rw [ho1, hq1, hpkeq, slice32_set_snoc _ _ _ _ (by wnf_omega) (by wnf_omega)]
+          rw [slice32_cons ss q3.toNat hi.toNat (by wnf_omega) (by wnf_omega)] at hperm3
+          rw [List.append_assoc]; exact hperm3
+    · tactic =>
+        have hq3Eq : q3.toNat = hi.toNat := by wnf_omega
+        have ho3Hi : o3.toNat = hi.toNat := by wnf_omega
+        rw [hq3Eq, ho3Hi, Nat.sub_self, slice32_zero, List.append_nil] at hperm3
+        exact hQ ds3 ml3 hdl3 htkLo3 hperm3 hml3
+
+private theorem ac_merge_run_tails (Γ : Env)
+    (src dst lo mid hi pInit qInit oInit : BitVec 64)
+    (ss ds dsInit : List (BitVec 32)) (R : Mem 64 → Prop)
+    (mlInit : Mem 64)
+    (Q : Tup Val [i64] → Mem 64 → Prop)
+    (X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop)
+    (hlomid : lo.toNat ≤ mid.toNat) (hmidhi : mid.toNat ≤ hi.toNat)
+    (hlop : lo.toNat ≤ pInit.toNat) (hpmid : pInit.toNat ≤ mid.toNat)
+    (hmidq : mid.toNat ≤ qInit.toNat) (hqhi : qInit.toNat ≤ hi.toNat)
+    (hhiss : hi.toNat ≤ ss.length) (hhids : hi.toNat ≤ ds.length)
+    (hfss : ss.length < 2 ^ 60) (hfds : ds.length < 2 ^ 60)
+    (hdl : dsInit.length = ds.length)
+    (hoEq : oInit.toNat = lo.toNat + (pInit.toNat - lo.toNat) + (qInit.toNat - mid.toNat))
+    (htkLo : dsInit.take lo.toNat = ds.take lo.toNat)
+    (hperm : List.Perm
+      (slice32 dsInit lo.toNat (oInit.toNat - lo.toNat) ++
+        slice32 ss pInit.toNat (mid.toNat - pInit.toNat) ++
+        slice32 ss qInit.toNat (hi.toNat - qInit.toNat))
+      (slice32 ss lo.toNat (hi.toNat - lo.toNat)))
+    (hml : (array (t := i32) src ss ⋆ array (t := i32) dst dsInit ⋆ R) mlInit)
+    (hQ : ∀ (ds3 : List (BitVec 32)) (ml3 : Mem 64),
+      ds3.length = ds.length →
+      ds3.take lo.toNat = ds.take lo.toNat →
+      List.Perm (slice32 ds3 lo.toNat (hi.toNat - lo.toNat))
+        (slice32 ss lo.toNat (hi.toNat - lo.toNat)) →
+      (array (t := i32) src ss ⋆ array (t := i32) dst ds3 ⋆ R) ml3 →
+      Q (hi, PUnit.unit) ml3) :
+    wp Γ Q X
+      (Expr.group (sig := [[i64, i64]])
+        (fun Js =>
+          Blocks.cons
+            (fun p =>
+              Expr.let_
+                { sig := [Ty.bits 64, Ty.bits 64],
+                  code := OpCode.cmp CmpOp.ult (Ty.bits 64) Ty.bool rfl,
+                  args := (Arg.var p.fst, Arg.var mid, PUnit.unit) }
+                fun p_2 =>
+                Expr.jnz (Arg.var p_2.fst)
+                  (Expr.let_
+                    { sig := [Ty.bits 64, Ty.bits 64], code := OpCode.mul (Ty.bits 64),
+                      args := (Arg.var p.snd.fst, Arg.imm 4, PUnit.unit) }
+                    fun p_3 =>
+                    Expr.let_
+                      { sig := [Ty.bits 64, Ty.bits 64], code := OpCode.add (Ty.bits 64),
+                        args := (Arg.var dst, Arg.var p_3.fst, PUnit.unit) }
+                      fun p_4 =>
+                      Expr.let_
+                        { sig := [Ty.bits 64, Ty.bits 64], code := OpCode.mul (Ty.bits 64),
+                          args := (Arg.var p.fst, Arg.imm 4, PUnit.unit) }
+                        fun p_5 =>
+                        Expr.let_
+                          { sig := [Ty.bits 64, Ty.bits 64], code := OpCode.add (Ty.bits 64),
+                            args := (Arg.var src, Arg.var p_5.fst, PUnit.unit) }
+                          fun p_6 =>
+                          Expr.load (Ty.bits 32) (Arg.var p_6.fst) fun ld =>
+                            Expr.store (Arg.var ld) (Arg.var p_4.fst)
+                              (Expr.let_
+                                { sig := [Ty.bits 64, Ty.bits 64], code := OpCode.add (Ty.bits 64),
+                                  args := (Arg.var p.fst, Arg.imm 1, PUnit.unit) }
+                                fun p_7 =>
+                                Expr.let_
+                                  { sig := [Ty.bits 64, Ty.bits 64],
+                                    code := OpCode.add (Ty.bits 64),
+                                    args := (Arg.var p.snd.fst, Arg.imm 1, PUnit.unit) }
+                                  fun p =>
+                                    Expr.jump Js.fst (Arg.var p_7.fst, Arg.var p.fst, PUnit.unit)))
+                  (Expr.group (sig := [[i64, i64]])
+                    (fun Js =>
+                      Blocks.cons
+                        (fun p =>
+                          Expr.let_
+                            { sig := [Ty.bits 64, Ty.bits 64],
+                              code := OpCode.cmp CmpOp.ult (Ty.bits 64) Ty.bool rfl,
+                              args := (Arg.var p.fst, Arg.var hi, PUnit.unit) }
+                            fun p_3 =>
+                            Expr.jnz (Arg.var p_3.fst)
+                              (Expr.let_
+                                { sig := [Ty.bits 64, Ty.bits 64], code := OpCode.mul (Ty.bits 64),
+                                  args := (Arg.var p.snd.fst, Arg.imm 4, PUnit.unit) }
+                                fun p_4 =>
+                                Expr.let_
+                                  { sig := [Ty.bits 64, Ty.bits 64],
+                                    code := OpCode.add (Ty.bits 64),
+                                    args := (Arg.var dst, Arg.var p_4.fst, PUnit.unit) }
+                                  fun p_5 =>
+                                  Expr.let_
+                                    { sig := [Ty.bits 64, Ty.bits 64],
+                                      code := OpCode.mul (Ty.bits 64),
+                                      args := (Arg.var p.fst, Arg.imm 4, PUnit.unit) }
+                                    fun p_6 =>
+                                    Expr.let_
+                                      { sig := [Ty.bits 64, Ty.bits 64],
+                                        code := OpCode.add (Ty.bits 64),
+                                        args := (Arg.var src, Arg.var p_6.fst, PUnit.unit) }
+                                      fun p_7 =>
+                                      Expr.load (Ty.bits 32) (Arg.var p_7.fst) fun ld =>
+                                        Expr.store (Arg.var ld) (Arg.var p_5.fst)
+                                          (Expr.let_
+                                            { sig := [Ty.bits 64, Ty.bits 64],
+                                              code := OpCode.add (Ty.bits 64),
+                                              args := (Arg.var p.fst, Arg.imm 1, PUnit.unit) }
+                                            fun p_8 =>
+                                            Expr.let_
+                                              { sig := [Ty.bits 64, Ty.bits 64],
+                                                code := OpCode.add (Ty.bits 64),
+                                                args := (Arg.var p.snd.fst, Arg.imm 1, PUnit.unit) }
+                                              fun p =>
+                                                Expr.jump Js.fst
+                                                  (Arg.var p_8.fst, Arg.var p.fst, PUnit.unit)))
+                              (Expr.ret (Arg.var hi, PUnit.unit)))
+                        Blocks.nil)
+                    fun Js => Expr.jump Js.fst (Arg.var qInit, Arg.var p.snd.fst, PUnit.unit)))
+            Blocks.nil)
+        fun Js => Expr.jump Js.fst (Arg.var pInit, Arg.var oInit, PUnit.unit))
+      mlInit := by
+  refine wp_loop_inv (ts := [i64, i64])
+    (fun (p2, o2, ()) ml2 => ∃ ds2 : List (BitVec 32),
+      ds2.length = ds.length ∧
+      lo.toNat ≤ p2.toNat ∧ p2.toNat ≤ mid.toNat ∧
+      o2.toNat = lo.toNat + (p2.toNat - lo.toNat) + (qInit.toNat - mid.toNat) ∧
+      ds2.take lo.toNat = ds.take lo.toNat ∧
+      List.Perm
+        (slice32 ds2 lo.toNat (o2.toNat - lo.toNat) ++
+          slice32 ss p2.toNat (mid.toNat - p2.toNat) ++
+          slice32 ss qInit.toNat (hi.toNat - qInit.toNat))
+        (slice32 ss lo.toNat (hi.toNat - lo.toNat)) ∧
+      (array (t := i32) src ss ⋆ array (t := i32) dst ds2 ⋆ R) ml2)
+    (fun (p2, _, ()) _ => mid.toNat - p2.toNat)
+    (fun J2 hJ2 => hJ2 (pInit, oInit, ()) mlInit
+      ⟨dsInit, hdl, hlop, hpmid, hoEq, htkLo, hperm, hml⟩)
+    (fun J2 (p2, o2, ()) ml2 hi2 ih2 => ?_)
+  rcases hi2 with ⟨ds2, hdl2, hlop2, hpmid2, ho2Eq, htkLo2, hperm2, hml2⟩
+  sym =>
+    fsteps_nogrp
+    · tactic => wnf_omega
+    · tactic =>
+        rename_i hp2Lt mm pk hpkeq hpk hmem
+        have hp1 : (p2 + 1).toNat = p2.toNat + 1 := by wnf_omega
+        have ho1 : (o2 + 1).toNat = o2.toNat + 1 := by wnf_omega
+        refine ⟨pk, by wnf_omega, by wnf_omega, by wnf_omega, by wnf_omega, ?_, ?_, by framecalc⟩
+        · rw [hpkeq, List.take_set_of_le (by wnf_omega)]; exact htkLo2
+        · rw [ho1, hp1, hpkeq, slice32_set_snoc _ _ _ _ (by wnf_omega) (by wnf_omega)]
+          rw [slice32_cons ss p2.toNat mid.toNat (by wnf_omega) (by wnf_omega)] at hperm2
+          exact perm_step_left hperm2
+    · ftactic =>
+        have hp2Eq : p2.toNat = mid.toNat := by wnf_omega
+        rw [hp2Eq, Nat.sub_self, slice32_zero, List.append_nil] at hperm2
+        exact ac_merge_run_tail_right Γ src dst lo mid hi qInit o2 ss ds ds2 R ml2 Q X
+          hlomid hmidq hqhi hhiss hhids hfss hfds hdl2 (hp2Eq ▸ ho2Eq) htkLo2 hperm2 hml2 hQ
 
 /-- `ac_merge_run` satisfies `mergeRunSpec`. -/
 public theorem ac_merge_run_wp (Γ : Env) :
@@ -442,177 +672,45 @@ public theorem ac_merge_run_wp (Γ : Env) :
       · sym =>
           fsteps
           tactic =>
-            refine ⟨ds, rfl, Nat.le_refl _, hlomid, Nat.le_refl _, hmidhi, by omega, rfl, ?_, hm⟩
+            refine ⟨ds, rfl, Nat.le_refl _, hlomid, Nat.le_refl _, hmidhi, by wnf_omega,
+              rfl, ?_, hm⟩
             rw [Nat.sub_self, slice32_zero, List.nil_append,
               slice32_append_eq ss lo.toNat mid.toNat hi.toNat hlomid hmidhi]
       · rcases hi1 with ⟨ds', hdl, hlop, hpmid, hmidq, hqhi, hoEq, htkLo, hperm, hml⟩
         sym =>
           fsteps
-          · tactic => bv_omega
+          · tactic => wnf_omega
           · tactic =>
               rename_i hpLt hqLt mm pk hpkeq hpk hmem
-              have hp60 : p.toNat < 2 ^ 60 := by omega
-              have ho60 : o.toNat < 2 ^ 60 := by omega
-              have hp1 : (p + 1).toNat = p.toNat + 1 := by bv_omega
-              have ho1 : (o + 1).toNat = o.toNat + 1 := by bv_omega
-              simp only [idx32_bv _ hp60, idx32_bv _ ho60] at hpkeq
-              refine ⟨pk, by omega, by omega, by omega, hmidq, hqhi, by omega, ?_, ?_,
-                by framecalc⟩
-              · rw [hpkeq, List.take_set_of_le (by omega)]; exact htkLo
-              · rw [ho1, hp1, hpkeq, slice32_set_snoc _ _ _ _ (by omega) (by omega)]
-                rw [slice32_cons ss p.toNat mid.toNat (by omega) (by omega)] at hperm
+              have hp1 : (p + 1).toNat = p.toNat + 1 := by wnf_omega
+              have ho1 : (o + 1).toNat = o.toNat + 1 := by wnf_omega
+              refine ⟨pk, by wnf_omega, by wnf_omega, by wnf_omega, hmidq, hqhi,
+                by wnf_omega, ?_, ?_, by framecalc⟩
+              · rw [hpkeq, List.take_set_of_le (by wnf_omega)]; exact htkLo
+              · rw [ho1, hp1, hpkeq, slice32_set_snoc _ _ _ _ (by wnf_omega) (by wnf_omega)]
+                rw [slice32_cons ss p.toNat mid.toNat (by wnf_omega) (by wnf_omega)] at hperm
                 exact perm_step_left hperm
-          · tactic => bv_omega
+          · tactic => wnf_omega
           · tactic =>
               rename_i hpLt hqLt mm pk hpkeq hpk hmem
-              have hq60 : q.toNat < 2 ^ 60 := by omega
-              have ho60 : o.toNat < 2 ^ 60 := by omega
-              have hq1 : (q + 1).toNat = q.toNat + 1 := by bv_omega
-              have ho1 : (o + 1).toNat = o.toNat + 1 := by bv_omega
-              simp only [idx32_bv _ hq60, idx32_bv _ ho60] at hpkeq
-              refine ⟨pk, by omega, hlop, hpmid, by omega, by omega, by omega, ?_, ?_,
-                by framecalc⟩
-              · rw [hpkeq, List.take_set_of_le (by omega)]; exact htkLo
-              · rw [ho1, hq1, hpkeq, slice32_set_snoc _ _ _ _ (by omega) (by omega)]
-                rw [slice32_cons ss q.toNat hi.toNat (by omega) (by omega)] at hperm
+              have hq1 : (q + 1).toNat = q.toNat + 1 := by wnf_omega
+              have ho1 : (o + 1).toNat = o.toNat + 1 := by wnf_omega
+              refine ⟨pk, by wnf_omega, hlop, hpmid, by wnf_omega, by wnf_omega,
+                by wnf_omega, ?_, ?_, by framecalc⟩
+              · rw [hpkeq, List.take_set_of_le (by wnf_omega)]; exact htkLo
+              · rw [ho1, hq1, hpkeq, slice32_set_snoc _ _ _ _ (by wnf_omega) (by wnf_omega)]
+                rw [slice32_cons ss q.toNat hi.toNat (by wnf_omega) (by wnf_omega)] at hperm
                 exact perm_step_right hperm
           · ftactic =>
               dsimp only [Blocks.get_here]
-              refine wp_loop_inv (ts := [i64, i64])
-                (fun (p2, o2, ()) ml2 => ∃ ds2 : List (BitVec 32),
-                  ds2.length = ds.length ∧
-                  lo.toNat ≤ p2.toNat ∧ p2.toNat ≤ mid.toNat ∧
-                  o2.toNat = lo.toNat + (p2.toNat - lo.toNat) + (q.toNat - mid.toNat) ∧
-                  ds2.take lo.toNat = ds.take lo.toNat ∧
-                  List.Perm
-                    (slice32 ds2 lo.toNat (o2.toNat - lo.toNat) ++
-                      slice32 ss p2.toNat (mid.toNat - p2.toNat) ++
-                      slice32 ss q.toNat (hi.toNat - q.toNat))
-                    (slice32 ss lo.toNat (hi.toNat - lo.toNat)) ∧
-                  (array (t := i32) src ss ⋆ array (t := i32) dst ds2 ⋆ R) ml2)
-                (fun (p2, _, ()) _ => mid.toNat - p2.toNat)
-                (fun J2 hJ2 => hJ2 (p, o, ()) ml ⟨ds', hdl, hlop, hpmid, hoEq, htkLo, hperm, hml⟩)
-                (fun J2 (p2, o2, ()) ml2 hi2 ih2 => ?_)
-              rcases hi2 with ⟨ds2, hdl2, hlop2, hpmid2, ho2Eq, htkLo2, hperm2, hml2⟩
-              sym =>
-                fsteps_nogrp
-                · tactic => bv_omega
-                · tactic =>
-                    rename_i hp2Lt mm pk hpkeq hpk hmem
-                    have hp60 : p2.toNat < 2 ^ 60 := by omega
-                    have ho60 : o2.toNat < 2 ^ 60 := by omega
-                    have hp1 : (p2 + 1).toNat = p2.toNat + 1 := by bv_omega
-                    have ho1 : (o2 + 1).toNat = o2.toNat + 1 := by bv_omega
-                    simp only [idx32_bv _ hp60, idx32_bv _ ho60] at hpkeq
-                    refine ⟨pk, by omega, by omega, by omega, by omega, ?_, ?_, by framecalc⟩
-                    · rw [hpkeq, List.take_set_of_le (by omega)]; exact htkLo2
-                    · rw [ho1, hp1, hpkeq, slice32_set_snoc _ _ _ _ (by omega) (by omega)]
-                      rw [slice32_cons ss p2.toNat mid.toNat (by omega) (by omega)] at hperm2
-                      exact perm_step_left hperm2
-                · ftactic =>
-                    dsimp only [Blocks.get_here]
-                    have hp2Eq : p2.toNat = mid.toNat := by omega
-                    rw [hp2Eq, Nat.sub_self, slice32_zero, List.append_nil] at hperm2
-                    refine wp_loop_inv (ts := [i64, i64])
-                      (fun (q3, o3, ()) ml3 => ∃ ds3 : List (BitVec 32),
-                        ds3.length = ds.length ∧
-                        mid.toNat ≤ q3.toNat ∧ q3.toNat ≤ hi.toNat ∧
-                        o3.toNat = lo.toNat + (mid.toNat - lo.toNat) + (q3.toNat - mid.toNat) ∧
-                        ds3.take lo.toNat = ds.take lo.toNat ∧
-                        List.Perm
-                          (slice32 ds3 lo.toNat (o3.toNat - lo.toNat) ++
-                            slice32 ss q3.toNat (hi.toNat - q3.toNat))
-                          (slice32 ss lo.toNat (hi.toNat - lo.toNat)) ∧
-                        (array (t := i32) src ss ⋆ array (t := i32) dst ds3 ⋆ R) ml3)
-                      (fun (q3, _, ()) _ => hi.toNat - q3.toNat)
-                      (fun J3 hJ3 => hJ3 (q, o2, ()) ml2
-                        ⟨ds2, hdl2, hmidq, hqhi, hp2Eq ▸ ho2Eq, htkLo2, hperm2, hml2⟩)
-                      (fun J3 (q3, o3, ()) ml3 hi3 ih3 => ?_)
-                    rcases hi3 with ⟨ds3, hdl3, hmidq3, hqhi3, ho3Eq, htkLo3, hperm3, hml3⟩
-                    sym =>
-                      fsteps
-                      · tactic => bv_omega
-                      · tactic =>
-                          rename_i hq3Lt mm pk hpkeq hpk hmem
-                          have hq60 : q3.toNat < 2 ^ 60 := by omega
-                          have ho60 : o3.toNat < 2 ^ 60 := by omega
-                          have hq1 : (q3 + 1).toNat = q3.toNat + 1 := by bv_omega
-                          have ho1 : (o3 + 1).toNat = o3.toNat + 1 := by bv_omega
-                          simp only [idx32_bv _ hq60, idx32_bv _ ho60] at hpkeq
-                          refine ⟨pk, by omega, by omega, by omega, by omega, ?_, ?_,
-                            by framecalc⟩
-                          · rw [hpkeq, List.take_set_of_le (by omega)]; exact htkLo3
-                          · rw [ho1, hq1, hpkeq, slice32_set_snoc _ _ _ _ (by omega) (by omega)]
-                            rw [slice32_cons ss q3.toNat hi.toNat (by omega) (by omega)] at hperm3
-                            have hp' : List.Perm
-                                (slice32 ds3 lo.toNat (o3.toNat - lo.toNat) ++ [] ++
-                                  (ss[q3.toNat] :: slice32 ss (q3.toNat + 1)
-                                    (hi.toNat - (q3.toNat + 1))))
-                                (slice32 ss lo.toNat (hi.toNat - lo.toNat)) := by
-                              simpa using hperm3
-                            simpa using perm_step_right hp'
-                      · tactic =>
-                          have hq3Eq : q3.toNat = hi.toNat := by omega
-                          have ho3Hi : o3.toNat = hi.toNat := by omega
-                          rw [hq3Eq, ho3Hi, Nat.sub_self, slice32_zero, List.append_nil] at hperm3
-                          exact hQ ds3 ml3 hdl3 htkLo3 hperm3 hml3
+              exact ac_merge_run_tails Γ src dst lo mid hi p q o ss ds ds' R ml Q X
+                hlomid hmidhi hlop hpmid hmidq hqhi hhiss hhids hfss hfds
+                hdl hoEq htkLo hperm hml hQ
           · ftactic =>
               dsimp only [Blocks.get_here]
-              have hpEq : p.toNat = mid.toNat := by omega
-              refine wp_loop_inv (ts := [i64, i64])
-                (fun (p2, o2, ()) ml2 => p2 = p ∧ o2 = o ∧ ml2 = ml)
-                (fun (p2, _, ()) _ => mid.toNat - p2.toNat)
-                (fun J2 hJ2 => hJ2 (p, o, ()) ml ⟨rfl, rfl, rfl⟩)
-                (fun J2 (p2, o2, ()) ml2 hi2 _ => ?_)
-              rcases hi2 with ⟨rfl, rfl, rfl⟩
-              sym =>
-                fsteps_nogrp
-                ftactic =>
-                  dsimp only [Blocks.get_here]
-                  rw [hpEq, Nat.sub_self, slice32_zero, List.append_nil] at hperm
-                  refine wp_loop_inv (ts := [i64, i64])
-                    (fun (q3, o3, ()) ml3 => ∃ ds3 : List (BitVec 32),
-                      ds3.length = ds.length ∧
-                      mid.toNat ≤ q3.toNat ∧ q3.toNat ≤ hi.toNat ∧
-                      o3.toNat = lo.toNat + (mid.toNat - lo.toNat) + (q3.toNat - mid.toNat) ∧
-                      ds3.take lo.toNat = ds.take lo.toNat ∧
-                      List.Perm
-                        (slice32 ds3 lo.toNat (o3.toNat - lo.toNat) ++
-                          slice32 ss q3.toNat (hi.toNat - q3.toNat))
-                        (slice32 ss lo.toNat (hi.toNat - lo.toNat)) ∧
-                      (array (t := i32) src ss ⋆ array (t := i32) dst ds3 ⋆ R) ml3)
-                    (fun (q3, _, ()) _ => hi.toNat - q3.toNat)
-                    (fun J3 hJ3 => hJ3 (q, o2, ()) ml2
-                      ⟨ds', hdl, hmidq, hqhi, hpEq ▸ hoEq, htkLo, hperm, hml⟩)
-                    (fun J3 (q3, o3, ()) ml3 hi3 ih3 => ?_)
-                  rcases hi3 with ⟨ds3, hdl3, hmidq3, hqhi3, ho3Eq, htkLo3, hperm3, hml3⟩
-                  sym =>
-                    fsteps
-                    · tactic => bv_omega
-                    · tactic =>
-                        rename_i hq3Lt mm pk hpkeq hpk hmem
-                        have hq60 : q3.toNat < 2 ^ 60 := by omega
-                        have ho60 : o3.toNat < 2 ^ 60 := by omega
-                        have hq1 : (q3 + 1).toNat = q3.toNat + 1 := by bv_omega
-                        have ho1 : (o3 + 1).toNat = o3.toNat + 1 := by bv_omega
-                        simp only [idx32_bv _ hq60, idx32_bv _ ho60] at hpkeq
-                        refine ⟨pk, by omega, by omega, by omega, by omega, ?_, ?_,
-                          by framecalc⟩
-                        · rw [hpkeq, List.take_set_of_le (by omega)]; exact htkLo3
-                        · rw [ho1, hq1, hpkeq, slice32_set_snoc _ _ _ _ (by omega) (by omega)]
-                          rw [slice32_cons ss q3.toNat hi.toNat (by omega) (by omega)] at hperm3
-                          have hp' : List.Perm
-                              (slice32 ds3 lo.toNat (o3.toNat - lo.toNat) ++ [] ++
-                                (ss[q3.toNat] :: slice32 ss (q3.toNat + 1)
-                                  (hi.toNat - (q3.toNat + 1))))
-                              (slice32 ss lo.toNat (hi.toNat - lo.toNat)) := by
-                            simpa using hperm3
-                          simpa using perm_step_right hp'
-                    · tactic =>
-                        have hq3Eq : q3.toNat = hi.toNat := by omega
-                        have ho3Hi : o3.toNat = hi.toNat := by omega
-                        rw [hq3Eq, ho3Hi, Nat.sub_self, slice32_zero, List.append_nil] at hperm3
-                        exact hQ ds3 ml3 hdl3 htkLo3 hperm3 hml3
+              exact ac_merge_run_tails Γ src dst lo mid hi p q o ss ds ds' R ml Q X
+                hlomid hmidhi hlop hpmid hmidq hqhi hhiss hhids hfss hfds
+                hdl hoEq htkLo hperm hml hQ
 
 private theorem merge_pass_combine {ss ds ds' : List (BitVec 32)} {lo hi : Nat}
     (hlo : lo ≤ hi)
@@ -649,26 +747,26 @@ public theorem ac_merge_pass_wp (Γ : Env) (hRun : Γ.Has "ac_merge_run" mergeRu
           · fcall hRun
             rename_i ds2 ml2 hdl2 htk2 hrun2
             fsteps
-            · tactic => bv_omega
+            · tactic => wnf_omega
             · tactic =>
                 exact ⟨ds2, hdl2.trans hdl, Nat.le_refl _,
-                  merge_pass_combine (by omega) hperm htk2 hrun2, by framecalc⟩
+                  merge_pass_combine (by wnf_omega) hperm htk2 hrun2, by framecalc⟩
           · fcall hRun
             rename_i ds2 ml2 hdl2 htk2 hrun2
             fsteps
-            · tactic => bv_omega
+            · tactic => wnf_omega
             · tactic =>
                 exact ⟨ds2, hdl2.trans hdl, Nat.le_refl _,
-                  merge_pass_combine (by omega) hperm htk2 hrun2, by framecalc⟩
+                  merge_pass_combine (by wnf_omega) hperm htk2 hrun2, by framecalc⟩
           · fcall hRun
             rename_i ds2 ml2 hdl2 htk2 hrun2
             fsteps
-            · tactic => bv_omega
+            · tactic => wnf_omega
             · tactic =>
-                exact ⟨ds2, hdl2.trans hdl, by bv_omega,
-                  merge_pass_combine (by bv_omega) hperm htk2 hrun2, by framecalc⟩
+                exact ⟨ds2, hdl2.trans hdl, by wnf_omega,
+                  merge_pass_combine (by wnf_omega) hperm htk2 hrun2, by framecalc⟩
           · tactic =>
-              have hloEq : lo.toNat = n.toNat := by omega
+              have hloEq : lo.toNat = n.toNat := by wnf_omega
               exact hQ ds' ml hdl (hloEq ▸ hperm) hml
 
 /-- `ac_sort_u32` satisfies `sortSpec`. -/
@@ -701,9 +799,9 @@ public theorem ac_sort_u32_wp (Γ : Env)
             · fcall hPass
               rename_i as2 ml2 hal2 hp2
               fsteps
-              · tactic => bv_omega
+              · tactic => wnf_omega
               · tactic =>
-                  exact ⟨as2, ts1, hal2.trans hal, htl1.trans htl, by bv_omega,
+                  exact ⟨as2, ts1, hal2.trans hal, htl1.trans htl, by wnf_omega,
                     hp2.trans (hp1.trans hperm), by framecalc⟩
             · fcall hCopy
               rename_i as2 ml2 hal2 htk2
@@ -714,20 +812,16 @@ public theorem ac_sort_u32_wp (Γ : Env)
                 exact hp1.trans hperm
           · tactic => exact hQ as' ts' ml hal htl hperm hml
 
-private theorem flag_bne_true {flags : BitVec 32} {k : Nat} (hk : k < 2 ^ 32)
+private theorem flag_bne_true {flags : BitVec 32} {k : Nat} (_hk : k < 2 ^ 32)
     (h : ¬ flags &&& OfNat.ofNat k = 0) :
     (flags &&& BitVec.ofNat 32 k != 0#32) = true := by
-  have heq : BitVec.ofNat 32 k = (OfNat.ofNat k : BitVec 32) := by
-    apply BitVec.eq_of_toNat_eq; simp [Nat.mod_eq_of_lt hk]
-  rw [heq]; exact bne_iff_ne.mpr h
+  rw [BitVec.ofNat_eq_ofNat] at h; exact bne_iff_ne.mpr h
 
-private theorem flag_bne_false {flags : BitVec 32} {k : Nat} (hk : k < 2 ^ 32)
+private theorem flag_bne_false {flags : BitVec 32} {k : Nat} (_hk : k < 2 ^ 32)
     (h : flags &&& OfNat.ofNat k = 0) :
     (flags &&& BitVec.ofNat 32 k != 0#32) = false := by
-  have heq : BitVec.ofNat 32 k = (OfNat.ofNat k : BitVec 32) := by
-    apply BitVec.eq_of_toNat_eq; simp [Nat.mod_eq_of_lt hk]
-  rw [heq]
-  change (flags &&& (OfNat.ofNat k : BitVec 32) != (0 : BitVec 32)) = false
+  rw [BitVec.ofNat_eq_ofNat] at h
+  change (flags &&& BitVec.ofNat 32 k != (0 : BitVec 32)) = false
   rw [h]; rfl
 
 /-- `ac_norm_seq` satisfies `normSeqSpec`. -/
@@ -750,32 +844,34 @@ public theorem ac_norm_seq_wp (Γ : Env)
           rename_i n3 as3 ml3 hal3 hn3_ge hn3_le htk3
           fsteps
           tactic =>
-            refine hQ n3 as3 ts2 ml3 (hal3.trans (hal2.trans hal1)) htl2 hn3_ge (by omega)
+            refine hQ n3 as3 ts2 ml3 (hal3.trans (hal2.trans hal1)) htl2 hn3_ge (by wnf_omega)
               ⟨as1.take n1.toNat, as2.take n1.toNat, ?_, ?_, ?_⟩ (by framecalc)
-            · rw [flag_bne_true (by decide) ‹¬ flags &&& 4 = 0›]; simp [htk1]
-            · rw [flag_bne_true (by decide) ‹¬ flags &&& 1 = 0›]; simp [hp2]
-            · rw [flag_bne_true (by decide) ‹¬ flags &&& 2 = 0›]; simp [htk3]
+            · rw [flag_bne_true (by decide) ‹¬ flags &&& 4 = 0›]; simp only [↓reduceIte, htk1]
+            · rw [flag_bne_true (by decide) ‹¬ flags &&& 1 = 0›]; simp only [↓reduceIte, hp2]
+            · rw [flag_bne_true (by decide) ‹¬ flags &&& 2 = 0›]; simp only [↓reduceIte, htk3]
         · tactic =>
             refine hQ n1 as2 ts2 ml2 (hal2.trans hal1) htl2 hn1_ge hn1_le
               ⟨as1.take n1.toNat, as2.take n1.toNat, ?_, ?_, ?_⟩ (by framecalc)
-            · rw [flag_bne_true (by decide) ‹¬ flags &&& 4 = 0›]; simp [htk1]
-            · rw [flag_bne_true (by decide) ‹¬ flags &&& 1 = 0›]; simp [hp2]
-            · rw [flag_bne_false (by decide) hc]; simp
+            · rw [flag_bne_true (by decide) ‹¬ flags &&& 4 = 0›]; simp only [↓reduceIte, htk1]
+            · rw [flag_bne_true (by decide) ‹¬ flags &&& 1 = 0›]; simp only [↓reduceIte, hp2]
+            · rw [flag_bne_false (by decide) hc]; simp only [Bool.false_eq_true, ↓reduceIte]
       · fcall hDedup
         rename_i n3 as3 ml3 hal3 hn3_ge hn3_le htk3
         fsteps
         tactic =>
-          refine hQ n3 as3 ts0 ml3 (hal3.trans hal1) rfl hn3_ge (by omega)
+          refine hQ n3 as3 ts0 ml3 (hal3.trans hal1) rfl hn3_ge (by wnf_omega)
             ⟨as1.take n1.toNat, as1.take n1.toNat, ?_, ?_, ?_⟩ (by framecalc)
-          · rw [flag_bne_true (by decide) ‹¬ flags &&& 4 = 0›]; simp [htk1]
-          · rw [flag_bne_false (by decide) ‹flags &&& 1 = 0›]; simp
-          · rw [flag_bne_true (by decide) ‹¬ flags &&& 2 = 0›]; simp [htk3]
+          · rw [flag_bne_true (by decide) ‹¬ flags &&& 4 = 0›]; simp only [↓reduceIte, htk1]
+          · rw [flag_bne_false (by decide) ‹flags &&& 1 = 0›]; simp only [Bool.false_eq_true,
+              ↓reduceIte]
+          · rw [flag_bne_true (by decide) ‹¬ flags &&& 2 = 0›]; simp only [↓reduceIte, htk3]
       · tactic =>
           refine hQ n1 as1 ts0 ml1 hal1 rfl hn1_ge hn1_le
             ⟨as1.take n1.toNat, as1.take n1.toNat, ?_, ?_, ?_⟩ (by framecalc)
-          · rw [flag_bne_true (by decide) ‹¬ flags &&& 4 = 0›]; simp [htk1]
-          · rw [flag_bne_false (by decide) ‹flags &&& 1 = 0›]; simp
-          · rw [flag_bne_false (by decide) hc]; simp
+          · rw [flag_bne_true (by decide) ‹¬ flags &&& 4 = 0›]; simp only [↓reduceIte, htk1]
+          · rw [flag_bne_false (by decide) ‹flags &&& 1 = 0›]; simp only [Bool.false_eq_true,
+              ↓reduceIte]
+          · rw [flag_bne_false (by decide) hc]; simp only [Bool.false_eq_true, ↓reduceIte]
     · fcall hSort
       rename_i as2 ts2 ml2 hal2 htl2 hp2
       fsteps
@@ -785,29 +881,35 @@ public theorem ac_norm_seq_wp (Γ : Env)
         tactic =>
           refine hQ n3 as3 ts2 ml3 (hal3.trans hal2) htl2 hn3_ge hn3_le
             ⟨as0.take n.toNat, as2.take n.toNat, ?_, ?_, ?_⟩ (by framecalc)
-          · rw [flag_bne_false (by decide) ‹flags &&& 4 = 0›]; simp
-          · rw [flag_bne_true (by decide) ‹¬ flags &&& 1 = 0›]; simp [hp2]
-          · rw [flag_bne_true (by decide) ‹¬ flags &&& 2 = 0›]; simp [htk3]
+          · rw [flag_bne_false (by decide) ‹flags &&& 4 = 0›]; simp only [Bool.false_eq_true,
+              ↓reduceIte]
+          · rw [flag_bne_true (by decide) ‹¬ flags &&& 1 = 0›]; simp only [↓reduceIte, hp2]
+          · rw [flag_bne_true (by decide) ‹¬ flags &&& 2 = 0›]; simp only [↓reduceIte, htk3]
       · tactic =>
           refine hQ n as2 ts2 ml2 hal2 htl2 hn1 (Nat.le_refl _)
             ⟨as0.take n.toNat, as2.take n.toNat, ?_, ?_, ?_⟩ (by framecalc)
-          · rw [flag_bne_false (by decide) ‹flags &&& 4 = 0›]; simp
-          · rw [flag_bne_true (by decide) ‹¬ flags &&& 1 = 0›]; simp [hp2]
-          · rw [flag_bne_false (by decide) hc]; simp
+          · rw [flag_bne_false (by decide) ‹flags &&& 4 = 0›]; simp only [Bool.false_eq_true,
+              ↓reduceIte]
+          · rw [flag_bne_true (by decide) ‹¬ flags &&& 1 = 0›]; simp only [↓reduceIte, hp2]
+          · rw [flag_bne_false (by decide) hc]; simp only [Bool.false_eq_true, ↓reduceIte]
     · fcall hDedup
       rename_i n3 as3 ml3 hal3 hn3_ge hn3_le htk3
       fsteps
       tactic =>
         refine hQ n3 as3 ts0 ml3 hal3 rfl hn3_ge hn3_le
           ⟨as0.take n.toNat, as0.take n.toNat, ?_, ?_, ?_⟩ (by framecalc)
-        · rw [flag_bne_false (by decide) ‹flags &&& 4 = 0›]; simp
-        · rw [flag_bne_false (by decide) ‹flags &&& 1 = 0›]; simp
-        · rw [flag_bne_true (by decide) ‹¬ flags &&& 2 = 0›]; simp [htk3]
+        · rw [flag_bne_false (by decide) ‹flags &&& 4 = 0›]; simp only [Bool.false_eq_true,
+            ↓reduceIte]
+        · rw [flag_bne_false (by decide) ‹flags &&& 1 = 0›]; simp only [Bool.false_eq_true,
+            ↓reduceIte]
+        · rw [flag_bne_true (by decide) ‹¬ flags &&& 2 = 0›]; simp only [↓reduceIte, htk3]
     · tactic =>
         refine hQ n as0 ts0 mem rfl rfl hn1 (Nat.le_refl _)
           ⟨as0.take n.toNat, as0.take n.toNat, ?_, ?_, ?_⟩ hm
-        · rw [flag_bne_false (by decide) ‹flags &&& 4 = 0›]; simp
-        · rw [flag_bne_false (by decide) ‹flags &&& 1 = 0›]; simp
-        · rw [flag_bne_false (by decide) hc]; simp
+        · rw [flag_bne_false (by decide) ‹flags &&& 4 = 0›]; simp only [Bool.false_eq_true,
+            ↓reduceIte]
+        · rw [flag_bne_false (by decide) ‹flags &&& 1 = 0›]; simp only [Bool.false_eq_true,
+            ↓reduceIte]
+        · rw [flag_bne_false (by decide) hc]; simp only [Bool.false_eq_true, ↓reduceIte]
 
 end LeanQbe.T.Examples.GrindCheckers.AC
