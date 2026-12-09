@@ -50,4 +50,7 @@ lean_lib Layer4Bridge
 @[default_target]
 lean_lib Layer4ComposeTest
 
+@[default_target]
+lean_lib QuartzWordCerts
+
 lean_lib LiveWholeChip

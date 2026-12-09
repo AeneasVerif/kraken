@@ -17,8 +17,8 @@ run_lake() {
   fi
 }
 
-echo "== bao1x_netlist: 1. Self-contained CI build (TCB + Sha256 + WrapperAudit + Core + Arisca + Synthetic + Layer4 + Align + WholeAttest) =="
-run_lake build StdCells51 StdCellsSeq CellLibAudit JitCecCore AriscaMulBridge Sha256Attest WrapperAudit SyntheticCec WholeChipAlign WholeAttest Layer4Bridge Layer4ComposeTest
+echo "== bao1x_netlist: 1. Self-contained CI build (TCB + Sha256 + WrapperAudit + QuartzWordCerts + Core + Arisca + Synthetic + Layer4 + Align + WholeAttest) =="
+run_lake build StdCells51 StdCellsSeq CellLibAudit JitCecCore AriscaMulBridge Sha256Attest WrapperAudit QuartzWordCerts SyntheticCec WholeChipAlign WholeAttest Layer4Bridge Layer4ComposeTest
 
 NETLIST_DIR="${BAOCHIP_NETLIST_DIR:-/tmp/bao1x_netlist}"
 if [ -f "${NETLIST_DIR}/vex-redacted-clean.v" ]; then
