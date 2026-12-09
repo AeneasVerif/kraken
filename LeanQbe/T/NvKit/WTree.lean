@@ -47,22 +47,22 @@ theorem M16_eq : M16 = 2 ^ 16 := rfl
 theorem M32_eq : M32 = 2 ^ 32 := rfl
 theorem M64_eq : M64 = 2 ^ 64 := rfl
 
-private theorem add_eq (a b : Nat) : Nat.add a b = a + b := rfl
-private theorem sub_eq (a b : Nat) : Nat.sub a b = a - b := rfl
-private theorem mul_eq (a b : Nat) : Nat.mul a b = a * b := rfl
-private theorem shr_eq (x k : Nat) : Nat.shiftRight x k = x / 2 ^ k := Nat.shiftRight_eq_div_pow x k
-private theorem shl_eq (x k : Nat) : Nat.shiftLeft x k = x * 2 ^ k := Nat.shiftLeft_eq x k
+theorem add_eq (a b : Nat) : Nat.add a b = a + b := rfl
+theorem sub_eq (a b : Nat) : Nat.sub a b = a - b := rfl
+theorem mul_eq (a b : Nat) : Nat.mul a b = a * b := rfl
+theorem shr_eq (x k : Nat) : Nat.shiftRight x k = x / 2 ^ k := Nat.shiftRight_eq_div_pow x k
+theorem shl_eq (x k : Nat) : Nat.shiftLeft x k = x * 2 ^ k := Nat.shiftLeft_eq x k
 private theorem u8_toNat_ofNat (n : Nat) : (UInt8.ofNat n).toNat = n % 256 := by
   change (BitVec.ofNat 8 n).toNat = n % 256; simp [BitVec.toNat_ofNat]
 
-private theorem land_two_pow_sub_one (x n : Nat) : Nat.land x (2 ^ n - 1) = x % 2 ^ n :=
+theorem land_two_pow_sub_one (x n : Nat) : Nat.land x (2 ^ n - 1) = x % 2 ^ n :=
   Nat.and_two_pow_sub_one_eq_mod x n
 
 private theorem land_7 (x : Nat) : Nat.land x 7 = x % 8 := land_two_pow_sub_one x 3
-private theorem land_255 (x : Nat) : Nat.land x 255 = x % 256 := land_two_pow_sub_one x 8
-private theorem land_65535 (x : Nat) : Nat.land x 65535 = x % 65536 := land_two_pow_sub_one x 16
-private theorem land_u32 (x : Nat) : Nat.land x 4294967295 = x % 4294967296 :=
-  land_two_pow_sub_one x 32
+theorem WTree.land_255 (x : Nat) : Nat.land x 255 = x % 256 := land_two_pow_sub_one x 8
+
+private theorem lt_of_ble_eq_false {a b : Nat} (h : Nat.ble a b = false) : b < a :=
+  Nat.lt_of_not_le fun hle => by rw [Nat.ble_eq.mpr hle] at h; cases h
 
 /-- Modular 64-bit subtraction `a - b` in `Nat` (valid for `a, b < M64`).
 Puts constant `M64` on the LHS of `Nat.add` so Lean's kernel never unfolds `Nat.succ` `2^64` times
@@ -74,34 +74,26 @@ def sub64 (a b : Nat) : Nat :=
 
 theorem sub64_eq_bv (a b : BitVec 64) : sub64 a.toNat b.toNat = (a - b).toNat := by
   dsimp only [sub64]
-  have ha := a.isLt
-  have hb := b.isLt
-  rw [BitVec.toNat_sub]
+  have ha : a.toNat < M64 := M64_eq ▸ a.isLt
+  have hb : b.toNat < M64 := M64_eq ▸ b.isLt
+  rw [BitVec.toNat_sub, ← M64_eq]
   cases hle : Nat.ble b.toNat a.toNat
-  · have hlt : a.toNat < b.toNat := by
-      have hiff : (Nat.ble b.toNat a.toNat = true) ↔ b.toNat ≤ a.toNat := by
-        rw [Nat.ble_eq]
-      rw [hle] at hiff
-      have hnot : ¬ (b.toNat ≤ a.toNat) := fun h => by cases hiff.mpr h
-      omega
-    dsimp only [M64]
-    change (18446744073709551616 + a.toNat) - b.toNat = _
-    omega
-  · have hge : b.toNat ≤ a.toNat := Nat.le_of_ble_eq_true hle
-    change a.toNat - b.toNat = _
-    omega
+  · dsimp only
+    have hlt := lt_of_ble_eq_false hle
+    rw [add_eq, sub_eq, show (M64 + a.toNat) - b.toNat = M64 - b.toNat + a.toNat by omega,
+      Nat.mod_eq_of_lt (by omega)]
+  · dsimp only
+    have hge := Nat.le_of_ble_eq_true hle
+    rw [sub_eq, show M64 - b.toNat + a.toNat = M64 + (a.toNat - b.toNat) by omega,
+      Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
 
 theorem sub64_lt (a b : Nat) (ha : a < M64) (hb : b < M64) : sub64 a b < M64 := by
-  dsimp only [sub64, M64] at *
+  dsimp only [sub64]
   cases hle : Nat.ble b a
-  · have hiff : (Nat.ble b a = true) ↔ b ≤ a := by rw [Nat.ble_eq]
-    rw [hle] at hiff
-    have hnot : ¬ (b ≤ a) := fun h => by cases hiff.mpr h
-    change (18446744073709551616 + a) - b < _
-    omega
-  · have hge : b ≤ a := Nat.le_of_ble_eq_true hle
-    change a - b < _
-    omega
+  · dsimp only
+    have hlt := lt_of_ble_eq_false hle
+    rw [add_eq, sub_eq]; omega
+  · dsimp only; rw [sub_eq]; exact Nat.lt_of_le_of_lt (Nat.sub_le a b) ha
 
 /-- Scalar memory width code for `Ty`:
 `0` for `.bool`, `1`/`2`/`4`/`8` for `i8`/`i16`/`i32`/`i64`, `none` otherwise.
@@ -361,11 +353,37 @@ theorem WTree.wf_of_wfCheck : ∀ {d t}, WTree.wfCheck d t = true → WTree.Wf d
 private theorem WTree.mkLeaf_wf {v : Nat} (hv : v < M64) : WTree.Wf 0 (WTree.mkLeaf v) := by
   dsimp only [WTree.mkLeaf]; cases Nat.beq v 0; exact .leaf hv; exact .zero 0
 
+private theorem WTree.mkNode_cases (c0 c1 c2 c3 c4 c5 c6 c7 : WTree) :
+    (c0 = .zero ∧ c1 = .zero ∧ c2 = .zero ∧ c3 = .zero ∧
+     c4 = .zero ∧ c5 = .zero ∧ c6 = .zero ∧ c7 = .zero ∧
+     WTree.mkNode c0 c1 c2 c3 c4 c5 c6 c7 = .zero) ∨
+    WTree.mkNode c0 c1 c2 c3 c4 c5 c6 c7 = .node c0 c1 c2 c3 c4 c5 c6 c7 := by
+  cases c0 <;> (try exact Or.inr rfl); cases c1 <;> (try exact Or.inr rfl)
+  cases c2 <;> (try exact Or.inr rfl); cases c3 <;> (try exact Or.inr rfl)
+  cases c4 <;> (try exact Or.inr rfl); cases c5 <;> (try exact Or.inr rfl)
+  cases c6 <;> (try exact Or.inr rfl); cases c7 <;> (try exact Or.inr rfl)
+  exact Or.inl ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+private theorem WTree.pickChild_cases {P : WTree → Prop} (r : Nat)
+    {c0 c1 c2 c3 c4 c5 c6 c7 : WTree}
+    (h0 : P c0) (h1 : P c1) (h2 : P c2) (h3 : P c3)
+    (h4 : P c4) (h5 : P c5) (h6 : P c6) (h7 : P c7) :
+    P (WTree.pickChild r c0 c1 c2 c3 c4 c5 c6 c7) := by
+  dsimp only [WTree.pickChild]
+  cases Nat.ble r 3
+  · cases Nat.ble r 5
+    · cases Nat.beq r 6; exact h7; exact h6
+    · cases Nat.beq r 4; exact h5; exact h4
+  · cases Nat.ble r 1
+    · cases Nat.beq r 2; exact h3; exact h2
+    · cases Nat.beq r 0; exact h1; exact h0
+
 private theorem WTree.mkNode_wf {d c0 c1 c2 c3 c4 c5 c6 c7}
     (h0 : WTree.Wf d c0) (h1 : WTree.Wf d c1) (h2 : WTree.Wf d c2) (h3 : WTree.Wf d c3)
     (h4 : WTree.Wf d c4) (h5 : WTree.Wf d c5) (h6 : WTree.Wf d c6) (h7 : WTree.Wf d c7) :
     WTree.Wf (d + 1) (WTree.mkNode c0 c1 c2 c3 c4 c5 c6 c7) := by
-  dsimp only [WTree.mkNode]; split
+  rcases WTree.mkNode_cases c0 c1 c2 c3 c4 c5 c6 c7 with
+    ⟨_, _, _, _, _, _, _, _, h⟩ | h <;> rw [h]
   · exact .zero (d + 1)
   · exact .node h0 h1 h2 h3 h4 h5 h6 h7
 
@@ -375,10 +393,11 @@ theorem WTree.get_zero (d idx : Nat) : WTree.get d .zero idx = 0 := by
 private theorem WTree.get_mkNode (d idx : Nat) (c0 c1 c2 c3 c4 c5 c6 c7 : WTree) :
     WTree.get (d + 1) (WTree.mkNode c0 c1 c2 c3 c4 c5 c6 c7) idx =
       WTree.get d (WTree.pickChild (WTree.octIdx d idx) c0 c1 c2 c3 c4 c5 c6 c7) idx := by
-  dsimp only [WTree.mkNode]; split
-  · dsimp only [WTree.pickChild]
-    repeat (split <;> first | simp only [WTree.get_zero] | skip)
-  · rfl
+  rcases WTree.mkNode_cases c0 c1 c2 c3 c4 c5 c6 c7 with
+    ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, h⟩ | h
+  · rw [h, WTree.pickChild_cases (P := (· = .zero)) _ rfl rfl rfl rfl rfl rfl rfl rfl,
+      WTree.get_zero, WTree.get_zero]
+  · rw [h]; rfl
 
 private theorem WTree.updNode_wf {d r c0 c1 c2 c3 c4 c5 c6 c7 c'}
     (h0 : WTree.Wf d c0) (h1 : WTree.Wf d c1) (h2 : WTree.Wf d c2) (h3 : WTree.Wf d c3)
@@ -386,47 +405,51 @@ private theorem WTree.updNode_wf {d r c0 c1 c2 c3 c4 c5 c6 c7 c'}
     (hc : WTree.Wf d c') :
     WTree.Wf (d + 1) (WTree.updNode r c0 c1 c2 c3 c4 c5 c6 c7 c') := by
   dsimp only [WTree.updNode]
-  repeat (split <;> try exact WTree.mkNode_wf ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_›)
+  cases Nat.ble r 3
+  · cases Nat.ble r 5
+    · cases Nat.beq r 6 <;> exact WTree.mkNode_wf ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_›
+    · cases Nat.beq r 4 <;> exact WTree.mkNode_wf ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_›
+  · cases Nat.ble r 1
+    · cases Nat.beq r 2 <;> exact WTree.mkNode_wf ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_›
+    · cases Nat.beq r 0 <;> exact WTree.mkNode_wf ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_›
 
 private theorem WTree.pickChild_updNode_self (d r idx : Nat)
     (c0 c1 c2 c3 c4 c5 c6 c7 c' : WTree) (hr : r = WTree.octIdx d idx) :
     WTree.get (d + 1) (WTree.updNode r c0 c1 c2 c3 c4 c5 c6 c7 c') idx =
       WTree.get d c' idx := by
-  subst hr
-  dsimp only [WTree.updNode]
-  cases h3 : Nat.ble (WTree.octIdx d idx) 3 <;>
-    cases h1 : Nat.ble (WTree.octIdx d idx) 1 <;>
-    cases h0 : Nat.beq (WTree.octIdx d idx) 0 <;>
-    cases h2 : Nat.beq (WTree.octIdx d idx) 2 <;>
-    cases h5 : Nat.ble (WTree.octIdx d idx) 5 <;>
-    cases h4 : Nat.beq (WTree.octIdx d idx) 4 <;>
-    cases h6 : Nat.beq (WTree.octIdx d idx) 6 <;>
-    simp only [WTree.get_mkNode, WTree.pickChild, h3, h1, h0, h2, h5, h4, h6]
+  subst hr; dsimp only [WTree.updNode]
+  cases h3 : Nat.ble (WTree.octIdx d idx) 3
+  · cases h5 : Nat.ble (WTree.octIdx d idx) 5
+    · cases h6 : Nat.beq (WTree.octIdx d idx) 6 <;>
+        simp only [WTree.get_mkNode, WTree.pickChild, h3, h5, h6]
+    · cases h4 : Nat.beq (WTree.octIdx d idx) 4 <;>
+        simp only [WTree.get_mkNode, WTree.pickChild, h3, h5, h4]
+  · cases h1 : Nat.ble (WTree.octIdx d idx) 1
+    · cases h2 : Nat.beq (WTree.octIdx d idx) 2 <;>
+        simp only [WTree.get_mkNode, WTree.pickChild, h3, h1, h2]
+    · cases h0 : Nat.beq (WTree.octIdx d idx) 0 <;>
+        simp only [WTree.get_mkNode, WTree.pickChild, h3, h1, h0]
+
+private theorem lt8_cases {r : Nat} (hr : r < 8) :
+    r = 0 ∨ r = 1 ∨ r = 2 ∨ r = 3 ∨ r = 4 ∨ r = 5 ∨ r = 6 ∨ r = 7 := by omega
 
 private theorem WTree.pickChild_updNode_ne (d ri rj idx : Nat)
     (c0 c1 c2 c3 c4 c5 c6 c7 c' : WTree)
     (hri : ri < 8) (hrj : rj < 8) (hne : ri ≠ rj) (heq : rj = WTree.octIdx d idx) :
     WTree.get (d + 1) (WTree.updNode ri c0 c1 c2 c3 c4 c5 c6 c7 c') idx =
       WTree.get d (WTree.pickChild rj c0 c1 c2 c3 c4 c5 c6 c7) idx := by
-  subst heq
-  have hi : ri = 0 ∨ ri = 1 ∨ ri = 2 ∨ ri = 3 ∨ ri = 4 ∨ ri = 5 ∨ ri = 6 ∨ ri = 7 := by omega
-  have hj : WTree.octIdx d idx = 0 ∨ WTree.octIdx d idx = 1 ∨ WTree.octIdx d idx = 2 ∨
-      WTree.octIdx d idx = 3 ∨ WTree.octIdx d idx = 4 ∨ WTree.octIdx d idx = 5 ∨
-      WTree.octIdx d idx = 6 ∨ WTree.octIdx d idx = 7 := by omega
-  rcases hi with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    rcases hj with h | h | h | h | h | h | h | h <;>
-    first
-    | exact absurd h.symm hne
-    | (simp only [WTree.updNode, WTree.get_mkNode, h, WTree.pickChild])
+  rcases lt8_cases hri with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+    (dsimp only [WTree.updNode]; rw [WTree.get_mkNode, ← heq];
+     rcases lt8_cases hrj with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+       first | exact absurd rfl hne | rfl)
 
 theorem WTree.get_lt {d t} (hwf : WTree.Wf d t) (idx : Nat) : WTree.get d t idx < M64 := by
   induction hwf with
   | zero _ => rw [WTree.get_zero]; decide
   | leaf hw => exact hw
   | node _ _ _ _ _ _ _ _ ih0 ih1 ih2 ih3 ih4 ih5 ih6 ih7 =>
-    dsimp only [WTree.get, WTree.pickChild]
-    repeat (split <;> first | exact ih0 | exact ih1 | exact ih2 | exact ih3
-                            | exact ih4 | exact ih5 | exact ih6 | exact ih7 | skip)
+    exact WTree.pickChild_cases (P := fun c => WTree.get _ c idx < M64) _
+      ih0 ih1 ih2 ih3 ih4 ih5 ih6 ih7
 
 theorem WTree.set_wf : ∀ {d t}, WTree.Wf d t → ∀ (idx v : Nat), v < M64 →
     WTree.Wf d (WTree.set d t idx v)
@@ -441,13 +464,11 @@ theorem WTree.set_wf : ∀ {d t}, WTree.Wf d t → ∀ (idx v : Nat), v < M64 �
     cases hwf with
     | node h0 h1 h2 h3 h4 h5 h6 h7 =>
       dsimp only [WTree.set]
-      refine WTree.updNode_wf h0 h1 h2 h3 h4 h5 h6 h7 ?_
-      dsimp only [WTree.pickChild]
-      repeat (split <;> first
-        | exact WTree.set_wf h0 idx v hv | exact WTree.set_wf h1 idx v hv
-        | exact WTree.set_wf h2 idx v hv | exact WTree.set_wf h3 idx v hv
-        | exact WTree.set_wf h4 idx v hv | exact WTree.set_wf h5 idx v hv
-        | exact WTree.set_wf h6 idx v hv | exact WTree.set_wf h7 idx v hv | skip)
+      exact WTree.updNode_wf h0 h1 h2 h3 h4 h5 h6 h7
+        (WTree.pickChild_cases (P := fun c => WTree.Wf d (WTree.set d c idx v)) _
+          (WTree.set_wf h0 idx v hv) (WTree.set_wf h1 idx v hv)
+          (WTree.set_wf h2 idx v hv) (WTree.set_wf h3 idx v hv) (WTree.set_wf h4 idx v hv)
+          (WTree.set_wf h5 idx v hv) (WTree.set_wf h6 idx v hv) (WTree.set_wf h7 idx v hv))
 
 theorem WTree.get_set_self : ∀ {d t}, WTree.Wf d t → ∀ (idx v : Nat),
     WTree.get d (WTree.set d t idx v) idx = v
@@ -467,12 +488,10 @@ theorem WTree.get_set_self : ∀ {d t}, WTree.Wf d t → ∀ (idx v : Nat),
     | node h0 h1 h2 h3 h4 h5 h6 h7 =>
       dsimp only [WTree.set]
       rw [WTree.pickChild_updNode_self d _ idx _ _ _ _ _ _ _ _ _ rfl]
-      dsimp only [WTree.pickChild]
-      repeat (split <;> first
-        | exact WTree.get_set_self h0 idx v | exact WTree.get_set_self h1 idx v
-        | exact WTree.get_set_self h2 idx v | exact WTree.get_set_self h3 idx v
-        | exact WTree.get_set_self h4 idx v | exact WTree.get_set_self h5 idx v
-        | exact WTree.get_set_self h6 idx v | exact WTree.get_set_self h7 idx v | skip)
+      exact WTree.pickChild_cases (P := fun c => WTree.get d (WTree.set d c idx v) idx = v) _
+        (WTree.get_set_self h0 idx v) (WTree.get_set_self h1 idx v)
+        (WTree.get_set_self h2 idx v) (WTree.get_set_self h3 idx v) (WTree.get_set_self h4 idx v)
+        (WTree.get_set_self h5 idx v) (WTree.get_set_self h6 idx v) (WTree.get_set_self h7 idx v)
 
 private theorem mod_pow8_split {d i j : Nat}
     (hne : i % 8 ^ (d + 1) ≠ j % 8 ^ (d + 1))
@@ -498,9 +517,9 @@ theorem WTree.get_set_ne_mod : ∀ {d t}, WTree.Wf d t → ∀ {i j : Nat},
           WTree.get_set_ne_mod (.zero d) (mod_pow8_split hne ho) v,
           WTree.get_zero, WTree.get_zero]
       · rw [WTree.pickChild_updNode_ne d _ _ j _ _ _ _ _ _ _ _ _
-              (WTree.octIdx_lt d i) (WTree.octIdx_lt d j) ho rfl]
-        dsimp only [WTree.pickChild]
-        repeat (split <;> first | simp only [WTree.get_zero] | skip)
+              (WTree.octIdx_lt d i) (WTree.octIdx_lt d j) ho rfl,
+          WTree.pickChild_cases (P := (· = .zero)) _ rfl rfl rfl rfl rfl rfl rfl rfl,
+          WTree.get_zero, WTree.get_zero]
     · rfl
   | d + 1, .node c0 c1 c2 c3 c4 c5 c6 c7, hwf, i, j, hne, v => by
     cases hwf with
@@ -511,12 +530,12 @@ theorem WTree.get_set_ne_mod : ∀ {d t}, WTree.Wf d t → ∀ {i j : Nat},
         have hne' := mod_pow8_split hne ho
         dsimp only [WTree.get]
         rw [← ho]
-        dsimp only [WTree.pickChild]
-        repeat (split <;> first
-          | exact WTree.get_set_ne_mod h0 hne' v | exact WTree.get_set_ne_mod h1 hne' v
-          | exact WTree.get_set_ne_mod h2 hne' v | exact WTree.get_set_ne_mod h3 hne' v
-          | exact WTree.get_set_ne_mod h4 hne' v | exact WTree.get_set_ne_mod h5 hne' v
-          | exact WTree.get_set_ne_mod h6 hne' v | exact WTree.get_set_ne_mod h7 hne' v | skip)
+        exact WTree.pickChild_cases
+          (P := fun c => WTree.get d (WTree.set d c i v) j = WTree.get d c j) _
+          (WTree.get_set_ne_mod h0 hne' v) (WTree.get_set_ne_mod h1 hne' v)
+          (WTree.get_set_ne_mod h2 hne' v) (WTree.get_set_ne_mod h3 hne' v)
+          (WTree.get_set_ne_mod h4 hne' v) (WTree.get_set_ne_mod h5 hne' v)
+          (WTree.get_set_ne_mod h6 hne' v) (WTree.get_set_ne_mod h7 hne' v)
       · rw [WTree.pickChild_updNode_ne d _ _ j _ _ _ _ _ _ _ _ _
               (WTree.octIdx_lt d i) (WTree.octIdx_lt d j) ho rfl]
         rfl
@@ -541,31 +560,108 @@ def setWordSlice (w bp mask v : Nat) : Nat :=
 
 theorem getWordByteNat_eq (w bp : Nat) : getWordByteNat w bp = (w / 2 ^ (8 * bp)) % 256 := by
   dsimp only [getWordByteNat]
-  rw [land_255, shr_eq, shl_eq, Nat.mul_comm bp (2 ^ 3)]
+  rw [WTree.land_255, shr_eq, shl_eq, Nat.mul_comm bp (2 ^ 3)]
 
 theorem getWordByteNat_lt (w bp : Nat) : getWordByteNat w bp < 256 := by
   rw [getWordByteNat_eq]; exact Nat.mod_lt _ (by decide)
 
-private theorem setWordSlice_1_lt {w bp : Nat} (hw : w < M64) (hbp : bp < 8) (v : Nat) :
-    setWordSlice w bp 255 v < M64 := by
-  dsimp only [setWordSlice, M64] at hw ⊢
-  rw [shl_eq bp 3, show 2 ^ 3 = 8 by decide, Nat.mul_comm bp 8, land_255, land_255,
-    shr_eq, shl_eq, shl_eq, add_eq, sub_eq]
-  have : bp = 0 ∨ bp = 1 ∨ bp = 2 ∨ bp = 3 ∨ bp = 4 ∨ bp = 5 ∨ bp = 6 ∨ bp = 7 := by omega
-  rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> omega
+private theorem div_mod_eq_mod_mul_div (z d k : Nat) (hd : 0 < d) :
+    (z / d) % k = ((z % (d * k)) / d) % k := by
+  have hz : z = z % (d * k) + d * (k * (z / (d * k))) := by
+    rw [← Nat.mul_assoc, Nat.mod_add_div]
+  conv => lhs; rw [hz]
+  rw [Nat.add_mul_div_left _ _ hd, Nat.add_mul_mod_self_left]
 
-private theorem setWordSlice_1_byte {w bp bp' : Nat} (hbp : bp < 8) (hbp' : bp' < 8) (v : Nat) :
-    getWordByteNat (setWordSlice w bp 255 v) bp' =
-      if bp' = bp then v % 256 else getWordByteNat w bp' := by
+private theorem div_mod_eq_of_mod_eq {x y d k m : Nat} (hd : 0 < d) (hdvd : d * k ∣ m)
+    (h : x % m = y % m) : (x / d) % k = (y / d) % k := by
+  rw [div_mod_eq_mod_mul_div x d k hd, div_mod_eq_mod_mul_div y d k hd,
+    ← Nat.mod_mod_of_dvd x hdvd, ← Nat.mod_mod_of_dvd y hdvd, h]
+
+private theorem add_mul_lt_mul {r q A M : Nat} (hr : r < A) (hq : q < M) :
+    r + A * q < A * M :=
+  calc r + A * q
+      < A + A * q := Nat.add_lt_add_right hr _
+    _ = A * (q + 1) := by rw [Nat.mul_succ, Nat.add_comm]
+    _ ≤ A * M := Nat.mul_le_mul_left A hq
+
+private theorem word_split_eq (w A B : Nat) :
+    w = w % A + A * ((w / A) % B + B * (w / (A * B))) := by
+  conv => lhs; rw [← Nat.mod_add_div w A, ← Nat.mod_add_div (w / A) B, Nat.div_div_eq_div_mul]
+
+private theorem setWordSlice_eq (w bp k v : Nat) :
+    setWordSlice w bp (2 ^ (8 * k) - 1) v =
+      w % 2 ^ (8 * bp) +
+        2 ^ (8 * bp) * (v % 2 ^ (8 * k) + 2 ^ (8 * k) * (w / (2 ^ (8 * bp) * 2 ^ (8 * k)))) := by
   dsimp only [setWordSlice]
-  rw [getWordByteNat_eq, getWordByteNat_eq, shl_eq bp 3, show 2 ^ 3 = 8 by decide,
-    Nat.mul_comm bp 8, land_255, land_255, shr_eq, shl_eq, shl_eq, add_eq, sub_eq]
-  have h1 : bp = 0 ∨ bp = 1 ∨ bp = 2 ∨ bp = 3 ∨ bp = 4 ∨ bp = 5 ∨ bp = 6 ∨ bp = 7 := by omega
-  have h2 : bp' = 0 ∨ bp' = 1 ∨ bp' = 2 ∨ bp' = 3 ∨ bp' = 4 ∨ bp' = 5 ∨ bp' = 6 ∨ bp' = 7 := by
-    omega
-  rcases h1 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    rcases h2 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    simp <;> omega
+  rw [shl_eq bp 3, show bp * 2 ^ 3 = 8 * bp from Nat.mul_comm bp 8,
+    land_two_pow_sub_one _ (8 * k), land_two_pow_sub_one _ (8 * k),
+    shr_eq, shl_eq, shl_eq, add_eq, sub_eq]
+  let A := 2 ^ (8 * bp)
+  let B := 2 ^ (8 * k)
+  have hw : w = (w % A + A * (B * (w / (A * B)))) + ((w / A) % B) * A := by
+    conv => lhs; rw [word_split_eq w A B]
+    rw [Nat.left_distrib, Nat.add_comm (A * ((w / A) % B)), ← Nat.add_assoc,
+      Nat.mul_comm A ((w / A) % B)]
+  conv => lhs; arg 1; arg 1; rw [hw]
+  rw [Nat.add_sub_cancel, Nat.mul_comm (v % B) A, Nat.add_assoc, ← Nat.left_distrib,
+    Nat.add_comm (B * _) (v % B)]
+
+private theorem setWordSlice_lt {w bp k : Nat} (hw : w < M64) (hk : bp + k ≤ 8) (v : Nat) :
+    setWordSlice w bp (2 ^ (8 * k) - 1) v < M64 := by
+  rw [setWordSlice_eq]
+  have hA : 0 < 2 ^ (8 * bp) := Nat.two_pow_pos _
+  have hB : 0 < 2 ^ (8 * k) := Nat.two_pow_pos _
+  have hM : M64 = 2 ^ (8 * bp) * (2 ^ (8 * k) * 2 ^ (64 - 8 * (bp + k))) := by
+    rw [M64_eq, ← Nat.pow_add, ← Nat.pow_add]
+    exact congrArg (2 ^ ·) (by omega)
+  have hhi : w / (2 ^ (8 * bp) * 2 ^ (8 * k)) < 2 ^ (64 - 8 * (bp + k)) := by
+    rw [Nat.div_lt_iff_lt_mul (Nat.mul_pos hA hB), Nat.mul_comm, Nat.mul_assoc, ← hM]
+    exact hw
+  rw [hM]
+  exact add_mul_lt_mul (Nat.mod_lt w hA) (add_mul_lt_mul (Nat.mod_lt v hB) hhi)
+
+private theorem setWordSlice_byte (w bp k bp' v : Nat) :
+    getWordByteNat (setWordSlice w bp (2 ^ (8 * k) - 1) v) bp' =
+      if bp ≤ bp' ∧ bp' < bp + k then (v / 2 ^ (8 * (bp' - bp))) % 256
+      else getWordByteNat w bp' := by
+  rw [getWordByteNat_eq, getWordByteNat_eq, setWordSlice_eq]
+  have hA : 0 < 2 ^ (8 * bp) := Nat.two_pow_pos _
+  have hB : 0 < 2 ^ (8 * k) := Nat.two_pow_pos _
+  by_cases h1 : bp ≤ bp'
+  · by_cases h2 : bp' < bp + k
+    · rw [ite_eq_left ⟨h1, h2⟩]
+      have hpow : 2 ^ (8 * bp') = 2 ^ (8 * bp) * 2 ^ (8 * (bp' - bp)) := by
+        rw [← Nat.pow_add]; exact congrArg (2 ^ ·) (by omega)
+      rw [hpow, ← Nat.div_div_eq_div_mul, Nat.add_mul_div_left _ _ hA,
+        Nat.div_eq_of_lt (Nat.mod_lt w hA), Nat.zero_add]
+      have hdvd : 2 ^ (8 * (bp' - bp)) * 256 ∣ 2 ^ (8 * k) := by
+        rw [show (256 : Nat) = 2 ^ 8 from rfl, ← Nat.pow_add]
+        exact Nat.pow_dvd_pow 2 (by omega)
+      exact div_mod_eq_of_mod_eq (Nat.two_pow_pos _) hdvd
+        (by rw [Nat.add_mul_mod_self_left, Nat.mod_mod])
+    · rw [ite_eq_right (fun h => h2 h.2)]
+      have hpow : 2 ^ (8 * bp') =
+          (2 ^ (8 * bp) * 2 ^ (8 * k)) * 2 ^ (8 * (bp' - (bp + k))) := by
+        rw [← Nat.pow_add, ← Nat.pow_add]; exact congrArg (2 ^ ·) (by omega)
+      have hdiv : (w % 2 ^ (8 * bp) + 2 ^ (8 * bp) *
+          (v % 2 ^ (8 * k) + 2 ^ (8 * k) * (w / (2 ^ (8 * bp) * 2 ^ (8 * k))))) /
+          (2 ^ (8 * bp) * 2 ^ (8 * k)) = w / (2 ^ (8 * bp) * 2 ^ (8 * k)) := by
+        rw [Nat.left_distrib, ← Nat.add_assoc, ← Nat.mul_assoc,
+          Nat.add_mul_div_left _ _ (Nat.mul_pos hA hB),
+          Nat.div_eq_of_lt (add_mul_lt_mul (Nat.mod_lt w hA) (Nat.mod_lt v hB)), Nat.zero_add]
+      rw [hpow, ← Nat.div_div_eq_div_mul _ (2 ^ (8 * bp) * 2 ^ (8 * k)),
+        ← Nat.div_div_eq_div_mul w (2 ^ (8 * bp) * 2 ^ (8 * k)), hdiv]
+  · rw [ite_eq_right (fun h => h1 h.1)]
+    have hdvd : 2 ^ (8 * bp') * 256 ∣ 2 ^ (8 * bp) := by
+      rw [show (256 : Nat) = 2 ^ 8 from rfl, ← Nat.pow_add]
+      exact Nat.pow_dvd_pow 2 (by omega)
+    exact div_mod_eq_of_mod_eq (Nat.two_pow_pos _) hdvd
+      (by rw [Nat.add_mul_mod_self_left, Nat.mod_mod])
+
+private theorem shr3_lt_pow8 {x d : Nat} (hx : x < 8 ^ (d + 1)) :
+    Nat.shiftRight x 3 < 8 ^ d := by
+  rw [shr_eq, show 2 ^ 3 = 8 from rfl, Nat.div_lt_iff_lt_mul (by decide), ← Nat.pow_succ]
+  exact hx
 
 /-- Read byte `off` from `WTree` as `Nat` in `[0, 256)`. -/
 def WTree.getByteNat (d : Nat) (t : WTree) (off : Nat) : Nat :=
@@ -582,7 +678,7 @@ theorem WTree.getByte_toNat (d : Nat) (t : WTree) (off : Nat) :
 
 theorem WTree.getByte_zero (d off : Nat) : WTree.getByte d .zero off = 0 := by
   dsimp only [WTree.getByte, WTree.getByteNat, getWordByteNat]
-  rw [WTree.get_zero, land_255, shr_eq, Nat.zero_div]; rfl
+  rw [WTree.get_zero, WTree.land_255, shr_eq, Nat.zero_div]; rfl
 
 /-- Write byte `b` (`Nat`, low 8 bits) at byte offset `off`. -/
 def WTree.setByteNat (d : Nat) (t : WTree) (off b : Nat) : WTree :=
@@ -597,30 +693,26 @@ def WTree.setByte (d : Nat) (t : WTree) (off : Nat) (b : UInt8) : WTree :=
 theorem WTree.setByteNat_wf {d t} (hwf : WTree.Wf d t) (off b : Nat) :
     WTree.Wf d (WTree.setByteNat d t off b) := by
   dsimp only [WTree.setByteNat]
-  have hbp : Nat.land off 7 < 8 := by rw [land_7]; exact Nat.mod_lt _ (by decide)
-  exact WTree.set_wf hwf _ _ (setWordSlice_1_lt (WTree.get_lt hwf _) hbp b)
+  have hbp : Nat.land off 7 + 1 ≤ 8 := by rw [land_7]; exact Nat.mod_lt _ (by decide)
+  exact WTree.set_wf hwf _ _ (setWordSlice_lt (k := 1) (WTree.get_lt hwf _) hbp b)
 
 theorem WTree.getByteNat_setByteNat_self {d t} (hwf : WTree.Wf d t) (off b : Nat) :
     WTree.getByteNat d (WTree.setByteNat d t off b) off = b % 256 := by
   dsimp only [WTree.getByteNat, WTree.setByteNat]
-  rw [WTree.get_set_self hwf]
-  have hbp : Nat.land off 7 < 8 := by rw [land_7]; exact Nat.mod_lt _ (by decide)
-  rw [setWordSlice_1_byte hbp hbp b]; simp only [↓reduceIte]
+  rw [WTree.get_set_self hwf, setWordSlice_byte _ _ 1 _ b,
+    ite_eq_left ⟨Nat.le_refl _, Nat.lt_succ_self _⟩, Nat.sub_self, Nat.mul_zero,
+    Nat.pow_zero, Nat.div_one]
 
 theorem WTree.getByteNat_setByteNat_ne {d t} (hwf : WTree.Wf d t) {i j : Nat}
     (hi : i < 8 ^ (d + 1)) (hj : j < 8 ^ (d + 1)) (hne : i ≠ j) (b : Nat) :
     WTree.getByteNat d (WTree.setByteNat d t i b) j = WTree.getByteNat d t j := by
   dsimp only [WTree.getByteNat, WTree.setByteNat]
-  have hp : 8 ^ (d + 1) = 8 ^ d * 8 := Nat.pow_succ 8 d
-  have hsi : Nat.shiftRight i 3 = i / 8 := shr_eq i 3
-  have hsj : Nat.shiftRight j 3 = j / 8 := shr_eq j 3
-  have hbi : Nat.land i 7 = i % 8 := land_7 i
-  have hbj : Nat.land j 7 = j % 8 := land_7 j
   by_cases hw : Nat.shiftRight i 3 = Nat.shiftRight j 3
-  · rw [← hw, WTree.get_set_self hwf, setWordSlice_1_byte (by omega) (by omega) b]
-    have hne' : Nat.land j 7 ≠ Nat.land i 7 := by omega
-    simp only [hne', ↓reduceIte]
-  · rw [WTree.get_set_ne hwf (by omega) (by omega) hw]
+  · rw [← hw, WTree.get_set_self hwf, setWordSlice_byte _ _ 1 _ b]
+    have hnot : ¬ (Nat.land i 7 ≤ Nat.land j 7 ∧ Nat.land j 7 < Nat.land i 7 + 1) := by
+      rw [shr_eq, shr_eq] at hw; rw [land_7, land_7]; omega
+    rw [ite_eq_right hnot]
+  · rw [WTree.get_set_ne hwf (shr3_lt_pow8 hi) (shr3_lt_pow8 hj) hw]
 
 /-- Read `n` consecutive bytes starting at `off` as a `List UInt8`. -/
 def WTree.getBytesAux (d : Nat) (t : WTree) (off : Nat) : Nat → List UInt8
@@ -732,7 +824,7 @@ theorem WTree.storeBytesNat_eq_setBytesAux (d : Nat) (t : WTree) :
     dsimp only [WTree.storeBytesNat, Int.toBytes, WTree.setBytesAux, WTree.setByte]
     rw [add_eq]
     have hlo : (Int.take (v : Int) 8).toNat.toUInt8.toNat = Nat.land v 255 := by
-      rw [land_255]; dsimp only [Int.take]
+      rw [WTree.land_255]; dsimp only [Int.take]
       change (UInt8.ofNat ((v : Int) % (2 : Int) ^ 8).toNat).toNat = v % 256
       rw [u8_toNat_ofNat]
       have hmod : ((v : Int) % (2 : Int) ^ 8) = ((v % 256 : Nat) : Int) := by
@@ -804,37 +896,26 @@ def WTree.storeFast (d : Nat) (t : WTree) (off nb v : Nat) : WTree :=
         | true => WTree.setByteNat d t off v
         | false => WTree.storeBytesNat d t off nb v
 
-private theorem word_decompose_2 (w bp : Nat) (hbp : bp ≤ 6) :
-    (w / 2 ^ (8 * bp)) % 65536 =
-      (w / 2 ^ (8 * bp)) % 256 + ((w / 2 ^ (8 * (bp + 1))) % 256) * 256 := by
-  have : bp = 0 ∨ bp = 1 ∨ bp = 2 ∨ bp = 3 ∨ bp = 4 ∨ bp = 5 ∨ bp = 6 := by omega
-  rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> omega
-
-private theorem word_decompose_4 (w bp : Nat) (hbp : bp ≤ 4) :
-    (w / 2 ^ (8 * bp)) % 4294967296 =
-      (w / 2 ^ (8 * bp)) % 256 +
-      ((w / 2 ^ (8 * (bp + 1))) % 256 +
-        ((w / 2 ^ (8 * (bp + 2))) % 256 +
-          ((w / 2 ^ (8 * (bp + 3))) % 256) * 256) * 256) * 256 := by
-  have : bp = 0 ∨ bp = 1 ∨ bp = 2 ∨ bp = 3 ∨ bp = 4 := by omega
-  rcases this with rfl | rfl | rfl | rfl | rfl <;> omega
-
-private theorem word_decompose_8 (w : Nat) (hw : w < M64) :
-    w =
-      w % 256 + ((w / 256) % 256 + ((w / 65536) % 256 + ((w / 16777216) % 256 +
-        ((w / 4294967296) % 256 + ((w / 1099511627776) % 256 +
-          ((w / 281474976710656) % 256 + ((w / 72057594037927936) % 256) * 256)
-          * 256) * 256) * 256) * 256) * 256) * 256 := by
-  dsimp only [M64] at hw; omega
-
-private theorem getByteNat_same_word {d : Nat} {t : WTree} {off k : Nat} (hk : off % 8 + k < 8) :
-    WTree.getByteNat d t (off + k) =
-      (WTree.get d t (Nat.shiftRight off 3) / 2 ^ (8 * (off % 8 + k))) % 256 := by
-  dsimp only [WTree.getByteNat]; rw [getWordByteNat_eq]
-  have h1 : Nat.shiftRight (off + k) 3 = Nat.shiftRight off 3 := by
-    rw [shr_eq, shr_eq]; omega
-  have h2 : Nat.land (off + k) 7 = off % 8 + k := by rw [land_7]; omega
-  rw [h1, h2]
+private theorem loadBytesNat_same_word (d : Nat) (t : WTree) :
+    ∀ (n off : Nat), off % 8 + n ≤ 8 →
+      WTree.loadBytesNat d t off n =
+        (WTree.get d t (Nat.shiftRight off 3) / 2 ^ (8 * (off % 8))) % 2 ^ (8 * n)
+  | 0, _, _ => (Nat.mod_one _).symm
+  | n + 1, off, hfit => by
+    dsimp only [WTree.loadBytesNat, WTree.getByteNat]
+    rw [getWordByteNat_eq, add_eq, add_eq, shl_eq, land_7, show 2 ^ 8 = 256 from rfl]
+    cases n with
+    | zero =>
+      dsimp only [WTree.loadBytesNat]
+      rw [Nat.zero_mul, Nat.add_zero, Nat.mul_one]
+    | succ m =>
+      have hdiv : Nat.shiftRight (off + 1) 3 = Nat.shiftRight off 3 := by
+        rw [shr_eq, shr_eq]; omega
+      have hmod : (off + 1) % 8 = off % 8 + 1 := by omega
+      rw [loadBytesNat_same_word d t (m + 1) (off + 1) (by omega), hdiv, hmod,
+        show 8 * (off % 8 + 1) = 8 * (off % 8) + 8 by omega, Nat.pow_add,
+        ← Nat.div_div_eq_div_mul, show 8 * (m + 1 + 1) = 8 + 8 * (m + 1) by omega, Nat.pow_add,
+        show (2 : Nat) ^ 8 = 256 from rfl, Nat.mul_comm (((_ / _) / _) % _) 256, ← Nat.mod_mul]
 
 theorem WTree.loadFast_eq_loadBytesNat {d t} (hwf : WTree.Wf d t) (off nb : Nat) :
     WTree.loadFast d t off nb = WTree.loadBytesNat d t off nb := by
@@ -844,117 +925,35 @@ theorem WTree.loadFast_eq_loadBytesNat {d t} (hwf : WTree.Wf d t) (off nb : Nat)
     · dsimp only; cases h2 : Nat.beq nb 2
       · dsimp only; cases h1 : Nat.beq nb 1
         · rfl
-        · have hnb := Nat.eq_of_beq_eq_true h1; subst hnb
+        · rcases Nat.eq_of_beq_eq_true h1 with rfl
           simp only [WTree.loadBytesNat, add_eq, shl_eq, Nat.zero_mul, Nat.add_zero]
-      · have hnb := Nat.eq_of_beq_eq_true h2; subst hnb
+      · rcases Nat.eq_of_beq_eq_true h2 with rfl
         dsimp only; cases hbp : Nat.ble (Nat.land off 7) 6
         · rfl
-        · have hbp_eq : Nat.land off 7 = off % 8 := land_7 off
-          have hle : off % 8 ≤ 6 := hbp_eq ▸ Nat.le_of_ble_eq_true hbp
-          simp only [WTree.loadBytesNat, add_eq, shl_eq, shr_eq, land_65535, hbp_eq,
-            Nat.zero_mul, Nat.add_zero]
-          rw [show (off % 8) * 2 ^ 3 = 8 * (off % 8) by omega, show 2 ^ 8 = 256 by decide]
-          have g0 := getByteNat_same_word (d := d) (t := t) (off := off) (k := 0) (by omega)
-          have g1 := getByteNat_same_word (d := d) (t := t) (off := off) (k := 1) (by omega)
-          simp only [Nat.add_zero, shr_eq] at g0 g1
-          rw [g0, g1]
-          exact word_decompose_2 _ (off % 8) hle
-    · have hnb := Nat.eq_of_beq_eq_true h4; subst hnb
+        · have hle : off % 8 ≤ 6 := land_7 off ▸ Nat.le_of_ble_eq_true hbp
+          rw [loadBytesNat_same_word d t 2 off (Nat.add_le_add_right hle 2),
+            land_two_pow_sub_one _ 16, shr_eq, shl_eq, land_7, Nat.mul_comm (off % 8)]
+    · rcases Nat.eq_of_beq_eq_true h4 with rfl
       dsimp only; cases hbp : Nat.ble (Nat.land off 7) 4
       · rfl
-      · have hbp_eq : Nat.land off 7 = off % 8 := land_7 off
-        have hle : off % 8 ≤ 4 := hbp_eq ▸ Nat.le_of_ble_eq_true hbp
-        simp only [WTree.loadBytesNat, add_eq, shl_eq, shr_eq, land_u32, hbp_eq,
-          Nat.zero_mul, Nat.add_zero, Nat.add_assoc]
-        rw [show (off % 8) * 2 ^ 3 = 8 * (off % 8) by omega, show 2 ^ 8 = 256 by decide]
-        have g0 := getByteNat_same_word (d := d) (t := t) (off := off) (k := 0) (by omega)
-        have g1 := getByteNat_same_word (d := d) (t := t) (off := off) (k := 1) (by omega)
-        have g2 := getByteNat_same_word (d := d) (t := t) (off := off) (k := 2) (by omega)
-        have g3 := getByteNat_same_word (d := d) (t := t) (off := off) (k := 3) (by omega)
-        simp only [Nat.add_zero, shr_eq] at g0 g1 g2 g3
-        rw [g0, g1, g2, g3]
-        exact word_decompose_4 _ (off % 8) hle
-  · have hnb := Nat.eq_of_beq_eq_true h8; subst hnb
+      · have hle : off % 8 ≤ 4 := land_7 off ▸ Nat.le_of_ble_eq_true hbp
+        rw [loadBytesNat_same_word d t 4 off (Nat.add_le_add_right hle 4),
+          land_two_pow_sub_one _ 32, shr_eq, shl_eq, land_7, Nat.mul_comm (off % 8)]
+  · rcases Nat.eq_of_beq_eq_true h8 with rfl
     dsimp only; cases h0 : Nat.beq (Nat.land off 7) 0
     · rfl
     · have hbp0 : off % 8 = 0 := land_7 off ▸ Nat.eq_of_beq_eq_true h0
-      simp only [WTree.loadBytesNat, add_eq, shl_eq, Nat.zero_mul, Nat.add_zero, Nat.add_assoc]
-      rw [show 2 ^ 8 = 256 by decide]
-      have g0 := getByteNat_same_word (d := d) (t := t) (off := off) (k := 0) (by omega)
-      have g1 := getByteNat_same_word (d := d) (t := t) (off := off) (k := 1) (by omega)
-      have g2 := getByteNat_same_word (d := d) (t := t) (off := off) (k := 2) (by omega)
-      have g3 := getByteNat_same_word (d := d) (t := t) (off := off) (k := 3) (by omega)
-      have g4 := getByteNat_same_word (d := d) (t := t) (off := off) (k := 4) (by omega)
-      have g5 := getByteNat_same_word (d := d) (t := t) (off := off) (k := 5) (by omega)
-      have g6 := getByteNat_same_word (d := d) (t := t) (off := off) (k := 6) (by omega)
-      have g7 := getByteNat_same_word (d := d) (t := t) (off := off) (k := 7) (by omega)
-      simp only [Nat.add_zero, hbp0] at g0 g1 g2 g3 g4 g5 g6 g7
-      rw [g0, g1, g2, g3, g4, g5, g6, g7]
-      have h0' : (2 : Nat) ^ (8 * 0) = 1 := rfl
-      have h1' : (2 : Nat) ^ (8 * 1) = 256 := rfl
-      have h2' : (2 : Nat) ^ (8 * 2) = 65536 := rfl
-      have h3' : (2 : Nat) ^ (8 * 3) = 16777216 := rfl
-      have h4' : (2 : Nat) ^ (8 * 4) = 4294967296 := rfl
-      have h5' : (2 : Nat) ^ (8 * 5) = 1099511627776 := rfl
-      have h6' : (2 : Nat) ^ (8 * 6) = 281474976710656 := rfl
-      have h7' : (2 : Nat) ^ (8 * 7) = 72057594037927936 := rfl
-      simp only [Nat.zero_add, h0', h1', h2', h3', h4', h5', h6', h7', Nat.div_one]
-      exact word_decompose_8 _ (WTree.get_lt hwf _)
-
-private theorem setWordSlice_2_lt {w bp : Nat} (hw : w < M64) (hbp : bp ≤ 6) (v : Nat) :
-    setWordSlice w bp 65535 v < M64 := by
-  dsimp only [setWordSlice, M64] at hw ⊢
-  rw [shl_eq bp 3, show 2 ^ 3 = 8 by decide, Nat.mul_comm bp 8, land_65535, land_65535,
-    shr_eq, shl_eq, shl_eq, add_eq, sub_eq]
-  have : bp = 0 ∨ bp = 1 ∨ bp = 2 ∨ bp = 3 ∨ bp = 4 ∨ bp = 5 ∨ bp = 6 := by omega
-  rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> omega
-
-private theorem setWordSlice_4_lt {w bp : Nat} (hw : w < M64) (hbp : bp ≤ 4) (v : Nat) :
-    setWordSlice w bp 4294967295 v < M64 := by
-  dsimp only [setWordSlice, M64] at hw ⊢
-  rw [shl_eq bp 3, show 2 ^ 3 = 8 by decide, Nat.mul_comm bp 8, land_u32, land_u32,
-    shr_eq, shl_eq, shl_eq, add_eq, sub_eq]
-  have : bp = 0 ∨ bp = 1 ∨ bp = 2 ∨ bp = 3 ∨ bp = 4 := by omega
-  rcases this with rfl | rfl | rfl | rfl | rfl <;> omega
-
-private theorem setWordSlice_2_byte {w bp bp' : Nat} (hbp : bp ≤ 6) (hbp' : bp' < 8) (v : Nat) :
-    getWordByteNat (setWordSlice w bp 65535 v) bp' =
-      if bp' = bp then v % 256
-      else if bp' = bp + 1 then (v / 256) % 256
-      else getWordByteNat w bp' := by
-  dsimp only [setWordSlice]
-  rw [getWordByteNat_eq, getWordByteNat_eq, shl_eq bp 3, show 2 ^ 3 = 8 by decide,
-    Nat.mul_comm bp 8, land_65535, land_65535, shr_eq, shl_eq, shl_eq, add_eq, sub_eq]
-  have h1 : bp = 0 ∨ bp = 1 ∨ bp = 2 ∨ bp = 3 ∨ bp = 4 ∨ bp = 5 ∨ bp = 6 := by omega
-  have h2 : bp' = 0 ∨ bp' = 1 ∨ bp' = 2 ∨ bp' = 3 ∨ bp' = 4 ∨ bp' = 5 ∨ bp' = 6 ∨ bp' = 7 := by
-    omega
-  rcases h1 with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    rcases h2 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    simp <;> omega
-
-private theorem setWordSlice_4_byte {w bp bp' : Nat} (hbp : bp ≤ 4) (hbp' : bp' < 8) (v : Nat) :
-    getWordByteNat (setWordSlice w bp 4294967295 v) bp' =
-      if bp' = bp then v % 256
-      else if bp' = bp + 1 then (v / 256) % 256
-      else if bp' = bp + 2 then (v / 65536) % 256
-      else if bp' = bp + 3 then (v / 16777216) % 256
-      else getWordByteNat w bp' := by
-  dsimp only [setWordSlice]
-  rw [getWordByteNat_eq, getWordByteNat_eq, shl_eq bp 3, show 2 ^ 3 = 8 by decide,
-    Nat.mul_comm bp 8, land_u32, land_u32, shr_eq, shl_eq, shl_eq, add_eq, sub_eq]
-  have h1 : bp = 0 ∨ bp = 1 ∨ bp = 2 ∨ bp = 3 ∨ bp = 4 := by omega
-  have h2 : bp' = 0 ∨ bp' = 1 ∨ bp' = 2 ∨ bp' = 3 ∨ bp' = 4 ∨ bp' = 5 ∨ bp' = 6 ∨ bp' = 7 := by
-    omega
-  rcases h1 with rfl | rfl | rfl | rfl | rfl <;>
-    rcases h2 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    simp <;> omega
+      rw [loadBytesNat_same_word d t 8 off (by rw [hbp0]; decide), hbp0,
+        Nat.mul_zero, Nat.pow_zero, Nat.div_one,
+        Nat.mod_eq_of_lt (M64_eq ▸ WTree.get_lt hwf _)]
 
 private theorem mod_M64_byte (v bp' : Nat) (hbp' : bp' < 8) :
     getWordByteNat (Nat.mod v M64) bp' = (v / 2 ^ (8 * bp')) % 256 := by
-  rw [getWordByteNat_eq]; dsimp only [M64]
-  change (v % 18446744073709551616) / 2 ^ (8 * bp') % 256 = _
-  have : bp' = 0 ∨ bp' = 1 ∨ bp' = 2 ∨ bp' = 3 ∨ bp' = 4 ∨ bp' = 5 ∨ bp' = 6 ∨ bp' = 7 := by omega
-  rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> omega
+  rw [getWordByteNat_eq]
+  have hdvd : 2 ^ (8 * bp') * 256 ∣ M64 := by
+    rw [show (256 : Nat) = 2 ^ 8 from rfl, ← Nat.pow_add, M64_eq]
+    exact Nat.pow_dvd_pow 2 (by omega)
+  exact div_mod_eq_of_mod_eq (Nat.two_pow_pos _) hdvd (Nat.mod_mod v M64)
 
 theorem WTree.storeFast_wf {d t} (hwf : WTree.Wf d t) (off nb v : Nat) :
     WTree.Wf d (WTree.storeFast d t off nb v) := by
@@ -970,11 +969,13 @@ theorem WTree.storeFast_wf {d t} (hwf : WTree.Wf d t) (off nb v : Nat) :
       · cases hbp : Nat.ble (Nat.land off 7) 6
         · exact hfb 2
         · exact WTree.set_wf hwf _ _
-            (setWordSlice_2_lt (WTree.get_lt hwf _) (Nat.le_of_ble_eq_true hbp) v)
+            (setWordSlice_lt (k := 2) (WTree.get_lt hwf _)
+              (Nat.add_le_add_right (Nat.le_of_ble_eq_true hbp) 2) v)
     · cases hbp : Nat.ble (Nat.land off 7) 4
       · exact hfb 4
       · exact WTree.set_wf hwf _ _
-          (setWordSlice_4_lt (WTree.get_lt hwf _) (Nat.le_of_ble_eq_true hbp) v)
+          (setWordSlice_lt (k := 4) (WTree.get_lt hwf _)
+            (Nat.add_le_add_right (Nat.le_of_ble_eq_true hbp) 4) v)
   · cases Nat.beq (Nat.land off 7) 0
     · exact hfb 8
     · exact WTree.set_wf hwf _ _ (Nat.mod_lt v (by decide))
@@ -982,7 +983,7 @@ theorem WTree.storeFast_wf {d t} (hwf : WTree.Wf d t) (off nb v : Nat) :
 private theorem toBytes_getElem?_nat (n v k : Nat) (hk : k < n) :
     (Int.toBytes n (v : Int))[k]? = some (UInt8.ofNat ((v / 2 ^ (8 * k)) % 256)) := by
   induction n generalizing v k with
-  | zero => omega
+  | zero => cases hk
   | succ n ih =>
     cases k with
     | zero =>
@@ -993,7 +994,7 @@ private theorem toBytes_getElem?_nat (n v k : Nat) (hk : k < n) :
     | succ k' =>
       dsimp only [Int.toBytes, List.getElem?_cons_succ]
       have hhi : (v : Int) / 256 = ((v / 256 : Nat) : Int) := (Int.natCast_ediv v 256).symm
-      rw [hhi, ih (v / 256) k' (by omega), Nat.div_div_eq_div_mul]
+      rw [hhi, ih (v / 256) k' (Nat.lt_of_succ_lt_succ hk), Nat.div_div_eq_div_mul]
       congr 3; congr 1; rw [Nat.mul_add, Nat.mul_one, Nat.pow_add, Nat.mul_comm]
 
 private theorem toBytes_getElem_nat (n v k : Nat) (hk : k < n) :
@@ -1003,6 +1004,62 @@ private theorem toBytes_getElem_nat (n v k : Nat) (hk : k < n) :
   rw [List.getElem?_eq_getElem (by rw [Int.toBytes_length]; exact hk)] at h
   exact Option.some.inj h
 
+private theorem same_word_add_sub {off idx : Nat}
+    (hw : Nat.shiftRight off 3 = Nat.shiftRight idx 3) (hlo : off % 8 ≤ idx % 8) :
+    off + (idx % 8 - off % 8) = idx := by
+  rw [shr_eq, shr_eq] at hw; omega
+
+private theorem same_word_out {off idx nb : Nat}
+    (hw : Nat.shiftRight off 3 = Nat.shiftRight idx 3)
+    (hout : ¬ (off % 8 ≤ idx % 8 ∧ idx % 8 < off % 8 + nb)) :
+    idx < off ∨ off + nb ≤ idx := by
+  rw [shr_eq, shr_eq] at hw; omega
+
+private theorem diff_word_out {off idx nb : Nat} (hfit : off % 8 + nb ≤ 8)
+    (hw : Nat.shiftRight off 3 ≠ Nat.shiftRight idx 3) :
+    idx < off ∨ off + nb ≤ idx := by
+  rw [shr_eq, shr_eq] at hw; omega
+
+private theorem WTree.getByte_storeFast_aligned {d : Nat} {t : WTree} (hwf : WTree.Wf d t)
+    {off nb idx v w' : Nat} (hpos : 0 < nb)
+    (hbd : off + nb ≤ 8 ^ (d + 1)) (hidx : idx < 8 ^ (d + 1)) (hfit : off % 8 + nb ≤ 8)
+    (hw' : ∀ bp' < 8, getWordByteNat w' bp' =
+      if off % 8 ≤ bp' ∧ bp' < off % 8 + nb then (v / 2 ^ (8 * (bp' - off % 8))) % 256
+      else getWordByteNat (WTree.get d t (Nat.shiftRight off 3)) bp') :
+    WTree.getByte d (WTree.set d t (Nat.shiftRight off 3) w') idx =
+      WTree.getByte d (WTree.setBytesAux d t off (Int.toBytes nb (v : Int))) idx := by
+  have hlen : off + (Int.toBytes nb (v : Int)).length ≤ 8 ^ (d + 1) := by
+    rw [Int.toBytes_length]; exact hbd
+  by_cases hw : Nat.shiftRight off 3 = Nat.shiftRight idx 3
+  · by_cases hin : off % 8 ≤ idx % 8 ∧ idx % 8 < off % 8 + nb
+    · have hk : idx % 8 - off % 8 < nb := Nat.sub_lt_left_of_lt_add hin.1 (Nat.add_comm _ _ ▸ hin.2)
+      have hsub := WTree.getByte_setBytesAux_in hwf hlen
+        (k := idx % 8 - off % 8) (by rw [Int.toBytes_length]; exact hk)
+      rw [same_word_add_sub hw hin.1, toBytes_getElem_nat nb v _ hk] at hsub
+      rw [hsub]; dsimp only [WTree.getByte, WTree.getByteNat]
+      rw [← hw, WTree.get_set_self hwf, land_7 idx, hw' (idx % 8) (Nat.mod_lt _ (by decide)),
+        ite_eq_left hin]
+    · rw [WTree.getByte_setBytesAux_out hwf hlen hidx
+            (by rw [Int.toBytes_length]; exact same_word_out hw hin)]
+      dsimp only [WTree.getByte, WTree.getByteNat]
+      rw [← hw, WTree.get_set_self hwf, land_7 idx, hw' (idx % 8) (Nat.mod_lt _ (by decide)),
+        ite_eq_right hin]
+  · have hoff_lt : off < 8 ^ (d + 1) := Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right hpos) hbd
+    rw [WTree.getByte_setBytesAux_out hwf hlen hidx
+          (by rw [Int.toBytes_length]; exact diff_word_out hfit hw)]
+    dsimp only [WTree.getByte, WTree.getByteNat]
+    rw [WTree.get_set_ne hwf (shr3_lt_pow8 hoff_lt) (shr3_lt_pow8 hidx) hw]
+
+private theorem WTree.getByte_storeFast_slice {d : Nat} {t : WTree} (hwf : WTree.Wf d t)
+    {off k idx v : Nat} (hk : 0 < k) (hbd : off + k ≤ 8 ^ (d + 1)) (hidx : idx < 8 ^ (d + 1))
+    (hfit : Nat.land off 7 + k ≤ 8) :
+    WTree.getByte d (WTree.set d t (Nat.shiftRight off 3)
+        (setWordSlice (WTree.get d t (Nat.shiftRight off 3)) (Nat.land off 7)
+          (2 ^ (8 * k) - 1) v)) idx =
+      WTree.getByte d (WTree.setBytesAux d t off (Int.toBytes k (v : Int))) idx :=
+  WTree.getByte_storeFast_aligned hwf hk hbd hidx (land_7 off ▸ hfit)
+    (fun bp' _ => land_7 off ▸ setWordSlice_byte _ (Nat.land off 7) k bp' v)
+
 theorem WTree.getByte_storeFast {d t} (hwf : WTree.Wf d t) {off nb idx : Nat}
     (hbd : off + nb ≤ 8 ^ (d + 1)) (hidx : idx < 8 ^ (d + 1)) (v : Nat) :
     WTree.getByte d (WTree.storeFast d t off nb v) idx =
@@ -1010,111 +1067,33 @@ theorem WTree.getByte_storeFast {d t} (hwf : WTree.Wf d t) {off nb idx : Nat}
   have hfb : ∀ n, WTree.storeBytesNat d t off n v =
       WTree.setBytesAux d t off (Int.toBytes n (v : Int)) :=
     fun n => WTree.storeBytesNat_eq_setBytesAux d t n off v
-  have hp : 8 ^ (d + 1) = 8 ^ d * 8 := Nat.pow_succ 8 d
-  have hsi : Nat.shiftRight off 3 = off / 8 := shr_eq off 3
-  have hsj : Nat.shiftRight idx 3 = idx / 8 := shr_eq idx 3
-  have hbi : Nat.land off 7 = off % 8 := land_7 off
-  have hbj : Nat.land idx 7 = idx % 8 := land_7 idx
   dsimp only [WTree.storeFast]
   cases h8 : Nat.beq nb 8
   · dsimp only; cases h4 : Nat.beq nb 4
     · dsimp only; cases h2 : Nat.beq nb 2
       · dsimp only; cases h1 : Nat.beq nb 1
         · rw [hfb nb]
-        · have hnb := Nat.eq_of_beq_eq_true h1; subst hnb
-          by_cases heq : idx = off
-          · subst heq
-            have hin := WTree.getByte_setBytesAux_in hwf (off := idx) (k := 0)
-              (bs := Int.toBytes 1 (v : Int)) (by rw [Int.toBytes_length]; omega)
-              (by rw [Int.toBytes_length]; decide)
-            rw [Nat.add_zero, toBytes_getElem_nat 1 v 0 (by decide)] at hin
-            rw [hin]; dsimp only [WTree.getByte]
-            rw [WTree.getByteNat_setByteNat_self hwf idx v, Nat.mul_zero, Nat.pow_zero, Nat.div_one]
-          · rw [WTree.getByte_setBytesAux_out hwf (by rw [Int.toBytes_length]; omega) hidx
-                  (by rw [Int.toBytes_length]; omega)]
-            dsimp only [WTree.getByte]
-            rw [WTree.getByteNat_setByteNat_ne hwf (by omega) hidx (Ne.symm heq) v]
-      · have hnb := Nat.eq_of_beq_eq_true h2; subst hnb
+        · rcases Nat.eq_of_beq_eq_true h1 with rfl
+          exact WTree.getByte_storeFast_slice hwf (by decide) hbd hidx
+            (land_7 off ▸ Nat.mod_lt off (by decide))
+      · rcases Nat.eq_of_beq_eq_true h2 with rfl
         dsimp only; cases hbp : Nat.ble (Nat.land off 7) 6
         · rw [hfb 2]
-        · have hle : off % 8 ≤ 6 := hbi ▸ Nat.le_of_ble_eq_true hbp
-          by_cases hw : Nat.shiftRight off 3 = Nat.shiftRight idx 3
-          · by_cases hin : off ≤ idx ∧ idx < off + 2
-            · have hsub := WTree.getByte_setBytesAux_in hwf (off := off) (k := idx - off)
-                (bs := Int.toBytes 2 (v : Int)) (by rw [Int.toBytes_length]; omega)
-                (by rw [Int.toBytes_length]; omega)
-              rw [show off + (idx - off) = idx by omega,
-                toBytes_getElem_nat 2 v (idx - off) (by omega)] at hsub
-              rw [hsub]; dsimp only [WTree.getByte, WTree.getByteNat]
-              rw [← hw, WTree.get_set_self hwf,
-                setWordSlice_2_byte (Nat.le_of_ble_eq_true hbp) (by omega) v]
-              have hk : idx - off = 0 ∨ idx - off = 1 := by omega
-              rcases hk with h0 | h1
-              · simp only [h0, show Nat.land idx 7 = Nat.land off 7 by omega, ↓reduceIte,
-                  Nat.mul_zero, Nat.pow_zero, Nat.div_one]
-              · rw [h1, show Nat.land idx 7 = Nat.land off 7 + 1 by omega]; simp
-            · rw [WTree.getByte_setBytesAux_out hwf (by rw [Int.toBytes_length]; omega) hidx
-                    (by rw [Int.toBytes_length]; omega)]
-              dsimp only [WTree.getByte, WTree.getByteNat]
-              rw [← hw, WTree.get_set_self hwf,
-                setWordSlice_2_byte (Nat.le_of_ble_eq_true hbp) (by omega) v]
-              simp only [show Nat.land idx 7 ≠ Nat.land off 7 by omega,
-                show Nat.land idx 7 ≠ Nat.land off 7 + 1 by omega, ↓reduceIte]
-          · rw [WTree.getByte_setBytesAux_out hwf (by rw [Int.toBytes_length]; omega) hidx
-                  (by rw [Int.toBytes_length]; omega)]
-            dsimp only [WTree.getByte, WTree.getByteNat]
-            rw [WTree.get_set_ne hwf (by omega) (by omega) hw]
-    · have hnb := Nat.eq_of_beq_eq_true h4; subst hnb
+        · exact WTree.getByte_storeFast_slice hwf (by decide) hbd hidx
+            (Nat.add_le_add_right (Nat.le_of_ble_eq_true hbp) 2)
+    · rcases Nat.eq_of_beq_eq_true h4 with rfl
       dsimp only; cases hbp : Nat.ble (Nat.land off 7) 4
       · rw [hfb 4]
-      · have hle : off % 8 ≤ 4 := hbi ▸ Nat.le_of_ble_eq_true hbp
-        by_cases hw : Nat.shiftRight off 3 = Nat.shiftRight idx 3
-        · by_cases hin : off ≤ idx ∧ idx < off + 4
-          · have hsub := WTree.getByte_setBytesAux_in hwf (off := off) (k := idx - off)
-              (bs := Int.toBytes 4 (v : Int)) (by rw [Int.toBytes_length]; omega)
-              (by rw [Int.toBytes_length]; omega)
-            rw [show off + (idx - off) = idx by omega,
-              toBytes_getElem_nat 4 v (idx - off) (by omega)] at hsub
-            rw [hsub]; dsimp only [WTree.getByte, WTree.getByteNat]
-            rw [← hw, WTree.get_set_self hwf,
-              setWordSlice_4_byte (Nat.le_of_ble_eq_true hbp) (by omega) v]
-            have hk : idx - off = 0 ∨ idx - off = 1 ∨ idx - off = 2 ∨ idx - off = 3 := by omega
-            rcases hk with h0 | h1 | h2 | h3
-            · simp only [h0, show Nat.land idx 7 = Nat.land off 7 by omega, ↓reduceIte,
-                Nat.mul_zero, Nat.pow_zero, Nat.div_one]
-            · rw [h1, show Nat.land idx 7 = Nat.land off 7 + 1 by omega]; simp
-            · rw [h2, show Nat.land idx 7 = Nat.land off 7 + 2 by omega]; simp
-            · rw [h3, show Nat.land idx 7 = Nat.land off 7 + 3 by omega]; simp
-          · rw [WTree.getByte_setBytesAux_out hwf (by rw [Int.toBytes_length]; omega) hidx
-                  (by rw [Int.toBytes_length]; omega)]
-            dsimp only [WTree.getByte, WTree.getByteNat]
-            rw [← hw, WTree.get_set_self hwf,
-              setWordSlice_4_byte (Nat.le_of_ble_eq_true hbp) (by omega) v]
-            simp only [show Nat.land idx 7 ≠ Nat.land off 7 by omega,
-              show Nat.land idx 7 ≠ Nat.land off 7 + 1 by omega,
-              show Nat.land idx 7 ≠ Nat.land off 7 + 2 by omega,
-              show Nat.land idx 7 ≠ Nat.land off 7 + 3 by omega, ↓reduceIte]
-        · rw [WTree.getByte_setBytesAux_out hwf (by rw [Int.toBytes_length]; omega) hidx
-                (by rw [Int.toBytes_length]; omega)]
-          dsimp only [WTree.getByte, WTree.getByteNat]
-          rw [WTree.get_set_ne hwf (by omega) (by omega) hw]
-  · have hnb := Nat.eq_of_beq_eq_true h8; subst hnb
+      · exact WTree.getByte_storeFast_slice hwf (by decide) hbd hidx
+          (Nat.add_le_add_right (Nat.le_of_ble_eq_true hbp) 4)
+  · rcases Nat.eq_of_beq_eq_true h8 with rfl
     dsimp only; cases h0 : Nat.beq (Nat.land off 7) 0
     · rw [hfb 8]
-    · have hbp0 : off % 8 = 0 := hbi ▸ Nat.eq_of_beq_eq_true h0
-      by_cases hw : Nat.shiftRight off 3 = Nat.shiftRight idx 3
-      · have hsub := WTree.getByte_setBytesAux_in hwf (off := off) (k := idx - off)
-          (bs := Int.toBytes 8 (v : Int)) (by rw [Int.toBytes_length]; omega)
-          (by rw [Int.toBytes_length]; omega)
-        rw [show off + (idx - off) = idx by omega,
-          toBytes_getElem_nat 8 v (idx - off) (by omega)] at hsub
-        rw [hsub]; dsimp only [WTree.getByte, WTree.getByteNat]
-        rw [← hw, WTree.get_set_self hwf, mod_M64_byte v _ (by omega),
-          show Nat.land idx 7 = idx - off by omega]
-      · rw [WTree.getByte_setBytesAux_out hwf (by rw [Int.toBytes_length]; omega) hidx
-              (by rw [Int.toBytes_length]; omega)]
-        dsimp only [WTree.getByte, WTree.getByteNat]
-        rw [WTree.get_set_ne hwf (by omega) (by omega) hw]
+    · have hbp0 : off % 8 = 0 := land_7 off ▸ Nat.eq_of_beq_eq_true h0
+      refine WTree.getByte_storeFast_aligned hwf (by decide) hbd hidx (by rw [hbp0]; decide) ?_
+      intro bp' hbp'
+      rw [hbp0, Nat.zero_add, ite_eq_left ⟨Nat.zero_le _, hbp'⟩, Nat.sub_zero]
+      exact mod_M64_byte v bp' hbp'
 
 /-! ## 5. `WSlab` Wrapper, Delta Patching & `Mem 64` Bridge Theorems -/
 
@@ -1210,23 +1189,22 @@ private theorem mapM_id_map_some {α β : Type _} (xs : List α) (f : α → β)
   | nil => rfl
   | cons x xs ih => simp only [List.map_cons, List.mapM_cons, id_eq, ih]; rfl
 
-private theorem bv64_add_sub_comm (a b c : BitVec 64) : a + b - c = (a - c) + b := by
-  apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_sub, BitVec.toNat_add]
-  have := a.isLt; have := b.isLt; have := c.isLt; omega
+theorem bv64_add_sub_comm (a b c : BitVec 64) : a + b - c = (a - c) + b := by
+  rw [BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg, BitVec.add_assoc,
+    BitVec.add_comm b (-c), ← BitVec.add_assoc]
 
-private theorem bv64_sub_add_sub (p a base : BitVec 64) : p - base = (a - base) + (p - a) := by
-  apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_sub, BitVec.toNat_add]
-  have := p.isLt; have := a.isLt; have := base.isLt; omega
+theorem bv64_sub_add_sub (p a base : BitVec 64) : p - base = (a - base) + (p - a) := by
+  rw [← bv64_add_sub_comm, BitVec.add_comm a, BitVec.sub_add_cancel]
 
-private theorem bv64_sub_eq_sub_sub (p a base : BitVec 64) : p - a = (p - base) - (a - base) := by
-  apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_sub]
-  have := p.isLt; have := a.isLt; have := base.isLt; omega
+theorem bv64_sub_eq_sub_sub (p a base : BitVec 64) : p - a = (p - base) - (a - base) := by
+  rw [bv64_sub_add_sub p a base, BitVec.add_comm (a - base), BitVec.add_sub_cancel]
 
-private theorem sub_add_ofNat_toNat {a base : BitVec 64} {i : Nat}
+theorem sub_add_ofNat_toNat {a base : BitVec 64} {i : Nat}
     (h : (a - base).toNat + i < 2 ^ 64) :
     (a + BitVec.ofNat 64 i - base).toNat = (a - base).toNat + i := by
-  rw [bv64_add_sub_comm, BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-    Nat.mod_eq_of_lt (by omega)]
+  have hi : i < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_add_left i _) h
+  rw [bv64_add_sub_comm, BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hi,
+    Nat.mod_eq_of_lt h]
 
 private theorem sub64_eq_bv_of_lt (a : BitVec 64) {base : Nat} (hb : base < M64) :
     sub64 a.toNat base = (a - BitVec.ofNat 64 base).toNat := by
@@ -1252,10 +1230,11 @@ theorem WSlab.loadBytes_eq {s : WSlab} {m : Mem 64} (hrel : s.Rel m)
           some (WTree.getByte s.depth s.tree ((a - BitVec.ofNat 64 s.base).toNat + i))) := by
       apply List.map_congr_left; intro i hi
       have hi' : i < n := List.mem_range.mp hi
+      have hlt_len : (a - BitVec.ofNat 64 s.base).toNat + i < s.len :=
+        Nat.lt_of_lt_of_le (Nat.add_lt_add_left hi' _) hle
       have hsub := sub_add_ofNat_toNat (a := a) (base := BitVec.ofNat 64 s.base) (i := i)
-        (by rw [← M64_eq]; omega)
-      rw [Std.ExtHashMap.get?_eq_getElem?, hget, hsub]
-      simp only [show (a - BitVec.ofNat 64 s.base).toNat + i < s.len by omega, ↓reduceIte]
+        (Nat.lt_of_lt_of_le hlt_len (M64_eq ▸ hlen))
+      rw [Std.ExtHashMap.get?_eq_getElem?, hget, hsub, ite_eq_left hlt_len]
     rw [hmap, mapM_id_map_some, WTree.getBytesAux_eq_map]
 
 private theorem loadBytes_of_fit {s : WSlab} {m : Mem 64} (hrel : s.Rel m)
@@ -1289,21 +1268,29 @@ theorem WSlab.load_sound {s : WSlab} {m : Mem 64} (hrel : s.Rel m)
       · rw [hb] at hl; cases hl
       · rw [hb] at hl; cases hl
         have hlb := loadBytes_of_fit hrel' (Nat.le_of_ble_eq_true hfit)
-        have hble := Nat.le_of_ble_eq_true hb
         have hbn := WTree.getByte_toNat s.depth s.tree (a - BitVec.ofNat 64 s.base).toNat
+        have hle1 := Nat.le_of_ble_eq_true hb
         have h01 : WTree.getByteNat s.depth s.tree (a - BitVec.ofNat 64 s.base).toNat = 0 ∨
-            WTree.getByteNat s.depth s.tree (a - BitVec.ofNat 64 s.base).toNat = 1 := by omega
+            WTree.getByteNat s.depth s.tree (a - BitVec.ofNat 64 s.base).toNat = 1 := by
+          cases h0 : WTree.getByteNat s.depth s.tree (a - BitVec.ofNat 64 s.base).toNat with
+          | zero => exact Or.inl rfl
+          | succ m =>
+            rw [h0] at hle1
+            exact Or.inr (congrArg Nat.succ (Nat.le_zero.mp (Nat.le_of_succ_le_succ hle1)))
+        have hload : ∀ (b : Bool),
+            WTree.getByteNat s.depth s.tree (a - BitVec.ofNat 64 s.base).toNat = b.toNat →
+            LeanQbe.T.loadVal m .bool a = some b ∧
+              ValRep .bool b
+                (WTree.getByteNat s.depth s.tree (a - BitVec.ofNat 64 s.base).toNat) := by
+          intro b hbeq
+          refine ⟨?_, hbeq⟩
+          dsimp only [LeanQbe.T.loadVal, Ty.bytes, Ty.size]
+          rw [mem_loadInt_def, hlb]; dsimp only [Option.map_some, Option.bind_some,
+            WTree.getBytesAux, Int.ofBytes, List.foldr]
+          rw [hbn, hbeq]; cases b <;> rfl
         rcases h01 with h0 | h1
-        · refine ⟨false, ?_, by dsimp only [ValRep]; rw [h0]; rfl⟩
-          dsimp only [LeanQbe.T.loadVal, Ty.bytes, Ty.size]
-          rw [mem_loadInt_def, hlb]; dsimp only [Option.map_some, Option.bind_some,
-            WTree.getBytesAux, Int.ofBytes, List.foldr]
-          rw [hbn, h0]; rfl
-        · refine ⟨true, ?_, by dsimp only [ValRep]; rw [h1]; rfl⟩
-          dsimp only [LeanQbe.T.loadVal, Ty.bytes, Ty.size]
-          rw [mem_loadInt_def, hlb]; dsimp only [Option.map_some, Option.bind_some,
-            WTree.getBytesAux, Int.ofBytes, List.foldr]
-          rw [hbn, h1]; rfl
+        · exact ⟨false, hload false h0⟩
+        · exact ⟨true, hload true h1⟩
   | bits w =>
     have hcases := scalarMemCode_bits_cases hcode
     have hnb_ne0 : Nat.beq nb 0 = false := by
@@ -1350,35 +1337,26 @@ private theorem toBytes_congr_mod : ∀ (k : Nat) (x y : Int),
   | 0, _, _, _ => rfl
   | k + 1, x, y, hxy => by
     dsimp only [Int.toBytes, Int.take]
-    have hpow : (2 : Int) ^ (8 * (k + 1)) = (2 : Int) ^ (8 * k) * 256 := by
-      rw [Nat.mul_add, Nat.mul_one, Int.pow_add]; rfl
+    let M : Int := (2 : Int) ^ (8 * k)
+    have hM : 0 < M := Int.pow_pos (by decide)
+    have hpow : (2 : Int) ^ (8 * (k + 1)) = 256 * M := by
+      rw [Nat.mul_add, Nat.mul_one, Int.pow_add, Int.mul_comm]; rfl
     have hmod256 : x % 256 = y % 256 := by
-      have hdvd : (256 : Int) ∣ (2 : Int) ^ (8 * (k + 1)) := by
-        rw [hpow]; exact Int.dvd_mul_left _ _
+      have hdvd : (256 : Int) ∣ (2 : Int) ^ (8 * (k + 1)) := hpow ▸ Int.dvd_mul_right _ _
       rw [← Int.emod_emod_of_dvd x hdvd, ← Int.emod_emod_of_dvd y hdvd, hxy]
-    have hq : ∀ z : Int,
-        (z % ((2 : Int) ^ (8 * k) * 256)) / 256 = (z / 256) % (2 : Int) ^ (8 * k) := by
-      intro z
-      have hp0 : (0 : Int) < (2 : Int) ^ (8 * k) := Int.pow_pos (by decide)
-      have hz : z = z % ((2 : Int) ^ (8 * k) * 256) +
-          ((2 : Int) ^ (8 * k) * (z / ((2 : Int) ^ (8 * k) * 256))) * 256 := by
-        have h := Int.mul_ediv_add_emod z ((2 : Int) ^ (8 * k) * 256)
-        have hmul : (2 : Int) ^ (8 * k) * 256 * (z / ((2 : Int) ^ (8 * k) * 256)) =
-            ((2 : Int) ^ (8 * k) * (z / ((2 : Int) ^ (8 * k) * 256))) * 256 := by ac_rfl
-        omega
-      have hd : z / 256 = (z % ((2 : Int) ^ (8 * k) * 256)) / 256 +
-          (2 : Int) ^ (8 * k) * (z / ((2 : Int) ^ (8 * k) * 256)) := by
+    have hq : ∀ z : Int, (z % (256 * M)) / 256 = (z / 256) % M := fun z => by
+      have hz : z = z % (256 * M) + 256 * (M * (z / (256 * M))) := by
+        rw [← Int.mul_assoc, Int.emod_add_mul_ediv]
+      have hpos : (0 : Int) < 256 * M := Int.mul_pos (by decide) hM
+      have hnn : 0 ≤ (z % (256 * M)) / 256 :=
+        Int.ediv_nonneg (Int.emod_nonneg z (Int.ne_of_gt hpos)) (by decide : (0 : Int) ≤ 256)
+      have hlt' : (z % (256 * M)) / 256 < M :=
+        (Int.ediv_lt_iff_lt_mul (by decide)).mpr (Int.mul_comm 256 M ▸ Int.emod_lt_of_pos z hpos)
+      have hd : z / 256 = (z % (256 * M)) / 256 + M * (z / (256 * M)) := by
         conv => lhs; rw [hz]
-        exact Int.add_mul_ediv_right _ _ (by decide)
-      have hnn := Int.emod_nonneg z (by omega : (2 : Int) ^ (8 * k) * 256 ≠ 0)
-      have hlt' := Int.emod_lt_of_pos z (by omega : 0 < (2 : Int) ^ (8 * k) * 256)
-      have hq_nn : 0 ≤ (z % ((2 : Int) ^ (8 * k) * 256)) / 256 :=
-        Int.ediv_nonneg hnn (by decide)
-      have hq_lt : (z % ((2 : Int) ^ (8 * k) * 256)) / 256 < (2 : Int) ^ (8 * k) := by
-        rw [Int.ediv_lt_iff_lt_mul (by decide)]; exact hlt'
-      rw [hd, Int.add_mul_emod_self_left, Int.emod_eq_of_lt hq_nn hq_lt]
-    have hdiv : (x / 256) % (2 : Int) ^ (8 * k) = (y / 256) % (2 : Int) ^ (8 * k) := by
-      rw [← hq x, ← hq y, ← hpow, hxy]
+        exact Int.add_mul_ediv_left _ _ (by decide)
+      rw [hd, Int.add_mul_emod_self_left, Int.emod_eq_of_lt hnn hlt']
+    have hdiv : (x / 256) % M = (y / 256) % M := by rw [← hq x, ← hq y, ← hpow, hxy]
     rw [show (2 : Int) ^ 8 = 256 by decide, hmod256, toBytes_congr_mod k (x / 256) (y / 256) hdiv]
 
 private theorem bv_toInt_emod_eq_toNat {w : Nat} (v : BitVec w) :
@@ -1409,7 +1387,7 @@ theorem WSlab.store_sound {s s' : WSlab} {m : Mem 64} (hrel : s.Rel m)
     have htoBytes_eq : Int.toBytes t.bytes ((toBits t v).setWidth (8 * t.bytes)).toInt =
         Int.toBytes t.bytes (vv : Int) := by
       cases t with
-      | bool => dsimp only [ValRep] at hv; subst hv; cases v <;> decide
+      | bool => dsimp only [ValRep] at hv; subst hv; cases v <;> rfl
       | bits w =>
         dsimp only [ValRep] at hv; subst hv
         have hsz : w = 8 * (Ty.bits w).bytes := by
@@ -1424,20 +1402,27 @@ theorem WSlab.store_sound {s s' : WSlab} {m : Mem 64} (hrel : s.Rel m)
       | pair _ _ => cases hcode
     let bs := Int.toBytes t.bytes (vv : Int)
     have hbsLen : bs.length = t.bytes := Int.toBytes_length _ _
+    have hbd_d : (a - BitVec.ofNat 64 s.base).toNat + t.bytes ≤ 8 ^ (s.depth + 1) :=
+      Nat.le_trans hle hlend
     refine ⟨hbase, hlend, hlen, WTree.storeFast_wf hwf _ _ _, fun p => ?_⟩
+    have hbsM : bs.length ≤ 2 ^ 64 :=
+      hbsLen ▸ Nat.le_trans (Nat.le_add_left _ _) (Nat.le_trans hle (M64_eq ▸ hlen))
     dsimp only [LeanQbe.T.storeMem]
     rw [mem_storeInt_def, htoBytes_eq, mem_storeBytes_def, Std.ExtHashMap.union_eq,
-      Std.ExtHashMap.getElem?_union, get?_At bs a p (by rw [hbsLen, ← M64_eq]; omega)]
+      Std.ExtHashMap.getElem?_union, get?_At bs a p hbsM]
     by_cases hpa : (p - a).toNat < bs.length
     · rw [List.getElem?_eq_getElem hpa, Option.some_or]
+      have hsum_lt : (a - BitVec.ofNat 64 s.base).toNat + (p - a).toNat < s.len :=
+        Nat.lt_of_lt_of_le (Nat.add_lt_add_left (hbsLen ▸ hpa) _) hle
       have hps : (p - BitVec.ofNat 64 s.base).toNat =
           (a - BitVec.ofNat 64 s.base).toNat + (p - a).toNat := by
         rw [bv64_sub_add_sub p a (BitVec.ofNat 64 s.base), BitVec.toNat_add,
-          Nat.mod_eq_of_lt (by rw [← M64_eq]; omega)]
-      simp only [show (p - BitVec.ofNat 64 s.base).toNat < s.len by omega, ↓reduceIte]
-      rw [WTree.getByte_storeFast hwf (by omega) (by omega) vv, hps,
-        WTree.getByte_setBytesAux_in hwf (by omega) hpa]
-    · rw [List.getElem?_eq_none (by omega), Option.none_or, hget p]
+          Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le hsum_lt (M64_eq ▸ hlen))]
+      have hp_lt : (p - BitVec.ofNat 64 s.base).toNat < s.len := hps ▸ hsum_lt
+      rw [ite_eq_left hp_lt,
+        WTree.getByte_storeFast hwf hbd_d (Nat.lt_of_lt_of_le hp_lt hlend) vv,
+        hps, WTree.getByte_setBytesAux_in hwf (hbsLen ▸ hbd_d) hpa]
+    · rw [List.getElem?_eq_none (Nat.not_lt.mp hpa), Option.none_or, hget p]
       by_cases hlt : (p - BitVec.ofNat 64 s.base).toNat < s.len
       · simp only [hlt, ↓reduceIte]
         have hout : (p - BitVec.ofNat 64 s.base).toNat < (a - BitVec.ofNat 64 s.base).toNat ∨
@@ -1447,13 +1432,15 @@ theorem WSlab.store_sound {s s' : WSlab} {m : Mem 64} (hrel : s.Rel m)
           · exact Or.inl h1
           · right
             have hle' : a - BitVec.ofNat 64 s.base ≤ p - BitVec.ofNat 64 s.base :=
-              BitVec.le_def.mpr (by omega)
+              BitVec.le_def.mpr (Nat.not_lt.mp h1)
             have hto : (p - a).toNat =
                 (p - BitVec.ofNat 64 s.base).toNat - (a - BitVec.ofNat 64 s.base).toNat := by
               rw [bv64_sub_eq_sub_sub p a (BitVec.ofNat 64 s.base), BitVec.toNat_sub_of_le hle']
-            omega
-        rw [WTree.getByte_storeFast hwf (by omega) (by omega) vv,
-          WTree.getByte_setBytesAux_out hwf (by omega) (by omega) hout]
+            exact Nat.add_le_of_le_sub' (Nat.not_lt.mp h1) (hto ▸ Nat.not_lt.mp hpa)
+        have hp_d : (p - BitVec.ofNat 64 s.base).toNat < 8 ^ (s.depth + 1) :=
+          Nat.lt_of_lt_of_le hlt hlend
+        rw [WTree.getByte_storeFast hwf hbd_d hp_d vv,
+          WTree.getByte_setBytesAux_out hwf (hbsLen ▸ hbd_d) hp_d hout]
       · simp only [hlt, ↓reduceIte]
 
 /-- Convenience helper: a `WSlab.ofBytes` slab relates directly to the padded `Mem 64` footprint
@@ -1472,16 +1459,17 @@ theorem WSlab.ofBytes_rel (base : BitVec 64) (depth len : Nat) (bs : List UInt8)
   generalize (p - base).toNat = idx
   by_cases hlt : idx < len
   · simp only [hlt, ↓reduceIte]
+    have hbd0 : 0 + bs.length ≤ 8 ^ (depth + 1) := Nat.zero_add _ ▸ Nat.le_trans hbs hlend
     by_cases hp : idx < bs.length
     · rw [List.getElem?_append_left hp, List.getElem?_eq_getElem hp]
-      have hB := WTree.getByte_setBytesAux_in (.zero depth) (off := 0) (k := idx) (bs := bs)
-        (by omega) hp
+      have hB := WTree.getByte_setBytesAux_in (.zero depth) hbd0 hp
       rw [Nat.zero_add] at hB; rw [hB]
-    · rw [List.getElem?_append_right (by omega), List.getElem?_replicate]
-      simp only [show idx - bs.length < len - bs.length by omega, ↓reduceIte]
-      rw [WTree.getByte_setBytesAux_out (.zero depth) (by omega) (by omega) (Or.inr (by omega)),
-        WTree.getByte_zero]
-  · simp only [hlt, ↓reduceIte]; exact List.getElem?_eq_none (by omega)
+    · have hge := Nat.not_lt.mp hp
+      rw [List.getElem?_append_right hge, List.getElem?_replicate,
+        ite_eq_left (Nat.sub_lt_sub_right hge hlt),
+        WTree.getByte_setBytesAux_out (.zero depth) hbd0 (Nat.lt_of_lt_of_le hlt hlend)
+          (Or.inr (Nat.zero_add _ ▸ hge)), WTree.getByte_zero]
+  · simp only [hlt, ↓reduceIte]; exact List.getElem?_eq_none (htot.symm ▸ Nat.not_lt.mp hlt)
 
 /-- Convenience helper: extract a typed `loadVal` fact from `WSlab.Rel` and `WSlab.load`. -/
 theorem WSlab.loadVal_of_load {s : WSlab} {m : Mem 64} (hrel : s.Rel m)

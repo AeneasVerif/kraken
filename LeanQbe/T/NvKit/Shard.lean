@@ -36,29 +36,16 @@ namespace LeanQbe.T.NvKit
 open Std.ExtHashMap
 open LeanQbe.T
 
-public section
-
 /-! ## 1. `ValRep` / `TupValRep` Injectivity & List Helpers -/
 
-theorem ValRep.inj {t : Ty} {v1 v2 : Val t} {n : Nat}
-    (h1 : ValRep t v1 n) (h2 : ValRep t v2 n) : v1 = v2 := by
-  cases t with
-  | bool =>
-    dsimp only [ValRep] at h1 h2
-    cases v1 <;> cases v2 <;> simp_all [Bool.toNat]
-  | bits w =>
-    dsimp only [ValRep] at h1 h2
-    exact BitVec.eq_of_toNat_eq (h1.symm.trans h2)
-  | float _ => cases h1
-  | pair _ _ => cases h1
+public theorem ValRep.inj {t : Ty} {v1 v2 : Val t} {n : Nat}
+    (h1 : ValRep t v1 n) (h2 : ValRep t v2 n) : v1 = v2 :=
+  ValRep.unique h1 h2
 
-theorem TupValRep.inj :
+public theorem TupValRep.inj :
     {ts : List Ty} → {xs ys : Tup Val ts} → {ns : List Nat} →
-    TupValRep xs ns → TupValRep ys ns → xs = ys
-  | [], (), (), _, _, _ => rfl
-  | _ :: _, (_, _), (_, _), _ :: _, ⟨h1, hr1⟩, ⟨h2, hr2⟩ =>
-    Prod.ext (ValRep.inj h1 h2) (TupValRep.inj hr1 hr2)
-  | _ :: _, _, _, [], h1, _ => nomatch h1
+    TupValRep xs ns → TupValRep ys ns → xs = ys :=
+  fun h1 h2 => TupValRep.unique h1 h2
 
 private theorem pushTypes_append {α : Type} :
     (ts acc : List α) → pushTypes ts acc = pushTypes ts [] ++ acc
@@ -95,6 +82,108 @@ private theorem compileUBlocks_acc {sigs : List SigEntry} {Δ : List (List Ty)}
       rw [compileUBlocks_acc bs (ub :: acc), compileUBlocks_acc bs [ub]]
       cases compileUBlocks sigs Δ Γ bs [] <;> simp [List.append_assoc]
 
+private theorem compileUBlocks_cons_some {sigs : List SigEntry} {Δ : List (List Ty)}
+    {Γ : List Ty} {rs : List Ty} {ts : List Ty} {rest : List (List Ty)}
+    {b : TFlat rs} {bs : TBlocks rs rest} {ubodies : List UFlat}
+    (hc : compileUBlocks sigs Δ Γ (.cons (ts := ts) b bs) [] = some ubodies) :
+    ∃ ub pre, compileU sigs Δ (pushTypes ts Γ) b = some ub ∧
+      compileUBlocks sigs Δ Γ bs [] = some pre ∧ ubodies = pre ++ [ub] := by
+  change (match compileU sigs Δ (pushTypes ts Γ) b with
+    | some ub => compileUBlocks sigs Δ Γ bs [ub] | none => none) = some ubodies at hc
+  cases hb : compileU sigs Δ (pushTypes ts Γ) b with
+  | none => rw [hb] at hc; cases hc
+  | some ub =>
+    rw [hb] at hc; dsimp only at hc; rw [compileUBlocks_acc bs [ub]] at hc
+    cases hbs : compileUBlocks sigs Δ Γ bs [] with
+    | none => rw [hbs] at hc; cases hc
+    | some pre => rw [hbs] at hc; cases hc; exact ⟨ub, pre, rfl, rfl, rfl⟩
+
+private theorem compileU_let_some {sigs Δ Γ rs ts} {op : Op K ts} {k : TFlat rs} {uf}
+    (h : compileU sigs Δ Γ (.let_ op k) = some uf) :
+    ∃ mk uk, compileOp Γ op = some mk ∧
+      compileU sigs Δ (pushTypes ts Γ) k = some uk ∧ uf = mk uk := by
+  dsimp only [compileU] at h
+  cases hop : compileOp Γ op <;> rw [hop] at h
+  · cases h
+  · cases hk : compileU sigs Δ (pushTypes ts Γ) k <;> rw [hk] at h <;> cases h
+    exact ⟨_, _, rfl, rfl, rfl⟩
+
+private theorem compileU_load_some {sigs Δ Γ rs t a} {k : TFlat rs} {uf}
+    (h : compileU sigs Δ Γ (.load t a k) = some uf) :
+    ∃ nb ua uk, scalarMemCode t = some nb ∧ compileUArg Γ i64 a = some ua ∧
+      compileU sigs Δ (t :: Γ) k = some uk ∧ uf = .load nb ua uk := by
+  dsimp only [compileU] at h
+  cases hc : scalarMemCode t <;> cases ha : compileUArg Γ i64 a <;> rw [hc, ha] at h
+  any_goals cases h
+  cases hk : compileU sigs Δ (t :: Γ) k <;> rw [hk] at h <;> cases h
+  exact ⟨_, _, _, rfl, rfl, rfl, rfl⟩
+
+private theorem compileU_store_some {sigs Δ Γ rs t} {v : Arg K t} {a} {k : TFlat rs} {uf}
+    (h : compileU sigs Δ Γ (.store v a k) = some uf) :
+    ∃ nb uv ua uk, scalarMemCode t = some nb ∧ compileUArg Γ t v = some uv ∧
+      compileUArg Γ i64 a = some ua ∧ compileU sigs Δ Γ k = some uk ∧
+      uf = .store nb uv ua uk := by
+  dsimp only [compileU] at h
+  cases hc : scalarMemCode t <;> cases hv : compileUArg Γ t v <;>
+    cases ha : compileUArg Γ i64 a <;> rw [hc, hv, ha] at h
+  any_goals cases h
+  cases hk : compileU sigs Δ Γ k <;> rw [hk] at h <;> cases h
+  exact ⟨_, _, _, _, rfl, rfl, rfl, rfl, rfl⟩
+
+private theorem compileU_call_some {sigs Δ Γ rs f as bs args} {k : TFlat rs} {uf}
+    (h : compileU sigs Δ Γ (.call f (as := as) bs args k) = some uf) :
+    ∃ fnId uargs uk, sigs[fnId]? = some (f, as, bs) ∧
+      compileUArgs Γ args = some uargs ∧
+      compileU sigs Δ (pushTypes bs Γ) k = some uk ∧ uf = .call fnId uargs uk := by
+  dsimp only [compileU] at h
+  cases hi : findSigIdx (f, as, bs) sigs 0 <;>
+    cases ha : compileUArgs Γ args <;> rw [hi, ha] at h
+  any_goals cases h
+  cases hk : compileU sigs Δ (pushTypes bs Γ) k <;> rw [hk] at h <;> cases h
+  have hsig := (findSigIdx_some hi).2; rw [Nat.sub_zero] at hsig
+  exact ⟨_, _, _, hsig, rfl, rfl, rfl⟩
+
+private theorem compileU_jnz_some {sigs Δ Γ rs c} {t e : TFlat rs} {uf}
+    (h : compileU sigs Δ Γ (.jnz c t e) = some uf) :
+    ∃ uc ut ue, compileUArg Γ .bool c = some uc ∧ compileU sigs Δ Γ t = some ut ∧
+      compileU sigs Δ Γ e = some ue ∧ uf = .jnz uc ut ue := by
+  dsimp only [compileU] at h
+  cases hc : compileUArg Γ .bool c <;> cases ht : compileU sigs Δ Γ t <;>
+    cases he : compileU sigs Δ Γ e <;> rw [hc, ht, he] at h
+  any_goals cases h
+  exact ⟨_, _, _, rfl, rfl, rfl, rfl⟩
+
+private theorem compileU_jump_some {sigs Δ Γ rs ts j} {args : Tup (Arg K) ts} {uf}
+    (h : compileU (rs := rs) sigs Δ Γ (.jump j args) = some uf) :
+    ∃ uargs, listGet? Δ j = some ts ∧ compileUArgs Γ args = some uargs ∧
+      uf = .jump j uargs := by
+  dsimp only [compileU] at h
+  cases hΔ : listGet? Δ j <;> rw [hΔ] at h
+  · cases h
+  · rename_i ts'; dsimp only at h
+    cases hb : Ty.listBeq ts' ts <;> cases ha : compileUArgs Γ args <;> rw [hb, ha] at h
+    any_goals cases h
+    rcases Ty.listBeq_iff_eq.mp hb with rfl
+    exact ⟨_, rfl, rfl, rfl⟩
+
+private theorem compileU_ret_some {sigs Δ Γ rs} {vs : Tup (Arg K) rs} {uf}
+    (h : compileU sigs Δ Γ (.ret vs) = some uf) :
+    ∃ uargs, compileUArgs Γ vs = some uargs ∧ uf = .ret uargs := by
+  dsimp only [compileU] at h
+  cases ha : compileUArgs Γ vs <;> rw [ha] at h <;> cases h
+  exact ⟨_, rfl, rfl⟩
+
+private theorem compileU_group_some {sigs Δ Γ rs sig} {bodies : TBlocks rs sig}
+    {k : TFlat rs} {uf}
+    (h : compileU sigs Δ Γ (.group bodies k) = some uf) :
+    ∃ ubodies uk, compileUBlocks sigs (pushTypes sig Δ) Γ bodies [] = some ubodies ∧
+      compileU sigs (pushTypes sig Δ) Γ k = some uk ∧ uf = .group ubodies uk := by
+  dsimp only [compileU] at h
+  cases hb : compileUBlocks sigs (pushTypes sig Δ) Γ bodies [] <;>
+    cases hk : compileU sigs (pushTypes sig Δ) Γ k <;> rw [hb, hk] at h
+  any_goals cases h
+  exact ⟨_, _, rfl, rfl, rfl⟩
+
 private theorem listGet?_append_left {α : Type} :
     ∀ (xs ys : List α) (i : Nat), i < xs.length → listGet? (xs ++ ys) i = listGet? xs i
   | [], _, _, h => nomatch h
@@ -121,11 +210,11 @@ private theorem listGetUFlat_eq_listGet? :
   | _ :: _, 0 => rfl
   | _ :: xs, i + 1 => listGetUFlat_eq_listGet? xs i
 
-private theorem ble_succ_eq_true_iff (j n : Nat) :
-    Nat.ble (Nat.add j 1) n = true ↔ j < n := by
-  rw [Nat.ble_eq]; change j + 1 ≤ n ↔ j < n; omega
+private theorem le_of_ble_succ_eq_false {j n : Nat} (h : Nat.ble (Nat.add j 1) n = false) :
+    n ≤ j :=
+  Nat.not_lt.mp fun hlt => by rw [Nat.ble_eq.mpr hlt] at h; cases h
 
-private theorem nodup_map_eq_of_mem {α β : Type _} {f : α → β} {xs : List α}
+public theorem nodup_map_eq_of_mem {α β : Type _} {f : α → β} {xs : List α}
     (hnd : (xs.map f).Nodup) {a b : α} (ha : a ∈ xs) (hb : b ∈ xs) (heq : f a = f b) :
     a = b := by
   induction xs with
@@ -147,7 +236,7 @@ private theorem castListTy_refl {V : List Ty → Type} (ts : List Ty) (v : V ts)
 
 /-- Exact memory reconstruction from `WSlab.Rel`: `m` equals the `s.len`-byte region read from
 `s.tree` at `BitVec.ofNat 64 s.base`. -/
-theorem WSlab.mem_eq_of_rel {s : WSlab} {m : Mem 64} (hrel : s.Rel m) :
+public theorem WSlab.mem_eq_of_rel {s : WSlab} {m : Mem 64} (hrel : s.Rel m) :
     m = (WTree.getBytesAux s.depth s.tree 0 s.len).At (BitVec.ofNat 64 s.base) := by
   rcases hrel with ⟨_, _, hlen, _, hget⟩
   let allBs := WTree.getBytesAux s.depth s.tree 0 s.len
@@ -156,22 +245,17 @@ theorem WSlab.mem_eq_of_rel {s : WSlab} {m : Mem 64} (hrel : s.Rel m) :
   intro p
   rw [hget p, get?_At allBs (BitVec.ofNat 64 s.base) p (by rw [hall_len, ← M64_eq]; exact hlen)]
   by_cases hlt : (p - BitVec.ofNat 64 s.base).toNat < s.len
-  · simp only [hlt, ↓reduceIte]
-    rw [List.getElem?_eq_getElem (by rw [hall_len]; exact hlt)]
-    have hidx : allBs[(p - BitVec.ofNat 64 s.base).toNat]'(by rw [hall_len]; exact hlt) =
-        WTree.getByte s.depth s.tree (p - BitVec.ofNat 64 s.base).toNat := by
-      simp only [allBs, WTree.getBytesAux_eq_map, List.getElem_map, List.getElem_range,
-        Nat.zero_add]
-    rw [hidx]
-  · simp only [hlt, ↓reduceIte]
-    exact (List.getElem?_eq_none (by rw [hall_len]; omega)).symm
+  · rw [ite_eq_left hlt, List.getElem?_eq_getElem (hall_len ▸ hlt)]
+    simp only [allBs, WTree.getBytesAux_eq_map, List.getElem_map, List.getElem_range, Nat.zero_add]
+  · rw [ite_eq_right hlt]
+    exact (List.getElem?_eq_none (hall_len.symm ▸ Nat.not_lt.mp hlt)).symm
 
 /-! ## 2. Checkpointed Sharded Execution Relation (`USlabRun`) -/
 
 /-- Strictly-positive inductive relation capturing DAG-composed checkpointed untyped slab
 evaluations of functions in module `M`. Each node may memoize any already-certified `USlabRun`
 sub-calls in `cache`. -/
-inductive USlabRun (M : Module) :
+public inductive USlabRun (M : Module) :
     (f : Sym) → (as bs : List Ty) → List Nat → WSlab → List Nat → WSlab → Prop where
   | of_interpUMemo {tblD sigs utbl} (htbl : UTblCompiles M tblD sigs utbl)
       {cache : List UCallMemo}
@@ -268,27 +352,15 @@ private theorem uEntriesRel_of_compileUBlocks {tblD utbl cache fuel} {rs : List 
       (pushTup (uMkJsFromTBlocks tblD utbl cache fuel Q sigs Δ Γ frame_ls uvs bodies) [])
       (pushTypes sig [])
   | [], .nil, _, hc => by cases hc; exact .nil
-  | ts :: rest, .cons b bs, ubodies, hc => by
-    change (match compileU sigs Δ (pushTypes ts Γ) b with
-      | some ub => compileUBlocks sigs Δ Γ bs [ub] | none => none) = some ubodies at hc
-    cases hb : compileU sigs Δ (pushTypes ts Γ) b with
-    | none => rw [hb] at hc; cases hc
-    | some ub =>
-      rw [hb] at hc; dsimp only at hc; rw [compileUBlocks_acc bs [ub]] at hc
-      cases hbs : compileUBlocks sigs Δ Γ bs [] with
-      | none => rw [hbs] at hc; cases hc
-      | some pre =>
-        rw [hbs] at hc; cases hc
-        dsimp only [uMkJsFromTBlocks]
-        change UEntriesRel tblD utbl cache fuel Q frame_ls uvs (pre ++ [ub])
-          (pushTup (uMkJsFromTBlocks tblD utbl cache fuel Q sigs Δ Γ frame_ls uvs bs) [⟨ts, _⟩])
-          (pushTypes rest [ts])
-        rw [pushTup_append _ [⟨ts, _⟩], pushTypes_append rest [ts]]
-        refine uEntriesRel_append (uEntriesRel_of_compileUBlocks Q sigs Δ Γ frame_ls uvs bs hbs) ?_
-        refine .cons ub _ ?_ .nil
-        intro f hf xs ns m' s s' ures hrep hJ hSrel hrun
-        rw [hb] at hJ
-        exact hJ f hf ns s s' ures hrep hSrel hrun
+  | ts :: rest, .cons b bs, _, hc => by
+    obtain ⟨ub, pre, hb, hbs, rfl⟩ := compileUBlocks_cons_some hc
+    change UEntriesRel tblD utbl cache fuel Q frame_ls uvs (pre ++ [ub])
+      (pushTup (uMkJsFromTBlocks tblD utbl cache fuel Q sigs Δ Γ frame_ls uvs bs) [⟨ts, _⟩])
+      (pushTypes rest [ts])
+    rw [pushTup_append _ [⟨ts, _⟩], pushTypes_append rest [ts]]
+    refine uEntriesRel_append (uEntriesRel_of_compileUBlocks Q sigs Δ Γ frame_ls uvs bs hbs)
+      (.cons ub _ (fun f hf _ ns _ s s' ures hrep hJ hSrel hrun => by
+        rw [hb] at hJ; exact hJ f hf ns s s' ures hrep hSrel hrun) .nil)
 
 private theorem uClosed_of_mkJs {tblD utbl cache fuel} {rs : List Ty}
     (Γe : Env) (Q : Post rs) (X : XPost) (sigs : List SigEntry) (Δ : List (List Ty))
@@ -308,27 +380,18 @@ private theorem uClosed_of_mkJs {tblD utbl cache fuel} {rs : List Ty}
       (uMkJsFromTBlocks tblD utbl cache fuel Q sigs Δ Γ frame_ls uvs bodies)
   | [], .nil, _, _, _ => trivial
   | ts :: _, .cons b bs, _, hc, hIH => by
+    obtain ⟨ub, _, hb, hbs, _⟩ := compileUBlocks_cons_some hc
+    dsimp only [Closed, denoteB]
+    refine ⟨fun xs m' hwp => ?_, uClosed_of_mkJs Γe Q X sigs Δ Γ frame_ls vs uvs ls_d' bs hbs hIH⟩
     change (match compileU sigs Δ (pushTypes ts Γ) b with
-      | some ub => compileUBlocks sigs Δ Γ bs [ub] | none => none) = some _ at hc
-    cases hb : compileU sigs Δ (pushTypes ts Γ) b with
-    | none => rw [hb] at hc; cases hc
-    | some ub =>
-      rw [hb] at hc; dsimp only at hc; rw [compileUBlocks_acc bs [ub]] at hc
-      cases hbs : compileUBlocks sigs Δ Γ bs [] with
-      | none => rw [hbs] at hc; cases hc
-      | some pre =>
-        dsimp only [Closed, denoteB]
-        refine ⟨?_, uClosed_of_mkJs Γe Q X sigs Δ Γ frame_ls vs uvs ls_d' bs hbs hIH⟩
-        intro xs m' hwp
-        change (match compileU sigs Δ (pushTypes ts Γ) b with
-          | some ub => fun xs m' => ∀ f ≤ fuel, ∀ (ns : List Nat) (s s' : WSlab) ures,
-              TupValRep xs ns → s.Rel m' →
-              interpUMemo tblD utbl cache f frame_ls (pushListRev ns uvs) ub s = some (ures, s') →
-              ∃ vres m'', TupValRep vres ures ∧ s'.Rel m'' ∧ Q vres m''
-          | none => fun _ _ => False) xs m'
-        rw [hb]
-        intro f hf ns s s' ures hrep hSrel hrun
-        exact hIH b ub hb xs ns m' hrep hwp f hf s s' ures hSrel hrun
+      | some ub => fun xs m' => ∀ f ≤ fuel, ∀ (ns : List Nat) (s s' : WSlab) ures,
+          TupValRep xs ns → s.Rel m' →
+          interpUMemo tblD utbl cache f frame_ls (pushListRev ns uvs) ub s = some (ures, s') →
+          ∃ vres m'', TupValRep vres ures ∧ s'.Rel m'' ∧ Q vres m''
+      | none => fun _ _ => False) xs m'
+    rw [hb]
+    exact fun f hf ns s s' ures hrep hSrel hrun =>
+      hIH b ub hb xs ns m' hrep hwp f hf s s' ures hSrel hrun
 
 private inductive UFramesRel (tblD : Nat) (utbl : UTbl) (cache : List UCallMemo) (fuel : Nat)
     {rs : List Ty} (Q : Post rs) :
@@ -368,23 +431,16 @@ private theorem uFramesRel_lookup {tblD utbl cache fuel} {rs : List Ty} {Q : Pos
     dsimp only [lookupULabel]
     cases hble : Nat.ble (Nat.add j 1) frame.entries.length
     · dsimp only
-      have hge : frame.entries.length ≤ j := by
-        have hiff := ble_succ_eq_true_iff j frame.entries.length
-        rw [hble] at hiff
-        have hnot : ¬ (j < frame.entries.length) := fun hlt => by cases hiff.mpr hlt
-        omega
-      rw [listGet?_append_right Δseg Δ' j (by omega)] at hΔ
+      have hge := le_of_ble_succ_eq_false hble
+      rw [listGet?_append_right Δseg Δ' j (hl1.trans hl2 ▸ hge), ← hl2, ← hl1] at hΔ
       dsimp only [lookupL] at hj
-      rw [listGet?_append_right seg ls_d' j (by omega)] at hj
-      have hsub1 : j - Δseg.length = j - frame.entries.length := by omega
-      have hsub2 : j - seg.length = j - frame.entries.length := by omega
-      rw [hsub1] at hΔ; rw [hsub2] at hj
+      rw [listGet?_append_right seg ls_d' j (hl1 ▸ hge), ← hl1] at hj
       exact ih hΔ hj
     · dsimp only
-      have hlt : j < frame.entries.length := (ble_succ_eq_true_iff j frame.entries.length).mp hble
-      rw [listGet?_append_left Δseg Δ' j (by omega)] at hΔ
+      have hlt : j < frame.entries.length := Nat.le_of_ble_eq_true hble
+      rw [listGet?_append_left Δseg Δ' j (hl1.trans hl2 ▸ hlt)] at hΔ
       dsimp only [lookupL] at hj
-      rw [listGet?_append_left seg ls_d' j (by omega)] at hj
+      rw [listGet?_append_left seg ls_d' j (hl1 ▸ hlt)] at hj
       have hget := uEntriesRel_listGet? hE j
       rw [listGetUFlat_eq_listGet?]
       cases hg1 : listGet? frame.entries j with
@@ -435,235 +491,151 @@ private theorem interpUMemoStep_wp_sound {Γ : Env} {M : Module} (hM : ModuleOk 
       interpUMemoStep tblD utbl cache (interpUMemo tblD utbl cache fuel) ls_i uvs uf s =
         some (ures, s') →
       ∃ vres m', TupValRep vres ures ∧ s'.Rel m' ∧ Q vres m'
-  | _, .let_ op k, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, uf, s, s', ures, m,
+  | _, .let_ op k, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, _, s, s', ures, m,
       hcomp, hFrel, henv, hSrel, hwp, hrun => by
-    dsimp only [compileU] at hcomp
-    cases hop : compileOp Γt op with
-    | none => rw [hop] at hcomp; cases hcomp
-    | some mk =>
-      rw [hop] at hcomp; dsimp only at hcomp
-      cases hk : compileU sigs Δ _ k with
-      | none => rw [hk] at hcomp; cases hcomp
-      | some uk =>
-        rw [hk] at hcomp; cases hcomp
-        obtain ⟨dargs, r, ns, hdargs, hrep, hrun', hop_iff⟩ := compileOp_step hop henv hrun
-        dsimp only [denote] at hwp; rw [hdargs] at hwp; dsimp only [wp, Op.wp] at hwp
-        have hwp_k := (hop_iff _).mp hwp
-        exact interpUMemoStep_wp_sound hM htbl hcache_sound hih k Q X Δ _ ls_i ls_d
-          (pushTup r vs) (pushListRev ns uvs) uk s s' ures m
-          hk hFrel (EnvRel.pushTup hrep henv) hSrel hwp_k hrun'
-  | _, .load t a k, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, uf, s, s', ures, m,
+    obtain ⟨mk, uk, hop, hk, rfl⟩ := compileU_let_some hcomp
+    obtain ⟨dargs, r, ns, hdargs, hrep, hrun', hop_iff⟩ := compileOp_step hop henv hrun
+    dsimp only [denote] at hwp; rw [hdargs] at hwp; dsimp only [wp, Op.wp] at hwp
+    exact interpUMemoStep_wp_sound hM htbl hcache_sound hih k Q X Δ _ ls_i ls_d
+      (pushTup r vs) (pushListRev ns uvs) uk s s' ures m
+      hk hFrel (EnvRel.pushTup hrep henv) hSrel ((hop_iff _).mp hwp) hrun'
+  | _, .load t a k, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, _, s, s', ures, m,
       hcomp, hFrel, henv, hSrel, hwp, hrun => by
-    dsimp only [compileU] at hcomp
-    cases hcode : scalarMemCode t with
-    | none => rw [hcode] at hcomp; cases hcomp
-    | some nb =>
-      cases ha : compileUArg Γt i64 a with
-      | none => rw [hcode, ha] at hcomp; cases hcomp
-      | some ua =>
-        rw [hcode, ha] at hcomp; dsimp only at hcomp
-        cases hk : compileU sigs Δ (t :: Γt) k with
-        | none => rw [hk] at hcomp; cases hcomp
-        | some uk =>
-          rw [hk] at hcomp; cases hcomp
-          obtain ⟨da, av, hda, hua, hrepa⟩ := compileUArg_eval henv ha
-          dsimp only [interpUMemoStep] at hrun; rw [hua] at hrun; dsimp only at hrun
-          cases hl : s.load nb av with
-          | none => rw [hl] at hrun; cases hrun
-          | some rv =>
-            rw [hl] at hrun; dsimp only at hrun
-            obtain ⟨v, hlv, hvrep⟩ := WSlab.load_sound hSrel hcode hrepa hl
-            dsimp only [denote] at hwp; rw [hda] at hwp; dsimp only [wp] at hwp
-            rcases hwp with ⟨v0, hlv0, hwp_k⟩
-            rw [hlv, Option.some.injEq] at hlv0; subst hlv0
-            exact interpUMemoStep_wp_sound hM htbl hcache_sound hih k Q X Δ (t :: Γt) ls_i ls_d
-              (⟨t, v⟩ :: vs) (rv :: uvs) uk s s' ures m
-              hk hFrel (.cons hvrep henv) hSrel hwp_k hrun
-  | _, .store v a k, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, uf, s, s', ures, m,
+    obtain ⟨nb, ua, uk, hcode, ha, hk, rfl⟩ := compileU_load_some hcomp
+    obtain ⟨da, av, hda, hua, hrepa⟩ := compileUArg_eval henv ha
+    dsimp only [interpUMemoStep] at hrun; rw [hua] at hrun; dsimp only at hrun
+    cases hl : s.load nb av with
+    | none => rw [hl] at hrun; cases hrun
+    | some rv =>
+      rw [hl] at hrun; dsimp only at hrun
+      obtain ⟨v, hlv, hvrep⟩ := WSlab.load_sound hSrel hcode hrepa hl
+      dsimp only [denote] at hwp; rw [hda] at hwp; dsimp only [wp] at hwp
+      rcases hwp with ⟨v0, hlv0, hwp_k⟩
+      rw [hlv, Option.some.injEq] at hlv0; subst hlv0
+      exact interpUMemoStep_wp_sound hM htbl hcache_sound hih k Q X Δ (t :: Γt) ls_i ls_d
+        (⟨t, v⟩ :: vs) (rv :: uvs) uk s s' ures m
+        hk hFrel (.cons hvrep henv) hSrel hwp_k hrun
+  | _, .store v a k, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, _, s, s', ures, m,
       hcomp, hFrel, henv, hSrel, hwp, hrun => by
-    dsimp only [compileU] at hcomp
-    cases hcode : scalarMemCode _ with
-    | none => rw [hcode] at hcomp; cases hcomp
-    | some nb =>
-      cases hv : compileUArg Γt _ v with
-      | none => rw [hcode, hv] at hcomp; cases hcomp
-      | some uv =>
-        cases ha : compileUArg Γt i64 a with
-        | none => rw [hcode, hv, ha] at hcomp; cases hcomp
-        | some ua =>
-          rw [hcode, hv, ha] at hcomp; dsimp only at hcomp
-          cases hk : compileU sigs Δ Γt k with
-          | none => rw [hk] at hcomp; cases hcomp
-          | some uk =>
-            rw [hk] at hcomp; cases hcomp
-            obtain ⟨dv, vv, hdv, huv, hrepv⟩ := compileUArg_eval henv hv
-            obtain ⟨da, av, hda, hua, hrepa⟩ := compileUArg_eval henv ha
-            dsimp only [interpUMemoStep] at hrun; rw [huv, hua] at hrun; dsimp only at hrun
-            cases hst : s.store nb av vv with
-            | none => rw [hst] at hrun; cases hrun
-            | some s1 =>
-              rw [hst] at hrun; dsimp only at hrun
-              obtain ⟨_, hrel1⟩ := WSlab.store_sound hSrel hcode hrepa hrepv hst
-              dsimp only [denote] at hwp; rw [hdv, hda] at hwp; dsimp only [wp] at hwp
-              exact interpUMemoStep_wp_sound hM htbl hcache_sound hih k Q X Δ Γt ls_i ls_d
-                vs uvs uk s1 s' ures (LeanQbe.T.storeMem m _ da.val dv.val)
-                hk hFrel henv hrel1 hwp.2 hrun
-  | _, .call f (as := as) bs args k, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, uf, s, s', ures, m,
+    obtain ⟨nb, uv, ua, uk, hcode, hv, ha, hk, rfl⟩ := compileU_store_some hcomp
+    obtain ⟨dv, vv, hdv, huv, hrepv⟩ := compileUArg_eval henv hv
+    obtain ⟨da, av, hda, hua, hrepa⟩ := compileUArg_eval henv ha
+    dsimp only [interpUMemoStep] at hrun; rw [huv, hua] at hrun; dsimp only at hrun
+    cases hst : s.store nb av vv with
+    | none => rw [hst] at hrun; cases hrun
+    | some s1 =>
+      rw [hst] at hrun; dsimp only at hrun
+      obtain ⟨_, hrel1⟩ := WSlab.store_sound hSrel hcode hrepa hrepv hst
+      dsimp only [denote] at hwp; rw [hdv, hda] at hwp; dsimp only [wp] at hwp
+      exact interpUMemoStep_wp_sound hM htbl hcache_sound hih k Q X Δ Γt ls_i ls_d
+        vs uvs uk s1 s' ures (LeanQbe.T.storeMem m _ da.val dv.val)
+        hk hFrel henv hrel1 hwp.2 hrun
+  | _, .call f (as := as) bs args k, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, _, s, s', ures, m,
       hcomp, hFrel, henv, hSrel, hwp, hrun => by
-    dsimp only [compileU] at hcomp
-    cases hidx : findSigIdx (f, as, bs) sigs 0 with
-    | none => rw [hidx] at hcomp; cases hcomp
-    | some fnId =>
-      cases ha : compileUArgs Γt args with
-      | none => rw [hidx, ha] at hcomp; cases hcomp
-      | some uargs =>
-        rw [hidx, ha] at hcomp; dsimp only at hcomp
-        cases hk : compileU sigs Δ (pushTypes bs Γt) k with
-        | none => rw [hk] at hcomp; cases hcomp
-        | some uk =>
-          rw [hk] at hcomp; cases hcomp
-          have hsig : sigs[fnId]? = some (f, as, bs) := by
-            have h := (findSigIdx_some hidx).2; simpa using h
-          obtain ⟨dargs, vargs, hdargs, huargs, hvargs⟩ := compileUArgs_eval henv ha
-          dsimp only [denote] at hwp; rw [hdargs] at hwp; dsimp only [wp] at hwp
-          rcases hwp with ⟨P, E, hG, hP, _⟩
-          dsimp only [interpUMemoStep] at hrun; rw [huargs] at hrun; dsimp only at hrun
-          cases hmem : lookupUMemo cache fnId vargs s with
-          | some p =>
-            rcases p with ⟨rets, s1⟩
-            rw [hmem] at hrun; dsimp only at hrun
-            obtain ⟨e, he, rfl, rfl, rfl, rfl, rfl⟩ := lookupUMemo_some hmem
-            obtain ⟨vrets, m1, hvr, hm1, hPr⟩ := hcache_sound e he f _ bs hsig
-              (vals dargs) m P E hvargs hSrel hG
-            exact interpUMemoStep_wp_sound hM htbl hcache_sound hih k Q X Δ _ ls_i ls_d
-              (pushTup vrets vs) (pushListRev e.rets uvs) uk
-              e.memOut s' ures m1 hk hFrel (EnvRel.pushTup hvr henv) hm1 (hP vrets m1 hPr) hrun
-          | none =>
-            rw [hmem] at hrun; dsimp only at hrun
-            cases hl : UTbl.get tblD utbl fnId with
-            | none => rw [hl] at hrun; cases hrun
-            | some callee =>
-              rw [hl] at hrun; dsimp only at hrun
-              cases hc : interpUMemo tblD utbl cache fuel [] (pushListRev vargs []) callee s with
-              | none => rw [hc] at hrun; cases hrun
-              | some p =>
-                rcases p with ⟨rets, s1⟩
-                rw [hc] at hrun; dsimp only at hrun
-                obtain ⟨fn, hfn, hfn_sig, hfn_wf, hfn_comp⟩ := htbl fnId callee hl
-                rw [hsig, Option.some.injEq] at hfn_sig
-                rcases fn with ⟨fname, fas, frs, fbody⟩
-                dsimp only [Fn.sig] at hfn_sig
-                have hfeq := Prod.mk.inj hfn_sig
-                have hf2 := Prod.mk.inj hfeq.2
-                rcases hfeq with ⟨rfl, _⟩; rcases hf2 with ⟨rfl, rfl⟩
-                have hwp_fn : Func.wp (Env.ofModule M Γ) fbody (vals dargs) m P E :=
-                  hM.ofModule.wp_mem hfn hG
-                have hwp_ren := Func.renorm_spec hfn_wf hwp_fn
-                obtain ⟨vrets, m1, hvr, hm1, hPr⟩ := hih fuel (Nat.le_refl _) P E []
-                  (pushTypes _ []) [] [] (pushTup (vals dargs) []) (pushListRev vargs [])
-                  (reifyFunc fbody) callee s s1 rets m hfn_comp .nil
-                  (EnvRel.pushTup hvargs .nil) hSrel hwp_ren hc
-                exact interpUMemoStep_wp_sound hM htbl hcache_sound hih k Q X Δ _ ls_i ls_d
-                  (pushTup vrets vs) (pushListRev rets uvs) uk
-                  s1 s' ures m1 hk hFrel (EnvRel.pushTup hvr henv) hm1 (hP vrets m1 hPr) hrun
-  | _, .jnz c t e, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, uf, s, s', ures, m,
+    obtain ⟨fnId, uargs, uk, hsig, ha, hk, rfl⟩ := compileU_call_some hcomp
+    obtain ⟨dargs, vargs, hdargs, huargs, hvargs⟩ := compileUArgs_eval henv ha
+    dsimp only [denote] at hwp; rw [hdargs] at hwp; dsimp only [wp] at hwp
+    rcases hwp with ⟨P, E, hG, hP, _⟩
+    dsimp only [interpUMemoStep] at hrun; rw [huargs] at hrun; dsimp only at hrun
+    cases hmem : lookupUMemo cache fnId vargs s with
+    | some p =>
+      rcases p with ⟨rets, s1⟩
+      rw [hmem] at hrun; dsimp only at hrun
+      obtain ⟨e, he, rfl, rfl, rfl, rfl, rfl⟩ := lookupUMemo_some hmem
+      obtain ⟨vrets, m1, hvr, hm1, hPr⟩ := hcache_sound e he f _ bs hsig
+        (vals dargs) m P E hvargs hSrel hG
+      exact interpUMemoStep_wp_sound hM htbl hcache_sound hih k Q X Δ _ ls_i ls_d
+        (pushTup vrets vs) (pushListRev e.rets uvs) uk
+        e.memOut s' ures m1 hk hFrel (EnvRel.pushTup hvr henv) hm1 (hP vrets m1 hPr) hrun
+    | none =>
+      rw [hmem] at hrun; dsimp only at hrun
+      cases hl : UTbl.get tblD utbl fnId with
+      | none => rw [hl] at hrun; cases hrun
+      | some callee =>
+        rw [hl] at hrun; dsimp only at hrun
+        cases hc : interpUMemo tblD utbl cache fuel [] (pushListRev vargs []) callee s with
+        | none => rw [hc] at hrun; cases hrun
+        | some p =>
+          rcases p with ⟨rets, s1⟩
+          rw [hc] at hrun; dsimp only at hrun
+          obtain ⟨fn, hfn, hfn_sig, hfn_wf, hfn_comp⟩ := htbl fnId callee hl
+          rw [hsig, Option.some.injEq] at hfn_sig
+          rcases fn with ⟨fname, fas, frs, fbody⟩
+          dsimp only [Fn.sig] at hfn_sig
+          have hfeq := Prod.mk.inj hfn_sig
+          have hf2 := Prod.mk.inj hfeq.2
+          rcases hfeq with ⟨rfl, _⟩; rcases hf2 with ⟨rfl, rfl⟩
+          have hwp_ren := Func.renorm_spec hfn_wf (hM.ofModule.wp_mem hfn hG)
+          obtain ⟨vrets, m1, hvr, hm1, hPr⟩ := hih fuel (Nat.le_refl _) P E []
+            (pushTypes _ []) [] [] (pushTup (vals dargs) []) (pushListRev vargs [])
+            (reifyFunc fbody) callee s s1 rets m hfn_comp .nil
+            (EnvRel.pushTup hvargs .nil) hSrel hwp_ren hc
+          exact interpUMemoStep_wp_sound hM htbl hcache_sound hih k Q X Δ _ ls_i ls_d
+            (pushTup vrets vs) (pushListRev rets uvs) uk
+            s1 s' ures m1 hk hFrel (EnvRel.pushTup hvr henv) hm1 (hP vrets m1 hPr) hrun
+  | _, .jnz c t e, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, _, s, s', ures, m,
       hcomp, hFrel, henv, hSrel, hwp, hrun => by
-    dsimp only [compileU] at hcomp
-    cases hc : compileUArg Γt .bool c with
-    | none => rw [hc] at hcomp; cases hcomp
-    | some uc =>
-      cases ht : compileU sigs Δ Γt t with
-      | none => rw [hc, ht] at hcomp; cases hcomp
-      | some ut =>
-        cases he : compileU sigs Δ Γt e with
-        | none => rw [hc, ht, he] at hcomp; cases hcomp
-        | some ue =>
-          rw [hc, ht, he] at hcomp; cases hcomp
-          obtain ⟨dc, cv, hdc, huc, hrc⟩ := compileUArg_eval henv hc
-          dsimp only [ValRep] at hrc; subst hrc
-          dsimp only [denote] at hwp; rw [hdc] at hwp; dsimp only [wp] at hwp
-          dsimp only [interpUMemoStep] at hrun; rw [huc] at hrun; dsimp only at hrun
-          cases hval : dc.val with
-          | true =>
-            rw [hval] at hrun; dsimp only [Bool.toNat] at hrun
-            exact interpUMemoStep_wp_sound hM htbl hcache_sound hih t Q X Δ Γt ls_i ls_d
-              vs uvs ut s s' ures m ht hFrel henv hSrel (hwp.1 hval) hrun
-          | false =>
-            rw [hval] at hrun; dsimp only [Bool.toNat] at hrun
-            exact interpUMemoStep_wp_sound hM htbl hcache_sound hih e Q X Δ Γt ls_i ls_d
-              vs uvs ue s s' ures m he hFrel henv hSrel (hwp.2 hval) hrun
-  | _, .jump j args, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, uf, s, s', ures, m,
+    obtain ⟨uc, ut, ue, hc, ht, he, rfl⟩ := compileU_jnz_some hcomp
+    obtain ⟨dc, cv, hdc, huc, hrc⟩ := compileUArg_eval henv hc
+    dsimp only [ValRep] at hrc; subst hrc
+    dsimp only [denote] at hwp; rw [hdc] at hwp; dsimp only [wp] at hwp
+    dsimp only [interpUMemoStep] at hrun; rw [huc] at hrun; dsimp only at hrun
+    cases hval : dc.val with
+    | true =>
+      rw [hval] at hrun; dsimp only [Bool.toNat] at hrun
+      exact interpUMemoStep_wp_sound hM htbl hcache_sound hih t Q X Δ Γt ls_i ls_d
+        vs uvs ut s s' ures m ht hFrel henv hSrel (hwp.1 hval) hrun
+    | false =>
+      rw [hval] at hrun; dsimp only [Bool.toNat] at hrun
+      exact interpUMemoStep_wp_sound hM htbl hcache_sound hih e Q X Δ Γt ls_i ls_d
+        vs uvs ue s s' ures m he hFrel henv hSrel (hwp.2 hval) hrun
+  | _, .jump j args, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, _, s, s', ures, m,
       hcomp, hFrel, henv, hSrel, hwp, hrun => by
-    dsimp only [compileU] at hcomp
-    cases hΔ : listGet? Δ j with
-    | none => rw [hΔ] at hcomp; cases hcomp
-    | some ts' =>
-      rw [hΔ] at hcomp; dsimp only at hcomp
-      cases hbeq : Ty.listBeq ts' _ with
-      | false => rw [hbeq] at hcomp; cases hcomp
-      | true =>
-        cases ha : compileUArgs Γt args with
-        | none => rw [hbeq, ha] at hcomp; cases hcomp
-        | some uargs =>
-          rw [hbeq, ha] at hcomp; cases hcomp
-          have hts : ts' = _ := Ty.listBeq_iff_eq.mp hbeq
-          subst hts
-          obtain ⟨dargs, vargs, hdargs, huargs, hvargs⟩ := compileUArgs_eval henv ha
-          dsimp only [denote] at hwp
-          cases hj : lookupL ls_d _ j with
-          | none => rw [hj] at hwp; exact hwp.elim
-          | some j' =>
-            rw [hj, hdargs] at hwp; dsimp only [wp] at hwp
-            obtain ⟨ub, uvs_tgt, ls_tgt, hlook, hcont⟩ := uFramesRel_lookup hFrel hΔ hj
-            dsimp only [interpUMemoStep] at hrun
-            rw [huargs, hlook] at hrun; dsimp only at hrun
-            exact hcont fuel (Nat.le_refl _) (vals dargs) vargs m s s' ures hvargs hwp hSrel hrun
-  | _, .ret vs', Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, uf, s, s', ures, m,
-      hcomp, hFrel, henv, hSrel, hwp, hrun => by
-    dsimp only [compileU] at hcomp
-    cases ha : compileUArgs Γt vs' with
-    | none => rw [ha] at hcomp; cases hcomp
-    | some uargs =>
-      rw [ha] at hcomp; cases hcomp
-      obtain ⟨dargs, vargs, hdargs, huargs, hvargs⟩ := compileUArgs_eval henv ha
-      dsimp only [denote] at hwp; rw [hdargs] at hwp; dsimp only [wp] at hwp
-      dsimp only [interpUMemoStep] at hrun; rw [huargs] at hrun; cases hrun
-      exact ⟨vals dargs, m, hvargs, hSrel, hwp⟩
+    obtain ⟨uargs, hΔ, ha, rfl⟩ := compileU_jump_some hcomp
+    obtain ⟨dargs, vargs, hdargs, huargs, hvargs⟩ := compileUArgs_eval henv ha
+    dsimp only [denote] at hwp
+    cases hj : lookupL ls_d _ j with
+    | none => rw [hj] at hwp; exact hwp.elim
+    | some j' =>
+      rw [hj, hdargs] at hwp; dsimp only [wp] at hwp
+      obtain ⟨ub, uvs_tgt, ls_tgt, hlook, hcont⟩ := uFramesRel_lookup hFrel hΔ hj
+      dsimp only [interpUMemoStep] at hrun
+      rw [huargs, hlook] at hrun; dsimp only at hrun
+      exact hcont fuel (Nat.le_refl _) (vals dargs) vargs m s s' ures hvargs hwp hSrel hrun
+  | _, .ret vs', Q, X, _, Γt, _, ls_d, vs, uvs, _, s, s', ures, m,
+      hcomp, _, henv, hSrel, hwp, hrun => by
+    obtain ⟨uargs, ha, rfl⟩ := compileU_ret_some hcomp
+    obtain ⟨dargs, vargs, hdargs, huargs, hvargs⟩ := compileUArgs_eval henv ha
+    dsimp only [denote] at hwp; rw [hdargs] at hwp; dsimp only [wp] at hwp
+    dsimp only [interpUMemoStep] at hrun; rw [huargs] at hrun; cases hrun
+    exact ⟨vals dargs, m, hvargs, hSrel, hwp⟩
   | _, .exit _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, hcomp, _, _, _, _, _ => by cases hcomp
   | _, .hlt, _, _, _, _, _, _, _, _, _, _, _, _, _, hcomp, _, _, _, _, hrun => by
     cases hcomp; cases hrun
-  | _, .group (sig := sig) bodies k, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, uf, s, s', ures, m,
+  | _, .group (sig := sig) bodies k, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, _, s, s', ures, m,
       hcomp, hFrel, henv, hSrel, hwp, hrun => by
-    dsimp only [compileU] at hcomp
-    cases hb : compileUBlocks sigs (pushTypes sig Δ) Γt bodies [] with
-    | none => rw [hb] at hcomp; cases hcomp
-    | some ubodies =>
-      cases hk : compileU sigs (pushTypes sig Δ) Γt k with
-      | none => rw [hb, hk] at hcomp; cases hcomp
-      | some uk =>
-        rw [hb, hk] at hcomp; cases hcomp
-        dsimp only [denote, wp] at hwp
-        let frame : UFrame := ⟨ubodies, uvs⟩
-        let Δ' := pushTypes sig Δ
-        let Js := uMkJsFromTBlocks tblD utbl cache fuel Q sigs Δ' Γt (frame :: ls_i) uvs bodies
-        have hE := uEntriesRel_of_compileUBlocks (tblD := tblD) (utbl := utbl) (cache := cache)
-          (fuel := fuel) Q sigs Δ' Γt (frame :: ls_i) uvs bodies hb
-        have hrel' : UFramesRel tblD utbl cache fuel Q (frame :: ls_i) (pushTup Js ls_d) Δ' := by
-          dsimp only [Δ']
-          rw [pushTup_append Js ls_d, pushTypes_append sig Δ]
-          exact .cons frame ls_i (pushTup Js []) ls_d (pushTypes sig []) Δ hE hFrel
-        have hclosed : Closed (Env.ofModule M Γ) Q X
-            (denoteB Val Cont bodies vs (pushTup Js ls_d)) Js := by
-          apply uClosed_of_mkJs (Env.ofModule M Γ) Q X sigs Δ' Γt (frame :: ls_i) vs uvs
-            (pushTup Js ls_d) bodies hb
-          intro ts b' ub' hcb xs ns m' hrep hwp_b f hf s0 s0' ures0 hSrel0 hr0
-          exact hih f hf Q X Δ' (pushTypes ts Γt) (frame :: ls_i) (pushTup Js ls_d)
-            (pushTup xs vs) (pushListRev ns uvs) b' ub' s0 s0' ures0 m'
-            hcb (uFramesRel_mono hf hrel') (EnvRel.pushTup hrep henv) hSrel0 hwp_b hr0
-        dsimp only [interpUMemoStep] at hrun
-        exact interpUMemoStep_wp_sound hM htbl hcache_sound hih k Q X Δ' Γt
-          (frame :: ls_i) (pushTup Js ls_d) vs uvs uk s s' ures m
-          hk hrel' henv hSrel (hwp Js hclosed) hrun
+    obtain ⟨ubodies, uk, hb, hk, rfl⟩ := compileU_group_some hcomp
+    dsimp only [denote, wp] at hwp
+    let frame : UFrame := ⟨ubodies, uvs⟩
+    let Δ' := pushTypes sig Δ
+    let Js := uMkJsFromTBlocks tblD utbl cache fuel Q sigs Δ' Γt (frame :: ls_i) uvs bodies
+    have hE := uEntriesRel_of_compileUBlocks (tblD := tblD) (utbl := utbl) (cache := cache)
+      (fuel := fuel) Q sigs Δ' Γt (frame :: ls_i) uvs bodies hb
+    have hrel' : UFramesRel tblD utbl cache fuel Q (frame :: ls_i) (pushTup Js ls_d) Δ' := by
+      dsimp only [Δ']
+      rw [pushTup_append Js ls_d, pushTypes_append sig Δ]
+      exact .cons frame ls_i (pushTup Js []) ls_d (pushTypes sig []) Δ hE hFrel
+    have hclosed : Closed (Env.ofModule M Γ) Q X
+        (denoteB Val Cont bodies vs (pushTup Js ls_d)) Js :=
+      uClosed_of_mkJs (Env.ofModule M Γ) Q X sigs Δ' Γt (frame :: ls_i) vs uvs
+        (pushTup Js ls_d) bodies hb fun b' ub' hcb xs ns m' hrep hwp_b f hf s0 s0' ures0 hSr hr0 =>
+        hih f hf Q X Δ' (pushTypes _ Γt) (frame :: ls_i) (pushTup Js ls_d)
+          (pushTup xs vs) (pushListRev ns uvs) b' ub' s0 s0' ures0 m'
+          hcb (uFramesRel_mono hf hrel') (EnvRel.pushTup hrep henv) hSr hwp_b hr0
+    dsimp only [interpUMemoStep] at hrun
+    exact interpUMemoStep_wp_sound hM htbl hcache_sound hih k Q X Δ' Γt
+      (frame :: ls_i) (pushTup Js ls_d) vs uvs uk s s' ures m
+      hk hrel' henv hSrel (hwp Js hclosed) hrun
 
 /-- Soundness of `interpUMemo` against `Func.wp` under `Env.ofModule M Γ`. -/
 private theorem interpUMemo_wp_sound {Γ : Env} {M : Module} (hM : ModuleOk Γ M)
@@ -700,7 +672,7 @@ private theorem interpUMemo_wp_sound {Γ : Env} {M : Module} (hM : ModuleOk Γ M
         (uFramesRel_mono (Nat.le_succ fuel') hFrel) henv hSrel hwp hrun
 
 /-- Soundness of any checkpointed DAG `USlabRun` against `Env.ofModule M Γ`. -/
-theorem USlabRun.wp_sound {Γ : Env} {M : Module} (hM : ModuleOk Γ M)
+public theorem USlabRun.wp_sound {Γ : Env} {M : Module} (hM : ModuleOk Γ M)
     {f : Sym} {as bs : List Ty} {xs rets : List Nat} {s s' : WSlab}
     (hrun : USlabRun M f as bs xs s rets s') :
     ∀ {vxs : Tup Val as} {m : Mem 64} {Q : Post bs} {X : XPost},
@@ -730,7 +702,7 @@ theorem USlabRun.wp_sound {Γ : Env} {M : Module} (hM : ModuleOk Γ M)
 /-- **`Func.wp` pin for checkpointed sharded runs:** mirrors `NvKit.InterpPin.wp_pin_of_runCall`.
 Every postcondition `Q` valid for `fn.body` under `Env.ofModule M Γ` holds at the concrete
 result `(vrets, m')` represented by `(rets, s')`. -/
-theorem USlabRun.wp_pin {Γ : Env} {M : Module} (hM : ModuleOk Γ M)
+public theorem USlabRun.wp_pin {Γ : Env} {M : Module} (hM : ModuleOk Γ M)
     (hnd : (M.fns.map Fn.name).Nodup) {fn : Fn} (hfn : fn ∈ M.fns)
     {xs rets : List Nat} {s s' : WSlab}
     (hrun : USlabRun M fn.name fn.as fn.rs xs s rets s')
@@ -758,7 +730,7 @@ theorem USlabRun.wp_pin {Γ : Env} {M : Module} (hM : ModuleOk Γ M)
 
 /-- Spec environment asserting a checkpointed `USlabRun` of `f` in module `M`.
 Drop-in replacement for `NvKit.InterpPin.slabEnv` on dual-arch `fullCert.host` lifts. -/
-@[expose] def uSlabRunEnv (M : Module) : Env :=
+@[expose] public def uSlabRunEnv (M : Module) : Env :=
   fun f as bs vxs m Q _X =>
     ∃ (xs rets : List Nat) (s s' : WSlab),
       TupValRep vxs xs ∧ s.Rel m ∧
@@ -842,23 +814,14 @@ private theorem uWpEntriesRel_of_closed {tblD utbl cache fuel} {rs : List Ty}
         wp Γe Q X (denote Val Cont b (pushTup xs vs) ls_d') m') →
     UWpEntriesRel tblD utbl cache fuel Q frame_ls uvs ubodies (pushTup Js []) (pushTypes sig [])
   | [], .nil, _, hc, (), _, _ => by cases hc; exact .nil
-  | ts :: rest, .cons b bs, ubodies, hc, (J, Js), hcl, hIH => by
-    change (match compileU sigs Δ (pushTypes ts Γ) b with
-      | some ub => compileUBlocks sigs Δ Γ bs [ub] | none => none) = some ubodies at hc
-    cases hb : compileU sigs Δ (pushTypes ts Γ) b with
-    | none => rw [hb] at hc; cases hc
-    | some ub =>
-      rw [hb] at hc; dsimp only at hc; rw [compileUBlocks_acc bs [ub]] at hc
-      cases hbs : compileUBlocks sigs Δ Γ bs [] with
-      | none => rw [hbs] at hc; cases hc
-      | some pre =>
-        rw [hbs] at hc; cases hc
-        change UWpEntriesRel tblD utbl cache fuel Q frame_ls uvs (pre ++ [ub])
-          (pushTup Js [⟨ts, J⟩]) (pushTypes rest [ts])
-        rw [pushTup_append Js [⟨ts, J⟩], pushTypes_append rest [ts]]
-        exact uWpEntriesRel_append (uWpEntriesRel_of_closed bs hbs Js hcl.2 hIH)
-          (.cons ub J (fun f hf xs ns m' s s' ures hrep hrel hrun hQ =>
-            hcl.1 xs m' (hIH b ub hb f hf xs ns m' s s' ures hrep hrel hrun hQ)) .nil)
+  | ts :: rest, .cons b bs, _, hc, (J, Js), hcl, hIH => by
+    obtain ⟨ub, pre, hb, hbs, rfl⟩ := compileUBlocks_cons_some hc
+    change UWpEntriesRel tblD utbl cache fuel Q frame_ls uvs (pre ++ [ub])
+      (pushTup Js [⟨ts, J⟩]) (pushTypes rest [ts])
+    rw [pushTup_append Js [⟨ts, J⟩], pushTypes_append rest [ts]]
+    exact uWpEntriesRel_append (uWpEntriesRel_of_closed bs hbs Js hcl.2 hIH)
+      (.cons ub J (fun f hf xs ns m' s s' ures hrep hrel hrun hQ =>
+        hcl.1 xs m' (hIH b ub hb f hf xs ns m' s s' ures hrep hrel hrun hQ)) .nil)
 
 private inductive UWpFramesRel (tblD : Nat) (utbl : UTbl) (cache : List UCallMemo) (fuel : Nat)
     {rs : List Ty} (Q : Post rs) :
@@ -898,23 +861,15 @@ private theorem uWpFramesRel_lookup {tblD utbl cache fuel} {rs : List Ty} {Q : P
     dsimp only [lookupULabel] at hlook
     cases hble : Nat.ble (Nat.add j 1) frame.entries.length
     · rw [hble] at hlook; dsimp only at hlook
-      have hge : frame.entries.length ≤ j := by
-        have hiff := ble_succ_eq_true_iff j frame.entries.length
-        rw [hble] at hiff
-        have hnot : ¬ (j < frame.entries.length) := fun hlt => by cases hiff.mpr hlt
-        omega
-      rw [listGet?_append_right Δseg Δ' j (by omega)] at hΔ
-      have hsub1 : j - Δseg.length = j - frame.entries.length := by omega
-      rw [hsub1] at hΔ
+      have hge := le_of_ble_succ_eq_false hble
+      rw [listGet?_append_right Δseg Δ' j (hl1.trans hl2 ▸ hge), ← hl2, ← hl1] at hΔ
       obtain ⟨J, hl, hJ⟩ := ih hΔ hlook
       refine ⟨J, ?_, hJ⟩
       dsimp only [lookupL] at hl ⊢
-      rw [listGet?_append_right seg ls_d' j (by omega)]
-      have hsub2 : j - seg.length = j - frame.entries.length := by omega
-      rw [hsub2]; exact hl
+      rw [listGet?_append_right seg ls_d' j (hl1 ▸ hge), ← hl1]; exact hl
     · rw [hble] at hlook; dsimp only at hlook
-      have hlt : j < frame.entries.length := (ble_succ_eq_true_iff j frame.entries.length).mp hble
-      rw [listGet?_append_left Δseg Δ' j (by omega)] at hΔ
+      have hlt : j < frame.entries.length := Nat.le_of_ble_eq_true hble
+      rw [listGet?_append_left Δseg Δ' j (hl1.trans hl2 ▸ hlt)] at hΔ
       rw [listGetUFlat_eq_listGet?] at hlook
       have hget := uWpEntriesRel_listGet? hE j
       cases hg1 : listGet? frame.entries j with
@@ -929,7 +884,7 @@ private theorem uWpFramesRel_lookup {tblD utbl cache fuel} {rs : List Ty} {Q : P
           rcases hget with ⟨rfl, hJ⟩
           refine ⟨J, ?_, hJ⟩
           dsimp only [lookupL]
-          rw [listGet?_append_left seg ls_d' j (by omega), hg2]; dsimp only
+          rw [listGet?_append_left seg ls_d' j (hl1 ▸ hlt), hg2]; dsimp only
           rw [castListTy_refl]
 
 private theorem interpUMemoStep_wp_complete {M : Module} {Γ : Env}
@@ -963,232 +918,152 @@ private theorem interpUMemoStep_wp_complete {M : Module} {Γ : Env}
         some (ures, s') →
       (∀ vres m', TupValRep vres ures → s'.Rel m' → Q vres m') →
       wp Γ Q X (denote Val Cont tf vs ls_d) m
-  | _, .let_ op k, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, uf, s, s', ures, m,
+  | _, .let_ op k, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, _, s, s', ures, m,
       hcomp, hFrel, henv, hSrel, hrun, hQ => by
-    dsimp only [compileU] at hcomp
-    cases hop : compileOp Γt op with
-    | none => rw [hop] at hcomp; cases hcomp
-    | some mk =>
-      rw [hop] at hcomp; dsimp only at hcomp
-      cases hk : compileU sigs Δ _ k with
-      | none => rw [hk] at hcomp; cases hcomp
-      | some uk =>
-        rw [hk] at hcomp; cases hcomp
-        obtain ⟨dargs, r, ns, hdargs, hrep, hrun', hop_iff⟩ := compileOp_step hop henv hrun
-        dsimp only [denote]; rw [hdargs]; dsimp only [wp, Op.wp]
-        exact (hop_iff _).mpr (interpUMemoStep_wp_complete hΓ htbl hcache hih k Q X Δ _
-          ls_i ls_d (pushTup r vs) (pushListRev ns uvs) uk
-          s s' ures m hk hFrel (EnvRel.pushTup hrep henv) hSrel hrun' hQ)
-  | _, .load t a k, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, uf, s, s', ures, m,
+    obtain ⟨mk, uk, hop, hk, rfl⟩ := compileU_let_some hcomp
+    obtain ⟨dargs, r, ns, hdargs, hrep, hrun', hop_iff⟩ := compileOp_step hop henv hrun
+    dsimp only [denote]; rw [hdargs]; dsimp only [wp, Op.wp]
+    exact (hop_iff _).mpr (interpUMemoStep_wp_complete hΓ htbl hcache hih k Q X Δ _
+      ls_i ls_d (pushTup r vs) (pushListRev ns uvs) uk
+      s s' ures m hk hFrel (EnvRel.pushTup hrep henv) hSrel hrun' hQ)
+  | _, .load t a k, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, _, s, s', ures, m,
       hcomp, hFrel, henv, hSrel, hrun, hQ => by
-    dsimp only [compileU] at hcomp
-    cases hcode : scalarMemCode t with
-    | none => rw [hcode] at hcomp; cases hcomp
-    | some nb =>
-      cases ha : compileUArg Γt i64 a with
-      | none => rw [hcode, ha] at hcomp; cases hcomp
-      | some ua =>
-        rw [hcode, ha] at hcomp; dsimp only at hcomp
-        cases hk : compileU sigs Δ (t :: Γt) k with
-        | none => rw [hk] at hcomp; cases hcomp
-        | some uk =>
-          rw [hk] at hcomp; cases hcomp
-          obtain ⟨da, av, hda, hua, hrepa⟩ := compileUArg_eval henv ha
-          dsimp only [interpUMemoStep] at hrun; rw [hua] at hrun; dsimp only at hrun
-          cases hl : s.load nb av with
-          | none => rw [hl] at hrun; cases hrun
-          | some rv =>
-            rw [hl] at hrun; dsimp only at hrun
-            obtain ⟨v, hlv, hvrep⟩ := WSlab.load_sound hSrel hcode hrepa hl
-            dsimp only [denote]; rw [hda]; dsimp only [wp]
-            exact ⟨v, hlv, interpUMemoStep_wp_complete hΓ htbl hcache hih k Q X Δ (t :: Γt)
-              ls_i ls_d (⟨t, v⟩ :: vs) (rv :: uvs) uk
-              s s' ures m hk hFrel (.cons hvrep henv) hSrel hrun hQ⟩
-  | _, .store v a k, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, uf, s, s', ures, m,
+    obtain ⟨nb, ua, uk, hcode, ha, hk, rfl⟩ := compileU_load_some hcomp
+    obtain ⟨da, av, hda, hua, hrepa⟩ := compileUArg_eval henv ha
+    dsimp only [interpUMemoStep] at hrun; rw [hua] at hrun; dsimp only at hrun
+    cases hl : s.load nb av with
+    | none => rw [hl] at hrun; cases hrun
+    | some rv =>
+      rw [hl] at hrun; dsimp only at hrun
+      obtain ⟨v, hlv, hvrep⟩ := WSlab.load_sound hSrel hcode hrepa hl
+      dsimp only [denote]; rw [hda]; dsimp only [wp]
+      exact ⟨v, hlv, interpUMemoStep_wp_complete hΓ htbl hcache hih k Q X Δ (t :: Γt)
+        ls_i ls_d (⟨t, v⟩ :: vs) (rv :: uvs) uk
+        s s' ures m hk hFrel (.cons hvrep henv) hSrel hrun hQ⟩
+  | _, .store v a k, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, _, s, s', ures, m,
       hcomp, hFrel, henv, hSrel, hrun, hQ => by
-    dsimp only [compileU] at hcomp
-    cases hcode : scalarMemCode _ with
-    | none => rw [hcode] at hcomp; cases hcomp
-    | some nb =>
-      cases hv : compileUArg Γt _ v with
-      | none => rw [hcode, hv] at hcomp; cases hcomp
-      | some uv =>
-        cases ha : compileUArg Γt i64 a with
-        | none => rw [hcode, hv, ha] at hcomp; cases hcomp
-        | some ua =>
-          rw [hcode, hv, ha] at hcomp; dsimp only at hcomp
-          cases hk : compileU sigs Δ Γt k with
-          | none => rw [hk] at hcomp; cases hcomp
-          | some uk =>
-            rw [hk] at hcomp; cases hcomp
-            obtain ⟨dv, vv, hdv, huv, hrepv⟩ := compileUArg_eval henv hv
-            obtain ⟨da, av, hda, hua, hrepa⟩ := compileUArg_eval henv ha
-            dsimp only [interpUMemoStep] at hrun; rw [huv, hua] at hrun; dsimp only at hrun
-            cases hst : s.store nb av vv with
-            | none => rw [hst] at hrun; cases hrun
-            | some s1 =>
-              rw [hst] at hrun; dsimp only at hrun
-              obtain ⟨hstOk, hrel1⟩ := WSlab.store_sound hSrel hcode hrepa hrepv hst
-              dsimp only [denote]; rw [hdv, hda]; dsimp only [wp]
-              exact ⟨hstOk, interpUMemoStep_wp_complete hΓ htbl hcache hih k Q X Δ Γt ls_i ls_d
-                vs uvs uk s1 s' ures (LeanQbe.T.storeMem m _ da.val dv.val)
-                hk hFrel henv hrel1 hrun hQ⟩
-  | _, .call f (as := as) bs args k, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, uf, s, s', ures, m,
+    obtain ⟨nb, uv, ua, uk, hcode, hv, ha, hk, rfl⟩ := compileU_store_some hcomp
+    obtain ⟨dv, vv, hdv, huv, hrepv⟩ := compileUArg_eval henv hv
+    obtain ⟨da, av, hda, hua, hrepa⟩ := compileUArg_eval henv ha
+    dsimp only [interpUMemoStep] at hrun; rw [huv, hua] at hrun; dsimp only at hrun
+    cases hst : s.store nb av vv with
+    | none => rw [hst] at hrun; cases hrun
+    | some s1 =>
+      rw [hst] at hrun; dsimp only at hrun
+      obtain ⟨hstOk, hrel1⟩ := WSlab.store_sound hSrel hcode hrepa hrepv hst
+      dsimp only [denote]; rw [hdv, hda]; dsimp only [wp]
+      exact ⟨hstOk, interpUMemoStep_wp_complete hΓ htbl hcache hih k Q X Δ Γt ls_i ls_d
+        vs uvs uk s1 s' ures (LeanQbe.T.storeMem m _ da.val dv.val)
+        hk hFrel henv hrel1 hrun hQ⟩
+  | _, .call f (as := as) bs args k, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, _, s, s', ures, m,
       hcomp, hFrel, henv, hSrel, hrun, hQ => by
-    dsimp only [compileU] at hcomp
-    cases hidx : findSigIdx (f, as, bs) sigs 0 with
-    | none => rw [hidx] at hcomp; cases hcomp
-    | some fnId =>
-      cases ha : compileUArgs Γt args with
-      | none => rw [hidx, ha] at hcomp; cases hcomp
-      | some uargs =>
-        rw [hidx, ha] at hcomp; dsimp only at hcomp
-        cases hk : compileU sigs Δ (pushTypes bs Γt) k with
-        | none => rw [hk] at hcomp; cases hcomp
-        | some uk =>
-          rw [hk] at hcomp; cases hcomp
-          have hsig : sigs[fnId]? = some (f, as, bs) := by
-            have h := (findSigIdx_some hidx).2; simpa using h
-          obtain ⟨dargs, vargs, hdargs, huargs, hvargs⟩ := compileUArgs_eval henv ha
-          dsimp only [denote]; rw [hdargs]; dsimp only [wp]
-          dsimp only [interpUMemoStep] at hrun; rw [huargs] at hrun; dsimp only at hrun
-          cases hmem : lookupUMemo cache fnId vargs s with
-          | some p =>
-            rcases p with ⟨rets, s1⟩
-            rw [hmem] at hrun; dsimp only at hrun
-            obtain ⟨e, he, rfl, rfl, rfl, rfl, rfl⟩ := lookupUMemo_some hmem
-            have hrun_c := hcache e he f _ bs hsig
-            refine ⟨fun r m1 => TupValRep r e.rets ∧ e.memOut.Rel m1, X,
-              hΓ _ _ _ _ _ _ _ ⟨e.args, e.rets, e.memIn, e.memOut, hvargs, hSrel, hrun_c,
-                fun vres m1 hvr hm1 => ⟨hvr, hm1⟩⟩,
-              fun r m1 ⟨hvr, hm1⟩ =>
-                interpUMemoStep_wp_complete hΓ htbl hcache hih k Q X Δ _ ls_i ls_d
-                  (pushTup r vs) (pushListRev e.rets uvs) uk
-                  e.memOut s' ures m1 hk hFrel (EnvRel.pushTup hvr henv) hm1 hrun hQ,
-              fun _ _ _ _ hX => hX⟩
-          | none =>
-            rw [hmem] at hrun; dsimp only at hrun
-            cases hl : UTbl.get tblD utbl fnId with
-            | none => rw [hl] at hrun; cases hrun
-            | some callee =>
-              rw [hl] at hrun; dsimp only at hrun
-              cases hc : interpUMemo tblD utbl cache fuel [] (pushListRev vargs []) callee s with
-              | none => rw [hc] at hrun; cases hrun
-              | some p =>
-                rcases p with ⟨rets, s1⟩
-                rw [hc] at hrun; dsimp only at hrun
-                have hrun_c := USlabRun.of_interpUMemo htbl hcache hsig hl hc
-                refine ⟨fun r m1 => TupValRep r rets ∧ s1.Rel m1, X,
-                  hΓ _ _ _ _ _ _ _ ⟨vargs, rets, s, s1, hvargs, hSrel, hrun_c,
-                    fun vres m1 hvr hm1 => ⟨hvr, hm1⟩⟩,
-                  fun r m1 ⟨hvr, hm1⟩ =>
-                    interpUMemoStep_wp_complete hΓ htbl hcache hih k Q X Δ _ ls_i ls_d
-                      (pushTup r vs) (pushListRev rets uvs) uk
-                      s1 s' ures m1 hk hFrel (EnvRel.pushTup hvr henv) hm1 hrun hQ,
-                  fun _ _ _ _ hX => hX⟩
-  | _, .jnz c t e, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, uf, s, s', ures, m,
+    obtain ⟨fnId, uargs, uk, hsig, ha, hk, rfl⟩ := compileU_call_some hcomp
+    obtain ⟨dargs, vargs, hdargs, huargs, hvargs⟩ := compileUArgs_eval henv ha
+    dsimp only [denote]; rw [hdargs]; dsimp only [wp]
+    dsimp only [interpUMemoStep] at hrun; rw [huargs] at hrun; dsimp only at hrun
+    cases hmem : lookupUMemo cache fnId vargs s with
+    | some p =>
+      rcases p with ⟨rets, s1⟩
+      rw [hmem] at hrun; dsimp only at hrun
+      obtain ⟨e, he, rfl, rfl, rfl, rfl, rfl⟩ := lookupUMemo_some hmem
+      have hrun_c := hcache e he f _ bs hsig
+      refine ⟨fun r m1 => TupValRep r e.rets ∧ e.memOut.Rel m1, X,
+        hΓ _ _ _ _ _ _ _ ⟨e.args, e.rets, e.memIn, e.memOut, hvargs, hSrel, hrun_c,
+          fun _ _ hvr hm1 => ⟨hvr, hm1⟩⟩,
+        fun r m1 ⟨hvr, hm1⟩ =>
+          interpUMemoStep_wp_complete hΓ htbl hcache hih k Q X Δ _ ls_i ls_d
+            (pushTup r vs) (pushListRev e.rets uvs) uk
+            e.memOut s' ures m1 hk hFrel (EnvRel.pushTup hvr henv) hm1 hrun hQ,
+        fun _ _ _ _ hX => hX⟩
+    | none =>
+      rw [hmem] at hrun; dsimp only at hrun
+      cases hl : UTbl.get tblD utbl fnId with
+      | none => rw [hl] at hrun; cases hrun
+      | some callee =>
+        rw [hl] at hrun; dsimp only at hrun
+        cases hc : interpUMemo tblD utbl cache fuel [] (pushListRev vargs []) callee s with
+        | none => rw [hc] at hrun; cases hrun
+        | some p =>
+          rcases p with ⟨rets, s1⟩
+          rw [hc] at hrun; dsimp only at hrun
+          have hrun_c := USlabRun.of_interpUMemo htbl hcache hsig hl hc
+          refine ⟨fun r m1 => TupValRep r rets ∧ s1.Rel m1, X,
+            hΓ _ _ _ _ _ _ _ ⟨vargs, rets, s, s1, hvargs, hSrel, hrun_c,
+              fun _ _ hvr hm1 => ⟨hvr, hm1⟩⟩,
+            fun r m1 ⟨hvr, hm1⟩ =>
+              interpUMemoStep_wp_complete hΓ htbl hcache hih k Q X Δ _ ls_i ls_d
+                (pushTup r vs) (pushListRev rets uvs) uk
+                s1 s' ures m1 hk hFrel (EnvRel.pushTup hvr henv) hm1 hrun hQ,
+            fun _ _ _ _ hX => hX⟩
+  | _, .jnz c t e, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, _, s, s', ures, m,
       hcomp, hFrel, henv, hSrel, hrun, hQ => by
-    dsimp only [compileU] at hcomp
-    cases hc : compileUArg Γt .bool c with
-    | none => rw [hc] at hcomp; cases hcomp
-    | some uc =>
-      cases ht : compileU sigs Δ Γt t with
-      | none => rw [hc, ht] at hcomp; cases hcomp
-      | some ut =>
-        cases he : compileU sigs Δ Γt e with
-        | none => rw [hc, ht, he] at hcomp; cases hcomp
-        | some ue =>
-          rw [hc, ht, he] at hcomp; cases hcomp
-          obtain ⟨dc, cv, hdc, huc, hrc⟩ := compileUArg_eval henv hc
-          dsimp only [ValRep] at hrc; subst hrc
-          dsimp only [denote]; rw [hdc]; dsimp only [wp]
-          dsimp only [interpUMemoStep] at hrun; rw [huc] at hrun; dsimp only at hrun
-          cases hval : dc.val with
-          | true =>
-            rw [hval] at hrun; dsimp only [Bool.toNat] at hrun
-            exact ⟨fun _ => interpUMemoStep_wp_complete hΓ htbl hcache hih t Q X Δ Γt ls_i ls_d
-              vs uvs ut s s' ures m ht hFrel henv hSrel hrun hQ,
-              fun h => nomatch h⟩
-          | false =>
-            rw [hval] at hrun; dsimp only [Bool.toNat] at hrun
-            exact ⟨(fun h => nomatch h),
-              fun _ => interpUMemoStep_wp_complete hΓ htbl hcache hih e Q X Δ Γt ls_i ls_d
-                vs uvs ue s s' ures m he hFrel henv hSrel hrun hQ⟩
-  | _, .jump j args, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, uf, s, s', ures, m,
+    obtain ⟨uc, ut, ue, hc, ht, he, rfl⟩ := compileU_jnz_some hcomp
+    obtain ⟨dc, cv, hdc, huc, hrc⟩ := compileUArg_eval henv hc
+    dsimp only [ValRep] at hrc; subst hrc
+    dsimp only [denote]; rw [hdc]; dsimp only [wp]
+    dsimp only [interpUMemoStep] at hrun; rw [huc] at hrun; dsimp only at hrun
+    cases hval : dc.val with
+    | true =>
+      rw [hval] at hrun; dsimp only [Bool.toNat] at hrun
+      exact ⟨fun _ => interpUMemoStep_wp_complete hΓ htbl hcache hih t Q X Δ Γt ls_i ls_d
+        vs uvs ut s s' ures m ht hFrel henv hSrel hrun hQ,
+        fun h => nomatch h⟩
+    | false =>
+      rw [hval] at hrun; dsimp only [Bool.toNat] at hrun
+      exact ⟨(fun h => nomatch h),
+        fun _ => interpUMemoStep_wp_complete hΓ htbl hcache hih e Q X Δ Γt ls_i ls_d
+          vs uvs ue s s' ures m he hFrel henv hSrel hrun hQ⟩
+  | _, .jump j args, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, _, s, s', ures, m,
       hcomp, hFrel, henv, hSrel, hrun, hQ => by
-    dsimp only [compileU] at hcomp
-    cases hΔ : listGet? Δ j with
-    | none => rw [hΔ] at hcomp; cases hcomp
-    | some ts' =>
-      rw [hΔ] at hcomp; dsimp only at hcomp
-      cases hbeq : Ty.listBeq ts' _ with
-      | false => rw [hbeq] at hcomp; cases hcomp
-      | true =>
-        cases ha : compileUArgs Γt args with
-        | none => rw [hbeq, ha] at hcomp; cases hcomp
-        | some uargs =>
-          rw [hbeq, ha] at hcomp; cases hcomp
-          have hts : ts' = _ := Ty.listBeq_iff_eq.mp hbeq
-          subst hts
-          obtain ⟨dargs, vargs, hdargs, huargs, hvargs⟩ := compileUArgs_eval henv ha
-          dsimp only [interpUMemoStep] at hrun; rw [huargs] at hrun; dsimp only at hrun
-          cases hl : lookupULabel ls_i j with
-          | none => rw [hl] at hrun; cases hrun
-          | some p =>
-            rcases p with ⟨ub, uvs_tgt, ls_tgt⟩
-            rw [hl] at hrun; dsimp only at hrun
-            obtain ⟨J, hJlook, hJ⟩ := uWpFramesRel_lookup hFrel hΔ hl
-            dsimp only [denote]; rw [hJlook, hdargs]; dsimp only [wp]
-            exact hJ fuel (Nat.lt_succ_self fuel) (vals dargs) vargs m s s' ures
-              hvargs hSrel hrun hQ
-  | _, .ret vs', Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, uf, s, s', ures, m,
-      hcomp, hFrel, henv, hSrel, hrun, hQ => by
-    dsimp only [compileU] at hcomp
-    cases ha : compileUArgs Γt vs' with
-    | none => rw [ha] at hcomp; cases hcomp
-    | some uargs =>
-      rw [ha] at hcomp; cases hcomp
-      obtain ⟨dargs, vargs, hdargs, huargs, hvargs⟩ := compileUArgs_eval henv ha
-      dsimp only [interpUMemoStep] at hrun; rw [huargs] at hrun; cases hrun
-      dsimp only [denote]; rw [hdargs]; dsimp only [wp]
-      exact hQ (vals dargs) m hvargs hSrel
+    obtain ⟨uargs, hΔ, ha, rfl⟩ := compileU_jump_some hcomp
+    obtain ⟨dargs, vargs, hdargs, huargs, hvargs⟩ := compileUArgs_eval henv ha
+    dsimp only [interpUMemoStep] at hrun; rw [huargs] at hrun; dsimp only at hrun
+    cases hl : lookupULabel ls_i j with
+    | none => rw [hl] at hrun; cases hrun
+    | some p =>
+      rcases p with ⟨ub, uvs_tgt, ls_tgt⟩
+      rw [hl] at hrun; dsimp only at hrun
+      obtain ⟨J, hJlook, hJ⟩ := uWpFramesRel_lookup hFrel hΔ hl
+      dsimp only [denote]; rw [hJlook, hdargs]; dsimp only [wp]
+      exact hJ fuel (Nat.lt_succ_self fuel) (vals dargs) vargs m s s' ures hvargs hSrel hrun hQ
+  | _, .ret vs', Q, X, _, Γt, _, ls_d, vs, uvs, _, s, s', ures, m,
+      hcomp, _, henv, hSrel, hrun, hQ => by
+    obtain ⟨uargs, ha, rfl⟩ := compileU_ret_some hcomp
+    obtain ⟨dargs, vargs, hdargs, huargs, hvargs⟩ := compileUArgs_eval henv ha
+    dsimp only [interpUMemoStep] at hrun; rw [huargs] at hrun; cases hrun
+    dsimp only [denote]; rw [hdargs]; dsimp only [wp]
+    exact hQ (vals dargs) m hvargs hSrel
   | _, .exit _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, hcomp, _, _, _, _, _ => by cases hcomp
   | _, .hlt, _, _, _, _, _, _, _, _, _, _, _, _, _, hcomp, _, _, _, hrun, _ => by
     cases hcomp; cases hrun
-  | _, .group (sig := sig) bodies k, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, uf, s, s', ures, m,
+  | _, .group (sig := sig) bodies k, Q, X, Δ, Γt, ls_i, ls_d, vs, uvs, _, s, s', ures, m,
       hcomp, hFrel, henv, hSrel, hrun, hQ => by
-    dsimp only [compileU] at hcomp
-    cases hb : compileUBlocks sigs (pushTypes sig Δ) Γt bodies [] with
-    | none => rw [hb] at hcomp; cases hcomp
-    | some ubodies =>
-      cases hk : compileU sigs (pushTypes sig Δ) Γt k with
-      | none => rw [hb, hk] at hcomp; cases hcomp
-      | some uk =>
-        rw [hb, hk] at hcomp; cases hcomp
-        dsimp only [interpUMemoStep] at hrun
-        dsimp only [denote, wp]
-        intro Js hclosed
-        let frame : UFrame := ⟨ubodies, uvs⟩
-        let Δ' := pushTypes sig Δ
-        have hrel_frame : ∀ f ≤ fuel + 1,
-            UWpFramesRel tblD utbl cache f Q (frame :: ls_i) (pushTup Js ls_d) Δ' := by
-          intro f hf
-          induction f using nat_strong_ind with
-          | h f ihf =>
-            have hE : UWpEntriesRel tblD utbl cache f Q (frame :: ls_i) uvs
-                frame.entries (pushTup Js []) (pushTypes sig []) := by
-              refine uWpEntriesRel_of_closed bodies hb Js hclosed ?_
-              intro ts b' ub' hcb f' hf' xs' ns' m' s0 s0' ures0 hrep0 hSrel0 hrun0 hQ0
-              exact hih f' (by omega) Q X Δ' (pushTypes ts Γt) (frame :: ls_i) (pushTup Js ls_d)
-                (pushTup xs' vs) (pushListRev ns' uvs) b' ub' s0 s0' ures0 m'
-                hcb (ihf f' hf' (by omega)) (EnvRel.pushTup hrep0 henv) hSrel0 hrun0 hQ0
-            dsimp only [Δ']
-            rw [pushTup_append Js ls_d, pushTypes_append sig Δ]
-            exact .cons frame ls_i (pushTup Js []) ls_d (pushTypes sig []) Δ hE
-              (uWpFramesRel_mono hf hFrel)
-        exact interpUMemoStep_wp_complete hΓ htbl hcache hih k Q X Δ' Γt
-          (frame :: ls_i) (pushTup Js ls_d) vs uvs uk s s' ures m
-          hk (hrel_frame (fuel + 1) (Nat.le_refl _)) henv hSrel hrun hQ
+    obtain ⟨ubodies, uk, hb, hk, rfl⟩ := compileU_group_some hcomp
+    dsimp only [interpUMemoStep] at hrun
+    dsimp only [denote, wp]
+    intro Js hclosed
+    let frame : UFrame := ⟨ubodies, uvs⟩
+    let Δ' := pushTypes sig Δ
+    have hrel_frame : ∀ f ≤ fuel + 1,
+        UWpFramesRel tblD utbl cache f Q (frame :: ls_i) (pushTup Js ls_d) Δ' := by
+      intro f hf
+      induction f using nat_strong_ind with
+      | h f ihf =>
+        have hE : UWpEntriesRel tblD utbl cache f Q (frame :: ls_i) uvs
+            frame.entries (pushTup Js []) (pushTypes sig []) :=
+          uWpEntriesRel_of_closed bodies hb Js hclosed
+            fun b' ub' hcb f' hf' xs' ns' m' s0 s0' ures0 hrep0 hSrel0 hrun0 hQ0 =>
+            have hlt : f' < fuel + 1 := Nat.lt_of_lt_of_le hf' hf
+            hih f' (Nat.le_of_lt_succ hlt) Q X Δ' (pushTypes _ Γt) (frame :: ls_i)
+              (pushTup Js ls_d) (pushTup xs' vs) (pushListRev ns' uvs) b' ub' s0 s0' ures0 m'
+              hcb (ihf f' hf' (Nat.le_of_lt hlt)) (EnvRel.pushTup hrep0 henv) hSrel0 hrun0 hQ0
+        dsimp only [Δ']
+        rw [pushTup_append Js ls_d, pushTypes_append sig Δ]
+        exact .cons frame ls_i (pushTup Js []) ls_d (pushTypes sig []) Δ hE
+          (uWpFramesRel_mono hf hFrel)
+    exact interpUMemoStep_wp_complete hΓ htbl hcache hih k Q X Δ' Γt
+      (frame :: ls_i) (pushTup Js ls_d) vs uvs uk s s' ures m
+      hk (hrel_frame (fuel + 1) (Nat.le_refl _)) henv hSrel hrun hQ
 
 /-- Completeness of `interpUMemo` against `Func.wp` for any environment `Γ` containing
 `uSlabRunEnv M`. -/
@@ -1224,7 +1099,7 @@ private theorem interpUMemo_wp_complete {M : Module} {Γ : Env}
 
 /-- Every function of `M` implements any environment `Γ` that contains `uSlabRunEnv M`.
 Drop-in replacement for `NvKit.InterpPin.slabEnv_wp_of_mem`. -/
-theorem uSlabRunEnv_wp_of_mem {M : Module} (hnd : (M.fns.map Fn.name).Nodup) {Γ : Env}
+public theorem uSlabRunEnv_wp_of_mem {M : Module} (hnd : (M.fns.map Fn.name).Nodup) {Γ : Env}
     (hΓ : ∀ f as bs xs m P E, uSlabRunEnv M f as bs xs m P E → Γ f as bs xs m P E) :
     ∀ fn ∈ M.fns, ∀ xs m Q X,
       uSlabRunEnv M fn.name fn.as fn.rs xs m Q X → Func.wp Γ fn.body xs m Q X := by
@@ -1244,7 +1119,7 @@ theorem uSlabRunEnv_wp_of_mem {M : Module} (hnd : (M.fns.map Fn.name).Nodup) {Γ
 
 /-- Construct a `uSlabRunEnv` witness for any postcondition `Q` implied by `(vres, m')` where
 `TupValRep vres rets` and `s'.Rel m'`. -/
-theorem uSlabRunEnv_of_run_q {M : Module} {f : Sym} {as bs : List Ty}
+public theorem uSlabRunEnv_of_run_q {M : Module} {f : Sym} {as bs : List Ty}
     {vxs : Tup Val as} {xs : List Nat} {vres : Tup Val bs} {rets : List Nat}
     {m : Mem 64} {s s' : WSlab}
     (hvxs : TupValRep vxs xs) (hvres : TupValRep vres rets) (hrel : s.Rel m)
@@ -1256,7 +1131,7 @@ theorem uSlabRunEnv_of_run_q {M : Module} {f : Sym} {as bs : List Ty}
     subst heq; exact hQ m' hm'⟩
 
 /-- Construct a `uSlabRunEnv` witness pinning the return value to `vres`. -/
-theorem uSlabRunEnv_of_run {M : Module} {f : Sym} {as bs : List Ty}
+public theorem uSlabRunEnv_of_run {M : Module} {f : Sym} {as bs : List Ty}
     {vxs : Tup Val as} {xs : List Nat} {vres : Tup Val bs} {rets : List Nat}
     {m : Mem 64} {s s' : WSlab}
     (hvxs : TupValRep vxs xs) (hvres : TupValRep vres rets) (hrel : s.Rel m)
@@ -1265,7 +1140,7 @@ theorem uSlabRunEnv_of_run {M : Module} {f : Sym} {as bs : List Ty}
   uSlabRunEnv_of_run_q hvxs hvres hrel hrun (fun r _ => r = vres) (fun _ _ => rfl) X
 
 /-- `uSlabRunEnv` is independent of the exit postcondition `X`. -/
-theorem uSlabRunEnv_noExit {M : Module} {f : Sym} {as bs : List Ty}
+public theorem uSlabRunEnv_noExit {M : Module} {f : Sym} {as bs : List Ty}
     {xs : Tup Val as} {m : Mem 64} {Q : Post bs} {X X' : XPost}
     (h : uSlabRunEnv M f as bs xs m Q X) : uSlabRunEnv M f as bs xs m Q X' := by
   rcases h with ⟨uxs, rets, s, s', hvxs, hrel, hrun, hQ⟩
@@ -1273,7 +1148,7 @@ theorem uSlabRunEnv_noExit {M : Module} {f : Sym} {as bs : List Ty}
 
 /-- Extend any `ModuleOk Γ M` with `uSlabRunEnv M` in one step (ready for dual-arch x64/Arm64
 `fullCert.host` machine lifts). -/
-theorem ModuleOk.or_uSlabRunEnv {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
+public theorem ModuleOk.or_uSlabRunEnv {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
     ModuleOk (fun f as bs xs m Q X => Γ f as bs xs m Q X ∨ uSlabRunEnv M f as bs xs m Q X) M := by
   have hnd : (M.fns.map Fn.name).Nodup := (List.nodup_append.mp hM.nodup).1
   refine ⟨hM.nodup, fun pre fn post hsp => ?_⟩
@@ -1285,8 +1160,8 @@ theorem ModuleOk.or_uSlabRunEnv {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
     exact uSlabRunEnv_wp_of_mem hnd (fun _ _ _ _ _ _ _ hu => Or.inr hu) fn hmem xs m Q X hU
 
 /-- 0-cache convenience constructor for `USlabRun.of_interpUMemo`. -/
-theorem USlabRun.of_interpUMemo_nil {M : Module} {tblD : Nat} {sigs : List SigEntry} {utbl : UTbl}
-    (htbl : UTblCompiles M tblD sigs utbl)
+public theorem USlabRun.of_interpUMemo_nil {M : Module} {tblD : Nat} {sigs : List SigEntry}
+    {utbl : UTbl} (htbl : UTblCompiles M tblD sigs utbl)
     {fuel fnId f as bs uf xs rets s s'}
     (hsig : sigs[fnId]? = some (f, as, bs))
     (hl : UTbl.get tblD utbl fnId = some uf)
@@ -1295,7 +1170,7 @@ theorem USlabRun.of_interpUMemo_nil {M : Module} {tblD : Nat} {sigs : List SigEn
   USlabRun.of_interpUMemo htbl (cache := []) (fun _ h => by cases h) hsig hl hrun
 
 /-- 1-cache convenience constructor for `USlabRun.of_interpUMemo`. -/
-theorem USlabRun.of_interpUMemo_singleton {M : Module} {tblD : Nat} {sigs : List SigEntry}
+public theorem USlabRun.of_interpUMemo_singleton {M : Module} {tblD : Nat} {sigs : List SigEntry}
     {utbl : UTbl} (htbl : UTblCompiles M tblD sigs utbl)
     {e : UCallMemo} {ef : Sym} {eas ebs : List Ty}
     (hesig : sigs[e.fnId]? = some (ef, eas, ebs))
@@ -1315,7 +1190,7 @@ theorem USlabRun.of_interpUMemo_singleton {M : Module} {tblD : Nat} {sigs : List
 
 /-- Lift `ModuleOk Γ₀ M` onto `uSlabRunEnv rawMod` whenever `M.fns ⊆ rawMod.fns` and `rawMod`'s
 function names are distinct. -/
-theorem ModuleOk.of_subMod_uSlabRunEnv {Γ₀ : Env} {rawMod M : Module}
+public theorem ModuleOk.of_subMod_uSlabRunEnv {Γ₀ : Env} {rawMod M : Module}
     (hndRaw : (rawMod.fns.map Fn.name).Nodup)
     (hM : ModuleOk Γ₀ M) (hsub : ∀ fn ∈ M.fns, fn ∈ rawMod.fns) :
     ModuleOk (uSlabRunEnv rawMod) M := by
@@ -1324,7 +1199,5 @@ theorem ModuleOk.of_subMod_uSlabRunEnv {Γ₀ : Env} {rawMod M : Module}
   have h0 := hM.fnsOk pre fn post hsp
   exact ⟨h0.1, h0.2.1, fun xs m Q X hu =>
     hwpRaw fn (hsub fn (hsp ▸ List.mem_append_right _ List.mem_cons_self)) xs m Q X hu⟩
-
-end
 
 end LeanQbe.T.NvKit
