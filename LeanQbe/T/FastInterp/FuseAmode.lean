@@ -6,9 +6,6 @@ module
 
 public import LeanQbe.T.FastInterp.Instr
 public import LeanQbe.T.FastInterp.FuseLive
-public import LeanQbe.T.FastInterp.LimbKernel
-public import LeanQbe.T.FastInterp.Pack64NatDiv
-public import LeanQbe.T.FastInterp.Pack64NatGcd
 public import LeanQbe.T.FastInterp.Pack64StdKernel
 
 /-!
@@ -637,7 +634,7 @@ def stdKernelSpan : StdKernelDesc → Option (Nat × Nat × Nat)
       max (max d.headerOff d.breakOff) d.endOff)
   | .sortShift d =>
     some (d.headerOff, min d.headerOff d.exitOff, max (d.headerOff + 11) d.exitOff)
-  | .natGcd | .float64 _ => none
+  | .float64 _ => none
 
 /-- Compute per-function protection masks for all already-recognized macro-kernels in `P`,
 plus a boolean array marking functions that contain whole-function or loop kernels. -/
@@ -647,37 +644,12 @@ def computeKernelProt (P : Prog) : Array (Array Bool) × Array Bool := Id.run do
   let mut wholeFn : Array Bool := Array.replicate P.fns.size false
   let wfClosed := P.wf && progClosed P
   if !wfClosed then return (prot, wholeFn)
-  -- 1. Whole-function canonical `bn_divmod` (`natDivOpcode`)
-  for fnIdx in findBnDivModFns P do
-    if fnIdx < P.fns.size then
-      wholeFn := wholeFn.setIfInBounds fnIdx true
-      prot := prot.setIfInBounds fnIdx (Array.replicate P.fns[fnIdx]!.codeLen.toNat true)
-  -- 2. `LimbKernel` (`limbOpcode`) loop ranges
-  let mut skipPcs := Array.replicate P.code.size false
-  for (fnIdx, d) in recognizeProgLimbKernels P do
-    if fnIdx < P.fns.size then
-      let fn := P.fns[fnIdx]!
-      let sl := extractSlice P.code fn
-      let lo := min d.headerOff (min d.bodyOff d.exitOff)
-      let hi := findBackEdgeHi fn.entry.toNat sl d.headerOff lo
-        (max (max d.headerOff d.bodyOff) d.exitOff)
-      prot := prot.modify fnIdx (fun a => markRange a (lo - 2) (hi + 1))
-      let pc := fn.entry.toNat + d.headerOff
-      if pc < skipPcs.size then skipPcs := skipPcs.setIfInBounds pc true
-  for fnIdx in findBnDivModFns P do
-    if fnIdx < P.fns.size then
-      let pc := P.fns[fnIdx]!.entry.toNat
-      if pc < skipPcs.size then skipPcs := skipPcs.setIfInBounds pc true
-  -- 3. Unified `StdKernel` (`stdKernelOpcode`) functions & loop ranges
+  let skipPcs := Array.replicate P.code.size false
+  -- 1. Unified `StdKernel` (`stdKernelOpcode`) functions & loop ranges
   for (_, ent) in recognizeProgStdKernels P skipPcs do
     let fnIdx := ent.fnIdx.toNat
     if fnIdx < P.fns.size then
       match ent.desc with
-      | .natGcd =>
-        for cIdx in collectCallClosure P fnIdx do
-          if cIdx < P.fns.size then
-            wholeFn := wholeFn.setIfInBounds cIdx true
-            prot := prot.setIfInBounds cIdx (Array.replicate P.fns[cIdx]!.codeLen.toNat true)
       | .float64 _ =>
         wholeFn := wholeFn.setIfInBounds fnIdx true
         prot := prot.setIfInBounds fnIdx (Array.replicate P.fns[fnIdx]!.codeLen.toNat true)

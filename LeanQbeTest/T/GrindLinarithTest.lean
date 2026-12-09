@@ -6,14 +6,12 @@ module
 
 import LeanQbe.T.Examples.GrindCheckers.Linarith.Norm
 import LeanQbe.T.FastInterp.Entry
-import LeanQbe.T.FastInterp.LimbKernel
 import LeanQbe.T.FastInterp.SlotAllocLemmas
 import LeanQbe.T.Native.Interp
 import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.FlatLemmas
 meta import LeanQbe.T.Examples.GrindCheckers.Linarith.Norm
 meta import LeanQbe.T.FastInterp.Entry
-meta import LeanQbe.T.FastInterp.LimbKernel
 meta import LeanQbe.T.FastInterp.SlotAllocLemmas
 meta import LeanQbe.T.Native.Std3Guard
 
@@ -130,16 +128,7 @@ private def assertEq (tag : String) (got want : UInt64) : IO Unit := do
     throw (IO.userError s!"FAIL [{tag}]: got {got}, expected {want}")
 
 #eval show IO Unit from do
-  -- 1. Check `FastInterp.LimbKernel` recognizes `bn_add` in compiled `lfkUnit.mod`
-  match FastInterp.compile lfkUnit.mod with
-  | .error e => throw (IO.userError s!"lfk compile error: {reprStr e}")
-  | .ok P =>
-    let ks := recognizeProgLimbKernels P
-    unless ks.size ≥ 1 do
-      throw (IO.userError s!"FAIL [LimbKernel]: expected ≥1 recognized kernel, got {ks.size}")
-    IO.println s!"[ok] LimbKernel recognized {ks.size} carry-chain kernel(s) in lfkUnit.mod"
-
-  -- 2. `LFK1` Mode-0 weighted cycles n = 6, 20 (accept) + corrupted (reject)
+  -- 1. `LFK1` Mode-0 weighted cycles n = 6, 20 (accept) + corrupted (reject)
   for n in [6, 20] do
     let (hs, ws) := mkWeightedCycle n
     let prob := encodeLfkProb n hs

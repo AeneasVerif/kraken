@@ -7,7 +7,6 @@ module
 import Common.MetaBench
 import Common.ExecJit
 import Common.BenchCases
-import LeanQbe.T.FastInterp.LimbKernel
 import LeanQbe.T.Examples.GrindCheckers.Linarith.Norm
 import LeanQbe.T.Examples.GrindCheckers.LinarithDirect.DirectProc
 import LeanQbe.T.Amd64.Examples.NativeGrindLinarith

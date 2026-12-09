@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.FastInterp.Entry
-public import LeanQbe.T.FastInterp.LimbKernel
 public import LeanQbe.T.FastInterp.IrPrepass
 public import LeanQbe.T.FastInterp.IrPrepassLemmas
 public import LeanQbe.T.Examples.FastInterp.KitLemmas
@@ -925,10 +924,5 @@ public theorem bignumFiOpt_runFastInterpPackedWith_sound {P : Prog}
       .ok P) : Verified6 :=
   Verified6.ofPrepassPar bignumFiPlan bignumFiMod_ok rfl
     (List.mem_append_right _ List.mem_cons_self) bignumFi_spec6At workers threshold hc
-
-/-- Recognize verified counted carry-chain BigNum limb-loop kernels (`LimbKernel`) in any
-compiled `bignumFiOptMod` bytecode program `P`. -/
-@[expose] public def bignumFiOpt_limbKernels (P : Prog) : Array (Nat × LimbKernelDesc) :=
-  recognizeProgLimbKernels P
 
 end LeanQbe.T.Examples.FastInterp

@@ -15,8 +15,6 @@ import LeanQbe.T.FlatInterp
 import LeanQbe.T.FastInterp.Compile
 import LeanQbe.T.FastInterp.SlotAlloc
 import LeanQbe.T.FastInterp.Fuse
-import LeanQbe.T.FastInterp.LimbKernel
-import LeanQbe.T.FastInterp.NatDivKernel
 import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
 meta import LeanQbe.T.LeanLCNF.LcnfC0Rt
 meta import LeanQbe.T.LeanLCNF.LcnfC0BigNum
@@ -25,8 +23,6 @@ meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.FastInterp.Compile
 meta import LeanQbe.T.FastInterp.SlotAlloc
 meta import LeanQbe.T.FastInterp.Fuse
-meta import LeanQbe.T.FastInterp.LimbKernel
-meta import LeanQbe.T.FastInterp.NatDivKernel
 meta import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
 
 /-!
@@ -243,59 +239,7 @@ private def checkGcdAllBranches : Bool :=
 
 #guard checkGcdAllBranches
 
-/-! ## 3. FastInterp `5/5` `LimbKernel` & `NatDivKernel` Compatibility Checks -/
-
-private def checkAllFiveLimbKernels (P : Prog) : Bool :=
-  let expected : List (String × CarryOp × LimbSrcKind × LimbSrcKind) :=
-    [ ("bn_add", .add, .cond, .cond)
-    , ("bn_add_one", .add, .uncond, .zero)
-    , ("bn_sub", .sub, .uncond, .cond)
-    , ("bn_sub_one", .sub, .uncond, .zero)
-    , ("bn_divmod", .sub, .uncond, .uncond)
-    ]
-  let recs := recognizeProgLimbKernels P
-  recs.size == 5 &&
-    expected.all fun (nm, op, kA, kB) =>
-      match P.findFn nm with
-      | none => false
-      | some fi =>
-        match P.fns[fi]? with
-        | none => false
-        | some fn =>
-          match (recognizeFnLimbKernels P fn)[0]? with
-          | none => false
-          | some d =>
-            d.op == op && d.srcA.kind == kA && d.srcB.kind == kB &&
-            let sl := extractSlice P.code fn
-            let liveIn := computeLiveHints P.fns fn sl
-            checkLimbKernelAt P.fns fn sl liveIn d.headerOff == some d
-
-private def checkNatDivStructural (P : Prog) : Bool :=
-  match P.findFn "bn_divmod" with
-  | none => false
-  | some fnIdx =>
-    match P.fns[fnIdx]? with
-    | none => false
-    | some fn =>
-      let sl := extractSlice P.code fn
-      sliceHasNoCalls sl && checkBnDivModSlice P fnIdx sl && checkEntryArgsLive P fnIdx 6
-
-#guard
-  match FastInterp.compile bignumFiOptMod, FastInterp.compile bignumFiMod with
-  | .ok pOpt, .ok pBase =>
-    let pOptSA := FastInterp.slotAlloc pOpt
-    let pOptF := FastInterp.fuse pOptSA
-    let pBaseSA := FastInterp.slotAlloc pBase
-    let pBaseF := FastInterp.fuse pBaseSA
-    checkAllFiveLimbKernels pOpt && checkAllFiveLimbKernels pOptSA &&
-    checkAllFiveLimbKernels pOptF &&
-    checkAllFiveLimbKernels pBase && checkAllFiveLimbKernels pBaseSA &&
-    checkAllFiveLimbKernels pBaseF &&
-    checkNatDivStructural pOpt && checkNatDivStructural pOptSA && checkNatDivStructural pOptF &&
-    checkNatDivStructural pBase && checkNatDivStructural pBaseSA && checkNatDivStructural pBaseF
-  | _, _ => false
-
-/-! ## 4. Strict `<= std3` Axiom Audit -/
+/-! ## 3. Strict `<= std3` Axiom Audit -/
 
 /--
 info: 'LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_divmod_wp' depends on axioms:

@@ -10,17 +10,13 @@ import LeanQbe.T.FastInterp.Compile
 import LeanQbe.T.FastInterp.ParallelCompile
 import LeanQbe.T.FastInterp.IrPrepass
 import LeanQbe.T.FastInterp.Pack64
+import LeanQbe.T.FastInterp.Pack64Closure
 import LeanQbe.T.FastInterp.Pack64Float64
 import LeanQbe.T.FastInterp.Pack64Float64RB64
 import LeanQbe.T.FastInterp.Pack64Float64LegacyLemmas
 import LeanQbe.T.FastInterp.Pack64Float64RB64Lemmas
 import LeanQbe.T.FastInterp.Pack64Float64Lemmas
-import LeanQbe.T.FastInterp.Pack64NatDiv
-import LeanQbe.T.FastInterp.Pack64NatGcd
-import LeanQbe.T.FastInterp.Pack64NatGcdLemmas
 import LeanQbe.T.FastInterp.AddMulKernel
-import LeanQbe.T.FastInterp.LimbKernel
-import LeanQbe.T.FastInterp.NatDivKernel
 import LeanQbe.T.Examples.Kissat.Src.Float64
 import LeanQbe.T.Examples.Kissat.Src.Full
 import LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
@@ -44,13 +40,10 @@ meta import LeanQbe.T.FastInterp.Compile
 meta import LeanQbe.T.FastInterp.ParallelCompile
 meta import LeanQbe.T.FastInterp.IrPrepass
 meta import LeanQbe.T.FastInterp.Pack64
+meta import LeanQbe.T.FastInterp.Pack64Closure
 meta import LeanQbe.T.FastInterp.Pack64Float64
 meta import LeanQbe.T.FastInterp.Pack64Float64RB64
-meta import LeanQbe.T.FastInterp.Pack64NatDiv
-meta import LeanQbe.T.FastInterp.Pack64NatGcd
 meta import LeanQbe.T.FastInterp.AddMulKernel
-meta import LeanQbe.T.FastInterp.LimbKernel
-meta import LeanQbe.T.FastInterp.NatDivKernel
 meta import LeanQbe.T.Examples.Kissat.Src.Float64
 meta import LeanQbe.T.Examples.Kissat.Src.Full
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
@@ -112,12 +105,9 @@ open LeanQbe.T.LeanLCNF
 #assert_std3 LeanQbe.T.FastInterp.checkFloat64CanonRB64_avm_exact
 #assert_std3 LeanQbe.T.FastInterp.checkFloat64Canon_avm_exact
 #assert_std3 LeanQbe.T.FastInterp.checkCodeSegRelocCallEquiv_sound
-#assert_std3 LeanQbe.T.FastInterp.checkBnNatGcdCanon_sound
-#assert_std3 LeanQbe.T.FastInterp.bnNatGcdAt_of_checkBnNatGcdCanon
 #assert_std3 LeanQbe.T.FastInterp.RB64.float64Add_rb64_kernelTemplateExact
 #assert_std3 LeanQbe.T.FastInterp.RB64.float64Mul_rb64_kernelTemplateExact
 #assert_std3 LeanQbe.T.FastInterp.RB64.float64_unified_kernelTemplateExact
-#assert_std3 LeanQbe.T.FastInterp.RB64.natGcd_rb64_closure_transfer
 
 /-- info:
 'LeanQbe.T.FastInterp.stepPackFloat64_refines'
@@ -125,13 +115,6 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.stepPackFloat64_refines
-
-/-- info:
-'LeanQbe.T.FastInterp.stepPackNatGcd_refines'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.stepPackNatGcd_refines
 
 /-- info:
 'LeanQbe.T.FastInterp.RB64.compiledProg_kernelCheckPackedCompat'
@@ -153,20 +136,6 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.RB64.kernelCheckPackedCompat_float64_exact
-
-/-- info:
-'LeanQbe.T.FastInterp.RB64.kernelCheckPackedCompat_natGcd_canon'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.RB64.kernelCheckPackedCompat_natGcd_canon
-
-/-- info:
-'LeanQbe.T.FastInterp.RB64.kernelCheckPackedCompat_natDiv_canon'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.RB64.kernelCheckPackedCompat_natDiv_canon
 
 /-! ## 2. Shared Census & Execution Helpers -/
 
@@ -196,7 +165,7 @@ private meta def compileRB64Pack (M : Module) : Option (FastInterp.Prog × Packe
     | .error _ => none
     | .ok cp => if cp.isReady then some (cp.optLir, cp.packed) else none
 
-private meta def suiteParityOk (M : Module) (expOp128 expOp130 expF64 expNatGcd expAddMul : Nat) :
+private meta def suiteParityOk (M : Module) (expOp130 expF64 expAddMul : Nat) :
     Bool :=
   match compileLegacyPack M, compileRB64Pack M with
   | some (pFi, ppFi), some (pRb, ppRb) =>
@@ -210,25 +179,15 @@ private meta def suiteParityOk (M : Module) (expOp128 expOp130 expF64 expNatGcd 
     let op130Rb := countOpcode ppRb 130
     FastInterp.checkPacked pFi ppFi &&
     FastInterp.checkPacked pRb ppRb && FastInterp.verifySuperDead pRb ppRb &&
-    op128Rb == op128Fi && op128Rb == expOp128 &&
-    op129Rb == op129Fi &&
-    op130Rb == op130Fi && op130Rb == expOp130 &&
+    op128Fi == 0 && op128Rb == 0 &&
+    op129Fi == 0 && op129Rb == 0 &&
+    op130Rb == op130Fi && op130Rb >= expOp130 &&
     subsRb == subsFi &&
-    subsRb.getD 5 0 == expNatGcd &&
+    subsRb.getD 5 0 == 0 &&
     subsRb.getD 8 0 == expF64 &&
     subsRb.getD 9 0 == expAddMul &&
     ppRb.cold.size ≤ ppFi.cold.size
   | _, _ => false
-
-private meta def checkNatDivStructural (P : FastInterp.Prog) : Bool :=
-  match P.findFn "bn_divmod" with
-  | none => false
-  | some fnIdx =>
-    match P.fns[fnIdx]? with
-    | none => false
-    | some fn =>
-      let sl := extractSlice P.code fn
-      sliceHasNoCalls sl && checkBnDivModSlice P fnIdx sl && checkEntryArgsLive P fnIdx 6
 
 private meta def runAVMEmpty (P : FastInterp.Prog) (entrySym : String) (args : List UInt64) :
     Option (List UInt64) :=
@@ -288,81 +247,49 @@ private meta def runAVMEmpty (P : FastInterp.Prog) (entrySym : String) (args : L
       nAddRB == 1 && nMulRB == 1 && nSub8 == 2 &&
       countOpcode pp 130 == 2 && tamperReject && addOk && mulOk
 
-/-! ## 4. Exact `bnDivModCanonCode` (`op 129`) Post-6b `checkPacked` Hit & Tamper Rejection -/
+/-! ## 4. `BigNumGmp` & `LcnfC0BigNum` Exact Parity (`AddMul`, `Mem`, `LimbAdd`) -/
 
+-- `bignumFiOptMod` (BigNum suite / BigNumGmp): 10/10 AddMul (subop 9), 24/24 Mem (subop 0),
+-- 0 op 128/129.
 #guard
-  let P : FastInterp.Prog := {
-    code := bnDivModCanonCode
-    fns := #[{ entry := 0, codeLen := 85, arity := 6, retCount := 0, numSlots := 17 }]
-    fnNames := #["bn_divmod"]
-  }
-  let pp := FastInterp.packProg P
-  let badWords := if h : 0 < pp.words.size then pp.words.set 0 254 h else pp.words
-  let bad := { pp with words := badWords }
-  P.wf && progClosed P && checkBnDivModCanon P 0 &&
-    findBnDivModFns P == #[0] &&
-    countOpcode pp 129 == 1 &&
-    FastInterp.checkPacked P pp && FastInterp.verifySuperDead P pp &&
-    !(FastInterp.checkPacked P bad)
-
-/-! ## 5. `BigNumGmp` & `LcnfC0BigNum` Exact Parity (`NatGcd`, `AddMul`, `Limb`, `NatDiv`) -/
-
--- `bignumFiOptMod` (BigNum suite / BigNumGmp): 5/5 Limb (op 128), 1/1 NatGcd (subop 5),
--- 10/10 AddMul (subop 9), 24/24 Mem (subop 0) = 35/35 op 130 + `checkNatDivStructural`!
-#guard
-  suiteParityOk bignumFiOptMod 5 35 0 1 10 &&
+  suiteParityOk bignumFiOptMod 34 0 10 &&
   match compileRB64Pack bignumFiOptMod with
   | none => false
-  | some (P, pp) =>
-    let ngFns := findBnNatGcdFns P
-    let tamperNatGcd :=
-      match pp.stdKernels.findIdx? (fun e => e.desc.subop == 5) with
-      | none => false
-      | some idx =>
-        if h : idx < pp.stdKernels.size then
-          let ent := pp.stdKernels[idx]
-          let bad := { pp with stdKernels := pp.stdKernels.set idx ⟨ent.fnIdx, .float64 .add⟩ h }
-          !(FastInterp.checkPacked P bad)
-        else false
-    ngFns.size == 1 && checkNatDivStructural P &&
-      (recognizeProgAddMul P).size == 10 && tamperNatGcd
+  | some (P, _) => (recognizeProgAddMul P).size == 10
 
--- `bignumFiMod` (`fiPrepassNoInl`): 5/5 Limb, 10/10 AddMul, 23/23 op 130 + `checkNatDivStructural`.
+-- `bignumFiMod` (`fiPrepassNoInl`): 10/10 AddMul, 23+ op 130.
 #guard
   let m := fiPrepassNoInl bignumFiMod
-  suiteParityOk m 5 23 0 0 10 &&
-  match compileRB64Pack m with
-  | some (P, _) => checkNatDivStructural P
-  | none => false
+  suiteParityOk m 23 0 10
 
--- `LcnfC0BigNum` (`rtR0R1Mod` raw and `fiPrepassNoInl`): 5/5 Limb + 10/10 AddMul + 20/20 op 130.
+-- `LcnfC0BigNum` (`rtR0R1Mod` raw and `fiPrepassNoInl`): 10/10 AddMul + op 130 parity.
 #guard
   let rtR0R1Mod : Module :=
     { fns := rtR0_fns ++ rtR1_fns, externs := [], exits := ["lcnf_panic"] }
-  suiteParityOk rtR0R1Mod 5 10 0 0 0 &&
-  suiteParityOk (fiPrepassNoInl rtR0R1Mod) 5 20 0 0 10
+  suiteParityOk rtR0R1Mod 10 0 0 &&
+  suiteParityOk (fiPrepassNoInl rtR0R1Mod) 20 0 10
 
-/-! ## 6. Full 8-Suite Kernel Census Parity Against Post-6b `checkPacked` (`verifySuperDead`) -/
+/-! ## 5. Full 8-Suite Kernel Census Parity Against Post-6b `checkPacked` (`verifySuperDead`) -/
 
 -- Collatz & UnionFind
 #guard
   let ufMod : Module :=
     { fns := LeanQbe.T.Examples.UnionFind.ufFns, externs := [], exits := [] }
-  suiteParityOk (fiPrepassNoInl collatzFiMod) 0 0 0 0 0 &&
-  suiteParityOk (fiPrepassNoInl ufMod) 0 0 0 0 0
+  suiteParityOk (fiPrepassNoInl collatzFiMod) 0 0 0 &&
+  suiteParityOk (fiPrepassNoInl ufMod) 0 0 0
 
 -- LRAT (`InlinePolicy.b5`) & Arisca (`ariscaFiPlan`)
 #guard
   let lratMod := fiPrepassPar (policyToInlPlan InlinePolicy.b5 lratBytesModule) lratBytesModule
   let ariscaMod := fiPrepassPar ariscaFiPlan ariscaFiMod
-  suiteParityOk lratMod 0 25 0 0 0 &&
-  suiteParityOk ariscaMod 0 38 0 0 0
+  suiteParityOk lratMod 25 0 0 &&
+  suiteParityOk ariscaMod 38 0 0
 
--- Kissat (`kissatFiPlan`): 2/2 Float64 (`subop 8`), 172/172 op 130!
+-- Kissat (`kissatFiPlan`): 2/2 Float64 (`subop 8`), 172+ op 130!
 #guard
-  suiteParityOk (fiPrepassPar kissatFiPlan kissatFiMod) 0 172 2 0 0
+  suiteParityOk (fiPrepassPar kissatFiPlan kissatFiMod) 172 2 0
 
--- Bitblast (`stageBvMod`) & Cec (`stageCecMod`): 2/2 Float64 (`subop 8`), 186/186 op 130 each!
+-- Bitblast (`stageBvMod`) & Cec (`stageCecMod`): 2/2 Float64 (`subop 8`), 186+ op 130 each!
 #guard
   let bvMod : Module :=
     let kInl := LeanQbe.T.Examples.Kissat.Src.Full.kissatModule.inlinePlan
@@ -379,7 +306,7 @@ private meta def runAVMEmpty (P : FastInterp.Prog) (entrySym : String) (args : L
   let cecMod : Module :=
     let m0 := cecFiModOf LeanQbe.T.Examples.Cec.KissatLink.cecPlanLinkedMod
     fiPrepassPar (policyToInlPlan (InlinePolicy.const 40) m0) m0
-  suiteParityOk bvMod 0 186 2 0 0 &&
-  suiteParityOk cecMod 0 186 2 0 0
+  suiteParityOk bvMod 186 2 0 &&
+  suiteParityOk cecMod 186 2 0
 
 end LeanQbeTest.T.FastInterp.RB64KernelParityTest

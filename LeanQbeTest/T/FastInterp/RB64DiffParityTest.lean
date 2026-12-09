@@ -171,8 +171,8 @@ private def collectCensus (P : FastInterp.Prog) (pp : PackedProg) : StaticCensus
       if d.skipDead != 0 then supSkd := supSkd + 1
       pc := pc + d.shape.len
     | none =>
-      if op == limbOpcode then op128W := op128W + 1
-      if op == natDivOpcode then op129W := op129W + 1
+      if op == 128 then op128W := op128W + 1
+      if op == 129 then op129W := op129W + 1
       if op == stdKernelOpcode then op130W := op130W + 1
       if op == coldOpcode then op255W := op255W + 1
       if isAmodeOp op then amW := amW + 1
@@ -187,7 +187,7 @@ private def collectCensus (P : FastInterp.Prog) (pp : PackedProg) : StaticCensus
     coldTotal := pp.cold.size
     coldOp255 := op255W
     coldLdBool := countColdLdBool pp.cold
-    op128Limbs := pp.limbs.size
+    op128Limbs := 0
     op128Words := op128W
     op129NatDiv := op129W
     op130Std := pp.stdKernels.size

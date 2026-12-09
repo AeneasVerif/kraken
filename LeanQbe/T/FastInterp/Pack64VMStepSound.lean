@@ -6,8 +6,6 @@ module
 
 public import LeanQbe.T.FastInterp.Pack64VMStep
 public import LeanQbe.T.FastInterp.Pack64SuperChainLemmas2
-public import LeanQbe.T.FastInterp.Pack64LimbLemmas
-public import LeanQbe.T.FastInterp.Pack64NatDivLemmas
 public import LeanQbe.T.FastInterp.Pack64StdKernelLemmas
 public import LeanQbe.T.FastInterp.Pack64Float64Lemmas
 public import LeanQbe.T.FastInterp.VM
@@ -221,6 +219,11 @@ private theorem pack_single_step {P : Prog} {pp : PackedProg} (hm : checkMeta P 
     have h0 := h hs0
     cases hb : bankOutToByte (stepBank P ⟨pcByte >>> 3, hi, mem, bank⟩ hs0) <;>
       rw [hb] at h0 <;> cases h0
+  | doCold =>
+    exfalso
+    have h0 := h hs0
+    cases hb : bankOutToByte (stepBank P ⟨pcByte >>> 3, hi, mem, bank⟩ hs0) <;>
+      rw [hb] at h0 <;> cases h0
 
 section
 local macro "pack_close" : tactic =>
@@ -267,7 +270,7 @@ local macro "pack_br_op" hm:term:max hpcB:term:max hdec:term:max hal:term:max : 
 /-- Semantic specification of `CallBank.execCallK`. -/
 public theorem CallBank.execCallK_spec
     {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
-    (env : PackEnv) (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩)
+    (env : PackEnv) (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.stdKernels⟩)
     (w : ByteArray) (hw : w = pp.words)
     (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
     (inv : PackLoopInv env w pcByte hi mem bank)
@@ -322,7 +325,7 @@ public theorem CallBank.execCallK_spec
 /-- Semantic specification of `CallBank.execRetK`. -/
 public theorem CallBank.execRetK_spec
     {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
-    (env : PackEnv) (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩)
+    (env : PackEnv) (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.stdKernels⟩)
     (w : ByteArray) (hw : w = pp.words)
     (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
     (inv : PackLoopInv env w pcByte hi mem bank)
@@ -417,52 +420,8 @@ public theorem stepPackColdInv_eq {P : Prog} {env : PackEnv} (hfns : env.fns = P
   exact congrArg bankOutToByte (stepBankAux_congr_prog rfl hfns pc hi mem bank hmem hhi hbank _ _ _)
 
 
-public theorem stepPackLimbInv_eq {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
-    (env : PackEnv) (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩)
-    (w : ByteArray) (hw : w = pp.words)
-    (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
-    (hp : PackHaltsByte P pcByte hi mem bank) (inv : PackLoopInv env w pcByte hi mem bank)
-    (hf : pcByte.toNat + 8 ≤ w.size) (hOp : pb0 w hf = limbOpcode) :
-    stepPackLimbInv env w pcByte hi mem bank inv hf hOp =
-      stepPackLimb P pp hchk env henv w hw pcByte hi mem bank hp hf hOp := by
-  have hfns : env.fns = P.fns := henv ▸ checkMeta_fns_eq (checkPacked_sound hchk).1
-  unfold stepPackLimbInv stepPackLimb
-  dsimp only
-  split
-  · split
-    · next _ _ _ heq =>
-      split
-      · next _ _ _ heq2 => cases heq.symm.trans heq2; rfl
-      · next _ _ heq2 => cases heq.symm.trans heq2
-    · next _ _ heq =>
-      split
-      · next _ _ _ heq2 => cases heq.symm.trans heq2
-      · next _ _ heq2 =>
-          cases heq.symm.trans heq2
-          exact stepPackColdInv_eq hfns _ _ _ _ _ _ _ _ _ _ _
-  · exact stepPackColdInv_eq hfns _ _ _ _ _ _ _ _ _ _ _
-
-
-public theorem stepPackNatDivInv_eq {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
-    (env : PackEnv) (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩)
-    (w : ByteArray) (hw : w = pp.words)
-    (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
-    (hp : PackHaltsByte P pcByte hi mem bank) (inv : PackLoopInv env w pcByte hi mem bank)
-    (hf : pcByte.toNat + 8 ≤ w.size) (hOp : pb0 w hf = natDivOpcode) :
-    stepPackNatDivInv env w pcByte hi mem bank inv hf hOp =
-      stepPackNatDiv P pp hchk env henv w hw pcByte hi mem bank hp hf hOp := by
-  have hfns : env.fns = P.fns := henv ▸ checkMeta_fns_eq (checkPacked_sound hchk).1
-  unfold stepPackNatDivInv stepPackNatDiv
-  dsimp only
-  split
-  · split
-    · next _ heq => simp only [heq]
-    · next heq => simp only [heq]; exact stepPackColdInv_eq hfns _ _ _ _ _ _ _ _ _ _ _
-  · exact stepPackColdInv_eq hfns _ _ _ _ _ _ _ _ _ _ _
-
-
 public theorem stepPackLimbStdInv_eq {P : Prog} {pp : PackedProg} (hchk : checkPacked P pp = true)
-    (env : PackEnv) (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩)
+    (env : PackEnv) (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.stdKernels⟩)
     (w : ByteArray) (hw : w = pp.words)
     (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
     (hp : PackHaltsByte P pcByte hi mem bank) (inv : PackLoopInv env w pcByte hi mem bank)
@@ -507,7 +466,7 @@ local macro "arm_sup" hOp:ident hchk:ident hp:ident thm:ident : tactic =>
     exact $thm $hchk rfl $hp _ hB))
 
 private def isValidPackOp (op : UInt8) : Bool :=
-  op.toNat < 127 || op == 128 || op == 129 || op == 130 ||
+  op.toNat < 127 || op == 130 ||
     (136 ≤ op.toNat && op.toNat ≤ 155) || op == 255
 
 private theorem superDescOfOp?_none_of_invalid {op : UInt8} (h : isValidPackOp op = false) :
@@ -525,10 +484,8 @@ private theorem invalid_op_absurd {P : Prog} {pp : PackedProg}
   rw [hOp] at hval
   have hvalid : isValidPackOp op = true := by
     unfold isValidPackOp
-    rcases hval with ⟨hlt, _⟩ | rfl | rfl | rfl | ⟨hlo, hhi⟩ | rfl
+    rcases hval with ⟨hlt, _⟩ | rfl | ⟨hlo, hhi⟩ | rfl
     · simp [hlt]
-    · rfl
-    · rfl
     · rfl
     · simp [hlo, (by omega : op.toNat ≤ 155)]
     · rfl
@@ -538,12 +495,12 @@ set_option linter.unusedSimpArgs false in
 private theorem stepPackedOp_sound (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
     (hp : PackHaltsByte P pcByte hi mem bank)
-    (inv : PackLoopInv ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩
+    (inv : PackLoopInv ⟨pp.fns, pp.consts, pp.cold, pp.stdKernels⟩
       pp.words pcByte hi mem bank)
     (hf : pcByte.toNat + 8 ≤ pp.words.size)
     (op : PackOp) (hOp : packOpOfByte (pb0 pp.words hf) = op) :
     PackStepOutSpec P pp.words pcByte hi mem bank
-      (stepPackedOp ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩
+      (stepPackedOp ⟨pp.fns, pp.consts, pp.cold, pp.stdKernels⟩
         pp.words pcByte hi mem bank inv hf op hOp) := by
   have hm := (checkPacked_sound hchk).1
   have hpcB : pcByte = (pcByte >>> 3) * 8 := packHaltsByte_pcByte hm hp
@@ -707,15 +664,9 @@ private theorem stepPackedOp_sound (P : Prog) (pp : PackedProg)
   | op124 => arm_op hOp hm hpcB hdecBase packArm124 dec_op124 124
   | op125 => arm_op hOp hm hpcB hdecBase packArm125 dec_op125 125
   | op126 => arm_op hOp hm hpcB hdecBase packArm126 dec_op126 126
-  | op128 =>
-    have hOp := PackOp.byte_eq hOp; dsimp only [stepPackedOp, PackStepOutSpec]
-    exact ⟨hf, Or.inl hOp⟩
-  | op129 =>
-    have hOp := PackOp.byte_eq hOp; dsimp only [stepPackedOp, PackStepOutSpec]
-    exact ⟨hf, Or.inr (Or.inl hOp)⟩
   | op130 =>
     have hOp := PackOp.byte_eq hOp; dsimp only [stepPackedOp, PackStepOutSpec]
-    exact ⟨hf, Or.inr (Or.inr (Or.inl hOp))⟩
+    exact ⟨hf, hOp⟩
   | op136 => arm_op hOp hm hpcB hdecBase packArm136 dec_op136 136
   | op137 => arm_op hOp hm hpcB hdecBase packArm137 dec_op137 137
   | op138 => arm_op hOp hm hpcB hdecBase packArm138 dec_op138 138
@@ -741,7 +692,7 @@ private theorem stepPackedOp_sound (P : Prog) (pp : PackedProg)
   | op155 => arm_sup hOp hchk hp execSup155_sound
   | op255 =>
     have hOp := PackOp.byte_eq hOp; dsimp only [stepPackedOp, PackStepOutSpec]
-    exact ⟨hf, Or.inr (Or.inr (Or.inr hOp))⟩
+    exact ⟨hf, hOp⟩
   | _ => exact False.elim (invalid_op_absurd hchk hpc hpcB hf (PackOp.byte_eq hOp) rfl)
 
 /-- Unified semantic step soundness (`PackStepSpec`): `stepPacked` preserves `pcByte = pc * 8`,
@@ -750,7 +701,7 @@ preserves `VM.runSafeSlow` across base ops, chain-validated superops, `128 = Lim
 `129 = NatDivKernel`. -/
 public theorem stepPacked_sound (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (env : PackEnv)
-    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.limbs, pp.stdKernels⟩)
+    (henv : env = ⟨pp.fns, pp.consts, pp.cold, pp.stdKernels⟩)
     (w : ByteArray) (hw : w = pp.words)
     (pcByte : USize) (hi mem : ByteArray) (bank : CallBank)
     (hp : PackHaltsByte P pcByte hi mem bank)

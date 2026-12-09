@@ -236,13 +236,6 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 #print axioms LeanQbe.T.FastInterp.stepBank_preserves_packStateRel
 
 /-- info:
-'LeanQbe.T.FastInterp.checkLimbSideTable_sound'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.checkLimbSideTable_sound
-
-/-- info:
 'LeanQbe.T.FastInterp.checkMeta_progLiveGate'
 depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
@@ -276,20 +269,6 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.AVMStateLiveRel.of_liveStateRel
-
-/-- info:
-'LeanQbe.T.FastInterp.execLimbKernelHi_refines_frame'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.execLimbKernelHi_refines_frame
-
-/-- info:
-'LeanQbe.T.FastInterp.limbKernel_hi_avm_equiv'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.limbKernel_hi_avm_equiv
 
 /-- info:
 'LeanQbe.T.FastInterp.limbKernel_packedStepRel_iter'
@@ -495,20 +474,6 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 #print axioms LeanQbe.T.FastInterp.stepPackColdInv_eq
 
 /-- info:
-'LeanQbe.T.FastInterp.stepPackLimbInv_eq'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.stepPackLimbInv_eq
-
-/-- info:
-'LeanQbe.T.FastInterp.stepPackNatDivInv_eq'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.stepPackNatDivInv_eq
-
-/-- info:
 'LeanQbe.T.FastInterp.stepPackLimbStdInv_eq'
 depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
@@ -607,20 +572,6 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 #print axioms LeanQbe.T.FastInterp.execSup79_sound
 
 /-- info:
-'LeanQbe.T.FastInterp.stepPackLimbK_spec'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.stepPackLimbK_spec
-
-/-- info:
-'LeanQbe.T.FastInterp.stepPackNatDivK_spec'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.stepPackNatDivK_spec
-
-/-- info:
 'LeanQbe.T.FastInterp.stepPackLimbStdK_spec'
 depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
@@ -684,11 +635,11 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 #print axioms LeanQbe.T.FastInterp.execAddMulHiCPS_eq
 
 /-- info:
-'LeanQbe.T.FastInterp.stepPackLimbDispatchK_spec'
+'LeanQbe.T.FastInterp.stepPackStdCold255K_spec'
 depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.stepPackLimbDispatchK_spec
+#print axioms LeanQbe.T.FastInterp.stepPackStdCold255K_spec
 
 /-- info:
 'LeanQbe.T.FastInterp.execSortShiftHiCPS_eq'

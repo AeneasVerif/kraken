@@ -1555,11 +1555,10 @@ private def runBigNumCase (V : Verified6)
       let gotChk := (got?.getD []).foldl (fun acc x => acc ^^^ x) 0
       let runNs := st.initMemNs + st.runSafeNs
       let statusStr := if verified then "ok" else "FAIL"
-      let nKernels := (bignumFiOpt_limbKernels V.P).size
       IO.println (s!"bench=bignum case={name} na={na} nb={nb} iters={iters} reps={reps} " ++
         s!"rc={st.rc} exp_rc={expRc} chk={fmtHexU64 chk} got_chk={fmtHexU64 gotChk} " ++
         s!"status={statusStr} prepass={doPrepass} slot_alloc={doSlotAlloc} fused={doFuse} " ++
-        s!"pack64={doPack64} limb_kernels={nKernels} ins={rawIns}->{saIns}->{V.P.code.size} " ++
+        s!"pack64={doPack64} ins={rawIns}->{saIns}->{V.P.code.size} " ++
         s!"compile_ms={fmtMs compNs} opt_ms={fmtMs optNs} slot_ms={fmtMs slotNs} " ++
         s!"fuse_ms={fmtMs fuseNs} pack_ms={fmtMs packNs} " ++
         s!"initMem_ms={fmtMs st.initMemNs} runSafe_ms={fmtMs st.runSafeNs} run_ms={fmtMs runNs}")
@@ -1799,19 +1798,13 @@ private def runSelfTest (frontend : FiFrontend)
       let a4 := mkDetLimbs 4 0x123456789abcdef0 0x9e3779b97f4a7c15
       let b4 := mkDetLimbs 4 0xfedcba9876543210 0xbf58476d1ce4e5b9
       let b2 := mkDetLimbs 2 0xfedcba9876543210 0xbf58476d1ce4e5b9
-      let kernels := bignumFiOpt_limbKernels V.P
       let r1 ← runBigNumCase V packOpt hPre doPrepass doSlotAlloc doFuse doPack64 rawIns saIns
         optNs compNs slotNs fuseNs packNs "self_mul4" 0 a4 b4 1
       let r2 ← runBigNumCase V packOpt hPre doPrepass doSlotAlloc doFuse doPack64 rawIns saIns
         optNs compNs slotNs fuseNs packNs "self_add4" 1 a4 b4 1
       let r3 ← runBigNumCase V packOpt hPre doPrepass doSlotAlloc doFuse doPack64 rawIns saIns
         optNs compNs slotNs fuseNs packNs "self_divmod4_2" 2 a4 b2 1
-      let rK ←
-        if kernels.size == 5 then pure (0 : UInt32)
-        else do
-          IO.eprintln s!"FAIL [bignum limb_kernels]: expected 5, got {kernels.size}"
-          pure (1 : UInt32)
-      if r1 == 0 && r2 == 0 && r3 == 0 && rK == 0 then pure (0 : UInt32) else pure (1 : UInt32)
+      if r1 == 0 && r2 == 0 && r3 == 0 then pure (0 : UInt32) else pure (1 : UInt32)
 
   -- 7. UnionFind (`ufFiMod` call == inline parity) & CEC (`cecFiConcreteMod` `nvProbBs` -> `20`).
   let ufRc ← runUfCmd frontend doPrepass doSlotAlloc doFuse doParallel doPack64 inlMode 1

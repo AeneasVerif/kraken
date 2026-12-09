@@ -14,8 +14,7 @@ public import LeanQbe.T.FastInterp.ScanKernel
 public import LeanQbe.T.FastInterp.ScanKernelLin
 public import LeanQbe.T.FastInterp.Leb128Kernel
 public import LeanQbe.T.FastInterp.MemBitKernel
-public import LeanQbe.T.FastInterp.NatGcdKernel
-public import LeanQbe.T.FastInterp.Pack64NatGcd
+public import LeanQbe.T.FastInterp.Pack64Closure
 public import LeanQbe.T.FastInterp.IndirectScanKernel
 public import LeanQbe.T.FastInterp.SortShiftKernel
 public import LeanQbe.T.FastInterp.Pack64Float64
@@ -59,7 +58,6 @@ abbrev stdSubLimbAdd : UInt8 := 1
 abbrev stdSubScan : UInt8 := 2
 abbrev stdSubLeb128 : UInt8 := 3
 abbrev stdSubMemBit : UInt8 := 4
-abbrev stdSubNatGcd : UInt8 := 5
 abbrev stdSubIndirectScan : UInt8 := 6
 abbrev stdSubSortShift : UInt8 := 7
 abbrev stdSubFloat64 : UInt8 := 8
@@ -72,14 +70,13 @@ inductive StdKernelDesc where
   | scan (d : ScanKernelDesc)
   | leb128 (d : Leb128KernelDesc)
   | memBit (d : MemBitKernelDesc)
-  | natGcd
   | indirectScan (d : IndirectScanDesc)
   | sortShift (d : SortShiftDesc)
   | float64 (op : Float64Op)
   | addMul (d : AddMulDesc)
   deriving DecidableEq, Repr, BEq
 
-instance : Inhabited StdKernelDesc := ⟨.natGcd⟩
+instance : Inhabited StdKernelDesc := ⟨.float64 .add⟩
 
 /-- Side-table entry pairing an owning function index with a verified `StdKernelDesc`. -/
 structure StdKernelEntry where
@@ -94,7 +91,6 @@ structure StdKernelEntry where
   | .scan _ => stdSubScan
   | .leb128 _ => stdSubLeb128
   | .memBit _ => stdSubMemBit
-  | .natGcd => stdSubNatGcd
   | .indirectScan _ => stdSubIndirectScan
   | .sortShift _ => stdSubSortShift
   | .float64 _ => stdSubFloat64
@@ -107,7 +103,6 @@ structure StdKernelEntry where
   | .scan d => d.headerOff
   | .leb128 d => d.headerOff
   | .memBit d => d.headerOff
-  | .natGcd => 0
   | .indirectScan d => d.headerOff
   | .sortShift d => d.headerOff
   | .float64 _ => 0
@@ -128,7 +123,6 @@ structure StdKernelEntry where
     match d.op with
     | .bitScan _ _ _ fOff => [d.exitOff, fOff]
     | _ => [d.exitOff]
-  | .natGcd => []
   | .indirectScan d => d.exitOffs
   | .sortShift d => [d.exitOff]
   | .float64 _ => []
@@ -256,10 +250,6 @@ def checkStdExits (P : Prog) (fnIdx : Nat) (fn : FnInfo) (offs : List Nat) : Boo
 def checkStdKernelWord (P : Prog) (fnIdx : Nat) (fn : FnInfo) (pc : Nat)
     (desc : StdKernelDesc) : Bool :=
   match desc with
-  | .natGcd =>
-    P.wf && progClosed P &&
-    decide (pc = fn.entry.toNat) &&
-    checkBnNatGcdCanon P fnIdx
   | .float64 op =>
     P.wf && progClosed P &&
     decide (pc = fn.entry.toNat) &&
@@ -295,7 +285,7 @@ def checkStdKernelWord (P : Prog) (fnIdx : Nat) (fn : FnInfo) (pc : Nat)
       decide (checkSortShiftAt fn slice liveIn d.headerOff = some d)
     | .addMul d =>
       decide (checkAddMulAt P.fns fn slice liveIn d.headerOff = some d)
-    | .natGcd | .float64 _ => false
+    | .float64 _ => false
 
 /-! ## 4. Single-Pass Untrusted Program Recognizer (`recognizeProgStdKernels`) -/
 
@@ -313,15 +303,11 @@ def recognizeProgStdKernels (P : Prog) (skipPcs : Array Bool) :
     if fnIdx < 65536 then
       let fn := P.fns[fnIdx]!
       let ent := fn.entry.toNat
-      let isNatGcd := checkBnNatGcdCanon P fnIdx
-      let f64Op? := if isNatGcd then none else recognizeFloat64Fn P fnIdx
+      let f64Op? := recognizeFloat64Fn P fnIdx
       if ent < P.code.size && !skipPcs.getD ent false && out.size < 65535 then
-        if isNatGcd then
-          out := out.push (ent, ⟨UInt32.ofNat fnIdx, .natGcd⟩)
-        else
-          match f64Op? with
-          | some op => out := out.push (ent, ⟨UInt32.ofNat fnIdx, .float64 op⟩)
-          | none => pure ()
+        match f64Op? with
+        | some op => out := out.push (ent, ⟨UInt32.ofNat fnIdx, .float64 op⟩)
+        | none => pure ()
       let slice := extractSlice P.code fn
       let hasLeb := slice.any isLeb128TriggerInstr
       let hasAddMul := slice.any isAddMulUmul64Instr
@@ -407,7 +393,7 @@ def recognizeProgStdKernels (P : Prog) (skipPcs : Array Bool) :
                 else none
             match cand? with
             | some desc =>
-              if !(st == 0 && (isNatGcd || f64Op?.isSome)) &&
+              if !(st == 0 && f64Op?.isSome) &&
                   checkStdKernelWord P fnIdx fn pc desc then
                 out := out.push (pc, ⟨UInt32.ofNat fnIdx, desc⟩)
             | none => pure ()
@@ -639,7 +625,6 @@ def encodeStdKernelEntry (out : ByteArray) (ent : StdKernelEntry) : ByteArray :=
     | .bitUnary _ src mask => encInvExpr (encBitAddr o src) mask
     | .bitBinary _ srcA srcB => encBitAddr (encBitAddr o srcA) srcB
     | .bitScan _ arr arg fOff => skPushU32 (encInvExpr (encBitAddr o arr) arg) (UInt32.ofNat fOff)
-  | .natGcd => o
   | .indirectScan (.u32U8 d) =>
     let fl : UInt8 :=
       (if d.idx32 then 1 else 0) ||| (if d.sOff?.isSome then 2 else 0) |||
@@ -874,7 +859,6 @@ def decodeStdKernelEntry (b : ByteArray) (o : Nat) : Option (StdKernelEntry × N
       inclusive := (fl &&& 4) != 0, idx32 := (fl &&& 8) != 0, isRotated := (fl &&& 16) != 0
       headerOff := hdr.toNat, bodyOff := body.toNat, exitOff := ex.toNat
     }⟩, o)
-  | 5 => pure (⟨fnIdx, .natGcd⟩, o)
   | 6 =>
     let (ik, o) ← skRdU8 b o
     match ik.toNat with
@@ -1097,13 +1081,6 @@ theorem checkStdKernelWord_memBit {P : Prog} {fnIdx pc : Nat} {fn : FnInfo}
   unfold checkStdKernelWord at h; simp only [Bool.and_eq_true, decide_eq_true_eq] at h
   exact ⟨h.1.1.1.1.1, h.1.1.1.1.2, h.1.1.1.2, h.1.1.2, h.1.2, h.2⟩
 
-theorem checkStdKernelWord_natGcd {P : Prog} {fnIdx pc : Nat} {fn : FnInfo}
-    (h : checkStdKernelWord P fnIdx fn pc .natGcd = true) :
-    P.wf = true ∧ progClosed P = true ∧ pc = fn.entry.toNat ∧
-    checkBnNatGcdCanon P fnIdx = true := by
-  unfold checkStdKernelWord at h; simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  exact ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩
-
 theorem checkStdKernelWord_indirectScan {P : Prog} {fnIdx pc : Nat} {fn : FnInfo}
     {d : IndirectScanDesc} (h : checkStdKernelWord P fnIdx fn pc (.indirectScan d) = true) :
     P.wf = true ∧ progClosed P = true ∧ pc = fn.entry.toNat + d.headerOff ∧
@@ -1187,7 +1164,7 @@ kernels (`0 lean_inc` on `desc` / `v_mem` / `v_hi`), and returns relative exit P
     execAddMulHiCPS d hi mem hhi
       (fun hi' mem' _ => .ok d.exitOff hi' mem')
       (fun hi' mem' _ _ _ => .fallback hi' mem')
-  | .natGcd | .float64 _ => .fallback hi mem
+  | .float64 _ => .fallback hi mem
 
 public theorem execStdKernelHi_addMul_eq (d : AddMulDesc) (hi mem : ByteArray)
     (hhi : hi.size < USize.size) :
@@ -1234,7 +1211,7 @@ public theorem execStdKernelHi_fallback_eq {desc : StdKernelDesc} {hi mem hi' me
     rw [execStdKernelHi_addMul_eq] at h
     cases hsub : execAddMulHi d hi mem hhi <;> simp only [hsub] at h <;> cases h
     exact ⟨rfl, rfl⟩
-  | natGcd | float64 _ => dsimp only [execStdKernelHi] at h; cases h; exact ⟨rfl, rfl⟩
+  | float64 _ => dsimp only [execStdKernelHi] at h; cases h; exact ⟨rfl, rfl⟩
 
 /-! ## Zero-Allocation CPS Flat-Frame Executor for `IndirectScanDesc` (`subop = 6`) -/
 

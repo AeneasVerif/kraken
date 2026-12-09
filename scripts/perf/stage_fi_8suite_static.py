@@ -80,9 +80,6 @@ PACK64_VM_CLOSURE_MODULES: list[str] = [
     "LeanQbe.T.FastInterp.VMStep",
     "LeanQbe.T.FastInterp.VM",
     "LeanQbe.T.FastInterp.VMTypes",
-    "LeanQbe.T.FastInterp.LimbKernel",
-    "LeanQbe.T.FastInterp.NatDivKernel",
-    "LeanQbe.T.FastInterp.Pack64NatDiv",
     "LeanQbe.T.FastInterp.Frame",
     "LeanQbe.T.FastInterp.Mem",
     "LeanQbe.T.FastInterp.ByteArrayLE",
@@ -92,8 +89,8 @@ PACK64_VM_CLOSURE_MODULES: list[str] = [
     "LeanQbe.T.FastInterp.Core.AVMState",
     "LeanQbe.T.FastInterp.Core.WordOps",
     "LeanQbe.T.FastInterp.Core.Slot",
+    "LeanQbe.T.FastInterp.Pack64Closure",
     "LeanQbe.T.FastInterp.Pack64StdKernel",
-    "LeanQbe.T.FastInterp.Pack64NatGcd",
     "LeanQbe.T.FastInterp.MemKernel",
     "LeanQbe.T.FastInterp.MemKernelLin",
     "LeanQbe.T.FastInterp.LimbAddKernel",
@@ -101,7 +98,6 @@ PACK64_VM_CLOSURE_MODULES: list[str] = [
     "LeanQbe.T.FastInterp.ScanKernelLin",
     "LeanQbe.T.FastInterp.Leb128Kernel",
     "LeanQbe.T.FastInterp.MemBitKernel",
-    "LeanQbe.T.FastInterp.NatGcdKernel",
     "LeanQbe.T.FastInterp.IndirectScanKernel",
     "LeanQbe.T.FastInterp.SortShiftKernel",
     "LeanQbe.T.FastInterp.Pack64Float64",
@@ -400,13 +396,6 @@ def pushInstrRec (out : ByteArray) (tag b0 b1 : UInt8) (u32_0 : UInt32)
 """
 
 LOADER_POSTAMBLE = """
-def decodeLimbSrc (k : UInt8) (ptr len : Slot) : Option LimbSrc :=
-  match k.toNat with
-  | 0 => some .zero
-  | 1 => some (.uncond ptr)
-  | 2 => some (.cond ptr len)
-  | _ => none
-
 def decodeFnsLoop (b : ByteArray) (base cnt idx : Nat) (acc : Array FnInfo) : Array FnInfo :=
   if idx < cnt then
     let o := base + idx * 16
@@ -433,32 +422,6 @@ def decodeColdLoop (b : ByteArray) (base cnt idx : Nat) (acc : Array Instr) :
   else some acc
 termination_by cnt - idx
 
-def decodeLimbsLoop (b : ByteArray) (base cnt idx : Nat) (acc : Array LimbKernelDesc) :
-    Option (Array LimbKernelDesc) :=
-  if idx < cnt then
-    let o := base + idx * 32
-    let op : CarryOp := if rdU8 b o == 0 then .add else .sub
-    match decodeLimbSrc (rdU8 b (o + 1)) (rdU16 b (o + 4)) (rdU16 b (o + 6)),
-          decodeLimbSrc (rdU8 b (o + 2)) (rdU16 b (o + 8)) (rdU16 b (o + 10)) with
-    | some sA, some sB =>
-      let d : LimbKernelDesc := {
-        op := op
-        srcA := sA
-        srcB := sB
-        sOut := rdU16 b (o + 12)
-        sIdx := rdU16 b (o + 14)
-        sLim := rdU16 b (o + 16)
-        sCarry := rdU16 b (o + 18)
-        headerOff := (rdU32 b (o + 20)).toNat
-        bodyOff := (rdU32 b (o + 24)).toNat
-        exitOff := (rdU32 b (o + 28)).toNat
-        isRotated := rdU8 b (o + 3) != 0
-      }
-      decodeLimbsLoop b base cnt (idx + 1) (acc.push d)
-    | _, _ => none
-  else some acc
-termination_by cnt - idx
-
 @[export fi_p64_decode_prog]
 def decodeP64Prog (b : ByteArray) : Option PackedProg :=
   if b.size < 40 then none
@@ -466,39 +429,39 @@ def decodeP64Prog (b : ByteArray) : Option PackedProg :=
           rdU8 b 4 != 52 || rdU8 b 5 != 86 || rdU8 b 6 != 48 || rdU8 b 7 != 49 then none
   else
     -- Offset 12 is reserved (formerly `dirtyOk`; always 1 since `checkMeta` enforces `ProgLiveGate`).
+    -- Offset 32 is reserved (formerly `limbCnt`; must be 0 after PACK64-TRIM-1/2).
     let wLen := (rdU32 b 16).toNat
     let cLen := (rdU32 b 20).toNat
     let fCnt := (rdU32 b 24).toNat
     let coldCnt := (rdU32 b 28).toNat
     let limbCnt := (rdU32 b 32).toNat
     let stdCnt := (rdU32 b 36).toNat
-    let oWords := 40
-    let oConsts := oWords + wLen
-    let oFns := oConsts + cLen
-    let oCold := oFns + fCnt * 16
-    let oLimbs := oCold + coldCnt * 40
-    let oStd := oLimbs + limbCnt * 32
-    if oStd > b.size then none
+    if limbCnt != 0 then none
     else
-      let words := b.extract oWords oConsts
-      let consts := b.extract oConsts oFns
-      let fns := decodeFnsLoop b oFns fCnt 0 (Array.mkEmpty fCnt)
-      match decodeColdLoop b oCold coldCnt 0 (Array.mkEmpty coldCnt),
-            decodeLimbsLoop b oLimbs limbCnt 0 (Array.mkEmpty limbCnt),
-            decodeStdKernelsLoop b stdCnt 0 oStd (Array.mkEmpty stdCnt) with
-      | some cold, some limbs, some (stdKernels, oEnd) =>
-        if oEnd != b.size then none
-        else
-          some {
-            words := words
-            consts := consts
-            cold := cold
-            fns := fns
-            fnNames := #[]
-            limbs := limbs
-            stdKernels := stdKernels
-          }
-      | _, _, _ => none
+      let oWords := 40
+      let oConsts := oWords + wLen
+      let oFns := oConsts + cLen
+      let oCold := oFns + fCnt * 16
+      let oStd := oCold + coldCnt * 40
+      if oStd > b.size then none
+      else
+        let words := b.extract oWords oConsts
+        let consts := b.extract oConsts oFns
+        let fns := decodeFnsLoop b oFns fCnt 0 (Array.mkEmpty fCnt)
+        match decodeColdLoop b oCold coldCnt 0 (Array.mkEmpty coldCnt),
+              decodeStdKernelsLoop b stdCnt 0 oStd (Array.mkEmpty stdCnt) with
+        | some cold, some (stdKernels, oEnd) =>
+          if oEnd != b.size then none
+          else
+            some {
+              words := words
+              consts := consts
+              cold := cold
+              fns := fns
+              fnNames := #[]
+              stdKernels := stdKernels
+            }
+        | _, _ => none
 
 end FiPack64Codec
 """
@@ -835,9 +798,6 @@ def pushInstrRec (out : ByteArray) (tag b0 b1 : UInt8) (u32_0 : UInt32)
 
 {LOADER_POSTAMBLE.replace("namespace FiPack64Codec", "").replace("end FiPack64Codec", "").replace("@[export fi_p64_decode_prog]", "")}
 
-def encodeSrcKind : LimbSrc → UInt8
-  | .zero => 0 | .uncond _ => 1 | .cond _ _ => 2
-
 def serializeP64 (pp : PackedProg) (entryIdx : Nat) : ByteArray := Id.run do
   let mut out := ByteArray.emptyWithCapacity (40 + pp.words.size + pp.consts.size + pp.fns.size * 16)
   for ch in [76, 81, 80, 54, 52, 86, 48, 49] do
@@ -848,7 +808,7 @@ def serializeP64 (pp : PackedProg) (entryIdx : Nat) : ByteArray := Id.run do
   out := pushU32 out (UInt32.ofNat pp.consts.size)
   out := pushU32 out (UInt32.ofNat pp.fns.size)
   out := pushU32 out (UInt32.ofNat pp.cold.size)
-  out := pushU32 out (UInt32.ofNat pp.limbs.size)
+  out := pushU32 out 0
   out := pushU32 out (UInt32.ofNat pp.stdKernels.size)
   out := out ++ pp.words
   out := out ++ pp.consts
@@ -861,22 +821,6 @@ def serializeP64 (pp : PackedProg) (entryIdx : Nat) : ByteArray := Id.run do
     out := pushU16 out 0
   for ins in pp.cold do
     out := encodeInstr out ins
-  for d in pp.limbs do
-    out := out.push (match d.op with | .add => 0 | .sub => 1)
-    out := out.push (encodeSrcKind d.srcA)
-    out := out.push (encodeSrcKind d.srcB)
-    out := out.push (if d.isRotated then 1 else 0)
-    out := pushU16 out d.srcA.ptrSlot
-    out := pushU16 out d.srcA.lenSlot
-    out := pushU16 out d.srcB.ptrSlot
-    out := pushU16 out d.srcB.lenSlot
-    out := pushU16 out d.sOut
-    out := pushU16 out d.sIdx
-    out := pushU16 out d.sLim
-    out := pushU16 out d.sCarry
-    out := pushU32 out (UInt32.ofNat d.headerOff)
-    out := pushU32 out (UInt32.ofNat d.bodyOff)
-    out := pushU32 out (UInt32.ofNat d.exitOff)
   for sk in pp.stdKernels do
     out := encodeStdKernelEntry out sk
   return out
@@ -947,7 +891,7 @@ def emitOne (name : String) (M : Module) (entrySym : String) (outPath : String) 
   | none => throw (IO.userError s!"decodeP64Prog roundtrip returned none on {{name}}")
   | some pp2 =>
     if pp2.words != pp.words || pp2.consts != pp.consts || pp2.cold != pp.cold ||
-       pp2.fns != pp.fns || pp2.limbs != pp.limbs || pp2.stdKernels != pp.stdKernels then
+       pp2.fns != pp.fns || pp2.stdKernels != pp.stdKernels then
       throw (IO.userError s!"decodeP64Prog roundtrip mismatch on {{name}}")
   IO.FS.writeBinFile outPath blob
   let wc := scanWordCensus pp.words
@@ -961,7 +905,7 @@ def emitOne (name : String) (M : Module) (entrySym : String) (outPath : String) 
     ",\\"cold_count\\":" ++ toString pp.cold.size ++
     ",\\"cold_op255_words\\":" ++ toString wc.op255 ++
     ",\\"cold_ldbool\\":" ++ toString (countColdLdBool pp.cold) ++
-    ",\\"limb_kernels\\":" ++ toString pp.limbs.size ++
+    ",\\"limb_kernels\\":0" ++
     ",\\"op128_words\\":" ++ toString wc.op128 ++
     ",\\"nat_div_kernels\\":" ++ toString wc.op129 ++
     ",\\"std_kernels\\":" ++ toString pp.stdKernels.size ++
