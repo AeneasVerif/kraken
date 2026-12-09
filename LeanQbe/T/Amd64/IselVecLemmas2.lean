@@ -14,8 +14,6 @@ import LeanQbe.T.Logic.PeelTactics
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Amd64
 
 open Std
@@ -62,8 +60,13 @@ private theorem unpackMantissa_packComponents_binary32 (s : UnpackedFloat.Sign)
 private theorem unpack_not_isNaN_of_exp_ne {b : BitVec 32}
     (h : UnpackedFloat.unpackExponent (spec := .binary32) b ≠ -1#8) :
     (UnpackedFloat.unpack .binary32 b).isNaN = false := by
-  simp only [UnpackedFloat.unpack, h, ↓reduceIte]
-  split <;> first | rfl | (split <;> rfl)
+  dsimp only [UnpackedFloat.unpack]
+  simp only [h, ↓reduceIte]
+  by_cases h0 : UnpackedFloat.unpackExponent (spec := .binary32) b = 0#8 <;>
+    simp only [h0, ↓reduceIte]
+  · by_cases hm : UnpackedFloat.unpackMantissa (spec := .binary32) b = 0#23 <;>
+      simp only [hm] <;> rfl
+  · rfl
 
 private theorem packComponents_unpack_eq (a : BitVec 32) :
     UnpackedFloat.packComponents .binary32
@@ -74,25 +77,22 @@ private theorem packComponents_unpack_eq (a : BitVec 32) :
     UnpackedFloat.unpackSign, UnpackedFloat.unpackExponent, UnpackedFloat.unpackMantissa]
 
 private theorem unpack_notANumber_of_packedNaN :
-    UnpackedFloat.unpack .binary32 (UnpackedFloat.packedNaN .binary32) = .notANumber := by
-  simp [UnpackedFloat.unpack, UnpackedFloat.packedNaN]
+    UnpackedFloat.unpack .binary32 (UnpackedFloat.packedNaN .binary32) = .notANumber := rfl
 
 private theorem unpack_packedInfinity (s : UnpackedFloat.Sign) :
     UnpackedFloat.unpack .binary32 (UnpackedFloat.packedInfinity .binary32 s) = .infinity s := by
-  simp [UnpackedFloat.unpack, UnpackedFloat.packedInfinity,
-    unpackSign_packComponents_binary32, sign_ofBitVec_toBitVec]
+  cases s <;> rfl
 
 private theorem unpack_packedZero (s : UnpackedFloat.Sign) :
     UnpackedFloat.unpack .binary32 (UnpackedFloat.packedZero .binary32 s) = .zero s := by
-  simp [UnpackedFloat.unpack, UnpackedFloat.packedZero,
-    unpackSign_packComponents_binary32, sign_ofBitVec_toBitVec]
+  cases s <;> rfl
 
 private theorem isNaN_unpack_pack_binary32 (u : UnpackedFloat) :
     (UnpackedFloat.unpack .binary32 (UnpackedFloat.pack .binary32 u)).isNaN = u.isNaN := by
   cases u with
-  | notANumber => simp [UnpackedFloat.pack, unpack_notANumber_of_packedNaN, UnpackedFloat.isNaN]
-  | infinity s => simp [UnpackedFloat.pack, unpack_packedInfinity, UnpackedFloat.isNaN]
-  | zero s => simp [UnpackedFloat.pack, unpack_packedZero, UnpackedFloat.isNaN]
+  | notANumber => dsimp only [UnpackedFloat.pack]; rw [unpack_notANumber_of_packedNaN]
+  | infinity s => dsimp only [UnpackedFloat.pack]; rw [unpack_packedInfinity]
+  | zero s => dsimp only [UnpackedFloat.pack]; rw [unpack_packedZero]
   | finite s m e hm =>
     dsimp only [UnpackedFloat.pack]
     have h8 : Format.binary32.exponentBits = 8 := rfl
@@ -124,17 +124,18 @@ private theorem pack_unpack_of_not_isNaN (a : BitVec 32)
   unfold UnpackedFloat.unpack at hna ⊢
   by_cases hexp1 : UnpackedFloat.unpackExponent (spec := .binary32) a = -1#8
   · by_cases hman0 : UnpackedFloat.unpackMantissa (spec := .binary32) a = 0#23
-    · simp only [eq_true hexp1, eq_true hman0, ↓reduceIte, UnpackedFloat.pack,
-        UnpackedFloat.packedInfinity]
+    · simp only [eq_true hexp1, eq_true hman0, ↓reduceIte]
+      dsimp only [UnpackedFloat.pack, UnpackedFloat.packedInfinity]
       have h := packComponents_unpack_eq a; rwa [hexp1, hman0] at h
-    · simp [hexp1, hman0, UnpackedFloat.isNaN] at hna
+    · simp only [hexp1, hman0, ↓reduceIte] at hna
+      dsimp only [UnpackedFloat.isNaN] at hna; cases hna
   · by_cases hexp0 : UnpackedFloat.unpackExponent (spec := .binary32) a = 0#8
     · by_cases hman0 : UnpackedFloat.unpackMantissa (spec := .binary32) a = 0#23
-      · simp only [eq_false hexp1, eq_true hexp0, eq_true hman0, ↓reduceIte,
-          UnpackedFloat.pack, UnpackedFloat.packedZero]
+      · simp only [eq_false hexp1, eq_true hexp0, eq_true hman0, ↓reduceIte]
+        dsimp only [UnpackedFloat.pack, UnpackedFloat.packedZero]
         have h := packComponents_unpack_eq a; rwa [hexp0, hman0] at h
-      · simp only [eq_false hexp1, eq_true hexp0, ↓reduceIte, hman0, ↓reduceDIte,
-          UnpackedFloat.pack]
+      · simp only [eq_false hexp1, eq_true hexp0, ↓reduceIte, hman0, ↓reduceDIte]
+        dsimp only [UnpackedFloat.pack]
         have hnz : (UnpackedFloat.unpackMantissa (spec := .binary32) a).toNat ≠ 0 :=
           fun h => hman0 (BitVec.eq_of_toNat_eq (by simpa using h))
         have hlog : (UnpackedFloat.unpackMantissa (spec := .binary32) a).toNat.log2 < 23 :=
@@ -153,7 +154,8 @@ private theorem pack_unpack_of_not_isNaN (a : BitVec 32)
             UnpackedFloat.unpackMantissa (spec := .binary32) a from
               BitVec.eq_of_toNat_eq (by simp)]
         have h := packComponents_unpack_eq a; rwa [hexp0] at h
-    · simp only [eq_false hexp1, eq_false hexp0, ↓reduceIte, UnpackedFloat.pack]
+    · simp only [eq_false hexp1, eq_false hexp0, ↓reduceIte]
+      dsimp only [UnpackedFloat.pack]
       have hbi_eq : (↑(UnpackedFloat.unpackExponent (spec := .binary32) a).toNat -
           (↑Format.binary32.exponentBias + ↑(23 : Nat)) +
           ↑Format.binary32.exponentBias + ↑(23 : Nat) : Int).toNat =
@@ -220,22 +222,26 @@ private theorem isFloatNaN_quiet (a : BitVec 32) (h : isFloatNaN .s a = true) :
     have hman' : UnpackedFloat.unpackMantissa (spec := .binary32) (a ||| 0x400000#32) ≠ 0#23 := by
       intro hz; have h22 := congrArg (fun bv : BitVec 23 => bv.getLsbD 22) hz
       simp [UnpackedFloat.unpackMantissa] at h22
-    simp [hexp', hman', UnpackedFloat.isNaN]
+    simp only [hexp', hman', ↓reduceIte]
+    rfl
   · simp only [eq_false hexp, ↓reduceIte] at h
     by_cases hexp0 : UnpackedFloat.unpackExponent (spec := .binary32) a = 0#8
     · simp only [eq_true hexp0, ↓reduceIte] at h
       by_cases hman0 : UnpackedFloat.unpackMantissa (spec := .binary32) a = 0#23 <;>
-        simp [hman0, UnpackedFloat.isNaN] at h
-    · simp [eq_false hexp0, UnpackedFloat.isNaN] at h
+        simp only [hman0] at h <;>
+        · dsimp only [UnpackedFloat.isNaN] at h; cases h
+    · simp only [eq_false hexp0, ↓reduceIte] at h
+      dsimp only [UnpackedFloat.isNaN] at h; cases h
 
 private theorem toFloat32_isNaN_eq (a : BitVec 32) :
     a.toFloat32.isNaN = isFloatNaN .s a := by
-  simp only [BitVec.toFloat32, Float32.isNaN, Float32.Model.isNaN, Float32.Model.unpack]
+  dsimp only [BitVec.toFloat32, Float32.isNaN, Float32.Model.isNaN, Float32.Model.unpack,
+    isFloatNaN, unpackFloat]
   exact isNaN_unpack_pack_binary32 (UnpackedFloat.unpack .binary32 a)
 
 private theorem toFloat32_toModel_unpack (a : BitVec 32) (h : isFloatNaN .s a = false) :
     a.toFloat32.toModel.unpack = unpackFloat .s a := by
-  simp only [BitVec.toFloat32, Float32.Model.unpack, unpackFloat]
+  dsimp only [BitVec.toFloat32, Float32.Model.unpack, unpackFloat]
   change UnpackedFloat.unpack .binary32
     (UnpackedFloat.pack .binary32 (UnpackedFloat.unpack .binary32 a)) = _
   rw [pack_unpack_of_not_isNaN a h]; rfl
@@ -254,13 +260,15 @@ private theorem sseBinOp_floatResultWp (op : Float32 → Float32 → Float32)
   rw [toFloat32_isNaN_eq a, toFloat32_isNaN_eq b]
   by_cases ha : isFloatNaN .s a = true
   · have hna : unpackFloat .s a = .notANumber := by
-      dsimp only [isFloatNaN] at ha; cases h : unpackFloat .s a <;> simp_all [UnpackedFloat.isNaN]
+      dsimp only [isFloatNaN] at ha
+      cases h : unpackFloat .s a <;> rw [h] at ha <;> first | rfl | (cases ha)
     rw [hna, hop_nanL] at hk
     simpa [ha] using hk _ (isFloatNaN_quiet a ha)
   · have ha' := Bool.eq_false_iff.mpr ha
     by_cases hb : isFloatNaN .s b = true
     · have hnb : unpackFloat .s b = .notANumber := by
-        dsimp only [isFloatNaN] at hb; cases h : unpackFloat .s b <;> simp_all [UnpackedFloat.isNaN]
+        dsimp only [isFloatNaN] at hb
+        cases h : unpackFloat .s b <;> rw [h] at hb <;> first | rfl | (cases hb)
       rw [hnb, hop_nanR] at hk
       simpa [ha', hb] using hk _ (isFloatNaN_quiet b hb)
     · have hb' := Bool.eq_false_iff.mpr hb
@@ -270,7 +278,7 @@ private theorem sseBinOp_floatResultWp (op : Float32 → Float32 → Float32)
         rw [hop_bits, toFloat32_toModel_unpack a ha', toFloat32_toModel_unpack b hb']; rfl
       have hnan : (op a.toFloat32 b.toFloat32).isNaN =
           (mop .binary32 (unpackFloat .s a) (unpackFloat .s b)).isNaN := by
-        simp only [Float32.isNaN, Float32.Model.isNaN, Float32.Model.unpack]
+        dsimp only [Float32.isNaN, Float32.Model.isNaN, Float32.Model.unpack]
         change UnpackedFloat.isNaN (UnpackedFloat.unpack .binary32 (op _ _).toBitVec) = _
         rw [hpack]; exact isNaN_unpack_pack_binary32 _
       rw [hnan]
@@ -280,52 +288,57 @@ private theorem sseBinOp_floatResultWp (op : Float32 → Float32 → Float32)
       · have hres' := Bool.eq_false_iff.mpr hres
         simp only [hres', Bool.false_eq_true, ↓reduceIte] at hk ⊢; rwa [hpack]
 
-theorem sseBinOp_add_wp (a b : BitVec 32) (k : BitVec 32 → Prop) :
+public theorem sseBinOp_add_wp (a b : BitVec 32) (k : BitVec 32 → Prop) :
     floatResultWp .s (UnpackedFloat.add .binary32 (unpackFloat .s a) (unpackFloat .s b)) k →
     k (sseBinOp (· + ·) a b) :=
   sseBinOp_floatResultWp (· + ·) UnpackedFloat.add
     (fun _ _ => rfl) (fun _ => rfl) (fun x => by cases x <;> rfl) a b k
 
-theorem sseBinOp_sub_wp (a b : BitVec 32) (k : BitVec 32 → Prop) :
+public theorem sseBinOp_sub_wp (a b : BitVec 32) (k : BitVec 32 → Prop) :
     floatResultWp .s (UnpackedFloat.sub .binary32 (unpackFloat .s a) (unpackFloat .s b)) k →
     k (sseBinOp (· - ·) a b) :=
   sseBinOp_floatResultWp (· - ·) UnpackedFloat.sub
     (fun _ _ => rfl) (fun _ => rfl) (fun x => by cases x <;> rfl) a b k
 
-theorem x64IsF32Vec_size_pos {t : Ty} (h : x64IsF32Vec t = true) : 32 ≤ t.size := by
+public theorem x64IsF32Vec_size_pos {t : Ty} (h : x64IsF32Vec t = true) : 32 ≤ t.size := by
   induction t with
-  | bool | bits _ => simp [x64IsF32Vec] at h
-  | float f => cases f <;> simp [x64IsF32Vec] at h; decide
+  | bool | bits _ => dsimp only [x64IsF32Vec] at h; cases h
+  | float f => cases f <;> dsimp only [x64IsF32Vec] at h <;> first | decide | cases h
   | pair a b iha _ =>
-    simp only [x64IsF32Vec, Bool.and_eq_true, beq_iff_eq] at h
-    have := iha h.2; simp only [Ty.size]; omega
+    dsimp only [x64IsF32Vec] at h; rw [Bool.and_eq_true, beq_iff_eq] at h
+    have := iha h.2; dsimp only [Ty.size]; omega
 
-theorem x64IsF32Vec_128_eq {t : Ty} (hf : x64IsF32Vec t = true) (hsz : t.size = 128) :
+public theorem x64IsF32Vec_128_eq {t : Ty} (hf : x64IsF32Vec t = true) (hsz : t.size = 128) :
     t = v4f32 := by
   have f32_64 : ∀ u, x64IsF32Vec u = true → u.size = 64 → u = .pair (.float .s) (.float .s) := by
     intro u hu husz
     cases u with
-    | bool | bits _ => simp [x64IsF32Vec] at hu
-    | float f => cases f <;> simp [x64IsF32Vec, Ty.size, Fmt.width] at hu husz
+    | bool | bits _ => dsimp only [x64IsF32Vec] at hu; cases hu
+    | float f =>
+      cases f <;> dsimp only [x64IsF32Vec, Ty.size, Fmt.width] at hu husz <;>
+        first | omega | cases hu
     | pair c d =>
-      simp only [x64IsF32Vec, Bool.and_eq_true, beq_iff_eq] at hu
+      dsimp only [x64IsF32Vec] at hu; rw [Bool.and_eq_true, beq_iff_eq] at hu
       rcases hu with ⟨rfl, hc⟩
-      have hc32 : c.size = 32 := by simp only [Ty.size] at husz; omega
+      have hc32 : c.size = 32 := by dsimp only [Ty.size] at husz; omega
       cases c with
-      | bool | bits _ => simp [x64IsF32Vec] at hc
-      | float f => cases f <;> simp [x64IsF32Vec, Ty.size] at hc hc32; rfl
+      | bool | bits _ => dsimp only [x64IsF32Vec] at hc; cases hc
+      | float f =>
+        cases f <;> dsimp only [x64IsF32Vec, Ty.size] at hc hc32 <;>
+          first | rfl | omega | cases hc
       | pair e f =>
-        simp only [x64IsF32Vec, Bool.and_eq_true, beq_iff_eq] at hc
+        dsimp only [x64IsF32Vec] at hc; rw [Bool.and_eq_true, beq_iff_eq] at hc
         rcases hc with ⟨rfl, he⟩
-        have := x64IsF32Vec_size_pos he; simp only [Ty.size] at hc32; omega
+        have := x64IsF32Vec_size_pos he; dsimp only [Ty.size] at hc32; omega
   cases t with
-  | bool | bits _ => simp [x64IsF32Vec] at hf
-  | float f => cases f <;> simp [x64IsF32Vec, Ty.size, Fmt.width] at hf hsz
+  | bool | bits _ => dsimp only [x64IsF32Vec] at hf; cases hf
+  | float f =>
+    cases f <;> dsimp only [x64IsF32Vec, Ty.size, Fmt.width] at hf hsz <;>
+      first | omega | cases hf
   | pair a b =>
-    simp only [x64IsF32Vec, Bool.and_eq_true, beq_iff_eq] at hf
+    dsimp only [x64IsF32Vec] at hf; rw [Bool.and_eq_true, beq_iff_eq] at hf
     rcases hf with ⟨rfl, ha⟩
-    have haeq := f32_64 a ha (by simp only [Ty.size] at hsz; omega)
-    rw [haeq]
+    rw [f32_64 a ha (by dsimp only [Ty.size] at hsz; omega)]
 
 end FloatBridge
 
@@ -333,74 +346,88 @@ end FloatBridge
 
 section BitVecBridges
 
-theorem x64IsI32Vec_dvd_32 {t : Ty} (h : x64IsI32Vec t = true) : 32 ∣ t.size := by
+private theorem x64IsI32Vec_bits (n : Nat) : x64IsI32Vec (.bits n) = (n == 32) := by
+  by_cases hn : n = 32
+  · subst hn; rfl
+  · rw [beq_eq_false_iff_ne.mpr hn]
+    delta x64IsI32Vec x64IsI32Vec.match_1 x64IsI32Vec._sparseCasesOn_1 x64IsI32Vec._f
+    dsimp only; rw [dite_eq_right (fun h => absurd h hn)]
+
+private theorem x64UniformI32Splat?_bits32 (x : BitVec 32) :
+    x64UniformI32Splat? (.bits 32) x = some (x.toNat % 32) := rfl
+
+public theorem x64IsI32Vec_dvd_32 {t : Ty} (h : x64IsI32Vec t = true) : 32 ∣ t.size := by
   induction t with
-  | bool | float _ => simp [x64IsI32Vec] at h
+  | bool | float _ => dsimp only [x64IsI32Vec] at h; cases h
   | bits n =>
     by_cases hn : n = 32
     · subst hn; exact ⟨1, rfl⟩
-    · simp [x64IsI32Vec, hn] at h
+    · rw [x64IsI32Vec_bits, beq_eq_false_iff_ne.mpr hn] at h; cases h
   | pair a b iha _ =>
-    simp only [x64IsI32Vec, Bool.and_eq_true, beq_iff_eq] at h
+    dsimp only [x64IsI32Vec] at h; rw [Bool.and_eq_true, beq_iff_eq] at h
     rcases h with ⟨rfl, ha⟩
     obtain ⟨k, hk⟩ := iha ha
-    exact ⟨k + k, by simp [Ty.size, hk, Nat.mul_add]⟩
+    exact ⟨k + k, by dsimp only [Ty.size]; omega⟩
 
-theorem x64IsF32Vec_dvd_32 {t : Ty} (h : x64IsF32Vec t = true) : 32 ∣ t.size := by
+public theorem x64IsF32Vec_dvd_32 {t : Ty} (h : x64IsF32Vec t = true) : 32 ∣ t.size := by
   induction t with
-  | bool | bits _ => simp [x64IsF32Vec] at h
-  | float f => cases f <;> simp [x64IsF32Vec] at h; exact ⟨1, rfl⟩
+  | bool | bits _ => dsimp only [x64IsF32Vec] at h; cases h
+  | float f => cases f <;> dsimp only [x64IsF32Vec] at h <;> first | exact ⟨1, rfl⟩ | cases h
   | pair a b iha _ =>
-    simp only [x64IsF32Vec, Bool.and_eq_true, beq_iff_eq] at h
+    dsimp only [x64IsF32Vec] at h; rw [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨k, hk⟩ := iha h.2
-    exact ⟨k + k, by simp [Ty.size, ← h.1, hk, Nat.mul_add]⟩
+    exact ⟨k + k, by dsimp only [Ty.size]; rw [← h.1, hk, Nat.mul_add]⟩
 
-theorem x64IsVecBits_dvd_32 {t : Ty} (h : x64IsVecBits t = true) : 32 ∣ t.size := by
+public theorem x64IsVecBits_dvd_32 {t : Ty} (h : x64IsVecBits t = true) : 32 ∣ t.size := by
   rcases Bool.or_eq_true_iff.mp h with h1 | h1
   · exact x64IsI32Vec_dvd_32 h1
   · exact x64IsF32Vec_dvd_32 h1
 
-theorem x64IsVecBits_pos {t : Ty} (h : x64IsVecBits t = true) : 0 < t.size := by
+public theorem x64IsVecBits_pair_elim {a b : Ty} (h : x64IsVecBits (.pair a b) = true) :
+    x64IsVecBits a = true ∧ x64IsVecBits b = true := by
+  dsimp only [x64IsVecBits] at h ⊢
+  rcases Bool.or_eq_true_iff.mp h with h1 | h1
+  · dsimp only [x64IsI32Vec] at h1; rw [Bool.and_eq_true, beq_iff_eq] at h1
+    rcases h1 with ⟨rfl, ha⟩
+    exact ⟨Bool.or_eq_true_iff.mpr (Or.inl ha), Bool.or_eq_true_iff.mpr (Or.inl ha)⟩
+  · dsimp only [x64IsF32Vec] at h1; rw [Bool.and_eq_true, beq_iff_eq] at h1
+    rcases h1 with ⟨rfl, ha⟩
+    exact ⟨Bool.or_eq_true_iff.mpr (Or.inr ha), Bool.or_eq_true_iff.mpr (Or.inr ha)⟩
+
+public theorem x64IsVecBits_pos {t : Ty} (h : x64IsVecBits t = true) : 0 < t.size := by
   induction t with
-  | bool => simp [x64IsVecBits, x64IsI32Vec, x64IsF32Vec] at h
+  | bool => dsimp only [x64IsVecBits, x64IsI32Vec, x64IsF32Vec] at h; cases h
   | bits n =>
     by_cases hn : n = 32
     · subst hn; decide
-    · simp [x64IsVecBits, x64IsI32Vec, x64IsF32Vec, hn] at h
-  | float f => cases f <;> simp [x64IsVecBits, x64IsI32Vec, x64IsF32Vec] at h; decide
+    · dsimp only [x64IsVecBits, x64IsF32Vec] at h
+      rw [x64IsI32Vec_bits, beq_eq_false_iff_ne.mpr hn] at h; cases h
+  | float f =>
+    cases f <;> dsimp only [Ty.size, Fmt.width] <;> decide
   | pair a b iha _ =>
-    rcases Bool.or_eq_true_iff.mp h with h1 | h1 <;>
-      simp only [x64IsI32Vec, x64IsF32Vec, Bool.and_eq_true, beq_iff_eq] at h1 <;>
-      have := iha (by simp [x64IsVecBits, h1.2]) <;> simp only [Ty.size] <;> omega
+    have := iha (x64IsVecBits_pair_elim h).1; dsimp only [Ty.size]; omega
 
-theorem x64IsVecBits_pair_elim {a b : Ty} (h : x64IsVecBits (.pair a b) = true) :
-    x64IsVecBits a = true ∧ x64IsVecBits b = true := by
-  rcases Bool.or_eq_true_iff.mp h with h1 | h1 <;>
-    simp only [x64IsI32Vec, x64IsF32Vec, Bool.and_eq_true, beq_iff_eq] at h1 <;>
-    obtain ⟨rfl, ha⟩ := h1 <;>
-    simp [x64IsVecBits, ha]
-
-theorem toBits_lift1_not {t : Ty} (h : x64IsVecBits t = true) (g : Bool → Bool) (x : Val t) :
+public theorem toBits_lift1_not {t : Ty} (h : x64IsVecBits t = true) (g : Bool → Bool) (x : Val t) :
     toBits t (lift1 (~~~ ·) g t x) = ~~~(toBits t x) := by
   induction t with
-  | bool => simp [x64IsVecBits, x64IsI32Vec, x64IsF32Vec] at h
+  | bool => dsimp only [x64IsVecBits, x64IsI32Vec, x64IsF32Vec] at h; cases h
   | bits _ | float _ => rfl
   | pair a b iha ihb =>
     obtain ⟨ha, hb⟩ := x64IsVecBits_pair_elim h
-    simp only [lift1, toBits, iha ha x.1, ihb hb x.2]
+    dsimp only [lift1, toBits]; rw [iha ha x.1, ihb hb x.2]
     bv_bit_grind [Ty.size]
 
-theorem toBits_lift2_bitwise
+public theorem toBits_lift2_bitwise
     (op : ∀ {n}, BitVec n → BitVec n → BitVec n) (opb : Bool → Bool → Bool)
     (hop : ∀ {n} (u v : BitVec n) i, i < n → (op u v).getLsbD i = opb (u.getLsbD i) (v.getLsbD i))
     {t : Ty} (h : x64IsVecBits t = true) (g : Bool → Bool → Bool) (x y : Val t) :
     toBits t (lift2 op g t x y) = op (toBits t x) (toBits t y) := by
   induction t with
-  | bool => simp [x64IsVecBits, x64IsI32Vec, x64IsF32Vec] at h
+  | bool => dsimp only [x64IsVecBits, x64IsI32Vec, x64IsF32Vec] at h; cases h
   | bits _ | float _ => rfl
   | pair a b iha ihb =>
     obtain ⟨ha, hb⟩ := x64IsVecBits_pair_elim h
-    simp only [lift2, toBits]
+    dsimp only [lift2, toBits]
     rw [iha ha x.1 y.1, ihb hb x.2 y.2]
     apply BitVec.eq_of_getLsbD_eq; intro i hi
     rw [BitVec.getLsbD_cast, hop _ _ i hi, BitVec.getLsbD_cast, BitVec.getLsbD_cast,
@@ -408,18 +435,18 @@ theorem toBits_lift2_bitwise
     by_cases hlt : i < a.size
     · simp only [hlt, ↓reduceIte]; exact hop _ _ i hlt
     · simp only [hlt, ↓reduceIte]
-      exact hop _ _ (i - a.size) (by simp only [Ty.size] at hi; omega)
+      exact hop _ _ (i - a.size) (by dsimp only [Ty.size] at hi; omega)
 
-theorem toBits_lift3_ternlog {t : Ty} (h : x64IsVecBits t = true) (imm : BitVec 8)
+public theorem toBits_lift3_ternlog {t : Ty} (h : x64IsVecBits t = true) (imm : BitVec 8)
     (g : Bool → Bool → Bool → Bool) (a b c : Val t) :
     toBits t (lift3 (fun x y z => LeanQbe.T.ternaryLogic x y z imm) g t a b c) =
       BitVec.ternaryLogic (toBits t a) (toBits t b) (toBits t c) imm := by
   induction t with
-  | bool => simp [x64IsVecBits, x64IsI32Vec, x64IsF32Vec] at h
+  | bool => dsimp only [x64IsVecBits, x64IsI32Vec, x64IsF32Vec] at h; cases h
   | bits _ | float _ => rfl
   | pair s u ihs ihu =>
     obtain ⟨hs, hu⟩ := x64IsVecBits_pair_elim h
-    simp only [lift3, toBits]
+    dsimp only [lift3, toBits]
     rw [ihs hs a.1 b.1 c.1, ihu hu a.2 b.2 c.2]
     apply BitVec.eq_of_getLsbD_eq; intro i hi
     rw [BitVec.getLsbD_cast, getLsbD_ternaryLogic _ _ _ imm i hi]
@@ -437,28 +464,28 @@ private theorem ternaryLogic_bin2 {w : Nat} (a b : BitVec w) (imm : BitVec 8) (r
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   rw [getLsbD_ternaryLogic a b b imm i hi]; exact h i hi
 
-theorem ternaryLogic_0x33 {w : Nat} (a x : BitVec w) :
+public theorem ternaryLogic_0x33 {w : Nat} (a x : BitVec w) :
     BitVec.ternaryLogic a x x 0x33#8 = ~~~x :=
   ternaryLogic_bin2 a x 0x33#8 (~~~x) fun i hi => by
     simp only [BitVec.getLsbD_not, hi, decide_true, Bool.true_and]
     cases a.getLsbD i <;> cases x.getLsbD i <;> rfl
 
-theorem ternaryLogic_0xC0 {w : Nat} (a b : BitVec w) :
+public theorem ternaryLogic_0xC0 {w : Nat} (a b : BitVec w) :
     BitVec.ternaryLogic a b b 0xC0#8 = a &&& b :=
   ternaryLogic_bin2 a b 0xC0#8 (a &&& b) fun i _ => by
     rw [BitVec.getLsbD_and]; cases a.getLsbD i <;> cases b.getLsbD i <;> rfl
 
-theorem ternaryLogic_0xFC {w : Nat} (a b : BitVec w) :
+public theorem ternaryLogic_0xFC {w : Nat} (a b : BitVec w) :
     BitVec.ternaryLogic a b b 0xFC#8 = a ||| b :=
   ternaryLogic_bin2 a b 0xFC#8 (a ||| b) fun i _ => by
     rw [BitVec.getLsbD_or]; cases a.getLsbD i <;> cases b.getLsbD i <;> rfl
 
-theorem ternaryLogic_0x3C {w : Nat} (a b : BitVec w) :
+public theorem ternaryLogic_0x3C {w : Nat} (a b : BitVec w) :
     BitVec.ternaryLogic a b b 0x3C#8 = a ^^^ b :=
   ternaryLogic_bin2 a b 0x3C#8 (a ^^^ b) fun i _ => by
     rw [BitVec.getLsbD_xor]; cases a.getLsbD i <;> cases b.getLsbD i <;> rfl
 
-theorem ternlog_keep_flip {w : Nat} (x bvB bvC : BitVec w) (imm : BitVec 8) :
+public theorem ternlog_keep_flip {w : Nat} (x bvB bvC : BitVec w) (imm : BitVec 8) :
     (x &&& (BitVec.ternaryLogic (BitVec.allOnes w) bvB bvC imm ^^^
         BitVec.ternaryLogic 0#w bvB bvC imm)) ^^^ BitVec.ternaryLogic 0#w bvB bvC imm =
       BitVec.ternaryLogic x bvB bvC imm := by
@@ -468,7 +495,7 @@ theorem ternlog_keep_flip {w : Nat} (x bvB bvC : BitVec w) (imm : BitVec 8) :
     BitVec.getLsbD_allOnes, BitVec.getLsbD_zero, hi, decide_true]
   cases x.getLsbD i <;> cases bvB.getLsbD i <;> cases bvC.getLsbD i <;> simp
 
-theorem packedBinOp32_cast {p q : Nat} (f : BitVec 32 → BitVec 32 → BitVec 32)
+public theorem packedBinOp32_cast {p q : Nat} (f : BitVec 32 → BitVec 32 → BitVec 32)
     (hp : p = q) (a b : BitVec p) :
     BitVec.packedBinOp 32 f (a.cast hp) (b.cast hp) = (BitVec.packedBinOp 32 f a b).cast hp := by
   subst hp; rfl
@@ -518,7 +545,7 @@ private theorem ofBits_v4f32_pack (w0 w1 w2 w3 : BitVec 32) :
   refine Prod.ext (Prod.ext ?_ ?_) (Prod.ext ?_ ?_) <;>
     bv_bit_grind [ofBits, Fmt.width, Ty.size]
 
-theorem sseBinOp_v4f32_spec (op : Float32 → Float32 → Float32)
+public theorem sseBinOp_v4f32_spec (op : Float32 → Float32 → Float32)
     (mop : Float.Model.Format → Float.Model.UnpackedFloat →
       Float.Model.UnpackedFloat → Float.Model.UnpackedFloat)
     (hlane : ∀ x y k, floatResultWp .s (mop .binary32 (unpackFloat .s x) (unpackFloat .s y)) k →
@@ -540,20 +567,20 @@ theorem sseBinOp_v4f32_spec (op : Float32 → Float32 → Float32)
   rw [hexpr]
   exact hlane a3 b3 _ (hlane a2 b2 _ (hlane a1 b1 _ (hlane a0 b0 _ hwp)))
 
-theorem toBits_lift2_add {t : Ty} (ht : x64IsI32Vec t = true) (g : Bool → Bool → Bool)
+public theorem toBits_lift2_add {t : Ty} (ht : x64IsI32Vec t = true) (g : Bool → Bool → Bool)
     (a b : Val t) :
     toBits t (lift2 (· + ·) g t a b) = BitVec.packedBinOp 32 (· + ·) (toBits t a) (toBits t b) := by
   induction t with
-  | bool | float _ => simp [x64IsI32Vec] at ht
+  | bool | float _ => dsimp only [x64IsI32Vec] at ht; cases ht
   | bits n =>
     by_cases hn : n = 32
     · subst hn; exact (packedBinOp32_32 (· + ·) a b).symm
-    · simp [x64IsI32Vec, hn] at ht
+    · rw [x64IsI32Vec_bits, beq_eq_false_iff_ne.mpr hn] at ht; cases ht
   | pair x y ihx ihy =>
-    simp only [x64IsI32Vec, Bool.and_eq_true, beq_iff_eq] at ht
+    dsimp only [x64IsI32Vec] at ht; rw [Bool.and_eq_true, beq_iff_eq] at ht
     obtain ⟨rfl, hx⟩ := ht
     have hdvd := x64IsI32Vec_dvd_32 hx
-    simp only [lift2, toBits]
+    dsimp only [lift2, toBits]
     rw [ihx hx a.1 b.1, ihy hx a.2 b.2, ← packedBinOp32_append (· + ·) hdvd]
     apply BitVec.eq_of_getLsbD_eq; intro i hi; simp
 
@@ -598,7 +625,7 @@ private theorem x64UniformI32Splat?_pair {x : Ty} {cb : Val (.pair x x)} {cnt : 
   peel1 h => c1 hx1; peel1 h => c2 hx2; peel1 h => _ heq
   rcases h with ⟨rfl⟩; exact ⟨rfl, by rw [← beq_iff_eq.mp heq]⟩
 
-theorem toBits_lift2_splat32 (op : ∀ {n}, BitVec n → BitVec n → BitVec n)
+public theorem toBits_lift2_splat32 (op : ∀ {n}, BitVec n → BitVec n → BitVec n)
     (f : Nat → BitVec 32 → BitVec 32) (cnt : Nat)
     (hstep : ∀ x y : BitVec 32, y.toNat % 32 = cnt → op x y = f cnt x)
     {t : Ty} (ht : x64IsI32Vec t = true) (g : Bool → Bool → Bool) (a cb : Val t)
@@ -608,42 +635,42 @@ theorem toBits_lift2_splat32 (op : ∀ {n}, BitVec n → BitVec n → BitVec n)
   | bool | float _ => dsimp only [x64IsI32Vec] at ht; cases ht
   | bits n =>
     by_cases hn : n = 32
-    · subst hn; simp only [x64UniformI32Splat?, Option.some.injEq] at hsplat
+    · subst hn; rw [x64UniformI32Splat?_bits32] at hsplat; injection hsplat with hsplat
       dsimp only [toBits, lift2]; rw [mapLanes32_32 (f cnt) a]; exact hstep a cb hsplat
-    · simp [x64IsI32Vec, hn] at ht
+    · rw [x64IsI32Vec_bits, beq_eq_false_iff_ne.mpr hn] at ht; cases ht
   | pair x y ihx ihy =>
-    dsimp only [x64IsI32Vec] at ht; simp only [Bool.and_eq_true, beq_iff_eq] at ht
+    dsimp only [x64IsI32Vec] at ht; rw [Bool.and_eq_true, beq_iff_eq] at ht
     obtain ⟨rfl, hx⟩ := ht
     obtain ⟨hs1, hs2⟩ := x64UniformI32Splat?_pair hsplat
     have hdvd := x64IsI32Vec_dvd_32 hx
-    simp only [lift2, toBits]
+    dsimp only [lift2, toBits]
     rw [ihx hx a.1 cb.1 hs1, ihy hx a.2 cb.2 hs2]
     apply BitVec.eq_of_getLsbD_eq; intro i hi
     rw [BitVec.getLsbD_cast, ← mapLanes32_append (f cnt) hdvd hdvd]; rfl
 
-theorem x64UniformI32Splat?_lt32 {t : Ty} {cb : Val t} {cnt : Nat}
+public theorem x64UniformI32Splat?_lt32 {t : Ty} {cb : Val t} {cnt : Nat}
     (ht : x64IsI32Vec t = true) (h : x64UniformI32Splat? t cb = some cnt) : cnt < 32 := by
   induction t with
   | bool | float _ => dsimp only [x64IsI32Vec] at ht; cases ht
   | bits n =>
     by_cases hn : n = 32
-    · subst hn; simp only [x64UniformI32Splat?, Option.some.injEq] at h; omega
-    · simp [x64IsI32Vec, hn] at ht
+    · subst hn; rw [x64UniformI32Splat?_bits32] at h; injection h with h; omega
+    · rw [x64IsI32Vec_bits, beq_eq_false_iff_ne.mpr hn] at ht; cases ht
   | pair x y ihx _ =>
-    dsimp only [x64IsI32Vec] at ht; simp only [Bool.and_eq_true, beq_iff_eq] at ht
+    dsimp only [x64IsI32Vec] at ht; rw [Bool.and_eq_true, beq_iff_eq] at ht
     obtain ⟨rfl, hx⟩ := ht
     exact ihx hx (x64UniformI32Splat?_pair h).1
 
-theorem shuffleDwords_eq {w : Nat} (a : BitVec w) (imm : BitVec 8) :
+public theorem shuffleDwords_eq {w : Nat} (a : BitVec w) (imm : BitVec 8) :
     LeanQbe.T.shuffleDwords a imm = a.shuffleDwords imm := rfl
 
-theorem shuffleBytes_eq {w : Nat} (a m : BitVec w) :
+public theorem shuffleBytes_eq {w : Nat} (a m : BitVec w) :
     LeanQbe.T.shuffleBytes a m = a.shuffleBytes m := rfl
 
-theorem alignBytes_eq {w : Nat} (hi lo : BitVec w) (imm : BitVec 8) :
+public theorem alignBytes_eq {w : Nat} (hi lo : BitVec w) (imm : BitVec 8) :
     LeanQbe.T.alignBytes hi lo imm = hi.alignBytes lo imm := rfl
 
-theorem blendWords_eq {w : Nat} (a b : BitVec w) (imm : BitVec 8) :
+public theorem blendWords_eq {w : Nat} (a b : BitVec w) (imm : BitVec 8) :
     LeanQbe.T.blendWords a b imm = a.blendWords b imm := rfl
 
 end BitVecBridges
@@ -661,11 +688,12 @@ private theorem x64Vpaddd_fallsTo (w : SlotWidth) (vd s1 s2 : RegMm) (s : Machin
           ((s.zmms.get512 s1).setWidth (x64AwOf w).bits)
           ((s.zmms.get512 s2).setWidth (x64AwOf w).bits))) }) := by
   intro _ p next jmp P hk
-  simp only [t_step_simp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx,
-    MachineData.setAvxReg, RegZmms.get_eq_setWidth, x64AvxRegOf_base]
+  simp only [t_step_simp]
+  dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx, MachineData.setAvxReg]
+  simp only [RegZmms.get_eq_setWidth, x64AvxRegOf_base]
   exact hk _ rfl
 
-theorem x64Vprord_fallsTo (w : SlotWidth) (vd vs : RegMm) (cnt : Nat) (hcnt : cnt < 32)
+public theorem x64Vprord_fallsTo (w : SlotWidth) (vd vs : RegMm) (cnt : Nat) (hcnt : cnt < 32)
     (s : MachineData) :
     Directive.FallsTo
       (x64Avx w (.vprord (.avx (x64AvxRegOf w vd)) (.avx (x64AvxRegOf w vs))
@@ -677,11 +705,12 @@ theorem x64Vprord_fallsTo (w : SlotWidth) (vd vs : RegMm) (cnt : Nat) (hcnt : cn
     rw [Int64_toBitVec_ofNat, take_eq_setWidth, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt (by omega : cnt < 2 ^ 64),
       Nat.mod_eq_of_lt (by omega : cnt < 2 ^ 8), Nat.mod_eq_of_lt hcnt]
-  simp only [t_step_simp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx,
-    MachineData.setAvxReg, RegZmms.get_eq_setWidth, x64AvxRegOf_base, ConstExpr.interp!, himm]
+  simp only [t_step_simp]
+  dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx, MachineData.setAvxReg]
+  simp only [RegZmms.get_eq_setWidth, x64AvxRegOf_base, ConstExpr.interp!, himm]
   exact hk _ rfl
 
-theorem x64Vpsrld_fallsTo (w : SlotWidth) (vd vs : RegMm) (cnt : Nat) (hcnt : cnt < 32)
+public theorem x64Vpsrld_fallsTo (w : SlotWidth) (vd vs : RegMm) (cnt : Nat) (hcnt : cnt < 32)
     (s : MachineData) :
     Directive.FallsTo
       (x64Avx w (.vpsrld (.avx (x64AvxRegOf w vd)) (.avx (x64AvxRegOf w vs))
@@ -692,80 +721,93 @@ theorem x64Vpsrld_fallsTo (w : SlotWidth) (vd vs : RegMm) (cnt : Nat) (hcnt : cn
   have himm : ((Int64.ofNat cnt).toBitVec.take 8).toNat = cnt := by
     rw [Int64_toBitVec_ofNat, take_eq_setWidth, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt (by omega : cnt < 2 ^ 64), Nat.mod_eq_of_lt (by omega : cnt < 2 ^ 8)]
-  simp only [t_step_simp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx,
-    MachineData.setAvxReg, RegZmms.get_eq_setWidth, x64AvxRegOf_base, ConstExpr.interp!, himm,
+  simp only [t_step_simp]
+  dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx, MachineData.setAvxReg]
+  simp only [RegZmms.get_eq_setWidth, x64AvxRegOf_base, ConstExpr.interp!, himm,
     show cnt < 32 from hcnt, ↓reduceIte]
   exact hk _ rfl
 
-theorem x64Pshufb_fallsTo (vd vs : RegMm) (s : MachineData) :
+public theorem x64Pshufb_fallsTo (vd vs : RegMm) (s : MachineData) :
     Directive.FallsTo (x64Avx128 (.pshufb (.avx (.xmm vd)) (.avx (.xmm vs)))) s
       (fun s' => s' = { s with zmms := (s.zmms.setLegacy (.xmm vd)
         (((s.zmms.get512 vd).setWidth 128).shuffleBytes ((s.zmms.get512 vs).setWidth 128))) }) := by
   intro _ p next jmp P hk
-  simp only [t_step_simp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxLegacy,
-    MachineData.setAvxLegacyReg, RegZmms.get_eq_setWidth, AvxReg.base]
+  simp only [t_step_simp]
+  dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxLegacy,
+    MachineData.setAvxLegacyReg]
+  simp only [RegZmms.get_eq_setWidth, AvxReg.base]
   exact hk _ rfl
 
-theorem x64Palignr_fallsTo (vd vs : RegMm) (imm : BitVec 8) (s : MachineData) :
+public theorem x64Palignr_fallsTo (vd vs : RegMm) (imm : BitVec 8) (s : MachineData) :
     Directive.FallsTo
       (x64Avx128 (.palignr (.avx (.xmm vd)) (.avx (.xmm vs)) (.int64 (Int64.ofNat imm.toNat)))) s
       (fun s' => s' = { s with zmms := (s.zmms.setLegacy (.xmm vd)
         (BitVec.alignBytes ((s.zmms.get512 vd).setWidth 128)
           ((s.zmms.get512 vs).setWidth 128) imm)) }) := by
   intro _ p next jmp P hk
-  simp only [t_step_simp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxLegacy,
-    MachineData.setAvxLegacyReg, RegZmms.get_eq_setWidth, AvxReg.base, ConstExpr.interp!,
+  simp only [t_step_simp]
+  dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxLegacy,
+    MachineData.setAvxLegacyReg]
+  simp only [RegZmms.get_eq_setWidth, AvxReg.base, ConstExpr.interp!,
     Int64_toBitVec_ofNat, imm8_take imm]
   exact hk _ rfl
 
-theorem x64Pblendw_fallsTo (vd vs : RegMm) (imm : BitVec 8) (s : MachineData) :
+public theorem x64Pblendw_fallsTo (vd vs : RegMm) (imm : BitVec 8) (s : MachineData) :
     Directive.FallsTo
       (x64Avx128 (.pblendw (.avx (.xmm vd)) (.avx (.xmm vs)) (.int64 (Int64.ofNat imm.toNat)))) s
       (fun s' => s' = { s with zmms := (s.zmms.setLegacy (.xmm vd)
         (((s.zmms.get512 vd).setWidth 128).blendWords
           ((s.zmms.get512 vs).setWidth 128) imm)) }) := by
   intro _ p next jmp P hk
-  simp only [t_step_simp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxLegacy,
-    MachineData.setAvxLegacyReg, RegZmms.get_eq_setWidth, AvxReg.base, ConstExpr.interp!,
+  simp only [t_step_simp]
+  dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxLegacy,
+    MachineData.setAvxLegacyReg]
+  simp only [RegZmms.get_eq_setWidth, AvxReg.base, ConstExpr.interp!,
     Int64_toBitVec_ofNat, imm8_take imm]
   exact hk _ rfl
 
-theorem x64Addps_fallsTo (vd vs : RegMm) (s : MachineData) :
+public theorem x64Addps_fallsTo (vd vs : RegMm) (s : MachineData) :
     Directive.FallsTo (x64Avx128 (.addps (.avx (.xmm vd)) (.avx (.xmm vs)))) s
       (fun s' => s' = { s with zmms := (s.zmms.setLegacy (.xmm vd)
         (BitVec.packedBinOp 32 (sseBinOp (· + ·))
           ((s.zmms.get512 vd).setWidth 128) ((s.zmms.get512 vs).setWidth 128))) }) := by
   intro _ p next jmp P hk
-  simp only [t_step_simp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxLegacy,
-    MachineData.setAvxLegacyReg, RegZmms.get_eq_setWidth, AvxReg.base]
+  simp only [t_step_simp]
+  dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxLegacy,
+    MachineData.setAvxLegacyReg]
+  simp only [RegZmms.get_eq_setWidth, AvxReg.base]
   exact hk _ rfl
 
-theorem x64Subps_fallsTo (vd vs : RegMm) (s : MachineData) :
+public theorem x64Subps_fallsTo (vd vs : RegMm) (s : MachineData) :
     Directive.FallsTo (x64Avx128 (.subps (.avx (.xmm vd)) (.avx (.xmm vs)))) s
       (fun s' => s' = { s with zmms := (s.zmms.setLegacy (.xmm vd)
         (BitVec.packedBinOp 32 (sseBinOp (· - ·))
           ((s.zmms.get512 vd).setWidth 128) ((s.zmms.get512 vs).setWidth 128))) }) := by
   intro _ p next jmp P hk
-  simp only [t_step_simp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxLegacy,
-    MachineData.setAvxLegacyReg, RegZmms.get_eq_setWidth, AvxReg.base]
+  simp only [t_step_simp]
+  dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxLegacy,
+    MachineData.setAvxLegacyReg]
+  simp only [RegZmms.get_eq_setWidth, AvxReg.base]
   exact hk _ rfl
 
-theorem x64VmovOut64_reg_fallsTo (rd : Reg64) (vs : RegMm) (s : MachineData) :
+public theorem x64VmovOut64_reg_fallsTo (rd : Reg64) (vs : RegMm) (s : MachineData) :
     Directive.FallsTo (x64Avx128 (.vmovOut .W64 (.reg (q rd)) (.xmm vs))) s
       (fun s' => s' = { s with regs := s.regs.set64 rd ((s.zmms.get512 vs).setWidth 64) }) := by
   intro _ p next jmp P hk
-  simp only [t_step_simp, AvxOperation.interp, RegZmms.get_eq_setWidth, AvxReg.base,
+  simp only [t_step_simp]
+  dsimp only [AvxOperation.interp]
+  simp only [RegZmms.get_eq_setWidth, AvxReg.base,
     take_eq_setWidth, BitVec.setWidth_setWidth_of_le _ (by decide : 64 ≤ 128)]
   exact hk _ rfl
 
-theorem x64Mov32_fallsTo (rd rs : Reg64) (s : MachineData) :
+public theorem x64Mov32_fallsTo (rd rs : Reg64) (s : MachineData) :
     Directive.FallsTo (ins32 (.mov (.reg (d rd)) (.reg (d rs)))) s (fun s' => s' =
       { s with regs := s.regs.set64 rd (BitVec.setWidth 64 ((s.regs.get64 rs).setWidth 32)) }) := by
   intro _ p next jmp P hk; simp only [t_step_simp]; exact hk _ rfl
 
 private theorem shift32_mask_eq : ((Int64.toBitVec 32).take 8).toNat &&& 63 = 32 := by decide
 
-theorem x64Shl32Imm_fallsTo (r : Reg64) (s : MachineData) :
+public theorem x64Shl32Imm_fallsTo (r : Reg64) (s : MachineData) :
     Directive.FallsTo (ins (.shl (.reg (q r)) (.imm8 (.int64 32)))) s
       (fun s' => s'.dmem = s.dmem ∧ s'.zmms = s.zmms ∧
         s'.regs = s.regs.set64 r (s.regs.get64 r <<< (32 : Nat))) := by
@@ -775,7 +817,7 @@ theorem x64Shl32Imm_fallsTo (r : Reg64) (s : MachineData) :
     show (32 < 64) by decide, show (32 == 1) = false from rfl, Effects.All]
   intro _ _; exact hk _ ⟨rfl, rfl, rfl⟩
 
-theorem x64Shr32Imm_fallsTo (r : Reg64) (s : MachineData) :
+public theorem x64Shr32Imm_fallsTo (r : Reg64) (s : MachineData) :
     Directive.FallsTo (ins (.shr (.reg (q r)) (.imm8 (.int64 32)))) s
       (fun s' => s'.dmem = s.dmem ∧ s'.zmms = s.zmms ∧
         s'.regs = s.regs.set64 r ((s.regs.get64 r).ushiftRight 32)) := by
@@ -785,34 +827,49 @@ theorem x64Shr32Imm_fallsTo (r : Reg64) (s : MachineData) :
     show (32 < 64) by decide, show (32 == 1) = false from rfl, Effects.All]
   intro _ _; exact hk _ ⟨rfl, rfl, rfl⟩
 
-theorem x64Or64_fallsTo (rd rs : Reg64) (s : MachineData) :
+public theorem x64Or64_fallsTo (rd rs : Reg64) (s : MachineData) :
     Directive.FallsTo (ins (.or (.reg (q rd)) (.reg (q rs)))) s
       (fun s' => s'.dmem = s.dmem ∧ s'.zmms = s.zmms ∧
         s'.regs = s.regs.set64 rd (s.regs.get64 rd ||| s.regs.get64 rs)) := by
   intro _ p next jmp P hk
   simp only [t_step_simp, Effects.All]; intro _; exact hk _ ⟨rfl, rfl, rfl⟩
 
-theorem regMm_beq_true {a b : RegMm} (h : a = b) : (a == b) = true := by
+public theorem regMm_beq_true {a b : RegMm} (h : a = b) : (a == b) = true := by
   subst h; cases a <;> rfl
 
-theorem regMm_eq_of_beq {a b : RegMm} (h : (a == b) = true) : a = b := by
-  cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
+private def regMmOfCtorIdx? : Nat → Option RegMm
+  | 0 => some .mm0 | 1 => some .mm1 | 2 => some .mm2 | 3 => some .mm3 | 4 => some .mm4
+  | 5 => some .mm5 | 6 => some .mm6 | 7 => some .mm7 | 8 => some .mm8 | 9 => some .mm9
+  | 10 => some .mm10 | 11 => some .mm11 | 12 => some .mm12 | 13 => some .mm13 | 14 => some .mm14
+  | 15 => some .mm15 | 16 => some .mm16 | 17 => some .mm17 | 18 => some .mm18 | 19 => some .mm19
+  | 20 => some .mm20 | 21 => some .mm21 | 22 => some .mm22 | 23 => some .mm23 | 24 => some .mm24
+  | 25 => some .mm25 | 26 => some .mm26 | 27 => some .mm27 | 28 => some .mm28 | 29 => some .mm29
+  | 30 => some .mm30 | 31 => some .mm31 | _ => none
 
-theorem regMm_beq_false {a b : RegMm} (h : a ≠ b) : (a == b) = false := by
+private theorem regMmOfCtorIdx_ctorIdx (r : RegMm) : regMmOfCtorIdx? r.ctorIdx = some r := by
+  cases r <;> rfl
+
+public theorem regMm_eq_of_beq {a b : RegMm} (h : (a == b) = true) : a = b := by
+  have he : a.ctorIdx = b.ctorIdx := Nat.eq_of_beq_eq_true (by exact h)
+  have ha := regMmOfCtorIdx_ctorIdx a
+  rw [he, regMmOfCtorIdx_ctorIdx] at ha
+  exact Option.some.inj ha.symm
+
+public theorem regMm_beq_false {a b : RegMm} (h : a ≠ b) : (a == b) = false := by
   cases he : (a == b) with
   | false => rfl
   | true => exact absurd (regMm_eq_of_beq he) h
 
-theorem setWidth_of_eq {m n : Nat} (h : m = n) (x : BitVec m) :
+public theorem setWidth_of_eq {m n : Nat} (h : m = n) (x : BitVec m) :
     x.setWidth n = x.cast h := by
   subst h; exact BitVec.setWidth_eq x
 
-theorem setWidth_vecHolds {t : Ty} {w : Nat} (hw : t.size = w)
+public theorem setWidth_vecHolds {t : Ty} {w : Nat} (hw : t.size = w)
     (v : BitVec 512) (val : Val t) (hh : VecHolds v t val) :
     v.setWidth w = (toBits t val).cast hw := by
   subst hw; exact hh.2
 
-theorem setWidth_ternaryLogic {m w : Nat} (hle : w ≤ m)
+public theorem setWidth_ternaryLogic {m w : Nat} (hle : w ≤ m)
     (a b c : BitVec m) (imm : BitVec 8) :
     (BitVec.ternaryLogic a b c imm).setWidth w =
       BitVec.ternaryLogic (a.setWidth w) (b.setWidth w) (c.setWidth w) imm := by
@@ -821,39 +878,39 @@ theorem setWidth_ternaryLogic {m w : Nat} (hle : w ≤ m)
     getLsbD_ternaryLogic _ _ _ imm i hi]
   simp [show (i : Nat) < w from hi, show (i : Nat) < m by omega]
 
-theorem x64IsI32Vec_not_hasFloat {t : Ty} (h : x64IsI32Vec t = true) :
+public theorem x64IsI32Vec_not_hasFloat {t : Ty} (h : x64IsI32Vec t = true) :
     t.hasFloat = false := by
   induction t with
-  | bool => simp [x64IsI32Vec] at h
+  | bool => dsimp only [x64IsI32Vec] at h; cases h
   | bits _ => rfl
-  | float _ => simp [x64IsI32Vec] at h
+  | float _ => dsimp only [x64IsI32Vec] at h; cases h
   | pair a b iha _ =>
-    simp only [x64IsI32Vec, Bool.and_eq_true, beq_iff_eq] at h
+    dsimp only [x64IsI32Vec] at h; rw [Bool.and_eq_true, beq_iff_eq] at h
     rcases h with ⟨rfl, ha⟩; simp [Ty.hasFloat, iha ha]
 
-@[expose] def VecStepFrame (vd : RegMm) (s s' : MachineData) : Prop :=
+@[expose] public def VecStepFrame (vd : RegMm) (s s' : MachineData) : Prop :=
   s'.dmem = s.dmem ∧ s'.status = s.status ∧
     (∀ r, r ≠ .r10 → s'.regs.get64 r = s.regs.get64 r) ∧
     (∀ vr, vr ∉ vd :: x64VecScratch → s'.zmms.get512 vr = s.zmms.get512 vr)
 
-theorem VecStepFrame.refl (vd : RegMm) (s : MachineData) : VecStepFrame vd s s :=
+public theorem VecStepFrame.refl (vd : RegMm) (s : MachineData) : VecStepFrame vd s s :=
   ⟨rfl, rfl, fun _ _ => rfl, fun _ _ => rfl⟩
 
-theorem VecStepFrame.trans {vd : RegMm} {s s1 s2 : MachineData}
+public theorem VecStepFrame.trans {vd : RegMm} {s s1 s2 : MachineData}
     (h1 : VecStepFrame vd s s1) (h2 : VecStepFrame vd s1 s2) : VecStepFrame vd s s2 :=
   ⟨h2.1.trans h1.1, h2.2.1.trans h1.2.1, fun r hr => (h2.2.2.1 r hr).trans (h1.2.2.1 r hr),
     fun v hv => (h2.2.2.2 v hv).trans (h1.2.2.2 v hv)⟩
 
-theorem VecStepFrame.r (s s' : MachineData) {vd : RegMm} (h : VecStepFrame vd s s')
+public theorem VecStepFrame.r (s s' : MachineData) {vd : RegMm} (h : VecStepFrame vd s s')
     {vr : RegMm} (hvr : vr ≠ vd) (hvs : vr ∉ x64VecScratch) :
     s'.zmms.get512 vr = s.zmms.get512 vr :=
   h.2.2.2 vr (by simp [hvr, hvs])
 
-@[expose] def pargVecs {t : Ty} : PArg Reg64 RegMm CondCode t → List RegMm
+@[expose] public def pargVecs {t : Ty} : PArg Reg64 RegMm CondCode t → List RegMm
   | .vec v => [v]
   | _ => []
 
-theorem x64Vmov_step [Host] (w : SlotWidth) (d vs vd : RegMm)
+public theorem x64Vmov_step [Host] (w : SlotWidth) (d vs vd : RegMm)
     (hd : d ∈ vd :: x64VecScratch) (s : MachineData) :
     @Program.wp _ (x64Vmov w d vs)
       (fun s' => VecStepFrame vd s s' ∧ (∀ vr, vr ≠ d → s'.zmms.get512 vr = s.zmms.get512 vr) ∧
@@ -864,7 +921,7 @@ theorem x64Vmov_step [Host] (w : SlotWidth) (d vs vd : RegMm)
   exact ⟨⟨hdmem, hst, fun r _ => by rw [hg], fun vr hvr =>
     hz vr (fun e => hvr (by rw [e]; exact hd))⟩, hz, hval⟩
 
-theorem x64Vmovi_step [Host] (tmp : RegMm) (w : SlotWidth) (d vd : RegMm)
+public theorem x64Vmovi_step [Host] (tmp : RegMm) (w : SlotWidth) (d vd : RegMm)
     (hd : d ∈ vd :: x64VecScratch) (htmp : tmp ∈ vd :: x64VecScratch) (hne : tmp ≠ d)
     (c : BitVec 512) {p : List Instr} (hv : x64VmoviWithIns tmp w d c = some p)
     (s : MachineData) :
@@ -880,9 +937,9 @@ theorem x64Vmovi_step [Host] (tmp : RegMm) (w : SlotWidth) (d vd : RegMm)
   exact ⟨⟨hd', hs', hr', fun vr hvr => hz' vr (fun e => hvr (by simp [e, hd]))
     (fun e => hvr (by simp [e, htmp]))⟩, hz', hval⟩
 
-theorem x64Vmovi_step_cast [Host] (tmp : RegMm) (w : SlotWidth) {t : Ty} (ht : t.size = w.bits)
-    (d vd : RegMm) (hd : d ∈ vd :: x64VecScratch) (htmp : tmp ∈ vd :: x64VecScratch)
-    (hne : tmp ≠ d) (va : Val t) {p : List Instr}
+public theorem x64Vmovi_step_cast [Host] (tmp : RegMm) (w : SlotWidth) {t : Ty}
+    (ht : t.size = w.bits) (d vd : RegMm) (hd : d ∈ vd :: x64VecScratch)
+    (htmp : tmp ∈ vd :: x64VecScratch) (hne : tmp ≠ d) (va : Val t) {p : List Instr}
     (hv : x64VmoviWithIns tmp w d ((toBits t va).setWidth 512) = some p) (s : MachineData) :
     @Program.wp _ (emitClean p)
       (fun s' => VecStepFrame vd s s' ∧
@@ -893,7 +950,7 @@ theorem x64Vmovi_step_cast [Host] (tmp : RegMm) (w : SlotWidth) {t : Ty} (ht : t
   rintro s' ⟨hf, hz, hval⟩
   exact ⟨hf, hz, hval.trans (setWidth_512_cast ht _)⟩
 
-theorem x64Vmovi_scratch_step [Host] (tmp d vd : RegMm) (w : SlotWidth) {t : Ty}
+public theorem x64Vmovi_scratch_step [Host] (tmp d vd : RegMm) (w : SlotWidth) {t : Ty}
     (ht : t.size = w.bits) (hd : d ∈ x64VecScratch) (htmp : tmp ∈ x64VecScratch)
     (hne : tmp ≠ d) (va : Val t) {p : List Instr}
     (hv : x64VmoviWithIns tmp w d ((toBits t va).setWidth 512) = some p) (s : MachineData) :
@@ -907,7 +964,7 @@ theorem x64Vmovi_scratch_step [Host] (tmp d vd : RegMm) (w : SlotWidth) {t : Ty}
   rintro s' ⟨hf, hz, hval⟩
   exact ⟨hf, fun vr hvr => hz vr (fun e => hvr (e ▸ hd)) (fun e => hvr (e ▸ htmp)), hval⟩
 
-theorem x64Vmov_self_or_step [Host] (w : SlotWidth) (vd rx : RegMm) (s : MachineData)
+public theorem x64Vmov_self_or_step [Host] (w : SlotWidth) (vd rx : RegMm) (s : MachineData)
     {val : BitVec w.bits} (hx : (s.zmms.get512 rx).setWidth w.bits = val) :
     @Program.wp _ (if rx == vd then [] else x64Vmov w vd rx)
       (fun s' => VecStepFrame vd s s' ∧
@@ -921,7 +978,7 @@ theorem x64Vmov_self_or_step [Host] (w : SlotWidth) (vd rx : RegMm) (s : Machine
     refine Program.wp.mono (x64Vmov_step w vd rx vd (by simp) s) ?_
     rintro s' ⟨hf, hz, hv⟩; exact ⟨hf, hz, hv.trans hx⟩
 
-theorem x64FallsTo_widen {h : Host} {k : Nat} {c : List Directive}
+public theorem x64FallsTo_widen {h : Host} {k : Nat} {c : List Directive}
     {g1 g2 : List Reg64} {v1 v2 : List RegMm} {f : FlagMask} {s : MachineData}
     {Q R : MachineData → Prop} {post : MachineState → Prop}
     (hg : ∀ r ∈ g1, r ∈ g2) (hv : ∀ vr ∈ v1, vr ∈ v2)
@@ -931,7 +988,7 @@ theorem x64FallsTo_widen {h : Host} {k : Nat} {c : List Directive}
   refine hft hc fun s' hqs hfr => hk s' (hq s' hqs) ⟨fun r hr => hfr.1 r fun hm => hr (hg r hm),
     fun vr hr => hfr.2.1 vr fun hm => hr (hv vr hm), hfr.2.2⟩
 
-theorem vecOpFallsTo {h : Host} {k : Nat} {c : List Directive} {vd : RegMm} {t : Ty}
+public theorem vecOpFallsTo {h : Host} {k : Nat} {c : List Directive} {vd : RegMm} {t : Ty}
     {out : Val t} {s : MachineData} {post : MachineState → Prop}
     (ht : t.size ≤ 512)
     (hwp : @Program.wp h c (fun s' => VecStepFrame vd s s' ∧
@@ -946,7 +1003,7 @@ theorem vecOpFallsTo {h : Host} {k : Nat} {c : List Directive} {vd : RegMm} {t :
     vecFrame_upd (fun r hrm => hr r (ne_of_not_mem_x64Scratch (by simpa using hrm)).1)
       (fun vr hvm => hz vr (by simpa using hvm)) (Or.inr hs)⟩
 
-theorem x64EmitUnary_wp [Host] (w : SlotWidth) {t : Ty} (ht : t.size = w.bits)
+public theorem x64EmitUnary_wp [Host] (w : SlotWidth) {t : Ty} (ht : t.size = w.bits)
     {vd : RegMm} {pa : PArg Reg64 RegMm CondCode t} {va : Val t} {c : List Instr} {s : MachineData}
     {emit : RegMm → RegMm → Instr} {upd : BitVec 512 → BitVec w.bits → BitVec 512}
     {res : BitVec w.bits → BitVec t.size}
@@ -984,9 +1041,10 @@ theorem x64EmitUnary_wp [Host] (w : SlotWidth) {t : Ty} (ht : t.size = w.bits)
     rintro s1 ⟨hf1, _, hv1⟩
     exact Program.wp.mono (step_unary s1 vd hv1) fun _ ⟨hf2, hres⟩ => ⟨hf1.trans hf2, hres⟩
 
-theorem x64EmitVpaddd_wp [Host] (w : SlotWidth) (hw : w ≠ .w64) {t : Ty} (ht : t.size = w.bits)
-    {vd : RegMm} {pa pb : PArg Reg64 RegMm CondCode t} {va vb : Val t} {c : List Instr}
-    {s : MachineData} (hc : x64EmitVpadddIns w t vd pa pb = some c) (hvd : vd ∉ x64VecScratch)
+public theorem x64EmitVpaddd_wp [Host] (w : SlotWidth) (hw : w ≠ .w64) {t : Ty}
+    (ht : t.size = w.bits) {vd : RegMm} {pa pb : PArg Reg64 RegMm CondCode t} {va vb : Val t}
+    {c : List Instr} {s : MachineData} (hc : x64EmitVpadddIns w t vd pa pb = some c)
+    (hvd : vd ∉ x64VecScratch)
     (hpaV : ∀ vr ∈ pargVecs pa, vr ∉ x64VecScratch) (hpbV : ∀ vr ∈ pargVecs pb, vr ∉ x64VecScratch)
     (hha : x64Mach.PArgHolds s t pa va) (hhb : x64Mach.PArgHolds s t pb vb) :
     @Program.wp _ (emitClean c) (fun s' => VecStepFrame vd s s' ∧
@@ -1064,7 +1122,7 @@ theorem x64EmitVpaddd_wp [Host] (w : SlotWidth) (hw : w ≠ .w64) {t : Ty} (ht :
       exact Program.wp.mono (step_padd s2 vd .mm15 (by rw [hz2 vd hvd, hvd1]) hv2s)
         fun _ ⟨hf3, hres⟩ => ⟨(hf1.trans hf2).trans hf3, hres⟩
 
-theorem x64EmitBinInPlace_wp [Host] (w : SlotWidth) {t : Ty} (ht : t.size = w.bits)
+public theorem x64EmitBinInPlace_wp [Host] (w : SlotWidth) {t : Ty} (ht : t.size = w.bits)
     {vd : RegMm} {pa pb : PArg Reg64 RegMm CondCode t} {va vb : Val t} {c : List Instr}
     {s : MachineData} {emit : RegMm → RegMm → Instr}
     {upd : BitVec 512 → BitVec w.bits → BitVec w.bits → BitVec 512}
@@ -1183,7 +1241,7 @@ theorem x64EmitBinInPlace_wp [Host] (w : SlotWidth) {t : Ty} (ht : t.size = w.bi
       exact Program.wp.mono (finish s2 .mm15 (by rw [hz2 vd hvd, hrd1]) h15)
         fun _ ⟨hf3, hres⟩ => ⟨(hf1.trans hf2).trans hf3, hres⟩
 
-theorem x64TernlogD_step [Host] (w : SlotWidth) (vd dst s2 s3 : RegMm)
+public theorem x64TernlogD_step [Host] (w : SlotWidth) (vd dst s2 s3 : RegMm)
     (hd : dst ∈ vd :: x64VecScratch) (imm : BitVec 8) (st : MachineData) :
     @Program.wp _ [x64TernlogD w dst s2 s3 imm]
       (fun st' => VecStepFrame vd st st' ∧
@@ -1201,7 +1259,7 @@ theorem x64TernlogD_step [Host] (w : SlotWidth) (vd dst s2 s3 : RegMm)
     BitVec.setWidth_setWidth_of_le _ (x64W_bits_le_awBits w),
     BitVec.setWidth_setWidth_of_le _ (x64W_bits_le_awBits w)]
 
-theorem x64TernlogD_step_ty [Host] (w : SlotWidth) {t : Ty} (ht : t.size = w.bits)
+public theorem x64TernlogD_step_ty [Host] (w : SlotWidth) {t : Ty} (ht : t.size = w.bits)
     (vd s2 s3 : RegMm) (a b c : BitVec t.size) (imm : BitVec 8) (st : MachineData)
     (h1 : (st.zmms.get512 vd).setWidth w.bits = a.setWidth w.bits)
     (h2 : (st.zmms.get512 s2).setWidth w.bits = b.setWidth w.bits)
@@ -1220,7 +1278,7 @@ theorem x64TernlogD_step_ty [Host] (w : SlotWidth) {t : Ty} (ht : t.size = w.bit
   simpa only [BitVec.setWidth_setWidth_of_le _ (by omega : t.size ≤ w.bits),
     setWidth_ternaryLogic (by omega : t.size ≤ w.bits), BitVec.setWidth_eq] using h1'
 
-theorem x64EmitTernlog1Vec_wp [Host] (w : SlotWidth) {vd rx : RegMm}
+public theorem x64EmitTernlog1Vec_wp [Host] (w : SlotWidth) {vd rx : RegMm}
     {f0 f1 x : BitVec 512} {c : List Instr} {s : MachineData}
     (hc : x64EmitTernlog1VecIns w vd rx f0 f1 = some c) (hvd : vd ∉ x64VecScratch)
     (hx : (s.zmms.get512 rx).setWidth w.bits = x.setWidth w.bits) :
@@ -1251,10 +1309,10 @@ theorem x64EmitTernlog1Vec_wp [Host] (w : SlotWidth) {vd rx : RegMm}
     hz2 vd hne15d.symm hne14d.symm, hvd1.2, h15_2, h15_4]
   simp only [BitVec.setWidth_and, BitVec.setWidth_xor]
 
-theorem t_ternaryLogic_eq {w : Nat} (a b c : BitVec w) (imm : BitVec 8) :
+public theorem t_ternaryLogic_eq {w : Nat} (a b c : BitVec w) (imm : BitVec 8) :
     ternaryLogic a b c imm = BitVec.ternaryLogic a b c imm := rfl
 
-theorem ternlog_3reg_wp [Host] (w : SlotWidth) {t : Ty} (ht : t.size = w.bits)
+public theorem ternlog_3reg_wp [Host] (w : SlotWidth) {t : Ty} (ht : t.size = w.bits)
     {vd ra sb sc : RegMm} {a b c : BitVec t.size} {imm : BitVec 8} {st : MachineData}
     (hvd : vd ∉ x64VecScratch) (hra : ra ∉ x64VecScratch)
     (hsb15 : sb ≠ .mm15) (hsc15 : sc ≠ .mm15)
@@ -1305,42 +1363,52 @@ theorem ternlog_3reg_wp [Host] (w : SlotWidth) {t : Ty} (ht : t.size = w.bits)
         (by rw [hvd2, hz1 ra h15a, ha]) (hsrc sb b hsb15 hb) (hsrc sc c hsc15 hc)) ?_
       rintro s' ⟨hf3, hres⟩; exact ⟨(hf1.trans hf2).trans hf3, hres⟩
 
-theorem pargVecs_sub_2_1 {a b : Ty} (pa : PArg Reg64 RegMm CondCode a)
+private theorem pargVecs_eq_vecs {t : Ty} (p : PArg Reg64 RegMm CondCode t) :
+    pargVecs p = p.vecs := by
+  cases p <;> rfl
+
+public theorem pargVecs_sub_2_1 {a b : Ty} (pa : PArg Reg64 RegMm CondCode a)
     (pb : PArg Reg64 RegMm CondCode b) :
     ∀ vr ∈ pargVecs pa,
       vr ∈ tupArgVecs (R := Reg64) (V := RegMm) (C := CondCode)
         (ts := [a, b]) (pa, pb, ()) := by
-  cases pa <;> dsimp only [pargVecs, tupArgVecs] <;> simp
+  intro vr hvr; rw [pargVecs_eq_vecs] at hvr
+  dsimp only [tupArgVecs]; exact List.mem_append_left _ hvr
 
-theorem pargVecs_sub_2_2 {a b : Ty} (pa : PArg Reg64 RegMm CondCode a)
+public theorem pargVecs_sub_2_2 {a b : Ty} (pa : PArg Reg64 RegMm CondCode a)
     (pb : PArg Reg64 RegMm CondCode b) :
     ∀ vr ∈ pargVecs pb,
       vr ∈ tupArgVecs (R := Reg64) (V := RegMm) (C := CondCode)
         (ts := [a, b]) (pa, pb, ()) := by
-  cases pa <;> cases pb <;> dsimp only [pargVecs, tupArgVecs] <;> simp
+  intro vr hvr; rw [pargVecs_eq_vecs] at hvr
+  dsimp only [tupArgVecs]; exact List.mem_append_right _ (List.mem_append_left _ hvr)
 
-theorem pargVecs_sub_3_1 {a b c : Ty} (pa : PArg Reg64 RegMm CondCode a)
+public theorem pargVecs_sub_3_1 {a b c : Ty} (pa : PArg Reg64 RegMm CondCode a)
     (pb : PArg Reg64 RegMm CondCode b) (pc : PArg Reg64 RegMm CondCode c) :
     ∀ vr ∈ pargVecs pa,
       vr ∈ tupArgVecs (R := Reg64) (V := RegMm) (C := CondCode)
         (ts := [a, b, c]) (pa, pb, pc, ()) := by
-  cases pa <;> dsimp only [pargVecs, tupArgVecs] <;> simp
+  intro vr hvr; rw [pargVecs_eq_vecs] at hvr
+  dsimp only [tupArgVecs]; exact List.mem_append_left _ hvr
 
-theorem pargVecs_sub_3_2 {a b c : Ty} (pa : PArg Reg64 RegMm CondCode a)
+public theorem pargVecs_sub_3_2 {a b c : Ty} (pa : PArg Reg64 RegMm CondCode a)
     (pb : PArg Reg64 RegMm CondCode b) (pc : PArg Reg64 RegMm CondCode c) :
     ∀ vr ∈ pargVecs pb,
       vr ∈ tupArgVecs (R := Reg64) (V := RegMm) (C := CondCode)
         (ts := [a, b, c]) (pa, pb, pc, ()) := by
-  cases pa <;> cases pb <;> dsimp only [pargVecs, tupArgVecs] <;> simp
+  intro vr hvr; rw [pargVecs_eq_vecs] at hvr
+  dsimp only [tupArgVecs]; exact List.mem_append_right _ (List.mem_append_left _ hvr)
 
-theorem pargVecs_sub_3_3 {a b c : Ty} (pa : PArg Reg64 RegMm CondCode a)
+public theorem pargVecs_sub_3_3 {a b c : Ty} (pa : PArg Reg64 RegMm CondCode a)
     (pb : PArg Reg64 RegMm CondCode b) (pc : PArg Reg64 RegMm CondCode c) :
     ∀ vr ∈ pargVecs pc,
       vr ∈ tupArgVecs (R := Reg64) (V := RegMm) (C := CondCode)
         (ts := [a, b, c]) (pa, pb, pc, ()) := by
-  cases pa <;> cases pb <;> cases pc <;> dsimp only [pargVecs, tupArgVecs] <;> simp
+  intro vr hvr; rw [pargVecs_eq_vecs] at hvr
+  dsimp only [tupArgVecs]
+  exact List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _ hvr))
 
-theorem vecOpFallsTo_P {h : Host} {k : Nat} {c : List Directive} {vd : RegMm} {t : Ty}
+public theorem vecOpFallsTo_P {h : Host} {k : Nat} {c : List Directive} {vd : RegMm} {t : Ty}
     {out : Val t} {P : Tup Val [t] → Prop} {s : MachineData} {post : MachineState → Prop}
     (ht : t.size ≤ 512) (hp : P (out, ()))
     (hwp : @Program.wp h c (fun s' => VecStepFrame vd s s' ∧
@@ -1351,7 +1419,7 @@ theorem vecOpFallsTo_P {h : Host} {k : Nat} {c : List Directive} {vd : RegMm} {t
   x64FallsTo_widen (fun _ h => h) (fun _ h => h) (vecOpFallsTo ht hwp)
     (fun _ ⟨⟨rvs, hrv, htr⟩, hm⟩ => ⟨⟨rvs, hrv ▸ hp, htr⟩, hm⟩)
 
-theorem fallsTo_mono {d : Directive} {s : MachineData} {P Q : MachineData → Prop}
+public theorem fallsTo_mono {d : Directive} {s : MachineData} {P Q : MachineData → Prop}
     (h : Directive.FallsTo d s P) (hpq : ∀ s', P s' → Q s') : Directive.FallsTo d s Q :=
   fun {_} p next jmp R hk => h p next jmp R fun s' hp => hk s' (hpq s' hp)
 

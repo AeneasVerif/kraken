@@ -168,6 +168,7 @@ public import LeanQbe.T.InlineSitePlan
 public import LeanQbe.T.InlineSitePlanLemmas
 public import LeanQbe.T.InlineSitePlanSeg
 public import LeanQbe.T.IselStepAttr
+public import LeanQbe.T.IselVecBytesKit
 public import LeanQbe.T.Legal
 public import LeanQbe.T.LegalBase
 public import LeanQbe.T.LegalBaseLemmas
