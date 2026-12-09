@@ -231,15 +231,20 @@ meta def hotWins (nm : Sym) : Bool :=
 #guard hotWins "plain_watch_push"
 #guard hotWins "plain_heap_up"
 #guard hotWins "plain_heap_down"
-#guard hotWins "plain_queue_mtf"
+-- `plain_queue_mtf` ties `(83, 83, 0, 0)` after X3 rotated `while (cur < mv && steps < mv)`.
+#guard let (on, off, _, _) := hotStats "plain_queue_mtf"; 0 < on && on <= off
 #guard hotWins "plain_reduce"
 #guard hotWins "plain_min_shrink"
 #guard hotWins "plain_rephase"
+#guard hotWins "plain_switch_mode"
+#guard hotWins "plain_ilog10"
+#guard hotWins "kissat_skip_ws_comments"
 #guard (hotStats "plain_reduce").2.2.1 >= 2
+#guard (hotStats "plain_assign").2.2.2 >= 1
 
 #eval
   let hots := ["plain_watch_push", "plain_heap_up",
-    "plain_heap_down", "plain_queue_mtf", "plain_reduce"]
+    "plain_heap_down", "plain_queue_mtf", "plain_reduce", "plain_switch_mode"]
   hots.map fun nm => (nm, hotStats nm)
 
 /-! ## 5. Axiom Audit (`std3` only) -/

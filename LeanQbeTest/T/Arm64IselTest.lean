@@ -910,34 +910,39 @@ theorem armZeroUpper32_rfl :
     sa'.isNone
   | none => false
 
--- Descending `[rb + ri*4 + 4]` then `[rb + ri*4 + 0]` reuses `[X16, #0]` with 0 extra insns.
-#guard match armLoadAddrScr [] none i32 (.reg .X3)
-    (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 4) with
-  | some (c1, _, scr1, sa1) =>
-    match armLoadAddrScr scr1 sa1 i32 (.reg .X4)
-        (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 0) with
+-- Nonzero `[rb + ri*4 + 4]` rejects in `armAddrIdxValid` (zero `.X16` `add` traps); descending
+-- page-anchored `[x1, #49156]` then `[x1, #49152]` reuses `[X16, #0]` with 0 extra insns.
+#guard (armLoadAddrScr [] none i32 (.reg .X3) (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 4)).isNone
+#guard (armStoreAddrScr [] none i32 (.gpr (.reg .X3))
+  (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 4)).isNone
+
+#guard match armAddSubImmI? false .W64 .X16 .X1 (BitVec.ofNat 64 49152),
+    armLoadAddrScr [] none i32 (.reg .X3) (.baseDisp (.reg .X1) 49156) with
+  | some addHi, some (c1, _, scr1, sa1) =>
+    match armLoadAddrScr scr1 sa1 i32 (.reg .X4) (.baseDisp (.reg .X1) 49152) with
     | some (c2, _, _, sa2) =>
-      c1 == [ .instr (armAddIdxShiftI false .X16 .X1 .X2 .s4)
-            , .instr (armIselInsI (w := .W32) (.LDR (zr .X3 .W32) (.addr (armAtDisp .X16 4)))) ] &&
-      c2 == [.instr (armIselInsI (w := .W32) (.LDR (zr .X4 .W32) (.addr (armAtDisp .X16 0))))] &&
+      c1 == [ .instr addHi
+            , .instr (armIselInsI (w := .W32)
+                (.LDR (zr .X3 .W32) (.addr (armAtDisp .X16 4)))) ] &&
+      c2 == [.instr (armIselInsI (w := .W32)
+        (.LDR (zr .X4 .W32) (.addr (armAtDisp .X16 0))))] &&
       sa2 == sa1
     | none => false
-  | none => false
+  | _, _ => false
 
-#guard match armStoreAddrScr [] none i32 (.gpr (.reg .X3))
-    (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 4) with
-  | some (c1, _, scr1, sa1) =>
-    match armStoreAddrScr scr1 sa1 i32 (.gpr (.reg .X4))
-        (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 0) with
+#guard match armAddSubImmI? false .W64 .X16 .X1 (BitVec.ofNat 64 49152),
+    armStoreAddrScr [] none i32 (.gpr (.reg .X3)) (.baseDisp (.reg .X1) 49156) with
+  | some addHi, some (c1, _, scr1, sa1) =>
+    match armStoreAddrScr scr1 sa1 i32 (.gpr (.reg .X4)) (.baseDisp (.reg .X1) 49152) with
     | some (c2, _, _, sa2) =>
-      c1 == [ .instr (armAddIdxShiftI false .X16 .X1 .X2 .s4)
+      c1 == [ .instr addHi
             , .instr (armIselInsI (w := .W32)
                 (.STR (.low (.reg .X3) .W32) (armAtDisp .X16 4))) ] &&
       c2 == [.instr (armIselInsI (w := .W32)
         (.STR (.low (.reg .X4) .W32) (armAtDisp .X16 0)))] &&
       sa2 == sa1
     | none => false
-  | none => false
+  | _, _ => false
 
 def c6C1cProg : List Directive :=
   (armGpr.load i32 (.reg .X0) (.baseIdxDisp (.reg .X1) (.reg .X2) .s4 0)).elim [] Prod.fst ++
