@@ -69,8 +69,9 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 Verifies across all 9 corpus modules (`collatz_sweep`, `collatz`, `lrat`, `uf`, `bignum`,
 `arisca`, `bv`, `cec`, `kissat`):
 1. `RB64.checkProgOpt` validates 100% of functions in both base (`truncSt4 := false`) and
-   `FUSEAMODE-TRUNC-ST4` (`truncSt4 := true`) modes.
-2. Base mode produces 100% bit-identical `optLir` matching legacy `FastInterp.fusePar`.
+   default `PR-R67-4` / `FUSEAMODE-TRUNC-ST4` (`truncSt4 := true`) modes, with parallel/sequential
+   equivalence (`optProgPar == optProg`).
+2. `optProgWithCerts` defaults `truncSt4 := true` (`PR-R67-4`) and passes `checkProgOpt`.
 3. `wf`, `closed`, `canon`, and `RB64.checkProgLiveEntry` hold in both modes.
 4. `FUSEAMODE-TRUNC-ST4` (`truncSt4 := true`) eliminates `trunc32 → st4*` / `andi 0xff → st1*`
    peepholes on Solvers (`bv`, `cec`, `kissat`), `arisca`, and `bignum`.
@@ -97,13 +98,16 @@ private def checkModuleOpt (M : Module) (minSaved : Nat := 0) : Bool :=
     let rbAlloc := RB64.slotAllocPar R
     let (rbBase, okBase, _) := RB64.optProgWithStats rbAlloc false RB64.fiKernelProt
     let rbBasePar := RB64.optProgPar rbAlloc false RB64.fiKernelProt
-    let fiOpt := FastInterp.fusePar rbAlloc.toFI
     let (rbT4, okT4, stT4) := RB64.optProgWithStats rbAlloc true RB64.fiKernelProt
+    let rbT4Par := RB64.optProgPar rbAlloc true RB64.fiKernelProt
+    let (rbDef, certsDef, _) := RB64.optProgWithCerts rbAlloc (protFn := RB64.fiKernelProt)
+    let okDef := RB64.checkProgOpt rbAlloc rbDef certsDef
     let savedOk := rbT4.code.size + minSaved ≤ rbBase.code.size &&
       (minSaved == 0 || 0 < stT4.truncSt4Folds + stT4.truncSt1Folds + stT4.ld1xFolds)
-    okBase && okT4 &&
+    okBase && okT4 && okDef &&
     rbBasePar == rbBase &&
-    rbBase.toFI == fiOpt &&
+    rbT4Par == rbT4 &&
+    rbDef == rbT4 &&
     rbBase.wf && rbBase.closed && rbBase.canon && RB64.checkProgLiveEntry rbBase &&
     rbT4.wf && rbT4.closed && rbT4.canon && RB64.checkProgLiveEntry rbT4 &&
     savedOk
