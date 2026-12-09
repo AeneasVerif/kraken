@@ -319,7 +319,7 @@
       "prev_code_lt_thm": "Bitblast.Build.{dir_name}.KLinked.kbCore_code_lt",
       "seg_code_lt_thm": "cecCoreLC_code_lt",
       "arch_overrides": {
-        "amd64": {"exact_bound": 2120},
+        "amd64": {"exact_bound": 2072},
         "arm64": {"exact_bound": 1904, "bound_le_2048": "cec_bound_le_2048"}
       },
       "hints_by_lines": [
@@ -375,7 +375,7 @@
         "(entrySym := \"cec_check_aiger_pair\")"
       ],
       "arch_overrides": {
-        "amd64": {"exact_bound": 2168},
+        "amd64": {"exact_bound": 2120},
         "arm64": {"exact_bound": 1952, "bound_le_2048": "cecFd_bound_le_2048"}
       },
       "hints_by_lines": [

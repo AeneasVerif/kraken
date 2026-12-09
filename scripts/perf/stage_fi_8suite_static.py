@@ -75,6 +75,7 @@ LAKE_TAILDUP_FLAGS: list[str] = [
 PACK64_VM_CLOSURE_MODULES: list[str] = [
     "LeanQbe.T.FastInterp.Pack64VM",
     "LeanQbe.T.FastInterp.Pack64VMStep",
+    "LeanQbe.T.FastInterp.Pack64Op",
     "LeanQbe.T.FastInterp.CallBank",
     "LeanQbe.T.FastInterp.VMStep",
     "LeanQbe.T.FastInterp.VM",
@@ -88,6 +89,9 @@ PACK64_VM_CLOSURE_MODULES: list[str] = [
     "LeanQbe.T.FastInterp.Descr",
     "LeanQbe.T.FastInterp.Word",
     "LeanQbe.T.FastInterp.Instr",
+    "LeanQbe.T.FastInterp.Core.AVMState",
+    "LeanQbe.T.FastInterp.Core.WordOps",
+    "LeanQbe.T.FastInterp.Core.Slot",
     "LeanQbe.T.FastInterp.Pack64StdKernel",
     "LeanQbe.T.FastInterp.Pack64NatGcd",
     "LeanQbe.T.FastInterp.MemKernel",
