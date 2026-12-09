@@ -1136,4 +1136,32 @@ run_meta do
 
 end prefetch_instructions
 
+#guard ⸨instr| divq %rcx ⸩ = Instr.regular .W64 .W64 (.div (.reg (.low .rcx .W64)))
+#guard ⸨instr| idivb 8(%rsp) ⸩ = Instr.regular .W64 .W8 (.idiv (.mem { base := some (.reg .rsp), idx := none, disp := .int64 8 }))
+#guard ⸨instr| idiv %r9w ⸩ = Instr.regular .W64 .W16 (.idiv (.reg (.low .r9 .W16)))
+
+run_meta do
+  let checkDelab (stx : TSyntax `term) (expected : String) : Elab.Term.TermElabM Unit := do
+    let e ← Elab.Term.elabTerm stx none
+    assert! (← PrettyPrinter.ppExpr e).pretty == expected
+  Elab.Term.TermElabM.run' do
+    checkDelab (← `(⸨prog| divq %rcx ⸩)) "⸨prog|\n  divq %rcx⸩"
+    checkDelab (← `(⸨prog| idivb 8(%rsp) ⸩)) "⸨prog|\n  idivb 8(%rsp)⸩"
+    checkDelab (← `(⸨prog| idiv %r9w ⸩)) "⸨prog|\n  idivw %r9w⸩"
+  assert! ← [⸨prog|
+    divq %rcx
+    divl %eax
+    divw 8(%rsp)
+    divb %ah
+    idivq (%rsp)
+    idiv %r9w
+    idivb 8(%rsp)
+  ⸩].allM agreesWithCombinatorParser
+  for text in ["divq %esi", "divl %rsi", "idivq %esi", "idivw %al"] do
+    let accepted ← try
+      let _ ← Kraken.X64.Parser.Meta.parse text
+      pure true
+    catch _ => pure false
+    assert! !accepted
+
 end Tests

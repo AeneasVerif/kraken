@@ -14,29 +14,6 @@ public import Kraken.X64.Semantics
 open Kraken (Layout WellFormedLayout Labels label?_isSome_of_mem
   labels_append_left_subset labels_append_right_subset)
 
-@[kstep] def Effects.All (post : MachineState → Prop) : Effects → Prop
-  | .done a => post a
-  | .unimplemented _ => False
-  | .gp_unaligned .. => False
-  | .nonmem_load .. => False
-  | .nonmem_store .. => False
-  | @Effects.undefined α _ cont => ∀ v: α, (cont v).All post
-  | .require_read_access _ cont => (cont ()).All post
-  | .require_write_access _ cont => (cont ()).All post
-  | .require_exec_access _ cont => (cont ()).All post
-
-@[ksimp] theorem Effects.All_require_read_access (addr : BitVec 64) (bytes : UInt64)
-    (ok : Unit → Effects) (post : MachineState → Prop) :
-    (require_access require_read_access addr bytes ok).All post = (ok ()).All post := by
-  dsimp only [require_access]
-  split <;> rfl
-
-@[ksimp] theorem Effects.All_require_write_access (addr : BitVec 64) (bytes : UInt64)
-    (ok : Unit → Effects) (post : MachineState → Prop) :
-    (require_access require_write_access addr bytes ok).All post = (ok ()).All post := by
-  dsimp only [require_access]
-  split <;> rfl
-
 theorem Effects.All_storeAvx {s : MachineData} {addr : BitVec 64} {w : AvxWidth}
     {v : w.type} {i : Int} {ret : MachineData → Effects} {post : MachineState → Prop}
     {checkAlign : Bool} (ha : checkAlign → isAligned w.bytes addr)
@@ -46,7 +23,7 @@ theorem Effects.All_storeAvx {s : MachineData} {addr : BitVec 64} {w : AvxWidth}
   unfold MachineData.storeAvx
   split
   · cases checkAlign <;> simp_all
-  rw [Effects.All_require_write_access]
+  rw [Kraken.Effects.All_require_write_access]
   simp only [h]
   exact hk
 
@@ -59,7 +36,7 @@ theorem Effects.All_loadAvx {s : MachineData} {addr : BitVec 64} {w : AvxWidth} 
   unfold MachineData.loadAvx
   split
   · cases checkAlign <;> simp_all
-  rw [Effects.All_require_read_access]
+  rw [Kraken.Effects.All_require_read_access]
   simp only [h]
   exact hk
 
@@ -99,7 +76,7 @@ theorem eventually_of_interp {p : Program} [l : WellFormedLayout p]
   match hsize : l.size k with
   | 0 =>
     apply Eventually.done
-    simpa [hsucc, hsize, inert_of_size_zero hd hsize, Effects.All] using h
+    simpa [hsucc, hsize, inert_of_size_zero hd hsize, Kraken.Effects.All] using h
   | _ + 1 =>
     refine .step _ post ?_ fun _ => .done _
     unfold step1 Executable.step
@@ -149,7 +126,7 @@ theorem Eventually.mono_of_zeroSizePrefix {p q : Program} [Kraken.Layout p] [Kra
       dsimp only [step1, Executable.step] at hstep
       letI := p.toExecutable.labels
       rw [Directives.interp_directivesAtAddress_of_zeroSizePrefix hall0,
-          Directives.interp, Effects.All] at hstep
+          Directives.interp, Kraken.Effects.All] at hstep
       exact ih ⟨s.data, s.pc⟩ hstep
 
 theorem Eventually.append_left (p₁ p₂ : Program) [layout : Kraken.WellFormedLayout (p₁ ++ p₂)]

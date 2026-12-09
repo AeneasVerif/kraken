@@ -18,27 +18,6 @@ def BitVec.selectDword (x : BitVec 128) (selector : BitVec 2) : BitVec 32 :=
   match selector.toNat with
   | 0 => x0 | 1 => x1 | 2 => x2 | _ => x3
 
--- TODO: consider adding a `split` helper to switch representations between
--- u128, 4xu32, etc.
-def BitVec.packedBinOp {w : Nat} (c : Nat) (op : BitVec c → BitVec c → BitVec c) (a b : BitVec w) : BitVec w :=
-  if _ : c = 0 ∨ w < c then
-    a -- Fallback/Base case (w = 0 or invalid chunk size)
-  else
-    -- Extract the lowest chunk
-    let a_low := a.take c
-    let b_low := b.take c
-    let res_low := op a_low b_low
-
-    -- Recursively process the remaining high bits
-    let a_high := a.drop c
-    let b_high := b.drop c
-    let res_high := BitVec.packedBinOp c op a_high b_high
-
-    -- Recombine: res_high is the high part, res_low is the low part
-    (BitVec.append res_high res_low).setWidth _
-termination_by w
-decreasing_by omega
-
 /-- Lane `i` of `v`, cut into lanes of `c` bits from the least significant end. -/
 def BitVec.lane {w : Nat} (c i : Nat) (v : BitVec w) : BitVec c :=
   v.extractLsb' (c * i) c
@@ -74,6 +53,12 @@ def BitVec.blendWords {w : Nat} (a b : BitVec w) (imm : BitVec 8) : BitVec w :=
 /-- Each lane of `c` bits of `a`, mapped by `f`. -/
 def BitVec.mapLanes {w : Nat} (c : Nat) (f : BitVec c → BitVec c) (a : BitVec w) : BitVec w :=
   BitVec.ofLanes w c fun i => f (a.lane c i)
+
+-- TODO: consider adding a `split` helper to switch representations between
+-- u128, 4xu32, etc.
+/-- Each lane of `c` bits of `a` and `b`, combined by `op`. -/
+def BitVec.packedBinOp {w : Nat} (c : Nat) (op : BitVec c → BitVec c → BitVec c) (a b : BitVec w) : BitVec w :=
+  BitVec.ofLanes w c fun i => op (a.lane c i) (b.lane c i)
 
 /-- Any bitwise function of three vectors, given by its truth table.
 

@@ -251,7 +251,7 @@ def kdsimpProj : DSimproc := fun e => do
 def kLiftLets : DSimproc := fun e => do
   -- We only lift lets to the top-level (which is always an application of
   -- Effects.all)
-  unless e.isApp && e.getAppFn'.isConstOf `Effects.All do return .rfl
+  unless e.isApp && e.getAppFn'.isConstOf ``Kraken.Effects.All do return .rfl
 
   let (es, st) ← ExtractLets.extract #[e] |>.run {} |>.run' {} |>.run { givenNames := [] }
   unless st.decls.size > 0 do return .rfl
@@ -375,10 +375,8 @@ partial def evalSymKStep : Grind.GrindTactic :=
     | .letE _ _ _ body _ => getEffectsState body
     | .mdata _ e => getEffectsState e
     | _ =>
-      if e.isApp && e.getAppFn.isConstOf `Effects.All && e.getAppArgs.size == 2 then
-        some e.getAppArgs[1]!
-      else
-        none
+      let_expr Kraken.Effects.All _ _ eff := e | none
+      some eff
 
   let resolveLabel? (goal : Grind.Goal) : Grind.GrindTacticM (Option Grind.Goal) := do
     let goalT ← goal.withContext do instantiateMVars (← goal.mvarId.getType)
