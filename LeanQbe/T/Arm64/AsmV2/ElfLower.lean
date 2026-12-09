@@ -15,8 +15,9 @@ import Std.Data.HashSet.Lemmas
 Routes AArch64 ELF64 `ET_REL` `.o` emission directly through `Arm64/AsmV2`
 (`assembleArm64` + `assembleArm64_sound` over `148` official Arm `ISA_A64_xml` rows)
 and shared `LeanQbe.T.Asm.EmitElf`, adding only:
-1. `.p2align 4` function-entry and zero-fallthrough backward-branch loop-header `RelaxChoices`
-   padding (`!isLocalLabel` + `PrintAlign.detectNoFallLoopHeaders`).
+1. `.p2align 4` function-entry and loop-header `RelaxChoices` padding (`!isLocalLabel` +
+   `loopAlignHeaderSet`: zero-fallthrough, tiny-fallthrough, nested-scan, and multi-backedge)
+   with `.text` `sh_addralign = 16` when `loopAlign = true`.
 2. External/global `B` / `BL` relocation recording (`R_AARCH64_JUMP26` / `R_AARCH64_CALL26`).
 3. `$x` / `$d` mapping symbols and `STV_HIDDEN` / `STT_FUNC` symbol metadata.
 -/
@@ -34,6 +35,7 @@ public structure ElfLoweredModule where
   labels : List ElfLabel
   relocs : List ElfReloc
   globals : List String
+  loopAlign : Bool := true
   deriving Repr, BEq
 
 public structure LayoutPlan where
@@ -145,18 +147,27 @@ public def rewriteRelocInstr (isGlobalOrExt : String → Bool) (curPc : Nat)
   | .word _ _ :: _ =>
     .error "ElfLower: .word directive is not supported in AArch64 code stream"
 
+/-- Collect AArch64 loop-header labels targeted for `.p2align 4` padding when `loopAlign` is
+enabled: zero-fallthrough, top-level tiny (`<= 8` insns), innermost nested scan (`<= 12` insns),
+and `>= 3`-backedge call-free backward-branch loop headers. -/
+@[expose] public def loopAlignHeaderSet (dirs : List Directive) : Std.HashSet String :=
+  let insertAll (s : Std.HashSet String) (ls : List String) : Std.HashSet String :=
+    ls.foldl (fun acc l => acc.insert l) s
+  let s := insertAll {} (LeanQbe.T.Arm64.detectNoFallLoopHeaders dirs)
+  let s := insertAll s (LeanQbe.T.Arm64.detectTinyFallLoopHeaders dirs)
+  let s := insertAll s (LeanQbe.T.Arm64.detectNestedScanLoopHeaders dirs)
+  insertAll s (LeanQbe.T.Arm64.detectMultiBackEdgeLoopHeaders dirs)
+
 /-- Lower `dirs` with exported `.globl` names `globals` into an `ElfLoweredModule` via
-`Arm64/AsmV2.assembleArm64`. When `loopAlign = true`, non-local function entries and
-zero-fallthrough backward-branch loop headers are padded with `.p2align 4` `NOP` words via
-`RelaxChoices`. When `bindDefinedGlobalsLocally = true`, intra-module `B`/`BL` calls/jumps to
+`Arm64/AsmV2.assembleArm64`. When `loopAlign = true`, non-local function entries and hot
+backward-branch loop headers (`loopAlignHeaderSet`) are padded with `.p2align 4` `NOP` words
+via `RelaxChoices`. When `bindDefinedGlobalsLocally = true`, intra-module `B`/`BL` calls/jumps to
 defined globals resolve directly with zero relocations. -/
 @[expose] public def lowerDirectives (globals : List String) (dirs : List Directive)
     (loopAlign : Bool := true) (bindDefinedGlobalsLocally : Bool := false) :
     Except String ElfLoweredModule := do
   let loopHdrs : Std.HashSet String :=
-    if loopAlign then
-      (LeanQbe.T.Arm64.detectNoFallLoopHeaders dirs).foldl (fun s l => s.insert l) {}
-    else {}
+    if loopAlign then loopAlignHeaderSet dirs else {}
   let plan ← planLayout loopAlign loopHdrs dirs
   let globalSet ← buildGlobalSet globals plan.labelsMap
   let choices : RelaxChoices := { padNopsBeforeLabel := fun l => plan.padMap.getD l 0 }
@@ -176,7 +187,7 @@ defined globals resolve directly with zero relocations. -/
       isLocalBlock := !globalSet.contains nm &&
         LeanQbe.T.PrintAlignCommon.isLocalLabel nm &&
         !relocSyms.contains nm }
-  pure { blob, labels, relocs, globals }
+  pure { blob, labels, relocs, globals, loopAlign }
 
 /-- Build AArch64 `$x` / `$d` mapping symbols for `.text`. -/
 @[expose] public def buildMapSyms (blob : Arm64CodeBlob) : List ElfMapSym :=
@@ -189,7 +200,7 @@ defined globals resolve directly with zero relocations. -/
 @[expose] public def toElf64Input (lm : ElfLoweredModule)
     (exportSyms? : Option (List String) := none) : Elf64Input :=
   mkElf64Input .aarch64 lm.blob.bytes
-    (if lm.blob.poolEntries.isEmpty then 4 else 8)
+    (if lm.loopAlign then 16 else if lm.blob.poolEntries.isEmpty then 4 else 8)
     lm.blob.codeEnd lm.labels lm.relocs (buildMapSyms lm.blob) exportSyms?
 
 /-- Serialize a lowered AArch64 `ElfLoweredModule` into a relocatable ELF64 `.o` `ByteArray`. -/
@@ -344,13 +355,11 @@ public theorem lowerDirectives_sound (globals : List String) (dirs : List Direct
     lm.blob.codeEnd ≤ lm.blob.poolStart ∧
     lm.blob.codeEnd % 4 = 0 ∧
     (lm.blob.poolEntries ≠ [] → lm.blob.poolStart % 8 = 0) ∧
-    (∀ r ∈ lm.relocs, r.offset % 4 = 0 ∧ r.offset + 4 ≤ lm.blob.codeEnd) := by
+    (∀ r ∈ lm.relocs, r.offset % 4 = 0 ∧ r.offset + 4 ≤ lm.blob.codeEnd) ∧
+    lm.loopAlign = loopAlign := by
   unfold lowerDirectives at h
   simp only [bind, Except.bind] at h
-  cases hp : planLayout loopAlign
-    (if loopAlign then
-      (LeanQbe.T.Arm64.detectNoFallLoopHeaders dirs).foldl (fun s l => s.insert l) {}
-     else {}) dirs with
+  cases hp : planLayout loopAlign (if loopAlign then loopAlignHeaderSet dirs else {}) dirs with
   | error _ => simp [hp] at h
   | ok plan =>
     simp only [hp] at h
@@ -367,7 +376,7 @@ public theorem lowerDirectives_sound (globals : List String) (dirs : List Direct
         simp only [hr] at h
         have ha : assembleArm64 (if relocs.isEmpty then dirs else dirsRewritten)
             { padNopsBeforeLabel := fun l => plan.padMap.getD l 0 } = .ok lm.blob ∧
-            endPc = lm.blob.codeEnd ∧ relocs = lm.relocs := by
+            endPc = lm.blob.codeEnd ∧ relocs = lm.relocs ∧ lm.loopAlign = loopAlign := by
           cases ha' : assembleArm64 (if relocs.isEmpty then dirs else dirsRewritten)
               { padNopsBeforeLabel := fun l => plan.padMap.getD l 0 } with
           | error _ => rw [ha'] at h; contradiction
@@ -382,13 +391,13 @@ public theorem lowerDirectives_sound (globals : List String) (dirs : List Direct
                 cases hq : endPc == blob.codeEnd
                 · simp [bne, hq] at hne
                 · exact beq_iff_eq.mp hq
-              exact ⟨rfl, heqPc, rfl⟩
-        rcases ha with ⟨ha, heqPc, rfl⟩
+              exact ⟨rfl, heqPc, rfl, rfl⟩
+        rcases ha with ⟨ha, heqPc, rfl, hloop⟩
         have hAs := assembleArm64_sound _ _ lm.blob ha
         have hle := assembleArm64_codeEnd_le_poolStart _ _ lm.blob ha
         have hrel := rewriteRelocDirs_relocs_wf _ _ dirs 0 [] [] dirsRewritten lm.relocs endPc
           rfl (fun _ hm => nomatch hm) hr
-        refine ⟨⟨_, _, fun h0 => by simp [h0], ha⟩, hAs.1, hle, hAs.2.1, hAs.2.2.1, ?_⟩
+        refine ⟨⟨_, _, fun h0 => by simp [h0], ha⟩, hAs.1, hle, hAs.2.1, hAs.2.2.1, ?_, hloop⟩
         intro r hmem
         have ⟨hm4, hlt⟩ := hrel r hmem
         exact ⟨hm4, heqPc ▸ hlt⟩
@@ -416,9 +425,10 @@ public theorem lowerDirectives_closed_sound (globals : List String) (dirs : List
   have ⟨h1, h2, h3, h4, _, h6, h7⟩ := assembleArm64_sound dirs choices lm.blob ha
   exact ⟨choices, ha, h1, h2, h3, h4, h6, h7⟩
 
-/-- ELF64 input well-formedness for `toElf64Input lm exportSyms?`: targets `EM_AARCH64`,
-carries `$x` at `0` (and 8-byte aligned `$d` at `lm.blob.poolStart` when literal pools are
-non-empty), and every relocation is 4-byte aligned and strictly within `.text`. -/
+/-- ELF64 input well-formedness for `toElf64Input lm exportSyms?`: targets `EM_AARCH64`, sets
+`.text` alignment (`16` when `loopAlign = true`, else `4`/`8` by literal-pool presence), carries
+`$x` at `0` (and 8-byte aligned `$d` at `lm.blob.poolStart` when literal pools are non-empty),
+and every relocation is 4-byte aligned and strictly within `.text`. -/
 public theorem toElf64Input_wf (globals : List String) (dirs : List Directive)
     (loopAlign : Bool) (bindLocal : Bool) (lm : ElfLoweredModule)
     (h : lowerDirectives globals dirs loopAlign bindLocal = .ok lm)
@@ -426,18 +436,25 @@ public theorem toElf64Input_wf (globals : List String) (dirs : List Directive)
     let inp := toElf64Input lm exportSyms?
     inp.mach = .aarch64 ∧ inp.text = lm.blob.bytes ∧
     { name := "$x", textOff := 0 } ∈ inp.mapSyms ∧
-    (lm.blob.poolEntries ≠ [] → inp.textAlign = 8 ∧ lm.blob.poolStart % 8 = 0 ∧
+    inp.textAlign =
+      (if loopAlign then 16 else if lm.blob.poolEntries.isEmpty then 4 else 8) ∧
+    (lm.blob.poolEntries ≠ [] →
+      8 ≤ inp.textAlign ∧ inp.textAlign % 8 = 0 ∧ lm.blob.poolStart % 8 = 0 ∧
       { name := "$d", textOff := lm.blob.poolStart } ∈ inp.mapSyms) ∧
     (∀ r ∈ inp.relocs, r.offset % 4 = 0 ∧ r.offset + 4 ≤ inp.text.size) := by
   have hs := lowerDirectives_sound globals dirs loopAlign bindLocal lm h
   dsimp only [toElf64Input, mkElf64Input, buildMapSyms]
-  refine ⟨rfl, rfl, by by_cases hpe : lm.blob.poolEntries.isEmpty <;> simp [hpe], ?_, ?_⟩
+  have hloop : lm.loopAlign = loopAlign := hs.2.2.2.2.2.2
+  refine ⟨rfl, rfl, by by_cases hpe : lm.blob.poolEntries.isEmpty <;> simp [hpe],
+    by simp [hloop], ?_, ?_⟩
   · intro hne
     have hbe : lm.blob.poolEntries.isEmpty = false := by
       cases hpe : lm.blob.poolEntries with | nil => exact absurd hpe hne | cons _ _ => rfl
-    exact ⟨by simp [hbe], hs.2.2.2.2.1 hne, by simp [hbe]⟩
+    refine ⟨?_, ?_, hs.2.2.2.2.1 hne, by simp [hbe]⟩
+    · cases loopAlign <;> simp [hloop, hbe]
+    · cases loopAlign <;> simp [hloop, hbe]
   · intro r hr
-    have ⟨hm4, hlt⟩ := hs.2.2.2.2.2 r hr
+    have ⟨hm4, hlt⟩ := hs.2.2.2.2.2.1 r hr
     refine ⟨hm4, ?_⟩
     have h1 := hs.2.1
     have h2 := hs.2.2.1
@@ -562,10 +579,7 @@ public theorem toElf64Input_defined_reloc_not_undef (globals : List String)
     (∀ s ∈ (toElf64Input lm exportSyms?).syms, s.name = r.sym → s.isDefined = true) := by
   unfold lowerDirectives at h
   simp only [bind, Except.bind] at h
-  cases hp : planLayout loopAlign
-    (if loopAlign then
-      (LeanQbe.T.Arm64.detectNoFallLoopHeaders dirs).foldl (fun s l => s.insert l) {}
-     else {}) dirs with
+  cases hp : planLayout loopAlign (if loopAlign then loopAlignHeaderSet dirs else {}) dirs with
   | error _ => simp [hp] at h
   | ok plan =>
     simp only [hp] at h
