@@ -27,7 +27,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpopHelpers
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
-import LeanQbe.T.Wasm.HostGuestLink
+import LeanQbe.T.Wasm.GuestLinkKit
 
 /-!
 # Target-Generic Guest Link & Concrete Non-Vacuity (`Bitblast.Proofs.AriscaFull`)
@@ -50,7 +50,8 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.AriscaFull
 
 open Std Std.ExtHashMap
 open Std.Tactic.BVDecide
-open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.LinkScc LeanQbe.T.ProofUtil
+open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Wasm.HostGuestLink LeanQbe.T.Wasm.GuestLinkKit
+open LeanQbe.T.LinkScc LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples
 open LeanQbe.T.Examples.Arisca.WasmFull
 open LeanQbe.T.Examples.Arisca.Spec.Lib
@@ -148,46 +149,6 @@ public theorem baFullEnv_row_at (i : Nat) (e : SpecEntry)
   fun xs m Q X h =>
     Env.ofTable_of_mem (List.mem_of_getElem? hi) baFullSpecTable_nodup (hno xs m Q X h)
 
-private theorem env_ofTable_sub {t1 t2 : List SpecEntry}
-    (hsub : ∀ e ∈ t1, e ∈ t2) (hnd2 : (t2.map SpecEntry.name).Nodup) :
-    (Env.ofTable t1).le (Env.ofTable t2) := by
-  intro f as bs xs m Q X h
-  induction t1 with
-  | nil => exact h.elim
-  | cons e es ih =>
-    rcases h with ⟨⟨rfl, rfl, rfl⟩, heff⟩ | ⟨_, hrest⟩
-    · exact Env.ofTable_of_mem (hsub e List.mem_cons_self) hnd2 heff
-    · exact ih (fun e' he' => hsub e' (List.mem_cons_of_mem _ he')) hrest
-
-private theorem env_ofTable_not_mem {tbl : List SpecEntry} {f : Sym}
-    (hf : f ∉ tbl.map SpecEntry.name) {as bs xs m Q X} :
-    Env.ofTable tbl f as bs xs m Q X → False := by
-  induction tbl with
-  | nil => exact False.elim
-  | cons x xs' ih =>
-    simp only [List.map_cons, List.mem_cons, not_or] at hf
-    intro h
-    rcases h with ⟨h', _⟩ | ⟨_, hrest⟩
-    · exact absurd h'.1.symm hf.1
-    · exact ih hf.2 hrest
-
-private theorem env_ofTable_inv {tbl : List SpecEntry} {e : SpecEntry}
-    (he : e ∈ tbl) (hnd : (tbl.map SpecEntry.name).Nodup)
-    {as bs : List Ty} {xs : Tup Val as} {m : Mem 64} {Q : Post bs} {X : XPost}
-    (h : Env.ofTable tbl e.name as bs xs m Q X) :
-    ∃ (ha : e.as = as) (hb : e.rs = bs), e.cast ha hb xs m Q X := by
-  induction tbl with
-  | nil => nomatch he
-  | cons x xs' ih =>
-    rw [List.map_cons, List.nodup_cons] at hnd
-    rcases List.mem_cons.mp he with rfl | hmem
-    · rcases h with ⟨⟨_, ha, hb⟩, hc⟩ | ⟨_, hrest⟩
-      · exact ⟨ha, hb, hc⟩
-      · exact False.elim (env_ofTable_not_mem hnd.1 hrest)
-    · rcases h with ⟨⟨hn, _, _⟩, _⟩ | ⟨_, hrest⟩
-      · exact absurd (hn ▸ List.mem_map_of_mem hmem) hnd.1
-      · exact ih hmem hnd.2 hrest
-
 private theorem fullSpecTable_mem_ba (e : SpecEntry) (he : e ∈ fullSpecTable) :
     e ∈ baFullSpecTable := by
   have hlen : fullSpecTable.length = 48 := by decide
@@ -201,45 +162,6 @@ private theorem fullSpecTable_mem_ba (e : SpecEntry) (he : e ∈ fullSpecTable) 
 
 private theorem fullEnv_le_baFullEnv : fullEnv.le baFullEnv :=
   env_ofTable_sub fullSpecTable_mem_ba baFullSpecTable_nodup
-
-mutual
-private theorem expr_callsOk_mono {allowed₁ allowed₂ : List SigEntry} {exits : List Sym}
-    {rs : List Ty} (hsub : ∀ s, s ∈ allowed₁ → s ∈ allowed₂) :
-    (e : Expr (fun _ => Unit) (fun _ => Unit) rs) →
-    e.callsOk allowed₁ exits → e.callsOk allowed₂ exits
-  | .let_ _ k, h => expr_callsOk_mono hsub (k (Tup.units _)) h
-  | .load _ _ k, h => expr_callsOk_mono hsub (k ()) h
-  | .store _ _ k, h => expr_callsOk_mono hsub k h
-  | .call _ _ k, h => ⟨hsub _ h.1, expr_callsOk_mono hsub (k (Tup.units _)) h.2⟩
-  | .jnz _ t e, h => ⟨expr_callsOk_mono hsub t h.1, expr_callsOk_mono hsub e h.2⟩
-  | .jump _ _, _ | .ret _, _ | .hlt, _ => trivial
-  | .exit _ _, h => h
-  | .group bodies k, h =>
-      ⟨blocks_callsOk_mono hsub (bodies (Tup.units _)) h.1,
-       expr_callsOk_mono hsub (k (Tup.units _)) h.2⟩
-
-private theorem blocks_callsOk_mono {allowed₁ allowed₂ : List SigEntry} {exits : List Sym}
-    {rs : List Ty} (hsub : ∀ s, s ∈ allowed₁ → s ∈ allowed₂) :
-    {sig : List (List Ty)} → (bs : Blocks (fun _ => Unit) (fun _ => Unit) rs sig) →
-    bs.callsOk allowed₁ exits → bs.callsOk allowed₂ exits
-  | _, .nil, _ => trivial
-  | _, .cons b bs, h =>
-      ⟨expr_callsOk_mono hsub (b (Tup.units _)) h.1, blocks_callsOk_mono hsub bs h.2⟩
-end
-
-private theorem fn_callsOk_of_checkAcyclic {M : Module} (hacyc : M.checkAcyclic = true)
-    {f : Fn} (hf : f ∈ M.fns) : f.callsOk M.sigs M.exits := by
-  simp only [Module.checkAcyclic, Bool.and_eq_true] at hacyc
-  obtain ⟨pre, post, hsplit⟩ := List.append_of_mem hf
-  have hpre := Module.checkFnsCallsOk_ok M.exits (M.externs.map Extern.sig) [] M.fns
-    pre f post hacyc.2 hsplit
-  simp only [List.nil_append] at hpre
-  refine expr_callsOk_mono (fun s hs => ?_) _ hpre
-  rw [Module.sigs]
-  rcases List.mem_append.mp hs with h1 | h2
-  · exact List.mem_append_left _
-      (by rw [hsplit, List.map_append]; exact List.mem_append_left _ h1)
-  · exact List.mem_append_right _ h2
 
 private theorem tableImpl_hostAriscaFullMod_aux :
     ∀ (pre fs : List Fn) (rows : List SpecEntry),
@@ -361,14 +283,6 @@ private theorem dcBvBlastEqSpec_refines_opsCore
 private theorem baFullEnv_sat_tbl {tbl : List SpecEntry}
     (hsub : ∀ e ∈ tbl, e ∈ baFullSpecTable) : baFullEnv.Sat tbl :=
   Env.Sat.ofTable baFullSpecTable_nodup hsub
-
-private theorem tableImpl_append_trailing {Γ : Env} :
-    ∀ {fs : List Fn} {r₁ r₂ : List SpecEntry},
-      fs.length = r₁.length → TableImpl Γ fs r₁ → TableImpl Γ fs (r₁ ++ r₂)
-  | [], _, _, _, _ => trivial
-  | _ :: _, [], _, hl, _ => by simp at hl
-  | _ :: _, _ :: _, _, hl, ⟨h, t⟩ =>
-    ⟨h, tableImpl_append_trailing (Nat.succ.inj hl) t⟩
 
 private theorem baFullEnv_sat_opsShiftMul_deps :
     baFullEnv.Sat Proofs.OpsShiftMul.deps := by
@@ -545,54 +459,23 @@ private theorem baFullEnv_sat_artSolver_deps :
 
 private theorem tableImpl_artSolver :
     TableImpl baFullEnv artSolverFns
-      (Bitblast.Spec.ArtSolver.specs ++ [fullSpecTable[47]'(by decide)]) := by
-  have hSat : baFullEnv.Sat Bitblast.Spec.ArtSolver.specs := baFullEnv_sat_tbl fun e he => by
-    simp only [Bitblast.Spec.ArtSolver.specs, List.mem_cons, List.not_mem_nil, or_false] at he
-    rcases he with rfl | rfl | rfl | rfl
-    · exact List.mem_of_getElem? (i := 110) rfl
-    · exact List.mem_of_getElem? (i := 111) rfl
-    · exact List.mem_of_getElem? (i := 112) rfl
-    · exact List.mem_of_getElem? (i := 113) rfl
-  exact tableImpl_append_trailing (by rfl)
-    (Proofs.ArtSolver.cert baFullEnv baFullEnv_sat_artSolver_deps hSat)
+      (Bitblast.Spec.ArtSolver.specs ++ [fullSpecTable[47]'(by decide)]) :=
+  tableImpl_append_trailing rfl
+    (Proofs.ArtSolver.cert baFullEnv baFullEnv_sat_artSolver_deps
+      (baFullEnv_sat_tbl fun _ he =>
+        List.mem_append_left _ (List.mem_append_right _ he)))
 
 private theorem baHostMod_tableImpl :
     TableImpl baFullEnv baHostMod.fns baFullSpecTable := by
+  have hCoreSat : baFullEnv.Sat baCoreDefinedSpecs :=
+    baFullEnv_sat_tbl fun _ he =>
+      List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ he))
   have hVal : TableImpl baFullEnv Src.Validate.fns Bitblast.Spec.Validate.specs :=
-    Proofs.Validate.cert baFullEnv (Env.Sat.nil _) (baFullEnv_sat_tbl fun e he => by
-      simp only [Bitblast.Spec.Validate.specs, List.mem_cons, List.not_mem_nil, or_false] at he
-      rcases he with rfl | rfl | rfl | rfl
-      · exact List.mem_of_getElem? (i := 47) rfl
-      · exact List.mem_of_getElem? (i := 48) rfl
-      · exact List.mem_of_getElem? (i := 49) rfl
-      · exact List.mem_of_getElem? (i := 50) rfl)
+    Proofs.Validate.cert baFullEnv (Env.Sat.nil _) hCoreSat.left.left.left.left.left.left
   have hAig : TableImpl baFullEnv Src.Aig.fns Bitblast.Spec.Aig.specs :=
-    Proofs.Aig.cert baFullEnv (Env.Sat.nil _) (baFullEnv_sat_tbl fun e he => by
-      simp only [Bitblast.Spec.Aig.specs, List.mem_cons, List.not_mem_nil, or_false] at he
-      rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-      · exact List.mem_of_getElem? (i := 51) rfl
-      · exact List.mem_of_getElem? (i := 52) rfl
-      · exact List.mem_of_getElem? (i := 53) rfl
-      · exact List.mem_of_getElem? (i := 54) rfl
-      · exact List.mem_of_getElem? (i := 55) rfl
-      · exact List.mem_of_getElem? (i := 56) rfl
-      · exact List.mem_of_getElem? (i := 57) rfl
-      · exact List.mem_of_getElem? (i := 58) rfl
-      · exact List.mem_of_getElem? (i := 59) rfl
-      · exact List.mem_of_getElem? (i := 60) rfl
-      · exact List.mem_of_getElem? (i := 61) rfl)
+    Proofs.Aig.cert baFullEnv (Env.Sat.nil _) hCoreSat.left.left.left.left.left.right
   have hTseitin : TableImpl baFullEnv Src.Tseitin.fns Bitblast.Spec.Tseitin.specs :=
-    Proofs.Tseitin.cert baFullEnv (Env.Sat.nil _) (baFullEnv_sat_tbl fun e he => by
-      simp only [Bitblast.Spec.Tseitin.specs, List.mem_cons, List.not_mem_nil, or_false] at he
-      rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-      · exact List.mem_of_getElem? (i := 62) rfl
-      · exact List.mem_of_getElem? (i := 63) rfl
-      · exact List.mem_of_getElem? (i := 64) rfl
-      · exact List.mem_of_getElem? (i := 65) rfl
-      · exact List.mem_of_getElem? (i := 66) rfl
-      · exact List.mem_of_getElem? (i := 67) rfl
-      · exact List.mem_of_getElem? (i := 68) rfl
-      · exact List.mem_of_getElem? (i := 69) rfl)
+    Proofs.Tseitin.cert baFullEnv (Env.Sat.nil _) hCoreSat.left.left.left.left.right
   have hOpsCoreDeps : baFullEnv.Sat Proofs.OpsCore.deps := baFullEnv_sat_tbl fun e he => by
     simp only [Proofs.OpsCore.deps, Proofs.OpsCore.opsCoreAigExternSpecs, List.mem_cons,
       List.not_mem_nil, or_false] at he
@@ -604,55 +487,11 @@ private theorem baHostMod_tableImpl :
     · exact List.mem_of_getElem? (i := 57) rfl
     · exact List.mem_of_getElem? (i := 61) rfl
   have hOpsCore : TableImpl baFullEnv Src.OpsCore.fns Bitblast.Spec.OpsCore.specs :=
-    Proofs.OpsCore.cert baFullEnv hOpsCoreDeps (baFullEnv_sat_tbl fun e he => by
-      simp only [Bitblast.Spec.OpsCore.specs, List.mem_cons, List.not_mem_nil, or_false] at he
-      rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-      · exact List.mem_of_getElem? (i := 70) rfl
-      · exact List.mem_of_getElem? (i := 71) rfl
-      · exact List.mem_of_getElem? (i := 72) rfl
-      · exact List.mem_of_getElem? (i := 73) rfl
-      · exact List.mem_of_getElem? (i := 74) rfl
-      · exact List.mem_of_getElem? (i := 75) rfl
-      · exact List.mem_of_getElem? (i := 76) rfl
-      · exact List.mem_of_getElem? (i := 77) rfl
-      · exact List.mem_of_getElem? (i := 78) rfl
-      · exact List.mem_of_getElem? (i := 79) rfl
-      · exact List.mem_of_getElem? (i := 80) rfl
-      · exact List.mem_of_getElem? (i := 81) rfl
-      · exact List.mem_of_getElem? (i := 82) rfl)
+    Proofs.OpsCore.cert baFullEnv hOpsCoreDeps hCoreSat.left.left.left.right
   have hOpsShiftMul : TableImpl baFullEnv Src.OpsShiftMul.fns Bitblast.Spec.OpsShiftMul.specs :=
-    Proofs.OpsShiftMul.cert baFullEnv baFullEnv_sat_opsShiftMul_deps
-      (baFullEnv_sat_tbl fun e he => by
-        simp only [Bitblast.Spec.OpsShiftMul.specs, List.mem_cons, List.not_mem_nil,
-          or_false] at he
-        rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-        · exact List.mem_of_getElem? (i := 83) rfl
-        · exact List.mem_of_getElem? (i := 84) rfl
-        · exact List.mem_of_getElem? (i := 85) rfl
-        · exact List.mem_of_getElem? (i := 86) rfl
-        · exact List.mem_of_getElem? (i := 87) rfl
-        · exact List.mem_of_getElem? (i := 88) rfl
-        · exact List.mem_of_getElem? (i := 89) rfl
-        · exact List.mem_of_getElem? (i := 90) rfl
-        · exact List.mem_of_getElem? (i := 91) rfl
-        · exact List.mem_of_getElem? (i := 92) rfl
-        · exact List.mem_of_getElem? (i := 93) rfl
-        · exact List.mem_of_getElem? (i := 94) rfl)
+    Proofs.OpsShiftMul.cert baFullEnv baFullEnv_sat_opsShiftMul_deps hCoreSat.left.left.right
   have hOpsDivCpop : TableImpl baFullEnv Src.OpsDivCpop.fns Bitblast.Spec.OpsDivCpop.specs :=
-    Proofs.OpsDivCpop.cert baFullEnv baFullEnv_sat_opsDivCpop_deps
-      (baFullEnv_sat_tbl fun e he => by
-        simp only [Bitblast.Spec.OpsDivCpop.specs, List.mem_cons, List.not_mem_nil,
-          or_false] at he
-        rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-        · exact List.mem_of_getElem? (i := 95) rfl
-        · exact List.mem_of_getElem? (i := 96) rfl
-        · exact List.mem_of_getElem? (i := 97) rfl
-        · exact List.mem_of_getElem? (i := 98) rfl
-        · exact List.mem_of_getElem? (i := 99) rfl
-        · exact List.mem_of_getElem? (i := 100) rfl
-        · exact List.mem_of_getElem? (i := 101) rfl
-        · exact List.mem_of_getElem? (i := 102) rfl
-        · exact List.mem_of_getElem? (i := 103) rfl)
+    Proofs.OpsDivCpop.cert baFullEnv baFullEnv_sat_opsDivCpop_deps hCoreSat.left.right
   have h01 := TableImpl.append_sigs hVal Proofs.Validate.specs_sigs hAig
   have h02 := TableImpl.append_sigs h01
     (by simp [Proofs.Validate.specs_sigs, Proofs.Aig.specs_sigs]) hTseitin
@@ -689,11 +528,6 @@ private theorem baHostMod_tableImpl :
     tableImpl_artSolver
   simpa only [baHostMod, baHostFns, baFullSpecTable, List.append_assoc] using h07
 
-private theorem allFns_of_forall {P : Fn → Prop} :
-    ∀ fs : List Fn, (∀ f ∈ fs, P f) → AllFns P fs
-  | [], _ => trivial
-  | f :: fs, h => ⟨h f List.mem_cons_self, allFns_of_forall fs fun g hg => h g (.tail _ hg)⟩
-
 /-- Closed `ModuleOk` for unified host module `baHostMod` (`114` defined fns + `wasmGuestExtern`)
 against `baFullEnv` (`<= std3`, `0` `sorry`). -/
 public theorem baHostMod_ok : ModuleOk baFullEnv baHostMod :=
@@ -702,169 +536,17 @@ public theorem baHostMod_ok : ModuleOk baFullEnv baHostMod :=
 
 /-! ## 2. Target-Generic Guest Link & Machine-Level UNSAT Extractor (`0` ISA imports) -/
 
-private def isBasicTy : Ty → Bool
-  | .bool => true
-  | .bits 8 => true
-  | .bits 32 => true
-  | .bits 64 => true
-  | _ => false
+private theorem baFullEnv_wasm_row :
+    ∀ xs m Q X,
+      baFullEnv "arisca_wasm_solve_aig" [i64, i64, i32, i32, i32] [i32, i64, i32] xs m Q X →
+      wasmI32x3GuestSpec xs m Q X :=
+  fun _ _ _ _ hfull =>
+    let ⟨mb, ml, mc, R, hi, hp⟩ :=
+      env_ofTable_elim_exact (e := fullSpecTable[47]'(by decide))
+        (List.mem_of_getElem? (i := 114) rfl) baFullSpecTable_nodup hfull
+    ⟨mb, ml, mc, R, hi, hp⟩
 
-private theorem baHostMod_basicTys :
-    baHostMod.fns.all (fun f => f.as.all isBasicTy && f.rs.all isBasicTy) = true := by
-  decide
-
-private theorem legalSig_eq_of_all_basic {lt : LegalTarget}
-    (h8 : lt.legalTys i8 = [i8]) (h32 : lt.legalTys i32 = [i32]) (h64 : lt.legalTys i64 = [i64]) :
-    ∀ ts : List Ty, ts.all isBasicTy = true → lt.legalSig ts = ts
-  | [], _ => rfl
-  | t :: ts, h => by
-    simp only [List.all_cons, Bool.and_eq_true] at h
-    rcases h with ⟨ht, hts⟩
-    have ih := legalSig_eq_of_all_basic h8 h32 h64 ts hts
-    cases t with
-    | bool => dsimp only [LegalTarget.legalSig, LegalTarget.legalTys]; rw [ih]; rfl
-    | bits n =>
-      have hn : n = 8 ∨ n = 32 ∨ n = 64 := by
-        dsimp only [isBasicTy] at ht; split at ht <;> simp_all
-      rcases hn with rfl | rfl | rfl
-      · dsimp only [LegalTarget.legalSig]; rw [h8, ih]; rfl
-      · dsimp only [LegalTarget.legalSig]; rw [h32, ih]; rfl
-      · dsimp only [LegalTarget.legalSig]; rw [h64, ih]; rfl
-    | float _ => simp [isBasicTy] at ht
-    | pair _ _ => simp [isBasicTy] at ht
-
-private theorem baHostMod_legalSigAll {lt : LegalTarget}
-    (h8 : lt.legalTys i8 = [i8]) (h32 : lt.legalTys i32 = [i32])
-    (h64 : lt.legalTys i64 = [i64]) :
-    LegalSigAll lt baHostMod.fns := by
-  intro f hf
-  have hall := (List.all_eq_true.mp baHostMod_basicTys) f hf
-  simp only [Bool.and_eq_true] at hall
-  exact ⟨legalSig_eq_of_all_basic h8 h32 h64 f.as hall.1,
-    legalSig_eq_of_all_basic h8 h32 h64 f.rs hall.2⟩
-
-private theorem wasm_tup2_ndrec {as bs : List Ty} (h : i64 :: i64 :: as = i64 :: i64 :: bs)
-    (v0 v1 : BitVec 64) (xs : Tup Val as) :
-    ((@Eq.ndrec (List Ty) (i64 :: i64 :: as) (Tup Val) (v0, v1, xs)
-      (i64 :: i64 :: bs) h).1 = v0) ∧
-    ((@Eq.ndrec (List Ty) (i64 :: i64 :: as) (Tup Val) (v0, v1, xs)
-      (i64 :: i64 :: bs) h).2.1 = v1) := by
-  have heq : as = bs := (List.cons.inj (List.cons.inj h).2).2
-  subst heq
-  exact ⟨rfl, rfl⟩
-
-private theorem wasm_post_cast {m' : Mem 64} {Q : Post [i32, i64, i32]}
-    {vmCtx memBase memLen memCap fuel : BitVec 64} {R : Mem 64 → Prop}
-    {ft : WFuncTy} (hft : ft = ⟨[.i32, .i32, .i32], [.i32]⟩)
-    (hb : [i32, i64, i32] = wasmAbiResults ft)
-    (hpost : ∀ ys mem',
-      WasmPost true vmCtx memBase memLen memCap fuel [.i32] R ys mem' → Q ys mem') :
-    ∀ ys, WasmPost true vmCtx memBase memLen memCap fuel ft.results R ys m' → (hb ▸ Q) ys m' := by
-  subst hft
-  intro ys hwp
-  exact hpost ys m' hwp
-
-private theorem wasmSolveAigSpec_to_sandbox {wm : WModule} {wf : WFunc}
-    (hwf : wf ∈ wm.funcs) (hname : wf.name = "arisca_wasm_solve_aig")
-    (hmem : wm.memory.isSome = true)
-    (hft : ((wm.types[wf.typeIdx]?).getD {}) = ⟨[.i32, .i32, .i32], [.i32]⟩)
-    {xs : Tup Val [i64, i64, i32, i32, i32]} {m : Mem 64} {Q : Post [i32, i64, i32]}
-    (hsp : wasmSolveAigSpec xs m Q (fun _ _ _ _ => False)) :
-    WasmSandboxEnv wm xs.2.1.toNat "arisca_wasm_solve_aig" [i64, i64, i32, i32, i32]
-      [i32, i64, i32] xs m Q (fun _ _ _ _ => False) := by
-  rcases xs with ⟨vmCtx, fuel, aigOff, artOff, maxArt, u⟩
-  cases u
-  rcases hsp with ⟨memBase, memLen, memCap, R, hinv, hpost⟩
-  have hasEq : wasmAbiParams ((wm.types[wf.typeIdx]?).getD {}) = [i64, i64, i32, i32, i32] := by
-    dsimp only [wasmAbiParams]; rw [hft]; rfl
-  have hrsEq : wasmAbiResults ((wm.types[wf.typeIdx]?).getD {}) = [i32, i64, i32] := by
-    dsimp only [wasmAbiResults]; rw [hft]; rfl
-  have hcast := wasm_tup2_ndrec (as := [i32, i32, i32])
-    (bs := ((wm.types[wf.typeIdx]?).getD {}).params.map WValTy.toTy)
-    hasEq.symm vmCtx fuel (aigOff, artOff, maxArt, ())
-  refine ⟨wf, hwf, hasEq.symm, hrsEq.symm, hname.symm,
-    le_of_eq (congrArg BitVec.toNat hcast.2), memBase, memLen, memCap, R, ?_, ?_⟩
-  · rw [hcast.1, hmem]; exact hinv
-  · intro ys m' hwp
-    rw [hcast.1, hcast.2, hmem] at hwp
-    exact wasm_post_cast hft hrsEq.symm hpost ys hwp
-
-private theorem env_cast_sig {Γ : LeanQbe.T.Env} {nm : Sym} {as as' bs bs' : List Ty}
-    (ha : as' = as) (hb : bs' = bs) {xs : Tup Val as'} {m : Mem 64} {Q : Post bs'} {X : XPost}
-    (h : Γ nm as' bs' xs m Q X) : Γ nm as bs (ha ▸ xs) m (hb ▸ Q) X := by
-  subst ha; subst hb; exact h
-
-private theorem wasmSolveAig_fnSpec_to_baLegalEnv {T : Target} {lt : LegalTarget} {h : T.mach.Host}
-    {guestBound : Nat}
-    (h8 : lt.legalTys i8 = [i8]) (h32 : lt.legalTys i32 = [i32])
-    (h64 : lt.legalTys i64 = [i64])
-    (hguest : T.FnSpec h "arisca_wasm_solve_aig" wasmSolveAigSpec guestBound 0) :
-    ∀ p ∈ [(wasmGuestExtern.sig, guestBound)],
-      T.FnSpec h p.1.1
-        (legalEnv lt (Env.ofModule baHostMod baFullEnv) p.1.1 p.1.2.1 p.1.2.2) p.2 0 := by
-  intro p hp
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
-  subst hp
-  dsimp only [wasmGuestExtern, Extern.sig]
-  refine Target.FnSpec.of_spec T hguest ?_
-  rintro args m Q X ⟨as₀, bs₀, has₀, hbs₀, xs₀, P₀, E₀, hxs₀, hQ₀, _, ⟨_, hfull⟩⟩
-  have h114 : baFullSpecTable[114]? = some (fullSpecTable[47]'(by decide)) := rfl
-  obtain ⟨ha_eq, hb_eq, hcast⟩ :=
-    env_ofTable_inv (List.mem_of_getElem? h114) baFullSpecTable_nodup hfull
-  dsimp only [SpecEntry.cast] at hcast
-  have ha_eq' : [i64, i64, i32, i32, i32] = as₀ := ha_eq
-  have hb_eq' : [i32, i64, i32] = bs₀ := hb_eq
-  subst ha_eq'; subst hb_eq'
-  have hasL : lt.legalSig [i64, i64, i32, i32, i32] = [i64, i64, i32, i32, i32] :=
-    legalSig_eq_of_all_basic h8 h32 h64 _ (by decide)
-  have hbsL : lt.legalSig [i32, i64, i32] = [i32, i64, i32] :=
-    legalSig_eq_of_all_basic h8 h32 h64 _ (by decide)
-  have hc_in := encodeTup_eq_cast_of_legalSig_eq hasL xs₀
-  rw [hc_in, cast_cast, cast_eq] at hxs₀
-  subst hxs₀
-  rcases hcast with ⟨memBase, memLen, memCap, R, hinv, hpost⟩
-  refine ⟨memBase, memLen, memCap, R, hinv, fun ys m' hwp => ?_⟩
-  have hq := hQ₀ (cast (congrArg (Tup Val) hbsL.symm) ys) m' ⟨ys, ?_, hpost ys m' hwp⟩
-  · simpa only [cast_cast, cast_eq] using hq
-  · have hc_out := encodeTup_eq_cast_of_legalSig_eq hbsL ys
-    rw [hc_out]
-
-private theorem baFullEnv_entry_bvSolveBytesArisca_fnSpec
-    {T : Target} {lt : LegalTarget} {h : T.mach.Host} {bound : Nat}
-    (h8 : lt.legalTys i8 = [i8]) (h32 : lt.legalTys i32 = [i32])
-    (h64 : lt.legalTys i64 = [i64])
-    (hf : T.FnSpec h "bv_solve_bytes_arisca"
-      (legalEnv lt (Env.ofModule baHostMod baFullEnv) "bv_solve_bytes_arisca"
-        (lt.legalSig [i64, i64, i64, i64, i64, i64]) (lt.legalSig [i64])) bound 0) :
-    T.FnSpec h "bv_solve_bytes_arisca" bvSolveBytesAriscaSpec bound 0 := by
-  have hasL : lt.legalSig [i64, i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64, i64] :=
-    legalSig_eq_of_all_basic h8 h32 h64 _ (by decide)
-  have hbsL : lt.legalSig [i64] = [i64] := legalSig_eq_of_all_basic h8 h32 h64 _ (by decide)
-  have hmem : ("bv_solve_bytes_arisca", [i64, i64, i64, i64, i64, i64], [i64]) ∈
-      baHostMod.sigs := by
-    rw [Module.sigs]
-    have hsig : ("bv_solve_bytes_arisca", [i64, i64, i64, i64, i64, i64], [i64]) =
-        bvSolveBytesAriscaFn.sig := by
-      simp [Fn.sig, bvSolveBytesAriscaFn_name, bvSolveBytesAriscaFn_as, bvSolveBytesAriscaFn_rs]
-    rw [hsig]
-    exact List.mem_append_left _ (List.mem_map_of_mem bvSolveBytesAriscaFn_mem)
-  have hsrc := fnSpec_of_legalEnv_legalSig_eq_noExit hasL hbsL hmem
-    (fun args m Q X X' hp => baFullEnv_noExit _ _ _ args m Q X X' hp) hf
-  exact Target.FnSpec.of_spec T hsrc (baFullEnv_row_at 113 _)
-
-private theorem baHostMod_wpAll :
-    ∀ f ∈ baHostMod.fns, ∀ xs m Q X,
-      baFullEnv f.name f.as f.rs xs m Q X → Func.wp baFullEnv f.body xs m Q X := by
-  intro f hf xs m Q X hsp
-  obtain ⟨pre, post, hsplit⟩ := List.append_of_mem hf
-  exact (baHostMod_ok.fnsOk pre f post hsplit).2.2 xs m Q X hsp
-
-/-- **Target-generic `LinkedCertScc` guest composition theorem for `bv_solve_bytes_arisca`:**
-Composes ANY `decodeNormalizeAndLowerWasm`-accepted `.wasm` guest (compiled as an `.acyc`
-`LinkedCertScc` in any topological order `topoMod` exporting `"arisca_wasm_solve_aig"`) with a
-`LinkedCert` for `baHostMod` sharing a machine-code host `h` (`IsInfixAt` + `LabelsUnique`),
-yielding `T.Defined h "bv_solve_bytes_arisca"` and
-`T.FnSpec h "bv_solve_bytes_arisca" bvSolveBytesAriscaSpec` (`0` ISA imports, `<= std3`). -/
+/-- **Target-generic `LinkedCertScc` guest composition theorem for `bv_solve_bytes_arisca`.** -/
 public theorem linked_certScc_bv_arisca_fnSpec
     {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
     {hcl : Rega.LabelClean T.toIsa}
@@ -889,117 +571,17 @@ public theorem linked_certScc_bv_arisca_fnSpec
     (h64 : lt.legalTys i64 = [i64]) :
     T.Defined h "bv_solve_bytes_arisca" ∧
     T.FnSpec h "bv_solve_bytes_arisca" bvSolveBytesAriscaSpec
-      (hostCert.bound "bv_solve_bytes_arisca") 0 := by
-  have hp := checkLinkSccList_parts guestCert.linkCheck
-  have hnd : ((sccChunksFns guestCert.chunks).map Fn.name).Nodup :=
-    (List.nodup_append.mp hp.2.2.2.2.1).1
-  have hmemScc : lowerFn wm wf ∈ sccChunksFns guestCert.chunks := guestCert.fns_eq ▸ hmemTopo
-  have hex : ∃ c ∈ guestCert.chunks, lowerFn wm wf ∈ c.fns := by
-    have aux : ∀ (cs : List (Chunk T lt [] 0)),
-        lowerFn wm wf ∈ sccChunksFns cs → ∃ c ∈ cs, lowerFn wm wf ∈ c.fns := by
-      intro cs hcs
-      induction cs with
-      | nil => simp [sccChunksFns] at hcs
-      | cons c rest ih =>
-        dsimp only [sccChunksFns] at hcs
-        rcases List.mem_append.mp hcs with h1 | h2
-        · exact ⟨c, List.mem_cons_self, h1⟩
-        · obtain ⟨c', hc', hf'⟩ := ih h2
-          exact ⟨c', List.mem_cons_of_mem _ hc', hf'⟩
-    exact aux guestCert.chunks hmemScc
-  obtain ⟨cEntry, hcEntry, hfEntry⟩ := hex
-  have hbeq : guestCert.bound "arisca_wasm_solve_aig" = cEntry.bound "arisca_wasm_solve_aig" := by
-    have hnmMem : "arisca_wasm_solve_aig" ∈ cEntry.fns.map Fn.name := by
-      rw [← hname]; exact List.mem_map_of_mem hfEntry
-    exact guestCert.bound_eq_chunk hcEntry hnmMem
-  rw [hbeq] at hbound
-  obtain ⟨hval, hqm⟩ := decodeNormalizeAndLowerWasm_ok hdec
-  have hsubW : ∀ f ∈ sccChunksFns guestCert.chunks, f ∈ (lowerModule wm).fns := fun f hf =>
-    hqm ▸ hsub f (guestCert.fns_eq ▸ hf)
-  have hwfQ : ∀ f ∈ sccChunksFns guestCert.chunks, f.Wf := fun f hf =>
-    lowerModule_wf wm f (hsubW f hf)
-  have hsuppQ : ∀ f ∈ sccChunksFns guestCert.chunks,
-      (f.earlyOpt).body.supportsSource lt = true := by
-    have aux : ∀ (cs : List (Chunk T lt [] 0)),
-        (∀ c ∈ cs, ∃ cc, c = .acyc cc) →
-        ∀ f ∈ sccChunksFns cs, (f.earlyOpt).body.supportsSource lt = true := by
-      intro cs hcs f hf
-      induction cs with
-      | nil => simp [sccChunksFns] at hf
-      | cons c rest ih =>
-        obtain ⟨cc, rfl⟩ := hcs c List.mem_cons_self
-        dsimp only [sccChunksFns, Chunk.fns] at hf
-        rcases List.mem_append.mp hf with h1 | h2
-        · exact cc.compiled.supportsSource f h1
-        · exact ih (fun c' hc' => hcs c' (List.mem_cons_of_mem _ hc')) h2
-    exact aux guestCert.chunks hacyc
-  have hnd' :
-      ((sccChunksFns guestCert.chunks).map Fn.name ++ ([] : List SigEntry).map Prod.fst).Nodup :=
-    by simpa only [List.map_nil, List.append_nil] using hnd
-  have hres := linkChunks_fnSpec h [] [] (fun _ _ _ _ _ _ _ => False) guestCert.chunks
-    k_g hc_g hu hp.1 guestCert.callsCheck hnd' hwfQ hsuppQ
-    (fun _ hx => nomatch hx) (fun _ hx => nomatch hx)
-    (fun _ hx => nomatch hx) (fun _ hx => nomatch hx) cEntry hcEntry (lowerFn wm wf) hfEntry
-  have hftEq : (lowerFn wm wf).as = [i64, i64, i32, i32, i32] ∧
-      (lowerFn wm wf).rs = [i32, i64, i32] := by
-    dsimp only [lowerFn, wasmAbiParams, wasmAbiResults]; rw [hft]; exact ⟨rfl, rfl⟩
-  have hasL : lt.legalSig [i64, i64, i32, i32, i32] = [i64, i64, i32, i32, i32] :=
-    legalSig_eq_of_all_basic h8 h32 h64 _ (by decide)
-  have hbsL : lt.legalSig [i32, i64, i32] = [i32, i64, i32] :=
-    legalSig_eq_of_all_basic h8 h32 h64 _ (by decide)
-  have hle_sem := wasmSandboxEnv_le_semChunks hval haux guestCert.chunks []
-    (fun _ _ _ _ _ _ _ => False) hacyc guestCert.callsCheck hsubW
-    (fun _ _ _ _ _ _ _ _ h0 => nomatch h0.1)
-  have hguestRaw : T.FnSpec h "arisca_wasm_solve_aig" wasmSolveAigSpec
-      (cEntry.bound "arisca_wasm_solve_aig") 0 := by
-    have hspG := hres.2
-    have hnmG : (lowerFn wm wf).name = "arisca_wasm_solve_aig" := hname
-    rw [hnmG, hftEq.1, hftEq.2, hasL, hbsL] at hspG
-    refine Target.FnSpec.of_spec T hspG ?_
-    rintro xs m Q X hsp
-    have hsb := wasmSolveAigSpec_to_sandbox hwf hname hmem hft
-      (by rcases hsp with ⟨mb, ml, mc, R, hi, hp'⟩; exact ⟨mb, ml, mc, R, hi, hp'⟩)
-    have hsigMem : ("arisca_wasm_solve_aig", [i64, i64, i32, i32, i32], [i32, i64, i32]) ∈
-        (sccChunksFns guestCert.chunks).map Fn.sig ++ [] := by
-      rw [List.append_nil]
-      have hsigEq : ("arisca_wasm_solve_aig", [i64, i64, i32, i32, i32], [i32, i64, i32]) =
-          (lowerFn wm wf).sig := by simp [Fn.sig, hnmG, hftEq.1, hftEq.2]
-      rw [hsigEq]
-      exact List.mem_map_of_mem hmemScc
-    have hsem := hle_sem xs.2.1.toNat _ _ _ xs m Q (fun _ _ _ _ => False) ⟨hsigMem, hsb⟩
-    refine ⟨[i64, i64, i32, i32, i32], [i32, i64, i32], hasL, hbsL, xs, Q,
-      (fun _ _ _ _ => False), ?_, ?_, ?_, ?_⟩
-    · have hc := encodeTup_eq_cast_of_legalSig_eq hasL xs
-      rw [hc, cast_cast, cast_eq]
-    · rintro ys m' ⟨xs', hxs', hq⟩
-      have hc := encodeTup_eq_cast_of_legalSig_eq hbsL xs'
-      rw [hc] at hxs'
-      subst hxs'
-      simpa only [cast_cast, cast_eq] using hq
-    · rintro _ _ _ _ ⟨_, _, _, _, hx⟩
-      exact False.elim hx
-    · refine ⟨hnmG.symm, hftEq.1.symm, hftEq.2.symm, ?_⟩
-      exact env_cast_sig hftEq.1.symm hftEq.2.symm (by rw [hnmG]; exact hsem)
-  have hguest : T.FnSpec h "arisca_wasm_solve_aig" wasmSolveAigSpec guestBound 0 :=
-    Target.FnSpec.mono_stack T hguestRaw hbound hbound64
-  have hextU :
-      (∀ p ∈ [(wasmGuestExtern.sig, guestBound)],
-        ∀ q ∈ [(wasmGuestExtern.sig, guestBound)], p.1.1 = q.1.1 → p.2 = q.2) ∧
-      (∀ p ∈ [(wasmGuestExtern.sig, guestBound)], p.1.1 ∉ baHostMod.fns.map Fn.name) := by
-    refine ⟨?_, ?_⟩
-    · intro p hp q hq _; simp at hp hq; subst hp; subst hq; rfl
-    · intro p hp; simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
-      subst hp; dsimp only [wasmGuestExtern, Extern.sig]; decide
-  have hextH := wasmSolveAig_fnSpec_to_baLegalEnv h8 h32 h64 hguest
-  have hBv := hostCert.fnSpec h baFullEnv k_h hc_h hu baHostMod_checkAcyclic
-    baHostMod_wf baHostMod_wpAll hextH hextU (fun _ hx => nomatch hx) bvSolveBytesAriscaFn_mem
-  rw [bvSolveBytesAriscaFn_name, bvSolveBytesAriscaFn_as, bvSolveBytesAriscaFn_rs] at hBv
-  exact ⟨hBv.1, baFullEnv_entry_bvSolveBytesArisca_fnSpec h8 h32 h64 hBv.2⟩
+      (hostCert.bound "bv_solve_bytes_arisca") 0 :=
+  HostGuestLink.linked_certScc_host_fnSpec
+    baHostMod baFullEnv "arisca_wasm_solve_aig" baHostMod_ok rfl baFullEnv_noExit
+    baFullEnv_wasm_row bvSolveBytesAriscaFn_mem bvSolveBytesAriscaSpec (baFullEnv_row_at 113 _)
+    (by rw [bvSolveBytesAriscaFn_as]; simp [LegalTarget.legalSig, h64])
+    (by rw [bvSolveBytesAriscaFn_rs]; simp [LegalTarget.legalSig, h64])
+    hdec haux hsub hwf hname hmem hft hmemTopo guestCert hacyc hbound hbound64
+    hostCert h k_g k_h hc_g hc_h hu h8 h32 h64
 
 /-- **Target-generic `validateModule` + `Fn.renorm`-materialized `LinkedCertScc` guest composition
-theorem for `bv_solve_bytes_arisca`:** composes ANY `validateModule`-checked, `Fn.renorm`-lowered
-Wasm32 guest `LinkedCertScc` exporting `"arisca_wasm_solve_aig"` with `baHostMod` on any shared
-machine-code host `h` (`0` `decodeNormalizeAndLowerWasm` and `0` `ModuleOk` hypotheses). -/
+theorem for `bv_solve_bytes_arisca`.** -/
 public theorem linked_certScc_bv_arisca_fnSpec_of_validate_renorm
     {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
     {hcl : Rega.LabelClean T.toIsa}
@@ -1023,27 +605,14 @@ public theorem linked_certScc_bv_arisca_fnSpec_of_validate_renorm
     (h64 : lt.legalTys i64 = [i64]) :
     T.Defined h "bv_solve_bytes_arisca" ∧
     T.FnSpec h "bv_solve_bytes_arisca" bvSolveBytesAriscaSpec
-      (hostCert.bound "bv_solve_bytes_arisca") 0 := by
-  have hasL : lt.legalSig [i64, i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64, i64] :=
-    legalSig_eq_of_all_basic h8 h32 h64 _ (by decide)
-  have hbsL : lt.legalSig [i64] = [i64] :=
-    legalSig_eq_of_all_basic h8 h32 h64 _ (by decide)
-  have hrow : ∀ xs m Q X,
-      baFullEnv "arisca_wasm_solve_aig" [i64, i64, i32, i32, i32] [i32, i64, i32] xs m Q X →
-      Wasm.HostGuestLink.wasmI32x3GuestSpec xs m Q X := by
-    intro xs m Q X hfull
-    have h114 : baFullSpecTable[114]? = some (fullSpecTable[47]'(by decide)) := rfl
-    obtain ⟨ha_eq, hb_eq, hcast⟩ :=
-      env_ofTable_inv (List.mem_of_getElem? h114) baFullSpecTable_nodup hfull
-    cases ha_eq; cases hb_eq
-    rcases hcast with ⟨mb, ml, mc, R, hi, hp⟩
-    exact ⟨mb, ml, mc, R, hi, hp⟩
-  have hres := Wasm.HostGuestLink.linked_certScc_host_fnSpec_of_validate_renorm
-    baHostMod baFullEnv "arisca_wasm_solve_aig" baHostMod_ok rfl baFullEnv_noExit hrow
-    bvSolveBytesAriscaFn_mem bvSolveBytesAriscaSpec (baFullEnv_row_at 113 _)
-    hasL hbsL hval haux hsub hwf hname hmem hft hmemTopo guestCert hacyc hbound hbound64
+      (hostCert.bound "bv_solve_bytes_arisca") 0 :=
+  HostGuestLink.linked_certScc_host_fnSpec_of_validate_renorm
+    baHostMod baFullEnv "arisca_wasm_solve_aig" baHostMod_ok rfl baFullEnv_noExit
+    baFullEnv_wasm_row bvSolveBytesAriscaFn_mem bvSolveBytesAriscaSpec (baFullEnv_row_at 113 _)
+    (by rw [bvSolveBytesAriscaFn_as]; simp [LegalTarget.legalSig, h64])
+    (by rw [bvSolveBytesAriscaFn_rs]; simp [LegalTarget.legalSig, h64])
+    hval haux hsub hwf hname hmem hft hmemTopo guestCert hacyc hbound hbound64
     hostCert h k_g k_h hc_g hc_h hu h8 h32 h64
-  exact hres
 
 /-- **Machine-level single-call `Eventually` UNSAT soundness extractor** from any `T.FnSpec` for
 `"bv_solve_bytes_arisca"` (`6` args): invoking `bv_solve_bytes_arisca` on `h` preserves host
@@ -1159,7 +728,7 @@ public theorem nvMiterProgBytes_unsat :
   injection hp with hp_eq
   subst hp_eq
   intro σ
-  simp [BVLogicalExpr.eval, BVPred.eval, BVExpr.eval]
+  rfl
 
 public theorem nvMem_ok :
     WasmMemInv true nvVmCtx nvMemBase nvMemLen nvMemCap

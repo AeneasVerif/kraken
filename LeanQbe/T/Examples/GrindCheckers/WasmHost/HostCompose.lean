@@ -15,6 +15,7 @@ public import LeanQbe.T.FastInterp.SlotAllocLemmas
 public import LeanQbe.T.FastInterp.DetBridgeLemmas
 public import LeanQbe.T.Opt
 public import LeanQbe.T.Inline
+import LeanQbe.T.Wasm.GuestLinkKit
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import LeanQbe.T.OptLemmas
 import LeanQbe.T.InlineLemmas
@@ -45,7 +46,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.GrindCheckers.WasmHost
 
 open Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Wasm.HostGuestLink
+open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Wasm.HostGuestLink LeanQbe.T.Wasm.GuestLinkKit
 open LeanQbe.T.Native LeanQbe.T.Exec LeanQbe.T.FastInterp
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC
@@ -54,50 +55,14 @@ public section
 
 /-! ## 1. `WasmSandboxEnvAny` Refinement for `(i32, i32, i32) → i32` Guests -/
 
-private theorem wasm_tup2_ndrec {as bs : List Ty} (h : i64 :: i64 :: as = i64 :: i64 :: bs)
-    (v0 v1 : BitVec 64) (xs : Tup Val as) :
-    ((@Eq.ndrec (List Ty) (i64 :: i64 :: as) (Tup Val) (v0, v1, xs)
-      (i64 :: i64 :: bs) h).1 = v0) ∧
-    ((@Eq.ndrec (List Ty) (i64 :: i64 :: as) (Tup Val) (v0, v1, xs)
-      (i64 :: i64 :: bs) h).2.1 = v1) := by
-  have heq : as = bs := (List.cons.inj (List.cons.inj h).2).2
-  subst heq
-  exact ⟨rfl, rfl⟩
-
-private theorem wasm_post_cast {m' : Mem 64} {Q : Post [i32, i64, i32]}
-    {vmCtx memBase memLen memCap fuel : BitVec 64} {R : Mem 64 → Prop}
-    {ft : WFuncTy} (hft : ft = ⟨[.i32, .i32, .i32], [.i32]⟩)
-    (hb : [i32, i64, i32] = wasmAbiResults ft)
-    (hpost : ∀ ys mem',
-      WasmPost true vmCtx memBase memLen memCap fuel [.i32] R ys mem' → Q ys mem') :
-    ∀ ys, WasmPost true vmCtx memBase memLen memCap fuel ft.results R ys m' → (hb ▸ Q) ys m' := by
-  subst hft
-  intro ys hwp
-  exact hpost ys m' hwp
-
 /-- Bridge `wasmI32x3GuestSpec` to `WasmSandboxEnvAny wm` for any exit postcondition `X`. -/
 public theorem wasmI32x3GuestSpec_to_sandboxAny {wm : WModule} {wf : WFunc} {guestName : Sym}
     (hwf : wf ∈ wm.funcs) (hname : wf.name = guestName) (hmem : wm.memory.isSome = true)
     (hft : ((wm.types[wf.typeIdx]?).getD {}) = ⟨[.i32, .i32, .i32], [.i32]⟩)
     {xs : Tup Val [i64, i64, i32, i32, i32]} {m : Mem 64} {Q : Post [i32, i64, i32]} {X : XPost}
     (hsp : wasmI32x3GuestSpec xs m Q X) :
-    WasmSandboxEnvAny wm guestName [i64, i64, i32, i32, i32] [i32, i64, i32] xs m Q X := by
-  rcases xs with ⟨vmCtx, fuel, a2, a3, a4, u⟩
-  cases u
-  rcases hsp with ⟨memBase, memLen, memCap, R, hinv, hpost⟩
-  have hasEq : wasmAbiParams ((wm.types[wf.typeIdx]?).getD {}) = [i64, i64, i32, i32, i32] := by
-    dsimp only [wasmAbiParams]; rw [hft]; rfl
-  have hrsEq : wasmAbiResults ((wm.types[wf.typeIdx]?).getD {}) = [i32, i64, i32] := by
-    dsimp only [wasmAbiResults]; rw [hft]; rfl
-  have hcast := wasm_tup2_ndrec (as := [i32, i32, i32])
-    (bs := ((wm.types[wf.typeIdx]?).getD {}).params.map WValTy.toTy)
-    hasEq.symm vmCtx fuel (a2, a3, a4, ())
-  refine ⟨fuel.toNat, wf, hwf, hasEq.symm, hrsEq.symm, hname.symm,
-    Nat.le_of_eq (congrArg BitVec.toNat hcast.2), memBase, memLen, memCap, R, ?_, ?_⟩
-  · rw [hcast.1, hmem]; exact hinv
-  · intro ys m' hwp
-    rw [hcast.1, hcast.2, hmem] at hwp
-    exact wasm_post_cast hft hrsEq.symm hpost ys hwp
+    WasmSandboxEnvAny wm guestName [i64, i64, i32, i32, i32] [i32, i64, i32] xs m Q X :=
+  GuestLinkKit.wasmI32x3GuestSpec_to_sandboxAny hwf hname hmem hft hsp
 
 /-! ## 2. 3-Way Linked Module, Environment & `ModuleOk` Combinator -/
 
@@ -148,19 +113,6 @@ public theorem grindWasmEntry_mem (wm : WModule) (checkerMod : Module)
       (grindWasmLinkedMod wm checkerMod entryName guestName checkerName).fns := by
   simp [grindWasmLinkedMod, Module.link, mkGrindWasmHostMod]
 
-private theorem lowerModule_names_eq (wm : WModule) :
-    (lowerModule wm).names = wm.funcs.map WFunc.name := by
-  simp only [Module.names, lowerModule, List.map_nil, List.append_nil, List.map_map]
-  exact List.map_congr_left (fun _ _ => rfl)
-
-private theorem lowerModule_guest_sig {wm : WModule} {wf : WFunc} {guestName : Sym}
-    (hwf : wf ∈ wm.funcs) (hname : wf.name = guestName)
-    (hft : ((wm.types[wf.typeIdx]?).getD {}) = ⟨[.i32, .i32, .i32], [.i32]⟩) :
-    (guestName, [i64, i64, i32, i32, i32], [i32, i64, i32]) ∈ (lowerModule wm).sigs := by
-  simp only [Module.sigs, lowerModule, List.map_nil, List.append_nil, List.mem_map]
-  refine ⟨lowerFn wm wf, ⟨wf, hwf, rfl⟩, ?_⟩
-  simp [Fn.sig, lowerFn, hname, hft, wasmAbiResults]
-
 /-- **Universal 3-way `ModuleOk` theorem (`<= std3`, `0` solver WP LOC!)**: composes any validated
 callee-first Wasm guest with any verified C0 checker behind the reusable TOCTOU host wrapper. -/
 public theorem grindWasmLinkedMod_ok {wm : WModule} {checkerMod : Module} {checkerEnv : Env}
@@ -180,7 +132,7 @@ public theorem grindWasmLinkedMod_ok {wm : WModule} {checkerMod : Module} {check
   have hHostOk := mkGrindWasmHostMod_ok entryName guestName checkerName PostProp H.hEG H.hEC H.hGC
   obtain ⟨wf, hwf, hwname, hwft⟩ := H.guestFn
   have hGuestSig : (guestName, [i64, i64, i32, i32, i32], [i32, i64, i32]) ∈
-      (lowerModule wm).sigs := lowerModule_guest_sig hwf hwname hwft
+      (lowerModule wm).sigs := lowerModule_i32x3_guest_sig hwf hwname hwft
   have hGuestSig12 : (guestName, [i64, i64, i32, i32, i32], [i32, i64, i32]) ∈
       ((lowerModule wm).link checkerMod).sigs := by
     simp only [Module.sigs, Module.link, lowerModule, List.map_nil, List.append_nil,
@@ -221,6 +173,16 @@ public theorem grindWasmLinkedMod_ok {wm : WModule} {checkerMod : Module} {check
       simp only [hne2, ↓reduceDIte, and_self] at hsp
       split at hsp <;> exact Env.linkUnion_inr H.hChkSig (H.hChkRef xs m Q X hsp)
 
+private theorem grindWasmLinkedEnv_entry (wm : WModule) (checkerMod : Module) (checkerEnv : Env)
+    (entryName guestName checkerName : Sym) (PostProp : List UInt8 → Prop)
+    {xs : Tup Val [i64, i64, i64, i64, i64, i64]} {m : Mem 64} {Q : Post [i64]} {X : XPost}
+    (hspec : CheckerBytesSpec PostProp xs m Q X) :
+    grindWasmLinkedEnv wm checkerMod checkerEnv entryName guestName checkerName PostProp
+      entryName [i64, i64, i64, i64, i64, i64] [i64] xs m Q X :=
+  Env.linkUnion_inr
+    (by simp [mkGrindWasmHostMod, mkGrindWasmHostFn, Fn.sig])
+    (by simp only [grindWasmHostEnv, and_self, ↓reduceDIte]; exact hspec)
+
 /-- Entry-point WP lemma extracting `Func.wp` in `grindWasmLinkedEnv` (for `QbeCallSpec`). -/
 public theorem grindWasmEntry_wp {wm : WModule} {checkerMod : Module} {checkerEnv : Env}
     {entryName guestName checkerName : Sym} {PostProp : List UInt8 → Prop}
@@ -228,17 +190,11 @@ public theorem grindWasmEntry_wp {wm : WModule} {checkerMod : Module} {checkerEn
     {xs : Tup Val [i64, i64, i64, i64, i64, i64]} {m : Mem 64} {Q : Post [i64]} {X : XPost}
     (hspec : CheckerBytesSpec PostProp xs m Q X) :
     Func.wp (grindWasmLinkedEnv wm checkerMod checkerEnv entryName guestName checkerName PostProp)
-      (mkGrindWasmHostFn entryName guestName checkerName).body xs m Q X := by
-  have hOk := grindWasmLinkedMod_ok H
-  have hmem := grindWasmEntry_mem wm checkerMod entryName guestName checkerName
-  have hsig : (entryName, [i64, i64, i64, i64, i64, i64], [i64]) ∈
-      (mkGrindWasmHostMod entryName guestName checkerName).fns.map Fn.sig := by
-    simp only [mkGrindWasmHostMod, mkGrindWasmHostFn, Fn.sig, List.map_cons, List.map_nil,
-      List.mem_cons, true_or]
-  have hrow : grindWasmLinkedEnv wm checkerMod checkerEnv entryName guestName checkerName PostProp
-      entryName [i64, i64, i64, i64, i64, i64] [i64] xs m Q X :=
-    Env.linkUnion_inr hsig (by simp only [grindWasmHostEnv, and_self, ↓reduceDIte]; exact hspec)
-  exact hOk.wp_mem hmem hrow
+      (mkGrindWasmHostFn entryName guestName checkerName).body xs m Q X :=
+  (grindWasmLinkedMod_ok H).wp_mem
+    (grindWasmEntry_mem wm checkerMod entryName guestName checkerName)
+    (grindWasmLinkedEnv_entry wm checkerMod checkerEnv entryName guestName checkerName PostProp
+      hspec)
 
 /-- Entry-point WP lemma in `Env.ofModule` (for `FastInterp` `Spec6At`). -/
 public theorem grindWasmEntry_ofModule_wp {wm : WModule} {checkerMod : Module} {checkerEnv : Env}
@@ -249,17 +205,12 @@ public theorem grindWasmEntry_ofModule_wp {wm : WModule} {checkerMod : Module} {
     Func.wp
       (Env.ofModule (grindWasmLinkedMod wm checkerMod entryName guestName checkerName)
         (grindWasmLinkedEnv wm checkerMod checkerEnv entryName guestName checkerName PostProp))
-      (mkGrindWasmHostFn entryName guestName checkerName).body xs m Q X := by
-  have hOk := grindWasmLinkedMod_ok H
+      (mkGrindWasmHostFn entryName guestName checkerName).body xs m Q X :=
   have hmem := grindWasmEntry_mem wm checkerMod entryName guestName checkerName
-  have hsig : (entryName, [i64, i64, i64, i64, i64, i64], [i64]) ∈
-      (mkGrindWasmHostMod entryName guestName checkerName).fns.map Fn.sig := by
-    simp only [mkGrindWasmHostMod, mkGrindWasmHostFn, Fn.sig, List.map_cons, List.map_nil,
-      List.mem_cons, true_or]
-  have hrow : grindWasmLinkedEnv wm checkerMod checkerEnv entryName guestName checkerName PostProp
-      entryName [i64, i64, i64, i64, i64, i64] [i64] xs m Q X :=
-    Env.linkUnion_inr hsig (by simp only [grindWasmHostEnv, and_self, ↓reduceDIte]; exact hspec)
-  exact hOk.ofModule.wp_mem hmem ⟨List.mem_append_left _ (List.mem_map_of_mem hmem), hrow⟩
+  (grindWasmLinkedMod_ok H).ofModule.wp_mem hmem
+    ⟨List.mem_append_left _ (List.mem_map_of_mem hmem),
+      grindWasmLinkedEnv_entry wm checkerMod checkerEnv entryName guestName checkerName PostProp
+        hspec⟩
 
 /-! ## 3. `QbeUnit`, `NativeProc` (Zero-Copyback & `canon3BufAbi`), and `FastInterp` `Verified6` -/
 

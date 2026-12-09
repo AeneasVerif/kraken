@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Module
-public import LeanQbe.T.Wasm.HostGuestLink
+public import LeanQbe.T.Wasm.GuestLinkKit
 public import LeanQbe.T.Examples.Bitblast.Src.Header
 public import LeanQbe.T.Examples.Bitblast.Src.Validate
 public import LeanQbe.T.Examples.Bitblast.PropSls.GuestBytes
@@ -33,6 +33,7 @@ namespace LeanQbe.T.Examples.Bitblast.PropSls.Host
 
 open LeanQbe.T
 open LeanQbe.T.Wasm.HostGuestLink
+open LeanQbe.T.Wasm.GuestLinkKit
 open LeanQbe.T.Examples.Bitblast.Src
 
 @[expose] public section
@@ -389,25 +390,15 @@ def bvpropHostModule : LeanQbe.T.Module :=
 
 def topoSortFnsAux (fuel : Nat) (allowed : List SigEntry)
     (acc rest : List Fn) : List Fn :=
-  match fuel, rest with
-  | 0, _ => acc ++ rest
-  | _, [] => acc
-  | k + 1, _ =>
-    let ready := rest.filter (fun f => f.checkCallsOk allowed [])
-    let later := rest.filter (fun f => !(f.checkCallsOk allowed []))
-    if ready.isEmpty then
-      acc ++ rest
-    else
-      let allowed' := allowed ++ ready.map Fn.sig
-      topoSortFnsAux k allowed' (acc ++ ready) later
+  wasmTopoSortFnsAux fuel allowed acc rest
 
 /-- Topological sort of an acyclic function list (callees before callers). -/
 def topoSortFns (fns : List Fn) : List Fn :=
-  topoSortFnsAux (fns.length + 1) [] [] fns
+  wasmTopoSortFns fns
 
 /-- Closed topological Wasm guest `Module` (`externs := []`, `exits := []`). -/
 def topoGuestMod (guestFns : List Fn) : LeanQbe.T.Module :=
-  { fns := topoSortFns guestFns, externs := [], exits := [] }
+  wasmTopoGuestMod guestFns
 
 /-- Closed `bvprop` `Module` linking lowered guest `guestFns` (callees-first) below host fns. -/
 def linkGuestWithHost (guestFns : List Fn) : LeanQbe.T.Module :=
@@ -444,29 +435,8 @@ private theorem append_wf {xs ys : List Fn}
     ∀ f ∈ xs ++ ys, f.Wf := fun f hf =>
   (List.mem_append.mp hf).elim (hx f) (hy f)
 
-private theorem topoSortFnsAux_mem :
-    ∀ fuel allowed acc rest (f : Fn),
-      f ∈ topoSortFnsAux fuel allowed acc rest → f ∈ acc ∨ f ∈ rest
-  | 0, _, acc, rest, _, hf => List.mem_append.mp hf
-  | k + 1, allowed, acc, rest, f, hf => by
-    cases hrest : rest with
-    | nil =>
-      rw [hrest] at hf; simp only [topoSortFnsAux] at hf; exact .inl hf
-    | cons x xs =>
-      rw [hrest] at hf; dsimp only [topoSortFnsAux] at hf
-      split at hf
-      · simpa [hrest] using List.mem_append.mp hf
-      · have ih := topoSortFnsAux_mem k (allowed ++ _) (acc ++ _) _ f hf
-        rcases ih with hacc | hlater
-        · rcases List.mem_append.mp hacc with ha | hr
-          · exact .inl ha
-          · exact .inr (by simpa [hrest] using (List.mem_filter.mp hr).1)
-        · exact .inr (by simpa [hrest] using (List.mem_filter.mp hlater).1)
-
-theorem topoSortFns_mem {fs : List Fn} {f : Fn} (hf : f ∈ topoSortFns fs) : f ∈ fs := by
-  rcases topoSortFnsAux_mem (fs.length + 1) [] [] fs f hf with hacc | hrest
-  · cases hacc
-  · exact hrest
+theorem topoSortFns_mem {fs : List Fn} {f : Fn} (hf : f ∈ topoSortFns fs) : f ∈ fs :=
+  wasmTopoSortFns_mem hf
 
 theorem bvpropHostModule_wf : ∀ f ∈ bvpropHostModule.fns, f.Wf :=
   append_wf Validate.fns_wf fns_wf
