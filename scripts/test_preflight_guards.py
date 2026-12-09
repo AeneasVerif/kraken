@@ -145,7 +145,13 @@ class _PreflightWorkRepo:
         self.root = Path(self._td.name)
         scripts = self.root / "scripts"
         scripts.mkdir()
-        for name in ("preflight.sh", "lean_imports.py", "c0_layout.py", "check_claims_parity.py"):
+        for name in (
+            "preflight.sh",
+            "_common.py",
+            "lean_imports.py",
+            "c0_layout.py",
+            "check_claims_parity.py",
+        ):
             shutil.copy2(SCRIPTS_DIR / name, scripts / name)
         for dname in ("c0_scopes.d", "c0_legacy_baseline.d"):
             shutil.copytree(SCRIPTS_DIR / dname, scripts / dname)
