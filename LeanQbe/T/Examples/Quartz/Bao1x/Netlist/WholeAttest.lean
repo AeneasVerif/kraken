@@ -214,99 +214,110 @@ structure CellLibAuditBundle : Prop where
     let exp := if cpnFalling then (if se then si else d) else curQ
     q' = exp ∧ (!q') = !exp
 
-/-- Explicit, transparent whole-chip front-end lowering witness uniting:
-- `48` `cecFdProc` combinational COI shard packs (`31` non-Mul1 FF + `16` PO + `1` unconditional
-  `132`-FF `MulStage1` shell),
-- `4` `shippedAriscaProc` `BVP1` lane packs (`ll_32`, `lh_34`, `hl_34`, `hh_32`),
-- Bijective `11,548`-FF register correspondence (`BijectiveRMap Baochip1xState.size rmap`), and
-- In-kernel stitching via `mulStage1_uncond_equiv_of_lanes_and_shell` +
-  `StepMiter.shard_equiv_of_eval_agree` into `SingleStepEquiv qBaochip1xSiliconWrap netStep`. -/
-structure Baochip1xWholeWitness
-    (cecFdAttest : SizedBytes → Prop)
-    (cecFdPacks : List SizedBytes) (ariscaLanePacks : List SizedBytes) where
+/-- **Contract 1 (`FrontEndLowering`):** Front-end lowering connecting the taped-out `cram_axi`
+netlist transition function `netStep` (`11,548` FF), its bijective register map `(rmap, invBit)`,
+and the unified single-step miter `fullMiter` to `SingleStepEquiv qBaochip1xSiliconWrap netStep`.
+-/
+structure FrontEndLowering where
   netStep :
     BitVec Baochip1xState.size → BitVec Baochip1xSiliconWrapIn.size →
     BitVec Baochip1xState.size × BitVec Baochip1xOut.size
-  rmap   : Fin Baochip1xState.size → Fin Baochip1xState.size
-  invBit : Fin Baochip1xState.size → Bool
-  bij    : BijectiveRMap Baochip1xState.size rmap
-  plan   : Baochip1xWholeShardPlan := canonicalWholeShardPlan
-  cecFd_count : cecFdPacks.length = 48
-  arisca_count : ariscaLanePacks.length = 4
+  rmap      : Fin Baochip1xState.size → Fin Baochip1xState.size
+  invBit    : Fin Baochip1xState.size → Bool
+  bij       : BijectiveRMap Baochip1xState.size rmap
   fullMiter : CecMiter
-  /-- `47` direct non-Mul1 FF + PO shards + `1` composed unconditional `MulStage1` shard (`48`). -/
+  /-- Full 1-step miter implies `SingleStepEquiv qBaochip1xSiliconWrap netStep rmap invBit`. -/
+  miter_implies_step :
+    MiterEquiv fullMiter → SingleStepEquiv qBaochip1xSiliconWrap netStep rmap invBit
+
+/-- **Contract 2 (`CecFdShardCover`):** Exact `StepMiter.shard_equiv_of_eval_agree` 100% COI cover
+of `fullMiter` by the `47` non-`MulStage1` `cecFdProc` shards (`31` FF + `16` PO) plus the
+composed `132`-FF `mul1Shard`. -/
+structure CecFdShardCover
+    (cecFdAttest : SizedBytes → Prop) (cecFdPacks : List SizedBytes)
+    (fullMiter : CecMiter) where
+  cecFd_count   : cecFdPacks.length = 48
   nonMul1Shards : List CecMiter
   mul1Shard     : CecMiter
   nonMul1_len   : nonMul1Shards.length = 47
   /-- Each of the `47` non-Mul1 `cecFdProc` shard packs certifies `MiterEquiv nonMul1Shards[i]`. -/
   nonMul1_of_pack : ∀ (i : Nat) (hi : i < nonMul1Shards.length),
     cecFdAttest (cecFdPacks[i]'(by omega)) → MiterEquiv nonMul1Shards[i]
-  /-- Unconditional `132`-FF `MulStage1` decomposition: the `4` `shippedAriscaProc` lanes
-      (`ll_32`, `lh_34`, `hl_34`, `hh_32`) + the `48`-th `cecFdProc` shell pack yield
-      `MiterEquiv mul1Shard` via `mulStage1_uncond_equiv_of_lanes_and_shell`. -/
-  mul1_rs1G : (Nat → Bool) → Unit → BitVec 32
-  mul1_rs1I : (Nat → Bool) → Unit → BitVec 32
-  mul1_rs2G : (Nat → Bool) → Unit → BitVec 32
-  mul1_rs2I : (Nat → Bool) → Unit → BitVec 32
-  mul1_opG  : (Nat → Bool) → Unit → BitVec 2
-  mul1_opI  : (Nat → Bool) → Unit → BitVec 2
-  mul1_llG  : BitVec 16 → BitVec 16 → BitVec 32
-  mul1_llI  : BitVec 16 → BitVec 16 → BitVec 32
-  mul1_lhG  : BitVec 16 → BitVec 16 → BitVec 2 → BitVec 34
-  mul1_lhI  : BitVec 16 → BitVec 16 → BitVec 2 → BitVec 34
-  mul1_hlG  : BitVec 16 → BitVec 16 → BitVec 2 → BitVec 34
-  mul1_hlI  : BitVec 16 → BitVec 16 → BitVec 2 → BitVec 34
-  mul1_hhG  : BitVec 16 → BitVec 16 → BitVec 2 → BitVec 32
-  mul1_hhI  : BitVec 16 → BitVec 16 → BitVec 2 → BitVec 32
-  mul1_shellG :
-    (Nat → Bool) → Unit → (BitVec 32 × BitVec 34 × BitVec 34 × BitVec 32) → BitVec 132
-  mul1_shellI :
-    (Nat → Bool) → Unit → (BitVec 32 × BitVec 34 × BitVec 34 × BitVec 32) → BitVec 132
-  mul1_ll_of_pack :
-    AttestedBvp1PairPack (ariscaLanePacks[0]'(by omega)) → ∀ a b, mul1_llG a b = mul1_llI a b
-  mul1_lh_of_pack :
-    AttestedBvp1PairPack (ariscaLanePacks[1]'(by omega)) →
-      ∀ a b op, mul1_lhG a b op = mul1_lhI a b op
-  mul1_hl_of_pack :
-    AttestedBvp1PairPack (ariscaLanePacks[2]'(by omega)) →
-      ∀ a b op, mul1_hlG a b op = mul1_hlI a b op
-  mul1_hh_of_pack :
-    AttestedBvp1PairPack (ariscaLanePacks[3]'(by omega)) →
-      ∀ a b op, mul1_hhG a b op = mul1_hhI a b op
-  mul1_shell_of_pack :
-    cecFdAttest (cecFdPacks[47]'(by omega)) →
-      (∀ ρ, mul1_rs1G ρ () = mul1_rs1I ρ () ∧
-            mul1_rs2G ρ () = mul1_rs2I ρ () ∧
-            mul1_opG ρ () = mul1_opI ρ ()) ∧
-      (∀ ρ m, mul1_shellG ρ () m = mul1_shellI ρ () m)
-  mul1_miter_of_uncond :
-    (∀ ρ,
-      let aLoG := BitVec.extractLsb' 0 16 (mul1_rs1G ρ ())
-      let aHiG := BitVec.extractLsb' 16 16 (mul1_rs1G ρ ())
-      let bLoG := BitVec.extractLsb' 0 16 (mul1_rs2G ρ ())
-      let bHiG := BitVec.extractLsb' 16 16 (mul1_rs2G ρ ())
-      let opG  := mul1_opG ρ ()
-      let aLoI := BitVec.extractLsb' 0 16 (mul1_rs1I ρ ())
-      let aHiI := BitVec.extractLsb' 16 16 (mul1_rs1I ρ ())
-      let bLoI := BitVec.extractLsb' 0 16 (mul1_rs2I ρ ())
-      let bHiI := BitVec.extractLsb' 16 16 (mul1_rs2I ρ ())
-      let opI  := mul1_opI ρ ()
-      mul1_shellG ρ ()
-        (mul1_llG aLoG bLoG, mul1_lhG aLoG bHiG opG,
-         mul1_hlG aHiG bLoG opG, mul1_hhG aHiG bHiG opG) =
-      mul1_shellI ρ ()
-        (mul1_llI aLoI bLoI, mul1_lhI aLoI bHiI opI,
-         mul1_hlI aHiI bLoI opI, mul1_hhI aHiI bHiI opI)) →
-    MiterEquiv mul1Shard
   /-- Exact `StepMiter.shard_equiv_of_eval_agree` 100% COI cover across all `11,548` FF +
       `2,319` connected POs (`nonMul1Shards ++ [mul1Shard]`). -/
   coi_cover_agree :
     ∀ p ∈ fullMiter.outs, ∃ s ∈ (nonMul1Shards ++ [mul1Shard]), p ∈ s.outs ∧
       ∀ ρ : Nat → Bool, s.orig.evalLit ρ p.1 = fullMiter.orig.evalLit ρ p.1 ∧
                         s.orig.evalLit ρ p.2 = fullMiter.orig.evalLit ρ p.2
-  /-- Full 1-step miter implies `SingleStepEquiv qBaochip1xSiliconWrap netStep rmap invBit`. -/
-  miter_implies_step :
-    MiterEquiv fullMiter → SingleStepEquiv qBaochip1xSiliconWrap netStep rmap invBit
+
+/-- **Contract 3 (`MulStage1Decomposition`):** Unconditional `132`-FF `MulStage1` decomposition
+uniting the `4` `shippedAriscaProc` `16×16` lane packs (`ll_32`, `lh_34`, `hl_34`, `hh_32`) and
+the `48`-th `cecFdProc` shell pack into `MiterEquiv mul1Shard` via
+`mulStage1_uncond_equiv_of_lanes_and_shell`. -/
+structure MulStage1Decomposition
+    (cecFdAttest : SizedBytes → Prop)
+    (cecFdPacks ariscaLanePacks : List SizedBytes) (mul1Shard : CecMiter) where
+  cecFd_count  : cecFdPacks.length = 48
+  arisca_count : ariscaLanePacks.length = 4
+  rs1G   : (Nat → Bool) → Unit → BitVec 32
+  rs1I   : (Nat → Bool) → Unit → BitVec 32
+  rs2G   : (Nat → Bool) → Unit → BitVec 32
+  rs2I   : (Nat → Bool) → Unit → BitVec 32
+  opG    : (Nat → Bool) → Unit → BitVec 2
+  opI    : (Nat → Bool) → Unit → BitVec 2
+  llG    : BitVec 16 → BitVec 16 → BitVec 32
+  llI    : BitVec 16 → BitVec 16 → BitVec 32
+  lhG    : BitVec 16 → BitVec 16 → BitVec 2 → BitVec 34
+  lhI    : BitVec 16 → BitVec 16 → BitVec 2 → BitVec 34
+  hlG    : BitVec 16 → BitVec 16 → BitVec 2 → BitVec 34
+  hlI    : BitVec 16 → BitVec 16 → BitVec 2 → BitVec 34
+  hhG    : BitVec 16 → BitVec 16 → BitVec 2 → BitVec 32
+  hhI    : BitVec 16 → BitVec 16 → BitVec 2 → BitVec 32
+  shellG : (Nat → Bool) → Unit → (BitVec 32 × BitVec 34 × BitVec 34 × BitVec 32) → BitVec 132
+  shellI : (Nat → Bool) → Unit → (BitVec 32 × BitVec 34 × BitVec 34 × BitVec 32) → BitVec 132
+  ll_of_pack :
+    AttestedBvp1PairPack (ariscaLanePacks[0]'(by omega)) → ∀ a b, llG a b = llI a b
+  lh_of_pack :
+    AttestedBvp1PairPack (ariscaLanePacks[1]'(by omega)) → ∀ a b op, lhG a b op = lhI a b op
+  hl_of_pack :
+    AttestedBvp1PairPack (ariscaLanePacks[2]'(by omega)) → ∀ a b op, hlG a b op = hlI a b op
+  hh_of_pack :
+    AttestedBvp1PairPack (ariscaLanePacks[3]'(by omega)) → ∀ a b op, hhG a b op = hhI a b op
+  shell_of_pack :
+    cecFdAttest (cecFdPacks[47]'(by omega)) →
+      (∀ ρ, rs1G ρ () = rs1I ρ () ∧ rs2G ρ () = rs2I ρ () ∧ opG ρ () = opI ρ ()) ∧
+      (∀ ρ m, shellG ρ () m = shellI ρ () m)
+  miter_of_uncond :
+    (∀ ρ,
+      let aLoG := BitVec.extractLsb' 0 16 (rs1G ρ ())
+      let aHiG := BitVec.extractLsb' 16 16 (rs1G ρ ())
+      let bLoG := BitVec.extractLsb' 0 16 (rs2G ρ ())
+      let bHiG := BitVec.extractLsb' 16 16 (rs2G ρ ())
+      let opG' := opG ρ ()
+      let aLoI := BitVec.extractLsb' 0 16 (rs1I ρ ())
+      let aHiI := BitVec.extractLsb' 16 16 (rs1I ρ ())
+      let bLoI := BitVec.extractLsb' 0 16 (rs2I ρ ())
+      let bHiI := BitVec.extractLsb' 16 16 (rs2I ρ ())
+      let opI' := opI ρ ()
+      shellG ρ () (llG aLoG bLoG, lhG aLoG bHiG opG', hlG aHiG bLoG opG', hhG aHiG bHiG opG') =
+      shellI ρ () (llI aLoI bLoI, lhI aLoI bHiI opI', hlI aHiI bLoI opI', hhI aHiI bHiI opI')) →
+    MiterEquiv mul1Shard
+
+/-- Convenience constructor alias for `MulStage1Decomposition`. -/
+abbrev MulStage1Decomposition.ofLanesAndShell := @MulStage1Decomposition.mk
+
+/-- **Crisp 3-Field Whole-Chip Front-End Contract (`Baochip1xWholeWitness`):**
+Unites the three auditor-visible front-end lowering obligations:
+1. `lowering`: `(qBaochip1xSiliconWrap, vex-redacted-clean.v)` → `(fullMiter, netStep, rmap)`,
+2. `shardCover`: `47` non-Mul1 `cecFdProc` shards + `mul1Shard` covering `fullMiter`,
+3. `mulStage1`: `4` `16×16` `shippedAriscaProc` lanes + `48`-th `cecFdProc` shell → `mul1Shard`.
+-/
+structure Baochip1xWholeWitness
+    (cecFdAttest : SizedBytes → Prop)
+    (cecFdPacks ariscaLanePacks : List SizedBytes) where
+  lowering   : FrontEndLowering
+  shardCover : CecFdShardCover cecFdAttest cecFdPacks lowering.fullMiter
+  mulStage1  : MulStage1Decomposition cecFdAttest cecFdPacks ariscaLanePacks shardCover.mul1Shard
 
 /-! ## 3. Single Comprehensive Top-Level Certificate (`Baochip1xSiliconCert`) -/
 
@@ -510,38 +521,41 @@ theorem baochip1x_silicon_correctness
     (w : Baochip1xWholeWitness cecFdAttest cecFdPacks ariscaLanePacks)
     (hCecFd : ∀ sb ∈ cecFdPacks, cecFdAttest sb)
     (hArisca : ∀ sb ∈ ariscaLanePacks, AttestedBvp1PairPack sb) :
-    Baochip1xSiliconCert w.netStep w.rmap w.invBit := by
+    Baochip1xSiliconCert w.lowering.netStep w.lowering.rmap w.lowering.invBit := by
+  let lo := w.lowering
+  let sc := w.shardCover
+  let m1 := w.mulStage1
   -- 1. Unconditional 132-FF `MulStage1` equivalence from `4` ARiSCA lanes + `1` `cecFdProc` shell
-  have hLL := w.mul1_ll_of_pack (hArisca _ (List.getElem_mem (by rw [w.arisca_count]; decide)))
-  have hLH := w.mul1_lh_of_pack (hArisca _ (List.getElem_mem (by rw [w.arisca_count]; decide)))
-  have hHL := w.mul1_hl_of_pack (hArisca _ (List.getElem_mem (by rw [w.arisca_count]; decide)))
-  have hHH := w.mul1_hh_of_pack (hArisca _ (List.getElem_mem (by rw [w.arisca_count]; decide)))
-  have hSh := w.mul1_shell_of_pack (hCecFd _ (List.getElem_mem (by rw [w.cecFd_count]; decide)))
+  have hLL := m1.ll_of_pack (hArisca _ (List.getElem_mem (by rw [m1.arisca_count]; decide)))
+  have hLH := m1.lh_of_pack (hArisca _ (List.getElem_mem (by rw [m1.arisca_count]; decide)))
+  have hHL := m1.hl_of_pack (hArisca _ (List.getElem_mem (by rw [m1.arisca_count]; decide)))
+  have hHH := m1.hh_of_pack (hArisca _ (List.getElem_mem (by rw [m1.arisca_count]; decide)))
+  have hSh := m1.shell_of_pack (hCecFd _ (List.getElem_mem (by rw [m1.cecFd_count]; decide)))
   have hMul1Uncond :=
     mulStage1_uncond_equiv_of_lanes_and_shell
-      w.mul1_rs1G w.mul1_rs1I w.mul1_rs2G w.mul1_rs2I w.mul1_opG w.mul1_opI
-      w.mul1_llG w.mul1_llI w.mul1_lhG w.mul1_lhI w.mul1_hlG w.mul1_hlI w.mul1_hhG w.mul1_hhI
-      w.mul1_shellG w.mul1_shellI hLL hLH hHL hHH
+      m1.rs1G m1.rs1I m1.rs2G m1.rs2I m1.opG m1.opI
+      m1.llG m1.llI m1.lhG m1.lhI m1.hlG m1.hlI m1.hhG m1.hhI
+      m1.shellG m1.shellI hLL hLH hHL hHH
       (fun ρ _ => hSh.1 ρ) (fun ρ _ m => hSh.2 ρ m)
-  have hMul1Miter : MiterEquiv w.mul1Shard :=
-    w.mul1_miter_of_uncond (fun ρ => hMul1Uncond ρ ())
+  have hMul1Miter : MiterEquiv sc.mul1Shard :=
+    m1.miter_of_uncond (fun ρ => hMul1Uncond ρ ())
   -- 2. All `47` non-Mul1 FF + PO shards + composed `MulStage1` shard -> full `11,548`-FF miter
-  have hAllShards : ∀ s ∈ (w.nonMul1Shards ++ [w.mul1Shard]), MiterEquiv s := by
+  have hAllShards : ∀ s ∈ (sc.nonMul1Shards ++ [sc.mul1Shard]), MiterEquiv s := by
     intro s hs
     rcases List.mem_append.mp hs with hNon | hMul
     · obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hNon
       have hi48 : i < cecFdPacks.length := by
-        have := w.cecFd_count; have := w.nonMul1_len; omega
-      exact w.nonMul1_of_pack i hi (hCecFd _ (List.getElem_mem hi48))
+        have := sc.cecFd_count; have := sc.nonMul1_len; omega
+      exact sc.nonMul1_of_pack i hi (hCecFd _ (List.getElem_mem hi48))
     · simp only [List.mem_singleton] at hMul
       subst hMul
       exact hMul1Miter
-  have hFullMiter : MiterEquiv w.fullMiter :=
-    shard_equiv_of_eval_agree w.fullMiter (w.nonMul1Shards ++ [w.mul1Shard])
-      w.coi_cover_agree hAllShards
-  have hStep : SingleStepEquiv qBaochip1xSiliconWrap w.netStep w.rmap w.invBit :=
-    w.miter_implies_step hFullMiter
-  have hWrapTe := qBaochip1xSiliconWrap_traceEquiv_of_singleStep w.netStep w.bij w.invBit hStep
+  have hFullMiter : MiterEquiv lo.fullMiter :=
+    shard_equiv_of_eval_agree lo.fullMiter (sc.nonMul1Shards ++ [sc.mul1Shard])
+      sc.coi_cover_agree hAllShards
+  have hStep : SingleStepEquiv qBaochip1xSiliconWrap lo.netStep lo.rmap lo.invBit :=
+    lo.miter_implies_step hFullMiter
+  have hWrapTe := qBaochip1xSiliconWrap_traceEquiv_of_singleStep lo.netStep lo.bij lo.invBit hStep
   refine
     { cellLibAudit := canonical_cellLibAuditBundle
     , assumptionsValid := canonicalAssumptions_and_caveats_valid
@@ -550,17 +564,17 @@ theorem baochip1x_silicon_correctness
         ⟨baochip1x_state_hasNoPadding.1, baochip1x_state_hasNoPadding.2, by
           have h := baochip1x_exact_11548_flops
           omega⟩
-    , bijectiveRMap := ⟨w.bij⟩
+    , bijectiveRMap := ⟨lo.bij⟩
     , singleStepEquiv := hStep
     , siliconWrapTraceEquiv := hWrapTe
-    , functionalTraceEquiv := qBaochip1x_functional_traceEquiv w.netStep w.bij w.invBit hStep
+    , functionalTraceEquiv := qBaochip1x_functional_traceEquiv lo.netStep lo.bij lo.invBit hStep
     , atpgObsErasure := qBaochip1x_sram_wrappers_obs_irrelevant
     , debugDecoupling := fun st inp hIdle hTick hFcc hNoEb =>
         (qVexRiscvCore_debugIdle_decouples_cpu st inp hIdle hTick hFcc hNoEb).1
     , wholeChipNetlistRefinesRv32 :=
-        baochip1x_netlistTrace_refines_rv32_of_dispatch w.netStep w.bij w.invBit hStep
+        baochip1x_netlistTrace_refines_rv32_of_dispatch lo.netStep lo.bij lo.invBit hStep
     , rv32RefinementHook := fun hRef q0 a0 hInit inputs ramTrace hInv hDbg hCav k hRun hBus =>
-        netlistTrace_refines_rv32_of_traceEquiv qBaochip1xSiliconWrap w.netStep w.rmap w.invBit
+        netlistTrace_refines_rv32_of_traceEquiv qBaochip1xSiliconWrap lo.netStep lo.rmap lo.invBit
           hWrapTe.1 hRef q0 a0 hInit inputs ramTrace hInv hDbg hCav k hRun hBus }
 
 /-! ## 5. Axiom Hygiene Self-Check (`<= std3`, `0` Custom Axioms) -/
@@ -661,9 +675,10 @@ public def declareLiveWholeChipCert (ns : Name) (cecFdPredNm : Name)
     value := hArAll }
   let witTy := mkApp3 (mkConst ``Baochip1xWholeWitness) cecPredC cecPacksC arPacksC
   let (certTy, certVal) ← withLocalDeclD `w witTy fun wF => do
-    let netStep ← mkAppM ``Baochip1xWholeWitness.netStep #[wF]
-    let rmap ← mkAppM ``Baochip1xWholeWitness.rmap #[wF]
-    let invBit ← mkAppM ``Baochip1xWholeWitness.invBit #[wF]
+    let lo ← mkAppM ``Baochip1xWholeWitness.lowering #[wF]
+    let netStep ← mkAppM ``FrontEndLowering.netStep #[lo]
+    let rmap ← mkAppM ``FrontEndLowering.rmap #[lo]
+    let invBit ← mkAppM ``FrontEndLowering.invBit #[lo]
     let resTy := mkApp3 (mkConst ``Baochip1xSiliconCert) netStep rmap invBit
     let prf := mkAppN (mkConst ``baochip1x_silicon_correctness)
       #[cecPredC, cecPacksC, arPacksC, wF, mkConst cecAllNm, mkConst arAllNm]
