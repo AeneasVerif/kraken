@@ -27,21 +27,19 @@ Reusable, chip-agnostic netlist harnessing, blackbox cutting, ICG extraction, bi
 verification, AIGER PI/PO remapping, active-COI slicing, and named PO sharding primitives:
 
 1. **Functional-Mode Port Classifiers & Flop-Wrapper Unwrapping:** `isFunctionalZeroTiePort`,
-   `isTopAlwaysOnBranchPort`, `isScanOutPort`, `isClockNameHeuristic`, `stripSuffix?`,
-   `stripPrefix?`, `unwrapFlopInst`, `unwrapHarnessFlopInst`, `trailingNums`, `decompBits`,
-   `regKey`, `reportRegKeys`.
-2. **Blackbox Cutting & Top-Level Harness Construction:** `CutBlackboxPort`, `sanitizeIdent`,
-   `pruneDeadScanLockups`, `cutBlackboxes`, `TopHarnessResult`, `buildTopHarness`,
-   `appendHarnessToDesign`.
+   `isTopAlwaysOnBranchPort`, `isScanOutPort`, `stripSuffix?`, `stripPrefix?`, `unwrapFlopInst`,
+   `unwrapHarnessFlopInst`, `trailingNums`, `decompBits`, `regKey`, `reportRegKeys`.
+2. **Blackbox Cutting & Harness Appending:** `CutBlackboxPort`, `sanitizeIdent`,
+   `pruneDeadScanLockups`, `cutBlackboxes`, `appendHarnessToDesign`.
 3. **ICG Driver Extraction & Elaboration Audit Records:** `IcgConnSigs`, `extractIcgConns`,
    `topoSortDrivers`, `collectPortBitKeysMsb`, `ClockDomainAuditEntry`, `FullChipIcgElab`, plus
    convenience re-exports of `fastCheckElabWf` and `netSigToCombExpr`.
 4. **Bijective Permutation `RMap` Verification & Inversion:** `checkBijectivePermRMap`,
    `verifyBijectivePermRMap`, `invertBijectivePermRMap`, `goldLatchesToImplLatches`.
 5. **AIGER PI/PO Remapping, Active-COI Slicing & Named PO Shards:** `applyGoldPiAliases`,
-   `remapImplAigerToGoldIo`, `SlicedShardPair`, `slicePairCoi`, `slicePairCoiComb`,
-   `slicePairPoCoi`, `slicePairPoCoiByMask`, `slicePairPoCoiByName`, `slicePairConstLatches`,
-   `CecShardMode`, `CecShard`, `buildPoShard`, `buildPoShardByName`, `buildNamedPoShards`.
+   `remapImplAigerToGoldIo`, `SlicedShardPair`, `SharedPiKey`, `dedupNatArray`, `collectActiveCoi`,
+   `evalRemappedLit`, `rebuildAndsStrashed`, `slicePairCoiComb`, `CecShardMode`, `CecShard`,
+   `buildNamedPoShards`.
 -/
 
 set_option autoImplicit false
@@ -78,11 +76,6 @@ def isTopAlwaysOnBranchPort (isTop : Bool) (p : String)
 /-- DFT scan-chain tap outputs (`test_so*`), left unconnected in functional harnesses. -/
 def isScanOutPort (p : String) : Bool :=
   p == "test_so" || p.startsWith "test_so"
-
-/-- Fallback clock-port heuristic used only for 0-flop combinational pass-through modules. -/
-def isClockNameHeuristic (p : String) : Bool :=
-  p == "clk" || p == "aclk" || p == "C" || p == "io_jtag_tck" || p == "jtag_tck" ||
-  p.startsWith "clock_opt_cts"
 
 /-- Strip a trailing suffix `suf` from `s` if present. -/
 def stripSuffix? (s suf : String) : Option String :=
@@ -389,76 +382,6 @@ def cutBlackboxes (flatMod : NetlistModule) (flatLib : CellLib) :
       insts := keptInsts.toList }
   let cutMod ← pruneDeadScanLockups cutMod0 flatLib
   .ok (cutMod, cutMeta.toList)
-
-/-- Top-level functional-mode harness metadata synthesized by `buildTopHarness`. -/
-structure TopHarnessResult where
-  harnessName : String
-  harnessVerilog : String
-  tiedZeroPorts : Array String
-  alwaysOnTiedPorts : Array String
-  unconnectedScanOuts : Array String
-  exposedInputPorts : Array String
-  exposedOutputPorts : Array String
-  deriving Repr, Inhabited
-
-/-- Build a functional-mode Verilog wrapper harness around `topModName` in `rawDesign`, tying
-standard DFT/scan inputs to `0`, binding any `alwaysOnPorts` to `alwaysOnClock`, leaving scan-out
-taps unconnected, and exposing all remaining inputs and outputs. -/
-def buildTopHarness (rawDesign : VerilogDesign) (topModName harnessName : String)
-    (alwaysOnPorts : List String := []) (alwaysOnClock : String := "always_on") :
-    Except String TopHarnessResult := do
-  let some rawMod := rawDesign.findModule? topModName
-    | .error s!"top module `{topModName}` not found in rawDesign"
-  let dt := buildDeclTable rawMod
-  let mut hdrPorts : Array String := #[]
-  let mut declLines : Array String := #[]
-  let mut connItems : Array String := #[]
-  let mut tiedZero : Array String := #[]
-  let mut aonTied : Array String := #[]
-  let mut scanOuts : Array String := #[]
-  let mut expIns : Array String := #[]
-  let mut expOuts : Array String := #[]
-  for p in rawMod.ports do
-    let some d := dt.get? p
-      | .error s!"port `{p}` of `{topModName}` missing declaration"
-    let rngStr := match d.range with
-      | some r => s!"[{r.msb}:{r.lsb}] "
-      | none => ""
-    if isFunctionalZeroTiePort p then
-      connItems := connItems.push s!".{p}({d.width}'h0)"
-      tiedZero := tiedZero.push p
-    else if isTopAlwaysOnBranchPort true p alwaysOnPorts then
-      connItems := connItems.push s!".{p}({alwaysOnClock})"
-      aonTied := aonTied.push p
-    else if isScanOutPort p then
-      connItems := connItems.push s!".{p}()"
-      scanOuts := scanOuts.push p
-    else
-      hdrPorts := hdrPorts.push p
-      let dirStr ← match d.dir with
-        | some .input =>
-          expIns := expIns.push p
-          .ok "input"
-        | some .output =>
-          expOuts := expOuts.push p
-          .ok "output"
-        | _ => .error s!"unsupported port direction on `{topModName}.{p}`"
-      declLines := declLines.push s!"  {dirStr} {rngStr}{p};"
-      connItems := connItems.push s!".{p}({p})"
-  let verilog :=
-    s!"module {harnessName} ({", ".intercalate hdrPorts.toList});\n" ++
-    "\n".intercalate declLines.toList ++ "\n" ++
-    s!"  {topModName} u ({", ".intercalate connItems.toList});\n" ++
-    "endmodule\n"
-  .ok {
-    harnessName := harnessName
-    harnessVerilog := verilog
-    tiedZeroPorts := tiedZero
-    alwaysOnTiedPorts := aonTied
-    unconnectedScanOuts := scanOuts
-    exposedInputPorts := expIns
-    exposedOutputPorts := expOuts
-  }
 
 /-- Parse tiny harness Verilog modules and append them onto an already-parsed
 `Array Hier.NetModule` (avoiding re-parsing the full gate-level netlist). -/
@@ -978,217 +901,6 @@ def slicePairCoiComb (gGold gImpl : AigerSeq) (rm : RMap)
     usedCombFallback := true
   }
 
-/-- Slice ONLY the active cone-of-influence of `(latchIdxs, poIdxs)` out of `(gGold, gImpl, rm)`.
-Emits a sequential `(gGoldShard, gImplShard, rmShard)` pair whenever `rm` has no non-bijective
-alias on `latchIdxs`, falling back to `slicePairCoiComb` otherwise. -/
-def slicePairCoi (gGold gImpl : AigerSeq) (rm : RMap)
-    (latchIdxs poIdxs : Array Nat) : Except String SlicedShardPair := do
-  if gGold.I != gImpl.I then
-    .error s!"slicePairCoi: PI mismatch gGold.I={gGold.I} vs gImpl.I={gImpl.I}"
-  if gGold.O != gImpl.O then
-    .error s!"slicePairCoi: PO mismatch gGold.O={gGold.O} vs gImpl.O={gImpl.O}"
-  if !checkRMapWf rm gGold.I gGold.L gImpl.L then
-    .error s!"slicePairCoi: checkRMapWf failed (I={gGold.I}, L0={gGold.L}, L1={gImpl.L})"
-  let ownedImpl := dedupNatArray latchIdxs
-  let selPos := dedupNatArray poIdxs
-  if ownedImpl.isEmpty && selPos.isEmpty then
-    .error "slicePairCoi: empty shard (both latchIdxs and poIdxs are empty)"
-  let mut ownedImplPos : Std.HashMap Nat Nat := {}
-  let mut ownedGold : Array Nat := #[]
-  let mut ownedGoldPos : Std.HashMap Nat Nat := {}
-  for k in [0:ownedImpl.size] do
-    let u := ownedImpl[k]!
-    if u >= gImpl.L then .error s!"slicePairCoi: latch index {u} >= gImpl.L={gImpl.L}"
-    ownedImplPos := ownedImplPos.insert u k
-    match rm.entries.getD u .free with
-    | .goldBit gIdx _ =>
-      if !ownedGoldPos.contains gIdx then
-        ownedGoldPos := ownedGoldPos.insert gIdx ownedGold.size
-        ownedGold := ownedGold.push gIdx
-    | .constVal _ => pure ()
-    | .free => .error s!"slicePairCoi: requested impl latch {u} is .free in RMap"
-  for j in selPos do
-    if j >= gImpl.O then .error s!"slicePairCoi: PO index {j} >= gImpl.O={gImpl.O}"
-  let mut constPis : Std.HashMap Nat Bool := {}
-  for (p, b) in rm.piConsts do constPis := constPis.insert p b
-  let mut goldRoots : Array UInt32 := Array.mkEmpty (ownedGold.size + selPos.size)
-  for gIdx in ownedGold do goldRoots := goldRoots.push (gGold.latchNext.getD gIdx 0)
-  for j in selPos do goldRoots := goldRoots.push (gGold.outs.getD j 0)
-  let mut implRoots : Array UInt32 := Array.mkEmpty (ownedImpl.size + selPos.size)
-  for u in ownedImpl do implRoots := implRoots.push (gImpl.latchNext.getD u 0)
-  for j in selPos do implRoots := implRoots.push (gImpl.outs.getD j 0)
-  let (goldPis, goldLatches, goldAndOrder) := collectActiveCoi gGold constPis goldRoots
-  let (implPis, implLatches, implAndOrder) := collectActiveCoi gImpl constPis implRoots
-  let mut hasNonBijAlias := false
-  for u in implLatches do
-    if !ownedImplPos.contains u then
-      match rm.entries.getD u .free with
-      | .goldBit gIdx _ => if ownedGoldPos.contains gIdx then hasNonBijAlias := true
-      | _ => pure ()
-  if hasNonBijAlias then
-    return ← slicePairCoiComb gGold gImpl rm latchIdxs poIdxs
-  let mut sharedPis : Array SharedPiKey := #[]
-  let mut sharedPiPos : Std.HashMap SharedPiKey Nat := {}
-  for p in goldPis do
-    let (a, m) := addSharedPiKey (.origPi p) sharedPis sharedPiPos; sharedPis := a; sharedPiPos := m
-  for p in implPis do
-    let (a, m) := addSharedPiKey (.origPi p) sharedPis sharedPiPos; sharedPis := a; sharedPiPos := m
-  for gIdx in goldLatches do
-    if !ownedGoldPos.contains gIdx then
-      let (a, m) := addSharedPiKey (.goldLatch gIdx) sharedPis sharedPiPos
-      sharedPis := a; sharedPiPos := m
-  for u in implLatches do
-    if !ownedImplPos.contains u then
-      match rm.entries.getD u .free with
-      | .goldBit gIdx _ =>
-        let (a, m) := addSharedPiKey (.goldLatch gIdx) sharedPis sharedPiPos
-        sharedPis := a; sharedPiPos := m
-      | .free =>
-        let (a, m) := addSharedPiKey (.freeImplLatch u) sharedPis sharedPiPos
-        sharedPis := a; sharedPiPos := m
-      | .constVal _ => pure ()
-  let newI := sharedPis.size; let newL0 := ownedGold.size
-  let newL1 := ownedImpl.size; let newO := selPos.size
-  let mut goldVarLit : Std.HashMap Nat Nat := ({} : Std.HashMap Nat Nat).insert 0 0
-  for (p, b) in rm.piConsts do goldVarLit := goldVarLit.insert (p + 1) (if b then 1 else 0)
-  for slot in [0:sharedPis.size] do
-    let lit := 2 * (slot + 1)
-    match sharedPis[slot]! with
-    | .origPi p => goldVarLit := goldVarLit.insert (p + 1) lit
-    | .goldLatch gIdx => goldVarLit := goldVarLit.insert (gGold.I + 1 + gIdx) lit
-    | .freeImplLatch _ => pure ()
-  for k in [0:newL0] do
-    goldVarLit := goldVarLit.insert (gGold.I + 1 + ownedGold[k]!) (2 * (newI + 1 + k))
-  let (goldVarLit2, goldNewAnds) := rebuildAndsStrashed gGold newI newL0 goldVarLit goldAndOrder
-  let goldLatchNext := ownedGold.map fun gIdx =>
-    UInt32.ofNat (evalRemappedLit goldVarLit2 (gGold.latchNext.getD gIdx 0))
-  let goldOuts := selPos.map fun j =>
-    UInt32.ofNat (evalRemappedLit goldVarLit2 (gGold.outs.getD j 0))
-  let mut implVarLit : Std.HashMap Nat Nat := ({} : Std.HashMap Nat Nat).insert 0 0
-  for (p, b) in rm.piConsts do implVarLit := implVarLit.insert (p + 1) (if b then 1 else 0)
-  for slot in [0:sharedPis.size] do
-    let lit := 2 * (slot + 1)
-    match sharedPis[slot]! with
-    | .origPi p => implVarLit := implVarLit.insert (p + 1) lit
-    | .freeImplLatch u => implVarLit := implVarLit.insert (gImpl.I + 1 + u) lit
-    | .goldLatch _ => pure ()
-  for k in [0:newL1] do
-    implVarLit := implVarLit.insert (gImpl.I + 1 + ownedImpl[k]!) (2 * (newI + 1 + k))
-  for u in implLatches do
-    if !ownedImplPos.contains u then
-      match rm.entries.getD u .free with
-      | .constVal b => implVarLit := implVarLit.insert (gImpl.I + 1 + u) (if b then 1 else 0)
-      | .goldBit gIdx inv =>
-        let slot := sharedPiPos.get! (.goldLatch gIdx)
-        implVarLit :=
-          implVarLit.insert (gImpl.I + 1 + u) ((2 * (slot + 1)) ^^^ (if inv then 1 else 0))
-      | .free => pure ()
-  let (implVarLit2, implNewAnds) := rebuildAndsStrashed gImpl newI newL1 implVarLit implAndOrder
-  let implLatchNext := ownedImpl.map fun u =>
-    UInt32.ofNat (evalRemappedLit implVarLit2 (gImpl.latchNext.getD u 0))
-  let implOuts := selPos.map fun j =>
-    UInt32.ofNat (evalRemappedLit implVarLit2 (gImpl.outs.getD j 0))
-  let mut rmEntries : Array RMapEntry := Array.mkEmpty newL1
-  for u in ownedImpl do
-    match rm.entries.getD u .free with
-    | .goldBit gIdx inv => rmEntries := rmEntries.push (.goldBit (ownedGoldPos.get! gIdx) inv)
-    | .constVal b => rmEntries := rmEntries.push (.constVal b)
-    | .free => .error s!"internal error: unexpected .free on owned impl latch {u}"
-  let gGoldShard : AigerSeq :=
-    { I := newI, L := newL0, O := newO, A := goldNewAnds.size
-    , latchNext := goldLatchNext, latchReset := Array.replicate newL0 .undef
-    , outs := goldOuts, ands := goldNewAnds }
-  let gImplShard : AigerSeq :=
-    { I := newI, L := newL1, O := newO, A := implNewAnds.size
-    , latchNext := implLatchNext, latchReset := Array.replicate newL1 .undef
-    , outs := implOuts, ands := implNewAnds }
-  let rmShard : RMap := { entries := rmEntries, piConsts := [] }
-  if !checkRMapWf rmShard gGoldShard.I gGoldShard.L gImplShard.L then
-    .error "slicePairCoi: internal checkRMapWf failed on sliced shard"
-  return {
-    gGold := gGoldShard, gImpl := gImplShard, rm := rmShard
-    latchCount := newL1, poCount := newO, comparePoints := newL1 + newO
-    usedCombFallback := false
-  }
-
-/-- Slice ONLY the active COI of primary outputs `poIdxs` out of `(gGold, gImpl, rm)`. -/
-def slicePairPoCoi (gGold gImpl : AigerSeq) (rm : RMap) (poIdxs : Array Nat) :
-    Except String SlicedShardPair :=
-  slicePairCoi gGold gImpl rm #[] poIdxs
-
-/-- Slice ONLY the active COI of primary outputs selected by a Boolean mask `poMask`. -/
-def slicePairPoCoiByMask (gGold gImpl : AigerSeq) (rm : RMap) (poMask : Array Bool) :
-    Except String SlicedShardPair := do
-  let mut idxs : Array Nat := #[]
-  for j in [0:min gImpl.O poMask.size] do
-    if poMask[j]! then idxs := idxs.push j
-  if idxs.isEmpty then .error "slicePairPoCoiByMask: mask selected 0 primary outputs"
-  slicePairPoCoi gGold gImpl rm idxs
-
-/-- Slice ONLY the active COI of primary outputs whose names in `poNames` satisfy `pred`. -/
-def slicePairPoCoiByName (gGold gImpl : AigerSeq) (rm : RMap)
-    (poNames : Array String) (pred : String → Bool) : Except String SlicedShardPair := do
-  if poNames.size != gImpl.O then
-    .error s!"slicePairPoCoiByName: poNames.size={poNames.size} != gImpl.O={gImpl.O}"
-  let mut idxs : Array Nat := #[]
-  for j in [0:poNames.size] do
-    if pred poNames[j]! then idxs := idxs.push j
-  if idxs.isEmpty then .error "slicePairPoCoiByName: predicate matched 0 primary outputs"
-  slicePairPoCoi gGold gImpl rm idxs
-
-/-- Constant-fold selected PIs and Gold latches (mapped to Impl latches via bijective `rm`) in both
-`gGold` and `gImpl`, then slice the active COI of `implLatchIdxs` via `slicePairCoi`. -/
-def slicePairConstLatches (gGold gImpl : AigerSeq) (rm : RMap)
-    (implLatchIdxs : Array Nat)
-    (constPis : List (Nat × Bool)) (constGoldLatches : List (Nat × Bool)) :
-    Except String (AigerSeq × AigerSeq × RMap) := do
-  let invArr ← invertBijectivePermRMap rm gImpl.L
-  let foldAiger (src : AigerSeq) (cPis : Std.HashMap Nat Bool) (cLats : Std.HashMap Nat Bool)
-      : AigerSeq := Id.run do
-    let nI := src.I; let nL := src.L
-    let mut varLit : Array UInt32 := Array.mkEmpty (nI + nL + src.A + 1)
-    varLit := varLit.push 0
-    for i in [0:nI] do
-      match cPis.get? i with
-      | some b => varLit := varLit.push (if b then 1 else 0)
-      | none   => varLit := varLit.push (UInt32.ofNat (2 * (i + 1)))
-    for l in [0:nL] do
-      match cLats.get? l with
-      | some b => varLit := varLit.push (if b then 1 else 0)
-      | none   => varLit := varLit.push (UInt32.ofNat (2 * (nI + 1 + l)))
-    let eval (vl : Array UInt32) (lit : UInt32) : UInt32 :=
-      let base := vl[(lit >>> 1).toNat]!
-      if (lit &&& 1) == 1 then base ^^^ 1 else base
-    let mut newAnds : Array (UInt32 × UInt32) := Array.mkEmpty src.A
-    for (aOld, bOld) in src.ands do
-      let la := eval varLit aOld; let lb := eval varLit bOld
-      let mut res : UInt32 := 0
-      if la == 0 || lb == 0 || la == (lb ^^^ 1) then res := 0
-      else if la == 1 then res := lb
-      else if lb == 1 || la == lb then res := la
-      else
-        let id := UInt32.ofNat (2 * (nI + nL + 1 + newAnds.size))
-        let lo := if la ≤ lb then la else lb; let hi := if la ≤ lb then lb else la
-        newAnds := newAnds.push (lo, hi)
-        res := id
-      varLit := varLit.push res
-    { src with
-      A := newAnds.size, latchNext := src.latchNext.map (eval varLit)
-      outs := src.outs.map (eval varLit), ands := newAnds }
-  let mut cPiMap : Std.HashMap Nat Bool := {}
-  for (p, b) in rm.piConsts ++ constPis do cPiMap := cPiMap.insert p b
-  let mut cGoldMap : Std.HashMap Nat Bool := {}
-  let mut cImplMap : Std.HashMap Nat Bool := {}
-  for (gL, b) in constGoldLatches do
-    let (iL, inv) := invArr[gL]!
-    cGoldMap := cGoldMap.insert gL b
-    cImplMap := cImplMap.insert iL (if inv then !b else b)
-  let gG' := foldAiger gGold cPiMap cGoldMap
-  let gI' := foldAiger gImpl cPiMap cImplMap
-  let rm0 : RMap := { rm with piConsts := [] }
-  let sp ← slicePairCoi gG' gI' rm0 implLatchIdxs #[]
-  return (sp.gGold, sp.gImpl, sp.rm)
-
 /-- Pure verification mode selected for a CEC shard. -/
 inductive CecShardMode where
   /-- Verified front-door binary AIGER+RMAP1 sequential miter check (`FDP1` / `cecFd`). -/
@@ -1196,11 +908,6 @@ inductive CecShardMode where
   /-- Algebraic multiplier / arithmetic cut check via ARiSCA (`arisca`). -/
   | arisca
   deriving DecidableEq, Repr, Inhabited
-
-/-- Human-readable label for a `CecShardMode`. -/
-def CecShardMode.label : CecShardMode → String
-  | .cecFd => "cecFd"
-  | .arisca => "arisca"
 
 /-- Specification of one named COI shard (latch subset, PO subset, and solver mode). -/
 structure CecShard where
@@ -1211,22 +918,6 @@ structure CecShard where
   notes : String := ""
   deriving Repr, Inhabited
 
-/-- Construct a PO-only `CecShard` (`latchIdxs := #[]`). -/
-def buildPoShard (name : String) (poIdxs : Array Nat)
-    (mode : CecShardMode := .cecFd) (notes : String := "") : CecShard :=
-  { name := name, latchIdxs := #[], poIdxs := poIdxs, mode := mode, notes := notes }
-
-/-- Construct a PO-only `CecShard` selecting all PO indices whose name in `poNames` satisfies
-`pred` (rejecting empty matches to prevent silent zero-output shards). -/
-def buildPoShardByName (name : String) (poNames : Array String) (pred : String → Bool)
-    (mode : CecShardMode := .cecFd) (notes : String := "") : Except String CecShard := do
-  let mut idxs : Array Nat := #[]
-  for j in [0:poNames.size] do
-    if pred poNames[j]! then idxs := idxs.push j
-  if idxs.isEmpty then
-    .error s!"buildPoShardByName `{name}`: predicate matched 0 outputs out of {poNames.size}"
-  .ok (buildPoShard name idxs mode notes)
-
 /-- Partition `poNames` into named PO-only `CecShard`s (`(shardName, pred, notes)`), returning
 `(shards, uncoveredPoIdxs)` so callers can assert `uncoveredPoIdxs.isEmpty` for 100% PO coverage. -/
 def buildNamedPoShards (poNames : Array String)
@@ -1235,9 +926,14 @@ def buildNamedPoShards (poNames : Array String)
   let mut covered : Array Bool := Array.replicate poNames.size false
   let mut shards : Array CecShard := Array.mkEmpty groups.size
   for (nm, pred, notes) in groups do
-    let sh ← buildPoShardByName nm poNames pred mode notes
-    for j in sh.poIdxs do covered := covered.set! j true
-    shards := shards.push sh
+    let mut idxs : Array Nat := #[]
+    for j in [0:poNames.size] do
+      if pred poNames[j]! then idxs := idxs.push j
+    if idxs.isEmpty then
+      .error s!"buildNamedPoShards `{nm}`: predicate matched 0 outputs out of {poNames.size}"
+    for j in idxs do covered := covered.set! j true
+    shards := shards.push
+      { name := nm, latchIdxs := #[], poIdxs := idxs, mode := mode, notes := notes }
   let mut uncovered : Array Nat := #[]
   for j in [0:poNames.size] do
     if !covered[j]! then uncovered := uncovered.push j

@@ -24,12 +24,11 @@ bit-packing conventions:
 - `QType.array elem len`: element `0` LOW (`[0, elem.size)`), element `len - 1` HIGH
 
 Provides:
-- `pathBitRange`: `(ty : QType) → (path : List String) → Option (Nat × Nat)` returning
-  `(lsb, width)`.
-- `flattenLeafBitPaths`: `(ty : QType) → List (List String × Nat)` returning every leaf bit in exact
-  LSB-first order (`0 .. ty.size - 1`).
-- `buildPermFromNetlistFlops` & `buildPermFromRules`: declarative `(quartzFieldPath, bitIdx) ↔
-  netlistFlop` `RMap` builders returning `(perm : Array Nat, rm : RMap)` and enforcing
+- `pathBitRange` & `selectPathRangeIndices`: `(ty : QType) → (path : List String) → ...`
+- `flattenLeafBitPathsArr` & `selectPathBitIndices`: exact LSB-first leaf bit introspection
+  (`0 .. ty.size - 1`).
+- `buildPermFromNetlistFlops`: declarative `(quartzFieldPath, bitIdx) ↔ netlistFlop` `RMap` builder
+  returning `(perm : Array Nat, rm : RMap)` and enforcing
   `SiliconAlign.checkBijectivePermRMap rm ty.size == true`.
 -/
 
@@ -47,15 +46,6 @@ open LeanQbe.T.Examples.Cec.Netlist.SiliconAlign
 def qstructSize : QStruct → Nat
   | [] => 0
   | (_, ft) :: rest => ft.size + qstructSize rest
-
-/-- Locate `(lsbOffset, width)` of a named field inside a `QStruct` (head HIGH, tail LOW). -/
-def structFieldRange (fieldName : String) : QStruct → Option (Nat × Nat)
-  | [] => none
-  | (fnm, ft) :: rest =>
-    if fnm == fieldName then
-      some (qstructSize rest, ft.size)
-    else
-      structFieldRange fieldName rest
 
 /-- Locate the `(lsbOffset, width)` of a nested `QType` field path.
 - For `.struct`, path segments are field names (head HIGH, tail LOW).
@@ -100,29 +90,6 @@ def pathBitRange (ty : QType) (path : List String) : Option (Nat × Nat) :=
       else none
     | .bits _ | .either _ _ => none
 
-/-- Exact Gold bit index `lsb + bitIdx` for `(path, bitIdx)` inside `ty`, bounds-checked. -/
-def pathBitIndex (ty : QType) (path : List String) (bitIdx : Nat) : Option Nat :=
-  match pathBitRange ty path with
-  | some (lsb, w) => if bitIdx < w then some (lsb + bitIdx) else none
-  | none => none
-
-/-- Parse a dotted/bracketed Quartz path string such as
-`"aclkCore.mmu.tlbPtw.itlb.ways[3].tag.vpn1"`
-into canonical path segments `["aclkCore", "mmu", "tlbPtw", "itlb", "ways", "3", "tag", "vpn1"]`. -/
-def parsePathString (s : String) : List String := Id.run do
-  let mut out : Array String := #[]
-  for part in s.splitOn "." do
-    if part.isEmpty then continue
-    if part.contains '[' then
-      let segs := part.splitOn "["
-      for seg in segs do
-        if seg.isEmpty then continue
-        let clean := if seg.endsWith "]" then String.ofList seg.toList.dropLast else seg
-        if !clean.isEmpty then out := out.push clean
-    else
-      out := out.push part
-  return out.toList
-
 mutual
   /-- Flatten all leaf bit positions of `ty` into `(path, bitIdx)` in exact LSB-first order
   (`0 .. ty.size - 1`), matching `Transform.lean` / `FastLower.lean`. -/
@@ -150,11 +117,6 @@ mutual
     | (fnm, ft) :: rest =>
       flattenStructLeafBitPathsAux pfxRev rest ++ flattenLeafBitPathsAux (fnm :: pfxRev) ft
 end
-
-/-- Flatten all leaf bit positions of `ty` as a `List (List String × Nat)` in exact LSB-first order.
--/
-def flattenLeafBitPaths (ty : QType) : List (List String × Nat) :=
-  (flattenLeafBitPathsAux [] ty).toList
 
 /-- Flatten all leaf bit positions of `ty` as an `Array (List String × Nat)` in exact LSB-first
 order. -/
@@ -214,15 +176,6 @@ def buildPermFromNetlistFlops {α : Type} (ty : QType) (netlistFlops : Array α)
   let rm : RMap := { entries := entries, piConsts := [] }
   let _ ← verifyBijectivePermRMap rm n allowInv
   .ok (perm, rm)
-
-/-- Declarative rule-list `RMap` builder mapping netlist flop names via ordered matcher rules. -/
-def buildPermFromRules (ty : QType) (netlistNames : Array String)
-    (rules : List (String → Option (List String × Nat × Bool)))
-    (allowInv : Bool := true) : Except String (Array Nat × RMap) :=
-  buildPermFromNetlistFlops ty netlistNames (fun nm =>
-    match rules.findSome? (fun r => r nm) with
-    | some hit => .ok hit
-    | none => .error s!"RMapBuilder: no rule matched netlist flop `{nm}`") allowInv
 
 end LeanQbe.T.Examples.Cec.Netlist.RMapBuilder
 
