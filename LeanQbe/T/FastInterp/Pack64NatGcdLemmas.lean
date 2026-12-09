@@ -195,6 +195,29 @@ private theorem dstep_fallthrough_step (P0 P : Prog) (d : Descr)
        · exact Or.inl ⟨rfl, rfl⟩
        · exact Or.inr ⟨_, _, rfl, rfl⟩)
 
+private theorem u64_add_neg_eq_sub (x y : UInt64) : x + (0 - y) = x - y := by
+  apply UInt64.toNat.inj
+  rw [UInt64.toNat_add, UInt64.toNat_sub, UInt64.toNat_sub]
+  change (x.toNat + ((UInt64.size - y.toNat + 0) % UInt64.size)) % UInt64.size =
+    (UInt64.size - y.toNat + x.toNat) % UInt64.size
+  rw [Nat.add_zero, Nat.add_mod, Nat.mod_mod, ← Nat.add_mod, Nat.add_comm]
+
+private theorem dstep_relocCallInstrEquiv_eq (P : Prog) {actual expected : Instr}
+    (heq : relocCallInstrEquiv actual expected = true) (s : AVM.State) :
+    AVM.dstep P actual.sem s = AVM.dstep P expected.sem s := by
+  unfold relocCallInstrEquiv at heq
+  rw [Bool.or_eq_true, beq_iff_eq] at heq
+  rcases heq with rfl | hmatch
+  · rfl
+  · split at hmatch
+    · simp only [Bool.and_eq_true, beq_iff_eq] at hmatch
+      obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hmatch
+      rfl
+    · simp only [Bool.and_eq_true, beq_iff_eq] at hmatch
+      obtain ⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, rfl⟩ := hmatch
+      simp only [Instr.sem, AVM.dstep, u64_add_neg_eq_sub]
+    · cases hmatch
+
 private theorem avm_run_reloc_closure_transfer {P0 P : Prog} {map0 map1 : Array UInt32}
     (hwf0 : Prog.wf P0 = true)
     (hwf1 : Prog.wf P = true)
@@ -212,8 +235,8 @@ private theorem avm_run_reloc_closure_transfer {P0 P : Prog} {map0 map1 : Array 
     rcases hrel with ⟨⟨k, hk, hm0, hm1, hf0, hf1, off, hoff, hpc0, hpc1⟩, hfr, hmem, hrc, hstk⟩
     obtain ⟨hm0', hf0', hAr0, hRc0, hNs0, hLen0, hSeg0⟩ := checkBnNatGcdCanonWith_slot h0 hk
     obtain ⟨hm1', hf1', hAr1, hRc1, hNs1, hLen1, hSeg1⟩ := checkBnNatGcdCanonWith_slot h1 hk
-    obtain ⟨hle0, hcode0⟩ := checkCodeSegRelocCall_sound hSeg0
-    obtain ⟨hle1, hcode1⟩ := checkCodeSegRelocCall_sound hSeg1
+    obtain ⟨hle0, hcode0⟩ := checkCodeSegRelocCallEquiv_sound hSeg0
+    obtain ⟨hle1, hcode1⟩ := checkCodeSegRelocCallEquiv_sound hSeg1
     have hlt32_0 : P0.code.size < 2 ^ 32 := prog_wf_code_lt32 hwf0
     have hlt32_1 : P.code.size < 2 ^ 32 := prog_wf_code_lt32 hwf1
     have hbd0 : (P0.fns[(map0[k]'hm0).toNat]'hf0).entry.toNat +
@@ -224,14 +247,14 @@ private theorem avm_run_reloc_closure_transfer {P0 P : Prog} {map0 map1 : Array 
         (bnNatGcdCanonFns[k]'(by rw [bnNatGcdCanonFns_size]; exact hk)).code.size ≤
         P.code.size := by
       have := prog_wf_fn_bound hwf1 hf1; omega
-    have hget0 : P0.code[s0.pc]? = some (relocCallInstr (P0.fns[(map0[k]'hm0).toNat]'hf0).entry map0
-        ((bnNatGcdCanonFns[k]'(by rw [bnNatGcdCanonFns_size]; exact hk)).code[off]'hoff)) := by
+    have hget0 : P0.code[s0.pc]? =
+        some (P0.code[(P0.fns[(map0[k]'hm0).toNat]'hf0).entry.toNat + off]'(by omega)) := by
       rw [hpc0, Array.getElem?_eq_getElem (by omega)]
-      exact congrArg some (hcode0 off hoff)
-    have hget1 : P.code[s1.pc]? = some (relocCallInstr (P.fns[(map1[k]'hm1).toNat]'hf1).entry map1
-        ((bnNatGcdCanonFns[k]'(by rw [bnNatGcdCanonFns_size]; exact hk)).code[off]'hoff)) := by
+    have hget1 : P.code[s1.pc]? =
+        some (P.code[(P.fns[(map1[k]'hm1).toNat]'hf1).entry.toNat + off]'(by omega)) := by
       rw [hpc1, Array.getElem?_eq_getElem (by omega)]
-      exact congrArg some (hcode1 off hoff)
+    have heq0 := hcode0 off hoff
+    have heq1 := hcode1 off hoff
     have htgtRel : ∀ (t : UInt32),
         t.toNat < (bnNatGcdCanonFns[k]'(by rw [bnNatGcdCanonFns_size]; exact hk)).code.size →
         ClosurePcRel P0 map0 P map1
@@ -249,6 +272,9 @@ private theorem avm_run_reloc_closure_transfer {P0 P : Prog} {map0 map1 : Array 
     unfold AVM.step at hrun ⊢
     rw [hget0] at hrun
     rw [hget1]
+    dsimp only at hrun ⊢
+    rw [dstep_relocCallInstrEquiv_eq P0 heq0] at hrun
+    rw [dstep_relocCallInstrEquiv_eq P heq1]
     rcases s0 with ⟨pc0, f0, rc0, m0, stk0⟩
     rcases s1 with ⟨pc1, f1, rc1, m1, stk1⟩
     dsimp only at hfr hmem hrc hstk hpc0 hpc1 hftRel ⊢

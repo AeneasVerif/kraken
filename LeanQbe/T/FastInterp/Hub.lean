@@ -74,7 +74,10 @@ public import LeanQbe.T.FastInterp.OpSimLemmas
 public import LeanQbe.T.FastInterp.Pack64
 public import LeanQbe.T.FastInterp.Pack64Dec
 public import LeanQbe.T.FastInterp.Pack64Float64
+public import LeanQbe.T.FastInterp.Pack64Float64LegacyLemmas
 public import LeanQbe.T.FastInterp.Pack64Float64Lemmas
+public import LeanQbe.T.FastInterp.Pack64Float64RB64
+public import LeanQbe.T.FastInterp.Pack64Float64RB64Lemmas
 public import LeanQbe.T.FastInterp.Pack64Lemmas
 public import LeanQbe.T.FastInterp.Pack64LimbLemmas
 public import LeanQbe.T.FastInterp.Pack64NatDiv
@@ -97,6 +100,7 @@ public import LeanQbe.T.FastInterp.RB64
 public import LeanQbe.T.FastInterp.RB64.Compile
 public import LeanQbe.T.FastInterp.RB64.Emit
 public import LeanQbe.T.FastInterp.RB64.Isa
+public import LeanQbe.T.FastInterp.RB64.KernelParityLemmas
 public import LeanQbe.T.FastInterp.RB64.Lower
 public import LeanQbe.T.FastInterp.RB64.Sem
 public import LeanQbe.T.FastInterp.RB64.SemLemmas

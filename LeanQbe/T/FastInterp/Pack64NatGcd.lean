@@ -338,6 +338,69 @@ public theorem checkCodeSegRelocCall_sound {code seg : Array Instr} {entry : UIn
       checkCodeSegRelocCallAux_sound code entry fnMap seg hle 0 h i (Nat.zero_le _) hi⟩
   · cases h
 
+/-- Pointwise canonical instruction equivalence accepting exact matches plus semantics-preserving
+RB64 canonicalizations (`cmp 2 d b a 0 ↔ cmp 4 d a b 0`,
+`addI d a (0 - imm) m64 ↔ subI d a imm m64`). -/
+@[expose] public def relocCallInstrEquiv (actual expected : Instr) : Bool :=
+  actual == expected ||
+  match expected, actual with
+  | .cmp 4 d a b 0, .cmp 2 d' b' a' 0 => d' == d && b' == b && a' == a
+  | .subI d a imm m, .addI d' a' imm' m' =>
+    m == 0xffffffffffffffff && m' == 0xffffffffffffffff &&
+    d' == d && a' == a && imm' == (0 - imm)
+  | _, _ => false
+
+/-- Decidable check that `code[entry + idx .. entry + seg.size)` matches
+`relocCallInstr entry fnMap seg` modulo `relocCallInstrEquiv`. -/
+@[expose] public def checkCodeSegRelocCallEquivAux (code : Array Instr) (entry : UInt32)
+    (fnMap : Array UInt32) (seg : Array Instr) (hle : entry.toNat + seg.size ≤ code.size)
+    (idx : Nat) : Bool :=
+  if h : idx < seg.size then
+    relocCallInstrEquiv (code[entry.toNat + idx]'(by omega))
+      (relocCallInstr entry fnMap (seg[idx]'h)) &&
+      checkCodeSegRelocCallEquivAux code entry fnMap seg hle (idx + 1)
+  else
+    true
+termination_by seg.size - idx
+
+/-- Decidable check that `code[entry .. entry + seg.size)` matches
+`relocCallInstr entry fnMap seg` modulo `relocCallInstrEquiv`. -/
+@[expose] public def checkCodeSegRelocCallEquiv (code : Array Instr) (entry : UInt32)
+    (fnMap : Array UInt32) (seg : Array Instr) : Bool :=
+  if hle : entry.toNat + seg.size ≤ code.size then
+    checkCodeSegRelocCallEquivAux code entry fnMap seg hle 0
+  else
+    false
+
+private theorem checkCodeSegRelocCallEquivAux_sound (code : Array Instr) (entry : UInt32)
+    (fnMap : Array UInt32) (seg : Array Instr) (hle : entry.toNat + seg.size ≤ code.size) :
+    ∀ idx, checkCodeSegRelocCallEquivAux code entry fnMap seg hle idx = true →
+      ∀ i, idx ≤ i → (hi : i < seg.size) →
+        relocCallInstrEquiv (code[entry.toNat + i]'(by omega))
+          (relocCallInstr entry fnMap (seg[i]'hi)) = true
+  | idx, hchk, i, hle_i, hi => by
+    unfold checkCodeSegRelocCallEquivAux at hchk
+    have hidx : idx < seg.size := Nat.lt_of_le_of_lt hle_i hi
+    simp only [hidx, ↓reduceDIte, Bool.and_eq_true] at hchk
+    by_cases heq : i = idx
+    · subst heq; exact hchk.1
+    · exact checkCodeSegRelocCallEquivAux_sound code entry fnMap seg hle (idx + 1)
+        hchk.2 i (by omega) hi
+termination_by idx => seg.size - idx
+
+public theorem checkCodeSegRelocCallEquiv_sound {code seg : Array Instr} {entry : UInt32}
+    {fnMap : Array UInt32} (h : checkCodeSegRelocCallEquiv code entry fnMap seg = true) :
+    ∃ hle : entry.toNat + seg.size ≤ code.size,
+      ∀ i (hi : i < seg.size),
+        relocCallInstrEquiv (code[entry.toNat + i]'(by omega))
+          (relocCallInstr entry fnMap (seg[i]'hi)) = true := by
+  unfold checkCodeSegRelocCallEquiv at h
+  split at h
+  · next hle =>
+    exact ⟨hle, fun i hi =>
+      checkCodeSegRelocCallEquivAux_sound code entry fnMap seg hle 0 h i (Nat.zero_le _) hi⟩
+  · cases h
+
 /-- Decidable check that function `fnMap[k]` of `P` matches canonical closure slot `k`. -/
 @[expose] public def checkBnNatGcdCanonSlot (P : Prog) (fnMap : Array UInt32) (k : Nat) : Bool :=
   match fnMap[k]?, bnNatGcdCanonFns[k]? with
@@ -349,7 +412,7 @@ public theorem checkCodeSegRelocCall_sound {code seg : Array Instr} {entry : UIn
       info.retCount == cf.retCount &&
       info.numSlots == cf.numSlots &&
       info.codeLen.toNat == cf.code.size &&
-      checkCodeSegRelocCall P.code info.entry fnMap cf.code
+      checkCodeSegRelocCallEquiv P.code info.entry fnMap cf.code
   | _, _ => false
 
 private theorem array_flatten_all {α : Type} (xs : Array (Array α)) (p : α → Bool) :
@@ -460,7 +523,7 @@ public theorem checkBnNatGcdCanonWith_slot {P : Prog} {fnMap : Array UInt32}
       info.retCount = cf.retCount ∧
       info.numSlots = cf.numSlots ∧
       info.codeLen.toNat = cf.code.size ∧
-      checkCodeSegRelocCall P.code info.entry fnMap cf.code = true := by
+      checkCodeSegRelocCallEquiv P.code info.entry fnMap cf.code = true := by
   unfold checkBnNatGcdCanonWith at h
   simp only [Bool.and_eq_true, beq_iff_eq] at h
   have hsz : fnMap.size = 7 := h.1.1.1.1.1.1.1.1
