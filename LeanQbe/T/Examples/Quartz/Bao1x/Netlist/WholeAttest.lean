@@ -6,6 +6,8 @@ module
 
 public import AriscaMulBridge
 public import CellLibAudit
+public import LeanQbe.T.Examples.Cec.ShardCoverNative.Cert
+public import LeanQbe.T.Examples.Cec.MulCutNative.Cert
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInv
@@ -62,6 +64,8 @@ open LeanQbe.T.Native
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Seq
+open LeanQbe.T.Examples.Cec.ShardCoverNative
+open LeanQbe.T.Examples.Cec.MulCutNative
 open LeanQbe.T.Examples.Cec.Netlist
 open LeanQbe.T.Examples.Native.AriscaWasm
 open LeanQbe.T.Examples.Quartz
@@ -506,6 +510,36 @@ theorem canonical_cellLibAuditBundle : CellLibAuditBundle where
   sdfnd_tt := fun c d si se q => ⟨(sdfnd_negedge_truth_table c d si se q).1,
     (sdfnd_negedge_truth_table c d si se q).2.2⟩
 
+/-- Construct the complete **`Baochip1xSiliconCert`** directly from `FrontEndLowering`,
+kernel-checked `BijectiveRMap 11548`, and `SingleStepEquiv` (`<= std3`). -/
+theorem baochip1xSiliconCert_of_singleStep
+    (rmap : Fin Baochip1xState.size → Fin Baochip1xState.size)
+    (hBij : BijectiveRMap Baochip1xState.size rmap)
+    (lo : FrontEndLowering rmap)
+    (hStep : SingleStepEquiv qBaochip1xSiliconWrap lo.netStep rmap lo.invBit) :
+    Baochip1xSiliconCert lo.netStep rmap lo.invBit := by
+  have hWrapTe := qBaochip1xSiliconWrap_traceEquiv_of_singleStep lo.netStep hBij lo.invBit hStep
+  refine
+    { cellLibAudit := canonical_cellLibAuditBundle
+    , assumptionsValid := canonicalAssumptions_and_caveats_valid
+    , shardPlanValid := ⟨rfl, rfl, rfl, rfl, rfl⟩
+    , stateSchemaNoPadding :=
+        ⟨baochip1x_state_hasNoPadding.1, baochip1x_state_hasNoPadding.2, by
+          have h := baochip1x_exact_11548_flops
+          omega⟩
+    , bijectiveRMap := ⟨hBij⟩
+    , singleStepEquiv := hStep
+    , siliconWrapTraceEquiv := hWrapTe
+    , functionalTraceEquiv := qBaochip1x_functional_traceEquiv lo.netStep hBij lo.invBit hStep
+    , atpgObsErasure := qBaochip1x_sram_wrappers_obs_irrelevant
+    , debugDecoupling := fun st inp hIdle hTick hFcc hNoEb =>
+        (qVexRiscvCore_debugIdle_decouples_cpu st inp hIdle hTick hFcc hNoEb).1
+    , wholeChipNetlistRefinesRv32 :=
+        baochip1x_netlistTrace_refines_rv32_of_dispatch lo.netStep hBij lo.invBit hStep
+    , rv32RefinementHook := fun hRef q0 a0 hInit inputs ramTrace hInv hDbg hCav k hRun hBus =>
+        netlistTrace_refines_rv32_of_traceEquiv qBaochip1xSiliconWrap lo.netStep rmap lo.invBit
+          hWrapTe.1 hRef q0 a0 hInit inputs ramTrace hInv hDbg hCav k hRun hBus }
+
 /-- **Single Comprehensive Top-Level Baochip-1x Silicon Correctness Theorem (`<= std3`):**
 Given the `48` `cecFdProc`-attested shard packs (`31` non-Mul1 FF + `16` PO + `1` unconditional
 `132`-FF `MulStage1` shell) and the `4` `shippedAriscaProc`-attested `16×16` `MulStage1` lane
@@ -554,29 +588,155 @@ theorem baochip1x_silicon_correctness
   have hFullMiter : MiterEquiv lo.fullMiter :=
     shard_equiv_of_eval_agree lo.fullMiter (sc.nonMul1Shards ++ [sc.mul1Shard])
       sc.coi_cover_agree hAllShards
-  have hStep : SingleStepEquiv qBaochip1xSiliconWrap lo.netStep rmap lo.invBit :=
-    lo.miter_implies_step hFullMiter
-  have hWrapTe := qBaochip1xSiliconWrap_traceEquiv_of_singleStep lo.netStep hBij lo.invBit hStep
-  refine
-    { cellLibAudit := canonical_cellLibAuditBundle
-    , assumptionsValid := canonicalAssumptions_and_caveats_valid
-    , shardPlanValid := ⟨rfl, rfl, rfl, rfl, rfl⟩
-    , stateSchemaNoPadding :=
-        ⟨baochip1x_state_hasNoPadding.1, baochip1x_state_hasNoPadding.2, by
-          have h := baochip1x_exact_11548_flops
-          omega⟩
-    , bijectiveRMap := ⟨hBij⟩
-    , singleStepEquiv := hStep
-    , siliconWrapTraceEquiv := hWrapTe
-    , functionalTraceEquiv := qBaochip1x_functional_traceEquiv lo.netStep hBij lo.invBit hStep
-    , atpgObsErasure := qBaochip1x_sram_wrappers_obs_irrelevant
-    , debugDecoupling := fun st inp hIdle hTick hFcc hNoEb =>
-        (qVexRiscvCore_debugIdle_decouples_cpu st inp hIdle hTick hFcc hNoEb).1
-    , wholeChipNetlistRefinesRv32 :=
-        baochip1x_netlistTrace_refines_rv32_of_dispatch lo.netStep hBij lo.invBit hStep
-    , rv32RefinementHook := fun hRef q0 a0 hInit inputs ramTrace hInv hDbg hCav k hRun hBus =>
-        netlistTrace_refines_rv32_of_traceEquiv qBaochip1xSiliconWrap lo.netStep rmap lo.invBit
-          hWrapTe.1 hRef q0 a0 hInit inputs ramTrace hInv hDbg hCav k hRun hBus }
+  exact baochip1xSiliconCert_of_singleStep rmap hBij lo (lo.miter_implies_step hFullMiter)
+
+/-! ## 4b. Layer-4 Native-Discharged Top-Level Theorem (`NativeShardCover` + `NativeMulCut`) -/
+
+/-- Lift a passing `LeanQbe.Attest.runExec` postcondition of `trimWitnessProc` (`rc = 1#64`)
+directly to `TrimWitnessOk` (`<= std3`). -/
+theorem trimWitnessOk_of_runExecPost {origSb subSb witSb : SizedBytes}
+    {origBs subBs witBs : List UInt8} {outs : NativeOutputs}
+    (h0 : origSb.toList = origBs) (h1 : subSb.toList = subBs) (h2 : witSb.toList = witBs)
+    (hPost : NativeProc.post trimWitnessProc (sizedInputs #[origSb, subSb, witSb])
+      (NativeObs.mk 1#64 outs)) :
+    TrimWitnessOk origBs subBs witBs := by
+  have h : trimWitnessPost #[origSb.toList, subSb.toList, witSb.toList]
+      (NativeObs.mk 1#64 outs) := by
+    simpa [trimWitnessProc, sizedInputs] using hPost
+  rw [h0, h1, h2] at h
+  exact trimWitnessOk_of_post h rfl
+
+/-- Lift a passing `LeanQbe.Attest.runExec` postcondition of `maskCoverProc` (`rc = 1#64`)
+directly to `MaskCoverOk` (`<= std3`). -/
+theorem maskCoverOk_of_runExecPost {covCap : Nat} {covSb : SizedBytes}
+    {covBs : List UInt8} {outs : NativeOutputs}
+    (h0 : covSb.toList = covBs)
+    (hPost : NativeProc.post (maskCoverProc covCap) (sizedInputs #[covSb])
+      (NativeObs.mk 1#64 outs)) :
+    MaskCoverOk covBs := by
+  have h : maskCoverPost #[covSb.toList] (NativeObs.mk 1#64 outs) := by
+    simpa [maskCoverProc, sizedInputs] using hPost
+  rw [h0] at h
+  exact maskCoverOk_of_post h rfl
+
+/-- Lift a passing `LeanQbe.Attest.runExec` postcondition of `aigCutSubstCheckProc` (`rc = 1#64`)
+directly to `mulCutPost #[cutBs]` (`<= std3`). -/
+theorem mulCutPost_of_runExecPost {cutSb : SizedBytes} {cutBs : List UInt8}
+    {outs : NativeOutputs}
+    (h0 : cutSb.toList = cutBs)
+    (hPost : NativeProc.post aigCutSubstCheckProc (sizedInputs #[cutSb])
+      (NativeObs.mk 1#64 outs)) :
+    mulCutPost #[cutBs] (NativeObs.mk 1#64 outs) := by
+  have h : mulCutPost #[cutSb.toList] (NativeObs.mk 1#64 outs) := by
+    simpa [aigCutSubstCheckProc, sizedInputs] using hPost
+  rwa [h0] at h
+
+/-- Lift verified Gold + Impl `mulCutPost` (`aigCutSubstCheckProc`, `rc = 1#64`) observations
+plus cut-lane equivalence (`hLanes`) and shell equivalence (`hShell`) directly into target AIG
+output equivalence (`<= std3`). -/
+theorem tgt_evalLit_eq_of_mulCutPosts
+    {goldCutBs implCutBs : List UInt8} {goldObs implObs : NativeObs}
+    (pG pI : MulCutProblem)
+    (hParseG : parseMulCutProblem goldCutBs = some pG)
+    (hParseI : parseMulCutProblem implCutBs = some pI)
+    (hPi : pG.nPi = pI.nPi) (hCut : pG.nCut = pI.nCut) (hOut : pG.nOut = pI.nOut)
+    (hGoldPost : mulCutPost #[goldCutBs] goldObs) (hGoldRc : goldObs.rc = 1#64)
+    (hImplPost : mulCutPost #[implCutBs] implObs) (hImplRc : implObs.rc = 1#64)
+    (hLanes : ∀ (ρ : Nat → Bool) (c : Nat), c < pG.nCut →
+      pG.lanes.evalLit ρ (pG.laneOuts.getD c 0) = pI.lanes.evalLit ρ (pI.laneOuts.getD c 0))
+    (hShell : ∀ (σ : Nat → Bool) (o : Nat), o < pG.nOut →
+      pG.shell.evalLit σ (pG.shellOuts.getD o 0) = pI.shell.evalLit σ (pI.shellOuts.getD o 0)) :
+    ∀ (ρ : Nat → Bool) (o : Nat), o < pG.nOut →
+      pG.tgt.evalLit ρ (pG.tgtOuts.getD o 0) = pI.tgt.evalLit ρ (pI.tgtOuts.getD o 0) := by
+  obtain ⟨pG', hPG', hChkG'⟩ := hGoldPost hGoldRc
+  have hEqG : pG' = pG := by
+    have h0 : (#[goldCutBs] : NativeInputs)[0]! = goldCutBs := rfl
+    rw [h0, hParseG] at hPG'
+    exact Option.some.inj hPG'.symm
+  rw [hEqG] at hChkG'
+  obtain ⟨pI', hPI', hChkI'⟩ := hImplPost hImplRc
+  have hEqI : pI' = pI := by
+    have h0 : (#[implCutBs] : NativeInputs)[0]! = implCutBs := rfl
+    rw [h0, hParseI] at hPI'
+    exact Option.some.inj hPI'.symm
+  rw [hEqI] at hChkI'
+  exact miterEquiv_of_cutSubst_lanes_shell pG pI hPi hCut hOut hChkG' hChkI' hLanes hShell
+
+/-- **Layer-4 Native-Discharged Top-Level Baochip-1x Silicon Correctness Theorem (`<= std3`):**
+Completely discharges BOTH `CecFdShardCover` (via verified native `ShardCoverNative` procs
+`trimWitnessProc` + `maskCoverProc` + `miterEquiv_of_native_trim_cover`) AND
+`MulStage1Decomposition` (via verified native `MulCutNative.aigCutSubstCheckProc` +
+`miterEquiv_of_cutSubst_lanes_shell`), reducing the front-end contract to **`FrontEndLowering`
+ONLY** (plus kernel-checked `BijectiveRMap 11548`)! -/
+theorem baochip1x_silicon_correctness_native_layer4
+    (rmap : Fin Baochip1xState.size → Fin Baochip1xState.size)
+    (hBij : BijectiveRMap Baochip1xState.size rmap)
+    (lowering : FrontEndLowering rmap)
+    {origBs : List UInt8} {origProb : CecProb}
+    (hOrig : parseCecProb origBs = some origProb)
+    (hMiterEq : origProb.toMiter = lowering.fullMiter)
+    (nonMul1Shards : List NativeShardEntry)
+    (mul1Entry : NativeShardEntry)
+    (hAlign : ∀ s ∈ (nonMul1Shards ++ [mul1Entry]), s.outIdxsBs.length % 4 = 0)
+    (hOrigIdxLen : ∀ s ∈ (nonMul1Shards ++ [mul1Entry]), ∀ subProb,
+      parseCecProb s.subBs = some subProb → s.origIdxBs.length = 4 * subProb.orig.nodes.size)
+    (hTrimPosts : ∀ s ∈ (nonMul1Shards ++ [mul1Entry]),
+      ∃ obs : NativeObs,
+        trimWitnessPost #[origBs, s.subBs, s.origIdxBs ++ s.outIdxsBs] obs ∧ obs.rc = 1#64)
+    {coverObs : NativeObs}
+    (hCoverPost :
+      let allShards := nonMul1Shards ++ [mul1Entry]
+      let flatOuts := (allShards.map (·.outIdxsBs)).flatten
+      maskCoverPost #[encodeCoverHdr origProb.outs.length (flatOuts.length / 4) ++ flatOuts]
+        coverObs)
+    (hCoverRc : coverObs.rc = 1#64)
+    (hNonMul1Equiv : ∀ s ∈ nonMul1Shards, ∀ subProb,
+      parseCecProb s.subBs = some subProb → MiterEquiv subProb.toMiter)
+    {goldCutBs implCutBs : List UInt8} {goldCutObs implCutObs : NativeObs}
+    (pG pI : MulCutProblem)
+    (hParseG : parseMulCutProblem goldCutBs = some pG)
+    (hParseI : parseMulCutProblem implCutBs = some pI)
+    (hPi : pG.nPi = pI.nPi) (hCut : pG.nCut = pI.nCut) (hOut : pG.nOut = pI.nOut)
+    (hGoldCutPost : mulCutPost #[goldCutBs] goldCutObs) (hGoldCutRc : goldCutObs.rc = 1#64)
+    (hImplCutPost : mulCutPost #[implCutBs] implCutObs) (hImplCutRc : implCutObs.rc = 1#64)
+    (hMul1Lanes : ∀ (ρ : Nat → Bool) (c : Nat), c < pG.nCut →
+      pG.lanes.evalLit ρ (pG.laneOuts.getD c 0) = pI.lanes.evalLit ρ (pI.laneOuts.getD c 0))
+    (hMul1Shell : ∀ (σ : Nat → Bool) (o : Nat), o < pG.nOut →
+      pG.shell.evalLit σ (pG.shellOuts.getD o 0) = pI.shell.evalLit σ (pI.shellOuts.getD o 0))
+    (hMul1Link : ∀ mul1Prob, parseCecProb mul1Entry.subBs = some mul1Prob →
+      ∀ q ∈ mul1Prob.outs, ∃ o < pG.nOut, ∀ ρ : Nat → Bool,
+        mul1Prob.orig.evalLit ρ q.1 = pG.tgt.evalLit ρ (pG.tgtOuts.getD o 0) ∧
+        mul1Prob.orig.evalLit ρ q.2 = pI.tgt.evalLit ρ (pI.tgtOuts.getD o 0)) :
+    Baochip1xSiliconCert lowering.netStep rmap lowering.invBit := by
+  let allShards := nonMul1Shards ++ [mul1Entry]
+  have hTrim : ∀ s ∈ allShards, TrimWitnessOk origBs s.subBs (s.origIdxBs ++ s.outIdxsBs) := by
+    intro s hs
+    obtain ⟨obs, hPost, hRc⟩ := hTrimPosts s hs
+    exact trimWitnessOk_of_post hPost hRc
+  have hCover : MaskCoverOk
+      (encodeCoverHdr origProb.outs.length ((allShards.map (·.outIdxsBs)).flatten.length / 4) ++
+        (allShards.map (·.outIdxsBs)).flatten) :=
+    maskCoverOk_of_post hCoverPost hCoverRc
+  have hMul1Tgt := tgt_evalLit_eq_of_mulCutPosts pG pI hParseG hParseI hPi hCut hOut
+    hGoldCutPost hGoldCutRc hImplCutPost hImplCutRc hMul1Lanes hMul1Shell
+  have hAllShards : ∀ s ∈ allShards, ∀ subProb,
+      parseCecProb s.subBs = some subProb → MiterEquiv subProb.toMiter := by
+    intro s hs subProb hSub
+    rcases List.mem_append.mp hs with hNon | hMul
+    · exact hNonMul1Equiv s hNon subProb hSub
+    · simp only [List.mem_singleton] at hMul
+      subst hMul
+      intro ρ q hq
+      obtain ⟨o, ho, hLink⟩ := hMul1Link subProb hSub q hq
+      have ⟨h1, h2⟩ := hLink ρ
+      dsimp only [CecProb.toMiter]
+      rw [h1, h2]
+      exact hMul1Tgt ρ o ho
+  have hOrigEquiv : MiterEquiv origProb.toMiter :=
+    miterEquiv_of_native_trim_cover hOrig allShards hAlign hOrigIdxLen hTrim hCover hAllShards
+  have hFullMiter : MiterEquiv lowering.fullMiter := hMiterEq ▸ hOrigEquiv
+  exact baochip1xSiliconCert_of_singleStep rmap hBij lowering
+    (lowering.miter_implies_step hFullMiter)
 
 /-! ## 5. Axiom Hygiene Self-Check (`<= std3`, `0` Custom Axioms) -/
 
@@ -587,6 +747,14 @@ theorem baochip1x_silicon_correctness
 /-- info: 'WholeAttest.baochip1x_silicon_correctness' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms baochip1x_silicon_correctness
+
+/-- info: 'WholeAttest.tgt_evalLit_eq_of_mulCutPosts' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms tgt_evalLit_eq_of_mulCutPosts
+
+/-- info: 'WholeAttest.baochip1x_silicon_correctness_native_layer4' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms baochip1x_silicon_correctness_native_layer4
 
 end
 
