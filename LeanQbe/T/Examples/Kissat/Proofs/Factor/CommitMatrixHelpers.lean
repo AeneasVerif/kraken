@@ -1235,7 +1235,7 @@ public theorem bva_large_entry_props {F0_cur F1_cur : List (List Nat)}
     by dsimp only [len]; rw [hprops.1]; exact h5, hlen_lt, hprops.1, hprops.2, hsp.1, hsp.2.1,
     hf_lt, hperm1, hperm2, hres_ent m hm_lt, hlits_lt⟩
 
-public theorem factorStepsCap_le (n : Nat) : factorStepsCap n ≤ 256 := by
+public theorem factorStepsCap_le (n : Nat) : factorStepsCap n ≤ 4096 := by
   unfold factorStepsCap; repeat (first | decide | split)
 
 public theorem commit_pass_bounds {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}

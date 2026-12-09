@@ -54,6 +54,8 @@ extern void kissat_init_fresh_variable(FullHdr *h, u32 fv);
 extern void kissat_bubble_down(FullHdr *h, u32 v);
 
 u32 kissat_factor_steps_cap(u64 cap) {
+  if (cap >= 131072ULL) { return 4096u; }
+  if (cap >= 32768ULL) { return 1024u; }
   if (cap >= 8192ULL) { return 256u; }
   if (cap >= 1024ULL) { return 64u; }
   if (cap >= 256ULL) { return 32u; }

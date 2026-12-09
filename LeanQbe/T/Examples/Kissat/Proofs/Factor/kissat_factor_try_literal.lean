@@ -279,7 +279,7 @@ private theorem tryLitAfterFilter_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (hlmp_s : h_s.lit_mark = h_0.lit_mark) (hscp_s : h_s.scratch_buf = h_0.scratch_buf)
     (hscc_s : h_s.scratch_cap = h_0.scratch_cap)
     (hsc_def : sc.toNat = factorStepsCap h_0.scratch_cap.toNat)
-    (hsc_le : sc.toNat ≤ 256)
+    (hsc_le : sc.toNat ≤ 4096)
     (hstep1 : 1 ≤ step.toNat) (hstep_lt : step.toNat < sc.toNat)
     (hblo : 4 * sc.toNat ≤ bump_bv.toNat) (hbhi : bump_bv.toNat ≤ h_s.scratch_cap.toNat)
     (hbk : best_k = 0#32 ∨ (1 ≤ best_k.toNat ∧ best_k.toNat < step.toNat))
@@ -677,7 +677,7 @@ private theorem tryLitPickPost_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (hlmp_s : h_s.lit_mark = h_0.lit_mark) (hscp_s : h_s.scratch_buf = h_0.scratch_buf)
     (hscc_s : h_s.scratch_cap = h_0.scratch_cap)
     (hsc_def : sc.toNat = factorStepsCap h_0.scratch_cap.toNat)
-    (hsc_pos : 1 ≤ sc.toNat) (hsc_le : sc.toNat ≤ 256)
+    (hsc_pos : 1 ≤ sc.toNat) (hsc_le : sc.toNat ≤ 4096)
     (hstep1 : 1 ≤ step.toNat) (hstep_lt : step.toNat < sc.toNat)
     (hblo : 4 * sc.toNat ≤ bump_bv.toNat) (hbhi : bump_bv.toNat ≤ h_s.scratch_cap.toNat)
     (hbk : best_k = 0#32 ∨ (1 ≤ best_k.toNat ∧ best_k.toNat < step.toNat))
@@ -887,7 +887,7 @@ private theorem tryLitStepBody_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     {best_red : BitVec 64} {Js Js_1 : Cont [i32, i32, i32, i32, i64]}
     (h_is_ant0 : h_0 = h.set_ant_sz h_0.ant_sz)
     (hsc_def : sc.toNat = factorStepsCap h_0.scratch_cap.toNat)
-    (hsc_pos : 1 ≤ sc.toNat) (hsc_le : sc.toNat ≤ 256)
+    (hsc_pos : 1 ≤ sc.toNat) (hsc_le : sc.toNat ≤ 4096)
     (hf0 : f0.toNat < 2 * h_0.cur_vars.toNat)
     (_hinit : initLits.toNat ≤ 2 * h_0.cur_vars.toNat)
     (hstep_lt : step.toNat < sc.toNat) (_hcur_ge2 : 2 ≤ cur_qn.toNat)
@@ -1082,7 +1082,7 @@ private theorem tryLitStepLoop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (hmrk_0 : MrkZero h_0 vs_0) (hdm_0 : h_0.dense_mode ≠ 0#64) (hlv_0 : h_0.cur_level = 0#64)
     (h_ar_eq : vs_0.arena = vs.arena) (h_gu_eq : vs_0.glue_used = vs.glue_used)
     (hsc_def : sc.toNat = factorStepsCap h_0.scratch_cap.toNat)
-    (hsc_pos : 1 ≤ sc.toNat) (hsc_le : sc.toNat ≤ 256)
+    (hsc_pos : 1 ≤ sc.toNat) (hsc_le : sc.toNat ≤ 4096)
     (h4sc_le : 4 * sc.toNat ≤ h_0.scratch_cap.toNat)
     (hbump0_lo : 4 * sc.toNat ≤ bump0.toNat)
     (hbump0_hi : bump0.toNat ≤ h_0.scratch_cap.toNat)
@@ -1241,7 +1241,7 @@ private theorem tryLitPostRow0_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (hmrk : MrkZero h vs) (hlm_zero : LmZero h vs) (hdm : h.dense_mode ≠ 0#64)
     (hf0 : f0.toNat < 2 * h.cur_vars.toNat) (hinit_le : initLits.toNat ≤ 2 * h.cur_vars.toNat)
     (hsc_def : sc.toNat = factorStepsCap h.scratch_cap.toNat)
-    (hsc_pos : 1 ≤ sc.toNat) (hsc_le : sc.toNat ≤ 256)
+    (hsc_pos : 1 ≤ sc.toNat) (hsc_le : sc.toNat ≤ 4096)
     (hhdr32 : hdr_sz.toNat = 4 * sc.toNat) (h4sc_le : 4 * sc.toNat ≤ h.scratch_cap.toNat)
     (hrm_le : 4 * sc.toNat + r0n.toNat ≤ h.scratch_cap.toNat)
     (hsb_r0_len : sb.length = vs.scratch_buf.length)
@@ -1610,7 +1610,7 @@ private theorem tryLitSkel_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
           · ftactic => exact hfail
           · ftactic =>
               have hsc_lt32 : factorStepsCap h.scratch_cap.toNat < 2 ^ 32 :=
-                Nat.lt_of_le_of_lt (factorStepsCap_le_256 _) (by decide : 256 < 2 ^ 32)
+                Nat.lt_of_le_of_lt (factorStepsCap_le_4096 _) (by decide : 4096 < 2 ^ 32)
               have hsc_def : sc.toNat = factorStepsCap h.scratch_cap.toNat := by
                 rw [← hsc_bv]; simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hsc_lt32]
               have hsc_pos : 1 ≤ sc.toNat := by

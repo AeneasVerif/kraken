@@ -1324,12 +1324,10 @@ u64 kissat_vivify(FullHdr *h) {
     u64 a0 = (total * w0) / sum;
     lim = (lim > (~0ULL) - a0) ? (~0ULL) : (lim + a0);
     u64 vb = h->viv_cnt;
-    u64 ub = h->unassigned;
     res = kissat_vivify_tier(h, 0ULL, 0xFFFFFFFFULL, lim);
     u64 tried = h->res_sz;
     if (res != 20ULL) {
-      u64 du = (ub > h->unassigned) ? (ub - h->unassigned) : 0ULL;
-      u64 y = (h->viv_cnt - vb) + du;
+      u64 y = h->viv_cnt - vb;
       if (tried == 0ULL || y * 100ULL < tried) {
         kissat_bump_delay(h, M6_DELAY_VIVIFYIRR);
       } else {
