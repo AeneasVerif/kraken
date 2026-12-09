@@ -437,6 +437,122 @@ meta def narrowCmpMemScanFn : Fn :=
     | none => true
   ok && notDualPromoted
 
+/-! ## 5. Wave-9 Cold-Callee Recognition & Cold-Only `loopCall` Exemption -/
+
+#guard
+  ["kissat_deactivate_variable", "kissat_tiers_init", "kissat_push_watch_slow",
+   "kissat_rescale_scores", "kissat_flush_delayed_slow", "kissat_propagate_watch_overflow",
+   "f64u_add_slow", "panic_die", "fatal_oom"].all Spill.isColdCalleeName &&
+  ["kissat_push_heap", "kissat_push_watch", "kitten_assign", "extFn"].all
+    (!Spill.isColdCalleeName ·)
+
+/-- Depth-1 loop on `narrowCmpMemIsa` (`nGpr = 7, nCs = 4`) carrying 7 loop invariants across a
+cold-named callee (`kissat_push_watch_slow`): `Spill.gather` classifies the loop-crossing vars
+under `coldLoopCall` (exempted from hot `loopCall`), discounts the cold call weight by `mult / 64`,
+and lowers cleanly with fewer hot-path spill loads than when calling a hot callee `hotStep`. -/
+meta def narrowColdCalleeLoopFn (callee : Sym) : Fn :=
+  ⟨"w9NarrowColdCallee_" ++ callee, [i64, i64], [i64], fun _ _ (p, n, ()) =>
+    .load i64 (.var p) fun v0 =>
+    .let_ (op2 (.add i64) (.var p) (.imm 8#64)) fun (a1, ()) => .load i64 (.var a1) fun v1 =>
+    .let_ (op2 (.add i64) (.var p) (.imm 16#64)) fun (a2, ()) => .load i64 (.var a2) fun v2 =>
+    .let_ (op2 (.add i64) (.var p) (.imm 24#64)) fun (a3, ()) => .load i64 (.var a3) fun v3 =>
+    .let_ (op2 (.add i64) (.var p) (.imm 32#64)) fun (a4, ()) => .load i64 (.var a4) fun v4 =>
+    .let_ (op2 (.add i64) (.var p) (.imm 40#64)) fun (a5, ()) => .load i64 (.var a5) fun v5 =>
+    .let_ (op2 (.add i64) (.var p) (.imm 48#64)) fun (a6, ()) => .load i64 (.var a6) fun v6 =>
+    loop1 (ts := [i64, i64])
+      (fun L (i, acc, ()) =>
+        .let_ (op2 (.cmp .ult i64) (.var i) (.var n)) fun (cont, ()) =>
+        .jnz (.var cont)
+          (.let_ (op2 (.and i64) (.var i) (.imm 63#64)) fun (m, ()) =>
+           .let_ (op2 (.cmp .eq i64) (.var m) (.imm 0#64)) fun (isCold, ()) =>
+           .jnz (.var isCold)
+             (.call (as := [i64]) (bs := [i64]) callee (.var i, ()) fun (rc, ()) =>
+              .let_ (op2 (.add i64) (.var acc) (.var rc)) fun (ac, ()) =>
+              .let_ (op2 (.add i64) (.var i) (.imm 1#64)) fun (ic, ()) =>
+              .jump L (.var ic, .var ac, ()))
+             (.let_ (op2 (.add i64) (.var acc) (.var v0)) fun (s0, ()) =>
+              .let_ (op2 (.xor i64) (.var s0) (.var v1)) fun (s1, ()) =>
+              .let_ (op2 (.add i64) (.var s1) (.var v2)) fun (s2, ()) =>
+              .let_ (op2 (.xor i64) (.var s2) (.var v3)) fun (s3, ()) =>
+              .let_ (op2 (.add i64) (.var s3) (.var v4)) fun (s4, ()) =>
+              .let_ (op2 (.xor i64) (.var s4) (.var v5)) fun (s5, ()) =>
+              .let_ (op2 (.add i64) (.var s5) (.var v6)) fun (s6, ()) =>
+              .let_ (op2 (.add i64) (.var i) (.imm 1#64)) fun (i1, ()) =>
+              .jump L (.var i1, .var s6, ())))
+          (.ret (.var acc, ())))
+      (fun L => .jump L (.imm 0#64, .imm 0#64, ()))⟩
+
+#guard
+  let fCold := narrowColdCalleeLoopFn "kissat_push_watch_slow"
+  let fHot := narrowColdCalleeLoopFn "hotStep"
+  let hCold := Spill.hints narrowCmpMemIsa fCold (cfg := {})
+  let hHot := Spill.hints narrowCmpMemIsa fHot (cfg := {})
+  let okCold := (Rega.lowerFn narrowCmpMemIsa hCold fCold.ext fCold).isOk
+  let okHot := (Rega.lowerFn narrowCmpMemIsa hHot fHot.ext fHot).isOk
+  let (tC, _, nvC, nlC, nipC, _) := Live.Tree.ofFn fCold
+  let bsC := tC.blocks
+  let (loops, loopReach) := Spill.loopBlocksScoped (Spill.blocksWithMin tC)
+  let lTrie := Live.liveLabels bsC .empty .empty
+  let (_, tLive) := Live.fillLive lTrie .empty .empty tC
+  let c : Spill.Ctx narrowCmpMemIsa := {
+    allGpr := [], allVec := [], gReg := .empty, vReg := .empty,
+    nGpr := narrowCmpMemIsa.frame.allocatable.length, nVec := 0,
+    gAlloc := [], csIds := [], vAlloc := [], gScr := none, vScr := none, cross := .empty,
+    loops, loopReach, blkLoops := .empty, banks := .empty, flagHome := .empty,
+    bparams := .empty, lTrie, addrDeps := .empty, rmwDeps := .empty }
+  let acc0 : Spill.GatherAcc := {
+    ipWArr := Array.replicate nipC 0, defWArr := Array.replicate nvC Spill.baseMult,
+    jmpWArr := Array.replicate nipC 0, inWArr := Array.replicate nlC 0,
+    isBPArr := Array.replicate nvC false, invertJnzArr := Array.replicate nipC false,
+    ordCmpArr := Array.replicate nvC false, opUseArr := Array.replicate nvC false,
+    brWArr := Array.replicate nipC none, zextElideArr := Array.replicate nipC none }
+  let acc := Spill.gather c [] [] Spill.baseMult .empty tLive acc0
+  let noHotLoopCall := (List.range nvC).all fun v => !acc.loopCall.getD v false
+  let hasColdLoopCall := (List.range nvC).any fun v => acc.coldLoopCall.getD v false
+  okCold && okHot && noHotLoopCall && hasColdLoopCall
+
+/-- Non-loop cold-named init guard (`kissat_tiers_init` pattern): `Spill.gather` discounts the
+cold call arm to `max 1 (mult / 64)` instead of treating the trivial sibling as cold. -/
+meta def nonLoopColdInitFn : Fn :=
+  ⟨"w9NonLoopColdInit", [i64, i64], [i64], fun _ _ (h, x, ()) =>
+    .let_ (op2 (.cmp .ne i64) (.var x) (.imm 0#64)) fun (needInit, ()) =>
+    .group (sig := [[i64]])
+      (fun (_, ()) => .cons (fun (y, ()) =>
+        .let_ (op2 (.add i64) (.var y) (.var h)) fun (r, ()) => .ret (.var r, ())) .nil)
+      (fun (j, ()) =>
+        .jnz (.var needInit)
+          (.call (as := [i64]) (bs := [i64]) "kissat_tiers_init" (.var h, ()) fun (r0, ()) =>
+           .jump j (.var r0, ()))
+          (.jump j (.var x, ())))⟩
+
+#guard
+  let h := armHints nonLoopColdInitFn
+  let ok := (Rega.lowerFn armIsa h nonLoopColdInitFn.ext nonLoopColdInitFn).isOk
+  let (t0, _, nv, nl, nip, _) := Live.Tree.ofFn nonLoopColdInitFn
+  let lTrie := Live.liveLabels t0.blocks .empty .empty
+  let (_, tLive) := Live.fillLive lTrie .empty .empty t0
+  let c : Spill.Ctx armIsa := {
+    allGpr := [], allVec := [], gReg := .empty, vReg := .empty,
+    nGpr := armIsa.frame.allocatable.length, nVec := 0,
+    gAlloc := [], csIds := [], vAlloc := [], gScr := none, vScr := none, cross := .empty,
+    loops := .empty, loopReach := .empty, blkLoops := .empty, banks := .empty, flagHome := .empty,
+    bparams := .empty, lTrie, addrDeps := .empty, rmwDeps := .empty }
+  let acc0 : Spill.GatherAcc := {
+    ipWArr := Array.replicate nip 0, defWArr := Array.replicate nv Spill.baseMult,
+    jmpWArr := Array.replicate nip 0, inWArr := Array.replicate nl 0,
+    isBPArr := Array.replicate nv false, invertJnzArr := Array.replicate nip false,
+    ordCmpArr := Array.replicate nv false, opUseArr := Array.replicate nv false,
+    brWArr := Array.replicate nip none, zextElideArr := Array.replicate nip none }
+  let acc := Spill.gather c [] [] Spill.baseMult .empty tLive acc0
+  let rec findCallIp : Live.Tree → Option Nat
+    | .call _ ip _ _ _ _ _ _ => some ip
+    | .let_ _ _ _ _ _ k | .load _ _ _ _ _ k | .store _ _ _ _ _ k
+    | .skip _ _ k | .group _ _ k => findCallIp k
+    | .jnz _ _ _ _ t e => findCallIp t <|> findCallIp e
+    | _ => none
+  let callW := (findCallIp tLive).map (acc.ipWArr.getD · 99)
+  ok && callW == some 1
+
 end LeanQbeTest.T.W5SpillColdCallTest
 
 end

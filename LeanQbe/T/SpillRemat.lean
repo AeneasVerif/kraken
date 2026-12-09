@@ -1226,6 +1226,39 @@ def defVarsRange (nv0 n : Nat) : List Nat :=
   | 1 => [nv0]
   | _ => (List.range n).map (nv0 + ·)
 
+private def bytesMatchAt (hay needle : ByteArray) (i : Nat) : Nat → Bool
+  | 0 => true
+  | j + 1 => hay.get! (i + j) == needle.get! j && bytesMatchAt hay needle i j
+
+private def bytesHasSubstrGo (hay needle : ByteArray) (nn i : Nat) : Nat → Bool
+  | 0 => false
+  | rem + 1 => bytesMatchAt hay needle i nn || bytesHasSubstrGo hay needle nn (i + 1) rem
+
+private def strHasSubstr (hay needle : String) : Bool :=
+  let hb := hay.toUTF8
+  let nb := needle.toUTF8
+  if nb.size == 0 then true
+  else if hb.size < nb.size then false
+  else bytesHasSubstrGo hb nb nb.size 0 (hb.size + 1 - nb.size)
+
+/-- Heuristic cold-callee recognizer for slow-path / error / cold-init calls inside loops. -/
+def isColdCalleeName (sym : Sym) : Bool :=
+  strHasSubstr sym "oom" ||
+  strHasSubstr sym "abort" ||
+  strHasSubstr sym "fatal" ||
+  strHasSubstr sym "error" ||
+  strHasSubstr sym "panic" ||
+  strHasSubstr sym "die" ||
+  strHasSubstr sym "_slow" ||
+  strHasSubstr sym "slow_" ||
+  strHasSubstr sym "overflow" ||
+  strHasSubstr sym "realloc" ||
+  strHasSubstr sym "enlarge" ||
+  strHasSubstr sym "deactivate_variable" ||
+  strHasSubstr sym "tiers_init" ||
+  strHasSubstr sym "rescale_scores" ||
+  strHasSubstr sym "flush_delayed"
+
 /-- True when `t` is a cold-call guard arm: reaches `.call` along straight-line code wrapped by at
 most `fuel` trivial-exit guard `.jnz`s (as in inlined `PUSH_STACK` / `ENLARGE_STACK` slow paths). -/
 def isColdCallArmGo : Nat → Tree → Bool
@@ -1237,10 +1270,10 @@ def isColdCallArmGo : Nat → Tree → Bool
     (isTrivialTerm t && isColdCallArmGo fuel e)
   | _, _ => false
 
-def isColdCallArm (t : Tree) : Bool := isColdCallArmGo 3 t
+def isColdCallArm (t : Tree) : Bool := isColdCallArmGo 6 t
 
-/-- Precomputed per-`jnz` branch properties (`hasLoop`, `hasCall`, jump targets) for O(1) lookup
-in `gatherAt`, avoiding repeated O(N) subtree traversals on nested branches. -/
+/-- Precomputed per-`jnz` branch properties (`hasLoop`, `hasCall`, jump targets, cold-call arms)
+for O(1) lookup in `gatherAt`, avoiding repeated O(N) subtree traversals on nested branches. -/
 structure JnzInfo where
   hasLoopT : Bool
   hasLoopE : Bool
@@ -1250,36 +1283,48 @@ structure JnzInfo where
   jumpsE : List Nat
   coldCallT : Bool := false
   coldCallE : Bool := false
+  coldNameT : Bool := false
+  coldNameE : Bool := false
 
 mutual
 def preScanJnz (loops : Trie Bool) :
-    Tree → Std.HashMap Nat JnzInfo → Bool × Bool × List Nat × Std.HashMap Nat JnzInfo
-  | .let_ _ _ _ _ _ k, m | .load _ _ _ _ _ k, m | .store _ _ _ _ _ k, m | .skip _ _ k, m =>
-    preScanJnz loops k m
-  | .call _ _ _ _ _ _ _ k, m =>
-    let (hl, _, js, m1) := preScanJnz loops k m
-    (hl, true, js, m1)
-  | .jnz _ ip _ _ t e, m =>
-    let (hlT, hcT, jT, m1) := preScanJnz loops t m
-    let (hlE, hcE, jE, m2) := preScanJnz loops e m1
-    let ccT := hcT && isColdCallArm t
-    let ccE := hcE && isColdCallArm e
-    let m3 := m2.insert ip ⟨hlT, hlE, hcT, hcE, jT, jE, ccT, ccE⟩
-    (hlT || hlE, hcT || hcE, unionFast jT jE, m3)
-  | .group _ bs k, m =>
-    let (hlB, hcB, jB, m1) := preScanJnzB loops bs m
-    let (hlK, hcK, jK, m2) := preScanJnz loops k m1
-    (hlB || hlK, hcB || hcK, unionFast jB jK, m2)
-  | .jump _ _ j _ _, m => (false, false, [j], m)
-  | .ret .., m | .exit .., m | .stop _, m => (false, false, [], m)
+    Tree → Std.HashMap Nat JnzInfo → Std.HashSet Nat →
+    Bool × Bool × Bool × List Nat × Std.HashMap Nat JnzInfo × Std.HashSet Nat
+  | .let_ _ _ _ _ _ k, m, cb | .load _ _ _ _ _ k, m, cb | .store _ _ _ _ _ k, m, cb
+  | .skip _ _ k, m, cb =>
+    preScanJnz loops k m cb
+  | .call _ _ _ g _ _ _ k, m, cb =>
+    let (hl, hh, hc, js, m1, cb1) := preScanJnz loops k m cb
+    if isColdCalleeName g then (hl, hh, true, js, m1, cb1)
+    else (hl, true, hc, js, m1, cb1)
+  | .jnz _ ip _ _ t e, m, cb =>
+    let (hlT, hhT, hcT, jT, m1, cb1) := preScanJnz loops t m cb
+    let (hlE, hhE, hcE, jE, m2, cb2) := preScanJnz loops e m1 cb1
+    let hasCT := hhT || hcT
+    let hasCE := hhE || hcE
+    let armCT := hasCT && isColdCallArm t
+    let armCE := hasCE && isColdCallArm e
+    let cnT := armCT && !hlT && hcT && !hhT
+    let cnE := armCE && !hlE && hcE && !hhE
+    let m3 := m2.insert ip ⟨hlT, hlE, hasCT, hasCE, jT, jE, armCT, armCE, cnT, cnE⟩
+    (hlT || hlE, hhT || hhE, hcT || hcE, unionFast jT jE, m3, cb2)
+  | .group _ bs k, m, cb =>
+    let (hlB, hhB, hcB, jB, m1, cb1) := preScanJnzB loops bs m cb
+    let (hlK, hhK, hcK, jK, m2, cb2) := preScanJnz loops k m1 cb1
+    (hlB || hlK, hhB || hhK, hcB || hcK, unionFast jB jK, m2, cb2)
+  | .jump _ _ j _ _, m, cb => (false, false, false, [j], m, cb)
+  | .ret .., m, cb | .exit .., m, cb | .stop _, m, cb => (false, false, false, [], m, cb)
 
 def preScanJnzB (loops : Trie Bool) :
-    TreeBlocks → Std.HashMap Nat JnzInfo → Bool × Bool × List Nat × Std.HashMap Nat JnzInfo
-  | .nil, m => (false, false, [], m)
-  | .cons l _ b bs, m =>
-    let (hlB, hcB, jB, m1) := preScanJnz loops b m
-    let (hlBs, hcBs, jBs, m2) := preScanJnzB loops bs m1
-    (loops.getD l false || hlB || hlBs, hcB || hcBs, unionFast jB jBs, m2)
+    TreeBlocks → Std.HashMap Nat JnzInfo → Std.HashSet Nat →
+    Bool × Bool × Bool × List Nat × Std.HashMap Nat JnzInfo × Std.HashSet Nat
+  | .nil, m, cb => (false, false, false, [], m, cb)
+  | .cons l _ b bs, m, cb =>
+    let (hlB, hhB, hcB, jB, m1, cb1) := preScanJnz loops b m cb
+    let cb1' :=
+      if !loops.getD l false && !hlB && hcB && !hhB && isColdCallArm b then cb1.insert l else cb1
+    let (hlBs, hhBs, hcBs, jBs, m2, cb2) := preScanJnzB loops bs m1 cb1'
+    (loops.getD l false || hlB || hlBs, hhB || hhBs, hcB || hcBs, unionFast jB jBs, m2, cb2)
 end
 
 abbrev RegionVarSet := List Nat × Std.HashSet Nat
@@ -1449,6 +1494,7 @@ structure ColorPre (I : Isa) where
   isFnParamArr : Array Bool := #[]
   isRematDefArr : Array Bool := #[]
   loopCallArr : Array Bool := #[]
+  coldLoopCallArr : Array Bool := #[]
   opUseArr : Array Bool := #[]
 
 @[inline] def ipWeightOf {I : Isa} (c : Ctx I) (p : ColorPre I) (u : Nat) : Nat :=
