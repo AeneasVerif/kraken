@@ -141,6 +141,7 @@ globs = [
   "LeanQbe.T.Arm64.IselPairLemmas4",
   "LeanQbe.T.Arm64.IselPairLemmas5",
   "LeanQbe.T.Arm64.IselPairLemmas6",
+  "LeanQbe.T.Arm64.IselPairSpec",
   "LeanQbe.T.Arm64.IselPure",
   "LeanQbe.T.Arm64.IselShift",
   "LeanQbe.T.Arm64.IselShiftLemmas",
