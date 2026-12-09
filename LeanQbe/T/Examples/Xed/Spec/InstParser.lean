@@ -81,63 +81,55 @@ public structure InstBlockAcc where
   match kvSplit line with
   | none => .error s!"expected 'KEY : VAL' inside instruction block, got: {line}"
   | some (k, v) =>
-    match k with
-    | "ICLASS" =>
-      if v.isEmpty then .error "empty ICLASS"
-      else .ok { acc with blk := { acc.blk with iclass := v }, hasIclass := true }
-    | "CATEGORY" =>
-      .ok { acc with blk := { acc.blk with category := v } }
-    | "EXTENSION" =>
-      .ok { acc with blk := { acc.blk with extension := v } }
-    | "ISA_SET" =>
-      .ok { acc with blk := { acc.blk with isaSet := if v.isEmpty then none else some v } }
-    | "CPL" =>
+    let optV : Option String := cond v.isEmpty none (some v)
+    let setBlk (f : InstBlock → InstBlock) : Except String InstBlockAcc :=
+      .ok { acc with blk := f acc.blk }
+    let setNat (nm : String) (f : InstBlock → Nat → InstBlock) : Except String InstBlockAcc :=
       match parseNat? v with
-      | some n => .ok { acc with blk := { acc.blk with cpl := n } }
-      | none => .error s!"invalid CPL '{v}'"
-    | "ATTRIBUTES" =>
-      .ok { acc with blk := { acc.blk with attributes := tokSplit v } }
-    | "EXCEPTIONS" =>
-      .ok { acc with blk := { acc.blk with exceptions := if v.isEmpty then none else some v } }
-    | "FLAGS" => do
-      let fs ← parseFlagsSpec v
-      .ok { acc with blk := { acc.blk with flags := fs } }
-    | "UNAME" =>
-      .ok { acc with blk := { acc.blk with uname := if v.isEmpty then none else some v } }
-    | "VERSION" =>
-      match parseNat? v with
-      | some n => .ok { acc with blk := { acc.blk with version := n } }
-      | none => .error s!"invalid VERSION '{v}'"
-    | "REAL_OPCODE" =>
-      if v == "Y" then .ok { acc with blk := { acc.blk with realOpcode := true } }
-      else if v == "N" then .ok { acc with blk := { acc.blk with realOpcode := false } }
-      else .error s!"invalid REAL_OPCODE '{v}'"
-    | "DISASM" =>
-      .ok { acc with blk := { acc.blk with disasm := if v.isEmpty then none else some v } }
-    | "DISASM_INTEL" =>
-      .ok { acc with blk := { acc.blk with disasmIntel := if v.isEmpty then none else some v } }
-    | "DISASM_ATTSV" =>
-      .ok { acc with blk := { acc.blk with disasmAtt := if v.isEmpty then none else some v } }
-    | "COMMENT" =>
-      .ok acc
-    | "PATTERN" => do
-      let pats ← (tokSplit v).mapM parsePatTok
-      let acc' := flushCurForm acc
-      .ok { acc' with curForm := some { pattern := pats, operands := [], iform := none } }
-    | "OPERANDS" => do
-      match acc.curForm with
-      | none => .error s!"OPERANDS before PATTERN: {line}"
-      | some f =>
-        let ops ← (tokSplit v).mapM parseOpSpec
-        .ok { acc with curForm := some { f with operands := ops } }
-    | "IFORM" =>
-      match acc.curForm with
-      | none => .error s!"IFORM before PATTERN: {line}"
-      | some f =>
-        if v.isEmpty then .error "empty IFORM"
-        else .ok { acc with curForm := some { f with iform := some v } }
-    | other =>
-      .error s!"unknown instruction block key '{other}' in line: {line}"
+      | some n => setBlk (f · n)
+      | none => .error s!"invalid {nm} '{v}'"
+    let handlers : List (String × (Unit → Except String InstBlockAcc)) :=
+      [ ("PATTERN", fun () => do
+          let pats ← (tokSplit v).mapM parsePatTok
+          let acc' := flushCurForm acc
+          .ok { acc' with curForm := some { pattern := pats, operands := [], iform := none } })
+      , ("OPERANDS", fun () =>
+          match acc.curForm with
+          | none => .error s!"OPERANDS before PATTERN: {line}"
+          | some f => do
+            let ops ← (tokSplit v).mapM parseOpSpec
+            .ok { acc with curForm := some { f with operands := ops } })
+      , ("IFORM", fun () =>
+          match acc.curForm with
+          | none => .error s!"IFORM before PATTERN: {line}"
+          | some f =>
+            if v.isEmpty then .error "empty IFORM"
+            else .ok { acc with curForm := some { f with iform := some v } })
+      , ("ICLASS", fun () =>
+          if v.isEmpty then .error "empty ICLASS"
+          else .ok { acc with blk := { acc.blk with iclass := v }, hasIclass := true })
+      , ("CATEGORY", fun () => setBlk ({ · with category := v }))
+      , ("EXTENSION", fun () => setBlk ({ · with extension := v }))
+      , ("ISA_SET", fun () => setBlk ({ · with isaSet := optV }))
+      , ("CPL", fun () => setNat "CPL" fun blk n => { blk with cpl := n })
+      , ("ATTRIBUTES", fun () => setBlk ({ · with attributes := tokSplit v }))
+      , ("EXCEPTIONS", fun () => setBlk ({ · with exceptions := optV }))
+      , ("FLAGS", fun () => do
+          let fs ← parseFlagsSpec v
+          setBlk ({ · with flags := fs }))
+      , ("UNAME", fun () => setBlk ({ · with uname := optV }))
+      , ("VERSION", fun () => setNat "VERSION" fun blk n => { blk with version := n })
+      , ("REAL_OPCODE", fun () =>
+          if v == "Y" then setBlk ({ · with realOpcode := true })
+          else if v == "N" then setBlk ({ · with realOpcode := false })
+          else .error s!"invalid REAL_OPCODE '{v}'")
+      , ("DISASM", fun () => setBlk ({ · with disasm := optV }))
+      , ("DISASM_INTEL", fun () => setBlk ({ · with disasmIntel := optV }))
+      , ("DISASM_ATTSV", fun () => setBlk ({ · with disasmAtt := optV }))
+      , ("COMMENT", fun () => .ok acc) ]
+    match handlers.lookup k with
+    | some h => h ()
+    | none => .error s!"unknown instruction block key '{k}' in line: {line}"
 
 /-- Fold all body lines inside `{ ... }` into an `InstBlockAcc`. -/
 @[expose] public def foldInstBlockLines (acc : InstBlockAcc) :
@@ -174,7 +166,7 @@ public structure InstBlockAcc where
 private theorem collectBraceBody_rest_le :
     ∀ (ls body rest : List String),
       collectBraceBody ls = some (body, rest) → rest.length < ls.length
-  | [], _, _, h => by simp [collectBraceBody] at h
+  | [], _, _, h => by cases h
   | l :: ls, body, rest, h => by
     unfold collectBraceBody at h
     split at h
@@ -204,12 +196,14 @@ private theorem collectBraceBody_rest_le :
         else parseInstLines sec ls
       | none =>
         match kvSplit l with
-        | some ("UDELETE", u) =>
-          if u.isEmpty then .error s!"empty UDELETE: {l}"
-          else do
-            let more ← parseInstLines curSec ls
-            .ok (.udelete u :: more)
-        | _ => .error s!"unexpected top-level line in instruction file: {l}"
+        | some (k, u) =>
+          if k == "UDELETE" then
+            if u.isEmpty then .error s!"empty UDELETE: {l}"
+            else do
+              let more ← parseInstLines curSec ls
+              .ok (.udelete u :: more)
+          else .error s!"unexpected top-level line in instruction file: {l}"
+        | none => .error s!"unexpected top-level line in instruction file: {l}"
 termination_by lines => lines.length
 decreasing_by
   · have hlt := collectBraceBody_rest_le ls body rest _hcb
@@ -342,7 +336,7 @@ private theorem foldInstBlockLines_append (acc : InstBlockAcc) (l1 l2 : List Str
   induction l1 generalizing acc with
   | nil => rfl
   | cons l ls ih =>
-    simp only [List.cons_append, foldInstBlockLines]
+    dsimp only [List.cons_append, foldInstBlockLines]
     cases stepInstBlockLine acc l with | error _ => rfl | ok acc' => exact ih acc'
 
 private theorem kvSplit_tokList {α : Type} (k pfxE pfxV : String) (xs : List α)
@@ -361,6 +355,11 @@ private theorem kvSplit_tokList {α : Type} (k pfxE pfxV : String) (xs : List α
     exact ⟨kvSplit_key_sp_val k pfxV _ (joinSpaces_canonicalLine (by simp) htoks).2.2.2.2.1 hpV hk,
       tokSplit_join_canonical _ (fun s hs => (htoks s hs).1)⟩
 
+private theorem foldStep {acc acc' res : InstBlockAcc} {l : String} {rest : List String}
+    (h1 : stepInstBlockLine acc l = .ok acc') (h2 : foldInstBlockLines acc' rest = .ok res) :
+    foldInstBlockLines acc (l :: rest) = .ok res := by
+  dsimp only [foldInstBlockLines]; rw [h1]; exact h2
+
 private theorem foldInstForm_pretty (acc : InstBlockAcc) (f : InstForm) (hf : InstFormWf f) :
     foldInstBlockLines acc (prettyInstFormLines f) =
       .ok { flushCurForm acc with curForm := some f } := by
@@ -369,20 +368,25 @@ private theorem foldInstForm_pretty (acc : InstBlockAcc) (f : InstForm) (hf : In
     prettyPatTok (fun x hx => (patStrOk_patTok x (hpats x hx)).1)
   obtain ⟨hkv_o, hts_o⟩ := kvSplit_tokList "OPERANDS" "OPERANDS :" "OPERANDS : " f.operands
     prettyOpSpec (fun x hx => prettyOpSpec_safeTok x (hops x hx))
-  unfold prettyInstFormLines
-  simp only [List.cons_append, List.nil_append, foldInstBlockLines, stepInstBlockLine,
-    hkv_p, hts_p, list_mapM_ok_id parsePatTok prettyPatTok f.pattern
-      (fun x hx => parsePatTok_pretty x (hpats x hx)),
-    hkv_o, hts_o, list_mapM_ok_id parseOpSpec prettyOpSpec f.operands
-      (fun x hx => parseOpSpec_pretty x (hops x hx)), bind, Except.bind]
+  unfold prettyInstFormLines; dsimp only [List.cons_append, List.nil_append]
+  refine foldStep (acc' := { flushCurForm acc with
+      curForm := some { pattern := f.pattern, operands := [], iform := none } }) ?_ ?_
+  · unfold stepInstBlockLine; rw [hkv_p]; change ((tokSplit _).mapM parsePatTok).bind _ = _
+    rw [hts_p, list_mapM_ok_id parsePatTok prettyPatTok f.pattern
+      (fun x hx => parsePatTok_pretty x (hpats x hx))]; rfl
+  refine foldStep (acc' := { flushCurForm acc with
+      curForm := some { pattern := f.pattern, operands := f.operands, iform := none } }) ?_ ?_
+  · unfold stepInstBlockLine; rw [hkv_o]; change ((tokSplit _).mapM parseOpSpec).bind _ = _
+    rw [hts_o, list_mapM_ok_id parseOpSpec prettyOpSpec f.operands
+      (fun x hx => parseOpSpec_pretty x (hops x hx))]; rfl
   cases hi : f.iform with
-  | none => simp only [foldInstBlockLines]; cases f; simp_all
+  | none => dsimp only [foldInstBlockLines]; cases f; simp_all
   | some s =>
     have hs := hifm s hi
-    simp only [foldInstBlockLines, stepInstBlockLine,
-      kvSplit_key_sp_val "IFORM" "IFORM : " s hs.1.2.2.2.2.1,
-      String.isEmpty_eq_false_iff.mpr hs.1.1, Bool.false_eq_true, ↓reduceIte, bind, Except.bind]
-    cases f; simp_all
+    refine foldStep (acc' := { flushCurForm acc with curForm := some f }) ?_ rfl
+    unfold stepInstBlockLine; rw [kvSplit_key_sp_val "IFORM" "IFORM : " s hs.1.2.2.2.2.1]
+    change (if s.isEmpty then _ else _) = _
+    rw [String.isEmpty_eq_false_iff.mpr hs.1.1]; cases f; simp_all
 
 private theorem foldInstForms_pretty_cons (f : InstForm) (rest : List InstForm)
     (hfs : ∀ x ∈ (f :: rest), InstFormWf x) :
@@ -397,9 +401,11 @@ private theorem foldInstForms_pretty_cons (f : InstForm) (rest : List InstForm)
     intro acc
     rw [List.flatMap_cons, foldInstBlockLines_append,
         foldInstForm_pretty acc f (hfs f List.mem_cons_self)]
-    simp only [Except.bind, ih g (fun x hx => hfs x (List.mem_cons_of_mem f hx)),
-      List.getLast?_cons_cons, List.dropLast_cons_of_ne_nil (by simp : g :: gs ≠ []),
-      List.reverse_cons, List.append_assoc, List.cons_append, List.nil_append, flushCurForm]
+    dsimp only [Except.bind]
+    rw [ih g (fun x hx => hfs x (List.mem_cons_of_mem f hx))]
+    dsimp only [List.cons_append, List.nil_append, flushCurForm]
+    simp only [List.getLast?_cons_cons, List.dropLast_cons_of_ne_nil (by simp : g :: gs ≠ []),
+      List.reverse_cons, List.append_assoc, List.cons_append, List.nil_append]
 
 private theorem foldBind {acc acc' res : InstBlockAcc} {l1 l2 : List String}
     (h1 : foldInstBlockLines acc l1 = .ok acc') (h2 : foldInstBlockLines acc' l2 = .ok res) :
@@ -411,7 +417,7 @@ private theorem foldOptKv_step (k pfx : String) (o : Option String)
     (hstep : ∀ (a : InstBlockAcc) (s : String),
       kvSplit (pfx ++ s) = some (k, s) → s.isEmpty = false →
       stepInstBlockLine a (pfx ++ s) = .ok { a with blk := upd a.blk (some s) } := by
-        intro a s hkv hne; simp [stepInstBlockLine, hkv, hne])
+        intro a s hkv hne; unfold stepInstBlockLine; rw [hkv]; dsimp only; rw [hne]; rfl)
     (h0 : upd acc.blk none = acc.blk := by rfl)
     (hpfx : pfx = k ++ " : " := by decide) (hk : isSafePlainTok k = true := by decide) :
     (∀ s, o = some s → SafeValStr s) →
@@ -420,11 +426,13 @@ private theorem foldOptKv_step (k pfx : String) (o : Option String)
       .ok res := by
   intro ho hnext; refine foldBind ?_ hnext
   cases o with
-  | none => cases acc; simp [foldInstBlockLines, h0]
+  | none => cases acc; dsimp only [foldInstBlockLines]; rw [h0]
   | some s =>
     have hs := ho s rfl
-    simp [foldInstBlockLines, hstep acc s (kvSplit_key_sp_val k pfx s hs.1.2.2.2.2.1 hpfx hk)
-      (String.isEmpty_eq_false_iff.mpr hs.1.1), bind, Except.bind]
+    dsimp only [foldInstBlockLines]
+    rw [hstep acc s (kvSplit_key_sp_val k pfx s hs.1.2.2.2.2.1 hpfx hk)
+      (String.isEmpty_eq_false_iff.mpr hs.1.1)]
+    rfl
 
 private theorem foldIfFalse_step {c : Bool} {l : String} (upd : InstBlock → InstBlock)
     {acc res : InstBlockAcc} {rest : List String}
@@ -434,15 +442,16 @@ private theorem foldIfFalse_step {c : Bool} {l : String} (upd : InstBlock → In
     foldInstBlockLines acc ((if c then [] else [l]) ++ rest) = .ok res := by
   refine foldBind ?_ hnext
   cases hc : c with
-  | true => cases acc; simp [foldInstBlockLines, h0 hc]
-  | false => simp [foldInstBlockLines, h1 hc, bind, Except.bind]
+  | true => simp only [↓reduceIte]; cases acc; dsimp only [foldInstBlockLines]; rw [h0 hc]
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte]; dsimp only [foldInstBlockLines]; rw [h1 hc]; rfl
 
 private theorem foldOne_step {l : String} (upd : InstBlock → InstBlock)
     {acc res : InstBlockAcc} {rest : List String}
     (h1 : stepInstBlockLine acc l = .ok { acc with blk := upd acc.blk })
     (hnext : foldInstBlockLines { acc with blk := upd acc.blk } rest = .ok res) :
     foldInstBlockLines acc ([l] ++ rest) = .ok res :=
-  foldBind (by simp [foldInstBlockLines, h1, bind, Except.bind]) hnext
+  foldBind (by dsimp only [foldInstBlockLines]; rw [h1]; rfl) hnext
 
 private theorem foldInstHeader_pretty (b : InstBlock) (hb : InstBlockWf b) :
     foldInstBlockLines (initBlockAcc b.sectionNt) (prettyInstHeaderLines b) =
@@ -462,30 +471,38 @@ private theorem foldInstHeader_pretty (b : InstBlock) (hb : InstBlockWf b) :
     show (if b.realOpcode then ["REAL_OPCODE : Y"] else []) =
       if !b.realOpcode then [] else ["REAL_OPCODE : Y"] by cases b.realOpcode <;> rfl]
   simp only [List.append_assoc]
-  refine foldBind (l1 := [_, _, _]) (acc' := { initBlockAcc b.sectionNt with
-      blk := { (initBlockAcc b.sectionNt).blk with
-               iclass := b.iclass, category := b.category, extension := b.extension }
-      hasIclass := true }) ?_ ?_
-  · simp only [foldInstBlockLines, stepInstBlockLine, bind, Except.bind,
-      String.isEmpty_eq_false_iff.mpr hic.1.1, Bool.false_eq_true, ↓reduceIte,
-      kvSplit_key_sp_val "ICLASS" "ICLASS : " b.iclass hic.1.2.2.2.2.1,
-      stepOptVal "CATEGORY" "CATEGORY :" "CATEGORY : " b.category hcat
-        (by decide) (by decide) (by decide),
-      stepOptVal "EXTENSION" "EXTENSION :" "EXTENSION : " b.extension hext
-        (by decide) (by decide) (by decide)]
+  dsimp only [List.cons_append, List.nil_append]
+  refine foldStep (acc' := { initBlockAcc b.sectionNt with
+      blk := { (initBlockAcc b.sectionNt).blk with iclass := b.iclass }, hasIclass := true }) ?_ ?_
+  · unfold stepInstBlockLine
+    rw [kvSplit_key_sp_val "ICLASS" "ICLASS : " b.iclass hic.1.2.2.2.2.1]
+    change (if b.iclass.isEmpty then _ else _) = _
+    rw [String.isEmpty_eq_false_iff.mpr hic.1.1]; rfl
+  refine foldOne_step (fun blk => { blk with category := b.category }) ?_ ?_
+  · unfold stepInstBlockLine
+    rw [stepOptVal "CATEGORY" "CATEGORY :" "CATEGORY : " b.category hcat
+      (by decide) (by decide) (by decide)]; rfl
+  refine foldOne_step (fun blk => { blk with extension := b.extension }) ?_ ?_
+  · unfold stepInstBlockLine
+    rw [stepOptVal "EXTENSION" "EXTENSION :" "EXTENSION : " b.extension hext
+      (by decide) (by decide) (by decide)]; rfl
   apply foldOptKv_step "ISA_SET" "ISA_SET : " b.isaSet
     (fun blk v => { blk with isaSet := v }) <;> try exact hisa
   refine foldOne_step (fun blk => { blk with cpl := b.cpl }) ?_ ?_
-  · simp [stepInstBlockLine, parseNat_prettyNat,
-      kvSplit_key_sp_val "CPL" "CPL : " _ (trimAscii_of_no_ws (prettyNat_safe b.cpl).1.1.2)]
+  · unfold stepInstBlockLine
+    rw [kvSplit_key_sp_val "CPL" "CPL : " _ (trimAscii_of_no_ws (prettyNat_safe b.cpl).1.1.2)]
+    change (match parseNat? (prettyNat b.cpl) with | some n => _ | none => _) = _
+    rw [parseNat_prettyNat]
   apply foldIfFalse_step (fun blk => { blk with attributes := b.attributes })
     (by cases b.attributes <;> simp [initBlockAcc]) (fun hc => by
       cases ha : b.attributes with
       | nil => simp [ha] at hc
       | cons a as =>
         have hcl := joinSpaces_canonicalLine (by simp) (fun x hx => hattr x (ha ▸ hx))
-        simp [stepInstBlockLine, kvSplit_key_sp_val "ATTRIBUTES" "ATTRIBUTES : " _ hcl.2.2.2.2.1,
-          tokSplit_join_canonical (a :: as) (fun x hx => (hattr x (ha ▸ hx)).1)])
+        unfold stepInstBlockLine
+        rw [kvSplit_key_sp_val "ATTRIBUTES" "ATTRIBUTES : " _ hcl.2.2.2.2.1]
+        conv => rhs; rw [← tokSplit_join_canonical (a :: as) (fun x hx => (hattr x (ha ▸ hx)).1)]
+        rfl)
   apply foldOptKv_step "EXCEPTIONS" "EXCEPTIONS : " b.exceptions
     (fun blk v => { blk with exceptions := v }) <;> try exact hexc
   apply foldIfFalse_step (fun blk => { blk with flags := b.flags })
@@ -494,20 +511,24 @@ private theorem foldInstHeader_pretty (b : InstBlock) (hb : InstBlockWf b) :
       | nil => simp [hf] at hc
       | cons fc fcs =>
         have hwf : ∀ x ∈ fc :: fcs, FlagClauseWf x := fun x hx => hflg x (hf ▸ hx)
-        simp [stepInstBlockLine, parseFlagsSpec_pretty _ hwf, bind, Except.bind,
-          kvSplit_key_sp_val "FLAGS" "FLAGS : " _ (prettyFlagsSpec_trim _ hwf)])
+        unfold stepInstBlockLine
+        rw [kvSplit_key_sp_val "FLAGS" "FLAGS : " _ (prettyFlagsSpec_trim _ hwf)]
+        change (parseFlagsSpec (prettyFlagsSpec (fc :: fcs))).bind _ = _
+        rw [parseFlagsSpec_pretty _ hwf]; rfl)
   apply foldOptKv_step "UNAME" "UNAME : " b.uname
     (fun blk v => { blk with uname := v }) <;> try exact hunm
   apply foldIfFalse_step (fun blk => { blk with version := b.version })
     (by simp [initBlockAcc]) (fun _ => by
-      simp [stepInstBlockLine, parseNat_prettyNat,
-        kvSplit_key_sp_val "VERSION" "VERSION : " _
-          (trimAscii_of_no_ws (prettyNat_safe b.version).1.1.2)])
+      unfold stepInstBlockLine
+      rw [kvSplit_key_sp_val "VERSION" "VERSION : " _
+        (trimAscii_of_no_ws (prettyNat_safe b.version).1.1.2)]
+      change (match parseNat? (prettyNat b.version) with | some n => _ | none => _) = _
+      rw [parseNat_prettyNat])
   apply foldIfFalse_step (fun blk => { blk with realOpcode := b.realOpcode })
     (by simp [initBlockAcc]) (fun h => by
-      simp at h
-      simp [h, stepInstBlockLine,
-        show kvSplit "REAL_OPCODE : Y" = some ("REAL_OPCODE", "Y") by decide])
+      simp only [Bool.not_eq_false'] at h
+      unfold stepInstBlockLine
+      rw [show kvSplit "REAL_OPCODE : Y" = some ("REAL_OPCODE", "Y") by decide, h]; rfl)
   apply foldOptKv_step "DISASM" "DISASM : " b.disasm
     (fun blk v => { blk with disasm := v }) <;> try exact hdis
   apply foldOptKv_step "DISASM_INTEL" "DISASM_INTEL : " b.disasmIntel
@@ -524,7 +545,8 @@ public theorem parseInstBlockLines_pretty (b : InstBlock) (hb : InstBlockWf b) :
   | nil => exact False.elim (hb.2.2.2.2.2.2.2.2.2.2.2.2.1 hf)
   | cons f fs =>
     rw [foldInstForms_pretty_cons f fs (fun x hx => hb.2.2.2.2.2.2.2.2.2.2.2.2.2 x (hf ▸ hx))]
-    simp only [bind, Except.bind, finishBlockAcc, flushCurForm, List.append_nil,
+    dsimp only [bind, Except.bind, finishBlockAcc, flushCurForm]
+    simp only [List.append_nil,
       List.getLast?_eq_some_getLast (by simp : f :: fs ≠ []),
       List.reverse_cons, List.reverse_reverse,
       List.dropLast_concat_getLast (by simp : f :: fs ≠ []),
@@ -535,11 +557,12 @@ private theorem collectBraceBody_append (body rest : List String)
     (hno : ∀ l ∈ body, l ≠ "}") :
     collectBraceBody (body ++ "}" :: rest) = some (body, rest) := by
   induction body with
-  | nil => simp [collectBraceBody]
+  | nil => rfl
   | cons l ls ih =>
-    simp only [List.cons_append, collectBraceBody,
-      beq_eq_false_iff_ne.mpr (hno l List.mem_cons_self), Bool.false_eq_true, ↓reduceIte,
-      ih (fun x hx => hno x (List.mem_cons_of_mem l hx))]
+    dsimp only [List.cons_append, collectBraceBody]
+    rw [beq_eq_false_iff_ne.mpr (hno l List.mem_cons_self)]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [ih (fun x hx => hno x (List.mem_cons_of_mem l hx))]
 
 private theorem canonicalLine_flagsSpec (cs : List FlagClause)
     (hne : cs ≠ []) (hcs : ∀ c ∈ cs, FlagClauseWf c) :
@@ -647,7 +670,8 @@ private theorem prettyInstItemLines_canonical (it : InstItem) (hit : InstItemWf 
     ∀ l ∈ prettyInstItemLines it, CanonicalLine l := by
   cases it with
   | udelete u =>
-    intro l hl; simp only [prettyInstItemLines, List.mem_singleton] at hl; subst hl
+    intro l hl; dsimp only [prettyInstItemLines] at hl
+    simp only [List.mem_singleton] at hl; subst hl
     exact CanonicalLine.append_mid (a := "UDELETE") (mid := " : ") .of_decide hit.1.1
   | block b =>
     intro l hl; unfold prettyInstItemLines at hl
@@ -664,7 +688,7 @@ public theorem parseInstLines_pretty (items : List InstItem)
   have neLb : ∀ s : String, ':' ∈ s.toList → (s == "{") = false :=
     fun s hm => beq_false_of_ne (fun h0 => absurd (h0 ▸ hm) (by decide))
   induction items with
-  | nil => intro _; simp [parseInstLines]
+  | nil => intro _; rw [parseInstLines.eq_def]; rfl
   | cons it rest ih =>
     intro curSec
     have hit0 := hit it List.mem_cons_self
@@ -672,27 +696,32 @@ public theorem parseInstLines_pretty (items : List InstItem)
     cases it with
     | udelete u =>
       obtain ⟨hu, hnosuf⟩ := hit0
-      simp only [List.flatMap_cons, prettyInstItemLines, List.singleton_append]
-      rw [parseInstLines]
+      rw [List.flatMap_cons]; dsimp only [prettyInstItemLines, List.singleton_append]
+      rw [parseInstLines.eq_def]; dsimp only
       have hsuf : stripSuffixStr "()::" ("UDELETE : " ++ u) = none := by
         unfold stripSuffixStr; rw [Bool.eq_false_iff.mpr hnosuf]; rfl
-      simp only [neLb ("UDELETE : " ++ u) (by simp [String.toList_append]),
-        Bool.false_eq_true, ↓reduceIte, hsuf,
-        kvSplit_key_sp_val "UDELETE" "UDELETE : " u hu.1.2.2.2.2.1,
-        String.isEmpty_eq_false_iff.mpr hu.1.1, hrest curSec, bind, Except.bind]
+      rw [neLb ("UDELETE : " ++ u) (by simp [String.toList_append])]
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      rw [hsuf]; dsimp only
+      rw [kvSplit_key_sp_val "UDELETE" "UDELETE : " u hu.1.2.2.2.2.1]; dsimp only
+      rw [beq_self_eq_true]; simp only [↓reduceIte]
+      rw [String.isEmpty_eq_false_iff.mpr hu.1.1]; simp only [Bool.false_eq_true, ↓reduceIte]
+      rw [hrest curSec]; rfl
     | block b =>
-      simp only [List.flatMap_cons, prettyInstItemLines, List.cons_append]
-      rw [parseInstLines]
-      simp only [neLb (b.sectionNt ++ "()::") (by simp [String.toList_append]),
-        Bool.false_eq_true, ↓reduceIte,
-        stripSuffixStr_eq, String.isEmpty_eq_false_iff.mpr hit0.1.1.1.1]
-      rw [parseInstLines]
-      simp only [beq_self_eq_true, ↓reduceIte]
+      rw [List.flatMap_cons]; dsimp only [prettyInstItemLines, List.cons_append]
+      rw [parseInstLines.eq_def]; dsimp only
+      rw [neLb (b.sectionNt ++ "()::") (by simp [String.toList_append])]
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      rw [stripSuffixStr_eq]; dsimp only
+      rw [String.isEmpty_eq_false_iff.mpr hit0.1.1.1.1]; simp only [Bool.false_eq_true, ↓reduceIte]
+      rw [parseInstLines.eq_def]; dsimp only
+      rw [beq_self_eq_true]; simp only [↓reduceIte]
       have hcb := collectBraceBody_append (prettyInstBlockBody b)
         (rest.flatMap prettyInstItemLines)
         (fun l hl => (isBlockKvLine_props (prettyInstBlockBody_kv b hit0 l hl)).2)
-      rw [List.append_assoc, List.singleton_append, hcb]
-      simp only [parseInstBlockLines_pretty b hit0, hrest b.sectionNt, bind, Except.bind]
+      rw [List.append_assoc, List.singleton_append, hcb]; dsimp only
+      rw [parseInstBlockLines_pretty b hit0]; dsimp only [bind, Except.bind]
+      rw [hrest b.sectionNt]
 
 /-- Lossless round-trip theorem for instruction files (`<= std3`). -/
 public theorem parseInstItems_pretty (items : List InstItem)

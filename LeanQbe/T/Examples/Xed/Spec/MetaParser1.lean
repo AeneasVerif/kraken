@@ -35,9 +35,7 @@ open LeanQbe.T.Examples.Xed.Spec.Lex
 
 /-- Convert a decimal digit `< 10` to its ASCII character. -/
 @[expose] public def digitChar (d : Nat) : Char :=
-  match d with
-  | 0 => '0' | 1 => '1' | 2 => '2' | 3 => '3' | 4 => '4'
-  | 5 => '5' | 6 => '6' | 7 => '7' | 8 => '8' | _ => '9'
+  if d < 10 then Char.ofNat ('0'.toNat + d) else '9'
 
 /-- Parse an ASCII decimal digit character. -/
 @[expose] public def parseDigit? (c : Char) : Option Nat :=
@@ -97,17 +95,23 @@ export LeanQbe.T.Examples.Xed.Spec.Lex
   (isSafeTok isSafePlainTok SafeTok SafePlainTok
    safeTok_of_isSafeTok safePlainTok_of_isSafePlainTok)
 
-public theorem parseDigit_digitChar {d : Nat} (hd : d < 10) :
-    parseDigit? (digitChar d) = some d := by
-  match d with
-  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => rfl
-  | _ + 10 => omega
+private theorem digitChar_toNat {d : Nat} (hd : d < 10) : (digitChar d).toNat = 48 + d := by
+  have hval : (48 + d).isValidChar := Or.inl (by omega)
+  simp only [digitChar, hd, ↓reduceIte]; change (Char.ofNat (48 + d)).toNat = 48 + d
+  simp only [Char.ofNat, hval, ↓reduceDIte, Char.toNat, Char.ofNatAux, UInt32.toNat]; rfl
 
 private theorem digitChar_is_digit (d : Nat) :
     ('0' ≤ digitChar d && digitChar d ≤ '9') = true := by
-  match d with
-  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => decide
-  | _ + 10 => change ('0' ≤ '9' && '9' ≤ '9') = true; decide
+  by_cases hd : d < 10
+  · have hto := digitChar_toNat hd
+    simp only [Bool.and_eq_true, decide_eq_true_eq, Char.le_def]
+    change 48 ≤ (digitChar d).toNat ∧ (digitChar d).toNat ≤ 57; omega
+  · unfold digitChar; simp [hd]
+
+public theorem parseDigit_digitChar {d : Nat} (hd : d < 10) :
+    parseDigit? (digitChar d) = some d := by
+  unfold parseDigit?; rw [digitChar_is_digit d]; simp only [↓reduceIte]
+  have hto := digitChar_toNat hd; congr 1; change (digitChar d).toNat - 48 = d; omega
 
 private theorem parseDecAux_append (acc : Nat) (xs ys : List Char) :
     parseDecAux acc (xs ++ ys) =
@@ -117,7 +121,7 @@ private theorem parseDecAux_append (acc : Nat) (xs ys : List Char) :
   induction xs generalizing acc with
   | nil => rfl
   | cons c xs ih =>
-    simp only [List.cons_append, parseDecAux]
+    dsimp only [List.cons_append, parseDecAux]
     cases parseDigit? c with
     | none => rfl
     | some d => exact ih (acc * 10 + d)
@@ -133,17 +137,14 @@ private theorem parseDecAux_natToDecCharsPos (n : Nat) (hn : n ≠ 0) (acc : Nat
     by_cases hq : n / 10 = 0
     · have hpos : natToDecCharsPos (n / 10) = [] := by
         rw [natToDecCharsPos.eq_def]; simp [hq]
-      rw [hpos]
-      simp only [List.nil_append, List.length_singleton, Nat.pow_one, parseDecAux,
-        parseDigit_digitChar (Nat.mod_lt n (by omega))]
-      congr 1; omega
+      rw [hpos]; dsimp only [List.nil_append, parseDecAux]
+      rw [parseDigit_digitChar (Nat.mod_lt n (by omega))]; dsimp only [parseDecAux]
+      simp only [List.length_singleton, Nat.pow_one]; congr 1; omega
     · have hdiv : n / 10 < n := Nat.div_lt_self (Nat.pos_of_ne_zero hn) (by decide)
-      have ih1 := ih (n / 10) hdiv hq acc
-      rw [ih1]
-      simp only [parseDecAux, parseDigit_digitChar (Nat.mod_lt n (by omega)),
-        List.length_append, List.length_singleton, Nat.pow_succ]
-      congr 1
-      have hdm : n / 10 * 10 + n % 10 = n := by omega
+      rw [ih (n / 10) hdiv hq acc]; dsimp only [parseDecAux]
+      rw [parseDigit_digitChar (Nat.mod_lt n (by omega))]; dsimp only [parseDecAux]
+      simp only [List.length_append, List.length_singleton, Nat.pow_succ]
+      congr 1; have hdm : n / 10 * 10 + n % 10 = n := by omega
       rw [Nat.add_mul, Nat.mul_assoc, Nat.add_assoc, hdm]
 
 public theorem parseNat_prettyNat (n : Nat) : parseNat? (prettyNat n) = some n := by
@@ -195,32 +196,36 @@ public theorem prettyNat_no_minus (n : Nat) : '-' ∉ (prettyNat n).toList :=
   prettyNat_not_mem n '-'
 
 public theorem prettyNat_safe (n : Nat) : SafePlainTok (prettyNat n) := by
-  have hne : prettyNat n ≠ "" := fun h => by simpa [h, parseNat?] using parseNat_prettyNat n
+  have hne : prettyNat n ≠ "" := fun h => by
+    have hp := parseNat_prettyNat n; rw [h] at hp; cases hp
   refine ⟨⟨⟨hne, fun c hc => ?_⟩, prettyNat_not_mem n '#', prettyNat_not_mem n '\\'⟩,
     prettyNat_not_mem n '/', prettyNat_not_mem n ':'⟩
-  obtain ⟨d, rfl⟩ := prettyNat_chars n c hc
-  match d with
-  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => decide
-  | _ + 10 => change isAsciiWs '9' = false; decide
+  have hne' : ∀ k : Char, ('0' ≤ k && k ≤ '9') = false → c ≠ k :=
+    fun k hk e => prettyNat_not_mem n k hk (e ▸ hc)
+  simp only [isAsciiWs, Bool.or_eq_false_iff, beq_eq_false_iff_ne]
+  exact ⟨⟨⟨⟨⟨hne' ' ' (by decide), hne' '\t' (by decide)⟩, hne' '\r' (by decide)⟩,
+    hne' '\n' (by decide)⟩, hne' '\x0b' (by decide)⟩, hne' '\x0c' (by decide)⟩
 
 public theorem parseInt_prettyInt (i : Int) : parseInt? (prettyInt i) = some i := by
   unfold parseInt? prettyInt
   by_cases hlt : i < 0 <;> simp only [hlt, ↓reduceIte]
-  · have hp := parseNat_prettyNat i.natAbs
-    rw [String.toList_append]
+  · have hp := parseNat_prettyNat i.natAbs; rw [String.toList_append]
     cases hcs : (prettyNat i.natAbs).toList with
-    | nil => simp [parseNat?, hcs] at hp
+    | nil => unfold parseNat? at hp; rw [hcs] at hp; cases hp
     | cons c cs =>
-      simp [parseNat?, hcs] at hp
-      simpa [hp] using (by omega : -(i.natAbs : Int) = i)
+      unfold parseNat? at hp; rw [hcs] at hp; dsimp only at hp
+      rw [show ("-" : String).toList = ['-'] by decide, List.singleton_append]; dsimp only
+      rw [beq_self_eq_true]; simp only [↓reduceIte]
+      rw [hp]; exact congrArg some (by omega : -(i.natAbs : Int) = i)
   · have hp := parseNat_prettyNat i.toNat
     cases hcs : (prettyNat i.toNat).toList with
-    | nil => simp [parseNat?, hcs] at hp
+    | nil => unfold parseNat? at hp; rw [hcs] at hp; cases hp
     | cons c cs =>
       have hne : (c == '-') = false := beq_false_of_ne
         (fun hc => prettyNat_no_minus i.toNat (hcs ▸ hc ▸ List.mem_cons_self))
-      simp [parseNat?, hcs] at hp
-      simpa [hne, hp] using (by omega : (i.toNat : Int) = i)
+      unfold parseNat? at hp; rw [hcs] at hp; dsimp only at hp ⊢
+      rw [hne]; simp only [Bool.false_eq_true, ↓reduceIte]
+      rw [hp]; exact congrArg some (by omega : (i.toNat : Int) = i)
 
 public theorem prettyInt_safe (i : Int) : SafePlainTok (prettyInt i) := by
   unfold prettyInt
@@ -248,7 +253,9 @@ public theorem parseLineList_pretty {α : Type} (wf : α → Prop)
   | cons x xs ih =>
     have hx := hxs x List.mem_cons_self
     have hrest : ∀ y ∈ xs, wf y := fun y hy => hxs y (List.mem_cons_of_mem x hy)
-    simp only [List.map_cons, parseLineList, hLine x hx, ih hrest, bind, Except.bind]
+    dsimp only [List.map, parseLineList]
+    rw [hLine x hx]
+    simp only [bind, Except.bind, ih hrest]
 
 private theorem tokSplit_join_safe {toks : List String} (h : ∀ t ∈ toks, SafeTok t) :
     tokSplit (joinWith " " toks) = toks :=
@@ -318,37 +325,31 @@ public theorem parseState_pretty (ms : List StateMacro) (hms : ∀ m ∈ ms, Sta
 -- 3. `all-fields.txt` Parser & Pretty-Printer
 -- ============================================================================
 
-@[expose] public def parseFieldVis : String → Except String FieldVis
-  | "SUPPRESSED" => .ok .suppressed
-  | "EXPLICIT" => .ok .explicit
-  | s => .error s!"invalid field visibility: {s}"
+@[expose] public def parseFieldVis (s : String) : Except String FieldVis :=
+  if s == "SUPPRESSED" then .ok .suppressed else if s == "EXPLICIT" then .ok .explicit
+  else .error s!"invalid field visibility: {s}"
 
 @[expose] public def prettyFieldVis : FieldVis → String
-  | .suppressed => "SUPPRESSED"
-  | .explicit => "EXPLICIT"
+  | .suppressed => "SUPPRESSED" | .explicit => "EXPLICIT"
 
-@[expose] public def parseFieldPrint : String → Except String FieldPrint
-  | "NOPRINT" => .ok .noprint
-  | "PRINT" => .ok .print
-  | s => .error s!"invalid field print: {s}"
+@[expose] public def parseFieldPrint (s : String) : Except String FieldPrint :=
+  if s == "NOPRINT" then .ok .noprint else if s == "PRINT" then .ok .print
+  else .error s!"invalid field print: {s}"
 
 @[expose] public def prettyFieldPrint : FieldPrint → String
-  | .noprint => "NOPRINT"
-  | .print => "PRINT"
+  | .noprint => "NOPRINT" | .print => "PRINT"
 
-@[expose] public def parseFieldScope : String → Except String FieldScope
-  | "INTERNAL" => .ok .internal
-  | "PUBLIC" => .ok .public_
-  | s => .error s!"invalid field scope: {s}"
+@[expose] public def parseFieldScope (s : String) : Except String FieldScope :=
+  if s == "INTERNAL" then .ok .internal else if s == "PUBLIC" then .ok .public_
+  else .error s!"invalid field scope: {s}"
 
 @[expose] public def prettyFieldScope : FieldScope → String
-  | .internal => "INTERNAL"
-  | .public_ => "PUBLIC"
+  | .internal => "INTERNAL" | .public_ => "PUBLIC"
 
-@[expose] public def parseFieldIo : String → Except String FieldIo
-  | "DO" => .ok .do_ | "DI" => .ok .di | "DS" => .ok .ds
-  | "EO" => .ok .eo | "EI" => .ok .ei
-  | s => .error s!"invalid field IO: {s}"
+@[expose] public def parseFieldIo (s : String) : Except String FieldIo :=
+  match ([("DO", .do_), ("DI", .di), ("DS", .ds), ("EO", .eo), ("EI", .ei)] :
+      List (String × FieldIo)).lookup s with
+  | some io => .ok io | none => .error s!"invalid field IO: {s}"
 
 @[expose] public def prettyFieldIo : FieldIo → String
   | .do_ => "DO" | .di => "DI" | .ds => "DS"
@@ -356,15 +357,17 @@ public theorem parseState_pretty (ms : List StateMacro) (hms : ∀ m ∈ ms, Sta
 
 @[expose] public def parseFieldLine (l : String) : Except String FieldDecl := do
   match tokSplit l with
-  | [nm, "SCALAR", ctype, bitsS, visS, prS, scS, dIoS, eIoS] =>
-    let some bits := parseNat? bitsS | .error s!"invalid field bits: {bitsS}"
-    let vis ← parseFieldVis visS
-    let pm ← parseFieldPrint prS
-    let sc ← parseFieldScope scS
-    let dIo ← parseFieldIo dIoS
-    let eIo ← parseFieldIo eIoS
-    .ok { name := nm, ctype := ctype, bits := bits, vis := vis,
-          printMode := pm, scope := sc, decIo := dIo, encIo := eIo }
+  | [nm, kindS, ctype, bitsS, visS, prS, scS, dIoS, eIoS] =>
+    if kindS != "SCALAR" then .error s!"invalid field line: {l}"
+    else
+      let some bits := parseNat? bitsS | .error s!"invalid field bits: {bitsS}"
+      let vis ← parseFieldVis visS
+      let pm ← parseFieldPrint prS
+      let sc ← parseFieldScope scS
+      let dIo ← parseFieldIo dIoS
+      let eIo ← parseFieldIo eIoS
+      .ok { name := nm, ctype := ctype, bits := bits, vis := vis,
+            printMode := pm, scope := sc, decIo := dIo, encIo := eIo }
   | _ => .error s!"invalid field line: {l}"
 
 @[expose] public def prettyFieldLine (f : FieldDecl) : String :=
@@ -412,10 +415,10 @@ private theorem parseFieldIo_pretty (io : FieldIo) :
 
 public theorem parseFieldLine_pretty (f : FieldDecl) (hf : FieldDeclWf f) :
     parseFieldLine (prettyFieldLine f) = .ok f := by
-  unfold parseFieldLine prettyFieldLine
-  rw [tokSplit_join_safe (fieldToks_safe hf)]
-  simp [parseNat_prettyNat, parseFieldVis_pretty, parseFieldPrint_pretty,
-    parseFieldScope_pretty, parseFieldIo_pretty, bind, Except.bind]
+  unfold parseFieldLine prettyFieldLine; rw [tokSplit_join_safe (fieldToks_safe hf)]; dsimp only
+  rw [show ("SCALAR" != "SCALAR") = false by decide]; simp only [Bool.false_eq_true, ↓reduceIte]
+  rw [parseNat_prettyNat, parseFieldVis_pretty, parseFieldPrint_pretty,
+    parseFieldScope_pretty, parseFieldIo_pretty, parseFieldIo_pretty]; rfl
 
 public theorem parseFields_pretty (fs : List FieldDecl) (hfs : ∀ f ∈ fs, FieldDeclWf f) :
     parseFields (prettyFields fs) = .ok fs :=
@@ -451,42 +454,41 @@ public theorem parseFields_pretty (fs : List FieldDecl) (hfs : ∀ f ∈ fs, Fie
 
 @[expose] public def parseRegLine (l : String) : Except String RegDecl := do
   match tokSplit l with
-  | [nm, cls, wS] =>
-    let w ← parseRegWidth wS
-    .ok ⟨nm, cls, w, none, none, none, none, none⟩
-  | [nm, cls, wS, encS] =>
-    let w ← parseRegWidth wS
-    let (e1, e2) ← parseEnclosing encS
-    .ok ⟨nm, cls, w, some e1, e2, none, none, none⟩
-  | [nm, cls, wS, encS, idS] =>
-    let w ← parseRegWidth wS
-    let (e1, e2) ← parseEnclosing encS
-    let some rid := parseNat? idS | .error s!"invalid reg id: {idS}"
-    .ok ⟨nm, cls, w, some e1, e2, some rid, none, none⟩
-  | [nm, cls, wS, encS, idS, kindS] =>
-    let w ← parseRegWidth wS
-    let (e1, e2) ← parseEnclosing encS
-    let some rid := parseNat? idS | .error s!"invalid reg id: {idS}"
-    .ok ⟨nm, cls, w, some e1, e2, some rid, some kindS, none⟩
-  | [nm, cls, wS, encS, idS, kindS, prS] =>
-    let w ← parseRegWidth wS
-    let (e1, e2) ← parseEnclosing encS
-    let some rid := parseNat? idS | .error s!"invalid reg id: {idS}"
-    .ok ⟨nm, cls, w, some e1, e2, some rid, some kindS, some prS⟩
+  | nm :: cls :: wS :: rest =>
+    if rest.length > 4 then .error s!"invalid register line: {l}"
+    else
+      let w ← parseRegWidth wS
+      match rest with
+      | [] => .ok ⟨nm, cls, w, none, none, none, none, none⟩
+      | encS :: rest1 =>
+        let (e1, e2) ← parseEnclosing encS
+        match rest1 with
+        | [] => .ok ⟨nm, cls, w, some e1, e2, none, none, none⟩
+        | idS :: rest2 =>
+          let some rid := parseNat? idS | .error s!"invalid reg id: {idS}"
+          match rest2 with
+          | [] => .ok ⟨nm, cls, w, some e1, e2, some rid, none, none⟩
+          | [kindS] => .ok ⟨nm, cls, w, some e1, e2, some rid, some kindS, none⟩
+          | [kindS, prS] => .ok ⟨nm, cls, w, some e1, e2, some rid, some kindS, some prS⟩
+          | _ => .error s!"invalid register line: {l}"
   | _ => .error s!"invalid register line: {l}"
 
 @[expose] public def prettyRegToks (r : RegDecl) : List String :=
   let base := [r.name, r.regClass, prettyRegWidth r.width]
-  match r.enclosing, r.regId, r.idKind, r.printName with
-  | some e1, some rid, some k, some p =>
-    base ++ [prettyEnclosing e1 r.enclSecondary, prettyNat rid, k, p]
-  | some e1, some rid, some k, none =>
-    base ++ [prettyEnclosing e1 r.enclSecondary, prettyNat rid, k]
-  | some e1, some rid, none, none =>
-    base ++ [prettyEnclosing e1 r.enclSecondary, prettyNat rid]
-  | some e1, none, none, none =>
-    base ++ [prettyEnclosing e1 r.enclSecondary]
-  | _, _, _, _ => base
+  match r.enclosing with
+  | none => base
+  | some e1 =>
+    let enc := prettyEnclosing e1 r.enclSecondary
+    match r.regId with
+    | none => cond (r.idKind.isNone && r.printName.isNone) (base ++ [enc]) base
+    | some rid =>
+      let rS := prettyNat rid
+      match r.idKind with
+      | none => cond r.printName.isNone (base ++ [enc, rS]) base
+      | some k =>
+        match r.printName with
+        | none => base ++ [enc, rS, k]
+        | some p => base ++ [enc, rS, k, p]
 
 @[expose] public def prettyRegLine (r : RegDecl) : String :=
   joinWith " " (prettyRegToks r)
@@ -521,7 +523,9 @@ private theorem parseRegWidth_pretty (w : RegWidth) :
       beq_false_of_ne (fun h => (prettyNat_not_mem n 'N') (by rw [h]; decide))
     have h32 : (prettyNat n == "32/64") = false :=
       beq_false_of_ne (fun h => (prettyNat_not_mem n '/') (by rw [h]; decide))
-    simp [parseRegWidth, prettyRegWidth, hna, h32, parseNat_prettyNat]
+    unfold parseRegWidth prettyRegWidth
+    rw [hna, h32]; simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [parseNat_prettyNat]
 
 private theorem parseEnclosing_pretty (e1 : String) (e2 : Option String)
     (h1 : SafePlainTok e1) (h2 : ∀ s, e2 = some s → SafePlainTok s) :
@@ -530,11 +534,11 @@ private theorem parseEnclosing_pretty (e1 : String) (e2 : Option String)
   | none =>
     have h := splitOnChar_joinWith '/' [e1] (by simp) (by simpa using h1.2.1)
     unfold joinWith at h
-    simp [parseEnclosing, prettyEnclosing, h]
+    unfold parseEnclosing prettyEnclosing; dsimp only; rw [h]
   | some s2 =>
     have h := splitOnChar_joinWith '/' [e1, s2] (by simp) (by simp [h1.2.1, (h2 s2 rfl).2.1])
     change splitOnChar '/' (e1 ++ "/" ++ s2) = [e1, s2] at h
-    simp [parseEnclosing, prettyEnclosing, h]
+    unfold parseEnclosing prettyEnclosing; dsimp only; rw [h]
 
 private theorem prettyEnclosing_safe (e1 : String) (e2 : Option String)
     (h1 : SafePlainTok e1) (h2 : ∀ s, e2 = some s → SafePlainTok s) :
@@ -552,16 +556,19 @@ private theorem prettyRegToks_safe (r : RegDecl) (hr : RegDeclWf r) :
     | fixed n => exact (prettyNat_safe n).1
     | pair32_64 | na => exact safeTok_of_isSafeTok (by decide)
   unfold prettyRegToks
-  split <;> refine ⟨by simp, ?_⟩ <;>
-    simp only [List.forall_mem_append, List.mem_cons, List.not_mem_nil, or_false,
-      forall_eq_or_imp, forall_eq]
-  · exact ⟨⟨hn, hc, hw⟩, prettyEnclosing_safe _ _ (he1 _ ‹_›) he2,
-      (prettyNat_safe _).1, hk _ ‹_›, hp _ ‹_›⟩
-  · exact ⟨⟨hn, hc, hw⟩, prettyEnclosing_safe _ _ (he1 _ ‹_›) he2,
-      (prettyNat_safe _).1, hk _ ‹_›⟩
-  · exact ⟨⟨hn, hc, hw⟩, prettyEnclosing_safe _ _ (he1 _ ‹_›) he2, (prettyNat_safe _).1⟩
-  · exact ⟨⟨hn, hc, hw⟩, prettyEnclosing_safe _ _ (he1 _ ‹_›) he2⟩
-  · exact ⟨hn, hc, hw⟩
+  cases he : r.enclosing with
+  | none => simp [hn, hc, hw]
+  | some e1 =>
+    have henc := prettyEnclosing_safe e1 r.enclSecondary (he1 e1 he) he2
+    cases hrid : r.regId with
+    | none => cases r.idKind <;> cases r.printName <;> simp [hn, hc, hw, henc]
+    | some rid =>
+      cases hk' : r.idKind with
+      | none => cases r.printName <;> simp [hn, hc, hw, henc, (prettyNat_safe rid).1]
+      | some k =>
+        cases hp' : r.printName with
+        | none => simp [hn, hc, hw, henc, (prettyNat_safe rid).1, hk k hk']
+        | some p => simp [hn, hc, hw, henc, (prettyNat_safe rid).1, hk k hk', hp p hp']
 
 public theorem parseRegLine_pretty (r : RegDecl) (hr : RegDeclWf r) :
     parseRegLine (prettyRegLine r) = .ok r := by
@@ -570,12 +577,19 @@ public theorem parseRegLine_pretty (r : RegDecl) (hr : RegDeclWf r) :
   unfold parseRegLine prettyRegLine
   rw [tokSplit_join_safe hts]
   rcases r with ⟨nm, cls, w, _ | e1, encl2, _ | n, _ | k, _ | p⟩
-  · cases encl2 <;> simp_all [prettyRegToks, parseRegWidth_pretty, bind, Except.bind]
+  · cases encl2 with
+    | none =>
+      dsimp only [prettyRegToks]
+      rw [parseRegWidth_pretty]; rfl
+    | some _ => simp at hse
   all_goals
     try (simp at hse hre hkr hpk; done)
   all_goals
-    simp [prettyRegToks, parseRegWidth_pretty, parseNat_prettyNat,
-      parseEnclosing_pretty _ _ (he1 _ rfl) he2, bind, Except.bind]
+    dsimp only [prettyRegToks, Option.isNone, Bool.and, cond,
+      List.cons_append, List.nil_append]
+    rw [parseRegWidth_pretty, parseEnclosing_pretty _ _ (he1 _ rfl) he2]
+    try rw [parseNat_prettyNat]
+    rfl
 
 public theorem parseRegisters_pretty (rs : List RegDecl) (hrs : ∀ r ∈ rs, RegDeclWf r) :
     parseRegisters (prettyRegisters rs) = .ok rs :=
@@ -665,8 +679,12 @@ public theorem parseWidthLine_pretty (w : WidthDecl) (hw : WidthDeclWf w) :
     parseWidthLine (prettyWidthLine w) = .ok w := by
   unfold parseWidthLine prettyWidthLine
   rw [tokSplit_join_safe (widthToks_safe hw).2]
-  rcases w with ⟨nm, xt, w16, _ | ⟨w32, w64⟩⟩ <;>
-    simp [prettyWidthToks, parseWidthAtom_pretty, bind, Except.bind]
+  rcases w with ⟨nm, xt, w16, _ | ⟨w32, w64⟩⟩
+  · dsimp only [prettyWidthToks]; rw [parseWidthAtom_pretty]; rfl
+  · dsimp only [prettyWidthToks]
+    rw [parseWidthAtom_pretty]; dsimp only [bind, Except.bind]
+    rw [parseWidthAtom_pretty]; dsimp only [bind, Except.bind]
+    rw [parseWidthAtom_pretty]
 
 public theorem parseWidths_pretty (ws : List WidthDecl) (hws : ∀ w ∈ ws, WidthDeclWf w) :
     parseWidths (prettyWidths ws) = .ok ws :=
@@ -675,16 +693,13 @@ public theorem parseWidths_pretty (ws : List WidthDecl) (hws : ∀ w ∈ ws, Wid
 
 -- `all-extra-widths.txt`
 
-@[expose] public def parseExtraWidthKind : String → Except String ExtraWidthKind
-  | "nt" => .ok .nt
-  | "reg" => .ok .reg
-  | "imm_const" => .ok .immConst
-  | s => .error s!"invalid extra width kind: {s}"
+@[expose] public def parseExtraWidthKind (s : String) : Except String ExtraWidthKind :=
+  match ([("nt", .nt), ("reg", .reg), ("imm_const", .immConst)] :
+      List (String × ExtraWidthKind)).lookup s with
+  | some k => .ok k | none => .error s!"invalid extra width kind: {s}"
 
 @[expose] public def prettyExtraWidthKind : ExtraWidthKind → String
-  | .nt => "nt"
-  | .reg => "reg"
-  | .immConst => "imm_const"
+  | .nt => "nt" | .reg => "reg" | .immConst => "imm_const"
 
 @[expose] public def parseExtraWidthLine (l : String) : Except String ExtraWidthDecl := do
   match tokSplit l with
@@ -757,7 +772,7 @@ public theorem parseElemTypeLine_pretty (e : ElemType) (he : ElemTypeWf e) :
     parseElemTypeLine (prettyElemTypeLine e) = .ok e := by
   unfold parseElemTypeLine prettyElemTypeLine
   rw [tokSplit_join_safe (safeToks3 he.1 he.2 (prettyNat_safe e.bits).1)]
-  simp [parseNat_prettyNat]
+  dsimp only; rw [parseNat_prettyNat]
 
 public theorem parseElemTypes_pretty (es : List ElemType) (hes : ∀ e ∈ es, ElemTypeWf e) :
     parseElemTypes (prettyElemTypes es) = .ok es :=
@@ -793,7 +808,7 @@ public theorem parsePtrNameLine_pretty (p : PtrName) (hp : PtrNameWf p) :
     parsePtrNameLine (prettyPtrNameLine p) = .ok p := by
   unfold parsePtrNameLine prettyPtrNameLine
   rw [tokSplit_join_safe (safeToks3 (prettyNat_safe p.bytes).1 hp.1 hp.2)]
-  simp [parseNat_prettyNat]
+  dsimp only; rw [parseNat_prettyNat]
 
 public theorem parsePtrNames_pretty (ps : List PtrName) (hps : ∀ p ∈ ps, PtrNameWf p) :
     parsePtrNames (prettyPtrNames ps) = .ok ps :=

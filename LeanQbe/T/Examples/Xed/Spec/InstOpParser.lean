@@ -35,15 +35,8 @@ open LeanQbe.T.Examples.Xed.Spec.PatTokParser
 
 /-- Parse an `OPERANDS:` read/write access mode (`r`, `w`, `rw`, `cr`, `cw`, `crw`, `rcw`). -/
 @[expose] public def parseOpRw? (s : String) : Option OpRw :=
-  match s with
-  | "r" => some .r
-  | "w" => some .w
-  | "rw" => some .rw
-  | "cr" => some .cr
-  | "cw" => some .cw
-  | "crw" => some .crw
-  | "rcw" => some .rcw
-  | _ => none
+  ([("r", .r), ("w", .w), ("rw", .rw), ("cr", .cr),
+    ("cw", .cw), ("crw", .crw), ("rcw", .rcw)] : List (String × OpRw)).lookup s
 
 /-- Pretty-print an `OpRw`. -/
 @[expose] public def prettyOpRw : OpRw → String
@@ -57,12 +50,8 @@ open LeanQbe.T.Examples.Xed.Spec.PatTokParser
 
 /-- Parse an explicit `OPERANDS:` visibility modifier (`EXPL`, `IMPL`, `SUPP`, `ECOND`). -/
 @[expose] public def parseOpVis? (s : String) : Option OpVis :=
-  match s with
-  | "EXPL" => some .expl
-  | "IMPL" => some .impl
-  | "SUPP" => some .supp
-  | "ECOND" => some .econd
-  | _ => none
+  ([("EXPL", .expl), ("IMPL", .impl), ("SUPP", .supp), ("ECOND", .econd)] :
+    List (String × OpVis)).lookup s
 
 /-- Pretty-print an `OpVis` (returns `none` for `.default`). -/
 @[expose] public def prettyOpVis? : OpVis → Option String
@@ -186,15 +175,9 @@ open LeanQbe.T.Examples.Xed.Spec.PatTokParser
 
 /-- Parse a flag effect tag (accepts upstream lowercase and uppercase spellings). -/
 @[expose] public def parseFlagActionKind? (s : String) : Option FlagActionKind :=
-  match s with
-  | "mod" | "MOD" => some .mod
-  | "0" => some .zero
-  | "1" => some .one
-  | "u" | "U" => some .undef
-  | "tst" | "TST" => some .tst
-  | "pop" | "POP" => some .pop
-  | "ah" | "AH" => some .ah
-  | _ => none
+  ([("mod", .mod), ("MOD", .mod), ("0", .zero), ("1", .one), ("u", .undef), ("U", .undef),
+    ("tst", .tst), ("TST", .tst), ("pop", .pop), ("POP", .pop), ("ah", .ah), ("AH", .ah)] :
+    List (String × FlagActionKind)).lookup s
 
 /-- Pretty-print a `FlagActionKind` in canonical lowercase. -/
 @[expose] public def prettyFlagActionKind : FlagActionKind → String
@@ -307,7 +290,10 @@ public theorem parseOpRw_pretty (rwMode : OpRw) : parseOpRw? (prettyOpRw rwMode)
 
 public theorem parseOpVis_pretty (v : OpVis) (s : String) (h : prettyOpVis? v = some s) :
     parseOpVis? s = some v := by
-  cases v <;> simp [prettyOpVis?] at h <;> subst h <;> rfl
+  cases v with
+  | default => cases h
+  | expl | impl | supp | econd =>
+    dsimp only [prettyOpVis?] at h; injection h with hs; subst hs; rfl
 
 public theorem parseMultiReg_pretty (m : MultiRegKind) :
     parseMultiReg? (prettyMultiReg m) = some m := by
@@ -342,7 +328,7 @@ public theorem parseOpLhs_pretty (lhs : String) (rhs : OpRhs)
     simp [hl_ne]
   | nt nm =>
     rw [show prettyOpLhs lhs (.nt nm) = lhs ++ "=" ++ (nm ++ "()") by
-      simp [prettyOpLhs, String.append_assoc]]
+      unfold prettyOpLhs; simp only [String.append_assoc]]
     unfold parseOpLhs
     rw [splitFirstStr_of_head_not_mem (c := '=') (by decide) hl.2.1]; dsimp only
     simp [hl_ne, isEmpty_append_false hr.1.1.1.1, stripSuffixStr_eq,
@@ -383,14 +369,12 @@ private theorem prettyOpLhs_safePlain (lhs : String) (rhs : OpRhs)
 
 private theorem parseOpVis_none_of_mem_T {s : String} (h : 'T' ∈ s.toList) :
     parseOpVis? s = none := by
-  have hne : ∀ k : String, 'T' ∉ k.toList → s ≠ k := fun k hk e => hk (e ▸ h)
+  have hne : ∀ k : String, 'T' ∉ k.toList → (s == k) = false :=
+    fun k hk => beq_false_of_ne (fun e => hk (e ▸ h))
   unfold parseOpVis?
-  split
-  · exact False.elim (hne "EXPL" (by decide) rfl)
-  · exact False.elim (hne "IMPL" (by decide) rfl)
-  · exact False.elim (hne "SUPP" (by decide) rfl)
-  · exact False.elim (hne "ECOND" (by decide) rfl)
-  · rfl
+  dsimp only [List.lookup]
+  rw [hne "EXPL" (by decide), hne "IMPL" (by decide),
+    hne "SUPP" (by decide), hne "ECOND" (by decide)]
 
 private def optTxtList : Option String → List String
   | some t => ["TXT=" ++ t]
@@ -417,25 +401,25 @@ private theorem parseOpMods_txt_multi (op : OpSpec)
       have hne : (prettyMultiReg m).isEmpty = false := by
         cases m <;> exact isEmpty_append_false (by decide)
       have hnv : parseOpVis? (prettyMultiReg m) = none :=
-        parseOpVis_none_of_mem_T (by cases m <;> simp [prettyMultiReg, String.toList_append])
+        parseOpVis_none_of_mem_T (by
+          cases m <;> (dsimp only [prettyMultiReg]; simp [String.toList_append]))
       have hntxt : stripPrefixStr "TXT=" (prettyMultiReg m) = none :=
-        stripPrefixStr_none_of_char_not_mem (c := '=') (by decide)
-          (by cases m <;> simp [prettyMultiReg, String.toList_append, prettyNat_not_mem])
-      unfold optMrList
-      rw [parseOpMods]
-      simp only [hne, Bool.false_eq_true, ↓reduceIte, hnv, hntxt, parseMultiReg_pretty]
-      rfl
+        stripPrefixStr_none_of_char_not_mem (c := '=') (by decide) (by
+          cases m <;> (dsimp only [prettyMultiReg]; simp [String.toList_append, prettyNat_not_mem]))
+      dsimp only [optMrList, parseOpMods]
+      rw [hne]; simp only [Bool.false_eq_true, ↓reduceIte]
+      rw [hnv]; dsimp only; rw [hntxt]; dsimp only; rw [parseMultiReg_pretty]
   cases txtOpt with
-  | none => simpa [optTxtList] using doMr op
+  | none => exact doMr op
   | some t =>
     have ht := htxtOpt t rfl
     have hnv : parseOpVis? ("TXT=" ++ t) = none :=
       parseOpVis_none_of_mem_T (by simp [String.toList_append])
-    unfold optTxtList
-    rw [List.singleton_append, parseOpMods]
-    simp only [isEmpty_append_false (a := "TXT=") (by decide), Bool.false_eq_true, ↓reduceIte, hnv,
-      stripPrefixStr_eq, String.isEmpty_eq_false_iff.mpr ht.1.1.1]
-    simpa using doMr { op with txtCvt := some t }
+    dsimp only [optTxtList, List.singleton_append, parseOpMods]
+    rw [isEmpty_append_false (a := "TXT=") (by decide)]; simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [hnv]; dsimp only; rw [stripPrefixStr_eq]; dsimp only
+    rw [String.isEmpty_eq_false_iff.mpr ht.1.1.1]; simp only [Bool.false_eq_true, ↓reduceIte]
+    exact doMr { op with txtCvt := some t }
 
 private theorem prettyOpParts_safePlain (op : OpSpec) (hop : OpSpecWf op) :
     ∀ p ∈ prettyOpParts op, SafePlainTok p := by
@@ -451,8 +435,12 @@ private theorem prettyOpParts_safePlain (op : OpSpec) (hop : OpSpecWf op) :
     rcases hp with (((((rfl | rfl) | hvis) | hoc) | hxo) | htx) | hmr
     · exact prettyOpLhs_safePlain op.lhs op.rhs hl hr
     · cases rwMode <;> exact safePlainTok_of_isSafePlainTok (by decide)
-    · cases hv : op.vis <;> simp [prettyOpVis?, hv] at hvis
-      all_goals subst hvis; exact safePlainTok_of_isSafePlainTok (by decide)
+    · cases hv : op.vis with
+      | default => rw [hv] at hvis; cases hvis
+      | expl | impl | supp | econd =>
+        rw [hv] at hvis; dsimp only [prettyOpVis?] at hvis
+        simp only [List.mem_singleton] at hvis; subst hvis
+        exact safePlainTok_of_isSafePlainTok (by decide)
     · cases ho : op.oc2 with
       | none => simp [ho] at hoc
       | some w => simp only [ho, List.mem_singleton] at hoc; rw [hoc]; exact (hoc2 w ho).1
@@ -500,23 +488,28 @@ public theorem parseOpSpec_pretty (op : OpSpec) (hop : OpSpecWf op) :
       splitOnChar_joinWith ':' (prettyOpParts op) hne (fun p hp => (hparts p hp).2.2)
   obtain ⟨hl, hr, hrwNone, hoc2None, hoc2, hxt, htxt⟩ := hop
   unfold parseOpSpec
-  simp only [htok_ne, Bool.false_eq_true, ↓reduceIte]
+  rw [htok_ne]; simp only [Bool.false_eq_true, ↓reduceIte]
   unfold prettyOpSpec; rw [hsplit]
   cases hrw : op.rw with
   | none =>
     obtain ⟨hv, ho, hx, ht, hm⟩ := hrwNone hrw
-    simp only [prettyOpParts, hrw, parseOpLhs_pretty op.lhs op.rhs hl hr, bind, Except.bind]
+    dsimp only [prettyOpParts]; rw [hrw]; dsimp only
+    rw [parseOpLhs_pretty op.lhs op.rhs hl hr]; dsimp only [bind, Except.bind]
     cases op; simp_all
   | some rwMode =>
-    simp only [prettyOpParts, hrw, List.cons_append, List.nil_append,
-      parseOpLhs_pretty op.lhs op.rhs hl hr, bind, Except.bind, parseOpRw_pretty]
+    dsimp only [prettyOpParts]; rw [hrw]; dsimp only [List.cons_append, List.nil_append]
+    rw [parseOpLhs_pretty op.lhs op.rhs hl hr]; simp only [bind, Except.bind]
+    rw [parseOpRw_pretty]; dsimp only
     let base : OpSpec :=
       { lhs := op.lhs, rhs := op.rhs, rw := some rwMode, vis := .default,
         oc2 := none, xtype := none, txtCvt := none, multiReg := none }
     have stepVis : ∀ (rest : List String),
         parseOpMods base ((match prettyOpVis? op.vis with | some v => [v] | none => []) ++ rest) =
           parseOpMods { base with vis := op.vis } rest := by
-      intro rest; cases op.vis <;> simp [base, prettyOpVis?, parseOpMods, parseOpVis?]
+      intro rest
+      cases op.vis with
+      | default => rfl
+      | expl | impl | supp | econd => rfl
     have stepCode : ∀ (rest : List String),
         parseOpMods { base with vis := op.vis }
           ((match op.oc2 with | some w => [w] | none => []) ++
@@ -524,21 +517,21 @@ public theorem parseOpSpec_pretty (op : OpSpec) (hop : OpSpecWf op) :
           parseOpMods { base with vis := op.vis, oc2 := op.oc2, xtype := op.xtype } rest := by
       intro rest
       cases ho : op.oc2 with
-      | none => simp [base, hoc2None ho]
+      | none =>
+        have hx0 := hoc2None ho; rw [hx0]; rfl
       | some w =>
         obtain ⟨hw_s, hw_nv, hw_nt, hw_nm⟩ := hoc2 w ho
-        simp only [List.singleton_append]
-        rw [parseOpMods]
-        simp only [base, String.isEmpty_eq_false_iff.mpr hw_s.1.1.1, Bool.false_eq_true, ↓reduceIte,
-          hw_nv, hw_nt, hw_nm]
+        dsimp only [List.singleton_append, parseOpMods]
+        rw [String.isEmpty_eq_false_iff.mpr hw_s.1.1.1]; simp only [Bool.false_eq_true, ↓reduceIte]
+        rw [hw_nv]; dsimp only; rw [hw_nt]; dsimp only; rw [hw_nm]; dsimp only
         cases hx : op.xtype with
         | none => rfl
         | some x =>
           obtain ⟨hx_s, hx_nv, hx_nt, hx_nm⟩ := hxt x hx
-          simp only [List.singleton_append]
-          rw [parseOpMods]
-          simp only [String.isEmpty_eq_false_iff.mpr hx_s.1.1.1, Bool.false_eq_true, ↓reduceIte,
-            hx_nv, hx_nt, hx_nm]
+          dsimp only [List.singleton_append, parseOpMods]
+          rw [String.isEmpty_eq_false_iff.mpr hx_s.1.1.1]
+          simp only [Bool.false_eq_true, ↓reduceIte]
+          rw [hx_nv]; dsimp only; rw [hx_nt]; dsimp only; rw [hx_nm]
     change parseOpMods base _ = _
     rw [List.append_assoc, List.append_assoc, List.append_assoc, stepVis, stepCode]
     change parseOpMods { base with vis := op.vis, oc2 := op.oc2, xtype := op.xtype }
@@ -679,35 +672,46 @@ public theorem parseFlagClause_pretty (fc : FlagClause) (hfc : FlagClauseWf fc) 
         tokSplit_cons_space (hcond c hc).1.1.1]
       simpa [tokSplit, tokSplitChars] using tokSplit_cons_space (rest := "") hmode.1.1.1
   rw [hhdr_toks]
-  cases hb : fc.nothing with
-  | true =>
-    have hf0 := hnoth hb
-    have ht : tokSplit "nothing" = ["nothing"] := by decide
-    simp only [body, hb, ↓reduceIte, ht, beq_self_eq_true]
-    cases fc with | mk cond _ _ _ => simp only at hf0 hb; subst hf0 hb; cases cond <;> rfl
-  | false =>
-    have htoks : tokSplit body = fc.flags.map prettyFlagPair := by
-      simp only [body, hb, Bool.false_eq_true, ↓reduceIte]
-      refine tokSplit_join_canonical _ fun t ht => ?_
-      obtain ⟨p, hp, rfl⟩ := List.mem_map.mp ht
-      exact (prettyFlagPair_safeTok p (hfls p hp)).1
-    have hne_noth : (fc.flags.map prettyFlagPair == ["nothing"]) = false := by
-      cases hf : fc.flags with
-      | nil => decide
-      | cons p ps =>
-        cases ps with
-        | nil =>
-          have hmem : '-' ∈ (prettyFlagPair p).toList := by
-            simp [prettyFlagPair, String.toList_append]
-          have hne : prettyFlagPair p ≠ "nothing" := fun heq => by
-            rw [heq] at hmem; exact absurd hmem (by decide)
-          simp [beq_false_of_ne hne]
-        | cons _ _ => simp
-    rw [htoks, hne_noth]
-    simp only [Bool.false_eq_true, ↓reduceIte,
-      list_mapM_ok_id parseFlagPair prettyFlagPair fc.flags
+  have hstep : ∀ (cond : Option String), fc.cond = cond →
+      (if (tokSplit body == ["nothing"]) = true then
+        Except.ok { cond := cond, mode := fc.mode, flags := [], nothing := true }
+      else do
+        let pairs ← (tokSplit body).mapM parseFlagPair
+        Except.ok { cond := cond, mode := fc.mode, flags := pairs, nothing := false }) =
+      .ok fc := by
+    intro cond hco
+    cases hb : fc.nothing with
+    | true =>
+      have hf0 := hnoth hb
+      have ht : tokSplit "nothing" = ["nothing"] := by decide
+      simp only [body, hb, ↓reduceIte, ht, beq_self_eq_true]
+      cases fc; simp_all
+    | false =>
+      have htoks : tokSplit body = fc.flags.map prettyFlagPair := by
+        simp only [body, hb, Bool.false_eq_true, ↓reduceIte]
+        refine tokSplit_join_canonical _ fun t ht => ?_
+        obtain ⟨p, hp, rfl⟩ := List.mem_map.mp ht
+        exact (prettyFlagPair_safeTok p (hfls p hp)).1
+      have hne_noth : (fc.flags.map prettyFlagPair == ["nothing"]) = false := by
+        cases hf : fc.flags with
+        | nil => decide
+        | cons p ps =>
+          cases ps with
+          | nil =>
+            have hmem : '-' ∈ (prettyFlagPair p).toList := by
+              simp [prettyFlagPair, String.toList_append]
+            have hne : prettyFlagPair p ≠ "nothing" := fun heq => by
+              rw [heq] at hmem; exact absurd hmem (by decide)
+            simp [beq_false_of_ne hne]
+          | cons _ _ => simp
+      rw [htoks, hne_noth]; simp only [Bool.false_eq_true, ↓reduceIte]
+      rw [list_mapM_ok_id parseFlagPair prettyFlagPair fc.flags
         (fun p hp => parseFlagPair_pretty p (hfls p hp))]
-    cases fc with | mk cond _ _ _ => simp only at hb; subst hb; cases cond <;> rfl
+      dsimp only [bind, Except.bind]
+      cases fc; simp_all
+  cases hco : fc.cond with
+  | none => exact hstep none hco
+  | some c => exact hstep (some c) hco
 
 public theorem prettyFlagsSpec_trim (cs : List FlagClause) (hcs : ∀ c ∈ cs, FlagClauseWf c) :
     trimAscii (prettyFlagsSpec cs) = prettyFlagsSpec cs := by
