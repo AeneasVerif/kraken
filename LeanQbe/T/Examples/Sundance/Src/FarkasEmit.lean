@@ -168,6 +168,11 @@ u64 sundance_lira_emit_witness(u64 ctx_h, u8 *out_buf, u64 out_cap, u32 allow_or
 u64 sundance_lira_emit_cpcp_cert(u64 ctx_h, u8 *out_buf, u64 out_cap, u32 allow_ord1);
 u64 sundance_lira_emit_step_aux(u64 ctx_h, u8 *aux_dst, u64 aux_cap,
                                 const LiraStepEmitReq *req, u32 *out_step6);
+u32 sundance_lira_get_bb_node(u64 ctx_h, u32 node_idx, u32 *out_info5, u64 *out_mag);
+u64 sundance_lira_emit_bb_leaf_aux(u64 ctx_h, u32 leaf_idx, u8 *aux_dst, u64 aux_cap,
+                                   const LiraStepEmitReq *req, u32 *out_step6);
+u32 sundance_lira_unpack_rat_limbs(u64 ctx_h, const BigRat *val, u64 *num_dst, u64 *den_dst,
+                                   u32 cap_limbs, u32 *out_meta3);
 u64 sundance_lira_close_cpcp_lrat(C0Heap *heap, const LiraCpcpCloseReq *req,
                                   u8 *out_cert, u64 out_cap);
 u64 sundance_lira_write_rat_entry(u64 ctx_h, u32 sym_and_sort, const BigRat *val,
@@ -1140,7 +1145,7 @@ static u64 write_lfk_vmap_ex(const LiraTableau *tab, u32 lfk_n_vars,
     mapped = mapped + 1u;
   }
   if (mapped != lfk_n_vars) { return 0ULL; }
-  u32 asort = (req->arith_sort <= 1u) ? req->arith_sort : (all_int ? 0u : 1u);
+  u32 asort = (!all_int || req->arith_sort == 1u) ? 1u : 0u;
   wr_u32_le(dst + 0ULL, asort);
   wr_u32_le(dst + 4ULL, 0u);
   return need;
@@ -1160,7 +1165,7 @@ static u64 write_ord_vmap_ex(const LiraTableau *tab, u32 n_ord_vars,
     if (tab->var_is_int[rv] == static_cast<u8>(0u)) { all_int = false; }
     wr_u32_le(dst + static_cast<u64>(2u + ov) * 4ULL, tid);
   }
-  u32 asort = (req->arith_sort <= 1u) ? req->arith_sort : (all_int ? 0u : 1u);
+  u32 asort = (!all_int || req->arith_sort == 1u) ? 1u : 0u;
   wr_u32_le(dst + 0ULL, asort);
   wr_u32_le(dst + 4ULL, 0u);
   return need;
@@ -1215,7 +1220,9 @@ static u64 emit_bb_step_aux(LiraBbState *bb, u8 *aux_dst, u64 aux_cap,
       u64 vlen = write_lfk_vmap_ex(tab, lfk_nv, req, aux_dst + cur_aux + flen,
                                    aux_cap - (cur_aux + flen));
       u64 next_aux = align8_up(cur_aux + flen + vlen);
-      if (vlen == 0ULL || next_aux > aux_cap) { return 0ULL; }
+      if (vlen == 0ULL || next_aux > aux_cap || rd_u32_le(aux_dst + cur_aux + flen) != 0u) {
+        return 0ULL;
+      }
       for (u64 z = cur_aux + flen + vlen; z < next_aux; z = z + 1ULL) {
         aux_dst[z] = static_cast<u8>(0u);
       }
@@ -1260,7 +1267,12 @@ extern \"C\" u64 sundance_lira_emit_step_aux(u64 ctx_h, u8 *aux_dst, u64 aux_cap
   BigRat *ws = (n_fn == 1u) ? (bb->leaf_weights + bb->final_nodes[0u].left_or_off)
                             : tab->conf_weights;
   u32 ne = (n_fn == 1u) ? bb->final_nodes[0u].right_or_len : tab->n_conf;
-  if (req->allow_ord1 != 0u) {
+  bool ord_ok = (req->allow_ord1 != 0u);
+  for (u32 k = 0u; k < ne && ord_ok; k = k + 1u) {
+    if (br_is_zero(&ws[k])) { continue; }
+    if (tab->hyps[hids[k]].kind == HYP_EQ) { ord_ok = false; }
+  }
+  if (ord_ok) {
     u64 olen = farkas_try_emit_ord1(tab, hids, ws, ne, aux_dst, aux_cap);
     if (olen > 0ULL) {
       u32 n_ov = rd_u32_le(aux_dst + 4ULL);
@@ -1286,6 +1298,86 @@ extern \"C\" u64 sundance_lira_emit_step_aux(u64 ctx_h, u8 *aux_dst, u64 aux_cap
   out_step6[2u] = abase;           out_step6[3u] = meta3[0u];
   out_step6[4u] = abase + meta3[0u]; out_step6[5u] = meta3[1u];
   return tot;
+}
+
+extern \"C\" u32 sundance_lira_get_bb_node(u64 ctx_h, u32 node_idx,
+                                           u32 *out_info5, u64 *out_mag) {
+  if (ctx_h == 0ULL) { return 0u; }
+  LiraBbState *bb = reinterpret_cast<LiraBbState *>(ctx_h);
+  LiraTableau *tab = bb->tab;
+  if (out_info5 == nullptr || out_mag == nullptr || node_idx >= bb->n_final_nodes) {
+    return bb->n_final_nodes;
+  }
+  BbRawNode *nd = &bb->final_nodes[node_idx];
+  if (nd->tag == BB_RAW_LEAF) {
+    out_info5[0u] = 0u; out_info5[1u] = 0u; out_info5[2u] = 0u;
+    out_info5[3u] = 0u; out_info5[4u] = 0u; *out_mag = 0ULL;
+    return bb->n_final_nodes;
+  }
+  u64 mag = 0ULL; u32 sgn = 0u;
+  if (nd->floor_bi != BI_ZERO) {
+    if (bi_limb_len(tab->pool, nd->floor_bi) > 1ULL) { return 0u; }
+    u64 hdr = bi_unpack_mag(tab->pool, nd->floor_bi, &tab->limb_scr[16u]);
+    if ((hdr >> 1ULL) > 1ULL) { return 0u; }
+    sgn = static_cast<u32>(hdr & 1ULL);
+    mag = tab->limb_scr[16u];
+    if (mag >= 0x10000000000000ULL) { return 0u; }
+  }
+  u32 vtid = (nd->split_var < tab->n_vars) ? tab->var_dag_tid[nd->split_var] : LIRA_NONE;
+  out_info5[0u] = 1u; out_info5[1u] = vtid;
+  out_info5[2u] = nd->left_or_off; out_info5[3u] = nd->right_or_len;
+  out_info5[4u] = sgn; *out_mag = mag;
+  return bb->n_final_nodes;
+}
+
+extern \"C\" u64 sundance_lira_emit_bb_leaf_aux(u64 ctx_h, u32 leaf_idx, u8 *aux_dst, u64 aux_cap,
+                                                const LiraStepEmitReq *req, u32 *out_step6) {
+  if (ctx_h == 0ULL || aux_dst == nullptr || req == nullptr || out_step6 == nullptr ||
+      (req->aux_base_off & 7u) != 0u) { return 0ULL; }
+  LiraBbState *bb = reinterpret_cast<LiraBbState *>(ctx_h);
+  if (leaf_idx >= bb->n_final_nodes || bb->final_nodes[leaf_idx].tag != BB_RAW_LEAF) {
+    return 0ULL;
+  }
+  LiraTableau *tab = bb->tab;
+  BbRawNode *nd = &bb->final_nodes[leaf_idx];
+  u32 *meta3 = &tab->col_snap[0u];
+  u32 abase = req->aux_base_off;
+  u64 flen = farkas_emit_lfk1(tab, bb->leaf_hyps + nd->left_or_off,
+                              bb->leaf_weights + nd->left_or_off,
+                              nd->right_or_len, aux_dst, aux_cap, meta3);
+  if (flen == 0ULL) { return 0ULL; }
+  u32 lfk_nv = rd_u32_le(aux_dst + 4ULL);
+  u64 vlen = write_lfk_vmap_ex(tab, lfk_nv, req, aux_dst + flen, aux_cap - flen);
+  u64 tot = align8_up(flen + vlen);
+  if (vlen == 0ULL || tot > aux_cap) { return 0ULL; }
+  for (u64 z = flen + vlen; z < tot; z = z + 1ULL) { aux_dst[z] = static_cast<u8>(0u); }
+  out_step6[0u] = STEP_OP_SUB_LFK; out_step6[1u] = 4u;
+  out_step6[2u] = abase;           out_step6[3u] = meta3[0u];
+  out_step6[4u] = abase + meta3[0u]; out_step6[5u] = meta3[1u];
+  return tot;
+}
+
+extern \"C\" u32 sundance_lira_unpack_rat_limbs(u64 ctx_h, const BigRat *val,
+                                                u64 *num_dst, u64 *den_dst,
+                                                u32 cap_limbs, u32 *out_meta3) {
+  if (ctx_h == 0ULL || val == nullptr || num_dst == nullptr || den_dst == nullptr ||
+      out_meta3 == nullptr || cap_limbs == 0u) { return 0u; }
+  BiPool *pool = reinterpret_cast<LiraBbState *>(ctx_h)->tab->pool;
+  if (val->num == BI_ZERO) {
+    den_dst[0u] = 1ULL;
+    out_meta3[0u] = 0u; out_meta3[1u] = 0u; out_meta3[2u] = 1u;
+    return 1u;
+  }
+  u64 n_nl = bi_limb_len(pool, val->num);
+  u64 d_nl = bi_limb_len(pool, val->den);
+  if (n_nl == 0ULL || d_nl == 0ULL || n_nl > static_cast<u64>(cap_limbs) ||
+      d_nl > static_cast<u64>(cap_limbs)) { return 0u; }
+  u64 nhdr = bi_unpack_mag(pool, val->num, num_dst);
+  u64 dhdr = bi_unpack_mag(pool, val->den, den_dst);
+  out_meta3[0u] = static_cast<u32>(nhdr & 1ULL);
+  out_meta3[1u] = static_cast<u32>(nhdr >> 1ULL);
+  out_meta3[2u] = static_cast<u32>(dhdr >> 1ULL);
+  return 1u;
 }
 
 extern \"C\" u64 sundance_lira_write_rat_entry(u64 ctx_h, u32 sym_and_sort, const BigRat *val,
