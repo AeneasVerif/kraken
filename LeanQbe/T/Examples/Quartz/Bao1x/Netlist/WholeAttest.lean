@@ -6,8 +6,11 @@ module
 
 public import AriscaMulBridge
 public import CellLibAudit
+public import LeanQbe.T.Examples.Cec.ElabAigNative.Cert
 public import LeanQbe.T.Examples.Cec.ShardCoverNative.Cert
 public import LeanQbe.T.Examples.Cec.MulCutNative.Cert
+public import LeanQbe.T.Examples.Native.CecProc
+public import LeanQbe.T.Examples.Quartz.Backend.FastEncode
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.Baochip1xAudit
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreInv
@@ -16,6 +19,11 @@ public import LeanQbeAttest
 meta import Lean
 meta import LeanQbeAttest
 meta import AriscaMulBridge
+meta import LeanQbe.T.Examples.Cec.ElabAigNative.Cert
+meta import LeanQbe.T.Examples.Cec.ShardCoverNative.Cert
+meta import LeanQbe.T.Examples.Cec.MulCutNative.Cert
+meta import LeanQbe.T.Examples.Native.CecProc
+meta import LeanQbe.T.Examples.Quartz.Backend.FastEncode
 
 /-!
 # Baochip-1x Top-Level JIT-Attested Whole-Chip Silicon Correctness Theorem
@@ -64,8 +72,10 @@ open LeanQbe.T.Native
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Seq
+open LeanQbe.T.Examples.Cec.ElabAigNative
 open LeanQbe.T.Examples.Cec.ShardCoverNative
 open LeanQbe.T.Examples.Cec.MulCutNative
+open LeanQbe.T.Examples.Native.CecProc
 open LeanQbe.T.Examples.Cec.Netlist
 open LeanQbe.T.Examples.Native.AriscaWasm
 open LeanQbe.T.Examples.Quartz
@@ -738,6 +748,248 @@ theorem baochip1x_silicon_correctness_native_layer4
   exact baochip1xSiliconCert_of_singleStep rmap hBij lowering
     (lowering.miter_implies_step hFullMiter)
 
+/-- Lift a passing `LeanQbe.Attest.runExec` postcondition of `elabAigCheckProc` (`rc = 1#64`)
+directly to `checkElabAigWire wireSb.toList = true` (`<= std3`, zero kernel decoding of
+`wireSb`). -/
+theorem checkElabAigWire_of_runExecPost {wireSb : SizedBytes} {outs : NativeOutputs}
+    (hPost : NativeProc.post elabAigCheckProc (sizedInputs #[wireSb])
+      (NativeObs.mk 1#64 outs)) :
+    checkElabAigWire wireSb.toList = true := by
+  have h : elabAigPost #[wireSb.toList] (NativeObs.mk 1#64 outs) := by
+    simpa [elabAigCheckProc, sizedInputs] using hPost
+  exact (h rfl (by simp)).1
+
+/-- Lift a passing `LeanQbe.Attest.runExec` postcondition of `cecProc` (`rc = 20#64`) on a `CEC2`
+`SizedBytes` buffer directly into `∀ subProb, parseCecProb subSb.toList = some subProb →
+MiterEquiv subProb.toMiter` (`<= std3`, zero `FDP1`↔`CEC2` gap, zero kernel decoding). -/
+theorem miterEquiv_of_cecRunExecPost {workCap : Nat} {subSb hintsSb : SizedBytes}
+    {outs : NativeOutputs}
+    (hPost : NativeProc.post (cecProc workCap) (sizedInputs #[subSb, hintsSb])
+      (NativeObs.mk 20#64 outs)) :
+    ∀ subProb : CecProb, parseCecProb subSb.toList = some subProb →
+      MiterEquiv subProb.toMiter := by
+  intro subProb hParse
+  have h : cecPost #[subSb.toList, hintsSb.toList] (NativeObs.mk 20#64 outs) := by
+    simpa [cecProc, sizedInputs] using hPost
+  obtain ⟨p', hP', hEq⟩ := h.2.1 rfl (by simp)
+  have h0 : (#[subSb.toList, hintsSb.toList] : NativeInputs)[0] = subSb.toList := rfl
+  rw [h0, hParse] at hP'
+  cases Option.some.inj hP'
+  exact hEq
+
+/-- `O(1)` symbolic 4-byte alignment of `sb.toList` via `SizedBytes.toList_length` (`<= std3`). -/
+theorem sb_toList_len_mod4_eq_zero (sb : SizedBytes) (h : sb.len % 4 = 0) :
+    sb.toList.length % 4 = 0 := by
+  rw [SizedBytes.toList_length]; exact h
+
+/-- `O(1)` symbolic `origIdx` length check via 20-byte `CEC2` header split (`sbConcat`): proves
+`origIdxSb.toList.length = 4 * subProb.orig.nodes.size` without decoding `bodySb` (`<= std3`). -/
+theorem origIdx_len_eq_of_cecHdr20 (origIdxSb subSb hdr20Sb bodySb : SizedBytes)
+    (hHdrValid : hdr20Sb.Valid) (hBodyValid : bodySb.Valid)
+    (hSplit : sbConcat hdr20Sb bodySb = subSb)
+    (hHdrLen : 16 ≤ hdr20Sb.len)
+    (hMatch : origIdxSb.len = 4 * (rdU32At hdr20Sb.toList 12).toNat) :
+    ∀ subProb : CecProb, parseCecProb subSb.toList = some subProb →
+      origIdxSb.toList.length = 4 * subProb.orig.nodes.size := by
+  intro subProb hParse
+  have hLay := parseCecProb_layout hParse
+  rw [SizedBytes.toList_length, hMatch, ← hLay.nGates_eq]
+  have hList : subSb.toList = hdr20Sb.toList ++ bodySb.toList := by
+    rw [← hSplit, toList_sbConcat hHdrValid hBodyValid]
+  rw [hList, rdU32At_append_left (by rw [SizedBytes.toList_length]; omega)]
+
+/-- `O(1)` symbolic `trimWitnessProc` split via `sbConcat`: lifts a live `trimWitnessProc`
+(`rc = 1#64`) postcondition on `witSb = sbConcat origIdxSb outIdxsSb` without decoding any
+`SizedBytes` (`<= std3`). -/
+theorem trimWitnessPost_of_sbSplit {origSb subSb witSb origIdxSb outIdxsSb : SizedBytes}
+    {outs : NativeOutputs}
+    (hV1 : origIdxSb.Valid) (hV2 : outIdxsSb.Valid)
+    (hWit : sbConcat origIdxSb outIdxsSb = witSb)
+    (hPost : NativeProc.post trimWitnessProc (sizedInputs #[origSb, subSb, witSb])
+      (NativeObs.mk 1#64 outs)) :
+    ∃ obs : NativeObs,
+      trimWitnessPost #[origSb.toList, subSb.toList, origIdxSb.toList ++ outIdxsSb.toList]
+        obs ∧ obs.rc = 1#64 := by
+  refine ⟨NativeObs.mk 1#64 outs, ?_, rfl⟩
+  have h : trimWitnessPost #[origSb.toList, subSb.toList, witSb.toList]
+      (NativeObs.mk 1#64 outs) := by
+    simpa [trimWitnessProc, sizedInputs] using hPost
+  rwa [← hWit, toList_sbConcat hV1 hV2] at h
+
+/-- `O(k)` symbolic `maskCoverProc` bridge via `sbConcat` + `sbConcatList` + 20-byte `origSb`
+header split: lifts a live `maskCoverProc` (`rc = 1#64`) postcondition directly to
+`baochip1x_silicon_correctness_native_layer4` with zero kernel byte decoding (`<= std3`). -/
+theorem maskCoverPost_of_sbList {covCap : Nat}
+    {origSb origHdr20Sb origBodySb coverSb : SizedBytes}
+    {origProb : CecProb} {outs : NativeOutputs}
+    (origOutCount totalEnt : Nat)
+    (outIdxsSbs : List SizedBytes)
+    (hOrigHdrV : origHdr20Sb.Valid) (hOrigBodyV : origBodySb.Valid)
+    (hOrigSplit : sbConcat origHdr20Sb origBodySb = origSb)
+    (hOrigHdrLen : 20 ≤ origHdr20Sb.len)
+    (hOrigOutEq : (rdU32At origHdr20Sb.toList 16).toNat = origOutCount)
+    (hOrigParse : parseCecProb origSb.toList = some origProb)
+    (hOutValid : ∀ b ∈ outIdxsSbs, b.Valid)
+    (hEntEq : (sbConcatList outIdxsSbs).len / 4 = totalEnt)
+    (hCovSplit : sbConcat (SizedBytes.ofList (encodeCoverHdr origOutCount totalEnt))
+      (sbConcatList outIdxsSbs) = coverSb)
+    (hPost : NativeProc.post (maskCoverProc covCap) (sizedInputs #[coverSb])
+      (NativeObs.mk 1#64 outs)) :
+    maskCoverPost
+      #[encodeCoverHdr origProb.outs.length
+          ((outIdxsSbs.map SizedBytes.toList).flatten.length / 4) ++
+        (outIdxsSbs.map SizedBytes.toList).flatten]
+      (NativeObs.mk 1#64 outs) := by
+  have hLay := parseCecProb_layout hOrigParse
+  have hOrigList : origSb.toList = origHdr20Sb.toList ++ origBodySb.toList := by
+    rw [← hOrigSplit, toList_sbConcat hOrigHdrV hOrigBodyV]
+  have hNOut : origProb.outs.length = origOutCount := by
+    rw [← hLay.nOut_eq, hOrigList,
+        rdU32At_append_left (by rw [SizedBytes.toList_length]; omega), hOrigOutEq]
+  have hFlat : (sbConcatList outIdxsSbs).toList =
+      (outIdxsSbs.map SizedBytes.toList).flatten :=
+    toList_sbConcatList outIdxsSbs hOutValid
+  have hNEnt : (outIdxsSbs.map SizedBytes.toList).flatten.length / 4 = totalEnt := by
+    rw [← hFlat, SizedBytes.toList_length, hEntEq]
+  have hCovList : coverSb.toList =
+      encodeCoverHdr origOutCount totalEnt ++ (outIdxsSbs.map SizedBytes.toList).flatten := by
+    rw [← hCovSplit, toList_sbConcat (SizedBytes.ofList_valid _)
+          (sbConcatList_valid outIdxsSbs hOutValid),
+        SizedBytes.toList_ofList, hFlat]
+  have hPost' : maskCoverPost #[coverSb.toList] (NativeObs.mk 1#64 outs) := by
+    simpa [maskCoverProc, sizedInputs] using hPost
+  rw [hNOut, hNEnt, ← hCovList]
+  exact hPost'
+
+end
+
+@[expose] public section
+
+/-- Project a `(subSb, origIdxSb, outIdxsSb)` `SizedBytes` triple to `NativeShardEntry`. -/
+def sbTripleToShardEntry (t : SizedBytes × SizedBytes × SizedBytes) :
+    NativeShardEntry where
+  subBs := t.1.toList
+  origIdxBs := t.2.1.toList
+  outIdxsBs := t.2.2.toList
+
+/-- **Single-Structure Front-End Lowering Contract (`NativeLayer4Lowering`):**
+Extends `FrontEndLowering rmap` with ONLY the wire-format binding between the live `SizedBytes`
+buffers already certified by verified x86-64 Layer-4 procs (`trimWitnessProc` × `48`,
+`maskCoverProc` × `1`, `cecProc` × `48`, `aigCutSubstCheckProc` × `2`, `shippedAriscaProc` × `4`)
+and `fullMiter`. ALL `47` non-Mul1 shard equivalences, ALL `48` COI-trim witnesses, the
+`13,867`-output global cover, Gold/Impl structural `MulStage1` cut/substitution, and
+`BijectiveRMap 11548` are ALREADY discharged before this contract is instantiated! -/
+structure NativeLayer4Lowering
+    (rmap : Fin Baochip1xState.size → Fin Baochip1xState.size)
+    (origSb mul1SubSb goldCutSb implCutSb mul1ShellSb : SizedBytes)
+    (ariscaLaneSbs : List SizedBytes) extends FrontEndLowering rmap where
+  origProb   : CecProb
+  hOrigParse : parseCecProb origSb.toList = some origProb
+  hMiterEq   : origProb.toMiter = fullMiter
+  pG         : MulCutProblem
+  pI         : MulCutProblem
+  hParseG    : parseMulCutProblem goldCutSb.toList = some pG
+  hParseI    : parseMulCutProblem implCutSb.toList = some pI
+  hMulDims   : pG.nPi = pI.nPi ∧ pG.nCut = pI.nCut ∧ pG.nOut = pI.nOut
+  hMul1Lanes : (∀ sb ∈ ariscaLaneSbs, AttestedBvp1PairPack sb) →
+    ∀ (ρ : Nat → Bool) (c : Nat), c < pG.nCut →
+      pG.lanes.evalLit ρ (pG.laneOuts.getD c 0) = pI.lanes.evalLit ρ (pI.laneOuts.getD c 0)
+  hMul1Shell : (∀ shellProb, parseCecProb mul1ShellSb.toList = some shellProb →
+      MiterEquiv shellProb.toMiter) →
+    ∀ (σ : Nat → Bool) (o : Nat), o < pG.nOut →
+      pG.shell.evalLit σ (pG.shellOuts.getD o 0) = pI.shell.evalLit σ (pI.shellOuts.getD o 0)
+  hMul1Link  : ∀ mul1Prob, parseCecProb mul1SubSb.toList = some mul1Prob →
+    ∀ q ∈ mul1Prob.outs, ∃ o < pG.nOut, ∀ ρ : Nat → Bool,
+      mul1Prob.orig.evalLit ρ q.1 = pG.tgt.evalLit ρ (pG.tgtOuts.getD o 0) ∧
+      mul1Prob.orig.evalLit ρ q.2 = pI.tgt.evalLit ρ (pI.tgtOuts.getD o 0)
+
+end
+
+public section
+
+/-- Symbolic `SizedBytes`-level Layer-4 entry point (`<= std3`) invoked directly by
+`declareLiveWholeChipCertNativeLayer4` (zero kernel byte decoding of any shard/cut buffer). -/
+theorem baochip1x_silicon_correctness_native_layer4_live
+    {covCap cecWorkCap : Nat}
+    (rmap : Fin Baochip1xState.size → Fin Baochip1xState.size)
+    (hBij : BijectiveRMap Baochip1xState.size rmap)
+    (origSb origHdr20Sb origBodySb coverSb : SizedBytes)
+    (origOutCount totalEnt : Nat)
+    (nonMul1SbShards : List (SizedBytes × SizedBytes × SizedBytes))
+    (mul1SbShard : SizedBytes × SizedBytes × SizedBytes)
+    (goldCutSb implCutSb mul1ShellSb mul1ShellHintsSb : SizedBytes)
+    (ariscaLaneSbs : List SizedBytes)
+    {oCov oG oI oShell : NativeOutputs}
+    (hOrigHdrV : origHdr20Sb.Valid) (hOrigBodyV : origBodySb.Valid)
+    (hOrigSplit : sbConcat origHdr20Sb origBodySb = origSb)
+    (hOrigHdrLen : 20 ≤ origHdr20Sb.len)
+    (hOrigOutEq : (rdU32At origHdr20Sb.toList 16).toNat = origOutCount)
+    (hOutValid : ∀ t ∈ (nonMul1SbShards ++ [mul1SbShard]), t.2.2.Valid)
+    (hAlign : ∀ t ∈ (nonMul1SbShards ++ [mul1SbShard]), t.2.2.toList.length % 4 = 0)
+    (hOrigIdxLen : ∀ t ∈ (nonMul1SbShards ++ [mul1SbShard]), ∀ subProb,
+      parseCecProb t.1.toList = some subProb → t.2.1.toList.length = 4 * subProb.orig.nodes.size)
+    (hTrimPosts : ∀ t ∈ (nonMul1SbShards ++ [mul1SbShard]),
+      ∃ obs : NativeObs,
+        trimWitnessPost #[origSb.toList, t.1.toList, t.2.1.toList ++ t.2.2.toList] obs ∧
+          obs.rc = 1#64)
+    (hEntEq : (sbConcatList ((nonMul1SbShards ++ [mul1SbShard]).map (·.2.2))).len / 4 = totalEnt)
+    (hCovSplit : sbConcat (SizedBytes.ofList (encodeCoverHdr origOutCount totalEnt))
+      (sbConcatList ((nonMul1SbShards ++ [mul1SbShard]).map (·.2.2))) = coverSb)
+    (hCoverPost : NativeProc.post (maskCoverProc covCap) (sizedInputs #[coverSb])
+      (NativeObs.mk 1#64 oCov))
+    (hNonMul1Equiv : ∀ t ∈ nonMul1SbShards, ∀ subProb,
+      parseCecProb t.1.toList = some subProb → MiterEquiv subProb.toMiter)
+    (hGoldCutPost : NativeProc.post aigCutSubstCheckProc (sizedInputs #[goldCutSb])
+      (NativeObs.mk 1#64 oG))
+    (hImplCutPost : NativeProc.post aigCutSubstCheckProc (sizedInputs #[implCutSb])
+      (NativeObs.mk 1#64 oI))
+    (hMul1ShellPost : NativeProc.post (cecProc cecWorkCap)
+      (sizedInputs #[mul1ShellSb, mul1ShellHintsSb]) (NativeObs.mk 20#64 oShell))
+    (hArisca : ∀ sb ∈ ariscaLaneSbs, AttestedBvp1PairPack sb)
+    (lo : NativeLayer4Lowering rmap origSb mul1SbShard.1 goldCutSb implCutSb mul1ShellSb
+      ariscaLaneSbs) :
+    Baochip1xSiliconCert lo.netStep rmap lo.invBit := by
+  let allSbs := nonMul1SbShards ++ [mul1SbShard]
+  let nonMul1Shards := nonMul1SbShards.map sbTripleToShardEntry
+  let mul1Entry := sbTripleToShardEntry mul1SbShard
+  have hMapAll : nonMul1Shards ++ [mul1Entry] = allSbs.map sbTripleToShardEntry := by
+    simp [allSbs, nonMul1Shards, mul1Entry]
+  have hMapOuts :
+      ((nonMul1Shards ++ [mul1Entry]).map (·.outIdxsBs)) =
+        (allSbs.map (·.2.2)).map SizedBytes.toList := by
+    rw [hMapAll, List.map_map, List.map_map]; rfl
+  have hCovRaw := maskCoverPost_of_sbList origOutCount totalEnt (allSbs.map (·.2.2))
+    hOrigHdrV hOrigBodyV hOrigSplit hOrigHdrLen hOrigOutEq lo.hOrigParse
+    (fun b hb => by
+      rcases List.mem_map.mp hb with ⟨t, ht, rfl⟩
+      exact hOutValid t ht)
+    hEntEq hCovSplit hCoverPost
+  have hCovMatch :
+      maskCoverPost
+        #[encodeCoverHdr lo.origProb.outs.length
+            (((nonMul1Shards ++ [mul1Entry]).map (·.outIdxsBs)).flatten.length / 4) ++
+          ((nonMul1Shards ++ [mul1Entry]).map (·.outIdxsBs)).flatten]
+        (NativeObs.mk 1#64 oCov) := by
+    rwa [hMapOuts]
+  exact baochip1x_silicon_correctness_native_layer4 rmap hBij lo.toFrontEndLowering
+    lo.hOrigParse lo.hMiterEq nonMul1Shards mul1Entry
+    (fun s hs => by
+      rw [hMapAll] at hs; rcases List.mem_map.mp hs with ⟨t, ht, rfl⟩; exact hAlign t ht)
+    (fun s hs subProb hSub => by
+      rw [hMapAll] at hs; rcases List.mem_map.mp hs with ⟨t, ht, rfl⟩
+      exact hOrigIdxLen t ht subProb hSub)
+    (fun s hs => by
+      rw [hMapAll] at hs; rcases List.mem_map.mp hs with ⟨t, ht, rfl⟩; exact hTrimPosts t ht)
+    hCovMatch rfl
+    (fun s hs subProb hSub => by
+      rcases List.mem_map.mp hs with ⟨t, ht, rfl⟩; exact hNonMul1Equiv t ht subProb hSub)
+    lo.pG lo.pI lo.hParseG lo.hParseI lo.hMulDims.1 lo.hMulDims.2.1 lo.hMulDims.2.2
+    (mulCutPost_of_runExecPost rfl hGoldCutPost) rfl
+    (mulCutPost_of_runExecPost rfl hImplCutPost) rfl
+    (lo.hMul1Lanes hArisca)
+    (lo.hMul1Shell (miterEquiv_of_cecRunExecPost hMul1ShellPost))
+    lo.hMul1Link
+
 /-! ## 5. Axiom Hygiene Self-Check (`<= std3`, `0` Custom Axioms) -/
 
 /-- info: 'WholeAttest.canonical_cellLibAuditBundle' depends on axioms:
@@ -755,6 +1007,18 @@ theorem baochip1x_silicon_correctness_native_layer4
 /-- info: 'WholeAttest.baochip1x_silicon_correctness_native_layer4' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms baochip1x_silicon_correctness_native_layer4
+
+/-- info: 'WholeAttest.baochip1x_silicon_correctness_native_layer4_live' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms baochip1x_silicon_correctness_native_layer4_live
+
+/-- info: 'WholeAttest.checkElabAigWire_of_runExecPost' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms checkElabAigWire_of_runExecPost
+
+/-- info: 'WholeAttest.miterEquiv_of_cecRunExecPost' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms miterEquiv_of_cecRunExecPost
 
 end
 
@@ -853,6 +1117,263 @@ public def declareLiveWholeChipCert (ns : Name) (cecFdPredNm : Name)
       #[cecPredC, cecPacksC, arPacksC, rmapExpr, bijPrfExpr, wF,
         mkConst cecAllNm, mkConst arAllNm]
     return (← mkForallFVars #[wF] resTy, ← mkLambdaFVars #[wF] prf)
+  addDecl <| .thmDecl {
+    name := ns ++ `silicon_correctness, levelParams := [], type := certTy, value := certVal }
+
+/-- Build a `SizedBytes.mk len n` literal expression from a runtime `ByteArray` matching
+`LeanQbe.Attest.mkSizedBytesArray` identically. -/
+public def mkSbLit (ba : ByteArray) : Lean.Expr :=
+  mkApp2 (mkConst ``SizedBytes.mk) (mkRawNatLit ba.size) (mkRawNatLit (encodeByteArray ba))
+
+/-- Build a kernel `Eq.refl` proof cast via `id` for any definitional equality `lhs = rhs`. -/
+private def mkDefEqRefl (ty lhs rhs : Lean.Expr) : Lean.Expr :=
+  mkApp2 (mkConst ``id [.zero]) (mkApp3 (mkConst ``Eq [.succ .zero]) ty lhs rhs)
+    (mkApp2 (mkConst ``Eq.refl [.succ .zero]) ty rhs)
+
+/-- Build a proof of `sb.Valid` (`sb.n >>> (8 * sb.len) = 1`) via a single GMP `Nat.shiftRight`. -/
+private def mkSbValidProof (sbE : Lean.Expr) : Lean.Expr :=
+  mkApp2 (mkConst ``id [.zero]) (mkApp (mkConst ``SizedBytes.Valid) sbE)
+    (mkApp2 (mkConst ``Eq.refl [.succ .zero]) (mkConst ``Nat) (mkNatLit 1))
+
+private def buildListForallGen (elemTy : Lean.Expr) (elems prfs : Array Lean.Expr)
+    (mkProp : Lean.Expr → MetaM Lean.Expr) : MetaM (Lean.Expr × Lean.Expr) := do
+  let listE := elems.foldr
+    (fun e acc => mkApp3 (mkConst ``List.cons [.zero]) elemTy e acc)
+    (mkApp (mkConst ``List.nil [.zero]) elemTy)
+  let rec go (idx : Nat) (rem : Lean.Expr) : MetaM Lean.Expr := do
+    if h : idx < elems.size then
+      let hd := elems[idx]
+      let tl := rem.getArg! 2
+      let tailPrf ← go (idx + 1) tl
+      withLocalDeclD `x elemTy fun xF => do
+        let memTy ← mkAppM ``Membership.mem #[rem, xF]
+        withLocalDeclD `hx memTy fun hxF => do
+          let orPrf ← mkAppM ``mem_cons_elim #[hxF]
+          let predLam ← withLocalDeclD `y elemTy fun yF => do
+            mkLambdaFVars #[yF] (← mkProp yF)
+          let leftCase ← withLocalDeclD `heq (← mkEq xF hd) fun heqF => do
+            let body ← mkEqMPR (← mkCongrArg predLam heqF) prfs[idx]!
+            mkLambdaFVars #[heqF] body
+          let rightCase ← withLocalDeclD `htl (← mkAppM ``Membership.mem #[tl, xF]) fun htlF =>
+            mkLambdaFVars #[htlF] (mkApp2 tailPrf xF htlF)
+          mkLambdaFVars #[xF, hxF] (← mkAppM ``Or.elim #[orPrf, leftCase, rightCase])
+    else
+      withLocalDeclD `x elemTy fun xF => do
+        let memTy ← mkAppM ``Membership.mem #[rem, xF]
+        withLocalDeclD `hx memTy fun hxF => do
+          let goalTy ← mkProp xF
+          let falsePrf ← mkAppM ``List.not_mem_nil #[hxF]
+          mkLambdaFVars #[xF, hxF] (← mkAppOptM ``False.elim #[some goalTy, some falsePrf])
+  return (listE, ← go 0 listE)
+
+/-- Extract `(inSbs, outsE)` from a `NativeProc.post _ (sizedInputs #[...]) ⟨_, outsE⟩` proof. -/
+public def destructNativePost (hPost : Lean.Expr) (nIns : Nat) :
+    MetaM (Array Lean.Expr × Lean.Expr) := do
+  let hPostTy := (← inferType hPost).consumeMData
+  let_expr NativeProc.post _ insE obsE := hPostTy
+    | throwError "WholeAttest.destructNativePost: unexpected post type{indentExpr hPostTy}"
+  let_expr sizedInputs arrE := insE.consumeMData
+    | throwError "WholeAttest.destructNativePost: expected sizedInputs{indentExpr insE}"
+  let_expr List.toArray _ listE := arrE.consumeMData
+    | throwError "WholeAttest.destructNativePost: expected List.toArray{indentExpr arrE}"
+  let mut sbs : Array Lean.Expr := Array.mkEmpty nIns
+  let mut cur := listE
+  for _ in [0:nIns] do
+    sbs := sbs.push (cur.getArg! 1)
+    cur := cur.getArg! 2
+  let_expr NativeObs.mk _ outsE := obsE.consumeMData
+    | throwError "WholeAttest.destructNativePost: expected NativeObs.mk{indentExpr obsE}"
+  return (sbs, outsE)
+
+/-- Per-shard runtime inputs needed by `declareLiveWholeChipCertNativeLayer4` to discharge
+`hAlign`, `hOrigIdxLen`, `hTrimPosts`, and `hCoverPost` symbolically in `O(1)` per shard. -/
+public structure LiveShardSplitData where
+  subCec2BA : ByteArray
+  origIdxBA : ByteArray
+  outIdxsBA : ByteArray
+  hTrimPost : Lean.Expr
+  deriving Inhabited
+
+/-- Declare the live-silicon whole-chip `Baochip1xSiliconCert` theorem via
+**`baochip1x_silicon_correctness_native_layer4_live`** (`NativeShardCover` + `NativeMulCut` +
+`CecHost` + `NativeAriscaWasm` + kernel `BijectiveRMap 11548`), discharging `CecFdShardCover`
+and `MulStage1Decomposition` completely and leaving ONLY `NativeLayer4Lowering`! -/
+public def declareLiveWholeChipCertNativeLayer4 (ns : Name) (covCap cecWorkCap : Nat)
+    (rmapExpr bijPrfExpr : Lean.Expr)
+    (origCec2BA : ByteArray) (origOutCount totalEnt : Nat)
+    (nonMul1Shards : Array LiveShardSplitData) (mul1Shard : LiveShardSplitData)
+    (nonMul1CecPrfs : Array Lean.Expr)
+    (hCoverPost hGoldCutPost hImplCutPost hMul1ShellCecPost : Lean.Expr)
+    (ariscaSbs ariscaPrfs : Array Lean.Expr) : MetaM Unit := do
+  let sbTy := mkConst ``SizedBytes
+  let listSbTy := mkApp (mkConst ``List [.zero]) sbTy
+  let natTy := mkConst ``Nat
+  let pairSbTy ← mkAppM ``Prod #[sbTy, sbTy]
+  let tripleSbTy ← mkAppM ``Prod #[sbTy, pairSbTy]
+  let (arListE, hArAll) ← buildListForallAttested ``AttestedBvp1PairPack ariscaSbs ariscaPrfs
+  let origSb := mkSbLit origCec2BA
+  let origHdr20Sb := mkSbLit (origCec2BA.extract 0 20)
+  let origBodySb := mkSbLit (origCec2BA.extract 20 origCec2BA.size)
+  let (covSbs, oCov) ← destructNativePost hCoverPost 1
+  let coverSb := covSbs[0]!
+  let (gCutSbs, oG) ← destructNativePost hGoldCutPost 1
+  let goldCutSb := gCutSbs[0]!
+  let (iCutSbs, oI) ← destructNativePost hImplCutPost 1
+  let implCutSb := iCutSbs[0]!
+  let (shCecSbs, oShell) ← destructNativePost hMul1ShellCecPost 2
+  let mul1ShellSb := shCecSbs[0]!
+  let mul1ShellHintsSb := shCecSbs[1]!
+  let allShardData := nonMul1Shards.push mul1Shard
+  let nAll := allShardData.size
+  let mut tripleExprs : Array Lean.Expr := Array.mkEmpty nAll
+  let mut outValPrfs : Array Lean.Expr := Array.mkEmpty nAll
+  let mut alignPrfs : Array Lean.Expr := Array.mkEmpty nAll
+  let mut origIdxPrfs : Array Lean.Expr := Array.mkEmpty nAll
+  let mut trimPrfs : Array Lean.Expr := Array.mkEmpty nAll
+  let mut nonMul1EquivPrfs : Array Lean.Expr := Array.mkEmpty nonMul1Shards.size
+  for i in [0:nAll] do
+    let sd := allShardData[i]!
+    let (tSbs, oT) ← destructNativePost sd.hTrimPost 3
+    let subSb := tSbs[1]!
+    let witSb := tSbs[2]!
+    let origIdxSb := mkSbLit sd.origIdxBA
+    let outIdxsSb := mkSbLit sd.outIdxsBA
+    let hdr20Sb := mkSbLit (sd.subCec2BA.extract 0 20)
+    let bodySb := mkSbLit (sd.subCec2BA.extract 20 sd.subCec2BA.size)
+    let pairE := mkApp4 (mkConst ``Prod.mk [.zero, .zero]) sbTy sbTy origIdxSb outIdxsSb
+    let tripleE := mkApp4 (mkConst ``Prod.mk [.zero, .zero]) sbTy pairSbTy subSb pairE
+    tripleExprs := tripleExprs.push tripleE
+    let hV1 := mkSbValidProof origIdxSb
+    let hV2 := mkSbValidProof outIdxsSb
+    outValPrfs := outValPrfs.push hV2
+    let hMod := mkDefEqRefl natTy
+      (← mkAppM ``HMod.hMod #[mkApp (mkConst ``SizedBytes.len) outIdxsSb, mkNatLit 4]) (mkNatLit 0)
+    alignPrfs := alignPrfs.push (mkApp2 (mkConst ``sb_toList_len_mod4_eq_zero) outIdxsSb hMod)
+    let hHdrV := mkSbValidProof hdr20Sb
+    let hBodyV := mkSbValidProof bodySb
+    let hSubSplit := mkDefEqRefl sbTy (mkApp2 (mkConst ``sbConcat) hdr20Sb bodySb) subSb
+    let hHdrLen ← mkDecideProof (← mkLe (mkNatLit 16) (mkApp (mkConst ``SizedBytes.len) hdr20Sb))
+    let rd12 := mkApp (mkConst ``UInt32.toNat)
+      (mkApp2 (mkConst ``rdU32At) (mkApp (mkConst ``SizedBytes.toList) hdr20Sb) (mkNatLit 12))
+    let hMatch := mkDefEqRefl natTy (mkApp (mkConst ``SizedBytes.len) origIdxSb)
+      (← mkMul (mkNatLit 4) rd12)
+    origIdxPrfs := origIdxPrfs.push <|
+      mkAppN (mkConst ``origIdx_len_eq_of_cecHdr20)
+        #[origIdxSb, subSb, hdr20Sb, bodySb, hHdrV, hBodyV, hSubSplit, hHdrLen, hMatch]
+    let hWitSplit := mkDefEqRefl sbTy (mkApp2 (mkConst ``sbConcat) origIdxSb outIdxsSb) witSb
+    trimPrfs := trimPrfs.push <|
+      mkAppN (mkConst ``trimWitnessPost_of_sbSplit)
+        #[origSb, subSb, witSb, origIdxSb, outIdxsSb, oT, hV1, hV2, hWitSplit, sd.hTrimPost]
+    if i < nonMul1Shards.size then
+      let hCec := nonMul1CecPrfs[i]!
+      let (cSbs, oC) ← destructNativePost hCec 2
+      nonMul1EquivPrfs := nonMul1EquivPrfs.push <|
+        mkAppN (mkConst ``miterEquiv_of_cecRunExecPost)
+          #[mkNatLit cecWorkCap, subSb, cSbs[1]!, oC, hCec]
+  let nonMul1Triples := tripleExprs.extract 0 nonMul1Shards.size
+  let mul1Triple := tripleExprs[nonMul1Shards.size]!
+  let nonMul1ListE := nonMul1Triples.foldr
+    (fun e acc => mkApp3 (mkConst ``List.cons [.zero]) tripleSbTy e acc)
+    (mkApp (mkConst ``List.nil [.zero]) tripleSbTy)
+  let mkAllForall (prfs : Array Lean.Expr) (mkProp : Lean.Expr → MetaM Lean.Expr) :
+      MetaM Lean.Expr := do
+    let (_, p) ← buildListForallGen tripleSbTy tripleExprs prfs mkProp
+    return p
+  let hOutValid ← mkAllForall outValPrfs fun tF => do
+    let s2 ← mkAppM ``Prod.snd #[← mkAppM ``Prod.snd #[tF]]
+    pure (mkApp (mkConst ``SizedBytes.Valid) s2)
+  let hAlign ← mkAllForall alignPrfs fun tF => do
+    let s2 ← mkAppM ``Prod.snd #[← mkAppM ``Prod.snd #[tF]]
+    let l ← mkAppM ``List.length #[mkApp (mkConst ``SizedBytes.toList) s2]
+    mkEq (← mkAppM ``HMod.hMod #[l, mkNatLit 4]) (mkNatLit 0)
+  let hOrigIdxLen ← mkAllForall origIdxPrfs fun tF => do
+    let s0 ← mkAppM ``Prod.fst #[tF]
+    let s1 ← mkAppM ``Prod.fst #[← mkAppM ``Prod.snd #[tF]]
+    withLocalDeclD `subProb (mkConst ``CecProb) fun pF => do
+      let parseTy ← mkEq (mkApp (mkConst ``parseCecProb) (mkApp (mkConst ``SizedBytes.toList) s0))
+        (mkApp2 (mkConst ``Option.some [.zero]) (mkConst ``CecProb) pF)
+      let lenL ← mkAppM ``List.length #[mkApp (mkConst ``SizedBytes.toList) s1]
+      let nodesE := mkApp (mkConst ``Aig.nodes) (mkApp (mkConst ``CecProb.orig) pF)
+      let gSz ← mkAppM ``Array.size #[nodesE]
+      let rhs ← mkMul (mkNatLit 4) gSz
+      mkForallFVars #[pF] (mkForall `hSub .default parseTy (← mkEq lenL rhs))
+  let hTrimAll ← mkAllForall trimPrfs fun tF => do
+    let s0 ← mkAppM ``Prod.fst #[tF]
+    let s1 ← mkAppM ``Prod.fst #[← mkAppM ``Prod.snd #[tF]]
+    let s2 ← mkAppM ``Prod.snd #[← mkAppM ``Prod.snd #[tF]]
+    let witL ← mkAppM ``HAppend.hAppend
+      #[mkApp (mkConst ``SizedBytes.toList) s1, mkApp (mkConst ``SizedBytes.toList) s2]
+    let insArr ← mkArrayLit (mkApp (mkConst ``List [.zero]) (mkConst ``UInt8))
+      [mkApp (mkConst ``SizedBytes.toList) origSb, mkApp (mkConst ``SizedBytes.toList) s0, witL]
+    let pred ← withLocalDeclD `obs (mkConst ``NativeObs) fun obsF => do
+      let p1 := mkApp2 (mkConst ``trimWitnessPost) insArr obsF
+      let p2 ← mkEq (mkApp (mkConst ``NativeObs.rc) obsF)
+        (mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) (mkNatLit 1))
+      mkLambdaFVars #[obsF] (mkApp2 (mkConst ``And) p1 p2)
+    mkAppM ``Exists #[pred]
+  let (_, hNonMul1All) ← buildListForallGen tripleSbTy nonMul1Triples nonMul1EquivPrfs fun tF => do
+    let s0 ← mkAppM ``Prod.fst #[tF]
+    withLocalDeclD `subProb (mkConst ``CecProb) fun pF => do
+      let parseTy ← mkEq (mkApp (mkConst ``parseCecProb) (mkApp (mkConst ``SizedBytes.toList) s0))
+        (mkApp2 (mkConst ``Option.some [.zero]) (mkConst ``CecProb) pF)
+      let resTy := mkApp (mkConst ``MiterEquiv) (mkApp (mkConst ``CecProb.toMiter) pF)
+      mkForallFVars #[pF] (mkForall `hSub .default parseTy resTy)
+  let allListE ← mkAppM ``HAppend.hAppend
+    #[nonMul1ListE, mkApp3 (mkConst ``List.cons [.zero]) tripleSbTy mul1Triple
+      (mkApp (mkConst ``List.nil [.zero]) tripleSbTy)]
+  let projOutLam ← withLocalDeclD `t tripleSbTy fun tF => do
+    mkLambdaFVars #[tF] (← mkAppM ``Prod.snd #[← mkAppM ``Prod.snd #[tF]])
+  let outSbsListE ← mkAppM ``List.map #[projOutLam, allListE]
+  let flatSbE := mkApp (mkConst ``sbConcatList) outSbsListE
+  let hOrigHdrV := mkSbValidProof origHdr20Sb
+  let hOrigBodyV := mkSbValidProof origBodySb
+  let hOrigSplit := mkDefEqRefl sbTy (mkApp2 (mkConst ``sbConcat) origHdr20Sb origBodySb) origSb
+  let hOrigHdrLen ← mkDecideProof
+    (← mkLe (mkNatLit 20) (mkApp (mkConst ``SizedBytes.len) origHdr20Sb))
+  let rd16 := mkApp (mkConst ``UInt32.toNat)
+    (mkApp2 (mkConst ``rdU32At) (mkApp (mkConst ``SizedBytes.toList) origHdr20Sb) (mkNatLit 16))
+  let hOrigOutEq := mkDefEqRefl natTy rd16 (mkNatLit origOutCount)
+  let hEntEq := mkDefEqRefl natTy
+    (← mkAppM ``HDiv.hDiv #[mkApp (mkConst ``SizedBytes.len) flatSbE, mkNatLit 4])
+    (mkNatLit totalEnt)
+  let covHdrSbE := mkApp (mkConst ``SizedBytes.ofList)
+    (mkApp2 (mkConst ``encodeCoverHdr) (mkNatLit origOutCount) (mkNatLit totalEnt))
+  let hCovSplit := mkDefEqRefl sbTy (mkApp2 (mkConst ``sbConcat) covHdrSbE flatSbE) coverSb
+  let mul1SubSb := mul1Triple.getArg! 2
+  let addSbDef (suffix : Name) (val : Lean.Expr) : MetaM Lean.Expr := do
+    let nm := ns ++ suffix
+    addDecl <| .defnDecl
+      { name := nm, levelParams := [], type := sbTy, value := val
+      , hints := .abbrev, safety := .safe }
+    return mkConst nm
+  let origC ← addSbDef `origCec2Bytes origSb
+  let mul1SubC ← addSbDef `mul1SubBytes mul1SubSb
+  let goldCutC ← addSbDef `goldCutBytes goldCutSb
+  let implCutC ← addSbDef `implCutBytes implCutSb
+  let mul1ShellC ← addSbDef `mul1ShellBytes mul1ShellSb
+  let arPacksNm := ns ++ `ariscaLanePacks
+  addDecl <| .defnDecl
+    { name := arPacksNm, levelParams := [], type := listSbTy, value := arListE
+    , hints := .abbrev, safety := .safe }
+  let arPacksC := mkConst arPacksNm
+  let loTy := mkAppN (mkConst ``NativeLayer4Lowering)
+    #[rmapExpr, origC, mul1SubC, goldCutC, implCutC, mul1ShellC, arPacksC]
+  let (certTy, certVal) ← withLocalDeclD `lo loTy fun loF => do
+    let fl ← mkAppM ``NativeLayer4Lowering.toFrontEndLowering #[loF]
+    let netStep ← mkAppM ``FrontEndLowering.netStep #[fl]
+    let invBit ← mkAppM ``FrontEndLowering.invBit #[fl]
+    let resTy := mkApp3 (mkConst ``Baochip1xSiliconCert) netStep rmapExpr invBit
+    let prf := mkAppN (mkConst ``baochip1x_silicon_correctness_native_layer4_live)
+      #[ mkNatLit covCap, mkNatLit cecWorkCap, rmapExpr, bijPrfExpr
+       , origSb, origHdr20Sb, origBodySb, coverSb
+       , mkNatLit origOutCount, mkNatLit totalEnt
+       , nonMul1ListE, mul1Triple
+       , goldCutSb, implCutSb, mul1ShellSb, mul1ShellHintsSb, arListE
+       , oCov, oG, oI, oShell
+       , hOrigHdrV, hOrigBodyV, hOrigSplit, hOrigHdrLen, hOrigOutEq
+       , hOutValid, hAlign, hOrigIdxLen, hTrimAll, hEntEq, hCovSplit
+       , hCoverPost, hNonMul1All, hGoldCutPost, hImplCutPost, hMul1ShellCecPost, hArAll, loF ]
+    return (← mkForallFVars #[loF] resTy, ← mkLambdaFVars #[loF] prf)
   addDecl <| .thmDecl {
     name := ns ++ `silicon_correctness, levelParams := [], type := certTy, value := certVal }
 
