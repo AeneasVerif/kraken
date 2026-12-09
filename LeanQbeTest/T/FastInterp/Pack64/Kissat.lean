@@ -153,13 +153,198 @@ private theorem ks_pack64_sound {prog : Prog}
         let rcSatSafe := runFastInterpRc V satBs ByteArray.empty work trivial h2
         let plan := scanSuperOps V.P
         let fusedCount := plan.foldl (fun acc b => if b != 0 then acc + 1 else acc) 0
+        -- Verify STDKERNEL-KISSAT-1 static hits across all 4 new pure-Lean kernels on Kissat
+        let (nU32Eq, nMemSub1, nWatchCnt, nWatchSkip) :=
+          pp.stdKernels.foldl (fun (a, b, c, d) k =>
+            match k.desc with
+            | .scan (.u32ShlEq s) => (if s.postInc then a + 1 else a, b, c, d)
+            | .mem m => (a, if m.dstIdxSub1 then b + 1 else b, c, d)
+            | .indirectScan (.u32U32Count u) =>
+              (a, b, if u.watchCount?.isSome then c + 1 else c, d)
+            | .indirectScan (.i32AbsScan s) =>
+              (a, b, c, if s.watchSkip?.isSome then d + 1 else d)
+            | _ => (a, b, c, d)) (0, 0, 0, 0)
         P.fns.size == kissatModule.fns.length + 1 &&
           checkPacked V.P pp && verifySuperScan V.P plan &&
           verifySuperWords V.P pp.words && fusedCount > 100 && pp.consts.size < 256 * 8 &&
+          nU32Eq ≥ 1 && nMemSub1 ≥ 1 && nWatchCnt ≥ 4 && nWatchSkip ≥ 3 &&
           rcPhpPack == 20 && rcPhpPack == rcPhpSafe &&
           rcSatPack == 10 && rcSatPack == rcSatSafe
       else false
     else false
+
+-- Synthetic unit & execution tests for all 4 STDKERNEL-KISSAT-1 pure-Lean kernels
+private def mkU32Mem (words : List UInt32) : ByteArray := Id.run do
+  let mut ba := ByteArray.mk (Array.replicate (words.length * 4 + 64) 0)
+  for (w, i) in words.zipIdx do
+    let off := i * 4
+    ba := ba.set! off w.toUInt8
+    ba := ba.set! (off + 1) (w >>> 8).toUInt8
+    ba := ba.set! (off + 2) (w >>> 16).toUInt8
+    ba := ba.set! (off + 3) (w >>> 24).toUInt8
+  return ba
+
+private def rdU32Mem (ba : ByteArray) (idx : Nat) : UInt32 :=
+  let off := idx * 4
+  (ba.get! off).toUInt32 ||| ((ba.get! (off + 1)).toUInt32 <<< 8) |||
+    ((ba.get! (off + 2)).toUInt32 <<< 16) ||| ((ba.get! (off + 3)).toUInt32 <<< 24)
+
+private def mkHiFrame (nSlots : Nat) (vals : List (Nat × UInt64)) : ByteArray := Id.run do
+  let mut hi := ByteArray.mk (Array.replicate (nSlots * 8) 0)
+  for (s, v) in vals do
+    let off := s * 8
+    for k in [:8] do
+      hi := hi.set! (off + k) (v >>> (k * 8).toUInt64).toUInt8
+  return hi
+
+private def rdHiSlot (hi : ByteArray) (s : Nat) : UInt64 := Id.run do
+  let off := s * 8
+  let mut acc : UInt64 := 0
+  for k in [:8] do
+    acc := acc ||| ((hi.get! (off + k)).toUInt64 <<< (k * 8).toUInt64)
+  return acc
+
+-- 1. `ScanKernel.u32Eq` (`postInc=true`) + 2. `MemKernel` (`dstIdxSub1=true`)
+#guard
+  let fn1 : FnInfo := { entry := 0, codeLen := 6, arity := 4, retCount := 1, numSlots := 6 }
+  let sl1 : Array Instr := #[
+    .ld4x 5 0 1 0 0xffffffff,
+    .addI 1 1 1 0xffffffffffffffff,
+    .jeq 5 2 4,
+    .jult 1 3 0,
+    .ret 1,
+    .ret 1
+  ]
+  let live1 := Array.replicate 6 (Array.replicate 6 true |>.set! 5 false)
+  let okScan :=
+    match checkScanU32ShlEqAt fn1 sl1 live1 0 with
+    | some d =>
+      let mem := mkU32Mem [11, 22, 33, 44, 55]
+      let hiHit := mkHiFrame 6 [(0, 0), (1, 0), (2, 33), (3, 5)]
+      let hiMiss := mkHiFrame 6 [(0, 0), (1, 0), (2, 99), (3, 5)]
+      let badLive := Array.replicate 6 (Array.replicate 6 true)
+      if h1 : hiHit.size < USize.size then
+        if h2 : hiMiss.size < USize.size then
+          match execScanKernelHiLin (.u32ShlEq d) hiHit mem h1,
+                execScanKernelHiLin (.u32ShlEq d) hiMiss mem h2 with
+          | .ok ex1 hi1 _, .ok ex2 hi2 _ =>
+            d.postInc && ex1 == 4 && rdHiSlot hi1 1 == 3 &&
+              ex2 == 4 && rdHiSlot hi2 1 == 5 &&
+              (checkScanU32ShlEqAt fn1 sl1 badLive 0).isNone
+          | _, _ => false
+        else false
+      else false
+    | none => false
+  let fn2 : FnInfo := { entry := 0, codeLen := 7, arity := 3, retCount := 1, numSlots := 6 }
+  let sl2 : Array Instr := #[
+    .subI 2 1 1 0xffffffffffffffff,
+    .shlI 2 2 2 0xffffffffffffffff,
+    .addM 2 0 2 0xffffffffffffffff,
+    .ld4x 5 0 1 0 0xffffffff,
+    .st4 5 2,
+    .incjlt 1 3 0,
+    .ret 1
+  ]
+  let live2 := Array.replicate 7 (Array.replicate 6 false |>.set! 1 true)
+  let okMem :=
+    match checkMemKernelAt #[fn2] fn2 sl2 live2 0 with
+    | some d =>
+      let mem := mkU32Mem [10, 20, 30, 40, 50]
+      let hi0 := mkHiFrame 6 [(0, 0), (1, 1), (3, 5)]
+      if h : hi0.size < USize.size then
+        match execMemKernelHi d hi0 mem h with
+        | .ok _ hi' mem' =>
+          d.dstIdxSub1 && rdHiSlot hi' 1 == 5 &&
+            rdU32Mem mem' 0 == 20 && rdU32Mem mem' 1 == 30 &&
+            rdU32Mem mem' 2 == 40 && rdU32Mem mem' 3 == 50 && rdU32Mem mem' 4 == 50
+        | .fallback _ _ => false
+      else false
+    | none => false
+  okScan && okMem
+
+-- 3. `IndirectScanKernel.watchCount` + 4. `IndirectScanKernel.watchSkip` (`kl`-anchored)
+#guard
+  let fnC : FnInfo := { entry := 0, codeLen := 9, arity := 4, retCount := 1, numSlots := 9 }
+  let slC : Array Instr := #[
+    .ld4x 4 2 0 0 0xffffffff,
+    .andI 5 4 0x80000000,
+    .cmpI 1 6 5 0 32,
+    .addI 7 0 1 0xffffffffffffffff,
+    .addI 8 0 2 0xffffffffffffffff,
+    .select 0 6 7 8,
+    .addI 3 3 1 0xffffffff,
+    .jult 0 1 0,
+    .ret 3
+  ]
+  let liveC := Array.replicate 9 (#[true, true, true, true, false, false, false, false, false])
+  let okWC :=
+    match checkIndWatchCountAt fnC slC liveC 0 with
+    | some wc =>
+      -- [bin, large(2w), bin, large(2w)] = 6 words, 4 watches
+      let mem :=
+        mkU32Mem [0x80000001, 0x00000002, 0xdeadbeef, 0x80000003, 0x00000004, 0xcafebabe]
+      let hi0 := mkHiFrame 9 [(0, 0), (1, 6), (2, 0), (3, 10)]
+      if h : hi0.size < USize.size then
+        match execIndWatchCountHi wc hi0 mem h with
+        | .ok ex hi' _ =>
+          ex == 8 && rdHiSlot hi' 0 == 6 && rdHiSlot hi' 3 == 14 &&
+            (checkIndWatchCountAt fnC slC (Array.replicate 9 (Array.replicate 9 true)) 0).isNone
+        | .fallback _ _ => false
+      else false
+    | none => false
+  let fnS : FnInfo := { entry := 0, codeLen := 22, arity := 5, retCount := 1, numSlots := 10 }
+  -- st=0..4, largeUnsat=5, kl=6..10, bin=11..17, binUnsat=18, bl=19..20, end=21
+  let slS : Array Instr := #[
+    .ld4x 5 3 0 0 0xffffffff,
+    .jtst 5 0x80000000 11,
+    .ld4x 6 3 0 4 0xffffffff,
+    .addI 0 0 2 0xffffffffffffffff,
+    .jvgt 4 5 6,
+    .ret 0,
+    .st4x 5 3 1 0,
+    .st4x 6 3 1 4,
+    .addI 1 1 2 0xffffffffffffffff,
+    .jult 0 2 0,
+    .jmp 21,
+    .addI 0 0 1 0xffffffffffffffff,
+    .andI 7 5 0x7fffffff,
+    .addM 8 4 7 0xffffffffffffffff,
+    .ld1 9 8 255,
+    .st4x 5 3 1 0,
+    .addI 1 1 1 0xffffffffffffffff,
+    .jsgt8 9 19,
+    .ret 9,
+    .jult 0 2 0,
+    .jmp 21,
+    .ret 1
+  ]
+  let liveS := Array.replicate 22 (Array.replicate 10 false)
+  let okWS :=
+    match checkIndWatchSkipAt fnS slS liveS 6 with
+    | some ws =>
+      -- vals at byte 64: vals[0]=1 (sat), vals[1]=1 (sat), vals[2]=0 (unsat), vals[3]=255 (-1)
+      let mem := (mkU32Mem [0, 0, 0, 0, 0x80000001, 0x00000000, 0x11112222, 0x80000002])
+        |>.set! 64 1 |>.set! 65 1 |>.set! 66 0 |>.set! 67 255
+      -- Case A (compaction q=0 < p=4 -> bin unsat at idx 7)
+      let hiA := mkHiFrame 10 [(0, 4), (1, 0), (2, 8), (3, 0), (4, 64), (5, 0xaa), (6, 0xbb)]
+      -- Case B (p == endV -> direct endOff)
+      let hiB := mkHiFrame 10 [(0, 2), (1, 0), (2, 2), (3, 0), (4, 64), (5, 0xcc), (6, 0xdd)]
+      if hA : hiA.size < USize.size then
+        if hB : hiB.size < USize.size then
+          match execIndWatchSkipHi ws hiA mem hA, execIndWatchSkipHi ws hiB mem hB with
+          | .ok exA hiA' memA', .ok exB hiB' memB' =>
+            ws.headerOff == 6 && exA == 18 &&
+              rdHiSlot hiA' 0 == 8 && rdHiSlot hiA' 1 == 6 && rdHiSlot hiA' 9 == 0 &&
+              rdU32Mem memA' 0 == 0xaa && rdU32Mem memA' 1 == 0xbb &&
+              rdU32Mem memA' 2 == 0x80000001 && rdU32Mem memA' 5 == 0x80000002 &&
+              exB == 21 && rdHiSlot hiB' 1 == 2 &&
+              rdU32Mem memB' 0 == 0xcc && rdU32Mem memB' 1 == 0xdd &&
+              (checkIndWatchSkipAt fnS slS (Array.replicate 22 (Array.replicate 10 true)) 6).isNone
+          | _, _ => false
+        else false
+      else false
+    | none => false
+  okWC && okWS
 
 
 #eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [``ks_pack64_sound]

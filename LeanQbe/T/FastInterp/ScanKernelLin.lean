@@ -680,7 +680,8 @@ private theorem execScanU32OrEqHiLin_match (desc : ScanU32OrEqDesc) (hi mem : By
               i0 lim base target mem with
           | none => .fallback hi mem
           | some (found, iFinal) =>
-            let hi1 := Frame.set hi desc.sIdx iFinal hsIdx hhi
+            let iOut := if found && desc.postInc then iFinal + 1 else iFinal
+            let hi1 := Frame.set hi desc.sIdx iOut hsIdx hhi
             .ok (if found then desc.foundOff else desc.exitOff) hi1 mem
         else .fallback hi mem
       else .fallback hi mem
@@ -1674,6 +1675,44 @@ public theorem scanU32ShlEqIdxFast_spec (base target maskSh lim : UInt64) (sh : 
 termination_by lim.toNat - i.toNat
 decreasing_by exact scan_dec_lt hlt
 
+/-- Fast specialized `u32` equality scan (`sh = 0, maskSh = 0xffffffff`): zero shift/mask. -/
+def scanU32EqIdxFast (base target lim : UInt64) (mem : @& ByteArray)
+    (hsz : mem.size < USize.size) (hfit : base.toNat + lim.toNat * 4 ≤ mem.size)
+    (i : UInt64) : UInt64 :=
+  if hlt : i < lim then
+    let v := ld4 mem (scanU32Addr base i).toUSize (scanRange4_addr_ok hfit hsz hlt) hsz
+    if v == target then i
+    else scanU32EqIdxFast base target lim mem hsz hfit (i + 1)
+  else i
+termination_by lim.toNat - i.toNat
+decreasing_by exact scan_dec_lt hlt
+
+private theorem scanU32EqIdxFast_eq (base target lim : UInt64) (mem : ByteArray)
+    (hsz : mem.size < USize.size) (hfit : base.toNat + lim.toNat * 4 ≤ mem.size)
+    (i : UInt64) :
+    scanU32EqIdxFast base target lim mem hsz hfit i =
+      scanU32ShlEqIdxFast base target 0xffffffff lim 0 mem hsz hfit i := by
+  rw [scanU32EqIdxFast, scanU32ShlEqIdxFast]
+  by_cases hlt : i < lim
+  · simp only [hlt, ↓reduceDIte]
+    have hm : (ld4 mem (scanU32Addr base i).toUSize (scanRange4_addr_ok hfit hsz hlt) hsz <<<
+        (0 : UInt8).toUInt64) &&& 0xffffffff =
+        ld4 mem (scanU32Addr base i).toUSize (scanRange4_addr_ok hfit hsz hlt) hsz := by
+      have hlt32 : (ld4 mem (scanU32Addr base i).toUSize
+          (scanRange4_addr_ok hfit hsz hlt) hsz).toNat < 2 ^ 32 := by
+        unfold ld4; exact UInt32.toNat_lt _
+      apply UInt64.toNat.inj
+      rw [UInt64.toNat_and, UInt64.toNat_shiftLeft]
+      change (((ld4 mem _ _ hsz).toNat <<< 0) % 2 ^ 64) &&& (2 ^ 32 - 1) = (ld4 mem _ _ hsz).toNat
+      rw [Nat.shiftLeft_zero, Nat.mod_eq_of_lt (by omega), Nat.and_two_pow_sub_one_eq_mod,
+        Nat.mod_eq_of_lt hlt32]
+    rw [hm]; split
+    · rfl
+    · exact scanU32EqIdxFast_eq base target lim mem hsz hfit (i + 1)
+  · simp only [hlt, ↓reduceDIte]
+termination_by lim.toNat - i.toNat
+decreasing_by exact scan_dec_lt hlt
+
 @[inline] def execScanU32ShlEqHiCPS {α : Type} (desc : @& ScanU32ShlEqDesc) (hi mem : ByteArray)
     (hhi : hi.size < USize.size)
     (kOk : (exitOffU : USize) → (hi' mem' : ByteArray) →
@@ -1702,7 +1741,8 @@ decreasing_by exact scan_dec_lt hlt
     let finishShl (found : Bool) (iF : UInt64)
         (hres : scanU32ShlEq desc.idx32 desc.isRotated desc.sh desc.maskSh i0 lim base target mem =
           some (found, iF)) : α :=
-      let hi1 := Frame.set hi desc.sIdx iF hsIdx hhi
+      let iOut := if found && desc.postInc then iF + 1 else iF
+      let hi1 := Frame.set hi desc.sIdx iOut hsIdx hhi
       let ex := if found then desc.foundOff else desc.exitOff
       kOk (USize.ofNat ex) hi1 mem ⟨ex, rfl, by
         unfold execScanU32ShlEqHiLin
@@ -1723,10 +1763,20 @@ decreasing_by exact scan_dec_lt hlt
         let i1 := i0 + 1
         if hlt : i1 < lim then
           let hfit := scanRange4OkU64_fit hsz hlt hparts.2.2
-          let iF := scanU32ShlEqIdxFast base target desc.maskSh lim desc.sh mem hsz hfit i1
+          let iF := if hEq : desc.sh == 0 && desc.maskSh == 0xffffffff then
+              scanU32EqIdxFast base target lim mem hsz hfit i1
+            else
+              scanU32ShlEqIdxFast base target desc.maskSh lim desc.sh mem hsz hfit i1
+          have hiFEq : iF = scanU32ShlEqIdxFast base target desc.maskSh lim desc.sh
+              mem hsz hfit i1 := by
+            dsimp only [iF]; split
+            · rename_i hEq
+              simp only [Bool.and_eq_true, beq_iff_eq] at hEq
+              rw [hEq.1, hEq.2]; exact scanU32EqIdxFast_eq ..
+            · rfl
           finishShl (decide (iF < lim)) iF (by
             unfold scanU32ShlEq
-            rw [dite_eq_left hchk, dite_eq_left hrot, ite_eq_right hw0, dite_eq_left hlt]
+            rw [dite_eq_left hchk, dite_eq_left hrot, ite_eq_right hw0, dite_eq_left hlt, hiFEq]
             exact congrArg some (scanU32ShlEqIdxFast_spec base target desc.maskSh lim desc.sh
               mem hsz hfit i1))
         else
