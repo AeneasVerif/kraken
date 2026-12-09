@@ -11,7 +11,6 @@ Common Kraken executable layout.
 
 namespace Kraken
 
-
 abbrev Label := String
 
 class Labels where label? : Label → Option Int64
@@ -309,6 +308,35 @@ theorem Program.map_size_toExecutable_eq (p : Program Instr Const) [l : Layout p
   generalize (l.size) = sz
   induction p generalizing sz <;> simp [List.mapIdx_cons, *]
 
+theorem Program.addrOf_length (p : Program Instr Const) [l : Layout p] :
+    p.toExecutable.addrOf p.length = l.start + .ofNat p.size := by
+  rw [Executable.addrOf, Executable.sizeBefore, ← Program.map_size_toExecutable_eq p]
+  simp [Layout.apply, List.take_of_length_le]
+
+theorem Program.addrOf_take_length (p₁ p₂ : Program Instr Const) [l : Layout (p₁ ++ p₂)] :
+    (letI := l.take p₁; p₁.toExecutable.addrOf p₁.length) = (l.drop p₁).start := by
+  letI := l.take p₁
+  rw [Program.addrOf_length p₁, Program.size, Layout.mapIdx_size_take_const]
+  rfl
+
+theorem Program.addrOf_drop (p₁ p₂ : Program Instr Const) [l : Layout (p₁ ++ p₂)] (i : Nat) :
+    (letI := l.drop p₁; p₂.toExecutable.addrOf i) =
+      (p₁ ++ p₂).toExecutable.addrOf (p₁.length + i) := by
+  letI := l.take p₁; letI := l.drop p₁
+  have hprog : (p₁ ++ p₂).toExecutable.program =
+      p₁.toExecutable.program ++ p₂.toExecutable.program := by
+    simp only [Layout.apply, List.mapIdx_append]
+    congr 1 <;> simp
+  have hlen : p₁.toExecutable.program.length = p₁.length := by simp [Layout.apply]
+  rw [Executable.addrOf, Executable.addrOf, Executable.sizeBefore_add,
+      Executable.sizeBefore, Executable.sizeBefore,
+      hprog, List.take_left' hlen, List.drop_left' hlen,
+      Program.map_size_toExecutable_eq p₁,
+      Int64.ofNat_add, ← Int64.add_assoc]
+  simp only [Layout.apply]
+  rw [← Program.addrOf_take_length p₁ p₂, Program.addrOf_length p₁]
+  rfl
+
 theorem Executable.sizeBefore_le (n : Nat) :
     e.sizeBefore n ≤ (e.program.map (·.size)).sum := by
   simpa [sizeBefore, List.take_of_length_le (Nat.le_max_right n e.program.length)] using
@@ -478,12 +506,7 @@ theorem Program.toExecutable_append_withAddresses (p₁ p₂ : Program Instr Con
     · simp [List.getElem?_mapIdx, List.getElem?_eq_none (Nat.le_of_not_lt hi)]
   · refine List.ext_getElem? fun i => ?_
     have hadr : (p₁ ++ p₂).toExecutable.addrOf (i + p₁.length) = p₂.toExecutable.addrOf i := by
-      rw [Nat.add_comm, Executable.addrOf, Executable.sizeBefore_add, Executable.sizeBefore,
-          Executable.addrOf, Executable.sizeBefore, hprog, List.take_left' hlen,
-          List.drop_left' hlen, Program.map_size_toExecutable_eq p₁]
-      change l.start + .ofNat (_ + _) = l.start + .ofNat _ + .ofNat _
-      simp only [Program.size, Layout.mapIdx_size_take_const]
-      grind
+      rw [Nat.add_comm, ← Program.addrOf_drop p₁ p₂ i]
     simp only [List.getElem?_mapIdx, hadr, Layout.size_drop]
 
 theorem label?_eq_some_mem {p : Program Instr Const} [Layout p] {l : Label} {a : Int64}
