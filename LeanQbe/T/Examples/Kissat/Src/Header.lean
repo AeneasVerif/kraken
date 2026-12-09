@@ -171,6 +171,8 @@ typedef struct {
   u64 used_1[128];
 } M6HdrExt;
 
+// -- intentional deviation: fixed-workspace FullM6Hdr prepends 2304B M6HdrExt before FullHdr
+// at negative offset (h - M6_EXT_BYTES), replacing heap malloc/realloc/calloc.
 typedef struct {
   M6HdrExt ext;
   FullHdr base;
@@ -416,6 +418,8 @@ _Static_assert(offsetof(FullHdr, res_sz) == 1144, \"FullHdr.res_sz offset must b
 #define KO_RES                2784u
 #define KO_ARENA              2912u
 #define KM_LRN                0x40000000u
+// -- intentional deviation: KM_CORE_FID (0x80000000u) kept pass-local in Src/Definition.lean
+// (excluded here after M7 fallback KM_CORE_M7 removal in 5ecd798af).
 "
 
 end

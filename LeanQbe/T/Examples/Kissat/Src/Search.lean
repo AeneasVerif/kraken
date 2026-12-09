@@ -204,6 +204,7 @@ u64 kissat_solve_bytes_seeded(u64 cnf_ptr, u64 cnf_len, u64 work_ptr,
                               u64 work_cap, u64 fuel, u64 seed) {
   if (fuel == 0ULL || cnf_ptr == 0ULL || work_ptr == 0ULL) { return 0ULL; }
   if (cnf_len > (~0ULL) - cnf_ptr || work_cap > (~0ULL) - work_ptr) { return 0ULL; }
+  // -- intentional deviation: fixed-workspace ABI (8B-align + 2304B M6HdrExt + FullHdr).
   u64 pad = (8ULL - (work_ptr & 7ULL)) & 7ULL;
   if (work_cap < pad + M6_HDR_TOTAL_BYTES) { return 0ULL; }
   u64 work_base = work_ptr + pad;
@@ -228,6 +229,7 @@ u64 kissat_solve_bytes_seeded(u64 cnf_ptr, u64 cnf_len, u64 work_ptr,
     kissat_extend(h);
     h->d.mv = orig_mv;
     h->bva_cap = h->max_vars - orig_mv;
+    // -- intentional deviation: mandatory kissat_check_model SAT guard unless seed bit 63.
     if ((seed >> 63) == 0ULL) {
       u64 ok = kissat_check_model(cnf_ptr, cnf_end, &h->d, (i8 *)h->values, orig_mv);
       return (ok == 1ULL) ? 10ULL : 0ULL;
