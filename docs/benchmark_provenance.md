@@ -5,6 +5,58 @@ Raw commit pins, methodology notes, and per-pair timings moved from
 
 ---
 
+## Dual-Arch DevRez #6 Post-Wave-8 Benchmark (`05e693bb3`, `2026-12-09`)
+
+- **Base Commit & Date:** `05e693bb3` + full dual-arch certificate refresh (`2026-12-09`; `segs=41`,
+  `fns=418`, `heavy=171`, `cross_shards=78`, `fidelity_obj=20`, `detreloc=OK`); full tables and
+  per-bucket breakdowns in [reports/devrez6_dual_arch.md](reports/devrez6_dual_arch.md)
+- **Architectures Tested:**
+  - **AMD EPYC Zen 5** (`x86_64`, `AMD EPYC 9B45`, `128` cores/socket, `clang 23.1.3 -O3`)
+  - **Arm Neoverse-V2** (`aarch64`, `Neoverse-V2`, `80` cores/socket, `aarch64-clang -O3`, `0`
+    Arm64 `FallNOP` bytes across all `9` suites)
+- **Certified `.text` Containment & Verification (`FEmitData` + `AsmV2`, `418` fns, `relocs = []`):**
+  - `x86-64` `loopAlign=true` (`fid_x64_obj_sound_aligned`): `305,169 B` (`-4.7%` vs. `644fdcc59`),
+    `sha256=81ef8211d0185aacc00f24ddbeafab966de0917faaac1c83c3f2efe70a39189b`
+  - `x86-64` `loopAlign=false` (`fid_x64_obj_sound`): `293,903 B` (`-4.7%` vs. `644fdcc59`),
+    `sha256=57f1a33d96254e54908ea1ef79e66511aba5f8a5e23378fef6c1817c37306231`
+  - `AArch64` `loopAlign=true` (`fid_arm64_obj_sound_aligned`): `267,044 B` (`-8.1%` vs. `644fdcc59`),
+    `sha256=f45e4fff38902536c32a30bd9a2f763e6852682710621403bc6bdff4b3422930`
+  - `AArch64` `loopAlign=false` (`fid_arm64_obj_sound`): `264,356 B` (`-4.8%` vs. `644fdcc59`),
+    `sha256=b5949e3216b0703734f486acc9549d5319ebfe2d6b2a1dc427c82732878f2590`
+- **Correctness & Parity:** `0` cross-solver or cross-ISA disagreements across all `1,120` Suite A
+  Reconciled CNFs (`512 MiB` adaptive workspace) and `107` landing CNFs (`3×` reps), `100%` 48-key
+  telemetry parity (`102/102` on both ISAs), `31/31` (`620/620` runs per ISA) 8-suite + 9th
+  `SundanceCheck` C0 parity, and `162/320` identical Sundance `dev` solves (`56/56` verified UNSAT
+  CPCP certificates, `0` contradictions).
+- **Live Survival SVG:** Generated
+  [kissat_dual_arch_survival.svg](../img/kissat_dual_arch_survival.svg) (`30,106 B < 40 KB`,
+  `8` curves, `319–321` vertices/curve) via
+  [plot_dual_arch_survival.py](../bench/kissat/plot_dual_arch_survival.py).
+
+| Suite (`8+1-Suite C0`, `5×` ABBA) | Workloads | x86-64 Ratio (Med) | x86-64 `.text` Ratio | AArch64 Ratio (Med) | AArch64 `.text` Ratio |
+|---|---:|---:|---:|---:|---:|
+| **Collatz** | 1 | `0.894×` | `0.958×` | `1.033×` | `1.098×` |
+| **LRAT** | 1 | `1.047×` | `1.055×` | `1.018×` | `0.897×` |
+| **UnionFind** | 2 | `1.019×` | `0.495×` | `0.912×` | `0.594×` |
+| **BigNum** | 4 | `0.705×` | `0.564×` | `0.821×` | `0.706×` |
+| **Arisca** | 1 | `1.015×` | `0.977×` | `1.044×` | `0.914×` |
+| **Bitblast** | 1 | `0.999×` | `0.760×` | `1.042×` | `0.902×` |
+| **Cec** | 1 | `1.004×` | `0.854×` | `1.055×` | `0.979×` |
+| **Kissat** | 18 | `1.006×` | `1.026×` | `1.046×` | `1.116×` |
+| **8-Suite Geomean** | **29** | **`0.955×`** | **`0.809×`** | **`0.993×`** | **`0.884×`** |
+| **SundanceCheck** *(9th)* | 2 | `0.870×` | `0.924×` | `0.886×` | `0.974×` |
+| **9-Suite Geomean** | **31** | **`0.945×`** | **`0.821×`** | **`0.981×`** | **`0.893×`** |
+
+- **Sundance `dev` 4-Stage Self-Certifying Proof Overhead (`320` SMT2 + `4` CPC1, `56` certified UNSAT):**
+  - **AMD EPYC Zen 5:** `sun_chk_qbe` median check time `0.021 ms` (`32.69 MB/s`, `9.8%` median
+    share, `1.369×` geomean `total_certified / solve_only`, total `14.582 ms` vs. `9.508 ms`
+    solve-only).
+  - **Arm Neoverse-V2:** `sun_chk_qbe` median check time `0.018 ms` (`31.52 MB/s`, `8.5%` median
+    share, `1.394×` geomean `total_certified / solve_only`, total `16.315 ms` vs. `10.582 ms`
+    solve-only).
+
+---
+
 ## Dual-Arch DevRez #5 Post-Wave-7 Benchmark (`644fdcc59`, `2026-12-08`)
 
 - **Base Commit & Date:** `644fdcc59` + refreshed dual-arch certs (`2026-12-08`, post-Wave-6 &
@@ -24,11 +76,12 @@ Raw commit pins, methodology notes, and per-pair timings moved from
 - **Correctness & Parity:** `0` cross-solver or cross-ISA disagreements across all `1,120` Suite A
   Reconciled CNFs and `107` landing CNFs, `100%` 36-key telemetry parity (`102/102` on both ISAs),
   and `29/29` (`580/580` runs) 8-suite C0 parity on both ISAs.
-- **Survival Dataset & SVG:** Exported compact `.csv.xz` (`31,132 B`, `1,120` rows,
-  `sha256=4d5ea8eae073`) and generated
-  [kissat_dual_arch_survival.svg](../img/kissat_dual_arch_survival.svg) (`30,130 B < 40 KB`,
-  `8` curves, `318–321` vertices/curve) via
-  [plot_dual_arch_survival.py](../bench/kissat/plot_dual_arch_survival.py).
+- **Historical Survival Dataset & SVG (superseded by `05e693bb3` above):** Exported compact
+  `.csv.xz` (`31,132 B`, `1,120` rows, `sha256=4d5ea8eae073`) and generated a `30,130 B` SVG
+  (`8` curves, `318–321` vertices/curve) via
+  [plot_dual_arch_survival.py](../bench/kissat/plot_dual_arch_survival.py) (superseded by the
+  live `30,106 B` `05e693bb3` SVG in
+  [kissat_dual_arch_survival.svg](../img/kissat_dual_arch_survival.svg)).
 
 | Suite (`8-Suite C0`, `5×` ABBA) | Workloads | x86-64 Ratio (Med) | x86-64 `.text` Ratio | AArch64 Ratio (Med) | AArch64 `.text` Ratio |
 |---|---:|---:|---:|---:|---:|

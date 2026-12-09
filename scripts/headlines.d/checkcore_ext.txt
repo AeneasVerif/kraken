@@ -1,0 +1,21 @@
+# One per line: <module to import> <fully qualified constant>.
+# Unified 292-fn CheckCoreExt SMT proof checker (147-fn SubLink + 145-fn CheckCore + SubDispatch 0x0081..0x0088 + Unsat/UnsatDt across Cpc & Sundance, <= std3).
+LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubLink LeanQbe.T.Examples.Cpc.CheckCore.Proofs.sharedSubCheckerFns_len
+LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubLink LeanQbe.T.Examples.Cpc.CheckCore.Proofs.sharedSubCheckersMod_checkAcyclic
+LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubLink LeanQbe.T.Examples.Cpc.CheckCore.Proofs.sharedSubCheckerFns_nodup
+LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubLink LeanQbe.T.Examples.Cpc.CheckCore.Proofs.sharedSubCheckers_ok
+LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubLink LeanQbe.T.Examples.Cpc.CheckCore.Proofs.sharedSubCheckersMod_ok
+LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.AcCrpLia LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.has_cpc_dispatch_rule_phase1_of_mode
+LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.AcCrpLia LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.cpcSubAcCrpLia_tableImpl
+LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.AcCrpLia LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.checkCoreLocal_tableImpl
+LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.AcCrpLia LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.checkCoreExtMod_len
+LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.AcCrpLia LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.checkCoreExtModule_ok
+LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges LeanQbe.T.Examples.Cpc.CheckCore.Proofs.subBundle_rawSubDispatch_sound
+LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges LeanQbe.T.Examples.Cpc.CheckCore.Proofs.rawSubDispatchStepOk_sound
+LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges LeanQbe.T.Examples.Cpc.CheckCore.Proofs.rawSubDispatchStepOk_soundDt
+LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges LeanQbe.T.Examples.Cpc.CheckCore.Proofs.rawPhase1CoreRuleOk_sound
+LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges LeanQbe.T.Examples.Cpc.CheckCore.Proofs.rawCheckCoreRuleOk_soundDt
+LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges LeanQbe.T.Examples.Cpc.CheckCore.Proofs.unsat_of_rawProofOk_phase1
+LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges LeanQbe.T.Examples.Cpc.CheckCore.Proofs.unsatDt_of_rawProofOkExt
+LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges LeanQbe.T.Examples.Cpc.CheckCore.Proofs.cpc_check_phase1_core_bytes_unsat
+LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges LeanQbe.T.Examples.Cpc.CheckCore.Proofs.cpc_check_sundance_core_bytes_unsatDt

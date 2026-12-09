@@ -72,7 +72,7 @@ checklist.
 
 ## Using the embedded syntax
 
-One is able to embed X64 and AArch64 assemlby into Lean by using the 
+One is able to embed X64 and AArch64 assembly into Lean by using the
 `⸨prog| ... ⸩` syntax (braces typed as `\((`), which gets transformed by the
 elaborator into the Lean model used internally by Kraken. To parameterize over
 parts of our program, it is useful to use antiquotations `❰...❱` (braces typed
