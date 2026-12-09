@@ -45,6 +45,7 @@ globs = [
   "LeanQbe.T.Amd64.Examples.NativeGrindLinarith",
   "LeanQbe.T.Amd64.Examples.NativeHmacHkdf",
   "LeanQbe.T.Amd64.Examples.NativeLratBytes",
+  "LeanQbe.T.Amd64.Examples.NativeMulCut",
   "LeanQbe.T.Amd64.Examples.NativeShardCover",
   "LeanQbe.T.Amd64.Frame",
   "LeanQbe.T.Amd64.FrameLemmas",

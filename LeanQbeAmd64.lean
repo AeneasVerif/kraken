@@ -846,6 +846,7 @@ public import LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs
 public import LeanQbe.T.Amd64.Examples.NativeGrindLinarith
 public import LeanQbe.T.Amd64.Examples.NativeHmacHkdf
 public import LeanQbe.T.Amd64.Examples.NativeLratBytes
+public import LeanQbe.T.Amd64.Examples.NativeMulCut
 public import LeanQbe.T.Amd64.Examples.NativeShardCover
 public import LeanQbe.T.Amd64.Examples.NativeSundanceCheck
 public import LeanQbe.T.Amd64.Examples.NativeSundanceCheck.S01
