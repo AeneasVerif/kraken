@@ -98,6 +98,9 @@ public import LeanQbe.T.FastInterp.ParallelCompile
 public import LeanQbe.T.FastInterp.ProgClosed
 public import LeanQbe.T.FastInterp.RB64
 public import LeanQbe.T.FastInterp.RB64.Compile
+public import LeanQbe.T.FastInterp.RB64.CompileLemmas
+public import LeanQbe.T.FastInterp.RB64.CompileLemmasCode
+public import LeanQbe.T.FastInterp.RB64.CompileLemmasRel
 public import LeanQbe.T.FastInterp.RB64.Emit
 public import LeanQbe.T.FastInterp.RB64.EmitLemmas
 public import LeanQbe.T.FastInterp.RB64.EmitLemmasArith
@@ -118,6 +121,8 @@ public import LeanQbe.T.FastInterp.RB64.Sem
 public import LeanQbe.T.FastInterp.RB64.SemLemmas
 public import LeanQbe.T.FastInterp.RB64.Statements
 public import LeanQbe.T.FastInterp.RB64.VM
+public import LeanQbe.T.FastInterp.RB64.WfLemmas
+public import LeanQbe.T.FastInterp.RB64.WfLemmasOp
 public import LeanQbe.T.FastInterp.Realization
 public import LeanQbe.T.FastInterp.RelLemmas
 public import LeanQbe.T.FastInterp.ScanKernel
