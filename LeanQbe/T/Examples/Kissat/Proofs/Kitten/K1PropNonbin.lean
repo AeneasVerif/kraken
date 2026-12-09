@@ -287,19 +287,21 @@ private theorem k1_prop_reloc_wsteps {Γ : Env} {Q : Post [i32]} {X : XPost}
                       exact sep_cast hm3 (by ac_rfl)
 
 c0_subexpr! k1PropNonbinLoadSub from kitten_propagate_body at
-  [to_jnz, jnzF, to_group, body 0, to_jnz, jnzT, to_group, body 0, to_jnz, jnzT, to_jnz 2, jnzF,
-    to_load]
-c0_subexpr! k1PropNonbinValsSub from k1PropNonbinLoadSub at [to_load 5]
-c0_subexpr! k1PropRelocSub from k1PropNonbinValsSub at [to_jnz, jnzF, body 0, to_jnz, jnzT]
-c0_subexpr! k1PropNonbinTailSub from k1PropNonbinValsSub at [to_jnz, jnzF, body 0, to_jnz, jnzF]
+  [to_jnz, jnzF, to_group, body 0, to_jnz, jnzF, to_group, body 0, to_jnz, jnzT,
+    to_group, body 0, to_jnz, jnzT, to_jnz 2, jnzF, to_load]
+c0_subexpr! k1PropNonbinValsSub from k1PropNonbinLoadSub at [to_load 4]
+c0_subexpr! k1PropRelocSub from k1PropNonbinValsSub at
+  [to_jnz, jnzF, to_group, body 0, to_jnz, jnzT]
+c0_subexpr! k1PropNonbinTailSub from k1PropNonbinValsSub at
+  [to_jnz, jnzF, to_group, body 0, to_jnz, jnzF]
 
 public noncomputable abbrev k1PropRelocExpr
-    (L1 : Cont [i32, i32, i64, i64, i32, i32]) (E : KittenSub) (kPtr cl : BitVec 64)
-    (te1 un1 : BitVec 32) (tk1 vis1 : BitVec 64)
+    (L1 : Cont [i32, i64, i64, i32, i32]) (E : KittenSub) (kPtr cl : BitVec 64)
+    (te1 : BitVec 32) (tk1 vis1 : BitVec 64)
     (prev1 w1 nl ri repl other nxt : BitVec 32) : Expr Val Cont [i32] :=
-  k1PropRelocSub (kPtr + BitVec.ofNat 64 (4 * E.oWHead)) (kPtr + BitVec.ofNat 64 (4 * E.oWLink))
-    (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) nl (L1, ()) te1 un1 prev1 w1 (w1 <<< 1) nxt
-    (vis1 + 1#64) cl other tk1 ri repl
+  k1PropRelocSub (kPtr + BitVec.ofNat 64 (4 * E.oWHead))
+    (kPtr + BitVec.ofNat 64 (4 * E.oWLink)) (kPtr + BitVec.ofNat 64 (4 * E.oWTail))
+    nl (L1, ()) te1 prev1 w1 (w1 <<< 1) nxt (vis1 + 1#64) cl other tk1 ri repl
 
 private theorem k1p_flatten_nodup_disj {chains : List (List Nat)} (hnd : chains.flatten.Nodup) :
     ∀ i j (hi : i < chains.length) (hj : j < chains.length), i ≠ j →
@@ -329,12 +331,12 @@ private theorem k1p_flatten_nodup_disj {chains : List (List Nat)} (hnd : chains.
 
 public theorem k1_prop_reloc {Γ : Env} {Q : Post [i32]} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr cl : BitVec 64} {ks0 ks1 : KittenState}
-    {hdrTe hdrUn prop te1 un1 prev1 w1 nl off ri repl other nxt : BitVec 32}
+    {hdrTe prop te1 prev1 w1 nl off ri repl other nxt : BitVec 32}
     {tk1 vis1 : BitVec 64}
     {chains : List (List Nat)} {wslot : Nat → Nat} {done todo' : List Nat}
     {Rfr : Mem 64 → Prop} {m : Mem 64}
-    (L1 : Cont [i32, i32, i64, i64, i32, i32])
-    (hE : E.Valid) (hsi : K1PropStateInv E P ks0 prop te1 un1 ks1)
+    (L1 : Cont [i32, i64, i64, i32, i32])
+    (hE : E.Valid) (hsi : K1PropStateInv E P ks0 prop te1 ks1)
     (hnl_lt : nl.toNat < 2 * ks1.nv.toNat) (hnl_f : ks1.vals[nl.toNat]? = some 2#8)
     (_hw_ne : w1 ≠ 0xFFFFFFFF#32)
     (hwc : K1WChainCursor ks1 nl.toNat chains wslot done (w1.toNat :: todo') prev1 w1)
@@ -348,14 +350,14 @@ public theorem k1_prop_reloc {Γ : Env} {Q : Post [i32]} {X : XPost}
     (hri_ge : 2 ≤ ri.toNat) (hri_lt : ri.toNat < kittenClauseSize ks1 (w1.toNat / 2))
     (hrepl_eq : repl = ks1.arena[off.toNat + ri.toNat]?.getD 0#32)
     (hrepl_nv : ks1.vals[repl.toNat]? ≠ some 2#8)
-    (hm : K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe hdrUn ks1) ks1 Rfr m)
+    (hm : K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe ks1) ks1 Rfr m)
     (hL1 : ∀ (chains' : List (List Nat)) (wslot' : Nat → Nat) (ks' : KittenState) (m' : Mem 64),
-      K1PropStateInv E P ks0 prop te1 un1 ks' →
+      K1PropStateInv E P ks0 prop te1 ks' →
       ks'.vals[nl.toNat]? = some 2#8 →
       K1WChainCursor ks' nl.toNat chains' wslot' done todo' prev1 nxt →
-      K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe hdrUn ks') ks' Rfr m' →
-      L1 (te1, un1, tk1, vis1 + 1#64, prev1, nxt, ()) m') :
-    wp Γ Q X (k1PropRelocExpr L1 E kPtr cl te1 un1 tk1 vis1 prev1 w1 nl ri repl other nxt) m := by
+      K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe ks') ks' Rfr m' →
+      L1 (te1, tk1, vis1 + 1#64, prev1, nxt, ()) m') :
+    wp Γ Q X (k1PropRelocExpr L1 E kPtr cl te1 tk1 vis1 prev1 w1 nl ri repl other nxt) m := by
   have hev := kittenSub_effV_bounds hE
   have hmc := kittenSub_maxCl_bounds hE
   have hac := kittenSub_acap_bounds hE
@@ -399,7 +401,7 @@ public theorem k1_prop_reloc {Γ : Env} {Q : Post [i32]} {X : XPost}
         (arOff := kittenClauseOff ks1 (w1.toNat / 2)) (ri := ri.toNat) (prev := prev1)
         (w := w1) (repl := repl) (other := other) (nxt := nxt)
       exact htl)
-    rfl rfl rfl rfl rfl
+    rfl rfl rfl rfl
   have ha0_len : off.toNat < ks1.arena.length := by rw [har_len]; exact hcap0
   have ha1_len : off.toNat + 1 < ks1.arena.length := by rw [har_len]; exact hcap1
   have har_r_len : off.toNat + ri.toNat < ks1.arena.length := by rw [har_len]; exact hcap_r
@@ -413,7 +415,7 @@ public theorem k1_prop_reloc {Γ : Env} {Q : Post [i32]} {X : XPost}
   dsimp only [K1PropMem] at hm
   rw [k1p_pull12] at hm
   generalize hRa :
-    (array (t := i32) kPtr (kittenHdrWords (k1PropHdrState ks0.prop hdrTe hdrUn ks1)) ⋆
+    (array (t := i32) kPtr (kittenHdrWords (k1PropHdrState ks0.prop hdrTe ks1)) ⋆
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) ks1.lvlArr ⋆
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) ks1.rsn ⋆
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) ks1.trl ⋆
@@ -449,11 +451,11 @@ public theorem k1_prop_reloc {Γ : Env} {Q : Post [i32]} {X : XPost}
       have hshl_w : (w1 <<< (1 : Nat)).toNat = 2 * w1.toNat := by grind
       have hshl_w1 : ((w1 <<< (1 : Nat)) + 1#32).toNat = 2 * w1.toNat + 1 := by grind
       refine wp_join0 (fun m1 =>
-        K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe hdrUn ks1u) ks1u Rfr m1) ?_ ?_
+        K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe ks1u) ks1u Rfr m1) ?_ ?_
       · intro _Js1 m1 hm1
         rw [Blocks.get_here]
         refine wp_join0 (fun m2 =>
-          K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe hdrUn ks1r) ks1r Rfr m2) ?_ ?_
+          K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe ks1r) ks1r Rfr m2) ?_ ?_
         · intro _Js2 m2 hm2
           rw [Blocks.get_here]
           have hwl1_len : ks1r.wnext.length = ks1r.wblit.length := by
@@ -495,7 +497,8 @@ public theorem k1_prop_reloc {Γ : Env} {Q : Post [i32]} {X : XPost}
               have hu_lt : u < ks1.wnext.length :=
                 k1_wchain_lt_length htl_ch.1 u hu_mem
               have hwn_32 : ks1.wnext.length < 2 ^ 32 := by rw [hsh.wnext_len]; omega
-              have htl_last : ks1.wtail[repl.toNat]?.getD 0xFFFFFFFF#32 = BitVec.ofNat 32 u := by
+              have htl_last :
+                  ks1.wtail[repl.toNat]?.getD 0xFFFFFFFF#32 = BitVec.ofNat 32 u := by
                 have h2 := htl_ch.2; rw [hch_eq] at h2; exact h2
               have htl_nat : (ks1r.wtail[repl.toNat]'hrepl_wt1).toNat = u := by
                 rw [htl_eq, htl_last, BitVec.toNat_ofNat,
@@ -541,7 +544,8 @@ public theorem k1_prop_reloc {Γ : Env} {Q : Post [i32]} {X : XPost}
                 (w1 <<< (1 : Nat)).toNat 0xFFFFFFFF#32 =
                 kittenInterleave (ks1r.wnext.set w1.toNat 0xFFFFFFFF#32) ks1r.wblit := by
               rw [hshl_w]; exact kittenInterleave_set_even _ hwl1_len hw_wn1
-            have hod1 : (kittenInterleave (ks1r.wnext.set w1.toNat 0xFFFFFFFF#32) ks1r.wblit).set
+            have hod1 :
+                (kittenInterleave (ks1r.wnext.set w1.toNat 0xFFFFFFFF#32) ks1r.wblit).set
                 ((w1 <<< (1 : Nat)) + 1#32).toNat other =
                 kittenInterleave (ks1r.wnext.set w1.toNat 0xFFFFFFFF#32)
                   (ks1r.wblit.set w1.toNat other) := by
@@ -559,11 +563,12 @@ public theorem k1_prop_reloc {Γ : Env} {Q : Post [i32]} {X : XPost}
               have hshl_tl : ((ks1r.wtail[repl.toNat]'hrepl_wt1) <<< (1 : Nat)).toNat =
                   2 * (ks1r.wtail[repl.toNat]'hrepl_wt1).toNat := by
                 rw [hsh.wnext_len] at htl_lt; grind
-              rw [hshl_tl, kittenInterleave_set_even _ (by simp [hwl1_len]) (by simp [htl_wn1])]
+              rw [hshl_tl,
+                kittenInterleave_set_even _ (by simp [hwl1_len]) (by simp [htl_wn1])]
               congr 1
               exact List.set_comm 0xFFFFFFFF#32 w1 htl_ne_w.symm
           have hm_step : K1PropMem E kPtr
-              (k1PropHdrState ks0.prop hdrTe hdrUn (kittenWatchStep0 ks1r w1 repl other))
+              (k1PropHdrState ks0.prop hdrTe (kittenWatchStep0 ks1r w1 repl other))
               (kittenWatchStep0 ks1r w1 repl other) Rfr m_final := by
             rw [hwl_step] at hm_final
             dsimp only [K1PropMem, kittenWatchStep0] at hm_final ⊢
@@ -586,7 +591,7 @@ public theorem k1_prop_reloc {Γ : Env} {Q : Post [i32]} {X : XPost}
         refine k1_prop_reloc_unlink hwh_len hprv_ev hm_ar fun m_un hm_un => ?_
         rw [← k1p_pull_wh_wl_wt] at hm_un
         have hks_eq :
-            K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe hdrUn ks1u) ks1u Rfr m_un := by
+            K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe ks1u) ks1u Rfr m_un := by
           by_cases hp : prev1 = 0xFFFFFFFF#32
           · simp only [hp, ↓reduceIte] at hm_un
             dsimp only [ks1u, ar', wh1, wn1]; simp only [hp, ↓reduceIte]; exact hm_un
@@ -605,24 +610,22 @@ public theorem k1_prop_reloc {Γ : Env} {Q : Post [i32]} {X : XPost}
 /-! ## 2. Non-Binary Exhausted-Scan Conflict/Propagate Tail (`k1_prop_nonbin_tail`) -/
 
 public noncomputable abbrev k1PropNonbinTailExpr
-    (L1 : Cont [i32, i32, i64, i64, i32, i32]) (E : KittenSub) (kPtr : BitVec 64)
-    (prop klvl te1 un1 : BitVec 32) (tk1 vis1 : BitVec 64)
+    (L1 : Cont [i32, i64, i64, i32, i32]) (E : KittenSub) (kPtr : BitVec 64)
+    (prop te1 : BitVec 32) (tk1 vis1 : BitVec 64)
     (w1 nxt cid other : BitVec 32) (ov : BitVec 8) : Expr Val Cont [i32] :=
-  k1PropNonbinTailSub kPtr (kPtr + BitVec.ofNat 64 (4 * E.oLvl))
-    (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) (kPtr + BitVec.ofNat 64 (4 * E.oTrl))
-    (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) (kPtr + BitVec.ofNat 64 (4 * E.oVals))
-    (kPtr + BitVec.ofNat 64 (4 * E.oWLink)) klvl (prop + 1#32) (L1, ()) te1 un1 w1 nxt
-    (vis1 + 1#64) cid other tk1 ov
+  k1PropNonbinTailSub kPtr (kPtr + BitVec.ofNat 64 (4 * E.oTrl))
+    (kPtr + BitVec.ofNat 64 (4 * E.oVals)) (kPtr + BitVec.ofNat 64 (4 * E.oWLink))
+    (prop + 1#32) (L1, ()) te1 w1 nxt (vis1 + 1#64) cid other tk1 ov
 
 public theorem k1_prop_nonbin_tail {Γ : Env} {Q : Post [i32]} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64} {ks0 ks1 : KittenState}
-    {hdrTe hdrUn prop klvl te1 un1 prev1 w1 nl nxt cid other : BitVec 32} {tk1 vis1 : BitVec 64}
+    {hdrTe prop te1 prev1 w1 nl nxt cid other : BitVec 32} {tk1 vis1 : BitVec 64}
     {ov : BitVec 8} {chains : List (List Nat)} {wslot : Nat → Nat} {done todo' : List Nat}
     {Rfr : Mem 64 → Prop} {m : Mem 64}
-    (L1 : Cont [i32, i32, i64, i64, i32, i32])
+    (L1 : Cont [i32, i64, i64, i32, i32])
     (hAssign : Γ.Has "kitten_assign" kittenAssignSpec)
-    (hE : E.Valid) (hsi : K1PropStateInv E P ks0 prop te1 un1 ks1)
-    (hkl_eq : klvl = ks1.lvl) (hprop_lt : prop.toNat < te1.toNat)
+    (hE : E.Valid) (hsi : K1PropStateInv E P ks0 prop te1 ks1)
+    (hprop_lt : prop.toNat < te1.toNat)
     (hnl_lt : nl.toNat < 2 * ks1.nv.toNat) (hnl_f : ks1.vals[nl.toNat]? = some 2#8)
     (hwc : K1WChainCursor ks1 nl.toNat chains wslot done (w1.toNat :: todo') prev1 w1)
     (hw0_len : w1.toNat < ks1.wnext.length)
@@ -641,17 +644,17 @@ public theorem k1_prop_nonbin_tail {Γ : Env} {Q : Post [i32]} {X : XPost}
       (ks1.arena[kittenClauseOff ks1 (w1.toNat / 2) + q]?.getD 0#32).toNat < 2 * ks1.nv.toNat)
     (hr_f : ∀ q, 2 ≤ q → q < kittenClauseSize ks1 (w1.toNat / 2) →
       ks1.vals[(ks1.arena[kittenClauseOff ks1 (w1.toNat / 2) + q]?.getD 0#32).toNat]? = some 2#8)
-    (hm : K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe hdrUn ks1) ks1 Rfr m)
+    (hm : K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe ks1) ks1 Rfr m)
     (hQ : ∀ (confl : BitVec 32) (ks' : KittenState) (m' : Mem 64),
       KittenPropagatePost E P ks0 ks' confl → (kittenMem E kPtr ks' ⋆ Rfr) m' → Q (confl, ()) m')
-    (hL1 : ∀ (ks' : KittenState) (hdrTe' hdrUn' : BitVec 32) (wslot' : Nat → Nat) (m' : Mem 64),
-      K1PropStateInv E P ks0 prop ks'.trl_end ks'.unass ks' →
+    (hL1 : ∀ (ks' : KittenState) (hdrTe' : BitVec 32) (wslot' : Nat → Nat) (m' : Mem 64),
+      K1PropStateInv E P ks0 prop ks'.trl_end ks' →
       te1.toNat ≤ ks'.trl_end.toNat →
       ks'.vals[nl.toNat]? = some 2#8 →
       K1WChainCursor ks' nl.toNat chains wslot' (done ++ [w1.toNat]) todo' w1 nxt →
-      K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe' hdrUn' ks') ks' Rfr m' →
-      L1 (ks'.trl_end, ks'.unass, tk1, vis1 + 1#64, w1, nxt, ()) m') :
-    wp Γ Q X (k1PropNonbinTailExpr L1 E kPtr prop klvl te1 un1 tk1 vis1 w1 nxt cid other ov) m := by
+      K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe' ks') ks' Rfr m' →
+      L1 (ks'.trl_end, tk1, vis1 + 1#64, w1, nxt, ()) m') :
+    wp Γ Q X (k1PropNonbinTailExpr L1 E kPtr prop te1 tk1 vis1 w1 nxt cid other ov) m := by
   have hev := kittenSub_effV_bounds hE
   have hmc := kittenSub_maxCl_bounds hE
   have hsh := kittenInv_shapes_at hE hsi.inv hsi.mv_eq
@@ -672,7 +675,7 @@ public theorem k1_prop_nonbin_tail {Γ : Env} {Q : Post [i32]} {X : XPost}
           exact k1_u8_of_sw32 (by decide) hc2
         have hprop1_le : (prop + 1#32).toNat ≤ te1.toNat := by
           have := hsi.inv.assign.trl_end_le; rw [hsi.te_eq] at *; grind
-        have hsi1 : K1PropStateInv E P ks0 (prop + 1#32) te1 un1 ks1 :=
+        have hsi1 : K1PropStateInv E P ks0 (prop + 1#32) te1 ks1 :=
           { hsi with prop_le := by rw [hsi.te_eq]; exact hprop1_le }
         have hcid_div : cid.toNat = w1.toNat / 2 := by rw [hcid_eq]; grind
         have hcid_nc : cid.toNat < ks1.nc.toNat := by rw [hcid_div]; exact hw0_nc
@@ -692,21 +695,21 @@ public theorem k1_prop_nonbin_tail {Γ : Env} {Q : Post [i32]} {X : XPost}
         have hov_ne2 : ov ≠ 2#8 := fun h => by
           have hc2 : BitVec.setWidth 32 ov ≠ BitVec.ofNat 32 2 := by assumption
           exact hc2 (by subst h; decide)
-        refine wp_join_group (ts := [i32, i32])
-          (fun arg m2 => ∃ (ks' : KittenState) (hdrTe' hdrUn' : BitVec 32) (wslot' : Nat → Nat),
-            arg.1 = ks'.trl_end ∧ arg.2.1 = ks'.unass ∧
-            K1PropStateInv E P ks0 prop ks'.trl_end ks'.unass ks' ∧
+        refine wp_join_group (ts := [i32])
+          (fun arg m2 => ∃ (ks' : KittenState) (hdrTe' : BitVec 32) (wslot' : Nat → Nat),
+            arg.1 = ks'.trl_end ∧
+            K1PropStateInv E P ks0 prop ks'.trl_end ks' ∧
             te1.toNat ≤ ks'.trl_end.toNat ∧
             ks'.vals[nl.toNat]? = some 2#8 ∧
             K1WChainCursor ks' nl.toNat chains wslot' (done ++ [w1.toNat]) todo' w1 nxt ∧
-            K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe' hdrUn' ks') ks' Rfr m2) ?_ ?_
-        · rintro _ ⟨te2, un2, ⟨⟩⟩ m2
-            ⟨ks', hdrTe', hdrUn', wslot', rfl, rfl, hsi', hte', hnl', hwc', hm'⟩
+            K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe' ks') ks' Rfr m2) ?_ ?_
+        · rintro _ ⟨te2, ⟨⟩⟩ m2
+            ⟨ks', hdrTe', wslot', rfl, hsi', hte', hnl', hwc', hm'⟩
           rw [Blocks.get_here]
-          exact hL1 ks' hdrTe' hdrUn' wslot' m2 hsi' hte' hnl' hwc' hm'
+          exact hL1 ks' hdrTe' wslot' m2 hsi' hte' hnl' hwc' hm'
         · intro Js hJs
           sym =>
-            fsteps_nogrp
+            fstep; fstep; fstep; fstep; fstep
             · ftactic =>
                 have hov_0 : ov = 0#8 := by
                   have hc0 : BitVec.setWidth 32 ov = BitVec.ofNat 32 0 := by assumption
@@ -724,11 +727,10 @@ public theorem k1_prop_nonbin_tail {Γ : Env} {Q : Post [i32]} {X : XPost}
                   hnl_lt hnl_f (by rw [← hother_eq]; exact hother_0) hr_nv hr_f
                 rw [← hother_eq, ← hcid_div] at hcid_ok
                 rw [← hother_eq] at hl0
-                rw [hkl_eq, hsi.pres.lvl]
                 exact k1_prop_assign_or_call Js hAssign hE hsi hnl_lt hnl_f hwc_sk
                   hother_nv hother_0 hl0 hcid_ne hcid_ok hm
-                  fun ks' hdrTe' hdrUn' wslot' m' hsi' hte' hnl' hwc' hm' =>
-                    hJs _ m' ⟨ks', hdrTe', hdrUn', wslot', rfl, rfl, hsi', hte', hnl', hwc', hm'⟩
+                  fun ks' hdrTe' wslot' m' hsi' hte' hnl' hwc' hm' =>
+                    hJs _ m' ⟨ks', hdrTe', wslot', rfl, hsi', hte', hnl', hwc', hm'⟩
             · ftactic =>
                 have hov_ne0 : ov ≠ 0#8 := fun h => by
                   have hc0 : BitVec.setWidth 32 ov ≠ BitVec.ofNat 32 0 := by assumption
@@ -741,27 +743,26 @@ public theorem k1_prop_nonbin_tail {Γ : Env} {Q : Post [i32]} {X : XPost}
 /-! ## 3. Non-Binary Watch Dispatcher (`k1_prop_nonbin_load`) -/
 
 public noncomputable abbrev k1PropNonbinValsExpr
-    (L1 : Cont [i32, i32, i64, i64, i32, i32]) (E : KittenSub) (kPtr cl : BitVec 64)
-    (prop klvl te1 un1 : BitVec 32) (tk1 vis1 : BitVec 64)
-    (prev1 w1 nl nxt cid sz other : BitVec 32) : Expr Val Cont [i32] :=
-  k1PropNonbinValsSub kPtr (kPtr + BitVec.ofNat 64 (4 * E.oLvl))
-    (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) (kPtr + BitVec.ofNat 64 (4 * E.oTrl))
-    (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) (kPtr + BitVec.ofNat 64 (4 * E.oVals))
-    (kPtr + BitVec.ofNat 64 (4 * E.oWHead)) (kPtr + BitVec.ofNat 64 (4 * E.oWLink))
-    (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) klvl (prop + 1#32) nl (L1, ()) te1 un1 prev1 w1
-    (w1 <<< 1) nxt (vis1 + 1#64) cid sz cl other tk1
+    (L1 : Cont [i32, i64, i64, i32, i32]) (E : KittenSub) (kPtr cl : BitVec 64)
+    (prop te1 : BitVec 32) (tk1 vis1 : BitVec 64)
+    (prev1 w1 nl nxt cid other : BitVec 32) : Expr Val Cont [i32] :=
+  k1PropNonbinValsSub kPtr (kPtr + BitVec.ofNat 64 (4 * E.oTrl))
+    (kPtr + BitVec.ofNat 64 (4 * E.oVals)) (kPtr + BitVec.ofNat 64 (4 * E.oWHead))
+    (kPtr + BitVec.ofNat 64 (4 * E.oWLink)) (kPtr + BitVec.ofNat 64 (4 * E.oClSz))
+    (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) (prop + 1#32) nl (L1, ()) te1 prev1 w1
+    (w1 <<< 1) nxt (vis1 + 1#64) cid cl other tk1
     (kPtr + BitVec.ofNat 64 (4 * E.oVals) + BitVec.setWidth 64 other)
 
 private theorem k1_prop_nonbin_vals {Γ : Env} {Q : Post [i32]} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr cl : BitVec 64} {ks0 ks1 : KittenState}
-    {hdrTe hdrUn prop klvl te1 un1 prev1 w1 nl nxt cid off sz other : BitVec 32}
+    {hdrTe prop te1 prev1 w1 nl nxt cid off other : BitVec 32}
     {tk1 vis1 : BitVec 64}
     {chains : List (List Nat)} {wslot : Nat → Nat} {done todo' : List Nat}
     {Rfr : Mem 64 → Prop} {m : Mem 64}
-    (L1 : Cont [i32, i32, i64, i64, i32, i32])
+    (L1 : Cont [i32, i64, i64, i32, i32])
     (hAssign : Γ.Has "kitten_assign" kittenAssignSpec)
-    (hE : E.Valid) (hsi : K1PropStateInv E P ks0 prop te1 un1 ks1)
-    (hkl_eq : klvl = ks1.lvl) (hprop_lt : prop.toNat < te1.toNat)
+    (hE : E.Valid) (hsi : K1PropStateInv E P ks0 prop te1 ks1)
+    (hprop_lt : prop.toNat < te1.toNat)
     (hnl_lt : nl.toNat < 2 * ks1.nv.toNat) (hnl_f : ks1.vals[nl.toNat]? = some 2#8)
     (hw_ne : w1 ≠ 0xFFFFFFFF#32)
     (hwc : K1WChainCursor ks1 nl.toNat chains wslot done (w1.toNat :: todo') prev1 w1)
@@ -775,7 +776,6 @@ private theorem k1_prop_nonbin_vals {Γ : Env} {Q : Post [i32]} {X : XPost}
     (har_slot :
       (ks1.arena[kittenClauseOff ks1 (w1.toNat / 2) + wslot w1.toNat]?.getD 0#32).toNat = nl.toNat)
     (hoff_eq : off = ks1.clOff[w1.toNat / 2]?.getD 0#32)
-    (hsz_eq : sz = (ks1.clSz[w1.toNat / 2]?.getD 0#32 &&& 0x3FFF#32))
     (hcl_eq : cl = kPtr + BitVec.ofNat 64 (4 * E.oArena) + BitVec.setWidth 64 off * 4)
     (hother_eq : other =
       ks1.arena[kittenClauseOff ks1 (w1.toNat / 2) + (wslot w1.toNat ^^^ 1)]?.getD 0#32)
@@ -785,19 +785,18 @@ private theorem k1_prop_nonbin_vals {Γ : Env} {Q : Post [i32]} {X : XPost}
     (har_ok : ∀ idx < kittenClauseSize ks1 (w1.toNat / 2),
       kittenClauseOff ks1 (w1.toNat / 2) + idx < E.acap ∧
       (ks1.arena[kittenClauseOff ks1 (w1.toNat / 2) + idx]?.getD 0#32).toNat < 2 * ks1.nv.toNat)
-    (hm : K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe hdrUn ks1) ks1 Rfr m)
+    (hm : K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe ks1) ks1 Rfr m)
     (hQ : ∀ (confl : BitVec 32) (ks' : KittenState) (m' : Mem 64),
       KittenPropagatePost E P ks0 ks' confl → (kittenMem E kPtr ks' ⋆ Rfr) m' → Q (confl, ()) m')
     (hL1 : ∀ (chains' : List (List Nat)) (wslot' : Nat → Nat) (done' : List Nat) (prev' : BitVec 32)
-      (ks' : KittenState) (hdrTe' hdrUn' : BitVec 32) (m' : Mem 64),
-      K1PropStateInv E P ks0 prop ks'.trl_end ks'.unass ks' →
+      (ks' : KittenState) (hdrTe' : BitVec 32) (m' : Mem 64),
+      K1PropStateInv E P ks0 prop ks'.trl_end ks' →
       te1.toNat ≤ ks'.trl_end.toNat →
       ks'.vals[nl.toNat]? = some 2#8 →
       K1WChainCursor ks' nl.toNat chains' wslot' done' todo' prev' nxt →
-      K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe' hdrUn' ks') ks' Rfr m' →
-      L1 (ks'.trl_end, ks'.unass, tk1, vis1 + 1#64, prev', nxt, ()) m') :
-    wp Γ Q X (k1PropNonbinValsExpr L1 E kPtr cl prop klvl te1 un1 tk1 vis1 prev1 w1 nl nxt cid
-      sz other) m := by
+      K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe' ks') ks' Rfr m' →
+      L1 (ks'.trl_end, tk1, vis1 + 1#64, prev', nxt, ()) m') :
+    wp Γ Q X (k1PropNonbinValsExpr L1 E kPtr cl prop te1 tk1 vis1 prev1 w1 nl nxt cid other) m := by
   have hmc := kittenSub_maxCl_bounds hE
   have hac := kittenSub_acap_bounds hE
   have hsh := kittenInv_shapes_at hE hsi.inv hsi.mv_eq
@@ -808,7 +807,7 @@ private theorem k1_prop_nonbin_vals {Γ : Env} {Q : Post [i32]} {X : XPost}
   dsimp only [K1PropMem] at hm
   rw [k1p_pull5] at hm
   generalize hRv :
-    (array (t := i32) kPtr (kittenHdrWords (k1PropHdrState ks0.prop hdrTe hdrUn ks1)) ⋆
+    (array (t := i32) kPtr (kittenHdrWords (k1PropHdrState ks0.prop hdrTe ks1)) ⋆
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) ks1.lvlArr ⋆
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) ks1.rsn ⋆
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) ks1.trl ⋆
@@ -839,7 +838,7 @@ private theorem k1_prop_nonbin_vals {Γ : Env} {Q : Post [i32]} {X : XPost}
         obtain ⟨wl0, hwl0⟩ : ∃ wl0, wl0 = kittenInterleave ks1.wnext ks1.wblit := ⟨_, rfl⟩
         rw [← hwl0] at hm hw_wl_odd
         generalize hRw :
-          (array (t := i32) kPtr (kittenHdrWords (k1PropHdrState ks0.prop hdrTe hdrUn ks1)) ⋆
+          (array (t := i32) kPtr (kittenHdrWords (k1PropHdrState ks0.prop hdrTe ks1)) ⋆
             (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) ks1.lvlArr ⋆
             (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) ks1.rsn ⋆
             (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) ks1.trl ⋆
@@ -857,12 +856,12 @@ private theorem k1_prop_nonbin_vals {Γ : Env} {Q : Post [i32]} {X : XPost}
         obtain ⟨hinvW, hwcW⟩ := k1WatchKeep_preserves hsi.inv hnl_lt hwc_bn hE.1
           hother_nv hother_mem hsz_ne2
         let ksW : KittenState := { ks1 with wblit := ks1.wblit.set w1.toNat other }
-        have hsiW : K1PropStateInv E P ks0 prop te1 un1 ksW :=
+        have hsiW : K1PropStateInv E P ks0 prop te1 ksW :=
           hsi.reloc hinvW hsi.mv_eq hsi.sync
             ⟨rfl, Nat.le_refl _, rfl, rfl, Nat.le_refl _, fun _ => ⟨rfl, rfl⟩,
              rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
             ⟨rfl, rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
-            rfl rfl rfl rfl rfl
+            rfl rfl rfl rfl
         have hwcW' : K1WChainCursor ksW nl.toNat chains wslot (done ++ [w1.toNat]) todo'
             w1 nxt := by
           simpa [ksW, hw_bn, hnxt_eq] using hwcW
@@ -872,12 +871,12 @@ private theorem k1_prop_nonbin_vals {Γ : Env} {Q : Post [i32]} {X : XPost}
             rename_i m1 pk_w hpk_w _ hm_w
             rw [hpk_w, hwl0, hshl_w1, kittenInterleave_set_odd _ hwl_eq hw0_len,
               ← hRw, ← k1p_pull7] at hm_w
-            have hmW : K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe hdrUn ksW) ksW Rfr m1 :=
+            have hmW : K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe ksW) ksW Rfr m1 :=
               hm_w
-            have hsiW' : K1PropStateInv E P ks0 prop ksW.trl_end ksW.unass ksW := by
-              rw [hsiW.te_eq, hsiW.un_eq]; exact hsiW
-            rw [← hsiW.te_eq, ← hsiW.un_eq]
-            exact hL1 chains wslot (done ++ [w1.toNat]) w1 ksW hdrTe hdrUn m1 hsiW'
+            have hsiW' : K1PropStateInv E P ks0 prop ksW.trl_end ksW := by
+              rw [hsiW.te_eq]; exact hsiW
+            rw [← hsiW.te_eq]
+            exact hL1 chains wslot (done ++ [w1.toNat]) w1 ksW hdrTe m1 hsiW'
               (by rw [hsiW.te_eq]; exact Nat.le_refl _) hnl_f hwcW' hmW
     · ftactic =>
         have hc_ne : BitVec.setWidth 32 (ks1.vals[other.toNat]'hother_vals) ≠
@@ -886,10 +885,15 @@ private theorem k1_prop_nonbin_vals {Γ : Env} {Q : Post [i32]} {X : XPost}
           hc_ne (by rw [h]; decide)
         let ov := ks1.vals[other.toNat]'hother_vals
         have hov_eq : ks1.vals[other.toNat]? = some ov := List.getElem?_eq_getElem hother_vals
-        rw [← hRv, ← k1p_pull5] at hm
-        rw [k1p_pull12, k1p_pull6] at hm
-        generalize hRsc :
-          (array (t := i32) kPtr (kittenHdrWords (k1PropHdrState ks0.prop hdrTe hdrUn ks1)) ⋆
+        let sz := ks1.clSz[w1.toNat / 2]?.getD 0#32 &&& 0x3FFF#32
+        have hsz_eq : sz = (ks1.clSz[w1.toNat / 2]?.getD 0#32 &&& 0x3FFF#32) := rfl
+        have hcid_div : cid.toNat = w1.toNat / 2 := by rw [hcid_eq]; grind
+        have hcid_cs : cid.toNat < ks1.clSz.length := by rw [hsh.clSz_len, hcid_div]; omega
+        have hld_cs : ks1.clSz[cid.toNat]'hcid_cs = ks1.clSz[w1.toNat / 2]?.getD 0#32 := by
+          rw [← hcid_div, List.getElem?_eq_getElem hcid_cs, Option.getD_some]
+        rw [← hRv, ← k1p_pull5, k1p_pull12, k1p_pull6, k1p_pull10] at hm
+        generalize hRcs :
+          (array (t := i32) kPtr (kittenHdrWords (k1PropHdrState ks0.prop hdrTe ks1)) ⋆
             (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) ks1.lvlArr ⋆
             (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) ks1.rsn ⋆
             (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) ks1.trl ⋆
@@ -898,88 +902,106 @@ private theorem k1_prop_nonbin_vals {Γ : Env} {Q : Post [i32]} {X : XPost}
             (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWLink))
               (kittenInterleave ks1.wnext ks1.wblit) ⋆
             (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ks1.clOff ⋆
-            (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks1.clSz ⋆
             (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) ks1.wtail ⋆
             (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks1.units ⋆
-            (kittenPropRest E kPtr ks1 ⋆ Rfr)))))))))))) = R_sc at hm
-        refine wp_join_group (ts := [i32, i32, i32])
-          (fun b m2 => m2 = m ∧
-            ((b.2.1 = 0xFFFFFFFF#32 ∧ ∀ q, 2 ≤ q → q < sz.toNat →
-              ks1.vals[(ks1.arena[off.toNat + q]?.getD 0#32).toNat]? = some 2#8) ∨
-             (2 ≤ b.2.1.toNat ∧ b.2.1.toNat < sz.toNat ∧
-              b.2.2.1 = ks1.arena[off.toNat + b.2.1.toNat]?.getD 0#32 ∧
-              ks1.vals[b.2.2.1.toNat]? ≠ some 2#8))) ?_ ?_
-        · rintro _ ⟨r0, ri, repl, ⟨⟩⟩ m2 ⟨rfl, hres⟩
-          dsimp only at hres ⊢
-          rw [Blocks.get_here]
-          rw [← hRsc, ← k1p_pull6, ← k1p_pull12] at hm
-          sym =>
-            fstep
-            fstep
-            · ftactic =>
-                rcases hres with ⟨hff, _⟩ | ⟨hri2, hri_lt, hrepl_eq, hrepl_nv⟩
-                · have hne : ri ≠ 0xFFFFFFFF#32 := by assumption
-                  exact absurd hff hne
-                · exact k1_prop_reloc L1 hE hsi hnl_lt hnl_f hw_ne hwc hw0_len hw0_nc
-                    hw0_mc hoff_eq hcl_eq hnxt_eq hother_eq hri2
-                    (by rw [hsz_eq] at hri_lt; exact hri_lt) hrepl_eq hrepl_nv hm
-                    fun chains' wslot' ks' m' hsi' hnl' hwc' hm' => by
-                      have hsi'' : K1PropStateInv E P ks0 prop ks'.trl_end ks'.unass ks' := by
-                        rw [hsi'.te_eq, hsi'.un_eq]; exact hsi'
-                      rw [← hsi'.te_eq, ← hsi'.un_eq]
-                      exact hL1 chains' wslot' done prev1 ks' hdrTe hdrUn m' hsi''
-                        (by rw [hsi'.te_eq]; exact Nat.le_refl _) hnl' hwc' hm'
-            · ftactic =>
-                rcases hres with ⟨_, hq2⟩ | ⟨_, hri_lt, _, _⟩
-                · have hq_nv : ∀ q, 2 ≤ q → q < kittenClauseSize ks1 (w1.toNat / 2) →
-                      (ks1.arena[kittenClauseOff ks1 (w1.toNat / 2) + q]?.getD 0#32).toNat <
-                        2 * ks1.nv.toNat :=
-                    fun q _ hq => (har_ok q hq).2
-                  have hq_f : ∀ q, 2 ≤ q → q < kittenClauseSize ks1 (w1.toNat / 2) →
-                      ks1.vals[(ks1.arena[kittenClauseOff ks1 (w1.toNat / 2) +
-                        q]?.getD 0#32).toNat]? = some 2#8 :=
-                    fun q hq1 hq2' => by
-                      rw [hoff_eq, hsz_eq] at hq2
-                      exact hq2 q hq1 hq2'
-                  exact k1_prop_nonbin_tail L1 hAssign hE hsi hkl_eq hprop_lt hnl_lt hnl_f
-                    hwc hw0_len hw0_nc hws_lt hcid_eq hnxt_eq htail hsz_ge har_slot hother_eq
-                    hother_nv hother_mem hov_eq hov_ne1 hq_nv hq_f hm hQ
-                    (fun ks' hdrTe' hdrUn' wslot' m' hsi' hte' hnl' hwc' hm' =>
-                      hL1 chains wslot' (done ++ [w1.toNat]) w1 ks' hdrTe' hdrUn' m'
-                        hsi' hte' hnl' hwc' hm')
-                · exfalso
-                  have hc_eq : ri = 0xFFFFFFFF#32 := by assumption
-                  rw [hc_eq, hsz_eq] at hri_lt
-                  have := hwf_c.1
-                  have hff : (0xFFFFFFFF#32 : BitVec 32).toNat = 2 ^ 32 - 1 := by decide
-                  change _ < kittenClauseSize ks1 (w1.toNat / 2) at hri_lt
-                  omega
-        · intro B2 hB2
-          exact k1_prop_scan B2 hE hsi.inv hsi.mv_eq hw0_nc hoff_eq hsz_eq hcl_eq hsz_ge har_ok
-            hm hB2
+            (kittenPropRest E kPtr ks1 ⋆ Rfr))))))))))) = R_cs at hm
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            rw [hld_cs]
+            rw [← hRcs, ← k1p_pull10] at hm
+            generalize hRsc :
+              (array (t := i32) kPtr (kittenHdrWords (k1PropHdrState ks0.prop hdrTe ks1)) ⋆
+                (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) ks1.lvlArr ⋆
+                (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) ks1.rsn ⋆
+                (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) ks1.trl ⋆
+                (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) ks1.flags ⋆
+                (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWHead)) ks1.whead ⋆
+                (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWLink))
+                  (kittenInterleave ks1.wnext ks1.wblit) ⋆
+                (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ks1.clOff ⋆
+                (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks1.clSz ⋆
+                (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) ks1.wtail ⋆
+                (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks1.units ⋆
+                (kittenPropRest E kPtr ks1 ⋆ Rfr)))))))))))) = R_sc at hm
+            refine wp_join_group (ts := [i32, i32, i32])
+              (fun b m2 => m2 = m ∧
+                ((b.2.1 = 0xFFFFFFFF#32 ∧ ∀ q, 2 ≤ q → q < sz.toNat →
+                  ks1.vals[(ks1.arena[off.toNat + q]?.getD 0#32).toNat]? = some 2#8) ∨
+                 (2 ≤ b.2.1.toNat ∧ b.2.1.toNat < sz.toNat ∧
+                  b.2.2.1 = ks1.arena[off.toNat + b.2.1.toNat]?.getD 0#32 ∧
+                  ks1.vals[b.2.2.1.toNat]? ≠ some 2#8))) ?_ ?_
+            · rintro _ ⟨r0, ri, repl, ⟨⟩⟩ m2 ⟨rfl, hres⟩
+              dsimp only at hres ⊢
+              rw [Blocks.get_here]
+              rw [← hRsc, ← k1p_pull6, ← k1p_pull12] at hm
+              sym =>
+                fstep
+                fstep
+                · ftactic =>
+                    rcases hres with ⟨hff, _⟩ | ⟨hri2, hri_lt, hrepl_eq, hrepl_nv⟩
+                    · have hne : ri ≠ 0xFFFFFFFF#32 := by assumption
+                      exact absurd hff hne
+                    · exact k1_prop_reloc L1 hE hsi hnl_lt hnl_f hw_ne hwc hw0_len hw0_nc
+                        hw0_mc hoff_eq hcl_eq hnxt_eq hother_eq hri2
+                        (by rw [hsz_eq] at hri_lt; exact hri_lt) hrepl_eq hrepl_nv hm
+                        fun chains' wslot' ks' m' hsi' hnl' hwc' hm' => by
+                          have hsi'' : K1PropStateInv E P ks0 prop ks'.trl_end ks' := by
+                            rw [hsi'.te_eq]; exact hsi'
+                          rw [← hsi'.te_eq]
+                          exact hL1 chains' wslot' done prev1 ks' hdrTe m' hsi''
+                            (by rw [hsi'.te_eq]; exact Nat.le_refl _) hnl' hwc' hm'
+                · ftactic =>
+                    rcases hres with ⟨_, hq2⟩ | ⟨_, hri_lt, _, _⟩
+                    · have hq_nv : ∀ q, 2 ≤ q → q < kittenClauseSize ks1 (w1.toNat / 2) →
+                          (ks1.arena[kittenClauseOff ks1 (w1.toNat / 2) +
+                            q]?.getD 0#32).toNat < 2 * ks1.nv.toNat :=
+                        fun q _ hq => (har_ok q hq).2
+                      have hq_f : ∀ q, 2 ≤ q → q < kittenClauseSize ks1 (w1.toNat / 2) →
+                          ks1.vals[(ks1.arena[kittenClauseOff ks1 (w1.toNat / 2) +
+                            q]?.getD 0#32).toNat]? = some 2#8 :=
+                        fun q hq1 hq2' => by
+                          rw [hoff_eq, hsz_eq] at hq2
+                          exact hq2 q hq1 hq2'
+                      exact k1_prop_nonbin_tail L1 hAssign hE hsi hprop_lt hnl_lt hnl_f
+                        hwc hw0_len hw0_nc hws_lt hcid_eq hnxt_eq htail hsz_ge har_slot
+                        hother_eq hother_nv hother_mem hov_eq hov_ne1 hq_nv hq_f hm hQ
+                        (fun ks' hdrTe' wslot' m' hsi' hte' hnl' hwc' hm' =>
+                          hL1 chains wslot' (done ++ [w1.toNat]) w1 ks' hdrTe' m'
+                            hsi' hte' hnl' hwc' hm')
+                    · exfalso
+                      have hc_eq : ri = 0xFFFFFFFF#32 := by assumption
+                      rw [hc_eq, hsz_eq] at hri_lt
+                      have := hwf_c.1
+                      have hff : (0xFFFFFFFF#32 : BitVec 32).toNat = 2 ^ 32 - 1 := by decide
+                      change _ < kittenClauseSize ks1 (w1.toNat / 2) at hri_lt
+                      omega
+            · intro B2 hB2
+              exact k1_prop_scan B2 hE hsi.inv hsi.mv_eq hw0_nc hoff_eq
+                (show (ks1.clSz[w1.toNat / 2]?.getD 0#32 &&& 16383#32) =
+                  (ks1.clSz[w1.toNat / 2]?.getD 0#32 &&& 0x3FFF#32) from rfl)
+                hcl_eq hsz_ge har_ok hm hB2
 
 public noncomputable abbrev k1PropNonbinLoadExpr
-    (L1 : Cont [i32, i32, i64, i64, i32, i32]) (E : KittenSub) (kPtr : BitVec 64)
-    (prop klvl te1 un1 : BitVec 32) (tk1 vis1 : BitVec 64)
+    (L1 : Cont [i32, i64, i64, i32, i32]) (E : KittenSub) (kPtr : BitVec 64)
+    (prop te1 : BitVec 32) (tk1 vis1 : BitVec 64)
     (prev1 w1 nl nxt cid : BitVec 32) : Expr Val Cont [i32] :=
-  k1PropNonbinLoadSub kPtr (kPtr + BitVec.ofNat 64 (4 * E.oLvl))
-    (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) (kPtr + BitVec.ofNat 64 (4 * E.oTrl))
-    (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) (kPtr + BitVec.ofNat 64 (4 * E.oVals))
-    (kPtr + BitVec.ofNat 64 (4 * E.oWHead)) (kPtr + BitVec.ofNat 64 (4 * E.oWLink))
-    (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) (kPtr + BitVec.ofNat 64 (4 * E.oWTail))
-    (kPtr + BitVec.ofNat 64 (4 * E.oArena)) klvl (prop + 1#32) nl (L1, ()) te1 un1 tk1 prev1
-    w1 (w1 <<< 1) nxt (vis1 + 1#64) cid
+  k1PropNonbinLoadSub kPtr (kPtr + BitVec.ofNat 64 (4 * E.oTrl))
+    (kPtr + BitVec.ofNat 64 (4 * E.oVals)) (kPtr + BitVec.ofNat 64 (4 * E.oWHead))
+    (kPtr + BitVec.ofNat 64 (4 * E.oWLink)) (kPtr + BitVec.ofNat 64 (4 * E.oClSz))
+    (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) (kPtr + BitVec.ofNat 64 (4 * E.oArena))
+    (prop + 1#32) nl (L1, ()) te1 tk1 prev1 w1 (w1 <<< 1) nxt (vis1 + 1#64) cid
     (kPtr + BitVec.ofNat 64 (4 * E.oClOff) + BitVec.setWidth 64 cid * 4)
 
 public theorem k1_prop_nonbin_load {Γ : Env} {Q : Post [i32]} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64} {ks0 ks1 : KittenState}
-    {hdrTe hdrUn prop klvl te1 un1 prev1 w1 nl nxt cid : BitVec 32} {tk1 vis1 : BitVec 64}
+    {hdrTe prop te1 prev1 w1 nl nxt cid : BitVec 32} {tk1 vis1 : BitVec 64}
     {chains : List (List Nat)} {wslot : Nat → Nat} {done todo' : List Nat}
     {Rfr : Mem 64 → Prop} {m : Mem 64}
-    (L1 : Cont [i32, i32, i64, i64, i32, i32])
+    (L1 : Cont [i32, i64, i64, i32, i32])
     (hAssign : Γ.Has "kitten_assign" kittenAssignSpec)
-    (hE : E.Valid) (hsi : K1PropStateInv E P ks0 prop te1 un1 ks1)
-    (hkl_eq : klvl = ks1.lvl) (hprop_lt : prop.toNat < te1.toNat)
+    (hE : E.Valid) (hsi : K1PropStateInv E P ks0 prop te1 ks1)
+    (hprop_lt : prop.toNat < te1.toNat)
     (hnl_lt : nl.toNat < 2 * ks1.nv.toNat) (hnl_f : ks1.vals[nl.toNat]? = some 2#8)
     (hw_ne : w1 ≠ 0xFFFFFFFF#32)
     (hwc : K1WChainCursor ks1 nl.toNat chains wslot done (w1.toNat :: todo') prev1 w1)
@@ -992,18 +1014,18 @@ public theorem k1_prop_nonbin_load {Γ : Env} {Q : Post [i32]} {X : XPost}
     (hsz_ne2 : kittenClauseSize ks1 (w1.toNat / 2) ≠ 2)
     (har_slot :
       (ks1.arena[kittenClauseOff ks1 (w1.toNat / 2) + wslot w1.toNat]?.getD 0#32).toNat = nl.toNat)
-    (hm : K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe hdrUn ks1) ks1 Rfr m)
+    (hm : K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe ks1) ks1 Rfr m)
     (hQ : ∀ (confl : BitVec 32) (ks' : KittenState) (m' : Mem 64),
       KittenPropagatePost E P ks0 ks' confl → (kittenMem E kPtr ks' ⋆ Rfr) m' → Q (confl, ()) m')
     (hL1 : ∀ (chains' : List (List Nat)) (wslot' : Nat → Nat) (done' : List Nat) (prev' : BitVec 32)
-      (ks' : KittenState) (hdrTe' hdrUn' : BitVec 32) (m' : Mem 64),
-      K1PropStateInv E P ks0 prop ks'.trl_end ks'.unass ks' →
+      (ks' : KittenState) (hdrTe' : BitVec 32) (m' : Mem 64),
+      K1PropStateInv E P ks0 prop ks'.trl_end ks' →
       te1.toNat ≤ ks'.trl_end.toNat →
       ks'.vals[nl.toNat]? = some 2#8 →
       K1WChainCursor ks' nl.toNat chains' wslot' done' todo' prev' nxt →
-      K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe' hdrUn' ks') ks' Rfr m' →
-      L1 (ks'.trl_end, ks'.unass, tk1 + 1#64, vis1 + 1#64, prev', nxt, ()) m') :
-    wp Γ Q X (k1PropNonbinLoadExpr L1 E kPtr prop klvl te1 un1 tk1 vis1 prev1 w1 nl nxt cid) m := by
+      K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe' ks') ks' Rfr m' →
+      L1 (ks'.trl_end, tk1 + 1#64, vis1 + 1#64, prev', nxt, ()) m') :
+    wp Γ Q X (k1PropNonbinLoadExpr L1 E kPtr prop te1 tk1 vis1 prev1 w1 nl nxt cid) m := by
   have hmc := kittenSub_maxCl_bounds hE
   have hac := kittenSub_acap_bounds hE
   have hsh := kittenInv_shapes_at hE hsi.inv hsi.mv_eq
@@ -1014,39 +1036,32 @@ public theorem k1_prop_nonbin_load {Γ : Env} {Q : Post [i32]} {X : XPost}
     k1_nonbin_setup hE hsi.inv hsi.mv_eq hw0_nc hsz_ge hws_lt hnl_lt har_slot
   have hcid_div : cid.toNat = w1.toNat / 2 := by rw [hcid_eq]; grind
   have hcid_co : cid.toNat < ks1.clOff.length := by rw [hsh.clOff_len, hcid_div]; omega
-  have hcid_cs : cid.toNat < ks1.clSz.length := by rw [hsh.clSz_len, hcid_div]; omega
   let off := ks1.clOff[w1.toNat / 2]?.getD 0#32
   let other := ks1.arena[kittenClauseOff ks1 (w1.toNat / 2) + (wslot w1.toNat ^^^ 1)]?.getD 0#32
   have hco_eq : off.toNat = kittenClauseOff ks1 (w1.toNat / 2) := rfl
   have hld_co : ks1.clOff[cid.toNat]'hcid_co = off := by
     dsimp only [off]; rw [← hcid_div, List.getElem?_eq_getElem hcid_co, Option.getD_some]
-  have hld_cs : ks1.clSz[cid.toNat]'hcid_cs = ks1.clSz[w1.toNat / 2]?.getD 0#32 := by
-    rw [← hcid_div, List.getElem?_eq_getElem hcid_cs, Option.getD_some]
   have ha0_len : off.toNat < ks1.arena.length := by rw [hsh.arena_len, hco_eq]; exact hoff0_cap
   have ha1_len : off.toNat + 1 < ks1.arena.length := by rw [hsh.arena_len, hco_eq]; exact hoff1_cap
-  have h4_1 : (4 * (ks1.clOff[cid.toNat]'hcid_co).toNat + 4) / 4 = off.toNat + 1 := by
-    rw [hld_co]; omega
-  have ha0_lt : (ks1.clOff[cid.toNat]'hcid_co).toNat < ks1.arena.length := by
-    rw [hld_co]; exact ha0_len
-  have ha1_lt : (4 * (ks1.clOff[cid.toNat]'hcid_co).toNat + 4) / 4 < ks1.arena.length := by
-    rw [h4_1]; exact ha1_len
+  have h4_1 : (4 * off.toNat + 4) / 4 = off.toNat + 1 := by omega
+  have ha1_lt : (4 * off.toNat + 4) / 4 < ks1.arena.length := by rw [h4_1]; exact ha1_len
   have hother_vals : other.toNat < ks1.vals.length := by rw [hsh.vals_len]; exact hother_mv2
-  have hxor_eq : ((ks1.arena[(ks1.clOff[cid.toNat]'hcid_co).toNat]'ha0_lt) ^^^
-      (ks1.arena[(4 * (ks1.clOff[cid.toNat]'hcid_co).toNat + 4) / 4]'ha1_lt) ^^^ nl) = other := by
-    have hc0 : ks1.arena[(ks1.clOff[cid.toNat]'hcid_co).toNat]'ha0_lt =
+  have hxor_eq : ((ks1.arena[off.toNat]'ha0_len) ^^^
+      (ks1.arena[(4 * off.toNat + 4) / 4]'ha1_lt) ^^^ nl) = other := by
+    have hc0 : ks1.arena[off.toNat]'ha0_len =
         ks1.arena[kittenClauseOff ks1 (w1.toNat / 2)]?.getD 0#32 := by
-      simp only [hld_co, hco_eq]
+      simp only [hco_eq]
       rw [List.getElem?_eq_getElem (by rw [← hco_eq]; exact ha0_len), Option.getD_some]
-    have hc1 : ks1.arena[(4 * (ks1.clOff[cid.toNat]'hcid_co).toNat + 4) / 4]'ha1_lt =
+    have hc1 : ks1.arena[(4 * off.toNat + 4) / 4]'ha1_lt =
         ks1.arena[kittenClauseOff ks1 (w1.toNat / 2) + 1]?.getD 0#32 := by
-      simp only [h4_1, hco_eq]
-      rw [List.getElem?_eq_getElem (by rw [← hco_eq]; exact ha1_len), Option.getD_some]
+      rw [← Option.some.injEq, ← List.getElem?_eq_getElem ha1_lt, h4_1, hco_eq,
+        List.getElem?_eq_getElem (by rw [← hco_eq]; exact ha1_len), Option.getD_some]
     rw [hc0, hc1, ← hnl_bn]; exact hxor_other
   dsimp only [k1PropNonbinLoadExpr]
   dsimp only [K1PropMem] at hm
-  rw [k1p_pull12, k1p_pull10, k1p_pull10] at hm
-  generalize hRa :
-    (array (t := i32) kPtr (kittenHdrWords (k1PropHdrState ks0.prop hdrTe hdrUn ks1)) ⋆
+  rw [k1p_pull8] at hm
+  generalize hRco :
+    (array (t := i32) kPtr (kittenHdrWords (k1PropHdrState ks0.prop hdrTe ks1)) ⋆
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) ks1.lvlArr ⋆
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) ks1.rsn ⋆
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) ks1.trl ⋆
@@ -1055,17 +1070,39 @@ public theorem k1_prop_nonbin_load {Γ : Env} {Q : Post [i32]} {X : XPost}
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWHead)) ks1.whead ⋆
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWLink))
         (kittenInterleave ks1.wnext ks1.wblit) ⋆
+      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks1.clSz ⋆
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) ks1.wtail ⋆
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks1.units ⋆
-      (kittenPropRest E kPtr ks1 ⋆ Rfr))))))))))) = R_a at hm
+      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks1.arena ⋆
+      (kittenPropRest E kPtr ks1 ⋆ Rfr))))))))))))) = R_co at hm
   sym =>
     fsteps_nogrp
     ftactic =>
-      rw [← hRa, ← k1p_pull10, ← k1p_pull10, ← k1p_pull12] at hm
-      exact k1_prop_nonbin_vals L1 hAssign hE hsi hkl_eq hprop_lt hnl_lt hnl_f hw_ne hwc
-        hw0_len hw0_nc hw0_mc hws_lt hcid_eq hnxt_eq htail hsz_ge hsz_ne2 har_slot
-        hld_co (by rw [hld_cs]; rfl) rfl hxor_eq
-        (by rw [hxor_eq]; exact hother_nv) (by rw [hxor_eq]; exact hother_mem)
-        (by rw [hxor_eq]; exact hother_vals) har_ok hm hQ hL1
+      rw [hld_co]
+      rw [← hRco, ← k1p_pull8, k1p_pull12] at hm
+      generalize hRa :
+        (array (t := i32) kPtr (kittenHdrWords (k1PropHdrState ks0.prop hdrTe ks1)) ⋆
+          (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) ks1.lvlArr ⋆
+          (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) ks1.rsn ⋆
+          (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) ks1.trl ⋆
+          (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) ks1.flags ⋆
+          (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ks1.vals ⋆
+          (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWHead)) ks1.whead ⋆
+          (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWLink))
+            (kittenInterleave ks1.wnext ks1.wblit) ⋆
+          (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ks1.clOff ⋆
+          (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks1.clSz ⋆
+          (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) ks1.wtail ⋆
+          (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks1.units ⋆
+          (kittenPropRest E kPtr ks1 ⋆ Rfr))))))))))))) = R_a at hm
+      sym =>
+        fsteps_nogrp
+        ftactic =>
+          rw [← hRa, ← k1p_pull12] at hm
+          exact k1_prop_nonbin_vals L1 hAssign hE hsi hprop_lt hnl_lt hnl_f hw_ne hwc
+            hw0_len hw0_nc hw0_mc hws_lt hcid_eq hnxt_eq htail hsz_ge hsz_ne2 har_slot
+            rfl rfl hxor_eq
+            (by rw [hxor_eq]; exact hother_nv) (by rw [hxor_eq]; exact hother_mem)
+            (by rw [hxor_eq]; exact hother_vals) har_ok hm hQ hL1
 
 end LeanQbe.T.Examples.Kissat.Proofs.Kitten

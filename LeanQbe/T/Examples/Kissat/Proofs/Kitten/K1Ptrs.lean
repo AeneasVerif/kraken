@@ -137,4 +137,28 @@ public theorem k1_ptr_vals_of_flags (kPtr : BitVec 64) {E : KittenSub} (hE : E.V
       kPtr + BitVec.ofNat 64 (4 * E.oVals) := by
   grind [kittenSub_effV_bounds, kittenSub_mv32_toNat]
 
+public theorem k1_ptr_vals_of_trl (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
+    (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) +
+      BitVec.setWidth 64 ((5 : BitVec 32) * E.mv32) * 4 =
+      kPtr + BitVec.ofNat 64 (4 * E.oVals) := by
+  grind [kittenSub_effV_bounds, kittenSub_mv32_toNat]
+
+public theorem k1_ptr_arena_of_wtail (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
+    (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) +
+      BitVec.setWidth 64 ((3 : BitVec 32) * E.mv32) * 4 =
+      kPtr + BitVec.ofNat 64 (4 * E.oArena) := by
+  grind [kittenSub_effV_bounds, kittenSub_maxCl_bounds, kittenSub_mv32_toNat, kittenSub_mc32_toNat]
+
+public theorem k1_ptr_lvl_elem (kPtr : BitVec 64) {E : KittenSub} {v : BitVec 32}
+    (hE : E.Valid) (hv : v.toNat < E.effV) :
+    kPtr + BitVec.setWidth 64 ((32 : BitVec 32) + v) * 4 =
+      (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) + BitVec.setWidth 64 v * 4 := by
+  grind [kittenSub_effV_bounds]
+
+public theorem k1_ptr_rsn_elem (kPtr : BitVec 64) {E : KittenSub} {v : BitVec 32}
+    (hE : E.Valid) (hv : v.toNat < E.effV) :
+    kPtr + BitVec.setWidth 64 ((32 : BitVec 32) + E.mv32 + v) * 4 =
+      (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) + BitVec.setWidth 64 v * 4 := by
+  grind [kittenSub_effV_bounds, kittenSub_mv32_toNat]
+
 end LeanQbe.T.Examples.Kissat.Proofs.Kitten

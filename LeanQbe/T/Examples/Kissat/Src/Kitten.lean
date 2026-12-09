@@ -291,23 +291,31 @@ u32 kitten_propagate(u32 *k) {
   u32 prop = k[K6H_PROP];
   u32 te = k[K6H_TRL_END];
   if (prop >= te) { return 0xFFFFFFFFu; }
-  u32 mv = k[K6H_MAX_V];
+  u32 mv0 = k[K6H_MAX_V];
+  u32 mv5 = 5u * mv0;
+  u32 *trl = k + (32u + mv5);
+  u32 *vals_w = trl + mv5;
+  u32 *whead = vals_w + (mv0 >> 1);
+  u64 ticks = 0ULL;
+  while (prop < te) {
+    if (whead[trl[prop] ^ 1u] != 0xFFFFFFFFu) { break; }
+    prop = prop + 1u;
+    ticks = ticks + 1ULL;
+  }
+  if (prop >= te) {
+    k[K6H_PROP] = prop;
+    u64 cur_t = (u64)k[K6H_TICKS];
+    u64 rem = 0xFFFFFFFFULL - cur_t;
+    k[K6H_TICKS] = (ticks >= rem) ? 0xFFFFFFFFu : (u32)(cur_t + ticks);
+    return 0xFFFFFFFFu;
+  }
   u32 mc = k[K6H_MAX_CL];
-  u32 *lvl = k + 32u;
-  u32 *rsn = lvl + mv;
-  u32 *trl = lvl + 5u * mv;
-  u32 *flags = trl + mv;
-  u32 *vals_w = flags + (mv << 2);
   u8 *vals = (u8 *)vals_w;
-  u32 *whead = vals_w + (mv >> 1);
-  u32 *wlink = whead + (mv << 1);
+  u32 *wlink = whead + (mv0 << 1);
   u32 *cl_off = wlink + (mc << 2);
   u32 *cl_sz = cl_off + mc;
   u32 *wtail = cl_sz + mc;
-  u32 *arena = cl_sz + mc + 3u * mv;
-  u32 klvl = k[K6H_LVL];
-  u32 unass = k[K6H_UNASS];
-  u64 ticks = 0ULL;
+  u32 *arena = wtail + 3u * mv0;
   while (prop < te) {
     u32 lit = trl[prop];
     prop = prop + 1u;
@@ -330,7 +338,6 @@ u32 kitten_propagate(u32 *k) {
           while (rw != 0xFFFFFFFFu) { visits = visits + 1ULL; rw = wlink[rw << 1]; }
           k[K6H_PROP] = prop;
           k[K6H_TRL_END] = te;
-          k[K6H_UNASS] = unass;
           u64 cur_t = (u64)k[K6H_TICKS];
           u64 dt = ticks + (visits >> 4) + 1ULL;
           u64 rem = 0xFFFFFFFFULL - cur_t;
@@ -338,16 +345,21 @@ u32 kitten_propagate(u32 *k) {
           return cid;
         }
         if (bvv == (u8)0) {
+          u32 klvl = k[K6H_LVL];
           if (klvl == 0u) {
-            k[K6H_TRL_END] = te; k[K6H_UNASS] = unass;
+            k[K6H_TRL_END] = te;
             kitten_assign(k, bv, cid);
-            te = k[K6H_TRL_END]; unass = k[K6H_UNASS];
+            te = k[K6H_TRL_END];
           } else {
+            u32 mv_u = k[K6H_MAX_V];
             u32 v = bv >> 1;
             vals[bv] = (u8)1; vals[bv ^ 1u] = (u8)2;
-            lvl[v] = klvl; rsn[v] = cid;
+            k[32u + v] = klvl;
+            k[32u + mv_u + v] = cid;
             trl[te] = bv; te = te + 1u;
-            if (unass > 0u) { unass = unass - 1u; }
+            u32 unass = k[K6H_UNASS];
+            if (unass > 0u) { k[K6H_UNASS] = unass - 1u; }
+            u32 *flags = trl + mv_u;
             u32 fl = flags[v];
             flags[v] = ((bv & 1u) != 0u) ? (fl | 1u) : (fl & (~1u));
           }
@@ -355,12 +367,12 @@ u32 kitten_propagate(u32 *k) {
         prev = w; w = nxt; continue;
       }
       u32 off = cl_off[cid];
-      u32 sz = cl_sz[cid] & K6_CL_SZ_MASK;
       u32 *cl = arena + off;
       u32 other = cl[0] ^ cl[1] ^ nl;
       ticks = ticks + 1ULL;
       u8 ov = vals[other];
       if (ov == (u8)1) { wlink[wp + 1u] = other; prev = w; w = nxt; continue; }
+      u32 sz = cl_sz[cid] & K6_CL_SZ_MASK;
       u32 r = 2u; u32 ri = 0xFFFFFFFFu; u32 repl = 0u;
       while (r < sz) {
         u32 cand = cl[r];
@@ -382,7 +394,6 @@ u32 kitten_propagate(u32 *k) {
         while (rw != 0xFFFFFFFFu) { visits = visits + 1ULL; rw = wlink[rw << 1]; }
         k[K6H_PROP] = prop;
         k[K6H_TRL_END] = te;
-        k[K6H_UNASS] = unass;
         u64 cur_t = (u64)k[K6H_TICKS];
         u64 dt = ticks + (visits >> 4) + 1ULL;
         u64 rem = 0xFFFFFFFFULL - cur_t;
@@ -390,16 +401,21 @@ u32 kitten_propagate(u32 *k) {
         return cid;
       }
       if (ov == (u8)0) {
+        u32 klvl = k[K6H_LVL];
         if (klvl == 0u) {
-          k[K6H_TRL_END] = te; k[K6H_UNASS] = unass;
+          k[K6H_TRL_END] = te;
           kitten_assign(k, other, cid);
-          te = k[K6H_TRL_END]; unass = k[K6H_UNASS];
+          te = k[K6H_TRL_END];
         } else {
+          u32 mv_u = k[K6H_MAX_V];
           u32 v = other >> 1;
           vals[other] = (u8)1; vals[other ^ 1u] = (u8)2;
-          lvl[v] = klvl; rsn[v] = cid;
+          k[32u + v] = klvl;
+          k[32u + mv_u + v] = cid;
           trl[te] = other; te = te + 1u;
-          if (unass > 0u) { unass = unass - 1u; }
+          u32 unass = k[K6H_UNASS];
+          if (unass > 0u) { k[K6H_UNASS] = unass - 1u; }
+          u32 *flags = trl + mv_u;
           u32 fl = flags[v];
           flags[v] = ((other & 1u) != 0u) ? (fl | 1u) : (fl & (~1u));
         }
@@ -409,7 +425,6 @@ u32 kitten_propagate(u32 *k) {
   }
   k[K6H_PROP] = prop;
   k[K6H_TRL_END] = te;
-  k[K6H_UNASS] = unass;
   u64 cur_t = (u64)k[K6H_TICKS];
   u64 rem = 0xFFFFFFFFULL - cur_t;
   k[K6H_TICKS] = (ticks >= rem) ? 0xFFFFFFFFu : (u32)(cur_t + ticks);

@@ -32,7 +32,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
 open Std Std.ExtHashMap
 open scoped LeanQbe.T.FC
-open LeanQbe.T
+open LeanQbe.T LeanQbe.T.FC.Ext
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Src.Kitten
@@ -40,9 +40,9 @@ open LeanQbe.T.Examples.Kissat.Spec.Kitten
 
 /-! ## 1. `K1PropMem` View & Separation Pullers -/
 
-@[expose, reducible] public def k1PropHdrState (prop0 hdrTe hdrUn : BitVec 32)
+@[expose, reducible] public def k1PropHdrState (prop0 hdrTe : BitVec 32)
     (ks : KittenState) : KittenState :=
-  { ks with prop := prop0, trl_end := hdrTe, unass := hdrUn }
+  { ks with prop := prop0, trl_end := hdrTe }
 
 @[expose, reducible] public def K1PropMem (E : KittenSub) (kPtr : BitVec 64)
     (ksHdr ks : KittenState) (R : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -124,7 +124,7 @@ public theorem kittenMem_eq_prop_fr (E : KittenSub) (kPtr : BitVec 64) (ks : Kit
 /-! ## 2. `K1PropStateInv`, Watch Cursor Assign Cast & Pure Clauses/Conflict Lemmas -/
 
 public structure K1PropStateInv (E : KittenSub) (P : (Nat → Bool) → Prop)
-    (ks0 : KittenState) (prop te unass : BitVec 32) (ks : KittenState) : Prop where
+    (ks0 : KittenState) (prop te : BitVec 32) (ks : KittenState) : Prop where
   inv : KittenInv E.cap P ks
   mv_eq : ks.max_v = E.mv32
   sync : KittenTrailSynced ks
@@ -133,7 +133,6 @@ public structure K1PropStateInv (E : KittenSub) (P : (Nat → Bool) → Prop)
   prop_le : prop.toNat ≤ ks.trl_end.toNat
   prop0_le : ks0.prop.toNat ≤ ks0.trl_end.toNat
   te_eq : ks.trl_end = te
-  un_eq : ks.unass = unass
   te_ge : ks0.trl_end.toNat ≤ ks.trl_end.toNat
   old_trl : ∀ i < ks0.trl_end.toNat,
     ks.trl[i]? = ks0.trl[i]? ∧
@@ -147,34 +146,33 @@ public structure K1PropStateInv (E : KittenSub) (P : (Nat → Bool) → Prop)
 
 public theorem K1PropStateInv.init {E : KittenSub} {P : (Nat → Bool) → Prop} {ks : KittenState}
     (hinv : KittenInv E.cap P ks) (hmv : ks.max_v = E.mv32) (hsync : KittenTrailSynced ks) :
-    K1PropStateInv E P ks ks.prop ks.trl_end ks.unass ks :=
+    K1PropStateInv E P ks ks.prop ks.trl_end ks :=
   ⟨hinv, hmv, hsync, kittenPropPreserved_refl ks, kittenTailEq_refl E.cap ks,
-   hinv.assign.prop_le, hinv.assign.prop_le, rfl, rfl, Nat.le_refl _,
+   hinv.assign.prop_le, hinv.assign.prop_le, rfl, Nat.le_refl _,
    fun _ _ => ⟨rfl, rfl, rfl⟩, fun _ h1 h2 => absurd h2 (Nat.not_lt.mpr h1)⟩
 
 public theorem K1PropStateInv.reloc {E : KittenSub} {P : (Nat → Bool) → Prop}
-    {ks0 ks ks' : KittenState} {prop te unass : BitVec 32}
-    (h : K1PropStateInv E P ks0 prop te unass ks)
+    {ks0 ks ks' : KittenState} {prop te : BitVec 32}
+    (h : K1PropStateInv E P ks0 prop te ks)
     (hinv' : KittenInv E.cap P ks')
     (hmv' : ks'.max_v = E.mv32)
     (hsync' : KittenTrailSynced ks')
     (hpres' : KittenPropPreserved ks ks')
     (htl' : kittenTailEq E.cap ks ks')
     (h_te : ks'.trl_end = ks.trl_end)
-    (h_un : ks'.unass = ks.unass)
     (h_trl : ks'.trl = ks.trl)
     (h_lvl : ks'.lvlArr = ks.lvlArr)
     (h_rsn : ks'.rsn = ks.rsn) :
-    K1PropStateInv E P ks0 prop te unass ks' :=
+    K1PropStateInv E P ks0 prop te ks' :=
   ⟨hinv', hmv', hsync', kittenPropPreserved_trans h.pres hpres',
    kittenTailEq_trans h.tail htl', h_te ▸ h.prop_le, h.prop0_le,
-   h_te.trans h.te_eq, h_un.trans h.un_eq,
+   h_te.trans h.te_eq,
    h_te ▸ h.te_ge, fun i hi => by rw [h_trl, h_lvl, h_rsn]; exact h.old_trl i hi,
    fun i h1 h2 => by rw [h_trl, h_lvl, h_rsn]; exact h.new_trl i h1 (h_te ▸ h2)⟩
 
 public theorem K1PropStateInv.assign {E : KittenSub} {P : (Nat → Bool) → Prop}
-    {ks0 ks : KittenState} {prop te unass lit rsn : BitVec 32}
-    (h : K1PropStateInv E P ks0 prop te unass ks)
+    {ks0 ks : KittenState} {prop te lit rsn : BitVec 32}
+    (h : K1PropStateInv E P ks0 prop te ks)
     (hE : E.Valid)
     (hlit : lit.toNat < 2 * ks.nv.toNat)
     (hun : ks.vals[lit.toNat]? = some 0#8)
@@ -186,7 +184,7 @@ public theorem K1PropStateInv.assign {E : KittenSub} {P : (Nat → Bool) → Pro
       ∀ x ∈ kittenClauseLits ks rsn.toNat, x ≠ lit.toNat →
         ∃ j < ks.trl_end.toNat, (ks.trl[j]?.getD 0#32).toNat = x ^^^ 1) :
     let ks' := kittenAssignStep ks lit rsn
-    K1PropStateInv E P ks0 prop ks'.trl_end ks'.unass ks' := by
+    K1PropStateInv E P ks0 prop ks'.trl_end ks' := by
   intro ks'
   have hsh := kittenInv_shapes_at hE h.inv h.mv_eq
   have hnv := (kittenInv_clauses_at hE h.inv h.mv_eq).nv_le
@@ -209,7 +207,7 @@ public theorem K1PropStateInv.assign {E : KittenSub} {P : (Nat → Bool) → Pro
   have hte_ge := h.te_ge
   refine ⟨hinv', h.mv_eq, hsync',
     kittenPropPreserved_trans h.pres hpres',
-    kittenTailEq_trans h.tail htl', by omega, h.prop0_le, rfl, rfl, by omega,
+    kittenTailEq_trans h.tail htl', by omega, h.prop0_le, rfl, by omega,
     fun i hi => ?_, fun i h1 h2 => ?_⟩
   · have hi_ks : i < ks.trl_end.toNat := Nat.lt_of_lt_of_le hi hte_ge
     have hne := hnot_trl i hi_ks
@@ -240,12 +238,12 @@ public theorem K1PropStateInv.assign {E : KittenSub} {P : (Nat → Bool) → Pro
       exact h.new_trl i h1 hi_lt
 
 public theorem K1PropStateInv.of_assign_post {E : KittenSub} {P : (Nat → Bool) → Prop}
-    {ks0 ks ks' : KittenState} {prop te unass lit rsn : BitVec 32}
-    (h : K1PropStateInv E P ks0 prop te unass ks)
+    {ks0 ks ks' : KittenState} {prop te lit rsn : BitVec 32}
+    (h : K1PropStateInv E P ks0 prop te ks)
     (hE : E.Valid) (hlit : lit.toNat < 2 * ks.nv.toNat) (hun : ks.vals[lit.toNat]? = some 0#8)
     (hrsn_ne : rsn ≠ 0xFFFFFFFF#32)
     (hpost : KittenAssignPost E P { ks with prop := ks0.prop } ks' lit rsn) :
-    K1PropStateInv E P ks0 prop ks'.trl_end ks'.unass ks' := by
+    K1PropStateInv E P ks0 prop ks'.trl_end ks' := by
   have hsh := kittenInv_shapes_at hE h.inv h.mv_eq
   have hnv := (kittenInv_clauses_at hE h.inv h.mv_eq).nv_le
   have hte_lt := kitten_trl_end_lt_of_unassigned hsh hnv h.inv.assign hlit (by simp [hun])
@@ -268,7 +266,7 @@ public theorem K1PropStateInv.of_assign_post {E : KittenSub} {P : (Nat → Bool)
   have htl_cast : kittenTailEq E.cap ks ks' := hpost.tail
   refine ⟨hpost.inv, hpres_cast.max_v.trans h.mv_eq, hpost.sync,
     kittenPropPreserved_trans h.pres hpres_cast, kittenTailEq_trans h.tail htl_cast,
-    by omega, h.prop0_le, rfl, rfl, by omega, fun i hi => ?_, fun i h1 h2 => ?_⟩
+    by omega, h.prop0_le, rfl, by omega, fun i hi => ?_, fun i h1 h2 => ?_⟩
   · have hi_ks : i < ks.trl_end.toNat := Nat.lt_of_lt_of_le hi hte_ge
     have h0 := h.old_trl i hi
     have hne := hnot_trl i hi_ks
@@ -297,23 +295,29 @@ public theorem K1PropStateInv.of_assign_post {E : KittenSub} {P : (Nat → Bool)
       exact h.new_trl i h1 hi_lt
 
 public theorem k1_prop_hdr_commit {ksW : KittenState}
-    (prop0 hdrTe hdrUn prop te unass tk' : BitVec 32)
-    (hte : ksW.trl_end = te) (hun : ksW.unass = unass) :
-    ((((kittenHdrWords (k1PropHdrState prop0 hdrTe hdrUn ksW)).set (12 / 4) prop).set
-      (16 / 4) te).set (20 / 4) unass).set (44 / 4) tk' =
+    (prop0 hdrTe prop te tk' : BitVec 32)
+    (hte : ksW.trl_end = te) :
+    (((kittenHdrWords (k1PropHdrState prop0 hdrTe ksW)).set (12 / 4) prop).set
+      (16 / 4) te).set (44 / 4) tk' =
       kittenHdrWords { ksW with prop := prop, ticks := tk' } := by
   cases ksW; simp_all [kittenHdrWords]
 
 public theorem k1_prop_hdr_sync_assign {ksW : KittenState}
-    (prop0 hdrTe hdrUn te unass : BitVec 32)
-    (hte : ksW.trl_end = te) (hun : ksW.unass = unass) :
-    ((kittenHdrWords (k1PropHdrState prop0 hdrTe hdrUn ksW)).set (16 / 4) te).set
-      (20 / 4) unass = kittenHdrWords { ksW with prop := prop0 } := by
+    (prop0 hdrTe te : BitVec 32)
+    (hte : ksW.trl_end = te) :
+    (kittenHdrWords (k1PropHdrState prop0 hdrTe ksW)).set (16 / 4) te =
+      kittenHdrWords { ksW with prop := prop0 } := by
   cases ksW; simp_all [kittenHdrWords]
 
+public theorem k1_prop_hdr_unass_set {ksW : KittenState}
+    (prop0 hdrTe un' : BitVec 32) :
+    (kittenHdrWords (k1PropHdrState prop0 hdrTe ksW)).set (20 / 4) un' =
+      kittenHdrWords (k1PropHdrState prop0 hdrTe { ksW with unass := un' }) := by
+  cases ksW; rfl
+
 public theorem k1_prop_post_of {E : KittenSub} {P : (Nat → Bool) → Prop}
-    {ks0 ksW : KittenState} {prop te unass tk' confl : BitVec 32}
-    (hE : E.Valid) (hsi : K1PropStateInv E P ks0 prop te unass ksW)
+    {ks0 ksW : KittenState} {prop te tk' confl : BitVec 32}
+    (hE : E.Valid) (hsi : K1PropStateInv E P ks0 prop te ksW)
     (hno : confl = 0xFFFFFFFF#32 → prop = te)
     (hco : confl ≠ 0xFFFFFFFF#32 →
       confl.toNat < ksW.nc.toNat ∧
@@ -616,9 +620,92 @@ public theorem k1_prop_nonbin_assign_hyps {E : KittenSub} {P : (Nat → Bool) �
 
 /-! ## 3. Commit & Tail-Walk Exit Block Helpers -/
 
+@[expose] public def k1PropPreDrainCommitExpr (kPtr : BitVec 64)
+    (prop : BitVec 32) (dt : BitVec 64) : Expr Val Cont [i32] :=
+  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 3, ()) } fun p =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
+    fun p =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var kPtr, Arg.var p.fst, ()) }
+    fun p =>
+  Expr.store (Arg.var (t := i32) prop) (Arg.var p.fst)
+    (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 11, ()) } fun p =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
+      fun p =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var kPtr, Arg.var p.fst, ()) }
+      fun p =>
+    Expr.load i32 (Arg.var p.fst) fun ld =>
+    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var ld, ()) } fun p =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.sub i64,
+        args := (Arg.imm 4294967295, Arg.var p.fst, ()) } fun p_1 =>
+    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 11, ()) } fun p_2 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_2.fst, Arg.imm 4, ()) }
+      fun p_3 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var kPtr, Arg.var p_3.fst, ()) }
+      fun p_4 =>
+    Expr.group (sig := [[i32]])
+      (fun _Js => Blocks.cons (fun p =>
+        Expr.store (Arg.var (t := i32) p.fst) (Arg.var p_4.fst)
+          (Expr.ret (Arg.imm 4294967295, ()))) Blocks.nil)
+      fun Js =>
+      Expr.let_
+        { sig := [i64, i64], code := OpCode.cmp CmpOp.uge i64 Ty.bool rfl,
+          args := (Arg.var dt, Arg.var p_1.fst, ()) } fun p_5 =>
+      Expr.jnz (Arg.var p_5.fst)
+        (Expr.jump Js.fst (Arg.imm 4294967295, ()))
+        (Expr.let_
+          { sig := [i64, i64], code := OpCode.add i64,
+            args := (Arg.var p.fst, Arg.var dt, ()) } fun p =>
+        Expr.let_ { sig := [i64], code := OpCode.trunc 64 32, args := (Arg.var p.fst, ()) }
+          fun p =>
+        Expr.jump Js.fst (Arg.var p.fst, ())))
+
+public theorem k1_prop_predrain_commit {Γ : Env} {Q : Post [i32]} {X : XPost}
+    {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64}
+    {ks0 : KittenState} {prop : BitVec 32} {dt : BitVec 64}
+    {Rtail : Mem 64 → Prop} {m : Mem 64}
+    (hE : E.Valid) (hsi : K1PropStateInv E P ks0 prop ks0.trl_end ks0)
+    (hno : prop = ks0.trl_end)
+    (hm : (array (t := i32) kPtr (kittenHdrWords ks0) ⋆ Rtail) m)
+    (hdone : ∀ tk' m',
+      KittenPropagatePost E P ks0 { ks0 with prop := prop, ticks := tk' } 0xFFFFFFFF#32 →
+      (array (t := i32) kPtr
+        (kittenHdrWords { ks0 with prop := prop, ticks := tk' }) ⋆ Rtail) m' →
+      Q (0xFFFFFFFF#32, ()) m') :
+    wp Γ Q X (k1PropPreDrainCommitExpr kPtr prop dt) m := by
+  have hsh0 := kittenInv_shapes_at hE hsi.inv hsi.mv_eq
+  have hkh : (kittenHdrWords ks0).length = 32 := kittenHdrWords_length hsh0.hdrTail_len
+  dsimp only [k1PropPreDrainCommitExpr]
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      rename_i m1 pk1 pk1_h _ hm1
+      refine wp_join_group (ts := [i32]) (fun _ m' => m' = m1) ?_ ?_
+      · rintro Jtk ⟨arg, ⟨⟩⟩ m' rfl
+        rw [Blocks.get_here]
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            rename_i _ pk2 pk2_h _ hm2
+            have hpk2 : pk2 = ((kittenHdrWords ks0).set (12 / 4) prop).set (44 / 4) arg := by
+              rw [pk2_h, pk1_h]
+            have hhdr : ((kittenHdrWords ks0).set (12 / 4) prop).set (44 / 4) arg =
+                kittenHdrWords { ks0 with prop := prop, ticks := arg } := by
+              cases ks0; rfl
+            rw [hpk2, hhdr] at hm2
+            exact hdone arg _
+              (k1_prop_post_of hE hsi (fun _ => hno) (fun h => absurd rfl h)) hm2
+      · intro Jtk hJtk
+        sym => fsteps_nogrp <;> (ftactic => rfl)
+
 @[expose] public def k1PropCommitExpr (kPtr : BitVec 64)
-    (prop te unass : BitVec 32) (dt : BitVec 64) (retVal : BitVec 32) :
-    Expr Val Cont [i32] :=
+    (prop te : BitVec 32) (dt : BitVec 64) : Expr Val Cont [i32] :=
   Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 3, ()) } fun p =>
   Expr.let_
     { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
@@ -635,91 +722,81 @@ public theorem k1_prop_nonbin_assign_hyps {E : KittenSub} {P : (Nat → Bool) �
       { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var kPtr, Arg.var p.fst, ()) }
       fun p =>
     Expr.store (Arg.var (t := i32) te) (Arg.var p.fst)
-      (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 5, ()) } fun p =>
+      (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 11, ()) } fun p =>
       Expr.let_
         { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
         fun p =>
       Expr.let_
         { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var kPtr, Arg.var p.fst, ()) }
         fun p =>
-      Expr.store (Arg.var (t := i32) unass) (Arg.var p.fst)
-        (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 11, ()) } fun p =>
+      Expr.load i32 (Arg.var p.fst) fun ld =>
+      Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var ld, ()) } fun p =>
+      Expr.let_
+        { sig := [i64, i64], code := OpCode.sub i64,
+          args := (Arg.imm 4294967295, Arg.var p.fst, ()) } fun p_1 =>
+      Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 11, ()) } fun p_2 =>
+      Expr.let_
+        { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_2.fst, Arg.imm 4, ()) }
+        fun p_3 =>
+      Expr.let_
+        { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var kPtr, Arg.var p_3.fst, ()) }
+        fun p_4 =>
+      Expr.group (sig := [[i32]])
+        (fun _Js => Blocks.cons (fun p =>
+          Expr.store (Arg.var (t := i32) p.fst) (Arg.var p_4.fst)
+            (Expr.ret (Arg.imm 4294967295, ()))) Blocks.nil)
+        fun Js =>
         Expr.let_
-          { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
-          fun p =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var kPtr, Arg.var p.fst, ()) }
-          fun p =>
-        Expr.load i32 (Arg.var p.fst) fun ld =>
-        Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var ld, ()) } fun p =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.sub i64,
-            args := (Arg.imm 4294967295, Arg.var p.fst, ()) } fun p_1 =>
-        Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 11, ()) } fun p_2 =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_2.fst, Arg.imm 4, ()) }
-          fun p_3 =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var kPtr, Arg.var p_3.fst, ()) }
-          fun p_4 =>
-        Expr.group (sig := [[i32]])
-          (fun _Js => Blocks.cons (fun p =>
-            Expr.store (Arg.var (t := i32) p.fst) (Arg.var p_4.fst)
-              (Expr.ret (Arg.var retVal, ()))) Blocks.nil)
-          fun Js =>
-          Expr.let_
-            { sig := [i64, i64], code := OpCode.cmp CmpOp.uge i64 Ty.bool rfl,
-              args := (Arg.var dt, Arg.var p_1.fst, ()) } fun p_5 =>
-          Expr.jnz (Arg.var p_5.fst)
-            (Expr.jump Js.fst (Arg.imm 4294967295, ()))
-            (Expr.let_
-              { sig := [i64, i64], code := OpCode.add i64,
-                args := (Arg.var p.fst, Arg.var dt, ()) } fun p =>
-            Expr.let_ { sig := [i64], code := OpCode.trunc 64 32, args := (Arg.var p.fst, ()) }
-              fun p =>
-            Expr.jump Js.fst (Arg.var p.fst, ())))))
+          { sig := [i64, i64], code := OpCode.cmp CmpOp.uge i64 Ty.bool rfl,
+            args := (Arg.var dt, Arg.var p_1.fst, ()) } fun p_5 =>
+        Expr.jnz (Arg.var p_5.fst)
+          (Expr.jump Js.fst (Arg.imm 4294967295, ()))
+          (Expr.let_
+            { sig := [i64, i64], code := OpCode.add i64,
+              args := (Arg.var p.fst, Arg.var dt, ()) } fun p =>
+          Expr.let_ { sig := [i64], code := OpCode.trunc 64 32, args := (Arg.var p.fst, ()) }
+            fun p =>
+          Expr.jump Js.fst (Arg.var p.fst, ()))))
 
 public theorem k1_prop_commit {Γ : Env} {Q : Post [i32]} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64}
-    {ks0 ksW : KittenState} {hdrTe hdrUn prop te unass retVal : BitVec 32} {dt : BitVec 64}
+    {ks0 ksW : KittenState} {hdrTe prop te : BitVec 32} {dt : BitVec 64}
     {Rtail : Mem 64 → Prop} {m : Mem 64}
-    (hE : E.Valid) (hsi : K1PropStateInv E P ks0 prop te unass ksW)
-    (hno : retVal = 0xFFFFFFFF#32 → prop = te)
-    (hco : retVal ≠ 0xFFFFFFFF#32 →
-      retVal.toNat < ksW.nc.toNat ∧
-      ∀ l ∈ kittenClauseLits ksW retVal.toNat, ksW.vals[l]? = some 2#8)
+    (hE : E.Valid) (hsi : K1PropStateInv E P ks0 prop te ksW)
+    (hno : prop = te)
     (hm : (array (t := i32) kPtr
-      (kittenHdrWords (k1PropHdrState ks0.prop hdrTe hdrUn ksW)) ⋆ Rtail) m)
+      (kittenHdrWords (k1PropHdrState ks0.prop hdrTe ksW)) ⋆ Rtail) m)
     (hdone : ∀ tk' m',
-      KittenPropagatePost E P ks0 { ksW with prop := prop, ticks := tk' } retVal →
+      KittenPropagatePost E P ks0 { ksW with prop := prop, ticks := tk' } 0xFFFFFFFF#32 →
       (array (t := i32) kPtr
         (kittenHdrWords { ksW with prop := prop, ticks := tk' }) ⋆ Rtail) m' →
-      Q (retVal, ()) m') :
-    wp Γ Q X (k1PropCommitExpr kPtr prop te unass dt retVal) m := by
+      Q (0xFFFFFFFF#32, ()) m') :
+    wp Γ Q X (k1PropCommitExpr kPtr prop te dt) m := by
   have hshW := kittenInv_shapes_at hE hsi.inv hsi.mv_eq
-  have hkh : (kittenHdrWords (k1PropHdrState ks0.prop hdrTe hdrUn ksW)).length = 32 :=
+  have hkh : (kittenHdrWords (k1PropHdrState ks0.prop hdrTe ksW)).length = 32 :=
     kittenHdrWords_length hshW.hdrTail_len
   dsimp only [k1PropCommitExpr]
   sym =>
     fsteps_nogrp
     ftactic =>
-      rename_i m1 pk1 pk1_h _ hm1 m2 pk2 pk2_h _ hm2 m3 pk3 pk3_h _ hm3
-      refine wp_join_group (ts := [i32]) (fun _ m' => m' = m3) ?_ ?_
+      rename_i m1 pk1 pk1_h _ hm1 m2 pk2 pk2_h _ hm2
+      refine wp_join_group (ts := [i32]) (fun _ m' => m' = m2) ?_ ?_
       · rintro Jtk ⟨arg, ⟨⟩⟩ m' rfl
         rw [Blocks.get_here]
         sym =>
           fsteps_nogrp
           ftactic =>
-            rename_i _ pk4 pk4_h _ hm4
-            have hpk4 : pk4 = pk3.set (44 / 4) arg := by rw [pk4_h]
-            rw [hpk4, pk3_h, pk2_h, pk1_h,
-              k1_prop_hdr_commit ks0.prop hdrTe hdrUn prop te unass arg hsi.te_eq hsi.un_eq] at hm4
-            exact hdone arg _ (k1_prop_post_of hE hsi hno hco) hm4
+            rename_i _ pk3 pk3_h _ hm3
+            have hpk3 : pk3 = pk2.set (44 / 4) arg := by rw [pk3_h]
+            rw [hpk3, pk2_h, pk1_h,
+              k1_prop_hdr_commit ks0.prop hdrTe prop te arg hsi.te_eq] at hm3
+            exact hdone arg _
+              (k1_prop_post_of hE hsi (fun _ => hno) (fun h => absurd rfl h)) hm3
       · intro Jtk hJtk
         sym => fsteps_nogrp <;> (ftactic => rfl)
 
 @[expose, reducible] public def k1PropCommitDtExpr (kPtr : BitVec 64)
-    (prop te unass : BitVec 32) (tk vis : BitVec 64) (retVal : BitVec 32) :
+    (prop te : BitVec 32) (tk vis : BitVec 64) (retVal : BitVec 32) :
     Expr Val Cont [i32] :=
   Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 3, ()) } fun p =>
   Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
@@ -735,101 +812,93 @@ public theorem k1_prop_commit {Γ : Env} {Q : Post [i32]} {X : XPost}
       { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var kPtr, Arg.var p.fst, ()) }
       fun p =>
     Expr.store (Arg.var (t := i32) te) (Arg.var p.fst)
-      (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 5, ()) } fun p =>
+      (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 11, ()) } fun p =>
       Expr.let_
         { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
         fun p =>
       Expr.let_
         { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var kPtr, Arg.var p.fst, ()) }
         fun p =>
-      Expr.store (Arg.var (t := i32) unass) (Arg.var p.fst)
-        (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 11, ()) } fun p =>
+      Expr.load i32 (Arg.var p.fst) fun ld =>
+      Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var ld, ()) } fun p =>
+      Expr.let_ { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 4, ()) } fun p_d =>
+      Expr.let_
+        { sig := [i64, i64], code := OpCode.lshr i64,
+          args := (Arg.var vis, Arg.var p_d.fst, ()) } fun p_d0 =>
+      Expr.let_
+        { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var tk, Arg.var p_d0.fst, ()) }
+        fun p_d1 =>
+      Expr.let_
+        { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var p_d1.fst, Arg.imm 1, ()) }
+        fun p_dt =>
+      Expr.let_
+        { sig := [i64, i64], code := OpCode.sub i64,
+          args := (Arg.imm 4294967295, Arg.var p.fst, ()) } fun p_1 =>
+      Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 11, ()) } fun p_2 =>
+      Expr.let_
+        { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_2.fst, Arg.imm 4, ()) }
+        fun p_3 =>
+      Expr.let_
+        { sig := [i64, i64], code := OpCode.add i64,
+          args := (Arg.var kPtr, Arg.var p_3.fst, ()) } fun p_4 =>
+      Expr.group (sig := [[i32]])
+        (fun _Js => Blocks.cons (fun p =>
+          Expr.store (Arg.var (t := i32) p.fst) (Arg.var p_4.fst)
+            (Expr.ret (Arg.var retVal, ()))) Blocks.nil)
+        fun Js =>
         Expr.let_
-          { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
-          fun p =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var kPtr, Arg.var p.fst, ()) }
-          fun p =>
-        Expr.load i32 (Arg.var p.fst) fun ld =>
-        Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var ld, ()) } fun p =>
-        Expr.let_ { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 4, ()) } fun p_d =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.lshr i64,
-            args := (Arg.var vis, Arg.var p_d.fst, ()) } fun p_d0 =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var tk, Arg.var p_d0.fst, ()) }
-          fun p_d1 =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var p_d1.fst, Arg.imm 1, ()) }
-          fun p_dt =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.sub i64,
-            args := (Arg.imm 4294967295, Arg.var p.fst, ()) } fun p_1 =>
-        Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 11, ()) } fun p_2 =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_2.fst, Arg.imm 4, ()) }
-          fun p_3 =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.add i64,
-            args := (Arg.var kPtr, Arg.var p_3.fst, ()) } fun p_4 =>
-        Expr.group (sig := [[i32]])
-          (fun _Js => Blocks.cons (fun p =>
-            Expr.store (Arg.var (t := i32) p.fst) (Arg.var p_4.fst)
-              (Expr.ret (Arg.var retVal, ()))) Blocks.nil)
-          fun Js =>
-          Expr.let_
-            { sig := [i64, i64], code := OpCode.cmp CmpOp.uge i64 Ty.bool rfl,
-              args := (Arg.var p_dt.fst, Arg.var p_1.fst, ()) } fun p_5 =>
-          Expr.jnz (Arg.var p_5.fst)
-            (Expr.jump Js.fst (Arg.imm 4294967295, ()))
-            (Expr.let_
-              { sig := [i64, i64], code := OpCode.add i64,
-                args := (Arg.var p.fst, Arg.var p_dt.fst, ()) } fun p =>
-            Expr.let_ { sig := [i64], code := OpCode.trunc 64 32, args := (Arg.var p.fst, ()) }
-              fun p =>
-            Expr.jump Js.fst (Arg.var p.fst, ())))))
+          { sig := [i64, i64], code := OpCode.cmp CmpOp.uge i64 Ty.bool rfl,
+            args := (Arg.var p_dt.fst, Arg.var p_1.fst, ()) } fun p_5 =>
+        Expr.jnz (Arg.var p_5.fst)
+          (Expr.jump Js.fst (Arg.imm 4294967295, ()))
+          (Expr.let_
+            { sig := [i64, i64], code := OpCode.add i64,
+              args := (Arg.var p.fst, Arg.var p_dt.fst, ()) } fun p =>
+          Expr.let_ { sig := [i64], code := OpCode.trunc 64 32, args := (Arg.var p.fst, ()) }
+            fun p =>
+          Expr.jump Js.fst (Arg.var p.fst, ()))))
 
 public theorem k1_prop_commit_dt {Γ : Env} {Q : Post [i32]} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64}
-    {ks0 ksW : KittenState} {hdrTe hdrUn prop te unass retVal : BitVec 32} {tk vis : BitVec 64}
+    {ks0 ksW : KittenState} {hdrTe prop te retVal : BitVec 32} {tk vis : BitVec 64}
     {Rtail : Mem 64 → Prop} {m : Mem 64}
-    (hE : E.Valid) (hsi : K1PropStateInv E P ks0 prop te unass ksW)
+    (hE : E.Valid) (hsi : K1PropStateInv E P ks0 prop te ksW)
     (hno : retVal = 0xFFFFFFFF#32 → prop = te)
     (hco : retVal ≠ 0xFFFFFFFF#32 →
       retVal.toNat < ksW.nc.toNat ∧
       ∀ l ∈ kittenClauseLits ksW retVal.toNat, ksW.vals[l]? = some 2#8)
     (hm : (array (t := i32) kPtr
-      (kittenHdrWords (k1PropHdrState ks0.prop hdrTe hdrUn ksW)) ⋆ Rtail) m)
+      (kittenHdrWords (k1PropHdrState ks0.prop hdrTe ksW)) ⋆ Rtail) m)
     (hdone : ∀ tk' m',
       KittenPropagatePost E P ks0 { ksW with prop := prop, ticks := tk' } retVal →
       (array (t := i32) kPtr
         (kittenHdrWords { ksW with prop := prop, ticks := tk' }) ⋆ Rtail) m' →
       Q (retVal, ()) m') :
-    wp Γ Q X (k1PropCommitDtExpr kPtr prop te unass tk vis retVal) m := by
+    wp Γ Q X (k1PropCommitDtExpr kPtr prop te tk vis retVal) m := by
   have hshW := kittenInv_shapes_at hE hsi.inv hsi.mv_eq
-  have hkh : (kittenHdrWords (k1PropHdrState ks0.prop hdrTe hdrUn ksW)).length = 32 :=
+  have hkh : (kittenHdrWords (k1PropHdrState ks0.prop hdrTe ksW)).length = 32 :=
     kittenHdrWords_length hshW.hdrTail_len
   dsimp only [k1PropCommitDtExpr]
   sym =>
     fsteps_nogrp
     ftactic =>
-      rename_i m1 pk1 pk1_h _ hm1 m2 pk2 pk2_h _ hm2 m3 pk3 pk3_h _ hm3
-      refine wp_join_group (ts := [i32]) (fun _ m' => m' = m3) ?_ ?_
+      rename_i m1 pk1 pk1_h _ hm1 m2 pk2 pk2_h _ hm2
+      refine wp_join_group (ts := [i32]) (fun _ m' => m' = m2) ?_ ?_
       · rintro Jtk ⟨arg, ⟨⟩⟩ m' rfl
         rw [Blocks.get_here]
         sym =>
           fsteps_nogrp
           ftactic =>
-            rename_i _ pk4 pk4_h _ hm4
-            have hpk4 : pk4 = pk3.set (44 / 4) arg := by rw [pk4_h]
-            rw [hpk4, pk3_h, pk2_h, pk1_h,
-              k1_prop_hdr_commit ks0.prop hdrTe hdrUn prop te unass arg hsi.te_eq hsi.un_eq] at hm4
-            exact hdone arg _ (k1_prop_post_of hE hsi hno hco) hm4
+            rename_i _ pk3 pk3_h _ hm3
+            have hpk3 : pk3 = pk2.set (44 / 4) arg := by rw [pk3_h]
+            rw [hpk3, pk2_h, pk1_h,
+              k1_prop_hdr_commit ks0.prop hdrTe prop te arg hsi.te_eq] at hm3
+            exact hdone arg _ (k1_prop_post_of hE hsi hno hco) hm3
       · intro Jtk hJtk
         sym => fsteps_nogrp <;> (ftactic => rfl)
 
 @[expose, reducible] public def k1PropTailCommitExpr (E : KittenSub) (kPtr : BitVec 64)
-    (prop te unass : BitVec 32) (tk vis : BitVec 64) (nxt retVal : BitVec 32) :
+    (prop te : BitVec 32) (tk vis : BitVec 64) (nxt retVal : BitVec 32) :
     Expr Val Cont [i32] :=
   Expr.group (sig := [[i64, i32]])
     (fun Js => Blocks.cons (fun p =>
@@ -854,23 +923,23 @@ public theorem k1_prop_commit_dt {Γ : Env} {Q : Post [i32]} {X : XPost}
           fun p_5 =>
         Expr.load i32 (Arg.var p_5.fst) fun ld =>
         Expr.jump Js.fst (Arg.var p_v.fst, Arg.var ld, ()))
-        (k1PropCommitDtExpr kPtr prop te unass tk p.fst retVal)) Blocks.nil)
+        (k1PropCommitDtExpr kPtr prop te tk p.fst retVal)) Blocks.nil)
     fun Js => Expr.jump Js.fst (Arg.var vis, Arg.var nxt, ())
 
 public theorem k1_prop_tail_commit {Γ : Env} {Q : Post [i32]} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64}
-    {ks0 ksW : KittenState} {hdrTe hdrUn prop te unass nxt retVal : BitVec 32}
+    {ks0 ksW : KittenState} {hdrTe prop te nxt retVal : BitVec 32}
     {tk vis : BitVec 64} {todo' : List Nat} {Rfr : Mem 64 → Prop} {m : Mem 64}
-    (hE : E.Valid) (hsi : K1PropStateInv E P ks0 prop te unass ksW)
+    (hE : E.Valid) (hsi : K1PropStateInv E P ks0 prop te ksW)
     (htail : KittenWChain ksW.wnext nxt todo')
     (hno : retVal = 0xFFFFFFFF#32 → prop = te)
     (hco : retVal ≠ 0xFFFFFFFF#32 →
       retVal.toNat < ksW.nc.toNat ∧
       ∀ l ∈ kittenClauseLits ksW retVal.toNat, ksW.vals[l]? = some 2#8)
-    (hm : K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe hdrUn ksW) ksW Rfr m)
+    (hm : K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe ksW) ksW Rfr m)
     (hQ : ∀ (confl : BitVec 32) (ks' : KittenState) (m' : Mem 64),
       KittenPropagatePost E P ks0 ks' confl → (kittenMem E kPtr ks' ⋆ Rfr) m' → Q (confl, ()) m') :
-    wp Γ Q X (k1PropTailCommitExpr E kPtr prop te unass tk vis nxt retVal) m := by
+    wp Γ Q X (k1PropTailCommitExpr E kPtr prop te tk vis nxt retVal) m := by
   have hmc := kittenSub_maxCl_bounds hE
   have hshW := kittenInv_shapes_at hE hsi.inv hsi.mv_eq
   have hwl_eq : ksW.wnext.length = ksW.wblit.length := hshW.wnext_len.trans hshW.wblit_len.symm
@@ -912,113 +981,152 @@ public theorem k1_prop_tail_commit {Γ : Env} {Q : Post [i32]} {X : XPost}
 
 /-! ## 4. Inline Unit Assignment & Level-0 `kitten_assign` Helpers -/
 
-@[expose] public def k1PropAssignExpr (Js : Cont [i32, i32]) (E : KittenSub) (kPtr : BitVec 64)
-    (klvl te unass cid lit : BitVec 32) : Expr Val Cont [i32] :=
-  Expr.let_ { sig := [i32, i32], code := OpCode.lshr i32, args := (Arg.var lit, Arg.imm 1, ()) }
-    fun p_12 =>
-  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var lit, ()) } fun p_13 =>
+@[expose] public def k1PropAssignFlagsExpr (Js : Cont [i32]) (E : KittenSub) (kPtr : BitVec 64)
+    (lit mv_u v te1 : BitVec 32) : Expr Val Cont [i32] :=
+  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var mv_u, ()) } fun p =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
+    fun p =>
   Expr.let_
     { sig := [i64, i64], code := OpCode.add i64,
-      args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oVals)), Arg.var p_13.fst, ()) } fun p_14 =>
-  Expr.let_ { sig := [i32], code := OpCode.trunc 32 8, args := (Arg.imm 1, ()) } fun p_15 =>
-  Expr.store (Arg.var p_15.fst) (Arg.var p_14.fst)
-    (Expr.let_ { sig := [i32, i32], code := OpCode.xor i32, args := (Arg.var lit, Arg.imm 1, ()) }
-      fun p_16 =>
-    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_16.fst, ()) }
-      fun p_17 =>
+      args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oTrl)), Arg.var p.fst, ()) } fun p =>
+  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var v, ()) } fun p_1 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_1.fst, Arg.imm 4, ()) }
+    fun p_2 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var p.fst, Arg.var p_2.fst, ()) }
+    fun p_3 =>
+  Expr.load i32 (Arg.var p_3.fst) fun ld =>
+  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var v, ()) } fun p_4 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_4.fst, Arg.imm 4, ()) }
+    fun p_5 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var p.fst, Arg.var p_5.fst, ()) }
+    fun p =>
+  Expr.group (sig := [[i32]])
+    (fun _Js_2 => Blocks.cons (fun p_6 =>
+      Expr.store (Arg.var (t := i32) p_6.fst) (Arg.var p.fst)
+        (Expr.jump Js (Arg.var te1, ()))) Blocks.nil)
+    fun Js_2 =>
+      Expr.let_
+        { sig := [i32, i32], code := OpCode.and i32, args := (Arg.var lit, Arg.imm 1, ()) }
+        fun p =>
+      Expr.let_
+        { sig := [i32, i32], code := OpCode.cmp CmpOp.ne i32 Ty.bool rfl,
+          args := (Arg.var p.fst, Arg.imm 0, ()) } fun p =>
+      Expr.jnz (Arg.var p.fst)
+        (Expr.let_
+          { sig := [i32, i32], code := OpCode.or i32, args := (Arg.var ld, Arg.imm 1, ()) }
+          fun p => Expr.jump Js_2.fst (Arg.var p.fst, ()))
+        (Expr.let_ { sig := [i32], code := OpCode.not i32, args := (Arg.imm 1, ()) } fun p =>
+        Expr.let_
+          { sig := [i32, i32], code := OpCode.and i32, args := (Arg.var ld, Arg.var p.fst, ()) }
+          fun p => Expr.jump Js_2.fst (Arg.var p.fst, ()))
+
+@[expose] public def k1PropAssignRsnTailExpr (Js : Cont [i32]) (E : KittenSub) (kPtr : BitVec 64)
+    (mv_u v te cid lit : BitVec 32) : Expr Val Cont [i32] :=
+  Expr.let_ { sig := [i32, i32], code := OpCode.add i32, args := (Arg.imm 32, Arg.var mv_u, ()) }
+    fun p_14 =>
+  Expr.let_
+    { sig := [i32, i32], code := OpCode.add i32, args := (Arg.var p_14.fst, Arg.var v, ()) }
+    fun p_15 =>
+  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_15.fst, ()) }
+    fun p_16 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_16.fst, Arg.imm 4, ()) }
+    fun p_17 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var kPtr, Arg.var p_17.fst, ()) }
+    fun p_18 =>
+  Expr.store (Arg.var (t := i32) cid) (Arg.var p_18.fst)
+    (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var te, ()) }
+      fun p_20 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.mul i64,
+        args := (Arg.var p_20.fst, Arg.imm 4, ()) } fun p_21 =>
     Expr.let_
       { sig := [i64, i64], code := OpCode.add i64,
-        args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oVals)), Arg.var p_17.fst, ()) }
-      fun p_18 =>
-    Expr.let_ { sig := [i32], code := OpCode.trunc 32 8, args := (Arg.imm 2, ()) } fun p_19 =>
-    Expr.store (Arg.var p_19.fst) (Arg.var p_18.fst)
-      (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_12.fst, ()) }
-        fun p_20 =>
+        args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oTrl)), Arg.var p_21.fst, ()) }
+      fun p_22 =>
+    Expr.store (Arg.var (t := i32) lit) (Arg.var p_22.fst)
+      (Expr.let_
+        { sig := [i32, i32], code := OpCode.add i32, args := (Arg.var te, Arg.imm 1, ()) }
+        fun p_te =>
+      Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 5, ()) }
+        fun p_23 =>
       Expr.let_
-        { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_20.fst, Arg.imm 4, ()) }
-        fun p_21 =>
+        { sig := [i64, i64], code := OpCode.mul i64,
+          args := (Arg.var p_23.fst, Arg.imm 4, ()) } fun p_24 =>
       Expr.let_
         { sig := [i64, i64], code := OpCode.add i64,
-          args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oLvl)), Arg.var p_21.fst, ()) }
-        fun p_22 =>
-      Expr.store (Arg.var (t := i32) klvl) (Arg.var p_22.fst)
-        (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_12.fst, ()) }
-          fun p_23 =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_23.fst, Arg.imm 4, ()) }
-          fun p_24 =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.add i64,
-            args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oRsn)), Arg.var p_24.fst, ()) }
-          fun p_25 =>
-        Expr.store (Arg.var (t := i32) cid) (Arg.var p_25.fst)
-          (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var te, ()) } fun p =>
+          args := (Arg.var kPtr, Arg.var p_24.fst, ()) } fun p_25 =>
+      Expr.load i32 (Arg.var p_25.fst) fun ld =>
+      Expr.group (sig := [[]])
+        (fun _Js_1 => Blocks.cons (fun _p_26 =>
+          k1PropAssignFlagsExpr Js E kPtr lit mv_u v p_te.fst) Blocks.nil)
+        fun Js_1 =>
           Expr.let_
-            { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
-            fun p =>
-          Expr.let_
-            { sig := [i64, i64], code := OpCode.add i64,
-              args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oTrl)), Arg.var p.fst, ()) } fun p =>
-          Expr.store (Arg.var (t := i32) lit) (Arg.var p.fst)
-            (Expr.let_
-              { sig := [i32, i32], code := OpCode.add i32, args := (Arg.var te, Arg.imm 1, ()) }
-              fun p =>
-            Expr.group (sig := [[i32]])
-              (fun _Js_1 => Blocks.cons (fun p_26 =>
-                Expr.let_
-                  { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_12.fst, ()) }
-                  fun p_27 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.var p_27.fst, Arg.imm 4, ()) } fun p_28 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oFlags)),
-                      Arg.var p_28.fst, ()) } fun p_29 =>
-                Expr.load i32 (Arg.var p_29.fst) fun ld =>
-                Expr.let_
-                  { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_12.fst, ()) }
-                  fun p_30 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.var p_30.fst, Arg.imm 4, ()) } fun p_31 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oFlags)),
-                      Arg.var p_31.fst, ()) } fun p_32 =>
-                Expr.group (sig := [[i32]])
-                  (fun _Js_2 => Blocks.cons (fun p_33 =>
-                    Expr.store (Arg.var (t := i32) p_33.fst) (Arg.var p_32.fst)
-                      (Expr.jump Js (Arg.var p.fst, Arg.var p_26.fst, ()))) Blocks.nil)
-                  (fun Js_2 =>
-                    Expr.let_
-                      { sig := [i32, i32], code := OpCode.and i32,
-                        args := (Arg.var lit, Arg.imm 1, ()) }
-                      fun p =>
-                    Expr.let_
-                      { sig := [i32, i32], code := OpCode.cmp CmpOp.ne i32 Ty.bool rfl,
-                        args := (Arg.var p.fst, Arg.imm 0, ()) } fun p =>
-                    Expr.jnz (Arg.var p.fst)
-                      (Expr.let_
-                        { sig := [i32, i32], code := OpCode.or i32,
-                          args := (Arg.var ld, Arg.imm 1, ()) } fun p =>
-                      Expr.jump Js_2.fst (Arg.var p.fst, ()))
-                      (Expr.let_ { sig := [i32], code := OpCode.not i32, args := (Arg.imm 1, ()) }
-                        fun p =>
-                      Expr.let_
-                        { sig := [i32, i32], code := OpCode.and i32,
-                          args := (Arg.var ld, Arg.var p.fst, ()) } fun p =>
-                      Expr.jump Js_2.fst (Arg.var p.fst, ())))) Blocks.nil)
-              (fun Js_1 =>
-                Expr.let_
-                  { sig := [i32, i32], code := OpCode.cmp CmpOp.ugt i32 Ty.bool rfl,
-                    args := (Arg.var unass, Arg.imm 0, ()) } fun p =>
-                Expr.jnz (Arg.var p.fst)
-                  (Expr.let_
-                    { sig := [i32, i32], code := OpCode.sub i32,
-                      args := (Arg.var unass, Arg.imm 1, ()) } fun p =>
-                  Expr.jump Js_1.fst (Arg.var p.fst, ()))
-                  (Expr.jump Js_1.fst (Arg.var unass, ()))))))))
+            { sig := [i32, i32], code := OpCode.cmp CmpOp.ugt i32 Ty.bool rfl,
+              args := (Arg.var ld, Arg.imm 0, ()) } fun p_c =>
+          Expr.jnz (Arg.var p_c.fst)
+            (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 5, ()) }
+              fun p_u0 =>
+            Expr.let_
+              { sig := [i64, i64], code := OpCode.mul i64,
+                args := (Arg.var p_u0.fst, Arg.imm 4, ()) } fun p_u1 =>
+            Expr.let_
+              { sig := [i64, i64], code := OpCode.add i64,
+                args := (Arg.var kPtr, Arg.var p_u1.fst, ()) } fun p_u2 =>
+            Expr.let_
+              { sig := [i32, i32], code := OpCode.sub i32,
+                args := (Arg.var ld, Arg.imm 1, ()) } fun p_u3 =>
+            Expr.store (Arg.var (t := i32) p_u3.fst) (Arg.var p_u2.fst)
+              (Expr.jump Js_1.fst ()))
+            (Expr.jump Js_1.fst ())))
+
+@[expose] public def k1PropAssignExpr (Js : Cont [i32]) (E : KittenSub) (kPtr : BitVec 64)
+    (klvl te cid lit : BitVec 32) : Expr Val Cont [i32] :=
+  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 21, ()) } fun p =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
+    fun p =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var kPtr, Arg.var p.fst, ()) }
+    fun p =>
+  Expr.load i32 (Arg.var p.fst) fun ld_1 =>
+  Expr.let_ { sig := [i32, i32], code := OpCode.lshr i32, args := (Arg.var lit, Arg.imm 1, ()) }
+    fun p =>
+  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var lit, ()) } fun p_1 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64,
+      args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oVals)), Arg.var p_1.fst, ()) } fun p_2 =>
+  Expr.let_ { sig := [i32], code := OpCode.trunc 32 8, args := (Arg.imm 1, ()) } fun p_3 =>
+  Expr.store (Arg.var p_3.fst) (Arg.var p_2.fst)
+    (Expr.let_ { sig := [i32, i32], code := OpCode.xor i32, args := (Arg.var lit, Arg.imm 1, ()) }
+      fun p_4 =>
+    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_4.fst, ()) }
+      fun p_5 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64,
+        args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oVals)), Arg.var p_5.fst, ()) }
+      fun p_6 =>
+    Expr.let_ { sig := [i32], code := OpCode.trunc 32 8, args := (Arg.imm 2, ()) } fun p_7 =>
+    Expr.store (Arg.var p_7.fst) (Arg.var p_6.fst)
+      (Expr.let_
+        { sig := [i32, i32], code := OpCode.add i32, args := (Arg.imm 32, Arg.var p.fst, ()) }
+        fun p_8 =>
+      Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_8.fst, ()) }
+        fun p_9 =>
+      Expr.let_
+        { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_9.fst, Arg.imm 4, ()) }
+        fun p_10 =>
+      Expr.let_
+        { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var kPtr, Arg.var p_10.fst, ()) }
+        fun p_11 =>
+      Expr.store (Arg.var (t := i32) klvl) (Arg.var p_11.fst)
+        (k1PropAssignRsnTailExpr Js E kPtr ld_1 p.fst te cid lit)))
 
 private theorem k1_prop_assign_flag {Γ : Env} {Q : Post [i32]} {X : XPost}
     {lit ld : BitVec 32} {m : Mem 64} (Js_2 : Cont [i32])
@@ -1047,39 +1155,111 @@ private theorem k1_prop_assign_flag {Γ : Env} {Q : Post [i32]} {X : XPost}
         have hcnd : ¬ ((lit &&& 1#32) ≠ 0#32) := fun h => h h0
         rw [ite_eq_right_of_eq_false _ _ (eq_false hcnd)] at hJs2; exact hJs2
 
-private theorem k1_prop_assign_unass {Γ : Env} {Q : Post [i32]} {X : XPost}
-    {unass : BitVec 32} {m : Mem 64}
-    (Js1 : Cont [i32])
-    (hJs1 : Js1 (if 0 < unass.toNat then unass - 1#32 else unass, ()) m) :
-    wp Γ Q X
-      (Expr.let_
-        { sig := [i32, i32], code := OpCode.cmp CmpOp.ugt i32 Ty.bool rfl,
-          args := (Arg.var unass, Arg.imm 0, ()) } fun p =>
-        Expr.jnz (Arg.var p.fst)
-          (Expr.let_
-            { sig := [i32, i32], code := OpCode.sub i32,
-              args := (Arg.var unass, Arg.imm 1, ()) } fun p =>
-            Expr.jump Js1 (Arg.var p.fst, ()))
-          (Expr.jump Js1 (Arg.var unass, ()))) m := by
+private theorem k1_prop_assign_flags {Γ : Env} {Q : Post [i32]} {X : XPost}
+    {E : KittenSub} {kPtr : BitVec 64} {lit v te1 : BitVec 32}
+    {fls : List (BitVec 32)} {Rtail : Mem 64 → Prop} {m : Mem 64}
+    (Js : Cont [i32]) (hE : E.Valid) (hv_fl : v.toNat < fls.length)
+    (hm : (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) fls ⋆ Rtail) m)
+    (hJs : ∀ m',
+      let fl := fls[v.toNat]'hv_fl
+      let fl' : BitVec 32 := if (lit &&& 1#32) ≠ 0#32 then fl ||| 1#32 else fl &&& ~~~1#32
+      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) (fls.set v.toNat fl') ⋆ Rtail) m' →
+      Js (te1, ()) m') :
+    wp Γ Q X (k1PropAssignFlagsExpr Js E kPtr lit E.mv32 v te1) m := by
+  let fl := fls[v.toNat]'hv_fl
+  let fl' : BitVec 32 := if (lit &&& 1#32) ≠ 0#32 then fl ||| 1#32 else fl &&& ~~~1#32
+  dsimp only [k1PropAssignFlagsExpr]
   sym =>
     fsteps_nogrp
-    · ftactic =>
-        have hu : 0 < unass.toNat := by
-          have hc' : (0 : BitVec 32).toNat < unass.toNat := by assumption
-          exact hc'
-        rw [ite_eq_left_of_eq_true _ _ (eq_true hu)] at hJs1; exact hJs1
-    · ftactic =>
-        have hu : ¬ (0 < unass.toNat) := by
-          have hc' : ¬ (0 : BitVec 32).toNat < unass.toNat := by assumption
-          exact hc'
-        rw [ite_eq_right_of_eq_false _ _ (eq_false hu)] at hJs1; exact hJs1
+    ftactic =>
+      rw [k1_ptr_flags_of_trl kPtr hE]
+      sym =>
+        fsteps_nogrp
+        ftactic =>
+          refine wp_join_group (ts := [i32]) (fun arg m2 => m2 = m ∧ arg.1 = fl') ?_ ?_
+          · rintro _ ⟨fv, ⟨⟩⟩ m2 ⟨rfl, rfl⟩
+            rw [Blocks.get_here]
+            sym =>
+              fsteps_nogrp
+              ftactic =>
+                rename_i _ p5 p5_h _ hm6
+                rw [p5_h] at hm6
+                exact hm6
+          · intro _Js2 hJs2
+            exact k1_prop_assign_flag _Js2 (hJs2 _ _ ⟨rfl, rfl⟩)
+
+private theorem k1_prop_assign_rsn_tail {Γ : Env} {Q : Post [i32]} {X : XPost}
+    {E : KittenSub} {kPtr : BitVec 64} {v te cid lit un0 : BitVec 32}
+    {hdr0 lvls rsns trls fls : List (BitVec 32)} {Rtail : Mem 64 → Prop} {m : Mem 64}
+    (Js : Cont [i32]) (hE : E.Valid)
+    (hkh : hdr0.length = 32)
+    (hun_hdr : ∀ h, hdr0[20 / 4]'h = un0)
+    (hv_eff : v.toNat < E.effV)
+    (hv_rs : v.toNat < rsns.length)
+    (hte_tr : te.toNat < trls.length)
+    (hv_fl : v.toNat < fls.length)
+    (hm : (array (t := i32) kPtr hdr0 ⋆
+      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) lvls ⋆
+        (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) rsns ⋆
+          (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) trls ⋆
+            (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) fls ⋆ Rtail))))) m)
+    (hJs : ∀ m',
+      let hdr1 := if (0 : BitVec 32).toNat < un0.toNat then hdr0.set (20 / 4) (un0 - 1#32) else hdr0
+      let fl := fls[v.toNat]'hv_fl
+      let fl' : BitVec 32 := if (lit &&& 1#32) ≠ 0#32 then fl ||| 1#32 else fl &&& ~~~1#32
+      (array (t := i32) kPtr hdr1 ⋆
+        (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) lvls ⋆
+          (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) (rsns.set v.toNat cid) ⋆
+            (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) (trls.set te.toNat lit) ⋆
+              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) (fls.set v.toNat fl') ⋆
+                Rtail))))) m' →
+      Js (te + 1#32, ()) m') :
+    wp Γ Q X (k1PropAssignRsnTailExpr Js E kPtr E.mv32 v te cid lit) m := by
+  let hdr1 := if (0 : BitVec 32).toNat < un0.toNat then hdr0.set (20 / 4) (un0 - 1#32) else hdr0
+  dsimp only [k1PropAssignRsnTailExpr]
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      rw [k1_ptr_rsn_elem kPtr hE hv_eff]
+      sym =>
+        fsteps_nogrp
+        ftactic =>
+          rename_i _ _ pk2 _ _ m4 pk3 pk3_h _ hm4
+          rw [pk3_h, pk2] at hm4
+          refine wp_join0 (fun m5 =>
+            (array (t := i32) kPtr hdr1 ⋆
+              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) lvls ⋆
+                (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) (rsns.set v.toNat cid) ⋆
+                  (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) (trls.set te.toNat lit) ⋆
+                    (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) fls ⋆ Rtail))))) m5)
+            ?_ ?_
+          · intro _Js1 m5 hm5
+            rw [Blocks.get_here]
+            rw [k1p_pull4] at hm5
+            refine k1_prop_assign_flags Js hE hv_fl hm5 fun m6 hm6 => ?_
+            rw [← k1p_pull4] at hm6
+            exact hJs _ hm6
+          · intro _Js1 _hJs1
+            rw [hun_hdr _]
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  rename_i _ _ pku_h _ _ pk2_h _ _ pk3_h _ hm5
+                  have hu : (0 : BitVec 32).toNat < un0.toNat := by assumption
+                  rw [pku_h, pk2_h, pk3_h] at hm5
+                  dsimp only [hdr1]; rw [ite_eq_left_of_eq_true _ _ (eq_true hu)]
+                  exact hm5
+              · ftactic =>
+                  have hu : ¬ ((0 : BitVec 32).toNat < un0.toNat) := by assumption
+                  dsimp only [hdr1]; rw [ite_eq_right_of_eq_false _ _ (eq_false hu)]
+                  exact hm4
 
 public theorem k1_prop_assign {Γ : Env} {Q : Post [i32]} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64}
-    {ks0 ks : KittenState} {hdrTe hdrUn prop te unass cid lit : BitVec 32}
+    {ks0 ks : KittenState} {hdrTe prop te cid lit : BitVec 32}
     {Rfr : Mem 64 → Prop} {m : Mem 64}
-    (Js : Cont [i32, i32])
-    (hE : E.Valid) (hsi : K1PropStateInv E P ks0 prop te unass ks)
+    (Js : Cont [i32])
+    (hE : E.Valid) (hsi : K1PropStateInv E P ks0 prop te ks)
     (hlit : lit.toNat < 2 * ks.nv.toNat) (hun : ks.vals[lit.toNat]? = some 0#8)
     (hlvl0 : ks.lvl = 0#32 → kittenSemEntails P [lit.toNat])
     (hdec : 0 < ks.lvl.toNat → cid = 0xFFFFFFFF#32 →
@@ -1088,13 +1268,13 @@ public theorem k1_prop_assign {Γ : Env} {Q : Post [i32]} {X : XPost}
     (hcid_ok : cid.toNat < ks.nc.toNat ∧ lit.toNat ∈ kittenClauseLits ks cid.toNat ∧
       ∀ x ∈ kittenClauseLits ks cid.toNat, x ≠ lit.toNat →
         ∃ j < ks.trl_end.toNat, (ks.trl[j]?.getD 0#32).toNat = x ^^^ 1)
-    (hm : K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe hdrUn ks) ks Rfr m)
+    (hm : K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe ks) ks Rfr m)
     (hJs : ∀ m',
       let ks' := kittenAssignStep ks lit cid
-      K1PropStateInv E P ks0 prop ks'.trl_end ks'.unass ks' →
-      K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe hdrUn ks') ks' Rfr m' →
-      Js (ks'.trl_end, ks'.unass, ()) m') :
-    wp Γ Q X (k1PropAssignExpr Js E kPtr ks0.lvl te unass cid lit) m := by
+      K1PropStateInv E P ks0 prop ks'.trl_end ks' →
+      K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe ks') ks' Rfr m' →
+      Js (ks'.trl_end, ()) m') :
+    wp Γ Q X (k1PropAssignExpr Js E kPtr ks0.lvl te cid lit) m := by
   have hsh := kittenInv_shapes_at hE hsi.inv hsi.mv_eq
   have hcl := kittenInv_clauses_at hE hsi.inv hsi.mv_eq
   have hnv := hcl.nv_le
@@ -1107,6 +1287,12 @@ public theorem k1_prop_assign {Γ : Env} {Q : Post [i32]} {X : XPost}
   have hv_rs : (lit >>> (1 : Nat)).toNat < ks.rsn.length := by rw [hsh.rsn_len]; omega
   have hv_fl : (lit >>> (1 : Nat)).toNat < ks.flags.length := by rw [hsh.flags_len]; omega
   have hte_tr : te.toNat < ks.trl.length := by rw [hsh.trl_len, ← hsi.te_eq]; omega
+  have hkh : (kittenHdrWords (k1PropHdrState ks0.prop hdrTe ks)).length = 32 :=
+    kittenHdrWords_length hsh.hdrTail_len
+  have hmv_hdr : ∀ h, (kittenHdrWords (k1PropHdrState ks0.prop hdrTe ks))[84 / 4]'h = E.mv32 :=
+    fun _ => hsi.mv_eq
+  have hun_hdr : ∀ h, (kittenHdrWords (k1PropHdrState ks0.prop hdrTe ks))[20 / 4]'h = ks.unass :=
+    fun _ => rfl
   have hkl_eq : ks0.lvl = ks.lvl := hsi.pres.lvl.symm
   let ks' := kittenAssignStep ks lit cid
   have hsi' := hsi.assign hE hlit hun hlvl0 hdec hcid_ne hcid_ok
@@ -1123,8 +1309,23 @@ public theorem k1_prop_assign {Γ : Env} {Q : Post [i32]} {X : XPost}
   have hfl_get : ks.flags[(lit >>> (1 : Nat)).toNat]'hv_fl = fl := by
     dsimp only [fl]; rw [List.getElem?_eq_getElem hv_fl, Option.getD_some]
   have hfl_eq : ks.flags.set (lit >>> (1 : Nat)).toNat fl' = ks'.flags := rfl
-  have hhdr_eq : kittenHdrWords (k1PropHdrState ks0.prop hdrTe hdrUn ks) =
-      kittenHdrWords (k1PropHdrState ks0.prop hdrTe hdrUn ks') := rfl
+  have hhdr_if :
+      (if (0 : BitVec 32).toNat < ks.unass.toNat then
+        (kittenHdrWords (k1PropHdrState ks0.prop hdrTe ks)).set (20 / 4) (ks.unass - 1#32)
+       else kittenHdrWords (k1PropHdrState ks0.prop hdrTe ks)) =
+      kittenHdrWords (k1PropHdrState ks0.prop hdrTe ks') := by
+    change (if 0 < ks.unass.toNat then
+        (kittenHdrWords (k1PropHdrState ks0.prop hdrTe ks)).set (20 / 4) (ks.unass - 1#32)
+       else kittenHdrWords (k1PropHdrState ks0.prop hdrTe ks)) = _
+    by_cases hu : 0 < ks.unass.toNat
+    · rw [ite_eq_left_of_eq_true _ _ (eq_true hu), k1_prop_hdr_unass_set]
+      dsimp only [ks', kittenAssignStep]
+      rw [ite_eq_left_of_eq_true _ _ (eq_true hu)]
+      rfl
+    · rw [ite_eq_right_of_eq_false _ _ (eq_false hu)]
+      dsimp only [ks', kittenAssignStep]
+      rw [ite_eq_right_of_eq_false _ _ (eq_false hu)]
+      rfl
   have hrest_eq : (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWHead)) ks.whead ⋆
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWLink))
         (kittenInterleave ks.wnext ks.wblit) ⋆
@@ -1143,8 +1344,9 @@ public theorem k1_prop_assign {Γ : Env} {Q : Post [i32]} {X : XPost}
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks'.units ⋆
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks'.arena ⋆
       (kittenPropRest E kPtr ks' ⋆ Rfr)))))))) := rfl
-  dsimp only [K1PropMem] at hm
-  generalize hHdr0 : kittenHdrWords (k1PropHdrState ks0.prop hdrTe hdrUn ks) = hdr0 at hm
+  unfold K1PropMem at hm
+  generalize hHdr0 : kittenHdrWords (k1PropHdrState ks0.prop hdrTe ks) =
+    hdr0 at hm hkh hmv_hdr hun_hdr hhdr_if
   generalize hRest : (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWHead)) ks.whead ⋆
     (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWLink)) (kittenInterleave ks.wnext ks.wblit) ⋆
     (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ks.clOff ⋆
@@ -1153,47 +1355,63 @@ public theorem k1_prop_assign {Γ : Env} {Q : Post [i32]} {X : XPost}
     (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks.units ⋆
     (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena ⋆
     (kittenPropRest E kPtr ks ⋆ Rfr)))))))) = Rrest at hm
-  rw [k1p_pull5] at hm
   dsimp only [k1PropAssignExpr]
+  have hv_eff : (lit >>> (1 : BitVec 32)).toNat < E.effV := by
+    change (lit >>> (1 : Nat)).toNat < E.effV; omega
   sym =>
     fsteps_nogrp
     ftactic =>
-      rename_i _ _ pk0 _ _ _ _ pk1 _ _ _ _ pk2 _ _ _ _ pk3 _ _ m4 pk4 pk4_h _ hm4
-      rw [pk4_h, htr_eq, pk3, hrs_eq, pk2, hlv_eq, pk1, pk0, hva_eq] at hm4
-      refine wp_join_group (ts := [i32]) (fun arg m1 => m1 = m4 ∧ arg.1 = ks'.unass) ?_ ?_
-      · rintro _ ⟨un', ⟨⟩⟩ m1 ⟨rfl, rfl⟩
-        rw [k1p_pull5] at hm4
-        rw [Blocks.get_here]
-        sym =>
-          fsteps_nogrp
-          ftactic =>
-            refine wp_join_group (ts := [i32]) (fun arg m2 => m2 = m4 ∧ arg.1 = fl') ?_ ?_
-            · rintro _ ⟨fv, ⟨⟩⟩ m2 ⟨rfl, rfl⟩
-              rw [Blocks.get_here]
-              sym =>
-                fsteps_nogrp
-                ftactic =>
-                  rename_i _ p5 p5_h _ hm5
-                  rw [p5_h, hfl_eq] at hm5
-                  iterate 4 rw [k1p_pull5] at hm5
-                  rw [← hHdr0, ← hRest, hrest_eq, hhdr_eq] at hm5
-                  rw [show te + 1 = te + 1#32 from rfl, hte_eq']
-                  exact hJs _ hsi' hm5
-            · intro _Js2 hJs2
-              exact k1_prop_assign_flag _Js2 (hJs2 _ _ ⟨rfl, by dsimp only [fl']; rw [hfl_get]⟩)
-      · intro _Js1 hJs1
-        refine k1_prop_assign_unass _Js1 (hJs1 _ _ ⟨rfl, ?_⟩)
-        dsimp only [ks', kittenAssignStep]; rw [hsi.un_eq]
+      rw [hmv_hdr _]
+      sym =>
+        fsteps_nogrp
+        ftactic =>
+          dsimp only
+          erw [k1_ptr_lvl_elem (v := lit >>> (1 : BitVec 32)) kPtr hE hv_eff]
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              rename_i _ _ pk0 _ _ _ _ pk1 _ _ m3 pk2 pk2_h _ hm3
+              have hsh1 : (lit >>> 1#32).toNat = (lit >>> (1 : Nat)).toNat := rfl
+              rw [pk2_h, hsh1, hlv_eq, pk1, pk0, hva_eq] at hm3
+              have hv_eff' : (lit >>> (1 : BitVec 32)).toNat < E.effV := hv_eff
+              have hv_rs' : (lit >>> (1 : BitVec 32)).toNat < ks.rsn.length := hv_rs
+              have hv_fl' : (lit >>> (1 : BitVec 32)).toNat < ks.flags.length := hv_fl
+              refine k1_prop_assign_rsn_tail (v := lit >>> (1 : BitVec 32)) Js hE hkh hun_hdr
+                hv_eff' hv_rs' hte_tr hv_fl' hm3 fun m6 hm6 => ?_
+              change (array (t := i32) kPtr _ ⋆
+                (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) ks'.lvlArr ⋆
+                (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn))
+                  (ks.rsn.set (lit >>> (1 : Nat)).toNat cid) ⋆
+                (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oTrl))
+                  (ks.trl.set te.toNat lit) ⋆
+                (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags))
+                  (ks.flags.set (lit >>> (1 : Nat)).toNat
+                    (if (lit &&& 1#32) ≠ 0#32 then
+                      (ks.flags[(lit >>> (1 : Nat)).toNat]'hv_fl) ||| 1#32
+                     else (ks.flags[(lit >>> (1 : Nat)).toNat]'hv_fl) &&& ~~~1#32)) ⋆ _)))))
+                m6 at hm6
+              rw [hrs_eq, htr_eq, hfl_get, hfl_eq, hhdr_if,
+                ← hRest, hrest_eq] at hm6
+              rw [hte_eq']
+              exact hJs _ hsi' hm6
 
-@[expose, reducible] public def k1PropAssignOrCallExpr (Js : Cont [i32, i32]) (E : KittenSub)
-    (kPtr : BitVec 64) (klvl te unass cid lit : BitVec 32) : Expr Val Cont [i32] :=
-  Expr.group (sig := [[i32, i32]])
+@[expose, reducible] public def k1PropAssignOrCallExpr (Js : Cont [i32]) (E : KittenSub)
+    (kPtr : BitVec 64) (te cid lit : BitVec 32) : Expr Val Cont [i32] :=
+  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 2, ()) } fun p =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
+    fun p =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var kPtr, Arg.var p.fst, ()) }
+    fun p =>
+  Expr.load i32 (Arg.var p.fst) fun ld =>
+  Expr.group (sig := [[i32]])
     (fun _Js2 => Blocks.cons (fun p =>
-      Expr.jump Js (Arg.var p.fst, Arg.var p.snd.fst, ())) Blocks.nil)
+      Expr.jump Js (Arg.var p.fst, ())) Blocks.nil)
     fun Js2 =>
     Expr.let_
       { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool rfl,
-        args := (Arg.var klvl, Arg.imm 0, ()) } fun p =>
+        args := (Arg.var ld, Arg.imm 0, ()) } fun p =>
     Expr.jnz (Arg.var p.fst)
       (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 4, ()) } fun p =>
        Expr.let_
@@ -1203,46 +1421,29 @@ public theorem k1_prop_assign {Γ : Env} {Q : Post [i32]} {X : XPost}
          { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var kPtr, Arg.var p.fst, ()) }
          fun p =>
        Expr.store (Arg.var (t := i32) te) (Arg.var p.fst)
-         (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 5, ()) } fun p =>
-          Expr.let_
-            { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
+         (Expr.call (as := [i64, i32, i32]) (bs := []) "kitten_assign"
+           (Arg.var (t := i64) kPtr, Arg.var (t := i32) lit, Arg.var (t := i32) cid, ())
+           fun _ =>
+          Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 4, ()) }
             fun p =>
+          Expr.let_
+            { sig := [i64, i64], code := OpCode.mul i64,
+              args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
           Expr.let_
             { sig := [i64, i64], code := OpCode.add i64,
               args := (Arg.var kPtr, Arg.var p.fst, ()) } fun p =>
-          Expr.store (Arg.var (t := i32) unass) (Arg.var p.fst)
-            (Expr.call (as := [i64, i32, i32]) (bs := []) "kitten_assign"
-              (Arg.var (t := i64) kPtr, Arg.var (t := i32) lit, Arg.var (t := i32) cid, ())
-              fun _ =>
-             Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 4, ()) }
-               fun p =>
-             Expr.let_
-               { sig := [i64, i64], code := OpCode.mul i64,
-                 args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-             Expr.let_
-               { sig := [i64, i64], code := OpCode.add i64,
-                 args := (Arg.var kPtr, Arg.var p.fst, ()) } fun p =>
-             Expr.load i32 (Arg.var p.fst) fun ld4 =>
-             Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 5, ()) }
-               fun p =>
-             Expr.let_
-               { sig := [i64, i64], code := OpCode.mul i64,
-                 args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-             Expr.let_
-               { sig := [i64, i64], code := OpCode.add i64,
-                 args := (Arg.var kPtr, Arg.var p.fst, ()) } fun p =>
-             Expr.load i32 (Arg.var p.fst) fun ld5 =>
-             Expr.jump Js2.fst (Arg.var ld4, Arg.var ld5, ()))))
-      (k1PropAssignExpr Js2.fst E kPtr klvl te unass cid lit)
+          Expr.load i32 (Arg.var p.fst) fun ld4 =>
+          Expr.jump Js2.fst (Arg.var ld4, ())))
+      (k1PropAssignExpr Js2.fst E kPtr ld te cid lit)
 
 public theorem k1_prop_assign_or_call {Γ : Env} {Q : Post [i32]} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64}
-    {ks0 ks : KittenState} {hdrTe hdrUn prop te unass cid lit nl : BitVec 32}
+    {ks0 ks : KittenState} {hdrTe prop te cid lit nl : BitVec 32}
     {chains : List (List Nat)} {wslot : Nat → Nat} {done todo : List Nat} {prev w : BitVec 32}
     {Rfr : Mem 64 → Prop} {m : Mem 64}
-    (Js : Cont [i32, i32])
+    (Js : Cont [i32])
     (hAssign : Γ.Has "kitten_assign" kittenAssignSpec)
-    (hE : E.Valid) (hsi : K1PropStateInv E P ks0 prop te unass ks)
+    (hE : E.Valid) (hsi : K1PropStateInv E P ks0 prop te ks)
     (hnl_lt : nl.toNat < 2 * ks.nv.toNat) (hnl_f : ks.vals[nl.toNat]? = some 2#8)
     (hwc : K1WChainCursor ks nl.toNat chains wslot done todo prev w)
     (hlit : lit.toNat < 2 * ks.nv.toNat) (hun : ks.vals[lit.toNat]? = some 0#8)
@@ -1252,132 +1453,143 @@ public theorem k1_prop_assign_or_call {Γ : Env} {Q : Post [i32]} {X : XPost}
       (∀ x ∈ kittenClauseLits ks cid.toNat, x = lit.toNat ∨ ks.vals[x]? = some 2#8) ∧
       ∀ x ∈ kittenClauseLits ks cid.toNat, x ≠ lit.toNat →
         ∃ j < ks.trl_end.toNat, (ks.trl[j]?.getD 0#32).toNat = x ^^^ 1)
-    (hm : K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe hdrUn ks) ks Rfr m)
-    (hJs : ∀ (ks' : KittenState) (hdrTe' hdrUn' : BitVec 32) (wslot' : Nat → Nat) (m' : Mem 64),
-      K1PropStateInv E P ks0 prop ks'.trl_end ks'.unass ks' →
+    (hm : K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe ks) ks Rfr m)
+    (hJs : ∀ (ks' : KittenState) (hdrTe' : BitVec 32) (wslot' : Nat → Nat) (m' : Mem 64),
+      K1PropStateInv E P ks0 prop ks'.trl_end ks' →
       te.toNat ≤ ks'.trl_end.toNat →
       ks'.vals[nl.toNat]? = some 2#8 →
       K1WChainCursor ks' nl.toNat chains wslot' done todo prev w →
-      K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe' hdrUn' ks') ks' Rfr m' →
-      Js (ks'.trl_end, ks'.unass, ()) m') :
-    wp Γ Q X (k1PropAssignOrCallExpr Js E kPtr ks0.lvl te unass cid lit) m := by
+      K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe' ks') ks' Rfr m' →
+      Js (ks'.trl_end, ()) m') :
+    wp Γ Q X (k1PropAssignOrCallExpr Js E kPtr te cid lit) m := by
   have hsh := kittenInv_shapes_at hE hsi.inv hsi.mv_eq
   have hcl := kittenInv_clauses_at hE hsi.inv hsi.mv_eq
   have hnv := hcl.nv_le
   have hte_lt := kitten_trl_end_lt_of_unassigned hsh hnv hsi.inv.assign hlit (by simp [hun])
-  have hkh : (kittenHdrWords (k1PropHdrState ks0.prop hdrTe hdrUn ks)).length = 32 :=
+  have hkh : (kittenHdrWords (k1PropHdrState ks0.prop hdrTe ks)).length = 32 :=
     kittenHdrWords_length hsh.hdrTail_len
+  have hkl_hdr : (kittenHdrWords (k1PropHdrState ks0.prop hdrTe ks))[8 / 4]'(by rw [hkh]; decide) =
+      ks0.lvl := hsi.pres.lvl
   dsimp only [k1PropAssignOrCallExpr]
-  refine wp_join_group (ts := [i32, i32])
-    (fun arg m2 => ∃ (ks' : KittenState) (hdrTe' hdrUn' : BitVec 32) (wslot' : Nat → Nat),
-      arg.1 = ks'.trl_end ∧ arg.2.1 = ks'.unass ∧
-      K1PropStateInv E P ks0 prop ks'.trl_end ks'.unass ks' ∧
-      te.toNat ≤ ks'.trl_end.toNat ∧
-      ks'.vals[nl.toNat]? = some 2#8 ∧
-      K1WChainCursor ks' nl.toNat chains wslot' done todo prev w ∧
-      K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe' hdrUn' ks') ks' Rfr m2) ?_ ?_
-  · rintro _ ⟨te2, un2, ⟨⟩⟩ m2 ⟨ks', hdrTe', hdrUn', wslot', rfl, rfl, hsi', hte', hnl', hwc', hm'⟩
-    rw [Blocks.get_here]
-    exact hJs ks' hdrTe' hdrUn' wslot' m2 hsi' hte' hnl' hwc' hm'
-  · intro Js2 hJs2
-    sym =>
-      fstep; fstep
-      · ftactic =>
-          have hprop0_le : ks0.prop.toNat ≤ ks.trl_end.toNat :=
-            Nat.le_trans hsi.prop0_le hsi.te_ge
-          generalize hRhd :
-            (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) ks.lvlArr ⋆
-              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) ks.rsn ⋆
-              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) ks.trl ⋆
-              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) ks.flags ⋆
-              (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ks.vals ⋆
-              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWHead)) ks.whead ⋆
-              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWLink))
-                (kittenInterleave ks.wnext ks.wblit) ⋆
-              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ks.clOff ⋆
-              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
-              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) ks.wtail ⋆
-              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks.units ⋆
-              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena ⋆
-              (kittenPropRest E kPtr ks ⋆ Rfr))))))))))))) = Rhd at hm
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              rename_i _ pk1 pk1_h _ _ m2 pk2 pk2_h _ hm2
-              rw [pk2_h, pk1_h, k1_prop_hdr_sync_assign ks0.prop hdrTe hdrUn te unass
-                hsi.te_eq hsi.un_eq, ← hRhd] at hm2
-              let ksP : KittenState := { ks with prop := ks0.prop }
-              have hm_asgn : (kittenMem E kPtr ksP ⋆ Rfr) m2 := by
-                rw [kittenMem_eq_prop_fr]; exact hm2
-              have hinvP : KittenInv E.cap P ksP :=
-                kittenInv_of_sub hE { hsh with } (kittenClausesOk_cast hcl) hsi.inv.watches
-                  { hsi.inv.assign with prop_le := hprop0_le } hsi.inv.reasons
-              apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hAssign
-              refine ⟨E, P, ksP, Rfr, hE, hinvP, kittenTrailSynced_cast hsi.sync, hsi.mv_eq,
-                hlit, hte_lt, hun, fun _ h => absurd h hcid_ne, fun _ h => absurd h hcid_ne,
-                Or.inr ⟨hcid_ok.1, hcid_ok.2.2.1, hcid_ok.2.1⟩, hm_asgn, fun ks' m' hpost hm' => ?_⟩
-              have hsh' := kittenInv_shapes_at hE hpost.inv (hpost.prop_pres.max_v.trans hsi.mv_eq)
-              have hkh' : (kittenHdrWords ks').length = 32 :=
-                kittenHdrWords_length hsh'.hdrTail_len
-              rw [kittenMem_eq_prop_fr] at hm'
-              have hsi' := hsi.of_assign_post hE hlit hun hcid_ne hpost
-              obtain ⟨wslot', hwc'⟩ :=
-                k1_prop_cursor_of_assign_post hE hsi.inv hsi.mv_eq hwc hpost
-              have hnl_len : nl.toNat < ks.vals.length := by rw [hsh.vals_len]; omega
-              have hnl' : ks'.vals[nl.toNat]? = some 2#8 := by
-                rw [hpost.vals_eq]
-                by_cases h1 : (lit ^^^ 1#32).toNat = nl.toNat
-                · rw [h1, List.getElem?_set_self (by rw [List.length_set]; exact hnl_len)]
-                · have hne0 : lit.toNat ≠ nl.toNat := fun h => by rw [h, hnl_f] at hun; cases hun
-                  rw [List.getElem?_set_ne h1, List.getElem?_set_ne hne0]; exact hnl_f
-              have hte_le' : te.toNat ≤ ks'.trl_end.toNat := by
-                rw [hpost.te_eq, ← hsi.te_eq]; change ks.trl_end.toNat ≤ (ks.trl_end + 1#32).toNat
-                bv_omega
-              have hks'_hdr :
-                  kittenHdrWords (k1PropHdrState ks0.prop ks'.trl_end ks'.unass ks') =
-                    kittenHdrWords ks' := by
-                have hp' : ks'.prop = ks0.prop := hpost.prop_eq
-                cases ks'; dsimp only [k1PropHdrState] at hp' ⊢; rw [hp']
-              dsimp only [K1PropMem] at hm'
-              generalize hRh' :
-                (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) ks'.lvlArr ⋆
-                  (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) ks'.rsn ⋆
-                  (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) ks'.trl ⋆
-                  (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) ks'.flags ⋆
-                  (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ks'.vals ⋆
-                  (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWHead)) ks'.whead ⋆
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      rw [hkl_hdr]
+      refine wp_join_group (ts := [i32])
+        (fun arg m2 => ∃ (ks' : KittenState) (hdrTe' : BitVec 32) (wslot' : Nat → Nat),
+          arg.1 = ks'.trl_end ∧
+          K1PropStateInv E P ks0 prop ks'.trl_end ks' ∧
+          te.toNat ≤ ks'.trl_end.toNat ∧
+          ks'.vals[nl.toNat]? = some 2#8 ∧
+          K1WChainCursor ks' nl.toNat chains wslot' done todo prev w ∧
+          K1PropMem E kPtr (k1PropHdrState ks0.prop hdrTe' ks') ks' Rfr m2) ?_ ?_
+      · rintro _ ⟨te2, ⟨⟩⟩ m2 ⟨ks', hdrTe', wslot', rfl, hsi', hte', hnl', hwc', hm'⟩
+        rw [Blocks.get_here]
+        exact hJs ks' hdrTe' wslot' m2 hsi' hte' hnl' hwc' hm'
+      · intro Js2 hJs2
+        sym =>
+          fstep; fstep
+          · ftactic =>
+              have hprop0_le : ks0.prop.toNat ≤ ks.trl_end.toNat :=
+                Nat.le_trans hsi.prop0_le hsi.te_ge
+              generalize hRhd :
+                (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) ks.lvlArr ⋆
+                  (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) ks.rsn ⋆
+                  (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) ks.trl ⋆
+                  (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) ks.flags ⋆
+                  (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ks.vals ⋆
+                  (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWHead)) ks.whead ⋆
                   (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWLink))
-                    (kittenInterleave ks'.wnext ks'.wblit) ⋆
-                  (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ks'.clOff ⋆
-                  (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks'.clSz ⋆
-                  (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) ks'.wtail ⋆
-                  (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks'.units ⋆
-                  (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks'.arena ⋆
-                  (kittenPropRest E kPtr ks' ⋆ Rfr))))))))))))) = Rh' at hm'
+                    (kittenInterleave ks.wnext ks.wblit) ⋆
+                  (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ks.clOff ⋆
+                  (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
+                  (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) ks.wtail ⋆
+                  (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks.units ⋆
+                  (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena ⋆
+                  (kittenPropRest E kPtr ks ⋆ Rfr))))))))))))) = Rhd at hm
               sym =>
                 fsteps_nogrp
                 ftactic =>
-                  rw [← hRh'] at hm'
-                  have hm_final : K1PropMem E kPtr
-                      (k1PropHdrState ks0.prop ks'.trl_end ks'.unass ks') ks' Rfr m' := by
-                    dsimp only [K1PropMem]; rw [hks'_hdr]; exact hm'
-                  exact ⟨ks', ks'.trl_end, ks'.unass, wslot', rfl, rfl,
-                    hsi', hte_le', hnl', hwc', hm_final⟩
-      · ftactic =>
-          exact k1_prop_assign Js2 hE hsi hlit hun hlvl0
-            (fun _ h => absurd h hcid_ne) hcid_ne ⟨hcid_ok.1, hcid_ok.2.1, hcid_ok.2.2.2⟩ hm
-            fun m2 hsi2 hm2 => hJs2 _ m2 ⟨kittenAssignStep ks lit cid, hdrTe, hdrUn, wslot,
-              rfl, rfl, hsi2, by
-                have hte2 : (kittenAssignStep ks lit cid).trl_end.toNat = ks.trl_end.toNat + 1 := by
-                  dsimp only [kittenAssignStep]; bv_omega
-                rw [hte2, hsi.te_eq]; omega, by
-                have hnl_len : nl.toNat < ks.vals.length := by rw [hsh.vals_len]; omega
-                dsimp only [kittenAssignStep]
-                by_cases h1 : (lit ^^^ 1#32).toNat = nl.toNat
-                · rw [h1, List.getElem?_set_self (by simp [hnl_len])]
-                · have hne0 : lit.toNat ≠ nl.toNat := fun h => by rw [h, hnl_f] at hun; cases hun
-                  rw [List.getElem?_set_ne h1, List.getElem?_set_ne hne0]; exact hnl_f,
-              k1_prop_cursor_of_assign hwc, hm2⟩
+                  rename_i m2 pk1 pk1_h _ hm2
+                  rw [pk1_h, k1_prop_hdr_sync_assign ks0.prop hdrTe te hsi.te_eq, ← hRhd] at hm2
+                  let ksP : KittenState := { ks with prop := ks0.prop }
+                  have hm_asgn : (kittenMem E kPtr ksP ⋆ Rfr) m2 := by
+                    rw [kittenMem_eq_prop_fr]; exact hm2
+                  have hinvP : KittenInv E.cap P ksP :=
+                    kittenInv_of_sub hE { hsh with } (kittenClausesOk_cast hcl) hsi.inv.watches
+                      { hsi.inv.assign with prop_le := hprop0_le } hsi.inv.reasons
+                  apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hAssign
+                  refine ⟨E, P, ksP, Rfr, hE, hinvP, kittenTrailSynced_cast hsi.sync, hsi.mv_eq,
+                    hlit, hte_lt, hun, fun _ h => absurd h hcid_ne, fun _ h => absurd h hcid_ne,
+                    Or.inr ⟨hcid_ok.1, hcid_ok.2.2.1, hcid_ok.2.1⟩, hm_asgn,
+                    fun ks' m' hpost hm' => ?_⟩
+                  have hsh' :=
+                    kittenInv_shapes_at hE hpost.inv (hpost.prop_pres.max_v.trans hsi.mv_eq)
+                  have hkh' : (kittenHdrWords ks').length = 32 :=
+                    kittenHdrWords_length hsh'.hdrTail_len
+                  rw [kittenMem_eq_prop_fr] at hm'
+                  have hsi' := hsi.of_assign_post hE hlit hun hcid_ne hpost
+                  obtain ⟨wslot', hwc'⟩ :=
+                    k1_prop_cursor_of_assign_post hE hsi.inv hsi.mv_eq hwc hpost
+                  have hnl_len : nl.toNat < ks.vals.length := by rw [hsh.vals_len]; omega
+                  have hnl' : ks'.vals[nl.toNat]? = some 2#8 := by
+                    rw [hpost.vals_eq]
+                    by_cases h1 : (lit ^^^ 1#32).toNat = nl.toNat
+                    · rw [h1, List.getElem?_set_self (by rw [List.length_set]; exact hnl_len)]
+                    · have hne0 : lit.toNat ≠ nl.toNat := fun h => by
+                        rw [h, hnl_f] at hun; cases hun
+                      rw [List.getElem?_set_ne h1, List.getElem?_set_ne hne0]; exact hnl_f
+                  have hte_le' : te.toNat ≤ ks'.trl_end.toNat := by
+                    rw [hpost.te_eq, ← hsi.te_eq]
+                    change ks.trl_end.toNat ≤ (ks.trl_end + 1#32).toNat
+                    bv_omega
+                  have hks'_hdr :
+                      kittenHdrWords (k1PropHdrState ks0.prop ks'.trl_end ks') =
+                        kittenHdrWords ks' := by
+                    have hp' : ks'.prop = ks0.prop := hpost.prop_eq
+                    cases ks'; dsimp only [k1PropHdrState] at hp' ⊢; rw [hp']
+                  dsimp only [K1PropMem] at hm'
+                  generalize hRh' :
+                    (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) ks'.lvlArr ⋆
+                      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) ks'.rsn ⋆
+                      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) ks'.trl ⋆
+                      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) ks'.flags ⋆
+                      (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ks'.vals ⋆
+                      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWHead)) ks'.whead ⋆
+                      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWLink))
+                        (kittenInterleave ks'.wnext ks'.wblit) ⋆
+                      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ks'.clOff ⋆
+                      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks'.clSz ⋆
+                      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) ks'.wtail ⋆
+                      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks'.units ⋆
+                      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks'.arena ⋆
+                      (kittenPropRest E kPtr ks' ⋆ Rfr))))))))))))) = Rh' at hm'
+                  sym =>
+                    fsteps_nogrp
+                    ftactic =>
+                      rw [← hRh'] at hm'
+                      have hm_final : K1PropMem E kPtr
+                          (k1PropHdrState ks0.prop ks'.trl_end ks') ks' Rfr m' := by
+                        dsimp only [K1PropMem]; rw [hks'_hdr]; exact hm'
+                      exact ⟨ks', ks'.trl_end, wslot', rfl,
+                        hsi', hte_le', hnl', hwc', hm_final⟩
+          · ftactic =>
+              exact k1_prop_assign Js2 hE hsi hlit hun hlvl0
+                (fun _ h => absurd h hcid_ne) hcid_ne ⟨hcid_ok.1, hcid_ok.2.1, hcid_ok.2.2.2⟩ hm
+                fun m2 hsi2 hm2 => hJs2 _ m2 ⟨kittenAssignStep ks lit cid, hdrTe, wslot,
+                  rfl, hsi2, by
+                    have hte2 :
+                        (kittenAssignStep ks lit cid).trl_end.toNat = ks.trl_end.toNat + 1 := by
+                      dsimp only [kittenAssignStep]; bv_omega
+                    rw [hte2, hsi.te_eq]; omega, by
+                    have hnl_len : nl.toNat < ks.vals.length := by rw [hsh.vals_len]; omega
+                    dsimp only [kittenAssignStep]
+                    by_cases h1 : (lit ^^^ 1#32).toNat = nl.toNat
+                    · rw [h1, List.getElem?_set_self (by simp [hnl_len])]
+                    · have hne0 : lit.toNat ≠ nl.toNat := fun h => by
+                        rw [h, hnl_f] at hun; cases hun
+                      rw [List.getElem?_set_ne h1, List.getElem?_set_ne hne0]; exact hnl_f,
+                  k1_prop_cursor_of_assign hwc, hm2⟩
 
 /-! ## 5. Non-Binary Replacement Scan Loop Helper (`k1_prop_scan`) -/
 
