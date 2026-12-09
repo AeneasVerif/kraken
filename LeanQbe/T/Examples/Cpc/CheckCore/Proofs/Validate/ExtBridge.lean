@@ -162,6 +162,15 @@ private theorem ofNat64_eq_setWidth64 (x : BitVec 32) :
   rw [BitVec.toNat_ofNat, BitVec.toNat_setWidth,
     Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
 
+private theorem modeWf_eq_full_of_allowDt {mode : BitVec 64}
+    (h : modeAllowDtQuant mode = true) : ModeWf mode = .fullDtQuant := by
+  unfold ModeWf; unfold modeAllowDtQuant at h; simp only [h, ↓reduceIte]
+
+private theorem modeWf_eq_qf_of_not_allowDt {mode : BitVec 64}
+    (h : modeAllowDtQuant mode = false) : ModeWf mode = .qfBasic := by
+  unfold ModeWf; unfold modeAllowDtQuant at h
+  simp only [h, Bool.false_eq_true, ↓reduceIte]
+
 private theorem resolveSortRecMode?_of_raw {mode : BitVec 64} {acc : Array SmtSort}
     {sr : CpcSortRec} {r : SortRec}
     (hwire : sr.toWire? = some r) (hok : RawOneSortOkMode mode sr acc.size) :
@@ -180,20 +189,29 @@ private theorem resolveSortRecMode?_of_raw {mode : BitVec 64} {acc : Array SmtSo
     intro wf hokWf
     rcases hbr with ⟨hk, ha, hkS, haS⟩ | ⟨hk, ha, hkS, haS⟩ | ⟨hk, ha, hkS, haS⟩ |
       ⟨hk, ha, hw1, hwM, hkS⟩ | ⟨hk, ha, hkS⟩ | ⟨hk, ha, hkS, _⟩
-    · refine ⟨.bool, ?_, by simp [phase1SortPack, hkS, haS]⟩
-      cases wf <;> simp [resolveSortRecMode?, resolveSortRec?, hselfB, hk, ha, hb0]
-    · refine ⟨.int, ?_, by simp [phase1SortPack, hkS, haS]⟩
-      cases wf <;> simp [resolveSortRecMode?, resolveSortRec?, hselfB, hk, ha, hb0]
-    · refine ⟨.real, ?_, by simp [phase1SortPack, hkS, haS]⟩
-      cases wf <;> simp [resolveSortRecMode?, resolveSortRec?, hselfB, hk, ha, hb0]
+    · refine ⟨.bool, ?_, by
+        simp only [phase1SortPack, hkS, haS, BitVec.setWidth_zero, BitVec.or_zero]; rfl⟩
+      cases wf <;> simp only [resolveSortRecMode?, resolveSortRec?, hselfB, hk, ha, hb0,
+        Bool.false_eq_true, ↓reduceIte, beq_self_eq_true, Bool.and_self]
+    · refine ⟨.int, ?_, by
+        simp only [phase1SortPack, hkS, haS, BitVec.setWidth_zero, BitVec.or_zero]; rfl⟩
+      cases wf <;> simp only [resolveSortRecMode?, resolveSortRec?, hselfB, hk, ha, hb0,
+        Bool.false_eq_true, ↓reduceIte, beq_self_eq_true, Bool.and_self]
+    · refine ⟨.real, ?_, by
+        simp only [phase1SortPack, hkS, haS, BitVec.setWidth_zero, BitVec.or_zero]; rfl⟩
+      cases wf <;> simp only [resolveSortRecMode?, resolveSortRec?, hselfB, hk, ha, hb0,
+        Bool.false_eq_true, ↓reduceIte, beq_self_eq_true, Bool.and_self]
     · refine ⟨.bv sr.a.toNat, ?_, ?_⟩
       · have hra : r.a.toNat = sr.a.toNat := by rw [ha]; rfl
-        cases wf <;> simp [resolveSortRecMode?, resolveSortRec?, hselfB, hk, hb0, hra, hw1, hwM]
+        cases wf <;> simp only [resolveSortRecMode?, resolveSortRec?, hselfB, hk, hb0, hra,
+          decide_eq_true hw1, decide_eq_true hwM, Bool.false_eq_true, ↓reduceIte,
+          beq_self_eq_true, Bool.and_self]
       · simp only [phase1SortPack, hw1, hwM, and_self, ↓reduceIte, hkS, Option.some.injEq]
         rw [ofNat64_eq_setWidth64]; rfl
     · refine ⟨.usort sr.a.toNat, ?_, ?_⟩
       · have hra : r.a.toNat = sr.a.toNat := by rw [ha]; rfl
-        cases wf <;> simp [resolveSortRecMode?, resolveSortRec?, hselfB, hk, hb0, hra]
+        cases wf <;> simp only [resolveSortRecMode?, resolveSortRec?, hselfB, hk, hb0, hra,
+          Bool.false_eq_true, ↓reduceIte, beq_self_eq_true]
       · simp only [phase1SortPack, sr.a.isLt, ↓reduceIte, hkS, Option.some.injEq]
         rw [ofNat64_eq_setWidth64]; rfl
     · have hwfF : wf = .fullDtQuant := by
@@ -203,7 +221,8 @@ private theorem resolveSortRecMode?_of_raw {mode : BitVec 64} {acc : Array SmtSo
       subst hwfF
       refine ⟨.dt sr.a.toNat, ?_, ?_⟩
       · have hra : r.a.toNat = sr.a.toNat := by rw [ha]; rfl
-        simp [resolveSortRecMode?, hselfB, hk, hb0, hra]
+        simp only [resolveSortRecMode?, hselfB, hk, hb0, hra, Bool.false_eq_true, ↓reduceIte,
+          beq_self_eq_true]
       · simp only [phase1SortPack, sr.a.isLt, ↓reduceIte, hkS, Option.some.injEq]
         rw [ofNat64_eq_setWidth64]; rfl
   apply hdtCheck (ModeWf mode)
@@ -213,7 +232,7 @@ private theorem resolveSortRecMode?_of_raw {mode : BitVec 64} {acc : Array SmtSo
   · exact Or.inr (by rw [hk]; decide)
   · exact Or.inr (by rw [hk]; decide)
   · exact Or.inr (by rw [hk]; decide)
-  · exact Or.inl (by unfold ModeWf; unfold modeAllowDtQuant at hdt; simp [hdt])
+  · exact Or.inl (modeWf_eq_full_of_allowDt hdt)
 
 private theorem resolveSortTableMode?_of_raw {mode : BitVec 64} {in0 : List UInt8}
     {sortOff : Nat} (rs : List SortRec) (acc : Array SmtSort)
@@ -231,7 +250,7 @@ private theorem resolveSortTableMode?_of_raw {mode : BitVec 64} {in0 : List UInt
             some ((BitVec.setWidth 64 sr.kind <<< 32) ||| BitVec.setWidth 64 sr.a)) := by
   induction rs generalizing acc with
   | nil =>
-    refine ⟨acc, by cases (ModeWf mode) <;> rfl, by simp,
+    refine ⟨acc, by cases (ModeWf mode) <;> rfl, by simp only [List.length_nil, Nat.add_zero],
       fun i hi => Array.getElem?_eq_getElem hi, fun _ hk => absurd hk (Nat.not_lt_zero _)⟩
   | cons r rest ih =>
     have h0 := hrec 0 (Nat.zero_lt_succ _)
@@ -292,13 +311,16 @@ private theorem resolvePoolSorts?_of_raw {poolBs : List UInt8} {poolWordOff : Na
     have hsid0 : localPool[off].toNat = u32AtBytes poolBs (poolWordOff + off) := by
       rw [hpool off h0Lt, UInt32.toNat_ofNat', Nat.mod_eq_of_lt (u32AtBytes_lt _ _)]
     have h0S : localPool[off].toNat < sorts.size := by
-      rw [hsid0]; simpa using hplt 0 (Nat.zero_lt_succ _)
+      rw [hsid0]
+      have h0 := hplt 0 (Nat.zero_lt_succ _)
+      rwa [Nat.add_zero] at h0
     rcases ih (off + 1) (by omega) (fun j hj => by
       have h := hplt (j + 1) (Nat.succ_lt_succ hj)
       rw [show poolWordOff + (off + 1) + j = poolWordOff + off + (j + 1) by omega]
       exact h) with ⟨rest, hrest, hlen, hget⟩
-    refine ⟨sorts[localPool[off].toNat]'h0S :: rest, ?_, by simp [hlen], fun j hj => ?_⟩
-    · unfold resolvePoolSorts?; simp [h0Lt, h0S, hrest]
+    refine ⟨sorts[localPool[off].toNat]'h0S :: rest, ?_,
+      by simp only [List.length_cons, hlen], fun j hj => ?_⟩
+    · unfold resolvePoolSorts?; simp only [h0Lt, ↓reduceDIte, h0S, hrest]
     · cases j with
       | zero =>
         have hs0 : u32AtBytes poolBs (poolWordOff + off + 0) < sorts.size := by
@@ -331,8 +353,8 @@ private def ExtSymsMatch (in0 : List UInt8) (sorts : Array SmtSort)
         fsig.args[j]'hj =
           sorts[u32AtBytes in0 (ph.layout.poolOff / 4 + yr.arg_pool_off.toNat + j)]'has)
 
-private theorem symKind_beq_iff (a b : SymKind) : (a == b) = true ↔ a = b := by
-  cases a <;> cases b <;> decide
+private theorem symKind_beq_iff (a b : SymKind) : (a == b) = true ↔ a = b :=
+  ⟨symKind_beq_eq_true, fun h => by subst h; cases a <;> rfl⟩
 
 private theorem resolveSymRecMode?_of_raw {mode : BitVec 64} {in0 : List UInt8}
     {localPool : Array UInt32} {sorts : Array SmtSort}
@@ -390,22 +412,25 @@ private theorem resolveSymRecMode?_of_raw {mode : BitVec 64} {in0 : List UInt8}
     rcases hskCases with ⟨rfl, _⟩ | ⟨rfl, _, har0⟩ | ⟨rfl, _, hdt⟩ | ⟨rfl, _, hdt⟩
     · cases (ModeWf mode) <;>
         (unfold resolveSymRecMode?; try unfold resolveSymRec?
-         simp [hselfB, harValid, hkindEq, hfunT, hfunV, hretLtS, hpoolBndL, hresPool])
+         simp only [hselfB, Bool.false_eq_true, ↓reduceIte, ↓reduceDIte, harValid, Bool.not_true,
+           hkindEq, hfunT, hfunV, Bool.true_or, Bool.false_and, Bool.or_self, hretLtS, hpoolBndL,
+           hresPool])
     · have harU0 : r.arity = 0 := by apply UInt32.toNat_inj.mp; rw [harEq, har0]; rfl
       have harEq0 : (r.arity == 0) = true := by rw [harU0]; rfl
       have harNe0 : (r.arity != 0) = false := by rw [harU0]; rfl
       cases (ModeWf mode) <;>
         (unfold resolveSymRecMode?; try unfold resolveSymRec?
-         simp [hselfB, harValid, hkindEq, hvarF, hvarT, harEq0, harNe0, hretLtS, hpoolBndL,
-           hresPool])
-    · have hwfF : ModeWf mode = .fullDtQuant := by
-        unfold ModeWf; unfold modeAllowDtQuant at hdt; simp [hdt]
+         simp only [hselfB, Bool.false_eq_true, ↓reduceIte, ↓reduceDIte, harValid, Bool.not_true,
+           hkindEq, hvarF, hvarT, harEq0, harNe0, Bool.and_self, Bool.and_false, Bool.false_or,
+           Bool.or_self, hretLtS, hpoolBndL, hresPool])
+    · have hwfF : ModeWf mode = .fullDtQuant := modeWf_eq_full_of_allowDt hdt
       rw [hwfF]; unfold resolveSymRecMode?
-      simp [hselfB, harValid, hkindEq, hctV, hretLtS, hpoolBndL, hresPool]
-    · have hwfF : ModeWf mode = .fullDtQuant := by
-        unfold ModeWf; unfold modeAllowDtQuant at hdt; simp [hdt]
+      simp only [hselfB, Bool.false_eq_true, ↓reduceIte, ↓reduceDIte, harValid, Bool.not_true,
+        hkindEq, hctV, Bool.false_and, Bool.or_self, hretLtS, hpoolBndL, hresPool]
+    · have hwfF : ModeWf mode = .fullDtQuant := modeWf_eq_full_of_allowDt hdt
       rw [hwfF]; unfold resolveSymRecMode?
-      simp [hselfB, harValid, hkindEq, hselV, hretLtS, hpoolBndL, hresPool]
+      simp only [hselfB, Bool.false_eq_true, ↓reduceIte, ↓reduceDIte, harValid, Bool.not_true,
+        hkindEq, hselV, Bool.false_and, Bool.or_self, hretLtS, hpoolBndL, hresPool]
   refine ⟨(sk, { args := argSorts, ret := sorts[r.retSort.toNat]'hretLtS }), hresEntry,
     ?_, ?_, ?_, ?_, ?_, by rw [hargLen, harEq],
     ⟨by omega, by dsimp only; congr 1⟩, fun j hj => ?_⟩
@@ -462,7 +487,8 @@ private theorem resolveSymTableMode?_of_raw {mode : BitVec 64} {in0 : List UInt8
       out.size = acc.size + rs.length ∧
       ExtSymsMatch in0 sorts out := by
   induction rs generalizing acc with
-  | nil => exact ⟨acc, by cases (ModeWf mode) <;> rfl, by simp, hacc⟩
+  | nil => exact ⟨acc, by cases (ModeWf mode) <;> rfl,
+      by simp only [List.length_nil, Nat.add_zero], hacc⟩
   | cons r rest ih =>
     have h0 := hrec 0 (Nat.zero_lt_succ _)
     simp only [Nat.add_zero, List.getElem_cons_zero] at h0
@@ -503,6 +529,12 @@ private theorem resolveSymTableMode?_of_raw {mode : BitVec 64} {in0 : List UInt8
 
 /-! ## 3. `Real` Operator Typing Bridge (`checkOpTypingB_of_rawOpRealOk`) -/
 
+local macro "chk_op_typing" "[" hs:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
+  `(tactic| (
+    dsimp only [checkOpTypingB]
+    simp only [List.isEmpty_nil, List.map_cons, List.map_nil, ↓reduceDIte, ↓reduceIte,
+      beq_self_eq_true, Bool.and_self, Bool.and_true, Bool.true_and, $hs,*]))
+
 private theorem checkOpTypingB_of_rawOpRealOk {in0 cert : List UInt8}
     {acc : Array ValidNodeInfo} {children : List Nat} {opW : BitVec 32} {declSp : BitVec 64}
     {declSort : SmtSort}
@@ -523,31 +555,31 @@ private theorem checkOpTypingB_of_rawOpRealOk {in0 cert : List UInt8}
     ⟨hopEq, hlen, hdR, hall⟩ |
     ⟨hopEq, c0, c1, hch, hdR, hs0, hs1⟩ |
     ⟨hlo, hhi, c0, c1, hch, hdB, hs0, hs1⟩
-  · have hc0 : c0 < acc.size := hchLt c0 (by rw [hch]; simp)
+  · have hc0 : c0 < acc.size := hchLt c0 (by rw [hch]; exact List.mem_cons_self ..)
     have hd : declSort = .real := (phase1SortPack_eq_real_iff hdecl).mp hdR
     have h0 : acc[c0].sort = .int := (phase1SortPack_eq_int_iff (hchSp c0 hc0)).mp hs0
     refine ⟨.toReal, by rw [hopEq]; rfl, rfl, rfl, ?_⟩
-    subst hd; unfold checkOpTypingB; simp [hch, hc0, h0]
-  · have hc0 : c0 < acc.size := hchLt c0 (by rw [hch]; simp)
+    subst hd; chk_op_typing [hch, hc0, h0]
+  · have hc0 : c0 < acc.size := hchLt c0 (by rw [hch]; exact List.mem_cons_self ..)
     have hd : declSort = .int := (phase1SortPack_eq_int_iff hdecl).mp hdI
     have h0 : acc[c0].sort = .real := (phase1SortPack_eq_real_iff (hchSp c0 hc0)).mp hs0
     refine ⟨.toInt, by rw [hopEq]; rfl, rfl, rfl, ?_⟩
-    subst hd; unfold checkOpTypingB; simp [hch, hc0, h0]
-  · have hc0 : c0 < acc.size := hchLt c0 (by rw [hch]; simp)
+    subst hd; chk_op_typing [hch, hc0, h0]
+  · have hc0 : c0 < acc.size := hchLt c0 (by rw [hch]; exact List.mem_cons_self ..)
     have hd : declSort = .bool := (phase1SortPack_eq_bool_iff hdecl).mp hdB
     have h0 : acc[c0].sort = .real := (phase1SortPack_eq_real_iff (hchSp c0 hc0)).mp hs0
     refine ⟨.isInt, by rw [hopEq]; rfl, rfl, rfl, ?_⟩
-    subst hd; unfold checkOpTypingB; simp [hch, hc0, h0]
-  · have hc0 : c0 < acc.size := hchLt c0 (by rw [hch]; simp)
+    subst hd; chk_op_typing [hch, hc0, h0]
+  · have hc0 : c0 < acc.size := hchLt c0 (by rw [hch]; exact List.mem_cons_self ..)
     have hd : declSort = .real := (phase1SortPack_eq_real_iff hdecl).mp hdR
     have h0 : acc[c0].sort = .real := (phase1SortPack_eq_real_iff (hchSp c0 hc0)).mp hs0
     rcases hopEq with h | h | h
     · refine ⟨.realNegOp, by rw [h]; rfl, rfl, rfl, ?_⟩
-      subst hd; unfold checkOpTypingB; simp [hch, hc0, h0]
+      subst hd; chk_op_typing [hch, hc0, h0]
     · refine ⟨.realAbs, by rw [h]; rfl, rfl, rfl, ?_⟩
-      subst hd; unfold checkOpTypingB; simp [hch, hc0, h0]
+      subst hd; chk_op_typing [hch, hc0, h0]
     · refine ⟨.realDivByZero, by rw [h]; rfl, rfl, rfl, ?_⟩
-      subst hd; unfold checkOpTypingB; simp [hch, hc0, h0]
+      subst hd; chk_op_typing [hch, hc0, h0]
   · have hd : declSort = .real := (phase1SortPack_eq_real_iff hdecl).mp hdR
     have hallR : allEqSort .real
         (children.map fun c => if h : c < acc.size then acc[c].sort else .bool) = true := by
@@ -557,23 +589,25 @@ private theorem checkOpTypingB_of_rawOpRealOk {in0 cert : List UInt8}
       exact (phase1SortPack_eq_real_iff (hchSp c hcLt)).mp (hall c hcM)
     rcases hopEq with h | h
     · refine ⟨.realAdd, by rw [h]; rfl, rfl, rfl, ?_⟩
-      subst hd; unfold checkOpTypingB; simp [hlen, hallR]
+      subst hd; chk_op_typing [hlen, decide_true, hallR]
     · refine ⟨.realMul, by rw [h]; rfl, rfl, rfl, ?_⟩
-      subst hd; unfold checkOpTypingB; simp [hlen, hallR]
-  · have hc0 : c0 < acc.size := hchLt c0 (by rw [hch]; simp)
-    have hc1 : c1 < acc.size := hchLt c1 (by rw [hch]; simp)
+      subst hd; chk_op_typing [hlen, decide_true, hallR]
+  · have hc0 : c0 < acc.size := hchLt c0 (by rw [hch]; exact List.mem_cons_self ..)
+    have hc1 : c1 < acc.size :=
+      hchLt c1 (by rw [hch]; exact List.mem_cons_of_mem _ (List.mem_cons_self ..))
     have hd : declSort = .real := (phase1SortPack_eq_real_iff hdecl).mp hdR
     have h0 : acc[c0].sort = .real := (phase1SortPack_eq_real_iff (hchSp c0 hc0)).mp hs0
     have h1 : acc[c1].sort = .real := (phase1SortPack_eq_real_iff (hchSp c1 hc1)).mp hs1
     rcases hopEq with h | h | h
     · refine ⟨.realSub, by rw [h]; rfl, rfl, rfl, ?_⟩
-      subst hd; unfold checkOpTypingB; simp [hch, hc0, hc1, h0, h1]
+      subst hd; chk_op_typing [hch, hc0, hc1, h0, h1]
     · refine ⟨.realDiv, by rw [h]; rfl, rfl, rfl, ?_⟩
-      subst hd; unfold checkOpTypingB; simp [hch, hc0, hc1, h0, h1]
+      subst hd; chk_op_typing [hch, hc0, hc1, h0, h1]
     · refine ⟨.realDivTotal, by rw [h]; rfl, rfl, rfl, ?_⟩
-      subst hd; unfold checkOpTypingB; simp [hch, hc0, hc1, h0, h1]
-  · have hc0 : c0 < acc.size := hchLt c0 (by rw [hch]; simp)
-    have hc1 : c1 < acc.size := hchLt c1 (by rw [hch]; simp)
+      subst hd; chk_op_typing [hch, hc0, hc1, h0, h1]
+  · have hc0 : c0 < acc.size := hchLt c0 (by rw [hch]; exact List.mem_cons_self ..)
+    have hc1 : c1 < acc.size :=
+      hchLt c1 (by rw [hch]; exact List.mem_cons_of_mem _ (List.mem_cons_self ..))
     have hd : declSort = .bool := (phase1SortPack_eq_bool_iff hdecl).mp hdB
     have h0 : acc[c0].sort = .real := (phase1SortPack_eq_real_iff (hchSp c0 hc0)).mp hs0
     have h1 : acc[c1].sort = .real := (phase1SortPack_eq_real_iff (hchSp c1 hc1)).mp hs1
@@ -581,14 +615,14 @@ private theorem checkOpTypingB_of_rawOpRealOk {in0 cert : List UInt8}
       opW.toNat = 0x003D := by
       omega
     rcases hcases with h | h | h | h
-    · refine ⟨.realLe, by rw [h]; rfl, rfl, rfl, ?_⟩; subst hd; unfold checkOpTypingB; simp [hch,
-      hc0, hc1, h0, h1]
-    · refine ⟨.realLt, by rw [h]; rfl, rfl, rfl, ?_⟩; subst hd; unfold checkOpTypingB; simp [hch,
-      hc0, hc1, h0, h1]
-    · refine ⟨.realGe, by rw [h]; rfl, rfl, rfl, ?_⟩; subst hd; unfold checkOpTypingB; simp [hch,
-      hc0, hc1, h0, h1]
-    · refine ⟨.realGt, by rw [h]; rfl, rfl, rfl, ?_⟩; subst hd; unfold checkOpTypingB; simp [hch,
-      hc0, hc1, h0, h1]
+    · refine ⟨.realLe, by rw [h]; rfl, rfl, rfl, ?_⟩
+      subst hd; chk_op_typing [hch, hc0, hc1, h0, h1]
+    · refine ⟨.realLt, by rw [h]; rfl, rfl, rfl, ?_⟩
+      subst hd; chk_op_typing [hch, hc0, hc1, h0, h1]
+    · refine ⟨.realGe, by rw [h]; rfl, rfl, rfl, ?_⟩
+      subst hd; chk_op_typing [hch, hc0, hc1, h0, h1]
+    · refine ⟨.realGt, by rw [h]; rfl, rfl, rfl, ?_⟩
+      subst hd; chk_op_typing [hch, hc0, hc1, h0, h1]
 
 /-! ## 4. Mode Node-Table Helpers & Top-Level `probValidMode_bridge` -/
 
@@ -633,30 +667,53 @@ private theorem symAppArgsMatchB_of_raw_ext {acc : Array ValidNodeInfo}
         acc[argIds[j]'hj].sort = domSorts[j]'(by omega)) :
     symAppArgsMatchB acc argIds domSorts = true := by
   induction argIds generalizing domSorts with
-  | nil => cases domSorts with | nil => rfl | cons _ _ => simp at hlen
+  | nil =>
+    cases domSorts with
+    | nil => rfl
+    | cons _ _ => simp only [List.length_nil, List.length_cons] at hlen; cases hlen
   | cons a rest ih =>
     cases domSorts with
-    | nil => simp at hlen
+    | nil => simp only [List.length_cons, List.length_nil] at hlen; cases hlen
     | cons d ds =>
       rcases hmatch 0 (Nat.zero_lt_succ _) with ⟨hc0, hs0⟩
       simp only [List.getElem_cons_zero] at hc0 hs0
       unfold symAppArgsMatchB
       simp only [hc0, ↓reduceDIte, hs0, beq_self_eq_true, Bool.true_and]
-      exact ih ds (by simpa using hlen) (fun j hj => hmatch (j + 1) (Nat.succ_lt_succ hj))
+      exact ih ds (Nat.succ.inj hlen) (fun j hj => hmatch (j + 1) (Nat.succ_lt_succ hj))
 
 private theorem symRec_ofRaw?_retSort {yr : CpcSymRec} {r : SymRec} (h : yr.toWire? = some r) :
     r.retSort = UInt32.ofBitVec yr.ret_sort := by
   unfold CpcSymRec.toWire? SymRec.ofRaw? at h
   simp only [Bind.bind, Option.bind] at h
-  split at h
-  · cases h
-  · cases h; rfl
+  cases hsk : SymKind.ofUInt8? (UInt32.ofBitVec yr.kind_arity).toUInt8 <;>
+    simp only [hsk] at h <;> cases h; rfl
 
 private theorem nodeOp_beq_dtTester_false {op : NodeOp} (h : op ≠ .dtTester) :
     (op == .dtTester) = false := by cases op <;> first | exact absurd rfl h | rfl
 
 private theorem nodeOp_beq_dtUpdater_false {op : NodeOp} (h : op ≠ .dtUpdater) :
     (op == .dtUpdater) = false := by cases op <;> first | exact absurd rfl h | rfl
+
+private theorem rawNodeNatLitCode_none {in0 : List UInt8} {idx : Nat} {nr : CpcNodeRec}
+    (hnr : rawNodeRec in0 [] idx = nr)
+    (hne : (nr.op_ar >>> 16) ≠ 4#32 ∨ (nr.op_ar &&& 0xFFFF#32) = 0x003E#32) :
+    rawNodeNatLitCode in0 [] idx = 0xFFFFFFFFFFFFFFFF#64 := by
+  unfold rawNodeNatLitCode; dsimp only; rw [hnr]
+  rcases hne with hne4 | hop3e
+  · simp only [bne_iff_ne.mpr hne4, Bool.true_or, ↓reduceIte]
+  · simp only [hop3e, show (0x003E#32 != (0x0004#32 : BitVec 32)) = true from rfl,
+      Bool.or_true, ↓reduceIte]
+
+private theorem extNodesMatch_push_nonLitVar {in0 : List UInt8} {acc : Array ValidNodeInfo}
+    {info : ValidNodeInfo} (hacc : ExtNodesMatch in0 acc)
+    (hsp : phase1SortPack info.sort = some (rawNodeSpack in0 [] acc.size))
+    (hnotLit : rawNodeNatLitCode in0 [] acc.size = 0xFFFFFFFFFFFFFFFF#64)
+    (hnotVar : ¬ RawIsVarSymNode in0 [] acc.size) :
+    ExtNodesMatch in0 (acc.push info) :=
+  extNodesMatch_push hacc hsp
+    (fun hne => absurd hnotLit hne)
+    (fun hlt => by rw [hnotLit] at hlt; exact absurd hlt (by decide))
+    (fun h => absurd h hnotVar)
 
 private theorem validateNodeRecMode?_sym_of_raw {mode : BitVec 64} {in0 : List UInt8}
     {localPool : Array UInt32} {localLits : Array UInt64}
@@ -703,8 +760,8 @@ private theorem validateNodeRecMode?_sym_of_raw {mode : BitVec 64} {in0 : List U
       rawSortPack in0 [] (probHdrAt in0).toWire.nSorts.toNat nr.sort_id.toNat := by
     unfold rawNodeSpack; rw [hnr]
   have hnotLitNat (hne4 : (nr.op_ar >>> 16) ≠ 4#32) :
-      rawNodeNatLitCode in0 [] acc.size = 0xFFFFFFFFFFFFFFFF#64 := by
-    unfold rawNodeNatLitCode; dsimp only; simp [hnr, hne4]
+      rawNodeNatLitCode in0 [] acc.size = 0xFFFFFFFFFFFFFFFF#64 :=
+    rawNodeNatLitCode_none hnr (Or.inl hne4)
   dsimp only [RawNodeSymOkMode, rawSymBound, rawLocalPoolLit] at hsymOk
   simp only [Bool.false_eq_true, ↓reduceIte] at hsymOk
   rw [hnr] at hsymOk
@@ -803,7 +860,8 @@ private theorem validateNodeRecMode?_sym_of_raw {mode : BitVec 64} {in0 : List U
       apply symAppArgsMatchB_of_raw_ext argIds _
         (by simp only [argIds, List.length_map, List.length_range, hargsLen]; exact harYrEq.symm)
       intro j hj
-      have hjC : j < nr.a1.toNat - 1 := by simpa [argIds] using hj
+      have hjC : j < nr.a1.toNat - 1 := by
+        simp only [argIds, List.length_map, List.length_range] at hj; exact hj
       have hcidLt : u32AtBytes in0 ((probHdrAt in0).toWire.layout.poolOff / 4 + nr.a0.toNat + 1 +
         j) <
           acc.size := hplt j hjC
@@ -811,7 +869,7 @@ private theorem validateNodeRecMode?_sym_of_raw {mode : BitVec 64} {in0 : List U
       have hspJ := hargSp j hjC; rw [hsymPoolEq symId hsymLt] at hspJ
       have hcidEq : argIds[j]'hj =
           u32AtBytes in0 ((probHdrAt in0).toWire.layout.poolOff / 4 + nr.a0.toNat + 1 + j) := by
-        simp [argIds, Nat.add_assoc]
+        simp only [argIds, List.getElem_map, List.getElem_range, Nat.add_assoc]
       refine ⟨by rw [hcidEq]; exact hcidLt, ?_⟩
       have haccEq : acc[argIds[j]'hj]'(by rw [hcidEq]; exact hcidLt) =
           acc[u32AtBytes in0 ((probHdrAt in0).toWire.layout.poolOff / 4 + nr.a0.toNat + 1 +
@@ -827,24 +885,18 @@ private theorem validateNodeRecMode?_sym_of_raw {mode : BitVec 64} {in0 : List U
              (syms[symId]'hsymLt').1 == .ctorSym || (syms[symId]'hsymLt').1 == .selSym) = true := by
       rcases hskOk with h0 | ⟨hdt, h2 | h3⟩
       · have hsk0 : (syms[symId]'hsymLt').1 = .funSym := hk0 h0
-        cases (ModeWf mode) <;> simp [hsk0] <;> decide
-      · have hwfF : ModeWf mode = .fullDtQuant := by
-          unfold ModeWf; unfold modeAllowDtQuant at hdt; simp [hdt]
+        cases (ModeWf mode) <;> simp only [hsk0] <;> decide
+      · have hwfF : ModeWf mode = .fullDtQuant := modeWf_eq_full_of_allowDt hdt
         have hsk2 : (syms[symId]'hsymLt').1 = .ctorSym := hk2 h2
-        rw [hwfF]; simp [hsk2]; decide
-      · have hwfF : ModeWf mode = .fullDtQuant := by
-          unfold ModeWf; unfold modeAllowDtQuant at hdt; simp [hdt]
+        rw [hwfF]; simp only [hsk2]; decide
+      · have hwfF : ModeWf mode = .fullDtQuant := modeWf_eq_full_of_allowDt hdt
         have hsk3 : (syms[symId]'hsymLt').1 = .selSym := hk3 h3
-        rw [hwfF]; simp [hsk3]; decide
+        rw [hwfF]; simp only [hsk3]; decide
     have hnotVar : ¬ RawIsVarSymNode in0 [] acc.size := by
       intro hv; have h1 := hv.1; rw [hnr] at h1; exact harNe5 (by rw [h1]; decide)
     refine ⟨{ sort := sorts[r.sortId.toNat]'hsortLt }, ?_,
-      extNodesMatch_push hnodes (by rw [hspSelf]; exact hdPack)
-        (fun hne => absurd (hnotLitNat (by rcases har56 with h | h <;> (rw [h]; decide))) hne)
-        (fun hlt => by
-          rw [hnotLitNat (by rcases har56 with h | h <;> (rw [h]; decide))] at hlt;
-          exact absurd hlt (by decide))
-        (fun h => absurd h hnotVar)⟩
+      extNodesMatch_push_nonLitVar hnodes (by rw [hspSelf]; exact hdPack)
+        (hnotLitNat (by rcases har56 with h | h <;> (rw [h]; decide))) hnotVar⟩
     have hlenNe : ¬ (r.a1.toNat < 2) := by omega
     have hpoolLe : ¬ (localPool.size < r.a0.toNat + r.a1.toNat) := by omega
     have hargCntEq : (syms[symId]'hsymLt').2.args.length = r.a1.toNat - 1 := by
@@ -900,8 +952,7 @@ private theorem validateNodeRecMode?_dtQuant_of_raw {mode : BitVec 64} {in0 : Li
     ∃ info : ValidNodeInfo,
       validateNodeRecMode? (ModeWf mode) localPool localLits sorts syms symRecs acc r = some info ∧
       ExtNodesMatch in0 (acc.push info) := by
-  have hwfF : ModeWf mode = .fullDtQuant := by
-    unfold ModeWf; unfold modeAllowDtQuant at hdtM; simp [hdtM]
+  have hwfF : ModeWf mode = .fullDtQuant := modeWf_eq_full_of_allowDt hdtM
   have hsymRecEq : ∀ y < (probHdrAt in0).toWire.nSyms.toNat,
       rawSymRec in0 [] y = symRecAt in0 ((probHdrAt in0).toWire.layout.symOff + 16 * y) := by
     intro y hy; unfold rawSymRec; simp only [hy, ↓reduceIte, hsymOffEq]; congr 1; omega
@@ -913,11 +964,9 @@ private theorem validateNodeRecMode?_dtQuant_of_raw {mode : BitVec 64} {in0 : Li
   have hspSelf : rawNodeSpack in0 [] acc.size =
       rawSortPack in0 [] (probHdrAt in0).toWire.nSorts.toNat nr.sort_id.toNat := by
     unfold rawNodeSpack; rw [hnr]
-  have hnotLitNat : rawNodeNatLitCode in0 [] acc.size = 0xFFFFFFFFFFFFFFFF#64 := by
-    unfold rawNodeNatLitCode; dsimp only
-    have hne4 : (nr.op_ar >>> 16) ≠ 4#32 :=
-      fun h => by rw [h] at harLe3; exact absurd harLe3 (by decide)
-    simp [hnr, hne4]
+  have hnotLitNat : rawNodeNatLitCode in0 [] acc.size = 0xFFFFFFFFFFFFFFFF#64 :=
+    rawNodeNatLitCode_none hnr
+      (Or.inl (fun h => by rw [h] at harLe3; exact absurd harLe3 (by decide)))
   have hnotVar : ¬ RawIsVarSymNode in0 [] acc.size := by
     intro hv; have h1 := hv.1; rw [hnr] at h1
     have h5 : (nr.op_ar >>> 16) = 5#32 := by rw [h1]; decide
@@ -951,10 +1000,8 @@ private theorem validateNodeRecMode?_dtQuant_of_raw {mode : BitVec 64} {in0 : Li
       rw [h2]; exact (phase1SortPack_inj h1 hretPack).trans hretDt
     have hskC : (syms[r.a0.toNat]'hsymLt').1 = .ctorSym := hk2 (by rwa [hyrR])
     refine ⟨{ sort := .bool }, ?_,
-      extNodesMatch_push hnodes (by rw [← hdEq, hspSelf]; exact hdPack)
-        (fun hne => absurd hnotLitNat hne)
-        (fun hlt => by
-          rw [hnotLitNat] at hlt; exact absurd hlt (by decide)) (fun h => absurd h hnotVar)⟩
+      extNodesMatch_push_nonLitVar hnodes (by rw [← hdEq, hspSelf]; exact hdPack)
+        hnotLitNat hnotVar⟩
     rcases hsp : syms[r.a0.toNat]'hsymLt' with ⟨sk, sig⟩
     rw [hsp] at hskC hretDt; dsimp only at hskC hretDt; subst hskC
     rw [hwfF]; unfold validateNodeRecMode?
@@ -997,20 +1044,18 @@ private theorem validateNodeRecMode?_dtQuant_of_raw {mode : BitVec 64} {in0 : Li
         have h1 := hsorts _ has; rw [← hdomEq] at h1; rw [hyrS, Nat.add_zero] at h1
         exact (phase1SortPack_inj (by rwa [hargSp] at h1) (hnodes scrut hscrLt).1).trans hscrDt
       cases haL : (syms[selSym]'hsymLt').2.args with
-      | nil => simp [haL] at hlen1
+      | nil => simp only [haL, List.length_nil] at hlen1; cases hlen1
       | cons a rest =>
         cases rest with
-        | cons _ _ => simp [haL] at hlen1
-        | nil => simp only [haL, List.getElem_cons_zero] at h0Dt; simp [h0Dt]
+        | cons _ _ => simp only [haL, List.length_cons] at hlen1; cases hlen1
+        | nil => simp only [haL, List.getElem_cons_zero] at h0Dt; rw [h0Dt]
     have hretVal : (syms[selSym]'hsymLt').2.ret = acc[newVal].sort := by
       have h1 := hsorts _ hrs; rw [← hretEq] at h1; rw [hyrS, hretSp] at h1
       exact phase1SortPack_inj h1 (hnodes newVal hnvLt).1
     have hskS : (syms[selSym]'hsymLt').1 = .selSym := hk3 (by rwa [hyrS])
     refine ⟨{ sort := sorts[r.sortId.toNat]'hsortLt }, ?_,
-      extNodesMatch_push hnodes (by rw [hspSelf]; exact hdPack)
-        (fun hne => absurd hnotLitNat hne)
-        (fun hlt => by
-          rw [hnotLitNat] at hlt; exact absurd hlt (by decide)) (fun h => absurd h hnotVar)⟩
+      extNodesMatch_push_nonLitVar hnodes (by rw [hspSelf]; exact hdPack)
+        hnotLitNat hnotVar⟩
     rcases hsp : syms[selSym]'hsymLt' with ⟨sk, sig⟩
     rw [hsp] at hskS harg0Eq hretVal; dsimp only at hskS harg0Eq hretVal; subst hskS
     rw [hwfF]; unfold validateNodeRecMode?
@@ -1037,10 +1082,12 @@ private theorem validateNodeRecMode?_dtQuant_of_raw {mode : BitVec 64} {in0 : Li
       rw [List.range_succ, List.map_append]; rfl
     have hspIL : splitInitLast? chs = some (vars, body) := by
       rw [hchsEq]; exact splitInitLast?_snoc vars body (by
-        intro hz; have := congrArg List.length hz; simp [vars] at this; omega)
+        intro hz; have := congrArg List.length hz
+        simp only [vars, List.length_map, List.length_range, List.length_nil] at this; omega)
     have hvarsNe : vars.isEmpty = false := by
       rw [List.isEmpty_eq_false_iff]; intro hz
-      have := congrArg List.length hz; simp [vars] at this; omega
+      have := congrArg List.length hz
+      simp only [vars, List.length_map, List.length_range, List.length_nil] at this; omega
     have hallVars : allVarSymNodesB acc vars = true := by
       have aux : ∀ vs : List Nat,
           (∀ v ∈ vs, ∃ hv : v < acc.size, (acc[v]'hv).varSymId?.isSome = true) →
@@ -1064,33 +1111,31 @@ private theorem validateNodeRecMode?_dtQuant_of_raw {mode : BitVec 64} {in0 : Li
         validateNodeRec? localPool localLits sorts syms acc r = some { sort := .bool } := by
       intro op hopFE hopSome
       have hchk : checkOpTypingB acc op chs .bool = true := by
+        have hlenGe2 : ¬ (chs.length < 2) := by
+          simp only [chs, List.length_map, List.length_range]; omega
         rcases hopFE with rfl | rfl <;>
-          (unfold checkOpTypingB; simp [show ¬ (chs.length < 2) by simp [chs]; omega,
-            hspIL, hvarsNe, hallVars, hbodyLt, hbodyBool])
+          chk_op_typing [hlenGe2, Bool.not_false, hspIL, hvarsNe, hallVars, hbodyLt, hbodyBool]
       have hnb : isBinderNodeOp op = true := by rcases hopFE with rfl | rfl <;> rfl
       have hno : isNonOpNodeTag op = false := by rcases hopFE with rfl | rfl <;> rfl
+      dsimp only [chs] at hchk
       unfold validateNodeRec?
-      simp [hsortLt, hopSome, harEq3, hno, hnb, ha1N, ha0N, hdEq,
-        show 2 ≤ nr.a1.toNat from ha1Ge2,
-          show ¬ (localPool.size < nr.a0.toNat + nr.a1.toNat) by omega,
-        hext, chs, hchk]
+      simp only [Bind.bind, Option.bind, hsortLt, ↓reduceDIte, hopSome, harEq3, hno, hnb,
+        Bool.false_eq_true, ↓reduceIte, ha1N, decide_eq_true (show 2 ≤ nr.a1.toNat by omega),
+        Bool.not_true, ha0N, show ¬ (localPool.size < nr.a0.toNat + nr.a1.toNat) by omega,
+        decide_false, Bool.false_or, hext, hchk, hdEq]
     rcases hopQ with hA0 | hA1
     · have hopSome : NodeOp.ofUInt16? r.op = some .forallOp := by rw [hopEq, hA0]; rfl
       refine ⟨{ sort := .bool }, ?_,
-        extNodesMatch_push hnodes (by rw [← hdEq, hspSelf]; exact hdPack)
-          (fun hne => absurd hnotLitNat hne)
-          (fun hlt => by
-            rw [hnotLitNat] at hlt; exact absurd hlt (by decide)) (fun h => absurd h hnotVar)⟩
+        extNodesMatch_push_nonLitVar hnodes (by rw [← hdEq, hspSelf]; exact hdPack)
+          hnotLitNat hnotVar⟩
       rw [hwfF]; unfold validateNodeRecMode?
       simp only [Bind.bind, Option.bind, hsortLt, ↓reduceDIte, hopSome, harEq3,
         show (NodeOp.forallOp == NodeOp.dtUpdater) = false from rfl,
         Bool.false_eq_true, ↓reduceIte, hvalB .forallOp (Or.inl rfl) hopSome]
     · have hopSome : NodeOp.ofUInt16? r.op = some .existsOp := by rw [hopEq, hA1]; rfl
       refine ⟨{ sort := .bool }, ?_,
-        extNodesMatch_push hnodes (by rw [← hdEq, hspSelf]; exact hdPack)
-          (fun hne => absurd hnotLitNat hne)
-          (fun hlt => by
-            rw [hnotLitNat] at hlt; exact absurd hlt (by decide)) (fun h => absurd h hnotVar)⟩
+        extNodesMatch_push_nonLitVar hnodes (by rw [← hdEq, hspSelf]; exact hdPack)
+          hnotLitNat hnotVar⟩
       rw [hwfF]; unfold validateNodeRecMode?
       simp only [Bind.bind, Option.bind, hsortLt, ↓reduceDIte, hopSome, harEq3,
         show (NodeOp.existsOp == NodeOp.dtUpdater) = false from rfl,
@@ -1145,11 +1190,9 @@ private theorem validateNodeRecMode?_op_of_raw {mode : BitVec 64} {in0 : List UI
   have hspSelf : rawNodeSpack in0 [] acc.size =
       rawSortPack in0 [] (probHdrAt in0).toWire.nSorts.toNat nr.sort_id.toNat := by
     unfold rawNodeSpack; rw [hnr]
-  have hnotLitNat : rawNodeNatLitCode in0 [] acc.size = 0xFFFFFFFFFFFFFFFF#64 := by
-    unfold rawNodeNatLitCode; dsimp only
-    have hne4 : (nr.op_ar >>> 16) ≠ 4#32 :=
-      fun h => by rw [h] at harLe3; exact absurd harLe3 (by decide)
-    simp [hnr, hne4]
+  have hnotLitNat : rawNodeNatLitCode in0 [] acc.size = 0xFFFFFFFFFFFFFFFF#64 :=
+    rawNodeNatLitCode_none hnr
+      (Or.inl (fun h => by rw [h] at harLe3; exact absurd harLe3 (by decide)))
   have hnotVar : ¬ RawIsVarSymNode in0 [] acc.size := by
     intro hv; have h1 := hv.1; rw [hnr] at h1
     have h5 : (nr.op_ar >>> 16) = 5#32 := by rw [h1]; decide
@@ -1159,17 +1202,25 @@ private theorem validateNodeRecMode?_op_of_raw {mode : BitVec 64} {in0 : List UI
     intro c hc; unfold children rawOpChildren at hc; rw [List.mem_map] at hc
     rcases hc with ⟨k, hkR, rfl⟩; rw [List.mem_range] at hkR
     rcases harShape with ⟨h0, _, _⟩ | ⟨h1, ha0, _⟩ | ⟨h2, ha0, ha1⟩ | ⟨h3, _, _, hplt⟩
-    · simp [h0] at hkR
+    · simp only [h0] at hkR
+      cases hkR
     · simp only [h1, show (1#32 : BitVec 32) ≠ 3#32 by decide, ↓reduceIte] at hkR
       have hk0 : k = 0 := by change k < 1 at hkR; omega
-      subst hk0; simp [rawOpChildAt, h1, ha0]
+      subst hk0
+      simp only [rawOpChildAt, h1, ↓reduceIte]; exact ha0
     · simp only [h2, show (2#32 : BitVec 32) ≠ 3#32 by decide, ↓reduceIte] at hkR
       have hk01 : k = 0 ∨ k = 1 := by change k < 2 at hkR; omega
-      rcases hk01 with rfl | rfl <;> simp [rawOpChildAt, h2, ha0, ha1]
+      rcases hk01 with rfl | rfl <;>
+        simp only [rawOpChildAt, h2, ↓reduceIte]
+      · exact ha0
+      · exact ha1
     · simp only [h3, ↓reduceIte] at hkR
       have h1 := hplt k hkR
-      simpa [rawOpChildAt, h3, Nat.add_assoc, BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt (u32AtBytes_lt _ _)] using h1
+      unfold rawOpChildAt
+      simp only [h3, show (3#32 : BitVec 32) ≠ 1#32 by decide,
+        show (3#32 : BitVec 32) ≠ 2#32 by decide, ↓reduceIte, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt (u32AtBytes_lt _ _)]
+      exact h1
   have hOpRes : ∃ op : NodeOp,
       NodeOp.ofUInt16? (UInt16.ofNat (nr.op_ar &&& 0xFFFF#32).toNat) = some op ∧
       isNonOpNodeTag op = false ∧ isBinderNodeOp op = false ∧
@@ -1184,34 +1235,48 @@ private theorem validateNodeRecMode?_op_of_raw {mode : BitVec 64} {in0 : List UI
     · exact checkOpTypingB_of_rawOpBvSimpleOk hdPack hchLt (fun c hc => (hnodes c hc).1) hbs
   rcases hOpRes with ⟨op, hopSome, hno, hnb, hchk⟩
   have hopSomeR : NodeOp.ofUInt16? r.op = some op := by rw [hopEq]; exact hopSome
-  have hneT : op ≠ .dtTester := by intro h; subst h; simp [checkOpTypingB] at hchk
-  have hneU : op ≠ .dtUpdater := by intro h; subst h; simp [checkOpTypingB] at hchk
+  have hneT : op ≠ .dtTester := by
+    intro h; subst h; dsimp only [checkOpTypingB] at hchk; exact absurd hchk Bool.false_ne_true
+  have hneU : op ≠ .dtUpdater := by
+    intro h; subst h; dsimp only [checkOpTypingB] at hchk; exact absurd hchk Bool.false_ne_true
   have hvalQ : validateNodeRec? localPool localLits sorts syms acc r =
       some { sort := sorts[r.sortId.toNat]'hsortLt } := by
     rcases harShape with ⟨h0, ha0z, ha1z⟩ | ⟨h1, ha0Lt, ha1z⟩ | ⟨h2, ha0Lt, ha1Lt⟩ |
       ⟨h3, ha1Ge3, ha01Le, hplt⟩
     · have harEq : r.ar = .inline0 := har0Eq h0
-      have hchE : children = [] := by unfold children rawOpChildren; simp [h0]
+      have hchE : children = [] := by
+        unfold children rawOpChildren
+        simp only [h0, show (0#32 : BitVec 32) ≠ 3#32 by decide, ↓reduceIte,
+          show (0#32 : BitVec 32).toNat = 0 from rfl, List.range_zero, List.map_nil]
       rw [hchE] at hchk
       have ha0U : r.a0 = 0 := by rw [ha0Eq, ha0z]; rfl
       have ha1U : r.a1 = 0 := by rw [ha1Eq, ha1z]; rfl
       unfold validateNodeRec?
-      simp [hsortLt, hopSomeR, harEq, hno, hnb, ha0U, ha1U, hchk]
+      simp only [Bind.bind, Option.bind, hsortLt, ↓reduceDIte, hopSomeR, harEq, hno,
+        Bool.false_eq_true, ↓reduceIte, hnb, ha0U, ha1U, bne_self_eq_false, Bool.or_self, hchk]
     · have harEq : r.ar = .inline1 := har1Eq h1
       have hchE : children = [nr.a0.toNat] := by
-        unfold children rawOpChildren; simp [h1, rawOpChildAt]
+        unfold children rawOpChildren
+        simp only [h1, show (1#32 : BitVec 32) ≠ 3#32 by decide, ↓reduceIte,
+          show (1#32 : BitVec 32).toNat = 1 from rfl, List.range_one, List.map_cons, List.map_nil,
+          rawOpChildAt]
       rw [hchE] at hchk
       have ha1U : r.a1 = 0 := by rw [ha1Eq, ha1z]; rfl
       unfold validateNodeRec?
-      simp [hsortLt, hopSomeR, harEq, hno, hnb, ha0N, ha1U,
-        show ¬ (acc.size ≤ nr.a0.toNat) by omega, hchk]
+      simp only [Bind.bind, Option.bind, hsortLt, ↓reduceDIte, hopSomeR, harEq, hno,
+        Bool.false_eq_true, ↓reduceIte, hnb, ha0N, ha1U, bne_self_eq_false,
+        Nat.not_le_of_gt ha0Lt, decide_false, Bool.or_self, hchk]
     · have harEq : r.ar = .inline2 := har2Eq h2
       have hchE : children = [nr.a0.toNat, nr.a1.toNat] := by
-        unfold children rawOpChildren; simp [h2, rawOpChildAt, List.range_succ]
+        unfold children rawOpChildren
+        simp only [h2, show (2#32 : BitVec 32) ≠ 3#32 by decide, ↓reduceIte,
+          show (2#32 : BitVec 32).toNat = 2 from rfl, List.range_succ, List.range_zero,
+          List.map_append, List.map_cons, List.map_nil, List.nil_append, rawOpChildAt]; rfl
       rw [hchE] at hchk
       unfold validateNodeRec?
-      simp [hsortLt, hopSomeR, harEq, hno, hnb, ha0N, ha1N,
-        show ¬ (acc.size ≤ nr.a0.toNat) by omega, show ¬ (acc.size ≤ nr.a1.toNat) by omega, hchk]
+      simp only [Bind.bind, Option.bind, hsortLt, ↓reduceDIte, hopSomeR, harEq, hno,
+        Bool.false_eq_true, ↓reduceIte, hnb, ha0N, ha1N,
+        Nat.not_le_of_gt ha0Lt, Nat.not_le_of_gt ha1Lt, decide_false, Bool.or_self, hchk]
     · have harEq : r.ar = .pooled := har3Eq h3
       have hext := extractPoolChildren?_of_rawPoolLt ((probHdrAt in0).toWire.layout.poolOff / 4)
         hpool nr.a1.toNat nr.a0.toNat acc.size (by omega) hplt
@@ -1219,21 +1284,20 @@ private theorem validateNodeRecMode?_op_of_raw {mode : BitVec 64} {in0 : List UI
           u32AtBytes in0 ((probHdrAt in0).toWire.layout.poolOff / 4 + nr.a0.toNat + j) := by
         unfold children rawOpChildren; simp only [h3, ↓reduceIte]
         apply List.map_congr_left; intro k _
-        simp [rawOpChildAt, Nat.add_assoc, BitVec.toNat_ofNat,
+        simp only [rawOpChildAt, show (3#32 : BitVec 32) ≠ 1#32 by decide,
+          show (3#32 : BitVec 32) ≠ 2#32 by decide, ↓reduceIte, BitVec.toNat_ofNat,
           Nat.mod_eq_of_lt (u32AtBytes_lt _ _)]
       rw [hchE] at hchk
       unfold validateNodeRec?
-      simp [hsortLt, hopSomeR, harEq, hno, hnb, ha0N, ha1N,
-        show 3 ≤ nr.a1.toNat from ha1Ge3,
-          show ¬ (localPool.size < nr.a0.toNat + nr.a1.toNat) by omega,
-        hext, hchk]
+      simp only [Bind.bind, Option.bind, hsortLt, ↓reduceDIte, hopSomeR, harEq, hno,
+        Bool.false_eq_true, ↓reduceIte, hnb, ha0N, ha1N, decide_eq_true ha1Ge3, Bool.not_true,
+        decide_eq_false (show ¬ (localPool.size < nr.a0.toNat + nr.a1.toNat) by omega),
+        Bool.false_or, hext, hchk]
   refine ⟨{ sort := sorts[r.sortId.toNat]'hsortLt }, ?_,
-    extNodesMatch_push hnodes (by rw [hspSelf]; exact hdPack)
-      (fun hne => absurd hnotLitNat hne)
-      (fun hlt => by
-        rw [hnotLitNat] at hlt; exact absurd hlt (by decide)) (fun h => absurd h hnotVar)⟩
+    extNodesMatch_push_nonLitVar hnodes (by rw [hspSelf]; exact hdPack)
+      hnotLitNat hnotVar⟩
   cases hwf : ModeWf mode
-  · simpa [validateNodeRecMode?] using hvalQ
+  · unfold validateNodeRecMode?; exact hvalQ
   · rcases harShape with ⟨h0, _, _⟩ | ⟨h1, _, _⟩ | ⟨h2, _, _⟩ | ⟨h3, _, _, _⟩
     · unfold validateNodeRecMode?
       simp only [Bind.bind, Option.bind, hsortLt, ↓reduceDIte, hopSomeR, har0Eq h0]; exact hvalQ
@@ -1297,7 +1361,9 @@ private theorem validateNodeRecMode?_of_raw {mode : BitVec 64} {in0 : List UInt8
   have hsortLt : r.sortId.toNat < sorts.size := by omega
   have hdPack : phase1SortPack (sorts[r.sortId.toNat]'hsortLt) =
       some (rawSortPack in0 [] (probHdrAt in0).toWire.nSorts.toNat nr.sort_id.toNat) := by
-    simpa [hsidN] using hsorts r.sortId.toNat hsortLt
+    have h1 := hsorts r.sortId.toNat hsortLt
+    exact h1.trans (congrArg
+      (fun id => some (rawSortPack in0 [] (probHdrAt in0).toWire.nSorts.toNat id)) hsidN)
   have harCases := arityCode_of_toUInt16_toNat harCodeN
   rcases hbody with ⟨har56, hsymOk⟩ | ⟨har4, hlitOk⟩ | ⟨harLe3, hdtOrOp⟩
   · exact validateNodeRecMode?_sym_of_raw hsymOffEq hsortsSz hsymsSz hsymRecsSz hsymRecs hsorts
@@ -1324,28 +1390,29 @@ private theorem validateNodeRecMode?_of_raw {mode : BitVec 64} {in0 : List UInt8
         hlits r.a0.toNat r.a1.toNat hbnd
       have hrat := limbsToRat?_isSome_of_rawRealLitOk hrlOk
       rw [← ha0N, ← ha1N] at hrat
-      have hbadNat : rawNodeNatLitCode in0 [] acc.size = 0xFFFFFFFFFFFFFFFF#64 := by
-        unfold rawNodeNatLitCode; dsimp only; simp [hnr, har4, hopRl]
+      have hbadNat : rawNodeNatLitCode in0 [] acc.size = 0xFFFFFFFFFFFFFFFF#64 :=
+        rawNodeNatLitCode_none hnr (Or.inr hopRl)
       refine ⟨{ sort := .real }, ?_,
-        extNodesMatch_push hnodes (by rw [← hdEq, hspSelf]; exact hdPack)
-          (fun hne => absurd hbadNat hne)
-          (fun hlt => by
-            rw [hbadNat] at hlt; exact absurd hlt (by decide)) (fun h => absurd h hnotVar)⟩
+        extNodesMatch_push_nonLitVar hnodes (by rw [← hdEq, hspSelf]; exact hdPack)
+          hbadNat hnotVar⟩
       have hvalQ : validateNodeRec? localPool localLits sorts syms acc r = some { sort :=
         .real } := by
         unfold validateNodeRec?
-        simp [hsortLt, hopSome, harEq4, show ¬ (localLits.size < r.a0.toNat + r.a1.toNat) by omega,
-          hext, hdEq, hrat]
+        simp only [Bind.bind, Option.bind, hsortLt, ↓reduceDIte, hopSome, harEq4,
+          show ¬ (localLits.size < r.a0.toNat + r.a1.toNat) by omega, ↓reduceIte, hext, hdEq,
+          beq_self_eq_true, hrat, Bool.and_self]
       cases (ModeWf mode) <;>
         (unfold validateNodeRecMode?;
          try simp only [Bind.bind, Option.bind, hsortLt, ↓reduceDIte, hopSome, harEq4]; exact hvalQ)
     · rcases validateNodeRec?_lit_of_raw (in0 := in0) (cert := []) (localPool := localPool)
-        (syms := syms) (acc :=
-          acc) hlits hsortLt rfl hdPack harEq4 ha0Eq ha1Eq hopEq hspSelf hnr har4
-        (by simp [hselfLt]) (by rwa [hlitsSz]) with ⟨info, hvalQ, _, hspI, _, hnsI, hnvI⟩
+        (syms := syms) (acc := acc) hlits hsortLt rfl hdPack harEq4 ha0Eq ha1Eq hopEq hspSelf
+        hnr har4 (by simp only [↓reduceIte, hselfLt])
+        (by rwa [hlitsSz]) with ⟨info, hvalQ, _, hspI, _, hnsI, hnvI⟩
       have hopS : (NodeOp.ofUInt16? r.op).isSome = true := by
         cases hopt : NodeOp.ofUInt16? r.op with
-        | none => unfold validateNodeRec? at hvalQ; simp [hsortLt, hopt] at hvalQ
+        | none =>
+          unfold validateNodeRec? at hvalQ
+          simp only [Bind.bind, Option.bind, hsortLt, ↓reduceDIte, hopt] at hvalQ; cases hvalQ
         | some _ => rfl
       rcases Option.isSome_iff_exists.mp hopS with ⟨opL, hopL⟩
       refine ⟨info, ?_, extNodesMatch_push hnodes hspI hnsI hnvI (fun h => absurd h hnotVar)⟩
@@ -1398,13 +1465,15 @@ private theorem validateNodeTableMode?_of_raw {mode : BitVec 64} {in0 : List UIn
       out.size = acc.size + rs.length ∧
       ExtNodesMatch in0 out := by
   induction rs generalizing acc with
-  | nil => exact ⟨acc, by cases (ModeWf mode) <;> rfl, by simp, hacc⟩
+  | nil => exact ⟨acc, by cases (ModeWf mode) <;> rfl,
+      by simp only [List.length_nil, Nat.add_zero], hacc⟩
   | cons r rest ih =>
     have h0 := hrec 0 (Nat.zero_lt_succ _)
     simp only [Nat.add_zero, List.getElem_cons_zero] at h0
     rcases validateNodeRecMode?_of_raw hmodeNe0 hsymOffEq hsortsSz hsymsSz hsymRecsSz hsymRecs
       hsorts
-        hsyms hacc hpoolSz hlitsSz hpool hlits (by simp at hlenBnd; omega) h0.1 h0.2 with
+        hsyms hacc hpoolSz hlitsSz hpool hlits
+        (by simp only [List.length_cons] at hlenBnd; omega) h0.1 h0.2 with
       ⟨info, hres, hacc'⟩
     have hstep : ∀ wf : WfMode,
         validateNodeRecMode? wf localPool localLits sorts syms symRecs acc r = some info →
@@ -1447,8 +1516,9 @@ public theorem probValidMode_bridge {mode : BitVec 64} {in0 : List UInt8}
   by_cases hm0 : mode = 0#64
   · subst hm0; unfold RawProbValidMode at hv; simp only [↓reduceIte] at hv
     rcases probValid_bridge hv with ⟨p, rom, hsp, hpwf, _, _, _⟩
-    exact ⟨p, rom, hsp, fun h => absurd h (by decide), fun h => absurd h (by decide),
-      by simpa [ModeWf, validateProbTablesMode?, Prob.Wf, Prob.checkWf] using hpwf⟩
+    exact ⟨p, rom, hsp, fun h => absurd h (by decide), fun h => absurd h (by decide), by
+      rw [show ModeWf 0#64 = .qfBasic from rfl]
+      dsimp only [Prob.checkWfMode, validateProbTablesMode?]; exact hpwf⟩
   · unfold RawProbValidMode at hv; simp only [hm0, ↓reduceIte] at hv
     rcases hv with ⟨hpfm, hSorts, hSyms, hDt, hNodes, hAss, hLem⟩
     rcases hpfm with ⟨hpf, hrom0OfReq, hdt0OfNoDt⟩
@@ -1460,7 +1530,8 @@ public theorem probValidMode_bridge {mode : BitVec 64} {in0 : List UInt8}
       (fun i hi => by
         rcases CpcSymRec.toWire?_of_rawOneSymOkMode (hSyms i hi) with ⟨_, hr, _⟩; exact ⟨_, hr⟩)
       (fun i hi => by
-        have h1 : RawOneNodeOkMode mode false in0 [] i := by simpa using hNodes i hi
+        have h1 := hNodes i hi
+        simp only [Bool.false_eq_true, ↓reduceIte, Nat.zero_add] at h1
         unfold RawOneNodeOkMode at h1; simp only [hm0, ↓reduceIte] at h1
         have hnr : rawNodeRec in0 [] i =
             nodeRecAt in0 ((probHdrAt in0).toWire.layout.nodeOff + 16 * i) := by
@@ -1503,7 +1574,7 @@ public theorem probValidMode_bridge {mode : BitVec 64} {in0 : List UInt8}
     -- 1. Sorts
     rcases resolveSortTableMode?_of_raw (mode := mode) (in0 := in0) (sortOff := 64)
         p.sorts.toList #[] (fun k hk => by
-          have hk' : k < p.sorts.size := by simpa using hk
+          have hk' : k < p.sorts.size := by rwa [Array.length_toList] at hk
           simp only [Array.size_empty, Nat.zero_add, Array.getElem_toList hk']
           have hok := hSorts k (by omega); rw [hpb.1, Nat.zero_add] at hok
           exact ⟨hwSort k hk', hok⟩) with ⟨sorts, hSortsRes, hSortsSz, _, hSortsPack⟩
@@ -1516,30 +1587,37 @@ public theorem probValidMode_bridge {mode : BitVec 64} {in0 : List UInt8}
       simp only [Array.size_empty, Nat.zero_add] at hget hpk
       rw [Array.getElem?_eq_getElem hs] at hget
       rw [Option.some.inj hget, hpk]
-      unfold rawSortPack rawSortRec; simp [show s < (probHdrAt in0).toWire.nSorts.toNat by omega]
+      unfold rawSortPack rawSortRec
+      simp only [show s < (probHdrAt in0).toWire.nSorts.toNat by omega, ↓reduceIte]
     -- 2. Syms
     rcases resolveSymTableMode?_of_raw (mode := mode) (in0 := in0) hszP
         (fun i hi => by rw [hwPool i hi, hhdr]) hSortsSz p.syms.toList #[]
         (fun _ hy => absurd hy (Nat.not_lt_zero _)) (fun k hk => by
-          have hk' : k < p.syms.size := by simpa using hk
+          have hk' : k < p.syms.size := by rwa [Array.length_toList] at hk
           simp only [Array.size_empty, Nat.zero_add, Array.getElem_toList hk']
           have hok := hSyms k (by omega); rw [Nat.zero_add] at hok
-          exact ⟨by simpa [hhdr] using hwSym k hk', hok⟩) with ⟨syms, hSymsRes, hSymsSz, hSymsMatch⟩
+          exact ⟨by rw [← hhdr]; exact hwSym k hk', hok⟩) with
+      ⟨syms, hSymsRes, hSymsSz, hSymsMatch⟩
     simp only [Array.size_empty, Nat.zero_add, Array.length_toList, hszSy] at hSymsSz
     -- 3. Nodes
     rcases validateNodeTableMode?_of_raw (mode := mode) (in0 := in0) hm0 hpb.2.1 hSortsSz hSymsSz
-        hszSy (fun y hy => by simpa [hhdr] using hwSym y hy) hSortsMatch hSymsMatch hszP hszL
+        hszSy (fun y hy => by rw [← hhdr]; exact hwSym y hy) hSortsMatch hSymsMatch hszP hszL
         (fun i hi => by rw [hwPool i hi, hhdr]) (fun i hi => by rw [hwLit i hi, hhdr])
-        p.nodes.toList #[] (by simp [hszN]) (fun _ hc => absurd hc (Nat.not_lt_zero _))
+        p.nodes.toList #[]
+        (by simp only [Array.size_empty, Nat.zero_add, Array.length_toList, hszN]
+            exact Nat.le_refl _)
+        (fun _ hc => absurd hc (Nat.not_lt_zero _))
         (fun k hk => by
-          have hk' : k < p.nodes.size := by simpa using hk
+          have hk' : k < p.nodes.size := by rwa [Array.length_toList] at hk
           simp only [Array.size_empty, Nat.zero_add, Array.getElem_toList hk']
           have hnr : rawNodeRec in0 [] k =
               nodeRecAt in0 ((probHdrAt in0).toWire.layout.nodeOff + 16 * k) := by
             unfold rawNodeRec; dsimp only
             simp only [show k < (probHdrAt in0).toWire.nNodes.toNat by omega, ↓reduceIte]
             congr 1; omega
-          exact ⟨by rw [hnr, ← hhdr]; exact hwNode k hk', by simpa using hNodes k (by omega)⟩) with
+          exact ⟨by rw [hnr, ← hhdr]; exact hwNode k hk', by
+            have h1 := hNodes k (by omega)
+            simp only [Bool.false_eq_true, ↓reduceIte, Nat.zero_add] at h1; exact h1⟩) with
       ⟨nodes, hNodesRes, hNodesSz, hNodesMatch⟩
     simp only [Array.size_empty, Nat.zero_add, Array.length_toList, hszN] at hNodesSz
     -- 4. Bool asserts & lemmas
@@ -1556,7 +1634,7 @@ public theorem probValidMode_bridge {mode : BitVec 64} {in0 : List UInt8}
       rcases hok k hk with ⟨hltN, hsp0⟩; rw [← htidN] at hltN hsp0
       have hltP : ids[k].toNat < nodes.size := by omega
       have hsBool := (phase1SortPack_eq_bool_iff (hNodesMatch _ hltP).1).mp hsp0
-      simp [hltP, hsBool]
+      simp only [hltP, ↓reduceDIte, hsBool, beq_self_eq_true]
     have hassOk := mkBoolIds p.asserts ((probHdrAt in0).toWire.layout.assertOff / 4)
       (fun i hi => by rw [hwAss i hi, hhdr]) (by rwa [hszA])
     have hlemOk := mkBoolIds p.lemmas ((probHdrAt in0).toWire.layout.lemmaOff / 4)
@@ -1574,15 +1652,14 @@ public theorem probValidMode_bridge {mode : BitVec 64} {in0 : List UInt8}
     have hdtBridge : modeAllowDtQuant mode = true →
         dtDeclsWfWithTablesB sorts syms p.dt = true ∧ Wire.DtDeclsWf p := by
       intro hdtEn
-      have hwfF : ModeWf mode = .fullDtQuant := by
-        unfold ModeWf; unfold modeAllowDtQuant at hdtEn; simp [hdtEn]
+      have hwfF : ModeWf mode = .fullDtQuant := modeWf_eq_full_of_allowDt hdtEn
       have hmatch : DtTablesMatch in0 sorts syms := by
         refine ⟨hSortsSz, hSymsSz, fun s hs => ?_, fun y hy => ?_⟩
         · have hp1 := hSortsMatch s hs
           have hspEq : rawSortPack in0 in0 (probHdrAt in0).toWire.nSorts.toNat s =
               rawSortPack in0 [] (probHdrAt in0).toWire.nSorts.toNat s := by
-            unfold rawSortPack rawSortRec;
-            simp [show s < (probHdrAt in0).toWire.nSorts.toNat by omega]
+            unfold rawSortPack rawSortRec
+            simp only [show s < (probHdrAt in0).toWire.nSorts.toNat by omega, ↓reduceIte]
           rw [hspEq]; exact phase1SortPack_to_ext hp1
         · have hsm := hSymsMatch y hy
           have hsymOffEq : (probHdrAt in0).toWire.layout.symOff =
@@ -1604,20 +1681,21 @@ public theorem probValidMode_bridge {mode : BitVec 64} {in0 : List UInt8}
       exact ⟨hdtB, ⟨sorts, syms, hwfF ▸ hSortsRes, hwfF ▸ hSymsRes, hdtB⟩⟩
     refine ⟨p, rom, hsp, hromReq, fun hdtEn => (hdtBridge hdtEn).2, ?_⟩
     by_cases hdtEn : modeAllowDtQuant mode = true
-    · have hwfF : ModeWf mode = .fullDtQuant := by
-        unfold ModeWf; unfold modeAllowDtQuant at hdtEn; simp [hdtEn]
+    · have hwfF : ModeWf mode = .fullDtQuant := modeWf_eq_full_of_allowDt hdtEn
       rw [hwfF] at hSortsRes hSymsRes hNodesRes ⊢
       have hdtB := (hdtBridge hdtEn).1
       unfold validateProbTablesMode?
-      simp [hwfB, hSortsRes, hSymsRes, hdtB, hNodesRes, hassOk, hlemOk]
+      simp only [hwfB, Bool.not_true, hSortsRes, hSymsRes, hdtB, hNodesRes, hassOk, hlemOk,
+        Bool.false_eq_true, ↓reduceIte, Bool.and_self, Bind.bind, Option.bind, Option.isSome_some]
     · have hdtF : modeAllowDtQuant mode = false := Bool.eq_false_iff.mpr hdtEn
-      have hwfQ : ModeWf mode = .qfBasic := by
-        unfold ModeWf; unfold modeAllowDtQuant at hdtF; simp [hdtF]
+      have hwfQ : ModeWf mode = .qfBasic := modeWf_eq_qf_of_not_allowDt hdtF
       have hndt0 : p.header.nDt = 0 := by rw [hhdr]; exact hdt0OfNoDt hdtF
       rw [hwfQ] at hSortsRes hSymsRes hNodesRes ⊢
       unfold validateProbTablesMode? validateProbTables?
       simp only [resolveSortTableMode?, resolveSymTableMode?,
         validateNodeTableMode?] at hSortsRes hSymsRes hNodesRes
-      simp [hwfB, hndt0, hSortsRes, hSymsRes, hNodesRes, hassOk, hlemOk]
+      simp only [hwfB, hndt0, Bool.not_true, bne_self_eq_false, Bool.or_self,
+        Bool.false_eq_true, ↓reduceIte, hSortsRes, hSymsRes, hNodesRes, hassOk, hlemOk,
+        Bool.and_self, Bind.bind, Option.bind, Option.isSome_some]
 
 end LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
