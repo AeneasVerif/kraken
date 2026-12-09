@@ -1125,6 +1125,73 @@ info: ⸨prog|
 #guard_msgs in
 #check (⸨dir| addq $1, %rax ⸩ :: rest)
 
+/--
+info: ⸨prog|
+  prefetcht0 64(%rdi)
+  movd %eax, %xmm0
+  movq %xmm0, 8+16(%rsp)
+  pxor %xmm1, %xmm0
+  pand (%rsp), %xmm2
+  pandn %xmm3, %xmm4
+  por %xmm5, %xmm6
+  pcmpeqd %xmm7, %xmm8
+  vpxor %ymm1, %ymm2, %ymm3
+  vpand %ymm4, %ymm5, %ymm6
+  vpcmpeqd %ymm7, %ymm8, %ymm9
+  vpermd %ymm10, %ymm11, %ymm12
+  .byte 62
+  .quad 1
+  .quad 2⸩ : List _root_.Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  prefetcht0 64(%rdi)
+  movd %eax, %xmm0
+  movq %xmm0, 8+16(%rsp)
+  pxor %xmm1, %xmm0
+  pand (%rsp), %xmm2
+  pandn %xmm3, %xmm4
+  por %xmm5, %xmm6
+  pcmpeqd %xmm7, %xmm8
+  vpxor %ymm1, %ymm2, %ymm3
+  vpand %ymm4, %ymm5, %ymm6
+  vpcmpeqd %ymm7, %ymm8, %ymm9
+  vpermd %ymm10, %ymm11, %ymm12
+  .byte 0x3e
+  .quad 1, 2
+⸩
+
+/-- error: multi-value data directive expands to multiple directives; use ⸨prog| ... ⸩ -/
+#guard_msgs in
+#check ⸨dir| .quad 1, 2 ⸩
+
+#guard ⸨prog|
+  .byte 1, 2
+  .short 3, 4
+  .long 5, 6
+  .quad 7, 8
+⸩ == [
+  .word 1 (.int64 1), .word 1 (.int64 2),
+  .word 2 (.int64 3), .word 2 (.int64 4),
+  .word 4 (.int64 5), .word 4 (.int64 6),
+  .word 8 (.int64 7), .word 8 (.int64 8)
+]
+
+#guard ⸨const| a + 8 - 4 ⸩ == .sub (.add (.label "a") (.int64 8)) (.int64 4)
+#guard ⸨const| 8 - -1 ⸩ == .sub (.int64 8) (.int64 (-1))
+#guard ⸨mem| 8+16(%rip) ⸩ == ⟨some .rip, none, .add (.int64 8) (.int64 16)⟩
+#guard ⸨mem| sym+8(%rip) ⸩ ==
+  ⟨some .rip, none, .sub (.add (.label "sym") (.int64 8)) .after_current_instruction⟩
+
+run_meta do
+  let p ← Meta.parse "movq $1, %rax // line comment\n// full line\n\tret\t# hash comment"
+  assert! p == ⸨prog| movq $1, %rax; ret ⸩
+
+#guard Kraken.Parser.stripDirectives
+    ".text\n.globl foo\nfoo:\n  .align 16\n  .byte 0x3e\n  .short 1\n  .long 2\n  .quad 3\n.Lend:\n  .size foo, .-foo"
+    x64Directives ==
+  "foo:\n  .align 16\n  .byte 0x3e\n  .short 1\n  .long 2\n  .quad 3\n.Lend:"
+
 end sse_and_vex
 
 section prefetch_instructions

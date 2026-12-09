@@ -174,3 +174,73 @@ theorem FragmentSpec.append {p₁ p₂ : Program} [layout : WellFormedLayout (p�
   exact ⟨hpc₂.trans ((Kraken.Program.addrOf_drop p₁ p₂ p₂.length (l := layout.toLayout)).trans
       (by rw [List.length_append])),
     hpost s₀ s₁ s₂ hp hp₁ hp₂⟩
+
+theorem step_label_infix {prog : Program} [WellFormedLayout prog]
+    {k : Nat} {l : Label} {rest : Program}
+    (hk : (.label l :: rest).IsInfixAt prog k)
+    {s : MachineData} {post : @Post MachineState}
+    (h : rest.IsInfixAt prog (k + 1) →
+      Eventually (step1 prog.toExecutable) post ⟨s, prog.toExecutable.addrOf (k + 1)⟩) :
+    Eventually (step1 prog.toExecutable) post ⟨s, prog.toExecutable.addrOf k⟩ := by
+  have ⟨hd, hrest⟩ := hk.cons
+  exact step_at hd (h hrest)
+
+@[simp] theorem bv64_drop0_take64 (x : BitVec 64) :
+    (x.drop 0).take 64 = x := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp [BitVec.take, BitVec.drop, hi]
+
+@[simp] theorem bv64_toAddressSize64 (x : BitVec 64) :
+    letI : AddressSize := ⟨.W64⟩
+    x.toAddressSize = x := by
+  dsimp [BitVec.toAddressSize]
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp [BitVec.take, hi]
+
+theorem get_low64 (regs : Reg64s) (r : Reg64) :
+    regs.get (.low r .W64) = regs.get64 r := by
+  simp only [Reg64s.get, Reg.base, Reg.offset, Width.bits, bv64_drop0_take64]
+
+theorem set_low64 (regs : Reg64s) (r : Reg64) (v : BitVec 64) :
+    regs.set (.low r .W64) v = regs.set64 r v := rfl
+
+theorem bv64_ofInt_add_disp (base : BitVec 64) (d : Int64) :
+    BitVec.ofInt 64 (base.toInt + 0 + d.toInt) = base + d.toBitVec := by
+  rw [Int.add_zero]
+  apply BitVec.eq_of_toInt_eq
+  change (BitVec.ofInt 64 (base.toInt + d.toBitVec.toInt)).toInt = (base + d.toBitVec).toInt
+  simp [BitVec.toInt_ofInt, BitVec.toInt_add]
+
+theorem bv64_ofInt_add_zero (base : BitVec 64) :
+    BitVec.ofInt 64 (base.toInt + 0 + (0 : Int64).toInt) = base := by
+  rw [bv64_ofInt_add_disp]; simp
+
+theorem bv64_ofInt_rip_rel (upper lbl off : Int64) :
+    BitVec.ofInt 64 (upper.toInt + 0 + (lbl + off - upper).toInt) = lbl.toBitVec + off.toBitVec := by
+  change BitVec.ofInt 64 (upper.toBitVec.toInt + 0 + (lbl + off - upper).toInt) = _
+  rw [bv64_ofInt_add_disp]
+  simp only [Int64.toBitVec_sub, Int64.toBitVec_add]
+  bv_omega
+
+theorem bv64_ofInt_rip_rel0 (upper lbl : Int64) :
+    BitVec.ofInt 64 (upper.toInt + 0 + (lbl + 0 - upper).toInt) = lbl.toBitVec := by
+  rw [bv64_ofInt_rip_rel]; simp
+
+theorem rip_addr_interp {_ : Kraken.Labels} {lbl : Label} {laddr off : Int64}
+    (hlbl : Kraken.label? lbl = some laddr)
+    (regs : Reg64s) (p : Std.Rco Int64) :
+    @AddrExpr.interp _ ⟨.W64⟩
+      ⟨some .rip, none, .sub (.add (.label lbl) (.int64 off)) .after_current_instruction⟩
+      regs p = laddr.toBitVec + off.toBitVec := by
+  simp only [AddrExpr.interp, ConstExpr.interp!, Kraken.Labels.label!_of_label? hlbl]
+  exact bv64_ofInt_rip_rel p.upper laddr off
+
+theorem reg_addr_interp {_ : Kraken.Labels} (base : Reg64) (off : Int64)
+    (regs : Reg64s) (p : Std.Rco Int64) :
+    @AddrExpr.interp _ ⟨.W64⟩
+      { base := some (.reg base), idx := none, disp := .int64 off }
+      regs p = regs.get64 base + off.toBitVec := by
+  simp only [AddrExpr.interp, ConstExpr.interp!, bv64_toAddressSize64, BitVec.signed]
+  exact bv64_ofInt_add_disp (regs.get64 base) off

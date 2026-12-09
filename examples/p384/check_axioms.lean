@@ -1,0 +1,176 @@
+import P384.FieldSpec
+import P384.CurveSpec
+import P384.FieldAddSub
+import P384.MontSpec
+import P384.FieldMulMontADX
+import P384.FieldMulMontNohw
+import P384.FieldSqrMontADX
+import P384.FieldSqrMontNohw
+import P384.OrdMulMontADX
+import P384.OrdMulMontNohw
+import P384.OrdSqrMontADX
+import P384.OrdSqrMontNohw
+import P384.SelectW5
+import P384.SelectW6
+import P384.EccAlgebra
+import P384.PointDouble
+import P384.PointAddAffine
+import P384.PointAdd
+import P384.Linked
+
+#print axioms P384.p_formula
+#print axioms P384.R_mul_R_inv_p
+#print axioms P384.R_mul_R_inv_n
+#print axioms P384.isUnit_curve_Δ
+#print axioms P384.zero_zero_not_on_curve
+
+#print axioms P384.FieldAddSub.ecp_nistz384_neg_spec
+#print axioms P384.FieldAddSub.ecp_nistz384_neg_inplace_spec
+#print axioms P384.FieldAddSub.mul_by_2q_spec
+#print axioms P384.FieldAddSub.mul_by_2x_spec
+#print axioms P384.FieldAddSub.add_toq_spec
+#print axioms P384.FieldAddSub.add_toq_inplace_spec
+#print axioms P384.FieldAddSub.add_tox_spec
+#print axioms P384.FieldAddSub.add_tox_inplace_spec
+#print axioms P384.FieldAddSub.sub_fromq_spec
+#print axioms P384.FieldAddSub.sub_fromq_inplace_spec
+#print axioms P384.FieldAddSub.sub_fromx_spec
+#print axioms P384.FieldAddSub.sub_fromx_inplace_spec
+#print axioms P384.FieldAddSub.subq_spec
+#print axioms P384.FieldAddSub.subq_inplace_spec
+#print axioms P384.FieldAddSub.subx_spec
+#print axioms P384.FieldAddSub.subx_inplace_spec
+
+#print axioms P384.FieldMulMontADX.mul_montx_body_core
+#print axioms P384.FieldMulMontADX.mul_montx_spec
+#print axioms P384.FieldMulMontADX.ecp_nistz384_mul_mont_adx_spec
+#print axioms P384.FieldMulMontADX.ecp_nistz384_mul_mont_adx_inplace_a_spec
+#print axioms P384.FieldMulMontADX.ecp_nistz384_mul_mont_adx_inplace_b_spec
+#print axioms P384.FieldMulMontADX.ecp_nistz384_mul_mont_adx_inplace_ab_spec
+
+#print axioms P384.FieldMulMontNohw.mul_montq_body_core
+#print axioms P384.FieldMulMontNohw.mul_montq_spec
+#print axioms P384.FieldMulMontNohw.ecp_nistz384_mul_mont_nohw_spec
+#print axioms P384.FieldMulMontNohw.ecp_nistz384_mul_mont_nohw_inplace_a_spec
+#print axioms P384.FieldMulMontNohw.ecp_nistz384_mul_mont_nohw_inplace_b_spec
+#print axioms P384.FieldMulMontNohw.ecp_nistz384_mul_mont_nohw_inplace_ab_spec
+
+#print axioms P384.FieldSqrMontADX.sqr_montx_body_core
+#print axioms P384.FieldSqrMontADX.sqr_montx_spec
+#print axioms P384.FieldSqrMontADX.ecp_nistz384_sqr_mont_adx_spec
+#print axioms P384.FieldSqrMontADX.ecp_nistz384_sqr_mont_adx_inplace_spec
+
+#print axioms P384.FieldSqrMontNohw.sqr_montq_body_core
+#print axioms P384.FieldSqrMontNohw.sqr_montq_spec
+#print axioms P384.FieldSqrMontNohw.ecp_nistz384_sqr_mont_nohw_spec
+#print axioms P384.FieldSqrMontNohw.ecp_nistz384_sqr_mont_nohw_inplace_spec
+
+#print axioms P384.OrdMulMontADX.ord_mul_mont_adx_core
+#print axioms P384.OrdMulMontADX.ecp_nistz384_ord_mul_mont_adx_spec
+#print axioms P384.OrdMulMontADX.ecp_nistz384_ord_mul_mont_adx_inplace_a_spec
+#print axioms P384.OrdMulMontADX.ecp_nistz384_ord_mul_mont_adx_inplace_b_spec
+#print axioms P384.OrdMulMontADX.ecp_nistz384_ord_mul_mont_adx_alias_ab_spec
+#print axioms P384.OrdMulMontADX.ecp_nistz384_ord_mul_mont_adx_inplace_ab_spec
+
+#print axioms P384.OrdMulMontNohw.ord_mul_mont_nohw_core
+#print axioms P384.OrdMulMontNohw.ecp_nistz384_ord_mul_mont_nohw_spec
+#print axioms P384.OrdMulMontNohw.ecp_nistz384_ord_mul_mont_nohw_inplace_a_spec
+#print axioms P384.OrdMulMontNohw.ecp_nistz384_ord_mul_mont_nohw_inplace_b_spec
+#print axioms P384.OrdMulMontNohw.ecp_nistz384_ord_mul_mont_nohw_alias_ab_spec
+#print axioms P384.OrdMulMontNohw.ecp_nistz384_ord_mul_mont_nohw_inplace_ab_spec
+
+#print axioms P384.OrdSqrMontADX.ord_sqr_mont_adx_core
+#print axioms P384.OrdSqrMontADX.ecp_nistz384_ord_sqr_mont_adx_spec
+#print axioms P384.OrdSqrMontADX.ecp_nistz384_ord_sqr_mont_adx_inplace_spec
+
+#print axioms P384.OrdSqrMontNohw.ord_sqr_mont_nohw_core
+#print axioms P384.OrdSqrMontNohw.ecp_nistz384_ord_sqr_mont_nohw_spec
+#print axioms P384.OrdSqrMontNohw.ecp_nistz384_ord_sqr_mont_nohw_inplace_spec
+
+#print axioms P384.SelectW5.select1_jac_rep
+#print axioms P384.SelectW5.ecp_nistz384_select_w5_nohw_spec
+#print axioms P384.SelectW5.ecp_nistz384_select_w5_avx2_spec
+#print axioms P384.SelectW6.select1_aff_rep
+#print axioms P384.SelectW6.ecp_nistz384_select_w6_nohw_spec
+#print axioms P384.SelectW6.ecp_nistz384_select_w6_avx2_spec
+
+#print axioms P384.EccAlgebra.point_double_algebra
+#print axioms P384.EccAlgebra.point_add_affine_algebra
+#print axioms P384.EccAlgebra.point_add_eq_of_H_R_zero
+#print axioms P384.EccAlgebra.point_add_neg_of_H_zero_R_ne
+#print axioms P384.EccAlgebra.point_add_proceed_algebra
+
+#print axioms P384.PointDouble.point_double_shortcut_core
+#print axioms P384.PointDouble.ecp_nistz384_point_double_nohw_spec
+#print axioms P384.PointDouble.ecp_nistz384_point_double_nohw_inplace_spec
+#print axioms P384.PointDouble.ecp_nistz384_point_double_adx_spec
+#print axioms P384.PointDouble.ecp_nistz384_point_double_adx_inplace_spec
+
+#print axioms P384.PointAddAffine.ecp_nistz384_point_add_affine_nohw_spec
+#print axioms P384.PointAddAffine.ecp_nistz384_point_add_affine_nohw_inplace_spec
+#print axioms P384.PointAddAffine.ecp_nistz384_point_add_affine_adx_spec
+#print axioms P384.PointAddAffine.ecp_nistz384_point_add_affine_adx_inplace_spec
+
+#print axioms P384.PointAdd.point_add_core
+#print axioms P384.PointAdd.ecp_nistz384_point_add_nohw_spec
+#print axioms P384.PointAdd.ecp_nistz384_point_add_nohw_inplace_a_spec
+#print axioms P384.PointAdd.ecp_nistz384_point_add_nohw_inplace_b_spec
+#print axioms P384.PointAdd.ecp_nistz384_point_add_nohw_alias_ab_spec
+#print axioms P384.PointAdd.ecp_nistz384_point_add_nohw_inplace_ab_spec
+#print axioms P384.PointAdd.ecp_nistz384_point_add_adx_spec
+#print axioms P384.PointAdd.ecp_nistz384_point_add_adx_inplace_a_spec
+#print axioms P384.PointAdd.ecp_nistz384_point_add_adx_inplace_b_spec
+#print axioms P384.PointAdd.ecp_nistz384_point_add_adx_alias_ab_spec
+#print axioms P384.PointAdd.ecp_nistz384_point_add_adx_inplace_ab_spec
+
+#print axioms P384.Linked.fullRodata_eq
+#print axioms P384.Linked.ecp_nistz384_neg_spec
+#print axioms P384.Linked.ecp_nistz384_neg_inplace_spec
+#print axioms P384.Linked.ecp_nistz384_mul_mont_nohw_spec
+#print axioms P384.Linked.ecp_nistz384_mul_mont_nohw_inplace_a_spec
+#print axioms P384.Linked.ecp_nistz384_mul_mont_nohw_inplace_b_spec
+#print axioms P384.Linked.ecp_nistz384_mul_mont_nohw_inplace_ab_spec
+#print axioms P384.Linked.ecp_nistz384_mul_mont_adx_spec
+#print axioms P384.Linked.ecp_nistz384_mul_mont_adx_inplace_a_spec
+#print axioms P384.Linked.ecp_nistz384_mul_mont_adx_inplace_b_spec
+#print axioms P384.Linked.ecp_nistz384_mul_mont_adx_inplace_ab_spec
+#print axioms P384.Linked.ecp_nistz384_sqr_mont_nohw_spec
+#print axioms P384.Linked.ecp_nistz384_sqr_mont_nohw_inplace_spec
+#print axioms P384.Linked.ecp_nistz384_sqr_mont_adx_spec
+#print axioms P384.Linked.ecp_nistz384_sqr_mont_adx_inplace_spec
+#print axioms P384.Linked.ecp_nistz384_ord_mul_mont_nohw_spec
+#print axioms P384.Linked.ecp_nistz384_ord_mul_mont_nohw_inplace_a_spec
+#print axioms P384.Linked.ecp_nistz384_ord_mul_mont_nohw_inplace_b_spec
+#print axioms P384.Linked.ecp_nistz384_ord_mul_mont_nohw_alias_ab_spec
+#print axioms P384.Linked.ecp_nistz384_ord_mul_mont_nohw_inplace_ab_spec
+#print axioms P384.Linked.ecp_nistz384_ord_mul_mont_adx_spec
+#print axioms P384.Linked.ecp_nistz384_ord_mul_mont_adx_inplace_a_spec
+#print axioms P384.Linked.ecp_nistz384_ord_mul_mont_adx_inplace_b_spec
+#print axioms P384.Linked.ecp_nistz384_ord_mul_mont_adx_alias_ab_spec
+#print axioms P384.Linked.ecp_nistz384_ord_mul_mont_adx_inplace_ab_spec
+#print axioms P384.Linked.ecp_nistz384_ord_sqr_mont_nohw_spec
+#print axioms P384.Linked.ecp_nistz384_ord_sqr_mont_nohw_inplace_spec
+#print axioms P384.Linked.ecp_nistz384_ord_sqr_mont_adx_spec
+#print axioms P384.Linked.ecp_nistz384_ord_sqr_mont_adx_inplace_spec
+#print axioms P384.Linked.ecp_nistz384_select_w5_nohw_spec
+#print axioms P384.Linked.ecp_nistz384_select_w5_avx2_spec
+#print axioms P384.Linked.ecp_nistz384_select_w6_nohw_spec
+#print axioms P384.Linked.ecp_nistz384_select_w6_avx2_spec
+#print axioms P384.Linked.ecp_nistz384_point_double_nohw_spec
+#print axioms P384.Linked.ecp_nistz384_point_double_nohw_inplace_spec
+#print axioms P384.Linked.ecp_nistz384_point_double_adx_spec
+#print axioms P384.Linked.ecp_nistz384_point_double_adx_inplace_spec
+#print axioms P384.Linked.ecp_nistz384_point_add_affine_nohw_spec
+#print axioms P384.Linked.ecp_nistz384_point_add_affine_nohw_inplace_spec
+#print axioms P384.Linked.ecp_nistz384_point_add_affine_adx_spec
+#print axioms P384.Linked.ecp_nistz384_point_add_affine_adx_inplace_spec
+#print axioms P384.Linked.ecp_nistz384_point_add_nohw_spec
+#print axioms P384.Linked.ecp_nistz384_point_add_nohw_inplace_a_spec
+#print axioms P384.Linked.ecp_nistz384_point_add_nohw_inplace_b_spec
+#print axioms P384.Linked.ecp_nistz384_point_add_nohw_alias_ab_spec
+#print axioms P384.Linked.ecp_nistz384_point_add_nohw_inplace_ab_spec
+#print axioms P384.Linked.ecp_nistz384_point_add_adx_spec
+#print axioms P384.Linked.ecp_nistz384_point_add_adx_inplace_a_spec
+#print axioms P384.Linked.ecp_nistz384_point_add_adx_inplace_b_spec
+#print axioms P384.Linked.ecp_nistz384_point_add_adx_alias_ab_spec
+#print axioms P384.Linked.ecp_nistz384_point_add_adx_inplace_ab_spec

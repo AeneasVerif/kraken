@@ -864,10 +864,33 @@ match i with
   | .movdqa dst src =>
     src.interp s p (checkAlign := true)
       (fun val s => s.setAvxLegacy dst val p (checkAlign := true) next)
+  | .movIn _ dst src => src.interp s p (fun v s => next (s.setAvxLegacyReg dst (v.zeroExtend _)))
+  | .movOut n dst src => s.set dst ((s.zmms.get src).take n.bits) p next
   | .paddd dst src =>
     src.interp s p (checkAlign := true) (fun a s =>
     dst.interp s p (fun b s =>
       s.setAvxLegacy dst (BitVec.packedBinOp 32 (· + ·) b a) p next))
+  | .pxor dst src =>
+    src.interp s p (checkAlign := true) (fun a s =>
+    dst.interp s p (fun b s =>
+      s.setAvxLegacy dst (b ^^^ a) p next))
+  | .pand dst src =>
+    src.interp s p (checkAlign := true) (fun a s =>
+    dst.interp s p (fun b s =>
+      s.setAvxLegacy dst (b &&& a) p next))
+  | .pandn dst src =>
+    src.interp s p (checkAlign := true) (fun a s =>
+    dst.interp s p (fun b s =>
+      s.setAvxLegacy dst (~~~b &&& a) p next))
+  | .por dst src =>
+    src.interp s p (checkAlign := true) (fun a s =>
+    dst.interp s p (fun b s =>
+      s.setAvxLegacy dst (b ||| a) p next))
+  | .pcmpeqd dst src =>
+    src.interp s p (checkAlign := true) (fun a s =>
+    dst.interp s p (fun b s =>
+      s.setAvxLegacy dst
+        (BitVec.packedBinOp 32 (fun x y => if x == y then 0xffffffff#32 else 0#32) b a) p next))
   | .pshufb dst src =>
     src.interp s p (checkAlign := true) (fun m s =>
     dst.interp s p (fun a s =>
@@ -910,6 +933,24 @@ match i with
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
       s.setAvx dst (BitVec.packedBinOp 32 (· + ·) a b) p next))
+  | .vpxor dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      s.setAvx dst (a ^^^ b) p next))
+  | .vpand dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      s.setAvx dst (a &&& b) p next))
+  | .vpcmpeqd dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      s.setAvx dst
+        (BitVec.packedBinOp 32 (fun x y => if x == y then 0xffffffff#32 else 0#32) a b) p next))
+  | .vpermd dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      let n := w.bits / 32
+      s.setAvx dst (BitVec.ofLanes w.bits 32 fun i => b.lane 32 ((a.lane 32 i).toNat % n)) p next))
   | .vprord dst src imm =>
     src.interp s p (fun a s =>
       let count := ((imm.interp! p).toBitVec.take 8).toNat % 32
@@ -971,6 +1012,8 @@ def Instr.interp [Labels]
     if bs.isEmpty then next s
     else .unimplemented s!"Unimplemented: execution reached data block at {p.1}"
   | .word 0 _ => next s
+  -- TODO: Model 0x3e (DS / branch-taken hint) as an instruction prefix rather than a standalone byte.
+  | .word 1 (.int64 0x3e) => require_exec_access p (fun _ => next s)
   | .word _ _ => .unimplemented s!"Unimplemented: execution reached data word at {p.1}"
 
 def Directives.interp [Labels]

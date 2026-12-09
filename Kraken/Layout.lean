@@ -1,6 +1,7 @@
 module
 
 import Kraken.ForLean
+public import Kraken.Data.List.Infix
 public import Lean.ToExpr
 
 @[expose] public section
@@ -673,4 +674,53 @@ theorem Program.directivesAtAddress_append_right (p₁ p₂ : Program Instr Cons
         List.map_append]
     · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hc
       exact (hw₁'_prop x hx).2
+
+theorem Program.mem_labels_of_getElem? {p : Program Instr Const} {j : Nat} {l : Label}
+    (hd : p[j]? = some (.label l)) : l ∈ p.labels :=
+  List.mem_filterMap.mpr ⟨.label l, List.mem_of_getElem? hd, rfl⟩
+
+theorem Program.mem_labels_of_infix {p sub : Program Instr Const} {k : Nat} {l : Label}
+    (hk : sub.IsInfixAt p k) (h0 : 0 < sub.length) (hd : sub[0] = .label l) :
+    l ∈ p.labels :=
+  Program.mem_labels_of_getElem? (hk.getElem?_eq h0 hd)
+
+private theorem findIdx?_eq_of_unique_label {p : Program Instr Const}
+    (hnodup : p.labels.Nodup) {j : Nat} {l : Label} (hd : p[j]? = some (.label l)) :
+    p.findIdx? (·.isLabel l) = some j := by
+  rw [List.findIdx?_eq_some_iff_getElem]
+  have hj : j < p.length :=
+    Classical.byContradiction fun h => by
+      simp [List.getElem?_eq_none (Nat.le_of_not_lt h)] at hd
+  have hdj : p[j] = .label l := by
+    rwa [List.getElem?_eq_getElem hj, Option.some.injEq] at hd
+  refine ⟨hj, by simp [hdj, Directive.isLabel], fun i hi hbi => ?_⟩
+  have hdi : p[i] = .label l := by
+    cases h : p[i] <;> simp_all [Directive.isLabel]
+  have hsplit : p = p.take (i + 1) ++ p.drop (i + 1) := (List.take_append_drop _ _).symm
+  have hmem1 : l ∈ Program.labels (p.take (i + 1)) := by
+    refine List.mem_filterMap.mpr ⟨.label l, ?_, rfl⟩
+    rw [← hdi]
+    have : (p.take (i + 1))[i]? = some p[i] := by
+      rw [List.getElem?_take_of_lt (by omega), List.getElem?_eq_getElem (by omega)]
+    exact List.mem_of_getElem? this
+  have hmem2 : l ∈ Program.labels (p.drop (i + 1)) := by
+    refine List.mem_filterMap.mpr ⟨.label l, ?_, rfl⟩
+    rw [← hdj]
+    have : (p.drop (i + 1))[j - (i + 1)]? = some p[j] := by
+      rw [List.getElem?_drop, show i + 1 + (j - (i + 1)) = j by omega, List.getElem?_eq_getElem hj]
+    exact List.mem_of_getElem? this
+  rw [hsplit, Program.labels, List.filterMap_append] at hnodup
+  exact (List.nodup_append.mp hnodup).2.2 l hmem1 l hmem2 rfl
+
+theorem label?_of_getElem? {p : Program Instr Const} [layout : WellFormedLayout p]
+    {j : Nat} {l : Label} (hd : p[j]? = some (.label l)) :
+    p.toExecutable.labels.label? l = some (p.toExecutable.addrOf j) :=
+  label?_eq_some_addrOf (findIdx?_eq_of_unique_label layout.unique_labels hd)
+
+theorem label?_of_infix {p sub : Program Instr Const} [WellFormedLayout p]
+    {k i : Nat} {l : Label} (hk : sub.IsInfixAt p k) (hi : i < sub.length)
+    (hd : sub[i] = .label l) :
+    p.toExecutable.labels.label? l = some (p.toExecutable.addrOf (k + i)) :=
+  label?_of_getElem? (hk.getElem?_eq hi hd)
+
 end Kraken

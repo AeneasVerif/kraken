@@ -69,7 +69,7 @@ def corpus : List String := [
   "foo:\n  jmp foo", "je foo", "jne .L1", "jb foo", "jae foo", "ja foo", "jbe foo",
   "jl foo", "jle foo", "jrcxz foo", "jecxz foo", "jcxz foo", "call foo", "call %rax",
   "jmp %rax",
-  "jmp 8(%rax)", "call (%rsp)", "ret", "nop", "nop 5", ".align 16", ".align 16, 0x90",
+  "jmp 8(%rax)", "call (%rsp)", "ret", "nop", "nop 5", "prefetcht0 255(%rsi)", ".align 16", ".align 16, 0x90",
   "a:\nb: ret\n\nc:",
   "prefetcht0 (%rax)", "prefetcht1 64(%rsi,%rcx,4)", "prefetcht2 (%eax)",
   "prefetchnta sym(%rip)", "prefetcht0 16(,%rdx,8)", "prefetchnta 4096",
@@ -78,7 +78,11 @@ def corpus : List String := [
   "movaps %xmm3, %xmm4", "vmovaps %ymm0, %ymm1",
   "vmovdqa %ymm3, %ymm4", "vmovdqu (%rsp), %zmm6",
   "addps (%rax), %xmm5", "subps %xmm6, %xmm7",
-  "movdqu (%rsp), %xmm0", "movdqa %xmm1, 16(%rsp)", "paddd (%rax), %xmm2", "pshufb %xmm3, %xmm4",
+  "movdqu (%rsp), %xmm0", "movdqa %xmm1, 16(%rsp)", "movd %edx, %xmm1", "movd %xmm1, %edx",
+  "movd 4(%rsp), %xmm2", "movd %xmm2, (%rsp)", "movq %rdi, %xmm0", "movq %xmm3, %rsi",
+  "movq 8(%rsp), %xmm4", "movq %xmm4, (%rsp)",
+  "paddd (%rax), %xmm2", "pxor %xmm2, %xmm2", "pand %xmm13, %xmm12", "pandn 16(%rsp), %xmm0",
+  "por %xmm12, %xmm2", "pcmpeqd %xmm1, %xmm13", "pshufb %xmm3, %xmm4",
   "pshufd $0x1b, %xmm5, %xmm6", "palignr $8, (%rsp), %xmm7", "pblendw $0xf0, %xmm8, %xmm9",
   "vmovdqu (%rsp), %xmm0", "vmovdqu %ymm1, 32(%rsp)", "vmovdqu %ymm2, %ymm3",
   "vmovd %eax, %xmm4", "vmovd 4(%rsp), %xmm5", "vmovd %xmm6, %r9d", "vmovd %xmm7, (%rsp)",
@@ -87,16 +91,22 @@ def corpus : List String := [
   "sha256rnds2 %xmm0, %xmm2, %xmm1", "sha256rnds2 (%rax), %xmm3", "sha256rnds2 %xmm0, %xmm4", "sha256msg1 %xmm4, %xmm5",
   "sha256msg2 16(%rsp), %xmm6",
   "vmovdqu32 (%rsp), %zmm0", "vmovdqa32 %zmm1, 64(%rsp)", "vpaddd %zmm2, %zmm3, %zmm4",
-  "vpaddd (%rax), %ymm5, %ymm6", "vprord $7, %zmm7, %zmm8", "vpsrld $3, %xmm9, %xmm10",
+  "vpaddd (%rax), %ymm5, %ymm6", "vpxor %ymm2, %ymm3, %ymm4", "vpxor (%rax), %xmm1, %xmm2",
+  "vpand (%rsi), %ymm8, %ymm11", "vpand (%rsi), %xmm8, %xmm11",
+  "vpcmpeqd %ymm1, %ymm7, %ymm8", "vpermd %ymm1, %ymm2, %ymm3", "vpermd (%rsi), %ymm2, %ymm3",
+  "vprord $7, %zmm7, %zmm8", "vpsrld $3, %xmm9, %xmm10",
   "vpternlogd $0xca, %zmm11, %zmm12, %zmm13", "vpternlogd $0x96, 64(%rsp), %zmm14, %zmm31",
   "vpshufb %zmm0, %zmm1, %zmm2", "vpshufb (%rax), %ymm3, %ymm4", "vshufps $0x44, %zmm5, %zmm6, %zmm7",
   "vshufps $0xdd, 64(%rsp), %xmm8, %xmm9", "vpermi2q %zmm10, %zmm11, %zmm12", "vpermi2d (%rsp), %zmm13, %zmm24",
   "vinserti64x4 $1, %ymm14, %zmm15, %zmm16", "vinserti64x4 $0, 32(%rsp), %zmm17, %zmm18",
-  -- data words: a label, a difference of labels, a literal
+  -- data words: a label, a difference of labels, a literal, comma-separated lists
+  ".byte 0x3e", ".byte 1, 2, 3",
   ".short sym", "a:\nb:\n  .short b - a", ".short 7",
-  ".long sym", "a:\nb:\n  .long b-a", ".long -1",
-  ".quad sym", "a:\nb:\n  .quad b-a", ".quad 0xFFFFFFFFFFFFFFFF", ".quad sym+8",
-  "movq $b-a, %rax",
+  ".long sym", "a:\nb:\n  .long b-a", ".long -1", ".long 1,1,2,2",
+  ".quad sym", "a:\nb:\n  .quad b-a", ".quad 0xFFFFFFFFFFFFFFFF", ".quad sym+8", ".quad 1, 2, 3",
+  ".quad 8 - -1",
+  "movq $b-a, %rax", "subq $96+8, %rsp", "movq %r15, 8+0(%rsp)", "movq 16+240(%rsp), %r8",
+  "movq $8 - -1, %rax", "movq 8 - -1(%rsp), %rax",
   -- a jump table: clang -O2 output for a three-case switch
   jumpTable
 ]
@@ -124,6 +134,14 @@ run_meta do
 #guard toATT [.word 1 (.label "a"), .word 2 (.label "a"), .word 4 (.int64 3),
     .word 8 (.sub (.label "b") (.label "a"))] == ".byte a\n.short a\n.long 3\n.quad b-a"
 
+#guard ATT.const (.sub (.int64 8) (.int64 (-1))) == "8- -1"
+#guard ATT.const (.add (.int64 8) (.int64 (-1))) == "8+-1"
+#guard ATT.const (.sub (.int64 8) (.sub (.int64 2) (.int64 1))) == "8-(2-1)"
+#guard ATT.const (.add (.int64 8) (.sub (.int64 2) (.int64 1))) == "8+(2-1)"
+
+run_meta do
+  assert! ← ["movq 8+16(%rip), %rax", "movq sym+8(%rip), %rax"].allM roundtrips
+
 run_meta do
   assert! ← ["cmove %ax, %bx", "cmovzl %eax, %ebx", "cmovnew %ax, %bx", "cmovnel %eax, %ebx", "cmovneq %rax, %rbx"].allM roundtrips
 
@@ -136,5 +154,5 @@ run_meta do
 run_meta do
   for f in ← System.FilePath.readDir "Kraken/X64/Test/asm" do
     if f.path.extension == some "S" then
-      unless ← roundtrips (stripDirectives (← IO.FS.readFile f.path)) do
+      unless ← roundtrips (stripDirectives (← IO.FS.readFile f.path) x64Directives) do
         throwError s!"{f.path} does not round-trip"

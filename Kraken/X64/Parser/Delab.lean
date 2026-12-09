@@ -124,7 +124,9 @@ def delabIdent : DelabM (TSyntax `x64_ident) := do
   annotateStx (← `(x64_ident| ❰ $t ❱))
 
 /-- Delaborate a `ConstExpr` into an `x64_const`, falling back to `❰t❱` for open terms. -/
-def delabConstExpr : DelabM (TSyntax `x64_const) := do
+partial def delabConstExpr : DelabM (TSyntax `x64_const) := do
+  let isAddOrSub (e : Expr) : Bool :=
+    e.isAppOfArity ``ConstExpr.add 2 || e.isAppOfArity ``ConstExpr.sub 2
   let stx ← match_expr ← getExpr with
   | ConstExpr.int64 iExpr =>
     if let some i := evalInt64? iExpr then
@@ -140,52 +142,22 @@ def delabConstExpr : DelabM (TSyntax `x64_const) := do
   | ConstExpr.label _ =>
     let id ← withAppArg delabIdent
     `(x64_const| $id:x64_ident)
-  | ConstExpr.add aExpr bExpr =>
-    if aExpr.isAppOfArity ``ConstExpr.label 1 then
-      match_expr bExpr with
-      | ConstExpr.int64 iExpr =>
-        if let some i := evalInt64? iExpr then
-          let id ← withNaryArg 0 (withAppArg delabIdent)
-          if i ≥ 0 then
-            let n := Syntax.mkNumLit (toString i.toNat)
-            `(x64_const| $id:x64_ident + $n:num)
-          else
-            let n := Syntax.mkNumLit (toString (-i).toNat)
-            `(x64_const| $id:x64_ident - $n:num)
-        else
-          let t ← delab
-          `(x64_const| ❰ $t ❱)
-      | _ =>
-        let t ← delab
-        `(x64_const| ❰ $t ❱)
-    else
+  | ConstExpr.add _ bExpr =>
+    if isAddOrSub bExpr then
       let t ← delab
       `(x64_const| ❰ $t ❱)
-  | ConstExpr.sub aExpr bExpr =>
-    if aExpr.isAppOfArity ``ConstExpr.label 1 then
-      match_expr bExpr with
-      | ConstExpr.int64 iExpr =>
-        if let some i := evalInt64? iExpr then
-          let id ← withNaryArg 0 (withAppArg delabIdent)
-          if i ≥ 0 then
-            let n := Syntax.mkNumLit (toString i.toNat)
-            `(x64_const| $id:x64_ident - $n:num)
-          else
-            let n := Syntax.mkNumLit (toString (-i).toNat)
-            `(x64_const| $id:x64_ident + $n:num)
-        else
-          let t ← delab
-          `(x64_const| ❰ $t ❱)
-      | ConstExpr.label _ =>
-        let a ← withNaryArg 0 (withAppArg delabIdent)
-        let b ← withNaryArg 1 (withAppArg delabIdent)
-        `(x64_const| $a:x64_ident - $b:x64_ident)
-      | _ =>
-        let t ← delab
-        `(x64_const| ❰ $t ❱)
     else
+      let a ← withNaryArg 0 delabConstExpr
+      let b ← withNaryArg 1 delabConstExpr
+      `(x64_const| $a:x64_const + $b:x64_const)
+  | ConstExpr.sub _ bExpr =>
+    if isAddOrSub bExpr then
       let t ← delab
       `(x64_const| ❰ $t ❱)
+    else
+      let a ← withNaryArg 0 delabConstExpr
+      let b ← withNaryArg 1 delabConstExpr
+      `(x64_const| $a:x64_const - $b:x64_const)
   | _ =>
     let t ← delab
     `(x64_const| ❰ $t ❱)
@@ -336,6 +308,13 @@ private def isBareConstAntiquot (stx : TSyntax `x64_const) : Bool :=
     | _                    => false
   | _                           => false
 
+private partial def isIntConstExpr (e : Expr) : Bool :=
+  match_expr e with
+  | ConstExpr.int64 _ => true
+  | ConstExpr.add a b => isIntConstExpr a && isIntConstExpr b
+  | ConstExpr.sub a b => isIntConstExpr a && isIntConstExpr b
+  | _ => false
+
 /-- Delaborate an `AddrExpr` at address width `aw` into an `x64_mem`. -/
 def delabMem (aw : Width) : X64DelabM (TSyntax `x64_mem) := do
   if (← get).hasMem then failure
@@ -349,13 +328,19 @@ def delabMem (aw : Width) : X64DelabM (TSyntax `x64_mem) := do
         if baseExpr.isConstOf ``RegOrRip.rip then
           match_expr dispExpr with
           | ConstExpr.sub dExpr afterExpr =>
-            unless afterExpr.isConstOf ``ConstExpr.after_current_instruction do failure
-            if dExpr.isAppOfArity ``ConstExpr.int64 1 then failure
-            some <$> withNaryArg 2 (withNaryArg 0 delabConstExpr)
-          | ConstExpr.int64 _ =>
-            if isZeroDisp dispExpr then pure none
-            else some <$> withNaryArg 2 delabConstExpr
-          | _ => failure
+            if afterExpr.isConstOf ``ConstExpr.after_current_instruction then
+              if isIntConstExpr dExpr then failure
+              some <$> withNaryArg 2 (withNaryArg 0 delabConstExpr)
+            else if isIntConstExpr dispExpr then
+              some <$> withNaryArg 2 delabConstExpr
+            else
+              failure
+          | _ =>
+            if isIntConstExpr dispExpr then
+              if isZeroDisp dispExpr then pure none
+              else some <$> withNaryArg 2 delabConstExpr
+            else
+              failure
         else if isZeroDisp dispExpr then
           pure none
         else
@@ -871,6 +856,12 @@ private def delabAvx3ImmOp (op : TSyntax `x64_avx3_imm_op) (aw : Width) :
   let imm := mkImm (← withNaryArg 4 delabConstExpr)
   `(x64_instr| $op:x64_avx3_imm_op $imm:x64_imm, $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand)
 
+private def delabMovGpOp (nExpr : Expr) : DelabM (TSyntax `x64_mov_gp_op) := do
+  match evalWidth? nExpr with
+  | some .W32 => `(x64_mov_gp_op| movd)
+  | some .W64 => `(x64_mov_gp_op| movq)
+  | _         => failure
+
 private def delabVmovGpOp (nExpr : Expr) : DelabM (TSyntax `x64_vmov_gp_op) := do
   match evalWidth? nExpr with
   | some .W32 => `(x64_vmov_gp_op| vmovd)
@@ -891,6 +882,11 @@ private def delabAvxOperation (aw : Width) (w? : Option AvxWidth) : X64DelabM (T
   | AvxOperation.vmovdqu     _ _ _ => delabAvxBinOp (mkSuffixed `x64_avx_op "vmovdqu" "") aw
   | AvxOperation.movdqa      _ _ _ => delabAvxBinOp (← `(x64_avx_op| movdqa))      aw
   | AvxOperation.paddd       _ _ _ => delabAvxBinOp (← `(x64_avx_op| paddd))       aw
+  | AvxOperation.pxor        _ _ _ => delabAvxBinOp (← `(x64_avx_op| pxor))        aw
+  | AvxOperation.pand        _ _ _ => delabAvxBinOp (← `(x64_avx_op| pand))        aw
+  | AvxOperation.pandn       _ _ _ => delabAvxBinOp (← `(x64_avx_op| pandn))       aw
+  | AvxOperation.por         _ _ _ => delabAvxBinOp (← `(x64_avx_op| por))         aw
+  | AvxOperation.pcmpeqd     _ _ _ => delabAvxBinOp (← `(x64_avx_op| pcmpeqd))     aw
   | AvxOperation.pshufb      _ _ _ => delabAvxBinOp (← `(x64_avx_op| pshufb))      aw
   | AvxOperation.sha256rnds2 _ _ _ =>
     unless w? == some .W128 do failure
@@ -911,6 +907,10 @@ private def delabAvxOperation (aw : Width) (w? : Option AvxWidth) : X64DelabM (T
   | AvxOperation.vpshufb  _ _ _ _ => delabAvx3Op (← `(x64_avx3_op| vpshufb))  aw
   | AvxOperation.vpermi2q _ _ _ _ => delabAvx3Op (← `(x64_avx3_op| vpermi2q)) aw
   | AvxOperation.vpermi2d _ _ _ _ => delabAvx3Op (← `(x64_avx3_op| vpermi2d)) aw
+  | AvxOperation.vpxor    _ _ _ _ => delabAvx3Op (← `(x64_avx3_op| vpxor))    aw
+  | AvxOperation.vpand    _ _ _ _ => delabAvx3Op (← `(x64_avx3_op| vpand))    aw
+  | AvxOperation.vpcmpeqd _ _ _ _ => delabAvx3Op (← `(x64_avx3_op| vpcmpeqd)) aw
+  | AvxOperation.vpermd   _ _ _ _ => delabAvx3Op (← `(x64_avx3_op| vpermd))   aw
   | AvxOperation.pshufd  _ _ _ _ => delabAvxImmOp (← `(x64_avx_imm_op| pshufd))  aw
   | AvxOperation.palignr _ _ _ _ => delabAvxImmOp (← `(x64_avx_imm_op| palignr)) aw
   | AvxOperation.pblendw _ _ _ _ => delabAvxImmOp (← `(x64_avx_imm_op| pblendw)) aw
@@ -921,6 +921,18 @@ private def delabAvxOperation (aw : Width) (w? : Option AvxWidth) : X64DelabM (T
   | AvxOperation.vinserti64x4 _ _ _ _ _ =>
     unless w? == some .W512 do failure
     delabAvx3ImmOp (← `(x64_avx3_imm_op| vinserti64x4)) aw
+  | AvxOperation.movOut _ nExpr _ _ =>
+    unless w? == some .W128 do failure
+    let op ← delabMovGpOp nExpr
+    let dst ← withNaryArg 2 (delabRegOrMemOperand aw)
+    let src ← withNaryArg 3 delabAvxReg
+    `(x64_instr| $op:x64_mov_gp_op $src:x64_avx_reg, $dst:x64_operand)
+  | AvxOperation.movIn _ nExpr _ _ =>
+    unless w? == some .W128 do failure
+    let op ← delabMovGpOp nExpr
+    let dst ← withNaryArg 2 delabAvxReg
+    let src ← withNaryArg 3 (delabRegOrMemOperand aw)
+    `(x64_instr| $op:x64_mov_gp_op $src:x64_operand, $dst:x64_avx_reg)
   | AvxOperation.vmovq _ _ _ =>
     unless w? == some .W128 do failure
     let op ← `(x64_vmov_gp_op| vmovq)
@@ -979,6 +991,7 @@ private def delabDirectiveCore : DelabM (TSyntax `x64_directive) := do
     let some bytes := evalNat? bytesExpr | failure
     let c ← withAppArg delabConstExpr
     match bytes with
+    | 1 => annotateStx (← `(x64_directive| .byte $c:x64_const))
     | 2 => annotateStx (← `(x64_directive| .short $c:x64_const))
     | 4 => annotateStx (← `(x64_directive| .long $c:x64_const))
     | 8 => annotateStx (← `(x64_directive| .quad $c:x64_const))
