@@ -154,13 +154,13 @@ private theorem xmmToReg64_matches {r : RegMm} {r64 : Reg64} (h : xmmToReg64? r 
     xedXmmRegMatches r
       (xmmNames.getD ((if regHi1 r64 then 1 else 0) * 8 + (regLo3 r64).toNat) "XMM0") := by
   unfold xedXmmRegMatches
-  cases r <;> simp [xmmToReg64?] at h <;> subst h <;> decide
+  cases r <;> dsimp only [xmmToReg64?] at h <;> cases h <;> decide
 
 private theorem ymmToReg64_matches {r : RegMm} {r64 : Reg64} (h : xmmToReg64? r = some r64) :
     xedYmmRegMatches r
       (ymmNames.getD ((if regHi1 r64 then 1 else 0) * 8 + (regLo3 r64).toNat) "YMM0") := by
   unfold xedYmmRegMatches
-  cases r <;> simp [xmmToReg64?] at h <;> subst h <;> decide
+  cases r <;> dsimp only [xmmToReg64?] at h <;> cases h <;> decide
 
 private theorem vex_vvvv_reg64_idx (r64 : Reg64) :
     15 - ((((15 - (encReg64 r64).toNat) / 8) % 2 * 8 +

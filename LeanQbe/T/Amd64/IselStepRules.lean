@@ -38,8 +38,7 @@ theorem x64_frame_of_eq {s s' : MachineData} {g : List Reg64} {f : FlagMask}
 
 theorem updFlags_maskAll (s s' : MachineData) : x64Mach.UpdFlags x64CondReads s s' maskAll := by
   intro cc h
-  cases cc <;>
-    simp [x64CondReads, FlagMask.disjoint, maskAll, maskOF, maskCF, maskZF, maskSF, maskPF] at h
+  cases cc <;> exact absurd h (by decide)
 
 theorem updFlags_of_status_eq {s s' : MachineData} (h : s'.status = s.status) (m : FlagMask) :
     x64Mach.UpdFlags x64CondReads s s' m := fun _ _ => by
@@ -441,7 +440,8 @@ theorem fallsTo_vmovdqu32_reg (w : SlotWidth) (vd vs : RegMm) (s : MachineData) 
       (fun s' => s' = { s with zmms := (s.zmms.set (x64AvxRegOf w vd)
         ((s.zmms.get512 vs).setWidth (x64AwOf w).bits)) }) := by
   intro _ _ _ _ _ hk
-  simp only [t_step_simp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx,
+  dsimp only [Directive.interp, Instr.interp, AvxOperation.interp]
+  simp only [t_step_simp, AvxRegOrMem.interp, MachineData.setAvx,
     MachineData.setAvxReg, RegZmms.get_eq_setWidth, x64AvxRegOf_base]
   exact hk _ rfl
 
@@ -451,7 +451,8 @@ theorem fallsTo_movups_reg (vd vs : RegMm) (s : MachineData) :
       (fun s' => s' = { s with zmms := (s.zmms.setLegacy (.xmm vd)
         ((s.zmms.get512 vs).setWidth 128)) }) := by
   intro _ _ _ _ _ hk
-  simp only [t_step_simp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxLegacy,
+  dsimp only [Directive.interp, Instr.interp, AvxOperation.interp]
+  simp only [t_step_simp, AvxRegOrMem.interp, MachineData.setAvxLegacy,
     MachineData.setAvxLegacyReg, RegZmms.get_eq_setWidth, AvxReg.base]
   exact hk _ rfl
 
@@ -461,7 +462,8 @@ theorem fallsTo_vmovIn64_reg (vd : RegMm) (rs : Reg64) (s : MachineData) :
       (fun s' => s' = { s with zmms := (s.zmms.set (.xmm vd)
         ((s.regs.get64 rs).setWidth 128)) }) := by
   intro _ _ _ _ _ hk
-  simp only [t_step_simp, AvxOperation.interp, MachineData.setAvxReg, BitVec.zeroExtend_eq_setWidth]
+  dsimp only [Directive.interp, Instr.interp, AvxOperation.interp]
+  simp only [t_step_simp, MachineData.setAvxReg, BitVec.zeroExtend_eq_setWidth]
   exact hk _ rfl
 
 @[scoped isel_step]
@@ -470,7 +472,8 @@ theorem fallsTo_vmovq_reg (vd vs : RegMm) (s : MachineData) :
       (fun s' => s' = { s with zmms := (s.zmms.set (.xmm vd)
         (((s.zmms.get512 vs).setWidth 64).setWidth 128)) }) := by
   intro _ _ _ _ _ hk
-  simp only [t_step_simp, AvxOperation.interp, MachineData.setAvxReg, RegZmms.get_eq_setWidth,
+  dsimp only [Directive.interp, Instr.interp, AvxOperation.interp]
+  simp only [t_step_simp, MachineData.setAvxReg, RegZmms.get_eq_setWidth,
     AvxReg.base, take_eq_setWidth, BitVec.zeroExtend_eq_setWidth,
     BitVec.setWidth_setWidth_of_le _ (by decide : 64 ≤ 128)]
   exact hk _ rfl
@@ -481,7 +484,8 @@ theorem fallsTo_pshufd_reg (vd vs : RegMm) (c : Int64) (s : MachineData) :
       (fun s' => s' = { s with zmms := (s.zmms.setLegacy (.xmm vd)
         (((s.zmms.get512 vs).setWidth 128).shuffleDwords (c.toBitVec.setWidth 8))) }) := by
   intro _ _ _ _ _ hk
-  simp only [t_step_simp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxLegacy,
+  dsimp only [Directive.interp, Instr.interp, AvxOperation.interp]
+  simp only [t_step_simp, AvxRegOrMem.interp, MachineData.setAvxLegacy,
     MachineData.setAvxLegacyReg, RegZmms.get_eq_setWidth, AvxReg.base, ConstExpr.interp!,
     take_eq_setWidth]
   exact hk _ rfl
@@ -496,7 +500,8 @@ theorem fallsTo_vpternlogd_128 (vd s2 s3 : RegMm) (c : Int64) (s : MachineData) 
           ((s.zmms.get512 s2).setWidth 128)
           ((s.zmms.get512 s3).setWidth 128) (c.toBitVec.setWidth 8))) }) := by
   intro _ _ _ _ _ hk
-  simp only [t_step_simp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx,
+  dsimp only [Directive.interp, Instr.interp, AvxOperation.interp]
+  simp only [t_step_simp, AvxRegOrMem.interp, MachineData.setAvx,
     MachineData.setAvxReg, RegZmms.get_eq_setWidth, AvxReg.base, ConstExpr.interp!,
     take_eq_setWidth]
   exact hk _ rfl
@@ -512,7 +517,8 @@ theorem fallsTo_vpternlogd_reg (w : SlotWidth) (vd s2 s3 : RegMm) (c : Int64) (s
           ((s.zmms.get512 s2).setWidth (x64AwOf w).bits)
           ((s.zmms.get512 s3).setWidth (x64AwOf w).bits) (c.toBitVec.setWidth 8))) }) := by
   intro _ _ _ _ _ hk
-  simp only [t_step_simp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx,
+  dsimp only [Directive.interp, Instr.interp, AvxOperation.interp]
+  simp only [t_step_simp, AvxRegOrMem.interp, MachineData.setAvx,
     MachineData.setAvxReg, RegZmms.get_eq_setWidth, x64AvxRegOf_base, ConstExpr.interp!,
     take_eq_setWidth]
   exact hk _ rfl
@@ -538,7 +544,8 @@ theorem fallsTo_vmovOut64_reg (rd : Reg64) (vs : RegMm) (s : MachineData) :
     Directive.FallsTo (x64Avx128 (.vmovOut .W64 (.reg (q rd)) (.xmm vs))) s
       (fun s' => s' = { s with regs := s.regs.set64 rd ((s.zmms.get512 vs).setWidth 64) }) := by
   intro _ _ _ _ _ hk
-  simp only [t_step_simp, AvxOperation.interp, RegZmms.get_eq_setWidth, AvxReg.base,
+  dsimp only [Directive.interp, Instr.interp, AvxOperation.interp]
+  simp only [t_step_simp, RegZmms.get_eq_setWidth, AvxReg.base,
     take_eq_setWidth, BitVec.setWidth_setWidth_of_le _ (by decide : 64 ≤ 128)]
   exact hk _ rfl
 
@@ -553,7 +560,8 @@ theorem fallsTo_x64TernlogD (w : SlotWidth) (vd s2 s3 : RegMm) (imm : BitVec 8)
           ((s.zmms.get512 s3).setWidth (x64AwOf w).bits) imm)) }) := by
   intro _ _ _ _ _ hk
   have himm : (Int64.ofNat imm.toNat).toBitVec.take 8 = imm := imm8_take imm
-  simp only [t_step_simp, x64TernlogD, AvxOperation.interp, AvxRegOrMem.interp,
+  dsimp only [x64TernlogD, x64TernlogI, Directive.interp, Instr.interp, AvxOperation.interp]
+  simp only [t_step_simp, AvxRegOrMem.interp,
     MachineData.setAvx, MachineData.setAvxReg, RegZmms.get_eq_setWidth, x64AvxRegOf_base,
     ConstExpr.interp!, himm]
   exact hk _ rfl
