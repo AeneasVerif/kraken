@@ -6,6 +6,7 @@ module
 
 import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.RB64.SemLemmas
+import LeanQbe.T.FastInterp.RB64.ToFILemmas
 import LeanQbe.T.FastInterp.RB64.Statements
 import LeanQbe.T.FastInterp.Compile
 import LeanQbe.T.Examples.FastInterp.BenchCollatz
@@ -80,7 +81,7 @@ private def runFI (P : FastInterp.Prog) (entry : String) (args : List UInt64)
       .sextb 12 0,             -- -1
       .sexth 13 0,             -- -1
       .sextw 14 6,             -- 0xffffffff80000000
-      .zexth 15 12,            -- 0xffff
+      .andi 15 12 0xffff,      -- 0xffff
       .zextw 16 14,            -- 0x80000000
       .xor 0 1 3,
       .xor 0 0 4,
@@ -269,44 +270,42 @@ private def runFI (P : FastInterp.Prog) (entry : String) (args : List UInt64)
       runFI cp.lir "mem_br" [] m0 == runRB64 P "mem_br" [] m0 &&
       runFI cp.optLir "mem_br" [] m0 == runRB64 P "mem_br" [] m0
 
--- Exercises all 3 lowering window families (`W2`, `W3`, `W4`) and checks exact `WindowStats` +
--- `dirtyOk` + parity.
+-- Exercises unified 4-family `OptOp` (`cmp`, `cmpi`, `subi`, `clzw`, `ctzw`, `bswapw`),
+-- `FbrOp` (`jeqi`, `jnei`, `jtst`, `jntst`, `jsgt8`, `jslt8`, `incjlt`), `canon` + `fromFI?`
+-- round-trip, `dirtyOk`, and exact `toFI` parity.
 #guard
   let P : RB64.Prog := {
     code := #[
       -- inputs: slot 0 = 0xfe (-2 as i8), slot 1 = 5
-      -- W2 (2-op): sextb + slti -> cmpI 6
-      .sextb 2 0,
-      .slti 2 2 0,                -- (-2 <s 0) = 1
-      -- W2 (3-op): sextb + slti + xori 1 -> cmpI 9
-      .sextb 3 0,
-      .slti 3 3 0,
-      .xori 3 3 1,                -- (-2 >=s 0) = 0
-      -- W3: sltu + xori 1 -> cmp 5
-      .sltu 4 1 0,
-      .xori 4 4 1,                -- (5 >=u 0xfe) = 0
-      -- W4: clz + addi (-32), ori (1<<8) + ctz, rev8 + srli 48
-      .clz 5 1,
-      .addi 5 5 (0 - 32),         -- clz32(5) = 29
-      .ori 6 1 256,
-      .ctz 6 6,                   -- ctz8(5) = 0
-      .rev8 7 0,
-      .srli 7 7 48,               -- bswap16(0x00fe) = 0xfe00
+      .opt (.cmpi 6 2 0 0 .w8),   -- (-2 <s 0) = 1
+      .opt (.cmpi 9 3 0 0 .w8),   -- (-2 >=s 0) = 0
+      .opt (.cmp 5 4 1 0 .w64),   -- (5 >=u 0xfe) = 0
+      .opt (.clzw 5 1 32),        -- clz32(5) = 29
+      .opt (.ctzw 6 1 8),         -- ctz8(5) = 0
+      .opt (.bswapw 7 0 48),      -- bswap16(0x00fe) = 0xfe00
+      .fbr (.jnei 1 0 8),         -- 5 != 0 taken (allows imm == 0 per A3!)
+      .trap,
+      .fbr (.jeqi 1 5 10),        -- 5 == 5 taken
+      .trap,
       .bret 2
     ]
-    fns := #[RB64.FnInfo.ofSimple 0 14 2 6 8]
-    fnNames := #["wins"]
+    fns := #[RB64.FnInfo.ofSimple 0 11 2 6 8]
+    fnNames := #["opt_fbr"]
   }
+  let canonCheck := P.canon &&
+    P.code.all (fun i => RB64.Instr.fromFI? i.toFI == some i) &&
+    !(RB64.Instr.canon (.fbr (.jeqi 0 0 0))) &&
+    RB64.Instr.canon (.fbr (.jnei 0 0 0)) &&
+    !(RB64.Instr.canon (.opt (.clzw 0 0 0))) &&
+    !(RB64.Instr.canon (.opt (.ctzw 0 0 64))) &&
+    !(RB64.Instr.canon (.opt (.bswapw 0 0 0)))
   match RB64.compileVM P with
   | .error _ => false
   | .ok cp =>
-    P.wf && P.closed && cp.isReady &&
-      cp.windowStats.w2 == 2 &&
-      cp.windowStats.w3 == 1 &&
-      cp.windowStats.w4 == 3 &&
-      runRB64 P "wins" [0xfe, 5] == some [1, 0, 0, 29, 0, 0xfe00] &&
-      runFI cp.lir "wins" [0xfe, 5] == runRB64 P "wins" [0xfe, 5] &&
-      runFI cp.optLir "wins" [0xfe, 5] == runRB64 P "wins" [0xfe, 5]
+    P.wf && P.closed && canonCheck && cp.isReady &&
+      runRB64 P "opt_fbr" [0xfe, 5] == some [1, 0, 0, 29, 0, 0xfe00] &&
+      runFI cp.lir "opt_fbr" [0xfe, 5] == runRB64 P "opt_fbr" [0xfe, 5] &&
+      runFI cp.optLir "opt_fbr" [0xfe, 5] == runRB64 P "opt_fbr" [0xfe, 5]
 
 /-! ## 4. End-to-End `QbeToRB64.compileModule` → `RB64.compileVM` vs Legacy `FastInterp.compile` -/
 
@@ -409,6 +408,14 @@ private def rb64ParityMod : Module :=
 #assert_std3 LeanQbe.T.FastInterp.RB64.wfRange_getElem
 #assert_std3 LeanQbe.T.FastInterp.RB64.closed_next_in_range
 #assert_std3 LeanQbe.T.FastInterp.RB64.rb64_verifiedModSpec_of
+#assert_std3 LeanQbe.T.FastInterp.RB64.prog_toFI_wf
+#assert_std3 LeanQbe.T.FastInterp.RB64.prog_toFI_closed
+#assert_std3 LeanQbe.T.FastInterp.RB64.toFI_execIns
+#assert_std3 LeanQbe.T.FastInterp.RB64.toFI_run_eq
+#assert_std3 LeanQbe.T.FastInterp.RB64.toFI_injective_on_canon
+#assert_std3 LeanQbe.T.FastInterp.RB64.lower_shape
+#assert_std3 LeanQbe.T.FastInterp.RB64.lower_sound
+#assert_std3 LeanQbe.T.FastInterp.RB64.lowerPar_eq
 
 #eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
   ``LeanQbe.T.FastInterp.RB64.run_zero,
@@ -436,7 +443,15 @@ private def rb64ParityMod : Module :=
   ``LeanQbe.T.FastInterp.RB64.step_of_codeAt_bcall,
   ``LeanQbe.T.FastInterp.RB64.step_of_codeAt_bret_nil,
   ``LeanQbe.T.FastInterp.RB64.step_of_codeAt_bret_cons,
-  ``LeanQbe.T.FastInterp.RB64.rb64_verifiedModSpec_of
+  ``LeanQbe.T.FastInterp.RB64.rb64_verifiedModSpec_of,
+  ``LeanQbe.T.FastInterp.RB64.prog_toFI_wf,
+  ``LeanQbe.T.FastInterp.RB64.prog_toFI_closed,
+  ``LeanQbe.T.FastInterp.RB64.toFI_execIns,
+  ``LeanQbe.T.FastInterp.RB64.toFI_run_eq,
+  ``LeanQbe.T.FastInterp.RB64.toFI_injective_on_canon,
+  ``LeanQbe.T.FastInterp.RB64.lower_shape,
+  ``LeanQbe.T.FastInterp.RB64.lower_sound,
+  ``LeanQbe.T.FastInterp.RB64.lowerPar_eq
 ]
 
 end LeanQbeTest.T.FastInterp.RB64CoreTest

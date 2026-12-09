@@ -29,7 +29,7 @@ import LeanQbe.T.FastInterp.RB64.Statements
 import LeanQbe.T.FastInterp.RB64.WfLemmas
 import LeanQbe.T.FastInterp.RB64.EmitLemmas
 import LeanQbe.T.FastInterp.RB64.CompileLemmas
-import LeanQbe.T.FastInterp.RB64.LowerLemmas
+import LeanQbe.T.FastInterp.RB64.ToFILemmas
 
 /-!
 # Verified Base-0 Fuel-Free FastInterp Entry API (`LeanQbe.T.FastInterp.Entry`)

@@ -657,6 +657,38 @@ theorem reachIn_append_unary_d {R : RB64.Prog} {info : RB64.FnInfo}
     fun k hk => (frameSet_getElem?_ne _ (by omega)).trans (hpres1 k hk),
     by rw [← hdu]; exact frameSet_getElem?_self _ (by omega)⟩
 
+theorem step_of_codeAt_mkAddI64 {P : Prog} {s : AVM.State} {d a : Slot} {imm : UInt64}
+    (h : P.code[s.pc]? = some (QbeToRB64.mkAddI64 d a imm)) :
+    step P s = .next { s with
+      pc := s.pc + 1, frame := AVM.frameSet s.frame d (AVM.frameGet s.frame a + imm) } := by
+  dsimp only [QbeToRB64.mkAddI64] at h
+  split at h
+  · exact step_of_codeAt_addi h
+  · split at h
+    · have hs := step_of_codeAt_subi h
+      have heq : AVM.frameGet s.frame a - (0 - imm) = AVM.frameGet s.frame a + imm := by
+        apply UInt64.eq_of_toBitVec_eq; simp
+      rwa [heq] at hs
+    · exact step_of_codeAt_addi h
+
+theorem step_of_codeAt_mkXorI {P : Prog} {s : AVM.State} {d a : Slot} {imm : UInt64}
+    (h : P.code[s.pc]? = some (QbeToRB64.mkXorI d a imm)) :
+    step P s = .next { s with
+      pc := s.pc + 1, frame := AVM.frameSet s.frame d (AVM.frameGet s.frame a ^^^ imm) } := by
+  dsimp only [QbeToRB64.mkXorI] at h
+  split at h
+  · next heq =>
+    have hm : imm = mask64 := beq_iff_eq.mp heq
+    subst hm
+    have hs := step_of_codeAt_not h
+    have hx : ~~~AVM.frameGet s.frame a = AVM.frameGet s.frame a ^^^ mask64 := by
+      apply UInt64.eq_of_toBitVec_eq
+      rw [UInt64.toBitVec_not, UInt64.toBitVec_xor,
+        show mask64.toBitVec = BitVec.allOnes 64 from rfl]
+      exact BitVec.xor_allOnes.symm
+    rwa [hx] at hs
+  · exact step_of_codeAt_xori h
+
 theorem reachIn_emitMaskTo {R : RB64.Prog} {info : RB64.FnInfo}
     (h65 : info.numSlots.toNat < 65536) (s : AVM.State) (vs : List ((t : Ty) × Val t))
     {xs : List RB64.Instr} {n : Nat} (hn : n ≤ 64) {v0 : UInt64} {f1 : List UInt64}
@@ -691,16 +723,8 @@ theorem reachIn_emitMaskTo {R : RB64.Prog} {info : RB64.FnInfo}
         (fun _ hg => step_of_codeAt_zextw hg)
     · have h32f : (n == 32) = false := beq_false_of_ne h32
       simp only [h32f, Bool.false_eq_true, ↓reduceIte] at hc2 ⊢
-      by_cases h16 : n = 16
-      · subst h16
-        simp only [beq_self_eq_true, ↓reduceIte] at hc2 ⊢
-        rw [widthMask_16]
-        exact reachIn_append_unary_d h65 s vs zext16 hr1 hflen1 hpres1 hv0 hreq hc2
-          (fun _ hg => step_of_codeAt_zexth hg)
-      · have h16f : (n == 16) = false := beq_false_of_ne h16
-        simp only [h16f, Bool.false_eq_true, ↓reduceIte] at hc2 ⊢
-        exact reachIn_append_unary_d h65 s vs (· &&& widthMask n) hr1 hflen1 hpres1 hv0
-          hreq hc2 (fun _ hg => step_of_codeAt_andi hg)
+      exact reachIn_append_unary_d h65 s vs (· &&& widthMask n) hr1 hflen1 hpres1 hv0
+        hreq hc2 (fun _ hg => step_of_codeAt_andi hg)
 
 theorem reachIn_emitBinComm_val {R : RB64.Prog} {info : RB64.FnInfo}
     (h65 : info.numSlots.toNat < 65536) (s : AVM.State) (vs : List ((t : Ty) × Val t))
@@ -863,7 +887,7 @@ theorem reachIn_emitSubW_val {R : RB64.Prog} {info : RB64.FnInfo}
       | imm c =>
         dsimp only [evalArg] at hb; injection hb with hb; subst hb
         dsimp only [QbeToRB64.emitSubW] at hcode ⊢
-        have hs := step_of_codeAt_addi (codeSliceAt_singleton_get hcode)
+        have hs := step_of_codeAt_mkAddI64 (codeSliceAt_singleton_get hcode)
         rw [hla, u64_add_neg_eq_sub] at hs
         let f' := AVM.frameSet s.frame (UInt16.ofNat vs.length) (encVal va - encVal c)
         exact ⟨f', reachIn_step hs, by rw [frameSet_length, hlen],
@@ -881,7 +905,7 @@ theorem reachIn_emitSubW_val {R : RB64.Prog} {info : RB64.FnInfo}
         let s1 : AVM.State := { s with pc := s.pc + 1, frame := f1 }
         have hfg : AVM.frameGet f1 (UInt16.ofNat vs.length) = encVal c1 :=
           frameGet_frameSet_self _ (by omega)
-        have hs1 := step_of_codeAt_addi (s := s1) (codeSliceAt_singleton_get hrest)
+        have hs1 := step_of_codeAt_mkAddI64 (s := s1) (codeSliceAt_singleton_get hrest)
         rw [show s1.frame = f1 from rfl, hfg, u64_add_neg_eq_sub] at hs1
         let f2 := AVM.frameSet f1 (UInt16.ofNat vs.length) (encVal c1 - encVal c2)
         have hr := reachIn_trans (reachIn_step hs0) (reachIn_step hs1)

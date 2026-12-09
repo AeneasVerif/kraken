@@ -150,9 +150,9 @@ private theorem emitOp_arith_addSub {R : RB64.Prog} {info : RB64.FnInfo}
       let code : List RB64.Instr :=
         let d := UInt16.ofNat vs.length
         if n == 0 then [.movi d 0]
-        else if n == 64 then QbeToRB64.emitBinComm vs.length a b .add .addi
+        else if n == 64 then QbeToRB64.emitBinComm vs.length a b .add mkAddI64
         else if n == 32 then QbeToRB64.emitBinComm vs.length a b .addzw .addizw
-        else QbeToRB64.emitBinComm vs.length a b .add .addi ++
+        else QbeToRB64.emitBinComm vs.length a b .add mkAddI64 ++
           [RB64.Instr.andi d d (widthMask n)]
       change RB64.CodeSliceAt R.code s.pc code at hcode
       change ∃ frame', RB64.ReachIn R code.length s
@@ -168,8 +168,9 @@ private theorem emitOp_arith_addSub {R : RB64.Prog} {info : RB64.FnInfo}
         · subst hn64
           simp only [beq_self_eq_true, ↓reduceIte] at hcode ⊢
           rw [widthMask_64, u64_and_mask64] at hx
-          exact reachIn_emitBinComm h65 s vs a b va vb vr .add .addi (· + ·)
-            (fun _ _ _ _ hg => step_of_codeAt_add hg) (fun _ _ _ _ hg => step_of_codeAt_addi hg)
+          exact reachIn_emitBinComm h65 s vs a b va vb vr .add mkAddI64 (· + ·)
+            (fun _ _ _ _ hg => step_of_codeAt_add hg)
+            (fun _ _ _ _ hg => step_of_codeAt_mkAddI64 hg)
             hx (by rw [UInt64.add_comm, hx]) hcode hrel hreq hlen ha hb
         · have hne64 : (n == 64) = false := beq_false_of_ne hn64
           simp only [hne64, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
@@ -184,8 +185,9 @@ private theorem emitOp_arith_addSub {R : RB64.Prog} {info : RB64.FnInfo}
               hx (by rw [UInt64.add_comm, hx]) hcode hrel hreq hlen ha hb
           · have hne32 : (n == 32) = false := beq_false_of_ne hn32
             simp only [hne32, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
-            exact reachIn_emitBinComm_mask h65 s vs a b va vb vr (widthMask n) .add .addi (· + ·)
-              (fun _ _ _ _ hg => step_of_codeAt_add hg) (fun _ _ _ _ hg => step_of_codeAt_addi hg)
+            exact reachIn_emitBinComm_mask h65 s vs a b va vb vr (widthMask n) .add mkAddI64 (· + ·)
+              (fun _ _ _ _ hg => step_of_codeAt_add hg)
+              (fun _ _ _ _ hg => step_of_codeAt_mkAddI64 hg)
               (UInt64.add_comm _ _) hx hcode hrel hreq hlen ha hb
     | float _ | pair _ _ => simp [Ty.wordSupported] at hsup
   | sub t =>
@@ -477,8 +479,8 @@ private theorem emitOp_arith_bitwise {R : RB64.Prog} {info : RB64.FnInfo}
       rw [encVal_eq_enc, encVal_eq_enc, encVal_eq_enc]; exact hsim.1
     cases t with
     | bool | bits _ =>
-      exact reachIn_emitBinComm h65 s vs a b va vb vr .xor .xori (· ^^^ ·)
-        (fun _ _ _ _ hg => step_of_codeAt_xor hg) (fun _ _ _ _ hg => step_of_codeAt_xori hg)
+      exact reachIn_emitBinComm h65 s vs a b va vb vr .xor mkXorI (· ^^^ ·)
+        (fun _ _ _ _ hg => step_of_codeAt_xor hg) (fun _ _ _ _ hg => step_of_codeAt_mkXorI hg)
         hx (by rw [UInt64.xor_comm, hx]) hcode hrel hreq hlen ha hb
     | float _ | pair _ _ => simp [Ty.wordSupported] at hsup
   | not t =>

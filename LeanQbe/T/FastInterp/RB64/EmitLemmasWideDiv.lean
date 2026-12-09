@@ -31,8 +31,8 @@ open LeanQbe.T.FastInterp.QbeToRB64
 
 /-! ## Word Identities for Wide Ops -/
 
-private theorem bool_sltiu1_xor1 (c : Bool) :
-    (if encVal (t := .bool) c < 1 then (1 : UInt64) else 0) ^^^ 1 = encVal (t := .bool) c := by
+private theorem bool_cmpi1_zero (c : Bool) :
+    evalCmp 1 Width.w64.shift (encVal (t := .bool) c) 0 = encVal (t := .bool) c := by
   cases c <;> decide
 
 private theorem addc_shr_eq_cout {n : Nat} (hn0 : 0 < n) (hn : n < 64)
@@ -164,12 +164,12 @@ private theorem emitOp_addc_sound {R : RB64.Prog} {info : RB64.FnInfo}
     if n == 64 then QbeToRB64.emitTern2 vs.length a b c .addc
     else if n == 0 then
       let (pre, sc, _) := QbeToRB64.materializeArg vs.length (vs.length + 2) c
-      pre ++ [.movi d0 0, .sltiu d1 sc 1, .xori d1 d1 1]
+      pre ++ [.movi d0 0, .opt (.cmpi 1 d1 sc 0 .w64)]
     else
       let (pre0, sa, sc1) := QbeToRB64.materializeArg vs.length (vs.length + 2) a
       let (pre1, sb, sc2) := QbeToRB64.materializeArg vs.length sc1 b
       let (pre2, sc, _) := QbeToRB64.materializeArg vs.length sc2 c
-      pre0 ++ pre1 ++ pre2 ++ [.sltiu d1 sc 1, .xori d1 d1 1, .add d0 sa sb, .add d0 d0 d1,
+      pre0 ++ pre1 ++ pre2 ++ [.opt (.cmpi 1 d1 sc 0 .w64), .add d0 sa sb, .add d0 d0 d1,
         .srli d1 d0 (UInt8.ofNat n), .andi d0 d0 (widthMask n)]
   change RB64.CodeSliceAt R.code s.pc code at hcode
   change ∃ frame', RB64.ReachIn R code.length s
@@ -200,8 +200,7 @@ private theorem emitOp_addc_sound {R : RB64.Prog} {info : RB64.FnInfo}
       rcases reachIn_materializeArg (codeSliceAt_append_left hcode) hrel hc0 (by omega) (by omega)
           h65 hlen with ⟨f1, hr1, hflen1, _, hpres1, hgc, _, _⟩
       rcases codeSliceAt_cons.mp (codeSliceAt_append_right hcode) with ⟨hg0, hc1⟩
-      rcases codeSliceAt_cons.mp hc1 with ⟨hg1, hc2⟩
-      have hg2 := codeSliceAt_singleton_get hc2
+      have hg1 := codeSliceAt_singleton_get hc1
       have hr0 : encVal r0 = 0 := bv0_encVal_eq_zero r0
       have hr1_eq : encVal r1 = encVal vc := by
         dsimp only [evalAddc] at hf
@@ -222,35 +221,26 @@ private theorem emitOp_addc_sound {R : RB64.Prog} {info : RB64.FnInfo}
         | imm _ =>
           change d0.toNat ≠ (UInt16.ofNat (vs.length + 2)).toNat
           rw [hd0, u16_toNat_ofNat_lt (by omega)]; omega
-      have hs1 := step_of_codeAt_sltiu (s := s2) (by simpa only [s2, s1, Nat.add_assoc] using hg1)
+      have hs1 := step_of_codeAt_cmpi (s := s2) (by simpa only [s2, s1, Nat.add_assoc] using hg1)
       have hgc2 : AVM.frameGet f2 m.2.1 = encVal vc := by rw [frameGet_frameSet_ne _ hne_d0_sc, hgc]
-      rw [show s2.frame = f2 from rfl, hgc2] at hs1
-      let f3 := AVM.frameSet f2 d1 (if encVal vc < 1 then 1 else 0)
-      let s3 : AVM.State := { s2 with pc := s2.pc + 1, frame := f3 }
-      have hs2 := step_of_codeAt_xori (s :=
-        s3) (by simpa only [s3, s2, s1, Nat.add_assoc] using hg2)
-      have hgd3 : AVM.frameGet f3 d1 = if encVal vc < 1 then 1 else 0 :=
-        frameGet_frameSet_self _ (by rw [frameSet_length, hflen1]; omega)
-      rw [show s3.frame = f3 from rfl, hgd3, bool_sltiu1_xor1, ← hr1_eq] at hs2
-      let f4 := AVM.frameSet f3 d1 (encVal r1)
-      have hrAll := reachIn_trans hr1 (reachIn_trans (reachIn_step hs0)
-        (reachIn_trans (reachIn_step hs1) (reachIn_step hs2)))
-      have hpres4 : ∀ k, k < vs.length → f4[k]? = s.frame[k]? := fun k hk =>
+      rw [show s2.frame = f2 from rfl, hgc2, bool_cmpi1_zero, ← hr1_eq] at hs1
+      let f3 := AVM.frameSet f2 d1 (encVal r1)
+      have hrAll := reachIn_trans hr1 (reachIn_trans (reachIn_step hs0) (reachIn_step hs1))
+      have hpres3 : ∀ k, k < vs.length → f3[k]? = s.frame[k]? := fun k hk =>
         (frameSet_getElem?_ne _ (by omega)).trans
-          ((frameSet_getElem?_ne _ (by omega)).trans
-            ((frameSet_getElem?_ne _ (by omega)).trans (hpres1 k (by omega))))
-      have hv0 : f4[vs.length]? = some (encVal r0) := by
-        rw [frameSet_getElem?_ne _ (by omega), frameSet_getElem?_ne _ (by omega)]
+          ((frameSet_getElem?_ne _ (by omega)).trans (hpres1 k (by omega)))
+      have hv0 : f3[vs.length]? = some (encVal r0) := by
+        rw [frameSet_getElem?_ne _ (by omega)]
         simpa only [hd0] using frameSet_getElem?_self (f := f1) (s := d0) (encVal r0) (by omega)
-      have hv1 : f4[vs.length + 1]? = some (encVal r1) := by
-        simpa only [hd1] using frameSet_getElem?_self (f := f3) (s := d1) (encVal r1)
-          (by simp only [f3, f2, frameSet_length, hflen1]; omega)
+      have hv1 : f3[vs.length + 1]? = some (encVal r1) := by
+        simpa only [hd1] using frameSet_getElem?_self (f := f2) (s := d1) (encVal r1)
+          (by simp only [f2, frameSet_length, hflen1]; omega)
       simp only [List.length_append, List.length_cons, List.length_nil]
-      exact ⟨f4, by simpa only [s3, s2, s1, Nat.add_assoc] using hrAll,
-        by simp only [f4, f3, f2, frameSet_length, hflen1], by omega,
-        envRel_push2 hrel (by simp only [f4, f3, f2, frameSet_length, hflen1, hlen])
-          (by omega) (by omega) hpres4 r0 r1 hv0 hv1,
-        hpres4⟩
+      exact ⟨f3, by simpa only [s2, s1, Nat.add_assoc] using hrAll,
+        by simp only [f3, f2, frameSet_length, hflen1], by omega,
+        envRel_push2 hrel (by simp only [f3, f2, frameSet_length, hflen1, hlen])
+          (by omega) (by omega) hpres3 r0 r1 hv0 hv1,
+        hpres3⟩
     · have hpos : 0 < n := Nat.pos_of_ne_zero hn0
       have hne0 : (n == 0) = false := beq_false_of_ne hn0
       simp only [hne0, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
@@ -261,7 +251,7 @@ private theorem emitOp_addc_sound {R : RB64.Prog} {info : RB64.FnInfo}
       let m1 := QbeToRB64.materializeArg vs.length m0.2.2 b
       let m2 := QbeToRB64.materializeArg vs.length m1.2.2 c
       have hcode' : RB64.CodeSliceAt R.code s.pc ((m0.1 ++ m1.1 ++ m2.1) ++
-          [.sltiu d1 m2.2.1 1, .xori d1 d1 1, .add d0 m0.2.1 m1.2.1, .add d0 d0 d1,
+          [.opt (.cmpi 1 d1 m2.2.1 0 .w64), .add d0 m0.2.1 m1.2.1, .add d0 d0 d1,
            .srli d1 d0 (UInt8.ofNat n), .andi d0 d0 (widthMask n)]) := by
         simpa only [List.append_assoc] using hcode
       rcases reachIn_mat3 a b c va vb vc (codeSliceAt_append_left hcode') hrel ha hb hc0
@@ -290,43 +280,35 @@ private theorem emitOp_addc_sound {R : RB64.Prog} {info : RB64.FnInfo}
       rcases codeSliceAt_cons.mp hc1 with ⟨hg1, hc2⟩
       rcases codeSliceAt_cons.mp hc2 with ⟨hg2, hc3⟩
       rcases codeSliceAt_cons.mp hc3 with ⟨hg3, hc4⟩
-      rcases codeSliceAt_cons.mp hc4 with ⟨hg4, hc5⟩
-      have hg5 := codeSliceAt_singleton_get hc5
+      have hg4 := codeSliceAt_singleton_get hc4
       let s3 : AVM.State := { s with pc :=
         s.pc + (m0.1.length + m1.1.length + m2.1.length), frame := f3 }
-      have hs0 := step_of_codeAt_sltiu (s := s3) hg0
-      rw [show s3.frame = f3 from rfl, hgc] at hs0
-      let f4 := AVM.frameSet f3 d1 (if encVal vc < 1 then 1 else 0)
-      let s4 : AVM.State := { s3 with pc := s3.pc + 1, frame := f4 }
-      have hs1 := step_of_codeAt_xori (s := s4) (by simpa only [s4, s3, Nat.add_assoc] using hg1)
-      have hd1_4 : AVM.frameGet f4 d1 = if encVal vc < 1 then 1 else 0 :=
-        frameGet_frameSet_self _ (by omega)
-      rw [show s4.frame = f4 from rfl, hd1_4, bool_sltiu1_xor1] at hs1
-      let f5 := AVM.frameSet f4 d1 (encVal vc)
-      let s5 : AVM.State := { s4 with pc := s4.pc + 1, frame := f5 }
-      have hs2 := step_of_codeAt_add (s := s5) (by simpa only [s5, s4, s3, Nat.add_assoc] using hg2)
+      have hs0 := step_of_codeAt_cmpi (s := s3) hg0
+      rw [show s3.frame = f3 from rfl, hgc, bool_cmpi1_zero] at hs0
+      let f5 := AVM.frameSet f3 d1 (encVal vc)
+      let s5 : AVM.State := { s3 with pc := s3.pc + 1, frame := f5 }
+      have hs2 := step_of_codeAt_add (s := s5) (by simpa only [s5, s3, Nat.add_assoc] using hg1)
       have hga5 : AVM.frameGet f5 m0.2.1 = encVal va := by
-        rw [frameGet_frameSet_ne _ hne_d1_a, frameGet_frameSet_ne _ hne_d1_a, hga]
+        rw [frameGet_frameSet_ne _ hne_d1_a, hga]
       have hgb5 : AVM.frameGet f5 m1.2.1 = encVal vb := by
-        rw [frameGet_frameSet_ne _ hne_d1_b, frameGet_frameSet_ne _ hne_d1_b, hgb]
+        rw [frameGet_frameSet_ne _ hne_d1_b, hgb]
       rw [show s5.frame = f5 from rfl, hga5, hgb5] at hs2
       let f6 := AVM.frameSet f5 d0 (encVal va + encVal vb)
       let s6 : AVM.State := { s5 with pc := s5.pc + 1, frame := f6 }
-      have hs3 := step_of_codeAt_add (s :=
-        s6) (by simpa only [s6, s5, s4, s3, Nat.add_assoc] using hg3)
+      have hs3 := step_of_codeAt_add (s := s6) (by simpa only [s6, s5, s3, Nat.add_assoc] using hg2)
       have hd0_6 : AVM.frameGet f6 d0 = encVal va + encVal vb :=
-        frameGet_frameSet_self _ (by simp only [f5, f4, frameSet_length, hflen3]; omega)
+        frameGet_frameSet_self _ (by simp only [f5, frameSet_length, hflen3]; omega)
       have hd1_6 : AVM.frameGet f6 d1 = encVal vc := by
         rw [frameGet_frameSet_ne _ (by omega)]
-        exact frameGet_frameSet_self _ (by rw [frameSet_length, hflen3]; omega)
+        exact frameGet_frameSet_self _ (by omega)
       rw [show s6.frame = f6 from rfl, hd0_6, hd1_6] at hs3
       let sum := encVal va + encVal vb + encVal vc
       let f7 := AVM.frameSet f6 d0 sum
       let s7 : AVM.State := { s6 with pc := s6.pc + 1, frame := f7 }
       have hs4 := step_of_codeAt_srli (s := s7)
-        (by simpa only [s7, s6, s5, s4, s3, Nat.add_assoc] using hg4)
+        (by simpa only [s7, s6, s5, s3, Nat.add_assoc] using hg3)
       have hd0_7 : AVM.frameGet f7 d0 = sum :=
-        frameGet_frameSet_self _ (by simp only [f6, f5, f4, frameSet_length, hflen3]; omega)
+        frameGet_frameSet_self _ (by simp only [f6, f5, frameSet_length, hflen3]; omega)
       have haddc_ne64 : (UInt8.ofNat n == 64) = false := by
         apply beq_false_of_ne; intro h
         have := congrArg UInt8.toNat h
@@ -344,33 +326,32 @@ private theorem emitOp_addc_sound {R : RB64.Prog} {info : RB64.FnInfo}
       let f8 := AVM.frameSet f7 d1 (encVal r1)
       let s8 : AVM.State := { s7 with pc := s7.pc + 1, frame := f8 }
       have hs5 := step_of_codeAt_andi (s := s8)
-        (by simpa only [s8, s7, s6, s5, s4, s3, Nat.add_assoc] using hg5)
+        (by simpa only [s8, s7, s6, s5, s3, Nat.add_assoc] using hg4)
       have hd0_8 : AVM.frameGet f8 d0 = sum := by
         rw [frameGet_frameSet_ne _ (by omega), hd0_7]
       rw [show s8.frame = f8 from rfl, hd0_8, hr0_eq] at hs5
       let f9 := AVM.frameSet f8 d0 (encVal r0)
       have hrAll := reachIn_trans hr3 (reachIn_trans (reachIn_step hs0)
-        (reachIn_trans (reachIn_step hs1) (reachIn_trans (reachIn_step hs2)
+        (reachIn_trans (reachIn_step hs2)
           (reachIn_trans (reachIn_step hs3)
-            (reachIn_trans (reachIn_step hs4) (reachIn_step hs5))))))
+            (reachIn_trans (reachIn_step hs4) (reachIn_step hs5)))))
       have hpres9 : ∀ k, k < vs.length → f9[k]? = s.frame[k]? := fun k hk =>
         (frameSet_getElem?_ne _ (by omega)).trans
           ((frameSet_getElem?_ne _ (by omega)).trans
             ((frameSet_getElem?_ne _ (by omega)).trans
               ((frameSet_getElem?_ne _ (by omega)).trans
-                ((frameSet_getElem?_ne _ (by omega)).trans
-                  ((frameSet_getElem?_ne _ (by omega)).trans (hpres3 k (by omega)))))))
+                ((frameSet_getElem?_ne _ (by omega)).trans (hpres3 k (by omega))))))
       have hv0 : f9[vs.length]? = some (encVal r0) := by
         simpa only [hd0] using frameSet_getElem?_self (f := f8) (s := d0) (encVal r0)
-          (by simp only [f8, f7, f6, f5, f4, frameSet_length, hflen3]; omega)
+          (by simp only [f8, f7, f6, f5, frameSet_length, hflen3]; omega)
       have hv1 : f9[vs.length + 1]? = some (encVal r1) := by
         rw [frameSet_getElem?_ne _ (by omega)]
         simpa only [hd1] using frameSet_getElem?_self (f := f7) (s := d1) (encVal r1)
-          (by simp only [f7, f6, f5, f4, frameSet_length, hflen3]; omega)
+          (by simp only [f7, f6, f5, frameSet_length, hflen3]; omega)
       simp only [List.length_append, List.length_cons, List.length_nil, ← Nat.add_assoc]
-      exact ⟨f9, by simpa only [s8, s7, s6, s5, s4, s3, Nat.add_assoc] using hrAll,
-        by simp only [f9, f8, f7, f6, f5, f4, frameSet_length, hflen3], by omega,
-        envRel_push2 hrel (by simp only [f9, f8, f7, f6, f5, f4, frameSet_length, hflen3, hlen])
+      exact ⟨f9, by simpa only [s8, s7, s6, s5, s3, Nat.add_assoc] using hrAll,
+        by simp only [f9, f8, f7, f6, f5, frameSet_length, hflen3], by omega,
+        envRel_push2 hrel (by simp only [f9, f8, f7, f6, f5, frameSet_length, hflen3, hlen])
           (by omega) (by omega) hpres9 r0 r1 hv0 hv1,
         hpres9⟩
 
@@ -415,7 +396,7 @@ private theorem emitOp_subb_sound {R : RB64.Prog} {info : RB64.FnInfo}
     if n == 64 then QbeToRB64.emitTern2 vs.length a b c .subb
     else if n == 0 then
       let (pre, sc, _) := QbeToRB64.materializeArg vs.length (vs.length + 2) c
-      pre ++ [.movi d0 0, .sltiu d1 sc 1, .xori d1 d1 1]
+      pre ++ [.movi d0 0, .opt (.cmpi 1 d1 sc 0 .w64)]
     else QbeToRB64.emitTern2 vs.length a b c .subb ++ [.andi d0 d0 (widthMask n)]
   change RB64.CodeSliceAt R.code s.pc code at hcode
   change ∃ frame', RB64.ReachIn R code.length s
@@ -445,8 +426,7 @@ private theorem emitOp_subb_sound {R : RB64.Prog} {info : RB64.FnInfo}
       rcases reachIn_materializeArg (codeSliceAt_append_left hcode) hrel hc0 (by omega) (by omega)
           h65 hlen with ⟨f1, hr1, hflen1, _, hpres1, hgc, _, _⟩
       rcases codeSliceAt_cons.mp (codeSliceAt_append_right hcode) with ⟨hg0, hc1⟩
-      rcases codeSliceAt_cons.mp hc1 with ⟨hg1, hc2⟩
-      have hg2 := codeSliceAt_singleton_get hc2
+      have hg1 := codeSliceAt_singleton_get hc1
       have hr0 : encVal r0 = 0 := bv0_encVal_eq_zero r0
       have hr1_eq : encVal r1 = encVal vc := by
         dsimp only [evalSubb] at hf
@@ -467,35 +447,26 @@ private theorem emitOp_subb_sound {R : RB64.Prog} {info : RB64.FnInfo}
         | imm _ =>
           change d0.toNat ≠ (UInt16.ofNat (vs.length + 2)).toNat
           rw [hd0, u16_toNat_ofNat_lt (by omega)]; omega
-      have hs1 := step_of_codeAt_sltiu (s := s2) (by simpa only [s2, s1, Nat.add_assoc] using hg1)
+      have hs1 := step_of_codeAt_cmpi (s := s2) (by simpa only [s2, s1, Nat.add_assoc] using hg1)
       have hgc2 : AVM.frameGet f2 m.2.1 = encVal vc := by rw [frameGet_frameSet_ne _ hne_d0_sc, hgc]
-      rw [show s2.frame = f2 from rfl, hgc2] at hs1
-      let f3 := AVM.frameSet f2 d1 (if encVal vc < 1 then 1 else 0)
-      let s3 : AVM.State := { s2 with pc := s2.pc + 1, frame := f3 }
-      have hs2 := step_of_codeAt_xori (s :=
-        s3) (by simpa only [s3, s2, s1, Nat.add_assoc] using hg2)
-      have hgd3 : AVM.frameGet f3 d1 = if encVal vc < 1 then 1 else 0 :=
-        frameGet_frameSet_self _ (by rw [frameSet_length, hflen1]; omega)
-      rw [show s3.frame = f3 from rfl, hgd3, bool_sltiu1_xor1, ← hr1_eq] at hs2
-      let f4 := AVM.frameSet f3 d1 (encVal r1)
-      have hrAll := reachIn_trans hr1 (reachIn_trans (reachIn_step hs0)
-        (reachIn_trans (reachIn_step hs1) (reachIn_step hs2)))
-      have hpres4 : ∀ k, k < vs.length → f4[k]? = s.frame[k]? := fun k hk =>
+      rw [show s2.frame = f2 from rfl, hgc2, bool_cmpi1_zero, ← hr1_eq] at hs1
+      let f3 := AVM.frameSet f2 d1 (encVal r1)
+      have hrAll := reachIn_trans hr1 (reachIn_trans (reachIn_step hs0) (reachIn_step hs1))
+      have hpres3 : ∀ k, k < vs.length → f3[k]? = s.frame[k]? := fun k hk =>
         (frameSet_getElem?_ne _ (by omega)).trans
-          ((frameSet_getElem?_ne _ (by omega)).trans
-            ((frameSet_getElem?_ne _ (by omega)).trans (hpres1 k (by omega))))
-      have hv0 : f4[vs.length]? = some (encVal r0) := by
-        rw [frameSet_getElem?_ne _ (by omega), frameSet_getElem?_ne _ (by omega)]
+          ((frameSet_getElem?_ne _ (by omega)).trans (hpres1 k (by omega)))
+      have hv0 : f3[vs.length]? = some (encVal r0) := by
+        rw [frameSet_getElem?_ne _ (by omega)]
         simpa only [hd0] using frameSet_getElem?_self (f := f1) (s := d0) (encVal r0) (by omega)
-      have hv1 : f4[vs.length + 1]? = some (encVal r1) := by
-        simpa only [hd1] using frameSet_getElem?_self (f := f3) (s := d1) (encVal r1)
-          (by simp only [f3, f2, frameSet_length, hflen1]; omega)
+      have hv1 : f3[vs.length + 1]? = some (encVal r1) := by
+        simpa only [hd1] using frameSet_getElem?_self (f := f2) (s := d1) (encVal r1)
+          (by simp only [f2, frameSet_length, hflen1]; omega)
       simp only [List.length_append, List.length_cons, List.length_nil]
-      exact ⟨f4, by simpa only [s3, s2, s1, Nat.add_assoc] using hrAll,
-        by simp only [f4, f3, f2, frameSet_length, hflen1], by omega,
-        envRel_push2 hrel (by simp only [f4, f3, f2, frameSet_length, hflen1, hlen])
-          (by omega) (by omega) hpres4 r0 r1 hv0 hv1,
-        hpres4⟩
+      exact ⟨f3, by simpa only [s2, s1, Nat.add_assoc] using hrAll,
+        by simp only [f3, f2, frameSet_length, hflen1], by omega,
+        envRel_push2 hrel (by simp only [f3, f2, frameSet_length, hflen1, hlen])
+          (by omega) (by omega) hpres3 r0 r1 hv0 hv1,
+        hpres3⟩
     · have hne0 : (n == 0) = false := beq_false_of_ne hn0
       simp only [hne0, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
       let raw := (evalSubb RB64.mask64 (encVal va) (encVal vb) (encVal vc)).1

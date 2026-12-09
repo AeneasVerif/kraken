@@ -108,6 +108,7 @@ public import LeanQbe.T.FastInterp.RB64.Compile
 public import LeanQbe.T.FastInterp.RB64.CompileLemmas
 public import LeanQbe.T.FastInterp.RB64.CompileLemmasCode
 public import LeanQbe.T.FastInterp.RB64.CompileLemmasRel
+public import LeanQbe.T.FastInterp.RB64.CoreIsa
 public import LeanQbe.T.FastInterp.RB64.E2ELemmas
 public import LeanQbe.T.FastInterp.RB64.Emit
 public import LeanQbe.T.FastInterp.RB64.EmitLemmas
@@ -119,15 +120,11 @@ public import LeanQbe.T.FastInterp.RB64.EmitLemmasShift
 public import LeanQbe.T.FastInterp.RB64.EmitLemmasWideDiv
 public import LeanQbe.T.FastInterp.RB64.Isa
 public import LeanQbe.T.FastInterp.RB64.KernelParityLemmas
-public import LeanQbe.T.FastInterp.RB64.Lower
-public import LeanQbe.T.FastInterp.RB64.LowerLemmas
-public import LeanQbe.T.FastInterp.RB64.LowerLemmasLoop
-public import LeanQbe.T.FastInterp.RB64.LowerLemmasOp
-public import LeanQbe.T.FastInterp.RB64.LowerLemmasWin
-public import LeanQbe.T.FastInterp.RB64.LowerLemmasWord
 public import LeanQbe.T.FastInterp.RB64.Sem
 public import LeanQbe.T.FastInterp.RB64.SemLemmas
 public import LeanQbe.T.FastInterp.RB64.Statements
+public import LeanQbe.T.FastInterp.RB64.ToFI
+public import LeanQbe.T.FastInterp.RB64.ToFILemmas
 public import LeanQbe.T.FastInterp.RB64.VM
 public import LeanQbe.T.FastInterp.RB64.WfLemmas
 public import LeanQbe.T.FastInterp.RB64.WfLemmasOp

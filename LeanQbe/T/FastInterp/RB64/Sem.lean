@@ -9,18 +9,15 @@ public import LeanQbe.T.FastInterp.Core.WordOps
 public import LeanQbe.T.FastInterp.Core.AVMState
 
 /-!
-# RB64 Reference Operational Semantics (`LeanQbe.T.FastInterp.RB64.Sem`)
+# Unified 4-Family RB64 Reference Operational Semantics (`LeanQbe.T.FastInterp.RB64.Sem`)
 
-Defines the standalone RB64 reference virtual machine (`RB64.execIns`, `RB64.step`, `RB64.init`,
-`RB64.run`) reusing `FastInterp.AVM.{State, StepResult, RunResult, SavedFrame, frameGet, frameSet,
-memLoad, memStore, initFrame, readSlice, writeSlice}` directly, along with proof-level relations
-(`CodeSliceAt`, `ReachIn`).
+Defines the standalone RB64 reference virtual machine (`execCore`, `execOpt`, `execAmode`,
+`execFbr`, `execIns`, `step`, `init`, `run`) reusing `Core.WordOps` and `Core.AVMState` directly
+(100% M1-clean, zero imports of `FastInterp.Instr` or `FastInterp.Descr`), plus proof-level
+relations (`CodeSliceAt`, `ReachIn`).
 
-Semantics highlights:
-* All RV64I/Zbb shared mnemonics (including `sraiw`) have exact RV64 semantics.
-* `*zw` operations zero-extend 32-bit results with total semantics (no trap contracts).
-* Division/remainder VM intrinsics (`udivt`, `uremt`, `sdivt`, `sremt`, `udivz`, `sdivz`) match
-  `FastInterp.Descr` 1:1 via `RB64.Width`.
+Every dispatch on `RB64.Instr` uses strict 2-level 4-arm dispatch (`core | opt | amode | fbr`) to
+avoid `.olean` matcher bloat (`A8`).
 -/
 
 set_option autoImplicit false
@@ -42,10 +39,6 @@ def mask64 : UInt64 := 0xffffffffffffffff
 /-- Zero-extend low 32 bits of `x`. -/
 @[inline] def zext32 (x : UInt64) : UInt64 :=
   x &&& mask32
-
-/-- Zero-extend low 16 bits of `x`. -/
-@[inline] def zext16 (x : UInt64) : UInt64 :=
-  x &&& 0xffff
 
 /-- Sign-extend low 8 bits of `x` to 64 bits. -/
 @[inline] def sext8U (x : UInt64) : UInt64 :=
@@ -90,30 +83,27 @@ def mask64 : UInt64 := 0xffffffffffffffff
   let sh := (amt &&& 63).toUInt64
   (a >>> sh) ||| (a <<< ((64 - sh) &&& 63))
 
-/-! ## Reference Virtual Machine (`execIns`, `step`, `init`, `run`) -/
+/-! ## Strict 2-Level Per-Family Execution (`execCore`, `execOpt`, `execAmode`, `execFbr`) -/
 
-/-- Shared single-instruction step body elaborated into both `execIns` and `step` so `step`
-retains its direct `match` equational unfolding while remaining definitionally equal (`rfl`)
-to `match P.code[s.pc]? with | none => .trap | some i => execIns P.fns i s`. -/
-local macro "rb64ExecInsBody(" fns:term "," ins:ident "," s:ident ")" : term => `(
-  let get (r : Slot) : UInt64 := AVM.frameGet ($s).frame r
+/-- Execute one `CoreOp` instruction against function table `fns` from `AVM.State` `s`. -/
+def execCore (fns : Array FnInfo) (ins : CoreOp) (s : AVM.State) : AVM.StepResult :=
+  let get (r : Slot) : UInt64 := AVM.frameGet s.frame r
   let set1 (d : Slot) (v : UInt64) : AVM.StepResult :=
-    .next { $s:ident with pc := ($s).pc + 1, frame := AVM.frameSet ($s).frame d v }
+    .next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame d v }
   let set2 (d0 d1 : Slot) (v0 v1 : UInt64) : AVM.StepResult :=
-    let f1 := AVM.frameSet ($s).frame d0 v0
-    .next { $s:ident with pc := ($s).pc + 1, frame := AVM.frameSet f1 d1 v1 }
-  let ldMem (bytes : Nat) (d b : Slot) (disp mask : UInt64) (ext : UInt64 → UInt64) :
-      AVM.StepResult :=
-    match AVM.memLoad ($s).mem bytes false (get b + disp) mask with
+    let f1 := AVM.frameSet s.frame d0 v0
+    .next { s with pc := s.pc + 1, frame := AVM.frameSet f1 d1 v1 }
+  let ldMem (bytes : Nat) (d b : Slot) (disp mask : UInt64) : AVM.StepResult :=
+    match AVM.memLoad s.mem bytes false (get b + disp) mask with
     | none => .trap
-    | some v => set1 d (ext v)
+    | some v => set1 d v
   let stMem (bytes : Nat) (v b : Slot) (disp : UInt64) : AVM.StepResult :=
-    match AVM.memStore ($s).mem bytes (get b + disp) (get v) with
+    match AVM.memStore s.mem bytes (get b + disp) (get v) with
     | none => .trap
-    | some m' => .next { $s:ident with pc := ($s).pc + 1, mem := m' }
+    | some m' => .next { s with pc := s.pc + 1, mem := m' }
   let br (cond : Bool) (tgt : UInt32) : AVM.StepResult :=
-    .next { $s:ident with pc := if cond then tgt.toNat else ($s).pc + 1 }
-  match ($ins) with
+    .next { s with pc := if cond then tgt.toNat else s.pc + 1 }
+  match ins with
   | .add d a b => set1 d (get a + get b)
   | .sub d a b => set1 d (get a - get b)
   | .and d a b => set1 d (get a &&& get b)
@@ -125,10 +115,6 @@ local macro "rb64ExecInsBody(" fns:term "," ins:ident "," s:ident ")" : term => 
   | .mul d a b => set1 d (get a * get b)
   | .rol d a b => set1 d (evalRol64 (get a) (get b))
   | .ror d a b => set1 d (evalRor64 (get a) (get b))
-  | .slt d a b => set1 d (if (get a).toInt64 < (get b).toInt64 then 1 else 0)
-  | .sltu d a b => set1 d (if get a < get b then 1 else 0)
-  | .seq d a b => set1 d (if get a == get b then 1 else 0)
-  | .sne d a b => set1 d (if get a != get b then 1 else 0)
   | .addzw d a b => set1 d ((get a + get b) &&& mask32)
   | .subzw d a b => set1 d ((get a - get b) &&& mask32)
   | .mulzw d a b => set1 d ((get a * get b) &&& mask32)
@@ -139,8 +125,6 @@ local macro "rb64ExecInsBody(" fns:term "," ins:ident "," s:ident ")" : term => 
   | .andi d a imm => set1 d (get a &&& imm)
   | .ori d a imm => set1 d (get a ||| imm)
   | .xori d a imm => set1 d (get a ^^^ imm)
-  | .slti d a imm => set1 d (if (get a).toInt64 < imm.toInt64 then 1 else 0)
-  | .sltiu d a imm => set1 d (if get a < imm then 1 else 0)
   | .addizw d a imm => set1 d ((get a + imm) &&& mask32)
   | .sllizw d a amt => set1 d ((get a <<< (amt &&& 31).toUInt64) &&& mask32)
   | .sraiw d a amt => set1 d (evalSraiw amt (get a))
@@ -155,7 +139,6 @@ local macro "rb64ExecInsBody(" fns:term "," ins:ident "," s:ident ")" : term => 
   | .sextb d a => set1 d (sext8U (get a))
   | .sexth d a => set1 d (sext16U (get a))
   | .sextw d a => set1 d (sext32U (get a))
-  | .zexth d a => set1 d (zext16 (get a))
   | .zextw d a => set1 d (zext32 (get a))
   | .clz d a => set1 d (clz64 (get a))
   | .ctz d a => set1 d (ctz64 (get a))
@@ -180,15 +163,15 @@ local macro "rb64ExecInsBody(" fns:term "," ins:ident "," s:ident ")" : term => 
     set1 d (if bv == 0 then 0 else get a / bv)
   | .sdivz d a b w =>
     set1 d (evalSdiv0 w.shift w.mask (get a) (get b))
-  | .lbu d b disp => ldMem 1 d b disp 0xff id
-  | .lhu d b disp => ldMem 2 d b disp 0xffff id
-  | .lwu d b disp => ldMem 4 d b disp mask32 id
-  | .ld d b disp => ldMem 8 d b disp mask64 id
+  | .lbu d b disp => ldMem 1 d b disp 0xff
+  | .lhu d b disp => ldMem 2 d b disp 0xffff
+  | .lwu d b disp => ldMem 4 d b disp mask32
+  | .ld d b disp => ldMem 8 d b disp mask64
   | .sb v b disp => stMem 1 v b disp
   | .sh v b disp => stMem 2 v b disp
   | .sw v b disp => stMem 4 v b disp
   | .sd v b disp => stMem 8 v b disp
-  | .jmp tgt => .next { $s:ident with pc := tgt.toNat }
+  | .jmp tgt => .next { s with pc := tgt.toNat }
   | .beqz c tgt => br (get c == 0) tgt
   | .bnez c tgt => br (get c != 0) tgt
   | .beq a b tgt => br (get a == get b) tgt
@@ -206,41 +189,110 @@ local macro "rb64ExecInsBody(" fns:term "," ins:ident "," s:ident ")" : term => 
     let (r0, r1) := umul64 (get a) (get b)
     set2 d0 d1 r0 r1
   | .bcall fnIdx argBase retBase =>
-    match ($fns)[fnIdx.toNat]? with
+    match fns[fnIdx.toNat]? with
     | none => .trap
     | some callee =>
-      let args := AVM.readSlice ($s).frame argBase.toNat callee.arity.toNat
-      let saved : AVM.SavedFrame := ⟨($s).pc + 1, ($s).frame, ($s).retCount, retBase⟩
+      let args := AVM.readSlice s.frame argBase.toNat callee.arity.toNat
+      let saved : AVM.SavedFrame := ⟨s.pc + 1, s.frame, s.retCount, retBase⟩
       .next {
         pc := callee.entry.toNat
         frame := AVM.initFrame callee.numSlots.toNat args
         retCount := callee.retCount.toNat
-        mem := ($s).mem
-        stk := saved :: ($s).stk
+        mem := s.mem
+        stk := saved :: s.stk
       }
   | .bret resBase =>
-    let res := AVM.readSlice ($s).frame resBase.toNat ($s).retCount
-    match ($s).stk with
-    | [] => .done res ($s).mem
+    let res := AVM.readSlice s.frame resBase.toNat s.retCount
+    match s.stk with
+    | [] => .done res s.mem
     | saved :: rest =>
       .next {
         pc := saved.pc
         frame := AVM.writeSlice saved.frame saved.retBase.toNat res
         retCount := saved.retCount
-        mem := ($s).mem
+        mem := s.mem
         stk := rest
       }
-  | .trap => .trap)
+  | .trap => .trap
 
-/-- Execute one RB64 instruction `ins` against function table `fns` from `AVM.State` `s`. -/
+/-- Execute one `OptOp` instruction from `AVM.State` `s`. -/
+def execOpt (ins : OptOp) (s : AVM.State) : AVM.StepResult :=
+  let get (r : Slot) : UInt64 := AVM.frameGet s.frame r
+  let set1 (d : Slot) (v : UInt64) : AVM.StepResult :=
+    .next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame d v }
+  match ins with
+  | .cmp o d a b w => set1 d (evalCmp o w.shift (get a) (get b))
+  | .cmpi o d a imm w => set1 d (evalCmp o w.shift (get a) imm)
+  | .muli d a imm => set1 d (get a * imm)
+  | .mulizw d a imm => set1 d ((get a * imm) &&& mask32)
+  | .subi d a imm => set1 d (get a - imm)
+  | .subizw d a imm => set1 d ((get a - imm) &&& mask32)
+  | .negzw d a => set1 d ((0 - get a) &&& mask32)
+  | .clzw d a sh => set1 d (clz64 (get a) - sh.toUInt64)
+  | .ctzw d a n => set1 d (evalCtz n (get a))
+  | .bswapw d a sh => set1 d (bswap64 (get a) >>> sh.toUInt64)
+
+/-- Execute one `AmodeOp` instruction from `AVM.State` `s`. -/
+def execAmode (ins : AmodeOp) (s : AVM.State) : AVM.StepResult :=
+  let get (r : Slot) : UInt64 := AVM.frameGet s.frame r
+  let ldX (bytes : Nat) (scale : UInt64) (d b i : Slot) (disp mask : UInt64) : AVM.StepResult :=
+    let addr := get b + (get i <<< scale) + disp
+    match AVM.memLoad s.mem bytes false addr mask with
+    | none => .trap
+    | some v => .next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame d v }
+  let stX (bytes : Nat) (scale : UInt64) (v b i : Slot) (disp : UInt64) : AVM.StepResult :=
+    let addr := get b + (get i <<< scale) + disp
+    match AVM.memStore s.mem bytes addr (get v) with
+    | none => .trap
+    | some m' => .next { s with pc := s.pc + 1, mem := m' }
+  match ins with
+  | .ld1x d b i disp => ldX 1 0 d b i disp 0xff
+  | .st1x v b i disp => stX 1 0 v b i disp
+  | .ld4x d b i disp => ldX 4 2 d b i disp mask32
+  | .st4x v b i disp => stX 4 2 v b i disp
+  | .ld8x d b i disp => ldX 8 3 d b i disp mask64
+  | .st8x v b i disp => stX 8 3 v b i disp
+
+/-- Execute one `FbrOp` instruction from `AVM.State` `s`. -/
+def execFbr (ins : FbrOp) (s : AVM.State) : AVM.StepResult :=
+  let get (r : Slot) : UInt64 := AVM.frameGet s.frame r
+  let br (cond : Bool) (tgt : UInt32) : AVM.StepResult :=
+    .next { s with pc := if cond then tgt.toNat else s.pc + 1 }
+  match ins with
+  | .jeqi a imm tgt => br (get a == imm) tgt
+  | .jnei a imm tgt => br (get a != imm) tgt
+  | .jtst a imm tgt => br ((get a &&& imm) != 0) tgt
+  | .jntst a imm tgt => br ((get a &&& imm) == 0) tgt
+  | .jvgt b i tgt =>
+    match AVM.memLoad s.mem 1 false (get b + get i) 0xff with
+    | none => .trap
+    | some v => br (isSgt8 v) tgt
+  | .jvge b i tgt =>
+    match AVM.memLoad s.mem 1 false (get b + get i) 0xff with
+    | none => .trap
+    | some v => br (isSge8 v) tgt
+  | .jsgt8 a tgt => br (isSgt8 (get a)) tgt
+  | .jslt8 a tgt => br (isSlt8 (get a)) tgt
+  | .incjlt i lim tgt =>
+    let vi := get i + 1
+    let f' := AVM.frameSet s.frame i vi
+    let vlim := AVM.frameGet f' lim
+    .next { s with pc := if vi < vlim then tgt.toNat else s.pc + 1, frame := f' }
+
+/-- Execute one unified 4-family `RB64.Instr` against function table `fns` from `AVM.State` `s`
+(strict 4-arm outer dispatch). -/
 def execIns (fns : Array FnInfo) (ins : Instr) (s : AVM.State) : AVM.StepResult :=
-  rb64ExecInsBody(fns, ins, s)
+  match ins with
+  | .core i => execCore fns i s
+  | .opt i => execOpt i s
+  | .amode i => execAmode i s
+  | .fbr i => execFbr i s
 
 /-- Execute one instruction of `P` from `AVM.State` `s`. -/
 def step (P : Prog) (s : AVM.State) : AVM.StepResult :=
   match P.code[s.pc]? with
   | none => .trap
-  | some ins => rb64ExecInsBody(P.fns, ins, s)
+  | some ins => execIns P.fns ins s
 
 /-- `step` is definitionally equal (`rfl`) to dispatching `execIns` on `P.code[s.pc]?`. -/
 theorem step_eq_execIns (P : Prog) (s : AVM.State) :

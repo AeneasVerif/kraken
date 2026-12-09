@@ -95,13 +95,24 @@ def emitBinComm (depth : Nat) {t : Ty} (a b : Arg K t)
   | .imm c1, .imm c2 => [.movi d (encVal c1), mkRI d d (encVal c2)]
   | .var i, .var j => [mkRR d (slotOf depth i) (slotOf depth j)]
 
-/-- Emit 64-bit or zero-extended 32-bit subtraction, folding `- imm` into `addi`/`addizw`. -/
+/-- Emit 64-bit add-immediate, canonicalizing small negative immediates to `.opt (.subi ..)`. -/
+def mkAddI64 (d a : Slot) (imm : UInt64) : RB64.Instr :=
+  if imm ≤ mask32 then .addi d a imm
+  else if (0 - imm) ≤ mask32 then .opt (.subi d a (0 - imm))
+  else .addi d a imm
+
+/-- Emit 64-bit xor-immediate, canonicalizing `mask64` to `.core (.not ..)`. -/
+def mkXorI (d a : Slot) (imm : UInt64) : RB64.Instr :=
+  if imm == mask64 then .not d a
+  else .xori d a imm
+
+/-- Emit 64-bit or zero-extended 32-bit subtraction, folding `- imm` into `mkAddI64`/`addizw`. -/
 def emitSubW (depth : Nat) {t : Ty} (a b : Arg K t) (is32 : Bool) : List RB64.Instr :=
   let d := UInt16.ofNat depth
   let mkSub := if is32 then RB64.Instr.subzw else RB64.Instr.sub
   let mkAddI := fun dst src imm =>
     if is32 then RB64.Instr.addizw dst src ((0 - imm) &&& mask32)
-    else RB64.Instr.addi dst src (0 - imm)
+    else mkAddI64 dst src (0 - imm)
   match a, b with
   | .var i, .imm c => [mkAddI d (slotOf depth i) (encVal c)]
   | .imm c1, .imm c2 => [.movi d (encVal c1), mkAddI d d (encVal c2)]
@@ -168,34 +179,45 @@ def emitSextFixed (tmp src : Slot) (w : Nat) : List RB64.Instr × Slot :=
     let sh := UInt8.ofNat (64 - w)
     ([.slli tmp src sh, .srai tmp tmp sh], tmp)
 
+/-- Map standard bit widths `{8, 16, 32, 64}` to `RB64.Width`. -/
+def widthOfNat? : Nat → Option RB64.Width
+  | 8 => some .w8
+  | 16 => some .w16
+  | 32 => some .w32
+  | 64 => some .w64
+  | _ => none
+
 /-- True iff `o` is a signed integer comparison predicate. -/
 def isSignedCmp : CmpOp → Bool
   | .slt | .sle | .sgt | .sge => true
   | _ => false
 
 /-- Emit register-immediate comparison writing in-place to `depth`.
-Produces `W2`/`W3`-matching sequences (`sext{b,h,w} + slti [+ xori 1]`, `xori + sltiu 1`, etc.). -/
+Directly emits `OptOp.cmpi` / `OptOp.cmp` (zero `W2`/`W3` post-pass needed). -/
 def emitCmpRI (depth : Nat) (o : CmpOp) (w : Nat) (sa : Slot) (rawImm : UInt64) :
     List RB64.Instr :=
   let d := UInt16.ofNat depth
   if !(isSignedCmp o) then
     match o with
-    | .eq =>
-      if rawImm == 0 then [.sltiu d sa 1]
-      else [.xori d sa rawImm, .sltiu d d 1]
+    | .eq => [.opt (.cmpi 0 d sa rawImm .w64)]
     | .ne =>
-      if rawImm == 0 then [.sltiu d sa 1, .xori d d 1]
-      else [.movi d rawImm, .sne d sa d]
-    | .ult => [.sltiu d sa rawImm]
+      if rawImm == 0 then [.opt (.cmpi 1 d sa 0 .w64)]
+      else [.movi d rawImm, .opt (.cmp 1 d sa d .w64)]
+    | .ult =>
+      if rawImm == 1 then [.opt (.cmpi 0 d sa 0 .w64)]
+      else [.opt (.cmpi 2 d sa rawImm .w64)]
     | .uge =>
       if rawImm == 0 then [.movi d 1]
-      else [.sltiu d sa rawImm, .xori d d 1]
+      else if rawImm == 1 then [.opt (.cmpi 1 d sa 0 .w64)]
+      else [.opt (.cmpi 5 d sa rawImm .w64)]
     | .ule =>
       if rawImm == mask64 then [.movi d 1]
-      else [.sltiu d sa (rawImm + 1)]
+      else if rawImm == 0 then [.opt (.cmpi 0 d sa 0 .w64)]
+      else [.opt (.cmpi 2 d sa (rawImm + 1) .w64)]
     | .ugt =>
       if rawImm == mask64 then [.movi d 0]
-      else [.sltiu d sa (rawImm + 1), .xori d d 1]
+      else if rawImm == 0 then [.opt (.cmpi 1 d sa 0 .w64)]
+      else [.opt (.cmpi 5 d sa (rawImm + 1) .w64)]
     | _ => [.trap]
   else if w == 0 then
     let v : UInt64 := match o with | .sle | .sge => 1 | _ => 0
@@ -204,33 +226,46 @@ def emitCmpRI (depth : Nat) (o : CmpOp) (w : Nat) (sa : Slot) (rawImm : UInt64) 
     let sh := UInt8.ofNat (64 - w)
     let simm := (sext64 sh rawImm).toUInt64
     let maxS : UInt64 := ((1 : UInt64) <<< (w - 1).toUInt64) - 1
-    let (pre, ta) := emitSextFixed d sa w
-    match o with
-    | .slt => pre ++ [.slti d ta simm]
-    | .sge =>
-      if simm == 0x8000000000000000 && w == 64 then [.movi d 1]
-      else pre ++ [.slti d ta simm, .xori d d 1]
-    | .sle =>
-      if simm == maxS then [.movi d 1]
-      else pre ++ [.slti d ta (simm + 1)]
-    | .sgt =>
-      if simm == maxS then [.movi d 0]
-      else pre ++ [.slti d ta (simm + 1), .xori d d 1]
-    | _ => [.trap]
+    match widthOfNat? w with
+    | some bw =>
+      match o with
+      | .slt => [.opt (.cmpi 6 d sa (simm &&& bw.mask) bw)]
+      | .sge =>
+        if simm == 0x8000000000000000 && w == 64 then [.movi d 1]
+        else [.opt (.cmpi 9 d sa (simm &&& bw.mask) bw)]
+      | .sle =>
+        if simm == maxS then [.movi d 1]
+        else [.opt (.cmpi 6 d sa ((simm + 1) &&& bw.mask) bw)]
+      | .sgt =>
+        if simm == maxS then [.movi d 0]
+        else [.opt (.cmpi 9 d sa ((simm + 1) &&& bw.mask) bw)]
+      | _ => [.trap]
+    | none =>
+      let (pre, ta) := emitSextFixed d sa w
+      match o with
+      | .slt => pre ++ [.opt (.cmpi 6 d ta simm .w64)]
+      | .sge => pre ++ [.opt (.cmpi 9 d ta simm .w64)]
+      | .sle =>
+        if simm == maxS then [.movi d 1]
+        else pre ++ [.opt (.cmpi 6 d ta (simm + 1) .w64)]
+      | .sgt =>
+        if simm == maxS then [.movi d 0]
+        else pre ++ [.opt (.cmpi 9 d ta (simm + 1) .w64)]
+      | _ => [.trap]
 
 /-- Emit register-register comparison writing to `depth`.
-Uses ordinary temporary slot `depth + 1` for the second sign-extended operand on every signed
-width. -/
+Directly emits `OptOp.cmp` (zero `W3` post-pass needed); uses ordinary temporary slot `depth + 1`
+for the second sign-extended operand on every signed width. -/
 def emitCmpRR (depth : Nat) (o : CmpOp) (w : Nat) (sa sb : Slot) : List RB64.Instr :=
   let d := UInt16.ofNat depth
   if !(isSignedCmp o) then
     match o with
-    | .eq => [.seq d sa sb]
-    | .ne => [.sne d sa sb]
-    | .ult => [.sltu d sa sb]
-    | .ugt => [.sltu d sb sa]
-    | .uge => [.sltu d sa sb, .xori d d 1]
-    | .ule => [.sltu d sb sa, .xori d d 1]
+    | .eq => [.opt (.cmp 0 d sa sb .w64)]
+    | .ne => [.opt (.cmp 1 d sa sb .w64)]
+    | .ult => [.opt (.cmp 2 d sa sb .w64)]
+    | .ugt => [.opt (.cmp 2 d sb sa .w64)]
+    | .uge => [.opt (.cmp 5 d sa sb .w64)]
+    | .ule => [.opt (.cmp 5 d sb sa .w64)]
     | _ => [.trap]
   else if w == 0 then
     let v : UInt64 := match o with | .sle | .sge => 1 | _ => 0
@@ -240,10 +275,10 @@ def emitCmpRR (depth : Nat) (o : CmpOp) (w : Nat) (sa sb : Slot) : List RB64.Ins
     let (p1, ta) := emitSextFixed d sa w
     let (p2, tb) := emitSextFixed t1 sb w
     let body : List RB64.Instr := match o with
-      | .slt => [.slt d ta tb]
-      | .sgt => [.slt d tb ta]
-      | .sge => [.slt d ta tb, .xori d d 1]
-      | .sle => [.slt d tb ta, .xori d d 1]
+      | .slt => [.opt (.cmp 6 d ta tb .w64)]
+      | .sgt => [.opt (.cmp 6 d tb ta .w64)]
+      | .sge => [.opt (.cmp 9 d ta tb .w64)]
+      | .sle => [.opt (.cmp 9 d tb ta .w64)]
       | _ => [.trap]
     p1 ++ p2 ++ body
 
@@ -262,16 +297,7 @@ def emitCmp (depth : Nat) (o : CmpOp) (w : Nat) {t : Ty}
 def emitMaskTo (d : Slot) (n : Nat) : List RB64.Instr :=
   if n == 64 then []
   else if n == 32 then [.zextw d d]
-  else if n == 16 then [.zexth d d]
   else [.andi d d (widthMask n)]
-
-/-- Map standard bit widths `{8, 16, 32, 64}` to `RB64.Width`. -/
-def widthOfNat? : Nat → Option RB64.Width
-  | 8 => some .w8
-  | 16 => some .w16
-  | 32 => some .w32
-  | 64 => some .w64
-  | _ => none
 
 /-- Emit signed division/remainder/total-division for width `1 ≤ n ≤ 64`.
 Standard widths `{8, 16, 32, 64}` emit a single `RB64` op with `RB64.Width`; exotic widths
@@ -301,9 +327,9 @@ def emitOp (depth : Nat) : {ts : List Ty} → Op K ts → List RB64.Instr
   | _, ⟨.add (.bits n), (a, b, ())⟩ =>
     let d := UInt16.ofNat depth
     if n == 0 then [.movi d 0]
-    else if n == 64 then emitBinComm depth a b .add .addi
+    else if n == 64 then emitBinComm depth a b .add mkAddI64
     else if n == 32 then emitBinComm depth a b .addzw .addizw
-    else emitBinComm depth a b .add .addi ++ [.andi d d (widthMask n)]
+    else emitBinComm depth a b .add mkAddI64 ++ [.andi d d (widthMask n)]
   | _, ⟨.sub .bool, (a, b, ())⟩ => emitBinComm depth a b .xor .xori
   | _, ⟨.sub (.bits n), (a, b, ())⟩ =>
     let d := UInt16.ofNat depth
@@ -328,7 +354,7 @@ def emitOp (depth : Nat) : {ts : List Ty} → Op K ts → List RB64.Instr
   | _, ⟨.or .bool, (a, b, ())⟩ | _, ⟨.or (.bits _), (a, b, ())⟩ =>
     emitBinComm depth a b .or .ori
   | _, ⟨.xor .bool, (a, b, ())⟩ | _, ⟨.xor (.bits _), (a, b, ())⟩ =>
-    emitBinComm depth a b .xor .xori
+    emitBinComm depth a b .xor mkXorI
   | _, ⟨.not .bool, (a, ())⟩ => emitUnary depth a (fun d sa => .xori d sa 1)
   | _, ⟨.not (.bits n), (a, ())⟩ =>
     let d := UInt16.ofNat depth
@@ -479,20 +505,18 @@ def emitOp (depth : Nat) : {ts : List Ty} → Op K ts → List RB64.Instr
     if n % 8 != 0 then [.trap]
     else if n == 0 then [.movi d 0]
     else if n == 64 then emitUnary depth a .rev8
-    else emitUnary depth a .rev8 ++ [.srli d d (UInt8.ofNat (64 - n))]
+    else emitUnary depth a (fun dst sa => .opt (.bswapw dst sa (UInt8.ofNat (64 - n))))
   | _, ⟨.bswap _, _⟩ => [.trap]
   | _, ⟨.clz n, (a, ())⟩ =>
     let d := UInt16.ofNat depth
     if n == 0 then [.movi d 0]
     else if n == 64 then emitUnary depth a .clz
-    else emitUnary depth a .clz ++ [.addi d d (0 - (64 - n).toUInt64)]
+    else emitUnary depth a (fun dst sa => .opt (.clzw dst sa (UInt8.ofNat (64 - n))))
   | _, ⟨.ctz n, (a, ())⟩ =>
     let d := UInt16.ofNat depth
     if n == 0 then [.movi d 0]
     else if n == 64 then emitUnary depth a .ctz
-    else
-      let (pre, sa, _) := materializeArg depth depth a
-      pre ++ [.ori d sa ((1 : UInt64) <<< n.toUInt64), .ctz d d]
+    else emitUnary depth a (fun dst sa => .opt (.ctzw dst sa (UInt8.ofNat n)))
   | _, ⟨.popcnt n, (a, ())⟩ =>
     if n == 0 then [.movi (UInt16.ofNat depth) 0]
     else emitUnary depth a .cpop
@@ -516,7 +540,6 @@ def emitOp (depth : Nat) : {ts : List Ty} → Op K ts → List RB64.Instr
     else if n == 0 then [.movi d 0]
     else if n == m || n == 64 then emitMoveArg depth a
     else if n == 32 then emitUnary depth a .zextw
-    else if n == 16 then emitUnary depth a .zexth
     else emitUnary depth a (fun dst sa => .andi dst sa (widthMask n))
   | _, ⟨.ofBool n, (c, ())⟩ =>
     if n == 0 then [.movi (UInt16.ofNat depth) 0]
@@ -527,13 +550,13 @@ def emitOp (depth : Nat) : {ts : List Ty} → Op K ts → List RB64.Instr
     if n == 64 then emitTern2 depth a b c .addc
     else if n == 0 then
       let (pre, sc, _) := materializeArg depth (depth + 2) c
-      pre ++ [.movi d0 0, .sltiu d1 sc 1, .xori d1 d1 1]
+      pre ++ [.movi d0 0, .opt (.cmpi 1 d1 sc 0 .w64)]
     else
       let (pre0, sa, sc1) := materializeArg depth (depth + 2) a
       let (pre1, sb, sc2) := materializeArg depth sc1 b
       let (pre2, sc, _) := materializeArg depth sc2 c
       pre0 ++ pre1 ++ pre2 ++ [
-        .sltiu d1 sc 1, .xori d1 d1 1,
+        .opt (.cmpi 1 d1 sc 0 .w64),
         .add d0 sa sb, .add d0 d0 d1,
         .srli d1 d0 (UInt8.ofNat n),
         .andi d0 d0 (widthMask n)
@@ -544,7 +567,7 @@ def emitOp (depth : Nat) : {ts : List Ty} → Op K ts → List RB64.Instr
     if n == 64 then emitTern2 depth a b c .subb
     else if n == 0 then
       let (pre, sc, _) := materializeArg depth (depth + 2) c
-      pre ++ [.movi d0 0, .sltiu d1 sc 1, .xori d1 d1 1]
+      pre ++ [.movi d0 0, .opt (.cmpi 1 d1 sc 0 .w64)]
     else
       emitTern2 depth a b c .subb ++ [.andi d0 d0 (widthMask n)]
   | _, ⟨.umulw n, (a, b, ())⟩ =>
