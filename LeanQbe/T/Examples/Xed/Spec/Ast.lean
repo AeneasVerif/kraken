@@ -30,7 +30,7 @@ public theorem injOfRetract {α β : Type} {to : α → β} (from_ : β → α)
   (hinv x).symm.trans ((congrArg from_ h).trans (hinv y))
 
 /-- Derive `DecidableEq` from a lawful `BEq` instance (`O(1)` proof overhead). -/
-@[expose] public def decEqOfLawfulBEq {α : Type} [BEq α] [LawfulBEq α] : DecidableEq α :=
+public def decEqOfLawfulBEq {α : Type} [BEq α] [LawfulBEq α] : DecidableEq α :=
   fun a b =>
     if h : a == b then isTrue (beq_iff_eq.mp h)
     else isFalse (fun heq => h (heq ▸ beq_self_eq_true a))
@@ -42,7 +42,7 @@ public inductive BitVal where
   | wild (var : Char)
   deriving Inhabited
 
-@[expose] public def BitVal.toKey : BitVal → Nat × Char
+public def BitVal.toKey : BitVal → Nat × Char
   | .b0 => (0, 'a')
   | .b1 => (1, 'a')
   | .wild c => (2, c)
@@ -149,7 +149,7 @@ public inductive GuardVal where
   | invalid
   deriving Inhabited
 
-@[expose] public def GuardVal.toKey : GuardVal → Nat × Nat × Option Nat × String × Option String
+public def GuardVal.toKey : GuardVal → Nat × Nat × Option Nat × String × Option String
   | .num v b => (0, v, b, "", none)
   | .ident s => (1, 0, none, s, none)
   | .ntCall n a => (2, 0, none, n, a)
@@ -185,7 +185,7 @@ public inductive PatTok where
 public abbrev PatTokKey :=
   (Nat × String × Option String) × (List BitVal × GuardOp × GuardVal) × (Nat × Nat)
 
-@[expose] public def PatTok.toKey : PatTok → PatTokKey
+public def PatTok.toKey : PatTok → PatTokKey
   | .bits bs => ((0, "", none), (bs, .eq, .any), (0, 0))
   | .capture f bs => ((1, f, none), (bs, .eq, .any), (0, 0))
   | .captureEq f bs op v => ((2, f, none), (bs, op, v), (0, 0))
@@ -234,7 +234,7 @@ public inductive MultiRegKind where
   | sourceDest (n : Nat)
   deriving Inhabited
 
-@[expose] public def MultiRegKind.toKey : MultiRegKind → Nat × Nat
+public def MultiRegKind.toKey : MultiRegKind → Nat × Nat
   | .source n => (0, n)
   | .dest n => (1, n)
   | .sourceDest n => (2, n)
@@ -261,7 +261,7 @@ public structure OpSpec where
   multiReg : Option MultiRegKind
   deriving Inhabited
 
-@[expose] public def OpSpec.beq (a b : OpSpec) : Bool :=
+public def OpSpec.beq (a b : OpSpec) : Bool :=
   a.lhs == b.lhs && a.rhs == b.rhs && a.rw == b.rw && a.vis == b.vis &&
   a.oc2 == b.oc2 && a.xtype == b.xtype && a.txtCvt == b.txtCvt && a.multiReg == b.multiReg
 
@@ -305,7 +305,7 @@ public structure FlagClause where
   nothing : Bool := false
   deriving Inhabited
 
-@[expose] public def FlagClause.beq (a b : FlagClause) : Bool :=
+public def FlagClause.beq (a b : FlagClause) : Bool :=
   a.cond == b.cond && a.mode == b.mode && a.flags == b.flags && a.nothing == b.nothing
 
 public instance : BEq FlagClause := ⟨FlagClause.beq⟩
@@ -329,7 +329,7 @@ public structure InstForm where
   iform : Option String
   deriving Inhabited
 
-@[expose] public def InstForm.beq (a b : InstForm) : Bool :=
+public def InstForm.beq (a b : InstForm) : Bool :=
   a.pattern == b.pattern && a.operands == b.operands && a.iform == b.iform
 
 public instance : BEq InstForm := ⟨InstForm.beq⟩
@@ -370,7 +370,7 @@ public structure InstBlock where
   forms : List InstForm
   deriving Inhabited
 
-@[expose] public def InstBlock.beq (a b : InstBlock) : Bool :=
+public def InstBlock.beq (a b : InstBlock) : Bool :=
   a.sectionNt == b.sectionNt && a.iclass == b.iclass && a.category == b.category &&
   a.extension == b.extension && a.isaSet == b.isaSet && a.cpl == b.cpl &&
   a.attributes == b.attributes && a.exceptions == b.exceptions && a.flags == b.flags &&
