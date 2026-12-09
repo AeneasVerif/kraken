@@ -6,6 +6,9 @@ module
 
 public import LeanQbe.T.FastInterp.RB64.Isa
 public import LeanQbe.T.FastInterp.RB64.Sem
+public import LeanQbe.T.FastInterp.RB64.Live
+public import LeanQbe.T.FastInterp.RB64.SlotAllocCopyProp
+public import LeanQbe.T.FastInterp.RB64.SlotAlloc
 public import LeanQbe.T.FastInterp.RB64.ToFI
 public import LeanQbe.T.FastInterp.RB64.Emit
 public import LeanQbe.T.FastInterp.RB64.Compile
