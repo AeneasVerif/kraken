@@ -18,10 +18,10 @@ Shared by `LeanQbe.T.Rega`, `LeanQbe.T.RegaLemmas1`, `LeanQbe.T.RegaLemmas3b`, a
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T
 namespace Rega
+
+@[expose] public section
 
 /-- Flag-preserving 64-bit `rd := rb + disp` rematerialization via existing `I.gpr.op`. -/
 def rematAddImm64 (I : Isa) (rb rd : I.Reg) (disp : BitVec 64) : Option (List I.Directive) :=
@@ -35,7 +35,6 @@ rematerialization without altering `Target.Move`. -/
 inductive ShufMove (Reg VReg Cond : Type) where
   | base (mv : Move Reg VReg Cond)
   | rematAdd (x base : Nat) (disp : BitVec 64) (d : Reg)
-  deriving DecidableEq, Repr
 
 /-- Lookup a rematerializable `.addImm64 base disp` definition for `x` whose `base` currently
 resides in a non-scratch GPR `rb` and whose `I.gpr.op` rematerialization is flag-preserving. -/
@@ -120,6 +119,14 @@ def rematTempCands (I : Isa) (saved : List I.Reg) (st : SymState I) {ts : List T
     (I.frame.allocatable ++ saved).filter fun r =>
       !(I.frame.scratch.contains r) && regUnusedIn I st.regs r
   dstCands ++ freeCands
+
+end
+
+public section
+
+deriving instance DecidableEq, Repr for ShufMove
+
+end
 
 end Rega
 end LeanQbe.T
