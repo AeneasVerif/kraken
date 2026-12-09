@@ -20,6 +20,8 @@ WP slices elaborate in parallel (`set_option framecalc.check true`, `<= std3`).
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.FrontDoor.Proofs
 

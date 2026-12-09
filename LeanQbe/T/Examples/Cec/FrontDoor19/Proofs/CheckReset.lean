@@ -29,6 +29,8 @@ Proves `fd19_latch_rst_wp`, `fd19_scan_gold_resets_wp`, `fd19_check_resets_wp`, 
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.FrontDoor19.Proofs
 
@@ -46,6 +48,30 @@ open LeanQbe.T.Examples.Cec.FrontDoor19.Src.CheckReset
 open LeanQbe.T.Examples.Cec.FrontDoor19.Spec
 
 /-! ## 1. `fd19_latch_rst` -/
+
+private theorem bv64_add1_toNat {p : BitVec 64} (h : p.toNat + 1 < 2 ^ 64) :
+    (p + 1#64).toNat = p.toNat + 1 := by
+  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl]
+  exact Nat.mod_eq_of_lt h
+
+private theorem bv32_add1_toNat {x : BitVec 32} (h : x.toNat + 1 < 2 ^ 32) :
+    (x + 1).toNat = x.toNat + 1 := by
+  change (x + 1#32).toNat = x.toNat + 1
+  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl]
+  exact Nat.mod_eq_of_lt h
+
+private theorem bv32_two_mul_plus1_toNat {v : BitVec 32} (h : 2 * v.toNat + 1 < 2 ^ 32) :
+    (2#32 * v + 1#32).toNat = 2 * v.toNat + 1 := by
+  have hv : 2#32 * v + 1#32 = BitVec.ofNat 32 (2 * v.toNat + 1) := by
+    simp [BitVec.ofNat_add, BitVec.ofNat_mul]
+  rw [hv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
+
+private theorem bv64_ptr_off_16_4 (p : BitVec 64) (j : BitVec 32) :
+    p + 16#64 + 4#64 * BitVec.setWidth 64 j = p + BitVec.ofNat 64 (16 + 4 * j.toNat) := by
+  have hj : BitVec.setWidth 64 j = BitVec.ofNat 64 j.toNat := by
+    apply BitVec.eq_of_toNat_eq; have := j.isLt
+    rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  rw [hj]; simp [BitVec.ofNat_add, BitVec.ofNat_mul, BitVec.add_assoc]
 
 private theorem bytesMem_focus_byte (b p : BitVec 64) (bs : List UInt8)
     (hp : p.toNat < bs.length) :
@@ -94,8 +120,8 @@ public theorem fd19_latch_rst_wp (Γ : Env)
           fsteps_nogrp
           · ftactic =>
               intro _
-              have hP1Add : p1.toNat + 1 = (p1 + 1#64).toNat := by
-                have := n.isLt; bv_omega
+              have hP1Add : p1.toNat + 1 = (p1 + 1#64).toNat :=
+                (bv64_add1_toNat (Nat.lt_of_le_of_lt hP1LtN n.isLt)).symm
               have hByte : bs[p1.toNat] = 10 :=
                 fd19_u8_eq_of_zext_nat (by decide : 10 < 256) (by simpa using hc)
               have hBs10 : (bs.take n.toNat)[p1.toNat]'(by
@@ -121,8 +147,8 @@ public theorem fd19_latch_rst_wp (Γ : Env)
                 have hByte : bs[p1.toNat] = 32 :=
                   fd19_u8_eq_of_zext_nat (by decide : 32 < 256) (by simpa using hc)
                 rw [List.getElem_take]; exact hByte
-              have hP1Add : (p1 + 1#64).toNat = p1.toNat + 1 := by
-                have := n.isLt; bv_omega
+              have hP1Add : (p1 + 1#64).toNat = p1.toNat + 1 :=
+                bv64_add1_toNat (Nat.lt_of_le_of_lt hP1LtN n.isLt)
               sym =>
                 fcall hPnum using hm'
                 rename_i ok2 p2 rst2 hN2T hN2F
@@ -180,7 +206,10 @@ public theorem fd19_latch_rst_wp (Γ : Env)
                         ‹rst2 ≠ 1#32› (by simpa using congrArg UInt32.toBitVec h)
                       have hTarget : (2#32 * (vI + 1#32 + idx)).toNat =
                           2 * (vI.toNat + 1 + idx.toNat) := by
-                        bv_omega
+                        have hv : 2#32 * (vI + 1#32 + idx) =
+                            BitVec.ofNat 32 (2 * (vI.toNat + 1 + idx.toNat)) := by
+                          simp [BitVec.ofNat_mul, BitVec.ofNat_add]
+                        rw [hv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
                       have hRstEq : (UInt32.ofBitVec rst2).toNat =
                           2 * (vI.toNat + 1 + idx.toNat) := by
                         rw [UInt32.toNat_ofBitVec, ‹rst2 = 2#32 * (vI + 1#32 + idx)›, hTarget]
@@ -207,13 +236,17 @@ public theorem fd19_latch_rst_wp (Γ : Env)
 
 /-! ## 2. `fd19_scan_gold_resets` -/
 
+private theorem sep_pull (Q P R : Mem 64 → Prop) : P ⋆ (Q ⋆ R) = Q ⋆ (P ⋆ R) := by
+  rw [← Std.ExtHashMap.sep_assoc, Std.ExtHashMap.sep_comm P Q, Std.ExtHashMap.sep_assoc]
+
+private theorem fd_maxlit_lt32 {x : Nat} (h : x ≤ 0x03FFFFFE) : 2 * x + 1 < 2 ^ 32 := by omega
+
 private theorem fdArenaMem_split_lnxt0 (s : FdCtxState) (cx : BitVec 64)
     (cec2Bs : List UInt8) (piVal r1Latch out0 lnxt1 out1 : List (BitVec 32)) :
     ∃ R_ar : Mem 64 → Prop,
-      ∀ (lnxt0 : List (BitVec 32)) m,
-        fdArenaMem s cx cec2Bs piVal r1Latch lnxt0 out0 lnxt1 out1 m ↔
-          (fdCtxMem cx s ⋆ array (t := i32) s.lnxt0 lnxt0 ⋆ R_ar) m := by
-  unfold fdArenaMem
+      ∀ (lnxt0 : List (BitVec 32)),
+        fdArenaMem s cx cec2Bs piVal r1Latch lnxt0 out0 lnxt1 out1 =
+          (fdCtxMem cx s ⋆ array (t := i32) s.lnxt0 lnxt0 ⋆ R_ar) := by
   let base := s.work_ptr.toNat + align8Nat s.cec2_len.toNat +
     align8Nat (4 * s.I0.toNat) + align8Nat (4 * s.L1.toNat) +
     align8Nat (4 * s.L0.toNat) + align8Nat (4 * s.O0.toNat) +
@@ -242,9 +275,27 @@ private theorem fdArenaMem_split_lnxt0 (s : FdCtxState) (cx : BitVec 64)
     region (BitVec.ofNat 64 base) (cx.toNat - base) ⋆
     region (cx + BitVec.ofNat 64 fdCtxBytesNat)
       (s.work_ptr.toNat + s.work_cap.toNat - (cx.toNat + fdCtxBytesNat))
-  refine ⟨P_pre, fun lnxt0 m => ?_⟩
-  constructor <;>
-    · intro hm; dsimp only [P_pre, arr32, base] at *; framecalc using hm
+  refine ⟨P_pre, fun lnxt0 => ?_⟩
+  unfold fdArenaMem; dsimp only [P_pre, arr32, base]
+  simp only [Std.ExtHashMap.sep_assoc]
+  simp only [sep_pull (array (t := i32) s.lnxt0 lnxt0)]
+  simp only [sep_pull (fdCtxMem cx s)]
+
+private theorem rst_idx_bd' {iB lB iS : BitVec 32} {I L M A : Nat}
+    (hLt : iB < lB) (hLEq : lB.toNat = L) (hIEq : iS.toNat = I)
+    (hMaxM : M ≤ fdAigerMaxMNat) (hSum : M = I + L + A) :
+    iB.toNat < L ∧ iS.toNat + 1 + iB.toNat < 2 ^ 31 := by
+  have hi : iB.toNat < L := hLEq ▸ BitVec.lt_def.mp hLt
+  unfold fdAigerMaxMNat at hMaxM
+  exact ⟨hi, by rw [hIEq]; have := hSum; omega⟩
+
+private theorem rst_loop_end {iB lB : BitVec 32} {L : Nat}
+    (hLe : iB.toNat ≤ L) (hLEq : lB.toNat = L) (hNlt : ¬ iB < lB) :
+    iB.toNat = L :=
+  Nat.le_antisymm hLe (Nat.ge_of_not_lt fun h => hNlt (BitVec.lt_def.mpr (hLEq.symm ▸ h)))
+
+private theorem rst_step_dec {i L : Nat} (hLt : i < L) :
+    i + 1 ≤ L ∧ L - (i + 1) < L - i := by omega
 
 /-- FrameCalc V2 WP soundness for `fd19_scan_gold_resets`. -/
 public theorem fd19_scan_gold_resets_wp (Γ : Env)
@@ -254,31 +305,28 @@ public theorem fd19_scan_gold_resets_wp (Γ : Env)
   rintro ⟨cx, ⟨⟩⟩ m Q X
     ⟨s, aig0Bs, aig1Bs, rmapBs, cec2Bs, piVal, r1Latch, lnxt0, out0, lnxt1, out1,
       hdr0, hdr1, rm, R, hInit, hm, hQ⟩
-  rcases hInit with
-    ⟨⟨_, hHdr0⟩, _, _, _, _, _, _, _, hM0, hI0, hL0, _, _, _, _, _, _, _, _, _, _, _, _, _,
-      _, _, _, _, _, _, hL0Len, _, _, _, hLay⟩
-  rcases hLay with ⟨hA0L, _, _, _, _, hA0Nw, _, _⟩
-  rcases parseAigerHdr19_props hHdr0 with
-    ⟨hMaxM0, hSumM0, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩
-  have hMaxM0' : hdr0.M ≤ fdAigerMaxMNat := hMaxM0
+  rcases hInit.1 with ⟨_, hHdr0⟩
+  have t8 := hInit.2.2.2.2.2.2.2.2
+  have hM0 := t8.1
+  have hI0 := t8.2.1
+  have hL0 := t8.2.2.1
+  have t28 := t8.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  have hL0Len := t28.2.2.1
+  have hLay := t28.2.2.2.2.2.2
+  have hA0L := hLay.1
+  have hA0Nw := hLay.2.2.2.2.2.1
+  have hHdr0P := parseAigerHdr19_props hHdr0
+  have hMaxM0' : hdr0.M ≤ fdAigerMaxMNat := hHdr0P.1
+  have hSumM0 := hHdr0P.2.1
   have hTake0 : aig0Bs.take s.aig0_len.toNat = aig0Bs := by rw [hA0L, List.take_length]
   have hA0L' : s.aig0_len.toNat ≤ aig0Bs.length := Nat.le_of_eq hA0L
   have hM02 : (2#32 * s.M0 + 1#32).toNat = 2 * hdr0.M + 1 := by
-    have hM := hMaxM0'; unfold fdAigerMaxMNat at hM; bv_omega
+    rw [← hM0]; exact bv32_two_mul_plus1_toNat (fd_maxlit_lt32 (hM0.symm ▸ hMaxM0'))
   obtain ⟨R_ar, hAr⟩ := fdArenaMem_split_lnxt0 s cx cec2Bs piVal r1Latch out0 lnxt1 out1
   have hm0 : (Eq ((toFdCtx s).toBytes.At cx) ⋆ array (t := i32) s.lnxt0 lnxt0 ⋆
       bytesMem s.aig0_ptr aig0Bs ⋆ R_ar ⋆ R) m := by
-    have h0 : (bytesMem s.aig0_ptr aig0Bs ⋆
-        (fdArenaMem s cx cec2Bs piVal r1Latch lnxt0 out0 lnxt1 out1 ⋆ R)) m := by
-      framecalc using hm
-    rcases sep_iff.mp h0 with ⟨m1, m1', h1, hd1, hm1, hm1'⟩
-    rcases sep_iff.mp hm1' with ⟨m2, m2', h2, hd2, hm2, hm2'⟩
-    have h1' : (bytesMem s.aig0_ptr aig0Bs ⋆
-        ((fdCtxMem cx s ⋆ array (t := i32) s.lnxt0 lnxt0 ⋆ R_ar) ⋆ R)) m :=
-      sep_iff.mpr ⟨m1, m1', h1, hd1, hm1,
-        sep_iff.mpr ⟨m2, m2', h2, hd2, (hAr lnxt0 m2).mp hm2, hm2'⟩⟩
-    rw [fdCtxMem_eq_At] at h1'
-    framecalc using h1'
+    rw [hAr lnxt0, fdCtxMem_eq_At] at hm
+    framecalc using hm
   clear hm
   have hFinish : ∀ (curLnxt : List (BitVec 32)) m',
       (bytesMem s.aig0_ptr aig0Bs ⋆ array (t := i32) s.lnxt0 curLnxt ⋆
@@ -286,17 +334,8 @@ public theorem fd19_scan_gold_resets_wp (Γ : Env)
       (bytesMem s.aig0_ptr aig0Bs ⋆
         fdArenaMem s cx cec2Bs piVal r1Latch curLnxt out0 lnxt1 out1 ⋆ R) m' := by
     intro curLnxt m' hm'
-    rw [← fdCtxMem_eq_At] at hm'
-    have h0 : (bytesMem s.aig0_ptr aig0Bs ⋆
-        ((fdCtxMem cx s ⋆ array (t := i32) s.lnxt0 curLnxt ⋆ R_ar) ⋆ R)) m' := by
-      framecalc using hm'
-    rcases sep_iff.mp h0 with ⟨m1, m1', h1, hd1, hm1, hm1'⟩
-    rcases sep_iff.mp hm1' with ⟨m2, m2', h2, hd2, hm2, hm2'⟩
-    have hOut : (bytesMem s.aig0_ptr aig0Bs ⋆
-        (fdArenaMem s cx cec2Bs piVal r1Latch curLnxt out0 lnxt1 out1 ⋆ R)) m' :=
-      sep_iff.mpr ⟨m1, m1', h1, hd1, hm1,
-        sep_iff.mpr ⟨m2, m2', h2, hd2, (hAr curLnxt m2).mpr hm2, hm2'⟩⟩
-    framecalc using hOut
+    rw [hAr curLnxt, fdCtxMem_eq_At]
+    framecalc using hm'
   sym =>
     fsteps_nogrp
     floop (p0 : BitVec 64) (_ok : Bool) (_cls : BitVec 32) (i : BitVec 32)
@@ -321,13 +360,7 @@ public theorem fd19_scan_gold_resets_wp (Γ : Env)
         framecalc using hm0
     · fsteps_nogrp
       · tactic =>
-          have hILt : i.toNat < hdr0.L := by
-            have : i.toNat < s.L0.toNat := BitVec.lt_def.mp ‹i < s.L0›
-            omega
-          have hIBd : s.I0.toNat + 1 + i.toNat < 2 ^ 31 := by
-            have hM := hMaxM0'; unfold fdAigerMaxMNat at hM
-            have : hdr0.I + hdr0.L ≤ hdr0.M := by omega
-            omega
+          obtain ⟨hILt, hIBd⟩ := rst_idx_bd' ‹i < s.L0› hL0 hI0 hMaxM0' hSumM0
           sym =>
             fcall hLatchRst
             rename_i ok1 pNext cls1 m1 hLT
@@ -336,23 +369,24 @@ public theorem fd19_scan_gold_resets_wp (Γ : Env)
                 rename_i pk hpkEq hpkLen hmPost
                 obtain ⟨nxt, r, hOne, hCls⟩ := hLT ‹ok1 = true›
                 rw [hTake0] at hOne
-                have hIAdd : (i + 1).toNat = i.toNat + 1 := by
-                  have := s.L0.isLt; bv_omega
+                have hIAdd : (i + 1).toNat = i.toNat + 1 :=
+                  bv32_add1_toNat (Nat.lt_of_le_of_lt (hL0 ▸ hILt) s.L0.isLt)
                 have hPNext :
                     parseLatchesAux aig0Bs hdr0.I hdr0.M hdr0.L 0 s.pos0.toNat #[] #[] =
                       parseLatchesAux aig0Bs hdr0.I hdr0.M hdr0.L (i.toNat + 1) pNext.toNat
                         (accLn.push nxt) (accLr.push r) := by
                   rw [hParse, parseLatchesAux_one_step hILt, ← hI0, hOne]
-                have hCurLt : i.toNat < curLnxt.length := by omega
+                have hCurLt : i.toNat < curLnxt.length := hLen'.symm ▸ hILt
+                have ⟨hINextLe, hIDec⟩ := rst_step_dec hILt
                 refine ⟨(pk, accLn.push nxt, accLr.push r),
-                  ⟨by rw [hIAdd]; omega,
+                  ⟨by rw [hIAdd]; exact hINextLe,
                    by rw [hpkLen, hLen'],
-                   by simp [hAccLn]; omega,
-                   by simp [hAccLr]; omega,
+                   by rw [Array.size_push, hAccLn, hIAdd],
+                   by rw [Array.size_push, hAccLr, hIAdd],
                    ?_,
                    by rw [hIAdd]; exact hPNext,
                    by framecalc using hmPost⟩,
-                  by rw [hIAdd]; omega⟩
+                  by rw [hIAdd]; exact hIDec⟩
                 intro k hk
                 dsimp only at *
                 rw [hIAdd] at hk
@@ -361,16 +395,15 @@ public theorem fd19_scan_gold_resets_wp (Γ : Env)
                 · subst hki
                   rw [List.getElem?_set_self hCurLt, hCls, ← hAccLr]
                   simp [Array.getElem_push_eq]
-                · have hkLt : k < i.toNat := by omega
-                  rw [List.getElem?_set_ne (by omega : i.toNat ≠ k), hPref k hkLt]
-                  simp [show k < i.toNat + 1 by omega, Array.getElem_push, hAccLr, hkLt]
+                · have hkLt : k < i.toNat :=
+                    Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hk) hki
+                  rw [List.getElem?_set_ne (Ne.symm hki), hPref k hkLt]
+                  simp [hk, Array.getElem_push, hAccLr, hkLt]
             · ftactic =>
                 exact hQ false curLnxt _ hLen' (fun h => by cases h)
                   (hFinish curLnxt _ (by framecalc))
       · ftactic =>
-          have hIEq : i.toNat = hdr0.L := by
-            have : ¬ i.toNat < s.L0.toNat := fun h => ‹¬ i < s.L0› (BitVec.lt_def.mpr h)
-            omega
+          have hIEq : i.toNat = hdr0.L := rst_loop_end hI hL0 ‹¬ i < s.L0›
           refine hQ true curLnxt _ hLen' (fun _ => ?_) (hFinish curLnxt _ (by framecalc))
           have hDone : parseLatchesAux aig0Bs hdr0.I hdr0.M hdr0.L 0 s.pos0.toNat #[] #[] =
               some (accLn, accLr, p0.toNat) := by
@@ -379,7 +412,7 @@ public theorem fd19_scan_gold_resets_wp (Γ : Env)
           apply List.ext_getElem
           · simp [hLen']
           · intro k hk1 hk2
-            have hkI : k < i.toNat := by omega
+            have hkI : k < i.toNat := hIEq.symm ▸ hLen' ▸ hk1
             have := hPref k hkI
             simpa [hk1, Array.getD] using this
 
@@ -606,7 +639,9 @@ private theorem parseRMap_word_spec {rmapBs : List UInt8} {I L0 L1 : Nat} {rm : 
       have hEnt : rm.entries[j.toNat]? = some (.goldBit j.toNat false) := by
         rw [← hRmap]; dsimp; simp [hj]
       have hJMax := hL1Bd; unfold fdAigerMaxMNat at hJMax
-      have h2J : (2#32 * j).toNat = 2 * j.toNat := by bv_omega
+      have h2J : (2#32 * j).toNat = 2 * j.toNat := by
+        rw [BitVec.toNat_mul, show (2#32 : BitVec 32).toNat = 2 from rfl,
+          Nat.mod_eq_of_lt (by omega)]
       have hSh : ((2#32 * j) >>> 1#32).toNat = j.toNat := by
         simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, h2J]
       have hBit : (((2#32 * j) &&& 1#32) != 0#32) = false := by
@@ -744,9 +779,9 @@ private theorem fd19_check_resets_repack_in (s : FdCtxState) (cx : BitVec 64)
     (aig0Bs aig1Bs rmapBs cec2Bs : List UInt8)
     (piVal r1Latch lnxt0' out0 lnxt1 out1 : List (BitVec 32))
     (R R_ar : Mem 64 → Prop)
-    (hAr : ∀ (lnxt0 : List (BitVec 32)) m,
-      fdArenaMem s cx cec2Bs piVal r1Latch lnxt0 out0 lnxt1 out1 m ↔
-        (fdCtxMem cx s ⋆ array (t := i32) s.lnxt0 lnxt0 ⋆ R_ar) m)
+    (hAr : ∀ (lnxt0 : List (BitVec 32)),
+      fdArenaMem s cx cec2Bs piVal r1Latch lnxt0 out0 lnxt1 out1 =
+        (fdCtxMem cx s ⋆ array (t := i32) s.lnxt0 lnxt0 ⋆ R_ar))
     (m0 : Mem 64)
     (hm : (bytesMem s.aig0_ptr aig0Bs ⋆
       (bytesMem s.aig1_ptr aig1Bs ⋆
@@ -755,28 +790,16 @@ private theorem fd19_check_resets_repack_in (s : FdCtxState) (cx : BitVec 64)
     (bytesMem s.aig1_ptr aig1Bs ⋆ array (t := i32) s.lnxt0 lnxt0' ⋆
       Eq ((toFdCtx s).toBytes.At cx) ⋆ bytesMem s.rmap_ptr rmapBs ⋆
       bytesMem s.aig0_ptr aig0Bs ⋆ R_ar ⋆ R) m0 := by
-  rcases sep_iff.mp hm with ⟨m1, m1', h1, hd1, hm1, hm1'⟩
-  rcases sep_iff.mp hm1' with ⟨m2, m2', h2, hd2, hm2, hm2'⟩
-  rcases sep_iff.mp hm2' with ⟨m3, m3', h3, hd3, hm3, hm3'⟩
-  rcases sep_iff.mp hm3' with ⟨m4, m4', h4, hd4, hm4, hm4'⟩
-  have h1' : (bytesMem s.aig0_ptr aig0Bs ⋆
-      (bytesMem s.aig1_ptr aig1Bs ⋆
-        (bytesMem s.rmap_ptr rmapBs ⋆
-          ((fdCtxMem cx s ⋆ array (t := i32) s.lnxt0 lnxt0' ⋆ R_ar) ⋆ R)))) m0 :=
-    sep_iff.mpr ⟨m1, m1', h1, hd1, hm1,
-      sep_iff.mpr ⟨m2, m2', h2, hd2, hm2,
-        sep_iff.mpr ⟨m3, m3', h3, hd3, hm3,
-          sep_iff.mpr ⟨m4, m4', h4, hd4, (hAr lnxt0' m4).mp hm4, hm4'⟩⟩⟩⟩
-  rw [fdCtxMem_eq_At] at h1'
-  framecalc using h1'
+  rw [hAr lnxt0', fdCtxMem_eq_At] at hm
+  framecalc using hm
 
 private theorem fd19_check_resets_repack_out (s : FdCtxState) (cx : BitVec 64)
     (aig0Bs aig1Bs rmapBs cec2Bs : List UInt8)
     (piVal r1Latch lnxt0' out0 lnxt1 out1 : List (BitVec 32))
     (R R_ar : Mem 64 → Prop)
-    (hAr : ∀ (lnxt0 : List (BitVec 32)) m,
-      fdArenaMem s cx cec2Bs piVal r1Latch lnxt0 out0 lnxt1 out1 m ↔
-        (fdCtxMem cx s ⋆ array (t := i32) s.lnxt0 lnxt0 ⋆ R_ar) m)
+    (hAr : ∀ (lnxt0 : List (BitVec 32)),
+      fdArenaMem s cx cec2Bs piVal r1Latch lnxt0 out0 lnxt1 out1 =
+        (fdCtxMem cx s ⋆ array (t := i32) s.lnxt0 lnxt0 ⋆ R_ar))
     (m' : Mem 64)
     (hm' : (bytesMem s.aig1_ptr aig1Bs ⋆ array (t := i32) s.lnxt0 lnxt0' ⋆
       Eq ((toFdCtx s).toBytes.At cx) ⋆ bytesMem s.rmap_ptr rmapBs ⋆
@@ -784,25 +807,8 @@ private theorem fd19_check_resets_repack_out (s : FdCtxState) (cx : BitVec 64)
     (bytesMem s.aig0_ptr aig0Bs ⋆ bytesMem s.aig1_ptr aig1Bs ⋆
       bytesMem s.rmap_ptr rmapBs ⋆
       fdArenaMem s cx cec2Bs piVal r1Latch lnxt0' out0 lnxt1 out1 ⋆ R) m' := by
-  rw [← fdCtxMem_eq_At] at hm'
-  have h0 : (bytesMem s.aig0_ptr aig0Bs ⋆
-      (bytesMem s.aig1_ptr aig1Bs ⋆
-        (bytesMem s.rmap_ptr rmapBs ⋆
-          ((fdCtxMem cx s ⋆ array (t := i32) s.lnxt0 lnxt0' ⋆ R_ar) ⋆ R)))) m' := by
-    framecalc using hm'
-  rcases sep_iff.mp h0 with ⟨m1, m1', h1, hd1, hm1, hm1'⟩
-  rcases sep_iff.mp hm1' with ⟨m2, m2', h2, hd2, hm2, hm2'⟩
-  rcases sep_iff.mp hm2' with ⟨m3, m3', h3, hd3, hm3, hm3'⟩
-  rcases sep_iff.mp hm3' with ⟨m4, m4', h4, hd4, hm4, hm4'⟩
-  have hOut : (bytesMem s.aig0_ptr aig0Bs ⋆
-      (bytesMem s.aig1_ptr aig1Bs ⋆
-        (bytesMem s.rmap_ptr rmapBs ⋆
-          (fdArenaMem s cx cec2Bs piVal r1Latch lnxt0' out0 lnxt1 out1 ⋆ R)))) m' :=
-    sep_iff.mpr ⟨m1, m1', h1, hd1, hm1,
-      sep_iff.mpr ⟨m2, m2', h2, hd2, hm2,
-        sep_iff.mpr ⟨m3, m3', h3, hd3, hm3,
-          sep_iff.mpr ⟨m4, m4', h4, hd4, (hAr lnxt0' m4).mpr hm4, hm4'⟩⟩⟩⟩
-  framecalc using hOut
+  rw [hAr lnxt0', fdCtxMem_eq_At]
+  framecalc using hm'
 
 /-- FrameCalc V2 WP soundness for `fd19_check_resets`. -/
 public theorem fd19_check_resets_wp (Γ : Env)
@@ -814,159 +820,194 @@ public theorem fd19_check_resets_wp (Γ : Env)
     ⟨s, aig0Bs, aig1Bs, rmapBs, cec2Bs, piVal, r1Latch, lnxt0, out0, lnxt1, out1,
       hdr0, hdr1, rm, R, hInit, hm, hQ⟩
   have hInit0 := hInit
-  rcases hInit with
-    ⟨⟨_, hHdr0⟩, ⟨_, hHdr1⟩, _, _, hRmap, _, _, _, hM0, _, hL0, _, _,
-      hM1, hI1, hL1, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hL0Len, _, _, _, hLay⟩
-  rcases hLay with ⟨hA0L, hA1L, hRmL, _, _, hA0Nw, hA1Nw, hRmNw⟩
+  rcases hInit.2.1 with ⟨_, hHdr1⟩
+  have t4 := hInit.2.2.2.2
+  have hRmap := t4.1
+  have t8 := t4.2.2.2.2
+  have hL0 := t8.2.2.1
+  have t13 := t8.2.2.2.2.2
+  have hM1 := t13.1
+  have hI1 := t13.2.1
+  have hL1 := t13.2.2.1
+  have t28 := t13.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  have hL0Len := t28.2.2.1
+  have hLay := t28.2.2.2.2.2.2
+  have hA1L := hLay.2.1
+  have hRmL := hLay.2.2.1
+  have hA1Nw := hLay.2.2.2.2.2.2.1
+  have hRmNw := hLay.2.2.2.2.2.2.2
   have hHdr1Props := parseAigerHdr19_props hHdr1
   have hMaxM1' : hdr1.M ≤ fdAigerMaxMNat := hHdr1Props.1
   have hSumM1 : hdr1.M = hdr1.I + hdr1.L + hdr1.A := hHdr1Props.2.1
   have hTake1 : aig1Bs.take s.aig1_len.toNat = aig1Bs := by rw [hA1L, List.take_length]
   have hA1L' : s.aig1_len.toNat ≤ aig1Bs.length := Nat.le_of_eq hA1L
   have hM12 : (2#32 * s.M1 + 1#32).toNat = 2 * hdr1.M + 1 := by
-    have hM := hMaxM1'; unfold fdAigerMaxMNat at hM; bv_omega
-  clear hHdr1Props hHdr0 hHdr1 hA0L hA0Nw hM0
-  sym =>
-    fsteps_nogrp
-    fcall hScanGold
-    rename_i okScan lnxt0' m0 hL0Len' hScanT
-    fsteps_nogrp
-    · tactic =>
-        obtain ⟨ln0, lr0, p20, hLat0, hLnxt0'⟩ := hScanT ‹okScan = true›
-        obtain ⟨R_ar, hAr⟩ := fdArenaMem_split_lnxt0 s cx cec2Bs piVal r1Latch out0 lnxt1 out1
-        have hm0 : (bytesMem s.aig1_ptr aig1Bs ⋆ array (t := i32) s.lnxt0 lnxt0' ⋆
+    rw [← hM1]; exact bv32_two_mul_plus1_toNat (fd_maxlit_lt32 (hM1.symm ▸ hMaxM1'))
+  have hL1Bd : hdr1.L ≤ fdAigerMaxMNat :=
+    Nat.le_trans (Nat.le_trans (Nat.le_add_left _ _) (Nat.le_add_right _ _)) (hSumM1 ▸ hMaxM1')
+  clear hHdr1Props hHdr1 hInit t4 t8 t13 t28 hLay
+  unfold Func.wp fd19_check_resets_body
+  apply wp_call_of_spec; apply hScanGold
+  dsimp only [vals, Arg.val]
+  refine ⟨s, aig0Bs, aig1Bs, rmapBs, cec2Bs, piVal, r1Latch, lnxt0, out0, lnxt1, out1,
+    hdr0, hdr1, rm,
+    (bytesMem s.aig1_ptr aig1Bs ⋆ bytesMem s.rmap_ptr rmapBs ⋆ R),
+    hInit0, by framecalc using hm, ?_⟩
+  intro okScan lnxt0' m0 hL0Len' hScanT hmScan; dsimp only
+  rw [wp_jnz]; constructor
+  · intro hOkScan
+    dsimp only [Arg.val] at hOkScan
+    obtain ⟨ln0, lr0, p20, hLat0, hLnxt0'⟩ := hScanT hOkScan
+    obtain ⟨R_ar, hAr⟩ := fdArenaMem_split_lnxt0 s cx cec2Bs piVal r1Latch out0 lnxt1 out1
+    have hm0 : (bytesMem s.aig1_ptr aig1Bs ⋆ array (t := i32) s.lnxt0 lnxt0' ⋆
+        Eq ((toFdCtx s).toBytes.At cx) ⋆ bytesMem s.rmap_ptr rmapBs ⋆
+        bytesMem s.aig0_ptr aig0Bs ⋆ R_ar ⋆ R) m0 :=
+      fd19_check_resets_repack_in s cx aig0Bs aig1Bs rmapBs cec2Bs piVal r1Latch
+        lnxt0' out0 lnxt1 out1 R R_ar hAr m0 (by framecalc using hmScan)
+    have hFinish : ∀ m',
+        (bytesMem s.aig1_ptr aig1Bs ⋆ array (t := i32) s.lnxt0 lnxt0' ⋆
+          Eq ((toFdCtx s).toBytes.At cx) ⋆ bytesMem s.rmap_ptr rmapBs ⋆
+          bytesMem s.aig0_ptr aig0Bs ⋆ R_ar ⋆ R) m' →
+        (bytesMem s.aig0_ptr aig0Bs ⋆ bytesMem s.aig1_ptr aig1Bs ⋆
+          bytesMem s.rmap_ptr rmapBs ⋆
+          fdArenaMem s cx cec2Bs piVal r1Latch lnxt0' out0 lnxt1 out1 ⋆ R) m' :=
+      fd19_check_resets_repack_out s cx aig0Bs aig1Bs rmapBs cec2Bs piVal r1Latch
+        lnxt0' out0 lnxt1 out1 R R_ar hAr
+    clear hm hmScan hInit0 hScanT hAr hL0 hL0Len hM1
+    sym =>
+      fsteps_nogrp
+      floop (p1 : BitVec 64) (_ok : Bool) (_cls : BitVec 32) (j : BitVec 32)
+        ghost (accLn1 : Array UInt32) (accLr1 : Array LatchReset)
+        inv
+          (hJ : j.toNat ≤ hdr1.L)
+          (hAccLn1 : accLn1.size = j.toNat)
+          (hAccLr1 : accLr1.size = j.toNat)
+          (hCompat : Fd19ResetCompatArrays lr0 accLr1 rm j.toNat)
+          (hParse1 :
+            parseLatchesAux aig1Bs hdr1.I hdr1.M hdr1.L 0 s.pos1.toNat #[] #[] =
+              parseLatchesAux aig1Bs hdr1.I hdr1.M hdr1.L j.toNat p1.toNat accLn1 accLr1)
+        mem
+          (bytesMem s.aig1_ptr aig1Bs ⋆ array (t := i32) s.lnxt0 lnxt0' ⋆
             Eq ((toFdCtx s).toBytes.At cx) ⋆ bytesMem s.rmap_ptr rmapBs ⋆
-            bytesMem s.aig0_ptr aig0Bs ⋆ R_ar ⋆ R) m0 :=
-          fd19_check_resets_repack_in s cx aig0Bs aig1Bs rmapBs cec2Bs piVal r1Latch
-            lnxt0' out0 lnxt1 out1 R R_ar hAr m0 hm
-        have hFinish : ∀ m',
-            (bytesMem s.aig1_ptr aig1Bs ⋆ array (t := i32) s.lnxt0 lnxt0' ⋆
-              Eq ((toFdCtx s).toBytes.At cx) ⋆ bytesMem s.rmap_ptr rmapBs ⋆
-              bytesMem s.aig0_ptr aig0Bs ⋆ R_ar ⋆ R) m' →
-            (bytesMem s.aig0_ptr aig0Bs ⋆ bytesMem s.aig1_ptr aig1Bs ⋆
-              bytesMem s.rmap_ptr rmapBs ⋆
-              fdArenaMem s cx cec2Bs piVal r1Latch lnxt0' out0 lnxt1 out1 ⋆ R) m' :=
-          fd19_check_resets_repack_out s cx aig0Bs aig1Bs rmapBs cec2Bs piVal r1Latch
-            lnxt0' out0 lnxt1 out1 R R_ar hAr
-        clear hm hInit0 hScanT hAr hL0 hL0Len hM1
-        sym =>
-          fsteps_nogrp
-          floop (p1 : BitVec 64) (_ok : Bool) (_cls : BitVec 32) (j : BitVec 32)
-            ghost (accLn1 : Array UInt32) (accLr1 : Array LatchReset)
-            inv
-              (hJ : j.toNat ≤ hdr1.L)
-              (hAccLn1 : accLn1.size = j.toNat)
-              (hAccLr1 : accLr1.size = j.toNat)
-              (hCompat : Fd19ResetCompatArrays lr0 accLr1 rm j.toNat)
-              (hParse1 :
-                parseLatchesAux aig1Bs hdr1.I hdr1.M hdr1.L 0 s.pos1.toNat #[] #[] =
-                  parseLatchesAux aig1Bs hdr1.I hdr1.M hdr1.L j.toNat p1.toNat accLn1 accLr1)
-            mem
-              (bytesMem s.aig1_ptr aig1Bs ⋆ array (t := i32) s.lnxt0 lnxt0' ⋆
-                Eq ((toFdCtx s).toBytes.At cx) ⋆ bytesMem s.rmap_ptr rmapBs ⋆
-                bytesMem s.aig0_ptr aig0Bs ⋆ R_ar ⋆ R)
-            decreasing (hdr1.L - j.toNat)
-          · fsteps_nogrp
-            ftactic =>
-              refine ⟨(#[], #[]), Nat.zero_le _, rfl, rfl, fun _ hk => by simp at hk, rfl,
-                by framecalc⟩
-          · fsteps_nogrp
-            · tactic =>
-                have hJLt : j.toNat < hdr1.L := by
-                  have : j.toNat < s.L1.toNat := BitVec.lt_def.mp ‹j < s.L1›; omega
-                have hIBd : s.I1.toNat + 1 + j.toNat < 2 ^ 31 := by
-                  have hM := hMaxM1'; unfold fdAigerMaxMNat at hM
-                  have : hdr1.I + hdr1.L ≤ hdr1.M := by omega
-                  omega
-                sym =>
-                  fcall hLatchRst
-                  rename_i ok1 pNext cls1 m1 hLT
-                  fsteps_nogrp
-                  · tactic =>
-                      obtain ⟨nxt, r, hOne, hCls⟩ := hLT ‹ok1 = true›
-                      rw [hTake1] at hOne
-                      have hL1Bd : hdr1.L ≤ fdAigerMaxMNat := by
-                        have := hMaxM1'; omega
-                      have hWSpec := parseRMap_word_spec hRmap hL1Bd j hJLt
+            bytesMem s.aig0_ptr aig0Bs ⋆ R_ar ⋆ R)
+        decreasing (hdr1.L - j.toNat)
+      · fsteps_nogrp
+        ftactic =>
+          refine ⟨(#[], #[]), Nat.zero_le _, rfl, rfl, fun _ hk => by simp at hk, rfl,
+            by framecalc⟩
+      · fsteps_nogrp
+        · tactic =>
+            obtain ⟨hJLt, hIBd⟩ := rst_idx_bd' ‹j < s.L1› hL1 hI1 hMaxM1' hSumM1
+            sym =>
+              fcall hLatchRst
+              rename_i ok1 pNext cls1 m1 hLT
+              fsteps_nogrp
+              · tactic =>
+                  obtain ⟨nxt, r, hOne, hCls⟩ := hLT ‹ok1 = true›
+                  rw [hTake1] at hOne
+                  have hWSpec := parseRMap_word_spec hRmap hL1Bd j hJLt
+                  refine wp_join_group (ts := [i32])
+                    (fun (w, ()) m' =>
+                      w = fdRmapWord rmapBs j ∧
+                      (bytesMem s.aig1_ptr aig1Bs ⋆ array (t := i32) s.lnxt0 lnxt0' ⋆
+                        Eq ((toFdCtx s).toBytes.At cx) ⋆ bytesMem s.rmap_ptr rmapBs ⋆
+                        bytesMem s.aig0_ptr aig0Bs ⋆ R_ar ⋆ R) m')
+                    ?_ (fun _ _ => by
                       sym =>
-                        tactic =>
-                          refine wp_join_group (ts := [i32])
-                            (fun (w, ()) m' =>
-                              w = fdRmapWord rmapBs j ∧
-                              (bytesMem s.aig1_ptr aig1Bs ⋆ array (t := i32) s.lnxt0 lnxt0' ⋆
-                                Eq ((toFdCtx s).toBytes.At cx) ⋆ bytesMem s.rmap_ptr rmapBs ⋆
-                                bytesMem s.aig0_ptr aig0Bs ⋆ R_ar ⋆ R) m')
-                            ?_ (fun _ _ => by
-                              sym =>
-                                fsteps_nogrp
-                                · ftactic =>
-                                    have hRm0 : rmapBs.length = 0 := by
-                                      rw [← hRmL, ‹s.rmap_len = 0#64›]; rfl
-                                    refine ⟨?_, by framecalc⟩
-                                    simp [fdRmapWord, hRm0]
-                                · tactic =>
-                                    have hRmNe0 : rmapBs.length ≠ 0 := fun hz =>
-                                      ‹s.rmap_len ≠ 0#64›
-                                        (BitVec.eq_of_toNat_eq (by simp [hRmL, hz]))
-                                    have hFit := hWSpec.1 hRmNe0
-                                    have hRmPtr : s.rmap_len ≠ 0#64 := ‹s.rmap_len ≠ 0#64›
-                                    have hRmNw' := hRmNw.1 hRmPtr
-                                    have hmSl : (bytesMem (s.rmap_ptr + BitVec.ofNat 64
+                        fsteps_nogrp
+                        · ftactic =>
+                            have hRm0 : rmapBs.length = 0 := by
+                              rw [← hRmL, ‹s.rmap_len = 0#64›]; rfl
+                            refine ⟨?_, by framecalc⟩
+                            simp [fdRmapWord, hRm0]
+                        · tactic =>
+                            have hRmNe0 : rmapBs.length ≠ 0 := fun hz =>
+                              ‹s.rmap_len ≠ 0#64›
+                                (BitVec.eq_of_toNat_eq (by simp [hRmL, hz]))
+                            have hFit := hWSpec.1 hRmNe0
+                            have hRmPtr : s.rmap_len ≠ 0#64 := ‹s.rmap_len ≠ 0#64›
+                            have hRmNw' := hRmNw.1 hRmPtr
+                            have hmSl : (bytesMem (s.rmap_ptr + BitVec.ofNat 64
+                                  (16 + 4 * j.toNat))
+                                  ((rmapBs.drop (16 + 4 * j.toNat)).take 4) ⋆
+                                bytesMem s.rmap_ptr (rmapBs.take (16 + 4 * j.toNat)) ⋆
+                                bytesMem (s.rmap_ptr + BitVec.ofNat 64
+                                  (16 + 4 * j.toNat + 4))
+                                  (rmapBs.drop (16 + 4 * j.toNat + 4)) ⋆
+                                bytesMem s.aig1_ptr aig1Bs ⋆
+                                array (t := i32) s.lnxt0 lnxt0' ⋆
+                                Eq ((toFdCtx s).toBytes.At cx) ⋆
+                                bytesMem s.aig0_ptr aig0Bs ⋆ R_ar ⋆ R) m1 := by
+                              rw [bytesMem_slice s.rmap_ptr rmapBs hFit] at hm
+                              framecalc using hm
+                            have hPtrEq : s.rmap_ptr + 16#64 + 4#64 * BitVec.setWidth 64 j =
+                                s.rmap_ptr + BitVec.ofNat 64 (16 + 4 * j.toNat) :=
+                              bv64_ptr_off_16_4 _ _
+                            rw [← hPtrEq] at hmSl
+                            clear hm
+                            sym =>
+                              fcall hRd32 using hmSl
+                              fsteps_nogrp
+                              ftactic =>
+                                rw [hPtrEq] at hmSl
+                                have hmBack : (bytesMem s.aig1_ptr aig1Bs ⋆
+                                    array (t := i32) s.lnxt0 lnxt0' ⋆
+                                    Eq ((toFdCtx s).toBytes.At cx) ⋆
+                                    bytesMem s.rmap_ptr rmapBs ⋆
+                                    bytesMem s.aig0_ptr aig0Bs ⋆ R_ar ⋆ R) m1 := by
+                                  have hRec : (bytesMem s.aig1_ptr aig1Bs ⋆
+                                      array (t := i32) s.lnxt0 lnxt0' ⋆
+                                      Eq ((toFdCtx s).toBytes.At cx) ⋆
+                                      (bytesMem s.rmap_ptr
+                                          (rmapBs.take (16 + 4 * j.toNat)) ⋆
+                                        bytesMem (s.rmap_ptr + BitVec.ofNat 64
                                           (16 + 4 * j.toNat))
                                           ((rmapBs.drop (16 + 4 * j.toNat)).take 4) ⋆
-                                        bytesMem s.rmap_ptr (rmapBs.take (16 + 4 * j.toNat)) ⋆
                                         bytesMem (s.rmap_ptr + BitVec.ofNat 64
                                           (16 + 4 * j.toNat + 4))
-                                          (rmapBs.drop (16 + 4 * j.toNat + 4)) ⋆
-                                        bytesMem s.aig1_ptr aig1Bs ⋆
-                                        array (t := i32) s.lnxt0 lnxt0' ⋆
-                                        Eq ((toFdCtx s).toBytes.At cx) ⋆
-                                        bytesMem s.aig0_ptr aig0Bs ⋆ R_ar ⋆ R) m1 := by
-                                      rw [bytesMem_slice s.rmap_ptr rmapBs hFit] at hm
-                                      framecalc using hm
-                                    have hPtrEq : s.rmap_ptr + 16#64 + 4#64 * BitVec.setWidth 64 j =
-                                        s.rmap_ptr + BitVec.ofNat 64 (16 + 4 * j.toNat) := by
-                                      have := j.isLt; bv_omega
-                                    rw [← hPtrEq] at hmSl
-                                    clear hm
-                                    sym =>
-                                      fcall hRd32 using hmSl
-                                      fsteps_nogrp
-                                      ftactic =>
-                                        rw [hPtrEq] at hmSl
-                                        have hmBack : (bytesMem s.aig1_ptr aig1Bs ⋆
-                                            array (t := i32) s.lnxt0 lnxt0' ⋆
-                                            Eq ((toFdCtx s).toBytes.At cx) ⋆
-                                            bytesMem s.rmap_ptr rmapBs ⋆
-                                            bytesMem s.aig0_ptr aig0Bs ⋆ R_ar ⋆ R) m1 := by
-                                          have hRec : (bytesMem s.aig1_ptr aig1Bs ⋆
-                                              array (t := i32) s.lnxt0 lnxt0' ⋆
-                                              Eq ((toFdCtx s).toBytes.At cx) ⋆
-                                              (bytesMem s.rmap_ptr
-                                                  (rmapBs.take (16 + 4 * j.toNat)) ⋆
-                                                bytesMem (s.rmap_ptr + BitVec.ofNat 64
-                                                  (16 + 4 * j.toNat))
-                                                  ((rmapBs.drop (16 + 4 * j.toNat)).take 4) ⋆
-                                                bytesMem (s.rmap_ptr + BitVec.ofNat 64
-                                                  (16 + 4 * j.toNat + 4))
-                                                  (rmapBs.drop (16 + 4 * j.toNat + 4))) ⋆
-                                              bytesMem s.aig0_ptr aig0Bs ⋆ R_ar ⋆ R) m1 := by
-                                            framecalc using hmSl
-                                          rwa [← bytesMem_slice s.rmap_ptr rmapBs hFit] at hRec
-                                        refine ⟨?_, hmBack⟩
-                                        rw [fdRd32At_take4_drop rmapBs (16 + 4 * j.toNat),
-                                          fdRd32At_eq_rd32At]
-                                        simp [fdRmapWord, beq_false_of_ne hRmNe0])
-                          rintro _ ⟨w, ⟨⟩⟩ m2 ⟨hw, hm2⟩; subst w
-                          have hW0 := hWSpec.2.1
-                          have hW1 := hWSpec.2.2.1
-                          have hWF := hWSpec.2.2.2.1
-                          have hWG := hWSpec.2.2.2.2
-                          let P_step : PUnit → Mem 64 → Prop := fun () m' =>
-                            Fd19ResetCompatArrays lr0 (accLr1.push r) rm (j.toNat + 1) ∧
-                            (bytesMem s.aig1_ptr aig1Bs ⋆ array (t := i32) s.lnxt0 lnxt0' ⋆
-                              Eq ((toFdCtx s).toBytes.At cx) ⋆ bytesMem s.rmap_ptr rmapBs ⋆
-                              bytesMem s.aig0_ptr aig0Bs ⋆ R_ar ⋆ R) m'
+                                          (rmapBs.drop (16 + 4 * j.toNat + 4))) ⋆
+                                      bytesMem s.aig0_ptr aig0Bs ⋆ R_ar ⋆ R) m1 := by
+                                    framecalc using hmSl
+                                  rwa [← bytesMem_slice s.rmap_ptr rmapBs hFit] at hRec
+                                refine ⟨?_, hmBack⟩
+                                rw [fdRd32At_take4_drop rmapBs (16 + 4 * j.toNat),
+                                  fdRd32At_eq_rd32At]
+                                simp [fdRmapWord, beq_false_of_ne hRmNe0])
+                  rintro _ ⟨w, ⟨⟩⟩ m2 ⟨hw, hm2⟩; subst w
+                  have hW0 := hWSpec.2.1
+                  have hW1 := hWSpec.2.2.1
+                  have hWF := hWSpec.2.2.2.1
+                  have hWG := hWSpec.2.2.2.2
+                  obtain ⟨P_step, hPStep⟩ : ∃ P_step : PUnit → Mem 64 → Prop,
+                      ∀ m', P_step () m' ↔
+                        (Fd19ResetCompatArrays lr0 (accLr1.push r) rm (j.toNat + 1) ∧
+                          (bytesMem s.aig1_ptr aig1Bs ⋆ array (t := i32) s.lnxt0 lnxt0' ⋆
+                            Eq ((toFdCtx s).toBytes.At cx) ⋆ bytesMem s.rmap_ptr rmapBs ⋆
+                            bytesMem s.aig0_ptr aig0Bs ⋆ R_ar ⋆ R) m') :=
+                    ⟨fun () m' =>
+                      Fd19ResetCompatArrays lr0 (accLr1.push r) rm (j.toNat + 1) ∧
+                      (bytesMem s.aig1_ptr aig1Bs ⋆ array (t := i32) s.lnxt0 lnxt0' ⋆
+                        Eq ((toFdCtx s).toBytes.At cx) ⋆ bytesMem s.rmap_ptr rmapBs ⋆
+                        bytesMem s.aig0_ptr aig0Bs ⋆ R_ar ⋆ R) m',
+                     fun _ => Iff.rfl⟩
+                  refine wp_join_group (ts := []) P_step ?_ (fun _ _ => by
+                    sym =>
+                      fsteps_nogrp
+                      · ftactic =>
+                          exact hQ false lnxt0' _ hL0Len' (fun h => by cases h)
+                            (hFinish _ hm2)
+                      · ftactic =>
+                          have hEq0 : fdRmapWord rmapBs j = 0xFFFFFFFE#32 :=
+                            ‹fdRmapWord rmapBs j = 0xFFFFFFFE#32›
+                          have hCls0 : cls1 = 0#32 := ‹cls1 = 0#32›
+                          refine (hPStep _).mpr ⟨fd19ResetCompat_push hCompat hAccLr1 ?_, hm2⟩
+                          rw [array_getD_eq_getElem?_getD, hW0 hEq0]
+                          simp only [Option.getD_some]
+                          cases r <;> simp [fd19RstClass] at hCls
+                          · rfl
+                          · simp [hCls0] at hCls
+                          · simp [hCls0] at hCls
+                      · tactic =>
                           refine wp_join_group (ts := []) P_step ?_ (fun _ _ => by
                             sym =>
                               fsteps_nogrp
@@ -974,140 +1015,122 @@ public theorem fd19_check_resets_wp (Γ : Env)
                                   exact hQ false lnxt0' _ hL0Len' (fun h => by cases h)
                                     (hFinish _ hm2)
                               · ftactic =>
-                                  have hEq0 : fdRmapWord rmapBs j = 0xFFFFFFFE#32 :=
-                                    ‹fdRmapWord rmapBs j = 0xFFFFFFFE#32›
-                                  have hCls0 : cls1 = 0#32 := ‹cls1 = 0#32›
-                                  refine ⟨fd19ResetCompat_push hCompat hAccLr1 ?_, hm2⟩
-                                  rw [array_getD_eq_getElem?_getD, hW0 hEq0]
+                                  have hEq1 : fdRmapWord rmapBs j = 0xFFFFFFFD#32 :=
+                                    ‹fdRmapWord rmapBs j = 0xFFFFFFFD#32›
+                                  have hCls1 : cls1 = 1#32 := ‹cls1 = 1#32›
+                                  refine (hPStep _).mpr
+                                    ⟨fd19ResetCompat_push hCompat hAccLr1 ?_, hm2⟩
+                                  rw [array_getD_eq_getElem?_getD, hW1 hEq1]
                                   simp only [Option.getD_some]
                                   cases r <;> simp [fd19RstClass] at hCls
+                                  · simp [hCls1] at hCls
                                   · rfl
-                                  · simp [hCls0] at hCls
-                                  · simp [hCls0] at hCls
+                                  · simp [hCls1] at hCls
                               · tactic =>
                                   refine wp_join_group (ts := []) P_step ?_ (fun _ _ => by
                                     sym =>
                                       fsteps_nogrp
                                       · ftactic =>
-                                          exact hQ false lnxt0' _ hL0Len' (fun h => by cases h)
-                                            (hFinish _ hm2)
+                                          exact hQ false lnxt0' _ hL0Len'
+                                            (fun h => by cases h) (hFinish _ hm2)
                                       · ftactic =>
-                                          have hEq1 : fdRmapWord rmapBs j = 0xFFFFFFFD#32 :=
-                                            ‹fdRmapWord rmapBs j = 0xFFFFFFFD#32›
-                                          have hCls1 : cls1 = 1#32 := ‹cls1 = 1#32›
-                                          refine ⟨fd19ResetCompat_push hCompat hAccLr1 ?_, hm2⟩
-                                          rw [array_getD_eq_getElem?_getD, hW1 hEq1]
+                                          exact hQ false lnxt0' _ hL0Len'
+                                            (fun h => by cases h) (hFinish _ hm2)
+                                      · ftactic =>
+                                          exact hQ false lnxt0' _ hL0Len'
+                                            (fun h => by cases h) (hFinish _ hm2)
+                                      · ftactic =>
+                                          have hNe0 : fdRmapWord rmapBs j ≠ 0xFFFFFFFE#32 :=
+                                            ‹¬ fdRmapWord rmapBs j = 0xFFFFFFFE#32›
+                                          have hNe1 : fdRmapWord rmapBs j ≠ 0xFFFFFFFD#32 :=
+                                            ‹¬ fdRmapWord rmapBs j = 0xFFFFFFFD#32›
+                                          have hNeF : fdRmapWord rmapBs j ≠ 0xFFFFFFFF#32 :=
+                                            ‹¬ fdRmapWord rmapBs j = 0xFFFFFFFF#32›
+                                          obtain ⟨hIdxLt, hEnt⟩ := hWG hNe0 hNe1 hNeF
+                                          refine (hPStep _).mpr
+                                            ⟨fd19ResetCompat_push hCompat hAccLr1 ?_, hm2⟩
+                                          rw [array_getD_eq_getElem?_getD, hEnt]
                                           simp only [Option.getD_some]
-                                          cases r <;> simp [fd19RstClass] at hCls
-                                          · simp [hCls1] at hCls
-                                          · rfl
-                                          · simp [hCls1] at hCls
-                                      · tactic =>
-                                          refine wp_join_group (ts := []) P_step ?_ (fun _ _ => by
-                                            sym =>
-                                              fsteps_nogrp
-                                              · ftactic =>
-                                                  exact hQ false lnxt0' _ hL0Len'
-                                                    (fun h => by cases h) (hFinish _ hm2)
-                                              · ftactic =>
-                                                  exact hQ false lnxt0' _ hL0Len'
-                                                    (fun h => by cases h) (hFinish _ hm2)
-                                              · ftactic =>
-                                                  exact hQ false lnxt0' _ hL0Len'
-                                                    (fun h => by cases h) (hFinish _ hm2)
-                                              · ftactic =>
-                                                  have hNe0 : fdRmapWord rmapBs j ≠ 0xFFFFFFFE#32 :=
-                                                    ‹¬ fdRmapWord rmapBs j = 0xFFFFFFFE#32›
-                                                  have hNe1 : fdRmapWord rmapBs j ≠ 0xFFFFFFFD#32 :=
-                                                    ‹¬ fdRmapWord rmapBs j = 0xFFFFFFFD#32›
-                                                  have hNeF : fdRmapWord rmapBs j ≠ 0xFFFFFFFF#32 :=
-                                                    ‹¬ fdRmapWord rmapBs j = 0xFFFFFFFF#32›
-                                                  obtain ⟨hIdxLt, hEnt⟩ := hWG hNe0 hNe1 hNeF
-                                                  refine ⟨fd19ResetCompat_push hCompat hAccLr1 ?_,
-                                                    hm2⟩
-                                                  rw [array_getD_eq_getElem?_getD, hEnt]
-                                                  simp only [Option.getD_some]
-                                                  have hIdxLen : (fdRmapWord rmapBs j).toNat /
-                                                      2 ^ 1 < lnxt0'.length := by
-                                                    have hSh : (fdRmapWord rmapBs j).toNat / 2 ^ 1 =
-                                                        (fdRmapWord rmapBs j >>> 1#32).toNat := by
-                                                      simp [BitVec.toNat_ushiftRight,
-                                                        Nat.shiftRight_eq_div_pow]
-                                                    rw [hSh, hL0Len']; exact hIdxLt
-                                                  have hSome := congrArg
-                                                    (fun xs : List (BitVec 32) =>
-                                                      xs[(fdRmapWord rmapBs j).toNat / 2 ^ 1]?)
-                                                    hLnxt0'
-                                                  rw [List.getElem?_eq_getElem hIdxLen,
-                                                    List.getElem?_ofFn] at hSome
-                                                  simp at hSome
-                                                  obtain ⟨hIdxLr0, hGr'⟩ := hSome
-                                                  have hGr :
-                                                      lnxt0'[(fdRmapWord rmapBs j).toNat / 2 ^ 1] =
-                                                        fd19RstClass (lr0.getD
-                                                          (fdRmapWord rmapBs j >>> 1#32).toNat
-                                                          .undef) := by
-                                                    simpa [Array.getD, hIdxLr0,
-                                                      BitVec.toNat_ushiftRight,
-                                                      Nat.shiftRight_eq_div_pow] using hGr'
-                                                  exact fd19ResetCompat_gold_step hCls hGr
-                                                    ‹¬ BitVec.toNat 1 < cls1.toNat›
-                                                    ‹¬ BitVec.toNat 1 <
-                                                      lnxt0'[(fdRmapWord rmapBs j).toNat /
-                                                        2 ^ 1].toNat›
-                                                    ‹cls1 ^^^ (fdRmapWord rmapBs j &&& 1#32) =
-                                                      lnxt0'[(fdRmapWord rmapBs j).toNat / 2 ^ 1]›
-                                              · ftactic =>
-                                                  have hEqF :
-                                                      fdRmapWord rmapBs j = 0xFFFFFFFF#32 :=
-                                                    ‹fdRmapWord rmapBs j = 0xFFFFFFFF#32›
-                                                  refine ⟨fd19ResetCompat_push hCompat hAccLr1 ?_,
-                                                    hm2⟩
-                                                  rw [array_getD_eq_getElem?_getD, hWF hEqF]
-                                                  trivial)
-                                          rintro _ ⟨⟩ m3 ⟨hCompat', hm3⟩
-                                          sym =>
-                                            fsteps_nogrp
-                                            ftactic => exact ⟨hCompat', hm3⟩)
-                                  rintro _ ⟨⟩ m3 ⟨hCompat', hm3⟩
+                                          have hIdxLen : (fdRmapWord rmapBs j).toNat /
+                                              2 ^ 1 < lnxt0'.length := by
+                                            have hSh : (fdRmapWord rmapBs j).toNat / 2 ^ 1 =
+                                                (fdRmapWord rmapBs j >>> 1#32).toNat := by
+                                              simp [BitVec.toNat_ushiftRight,
+                                                Nat.shiftRight_eq_div_pow]
+                                            rw [hSh, hL0Len']; exact hIdxLt
+                                          have hSome := congrArg
+                                            (fun xs : List (BitVec 32) =>
+                                              xs[(fdRmapWord rmapBs j).toNat / 2 ^ 1]?)
+                                            hLnxt0'
+                                          rw [List.getElem?_eq_getElem hIdxLen,
+                                            List.getElem?_ofFn] at hSome
+                                          simp at hSome
+                                          obtain ⟨hIdxLr0, hGr'⟩ := hSome
+                                          have hGr :
+                                              lnxt0'[(fdRmapWord rmapBs j).toNat / 2 ^ 1] =
+                                                fd19RstClass (lr0.getD
+                                                  (fdRmapWord rmapBs j >>> 1#32).toNat
+                                                  .undef) := by
+                                            simpa [Array.getD, hIdxLr0,
+                                              BitVec.toNat_ushiftRight,
+                                              Nat.shiftRight_eq_div_pow] using hGr'
+                                          exact fd19ResetCompat_gold_step hCls hGr
+                                            ‹¬ BitVec.toNat 1 < cls1.toNat›
+                                            ‹¬ BitVec.toNat 1 <
+                                              lnxt0'[(fdRmapWord rmapBs j).toNat /
+                                                2 ^ 1].toNat›
+                                            ‹cls1 ^^^ (fdRmapWord rmapBs j &&& 1#32) =
+                                              lnxt0'[(fdRmapWord rmapBs j).toNat / 2 ^ 1]›
+                                      · ftactic =>
+                                          have hEqF :
+                                              fdRmapWord rmapBs j = 0xFFFFFFFF#32 :=
+                                            ‹fdRmapWord rmapBs j = 0xFFFFFFFF#32›
+                                          refine (hPStep _).mpr
+                                            ⟨fd19ResetCompat_push hCompat hAccLr1 ?_, hm2⟩
+                                          rw [array_getD_eq_getElem?_getD, hWF hEqF]
+                                          trivial)
+                                  rintro _ ⟨⟩ m3 hP3
                                   sym =>
-                                    fsteps_nogrp
-                                    ftactic => exact ⟨hCompat', hm3⟩)
-                          rintro _ ⟨⟩ m3 ⟨hCompat', hm3⟩
+                                    fsteps_nogrp)
+                          rintro _ ⟨⟩ m3 hP3
                           sym =>
-                            fsteps_nogrp
-                            ftactic =>
-                              have hJAdd : (j + 1).toNat = j.toNat + 1 := by
-                                have := s.L1.isLt; bv_omega
-                              have hP1Next :
-                                  parseLatchesAux aig1Bs hdr1.I hdr1.M hdr1.L 0 s.pos1.toNat
-                                    #[] #[] =
-                                    parseLatchesAux aig1Bs hdr1.I hdr1.M hdr1.L
-                                      (j.toNat + 1) pNext.toNat
-                                      (accLn1.push nxt) (accLr1.push r) := by
-                                rw [hParse1, parseLatchesAux_one_step hJLt, ← hI1, hOne]
-                              refine ⟨(accLn1.push nxt, accLr1.push r),
-                                ⟨by rw [hJAdd]; omega,
-                                 by simp [hAccLn1]; omega,
-                                 by simp [hAccLr1]; omega,
-                                 by rw [hJAdd]; exact hCompat',
-                                 by rw [hJAdd]; exact hP1Next,
-                                 hm3⟩,
-                                by rw [hJAdd]; omega⟩
-                  · ftactic =>
-                      exact hQ false lnxt0' _ hL0Len' (fun h => by cases h)
-                        (hFinish _ (by framecalc))
-            · ftactic =>
-                have hJEq : j.toNat = hdr1.L := by
-                  have : ¬ j.toNat < s.L1.toNat := fun h => ‹¬ j < s.L1› (BitVec.lt_def.mpr h)
-                  omega
-                refine hQ true lnxt0' _ hL0Len' (fun _ => ?_) (hFinish _ (by framecalc))
-                have hDone1 : parseLatchesAux aig1Bs hdr1.I hdr1.M hdr1.L 0 s.pos1.toNat #[] #[] =
-                    some (accLn1, accLr1, p1.toNat) := by
-                  rw [hParse1, hJEq]; unfold parseLatchesAux; simp
-                exact ⟨ln0, lr0, p20, accLn1, accLr1, p1.toNat, hLat0, hDone1,
-                  by simpa [hJEq] using hCompat⟩
-    · ftactic =>
-        exact hQ false lnxt0' m0 hL0Len' (fun h => by cases h) (by framecalc)
+                            fsteps_nogrp)
+                  rintro _ ⟨⟩ m3 hP3
+                  obtain ⟨hCompat', hm3⟩ := (hPStep m3).mp hP3
+                  sym =>
+                    fsteps_nogrp
+                    ftactic =>
+                      have hJAdd : (j + 1).toNat = j.toNat + 1 :=
+                        bv32_add1_toNat (Nat.lt_of_le_of_lt (hL1 ▸ hJLt) s.L1.isLt)
+                      have hP1Next :
+                          parseLatchesAux aig1Bs hdr1.I hdr1.M hdr1.L 0 s.pos1.toNat
+                            #[] #[] =
+                            parseLatchesAux aig1Bs hdr1.I hdr1.M hdr1.L
+                              (j.toNat + 1) pNext.toNat
+                              (accLn1.push nxt) (accLr1.push r) := by
+                        rw [hParse1, parseLatchesAux_one_step hJLt, ← hI1, hOne]
+                      have ⟨hJNextLe, hJDec⟩ := rst_step_dec hJLt
+                      refine ⟨(accLn1.push nxt, accLr1.push r),
+                        ⟨by rw [hJAdd]; exact hJNextLe,
+                         by rw [Array.size_push, hAccLn1, hJAdd],
+                         by rw [Array.size_push, hAccLr1, hJAdd],
+                         by rw [hJAdd]; exact hCompat',
+                         by rw [hJAdd]; exact hP1Next,
+                         hm3⟩,
+                        by rw [hJAdd]; exact hJDec⟩
+              · ftactic =>
+                  exact hQ false lnxt0' _ hL0Len' (fun h => by cases h)
+                    (hFinish _ (by framecalc))
+        · ftactic =>
+            have hJEq : j.toNat = hdr1.L := rst_loop_end hJ hL1 ‹¬ j < s.L1›
+            refine hQ true lnxt0' _ hL0Len' (fun _ => ?_) (hFinish _ (by framecalc))
+            have hDone1 : parseLatchesAux aig1Bs hdr1.I hdr1.M hdr1.L 0 s.pos1.toNat #[] #[] =
+                some (accLn1, accLr1, p1.toNat) := by
+              rw [hParse1, hJEq]; unfold parseLatchesAux; simp
+            exact ⟨ln0, lr0, p20, accLn1, accLr1, p1.toNat, hLat0, hDone1,
+              by simpa [hJEq] using hCompat⟩
+  · intro _
+    rw [wp_ret]
+    exact hQ false lnxt0' m0 hL0Len' (fun h => by cases h) (by framecalc using hmScan)
 
 end LeanQbe.T.Examples.Cec.FrontDoor19.Proofs

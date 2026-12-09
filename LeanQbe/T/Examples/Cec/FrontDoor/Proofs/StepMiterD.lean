@@ -23,6 +23,8 @@ Proves `fd_emit_latch_pairs_wp` (`set_option framecalc.check true`, `<= std3`).
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.FrontDoor.Proofs
 
@@ -36,6 +38,105 @@ open LeanQbe.T.Examples.Cec.Proofs.Common
 open LeanQbe.T.Examples.Cec.FrontDoor.Src
 open LeanQbe.T.Examples.Cec.FrontDoor.Src.StepMiter
 open LeanQbe.T.Examples.Cec.FrontDoor.Spec
+
+private theorem bv32_add1_toNat {x : BitVec 32} (h : x.toNat + 1 < 2 ^ 32) :
+    (x + 1).toNat = x.toNat + 1 := by
+  change (x + 1#32).toNat = x.toNat + 1
+  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl]
+  exact Nat.mod_eq_of_lt h
+
+private theorem bv64_setWidth32_eq_ofNat (j : BitVec 32) :
+    BitVec.setWidth 64 j = BitVec.ofNat 64 j.toNat := by
+  apply BitVec.eq_of_toNat_eq
+  have := j.isLt
+  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+
+private theorem bv64_ptr_off_16_4 (p : BitVec 64) (i : BitVec 32) :
+    p + 16 + 4 * BitVec.setWidth 64 i = p + BitVec.ofNat 64 (16 + 4 * i.toNat) := by
+  change p + 16#64 + 4#64 * BitVec.setWidth 64 i = _
+  rw [bv64_setWidth32_eq_ofNat i]
+  simp [BitVec.ofNat_add, BitVec.ofNat_mul, BitVec.add_assoc]
+
+private theorem bv64_ptr_off_20_8_8_0 (p : BitVec 64) (a b : BitVec 32) :
+    p + 20#64 + 8#64 * BitVec.setWidth 64 a + 8#64 * BitVec.setWidth 64 b =
+      p + BitVec.ofNat 64 (20 + 8 * a.toNat + 8 * b.toNat + 8 * 0) := by
+  rw [bv64_setWidth32_eq_ofNat a, bv64_setWidth32_eq_ofNat b]
+  simp [BitVec.ofNat_add, BitVec.ofNat_mul, BitVec.add_assoc]
+
+private theorem nat_sub_add1_lt {a b : Nat} (h : a < b) : b - (a + 1) < b - a := by omega
+
+private theorem sep_pull (Q P R : Mem 64 → Prop) : P ⋆ (Q ⋆ R) = Q ⋆ (P ⋆ R) := by
+  rw [← Std.ExtHashMap.sep_assoc, Std.ExtHashMap.sep_comm P Q, Std.ExtHashMap.sep_assoc]
+
+private theorem fdArenaMem_frame_latch (s : FdCtxState) (cx : BitVec 64)
+    (rmapBs : List UInt8) (piVal r1Latch lnxt0 out0 lnxt1 out1 : List (BitVec 32))
+    (R : Mem 64 → Prop) :
+    ∃ Rtail,
+      ∀ (cec2' : List UInt8),
+        cec2'.length = s.cec2_len.toNat →
+        (bytesMem s.rmap_ptr rmapBs ⋆
+          fdArenaMem s cx cec2' piVal r1Latch lnxt0 out0 lnxt1 out1 ⋆ R) =
+        (Eq ((toFdCtx s).At cx) ⋆ bytesMem s.rmap_ptr rmapBs ⋆ bytesMem s.work_ptr cec2' ⋆
+          array (t := i32) s.pi_val piVal ⋆ array (t := i32) s.remap1_latch r1Latch ⋆
+          array (t := i32) s.lnxt0 lnxt0 ⋆ array (t := i32) s.lnxt1 lnxt1 ⋆ Rtail) := by
+  let off := align8Nat s.cec2_len.toNat
+  let szPi := align8Nat (4 * s.I0.toNat)
+  let szR1 := align8Nat (4 * s.L1.toNat)
+  let szL0 := align8Nat (4 * s.L0.toNat)
+  let szO0 := align8Nat (4 * s.O0.toNat)
+  let scrEnd := s.work_ptr.toNat + off + szPi + szR1 + szL0 + szO0 + szR1 + szO0
+  refine ⟨region (s.work_ptr + BitVec.ofNat 64 s.cec2_len.toNat) (off - s.cec2_len.toNat) ⋆
+    region (s.pi_val + BitVec.ofNat 64 (4 * s.I0.toNat)) (szPi - 4 * s.I0.toNat) ⋆
+    region (s.remap1_latch + BitVec.ofNat 64 (4 * s.L1.toNat)) (szR1 - 4 * s.L1.toNat) ⋆
+    region (s.lnxt0 + BitVec.ofNat 64 (4 * s.L0.toNat)) (szL0 - 4 * s.L0.toNat) ⋆
+    array (t := i32) s.out0 out0 ⋆
+    region (s.out0 + BitVec.ofNat 64 (4 * s.O0.toNat)) (szO0 - 4 * s.O0.toNat) ⋆
+    region (s.lnxt1 + BitVec.ofNat 64 (4 * s.L1.toNat)) (szR1 - 4 * s.L1.toNat) ⋆
+    array (t := i32) s.out1 out1 ⋆
+    region (s.out1 + BitVec.ofNat 64 (4 * s.O1.toNat)) (szO0 - 4 * s.O1.toNat) ⋆
+    region (BitVec.ofNat 64 scrEnd) (cx.toNat - scrEnd) ⋆
+    region (cx + BitVec.ofNat 64 fdCtxBytesNat)
+      (s.work_ptr.toNat + s.work_cap.toNat - (cx.toNat + fdCtxBytesNat)) ⋆ R, ?_⟩
+  intro cec2' hCL
+  unfold fdArenaMem; dsimp only [off, szPi, szR1, szL0, szO0, scrEnd]
+  rw [hCL, fdCtxMem_eq_At]
+  simp only [Std.ExtHashMap.sep_assoc]
+  simp only [sep_pull (array (t := i32) s.lnxt1 lnxt1)]
+  simp only [sep_pull (array (t := i32) s.lnxt0 lnxt0)]
+  simp only [sep_pull (array (t := i32) s.remap1_latch r1Latch)]
+  simp only [sep_pull (array (t := i32) s.pi_val piVal)]
+  simp only [sep_pull (bytesMem s.work_ptr cec2')]
+  simp only [sep_pull (bytesMem s.rmap_ptr rmapBs)]
+  simp only [sep_pull (Eq ((toFdCtx s).At cx))]
+
+private theorem fd_latch_sum0_facts {o0 nm : BitVec 32} {hdrO nMap : Nat} {L1 : BitVec 32}
+    (hEq0 : o0 + nm = 0#32) (hO0 : o0.toNat = hdrO) (hNM : nm.toNat = nMap)
+    (hOBd : hdrO ≤ fdCecMaxOutNat) (hMapLe : nMap ≤ L1.toNat) (hL1Max : L1.toNat ≤ 0x03FFFFFE) :
+    hdrO = 0 ∧ nMap = 0 := by
+  have hSumEq : (o0 + nm).toNat = 0 := by rw [hEq0]; rfl
+  unfold fdCecMaxOutNat at hOBd
+  rw [BitVec.toNat_add, hO0, hNM, Nat.mod_eq_of_lt (by omega)] at hSumEq
+  exact ⟨by omega, by omega⟩
+
+private theorem fd_pair_end_le {b j n len : Nat} (hj : j < n) (h : b + 8 * n ≤ len) :
+    b + 8 * j + 8 ≤ len := by omega
+
+private theorem fd_rmap_off_le {i l p len : Nat} (hi : i < l) (h : len = 16 + 4 * l + 8 * p) :
+    16 + 4 * i + 4 ≤ len := by omega
+
+private theorem fd_latch_sumnz_facts {o0 nm : BitVec 32} {hdrO nMap : Nat}
+    (hNe0 : ¬ o0 + nm = 0#32) (hO0 : o0.toNat = hdrO) (hNM : nm.toNat = nMap) :
+    hdrO + nMap ≠ 0 := by
+  intro hz
+  apply hNe0; apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_add, hO0, hNM, hz]; rfl
+
+private theorem bv64_ptr_off_20_8_8_8 (p : BitVec 64) (a b c : BitVec 32) :
+    p + 20#64 + 8#64 * BitVec.setWidth 64 a + 8#64 * BitVec.setWidth 64 b +
+        8#64 * BitVec.setWidth 64 c =
+      p + BitVec.ofNat 64 (20 + 8 * a.toNat + 8 * b.toNat + 8 * c.toNat) := by
+  rw [bv64_setWidth32_eq_ofNat a, bv64_setWidth32_eq_ofNat b, bv64_setWidth32_eq_ofNat c]
+  simp [BitVec.ofNat_add, BitVec.ofNat_mul, BitVec.add_assoc]
 
 private def fdEmitLatchNzExpr {L : List Ty → Type} (cx : BitVec 64) (s : FdCtxState) :
     Expr Val L [] :=
@@ -172,14 +273,14 @@ private theorem fd_emit_latch_pairs_nz (Γ : Env)
     (hM0 : s.M0.toNat = hdr0.M) (hI0 : s.I0.toNat = hdr0.I) (hL0 : s.L0.toNat = hdr0.L)
     (hO0 : s.O0.toNat = hdr0.O) (hA0 : s.A0.toNat = hdr0.A)
     (hM1 : s.M1.toNat = hdr1.M) (hL1 : s.L1.toNat = hdr1.L) (hA1 : s.A1.toNat = hdr1.A)
-    (hNM : s.n_mapped.toNat = fdNMapped rm)
+    (_hNM : s.n_mapped.toNat = fdNMapped rm)
     (hNPiM : s.n_pi_m.toNat = hdr0.I + hdr0.L + rm.nFree)
     (hNGM : s.n_gates_m.toNat = hdr0.A + hdr1.A)
     (hRmLen : s.rmap_len.toNat = rmapBs.length)
-    (hRmNw : s.rmap_len ≠ 0#64 →
+    (_hRmNw : s.rmap_len ≠ 0#64 →
       s.rmap_ptr ≠ 0#64 ∧ s.rmap_ptr.toNat + s.rmap_len.toNat < 2 ^ 64)
     (_hCec64 : cec2Bs.length < 2 ^ 64)
-    (hL0Len : lnxt0.length = hdr0.L) (hL1Len : lnxt1.length = hdr1.L)
+    (_hL0Len : lnxt0.length = hdr0.L) (hL1Len : lnxt1.length = hdr1.L)
     (hLn0Eq : lnxt0 = g0.latchNext.toList.map UInt32.toBitVec)
     (hLn1Eq : lnxt1 = g1.latchNext.toList.map UInt32.toBitVec)
     (hG0Wf : g0.Wf) (hG1Wf : g1.Wf)
@@ -206,8 +307,22 @@ private theorem fd_emit_latch_pairs_nz (Γ : Env)
       array (t := i32) s.remap1_latch (fdRemap1LatchList s.I0.toNat s.L0.toNat rm) ⋆
       array (t := i32) s.lnxt0 lnxt0 ⋆ array (t := i32) s.lnxt1 lnxt1 ⋆ Rtail) m) :
     wp Γ Q X (fdEmitLatchNzExpr cx s) m := by
-  let baseOff := 20 + 8 * s.n_gates_m.toNat + 8 * hdr0.O
+  obtain ⟨baseOff, hBaseDef⟩ : ∃ bo, bo = 20 + 8 * s.n_gates_m.toNat + 8 * hdr0.O := ⟨_, rfl⟩
+  have hCecBaseEq : cec2Bs.length = baseOff + 8 * fdNMapped rm := by
+    rw [hBaseDef]; exact hCecNzLen
   have hRmWf' : rm.Wf s.I0.toNat s.L0.toNat s.L1.toNat := by simpa [hI0, hL0, hL1] using hRmWf
+  have hM0Sum : s.M0.toNat = s.I0.toNat + s.L0.toNat + s.A0.toNat := by
+    unfold AigerSeq.M at hg0M; rw [hM0, hI0, hL0, hA0, ← hg0M, hg0I, hg0L, hg0A]
+  have hM1Sum : s.M1.toNat = s.I0.toNat + s.L1.toNat + s.A1.toNat := by
+    unfold AigerSeq.M at hg1M; rw [hM1, hI0, hIEq, hL1, hA1, ← hg1M, hg1I, hg1L, hg1A]
+  have hPiEq1 : s.n_pi_m.toNat = s.I0.toNat + s.L0.toNat + rm.nFree := by
+    rw [hNPiM, hI0, hL0]
+  have hPiLe0 : s.I0.toNat + s.L0.toNat ≤ s.n_pi_m.toNat := by
+    rw [hPiEq1]; exact Nat.le_add_right _ _
+  have hMaxN1 : s.n_pi_m.toNat + 1 + (s.A0.toNat + s.A1.toNat) < fdCecMaxNodesNat := by
+    rwa [hA0, hA1, ← hNGM]
+  have hMaxN0 : s.n_pi_m.toNat + 1 + s.A0.toNat < fdCecMaxNodesNat :=
+    Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.le_add_right _ _) _) hMaxN1
   have hLPFin : ((List.range hdr1.L).filterMap (fdLatchPairOf g0 g1 rm s.n_pi_m.toNat)) =
       ((List.range g1.L).filterMap (fdLatchPairOf g0 g1 rm (g0.I + g0.L + rm.nFree))) := by
     rw [hg0I, hg0L, ← hNPiM, hg1L]
@@ -233,14 +348,13 @@ private theorem fd_emit_latch_pairs_nz (Γ : Env)
     · fsteps_nogrp
       ftactic =>
         refine ⟨cec2Bs, Nat.zero_le _, rfl, Nat.zero_le _, rfl, rfl,
-          List.drop_eq_nil_of_le (by dsimp only [baseOff]; omega), by simp [u32sLE], ?_⟩
+          List.drop_eq_nil_of_le (Nat.le_of_eq hCecBaseEq), by simp [u32sLE], ?_⟩
         framecalc using hm0
     · fsteps_nogrp
       · tactic =>
-          have hiLt : i.toNat < hdr1.L := by
-            have : i < s.L1 := ‹_›; rw [BitVec.lt_def, hL1] at this; exact this
-          have hIAdd : (i + 1).toNat = i.toNat + 1 := by
-            have := s.L1.isLt; bv_omega
+          have hiLt : i.toNat < hdr1.L := hL1 ▸ BitVec.lt_def.mp ‹i < s.L1›
+          have hIAdd : (i + 1).toNat = i.toNat + 1 :=
+            bv32_add1_toNat (Nat.lt_of_le_of_lt (hL1 ▸ hiLt) s.L1.isLt)
           obtain ⟨w, hwZ, hwNz, hEntryEq⟩ :=
             fd_emit_latch_rmap_word (s := s) hRmLen hRmap hRmWf hM1Max hiLt
           refine wp_join_group (ts := [i32])
@@ -278,9 +392,10 @@ private theorem fd_emit_latch_pairs_nz (Γ : Env)
                 fsteps_nogrp
                 ftactic =>
                   refine ⟨nextCec2,
-                    ⟨by rw [hIAdd]; omega, by rw [hIAdd]; exact hMk', hMkLe', hLen', hPre',
+                    ⟨by rw [hIAdd]; exact Nat.succ_le_of_lt hiLt,
+                     by rw [hIAdd]; exact hMk', hMkLe', hLen', hPre',
                      hPost', by rw [hIAdd]; exact hEm', hm''⟩,
-                    by rw [hIAdd]; omega⟩
+                    by rw [hIAdd]; exact nat_sub_add1_lt hiLt⟩
             · intro Js_2 hJs_2
               sym =>
                 fsteps_nogrp
@@ -294,25 +409,28 @@ private theorem fd_emit_latch_pairs_nz (Γ : Env)
                       split
                       · intro h; cases h
                       · split <;> (intro h; cases h)
+                    have hMkStep : m_k.toNat + 1 = fdCountMapped rm.entries (i.toNat + 1) := by
+                      rw [fdCountMapped_succ (by rw [hRmWf.entries_sz]; exact hiLt), hMk]
+                      cases hE : rm.entries.getD i.toNat .free with
+                      | free => exact absurd hE hm1
+                      | constVal _ => simp
+                      | goldBit _ _ => simp
                     have hMkLt : m_k.toNat < fdNMapped rm := by
-                      have hS := fdCountMapped_succ (k := i.toNat)
-                        (by rw [hRmWf.entries_sz]; exact hiLt)
-                      have hAdd1 : fdCountMapped rm.entries (i.toNat + 1) = m_k.toNat + 1 := by
-                        rw [hS, hMk]
-                        cases hE : rm.entries.getD i.toNat .free with
-                        | free => exact absurd hE hm1
-                        | constVal _ => simp
-                        | goldBit _ _ => simp
                       have hLe := fdCountMapped_mono rm.entries (a := i.toNat + 1)
                         (b := rm.entries.size)
-                        (by rw [hRmWf.entries_sz]; omega) (Nat.le_refl _)
-                      rw [fdCountMapped_full, hAdd1] at hLe
-                      omega
-                    have hMkAdd : (m_k + 1).toNat = m_k.toNat + 1 := by
-                      have := m_k.isLt; bv_omega
-                    let pair := (fdLatchPairOf g0 g1 rm s.n_pi_m.toNat i.toNat).getD (0, 0)
+                        (hRmWf.entries_sz.symm ▸ Nat.succ_le_of_lt hiLt) (Nat.le_refl _)
+                      rw [fdCountMapped_full, ← hMkStep] at hLe
+                      exact hLe
+                    have hNMapLeL1 : fdNMapped rm ≤ hdr1.L := by
+                      unfold fdNMapped; rw [hRmWf.entries_sz]; exact Nat.sub_le _ _
+                    have hMkAdd : (m_k + 1).toNat = m_k.toNat + 1 :=
+                      bv32_add1_toNat (Nat.lt_of_le_of_lt
+                        (Nat.le_trans hMkLt hNMapLeL1) (hL1 ▸ s.L1.isLt))
+                    obtain ⟨pair, hPairDef⟩ :
+                        ∃ pr, pr = (fdLatchPairOf g0 g1 rm s.n_pi_m.toNat i.toNat).getD (0, 0) :=
+                      ⟨_, rfl⟩
                     have hPairSome : fdLatchPairOf g0 g1 rm s.n_pi_m.toNat i.toNat = some pair := by
-                      dsimp only [pair, fdLatchPairOf]
+                      rw [hPairDef]; dsimp only [fdLatchPairOf]
                       cases hE : rm.entries.getD i.toNat .free with
                       | free => exact absurd hE hm1
                       | constVal _ => rfl
@@ -330,14 +448,14 @@ private theorem fd_emit_latch_pairs_nz (Γ : Env)
                       ?_ ?_
                     · rintro _ ⟨lhs32, ⟨⟩⟩ m'' ⟨hlhsEq, hm''⟩
                       subst lhs32
-                      let dst := s.work_ptr + 20#64 + 8#64 * BitVec.setWidth 64 s.n_gates_m +
-                        8#64 * BitVec.setWidth 64 s.O0 + 8#64 * BitVec.setWidth 64 m_k
-                      have hDstEq : dst =
+                      have hBaseLeCur : baseOff + 8 * fdNMapped rm ≤ curCec2.length :=
+                        Nat.le_of_eq (hLen.trans hCecBaseEq).symm
+                      have hDstEq :
+                          s.work_ptr + 20#64 + 8#64 * BitVec.setWidth 64 s.n_gates_m +
+                            8#64 * BitVec.setWidth 64 s.O0 + 8#64 * BitVec.setWidth 64 m_k =
                           s.work_ptr + BitVec.ofNat 64 (baseOff + 8 * m_k.toNat) := by
-                        dsimp only [dst, baseOff]
-                        have := s.O0.isLt; have := s.n_gates_m.isLt; have := m_k.isLt
-                        bv_omega
-                      have hSl := cec2_slice_for_pair (dst := dst)
+                        rw [hBaseDef, ← hO0]; exact bv64_ptr_off_20_8_8_8 _ _ _ _
+                      obtain ⟨hM0L, hM1L, hmSl⟩ := cec2_slice_for_pair
                         (R := Eq ((toFdCtx s).At cx) ⋆ bytesMem s.rmap_ptr rmapBs ⋆
                           array (t := i32) s.pi_val (fdPiValList rm s.I0.toNat) ⋆
                           array (t := i32) s.remap1_latch
@@ -345,38 +463,24 @@ private theorem fd_emit_latch_pairs_nz (Γ : Env)
                           array (t := i32) s.lnxt0 lnxt0 ⋆ array (t := i32) s.lnxt1 lnxt1 ⋆
                           Rtail)
                         (m := m'') (j := m_k.toNat) (total := fdNMapped rm)
-                        hMkLt
-                        (by
-                          rw [hLen]; dsimp only [baseOff] at hCecNzLen ⊢
-                          rw [hCecNzLen]; omega)
-                          hDstEq (by framecalc using hm'')
-                      rcases hSl with ⟨hM0L, hM1L, hmSl⟩
-                      have hiLn1 : i.toNat < lnxt1.length := by omega
+                        hMkLt hBaseLeCur hDstEq (by framecalc using hm'')
+                      have hiLn1 : i.toNat < lnxt1.length := hL1Len.symm ▸ hiLt
                       obtain ⟨⟨hl1Eq, hl1Bd⟩, hPairRhs⟩ := fd_emit_latch_rhs_eq hLn1Eq hG1Wf
                         (by rw [hM1, hg1M]) (by rw [hI0, hg0I]) (by rw [hL0, hg0L])
                         (by rw [hA0, hg0A]) hiLn1 hPairSome
-                      have hM1Sum : s.M1.toNat = s.I0.toNat + s.L1.toNat + s.A1.toNat := by
-                        unfold AigerSeq.M at hg1M; omega
-                      have hPiEq1 : s.n_pi_m.toNat = s.I0.toNat + s.L0.toNat + rm.nFree := by
-                        omega
-                      have hMaxN1 :
-                          s.n_pi_m.toNat + 1 + (s.A0.toNat + s.A1.toNat) < fdCecMaxNodesNat := by
-                        omega
                       clear hm
                       have hm := hmSl
                       clear hm'' hmSl
                       rw [← fdCtxMem_eq_At] at hm
                       sym =>
-                        fstep
-                        fsteps_nogrp
-                        fcall hRI
-                        fsteps_nogrp
-                        fcall hWr32
-                        fsteps_nogrp
-                        fcall hWr32
-                        fsteps_nogrp
+                        fstep; fsteps_nogrp
+                        fcall hRI; fsteps_nogrp
+                        fcall hWr32; fsteps_nogrp
+                        fcall hWr32; fsteps_nogrp
                         ftactic =>
                               rename_i mPost
+                              have hPairLe : baseOff + 8 * m_k.toNat + 8 ≤ curCec2.length :=
+                                fd_pair_end_le hMkLt hBaseLeCur
                               have hmBack := cec2_rejoin_pair (m := mPost)
                                 (m1 := pair.1.toBitVec) (m0 := pair.2.toBitVec)
                                 (R := fdCtxMem cx s ⋆ bytesMem s.rmap_ptr rmapBs ⋆
@@ -385,27 +489,18 @@ private theorem fd_emit_latch_pairs_nz (Γ : Env)
                                     (fdRemap1LatchList s.I0.toNat s.L0.toNat rm) ⋆
                                   array (t := i32) s.lnxt0 lnxt0 ⋆
                                   array (t := i32) s.lnxt1 lnxt1 ⋆ Rtail)
-                                (by dsimp only [baseOff]; omega :
-                                  baseOff + 8 * m_k.toNat + 8 ≤ curCec2.length)
-                                hDstEq (by rw [← hPairRhs]; framecalc)
+                                hPairLe hDstEq (by rw [← hPairRhs]; framecalc)
                               rw [fdCtxMem_eq_At] at hmBack
-                              have hProps := cec2_write_pair_props
+                              obtain ⟨hL', hPre', hPost', hEm'⟩ := cec2_write_pair_props
                                 (baseOff := baseOff)
                                 (mid := u32LE pair.1.toBitVec.toNat ++ u32LE pair.2.toBitVec.toNat)
                                 (j := m_k.toNat) (total := fdNMapped rm)
-                                hMkLt (by dsimp only [baseOff]; rw [hLen, hCecNzLen]; omega)
-                                (by simp [u32LE_len4])
-                              rcases hProps with ⟨hL', hPre', hPost', hEm'⟩
-                              let nextCec2 := curCec2.take (baseOff + 8 * m_k.toNat) ++
-                                (u32LE pair.1.toBitVec.toNat ++ u32LE pair.2.toBitVec.toNat) ++
-                                curCec2.drop (baseOff + 8 * m_k.toNat + 8)
-                              have hMkStep :
-                                  m_k.toNat + 1 = fdCountMapped rm.entries (i.toNat + 1) := by
-                                rw [fdCountMapped_succ (by rw [hRmWf.entries_sz]; exact hiLt), hMk]
-                                cases hE : rm.entries.getD i.toNat .free with
-                                | free => exact absurd hE hm1
-                                | constVal _ => simp
-                                | goldBit _ _ => simp
+                                hMkLt hBaseLeCur (by simp [u32LE_len4])
+                              obtain ⟨nextCec2, hnDef⟩ : ∃ nc,
+                                  nc = curCec2.take (baseOff + 8 * m_k.toNat) ++
+                                    (u32LE pair.1.toBitVec.toNat ++ u32LE pair.2.toBitVec.toNat) ++
+                                    curCec2.drop (baseOff + 8 * m_k.toNat + 8) := ⟨_, rfl⟩
+                              rw [← hnDef] at hmBack hL' hPre' hPost' hEm'
                               have hEmNext :
                                   (nextCec2.drop baseOff).take (8 * (m_k.toNat + 1)) =
                                     u32sLE (((List.range (i.toNat + 1)).filterMap
@@ -415,7 +510,9 @@ private theorem fd_emit_latch_pairs_nz (Γ : Env)
                                   List.flatMap_append, u32sLE_append]
                                 simp [u32sLE, UInt32.toNat_toBitVec, List.flatMap_cons,
                                   List.flatMap_nil]
-                              exact ⟨nextCec2, hMkAdd ▸ hMkStep, by omega, hLen ▸ hL', hPre ▸ hPre',
+                              exact ⟨nextCec2, hMkAdd ▸ hMkStep,
+                                hMkAdd ▸ Nat.succ_le_of_lt hMkLt,
+                                hLen ▸ hL', hPre ▸ hPre',
                                 hPost ▸ hPost', hMkAdd ▸ hEmNext, by framecalc using hmBack⟩
                     · intro Js_3 hJs_3
                       sym =>
@@ -426,7 +523,7 @@ private theorem fd_emit_latch_pairs_nz (Γ : Env)
                               unfold Array.getD; rw [hEntryEq, hw0]
                               simp [decodeRMapWord, rmapFree, rmapConst0]
                             have hLhs0 : pair.1 = 0 := by
-                              dsimp only [pair, fdLatchPairOf]; simp [hE]
+                              rw [hPairDef]; dsimp only [fdLatchPairOf]; simp [hE]
                             exact ⟨by rw [hLhs0]; rfl, by framecalc using hm'⟩
                         · tactic =>
                             have hwNe0 : w ≠ rmapConst0 := fun h => by
@@ -456,7 +553,7 @@ private theorem fd_emit_latch_pairs_nz (Γ : Env)
                                         unfold Array.getD; rw [hEntryEq, hw1]
                                         simp [decodeRMapWord, rmapFree, rmapConst0, rmapConst1]
                                       have hLhs1 : pair.1 = 1 := by
-                                        dsimp only [pair, fdLatchPairOf]; simp [hE]
+                                        rw [hPairDef]; dsimp only [fdLatchPairOf]; simp [hE]
                                       exact ⟨by rw [hLhs1]; rfl, by framecalc using hm'⟩
                                   · tactic =>
                                       have hwNe1 : w ≠ rmapConst1 := fun h => by
@@ -500,14 +597,6 @@ private theorem fd_emit_latch_pairs_nz (Γ : Env)
                                               lnxt0[(w.toBitVec >>> (1 : Nat)).toNat])).toBitVec ^^^
                                             (w.toBitVec &&& 1#32) := by
                                         rw [hElEq]; exact hLhsEq
-                                      have hM0Sum :
-                                          s.M0.toNat = s.I0.toNat + s.L0.toNat + s.A0.toNat := by
-                                        unfold AigerSeq.M at hg0M; omega
-                                      have hPiLe0 : s.I0.toNat + s.L0.toNat ≤ s.n_pi_m.toNat := by
-                                        omega
-                                      have hMaxN0 :
-                                          s.n_pi_m.toNat + 1 + s.A0.toNat < fdCecMaxNodesNat := by
-                                        omega
                                       clear hm
                                       have hm := hm'
                                       clear hm'
@@ -545,23 +634,22 @@ private theorem fd_emit_latch_pairs_nz (Γ : Env)
                 tactic =>
                     have hrd := hwNz hrZ
                     have hOff : 16 + 4 * i.toNat + 4 ≤ rmapBs.length := by
-                      have hNz : rmapBs.length ≠ 0 := by
-                        intro hZ; apply hrZ; apply BitVec.eq_of_toNat_eq; simp [hRmLen, hZ]
-                      have hEq := (parseRMap_destruct_some hNz hRmap).1
-                      omega
+                      have hNz : rmapBs.length ≠ 0 := fun hZ =>
+                        hrZ (BitVec.eq_of_toNat_eq (by simp [hRmLen, hZ]))
+                      exact fd_rmap_off_le hiLt (parseRMap_destruct_some hNz hRmap).1
                     have hrd' := fdRd32At_drop_zero rmapBs (16 + 4 * i.toNat) hOff
                     rw [hrd'] at hrd
                     have hW32 : fdRd32At (rmapBs.drop (16 + 4 * i.toNat)) 0 = w := by
                       cases hrd; rfl
                     have hPtr : s.rmap_ptr + 16 + 4 * BitVec.setWidth 64 i =
-                        s.rmap_ptr + BitVec.ofNat 64 (16 + 4 * i.toNat) := by
-                      have := i.isLt
-                      have hRmNw' := hRmNw hrZ
-                      bv_omega
+                        s.rmap_ptr + BitVec.ofNat 64 (16 + 4 * i.toNat) :=
+                      bv64_ptr_off_16_4 _ _
                     rw [bytesMem_slice s.rmap_ptr rmapBs (off := 16 + 4 * i.toNat)
                       (len := 4) hOff, ← hPtr] at hm
                     have hLd : 4 ≤ ((rmapBs.drop (16 + 4 * i.toNat)).take 4).length := by
-                      rw [List.length_take, List.length_drop]; omega
+                      rw [List.length_take, List.length_drop,
+                        Nat.min_eq_left (Nat.le_sub_of_add_le' hOff)]
+                      exact Nat.le_refl 4
                     sym =>
                       fcall hRd32
                       fsteps_nogrp
@@ -572,21 +660,21 @@ private theorem fd_emit_latch_pairs_nz (Γ : Env)
                           (len := 4) hOff, ← hPtr]
                         framecalc
       · ftactic =>
-          have hiEq : i.toNat = hdr1.L := by
-            have : ¬ i.toNat < hdr1.L := by
-              intro hlt; apply ‹¬ i < s.L1›; exact BitVec.lt_def.mpr (by omega)
-            omega
+          have hiEq : i.toNat = hdr1.L :=
+            Nat.le_antisymm hI (Nat.le_of_not_lt
+              (hL1 ▸ fun hlt => ‹¬ i < s.L1› (BitVec.lt_def.mpr hlt)))
           have hMkEq : m_k.toNat = fdNMapped rm := by
             rw [hMk, hiEq, ← hRmWf.entries_sz]; exact fdCountMapped_full
           have hNextEq : curCec2 = encodeCecProbOf p := by
             have hCurTake : curCec2.take baseOff = (encodeCecProbOf p).take baseOff := by
-              rw [hPre]; exact hTakeP
+              rw [hPre, hBaseDef]; exact hTakeP
             have hCurDrop : curCec2.drop baseOff = (encodeCecProbOf p).drop baseOff := by
               have hAllTaken : (curCec2.drop baseOff).length ≤ 8 * fdNMapped rm := by
-                rw [List.length_drop]; omega
+                rw [List.length_drop, hLen, hCecBaseEq, Nat.add_sub_cancel_left]
+                exact Nat.le_refl _
               rw [← List.take_of_length_le hAllTaken, ← hMkEq, hEmit, hiEq, hLPFin]
               have hBaseG : baseOff = 20 + 8 * (g0.A + g1.A) + 8 * g0.O := by
-                dsimp only [baseOff]; rw [hNGM, hg0A, hg1A, hg0O]
+                rw [hBaseDef, hNGM, hg0A, hg1A, hg0O]
               rw [hBaseG]
               exact hDropEnc.symm
             rw [← List.take_append_drop baseOff curCec2, hCurTake, hCurDrop, List.take_append_drop]
@@ -604,122 +692,129 @@ public theorem fd_emit_latch_pairs_wp (Γ : Env)
     ⟨s, aig0Bs, aig1Bs, rmapBs, cec2Bs, lnxt0, out0, lnxt1, out1, hdr0, hdr1, rm,
       p, g0, g1, R, hInit, hLn0Eq, hLn1Eq, hG0Wf, hG1Wf,
       hg0I, hg0L, hg0O, hg0A, hg1I, hg1L, hg1O, hg1A, hProb, hTakeP, hm, hQ⟩
-  rcases hInit with
-    ⟨⟨_, hHdr0⟩, ⟨_, hHdr1⟩, hRmap, hIEq, hOEq, _hOBd, hM0, hI0, hL0, hO0, hA0,
-     hM1, hI1, hL1, hO1, hA1, _hNF, hNM, _hNP, hNPiM, hNGM, hNOM, _hNOBd, hMaxN,
-     hCecLen, hCecBs, _hPiLen, _hR1Len, hL0Len, _hO0Len, hL1Len, _hO1Len, hLay⟩
-  rcases hLay with ⟨_, _, hRmLen, _, _, _, _, hRmNw, _⟩
+  rcases hInit.1 with ⟨_, hHdr0⟩
+  rcases hInit.2.1 with ⟨_, hHdr1⟩
+  have t2 := hInit.2.2
+  have hRmap := t2.1
+  have hIEq := t2.2.1
+  have hOBd := t2.2.2.2.1
+  have t6 := t2.2.2.2.2
+  have hM0 := t6.1
+  have hI0 := t6.2.1
+  have hL0 := t6.2.2.1
+  have hO0 := t6.2.2.2.1
+  have hA0 := t6.2.2.2.2.1
+  have t11 := t6.2.2.2.2.2
+  have hM1 := t11.1
+  have hL1 := t11.2.2.1
+  have hA1 := t11.2.2.2.2.1
+  have t17 := t11.2.2.2.2.2.2
+  have hNM := t17.1
+  have hNPiM := t17.2.2.1
+  have hNGM := t17.2.2.2.1
+  have hNOM := t17.2.2.2.2.1
+  have hMaxN := t17.2.2.2.2.2.2.1
+  have hCecLen := t17.2.2.2.2.2.2.2.1
+  have hCecBs := t17.2.2.2.2.2.2.2.2.1
+  have t26 := t17.2.2.2.2.2.2.2.2.2
+  have hL0Len := t26.2.2.1
+  have hL1Len := t26.2.2.2.2.1
+  have hLay := t26.2.2.2.2.2.2
+  have hRmLen := hLay.2.2.1
+  have hRmNw := hLay.2.2.2.2.2.2.2.1
   rcases parseAigerHdr_props hHdr0 with ⟨hM0Max, hM0Sum⟩
   rcases parseAigerHdr_props hHdr1 with ⟨hM1Max, hM1Sum⟩
+  clear hInit t2 t6 t11 t17 t26 hLay hHdr0 hHdr1
   have hg0M : g0.M = hdr0.M := by unfold AigerSeq.M; rw [hg0I, hg0L, hg0A, hM0Sum]
   have hg1M : g1.M = hdr1.M := by unfold AigerSeq.M; rw [hg1I, hg1L, hg1A, hM1Sum]
   unfold aigerMaxM at hM0Max hM1Max
   have hRmWf := parseRMap_wf hRmap
   have hRmSz' := hRmWf.entries_sz
+  have hMapLeL1 : fdNMapped rm ≤ s.L1.toNat := by
+    unfold fdNMapped; rw [hRmSz', ← hL1]; exact Nat.sub_le _ _
+  have hL1MaxBv : s.L1.toNat ≤ 0x03FFFFFE := by
+    rw [hL1]; rw [hM1Sum] at hM1Max
+    exact Nat.le_trans (Nat.le_trans (Nat.le_add_left _ _) (Nat.le_add_right _ _)) hM1Max
   have hCec64 : cec2Bs.length < 2 ^ 64 := by rw [hCecBs]; exact s.cec2_len.isLt
   have hEnc := buildStepMiterProb_encode_eq hProb hG0Wf.ands_sz.symm hG1Wf.ands_sz.symm
     (hg1L ▸ hRmSz')
   dsimp only at hEnc
   have hEncLen : (encodeCecProbOf p).length = cec2Bs.length := by
     rw [hEnc.1, hCecBs, hCecLen, hNGM, hNOM, hg0A, hg1A, hg0O]
-  let baseOff := 20 + 8 * s.n_gates_m.toNat + 8 * hdr0.O
-  let Rtail := fdEmitLatchRtail s cx cec2Bs out0 out1 R
-  unfold fdArenaMem at hm; dsimp only at hm
-  rw [fdCtxMem_eq_At, ← hI0, ← hL0] at hm
+  obtain ⟨baseOff, hBaseDef⟩ : ∃ bo, bo = 20 + 8 * s.n_gates_m.toNat + 8 * hdr0.O := ⟨_, rfl⟩
+  obtain ⟨Rtail, hFr⟩ := fdArenaMem_frame_latch s cx rmapBs
+    (fdPiValList rm hdr0.I) (fdRemap1LatchList hdr0.I hdr0.L rm)
+    lnxt0 out0 lnxt1 out1 R
   have hm0 : (Eq ((toFdCtx s).At cx) ⋆ bytesMem s.rmap_ptr rmapBs ⋆ bytesMem s.work_ptr cec2Bs ⋆
       array (t := i32) s.pi_val (fdPiValList rm s.I0.toNat) ⋆
       array (t := i32) s.remap1_latch (fdRemap1LatchList s.I0.toNat s.L0.toNat rm) ⋆
       array (t := i32) s.lnxt0 lnxt0 ⋆ array (t := i32) s.lnxt1 lnxt1 ⋆ Rtail) m := by
-    dsimp only [Rtail, fdEmitLatchRtail]; framecalc using hm
+    rw [hFr cec2Bs hCecBs, ← hI0, ← hL0] at hm; exact hm
   clear hm
   sym =>
     fsteps_nogrp
     · tactic =>
-        have hSum0 : s.O0.toNat + s.n_mapped.toNat = 0 := by
-          have hSumEq : (s.O0 + s.n_mapped).toNat = 0 := by
-            rw [‹s.O0 + s.n_mapped = 0#32›]; rfl
-          rw [BitVec.toNat_add] at hSumEq
-          have hOBd' : s.O0.toNat ≤ fdCecMaxOutNat := by omega
-          have hNMd' : s.n_mapped.toNat ≤ fdAigerMaxMNat := by
-            rw [hNM]; unfold fdNMapped; unfold fdAigerMaxMNat; omega
-          have hSumSmall : s.O0.toNat + s.n_mapped.toNat < 2 ^ 32 := by
-            unfold fdCecMaxOutNat fdAigerMaxMNat at *; omega
-          rwa [Nat.mod_eq_of_lt hSumSmall] at hSumEq
-        have hO0Z : hdr0.O = 0 := by omega
-        have hNMZ : fdNMapped rm = 0 := by omega
-        have hBase20 : baseOff = 20 + 8 * s.n_gates_m.toNat := by dsimp only [baseOff]; omega
+        obtain ⟨hO0Z, hNMZ⟩ :=
+          fd_latch_sum0_facts ‹s.O0 + s.n_mapped = 0#32› hO0 hNM hOBd hMapLeL1 hL1MaxBv
+        have hBase20 : baseOff = 20 + 8 * s.n_gates_m.toNat := by
+          rw [hBaseDef, hO0Z, Nat.mul_zero, Nat.add_zero]
         have hCecZLen : cec2Bs.length = baseOff + 8 := by
-          rw [hCecBs, hCecLen, hNOM, hO0Z, hNMZ]; dsimp only [baseOff]
-          rw [hO0Z]; simp
-        let dst := s.work_ptr + 20#64 + 8#64 * BitVec.setWidth 64 s.n_gates_m +
-          8#64 * BitVec.setWidth 64 s.O0
-        have hDstEq : dst = s.work_ptr + BitVec.ofNat 64 (baseOff + 8 * 0) := by
-          dsimp only [dst, baseOff]; have := s.n_gates_m.isLt
-          bv_omega
-        have hSl := cec2_slice_for_pair (dst := dst)
+          rw [hCecBs, hCecLen, hNOM, hO0Z, hNMZ, hBase20]; simp
+        have hDstEq :
+            s.work_ptr + 20#64 + 8#64 * BitVec.setWidth 64 s.n_gates_m +
+              8#64 * BitVec.setWidth 64 s.O0 =
+            s.work_ptr + BitVec.ofNat 64 (baseOff + 8 * 0) := by
+          rw [hBaseDef, ← hO0]; exact bv64_ptr_off_20_8_8_0 _ _ _
+        obtain ⟨hM0L, hM1L, hmSl⟩ := cec2_slice_for_pair
           (R := Eq ((toFdCtx s).At cx) ⋆ bytesMem s.rmap_ptr rmapBs ⋆
             array (t := i32) s.pi_val (fdPiValList rm s.I0.toNat) ⋆
             array (t := i32) s.remap1_latch (fdRemap1LatchList s.I0.toNat s.L0.toNat rm) ⋆
             array (t := i32) s.lnxt0 lnxt0 ⋆ array (t := i32) s.lnxt1 lnxt1 ⋆ Rtail)
-          (m := m) (j := 0) (total := 1) (by decide) (by rw [hCecZLen]; omega) hDstEq
-          (by framecalc using hm0)
-        rcases hSl with ⟨hM0L, hM1L, hmSl⟩
+          (m := m) (j := 0) (total := 1) (by decide)
+          (Nat.le_of_eq hCecZLen.symm) hDstEq (by framecalc using hm0)
         sym =>
-          fcall hWr32
-          fsteps_nogrp
-          fcall hWr32
-          fsteps_nogrp
+          fcall hWr32; fsteps_nogrp
+          fcall hWr32; fsteps_nogrp
           ftactic =>
             rename_i mPost
-            have hmBack := cec2_rejoin_pair (m := mPost) (m1 := 0#32) (m0 := 0#32)
+            have hmBack := cec2_rejoin_pair (baseOff := baseOff) (j := 0)
+              (m := mPost) (m1 := 0#32) (m0 := 0#32)
               (R := Eq ((toFdCtx s).At cx) ⋆ bytesMem s.rmap_ptr rmapBs ⋆
                 array (t := i32) s.pi_val (fdPiValList rm s.I0.toNat) ⋆
                 array (t := i32) s.remap1_latch (fdRemap1LatchList s.I0.toNat s.L0.toNat rm) ⋆
                 array (t := i32) s.lnxt0 lnxt0 ⋆ array (t := i32) s.lnxt1 lnxt1 ⋆ Rtail)
-              (by rw [hCecZLen]; omega : baseOff + 8 * 0 + 8 ≤ cec2Bs.length)
+              (by rw [Nat.mul_zero, Nat.add_zero]; exact Nat.le_of_eq hCecZLen.symm)
               hDstEq (by framecalc)
             have hNextEq := fd_emit_latch_zero_next_eq hCecZLen
               (by rw [hBase20, hNGM, hg0A, hg1A])
-              hTakeP (hEnc.2.1 (by omega))
-            have h0z : (0#32).toNat = 0 := rfl
-            dsimp only [baseOff] at hNextEq
-            rw [h0z, hNextEq] at hmBack
+              (by rw [hO0Z, Nat.mul_zero, Nat.add_zero, ← hBase20] at hTakeP; exact hTakeP)
+              (hEnc.2.1 (by rw [hg0O, hO0Z, hNMZ]))
+            simp only [show (0#32 : BitVec 32).toNat = 0 from rfl,
+              Nat.mul_zero, Nat.add_zero] at hmBack
+            rw [hNextEq] at hmBack
             refine hQ _ _ rfl ?_
-            rw [← fdCtxMem_eq_At, hI0, hL0] at hmBack
-            dsimp only [Rtail, fdEmitLatchRtail] at hmBack
-            rw [← hEncLen] at hmBack
-            unfold fdArenaMem; dsimp only
+            rw [hI0, hL0] at hmBack
+            rw [hFr (encodeCecProbOf p) (hEncLen.trans hCecBs)]
             framecalc using hmBack
     · tactic =>
-        have hSumNz : hdr0.O + fdNMapped rm ≠ 0 := by
-          intro hz
-          apply ‹¬ s.O0 + s.n_mapped = 0#32›
-          apply BitVec.eq_of_toNat_eq
-          have hSumSmall : s.O0.toNat + s.n_mapped.toNat < 2 ^ 32 := by
-            have : s.O0.toNat ≤ fdCecMaxOutNat := by omega
-            have : s.n_mapped.toNat ≤ fdAigerMaxMNat := by
-              rw [hNM]; unfold fdNMapped fdAigerMaxMNat; omega
-            unfold fdCecMaxOutNat fdAigerMaxMNat at *; omega
-          rw [BitVec.toNat_add, Nat.mod_eq_of_lt hSumSmall]
-          simp [hO0, hNM, hz]
-        have hCecNzLen : cec2Bs.length = baseOff + 8 * fdNMapped rm := by
-          rw [hCecBs, hCecLen, hNOM]
-          simp only [hSumNz, ↓reduceIte]
-          dsimp only [baseOff]; omega
+        have hSumNz := fd_latch_sumnz_facts ‹¬ s.O0 + s.n_mapped = 0#32› hO0 hNM
+        have hCecNzLen : cec2Bs.length = 20 + 8 * s.n_gates_m.toNat + 8 * hdr0.O +
+            8 * fdNMapped rm := by
+          rw [hCecBs, hCecLen, hNOM, ite_eq_right_iff.mpr (fun h => absurd h hSumNz),
+            Nat.mul_add, ← Nat.add_assoc]
+        have hL1Max' : hdr1.L ≤ fdAigerMaxMNat := by
+          rw [← hL1]; exact hL1MaxBv
         sym =>
           fsteps_nogrp
           tactic =>
             refine fd_emit_latch_pairs_nz Γ hRd32 hWr32 hRG hRI hRmap hRmWf
               hM0 hI0 hL0 hO0 hA0 hM1 hL1 hA1 hNM hNPiM hNGM hRmLen hRmNw hCec64
               hL0Len hL1Len hLn0Eq hLn1Eq hG0Wf hG1Wf hg0M hg0I hg0L hg0O hg0A
-              hg1M hg1I hg1L hg1A hIEq hCecNzLen hTakeP (hEnc.2.2 (by omega))
-              (by unfold fdAigerMaxMNat; omega) hMaxN ?_ hm0
+              hg1M hg1I hg1L hg1A hIEq hCecNzLen hTakeP
+              (hEnc.2.2 (by rwa [hg0O])) hL1Max' hMaxN ?_ hm0
             intro mPost hmPost
             refine hQ _ _ rfl ?_
-            rw [← fdCtxMem_eq_At, hI0, hL0] at hmPost
-            dsimp only [Rtail, fdEmitLatchRtail] at hmPost
-            rw [← hEncLen] at hmPost
-            unfold fdArenaMem; dsimp only
-            framecalc using hmPost
+            rw [hI0, hL0] at hmPost
+            exact (hFr (encodeCecProbOf p) (hEncLen.trans hCecBs)).symm ▸ hmPost
 
 end LeanQbe.T.Examples.Cec.FrontDoor.Proofs

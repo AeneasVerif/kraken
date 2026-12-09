@@ -24,6 +24,8 @@ Proves `parseRMap_destruct_some` and `fd_fill_tables_wp`
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.FrontDoor.Proofs
 
@@ -37,6 +39,42 @@ open LeanQbe.T.Examples.Cec.Proofs.Common
 open LeanQbe.T.Examples.Cec.FrontDoor.Src
 open LeanQbe.T.Examples.Cec.FrontDoor.Src.StepMiter
 open LeanQbe.T.Examples.Cec.FrontDoor.Spec
+
+private theorem bv32_add1_toNat {x : BitVec 32} (h : x.toNat + 1 < 2 ^ 32) :
+    (x + 1).toNat = x.toNat + 1 := by
+  change (x + 1#32).toNat = x.toNat + 1
+  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl]
+  exact Nat.mod_eq_of_lt h
+
+private theorem bv32_add1_toNat' {x : BitVec 32} (h : x.toNat + 1 < 2 ^ 32) :
+    (x + 1#32).toNat = x.toNat + 1 :=
+  bv32_add1_toNat h
+
+private theorem bv32_two_mul_add1 (a b : BitVec 32) :
+    2#32 * (a + 1#32 + b) = BitVec.ofNat 32 (2 * (a.toNat + 1 + b.toNat)) := by
+  simp [BitVec.ofNat_mul, BitVec.ofNat_add]
+
+private theorem bv64_setWidth32_eq_ofNat (j : BitVec 32) :
+    BitVec.setWidth 64 j = BitVec.ofNat 64 j.toNat := by
+  apply BitVec.eq_of_toNat_eq
+  have := j.isLt
+  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+
+private theorem bv64_ptr_off_16_4 (p : BitVec 64) (j : BitVec 32) :
+    p + 16#64 + 4#64 * BitVec.setWidth 64 j = p + BitVec.ofNat 64 (16 + 4 * j.toNat) := by
+  rw [bv64_setWidth32_eq_ofNat]; simp [BitVec.ofNat_add, BitVec.ofNat_mul, BitVec.add_assoc]
+
+private theorem bv64_ptr_off_16_4_8 (p : BitVec 64) (a b : BitVec 32) :
+    p + (16#64 + 4#64 * BitVec.setWidth 64 a) + 8#64 * BitVec.setWidth 64 b =
+      p + BitVec.ofNat 64 (16 + 4 * a.toNat + 8 * b.toNat) := by
+  rw [bv64_setWidth32_eq_ofNat a, bv64_setWidth32_eq_ofNat b]
+  simp [BitVec.ofNat_add, BitVec.ofNat_mul, BitVec.add_assoc]
+
+private theorem bv64_ptr_off_16_4_8_4 (p : BitVec 64) (a b : BitVec 32) :
+    p + (16#64 + 4#64 * BitVec.setWidth 64 a) + 8#64 * BitVec.setWidth 64 b + 4#64 =
+      p + BitVec.ofNat 64 (16 + 4 * a.toNat + 8 * b.toNat + 4) := by
+  rw [bv64_ptr_off_16_4_8]
+  simp [BitVec.ofNat_add, BitVec.add_assoc]
 
 private theorem parseRMapEntriesAux_step_some {bs : List UInt8} {L0 total j endPos : Nat}
     {acc entries : Array RMapEntry} (hj : j < total) (hAcc : acc.size = j)
@@ -359,7 +397,8 @@ private theorem fd_fill_tables_r1_target {s : FdCtxState} {rm : RMap} {hdr0 hdr1
         have hSr : (w.toBitVec >>> 1#32).toNat = (w >>> 1).toNat := rfl
         have hMul : (2#32 * (s.I0 + 1#32 + (w.toBitVec >>> 1#32))).toNat =
             2 * (hdr0.I + 1 + (w >>> 1).toNat) := by
-          bv_omega
+          rw [bv32_two_mul_add1, hI0, hSr, BitVec.toNat_ofNat,
+            Nat.mod_eq_of_lt (Nat.lt_trans (Nat.lt_succ_self _) hBdGold)]
         rw [BitVec.toNat_xor, hMul]
         by_cases hb : (w &&& 1) != 0
         · simp only [hb, ↓reduceIte]
@@ -465,6 +504,44 @@ private def fdFillRtail (s : FdCtxState) (cx : BitVec 64)
   region (cx + BitVec.ofNat 64 fdCtxBytesNat)
     (s.work_ptr.toNat + s.work_cap.toNat - (cx.toNat + fdCtxBytesNat)) ⋆ R
 
+private theorem nat_sub_add1_lt {a b : Nat} (h : a < b) : b - (a + 1) < b - a := by omega
+
+private theorem sep_pull (Q P R : Mem 64 → Prop) : P ⋆ (Q ⋆ R) = Q ⋆ (P ⋆ R) := by
+  rw [← Std.ExtHashMap.sep_assoc, Std.ExtHashMap.sep_comm P Q, Std.ExtHashMap.sep_assoc]
+
+private theorem fdArenaMem_frame_fill (s : FdCtxState) (cx : BitVec 64)
+    (rmapBs cec2Bs : List UInt8) (lnxt0 out0 lnxt1 out1 : List (BitVec 32))
+    (R : Mem 64 → Prop) :
+    ∃ Rrem,
+      ∀ (pi' r1' : List (BitVec 32)),
+        (bytesMem s.rmap_ptr rmapBs ⋆
+          fdArenaMem s cx cec2Bs pi' r1' lnxt0 out0 lnxt1 out1 ⋆ R) =
+        (Eq ((toFdCtx s).At cx) ⋆ array (t := i32) s.pi_val pi' ⋆
+          array (t := i32) s.remap1_latch r1' ⋆ bytesMem s.rmap_ptr rmapBs ⋆
+          bytesMem s.work_ptr cec2Bs ⋆ Rrem) := by
+  refine ⟨fdFillRtail s cx cec2Bs lnxt0 out0 lnxt1 out1 R, fun pi' r1' => ?_⟩
+  unfold fdArenaMem fdFillRtail; dsimp only
+  rw [fdCtxMem_eq_At]
+  simp only [Std.ExtHashMap.sep_assoc]
+  simp only [sep_pull (bytesMem s.work_ptr cec2Bs)]
+  simp only [sep_pull (bytesMem s.rmap_ptr rmapBs)]
+  simp only [sep_pull (array (t := i32) s.remap1_latch r1')]
+  simp only [sep_pull (array (t := i32) s.pi_val pi')]
+  simp only [sep_pull (Eq ((toFdCtx s).At cx))]
+
+private theorem fd_pc_off_bds {hdrL k pcLen rmLen : Nat}
+    (hk : k < pcLen) (hRm : rmLen = 16 + 4 * hdrL + 8 * pcLen) :
+    16 + 4 * hdrL + 8 * k + 4 ≤ rmLen ∧ 16 + 4 * hdrL + 8 * k + 8 ≤ rmLen := by
+  exact ⟨by omega, by omega⟩
+
+private theorem fd_r1_off_bd {hdrL j pcLen rmLen : Nat}
+    (hj : j < hdrL) (hRm : rmLen = 16 + 4 * hdrL + 8 * pcLen) :
+    16 + 4 * j + 4 ≤ rmLen := by omega
+
+private theorem fd_hdr_part_le28 {m i l a : Nat}
+    (hMax : m ≤ 0x03FFFFFE) (hSum : m = i + l + a) : i ≤ 2 ^ 28 ∧ l ≤ 2 ^ 28 :=
+  ⟨by omega, by omega⟩
+
 private theorem fd_fill_tables_pc_loop (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec)
     {cx : BitVec 64} {s : FdCtxState} {rmapBs cec2Bs : List UInt8}
     {curPv : List (BitVec 32)} {hdr0 hdr1 : AigerHdr} {rm : RMap} {Rrem : Mem 64 → Prop}
@@ -555,15 +632,11 @@ private theorem fd_fill_tables_pc_loop (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32
         · intro t ht; rw [hPvNone t ht]; simp [piConstLookup]
     · fsteps_nogrp
       · tactic =>
-          have hkLt : k.toNat < rm.piConsts.length := by
-            have : k < s.n_pi_const := ‹_›
-            rw [BitVec.lt_def, hNP] at this; exact this
+          have hkLt : k.toNat < rm.piConsts.length :=
+            hNP ▸ BitVec.lt_def.mp ‹k < s.n_pi_const›
           obtain ⟨pi32, val32, hr1, hr2, hPiLt, hVal01, hMono, hPcNext⟩ :=
             parseRMapPiConstsAux_step_some hkLt hPcAux
-          have hOff1 : pcBase + 8 * k.toNat + 4 ≤ rmapBs.length := by
-            dsimp only [pcBase]; omega
-          have hOff2 : pcBase + 8 * k.toNat + 8 ≤ rmapBs.length := by
-            dsimp only [pcBase]; omega
+          obtain ⟨hOff1, hOff2⟩ := fd_pc_off_bds hkLt hRmLenEq
           have hr1' := fdRd32At_drop_zero rmapBs (pcBase + 8 * k.toNat) hOff1
           have hr2' := fdRd32At_drop_zero rmapBs (pcBase + 8 * k.toNat + 4) hOff2
           rw [hr1'] at hr1; rw [hr2'] at hr2
@@ -575,20 +648,20 @@ private theorem fd_fill_tables_pc_loop (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32
               s.rmap_ptr + (16#64 + 4#64 * BitVec.setWidth 64 s.L1) +
                 8#64 * BitVec.setWidth 64 k =
                 s.rmap_ptr + BitVec.ofNat 64 (pcBase + 8 * k.toNat) := by
-            have := k.isLt; dsimp only [pcBase]
-            bv_omega
+            dsimp only [pcBase]; rw [← hL1]; exact bv64_ptr_off_16_4_8 _ _ _
           have hPtr2 :
               s.rmap_ptr + (16#64 + 4#64 * BitVec.setWidth 64 s.L1) +
                 8#64 * BitVec.setWidth 64 k + 4#64 =
                 s.rmap_ptr + BitVec.ofNat 64 (pcBase + 8 * k.toNat + 4) := by
-            have := k.isLt; dsimp only [pcBase]
-            bv_omega
+            dsimp only [pcBase]; rw [← hL1]; exact bv64_ptr_off_16_4_8_4 _ _ _
           rw [bytesMem_slice s.rmap_ptr rmapBs (off := pcBase + 8 * k.toNat)
             (len := 4) hOff1, ← hPtr1, ← hPtr2] at hm
           have hL1d : 4 ≤ ((rmapBs.drop (pcBase + 8 * k.toNat)).take 4).length := by
-            rw [List.length_take, List.length_drop]; omega
+            rw [List.length_take, List.length_drop,
+              Nat.min_eq_left (Nat.le_sub_of_add_le' hOff1)]
+            exact Nat.le_refl 4
           have hL2d : 4 ≤ (rmapBs.drop (pcBase + 8 * k.toNat + 4)).length := by
-            rw [List.length_drop]; omega
+            rw [List.length_drop]; exact Nat.le_sub_of_add_le' hOff2
           have hPiIdxEq :
               (fdRd32At ((rmapBs.drop (pcBase + 8 * k.toNat)).take 4) 0).toBitVec =
                 pi32.toBitVec := by
@@ -608,9 +681,9 @@ private theorem fd_fill_tables_pc_loop (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32
             fsteps_nogrp
             ftactic =>
               rename_i curPv' hPvEq _ hmPost
-              have hkLt32 : k.toNat + 1 < 2 ^ 32 := by
-                have := s.n_pi_const.isLt; omega
-              have hkAdd : (k + 1).toNat = k.toNat + 1 := by bv_omega
+              have hkLt32 : k.toNat + 1 < 2 ^ 32 :=
+                Nat.lt_of_le_of_lt hkLt (hNP ▸ s.n_pi_const.isLt)
+              have hkAdd : (k + 1).toNat = k.toNat + 1 := bv32_add1_toNat hkLt32
               have hFresh : ∀ c ∈ accPc, c.1 < pi32.toNat := by
                 intro c hc
                 cases hPrev : prevOpt with
@@ -620,10 +693,10 @@ private theorem fd_fill_tables_pc_loop (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32
                 | some p =>
                   exact Nat.lt_of_le_of_lt (hMaxPrev c hc p hPrev) (hMono p hPrev)
               refine ⟨(curPv', (pi32.toNat, val32 == 1) :: accPc, some pi32.toNat),
-                ⟨by rw [hkAdd]; omega, by rw [hPvEq]; simp [hPvL],
-                 by simp [hAccPc]; omega, (fun h => by cases h), ?_,
+                ⟨by rw [hkAdd]; exact Nat.succ_le_of_lt hkLt, by rw [hPvEq]; simp [hPvL],
+                 by rw [List.length_cons, hAccPc, hkAdd], (fun h => by cases h), ?_,
                  by rw [hkAdd]; exact hPcNext, ?_, ?_⟩,
-                by rw [hkAdd]; omega⟩
+                by rw [hkAdd]; exact nat_sub_add1_lt hkLt⟩
               · intro c hc p hp
                 simp only [Option.some.injEq] at hp
                 subst hp
@@ -634,17 +707,15 @@ private theorem fd_fill_tables_pc_loop (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32
                     (fdRd32At (rmapBs.drop (pcBase + 8 * k.toNat + 4)) 0).toBitVec =
                       val32.toBitVec := by
                   rw [hValEq]
-                rw [hPvEq, hPiIdxEq, hValIdx]
+                rw [hPvEq, show 16 + 4 * hdr1.L = pcBase from rfl, fdRd32At_take4, hPiEq, hValIdx]
                 exact fd_piVal_set_next hPvL hPiLt hVal01 hFresh hPvPref
               · rw [bytesMem_slice s.rmap_ptr rmapBs (off := pcBase + 8 * k.toNat)
                   (len := 4) hOff1, ← hPtr1, ← hPtr2]
                 framecalc using hmPost
       · tactic =>
-          have hkEq : k.toNat = rm.piConsts.length := by
-            have : ¬ k.toNat < rm.piConsts.length := by
-              intro hlt; apply ‹¬ k < s.n_pi_const›
-              exact BitVec.lt_def.mpr (by omega)
-            omega
+          have hkEq : k.toNat = rm.piConsts.length :=
+            Nat.le_antisymm hK (Nat.le_of_not_lt
+              (hNP ▸ fun hlt => ‹¬ k < s.n_pi_const› (BitVec.lt_def.mpr hlt)))
           have hAccEq : accPc.reverse = rm.piConsts := by
             rw [hkEq, Nat.sub_self] at hPcAux
             unfold parseRMapPiConstsAux at hPcAux
@@ -654,7 +725,7 @@ private theorem fd_fill_tables_pc_loop (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32
           have hPvFin : curPv2 = fdPiValList rm hdr0.I :=
             fd_piVal_eq_of_getD hPvL (by simpa [hAccEq] using hPvPref)
           rw [hPvFin] at hm
-          framecalc using hm
+          exact hm
 
 /-- FrameCalc V2 WP soundness for `fd_fill_tables`. -/
 public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) :
@@ -662,45 +733,53 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
   rintro ⟨cx, ⟨⟩⟩ m Q X
     ⟨s, rmapBs, cec2Bs, piVal, r1Latch, lnxt0, out0, lnxt1, out1,
       hdr0, hdr1, rm, aig0Bs, aig1Bs, R, hInit, hm, hQ⟩
-  rcases hInit with
-    ⟨⟨_, _hHdr0⟩, ⟨_, _hHdr1⟩, hRmap, hIEq, hOEq, _hOBd, _hM0, hI0, hL0, hO0, _hA0,
-     _hM1, _hI1, hL1, _hO1, _hA1, hNF, _hNM, hNP, _hNPiM, _hNGM, _hNOM, _hNOBd, hMaxN,
-     _hCecLen, _hCecBs, hPiLen, hR1Len, _hL0Len, _hO0Len, _hL1Len, _hO1Len, hLay⟩
-  rcases hLay with ⟨_, _, hRmLen, _, _, _, _, hRmNw, _, _, _, _, _⟩
-  rcases parseAigerHdr_props _hHdr0 with ⟨hM0Max, hM0Sum⟩
-  rcases parseAigerHdr_props _hHdr1 with ⟨hM1Max, hM1Sum⟩
+  rcases hInit.1 with ⟨_, hHdr0⟩
+  rcases hInit.2.1 with ⟨_, hHdr1⟩
+  have t2 := hInit.2.2
+  have hRmap := t2.1
+  have t6 := t2.2.2.2.2
+  have hI0 := t6.2.1
+  have hL0 := t6.2.2.1
+  have t11 := t6.2.2.2.2.2
+  have hL1 := t11.2.2.1
+  have t18 := t11.2.2.2.2.2.2.2
+  have hNP := t18.1
+  have hNPiM := t18.2.1
+  have hNGM := t18.2.2.1
+  have hMaxN := t18.2.2.2.2.2.1
+  have t26 := t18.2.2.2.2.2.2.2.2
+  have hPiLen := t26.1
+  have hR1Len := t26.2.1
+  have hLay := t26.2.2.2.2.2.2
+  have hRmLen := hLay.2.2.1
+  have hRmNw := hLay.2.2.2.2.2.2.2.1
+  rcases parseAigerHdr_props hHdr0 with ⟨hM0Max, hM0Sum⟩
+  rcases parseAigerHdr_props hHdr1 with ⟨hM1Max, hM1Sum⟩
+  clear hInit t2 t6 t11 t18 t26 hLay hHdr0 hHdr1
   have hRmWf := parseRMap_wf hRmap
   have hRmSz : rm.entries.size = hdr1.L := hRmWf.entries_sz
   unfold aigerMaxM at hM0Max hM1Max
-  have hI0Max : hdr0.I ≤ 2 ^ 28 := by omega
-  have hL0Max' : hdr0.L ≤ 2 ^ 28 := by omega
-  have hL1Max' : hdr1.L ≤ 2 ^ 28 := by omega
-  unfold fdCecMaxNodesNat at hMaxN
-  have hMaxN' : hdr0.I + hdr0.L + rm.nFree + 1 + (hdr0.A + hdr1.A) < 67108864 := by omega
-  unfold fdArenaMem at hm; dsimp only at hm
-  obtain ⟨Rrem, hRrem⟩ :
-      ∃ Rrem : Mem 64 → Prop, Rrem = fdFillRtail s cx cec2Bs lnxt0 out0 lnxt1 out1 R :=
-    ⟨_, rfl⟩
+  obtain ⟨hI0Max, hL0Max'⟩ := fd_hdr_part_le28 hM0Max hM0Sum
+  obtain ⟨_, hL1Max'⟩ := fd_hdr_part_le28 hM1Max hM1Sum
+  have hMaxN' : hdr0.I + hdr0.L + rm.nFree + 1 + (hdr0.A + hdr1.A) < 67108864 := by
+    rw [← hNPiM, ← hNGM]; exact hMaxN
+  clear hNPiM hNGM hMaxN hM0Max hM0Sum hM1Max hM1Sum
+  obtain ⟨Rrem, hFr⟩ := fdArenaMem_frame_fill s cx rmapBs cec2Bs lnxt0 out0 lnxt1 out1 R
   have hm0 : (Eq ((toFdCtx s).At cx) ⋆ array (t := i32) s.pi_val piVal ⋆
       bytesMem s.rmap_ptr rmapBs ⋆ bytesMem s.work_ptr cec2Bs ⋆
       array (t := i32) s.remap1_latch r1Latch ⋆ Rrem) m := by
-    rw [fdCtxMem_eq_At] at hm
-    rw [hRrem]; unfold fdFillRtail; framecalc using hm
+    rw [hFr piVal r1Latch] at hm; framecalc using hm
   have hQ' : ∀ (m' : Mem 64),
       (Eq ((toFdCtx s).At cx) ⋆ array (t := i32) s.pi_val (fdPiValList rm hdr0.I) ⋆
         array (t := i32) s.remap1_latch (fdRemap1LatchList hdr0.I hdr0.L rm) ⋆
         bytesMem s.rmap_ptr rmapBs ⋆ bytesMem s.work_ptr cec2Bs ⋆ Rrem) m' →
       Q () m' := by
     intro m' hm'
-    apply hQ m'
-    rw [← fdCtxMem_eq_At, hRrem] at hm'
-    unfold fdFillRtail at hm'
-    unfold fdArenaMem; dsimp only; framecalc using hm'
-  clear hm hQ hRrem _hHdr0 _hHdr1 _hOBd _hM0 _hA0 _hM1 _hI1 _hO1 _hA1
-    hNF _hNM _hNPiM _hNGM _hNOM _hNOBd _hCecLen _hCecBs _hL0Len _hO0Len
-    _hL1Len _hO1Len lnxt0 out0 lnxt1 out1
-  let Rloop := bytesMem s.rmap_ptr rmapBs ⋆ bytesMem s.work_ptr cec2Bs ⋆
-    array (t := i32) s.remap1_latch r1Latch ⋆ Rrem
+    exact hQ m' ((hFr _ _).symm ▸ hm')
+  clear hm hQ hFr lnxt0 out0 lnxt1 out1
+  obtain ⟨Rloop, hRloop⟩ : ∃ rl, rl = (bytesMem s.rmap_ptr rmapBs ⋆
+      bytesMem s.work_ptr cec2Bs ⋆ array (t := i32) s.remap1_latch r1Latch ⋆ Rrem) :=
+    ⟨_, rfl⟩
   sym =>
     fsteps_nogrp
     floop (i : BitVec 32) ghost (curPv : List (BitVec 32))
@@ -713,25 +792,24 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
     · fsteps_nogrp
       ftactic =>
         refine ⟨piVal, Nat.zero_le _, hPiLen, fun _ ht => absurd ht (Nat.not_lt_zero _), ?_⟩
-        dsimp only [Rloop]; framecalc using hm0
+        rw [hRloop]; framecalc using hm0
     · fsteps_nogrp
       · ftactic =>
           rename_i curPv' hCurEq _ hmPost
-          have hiLt : i.toNat < hdr0.I := by
-            have : i < s.I0 := ‹_›
-            rw [BitVec.lt_def, hI0] at this; exact this
-          have hIAdd : (i + 1).toNat = i.toNat + 1 := by bv_omega
-          refine ⟨curPv', ⟨by rw [hIAdd]; omega, by rw [hCurEq]; simp [hLen], ?_,
-            by framecalc using hmPost⟩, by rw [hIAdd]; omega⟩
+          have hiLt : i.toNat < hdr0.I := hI0 ▸ BitVec.lt_def.mp ‹i < s.I0›
+          have hIAdd : (i + 1).toNat = i.toNat + 1 :=
+            bv32_add1_toNat (Nat.lt_of_le_of_lt (hI0 ▸ hiLt) s.I0.isLt)
+          refine ⟨curPv', ⟨by rw [hIAdd]; exact Nat.succ_le_of_lt hiLt,
+            by rw [hCurEq]; simp [hLen], ?_,
+            by framecalc using hmPost⟩, by rw [hIAdd]; exact nat_sub_add1_lt hiLt⟩
           intro t ht
           rw [hIAdd] at ht
           rw [hCurEq]
-          exact fd_set_getD_eq (by omega) t ht hPref (by rfl)
+          exact fd_set_getD_eq (hLen.symm ▸ hiLt) t ht hPref rfl
       · tactic =>
-          have hiEq : i.toNat = hdr0.I := by
-            have hN : ¬ i.toNat < hdr0.I := by
-              intro hlt; apply ‹¬ i < s.I0›; exact BitVec.lt_def.mpr (by omega)
-            omega
+          have hiEq : i.toNat = hdr0.I :=
+            Nat.le_antisymm hI (Nat.le_of_not_lt
+              (hI0 ▸ fun hlt => ‹¬ i < s.I0› (BitVec.lt_def.mpr hlt)))
           have hPvNone : ∀ t < hdr0.I, curPv.getD t 0#32 = fdNone32 := by simpa [hiEq] using hPref
           have hrZ : rmapBs.length = 0 := by rw [← hRmLen, ‹s.rmap_len = 0#64›]; rfl
           have hEmpty : rmapBs = [] := List.eq_nil_of_length_eq_zero hrZ
@@ -754,29 +832,28 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
               ftactic =>
                 refine ⟨r1Latch, Nat.zero_le _, hR1Len,
                   fun _ ht => absurd ht (Nat.not_lt_zero _), ?_⟩
-                dsimp only [Rloop] at hm; framecalc using hm
+                rw [hRloop] at hm; framecalc using hm
             · fsteps_nogrp
               · ftactic =>
                   rename_i curR1' hR1Eq _ hmPost
-                  have hjLt : j.toNat < hdr1.L := by
-                    have : j < s.L1 := ‹_›; rw [BitVec.lt_def, hL1] at this; exact this
-                  have hJAdd : (j + 1).toNat = j.toNat + 1 := by
-                    bv_omega
+                  have hjLt : j.toNat < hdr1.L := hL1 ▸ BitVec.lt_def.mp ‹j < s.L1›
+                  have hJAdd : (j + 1).toNat = j.toNat + 1 :=
+                    bv32_add1_toNat (Nat.lt_of_le_of_lt (hL1 ▸ hjLt) s.L1.isLt)
                   have hVal : 2#32 * (s.I0 + 1#32 + j) =
                       BitVec.ofNat 32 (2 * (hdr0.I + 1 + j.toNat)) := by
-                    apply BitVec.eq_of_toNat_eq; bv_omega
-                  refine ⟨curR1', ⟨by rw [hJAdd]; omega, by rw [hR1Eq]; simp [hR1L], ?_,
-                    by framecalc using hmPost⟩, by rw [hJAdd]; omega⟩
+                    rw [← hI0]; exact bv32_two_mul_add1 _ _
+                  refine ⟨curR1', ⟨by rw [hJAdd]; exact Nat.succ_le_of_lt hjLt,
+                    by rw [hR1Eq]; simp [hR1L], ?_,
+                    by framecalc using hmPost⟩, by rw [hJAdd]; exact nat_sub_add1_lt hjLt⟩
                   intro t ht; rw [hJAdd] at ht; rw [hR1Eq]
-                  exact fd_set_getD_eq (by omega) t ht hR1Pref hVal
+                  exact fd_set_getD_eq (hR1L.symm ▸ hjLt) t ht hR1Pref hVal
               · tactic =>
-                  have hjEq : j.toNat = hdr1.L := by
-                    have : ¬ j.toNat < hdr1.L := by
-                      intro hlt; apply ‹¬ j < s.L1›; exact BitVec.lt_def.mpr (by omega)
-                    omega
+                  have hjEq : j.toNat = hdr1.L :=
+                    Nat.le_antisymm hJ (Nat.le_of_not_lt
+                      (hL1 ▸ fun hlt => ‹¬ j < s.L1› (BitVec.lt_def.mpr hlt)))
                   have hR1Eq : curR1 = fdRemap1LatchList hdr0.I hdr0.L rm :=
                     fd_r1_eq_of_getD hR1L hRmSz fun t ht => by
-                      have hp := hR1Pref t (by omega)
+                      have hp := hR1Pref t (hjEq.symm ▸ ht)
                       rw [hp, hRmVal, fdRemap1LatchList, List.getD_eq_getElem?_getD,
                         List.getElem?_ofFn]
                       have htFn : t < (Array.ofFn (n := hdr1.L) fun j =>
@@ -785,18 +862,14 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
                         Bool.false_eq_true, ↓reduceIte, UInt32.xor_zero]
                       rfl
                   rw [hPvEq, hR1Eq] at hm
-                  framecalc using hm
+                  exact hm
       · tactic =>
-          have hiEq : i.toNat = hdr0.I := by
-            have hN : ¬ i.toNat < hdr0.I := by
-              intro hlt; apply ‹¬ i < s.I0›; exact BitVec.lt_def.mpr (by omega)
-            omega
+          have hiEq : i.toNat = hdr0.I :=
+            Nat.le_antisymm hI (Nat.le_of_not_lt
+              (hI0 ▸ fun hlt => ‹¬ i < s.I0› (BitVec.lt_def.mpr hlt)))
           have hPvNone : ∀ t < hdr0.I, curPv.getD t 0#32 = fdNone32 := by simpa [hiEq] using hPref
-          have hrNz : rmapBs.length ≠ 0 := by
-            intro hz
-            apply ‹¬ s.rmap_len = 0#64›
-            apply BitVec.eq_of_toNat_eq
-            simp [hRmLen, hz]
+          have hrNz : rmapBs.length ≠ 0 := fun hz =>
+            ‹¬ s.rmap_len = 0#64› (BitVec.eq_of_toNat_eq (by simp [hRmLen, hz]))
           obtain ⟨hRmLenEq, _, hEnt, hPc⟩ := parseRMap_destruct_some hrNz hRmap
           have hRmNw' := hRmNw ‹s.rmap_len ≠ 0#64›
           sym =>
@@ -819,38 +892,40 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
               ftactic =>
                 refine ⟨(r1Latch, #[]), Nat.zero_le _, rfl, hR1Len,
                   fun _ ht => absurd ht (Nat.not_lt_zero _), rfl, hEnt, ?_⟩
-                dsimp only [Rloop] at hm; framecalc using hm
+                rw [hRloop] at hm; framecalc using hm
             · fsteps_nogrp
               · tactic =>
-                  have hjLt : j.toNat < hdr1.L := by
-                    have : j < s.L1 := ‹_›
-                    rw [BitVec.lt_def, hL1] at this; exact this
+                  have hjLt : j.toNat < hdr1.L := hL1 ▸ BitVec.lt_def.mp ‹j < s.L1›
                   obtain ⟨w, hRdW, hOkW, hEntJ, hNextAux⟩ :=
                     parseRMapEntriesAux_step_some hjLt hAccSz hAux
-                  have hOff : 16 + 4 * j.toNat + 4 ≤ rmapBs.length := by omega
+                  have hOff : 16 + 4 * j.toNat + 4 ≤ rmapBs.length :=
+                    fd_r1_off_bd hjLt hRmLenEq
+                  have hOff0 : 16 + 4 * j.toNat ≤ rmapBs.length :=
+                    Nat.le_trans (Nat.le_add_right _ 4) hOff
                   have hRdW' := fdRd32At_drop_zero rmapBs (16 + 4 * j.toNat) hOff
                   rw [hRdW'] at hRdW
                   have hwEq : fdRd32At (rmapBs.drop (16 + 4 * j.toNat)) 0 = w := by
                     cases hRdW; rfl
                   have hPtr : s.rmap_ptr + 16#64 + 4#64 * BitVec.setWidth 64 j =
-                      s.rmap_ptr + BitVec.ofNat 64 (16 + 4 * j.toNat) := by
-                    have := j.isLt; bv_omega
+                      s.rmap_ptr + BitVec.ofNat 64 (16 + 4 * j.toNat) :=
+                    bv64_ptr_off_16_4 _ _
                   rw [bytesMem_split s.rmap_ptr rmapBs (off := 16 + 4 * j.toNat)
-                    (by omega), ← hPtr] at hm
+                    hOff0, ← hPtr] at hm
                   have hLenDrop : 4 ≤ (rmapBs.drop (16 + 4 * j.toNat)).length := by
-                    rw [List.length_drop]; omega
+                    rw [List.length_drop]; exact Nat.le_sub_of_add_le' hOff
                   sym =>
                     fcall hRd
                     fsteps_nogrp
                     tactic =>
                       rw [hPtr, ← bytesMem_split s.rmap_ptr rmapBs
-                        (off := 16 + 4 * j.toNat) (by omega)] at hm
+                        (off := 16 + 4 * j.toNat) hOff0] at hm
                       have hFreeLe : freeK.toNat ≤ j.toNat :=
                         hFreeK ▸ countFreeBefore_le_self rm.entries j.toNat
-                      have hJAdd : (j + 1).toNat = j.toNat + 1 := by
-                        bv_omega
-                      have hFreeAdd : (freeK + 1#32).toNat = freeK.toNat + 1 := by
-                        bv_omega
+                      have hJAdd : (j + 1).toNat = j.toNat + 1 :=
+                        bv32_add1_toNat (Nat.lt_of_le_of_lt (hL1 ▸ hjLt) s.L1.isLt)
+                      have hFreeAdd : (freeK + 1#32).toNat = freeK.toNat + 1 :=
+                        bv32_add1_toNat' (Nat.lt_of_le_of_lt (Nat.succ_le_succ hFreeLe)
+                          (Nat.lt_of_le_of_lt (hL1 ▸ hjLt) s.L1.isLt))
                       have hCountStep : countFreeBefore rm.entries (j.toNat + 1) =
                           countFreeBefore rm.entries j.toNat +
                             (if w == rmapFree then 1 else 0) :=
@@ -863,145 +938,145 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
                             else 2#32 * (s.I0 + 1#32 + (w.toBitVec >>> 1#32)) ^^^
                               (w.toBitVec &&& 1#32) :=
                         fd_fill_tables_r1_target hI0 hL0 hMaxN' hRmSz hjLt hFreeK hOkW hEntJ
-                      sym =>
-                        tactic =>
-                          refine wp_join_group (ts := [i32])
-                            (fun (freeK', ()) m' =>
-                              ∃ curR1' : List (BitVec 32),
-                                freeK'.toNat = countFreeBefore rm.entries (j.toNat + 1) ∧
-                                curR1'.length = hdr1.L ∧
-                                (∀ t < j.toNat + 1, curR1'.getD t 0#32 =
-                                  (fdRemap1LatchList hdr0.I hdr0.L rm).getD t 0#32) ∧
-                                (Eq ((toFdCtx s).At cx) ⋆ array (t := i32) s.pi_val curPv ⋆
-                                  array (t := i32) s.remap1_latch curR1' ⋆
-                                  bytesMem s.rmap_ptr rmapBs ⋆ bytesMem s.work_ptr cec2Bs ⋆
-                                  Rrem) m')
-                            ?_ ?_
-                          · rintro _ ⟨freeK', ⟨⟩⟩ m' ⟨curR1', hfk', hl', hp', hm'⟩
-                            sym =>
-                              fsteps_nogrp
-                              ftactic =>
-                                refine ⟨(curR1', acc.push (if w == rmapFree then .free
-                                  else if w == rmapConst0 then .constVal false
-                                  else if w == rmapConst1 then .constVal true
-                                  else .goldBit (w >>> 1).toNat ((w &&& 1) != 0))),
-                                  ⟨by rw [hJAdd]; omega, by rw [hJAdd]; exact hfk', hl',
-                                   by rw [hJAdd]; exact hp', by simp [hAccSz]; omega,
-                                   by rw [hJAdd]; exact hNextAux, hm'⟩,
-                                  by rw [hJAdd]; omega⟩
-                          · intro Js hJs
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic =>
-                                  rename_i curR1' hR1Eq _ hmPost
-                                  have hwF : w = rmapFree := UInt32.eq_of_toBitVec_eq (by
-                                    rw [← hwEq]
-                                    exact ‹(fdRd32At (rmapBs.drop (16 + 4 * j.toNat))
-                                      0).toBitVec = 4294967295#32›)
-                                  refine ⟨curR1',
-                                    by rw [hCountStep, hwF]; simp [hFreeAdd, hFreeK],
-                                    by rw [hR1Eq]; simp [hR1L], fun t ht => ?_,
-                                    by framecalc using hmPost⟩
-                                  rw [hR1Eq]
-                                  exact fd_set_getD_eq (by omega) t ht hR1Pref
-                                    (by rw [hTarget, hwF]; simp)
-                              · tactic =>
-                                  have hwNeF : w ≠ rmapFree := fun h => by
-                                    apply ‹¬ (fdRd32At (rmapBs.drop (16 + 4 * j.toNat))
-                                      0).toBitVec = 4294967295#32›
-                                    exact hwEq.symm ▸ congrArg UInt32.toBitVec h
-                                  have hbf : (w == rmapFree) = false := beq_false_of_ne hwNeF
-                                  refine wp_join_group (ts := [])
-                                    (fun () m' =>
-                                      ∃ curR1' : List (BitVec 32),
-                                        curR1'.length = hdr1.L ∧
-                                        (∀ t < j.toNat + 1, curR1'.getD t 0#32 =
-                                          (fdRemap1LatchList hdr0.I hdr0.L rm).getD t 0#32) ∧
-                                        (Eq ((toFdCtx s).At cx) ⋆ array (t := i32) s.pi_val curPv ⋆
-                                          array (t := i32) s.remap1_latch curR1' ⋆
-                                          bytesMem s.rmap_ptr rmapBs ⋆ bytesMem s.work_ptr cec2Bs ⋆
-                                          Rrem) m')
-                                    ?_ ?_
-                                  · rintro _ ⟨⟩ m' ⟨curR1', hl', hp', hm'⟩
-                                    sym =>
-                                      fsteps_nogrp
-                                      ftactic =>
-                                        refine ⟨curR1', by rw [hCountStep, hbf, hFreeK]; simp,
-                                          hl', hp', by framecalc using hm'⟩
-                                  · intro Js2 hJs2
-                                    sym =>
-                                      fsteps_nogrp
-                                      · ftactic =>
-                                          rename_i curR1' hR1Eq _ hmPost
-                                          have hw0 : w = rmapConst0 := UInt32.eq_of_toBitVec_eq (by
-                                            rw [← hwEq]
-                                            exact ‹(fdRd32At (rmapBs.drop (16 + 4 * j.toNat))
-                                              0).toBitVec = 4294967294#32›)
-                                          refine ⟨curR1', by rw [hR1Eq]; simp [hR1L],
-                                            fun t ht => ?_, by framecalc using hmPost⟩
-                                          rw [hR1Eq]
-                                          exact fd_set_getD_eq (by omega) t ht hR1Pref
-                                            (by rw [hTarget, hbf, hw0]; simp)
-                                      · tactic =>
-                                          have hwNe0 : w ≠ rmapConst0 := fun h => by
-                                            apply ‹¬ (fdRd32At (rmapBs.drop (16 + 4 * j.toNat))
-                                              0).toBitVec = 4294967294#32›
-                                            exact hwEq.symm ▸ congrArg UInt32.toBitVec h
-                                          have hb0 : (w == rmapConst0) = false :=
-                                            beq_false_of_ne hwNe0
-                                          refine wp_join_group (ts := [])
-                                            (fun () m' =>
-                                              ∃ curR1' : List (BitVec 32),
-                                                curR1'.length = hdr1.L ∧
-                                                (∀ t < j.toNat + 1, curR1'.getD t 0#32 =
-                                                  (fdRemap1LatchList hdr0.I
-                                                    hdr0.L rm).getD t 0#32) ∧
-                                                (Eq ((toFdCtx s).At cx) ⋆
-                                                  array (t := i32) s.pi_val curPv ⋆
-                                                  array (t := i32) s.remap1_latch curR1' ⋆
-                                                  bytesMem s.rmap_ptr rmapBs ⋆
-                                                  bytesMem s.work_ptr cec2Bs ⋆ Rrem) m')
-                                            ?_ ?_
-                                          · rintro _ ⟨⟩ m' ⟨curR1', hl', hp', hm'⟩
-                                            sym =>
-                                              fsteps_nogrp
-                                              ftactic => exact ⟨curR1', hl', hp',
-                                                by framecalc using hm'⟩
-                                          · intro Js3 hJs3
-                                            sym =>
-                                              fsteps_nogrp
-                                              · ftactic =>
-                                                  rename_i curR1' hR1Eq _ hmPost
-                                                  have hw1 : w = rmapConst1 :=
-                                                    UInt32.eq_of_toBitVec_eq (by
-                                                      rw [← hwEq]
-                                                      exact ‹(fdRd32At
-                                                        (rmapBs.drop (16 + 4 * j.toNat))
-                                                        0).toBitVec = 4294967293#32›)
-                                                  refine ⟨curR1', by rw [hR1Eq]; simp [hR1L],
-                                                    fun t ht => ?_, by framecalc using hmPost⟩
-                                                  rw [hR1Eq]
-                                                  exact fd_set_getD_eq (by omega) t ht hR1Pref
-                                                    (by rw [hTarget, hbf, hb0, hw1]; simp)
-                                              · ftactic =>
-                                                  rename_i curR1' hR1Eq _ hmPost
-                                                  have hwNe1 : w ≠ rmapConst1 := fun h => by
-                                                    apply ‹¬ (fdRd32At (rmapBs.drop
-                                                      (16 + 4 * j.toNat)) 0).toBitVec =
-                                                      4294967293#32›
-                                                    exact hwEq.symm ▸ congrArg UInt32.toBitVec h
-                                                  have hb1 : (w == rmapConst1) = false :=
-                                                    beq_false_of_ne hwNe1
-                                                  refine ⟨curR1', by rw [hR1Eq]; simp [hR1L],
-                                                    fun t ht => ?_, by framecalc using hmPost⟩
-                                                  rw [hR1Eq]
-                                                  exact fd_set_getD_eq (by omega) t ht hR1Pref
-                                                    (by rw [hTarget, hbf, hb0, hb1]; simp [hwEq])
+                      have hjR1L : j.toNat < curR1.length := hR1L.symm ▸ hjLt
+                      refine wp_join_group (ts := [i32])
+                        (fun (freeK', ()) m' =>
+                          ∃ curR1' : List (BitVec 32),
+                            freeK'.toNat = countFreeBefore rm.entries (j.toNat + 1) ∧
+                            curR1'.length = hdr1.L ∧
+                            (∀ t < j.toNat + 1, curR1'.getD t 0#32 =
+                              (fdRemap1LatchList hdr0.I hdr0.L rm).getD t 0#32) ∧
+                            (Eq ((toFdCtx s).At cx) ⋆ array (t := i32) s.pi_val curPv ⋆
+                              array (t := i32) s.remap1_latch curR1' ⋆
+                              bytesMem s.rmap_ptr rmapBs ⋆ bytesMem s.work_ptr cec2Bs ⋆
+                              Rrem) m')
+                        ?_ ?_
+                      · rintro _ ⟨freeK', ⟨⟩⟩ m' ⟨curR1', hfk', hl', hp', hm'⟩
+                        sym =>
+                          fsteps_nogrp
+                          ftactic =>
+                            refine ⟨(curR1', acc.push (if w == rmapFree then .free
+                              else if w == rmapConst0 then .constVal false
+                              else if w == rmapConst1 then .constVal true
+                              else .goldBit (w >>> 1).toNat ((w &&& 1) != 0))),
+                              ⟨by rw [hJAdd]; exact Nat.succ_le_of_lt hjLt,
+                               by rw [hJAdd]; exact hfk', hl',
+                               by rw [hJAdd]; exact hp',
+                               by rw [Array.size_push, hAccSz, hJAdd],
+                               by rw [hJAdd]; exact hNextAux, hm'⟩,
+                              by rw [hJAdd]; exact nat_sub_add1_lt hjLt⟩
+                      · intro Js hJs
+                        sym =>
+                          fsteps_nogrp
+                          · ftactic =>
+                              rename_i curR1' hR1Eq _ hmPost
+                              have hwF : w = rmapFree := UInt32.eq_of_toBitVec_eq (by
+                                rw [← hwEq]
+                                exact ‹(fdRd32At (rmapBs.drop (16 + 4 * j.toNat))
+                                  0).toBitVec = 4294967295#32›)
+                              refine ⟨curR1',
+                                by rw [hCountStep, hwF]; simp [hFreeAdd, hFreeK],
+                                by rw [hR1Eq]; simp [hR1L], fun t ht => ?_,
+                                by framecalc using hmPost⟩
+                              rw [hR1Eq]
+                              exact fd_set_getD_eq hjR1L t ht hR1Pref
+                                (by rw [hTarget, hwF]; simp)
+                          · tactic =>
+                              have hwNeF : w ≠ rmapFree := fun h => by
+                                apply ‹¬ (fdRd32At (rmapBs.drop (16 + 4 * j.toNat))
+                                  0).toBitVec = 4294967295#32›
+                                exact hwEq.symm ▸ congrArg UInt32.toBitVec h
+                              have hbf : (w == rmapFree) = false := beq_false_of_ne hwNeF
+                              refine wp_join_group (ts := [])
+                                (fun () m' =>
+                                  ∃ curR1' : List (BitVec 32),
+                                    curR1'.length = hdr1.L ∧
+                                    (∀ t < j.toNat + 1, curR1'.getD t 0#32 =
+                                      (fdRemap1LatchList hdr0.I hdr0.L rm).getD t 0#32) ∧
+                                    (Eq ((toFdCtx s).At cx) ⋆ array (t := i32) s.pi_val curPv ⋆
+                                      array (t := i32) s.remap1_latch curR1' ⋆
+                                      bytesMem s.rmap_ptr rmapBs ⋆ bytesMem s.work_ptr cec2Bs ⋆
+                                      Rrem) m')
+                                ?_ ?_
+                              · rintro _ ⟨⟩ m' ⟨curR1', hl', hp', hm'⟩
+                                sym =>
+                                  fsteps_nogrp
+                                  ftactic =>
+                                    refine ⟨curR1', by rw [hCountStep, hbf, hFreeK]; simp,
+                                      hl', hp', by framecalc using hm'⟩
+                              · intro Js2 hJs2
+                                sym =>
+                                  fsteps_nogrp
+                                  · ftactic =>
+                                      rename_i curR1' hR1Eq _ hmPost
+                                      have hw0 : w = rmapConst0 := UInt32.eq_of_toBitVec_eq (by
+                                        rw [← hwEq]
+                                        exact ‹(fdRd32At (rmapBs.drop (16 + 4 * j.toNat))
+                                          0).toBitVec = 4294967294#32›)
+                                      refine ⟨curR1', by rw [hR1Eq]; simp [hR1L],
+                                        fun t ht => ?_, by framecalc using hmPost⟩
+                                      rw [hR1Eq]
+                                      exact fd_set_getD_eq hjR1L t ht hR1Pref
+                                        (by rw [hTarget, hbf, hw0]; simp)
+                                  · tactic =>
+                                      have hwNe0 : w ≠ rmapConst0 := fun h => by
+                                        apply ‹¬ (fdRd32At (rmapBs.drop (16 + 4 * j.toNat))
+                                          0).toBitVec = 4294967294#32›
+                                        exact hwEq.symm ▸ congrArg UInt32.toBitVec h
+                                      have hb0 : (w == rmapConst0) = false :=
+                                        beq_false_of_ne hwNe0
+                                      refine wp_join_group (ts := [])
+                                        (fun () m' =>
+                                          ∃ curR1' : List (BitVec 32),
+                                            curR1'.length = hdr1.L ∧
+                                            (∀ t < j.toNat + 1, curR1'.getD t 0#32 =
+                                              (fdRemap1LatchList hdr0.I
+                                                hdr0.L rm).getD t 0#32) ∧
+                                            (Eq ((toFdCtx s).At cx) ⋆
+                                              array (t := i32) s.pi_val curPv ⋆
+                                              array (t := i32) s.remap1_latch curR1' ⋆
+                                              bytesMem s.rmap_ptr rmapBs ⋆
+                                              bytesMem s.work_ptr cec2Bs ⋆ Rrem) m')
+                                        ?_ ?_
+                                      · rintro _ ⟨⟩ m' ⟨curR1', hl', hp', hm'⟩
+                                        sym =>
+                                          fsteps_nogrp
+                                          ftactic => exact ⟨curR1', hl', hp',
+                                            by framecalc using hm'⟩
+                                      · intro Js3 hJs3
+                                        sym =>
+                                          fsteps_nogrp
+                                          · ftactic =>
+                                              rename_i curR1' hR1Eq _ hmPost
+                                              have hw1 : w = rmapConst1 :=
+                                                UInt32.eq_of_toBitVec_eq (by
+                                                  rw [← hwEq]
+                                                  exact ‹(fdRd32At
+                                                    (rmapBs.drop (16 + 4 * j.toNat))
+                                                    0).toBitVec = 4294967293#32›)
+                                              refine ⟨curR1', by rw [hR1Eq]; simp [hR1L],
+                                                fun t ht => ?_, by framecalc using hmPost⟩
+                                              rw [hR1Eq]
+                                              exact fd_set_getD_eq hjR1L t ht hR1Pref
+                                                (by rw [hTarget, hbf, hb0, hw1]; simp)
+                                          · ftactic =>
+                                              rename_i curR1' hR1Eq _ hmPost
+                                              have hwNe1 : w ≠ rmapConst1 := fun h => by
+                                                apply ‹¬ (fdRd32At (rmapBs.drop
+                                                  (16 + 4 * j.toNat)) 0).toBitVec =
+                                                  4294967293#32›
+                                                exact hwEq.symm ▸ congrArg UInt32.toBitVec h
+                                              have hb1 : (w == rmapConst1) = false :=
+                                                beq_false_of_ne hwNe1
+                                              refine ⟨curR1', by rw [hR1Eq]; simp [hR1L],
+                                                fun t ht => ?_, by framecalc using hmPost⟩
+                                              rw [hR1Eq]
+                                              exact fd_set_getD_eq hjR1L t ht hR1Pref
+                                                (by rw [hTarget, hbf, hb0, hb1]; simp [hwEq])
               · tactic =>
-                  have hjEq : j.toNat = hdr1.L := by
-                    have : ¬ j.toNat < hdr1.L := by
-                      intro hlt; apply ‹¬ j < s.L1›; exact BitVec.lt_def.mpr (by omega)
-                    omega
+                  have hjEq : j.toNat = hdr1.L :=
+                    Nat.le_antisymm hJ (Nat.le_of_not_lt
+                      (hL1 ▸ fun hlt => ‹¬ j < s.L1› (BitVec.lt_def.mpr hlt)))
                   have hR1Eq : curR1 = fdRemap1LatchList hdr0.I hdr0.L rm :=
                     fd_r1_eq_of_getD hR1L hRmSz (by simpa [hjEq] using hR1Pref)
                   rw [hR1Eq] at hm
