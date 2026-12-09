@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import re
 import shutil
 import struct
 import subprocess
@@ -792,6 +793,395 @@ printf '{"schema":"sundance_bench_v1","verdict":"unsat","check_rc":1}\\n' >"$DST
                         self.assertIn(f'"{sym}"', src)
                 else:
                     self.assertIn("sundanceCheckModule.optInlinePolicy InlinePolicy.generic", src)
+
+    def test_theory_bitmask_parity_against_header_lean(self) -> None:
+        """Verify exact THEORY_* and UNSUP_* bitmask parity against Header.lean."""
+        hdr_txt = (ROOT / "LeanQbe/T/Examples/Sundance/Src/Header.lean").read_text(encoding="utf-8")
+
+        def _eval_c_const(expr: str) -> int:
+            s = expr.strip()
+            m_zero = re.fullmatch(r"\(?\s*0u?\s*\)?", s)
+            if m_zero:
+                return 0
+            m_sh = re.fullmatch(r"\(?\s*1u?\s*<<\s*(\d+)\s*\)?", s)
+            if m_sh:
+                return 1 << int(m_sh.group(1))
+            raise AssertionError(f"Unexpected C constant expression: {expr!r}")
+
+        header_consts: dict[str, int] = {}
+        for name, expr in re.findall(
+            r"static\s+constexpr\s+u32\s+((?:THEORY|UNSUP)_[A-Z0-9_]+)\s*=\s*([^;]+);",
+            hdr_txt,
+        ):
+            header_consts[name] = _eval_c_const(expr)
+
+        expected_names = {
+            "THEORY_UF": 1 << 0,
+            "THEORY_LIA": 1 << 1,
+            "THEORY_LRA": 1 << 2,
+            "THEORY_BV": 1 << 3,
+            "THEORY_DT": 1 << 4,
+            "THEORY_ARRAY": 1 << 5,
+            "THEORY_QUANT": 1 << 6,
+            "UNSUP_NONE": 0,
+            "UNSUP_ARRAY": 1 << 0,
+            "UNSUP_NONLINEAR": 1 << 1,
+            "UNSUP_SEQ_STR": 1 << 2,
+            "UNSUP_LAMBDA": 1 << 3,
+        }
+        self.assertEqual(header_consts, expected_names)
+
+        cli_consts: dict[str, int] = {}
+        for name, expr in re.findall(
+            r"\b((?:THEORY|UNSUP)_[A-Z0-9_]+)\s*=\s*([^,\n}]+)",
+            stg_sun.SUNDANCE_SOLVER_CLI_C,
+        ):
+            cli_consts[name] = _eval_c_const(expr)
+        self.assertEqual(cli_consts, header_consts, "stage_sundance_static.py bitmask drift")
+
+        bench_consts: dict[str, int] = {}
+        for name, expr in re.findall(
+            r"#define\s+((?:THEORY|UNSUP)_[A-Z0-9_]+)\s+([^\n]+)",
+            rmb.SUNDANCE_SOLVER_BENCH_CLI_C,
+        ):
+            bench_consts[name] = _eval_c_const(expr)
+        self.assertEqual(bench_consts, header_consts, "run_multilane_bench.py bitmask drift")
+
+        for label, src in (
+            ("stage_sundance_static.py", stg_sun.SUNDANCE_SOLVER_CLI_C),
+            ("run_multilane_bench.py", rmb.SUNDANCE_SOLVER_BENCH_CLI_C),
+        ):
+            self.assertNotIn("(tmask & THEORY_ARRAY) != 0u", src, label)
+            self.assertNotIn("unsup != 0u", src, label)
+            self.assertIn("(unsup & ~UNSUP_ARRAY) != 0u", src, label)
+            self.assertIn("THEORY_ARRAY", src, label)
+
+    def test_solve_only_solve_emit_certified_parity_and_qf_ax_acceptance(self) -> None:
+        """Verify solve-only, solve-emit, certified, and bench CLI parity across 6 theories + QF_AX."""
+        sentinels: list[dict[str, object]] = [
+            {
+                "name": "qf_bv_unsat",
+                "expected_rc": 20,
+                "expected_eng": 2,
+                "smt2": (
+                    "(set-logic QF_BV)\n"
+                    "(declare-const x (_ BitVec 8))\n"
+                    "(declare-const y (_ BitVec 8))\n"
+                    "(assert (not (= (bvadd x y) (bvadd y x))))\n"
+                    "(check-sat)\n"
+                ),
+            },
+            {
+                "name": "qf_bv_sat",
+                "expected_rc": 10,
+                "expected_eng": 2,
+                "smt2": (
+                    "(set-logic QF_BV)\n"
+                    "(declare-const x (_ BitVec 8))\n"
+                    "(assert (= (bvadd x (_ bv3 8)) (_ bv10 8)))\n"
+                    "(check-sat)\n"
+                ),
+            },
+            {
+                "name": "qf_lia_unsat",
+                "expected_rc": 20,
+                "expected_eng": 4,
+                "smt2": "(set-logic QF_LIA)\n(declare-const x Int)\n(assert (= (* 2 x) 1))\n(check-sat)\n",
+            },
+            {
+                "name": "qf_lia_sat",
+                "expected_rc": 10,
+                "expected_eng": 4,
+                "smt2": (
+                    "(set-logic QF_LIA)\n(declare-const x Int)\n"
+                    "(assert (<= 1 x))\n(assert (<= x 2))\n(check-sat)\n"
+                ),
+            },
+            {
+                "name": "qf_lra_unsat",
+                "expected_rc": 20,
+                "expected_eng": 4,
+                "smt2": (
+                    "(set-logic QF_LRA)\n(declare-const r Real)\n"
+                    "(assert (>= r 3.0))\n(assert (<= (* 2.0 r) 5.0))\n(check-sat)\n"
+                ),
+            },
+            {
+                "name": "qf_lra_sat",
+                "expected_rc": 10,
+                "expected_eng": 4,
+                "smt2": (
+                    "(set-logic QF_LRA)\n(declare-const r Real)\n"
+                    "(assert (>= r 1.5))\n(assert (<= r 2.5))\n(check-sat)\n"
+                ),
+            },
+            {
+                "name": "qf_dt_int_unsat",
+                "expected_rc": 20,
+                "expected_eng": 3,
+                "smt2": (
+                    "(set-logic QF_DT)\n"
+                    "(declare-datatype IntList ((nil) (cons (hd Int) (tl IntList))))\n"
+                    "(declare-const xs IntList)\n"
+                    "(assert (= xs (cons 1 xs)))\n"
+                    "(check-sat)\n"
+                ),
+            },
+            {
+                "name": "qf_dt_int_sat",
+                "expected_rc": 10,
+                "expected_eng": 3,
+                "smt2": (
+                    "(set-logic QF_DT)\n"
+                    "(declare-datatype IntList ((nil) (cons (hd Int) (tl IntList))))\n"
+                    "(declare-const xs IntList)\n"
+                    "(assert (= xs (cons 7 nil)))\n"
+                    "(assert (= (hd xs) 7))\n"
+                    "(assert ((_ is cons) xs))\n"
+                    "(check-sat)\n"
+                ),
+            },
+            {
+                "name": "qf_ax_row1_unsat",
+                "expected_rc": 20,
+                "expected_cert_rc": 0,  # CheckCoreExt currently fail-closes SORT_ARRAY / 0x00B0..0x00B3 (flags=4)
+                "expected_eng": 3,
+                "smt2": (
+                    "(set-logic QF_AX)\n"
+                    "(declare-sort I 0)\n(declare-sort E 0)\n"
+                    "(declare-const a0 (Array I E))\n"
+                    "(declare-const i0 I)\n(declare-const v0 E)\n"
+                    "(assert (not (= (select (store a0 i0 v0) i0) v0)))\n"
+                    "(check-sat)\n"
+                ),
+            },
+            {
+                "name": "qf_ax_row2_unsat",
+                "expected_rc": 20,
+                "expected_cert_rc": 0,  # CheckCoreExt currently fail-closes SORT_ARRAY / 0x00B0..0x00B3 (flags=4)
+                "expected_eng": 3,
+                "smt2": (
+                    "(set-logic QF_AX)\n"
+                    "(declare-sort I 0)\n(declare-sort E 0)\n"
+                    "(declare-const a0 (Array I E))\n"
+                    "(declare-const i0 I)\n(declare-const v0 E)\n"
+                    "(declare-const i1 I)\n(declare-const v1 E)\n"
+                    "(assert (not (= i0 i1)))\n"
+                    "(assert (not (= (select (store (store a0 i0 v0) i1 v1) i0) v0)))\n"
+                    "(check-sat)\n"
+                ),
+            },
+            {
+                "name": "qf_ax_row2_sat",
+                "expected_rc": 10,
+                "expected_eng": 3,
+                "smt2": (
+                    "(set-logic QF_AX)\n"
+                    "(declare-sort I 0)\n(declare-sort E 0)\n"
+                    "(declare-const a0 (Array I E))\n"
+                    "(declare-const i0 I)\n(declare-const v0 E)\n"
+                    "(declare-const i1 I)\n(declare-const v1 E)\n"
+                    "(assert (not (= i0 i1)))\n"
+                    "(assert (= (select (store (store a0 i0 v0) i1 v1) i0) v0))\n"
+                    "(check-sat)\n"
+                ),
+            },
+            {
+                "name": "quant_unsat",
+                "expected_rc": 20,
+                "expected_eng": 3,
+                "smt2": (
+                    "(set-logic UF)\n"
+                    "(declare-sort U 0)\n"
+                    "(declare-fun P (U) Bool)\n"
+                    "(declare-fun step (U) U)\n"
+                    "(declare-const a U)\n"
+                    "(assert (forall ((x U)) (! (=> (P x) (P (step x))) :pattern ((P x)))))\n"
+                    "(assert (P a))\n"
+                    "(assert (not (P (step (step a)))))\n"
+                    "(check-sat)\n"
+                ),
+            },
+            {
+                "name": "qf_alia_eq_unsat",
+                "expected_rc": 20,
+                "expected_cert_rc": 0,  # CheckCoreExt currently fail-closes SORT_ARRAY / 0x00B0..0x00B3 (flags=4)
+                "expected_eng": 3,
+                "smt2": (
+                    "(set-logic QF_ALIA)\n"
+                    "(declare-const a (Array Int Int))\n"
+                    "(assert (not (= (select (store a 0 1) 0) 1)))\n"
+                    "(check-sat)\n"
+                ),
+            },
+            {
+                "name": "qf_auflia_arith_unsup",
+                "expected_rc": 0,
+                "expected_eng": 0,
+                "smt2": (
+                    "(set-logic QF_AUFLIA)\n"
+                    "(declare-const a (Array Int Int))\n"
+                    "(declare-const i Int)\n"
+                    "(assert (<= 0 i))\n"
+                    "(assert (= (select (store a i 1) i) 2))\n"
+                    "(check-sat)\n"
+                ),
+            },
+        ]
+
+        with tempfile.TemporaryDirectory() as td:
+            tdir = pathlib.Path(td)
+            bdir = tdir / "bundle_x64"
+            wdir = tdir / "work"
+            stg_sun.stage_sundance_arch_bundle(
+                arch="x86_64", out_dir=bdir, tier="smoke", limit=2, jobs=8,
+                skip_qbe=True, work_dir=wdir,
+            )
+            sun_bin = bdir / "bin/sundance_c"
+            chk_bin = bdir / "bin/sundance_chk_c"
+
+            # Link `SUNDANCE_SOLVER_BENCH_CLI_C` against the cached C0/C0++ objects in `wdir`.
+            cc_bin = stg8.resolve_cc_for_arch("x86_64")
+            base_link_cmd, _ = stg8.probe_static_linker(cc_bin, "x86_64", wdir)
+            obj_dir = wdir / "sundance_objs_checkcore_x86_64"
+            bench_cli_c = wdir / "bench_cli.c"
+            bench_cli_c.write_text(rmb.SUNDANCE_SOLVER_BENCH_CLI_C, encoding="utf-8")
+            bv_shim_c = wdir / "bv_scpr_shim.c"
+            bv_shim_c.write_text(
+                "#include <stdint.h>\n"
+                "#include <string.h>\n"
+                "extern uint64_t sundance_bv_solve_prob_fueled(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);\n"
+                "static uint32_t rd32(const uint8_t *p, uint64_t o) {\n"
+                "  return (uint32_t)p[o] | ((uint32_t)p[o+1]<<8) | ((uint32_t)p[o+2]<<16) | ((uint32_t)p[o+3]<<24);\n"
+                "}\n"
+                "static void wr32(uint8_t *p, uint64_t o, uint32_t v) {\n"
+                "  p[o]=(uint8_t)v; p[o+1]=(uint8_t)(v>>8); p[o+2]=(uint8_t)(v>>16); p[o+3]=(uint8_t)(v>>24);\n"
+                "}\n"
+                "uint64_t sundance__drv__drv_solve_bv_prob_to_scpr(uint64_t prob_ptr, uint64_t prob_len_and_fuel,\n"
+                "                                                   uint64_t scpr_out, uint64_t scpr_cap,\n"
+                "                                                   uint64_t work_ptr, uint64_t work_cap) {\n"
+                "  uint64_t plen = prob_len_and_fuel & 0xFFFFFFFFULL;\n"
+                "  uint64_t pay_off = (32ULL + plen + 7ULL) & ~7ULL;\n"
+                "  if (plen == 0ULL || pay_off >= scpr_cap) return 0ULL;\n"
+                "  uint8_t *out = (uint8_t *)(uintptr_t)scpr_out;\n"
+                "  memset(out, 0, (size_t)pay_off);\n"
+                "  memcpy(out + 32, (const void *)(uintptr_t)prob_ptr, (size_t)plen);\n"
+                "  uint8_t *pay = out + pay_off;\n"
+                "  uint64_t pay_cap = scpr_cap - pay_off;\n"
+                "  uint64_t rc = sundance_bv_solve_prob_fueled((uint64_t)(uintptr_t)(out + 32), prob_len_and_fuel,\n"
+                "                                              (uint64_t)(uintptr_t)pay, pay_cap, work_ptr, work_cap);\n"
+                "  if (rc != 10ULL && rc != 20ULL) return 0ULL;\n"
+                "  uint64_t pay_len;\n"
+                "  if (rc == 10ULL) { pay_len = rd32(pay, 12); }\n"
+                "  else {\n"
+                "    uint64_t so = 64ULL + (uint64_t)rd32(pay,8)*16ULL + (uint64_t)rd32(pay,12)*16ULL +\n"
+                "      (uint64_t)rd32(pay,16)*16ULL + (((uint64_t)rd32(pay,20)*4ULL+7ULL)&~7ULL) + (uint64_t)rd32(pay,24)*8ULL;\n"
+                "    pay_len = (((so + (uint64_t)rd32(pay,32)*4ULL + 7ULL)&~7ULL) + rd32(pay,44) + 7ULL) & ~7ULL;\n"
+                "  }\n"
+                "  if (pay_len == 0ULL || pay_len > pay_cap) return 0ULL;\n"
+                "  wr32(out,0,0x52504353u); wr32(out,4,(uint32_t)rc); wr32(out,8,32u); wr32(out,12,(uint32_t)plen);\n"
+                "  wr32(out,16,(uint32_t)pay_off); wr32(out,20,(uint32_t)pay_len);\n"
+                "  wr32(out,24,(rc==20ULL)?rd32(pay,28):0u); wr32(out,28,(rc==20ULL)?2u:0u);\n"
+                "  return rc;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            bench_cli_o = wdir / "bench_cli.o"
+            bv_shim_o = wdir / "bv_shim.o"
+            subprocess.run(
+                [cc_bin, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+                 "-Wno-unused-command-line-argument", "-DSUNDANCE_CHECKER_CHECKCORE=1",
+                 "-c", str(bench_cli_c), "-o", str(bench_cli_o)],
+                check=True,
+            )
+            subprocess.run(
+                [cc_bin, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+                 "-Wno-unused-command-line-argument",
+                 "-c", str(bv_shim_c), "-o", str(bv_shim_o)],
+                check=True,
+            )
+            sol_objs = [
+                p for p in sorted(obj_dir.glob("*.o"))
+                if not p.name.startswith("chk_") and p.name != "sol_cli.o"
+            ]
+            bench_bin = wdir / "sun_c0_bench"
+            subprocess.run(
+                [*base_link_cmd, str(bench_cli_o), str(bv_shim_o), *(str(p) for p in sol_objs), "-o", str(bench_bin)],
+                check=True,
+            )
+
+            cases_dir = tdir / "cases"
+            cases_dir.mkdir()
+            for case in sentinels:
+                name = str(case["name"])
+                exp_rc = int(case["expected_rc"])  # type: ignore[arg-type]
+                exp_cert_rc = int(case.get("expected_cert_rc", exp_rc))  # type: ignore[arg-type]
+                exp_eng = int(case["expected_eng"])  # type: ignore[arg-type]
+                smt_p = cases_dir / f"{name}.smt2"
+                smt_p.write_text(str(case["smt2"]), encoding="utf-8")
+
+                r_only = subprocess.run(
+                    [str(sun_bin), "--mode", "solve-only", "--json-telem", str(smt_p)],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(r_only.returncode, exp_rc, f"{name} solve-only: {r_only.stdout} {r_only.stderr}")
+                j_only = json.loads(r_only.stdout)
+                self.assertEqual(j_only["rc"], exp_rc, name)
+                if exp_eng != 0:
+                    self.assertEqual(j_only["engine_id"], exp_eng, name)
+
+                prob_p = cases_dir / f"{name}.prob"
+                cert_p = cases_dir / f"{name}.cert"
+                mdl_p = cases_dir / f"{name}.mdl"
+                r_emit = subprocess.run(
+                    [
+                        str(sun_bin), "--mode", "solve-emit", "--json-telem",
+                        "--emit-prob", str(prob_p), "--emit-cert", str(cert_p),
+                        "--emit-model", str(mdl_p), str(smt_p),
+                    ],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(r_emit.returncode, exp_rc, f"{name} solve-emit: {r_emit.stdout} {r_emit.stderr}")
+                j_emit = json.loads(r_emit.stdout)
+                self.assertEqual(j_emit["rc"], exp_rc, name)
+                if exp_eng != 0:
+                    self.assertEqual(j_emit["engine_id"], exp_eng, name)
+
+                r_cert = subprocess.run(
+                    [str(sun_bin), "--mode", "certified", "--json-telem", str(smt_p)],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(r_cert.returncode, exp_cert_rc, f"{name} certified: {r_cert.stdout} {r_cert.stderr}")
+                j_cert = json.loads(r_cert.stdout)
+                self.assertEqual(j_cert["rc"], exp_cert_rc, name)
+                if exp_eng != 0:
+                    self.assertEqual(j_cert["engine_id"], exp_eng, name)
+
+                if exp_rc == 20:
+                    self.assertGreater(j_emit["cert_bytes"], 64, name)
+                    want_chk = 1 if exp_cert_rc == 20 else 0
+                    self.assertEqual(j_cert["check_rc"], want_chk, name)
+                    if exp_cert_rc == 0:
+                        self.assertEqual(j_cert["flags"], 4, name)  # SUND_FLAG_CERT_FAILCLOSE
+                    r_chk = subprocess.run(
+                        [str(chk_bin), "--json", "--exit-zero", str(prob_p), str(cert_p)],
+                        capture_output=True, text=True, check=True,
+                    )
+                    self.assertEqual(json.loads(r_chk.stdout)["check_rc"], want_chk, name)
+                elif exp_rc == 10:
+                    self.assertGreater(j_emit["model_bytes"], 0, name)
+                    self.assertEqual(j_cert["model_ok"], 1, name)
+
+                r_bench = subprocess.run(
+                    [str(bench_bin), str(smt_p), "1024", "16", "0", "-", "-"],
+                    capture_output=True, text=True, check=True,
+                )
+                j_bench = json.loads(r_bench.stdout)
+                self.assertEqual(j_bench["rc"], exp_cert_rc, f"{name} bench e2e")
+                self.assertEqual(j_bench["rc_solve_only"], exp_rc, f"{name} bench solve-only")
+                self.assertEqual(j_bench["rc_solve_emit"], exp_rc, f"{name} bench solve-emit")
+                if exp_eng != 0:
+                    self.assertEqual(j_bench["engine_id"], exp_eng, f"{name} bench engine_id")
 
 
 if __name__ == "__main__":

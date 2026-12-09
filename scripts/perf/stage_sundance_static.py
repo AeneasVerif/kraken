@@ -290,13 +290,18 @@ extern uint64_t sundance_lira_solve_cpcp(uint64_t in_ptr, uint64_t in_len_and_qu
                                          uint64_t heap_ptr, uint64_t heap_cap);
 
 enum {
-  THEORY_UF    = 1u << 0,
-  THEORY_BV    = 1u << 1,
-  THEORY_LIA   = 1u << 2,
-  THEORY_LRA   = 1u << 3,
-  THEORY_DT    = 1u << 4,
-  THEORY_ARRAY = 1u << 5,
-  THEORY_QUANT = 1u << 6
+  THEORY_UF       = 1u << 0,
+  THEORY_LIA      = 1u << 1,
+  THEORY_LRA      = 1u << 2,
+  THEORY_BV       = 1u << 3,
+  THEORY_DT       = 1u << 4,
+  THEORY_ARRAY    = 1u << 5,
+  THEORY_QUANT    = 1u << 6,
+  UNSUP_NONE      = 0u,
+  UNSUP_ARRAY     = 1u << 0,
+  UNSUP_NONLINEAR = 1u << 1,
+  UNSUP_SEQ_STR   = 1u << 2,
+  UNSUP_LAMBDA    = 1u << 3
 };
 
 typedef struct {
@@ -387,6 +392,29 @@ static uint64_t cert_exact_bytes(const uint8_t *c, uint64_t max_cap) {
   return (tot <= max_cap && tot <= 0xFFFFFFFFULL) ? tot : 0ULL;
 }
 
+static int prob_has_arith_preds_or_div(const uint8_t *p, uint64_t plen) {
+  if (p == NULL || plen < 64ULL) return 0;
+  uint32_t ns = rd32_le(p, 8);
+  uint32_t nsy = rd32_le(p, 12);
+  uint32_t nn = rd32_le(p, 16);
+  uint64_t node_off = align8_u64(align8_u64(64ULL + (uint64_t)ns * 16ULL) +
+                                 (uint64_t)nsy * 16ULL);
+  if (node_off + (uint64_t)nn * 16ULL > plen) return 0;
+  for (uint32_t i = 0u; i < nn; i++) {
+    uint32_t op = rd32_le(p, node_off + (uint64_t)i * 16ULL + 8ULL) & 0xFFFFu;
+    if (op >= 0x0025u && op <= 0x003Eu) return 1;
+  }
+  return 0;
+}
+
+static int can_route_cdclt(uint32_t tmask, const uint8_t *prob_p, uint64_t plen) {
+  if (tmask == 0u || (tmask & THEORY_BV) != 0u) return 0;
+  if ((tmask & ~(THEORY_UF | THEORY_DT | THEORY_QUANT | THEORY_ARRAY)) == 0u) return 1;
+  return (tmask & (THEORY_DT | THEORY_QUANT | THEORY_ARRAY)) != 0u &&
+         (tmask & ~(THEORY_UF | THEORY_DT | THEORY_QUANT | THEORY_ARRAY | THEORY_LIA)) == 0u &&
+         !prob_has_arith_preds_or_div(prob_p, plen);
+}
+
 /* Stage-1 pure solve-only dispatcher (skips CPCP emission and sundance_check_bytes). */
 static uint64_t run_solve_only(const uint8_t *in_ptr, size_t in_len, uint32_t q_enc,
                                uint32_t fuel32, uint8_t *work_ptr, size_t work_cap,
@@ -419,7 +447,7 @@ static uint64_t run_solve_only(const uint8_t *in_ptr, size_t in_len, uint32_t q_
   uint64_t dmoff = rd32_le(fe_buf, 64), dmlen = rd32_le(fe_buf, 68);
   uint32_t unsup = rd32_le(fe_buf, 84);
   uint32_t aoff = rd32_le(fe_buf, 100);
-  if (unsup != 0u || (tmask & THEORY_ARRAY) != 0u || plen == 0ULL || poff + plen > fe_cap) {
+  if ((unsup & ~UNSUP_ARRAY) != 0u || plen == 0ULL || poff + plen > fe_cap) {
     return 0ULL;
   }
   uint64_t eff_fuel = (fuel32 == 0u) ? 4000000ULL : (uint64_t)fuel32;
@@ -452,7 +480,7 @@ static uint64_t run_solve_only(const uint8_t *in_ptr, size_t in_len, uint32_t q_
     if (bvp32 == 0ULL) return 0ULL;
     return bv_solve_bytes(eng_work, bvp32, sub_w, sub_wcap, eff_fuel);
   }
-  if ((tmask & ~(THEORY_UF | THEORY_DT | THEORY_QUANT)) == 0u) {
+  if (can_route_cdclt(tmask, fe_buf + poff, plen)) {
     *out_eng = 3u;
     uint32_t cap_t = (*out_nodes + 256u < 256u) ? 256u : (*out_nodes + 256u);
     uint64_t st_h = sundance_cdclt_init(eng_work, eng_wcap, cap_t, cap_t * 4u, cap_t * 16u);
@@ -513,7 +541,7 @@ static uint64_t run_solve_emit(const uint8_t *in_ptr, size_t in_len, uint32_t q_
   uint32_t tmask = rd32_le(fe_buf, 40);
   uint64_t poff = rd32_le(fe_buf, 48), plen = rd32_le(fe_buf, 52);
   uint32_t unsup = rd32_le(fe_buf, 84);
-  if (unsup != 0u || (tmask & THEORY_ARRAY) != 0u || plen == 0ULL || poff + plen > fe_cap) {
+  if ((unsup & ~UNSUP_ARRAY) != 0u || plen == 0ULL || poff + plen > fe_cap) {
     return 0ULL;
   }
 
@@ -553,7 +581,7 @@ static uint64_t run_solve_emit(const uint8_t *in_ptr, size_t in_len, uint32_t q_
       return rc;
     }
     return 0ULL;
-  } else if ((tmask & ~(THEORY_UF | THEORY_DT | THEORY_QUANT)) == 0u) {
+  } else if (can_route_cdclt(tmask, fe_buf + poff, plen)) {
     *out_eng = 3u;
     rc = sundance_cdclt_solve_fe_bytes((uint64_t)(uintptr_t)fe_buf, pk_fe,
                                        (uint64_t)(uintptr_t)out_ptr, capped_out,
