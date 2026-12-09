@@ -858,10 +858,7 @@ public theorem fac_heap_push_lists {mv cv idx1 idx2 : Nat} {hsz l : BitVec 32}
 
 public theorem fac_steps_cap_le_div3 (n : Nat) : 3 * factorStepsCap n ≤ n := by
   unfold factorStepsCap
-  split <;> try omega
-  split <;> try omega
-  split <;> try omega
-  split <;> omega
+  repeat (first | omega | split)
 
 public theorem fac_touch_carve_swap {P1 P2 P3 P4 P5 R1 : Mem 64 → Prop} {m : Mem 64}
     (h : (P1 ⋆ (P2 ⋆ (P3 ⋆ (P4 ⋆ (P5 ⋆ R1))))) m) :

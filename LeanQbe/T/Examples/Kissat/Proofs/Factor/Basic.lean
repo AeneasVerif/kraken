@@ -277,18 +277,14 @@ public theorem factorTryLitHdr_comp (h : FullHdr)
 
 /-! ## 3. Pure `factorStepsCap`, `factorClauseLines`, `BitVec`, and `List` Helpers -/
 
-public theorem factorStepsCap_le_256 (cap : Nat) : factorStepsCap cap ≤ 256 := by
+public theorem factorStepsCap_le_4096 (cap : Nat) : factorStepsCap cap ≤ 4096 := by
   unfold factorStepsCap
-  by_cases h1 : 8192 ≤ cap <;> by_cases h2 : 1024 ≤ cap <;>
-    by_cases h3 : 256 ≤ cap <;> by_cases h4 : 64 ≤ cap <;>
-    simp [h1, h2, h3, h4] <;> omega
+  repeat (first | omega | split)
 
 public theorem factorStepsCap_mul4_le {cap : Nat} (hpos : 0 < factorStepsCap cap) :
     4 * factorStepsCap cap ≤ cap := by
   unfold factorStepsCap at hpos ⊢
-  by_cases h1 : 8192 ≤ cap <;> by_cases h2 : 1024 ≤ cap <;>
-    by_cases h3 : 256 ≤ cap <;> by_cases h4 : 64 ≤ cap <;>
-    simp [h1, h2, h3, h4] at hpos ⊢ <;> omega
+  repeat (first | omega | (split <;> simp_all))
 
 public theorem factorStepsCap_lt_cap {cap : Nat} (hpos : 0 < factorStepsCap cap) :
     factorStepsCap cap < cap := by
@@ -298,9 +294,7 @@ public theorem factorStepsCap_lt_cap {cap : Nat} (hpos : 0 < factorStepsCap cap)
 public theorem factorStepsCap_zero_iff (cap : Nat) :
     factorStepsCap cap = 0 ↔ cap < 64 := by
   unfold factorStepsCap
-  by_cases h1 : 8192 ≤ cap <;> by_cases h2 : 1024 ≤ cap <;>
-    by_cases h3 : 256 ≤ cap <;> by_cases h4 : 64 ≤ cap <;>
-    simp [h1, h2, h3, h4] <;> omega
+  repeat (first | omega | split)
 
 public theorem factorClauseLines_zero : factorClauseLines 0#64 = 0#64 := by decide
 

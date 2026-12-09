@@ -112,7 +112,7 @@ public theorem tryLit_row0Max_props {h : FullHdr} (hb : FactorHdrBounds h)
     let hdr_sz := (BitVec.ofNat 32 sc) <<< 2#32
     let rem64 := h.scratch_cap - BitVec.zeroExtend 64 hdr_sz
     let row0_max := BitVec.truncate 32 (rem64 / 3#64)
-    sc ≤ 256 ∧
+    sc ≤ 4096 ∧
     hdr_sz.toNat = 4 * sc ∧
     (BitVec.zeroExtend 64 hdr_sz).toNat = 4 * sc ∧
     4 * sc ≤ h.scratch_cap.toNat ∧
@@ -120,7 +120,7 @@ public theorem tryLit_row0Max_props {h : FullHdr} (hb : FactorHdrBounds h)
     4 * sc + 3 * row0_max.toNat ≤ h.scratch_cap.toNat ∧
     4 * sc + row0_max.toNat ≤ h.scratch_cap.toNat := by
   intro sc hdr_sz rem64 row0_max
-  have hle256 : sc ≤ 256 := factorStepsCap_le_256 h.scratch_cap.toNat
+  have hle4096 : sc ≤ 4096 := factorStepsCap_le_4096 h.scratch_cap.toNat
   have hmul4 : 4 * sc ≤ h.scratch_cap.toNat := factorStepsCap_mul4_le hpos
   have hcap32 : h.scratch_cap.toNat < 2 ^ 32 := factorHdrBounds_scratch_cap_lt32 hb
   have hhdr32 : hdr_sz.toNat = 4 * sc := by
@@ -145,7 +145,7 @@ public theorem tryLit_row0Max_props {h : FullHdr} (hb : FactorHdrBounds h)
     dsimp [row0_max]
     change (BitVec.setWidth 32 (rem64 / 3#64)).toNat = (h.scratch_cap.toNat - 4 * sc) / 3
     rw [BitVec.toNat_setWidth, hdiv64, Nat.mod_eq_of_lt (by omega)]
-  refine ⟨hle256, hhdr32, hhdr64, hmul4, hrm32, by omega, by omega⟩
+  refine ⟨hle4096, hhdr32, hhdr64, hmul4, hrm32, by omega, by omega⟩
 
 public theorem tryLit_initLits_le (init_cv cv : BitVec 64) (hcv : cv.toNat < 2 ^ 31) :
     (if init_cv ≤ cv then init_cv <<< 1#64 else cv <<< 1#64).toNat ≤ 2 * cv.toNat := by
@@ -202,25 +202,25 @@ public theorem tryLit_bv32_add3_add_lt {cr j : BitVec 32} {csz al : Nat}
   exact ⟨htot, by omega⟩
 
 public theorem tryLit_bv32_idx_mul_props {sc k s : Nat}
-    (hsc : sc ≤ 256) (hk : k ≤ 3) (hs : s ≤ sc) :
+    (hsc : sc ≤ 4096) (hk : k ≤ 3) (hs : s ≤ sc) :
     (BitVec.ofNat 32 k * BitVec.ofNat 32 sc + BitVec.ofNat 32 s).toNat = k * sc + s := by
   have hk32 : k % 2 ^ 32 = k := Nat.mod_eq_of_lt (by omega)
   have hsc32 : sc % 2 ^ 32 = sc := Nat.mod_eq_of_lt (by omega)
   have hmul_lt : k * sc < 2 ^ 32 := by
-    calc k * sc ≤ 3 * 256 := Nat.mul_le_mul hk hsc
+    calc k * sc ≤ 3 * 4096 := Nat.mul_le_mul hk hsc
       _ < 2 ^ 32 := by omega
   have hkm : (BitVec.ofNat 32 k * BitVec.ofNat 32 sc).toNat = k * sc := by
     rw [BitVec.toNat_mul, BitVec.toNat_ofNat, BitVec.toNat_ofNat, hk32, hsc32]
     exact Nat.mod_eq_of_lt hmul_lt
   have hs32 : (BitVec.ofNat 32 s).toNat = s := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have h768 : k * sc ≤ 768 := by
-    calc k * sc ≤ 3 * 256 := Nat.mul_le_mul hk hsc
-      _ = 768 := rfl
+  have h12288 : k * sc ≤ 12288 := by
+    calc k * sc ≤ 3 * 4096 := Nat.mul_le_mul hk hsc
+      _ = 12288 := rfl
   rw [BitVec.toNat_add, hkm, hs32]
   exact Nat.mod_eq_of_lt (by omega)
 
-public theorem tryLit_bv32_sub1_idx {sc s : Nat} (hsc : sc ≤ 256) (h1 : 1 ≤ s) (hs : s ≤ sc) :
+public theorem tryLit_bv32_sub1_idx {sc s : Nat} (hsc : sc ≤ 4096) (h1 : 1 ≤ s) (hs : s ≤ sc) :
     (BitVec.ofNat 32 sc + BitVec.ofNat 32 s - 1#32).toNat = sc + (s - 1) := by
   have hadd : (BitVec.ofNat 32 sc + BitVec.ofNat 32 s).toNat = sc + s := by
     rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
@@ -274,7 +274,7 @@ public theorem tryLit_step_cap_arith {cap bump cur_qn : BitVec 32}
   exact ⟨hrem, hmn, h2m, hpar⟩
 
 public theorem tryLit_red_arith {step1 cur_qn : BitVec 32}
-    (hs : step1.toNat ≤ 256) :
+    (hs : step1.toNat ≤ 4096) :
     (BitVec.zeroExtend 64 step1 * BitVec.zeroExtend 64 cur_qn).toNat =
       step1.toNat * cur_qn.toNat ∧
     (BitVec.zeroExtend 64 step1 + BitVec.zeroExtend 64 cur_qn).toNat =
@@ -288,7 +288,7 @@ public theorem tryLit_red_arith {step1 cur_qn : BitVec 32}
     rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
   have hmul_lt : step1.toNat * cur_qn.toNat < 2 ^ 64 := by
     calc
-      step1.toNat * cur_qn.toNat ≤ 256 * 2 ^ 32 := Nat.mul_le_mul hs (Nat.le_of_lt hcq32)
+      step1.toNat * cur_qn.toNat ≤ 4096 * 2 ^ 32 := Nat.mul_le_mul hs (Nat.le_of_lt hcq32)
       _ < 2 ^ 64 := by decide
   have hadd_lt : step1.toNat + cur_qn.toNat < 2 ^ 64 := by omega
   refine ⟨?_, ?_⟩
@@ -930,7 +930,7 @@ public theorem tryLit_row0_init_matrix {F_cur : List (List Nat)} {h : FullHdr}
     FactorBvaMatrixInv F_cur h vs' 1 (4 * sc + r0n) ∧
     FactorBvaLayout h vs' 1 := by
   intro vs'
-  have hle256 : sc ≤ 256 := hsc_eq ▸ factorStepsCap_le_256 h.scratch_cap.toNat
+  have hle4096 : sc ≤ 4096 := hsc_eq ▸ factorStepsCap_le_4096 h.scratch_cap.toNat
   have hcap32 : h.scratch_cap.toNat < 2 ^ 32 := factorHdrBounds_scratch_cap_lt32 hb
   have h4sc32 : 4 * sc < 2 ^ 32 := by omega
   have hr32 : r0n < 2 ^ 32 := by omega

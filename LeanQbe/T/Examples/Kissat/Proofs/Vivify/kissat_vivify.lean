@@ -565,7 +565,7 @@ private theorem viv_top_tier_budget_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
       all_goals ftactic => rfl
 
 private theorem viv_top_mode0_delay_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {F0 : CNF Nat} {hp r4 tlim4 vb ub : BitVec 64} {h0 h10 : FullHdr}
+    {F0 : CNF Nat} {hp r4 tlim4 vb : BitVec 64} {h0 h10 : FullHdr}
     {vs0 vs10 : ArrVals} {ext0 ext10 : List (BitVec 64)} {R : Mem 64 → Prop} {m10 : Mem 64}
     (hBump : Γ.Has "kissat_bump_delay" Spec.Tiers.bumpDelaySpec)
     (hReduce : Γ.Has "kissat_reduce_delay" Spec.Tiers.reduceDelaySpec)
@@ -582,41 +582,28 @@ private theorem viv_top_mode0_delay_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
         (fun Js =>
           tLet (OpCode.cmp CmpOp.ne i64) (Arg.var r4, Arg.imm 20#64, ()) fun p_ne =>
           Expr.jnz (Arg.var p_ne.fst)
-            (@Expr.group Val Cont rs [[i64]]
-              (fun _ => Blocks.cons (fun p =>
-                tLet (OpCode.add i64) (Arg.var hp, Arg.imm 1056#64, ()) fun p_1 =>
-                Expr.load i64 (Arg.var p_1.fst) fun ld =>
-                tLet (OpCode.sub i64) (Arg.var ld, Arg.var vb, ()) fun p_2 =>
-                tLet (OpCode.add i64) (Arg.var p_2.fst, Arg.var p.fst, ()) fun p_y =>
-                @Expr.group Val Cont rs [[]]
-                  (fun _ => Blocks.cons (fun _ => Expr.jump Js.fst ()) Blocks.nil)
-                  (fun Js_a =>
-                    @Expr.group Val Cont rs [[]]
-                      (fun _ => Blocks.cons (fun _ =>
-                        @Expr.call Val Cont rs "kissat_bump_delay" [i64, i64] []
-                          (Arg.var hp, Arg.imm 3#64, ()) fun _ => Expr.jump Js_a.fst ())
-                        Blocks.nil)
-                      (fun Js_b =>
-                        tLet (OpCode.cmp CmpOp.eq i64) (Arg.var h10.res_sz, Arg.imm 0#64, ())
-                          fun p_3 =>
-                        Expr.jnz (Arg.var p_3.fst) (Expr.jump Js_b.fst ())
-                          (tLet (OpCode.mul i64) (Arg.var p_y.fst, Arg.imm 100#64, ()) fun p_m =>
-                          tLet (OpCode.cmp CmpOp.ult i64) (Arg.var p_m.fst, Arg.var h10.res_sz, ())
-                            fun p_lt =>
-                          Expr.jnz (Arg.var p_lt.fst) (Expr.jump Js_b.fst ())
-                            (@Expr.call Val Cont rs "kissat_reduce_delay" [i64, i64] []
-                              (Arg.var hp, Arg.imm 3#64, ()) fun _ =>
-                              Expr.jump Js_a.fst ()))))) Blocks.nil)
-              (fun Js_1 =>
-                tLet (OpCode.add i64) (Arg.var hp, Arg.imm 792#64, ()) fun p_a =>
-                Expr.load i64 (Arg.var p_a.fst) fun ld =>
-                tLet (OpCode.cmp CmpOp.ugt i64) (Arg.var ub, Arg.var ld, ()) fun p_gt =>
-                Expr.jnz (Arg.var p_gt.fst)
-                  (tLet (OpCode.add i64) (Arg.var hp, Arg.imm 792#64, ()) fun p_a2 =>
-                  Expr.load i64 (Arg.var p_a2.fst) fun ld2 =>
-                  tLet (OpCode.sub i64) (Arg.var ub, Arg.var ld2, ()) fun p_d =>
-                  Expr.jump Js_1.fst (Arg.var p_d.fst, ()))
-                  (Expr.jump Js_1.fst (Arg.imm 0#64, ()))))
+            (tLet (OpCode.add i64) (Arg.var hp, Arg.imm 1056#64, ()) fun p_1 =>
+             Expr.load i64 (Arg.var p_1.fst) fun ld =>
+             tLet (OpCode.sub i64) (Arg.var ld, Arg.var vb, ()) fun p_y =>
+             @Expr.group Val Cont rs [[]]
+               (fun _ => Blocks.cons (fun _ => Expr.jump Js.fst ()) Blocks.nil)
+               (fun Js_a =>
+                 @Expr.group Val Cont rs [[]]
+                   (fun _ => Blocks.cons (fun _ =>
+                     @Expr.call Val Cont rs "kissat_bump_delay" [i64, i64] []
+                       (Arg.var hp, Arg.imm 3#64, ()) fun _ => Expr.jump Js_a.fst ())
+                     Blocks.nil)
+                   (fun Js_b =>
+                     tLet (OpCode.cmp CmpOp.eq i64) (Arg.var h10.res_sz, Arg.imm 0#64, ())
+                       fun p_3 =>
+                     Expr.jnz (Arg.var p_3.fst) (Expr.jump Js_b.fst ())
+                       (tLet (OpCode.mul i64) (Arg.var p_y.fst, Arg.imm 100#64, ()) fun p_m =>
+                       tLet (OpCode.cmp CmpOp.ult i64) (Arg.var p_m.fst, Arg.var h10.res_sz, ())
+                         fun p_lt =>
+                       Expr.jnz (Arg.var p_lt.fst) (Expr.jump Js_b.fst ())
+                         (@Expr.call Val Cont rs "kissat_reduce_delay" [i64, i64] []
+                           (Arg.var hp, Arg.imm 3#64, ()) fun _ =>
+                           Expr.jump Js_a.fst ())))))
             (Expr.jump Js.fst ()))) m10 := by
   let InvD : List (BitVec 64) → Mem 64 → Prop := fun extd md =>
     VivTopInv F0 hp h0 vs0 ext0 extd h10 vs10 ∧
@@ -631,44 +618,33 @@ private theorem viv_top_mode0_delay_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
     sym =>
       fsteps_nogrp
       · ftactic =>
-          refine wp_join_state1 (t := i64) (α := BitVec 64) id (fun _ md => md = m10) ?_ ?_
-          · intro _ du md hmd
-            subst md
+          refine wp_join_state0 (α := List (BitVec 64)) InvD ?_ ?_
+          · intro _ extd md ⟨hinvd, hmd⟩
             rw [Blocks.get_here]
             sym =>
               fsteps_nogrp
-              ftactic =>
-                refine wp_join_state0 (α := List (BitVec 64)) InvD ?_ ?_
-                · intro _ extd md ⟨hinvd, hmd⟩
-                  rw [Blocks.get_here]
-                  sym =>
-                    fsteps_nogrp
-                    ftactic => exact hJd extd md ⟨hinvd, hmd⟩
-                · intro _ hJa
-                  refine wp_join0 (fun md => md = m10) ?_ ?_
-                  · intro _ md hmd
-                    subst md
-                    rw [Blocks.get_here]
-                    refine viv_top_bump_call hBump hinv10 hm10 _ ?_
+              ftactic => exact hJd extd md ⟨hinvd, hmd⟩
+          · intro _ hJa
+            refine wp_join0 (fun md => md = m10) ?_ ?_
+            · intro _ md hmd
+              subst md
+              rw [Blocks.get_here]
+              refine viv_top_bump_call hBump hinv10 hm10 _ ?_
+              intro extd md hinvd hmd
+              sym =>
+                fsteps_nogrp
+                ftactic => exact hJa extd md ⟨hinvd, hmd⟩
+            · intro _ hJb
+              sym =>
+                fsteps_nogrp
+                · ftactic => first | exact rfl | exact hJb m10 rfl
+                · ftactic => first | exact rfl | exact hJb m10 rfl
+                · ftactic =>
+                    refine viv_top_reduce_call hReduce hinv10 hm10 _ ?_
                     intro extd md hinvd hmd
                     sym =>
                       fsteps_nogrp
                       ftactic => exact hJa extd md ⟨hinvd, hmd⟩
-                  · intro _ hJb
-                    sym =>
-                      fsteps_nogrp
-                      · ftactic => first | exact rfl | exact hJb m10 rfl
-                      · ftactic => first | exact rfl | exact hJb m10 rfl
-                      · ftactic =>
-                          refine viv_top_reduce_call hReduce hinv10 hm10 _ ?_
-                          intro extd md hinvd hmd
-                          sym =>
-                            fsteps_nogrp
-                            ftactic => exact hJa extd md ⟨hinvd, hmd⟩
-          · intro _ hJdu
-            sym =>
-              fsteps_nogrp
-              all_goals ftactic => rfl
       · ftactic => exact hJd ext10 m10 ⟨hinv10, hm10⟩
 
 private theorem viv_top_flush_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}

@@ -134,7 +134,9 @@ structure FactorHdrBounds (h : FullHdr) : Prop extends DenseHdrBounds h where
 
 /-- Maximum number of BVA factoring steps supported for scratch capacity `cap`. -/
 @[expose] def factorStepsCap (cap : Nat) : Nat :=
-  if 8192 ≤ cap then 256
+  if 131072 ≤ cap then 4096
+  else if 32768 ≤ cap then 1024
+  else if 8192 ≤ cap then 256
   else if 1024 ≤ cap then 64
   else if 256 ≤ cap then 32
   else if 64 ≤ cap then 8

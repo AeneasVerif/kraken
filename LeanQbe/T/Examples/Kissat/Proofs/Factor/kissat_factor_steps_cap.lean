@@ -39,28 +39,45 @@ public theorem kissat_factor_steps_cap_wp (Γ : Env) :
   sym =>
     fsteps_nogrp
     · ftactic =>
-        have h1 : 8192 ≤ cap.toNat := by assumption
-        simpa [factorStepsCap, h1] using hQ
+        have h0 : 131072 ≤ cap.toNat := by assumption
+        simpa [factorStepsCap, h0] using hQ
     · ftactic =>
+        have h0 : ¬131072 ≤ cap.toNat := by assumption
+        have h0b : 32768 ≤ cap.toNat := by assumption
+        simpa [factorStepsCap, h0, h0b] using hQ
+    · ftactic =>
+        have h0 : ¬131072 ≤ cap.toNat := by assumption
+        have h0b : ¬32768 ≤ cap.toNat := by assumption
+        have h1 : 8192 ≤ cap.toNat := by assumption
+        simpa [factorStepsCap, h0, h0b, h1] using hQ
+    · ftactic =>
+        have h0 : ¬131072 ≤ cap.toNat := by assumption
+        have h0b : ¬32768 ≤ cap.toNat := by assumption
         have h1 : ¬8192 ≤ cap.toNat := by assumption
         have h2 : 1024 ≤ cap.toNat := by assumption
-        simpa [factorStepsCap, h1, h2] using hQ
+        simpa [factorStepsCap, h0, h0b, h1, h2] using hQ
     · ftactic =>
+        have h0 : ¬131072 ≤ cap.toNat := by assumption
+        have h0b : ¬32768 ≤ cap.toNat := by assumption
         have h1 : ¬8192 ≤ cap.toNat := by assumption
         have h2 : ¬1024 ≤ cap.toNat := by assumption
         have h3 : 256 ≤ cap.toNat := by assumption
-        simpa [factorStepsCap, h1, h2, h3] using hQ
+        simpa [factorStepsCap, h0, h0b, h1, h2, h3] using hQ
     · ftactic =>
+        have h0 : ¬131072 ≤ cap.toNat := by assumption
+        have h0b : ¬32768 ≤ cap.toNat := by assumption
         have h1 : ¬8192 ≤ cap.toNat := by assumption
         have h2 : ¬1024 ≤ cap.toNat := by assumption
         have h3 : ¬256 ≤ cap.toNat := by assumption
         have h4 : 64 ≤ cap.toNat := by assumption
-        simpa [factorStepsCap, h1, h2, h3, h4] using hQ
+        simpa [factorStepsCap, h0, h0b, h1, h2, h3, h4] using hQ
     · ftactic =>
+        have h0 : ¬131072 ≤ cap.toNat := by assumption
+        have h0b : ¬32768 ≤ cap.toNat := by assumption
         have h1 : ¬8192 ≤ cap.toNat := by assumption
         have h2 : ¬1024 ≤ cap.toNat := by assumption
         have h3 : ¬256 ≤ cap.toNat := by assumption
         have h4 : ¬64 ≤ cap.toNat := by assumption
-        simpa [factorStepsCap, h1, h2, h3, h4] using hQ
+        simpa [factorStepsCap, h0, h0b, h1, h2, h3, h4] using hQ
 
 end LeanQbe.T.Examples.Kissat.Proofs.Factor
