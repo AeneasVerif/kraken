@@ -656,6 +656,7 @@ public import LeanQbe.T.Examples.Cec.Netlist.Hier
 public import LeanQbe.T.Examples.Cec.Netlist.HierCore
 public import LeanQbe.T.Examples.Cec.Netlist.Lower
 public import LeanQbe.T.Examples.Cec.Netlist.Parser
+public import LeanQbe.T.Examples.Cec.Netlist.RMapBijectivity
 public import LeanQbe.T.Examples.Cec.Netlist.RMapBuilder
 public import LeanQbe.T.Examples.Cec.Netlist.SeqBridge
 public import LeanQbe.T.Examples.Cec.Netlist.SiliconAlign
